@@ -679,12 +679,51 @@ def choices_view(history, connection, account_set_key=None, posting_kind=None, *
     scope.require("intake")
     doc = storage.read(history)
     loaded = connections.read_for_push(connection, doc.workspace, doc.client, lock=True)
-    if loaded.endpoint.get("adapter") != "express" or _document_block(doc):
+    if _document_block(doc) or loaded.endpoint.get("adapter") not in ("express", "mrerp"):
         # 这类单据录不录还没定（或定了不录）：先不问对方档、科目这些，提交时停在口径那一步
         return {"needed": [], "options": {}}
+    if loaded.endpoint.get("adapter") == "mrerp":
+        return mrerp_choices_view(doc, loaded, account_set_key)
     found = _express_context(doc, loaded, account_set_key)
     fixed = _fixed(doc.name, loaded.doc.name, found["target"].account_set, fixed)
     return _choices(doc, loaded, found, posting_kind, fixed=fixed, hint=hint)[0]
+
+
+def mrerp_choices_view(doc, loaded, account_set_key) -> dict:
+    """推往 MR.ERP 的票要人选的：随单新建的物料用哪个单位（`pearnly_core.mrerp.new_units`，用户 12-22；形状同 :func:`choices_view`）。
+    导入菜单与主档默认值按账套选一次，另走 `connections.service.mrerp_menu`。没带账套、没读到过主档的不问。只看不写。"""
+    if not str(account_set_key or "").strip():
+        return {"needed": [], "options": {}}
+    try:
+        target, _frozen, payload = mrerp_basis(doc, loaded, account_set_key, lock=False)
+        needed = _mrerp_units(doc, loaded, target.account_set, payload)[1]
+    except (frappe.ValidationError, frappe.PermissionError):
+        frappe.clear_messages()  # 去向本身有问题（账套目录变了、没有权限）：这里不拦，照旧由提交说明原因
+        return {"needed": [], "options": {}}
+    finally:
+        frappe.db.rollback()
+    return {"needed": needed, "options": {}, "account_set": target.account_set}
+
+
+def _mrerp_units(doc, loaded, account_set, payload) -> tuple:
+    """→ (``{自建物料代码: 单位代码}``, 要人选的, 单位表里的代码)。费用采购只用一件通用费用物料，不逐件定；配了通用销售商品的不新建。
+    方向判不出的照旧推（要不要停由导入那一步判），只有已经停在单位上的才出题。"""
+    from pearnly_core.cc_desktop.wire import ack_rules
+    from pearnly_core.mrerp import new_units
+    from pearnly_core.mrerp.push import routing
+
+    observed, mappings, flat = connections.mrerp_observed(loaded, account_set), payload["mappings"], payload["histories"][0]
+    codes = {row["code"] for row in (observed or {}).get("unit") or ()}
+    kind = routing.choose_doc_type(flat, flat, own_tax_id=mappings.get("_own_tax_id"), mappings=mappings,
+                                   today=datetime.now(ZoneInfo("Asia/Bangkok")).date())
+    stopped = ack_rules.error_code(getattr(doc, "last_push_reason", "")) == ack_rules.UNIT_CHOICE
+    if kind == "purchase_expense" or (kind is None and not stopped) or str(mappings.get("_mrerp_generic_product") or "").strip():
+        return {}, [], codes
+    direction = "purchase" if kind == "purchase" else "sales"
+    fields = {**choice_rules.ticket_fields(flat.get("fields"), doc.name), "items": new_units.items_of(flat)}
+    units, needed = new_units.judge(fields, direction, observed=observed, mapped=mappings.get("products") or (),
+                                    remembered=choice_store.remembered(loaded.doc.name, account_set).get(choice_rules.UNIT) or {})
+    return units, question_context.with_context(needed, fields, direction, original_url(doc)), codes
 
 
 def choices_picked(history, connection, account_set_key, posting_kind, picked):
@@ -1025,10 +1064,12 @@ def save_choices(history, connection, account_set_key, items):
     scope.require("intake")
     doc = storage.read(history)
     loaded = connections.read_for_push(connection, doc.workspace, doc.client, lock=True)
-    target, _flat, fields, direction, _preparation, config = _express_facts(doc, loaded, account_set_key)
     items = json.loads(items) if isinstance(items, str) else items
     if not isinstance(items, list) or not 1 <= len(items) <= 200:
         frappe.throw(_("connection.config_invalid"))
+    if loaded.endpoint.get("adapter") == "mrerp":
+        return _save_mrerp_units(doc, loaded, account_set_key, items)
+    target, _flat, fields, direction, _preparation, config = _express_facts(doc, loaded, account_set_key)
     # 定时任务默认处理定下的类别只管这张票：不写进账套记忆（要改就改任务），整批不记。
     covered = _fixed(doc.name, loaded.doc.name, target.account_set, None) or {}
     if any(isinstance(item, dict) and str(item.get("kind") or "") in covered for item in items):
@@ -1065,6 +1106,23 @@ def save_choices(history, connection, account_set_key, items):
         if not subject:
             frappe.throw(_("cowork.choice.subject_missing"))
         saved += int(choice_store.record(loaded.doc.name, target.account_set, kind, subject, value, item.get("label")))
+    return {"saved": saved}
+
+
+def _save_mrerp_units(doc, loaded, account_set_key, items) -> dict:
+    """推往 MR.ERP 的票只有新物料的单位这一类（:func:`mrerp_choices_view`）：值须在这份账套读回的单位表里，按账套记住。"""
+    target, _frozen, payload = mrerp_basis(doc, loaded, account_set_key)
+    codes = _mrerp_units(doc, loaded, target.account_set, payload)[2]
+    saved = 0
+    for item in items:
+        if not isinstance(item, dict) or item.get("kind") != choice_rules.UNIT:
+            frappe.throw(_("connection.config_invalid"))
+        value, subject = code_rules.choose(str(item.get("value") or "").strip(), list(codes)), str(item.get("subject") or "").strip()
+        if value not in codes:
+            frappe.throw(_("cowork.choice.invalid"))
+        if not subject:
+            frappe.throw(_("cowork.choice.subject_missing"))
+        saved += int(choice_store.record(loaded.doc.name, target.account_set, choice_rules.UNIT, subject, value, item.get("label")))
     return {"saved": saved}
 
 
@@ -1245,6 +1303,17 @@ def _prepare_mrerp(doc, loaded, request_key, intent, account_set_key, catalog_re
         batch = {key: value for key, value in operator.items() if key != MRERP_OPERATOR_STAGE}
         payload = operator_contracts.for_operator({**payload, "mrerp": staged}, batch,
                                                   target=operator_contracts.TARGET_MRERP)
+    else:
+        units, needed, _codes = _mrerp_units(doc, loaded, target.account_set, payload)
+        if needed:
+            # 新物料的单位还没人选：不导入，停在这里等人选一次（同 Express 的 ``choice_needed``，`prepare`）
+            return ledger.reserve(context=_context(doc, loaded, target.account_set), request_key=request_key,
+                frozen_target=frozen, frozen_payload={"adapter": "mrerp", "choice_needed": needed},
+                disposition="manual", reason="choice_needed:" + choice_rules.UNIT, checks=[])
+        if units:
+            from pearnly_core.mrerp import new_units
+
+            payload["mappings"][new_units.MAPPING] = units
     return ledger.reserve(context=_context(doc, loaded, target.account_set), request_key=request_key,
         frozen_target=frozen, frozen_payload=payload, disposition="prepared",
         route_device=route_device if operator else "")

@@ -17,12 +17,14 @@
         "amount": "1000.00",
         "name": "กระดาษ A4",
         "qty": "2",
+        "unit": "รีม",
         "unit_price": "500.0000"
        },
        {
         "amount": "500.00",
         "name": "หมึกพิมพ์",
         "qty": "1",
+        "unit": "ชิ้น",
         "unit_price": "500.0000"
        }
       ],
@@ -73,12 +75,14 @@
         "amount": "1000.00",
         "name": "กระดาษ A4",
         "qty": "2",
+        "unit": "รีม",
         "unit_price": "500.0000"
        },
        {
         "amount": "500.00",
         "name": "หมึกพิมพ์",
         "qty": "1",
+        "unit": "ชิ้น",
         "unit_price": "500.0000"
        }
       ],
@@ -129,12 +133,14 @@
         "amount": "1000.00",
         "name": "กระดาษ A4",
         "qty": "2",
+        "unit": "รีม",
         "unit_price": "500.0000"
        },
        {
         "amount": "500.00",
         "name": "หมึกพิมพ์",
         "qty": "1",
+        "unit": "ชิ้น",
         "unit_price": "500.0000"
        }
       ],
@@ -182,12 +188,14 @@
         "amount": "1000.00",
         "name": "กระดาษ A4",
         "qty": "2",
+        "unit": "รีม",
         "unit_price": "500.0000"
        },
        {
         "amount": "500.00",
         "name": "หมึกพิมพ์",
         "qty": "1",
+        "unit": "ชิ้น",
         "unit_price": "500.0000"
        }
       ],
@@ -351,8 +359,8 @@
     {
      "data": {
       "btnsubmit": "Submit",
-      "txtusers": "fakeuser",
-      "login_matches": true
+      "login_matches": true,
+      "txtusers": "fakeuser"
      },
      "headers": {
       "Origin": "https://www.mrerp4sme.com",
@@ -793,6 +801,7 @@
        "name": "สมชาย ใจดี"
       }
      ],
+     "items": "17abfdea818870d8",
      "job": [
       {
        "code": "00001",
@@ -862,8 +871,8 @@
     {
      "data": {
       "btnsubmit": "Submit",
-      "txtusers": "fakeuser",
-      "login_matches": true
+      "login_matches": true,
+      "txtusers": "fakeuser"
      },
      "headers": {
       "Origin": "https://www.mrerp4sme.com",
@@ -1322,6 +1331,7 @@
        "name": "สมชาย ใจดี"
       }
      ],
+     "items": "17abfdea818870d8",
      "job": [
       {
        "code": "00001",
@@ -1380,8 +1390,8 @@
     {
      "data": {
       "btnsubmit": "Submit",
-      "txtusers": "fakeuser",
-      "login_matches": true
+      "login_matches": true,
+      "txtusers": "fakeuser"
      },
      "headers": {
       "Origin": "https://www.mrerp4sme.com",
@@ -1820,6 +1830,7 @@
        "name": "สมชาย ใจดี"
       }
      ],
+     "items": "17abfdea818870d8",
      "job": [
       {
        "code": "00001",
@@ -1878,8 +1889,8 @@
     {
      "data": {
       "btnsubmit": "Submit",
-      "txtusers": "fakeuser",
-      "login_matches": true
+      "login_matches": true,
+      "txtusers": "fakeuser"
      },
      "headers": {
       "Origin": "https://www.mrerp4sme.com",

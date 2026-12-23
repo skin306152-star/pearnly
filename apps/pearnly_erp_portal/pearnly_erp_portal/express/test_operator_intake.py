@@ -405,15 +405,30 @@ class Precheck(Base):
         self.rows["LI-7"] = SimpleNamespace(**vars(row), result=json.dumps({"doc_date": "2026-11-18"}))
         frappe.db.get_value.side_effect = lambda doctype, name, fields=None, **kw: (
             json.dumps({"doc_date": "2026-11-18"}) if (doctype, fields) == (intake.DOCTYPE, "result") else None)
-        picks = []
+        picks, bodies = [], []
+        unit = {"kind": "unit", "subject": "sales|x|mug", "label": "Mug", "value": "", "source": "", "options": [{"code": "BOX", "name": ""}]}
         book = {"book": {"key": "B1"}, "reason": "", "options": [], "subject": ""}
         with patch.object(operator, "intake_own_view", return_value=own), \
                 patch("pearnly_erp_portal.mrerp.push.picked_for", side_effect=lambda company, day: picks.append(day) or book), \
-                patch.object(precheck, "mrerp_needed", side_effect=lambda company, doctype, picked: [menu]
-                             if (doctype, picked) == (precheck.push.SALES, book) else None):
+                patch.object(operator, "intake_mrerp_body", side_effect=lambda company, doc: (bodies.append(doc.name), "receipt")), \
+                patch.object(precheck, "assumed", return_value=[]), \
+                patch.object(frappe, "get_doc", side_effect=lambda doctype, name: self.rows[name]), \
+                patch.object(precheck, "mrerp_needed", side_effect=lambda company, doctype, picked, body, kind: [menu, unit]
+                             if (doctype, picked, kind) == (precheck.push.SALES, book, "receipt") else None):
             view = operator.intake_mrerp_view("CO-1", "I:LI-7", row)
-        self.assertEqual(picks, ["2026-11-18"])
-        self.assertEqual([item["kind"] for item in view["items"]], ["payment", "mrerp_menu"])
+            # 12-23：哪件 ERP 物料还没答时不问单位；卡上点了「新建」（还没交的暂答）当场出单位题，物料题标成源题
+            line = {"kind": "item", "subject": "erp-intake:LI-7:0", "label": "Mug", "source": "", "value": ""}
+            own = {**own, "items": [line]}
+            with patch.object(operator, "intake_own_view", return_value=own):
+                waiting = operator.intake_mrerp_view("CO-1", "I:LI-7", row)
+                with patch.object(precheck, "assumed", return_value=[{"kind": "item", "subject": line["subject"], "value": "__new__"}]), \
+                        patch.object(operator, "assume_on", return_value=(None, {("item", line["subject"])}, set())) as assume:
+                    answered = operator.intake_mrerp_view("CO-1", "I:LI-7", row)
+        self.assertEqual([item["kind"] for item in waiting["items"]], ["item", "mrerp_menu"])
+        self.assertEqual([item["kind"] for item in answered["items"]], ["item", "mrerp_menu", "unit"])
+        self.assertTrue(answered["items"][0]["drives"] and assume.called)
+        self.assertEqual(set(picks), {"2026-11-18"})
+        self.assertEqual([item["kind"] for item in view["items"]], ["payment", "mrerp_menu", "unit"])
         with patch.object(operator, "intake_own_view", return_value=own), \
                 patch("pearnly_erp_portal.mrerp.push.picked_for", return_value={**book, "reason": precheck.contracts.NO_BOOK}):
             self.assertEqual(operator.intake_mrerp_view("CO-1", "I:LI-7", row)["state"], "not_writable")  # 同已存单据
@@ -423,8 +438,10 @@ class Precheck(Base):
                    {"kind": "mrerp_menu", "subject": "sales", "value": "IV"}]
         with patch.object(operator, "apply_intake_answers", return_value=answers[1:]) as written, \
                 patch("pearnly_erp_portal.mrerp.push.picked_for", return_value=book), \
-                patch.object(precheck, "save_mrerp", side_effect=lambda company, doctype, given, seen, name=None, picked=None:
-                             saved.append((doctype, given, name, picked)) or 1):
+                patch.object(precheck, "save_mrerp", side_effect=lambda company, doctype, given, seen, name=None, picked=None, body=None:
+                             saved.append((doctype, given, name, picked)) or 1), \
+                patch.object(frappe, "get_doc", side_effect=lambda doctype, name: self.rows[name]), \
+                patch.object(operator, "intake_mrerp_body", return_value=(None, None)):
             self.assertEqual(operator.remember_intake_mrerp("CO-1", row, answers), 1)
         written.assert_called_once_with("CO-1", "LI-7", answers)
         self.assertEqual(saved, [(precheck.push.SALES, answers[1:], None, book)])

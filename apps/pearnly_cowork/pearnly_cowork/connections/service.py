@@ -655,6 +655,11 @@ def observe_mrerp_masters(name, account_set_key, fields, error=None):
     frappe.db.set_value(CONNECTION, doc.name, "mrerp_master_options", model.dumps(value), update_modified=False)
 
 
+def mrerp_observed(loaded, account_set_key):
+    """这份账套最近读回的主档可用值（单位表、已有物料的记号等，`masters.observed_for`）；没读过回 None。"""
+    return master_rules.observed_for(loaded.doc.get("mrerp_master_options"), mrerp_account_key(account_set_key))
+
+
 def mrerp_chosen_defaults(loaded, account_set_key):
     """准备推送时冻结进载荷的：这份账套各主档字段选过的代码。"""
     return master_rules.chosen_map(loaded.doc.get("mrerp_defaults"), mrerp_account_key(account_set_key))

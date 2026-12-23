@@ -6,10 +6,10 @@
 mappings['_mrerp_auto_create_customer'/'_mrerp_auto_create_product']=False 可关。仅销项触发。
 """
 
-import hashlib
 import re
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict, List
 
+from pearnly_core.mrerp import new_units
 from pearnly_core.mrerp.push.xlsx import fmt
 from pearnly_core.mrerp.push.xlsx.lookups import (
     MRERP_CASH_CUSTOMER,
@@ -150,27 +150,6 @@ def provision_suppliers(adapter, valid: List[Dict[str, Any]], mappings: Dict[str
         adapter.create_suppliers(list(pending.values()), mappings)
 
 
-def _iter_items(h: Dict[str, Any]) -> Iterable[Dict[str, Any]]:
-    """从 history 抽商品行(items / fields.items / pages[].fields.items · 同明细装配口径)。"""
-    fields = h.get("fields") if isinstance(h.get("fields"), dict) else {}
-    for src in (h.get("items"), fields.get("items") if isinstance(fields, dict) else None):
-        if isinstance(src, list) and src:
-            yield from (it for it in src if isinstance(it, dict))
-            return
-    for p in h.get("pages") or []:
-        pf = p.get("fields") if isinstance(p, dict) else None
-        pi = pf.get("items") if isinstance(pf, dict) else None
-        if isinstance(pi, list) and pi:
-            yield from (it for it in pi if isinstance(it, dict))
-            return
-
-
-def _product_code_from_name(name: str) -> str:
-    """商品名 → 确定性商品码(≤15 · 幂等 · md5 仅派生短码非安全 usedforsecurity=False)。"""
-    digest = hashlib.md5(name.strip().lower().encode("utf-8"), usedforsecurity=False).hexdigest()
-    return ("P" + digest)[:12].upper()
-
-
 # 费用物料建档结构。453 导入不强制物料类型(服务器接受库存商品 · 2026-07-09 补测证实),
 # 建费用/服务型是**会计口径**:费用过账走物料 GL 科目、不该挂库存/销货成本科目。
 # type 是 import 认的短标签;8 GL 科目全填同一费用科目。
@@ -237,22 +216,26 @@ def provision_products(adapter, valid: List[Dict[str, Any]], mappings: Dict[str,
     pending: Dict[str, Dict[str, Any]] = {}
     inject: List[tuple] = []
     for h in valid:
-        for item in _iter_items(h):
-            name = str(item.get("name") or item.get("description") or "").strip()
+        for item in new_units.items_of(h):
+            name = new_units.line_name(item)
             if not name or _resolve_product_code(name, lookup):
                 continue
             if generic:
                 inject.append((name, generic))  # 映射到通用商品,不新建
                 continue
-            code = _product_code_from_name(name)
-            pending.setdefault(
+            code = new_units.product_code(name)
+            # 单位逐件定(12-23):推送前判好的放在 mappings[new_units.MAPPING];没判到的带上票面写法,建档时再认(defaults.new_items)
+            row = pending.setdefault(
                 code,
                 {
                     "code": code,
                     "name": name,
                     "price": item.get("unit_price") or item.get("price") or 0,
+                    "unit": (mappings.get(new_units.MAPPING) or {}).get(code) or "",
+                    "printed_units": [],
                 },
             )
+            row["printed_units"].append(item.get("unit") or item.get("uom") or "")
             inject.append((name, code))
     products = mappings.setdefault("products", [])
     if generic:
@@ -264,4 +247,5 @@ def provision_products(adapter, valid: List[Dict[str, Any]], mappings: Dict[str,
     results = adapter.create_products(list(pending.values()), mappings)
     for name, code in inject:
         if results.get(code):
-            products.append({"item_name": name, "erp_code": code})
+            # MR.ERP 里已有同名物料的用它自己的代码(new_units.existing),其余就是刚建的这个码
+            products.append({"item_name": name, "erp_code": results[code] if isinstance(results[code], str) else code})

@@ -345,13 +345,19 @@ class MrErpImport:
         return self._import_masters(get_module("master_customer"), records, {**mappings, **shared}, "A")
 
     def create_products(self, products: List[Dict[str, Any]], mappings: Dict[str, Any]) -> Dict[str, bool]:
-        """自建商品(idempotent)· 导入 impstkmas · 返回 {商品码: 成功}。已存在视为成功。
-        分类 / 单位 / 科目取这家公司的主档与参考科目（费用物料取这份账套选的费用科目）。"""
+        """自建商品(idempotent)· 导入 impstkmas · 返回 {商品码: 成功，或 MR.ERP 里已有那件的代码}。
+        分类 / 科目取这家公司的主档与参考科目，单位逐件带（`AccountDefaults.new_items`）；费用物料取这份账套选的费用科目与单位。"""
+        expense, defaults, there = bool(getattr(self.module, "expense", False)), self._defaults(), {}
         try:
-            values = self._defaults().products(expense=bool(getattr(self.module, "expense", False)))
+            values = defaults.products(expense=expense)
+            if not expense:
+                products, there = defaults.new_items(products)
         except Missing as missing:
             return self._not_created(products, missing)
-        return self._import_masters(get_module("master_product"), products, {**mappings, **values}, "C")
+        results = self._import_masters(get_module("master_product"), products, {**mappings, **values}, "C")
+        if not expense:
+            defaults.created([row["name"] for row in products if results.get(row["code"])])
+        return {**results, **there}
 
     def create_suppliers(self, suppliers: List[Dict[str, Any]], mappings: Dict[str, Any]) -> Dict[str, bool]:
         """自建供应商(idempotent)· 导入 impapmas · 返回 {供应商码: 成功}。已存在视为成功。"""

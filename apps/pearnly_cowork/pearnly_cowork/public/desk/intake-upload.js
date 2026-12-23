@@ -1209,8 +1209,11 @@
 						.map(item => item?.posting_kind)].includes("stock");
 					if (target.connection?.adapter === "express" && target.args.account_set_key && stock
 						&& !(await stock_group_ready(target, asked))) continue;
+					if (target.connection?.adapter === "mrerp" && target.args.account_set_key
+						&& !(await mrerp_menu_ready(target, fields.direction, asked))) continue;
 					let closed = false;
-					if (target.connection?.adapter === "express" && target.args.account_set_key
+					// 要人选的项：Express 各类，MR.ERP 只有新物料的单位（12-23）
+					if (["express", "mrerp"].includes(target.connection?.adapter) && target.args.account_set_key
 						&& !(await express_choices_ready(target, record, intent.posting_kind, party_batch, () => { closed = true; }))) {
 						if (!closed) continue;  // 不是人关的（账套主档还在读，已提示过）：这张这次先不推，不记失败
 						// 关掉弹窗没选（用户 12-16）：这张票在录入工作台是「失败」，点进去同一弹窗再弹，循环到选完。照常交一次准备，
@@ -1222,8 +1225,6 @@
 						broken.push([record, p.intake_push_reason("choice_needed")]);
 						continue;
 					}
-					if (target.connection?.adapter === "mrerp" && target.args.account_set_key
-						&& !(await mrerp_menu_ready(target, fields.direction, asked))) continue;
 					// 键里带上一次推送记录：失败后再点提交是新的一次（会重推），连点两下仍是同一次。
 					const submitted = await push_call(PUSH + "submit", {...intent, ...extra,
 						request_key: await stable_key("prepare", {...intent, ...extra}, record.last_push_record || "")});

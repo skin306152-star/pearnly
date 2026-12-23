@@ -118,6 +118,7 @@ def build_product_row(prod: Dict[str, Any], mappings: Dict[str, Any]) -> Dict[in
     code = str(prod.get("code") or "")[:15]
     name = str(prod.get("name") or "")[:50] or "-"
     price = fmt_number(prod.get("price") or prod.get("unit_price")) or 0
+    unit = str(prod.get("unit") or "")  # 库存物料逐件带的单位，四栏同一个；费用物料没带，用 mappings 里的
     return {
         1: _cfg(mappings, "type"),
         2: _cfg(mappings, "category"),
@@ -129,11 +130,11 @@ def build_product_row(prod: Dict[str, Any], mappings: Dict[str, Any]) -> Dict[in
         8: name,
         9: price,  # 售价
         10: _cfg(mappings, "cost_method"),
-        11: _cfg(mappings, "unit_count"),
-        12: _cfg(mappings, "unit_std"),
-        13: _cfg(mappings, "unit_buy"),
+        11: unit or _cfg(mappings, "unit_count"),
+        12: unit or _cfg(mappings, "unit_std"),
+        13: unit or _cfg(mappings, "unit_buy"),
         14: 1,  # 每采购单位数量
-        15: _cfg(mappings, "unit_sell"),
+        15: unit or _cfg(mappings, "unit_sell"),
         16: 1,  # 每销售单位数量
         17: 0,  # 标准成本
         18: 365,  # 寿命-天

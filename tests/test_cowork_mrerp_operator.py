@@ -134,6 +134,10 @@ class Payload(Framework):
                                                                                 json.loads(json.dumps(self.payload)))))
         self.enterContext(patch.object(service, "_context", lambda doc, loaded, account: ("ctx", account)))
         self.enterContext(patch.object(service.ledger, "reserve", lambda **kw: self.reserved.append(kw) or {"name": "R"}))
+        self.observed, self.remembered = None, {}  # 这份账套读回的主档（没读过不问单位）、记过的单位
+        self.enterContext(patch.object(service.connections, "mrerp_observed", lambda loaded, account: self.observed))
+        self.enterContext(patch.object(service.choice_store, "remembered", lambda *a: {"unit": self.remembered}))
+        self.enterContext(patch.object(service, "original_url", lambda doc: ""))
         self.loaded = types.SimpleNamespace(doc=types.SimpleNamespace(name="CWEC-MR"))
         self.block = {"connection": "CWEC-MR", "doc_type": "purchase", "lines": []}
 
@@ -154,6 +158,43 @@ class Payload(Framework):
                 self.assertEqual(found["frozen_target"], {**self.frozen, "request_intent": "push"})
                 self.assertEqual(list(found["frozen_target"]), list(self.frozen))  # 键的先后不变
                 self.assertEqual(found["route_device"], "")
+
+    def test_a_new_item_without_a_known_unit_waits_for_a_choice_and_the_choice_goes_with_the_import(self):
+        """12-23：推往 MR.ERP 的票，新物料的单位认不出就停在「要人选」（同 Express 的原因写法），选过按账套记住、随载荷带走；
+        MR.ERP 已有的物料、费用采购不问。"""
+        from pearnly_core.mrerp import new_units
+
+        fields = {"direction": "purchase", "posting_item_type_manual": "goods", "seller_tax": "0105550000001", "seller_name": "Shop",
+                  "buyer_tax": OWN, "items": [{"name": "Mug", "unit": "โหล"}, {"name": "Known", "unit": ""}]}
+        self.payload["histories"] = [{"id": "CWH-1", "fields": fields}]
+        self.observed = {"unit": [{"code": "PCS", "name": "ชิ้น"}, {"code": "BOX", "name": "กล่อง"}],
+                         "items": new_units.item_marks({"inpdupdata": [[1, "X-1", "Known"]]})}
+        doc = types.SimpleNamespace(name="CWH-1", last_push_reason="")
+        self.prepare()
+        (held,) = self.reserved
+        self.assertEqual((held["disposition"], held["reason"], held["frozen_payload"]["adapter"]), ("manual", "choice_needed:unit", "mrerp"))
+        (asked,) = held["frozen_payload"]["choice_needed"]
+        self.assertEqual((asked["label"], asked["current"], asked["context"]["ask"]), ("Mug", "", "unit"))
+        with patch.object(service.frappe, "db", MagicMock(), create=True):
+            self.assertEqual(service.mrerp_choices_view(doc, self.loaded, "12:1")["needed"], [asked])
+            self.assertEqual(service.mrerp_choices_view(doc, self.loaded, "")["needed"], [])
+        saved = []
+        with patch.object(service.choice_store, "record", lambda *a: saved.append(a) or True):
+            for bad in ({**asked, "value": "KG"}, {"kind": "party", "subject": "x", "value": "BOX"}, {"kind": "unit", "value": "BOX"}):
+                with self.assertRaises(frappe.ValidationError):
+                    service._save_mrerp_units(doc, self.loaded, "12:1", [bad])
+            self.assertEqual(service._save_mrerp_units(doc, self.loaded, "12:1", [{**asked, "value": "BOX"}]), {"saved": 1})
+        self.assertEqual(saved, [("CWEC-MR", "12:1", "unit", asked["subject"], "BOX", "Mug")])
+        self.reserved.clear()
+        self.remembered = {asked["subject"]: "BOX"}
+        self.prepare()
+        (sent,) = self.reserved
+        self.assertEqual((sent["disposition"], sent["frozen_payload"]["mappings"][new_units.MAPPING]),
+                         ("prepared", {new_units.product_code("Mug"): "BOX"}))
+        self.reserved.clear()
+        self.remembered, fields["posting_item_type_manual"] = {}, "expense"
+        self.prepare()
+        self.assertEqual((self.reserved[0]["disposition"], self.reserved[0]["frozen_payload"]), ("prepared", self.payload))
 
     def test_an_operator_payload_carries_the_target_version_block_and_computer(self):
         with patch.object(contracts, "MRERP_OPERATOR_ENABLED", True):

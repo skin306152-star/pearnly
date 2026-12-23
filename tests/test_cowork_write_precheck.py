@@ -502,6 +502,7 @@ class MrerpSetup(unittest.TestCase):
         self.addCleanup(patcher.stop)
         connections = sys.modules["pearnly_cowork.connections.service"]
         connections.read_for_push = lambda *a, **k: ns(endpoint={"adapter": "mrerp"}, doc=ns(name="C1"))
+        sys.modules["pearnly_cowork.push.application.service"].mrerp_choices_view = lambda *a: {"needed": [], "options": {}}
         self.remembered = []
         setup = ns(items=lambda connection, account_set, direction: {"known": True, "items": [dict(self.MENU)]},
                    remember=lambda connection, account_set, direction, rows: self.remembered.append(
@@ -521,6 +522,13 @@ class MrerpSetup(unittest.TestCase):
         found = self.module.document("h1")
         self.assertEqual(found["state"], "check")
         self.assertEqual([(item["kind"], item["subject"]) for item in found["items"]], [("mrerp_menu", "purchase")])
+
+    def test_the_unit_of_a_new_item_is_on_the_same_card(self):
+        unit = {"kind": "unit", "subject": "purchase|x|mug", "label": "Mug", "current": "", "options": [{"code": "BOX", "name": "กล่อง"}]}
+        sys.modules["pearnly_cowork.push.application.service"].mrerp_choices_view = lambda *a: {"needed": [unit], "options": {}}
+        found = self.module.document("h1")["items"]
+        self.assertEqual([(item["kind"], item["value"]) for item in found], [("mrerp_menu", ""), ("unit", "")])
+        self.assertEqual([option["code"] for option in found[1]["options"]], ["BOX"])
 
     def test_an_operator_conversation_is_not_asked_import_menus(self):
         # 代录是 CC 桌面版在 MR.ERP 网页里录，不走导入菜单（主会话 11-24）

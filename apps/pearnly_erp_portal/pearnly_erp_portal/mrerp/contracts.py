@@ -16,6 +16,8 @@ from __future__ import annotations
 import hashlib
 import json
 
+from pearnly_core.cc_desktop.wire import ack_rules
+
 LEDGER_MRERP = "mrerp"
 # 单据上的账本原因码（``ledger_reason``）：MR.ERP 这一条自己的
 NOT_CONFIGURED = "mrerp.not_configured"        # 公司没选 MR.ERP 账套 / 连接没网址
@@ -51,7 +53,8 @@ def history(body: dict, *, company_name: str, doc_kind: str = "", payment_method
     own = {"name": str(company_name or "").strip(), "tax": body["company"]["tax_id"], "branch": body["company"]["branch"]}
     party = {"name": body["party"]["name"], "tax": body["party"]["tax_id"], "branch": body["party"]["branch"]}
     seller, buyer = (party, own) if direction == "purchase" else (own, party)
-    items = [{"name": item["name"], "qty": item["qty"], "unit_price": item["price"], "amount": item["amount"]}
+    items = [{"name": item["name"], "qty": item["qty"], "unit_price": item["price"], "amount": item["amount"],
+              **({"unit": item["unit"]} if item.get("unit") else {})}  # 新建物料用票面单位（`mrerp.new_units`）
              for item in body["items"]]
     fields = {"invoice_number": body["number"], "date": body["date"], "subtotal": body["subtotal"], "vat": body["vat"],
               "total_amount": body["total"], "direction": direction, "items": items,
@@ -87,9 +90,14 @@ def products(body: dict, ledger_codes=None) -> list:
     return [{"item_name": name, "erp_code": next(iter(found))} for name, found in codes.items() if len(found) == 1]
 
 
-def payload(flat: dict, *, own_tax_id: str, menus: dict, defaults: dict, products: list = ()) -> dict:
-    """规范载荷（纯 JSON，同 Cowork 冻结进账本前的 ``json.dumps(..., default=str)``）。``products``：:func:`products`，没有就不放。"""
+def payload(flat: dict, *, own_tax_id: str, menus: dict, defaults: dict, products: list = (), units: dict = None) -> dict:
+    """规范载荷（纯 JSON，同 Cowork 冻结进账本前的 ``json.dumps(..., default=str)``）。``products``：:func:`products`，没有就不放；
+    ``units``：随单新建的物料用哪个单位（`pearnly_core.mrerp.new_units.judge`），没有就不放。"""
+    from pearnly_core.mrerp import new_units
+
     mappings = {"accounts": [], "clients": []}
+    if units:
+        mappings[new_units.MAPPING] = dict(units)
     if products:
         mappings["products"] = list(products)
     if own_tax_id:
@@ -115,7 +123,7 @@ def settle(outcome: dict) -> dict:
                 "ledger_docnum": str(outcome.get("docnum") or "")[:140], "ledger_reason": ""}
     if status == "unknown":
         return {"ledger_state": "held", "ledger_reason": f"{UNKNOWN}: {reason}"[:500]}
-    if any(code in reason for code in CHOICE_CODES):
+    if any(code in reason for code in CHOICE_CODES) or ack_rules.error_code(reason) == ack_rules.UNIT_CHOICE:
         return {"ledger_state": "held", "ledger_reason": CHOICE}
     return {"ledger_state": "failed", "ledger_reason": reason[:500]}
 

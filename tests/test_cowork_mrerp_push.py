@@ -24,6 +24,9 @@ import connection_doubles  # noqa: E402
 try:
     import requests
     from openpyxl import Workbook, load_workbook
+    from pearnly_core.cc_desktop.wire import ack_rules
+    from pearnly_core.mrerp import new_units
+    from pearnly_core.mrerp.push.user_data import is_user_data_error
     from pearnly_core.mrerp import account as mrerp_account
     from pearnly_core.mrerp.push import routing, transport
     from pearnly_core.mrerp.push.models import MRERPBusinessError
@@ -778,6 +781,52 @@ class Defaults(unittest.TestCase):
         self.assertEqual((supplier[1], supplier[12]), ("2-11", "2120-01"))
         expense_item = sheet_rows(dict(site.files)["impstkmas"])[0]
         self.assertEqual(set(expense_item[20:28]), {"5300-01"})       # 费用物料 8 科目 = 所选费用科目
+
+    def test_each_new_item_is_created_with_its_own_unit(self):
+        """12-23：新的库存物料逐件带单位（推送前判好的在 mappings 里，没判到的认票面单位），不再整批用公司最常用的那个。"""
+        lists = {"stkmas": {**LISTS["stkmas"], "txtunit_usell": [[1, "PCS", "ชิ้น"], [2, "BOX", "กล่อง"], [3, "KG", "กิโลกรัม"]]}}
+        items = [{"name": name, "unit": unit, "qty": "1", "unit_price": "500.00", "amount": "500.00"}
+                 for name, unit in (("Mug", "กล่อง"), ("Cup", ""))]
+        chosen = {"_mrerp_new_units": {new_units.product_code("Cup"): "KG"}}
+        for direction, make in (("purchase", purchase), ("sales", sales)):
+            with self.subTest(direction=direction):
+                site = FakeMrErp(lists=lists)
+                importer, result = push(site, [make(items=items, posting_payment_manual="credit", posting_item_type_manual="goods")], chosen)
+                self.assertEqual(len(result.success), 1, result.failed)
+                self.assertEqual([(row[3], row[10], row[11], row[12], row[14]) for row in sheet_rows(dict(site.files)["impstkmas"])],
+                                 [("Mug", "BOX", "BOX", "BOX", "BOX"), ("Cup", "KG", "KG", "KG", "KG")])
+                known = new_units.known_items(importer.account_defaults.observed["items"])
+                self.assertTrue(new_units.is_known("Mug", known) and new_units.is_known("Cup", known))   # 下一张票不再问
+
+    def test_a_new_item_whose_unit_nobody_settled_stops_before_anything_is_imported(self):
+        lists = {"stkmas": {**LISTS["stkmas"], "txtunit_usell": [[1, "PCS", "ชิ้น"], [2, "BOX", "กล่อง"]]}}
+        site = FakeMrErp(lists=lists)
+        importer, result = push(site, [purchase(posting_item_type_manual="goods")])
+        self.assertEqual(result.failed[0].reasons, [new_units.STOP])
+        self.assertFalse({"impstkmas", "impaptran"} & {module for module, _menu in site.uploads})
+        self.assertEqual(ack_rules.error_code(result.failed[0].reasons[0]), ack_rules.UNIT_CHOICE)   # 两产品按它当「要人选」
+        self.assertTrue(is_user_data_error(result.failed[0].reasons[0]))                              # 没导入过，不是结果不明
+        self.assertEqual((importer.account_defaults.observed["items"], len(importer.account_defaults.observed["unit"])), ("", 2))
+
+    def test_an_expense_purchase_asks_for_the_default_unit_only_when_it_stops_on_it(self):
+        lists = {"stkmas": {**LISTS["stkmas"], "txtunit_usell": [[1, "PCS", "ชิ้น"], [2, "BOX", "กล่อง"]]}}
+        importer, result = push(FakeMrErp(lists=lists), [purchase(posting_item_type_manual="expense")])
+        self.assertEqual(result.failed[0].reasons, ["ERR_MRERP_DEFAULT_CHOICE_REQUIRED"])
+        self.assertEqual(importer.account_defaults.observed["expense_unit"], "1")
+        importer, result = push(FakeMrErp(lists=lists), [purchase(posting_item_type_manual="expense")],
+                                {"_mrerp_defaults": {**CHOSEN, "unit": "BOX"}})
+        self.assertEqual((len(result.success), importer.account_defaults.observed.get("expense_unit")), (1, None))
+
+    def test_an_item_mrerp_already_has_is_used_and_never_created_again(self):
+        name = "กระดาษ A4"
+        for code in ("OLD-7", new_units.product_code(name)):
+            with self.subTest(code=code):
+                site = FakeMrErp(lists={"stkmas": {**LISTS["stkmas"], "inpdupdata": [[5, code, name]],
+                                                   "txtunit_usell": [[1, "PCS", "ชิ้น"], [2, "BOX", "กล่อง"]]}})
+                _importer, result = push(site, [purchase(posting_item_type_manual="goods")])
+                self.assertEqual(len(result.success), 1, result.failed)
+                self.assertNotIn("impstkmas", {module for module, _menu in site.uploads})
+                self.assertEqual(sheet_rows(dict(site.files)["impaptran"], 1)[0][1], code)
 
     def test_cash_receipt_goes_in_the_cash_column_and_bank_receipt_to_the_chosen_bank_account(self):
         mapping = {"products": [{"item_name": "กระดาษ A4", "erp_code": "P-A4"}]}

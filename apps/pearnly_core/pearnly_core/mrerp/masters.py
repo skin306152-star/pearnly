@@ -11,7 +11,8 @@
 - 部门 / 项目 / 仓库 / 员工 / 销售区 / 运输：跟 MR.ERP 网页新建单据的默认走（按代码排序第一条，
   `artran/component/javascript/allform.js:1495-1562`）；本公司分店取总店（`statusmain`，同一页 :52-63）；
   销项的员工 / 销售区 / 运输优先用客户档里的（网页选了客户也改用客户档）；
-- 新建客户 / 供应商 / 商品的类型、科目、分类、单位：照这家公司现有档案里最常用的那组（MR.ERP 自己「复制现有档案」
+- 新建库存物料的单位不在这里定：逐件用票面单位，认不出请人选一次（`mrerp.new_units`，用户 12-22）；这里的单位只给通用费用物料；
+- 新建客户 / 供应商 / 商品的类型、科目、分类、（费用物料的）单位：照这家公司现有档案里最常用的那组（MR.ERP 自己「复制现有档案」
   `*/component/dupdata.php` 同源），有明显多数才用；
 - 商品 8 个科目与现金科目取「参考科目」（`acreffile/acreffileform.php`）；称谓按票面名称的前缀对称谓表；
 - 银行收款科目：科目表里只有一个「เงินฝาก…」存款科目就用它；
@@ -65,8 +66,9 @@ MAJORITY = 0.6
 
 # 录入提交前按票面方向问哪些（只问会用到的）。
 FIELDS_FOR_DIRECTION = {
+    # 单位默认值只给费用采购的那件通用费用物料；新的库存物料逐件定（`mrerp.new_units`，12-23）
     "sales": ("branch", "dept", "job", "store", "employee", "area", "delivery", "customer_type", "ar_account",
-              "bank_account", "product_group", "unit"),
+              "bank_account", "product_group"),
     "purchase": ("branch", "dept", "job", "store", "employee", "supplier_type", "ap_account", "product_group",
                  "unit", "expense_account"),
     # 收款单表头（impfarev）：科目不问——现金 / 零用金 / 其他三格照 MR.ERP 收款新单的参考科目，转账科目与折扣科目由收款人选的方式带
@@ -166,6 +168,11 @@ def known_codes(payload: Optional[Dict[str, Any]], key: str = "inpdupdata") -> D
     """主档接口带的全部客户 / 供应商 / 商品 `[id, 代码, 名称]` → {代码: 名称}。"""
     return {str(row[1]).strip(): _text(row[2]) for row in (payload or {}).get(key) or []
             if isinstance(row, list) and len(row) >= 3 and row[1]}
+
+
+ITEMS = "items"  # 这份账套已有哪些物料的记号串（`new_units.item_marks`），只用来判「这件要不要新建」
+# 导入停在「通用费用物料用哪个单位」时记下的标记：单位默认值只有它用得上，停过才问（`view`）；货品单不为它多问一题（12-23）
+EXPENSE_UNIT = "expense_unit"
 
 
 _REF_INPUT = re.compile(r"<input\b[^>]*\bname=[\"']txtacfile\[(\d+)\][\"'][^>]*>", re.IGNORECASE)
@@ -420,7 +427,7 @@ def observe(raw: Any, account: str, fields: Optional[Dict[str, List[Dict[str, st
     else:
         entry["fields"] = {**entry["fields"], **{k: v for k, v in (fields or {}).items()
                                                  if (k in (*SOURCES, "chart") and isinstance(v, list))
-                                                 or (k in ("head_branch", "stock_negative") and isinstance(v, str))}}
+                                                 or (k in ("head_branch", "stock_negative", ITEMS, EXPENSE_UNIT) and isinstance(v, str))}}
         if isinstance((fields or {}).get("suggested"), dict):
             # 按字段并：这次没抽样的那类档案的结论留着；抽过、没有多数的（空串）去掉
             merged = {**(entry["fields"].get("suggested") or {}), **fields["suggested"]}
@@ -461,13 +468,14 @@ def view(raw: Any, observed: Any, account: str) -> Dict[str, Any]:
         hit, reason = resolve_field(known, picked, field) if values is not None else (None, None)
         fields[field] = {"options": [{"code": v["code"], "name": v["name"]} for v in values or []],
                          "chosen": hit["code"] if hit else None, "reason": reason,
-                         "needed": reason in (CHOICE_REQUIRED, CHANGED) and bool(values)}
+                         "needed": reason in (CHOICE_REQUIRED, CHANGED) and bool(values)
+                         and (field != "unit" or bool((known or {}).get(EXPENSE_UNIT)))}
     entry = _entry(observed, account)
     return {"known": known is not None, "observed_at": entry.get("observed_at"), "error": entry.get("error"),
             "error_at": entry.get("error_at"), "fields": fields}
 
 
-__all__ = ["ACCOUNT_FIELDS", "CHANGED", "CHOICE_REQUIRED", "DEPOSIT_ACCOUNT_NAME", "DISCOUNT_ACCOUNT_NAME",
+__all__ = ["EXPENSE_UNIT", "ITEMS", "ACCOUNT_FIELDS", "CHANGED", "CHOICE_REQUIRED", "DEPOSIT_ACCOUNT_NAME", "DISCOUNT_ACCOUNT_NAME",
            "DOCUMENT_DIRECTIONS", "FIELDS", "FIELDS_FOR_DIRECTION", "REFERENCE",
            "SAMPLE_COLUMNS", "SUGGESTED", "WEB_DEFAULT", "head_branch_id", "parse_company_tax", "parse_head_branch", "parse_stock_negative",
            "rule_default", "sampled", "suggest",

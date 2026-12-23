@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 from pearnly_core.mrerp.master_reader import MasterReader
-from pearnly_core.mrerp import masters as rules
+from pearnly_core.mrerp import masters as rules, new_units
 
 # 字段 → 从哪些接口读（先用这次会话里已经读过的，都没读过就读第一个）。
 _MODULES = {
@@ -172,11 +172,47 @@ class AccountDefaults:
                   "_mrerp_supplier_account": self.value("ap_account")["code"]}
         return [{**self._named(r), "branch": self._branch_for(r.get("branch"))} for r in records], shared
 
+    def new_items(self, records: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Dict[str, str]]:
+        """要自建的库存物料 → (真要建的，逐件带好单位, MR.ERP 里已有的 ``{自建代码: 那边的代码}``)。已有的不再导入（单位也用不上）。
+        推送前没判到的（没读到过物料清单、单位表后来改了）在这里按同一口径再认一次票面单位，仍定不了就停下请人选
+        （`new_units.STOP`），不猜。"""
+        payload = self.reader.listbox("stkmas")
+        if payload is None:
+            raise Missing(rules.UNREADABLE)
+        self.observed[rules.ITEMS] = new_units.item_marks(payload)  # 停下时一起存回去，下一次出题就判得出
+        there = new_units.existing(payload, records)
+        todo = [record for record in records if record["code"] not in there]
+        table = self._options("unit") if todo else []
+        if todo and not table:
+            raise Missing(rules.UNREADABLE)
+        codes, fresh = {row["code"] for row in table}, []
+        for record in todo:
+            unit = str(record.get("unit") or "")
+            unit = unit if unit in codes else new_units.printed_unit(table, record.get("printed_units") or [""])
+            if not unit:
+                raise Missing(new_units.STOP)
+            fresh.append({**record, "unit": unit})
+        return fresh, there
+
+    def created(self, names: List[str]) -> None:
+        """这次建成的物料并进存回去的清单：同一件下一张票不再问单位。"""
+        known = new_units.known_items(self.observed.get(rules.ITEMS))
+        self.observed[rules.ITEMS] = "".join(sorted(known | {new_units.item_mark(name) for name in names}))
+
+    def _expense_unit(self) -> str:
+        """通用费用物料的单位：选过的，或公司现有物料里有明显多数的；都没有才停下问（记下标记，各入口据此出这一题）。"""
+        try:
+            return self.value("unit")["code"]
+        except Missing:
+            self.observed[rules.EXPENSE_UNIT] = "1"
+            raise
+
     def products(self, *, expense: bool) -> Dict[str, str]:
-        """自建商品 / 费用物料要的 `_mrerp_product_*`（费用物料另由 autocreate 换成费用类型与费用科目）。"""
-        unit = self.value("unit")["code"]
+        """自建商品 / 费用物料要的 `_mrerp_product_*`（费用物料另由 autocreate 换成费用类型与费用科目）。单位默认值只给费用物料，
+        库存物料逐件带（:meth:`new_items`）。"""
+        unit = self._expense_unit() if expense else ""
         values = {"_mrerp_product_category": self.value("product_group")["code"],
-                  **{f"_mrerp_product_unit_{k}": unit for k in ("count", "std", "buy", "sell")},
+                  **({f"_mrerp_product_unit_{k}": unit for k in ("count", "std", "buy", "sell")} if unit else {}),
                   "_mrerp_product_supplier": self._product_supplier()}
         if expense:
             account = self.value("expense_account")["code"]

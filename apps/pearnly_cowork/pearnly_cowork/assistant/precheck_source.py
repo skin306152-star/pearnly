@@ -173,6 +173,9 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
                 from pearnly_cowork.assistant.guided import push_setup
 
                 items.extend(push_setup.items(doc.push_connection, doc.push_account_set, fields.get("direction") or None)["items"])
+                # 随单新建的物料用哪个单位（12-23），与推送同一判据
+                view = service.mrerp_choices_view(doc, loaded, doc.push_account_set)
+                items.extend(choice_items(view, fields, fields.get("direction") or ""))
             return {**base, "state": card.CHECK, "items": items, "legacy": legacy}
         found = service._express_context(doc, loaded, doc.push_account_set or None)
         target = service._operator_target(doc, loaded, found)

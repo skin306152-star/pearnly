@@ -334,7 +334,7 @@
 	 * 按连接 + 账套记住（服务端 `targets/mrerp_masters.py`）。与菜单同一个弹窗一次问齐。 */
 	const DEFAULT_FIELDS = {
 		sales: ["branch", "dept", "job", "store", "employee", "area", "delivery", "customer_type", "ar_account",
-			"bank_account", "product_group", "unit"],
+			"bank_account", "product_group"],
 		purchase: ["branch", "dept", "job", "store", "employee", "supplier_type", "ap_account", "product_group",
 			"unit", "expense_account"],
 	};
