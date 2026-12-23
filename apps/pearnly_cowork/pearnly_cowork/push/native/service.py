@@ -862,8 +862,9 @@ def masters_gate(row, target, context, now=None, *, unread=(), payload=None, wat
         several = any(len(choice_rules.several_party_rows(config, item.get('direction'), item.get('tax'))) >= 2
                       for item in pending or () if isinstance(item, dict))
         # 散客（12-23）：账套里只有一个散客档就照写；没有或有几个，转人工选一次，不让电脑端悄悄新建
-        walk_in = any(isinstance(item, dict) and item.get('tax') == choice_rules.WALK_IN for item in pending or ())
-        if several or walk_in and not choice_rules.walk_in_settled(config):
+        # 收银日汇总没有散客档的照新建（D-54）
+        walk_in = [item for item in pending or () if isinstance(item, dict) and item.get('tax') == choice_rules.WALK_IN]
+        if several or any(not choice_rules.walk_in_settled(config, day=bool(item.get('day'))) for item in walk_in):
             return _party_manual(row, CHOICE_PARTY, now)
         # 空科目表同「没读到」（Express 账套总有科目；原 ``chart_read`` 同一口径）：不核科目，其余读到的类别照核
         checked = config if config.get('reported_accounts') else {k: v for k, v in config.items() if k != 'reported_accounts'}
