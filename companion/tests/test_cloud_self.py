@@ -393,7 +393,7 @@ def test_the_cloud_handles_the_sealed_request_and_answers_with_the_same_id(tmp_p
         return {"code": cloud_self.SCHEDULED, "dir": True, "link": True}
 
     assert cloud_self.handle_uninstall(link, run=run) == cloud_self.SCHEDULED
-    assert not (link.ctl_dir / ctl_files.UNINSTALL_FILE).exists() and link.quit.is_set()
+    assert not (link.ctl_dir / ctl_files.UNINSTALL_FILE).exists() and link.quit.is_set() and link.removed
     got = ctl_files.open_((link.ctl_dir / ctl_files.UNINSTALLED_FILE).read_bytes(), link.session, "uninstalled")
     assert got == (item_id, {"code": "scheduled", "dir": True, "link": True})
     # 同一编号再来（重放）：不再做
@@ -409,7 +409,25 @@ def test_a_request_from_another_session_or_not_ours_does_not_quit(tmp_path):
     (link.ctl_dir / ctl_files.UNINSTALL_FILE).write_bytes(ctl_files.seal(link.session, "uninstall", {}))
     assert cloud_self.handle_uninstall(link, run=lambda: {"code": cloud_self.NOT_OURS, "dir": True, "link": None}) == \
         cloud_self.NOT_OURS
-    assert not link.quit.is_set()
+    assert not link.quit.is_set() and not link.removed
+
+
+def test_removing_forgets_the_express_login_and_the_device_key_only():
+    kept = ["Pearnly CC/MR.ERP/erp.example.com/c-1", "Someone Else"]
+    vault = ["Pearnly CC/Express/default", "Pearnly CC/cloud-device/cloud.example.com", *kept]
+
+    def listing(prefix):
+        return [(name, "") for name in vault if name.startswith(prefix)]
+
+    assert cloud_self.forget_credentials(listing=listing, remove=vault.remove) == 0 and vault == kept
+    assert cloud_self.forget_credentials(listing=listing, remove=vault.remove) == 0 and vault == kept   # 没存过也照常
+    vault.append("Pearnly CC/Express/default")
+    assert cloud_self.forget_credentials(listing=listing, remove=lambda name: False) == 1               # 删不掉如实回剩几条
+
+    def broken(prefix):
+        raise OSError("x")
+
+    assert cloud_self.forget_credentials(listing=broken) == -1                                          # 不挡退出
 
 
 def test_check_ctl_runs_uninstall_and_upgrade_and_stops_after_quit(tmp_path):

@@ -12,7 +12,8 @@ r"""云端那份 CC 管自己的安装（段 ③ 里不依赖 V1 的两件，202
   1. 安装目录：路径**写死**为 ``%LOCALAPPDATA%\Pearnly\CC-Cloud``，且本进程的 exe 就在它下面一层的版本目录里，且目录里有我们的
      标记文件 ``.pearnly-cc-cloud``（内容固定）——三条都对才删；
   2. 启动文件夹的 ``CC.lnk``：只有指向上面那个目录的才删（同 ``cloud_install.ps1`` 配对失败时的判法）。
-  别的（配置、凭据、日志以外的目录、别人的快捷方式）一概不碰。删前回读一次（回执里写目录与快捷方式在不在），删要等本进程退出后由
+  另删本用户凭据管理器里我们存的 Express 登录与设备密钥（:func:`forget_credentials`，12-23）。
+  别的（配置、已写登记、日志、别人的快捷方式）一概不碰。删前回读一次（回执里写目录与快捷方式在不在），删要等本进程退出后由
   小进程做，删后小进程再回读一次，结果写一行到 ``%LOCALAPPDATA%\Pearnly\cc-cloud-uninstall.txt``（在被删目录外，夜间真机核对用）。
   回执 ``ctl\uninstalled.json``（同一编号）写完本进程退出。
 
@@ -382,6 +383,31 @@ def uninstall(*, base: Optional[Path] = None, exe=None, spawn: Callable[[list], 
     return {"code": SCHEDULED, **before}
 
 
+def forget_credentials(*, listing: Optional[Callable[[str], list]] = None, remove: Optional[Callable[[str], object]] = None) -> int:
+    """「移除」时删云端本用户凭据管理器里我们存的两种：Express 登录（``Pearnly CC/Express/<连接>``，与「取消授权」删的是同一条）和
+    配对的设备密钥（``Pearnly CC/cloud-device/<主机>``）。直写循环停下之后才调（正在写的那张要读录入人）。回删后还剩几条，从不抛；
+    已写登记、没做完的修复、日志留着。"""
+    try:
+        from ..express_operator import credentials
+        from .device_pairing import DEVICE_PREFIX
+
+        listing, remove = listing or credentials.targets, remove or credentials.forget
+
+        def names() -> list:
+            return [str(item[0]) for prefix in (credentials.PREFIX, DEVICE_PREFIX) for item in listing(prefix)
+                    if str(item[0]).startswith(prefix)]
+
+        found = names()
+        for name in found:
+            remove(name)
+        left = len(names())
+    except Exception as exc:  # noqa: BLE001 - 删不掉不挡退出，小进程还等着本进程退出删目录
+        log.warning("云端移除：删凭据失败 · 原因=%s", type(exc).__name__)
+        return -1
+    log.info("云端移除：删凭据 · 原有=%d 剩=%d", len(found), left)
+    return left
+
+
 def handle_uninstall(link, *, run: Optional[Callable[[], dict]] = None) -> Optional[str]:
     r"""``ctl\uninstall.json`` 在就读（读后删除）、用当前会话解开、核编号没做过，校验后起删的小进程，写回执
     ``ctl\uninstalled.json``（同一编号、``{code, dir, link}``）；要删就请本进程退出。回结果码；没有文件回 None。"""
@@ -407,12 +433,13 @@ def handle_uninstall(link, *, run: Optional[Callable[[], dict]] = None) -> Optio
     except OSError as exc:
         log.warning("云端卸载回执写入失败 · 原因=%s", type(exc).__name__)
     if result.get("code") == SCHEDULED:
+        link.removed = True
         link.quit.set()
         link.bump()
     return str(result.get("code") or "")
 
 
 __all__ = ["BAD_PACKAGE", "CHECKSUM", "FAILED", "MARKER", "MARKER_TEXT", "NONE", "NOT_INSTALLED", "NOT_OURS", "SCHEDULED",
-           "STAGED", "ensure_marker", "handle_uninstall", "helper_command", "install_base", "installed_dir", "ours",
+           "STAGED", "ensure_marker", "forget_credentials", "handle_uninstall", "helper_command", "install_base", "installed_dir", "ours",
            "placed_manifest", "spawn_detached", "stage", "uninstall", "uninstall_script", "upgrade", "upgrade_script",
            "version_key"]

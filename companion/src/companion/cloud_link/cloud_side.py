@@ -226,6 +226,7 @@ class CloudLink:
         self.status_lock = threading.Lock()   # 监视线程与命令线程都会写状态文件：同一时刻只一个写（共用 .part 名）
         # 段 ③：自升级备好了 / 断开要删我们装的东西 → 本进程退出（main.step_cloud_loop 的 stop 看它）；试过失败的版本不再试
         self.quit = threading.Event()
+        self.removed = False   # 因「移除」退出：停下直写之后删本用户的两种凭据（cloud_self.forget_credentials）
         self.upgrade_failed: set = set()
         # 写账线或按需请求正忙（main.step_cloud_loop 接上）：忙时自升级推迟到下一次看 ctl；推迟过的版本只记一次日志
         self.busy: Callable[[], bool] = lambda: False

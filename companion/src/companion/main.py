@@ -234,6 +234,10 @@ def step_cloud_loop() -> None:
             step_poll_loop(list(current), stop=lambda: stop() or link.generation != generation)
     finally:
         requests.stop()
+        if link.removed:
+            from .cloud_link import cloud_self
+
+            cloud_self.forget_credentials()
         tunnel.stop()
 
 
