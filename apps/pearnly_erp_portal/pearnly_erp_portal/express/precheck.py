@@ -311,6 +311,8 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
         # 同税号几个对方档的那一题只在这几个候选里选（不走整张对方表搜索，12-14）；带 ``non_stock`` 的存货题（销售服务行 12-18、
         # 没声明过账类型的行）库存品与非库存品一起搜（同 Cowork ``products_all``）
         item["search"] = PRODUCTS_ALL if kind == "item" and raw.get("non_stock") else CUSTOMERS_ONLY if raw.get("missing") else SEARCH[kind]
+        if raw.get("missing"):
+            item["missing"] = True  # 记答时按整份客户表核（`api._options`）：题上不带选项
         return item
     first = [_option(chosen, note)] if chosen else []
     if kind == "account" and item["direction"] != "sales" and subject != "revenue":
