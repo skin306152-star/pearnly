@@ -198,6 +198,8 @@ Invalid format. Please fill in all 3 fields {hint},形式が正しくありま�
 Invalid format. Please fill in both fields {hint},形式が正しくありません。2 つとも入力してください {hint}
 Keep existing data,既存データを使う
 Kept the data in DMS.,DMS のデータを使用しました。
+LINE could not be reached; please try again,LINE に接続できませんでした。しばらくしてからお試しください
+LINE sign-in could not be confirmed. Reopen this page from LINE.,LINE のログインを確認できませんでした。LINE から開き直してください。
 Last Check,最終チェック
 Last Checked At,最終チェック日時
 Last Error,前回のエラー
@@ -427,6 +429,7 @@ The saved credentials cannot be read back; check the site encryption key,保存�
 There is a transfer payment. Please send the transfer slip before viewing the summary.,振込の支払いがあります。概要を見る前に振込明細を送ってください。
 There is more. Tap View result to see the rest.,続きがあります。「結果を見る」を押してください。
 These conditions have not been read. Click Read this query.,この条件のデータは未読み取りです。この検索の読み取りを押してください。
+This LINE account is not bound to a DMS user,この LINE アカウントは DMS ユーザーに紐付いていません
 This account cannot search data in LINE yet. Ask the owner to enable it on the Operators page.,このアカウントはまだ LINE でデータを検索できません。オーナーに担当者ページで権限を付けてもらってください。
 This account is already in use by the connection or another system account,このアカウントは接続または他のシステムアカウントで使用中です
 This account is already the connection's own account,このアカウントはすでに接続自身のアカウントです
@@ -983,6 +986,8 @@ dms.edit.invalidAmount,支払金額はゼロより大きい有効な数値を入
 dms.edit.invalidField,「{0}」の入力内容を確認してください。
 dms.edit.invalidPayment,有効な支払方法を選択してください。
 dms.edit.liffUnavailable,この画面はこのLINE OAでは利用できません。LINEからDMSメニューを開き直してください。
+dms.edit.lineSignIn,LINE のログインを確認できませんでした。LINE から開き直してください。
+dms.edit.lineUnreachable,LINE に接続できませんでした。しばらくしてからお試しください
 dms.edit.loading,情報を読み込み中…
 dms.edit.masterChanged,選択肢が更新されました。LINE の最新プレビューで再試行してください。
 dms.edit.masterUnavailable,DMS の最新選択肢を取得できません。しばらくして再試行してください。
@@ -990,6 +995,7 @@ dms.edit.moo,ムー
 dms.edit.name,氏名
 dms.edit.noOptions,選択肢がありません
 dms.edit.notAttached,未添付
+dms.edit.notBound,この LINE アカウントは DMS ユーザーに紐付いていません
 dms.edit.other,その他
 dms.edit.paint,色
 dms.edit.payment,支払方法

@@ -10,6 +10,7 @@ const vm = require("node:vm");
 
 const PAGE = path.join(__dirname, "../apps/pearnly_dms/pearnly_dms/www/liff/dms-booking.html");
 const SCRIPT = fs.readFileSync(PAGE, "utf8").match(/<script>\s*(\(function \(\) \{[\s\S]*?\}\)\(\);)\s*<\/script>/)[1];
+const SIGN_IN = fs.readFileSync(path.join(__dirname, "../apps/pearnly_core/pearnly_core/public/line/sign-in.js"), "utf8");
 const BACK = "?draft=abc&liffClientId=1&liffRedirectUri=x&code=c&state=s";
 
 async function open(search, liff, seconds, referrer = "") {
@@ -28,7 +29,7 @@ async function open(search, liff, seconds, referrer = "") {
   const context = {
     URL, URLSearchParams, setTimeout, setInterval, clearInterval, location, navigator: { language: "zh", userAgent: "Android" },
     document: { referrer, getElementById: (id) => elements[id] },
-    localStorage: { getItem: () => null },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     sessionStorage: { getItem: (k) => session.get(k) ?? null, setItem: (k, v) => session.set(k, v) },
     history: { replaceState(_state, _title, url) { location.search = ""; location.pathname = url; } },
     fetch: async (url, options) => {
@@ -39,7 +40,9 @@ async function open(search, liff, seconds, referrer = "") {
   };
   context.window = context;
   context.liff = { login: () => calls.push(["login"]), ...liff };
-  vm.runInNewContext(SCRIPT, context);
+  vm.createContext(context);
+  vm.runInContext(SIGN_IN, context);
+  vm.runInContext(SCRIPT, context);
   for (let step = 0; step < seconds * 2; step++) {
     for (let turn = 0; turn < 20; turn++) await Promise.resolve();
     await new Promise(setImmediate);
@@ -78,7 +81,7 @@ test("no identity and init never settles: it says so instead of spinning", async
   const seen = await open(BACK, { init: never, isLoggedIn: () => { throw new Error("not ready"); }, getIDToken: () => "" }, 31);
   assert.deepEqual(seen.asked, []);
   assert.equal(seen.elements.spin.hidden, true);
-  assert.equal(seen.elements.msg.textContent, "dms.edit.liffUnavailable");
+  assert.equal(seen.elements.msg.textContent, "dms.edit.lineSignIn");
 });
 
 test("opened from a card inside LINE: a remembered identity is not used before init is done", async () => {

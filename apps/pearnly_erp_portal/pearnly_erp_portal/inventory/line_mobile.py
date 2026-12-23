@@ -34,6 +34,12 @@ NOT_BOUND = "This LINE account is not bound to an ERP user"
 AUTH_REQUIRED = "Open this page from LINE, or sign in to the site first"
 
 
+class Unreachable(frappe.ValidationError):
+    """503：LINE 这会儿核不了身份，稍后再试。"""
+
+    http_status_code = 503
+
+
 def _key(ticket: str) -> str:
     return f"{PREFIX}{ticket}"
 
@@ -118,8 +124,14 @@ def api_line_stocktake_auth(id_token=None, **kwargs):
     line_user_id = ""
     user = ""
     if id_token:
-        claims = line.verify_id_token(str(id_token))
+        try:
+            claims = line.verify_id_token(str(id_token))
+        except line.LineUnreachable:
+            frappe.throw(_("LINE could not be reached; please try again"), Unreachable)
         line_user_id = str((claims or {}).get("sub") or "")
+        if not line_user_id:
+            # 令牌验不过（登录过期）不是"没绑定"：回 401，页面重新登录一次
+            frappe.throw(_(AUTH_REQUIRED), frappe.AuthenticationError)
         user = binding_user(line_user_id)
         if not user:
             frappe.throw(_(NOT_BOUND), frappe.PermissionError)

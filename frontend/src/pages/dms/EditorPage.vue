@@ -27,6 +27,7 @@ import {
   CHANNEL_FIELDS,
   MAX_PAYMENTS,
   ensureTicket,
+  entered,
   forgetTicket,
   loadConfig,
   loadDraft,
@@ -43,6 +44,7 @@ import {
   type Option,
   type Payment,
   type SnapshotInfo,
+  reenter,
 } from "../../lib/dms-editor";
 import {
   createTexts,
@@ -139,10 +141,12 @@ const ERROR_KEYS: Record<string, string> = {
   "dms_booking.payment_detail_required": "paymentDetailRequired",
   "dms_booking.duplicate_payment": "duplicatePayment",
   "dms_booking.liff_unavailable": "liffUnavailable",
+  "dms_booking.line_auth_required": "liffUnavailable",
+  "dms_booking.line_sign_in_required": "lineSignIn",
   // 下面几条老产品没有单列（当时会落到通用"保存失败"），但服务端**确实**会回这些码，
   // 而且它们各有对策（重进页面 / 重填某一格），所以补上对应话术，别让人干瞪眼。
   "dms_booking.expired": "expired",
-  "dms_booking.not_bound": "liffUnavailable",
+  "dms_booking.not_bound": "notBound",
   "dms_booking.no_endpoint": "masterUnavailable",
 };
 
@@ -596,10 +600,13 @@ onMounted(async () => {
       ticket.value = await ensureTicket(nonce.value, mode.value);
       draft = await loadDraft(ticket.value, nonce.value);
     }
+    entered();
     adopt(draft);
     await hydrateGeo();
     stage.value = "ready";
-  } catch (err) { reportCaught(err, "EditorPage");
+  } catch (err) {
+    if (reenter(err, mode.value, nonce.value)) return;
+    reportCaught(err, "EditorPage");
     fail(err);
   }
 });
