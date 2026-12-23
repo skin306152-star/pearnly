@@ -17,5 +17,10 @@ MR_FIELDS = {{"branch": _one("00000", "HQ"), "dept": _one("D1", "Dept"), "job": 
     "items": _new_units.item_marks({{"inpdupdata": [[1, "OLD-1", {KNOWN!r}]]}})}}
 MR_CHOSEN = {CHOSEN!r}
 _menu = lambda code, label: [{{"idmenu": code, "label": label, "linked": True}}]
+def mr_boxed(name):
+    """MR.ERP 里另有一件按「กล่อง」买卖的物料，单位推送时读到过（D-80）。"""
+    MR_FIELDS["items"] = _new_units.item_marks({{"inpdupdata": [[1, "OLD-1", {KNOWN!r}], [2, "OLD-2", name]]}})
+    MR_FIELDS["item_units"] = {{"OLD-2": {{"std": "BOX", "buy": "BOX", "buy_factor": "1", "sell": "BOX", "sell_factor": "1",
+                                         "names": {{"BOX": "กล่อง"}}, "name": name}}}}
 MR_PAGES = {{"impaptran": _menu("68", "ซื้อ"), "impartran": _menu("119", "ขายเชื่อ"), "imparse": _menu("126", "ใบขายเงินสด")}}
 '''
