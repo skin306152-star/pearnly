@@ -27,6 +27,9 @@ import sys
 import tomllib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from js_source import Unreadable, mask  # noqa: E402  共用切段：注释、字符串、模板、正则、标签文字都不算代码
+
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / "tests" / "baseline" / "swallowed_errors.toml"
 PATTERNS = ("apps/*/*/public/**/*.js", "apps/*/*/**/doctype/**/*.js", "apps/*/*/**/page/**/*.js", "apps/*/*/**/report/**/*.js",
@@ -50,40 +53,6 @@ def files():
                 continue
             seen.add(rel)
             yield rel, path.read_text(encoding="utf-8", errors="replace")
-
-
-def mask(text: str) -> str:
-    """把字符串、模板串、注释、正则字面量换成空格（保留长度与换行），后面的配对与匹配只看代码。"""
-    out, i, n = list(text), 0, len(text)
-    def blank(a, b):
-        for k in range(a, b):
-            if out[k] != "\n":
-                out[k] = " "
-    while i < n:
-        c = text[i]
-        if c == "/" and i + 1 < n and text[i + 1] == "/":
-            j = text.find("\n", i)
-            j = n if j < 0 else j
-            blank(i, j); i = j; continue
-        if c == "/" and i + 1 < n and text[i + 1] == "*":
-            j = text.find("*/", i + 2)
-            j = n if j < 0 else j + 2
-            blank(i, j); i = j; continue
-        if c in "'\"`":
-            j = i + 1
-            while j < n and text[j] != c:
-                if text[j] == "\\":
-                    j += 1
-                elif c == "`" and text[j] == "$" and j + 1 < n and text[j + 1] == "{":
-                    depth, j = 1, j + 2
-                    while j < n and depth:
-                        depth += {"{": 1, "}": -1}.get(text[j], 0)
-                        j += 1
-                    continue
-                j += 1
-            blank(i + 1, min(j, n)); i = j + 1; continue
-        i += 1
-    return "".join(out)
 
 
 def match_close(code: str, start: int, open_ch: str, close_ch: str) -> int:
@@ -110,9 +79,9 @@ def try_body(code: str, text: str, at: int) -> str:
     return text[k:close] if close >= 0 and k >= 0 and re.search(r"\btry\s*$", code[max(0, k - 20):k]) else ""
 
 
-def catches(text: str):
-    """每个 catch：(行号, 形式, 处理代码原文, 上下文 = try 块 + 处理代码)。"""
-    code = mask(text)
+def catches(text: str, name: str = ""):
+    """每个 catch：(行号, 形式, 处理代码原文, 上下文 = try 块 + 处理代码, 处理代码只留代码的部分)。"""
+    code = mask(text, name)
     for m in re.finditer(r"(\.\s*catch\s*\()|(\bcatch\b\s*(\([^)]*\))?\s*\{)", code):
         line = code.count("\n", 0, m.start()) + 1
         if m.group(1):
@@ -121,12 +90,12 @@ def catches(text: str):
             handler = text[start + 1:end]
             # 上下文带上前两行：同一个文件里一模一样的 `.catch(() => null)` 行常有好几处，单看这一行认不出是哪个
             near = "\n".join(text.splitlines()[max(0, line - 3):line])
-            yield line, ".catch()", handler, near + " " + handler
+            yield line, ".catch()", handler, near + " " + handler, code[start + 1:end]
         else:
             start = m.end() - 1
             end = match_close(code, start, "{", "}")
             handler = text[start + 1:end]
-            yield line, "try/catch", handler, try_body(code, text, m.start()) + " " + text.splitlines()[line - 1] + " " + handler
+            yield line, "try/catch", handler, try_body(code, text, m.start()) + " " + text.splitlines()[line - 1] + " " + handler, code[start + 1:end]
 
 
 def scan_report_ok() -> bool:
@@ -134,7 +103,7 @@ def scan_report_ok() -> bool:
     path = ROOT / SCAN_READER
     if not path.is_file():
         return False
-    code = mask(path.read_text(encoding="utf-8", errors="replace"))
+    code = mask(path.read_text(encoding="utf-8", errors="replace"), SCAN_READER)
     found = list(re.finditer(r"\bfunction\s+report\s*\(\s*error\s*,\s*kind\s*\)\s*\{", code))
     if len(found) != 1 or re.search(r"\breport\s*=", code):
         return False
@@ -148,11 +117,12 @@ def scan_report_ok() -> bool:
     return re.search(r"(^|,)\s*report\s*(,|$)", names) is not None
 
 
-def classify(handler: str, scan_ok: bool = False) -> str:
+def classify(handler: str, code: str, scan_ok: bool = False) -> str:
+    """``code``：处理代码去掉注释、字符串（只看它，注释里写着 throw 不算重抛）；``handler`` 原文认写法。"""
     body = handler.strip()
-    if RETHROW.search(mask(handler)):
+    if RETHROW.search(code):
         return "rethrow"
-    if REPORT.search(handler) or (scan_ok and SCAN_REPORT.search(mask(handler))):
+    if REPORT.search(code) or (scan_ok and SCAN_REPORT.search(code)):
         return "report"
     if not body or re.fullmatch(r"(\(\s*\)|_|\w+)\s*=>\s*(\{\s*\}|null|undefined|void 0|false|true|\[\]|\{\}|\(\s*\)|\"\"|''|0)", body) \
             or re.fullmatch(r"(\(\s*\)|_|\w+)\s*=>\s*\{\s*\}", body):
@@ -170,8 +140,12 @@ def scan():
     scan_ok = scan_report_ok()
     for rel, text in files():
         lines = text.splitlines()
-        for line, form, handler, context in catches(text):
-            yield {"file": rel, "line": line, "form": form, "kind": classify(handler, scan_ok),
+        try:
+            found = list(catches(text, rel))
+        except Unreadable as error:  # 切不明白的文件不能当成没有 catch
+            raise Unreadable(f"{rel}: {error}") from None
+        for line, form, handler, context, code in found:
+            yield {"file": rel, "line": line, "form": form, "kind": classify(handler, code, scan_ok), "code": code,
                    "text": lines[line - 1].strip()[:140], "handler": " ".join(handler.split())[:160],
                    "context": " ".join(context.split())}
 
@@ -192,7 +166,12 @@ def registered(item, allow, items):
 
 
 def main(argv) -> int:
-    items = list(scan())
+    try:
+        items = list(scan())
+    except Unreadable as error:
+        print(f"{error}：这份源码切不明白，后面的 catch 查不到（多半是 scripts/js_source.py 没想到的写法，补上它）")
+        print("吞错闸门：不通过（有文件读不了）")
+        return 1
     if "--list" in argv:
         for item in items:
             print(f'{item["kind"]:<8} {item["form"]:<10} {item["file"]}:{item["line"]}  {item["text"]}')
@@ -208,7 +187,7 @@ def main(argv) -> int:
     loose = [e for e in allow if len(hits(e, items)) > 1]
     missing = [e for e in allow if not str(e.get("reason", "")).strip()]
     # 用了扫码上报却核对不上它的定义：单独说清楚（那几处同时按吞错列出）
-    broken = [] if scan_report_ok() else [i for i in items if SCAN_REPORT.search(mask(i["handler"]))]
+    broken = [] if scan_report_ok() else [i for i in items if SCAN_REPORT.search(i["code"])]
     if broken:
         print(f'{SCAN_READER}: PearnlyScan.report 的定义不再是「预期原因跳过、其余交 globalThis.pearnlyCaught」或没以 report 导出，'
               f'{len(broken)} 处扫码 catch 不算上报')

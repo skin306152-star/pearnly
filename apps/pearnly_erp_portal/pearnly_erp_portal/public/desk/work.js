@@ -58,6 +58,7 @@
 				if (message) return String(message);
 			}
 		} catch (error) {
+			window.pearnlyCaught?.(error, "work");
 			// 不是标准错误体（网关 502 之类）——下面按状态码说。
 		}
 		return Number(status) ? __("intake.error.http", [status]) : __("intake.error.poll_unreachable");
@@ -72,7 +73,7 @@
 			method: "POST", body, credentials: "same-origin",
 			headers: {"X-Frappe-CSRF-Token": frappe.csrf_token, Accept: "application/json"},
 		});
-		const payload = await response.json().catch(() => null);
+		const payload = await response.json().catch(window.pearnlyReported?.(() => null, "work") || (() => null));
 		if (!response.ok || !payload || !("message" in payload)) {
 			frappe.msgprint({message: server_message(payload, response.status), indicator: "red"});
 			throw new Error("request failed");
@@ -170,7 +171,7 @@
 		};
 
 		// ── 看板切换（页面原生筛选区第一格）与筛选 ─────────────────────────────
-		const stored_board = () => { try { return localStorage.getItem(BOARD_KEY) || ""; } catch (error) { return ""; } };
+		const stored_board = () => { try { return localStorage.getItem(BOARD_KEY) || ""; } catch (error) { window.pearnlyCaught?.(error, "work"); return ""; } };
 		const board_field = page.add_field({fieldname: "board", fieldtype: "Select", label: t("erp.work.board.label"),
 			change: () => void switch_board(board_field.get_value())});
 		const filters = {
@@ -316,10 +317,10 @@
 		}, {passive: false});
 		const adder = $('<div class="kanban-column pearnly-work-column pearnly-work-add-list">').appendTo(board);
 		const collapsed = new Set((() => {
-			try { return JSON.parse(localStorage.getItem(COLLAPSED) || "[]"); } catch (error) { return []; }
+			try { return JSON.parse(localStorage.getItem(COLLAPSED) || "[]"); } catch (error) { window.pearnlyCaught?.(error, "work"); return []; }
 		})());
 		const save_collapsed = () => {
-			try { localStorage.setItem(COLLAPSED, JSON.stringify([...collapsed])); } catch (error) { /* 无痕窗口 */ }
+			try { localStorage.setItem(COLLAPSED, JSON.stringify([...collapsed])); } catch (error) { /* 无痕窗口 */ window.pearnlyCaught?.(error, "work"); }
 		};
 		// 色块（照 Trello 直接点选）：列表颜色、标签颜色共用；当前选中的打勾。列表的色块用列表实际的底色
 		// （`list-tints`，用户 2026-09-27：选的时候鲜艳、画出来是浅色，对不上）。
@@ -662,7 +663,7 @@
 						foreign: data.foreign || [], mirrors: data.mirrors || [],
 						members: data.members, labels: data.labels, fields: data.fields || [], me: data.me,
 						admin: data.admin, unread: data.unread, loaded_at: Date.now()});
-					try { localStorage.setItem(BOARD_KEY, data.board.name); } catch (error) { /* 无痕窗口 */ }
+					try { localStorage.setItem(BOARD_KEY, data.board.name); } catch (error) { /* 无痕窗口 */ window.pearnlyCaught?.(error, "work"); }
 					refresh_filter_options();
 					show_rights();
 					render();
@@ -695,6 +696,7 @@
 					after: item.nextAll(cards).first().attr("data-name") || null}, "POST"));
 				render();
 			} catch (error) {
+				window.pearnlyCaught?.(error, "work");
 				await reload();
 			}
 		};
@@ -1161,7 +1163,7 @@
 			// 卡片在别的看板（提醒、卡片链接、别的看板镜像过来的卡）：先切到那块板（照 Trello），列表 / 标签 / 字段才对得上。
 			if (data.board !== state.board?.name) await switch_board(data.board);
 			const editable = data.rights.includes("edit");
-			let details = (() => { try { return localStorage.getItem(DETAILS) !== "0"; } catch (error) { return true; } })();
+			let details = (() => { try { return localStorage.getItem(DETAILS) !== "0"; } catch (error) { window.pearnlyCaught?.(error, "work"); return true; } })();
 			let modified = data.modified;
 			let watching = data.watching;
 			let attachments = data.attachments;
@@ -1257,7 +1259,7 @@
 			};
 			const toggle_details = () => {
 				details = !details;
-				try { localStorage.setItem(DETAILS, details ? "1" : "0"); } catch (error) { /* 无痕窗口 */ }
+				try { localStorage.setItem(DETAILS, details ? "1" : "0"); } catch (error) { /* 无痕窗口 */ window.pearnlyCaught?.(error, "work"); }
 				d.fields_dict.details.$input.text(t(details ? "erp.work.activity.hideDetails" : "erp.work.activity.showDetails"));
 				draw_activity(activity_rows);
 			};
@@ -1733,6 +1735,7 @@
 						try {
 							await quick_update(card, values);
 						} catch (error) {
+							window.pearnlyCaught?.(error, "work");
 							info.revert();
 						}
 					},
@@ -1875,7 +1878,7 @@
 		const switch_board = async name => {
 			if (!name || name === state.board?.name) return;
 			state.board = {name, rights: []};
-			try { localStorage.setItem(BOARD_KEY, name); } catch (error) { /* 无痕窗口 */ }
+			try { localStorage.setItem(BOARD_KEY, name); } catch (error) { /* 无痕窗口 */ window.pearnlyCaught?.(error, "work"); }
 			// 换板时筛选清空（成员、标签都是那块板的）。
 			searching++;
 			state.search_hits = null;
@@ -1919,7 +1922,7 @@
 					d.hide();
 					p.success(t("erp.work.board.archived"), "cancel");
 					state.board = null;
-					try { localStorage.removeItem(BOARD_KEY); } catch (error) { /* 无痕窗口 */ }
+					try { localStorage.removeItem(BOARD_KEY); } catch (error) { /* 无痕窗口 */ window.pearnlyCaught?.(error, "work"); }
 					await reload();
 				}, "btn-default");
 			}
@@ -1947,7 +1950,7 @@
 					// 自己离开了一块看不到的私有板：回到默认看板。
 					d.hide();
 					state.board = null;
-					try { localStorage.removeItem(BOARD_KEY); } catch (error) { /* 无痕窗口 */ }
+					try { localStorage.removeItem(BOARD_KEY); } catch (error) { /* 无痕窗口 */ window.pearnlyCaught?.(error, "work"); }
 				}
 				await reload();
 				if (data.board) draw();

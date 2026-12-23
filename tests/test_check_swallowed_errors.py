@@ -25,7 +25,7 @@ DEFINITION = ("\tfunction report(error, kind) {\n\t\tif (EXPECTED.has(reason(err
 
 
 def scan_catches():
-    return [i for i in gate.scan() if i["file"] in (READER, DESK) and gate.SCAN_REPORT.search(gate.mask(i["handler"]))]
+    return [i for i in gate.scan() if i["file"] in (READER, DESK) and gate.SCAN_REPORT.search(i["code"])]
 
 
 def run_main():
@@ -75,7 +75,7 @@ for case, text in broken.items():
             gate.ROOT, gate.REGISTRY = real_root, real_registry
 
 # 3. 只认这一个名字：别的叫 report 的函数不算上报
-assert gate.classify('(error) => report(error, "x")', True) != "report"
-assert gate.classify('(error) => helper.report(error, "x")', True) != "report"
-assert gate.classify('(error) => window.PearnlyScan.report(error, "x")', False) != "report"
+assert gate.classify('(error) => report(error, "x")', '(error) => report(error, "x")', True) != "report"
+assert gate.classify('(error) => helper.report(error, "x")', '(error) => helper.report(error, "x")', True) != "report"
+assert gate.classify('(error) => window.PearnlyScan.report(error, "x")', '(error) => window.PearnlyScan.report(error, "x")', False) != "report"
 print("swallowed error gate: PearnlyScan.report counts as reporting only while its definition reports everything but the expected camera conditions")
