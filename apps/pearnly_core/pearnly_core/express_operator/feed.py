@@ -469,6 +469,8 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
             # 没有本人的电脑在等（一台都没有 / 够不到账套 / 只有同事的在线）：写明为什么，用单据页同一句（11-16 H 组：只写「等待电脑」）
             waiting_on = no_computer
         shown = max(last, stopping) if stopping else last  # 点了停止、手上这张还没录完：当场换成「正在停止」（12-23 D-27）
+        if stopping:  # 因停止撤回、没录的不算录过：正录着第 1 张就写第 1 张
+            concluded -= sum(1 for item in docs if item["state"] == "not_done" and _resumable(item["raw"]))
         out.progress(f"{p}pg_{label}_{concluded}_{_ms(shown)}", "", concluded, len(docs), label, shown,
                      detail=waiting_on, bump=8 if stopping else 6 if status == "queued" else 7)
     else:

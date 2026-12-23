@@ -452,6 +452,10 @@ class ProjectionTests(unittest.TestCase):
             self.assertNotEqual(after["id"], before["id"])                    # 新编号才会推给页面
             self.assertGreater(after["processed_at"], before["processed_at"])  # 时间在后，页面才换上
         self.assertEqual(whole("attention", [_doc(1, "saved", docnum="RR1")], stopping_at=at), [])
+        # 正录第 1 张、第 2 张因停止撤回：写「第 1/2 张」，撤回的不算录过；录完的照数
+        rest = _doc(2, "not_done", REASONS["stopped"])
+        self.assertEqual([(e["done"], e["total"]) for e in whole("running", [_doc(1, "queued"), rest], stopping_at=at)], [(0, 2)])
+        self.assertEqual([(e["done"], e["total"]) for e in whole("running", [_doc(1, "saved"), rest, _doc(3, "queued")], stopping_at=at)], [(1, 3)])
 
     def test_a_task_waiting_for_the_computer_names_the_owners_computer(self):
         # A 线 11-12：任务排着等电脑时，整段进度带上在等的本人电脑名称（产品钩子 waiting_on，按任务主人；同事的电脑不算），

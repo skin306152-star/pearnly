@@ -153,6 +153,7 @@ def judge(params, results, camera_code=None):
          "ok": bool(before.get("button")) and not before.get("disabled") and "正在停止" not in before.get("line", "")},
         {"case": "点完当场（5 秒内）停止键不能再点、名字与状态行都是「正在停止」", "seen": stop,
          "ok": bool(stop.get("seen")) and stop.get("ms", 9e9) < 5000 and stop.get("label") == "正在停止"},
+        {"case": "刷新后写的是正在录的第 1 张（撤回的第 2 张不算录过）", "seen": again.get("line"), "ok": "第 1/2 张" in again.get("line", "")},
         {"case": "刷新后还是「正在停止」（别的设备上打开也一样）", "seen": again, "ok": bool(again.get("seen"))},
         {"case": "手上这张录完：不再说正在停止，单号在、出【继续】", "seen": done,
          "ok": bool(done.get("seen")) and not done.get("button") and "正在停止" not in (done.get("text", "") + done.get("line", ""))
