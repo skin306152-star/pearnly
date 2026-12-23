@@ -111,6 +111,14 @@ class Record(unittest.TestCase):
         row = {"unit": "PCS", "purchase_unit": "BOX", "purchase_factor": "12.00", "sale_unit": "PCS", "sale_factor": "1", "names": NAMES}
         self.assertEqual(rules.of_product(row), found)
 
+    def test_a_full_read_replaces_the_units_kept_for_an_item(self):
+        products = [{"code": "A1", "name": "Mug", "unit": "PCS", "purchase_unit": "BOX", "purchase_factor": "12", "sale_unit": "PCS", "sale_factor": "1"},
+                    {"code": "A2", "name": "Cup", "unit": "PCS", "purchase_unit": "PCS", "purchase_factor": "1", "sale_unit": "PCS", "sale_factor": "1"}]
+        table = [{"code": code, "name": name} for code, name in NAMES.items()]
+        found = rules.refreshed({"A1": BOX_ONLY, "GONE": BOX_ONLY}, products, table)
+        self.assertEqual((list(found), found["A1"]["buy_factor"], found["A1"]["names"]["BOX"], found["A1"]["name"]), (["A1"], "12", "กล่อง", "Mug"))
+        self.assertEqual(rules.refreshed(None, products, table), {})
+
     def test_an_unreadable_record_gives_nothing(self):
         for record in (None, [], [""] * 54, ["x"] * 30):
             self.assertEqual(rules.of_record(record), {})
