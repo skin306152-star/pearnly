@@ -364,6 +364,7 @@
 	};
 	p.trade = {
 		// 一段日期 = 两格原生日期框「开始日期 / 结束日期」，只此一套（收发存报表、收款，用户 12-23）；只要一天就两格填同一天。
+		// 收发存报表的导出弹窗与明细照同样的控件与标签直接写在字段表里（分栏检查按字面读字段）。
 		// `names`：两格的字段名；`extra(字段名)`：各格另加的属性（默认值、必填、change）
 		day_pair(names = ["date_from", "date_to"], extra = () => ({})) {
 			return names.map((fieldname, index) => ({ fieldtype: "Date", fieldname,

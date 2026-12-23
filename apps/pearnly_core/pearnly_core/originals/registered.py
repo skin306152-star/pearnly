@@ -85,7 +85,8 @@ def entries(names) -> dict:
     """一批 File 的登记内容 ``{File 名: dict 或 None（不是登记文件）}``，外加挂在哪张单上（``attached_to``）与本机文件的大小、名字：
     一条查询取全，登记直接读盘，不逐份建文档（打包几千张凭证用）。**不判权限**：调用方先判过这些文件所挂的单据。"""
     out = {}
-    for row in frappe.get_all("File", filters={"name": ["in", list(names) or [""]]}, limit_page_length=0,
+    for row in frappe.get_all("File",  # bounded: 按调用方给的名单取
+                              filters={"name": ["in", list(names) or [""]]}, limit_page_length=0,
                               fields=["name", "file_name", "file_url", "file_size", "attached_to_doctype", "attached_to_name"]):
         found = None
         if NAME.fullmatch(row.file_name or "") and URL.fullmatch(row.file_url or ""):
