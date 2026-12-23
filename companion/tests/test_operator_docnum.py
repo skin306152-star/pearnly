@@ -11,7 +11,7 @@ from companion.express_operator import precheck
 from companion.express_operator import recipe as R
 from companion.express_operator.book import DbfBook, compare
 from companion.express_operator.draft import Draft, Line
-from companion.express_operator.engine import Engine
+from companion.express_operator.engine import Engine, same_number
 
 RECIPE = R.load()
 
@@ -55,10 +55,83 @@ def test_a_number_express_changes_on_leaving_the_cell_stops_before_any_number_is
     assert "IV69129990" in rec["detail"]
 
 
-def test_a_printed_number_with_a_space_inside_is_left_to_express():
-    draft = _sale(number="IV 6912999")
+def test_a_printed_number_with_a_space_inside_stops_instead_of_taking_another_number():
+    """这一格留不住中间的空格（离开时补 0）：不换成别的号录，停下交人，没占号。"""
+    rec, sim = _run(_sale(number="IV 6912999"))
+    assert rec["outcome"] == "need_human" and "IV 6912999" in rec["detail"] and not sim.book["ARTRN"]
+
+
+@pytest.mark.parametrize("number", ["IV1", "IV00012", "IV0000012", "IV69129999", "IV6912999999", "IV69/0012", "IV69A12"])
+@pytest.mark.parametrize("doc_type", ["IV", "HS"])
+def test_a_number_of_any_length_goes_in_as_printed(doc_type, number):
+    """账套流水是 7 位：短于、等于、长于它的，到这一格放得下的 12 位为止，都原样进单号与税表，前面的 0 不多不少。"""
+    number = doc_type + number[2:]
+    rec, sim = _run(_sale(doc_type, number))
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"], rec
+    assert sim.book["ARTRN"][0]["DOCNUM"] == sim.book["ISVAT"][0]["DOCNUM"] == sim.book["ARTRN"][0]["YOUREF"] == number
+
+
+@pytest.mark.parametrize("change", ["IV0000001", "IV06912999"])
+def test_a_number_changed_after_the_lines_is_not_saved(change):
+    """录明细时单号被换掉（别的电脑先用了、Express 自己改）：按「保存」之前发现，不存，占的号照放弃流程作废。"""
+    sim = FakeExpress(RECIPE.data)
+    engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None, clock=sim.clock)
+    real = engine.check_totals
+
+    def swap(text):
+        sim.head[sim.docnum_label()] = change
+        return real(text)
+
+    engine.check_totals = swap
+    rec = engine.run(_sale())
+    assert rec["outcome"] == "need_human" and change in rec["detail"], rec
+    assert not any(e.get("name") == "saved" for e in rec.get("events", []))
+
+
+@pytest.mark.parametrize("doc_type", ["RR", "HP", "IV", "HS"])
+@pytest.mark.parametrize("number", ["7", "0012", "69-0045", "1,234", "INV69 0001", "PDMINV0926018OP"])
+def test_the_other_side_number_goes_in_as_printed(doc_type, number):
+    doc = next(d for d in samples() if d.doc_type == doc_type)
+    draft = Draft("D1", doc_type, doc.date, doc.party_code, [Line("501780", "2", "90")], ref_no=number)
+    rec, _sim = _run(draft)
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"], rec
+
+
+@pytest.mark.parametrize("want,seen", [("0012", "12"), ("1,234", "1234"), ("INV 1", "INV1"), ("INV1", "INV  1"), ("INV1", "inv1"), ("INV1", "")])
+def test_numbers_are_compared_as_they_stand(want, seen):
+    assert not same_number(want, seen) and same_number(want, want + "   ")
+
+
+def test_a_no_break_space_is_the_same_as_the_dot_express_shows():
+    assert same_number("INV\u00a01", "INV•1  ") and not same_number("INV\u00a01", "INV1")
+
+
+def test_a_number_a_person_changed_is_reported_as_interrupted():
+    """人在 Express 里动过号码格：说成被打断（对话里给「继续 / 停止」），不说成认不出的画面。"""
+    sim = FakeExpress(RECIPE.data, inject={"docnum_tail": "0"})
+    engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None, clock=sim.clock)
+    real = engine._check_numbers
+
+    def touched():
+        engine._touched = True
+        real()
+
+    engine._check_numbers = touched
+    rec = engine.run(_sale())
+    assert rec["outcome"] == "need_human" and rec["reason"] == "interrupted" and rec["interrupt"]["stage"] == "editing", rec
+    assert not sim.book["ARTRN"]
+
+
+@pytest.mark.parametrize("doc_type", ["RR", "HP", "IV", "HS"])
+def test_a_reference_the_cell_did_not_keep_is_not_saved(doc_type, monkeypatch):
+    """对方单号格少收了字（打丢前面的 0）：原来按数值比当成一样，存进去才报不符；现在占号之前就停。"""
+    doc = next(d for d in samples() if d.doc_type == doc_type)
+    draft = Draft("D1", doc_type, doc.date, doc.party_code, [Line("501780", "2", "90")], ref_no="0012")
+    real = Engine.act
+    monkeypatch.setattr(Engine, "act", lambda self, acts, *a, **k: real(self, [
+        dict(x, text="12") if x.get("do") == "type" and x.get("text") == "0012" else x for x in acts], *a, **k))
     rec, sim = _run(draft)
-    assert rec["outcome"] == "saved" and draft.docnum == "" and sim.book["ARTRN"][0]["DOCNUM"] == "IV0000001"
+    assert rec["outcome"] == "need_human" and not sim.book["ARTRN"] and not sim.book["APTRN"], rec
 
 
 def test_without_a_number_express_goes_on_counting():
