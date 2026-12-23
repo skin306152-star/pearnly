@@ -9,7 +9,7 @@ ensure_customer``、``product_master.ensure_item / ensure_account_item / ensure_
 只把行记进记录器，一次交 runner。所以在**交成之后**（``shared_write.commit`` 读回通过、丢掉撤销日志之后）按这次真正追加进
 ``APMAS / ARMAS / STMAS`` 的行记下（:func:`note_appended`），没交成（撞上、读回不符撤回、快速重试的前几轮）一行都不记。写账线在一件
 写账外面套 :func:`recording`，写成后把记下的行放进回执。行的形状与定时读回上报的目录同一种（``catalog_probe.probe_suppliers /
-probe_customers / probe_products``：供应商、客户 ``{code, name, tax_id, branch}``，物料 ``{code, name, kind}``），服务端用同一套净化、
+probe_customers / probe_products``：供应商、客户 ``{code, name, tax_id, branch}``，物料 ``{code, name, kind}``，库存品另带单位），服务端用同一套净化、
 按编码并进已上报的目录。
 
 只在套着 :func:`recording` 时记（别处交记录器什么都不记）；写账线一件一件写，单线程。直写只在写成时报；代录开工前建的档单独提交、
@@ -79,11 +79,15 @@ def party_row(code, name, tax_id, orgnum) -> dict:
 
 def product_row(row: dict) -> dict:
     """物料一行（同 ``catalog_probe.probe_products``：STKTYP 是 ``0`` 为库存品）。``row`` 是刚追加进 STMAS 的那一行。
-    库存品另带建出的「允许负库存」``negallow``（STMAS.NEGALLOW，12-17）：服务端拿它比载荷要的值（写后读回核对）。"""
+    库存品另带建出的「允许负库存」``negallow``（STMAS.NEGALLOW，12-17）：服务端拿它比载荷要的值（写后读回核对）；也带自己的单位（同目录，
+    12-23）：下一次读回之前再来这件物料的票，票面单位对不上照样会问。"""
+    from .catalog_probe import item_units
+
     out = {"code": _text(row.get("STKCOD")), "name": _text(row.get("STKDES")),
            "kind": "stock" if _text(row.get("STKTYP")) == "0" else "non_stock"}
     if out["kind"] == "stock":
         out["negallow"] = _text(row.get("NEGALLOW")).upper()
+        out.update(item_units(lambda field: _text(row.get(field))))
     return out
 
 
