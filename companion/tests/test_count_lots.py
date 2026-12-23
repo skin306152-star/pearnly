@@ -14,7 +14,7 @@ import pytest
 
 from account_rules_fixture import cost_method, isinfo, seed
 from companion import dbf_schema as S, dbf_transfer, dbf_void
-from test_dbf_stock import INVENTORY_ACC, OFFSET_ACC, _chain, _entry, _journal, _line, _receipt, _set_master, _write, book  # noqa: F401
+from test_dbf_stock import INVENTORY_ACC, COGS_ACC, _chain, _entry, _journal, _line, _receipt, _set_master, _write, book  # noqa: F401
 from test_stock_location import _rows, _stloc, acct  # noqa: F401
 from test_void_rechain import _void
 
@@ -84,7 +84,7 @@ def test_a_count_loss_takes_the_lots_like_a_sale(book, by_place, qty, value, aft
     if by_place:
         assert (now["place"]["MLOTNUM"], now["place"]["MREMBAL"], now["place"]["MREMVAL"]) == (head, bal, val)
         assert now["place"]["LOCVAL"] == 2300.0 - value
-    assert _journal(acct, res.docnum)[1] == [("0", OFFSET_ACC, Decimal(f"{value:.2f}"), "1"),
+    assert _journal(acct, res.docnum)[1] == [("0", COGS_ACC, Decimal(f"{value:.2f}"), "1"),
                                              ("1", INVENTORY_ACC, Decimal(f"{value:.2f}"), "1")]
     _void_ok(acct, res, qty)
     assert _read(acct) == before
