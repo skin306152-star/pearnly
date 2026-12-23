@@ -23,7 +23,9 @@ function element() {
 }
 
 // `route` = [] 时停在列表，['new'] 时直接进二级页面。
-function boot({ direction = 'in', route = [], doc = null, can_write = true, suggested = '', single = false } = {}) {
+// `departments`：这家公司有启用的部门（`transactions.js` 的 `p.department`，12-22）。
+function boot({ direction = 'in', route = [], doc = null, can_write = true, suggested = '', single = false,
+  departments = false, department = '' } = {}) {
   const calls = [], dialogs = [], routes = [], successes = [], editors = [];
   const dialog_values = {}, page_fields = {};
   let list_options, list_reloads = 0, primary = null, form_values = null;
@@ -38,8 +40,13 @@ function boot({ direction = 'in', route = [], doc = null, can_write = true, sugg
     // 不按台管理的物料：不登记、不选台，明细原样回来。
     serials: { collect: async lines => lines },
     // 建议仓（`transactions.js` 的 `p.place`，服务端 `warehouses.prefill`）。
-    place: { defaults: async () => ({ warehouse: suggested, single }), titles: async () => {}, track: () => null, put() {},
+    place: { defaults: async () => ({ warehouse: suggested, single, departments, department }), titles: async () => {}, track: () => null, put() {},
       field: options => ({ fieldtype: "Link", options: "ERP Warehouse", fieldname: "warehouse", ...options }) },
+    // 部门（`transactions.js` 的 `p.department`）：同形状的桩。公司没有部门时列表不出列与筛选，单头不出这一栏。
+    department: { used: () => departments, title: async () => {}, query: () => ({ filters: {} }),
+      value: values => values?.department || "",
+      column: () => (departments ? [{ fieldname: "department_name" }] : []),
+      filter: () => (departments ? [{ fieldname: "department", fieldtype: "Link" }] : []) },
     escape: value => String(value ?? ""),
     number: value => String(value),
     money: value => String(value),
@@ -124,7 +131,8 @@ function boot({ direction = 'in', route = [], doc = null, can_write = true, sugg
     datetime: { get_today: () => "2026-09-22" },
     get_route: () => ["pearnly-stock-" + direction, ...route],
     set_route: (...parts) => routes.push(parts),
-    confirm: () => {}, msgprint: () => {}, boot: {}, utils: { get_random: () => "key", play_sound() {} },
+    confirm: () => {}, msgprint: () => {}, boot: {},
+    utils: { get_random: () => "key", play_sound() {}, get_link_title: () => "" },
   };
   vm.runInNewContext(source, { frappe, __: key => key, $: () => element() });
   return { calls, dialogs, routes, successes, page,
@@ -266,4 +274,39 @@ async function settle(env) {
   assert.equal(moved.args.warehouse, "WH-00001");
   assert.equal(moved.args.to_warehouse, "WH-00002");
   console.log("PASS a transfer keeps both warehouses on the header");
+
+  // 7) 部门（12-22）：公司有部门时入库 / 出库单头出「部门」一栏、提交时交上去，列表有部门的列与筛选；
+  // 公司没有部门时都不出；调拨不带部门（CC 桌面版写调拨还不带这一栏），有部门的公司也不出、不交。
+  const field_names = dialog_ => dialog_.fields.map(field => field.fieldname).filter(Boolean);
+  const column_names = env_ => (env_.list_options.columns || []).map(column => column.fieldname);
+  const filter_names = env_ => (env_.list_options.filter_fields || []).map(field => field.fieldname);
+  assert.ok(!field_names(dialog).includes("department"), "公司没有部门：单头不出部门");
+  assert.ok(!column_names(env).includes("department_name") && !filter_names(env).includes("department"),
+    "公司没有部门：列表不出部门的列与筛选");
+  for (const way of ["in", "out"]) {
+    const with_departments = boot({ direction: way, departments: true });
+    await with_departments.ready();
+    assert.ok(column_names(with_departments).includes("department_name"), `${way}：列表有部门列`);
+    assert.ok(filter_names(with_departments).includes("department"), `${way}：列表有部门筛选`);
+    await with_departments.primary.action();
+    const opened = with_departments.dialogs.at(-1);
+    const department_field = opened.fields.find(field => field.fieldname === "department");
+    assert.equal(department_field?.options, "ERP Department", `${way}：单头有部门一栏`);
+    with_departments.values = { posting_date: "2026-09-22", department: "DEP-00002" };
+    with_departments.lines.add({ product: "PRD-00001", qty: 1, warehouse: "WH-00003" });
+    await opened.action(with_departments.values, opened);
+    assert.equal(the_call(with_departments, "api_create_stock_entry").args.department, "DEP-00002", `${way}：选的部门交给服务端`);
+  }
+  const move_with = boot({ direction: "transfer", departments: true });
+  await move_with.ready();
+  assert.ok(!column_names(move_with).includes("department_name") && !filter_names(move_with).includes("department"),
+    "调拨列表不出部门");
+  await move_with.primary.action();
+  const move_with_dialog = move_with.dialogs.at(-1);
+  assert.ok(!field_names(move_with_dialog).includes("department"), "调拨单头不出部门");
+  move_with.values = { posting_date: "2026-09-22", warehouse: "WH-00001", to_warehouse: "WH-00002", department: "DEP-00002" };
+  move_with.lines.add({ product: "PRD-00001", qty: 1 });
+  await move_with_dialog.action(move_with.values, move_with_dialog);
+  assert.ok(!("department" in the_call(move_with, "api_create_stock_entry").args), "调拨不交部门");
+  console.log("PASS the department shows on receipts and issues of a company that has departments, never on transfers");
 })().catch(error => { console.error(error); process.exitCode = 1; });
