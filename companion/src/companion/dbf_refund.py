@@ -741,7 +741,7 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
         place = (line.stkcod, line.loccod or main)
         stock.extend([place])
         out = stock.add(line.stkcod, place, units.base_qty, line.cost, posopr=POSOPR, seq=line.seq, unit_cost=line.unit_cost)
-        unitpr = price_digits.rounded(line.gross / units.qty if units.qty else line.gross, stock.digits)
+        unitpr = price_digits.per_unit(line.gross, units.qty, stock.digits)
         row = account_rules.localize_stcrd(account_dir, {
             "STKCOD": line.stkcod, "DOCNUM": docnum, "SEQNUM": S.seqnum_text(line.seq), "DOCDAT": docdat, "REFNUM": "",
             "DEPCOD": depcod, "POSOPR": POSOPR, "PEOPLE": cuscod, "TRNQTY": float(units.qty),
