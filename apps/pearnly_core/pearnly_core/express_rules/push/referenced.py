@@ -32,6 +32,9 @@ _ACCOUNT_FIELDS = frozenset(("acc", "items_account", "stock_acccod"))
 # - ``srv``（对方在本账的服务品税口径历史）：只定准备时要不要问、销项带哪一种，定下的冻结在载荷里。进项没带的：直写由写入端写那一刻
 #   按账本历史自己定，代录按默认钮（权责发生），都不看这里这份
 # - ``ivt``（供应商小票税额抵不抵的历史）：只定准备时要不要问「抵不抵」，答案已算进冻结的分录与税额；对方改名、换税号、换分店照旧停
+# 物料的单位与换算（12-23 起心跳目录也报，`cc_desktop.wire.report_rules.PRODUCT_UNIT_KEYS`）：只在准备时拿来问「按哪个单位记」，答案已写进
+# 载荷，写入时电脑按当时的主档核。永远不取：取了的话，桌面版一更新、目录多出这几栏，正排着的单就全被判「推送目标已变更」
+UNIT_COLUMNS = frozenset(("unit", "sale_unit", "sale_factor", "purchase_unit", "purchase_factor", "count_unit", "count_factor"))
 COUNTED = {"stock_acc_groups": ("used_by",), "warehouses": ("used",), "supplier": ("srv", "ivt"), "customer": ("srv",)}
 
 
@@ -98,6 +101,7 @@ def used_masters(payload: Mapping[str, Any], masters: Mapping[str, Any], *, watc
              if watch_new and isinstance(item, Mapping) and not _text(item.get("code")) and _name(item.get("name"))}
     result["products"] = _pick(_rows(masters, "reported_products"),
                                lambda row: _text(row.get("code")) in codes or _name(row.get("name")) in names)
+    result["products"] = [{key: value for key, value in row.items() if key not in UNIT_COLUMNS} for row in result["products"]]
     department = _text(payload.get("depcod"))
     result["departments"] = _pick(_rows(masters, "reported_departments"),
                                   lambda row: bool(department) and _text(row.get("code")) == department)

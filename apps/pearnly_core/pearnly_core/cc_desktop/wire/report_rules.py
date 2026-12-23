@@ -84,10 +84,13 @@ PRODUCT_KEYS = ("code", "name", "kind")
 # 定时 / 整套读回的物料目录另收两键（CC 桌面版 1.12.28 起报，旧版不带）：非库存品挂的成本 / 费用科目 ``account``（ISACC.ACCNUM01）与
 # 收入科目 ``income``（ISACC.ACCNUM03）。没定科目的行按同名物料的科目记（`express_rules.push.choices.catalog_line_accounts`，12-10）。
 # 回执的新建主档行（``new_masters``）仍只带 PRODUCT_KEYS：缺科目的行照今天的口径，下一次读回补上
-PRODUCT_CATALOG_KEYS = PRODUCT_KEYS + ("account", "income")
+# 库存品的单位（12-23，下一版 CC 桌面版起随心跳目录报，旧版不带；ERP 的整读一直有）：库存单位、三个包装单位与换算，栏名同整读。
+# 票面单位对不上时出题用（`express_rules.push.line_basis`）；没有 ``unit`` 的行判不了，不问
+PRODUCT_UNIT_KEYS = ("unit", "sale_unit", "sale_factor", "purchase_unit", "purchase_factor", "count_unit", "count_factor")
+PRODUCT_CATALOG_KEYS = PRODUCT_KEYS + ("account", "income") + PRODUCT_UNIT_KEYS
 # 回执新建的物料行另收库存品的「允许负库存」``negallow``（STMAS.NEGALLOW，CC 桌面版 1.12.28 起带，12-17）：写后读回核对
-# （`express_rules.push.new_item_negallow`）用，不进目录判定
-NEW_MASTER_PRODUCT_KEYS = PRODUCT_KEYS + ("negallow",)
+# （`express_rules.push.new_item_negallow`）用，不进目录判定；与自己的单位（12-23）：下一次读回之前再来这件物料的票照样判得了单位
+NEW_MASTER_PRODUCT_KEYS = PRODUCT_KEYS + ("negallow",) + PRODUCT_UNIT_KEYS
 
 # srv：这家客户在本账套赊销单上的服务品销项税口径串（CC 桌面版 11-12 起随客户档报，`companion/service_vat.customer_report`；
 # "0" = 读过、没有历史）。12-18 前这里漏了它，销项口径判定（`express_rules.push.choices._sales_service_vat`）一直拿不到历史

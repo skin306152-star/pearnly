@@ -214,6 +214,27 @@ class Queue(Base):
         self.assertTrue(leased[0]["payload"]["account_set"])
         self.assertEqual(leased[0]["payload"]["account_dir"], PATH)
 
+    def test_a_pack_line_leaves_as_pieces_for_an_older_desktop_and_as_printed_for_a_newer_one(self):
+        # D-45（12-23）：先由旧版电脑领、退回后由新版电脑领，两次各按各的版本交；存着的那份始终没变
+        line = {"name": "Tea", "code": "P1", "qty": "2.00", "unit": "โหล", "unit_price": "120.00", "amount": "240.00",
+                "item_mode": "stock_sale", "factor": "12"}
+        payload = {"direction": "sales", "account_set": "X", "payload_version": 7, "items": [{**line, "base_unit": "ชน"}]}
+        self.report(self.office, version="1.12.49", payload_version=26)
+        job = jobs.enqueue(source_doctype="ERP Sales Document", source_name="SD-1", request_key="erp:SD-1", actor="staff@x",
+                           book_key=contracts.book_key(contracts.book_identity(PATH, "vsn:1234/5")), payload=payload,
+                           payload_version=7, label="SD-1")
+        stored = frappe.db.get_value(documents.JOB, job["job"], "payload")
+        old = self.lease(self.office)["jobs"][0]["payload"]["items"]
+        self.assertEqual(old, [{"name": "Tea", "code": "P1", "qty": "24", "unit": "ชน", "unit_price": "10.00", "amount": "240.00",
+                                "item_mode": "stock_sale"}])
+        self.assertEqual(self.lease(self.office)["jobs"][0]["payload"]["items"], old)  # 丢了重发的还是同一份
+        self.ack(self.office, job["job"], result="failed", express_docnum=None, error="boom")
+        self.assertEqual(frappe.db.get_value(documents.JOB, job["job"], "status"), "queued")
+        newer = self.context(self.register("staff@x", KEY_B)["device"], "staff@x")
+        self.report(newer, version="1.12.64", payload_version=28)
+        self.assertEqual(self.lease(newer)["jobs"][0]["payload"]["items"], [line])
+        self.assertEqual(frappe.db.get_value(documents.JOB, job["job"], "payload"), stored)
+
     def test_a_job_the_product_no_longer_wants_is_cancelled_instead_of_leased(self):
         """领单前兜底（11-13 作废单）：产品声明了 ``still_wanted`` 且说这件不要了（来源单据已作废）——不交给电脑，撤掉、原因 voided，
         产品收到状态；没声明的站点照旧领。"""

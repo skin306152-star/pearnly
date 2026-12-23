@@ -337,6 +337,17 @@ class Referenced(unittest.TestCase):
             self.assertEqual(used_masters(payload, after), used_masters(payload, self.COUNTS), change)
             self.assertNotEqual(used_masters(payload, after, counted=True), used_masters(payload, self.COUNTS, counted=True), change)
 
+    def test_a_desktop_that_starts_reporting_item_units_does_not_stop_queued_documents(self):
+        """D-44（12-23）：桌面版更新后目录里的物料多出单位几栏，正排着的单（含按旧算法记的指纹）照常领；物料改名照旧停。"""
+        payload = {"items": [{"name": "Tea", "code": "P1"}]}
+        before = {**self.COUNTS, "reported_products": [{"code": "P1", "name": "Tea", "kind": "stock"}]}
+        after = {**before, "reported_products": [{**before["reported_products"][0], "unit": "ชน", "sale_unit": "พค", "sale_factor": "7",
+                                                  "purchase_unit": "ลง", "purchase_factor": "12", "count_unit": "กล", "count_factor": "6"}]}
+        for counted in (False, True):
+            self.assertEqual(used_masters(payload, after, counted=counted), used_masters(payload, before, counted=counted))
+        renamed = {**after, "reported_products": [{**after["reported_products"][0], "name": "Coffee"}]}
+        self.assertNotEqual(used_masters(payload, renamed), used_masters(payload, before))
+
     def test_a_group_warehouse_or_party_that_really_changed_still_changes_the_basis(self):
         """真该停的照旧停：科目组不合格了 / 改名 / 没了，仓库改名 / 没了，对方改名 / 换税号 / 换分店 / 没了。（账套上报里没有单独的「税口径
         设置」一栏，``srv`` / ``ivt`` 都是历史；人选的口径冻结在载荷里。）"""
@@ -608,7 +619,7 @@ class Transport(unittest.TestCase):
         if isinstance(outcome, Exception):
             raise outcome
         payload = {"account_set": "\\\\srv\\s\\x\\" + name, "account_dir": "\\\\srv\\s\\x\\" + name,
-                   "account_root": r"\\srv\s\x", "account_set_row": 1}
+                   "account_root": r"\\srv\s\x", "account_set_row": 1, **getattr(self, "extra", {})}
         self.frozen = payload
         return {"leased": True, "record": {"name": name, "history": "H-" + name, "invoice_no": "INV",
                                            "frozen_payload": payload}, "fence": 1, "attempt_token": "t"}
@@ -736,6 +747,19 @@ class Transport(unittest.TestCase):
                           job_["payload"]["account_set_row"], job_["payload"]["account_uid"]),
                          (r"Z:\X\S2", r"Z:\X", 5, "vol:2"))
         self.assertEqual(self.frozen["account_set"], r"\\srv\s\x\CWP-3")  # 冻结的那份没被改
+
+    def test_a_pack_line_goes_as_pieces_to_an_older_desktop_and_as_printed_to_a_newer_one(self):
+        # D-45（12-23）：Express 没有这个包装、带换算的赊销行，旧版写出来数量 × 单价对不上行金额；按领单那台的版本交，冻结的不动
+        line = {"name": "Tea", "code": "P1", "qty": "2.00", "unit": "โหล", "unit_price": "120.00", "amount": "240.00",
+                "item_mode": "stock_sale", "factor": "12"}
+        self.extra = {"direction": "sales", "items": [{**line, "base_unit": "ชน"}]}
+        for version, qty, unit, price in ((26, "24", "ชน", "10.00"), (None, "24", "ชน", "10.00"), (28, "2.00", "โหล", "120.00")):
+            self.peers[A]["payload_version"] = version
+            self.pending = [_row("CWP-1", "s1")]
+            sent = self.run_lease()["jobs"][0]["payload"]["items"][0]
+            self.assertEqual((sent["qty"], sent["unit"], sent["unit_price"], sent["amount"]), (qty, unit, price, "240.00"), version)
+            self.assertNotIn("base_unit", sent)
+            self.assertEqual(self.frozen["items"], [{**line, "base_unit": "ชน"}])
 
     def test_waiting_for_a_lock_moves_on_to_the_next_account_set(self):
         self.pending = [_row("CWP-1", "s1"), _row("CWP-2", "s2", created=1)]

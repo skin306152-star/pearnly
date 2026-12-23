@@ -26,7 +26,7 @@ from frappe import _
 from pearnly_core.cc_desktop import books, contracts, devices, documents, products, writer_rule
 from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts, report_rules, route_contracts, unknown_rules
 from pearnly_core.express_operator import contracts as operator_contracts
-from pearnly_core.express_rules.push import common, new_item_negallow, wire_location
+from pearnly_core.express_rules.push import common, desktop_units, new_item_negallow, wire_location
 
 JOB = documents.JOB
 OPEN = ("queued", "leased")
@@ -590,6 +590,8 @@ def _redeliver(context, moment):
 def _job(doc, spelling, job, peer):
     payload = wire_location.localize(json.loads(doc.payload or "{}"), path=spelling.path, root=spelling.root,
                                      row=spelling.row, uid=spelling.uid)
+    # 带换算的行按这台电脑的新旧交（D-45）：只改交出去的这一份，存着的不动
+    payload = desktop_units.for_desktop(payload, (peer or route_contracts.Peer()).payload_version)
     # 代录钉的是执行的那台、不是定时任务：电脑前照旧可能有人
     attended = route_contracts.attended(job._replace(route_device="") if operator_contracts.is_operator(payload) else job, peer)
     # 推的人在哪段对话里推的（只在他登录过这台电脑时给，CC 桌面版 1.12.23 ⑨：一批没录成的通知点开回到那段对话；

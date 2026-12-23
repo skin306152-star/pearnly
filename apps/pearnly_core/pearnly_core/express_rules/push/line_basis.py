@@ -56,6 +56,21 @@ def _unit_options(facts, product, unit: str) -> List[Dict[str, Any]]:
     return [*out, *rules.conversion_options(unit, _stock_unit(facts, product))]
 
 
+def unit_answer(facts, subject: str, value: str) -> Optional[str]:
+    """人对「已有物料按哪个单位记」的答案（归类键 ``[账套|]unit|方向|物料码|票面单位``）→ 存的值；不合这件物料的选项回空串。
+    不是这一题的归类键（新物料的单位，键是存货题那一个）回 None，由调用方照单位表核。"""
+    parts = str(subject or "").split("|")
+    at = next((index for index in range(min(2, len(parts))) if parts[index] == UNIT and parts[index + 1:index + 2] in (["sales"], ["purchase"])), None)
+    if at is None or len(parts) < at + 4:
+        return None
+    product = ((facts or {}).get("products") or {}).get(parts[at + 2])
+    if product is None:
+        return ""
+    code, sep, number = str(value or "").strip().partition(":")
+    kept = f"{code}:{rules._num(rules._dec(number))}" if sep else code
+    return "" if rules.answer_problem({"options": _unit_options(facts, product, parts[at + 3])}, kept) else kept
+
+
 def _stock_unit(facts, product) -> str:
     """这件物料库存单位的名称；新物料的单位还没定，回空。"""
     code = product["unit"] if product else ""
@@ -158,4 +173,4 @@ def apply(items: Iterable[Dict[str, Any]], applied: Mapping[str, Any], norm_of: 
             item.update({"cost_choice": code, **({"cost": number} if code == rules.COST_GIVEN else {})})
 
 
-__all__ = ["COST", "COST_ASK", "COST_OFF", "QuantityUnfit", "UNIT", "apply", "cost_prefix", "decide", "line_key", "unit_key", "unit_text"]
+__all__ = ["COST", "COST_ASK", "COST_OFF", "QuantityUnfit", "UNIT", "apply", "cost_prefix", "decide", "line_key", "unit_answer", "unit_key", "unit_text"]
