@@ -315,6 +315,17 @@ def confirm(ctx, doc_ids, consent) -> dict:
     return {"status": "done", "docs": docs}
 
 
+def _needs_choice(reason) -> bool:
+    """没写成的原因是不是要人选一次：Express 的 ``choice_needed:…``、电脑停在单位要选，或 MR.ERP 推送时才读到的导入菜单 / 默认值
+    （12-24 D-70：后两种原来不认，卡上只剩失败，要去别处选）。"""
+    from pearnly_core.cc_desktop.wire import ack_rules
+    from pearnly_cowork.assistant import tools
+
+    reason = str(reason or "")
+    return reason.startswith(tools.CHOICE_PREFIX) or ack_rules.error_code(reason) == ack_rules.UNIT_CHOICE \
+        or any(code in reason for code in tools.MRERP_SETUP_CODES)
+
+
 def result(ctx, doc_ids) -> dict:
     """每张一行：已入账（账本单号）/ 在写 / 留下（原因）/ 没成；还有在写的回 ``wait``。推送状态与单号各一次取回。"""
     from pearnly_cowork.assistant import tools
@@ -354,7 +365,7 @@ def result(ctx, doc_ids) -> dict:
         wait = wait or (status == QUEUED and out.get("wait") is not False)
         if reason:
             out["reason_text"] = str(reason)
-        if status != ENTERED and str(row.last_push_reason or "").startswith(tools.CHOICE_PREFIX):
+        if status not in (ENTERED, UNCONFIRMED) and _needs_choice(row.last_push_reason):
             # 推送时停在要人选（`tools._push_one` 的 needs_choice）：结果行标出，引导卡转回出题问这几张（车 2，12-18；原来只记「留下」）
             out["choose"] = True
         rows.append(out)
