@@ -37,13 +37,18 @@ def attach(line_user_id, messages) -> list:
     return messages
 
 
+def queued_text() -> str:
+    """「排队中」：多产品的 LINE 用同一条词。按键取——各产品自己的「Queued」是网页上别处的说法（Cowork 对账写「排队等待」），按英文取会随站点变。"""
+    return _("line.queue.waiting")
+
+
 def queued(line_user_id, question) -> list:
     """正在问 ``question`` 时又好了一张、排在后面：只回一句「排队中」，这道题的按钮挂在这句上——整道题每张都再发一遍的话，
     一次发几张票同一道题就连出几遍。这道题还在待取箱里（上一张识别太久、兜底已回过）本人没看见的，这次出整道题。"""
     from pearnly_core.line_ui import outbox
 
     return outbox.withdraw(line_user_id, question) or [
-        {"type": "text", "text": _("Queued"), "quickReply": question["quickReply"]}]
+        {"type": "text", "text": queued_text(), "quickReply": question["quickReply"]}]
 
 
-__all__ = ["HOOK", "ROOM", "asks", "attach", "queued"]
+__all__ = ["HOOK", "ROOM", "asks", "attach", "queued", "queued_text"]

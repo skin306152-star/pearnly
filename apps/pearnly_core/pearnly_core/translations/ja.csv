@@ -1667,6 +1667,7 @@ intake.wait.page,{0}/{1} ページ目
 intake.wait.queued,順番待ち
 intake.wait.uploading,アップロード中
 line.queue.more,残り {0} 件
+line.queue.waiting,待機中
 nav.cashier,POS レジ
 nav.clients,顧客管理
 nav.company,会社情報

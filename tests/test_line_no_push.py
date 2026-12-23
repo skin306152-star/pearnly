@@ -115,6 +115,7 @@ class Base(unittest.TestCase):
         same = lambda value, *a, **k: value  # noqa: E731
         for module in (outbox, more):
             self.enterContext(patch.object(module, "_", side_effect=same))
+        self.enterContext(patch("pearnly_core.line_ui.question._", side_effect=same))
         self.enterContext(patch.object(outbox, "_store", return_value=self.store))
         self.enterContext(patch.object(receipt, "_store", return_value=self.store))
         self.enterContext(patch.object(outbox, "_account", side_effect=lambda user: self.account))
@@ -243,7 +244,7 @@ class Sender(Base):
     def test_the_question_of_the_reply_is_not_left_behind_in_the_box(self):
         """箱子里存着的是同一道题（按钮一样）、文字不同的那句「排队中」：回话末尾已是这道题，不留着过后再出来。"""
         question = text("question", buttons=True)
-        outbox.hold("U1", [{**question, "text": "Queued"}])
+        outbox.hold("U1", [{**question, "text": "line.queue.waiting"}])
         self.assertEqual(outbox.take("U1", 4, skip=[question]), [])
         self.assertEqual(self.box(), [])
         outbox.hold("U1", [text("Succeeded · IV01", buttons=True)])     # 结果带着一样的通用按钮：没告诉过，留着
@@ -257,7 +258,7 @@ class Sender(Base):
         outbox.hold("U1", [text("card"), question])
         self.assertEqual(outbox.withdraw("U1", other), [])            # 别的题：不动
         self.assertEqual(outbox.withdraw("U1", text("result")), [])   # 不是题：不动
-        self.assertEqual(outbox.withdraw("U1", {**question, "text": "Queued"}), [text("card"), question])  # 认按钮，整条取出
+        self.assertEqual(outbox.withdraw("U1", {**question, "text": "line.queue.waiting"}), [text("card"), question])  # 认按钮，整条取出
         self.assertEqual(outbox.withdraw("U1", question), [])
         self.assertEqual(self.box(), [[text("result")]])
 

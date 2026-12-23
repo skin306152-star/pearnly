@@ -28,6 +28,7 @@ class Base(unittest.TestCase):
         self.enterContext(patch.object(frappe, "_", _same, create=True))
         for module in (handlers, intake, line_flow, line_questions):
             self.enterContext(patch.object(module, "_", _same))
+        self.enterContext(patch("pearnly_core.line_ui.question._", _same))
         self.enterContext(patch.object(frappe, "session", SimpleNamespace(user="Guest"), create=True))
         # sql：这家公司能选的对方档条数（`line_flow._more_parties`），1 条 = 按钮里已列全
         self.enterContext(patch.object(frappe, "db", Mock(**{"get_value.return_value": None, "sql.return_value": [[1]]}),
@@ -1414,7 +1415,7 @@ class LineItems(Base):
         # 排在 LI-1 后面：回「排队中」，后面紧跟 LI-1 在问的那道题（快捷回复只挂在最后一条上，11-19 真机），不出卡、不问 LI-2
         queued, = self.begin("LI-2")
         # 只回「排队中」，LI-1 那道题的按钮挂在这一句上（12-03 拼车 E9：一次发 5 张时同一道题不再连出 5 遍）
-        self.assertEqual(queued["text"], "Queued")
+        self.assertEqual(queued["text"], "line.queue.waiting")
         self.assertEqual(self.labels(queued), self.labels(question))
         self.tap("a=erp_item&v=all_new&n=LI-2")               # 不是当前这张：无效
         self.assertEqual(self.last_text(), "This option is no longer current")
@@ -1479,7 +1480,7 @@ class LineItems(Base):
         asked = line_questions.open_question
         with patch.object(line_questions, "open_question", side_effect=lambda user: self.arrives_meanwhile("LI-3") or asked(user)):
             queued, = self.begin("LI-2")
-        self.assertEqual(queued["text"], "Queued")
+        self.assertEqual(queued["text"], "line.queue.waiting")
         self.assertEqual(self.sessions["U1"]["payload"][line_questions.WAITING], ["LI-2", "LI-3"])
         self.press(queued, 1)                             # LI-1 全部只记账
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}, {"card": "LI-2"}, {"card": "LI-3"}])
@@ -1725,7 +1726,7 @@ class LineItems(Base):
         self.add("LI-2", [self.row(True, product="P2")], warehouse="WH-1")
         self.begin("LI-1")
         queued, = self.begin("LI-2")
-        self.assertEqual(queued["text"], "Queued")       # 按钮挂在「排队中」这一句上，是 LI-1 那道题的
+        self.assertEqual(queued["text"], "line.queue.waiting")       # 按钮挂在「排队中」这一句上，是 LI-1 那道题的
         self.press(queued, 0)                             # 全部新建并入库
         self.negallow("LI-1", 0)
         self.assertEqual(self.lines("LI-1")[0]["new"], True)
@@ -2016,7 +2017,7 @@ class LineItems(Base):
         self.judge.docs["I:LI-2"] = [{**VAT, "subject": "two"}]
         asked, = self.begin("LI-1")
         first, = self.begin("LI-2")                       # 答题中来的新票：排队，不出卡、不插题；LI-1 那道题的按钮挂在「排队中」上
-        self.assertEqual(first["text"], "Queued")
+        self.assertEqual(first["text"], "line.queue.waiting")
         self.assertEqual(self.labels(first), self.labels(asked))
         self.press(first, 0)                              # 重出的这一组按钮照样能点
         self.assertEqual(self.judge.records[-1][1], ["I:LI-1"])  # 答案只记给 LI-1

@@ -277,7 +277,7 @@ class LineAskTest(unittest.TestCase):
         question = self.last()
         self.assertEqual(question["text"].splitlines()[0], "ABC · H1")
         queued, = self.arrive("H2")  # 正在问 H1：H2 排在后面，只回「排队中」，H1 那道题的按钮挂在这句上
-        self.assertEqual((queued["text"], queued["quickReply"]), ("Queued", question["quickReply"]))
+        self.assertEqual((queued["text"], queued["quickReply"]), ("line.queue.waiting", question["quickReply"]))
         self.tap("Cancel")
         self.assertEqual(self.dropped, ["H1"])
         self.assertEqual(self.sent[-1][0], {"type": "text", "text": "Cancelled"})
@@ -289,7 +289,7 @@ class LineAskTest(unittest.TestCase):
         self.arrive("H1")
         question = self.last()
         # 排队：只回「排队中」，H1 那道题的按钮挂在这句上，不整道题再发一遍（D-74：一次发 4 张连出 4 遍）
-        self.assertEqual(self.arrive("H2"), [{"type": "text", "text": "Queued", "quickReply": question["quickReply"]}])
+        self.assertEqual(self.arrive("H2"), [{"type": "text", "text": "line.queue.waiting", "quickReply": question["quickReply"]}])
         self.type("abc xyz")
         self.assertEqual(self.last()["text"].splitlines()[-3:], question["text"].splitlines()[-3:])  # 打了别的字：重出的是题，不是「排队中」
         self.tap("Cash")

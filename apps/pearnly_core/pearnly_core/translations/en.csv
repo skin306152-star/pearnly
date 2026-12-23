@@ -1665,6 +1665,7 @@ intake.wait.page,Page {0}/{1}
 intake.wait.queued,Queued
 intake.wait.uploading,Uploading
 line.queue.more,{0} more documents
+line.queue.waiting,Queued
 nav.cashier,POS
 nav.clients,Customers
 nav.company,Company

@@ -166,7 +166,9 @@ def _asked(messages) -> list:
 def _same_queued(messages, reply) -> bool:
     """存着的只是一句「排队中」（`line_ui.question.queued`），而这次回话末尾就是它挂着按钮的那道题：不用再出。只认这一句——别的消息带着
     一样的按钮（如通用的菜单按钮）也不能当已告诉。"""
-    return len(messages) == 1 and messages[0].get("text") == _("Queued") and bool(_asked(messages)) \
+    from pearnly_core.line_ui import question
+
+    return len(messages) == 1 and messages[0].get("text") == question.queued_text() and bool(_asked(messages)) \
         and _asked(messages) == _asked(reply)
 
 
