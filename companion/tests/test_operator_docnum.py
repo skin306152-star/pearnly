@@ -55,16 +55,17 @@ def test_a_number_express_changes_on_leaving_the_cell_stops_before_any_number_is
     assert "IV69129990" in rec["detail"]
 
 
-def test_a_printed_number_with_a_space_inside_stops_instead_of_taking_another_number():
-    """这一格留不住中间的空格（离开时补 0）：不换成别的号录，停下交人，没占号。"""
-    rec, sim = _run(_sale(number="IV 6912999"))
-    assert rec["outcome"] == "need_human" and "IV 6912999" in rec["detail"] and not sim.book["ARTRN"]
+@pytest.mark.parametrize("number", ["IV 6912999", "IV997"])
+def test_a_number_the_cell_does_not_keep_stops_when_it_is_typed_anyway(number):
+    """开工前没认出来、录到一半才发现存进去的不是原样：停下交人，没占号。"""
+    rec, sim = _run(_sale(number=number))
+    assert rec["outcome"] == "need_human" and number in rec["detail"] and not sim.book["ARTRN"]
 
 
-@pytest.mark.parametrize("number", ["IV1", "IV00012", "IV0000012", "IV69129999", "IV6912999999", "IV69/0012", "IV69A12"])
+@pytest.mark.parametrize("number", ["IV0000012", "IVTEST", "IV69129999", "IV6912999999", "IV69/0012", "IV69A12"])
 @pytest.mark.parametrize("doc_type", ["IV", "HS"])
 def test_a_number_of_any_length_goes_in_as_printed(doc_type, number):
-    """账套流水是 7 位：短于、等于、长于它的，到这一格放得下的 12 位为止，都原样进单号与税表，前面的 0 不多不少。"""
+    """等于、长于账套流水 7 位的，到这一格放得下的 12 位为止，还有带字母的，都原样进单号与税表，前面的 0 不多不少。"""
     number = doc_type + number[2:]
     rec, sim = _run(_sale(doc_type, number))
     assert rec["outcome"] == "saved" and rec["readback"]["ok"], rec
@@ -198,6 +199,31 @@ def test_the_number_is_used_only_when_the_direct_write_would_use_it(account):
     assert _number(account, "IO2400999") == ""           # 别的簿：代录开的是 IV 那本
     books = dbf_sales._sales_books(account, "IV")
     assert dbf_sales.printed_book(books, "IO2400999")["prefix"] == "IO"
+
+
+@pytest.mark.parametrize("number", ["IV", "IV997", "IV000012", "IV 6912999", "IV69 12999", "IV\u00a06912999"])
+def test_a_number_the_cell_cannot_keep_is_left_to_express(account, number):
+    """短号、带空格的：Express 离开单号格时会补 0，开工前就由 Express 编号，票面号原样进参考号栏（主会话 12-23）。"""
+    assert _number(account, number) == ""
+
+
+@pytest.mark.parametrize("number", ["IV0000012", "IV69/0012", "IV69A12", "IVTEST", "IV691207-001"])
+def test_a_number_the_cell_keeps_is_still_the_document_number(account, number):
+    assert _number(account, number) == number
+
+
+@pytest.mark.parametrize("doc_type", ["IV", "HS"])
+@pytest.mark.parametrize("tail", ["997", " 6912999", "V-2569/12-000124-ABCDEFGH"])
+def test_a_number_left_to_express_is_entered_with_the_printed_one_as_reference(tmp_path, doc_type, tail):
+    acct = build(tmp_path)
+    _seed(acct, "ISRUN", [{"DOCTYP": doc_type, "PREFIX": doc_type, "DOCNUM": "0000010"}])
+    draft = _sale(doc_type, doc_type + tail)
+    party, lines, draft.docnum, draft.party_code, draft.lines = draft.party_code, draft.lines, "", "", []
+    assert precheck.before_open(draft, {"items": []}, acct, book=DbfBook(acct)) is None
+    draft.party_code, draft.lines = party, lines
+    rec, sim = _run(draft)
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"], rec
+    assert (sim.book["ARTRN"][0]["DOCNUM"], sim.book["ARTRN"][0]["YOUREF"]) == (f"{doc_type}0000001", doc_type + tail)
 
 
 def test_a_number_already_in_the_book_is_left_to_express(account):
