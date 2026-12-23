@@ -22,7 +22,7 @@ from written_check_lib import same  # noqa: E402
 
 TITLE = "ERP 收单上程序定不了的（缺买方、缺客户、认不准的付款）写入前问人；人确认的现赊、税额、客户与写账件一致，收付款变了写账件跟着变"
 USER = "admin@erp.regression"
-TAX = "0105561000098"  # 编造
+TAX = "0105561000097"  # 编造，过校验位
 PAY = {"unpaid": "credit", "ไม่ใช่เงินสด": None, "[ ] cash [x] transfer": "cash", "□ เงินสด □ เช็ค □ โอน": None,
        "☑ เงินสด ☐ เครดิต": "cash", "card": "cash"}
 PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
