@@ -308,6 +308,19 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("跑过、没过**：3 遍里 1 遍漏读", note)
         self.assertEqual(self.ocr(rows, now="new", released="new")[0], pf.MISS)  # 代码没再动也不能当可沿用
 
+    def test_ocr_a_failed_result_someone_accepted_still_says_failed(self):
+        who = {key: self.WAIVED[key] for key in pf.WAIVER_FIELDS}
+        rows = lambda mark, **more: [{**self.WAIVED, "eval": "load", "fingerprint": mark},
+                                     {"eval": "slip-buyer", "fingerprint": mark, "status": "failed", "evidence": "漏 2 张", "accepted": who, **more}]
+        status, note = self.ocr(rows("new"))
+        self.assertEqual(status, pf.WAIVED)
+        self.assertIn("跑过、没过；用户 2026-12-23 知情、先过", note)
+        self.assertIn("漏 2 张", note)
+        self.assertEqual(self.ocr(rows("old"))[0], pf.MISS)                      # 识别代码又改了：失效
+        self.assertEqual(self.ocr(rows("new", evidence=""))[0], pf.MISS)         # 没写结果不能放
+        for field in pf.WAIVER_FIELDS:
+            self.assertEqual(self.ocr(rows("new", accepted={**who, field: ""}))[0], pf.MISS, field)
+
     def test_ocr_waiver_shows_who_and_when_and_dies_with_the_code(self):
         rows = lambda mark: [{**self.WAIVED, "eval": key, "fingerprint": mark} for key in ("slip-buyer", "load")]
         status, note = self.ocr(rows("new"))
@@ -335,8 +348,8 @@ class JudgeTest(unittest.TestCase):
     def test_a_waiver_is_printed_apart_and_does_not_block(self):
         gate = {"product": "server", "title": "识别", "remedy": "补测", "duration": "x", "needs": "y"}
         text = pf.render(self.preflight(FakeGitHub()), [("g", gate, pf.WAIVED, "压测 已豁免（用户 2026-12-23）")])
-        self.assertIn("**已豁免（待测待补）**", text)
-        self.assertIn("已豁免、没有测过（写进部署记录）：压测", text)
+        self.assertIn("**已豁免（待补）**", text)
+        self.assertIn("已豁免、没测过或没过（写进部署记录）：压测", text)
         self.assertIn("结论：可发", text)
 
     def test_debt_policy(self):
