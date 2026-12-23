@@ -89,6 +89,17 @@ where = "代录 precheck"
 tests = ["flow:cc.operator", "flow:cc.sidebar-modes", "unit:tests/test_cc_ask.py::test_questions_answers_and_requests", "unit:tests/test_cc_ask.py::test_card_renders_like_the_code_question_card", "flow:erp.cc.operator.intake", "unit:tests/test_erp_write_precheck.py::DroppedTicket"]
 
 [[row]]
+id = "erp.cc.operator.written"
+product = "ERP"
+channel = "cc-operator"
+ends = ["desktop"]
+kind = "cc-operator-hook"
+anchor = "operator:erp:written"
+group = "cc.operator.written"
+where = "代录 written（对话里交票：同一张票是不是已写进账本，出「不入账 / 再写一次」）"
+tests = ["flow:erp.cc.guide.operator-same-ticket", "flow:erp.cc.guide.operator-same-ticket-again"]
+
+[[row]]
 id = "erp.cc.operator.sources"
 product = "ERP"
 channel = "cc-operator"
