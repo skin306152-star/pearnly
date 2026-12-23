@@ -254,8 +254,11 @@ class Cards:
             for rec in records:
                 if rec.DOCDAT != docdat:
                     continue
+                head, bal, val = (rec.MLOTNUM or "").rstrip(), _dec(rec.MREMBAL), _dec(rec.MREMVAL)
+                if head and head == lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM):
+                    head, bal, val = "", Decimal(0), Decimal(0)  # 先进先出的第一批记的是它自己：写前这条链是空的
                 row = DayRow((rec.STKCOD or "").strip(), (rec.LOCCOD or "").strip(), order_of(rec.POSOPR, rec.DOCNUM, rec.SEQNUM),
-                             (rec.MLOTNUM or "").rstrip(), _dec(rec.MREMBAL), _dec(rec.MREMVAL))
+                             head, bal, val)
                 found.setdefault(row.code, []).append(row)
         finally:
             table.close()
