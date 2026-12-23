@@ -22,7 +22,7 @@ const storage = (map) => ({
 });
 
 // 一个浏览器：`accepts(token)` 是服务端认不认这张身份令牌；`refuse` 是不认时的回应。
-function browser(page, { token = "", accepts, refuse = { status: 401, message: "dms_booking.line_sign_in_required" }, inClient = false, siteUser = false, liffId = "1-a", cancel = false, checked = false }) {
+function browser(page, { token = "", accepts, refuse = { status: 401, message: "dms_booking.line_sign_in_required" }, inClient = false, siteUser = false, liffId = "1-a", cancel = false, checked = false, lost = false }) {
   const local = new Map(), session = new Map();
   if (token) local.set("access", "a").set("id", token);
   const seen = { asked: [], logins: [], reloads: 0, shown: "", went: "" };
@@ -60,6 +60,7 @@ function browser(page, { token = "", accepts, refuse = { status: 401, message: "
     context.liff = {
       init: async () => {
         if (returning && cancel) { returning = false; throw new Error("access_denied"); }
+        if (lost) returning = false;   // 登录参数丢在半路（D-79）：回来了，SDK 仍算没登录
         if ((returning || inClient) && !local.has("access")) local.set("access", "a").set("id", `fresh${++issued}`);
         returning = false;
         if (checked && !accepts(local.get("id"))) throw Object.assign(new Error("exp"), { code: "INVALID_ID_TOKEN" });
@@ -81,7 +82,7 @@ function browser(page, { token = "", accepts, refuse = { status: 401, message: "
     for (let step = 0; step < 6; step++) {
       const logins = seen.logins.length;
       if (!(await open(href)) || seen.went) return seen;
-      if (seen.logins.length > logins) { returning = true; href = seen.logins.at(-1); }
+      if (seen.logins.length > logins) { returning = true; href = seen.logins.at(-1) + (cancel ? (seen.logins.at(-1).includes("?") ? "&" : "?") + "error=access_denied&liffOAuth2Error=true" : ""); }
     }
     throw new Error("the page keeps reloading");
   }
@@ -145,6 +146,20 @@ test("inside LINE an old identity left in the address is dropped before the page
   const { run, addresses } = browser("dms", { token: "old", accepts: fresh, checked: true, inClient: true });
   await run(PAGES.dms.url + "#id_token=old");
   assert.deepEqual(addresses.slice(0, 1), [PAGES.dms.url]);
+});
+
+test("back from LINE but still not signed in: at most two sign-ins, then it says so (D-79)", async () => {
+  for (const page of ["dms", "account", "erp"])
+    for (const token of ["", "old"]) {
+      const { run, seen } = browser(page, { token, accepts: fresh, lost: true });
+      await run();
+      assert.ok(seen.logins.length <= 2, `${page}: ${seen.logins.length} sign-ins`);
+      if (page === "erp") assert.match(seen.shown, /error/);
+      else assert.equal(seen.shown, "dms.edit.lineSignIn");
+      const before = seen.logins.length;
+      await run();
+      assert.equal(seen.logins.length, before, "opening it again at once does not start over");
+    }
 });
 
 test("sign-in cancelled, then the page is opened again at once: it goes to sign-in", async () => {

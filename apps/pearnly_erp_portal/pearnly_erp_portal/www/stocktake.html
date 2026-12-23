@@ -546,6 +546,8 @@
               (id_token) => call('api_line_stocktake_auth', { id_token: id_token }, true), { session: true });
             if (!auth) return;  // 正在去 LINE 登录
             ticket = auth.ticket;
+            // 登录参数用完就从地址里拿掉：转 LIFF 开相机会把整个地址带过去
+            if (new URLSearchParams(location.search).has('liffClientId')) history.replaceState(null, '', window.PearnlyLineSignIn.here());
             await boot();
           } catch (error) {
             app.innerHTML = '<div class="card error">' + esc(error.message)
