@@ -72,6 +72,15 @@ class JudgeTest(unittest.TestCase):
         found = P.compare(native, {}, {"IV": {"docs": 5, "columns": Counter({"ARMAS.BALANCE": 5})}})
         self.assertEqual(set(found), {("IV", "ARMAS.LASIVC<会改>")})
 
+    def test_a_converted_quantity_with_the_printed_price_is_caught(self):
+        """D-45：2 打 × 120 写成 24 个 × 120、行金额 240，每一栏的形状都像原生，要核数。"""
+        def row(qty, price, amount, disc=""):
+            return {"TRNQTY": qty, "UNITPR": price, "TRNVAL": amount, "DISC": disc}
+        self.assertTrue(P.price_problem(row(24.0, 120.0, 240.0), 2))
+        for fine in (row(24.0, 10.0, 240.0), row(2.0, 120.0, 240.0), row(12.0, 8.33, 100.0), row(2.0, 120.0, 230.0, "10.00"), row(0.0, 0.0, 50.0)):
+            self.assertEqual(P.price_problem(fine, 2), "")
+        self.assertTrue(P.price_problem(row(12.0, 8.33, 100.0), 4))   # 设 4 位的账套应当写 8.3333
+
     def test_one_small_group_is_not_drowned_by_a_large_one(self):
         """大账本 15 万张、测试账套 80 张各一种写法：写成任何一种都算照原生。"""
         native = {"kinds": {"IV": {"|".join(OWING): {"large": cell(150000, FLGVAT={"「2」": 150000}), "small": cell(80, FLGVAT={"「1」": 80})}}},

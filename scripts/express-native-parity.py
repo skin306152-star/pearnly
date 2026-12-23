@@ -50,7 +50,8 @@ REGRESSION = ROOT / "scripts" / "express-shared-write-regression.py"
 NOT_RUN = 3
 
 # 直写的插件 → 单种。作废的只比作废后的样子
-KIND_OF = {"purchase": "RR", "purchase_new": "RR", "purchase_cash": "HP", "sales": "IV", "sales_new": "HS", "sales_pos": "HS",
+KIND_OF = {"purchase": "RR", "purchase_new": "RR", "purchase_converted": "RR", "purchase_cash": "HP", "sales": "IV", "sales_converted": "IV",
+           "sales_new": "HS", "sales_pos": "HS",
            "refund": "SR", "refund_cross_year": "SR", "receipt": "RE", "receipt_offsets": "RE", "stock_issue": "OU",
            "stock_adjust": "JU", "stock_count": "TK", "stock_transfer": "RL", "stock_void": "OU", "stock_transfer_void": "RL"}
 HEADS = {"ARTRN": {"1": "HS", "3": "IV", "5": "SR", "9": "RE"}, "APTRN": {"1": "HP", "3": "RR"}}
@@ -393,6 +394,27 @@ def compare(baseline: dict, written: dict, changed: dict) -> dict:
     return found
 
 
+TRADES = ("RR", "HP", "IV", "HS", "SR")
+
+
+def price_problem(row: dict, digits: int) -> str:
+    """明细一行的数量 × 单价对不对得上行金额；对得上、有折扣、没有数量的回空。形状比对看不出数写错了（D-45：2 打 × 120 写成 24 个 × 120、
+    行金额 240，每一栏单看都像原生）。原生没折扣的行全部相等（12-23 语料 15,109 行）；我们反推的单价除不尽，容许差在单价末位的一半以内。"""
+    qty, price, amount = (abs(float(row.get(name) or 0)) for name in ("TRNQTY", "UNITPR", "TRNVAL"))
+    if not qty or str(row.get("DISC") or "").strip() or abs(qty * price - amount) <= qty * 0.5 * 10 ** -digits + 0.0051:
+        return ""
+    return f"{qty:g} × {price:g} ≠ {amount:g}"
+
+
+def price_problems(folder: Path, kind: str, number: str) -> list:
+    """刚写的这张单里数量 × 单价对不上行金额的行。库存单、调拨的单价是成本，不在这里核。"""
+    if kind not in TRADES:
+        return []
+    info = next(iter(read(folder, "ISINFO")), (0, {}))[1]
+    rows = (row for _, row in read(folder, "STCRD") if row.get("DOCNUM") == number)
+    return [why for why in (price_problem(row, int(info.get("DSIMLPRI") or 0)) for row in rows) if why]
+
+
 def text(shapes: Counter) -> str:
     total = sum(shapes.values()) or 1
     return "、".join(f"{s} {n / total:.0%}" for s, n in Counter(shapes).most_common(3)) + f"（{total} 格）"
@@ -480,7 +502,7 @@ def write_one(task) -> dict:
         counted = {k: {s: {"docs": c["docs"], "tables": c["tables"], "cells": dict(c["cells"])} for s, c in v.items()}
                    for k, v in tally([copy], only={got["docnum"]}, ours=True).items()}
         cols, _ = touched(before, copy)
-        return {"plug": plug, "state": "ok", "kind": kind, "counted": counted, "void": plug.endswith("_void"),
+        return {"plug": plug, "state": "ok", "kind": kind, "counted": counted, "prices": price_problems(copy, kind, got["docnum"]), "void": plug.endswith("_void"),
                 "touched": [f"{t}.{c}" for t, names in cols.items() for c in names]}
     except (subprocess.TimeoutExpired, ValueError, OSError) as exc:
         return {"plug": plug, "state": "error", "why": repr(exc)[:300]}
@@ -537,6 +559,9 @@ def check(jobs: int) -> int:
     if never:
         print(f"一张都没写成的类型（没比到，不算通过）：{'、'.join(never)}")
     found = compare(load(BASELINE), written, changed)
+    for got in results:
+        for why in got.get("prices") or ():
+            found.setdefault((got["kind"], "STCRD.<数量×单价>"), []).append(f"{got['plug']}：{why}")
     missing, stale = verdict(found, load(DIFFERENCES))
     for (kind, column), why in sorted(missing.items()):
         print(f"没登记的不同：{kind} {column}\n    " + "\n    ".join(why[:3]))
