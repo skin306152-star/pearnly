@@ -955,6 +955,7 @@ The provisioning target {0} has no account pool for {1},The provisioning target 
 The push channel must be companion or cloud,The push channel must be companion or cloud
 The recognition queue is full. Please try again later.,The recognition queue is full. Please try again later.
 The recognition result is not confirmed yet. Refresh later to check.,The recognition result is not confirmed yet. Refresh later to check.
+The record changed. Reload it before saving.,The record changed. Reload it before saving.
 The result of each push,The result of each push
 The service account could not exchange its token: {0},The service account could not exchange its token: {0}
 The subscription could not be activated,The subscription could not be activated

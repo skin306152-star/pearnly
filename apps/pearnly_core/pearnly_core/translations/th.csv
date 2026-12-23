@@ -957,6 +957,7 @@ The provisioning target {0} has no account pool for {1},เป้าหมาย
 The push channel must be companion or cloud,ช่องทางส่งต้องเป็น companion หรือ cloud
 The recognition queue is full. Please try again later.,คิวการอ่านเต็ม กรุณาลองใหม่ภายหลัง
 The recognition result is not confirmed yet. Refresh later to check.,ยังไม่ยืนยันผลการอ่าน กรุณารีเฟรชภายหลัง
+The record changed. Reload it before saving.,รายการมีการเปลี่ยนแปลง กรุณาโหลดใหม่ก่อนบันทึก
 The result of each push,ผลลัพธ์ของการส่งแต่ละครั้ง
 The service account could not exchange its token: {0},บัญชีบริการแลกโทเคนไม่สำเร็จ: {0}
 The subscription could not be activated,ไม่สามารถเปิดใช้แพ็กเกจได้
