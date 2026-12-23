@@ -211,11 +211,13 @@ def run(company, manual=False, warm=False):
             frappe.db.commit()
             counts = ledger_masters.apply(company, str(book["label"])[:140], facts, ledger=ledger_masters.MRERP)
             negative = str((facts.get("settings") or {}).get("stock_negative") or "")
-            if negative:
-                # 这份账套「允许负库存」：记进连接上这本的主档记录（出库单提交前照 MR.ERP 出库网页拦不拦，`mrerp.stock.check_negative`）
+            # 单位表与已有物料的记号（新物料的单位开始前就问，不等导入时停下，12-23 D-41）、这份账套「允许负库存」（出库单提交前照
+            # MR.ERP 出库网页拦不拦，`mrerp.stock.check_negative`）：记进连接上这本的主档记录
+            observed = {**(facts.get("observed") or {}), **({"stock_negative": negative} if negative else {})}
+            if observed:
                 from pearnly_erp_portal.mrerp import choices
 
-                choices.observe(book["connection"], book["key"], None, {"stock_negative": negative})
+                choices.observe(book["connection"], book["key"], None, observed)
             result = {"state": ledger_masters.READY, "counts": counts}
             if stats.get("digest"):
                 frappe.cache.set_value(DIGEST_KEY + company, stats["digest"])

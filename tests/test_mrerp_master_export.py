@@ -14,7 +14,7 @@ if "requests" not in sys.modules:
     _requests.Session, _requests.RequestException = object, Exception
     sys.modules["requests"] = _requests
 
-from pearnly_core.mrerp import master_export as mx  # noqa: E402
+from pearnly_core.mrerp import master_export as mx, new_units  # noqa: E402
 
 FIXTURES = ROOT / "tests/fixtures/mrerp"
 
@@ -98,7 +98,7 @@ class FakeSession:
             elif path.startswith("expstkmas"):
                 body = {"txtstkcodebegin": [[1, "EXPENSE", "x", 1]]}
             elif path.startswith("stkmas"):
-                body = {"txtunit_usell": [[1, "คัน", "คัน"]]}
+                body = {"txtunit_usell": [[1, "คัน", "คัน"]], "inpdupdata": [[1, "P-1", "Known item"]]}
             else:
                 body = {"txtstorebegin": [[1, "0000", "สนง ใหญ่", 1], [3, "0002", "คลัง สาขา 2", 3]],
                         "txtstkmasbegin": [[1, "EXPENSE", "x", 1], [2, "P6506F369EE8", "y", 2]]}
@@ -133,6 +133,8 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(len(facts["customers"]), 7)
         self.assertEqual(facts["units"], [{"code": "คัน", "name": "คัน"}])
         self.assertEqual(facts["settings"], {"mainloc": "0000"})
+        # 单位表与已有物料的记号一起带出（D-41），请求数不变
+        self.assertEqual(facts["observed"], {"unit": [{"code": "คัน", "name": "คัน"}], "items": new_units.item_mark("Known item")})
         # 结存报表：仓库与物料的首末编码、全部物料类型、今天（佛历）
         self.assertEqual((session.last["txtstorebegin"], session.last["txtstoreend"]), ("0000", "0002"))
         self.assertEqual((session.last["selstktypebegin"], session.last["selstktypeend"]), (1, 4))
