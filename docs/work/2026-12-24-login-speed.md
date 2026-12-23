@@ -24,3 +24,8 @@ fork 型 worker 的跟踪命令加 `BCAST`（`execution/worker.py`），服务�
 
 ## 同类核对
 short / default / long / dms_sync / erp_masters 五条道都由本模块起，一次覆盖。`bench worker-pool` 起的 DMS、ERP 识别和 Cowork 识别都不 fork，常驻进程不会越积越多，保持原生；网页、调度器、派发进程同理。
+
+## 自动检查
+`scripts/test-worker-tracking-native.py` 在候选检查的 snapshot 车道里跑（分支推送与生产构建都跑，约 1 分钟）：从生产 compose.yml 取每个 fork 型后台服务的命令，
+在生产镜像里起真进程，验任务跑完、登记增加 0、正在跑的任务看得到别的进程写的新值；另用原生 `bench worker` 作对照，它必须留下登记。
+改坏核对：不套广播时 6 个服务各 5 个任务都多 35 条登记，报红；收不到失效通知时 6 个服务都读到旧值，报红。
