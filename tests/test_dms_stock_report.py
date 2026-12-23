@@ -546,10 +546,18 @@ class Links(unittest.TestCase):
             url = stock_files.save(b"PK", "xlsx", "สรุป.xlsx", "b1")
         return {key: values[0] for key, values in parse_qs(urlparse(url).query).items()}
 
-    def download(self, query):
-        row = frappe._dict(file_name="dms-stock-b1-0000.xlsx", is_private=1)
-        file_doc = MagicMock()
-        file_doc.get_content.return_value = b"PK-content"
+    def download(self, query, content=b"PK-content", name="dms-stock-b1-0000.xlsx"):
+        row = frappe._dict(file_name=name, is_private=1)
+
+        def get_content(encodings=None):  # 照官方 ``File.get_content``：没写明不转码时，解得开就回文字
+            for encoding in ("utf-8-sig", "utf-8", "windows-1250", "windows-1252") if encodings is None else encodings:
+                try:
+                    return content.decode(encoding)
+                except UnicodeDecodeError:
+                    continue
+            return content
+
+        file_doc = frappe._dict(file_name=name, get_content=get_content)
         with patch("frappe.db", MagicMock(get_value=MagicMock(return_value=row))), \
                 patch("frappe.get_doc", return_value=file_doc):
             return stock_files.download(**query)
@@ -559,6 +567,12 @@ class Links(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_data(), b"PK-content")
         self.assertIn("filename*=UTF-8''", response.headers["Content-Disposition"])
+
+    def test_a_file_small_enough_to_pass_as_text_downloads_byte_for_byte(self):
+        small = bytes.fromhex("ffd8ffe000104a464946000101000001000100ffd9")  # 每个字节都能按 windows-1250 解开
+        self.assertIsInstance(small.decode("windows-1250"), str)
+        response = self.download(self.link(), small, "dms-stock-b1-0000.jpg")
+        self.assertEqual(response.get_data(), small)
 
     def test_a_very_long_display_name_is_left_out_of_the_link(self):
         doc = MagicMock(name="File")
@@ -612,7 +626,7 @@ class DownloadPage(unittest.TestCase):
             return frappe._dict(file_name=self.names[name], is_private=1) if name in self.names else None
 
         def doc(_doctype, name):
-            return MagicMock(get_content=MagicMock(return_value=self.contents[name]))
+            return MagicMock(file_name=self.names[name], get_content=MagicMock(return_value=self.contents[name]))
 
         with patch("frappe.db", MagicMock(get_value=MagicMock(side_effect=row))), patch("frappe.get_doc", side_effect=doc), \
                 patch("frappe.utils.jinja_globals.bundled_asset", return_value="/assets/frappe/dist/css/website.bundle.TEST.css"):
