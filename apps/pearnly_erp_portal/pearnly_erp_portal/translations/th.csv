@@ -261,6 +261,7 @@ Cash account not set,ยังไม่ได้กำหนดบัญชี�
 Cash basis,เกณฑ์เงินสด
 Cash is not set up for this account set,ชุดบัญชีนี้ยังไม่ได้ตั้งบัญชีเงินสด
 Cash sales,ขายเงินสด
+"Cash, no slip",รับเงินสด ไม่มีสลิป
 Cashier,เก็บเงิน
 Cashier (POS),ขายหน้าร้าน (POS)
 Cashier Records,บันทึกการรับเงิน
@@ -363,8 +364,10 @@ Collect later,รับครั้งหน้า
 Collected {0},รับชำระแล้ว {0}
 Collection,การรับเงิน
 Collection Date,วันที่รับเงิน
+Collection List,สรุปรับชำระหนี้
 Collection Method,วิธีรับเงิน
 Collection Remarks,หมายเหตุการรับเงิน
+Collection Slips,หลักฐานการรับชำระหนี้
 Collection Status,สถานะการรับเงิน
 Collections,รับชำระหนี้
 Collector,พนักงานเก็บเงิน
@@ -495,6 +498,7 @@ Damaged / written off,ตัดชำรุด / เสียหาย
 Date,วันที่
 Date  {0}  to  {1},วันที่  {0}  ถึง  {1}
 Date (BE),วันที่ พ.ศ.
+Date Type,ประเภทวันที่
 Date created (newest first),วันที่สร้าง (ใหม่สุดก่อน)
 Date created (oldest first),วันที่สร้าง (เก่าสุดก่อน)
 Date must be in ascending order,วันที่ ต้องเรียงลำดับจากน้อยไปมาก
@@ -580,8 +584,12 @@ Document total,ยอดรวมทั้งสิ้น
 Document type,ประเภทเอกสาร
 Documents,จำนวนเอกสาร
 Done list (cards moved here are complete),รายการเสร็จสิ้น (การ์ดที่ย้ายมาจะถือว่าเสร็จ)
+Download,ดาวน์โหลด
+Download Collection Slips,ดาวน์โหลดหลักฐานการรับชำระหนี้
+Download Time,เวลาดาวน์โหลด
 Download opening template,ดาวน์โหลดแบบฟอร์มสต็อกยกมา
 Download template,ดาวน์โหลดแบบฟอร์ม
+Downloaded By,ผู้ดาวน์โหลด
 Draft,ฉบับร่าง
 Draft not found,ไม่พบรายการร่าง
 Dropdown,ดรอปดาวน์
@@ -662,6 +670,7 @@ Enter {0} amount.,กรอกจำนวนเงิน {0}
 Entries,รายการ
 Entries from a stock count cannot be voided alone,รายการนี้สร้างจากการตรวจนับ ยกเลิกแยกไม่ได้
 Entries — {0},รายการ — {0}
+Entry Date,วันที่บันทึก
 Entry Method,วิธีการบันทึก
 Entry does not balance,ยอดเดบิตและเครดิตไม่เท่ากัน
 Excel file,ไฟล์ Excel
@@ -1002,6 +1011,7 @@ No Express account set covers this date,ไม่มีชุดบัญชี 
 No MR.ERP import result was returned. Check in MR.ERP,ไม่ได้รับผลการนำเข้าจาก MR.ERP กรุณาตรวจสอบใน MR.ERP
 No Open Shift,ยังไม่เปิดกะ
 No account set chosen,ยังไม่ได้เลือกชุดบัญชี
+"No amount received, no slip",ไม่มียอดรับเงิน ไม่มีสลิป
 No attachments,ไม่มีไฟล์แนบ
 No cards are assigned to you,ยังไม่มีการ์ดที่มอบหมายให้คุณ
 No cash account is set in Express,ยังไม่ได้ตั้งบัญชีเงินสดใน Express
@@ -1517,6 +1527,10 @@ Show only,แสดงเฉพาะ
 Show zero stock,แสดงของที่ไม่มีสต็อก
 Skipped {0} row(s),ข้าม {0} แถว
 Skipped {0} row(s); the first ones are listed above,ข้าม {0} แถว รายการแรกแสดงด้านบน
+Slip Count,จำนวนไฟล์
+Slip attached,มีสลิปการโอน
+"Slip attached, cash part has none",มีสลิปการโอน ส่วนเงินสดไม่มีสลิป
+Slips,หลักฐาน
 Sold,ขายแล้ว
 Sold At,เวลาขาย
 Sold by,พนักงานเก็บเงิน
@@ -1726,6 +1740,7 @@ The returned quantity is more than the quantity sold,จำนวนที่ร
 The row has no product code or barcode,แถวนี้ไม่มีรหัสสินค้าหรือบาร์โค้ด
 The sheet needs a product name column,ต้องมีคอลัมน์ชื่อสินค้า
 The sheet needs a unit number column and a warehouse column,ตารางต้องมีคอลัมน์หมายเลขและคอลัมน์คลัง
+The slip of {0} could not be read. Please try again shortly.,อ่านหลักฐานของ {0} ไม่สำเร็จ กรุณาลองใหม่ภายหลัง
 The start date is after the due date,วันเริ่มต้นต้องไม่อยู่หลังวันครบกำหนด
 The stock count changed. Review the differences again.,ข้อมูลตรวจนับเปลี่ยนแปลงแล้ว กรุณาตรวจสอบผลต่างอีกครั้ง
 "The stock lines could not be posted. Check the items, quantities and prices",ไม่สามารถบันทึกรายการสินค้าคงคลังได้ กรุณาตรวจสอบชื่อสินค้า จำนวน และราคาต่อหน่วย
@@ -1889,6 +1904,10 @@ Tracking by unit can only be turned off when every unit is sold or void,ปิ�
 Transaction type,ประเภทรายการ
 Transfer,โอนเงิน
 Transfer Slip,สลิปการโอน
+Transfer Slips,สลิปการโอน
+Transfer without a slip,โอนเงินแต่ไม่มีสลิป
+"Transfer, {0} slips",โอนเงิน มีสลิป {0} ไฟล์
+"Transfer, {0} slips; cash part has none",โอนเงิน มีสลิป {0} ไฟล์ ส่วนเงินสดไม่มีสลิป
 Tried Computers,คอมพิวเตอร์ที่ลองแล้ว
 Type,ประเภท
 Type a word from the company name to find it,พิมพ์คำในชื่อบริษัทเพื่อค้นหา
@@ -2215,6 +2234,11 @@ count,ตรวจนับ
 discount applied,ใช้ส่วนลดแล้ว
 draft,ฉบับร่าง
 due,ครบกำหนด
+erp.collection.dateBasis,ประเภทวันที่
+erp.collection.slips.action,ดาวน์โหลด
+erp.collection.slips.download,ดาวน์โหลดหลักฐานการรับชำระหนี้
+erp.collection.slips.files,{0} ไฟล์
+erp.collection.slips.records,{0} รายการ
 erp.collection.source.cc,CC
 erp.collection.source.line,LINE
 erp.collection.source.web,เว็บ
@@ -3695,6 +3719,7 @@ void,ยกเลิกแล้ว
 {0} added you to {1},"{0} เพิ่มคุณในการ์ด ""{1}"""
 {0} commented on {1},"{0} แสดงความคิดเห็นในการ์ด ""{1}"""
 {0} completed {1},"{0} ทำการ์ด ""{1}"" เสร็จแล้ว"
+{0} files,{0} ไฟล์
 {0} is outside the periods of the connected account sets: {1},วันที่ {0} อยู่นอกงวดของชุดบัญชีที่เชื่อมต่อ: {1}
 {0} mentioned you on {1},"{0} กล่าวถึงคุณในการ์ด ""{1}"""
 {0} more documents,เหลืออีก {0} ฉบับ
@@ -3702,6 +3727,7 @@ void,ยกเลิกแล้ว
 {0} moved {1} to {2},"{0} ย้ายการ์ด ""{1}"" ไปที่ {2}"
 {0} of {1} units,{0} / {1} รายการ
 {0} receipts,{0} ใบเสร็จ
+{0} records,{0} รายการ
 {0} rows were not imported,นำเข้าไม่ได้ {0} แถว
 {0} selected · total {1},เลือก {0} ใบ · รวม {1}
 "{0} · Warehouse {1}: need {2}, have {3}",{0} · คลัง {1}: ต้องการ {2} มี {3}

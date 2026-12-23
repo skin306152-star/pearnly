@@ -363,6 +363,27 @@
 		if (info.can_answer) p.choice_dialog.original(shown, info.needed, original);  // 要答题时底部带「原件」（同提交前那个弹窗）
 	};
 	p.trade = {
+		// 一段日期 = 两格原生日期框「开始日期 / 结束日期」，只此一套（收发存报表、收款，用户 12-23）；只要一天就两格填同一天。
+		// `names`：两格的字段名；`extra(字段名)`：各格另加的属性（默认值、必填、change）
+		day_pair(names = ["date_from", "date_to"], extra = () => ({})) {
+			return names.map((fieldname, index) => ({ fieldtype: "Date", fieldname,
+				label: __(index ? "trade.to" : "trade.from"), ...extra(fieldname) }));
+		},
+		// 页头上的那两格：回 `{date_from, date_to}`。页头控件不挂单据，框架拿「空」比「空」以为没变，清空日期不通知页面
+		// （列表还按原来的日期列着），这里补上那一次
+		head_days(page, extra) {
+			const out = {};
+			for (const df of p.trade.day_pair(undefined, extra)) {
+				const control = out[df.fieldname] = page.add_field(df);
+				control.$input.on("change", () => {
+					if (control.$input.val() || !control.value) return;
+					control.value = null;
+					control.datepicker?.clear();  // 不经键盘清空（长按剪切）时日历还记着旧日期，会写回框里
+					df.change?.();
+				});
+			}
+			return out;
+		},
 		// 单据打印：框架原生打印视图（预览、打印、存 PDF 都在那一页），版面是 `printing` 的标准 Print Format（岳父样板 1:1）
 		// `extra`：打印取数要的选项（盘点的版式与筛选，打印取数从地址参数读，`printing.context._count`）；`pdf` 直接下 PDF
 		print(doctype, name, format, extra = {}, { pdf = false } = {}) {

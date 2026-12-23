@@ -792,7 +792,7 @@ kind = "nav-page"
 anchor = "nav:erp:pearnly-collections"
 where = "侧栏「销售 → 收款」（11-14 一页一个权限：有「收款」权限的人看本公司全部、新建、改 / 撤回没写进 Express 的、导出、看凭证；LINE / CC 录的也在这里）"
 cc_na = "CC 里录、查、改、撤回收款是收款工具（erp_collection_*），同一个 collection.service"
-tests = ["unit:tests/test_erp_collection.py::test_the_list_pages_on_the_server_with_a_total_and_search", "unit:tests/test_erp_collection.py::test_only_people_who_view_collections_open_the_page_and_the_export", "unit:tests/test_erp_collection.py::test_the_page_is_declared_with_the_view_roles_and_no_write_entries", "unit:tests/test_erp_collection.py::test_native_read_rights_follow_people_and_companies", "flow:erp.page-lists", "flow:erp.collections.refused"]
+tests = ["unit:tests/test_erp_collection.py::test_the_list_pages_on_the_server_with_a_total_and_search", "unit:tests/test_erp_collection.py::test_only_people_who_view_collections_open_the_page_and_the_export", "unit:tests/test_erp_collection.py::test_the_page_is_declared_with_the_view_roles_and_no_write_entries", "unit:tests/test_erp_collection.py::test_native_read_rights_follow_people_and_companies", "flow:erp.page-lists", "flow:erp.collections.refused", "flow:erp.collection.slips"]
 
 [[row]]
 id = "erp.desk.pearnly-my-collections"
@@ -814,6 +814,18 @@ anchor = "action:erp:pearnly-collections:New"
 where = "「销售 → 收款」页头「新建」（有「收款」权限的人：收款岗位、管理员；原生弹窗，提交即放行写 Express RE；点开还没写进 Express 的可改、可撤回，不分谁录的，11-14；抵减单（减项 / 定金）列在发票下面、未收记负数，抵过头现金不填即退现金、转账格填负数即转账退，11-28）"
 cc_na = "CC 里录收款是收款工具（erp_collection_*），同一个 collection.service"
 tests = ["unit:tests/test_erp_collection.py::test_a_submit_records_and_releases_once_per_dialog", "unit:tests/test_erp_collection.py::test_the_same_rules_refuse_with_the_same_sentence", "unit:tests/test_erp_collection.py::test_only_people_with_the_collection_permission_can_submit", "unit:tests/test_erp_collection.py::test_a_person_given_company_a_cannot_record_for_company_b", "unit:tests/test_erp_collection.py::test_the_collections_page_withdraws_like_line_for_anyone_with_the_permission", "unit:tests/test_erp_collection.py::test_the_customer_box_searches_on_the_server_one_page_at_a_time", "unit:tests/test_erp_collection.py::test_the_page_is_declared_with_the_view_roles_and_no_write_entries", "unit:tests/test_erp_collection.py::test_a_credit_note_comes_off_the_total_and_lines_keep_invoices_first", "unit:tests/test_erp_collection.py::test_offsets_above_the_invoices_pay_the_difference_back_in_cash_or_by_transfer", "flow:erp.web.collection"]
+
+[[row]]
+id = "erp.desk.pearnly-collections.action.erp.collection.slips.download"
+product = "ERP"
+channel = "desk"
+ends = ["desktop", "mobile"]
+kind = "page-action"
+anchor = "action:erp:pearnly-collections:erp.collection.slips.download"
+where = "「销售 → 收款」页头「下载收款凭证」（用户 12-23）：弹窗选收款日期、录入日期、收款员（任意组合），后台打一个压缩包：汇总表 + 以 Express 单号命名的凭证"
+cc_na = "只在网页做（用户 12-23 没要 CC 与 LINE；评估 2026-12-23-collections-download 第 4 节）"
+parts = ["exports"]
+tests = ["unit:tests/test_erp_collection_slips.py::test_every_slip_is_in_the_archive_under_the_name_the_sheet_says", "unit:tests/test_exports_stepped.py::test_it_gives_way_every_few_seconds_and_goes_on_where_it_stopped", "flow:erp.collection.slips"]
 
 [[row]]
 id = "erp.desk.pearnly-company"

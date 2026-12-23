@@ -181,6 +181,14 @@ def download(job):
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     # 下载时再查一次权限：生成后被收回权限的人拿不到。
     frappe.get_attr(row.count_method)(**json.loads(row.arguments or "{}"))
+    if row.file_key == row.name:  # 分段做的（`exports.stepped`）：可能很大，从磁盘分段发
+        from pearnly_core.exports import stepped
+
+        response = stepped.respond(row)
+        if response is None:
+            frappe.throw(_("This file has expired. Export it again."), frappe.PermissionError)
+        frappe.local.pearnly_export_response = True
+        return response
     try:
         with open(path_of(row.file_key), "rb") as handle:
             content = handle.read()
@@ -200,6 +208,10 @@ def sweep():
                 os.remove(path_of(row.file_key))
             except (FileNotFoundError, frappe.PermissionError):
                 pass
+            if row.file_key == row.name:
+                from pearnly_core.exports import stepped
+
+                stepped.sweep(row.file_key)
         frappe.db.delete(DOCTYPE, {"name": row.name})
     if expired:
         frappe.db.commit()

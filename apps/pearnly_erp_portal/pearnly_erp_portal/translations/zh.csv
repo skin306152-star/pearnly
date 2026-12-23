@@ -261,6 +261,7 @@ Cash account not set,现金科目未定
 Cash basis,收付实现制
 Cash is not set up for this account set,此账套未设置现金科目
 Cash sales,现金销售
+"Cash, no slip",现金收款，无凭证
 Cashier,收银
 Cashier (POS),收银（POS）
 Cashier Records,收银记录
@@ -363,8 +364,10 @@ Collect later,下次再收
 Collected {0},已收款 {0}
 Collection,收款
 Collection Date,收款日期
+Collection List,收款汇总
 Collection Method,收款方式
 Collection Remarks,收款备注
+Collection Slips,收款凭证
 Collection Status,收款状态
 Collections,收款
 Collector,收款员
@@ -495,6 +498,7 @@ Damaged / written off,报损
 Date,日期
 Date  {0}  to  {1},日期  {0}  至  {1}
 Date (BE),日期（佛历）
+Date Type,日期类型
 Date created (newest first),创建时间（最新优先）
 Date created (oldest first),创建时间（最早优先）
 Date must be in ascending order,“日期”必须从小到大
@@ -580,8 +584,12 @@ Document total,总金额
 Document type,单据类型
 Documents,单据数量
 Done list (cards moved here are complete),完成列表（移入即完成）
+Download,下载
+Download Collection Slips,下载收款凭证
+Download Time,下载时间
 Download opening template,下载期初模板
 Download template,下载模板
+Downloaded By,下载人
 Draft,草稿
 Draft not found,草稿不存在
 Dropdown,下拉
@@ -662,6 +670,7 @@ Enter {0} amount.,输入 {0} 金额
 Entries,记录
 Entries from a stock count cannot be voided alone,此单由盘点生成，不能单独作废
 Entries — {0},记录 — {0}
+Entry Date,录入日期
 Entry Method,录入方式
 Entry does not balance,分录借贷不平
 Excel file,Excel 文件
@@ -1002,6 +1011,7 @@ No Express account set covers this date,没有覆盖此日期的 Express 账套
 No MR.ERP import result was returned. Check in MR.ERP,未取得 MR.ERP 导入结果，请在 MR.ERP 中核对
 No Open Shift,尚未开班
 No account set chosen,未选择账套
+"No amount received, no slip",未收款项，无凭证
 No attachments,无附件
 No cards are assigned to you,暂无分配给您的卡片
 No cash account is set in Express,Express 未设置现金科目
@@ -1517,6 +1527,10 @@ Show only,仅显示
 Show zero stock,显示零库存
 Skipped {0} row(s),已跳过 {0} 行
 Skipped {0} row(s); the first ones are listed above,已跳过 {0} 行，部分明细见上方
+Slip Count,凭证张数
+Slip attached,有凭证
+"Slip attached, cash part has none",有凭证，现金部分无凭证
+Slips,凭证说明
 Sold,已售
 Sold At,销售时间
 Sold by,收银员
@@ -1726,6 +1740,7 @@ The returned quantity is more than the quantity sold,退货数量超过原单销
 The row has no product code or barcode,该行缺少物料编码或条码
 The sheet needs a product name column,表格中必须包含物料名称列
 The sheet needs a unit number column and a warehouse column,表里需要号码列和仓库列
+The slip of {0} could not be read. Please try again shortly.,{0} 的凭证读取失败，请稍后重试。
 The start date is after the due date,开始日期不能晚于到期日
 The stock count changed. Review the differences again.,盘点数据已变化，请重新查看并确认差异。
 "The stock lines could not be posted. Check the items, quantities and prices",无法记录库存明细，请核对品名、数量和单价
@@ -1889,6 +1904,10 @@ Tracking by unit can only be turned off when every unit is sold or void,全部�
 Transaction type,业务类型
 Transfer,转账
 Transfer Slip,转账凭证
+Transfer Slips,转账凭证
+Transfer without a slip,转账但未上传凭证
+"Transfer, {0} slips",转账，凭证 {0} 张
+"Transfer, {0} slips; cash part has none",转账，凭证 {0} 张；现金部分无凭证
 Tried Computers,已试过的电脑
 Type,类型
 Type a word from the company name to find it,输入公司名称关键字查找
@@ -2215,6 +2234,11 @@ count,盘点
 discount applied,已应用折扣
 draft,草稿
 due,到期
+erp.collection.dateBasis,日期类型
+erp.collection.slips.action,下载
+erp.collection.slips.download,下载收款凭证
+erp.collection.slips.files,{0} 张
+erp.collection.slips.records,{0} 条
 erp.collection.source.cc,CC
 erp.collection.source.line,LINE
 erp.collection.source.web,网页
@@ -3695,6 +3719,7 @@ void,已作废
 {0} added you to {1},{0} 已将您添加到卡片「{1}」
 {0} commented on {1},{0} 评论了卡片「{1}」
 {0} completed {1},{0} 完成了卡片「{1}」
+{0} files,{0} 张
 {0} is outside the periods of the connected account sets: {1},{0} 不在已连接账套的期间内：{1}
 {0} mentioned you on {1},{0} 在卡片「{1}」中提及您
 {0} more documents,还有 {0} 张
@@ -3702,6 +3727,7 @@ void,已作废
 {0} moved {1} to {2},{0} 将卡片「{1}」移至 {2}
 {0} of {1} units,{0} / {1} 台
 {0} receipts,{0} 张小票
+{0} records,{0} 条
 {0} rows were not imported,{0} 行未导入
 {0} selected · total {1},已选 {0} 张 · 合计 {1}
 "{0} · Warehouse {1}: need {2}, have {3}",{0} · 仓 {1}：需要 {2}，现有 {3}
