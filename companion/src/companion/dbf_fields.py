@@ -3,7 +3,7 @@
 
 从 dbf_writer 抽出(行数收口·逻辑一字不动):
   · amount_fields —— 按现/赊/无税返回 (FLGVAT, AMOUNT, AFTDISC, TOTAL, NETVAL, NETAMT)。
-  · audit_fields  —— 补 Express GUI 自填、外部直写**必补**的审核字段(缺 CMPLAPP='Y' 报表不可见)。
+  · audit_fields  —— 补 Express GUI 自填、外部直写**必补**的单据字段(完成标记 CMPLAPP 按付清没付清记)。
 dbf_writer 再导出本模块符号,dbf_sales 仍从 dbf_writer 取(import 路径不变)。
 """
 from __future__ import annotations
@@ -106,18 +106,20 @@ def priced_line(row: Dict[str, Any], item, fields) -> Dict[str, Any]:
     return exempt_line(row, item, fields)
 
 
-def audit_fields(docdat, depcod: str, has_vat: bool, orgnum: int = 0, duedat=None, srv=None) -> Dict[str, Any]:
+def audit_fields(docdat, depcod: str, has_vat: bool, orgnum: int = 0, duedat=None, srv=None, *, settled: bool) -> Dict[str, Any]:
     """Express GUI 录入时自动填、外部直写**必须补**的"审核/单据"字段。
 
-    缺这些(尤其 `CMPLAPP='Y'`)→ Express 视为未审核/不完整,报表与放大镜列表都看不到
-    (逐列比对真单 1739/1741 皆 CMPLAPP='Y' 锁定)。DEPCOD 账套相关 → 由连接 config 给,
+    ``settled``:这张单存下来时还欠不欠钱(CMPLAPP / CMPLDAT「完成」标记)。照原生(12-23,本机真账副本逐张核过):付清的、金额为 0 的
+    记 Y + 日期(现购现销 16.4 万张、收付清的赊账单 4.4 万张全是 Y);还欠着的赊购赊销 1,666 张里 1,663 张是 N、不记日期(另 3 张是测试
+    账套里的),部分收付的也是 N,收清时才由收付款单改成 Y + 那张收付款单的日期。以前一律写 Y(当年比对的真单都是付清的),没付清的单就不出现在 Express 的应收未收、应付未付报表里(12-23 69EXP\\NLTTEST
+    界面实录);记 N 的在未清报表和日期明细里都看得到。DEPCOD 账套相关 → 由连接 config 给,
     不用部门的公司留空。ORGNUM = 对方档的分店号(0 = 总店;真账表头与对方档一致 99%+,
     以前恒写 0 会让分店票在税表上显示成总店)。SRV_VATTYP 服务品进项税口径:进货单由调用方按账套历史定好给 ``srv``
     (``service_vat.for_purchase``),没给的照旧(有税 1、没税 -)。
     """
     return {
-        "CMPLAPP": "Y",
-        "CMPLDAT": docdat,
+        "CMPLAPP": "Y" if settled else "N",
+        "CMPLDAT": docdat if settled else None,
         "DUEDAT": duedat or docdat,  # 赊账单 = 单据日期 + 对方档付款期(调用方算);现金单 = 单据日期
         "VATDAT": docdat,
         "BILNUM": "~",

@@ -11,7 +11,7 @@
   ARMAS  CUSCOD · CUSTYP='00' · PRENAM · CUSNAM · ACCNUM(应收·gold 11-02-01-00)·
          TABPR='0' · TAXID · USERID · CREBY/CREDAT/CHGDAT · STATUS='A'
 
-可见性关键 = STATUS='A'(类比交易的 CMPLAPP='Y')。默认科目从分录推:进项 AP=贷方行 acc,
+可见性关键 = STATUS='A'。默认科目从分录推:进项 AP=贷方行 acc,
 销项 AR=借方行 acc(与 gold 一致),config 可兜底覆盖。
 
 幂等:先按 TAXID 精确、再按名字精确查;命中即复用,绝不重复建。建档在 writer 的备份-回滚

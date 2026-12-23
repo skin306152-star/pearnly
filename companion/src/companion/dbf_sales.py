@@ -691,7 +691,7 @@ def _write_all(
                 "IVCAMT": netamt if cash else 0.0,
                 "DOCSTAT": "N",
                 "USERID": userid,
-                **audit_fields(docdat, depcod, has_vat, orgnum, duedat, srv=srv),
+                **audit_fields(docdat, depcod, has_vat, orgnum, duedat, srv=srv, settled=cash or not netamt),
                 **({"VATDAT": None} if deferred_vat else {}),  # 口径 2:收款时 Express 才记税期(原生单头 VATDAT 空)
                 **({"PAYTRM": payterm} if "PAYTRM" in ar.field_names else {}),
                 # 销售员照 Express 取客户档上的（G-A15，11-12）；客户档没有就不写这一栏（同以前）

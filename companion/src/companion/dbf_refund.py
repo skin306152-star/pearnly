@@ -696,7 +696,7 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
         "CNTYP": CNTYP_CASH, "SONUM": entry.refund_against,
         # 免税部分（载荷 `vat_fields` 的 AMTRAT0）：单头同销项税记录也记一份（Express 原生，实录第 10 条）
         **({"AMTRAT0": _f(Decimal(entry.vat_fields["AMTRAT0"]))} if "AMTRAT0" in entry.vat_fields else {}),
-        **audit_fields(docdat, depcod, has_vat, orgnum), **({"NXTSEQ": str(len(lines))} if lines else {}),  # 全是非库存行：同 HS 表头模式
+        **audit_fields(docdat, depcod, has_vat, orgnum, settled=True), **({"NXTSEQ": str(len(lines))} if lines else {}),  # 全是非库存行：同 HS 表头模式
     }.items() if key.upper() in fields})
 
     line_modes: List[Dict] = []
