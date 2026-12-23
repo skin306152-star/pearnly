@@ -76,7 +76,7 @@ LINE 出卡前问题（`erp.line.precheck-questions`、`cowork.line.precheck-que
 1. **LINE 真机（合 main 前必须）**：本分支改了共用件 write-precheck（`review.py`），产品地图把它挂在 `cowork.line.postback.precheck`（device_only）。
    步骤照地图那一行：部署后在 testcowork（Cowork-test 官方号，三星 LINE）「发单据进 ERP」选 Express 测试账套 → 拍一张有新物料、要选对方 / 科目的票 →
    先问新物料 → 一题一题问 → 最后出卡 →「บันทึก」；答到一半再拍一张；题里点「ยกเลิก」；「仅识别」直接出卡。记录写进本文件：
-   `真机记录 | cowork.line.postback.precheck | <日期> | <SHA> | <设备> | 通过 / …`。
+   格式：`真机记录 | cowork.line.postback.precheck | <日期> | <SHA> | <设备> | 通过 / …`。
 2. **测试机 Express 真写**（TEST 账套，先问主会话占用测试机；避开 NLT6010018，另选客户、新建单据）：
    - CC 直写对话「单据」→ 新建 → 采购：填单号、供应商（另选测试供应商）、一行物料 → 判定卡 → 写入 → Express 里读回这张 RR / HP；
    - 同样新建 → 销售：另选客户 → 写入 → Express 读回；

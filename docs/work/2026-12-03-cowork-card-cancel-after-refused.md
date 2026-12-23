@@ -32,6 +32,6 @@
 
 ## 真机（窗口 5 接手，Cowork 车 703e01d32，12-04）
 
-真机记录 | cowork.line.postback.cowork_cancel | 2026-12-04 | 703e01d32（含 f2b84fcfd） | 三星 R92W60HEQPF + Cowork-test | 通过 | 保存被拒后取消回已取消、记录与推送记录删除；保存成功后取消回成功·单号（HP691203-005）、记录保留
+真机记录 | cowork.line.postback.cowork_cancel | 2026-12-04 | 703e01d32 | 三星 R92W60HEQPF + Cowork-test | 通过 | 被测头含 f2b84fcfd。保存被拒后取消回已取消、记录与推送记录删除；保存成功后取消回成功·单号（HP691203-005）、记录保留
 
 - 没测到：推送还在录入中时点取消（时机难造；由 `tests/test_cowork_line_intake.py` 与 `tests/test_line_receipt.py` 守住）。
