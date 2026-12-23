@@ -528,7 +528,7 @@ def customer_missing(doc, result=None) -> bool:
     return choice_rules.customer_missing({
         "document_type": result.get("document_type"), "buyer_name": result.get("buyer_name"), "buyer_tax": tax,
         "date": result.get("doc_date"), "due_date": result.get("printed_due"),
-        "payment_method": "เครดิต" if result.get("printed_payment") == "credit" else ""})
+        "payment_method": "credit" if result.get("printed_payment") == "credit" else ""})
 
 
 def build_payload(doc, result=None) -> dict:
