@@ -956,6 +956,11 @@
 			if (values && key in values && values[key] === null && form.fields_dict[key]) form.set_df_property(key, "reqd", 1);
 		}
 	};
+	// 换一份文件再识别、这张没印到期日：上一张读出的那个不留在表单上（留着会随这一张写进账本）；人自己改过的不动
+	p.trade.reread_due = async (form, state, result) => {
+		if (!result.due_date && state.due_read && form.get_value("due_date") === state.due_read) await form.set_value("due_date", state.due_shown || null);
+		state.due_read = result.due_date || "";
+	};
 	// 识别重读后仍定不下来的栏：服务端按共用规则（`tax_documents.unsure`）对好表单的格（`recognition.checks.unsure_fields`），
 	// 这里用官方的出错样式框出来，一改就去掉；不拦保存（12-14 识别第三车）。识别回填全部做完后再调（字段刷新会重算样式）。
 	p.trade.mark_unsettled = (form, values) => {

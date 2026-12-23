@@ -313,9 +313,8 @@ def marks_of(review) -> dict:
 
 
 def due_of(doctype, doc) -> str:
-    """赊账单写账用的到期日，没有回空（沿用对方档的账期）。销售单与 LINE / CC 收单提交的单（``source`` = line）上的到期日只有票面读出
-    或人填的，有就用；采购网页表单的到期日有按设置带出的默认，票面写了（识别标记 `recognition.checks.marks` 的 ``due``）才用，人改过的
-    以改后的为准。"""
+    """赊账单写账用的到期日，没有回空（沿用对方档的账期）。销售单上的到期日只有票面读出或人填的，有就用；采购表单的到期日有按设置
+    带出的默认，票面写了或人填过才用（`purchasing.amendment.due_of`），LINE / CC 收单、网页手填同一个判法。"""
     if doctype == SALES:
         return str(doc.get("due_date") or "")[:10]
     from pearnly_erp_portal.purchasing import amendment
