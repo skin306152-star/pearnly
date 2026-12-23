@@ -85,7 +85,7 @@ SERVICE_CHOICE_PAYLOAD_VERSION = 26  # 25 是允许负库存（库存单），�
 OPERATOR_DUE_DATE_PAYLOAD_VERSION = 27
 # 28 不是载荷的新格式，没有写账件盖这个号：报到它 = 这一版自己写得对「主档没有的包装 + 换算率」的行（换成库存单位后单价跟着换，
 # ``stock_units.sale_price``，缺陷 D-45）。服务端据此原样交票面的单位与换算；没报到的电脑，交单时先换成个数。
-# 必须与那处修法在同一个包里。
+# 入库单人给的成本也一样（票面单位的成本折成每个的，``dbf_stock``，D-49）。必须与这两处修法在同一个包里。
 PACK_LINES_PAYLOAD_VERSION = 28
 # 载荷 21 的新键名单（与服务端 ``express_rules.push.common.GUIDED_KEYS`` 逐个相同，tests/test_companion_contract.py 守着）
 GUIDED_KEYS = {

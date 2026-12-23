@@ -1174,6 +1174,8 @@ class Release1122Edges(unittest.TestCase):
         self.assertEqual(max(_literal(COMPANION / "payload_contract.py", "SUPPORTED_PAYLOAD_VERSIONS")), server)
         self.assertIn("def sale_price(", (COMPANION / "stock_units.py").read_text(encoding="utf-8"))
         self.assertEqual((COMPANION / "stock_sale.py").read_text(encoding="utf-8").count("stock_units.sale_price("), 2)  # 出库两支都用
+        # 入库单的成本也看这个号（D-49）：报 28 的桌面版按票面单位的成本折成每个的
+        self.assertIn("units.base_qty / asked", (COMPANION / "dbf_stock.py").read_text(encoding="utf-8"))
         for path in RULES.glob("*.py"):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"max\([^\n]*PACK_LINES_VERSION", path.name)
 
