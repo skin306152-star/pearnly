@@ -140,7 +140,7 @@ _module("pearnly_erp_portal.inventory.count", list_counts=_list_counts, get_coun
         adjustment_draft=lambda name: STATE["adjusted"].append(name) or {"name": "SE-1", "doc_no": "ADJ-0001"},
         delete_count=lambda name: STATE["deleted"].append(name) or {"ok": True},
         _warehouse_labels=lambda names: {name: f"{name} name" for name in names})
-_module("pearnly_erp_portal.inventory.warehouses", names_of=lambda company=None, include_inactive=True: ["WH1", "WH2"],
+_module("pearnly_erp_portal.inventory.warehouses", names_of=lambda company=None, include_inactive=True: list(STATE["warehouses"]),
         prefill=lambda kind, company=None, context=None: {"warehouse": STATE["last_warehouse"], "reason": "last"},
         # 打字找仓（`warehouses.matching`，字段同全部仓库搜索框）：替身按显示的「名称」包含比
         matching=lambda names, text: [name for name in names if str(text or "").strip().casefold() in f"{name} name".casefold()])
@@ -167,7 +167,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         STATE.clear()
         STATE.update(counts=[dict(row) for row in COUNTS], count_write=True, acting=[], entries=[], recounts=[], closed=[],
-                     adjusted=[], deleted=[], created=[], new_products=[], rollbacks=[], reviews=0, last_warehouse="WH2")
+                     adjusted=[], deleted=[], created=[], new_products=[], rollbacks=[], reviews=0, last_warehouse="WH2", warehouses=["WH1", "WH2"])
         HOOKS["pearnly_guides"] = ["pearnly_erp_portal.inventory.cc_guide.GUIDES"]
         self.docs, self.clock = {}, [0]
         self.now = {"session_id": SESSION, "mode": "chat", "company": "CO-1", "ledger": "BOOK", "period": "2026-11",
@@ -231,21 +231,28 @@ class Declaration(Base):
 
 
 class New(Base):
-    def test_the_last_warehouse_is_decided_and_the_name_asked(self):
+    def test_the_only_warehouse_is_used_and_the_name_asked(self):
+        STATE["warehouses"] = ["WH1"]
         name, found = self.walk({"action": "new"})
         self.assertEqual(list(self.questions(found)), ["title"])
-        self.assertEqual({item["key"]: item["value"] for item in found["card"]["decided"]}, {"warehouse": "WH2"})
+        self.assertEqual({item["key"]: item["value"] for item in found["card"]["decided"]}, {"warehouse": "WH1"})
         self.assertEqual(set(STATE["acting"]), {"CO-1"})   # 都在本对话公司下
         refused = run.answer(name, {"warehouse": "WH9"})
         self.assertEqual(_codes(refused), {"warehouse": "not offered"})
 
-    def test_without_a_remembered_warehouse_it_is_asked(self):
-        STATE["last_warehouse"] = ""
-        _name, found = self.walk({"action": "new"})
-        self.assertEqual([row["code"] for row in self.questions(found)["warehouse"]["options"]], ["WH1", "WH2"])
+    def test_several_warehouses_are_asked_with_none_recommended_even_when_one_was_used_last_time(self):
+        """用户 12-04「都不推荐默认仓」、D-85：以前记过上次的仓会直接定下、不问。"""
+        for last in ("", "WH2"):
+            with self.subTest(last=last):
+                STATE["last_warehouse"] = last
+                _name, found = self.walk({"action": "new"})
+                warehouse = self.questions(found)["warehouse"]
+                self.assertEqual([row["code"] for row in warehouse["options"]], ["WH1", "WH2"])
+                self.assertFalse({"preselected", "value"} & set(warehouse))
+                self.assertEqual(found["card"]["decided"], [])
 
     def test_confirming_creates_the_count_of_that_warehouse(self):
-        name, found = self.walk({"action": "new"}, {"title": "Year end"})
+        name, found = self.walk({"action": "new"}, {"warehouse": "WH2", "title": "Year end"})
         lines = {line["key"]: line["value"] for line in found["review"]["lines"]}
         self.assertEqual((lines["warehouse"], lines["title"]), ("WH2 name", "Year end"))
         done = run.confirm(name, found["version"])

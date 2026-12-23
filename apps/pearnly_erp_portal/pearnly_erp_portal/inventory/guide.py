@@ -3,7 +3,7 @@
 每个函数只转调盘点页同一组服务函数（`inventory.count`，网页、LINE 手机盘点页、CC 工具 ``erp_stocktake_*`` 同一组），不另写规则：
 
 - 都在本对话公司下执行（`masters.company.acting`，同 CC 工具）：盘点单、仓、物料都只列这家公司的；
-- 新建：仓（这家公司启用的仓；本人上次选的 / 唯一的仓预先定下，同网页建单的预填 `warehouses.prefill_for`）→ 名称 → `create_count`；
+- 新建：仓（这家公司启用的仓；只有一个就直接用，多仓照问、不推荐，`preselect.card_location`）→ 名称 → `create_count`；
 - 记数：盘点单（进行中）→ 物料（同录入框的服务端查询 `search_count_products`）+ 数量（0 有效）→ 记法（累加 / 重新盘点该物料）
   → 逐行 `add_entry`（仓、仓位由服务按这一项账面位置定，同 CC 工具）；
 - 结束：`close_count`（只锁定结果、不动库存；期间库存变了照服务口径拒）；
@@ -107,13 +107,10 @@ def warehouse_options(ctx, txt="", start=0, page_length=20, codes=None):
 
 
 def warehouse_default(ctx):
-    """本人上次在这家公司建盘点选的仓 / 这家公司唯一的仓（同网页建单的预填，`warehouses.prefill`）；都没有降成问。"""
-    from pearnly_erp_portal.inventory import warehouses
+    """只有一个启用仓时直接用它；多仓降成问，不推荐、不预选（`preselect.card_location`，用户 12-04、D-85）。"""
+    from pearnly_core.write_precheck import preselect
 
-    with _acting(ctx):
-        found = warehouses.prefill("count").get("warehouse") or ""
-    row = next((row for row in _warehouses(ctx) if row["code"] == found), None)
-    return {"value": row["code"], "value_label": row["name"], "source": "remembered"} if row else None
+    return preselect.card_location(_warehouses(ctx))
 
 
 # ── 盘点单 ───────────────────────────────────────────────────────────────────

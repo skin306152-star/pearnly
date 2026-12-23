@@ -5,7 +5,7 @@
 - 一种单一份声明（与网页四个菜单一一对应），四份共用一个产品函数模块 `inventory.stock_guide`：方向按 ``ctx["business"]`` 定；
 - 只在 ERP × 直写 × 本地 / 云端 Express 下出现（``ledgers``；MR.ERP 账套、没接 Express 的公司、还没挂公司的对话都不出，
   菜单过滤见 `assistant.guide.registry.fits_ledger`）；代录模式不出（``modes`` 只有 chat）；
-- 对象（仓库、物料与数量、调入仓库、用途、按台的台）每次明选，推荐值只排第一不预选；日期、账套这类后台能定的自动定；
+- 对象（仓库、物料与数量、调入仓库、用途、按台的台）每次明选；只有一个仓时仓库直接用它，多仓不推荐、不预选（D-85）；日期、账套这类后台能定的自动定；
   单价（入库、调整增加）同网页选物料时带出均价：看得到成本的人推荐值进「已定」、复核里点回那一步可改，看不到成本或一行都算不出时照旧要答
   （评估 ``docs/work/2026-11-30-cc-erp-parity-stock.md`` D8，兑现 11-19 待改项）；
 - 物料按行选仓：选项的码是「仓库 + 物料」（按台管理的带 ``s:`` 前缀，按台那一题按它判出不出），``warehouse`` 只当默认仓；
@@ -50,7 +50,7 @@ GUIDES = [
           "default": "pearnly_erp_portal.inventory.stock_guide.day_default", "check": "pearnly_erp_portal.inventory.stock_guide.day_check"},
          {"key": "purpose", "input": "choice", "rule": "always", "required": False,
           "options": "pearnly_erp_portal.inventory.stock_guide.purpose_options"},
-         {"key": "warehouse", "input": "choice", "rule": "always", "search": True,
+         {"key": "warehouse", "input": "choice", "rule": "auto", "search": True,
           "options": "pearnly_erp_portal.inventory.stock_guide.warehouse_options", "default": "pearnly_erp_portal.inventory.stock_guide.warehouse_default"},
          {"key": "department", "input": "choice", "rule": "auto", "search": True, "after": ["warehouse"],
           "options": "pearnly_erp_portal.inventory.stock_guide.department_options",
@@ -76,7 +76,7 @@ GUIDES = [
      "steps": [
          {"key": "day", "input": "date", "rule": "auto",
           "default": "pearnly_erp_portal.inventory.stock_guide.day_default", "check": "pearnly_erp_portal.inventory.stock_guide.day_check"},
-         {"key": "warehouse", "input": "choice", "rule": "always", "search": True,
+         {"key": "warehouse", "input": "choice", "rule": "auto", "search": True,
           "options": "pearnly_erp_portal.inventory.stock_guide.warehouse_options", "default": "pearnly_erp_portal.inventory.stock_guide.warehouse_default"},
          {"key": "to_warehouse", "input": "choice", "rule": "always", "search": True, "after": ["warehouse"],
           "options": "pearnly_erp_portal.inventory.stock_guide.to_warehouse_options"},
@@ -101,7 +101,7 @@ GUIDES = [
      "steps": [
          {"key": "day", "input": "date", "rule": "auto",
           "default": "pearnly_erp_portal.inventory.stock_guide.day_default", "check": "pearnly_erp_portal.inventory.stock_guide.day_check"},
-         {"key": "warehouse", "input": "choice", "rule": "always", "search": True,
+         {"key": "warehouse", "input": "choice", "rule": "auto", "search": True,
           "options": "pearnly_erp_portal.inventory.stock_guide.warehouse_options", "default": "pearnly_erp_portal.inventory.stock_guide.warehouse_default"},
          {"key": "department", "input": "choice", "rule": "auto", "search": True, "after": ["warehouse"],
           "options": "pearnly_erp_portal.inventory.stock_guide.department_options",
@@ -136,7 +136,7 @@ GUIDES = [
           "default": "pearnly_erp_portal.inventory.stock_guide.day_default", "check": "pearnly_erp_portal.inventory.stock_guide.day_check"},
          {"key": "purpose", "input": "choice", "rule": "always", "required": False,
           "options": "pearnly_erp_portal.inventory.stock_guide.purpose_options"},
-         {"key": "warehouse", "input": "choice", "rule": "always", "search": True,
+         {"key": "warehouse", "input": "choice", "rule": "auto", "search": True,
           "options": "pearnly_erp_portal.inventory.stock_guide.warehouse_options", "default": "pearnly_erp_portal.inventory.stock_guide.warehouse_default"},
          {"key": "department", "input": "choice", "rule": "auto", "search": True, "after": ["warehouse"],
           "options": "pearnly_erp_portal.inventory.stock_guide.department_options",

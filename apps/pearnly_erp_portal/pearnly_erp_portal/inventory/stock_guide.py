@@ -5,7 +5,7 @@
 
 - 都在本对话公司下执行（`masters.company.acting`，同盘点引导）：仓、物料、按台的台都只列这家公司的；
 - 日期：对话月份里的今天，否则那个月的月末（进「已定」，可改；改的日期要在对话月份里）；
-- 仓库（默认仓）：这家公司启用的仓，本人上次在这种单上选的 / 唯一的仓作推荐排第一（`warehouses.prefill_for`），不预选；
+- 仓库（默认仓）：这家公司启用的仓；只有一个就直接用（进「已定」），多仓不推荐、不预选（`preselect.card_location`）；
 - 物料按行选仓：选项的码是 ``<s|n>:<仓>|<物料>``（``s`` = 按台管理，`serials.tracked`），显示「物料 · 仓库」；四种都同网页出入库页的
   物料下拉：这家公司在架的物料 × 启用的仓（调拨只列调出仓的，服务端单头一出一进），结存 0 也能出（服务端允许负库存）、不显示结存；
 - 单价（入库、调整增加）：这个仓现在的均价 / 物料参考成本（`documents.default_unit_cost`，同网页带出）自动定、进「已定」可改，只给看得到成本的人（看不到的照旧要答）；
@@ -37,8 +37,6 @@ DOCTYPE = "ERP Stock Entry"
 PRODUCT = "ERP Product"
 WAREHOUSE = "ERP Warehouse"
 DIRECTIONS = {"stock_out": "out", "stock_transfer": "transfer", "stock_adjust": "adjust", "stock_in": "in"}
-# 预填仓的单据类型（`warehouses.KINDS`；建单时服务记的同一组，`documents.create_entry` → `warehouses.remember`）
-PREFILL_KINDS = {"out": "stock_out", "transfer": "transfer", "adjust": "stock_adjust", "in": "stock_in"}
 TRACKED, PLAIN = "s", "n"          # 选项码前缀：按台管理 / 不按台（声明里「按台那一题」按 ``s:`` 判出不出）
 SEP = "|"
 DRAFT_SEP = "@"
@@ -198,14 +196,10 @@ def _warehouses(ctx) -> list:
 
 
 def warehouse_default(ctx):
-    """推荐的仓：本人上次在这家公司这种单上选的 / 这家公司唯一的仓（同网页建单预填 `warehouses.prefill_for`）。只作推荐、排第一。"""
-    from pearnly_erp_portal.inventory import warehouses
+    """只有一个启用仓时直接用它；多仓不推荐、不预选（`preselect.card_location`，用户 12-04、D-85）。"""
+    from pearnly_core.write_precheck import preselect
 
-    company = _company(ctx)
-    with _acting(ctx):
-        found = warehouses.prefill_for(PREFILL_KINDS[_direction(ctx)], company).get("warehouse") or ""
-    row = next((row for row in _warehouses(ctx) if row["code"] == found), None)
-    return {"value": row["code"], "value_label": row["name"], "source": "remembered"} if row else None
+    return preselect.card_location(_warehouses(ctx))
 
 
 def _warehouse_page(rows, txt, start, page_length):

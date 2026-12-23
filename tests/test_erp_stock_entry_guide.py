@@ -375,7 +375,7 @@ class Declaration(Base):
                         self.assertTrue(callable(_get_attr(step[key])), step[key])
             rules = {step["key"]: step["rule"] for step in guide["steps"]}
             # 对象每次明选（不记不预选）；日期、账套、单价（同网页带出均价，可改）后台定；部门不出必答题
-            self.assertTrue(all(rules[key] == "always" for key in rules if key not in ("day", "book", "prices", "department")), guide["id"])
+            self.assertTrue(all(rules[key] == "always" for key in rules if key not in ("day", "warehouse", "book", "prices", "department")), guide["id"])
             self.assertEqual((rules["day"], rules["book"], rules.get("prices", "auto")), ("auto", "auto", "auto"))
         keys = {name: [step["key"] for step in guide["steps"]] for name, guide in guides.items()}
         self.assertEqual([name for name, found in keys.items() if "purpose" in found], ["stock_out", "stock_in"])
@@ -440,18 +440,40 @@ class Options(Base):
             self.assertEqual(stock_guide._option_name(item, {"code": "accrual", "name": "Given"}), "Given")
 
     def test_out_lists_every_active_product_by_warehouse_like_the_web_page_without_stock(self):
-        STATE["last_warehouse"] = "WH2"
         found = run.start(SESSION, "stock_out")
-        warehouse = self.questions(found)["warehouse"]
-        # 推荐只排第一、不预选（没有 value），选项只有本公司的仓
-        self.assertEqual((self.codes(warehouse), warehouse.get("preselected"), "value" in warehouse), (["WH2", "WH1"], "WH2", False))
+        self.assertEqual(self.codes(self.questions(found)["warehouse"]), ["WH1", "WH2"])  # 选项只有本公司的仓
         rows = self.questions(found)["rows"]
-        # 同网页出库页的物料下拉：在架物料都能选（结存 0 也能出，服务端允许负库存），默认仓的排前面
-        self.assertEqual(self.codes(rows), [P1_WH2, "s:WH2|P2", P1_WH1, P2_WH1])
+        # 同网页出库页的物料下拉：在架物料都能选（结存 0 也能出，服务端允许负库存），照这家公司仓的顺序
+        self.assertEqual(self.codes(rows), [P1_WH1, P2_WH1, P1_WH2, "s:WH2|P2"])
         # 网页出库页不取结存：选项只有「物料 · 仓库」，没有结存
-        self.assertEqual(rows["options"][0], {"code": P1_WH2, "name": "Apple · 02 · Back"})
-        self.assertEqual(STATE["prefills"][0], ("stock_out", "CO-1"))
+        self.assertEqual(rows["options"][0], {"code": P1_WH1, "name": "Apple · 01 · Main"})
         self.assertTrue(STATE["acting"] == [])  # 每次都在本对话公司下执行，出来还原
+
+    def test_several_warehouses_are_asked_with_none_recommended_even_when_one_was_used_last_time(self):
+        """用户 12-04「都不推荐默认仓」、D-85：四张库存卡多仓时不标推荐、不预选，记过本人上次的仓也一样；不去问网页的预填。"""
+        for last in ("", "WH2"):
+            for business in ("stock_out", "stock_transfer", "stock_adjust", "stock_in"):
+                with self.subTest(business=business, last=last):
+                    STATE.update(last_warehouse=last, prefills=[])
+                    found = run.start(SESSION, business)
+                    warehouse = self.questions(found)["warehouse"]
+                    self.assertEqual((self.codes(warehouse), "preselected" in warehouse, "value" in warehouse), (["WH1", "WH2"], False, False))
+                    self.assertNotIn("warehouse", [item["key"] for item in found["card"]["decided"]])
+                    self.assertEqual(STATE["prefills"], [])
+
+    def test_the_only_warehouse_is_used_without_asking(self):
+        """只有一个启用仓：不问、直接用它，列在「已定」里。"""
+        for row in TABLES["ERP Warehouse"]:
+            if row["name"] == "WH2":
+                row["is_active"] = 0
+        for business in ("stock_out", "stock_transfer", "stock_adjust", "stock_in"):
+            with self.subTest(business=business):
+                found = run.start(SESSION, business)
+                self.assertNotIn("warehouse", self.questions(found))
+                self.assertEqual({item["key"]: item["value"] for item in found["card"]["decided"]}.get("warehouse"), "WH1")
+        name, found = self.walk("stock_out", {"rows": [{"code": P1_WH1, "amount": "1"}], "purpose": "damage"})
+        run.confirm(name, found["version"])
+        self.assertEqual((STATE["created"][0]["warehouse"], STATE["created"][0]["lines"][0]["warehouse"]), ("WH1", "WH1"))
 
     def test_a_product_without_stock_can_be_issued(self):
         name = run.start(SESSION, "stock_out")["run"]
