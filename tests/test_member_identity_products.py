@@ -60,6 +60,15 @@ class MemberIdentityPoolTests(unittest.TestCase):
         self.assertEqual(field.get("read_only"), 1)
         self.assertIn("realm", doctype["field_order"])
 
+    def test_names_are_unique_inside_one_pool_not_across_products(self):
+        # 2026-12-23 正式租户：ERP 建一个 Cowork 另一家用过的用户名，5 次都是「请稍后再试」
+        doctype = json.loads(DOCTYPE.read_text(encoding="utf-8"))
+        self.assertEqual({f["fieldname"] for f in doctype["fields"] if f.get("unique")}, {"subject"})
+        update = _function(_tree(DOCTYPE.with_suffix(".py")), "on_doctype_update")
+        unique = [ast.literal_eval(call.args[1]) for call in ast.walk(update)
+                  if isinstance(call, ast.Call) and getattr(call.func, "attr", "") == "add_unique"]
+        self.assertEqual(unique, [["realm", "username"], ["realm", "email"]])
+
     def test_site_create_and_reset_send_the_site_issuer(self):
         tree = _tree(CLIENT)
         payloads = [node for node in ast.walk(_function(tree, "_call")) if isinstance(node, ast.Dict)]

@@ -1102,6 +1102,7 @@ User,用户
 User Agent,浏览器标识
 User Turn,用户消息序号
 "Username must contain 3–30 letters, digits, dots, underscores or hyphens.",用户名须为 3–30 位字母、数字、点、下划线或短横线。
+Username {0} already exists,用户名{0}已存在
 VAT,增值税
 VAT %,税率%
 VAT Amount,税额

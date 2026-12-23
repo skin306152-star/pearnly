@@ -7,9 +7,9 @@ from pearnly_control.assistant_entry import contracts, entry
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @rate_limit(limit=30, seconds=60)
-def start(login):
+def start(login, site=""):
     try:
-        return {"url": entry.start(login)}
+        return {"url": entry.start(login, site)}
     except contracts.ContractError:
         frappe.throw(frappe._("Enter your username or email."))
 

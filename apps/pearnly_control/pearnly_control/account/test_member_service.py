@@ -35,6 +35,8 @@ class TestMembers(unittest.TestCase):
 
     def install_db(self, member=None):
         self.member = member
+        self.native.db.exists.return_value = None  # 同池里没有别人用这个名字
+        self.native.utils.time_diff_in_seconds.return_value = 5  # 刚登记的
 
         def value(doctype, key, fields=None, **kwargs):
             if doctype == "Pearnly Tenant":
@@ -47,7 +49,7 @@ class TestMembers(unittest.TestCase):
                 return getattr(row, fields) if row and isinstance(fields, str) else row
 
         def insert(values):
-            row = SimpleNamespace(**values)
+            row = SimpleNamespace(creation=1000, **values)
             if values["doctype"] == service.OPERATION:
                 self.ledger[row.name] = row
             else:
@@ -558,12 +560,17 @@ COWORK = "https://auth.example.test/realms/pearnly-cowork"
 LINE_LINK_DOCTYPE = service.LINE_LINK
 
 
+class UniqueValidationError(Exception):
+    pass
+
+
 class FakeDb:
     """够用的内存表：成员登记、操作台账、租户状态（字段按 Frappe 的 get_value / get_all 取）。"""
 
     def __init__(self):
         self.tables = defaultdict(dict)
         self.tenants = {"tenant-a": "active", "tenant-b": "active"}
+        self.clock = 1000
 
     @staticmethod
     def _matches(row, filters):
@@ -574,7 +581,16 @@ class FakeDb:
         return SimpleNamespace(**{field: row.get(field) for field in fields})
 
     def insert(self, values):
-        self.tables[values["doctype"]][values["name"]] = dict(values)
+        if values["doctype"] == service.IDENTITY:  # 登记表的联合唯一：同一个池里用户名 / 邮箱不分大小写唯一
+            for row in self.tables[service.IDENTITY].values():
+                for field in ("username", "email"):
+                    if row["realm"] and row["realm"] == values["realm"] and row[field].lower() == values[field].lower():
+                        raise UniqueValidationError(f"Duplicate entry for key 'unique_realm_{field}'")
+        self.tables[values["doctype"]][values["name"]] = {"creation": self.clock, **values}
+
+    def exists(self, doctype, filters):
+        return next((name for name, row in self.tables[doctype].items() if all(
+            str(row.get(key) or "").lower() == str(value or "").lower() for key, value in filters.items())), None)
 
     def get_value(self, doctype, name, fields=None, as_dict=False, for_update=False):
         if doctype == "Pearnly Tenant":
@@ -632,8 +648,11 @@ class _TwoPools(unittest.TestCase):
         self.headers = {}
         self.native.get_request_header.side_effect = lambda name: self.headers.get(name)
         self.db = FakeDb()
-        for name in ("get_value", "set_value", "delete", "commit", "rollback"):
+        for name in ("get_value", "set_value", "delete", "commit", "rollback", "exists"):
             setattr(self.native.db, name, getattr(self.db, name))
+        self.native.UniqueValidationError = self.native.DuplicateEntryError = UniqueValidationError
+        self.native.utils.now.side_effect = lambda: self.db.clock
+        self.native.utils.time_diff_in_seconds.side_effect = lambda now, then: now - then
         self.native.get_all.side_effect = self.db.get_all
         for module in (service, member_api, member_provider):
             p = patch.object(module, "frappe", self.native)
@@ -679,6 +698,98 @@ class _TwoPools(unittest.TestCase):
 
     def password(self, realm, username="Employee42"):
         return self.users(realm)[username]["credentials"][0]["value"]
+
+
+class TestSameNames(_TwoPools):
+    """用户名 / 邮箱的唯一范围是一个账号池（用户 2026-12-23：不同产品要能用同一个；绝不能串号）。"""
+
+    def refused(self, field, *args, **kwargs):
+        with self.assertRaises(member_provider.MemberError) as caught:
+            self.call(*args, **kwargs)
+        self.assertEqual((caught.exception.code, caught.exception.field), ("conflict", field))
+
+    def test_two_tenants_of_different_products_may_share_name_and_email(self):
+        a = self.call("create", "erp", BUSINESS, password="secret-a")  # scan: fake
+        b = self.call("create", "cowork", COWORK, password="secret-b", tenant="tenant-b")  # scan: fake
+        c = self.call("create", "cowork", COWORK, email="two@example.test", username="Second")  # 同一家、另一个产品
+        self.assertEqual(len({(r, u["id"]) for r in self.pools for u in self.pools[r].users.values()}), 3)
+        self.assertTrue(a["subject"] and b["subject"] and c["subject"])
+        self.assertEqual((self.password("pearnly-business"), self.password("pearnly-cowork")), ("secret-a", "secret-b"))
+
+    def test_same_tenant_may_use_one_name_in_both_products(self):
+        self.call("create", "erp", BUSINESS)
+        self.call("create", "cowork", COWORK)
+        self.assertEqual(len(self.db.tables[service.IDENTITY]), 2)
+
+    def test_reset_and_purge_touch_only_the_own_person(self):
+        self.call("create", "erp", BUSINESS, password="secret-a")  # scan: fake
+        self.call("create", "cowork", COWORK, password="secret-b", tenant="tenant-b")  # scan: fake
+        self.call("reset-password", "cowork", COWORK, password="new-b", tenant="tenant-b")
+        self.assertEqual((self.password("pearnly-business"), self.password("pearnly-cowork")), ("secret-a", "new-b"))
+        with self.assertRaises(member_provider.MemberError):  # 这家没有这个人：同名的在别家也不能改
+            self.call("reset-password", "erp", BUSINESS, password="stolen", tenant="tenant-b")
+        service.prepare_purge("tenant-b")
+        service.purge_members("tenant-b")
+        self.assertEqual((list(self.users("pearnly-business")), list(self.users("pearnly-cowork"))), (["Employee42"], []))
+        self.assertTrue(self.row("tenant-a", "employee@example.test", "erp"))
+
+    def test_same_pool_is_still_refused_and_says_which_field(self):
+        self.call("create", "erp", BUSINESS)
+        before = len(self.pools["pearnly-business"].calls)
+        self.refused("username", "create", "erp", BUSINESS, email="other@example.test", username="EMPLOYEE42", tenant="tenant-b")
+        self.refused("email", "create", "erp", BUSINESS, username="Another", tenant="tenant-b")
+        self.assertEqual(len(self.pools["pearnly-business"].calls), before)  # 登记里就查到了，没去建号
+        self.assertEqual(len(self.db.tables[service.IDENTITY]), 1)
+
+    def test_a_name_of_a_tenant_owner_is_refused_and_another_name_works_right_after(self):
+        # 开户管理员只在身份服务里、不在员工登记里；以前被拒后留下半截登记，同一个邮箱换什么名字都「已存在」
+        self.pools["pearnly-business"].users["owner"] = {"id": "owner", "username": "boss", "email": "boss@x.test"}
+        self.refused("username", "create", "erp", BUSINESS, username="boss")
+        self.assertFalse(self.db.tables[service.IDENTITY])
+        self.assertTrue(self.call("create", "erp", BUSINESS, username="boss2", password="other")["subject"])
+        self.refused("email", "create", "erp", BUSINESS, email="boss@x.test", username="fresh", tenant="tenant-b")
+
+    def test_losing_the_race_for_a_name_is_a_conflict_not_unavailable(self):
+        self.call("create", "erp", BUSINESS)
+        self.native.db.exists = lambda *args: None  # 查的时候对方还没提交
+        self.refused("username", "create", "erp", BUSINESS, email="other@example.test", tenant="tenant-b")
+        self.refused("email", "create", "erp", BUSINESS, username="Another", tenant="tenant-b")
+
+    def test_a_name_taken_between_the_check_and_the_create_leaves_no_record(self):
+        pool = self.pools["pearnly-business"]
+        plain = pool.__call__
+
+        def raced(provider, method, path, **kwargs):
+            if method == "POST" and path == "/users":
+                pool.users["late"] = {"id": "late", "username": "Employee42", "email": "late@x.test"}
+            return plain(method, path, **kwargs)
+        with patch.object(member_provider.MemberProvider, "_request", raced):
+            self.refused("username", "create", "erp", BUSINESS)
+        self.assertFalse(self.db.tables[service.IDENTITY])
+
+    def test_an_old_request_that_never_made_an_account_no_longer_blocks_the_email(self):
+        self.seed("erp", "pearnly-business", "pearnly-business", username="Taken", subject=False)
+        self.refused("email", "create", "erp", BUSINESS, username="Fresh")  # 刚发出的：结果还不明，不动
+        self.db.clock += service.ABANDONED_AFTER
+        self.assertTrue(self.call("create", "erp", BUSINESS, username="Fresh", password="new")["subject"])
+        self.assertEqual(self.row("tenant-a", "employee@example.test", "erp")["username"], "Fresh")
+
+    def test_an_old_request_whose_account_exists_keeps_its_password(self):
+        uid = self.seed("erp", "pearnly-business", "pearnly-business")
+        self.db.set_value(service.IDENTITY, service._member_key("tenant-a", "employee@example.test", "erp"), "subject", None)
+        self.db.clock += service.ABANDONED_AFTER
+        self.refused("email", "create", "erp", BUSINESS, password="other")
+        self.assertEqual(self.password("pearnly-business"), "secret-a")
+        self.assertEqual(self.call("create", "erp", BUSINESS)["subject"], uid)
+
+    def test_the_rpc_names_the_field_only_for_a_conflict(self):
+        self.call("create", "erp", BUSINESS)
+        self.headers.update({"X-Pearnly-Billing-Product": "erp",
+                             "X-Pearnly-Billing-Token": tenant_token("unit-test-root-only", "tenant-b", "erp")})
+        self.assertEqual(member_api.execute("tenant-b", "create", "n@x.test", "p", "employee42", issuer=BUSINESS),
+                         {"ok": False, "error": "conflict", "field": "username"})
+        self.assertEqual(member_api.execute("tenant-b", "create", "n@x.test", "p", "bad name", issuer=BUSINESS),
+                         {"ok": False, "error": "invalid_request"})
 
 
 class TestMemberPools(_TwoPools):
@@ -785,8 +896,6 @@ class TestMoveMembers(_TwoPools):
     def setUp(self):
         super().setUp()
         self.native.db.sql.side_effect = self.db.sql  # 命名锁与 LINE 关联的加锁读
-        self.native.db.exists.side_effect = lambda doctype, filters: bool(
-            self.db.get_all(doctype, filters=filters, pluck="name"))
 
     def person(self, realm, tenant, product, subject, line=None, alias="line-2010411313"):
         """一条 LINE 关联登记 + 该池里这个 LINE 的专用身份。"""

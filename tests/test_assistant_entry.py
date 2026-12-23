@@ -193,8 +193,9 @@ class SiteSwitchTests(unittest.TestCase):
 
     def test_a_site_the_identity_cannot_enter_goes_back_to_the_entry_sign_in(self):
         # 旧代码在这里是 go(a.pearnly.com)：送回原站
-        self.assertEqual(self.run_callback(self.silent("b.pearnly.com"), ["a.pearnly.com"]), "https://fatcc.com/?fresh=1")
-        self.assertEqual(self.run_callback(self.silent("b.pearnly.com"), []), "https://fatcc.com/?fresh=1")
+        self.assertEqual(self.run_callback(self.silent("b.pearnly.com"), ["a.pearnly.com"]),
+                         "https://fatcc.com/?fresh=1&site=b.pearnly.com")
+        self.assertEqual(self.run_callback(self.silent("b.pearnly.com"), []), "https://fatcc.com/?fresh=1&site=b.pearnly.com")
 
     def test_without_a_site_nothing_changes(self):
         self.assertTrue(self.run_callback(self.silent(), ["a.pearnly.com"]).startswith("https://a.pearnly.com/"))
@@ -216,6 +217,7 @@ class SiteSwitchTests(unittest.TestCase):
     def test_the_entry_page_passes_the_site_along(self):
         page = (CONTROL / "www/ai.py").read_text(encoding="utf-8")
         self.assertIn('entry.resume_url(args.get("site") or "")', page)
+        self.assertIn("get('site')", (CONTROL / "www/ai.html").read_text(encoding="utf-8"))
 
 
 class TypedAccountTests(unittest.TestCase):
@@ -232,7 +234,8 @@ class TypedAccountTests(unittest.TestCase):
         self.entry._authorize = lambda issuer, **kw: self.calls.append((issuer, kw)) or "https://auth/next"
         self.entry._discovery = lambda issuer: {"end_session_endpoint": issuer + "/logout"}
         self.entry._verify = lambda code, saved: ({"sub": "someone-else"}, "old-id-token")
-        self.entry._billing = lambda action, **kw: ({"issuers": [COWORK]} if action == "issuers"
+        self.issuers, self.asked = [COWORK], []
+        self.entry._billing = lambda action, **kw: (self.asked.append(kw) or {"issuers": self.issuers} if action == "issuers"
                                                     else self.fail("旧身份不能拿去查站点"))
         self.entry._remember = lambda *a: self.fail("旧身份不能记成上次的账号池")
 
@@ -244,11 +247,41 @@ class TypedAccountTests(unittest.TestCase):
 
     def test_the_typed_account_is_checked_silently_first(self):
         self.assertEqual(self.entry.start("SomYing"), "https://auth/next")
-        self.assertEqual(self.calls, [(COWORK, {"silent": True, "login": "somying"})])
+        self.assertEqual(self.calls, [(COWORK, {"silent": True, "login": "somying", "came": ""})])
+
+    def test_a_name_in_both_pools_follows_the_company_the_visitor_came_from(self):
+        # 不同产品可以同名（2026-12-24）：从哪家站点来的，计费服务把那家的池排第一，上次用过的池不能盖过它
+        self.issuers = [ISSUER, COWORK]
+        self.cookies[self.entry.ISSUER_COOKIE] = quote(COWORK)
+        self.entry.start("somying", "Acme-ERP.pearnly.com")
+        self.assertEqual((self.calls.pop()[0], self.asked.pop()), (ISSUER, {"login": "somying", "site": "acme-erp.pearnly.com"}))
+        for site in ("", "evil.com/x?y"):   # 不知道从哪家来的：照旧先用上次那个池
+            self.entry.start("somying", site)
+            self.assertEqual((self.calls.pop()[0], self.asked.pop()["site"]), (COWORK, ""))
+
+    def test_the_company_is_kept_until_the_sign_in_is_done(self):
+        # 密码页停太久、旧登录没结束成而回到登录页时，还得知道从哪家来的：不然同名的人再填就去了另一个产品的池
+        site, state = "acme-erp.pearnly.com", {"issuer": ISSUER, "verifier": "v", "nonce": "n", "silent": True, "site": ""}
+        self.issuers = [ISSUER, COWORK]
+        self.entry.start("somying", site)
+        self.assertEqual(self.calls.pop()[1]["came"], site)
+
+        def back(answer, **saved):
+            self.kept["pearnly_ai_state:s"] = {**state, "came": site, **saved}
+            self.entry.callback(state="s", **answer)
+            return self.native.local.response["location"]
+        back({"error": "login_required"}, login="somying")
+        self.assertEqual(self.calls.pop()[1]["came"], site)
+        query = {k: v[0] for k, v in parse_qs(urlsplit(back({"code": "c"}, login="somying")).query).items()}
+        self.entry.after_sign_out(query["state"])
+        self.assertEqual(self.calls.pop()[1]["came"], site)
+        page = "https://fatcc.com/?fresh=1&site=" + site
+        self.assertEqual(back({"code": "c"}, login="somying", ended=True), page)
+        self.assertEqual(back({"error": "temporarily_unavailable"}, login="", silent=False), page)
 
     def test_nobody_signed_in_goes_on_to_the_password_page(self):
         self.assertEqual(self.back(error="login_required"), "https://auth/next")
-        self.assertEqual(self.calls, [(COWORK, {"login_hint": "somying"})])
+        self.assertEqual(self.calls, [(COWORK, {"login_hint": "somying", "came": ""})])
 
     def test_somebody_signed_in_is_signed_out_before_the_typed_account_signs_in(self):
         location = urlsplit(self.back(code="c"))
@@ -258,7 +291,7 @@ class TypedAccountTests(unittest.TestCase):
                          ("old-id-token", "https://fatcc.com/", "pearnly-ai"))
         self.assertEqual(self.calls, [])
         self.assertEqual(self.entry.after_sign_out(query["state"]), "https://auth/next")
-        self.assertEqual(self.calls, [(COWORK, {"silent": True, "login": "somying", "ended": True})])
+        self.assertEqual(self.calls, [(COWORK, {"silent": True, "login": "somying", "ended": True, "came": ""})])
         self.assertEqual(self.entry.after_sign_out(query["state"]), "")      # 只用一次
         self.assertEqual(self.entry.after_sign_out("forged"), "")
 
@@ -310,7 +343,7 @@ class _Frappe(types.ModuleType):
 
     @staticmethod
     def _match(row, filters):
-        return all(row.get(k) == v for k, v in filters.items())
+        return all(bool(row.get(k)) if v == ("is", "set") else row.get(k) == v for k, v in filters.items())
 
     def get_all(self, doctype, filters=None, fields=None, pluck=None, as_list=False):
         if doctype == "Pearnly Tenant":
@@ -323,6 +356,8 @@ class _Frappe(types.ModuleType):
         return [types.SimpleNamespace(**{k: r.get(k) for k in fields}) for r in found]
 
     def _get_value(self, doctype, filters, fields, as_dict=False):
+        if doctype == "Pearnly Tenant Site":
+            return next((row[fields] for row in self.rows if row["site"] == filters), None)
         found = [r for r in self.members if self._match(r, filters)]
         return types.SimpleNamespace(**found[0]) if found else None
 
@@ -337,7 +372,10 @@ class RegistryTests(unittest.TestCase):
             {"site": "other-erp.pearnly.com", "tenant": "T-2", "product": "erp", "issuer": ISSUER,
              "owner_username": "boss", "owner_email": "b@other.co", "owner_subject": "sub-x"},
         ]
-        members = [{"tenant": "T-2", "product": "erp", "username": "clerk", "email": "c@other.co", "subject": "sub-m"}]
+        members = [{"tenant": "T-2", "product": "erp", "username": "clerk", "email": "c@other.co", "subject": "sub-m"},
+                   {"tenant": "T-1", "product": "cowork", "username": "clerk", "email": "half@x.co", "subject": None},
+                   {"tenant": "T-2", "product": "erp", "username": "twin", "email": "twin@x.co", "subject": "sub-t2"},
+                   {"tenant": "T-1", "product": "cowork", "username": "twin", "email": "twin@x.co", "subject": "sub-t1"}]
         sys.modules["frappe"] = _Frappe(rows, members, {"T-1": "Acme Co.", "T-2": "Other Co."})
         sys.modules.setdefault("pearnly_control", types.ModuleType("pearnly_control"))
         sys.modules.setdefault("pearnly_control.assistant_entry", types.ModuleType("pearnly_control.assistant_entry"))
@@ -349,6 +387,14 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(self.registry.issuers_for("Somchai"), [ISSUER, COWORK])
         self.assertEqual(self.registry.issuers_for("c@other.co"), [ISSUER])
         self.assertEqual(self.registry.issuers_for("nobody"), [])
+        self.assertEqual(self.registry.issuers_for("clerk"), [ISSUER])  # 另一个池里没建成的登记不算
+        # 两家不同产品的同名员工：两个池都给，从哪家来的哪家排第一；那家的池里没有这个账号时照旧
+        for login in ("twin", "twin@x.co"):
+            self.assertEqual(set(self.registry.issuers_for(login)), {ISSUER, COWORK})
+            self.assertEqual(self.registry.issuers_for(login, "acme-cowork.pearnly.com")[0], COWORK)
+            self.assertEqual(self.registry.issuers_for(login, "other-erp.pearnly.com")[0], ISSUER)
+        self.assertEqual(self.registry.issuers_for("c@other.co", "acme-cowork.pearnly.com"), [ISSUER])
+        self.assertEqual(self.registry.issuers_for("boss", "nowhere.pearnly.com"), [ISSUER])
 
     def test_after_password_sites_follow_the_verified_identity_and_pool(self):
         self.assertEqual(self.registry.sites_for(ISSUER, "sub-b"),
@@ -357,6 +403,10 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(self.registry.sites_for(COWORK, "sub-b"), [])  # 另一个账号池的身份不算
         self.assertEqual([s["site"] for s in self.registry.sites_for(ISSUER, "sub-m")], ["other-erp.pearnly.com"])
         self.assertEqual(self.registry.sites_for(ISSUER, "sub-unknown", "somchai"), [])  # 有身份登记时不按账号名
+        # 同名的两个人各自只看得到自己那家
+        self.assertEqual([s["site"] for s in self.registry.sites_for(ISSUER, "sub-t2", "twin")], ["other-erp.pearnly.com"])
+        self.assertEqual([s["site"] for s in self.registry.sites_for(COWORK, "sub-t1", "twin")], ["acme-cowork.pearnly.com"])
+        self.assertEqual(self.registry.sites_for(COWORK, "sub-t2", "twin"), [])
 
 
 class RouteTests(unittest.TestCase):

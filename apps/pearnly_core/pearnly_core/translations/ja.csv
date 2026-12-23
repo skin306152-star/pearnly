@@ -1102,6 +1102,7 @@ User,ユーザー
 User Agent,ユーザーエージェント
 User Turn,ユーザーメッセージ番号
 "Username must contain 3–30 letters, digits, dots, underscores or hyphens.",ユーザー名は英数字・ピリオド・アンダースコア・ハイフンの3〜30文字で入力してください。
+Username {0} already exists,ユーザー名 {0} はすでに存在します
 VAT,付加価値税（VAT）
 VAT %,税率%
 VAT Amount,税額

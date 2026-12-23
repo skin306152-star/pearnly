@@ -96,8 +96,14 @@ class Person:
         page.fill("#login", user)
         page.fill("#password", password)
         page.click("#go")
-        page.wait_for_url(lambda url: not url.startswith(ENTRY + "/?fresh") and url != ENTRY + "/")
+        page.wait_for_url(lambda url: not url.startswith((ENTRY + "/?fresh", ENTRY + "/?site")) and url != ENTRY + "/")
         settle(page)
+
+    def from_company(self, site, user, password):
+        """从自己公司的对话页地址进来（书签、主屏幕图标、LINE、桌面版上次那家）：入口带着 ?site=，在入口登录页填账号。"""
+        self.open(f"https://{site}/assistant")
+        expect((self.page.url.startswith(ENTRY + "/?"), f"site={site}" in self.page.url), (True, True), "停在入口登录页且带着公司")
+        self.cc(user, password, fresh=False)
 
     def web(self, site, user, password=PASSWORD, page=None):
         page = page or self.page
@@ -399,7 +405,7 @@ def _(new):
     p.open("https://dms.lab/assistant")
     expect((p.at(), p.corner()), ("https://dms.lab/assistant", "erptwo"), "同一个人的另一家")
     p.open("https://erp.lab/assistant")
-    expect(p.page.url, ENTRY + "/?fresh=1", "别人的公司")
+    expect(p.page.url, ENTRY + "/?fresh=1&site=erp.lab", "别人的公司")
     p.cc("erpone", fresh=False)
     expect((p.at(), p.corner()), ("https://erp.lab/assistant", "erpone"))
     p.open("https://cowork.lab/assistant")
@@ -497,6 +503,67 @@ def _(new):
     line(p)
     p.cc("erpone")
     expect((p.who("erp.lab"), p.corner()), ("erpone", "erpone"))
+
+
+TWINS = (("erp.lab", "erp-pw", "twin.erp"), ("cowork2.lab", "cow-pw", "twin.cow"))  # scan: fake
+
+
+@scenario("G1 两家不同产品各有一个 twin：从自己公司的对话页登，各进各的站；用另一个 twin 的密码不让进")
+def _(new):
+    for site, password, who in TWINS:
+        p = new()
+        p.from_company(site, "twin", password)
+        expect((p.at(), p.who(site)), (f"https://{site}/assistant", who), site)
+        p = new()
+        p.from_company(site, "twin", "cow-pw" if password == "erp-pw" else "erp-pw")  # scan: fake
+        on_password_page(p.page)
+        expect([p.who(s) for s, _password, _who in TWINS], ["Guest", "Guest"], "用另一个 twin 的密码")
+
+
+@scenario("G2 同一个浏览器先后两个 twin：从谁家进来就是谁，回到入口按上次那家")
+def _(new):
+    p = new()
+    for site, password, who in (*TWINS, TWINS[0]):
+        if p.who(site) != "Guest":
+            p.open(f"https://{site}/assistant")
+            p.sign_out("?to=assistant")
+        p.from_company(site, "twin", password)
+        expect((p.at(), p.who(site)), (f"https://{site}/assistant", who), site)
+    p.sign_out("?to=assistant")
+    p.cc("twin", "erp-pw")  # scan: fake
+    expect((p.at(), p.who("erp.lab")), ("https://erp.lab/assistant", "twin.erp"), "没带公司：按上次用过的池")
+
+
+@scenario("G3 产品网页：twin 拿自己的账号去别家站点登录被拒，去自己家能登")
+def _(new):
+    for site, password in (("cowork2.lab", "erp-pw"), ("cowork.lab", "erp-pw"), ("erp.lab", "cow-pw"), ("erp2.lab", "erp-pw"),
+                           ("cowork.lab", "cow-pw")):
+        p = new()
+        p.web(site, "twin", password)
+        expect(p.who(site), "Guest", f"{site} 用 {password}")
+    for site, password, who in TWINS:
+        p = new()
+        p.web(site, "twin", password)
+        expect(p.who(site), who, site)
+
+
+@scenario("G4 从别家产品的对话页进来、填的账号不在那家的池：照旧按账号在的池登，进自己的站")
+def _(new):
+    p = new()
+    p.from_company("cowork.lab", "erpone", PASSWORD)
+    expect((p.at(), p.who("erp.lab"), p.who("cowork.lab")), ("https://erp.lab/assistant", "erpone", "Guest"))
+
+
+@scenario("G5 从自己公司进来、密码页中途断了：回到的登录页还带着公司，再登仍进自己的站")
+def _(new):
+    p = new()
+    p.from_company("cowork2.lab", "twin", "erp-pw")  # scan: fake
+    on_password_page(p.page)
+    state = re.search(r"[?&]state=([^&]+)", [u for u in p.seen if "/protocol/openid-connect/auth" in u][-1]).group(1)
+    p.open(f"{ENTRY}/api/method/pearnly_control.assistant_entry.api.callback?error=temporarily_unavailable&state={state}")
+    expect(p.page.url, ENTRY + "/?fresh=1&site=cowork2.lab", "登录页带着公司")
+    p.cc("twin", "cow-pw", fresh=False)  # scan: fake
+    expect((p.at(), p.who("cowork2.lab")), ("https://cowork2.lab/assistant", "twin.cow"))
 
 
 @scenario("F1 控制面后台：本地账号登录，错密码不进，换人是新的人")

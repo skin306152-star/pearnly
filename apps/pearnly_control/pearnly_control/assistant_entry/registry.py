@@ -26,15 +26,18 @@ def record(tenant, product, site, issuer, owner_username="", owner_email="", own
     frappe.get_doc({"doctype": SITE, "site": site, **values}).insert(ignore_permissions=True)
 
 
-def issuers_for(login: str) -> list[str]:
-    """这个账号（用户名或邮箱）所在的账号池。不存在返回空列表。"""
+def issuers_for(login: str, site: str = "") -> list[str]:
+    """这个账号（用户名或邮箱）所在的账号池。不存在返回空列表。
+    不同产品的池里可以有同名的两个人（2026-12-24），员工登记要取全部，不能只取第一个；知道是从哪家站点来的（`site`），
+    那家的池排第一，否则另一个人密码对也登不进。账号不在那家的池里时照旧按它在的池。"""
     login = contracts.login(login)
     field = "owner_email" if "@" in login else "owner_username"
     found = frappe.get_all(SITE, filters={field: login}, pluck="issuer")
-    member = frappe.db.get_value(MEMBER, {"email" if "@" in login else "username": login}, ["tenant", "product"], as_dict=True)
-    if member:
-        found += frappe.get_all(SITE, filters={"tenant": member.tenant, "product": member.product}, pluck="issuer")
-    return contracts.ordered_issuers(found)
+    # 没有身份号的是没建成的登记，登不进：不算
+    for member in frappe.get_all(MEMBER, fields=["tenant", "product"],  # bounded: 同一个账号名每个账号池最多一行
+                                 filters={"email" if "@" in login else "username": login, "subject": ("is", "set")}):
+        found += frappe.get_all(SITE, filters={"tenant": member.tenant, "product": member.product}, pluck="issuer")  # loop-query: 最多两行（每个账号池一行）
+    return contracts.ordered_issuers(found, frappe.db.get_value(SITE, site, "issuer") if site else "")
 
 
 def sites_for(issuer: str, subject: str, username: str = "") -> list[dict]:
