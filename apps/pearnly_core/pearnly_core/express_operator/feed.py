@@ -377,7 +377,9 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
         detail = reason_detail(item["raw"])
         value = {"state": item["state"], "docnum": str(_get(row, "docnum") or ""),
                  "voided_docnum": str(_get(row, "voided_docnum") or ""), "reason": code, "detail": detail,
-                 "level": contracts.level(code) if code else "", "result_unknown": unknown, **view}
+                 "level": contracts.level(code) if code else "",
+                 # 这一行只管显示：ERP 的写账通道码也是结果不明，不标「失败」。待答卡仍按 ``unknown``：ERP 的那种能【重试】
+                 "result_unknown": result_unknown(row), **view}
         out.result(f"{use}_r{item['state']}_{_ms(item['done'])}", use, value, item["done"],
                    is_error=item["state"] == "not_done", bump=0)
         if item["state"] != "not_done":
@@ -510,7 +512,7 @@ def end_text(docs, status, translate) -> str:
 
 def result_unknown(row) -> bool:
     """这张没写成的单是不是「结果不明」（推送结果不明，账本里可能有）：单独一类，不算失败。"""
-    return reason_code(_get(row, "reason")) == tasks.RESULT_UNKNOWN
+    return reason_code(_get(row, "reason")) in tasks.UNKNOWN_REASONS
 
 
 def _status(out, p, kind, stop, last) -> None:
@@ -712,7 +714,7 @@ def report_name(task) -> str:
 def _reason_text(code, translate) -> str:
     if not code:
         return ""
-    if code == tasks.RESULT_UNKNOWN:
+    if code in tasks.UNKNOWN_REASONS:
         return translate("operator.report.reason.result_unknown")
     if code in contracts.REASONS:
         return translate(f"operator.report.reason.{code}")

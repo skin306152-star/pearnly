@@ -27,6 +27,10 @@ STATUSES = ("preparing", "queued", "running", "attention", "finished", "stopped"
 OPEN_STATES = ("pending", "queued")
 # 推送结果不明（产品回的原因码，同开始前确认）：人在 Express 核对后会变成已入账 / 没有入账，收尾时照样再问（10-29 测试机）
 RESULT_UNKNOWN = "push.result_unknown"
+# 同一件事 ERP 单据上记的是写账通道的码（`cc_desktop.jobs.LOST`）：两产品都要认（12-23 真机：只认上面那个，电脑迟到的回执补上单号后
+# 任务不再去问，对话一直显示失败）。ERP 的这种单点【重试】是交回原来那台电脑核对，所以「不重交」只看上面那个
+UNKNOWN_REASONS = (RESULT_UNKNOWN, "cc_desktop.result_unknown")
+ALREADY_QUEUED = "already_queued"  # 产品交单回执：这张已有一件在排、在写或写成了，没有另交；现状以产品 ``status`` 为准
 # 产品交单回执：电脑还没读到这份账套的资料（科目表 / 主档）、或电脑不在线，现在交不了。照「电脑关了就排队」：记成排队、原因是这个，
 # 任务等着；之后每次收尾先再交一次（线上 11-10 testcowork 代录：当场记「未完成」收尾，之后没人再交）
 WAITING_FOR_CC = "waiting_for_cc"
@@ -346,6 +350,12 @@ def _refresh(doc, rows) -> None:
                 row.set(key, str(r[key])[:140])
 
 
+def _may_land(row) -> bool:
+    """记着没录成、账本里却可能有（或随后会有）的单：结果不明、已有一件写账。收尾时再问产品。别的未完成原因不问：用户说了
+    「再录一次」却没交成的单，产品那边还是上一次的「已入账」，问了会被当成录好了。"""
+    return row.state == "not_done" and row.reason in (*UNKNOWN_REASONS, ALREADY_QUEUED)
+
+
 def _waiting(row) -> bool:
     return row.state == "queued" and row.reason == WAITING_FOR_CC
 
@@ -356,7 +366,19 @@ def _conclude(doc) -> None:
     if waiting:
         _resubmit(doc, waiting)
     _refresh(doc, [row for row in doc.get("documents") or [] if row not in waiting and
-                   (row.state in OPEN_STATES or (row.state == "not_done" and row.reason == RESULT_UNKNOWN))])
+                   (row.state in OPEN_STATES or _may_land(row))])
+    _finish(doc)
+
+
+def _reopen(doc) -> None:
+    """要人处理的任务里，结果不明的那张在单据页又交回去核了：任务回到等电脑。"""
+    if doc.status == "attention" and any(row.state in OPEN_STATES for row in doc.get("documents") or []):
+        doc.status, doc.finished_at = "queued", None
+
+
+def _wrap_up(doc) -> None:
+    """重交 / 作答 / 继续之后：还有在排的回到等电脑，都有结论了（含刚查到已写成的）就收尾。"""
+    _reopen(doc)
     _finish(doc)
 
 
@@ -404,6 +426,7 @@ def settle(name) -> dict:
     def change():
         doc = _own(name, for_update=True)
         _conclude(doc)
+        _reopen(doc)
         _save(doc)
         return view(doc)
 
@@ -591,12 +614,14 @@ def _resubmit(doc, rows, answers=None, again=()) -> None:
         else:
             row.state = "not_done"  # 等电脑的那张再交时停下了（要人选等）：同交单当场没收
             row.reason = str(result.get("reason") or result.get("status") or "")[:REASON_MAX]
+    # 没有另交、因为已有一件：在排的照实写排队，已写成的写已入账与单号，不记成没录成
+    _refresh(doc, [row for row in rows if row.state == "not_done" and row.reason == ALREADY_QUEUED])
     if any(row.state == "queued" for row in rows) and doc.status in ("attention", "finished", "stopped"):
         doc.status, doc.finished_at = "queued", None
 
 
 # 交过一次的任务再按写入计划交单（`api.start` 任务不在准备中时，:func:`rehand`）：跳过的单逐张给原因（给 CC 如实转述）
-REHAND_SKIP = {"queued": "already_queued", "pending": "already_queued", "saved": "already_entered",
+REHAND_SKIP = {"queued": ALREADY_QUEUED, "pending": ALREADY_QUEUED, "saved": "already_entered",
                "skipped": "skipped", "cancelled": "cancelled"}
 NOT_IN_TASK = "not_in_task"
 RESULT_UNKNOWN_SKIP = "last_write_result_unknown"  # 同 `api.waiting` 的跳过原因
@@ -612,7 +637,8 @@ def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None) -> tuple
     again = {str(doc_id) for doc_id in again or ()}
     rows = {r.doc_id: r for r in doc.get("documents") or []}
     wanted = list(dict.fromkeys(str(doc_id) for doc_id in doc_ids or () if doc_id))
-    _refresh(doc, [rows[doc_id] for doc_id in wanted if doc_id in rows and rows[doc_id].state in OPEN_STATES])
+    _refresh(doc, [rows[doc_id] for doc_id in wanted if doc_id in rows
+                   and (rows[doc_id].state in OPEN_STATES or _may_land(rows[doc_id]))])
     handed, skipped, fresh = [], [], {str(doc_id) for doc_id in fresh or ()}
     for doc_id in wanted:
         row = rows.get(doc_id)
@@ -633,6 +659,10 @@ def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None) -> tuple
     if handed:
         _resubmit(doc, handed, {row.doc_id: list(answers.get(row.doc_id) or []) for row in handed}, again)
         _name_rows(doc, [row for row in handed if row.doc_id in fresh])  # 新交进来的行：单号与对方（同首次交单）
+        # 交的时候才知道已写成的：同上面的「已入账」一样转述，不说成没录成
+        skipped += [{"doc_id": row.doc_id, "reason": REHAND_SKIP["saved"]} for row in handed if row.state == "saved"]
+        handed = [row for row in handed if row.state != "saved"]
+    _wrap_up(doc)
     _save(doc)
     results = [{"doc_id": row.doc_id, "status": "queued" if row.state == "queued" else "not_done",
                 **({"reason": row.reason} if row.state != "queued" and row.reason else {})} for row in handed]
@@ -648,8 +678,14 @@ def answer(name, doc_id, answers) -> dict:
     if expired(doc):
         return _expired_view(doc)  # 已失效：卡片点了也不交单
     row = next((r for r in doc.get("documents") or [] if r.doc_id == str(doc_id or "")), None)
-    if row is not None and row.state in OPEN_STATES:
+    lost = row is not None and _may_land(row)
+    if row is not None and (row.state in OPEN_STATES or lost):
         _refresh(doc, [row])
+    if row is not None and (row.state == "saved" or (lost and row.state in OPEN_STATES)):
+        # 卡片开着时已经写成（迟到的回执补上了单号）、或别处已交回去核了：不再交，回此刻的任务，页面照它显示
+        _wrap_up(doc)
+        _save(doc)
+        return view(doc)
     if row is None or row.state != "not_done" or row.reason == RESULT_UNKNOWN or doc.status == "preparing":
         frappe.throw(_("Invalid request"))
     _resubmit(doc, [row], {row.doc_id: list(answers or [])})
@@ -660,6 +696,7 @@ def answer(name, doc_id, answers) -> dict:
                   if r is not row and r.state == "not_done" and str(r.reason or "").startswith(CHOICE_NEEDED)]
         if others:
             _resubmit(doc, others)
+    _wrap_up(doc)
     _save(doc)
     return view(doc)
 
@@ -680,14 +717,18 @@ def answer_many(name, answers) -> dict:
         frappe.throw(_("Invalid request"))
     # 卡开着时其中几张已往前走（后台核对成已入账、别的入口交回了、成了结果不明）：跳过这几张，其余照交；不整张拒（车 1 审查
     # 留下的那条，12-18）。全都已往前走就不交，回此刻的任务（页面按它收卡）
+    _refresh(doc, [r for r in picked if _may_land(r)])
     picked = [r for r in picked if r.state == "not_done" and r.reason != RESULT_UNKNOWN]
     if not picked:
+        _wrap_up(doc)
+        _save(doc)
         return view(doc)
     _resubmit(doc, picked, {r.doc_id: list(answers[r.doc_id] or []) for r in picked})
     others = [r for r in doc.get("documents") or []
               if r not in picked and r.state == "not_done" and str(r.reason or "").startswith(CHOICE_NEEDED)]
     if others:
         _resubmit(doc, others)
+    _wrap_up(doc)
     _save(doc)
     return view(doc)
 
@@ -747,6 +788,7 @@ def resume(name) -> dict:
     if not rows or not (doc.status in ("attention", "stopped") or (doc.status in ("queued", "running") and handed)):
         frappe.throw(_("Invalid request"))
     _resubmit(doc, rows)
+    _wrap_up(doc)
     _save(doc)
     return view(doc)
 

@@ -1362,6 +1362,7 @@ class HandInAgainTests(Base):
         doc = frappe.get_doc("Pearnly Express Operator Task", self.task)
         next(row for row in doc.documents if row.doc_id == "D2").reason = tasks.RESULT_UNKNOWN
         doc.save()
+        self.state["D2"] = {"state": "not_done", "reason": tasks.RESULT_UNKNOWN}  # 产品那边此刻也还没核对出来
         out = api.hand_in("CO-1", self.task, ["D2"])
         self.assertEqual(out["status"], api.NOTHING_HANDED_IN)  # 结果不明要人先在 Express 核对，不重交
         self.assertEqual(out["skipped"], [{"doc_id": "D2", "reason": "last_write_result_unknown"}])
