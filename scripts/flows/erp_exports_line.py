@@ -28,6 +28,9 @@ if(!await action('导出')) return {error:'no export'};
 const box=await until(()=>[...document.querySelectorAll('.modal.show')].find(e=>/xlsx/.test(e.innerText)),60000); if(!box) return {error:'no dialog'};
 await new Promise(r=>setTimeout(r,600)); const text=box.innerText.replace(/\\s+/g,' ').trim(), alerts=[...document.querySelectorAll('.desk-alert')].map(e=>e.innerText.trim()).join('|');
 box.querySelector('.btn-modal-primary').click(); HTMLAnchorElement.prototype.click=real;
+// 切走再回来：先换一个新地址（隔开 1 秒以上，到期时刻不同），再点就是新的
+await new Promise(r=>setTimeout(r,1500)); document.dispatchEvent(new Event('visibilitychange')); await new Promise(r=>setTimeout(r,1500)); await idle();
+box.querySelector('.btn-modal-primary').click();
 return {text, alerts, opened, saved};"""}]
 
 
@@ -41,6 +44,9 @@ def judge(params, results, camera_code=None):
          and seen.get("saved") == []},
         {"case": "Download opens the phone's own browser; the part the server logs carries no signature", "seen": [before, target],
          "ok": target == "_blank" and "/pearnly-download?openExternalBrowser=1" in before and len(token) == 108 and token.split(".")[0] not in before},
+        {"case": "coming back to the page renews the address", "seen": [row[0] for row in seen.get("opened") or []],
+         "ok": len(seen.get("opened") or []) == 2 and seen["opened"][0][0].partition(".")[0] == seen["opened"][1][0].partition(".")[0]
+         and seen["opened"][0][0] != seen["opened"][1][0]},
     ]
 
 
