@@ -71,7 +71,9 @@ def prepare(lab, manifest, product):
     return params
 
 
-VIEW = left.VIEW + "const asks=()=>qa('div[data-slot=\"cc-askq\"]').filter(seen).length; const all=()=>({...now(), asks: asks()}); "
+VIEW = (left.VIEW + "const asks=()=>qa('div[data-slot=\"cc-askq\"]').filter(seen).length; "
+        "const listed=()=>new Set(qa('[data-slot=\"cc-op-choose\"] [data-doc]').filter(seen).map(e=>e.dataset.doc)).size; "
+        "const all=()=>({...now(), asks: asks(), listed: listed()}); ")
 
 
 def steps(params, camera_code=None):
@@ -82,7 +84,7 @@ def steps(params, camera_code=None):
         {"name": "第一张等人处理", "shot": True, "file": "1-one", "js": JS + VIEW +
          "window.__late=true; await until(()=>count('cc-op-retry')===1,160); await sleep(1500); const got=all(); " + tell(ALONE) + "return got;"},
         {"name": "第二张结果不明", "shot": True, "file": "2-both", "js": JS + VIEW +
-         "await until(()=>asks()===1,240); await sleep(1500); const got=all(); " + tell(BOTH) + "return got;"},
+         "await until(()=>asks()===1||listed()===2,240); await sleep(1500); const got=all(); " + tell(BOTH) + "return got;"},
         {"name": "第二张补成已入账", "shot": True, "file": "3-late", "js": JS + VIEW +
          f"const hit=await until(()=>{entered},240); await until(()=>count('cc-op-retry')&&!now().stop,60); await sleep(1500); "
          "return {hit, same: !!window.__late, ...all()};"},
@@ -95,10 +97,12 @@ def steps(params, camera_code=None):
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     one, both, late, again = (by.get(k) or {} for k in ("第一张等人处理", "第二张结果不明", "第二张补成已入账", "刷新后"))
-    waiting = lambda s: s.get("retry") == 1 and not s.get("asks") and not s.get("resume") and not s.get("stop")  # noqa: E731
+    waiting = lambda s: s.get("retry") == 1 and s.get("listed") == 1 and not s.get("asks") and not s.get("resume") and not s.get("stop")  # noqa: E731
     return [
-        {"case": "第一张停下：一张卡、一个【重试】，第二张还在录", "seen": one, "ok": one.get("retry") == 1 and not one.get("asks")},
-        {"case": "第二张结果不明：两张并成一张卡，只有一张待答卡", "seen": both, "ok": both.get("asks") == 1 and not both.get("retry")},
+        {"case": "第一张停下：一张卡、一个【重试】，第二张还在录", "seen": one, "ok": one.get("retry") == 1 and one.get("listed") == 1 and not one.get("asks")},
+        {"case": "第二张结果不明：两张并成一张卡，只有一张待答卡（Cowork 先问结果不明那张，ERP 列两张、一个【重试】）", "seen": both,
+         "ok": (both.get("asks") == 1 and not both.get("retry")) if params["product"] == COWORK
+         else both.get("listed") == 2 and both.get("retry") == 1 and not both.get("asks")},
         {"case": "第二张迟到的回执补成已入账，没刷新：第一张的「需要处理」还在，一个【重试】", "seen": late,
          "ok": bool(late.get("hit")) and bool(late.get("same")) and waiting(late)},
         {"case": "刷新后一样", "seen": again, "ok": bool(again.get("fresh")) and waiting(again)},
