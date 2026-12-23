@@ -44,8 +44,6 @@ WAITING_FOR_CC = "waiting_for_cc"
 # 接着按批交完（:func:`_conclude`），不整批拒、不要人分几次点（12-22；原来 201–1000 张开始时整批「请求无效」）
 HAND_MAX = 200
 HANDING_IN = "handing_in"
-# 产品说「已经在路上 / 已经写进去了」：后台那一趟交到一半断了、重来时先前交上的那几张，照交上了算，之后按产品的状态收尾
-HANDED_ALREADY = ("already_pending", "already_queued", "already_success")
 HAND_STEP = 20  # 后台每交这么多张记一次、看一眼停止没有
 WRITTEN = "written"  # 产品交单回执：同一张票已写进 Express，默认跳过（``api.start`` 的 again 放行）
 CHOICE_NEEDED = "choice_needed"  # 两产品「要人选一次」的原因前缀（Cowork 推送准备、ERP `express.contracts.CHOICE`）
@@ -379,6 +377,12 @@ def _handing(row) -> bool:
     return row.state == "queued" and row.reason == HANDING_IN
 
 
+def _unsettled(row) -> bool:
+    """该去问产品现在怎样的单：交出去了还没定下来的、可能已写成的。还没交出去的（等电脑的、排着等交的）不问——产品那边没有这一件，
+    会回「已取消」，或上一次的旧结论，问了就再也不交了。"""
+    return (row.state in OPEN_STATES and not _waiting(row) and not _handing(row)) or _may_land(row)
+
+
 def handing(name, doc_ids) -> set:
     """这个任务里排着、还没轮到交的那几张（:data:`HANDING_IN`）。只读。"""
     return set(frappe.get_all(DOCUMENT, filters={"parenttype": DOCTYPE, "parent": str(name), "doc_id": ["in", list(doc_ids)],  # bounded: 点名的几张
@@ -391,9 +395,7 @@ def _conclude(doc) -> None:
     waiting = [row for row in doc.get("documents") or [] if _waiting(row)]
     if waiting:
         _resubmit(doc, waiting, by=None, split=False)
-    waiting += [row for row in doc.get("documents") or [] if _handing(row)]
-    _refresh(doc, [row for row in doc.get("documents") or [] if row not in waiting and
-                   (row.state in OPEN_STATES or _may_land(row))])
+    _refresh(doc, [row for row in doc.get("documents") or [] if row not in waiting and _unsettled(row)])
     _finish(doc)
 
 
@@ -671,29 +673,30 @@ def _resubmit(doc, rows, answers=None, again=(), by="", split=True) -> None:
         results = {str(r.get("doc_id")): r for r in products.submit(doc.company, [row.doc_id for row in rows], batch,
                                                                     doc.computer or "", answers or {})}
     doc.computer = computer_of(results.values()) or doc.computer  # 原来那台已够不到这本账时产品会改钉，跟着记
-    for row in rows:
-        _took(row, results.get(row.doc_id) or {})
+    _took(doc, rows, results)
     doc.stopping_at = None  # 又交出去了：先前那次停止到此为止（点停止时还排着的都已撤回，不会走到这里）
-    # 没有另交、因为已有一件：在排的照实写排队，已写成的写已入账与单号，不记成没录成
-    _refresh(doc, [row for row in rows if row.state == "not_done" and row.reason in ALREADY])
     if (later or any(row.state == "queued" for row in rows)) and doc.status in ("attention", "finished", "stopped"):
         doc.status, doc.finished_at = "queued", None
     if later:
         hand_on(doc.name, len(later))  # 放最后：交单途中会提交，早排的那趟会读到还没记下的样子
 
 
-def _took(row, result) -> None:
-    """产品对这一张的交单结论写到那一行。"""
-    row.docnum = ""  # 上一次留下的未存完单号不跟着这次的结果说，这次的由回执给
-    if str(result.get("status") or "") in ("sent", "queued"):
-        row.state, row.reason = "queued", ""
-    elif str(result.get("status") or "") == WAITING_FOR_CC:
-        row.state, row.reason = "queued", WAITING_FOR_CC
-    elif str(result.get("status") or "") == WRITTEN:
-        row.state, row.reason = "skipped", str(result.get("reason") or "")[:REASON_MAX]  # 同首次交单（:func:`attach`）：原因是那张的单号
-    else:
-        row.state = "not_done"  # 等电脑的那张再交时停下了（要人选等）：同交单当场没收
-        row.reason = str(result.get("reason") or result.get("status") or "")[:REASON_MAX]
+def _took(doc, rows, results) -> None:
+    """产品对这几张的交单结论（``{单: 结论}``）写到各自那一行：当场交的与后台接着交的同一套。"""
+    for row in rows:
+        result = results.get(row.doc_id) or {}
+        row.docnum = ""  # 上一次留下的未存完单号不跟着这次的结果说，这次的由回执给
+        if str(result.get("status") or "") in ("sent", "queued"):
+            row.state, row.reason = "queued", ""
+        elif str(result.get("status") or "") == WAITING_FOR_CC:
+            row.state, row.reason = "queued", WAITING_FOR_CC
+        elif str(result.get("status") or "") == WRITTEN:
+            row.state, row.reason = "skipped", str(result.get("reason") or "")[:REASON_MAX]  # 同首次交单（:func:`attach`）：原因是那张的单号
+        else:
+            row.state = "not_done"  # 等电脑的那张再交时停下了（要人选等）：同交单当场没收
+            row.reason = str(result.get("reason") or result.get("status") or "")[:REASON_MAX]
+    # 没有另交、因为已有一件（含后台那一趟交到一半断了、重来时先前交上的）：在排的照实写排队，已写成的写已入账与单号，不记成没录成
+    _refresh(doc, [row for row in rows if row.state == "not_done" and row.reason in ALREADY])
 
 
 def first_batch(items, again=(), key=str) -> tuple:
@@ -778,7 +781,7 @@ def _hand_part(doc, batch, held) -> dict:
         found = products.submit(
             doc.company, ids, {"id": doc.name, "total": len(ids), "start_at": 0, "task": doc.name}, doc.computer or "",
             {doc_id: held[doc_id] for doc_id in ids if held.get(doc_id)})
-        return {str(r.get("doc_id")): {**r, "status": "queued"} if r.get("status") in HANDED_ALREADY else r for r in found}
+        return {str(r.get("doc_id")): r for r in found}
 
     try:
         return submit(batch)
@@ -798,15 +801,13 @@ def _handed_batch(name, batch, results) -> int:
     电脑已经在录的那张，把停止交给那台电脑。"""
     doc = _own(name, for_update=True)
     doc.computer = computer_of(results.values()) or doc.computer  # 同 :func:`_resubmit`：产品钉的那台跟着记
-    stopped = False
-    for row in doc.get("documents") or []:
-        if row.doc_id in batch and (_handing(row) or row.reason == STOPPED_REASON):
-            halted = row.reason == STOPPED_REASON
-            _took(row, results.get(row.doc_id) or {})
-            stopped = stopped or (halted and row.state in OPEN_STATES)
-    if stopped and _withdraw(doc):
+    rows = [row for row in doc.get("documents") or [] if row.doc_id in batch and (_handing(row) or row.reason == STOPPED_REASON)]
+    halted = [row for row in rows if row.reason == STOPPED_REASON]
+    _took(doc, rows, results)
+    if any(row.state in OPEN_STATES for row in halted) and _withdraw(doc):
         if doc.status in FINAL + ("attention",):
             doc.status, doc.finished_at = "running", None
+        doc.stopping_at = doc.stopping_at or now_datetime()  # 同 :func:`push_control`：手上这张录完才停，对话显示正在停止
         doc.controls = frappe.as_json([{"action": STOP, "doc_id": "", "at": str(now_datetime())}])
     left = sum(1 for row in doc.get("documents") or [] if _handing(row))
     _save(doc)
@@ -838,8 +839,7 @@ def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None) -> tuple
     again = {str(doc_id) for doc_id in again or ()}
     rows = {r.doc_id: r for r in doc.get("documents") or []}
     wanted = list(dict.fromkeys(str(doc_id) for doc_id in doc_ids or () if doc_id))
-    _refresh(doc, [rows[doc_id] for doc_id in wanted if doc_id in rows
-                   and (rows[doc_id].state in OPEN_STATES or _may_land(rows[doc_id]))])
+    _refresh(doc, [rows[doc_id] for doc_id in wanted if doc_id in rows and _unsettled(rows[doc_id])])
     handed, skipped, fresh = [], [], {str(doc_id) for doc_id in fresh or ()}
     for doc_id in wanted:
         row = rows.get(doc_id)
@@ -881,7 +881,7 @@ def answer(name, doc_id, answers) -> dict:
     if expired(doc):
         return _expired_view(doc)  # 已失效：卡片点了也不交单
     row = next((r for r in doc.get("documents") or [] if r.doc_id == str(doc_id or "")), None)
-    if row is not None and (row.state in OPEN_STATES or _may_land(row)):
+    if row is not None and _unsettled(row):
         _refresh(doc, [row])
     if row is not None and doc.status != "preparing" and row.state in ("saved", *OPEN_STATES):
         # 卡片开着时已经写成（迟到的回执补上了单号）、已在排（别处交回去了；连点两次；保存时撞上后台收尾、整笔重来，第一遍已排上，

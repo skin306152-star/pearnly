@@ -1346,6 +1346,20 @@ class HandsInByBatches(Base):
         doc = self.stopped_midway(lambda doc_id: "writing" if doc_id == "D0200" else "withdrawn")
         self.assertEqual([row.doc_id for row in doc.documents if row.state == "queued"], ["D0200"])
         self.assertEqual((doc.status, [c["action"] for c in tasks.take_controls(self.task)]), ("running", [tasks.STOP]))
+        self.assertTrue(doc.stopping_at)  # 对话显示正在停止，同点停止那一刻手上就有单的
+
+    def test_documents_not_handed_in_yet_are_never_asked_about_so_asking_again_does_not_drop_them(self):
+        """还没交出去的（排着等交、等电脑）产品那边没有这一件，会回「已取消」：再点写入、点重试时问了，这几张就再也不交了。"""
+        api.hand_in("CO-1", self.task, self.ids)
+        doc = frappe.get_doc("Pearnly Express Operator Task", self.task)
+        doc.documents[0].reason = tasks.WAITING_FOR_CC
+        STATE["attrs"]["p.status"] = lambda company, ids: [{"doc_id": i, "state": "cancelled"} for i in ids]
+        wanted = [doc.documents[0].doc_id, "D0440"]
+        self.assertEqual(tasks.rehand(doc, wanted), ([], [{"doc_id": i, "reason": "already_queued"} for i in wanted]))
+        for doc_id in wanted:
+            tasks.answer(self.task, doc_id, [])
+        self.assertEqual({row.state for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents}, {"queued"})
+        self.assertEqual(len(self.submitted), 1)
 
     def test_exactly_200_go_in_at_once(self):
         api.hand_in("CO-1", self.task, self.ids[:200])
