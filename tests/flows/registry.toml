@@ -1869,6 +1869,7 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/cashier/access.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/access.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/access/setup.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/access/files.py",
 ]
 
 [[flow]]

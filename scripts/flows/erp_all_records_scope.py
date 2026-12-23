@@ -4,6 +4,7 @@
 搜索框、取值、明细行、单张）：采购、销售一张都没有，收银小票与班次照看同事的。库里另核收单记录：限定了公司、勾了看全部的采购，
 看得到本公司同事交的，看不到别家公司的（原生 User Permission）；勾了看全部的采购看不到
 销售单。两名只看自己的采购各有一张对方名含同样两个词的单（同事的顺序对、本人的反着）：按这两个词搜，本人只搜到自己那张。
+原生 File 列表（D-47）：上面每张单与每条收单记录各挂一个附件，每人只列得出自己看得到的那几张的。
 """
 from __future__ import annotations
 
@@ -46,8 +47,13 @@ for key, place in (("mine", {company!r}), ("other", {other!r})):
 tills = frappe.get_all("ERP POS Terminal", filters={{"company": {company!r}}}, pluck="name") or [""]  # bounded: 一家公司的收银台
 there = {{table: frappe.get_all(table, limit_page_length=1, order_by="creation asc", pluck="name",
                                **({{"filters": {{"company": {company!r}}} if table in {CLOSED!r} else {{"terminal": ["in", tills]}}}})) for table in {tuple(TABLES)!r}}}
+files = {{}}
+for label, table, name in [*((table, table, found[0]) for table, found in there.items() if found), *(("intake " + key, "ERP LINE Intake", name) for key, name in intakes.items())]:
+    row = frappe.get_doc({{"doctype": "File", "file_name": {tag!r} + ".txt", "is_private": 1, "content": {tag!r} + label}}).insert(ignore_permissions=True)
+    frappe.db.set_value("File", row.name, {{"attached_to_doctype": table, "attached_to_name": name}}, update_modified=False)
+    files[label] = row.name
 frappe.db.commit()
-print(json.dumps({{"intakes": intakes, "there": {{key: value[0] if value else None for key, value in there.items()}}}}))
+print(json.dumps({{"intakes": intakes, "files": files, "there": {{key: value[0] if value else None for key, value in there.items()}}}}))
 """)
     missing = [table for table, name in out["there"].items() if not name]
     if missing:
@@ -91,7 +97,12 @@ def judge(params, results, camera_code=None):
 
 def verify(lab, manifest, params, camera_code=None):
     got = lab.python(manifest["site"], f"""
-names = {params['intakes']!r}
+names, files = {params['intakes']!r}, {params['files']!r}
+def attachments(user):
+    frappe.set_user(user)
+    found = frappe.get_list("File", filters={{"name": ["in", list(files.values())]}}, pluck="name", limit_page_length=0)
+    return sorted(label for label, name in files.items() if name in found)
+seen = {{"cashier": attachments({USER!r}), "buyer": attachments({BUYER!r}), "own": attachments({OWN!r})}}
 from pearnly_erp_portal.purchasing import entry, records
 first, second = {params['tag']!r} + "aa", {params['tag']!r} + "bb"
 def post(user, party):
@@ -111,11 +122,13 @@ frappe.set_user({BUYER!r})
 cross = len(frappe.get_list("ERP Sales Document", limit_page_length=1)) + len(frappe.get_list("ERP Sales Document Line", parent_doctype="ERP Sales Document", limit_page_length=1))
 listed = frappe.get_list("ERP LINE Intake", filters={{"name": ["in", list(names.values())]}}, pluck="name")
 opened = [key for key, name in names.items() if frappe.has_permission("ERP LINE Intake", "read", doc=name)]
-print(json.dumps({{"listed": [key for key, name in names.items() if name in listed], "opened": opened, "words": words, "cross": cross}}))
+print(json.dumps({{"listed": [key for key, name in names.items() if name in listed], "opened": opened, "files": seen, "words": words, "cross": cross}}))
 """)
-    words, cross = got.pop("words"), got.pop("cross")
+    files, words, cross = got.pop("files"), got.pop("words"), got.pop("cross")
     return [{"case": "a buyer limited to one company sees its recognised documents only", "seen": got,
              "ok": got == {"listed": ["mine"], "opened": ["mine"]}},
+            {"case": "the native file list names only attachments of documents the member can see", "seen": files,
+             "ok": files == {"cashier": ["ERP Sale", "ERP Shift"], "buyer": ["Purchase Document", "intake mine"], "own": []}},
             {"case": "a buyer who sees all records still sees no sales", "seen": cross, "ok": cross == 0},
             {"case": "two words find the member's own purchase whether or not a colleague's matches in order", "seen": words,
              "ok": all(words.values())}]
