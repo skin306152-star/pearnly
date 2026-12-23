@@ -385,6 +385,24 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.web.payment"
+title = "ERP 网页识别的票没写付款：付款一栏空着，不选提交被拦、选了能提交（采购、销售，同一文件第 2 张；用户 12-23）"
+module = "scripts/flows/erp_web_payment.py"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-form.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales-form.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/recognition/payment.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/recognition/background.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/entry.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/sales/entry.py",
+]
+
+[[flow]]
 id = "erp.purchase.actions"
 title = "ERP 采购单页头动作逐个实点：列表新建、删草稿、付款、补开收据、预扣税凭证、修改、作废，查库里付款记录、凭证文件、作废与冲回（清存量基线 11-07）"
 module = "scripts/flows/erp_purchase_actions.py"

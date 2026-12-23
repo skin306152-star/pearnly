@@ -35,6 +35,11 @@ def run(kind, token, user, lang, arguments):
     recognise = frappe.get_attr(MODULES[kind] + ".recognise")
     try:
         result = policy.for_web(lambda: recognise(**arguments, progress=progress.reporter(token)))
+        if isinstance(result, dict):
+            from pearnly_erp_portal.recognition import payment
+
+            # 付款一栏：有依据的带出，没有的标「要选」（用户 12-23）；第 2 张起的在编辑页打开时同样判（`intake.open_for_edit`）
+            result.update(payment.web_fields(arguments.get("company"), kind, result))
         extras = result.pop("additional", None) if isinstance(result, dict) else None
         if extras:
             # 同一批文件里第 2 张起各落一条待提交记录（12-03 用户批「每张都录」，同 LINE / CC）；页面列出来，点开用同一个编辑页提交。
