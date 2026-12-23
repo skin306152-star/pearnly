@@ -153,6 +153,50 @@ class ThreeKindsOnTheNativeHooks(Base):
             self.assertFalse(access.document_permission(doc(doctype, "b@x"), "read", "nobody@x"))
             self.assertFalse(access.document_permission(doc(doctype, "nobody@x"), "read", "nobody@x"))
 
+    def test_without_the_feature_the_native_list_is_empty_too(self):
+        """列表不走单张的钩子（12-24 审查）：只勾「看全部记录」、没勾采购 / 销售的人，原生列表、导出、搜索框也一张都没有。"""
+        ROLES["all@x"], COMPANIES["all@x"], CAPS["all@x"] = {rules.ALL_RECORDS_ROLE}, ["CO-1"], {"cashier.read", "sales.read"}
+        for doctype in (PURCHASE, SALES):
+            PERMS[doctype] = [perm(rules.ADMIN_ROLE), perm("ERP Purchase", if_owner=1), perm(rules.ALL_RECORDS_ROLE)]
+        self.assertEqual(purchase_access.query_conditions("all@x"), "1=0")
+        self.assertNotEqual(sales_access.query_conditions("all@x"), "1=0", "有这个功能的照旧看全部")
+        self.assertNotIn("owner", sales_access.query_conditions("all@x"))
+        for access in (purchase_access, sales_access):
+            self.assertEqual(access.query_conditions("nobody@x"), "1=0")
+
+    def test_every_table_the_all_records_role_opens_asks_for_the_feature(self):
+        """「看全部记录」给了原生读权限的每张表（:data:`rules.PERSONAL`，以后加的也算）：登记的列表条件与单张权限都先核功能。"""
+        import ast
+        import importlib
+
+        source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/hooks.py").read_text(encoding="utf-8")
+        found = {"has_permission": {}, "permission_query_conditions": {}}
+        names = {"_doctype": None}
+
+        def constant(node):
+            return names["_doctype"] if isinstance(node, ast.Name) and node.id == "_doctype" else getattr(node, "value", None)
+
+        def read(body):
+            for node in body:
+                if isinstance(node, ast.For) and getattr(node.target, "id", "") == "_doctype" and isinstance(node.iter, ast.Tuple):
+                    for item in node.iter.elts:
+                        names["_doctype"] = item.value
+                        read(node.body)
+                elif isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Subscript) \
+                        and getattr(node.targets[0].value, "id", "") in found and isinstance(node.value, ast.Constant):
+                    found[node.targets[0].value.id][constant(node.targets[0].slice)] = node.value.value
+                elif isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") in found and isinstance(node.value, ast.Dict):
+                    found[node.targets[0].id].update({key.value: value.value for key, value in zip(node.value.keys, node.value.values)})
+        read(ast.parse(source).body)
+        for doctype in rules.PERSONAL:
+            with self.subTest(doctype):
+                module, name = found["permission_query_conditions"][doctype].rsplit(".", 1)
+                query = getattr(importlib.import_module(module), name)
+                extra = {"doctype": doctype} if "doctype" in query.__code__.co_varnames[:query.__code__.co_argcount] else {}
+                self.assertEqual(query("nobody@x", **extra), "1=0")
+                module, name = found["has_permission"][doctype].rsplit(".", 1)
+                self.assertFalse(getattr(importlib.import_module(module), name)(doc(doctype, "nobody@x"), "read", "nobody@x"))
+
     def test_if_owner_narrows_the_hooks_to_own(self):
         PERMS[PURCHASE] = [perm(rules.ADMIN_ROLE), perm("ERP Purchase", if_owner=1)]
         self.assertFalse(purchase_access.document_permission(doc(PURCHASE, "b@x"), "read", "a@x"))
