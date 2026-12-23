@@ -45,6 +45,12 @@ class FakeLab:
     def close_workers(self):
         pass
 
+    def health(self):
+        return {"oom_kill": 0, "workers": 0, "ports": [8000, 8001, 8002]}
+
+    def workers_left(self):
+        return 0
+
     def unbilled(self):
         return []
 
@@ -289,6 +295,87 @@ class RerunFailed(unittest.TestCase):
         self.assertEqual(sorted(ports.values()), sorted(run.PORTS[:2]))
         five = run.port_slots(5)
         self.assertEqual([five.get() for _ in range(5)], run.PORTS + run.PORTS[:2])
+
+    def broken_lab(self, *seen):
+        """开跑时好的，之后每格结束看到的依次是 ``seen``（最后一个一直用）。"""
+        good, seen = FakeLab().health(), list(seen)
+
+        class Lab(FakeLab):
+            looked = 0
+
+            def health(self):
+                Lab.looked += 1
+                return good if Lab.looked == 1 else seen[min(Lab.looked - 2, len(seen) - 1)]
+        run.Lab = Lab
+
+    def results(self, *flows):
+        """跑全套：``flows`` 里的格不通过。回 (退出码, 打印, {格: 结果}, 结果文件)。"""
+        def run_flow(lab, flow, dataset, viewport):
+            self.ran.append((flow["id"], dataset, viewport))
+            return cell(flow["id"], dataset, viewport, ok=(flow["id"], dataset, viewport) not in flows)
+        run.run_flow = run_flow
+        out = self.tmp / "out.json"
+        code, printed = self.main("--all", "--out", str(out))
+        data = json.loads(out.read_text())
+        return code, printed, {run.key(r): r for r in data["results"]}, data
+
+    def test_a_lab_that_ran_out_of_memory_stops_the_run_and_the_rest_are_invalid_not_failed(self):
+        # 12-24：网页进程被系统杀掉后，后面 80 多格一格一格记成「不通过」，又白跑了两个多小时
+        good = FakeLab().health()
+        self.broken_lab(good, dict(good, oom_kill=3, workers=19, ports=[]))
+        order = [run.key(c) for c in run.expand(FLOWS)]
+        code, printed, got, data = self.results(order[1])
+        self.assertEqual((code, data["ok"]), (1, False))
+        self.assertEqual(self.ran, order[:2])  # 坏了就停，剩下两格没跑
+        self.assertTrue(got[order[0]]["ok"])
+        for cell_key in order[1:]:
+            self.assertTrue(got[cell_key]["invalid"])
+            self.assertIn("环境坏了，结果无效：bench 内存不够，系统杀了 3 个进程（常驻 Python 19 个）；网页进程没了：8000, 8001, 8002", got[cell_key]["error"])
+        self.assertIn("1/4 runs passed; 3 invalid (lab broke); ", data["summary"])
+        self.assertIn("流程用例：环境坏了、结果无效 ", printed)
+        self.assertNotIn("不通过", printed)
+        self.assertIn("系统杀了 3 个进程", data["lab_broke"])
+
+    def test_a_cell_that_passed_while_the_lab_broke_still_counts(self):
+        good = FakeLab().health()
+        self.broken_lab(dict(good, ports=[8000, 8002]))
+        _, _, got, _ = self.results()
+        order = [run.key(c) for c in run.expand(FLOWS)]
+        self.assertEqual(self.ran, order[:1])
+        self.assertTrue(got[order[0]]["ok"])
+        self.assertIn("网页进程没了：8001", got[order[1]]["error"])
+
+    def test_a_failure_in_a_healthy_lab_is_a_plain_failure(self):
+        order = [run.key(c) for c in run.expand(FLOWS)]
+        _, printed, got, data = self.results(order[0])
+        self.assertEqual(self.ran, order)
+        self.assertNotIn("invalid", got[order[0]])
+        self.assertNotIn("invalid", data["summary"])
+        self.assertIn("流程用例：不通过 ", printed)
+        self.assertEqual(data["lab_broke"], "")
+
+    def test_invalid_cells_are_rerun_with_rerun_failed(self):
+        self.broken_lab(None)  # 容器连不上
+        order = [run.key(c) for c in run.expand(FLOWS)]
+        self.results(order[0])
+        run.Lab, self.ran = FakeLab, []
+        run.run_flow = lambda lab, flow, dataset, viewport: self.ran.append((flow["id"], dataset, viewport)) or cell(flow["id"], dataset, viewport)
+        code, printed = self.main("--rerun-failed", str(self.tmp / "out.json"))
+        self.assertEqual((code, self.ran), (0, order), printed)
+
+    def test_does_not_start_without_all_web_processes(self):
+        good = FakeLab().health()
+        watch = run.lab_health.Watch(lambda: dict(good, ports=[8000]))
+        with self.assertRaises(SystemExit) as stopped:
+            watch.start(seconds=0)
+        self.assertIn("[8000]", str(stopped.exception))
+
+    def test_lab_probe_reads_kills_workers_and_listening_web_ports(self):
+        text = ("oom_kill 21\nworkers 19\n  sl  local_address rem_address   st tx_queue\n"
+                "   0: 00000000:1F40 00000000:0000 0A 00000000:00000000\n   1: 00000000:1F41 00000000:0000 0A 0:0\n"
+                "   2: 0100007F:1F42 0100007F:AD87 01 0:0\n   3: 0B00007F:AD87 00000000:0000 0A 0:0\n")
+        self.assertEqual(run.lab_health.parse(text), {"oom_kill": 21, "workers": 19, "ports": [8000, 8001]})
+        self.assertIsNone(run.lab_health.parse("oom_kill\nworkers 0\n")["oom_kill"])  # 读不到内存记录：只看网页进程
 
     def test_cells_that_leave_data_behind_are_named_with_the_table(self):
         # 跑完和跑前不一样的格记 left_data（哪张表多几行、哪份文件新增 / 改了）；只记不判，判过与否仍看检查项（11-16 收款留资料）

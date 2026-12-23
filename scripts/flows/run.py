@@ -41,6 +41,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "scripts" / "production"))
 import doctype_guard  # noqa: E402  迁移前后数 DocType（与生产激活同一份）
+# 实验室自己坏了（内存杀进程、网页进程没了）不算产品不通过。按路径装，不动 sys.path 的先后（装流程模块时另插在最前）
+_spec = importlib.util.spec_from_file_location("lab_health", ROOT / "scripts" / "flows" / "lab_health.py")
+lab_health = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(lab_health)
 REGISTRY = ROOT / "tests" / "flows" / "registry.toml"
 STATUS = "pearnly/flows"
 # 实验栈名（docker compose -p）：每个窗口用自己的栈跑、回写同一个 pearnly/flows 状态，不抢一套（主会话 10-29）
@@ -248,7 +252,7 @@ class Lab:
         # 常驻 Python 只给 run.py 自己开（其余调用方照旧每段新起一个进程）；一个线程一个，崩了这个线程退回老路
         self.persistent = persistent and os.environ.get("PEARNLY_FLOWS_LAB_WORKER", "1") != "0"
         self._workers = threading.local()
-        self._all_workers, self._workers_lock = [], threading.Lock()
+        self._all_workers, self._workers_lock = [], threading.Lock()  # [(哪个线程的, 常驻进程)]
         self.fallbacks = []  # (什么时候, 原因)：结果里写明哪些格退回了老路
         # 重启后用哪个站点探网页起来没有：GitHub 上每份只建自己那几个站点（`--shard`），没有基础站点 erp.regression.localhost
         self.ping_site = "erp.regression.localhost"
@@ -258,13 +262,14 @@ class Lab:
         if not self.persistent or getattr(state, "off", False):
             return None
         if getattr(state, "worker", None) is None:
+            self.reap_workers()
             try:
                 state.worker = LabWorker()
             except (LabWorkerGone, subprocess.TimeoutExpired, OSError) as error:
                 self._fall_back(f"start: {error}")
                 return None
             with self._workers_lock:
-                self._all_workers.append(state.worker)
+                self._all_workers.append((threading.current_thread(), state.worker))
         return state.worker
 
     def _fall_back(self, reason):
@@ -296,11 +301,42 @@ class Lab:
     def close_workers(self):
         with self._workers_lock:
             workers, self._all_workers = self._all_workers, []
-        for worker in workers:
+        for _, worker in workers:
             worker.close()
         self._workers = threading.local()
 
+    def reap_workers(self):
+        """线程已经结束的，关掉它留下的常驻进程（每格开始、每次要新起一个之前各收一次）。有的流程在格里另开线程调实验室
+        （代录停下、续录那几条），线程用一次就没了，进程原来留到整趟结束：12-24 堆到 19 个、约 3G，把网页进程挤死了。"""
+        with self._workers_lock:
+            done = [worker for thread, worker in self._all_workers if not thread.is_alive()]
+            self._all_workers = [(thread, worker) for thread, worker in self._all_workers if thread.is_alive()]
+        for worker in done:
+            worker.close()
+
+    def health(self):
+        """bench 容器此刻的样子（`lab_health.parse`）；连试两次都读不到回 None。"""
+        for _ in range(2):
+            try:
+                result = self.exec("sh", "-c", lab_health.PROBE, timeout=60)
+            except subprocess.TimeoutExpired:
+                continue
+            if result.returncode == 0:
+                return lab_health.parse(result.stdout)
+        return None
+
+    def workers_left(self, seconds=15):
+        """收完之后容器里还剩几个常驻 Python（退出要一两秒，等到没有为止、最多 ``seconds`` 秒）；读不到回 None。"""
+        end = time.monotonic() + seconds
+        while True:
+            now = self.health()
+            left = now["workers"] if now else None
+            if not left or time.monotonic() >= end:
+                return left
+            time.sleep(1)
+
     def cell_started(self):
+        self.reap_workers()
         self._cell.fallbacks = []
         self._cell.mode = "per-call" if not self.persistent or getattr(self._workers, "off", False) else "persistent"
 
@@ -1100,8 +1136,8 @@ def merge_parts(scope, flow_count, cells, files):
     ok = all(r["ok"] for r in results) and not problems
     datasets = ",".join(sorted({r["dataset"] for r in results})) or "-"
     seconds = max((part.get("seconds", 0) for part in parts), default=0)
-    summary = (f"{scope}; {flow_count} flows; datasets {datasets}; {sum(r['ok'] for r in results)}/{len(results)} runs passed; "
-               f"{seconds}s in {len(parts)} shards" + (f"; {'; '.join(problems)}" if problems else ""))
+    summary = (f"{scope}; {flow_count} flows; datasets {datasets}; {sum(r['ok'] for r in results)}/{len(results)} runs passed"
+               f"{lab_health.count(results)}; {seconds}s in {len(parts)} shards" + (f"; {'; '.join(problems)}" if problems else ""))
     return {"ok": ok, "summary": summary, "sha": sha, "dirty": any(part.get("dirty") for part in parts), "scope": scope,
             "flow_count": flow_count, "seconds": seconds, "shards": len(parts), "problems": problems,
             "lab_python_fallbacks": [f for part in parts for f in part.get("lab_python_fallbacks", [])], "results": results}
@@ -1163,7 +1199,7 @@ def main(argv=None) -> int:
         return 0
     if args.merge is not None:
         merged = merge_parts(scope, flow_count, cells, args.merge)
-        print(("流程用例：通过 " if merged["ok"] else "流程用例：不通过 ") + merged["summary"])
+        print(lab_health.verdict(merged["ok"], merged["results"]) + merged["summary"])
         report_leftovers(merged["results"])
         if args.out:
             Path(args.out).write_text(json.dumps(merged, ensure_ascii=False, indent=1))
@@ -1200,9 +1236,14 @@ def main(argv=None) -> int:
     for product, dataset in sorted({(flow.get("product", "erp"), dataset) for flow, dataset, _ in cells}):
         lab.dataset(dataset, product)
     printing = threading.Lock()
+    watch = lab_health.Watch(lab.health)
+    if cells:
+        watch.start()
 
     def one(cell):
         flow, dataset, viewport = cell
+        if watch.reason:  # 环境已经坏了：剩下的不跑，标成无效
+            return lab_health.invalid({"flow": flow["id"], "dataset": dataset, "viewport": viewport, "checks": [], "error": "没跑"}, watch.reason)
         lab.cell_started()
         site = lab.dataset(dataset, flow.get("product", "erp")).get("site")
         try:
@@ -1215,6 +1256,9 @@ def main(argv=None) -> int:
         except Exception as error:  # noqa: BLE001 - 一格出错记不通过，其余照跑
             result = {"flow": flow["id"], "dataset": dataset, "viewport": viewport, "ok": False, "error": str(error)[:600],
                       "checks": [], **({"steps": getattr(error, "steps")} if getattr(error, "steps", None) else {})}
+        # 环境在这一格里坏了：没过的不算产品不通过；过了的断言都真的成立过，照旧算过
+        if watch.check() and not result["ok"]:
+            result = lab_health.invalid(result, watch.reason)
         # 收尾：这一格新建的行和文件删掉（流程自己的 cleanup / verify 之后）；删不掉的留在 left_data 里
         if start_print is not None and start_print.get("_now"):
             try:
@@ -1237,7 +1281,7 @@ def main(argv=None) -> int:
         if bad:  # 不通过的格把这段时间服务端记下的错误标题排在最前（只截 600 字时也看得到）
             bad = [c for c in result["checks"] if c["case"].startswith("server errors") and c["seen"]] + bad
         with printing:
-            print(f"{'通过' if result['ok'] else '不通过'} {flow['id']} [{dataset} / {viewport}] {result.get('seconds', '')}s "
+            print(f"{'通过' if result['ok'] else '环境坏了' if result.get('invalid') else '不通过'} {flow['id']} [{dataset} / {viewport}] {result.get('seconds', '')}s "
                   f"{result.get('error', '')} {json.dumps(bad, ensure_ascii=False)[:600] if bad else ''}", flush=True)
         return result
 
@@ -1261,6 +1305,7 @@ def main(argv=None) -> int:
             done = dict(zip(groups, pool.map(site_group, groups.values())))
     finally:
         lab.close_workers()
+    workers_left = lab.workers_left() if cells else 0
     results = [done[group_key][group.index(cell)] for group_key, group in groups.items() for cell in group]
     order = [key(cell) for cell in cells]
     results.sort(key=lambda r: order.index(key(r)))
@@ -1275,16 +1320,20 @@ def main(argv=None) -> int:
         seconds += previous.get("seconds", 0)
     ok = all(r["ok"] for r in results)  # 没有涉及的流程 = 通过（覆盖闸另管改到的入口有没有登记）
     datasets = ",".join(sorted({r["dataset"] for r in results})) or "-"
-    summary = (f"{scope}; {flow_count} flows; datasets {datasets}; {sum(r['ok'] for r in results)}/{len(results)} runs passed; "
-               f"{seconds}s" + (f"; reran {len(reran)}: {', '.join(reran)}" if reran else ""))
-    print(("流程用例：通过 " if ok else "流程用例：不通过 ") + summary)
+    summary = (f"{scope}; {flow_count} flows; datasets {datasets}; {sum(r['ok'] for r in results)}/{len(results)} runs passed"
+               f"{lab_health.count(results)}; {seconds}s" + (f"; reran {len(reran)}: {', '.join(reran)}" if reran else ""))
+    print(lab_health.verdict(ok, results) + summary)
+    if watch.reason:
+        print(f"环境坏了，这一趟已停下：{watch.reason}。标「环境坏了」的格（含没跑的）不代表产品，修好环境后用 --rerun-failed 补跑", flush=True)
+    if workers_left:
+        print(f"收尾后 bench 里还有 {workers_left} 个常驻 Python 没退（lab_worker.py）", flush=True)
     report_leftovers(results)
     if lab.fallbacks:
         print(f"常驻 Python 退回每段新起进程 {len(lab.fallbacks)} 次（各格的 lab_python 字段）：{lab.fallbacks[0][:200]}", flush=True)
     if args.out:
         Path(args.out).write_text(json.dumps({
             "ok": ok, "summary": summary, "sha": head(), "dirty": bool(product_dirty()), "scope": scope, "flow_count": flow_count,
-            "seconds": seconds, "shard": args.shard or "1/1", "order": args.order, "jobs": args.jobs, "ports": PORTS[:max(1, min(args.jobs, len(PORTS)))], "lab_python_fallbacks": lab.fallbacks, **({"merged_from": str(Path(args.rerun_failed).resolve()), "reran": reran} if previous else {}),
+            "seconds": seconds, "shard": args.shard or "1/1", "order": args.order, "jobs": args.jobs, "ports": PORTS[:max(1, min(args.jobs, len(PORTS)))], "lab_python_fallbacks": lab.fallbacks, "lab_broke": watch.reason, "lab_workers_left": workers_left, **({"merged_from": str(Path(args.rerun_failed).resolve()), "reran": reran} if previous else {}),
             "results": results}, ensure_ascii=False, indent=1))
     if args.post_status:
         print("status posted for", post_status(ok, summary))
