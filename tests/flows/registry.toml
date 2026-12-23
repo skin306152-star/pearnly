@@ -5221,6 +5221,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.warehouse-ask"
+title = "ERP 版 CC 仓库题多仓不推荐、不预选：入库 / 出库 / 调拨 / 物料调整 / 新建盘点五张卡，本人记过上次的仓也一样；点了仓才能下一步（12-04、D-85）"
+module = "scripts/flows/erp_cc_guide_warehouse_ask.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/cc_stock_guides.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock_guide.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/cc_guide.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide.py",
+]
+
+[[flow]]
 id = "erp.cc.guide.company"
 title = "ERP 版 CC 公司资料引导（直写）真页面：添加备注 → 复核 → 确定 → 结果卡成功带正文；公司知识库里真有这一条"
 module = "scripts/flows/erp_cc_guide_company.py"

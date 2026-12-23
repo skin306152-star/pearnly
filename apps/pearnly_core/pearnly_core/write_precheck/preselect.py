@@ -373,9 +373,19 @@ def propose(item: Mapping[str, Any], **data: Any) -> tuple:
     return rule(item, data) if rule else ("", "", "")
 
 
+def card_location(rows: Iterable[Mapping[str, Any]]) -> Optional[dict]:
+    """引导卡上的仓库题先定哪个仓（ERP 出库、调拨调出仓、物料调整、入库、新建盘点）→ 引导的默认值；只有一个启用仓就是它，多仓回 None
+    照问：不拿本人上次、卖货仓来推荐或预选（用户 12-04，D-85）。判据就是 :func:`propose` 仓位那一条。``rows``：``[{code, name}]``。"""
+    rows = list(rows or ())
+    only = _code(rows[0]) if len(rows) == 1 else ""
+    value, source, _note = propose({"kind": "location", "subject": "*", "current": only, "options": rows})
+    row = next((row for row in rows if value and _code(row) == value), None)
+    return {"value": value, "value_label": row.get("name") or value, "source": source} if row else None
+
+
 __all__ = ["CASH", "CLAIM", "CREDIT", "EXEMPT_SPLIT", "EXPENSE", "KINDS", "NOTE_ACCOUNT_NAME", "NOTE_BOOK_BASIS",
            "NOTE_BOOK_SETTING", "NOTE_HISTORY", "NOTE_MOST_USED", "NOTE_NOT_IN_BOOK", "NOTE_ONLY_RECORD", "NOTE_RULE", "NOTE_SAME_BRANCH",
            "NOTE_SPLIT", "NOTE_VAT_EXPENSE", "NOTE_VAT_HISTORY", "NOTE_VAT_SALES", "NOTE_WRITABLE", "PLATFORMS",
-           "REFUND_WORDS", "REVENUE_SUBJECT", "MIXED", "SKIP", "common", "SUGGEST_NOTES", "VAT_YES", "document_policy", "location", "most_used",
+           "REFUND_WORDS", "REVENUE_SUBJECT", "MIXED", "SKIP", "common", "SUGGEST_NOTES", "VAT_YES", "card_location", "document_policy", "location", "most_used",
            "party", "payment", "posting_kind", "propose", "receipt_account", "refund_account", "revenue_account",
            "service_vat", "service_vat_history", "vat", "vat_registered"]
