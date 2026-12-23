@@ -132,9 +132,14 @@ def apply(line, result):
     line["item_type"] = result["item_type"]
     if result.get("product") and not line.get("product"):
         from pearnly_erp_portal.masters.selection import own_unit
+        from pearnly_erp_portal.products import ticket_units
 
         line["product"] = result["product"]
-        line["unit"] = own_unit(frappe.get_doc("ERP Product", result["product"]), line.get("unit"))
+        item = frappe.get_doc("ERP Product", result["product"])
+        # 行上没写单位、物料的单位也没人写过：留空，不把系统默认的单位抄上来（12-23 D-38）
+        blank = not line.get("unit") and ticket_units.unstated(
+            {"express_code": item.get("express_code"), "unit": item.unit, "base_unit": item.base_unit})
+        line["unit"] = "" if blank else own_unit(item, line.get("unit"))
     return line
 
 

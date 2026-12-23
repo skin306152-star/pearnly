@@ -177,6 +177,8 @@ jobs:
         run: python3 tests/test_express_book_questions.py
       - name: A new stock item whose document states no usable unit is asked for one, with the item question, and the chosen code goes into the payload; known units, existing items and service items are never asked
         run: python3 tests/test_express_new_item_unit.py
+      - name: A ticket unit the ERP item does not have is asked, never swapped; the default unit nobody wrote is not a unit
+        run: python3 tests/test_erp_ticket_units.py
       - name: ERP asks in the CC card for the unit of an existing item and the cost of a sale without one
         run: python3 tests/test_express_line_basis.py
       - name: ERP master records synced from Express keep their identity fields

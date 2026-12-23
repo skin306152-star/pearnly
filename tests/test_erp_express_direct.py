@@ -1408,11 +1408,13 @@ class CompanyMasters(Base):
         self.selection.require_pick("customer", one, "หนึ่ง", company="CO-00127")  # 只有一个：照旧自动配
         self.assertFalse(self.selection.several_by_tax("customer", one, company="CO-00127"))
 
-    def test_an_auto_matched_product_takes_its_own_unit(self):
+    def test_a_ticket_unit_is_never_swapped_for_the_unit_of_the_matched_product(self):
         import types
         ice = types.SimpleNamespace(base_unit="กิโลกรัม", unit="กิโลกรัม",
                                     units=[types.SimpleNamespace(unit_name="กระสอบ")])
-        self.assertEqual(self.selection.own_unit(ice, "ถุง"), "กิโลกรัม")  # 票面读的单位商品没有：用商品的
+        # 票面读的单位商品没有：照票面留着，由 `stock.resolve_factor` 核（12-23 D-39：换成商品的单位、数量不变，2 打写成了 2 个）
+        self.assertEqual(self.selection.own_unit(ice, "ถุง"), "ถุง")
+        self.assertEqual(self.selection.own_unit(ice, " กระ สอบ"), "กระสอบ")  # 同一个单位的另一种写法：写成商品的
         self.assertEqual(self.selection.own_unit(ice, "กระสอบ"), "กระสอบ")
         self.assertEqual(self.selection.own_unit(ice, ""), "กิโลกรัม")
         # 12-22：明细单位格的选项同一份——基本单位在前、不重复、空的不列
@@ -1647,6 +1649,11 @@ class LineStockKinds(PushModule):
             "P-STOCK": {"name": "P-STOCK", "product_name": "ICE", "express_code": "ICE-01", "express_stock": 1},
             "P-LOCAL": {"name": "P-LOCAL", "product_name": "LOCAL", "express_code": "", "express_stock": 0},
             "P-FREIGHT": {"name": "P-FREIGHT", "product_name": "FREIGHT", "express_code": "S01", "express_stock": 0}})
+        from pearnly_erp_portal.products import ticket_units
+
+        patcher = mock.patch.object(ticket_units, "default_unit", lambda: "ชิ้น")  # 假 frappe 没有 get_meta
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def lines(self, doctype, *rows):
         import types
@@ -4538,6 +4545,10 @@ class StockEntries(Base):
         self.addCleanup(patcher.stop)
         frappe.utils = utils
         from pearnly_erp_portal.express import stock_entry
+        from pearnly_erp_portal.products import ticket_units
+        patcher = mock.patch.object(ticket_units, "default_unit", lambda: "ชิ้น")  # 假 frappe 没有 get_meta
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.stock = stock_entry
 
     def body(self, **override):
@@ -4833,7 +4844,9 @@ class StockEntries(Base):
                     ("ERP Warehouse", "W1"): "01"}.get((doctype, name))
 
         with mock.patch.object(frappe, "get_doc", lambda doctype, name: doc, create=True), \
-                mock.patch.object(frappe.db, "get_value", value):
+                mock.patch.object(self.stock, "company_of", side_effect=lambda name, doctype=self.stock.DOCTYPE: self.assertEqual(
+                    doctype, self.stock.DOCTYPE)), \
+                mock.patch.object(frappe.db, "get_value", value):  # 单别（OU / JU…）不是表名
             body = self.stock.document("SE-2", "SE-2@x")
             base = self.stock.document("SE-2", "SE-2@x", base=True)
             lines[0].unit = "แพ็ค"

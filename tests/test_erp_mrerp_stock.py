@@ -202,7 +202,7 @@ class NegativeStock(unittest.TestCase):
                       "lines": [_Line({"product": "PRD-1", "qty": qty, "unit": "ชิ้น"})]})
 
     def check(self, doc):
-        with patch.object(stock, "_factor", lambda product, unit: Decimal("1")):
+        with patch.object(stock, "_factor", lambda product, unit, company: Decimal("1")):
             stock.check_negative(doc, "CO-1")
 
     def test_not_allowed_blocks_more_than_all_warehouses_hold(self):

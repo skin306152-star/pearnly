@@ -40,9 +40,9 @@ def _product(product: str, *, allow_inactive=False):
     return doc
 
 
-def resolve_factor(product_doc, unit_name=None) -> tuple[str, object]:
+def resolve_factor(product_doc, unit_name=None, company=None) -> tuple[str, object]:
     """返回 (基准单位, 系数)。没给单位或就是基准单位 → 1；给了别的单位必须在该商品
-    的单位表里，否则报错（旧线上同样口径，避免随手写个单位就把数量算错）。
+    的单位表里，或这家公司的人给这件商品填过换算（`products.ticket_units`），否则报错（旧线上同样口径，避免随手写个单位就把数量算错）。
 
     基准单位是商品的**库存单位**（`base_unit`）—— 旧线上 `services/inventory/ledger.py`
     折算成 `base_unit` 落账，`unit` 只是默认售卖单位。库存单位没填才退回售卖单位，
@@ -54,6 +54,13 @@ def resolve_factor(product_doc, unit_name=None) -> tuple[str, object]:
     for row in product_doc.get("units") or []:
         if row.unit_name == unit_name:
             return base, contracts.factor(row.factor_to_base)
+    from pearnly_erp_portal.products import ticket_units
+
+    told = ticket_units.factor_of(company, product_doc.name, unit_name, base)
+    if told:
+        return base, contracts.factor(told)
+    if ticket_units.former_base(product_doc.name, unit_name):
+        return base, contracts.factor(1)
     frappe.throw(_("Unit {0} is not defined on {1}").format(unit_name, product_doc.product_name or product_doc.name))
 
 
@@ -130,7 +137,7 @@ def apply_movement(*, product: str, warehouse: str, movement_type: str, qty, uni
             return {"movement": existing, "deduped": True,
                     "qty_on_hand": float(current_balance(row["product"], row["warehouse"]).qty)}
 
-    base_unit, factor = resolve_factor(product_doc, unit)
+    base_unit, factor = resolve_factor(product_doc, unit, company)
     try:
         base_qty = contracts.signed_base(movement_type, qty, factor)
         if base_unit_cost not in (None, ""):

@@ -3132,6 +3132,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.line.ticket-units"
+title = "ERP 收单的单位：新物料选的非默认单位、已有物料填的换算，LINE 与 CC、采购与销售都一路带到写账件与库存；没答不入账（12-23 D-38 / D-39）"
+module = "scripts/flows/erp_line_ticket_units.py"
+start = "/desk/pearnly-sales"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/ticket_units.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock.py",
+]
+
+[[flow]]
 id = "erp.line.edit-several-supplier"
 title = "ERP LINE 进项收单「编辑」打开网页采购单：票面供应商税号在本公司有两个供应商档时供应商栏留空、必填、光标在这一栏（12-14 同税号多档，ERP 网页位置截图）"
 module = "scripts/flows/erp_line_edit_several_supplier.py"
@@ -4204,6 +4220,21 @@ covers = [
   "apps/pearnly_core/pearnly_core/express_rules/push/line_basis.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/prepare.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+  "frontend/assistant/src/components/tool-uis/guide-card.tsx",
+]
+
+[[flow]]
+id = "erp.cc.guide.sales-known-unit"
+title = "ERP 版 CC 直写销售引导：已有物料、票面是别的单位，题卡问单位填换算，写账件是换算后的数量与单价（12-23 D-39）"
+module = "scripts/flows/erp_cc_guide_sales_known_unit.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/ticket_units.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
   "frontend/assistant/src/components/tool-uis/guide-card.tsx",
 ]
 

@@ -25,10 +25,11 @@ from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import choices as choice_rules, line_basis
 
-from pearnly_erp_portal.express import book_match, choices, contracts, conversation, pos_day, prepare, printed, stock_entry
+from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal import mrerp
 from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
+from pearnly_erp_portal.products import ticket_units
 
 SALES = "ERP Sales Document"
 PURCHASE = "Purchase Document"
@@ -324,6 +325,7 @@ def party_of(doctype, row, name, tax_id="", branch=""):
 
 
 def _lines(doctype, doc):
+    company = getattr(doc, "company", None)
     products, warehouses, out = {}, {}, []
     # 采购单 0 税率的行标免税：混合税率（有的行 0）照旧；勾了税务发票（has_vat）而全是 0% 的整单免税也标（主会话 10-29：语料 158 本
     # 免税单原生一律价格类型 1 / 2 + 明细 VATCOD '0' + 零税额）。CC 桌面版写价含税的现购时不摊税给它、明细记 VATCOD '0'
@@ -350,8 +352,14 @@ def _lines(doctype, doc):
         else:
             stock = goods and bool(line.product)
         # 包装单位（箱 = 12）：带上 ERP 商品单位表的换算率（CC 桌面版按 Express 主档的包装单位照原生记法写，认不出时按它换；验收 10-25）
-        factor = stock_entry.base_unit(line.product, product, line.unit, strict=False)[1] if stock and line.product else None
-        out.append({"name": line.description or product.get("product_name") or code, "code": code, "unit": line.unit,
+        factor = stock_entry.base_unit(line.product, product, line.unit, strict=False, company=company,
+                                       document=getattr(doc, "name", None))[1] \
+            if stock and line.product else None
+        # 随单自动建的物料票面没写单位：不拿系统默认的单位当票面写的，用人选的（12-23 D-38）
+        # 还没提交的收单行带着「票面读来的」记号（`ticket_units.READ`）：票面真印了那个默认单位，照票面
+        printed = code or not (stock and line.product) or (line.unit and line.get(ticket_units.READ))
+        unit = line.unit if printed else ticket_units.sent_unit(product, line.unit, line.product)  # loop-query: 只有抄了默认单位的旧行才查一次
+        out.append({"name": line.description or product.get("product_name") or code, "code": code, "unit": unit,
                     "qty": line.qty, "amount": line.line_total, "stock": stock, "warehouse": line.warehouse or "",
                     "loccod": warehouses.get(line.warehouse, "") if line.warehouse else "",
                     **({"factor": factor} if factor and factor != 1 else {}),
@@ -405,12 +413,13 @@ def form_document(doctype, payload, company) -> dict:
         goods = (line.get("item_type") or "goods") == "goods"
         if goods and not line.get("product"):
             line.product = _matched_product(line, company)  # 提交时同样按条码 / 编码 / 品名认（不建档）
+            line[ticket_units.READ] = 1  # 按品名认的行，写着的单位是票面 / 人写的（同提交时 `ticket_units.line_unit`）
         if goods and stocked and (creates or line.product) and not warehouses.receiving(
                 line.get("warehouse"), company=company):
             # 提交时也会这样拒（`positions.prepare`）：先报表单的错，别让人答完 Express 的选择又被打回（10-24 验收）
             frappe.throw(_("Warehouse not found"))
         lines.append(line)
-    out = _lines(doctype, frappe._dict({"lines": lines}))
+    out = _lines(doctype, frappe._dict({"lines": lines, "company": company}))
     for line, item in zip(lines, out):
         if creates and (line.get("item_type") or "goods") == "goods" and not line.get("product"):
             # 认不到的入库 / 出库行提交时自动建档（采购，销售收据同口径）：按库存品准备，不误问费用科目（10-24 审查）
@@ -795,6 +804,8 @@ def _send(doctype, name, operator, poll=False):
     else:
         _set(doctype, name, {"ledger_book": book["key"], "ledger_needed": None, "ledger_sent_at": now_datetime()})
         payload = result["payload"]
+        adopt_units(doctype, name, payload, book)  # overwrite-ok: 物料在里面加锁重读，只在单位仍没人写过时写
+        payload = ticket_units.in_base_units(payload, _told_lines(doctype, name, payload.get("items")))
         if operator:
             from pearnly_core.express_operator import contracts as operator_contracts
 
@@ -1265,6 +1276,54 @@ def link_products(doctype, name, company, codes):
         # 不然下一张单这件物料成了「有码、非库存」的 Express 费用品，被当成科目行问科目（12-14 拼车 C2-P2）
         frappe.db.set_value("ERP Product", line[0], {"express_company": company, "express_code": code, "express_stock": 1},
                             update_modified=False)
+
+
+def adopt_units(doctype, name, payload, book) -> None:
+    """随单新建、票面没写单位的物料：人选的单位（载荷行 ``unit_code``）写回 ERP 的物料与单据行，ERP 里显示的与写进 Express 的是同一个
+    （12-23 D-38：原来留着系统默认的「ชิ้น」）。单位已有人写过的不动。单位名取这本账套的单位表。"""
+    items = (payload or {}).get("items") or []
+    if doctype not in LINES or not any(item.get("unit_code") for item in items):
+        return
+    names = contracts.unit_names(facts.load(book["key"]) or {})
+    rows = frappe.get_all(LINES[doctype], filters={"parent": name, "parenttype": doctype},  # bounded: 一张单的明细
+                          fields=["name", "product", "description", "unit"], order_by="idx asc", limit_page_length=0)
+    for row, item in zip(rows, items):
+        code = str(item.get("unit_code") or "")
+        if not code or not row.product or str(row.description or "").strip()[:50] != str(item.get("name") or "").strip():
+            continue
+        fields = ["express_code", "base_unit", "unit"]
+        product = frappe.db.get_value("ERP Product", row.product, fields, as_dict=True, for_update=True)  # loop-query: 一张单里新建的几件
+        unit = names.get(code) or code
+        if ticket_units.unstated(product, row.unit):
+            frappe.db.set_value("ERP Product", row.product, {"unit": unit, "base_unit": unit}, update_modified=False)
+            # 只改这张单上这件物料的行（按行名）：别的单没写单位的行本来就空着，写账时取物料的单位；不按物料更新整张明细表（会扫全表、一路加锁）
+            for same in rows:
+                if same.product == row.product and str(same.unit or "") in ("", str(product.base_unit or "")):
+                    frappe.db.set_value(LINES[doctype], same.name, "unit", unit, update_modified=False)  # loop-query: 同一张单的几行
+
+
+def _told_lines(doctype, name, items) -> dict:
+    """这张单里按收单那道单位题填的换算算的行 ``{序号: (物料的基本单位, 换算率)}``（写账件上的换算率只有两位小数，D-48，这里取原数）：行上的单位不是物料自己的单位、又带着换算率的。单位就是物料自己的
+    （ERP 与账套的单位不同，写账规则那道 `line_basis` 问的）照旧交。"""
+    if doctype not in LINES or not any(item.get("factor") for item in items or []):
+        return {}
+    rows = frappe.get_all(LINES[doctype], filters={"parent": name, "parenttype": doctype},  # bounded: 一张单的明细
+                          fields=["product", "unit"], order_by="idx asc", limit_page_length=0)
+    products = [row.product for row in rows if row.product] or [""]
+    found = frappe.get_all("ERP Product", filters={"name": ["in", products]}, fields=["name", "base_unit", "unit"], limit_page_length=0)  # bounded: 一张单的物料
+    packs = frappe.get_all("ERP Product Unit", filters={"parenttype": "ERP Product", "parent": ["in", products]},  # bounded: 同上
+                           fields=["parent", "unit_name"], limit_page_length=0)
+    bases = {row.name: ticket_units.base_of(row) for row in found}
+    own = {*((row.name, unit) for row in found for unit in (row.base_unit, row.unit)), *((row.parent, row.unit_name) for row in packs)}
+    company, out = company_of(doctype, name), {}
+    for index, (row, item) in enumerate(zip(rows, items)):
+        if item.get("factor") and row.product in bases and row.unit and (row.product, row.unit) not in own:
+            base = bases[row.product]
+            factor = ticket_units.posted_factor(name, row.product, row.unit)  # loop-query: 只有填过换算的几行
+            factor = factor or ticket_units.factor_of(company, row.product, row.unit, base)  # loop-query: 同上
+            if factor:
+                out[index] = (base, factor)
+    return out
 
 
 def _product_lines(doctype, name):

@@ -17,7 +17,7 @@ from pearnly_erp_portal.express import push as express_push
 from pearnly_erp_portal.inventory import positions, serials, stock, warehouses
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.numbering import service as numbering
-from pearnly_erp_portal.products import line_memory
+from pearnly_erp_portal.products import line_memory, ticket_units
 from pearnly_erp_portal.sales import access, contracts, files
 from pearnly_erp_portal.masters import access as master_access
 
@@ -27,7 +27,7 @@ LINE_DOCTYPE = "ERP Sales Document Line"
 HEAD_FIELDS = ("customer", "party_type", "address", "source", "source_file", "note",
                "image_sha256", "printed_total", "ocr_review")
 LINE_FIELDS = ("item_type", "product", "description", "qty", "unit", "unit_price", "discount",
-               "discount_pct", "vat_applicable", "warehouse", "new_item")
+               "discount_pct", "vat_applicable", "warehouse", "new_item", "unit_read")
 
 BLOCKED = "This document cannot be recorded yet"
 
@@ -288,12 +288,13 @@ def _post(payload, request_id, fingerprint, name, allow_duplicate=False, pick_pa
 
         # ERP 认不出的行再按这张单写进的那本账套认（`express.book_match`，11-30）
         ledger = book_match.matcher(company, book_match.book_for(company, payload.get("doc_date")))
+    ticket_units.mark_written(open_rows)
     line_memory.fill(open_rows, company=company, direction="sales", party_tax=party_tax, party_name=buyer_name,
                      ledger=ledger)
     created = []
     # 认不到物料的出库行随单新建（同 LINE，评估 12 节 #2）；报价单不出库，只认不建
     create = contracts.should_post_stock(kind, contracts.SUBMITTED)
-    rows = [_line_row(raw, computed, company=company, place=place, create=create, created=created)
+    rows = [_line_row(raw, computed, company=company, place=place, create=create, created=created)  # overwrite-ok: 物料的单位在 `line_unit` 里锁住重读才写
             for raw, computed in zip(payload["lines"], totals["lines"])]
     # 单头存默认仓：没给就是第一条出库行的仓（列表、Express 兜底用它）
     place["warehouse"] = place["warehouse"] or next((row["warehouse"] for row in rows if row.get("warehouse")), None)
@@ -365,6 +366,7 @@ def _resolve_item(row, company=None, *, create=False, created=None):
 
         return sale_items.resolve(row, create=True, company=company, created=created)
     row.pop("new_item", None)
+    read = bool(row.pop(ticket_units.READ, None))
     auto = not row.get("product") and row.get("item_type") == "goods"  # 只记账的行不按名认物料
     if auto:
         from pearnly_erp_portal.masters.selection import match_product
@@ -379,11 +381,11 @@ def _resolve_item(row, company=None, *, create=False, created=None):
             frappe.throw(_("Product not found"))  # 别家公司 Express 的商品不能用在这家的单上（10-24 验收）
         if not item.is_active:
             frappe.throw(_("Item is disabled"))
-        row.setdefault("unit", item.base_unit or item.unit)
-        if auto:
-            from pearnly_erp_portal.masters.selection import own_unit
+        from pearnly_erp_portal.masters.selection import own_unit
 
-            row["unit"] = own_unit(item, row.get("unit"))
+        if auto or read or "unit" not in row:
+            unit = own_unit(item, row["unit"]) if row.get("unit") else ""
+            row["unit"] = ticket_units.line_unit(item, unit, company, written=auto or read)  # overwrite-ok: 里面锁住物料重读，仍没人写过单位才写
     return row
 
 

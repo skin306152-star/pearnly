@@ -43,6 +43,18 @@ def history_id(ref: str) -> str:
     return "ERP-" + hashlib.sha256(str(ref or "").encode("utf-8")).hexdigest()[:24]
 
 
+def _base_qty(item) -> dict:
+    """数量与单价：MR.ERP 的明细没有单位栏，数量按物料自己的单位算，带换算率的行（1 打 = 12）换成基本单位的数量，行金额不变。"""
+    from decimal import Decimal
+
+    factor = Decimal(str(item.get("factor") or 1))
+    if factor in (0, 1):
+        return {"qty": item["qty"], "unit_price": item["price"]}
+    qty = Decimal(str(item["qty"])) * factor
+    price = (Decimal(str(item["amount"])) / qty).quantize(Decimal("0.0001")) if qty else item["price"]
+    return {"qty": format(qty.normalize(), "f"), "unit_price": format(price, "f") if qty else price}
+
+
 def history(body: dict, *, company_name: str, doc_kind: str = "", payment_method: str = "", party_id: str = "") -> dict:
     """ERP 单据（`express.contracts.document` 的形状）→ MR.ERP 规则读的拍平票面。
 
@@ -53,7 +65,7 @@ def history(body: dict, *, company_name: str, doc_kind: str = "", payment_method
     own = {"name": str(company_name or "").strip(), "tax": body["company"]["tax_id"], "branch": body["company"]["branch"]}
     party = {"name": body["party"]["name"], "tax": body["party"]["tax_id"], "branch": body["party"]["branch"]}
     seller, buyer = (party, own) if direction == "purchase" else (own, party)
-    items = [{"name": item["name"], "qty": item["qty"], "unit_price": item["price"], "amount": item["amount"],
+    items = [{"name": item["name"], **_base_qty(item), "amount": item["amount"],
               **({"unit": item["unit"]} if item.get("unit") else {})}  # 新建物料用票面单位（`mrerp.new_units`）
              for item in body["items"]]
     fields = {"invoice_number": body["number"], "date": body["date"], "subtotal": body["subtotal"], "vat": body["vat"],

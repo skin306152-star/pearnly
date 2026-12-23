@@ -9,7 +9,7 @@ import frappe
 from frappe import _
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.products import contracts, service
+from pearnly_erp_portal.products import contracts, service, ticket_units
 from pearnly_erp_portal.masters import access as master_access
 
 
@@ -17,6 +17,7 @@ def resolve(line, *, create=True, company=None, created=None):
     """``line["new_item"]``：人在 LINE 里选了「新建」——不按品名认。``created``：随单新建的物料名记进这个列表（回填来由）。"""
     guard.require("sales.write")
     fresh = bool(line.pop("new_item", None))
+    read = bool(line.pop(ticket_units.READ, None))
     name = line.get("product")
     auto = not name  # 按品名 / 编码自动认的：单位跟商品走（`selection.own_unit`）
     if not name and not fresh:
@@ -43,9 +44,9 @@ def resolve(line, *, create=True, company=None, created=None):
             frappe.throw(_("Product not found"))  # 别家公司 Express 的商品不能用在这家的单上（10-24 验收）
         if not item.is_active:
             frappe.throw(_("Item is disabled"))
-        line.update(product=name, unit=line.get("unit") or item.base_unit or item.unit)
+        line.update(product=name, unit=ticket_units.line_unit(item, line.get("unit"), company, written=auto or read))  # overwrite-ok: 里面锁住物料重读，仍没人写过单位才写
         if auto:
             from pearnly_erp_portal.masters.selection import own_unit
 
-            line["unit"] = own_unit(item, line["unit"])
+            line["unit"] = own_unit(item, line["unit"]) if line["unit"] else line["unit"]
     return line

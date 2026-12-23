@@ -431,6 +431,8 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     # 卡上的暂答（CC 引导卡点了还没交，`precheck.assumed`）：记录自己的题照上面按原记录出（还是题，不当已定），暂答只放到内存里的记录上
     # 交 Express 那侧判，定了才判得出的项（科目、对方、存货对照……）这次一并回（车 2，12-18）
     given, assumed_keys, settled = assume_on(company, doc, write_precheck.assumed(doc_id)) if judged else (None, set(), set())
+    if assumed_keys:
+        asked += _units_after(company, doc, result, asked)
     if assumed_keys and not moving_lines(doc):
         # 按暂答各行都定成「只记账」（没有要入库 / 出库的行）：这一轮按原记录出的仓库题不再问（12-19 真机：三张都选只记账，卡上仍各问
         # 「请选择入库的仓库」且必答）。判据同 :func:`intake_items` 出仓库题那一句
@@ -492,6 +494,7 @@ def assume_on(company, doc, answers) -> tuple:
     from pearnly_erp_portal.express import precheck as write_precheck
     from pearnly_erp_portal.integrations import line_items
     from pearnly_erp_portal.inventory import warehouses
+    from pearnly_erp_portal.products import ticket_units
 
     subject = INTAKE_SUBJECT + doc.name
     chosen = json.loads(doc.line_choices or "null") or {"lines": []}
@@ -536,6 +539,12 @@ def assume_on(company, doc, answers) -> tuple:
             taken.add((kind, where))
             if answer.get("remember") is not False:
                 lines[index] = (kind, where)  # 同 :func:`apply_intake_answers` 的 ``kept``：交了会连账本那边一起记的行
+        elif kind == ticket_units.KIND and tail.endswith(UNIT_TAIL):
+            told = _unit_answer(answer, face, chosen, tail)  # loop-query: 一张收单里单位对不上的几行
+            if told:
+                # 暂答当作这家公司已答过的判（`express.choices.assuming`）：写账件按它取单位与换算
+                rest.append({"kind": ticket_units.KIND, "subject": told[0], "value": told[1]})
+                taken.add((kind, where))
         elif kind == "location" and tail == ":warehouse" and value in warehouses.names_of(doc.company, include_inactive=False):
             chosen["warehouse"] = value
             taken.add((kind, where))
@@ -559,8 +568,14 @@ def same_line_once(asked, express_items, given=None) -> list:
     own = {choice_rules.norm_name(str(item.get("label") or "")[:50]) for item in asked
            if item.get("kind") == "item" and str(item.get("subject") or "").startswith(INTAKE_SUBJECT)}
     own.discard("")
+    # 收单自己在问这一行按哪个单位记：写账规则那道「已有物料的单位」题不再出（答了单位行就对得上，填了换算行上带着换算率）
+    units = {choice_rules.norm_name(str(item.get("label") or "")[:50]) for item in asked
+             if item.get("kind") == choice_rules.UNIT and str(item.get("subject") or "").startswith(INTAKE_SUBJECT)}
+
     def waits(item):
-        return item.get("kind") == "item" and choice_rules.norm_name(str(item.get("label") or "")[:50]) in own
+        label = choice_rules.norm_name(str(item.get("label") or "")[:50])
+        return (item.get("kind") == "item" and label in own) or (item.get("kind") == choice_rules.UNIT and label in units
+                                                                 and "|unit|" in str(item.get("subject") or ""))
 
     told = (given or {}).get("item") or {}
     dropped = {item.get("subject") for item in express_items or () if waits(item)}
@@ -590,11 +605,15 @@ def intake_payload(doc) -> dict:
 def intake_found(company, doc, asked, given=None):
     """收单记录写进 Express 那一侧收齐的项（`precheck.collect_form`）；记录自己的行或仓库还没定（``asked`` 里有物料 / 仓库那几题）、
     写入那条准备先报的（例如「请选择仓库」），回 None：先问记录自己的，定了再判。"""
-    from pearnly_erp_portal.express import precheck as write_precheck
+    from pearnly_erp_portal.express import choices, precheck as write_precheck
+    from pearnly_erp_portal.products import ticket_units
 
     doctype = push.PURCHASE if doc.direction == "purchase" else push.SALES
     try:
-        return write_precheck.collect_form(doctype, intake_payload(doc), company, given)
+        if not (given or {}).get(ticket_units.KIND):
+            return write_precheck.collect_form(doctype, intake_payload(doc), company, given)
+        with choices.assuming(company, given):  # 单位的暂答决定行上写哪个单位、带不带换算：拼单据时就要当作答过
+            return write_precheck.collect_form(doctype, intake_payload(doc), company, given)
     except frappe.ValidationError:
         if not any(item.get("kind") in ("item", "location") for item in asked):
             raise
@@ -682,6 +701,8 @@ def intake_mrerp_view(company, doc_id, row) -> dict:
     """账本是 MR.ERP 的公司里一条收单记录（LINE 收单的、直写对话放进来的同一判据，`precheck.check`；用户 11-19 出卡前问完）：记录自己要人定的
     （:func:`intake_own_view`）加 MR.ERP 导入前要人定的（导入菜单、主档默认值、同期两本选哪本）——与已存单据同一份
     （`precheck.mrerp_needed`，账套按 :func:`_intake_picked`）。没有覆盖单据日期的账套：写不了（同已存单据 `precheck.mrerp_view`）。"""
+    import json
+
     from pearnly_core.write_precheck import contracts as card
     from pearnly_core.express_rules.push import choices as choice_rules
     from pearnly_erp_portal.express import contracts as express_contracts, precheck as write_precheck
@@ -699,6 +720,8 @@ def intake_mrerp_view(company, doc_id, row) -> dict:
     doc = frappe.get_doc(chat_intake.DOCTYPE, row.name)
     assumed = write_precheck.assumed(doc_id)
     settled = assume_on(company, doc, assumed)[1] if assumed else set()
+    if settled:
+        view = {**view, "items": [*view["items"], *_units_after(company, doc, json.loads(doc.result or "{}"), view["items"])]}
     items = write_precheck.mrerp_needed(company, doctype, picked, *intake_mrerp_body(company, doc)) or []
     # 这一行还在问是哪件 ERP 物料：选了已有的就不新建，单位等它答了再问（同 :func:`same_line_once`）
     asking = {choice_rules.norm_name(str(item.get("label") or "")[:50]) for item in view["items"]
@@ -889,6 +912,7 @@ def intake_items(company, doc, result) -> list:
         if hint:
             options = [{**row, "hint": True} for row in options if row["code"] == hint] + [row for row in options if row["code"] != hint]
         items.append({**item, "value": value, "value_label": name, "source": source, "options": options})
+    items += _unit_items(company, doc, lines, chosen)
     # 没定的行（推荐只记账的也算）人可能选「新建并入库」，卡片不会为仓库再出一轮：同一轮就问仓（12-05 真机 R8T-1205-08：推荐只记账
     # 的行改选新建并入库，没问仓、写进主仓）。定成只记账的行不问
     if moving_lines(doc, chosen) and not chosen.get("warehouse"):
@@ -1111,6 +1135,60 @@ def card_new():
     return choice_rules.NEW
 
 
+UNIT_TAIL = ":unit"
+
+
+def _unit_items(company, doc, lines, chosen) -> list:
+    """入库 / 出库行选定了已有物料、票面单位不是它的单位（D-39，12-23）：问按哪个单位记，或填换算；同一件同一单位的几行只问一次，
+    不预选，按「物料 × 票面单位」记住（`products.ticket_units`）。"""
+    from pearnly_erp_portal.masters.selection import units_of
+    from pearnly_erp_portal.products import ticket_units
+
+    out, seen = [], set()
+    for index, line in enumerate(chosen.get("lines") or []):
+        face = lines[index] if index < len(lines) else {}
+        product, unit = (line or {}).get("product"), str(face.get("unit") or "").strip()
+        if not product or not unit or not line.get("decided") or (line.get("item_type") or "goods") != "goods" or (product, unit) in seen:
+            continue
+        seen.add((product, unit))
+        if not frappe.db.exists("ERP Product", product):  # loop-query: 一张收单里选了已有物料的几行
+            continue
+        item = frappe.get_doc("ERP Product", product)  # loop-query: 同上
+        if not ticket_units.settle(company, item, unit)[1]:  # loop-query: 单位对不上的几行才查答案
+            continue
+        name = str(face.get("description") or item.product_name or "")
+        out.append({"kind": ticket_units.KIND, "subject": f"{INTAKE_SUBJECT}{doc.name}:{index}{UNIT_TAIL}", "label": name,
+                    "value": "", "source": "", "direction": doc.direction, "options": ticket_units.options(units_of(item)),
+                    "context": {"why": "choice.why.unit_existing", "line": {"name": name, "qty": str(face.get("qty") or ""),
+                                                                            "unit": unit, "row": index + 1}}})
+    return out
+
+
+def _units_after(company, doc, result, asked) -> list:
+    """卡上的暂答刚把某一行定成已有物料（:func:`assume_on` 已放到内存里的记录上）：它的单位题当场一起出，不等交了再来一轮。"""
+    import json
+
+    had = {item.get("subject") for item in asked}
+    return [{**item, "drives": True} for item in _unit_items(company, doc, result.get("lines") or [], json.loads(doc.line_choices or "null") or {})
+            if item["subject"] not in had]
+
+
+def _unit_answer(answer, face, chosen, tail):
+    """单位题的一条答案 → ``(归类键, 值)``；不是这张能答的、值不合格的回 None。"""
+    from pearnly_erp_portal.masters.selection import units_of
+    from pearnly_erp_portal.products import ticket_units
+
+    index = tail[1:-len(UNIT_TAIL)]
+    if not index.isdigit() or int(index) >= min(len(chosen.get("lines") or []), len(face.get("lines") or [])):
+        return None
+    product, unit = (chosen["lines"][int(index)] or {}).get("product"), str(face["lines"][int(index)].get("unit") or "").strip()
+    value = str(answer.get("value") or "").strip()
+    item = frappe.get_doc("ERP Product", product) if product and unit else None
+    if item is None or ticket_units.problem(units_of(item), value):
+        return None
+    return ticket_units.subject(product, unit, ticket_units.base_of(item)), value
+
+
 def apply_intake_answers(company, name, answers) -> list:
     """开始前卡片对这条收单记录答的（归类键 ``erp-intake:<记录>…``）写回记录：付款、各行物料、仓库。只认卡片给过的值（付款方式在
     可选范围里、物料是这家公司能用的、仓库是这家公司启用的）；其余答案（Express 要选的项）原样回给调用方，提交出单据后照旧记。"""
@@ -1126,6 +1204,7 @@ def apply_intake_answers(company, name, answers) -> list:
     subject = INTAKE_SUBJECT + name
     chosen = json.loads(doc.line_choices or "null") or {"lines": []}
     pay = payment_subject(doc.direction, json.loads(doc.result or "{}"))
+    from pearnly_erp_portal.products import ticket_units
     from pearnly_erp_portal.purchasing import recognition
 
     face = json.loads(doc.result or "{}")
@@ -1182,6 +1261,12 @@ def apply_intake_answers(company, name, answers) -> list:
                 frappe.throw(_("Invalid request"))
             line["negallow"] = value
             ticks.append((index, value))
+        elif kind == ticket_units.KIND and tail.endswith(UNIT_TAIL):
+            told = _unit_answer(answer, face, chosen, tail)  # loop-query: 一张收单里单位对不上的几行
+            if told is None:
+                frappe.throw(_("Invalid request"))
+            choices.remember(company, ticket_units.KIND, told[0], told[1],  # loop-query: 同上，同一件同一单位只问一次
+                             str(answer.get("label") or ""))
         elif kind == "location" and tail == ":warehouse":
             if value not in warehouses.names_of(company, include_inactive=False):
                 frappe.throw(_("Invalid request"))

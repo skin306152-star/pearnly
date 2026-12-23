@@ -155,7 +155,7 @@ def default_unit_cost(product, warehouse, unit=None):
     if unit_cost is None:
         return None
     product_doc = frappe.get_doc("ERP Product", product)
-    _base, factor = stock.resolve_factor(product_doc, unit)
+    _base, factor = stock.resolve_factor(product_doc, unit, warehouses.company_of(warehouse))
     return contracts.q2(unit_cost * factor)
 
 
