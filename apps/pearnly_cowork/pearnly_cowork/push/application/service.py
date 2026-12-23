@@ -1122,7 +1122,7 @@ def _save_mrerp_units(doc, loaded, account_set_key, items) -> dict:
             frappe.throw(_("cowork.choice.invalid"))
         if not subject:
             frappe.throw(_("cowork.choice.subject_missing"))
-        saved += int(choice_store.record(loaded.doc.name, target.account_set, choice_rules.UNIT, subject, value, item.get("label")))
+        saved += int(choice_store.record(loaded.doc.name, target.account_set, choice_rules.UNIT, subject, value, item.get("label")))  # loop-query: 一次最多 200 项，逐项加锁记，同 save_choices
     return {"saved": saved}
 
 
