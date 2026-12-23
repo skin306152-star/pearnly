@@ -62,6 +62,14 @@ class Table(unittest.TestCase):
                 mapping = {new_units.MAPPING: {new_units.product_code(NAME): "PCS"}}
                 self.assertEqual(imported(doc, FRESH, site(there=False), mapping)[0], (new_units.product_code(NAME), 24.0, 41.6667, 1000.0))
 
+    def test_a_new_item_is_created_with_the_price_of_the_unit_it_is_created_in(self):
+        for line, price in ((FRESH, 41.6667), ({**LINE, "qty": "24", "unit_price": "41.6667", "unit": "ชิ้น"}, 41.6667)):
+            with self.subTest(printed=item_units.printed(line)):
+                fake = site(there=False)
+                imported("purchase", line, fake, {new_units.MAPPING: {new_units.product_code(NAME): "PCS"}})
+                made = base.sheet_rows(dict(fake.files)["impstkmas"])[0]
+                self.assertEqual((float(made[8]), made[11]), (price, "PCS"))
+
     def test_purchases_and_sales_of_one_item_use_their_own_unit(self):
         spec = dict(buy="BOX", buy_factor="12.00")
         self.assertEqual(imported("purchase", PIECES, site(**spec), MAPPED)[0][1], 2.0)

@@ -9,7 +9,7 @@ mappings['_mrerp_auto_create_customer'/'_mrerp_auto_create_product']=False 可�
 import re
 from typing import Any, Dict, List
 
-from pearnly_core.mrerp import new_units
+from pearnly_core.mrerp import item_units, new_units
 from pearnly_core.mrerp.push.xlsx import fmt
 from pearnly_core.mrerp.push.xlsx.lookups import (
     MRERP_CASH_CUSTOMER,
@@ -199,6 +199,14 @@ def _provision_expense_item(adapter, mappings: Dict[str, Any]) -> None:
     adapter.create_products([{"code": code, "name": name, "price": 0}], {**mappings, **overrides})
 
 
+def _new_item_price(item: Dict[str, Any]) -> Any:
+    """随单新建的物料的售价:行上单价;来源按包装开单的(带票面单位,`item_units.PRINTED`)折成建档用的那个基本单位的价。"""
+    if item.get(item_units.PRINTED):
+        item = dict(item)
+        item_units.fit(item, item_units.uniform("base", str(item.get("unit") or "")), "purchase")
+    return item.get("unit_price") or item.get("price") or 0
+
+
 def provision_products(adapter, valid: List[Dict[str, Any]], mappings: Dict[str, Any]) -> None:
     """明细行对不上已有商品 → 建并注入码;配了通用商品码则映射到它(不逐行新建)。
 
@@ -230,7 +238,7 @@ def provision_products(adapter, valid: List[Dict[str, Any]], mappings: Dict[str,
                 {
                     "code": code,
                     "name": name,
-                    "price": item.get("unit_price") or item.get("price") or 0,
+                    "price": _new_item_price(item),
                     "unit": (mappings.get(new_units.MAPPING) or {}).get(code) or "",
                     "printed_units": [],
                 },

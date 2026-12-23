@@ -707,7 +707,7 @@ def mrerp_choices_view(doc, loaded, account_set_key) -> dict:
 
 def _mrerp_units(doc, loaded, account_set, payload) -> tuple:
     """→ (``{自建物料代码: 单位代码}``, 要人选的, 已有物料那道单位题答过的)。费用采购只用一件通用费用物料，不逐件定；配了通用销售商品的不新建。
-    方向判不出的照旧推（要不要停由导入那一步判），只有已经停在单位上的才出题。"""
+    方向判不出的照旧推（要不要停由导入那一步判），只有已经停在单位上的才出题；记住的单位与换算照样带上，不让每张新票都先停一次。"""
     from pearnly_core.cc_desktop.wire import ack_rules
     from pearnly_core.mrerp import item_units, new_units
     from pearnly_core.mrerp.push import routing
@@ -717,7 +717,7 @@ def _mrerp_units(doc, loaded, account_set, payload) -> tuple:
     kind = routing.choose_doc_type(flat, flat, own_tax_id=mappings.get("_own_tax_id"), mappings=mappings,
                                    today=datetime.now(ZoneInfo("Asia/Bangkok")).date())
     stopped = ack_rules.error_code(getattr(doc, "last_push_reason", "")) == ack_rules.UNIT_CHOICE
-    if kind == "purchase_expense" or (kind is None and not stopped) or str(mappings.get("_mrerp_generic_product") or "").strip():
+    if kind == "purchase_expense" or str(mappings.get("_mrerp_generic_product") or "").strip():
         return {}, [], {}
     direction = "purchase" if kind == "purchase" else "sales"
     fields = {**choice_rules.ticket_fields(flat.get("fields"), doc.name), "items": new_units.items_of(flat)}
@@ -727,6 +727,8 @@ def _mrerp_units(doc, loaded, account_set, payload) -> tuple:
     lookup = _build_product_lookup(mappings)
     rows = item_units.rows_of(fields["items"], lambda name: _resolve_product_code(name, lookup), (observed or {}).get(item_units.ITEM_UNITS))
     answers, more = item_units.judge(rows, direction, remembered)
+    if kind is None and not stopped:
+        return units, [], answers
     return units, question_context.with_context([*needed, *more], fields, direction, original_url(doc)), answers
 
 

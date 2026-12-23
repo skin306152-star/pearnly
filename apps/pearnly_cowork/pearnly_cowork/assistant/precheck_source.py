@@ -451,8 +451,9 @@ def _options(item, shared) -> list:
     products = shared.get(choice_rules.item_range(item)) if kind == "item" else None
     options = item.get("options") or (products if kind == "item" else
                                       shared.get("accounts") if kind in ("account", "receipt") else []) or []
-    return [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")} for row in options
-            if isinstance(row, dict)]
+    # ``entry``：选它还要填一个数（单位题「填换算」，12-24 D-80）：引导卡出一格数字，LINE 请人打数字
+    return [{"code": str(row.get("code") or ""), "name": str(row.get("name") or ""),
+             **({"entry": dict(row["entry"])} if isinstance(row.get("entry"), dict) else {})} for row in options if isinstance(row, dict)]
 
 
 def _policy_item(kind) -> dict:
