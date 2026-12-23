@@ -86,7 +86,7 @@ stop_other_stacks() {
     [[ -z "$name" || "$name" == "$project" ]] && continue
     case "$name" in
       pearnly-testenv)
-        echo "· 先停旧的单栈 $name（卷保留，数据不丢）"
+        echo "· 先停旧的单栈 ${name}（卷保留，数据不丢）"
         docker ps -aq --filter "label=com.docker.compose.project=$name" | xargs -r docker rm -f >/dev/null
         docker network rm "${name}_runtime" >/dev/null 2>&1 || true
         ;;
@@ -244,7 +244,7 @@ require_source() {
     exit 4
   fi
   mkdir -p "$root/live"
-  echo "$(date '+%m-%d %H:%M:%S') $action：$used" >> "$live_log"
+  echo "$(date '+%m-%d %H:%M:%S') ${action}：$used" >> "$live_log"
   echo "· 迁移用的代码：$used"
 }
 

@@ -8,6 +8,7 @@ No Docker, SSH or test PC.
 """
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -198,6 +199,15 @@ class LabStart(unittest.TestCase):
         (self.fake / "billing-breaks").write_text("")
         self.lab_start(self.mine)
         self.assertFalse((self.fake / "opt/live/erp.migrate").exists())
+
+
+class Shell(unittest.TestCase):
+    def test_variables_before_chinese_text_are_braced(self):
+        """Mac 自带的 bash 3.2 在 UTF-8 终端里把「$src）」读成另一个变量名：set -u 下直接停，否则名字丢掉（12-23）。"""
+        for name in ("scripts/testenv.sh", "scripts/maclab.sh", "scripts/testenv-cloudflare.sh", "infrastructure/testenv/run.sh"):
+            for number, line in enumerate((ROOT / name).read_text(encoding="utf-8").splitlines(), 1):
+                if not line.lstrip().startswith("#"):
+                    self.assertIsNone(re.search(r"\$(?:[A-Za-z_][A-Za-z_0-9]*|[0-9])(?=[^\x00-\x7f])", line), f"{name}:{number} write ${{name}}")
 
 
 class MacLab(unittest.TestCase):
