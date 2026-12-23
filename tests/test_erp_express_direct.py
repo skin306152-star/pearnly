@@ -5143,7 +5143,7 @@ class PosDaySummaries(Base):
         self.assertEqual(net.payments, (("เงินสด", D("-80")), ("พร้อมเพย์", D("100"))))
 
     def summary_body(self, lines, paid, total, vat="0", registered="yes", exempt="0", kind=None, against=None,
-                     cross_year=False, exempt_mode="split", units=()):
+                     cross_year=False, exempt_mode="split", units=(), product=None):
         """同一天的退货并进日汇总后 `pos_day.document` 的结果（行与收款已按退货记负数求和，见 `_SIGN`；行金额是税前）。
         ``kind="SR"``：退货日汇总（照正数求和），``against`` 是原 HS 的 (Express 状态, Express 单号, 含税合计)。"""
         import types
@@ -5162,7 +5162,7 @@ class PosDaySummaries(Base):
                 return {"tax_id": OWN, "branch": "00012"}
             if doctype == "ERP Product":
                 return {"product_name": name, "express_code": name, "express_stock": 1, "base_unit": "ถุง", "unit": "ถุง",
-                        "serial_kind": "device"}
+                        "serial_kind": "device", **(product or {})}
             return "01"
 
         def sql(query, values=None, as_dict=False):
@@ -5198,6 +5198,30 @@ class PosDaySummaries(Base):
         if registered and "hold" not in body:
             self.assertEqual(refreshed, [["SI-1", "SI-2"]])  # 写之前按公司此刻的状态重算小票税额
         return body
+
+    def test_an_item_whose_unit_nobody_wrote_goes_without_a_unit_so_the_summary_waits_for_a_person(self):
+        """夜间日汇总没人在场（主会话 12-23 定，接受）：物料没有 Express 码、单位没人写过，小票行上的只是抄来的系统默认单位 → 交空单位，
+        写账规则停下请人选一次（12-22「没单位不猜」）；「照写」只指票面单位与物料单位对不上。选过的、有码的照行上的单位。"""
+        from pearnly_erp_portal.products import ticket_units
+
+        made = {"express_code": None, "express_stock": 0, "unit": None}
+        with mock.patch.object(ticket_units, "default_unit", return_value="ถุง"), \
+                mock.patch.object(frappe.db, "exists", lambda *a, **k: None, create=True):
+            units = [self.summary_body([("A", "1", "100")], [], "101", vat="1", product=product)["items"][0]["unit"]
+                     for product in (made, {**made, "unit": "ถุง"}, {**made, "base_unit": "กล่อง", "unit": "กล่อง"}, None)]
+        self.assertEqual(units, ["", "ถุง", "ถุง", "ถุง"])
+
+    def test_a_new_item_sold_by_the_pack_goes_with_its_base_unit(self):
+        """收银按箱卖、Express 还没有的物料（12-23 D-61）：带上基本单位与换算率，随单新建时按它换。"""
+        from pearnly_erp_portal.products import ticket_units
+
+        made = {"express_code": None, "express_stock": 0, "base_unit": "อัน", "unit": "อัน"}
+        with mock.patch.object(ticket_units, "default_unit", return_value="ชิ้น"), \
+                mock.patch.object(self.pos_day.stock_entry, "base_unit", lambda *a, **k: ("อัน", Decimal(12))):
+            new = self.summary_body([("A", "2", "100")], [], "101", vat="1", product=made)["items"][0]
+            known = self.summary_body([("A", "2", "100")], [], "101", vat="1")["items"][0]
+        self.assertEqual((new["factor"], new["stock_pack"]), ("12", {"unit": "อัน", "factor": "12"}))
+        self.assertEqual((known["factor"], "stock_pack" in known), ("12", False))
 
     def test_the_units_sold_that_day_hang_under_their_line_without_those_returned_the_same_day(self):
         """按台号码（评估 2026-11-02）：日汇总合并行下挂当天卖出的台，同一天退回的去掉；退货日汇总挂退回的台。"""
