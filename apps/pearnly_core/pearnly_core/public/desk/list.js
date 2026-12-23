@@ -57,12 +57,14 @@
 	// 各页照旧翻成自己的接口参数；其余运算符（不等于、包含、不包含、在…之中、大于…）→ `p.filter_conditions` 的
 	// `[字段, 运算符, 值]`，服务端按本页白名单交给 `frappe.get_list` 原样执行（`pearnly_core.desk.list_filters`）。
 	const plain = operator => ["=", "between"].includes(String(operator || "").toLowerCase());
+	// 日期字段的「等于」也给 [那天, 那天]：各页都按 [从, 到] 取（D-60，12-23：给一个字符串时取到的是它的第 0、1 个字符）
+	const is_date = (doctype, fieldname) => frappe.meta?.get_docfield(doctype, fieldname)?.fieldtype === "Date";
 	p.filter_values = list => {
 		const out = {};
 		for (const [doctype, fieldname, operator, value] of (list?.filter_area?.get() || [])) {
 			if (!fieldname || !plain(operator)) continue;
-			out[fieldname] = String(operator).toLowerCase() === "between"
-				&& Array.isArray(value) ? [value[0] || "", value[1] || value[0] || ""] : value;
+			const range = String(operator).toLowerCase() === "between" ? value : is_date(doctype, fieldname) ? [value, value] : null;
+			out[fieldname] = Array.isArray(range) ? [range[0] || "", range[1] || range[0] || ""] : value;
 		}
 		return out;
 	};

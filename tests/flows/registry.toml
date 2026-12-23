@@ -5155,6 +5155,36 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.list.one-day"
+title = "ERP 采购 / 销售列表「筛选」里日期选「等于」某一天：只列那一天的、不报错，与「介于」同一天结果一样，离开再进来还是那一天（D-60，12-23）"
+module = "scripts/flows/erp_list_one_day.py"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/list.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales.js",
+  "scripts/flows/desk_list_one_day.py",
+]
+
+[[flow]]
+id = "cowork.list.one-day"
+title = "Cowork 录入列表「筛选」里单据日期选「等于」某一天：只列那一天的、不报错，与「介于」同一天结果一样，离开再进来还是那一天（D-60，12-23）"
+module = "scripts/flows/cowork_list_one_day.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/list.js",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/intake.js",
+  "scripts/flows/desk_list_one_day.py",
+]
+
+[[flow]]
 id = "erp.list.scroll.inventory"
 title = "手机上ERP 库存列表：照电脑显示全部列、内容区左右滑动页面不横滑、默认冻结名称列、页面菜单「选择列」选显示与冻结并按页记住（11-30 polymer 反馈）"
 module = "scripts/flows/erp_list_scroll_inventory.py"

@@ -47,6 +47,19 @@ assert.deepEqual(JSON.parse(p.filter_conditions(list, ['qty_on_hand'])), [
 assert.equal(p.filter_conditions({ filter_area: { get: () => [['X', 'doc_kind', '=', 'a']] } }), undefined);
 console.log('desk list filter: ok');
 
+// 日期「等于」某一天也给 [那天, 那天]（D-60：以前给一个字符串，各页取第 0、1 个字符，发出去成了 2 和 0）；别的字段「等于」照旧是单个值
+{
+  const types = { doc_date: 'Date', invoice_date: 'Date', sold_at: 'Datetime', is_active: 'Check', warehouse: 'Link' };
+  frappe.meta.get_docfield = (doctype, name) => ({ fieldname: name, fieldtype: types[name] || 'Select' });
+  const picked = rows => JSON.parse(JSON.stringify(p.filter_values({ filter_area: { get: () => rows.map(row => ['X', ...row]) } })));
+  assert.deepEqual(picked([['doc_date', '=', '2026-12-23'], ['doc_kind', '=', 'purchase'], ['is_active', '=', 0], ['warehouse', '=', 'WH-1']]),
+    { doc_date: ['2026-12-23', '2026-12-23'], doc_kind: 'purchase', is_active: 0, warehouse: 'WH-1' });
+  assert.deepEqual(picked([['invoice_date', '=', '']]), { invoice_date: ['', ''] });
+  assert.deepEqual(picked([['invoice_date', 'Between', ['2026-12-01', '2026-12-31']]]), { invoice_date: ['2026-12-01', '2026-12-31'] });
+  assert.deepEqual(picked([['doc_date', '>', '2026-12-23']]), {});  // 其余条件照旧走 p.filter_conditions
+  console.log('desk list filter one day: ok');
+}
+
 // 筛选下拉与条件标签用格子同一套词（11-28：收款状态下拉显示 queued / failed 原码）：页面给 labels → 选项换成官方的
 // [{value: 原码, label: 状态词}]、条件标签走同一个词；没给 labels 的字段原样。只换显示，交给服务端的条件不变。
 {
