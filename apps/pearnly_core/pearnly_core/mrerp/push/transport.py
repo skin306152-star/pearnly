@@ -54,6 +54,7 @@ from pearnly_core.mrerp.push.report_parse import parse_master_report
 from pearnly_core.mrerp.push.report_parser import parse_import_report
 from pearnly_core.mrerp.push.xlsx import generator as _gen
 from pearnly_core.mrerp.push.xlsx.fmt import printed_invoice_no
+from pearnly_core.mrerp import masters as master_rules
 from pearnly_core.mrerp.masters import UNREADABLE as MASTER_UNREADABLE
 from pearnly_core.mrerp import menus as mrerp_menus
 
@@ -263,6 +264,13 @@ class MrErpImport:
             if not histories:
                 return [], unsettled_failed, None
 
+        # 先认 MR.ERP 里已有的对方档：认到的挂它，要人选的停下，读不到名录也停下，都不新建（D-104）
+        if m.doc_type.startswith("sales") or m.sheet_kind == "purchase":
+            histories, party_failed = self._known_parties(histories, mappings, sales=m.doc_type.startswith("sales"))
+            unsettled_failed = unsettled_failed + party_failed
+            if not histories:
+                return [], unsettled_failed, None
+
         # 缺对手方主数据则自建并注入码(须在 preflight 前)· 销项建买方客户 / 采购建卖方供应商。
         if m.doc_type.startswith("sales"):
             from pearnly_core.mrerp.push.autocreate import provision_customers
@@ -306,6 +314,32 @@ class MrErpImport:
                 failed.append(self._fail_row(history, [reason]))
             else:
                 kept.append(history)
+        return kept, failed
+
+    def _known_parties(self, histories: List[Dict[str, Any]], mappings: Dict[str, Any], *, sales: bool
+                       ) -> Tuple[List[Dict[str, Any]], List[FailedRow]]:
+        """各票的对方在 MR.ERP 里是哪个档（`known_parties.settle`，认到的记在票上）→ (接着走的, 停下的)。没有对方身份的（散客现金客户、
+        现金供应商）与配过固定对应的不判，照旧。候选行记进主档观测，回来出题用。"""
+        from pearnly_core.mrerp.push import autocreate, known_parties
+
+        direction, kept, failed, directory = "sales" if sales else "purchase", [], [], None
+        for history in histories:
+            derived = autocreate.derived_party_code(history, mappings, sales=sales)
+            if not derived:
+                kept.append(history)
+                continue
+            if directory is None:
+                account_set = f"{self.comidyear}:{self.seldb}"
+                directory = known_parties.Directory(self.account_defaults.reader, self._request, lambda side: known_parties.cache_name(
+                    self.login_url, self._username, self._password, account_set, side))
+            reason, rows = known_parties.settle(history, mappings, direction, directory, derived)
+            if not reason:
+                kept.append(history)
+                continue
+            if rows:
+                found = self.account_defaults.observed.setdefault(master_rules.PARTIES, {}).setdefault(known_parties.SIDES[direction], [])
+                found.extend(row for row in rows if row not in found)
+            failed.append(self._fail_row(history, [reason]))
         return kept, failed
 
     def _cash_supplier(self, histories: List[Dict[str, Any]], mappings: Dict[str, Any]

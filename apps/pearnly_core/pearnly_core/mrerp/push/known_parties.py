@@ -1,0 +1,205 @@
+"""导入前先认 MR.ERP 里已有的对方档，认不出才随单新建（D-104，12-25）；ERP 与 Cowork 同用。
+
+MR.ERP 建档只查编码重不重，不查税号、不查名称；自建的编码又只是税号或名称算出来的，所以老账套里编码不是税号的那一家会被另建一个。
+认法与要问的题就是 Express 那一套（`express_rules.push.choices.party_in_book`）：同税号几个档每张票都问，不自动挑、不记忆。
+
+名录（只读，只在推送时按需取，没有定时任务）：
+
+- 列表接口（`apmas` / `armas`，建档前本来就读）带全部对方的编号、编码、名称，**没有税号**；页面搜索也搜不到税号。
+- 税号与分店：多出来、改过名的几个逐份读完整资料（`dupdata`，一份约 0.02 秒）；没有存过、变得太多、存的满一天才整份导出一次
+  （实测 3375 个客户 5.5 秒）。存在状态 Redis 里，键含账号密码的摘要与账套，别的租户、别的账套拿不到。
+- 只在 MR.ERP 里改了税号、没改名的，最多一天后才看得到。
+- **读不到就停下**（:data:`masters.UNREADABLE`），不当成「没有这一家」去新建。
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+import time
+import zlib
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from pearnly_core.express_rules.push import choices as rules
+from pearnly_core.mrerp import masters, session_cache
+
+MAPPING = "_mrerp_party"        # 冻结进载荷的 ``{"fields": 出题用的票面, "answers": {归类键: 值}}``
+PICKED = "_mrerp_party_code"    # 认出来的编码记在票上：取码（`_supplier_code` / `resolve_customer_code`）先看它，有它就不建档
+SIDES = {"purchase": "suppliers", "sales": "customers"}
+_MODULE = {"suppliers": "apmas", "customers": "armas"}
+KEEP_SECONDS = 24 * 3600
+FEW = 20  # 变了这么多个以内逐份读，再多就整份导出
+_TAX, _BRANCH, _NAME = 23, 25, 4  # 完整资料（`dupdata.php`，供应商与客户同位）里的税号、分店码、名称
+_PREFIX = "pearnly:mrerp-parties:"
+
+
+# ── 存着的名录 ─────────────────────────────────────────────────────────────
+
+
+def cache_name(system_url, username, password, account_set, side) -> str:
+    from pearnly_core.mrerp.session import lock_key
+
+    raw = f"{session_cache.key(lock_key(system_url, username), password)}\0{account_set or ''}\0{side}".encode("utf-8")
+    return _PREFIX + hashlib.sha256(raw).hexdigest()[:40]
+
+
+def _load(name) -> Optional[dict]:
+    try:
+        raw = session_cache._store().get(name)
+        value = json.loads(zlib.decompress(base64.b64decode(raw)).decode("utf-8")) if raw else None
+    except Exception:  # noqa: BLE001 — 存的坏了、取不到：当没存过，重新导一次
+        return None
+    return value if isinstance(value, dict) and isinstance(value.get("rows"), dict) else None
+
+
+def _save(name, rows: Mapping[str, list], at: float) -> None:
+    left = int(KEEP_SECONDS - (time.time() - at))
+    if left <= 0:
+        return
+    try:
+        raw = base64.b64encode(zlib.compress(json.dumps({"at": at, "rows": rows}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")))
+        session_cache._store().set(name, raw.decode("ascii"), ex=left)
+    except Exception:  # noqa: BLE001 — 存不进只是下次再导一次
+        pass
+
+
+def _joined(listed: Mapping[str, tuple], exported: List[Mapping[str, Any]]) -> Dict[str, list]:
+    """列表（``{编号: (编码, 名称)}``）配上导出的税号、分店；导出里没有的不在结果里。"""
+    found = {str(row.get("code") or "").strip(): row for row in exported or ()}
+    return {ident: [code, name, str(found[code].get("tax_id") or ""), str(found[code].get("branch") or "")]
+            for ident, (code, name) in listed.items() if code in found}
+
+
+def listing(payload: Any, key: str = "inpdupdata") -> Optional[Dict[str, tuple]]:
+    """列表接口的回应 → ``{编号: (编码, 名称)}``；不是预期的样子回 None。一个对方都没有时 MR.ERP 不带这一栏。"""
+    if not isinstance(payload, dict) or not payload:
+        return None
+    rows = payload.get(key, [])
+    if not isinstance(rows, list) or any(not isinstance(row, list) or len(row) < 3 for row in rows):
+        return None
+    return {str(row[0]): (str(row[1] or "").strip(), str(row[2] or "").strip()) for row in rows if str(row[1] or "").strip()}
+
+
+def remember_read(system_url, username, password, account_set, listed: Mapping[str, list], facts: Mapping[str, Any]) -> None:
+    """主档整读（`master_export.read`）顺手存下名录：接着推送就不用再导。``listed``：整读时读到的列表行。"""
+    for side in _MODULE:
+        rows = {str(row[0]): (str(row[1] or "").strip(), str(row[2] or "").strip()) for row in listed.get(side) or () if len(row) >= 3}
+        joined = _joined(rows, facts.get(side) or [])
+        if rows and len(joined) == len(rows):
+            _save(cache_name(system_url, username, password, account_set, side), joined, time.time())
+
+
+class Directory:
+    """一次推送会话里的对方名录。``reader``：`MasterReader`；``request``：会话的业务请求；``name``：:func:`cache_name`（按边）。"""
+
+    def __init__(self, reader, request, name):
+        self.reader, self._request, self._name = reader, request, name
+        self._rows: Dict[str, Optional[List[Dict[str, str]]]] = {}
+
+    def rows(self, side) -> Optional[List[Dict[str, str]]]:
+        """``[{code, name, tax_id, branch}]``；读不到回 None（调用方停下，不许当成没有）。"""
+        if side not in self._rows:
+            self._rows[side] = self._read(side)
+        return self._rows[side]
+
+    def _read(self, side):
+        listed = listing(self.reader.listbox(_MODULE[side]))
+        if listed is None:
+            return None
+        stored, name = _load(self._name(side)), self._name(side)
+        kept, at = ((stored["rows"], float(stored.get("at") or 0)) if stored else ({}, 0.0))
+        full = {ident: kept[ident] for ident, row in listed.items() if ident in kept and tuple(kept[ident][:2]) == row}
+        changed = [ident for ident in listed if ident not in full]
+        fresh = bool(stored) and time.time() - at < KEEP_SECONDS
+        if not fresh or len(changed) > FEW:
+            exported = self._export(side, listed)
+            if exported is None:
+                return None
+            full, at = _joined(listed, exported), time.time()
+            changed = [ident for ident in listed if ident not in full]
+            if len(changed) > FEW:  # 导出与列表对不上：不知道那些是谁，当读不到
+                return None
+        for ident in changed:
+            record = self.reader.record(_MODULE[side], ident)
+            if not isinstance(record, list) or len(record) <= _BRANCH:
+                return None
+            full[ident] = [*listed[ident], str(record[_TAX] or "").strip(), str(record[_BRANCH] or "").strip()]
+        if changed or not fresh or len(kept) != len(full):
+            _save(name, full, at)
+        return [{"code": code, "name": label, "tax_id": tax, "branch": branch} for code, label, tax, branch in (full[ident] for ident in listed)]
+
+    def _export(self, side, listed) -> Optional[List[Mapping[str, Any]]]:
+        from pearnly_core.mrerp import master_export
+
+        if not listed:
+            return []
+        module, _code_key, prefix = master_export.EXPORTS[side]
+        codes = [code for code, _name in listed.values()]  # 列表按编码排好，首末就是范围（同 `master_export`）
+        try:
+            response = self._request("POST", f"{module}/component/expdata.php", data={f"{prefix}begin": codes[0], f"{prefix}end": codes[-1]},
+                                     timeout=master_export.TIMEOUT_SECONDS)
+            return master_export.parties(master_export.xlsx_rows(response.content or b""), customer=side == "customers")
+        except master_export.ExportError:
+            return None
+
+
+# ── 这张票是哪一家 ──────────────────────────────────────────────────────────
+
+
+def frozen(fields: Mapping[str, Any], direction: str, remembered_party: Mapping[str, str]) -> Dict[str, Any]:
+    """准备推送时冻结进载荷的：出题用的票面（只留认对方要的几栏）与记过的相关答案。"""
+    side = "buyer" if direction == "sales" else "seller"
+    keys = [f"{side}_{key}" for key in ("name", "tax", "branch", "branch_text")] + ["buyer_customer_no", "ticket_key", "party_code", "party_picked"]
+    return {"fields": {key: fields[key] for key in keys if fields.get(key) not in (None, "")},
+            "answers": rules.party_answers(remembered_party, fields, direction)}
+
+
+def stop_reason(question: Mapping[str, Any], direction: str) -> str:
+    """停下的原因：用写 Express 时同一组原因码，两产品照同一套「对方要选」处理与显示。"""
+    who = "CUSTOMER" if direction == "sales" else "SUPPLIER"
+    return f"[{who}_{'DUP_SUSPECTED' if question.get('similar') else 'BRANCH_AMBIGUOUS'}] the party needs a choice among the records already in MR.ERP"
+
+
+def settle(history: Dict[str, Any], mappings: Mapping[str, Any], direction: str, directory: "Directory", derived: str) -> Tuple[str, List[Dict[str, str]]]:
+    """导入那一步定这张票挂哪个档（就地记在票上，:data:`PICKED`）→ ``(停下的原因 | "", 要存回去的候选行)``。读不到名录：停下、不新建。"""
+    rows = directory.rows(SIDES[direction])
+    if rows is None:
+        return masters.UNREADABLE, []
+    told = (mappings or {}).get(MAPPING) or {}
+    fields = {**(history.get("fields") if isinstance(history.get("fields"), dict) else {}), **(told.get("fields") or {})}
+    code, question = decide(fields, direction, rows, told.get("answers") or {}, derived)
+    if question:
+        return stop_reason(question, direction), asked_rows(question, rows)
+    if code:
+        history[PICKED] = code
+    return "", []
+
+
+def asked_rows(question: Mapping[str, Any], rows: List[Mapping[str, str]]) -> List[Dict[str, str]]:
+    """这一题列出的那几个档（带税号、分店），存回主档观测：回来出题时照同一套判法再判。"""
+    codes = {str(option.get("code") or "") for option in question.get("options") or ()}
+    return [dict(row) for row in rows if row["code"] in codes]
+
+
+def decide(fields: Mapping[str, Any], direction: str, rows: List[Mapping[str, str]], answers: Mapping[str, str], derived: str
+           ) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """→ ``(MR.ERP 里已有的编码 | "" 要新建, None)`` 或 ``("", 要人答的题)``。``derived``：不认的话会自建的那个编码。"""
+    found, question = rules.party_in_book(fields, direction, rows, answers)
+    if question:
+        return "", question
+    if found != rules.NEW and any(row["code"] == found for row in rows):
+        return found, None  # 不在名录里的编码（来源单挂着别的账本的码、档已删）不算认到
+    taken = next((row for row in rows if row["code"] == derived), None)
+    if taken is None:
+        return "", None
+    name, tax, branch = rules._party(fields, direction)
+    if len(rules.digits(taken.get("tax_id"))) == 13 == len(rules.digits(tax)) and rules.digits(taken["tax_id"]) != rules.digits(tax):
+        # 要用的编码已经是别家的档：导入会把单挂到它身上
+        return "", {"kind": "party", "subject": rules.party_subject(direction, tax, branch, name), "label": name, "similar": True,
+                    "options": rules._party_options([taken]), "current": ""}
+    return derived, None  # 以前自动建过的同一个
+
+
+__all__ = ["Directory", "FEW", "KEEP_SECONDS", "MAPPING", "PICKED", "SIDES", "asked_rows", "cache_name", "decide", "frozen", "listing",
+           "remember_read", "settle", "stop_reason"]

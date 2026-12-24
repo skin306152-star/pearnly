@@ -1,0 +1,259 @@
+"""导入 MR.ERP 前先认已有的对方档，认不出才新建（D-104，12-25）。不连库、不连网：假的列表 / 资料 / 导出。
+
+    python3 tests/test_mrerp_known_parties.py
+"""
+import json
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
+try:
+    import requests  # noqa: F401
+except ModuleNotFoundError:  # 只有标准库的本机：会话模块载入时要这个名字，用不到
+    sys.modules["requests"] = types.ModuleType("requests")
+
+from pearnly_core.express_rules.push import choices as rules  # noqa: E402
+from pearnly_core.mrerp import master_export, masters, session_cache  # noqa: E402
+from pearnly_core.mrerp.push import autocreate, known_parties as K, used_codes  # noqa: E402
+from pearnly_core.mrerp.push.xlsx import lookups, purchase  # noqa: E402
+
+TAX, OTHER, THIRD = "0105546015062", "0105548082417", "0105561077332"
+OLD = {"code": "V001", "name": "ทดสอบ จำกัด", "tax_id": TAX, "branch": "00000"}
+
+
+class Store(dict):
+    def set(self, name, value, ex=None):
+        self[name] = value
+        self.ttl = ex
+
+
+class Reader:
+    """列表与逐份资料；``gone``：哪一步读不到。"""
+
+    def __init__(self, rows, gone=()):
+        self.rows, self.gone, self.records, self.exports = rows, gone, 0, 0
+
+    def listbox(self, _module):
+        return None if "list" in self.gone else {"txtacfile": [], **({"inpdupdata": [[i, r["code"], r["name"]] for i, r in enumerate(self.rows, 1)]}
+                                                                     if self.rows else {})}
+
+    def record(self, _module, ident):
+        self.records += 1
+        if "record" in self.gone:
+            return None
+        row = self.rows[int(ident) - 1]
+        return [""] * 4 + [row["name"]] + [""] * 18 + [row["tax_id"], 1, row["branch"], ""]
+
+    def request(self, _method, path, data=None, **_kw):
+        assert path.endswith("/component/expdata.php"), path
+        self.exports += 1
+        if "export" in self.gone:
+            return types.SimpleNamespace(content=b"<script>alert('login')</script>")
+        self.asked = data
+        return types.SimpleNamespace(content=self.rows)
+
+
+def ticket(direction="purchase", name="บริษัท ทดสอบ จำกัด", tax=TAX, branch="00000", key="T-1", **more):
+    side = "seller" if direction == "purchase" else "buyer"
+    fields = {f"{side}_name": name, f"{side}_tax": tax, f"{side}_branch": branch, "ticket_key": key}
+    return {"id": key, "direction": direction, "invoice_date": "2026-12-15", "fields": fields, **more}
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.store = Store()
+        for patch in (mock.patch.object(session_cache, "_store", lambda: self.store),
+                      mock.patch.object(master_export, "xlsx_rows", self._xlsx)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    @staticmethod
+    def _xlsx(content):
+        if isinstance(content, bytes):
+            raise master_export.ExportError(masters.UNREADABLE, "not an xlsx")
+        customer = [[r["code"], "", "", r["name"], *[""] * 19, r["tax_id"], r["branch"]] for r in content]
+        return [["head"], *customer]
+
+    def directory(self, reader, side="customers"):
+        return K.Directory(reader, reader.request, lambda s: "k:" + s)
+
+
+class Directory(Case):
+    """名录怎么取：第一次整份导，之后只看列表，多几个逐份补，满一天再导。"""
+
+    def test_the_first_push_exports_once_and_later_ones_only_read_the_list(self):
+        rows = [dict(OLD), {"code": "V002", "name": "B", "tax_id": OTHER, "branch": "00001"}]
+        first = Reader(rows)
+        self.assertEqual(self.directory(first).rows("customers"), rows)
+        self.assertEqual((first.exports, first.records, first.asked), (1, 0, {"txtarcodebegin": "V001", "txtarcodeend": "V002"}))
+        self.assertLessEqual(self.store.ttl, K.KEEP_SECONDS)
+        again = Reader(rows)
+        self.assertEqual(self.directory(again).rows("customers"), rows)
+        self.assertEqual((again.exports, again.records), (0, 0))
+        more = Reader([*rows, {"code": "V003", "name": "C", "tax_id": THIRD, "branch": "00000"}])
+        self.assertEqual(self.directory(more).rows("customers")[-1], {"code": "V003", "name": "C", "tax_id": THIRD, "branch": "00000"})
+        self.assertEqual((more.exports, more.records), (0, 1))
+        renamed = Reader([{**OLD, "name": "ชื่อใหม่", "tax_id": THIRD}, *more.rows[1:]])  # 改过名的重读，税号也跟着新的
+        self.assertEqual(self.directory(renamed).rows("customers")[0]["tax_id"], THIRD)
+        self.assertEqual((renamed.exports, renamed.records), (0, 1))
+
+    def test_a_day_later_or_after_many_changes_it_exports_again(self):
+        rows = [dict(OLD)]
+        self.directory(Reader(rows)).rows("customers")
+        with mock.patch.object(K.time, "time", return_value=K.time.time() + K.KEEP_SECONDS + 1):
+            late = Reader(rows)
+            self.directory(late).rows("customers")
+            self.assertEqual(late.exports, 1)
+        many = Reader(rows + [{"code": f"N{i:03}", "name": f"N{i}", "tax_id": "", "branch": "00000"} for i in range(K.FEW + 1)])
+        self.directory(many).rows("customers")
+        self.assertEqual((many.exports, many.records), (1, 0))
+
+    def test_filling_in_a_few_does_not_make_the_stored_copy_live_longer(self):
+        self.directory(Reader([dict(OLD)])).rows("customers")
+        half = K.time.time() + K.KEEP_SECONDS / 2
+        with mock.patch.object(K.time, "time", return_value=half):
+            self.directory(Reader([dict(OLD), {"code": "V002", "name": "B", "tax_id": "", "branch": ""}])).rows("customers")
+        self.assertLessEqual(self.store.ttl, K.KEEP_SECONDS / 2 + 1)
+
+    def test_another_account_password_or_book_never_shares_the_stored_copy(self):
+        names = {K.cache_name(*args) for args in (("http://a", "u", "p", "1:1", "customers"), ("http://a", "u", "q", "1:1", "customers"),
+                                                  ("http://a", "v", "p", "1:1", "customers"), ("http://a", "u", "p", "1:2", "customers"),
+                                                  ("http://a", "u", "p", "1:1", "suppliers"))}
+        self.assertEqual(len(names), 5)
+        self.assertFalse(any("p" == part for name in names for part in name.split(":")))
+
+    def test_a_full_read_of_the_masters_leaves_the_copy_behind(self):
+        K.remember_read("http://a", "u", "p", "1:1", {"customers": [[1, "V001", OLD["name"]]]}, {"customers": [dict(OLD)]})
+        reader = Reader([dict(OLD)])
+        directory = K.Directory(reader, reader.request, lambda side: K.cache_name("http://a", "u", "p", "1:1", side))
+        self.assertEqual(directory.rows("customers"), [OLD])
+        self.assertEqual((reader.exports, reader.records), (0, 0))
+
+    def test_an_empty_book_is_not_the_same_as_an_unreadable_one(self):
+        self.assertEqual(self.directory(Reader([])).rows("customers"), [])
+        for gone in ("list", "export"):
+            self.store.clear()
+            self.assertIsNone(self.directory(Reader([dict(OLD)], gone=(gone,))).rows("customers"), gone)
+        self.store.clear()
+        self.directory(Reader([dict(OLD)])).rows("customers")
+        self.assertIsNone(self.directory(Reader([dict(OLD), {"code": "X", "name": "X", "tax_id": "", "branch": ""}], gone=("record",))).rows("customers"))
+
+
+class Party(Case):
+    """这张票挂哪个档（采购、销售同一套）。"""
+
+    def settle(self, rows, history, answers=None, gone=()):
+        direction = history["direction"]
+        mappings = {K.MAPPING: {"answers": answers or {}}}
+        derived = autocreate.derived_party_code(history, mappings, sales=direction == "sales")
+        self.assertTrue(derived)
+        with mock.patch.object(K.Directory, "rows", lambda _self, _side: None if gone else [dict(row) for row in rows]):
+            reason, asked = K.settle(history, mappings, direction, K.Directory(None, None, None), derived)
+        code = lookups.resolve_customer_code(history, mappings) if direction == "sales" else purchase._supplier_code(history, mappings)
+        return reason, history.get(K.PICKED), asked, code
+
+    def both(self, **more):
+        return [ticket(direction, **more) for direction in ("purchase", "sales")]
+
+    def test_unreadable_always_stops_and_never_creates(self):
+        """硬规矩：读不到不等于没有。停下、不记编码、不建档。"""
+        for history in self.both():
+            self.assertEqual(self.settle([], history, gone=True)[:3], (masters.UNREADABLE, None, []))
+        text = (ROOT / "apps/pearnly_core/pearnly_core/mrerp/push/transport.py").read_text(encoding="utf-8")
+        ready = text[text.index("def ready_rows("):text.index("def _known_parties(")]
+        for create in ("provision_customers(self", "provision_suppliers(self"):  # 停下的不会走到建档（真走一遍在 test_mrerp_known_parties_import）
+            self.assertLess(ready.index("self._known_parties("), ready.index(create))
+
+    def test_the_same_tax_and_branch_uses_the_record_whatever_its_code(self):
+        for history in self.both():
+            self.assertEqual(self.settle([OLD, {**OLD, "code": "V9", "tax_id": OTHER, "name": "อื่น"}], history), ("", "V001", [], "V001"))
+            created = []
+            adapter = types.SimpleNamespace(module=types.SimpleNamespace(doc_type=""), create_suppliers=lambda rows, m: created.append(rows),
+                                            create_customers=lambda rows, m: created.append(rows) or {})
+            (autocreate.provision_suppliers if history["direction"] == "purchase" else autocreate.provision_customers)(adapter, [history], {})
+            self.assertEqual(created, [])
+            self.assertEqual(used_codes.of(history, {})["party"], "V001")  # 写成后挂回自己主档的也是它
+
+    def test_several_records_of_one_tax_ask_on_every_ticket_and_take_only_this_tickets_answer(self):
+        rows = [OLD, {**OLD, "code": TAX}]
+        for history in self.both():
+            direction = history["direction"]
+            reason, picked, asked, _code = self.settle(rows, history)
+            self.assertEqual((reason.split("]")[0], picked), ("[CUSTOMER_BRANCH_AMBIGUOUS" if direction == "sales" else "[SUPPLIER_BRANCH_AMBIGUOUS", None))
+            self.assertEqual({row["code"] for row in asked}, {"V001", TAX})
+            _found, question = rules.party_in_book(history["fields"], direction, rows, {})
+            self.assertEqual(question["kind"], "party")
+            answers = {question["record_subject"]: "V001"}
+            self.assertEqual(self.settle(rows, ticket(direction), answers)[1], "V001")
+            self.assertIsNone(self.settle(rows, ticket(direction, key="T-2"), answers)[1])  # 下一张照样问
+            self.assertTrue(self.settle(rows, ticket(direction, key="T-2"), answers)[0])
+            family = {rules.party_subject(direction, TAX, "00000", history["fields"]["seller_name" if direction == "purchase" else "buyer_name"]): "V001"}
+            self.assertTrue(self.settle(rows, ticket(direction), family)[0])  # 按这一家记住的不算
+
+    def test_the_same_tax_at_another_branch_asks(self):
+        for history in self.both(branch="00007"):
+            self.assertTrue(self.settle([OLD], history)[0])
+
+    def test_no_tax_and_exactly_the_same_name_uses_it_and_two_of_them_ask(self):
+        row = {**OLD, "tax_id": ""}
+        for direction, more in (("purchase", {}), ("sales", {"client_id": "CL-1"})):
+            self.assertEqual(self.settle([row], ticket(direction, tax="", **more))[1], "V001")
+            reason, picked, asked, _code = self.settle([row, {**row, "code": "V002"}], ticket(direction, tax="", **more))
+            self.assertIn("DUP_SUSPECTED", reason)
+            self.assertEqual((picked, len(asked)), (None, 2))
+
+    def test_the_same_name_with_another_tax_asks(self):
+        for history in self.both():
+            reason, picked, _asked, _code = self.settle([{**OLD, "tax_id": OTHER}], history)
+            self.assertIn("DUP_SUSPECTED", reason)
+            self.assertIsNone(picked)
+
+    def test_nobody_like_it_is_created_as_before(self):
+        for history in self.both():
+            self.assertEqual(self.settle([{**OLD, "code": "V9", "name": "คนละเจ้า", "tax_id": OTHER}], history), ("", None, [], TAX))
+
+    def test_a_code_already_taken_by_someone_else_asks(self):
+        for history in self.both():
+            reason, picked, _asked, _code = self.settle([{**OLD, "code": TAX, "name": "คนละเจ้า", "tax_id": OTHER}], history)
+            self.assertIn("DUP_SUSPECTED", reason)
+            self.assertIsNone(picked)
+
+    def test_a_code_from_another_ledger_on_the_document_is_not_used(self):
+        for history in self.both():
+            history["fields"]["party_code"] = "EXP-7"
+            self.assertEqual(self.settle([], history)[1], None)
+            history = ticket(history["direction"])
+            history["fields"]["party_code"] = "V001"
+            self.assertEqual(self.settle([OLD], history)[1], "V001")
+
+    def test_tickets_without_a_party_are_left_to_the_cash_records(self):
+        self.assertEqual(autocreate.derived_party_code(ticket("sales", name="", tax=""), {}, sales=True), "")
+        self.assertEqual(autocreate.derived_party_code(ticket("purchase", name="", tax=""), {}, sales=False), "")
+        mapped = {"suppliers": [{"seller_tax": TAX, "erp_code": "MAP1"}], "clients": [{"erp_type": "mrerp", "client_id": "CL-1", "erp_code": "MAP2"}]}
+        self.assertEqual(autocreate.derived_party_code(ticket("purchase"), mapped, sales=False), "")
+        self.assertEqual(autocreate.derived_party_code(ticket("sales", client_id="CL-1"), mapped, sales=True), "")
+
+
+class Contract(unittest.TestCase):
+    def test_the_key_on_the_ticket_and_the_kept_answers(self):
+        self.assertEqual(lookups.PARTY_PICKED, K.PICKED)
+        fields = ticket()["fields"]
+        own, family = rules.party_document_subject(fields, "purchase"), rules.party_subject("purchase", TAX, "00000", fields["seller_name"])
+        other = rules.party_document_subject({**fields, "ticket_key": "T-9"}, "purchase")
+        kept = K.frozen(fields, "purchase", {own: "A", family: "B", other: "C", "purchase|" + OTHER + "|00000|x": "D"})
+        self.assertEqual(kept["answers"], {own: "A", family: "B"})
+        json.dumps(kept)
+
+    def test_the_candidates_are_kept_by_side_and_only_the_latest(self):
+        raw = masters.observe(None, "1:1", {masters.PARTIES: {"suppliers": [dict(OLD)]}}, at="t")
+        raw = masters.observe(raw, "1:1", {masters.PARTIES: {"suppliers": [{**OLD, "name": "ใหม่"}], "customers": [dict(OLD)]}}, at="t")
+        found = masters.observed_for(raw, "1:1")[masters.PARTIES]
+        self.assertEqual(([row["name"] for row in found["suppliers"]], len(found["customers"])), (["ใหม่"], 1))
+
+
+if __name__ == "__main__":
+    unittest.main()
