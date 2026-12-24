@@ -118,6 +118,28 @@ def test_a_broken_download_leaves_nothing_behind(cloud, tmp_path):
     assert not updater._FILES.locked()
 
 
+def test_a_scanner_holding_the_finished_file_does_not_cost_another_download(cloud, tmp_path, monkeypatch):
+    real, held, slept = os.replace, [3], []
+
+    def replace(source, target):
+        if held[0]:
+            held[0] -= 1
+            raise PermissionError("in use")
+        return real(source, target)
+
+    monkeypatch.setattr(updater.os, "replace", replace)
+    monkeypatch.setattr(updater.time, "sleep", slept.append)
+    path = updater.download_installer(SITE, "/x.exe", "9.0.0")
+    assert Path(path).read_bytes() == BODY and len(slept) == 3 and cloud.got == 1
+    Path(path).unlink()
+    held[0] = updater.REPLACE_TRIES   # 一直占着：这次算没下成，下全的那份留着，下次只改名
+    with pytest.raises(PermissionError):
+        updater.download_installer(SITE, "/x.exe", "9.0.0")
+    assert cloud.got == 2 and _names(tmp_path / "updates") == ["CC-Setup_9.0.0.exe.part"]
+    assert updater.download_installer(SITE, "/x.exe", "9.0.0") == path
+    assert cloud.got == 2 and _names(tmp_path / "updates") == ["CC-Setup_9.0.0.exe"]
+
+
 def test_after_the_update_the_installer_goes_but_a_waiting_one_stays(cloud, tmp_path):
     folder = tmp_path / "updates"
     folder.mkdir()

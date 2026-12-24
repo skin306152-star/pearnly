@@ -29,6 +29,7 @@ _LATEST_PATH = LATEST_PATH
 # 「下载新版」（自动更新被 Windows 拦下时，update_block.py）：官网与网页「下载 CC 桌面版」同一个固定地址，始终是最新正式版
 DOWNLOAD_PAGE = DOWNLOAD_SITE + "/downloads/companion/CC-Setup.exe"
 PART = ".part"   # 还没下全的安装包
+REPLACE_TRIES = 10
 _FILES = threading.Lock()   # 下载与启动清理不同时动安装包文件夹
 
 
@@ -104,6 +105,18 @@ def _remove(path: Path) -> bool:
         return False
 
 
+def _put(part: Path, target: Path) -> None:
+    """下全的改成正式名字。刚写完的文件常被杀毒软件占着，隔一秒再试几次。"""
+    for left in range(REPLACE_TRIES, 0, -1):
+        try:
+            os.replace(part, target)
+            return
+        except PermissionError:
+            if left == 1:
+                raise
+            time.sleep(1)
+
+
 def download_installer(backend_url: str, rel_url: str, version: str = "", timeout: float = 180.0) -> str:
     """把新版安装包下到 ``UPDATE_DIR``，返回路径。那里只留待装的这一份：
 
@@ -120,9 +133,14 @@ def download_installer(backend_url: str, rel_url: str, version: str = "", timeou
             log.info("安装包 v%s 已在本机，不重下", version)
             _clear(folder, keep=target)
             return str(target)
+        if want is not None and _matches(part, want):   # 上次下全了、只差改名（被杀毒占着）
+            _put(part, target)
+            _clear(folder, keep=target)
+            return str(target)
         _clear(folder)
         url = (want[2] if want is not None else "") or rel_url
         full = url if url.startswith("http") else backend_url.rstrip("/") + url
+        whole = False
         try:
             digest, size = hashlib.sha256(), 0
             with c.stream("GET", full) as r:
@@ -134,9 +152,11 @@ def download_installer(backend_url: str, rel_url: str, version: str = "", timeou
                         size += len(chunk)
             if want is not None and (digest.hexdigest(), size) != want[:2]:
                 raise ValueError(f"installer does not match the release manifest ({size} bytes, expected {want[1]})")
-            os.replace(part, target)
+            whole = want is not None
+            _put(part, target)
         except BaseException:
-            _remove(part)
+            if not whole:   # 核过的整份留给下次改名，不重下
+                _remove(part)
             raise
     return str(target)
 
