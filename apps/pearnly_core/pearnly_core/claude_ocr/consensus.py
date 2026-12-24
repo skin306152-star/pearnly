@@ -20,6 +20,7 @@
 """
 import bisect
 import collections
+import datetime
 import re
 
 MIN_GROUP = 5
@@ -28,6 +29,23 @@ MAJORITY = 0.6
 
 def _digits(value):
     return re.sub(r"\D", "", str(value or ""))
+
+
+_STAMP = re.compile(r"(?=((?:20|25)\d{12}))")
+
+
+def stamp(number):
+    """单号里嵌着的「年月日时分秒」14 位（公历 20xx 或佛历 25xx）；没有回空。正常的税票号不会精确到秒，收银机的交易流水号才会。
+    「日期 + 6 位流水」（``RC20261031000123``）的流水多半以 00 开头，看着像零点几分：零点的不算。"""
+    for text in _STAMP.findall(re.sub(r"\s", "", str(number or ""))):
+        year = int(text[:4]) - (543 if text.startswith("25") else 0)
+        try:
+            moment = datetime.datetime(year, *(int(text[at:at + 2]) for at in range(4, 14, 2)))
+        except ValueError:
+            continue
+        if moment.hour:
+            return text
+    return ""
 
 
 def shape(number):
@@ -69,7 +87,9 @@ def norms(documents):
         if len(docs) < MIN_GROUP:
             continue
         buyers = collections.Counter(_digits(d.get("buyer_tax")) for d in docs if _digits(d.get("buyer_tax")))
-        shapes = collections.Counter(shape(d.get("invoice_number")) for d in docs if d.get("invoice_number"))
+        # 像交易流水号的（:func:`stamp`）不当共性：一叠票多数读成流水号时，读对的那几张才不会被当成偏离、改回去
+        shapes = collections.Counter(shape(d.get("invoice_number")) for d in docs
+                                     if d.get("invoice_number") and not stamp(d.get("invoice_number")))
         buyer, buyer_n = buyers.most_common(1)[0] if buyers else (None, 0)
         form, form_n = shapes.most_common(1)[0] if shapes else (None, 0)
         form = form if form_n >= MAJORITY * len(docs) else None
@@ -166,8 +186,10 @@ def hint(rules, documents, page):
 
 
 def accept(old, new, rules):
-    """重读结果能不能替换这一页原来的票：张数相同、合计（数字）相同、没有偏离。"""
+    """重读结果能不能替换这一页原来的票：张数相同、合计（数字）相同、没有偏离，也没有多出像交易流水号的单号。"""
     if not new or len(new) != len(old):
+        return False
+    if sum(bool(stamp(d.get("invoice_number"))) for d in new) > sum(bool(stamp(d.get("invoice_number"))) for d in old):
         return False
     if sorted(_digits(d.get("total")) for d in new) != sorted(_digits(d.get("total")) for d in old):
         return False
