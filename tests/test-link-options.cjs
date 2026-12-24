@@ -335,6 +335,7 @@ function fakeLinkButton() {
   assert.equal(untitled.merge_duplicates([{value: 'SRL-1', description: 'SRL-1, X'}])[0].description, 'SRL-1, X');
   assert.equal(department_box.input_matches_item('dep-2415', {value: 'DEP-241566', label: 'สาขา', description: '0009'}), true);
   assert.equal(department_box.input_matches_item('', {value: 'DEP-241566', label: 'สาขา', description: '0009'}), false);
+  assert.equal(department_box.input_matches_item('DEP-2415', {value: 'DEP-241566', label: 'สาขา', description: '0009'}), true);
 
   // 15) 「筛选条件」那行：关联档写名称不写记录号；调用方的条件原样不动；别的条件、别的比较符照旧
   const given = {company: 'CO-00552', is_active: 1, warehouse: ['in', ['WH-1', 'WH-2']], status: 'A'};
@@ -342,6 +343,11 @@ function fakeLinkButton() {
     ['ERP Department', 'company', '=', 'ร้านหนึ่ง'], ['ERP Department', 'is_active', '=', 1],
     ['ERP Department', 'warehouse', 'in', ['คลังหนึ่ง', 'คลังสอง']], ['ERP Department', 'status', '=', 'A']]);
   assert.equal(given.company, 'CO-00552');
+  // 名称取不到时照旧写记录号，下拉不跟着出错；空值不去取
+  const broken = boot();
+  broken.frappe.utils.fetch_link_title = async () => { throw new Error('403'); };
+  assert.deepEqual(plain(await new broken.ControlLink({options: 'ERP Department'}).get_filter_description({warehouse: 'WH-9', company: ''})),
+    [['ERP Department', 'warehouse', '=', 'WH-9'], ['ERP Department', 'company', '=', '']]);
   assert.deepEqual(plain(await new ids.ControlLink({options: 'ERP Product'}).get_filter_description([['company', '=', 'CO-00552'],
     ['warehouse', 'is', 'not set']])), [['ERP Product', 'company', '=', 'ร้านหนึ่ง'], ['ERP Product', 'warehouse', 'is', 'not set']]);
 
