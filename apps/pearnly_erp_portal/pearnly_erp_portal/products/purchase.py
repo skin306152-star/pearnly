@@ -32,9 +32,10 @@ def resolve(line, *, create=True, currency_rate=1, company=None, created=None):
         if found > 1:
             frappe.throw(_("Please select an Item"))
     if not name and fresh:
-        from pearnly_erp_portal.masters.selection import made_since
+        from pearnly_erp_portal.masters.selection import made_since, same_new_item
 
-        name = made_since(line["description"], company, fresh if isinstance(fresh, str) else "", line.get("barcode"), created or ())
+        name = same_new_item(made_since(company, fresh if isinstance(fresh, str) else "", created or ()), line["description"],
+                             line.get("barcode"), line.get("unit"))
     if not name and (create or fresh):
         product_name = contracts.require_name(line["description"])
         # 编码一律由本系统续号发（用户 2026-09-26：采购与销售同一条规则）。票面上印的是供应商

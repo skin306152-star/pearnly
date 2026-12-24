@@ -153,31 +153,44 @@ def match_product(description, company=None):
 MADE_WITH = {"purchase": "Purchase Document", "sales": "ERP Sales Document"}  # 物料来由「随单新建」→ 哪种单
 
 
-def made_since(description, company, since="", barcode="", mine=()):
-    """人答了「新建」的这一行，此刻是不是已经有别的票替它建好了（D-106，12-25：同一批两张票同一个新品名，各建了一件）→ 那件物料，没有回 None。
-    只认人答的时候看不到的：``mine`` 是这张单前面几行刚建的；其余是 ``since``（这张票收进来的时刻）之后、本公司别的采购 / 销售单随单建的。
-    收票以前就有的同名件不认——人看得到还选新建，就是要另建。条码相同，或名称相同（不分大小写、空格）而条码没有不同，才算同一件；
-    几件都像取最早那件。"""
-    wanted, barcode = _plain(description), str(barcode or "").strip()
-    fields = ["name", "product_name", "barcode", master_access.OWNER, "origin", "origin_doctype", "origin_name"]
+def made_since(company, since="", mine=()) -> list:
+    """「新建」要先看的那几件（D-106，12-25：同一批两张票同一个新品名，各建了一件）：``mine`` 是这张单前面几行刚建的；其余是 ``since``（这张票
+    收进来的时刻）之后、本公司别的采购 / 销售单随单建的，早的在前。收票以前就有的同名件不在里面：照人选的另建。
+    还没挂码的本地件各家公司都看得到，只认本公司的单建的：别家的单建的接着用就成了几家共用，挂不上码，同步又会多一件（D-71）。"""
+    fields = ["name", "product_name", "barcode", "unit", "base_unit", master_access.OWNER, "origin", "origin_doctype", "origin_name"]
     rows = frappe.get_all("ERP Product", filters={"name": ["in", list(mine)], "is_active": 1}, fields=fields,
                           order_by="creation asc", limit_page_length=len(mine)) if mine else []
-    if since:
-        rows += frappe.get_all("ERP Product", filters={"creation": [">=", since], "origin": ["in", list(MADE_WITH)], "is_active": 1},  # bounded: 收票到提交之间随单新建的
-                               fields=fields, order_by="creation asc", limit_page_length=0)
+    out = [{**row, "mine": True} for row in rows]
+    if not since:
+        return out
+    found = frappe.get_all("ERP Product", filters={"creation": [">=", since], "origin": ["in", list(MADE_WITH)], "is_active": 1},  # bounded: 收票到提交之间随单新建的
+                           fields=fields, order_by="creation asc", limit_page_length=0)
+    ours = {}
+    for origin, doctype in MADE_WITH.items():
+        names = list({row["origin_name"] for row in found if row.get("origin") == origin and row.get("origin_doctype") == doctype and row.get("origin_name")})
+        ours[doctype] = set(frappe.get_all(doctype, filters={"name": ["in", names], "company": company or ["is", "not set"]},  # loop-query: 采购、销售各一次
+                                           pluck="name", limit_page_length=len(names))) if names else set()
+    for row in found:
+        owner = row.get(master_access.OWNER)
+        if row["name"] not in mine and (owner == company if owner else row.get("origin_name") in ours.get(row.get("origin_doctype"), ())):
+            out.append(row)
+    return out
+
+
+def same_new_item(rows, description, barcode="", unit="") -> str | None:
+    """:func:`made_since` 里和这一行是同一件的 → 物料名。条码相同，或名称相同（不分大小写、空格；差一个点、横线就是两件）而条码没有不同。
+    这张单自己前面几行刚建的（``mine``）还要单位说得通：单位不同没有地方问，照旧各建一件。"""
+    from pearnly_erp_portal.products import ticket_units
+
+    wanted, barcode, unit = _plain(description), str(barcode or "").strip(), str(unit or "").strip()
     for row in rows:
         code = str(row.get("barcode") or "").strip()
-        same = code == barcode if code and barcode else bool(wanted) and _plain(row.get("product_name")) == wanted
-        if not same:
+        if not (code == barcode if code and barcode else bool(wanted) and _plain(row.get("product_name")) == wanted):
             continue
-        owner = row.get(master_access.OWNER)
-        if row["name"] in mine or (company and owner == company):
-            return row["name"]
-        # 还没挂码的本地件各家公司都看得到：只认本公司的单建的，别家公司的单建的不接着用（几家共用的挂不上码，同步又会多一件）
-        kind = MADE_WITH.get(row.get("origin"))
-        if not owner and kind and row.get("origin_doctype") == kind \
-                and (frappe.db.get_value(kind, row.get("origin_name"), "company") or "") == (company or ""):  # loop-query: 只有同名的那一两件
-            return row["name"]
+        units = [str(row.get(key) or "").strip() for key in ("unit", "base_unit") if row.get(key)]
+        if row.get("mine") and unit and units and unit not in units and not ticket_units.spelled(units, unit):
+            continue
+        return row["name"]
     return None
 
 

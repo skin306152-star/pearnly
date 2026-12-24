@@ -29,9 +29,9 @@ class Row(dict):
 RECEIVED, BEFORE, AFTER = "2026-12-25 00:10:00", "2026-12-25 00:05:00", "2026-12-25 00:12:00"
 
 
-def item(name="PRD-1", title="Flow Paint", creation=AFTER, company=None, document="PUR-1", origin="purchase", barcode=None):
+def item(name="PRD-1", title="Flow Paint", creation=AFTER, company=None, document="PUR-1", origin="purchase", barcode=None, unit="กล่อง"):
     kind = "Purchase Document" if origin == "purchase" else "ERP Sales Document"
-    return Row(name=name, product_name=title, creation=creation, express_company=company, barcode=barcode, origin=origin,
+    return Row(name=name, product_name=title, creation=creation, express_company=company, barcode=barcode, origin=origin, unit=unit, base_unit=unit,
                         origin_doctype=kind, origin_name=document, is_active=1)
 
 
@@ -40,19 +40,19 @@ class Base(unittest.TestCase):
         self.items, self.companies = [], {"PUR-1": "CO-1", "PUR-9": "CO-9", "SAL-1": "CO-1"}
 
         def get_all(doctype, filters=None, **kw):
-            self.assertEqual(doctype, "ERP Product")
+            if doctype != "ERP Product":   # 这几张单里哪些是这家公司的
+                return [name for name in filters["name"][1] if self.companies.get(name) == filters["company"]]
             if "name" in filters:
                 return [row for row in self.items if row.name in filters["name"][1]]
             return sorted((row for row in self.items if row.creation >= filters["creation"][1] and row.origin in filters["origin"][1]),
                           key=lambda row: row.creation)
 
         self.enterContext(mock.patch.object(frappe, "get_all", get_all))
-        self.enterContext(mock.patch.object(frappe.db, "get_value", lambda doctype, name, *a, **kw: self.companies.get(name)))
 
 
 class MadeSince(Base):
     def found(self, title="Flow Paint", **kw):
-        return selection.made_since(title, "CO-1", kw.pop("since", RECEIVED), **kw)
+        return selection.same_new_item(selection.made_since("CO-1", kw.pop("since", RECEIVED), kw.pop("mine", ())), title, **kw)
 
     def test_the_item_another_document_of_the_batch_just_made_is_used(self):
         self.items = [item()]
@@ -98,7 +98,7 @@ class Resolve(Base):
 
         def get_doc(value, name=None, **kw):
             if isinstance(value, dict):
-                row = item(name=f"PRD-{len(self.items) + 1}", title=value["product_name"], document=None, origin=value["origin"])
+                row = item(name=f"PRD-{len(self.items) + 1}", title=value["product_name"], document=None, origin=value["origin"], unit=value["unit"])
                 self.made.append(row.name)
                 self.items.append(row)
                 return type("Doc", (), {"name": row.name, "insert": lambda self, **k: None})()
@@ -124,6 +124,13 @@ class Resolve(Base):
                 second = module.resolve(self.line(), company="CO-1", created=[])
                 self.assertEqual({row["product"] for row in (*first, second)}, {"PRD-1"})
                 self.assertEqual((self.made, created), (["PRD-1"], ["PRD-1"]))
+
+    def test_two_lines_of_one_document_in_different_units_stay_two_items(self):
+        # 单位说不通、提交时又没有地方问：照旧各建一件，不让整张票交不上
+        created = []
+        first = purchase.resolve(self.line(), company="CO-1", created=created)
+        second = purchase.resolve({**self.line(), "unit": "แพ็ค"}, company="CO-1", created=created)
+        self.assertEqual((first["product"], second["product"]), ("PRD-1", "PRD-2"))
 
     def test_a_same_name_item_from_before_still_gets_a_new_one(self):
         self.items = [item(creation=BEFORE)]

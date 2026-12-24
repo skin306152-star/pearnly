@@ -155,20 +155,23 @@ def received(doc) -> str:
     return str(getattr(doc, "creation", None) or "")
 
 
-def settle_new(doc, value) -> bool:
-    """答了「新建」还没提交的行：这期间同一批别的票已经建出那一件 → 改成对到它（D-106）。先对上，单位和那件不一样才问得出来。"""
+def settle_new(doc, value) -> list:
+    """答了「新建」还没提交的行：收票以后本公司别的票已经建出那一件 → 改成对到它（D-106）。先对上，单位和那件不一样才问得出来、答过的单位
+    才套得上。拼单据（`intake.build_payload`）与写入前重判都经这里。只改 ``value``，回改了哪几行。"""
     rows = [index for index, row in enumerate(value["lines"]) if row and row.get("new") and not row.get("product")]
-    if not rows:
-        return False
-    from pearnly_erp_portal.masters.selection import made_since
+    since = received(doc)
+    if not rows or not since:
+        return []
+    from pearnly_erp_portal.masters.selection import made_since, same_new_item
 
-    lines, changed = _result(doc).get("lines") or [], False
-    for index in rows:
+    made, changed = made_since(doc.company, since), []
+    lines = _result(doc).get("lines") or [] if made else []
+    for index in rows if made else ():
         line = lines[index] if index < len(lines) and isinstance(lines[index], dict) else {}
-        found = made_since(line.get("description"), doc.company, received(doc), line.get("barcode"))  # loop-query: 一张票的几行新建
+        found = same_new_item(made, line.get("description"), line.get("barcode"))
         if found:
             value["lines"][index] = {**value["lines"][index], "product": found, "new": False}
-            changed = True
+            changed.append(index)
     return changed
 
 
@@ -184,8 +187,9 @@ def refresh(doc) -> str:
     from pearnly_erp_portal.express import book_match
 
     value = choices_of(doc)
-    if value and settle_new(doc, value):
-        _write_back(doc, value)
+    settled = settle_new(doc, value) if value else []
+    if settled:
+        _write_back(doc, value, settled)
     if not value or not _open(value):
         return ""
     if book_match.mrerp_waiting(doc.company):
@@ -205,13 +209,13 @@ def refresh(doc) -> str:
     return ""
 
 
-def _write_back(doc, value) -> None:
+def _write_back(doc, value, settled=()) -> None:
     from pearnly_core.write_precheck import peek
 
     if peek.active():
         doc.line_choices = json.dumps(value, ensure_ascii=False)  # CC 引导卡「只看」那一次：只在内存里认上，不写、不锁这一行
     else:
-        _store(doc.name, value)  # 加锁重读、只改仍没人定的行（人刚在卡上定的不盖）
+        _store(doc.name, value, settled)  # 加锁重读、只改仍没人定的行（人刚在卡上定的不盖）
         doc.line_choices = _stored(doc.name)
 
 
@@ -239,8 +243,8 @@ def _stored(name):
     return frappe.db.get_value("ERP LINE Intake", name, "line_choices")
 
 
-def _store(name, value):
-    """写回认出的行：加锁重读、只改仍然没人定的那几行（卡上别的答案可能刚提交，MariaDB 关了快照隔离，同 `apply_intake_answers`）。"""
+def _store(name, value, settled=()):
+    """写回认出的行：加锁重读、只改仍然没人定的那几行，和 ``settled``（:func:`settle_new` 改的）里仍然答着「新建」的（卡上别的答案可能刚提交，MariaDB 关了快照隔离，同 `apply_intake_answers`）。"""
     try:
         current = json.loads(frappe.db.get_value("ERP LINE Intake", name, "line_choices", for_update=True) or "null")
     except ValueError:
@@ -250,8 +254,8 @@ def _store(name, value):
     else:
         for index, row in enumerate(value["lines"]):
             mine = current["lines"][index] if index < len(current["lines"]) else None
-            # 还没人定的；或答了「新建」、同一批别的票已经替它建出来的（:func:`settle_new`）
-            still = mine and not mine.get("product") and (not mine.get("decided") or (mine.get("new") and row and row.get("product")))
+            # 按主档自动认出的（:func:`_rematch`）不盖人刚答的「新建」
+            still = mine and not mine.get("product") and (mine.get("new") if index in settled else not mine.get("decided"))
             if row and row.get("decided") and still:
                 current["lines"][index] = row
         if value.get("warehouse") and not current.get("warehouse"):

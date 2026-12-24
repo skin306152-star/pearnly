@@ -28,6 +28,7 @@ FACE = {"doc_no": "doc_no", "party_name": "supplier_name", "party_tax": "supplie
         "date": "doc_date"}
 PARTY_KEYS = ("supplier_name", "supplier_tax_id", "supplier_branch_no")
 LINE_COLUMNS = ("description", "qty", "unit_price")
+ADDED = "added_here"  # 修改时加的那几行：拼载荷时用完即去（`integrations.intake.build_payload`）
 SRC = "src"          # 明细这一行来自原单第几行（加的行没有）
 RECOGNIZED = "recognized"   # 原单带识别标记（写账前核票面合计）
 HEAD_OFFICE = "00000"
@@ -124,7 +125,7 @@ def payload(name, result, chosen, since="") -> dict:
                     line[column] = row.get(column)
             lines.append(line)
             continue
-        line = {column: row.get(column) for column in LINE_COLUMNS}
+        line = {**{column: row.get(column) for column in LINE_COLUMNS}, ADDED: 1}
         choice = choices[index] if index < len(choices) else None
         if choice:
             line["item_type"] = choice.get("item_type") or "goods"
@@ -146,4 +147,4 @@ def payload(name, result, chosen, since="") -> dict:
     return out
 
 
-__all__ = ["FIXED_TOTALS", "HEAD_KEYS", "SRC", "face", "form_payload", "payload"]
+__all__ = ["ADDED", "FIXED_TOTALS", "HEAD_KEYS", "SRC", "face", "form_payload", "payload"]

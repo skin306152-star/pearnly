@@ -107,9 +107,21 @@ for direction in ("purchase", "sales"):
     title = f"Flow twice {{direction}} {{tag}}"
     submit(receive(direction, [(title, 2, "กล่อง"), (title, 3, "กล่อง")]))
     row["two_lines"] = made_of(title)
+    # 一张票里两行同名、单位不同：没有地方问，照旧各建一件，票交得上
+    title = f"Flow mixed {{direction}} {{tag}}"
+    row["two_units"] = [isinstance(tried(lambda: submit(receive(direction, [(title, 2, "กล่อง"), (title, 5, "แพ็ค")]))), str), made_of(title)]
+    # 第二张从编辑页交（页面上「新建」只剩一个勾）
+    title = f"Flow edit {{direction}} {{tag}}"
+    first, second = receive(direction, [(title, 2, "กล่อง")], "line"), receive(direction, [(title, 3, "กล่อง")], "line")
+    form = intake.build_payload(frappe.get_doc(intake.DOCTYPE, second))
+    form["lines"] = [{{**line, "new_item": 1}} for line in form["lines"]]
+    submit(first)
+    documents.append([DOCTYPES[direction], intake.submit(second, form)["name"]])
+    frappe.db.commit()
+    row["edit"] = made_of(title)
     # 单位不同：第二张不硬记，引导卡标「要选」、代录停在要人选；重判后只问单位，答完记到同一件上
     title = f"Flow unit {{direction}} {{tag}}"
-    first, second = receive(direction, [(title, 2, "กล่อง")]), receive(direction, [(title, 5, "แพ็ค")])
+    first, second, third = (receive(direction, [(title, qty, unit)]) for qty, unit in ((2, "กล่อง"), (5, "แพ็ค"), (1, "แพ็ค")))
     ids, ctx = ["I:" + first, "I:" + second], {{"company": company, "session": ""}}
     done = guide_documents.confirm(ctx, ids, "guide:flow:1")["docs"]
     frappe.db.commit()
@@ -126,6 +138,11 @@ for direction in ("purchase", "sales"):
         operator.apply_intake_answers(company, second, [{{"kind": "unit", "subject": asked[0]["subject"], "value": "กล่อง"}}])
         frappe.db.commit()
         submit(second)
+    # 第三张也写那个单位：答过的直接套上，不再问、不报错
+    handed = operator._submit_intake(company, "I:" + third, [])
+    row["unit_third"] = handed if isinstance(handed, dict) else "submitted"
+    if not isinstance(handed, dict):
+        documents.append([handed[0], handed[1]])
     row["unit"] = made_of(title)
     # 收票以前就有同名的一件：人看得到还选新建，照旧另建
     title = f"Flow before {{direction}} {{tag}}"
@@ -177,11 +194,17 @@ def verify(lab, manifest, params, camera_code=None):
         for key, label in (("cc", "CC 引导"), ("line", "LINE 保存"), ("two_lines", "一张票里两行")):
             found = row.get(key) or []
             out.append({"case": f"{where} {label}：同一个新品名都答新建，只建一件、数量 5", "seen": found, "ok": len(found) == 1 and found[0][1] == 5})
+        mixed = row.get("two_units") or [False, []]
         out += [
-            {"case": f"{where} 第二张单位不同：不硬记，引导卡标要选、代录停在要人选，只问单位；答完还是那一件、数量 7",
-             "seen": [row.get(key) for key in ("unit_held", "unit_operator", "unit_asked", "unit")],
+            {"case": f"{where} 第二张从编辑页交（页面上只剩一个勾）：还是一件、数量 5", "seen": row.get("edit"),
+             "ok": len(row.get("edit") or []) == 1 and row["edit"][0][1] == 5},
+            {"case": f"{where} 一张票里两行同名、单位不同：照旧各建一件，票交得上", "seen": mixed,
+             "ok": mixed[0] is True and [found[1] for found in mixed[1]] == [2, 5]},
+            {"case": f"{where} 第二张单位不同：不硬记，引导卡标要选、代录停在要人选，只问单位；答完还是那一件，第三张照答过的不再问，共 8",
+             "seen": [row.get(key) for key in ("unit_held", "unit_operator", "unit_asked", "unit_third", "unit")],
              "ok": row.get("unit_held") == ["held", "unit_undecided", [False, True]] and row.get("unit_operator") == "choice_needed:unit"
-             and row.get("unit_asked") == ["unit"] and len(row.get("unit") or []) == 1 and row["unit"][0][1] == 7},
+             and row.get("unit_asked") == ["unit"] and row.get("unit_third") == "submitted" and len(row.get("unit") or []) == 1
+             and row["unit"][0][1] == 8},
             {"case": f"{where} 收票以前就有的同名件：人选新建照旧另建", "seen": row.get("before"), "ok": row.get("before") == 2},
             {"case": f"{where} 第一张写进账本挂了码再交第二张：还是那一件、数量 5", "seen": row.get("linked"),
              "ok": len(row.get("linked") or []) == 2 and row["linked"][0] is True and row["linked"][1][1] == 5},

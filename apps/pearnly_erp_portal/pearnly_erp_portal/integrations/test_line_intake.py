@@ -1011,27 +1011,52 @@ class ChosenPayload(Base):
         self.assertNotIn("update_stock", payload)
         self.assertNotIn("auto_create_product", payload)
 
+    def made(self, *rows):
+        """收票以后别的票随单建出的物料（`selection.made_since`）。"""
+        self.enterContext(patch("pearnly_erp_portal.masters.selection.made_since",
+                                side_effect=lambda company, since, mine=(): list(rows) if since == "2026-12-25 00:10:00" else []))
+
     def test_new_goes_in_with_the_time_the_ticket_came_in(self):
-        """D-106：人答「新建」之后、同一批别的票已经建出的同一件接着用，按这张票收进来的时刻认（`selection.made_since`）。"""
+        """D-106：人答「新建」之后、同一批别的票已经建出的同一件接着用，按这张票收进来的时刻认。"""
+        self.made()
         for direction in ("purchase", "sales"):
             doc = self.chosen(direction)
             doc.creation = "2026-12-25 00:10:00"
             self.assertEqual([row.get("new_item") for row in intake.build_payload(doc)["lines"]], [None, None, "2026-12-25 00:10:00"])
 
+    def test_the_payload_itself_uses_the_item_the_batch_made(self):
+        self.made({"name": "P-BOX", "product_name": "new  BOX", "unit": "box"})
+        for direction in ("purchase", "sales"):
+            doc = self.chosen(direction)
+            doc.creation = "2026-12-25 00:10:00"
+            line = intake.build_payload(doc)["lines"][2]
+            self.assertEqual((line.get("product"), line.get("new_item")), ("P-BOX", None))
+
     def test_the_answer_new_becomes_the_item_another_ticket_of_the_batch_made(self):
         from pearnly_erp_portal.integrations import line_items
 
+        self.made({"name": "P-BOX", "product_name": "New box", "unit": "box"})
         doc, stored = self.chosen(), {}
         doc.creation = "2026-12-25 00:10:00"
         before = json.loads(doc.line_choices)
-        with patch("pearnly_erp_portal.masters.selection.made_since",
-                   side_effect=lambda title, company, since, barcode=None: "P-BOX" if title == "New box" and since == doc.creation else None), \
-                patch.object(line_items, "_store", lambda name, value: stored.update(value)), \
+        with patch.object(line_items, "_store", lambda name, value, settled=(): stored.update(value, settled=list(settled))), \
                 patch.object(line_items, "_stored", lambda name: json.dumps(stored)):
             self.assertEqual(line_items.refresh(doc), "")
         after = json.loads(doc.line_choices)
         self.assertEqual((after["lines"][2]["product"], after["lines"][2]["new"], after["lines"][2]["decided"]), ("P-BOX", False, True))
-        self.assertEqual(after["lines"][:2], before["lines"][:2])
+        self.assertEqual((after["lines"][:2], stored["settled"]), (before["lines"][:2], [2]))
+
+    def test_an_item_matched_in_the_background_never_replaces_new_just_answered(self):
+        from pearnly_erp_portal.integrations import line_items
+
+        answered = {"lines": [{"item_type": "goods", "product": None, "new": True, "decided": True}], "warehouse": None}
+        found = {"lines": [{"item_type": "goods", "product": "P-OLD", "new": False, "decided": True}], "warehouse": None}
+        for settled, wanted in (((), None), ((0,), "P-OLD")):
+            saved = {}
+            with patch.object(frappe.db, "get_value", return_value=json.dumps(answered)), \
+                    patch.object(line_items, "_save_choices", lambda name, value: saved.update(value)):
+                line_items._store("LI-1", found, settled)
+            self.assertEqual(saved["lines"][0]["product"], wanted)
 
     def test_sales_lines_carry_each_choice(self):
         payload = intake.build_payload(self.chosen("sales"))

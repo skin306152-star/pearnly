@@ -27,9 +27,10 @@ def resolve(line, *, create=True, company=None, created=None):
         if found > 1:
             frappe.throw(_("Please select an Item"))
     if not name and fresh:
-        from pearnly_erp_portal.masters.selection import made_since
+        from pearnly_erp_portal.masters.selection import made_since, same_new_item
 
-        name = made_since(line["description"], company, fresh if isinstance(fresh, str) else "", line.get("barcode"), created or ())
+        name = same_new_item(made_since(company, fresh if isinstance(fresh, str) else "", created or ()), line["description"],
+                             line.get("barcode"), line.get("unit"))
     if not name and (create or fresh):
         item = frappe.get_doc({"doctype": "ERP Product",
             "product_name": contracts.require_name(line["description"]),

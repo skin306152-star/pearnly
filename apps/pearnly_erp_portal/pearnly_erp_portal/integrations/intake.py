@@ -533,11 +533,19 @@ def _build_payload(doc, result) -> dict:
         # CC 里「修改」采购单（作废重开）：原单的网页表单等价载荷，只覆盖复核卡上改过的格（`purchasing.amendment`）
         from pearnly_erp_portal.purchasing import amendment
 
-        return {**amendment.payload(doc.amends, result, line_items.choices_of(doc), line_items.received(doc)), "company": doc.company}
+        chosen = line_items.choices_of(doc)
+        if chosen:
+            line_items.settle_new(doc, chosen)
+        payload = amendment.payload(doc.amends, result, chosen, line_items.received(doc))
+        # 加的行：票面单位同新录入的票一样照答过的换（原单带来的行不动）
+        payload["lines"] = [_ticket_units([row], doc.company)[0] if row.pop(amendment.ADDED, None) else row for row in payload["lines"]]
+        return {**payload, "company": doc.company}
     # 识别出口已规整成纯数字（`purchasing.recognition.tidy_numbers`、`sales.contracts.map_recognised`）；规整之前存下的记录
     # 在这里再过一次（主会话 11-19：「1,234.50」入账报值无效、「฿100」静默变 0）
     result = _tidy_numbers(doc.direction, result)
     chosen = line_items.choices_of(doc)  # 每行的选择（改版前识别的票没有：照旧按整批 `item_kind`）
+    if chosen:
+        line_items.settle_new(doc, chosen)
     goods = doc.item_kind == "goods"
     # CC 里手工新建的票没有文件（:func:`receive_blank`）：不带附件、不带识别标记（同网页手工录入）
     attachments = [{"file": _file_name(doc), "kind": "bill"}] if _file_name(doc) else []
@@ -760,6 +768,9 @@ def open_for_edit(name) -> dict:
 
     if file and registered.NAME.fullmatch(file.file_name or ""):
         file.file_name = registered.filename(file.name)  # 原件在原件层：给页面原文件名
+    for row in form.get("lines") or []:
+        if row.get("new_item"):
+            row["new_item"] = 1  # 页面上是勾选格，存不了时刻；提交时由 :func:`submit` 按这张收单补回
     form["attachments"] = [{"file": file.name, "file_name": file.file_name, "file_url": file.file_url,
                             "kind": "bill", "intake": True}] if file else []
     for name in _web_files(doc):  # 网页多票另建的：同一批上传的其余原件一并挂上（:func:`keep_web`）
@@ -811,6 +822,10 @@ def submit(name, payload, pick_party=False) -> dict:
         frappe.throw(_("This document is no longer available"), frappe.DoesNotExistError)
     payload = dict(payload or {})
     payload["company"] = doc.company
+    if any(isinstance(row, dict) and row.get("new_item") for row in payload.get("lines") or []):
+        # 「新建」带上这张票收进来的时刻（`selection.made_since`）：从编辑页回来的只剩一个勾
+        payload["lines"] = [{**row, "new_item": line_items.received(doc) or 1} if isinstance(row, dict) and row.get("new_item") else row
+                            for row in payload["lines"]]
     # 网页多票另建的照网页上传识别记「识别」（同网页新建，`contracts.SOURCE_OCR`）；LINE / CC 来的照旧记 line
     payload["source"] = "ocr" if doc.get("source") == SOURCE_WEB else "line"
     # 识别标记按这张卡的识别结果补上（页面不带）；票面合计用页面上的（人可以改）
