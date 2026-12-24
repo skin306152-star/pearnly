@@ -929,6 +929,16 @@ class FakeExpress:
             if self.readable != "win32" or self.hung():  # 无响应：读字超时、回空
                 f = dict(f, text="")
             return {"fg": {"title": self.title(), "exe": "ExpressI.exe"}, "windows": self.windows(), "focus": f}
+        if op == "field_click":
+            hit = next((n for n, f in enumerate(self.footer()) if f["hwnd"] == a["hwnd"]), None)
+            if hit is None or self.dialogs or not self.editing:
+                raise Refused("no such field, or it is grey")
+            if not self.inject.get("click_ignored"):
+                self._set_focus(("foot", hit))
+            return {"clicked": a["hwnd"]}
+        if op == "grid_click" and self.focus and self.focus[0] == "foot" and self.foot_key() == "disc" and self.inject.get("disc_sticks"):
+            self.inject["disc_sticks"] -= 1   # 12-24 真机赊销：填完单头折扣直接点明细，光标没离开折扣格
+            return {"xy": [210, 471]}
         if op == "grid_click":
             if self.editing and not self.dialogs:
                 if not self.grid:
