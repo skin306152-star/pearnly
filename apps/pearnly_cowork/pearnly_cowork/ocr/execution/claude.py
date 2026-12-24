@@ -38,6 +38,12 @@ def _subtotal(doc):
     return _s(doc.get("subtotal"))
 
 
+def _price_mode(doc):
+    """票面价含税 / 不含税；有不是 7% 的行（零税率、免税）的留空：含税总额里不全是 7% 的，不能整张反推税额。"""
+    rates = [_s(line.get("vat_rate")).strip().rstrip("%").strip() for line in doc.get("lines") or []]
+    return "" if any(rate and _money(rate) != 7 for rate in rates) else _s(doc.get("price_mode"))
+
+
 def invoice(item):
     """标准结果里的一张票（``recognition_job.outcome.Document``，票面规则已经用过）→ Cowork 的发票字段，这里只改名与格式。"""
     kind, doc, paid = item.kind, item.doc, item.paid
@@ -45,7 +51,7 @@ def invoice(item):
     return {
         "document_type": item.document_type, "is_not_invoice": item.entry != standard.ENTER and kind not in POLICY_KINDS,
         "is_copy_or_duplicate": item.copy, "document_flag": "withholding_certificate" if kind == "withholding_certificate" else "",
-        "doc_kind": _s(kind), "price_mode": _s(doc.get("price_mode")),
+        "doc_kind": _s(kind), "price_mode": _price_mode(doc),
         "marked_cancelled": item.cancelled,
         "invoice_number": doc.get("invoice_number"), "date": doc.get("date"), "date_raw": _s(doc.get("date_raw")),
         "seller_name": _s(doc.get("seller_name")), "seller_tax": _s(doc.get("seller_tax")), "seller_addr": _s(doc.get("seller_address")),

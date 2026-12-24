@@ -34,7 +34,7 @@ from pearnly_cowork.ocr.policy import invoice_policy
 from pearnly_cowork.ocr.providers.client import ProviderError
 from pearnly_cowork.ocr.providers.core import build_client
 from pearnly_cowork.ocr.remote import contract, forward
-from pearnly_cowork.ocr.results import prepare_history_batch
+from pearnly_cowork.ocr.results import CLAUDE_ENGINES, prepare_history_batch
 from pearnly_cowork.ocr.schema import PipelineResult
 from pearnly_cowork.ocr.table_inputs import extract_table
 from pearnly_cowork.ocr.table_engine import run_table, validate_document
@@ -284,7 +284,8 @@ def _persist(doc):
             payment_preset=_payment_preset(doc),
             reference_kind=doc.get("reference_kind") or "physical_page",
             document_policy=policy,
-            own_tax=_own_company(doc)[0])
+            # 只有 Claude 读的带「写明含税」，要认是不是本公司开的票；别的路线用不到，不多查
+            own_tax=_own_company(doc)[0] if result.engine in CLAUDE_ENGINES else "")
     previews = (getattr(doc, "flags", None) or {}).get("cowork_previews")
     # Read after provider/result commits. This transaction contains every history,
     # its sealed source binding, and the receipt that makes billing eligible.
