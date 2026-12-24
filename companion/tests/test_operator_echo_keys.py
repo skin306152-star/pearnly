@@ -249,6 +249,45 @@ def test_our_own_line_cells_do_not_use_up_what_the_person_pressed():
     assert rig.eaten() == []
 
 
+def test_a_program_that_lets_go_of_ctrl_all_the_time_settles_nothing():
+    """有台电脑每 0.3 秒就有程序发一下「松左 Ctrl」：我们投着键时不销我们的账，人按过一会儿才来的也不销他的。"""
+    rig = Rig()
+    rig.echo.sending()
+    for _ in range(3):
+        rig.now += 0.3
+        rig.key(LCTRL, 0)
+    rig.now += 0.3
+    assert rig.eaten() == [(VK_TAB, 1), (VK_TAB, 0)]
+    rig = Rig()
+    rig.key(VK_ENTER, 1, program=False)
+    rig.now += 0.3
+    rig.key(LCTRL, 0)
+    rig.echo.sending()
+    assert rig.eaten() == []   # 他那一串来得慢，照样放行
+
+
+def test_an_enter_held_down_does_not_let_a_long_row_of_ours_through():
+    rig = Rig()
+    for _ in range(40):
+        rig.key(VK_ENTER, 1, program=False)
+        rig.now += 0.03
+    for _ in range(12):
+        rig.echo.sending()
+    assert sum(rig.eaten() == [] for _ in range(12)) == 8
+
+
+def test_a_ctrl_whose_release_was_never_seen_does_not_hide_the_persons_tabs():
+    """按着 Ctrl 切到安全桌面再回来，松开那一下钩子看不到：过一会儿他按的 Tab 照样算他的。"""
+    rig = Rig()
+    rig.key(LCTRL, 1, program=False)
+    rig.now += 11
+    rig.echo.sending()
+    rig.key(VK_TAB, 1, program=False)
+    rig.key(VK_TAB, 0, program=False)
+    rig.now += 0.02
+    assert not [vk for vk, _down in rig.eaten() if vk == VK_TAB]
+
+
 def test_the_ctrl_after_the_persons_run_is_not_counted_twice():
     rig = Rig()
     for _ in range(2):
@@ -343,3 +382,14 @@ def test_the_background_desk_announces_each_enter_and_when_express_is_done(monke
     calls.clear()
     desk._press(0x2E)
     assert "sending" not in calls
+
+
+def test_reading_the_state_without_waiting_does_not_keep_the_door_open(monkeypatch):
+    """``wait 0`` 只读一下状态、没问过 Express 忙不忙：不能当成「没回应」又等 30 秒。"""
+    from companion.express_operator import bg_desk
+    desk = bg_desk.BackgroundDesk.__new__(bg_desk.BackgroundDesk)
+    said = []
+    desk.echo = type("E", (), {"busy": lambda self: said.append("busy"), "settled": lambda self: said.append("settled")})()
+    desk._main_hwnd = lambda: 1
+    desk.settle(0)
+    assert said == []
