@@ -126,6 +126,23 @@ class DueDate(unittest.TestCase):
             sent = operator.for_operator(made.payload, batch)
             self.assertEqual((sent.get("due_date_be"), sent["payload_version"]), (want, 27 if want else 16))
 
+    def test_an_erp_document_gives_a_new_party_its_printed_credit_days(self):
+        from pearnly_erp_portal.express import contracts
+
+        for direction, block in (("purchase", "supplier"), ("sales", "customer")):
+            for days, due, paid, code, want in ((30, "2027-01-14", False, "", 30), (30, "2027-01-20", False, "", None), (0, "2027-01-14", False, "", None),
+                                                (30, "", False, "", None), (30, "2027-01-14", True, "", None), (30, "2027-01-14", False, "A001", None)):
+                body = contracts.document(
+                    ref="PI-1", direction=direction, doc_date="2026-12-15", number="IV-1", company={"tax_id": "0105548082417", "branch": ""},
+                    party={"code": code, "name": "บริษัท ทดสอบ จำกัด", "tax_id": "0105546015062", "branch": "00000"}, paid=paid, has_vat=True,
+                    total="107.00", vat="7.00", lines=[{"name": "ปูน", "qty": 1, "amount": 100, "stock": False}], due=due, term_days=days)
+                fields = contracts.pages(body)[0]["fields"]
+                build = build_express_payload if direction == "purchase" else build_express_sales_payload
+                made = build({"id": "h", "invoice_date": fields["date"], "invoice_no": "IV-1", "total_amount": "107.00", "direction": direction,
+                              "fields": fields}, config={**CONFIG, "choices": {"party": code} if code else {}}, today=TODAY)
+                self.assertTrue(made.ok, made)
+                self.assertEqual(made.payload[block].get("payterm"), want, (direction, days, due, paid, code))
+
     def test_a_due_date_typed_on_a_recognised_document_keeps_its_other_marks(self):
         from pearnly_erp_portal.purchasing import amendment
 

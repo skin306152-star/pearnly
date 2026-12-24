@@ -544,6 +544,24 @@ class Erp(unittest.TestCase):
         read = voucher(doc(due_date="2025-05-31", notes="เครดิต 30 วัน"))
         self.assertEqual(claude.to_raw(read, read["documents"][0], "purchase")["due_date"], "2026-05-31")
 
+    def test_the_printed_credit_days_reach_the_document_marks_and_change_nothing_else(self):
+        """12-24：ERP 收单不留付款方式与备注原文，只把说得准的账期天数留下来，写账新建对方档时带。"""
+        from pearnly_core.express_rules.push import credit_days
+        from pearnly_erp_portal.recognition import checks, claude
+
+        for extra, days in (({"notes": "เครดิต 30 วัน"}, 30), ({"payment_method": "Net 45"}, 45), ({"notes": "Net 50 kg"}, 0),
+                            ({"payment_method": "☐ เครดิต 30 วัน ☑ เครดิต 60 วัน"}, 60), ({"due_date": "2026-05-16"}, 0), ({}, 0)):
+            read = voucher(doc(**extra))
+            for side in ("purchase", "sales"):
+                raw = claude.to_raw(read, read["documents"][0], side)
+                self.assertEqual(raw.get(credit_days.KEY, 0), days, extra)
+                self.assertEqual(credit_days.marked(checks.marks(raw)["ocr_review"]), days, extra)
+                with patch.object(claude.credit_days, "printed", return_value=0):
+                    self.assertEqual({k: v for k, v in raw.items() if k != credit_days.KEY},
+                                     claude.to_raw(read, read["documents"][0], side), extra)
+        for broken in (None, "", "bad", "[]", '{"printed_credit_days":"30"}', '{"printed_credit_days":-1}', '{"printed_credit_days":1000}'):
+            self.assertEqual(credit_days.marked(broken), 0, broken)
+
     def test_purchase_and_sales_fields(self):
         from pearnly_erp_portal.recognition import claude
         read = voucher(doc())
