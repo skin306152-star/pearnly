@@ -237,10 +237,15 @@ assert.equal(nextPoll(asked, 200).kind, "none");
 const optionWait = { ...asking, card: { questions: [q("amounts", { wait: true })], decided: [], ready: false } } as any;
 assert.equal(nextPoll(optionWait, WAIT_TRIES - 1, 0, true).kind, "poll");
 assert.equal(nextPoll(optionWait, WAIT_TRIES).kind, "gave_up");
-// 取满次数后每 LATE_DELAY 再取一次（M14）；页面在后台不排（回来马上取），连着取不到的不再对着出错的接口取
-assert.deepEqual(nextPoll(optionWait, WAIT_TRIES + 50), { kind: "gave_up", delay: LATE_DELAY });
-assert.deepEqual(nextPoll(optionWait, WAIT_TRIES, 0, true), { kind: "gave_up" });
-assert.deepEqual(nextPoll(optionWait, WAIT_TRIES, MISS_TRIES), { kind: "gave_up" });
+// 单据结果卡取满次数后每 LATE_DELAY 再取一次（M14）；页面在后台不排（回来马上取），连着取不到的不再对着出错的接口取；有了结论就不取
+const writing = (status: string) => ({ ...reviewing, status: "done", result: { status: "started", wait: status === "queued", rows: [{ doc_id: "D1", status }] } }) as any;
+assert.deepEqual(nextPoll(writing("queued"), READING_TRIES + 50), { kind: "gave_up", delay: LATE_DELAY });
+assert.deepEqual(nextPoll(writing("queued"), READING_TRIES, 0, true), { kind: "gave_up" });
+assert.deepEqual(nextPoll(writing("queued"), READING_TRIES, MISS_TRIES), { kind: "gave_up" });
+assert.deepEqual(nextPoll(writing("entered"), READING_TRIES + 50), { kind: "none" });
+// 出题、复核的卡取一次要整张重判，取满就停
+assert.deepEqual(nextPoll(optionWait, WAIT_TRIES + 50), { kind: "gave_up" });
+assert.deepEqual(nextPoll({ ...reviewing, review: offline } as any, READING_TRIES + 50), { kind: "gave_up" });
 assert.deepEqual(nextPoll({ ...reviewing, review: offline } as any, 0), { kind: "poll", delay: 30000 });
 assert.equal(nextPoll({ ...reviewing, review: offline } as any, READING_TRIES).kind, "gave_up");
 // 真进展换掉取的次数：多读了几页、换段（识别中 → 复核等电脑读账套）都算，同一版同一状态里也分得开
