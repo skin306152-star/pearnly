@@ -248,7 +248,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     # 实录 RL2300610；不分仓计价的 70EXP 实录 RL0000004 两行都不带金额）
     loc_cost = str((account_rules._first(account_dir, "ISINFO") or {}).get("LOC_COST") or "").strip().upper() == "Y"
     # 分仓计价且有 STLOC：两个仓各自的批次链（11-19 实录）——调出行记调出仓的链写前结存与指针、按调出仓的批取价（先进先出），
-    # 调入那一批成为调入仓链上最新的一批；写后两个仓的链记进 STLOC，主档抄调入仓的链
+    # 调入那一批成为调入仓链上最新的一批；写后两个仓的链记进 STLOC，主档抄哪个仓见 ``stock_chain.master_place``
     by_place = loc_cost and stock_chain.applies(account_dir)
     codes = {match["stkcod"] for match in found if match}
     chains = stock_chain.read(account_dir, {(code, loc) for code in codes for loc in (source, target)}) if by_place else {}
@@ -337,13 +337,14 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                             chains[key], abs(units.base_qty), value, lot, method=method, digits=digits, lots=place_lots.get(key, []))
                     place_values[key] = place_values.get(key, Decimal(0)) + sign * value
                 rec.append("STCRD", _filtered(table, row))
-                # 分仓计价：两个仓的期桶金额随货值增减、调入仓记最后变动日（11-20 实录）；不分仓计价照旧不动金额、日期栏
+                # 分仓计价：两个仓的期桶金额随货值增减、都记最后变动日（12-24 实录 RL2300611）；不分仓计价照旧不动金额、日期栏
                 moves.append(stock_location.Move(stkcod, here, sign * units.base_qty, sign * value if loc_cost else Decimal(0),
                                                  docdat, stock_location.KIND_TRANSFER_COSTED if loc_cost
                                                  else stock_location.KIND_TRANSFER))
             if by_wh:
-                stock_sale.move_stmas(account_dir, stkcod, 0, 0, fields={"MLOTNUM": stock_chain.stored_head(chains[in_key])},
-                                      lots=(chains[in_key].bal, chains[in_key].val), rec=rec)
+                shown = stock_chain.master_place(chains[out_key], chains[in_key])
+                stock_sale.move_stmas(account_dir, stkcod, 0, 0, fields={"MLOTNUM": stock_chain.stored_head(shown)},
+                                      lots=(shown.bal, shown.val), rec=rec)
             if loc_cost:  # 分仓计价的原生调拨把主档最后变动日推到单据日（12-23，语料界面录 6 件全是）；不分仓计价的主档一栏不动（10-26 实录）
                 stock_sale.mark_moved(account_dir, stkcod, docdat, rec=rec)
             lines.append(dbf_detail.line_mode(seq, str(item.get("name") or ""), stkcod, mode=stock_sale.ITEM_MODE))

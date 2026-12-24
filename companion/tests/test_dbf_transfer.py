@@ -196,7 +196,7 @@ def test_this_companion_takes_the_transfer_payload_version():
 def test_a_transfer_in_a_book_costed_by_warehouse_carries_the_value_and_makes_a_lot_in(rl_book):
     """分仓计价的账套（ISINFO.LOC_COST = Y）原生调拨带金额：两行按出库成本计价，单头货值 = 两行之和（11-20 实录 RL2300610：
     每行 712.8、单头 1,425.6），调入那一行成为调入仓的新一批（11-18 先进先出、分仓计价测试账套实录）。两个仓的期桶金额随货值增减，
-    调入仓记最后变动日、UNITPR = 货值 / 结存（11-20 实录）。不分仓计价的账套照旧不带金额（上一条）。"""
+    两个仓都记最后变动日（12-24 实录 RL2300611）、UNITPR = 货值 / 结存（11-20 实录）。不分仓计价的账套照旧不带金额（上一条）。"""
     from account_rules_fixture import isinfo
     isinfo(rl_book, MAINLOC="01", ISPERPETUA="Y", LOC_COST="Y")
     res = _write(rl_book, _transfer([_line("ICE01", 2)]))
@@ -205,7 +205,7 @@ def test_a_transfer_in_a_book_costed_by_warehouse_carries_the_value_and_makes_a_
     source, target = _stloc(rl_book, "ICE01", "01"), _stloc(rl_book, "ICE01", "02")
     buckets = [name for name in target if name.startswith("VAL") and target[name]]
     assert buckets and all(target[name] == 20.0 and source[name] == -20.0 for name in buckets)
-    assert target["LMOVDAT"] == dt.date(2026, 10, 30)
+    assert target["LMOVDAT"] == source["LMOVDAT"] == dt.date(2026, 10, 30)
     rows = {r["POSOPR"]: r for r in _rows(rl_book, "STCRD", DOCNUM=res.docnum)}
     out, into = rows["4"], rows["3"]
     assert (out["XUNITPR"], out["XTRNVAL"], out["NETVAL"], out["LOTBAL"]) == (10.0, 20.0, 0.0, 0.0)
@@ -243,7 +243,7 @@ def test_a_costed_transfer_rounds_half_a_cent_up_when_the_chain_is_on_the_item_m
 
 def test_a_transfer_in_a_book_costed_by_warehouse_keeps_both_lot_chains_in_stloc(rl_book):
     """11-19 实录：分仓计价账套的批次链按仓记在 STLOC。调出行记调出仓链的写前结存与指针；写后调出仓链减、调入仓链加且指向调入那一批，
-    两个仓的 LOCVAL 随货值增减，主档的批次栏抄调入仓的链（总结存不变）。"""
+    两个仓的 LOCVAL 随货值增减；调出仓还有剩，主档的批次栏留调出仓的链（12-24 实录 RL2300611，总结存不变）。"""
     from account_rules_fixture import isinfo
     from test_dbf_stock import _chain
     from test_stock_location import _stloc
@@ -259,7 +259,34 @@ def test_a_transfer_in_a_book_costed_by_warehouse_keeps_both_lot_chains_in_stloc
     assert (source["MLOTNUM"].strip(), source["MREMBAL"], source["MREMVAL"], source["LOCVAL"]) == (head, 3.0, 30.0, 30.0)
     assert (target["MLOTNUM"].strip(), target["MREMBAL"], target["MREMVAL"], target["LOCVAL"]) == (lot, 2.0, 20.0, 20.0)
     master = _rows(rl_book, "STMAS", STKCOD="ICE01")[0]
-    assert (master["TOTBAL"], master["MLOTNUM"].strip(), master["MREMBAL"], master["MREMVAL"]) == (5.0, lot, 2.0, 20.0)
+    assert (master["TOTBAL"], master["MLOTNUM"].strip(), master["MREMBAL"], master["MREMVAL"]) == (5.0, head, 3.0, 30.0)
+
+
+@pytest.mark.parametrize("method", ["F", "A"])
+@pytest.mark.parametrize("moved, follows", [(2, "01"), (5, "02")])
+def test_the_item_master_shows_the_source_warehouse_until_the_transfer_empties_it(rl_book, method, moved, follows):
+    """RL2300611 调出仓还剩，主档留调出仓的链；RL2300610 调空了，主档改成调入仓的链。作废后调出仓又有货，主档回到调出仓
+    （原生作废 RL2300611），两个仓的最后变动日都不退回。"""
+    from account_rules_fixture import cost_method, isinfo
+    from test_dbf_stock import _chain
+    isinfo(rl_book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y")
+    cost_method(rl_book, method)
+    head = "202509010RR0000001     1"
+    _chain(rl_book, "ICE01", "01", MLOTNUM=head, MREMBAL=5.0, MREMVAL=50.0, LOCVAL=50.0)
+    fields = ("MLOTNUM", "MREMBAL", "MREMVAL")
+
+    def master():
+        return tuple(_rows(rl_book, "STMAS", STKCOD="ICE01")[0][name] for name in fields)
+
+    res = _write(rl_book, _transfer([_line("ICE01", moved)]))
+    assert res.ok, res.error
+    assert master() == tuple(_stloc(rl_book, "ICE01", follows)[name] for name in fields)
+    payload = {"payload_version": 14, "direction": "stock", "action": "void", "doctype": "RL", "docnum": res.docnum,
+               "items": [{"seq": 1, "code": "ICE01", "loccod": "01", "qty": str(moved)}]}
+    out = dbf_void.void_stock_entry(payload, rl_book, selected_dir=str(rl_book))
+    assert out.ok, out.error
+    assert (master()[0].strip(), *master()[1:]) == (head, 5.0, 50.0)
+    assert {_stloc(rl_book, "ICE01", loc)["LMOVDAT"] for loc in ("01", "02")} == {dt.date(2026, 10, 30)}
 
 
 def test_same_day_documents_written_after_an_over_issue_start_from_the_opening_state_as_native_recalculates(rl_book):
@@ -305,7 +332,8 @@ def test_a_document_sorting_after_the_days_rows_keeps_the_current_chain(rl_book)
 
 
 def test_voiding_a_costed_transfer_rolls_the_period_values_of_both_locations_back(rl_book):
-    """分仓计价账套的调拨带金额、期桶金额随之增减（11-20 实录）：作废时两个仓的期桶金额一并回滚，日期栏不动。"""
+    """分仓计价账套的调拨带金额、期桶金额随之增减（11-20 实录）：作废时两个仓的期桶金额一并回滚，日期栏留在写后的单据日
+    （12-24 原生作废 RL2300611：调出仓最后变动日仍是 12-24）。"""
     from account_rules_fixture import isinfo
     isinfo(rl_book, MAINLOC="01", ISPERPETUA="Y", LOC_COST="Y")
     before = _stloc(rl_book, "ICE01", "01")
@@ -318,12 +346,12 @@ def test_voiding_a_costed_transfer_rolls_the_period_values_of_both_locations_bac
     source, target = _stloc(rl_book, "ICE01", "01"), _stloc(rl_book, "ICE01", "02")
     assert all(source[name] == before[name] for name in source if name.startswith(("VAL", "QTY")))
     assert all(target[name] == 0.0 for name in target if name.startswith(("VAL", "QTY")))
-    assert source["LMOVDAT"] == before["LMOVDAT"]
+    assert source["LMOVDAT"] == target["LMOVDAT"] == dt.date(2026, 10, 30)
 
 
 def test_voiding_a_transfer_in_a_book_costed_by_warehouse_puts_both_lot_chains_back(rl_book):
-    """作废回链（11-24，照库存单原生作废实录；调拨作废本身没有原生实录）：调出仓链按调出行记的写前值回，LOCVAL 回；
-    调入仓没有之前的批时回空链 B/F；主档总结存不变、批次栏抄调入仓回写前的链。"""
+    """作废回链（12-24 原生作废 RL2300611）：调出仓链按调出行记的写前值回，LOCVAL 回；
+    调入仓没有之前的批时回空链 B/F；主档总结存不变、批次栏回到调出仓写前的链。"""
     from account_rules_fixture import isinfo
     from test_dbf_stock import _chain
     from test_stock_location import _stloc
@@ -340,7 +368,7 @@ def test_voiding_a_transfer_in_a_book_costed_by_warehouse_puts_both_lot_chains_b
     assert (source["MLOTNUM"].strip(), source["MREMBAL"], source["MREMVAL"], source["LOCVAL"]) == (head, 5.0, 50.0, 50.0)
     assert (target["LOCBAL"], target["MLOTNUM"].strip(), target["MREMBAL"], target["MREMVAL"], target["LOCVAL"]) == (0.0, "B/F", 0.0, 0.0, 0.0)
     master = _rows(rl_book, "STMAS", STKCOD="ICE01")[0]
-    assert (master["TOTBAL"], master["MLOTNUM"].strip(), master["MREMBAL"], master["MREMVAL"]) == (5.0, "B/F", 0.0, 0.0)
+    assert (master["TOTBAL"], master["MLOTNUM"].strip(), master["MREMBAL"], master["MREMVAL"]) == (5.0, head, 5.0, 50.0)
 
 
 @pytest.mark.parametrize("method", ["F", "A"])
