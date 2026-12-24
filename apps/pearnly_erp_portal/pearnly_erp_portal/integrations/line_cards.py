@@ -22,7 +22,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.cc_desktop import jobs
-from pearnly_core.express_rules.push import address_cut
+from pearnly_core.express_rules.push import written_notes
 from pearnly_erp_portal.integrations import line_flow
 from pearnly_core.tax_documents import codes as tax_codes, unsure
 
@@ -425,9 +425,9 @@ def result(doc, created=None, *, final=False, name=""):
     word = express_contracts.ledger_word(state, reason)
     if word == express_contracts.SUCCEEDED:
         number = row.get("ledger_docnum") or row.get("system_no") or row.name
-        # 新建的对方档地址没写全：另起一行说明没写进去的是哪一截（12-22）
+        # 票号缩过、新建的对方档地址没写全：另起一行说明写成了什么（12-22、12-24）
         job = jobs.find_by_name(row.ledger_job) if state == express_contracts.WRITTEN and row.get("ledger_job") else None
-        cut = address_cut.text(job.get("address_cut"), _) if job else ""
+        cut = written_notes.text(job, _) if job else ""
         return {"type": "text", "text": "\n".join(part for part in (f"{_(word)} · {number}", cut) if part)[:2000]}
     why = _(express_contracts.MISMATCH_REASON) if state == express_contracts.MISMATCH else pending.reason_label(state, reason)
     if state == express_contracts.HELD and reason.startswith(express_contracts.CHOICE):

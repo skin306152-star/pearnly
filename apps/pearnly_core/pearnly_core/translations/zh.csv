@@ -326,6 +326,7 @@ Document Type,单据类型
 Document date,单据日期
 Document menu,单据菜单
 Document no.,单据号
+Document number {0} exceeds the Express field. Entered as {1},票号 {0} 超出 Express 栏位长度，写入票号：{1}
 Document partly saved in Express,Express 里有一张未存完的单
 Document type not supported yet,此类单据暂不支持
 Documents,单据数
@@ -1822,6 +1823,7 @@ purchase.saving,提交中…
 purchase.subtitle,管理采购单据及付款明细。
 purchase.title,采购记录
 push.address_cut,{0} 的地址超出 Express 栏位长度，未写入：{1}
+push.ref_written,票号 {0} 超出 Express 栏位长度，写入票号：{1}
 receivable,应收
 roster.add,新增操作员
 roster.addHint,填写显示名及该操作员的 DMS 账号和密码，保存后分别生成绑定码

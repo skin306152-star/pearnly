@@ -19,30 +19,12 @@
 from __future__ import annotations
 
 import datetime as dt
-import re
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
+from pearnly_core.express_rules.push.ref_numbers import SALES_REF_BYTES, fit_ref_no
+
 DIRECTIONS = {"purchase": "supplier", "sales": "customer"}
-REF_NO_BYTES = 15  # Express 的 REFNUM C(15)（APTRN / ISVAT），按账套编码 cp874 计
-SALES_REF_BYTES = 30  # Express 销售单的参考号栏 YOUREF C(30)（ARTRN）：代录的销项票号超长时缩到这么长
-
-
-def fit_ref_no(value: Any, limit: int = REF_NO_BYTES) -> str:
-    """进项票号写进 Express REFNUM 时 CC 桌面版的缩法（照 ``companion/src/companion/ref_numbers.fit_ref_no``，
-    `tests/test_companion_contract.py` 锁住两边一致）：放得下原样；放不下先去掉分隔符（- / . 空格），还放不下保留后面
-    limit 字节。"""
-    text = str(value or "").strip()
-
-    def size(item: str) -> int:
-        return len(item.encode("cp874", "replace"))
-
-    if size(text) <= limit:
-        return text
-    compact = re.sub(r"[\s\-/.]", "", text)
-    while size(compact) > limit:
-        compact = compact[1:]
-    return compact
 
 
 def be_date(value: Any) -> Optional[dt.date]:

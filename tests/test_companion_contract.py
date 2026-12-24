@@ -3062,6 +3062,36 @@ class AddressNotWritten(unittest.TestCase):
         self.assertEqual((len(rest), rest[-1]), (500, "…"))
 
 
+class DocumentNumberShortened(unittest.TestCase):
+    """票号超出 Express 参考号栏、缩过才写进去（M22，12-24）：桌面版回执 ``notes.ref_written`` 经服务端净化留下来，与没写全的地址显示在
+    同一处；两端同名、缩法同一个。"""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
+        from pearnly_core.express_rules.push import common, ref_numbers, written_notes
+        cls.rules, cls.common, cls.notes = ref_numbers, common, written_notes
+
+    def test_the_receipt_note_survives_and_reads_the_same_everywhere(self):
+        self.assertEqual(module_constants(COMPANION / "ref_numbers.py")["NOTE_REF_WRITTEN"], self.rules.META)
+        meta = {"notes": {"ref_written": {"G0012-69-0045871": "G0012690045871"}, "address_cut": {"S9": "Bangkok"}}}
+        clean = self.common.sanitize_push_meta(meta)
+        self.assertEqual(clean["ref_written"], [{"printed": "G0012-69-0045871", "written": "G0012690045871"}])
+        say = lambda key: key + " {0} > {1}"  # noqa: E731
+        both = "push.ref_written G0012-69-0045871 > G0012690045871\npush.address_cut S9 > Bangkok"
+        for source in (meta, clean):   # ERP 存原样、Cowork 存净化过的，读出来一样
+            self.assertEqual(self.notes.text(source, say), both)
+        view = (ROOT / "apps/pearnly_core/pearnly_core/cc_desktop/jobs.py").read_text(encoding="utf-8")
+        for key in self.notes.METAS:   # 任务行带同名的栏，`written_notes.text(job, _)` 才读得到
+            self.assertTrue(quoted(view, key), key)
+
+    def test_odd_notes_and_an_unchanged_number_say_nothing(self):
+        for raw in (None, "x", {"notes": "x"}, {"notes": {"ref_written": ["x", {"printed": "A"}, 3]}},
+                    {"notes": {"ref_written": {"INV-9": "INV-9", "": "X"}}}):
+            self.assertEqual(self.rules.of(raw), [], raw)
+        self.assertNotIn("ref_written", self.common.sanitize_push_meta({"docnum": "RR1"}))
+
+
 class CatalogCompleteness(unittest.TestCase):
     """主档目录报没报全（12-22 限制整改 M1）：旧桌面版读到 2 万行（科目表 3000 行）就停、不说，服务端按恰好这么多行认作没报全；新桌面版
     读全，读不全的明说（``catalog.truncated``、上报体的 ``accounts_truncated``）。没报全时「没读到」不当成账套里没有。"""
