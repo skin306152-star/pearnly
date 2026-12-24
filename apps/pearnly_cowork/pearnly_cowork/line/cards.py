@@ -31,7 +31,7 @@ def _payment(fields, direction, target) -> str:
     if source == payment.SRC_EXPLICIT:
         code = payment_terms.settled(fields, fields.get("document_type"))
         return "credit" if not paid else "card" if code == "other" and payment_terms.is_card(fields.get("payment_method")) \
-            else code if code in PAYMENTS else "cash"
+            else code if code in PAYMENTS and code != payment_terms.CREDIT else "cash"  # 税票页写账期、收据页写已付的并成一张：写进去是已付，卡上不写赊
     if direction != "sales" or target not in ("express", "mrerp"):
         return ""
     return "cash" if paid else ""

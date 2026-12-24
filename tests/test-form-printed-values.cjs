@@ -5,14 +5,15 @@ const fs = require('node:fs');
 const desk = 'apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/';
 const source = fs.readFileSync(desk + 'transactions.js', 'utf8');
 const [code] = source.match(/p\.trade\.PRINTED_FIELDS = [\s\S]+?\n\t\};\n/);
+const [keeps] = source.match(/p\.trade\.keeps_payment = .+;/);
 const p = {trade: {}};
-new Function('p', code)(p);
+new Function('p', code + keeps)(p);
 
 const FILLED = ['due_date', 'is_paid', 'payment_method'];
 const open = values => ({values: {...values}, get_value(key) {return this.values[key];}, async set_values(next) {Object.assign(this.values, next);}});
-const read = async (form, state, result) => {
-	await p.trade.forget_printed(form, state, result);
-	await form.set_values(Object.fromEntries(Object.entries(result).filter(([key]) => FILLED.includes(key))));
+const read = async (form, state, result, saved) => {
+	await p.trade.forget_printed(form, state, result, saved);
+	await form.set_values(Object.fromEntries(Object.entries(result).filter(([key]) => FILLED.includes(key) && !p.trade.keeps_payment(key, saved))));
 };
 const BLANK = {due_date: '2026-12-23', is_paid: 1, payment_method: 'cash'};
 const CREDIT = {due_date: '2027-01-22', is_paid: 0};
@@ -34,9 +35,15 @@ const CREDIT = {due_date: '2027-01-22', is_paid: 0};
 	await read(form, state, {due_date: null});
 	assert.equal(form.values.due_date, null);
 	assert.equal(form.values.is_paid, 1);
+	form = open({...BLANK, is_paid: 0}); state = {}; // 草稿：识别读出已付没回填，人自己勾了已付，再识别不退回未付（12-24 审查）
+	await read(form, state, {is_paid: 1}, 'PD-1');
+	assert.equal(form.values.is_paid, 0);
+	form.values.is_paid = 1;
+	await read(form, state, {}, 'PD-1');
+	assert.equal(form.values.is_paid, 1, 'a payment kept on a draft is the person\'s, not the last reading\'s');
 	for (const name of ['purchase-form.js', 'sales-form.js']) {
 		const text = fs.readFileSync(desk + name, 'utf8');
-		const at = text.indexOf('p.trade.forget_printed(form, state, result)');
+		const at = text.indexOf('p.trade.forget_printed(form, state, result, doc.name');
 		assert.ok(at > 0 && at < text.indexOf('Object.entries(result).filter', at), name + ': before the form is filled');
 	}
 	console.log('form printed values: ok');

@@ -104,6 +104,18 @@ class Questions(unittest.TestCase):
             STORE.clear()
             self.assertEqual(self.run_({**plain, **more}, "purchase")[0]["needed"], [])
 
+    def test_a_long_customer_name_fits_the_answer_that_is_kept(self):
+        """12-24 审查：没有税号的客户拿名称当编码（最长 `NAME_MAX`），选择记忆原来只收 60 字，长名称存不下、这张票推不出去。"""
+        import json
+        import re
+
+        folder = ROOT / "apps/pearnly_cowork/pearnly_cowork"
+        field = next(row for row in json.loads((folder / "pearnly_cowork/doctype/cowork_express_choice/cowork_express_choice.json").read_text())["fields"]
+                     if row["fieldname"] == "value")
+        kept = int(re.search(r"^VALUE_MAX = (\d+)", (folder / "push/choices.py").read_text(), re.M).group(1))
+        self.assertEqual(field["length"], kept)
+        self.assertGreaterEqual(kept, Q.NAME_MAX)
+
     def test_a_slip_is_asked_once_per_supplier_and_follows_the_task(self):
         slip = {**BUY, "document_type": "simplified_tax_invoice"}
         self.assertEqual(self.run_(slip, "purchase")[0]["needed"][0]["preselect"]["value"], "expense")

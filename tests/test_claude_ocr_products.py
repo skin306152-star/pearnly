@@ -505,6 +505,16 @@ class Erp(unittest.TestCase):
             self.assertEqual(claude.to_raw(read, read["documents"][0], "purchase").get("printed_payment"), erp, extra)
             self.assertEqual(cowork.invoice(cowork.standard.document(read, read["documents"][0]))["payment_status"], status, extra)
 
+    def test_a_receipt_marked_on_credit_says_so_even_without_days(self):
+        """12-24 审查：收据印着「เงินเชื่อ」不算写明赊，但 ERP 也要知道——没读到客户时不能当散客现销（Cowork 看付款方式栏原文）。"""
+        from pearnly_erp_portal.recognition import claude
+
+        for kind, method, want in (("receipt", "เงินเชื่อ", True), ("receipt", "เครดิต 30 วัน", True), ("receipt", "เงินสด", False),
+                                   ("receipt", None, False), ("receipt", "ยังไม่ชำระ", False), ("tax_invoice", "เงินเชื่อ", False)):
+            read = voucher(doc(payment_method=method), kind=kind)
+            raw = claude.to_raw(read, read["documents"][0], "sales")
+            self.assertEqual(bool(raw.get("printed_credit")), want, (kind, method))
+
     def test_the_printed_due_date_reaches_both_products_and_the_document_marks(self):
         from pearnly_cowork.ocr.execution import claude as cowork
         from pearnly_erp_portal.recognition import checks, claude

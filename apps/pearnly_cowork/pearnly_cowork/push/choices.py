@@ -45,6 +45,7 @@ DOCTYPES = (DOCTYPE, OVERRIDE_DOCTYPE)
 # 改值记录留多久（> R1 的 60 天窗口，留一个季度给统计与复核）与一次最多取几行（按改的时间新 → 旧）
 OVERRIDE_KEEP_DAYS = 90
 OVERRIDE_SCAN_MAX = 200
+VALUE_MAX = 140  # 一个答案最长多少字（MR.ERP 按名称认的客户，编码就是名称，`mrerp.questions.NAME_MAX`）；与字段长度一致
 _WRITE = object()
 
 
@@ -152,7 +153,7 @@ def record(connection, account_set, kind, subject, value, label="", only_if=None
     if kind not in KINDS or len(subject) > 1000:
         frappe.throw(_("connection.config_invalid"))
     value = str(value or "").strip()
-    if len(value) > 60:
+    if len(value) > VALUE_MAX:
         frappe.throw(_("connection.config_invalid"))
     account_set = normalize_express_account_key(account_set)
     name = _key(connection, account_set, kind, subject)

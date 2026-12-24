@@ -33,6 +33,8 @@
 					await state.add_line({item_type: "service", description: slip.line, qty: 1, unit_price: Number(slip.vat), vat_rate: 0});
 				slip.answered = choice;
 				await state.form.set_value("has_vat", choice === "claim" ? 1 : 0);
+				// 认不出含税 / 不含税的，选抵时按服务端定的（`web_question`），不然表单默认的「不含税」会再加一次税
+				if (choice === "claim" && slip.price_mode) await state.form.set_value("price_mode", slip.price_mode);
 				dialog.hide();
 				changes();
 			});
@@ -275,7 +277,7 @@
 					if (!still_current() || state.disposed) return;
 					const allowed = Object.keys(form.fields_dict).filter(key => !form.fields_dict[key].df.read_only
 						&& !["HTML", "Button", "Section Break", "Column Break", "Tab Break"].includes(form.fields_dict[key].df.fieldtype));
-					await p.trade.forget_printed(form, state, result);
+					await p.trade.forget_printed(form, state, result, doc.name || amended_from);
 					await form.set_values(Object.fromEntries(Object.entries(result).filter(([key]) => allowed.includes(key) && !p.trade.keeps_payment(key, doc.name || amended_from))));
 					// 抄到了但服务端判为不合理的到期日（没有 printed_due）：照样显示，人没改过就不算给了的
 					state.due_shown = result.due_date && !result.printed_due ? form.get_value("due_date") || "" : due_opened;
@@ -297,6 +299,7 @@
 					p.trade.mark_unsettled(form, result); // 识别定不下来的格框出来（改了就去掉）
 					changes(); state.sync_entry();
 					layout.navigate("information");
+					waiting.done(); // 弹题前先撤掉等候层：人要看着票面答
 					await state.ask_vat();
 					await state.party_choice.require(several, result.supplier_tax_id); // 同税号几个供应商档：供应商栏留空聚焦
 				} catch (error) { globalThis.pearnlyCaught?.(error, "purchase-form");

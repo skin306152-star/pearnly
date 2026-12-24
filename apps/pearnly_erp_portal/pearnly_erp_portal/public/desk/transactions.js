@@ -960,14 +960,15 @@
 	// 票面写明的付款与到期日（12-22）只有票面有时识别才给：换一份文件再识别，上一张读出的先退回识别前表单上的值，人改过的不动——
 	// 留着的话会当成这一张票面写的记账、写进账本（12-23）。在识别回填之前调。
 	p.trade.PRINTED_FIELDS = ["due_date", "is_paid", "payment_method"];
-	p.trade.forget_printed = async (form, state, result) => {
+	// `saved`：草稿、「修改」的单号——付款照单上的、不回填（`keeps_payment`），也就没有「上一张读出的」可退。
+	p.trade.forget_printed = async (form, state, result, saved) => {
 		const text = value => String(value ?? "");
 		const undo = {};
 		for (const [key, last] of Object.entries(state.printed || {})) {
 			if (text(form.get_value(key)) === text(last.read)) undo[key] = last.before;
 		}
 		if (Object.keys(undo).length) await form.set_values(undo);
-		state.printed = Object.fromEntries(p.trade.PRINTED_FIELDS.filter(key => text(result[key]) !== "")
+		state.printed = Object.fromEntries(p.trade.PRINTED_FIELDS.filter(key => text(result[key]) !== "" && !p.trade.keeps_payment(key, saved))
 			.map(key => [key, {read: result[key], before: form.get_value(key)}]));
 	};
 	// 识别来的票没写付款、这家也没记过的（服务端 `recognition.payment.web_fields` 给 ``payment_ask``，用户 12-23「网页空着选了才能提交」）：

@@ -422,10 +422,13 @@ def web_question(result, suggested=""):
     if not slip or result.get(VAT_CHOICE):
         return result
     expensed = with_vat_choice(result, VAT_EXPENSE)
+    # 票面认不出含税 / 不含税时，选抵才定下的那一种（:func:`_finish`）带给页面，与 LINE / CC 按答案重算的一致
+    claimed_mode = "" if result.get("price_mode") else with_vat_choice(result, VAT_CLAIM).get("price_mode")
     out = with_vat_choice(result, suggested) if suggested else result
     value = suggested or ("" if slip.get("undecided") else VAT_EXPENSE)
     return {**out, SLIP_VAT: {**slip, "ask": 1, "value": value, "line": _vat_line_name(),
                               "adds_line": int(any(row.get(NON_CLAIMABLE_VAT) for row in expensed.get("lines") or [])),
+                              **({"price_mode": claimed_mode} if claimed_mode else {}),
                               "why": question_context.why_key({"kind": "vat", **slip}, None, "purchase")}}
 
 

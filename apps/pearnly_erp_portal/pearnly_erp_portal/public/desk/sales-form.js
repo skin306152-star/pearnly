@@ -219,7 +219,7 @@
 					if (!still_current() || state.disposed) return;
 					const allowed = Object.keys(form.fields_dict).filter(key => !form.fields_dict[key].df.read_only
 						&& !["HTML", "Button", "Section Break", "Column Break", "Tab Break", "Table"].includes(form.fields_dict[key].df.fieldtype));
-					await p.trade.forget_printed(form, state, result);
+					await p.trade.forget_printed(form, state, result, doc.name);
 					await form.set_values(Object.fromEntries(Object.entries(result).filter(([key]) => allowed.includes(key) && !p.trade.keeps_payment(key, doc.name))));
 					p.trade.require_blank(form, result); // 读不懂的数空着、必须填（主会话 11-19）
 					await p.trade.ask_payment(form, state, doc.name ? "" : result.payment_ask); // 草稿照单上原来选的

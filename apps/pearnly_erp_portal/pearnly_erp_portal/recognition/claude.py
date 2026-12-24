@@ -60,6 +60,8 @@ def raw_fields(item, label):
         raw["printed_payment"] = item.paid  # 票面写明的付款方式 / 账期（12-22，与 Cowork 同一份）：在按对方记住的之前
     if payment_terms.contradicts(doc, item.document_type):
         raw["printed_unpaid"] = True  # 收据上却印着「未付」：不能按收据当已付（12-23，同 Cowork `payment.payment_contradicts`）
+    elif not item.paid and payment_terms.printed(doc) == payment_terms.CREDIT:
+        raw["printed_credit"] = True  # 收据上印着赊（没写天数也算）：没读到客户时不能当散客（12-24，同 Cowork 看付款方式栏原文）
     # 账期天数从最后定下的单据日期算起（`_structured` 按票面原文换算日期，模型给的年、日读错会改正）
     due = payment_terms.due({**doc, "date": dates.printed(doc.get("date_raw")) or doc.get("date")})
     if due:

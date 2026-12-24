@@ -222,6 +222,35 @@ class Precheck(Base):
         self.assertEqual(operator.payment_subject("sales", result), "erp-intake-pay:sales|0107536000633")
         self.assertEqual(operator.payment_subject("sales", {**result, "doc_no": "IV2"}), operator.payment_subject("sales", result))
 
+    def test_records_whose_party_was_not_read_each_have_their_own_payment_question(self):
+        """12-24 审查：几张都没读到供应商的票并成一道付款题，答一次写到每一张上。各出各的，答案只认自己那一张。"""
+        from pearnly_core.write_precheck import contracts as card
+
+        doc, asked = self.doc(lines=[{"decided": True}]), []
+        doc.direction = "purchase"
+        with patch("pearnly_erp_portal.express.choices.chosen", return_value=""):
+            for name in ("LI-1", "LI-2"):
+                doc.name = name
+                asked.append({"doc_id": name, "items": [item for item in operator.intake_items("CO-1", doc, {"document_type": "tax_invoice"})
+                                                        if item["kind"] == "payment"]})
+        found = [item for group in card.merge(asked)["groups"] for item in group["items"]]
+        self.assertEqual([item["docs"] for item in found], [["LI-1"], ["LI-2"]])
+        self.assertTrue(all(operator.UNREAD_CUSTOMER in item["subject"] for item in found))
+
+    def test_a_receipt_marked_on_credit_without_a_customer_is_not_a_cash_sale(self):
+        """12-24 审查：收据印着「เงินเชื่อ」没写天数、又没读到客户：Cowork 会问，ERP 原来直接按散客现销。读到客户的收据照旧现销。"""
+        from pearnly_erp_portal.integrations import intake
+
+        face = {"document_type": "simplified_tax_invoice", "doc_no": "ES-1", "printed_credit": True}
+        doc = SimpleNamespace(direction="sales", party="")
+        self.assertTrue(intake.customer_missing(doc, face))
+        from pearnly_erp_portal.sales import recognition
+
+        self.assertTrue(recognition._structured({"lines": [], "document_type": "receipt", "printed_credit": True})["printed_credit"])
+        self.assertEqual(operator.receipt_payment("sales", face), "")
+        self.assertFalse(intake.customer_missing(doc, {**face, "printed_credit": False}))
+        self.assertEqual(operator.receipt_payment("sales", {**face, "buyer_name": "Pearnly"}), "cash")
+
     def test_payment_written_on_the_document_is_settled_before_what_was_remembered(self):
         """12-20 真机：老客户按记住的「赊」，票面写明「ชำระโดย: เงินสด」的那张被写成 IV。票面写明的另归一类：记住的赊不盖它、不再问；
         没写明的照旧用记住的；人把写明的改掉过一次，只管这一对方写着同样付款的票。"""
