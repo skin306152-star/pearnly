@@ -36,7 +36,7 @@ import os
 from pearnly_core.assistant import sessions
 from pearnly_core.cc_desktop import operator_controls
 from pearnly_core.express_operator import feed, tasks
-from pearnly_erp_portal.express import choices, facts, operator, precheck, push, target
+from pearnly_erp_portal.express import choices, conversation, facts, operator, precheck, push, target
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.products import service as products
 from pearnly_erp_portal.purchasing import entry, suppliers
@@ -67,7 +67,8 @@ facts.save(key, {{"version": 2, "customers": [], "departments": [],
 supplier = suppliers.create_supplier(supplier_name="ผู้ขาย H5 {tag}", tax_id={SUPPLIER_TAX!r})["name"]
 product = products.create_product(product_name="D1117 Box Item {tag}", unit="ชิ้น", unit_price=500, default_cost=500)["name"]
 frappe.db.commit()
-doc = entry.post({{"company": company, "supplier": supplier, "doc_date": frappe.utils.nowdate(), "currency": "THB", "fx_rate": 1,
+with conversation.operator_handing_in():  # 提交时不排后台直写，同 cc_operator_round
+    doc = entry.post({{"company": company, "supplier": supplier, "doc_date": frappe.utils.nowdate(), "currency": "THB", "fx_rate": 1,
                   "has_vat": 1, "price_mode": "exclusive", "doc_kind": "purchase_invoice", "update_stock": 1,
                   "doc_no": "BOX-{tag}", "warehouse": {warehouse!r},
                   "lines": [{{"product": product, "item_type": "goods", "description": "D1117 Box Item {tag}", "qty": 2,

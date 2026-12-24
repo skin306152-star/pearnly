@@ -34,7 +34,7 @@ from pearnly_core.assistant import sessions
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.express_operator import tasks
 from pearnly_core.write_precheck import api as write_precheck, contracts as card_rules
-from pearnly_erp_portal.express import api, cc_tools, choices, facts, operator, precheck, push, target
+from pearnly_erp_portal.express import api, cc_tools, choices, conversation, facts, operator, precheck, push, target
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.products import service as products
 from pearnly_erp_portal.purchasing import entry, suppliers
@@ -72,7 +72,8 @@ out = {{"company": company, "book": key, "backup": backup, "path": path, "docs":
 
 def blocked_document(suffix, operator_run):
     # 建一张要新建库存品的采购单，交进写账队列（直写或代录），电脑以存货科目组不合格拦下（同电脑回执：写账件转人工带码）
-    doc = entry.post({{"company": company, "supplier": supplier, "doc_date": frappe.utils.nowdate(), "currency": "THB", "fx_rate": 1,
+    with conversation.operator_handing_in():  # 提交时不排后台直写，同 cc_operator_round
+        doc = entry.post({{"company": company, "supplier": supplier, "doc_date": frappe.utils.nowdate(), "currency": "THB", "fx_rate": 1,
                       "has_vat": 1, "price_mode": "exclusive", "doc_kind": "purchase_invoice", "update_stock": 1,
                       "doc_no": "BQ-{tag}-" + suffix, "warehouse": {warehouse!r},
                       "lines": [{{"product": product, "item_type": "goods", "description": "BQ Item {tag}", "qty": 2,

@@ -188,3 +188,5 @@ python3 scripts/flows/run.py --all --order reverse --jobs 3 --out ~/pearnly-devt
 
 备数据时改代录任务（读出来、改几格、`save()`）：先 `frappe.db.commit()`，再 `get_doc(..., for_update=True)`。后台收尾随时会存同一条，不加锁就报
 「modified after you have opened it」。12-25 实验栈的后台改成生产起法后跑得更快，`cc.operator.stop-offline` 每趟都撞上。
+
+备数据时提交了单、随后要按代录交的：提交那一步放在 `conversation.operator_handing_in()` 里（真实代录同一层），否则后台会抢着按直写排一件，那张就归直写，代录点停止不撤它。

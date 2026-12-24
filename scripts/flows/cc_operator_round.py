@@ -38,7 +38,7 @@ import os
 from pearnly_core.assistant import sessions
 from pearnly_core.cc_desktop import operator_controls
 from pearnly_core.express_operator import feed, tasks
-from pearnly_erp_portal.express import choices, facts, operator, precheck, push, target
+from pearnly_erp_portal.express import choices, conversation, facts, operator, precheck, push, target
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.products import service as products
 from pearnly_erp_portal.purchasing import entry, suppliers
@@ -70,15 +70,17 @@ supplier = suppliers.create_supplier(supplier_name="ผู้ขาย H5 {tag}"
 product = products.create_product(product_name="D1117 Box Item {tag}", unit="ชิ้น", unit_price=500, default_cost=500)["name"]
 frappe.db.commit()
 names = []
-for i in (1, 2, 3, 4):
-  doc = entry.post({{"company": company, "supplier": supplier, "doc_date": frappe.utils.nowdate(), "currency": "THB", "fx_rate": 1,
-                  "has_vat": 1, "price_mode": "exclusive", "doc_kind": "purchase_invoice", "update_stock": 1,
-                  "doc_no": "BOX-{tag}-" + str(i), "warehouse": {warehouse!r},
-                  "lines": [{{"product": product, "item_type": "goods", "description": "D1117 Box Item {tag}", "qty": 2,
-                             "unit": "ชิ้น", "unit_price": 500, "vat_rate": 7, "warehouse": {warehouse!r}, "location": ""}}]}},
-                 request_id="flow-box-{tag}-" + str(i))
-  frappe.db.commit()
-  names.append(doc["name"])
+# 照真实代录：交单时提交的单由代录随后交，提交时不排后台直写。不标的话后台会抢着按直写排一件，那张归直写、代录点停止不撤它
+with conversation.operator_handing_in():
+  for i in (1, 2, 3, 4):
+    doc = entry.post({{"company": company, "supplier": supplier, "doc_date": frappe.utils.nowdate(), "currency": "THB", "fx_rate": 1,
+                    "has_vat": 1, "price_mode": "exclusive", "doc_kind": "purchase_invoice", "update_stock": 1,
+                    "doc_no": "BOX-{tag}-" + str(i), "warehouse": {warehouse!r},
+                    "lines": [{{"product": product, "item_type": "goods", "description": "D1117 Box Item {tag}", "qty": 2,
+                               "unit": "ชิ้น", "unit_price": 500, "vat_rate": 7, "warehouse": {warehouse!r}, "location": ""}}]}},
+                   request_id="flow-box-{tag}-" + str(i))
+    frappe.db.commit()
+    names.append(doc["name"])
 name = names[0]
 out = {{"doc": name, "company": company, "book": key, "backup": backup, "path": path, "product": product}}
 # 这张单别的都先定下（新物料「新建」、存货组 DM），只剩电脑中途碰到的那个框
