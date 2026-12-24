@@ -211,6 +211,8 @@ apps/pearnly_core/pearnly_core/express_rules/targets/account_match.py	*	数据�
 apps/pearnly_cowork/pearnly_cowork/push/express/automation.py	*	数据：文字层里认作废 / 退货的泰文字样与泰文月名（找单据日期原文），按原字面比对票面，不进界面（分类结果只出原因码）
 apps/pearnly_core/pearnly_core/claude_ocr/spec.py	*	数据：Claude 识别提示词（英文，内含泰文票据与身份证字样），给模型看，不进界面
 apps/pearnly_core/pearnly_core/claude_ocr/consensus.py	*	数据：一致性定向重读附给模型的提示（英文，内含泰文「税票号」字样），给模型看，不进界面
+apps/pearnly_core/pearnly_core/claude_ocr/segments.py	(?:TRAN(?:S(?:ACTION)?)?|TXN|TRACE|SEQ|POS|เลขที่รายการ|เลขรายการ|หมาย	数据：认票面备注里「交易流水号」的印字（泰文、英文），只用来匹配识别出的原文，不进界面
+apps/pearnly_core/pearnly_core/claude_ocr/segments.py	(?:P\.?O|REF(?:ERENCE)?|ORDER|CONTRACT|ACCOUNT|CUSTOMER|MEMBER|TID|MID	数据：认票面备注里「订单、参考、合同」等不是票号的印字（泰文、英文），只用来匹配识别出的原文，不进界面
 apps/pearnly_cowork/pearnly_cowork/ocr/execution/claude.py	บาท	数据：识别结果里的泰铢写法，按原字面认作本币，不进界面
 apps/pearnly_erp_portal/pearnly_erp_portal/express/pos_day.py	*	数据：写进 Express 的付款方式摘要（เงินสด / พร้อมเพย์ / บัตรเครดิต / โอนเงิน）与现销客户名 เงินสด，与会计在 Express 手录的写法一致，不进界面
 apps/pearnly_erp_portal/pearnly_erp_portal/express/contracts.py	เลขตัวถัง	数据：按台号码写进 Express 单据行附加说明（ARTRNRM）的标签，与 ERP 打印行下印号（printing/_labels.html 宏 vehicle）同一写法，不进界面
