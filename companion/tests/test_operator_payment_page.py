@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 import test_operator_resume as base
-from _fake_payment import EDIT, PayBook, PayExpress
+from _fake_payment import ACCOUNT, EDIT, PayBook, PayExpress
 
 from companion.express_operator import contract as K
 from companion.express_operator import payment
@@ -28,7 +28,7 @@ def _recipe(forms=("HP", "HS"), resume=()):
 
 def _doc(kind="HP", paid=True, **more):
     party = "P001" if kind == "HP" else "CASH"
-    way = dict(zip(("pay_prefix", "pay_bank", "pay_seq"), WAYS[kind])) if paid else {}
+    way = dict(zip(("pay_prefix", "pay_bank", "pay_seq"), WAYS[kind]), pay_account=ACCOUNT) if paid else {}
     return Draft("D1", kind, "2026-10-21", party, [Line("501780", "2", "50.00")], ref_no="RC-1" if kind == "HP" else "", **{**way, **more})
 
 
@@ -109,6 +109,8 @@ def test_trouble_during_the_second_save_is_never_called_a_plain_cash_document():
     assert (rec["outcome"], rec["reason"], rec["held"]) == ("need_human", "partial_saved", True)
     assert rec["partial"]["docnum"] == "HP0000001" and "cash" not in rec["partial"]
     assert sim.edits == 1 and sim.dialogs[-1]["name"] == "odd" and sim.book["APTRN"][0]["DOCSTAT"] == "N"
+    rec, sim, _engine = _run(_doc(), pay_save="cash_journal")   # 单头、方式行、银行流水都改了，凭证还贷现金：不报录成
+    assert (rec["outcome"], rec["reason"], rec["partial"]["missing"]) == ("need_human", "partial_saved", ["payment"])
     rec, sim, _engine = _run(_doc(), pay_save="ignored")
     assert (rec["outcome"], rec["reason"], sim.edits) == ("need_human", "partial_saved", 1)
 
@@ -140,7 +142,7 @@ class Rig(base.Rig):
 
     def job(self):
         return {"doctype": "HP", "docdate_be": "691021", "ref_no": "RC-1", "supplier": {"code": "P001"}, "entry_mode": "operator", "payload_version": 30,
-                "items": [{"code": "501780", "qty": "2", "unit_price": "50.00"}], "pay_method": {"prefix": "TN", "account": "X", "bank": "BB", "seq": "03"},
+                "items": [{"code": "501780", "qty": "2", "unit_price": "50.00"}], "pay_method": {"prefix": "TN", "account": ACCOUNT, "bank": "BB", "seq": "03"},
                 "operator": {"batch": {"id": "b1", "index": 1, "total": 1, "doc": "D1"}}}
 
 
@@ -185,6 +187,9 @@ def test_one_a_person_has_already_changed_is_recognised(tmp_path, monkeypatch):
     rig.sim.book["APRCPCQ"].append({"_row": 0, "_del": False, "RCPNUM": "HP0000001", "CHQNUM": "TNHP0000001", "PAYAMT": 107.0})
     rig.sim.book["BKTRN"].append({"_row": 0, "_del": False, "VOUCHER": "HP0000001", "BNKACC": "BB", "NETAMT": 107.0})
     again = host.handle("t2", rig.job(), rig.st)
+    assert (again["status"], again["reason"]) == ("human", "partial_saved")   # 凭证还记在现金上：没改完
+    rig.sim.book["GLJNLIT"][0]["ACCNUM"] = ACCOUNT
+    again = host.handle("t3", rig.job(), rig.st)
     assert (again["status"], again["docnum"], rig.sim.edits) == ("saved", "HP0000001", 0)
 
 

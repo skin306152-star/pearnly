@@ -57,7 +57,7 @@ def test_cash_documents_are_not_looked_at():
     draft = _paid("HP")
     head, rows = _rows(draft, cash=draft.totals()["total"], lines=[])
     assert payment.problems(draft, head, rows) == [] and payment.tables(draft, B.DOC_TABLES) == B.DOC_TABLES
-    assert set(payment.tables(_paid("HP", "TN"), B.DOC_TABLES)) == {*B.DOC_TABLES, "APRCPCQ", "ARRCPCQ", "BKTRN"}
+    assert set(payment.tables(_paid("HP", "TN"), B.DOC_TABLES)) == {*B.DOC_TABLES, "APRCPCQ", "ARRCPCQ", "BKTRN", "GLJNLIT"}
     assert payment.problems(_paid("HP", "TN"), head, {}) == []  # 表没读到的不判
 
 
@@ -126,6 +126,22 @@ def test_a_sequence_number_two_methods_share_is_refused(book):  # noqa: F811
     payload = _bought(**_way("TN", BANK))
     same, refused = payment.settle(book, payload)
     assert same is payload and refused[0] == "OPERATOR_UNSUPPORTED" and "sequence number" in refused[1]
+
+
+def test_the_journal_has_to_follow_the_method_and_balance():
+    draft = _paid("HP", "TN")
+    draft.pay_account = BANK
+    total = draft.totals()["total"]
+    head, rows = _rows(draft)
+
+    def lines(*given):
+        rows["GLJNLIT"] = [{"VOUCHER": "HP0000093", "ACCNUM": account, "TRNTYP": side, "AMOUNT": amount} for account, side, amount in given]
+        return [name for name, _want, _got in payment.problems(draft, head, rows)]
+
+    goods = ("5101", "0", total)
+    assert lines(goods, (BANK, "1", total)) == []
+    assert lines(goods, (OTHER, "1", total)) == ["journal"]                                       # 还贷现金
+    assert lines(goods, (OTHER, "1", total), (BANK, "1", total)) == ["journal_balance"]           # 新行记上了、旧行没删
 
 
 def test_a_book_without_the_newer_columns_is_not_judged_wrong():
