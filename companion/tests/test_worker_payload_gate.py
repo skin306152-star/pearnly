@@ -56,7 +56,7 @@ def _cfg():
 
 def test_unsupported_version_fails_honestly_zero_writes():
     qc = _FakeQC()
-    task = _task({"payload_version": 31, "direction": "purchase"})
+    task = _task({"payload_version": 32, "direction": "purchase"})
     with (
         mock.patch(
             "src.companion.secret_store.load_express_settings",
@@ -76,7 +76,7 @@ def test_unsupported_version_fails_honestly_zero_writes():
     assert len(qc.failures) == 1
     fail = qc.failures[0]
     assert fail["error_code"] == "ERR_PAYLOAD_VERSION"
-    assert fail["meta"] == {"got": 31, "supported": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]}
+    assert fail["meta"] == {"got": 32, "supported": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]}
     # 原文会存进推送原因、交给 CC：只用正式名字（2026-10-13 起旧称不出现在用户看得到的地方）
     assert "CC Desktop" in fail["error"] and "companion" not in fail["error"].lower()
     assert qc.successes == []
@@ -121,7 +121,7 @@ def test_heartbeat_reports_max_payload_version_and_companion_version():
 
     assert len(qc.health_calls) == 1
     call = qc.health_calls[0]
-    assert call["max_payload_version"] == 30  # 30 是付款方式（12-24）；29 是调拨带部门（12-22）；28 是带换算的行单价跟着换（12-23，D-45）
+    assert call["max_payload_version"] == 31  # 31 是代录新对方的账期（12-24）；30 是付款方式（12-24）；29 是调拨带部门（12-22）；28 是带换算的行单价跟着换（12-23，D-45）
     assert call["companion_version"] == VERSION
     # 能代录到哪些目标（ADR-026）：这一版只有 Express，MR.ERP 执行层随第 2 步加
     assert call["operator_targets"] == ["express"]
