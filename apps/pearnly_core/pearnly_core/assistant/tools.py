@@ -72,6 +72,7 @@ def operator_month(tool_input) -> str:
     """CC 把这次代录改到用户刚在提问卡上选的月份（A 线 11-15）：只在代录对话、任务还在准备中；月份要是服务端数出来还有单在等的
     那几个（`products.elsewhere`），且是用户在本对话最近一张提问卡上选的。改法同对话上方的月份（`sessions.move`：任务跟着改）。"""
     from pearnly_core.assistant import ask, sessions, toolrun
+    from pearnly_core.assistant.guide import run as guide_run
     from pearnly_core.express_operator import products, tasks
 
     session = str((getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id") or "")
@@ -88,6 +89,7 @@ def operator_month(tool_input) -> str:
     if not ask.names_one_of(toolrun.last_answers(session), (month,)):
         return json.dumps({"status": "refused", "reason": MONTH_NOT_CHOSEN})
     moved = sessions.move(session, row.get("project") or "", period=month, scope=row.get("project_scope") or "")
+    guide_run.month_moved(session)  # 开着的「单据」引导跟着换月份
     return json.dumps({"status": "set", "month": moved["period"]})
 
 

@@ -164,6 +164,8 @@ _guide = sys.modules.setdefault("pearnly_core.assistant.guide", types.ModuleType
 _guide_run = sys.modules["pearnly_core.assistant.guide.run"] = types.ModuleType("pearnly_core.assistant.guide.run")
 _guide_run.feed = lambda conversation, since=None: []
 _guide_run.forget = lambda conversation: None
+MONTHS_MOVED = []  # 对话月份改了，开着的「单据」引导跟着换（`guide.run.month_moved`）
+_guide_run.month_moved = MONTHS_MOVED.append
 GUIDES_ENDED = []  # 点停止结束开着的引导（`guide.run.end_open`）
 _guide_run.end_open = lambda conversation, reason, status="expired": GUIDES_ENDED.append((conversation, reason)) or []
 _guide.run = _guide_run
@@ -6331,6 +6333,7 @@ class OperatorSessionTests(unittest.TestCase):
         self.assertEqual(moves, [])
         self.assertEqual(call("2026-06"), {"status": "set", "month": "2026-06"})
         self.assertEqual(moves, [("op_task0001", "co_abc1", "2026-06", "")])
+        self.assertEqual(MONTHS_MOVED.pop(), "op_task0001")
         state["status"] = "queued"  # 已交单：月份改不了，如实说
         self.assertEqual(call("2026-06"), {"status": "refused", "reason": "task_started"})
         state["row"] = {"operator_task": "", "project": "co_abc1", "project_scope": ""}  # 直写对话

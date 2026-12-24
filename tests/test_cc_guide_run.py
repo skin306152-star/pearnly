@@ -1356,6 +1356,44 @@ class FollowsTheMonthTests(Base):
         out = run.confirm(name, seen["version"])
         self.assertEqual((out["status"], out["period"], self.released), ("asking", "2026-12", []))      # 照旧月份选的单不办
 
+    def test_what_was_picked_for_the_old_month_does_not_come_back_as_the_starting_value(self):
+        self.now["period"] = "2026-11"
+        name = run.start("S1", "documents")["run"]
+        seen = run.answer(name, {"items": ["D11"]})
+        self.assertEqual(run.reopen(name, "items", seen["version"])["card"]["questions"][0]["value"], ["D11"])
+        self.now["period"] = "2026-12"
+        run.month_moved("S1")
+        self.assertNotIn("value", run.view_of(name)["card"]["questions"][0])
+
+    def test_the_new_month_is_kept_when_the_card_cannot_be_moved(self):
+        """改好的月份先提交，再动卡：等锁超时、出错回滚的只有这张卡。"""
+        run.start("S1", "documents")
+        done = []
+        with mock.patch.object(frappe.db, "commit", lambda: done.append("commit")), \
+                mock.patch.object(frappe.db, "rollback", lambda: done.append("rollback")), \
+                mock.patch.object(run, "_locked", mock.Mock(side_effect=RuntimeError("lock wait"))):
+            run.month_moved("S1")
+        self.assertEqual((done, LOGGED), (["commit", "rollback"], ["Assistant guide month change failed"]))
+
+    def test_a_card_answered_elsewhere_while_the_month_was_written_is_not_overwritten(self):
+        """写回月份会提交、放开行锁：这期间另一台设备交过的，这一次不存，页面换成那一版。"""
+        name = run.start("S1", "documents")["run"]
+
+        def elsewhere(ctx, value):
+            self.move(ctx, value)
+            self.docs[name] = Doc(self.docs[name], version=9)
+        ATTRS[months.APPLY] = elsewhere
+        out = run.answer(name, {"period": "2026-11"}, 1)
+        self.assertEqual((out["outcome"], out["version"], self.docs[name].version), ("changed", 9, 9))
+
+    def test_a_company_chosen_after_the_card_opened_brings_its_month(self):
+        self.now["company"] = ""
+        name = run.start("S1", "documents")["run"]
+        self.now.update(company="CO1", period="2026-12")
+        run.month_moved("S1")
+        self.assertEqual((self.docs[name].status, self.docs[name].company, self.docs[name].version), ("asking", "CO1", 2))
+        self.assertEqual(self.keys(run.view_of(name)), ["items"])
+
     def test_a_guide_without_a_month_step_and_an_expired_one_are_left_alone(self):
         self.now["period"] = "2026-11"
         name = run.start("S1", "documents")["run"]

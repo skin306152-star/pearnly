@@ -332,6 +332,12 @@ export function noteFilings(entries: Record<string, Filing>) {
   if (record(entries).length) void refreshProjects();
 }
 
+/** 引导卡上答了月份、服务端已写回对话（「单据」，`guide/months.py`）：选择器当场跟上，不等推送。 */
+export function notePeriod(sessionId: string, period: string) {
+  const now = filingOf(sessionId);
+  if (now.project && now.period !== period) noteFilings({ [sessionId]: { ...now, period } });
+}
+
 /** 本页把对话挂进某家公司、服务端还没收下（新建会话、移动对话）：先按本页记下（侧栏还没有这家就先搭出这一组），收下之前
  *  不重取（读也读不到），别处触发的重取回来也不拆这一组。done：收下了，照服务端回的再记一次，这家是先搭的（或还不在侧栏）
  *  就重取一次换成服务端那一行；undo：没收下，按给的撤回，先搭的组没有别的对话就去掉。 */

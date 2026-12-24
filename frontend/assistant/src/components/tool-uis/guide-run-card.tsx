@@ -39,6 +39,7 @@ import { onSiteEvent } from "@/lib/managed-agents/realtime";
 import { operatorDocsKey } from "@/lib/operator-docs";
 import { createGuideActs, type GuideAct, type GuideActs } from "@/lib/guide-act";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
+import { notePeriod } from "@/lib/managed-agents/projects";
 import {
   AmountsField, ChoiceField, type ChoiceItem, FileField, SearchAmountsField, SplitField, SubQuestionsField, ValueField,
 } from "./guide-inputs";
@@ -205,7 +206,11 @@ const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; fai
       const changed = decidedValues[item.key];
       if (!isEmpty(changed) && changed !== item.value) given[item.key] = changed;
     }
-    act((now) => answerGuide(now.run, given, now.version));
+    act(async (now) => {
+      const next = await answerGuide(now.run, given, now.version);
+      if (sessionId && given.period && next.period === given.period) notePeriod(sessionId, next.period);
+      return next;
+    });
   };
   const primary = () => {
     if (q && loading(q)) return;

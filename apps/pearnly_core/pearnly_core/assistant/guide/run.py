@@ -360,20 +360,28 @@ def _follow_month(guide: Mapping[str, Any], doc, now: Mapping[str, Any]) -> bool
     doc.period = str(now.get("period") or "")
     answers = {name: value for name, value in steps.without_dependents(guide, _answers(doc), [key]).items() if name != key}
     doc.answers = json.dumps(answers, ensure_ascii=False, default=str)
+    # 点过「改」留着的原值（题上当初值）也是旧月份的单，一起去掉
+    kept = {name: value for name, value in steps.without_dependents(guide, _reopened(doc), [key]).items() if name != key}
+    doc.reopened = json.dumps(kept, ensure_ascii=False, default=str) if kept else ""
     if doc.status == REVIEWING and steps.state(guide, answers, _decided(guide, doc, answers)) != steps.READY:
         doc.status = ASKING
     return True
 
 
 def month_moved(session_id: str) -> None:
-    """页面上改了这段对话的月份（`assistant.api.move`）：开着的、按月份列单的引导当场换过去并告诉页面，不等下一次作答。
-    出错不挡改月份，下一次取卡、作答照样按此刻的月份。"""
+    """这段对话的月份在卡外改了（页面选择器 `assistant.api.move`、挂上公司 `api.file_first`、CC 工具 `tools.operator_month`）：开着的、
+    按月份列单的引导当场换过去并告诉页面，不等下一次作答。改好的月份先提交：这里等锁超时、出错都只回滚这张卡，不把月份带回去；
+    下一次取卡、作答照样按此刻的月份。"""
+    frappe.db.commit()
     try:
         for name in _open_runs(session_id):
             doc = _locked(name)  # loop-query: 一段对话同一时刻最多一条开着的引导
             guide = registry.find(doc.business) if doc is not None and doc.status in OPEN else None
+            if not guide or not months.step_of(guide):
+                continue
             now = _conversation(session_id)  # loop-query: 同上
-            if guide and not _stale(guide, doc, now) and _follow_month(guide, doc, now):
+            filled = _fill_context(doc, now)   # 开卡时还没挂公司、没定月份的，先补上再看变没变
+            if not _stale(guide, doc, now) and (_follow_month(guide, doc, now) or filled):
                 _settle(guide, doc, _answers(doc))  # loop-query: 同上
         frappe.db.commit()
     except Exception:  # noqa: BLE001 — 月份已经改好了
@@ -831,6 +839,13 @@ def answer(name: str, given: Mapping[str, Any], version: int | None = None) -> D
     for key in changed:
         if by_key[key].get("apply"):
             _call(by_key[key]["apply"], _ctx(doc, answers), given[key])
+    if months.step_of(guide) in changed:
+        # 月份写回对话时提交过（`sessions.move`），这次引导的行锁跟着放开了：重新锁住、版本没变才接着存；这期间别处交过的按那一版
+        again = _locked(doc.name)
+        if again is None or again.status not in OPEN or int(again.version or 0) != int(doc.version or 0):
+            return {**_shown(again or doc), "outcome": CHANGED}
+        doc = again
+        _forget_busy(doc)
     _set_skipped(doc, [key for key in (*_still_skipped(guide, _skipped(doc), changed), *blank) if key not in given])
     reopened = _reopened(doc)
     done = {*given, *blank}   # 点「改」回来又清空的可选步骤：算跳过，原来的值不留
