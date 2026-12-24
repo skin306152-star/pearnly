@@ -43,21 +43,21 @@ print(json.dumps({{"facts_before": None if {bool(params.get('seeded'))!r} else b
     return {**params, "code": more["code"], "facts_before": params.get("facts_before") or more["facts_before"]}
 
 
-# 选中「要填数」的选项才出那格数字：先选最后一项（填换算 / 填单位成本），出了数字格就填；没有数字格的题照推荐或第一项
+# 选中「要填数」的选项才出那格数字：先选最后一项（换算「1 票面单位 = ? กล่อง」/ 填单位成本），出了数字格就填；没有数字格的题照推荐或第一项
 ANSWER = """
 await until(()=>card()&&(card().querySelector('[data-slot="cc-askq-option"]')||card().querySelector('[data-slot="cc-guide-review"]')),200);
 await sleep(600); const asked=[];
 for(let k=0;k<14;k++){const c=card(); const options=()=>[...(c?.querySelectorAll('[data-slot="cc-askq-option"]')||[])];
  if(!options().length) break; const title=c.querySelector('[data-slot="cc-askq-question"]')?.innerText.trim()||''; const text=c.innerText;
  const words=options().map(o=>o.innerText.trim().split('\\n')[0]); const row={title, words};
- const fill=words.findIndex(w=>w==='填换算'||w==='填单位成本');
+ const fill=words.findIndex(w=>/ = \\? กล่อง$/.test(w)||w==='填单位成本');
  const pick=fill>=0?fill:Math.max(0, options().findIndex(o=>o.querySelector('[data-slot="badge"]')));
  row.checked=options().some(o=>o.hasAttribute('data-checked')); row.badge=options().some(o=>o.querySelector('[data-slot="badge"]'));
  row.other=!!c.querySelector('[data-slot="cc-askq-other-option"]'); row.why=text;
  if(!options()[pick].hasAttribute('data-checked')) options()[pick].click(); await sleep(400);
  if(fill>=0){const next0=card().querySelector('[data-slot="cc-askq-next"]'); row.blocked=!next0||next0.disabled;
   const box=card().querySelector('[data-slot="cc-askq-entry"] input'); row.box=!!box;
-  if(box){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(box, words[fill]==='填换算'?FACTOR:GIVEN);
+  if(box){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(box, words[fill]==='填单位成本'?GIVEN:FACTOR);
    box.dispatchEvent(new Event('input',{bubbles:true})); await sleep(300);}}
  asked.push(row); const now=card(); if(!now||(now.querySelector('[data-slot="cc-askq-question"]')?.innerText.trim()||'')!==title) continue;
  const next=now.querySelector('[data-slot="cc-askq-next"]'); if(!next||next.disabled) return {asked, stuck: title};
@@ -74,8 +74,10 @@ def steps(params, camera_code=None):
 def judge(params, results, camera_code=None):
     asked = next((r.get("value") or {} for r in results if r.get("step") == "题卡"), {}).get("asked") or []
     out = lib.judge(params, results, camera_code)
-    for word, options in (("填换算", ["กล่อง", "填换算"]), ("填单位成本", ["不结转", "填单位成本"])):
-        rows = [row for row in asked if word in (row.get("words") or [])]
+    told = next((word for row in asked for word in row.get("words") or [] if word.endswith(" = ? กล่อง")), "")
+    unit = told.removeprefix("1 ").removesuffix(" = ? กล่อง")  # 票面单位：两个方向都写明谁等于几个谁（12-24 D-97）
+    for word, options in ((told, ["กล่อง", f"1 กล่อง = ? {unit}", f"1 {unit} = ? กล่อง"]), ("填单位成本", ["不结转", "填单位成本"])):
+        rows = [row for row in asked if word and word in (row.get("words") or [])]
         out.append({"case": f"出一次「{word}」那一题：选项只有这几个，不预选、不标推荐、没有「其他」；选了没填数不能往下", "seen": rows,
                     "ok": len(rows) == 1 and rows[0]["words"] == options and not rows[0]["checked"] and not rows[0]["badge"]
                     and not rows[0]["other"] and rows[0]["blocked"] and rows[0]["box"]})
