@@ -550,6 +550,12 @@ class WindowsDesk:
                 i += 1
             mods = []
 
+    def press_digit(self, digit: str) -> None:
+        """按一个数字键（按下 + 抬起），不是送一个字。"""
+        if len(digit) != 1 or not digit.isascii() or not digit.isdigit():
+            raise Refused(f"not a digit: {digit!r}")
+        self._tap(ord(digit))
+
     def key_combo(self, text: str, repeat: int = 1) -> None:
         parts = [p for p in text.replace(" ", "+").split("+") if p]
         *mods, last = parts or [""]
@@ -1061,7 +1067,7 @@ class WindowsDesk:
             raise Hung(f"express not responding ({state.get('why', '')})")
 
     GATED = frozenset({"keys", "key", "type", "paste", "command", "dialog_button", "menu", "close_form", "grid_click",
-                       "box_active", "click", "drag", "scroll", "mouse", "find_document", "field_click"})
+                       "box_active", "click", "drag", "scroll", "mouse", "find_document", "field_click", "press"})
 
     # ── 动作分发 ────────────────────────────────────────────────────────────
     def do(self, a: Dict) -> Dict:
@@ -1119,6 +1125,10 @@ class WindowsDesk:
             self.guard()
             {"keys": lambda: self.sendkeys(a["text"]), "key": lambda: self.key_combo(a["text"], a.get("repeat", 1)),
              "type": lambda: self.type_any(a["text"]), "paste": lambda: self.paste(a["text"])}[op]()
+            return {}
+        if op == "press":
+            self.guard()
+            self.press_digit(str(a["text"]))
             return {}
         if op == "click":
             self.click(a["x"], a["y"], a.get("button", "left"), int(a.get("count", 1)))

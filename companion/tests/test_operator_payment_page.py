@@ -295,7 +295,7 @@ def test_a_box_nobody_knows_is_left_for_a_person():
     real = sim._key_token
     sim._key_token = lambda token: sim.dialog("odd", "ExpressI", "คำถามที่ไม่รู้จัก", buttons=("ตกลง", "ยกเลิก")) if token == "{F7}" else real(token)
     rec = Engine(sim, recipe, PayBook(sim), sleep=lambda _s: None).run(_doc())
-    assert (rec["reason"], rec["held"], sim.edits) == ("payment_left", True, 1) and sim.dialogs[-1]["name"] == "odd"
+    assert (rec["reason"], rec["held"], sim.edits) == ("payment_left", True, 0) and sim.dialogs[-1]["name"] == "odd"
 
 
 def test_the_note_box_closing_slowly_is_not_an_unexpected_box():
@@ -323,6 +323,39 @@ def test_running_out_of_budget_after_the_first_save_still_says_it_is_cash(monkey
     monkeypatch.setattr(payment_page, "finish", lambda _engine: (_ for _ in ()).throw(BudgetStop("budget")))
     rec, _sim, _engine = _run(_doc())
     assert rec["reason"] == "payment_left" and rec["stop_batch"]
+
+
+def test_the_number_is_pressed_not_typed_and_checked_before_enter():
+    """送字会打两遍（真机「003」）：发的是按键；框里不是要的序号就不回车、不选。"""
+    rec, sim, _engine = _run(_doc())
+    assert rec["outcome"] == "saved" and not any(line == "type 03" for line in sim.log) and not rec["events"][-1].get("error")
+    recipe = _recipe()
+    sim = PayExpress(recipe.data, background=True)
+    real = sim._search
+    sim._search = lambda text: real(text * 2)
+    rec = Engine(sim, recipe, PayBook(sim), sleep=lambda _s: None).run(_doc())
+    assert (rec["reason"], bool(rec.get("held"))) == ("payment_left", False) and "search box" in rec["detail"]
+    assert not sim.dialogs and not sim.editing and not sim.book["APRCPCQ"]
+
+
+def test_the_boxes_of_the_page_are_not_waited_out_as_unknown():
+    """备注框、名单不在配方的认框名单里：不当成认不出的框多等 5 秒（真机一张多等 10 秒）。"""
+    rec, _sim, _engine = _run(_doc())
+    assert rec["outcome"] == "saved" and not [event for event in rec["events"] if event["kind"] == "lock_wait"], rec["events"]
+
+
+@pytest.mark.parametrize("digit", ["", "12", "a", "๓"])
+def test_only_one_plain_digit_can_be_pressed(digit):
+    from companion.express_operator.bg_desk import BackgroundDesk
+    from companion.express_operator.desk import Refused
+
+    sent = []
+    desk = BackgroundDesk.__new__(BackgroundDesk)
+    desk._press = sent.append
+    desk.press_digit("3")
+    with pytest.raises(Refused):
+        desk.press_digit(digit)
+    assert sent == [0x33]
 
 
 def test_money_cells_need_one_clear_row():
