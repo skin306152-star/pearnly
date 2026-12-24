@@ -189,6 +189,75 @@ def test_a_new_hook_starts_from_nothing():
     assert source.index("self.echo.reset()") < source.index('name="presence-hooks"')
 
 
+def test_a_tab_the_person_presses_in_his_own_express_counts_like_an_enter():
+    """他按 Tab 走格也会引出同样一串：先放过他的。串里补的那下 Tab 不能再记成他按的。"""
+    for program in (False, True):   # 本机按的、远程软件替他按的
+        rig = Rig()
+        rig.echo.sending()
+        rig.echo.sending()
+        rig.key(VK_TAB, 1, program=program)
+        rig.key(VK_TAB, 0, program=program)
+        rig.now += 0.02
+        assert rig.eaten() == []
+        assert rig.eaten() == rig.eaten() == [(VK_TAB, 1), (VK_TAB, 0)]
+
+
+@pytest.mark.parametrize("held", [LALT, LCTRL])
+def test_switching_windows_with_alt_tab_is_not_an_entry(held):
+    rig = Rig()
+    rig.key(held, 1, program=False)
+    rig.key(VK_TAB, 1, program=False)
+    rig.key(held, 0, program=False)
+    rig.echo.sending()
+    assert rig.eaten() == [(VK_TAB, 1), (VK_TAB, 0)]
+
+
+def test_every_enter_the_person_pressed_quickly_is_let_through():
+    rig = Rig()
+    rig.echo.sending()
+    for _ in range(5):
+        rig.key(VK_ENTER, 1, program=False)
+        rig.now += 0.05
+    assert [rig.eaten() for _ in range(6)] == [[]] * 5 + [[(VK_TAB, 1), (VK_TAB, 0)]]
+
+
+def test_the_persons_run_is_settled_even_when_nothing_of_ours_is_open():
+    """我们没投键时到的那一串是他的：当场销账，不留到后面替我们的一串放行。"""
+    rig = Rig()
+    rig.key(VK_ENTER, 1, program=False)
+    assert rig.eaten() == []
+    rig.echo.sending()
+    assert rig.eaten() == [(VK_TAB, 1), (VK_TAB, 0)]
+
+
+def test_an_enter_in_a_line_cell_leaves_nothing_behind():
+    """明细格只冒单独一下「松左 Ctrl」，没有那一串：这一笔就销了。"""
+    rig = Rig()
+    rig.key(VK_ENTER, 1, program=False)
+    assert rig.key(LCTRL, 0) == OTHER
+    rig.echo.sending()
+    assert rig.eaten() == [(VK_TAB, 1), (VK_TAB, 0)]
+
+
+def test_our_own_line_cells_do_not_use_up_what_the_person_pressed():
+    """代录走明细时自己也冒单独一下「松左 Ctrl」：先销我们的，人刚按的那一下还在，他的一串照样放行。"""
+    rig = Rig()
+    rig.echo.sending()
+    rig.key(VK_ENTER, 1, program=False)
+    rig.key(LCTRL, 0)
+    rig.echo.sending()
+    assert rig.eaten() == []
+
+
+def test_the_ctrl_after_the_persons_run_is_not_counted_twice():
+    rig = Rig()
+    for _ in range(2):
+        rig.key(VK_ENTER, 1, program=False)
+    assert rig.eaten() == []   # 末尾那下松 Ctrl 属于这一串，不再销第二笔
+    rig.echo.sending()
+    assert rig.eaten() == [] and rig.eaten() == [(VK_TAB, 1), (VK_TAB, 0)]
+
+
 def test_no_more_are_kept_back_than_were_sent():
     rig = Rig()
     rig.echo.sending()
@@ -255,8 +324,8 @@ def test_the_background_desk_announces_each_enter_and_when_express_is_done(monke
         def _post(self, _hwnd, msg, vk, _l):
             calls.append((msg, vk))
 
-        def _send_message(self, *_a, **_k):
-            return 0
+        def _answers(self, *_a):
+            return True
 
         def _thread_info(self):
             return type("I", (), {"hwndFocus": 5, "hwndActive": 1})()
