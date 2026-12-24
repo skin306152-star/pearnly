@@ -8,7 +8,7 @@ from frappe import _
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.purchasing import contracts, files
-from pearnly_erp_portal.recognition import billing, checks, dates, originals, policy
+from pearnly_erp_portal.recognition import billing, checks, dates, originals, own_company, policy
 from pearnly_core.originals import registered
 from pearnly_core.originals.rules import recognition_type
 from pearnly_core.tax_documents import amounts as doc_amounts, codes as tax_codes, rules as tax_rules
@@ -183,8 +183,7 @@ def recognise(attachments, document_name=None, billing_reference=None, company=N
         units = billing.pages(images)
     # 照旧线上：先便宜模型、最低思考读，过不了确定性检查才升级重读（见 `recognition.policy`）。
     billing.gate(units)
-    own_tax, own_name = (frappe.db.get_value("ERP Company", company, ["tax_id", "company_name"]) or ("", "")) if company else ("", "")
-    own_tax = re.sub(r"\D", "", str(own_tax or ""))
+    own_tax, own_name = own_company.of(company)
     documents = policy.read_all(PROMPT, images, structured=_structured, review=review, label="purchase",
                                 fields=HEADER_FIELDS, finish=_finish, progress=progress, own_tax=own_tax or None,
                                 originals=refs, own_name=own_name or None)
@@ -519,7 +518,7 @@ def _anchor_with_ocr(documents, images, company):
     text = ocr.text_from_image(*images[0])
     if not text:
         return documents
-    own = re.sub(r"\D", "", str(frappe.db.get_value("ERP Company", company, "tax_id") or "")) if company else ""
+    own, _name = own_company.of(company)
     return [(*_anchor(result, issues, text, own), model) if wanted & set(issues) else (result, issues, model)  # loop-query: 只有单张图片才走到这里
             for result, issues, model in documents]
 
