@@ -289,6 +289,23 @@ def test_the_item_master_shows_the_source_warehouse_until_the_transfer_empties_i
     assert {_stloc(rl_book, "ICE01", loc)["LMOVDAT"] for loc in ("01", "02")} == {dt.date(2026, 10, 30)}
 
 
+def test_voiding_a_transfer_with_a_later_document_keeps_the_item_master_on_the_receiving_warehouse(rl_book):
+    """作废的不是这件存货最后写的单：主档已经跟着后来的单走，不拉回调出仓。"""
+    from account_rules_fixture import isinfo
+    from test_dbf_stock import _chain
+    isinfo(rl_book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y")
+    _chain(rl_book, "ICE01", "01", MLOTNUM="202509010RR0000001     1", MREMBAL=5.0, MREMVAL=50.0, LOCVAL=50.0)
+    first = _write(rl_book, _transfer([_line("ICE01", 1)]))
+    later = _write(rl_book, _transfer([_line("ICE01", 1)]))
+    assert first.ok and later.ok, (first.error, later.error)
+    payload = {"payload_version": 14, "direction": "stock", "action": "void", "doctype": "RL", "docnum": first.docnum,
+               "items": [{"seq": 1, "code": "ICE01", "loccod": "01", "qty": "1"}]}
+    out = dbf_void.void_stock_entry(payload, rl_book, selected_dir=str(rl_book))
+    assert out.ok, out.error
+    master, target = _rows(rl_book, "STMAS", STKCOD="ICE01")[0], _stloc(rl_book, "ICE01", "02")
+    assert [master[name] for name in ("MLOTNUM", "MREMBAL", "MREMVAL")] == [target[name] for name in ("MLOTNUM", "MREMBAL", "MREMVAL")]
+
+
 def test_same_day_documents_written_after_an_over_issue_start_from_the_opening_state_as_native_recalculates(rl_book):
     """11-20 69EXP 先进先出 + 分仓计价 + 允许负库存逐张实录（P0–P5）：原生每存一张单把这件存货在这个仓当天的明细按动作类别重排、
     从排最前那一行记的写前值起整段重算。出库 12 个（开日 10 个 @712.8，出超 2）之后同一天再写调拨、调增：调拨（4）与调增（1）都排在
