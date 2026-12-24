@@ -804,6 +804,18 @@ class WindowsDesk:
             f["label"] = best[1] if best else ""
         return {"fields": inputs}
 
+    def field_click(self, hwnd: int) -> Dict:
+        """给单据窗口里的一个输入格投一次鼠标点击（不动真鼠标），光标由它自己接过去。只点当前单据窗口里看得见、能用的编辑格。"""
+        self.guard()
+        cell = next((ch for ch in self._children(self.active_form()) if self._hid(ch) == hwnd), None)
+        if cell is None or self._cls(cell) != "Edit" or not user32.IsWindowVisible(cell) or not user32.IsWindowEnabled(cell):
+            raise Refused("no such field, or it is grey")
+        left, top, right, bottom = self._rect(cell)
+        at = (((bottom - top) // 2) << 16) | min(4, max(0, right - left - 1))
+        user32.PostMessageW(cell, 0x0201, 0x0001, at)
+        user32.PostMessageW(cell, 0x0202, 0, at)
+        return {"clicked": hwnd}
+
     def login_fill(self, a: Dict) -> Dict:
         """自动登录：在标题含 ``title`` 的登录窗里，按格子左边的标签找到用户名格和密码格，直接把字填进去（WM_SETTEXT，不经键盘、
         不经剪贴板），再按「OK」。用户名和密码只在这一次调用的内存里，不回、不记。"""
@@ -1049,7 +1061,7 @@ class WindowsDesk:
             raise Hung(f"express not responding ({state.get('why', '')})")
 
     GATED = frozenset({"keys", "key", "type", "paste", "command", "dialog_button", "menu", "close_form", "grid_click",
-                       "box_active", "click", "drag", "scroll", "mouse", "find_document"})
+                       "box_active", "click", "drag", "scroll", "mouse", "find_document", "field_click"})
 
     # ── 动作分发 ────────────────────────────────────────────────────────────
     def do(self, a: Dict) -> Dict:
@@ -1140,6 +1152,8 @@ class WindowsDesk:
             return self.dialog_button(a["text"])
         if op == "grid_click":
             return self.grid_click(a.get("offset", (112, 30)))
+        if op == "field_click":
+            return self.field_click(int(a["hwnd"]))
         if op == "login_fill":
             return self.login_fill(a)
         if op == "company_pick":
