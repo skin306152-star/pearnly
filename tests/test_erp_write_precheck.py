@@ -1463,8 +1463,9 @@ class MrErp(Precheck):
         found = self.push.party_of(self.push.PURCHASE, supplier, "S", address="单头地址")
         self.assertEqual((found["address"], found["phone"]), ("单头地址", "081"))
         self.assertEqual(self.push.party_of(self.push.PURCHASE, supplier, "S")["address"], "档上地址")
-        customer = Row({"express_code": "", "customer_name": "C", "tax_id": "", "branch_no": "", "address": "", "contact_phone": ""})
-        self.assertFalse({"address", "phone"} & set(self.push.party_of(self.push.SALES, customer, "C")))
+        customer = Row({"express_code": "", "customer_name": "C", "tax_id": "", "branch_no": "", "address": "", "contact_phone": "", "contact_email": ""})
+        self.assertFalse({"address", "phone", "email"} & set(self.push.party_of(self.push.SALES, customer, "C")))
+        self.assertEqual(self.push.party_of(self.push.SALES, Row({**customer, "contact_email": "a@b.co"}), "C")["email"], "a@b.co")
         self.assertEqual(self.push.party_of(self.push.SALES, customer, "C", address="ที่อยู่")["address"], "ที่อยู่")
 
     def test_the_card_names_the_account_set_the_document_goes_into(self):

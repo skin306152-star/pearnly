@@ -1319,14 +1319,14 @@ class PureRules(unittest.TestCase):
             body = express_contracts.document(ref="X-1@1", direction=direction, doc_date="2026-12-25", number="X-1",
                                               company={"tax_id": "0105989581512", "branch": "00000"},
                                               party={"code": "", "name": "ใหม่", "tax_id": "0105561000046", "branch": "00000",
-                                                     "address": "  12 ถนนยาว " * 20, "phone": "02-111"},
+                                                     "address": "  12 ถนนยาว " * 20, "phone": "02-111", "email": "a@b.co"},
                                               paid=False, has_vat=True, total="107.00", vat="7.00",
                                               lines=[{"name": "A", "qty": "1", "amount": "100.00", "stock": True}])
             self.assertEqual(express_contracts.pages(body)[0]["fields"][f"{side}_addr"], body["party"]["address"])
             flat = contracts.history(body, company_name="เรา")
             self.assertEqual((flat["fields"][f"{side}_addr"], flat["fields"][phone_key]), (body["party"]["address"], "02-111"))
             made = (autocreate._seller_from_history if side == "seller" else autocreate._buyer_from_history)(flat)
-            self.assertEqual((made["address"], made["phone"]), (body["party"]["address"], "02-111"))
+            self.assertEqual((made["address"], made["phone"], made["email"]), (body["party"]["address"], "02-111", "a@b.co"))
 
     def test_items_with_a_ledger_code_go_into_the_product_lookup(self):
         """11-24 测试账套真写：从 MR.ERP 读来的物料（记着它的商品代码）原来不带代码，导入按品名新建、撞上同名已有商品，报

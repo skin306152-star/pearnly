@@ -464,8 +464,8 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
                       # 票面对方记号（客户编号 / 分店原文，12-14）：同税号几个 Express 档时按它问、记
                       **{key: str(party[key]).strip()[:80] for key in ("customer_no", "branch_text")
                          if str(party.get(key) or "").strip()},
-                      # 对方的地址、电话：随单新建档时带上（D-112，原来不交，新档地址全空）。地址原样整段交，放不下账本栏位的由写入那一端截断并说明
-                      **{key: str(party[key]).strip()[:limit] for key, limit in (("address", 1000), ("phone", 60))
+                      # 对方的地址、电话、邮箱：随单新建档时带上（D-112，原来不交，新档地址全空）。地址原样整段交，放不下账本栏位的由写入那一端截断并说明
+                      **{key: str(party[key]).strip()[:limit] for key, limit in (("address", 1000), ("phone", 60), ("email", 140))
                          if str(party.get(key) or "").strip()},
                       # 提交前的表单里人在客户 / 供应商栏选的档（`push.form_document`）：同税号几个档时它就是这张票的答案
                       **({"picked": True} if party.get("picked") is True else {}),

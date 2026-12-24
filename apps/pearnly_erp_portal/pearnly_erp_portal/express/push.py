@@ -314,7 +314,8 @@ def ref(name, creation) -> str:
 
 def _party(doctype, doc):
     if doctype == SALES:
-        row = frappe.db.get_value("ERP Customer", doc.customer, ["express_code", "customer_name", "tax_id", "branch_no", "address", "contact_phone"],
+        row = frappe.db.get_value("ERP Customer", doc.customer, ["express_code", "customer_name", "tax_id", "branch_no", "address", "contact_phone",
+                                                                 "contact_email"],
                                   as_dict=True) if doc.customer else None
         return {**party_of(SALES, row, doc.buyer_name, address=getattr(doc, "address", "")), **marks_of(getattr(doc, "ocr_review", None))}
     row = frappe.db.get_value("ERP Supplier", doc.supplier, ["express_code", "supplier_name", "tax_id", "branch_no", "address", "phone"],
@@ -364,16 +365,16 @@ def party_of(doctype, row, name, tax_id="", branch="", address=""):
         row = row or {}
         return {"code": row.get("express_code") or "", "name": name or row.get("customer_name"),
                 "tax_id": row.get("tax_id") or "", "branch": row.get("branch_no") or "", **({"walk_in": True} if walk_in else {}),
-                **_contact(address or row.get("address"), row.get("contact_phone"))}
+                **_contact(address or row.get("address"), row.get("contact_phone"), row.get("contact_email"))}
     row = row or {}
     return {"code": row.get("express_code") or "", "name": name or row.get("supplier_name"),
             "tax_id": tax_id or row.get("tax_id") or "", "branch": branch or row.get("branch_no") or "",
             **_contact(address or row.get("address"), row.get("phone"))}
 
 
-def _contact(address, phone) -> dict:
-    """随单新建的对方档带的地址、电话（D-112）：单头写的地址优先，没有用对方档的；空的不放。"""
-    return {key: str(value).strip() for key, value in (("address", address), ("phone", phone)) if str(value or "").strip()}
+def _contact(address, phone, email="") -> dict:
+    """随单新建的对方档带的地址、电话、邮箱（D-112）：单头写的地址优先，没有用对方档的；空的不放。联系人两本账都没有对应栏，不交。"""
+    return {key: str(value).strip() for key, value in (("address", address), ("phone", phone), ("email", email)) if str(value or "").strip()}
 
 
 def _lines(doctype, doc):
