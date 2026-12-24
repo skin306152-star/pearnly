@@ -93,6 +93,7 @@ class Draft:
     head_disc: str = ""  # 单头折扣（``fit_lines``：各行凑整多出来的几分合在一起）；空 = 不填
     tax_rate: str = ""  # 要在单头改成的税率：供应商档上是 0、票面有税时（``precheck.before_open``）；空 = 用 Express 带出的
     docnum: str = ""  # 销售：要打进单号格的票面号（与直写同一个判定，``precheck.before_open``）；空 = 由 Express 往下编
+    void_empty: str = ""  # 载荷 ``operator.void_empty``：人在对话里点了【作废】的那张空单号（回执 meta.partial 带 empty 的才给按钮）
     due: str = ""  # 到期日，公历 ISO（载荷 ``due_date_be``，与直写同一份）；空 = 载荷没带，用 Express 按对方档带出的账期
 
     def __post_init__(self):
@@ -286,6 +287,7 @@ def from_payload(doc_id: str, payload: Dict) -> Draft:
                  pay_route=_pay_route(options.get("pay_route")),
                  srv_vattyp=_srv_vattyp(payload.get("srv_vattyp")),
                  dialog_answers=dialog_answers(options.get("dialog_answers")),
+                 void_empty=str(options.get("void_empty") or "").strip()[:20],
                  due=_be_to_iso(payload["due_date_be"]) if payload.get("due_date_be") else "",
                  department=department, department_none=not department and payload.get("depcod_none") is True)
 
