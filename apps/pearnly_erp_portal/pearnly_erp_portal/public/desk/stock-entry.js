@@ -78,7 +78,7 @@
 			// Link 到 `ERP Warehouse`（用户 2026-09-23："我说用官方原生，这是第四遍了"）：下拉里只列**当前公司**的仓库。
 			...(transfer ? [{ fieldtype: "Section Break" },
 				p.place.field({ label: t("trade.fromWarehouse"), editable, reqd: true, warehouse: doc.warehouse,
-					onchange: () => place?.changed() }),
+					onchange: () => { place?.changed(); void department_follow?.changed(); } }),
 				{ fieldtype: "Column Break" },
 				p.place.field({ label: t("trade.toWarehouse"), editable, reqd: true, warehouse: doc.to_warehouse,
 					fieldname: "to_warehouse" })] : []),
@@ -108,12 +108,13 @@
 		// 只有一个仓的公司不出仓库栏。调拨的行就是单头调出仓，单头一变行跟着变（`p.place.track`）。
 		let place = null;
 		// 把逐条明细挂到某一处（弹窗 / 整页），并把实例记在闭包上（按钮、取值、搬家都要用）。
-		// `follow`：新单的部门跟着第一条行选的仓取建议（`p.department.follow` 的起点 `{department, from}`）；已存的草稿照单上的，不给
+		// `follow`：新单的部门跟着第一条行选的仓（调拨是单头调出仓）取建议（`p.department.follow` 的起点 `{department, from}`）；已存的草稿照单上的，不给
 		function mount_lines(container, rows, target, defaults = {}, department = "", follow = null) {
 			head = target;
 			p.place.put(head, "department", department);
-			const first_place = () => lines?.lines.map(line => line.form?.get_value("warehouse")).find(Boolean) || "";
-			department_follow = follow && !transfer ? p.department.follow(head, prefill_kind, { ...follow, warehouse: first_place }) : null;
+			const first_place = () => (transfer ? head?.fields_dict?.warehouse?.get_value()
+				: lines?.lines.map(line => line.form?.get_value("warehouse")).find(Boolean)) || "";
+			department_follow = follow ? p.department.follow(head, prefill_kind, { ...follow, warehouse: first_place }) : null;
 			const value = key => head?.fields_dict?.[key]?.get_value() || "";
 			lines = p.trade.lines_editor(t, { cost: true, locked_price: !priced, adjust, data: rows || [],
 				single: Boolean(defaults.single), on_place: () => void department_follow?.changed(),
