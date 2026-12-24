@@ -7,7 +7,8 @@
 - 路径拆段，拒绝空路径、``.``、``..``、盘符、以分隔符开头的绝对 / UNC 路径与 Windows 不认的字符；最终路径（解开符号链接与
   联接点之后）必须仍在根目录里面（outside_root）；
 - 只认 ``FETCH_EXTENSIONS``（与云端 ``folder_intake.contracts.FETCH_EXTENSIONS``、对话附件同一份），一份最多 44 MB（同对话附件上限）；
-- 列文件跳过隐藏、临时与 Office 锁文件，限时限量限深（看不完、有更深的文件夹没进去都标 ``truncated``），新的在前；
+- 列文件跳过隐藏、临时与 Office 锁文件，限时限深（看不完、有更深的文件夹没进去都标 ``truncated``），新的在前：先看最近改过的文件夹
+  （放进、删掉文件会改文件夹的修改时间）、同时一层层往下看，大共享目录看不完时交回的也是最近的那些（12-24，原来按名字的顺序看、只在看到的那部分里排）；
   不进符号链接 / 联接点：经它们到的文件要么在根目录外（取不了，outside_root），要么在根目录里、按真实路径已经列出，
   所以不算没列完。
 """
@@ -15,6 +16,8 @@
 from __future__ import annotations
 
 import gzip
+import heapq
+import itertools
 import json
 import os
 import re
@@ -31,7 +34,8 @@ FETCH_EXTENSIONS = (".bmp", ".csv", ".docx", ".gif", ".heic", ".heif", ".jpeg", 
                     ".tif", ".tiff", ".tsv", ".txt", ".webp", ".xls", ".xlsx")
 FILE_MAX_BYTES = MAX_BYTES["folder_fetch"]
 LIST_MAX = 5000
-SCAN_ENTRIES = 50_000
+# 最多看这么久：对话里有人在等这份清单（服务端 ``tools.FOLDER_LIST_WAIT_SECONDS`` 45 秒），看不完就先交最近改过的。不另限看几项：
+# 只留最新的 ``limit`` 份，看得再多也不多占内存（12-24，原来看满 5 万项就停）
 SCAN_SECONDS = 10.0
 DEPTH = 12
 _BAD = re.compile(r'[<>:"|?*\x00-\x1f]')
@@ -67,17 +71,21 @@ def _parts(value, *, allow_empty: bool) -> list:
 
 def _inside(root: Path, target) -> bool:
     """解开符号链接与联接点后，``target`` 仍在根目录里面（或就是根目录）。"""
-    base = os.path.normcase(os.path.realpath(str(root)))
+    return _within(os.path.normcase(os.path.realpath(str(root))), target)
+
+
+def _within(base: str, target) -> bool:
     real = os.path.normcase(os.path.realpath(str(target)))
     return real == base or real.startswith(base.rstrip("\\/") + os.sep)
 
 
-def _is_link(path: str) -> bool:
+def _entries(folder: str):
+    """一个文件夹里的各项；打不开的（没有权限、列的时候没了）当空的跳过。Windows 上大小、修改时间随目录项一起回来，不逐份再问一次。"""
     try:
-        info = os.lstat(path)
+        with os.scandir(folder) as found:
+            yield from found
     except OSError:
-        return True
-    return stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) in _REPARSE_TAGS
+        return
 
 
 def _extensions(value) -> tuple:
@@ -97,38 +105,66 @@ def list_files(cfg, params: dict, *, clock: Callable[[], float] = time.monotonic
     limit = params.get("limit")
     limit = limit if type(limit) is int and 0 < limit <= LIST_MAX else LIST_MAX
     deadline = clock() + SCAN_SECONDS
-    found, scanned, truncated = [], 0, False
-    base_depth = len(start.parts)
-    for current, dirs, names in os.walk(start):
-        here = Path(current)
-        dirs[:] = sorted(d for d in dirs if not _skipped_name(d) and not _is_link(os.path.join(current, d)))
-        if dirs and len(here.parts) - base_depth >= DEPTH:
-            dirs[:] = []
-            truncated = True  # 更深的文件夹没进去：清单不全
-        for name in sorted(names):
+    base = os.path.normcase(os.path.realpath(str(root)))
+    prefix = start.relative_to(root).parts
+    newest, scanned, truncated = [], 0, False   # newest：最多留 limit 份的小根堆，最旧的先挤出去
+    order = itertools.count()
+    # 两种先后轮着看：最近改过的先看；浅层的先看——深处放进新文件只改最里面那层的时间，上面几层还是旧的，先把浅层打开才看得到它
+    recent, shallow, waiting = [], [], {}   # waiting：还没看的 {序号: (位置, 相对根目录的各段)}
+
+    def add(where: str, at: float, parts: tuple) -> None:
+        number = next(order)
+        waiting[number] = (where, parts)
+        heapq.heappush(recent, (-at, number))
+        heapq.heappush(shallow, (len(parts), number))
+
+    def take() -> tuple:
+        queue = recent if next(turns) % 2 else shallow
+        while queue[0][-1] not in waiting:   # 另一边已经看过的
+            heapq.heappop(queue)
+        return waiting.pop(heapq.heappop(queue)[-1])
+
+    turns = itertools.count(1)
+    add(str(start), 0.0, prefix)
+    while waiting and not (scanned and clock() > deadline):
+        here, parts = take()
+        deep = len(parts) - len(prefix) >= DEPTH
+        for entry in _entries(here):
             scanned += 1
-            if scanned > SCAN_ENTRIES or clock() > deadline:
+            if clock() > deadline:
                 truncated = True
                 break
-            if _skipped_name(name) or not name.lower().endswith(extensions):
-                continue
-            path = here / name
-            relative = "\\".join(path.relative_to(root).parts)
-            if search and search not in relative.casefold():
+            if _skipped_name(entry.name):
                 continue
             try:
-                info = os.stat(path)
+                info = entry.stat(follow_symlinks=False)
+                link = stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) in _REPARSE_TAGS
+                if stat.S_ISDIR(info.st_mode) and not link:
+                    if deep:
+                        truncated = True   # 更深的文件夹没进去：清单不全
+                    else:
+                        add(entry.path, info.st_mtime, (*parts, entry.name))
+                    continue
+                if not entry.name.lower().endswith(extensions):
+                    continue
+                if link:   # 指向根目录里面的文件照列，跳出去的不列
+                    info = os.stat(entry.path)
+                    if not _within(base, entry.path):
+                        continue
             except OSError:
                 continue
-            if not stat.S_ISREG(info.st_mode) or not _inside(root, path):
+            relative = "\\".join((*parts, entry.name))
+            if not stat.S_ISREG(info.st_mode) or (search and search not in relative.casefold()):
                 continue
-            found.append({"path": relative, "name": name, "size": info.st_size, "modified": info.st_mtime,
-                          "result_folder": any(is_result_folder(part) for part in relative.split("\\")[:-1])})
-        if truncated:
-            break
-    found.sort(key=lambda row: (-row["modified"], row["path"]))
-    if len(found) > limit:
-        found, truncated = found[:limit], True
+            row = {"path": relative, "name": entry.name, "size": info.st_size, "modified": info.st_mtime,
+                   "result_folder": any(is_result_folder(part) for part in parts)}
+            if len(newest) < limit:
+                heapq.heappush(newest, (info.st_mtime, next(order), row))
+            else:
+                truncated = True
+                heapq.heappushpop(newest, (info.st_mtime, next(order), row))
+    truncated = truncated or bool(waiting)
+    found = sorted((row for _at, _n, row in newest), key=lambda row: (-row["modified"], row["path"]))
     payload = {"files": found, "truncated": truncated, "scanned": scanned}
     content = gzip.compress(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
     if len(content) > MAX_BYTES["folder_list"]:
