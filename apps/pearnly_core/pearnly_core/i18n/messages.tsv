@@ -1290,6 +1290,7 @@ The unit of this new item could not be determined. Select a unit.	无法确定�
 The unit on the document is not a unit of this item. Select a unit or enter a conversion.	票面单位不是该物料的单位，请选择单位或填写换算。	หน่วยนับในเอกสารไม่ใช่หน่วยนับของสินค้านี้ กรุณาเลือกหน่วยนับหรือกรอกอัตราแปลง	証憑の単位はこの品目の単位ではありません。単位を選択するか換算を入力してください。	choice.why.unit_existing
 This item has no cost to post. Select how to record the cost.	该物料没有可结转的成本，请选择成本的记法。	สินค้านี้ไม่มีต้นทุนสำหรับลงบัญชี กรุณาเลือกวิธีบันทึกต้นทุน	この品目には計上できる原価がありません。原価の記帳方法を選択してください。	choice.why.cost_basis
 This payment method has no receiving account yet. Select one.	这种收款方式还没有对应的收款科目，请选择。	วิธีรับเงินนี้ยังไม่มีบัญชีรับเงิน กรุณาเลือก	この入金方法には入金勘定がありません。選択してください。	choice.why.receipt
+The document was not paid in cash. Select its payment method in Express.	此单不是付现金，请选择 Express 中的付款方式。	เอกสารนี้ไม่ได้ชำระด้วยเงินสด กรุณาเลือกวิธีชำระเงินใน Express	この伝票は現金払いではありません。Express の支払方法を選択してください。	choice.why.pay_method
 No sales return account has been set for this account set. Select one.	此账套还没有记过销货退回科目，请选择。	ชุดบัญชีนี้ยังไม่มีบัญชีรับคืนสินค้า กรุณาเลือก	この会計データには売上返品の科目がありません。選択してください。	choice.why.refund
 This document has {0} items to select	这张票有 {0} 项需要选择	เอกสารนี้มี {0} รายการที่ต้องเลือก	この伝票で選択が必要な項目は {0} 件です	choice.manyTitle
 Allow negative stock	允许负库存	อนุญาตให้สินค้าติดลบ	マイナス在庫を許可	express.item.negallow

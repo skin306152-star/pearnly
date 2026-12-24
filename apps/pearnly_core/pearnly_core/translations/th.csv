@@ -945,6 +945,7 @@ The customer records with this tax ID have a different branch from the document.
 "The details are not confirmed yet, so it cannot be pushed to DMS",ข้อมูลยังไม่ได้ยืนยัน จึงไม่สามารถส่งไปยัง DMS ได้
 The document does not say how it was paid. Select cash or credit.,เอกสารไม่ระบุวิธีชำระเงิน กรุณาเลือกเงินสดหรือเงินเชื่อ
 The document number the supplier issued; it must be kept as-is,เลขเอกสารที่ผู้จำหน่ายออก ต้องเก็บตามต้นฉบับ
+The document was not paid in cash. Select its payment method in Express.,เอกสารนี้ไม่ได้ชำระด้วยเงินสด กรุณาเลือกวิธีชำระเงินใน Express
 The export could not be created.,ไม่สามารถสร้างไฟล์ส่งออกได้
 The file is ready,ไฟล์พร้อมแล้ว
 The identity service refused the password change: {0} {1},บริการตัวตนปฏิเสธการเปลี่ยนรหัสผ่าน: {0} {1}
@@ -1230,6 +1231,7 @@ choice.why.erp_location_out,เอกสารนี้มีสินค้า�
 choice.why.item,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้าหรือสร้างใหม่
 choice.why.item_expense,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกเป็นค่าใช้จ่าย
 choice.why.location,ชุดบัญชีนี้มีหลายคลัง กรุณาเลือกคลังของสินค้ารายการนี้
+choice.why.pay_method,เอกสารนี้ไม่ได้ชำระด้วยเงินสด กรุณาเลือกวิธีชำระเงินใน Express
 choice.why.payment,เอกสารไม่ระบุวิธีชำระเงิน กรุณาเลือกเงินสดหรือเงินเชื่อ
 choice.why.receipt,วิธีรับเงินนี้ยังไม่มีบัญชีรับเงิน กรุณาเลือก
 choice.why.refund,ชุดบัญชีนี้ยังไม่มีบัญชีรับคืนสินค้า กรุณาเลือก

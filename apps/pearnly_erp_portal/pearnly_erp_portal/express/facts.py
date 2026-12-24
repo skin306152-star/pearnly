@@ -155,6 +155,9 @@ def _reported(data) -> dict:
         out["catalog_fingerprint"] = fingerprint
     if catalog.get("isacc_candidates") is not None:
         out["reported_stock_acc_groups"] = report_rules.sanitize_stock_acc_groups(catalog["isacc_candidates"])
+    methods = report_rules.sanitize_pay_methods(data.get("pay_methods"))
+    if methods is not None:
+        out["reported_pay_methods"] = methods  # 账套自己的付款 / 收款方式（`express_rules.push.pay_method`，12-24 D-56）
     # 读回之后写成回执带回的新建主档行（:func:`add_new_masters`）：读回目录里没有的码追加在后面
     written = report_rules.sanitize_new_masters(data.get(WRITTEN))
     for side, _keys in report_rules.NEW_MASTER_LISTS:

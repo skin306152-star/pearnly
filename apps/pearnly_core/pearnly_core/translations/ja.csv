@@ -945,6 +945,7 @@ The customer records with this tax ID have a different branch from the document.
 "The details are not confirmed yet, so it cannot be pushed to DMS",情報が未確定のためDMSへ送信できません
 The document does not say how it was paid. Select cash or credit.,伝票に支払方法の記載がありません。現金か掛けを選択してください。
 The document number the supplier issued; it must be kept as-is,仕入先が発行した伝票番号。そのまま保持する必要があります
+The document was not paid in cash. Select its payment method in Express.,この伝票は現金払いではありません。Express の支払方法を選択してください。
 The export could not be created.,エクスポートファイルを作成できませんでした。
 The file is ready,ファイルの準備ができました
 The identity service refused the password change: {0} {1},アイデンティティサービスがパスワード変更を拒否しました: {0} {1}
@@ -1230,6 +1231,7 @@ choice.why.erp_location_out,この伝票には出庫する品目があります�
 choice.why.item,伝票の品名に一致する品目がありません。品目を選択するか新規作成してください。
 choice.why.item_expense,伝票の品名に一致する品目がありません。品目を選択、新規作成、または経費として計上してください。
 choice.why.location,この会計データには倉庫が複数あります。この明細の倉庫を選択してください。
+choice.why.pay_method,この伝票は現金払いではありません。Express の支払方法を選択してください。
 choice.why.payment,伝票に支払方法の記載がありません。現金か掛けを選択してください。
 choice.why.receipt,この入金方法には入金勘定がありません。選択してください。
 choice.why.refund,この会計データには売上返品の科目がありません。選択してください。
