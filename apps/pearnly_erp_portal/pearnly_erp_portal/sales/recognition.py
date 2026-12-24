@@ -8,7 +8,7 @@ from pearnly_core.tax_documents import codes as tax_codes, rules as tax_rules
 from pearnly_core.tax_documents.amounts import repaired_tax_id
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.recognition import billing, checks, dates, originals, policy
+from pearnly_erp_portal.recognition import billing, checks, dates, originals, own_company, policy
 from pearnly_erp_portal.sales import access, contracts, files
 
 # 只要票面上真有的字段；**不要模型替我们算金额**（算错看不出来）。
@@ -67,8 +67,7 @@ def recognise(attachments, document_name=None, billing_reference=None, progress=
     # 照旧线上：先便宜模型、最低思考读，过不了确定性检查才升级重读（见 `recognition.policy`）。
     billing.gate(units)
     # 本公司（这家 ERP 公司）的税号与名称：销售卖方即本公司（用户 12-03），判票种、识别后规整与采购同一口径（主会话 12-14）
-    own_tax, own_name = (frappe.db.get_value("ERP Company", company, ["tax_id", "company_name"]) or ("", "")) if company else ("", "")
-    own_tax = "".join(ch for ch in str(own_tax or "") if ch.isdigit())
+    own_tax, own_name = own_company.of(company)
     documents = policy.read_all(PROMPT, images, structured=_structured, review=review, label="sales",
                                 fields=_HEAD, finish=_finish, progress=progress, originals=refs,
                                 own_tax=own_tax or None, own_name=own_name or None)

@@ -955,6 +955,23 @@ class CompanyTests(unittest.TestCase):
         self.assertEqual(labels, ["No Tax 70", "No Tax Co"])
         self.assertEqual(frappe.db.tables[COMPANY][made["id"]]["identity"], "tax:0994000165510")
 
+    def test_reading_takes_the_tax_id_the_account_sets_report_without_filling_the_company(self):
+        """12-24：识别用（钩子 ``cowork_reported_tax``）：公司主档没填税号时看它的账套报了什么，只读、不补存。"""
+        from pearnly_cowork.companies import tasks
+
+        made = make(key="S:\\69EXP\\NOTAX")
+        fresh_request()
+        self.assertEqual(tasks.reported_tax(company=made["id"]), [])
+        connections.catalogs["C1"].append(express_row("S:\\70EXP\\NOTAX", "No Tax 70", company="No Tax Co", tax="0994000165510"))
+        connections.catalogs["C2"].append(express_row("S:\\71EXP\\NOTAX", "No Tax 71", company="No Tax Co", tax="0105546015062"))  # 别的连接
+        fresh_request()
+        self.assertEqual(tasks.reported_tax(company=made["id"], connection="C1", account_set="S:\\69EXP\\NOTAX"), ["0994000165510"])
+        self.assertEqual(frappe.db.tables[COMPANY][made["id"]]["tax_id"], "")
+        # 归不到公司主档：看这一份账套那一行
+        self.assertEqual(tasks.reported_tax(connection="C1", account_set="S:\\70EXP\\NOTAX"), ["0994000165510"])
+        self.assertEqual(tasks.reported_tax(connection="C1", account_set="S:\\69EXP\\NOTAX"), [])
+        self.assertEqual(tasks.reported_tax(connection="C1", account_set="no-such-set"), [])
+
     def test_the_tax_id_is_not_filled_when_another_company_has_it(self):
         made = make(key="S:\\69EXP\\NOTAX")
         frappe.db._rows(COMPANY)["taken01"] = Row(name="taken01", identity="tax:0994000165510", tax_id="0994000165510",

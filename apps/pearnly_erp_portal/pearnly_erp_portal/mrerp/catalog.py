@@ -210,6 +210,13 @@ def books_of(company) -> list:
     return found
 
 
+def reported_tax(connection, account_set) -> list:
+    """这份账套在目录快照里登记的税号（识别用，`recognition.own_company`）；没有回空。"""
+    if not connection or not account_set:
+        return []
+    return [str((item.get("attributes") or {}).get("tax_id") or "") for item in _sets(connection) if item["source_id"] == account_set]
+
+
 def pick(company, day, wanted=None) -> dict:
     """单据该写进这家公司的哪一本 MR.ERP 账套（接缝：写账一侧 `mrerp.push` 调；签名与行为见评估文档接缝一节，定了不改）。
 

@@ -78,6 +78,18 @@ def own_identity(*, company="", connection="", account_set="") -> tuple | None:
     return str(row.get("tax_id") or ""), str(row.get("legal_name") or row.get("title") or ""), name
 
 
+def reported_tax(*, company="", connection="", account_set="") -> list:
+    """账套自己上报的税号（钩子 ``cowork_reported_tax``，识别用，只读）：给了公司主档的看它的全部账套（`service.reported_taxes`），
+    没有的看这一份账套那一行。"""
+    if company:
+        service.forget_cache()
+        return service.reported_taxes(service.get(company))
+    service.forget_cache()
+    row, adapter = _catalog_row(str(connection or "").strip(), normalize_express_account_key(account_set))
+    found = identity.company_identity(adapter, connection, row) if row else None
+    return [found["tax_id"]] if found and found["tax_id"] else []
+
+
 def books_of(company, connection, day=None, branch="", *, remembered=True) -> list | None:
     """这家公司在这条连接上的账套（`identity.book` 的样子，新年度在前）；``day``（`YYYY-MM-DD`）给了只留覆盖那天的，
     ``branch`` 给了按分店筛。覆盖那天的有多份同期时按这家公司选过的现用账套只留那份（``remembered``；列「可换的账套」时
