@@ -51,7 +51,7 @@ def hold(doctype, name, lock=False) -> dict | None:
     if not row or not row.ledger_state:
         return None
     found = _jobs(doctype, name, lock)
-    orphans = [job.name for job in found if jobs.orphaned(job)]
+    orphans = [job.name for job in found if jobs.orphaned(job)]  # loop-query: 一张单的写账件，只有正被领走又过了租约的才查
     kind = _kind(row, found, orphans)
     if not kind:
         return None
@@ -121,5 +121,5 @@ def require(doc, confirm=None) -> None:
             "express.written.foundVoided" if result == ledger_tickets.GONE else "express.written.confirmedVoid"
         doc.add_comment("Comment", _(word).format(held["ledger"], held["docnum"]).strip())
         for name in held["orphans"]:  # 先收回成结果不明：领着不放的话，作废撤不到它，那台电脑开机后又接着写
-            jobs.recover_orphan(name)
+            jobs.recover_orphan(name)  # loop-query: 同上，一张单至多一两件
     doc.flags.ledger_void_checked = True
