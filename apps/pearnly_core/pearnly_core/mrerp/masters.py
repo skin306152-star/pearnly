@@ -437,11 +437,14 @@ def observe(raw: Any, account: str, fields: Optional[Dict[str, List[Dict[str, st
             kept = {**{k: v for k, v in (entry["fields"].get(ITEM_UNITS) or {}).items() if k not in fields[ITEM_UNITS]}, **fields[ITEM_UNITS]}
             entry["fields"][ITEM_UNITS] = dict(list(kept.items())[-ITEM_UNITS_MAX:])
         if isinstance((fields or {}).get(PARTIES), dict):
-            # 对方档候选按边、按编码并：这次的盖掉旧的、排到最后，只留最近的一批（只用来在开始前先问，写入时照现读的）
+            # 对方档候选按边并（只用来在开始前先问，写入时照现读的）：一张票现读到的那一组（同税号 / 完全同名，``group``）整组盖掉旧的
+            # ——MR.ERP 里删掉多的档后，下一次现读就把它从候选里去掉；同编码的也盖掉。记下读到的时刻，用的一方只认一天内的
+            # （`push.known_parties.kept`）。排到最后，只留最近的一批
             stored = {**(entry["fields"].get(PARTIES) or {})}
             for side, rows in fields[PARTIES].items():
-                codes = {row["code"] for row in rows}
-                stored[side] = [*(row for row in stored.get(side) or () if row.get("code") not in codes), *rows][-PARTIES_MAX:]
+                codes, groups = {row["code"] for row in rows}, {row.get("group") for row in rows if row.get("group")}
+                stored[side] = [*(row for row in stored.get(side) or () if row.get("code") not in codes and row.get("group") not in groups),
+                                *({**row, "at": at} for row in rows)][-PARTIES_MAX:]
             entry["fields"][PARTIES] = stored
         if isinstance((fields or {}).get("suggested"), dict):
             # 按字段并：这次没抽样的那类档案的结论留着；抽过、没有多数的（空串）去掉
