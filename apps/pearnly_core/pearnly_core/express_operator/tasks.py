@@ -565,7 +565,7 @@ def push_control(name, action: str, doc_ids) -> dict:
             frappe.throw(_("Invalid request"))
     pending = frappe.parse_json(doc.controls or "[]") or []
     added = [{"action": action, "doc_id": d, "at": str(now_datetime())} for d in wanted]
-    sent = added
+    sent, entered, lapsed = added, [], expired(doc)   # 先看失没失效：下面一保存，「多久没动过」就从头算了
     if action == "skip":
         # 还没轮到交的、等电脑的：电脑手里没有它，记给电脑等于没说，之后照样会交进去。在这里就记成已跳过、这次不录（`left_out`，之后不随「继续」再交，用户说重做才交）
         here = {row.doc_id: row for row in doc.get("documents") or [] if row.doc_id in set(wanted) and (_handing(row) or _waiting(row))}
@@ -573,7 +573,9 @@ def push_control(name, action: str, doc_ids) -> dict:
         done = products.withdraw(doc.company, list(here)) if here else {}
         _pulled(doc, list(here.values()), done, "cancelled", "")
         if here:
-            doc.left_out = frappe.as_json(list(dict.fromkeys([*left_out(doc), *here]))[-LEFT_OUT_MAX:])
+            entered = [row for row in here.values() if row.state == "saved"]   # 其实已经写进账本：说出来，不说成跳过了
+            added = [item for item in added if item["doc_id"] not in {row.doc_id for row in entered}]
+            doc.left_out = frappe.as_json(list(dict.fromkeys([*left_out(doc), *(row.doc_id for row in here.values() if row not in entered)]))[-LEFT_OUT_MAX:])
         sent = [item for item in added if item["doc_id"] not in here or done.get(item["doc_id"]) == "writing"]
         if here:
             _finish(doc)
@@ -588,9 +590,10 @@ def push_control(name, action: str, doc_ids) -> dict:
         from pearnly_core.express_operator import api
 
         frappe.db.commit()
-        if api._fresh(redo, name, back) is None:
+        if lapsed or api._fresh(redo, name, back) is None:
             added = sent   # 任务已失效：没交，不说已排上
-    return {"queued": added, "computer": doc.computer or ""}
+    return {"queued": added, "computer": doc.computer or "",
+            **({"already_entered": [{"doc_id": row.doc_id, "docnum": row.docnum or ""} for row in entered]} if entered else {})}
 
 
 STOPPED_REASON = "[OPERATOR_STOPPED]"  # 同 CC 桌面版停止后没录的单回执的原因：卡片「已停止」、可以「继续」
@@ -600,9 +603,12 @@ def _pulled(doc, rows, done, state, reason) -> None:
     """任务里记着还没交出去的几张，用户说停止 / 跳过、去产品那边撤过了（``done``）：电脑正在录的照排着看；后台中断那一趟其实已经写成、或结果
     不明的照实记；其余一律照用户说的记（``state`` / ``reason``）。说了「再写一次」的不看产品的结论：那是上一次写的。"""
     held = _held(doc.name)
-    _refresh(doc, [row for row in rows if done.get(row.doc_id) == "settled" and not (held.get(row.doc_id) or {}).get("again")])
+    settled = [row for row in rows if done.get(row.doc_id) == "settled" and not (held.get(row.doc_id) or {}).get("again")]
+    for row in settled:
+        row.state, row.reason = "not_done", ""
+    _refresh(doc, settled)
     for row in rows:
-        if done.get(row.doc_id) == "writing":
+        if done.get(row.doc_id) == "writing" or (row in settled and row.state == "queued"):   # 后者：没了回执，电脑正在核写没写成
             row.state, row.reason = "queued", ""
         elif row.state != "saved" and not (row.state == "not_done" and row.reason in UNKNOWN_REASONS):
             row.state, row.reason = state, reason

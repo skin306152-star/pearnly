@@ -1496,17 +1496,21 @@ class HandsInByBatches(Base):
         self.assertNotIn("D0300", asked)                                   # 肯定没交过的不去问
         rows = self.rows_of()
         self.assertEqual((rows["D0205"].reason, rows["D0206"].state, rows["D0206"].reason), (tasks.STOPPED_REASON, "queued", ""))
-        self.assertEqual(rows["D0207"].reason, tasks.STOPPED_REASON)
+        self.assertEqual((rows["D0207"].state, rows["D0207"].reason), ("queued", ""))   # 没了回执、电脑正在核：等它的结论
 
     def test_what_an_interrupted_round_really_wrote_is_told_and_an_older_entry_is_not(self):
         api.hand_in("CO-1", self.task, self.ids, again=["D0206"])
         STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
         STATE["attrs"]["p.withdraw"] = lambda company, ids: {i: "settled" for i in ids}
         STATE["attrs"]["p.status"] = lambda company, ids: [{"doc_id": i, "state": "saved", "docnum": "RR1"} for i in ids]
-        tasks.push_control(self.task, "skip", ["D0205", "D0206"])
+        out = tasks.push_control(self.task, "skip", ["D0205", "D0206"])
+        self.assertEqual(([item["doc_id"] for item in out["queued"]], out["already_entered"]), (["D0206"], [{"doc_id": "D0205", "docnum": "RR1"}]))
         rows = self.rows_of()
         self.assertEqual((rows["D0205"].state, rows["D0205"].docnum), ("saved", "RR1"))
         self.assertEqual(rows["D0206"].state, "cancelled")                 # 说了再写一次的：那是上一次写的
+        STATE["attrs"]["p.status"] = lambda company, ids: [{"doc_id": i, "state": "queued"} for i in ids]
+        tasks.push_control(self.task, "skip", ["D0208"])                   # 没了回执、电脑正在核：等它的结论，不说成跳过
+        self.assertEqual((self.rows_of()["D0208"].state, self.rows_of()["D0208"].reason), ("queued", ""))
 
     def test_several_skipped_documents_are_redone_in_one_batch_and_an_expired_task_says_so(self):
         self.off()
