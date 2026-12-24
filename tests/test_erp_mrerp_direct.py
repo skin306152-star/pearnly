@@ -456,6 +456,49 @@ class SwitchedOn(unittest.TestCase):
         self.assertEqual((saved["ledger_state"], saved["ledger_docnum"]), ("written", "PG691114-000001"))
         self.assertEqual(CALLS[0]["payload"]["histories"][0]["fields"]["posting_payment_manual"], "cash")
 
+    def test_the_non_claimable_vat_line_goes_on_the_shared_expense_item_not_a_new_item(self):
+        # 12-25 D-114（主会话定 B）：票面买方是别家公司、答「记入费用」，识别补的「不可抵扣的增值税」一行被当成新物料：问单位、在 MR.ERP
+        # 建档（PG691225-843529 两行 151 + 10.57）。同类只一套记法：货品行照常，这一行挂 Cowork 费用采购那件通用费用物料
+        from pearnly_core.mrerp import new_units
+        from pearnly_erp_portal.express import contracts as E
+
+        def expensed(doctype, name):
+            return E.document(ref=f"{name}@20261225090000000000", direction="purchase", doc_date="2026-11-03", number=name,
+                              company={"tax_id": "0105559000001", "branch": "00000"},
+                              party={"code": "", "name": "บริษัท ผู้ขาย จำกัด", "tax_id": "0105561012345", "branch": "00000"},
+                              paid=False, has_vat=False, total="161.57", vat="0",
+                              lines=[{"name": "UM24C", "qty": "2", "amount": "151.00", "stock": True},
+                                     {"name": "Non-claimable VAT", "qty": "1", "amount": "10.57", "stock": False}])
+
+        doc(ledger_state="queued", ledger_target="mrerp")
+        with _Module({"status": "success", "docnum": "PG691225-000001", "menus": {}, "masters": {}}):
+            push.run(PURCHASE, "PUR-1", expensed)
+        items = CALLS[0]["payload"]["histories"][0]["fields"]["items"]
+        self.assertEqual([(item["name"], item["amount"], bool(item.get(new_units.EXPENSE_LINE))) for item in items],
+                         [("UM24C", "151.00", False), ("Non-claimable VAT", "10.57", True)])  # 货品行不含税、照常；税那一行记费用物料
+        self.assertEqual(CALLS[0]["payload"]["histories"][0]["fields"]["total_amount"], "161.57")
+        # 卡上、单据弹窗问单位都按同一份明细：不为这一行问
+        self.assertEqual(push.units_of(Row(name="CO-1"), {"key": "15:1"}, expensed(PURCHASE, "PUR-1"), "goods")["needed"], [])
+
+    def test_only_the_named_non_stock_line_without_an_item_is_put_on_the_expense_item(self):
+        from pearnly_core.mrerp import new_units
+        from pearnly_erp_portal.express import contracts as E
+
+        def body(lines):
+            return E.document(ref="R@1", direction="purchase", doc_date="2026-11-03", number="N", company={"tax_id": "", "branch": ""},
+                              party={"code": "", "name": "S"}, paid=False, has_vat=False, total="117.00", vat="0", lines=lines)
+
+        names = {"Non-claimable VAT", "ภาษีซื้อที่ขอคืนไม่ได้"}
+        marked = contracts.mark_expensed_vat(body([{"name": "A", "qty": "1", "amount": "100.00", "stock": True},
+                                                   {"name": "ภาษีซื้อที่ขอคืนไม่ได้", "qty": "1", "amount": "17.00"}]), names)
+        self.assertEqual([bool(item.get(new_units.EXPENSE_LINE)) for item in marked["items"]], [False, True])
+        self.assertEqual(contracts.mark_expensed_vat(marked, names), marked)
+        for lines in ([{"name": "A", "qty": "1", "amount": "100.00"}, {"name": "Non-claimable VAT", "qty": "1", "amount": "17.00", "stock": True}],
+                      [{"name": "A", "qty": "1", "amount": "100.00"}, {"name": "Non-claimable VAT", "code": "P1", "qty": "1", "amount": "17.00"}],
+                      [{"name": "Freight", "qty": "1", "amount": "117.00"}]):
+            same = body(lines)
+            self.assertEqual(contracts.mark_expensed_vat(same, names), same)
+
     def test_a_recognized_document_whose_printed_total_does_not_match_is_held_before_mrerp(self):
         """2026-11-03「CC 通用疑难处理」：识别来的单票面合计没有 / 对不上，同 Express 直写停下进待处理，不导入 MR.ERP；
         对上了、或没有识别标记（手工单、老单）照常导入。"""

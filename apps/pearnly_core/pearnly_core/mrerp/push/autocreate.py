@@ -214,7 +214,7 @@ def _provision_expense_item(adapter, mappings: Dict[str, Any]) -> None:
         "_mrerp_product_category": _expense_cfg(mappings, "category", ""),
         **{f"_mrerp_product_{k}": acc for k in _EXPENSE_ITEM_ACC_KEYS},
     }
-    adapter.create_products([{"code": code, "name": name, "price": 0}], {**mappings, **overrides})
+    adapter.create_products([{"code": code, "name": name, "price": 0}], {**mappings, **overrides}, expense=True)
 
 
 def _new_item_price(item: Dict[str, Any]) -> Any:
@@ -237,12 +237,15 @@ def provision_products(adapter, valid: List[Dict[str, Any]], mappings: Dict[str,
     if getattr(getattr(adapter, "module", None), "expense", False):
         _provision_expense_item(adapter, mappings)
         return
+    if any(item.get(new_units.EXPENSE_LINE) for h in valid for item in new_units.items_of(h)):
+        # 货品采购里记在通用费用物料上的行（ERP「不可抵扣的增值税」，12-25 D-114）：同费用采购确保那一件在（只建一次、费用科目按账套选的）
+        _provision_expense_item(adapter, mappings)
     generic = str(mappings.get("_mrerp_generic_product") or "").strip()
     lookup = _build_product_lookup(mappings)
     pending: Dict[str, Dict[str, Any]] = {}
     inject: List[tuple] = []
     for h in valid:
-        for item in new_units.items_of(h):
+        for item in new_units.goods_items_of(h):
             name = new_units.line_name(item)
             if not name or _resolve_product_code(name, lookup):
                 continue

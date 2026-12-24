@@ -18,7 +18,7 @@ import json
 
 from pearnly_core.cc_desktop.wire import ack_rules
 from pearnly_core.express_rules.push import credit_days, pack_lines
-from pearnly_core.mrerp import item_units
+from pearnly_core.mrerp import item_units, new_units
 
 LEDGER_MRERP = "mrerp"
 # 单据上的账本原因码（``ledger_reason``）：MR.ERP 这一条自己的
@@ -69,7 +69,8 @@ def history(body: dict, *, company_name: str, doc_kind: str = "", payment_method
     own = {"name": str(company_name or "").strip(), "tax": body["company"]["tax_id"], "branch": body["company"]["branch"]}
     party = {"name": body["party"]["name"], "tax": body["party"]["tax_id"], "branch": body["party"]["branch"]}
     seller, buyer = (party, own) if direction == "purchase" else (own, party)
-    items = [{"name": item["name"], **_quantity(item)} for item in body["items"]]
+    items = [{"name": item["name"], **_quantity(item), **({new_units.EXPENSE_LINE: True} if item.get(new_units.EXPENSE_LINE) else {})}
+             for item in body["items"]]
     fields = {"invoice_number": body["number"], "date": body["date"], "subtotal": body["subtotal"], "vat": body["vat"],
               "total_amount": body["total"], "direction": direction, "items": items,
               "seller_name": seller["name"], "seller_tax": seller["tax"],
@@ -89,6 +90,25 @@ def history(body: dict, *, company_name: str, doc_kind: str = "", payment_method
     if party_id:
         out["client_id"] = str(party_id)
     return out
+
+
+def mark_expensed_vat(body: dict, names) -> dict:
+    """采购单上识别补的「不可抵扣的增值税」那一行（不抵进项、票面价外另加 VAT 时补的一行服务，`purchasing.recognition._non_claimable_vat`）
+    → 标成记在通用费用物料上（`pearnly_core.mrerp.new_units.EXPENSE_LINE`），回改好的副本；没有这一行的原样回。
+
+    同类只一套记法（主会话 12-25 定 B）：写 Express 这一行是非库存行；Cowork 记费用写 MR.ERP 用通用费用物料 EXPENSE（类型 บริการ, ค่าใช้จ่าย，
+    科目是这份账套选的费用科目）。这里同用那一件：货品行照常入库、成本不含税，税那一行挂 EXPENSE，税率 นอกระบบ（单据不带 VAT）。原来这一行
+    当成一件新物料：问它的单位、在 MR.ERP 建出一件「ภาษีซื้อที่ขอคืนไม่ได้」（12-25 D-114，PG691225-843529）。``names``：这一行可能的品名
+    （各语言的站点用词）；认行同网页重排这一行（`purchasing.recognition.fit_slip`）：品名对上、不是库存行、没挂物料代码。"""
+    wanted = {str(name or "").strip() for name in names or ()} - {""}
+    items = list(body.get("items") or ())
+
+    def expensed(item):
+        return str(item.get("name") or "").strip() in wanted and not item.get("stock") and not item.get("code")
+
+    if not any(expensed(item) for item in items):
+        return body
+    return {**body, "items": [{**item, new_units.EXPENSE_LINE: True} if expensed(item) else item for item in items]}
 
 
 def products(body: dict, ledger_codes=None) -> list:
@@ -180,4 +200,4 @@ def needed(menu_view: dict, master_view: dict, direction: str, kinds: tuple = No
 
 
 __all__ = ["ACCOUNT_BUSY", "CHOICE", "CONFIRMED_NOT_ENTERED", "DOCNUM_MAX", "IMPORTING", "LEDGER_MRERP", "MOVED_DURING_IMPORT",
-           "NOT_CONFIGURED", "NO_LOGIN", "UNKNOWN", "checked", "history", "history_id", "needed", "payload", "products", "settle"]
+           "NOT_CONFIGURED", "NO_LOGIN", "UNKNOWN", "checked", "history", "mark_expensed_vat", "history_id", "needed", "payload", "products", "settle"]
