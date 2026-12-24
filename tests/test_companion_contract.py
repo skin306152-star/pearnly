@@ -3062,6 +3062,34 @@ class AddressNotWritten(unittest.TestCase):
         self.assertEqual((len(rest), rest[-1]), (500, "…"))
 
 
+class AccountRefusalWords(unittest.TestCase):
+    """「科目不能记账」在 CC 桌面版日志里与网页、LINE、CC 对话同一句（W11，用户 12-22 定）：认法、两句话、三个用途逐字相同，四种语言都比。"""
+
+    SERVER_RULES = ROOT / "apps/pearnly_core/pearnly_core/express_rules/push/account_refusal.py"
+
+    def test_the_desktop_log_says_what_the_server_says(self):
+        if not self.SERVER_RULES.exists():
+            self.skipTest("the server half is not on this branch yet")
+        sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
+        sys.path.insert(0, str(ROOT / "companion" / "src"))
+        from companion import account_refusal as desktop
+        from pearnly_core.express_rules.push import account_refusal as server
+        rows = [line.split("\t") for line in (ROOT / "apps/pearnly_core/pearnly_core/i18n/messages.tsv").read_text(
+            encoding="utf-8").splitlines()]
+        words = {row[4]: dict(zip(("en", "zh", "th", "ja"), row)) for row in rows if len(row) > 4 and row[4]}
+        self.assertEqual(desktop.CODE, server.CODE)
+        self.assertEqual([(use, rule.pattern) for use, rule in desktop.SETTINGS],
+                         [(use, rule.pattern) for use, rule in server.SETTINGS])
+        for raw in ("deferred input VAT account '1155-02' (ISINFO.ACCNUM28) is not postable",
+                    "deferred output VAT account '' (ISINFO.ACCNUM27) is not postable",
+                    "customer 'C001' has no receivable account and ISINFO.ACCNUM02 is empty",
+                    "cash account '11-01' is not a postable account", "receiving account '11-01' is not a postable account",
+                    "OU account '51-01' is not a postable account", "cash account '' is not a postable account", "something new"):
+            for lang in ("zh", "th", "en", "ja"):
+                said = server.account_refusal(f"[{server.CODE}] {raw}", lambda key: words[key][lang])  # noqa: B023
+                self.assertEqual(desktop.sentence(raw, lang), said, (raw, lang))
+
+
 class DocumentNumberShortened(unittest.TestCase):
     """票号超出 Express 参考号栏、缩过才写进去（M22，12-24）：桌面版回执 ``notes.ref_written`` 经服务端净化留下来，与没写全的地址显示在
     同一处；两端同名、缩法同一个。"""
