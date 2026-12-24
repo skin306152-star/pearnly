@@ -414,6 +414,22 @@ class OwnSubject(unittest.TestCase):
         service.save_choices("H1", "C1", BOOK, json.dumps([{"kind": "vat", "value": "claim"}]))  # 值校验另说
         self.assertEqual(calls["records"][0][3], "sales|name:" + service.choice_rules.norm_name("Shop A"))
 
+    def test_an_answer_that_is_only_for_one_document_is_not_filed_under_the_party(self):
+        """12-24 审查：没读到买方的税票、没读到客户的销售票，答案只管这一张（同 `choices.resolve` 出题的键）；原来记到供应商名下，以后的小票都跟着抵。"""
+        bill = {"seller_tax": "0105599220213", "seller_name": "KD", "document_type": "tax_invoice", "vat": "7", "ticket_key": "H1"}
+        service, calls = self._wired(bill)
+        service.save_choices("H1", "C1", BOOK, json.dumps([{"kind": "vat", "value": "claim"}]))
+        rules = service.choice_rules
+        self.assertEqual(calls["records"][0][3], rules.vat_subject(bill))
+        self.assertTrue(rules.is_document_subject(calls["records"][0][3]))
+        service, calls = self._wired({**bill, "document_type": "simplified_tax_invoice"})
+        service.save_choices("H1", "C1", BOOK, json.dumps([{"kind": "vat", "value": "claim"}]))
+        self.assertEqual(calls["records"][0][3], "purchase|0105599220213")
+        sale = {"document_type": "tax_invoice", "ticket_key": "H1"}
+        service, calls = self._wired(sale, direction="sales")
+        service.save_choices("H1", "C1", BOOK, json.dumps([{"kind": "payment", "value": "credit"}]))
+        self.assertEqual(calls["records"][0][3], rules.party_document_subject(sale, "sales"))
+
     def test_subject_given_is_kept(self):
         service, calls = self._wired({"seller_tax": "0105599220213", "seller_name": "KD"})
         items = [{"kind": "payment", "subject": "purchase|0105599220205", "value": "credit"}]
