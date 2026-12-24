@@ -23,7 +23,7 @@ CONTINUE, LATE, HELD, ERP, COWORK = "continue", "late", "held", "erp", "cowork"
 LIBS = {ERP: erp, COWORK: cowork}
 DOCNUM = "RR-CATCHUP"
 LOST_TITLE = "FLOW-LOST"
-LOST = {ERP: "cc_desktop.result_unknown", COWORK: "push.result_unknown"}  # 任务里这一行记的结果不明
+LOST = "push.result_unknown"  # 任务里这一行记的结果不明：造的那台电脑核不了（够不到账套 / 已离线），两个产品都是问人（12-24）
 WATCH: dict = {}
 # 说这张没录成的字（步骤行、结果卡、收尾那句、待答卡都从这几个词里取，`frontend/assistant/src/i18n.ts`、`operator.end.*`）
 # 「已停止」不在里面：答过的继续卡收成一行「已停止 · 继续」，说的是经过，不是此刻
@@ -240,7 +240,7 @@ def verify(lab, manifest, params, camera_code=None):
                 {"case": "电脑那一半照走：回执停在要人处理", "seen": got, "ok": not got["error"]}]
     return [*LIBS[params["product"]].verify(lab, manifest, params, camera_code),
             {"case": "电脑那一半照走：停下后写成一次，单据已写入带单号", "seen": got,
-             "ok": not got["error"] and (params["scene"] == CONTINUE or (got["stopped"] or {}).get("reason") == LOST[params["product"]]) and (got["after"] or {}).get("docnum") == DOCNUM}]
+             "ok": not got["error"] and (params["scene"] == CONTINUE or (got["stopped"] or {}).get("reason") == LOST) and (got["after"] or {}).get("docnum") == DOCNUM}]
 
 
 def cleanup(lab, manifest, params):
