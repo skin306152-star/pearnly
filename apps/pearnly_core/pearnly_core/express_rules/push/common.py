@@ -328,7 +328,7 @@ def due_date_be(due, docdate_be: str) -> str:
 def with_new_party_terms(payload: Dict[str, Any], fields: Mapping[str, Any]) -> None:
     """新建的对方档带上票面写明的账期天数（对方块 ``payterm``，桌面端写进新档 PAYTRM）。只在天数与这张单的到期日对得上时带：只印到期日、
     月结、人改过到期日的说不准是不是这家的约定，不带，Express 照旧记 0；到期日只有赊单有，现购现销自然不带。给了编码的是现成的档，不带
-    （没给编码、电脑上找到现成档的，桌面端也不改那个档）。随 ``due_date_be`` 一起走，不另升版本。"""
+    （没给编码、电脑上找到现成档的，桌面端也不改那个档）。随 ``due_date_be`` 一起走，直写不另升版本；代录带它是 31。"""
     block = payload.get("customer" if payload.get("direction") == "sales" else "supplier")
     due = payload.get("due_date_be")
     if not due or not isinstance(block, dict) or block.get("code"):
