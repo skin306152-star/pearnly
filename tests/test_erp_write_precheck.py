@@ -1456,6 +1456,17 @@ class MrErp(Precheck):
         row = self.precheck.mrerp_choices.company_row("CO-1")
         self.assertEqual(self.precheck.mrerp_push.party_of(row, self.body)["frozen"]["code"], "M-1")
 
+    def test_the_party_block_takes_the_address_written_on_the_document_then_the_record(self):
+        """D-112：交给写账规则的对方带地址、电话：单头写的地址优先，没有用对方档的；都没有不放。"""
+        Row = fake._Row
+        supplier = Row({"express_code": "", "supplier_name": "S", "tax_id": "0105561000046", "branch_no": "00000", "address": "档上地址", "phone": "081"})
+        found = self.push.party_of(self.push.PURCHASE, supplier, "S", address="单头地址")
+        self.assertEqual((found["address"], found["phone"]), ("单头地址", "081"))
+        self.assertEqual(self.push.party_of(self.push.PURCHASE, supplier, "S")["address"], "档上地址")
+        customer = Row({"express_code": "", "customer_name": "C", "tax_id": "", "branch_no": "", "address": "", "contact_phone": ""})
+        self.assertFalse({"address", "phone"} & set(self.push.party_of(self.push.SALES, customer, "C")))
+        self.assertEqual(self.push.party_of(self.push.SALES, customer, "C", address="ที่อยู่")["address"], "ที่อยู่")
+
     def test_the_card_names_the_account_set_the_document_goes_into(self):
         """MR.ERP 单的判定带上按日期选出的那本（同 Express 单的 target）：写入计划不再说「没有指定账套」（11-16 testerp T11）。"""
         self.switch(True)

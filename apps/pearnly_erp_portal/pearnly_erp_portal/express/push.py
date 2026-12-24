@@ -314,12 +314,12 @@ def ref(name, creation) -> str:
 
 def _party(doctype, doc):
     if doctype == SALES:
-        row = frappe.db.get_value("ERP Customer", doc.customer, ["express_code", "customer_name", "tax_id", "branch_no"],
+        row = frappe.db.get_value("ERP Customer", doc.customer, ["express_code", "customer_name", "tax_id", "branch_no", "address", "contact_phone"],
                                   as_dict=True) if doc.customer else None
-        return {**party_of(SALES, row, doc.buyer_name), **marks_of(getattr(doc, "ocr_review", None))}
-    row = frappe.db.get_value("ERP Supplier", doc.supplier, ["express_code", "supplier_name", "tax_id", "branch_no"],
+        return {**party_of(SALES, row, doc.buyer_name, address=getattr(doc, "address", "")), **marks_of(getattr(doc, "ocr_review", None))}
+    row = frappe.db.get_value("ERP Supplier", doc.supplier, ["express_code", "supplier_name", "tax_id", "branch_no", "address", "phone"],
                               as_dict=True) if doc.supplier else None
-    return {**party_of(doctype, row, doc.supplier_name, doc.supplier_tax_id, doc.supplier_branch_no),
+    return {**party_of(doctype, row, doc.supplier_name, doc.supplier_tax_id, doc.supplier_branch_no, getattr(doc, "supplier_address", "")),
             **marks_of(getattr(doc, "ocr_review", None))}
 
 
@@ -355,7 +355,7 @@ def due_of(doctype, doc) -> str:
     return amendment.due_of(doc)
 
 
-def party_of(doctype, row, name, tax_id="", branch=""):
+def party_of(doctype, row, name, tax_id="", branch="", address=""):
     """交给写账规则的对方（码、名称、税号、分店）：挂的档 ``row`` + 单头的名称（采购还有单头的税号、分店，销售单不存）。
     推送（:func:`_party`，存下的单）与提交前的判定（:func:`form_document`，提交时会挂上的档）都从这里取，「要人选一次」的答案
     按同一个对方记、同一个对方找（12-02 散客：判定按名称记、推送按客户档税号找，答了照样停下）。"""
@@ -363,10 +363,17 @@ def party_of(doctype, row, name, tax_id="", branch=""):
         walk_in = not row and str(name or "").strip() in {"", "-", *_walk_in_names()}
         row = row or {}
         return {"code": row.get("express_code") or "", "name": name or row.get("customer_name"),
-                "tax_id": row.get("tax_id") or "", "branch": row.get("branch_no") or "", **({"walk_in": True} if walk_in else {})}
+                "tax_id": row.get("tax_id") or "", "branch": row.get("branch_no") or "", **({"walk_in": True} if walk_in else {}),
+                **_contact(address or row.get("address"), row.get("contact_phone"))}
     row = row or {}
     return {"code": row.get("express_code") or "", "name": name or row.get("supplier_name"),
-            "tax_id": tax_id or row.get("tax_id") or "", "branch": branch or row.get("branch_no") or ""}
+            "tax_id": tax_id or row.get("tax_id") or "", "branch": branch or row.get("branch_no") or "",
+            **_contact(address or row.get("address"), row.get("phone"))}
+
+
+def _contact(address, phone) -> dict:
+    """随单新建的对方档带的地址、电话（D-112）：单头写的地址优先，没有用对方档的；空的不放。"""
+    return {key: str(value).strip() for key, value in (("address", address), ("phone", phone)) if str(value or "").strip()}
 
 
 def _lines(doctype, doc):
@@ -457,7 +464,8 @@ def form_document(doctype, payload, company) -> dict:
 
         totals = entry.preview(payload)
         # 对方按提交时会挂上的档取（同提交的认法，只查不建），与推送同一个 :func:`party_of`
-        party = {**party_of(SALES, entry.submitted_customer(payload, company), str(payload.get("buyer_name") or "").strip()),
+        party = {**party_of(SALES, entry.submitted_customer(payload, company), str(payload.get("buyer_name") or "").strip(),
+                            address=payload.get("address") or ""),
                  **marks_of(payload.get("ocr_review"))}
         party["name"] = party["name"] or "-"
         if payload.get("customer"):
@@ -470,7 +478,7 @@ def form_document(doctype, payload, company) -> dict:
         totals = entry.preview(payload)
         party = {**party_of(PURCHASE, entry.submitted_supplier(payload, company),
                             str(payload.get("supplier_name") or "").strip(), payload.get("supplier_tax_id"),
-                            payload.get("supplier_branch_no")), **marks_of(payload.get("ocr_review"))}
+                            payload.get("supplier_branch_no"), payload.get("supplier_address") or ""), **marks_of(payload.get("ocr_review"))}
         party["name"] = party["name"] or "-"
         if payload.get("supplier"):
             party["picked"] = True  # 供应商栏里人选的档（同上）

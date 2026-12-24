@@ -357,6 +357,22 @@ class Prepare(Base):
         self.assertEqual(codes[:2], ["52-08-00-00", "51-03-00-00"])
         self.assertEqual(facts.accounts_first([{"code": "52-01"}, {"code": "41-01"}], "sales|x")[0]["code"], "41-01")
 
+    def test_a_new_supplier_or_customer_takes_the_whole_address_of_the_document(self):
+        """D-112：ERP 单随单新建的供应商 / 客户，地址整段交给 Express（原来写账件里是空的，新档地址三栏全空）；长的不在服务端截断。"""
+        key, = self.computer([book()])
+        self.masters(key)
+        address = "99/9 หมู่ 9 ถนนทดสอบยาวมาก แขวงทดสอบ เขตทดสอบ " * 4 + "กรุงเทพมหานคร 10110"
+        new_tax = "0105561000046"
+        body = doc(party={"code": "", "name": "ร้านใหม่ทดสอบ", "tax_id": new_tax, "branch": "00000", "address": address, "phone": "02-000-0000"})
+        payload = self.prepare(E.document(ref=body["ref"], direction="purchase", doc_date=body["date"], number=body["number"], company=body["company"],
+                                          party=body["party"], paid=False, has_vat=True, total="321.00", vat="21.00",
+                                          lines=[{**item, "amount": item["amount"]} for item in body["items"]]))["payload"]
+        self.assertEqual((payload["supplier"]["tax_id"], payload["supplier"]["address"]), (new_tax, address.strip()))
+        self.assertGreater(len(payload["supplier"]["address"]), 120)
+        sold = self.prepare(doc(direction="sales", paid=True, party={"code": "", "name": "ลูกค้าใหม่", "tax_id": new_tax, "branch": "00000",
+                                                                     "address": address}))["payload"]
+        self.assertEqual(sold["customer"]["address"], address.strip())
+
     def test_a_party_turned_away_by_the_computer_is_chosen_from_the_existing_records(self):
         from pearnly_erp_portal.express import prepare as P
         key, = self.computer([book()])
