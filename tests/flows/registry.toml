@@ -2071,6 +2071,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.express.pay-method"
+title = "ERP 转账付的采购单写进 Express：问一次账套的付款方式，选过记住（12-24 D-56）"
+module = "scripts/flows/erp_express_pay_method.py"
+start = "/desk/pearnly-purchase/{doc}"
+user = "purchase"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+camera = false
+covers = [
+  "apps/pearnly_core/pearnly_core/express_rules/push/pay_method.py",
+  "apps/pearnly_core/pearnly_core/express_rules/contracts/money_methods.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py",
+  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
+]
+
+[[flow]]
 id = "erp.express.walkin-choice"
 title = "散客按名称认到带税号的客户档：提交前答过的物料题，提交后推送照用、排出写账件（12-02 真机 SI2569-000014 停在要人选）"
 module = "scripts/flows/erp_express_walkin_choice.py"
