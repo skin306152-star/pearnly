@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 # facade re-export(体积闸拆分 · 付款判据簇下沉 payment.py · common.X 单一对象不变)
 from pearnly_core.express_rules.push.payment import (  # noqa: F401,E402
@@ -29,6 +29,7 @@ from pearnly_core.express_rules.push.payment import (  # noqa: F401,E402
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.contracts.line_items import TOLERANCE as _ITEMS_TOL, matched_target
+from pearnly_core.tax_documents import payment_terms
 from pearnly_core.tax_documents.printed_parties import blank_line, without_blank_lines
 from pearnly_core.express_rules.push import pack_lines
 from pearnly_core.express_rules.push.primitives import _d, parse_invoice_date
@@ -285,18 +286,36 @@ def guided_keys_used(payload) -> bool:
 DUE_MAX_DAYS = 999  # Express 的账期栏（PAYTRM）只有 3 位
 
 
+def _be_day(text: str) -> date:
+    return date(1957 + int(text[:2]), int(text[2:4]), int(text[4:6]))  # 佛历两位年 25xx
+
+
 def due_date_be(due, docdate_be: str) -> str:
     """赊账单（RR / IV）的到期日 → 佛历 ``YYMMDD``（载荷 21 的 ``due_date_be``，直写按它写 DUEDAT）。没给、不是日期、早于单据日期、
     晚过 :data:`DUE_MAX_DAYS` 天回空：不带键，CC 桌面版照旧用对方档的账期。"""
     base = str(docdate_be or "")
     try:
         parsed = date.fromisoformat(str(due or "")[:10])
-        start = date(1957 + int(base[:2]), int(base[2:4]), int(base[4:6]))  # 佛历两位年 25xx
+        start = _be_day(base)
     except ValueError:
         return ""
     if not 0 <= (parsed - start).days <= DUE_MAX_DAYS:
         return ""
     return f"{(parsed.year + 543) % 100:02d}{parsed.month:02d}{parsed.day:02d}"
+
+
+def with_new_party_terms(payload: Dict[str, Any], fields: Mapping[str, Any]) -> None:
+    """新建的对方档带上票面写明的账期天数（对方块 ``payterm``，桌面端写进新档 PAYTRM）。只在天数与这张单的到期日对得上时带：只印到期日、
+    月结、人改过到期日的说不准是不是这家的约定，不带，Express 照旧记 0；到期日只有赊单有，现购现销自然不带。给了编码的是现成的档，不带
+    （没给编码、电脑上找到现成档的，桌面端也不改那个档）。随 ``due_date_be`` 一起走，不另升版本。"""
+    block = payload.get("customer" if payload.get("direction") == "sales" else "supplier")
+    due = payload.get("due_date_be")
+    if not due or not isinstance(block, dict) or block.get("code"):
+        return
+    days = payment_terms.days(fields)
+    start = _be_day(str(payload.get("docdate_be") or ""))
+    if days and (_be_day(due) - start).days == days:
+        block["payterm"] = days
 
 
 def mixed_lines(items) -> bool:

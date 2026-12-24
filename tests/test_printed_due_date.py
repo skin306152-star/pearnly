@@ -58,6 +58,34 @@ class DueDate(unittest.TestCase):
             self.assertEqual(made["doctype"], doctype)
             self.assertNotIn("due_date_be", made)
 
+    def test_a_new_party_gets_the_printed_credit_days_only_when_they_agree_with_the_due_date(self):
+        cases = ((("เครดิต 30 วัน", ""), "2027-01-14", 30), (("", "เงื่อนไขการชำระเงิน 30 วัน"), "2027-01-14", 30),
+                 (("เครดิต 30 วัน", ""), "2027-01-31", None),  # 月结，或人改过到期日
+                 (("เครดิต 30 วัน", ""), "", None), (("", ""), "2027-01-14", None), (("เงินเชื่อ", ""), "2027-01-14", None),
+                 (("", "รับประกันสินค้า 30 วัน"), "2027-01-14", None))
+        for direction, block, doctype in (("purchase", "supplier", "RR"), ("sales", "customer", "IV")):
+            for (method, notes), due, want in cases:
+                made = payload(direction, due_date=due, payment_method=method, notes=notes)
+                self.assertEqual((made["doctype"], made[block].get("payterm")), (doctype, want), (direction, method, notes, due))
+                self.assertEqual(made["payload_version"] >= 21, bool(due))  # 不另升版本
+                if want:
+                    self.assertIsNone(guided_keys.shape_problem(made, doctype, block))
+                    self.assertEqual(guided_keys.party(made, block, "payterm"), want)
+                    sent = operator.for_operator(made, {"id": "b", "index": 1, "total": 1})
+                    self.assertNotIn("payterm", sent[block])
+                    self.assertEqual((sent["due_date_be"], made[block]["payterm"]), (made["due_date_be"], want))
+
+    def test_a_party_already_in_the_books_or_a_paid_document_never_carries_credit_days(self):
+        printed = {"due_date": "2027-01-14", "payment_method": "เครดิต 30 วัน"}
+        for direction, block in (("purchase", "supplier"), ("sales", "customer")):
+            for party, want in (("A001", None), ("__new__", 30)):
+                build = build_express_payload if direction == "purchase" else build_express_sales_payload
+                made = build(history(direction, **printed), config={**CONFIG, "choices": {"party": party}}, today=TODAY)
+                self.assertTrue(made.ok, made)
+                self.assertEqual(made.payload[block].get("payterm"), want, (direction, party))
+            paid = payload(direction, **{**printed, "posting_payment_manual": "cash"})
+            self.assertNotIn("payterm", paid[block])
+
     def test_an_operator_document_with_a_due_date_waits_for_a_desktop_that_fills_it(self):
         """人在复核里确认过的到期日不许悄悄换成对方档的账期（主会话 12-22 更正）：带到期日的代录单一律带键、盖 27，旧桌面版不领、
         转人工「版本过旧」，更新后用原按钮再交；不带的版本不变，旧桌面版照常领。"""
