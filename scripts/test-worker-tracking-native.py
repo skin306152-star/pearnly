@@ -1,8 +1,8 @@
 """生产起法的后台进程：任务跑得完、不在 Redis 留跟踪登记、别的进程改了缓存看得到新值（2026-12-24 登录慢）。
 
 只在 dms-snapshot-lab.yml 里跑（真站点、真 Redis、镜像里的 Frappe）。命令不在这里另写一份：从 infrastructure/production/compose.yml
-取每个 fork 型后台服务的 command，只加 ``--burst --quiet``（跑完队列就退出）。回归实验室的流程用 `bench worker` 起后台，走不到这层覆盖，
-所以由这条检查守着。对照组用原生 `bench worker`：它必须留下登记，否则说明 Frappe / Redis 已经变了，这层覆盖该重新核对。
+取每个 fork 型后台服务的 command，只加 ``--burst --quiet``（跑完队列就退出）。回归实验室的流程从 12-24 起也用生产起法，
+但不看登记数，仍由这条检查守着。对照组用原生 `bench worker`：它必须留下登记，否则说明 Frappe / Redis 已经变了，这层覆盖该重新核对。
 """
 import os
 from pathlib import Path

@@ -35,8 +35,9 @@ services:
     # 每个产品站点一个网页进程（各占一核，本机 amd64 模拟时并行快 3 倍）：8000 ERP、8001 Cowork、8002 DMS（站点按 Host 认，三个口都能开任一站点）；
     # 另起一个后台任务进程（对账、文件夹录入等走排队的流程要它），听 short / default / long 与 ERP 主档同步的 erp_masters。
     # 后台任务进程等 lab_init.py 写好队列地址再起（12-23）：早起的只重试 5 秒就退出、没人再拉起，机器一慢整片流程都没有后台任务
+    # 起法同生产（`pearnly_core.execution.worker`：先导入常用模块、任务进程的缓存跟踪走广播），流程才跑得到这一层（12-24）
     # 网页进程经 `pearnly_core.web.wsgi`（同 `bench serve --noreload`，先装好收 multipart 的替换，ADR-028，同生产入口）
-    command: [bash, -lc, "for p in 8000 8001 8002; do (cd sites && ../env/bin/python -m pearnly_core.web.wsgi $$p) & done; (until grep -qs redis_queue sites/common_site_config.json; do sleep 1; done; exec bench worker --queue short,default,long,erp_masters) & wait"]
+    command: [bash, -lc, "for p in 8000 8001 8002; do (cd sites && ../env/bin/python -m pearnly_core.web.wsgi $$p) & done; (until grep -qs redis_queue sites/common_site_config.json; do sleep 1; done; cd sites && exec ../env/bin/python -m pearnly_core.execution.worker --queue short,default,long,erp_masters --preload pearnly_cowork) & wait"]
     working_dir: /home/frappe/frappe-bench
     environment:
       PEARNLY_REGRESSION_LAB: "1"
