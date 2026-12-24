@@ -7,7 +7,7 @@ import re
 from copy import deepcopy
 from typing import Dict, List, Literal, Optional, get_args
 
-from pydantic import BaseModel, Field, PrivateAttr, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, ValidationInfo, field_validator, model_serializer, model_validator
 from pearnly_cowork.ocr.schema.evidence import FieldRef
 from pearnly_core.tax_documents import codes as tax_codes
 from pearnly_core.tax_documents.amounts import repaired_tax_id
@@ -113,8 +113,18 @@ class LineItem(BaseModel):
     price: str = Field(default="", description="unit price, number-as-string, no commas")
     subtotal: str = Field(default="", description="line subtotal, number-as-string, no commas")
 
+    # 票面写的单位原文（12-24 D-99）：推送按它和物料的单位对、换算。票面没写的不带这一键，存下的明细照旧。
+    unit: str = Field(default="", description="unit of the quantity as printed")
+
     # Gemini may return null / number for any of these; coerce defensively.
-    _str_coerce = field_validator("name", "qty", "price", "subtotal", mode="before")(_coerce_to_str)
+    _str_coerce = field_validator("name", "qty", "price", "subtotal", "unit", mode="before")(_coerce_to_str)
+
+    @model_serializer(mode="wrap")
+    def _without_blank_unit(self, handler):
+        row = handler(self)
+        if not row.get("unit"):
+            row.pop("unit", None)
+        return row
 
 
 class ThaiInvoice(BaseModel):

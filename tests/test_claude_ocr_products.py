@@ -639,6 +639,24 @@ class Cowork(unittest.TestCase):
         self.assertEqual((str(first.invoice.vat), "vat_included" in first.extraction_audit), ("7.00", True))
         self.assertEqual((str(second.invoice.vat), "vat_included" in second.extraction_audit), ("7.00", False))
 
+    def test_the_printed_unit_is_stored_and_reaches_both_express_payloads(self):
+        """票面单位随明细存下、交到写账件（12-24 D-99）：原来没存，票面 48 个、物料按箱记的写成 48 箱。没写单位的不带这一键。"""
+        from decimal import Decimal
+        from pearnly_core.express_rules.push.common import extract_line_items
+        from pearnly_cowork.ocr.pages import flatten_pipeline_pages
+        from pearnly_cowork.ocr.schema import PipelineResult
+        base = doc()["lines"][0]
+        lines = [dict(base, qty="48", unit=" ชิ้น ", unit_price="10", amount="480"), dict(base, qty="1", unit=None, unit_price="20", amount="20")]
+        result = self.pipeline(voucher(doc(lines=lines)), 1)
+        saved = PipelineResult.model_validate_json(result.model_dump_json(), context={"anchor_year": 2026})  # 识别结果先存成文字，存档时再读回
+        for stored in (result, saved):
+            items = flatten_pipeline_pages(stored.pages)[0]["fields"]["items"]
+            self.assertEqual((items[0]["qty"], items[0]["unit"]), ("48", "ชิ้น"))
+            self.assertNotIn("unit", items[1])
+            for mode in ("stock_item", "stock_sale"):
+                rows = extract_line_items({"items": items}, Decimal("500"), item_mode=mode)["items"]
+                self.assertEqual([(row["qty"], row["unit"]) for row in rows], [("48.00", "ชิ้น"), ("1.00", "")], mode)
+
     def test_one_result_per_physical_page_and_saved_plan(self):
         from pearnly_cowork.ocr.results import prepare_history_batch
         read = voucher(doc(page=1), doc(page=1, invoice_number="IV002"), doc(page=3, invoice_number="IV003"))

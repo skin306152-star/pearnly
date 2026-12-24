@@ -66,7 +66,7 @@ def invoice(item):
         "payment_status": "" if not paid else "credit" if paid == payment_terms.CREDIT else "paid",
         "due_date": _s(doc.get("due_date")), "currency": "" if currency.upper() in BAHT else currency,
         "items": [{"name": _s(line.get("description")), "qty": _s(line.get("qty")), "price": _s(line.get("unit_price")),
-                   "subtotal": _s(line.get("amount"))} for line in doc.get("lines") or []],
+                   "subtotal": _s(line.get("amount")), "unit": _s(line.get("unit")).strip()} for line in doc.get("lines") or []],
         "notes": _s(doc.get("notes")), "category": "", "additional_invoices": [], "source_refs": {},
         "unsettled": {field: _s(value) for field, value in item.unsettled.items()},
     }

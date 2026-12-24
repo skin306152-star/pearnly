@@ -2464,7 +2464,7 @@ CHOICES = {"document_type": ("tax_invoice", "simplified_tax_invoice", "receipt",
                              "order_evidence", "other"),
            "direction": ("purchase", "sales"), "posting_kind": ("service", "stock")}
 # 明细行：品名 / 数量 / 单价 / 金额，加复核页每行的过账类型（服务 / 存货，Express 行级判据 `item_posting_kinds`）
-ITEM_COLUMNS = ("name", "qty", "price", "subtotal", "posting_kind")
+ITEM_COLUMNS = ("name", "qty", "unit", "price", "subtotal", "posting_kind")
 DETAIL_FIELDS = ("document_type", "invoice_number", "date", "date_raw", "seller_name", "seller_tax", "seller_branch",
                  "seller_addr", "buyer_name", "buyer_tax", "buyer_branch", "buyer_addr", "subtotal", "vat", "discount",
                  "total_amount", "wht_amount", "currency", "notes", "direction", "posting_kind")
@@ -2672,7 +2672,7 @@ def edit_document(tool_input) -> str:
             # 用户定的类型压过识别判的借项 / 贷项（同编辑页，`doc_sanity.note_kind`）
             fields.pop(doc_sanity.TYPE_MANUAL, None) if value is None else fields.update({doc_sanity.TYPE_MANUAL: value})
     if rows is not None:
-        fields["items"] = _kept_kinds(before.get("items"), rows)
+        fields["items"] = _kept_marks(before.get("items"), rows)
     pages[index] = {**pages[index], "fields": fields}
     try:
         saved = storage.update_pages(name, pages, str(tool_input["version"]))
@@ -2689,17 +2689,20 @@ def edit_document(tool_input) -> str:
     return _json({"status": "saved", **out, **_entered_note(out.get("push_status"))})
 
 
-def _kept_kinds(old, rows):
-    """改明细时没给过账类型的行，沿用原来同名那一行的（复核页逐行选的服务 / 存货；以前 CC 改一次明细就全丢了）。
-    同名几行按出现顺序一一对上；原来没有的行不补。"""
-    pool = {}
-    for row in old or []:
-        if isinstance(row, dict) and row.get("posting_kind"):
-            pool.setdefault(str(row.get("name") or "").strip(), []).append(row["posting_kind"])
+def _kept_marks(old, rows):
+    """改明细时没给的过账类型与票面单位，沿用原来同名那一行的（复核页逐行选的服务 / 存货，以前 CC 改一次明细就全丢了；
+    单位丢了推送就按物料自己的单位记、数量不换算，D-99）。同名几行按出现顺序一一对上；原来没有的行不补。只改了品名的行（行数没变、同一位置）单位照旧。"""
+    old = [row for row in old or [] if isinstance(row, dict)]
+    pool, kept_names = {}, {row.get("name") or "" for row in rows}
+    for row in old:
+        pool.setdefault(str(row.get("name") or "").strip(), []).append(row)
     out = []
-    for row in rows:
-        kinds = pool.get(row.get("name") or "")
-        out.append({**row, "posting_kind": kinds.pop(0)} if kinds and not row.get("posting_kind") else row)
+    for index, row in enumerate(rows):
+        same = pool.get(row.get("name") or "")
+        before = same.pop(0) if same else {}
+        if not before and len(rows) == len(old) and str(old[index].get("name") or "").strip() not in kept_names:
+            before = {"unit": old[index].get("unit")}  # 改了品名的同一行
+        out.append({**{key: before[key] for key in ("posting_kind", "unit") if before.get(key)}, **row})
     return out
 
 
