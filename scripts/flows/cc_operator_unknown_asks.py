@@ -74,7 +74,8 @@ def judge(params, results, camera_code=None):
     options = " | ".join(ask.get("options") or [])
     return [
         {"case": "对话卡：一题，没有入账 / 已入账两个选项，没有【重试】", "seen": ask,
-         "ok": ask.get("asks") == 1 and "没有入账" in options and "已入账" in options and not ask.get("retry") and params["lost_doc"] in ask.get("question", "")},
+         "ok": ask.get("asks") == 1 and "没有入账" in options and "已入账" in options and not ask.get("retry") and params["lost_doc"] in ask.get("question", "")
+         and "结果未确认" in ask.get("question", "")},
         {"case": "答没有入账后换成能重试的卡，不再问", "seen": after, "ok": after.get("done") is True},
     ]
 

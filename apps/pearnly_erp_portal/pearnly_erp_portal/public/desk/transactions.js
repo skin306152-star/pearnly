@@ -167,7 +167,8 @@
 		"mrerp.not_configured": "mrerp.reason.notConfigured", "mrerp.login_missing": "mrerp.reason.loginMissing",
 		"mrerp.account_busy": "mrerp.reason.accountBusy",
 		"mrerp.importing": "mrerp.reason.importing", "mrerp.voided_after_write": "mrerp.reason.voidedAfterWrite",
-		"mrerp.confirmed_not_entered": "mrerp.reason.checkedNotEntered",
+		"mrerp.confirmed_not_entered": "mrerp.reason.checkedNotEntered", "express.confirmed_not_entered": "mrerp.reason.checkedNotEntered",
+		"push.result_unknown": "express.reason.resultUnknown",
 		"cancelled": "Cancelled", "replaced": "Cancelled", "voided": "Cancelled", "express.withdrawn": "Cancelled",
 		"disconnected": "express.state.detached", "express.disconnected": "express.state.detached",
 	};

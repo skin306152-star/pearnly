@@ -70,6 +70,7 @@ REASONS = {
     "express.masters_offline": "express.reason.offline", "express.masters_update_needed": "CC Desktop needs an update",
     "express.masters_failed": "company.syncExpress.failed",
     "cc_desktop.result_unknown": "express.reason.resultUnknown",
+    "push.result_unknown": "express.reason.resultUnknown",  # 同上，原来那台电脑核不了、问人的（`push.UNKNOWN_ASK`，代录任务的原因）
     "mrerp.confirmed_not_entered": "mrerp.reason.checkedNotEntered",
     "express.confirmed_not_entered": "mrerp.reason.checkedNotEntered",  # 人在 Express 核对过、没有入账（`push.resolve_unknown`）
     "express.account_period_mismatch": "express.reason.periodOutside",
