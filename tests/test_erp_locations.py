@@ -359,5 +359,32 @@ class WarehouseController(unittest.TestCase):
             self.assertEqual(text.count("doc.flags.company_setup = True"), 1, path)
 
 
+class IntakeCompany(unittest.TestCase):
+    """收单记录必有公司（12-24）：框架新建时会用本人当前公司补上空着的必填栏，控制器在那之前就拒。"""
+
+    def test_a_record_without_a_company_is_refused_before_the_framework_fills_one_in(self):
+        import json
+
+        folder = ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/doctype/erp_line_intake"
+        field = next(f for f in json.loads((folder / "erp_line_intake.json").read_text(encoding="utf-8"))["fields"] if f["fieldname"] == "company")
+        self.assertEqual(field.get("reqd"), 1)
+        document = types.ModuleType("frappe.model.document")
+        document.Document = type("Document", (), {"insert": lambda self, **kw: "saved"})
+
+        def refuse(message, exc=None):
+            raise Refused(str(message))
+
+        with mock.patch.dict(sys.modules, {"frappe.model": types.ModuleType("frappe.model"), "frappe.model.document": document}), \
+                mock.patch.object(frappe, "throw", refuse, create=True), mock.patch.object(frappe, "MandatoryError", Refused, create=True):
+            namespace = {}
+            exec(compile((folder / "erp_line_intake.py").read_text(encoding="utf-8"), "erp_line_intake.py", "exec"), namespace)
+            doc = namespace["ERPLINEIntake"]()
+            doc.company = None
+            with self.assertRaisesRegex(Refused, "Choose a company first"):
+                doc.insert(ignore_permissions=True)
+            doc.company = "CO-1"
+            self.assertEqual(doc.insert(ignore_permissions=True), "saved")
+
+
 if __name__ == "__main__":
     unittest.main()

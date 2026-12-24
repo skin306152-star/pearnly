@@ -14,6 +14,12 @@ from frappe.model.document import Document
 
 
 class ERPLINEIntake(Document):
+    def insert(self, *args, **kwargs):
+        # 没带公司就拒：只设必填不够，框架新建时会拿本人当前公司默默补上，票就收进了别的公司（12-24 实验栈实测）
+        if not self.company:
+            frappe.throw(_("Choose a company first"), frappe.MandatoryError)
+        return super().insert(*args, **kwargs)
+
     def validate(self):
         if self.source_file and not self.file_hash:
             frappe.throw(_("A stored source file must carry its hash"))
