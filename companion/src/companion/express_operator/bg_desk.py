@@ -208,6 +208,12 @@ class BackgroundDesk(WindowsDesk):
         self._post(focus, WM_KEYUP, vk, _key_lparam(vk, True))
         time.sleep(0.05)
 
+    def press_digit(self, digit: str) -> None:
+        """数字键按按键消息发（12-24 真机）：付款方式名单收到第一个 ``WM_CHAR`` 会弹查找框、又把它打两遍，「03」成了「003」。"""
+        if len(digit) != 1 or not digit.isascii() or not digit.isdigit():
+            raise Refused(f"not a digit: {digit!r}")
+        self._press(ord(digit))
+
     def _select_all(self) -> None:
         focus = self._focus()
         sel = (CB_SETEDITSEL, 0, 0xFFFF0000) if self._cls(focus) == "ComboBox" else (EM_SETSEL, 0, -1)

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""假 Express 加上付款页（12-24 测试机 2 手工走现购录下的样子）：第一次保存前进不去；「编辑」后 F7 翻到付款页，空行双击弹方式名单；名单敲两位序号
-停到那一行、按「ตกลง」带出「前缀 + 单号」；回车依次到日期、付款额，再回车弹备注框，按「ตกลง」以后付现金才变 0，名单自动再弹一次；存盘记方式行、
+"""假 Express 加上付款页（12-24 测试机 2 手工走现购录下的样子）：第一次保存前进不去；存完直接 F7 进编辑、翻到付款页（先点了「编辑」再 F7 弹的是备注框），空行双击弹方式名单；
+名单按第一位序号弹查找框、回车停到那一行（送字的话第一个字会打两遍）、按「ตกลง」带出「前缀 + 单号」；回车依次到日期、付款额，再回车弹备注框，按「ตกลง」以后付现金才变 0，名单自动再弹一次；存盘记方式行、
 银行流水。名单里看不出选中哪行。inject：``pay_lands`` = 停到别的方式；``pay_page_shut`` = F7 没反应；``pay_note_shut`` = 备注框不弹；
 ``pay_save`` = 第二次存盘时：``half`` 只改了单头就弹认不出的框、``dead`` 单头改完 Express 没了、``ignored`` 没存进去。"""
 from __future__ import annotations
@@ -62,11 +62,15 @@ class PayExpress(FakeExpress):
     def _press(self, d, button):
         if d["name"] == "methods":
             self.dialogs.remove(d)
-            if button == "ตกลง" and self.page["typed"]:
+            if button == "ตกลง" and not self.page["row"]:
                 code = self.inject.pop("pay_lands", None) or self.page["typed"]
-                self.page.update(row=next(m for m in METHODS[self.form] if m[0] == code), at=1)
+                self.page.update(row=next((m for m in METHODS[self.form] if m[0] == code), METHODS[self.form][0]), at=1)  # 没找到：停在第一行
+        elif d["name"] == "search":
+            self.dialogs.remove(d)
         elif d["name"] == "note":
             self.dialogs.remove(d)
+            if not self.page:
+                return
             self.page["done"] = True
             self._methods()
         elif d["name"] == "1312" and self.edited:
@@ -76,6 +80,14 @@ class PayExpress(FakeExpress):
         else:
             super()._press(d, button)
 
+    def _search(self, text):
+        """名单上的查找框：没有标题，字就是敲进去的。"""
+        if self.dialogs[-1]["name"] != "search":
+            self.page["typed"] = ""
+            self.dialog("search", "", "", buttons=("ตกลง", "ยกเลิก"))
+        self.page["typed"] += text
+        self.dialogs[-1]["text"] = self.page["typed"]
+
     def _methods(self):
         self.page["typed"] = ""
         self.dialog("methods", "", "รหัส รายละเอียด ค้นหา", buttons=("ตกลง", "ยกเลิก", "ค้นหา"))
@@ -83,10 +95,19 @@ class PayExpress(FakeExpress):
     def _key_token(self, token):
         self.keys_sent.append(token)
         if token == "{F7}":
-            if self.edited and not self.inject.get("pay_page_shut"):
+            if self.edited:
+                self.dialog("note", "ป้อนรายละเอียดเพิ่มเติม", "หมายเหตุ", buttons=("ตกลง",))
+            elif not self.editing and self.form and not self.dialogs and not self.inject.get("pay_page_shut"):
+                self.editing = self.edited = True
+                self.edits += 1
                 self.page = {"row": None, "at": 0, "done": False, "typed": ""}
-        elif self.page and self.dialogs and self.dialogs[-1]["name"] == "methods":
-            self.page["typed"] += token if len(token) == 1 else ""
+        elif self.page and self.dialogs and self.dialogs[-1]["name"] == "methods" and len(token) == 1:
+            self._search(token * 2)
+        elif self.page and self.dialogs and self.dialogs[-1]["name"] == "search":
+            if token == "{ENTER}":
+                self.dialogs.pop()
+            elif len(token) == 1:
+                self._search(token)
         elif self.page and token == "{ENTER}" and not self.dialogs and self.page["row"]:
             if self.page["at"] < 3:
                 self.page["at"] += 1
@@ -95,7 +116,13 @@ class PayExpress(FakeExpress):
         else:
             super()._key_token(token)
 
+    def windows(self):
+        out = super().windows()
+        return out[:1] + out[:0:-1]  # 真机最上面的在前
+
     def focus_info(self):
+        if self.dialogs and self.dialogs[-1]["name"] == "search":
+            return {"hwnd": 6100, "cls": "Edit", "text": self.page["typed"].ljust(20), "rect": [455, 595, 643, 618]}
         if self.page and not self.dialogs:
             at, row = self.page["at"], self.page["row"]
             if not at:
@@ -124,6 +151,10 @@ class PayExpress(FakeExpress):
             if a.get("double") and not self.dialogs and not self.page["row"]:
                 self._methods()
             return {"xy": [210, 471]}
+        if a["do"] == "press":
+            self.keys_sent.append(a["text"])
+            self._search(a["text"])
+            return {}
         if a["do"] == "find_document":
             self.finds += 1
         return super().do(a)

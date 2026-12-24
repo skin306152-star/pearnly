@@ -4,7 +4,8 @@
 Express 第一次保存前进不了付款页（12-24 真机），所以先照旧录完、存好，再「编辑」这张改付款方式、存第二次。中间断了不作废、不录第二张：
 还没存第二次的取消这次修改再试一次；存第二次之后出的事不碰 Express。每一步停下都以账套里读到的为准（:func:`payment.left_reason`）。
 
-步骤（真机手工走过）：编辑 → F7 → 空行双击（同 Alt+A，后台不能按 Alt）→ 名单里敲两位序号 → 确定 → 单号格带出「前缀 + 单号」→ 回车到付款额
+步骤（12-24 测试机 2 后台走通现购）：存完停在这张上直接 F7，Express 自己进编辑（先点「编辑」再 F7 弹的是备注框）→ 空行双击开名单 → 敲第一位序号
+弹查找框，敲完回车停到那一行 → 确定 → 单号格带出「前缀 + 单号」→ 回车到付款额
 自动带全额 → 备注框确定后付现金才变 0 → 名单自动再弹一次，取消 → 存盘。名单是画出来的表、读不到选中哪一行，所以选完核单号格的前缀；不对就取消。
 
 不交 AI 接手；配方 ``payment_page.forms`` 里没有的单种根本不会走到这里。"""
@@ -100,14 +101,17 @@ def _change(engine, docnum: str) -> None:
     if _boxes(engine) or engine.in_edit() or engine.docnum_text().strip() != docnum:
         raise Unexpected(f"the screen is not on {docnum}")
     engine._hands_off = True
-    engine.command("edit")
+    engine.act([{"do": "keys", "text": "{F7}"}, {"do": "wait", "ms": 600}])
     need(engine.in_edit, "Express did not open the document for editing")
     engine._hands_off = False  # 从这里起编辑中的是 CC 自己打开的
-    engine.act([{"do": "keys", "text": "{F7}"}, {"do": "wait", "ms": 600}])
     cash, other = need(lambda: money_cells(engine.field_map().values(), total, Decimal(0)), "the payment tab did not open")
     engine.act([{"do": "grid_click", "offset": engine.form.spec["grid_offset"], "double": True}, {"do": "wait", "ms": 600}])
     need(lambda: box("list"), "the list of payment methods did not open")
-    engine.act([{"do": "keys", "text": draft.pay_seq + "{ENTER}"}, {"do": "wait", "ms": 400}])
+    for typed in range(1, len(draft.pay_seq) + 1):  # 查找框里的字读得到：敲一位核一位，多了少了都不回车
+        engine.act([{"do": "press", "text": draft.pay_seq[typed - 1]}, {"do": "wait", "ms": 300}])
+        need(lambda: engine.seen(engine.state())[1].strip() == draft.pay_seq[:typed], f"the search box does not show {draft.pay_seq[:typed]!r}")
+    engine.act([{"do": "keys", "text": "{ENTER}"}, {"do": "wait", "ms": 400}])
+    need(lambda: len(_boxes(engine)) == 1 and box("list"), "the search box did not close")
     engine.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 600}])
     want = payment.line_number(draft.pay_prefix, docnum)
     seen = need(lambda: not _boxes(engine) and engine.seen(engine.state())[1].strip(), "the method was not entered")
@@ -160,8 +164,24 @@ def _number(field) -> Optional[Decimal]:
 
 def _boxes(engine) -> List[Dict]:
     engine.act([{"do": "wait", "ms": 0}])
-    engine._wait_blocked()  # 别人占着行、Express 没响应：同固定流程一样先等
+    boxes = engine._dialogs()
+    if not boxes or not all(_button(engine, w, boxes) for w in boxes):  # 付款页自己的框配方名单里没有，当成认不出会白等 5 秒
+        engine._wait_blocked()  # 别人占着行、Express 没响应：同固定流程一样先等
     return engine._dialogs()
+
+
+def _button(engine, w: Dict, boxes: List[Dict]) -> str:
+    """放弃时关这个框按哪个钮；认不出的、锁框回空（不替人答）。"""
+    if _is(engine, w, "note") or _is(engine, w, "confirm"):
+        return "ตกลง"
+    if _is(engine, w, "list"):
+        return "ยกเลิก"
+    words = [str(t).replace("&", "").strip() for t in w.get("texts") or []]
+    if not w.get("title") and any(_is(engine, other, "list") for other in boxes) and {"ตกลง", "ยกเลิก"} <= set(words) \
+            and all(t.isdigit() for t in words if t and t not in ("ตกลง", "ยกเลิก")):
+        return "ยกเลิก"  # 名单上面的查找框：没有标题，除了两个钮只有敲进去的数字
+    rule = engine._match(w) or {}
+    return rule.get("close", "ตกลง") if rule.get("outcome", "") not in ("wait", "crash") and rule else ""
 
 
 def _is(engine, w: Dict, name: str) -> bool:
@@ -177,16 +197,10 @@ def _cancel(engine, docnum: str) -> bool:
         for _ in range(8):
             boxes = _boxes(engine)
             if boxes:
-                rule = engine._match(boxes[-1])
-                if _is(engine, boxes[-1], "note") or _is(engine, boxes[-1], "confirm"):
-                    button = "ตกลง"
-                elif _is(engine, boxes[-1], "list"):
-                    button = "ยกเลิก"
-                elif rule and rule.get("outcome") != "crash":
-                    button = rule.get("close", "ตกลง")
-                else:
+                buttons = [_button(engine, w, boxes) for w in boxes]
+                if not all(buttons):
                     return False  # 认不出的框不替人答，原样留着
-                engine.act([{"do": "dialog_button", "text": button}, {"do": "wait", "ms": 600}])
+                engine.act([{"do": "dialog_button", "text": buttons[0]}, {"do": "wait", "ms": 600}])  # 最上面的在前，下面的灰着点不到
             elif not engine.in_edit():
                 engine._hands_off = False
                 return True

@@ -54,7 +54,7 @@ READ_OPS = frozenset({"state", "fields", "toolbar", "windows", "wait", "responsi
                       "menu_tree", "fit"})
 SAVED_UNREAD = "?"  # 画面核对已存上、单号格读不到字：单号以读账套为准
 INPUT_OPS = {"keys", "key", "type", "paste", "click", "drag", "scroll", "grid_click", "command", "dialog_button", "menu",
-             "close_form", "find_document", "field_click",
+             "close_form", "find_document", "field_click", "press",
              "activate", "box_active", "us_layout", "move", "mouse"}
 
 
@@ -391,7 +391,7 @@ class Engine:
         work = [a["do"] for a in actions if a["do"] != "wait"]
         self._time(work[0] if work else "wait_only", max(0.0, time.monotonic() - started - waited))
         for a in actions:
-            if a["do"] in ("keys", "key", "type", "paste", "command", "dialog_button"):
+            if a["do"] in ("keys", "key", "type", "paste", "press", "command", "dialog_button"):
                 self._layer("keys")
             elif a["do"] in ("click", "grid_click", "field_click"):
                 self._layer("clicks")
