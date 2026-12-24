@@ -45,8 +45,9 @@ def judge(params, results, camera_code=None):
     asked, review = by.get("题卡") or {}, by.get("复核") or {}
     titles = asked.get("asked") or []   # 「第几题 / 共几题」加标题
     return [
-        {"case": "逐题点：四道题（甲仓库、乙物料和仓库、丙仓库）每道只出一次，没有卡住、点完不再出题", "seen": asked,
-         "ok": len(titles) == 4 and len(set(titles)) == 4 and not asked.get("stuck") and not asked.get("left")},
+        # 丙可写，仓库定了以后可能接着问账本那边的依赖题（同站点别的流程改过账套主档时），题数不写死；甲、乙的题不许跳回来
+        {"case": "逐题点：甲仓库、乙物料和仓库、丙仓库（及丙的依赖题）每道只出一次，没有卡住、点完不再出题", "seen": asked,
+         "ok": len(titles) >= 4 and len(set(titles)) == len(titles) and not asked.get("stuck") and not asked.get("left")},
         {"case": "复核卡：只列丙（有供应商的那张）", "seen": review,
          "ok": bool(review.get("review")) and review.get("docs") == [params["ids"][2]]},
     ]
