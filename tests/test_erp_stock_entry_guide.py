@@ -696,6 +696,29 @@ class Units(Base):
         units = self.questions(found)["units"]["questions"]
         self.assertEqual([[row["code"] for row in q["options"]] for q in units], [["U9"]])
 
+    def test_twenty_units_come_in_on_one_card_and_more_than_the_card_takes_is_said_at_the_quantity(self):
+        # 限制整改 M12：原来 17 台起（每台三格、最多 50 题）后面的台没有格子可填，台数永远对不上
+        name, found = self.walk("stock_in", {"warehouse": "WH1", "rows": [{"code": P2_WH1, "amount": "20"}]})
+        self.assertEqual(len(self.questions(found)["units"]["questions"]), 60)
+        found = run.answer(name, {"units": {f"r1_{n}": f"VIN{n:04d}" for n in range(1, 21)}, "prices": [{"code": P2_WH1, "amount": "800"}]})
+        self.assertEqual(found["status"], "reviewing")
+        run.confirm(name, found["version"])
+        self.assertEqual(len(STATE["created"][0]["lines"][0]["serials"]), 20)
+        for business, step in (("stock_in", "rows"), ("stock_adjust", "plus"), ("stock_adjust", "minus"), ("stock_out", "rows")):
+            name, _found = self.walk(business, {"warehouse": "WH1"})
+            for amount, want in (("201", {step: "stock_units_limit"}), ("200", {})):
+                self.assertEqual(_codes(run.answer(name, {step: [{"code": P2_WH1, "amount": amount}]})), want, (business, amount))
+
+    def test_every_unit_in_stock_can_be_picked(self):
+        # 原来只列前 200 台
+        more = [{"name": f"X{n}", "serial_no": f"X{n}", "product": "P2", "status": "in_stock", "warehouse": "WH1"} for n in range(230)]
+        UNITS.extend(more)
+        try:
+            _name, found = self.walk("stock_out", {"warehouse": "WH1", "rows": [{"code": P2_WH1, "amount": "1"}]})
+            self.assertEqual(len(self.questions(found)["units"]["questions"][0]["options"]), 232)
+        finally:
+            del UNITS[-len(more):]
+
     def test_adjust_registers_increases_and_picks_decreases(self):
         name, found = self.walk("stock_adjust", {"warehouse": "WH1", "plus": [{"code": P2_WH1, "amount": "1"}],
                                                  "minus": [{"code": P2_WH1, "amount": "1"}, {"code": P1_WH1, "amount": "3"}]})

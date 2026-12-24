@@ -1979,6 +1979,7 @@ Unpaid,ยังไม่ได้ชำระ
 Unticked: cost not set.,หากไม่ได้เลือก หมายถึงยังไม่ได้ตั้งต้นทุน
 "Unticked: no cashier pages, role or permissions for this company",หากไม่เลือก บริษัทนี้จะไม่มีหน้าแคชเชียร์ บทบาท และสิทธิ์
 Unticked: price not set (not ฿0).,หากไม่ได้เลือก หมายถึงยังไม่ได้ตั้งราคา (ไม่ใช่ราคา ฿0)
+Up to 200 units at a time,สินค้าที่ติดตามรายชิ้นทำได้ครั้งละไม่เกิน 200 ชิ้น
 Up to 5 photos per entry; take a photo or choose from the gallery.,บันทึกได้ไม่เกิน 5 รูปต่อรายการ โดยถ่ายรูปหรือเลือกจากอัลบั้ม
 Up to {0} attachments,แนบได้สูงสุด {0} ไฟล์
 Update Additional Information,อัปเดตข้อมูลเพิ่มเติม
@@ -2843,6 +2844,7 @@ guide.refused.collection.date_future,วันที่รับเงินต�
 guide.refused.products_one_file,เลือกไฟล์เดียว
 guide.refused.stock_day_period,ไม่อยู่ในเดือนที่เลือก
 guide.refused.stock_files_limit,รายการมากเกินไป
+guide.refused.stock_units_limit,สินค้าที่ติดตามรายชิ้นทำได้ครั้งละไม่เกิน 200 ชิ้น
 guide.refused.stock_units_mismatch,จำนวนรายชิ้นไม่ตรงกับจำนวน
 guide.review.department,แผนก
 guide.review.salesman,พนักงานขาย

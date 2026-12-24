@@ -34,7 +34,7 @@ FILES_MAX = 20           # 一步最多交几份
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _SUB_KEY = re.compile(r"^[A-Za-z0-9_.:\-]{1,80}$")   # 子题 key（产品给的问题编号，如对账的 rule、POS 的列名编号）
-QUESTIONS_MAX = 50
+QUESTIONS_MAX = ROWS_MAX * 3   # 一步最多几个子题：按台登记一台三格（主号、副号、颜色），行数同多选
 _FILE = re.compile(r"^[A-Za-z0-9_\-]{1,80}$")
 # 分摊题「没有要分的」：选项函数给的合计是 0（收款：抵减单正好抵平发票，不收钱）时用户交空的分摊，引擎记成这个值（算答过，
 # 依赖它的后面各步照常判）；交给产品的 ``draft`` / ``confirm`` 与核对函数仍是空列表（:func:`final_values`、`run.answer`）

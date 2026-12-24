@@ -2256,6 +2256,7 @@ Note	备注	หมายเหตุ	備考	guide.step.stock_in.note
 Attachments	附件	ไฟล์แนบ	添付ファイル	guide.step.stock_in.file
 Not in the selected month	不在所选月份	ไม่อยู่ในเดือนที่เลือก	選択した月ではありません	guide.refused.stock_day_period
 The number of units does not match the quantity	台数与数量不符	จำนวนรายชิ้นไม่ตรงกับจำนวน	個体数が数量と一致しません	guide.refused.stock_units_mismatch
+Up to 200 units at a time	按台管理的物料一次最多 200 台	สินค้าที่ติดตามรายชิ้นทำได้ครั้งละไม่เกิน 200 ชิ้น	個体管理の品目は一度に 200 台までです	guide.refused.stock_units_limit
 Too many items	项目过多	รายการมากเกินไป	項目が多すぎます	guide.refused.stock_files_limit
 Not saved: {0}	没有记下：{0}	ยังไม่ได้บันทึก: {0}	保存されていません：{0}	
 Opened the collection card	打开了收款卡片	เปิดการ์ดรับชำระแล้ว	入金カードを開きました

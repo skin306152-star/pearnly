@@ -1979,6 +1979,7 @@ Unpaid,未付
 Unticked: cost not set.,未勾选表示尚未设置成本。
 "Unticked: no cashier pages, role or permissions for this company",未勾选则该公司不开放收银功能
 Unticked: price not set (not ฿0).,未勾选表示尚未设置价格（并非 ฿0）。
+Up to 200 units at a time,按台管理的物料一次最多 200 台
 Up to 5 photos per entry; take a photo or choose from the gallery.,每条记录最多 5 张照片，可以拍照或从相册选择。
 Up to {0} attachments,最多 {0} 个附件
 Update Additional Information,更新附加信息
@@ -2843,6 +2844,7 @@ guide.refused.collection.date_future,收款日期不能晚于今天
 guide.refused.products_one_file,请选择一个文件
 guide.refused.stock_day_period,不在所选月份
 guide.refused.stock_files_limit,项目过多
+guide.refused.stock_units_limit,按台管理的物料一次最多 200 台
 guide.refused.stock_units_mismatch,台数与数量不符
 guide.review.department,部门
 guide.review.salesman,销售员

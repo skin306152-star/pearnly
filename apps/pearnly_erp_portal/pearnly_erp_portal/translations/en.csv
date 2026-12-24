@@ -1979,6 +1979,7 @@ Unpaid,Unpaid
 Unticked: cost not set.,Unticked: cost not set.
 "Unticked: no cashier pages, role or permissions for this company","Unticked: no cashier pages, role or permissions for this company"
 Unticked: price not set (not ฿0).,Unticked: price not set (not ฿0).
+Up to 200 units at a time,Up to 200 units at a time
 Up to 5 photos per entry; take a photo or choose from the gallery.,Up to 5 photos per entry; take a photo or choose from the gallery.
 Up to {0} attachments,Up to {0} attachments
 Update Additional Information,Update Additional Information
@@ -2843,6 +2844,7 @@ guide.refused.collection.date_future,The collection date cannot be later than to
 guide.refused.products_one_file,Choose one file
 guide.refused.stock_day_period,Not in the selected month
 guide.refused.stock_files_limit,Too many items
+guide.refused.stock_units_limit,Up to 200 units at a time
 guide.refused.stock_units_mismatch,The number of units does not match the quantity
 guide.review.department,Department
 guide.review.salesman,Salesman

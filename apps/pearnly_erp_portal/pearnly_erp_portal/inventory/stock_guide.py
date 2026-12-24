@@ -31,7 +31,7 @@ import json
 
 import frappe
 from frappe import _
-from pearnly_core.assistant.guide import writes
+from pearnly_core.assistant.guide import steps, writes
 
 DOCTYPE = "ERP Stock Entry"
 PRODUCT = "ERP Product"
@@ -42,13 +42,14 @@ SEP = "|"
 DRAFT_SEP = "@"
 PAGE_MAX = 50
 MATCH_MAX = 500                    # 搜索时先认出的物料最多几件（再按页切；一家公司在架的物料按这个封顶）
-UNIT_PAGES = 4                     # 选台的下拉最多翻几页（每页 50，`serials.search_units` 的上限）
-QUESTIONS_MAX = 50                 # 一题最多几个子题（引擎 `steps.QUESTIONS_MAX`）
+UNIT_PAGES = 40                    # 选台最多翻几页（每页 50，`serials.search_units` 的上限）：一个仓里同一件最多列 2000 台
+UNITS_MAX = steps.ROWS_MAX         # 按台的货：登记新台一张单最多几台、选台一行最多几台（引擎一题收这么多），超过在填数量时说
 READY = {"ready": "1"}             # 写账前置判定没有要问的：这一步的值（进「已定」）
 
 # 拒收 / 退回的码（术语表 ``guide.refused.<码>``，四语）
 DAY_OUTSIDE = "stock_day_period"
 UNITS_MISMATCH = "stock_units_mismatch"
+UNITS_LIMIT = "stock_units_limit"
 FILES_LIMIT = "stock_files_limit"
 NO_LINES = "stock_no_lines"
 REFUSED = "stock_refused"
@@ -421,7 +422,7 @@ def _units_of(ctx, product, warehouse, mode) -> list:
                "status": serials.RETURNABLE if mode == "return" else serials.IN_STOCK}
     found = []
     for page in range(UNIT_PAGES):
-        rows = serials.search_units(txt="", start=page * PAGE_MAX, page_len=PAGE_MAX,  # loop-query: 选台下拉按页取，最多 4 页
+        rows = serials.search_units(txt="", start=page * PAGE_MAX, page_len=PAGE_MAX,  # loop-query: 选台下拉按页取，取完就停，最多 40 页
                                     filters=json.dumps(filters))
         found.extend(rows)
         if len(rows) < PAGE_MAX:
@@ -452,11 +453,31 @@ def _questions(ctx, step_key) -> list:
                 continue
             out.append({"key": f"r{index}", "input": "multi", "title": title,
                         "options": _units_of(ctx, product, warehouse, mode)})  # loop-query: 这张单按台的几行，每行一次选台
-    return out[:QUESTIONS_MAX]
+    return out
 
 
 def _units_options(ctx, step_key):
     return {"questions": _questions(ctx, step_key)}
+
+
+def _amount_check(ctx, step_key) -> str:
+    """按台管理的行一次收不下这么多台：填数量时就说，不等到逐台那一题才缺题。"""
+    rows, mode = _units_rows(ctx, step_key)
+    counts = [_whole(row.get("amount")) for row in rows]
+    most = sum(counts) if mode == "register" else max(counts, default=0)
+    return UNITS_LIMIT if most > UNITS_MAX else ""
+
+
+def rows_check(ctx, value) -> str:
+    return _amount_check(ctx, "units")
+
+
+def plus_check(ctx, value) -> str:
+    return _amount_check(ctx, "plus_units")
+
+
+def minus_check(ctx, value) -> str:
+    return _amount_check(ctx, "minus_units")
 
 
 def _units_check(ctx, step_key, value) -> str:
