@@ -468,10 +468,15 @@ _ACCOUNT_CONFLICTS = account_match.CONFLICT_MESSAGES
 
 def _account_row(loaded, target):
     """推往的这份账套在连接目录快照里的那一行（带 attributes：税号、会计期间）；目录里没有回 None。"""
+    return _account_row_of(loaded, target.account_set)
+
+
+def _account_row_of(loaded, account_set):
+    """同 :func:`_account_row`，按账套键找（还没冻结推送目标时用，例如卡上判方向）。"""
     rows = (loaded.evidence.snapshot or {}).get("account_sets") or []
     if isinstance(rows, str):
         rows = json.loads(rows)
-    key = normalize_express_account_key(target.account_set)
+    key = normalize_express_account_key(account_set)
     return next((row for row in rows if isinstance(row, dict)
                  and normalize_express_account_key(row.get("source_id")) == key), None)
 
@@ -774,8 +779,12 @@ def _mrerp_questions(doc, loaded, account_set, *, fixed=None) -> dict:
 
     history_value = storage.project(doc)
     own, own_id = _own_tax(doc, loaded.doc.name, account_set)
-    fields = choice_rules.ticket_fields(primary_page(history_value.get("pages") or []).get("fields"), doc.name, _own_tax_ids(own, own_id))
-    direction = resolve_account_direction(flatten_history_for_mrerp(history_value), history_value, own_tax_id=own, account_tax_id=None) or ""
+    # 账套目录里的税号也当锚点（同推送准备 `_express_context`）：本公司没填税号、目录里这份账套的税号是票上买方时判得出，不多问方向（12-25 审查）
+    account_tax = _account_tax(_account_row_of(loaded, account_set))
+    fields = choice_rules.ticket_fields(primary_page(history_value.get("pages") or []).get("fields"), doc.name,
+                                        _own_tax_ids(own, own_id, account_tax))
+    direction = resolve_account_direction(flatten_history_for_mrerp(history_value), history_value, own_tax_id=own,
+                                          account_tax_id=account_tax or None) or ""
     return {**questions.view(doc, fields, direction, loaded.doc.name, account_set, fixed=fixed, original=original_url(doc)),
             "fields": fields, "direction": direction}
 

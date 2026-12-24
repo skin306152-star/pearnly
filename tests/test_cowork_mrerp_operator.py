@@ -266,6 +266,30 @@ class Payload(Framework):
         self.assertEqual(calls, ["confirm", "server"])
 
 
+class CardDirection(Framework):
+    """卡上判方向与推送准备同一套锚点（12-25 D-113 审查）：本公司没填税号时，账套目录里这份账套的税号也算本方。原来卡上不看它，
+    推送判得出采购的票卡上当判不出，多问一道采购 / 销售。"""
+
+    def test_the_account_set_tax_in_the_catalog_settles_the_direction_on_the_card(self):
+        from pearnly_cowork.push.mrerp import questions
+
+        book = "0105561000038"
+        fields = {"seller_tax": "0105550000001", "seller_name": "Shop", "buyer_tax": book, "buyer_name": "Us",
+                  "document_type": "tax_invoice", "vat": "7", "total_amount": "107"}
+        seen = []
+        self.enterContext(patch.object(service.storage, "project", lambda doc: {"pages": [{"fields": dict(fields)}]}))
+        self.enterContext(patch.object(service, "_own_tax", lambda doc, connection, account_set, lock=True: ("", "")))
+        self.enterContext(patch.object(service, "original_url", lambda doc: ""))
+        self.enterContext(patch.object(questions, "view", lambda doc, f, direction, *a, **k: seen.append(direction) or {"needed": [], "applied": {}}))
+        doc = types.SimpleNamespace(name="CWH-1")
+        for tax, want in ((book, "purchase"), ("", "")):
+            with self.subTest(catalog_tax=tax):
+                loaded = types.SimpleNamespace(doc=types.SimpleNamespace(name="CWEC-MR"), evidence=types.SimpleNamespace(
+                    snapshot={"account_sets": [{"source_id": "12:1", "attributes": {"tax_id": tax}}]}))
+                self.assertEqual(service._mrerp_questions(doc, loaded, "12:1")["direction"], want)
+                self.assertEqual(seen[-1], want)
+
+
 class Stage(Framework):
     def setUp(self):
         super().setUp()
