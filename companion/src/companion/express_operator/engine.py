@@ -38,6 +38,7 @@ MENU_VERIFY_S = 10  # AI 用菜单开了窗口后，等单据窗口标题出来�
 SLOW_STEP_MS = 500
 SLOW_FORM_S = 60
 SLOW_SAVE_S = 60
+ANSWER_S = 40  # 发了找单 / 作废命令，等 Express 弹框或停到那张（卡顿实测 6–35 秒）
 # 另一台电脑存单持着行锁时，Express 的锁重试框最多等这么久（12-03 X0）；Express 无响应（锁重试中不处理消息，12-04 706）
 # 也按它算：从首次发现起按时钟计，中途恢复就照常接着做，满了停下交人（认得出锁框 record_locked，认不出 unknown_screen）
 LOCK_WAIT_S = 120
@@ -52,7 +53,7 @@ READ_OPS = frozenset({"state", "fields", "toolbar", "windows", "wait", "responsi
                       "menu_tree", "fit"})
 SAVED_UNREAD = "?"  # 画面核对已存上、单号格读不到字：单号以读账套为准
 INPUT_OPS = {"keys", "key", "type", "paste", "click", "drag", "scroll", "grid_click", "command", "dialog_button", "menu",
-             "close_form",
+             "close_form", "find_document",
              "activate", "box_active", "us_layout", "move", "mouse"}
 
 
@@ -67,6 +68,7 @@ class NeedHuman(Exception):
 # เกณฑ์สิทธิ / เกณฑ์เงินสด）：配方有规则按规则答，没有规则的 AI 只能看、不能点，原样留给人（11-13 设计要点 4）
 NEUTRAL_BUTTONS = frozenset({"ตกลง", "ยกเลิก", "ปิด", "OK", "CANCEL", "CLOSE"})
 PARTIAL = "partial_saved"
+VOID_CONFIRM = "ยกเลิกเอกสาร"  # 作废确认框的字
 # 保存键按下前停下、放弃又没能让单据窗口离开编辑（认不出的框挡着、取消不掉）：Express 原样留着（``held``），不关、不重录，交人
 LEFT_OPEN = "left_open"
 STOPPED = "stopped"  # ``run`` 的结局之一：人点了停止，这张已按放弃收拾（批次记停止跳过，再交从头录前先读账套）
@@ -290,6 +292,7 @@ class Engine:
         except (Stopped, Interrupted) as stop:
             if self._settling:
                 # 收尾（放弃这张）途中：停止已经在收尾了、人一直在点也照样收（不收就要留半截单），不再往外抛
+                self._touched = True   # 不等了，但人动过：作废前要重新看一眼画面（``abandon``）
                 return False
             if not isinstance(stop, Interrupted):
                 raise
@@ -321,7 +324,7 @@ class Engine:
     def _fg_title(self) -> str:
         return (self.act([{"do": "wait", "ms": 0}]).get("fg") or {}).get("title", "")
 
-    def _desk_act(self, actions: List[Dict], windows: bool) -> Dict:
+    def _desk_act(self, actions: List[Dict], windows: bool, guard: Optional[Callable[[], None]] = None) -> Dict:
         """交给 desk 做一批动作。Express 无响应（12-04 706）时统一进「等待」（``_wait_blocked``）：
         - 某个动作因无响应没发出去（结果带 ``hung``）：等它恢复，从那一个动作接着做（前面做成的不重做）；
         - 只读的一批读的时候 Express 无响应（回复带 ``hung``）：读到的不可信（空串不是「格子是空的」），等它恢复后整批重读；
@@ -352,6 +355,8 @@ class Engine:
                 return reply
             if not self._wait_blocked(hung=True):
                 spurious += 1
+            if guard:
+                guard()   # 等 Express 恢复的这段时间里画面可能换了：没发出去的那一下，重发前再看一眼
             at = at or 0
             if at < strip:  # 卡在补的全选上：连它一起重来
                 continue
@@ -366,11 +371,14 @@ class Engine:
                 # 不在半截后面接着打（AB + ABC → ABABC）
                 todo, strip = [{"do": "keys", "text": "{HOME}+{END}"}] + todo, 1
 
-    def act(self, actions: List[Dict], windows: bool = True) -> Dict:
+    def act(self, actions: List[Dict], windows: bool = True, guard: Optional[Callable[[], None]] = None) -> Dict:
+        """``guard``：等过人之后、真动手之前（含无响应恢复后重发之前）跑它，画面不是该动手的样子就由它抛出来、不动手。"""
         if any(a["do"] in INPUT_OPS for a in actions):
             self._person()
+            if guard:
+                guard()
         started = time.monotonic()
-        reply = self._desk_act(actions, windows)
+        reply = self._desk_act(actions, windows, guard)
         for action, result in zip(actions, reply.get("results") or []):
             if action.get("do") == "grid_click" and isinstance(result, dict) and result.get("xy"):
                 self._grid_xy = result["xy"]  # 点进明细的屏幕坐标（`_onto_item_column` 用；中途读状态不覆盖它）
@@ -927,7 +935,7 @@ class Engine:
             log.warning("operator held check: reading Express failed, treated as still open · %s: %s", type(error).__name__,
                         str(error)[:200])
             return [{"title": "?", "texts": []}]
-        return [w for w in self.windows if w.get("owned") and (self._match(w) is None or self._lock_box(w))]
+        return [w for w in self.windows if w.get("owned") and (self._match(w) is None or self._lock_box(w) or self._box_of_find(w))]
 
     # ── 读状态 ──────────────────────────────────────────────────────────────
     def step(self, where: str, actions: List[Dict], expect_text: str, expect: Dict) -> None:
@@ -1780,10 +1788,18 @@ class Engine:
                     self.rec["void_refused"] = docnum
                 docnum = ""
             if docnum:
-                self.command("void")
+                def same() -> None:
+                    """人在这张录单期间动过 Express：可能翻到了别的单（或自己点了作废，弹出一样的框），画面不是这一张就不按，留给人。"""
+                    if not self._touched:
+                        return
+                    self.act([{"do": "wait", "ms": 0}])
+                    if self.docnum_text().strip() != docnum:
+                        raise Unexpected("someone moved to another document before the void")
+
+                self.act([{"do": "command", "cmd": self.recipe.commands["void"]}, {"do": "wait", "ms": 300}], guard=same)
                 self.act([{"do": "wait", "ms": 1000}])
-                if any("ยกเลิกเอกสาร" in " ".join(w.get("texts", [])) for w in self._dialogs()):
-                    self.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 1500}])
+                if any(VOID_CONFIRM in " ".join(w.get("texts", [])) for w in self._dialogs()):
+                    self.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 1500}], guard=same)
                 voided.append(docnum)
                 self._report("voided", docnum=docnum)
             if self.in_edit():
@@ -1797,6 +1813,156 @@ class Engine:
         finally:
             self._settling = settling
         return voided
+
+    def void_empty(self, draft: Draft, docnum: str, since: Dict[str, int], still_empty: Callable[[], bool]) -> Tuple[str, str]:
+        """作废代录自己以前留下的空单头 ``docnum``（D-19：人在对话里点了【作废】）。回 ``("done", "")`` = 账套里已成作废；
+        ``("kept", 原因)`` = 没作废成、画面已收干净；``("held", 原因)`` = Express 里开着人录到一半的单，或自己弹的框收不掉，原样留给人。
+
+        按单号找到它 → 画面单号逐字一致、不在编辑中 → ``still_empty`` 再读一次账套仍是空单 → 发作废命令 → 确认框弹着时再核一次画面
+        单号与账套（等锁的那段时间里别人可能翻过单、往里录了明细存了盘）→ 确认 → 读回成了作废才算。别人正在改这张时 Express 弹锁框
+        一直重试（12-24 真机）：照 :meth:`_wait_blocked` 等，等满就点「ยกเลิกการทำงาน」收手。"""
+        find = self.recipe.find_document
+        if not find:
+            return "kept", "find is not available"
+        self.begin(draft)
+        self._before, self._stage = dict(since), "void_empty"
+        # 作废前后代录没开过新单：这期间（含断线恢复、收尾关 Express 前）凡是编辑中的都是人录到一半的，不取消、不关（到下一次 begin 为止）
+        self._hands_off = True
+
+        def same() -> None:
+            """按「ตกลง」前最后一眼：确认框还是这一张的、账套里仍是空单，否则抛出来。先读账套、后看画面：读账套要时间，画面离按下去越近越好。"""
+            empty = still_empty()
+            self.act([{"do": "wait", "ms": 0}])
+            if not any(VOID_CONFIRM in " ".join(w.get("texts", [])) for w in self._dialogs()):
+                raise Unexpected("Express is not asking to confirm the void")
+            if self.docnum_text().strip() != docnum or not empty:
+                raise Unexpected("the document changed while waiting")
+
+        try:
+            self.ensure_form(draft.doc_type)
+        except Crash:
+            self.form_open = None
+            raise
+        except Exception as error:  # noqa: BLE001 — 单据窗口没开成，找单、作废都还没做：照正常录单说原因，认不出的框不点，留给人
+            problem = self._not_voided(docnum, error)
+            self.form_open = None
+            if isinstance(error, Blocked):
+                settling, self._settling = self._settling, True
+                try:
+                    self._close_dialogs()   # 配方认得的拦单框照配方关
+                except Crash:
+                    raise
+                except Exception:  # noqa: BLE001 — 关不掉就留着，原因照旧说
+                    log.info("operator void_empty · box left open while opening the form")
+                finally:
+                    self._settling = settling
+            self.rec["held"] = self._persons_document() or bool(self.open_unknown())
+            if isinstance(error, Stopped):
+                raise
+            self._note_stop(error)
+            return "failed", problem
+        waiting = False   # 命令发出去了、Express 还没回应：框可能过后才弹，不能当收干净了
+        try:
+            if self._persons_document():
+                return "held", self._not_voided(docnum, "hands off: a document is being edited in Express")
+            waiting = True
+            try:
+                self.act([{"do": "find_document", **find, "number": docnum}, {"do": "wait", "ms": 900}])
+            except Unexpected as refused:
+                waiting = "did not open" in str(refused)
+                raise
+
+            def landed() -> bool:
+                self.act([{"do": "wait", "ms": 0}])
+                boxes = [w for w in self._dialogs() if find["title"] not in w.get("title", "")]
+                return bool(boxes) or (not self._dialogs() and self.docnum_text().strip() == docnum)
+
+            waiting = not self._wait_for(landed, ANSWER_S)
+            if self._dialogs():
+                raise Unexpected(f"not found: {self._text(self._dialogs()[-1])[:120]}")
+            if self.docnum_text().strip() != docnum or self.in_edit():
+                raise Unexpected(f"the screen shows {self.docnum_text().strip()[:20]!r}")
+            if not still_empty():
+                raise Unexpected("no longer an empty document")
+            self.command("void")
+            waiting = True
+
+            def asked() -> bool:
+                self.act([{"do": "wait", "ms": 0}])
+                return bool(self._dialogs())
+
+            waiting = not self._wait_for(asked, ANSWER_S)
+            if self._wait_blocked():   # 等过锁：放开以后确认框才弹
+                waiting = not self._wait_for(asked, ANSWER_S)
+            # 按下去之前、无响应恢复后重发之前都重新看一眼：人可能关掉这个框、翻到别的单、自己点了作废，弹出一样的框
+            self.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 1500}], guard=same)
+            self._wait_blocked()   # 确认后写表时也会等别人的锁：等它写完再读，不去点锁框的取消
+            self.rec["voided"] = [docnum]
+            self._voids_checked(since)
+            if docnum not in self.rec["voided"]:
+                raise Unexpected("the document is not cancelled in the account set")
+            self._event("void_empty", ok=True, docnum=docnum)
+            return "done", ""
+        except Crash:
+            self.form_open = None
+            raise   # Express 没了 / 服务器断了：不点，交给批次等恢复
+        except Exception as error:  # noqa: BLE001 — 没作废成：那张原样留着，照旧停下带单号交人
+            problem = self._not_voided(docnum, error)
+            clean = self._leave_find()
+            clean = not self._persons_document() and clean and not waiting
+            self.rec["held"] = not clean   # 停止时没有回值，批次从这里知道 Express 要留给人
+            if isinstance(error, Stopped):
+                raise
+            return ("kept" if clean else "held"), problem
+
+    def _not_voided(self, docnum: str, error) -> str:
+        problem = str(error)[:200] or type(error).__name__
+        self._event("void_empty", ok=False, docnum=docnum, error=problem)
+        return problem
+
+    def _persons_document(self) -> bool:
+        """作废前后画面停在编辑中吗：代录这时没开过新单，那是人录到一半的（``_hands_off`` 已设）。读不到当是。"""
+        try:
+            editing = self.in_edit()
+        except Crash:
+            raise
+        except Exception:  # noqa: BLE001
+            editing = True
+        return editing
+
+    def _box_of_find(self, w: Dict) -> bool:
+        """按单号找单弹的框（查找框、「找不到」的两种提示）：配方的选主档规则也认得「ค้นหา」，不能当成认得、放手。"""
+        find, text = self.recipe.find_document, self._text(w)
+        return bool(find) and (find["title"] in text or "ต้องการข้อมูลถัดไป" in text or bool(re.search(r"Message#\.\s*1031\b", text)))
+
+    def _leave_find(self) -> bool:
+        """没作废成时收掉自己弹出来的框：先点「不做」的那个钮（ยกเลิกการทำงาน / ยกเลิก），只有「ตกลง」的提示才点它；作废确认框绝不点
+        「ตกลง」。这一步是收尾，不因人点停止、有人在点而中断（同 :meth:`abandon`）。收干净了回真。"""
+        self.form_open = None
+        settling, self._settling = self._settling, True
+        try:
+            for _ in range(6):
+                self.act([{"do": "wait", "ms": 300}])
+                boxes = self._dialogs()
+                if not boxes:
+                    return True
+                asking = VOID_CONFIRM in " ".join(boxes[-1].get("texts", []))
+                for button in ("ยกเลิกการทำงาน", "ยกเลิก") + (() if asking else ("ตกลง",)):
+                    try:   # 框里的话也会带「ยกเลิก」两个字，不凭字判有没有这个钮：点不到就试下一个
+                        self.act([{"do": "dialog_button", "text": button}, {"do": "wait", "ms": 600}])
+                        break
+                    except Unexpected as refused:
+                        if not str(refused).startswith("refused"):
+                            raise
+                else:
+                    return False
+        except Crash:
+            raise
+        except Exception as error:  # noqa: BLE001
+            log.info("operator void_empty · box left open · %s", type(error).__name__)
+        finally:
+            self._settling = settling
+        return False
 
     def _voids_checked(self, before) -> Dict:
         """读回这张开录后的行；作废过的单号在账套里真成了作废（DOCSTAT C）才算，没成的从「已作废」里拿掉，照没作废的半截单报给人
@@ -1875,7 +2041,9 @@ class Engine:
     def settle_open(self) -> List[str]:
         """关 Express 前收掉还在编辑中的单（批次 ``_close`` 调）：就是 ``abandon``，作废两道闸照旧；收不干净时 ``rec["held"]``。"""
         if not self.rec.get("events"):
+            hands_off = self._hands_off   # 开着的是人录到一半的单：重开记录不许把「不碰」丢掉
             self.begin(self.draft, self.form.doc_type if self.form else "")
+            self._hands_off = hands_off
         self.rec["held"] = False
         self.rec.pop("void_refused", None)
         # 上一张等满停下时记的「不再等」照旧带着：Express 还挡着（锁框还在 / 无响应）就原样留给人、不再等一轮（12-05 真机：
@@ -1955,6 +2123,21 @@ class Engine:
                     self.rec["reason"] = "budget"
                 self.rec["stop_batch"] = True
             return docnum
+        self._note_stop(e)
+        if self.rec["outcome"] != STOPPED:
+            self._need_human_shot(draft.doc_id)  # 作废前截下停下那一刻的画面（2026-11-03：原来只截存成的单）
+        self.rec["voided"] = self.abandon()
+        # 等满停下的（锁框 / Express 无响应）原因照旧（record_locked / unknown_screen），不改写成 left_open，也不再去读还挡着的
+        # Express（12-04 706：存单前锁超时原来再等 120 秒、原因变成 left_open）
+        if self.rec.get("held") and not isinstance(e, DialogHeld) and not self._keep_reason and self.unsaved_open():
+            # 收不干净：如实说 Express 里有一张没保存的单开着（原来的原因留在说明里）
+            first = self.rec["reason"]
+            self.rec.update(outcome="need_human", reason=LEFT_OPEN,
+                            detail=f"{first}: {self.rec.get('detail') or ''}".strip(": ")[:K.DETAIL_MAX])
+        return ""
+
+    def _note_stop(self, e: Exception) -> None:
+        """为什么停下，写进这张的记录（原因、说明、候选菜单、框的样子）。"""
         if isinstance(e, Stopped):
             self.rec.update(outcome=STOPPED, reason=STOPPED)
         elif isinstance(e, Blocked):
@@ -1972,17 +2155,6 @@ class Engine:
         else:  # 工具层报错、没接住的异常：这张转人工，整批停下（同 11-01 口径，后面的单不一张张撞上去）
             self.rec.update(outcome="need_human", reason="unknown_screen",
                             detail=f"{type(e).__name__}: {e}"[:K.DETAIL_MAX], stop_batch=True)
-        if self.rec["outcome"] != STOPPED:
-            self._need_human_shot(draft.doc_id)  # 作废前截下停下那一刻的画面（2026-11-03：原来只截存成的单）
-        self.rec["voided"] = self.abandon()
-        # 等满停下的（锁框 / Express 无响应）原因照旧（record_locked / unknown_screen），不改写成 left_open，也不再去读还挡着的
-        # Express（12-04 706：存单前锁超时原来再等 120 秒、原因变成 left_open）
-        if self.rec.get("held") and not isinstance(e, DialogHeld) and not self._keep_reason and self.unsaved_open():
-            # 收不干净：如实说 Express 里有一张没保存的单开着（原来的原因留在说明里）
-            first = self.rec["reason"]
-            self.rec.update(outcome="need_human", reason=LEFT_OPEN,
-                            detail=f"{first}: {self.rec.get('detail') or ''}".strip(": ")[:K.DETAIL_MAX])
-        return ""
 
     def _after_save_trouble(self, draft: Draft, e: Exception) -> str:
         """保存键按下之后出了认不出的画面（11-12 IV0000043、11-13 IV0000045）。按类处理，不只哪一个框：

@@ -894,6 +894,36 @@ class WindowsDesk:
         user32.PostMessageW(dlg, WM_COMMAND, wparam, lparam)
         return {"row": row, "search": searched}
 
+    def find_document(self, a: Dict) -> Dict:
+        """单据窗口按单号找单（工具栏放大镜 → 标题 ``title`` 的查找框 → ``button``；12-24 真机）。查找框会留着上次找的字、前面带着单别
+        前缀：整格换成要找的单号，读回来逐字一样才按「ไป」，不一样就关掉、不找。停到哪张、弹没弹「找不到」由引擎看。"""
+        number = str(a["number"]).strip()
+        before = {w["hwnd"] for w in self.windows()}
+        self.command(int(a["cmd"]))
+        box = None
+        deadline = time.monotonic() + 40   # Express 卡顿实测过 6–35 秒：太早收手，框会晚到、挡住下一张
+        while box is None and time.monotonic() < deadline:
+            time.sleep(0.2)
+            box = next((w for w in self.windows() if w["hwnd"] not in before and w["cls"] == "#32770"
+                        and str(a["title"]) in str(w.get("title") or "")), None)
+        if box is None:
+            raise Refused("find box did not open")
+        dialog = HWND(box["hwnd"])
+        kids = list(self._children(dialog))
+        edits = [ch for ch in kids if self._cls(ch) == "Edit"]
+        go = [ch for ch in kids if self._cls(ch) == "Button" and self._gettext(ch).replace("&", "").strip() == a["button"]]
+        shown = ""
+        if len(edits) == 1 and len(go) == 1:
+            raw = ctypes.create_string_buffer(number.encode("cp874", "replace"))
+            user32.SendMessageTimeoutA(edits[0], 0x000C, 0, ctypes.addressof(raw), 0x2, 1000, ctypes.byref(ctypes.c_size_t()))
+            shown = self._gettext(edits[0]).strip()
+        if shown != number:
+            user32.PostMessageW(dialog, WM_COMMAND, 2, 0)
+            raise Refused(f"find box shows {shown[:20]!r}, want {number!r}")
+        dlg, wparam, lparam = button_command(go[0])
+        user32.PostMessageW(dlg, WM_COMMAND, wparam, lparam)
+        return {"sought": number}
+
     def _press_and_wait(self, dialog, button, wanted, seconds: float = 3.0) -> Optional[Dict]:
         """按对话框里的一个按钮，等一个新出现、符合 ``wanted`` 的 Express 对话框（查找框 / 提示框）；等不到回 None。"""
         before = {w["hwnd"] for w in self.windows()}
@@ -1019,7 +1049,7 @@ class WindowsDesk:
             raise Hung(f"express not responding ({state.get('why', '')})")
 
     GATED = frozenset({"keys", "key", "type", "paste", "command", "dialog_button", "menu", "close_form", "grid_click",
-                       "box_active", "click", "drag", "scroll", "mouse"})
+                       "box_active", "click", "drag", "scroll", "mouse", "find_document"})
 
     # ── 动作分发 ────────────────────────────────────────────────────────────
     def do(self, a: Dict) -> Dict:
@@ -1114,6 +1144,8 @@ class WindowsDesk:
             return self.login_fill(a)
         if op == "company_pick":
             return self.company_pick(a)
+        if op == "find_document":
+            return self.find_document(a)
         raise Refused(f"unknown action {op}")
 
     def act(self, actions: List[Dict], windows: bool = True) -> Dict:

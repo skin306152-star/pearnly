@@ -681,6 +681,8 @@ def express_factory(state, store, settings, root: Path, notify, member=None):
         trail = Trail(evidence)
         desk = TrailDesk(desk, trail)
     book = DbfBook(settings.account_dir)
+    if recipe.find_document:   # 会按单号找单才认空单头（``book.is_empty`` 要代录登录 Express 用的账号）
+        book.user = lambda: credentials.user_name(credentials.target("default"))
     session = Session(desk, recipe, express_exe=exe, account_dir=str(settings.account_dir),
                       company_name=str(getattr(settings, "account_company", "") or ""),
                       credential_target=credentials.target("default"),  # 这个 Windows 用户的 Express 登录，一份

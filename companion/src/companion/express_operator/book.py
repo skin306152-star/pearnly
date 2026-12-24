@@ -254,13 +254,38 @@ def gaps(draft: Draft, head: Dict, rows: Dict[str, List[Dict]]) -> List[str]:
     return missing
 
 
-def find_saved(draft: Draft, rows: Dict[str, List[Dict]]) -> Dict:
+# 空单头上都该是 0 的金额栏（进货、销货两张表各有其中一部分）
+_AMOUNTS = ("AMOUNT", "DISCAMT", "ADVAMT", "TOTAL", "AMTRAT0", "VATAMT", "NETAMT", "NETVAL", "PAYAMT", "RCVAMT", "REMAMT",
+            "CSHPAY", "CHQPAY", "CSHRCV", "CHQRCV", "INTPAY", "INTRCV", "TAX", "CHQPAS")
+
+
+def is_empty(draft: Draft, head: Dict, rows: Dict[str, List[Dict]], user: str) -> bool:
+    """这张单头是不是代录自己开的、一个字没录进去的空单（D-19，12-24）：只有它才让人在对话里点【作废】。缺一条就不算：
+    明细、凭证、税记录三张表都读到了、都没有它的行；金额栏全是 0；进货单头的对方单号填着且就是这张票的（销售配方不填这一栏）；
+    单头的 USERID 是代录登录 Express 用的账号（表里没有建单人栏，12-24 真机）。"""
+    docnum, spec = _text(head.get("DOCNUM")), DOC_TYPES[draft.doc_type]
+    if not docnum or not user or _text(head.get("USERID")).upper() != user.strip().upper():
+        return False
+    for table, column in (("STCRD", "DOCNUM"), (JOURNAL, "VOUCHER"), ("ISVAT", "DOCNUM")):
+        if table not in rows or _live(rows, table, column, docnum):
+            return False
+    if any(_num(head.get(name)) != 0 for name in _AMOUNTS):
+        return False
+    ref = _text(head.get(spec["ref"]))
+    if spec["side"] == "purchase":
+        return bool(ref) and ref == draft.ref_no
+    # 销售票面号打成单号的那种：作废后这个号再也用不了，重录会换成别的号、税表与印出来的票对不上——不给作废，照旧交人
+    return docnum.upper() not in {draft.ref_no.upper(), draft.docnum.upper()} and (not ref or ref == draft.ref_no)
+
+
+def find_saved(draft: Draft, rows: Dict[str, List[Dict]], user: str = "") -> Dict:
     """在这张单开录之后新增的行里找它，判「已完整 / 半截 / 没写」。回 ``{"docnum": 已完整的单号或空, "partial": [{"docnum",
     "missing"}], "placeholders": [半截单号]}``。
 
     按对方码 + 日期 +（有的话）对方单号认这张的单头（作废的不算）；再按 :func:`gaps` 看存完没有。录到明细时 Express 先写一张金额 0
     的单头占号、保存才填金额，保存途中停住（认不出的框、Express 被关）就留下半截单：单头在、金额 / 明细 / 凭证 / 税缺一样或几样。
-    半截单不自动改、不作废，带单号交给人（``placeholders`` 是同一批单号，旧字段照旧给）。"""
+    半截单不自动改、不作废，带单号交给人（``placeholders`` 是同一批单号，旧字段照旧给）。整段里只有一张、又认准是空单头的
+    （:func:`is_empty`，``user`` = 代录登录 Express 的账号）另带 ``empty``：对话里给【作废】，人点了才作废（批次 ``_void_empty``）。"""
     spec = DOC_TYPES[draft.doc_type]
     docnum, partial = "", []
     for head in heads_for(draft, rows):
@@ -274,16 +299,20 @@ def find_saved(draft: Draft, rows: Dict[str, List[Dict]]) -> Dict:
             continue
         missing = gaps(draft, head, rows)
         if missing:
-            partial.append({"docnum": _text(head.get("DOCNUM")), "missing": missing})
+            partial.append({"docnum": _text(head.get("DOCNUM")), "missing": missing, "empty": is_empty(draft, head, rows, user)})
         else:
             docnum = _text(head.get("DOCNUM"))
     partial = [p for p in partial if p["docnum"] != docnum]
+    empty = [row.pop("empty") for row in partial]
+    if empty == [True]:
+        partial[0]["empty"] = True
     return {"docnum": docnum, "partial": partial, "placeholders": [p["docnum"] for p in partial]}
 
 
 def state_of(draft: Draft, book: "Book", since: Dict[str, int]) -> Dict:
     """读账套判这张（含凭证表）：同 :func:`find_saved`。"""
-    return find_saved(draft, book.rows_since(since, STATE_TABLES))
+    user = getattr(book, "user", None)   # 装配时挂上（``host.express_factory``）；认不出登录账号就没有 ``empty``
+    return find_saved(draft, book.rows_since(since, STATE_TABLES), str(user() or "") if callable(user) else "")
 
 
 def compare(draft: Draft, rows: Dict[str, List[Dict]], docnum: str = "", *, check_ref: bool = True) -> Dict:
