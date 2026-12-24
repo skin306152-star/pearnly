@@ -54,16 +54,19 @@ check("改动记录不 exec 进生产数据库，读密钥的上传容器以 roo
 check("改动记录按时间命名、按 UTC 日期分目录，上传沿用只新建的 offsite-upload.py",
       '"binlog/$day"' in ship and "%Y%m%dT%H%M%SZ" in ship and "offsite-upload.py" in ship)
 with tempfile.TemporaryDirectory() as folder:
-    pick = "\n".join(line for line in ship.splitlines() if line.startswith(("mapfile -t pending", "for f in ${pending")))
+    pick = ship[ship.index("pending=$("):ship.index("  [[ -f $DATADIR/$f ]]")]
     ledger = Path(folder, "ledger")
     def pending(shipped):
-        ledger.write_text(shipped)
-        return subprocess.run(["bash", "-uc", f"files=(binlog.1 binlog.2 binlog.10 binlog.3); shipped={ledger}\n{pick} echo $f; done"],
-                              capture_output=True, text=True, check=True).stdout.split()
+        ledger.unlink(missing_ok=True)
+        if shipped is not None:
+            ledger.write_text(shipped)
+        return subprocess.run(["bash", "-uc", f'fail() {{ echo "FAILED $1"; exit 1; }}; files=(binlog.1 binlog.2 binlog.10 binlog.3); shipped={ledger}\n{pick} echo $f; done'],
+                              capture_output=True, text=True).stdout.split()
     if int(subprocess.run(["bash", "-c", "echo $BASH_VERSINFO"], capture_output=True, text=True).stdout) >= 4:   # macOS 自带的 3.2 没有 mapfile
         check("一次比对台账：没传过的按顺序全挑出来，正在写的那份不算，编号相近的不误认",
               pending("") == ["binlog.1", "binlog.2", "binlog.10"] and pending("binlog.1\n") == ["binlog.2", "binlog.10"]
               and pending("binlog.1\nbinlog.2\nbinlog.10\n") == [])
+        check("台账读不了算失败，不当成都传过了", pending(None) == ["FAILED", "read_ledger"])
 check("不再每份记录各查一遍台账", 'grep -qxF "$f" $shipped' not in ship)
 check("安装脚本同时装两个定时器", "pearnly-binlog-ship.timer" in install and "pearnly-offsite-backup.timer" in install)
 

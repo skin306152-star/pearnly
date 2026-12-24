@@ -66,11 +66,11 @@ docker run --rm --user 0 --network pearnly-production_runtime \
   --entrypoint /home/frappe/frappe-bench/env/bin/python "$image" /run/bootstrap-billing.py
 # billing 没有后台进程，迁移默认排的「网站搜索索引」没人处理、永远滞留在共用队列（2026-10-03 清掉 13 个）；billing 也用不到网站搜索。
 docker compose --env-file /opt/pearnly/state/sizing.env --env-file /opt/pearnly/secrets/runtime.env -f "$compose" run --rm --no-deps billing-web bench --site billing.internal migrate --skip-search-index
+docker compose --env-file /opt/pearnly/state/sizing.env --env-file /opt/pearnly/secrets/runtime.env -f "$compose" up -d --no-deps billing-web
 # 这个卷上的站点（计费、智能体入口）没有定时进程，Frappe 自带的日志清理从没跑过；每次激活顺带跑一次，按 Frappe 默认期限
-# （报错 14 天、操作日志 90 天等），只清日志类、不碰计费流水。失败只告警。
-docker compose --env-file /opt/pearnly/state/sizing.env --env-file /opt/pearnly/secrets/runtime.env -f "$compose" run --rm --no-deps billing-web \
+# （报错 14 天、操作日志 90 天等），只清日志类、不碰计费流水。放在服务起来之后、限 5 分钟：不拖长计费停的那一段；失败只告警。
+timeout 300 docker compose --env-file /opt/pearnly/state/sizing.env --env-file /opt/pearnly/secrets/runtime.env -f "$compose" run --rm --no-deps billing-web \
   bench --site all execute frappe.core.doctype.log_settings.log_settings.run_log_clean_up \
   || printf 'Log clean-up of the billing sites failed; the next activation tries again.\n' >&2
-docker compose --env-file /opt/pearnly/state/sizing.env --env-file /opt/pearnly/secrets/runtime.env -f "$compose" up -d --no-deps billing-web
 docker image inspect "$image" --format '{{json .RepoDigests}}' > /opt/pearnly/deploy/active-image.json
 printf 'Foundation activated. Existing product services were not changed.\n'

@@ -45,8 +45,10 @@ fi
 rm -rf $work; mkdir -p $work; chmod 700 $work
 count=0
 # 一次比对两份清单：原来每份记录各查一遍台账，1.96 万份时一次要 205 秒（12-24）。最后一个是正在写的，不传
-mapfile -t pending < <(printf '%s\n' "${files[@]:0:${#files[@]}-1}" | grep -vxFf $shipped)
-for f in ${pending[@]+"${pending[@]}"}; do
+pending=$(printf '%s\n' "${files[@]:0:${#files[@]}-1}" | grep -vxFf $shipped); (( $? <= 1 )) || fail read_ledger   # 1 = 都传过了
+mapfile -t pending <<< "$pending"
+for f in "${pending[@]}"; do
+  [[ -n $f ]] || continue
   [[ -f $DATADIR/$f ]] || continue
   mtime=$(stat -c %Y "$DATADIR/$f")
   day=$(date -u -d "@$mtime" +%F); mkdir -p $work/$day

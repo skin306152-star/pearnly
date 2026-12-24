@@ -530,9 +530,8 @@ class FoundationActivation(unittest.TestCase):
         self.assertEqual(trace[find('backup --with-files')]['image'], 'sha256:old-running-image')
         self.assertLess(find('backup --with-files'), find('/run/bootstrap-billing.py'))
         self.assertLess(find('bench --site billing.internal migrate'), find('up -d --no-deps billing-web'))
-        # 这两个站没有定时进程：日志清理在迁移之后、放开服务之前跑一次
-        self.assertLess(find('bench --site billing.internal migrate'), find('log_settings.run_log_clean_up'))
-        self.assertLess(find('log_settings.run_log_clean_up'), find('up -d --no-deps billing-web'))
+        # 这两个站没有定时进程：日志清理每次激活跑一次，在计费服务起来之后，不拖长停的那一段
+        self.assertLess(find('up -d --no-deps billing-web'), find('log_settings.run_log_clean_up'))
         # billing 没有后台进程：迁移不排网站搜索索引任务（否则永远滞留在共用队列）
         self.assertIn('--skip-search-index', calls[find('bench --site billing.internal migrate')])
 

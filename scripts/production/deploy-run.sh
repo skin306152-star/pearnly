@@ -86,7 +86,10 @@ log "non-production containers"; docker ps --format '{{.Names}}' | grep -v '^pea
 
 # 部署前在跑的镜像：退回要用，收旧镜像时一定留着。续跑时网页已经换过，照原来那次记下的
 if [[ -z "$from" ]]; then
-  docker inspect -f '{{.Config.Image}}' pearnly-production-{erp,cowork,dms,billing}-web-1 2>/dev/null | sort -u > "$STATE/deploy-$short.before"
+  # 同一个提交整套重来时并进原来记的：前一次已经换上新镜像的，不能把真正的上一版冲掉
+  docker inspect -f '{{.Config.Image}}' pearnly-production-{erp,cowork,dms,billing}-web-1 2>/dev/null \
+    | cat - "$STATE/deploy-$short.before" 2>/dev/null | sort -u > "$STATE/deploy-$short.before.tmp"
+  mv -f "$STATE/deploy-$short.before.tmp" "$STATE/deploy-$short.before"
 fi
 before_images=()
 while read -r line; do [[ -z "$line" ]] || before_images+=("$line"); done < <(cat "$STATE/deploy-$short.before" 2>/dev/null)
@@ -194,9 +197,10 @@ reach readback
 step=readback; set_status "running $step"
 log "readback"
 bash "$ROOT/scripts/production/deploy-readback.sh" "$image" "$since" || fail "readback found problems (activation itself finished)"
-
-# 旧镜像只留最近几版（prune-old-images.sh）：回读都过了才做；没做成只告警，下次部署再收
-log "old images"
-timeout 300 bash "$ROOT/scripts/production/prune-old-images.sh" "${before_images[@]+"${before_images[@]}"}" || log "WARNING old images were not all removed; the next deployment tries again"
 set_status ok
 log "DEPLOY DONE"
+
+# 旧镜像只留最近几版（prune-old-images.sh）：部署已经算完成才做；没做成只告警，下次部署再收
+log "old images"
+timeout 300 bash "$ROOT/scripts/production/prune-old-images.sh" "${before_images[@]+"${before_images[@]}"}" || log "WARNING old images were not all removed; the next deployment tries again"
+exit 0

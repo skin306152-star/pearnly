@@ -34,7 +34,7 @@ def stub(path, body):
 
 class Runner(unittest.TestCase):
     def run_runner(self, revision=SHA, fail_product='', memory=(30000,), lock_pid=None, config_exit=0, surfaces_exit=0,
-                   plan_exit=0, prune_exit=0, args=(), status_before=None, since_before=None, container_image=IMAGE):
+                   plan_exit=0, prune_exit=0, images_before=None, args=(), status_before=None, since_before=None, container_image=IMAGE):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             state, deploy, bin_dir = root / 'state', root / 'deploy', root / 'bin'
@@ -75,6 +75,8 @@ class Runner(unittest.TestCase):
                  'echo "Mem:          32000        2000       1000          0       1000       $m"\n')
             if status_before is not None:
                 (state / f'deploy-{SHA[:8]}.status').write_text(status_before + '\n')
+            if images_before is not None:
+                (state / f'deploy-{SHA[:8]}.before').write_text(images_before + '\n')
             if since_before is not None:
                 (state / f'deploy-{SHA[:8]}.since').write_text(since_before + '\n')
             if lock_pid is not None:
@@ -114,7 +116,9 @@ class Runner(unittest.TestCase):
         result, trace, status, log, _ = self.run_runner(container_image='ghcr.io/before@sha256:1', prune_exit=1)
         self.assertEqual((result.returncode, status), (0, 'ok'), log)
         self.assertEqual(trace[-1], 'prune-old-images.sh ghcr.io/before@sha256:1')
-        self.assertIn('WARNING old images', log)
+        self.assertLess(log.index('DEPLOY DONE'), log.index('WARNING old images'), 'the deployment is finished before the clean-up starts')
+        _, trace, *_ = self.run_runner(container_image=IMAGE, images_before='ghcr.io/before@sha256:1')
+        self.assertEqual(trace[-1], f'prune-old-images.sh ghcr.io/before@sha256:1 {IMAGE}', 'a full rerun keeps the image recorded first')
         for step in ([line for line in trace if line.startswith('docker rm')]):
             self.assertRegex(step, r'^docker rm -f?v ', 'a removed container must not leave its volumes behind')
         result, trace, status, log, _ = self.run_runner(fail_product='erp')
