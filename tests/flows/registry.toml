@@ -5588,6 +5588,22 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.cc.guide.mrerp-unknown-direction"
+title = "Cowork CC 采购引导推 MR.ERP：买卖双方都不是本公司的税票先问采购 / 销售，再问抵不抵与付款；交文件时选的采购写到票上（12-25 D-113）"
+module = "scripts/flows/cowork_cc_guide_mrerp_unknown_direction.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/mrerp/questions.py",
+]
+
+[[flow]]
 id = "cowork.intake.submit-mrerp-unit"
 title = "Cowork 提交推往 MR.ERP 的票：没写单位的新物料选一次单位，MR.ERP 已有而单位换不过去的填一次换算，其余不问（12-24）"
 module = "scripts/flows/cowork_intake_submit_mrerp_unit.py"
