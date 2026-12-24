@@ -71,7 +71,8 @@ export type GuideResult = {
 export type DocFace = {
   doc_no: string; party_name: string; party_tax: string; party_branch: string; date: string; due_date?: string; subtotal: string; vat: string; total: string;
   /** 票面合计：只在识别读到的合计与明细对不上时服务端才给（ERP） */ printed_total?: string;
-  lines: { description: string; qty: string; unit_price: string; amount: string }[];
+  /** unit：票面写的单位，空 = 没写；旧记录没有这一格 */
+  lines: { description: string; qty: string; unit?: string; unit_price: string; amount: string }[];
   /** 从清单里选的格（review.choices 里有它的键）：例 ERP 的部门，值是选项码，空串 = 不记。没有这一格的产品 / 公司不带 */
   [choice: string]: unknown;
 };
@@ -410,7 +411,7 @@ export function initialValue(question: GuideQuestion): unknown {
 
 // ── 单据复核的格 ─────────────────────────────────────────────────────────────────────────────────────
 export const HEAD_FIELDS = ["doc_no", "party_name", "party_tax", "party_branch", "date", "due_date", "subtotal", "vat", "total"] as const;
-export const LINE_FIELDS = ["description", "qty", "unit_price", "amount"] as const;
+export const LINE_FIELDS = ["description", "qty", "unit", "unit_price", "amount"] as const;
 const ALL_EDITABLE = new Set<string>([...HEAD_FIELDS, ...LINE_FIELDS.map((f) => `lines.*.${f}`)]);
 
 /** 这一格能不能改：行上带了 editable 就照它（明细格写 lines.<行>.<列> 或 lines.*.<列>）；没带按 review.EDITABLE。 */

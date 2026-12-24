@@ -180,6 +180,7 @@ class Amend(Base):
         face = json.loads(doc.result)
         self.assertEqual((face["doc_no"], face["supplier_name"], face["doc_date"]), ("IV8", "Seller Q", "2026-11-06"))
         self.assertEqual([(line["description"], line["qty"], line["src"]) for line in face["lines"]], [("Rice", "2", 0), ("Freight", "1", 1)])
+        self.assertEqual([(line.get("unit_shown"), line.get("unit")) for line in face["lines"]], [("bag", None), (None, None)])   # 单位只给卡片看：叫 unit 会多问一道不作数的单位题
         chosen = json.loads(doc.line_choices)
         self.assertEqual((chosen["payment_decided"], chosen["warehouse"]), (True, "WH-2"))
         self.assertTrue(all(line["decided"] for line in chosen["lines"]))
