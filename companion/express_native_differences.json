@@ -105,7 +105,7 @@
    "evidence": "实测：12-23 原生 3 张前后快照，建新一次盘点数据时旧行被清掉，同一天不能再盘同一件；菜单里看到什么是推断，写了会被挡也是推断",
    "decided": "主会话 12-23：不写；真机小表第 4 条看过再说"},
   {"id": "count-department-default", "status": "没有后果",
-   "cells": ["TK STTRN.DEPCOD"],
+   "cells": ["TK STTRN.DEPCOD", "TK STCRD/库存.DEPCOD"],
    "native": "TK 单据簿设了默认部门时单头带它（明细、凭证不带）；没设时空", "direct": "一样",
    "reason": "不是写法不同：语料里 5 张原生盘点的账套都没设默认部门，直写比到的 2 格设了",
    "consequence": "没有",
