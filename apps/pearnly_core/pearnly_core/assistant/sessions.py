@@ -1341,10 +1341,14 @@ def _operator_stop(row) -> None:
     from pearnly_core.express_operator import tasks
     from pearnly_core.transaction import conflicts
 
-    found = frappe.db.get_value(tasks.DOCTYPE, {"name": row.operator_task, "owner": _user()}, "status")
-    if found in ("queued", "running"):
-        # 后台正好在存同一个任务（回执到了、每分钟收尾）：撞上整笔重来，不让这一下停止白点（12-25 实验栈换生产起法后撞出）
-        conflicts.attempt(tasks.push_control, row.operator_task, tasks.STOP, [])
+    def stop():
+        found = frappe.db.get_value(tasks.DOCTYPE, {"name": row.operator_task, "owner": _user()}, "status")
+        if found in ("queued", "running"):
+            tasks.push_control(row.operator_task, tasks.STOP, [])
+
+    # 后台正好在存同一个任务（回执到了、每分钟收尾）：撞上整笔重来，不让这一下停止白点（12-25 实验栈换生产起法后撞出）。
+    # 状态一起重读：那一下保存要是正好录完收尾了，就是已经停了，照常往下走
+    conflicts.attempt(stop)
 
 
 def run_tool(session_id, tool_use_id) -> dict:
