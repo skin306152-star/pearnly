@@ -236,6 +236,7 @@ def company_options(user=None) -> list:
            for row in rows]
     # 当前这家接没接 Express（只算当前这一家，不逐家查）：接了的期初从 Express 读回，库存页不给期初入口（出入库第一期）
     from pearnly_erp_portal.express import push as express_push
+    from pearnly_erp_portal.inventory import warehouses
     from pearnly_erp_portal.masters import departments, document_department
 
     for row in out:
@@ -247,6 +248,8 @@ def company_options(user=None) -> list:
             row["departments"] = document_department.used(row["name"])  # loop-query: 只算当前这一家
             # 部门归账本管（Express / MR.ERP）：部门选择框不出「新建」、部门页不给改名（服务端各自再拒）
             row["departments_managed"] = departments.ledger_managed(row["name"])  # loop-query: 只算当前这一家
+            # 仓库归哪种账本管（同上）：``express`` / ``mrerp``，空串 = 自己建
+            row["warehouses_ledger"] = warehouses.ledger_of(row["name"])  # loop-query: 只算当前这一家
             # 页面按当前公司的类型显示按台管理（`p.unit_tracking`）
             row["company_type"] = company_type(row["name"])
     return out
@@ -448,6 +451,7 @@ def _create_warehouses(company: str, first_name, extra) -> list[dict]:
             continue
         doc = frappe.get_doc({"doctype": "ERP Warehouse", "warehouse_name": wanted,
                               "company": company, "is_active": 1})
+        doc.flags.company_setup = True  # 建公司时给的那几个仓（同 `warehouses.ensure_for_company`）
         doc.insert(ignore_permissions=True)
         made.append({"name": doc.name, "warehouse_name": wanted})
     return made

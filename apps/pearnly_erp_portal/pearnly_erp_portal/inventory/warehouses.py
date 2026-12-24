@@ -26,11 +26,26 @@ WAREHOUSE_REQUIRED = "Pick a warehouse"
 # 建仓必须挂在某家公司名下（用户 2026-09-24："没有绑定公司不可以建仓库"）。
 COMPANY_REQUIRED = "A warehouse must belong to a company"
 HAS_STOCK = "A warehouse with stock cannot be turned off"
-# 接了 Express 的公司：仓库跟 Express 一一对应（主档同步按仓库码建 / 认领）；ERP 里新建的仓 Express 没有，单据写不进去（多仓闭环 P1，G15）
-EXPRESS_FIRST = "Create the warehouse in Express, then use Sync Express on the company page"  # 同步后自动出现（主会话 10-27：写明下一步）
+# 接了账本的公司（Express / MR.ERP）：仓库跟账本一一对应（主档同步按仓库码建 / 认领）；ERP 里新建的仓账本没有，单据写不进去
+# （多仓闭环 P1，G15；MR.ERP 停在 ``ERR_MRERP_WAREHOUSE_UNMAPPED``，12-24 D-84）。同步后自动出现（主会话 10-27：写明下一步）
+EXPRESS_FIRST = "Create the warehouse in Express, then use Sync Express on the company page"
+MRERP_FIRST = "Create the warehouse in MR.ERP, then use Sync MR.ERP on the company page"
+NAME_FIELDS = ("warehouse_name", "warehouse_code")  # 接了账本的公司这里不能改的那几栏（同部门 `departments.NAME_FIELDS`）
 INACTIVE = "That warehouse is turned off"
 CODE_TAKEN = "This warehouse code already exists"
 CODE_LENGTH = 30
+
+
+def ledger_of(company) -> str:
+    """这家公司的仓库归哪种账本管（同部门，`express.locks.ledger_of`）；空串 = 自己建。"""
+    from pearnly_erp_portal.express import locks
+
+    return locks.ledger_of(company, DOCTYPE)
+
+
+def ledger_first(company) -> str:
+    """接了账本的公司新建仓库时的提示：去它接的那种账本里建。"""
+    return _(MRERP_FIRST if ledger_of(company) == "mrerp" else EXPRESS_FIRST)
 
 
 def company_of(name) -> str:
@@ -275,10 +290,8 @@ def create_warehouse(*, warehouse_name, note=None, company=None, is_active=True,
     name = (warehouse_name or "").strip()
     if not name:
         frappe.throw(_(NAME_REQUIRED))
-    from pearnly_erp_portal.express import push as express_push
-
-    if express_push.linked(company):
-        frappe.throw(_(EXPRESS_FIRST))
+    if ledger_of(company):
+        frappe.throw(ledger_first(company))
     if frappe.db.exists(DOCTYPE, {"warehouse_name": name, "company": company}):
         frappe.throw(_("This warehouse already exists"))
     doc = frappe.get_doc({"doctype": DOCTYPE, "warehouse_name": name, "company": company,
@@ -293,12 +306,15 @@ def create_warehouse(*, warehouse_name, note=None, company=None, is_active=True,
 def ensure_for_company(company, name=None) -> str:
     """给某家公司配好**第一个**仓库：建公司时就走这条路 —— 有新名字就按它建，没有就用 `Main`。
     已存在同名（这家公司的）就直接用它。**只负责"这家公司至少有一个仓"，不设任何"默认"标记**。幂等。
+    按账套建的公司建出来就算接了账本，第一次同步前也要有一个仓开单（同步时按账本主仓认领，`express.masters._warehouses`）：
+    带 ``company_setup`` 标记，控制器「接了账本不许新建」放行这一条。
     """
     wanted = (name or "").strip() or "Main"
     existing = frappe.db.get_value(DOCTYPE, {"company": company, "warehouse_name": wanted}, "name")
     if not existing:
         doc = frappe.get_doc({"doctype": DOCTYPE, "warehouse_name": wanted, "company": company,
                               "is_active": 1})
+        doc.flags.company_setup = True
         doc.insert(ignore_permissions=True)
         existing = doc.name
     return existing

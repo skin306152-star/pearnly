@@ -264,6 +264,10 @@ class ServiceTests(unittest.TestCase):
                                                 guard.__name__: guard, push.__name__: push})
         patched.start()
         self.addCleanup(patched.stop)
+        # 归哪种账本管：部门与仓库同一条规则，用真模块（`express.locks.ledger_of`）
+        locks = types.ModuleType("pearnly_erp_portal.express.locks")
+        exec(compile((ERP / "express/locks.py").read_text(), "locks.py", "exec"), locks.__dict__)
+        packages["pearnly_erp_portal.express"].locks = sys.modules[locks.__name__] = locks
         self.module = types.ModuleType("departments_under_test")
         exec(compile((ERP / "masters/departments.py").read_text(), "departments.py", "exec"), self.module.__dict__)
         self.frappe = frappe

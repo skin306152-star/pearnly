@@ -286,13 +286,10 @@ class Locations(unittest.TestCase):
             self.assertEqual(W.receiving(None, company="CO-1"), "OK")
         self.assertEqual(calls, [None])  # 没写仓：照 required()，不再落卖货仓
 
-    def test_a_company_linked_to_express_takes_its_warehouses_from_express(self):
-        """多仓闭环 P1（G15）：接了 Express 的公司仓库跟 Express 一一对应（主档同步按仓库码建 / 认领），ERP 里不新建——
-        新建的 Express 没有，单据写不进去；没接的公司照常建。"""
+    def test_a_company_on_books_takes_its_warehouses_from_the_books(self):
+        """多仓闭环 P1（G15）、12-24 D-84：接了账本的公司（Express / MR.ERP）仓库跟账本一一对应（主档同步按仓库码建 / 认领），ERP 里不新建——
+        新建的账本没有，单据写不进去；没接的公司照常建。"""
         W = L.warehouses
-        push = types.SimpleNamespace(linked=lambda company: company == "CO-X")
-        express = types.ModuleType("pearnly_erp_portal.express")
-        express.push = push
         inserted = []
         for target, value in (("get_doc", lambda values: types.SimpleNamespace(insert=lambda: inserted.append(values), name="WH-NEW")),
                               ("db", types.SimpleNamespace(exists=lambda doctype, filters: False, commit=lambda: None))):
@@ -301,14 +298,77 @@ class Locations(unittest.TestCase):
             self.addCleanup(patcher.stop)
         for patcher in (mock.patch.object(W.guard, "require", lambda capability: None),
                         mock.patch.object(W.companies, "document_company", lambda company=None: company),
-                        mock.patch.dict(sys.modules, {"pearnly_erp_portal.express": express,
-                                                      "pearnly_erp_portal.express.push": push})):
+                        mock.patch.object(W, "ledger_of", {"CO-X": "express", "CO-M": "mrerp", "CO-1": ""}.get)):
             patcher.start()
             self.addCleanup(patcher.stop)
         with self.assertRaisesRegex(Refused, "Create the warehouse in Express, then use Sync Express"):
             W.create_warehouse(warehouse_name="New", company="CO-X")
+        with self.assertRaisesRegex(Refused, "Create the warehouse in MR.ERP, then use Sync MR.ERP"):
+            W.create_warehouse(warehouse_name="New", company="CO-M")
         self.assertEqual(W.create_warehouse(warehouse_name="New", company="CO-1"), {"name": "WH-NEW"})
         self.assertEqual([row["company"] for row in inserted], ["CO-1"])
+
+
+class WarehouseController(unittest.TestCase):
+    """原生接口、导入这些页面之外的保存路径（12-24 D-84，口径同部门 D-83）：控制器自己拦，不只靠 `create_warehouse`。"""
+
+    def setUp(self):
+        from pearnly_erp_portal.express import locks
+
+        W = L.warehouses
+        path = ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/doctype/erp_warehouse/erp_warehouse.py"
+        document = types.ModuleType("frappe.model.document")
+        document.Document = type("Document", (), {})
+
+        def refuse(message, exc=None):
+            raise Refused(str(message))
+
+        for patcher in (mock.patch.dict(sys.modules, {"frappe.model": types.ModuleType("frappe.model"),
+                                                      "frappe.model.document": document}),
+                        mock.patch.object(frappe, "throw", refuse, create=True),
+                        mock.patch.object(frappe, "PermissionError", Refused, create=True),
+                        mock.patch.object(locks, "guard", lambda doc: None),
+                        mock.patch.object(L, "duplicate_code", lambda rows: ""),
+                        mock.patch.object(W, "ledger_of", {"CO-X": "express", "CO-M": "mrerp"}.get)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        namespace = {}
+        exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), namespace)
+        self.cls = namespace["ERPWarehouse"]
+
+    def save(self, company, before=None, sync=False, setup=False, **values):
+        doc = self.cls()
+        doc.__dict__.update({"company": company, "warehouse_name": "Main", "warehouse_code": "", **values})
+        doc.flags = types.SimpleNamespace(express_sync=sync, company_setup=setup)
+        doc.is_new = lambda: before is None
+        doc.get = lambda field: doc.__dict__.get(field)
+        doc.get_doc_before_save = lambda: before
+        doc.validate()
+
+    def test_only_the_sync_and_company_setup_may_add_one(self):
+        for company, says in (("CO-X", "in Express"), ("CO-M", "in MR.ERP")):
+            with self.assertRaisesRegex(Refused, says):
+                self.save(company)
+            self.save(company, sync=True)
+            self.save(company, setup=True)
+        self.save("CO-1")
+
+    def test_what_was_built_before_the_books_keeps_its_name_and_company(self):
+        was = {"company": "CO-X", "warehouse_name": "Main", "warehouse_code": None, "is_active": 1}
+        for change in ({"warehouse_name": "renamed"}, {"warehouse_code": "02"}):
+            with self.assertRaisesRegex(Refused, "in Express"):
+                self.save("CO-X", before=was, **change)
+            self.save("CO-X", before=was, sync=True, **change)
+            self.save("CO-1", before={**was, "company": "CO-1"}, **change)
+        self.save("CO-X", before=was, is_active=0, note="closed")
+        with self.assertRaisesRegex(Refused, "Not permitted"):  # 从没接账本的公司挪进来，等于绕过「不许新建」
+            self.save("CO-X", before={**was, "company": "CO-1"})
+
+    def test_both_paths_that_set_a_company_up_carry_the_mark(self):
+        """按账套建的公司建出来就算接了账本：第一个仓、建公司表单给的仓都带 ``company_setup``，不会被上面那条拦下。"""
+        for path in ("inventory/warehouses.py", "masters/company.py"):
+            text = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal" / path).read_text(encoding="utf-8")
+            self.assertEqual(text.count("doc.flags.company_setup = True"), 1, path)
 
 
 if __name__ == "__main__":

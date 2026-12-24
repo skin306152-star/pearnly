@@ -55,20 +55,10 @@ def _require_manage():
 
 
 def ledger_of(company) -> str:
-    """这家公司的部门归哪种账本管：``"mrerp"`` / ``"express"``，都没接回空串（自己建）。
-    MR.ERP 按公司上的开关判（第一次读回之前就算，不让人先建出账本里没有的部门）；Express 此刻接着就算，电脑暂时离线、
-    但公司仍勾着 Express 且已有读回的部门也算。两种都关掉了的公司回到自己建。"""
-    from pearnly_erp_portal.express import push as express_push
+    """这家公司的部门归哪种账本管：``"mrerp"`` / ``"express"``，都没接回空串（自己建）。与仓库同一条规则（`express.locks.ledger_of`）。"""
+    from pearnly_erp_portal.express import locks
 
-    row = frappe.db.get_value("ERP Company", company, ["express_enabled", "mrerp_enabled"], as_dict=True) if company else None
-    if not row:
-        return ""
-    if row.mrerp_enabled:
-        return "mrerp"
-    if row.express_enabled and (express_push.linked(company)
-                                or frappe.db.exists(DOCTYPE, {"company": company, "ledger": "express"})):
-        return "express"
-    return ""
+    return locks.ledger_of(company, DOCTYPE)
 
 
 def ledger_managed(company) -> bool:

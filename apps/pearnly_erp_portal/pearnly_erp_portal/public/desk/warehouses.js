@@ -19,9 +19,12 @@
 		const f = (fieldname, label, fieldtype = "Data", options = {}) =>
 			({fieldname, label: t(label), fieldtype, ...options});
 		const can_manage = () => Boolean(frappe.model.can_write("ERP Warehouse"));
-		// 接了 Express 的公司：仓库跟 Express 一一对应，在 Express 里建好、公司页「同步 Express」后自动出现——这里不给「新建」
-		// （服务端 `create_warehouse` 同样拒，多仓闭环 P1）
-		const can_create = () => can_manage() && !p.express_company();
+		// 接了账本的公司（Express / MR.ERP）：仓库跟账本一一对应，在账本里建好、公司页同步后自动出现——这里不给「新建」
+		// （服务端 `create_warehouse` 与控制器同样拒，多仓闭环 P1、12-24 D-84）
+		const can_create = () => can_manage() && !p.warehouse_ledger();
+		const ledger_first = () => (p.warehouse_ledger() === "mrerp"
+			? __("Create the warehouse in MR.ERP, then use Sync MR.ERP on the company page")
+			: __("Create the warehouse in Express, then use Sync Express on the company page"));
 		let list = null, selection = null;
 
 		async function paint() {
@@ -86,9 +89,9 @@
 			// 点右边那颗箭头（打开这条记录）开它自己的弹窗。**必须在列表就绪之后** ——
 			// 要按名字找到那一行（`list.data`），早于加载就什么都找不到。
 			if (can_manage()) {
-				// 别处选择框点「新建」过来：接了 Express 的公司说在 Express 里建（与服务端同一句）
+				// 别处选择框点「新建」过来：接了账本的公司说在账本里建（与服务端同一句）
 				await p.take_create("pearnly-warehouses", "ERP Warehouse", () => (can_create() ? editor(null)
-					: frappe.msgprint(__("Create the warehouse in Express, then use Sync Express on the company page"))));
+					: frappe.msgprint(ledger_first())));
 				await p.take_open("pearnly-warehouses", "ERP Warehouse", name => {
 					const row = (list.data || []).find(item => item.name === name);
 					if (row) editor(row);
@@ -180,14 +183,17 @@
 			if (row?.express_code) {
 				["warehouse_name", "warehouse_code", "company", "is_active"].forEach(key => dialog.fields_dict[key] && dialog.set_df_property(key, "read_only", 1));
 			}
+			// 接了账本的公司里没接账本时自己建的那几个：编号与名称也不能改（服务端同一口径），只剩停用、备注与仓位
+			else if (!is_new && p.warehouse_ledger()) {
+				["warehouse_name", "warehouse_code"].forEach(key => dialog.set_df_property(key, "read_only", 1));
+			}
 			return dialog;
 		}
 
 		if (inline) {
-			// 别处仓库选择框点「新建」（原地弹窗）：接了 Express 的公司不开新建表单，直接说服务端那同一句（验收复核 P1：原来填完一张表才被拒）。
+			// 别处仓库选择框点「新建」（原地弹窗）：接了账本的公司不开新建表单，直接说服务端那同一句（验收复核 P1：原来填完一张表才被拒）。
 			// 回的是原生消息框（同样是对话框，调用方等它关）
-			if (!inline.name && p.express_company())
-				return frappe.msgprint(__("Create the warehouse in Express, then use Sync Express on the company page"));
+			if (!inline.name && p.warehouse_ledger()) return frappe.msgprint(ledger_first());
 			const row = inline.name ? await p.call("frappe.client.get", {doctype: "ERP Warehouse", name: inline.name}) : null;
 			const dialog = editor(row);
 			if (!can_manage()) {
@@ -202,6 +208,6 @@
 	p.link_editors["ERP Warehouse"] = async context =>
 		p.warehouses(null, await p.texts("company."), null, context);
 	p.link_editors["ERP Warehouse"].label = __("Warehouse");
-	// 接了 Express 的公司仓库只从 Express 同步来：仓库选择框里不出「新建仓库」（同部门，12-24）
-	p.link_editors["ERP Warehouse"].creatable = () => !p.express_company();
+	// 接了账本的公司仓库只从账本读回：仓库选择框里不出「新建仓库」（同部门，12-24）
+	p.link_editors["ERP Warehouse"].creatable = () => !p.warehouse_ledger();
 })();

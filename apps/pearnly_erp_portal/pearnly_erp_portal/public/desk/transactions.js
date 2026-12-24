@@ -104,6 +104,8 @@
 	};
 	// 当前公司接了 Express（启动数据里当前那家带 `express_linked`）：仓库由 Express 主档同步来、期初从 Express 读回，
 	// ERP 里不给新建仓、不录期初（服务端同样拒，多仓闭环 P1）
+	// 当前公司的仓库归哪种账本管（服务端 `inventory.warehouses.ledger_of`）：空 = 自己建；接了 Express / MR.ERP 的只从账本读回
+	p.warehouse_ledger = () => (frappe.boot.pearnly_companies || []).find(row => row.is_current)?.warehouses_ledger || "";
 	p.express_company = () => Boolean((frappe.boot.pearnly_companies || []).find(row => row.is_current)?.express_linked);
 	// 当前公司接过 Express（同步落过库）：列表出 Express 列；断开后已写进 / 已断开的单照样看得见（主会话 11-01）
 	p.express_used = () => p.express_company() || Boolean((frappe.boot.pearnly_companies || []).find(row => row.is_current)?.express_used);
