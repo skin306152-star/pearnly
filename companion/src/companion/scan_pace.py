@@ -70,6 +70,7 @@ class HostStalled(Exception):
 
 # GetDriveTypeW：2 移动盘、3 固定盘、5 光驱、6 内存盘 = 本机盘；4 网络盘、0 / 1（未知、没有这个盘）照网络盘处理
 _LOCAL_DRIVE_TYPES = frozenset({2, 3, 5, 6})
+_NO_DRIVE = 1  # 这台电脑现在没有这个盘符
 
 
 def drive_type(drive: str) -> int:
@@ -182,6 +183,16 @@ class HostGate:
     def host(self, path) -> str:
         """这个数据根归哪台服务器（本机盘为空串：不设关卡）。"""
         return host_of(path, drive_type=self._drive_type)
+
+    def down(self, path) -> bool:
+        """最近一次问这台服务器时它不在，或这台电脑现在没有这个盘符（没连上的网络盘）。只看记着的结果与本机盘符表，不做任何
+        网络读；没问过、本机盘算在。给界面显示用。"""
+        host = self.host(path)
+        if host and not host.startswith("\\\\") and self._drive_type(host) == _NO_DRIVE:
+            return True
+        with self._lock:
+            state = self._hosts.get(host) if host else None
+            return bool(state is not None and state.fails)
 
     def fail(self, path) -> None:
         """扫描中途发现这台服务器读不动（HostStalled）：记一次失败，按退避等下一次。"""

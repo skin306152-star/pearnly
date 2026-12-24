@@ -144,6 +144,7 @@ class ProfileRecord:
     device_state: str = ""
     # 没有 Express、按只读文件夹的成员加入 Express 池的（找到 Express 后只按它升级，见 CompanionConfig.pool）
     pool: bool = False
+    waiting_account: bool = False  # 还没有默认账套的 Express 成员（见 CompanionConfig.waiting_account；文件里的写法见 to_dict）
     # 每个成员自己的站点与通道（1.11.0，ADR-025：同一台电脑可以同时连一个 Cowork 站点和一个 ERP 站点）。旧文件里没有这两键：
     # 读的时候站点取全局设置里那一个（以前所有成员同一个站点），通道是 cowork。
     backend_url: str = ""
@@ -153,6 +154,9 @@ class ProfileRecord:
     def from_dict(cls, raw: dict) -> "ProfileRecord":
         allowed = {field.name for field in fields(cls)}
         clean = {key: value for key, value in raw.items() if key in allowed}
+        clean["waiting_account"] = waiting = bool(clean.get("waiting_account")) and not clean.get("account_dir")
+        if waiting:
+            clean.update(kind="express", pool=False)
         roots = clean.get("authorized_roots")
         if isinstance(roots, list):
             clean["authorized_roots"] = tuple(
@@ -166,9 +170,17 @@ class ProfileRecord:
             raise ProfileStoreError("profile record is incomplete") from exc
         if not record.profile_id or not record.token_ciphertext:
             raise ProfileStoreError("profile identity or token is missing")
-        if record.kind != "folder" and (not record.account_dir or not record.account_set):
+        if not waiting and record.kind != "folder" and (not record.account_dir or not record.account_set):
             raise ProfileStoreError("profile account selection is incomplete")
         return record
+
+    def to_dict(self) -> dict:
+        """写进文件的样子。连上时账套还读不到的 Express 成员（pairing.pair_waiting，还没有默认账套）记成「只读成员 + 标记」：
+        1.12.52 及以前遇到没有账套的 Express 成员会判整份配置坏掉、CC 打不开；这样退回旧版时它只当只读成员。"""
+        data = asdict(self)
+        if self.waiting_account:
+            data.update({"kind": "folder", "pool": True})
+        return data
 
 
 class ProfileStore:
@@ -315,6 +327,8 @@ class ProfileStore:
             kind="folder" if getattr(cfg, "kind", "") == "folder" else "express",
             device_state=str(getattr(cfg, "device_state", "") or ""),
             pool=bool(getattr(cfg, "pool", False)) and getattr(cfg, "kind", "") == "folder",
+            waiting_account=bool(getattr(cfg, "waiting_account", False)) and getattr(cfg, "kind", "") != "folder"
+            and not str(cfg.account_dir or "").strip(),
             backend_url=str(cfg.backend_url or ""),
             channel=channels.of_token(token),
         )
@@ -690,7 +704,7 @@ class ProfileStore:
         document = {
             "schema_version": SCHEMA_VERSION,
             "global": asdict(global_settings),
-            "profiles": [asdict(profile) for profile in profiles],
+            "profiles": [profile.to_dict() for profile in profiles],
         }
         if device_cipher:
             # 旧版（≤1.6）读这份文件时忽略这一键（它重写文件会丢掉它，再升级时这台电脑按新电脑登记一次）

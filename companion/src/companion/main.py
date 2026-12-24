@@ -202,7 +202,10 @@ def _run_dbf(store, args) -> int:
     for cfg in configs:
         if cfg.paused:
             continue
-        if not cfg.account_dir or not (cfg.account_set or "").strip():
+        if not cfg.account_dir and not (cfg.account_set or "").strip():
+            # 连上时账套还读不到（pairing.pair_waiting，D-107）：照常启动，心跳读到账套后自己定默认账套
+            log.info("dbf Profile 还没有默认账套，等账套读得到 · profile=%s", cfg.profile_id)
+        elif not cfg.account_dir or not (cfg.account_set or "").strip():
             log.error(
                 "dbf Profile 缺客户所选账套;profile=%s dir=%r set=%r",
                 cfg.profile_id,

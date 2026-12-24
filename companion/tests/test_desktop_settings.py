@@ -417,11 +417,11 @@ def test_disconnecting_the_last_member_keeps_the_express_folders_for_the_next_co
     assert settings.pair(" exp_e_s@testcowork.pearnly.com ", "zh") == {"ok": True, "profiles_changed": True}
     assert asked == [1]   # 只在原来的位置下面找（位置是整台电脑的，断开成员不丢）
     assert seen["roots"] == [r"S:\\EXP68", r"S:\\EXP70", r"S:\\EXP69"]
-    # 断开前授权的一个都找不到（全在关着的服务器上）：不拿它们去配对，先留着
+    # 断开前授权的一个都找不到（全在关着的服务器上）：照旧授权，配对不看账套读不读得到（D-107）
     monkeypatch.setattr(express_machine, "places_roots", lambda places: [])
     fresh = _settings(store)
     fresh._kept = [r"S:\\EXP68"]
-    assert fresh.detect() == [] and fresh._kept == [r"S:\\EXP68"]
+    assert fresh.detect() == [r"S:\\EXP68"] and fresh._kept == [r"S:\\EXP68"]
 
 
 def test_an_old_always_on_setting_becomes_keep_awake_and_is_dropped_on_the_next_save(tmp_path, monkeypatch):

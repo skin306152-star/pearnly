@@ -163,6 +163,16 @@ def root_gone(root: str, asked: Optional[dict] = None) -> bool:
     return gone
 
 
+def place_away(place, *, retry: bool = False) -> bool:
+    """位置 / 数据根所在的服务器这会儿不在，或它的盘符这会儿没有（没连上的网络盘报「找不到路径」，关卡不当成服务器不在）。"""
+    from .scan_pace import GATE
+
+    if not GATE.reachable(place, retry=retry):
+        return True
+    drive = ntpath.splitdrive(str(place or "").strip().replace("/", "\\"))[0]
+    return len(drive) == 2 and drive[1] == ":" and not os.path.isdir(drive + "\\")
+
+
 def _root_gone(text: str, asked: Optional[dict], GATE) -> bool:
     host = GATE.host(text)
     if asked is None or host not in asked:
@@ -369,16 +379,17 @@ def apply_roots(store, roots: List[str], offline: Iterable[str] = ()) -> int:
             log.warning("所选账套不在新的 Express 位置里，保留原来的所选、不自动换账套，等人在网页里选 · profile=%s",
                         record.profile_id)
         else:
-            if not reachable:
-                raise ValueError(roots[0])
+            home = (reachable or roots)[0]
             if not fallback:
-                fallback.append(default_account(probe_account_sets(reachable[0])))
+                try:
+                    fallback.append(default_account(probe_account_sets(home)) if reachable else None)
+                except Exception:
+                    log.warning("读不到登记表，默认账套等心跳读到了再定：%s", home, exc_info=True)
+                    fallback.append(None)
             chosen = fallback[0]
-            if chosen is None:
-                raise ValueError(reachable[0])
-            home = reachable[0]
-            defaults = probe_default_accounts(chosen.path) or {}
-            updates = {
+            defaults = (probe_default_accounts(chosen.path) or {}) if chosen is not None else {}
+            # 一份都够不到：只换数据根，默认账套等心跳读到了再定（worker._settle_account）
+            updates = {"express_root": home, "waiting_account": True} if chosen is None else {
                 "express_root": home,
                 "account_dir": str(chosen.path),
                 "account_set": str(chosen.path),

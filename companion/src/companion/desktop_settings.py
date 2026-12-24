@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 from . import autostart, channel, device_link, folder_store, master_refresh, pairing, pairing_flow
 from . import folder_plan as plan
 from . import express_places as place_channels
+from . import scan_pace
 from .express_machine import (apply_roots, authorized_order, default_places, gone_test, machine_roots, offline_roots,
                               places_roots, reaches, rescan_roots, same_root)
 from .i18n import MessageSpec, normalize, t
@@ -222,6 +223,9 @@ class DesktopSettings:
             # 新的在前；旧版桥没有这一项，设置页不列
             "place_years": [{"path": place, "years": authorized_order([root for root in roots if reaches(root, [place])])}
                             for place in store.global_settings.express_places],
+            # 账套所在的服务器这会儿连不上（最近一次问的结果，不另做网络读，D-107）：设置页写在「已连接」后面；旧版桥没有这一项
+            "express_offline": any(scan_pace.GATE.down(path)
+                                   for path in [*roots, *store.global_settings.express_places]),
             "members": members,
             "autostart": self._autostart(store),
             # CC 开着时保持电脑唤醒（默认开）/ 用电池时也保持（默认关，D8）（keep_awake.py）；旧版桥没有这两项，设置页据此不显示
@@ -300,7 +304,7 @@ class DesktopSettings:
     def detect(self) -> list[str]:
         """还没有成员时后台找一次 Express。还没添加过位置（第一次装）：全机 + 局域网自动找一个，取它所在的位置作默认
         （express_machine.default_places，用户可移除、改）；之后只在位置下面找。断开连接前授权过的（``_kept``）在位置里的
-        一并算上，其中这会儿访问不到的照旧授权；一个都没找到时不拿它们去配对（配对要读得到账套），先留着。
+        一并算上，其中这会儿访问不到的照旧授权（服务器关着也照样能连上，pairing_flow，D-107）。
 
         同时只找一次：正在找时再调的等它找完、用它的结果（第一次登录有自动连接、连接页、配对三路）。找要几十秒，期间用户可能
         已经加 / 删了位置：默认位置只在文件里仍为空、用户没动过时写（ProfileStore.fill_default_places），找到的年度按此刻的
@@ -323,8 +327,8 @@ class DesktopSettings:
             places = list(store.fill_default_places(default_places(store)))
         if not places:
             return self._merge_detected([])
-        roots, kept = rescan_roots(store, places, self._kept)
-        return self._merge_detected(roots if len(roots) > len(kept) else [])
+        roots, _kept = rescan_roots(store, places, self._kept)
+        return self._merge_detected(roots)
 
     def _merge_detected(self, roots: list, *, replace: bool = False) -> list[str]:
         """还没有成员时找到的年度（内存，配对用）：并上已记下的（``replace`` 时不并），只留此刻位置清单里的。"""
@@ -595,6 +599,11 @@ class DesktopSettings:
         在文件里此刻的清单上改，不拿手里的旧清单整份写回（查找期间别处的加 / 删不被盖掉）。还没有成员时先改清单，再把找到的年度
         并进内存里已记下的（_merge_detected 按改好的清单筛）。"""
         store = self._store()
+        if not roots and store.profiles and not machine_roots(store):
+            # 连上时账套读不到、还没有数据根的成员（D-107）：只改位置，年度等心跳找到
+            change(store)
+            master_refresh.rescan_soon()
+            return {"ok": True, "profiles_changed": True}
         if not store.profiles:
             if not roots:
                 return {"ok": False, "message": t("express_not_found", lang)}

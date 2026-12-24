@@ -108,7 +108,7 @@ def test_pairing_keeps_the_roots_when_every_one_is_gone(tmp_path, monkeypatch, r
     monkeypatch.setattr(pairing_flow, "probe_account_sets", lambda root: probed.append(root) or [])
 
     assert pairing_flow.run(store, "exp_e_s@testcowork.pearnly.com", roots=[roots.y71, roots.y72], lang="zh") is None
-    assert probed == [roots.y71]   # 一个都不剩：原样交回（不弄成没有数据根），照旧读不到账套
+    assert probed == [roots.y71, roots.y72]   # 一个都不剩：原样交回（不弄成没有数据根），照旧读不到账套
 
 
 # ── 断开后重连 ──

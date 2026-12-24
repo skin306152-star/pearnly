@@ -135,6 +135,8 @@ class CompanionConfig:
     # 没有 Express、按只读文件夹的成员加入事务所 Express 池的（pairing.pair_folder(pool=True) 且服务端说是 Express 连接）：
     # 以后找到 Express 只按这个标记重新配对成能写账的成员（desktop_settings._upgrade_pool_members），不靠联网查连接类型
     pool: bool = False
+    # 连上时账套还读不到的 Express 成员（pairing.pair_waiting，D-107）：还没有默认账套，心跳读到了再定
+    waiting_account: bool = False
     # 成员连的通道（ADR-025）：cowork（Cowork 站点）/ core（共用机器通道，ERP 站点）。按密钥前缀定（channel.of_token），
     # 只记在成员上给设置页看；收发请求一律按密钥现判。
     channel: str = "cowork"

@@ -125,8 +125,8 @@ def test_heartbeat_reports_max_payload_version_and_companion_version():
     assert call["companion_version"] == VERSION
     # 能代录到哪些目标（ADR-026）：这一版只有 Express，MR.ERP 执行层随第 2 步加
     assert call["operator_targets"] == ["express"]
-    # 头一次启动还没扫完：账套照旧报空，科目不报（报「0 个」服务端会盖掉上一份）
-    assert call["account_sets"] == [] and call["accounts"] is None
+    # 头一次启动还没扫完：账套只报「没变」、科目不报（报「0 个」服务端会盖掉上一份；账套 D-107）
+    assert call["account_sets"] is None and call["account_sets_unchanged"] is True and call["accounts"] is None
 
     state.update(last_heartbeat=0.0, reported_account_sets=[{"path": "A"}], reported_accounts=[{"code": "1"}])
     worker._run_periodic(cfg, qc, state, on_update_available=None)
