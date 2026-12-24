@@ -99,17 +99,18 @@ test('without a current value each question defaults to the server preselect, th
 
 test('a unit the item does not have can be answered with one of its units or a typed conversion (12-23)', async () => {
   const unit = {kind: 'unit', subject: 'unit|sales|P1|โหล', label: 'Tea', current: '', existing: true,
-    options: [{code: 'ชน', name: 'ชิ้น'}, {code: 'พค', name: 'แพ็ค × 7'}, {code: 'factor', name: '', entry: {input: 'number', min_exclusive: '0'}}]};
-  for (const [values, value] of [[{c0: 'factor', c0_number: 12}, 'factor:12'], [{c0: 'พค'}, 'พค'], [{c0: 'factor'}, 'factor:']]) {
+    options: [{code: 'ชน', name: 'ชิ้น'}, {code: 'พค', name: 'แพ็ค × 7'}, {code: 'per', name: '1 ชิ้น = ? โหล', entry: {input: 'number', min_exclusive: '0'}},
+      {code: 'factor', name: '1 โหล = ? ชิ้น', entry: {input: 'number', min_exclusive: '0'}}]};
+  for (const [values, value] of [[{c0: 'factor', c0_number: 12}, 'factor:12'], [{c0: 'per', c0_number: 2}, 'per:2'], [{c0: 'พค'}, 'พค'], [{c0: 'factor'}, 'factor:']]) {
     const {targets, calls, dialogs} = load([{needed: [unit], options: {}}, {needed: [], options: {}}]);
     const ready = targets.express_choices_ready({name: 'C1'}, 'K', 'H1');
     await new Promise(resolve => setImmediate(resolve));
     const [pick, number] = dialogs[0].fields;
-    same(pick.options.map(row => row.label), ['ชน · ชิ้น', 'พค · แพ็ค × 7', 'guide.option.unit.factor']);
+    same(pick.options.map(row => row.label), ['ชน · ชิ้น', 'พค · แพ็ค × 7', '1 ชิ้น = ? โหล', '1 โหล = ? ชิ้น']);
     assert.equal(pick.default, undefined);  // 不预选
     assert.equal(number.fieldtype, 'Float');
     assert.equal(number.depends_on, number.mandatory_depends_on);  // 选了「填换算」才出、才必填
-    assert.match(number.depends_on, /\["factor"\]\.includes\(doc\.c0\)/);
+    assert.match(number.depends_on, /\["per","factor"\]\.includes\(doc\.c0\)/);
     await dialogs[0].action(values);
     assert.equal(await ready, true);
     same(JSON.parse(calls.find(call => call.method.endsWith('save_choices')).args.items).map(item => item.value), [value]);

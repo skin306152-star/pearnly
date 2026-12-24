@@ -6,6 +6,7 @@
 import pathlib
 import sys
 import unittest
+from decimal import Decimal
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "apps/pearnly_core"), str(ROOT / "apps/pearnly_cowork")]
@@ -39,7 +40,7 @@ def judge(cfg, unit="โหล", direction="sales", remembered=None, ask_units=T
 class Asked(unittest.TestCase):
     def test_someone_present_is_asked_once_with_the_items_units_and_a_conversion(self):
         for direction in ("sales", "purchase"):
-            self.assertEqual(judge(config(KNOWN), direction=direction)[0], [(SUBJECT[direction], ["ชน", "พค", "factor"])])
+            self.assertEqual(judge(config(KNOWN), direction=direction)[0], [(SUBJECT[direction], ["ชน", "พค", "per", "factor"])])
 
     def test_the_items_own_units_another_spelling_and_no_unit_are_not_asked(self):
         for unit in ("ชิ้น", "pcs", "แพ็ค", "พค", ""):
@@ -57,6 +58,23 @@ class Asked(unittest.TestCase):
             self.assertEqual(desktop_units.for_desktop(payload, 26)["items"][0]["qty"], "24")
             asked, payload = judge(config(KNOWN), remembered={SUBJECT["sales"]: "พค"}, ask_units=present)
             self.assertEqual((asked, payload["items"][0]["unit_code"], payload["payload_version"]), ([], "พค", 21))
+
+    def test_pieces_of_an_item_kept_in_boxes_become_whole_boxes_for_every_desktop(self):
+        """票面 2 โหล、物料按กล่อง记，填「1 กล่อง = 2 โหล」：直写、代录、新旧电脑拿到的都是 1 กล่อง（D-97 × D-45）。"""
+        boxes = {**PLAIN, "unit": "กล"}
+        cfg = config(boxes, units=[*UNITS, {"code": "กล", "name": "กล่อง"}])
+        for direction in ("sales", "purchase"):
+            for answer, unit in (("per:2", "โหล"), ("factor:0.5", "โหล")):  # 2 โหล：两种问法说的是同一个换算
+                asked, payload = judge(cfg, unit, direction, {f"unit|{direction}|P1|{unit}": answer})
+                self.assertEqual(asked, [])
+                for mode in ("direct", "operator"):
+                    for version in (26, 30):
+                        line = desktop_units.for_desktop({**payload, "entry_mode": mode}, version)["items"][0]
+                        with self.subTest(direction=direction, answer=answer, mode=mode, version=version):
+                            boxes_written = Decimal(line["qty"]) * Decimal(line.get("factor") or 1)
+                            self.assertEqual((boxes_written, line["amount"], "base_unit" in line), (Decimal(1), "240.00", False))
+                            if "factor" not in line:
+                                self.assertEqual((line["unit"], Decimal(line["unit_price"]), "price_exact" in line), ("กล", Decimal(240), False))
 
     def test_an_answer_the_item_no_longer_has_is_asked_again(self):
         self.assertEqual(len(judge(config({**KNOWN, "sale_unit": ""}), remembered={SUBJECT["sales"]: "พค"})[0]), 1)

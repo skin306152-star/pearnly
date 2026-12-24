@@ -2,8 +2,8 @@
 
 造数据沿用 `cowork_operator_lib`（换成本流程自己的连接名、账套键与公司税号）：这份账套报来一件库存品（库存单位 ชิ้น，销售 / 采购包装 แพ็ค × 7）、
 单位表五个单位；进项、销项各几张票，票面写「2 โหล」「2 ลัง」这些它没有的单位。
-1. 网页（采购一张、销售一张）点页头「提交」：单位题列它的两个单位加「填换算」、不预选；选「填换算」才出数字框；填 12、保存 → 弹窗收起，不问第二次；
-2. LINE（产品自己的出题函数，不发 LINE）：同一道题，点「填换算」、打 24 → 这张出卡；另一张同单位的不再问；
+1. 网页（采购一张、销售一张）点页头「提交」：单位题列它的两个单位加两个写明方向的「填换算」、不预选；选了才出数字框；填 12、保存 → 弹窗收起，不问第二次；
+2. LINE（产品自己的出题函数，不发 LINE）：同一道题，点「1 ลัง = ? ชิ้น」、打 24 → 这张出卡；另一张同单位的不再问；
 3. CC（写账前置判定接口）：同一道题，选包装单位；
 4. 没人在场（文件夹定时任务的取题与推送）：没记过的单位不停、照票面；记过的带上换算。
 verify：答案按「方向 × 物料 × 票面单位」记下；各张写账件的数量、单位、换算、行金额；同一份交给旧版电脑是个数、交给新版是票面的。
@@ -109,7 +109,7 @@ PICK = JS + DIALOG + """
 const dialog=window.__service_new; if(!dialog||!dialog.display) return {error:'no choice dialog'};
 const before=fields_of(dialog); const unit=before.find(f=>(f.options||[]).includes('factor'));
 if(!unit) return {error:'no unit question', before};
-const box=()=>fields_of(dialog).find(f=>f.name==='e'+unit.name.slice(1));
+const box=()=>fields_of(dialog).find(f=>f.name===unit.name+'_number');
 const hidden=box();
 await dialog.set_value(unit.name, 'factor'); await sleep(500);
 const shown=box(); const required=!!dialog.fields_dict[shown.name].df.reqd;
@@ -136,8 +136,8 @@ def judge(params, results, camera_code=None):
         picked, saved = by.get(f"{side}：选填换算") or {}, by.get(f"{side}：保存") or {}
         unit, hidden, shown = (picked.get(key) or {} for key in ("unit", "hidden", "shown"))
         out += [
-            {"case": f"{side}：单位题列这件物料的两个单位加「填换算」，不预选", "seen": picked,
-             "ok": [code for code in unit.get("options") or [] if code] == ["ชน", "พค", "factor"] and not unit.get("value")},
+            {"case": f"{side}：单位题列这件物料的两个单位加两个方向的「填换算」，不预选", "seen": picked,
+             "ok": [code for code in unit.get("options") or [] if code] == ["ชน", "พค", "per", "factor"] and not unit.get("value")},
             {"case": f"{side}：选「填换算」才出数字框、必填，填得进 12", "seen": picked,
              "ok": bool(hidden) and not hidden.get("shown") and bool(shown.get("shown")) and picked.get("required") and picked.get("typed") == 12},
             {"case": f"{side}：保存后弹窗收起，不问第二次", "seen": saved, "ok": bool(saved.get("closed")) and not saved.get("again")}]
@@ -154,7 +154,7 @@ def line_card(name):
 def line_answers(name, typed):
     payload, asking, messages, buttons = line_card(name)
     out = {{"asking": asking, "buttons": [label for label, _data in buttons]}}
-    entry = next((data for label, data in buttons if label == frappe._("guide.option.unit.factor")), None)
+    entry = next((data for label, data in buttons if label.startswith("1 ลัง")), None)
     if not entry:
         return {{**out, "said": str(messages)[:600]}}
     said = []
@@ -209,7 +209,7 @@ print(json.dumps({{**out, "saved": [[r.subject, r.value] for r in saved]}}, defa
             {"case": f"{side} LINE：出单位题，点「填换算」打 24，问完出卡，同单位不再问；写账件带 24", "seen": [row["line"], line, row["line_again"]],
              "ok": row["line"].get("asking") and not row["line"].get("left") and line["line"] == printed("ลัง", "24") and not row["line_again"]},
             {"case": f"{side} CC：同一道题带「填换算」；不合的值拒收；选包装单位后写账件带单位码", "seen": [row["cc_asked"], row.get("wrong"), cc],
-             "ok": row["cc_asked"] == [[f"unit|{side}|STK01|ถุง", [["ชน", False], ["พค", False], ["factor", True]]]] and not row.get("wrong")
+             "ok": row["cc_asked"] == [[f"unit|{side}|STK01|ถุง", [["ชน", False], ["พค", False], ["per", True], ["factor", True]]]] and not row.get("wrong")
              and cc["line"] == printed("ถุง", None, "พค")},
             {"case": f"{side} 没人在场：不出单位题、照票面写不停；记过的带上换算；人来看时照问", "seen": [row["alone_needed"], alone, row["alone_known"], row["alone_seen"]],
              "ok": row["alone_needed"] == [] and alone["status"] == "prepared" and alone["line"] == printed("ม้วน")
