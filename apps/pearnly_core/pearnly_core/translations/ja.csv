@@ -587,6 +587,7 @@ No sales return account has been set for this account set. Select one.,この会
 No sign-in credentials configured,ログイン資格情報が未設定です
 No such local account: {0},ローカルアカウントがありません: {0}
 No.,番号
+Non-claimable VAT,控除できない付加価値税
 None deleted: the {0} selected records are being pushed.,削除していません: 選んだ {0} 件は送信中です。
 "None deleted: the {0} selected records have been pushed, and pushed records are kept so each push can be traced to its invoice",削除していません: 選んだ {0} 件はすべて送信済みです。送信済みの記録は、どの請求書を送ったか追えるよう残します
 Not Permitted,権限がありません
@@ -1360,6 +1361,7 @@ guide.desc.item.__new__.mrerp,MR.ERP で新規作成
 guide.desc.party.__new__,Express で新規作成
 guide.desc.payment.cash,現金仕入・現金売上として記帳
 guide.desc.payment.credit,掛仕入・掛売上として記帳
+guide.effect.vat_expensed,控除できない付加価値税
 guide.line.choose,{label}を選択
 guide.line.number,数値を入力
 guide.line.numberAbove,{0} より大きい数値を入力

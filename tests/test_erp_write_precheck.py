@@ -108,6 +108,17 @@ class LineBasis(Precheck):
         self.assertEqual(self.kinds(self.judged(talking=False)), [])
         self.assertNotIn("unit", str(self.written().get("hold")))      # 真正写的那条：没答也不停
 
+    def test_a_document_with_nothing_left_to_ask_says_how_it_will_be_written(self):
+        """会怎么写进 Express（12-24）：从写账准备出的写账件里取，与真正写的那条同一份；还有题没答的不给。"""
+        written = self.written()
+        payload = written["payload"]
+        found = self.precheck.effect_of({"result": written, "items": [], "data": None})["effect"]
+        self.assertEqual((found["direction"], found["payment"]), ("sales", {"HS": "cash", "IV": "credit"}[payload["doctype"]]))
+        self.assertEqual(found["lines"][0]["item"], {"code": "ICE-01", "name": "น้ำแข็งแพ็ค"})   # 名称从账套主档带
+        self.assertNotIn("account", found)   # 库存行的收入科目由电脑按物料的科目组记：不说
+        self.assertEqual(self.precheck.effect_of({"result": written, "items": [{"kind": "party"}]}), {})
+        self.assertEqual(self.precheck.effect_of({"result": {"hold": "x"}, "items": []}), {})
+
     def test_answers_reach_the_payload_and_the_cost_is_for_this_record_only(self):
         found = self.judged()
         asked = {item["kind"]: item for item in found["items"]}

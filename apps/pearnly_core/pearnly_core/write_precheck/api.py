@@ -65,6 +65,10 @@ def card(company, doc_ids, hint="", assume=None) -> dict:
                if isinstance(doc, dict) and doc.get("doc_id") and doc.get("planned")}
     if planned:
         out["planned"] = planned
+    # 会怎么写进 Express（`express_rules.push.effect`）：复核卡、LINE 卡照它显示；给模型的 :func:`check` 不带（`planned` 已够说话）
+    effects = {str(doc["doc_id"]): doc["effect"] for doc in documents if isinstance(doc, dict) and doc.get("doc_id") and doc.get("effect")}
+    if effects:
+        out["effects"] = effects
     return out
 
 
@@ -113,6 +117,7 @@ def check(company, doc_ids, mode="direct"):
             frappe.db.rollback()  # 结束这次的读快照，重来时读到别的请求刚提交的
     else:
         frappe.throw(_("Please try again later"))
+    found.pop("effects", None)
     return {**found, "mode": mode}
 
 

@@ -476,7 +476,8 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     # 的照旧不出（交了以后也不再问），只有选了没挂 Express 码的已有物料才在同一张卡上接着问对应哪件
     holding = [item for item in asked if (item.get("kind"), item.get("subject")) not in assumed_keys - settled]
     check = {**view, "state": state, **({"reason": reason} if reason else {}), **write_precheck.waited(state, reason),
-             **({"items": [*asked, *same_line_once(holding, found["items"], given)]} if state == "check" else {})}
+             **({"items": [*asked, *same_line_once(holding, found["items"], given)]} if state == "check" else {}),
+             **({} if own else write_precheck.effect_of(found))}
     legacy = legacy_row(doc_id, found)
     if legacy["state"] == "ready" and own:
         legacy = {"doc_id": doc_id, "state": "choose", "reason": contracts.CHOICE + ":payment", "needed": own}

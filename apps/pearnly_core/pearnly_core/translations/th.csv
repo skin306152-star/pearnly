@@ -587,6 +587,7 @@ No sales return account has been set for this account set. Select one.,ชุด
 No sign-in credentials configured,ยังไม่ได้ตั้งค่าข้อมูลรับรองเข้าสู่ระบบ
 No such local account: {0},ไม่พบบัญชีภายในระบบ: {0}
 No.,เลขที่
+Non-claimable VAT,ภาษีซื้อที่ขอคืนไม่ได้
 None deleted: the {0} selected records are being pushed.,ไม่ได้ลบรายการใด: {0} รายการที่เลือกกำลังส่ง
 "None deleted: the {0} selected records have been pushed, and pushed records are kept so each push can be traced to its invoice",ไม่ได้ลบรายการใด: {0} รายการที่เลือกส่งแล้วทั้งหมด
 Not Permitted,ไม่ได้รับอนุญาต
@@ -1360,6 +1361,7 @@ guide.desc.item.__new__.mrerp,สร้างใหม่ใน MR.ERP
 guide.desc.party.__new__,สร้างใหม่ใน Express
 guide.desc.payment.cash,บันทึกเป็นซื้อ / ขายเงินสด
 guide.desc.payment.credit,บันทึกเป็นซื้อ / ขายเงินเชื่อ
+guide.effect.vat_expensed,ภาษีซื้อที่ขอคืนไม่ได้
 guide.line.choose,เลือก{label}
 guide.line.number,พิมพ์ตัวเลข
 guide.line.numberAbove,พิมพ์ตัวเลขที่มากกว่า {0}

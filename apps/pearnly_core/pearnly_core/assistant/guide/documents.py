@@ -1039,6 +1039,7 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
     why = _retype(found)   # 判成借项 / 贷项单的那几张：为什么不写，说在「单据类型」那一格下面
     rows = [{**row, "doc_type": {**row["doc_type"], "reason": why[row["doc_id"]]}}
             if row.get("doc_type") and why.get(row.get("doc_id")) else row for row in rows]
+    rows = _written_as(rows, found, operating=bool(operator) or ctx.get("mode") == "operator")
     waiting = _reasons(found, now.get("waiting") or [], card_contracts.WAITING, "waiting_for_computer")
     out["review"] = {"rows": rows, "held": now["held"], "seen": _fingerprint(rows, versions),
                      "ready": any(not row.get("blocking") for row in rows), **({"facts": facts} if facts else {}),
@@ -1048,6 +1049,19 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
                      **({"wait": True} if any(group["wait"] for group in waiting) else {}),
                      **({"choices": reviewed["choices"]} if reviewed.get("choices") else {}),
                      **({"fill": True} if now.get("fill") else {})}
+    return out
+
+
+def _written_as(rows: List[Dict[str, Any]], found: Mapping[str, Any], operating: bool = False) -> List[Dict[str, Any]]:
+    """复核卡每张带上「会怎么写进账本」的几行 ``effect: {head, lines?}``（`express_rules.push.effect`，两产品同一份）；判定没出写账件的不带。"""
+    from pearnly_core.express_rules.push import effect
+
+    out = []
+    for row in rows:
+        item = (found.get("effects") or {}).get(row.get("doc_id"))
+        shown = effect.rows(effect.operated(item) if operating else item, row.get("direction") or "", _,
+                            [line.get("description") for line in (row.get("face") or {}).get("lines") or ()]) if item else {}
+        out.append({**row, "effect": shown} if shown.get("head") else row)
     return out
 
 

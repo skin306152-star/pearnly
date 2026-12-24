@@ -85,6 +85,8 @@ export type DocRow = {
   editable?: string[];
   /** 「单据类型」一格（判成借项 / 贷项通知单、或人改过类型的票才有，12-22）：名称与选项服务端按本页语言翻好 */
   doc_type?: { label: string; value: string; /** 判成借项 / 贷项时为什么这一张不写（已翻好） */ reason?: string; options: { code: string; name: string }[] };
+  /** 会怎么写进账本（只看，服务端按真正要写的写账件给好标签与值，说不准的不给）；lines 与 face.lines 同序，空串 = 没有要说的 */
+  effect?: { head: { key: string; label: string; value: string }[]; lines?: string[] };
 };
 /** 一组留下 / 等待的单（服务端 documents.view：同一原因一组）：reason 原因码，text 已按本页语言翻好的那句，docs 单号。 */
 /** 等待的组另带 `wait`（只有会自己好的为真：转圈、过一会儿再取）与 `state`（产品给的等待状态码），12-03 B 下半截 */

@@ -171,7 +171,8 @@ class Base(unittest.TestCase):
                 for d in doc_ids if d in self.items]  # 产品只回本人能写、这家公司的单；等电脑读账套的回 waiting 与原因
         return {**c.merge(docs), "company": company, "company_title": "Co",
                 "directions": {d: self.directions[d] for d in doc_ids if d in self.items
-                               and not (d in stopped and d in getattr(self, "retype", ()))}}  # 产品判成借 / 贷项的不给方向
+                               and not (d in stopped and d in getattr(self, "retype", ()))},  # 产品判成借 / 贷项的不给方向
+                "effects": getattr(self, "effects", {})}
 
     @staticmethod
     def _waited(value):
@@ -732,6 +733,18 @@ class Walk(Base):
         self.assertEqual(set(found["refused"]["total"]), {"code", "text"})   # 同表单与作答的拒收形状 {格: {code, text}}（约定 11-19）
         self.assertEqual(run.edit(name, "I:9", "doc_no", "x", found["version"])["outcome"], run.REFUSED)  # 不在复核里的票
         self.assertEqual(run.edit(name, "I:1", "doc_no", "x", before - 1)["outcome"], run.CHANGED)
+
+    def test_the_review_says_how_each_document_will_be_written(self):
+        """12-24：按写账件给的那几行挂在票面下，品名对得上的行才带；没有写账件的不带。代录只说说得准的。"""
+        self.effects = {"I:1": {"direction": "purchase", "payment": "credit", "party": {"code": "S1"}, "account": {"code": "5301"},
+                                "lines": [{"name": "nothing like it", "item": {"code": "P1"}}]}}
+        _name, found = self.to_review()
+        first, second = found["review"]["rows"]
+        self.assertEqual([row["key"] for row in first["effect"]["head"]], ["payment", "party", "account"])
+        self.assertNotIn("lines", first["effect"])
+        self.assertNotIn("effect", second)
+        rows = documents._written_as([{"doc_id": "I:1", "direction": "purchase"}], {"effects": self.effects}, operating=True)
+        self.assertEqual([row["key"] for row in rows[0]["effect"]["head"]], ["payment", "party"])
 
     def test_confirm_in_direct_write_goes_through_the_write_plan_then_the_products_confirm_once(self):
         name, found = self.to_review()
