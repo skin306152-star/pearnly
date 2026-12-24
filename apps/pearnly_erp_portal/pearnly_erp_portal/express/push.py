@@ -992,7 +992,7 @@ def _send(doctype, name, operator, poll=False):
 
 def paid_method(doctype, name) -> str:
     """已付清 / 已收清的采购、销售单上的付款方式（单据选项里的码：cash / transfer / promptpay / bank / cheque / other），定不下来、没付清回空。
-    采购的付款明细（不算冲销行）方式全一致就按明细；明细不一致或没有明细，按单头「付款方式」（``payment_method``）。没付清的单不给
+    采购按付款明细（撤销过的不算），几次不一样回 :data:`MIXED`；没有明细按单头「付款方式」（``payment_method``）。没付清的单不给
     （赊购 / 赊销；采购的付款方式默认是现金，不算数）。"""
     if doctype == PURCHASE:
         row = frappe.db.get_value(doctype, name, ["is_paid", "payment_status", "payment_method"], as_dict=True) or {}
@@ -1004,20 +1004,33 @@ def paid_method(doctype, name) -> str:
         return ""
     if not paid:
         return ""
-    methods = set()
-    if doctype == PURCHASE:
-        methods = {str(item.get("method") or "") for item in frappe.get_all(  # bounded: 一张单的付款明细
-            PURCHASE_PAYMENT, filters={"parent": name, "parenttype": doctype}, fields=["method", "is_reversal"],
-            limit_page_length=PAYMENT_ROWS_MAX) if not item.get("is_reversal") and item.get("method")}
-    return methods.pop() if len(methods) == 1 else str(row.get("payment_method") or "")
+    header = str(row.get("payment_method") or "")
+    if doctype != PURCHASE:
+        return header
+    every, methods = [], []
+    for item in frappe.get_all(PURCHASE_PAYMENT, filters={"parent": name, "parenttype": doctype},  # bounded: 一张单的付款明细
+                               fields=["method", "is_reversal"], order_by="idx asc", limit_page_length=PAYMENT_ROWS_MAX):
+        if item.get("is_reversal"):
+            methods = []  # 撤销付款冲掉前面的全部（`purchasing.entry._reverse_payments`）：之后怎么付的才算
+        elif item.get("method"):
+            methods.append(str(item["method"]))
+            every.append(methods[-1])
+    methods = methods or every
+    if len(set(methods)) > 1:
+        return MIXED
+    return methods[0] if methods else header
+
+
+MIXED = "mixed"  # 几次付款方式不一样：没有哪一种说得上是这张单的
 
 
 def operator_pay_route(doctype, name) -> str:
-    """代录载荷 ``operator.pay_route``：单上的付款方式（:func:`paid_method`）认现金 / 转账，定不下来回空
+    """代录载荷 ``operator.pay_route``：单上的付款方式（:func:`paid_method`，几次不一样时按单头）认现金 / 转账，定不下来回空
     （`pearnly_core.express_operator.menu_choice.pay_route`）。"""
     from pearnly_core.express_operator.menu_choice import pay_route
 
-    return pay_route(paid_method(doctype, name))
+    method = paid_method(doctype, name)
+    return pay_route(frappe.db.get_value(doctype, name, "payment_method") if method == MIXED else method)
 
 
 PURCHASE_PAYMENT = "ERP Purchase Payment"

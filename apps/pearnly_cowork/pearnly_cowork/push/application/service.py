@@ -1104,8 +1104,7 @@ def save_choices(history, connection, account_set_key, items):
         "department": {r.get("code") for r in config.get("reported_departments") or [] if isinstance(r, dict)},
         choice_rules.LOCATION: {r.get("code") for r in choice_rules.warehouses_in_use(config.get("reported_warehouses"))},
         "payment": set(choice_rules.PAYMENT_VALUES), "vat": set(choice_rules.VAT_VALUES),
-        pay_method.KIND: {row["code"] for side in ("purchase", "sales") for row in pay_method.options(
-            (config.get(pay_method.CONFIG_KEY) or {}).get(side) or ())},
+        pay_method.KIND: pay_method.prefixes(config, direction),
         service_vat.KIND: set(service_vat.OPTIONS), "detail": set(choice_rules.DETAIL_VALUES),
         new_item_negallow.KIND: set(new_item_negallow.ANSWERS)}
     # 没读到客户的销售票选「现金客户」：账套里还没有这一档时也能选（CC 桌面版认账套自己的现金客户），12-23

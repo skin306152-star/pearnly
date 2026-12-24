@@ -449,7 +449,7 @@ def empty_chart(data) -> bool:
 # 这次是空的，先沿用上次，不按「Express 里没有了」把同步来的档停用；连续读空满一天才认作真清空（判据在共用层 `emptied_masters`，
 # Cowork 同一份，12-20）。各仓结存不在其列：全部卖完是正常的空，表没读到时与物料总结存对不上、本来就不动 ERP 的数（`stock_differences`）
 CODE_TABLE = ("units", "warehouses", "departments")   # 同出代码表 ISTAB 一次读：有一类不空 = 这张表读到了，另外两类的空是真空
-HELD_LISTS = ("customers", "suppliers", "products", *CODE_TABLE, "salesmen", "receipt_types")
+HELD_LISTS = ("customers", "suppliers", "products", *CODE_TABLE, "salesmen", "receipt_types", "payment_types")
 STOCK_GROUPS = "isacc_candidates"   # 存货科目组在 ``facts.catalog`` 里
 HELD = "empty_since"   # 资料的读回附带信息（`facts.READ_META`）里记沿用了哪几张、各自第一次读到空的时刻
 
