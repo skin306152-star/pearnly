@@ -25,8 +25,13 @@ from pearnly_core.mrerp.push.xlsx.purchase import EXPENSE_ITEM_CODE_DEFAULT, exp
 
 def _with_terms(party: Dict[str, Any], h: Dict[str, Any]) -> Dict[str, Any]:
     """赊账单随单新建的对方带票面写明的账期天数（``credit_days``，导入表「เครดิตเทอม」），与 Express 同一个判法（`credit_days.for_new_party`）。
-    MR.ERP 导入单据时照档算到期日；单据导入表没有账期、到期日栏，已有的档与这张票不同的带不进去。"""
+    MR.ERP 导入单据时照档算到期日；单据导入表没有账期、到期日栏，已有的档与这张票不同的带不进去。
+
+    既没有税号、码又不是按名称推的（``C`` / ``V`` + 记录号）：Cowork 同一个客户名下几个没税号的买方会共用这个码，不带；ERP 的记录号就是那一个
+    对方，它的天数是推送时核过的（公用档不给，`express.push._term_days`），照带。"""
     fields = h.get("fields") if isinstance(h.get("fields"), dict) else {}
+    if not party["tax_id"] and party["code"] != fmt.supplier_code_from_name(party["name"]) and not credit_days.number(fields.get(credit_days.KEY)):
+        return party
     days = credit_days.for_new_party(fields, parse_invoice_date(h.get("invoice_date") or fields.get("date")), parse_invoice_date(fields.get("due_date")))
     return {**party, "credit_days": days} if days else party
 
