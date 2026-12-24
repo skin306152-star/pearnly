@@ -240,7 +240,7 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
     if original and original.status != "submitted":
         frappe.throw(_("Document has already been cancelled"))
     if original:
-        written.require(original, ledger_voided, amending=True)  # 账本里那张还在（或可能在）就先不改，免得两张都在（D-86）
+        written.require(original, ledger_voided)  # 账本里那张还在（或可能在）就先不改，免得两张都在（D-86）
     # Resolve once before any row uses a warehouse. Existing records and their
     # corrections retain their company even when the user's active company changed.
     company = companies.document_company(doc.get("company") if name else

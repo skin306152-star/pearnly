@@ -8,7 +8,7 @@
   「修改」→ 进修改页直接提交 → 原单作废（付款冲回）、新单记着改自原单且已提交。
 - 另一张已提交、入了库的单：「…」菜单「作废」开弹窗填原因确认 → 库里作废、原因是填的那句、这张单入的那 1 件冲回（账面回到建单前）。
 - 已写进账本的单（12-24，D-86，`erp_written_lib`）：点「修改」先出确认框，写着账本单号；取消就什么也不变；点「已作废，继续」才进修改页，提交后
-  原单作废、只多一张新单、原单时间线记了一条。结果不明的点「作废」同样先问，取消后单子还在。不带确认直连作废、修改、保存都被拒。
+  原单作废、只多一张新单、原单时间线记了一条。结果不明的点「作废」同样先问，取消后单子还在；电脑正在写的只说请稍后再试、不问原因。不带确认直连作废、修改、保存都被拒。
 
 新开户那家公司接了 Express：这条只看采购本身，跑的时候关掉「接 Express」（修改页提交不走写账预检），`cleanup` 还原。
 """
@@ -64,7 +64,7 @@ voiding = entry.post(dict(head, doc_no="FLOW-VOID-{tag}", is_paid=1, payment_met
                                   "unit_price": 100, "vat_rate": 7, "warehouse": {wh!r}, "location": ""}}]), request_id="flow-void-{tag}")
 held = {{key: entry.post(dict(head, doc_no="FLOW-HELD-{tag}-" + key, is_paid=0, update_stock=0,
                               lines=[{{"item_type": "service", "description": "flow held {tag}", "qty": 1, "unit": "งาน", "unit_price": 100, "vat_rate": 7}}]),
-                        request_id="flow-held-{tag}-" + key)["name"] for key in ("written", "unknown", "entering")}}
+                        request_id="flow-held-{tag}-" + key)["name"] for key in ("written", "unknown", "entering", "writing")}}
 draft = service.create_purchase(supplier_name="flow draft {tag}", doc_date=frappe.utils.nowdate(), company={co!r},
                                 lines=[{{"item_type": "service", "description": "flow draft {tag}", "qty": 1, "unit_price": 10}}])
 frappe.db.commit()
@@ -74,8 +74,8 @@ numbers = {{key: frappe.db.get_value("Purchase Document", name, "system_no") for
 print(json.dumps({{"rows": rows, "held": held, "numbers": numbers}}, default=str))
 """)
     rows = out["rows"]
-    job = written.mark(lab, manifest["site"], "Purchase Document", out["held"])["job"]
-    return {"held": out["held"], "held_nos": out["numbers"], "held_job": job, "company": co, "warehouse": wh, "product": product, "before": before, "tag": tag,
+    job = written.mark(lab, manifest["site"], "Purchase Document", out["held"])["jobs"]
+    return {"held": out["held"], "held_nos": out["numbers"], "held_jobs": job, "company": co, "warehouse": wh, "product": product, "before": before, "tag": tag,
             "paying": rows["paying"]["name"], "paying_no": rows["paying"]["system_no"], "wht": float(rows["paying"]["wht_amount"] or 0),
             "voiding": rows["voiding"]["name"], "voiding_no": rows["voiding"]["system_no"],
             "draft": rows["draft"]["name"], "draft_supplier": f"flow draft {tag}",
@@ -84,7 +84,7 @@ print(json.dumps({{"rows": rows, "held": held, "numbers": numbers}}, default=str
 
 def cleanup(lab, manifest, params):
     """这一遍开的采购单（含页面上「修改」出来的那张）：作废（成功、失败、超时都跑，`run.run_flow`），不积成这个月等着录的单。"""
-    written.clean(lab, manifest["site"], "Purchase Document", params["held"], params["held_job"])
+    written.clean(lab, manifest["site"], "Purchase Document", params["held"], params["held_jobs"])
     void_documents(lab, manifest["site"], [params["paying"], params["voiding"], *params["held"].values()])
 
 
@@ -158,6 +158,9 @@ return {{asked, words, stayed, again, moved: !!moved, msg: msg()}};"""},
 if(!await open({js_value(params['held']['unknown'])}, {js_value(params['held_nos']['unknown'])})) return {{error:'unknown purchase did not open '+window.__opened}};
 await action(__('trade.void')); const asked=await warn(); if(!asked) return {{error:'no confirm for an unknown result'}};
 await press(words.cancel); return {{asked, words, left: !!all('.modal.show')[0]}};"""},
+        {"name": "正在写的作废", "shot": True, "file": "writing-void", "js": JS + ACTION + OPEN + written.WARN + f"""
+if(!await open({js_value(params['held']['writing'])}, {js_value(params['held_nos']['writing'])})) return {{error:'the purchase being written did not open '+window.__opened}};
+await action(__('trade.void')); const said=await told(); return {{...said, words}};"""},
     ]
 
 
@@ -189,6 +192,7 @@ def judge(params, results, camera_code=None):
          "ok": all((by.get(k) or {}).get("made") is True and (by.get(k) or {}).get("posts") == 1 for k in ("补开收据", "预扣税凭证"))},
         {"case": "amend submits and leaves the amend page", "seen": amend, "ok": amend.get("moved") is True},
         *confirms(by.get("已写进的修改") or {}, by.get("结果不明的作废") or {}),
+        written.waits(by.get("正在写的作废") or {}),
     ]
 
 

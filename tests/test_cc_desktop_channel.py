@@ -637,6 +637,26 @@ class Queue(Base):
         self.ack(self.office, job["job"])
         self.assertIsNone(jobs.waiting_computer(job["job"]))
 
+    def test_a_job_whose_only_computer_went_away_can_be_taken_back_without_another_computer_asking(self):
+        """D-86：只有一台电脑、领走后关机，没有别的电脑来领单触发收回。产品认得出没人在写了、能先收回成结果不明，随后作废的那台开机也不再写。"""
+        job = self.enqueue()["job"]
+        self.lease(self.office)
+        table = lambda: fake.STATE.db.table(documents.JOB)[job]  # noqa: E731
+        quiet = devices.now() - timedelta(hours=1)
+        for expired, away, want in ((False, False, False), (False, True, False), (True, False, False), (True, True, True)):
+            with self.subTest(expired=expired, away=away):
+                table()["lease_expires_at"] = quiet if expired else devices.now() + timedelta(seconds=60)
+                fake.STATE.db.table(documents.DEVICE)[self.office.device]["last_seen_at"] = quiet if away else devices.now()
+                self.assertEqual(jobs.orphaned(table()), want)
+                if not want:
+                    jobs.recover_orphan(job)
+                    self.assertEqual(table()["status"], "leased")
+        jobs.recover_orphan(job)
+        self.assertEqual((table()["status"], table()["reason"], table()["route_device"]), ("queued", jobs.LOST, self.office.device))
+        jobs.drop(job, "voided")
+        self.assertEqual(self.lease(self.office)["jobs"], [])
+        self.assertEqual((table()["status"], table()["reason"]), ("manual", jobs.LOST))
+
     def test_a_long_job_on_a_computer_still_online_is_not_taken_back(self):
         """代录一张单暂停超过租约（人在用 Express）：写账线这期间不来报到，但这台电脑的按需请求线程还在报到（在线）——别的电脑
         领单时续租约，不收回、不计次数（ADR-021 11-02 修订）。"""

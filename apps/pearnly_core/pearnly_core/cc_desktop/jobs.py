@@ -413,6 +413,21 @@ def _recover(moment, device):
         _pin_lost(doc)
 
 
+def orphaned(row) -> bool:
+    """领走的这件租约已过、领它的电脑又不在线：没有人在写了，写没写进去不知道。:func:`_recover` 要等别的电脑来领单才收回；只有这一台
+    电脑、它又关着时没人触发，产品按这个判（D-86：不然「正在写」一直等不完）。"""
+    if row.get("status") != "leased" or not row.get("lease_expires_at") or row.get("lease_expires_at") > _now():
+        return False
+    return not (devices.peers().get(row.get("lease_device")) or route_contracts.Peer()).online
+
+
+def recover_orphan(name) -> None:
+    """收回一件 :func:`orphaned` 的（同 :func:`_recover` 收的那一下：结果不明、钉在原来那台）；加锁后已经不是了的不动。"""
+    doc = frappe.get_doc(JOB, name, for_update=True)
+    if orphaned(doc.as_dict()):
+        _pin_lost(doc)
+
+
 def _redeliver(context, moment):
     """这台电脑「领取中」的一件它又来领单：写账线单线程、做完才再领，来领就说明手上那件丢了（CC 被结束 / 重启、看门狗重启写账线、
     回执没送到）。照到期收回同样计一次（到 3 次转人工），不等租约到期，直接重发给它（新 fence、同一个编号，本机记着写没写过）；

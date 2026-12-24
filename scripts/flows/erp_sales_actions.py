@@ -8,7 +8,7 @@
 - 「Express」：新开户（公司接了 Express）打开一张排进账本的销售单点「Express」→ 出弹窗、取状态走 POST、库里写账状态不变；
   老数据（没接 Express）没有这颗按钮、不请求这个接口（同 `erp_document_express.py` 的采购版）。
 - 已写进账本的单（12-24，D-86，`erp_written_lib`）：点「作废」先出确认框，写着账本单号；取消就什么也不变；点「已作废，继续」才问原因、作废，
-  时间线记了一条。结果不明的同样先问。不带确认直连作废、保存都被拒。
+  时间线记了一条。结果不明的同样先问；电脑正在写的只说请稍后再试、不问原因。不带确认直连作废、保存都被拒。
 """
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ for _ in range(60):
         break
     time.sleep(1)
 held = {{key: entry.post(dict(head, is_paid=1, payment_method="cash", lines=[service]), request_id="flow-held-{tag}-" + key)["name"]
-        for key in ("written", "unknown", "entering")}}
+        for key in ("written", "unknown", "entering", "writing")}}
 frappe.db.commit()
 for _ in range(60):  # 同上：排进去的推送先走完，再把账本栏摆成要看的样子
     frappe.db.rollback()
@@ -89,8 +89,8 @@ rows = {{key: frappe.db.get_value("ERP Sales Document", name, ["name", "system_n
 print(json.dumps({{"rows": rows, "draft": draft.name, "held": held, "numbers": numbers}}, default=str))
 """)
     rows = out["rows"]
-    job = written.mark(lab, manifest["site"], "ERP Sales Document", out["held"])["job"]
-    return {"held": out["held"], "held_nos": out["numbers"], "held_job": job, "company": co, "warehouse": wh, "product": product, "tag": tag,
+    job = written.mark(lab, manifest["site"], "ERP Sales Document", out["held"])["jobs"]
+    return {"held": out["held"], "held_nos": out["numbers"], "held_jobs": job, "company": co, "warehouse": wh, "product": product, "tag": tag,
             "before": stock_of(lab, manifest["site"], product, wh) + 1,  # 作废后应回到「卖出前」= 现在 + 1
             "linked": bool(manifest.get("express_linked")),
             "collecting": rows["collecting"]["name"], "collecting_no": rows["collecting"]["system_no"],
@@ -102,7 +102,7 @@ print(json.dumps({{"rows": rows, "draft": draft.name, "held": held, "numbers": n
 
 def cleanup(lab, manifest, params):
     """这一遍开的销售单：作废（成功、失败、超时都跑，`run.run_flow`），不积成这个月等着录的单。"""
-    written.clean(lab, manifest["site"], "ERP Sales Document", params["held"], params["held_job"])
+    written.clean(lab, manifest["site"], "ERP Sales Document", params["held"], params["held_jobs"])
     void_documents(lab, manifest["site"], [params["collecting"], params["viewing"], params["voiding"], *params["held"].values()], "ERP Sales Document")
 
 
@@ -160,6 +160,9 @@ return {{asked, words, stayed, ...done}};"""},
 if(!await open({js_value(params['held']['unknown'])}, {js_value(params['held_nos']['unknown'])})) return {{error:'unknown sale did not open '+window.__opened}};
 await action(__('trade.void')); const asked=await warn(); if(!asked) return {{error:'no confirm for an unknown result'}};
 await press(words.cancel); return {{asked, words, left: !!all('.modal.show')[0]}};"""},
+        {"name": "正在写的作废", "shot": True, "file": "writing-void", "js": JS + ACTION + OPEN + written.WARN + f"""
+if(!await open({js_value(params['held']['writing'])}, {js_value(params['held_nos']['writing'])})) return {{error:'the sale being written did not open '+window.__opened}};
+await action(__('trade.void')); const said=await told(); return {{...said, words}};"""},
     ]
 
 
@@ -186,6 +189,7 @@ def judge(params, results, camera_code=None):
          "ok": bool(words) and second.get("body") == words["unknown"]
          and set(second.get("buttons") or []) == {words["checked"], words["cancel"]} and unknown.get("left") is False},
     ]
+    checks.append(written.waits(by.get("正在写的作废") or {}))
     if params["linked"]:
         checks += [{"case": "the Express dialog opens and asks by POST", "seen": express,
                     "ok": bool(express.get("button")) and bool(express.get("dialog")) and bool(calls) and all(m == "POST" for m in calls)}]

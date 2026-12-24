@@ -226,7 +226,7 @@
 					state.attachments[0]?.file_url))) return;
 				// 填的这会儿原单可能刚写进账本：提交前再问一次（点「修订」时确认过、没变的不再问）
 				const ledger_voided = amended_from ? await p.ledger_confirm("Purchase Document", amended_from,
-					{confirmed: u.ledger_voided?.[amended_from], amending: true}) : "";
+					{confirmed: u.ledger_voided?.[amended_from]}) : "";
 				if (ledger_voided === null) return;
 				const result = intake ? await p.call("pearnly_erp_portal.integrations.api.api_submit_line_intake", {name: intake, payload: values}, "POST")
 					: await u.call("api_post_purchase", {payload: values, request_id: state.request_id,
@@ -291,7 +291,7 @@
 			// 付清之后不再给付款入口（用户 2026-09-23：「已付不可更改」）。
 			if (doc.payment_status !== "paid") page.set_primary_action(__("Payment"), () => u.payment(doc, reload));
 			page.add_menu_item(__("Amend"), async () => {
-				const confirmed = await p.ledger_confirm("Purchase Document", doc.name, {amending: true});
+				const confirmed = await p.ledger_confirm("Purchase Document", doc.name);
 				if (confirmed === null || !still_current()) return;
 				u.ledger_voided = {[doc.name]: confirmed};  // 修订页提交时带上；直接打开修订页的提交时再问
 				await go("amend", doc.name);

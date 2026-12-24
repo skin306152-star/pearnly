@@ -413,7 +413,7 @@ class VoidAndPrint(Base):
         frappe.db.get_value = get_value
         frappe.db.sql = lambda query, values, as_dict=False: [  # 这张单的写账件（`express.written`）
             Row(name=job, reason="", **STATE["jobs"][job]) for job in (get_value(values[0], values[1], "ledger_job"),) if job in STATE["jobs"]]
-        _module("pearnly_core.cc_desktop.jobs", JOB="Pearnly CC Job", unknown=lambda job: job.get("unknown", False))
+        _module("pearnly_core.cc_desktop.jobs", JOB="Pearnly CC Job", unknown=lambda job: job.get("unknown", False), orphaned=lambda job: False)
 
     def opened(self, action, direction):
         name = run.start(SESSION, "documents")["run"]

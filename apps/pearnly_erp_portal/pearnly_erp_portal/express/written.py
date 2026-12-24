@@ -6,7 +6,8 @@
 写账件与核的结果：只对这张单此刻的样子有效，状态一变就要重新确认；作废后单据不能再作废，用过即止。
 
 判据用单据的状态词那一套（`contracts.ledger_word`），另看两样单据上看不出来的：排着但可能已写进的（`jobs.unknown`，单据显示「录入中」），
-和电脑此刻正在写 / MR.ERP 正在导入的。后者修订要等它写完（新单会和它一起写进去）；作废照旧，写成后单据记「作废后已写进」。
+和电脑此刻正在写 / MR.ERP 正在导入的。后者作废、修订都先拒，等它写完再试（用户 12-24：作废与修订一致）；领走后租约过了、那台电脑又不在线的，
+没有人在写了，算结果不明（`jobs.orphaned`），不让人一直等。
 还没写进去的、没接账本的不拦。入口都走这里：`purchasing.entry`、`purchasing.service`、`sales.entry`；直接改单据的由 `ledger_guard.void_checked` 兜底。
 """
 import hashlib
@@ -27,16 +28,16 @@ CHECK_SECONDS = 15  # 最多等电脑几秒：等不到按人说的放行，不�
 
 def _jobs(doctype, name, lock=False) -> list:
     """这张单的写账件（采购 / 销售没有原生作废那一件）。``lock``：加锁读，别人刚收回 / 刚领走的也看得到。"""
-    return frappe.db.sql(f"""SELECT name, status, reason FROM `tab{jobs.JOB}` WHERE source_doctype = %s AND source_name = %s
+    return frappe.db.sql(f"""SELECT name, status, reason, lease_device, lease_expires_at FROM `tab{jobs.JOB}` WHERE source_doctype = %s AND source_name = %s
         ORDER BY creation{' FOR UPDATE' if lock else ''}""", (doctype, name), as_dict=True)
 
 
-def _kind(row, found) -> str:
+def _kind(row, found, orphans) -> str:
     state, reason = row.get("ledger_state"), row.get("ledger_reason")
     word = contracts.ledger_word(state, reason)
     if word == contracts.SUCCEEDED or state == contracts.MISMATCH or (state == contracts.HELD and reason == contracts.MOVED_DURING_WRITE):
         return WRITTEN
-    if word == contracts.RESULT_UNKNOWN or any(jobs.unknown(job) for job in found):
+    if word == contracts.RESULT_UNKNOWN or orphans or any(jobs.unknown(job) for job in found):
         return UNKNOWN
     if any(job.status == "leased" for job in found) or (state == contracts.QUEUED and reason == mrerp_contracts.IMPORTING):
         return WRITING
@@ -44,12 +45,14 @@ def _kind(row, found) -> str:
 
 
 def hold(doctype, name, lock=False) -> dict | None:
-    """这张单作废 / 修订前要不要确认：不要回 ``None``；要就回 ``{kind, ledger, docnum, book, message, facts}``（正在写的没有 ``facts``）。"""
+    """这张单作废 / 修订前要不要确认：不要回 ``None``；要就回 ``{kind, ledger, docnum, book, message, facts, orphans}``（正在写的没有 ``facts``；
+    ``orphans``：没人在写、还记着被领走的写账件）。"""
     row = frappe.db.get_value(doctype, name, list(FIELDS), as_dict=True, for_update=lock)
     if not row or not row.ledger_state:
         return None
     found = _jobs(doctype, name, lock)
-    kind = _kind(row, found)
+    orphans = [job.name for job in found if jobs.orphaned(job)]
+    kind = _kind(row, found, orphans)
     if not kind:
         return None
     ledger = "MR.ERP" if row.ledger_target == mrerp_contracts.LEDGER_MRERP else "Express"
@@ -59,10 +62,10 @@ def hold(doctype, name, lock=False) -> dict | None:
     elif kind == UNKNOWN:
         message = _("mrerp.reason.resultUnknown" if ledger == "MR.ERP" else "express.reason.resultUnknown")
     else:
-        return {"kind": kind, "ledger": ledger, "docnum": "", "book": "", "message": _("Please try again later"), "facts": ""}
+        return {"kind": kind, "ledger": ledger, "docnum": "", "book": "", "message": _("Please try again later"), "facts": "", "orphans": []}
     # 只取会变的事实；写账件的状态变了（例如原来那台电脑核过、写成了）也要重新确认
     facts = [doctype, name, kind, docnum, *(f"{job.name}:{job.status}:{job.reason or ''}" for job in found)]
-    return {"kind": kind, "ledger": ledger, "docnum": docnum, "book": row.ledger_book or "", "message": message, "facts": "|".join(facts)}
+    return {"kind": kind, "ledger": ledger, "docnum": docnum, "book": row.ledger_book or "", "message": message, "facts": "|".join(facts), "orphans": orphans}
 
 
 def _sign(facts, result) -> str:
@@ -107,18 +110,16 @@ def check(doctype, name) -> str:
     return _sign(held["facts"], state)  # 核的这会儿单据变了的，码对不上，作废时照样拒
 
 
-def require(doc, confirm=None, *, amending=False) -> None:
-    """作废（``amending``：修订）``doc`` 前核一次，调用方已锁着它。要确认而没带对确认码的拒；带对了记一条时间线。"""
+def require(doc, confirm=None) -> None:
+    """作废 / 修订 ``doc`` 前核一次，调用方已锁着它。电脑正在写的拒；要确认而没带对确认码的拒；带对了记一条时间线。"""
     held = hold(doc.doctype, doc.name, lock=True)
-    if held and held["kind"] == WRITING:
-        if amending:
-            frappe.throw(held["message"])
-        held = None
     if held:
-        result = _result(held, confirm)
+        result = _result(held, confirm) if held["facts"] else ""  # 正在写的没有确认码可带，一律拒
         if not result:
             frappe.throw(held["message"])
         word = "express.written.confirmedChecked" if held["kind"] == UNKNOWN else \
             "express.written.foundVoided" if result == ledger_tickets.GONE else "express.written.confirmedVoid"
         doc.add_comment("Comment", _(word).format(held["ledger"], held["docnum"]).strip())
+        for name in held["orphans"]:  # 先收回成结果不明：领着不放的话，作废撤不到它，那台电脑开机后又接着写
+            jobs.recover_orphan(name)
     doc.flags.ledger_void_checked = True

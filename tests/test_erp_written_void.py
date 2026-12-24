@@ -1,7 +1,8 @@
-"""已写进账本、或结果不明的采购 / 销售单：作废与修订先拒，带着确认码才放行（用户 12-24；`express.written`）。
+"""已写进账本、或结果不明的采购 / 销售单：作废与修订先拒，带着确认码才放行；电脑正在写的一律稍后再试（用户 12-24；`express.written`）。
 
     python3 tests/test_erp_written_void.py
 """
+from datetime import timedelta
 import pathlib
 import re
 import sys
@@ -20,6 +21,7 @@ sys.modules.update({"frappe.utils": types.ModuleType("frappe.utils"), "frappe.ut
 
 from pearnly_core import ledger_tickets  # noqa: E402
 from pearnly_core.cc_desktop import jobs  # noqa: E402
+from pearnly_core.cc_desktop.wire import route_contracts  # noqa: E402
 from pearnly_erp_portal.express import contracts, ledger_guard, written  # noqa: E402
 from pearnly_erp_portal.mrerp import contracts as mrerp  # noqa: E402
 
@@ -80,12 +82,11 @@ class Hold(Case):
                     doc = self.doc(doctype, job, **ledger)
                     held = written.hold(doctype, "D-1")
                     self.assertEqual((held["kind"], held["ledger"]), (kind, "MR.ERP" if ledger.get("ledger_target") else "Express"))
-                    for amending in (False, True):
-                        self.assertEqual(self.refused(doc, amending=amending), held["message"])
-                        for wrong in ("", "1", True, 1, held["docnum"] or "x", "unknown:x", "present:" + written.confirm(doctype, "D-1")[8:],
-                                      "gone:" + written.confirm(doctype, "D-1")[8:], "unknown:น"):
-                            self.refused(doc, wrong, amending=amending)
-                    written.require(doc, written.confirm(doctype, "D-1"), amending=True)
+                    self.assertEqual(self.refused(doc), held["message"])
+                    for wrong in ("", "1", True, 1, held["docnum"] or "x", "unknown:x", "present:" + written.confirm(doctype, "D-1")[8:],
+                                  "gone:" + written.confirm(doctype, "D-1")[8:], "unknown:น"):
+                        self.refused(doc, wrong)
+                    written.require(doc, written.confirm(doctype, "D-1"))
                     self.assertTrue(doc.flags.ledger_void_checked)
                     self.assertEqual(len(self.comments), 1)
 
@@ -95,8 +96,7 @@ class Hold(Case):
                 with self.subTest(doctype=doctype, ledger=ledger):
                     doc = self.doc(doctype, job, **ledger)
                     self.assertIsNone(written.hold(doctype, "D-1"))
-                    for amending in (False, True):
-                        written.require(doc, amending=amending)
+                    written.require(doc)
                     self.assertEqual(self.comments, [])
 
     def test_a_confirmation_belongs_to_one_document_as_it_is_now(self):
@@ -110,14 +110,30 @@ class Hold(Case):
         checked = written.confirm(PURCHASE, "D-1")  # 确认之后原来那台电脑核过、写成了：要按已写进重新确认
         self.refused(self.doc(ledger_state="written", ledger_docnum="RR1", job=("success", "")), checked)
 
-    def test_while_it_is_being_written_an_amendment_waits_and_a_void_goes_on_as_before(self):
-        for ledger, job in ((dict(ledger_state="queued"), ("leased", "")),
-                            (dict(ledger_state="queued", ledger_reason=mrerp.IMPORTING, ledger_target="mrerp"), None)):
-            doc = self.doc(job=job, **ledger)
-            self.assertEqual((written.ask(PURCHASE, "D-1")["kind"], written.confirm(PURCHASE, "D-1")), ("writing", ""))
-            self.assertEqual(self.refused(doc, amending=True), WAIT)
-            self.assertEqual(self.refused(doc, "", amending=True), WAIT)
-            written.require(doc)  # 写成后单据记「作废后已写进」（`push.job_changed`）
+    def test_while_it_is_being_written_both_a_void_and_an_amendment_wait(self):
+        """用户 12-24：作废与修订一致，都稍后再试（作废与修订同走 `require`）。"""
+        for doctype in (PURCHASE, SALES):
+            for ledger, job in ((dict(ledger_state="queued"), ("leased", "")),
+                                (dict(ledger_state="queued", ledger_reason=mrerp.IMPORTING, ledger_target="mrerp"), None)):
+                doc = self.doc(doctype, job, **ledger)
+                self.assertEqual((written.ask(doctype, "D-1")["kind"], written.confirm(doctype, "D-1")), ("writing", ""))
+                for said in (None, "", "unknown:x", "gone:x"):
+                    self.assertEqual(self.refused(doc, said), WAIT)
+
+    def test_a_write_whose_computer_went_away_is_an_unknown_result_not_an_endless_wait(self):
+        past, ahead = jobs._now() - timedelta(minutes=5), jobs._now() + timedelta(minutes=1)
+        for online, expires, kind in ((False, past, "unknown"), (True, past, "writing"), (False, ahead, "writing")):
+            with self.subTest(online=online, kind=kind):
+                doc = self.doc(job=("leased", ""), ledger_state="queued")
+                fake.STATE.db.table(jobs.JOB)["J1"].update(lease_device="PC-1", lease_expires_at=expires)
+                peers = {"PC-1": route_contracts.Peer(online=online)}
+                with mock.patch.object(jobs.devices, "peers", lambda: peers), mock.patch.object(jobs, "recover_orphan") as back:
+                    self.assertEqual(written.hold(PURCHASE, "D-1")["kind"], kind)
+                    self.assertEqual(self.refused(doc), UNKNOWN if kind == "unknown" else WAIT)
+                    back.assert_not_called()
+                    if kind == "unknown":
+                        written.require(doc, written.confirm(PURCHASE, "D-1"))
+                        back.assert_called_once_with("J1")  # 先收回：那台电脑开机后不再接着写作废了的这张
 
     def test_the_words_say_what_to_do(self):
         frappe._, real = (lambda text: {FIRST: "{0}|{1}", "express.written.confirmedVoid": "said {0} {1}", "express.written.foundVoided": "found {0} {1}"}.get(text, text)), frappe._
@@ -155,7 +171,7 @@ class Check(Case):
         for state, word in (("gone", "express.written.foundVoided"), ("unknown", "express.written.confirmedVoid")):
             doc, asked, code = self.checked(state)
             self.assertEqual(asked, [("B1", [{"doc_id": "D-1", "docnum": "RR1", "direction": "purchase"}], written.CHECK_SECONDS)])
-            written.require(doc, code, amending=True)
+            written.require(doc, code)
             self.assertEqual(self.comments, [("Comment", word)])
 
     def test_mrerp_an_unknown_number_or_book_is_not_looked_up_and_does_not_stop_the_person(self):
@@ -176,7 +192,7 @@ class AmendWhileItMayBeWritten(Case):
         """12-24 实验栈：原单没回执、又排着（单据显示「录入中」），网页与 CC 修订都写出两张。CC 的那一格在 test_erp_pending_guide。"""
         doc = self.doc(ledger_state="queued", job=("queued", jobs.LOST))
         self.assertEqual(contracts.ledger_word("queued"), contracts.ENTERING)
-        self.assertEqual(self.refused(doc, amending=True), UNKNOWN)
+        self.assertEqual(self.refused(doc), UNKNOWN)
         self.assertEqual(self.refused(doc), UNKNOWN)
 
 
