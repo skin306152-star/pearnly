@@ -2104,7 +2104,7 @@ covers = [
 
 [[flow]]
 id = "cowork.intake.review"
-title = "Cowork 录入复核：对方与税费两节的分栏、改分店号保存落库（11-01 表单排版整改）"
+title = "Cowork 录入复核：对方与税费两节的分栏、明细单位、改分店号与单位保存落库（11-01 表单排版整改、12-24 单位）"
 module = "scripts/flows/cowork_intake_review.py"
 product = "cowork"
 start = "/desk/pearnly-intake/new/{record}"
