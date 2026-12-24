@@ -152,6 +152,13 @@ assert.equal(optionText({ code: "CUS-230895", ref: "ท001", name: "บริษ
 assert.equal(optionText({ code: "CUS-230896", ref: "", name: "บริษัท ข" }, "party"), "บริษัท ข");
 assert.equal(optionText({ code: "@any", ref: "", name: "散客" }, "party"), "散客");
 assert.equal(optionText({ code: "@any", name: "散客" }, "party"), "散客");
+// 同名的两项：Cowork 补 Express 编码照旧；ERP 交记录号（ref 空）不补记录号，补序号（D-110 审查：两个都叫 Main 的仓）
+{
+  const labels = (options: any[], kind: string) =>
+    askQuestionsOf({ questions: [{ key: "k", kind, title: "T", options }], decided: [] } as any)[0]!.options.map((o) => o.label);
+  assert.deepEqual(labels([{ code: "WH-00001", ref: "", name: "Main" }, { code: "WH-00002", ref: "", name: "Main" }], "location"), ["Main", "Main (2)"]);
+  assert.deepEqual(labels([{ code: "01", name: "Main" }, { code: "02", name: "Main" }], "location"), ["Main", "Main · 02"]);
+}
 // 只有编码的选项与已定项不露内部码（12-03 窗口 9：物料调整卡「新建」显示成 __new__、销售卡「只记账」显示成 @record）
 assert.equal(optionText({ code: "__new__" }), op.option.new);
 assert.equal(optionText({ code: "__new__" }, "item"), op.option.newItem);

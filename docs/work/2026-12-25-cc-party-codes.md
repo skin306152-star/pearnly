@@ -44,4 +44,7 @@ Cowork 同一道题显示「ท001 · 名称」，正常。
 - 单测：`tests/test_cc_guide_documents.py` 新加 `PartyLabels`（Cowork 编码照旧、ERP 写 ref、散客与没编码的只写名称），121 条过；`tests/test_cc_guide_card.py` 前端 `optionText`、`optionLabel` 同样几条，过；`tests/test_cc_operator.py`、`tests/test_cowork_guide_documents.py` 过；前端类型检查过。
 - 实验栈（本机 `pearnly-kb-lab`，挂本分支 555f2db63）探测：新建一个带 Express 编码 ท110 的客户、一个没编码的，调 ERP 客户搜索再经共用层出字——散客「Walk-in customer」，有编码的「ท110 · 名称」，没编码的只写名称，不出 CUS-；事务回滚。
 - 流程（实验栈挂 555f2db63）：erp.cc.guide.sales、erp.cc.guide.purchase、cowork.cc.guide.sales、cowork.cc.guide.purchase、erp.cc.operator.intake.sales、erp.cc.operator.intake.new-item、cowork.cc.guide.item-warehouse、cowork.cc.guide.wait-parties、erp.undecided、cc.operator.unknown-asks，电脑与手机 18/18 过（Cowork 显示不变）。没有专门造「没读到客户的税票」这一张走页面，页面上的字由前端单测与上面的探测覆盖。
+- 代码审查（medium）两条，都修了：① ERP 客户搜索去掉记录号后同名两条分不出 → 按 LINE 选客户同一份同名区分（`masters.labels.party_labels`）补税号、分店号，不补记录号；
+  连税号、分店都没有的完全同名两条只能同名显示（主档本身分不出）。② 前端同名去重原来补 code（会把 WH- / CUS- 补回来）→ 改补给人看的编号，没有就补序号「(2)」；Cowork 补 Express 编码照旧（断言守住）。
+  这两处改动没再上实验栈：同名区分是纯函数，按客户行的字段验过；前端由单测覆盖。
 - 真机：留白天真机线（ERP CC 引导销售，正式税票没读到客户，看固定选项与「其他」搜索结果）。
