@@ -41,7 +41,7 @@ const card = {
 PURE = r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
-import { answersFrom, askQuestionsOf, decidedText, filesHanded, guideAnswersOf, guideCardOf, nothingAsked, optionText, preselectOf } from "@/components/tool-uis/guide-card";
+import { answersFrom, askQuestionsOf, decidedText, filesHanded, guideAnswersOf, guideCardOf, askedTooMany, nothingAsked, optionText, preselectOf } from "@/components/tool-uis/guide-card";
 import { resultFrom } from "@/components/tool-uis/ask-shared";
 import { co, guide, op } from "@/i18n";
 """ + CARD + r"""
@@ -193,6 +193,9 @@ assert.equal(preselectOf({ ...card.questions[0], preselected: "bitcoin" }), "");
 // 服务端没出卡（nothing_to_ask）：对话里不画卡（不写「已答 0 项」）；答过 / 读不出的照旧
 assert.equal(nothingAsked('{"status": "nothing_to_ask", "writable": []}'), true);
 assert.equal(nothingAsked({ text: '{"status": "nothing_to_ask"}' }), true);
+// 一次给的单太多（too_many）：没出卡，同样不画
+assert.equal(askedTooMany('{"status": "too_many", "count": 250, "max": 200}'), true);
+assert.equal(askedTooMany('{"status": "answered", "answered": 2}'), false);
 assert.equal(nothingAsked('{"status": "answered", "answered": 1}'), false);
 assert.equal(nothingAsked(undefined), false);
 // 结果还没到全（补拉时先给空正文）：当作还没有，不解析也不当错误上报（11-16 实验栈手机格偶发 Unexpected end of JSON input）
@@ -349,6 +352,7 @@ class GuideCardTests(unittest.TestCase):
         """12-05：打字开的卡（pearnly_guide）遇到「没有账套」带「连接」，同引导运行的卡（服务端 documents.card_for 同一处定 act /
         act_reasons）：要问的卡在已定项下面一行行画；不用问（nothing_to_ask）只在有要连接的组时画一张「账套」小卡，其余照旧不画。"""
         source = read("components/tool-uis/guide-card.tsx")
+        self.assertIn('if (filesHanded(props.args) || askedTooMany(props.result)) return null;', source)
         self.assertIn('if (result?.status === "nothing_to_ask") return result.act_reasons?.length ? <GuideConnectCard reasons={result.act_reasons} /> : null;', source)
         self.assertIn("<ConnectReasons reasons={live.act_reasons} busy={!!busy} />", source)   # 卡上此刻的题（点源题重判后换上的整张）
         self.assertIn('<CardFrame title={co.accountSets} slot="cc-guide-card" attrs={{ "data-phase": "connect" }}>', source)   # 沿用已有词条

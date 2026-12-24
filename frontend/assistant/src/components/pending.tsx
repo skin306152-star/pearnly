@@ -88,6 +88,8 @@ export function accountSetChoosable(item: PendingItem): boolean {
 /** ERP 要人选的单（服务端带 guide 业务与 doc_id）：点了在这家公司这个月的对话开单据引导、原处出题（12-05、12-22）。 */
 export const guidable = (item: PendingItem) => !!item.guide && !!item.doc_id;
 
+/** 一次引导最多交几张（多了服务端开卡前要逐张核完，一个请求做不完；其余办完再点）。 */
+const GUIDE_DOCS = 200;
 /** 提问卡一次判几张（服务端 write_precheck/api.BATCH_MAX）：答完这一批、列表重取，其余的接着出下一张卡。 */
 const ASK_DOCS = 200;
 
@@ -594,8 +596,8 @@ const ChatPendingBox: FC<{ company: string; month: string }> = ({ company, month
   const guide = (item: PendingItem) => {
     if (guiding || !item.guide) return;
     const business = item.guide;
-    // 点的那张排最前；张数不限，服务端一张卡办 200 张、其余接着开下一张
-    const docs = [item, ...items.filter((row) => row !== item && guidable(row) && row.guide === business)].map((row) => row.doc_id ?? "");
+    // 点的那张排最前；一次最多 GUIDE_DOCS 张，其余办完再点
+    const docs = [item, ...items.filter((row) => row !== item && guidable(row) && row.guide === business)].map((row) => row.doc_id ?? "").slice(0, GUIDE_DOCS);
     setGuiding(true);
     setFailure("");
     // 还没存的新对话先建会话（同点菜单上的业务，带上选好的公司、月份）

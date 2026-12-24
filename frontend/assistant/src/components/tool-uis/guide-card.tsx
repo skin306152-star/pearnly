@@ -127,6 +127,9 @@ function answeredCount(result: unknown): ({ status: string; answered: number } &
  *  （GuideConnectCard，同引导运行的卡，12-05）。 */
 export const nothingAsked = (result: unknown) => answeredCount(result)?.status === "nothing_to_ask";
 
+/** 一次给的单太多、服务端叫 CC 分批再来（``too_many``，M9）：这次没出卡，不画。 */
+export const askedTooMany = (result: unknown) => answeredCount(result)?.status === "too_many";
+
 /** 不用问、但有要人去连接账套的：卡头「账套」，下面一组一行（原因 · 张数 ·「连接」）。 */
 export const GuideConnectCard: FC<{ reasons: readonly DocReason[] }> = ({ reasons }) => (
   <CardFrame title={co.accountSets} slot="cc-guide-card" attrs={{ "data-phase": "connect" }}>
@@ -463,7 +466,7 @@ export const GuideCard: ToolCallMessagePartComponent = (props) => {
     getSessionController(sessionId).respondToApproval(part.approval.id, true, undefined, answers);
   };
   const result = answeredCount(props.result);
-  if (filesHanded(props.args)) return null;
+  if (filesHanded(props.args) || askedTooMany(props.result)) return null;
   if (result?.status === "nothing_to_ask") return result.act_reasons?.length ? <GuideConnectCard reasons={result.act_reasons} /> : null;
   return (
     <GuideCardBody
