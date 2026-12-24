@@ -171,7 +171,7 @@ def _tag(doc, chosen, index):
     return _(TAGS[line_rules.tag(row, doc.direction)]) if row else ""
 
 
-def _items(doc, result, totals, shown):
+def _items(doc, result, totals, shown, written=()):
     from pearnly_erp_portal.integrations import line_items
 
     chosen = line_items.choices_of(doc)
@@ -188,6 +188,8 @@ def _items(doc, result, totals, shown):
         tag = _tag(doc, chosen, index)
         if tag:
             detail += f" · {tag}"
+        if index < len(written) and written[index]:
+            detail += f" · {written[index]}"  # 对到的物料、科目（会怎么写，说不准的空着）
         rows.append({"type": "box", "layout": "horizontal", "margin": "md", "contents": [
             {"type": "text", "text": f"{index + 1}. {row.get('description') or '-'}", "size": "xxs",
              "color": "#1B1B2B", "flex": 5, "wrap": True},
@@ -220,12 +222,13 @@ def _amounts(doc, totals):
     return before, discount or None, vat, wht, grand
 
 
-def preview(doc, result, totals, stop="") -> dict:
+def preview(doc, result, totals, stop="", effect=None) -> dict:
     """一张 Flex 气泡：旧卡片的字段顺序 + LINE 里的选择 + 全部明细，底部「保存」「编辑」「取消」。``stop``：写不进 Express、
-    又不是要人选的（例如账套里没有合格的存货科目组，11-19）那句原因：写在卡底、不放「保存」，留「编辑」「取消」。"""
+    又不是要人选的（例如账套里没有合格的存货科目组，11-19）那句原因：写在卡底、不放「保存」，留「编辑」「取消」。
+    ``effect``：会怎么写进 Express（`express_rules.push.effect`，12-24）：付款方式、税额照它写，另列对方编号、科目等。"""
     shown = len(result.get("lines") or [])
     while True:
-        card = _card(doc, result, totals, shown, stop)
+        card = _card(doc, result, totals, shown, stop, effect)
         if shown == 0 or len(json.dumps(card, ensure_ascii=False).encode()) <= MAX_BYTES:
             return card
         shown -= 1
@@ -239,14 +242,20 @@ def _department(doc, result) -> str:
     return document_department.label(intake.department_of(doc, result)) if doc.company else ""
 
 
-def _card(doc, result, totals, shown, stop="") -> dict:
+def _card(doc, result, totals, shown, stop="", effect=None) -> dict:
+    from pearnly_core.express_rules.push import effect as effect_rules
     from pearnly_erp_portal.integrations import line_items
+
+    written = effect_rules.rows(effect, doc.direction, _, [row.get("description") for row in result.get("lines") or ()])
+    said = {row["key"]: row for row in written.get("head") or ()}
 
     accent, head = COLORS[doc.direction], _(line_flow.DIRECTION_LABELS[doc.direction])
     warehouse = _warehouse(line_items.choices_of(doc))
     department = _department(doc, result)
     seller, buyer = _parties(doc, result)
     before, discount, vat, wht, grand = _amounts(doc, totals)
+    if "vat_expensed" in said:
+        before, vat = grand, Decimal(0)  # 税额并进成本：写要记的数
     kind = result.get("doc_kind")
     # 识别拿不准的行（共用 `tax_documents.unsure`）：LINE 里选过的对方不算（人已经定了）
     flagged = unsure.card_rows(result.get(unsure.KEY), "seller" if doc.direction == "purchase" else "buyer")
@@ -272,7 +281,7 @@ def _card(doc, result, totals, shown, stop="") -> dict:
                      seller if doc.direction == "purchase" else buyer, flagged),
         _kv(_("Notes"), result.get("notes")),
         _separator(),
-        _items(doc, result, totals, shown),
+        _items(doc, result, totals, shown, written.get("lines") or ()),
         # 金额与付款放到明细下面（用户 2026-09-26）。
         _separator(),
         _kv(_("Subtotal"), _money(before) if before is not None else "-", unsure_row="subtotal" in flagged),
@@ -281,7 +290,9 @@ def _card(doc, result, totals, shown, stop="") -> dict:
         _kv(_("WHT amount"), _money(wht) if wht else "-"),
         _kv(_("Document total"), _money(grand), accent=accent, unsure_row="total" in flagged),
         _kv(_("Currency"), result.get("currency") or "THB"),
-        _kv(_("Payment method"), _payment(doc)),
+        _kv(_("Payment method"), said["payment"]["value"] if "payment" in said else _payment(doc)),
+        # 部门上面已有一行，付款方式就是上一行
+        *(_kv(row["label"], row["value"]) for key, row in said.items() if key not in ("payment", "department")),
         *([_separator(), _stop_row(stop)] if stop else []),
     ]
     title = f"{_('Review document')} · {head}"

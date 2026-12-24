@@ -100,6 +100,8 @@
 	// 仓库（11-08）：推往多仓 Express 账套（在用的仓 ≥ 2，CC 桌面版 1.12.18 起报）的票每行可选进哪个仓；空＝记住的 / 默认仓 / 主仓。
 	// 单位（12-24 D-99）：票面写的原文，写账按它换算库存数量，读错了在这里改；空＝票面没写。
 	const ITEM_COLUMNS = ["name", "qty", "unit", "price", "subtotal", "posting_kind", "location"];
+	// 复核页上「会怎么写进 Express」单独一格的那几项（键同服务端 `express_rules.push.effect.rows`）
+	const EFFECT_FIELDS = ["payment", "party", "account", "vat_expensed", "service_vat", "department"];
 	const OPTIONAL_COLUMNS = new Set(["unit", "posting_kind", "location"]);  // 选回空＝不声明，从记录里去掉这一键
 	// 过账类型是 `service` / `stock`（DocType 的 Select）：下拉的选项文案按术语表来。
 	const KIND_OPTIONS = [{value: "", label: ""}, {value: "service", label: __("Service")},
@@ -390,6 +392,10 @@
 			// 一起记上（各记在自己票上，不进记住的选择）；只有一个档、或没推往 Express 时不摆。不是票面字段，不进复核存的内容
 			{fieldtype: "Select", fieldname: "party_code", label: __("cowork.choice.supplier"), hidden: 1,
 				onchange: () => void choose_party()},
+			// 会怎么写进 Express（只看，12-24）：没有要选的题时服务端按真正要写的那份给，见 `paint_effect`；左右各一半
+			{fieldtype: "Section Break", fieldname: "effect_section", label: __("Express"), hidden: 1},
+			...EFFECT_FIELDS.flatMap((key, index) => [...(index === EFFECT_FIELDS.length / 2 ? [{fieldtype: "Column Break"}] : []),
+				{fieldtype: "Data", fieldname: `effect_${key}`, read_only: 1, hidden: 1}]),
 			// 另一方（本方）：推送核对本方税号要用，ERP 页面上没有这一段，放在对方下面。
 			{fieldtype: "Section Break"},
 			{fieldtype: "Data", fieldname: "other_name", label: t("intake.field.buyer")},
@@ -564,6 +570,9 @@
 				{fieldtype: "Select", fieldname: "location", label: __("Warehouse"),
 					options: [{value: "", label: ""}, ...warehouse_options], hidden: warehouse_options.length ? 0 : 1,
 					read_only: !reviewable},
+				// 这一行会写成哪件物料、哪个科目（只看，见 `paint_effect`）
+				{fieldtype: "Section Break"},
+				{fieldtype: "Data", fieldname: "effect", label: __("Express"), read_only: 1, hidden: 1},
 				// 删除单独一行（同 ERP 采购单物料行），不占右栏
 				{fieldtype: "Section Break"},
 				{fieldtype: "Button", fieldname: "remove", label: __("Delete"), hidden: !reviewable, click: () => {
@@ -777,8 +786,32 @@
 
 		// 复核表单「客户编号 / 供应商编号」一格（`push.application.service.party_field`）：这张票此刻的候选与答案
 		let party_view = null, painting_party = false, connection_rows = null;
+		/** 会怎么写进 Express：付款方式、对方编号、科目等各一格只读，对到的物料与各行科目写在明细那一行里。这页的字段说明收在问号里，
+		 *  要点才看得见，所以不用说明。改了票面还没存的先收起来（写法要按存下的重算），存了重新取。 */
+		let effect_shown = false;
+		const paint_effect = effect => {
+			const rows = new Map((effect?.head || []).map(row => [row.key, row]));
+			// 人在上面选过、和要写的相同：不重复一遍（选的是「转账」这类账套自己的付款方式时仍写）
+			const chosen = {cash: __("Cash"), credit: __("Credit")}[form.get_value("posting_payment_manual")];
+			if (chosen && rows.get("payment")?.value === chosen) rows.delete("payment");
+			form.set_df_property("effect_section", "hidden", rows.size ? 0 : 1);
+			for (const key of EFFECT_FIELDS) {
+				form.set_df_property(`effect_${key}`, "label", rows.get(key)?.label || "");
+				form.set_df_property(`effect_${key}`, "hidden", rows.has(key) ? 0 : 1);
+				form.set_value(`effect_${key}`, rows.get(key)?.value || "");
+			}
+			const kept = lines.filter(line => !line.removed);
+			const aligned = effect?.lines && effect.names.length === kept.length;
+			kept.forEach((line, index) => {
+				const text = aligned && String(line.form.get_value("name") || "").trim() === effect.names[index] ? effect.lines[index] : "";
+				line.form.set_df_property("effect", "hidden", text ? 0 : 1);
+				line.form.set_value("effect", text);
+			});
+			effect_shown = Boolean(effect);
+		};
 		const load_party = async record => {
 			party_view = null;
+			if (effect_shown) paint_effect(null);
 			form.set_df_property("party_code", "hidden", 1);
 			connection_rows ||= p.call(CONNECTIONS + "records", {limit: 100}).then(rows => rows || [])
 				.catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "intake-upload"); return []; });
@@ -788,7 +821,9 @@
 				account_set_key: target.args.account_set_key, posting_kind: record.posting_kind || undefined,
 				options: "none"})
 				.catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "intake-upload"); return null; });
-			if (current?.name !== record.name || !view?.party) return;
+			if (current?.name !== record.name) return;
+			if (view?.effect && !dirty() && !["success", "pending"].includes(record.last_push_status)) paint_effect(view.effect);
+			if (!view?.party) return;
 			party_view = {...view.party, target};
 			const sales = String(view.party.subject || view.party.record_subject || "").startsWith("sales|");
 			form.set_df_property("party_code", "label", __(`cowork.choice.${sales ? "customer" : "supplier"}`));
@@ -880,8 +915,10 @@
 
 		/** 「保存」只在这张票有没存的改动时出现（用户 2026-09-26）。回填是异步的：等值都落进控件再比。 */
 		const sync_save = () => void settled.then(() => {
-			if (current && dirty()) page.set_secondary_action(__("Save"), () => void save_review());
-			else page.clear_secondary_action();
+			if (current && dirty()) {
+				page.set_secondary_action(__("Save"), () => void save_review());
+				if (effect_shown) paint_effect(null);
+			} else page.clear_secondary_action();
 		});
 		// 字段改动（输入、下拉选中、明细行）都冒泡到页面：每次改完重算一次。
 		$(page.body).on("input change awesomplete-selectcomplete", ".frappe-control", () => setTimeout(sync_save));

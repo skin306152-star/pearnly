@@ -108,12 +108,12 @@ def _ready(name):
     return doc if doc.status == intake.READY and doc.sent_by == frappe.session.user else None
 
 
-def _card(doc, stop="", result=None):
+def _card(doc, stop="", result=None, effect=None):
     if result is None:
         doc.reload()
         result = json.loads(doc.result or "{}")
     totals = intake.totals(doc, result)
-    return line_cards.preview(doc, result, totals, stop) if stop else line_cards.preview(doc, result, totals)
+    return line_cards.preview(doc, result, totals, **({"stop": stop} if stop else {}), **({"effect": effect} if effect else {}))
 
 
 def cards_of(doc, result=None) -> list:
@@ -121,15 +121,15 @@ def cards_of(doc, result=None) -> list:
     「保存」；在等要人处理的（电脑没开、要更新、读失败、没有能写的电脑，`intake.waiting_reason`）先说那句原因、卡上「保存」照留；
     其余照常一张带「保存」的卡。判不出来不挡卡（卡片「保存」再按判定兜底）。"""
     try:
-        stop, waiting = intake.card_notes(doc)
+        stop, waiting, effect = intake.card_notes(doc)
     except Exception:
         frappe.db.rollback()
         frappe.clear_messages()
         frappe.log_error(title="ERP LINE card check failed", message=frappe.get_traceback()[-1500:])
-        stop = waiting = ""
+        stop, waiting, effect = "", "", None
     if stop:
         return [_card(doc, stop, result)]
-    card = [_card(doc, "", result) if result is not None else _card(doc)]
+    card = [_card(doc, **({"result": result} if result is not None else {}), **({"effect": effect} if effect else {}))]
     return [_text(waiting), *card] if waiting else card
 
 

@@ -290,7 +290,8 @@ def _card(ticket) -> list:
 
     found = _final(ticket)
     hold, payment = str(found.get("hold") or ""), found.get("payment")
-    card = {**ticket["card"], **({"payment": payment} if payment else {}), **({"vat_expensed": True} if found.get("vat_expensed") else {})}
+    card = {**ticket["card"], **({"payment": payment} if payment else {}), **({"vat_expensed": True} if found.get("vat_expensed") else {}),
+            **({"effect": found["effect"]} if found.get("effect") else {})}
     return cards.previews([ticket["name"]], card, {ticket["name"]: ticket.get("answers") or []},
                                  held={ticket["name"]: hold} if hold else None)
 
