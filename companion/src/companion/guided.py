@@ -161,15 +161,16 @@ def _unit_line(account_dir, index: int, item: dict, mode: str, strict: bool) -> 
 
 
 def _sale_place(account_dir, payload: Dict[str, Any]) -> str:
-    """这张销货在当天同类里排哪儿：会用票面号的就是票面号，否则是由簿往下编、排在那本簿最后（同 ``dbf_sales._sales_docnum``）。"""
+    """这张销货在当天同类里排哪儿：就是写单时会取到的单号（``dbf_sales._sales_docnum``，只读），不另猜。"""
     from . import dbf_sales
 
-    doctype, printed = str(payload.get("doctype") or "").strip().upper(), dbf_sales.printed_number(str(payload.get("ref_no") or ""))
-    books = dbf_sales._sales_books(account_dir, doctype)
-    if printed and (not books or dbf_sales.printed_book(books, printed)):
-        return printed
-    prefixes = [book["prefix"] for book in books]
-    return (doctype if doctype in prefixes or not prefixes else prefixes[0]) + "\uffff"
+    doctype = str(payload.get("doctype") or "").strip().upper()
+    table = dbf_sales._open(account_dir, "ARTRN", dbf.READ_ONLY)
+    try:
+        return dbf_sales._sales_docnum(table, dbf_sales._sales_books(account_dir, doctype), doctype, str(payload.get("docdate_be") or "").strip(),
+                                       str(payload.get("ref_no") or ""), account_dir=account_dir)[0]
+    finally:
+        table.close()
 
 
 def _stocked(account_dir, payload: Dict[str, Any]):
