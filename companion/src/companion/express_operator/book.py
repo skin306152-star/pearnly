@@ -14,18 +14,20 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Protocol
 
 from ..express_entry import entry as _entry
+from . import payment
 from .draft import DOC_TYPES, Draft, money
 
 DOC_TABLES = ("APTRN", "ARTRN", "STCRD", "ISVAT")
 # 凭证表（GLJNL.VOUCHER = 单号）：存完一张单 Express 最后才写凭证（11-13 测试机2 半截单 IV0000045：单头金额 0、STCRD 1 行、
 # GLJNL / GLJNLIT / ISVAT 都没有；69EXP\TEST 原生 42 张有效 IV / HS 每张都有同号凭证）。表大，只在判「存完没有」时读
 JOURNAL = "GLJNL"
-STATE_TABLES = DOC_TABLES + (JOURNAL,)
+STATE_TABLES = DOC_TABLES + (JOURNAL,) + payment.TABLES
 # 半截单缺什么（回执 meta.operator.partial.missing、原因 partial_saved）
 GAP_TOTAL = "total"
 GAP_LINES = "lines"
 GAP_JOURNAL = "journal"
 GAP_VAT = "vat"
+GAP_PAYMENT = "payment"  # 存成了付现金，付款方式还没改过去（12-24）
 
 
 class Book(Protocol):
@@ -239,7 +241,7 @@ def _live(rows: Dict[str, List[Dict]], table: str, column: str, docnum: str) -> 
 
 def gaps(draft: Draft, head: Dict, rows: Dict[str, List[Dict]]) -> List[str]:
     """这张单头在账套里缺什么才算存完（按类，四种单同一口径；没读的表不判）：含税合计对上、明细行数够、有同号凭证、
-    有税的单有进项 / 销项税记录（服务品收付实现 ``srv_vattyp`` 2 原生不写 ISVAT，不要求）。空列表 = 已完整。"""
+    有税的单有进项 / 销项税记录（服务品收付实现 ``srv_vattyp`` 2 原生不写 ISVAT，不要求）、选了付款方式的记的是那一种（``payment``）。空列表 = 已完整。"""
     docnum = _text(head.get("DOCNUM"))
     want = draft.totals()
     missing = []
@@ -251,6 +253,8 @@ def gaps(draft: Draft, head: Dict, rows: Dict[str, List[Dict]]) -> List[str]:
         missing.append(GAP_JOURNAL)
     if want["vat"] != 0 and draft.srv_vattyp != "2" and "ISVAT" in rows and not _live(rows, "ISVAT", "DOCNUM", docnum):
         missing.append(GAP_VAT)
+    if payment.problems(draft, head, rows):
+        missing.append(GAP_PAYMENT)
     return missing
 
 
@@ -352,6 +356,8 @@ def compare(draft: Draft, rows: Dict[str, List[Dict]], docnum: str = "", *, chec
     check("head_disc", money(draft.head_disc or 0), _num(head.get("DISCAMT")))
     if draft.tax_rate:
         check("tax_rate", _near(draft.tax_rate), _near(head.get("VATRAT")))
+    for name, wanted, got in payment.problems(draft, head, rows):
+        diffs.append({"field": f"payment.{name}", "want": wanted, "got": got})
     want = draft.totals()
     check("net", want["net"], _num(head.get("NETVAL")))
     check("vat", want["vat"], _num(head.get("VATAMT")))
