@@ -695,8 +695,9 @@ class WindowsDesk:
 
     def _pick_bar(self, bars: List, own: set, cmd: int):
         """带这个命令的那条工具栏：每个单据窗口各带一条，先取当前激活的那个窗口自己的（用户开着的半张单留在后面时，不把它的
-        「保存」当成这张的），它没有再看全部；几条都有取按钮最多的。"""
-        have = [b for b in bars if ctypes.c_ssize_t(self._send_message(b, TB_COMMANDTOINDEX, int(cmd))).value >= 0]
+        「保存」当成这张的），它没有再看全部；几条都有取按钮最多的。没有这个命令时回 −1：Express 是 32 位，我们是 64 位，读到的是
+        4294967295，要按 32 位认（12-24 真机）。"""
+        have = [b for b in bars if ctypes.c_int32(self._send_message(b, TB_COMMANDTOINDEX, int(cmd)) & 0xFFFFFFFF).value >= 0]
         have = [b for b in have if self._hid(b) in own] or have
         return max(have, key=lambda b: self._send_message(b, TB_BUTTONCOUNT)) if have else None
 
@@ -707,10 +708,6 @@ class WindowsDesk:
     def _own(self) -> set:
         return {self._hid(ch) for ch in self._children(self.active_form())}
 
-    def _bar_for(self, cmd: int):
-        """带这个命令的那条工具栏（见 :meth:`_pick_bar`）。"""
-        return self._pick_bar(self._toolbars(), self._own(), cmd)
-
     def toolbar(self, cmds: Sequence[int]) -> Dict:
         bars, own = self._toolbars(), self._own()  # 一次调用只枚举一次（原来每个命令各找一遍主窗口和工具栏）
         out = []
@@ -720,10 +717,12 @@ class WindowsDesk:
         return {"buttons": out}
 
     def command(self, cmd: int) -> Dict:
-        """给 Express 主窗口发 WM_COMMAND（等同点那个按钮）。先核前台是 Express、这个命令现在亮着（灰的不发）。"""
+        """给 Express 主窗口发 WM_COMMAND（等同点那个按钮）。先核前台是 Express、这个命令现在亮着（灰的、
+        工具栏上没有的不发）。"""
         self.guard()
-        bar = self._bar_for(int(cmd))
-        if bar is not None and not self._send_message(bar, TB_ISBUTTONENABLED, int(cmd)):
+        bars = self._toolbars()
+        bar = self._pick_bar(bars, self._own(), int(cmd))
+        if bars and not (bar and self._send_message(bar, TB_ISBUTTONENABLED, int(cmd))):
             raise Refused(f"command {cmd} is disabled")
         user32.PostMessageW(HWND(self.main_window()["hwnd"]), WM_COMMAND, int(cmd), 0)
         return {"cmd": int(cmd)}
