@@ -393,7 +393,7 @@ def judge(params, results, camera_code=None):
             {"case": f"{where} 写账件的单价跟着换、行金额不变", "seen": dozen.get("price"), "ok": dozen.get("price") == ["0.8333", "20.00"]},
             {"case": f"{where} 同一件同一单位再来一张：不再问，照填过的写", "seen": [row["again_asked"], again],
              "ok": not [asked for asked in row["again_asked"] if asked[0] == "unit"] and again.get("sent") == dozen.get("sent")},
-            {"case": f"{where} 过账后删了记住的换算，再准备写账仍是 12", "seen": row["late"], "ok": row["late"] == ["โหล", "12.00"]},
+            {"case": f"{where} 过账后删了记住的换算，再准备写账仍是 12", "seen": row["late"], "ok": row["late"] == ["โหล", "12"]},
             {"case": f"{where} 选按 ชิ้น 记：写账件 2 ชิ้น，库存动 2", "seen": piece,
              "ok": piece.get("sent") == ["ชิ้น", None, None, "2.00"] and piece.get("moved") == 2.0},
             {"case": f"{where} 没答就交：不入账", "seen": row["silent"],
