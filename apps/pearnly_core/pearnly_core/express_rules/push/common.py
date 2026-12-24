@@ -87,6 +87,7 @@ def _prices(price: Decimal) -> Dict[str, str]:
     exact = price.quantize(_PRICE_STEP, rounding=ROUND_HALF_UP)
     return {"unit_price": _s(price), **({"price_exact": format(exact.normalize(), "f")} if exact != _q(price) else {})}
 
+
 def _stock_qty(v: Decimal) -> str:
     """库存行的数量：两位以内照旧写成两位，更细的原样带——照金额取两位会把 1.234 悄悄写成 1.23、0.004 写成 0.00（D-50）。
     不动库存的行（加油票的升数常有三位）仍取两位：数量在那里只是照抄票面，不影响结存。"""

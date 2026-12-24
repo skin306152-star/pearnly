@@ -3105,7 +3105,7 @@ class AddressNotWritten(unittest.TestCase):
 
 
 class AccountRefusalWords(unittest.TestCase):
-    """「科目不能记账」在 CC 桌面版日志里与网页、LINE、CC 对话同一句（W11，用户 12-22 定）：认法、两句话、三个用途逐字相同，四种语言都比。"""
+    """「科目不能记账」在 CC 桌面版日志里与网页、LINE、CC 对话同一句（W11，用户 12-22 定）：认法、几句话、各个用途逐字相同，四种语言都比。"""
 
     SERVER_RULES = ROOT / "apps/pearnly_core/pearnly_core/express_rules/push/account_refusal.py"
 
@@ -3126,7 +3126,9 @@ class AccountRefusalWords(unittest.TestCase):
                     "deferred output VAT account '' (ISINFO.ACCNUM27) is not postable",
                     "customer 'C001' has no receivable account and ISINFO.ACCNUM02 is empty",
                     "cash account '11-01' is not a postable account", "receiving account '11-01' is not a postable account",
-                    "OU account '51-01' is not a postable account", "cash account '' is not a postable account", "something new"):
+                    "OU account '51-01' is not a postable account", "cash account '' is not a postable account", "something new",
+                    "the cash account of this account set '1111-01' is not postable", "payment method 'TR': account '1112-01' is not postable",
+                    "payment method 'TR': its account changed"):
             for lang in ("zh", "th", "en", "ja"):
                 said = server.account_refusal(f"[{server.CODE}] {raw}", lambda key: words[key][lang])  # noqa: B023
                 self.assertEqual(desktop.sentence(raw, lang), said, (raw, lang))

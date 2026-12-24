@@ -20,6 +20,8 @@ SETTINGS = {
     "deferred input VAT account '1155-02' (ISINFO.ACCNUM28) is not postable": "未到期进项税科目 1155-02 在 Express 中不能记账，请在 Express 中改为可记账的科目",
     "deferred output VAT account '2135-02' (ISINFO.ACCNUM27) is not postable": "未到期销项税科目 2135-02 在 Express 中不能记账，请在 Express 中改为可记账的科目",
     "deferred input VAT account '' (ISINFO.ACCNUM28) is not postable": "未到期进项税科目 在 Express 中不能记账，请在 Express 中改为可记账的科目",
+    "the cash account of this account set '1111-01' is not postable": "现金科目 1111-01 在 Express 中不能记账，请在 Express 中改为可记账的科目",
+    "payment method 'TR': account '1112-01' is not postable": "付款方式科目 1112-01 在 Express 中不能记账，请在 Express 中改为可记账的科目",
     "customer 'C001' has no receivable account and ISINFO.ACCNUM02 is empty": "应收科目 在 Express 中不能记账，请在 Express 中改为可记账的科目",
 }
 CHOSEN = ["cash account '11-01' is not a postable account", "receiving account '11-01' is not a postable account",
@@ -38,6 +40,9 @@ class Words(unittest.TestCase):
     def test_an_account_the_user_chose_asks_for_another(self):
         for raw in CHOSEN:
             self.assertEqual(said(f"[{r.CODE}] {raw}"), "所选科目 11-01 在 Express 中不能记账，请另选科目")
+
+    def test_a_payment_method_changed_in_express_asks_to_submit_again(self):
+        self.assertEqual(said(f"[{r.CODE}] payment method 'TR': its account changed"), "付款方式 TR 在 Express 中的科目已变更，请重新提交")
 
     def test_four_languages_carry_the_code(self):
         for lang in ("en", "zh", "th", "ja"):
@@ -86,6 +91,8 @@ class Contracts(unittest.TestCase):
         for use, pattern in r.SETTINGS:
             self.assertRegex(page, re.escape(f'["{use}", /{pattern.pattern}/]'))
         self.assertIn(f"/{r.CHOSEN.pattern}/", page)
+        self.assertIn(f"/{r.CHANGED.pattern}/", page)
+        self.assertIn(f'__("{r.CHANGED_KEY}"', page)
         self.assertIn(f'__("{r.SETTING_KEY}"', page)
         self.assertIn(f'__("{r.CHOSEN_KEY}"', page)
 
