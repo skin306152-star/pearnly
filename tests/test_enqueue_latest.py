@@ -9,6 +9,7 @@
 import importlib.util
 import pathlib
 import sys
+import threading
 import types
 import unittest
 from unittest import mock
@@ -158,6 +159,45 @@ class Latest(unittest.TestCase):
         self.ask(after_commit=False)
         self.bench.finish(running); self.bench.drain()
         self.assertEqual((self.bench.seen, self.bench.ran), ("saved", 2))
+
+
+class UsageRunsDoNotOverlap(unittest.TestCase):
+    """对话用量按累计数覆盖写：两趟同时在跑时，先读到旧数的那趟不能后写、盖掉新数。"""
+
+    def test_an_older_reading_is_never_written_over_a_newer_one(self):
+        total, written, lock, reading, go = [1], [], threading.Lock(), threading.Event(), threading.Event()
+
+        def read(_remote):
+            seen = total[0]
+            if seen == 1:
+                reading.set()
+                go.wait(5)      # 第一趟读完停住：另一趟在这时来
+            return {"total": seen}
+        frappe = types.ModuleType("frappe")
+        frappe.local = types.SimpleNamespace(site="t1")
+        frappe.cache = types.SimpleNamespace(lock=lambda *_a, **_k: lock)
+        ledger = types.ModuleType("pearnly_core.ai_usage.ledger")
+        ledger.write_session = lambda _c, _r, _u, session: written.append(session["total"])
+        engine = types.ModuleType("pearnly_core.assistant.engine")
+        engine.adapter = lambda: types.SimpleNamespace(session_usage=read)
+        usage_pkg, assistant_pkg = types.ModuleType("pearnly_core.ai_usage"), types.ModuleType("pearnly_core.assistant")
+        usage_pkg.ledger, assistant_pkg.engine = ledger, engine
+        with mock.patch.dict(sys.modules, {"frappe": frappe, "pearnly_core": types.ModuleType("pearnly_core"),
+                                           "pearnly_core.ai_usage": usage_pkg, "pearnly_core.ai_usage.ledger": ledger,
+                                           "pearnly_core.assistant": assistant_pkg, "pearnly_core.assistant.engine": engine}):
+            spec = importlib.util.spec_from_file_location("chat_usage", ROOT / "apps/pearnly_core/pearnly_core/assistant/usage.py")
+            usage = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(usage)
+        first = threading.Thread(target=usage.sync, args=("c", "r", "u"))
+        first.start()
+        self.assertTrue(reading.wait(5))
+        total[0] = 2
+        second = threading.Thread(target=usage.sync, args=("c", "r", "u"))
+        second.start()
+        second.join(0.2)
+        go.set()
+        first.join(5), second.join(5)
+        self.assertEqual(written, [1, 2])
 
 
 class CallersUseIt(unittest.TestCase):

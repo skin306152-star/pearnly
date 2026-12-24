@@ -30,14 +30,16 @@ def request(conversation: str, remote: str, user: str) -> None:
 
 
 def sync(conversation: str, remote: str, user: str) -> None:
-    """后台任务：读累计用量、写账。"""
-    try:
-        session = engine.adapter().session_usage(remote)
-    except Exception as err:  # noqa: BLE001
-        _note(f"session usage {remote} unavailable: {type(err).__name__}")
-        return
-    if session:
-        ledger.write_session(conversation, remote, user, session)
+    """后台任务：读累计用量、写账。同一段会话的两趟可能同时在跑（:func:`request`），读到写完由一把锁排着：先读到的旧数不会后写、
+    盖掉另一趟刚写的新数。"""
+    with frappe.cache.lock(f"{frappe.local.site}:assistant-usage:{remote}", timeout=JOB_TIMEOUT, blocking_timeout=JOB_TIMEOUT / 2):
+        try:
+            session = engine.adapter().session_usage(remote)
+        except Exception as err:  # noqa: BLE001
+            _note(f"session usage {remote} unavailable: {type(err).__name__}")
+            return
+        if session:
+            ledger.write_session(conversation, remote, user, session)
 
 
 def _note(text: str) -> None:
