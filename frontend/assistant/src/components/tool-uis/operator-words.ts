@@ -60,6 +60,7 @@ export const EXPENSE_CODE = "__expense__";
 /** ``branch``：对方档的分店号（服务端 `choices._party_options` 给，五位；总店 00000 不写）。 */
 /** ``entry``：选它还要填一个数（填换算、填单位成本），``note``：那个数是每什么单位的（12-22）。 */
 export type ChoiceOption = { code: string; name: string; hint?: boolean; branch?: string; note?: string;
+  /** 写给人看的编号（服务端交的是记录号时带：ERP 客户档的 Express 编码，物料、仓库空着 = 只写名称；D-110） */ ref?: string;
   entry?: { input: "number"; min_exclusive?: string } };
 
 /** 代码就是选项的几项：现购 / 赊购、抵进项 / 记费用。 */
@@ -119,10 +120,13 @@ export function optionLabel(kind: string, option: ChoiceOption): string {
   if (FIXED_KINDS.has(kind)) return name || option.code || op.unknownReason;
   // 对方档照 Express 里看到的样子「编号 · 名称 · 分店」（12-14：同税号几个档，名称常常一样，只看名称分不出；分店同引导卡与网页弹窗，
   // 提问重做 12-16，总店 00000 不写）
+  // 带 ref 的写 ref（服务端交的 code 是记录号，D-110）；与名称相同的不重复写
+  const shown = option.ref !== undefined ? option.ref.trim() : option.code;
+  const code = shown && shown !== name && !isMarkerCode(shown) ? shown : "";
   if (kind === "party") {
     const branch = (option.branch ?? "").trim();
-    return [option.code, name, branch && branch !== "00000" ? branch : ""].filter(Boolean).join(" · ") || op.unknownReason;
+    return [code, name, branch && branch !== "00000" ? branch : ""].filter(Boolean).join(" · ") || op.unknownReason;
   }
-  return [option.code, name].filter(Boolean).join(" ") || op.unknownReason;
+  return [code, name].filter(Boolean).join(" ") || op.unknownReason;
 }
 

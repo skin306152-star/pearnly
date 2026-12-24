@@ -2327,5 +2327,23 @@ class DecidedNames(unittest.TestCase):
         self.assertEqual([o["label"] for o in built["decided"][0]["options"]], ["cash", "赊账"])  # 没有译文的照码
 
 
+
+class PartyLabels(unittest.TestCase):
+    """对方档选项上的字只写人认得的编号（D-110，12-25；前端 `guide-card.optionText` 同一条，`tests/test_cc_guide_card.py`）。"""
+
+    def test_cowork_express_codes_stay_and_erp_record_numbers_and_markers_never_show(self):
+        label = documents._option_label
+        # Cowork：code 就是 Express 客户编码，照旧「编码 · 名称 · 分店」
+        self.assertEqual(label("party", {"code": "ท001", "name": "บริษัท ก", "branch": "00001"}), "ท001 · บริษัท ก · 00001")
+        self.assertEqual(label("party", {"code": "ท001", "name": "บริษัท ก", "branch": "00000"}), "ท001 · บริษัท ก")
+        self.assertEqual(label("party", {"code": "เงินสด", "name": "เงินสด"}), "เงินสด")
+        # ERP：code 是自己的记录号，写 ref（Express 编码）；没接 Express 的只写名称；散客标记码不写
+        self.assertEqual(label("party", {"code": "CUS-230895", "ref": "ท001", "name": "บริษัท ก"}), "ท001 · บริษัท ก")
+        self.assertEqual(label("party", {"code": "CUS-230896", "ref": "", "name": "บริษัท ข"}), "บริษัท ข")
+        self.assertEqual(label("party", {"code": "@any", "ref": "", "name": "散客"}), "散客")
+        self.assertEqual(label("party", {"code": "@any", "name": "散客"}), "散客")
+        self.assertEqual(label("item", {"code": "PRD-00001", "name": "Mug"}), "Mug")   # 别的类本来就只写名称
+
+
 if __name__ == "__main__":
     unittest.main()

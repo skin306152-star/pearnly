@@ -93,9 +93,16 @@ def _option_label(kind, option) -> str:
     分不出）；其余有名称写名称，固定值按词条，都没有写编码。"""
     code, name = str(option.get("code") or ""), str(option.get("name") or "")
     if kind == "party" and name and code and code != "__new__":
+        # 编号只写人认得的那个：选项带 ``ref`` 的写它（ERP 客户档交的是自己的记录号，``ref`` 是 Express 客户编码，没有就空），
+        # 否则写 code（Cowork 交的就是 Express 编码）；标记码（``@any``）、与名称相同的不写（D-110，12-25）
+        shown = str(option["ref"] or "") if "ref" in option else code
+        shown = "" if shown == name or _MARKER.match(shown) else shown
         branch = str(option.get("branch") or "")
-        return " · ".join(part for part in (code, name, branch if branch and branch != "00000" else "") if part)
+        return " · ".join(part for part in (shown, name, branch if branch and branch != "00000" else "") if part)
     return name or _text(option.get("label_key") or "", {}) or code
+
+
+_MARKER = re.compile(r"^(@[a-z_]+|__[a-z_]+__)$")  # 系统标记码（散客 @any、新建 __new__），同前端 `isMarkerCode`
 
 
 def _option_labels(kind, options) -> None:
