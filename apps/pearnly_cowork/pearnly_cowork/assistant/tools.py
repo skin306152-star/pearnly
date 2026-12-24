@@ -2691,42 +2691,53 @@ def edit_document(tool_input) -> str:
 
 
 def _kept_marks(old, rows):
-    """改明细时没给的过账类型与票面单位沿用原来的（复核页逐行选的服务 / 存货，以前 CC 改一次明细就全丢了；单位丢了推送就不换算，
-    D-99）。过账类型：同名几行按出现顺序一一对上，原来没有的行不补。单位见 :func:`_kept_units`；给了 ``unit`` 照给的，空串是去掉。"""
-    old = [row for row in old or [] if isinstance(row, dict)]
-    pool, units = {}, _kept_units(old, rows)
-    for row in old:
-        if row.get("posting_kind"):
-            pool.setdefault(str(row.get("name") or "").strip(), []).append(row["posting_kind"])
+    """改明细时没给的过账类型与票面单位沿用原来那一行的（复核页逐行选的服务 / 存货，以前 CC 改一次明细就全丢了；单位丢了推送就不换算，
+    D-99）。原来没有的行不补；给了照给的，``unit`` 空串是去掉。"""
     out = []
-    for row, unit in zip(rows, units):
-        kinds = pool.get(row.get("name") or "")
-        row = {**row, "posting_kind": kinds.pop(0)} if kinds and not row.get("posting_kind") else dict(row)
-        unit = row.pop("unit", unit)
-        out.append({**row, "unit": unit} if unit else row)
+    for row, (before, unit_sure) in zip(rows, _former_rows([row for row in old or [] if isinstance(row, dict)], rows)):
+        kind = row.get("posting_kind") or (before.get("posting_kind") if _line_name(before) == _line_name(row) else "")
+        unit = row.get("unit", before.get("unit") if unit_sure else "")
+        out.append({**{key: value for key, value in row.items() if key != "unit"}, **({"unit": unit} if unit else {}),
+                    **({"posting_kind": kind} if kind else {})})
     return out
 
 
-def _kept_units(old, rows) -> list:
-    """每一行沿用的票面单位：依次认同名且数量金额没变的、同名的、只是数量金额没变的（改了品名）。候选几行单位不同就不猜。"""
-    name = lambda row: str(row.get("name") or "").strip()
+def _line_name(row) -> str:
+    return str(row.get("name") or "").strip()
 
-    def figures(row):
-        try:
-            return tuple(Decimal(_amount(row[key])) for key in ("qty", "subtotal"))
-        except (KeyError, ValueError):  # 没写或识别来的不是数字：不拿来认行
-            return None
 
-    same_figures = lambda one, other: figures(one) is not None and figures(one) == figures(other)
-    same_name = lambda one, other: name(one) == name(other)
-    left, units = list(old), {}
-    for alike in (lambda one, other: same_name(one, other) and same_figures(one, other), same_name, same_figures):
-        for index, row in enumerate(rows):
-            hits = [] if index in units else [item for item in left if alike(item, row)]
-            if hits and len({item.get("unit") or "" for item in hits}) == 1:
-                units[index] = hits[0].get("unit") or ""
-                left = [item for item in left if item is not hits[0]]
-    return [units.get(index, "") for index in range(len(rows))]
+def _line_figures(row):
+    """这一行的（数量，金额）；没写或识别来的不是数字回 None（不拿来认行）。"""
+    try:
+        return tuple(Decimal(_amount(value)) for value in (row.get("qty"), row.get("subtotal", row.get("amount"))))
+    except ValueError:
+        return None
+
+
+def _former_rows(old, rows) -> list:
+    """每一行原来是哪一行 ``[(原来的行或 {}, 单位能不能沿用)]``，一行只认一次。依次认：同名且数量金额没变；同名的按先后；名称改了但
+    数量金额没变。同名的行数变了、剩下几行单位又不同的，认不准单位；只是数量金额相同的几行单位不同也不认。"""
+    left, found = list(old), {}
+
+    def take(index, row, sure=True):
+        found[index] = (row, sure)
+        left[:] = [item for item in left if item is not row]
+
+    for index, row in enumerate(rows):
+        same = [item for item in left if _line_name(item) == _line_name(row) and _line_figures(item) and _line_figures(item) == _line_figures(row)]
+        if same:
+            take(index, same[0])
+    for name in dict.fromkeys(_line_name(row) for row in rows):
+        now = [index for index, row in enumerate(rows) if index not in found and _line_name(row) == name]
+        was = [item for item in left if _line_name(item) == name]
+        sure = len(now) == len(was) or len({item.get("unit") or "" for item in was}) == 1
+        for index, item in zip(now, was):
+            take(index, item, sure)
+    for index, row in enumerate(rows):
+        same = [] if index in found else [item for item in left if _line_figures(item) and _line_figures(item) == _line_figures(row)]
+        if same and len({item.get("unit") or "" for item in same}) == 1:
+            take(index, same[0])
+    return [found.get(index, ({}, False)) for index in range(len(rows))]
 
 
 ORIGINAL_PAGES_MAX = 3
