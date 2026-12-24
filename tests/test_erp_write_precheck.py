@@ -1024,7 +1024,7 @@ class DroppedTicket(Precheck):
                 mock.patch.object(self.operator, "_intake", lambda company, doc_id: row), \
                 mock.patch.object(self.operator, "judged_intake", lambda company, doc_id: row), \
                 mock.patch.object(self.operator, "_submitted", lambda row: None), \
-                mock.patch.object(self.operator, "payment_subject", lambda direction, result: "erp-intake-pay:purchase|1"), \
+                mock.patch.object(self.operator, "payment_subject", lambda direction, result, ticket="": "erp-intake-pay:purchase|1"), \
                 mock.patch.object(self.operator, "_slip_item", lambda company, doc, result: []), \
                 mock.patch.object(frappe, "get_doc", lambda doctype, name: record, create=True), \
                 mock.patch.object(self.operator, "intake_items", lambda company, doc, result: [dict(line), dict(pay), dict(place)]), \
