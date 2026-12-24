@@ -225,6 +225,8 @@ export type DesktopState = {
   place_channels?: PlaceChannels;
   // 每个位置下面有哪些年度文件夹（CC 桌面版 1.12.19，11-08）：新的在前；设置页在位置下面一行列出。旧版桌面端没有这一项
   place_years?: { path: string; years: string[] }[];
+  // 账套所在的服务器这会儿连不上（D-107）：电脑照样连得上，设置页写在「已连接」后面。旧版桌面端没有这一项
+  express_offline?: boolean;
   members: DesktopMember[];
   autostart: boolean;
   keep_awake?: boolean; // CC 开着时保持电脑唤醒（companion keep_awake.py，1.7.0）；旧版桌面端没有这一项
@@ -675,9 +677,14 @@ export async function connectComputer(api: Desktop, options: { replace?: number;
     const state = await api.state();
     if (channelOf(pageProduct) === "core") return await connectCore(api, state, options);
     let roots = state.express_roots ?? [];
-    if (!roots.length) roots = await detectExpress(api);
+    // 有 Express，只是它所在的服务器关着（D-107）：已经是 Express 成员的，或找的时候问不通的，照 Express 登记
+    let away = membersHere(state).some((member) => member.kind !== "folder");
+    if (!roots.length) {
+      roots = await detectExpress(api);
+      away ||= !roots.length && !!(await api.state()).express_offline;
+    }
     const device = thisComputer(state);
-    const express = roots.length > 0;
+    const express = roots.length > 0 || away;
     const stale = state.members.some((member) => member.device_state === "superseded");
     let found = await register(express, { replace: options.replace, device, rekey: !!device && stale, rejoin: options.rejoin });
     if (!("kind" in found) && found.status === "exists" && device && needsKey(state)) {
