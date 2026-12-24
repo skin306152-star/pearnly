@@ -2,7 +2,7 @@
 
 两张一页的油票从 LINE 收单的识别任务读（假识别，同一份票先后给两次读法，`twice_read_site`），再从「编辑」打开网页采购单：
 - 首读没买方、再读有：表单勾着「税务发票」，提交后税额 105 进进项；
-- 两次都没有（票上没印）：照原来不抵，税额 0。
+- 两次都没有（票上没印）：不抵；提交前弹「抵不抵」（预选记费用），答了记费用税额 0。读到买方的不弹。
 两张都正好读两次，不多读。明细只记账、不入库（不牵扯选仓）。
 """
 from __future__ import annotations
@@ -54,8 +54,10 @@ def steps(params, camera_code=None):
                 "const invoice=form.get_value('has_vat'), number=form.get_value('doc_no');"
                 "const b=await until(()=>all('.page-head .primary-action, .page-head .btn-primary').pop()); if(!b) return {error:'no submit button'};"
                 "const from=frappe.get_route().join('/'); b.click();"
-                "await until(()=>frappe.get_route().join('/')!==from, 30000); await idle();"
-                "return {invoice, number, route:frappe.get_route().join('/'), msg:msg()};")
+                "const gone=()=>frappe.get_route().join('/')!==from, box=()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.choice&&cur_dialog;"
+                "await until(()=>gone()||box(), 30000); const d=box(); let asked=null;"
+                "if(d){asked=d.get_value('choice'); await d.set_value('choice','expense'); d.get_primary_btn().click(); await until(gone, 30000);} await idle();"
+                "return {asked, invoice, number, route:frappe.get_route().join('/'), msg:msg()};")
     return [{"name": case, "shot": True, "file": case.lower(), "js": submit(case)} for case in CASES]
 
 
@@ -64,7 +66,9 @@ def judge(params, results, camera_code=None):
     return [{"case": "首读没有买方的都正好再读一次", "seen": params["read"], "ok": all(row["asked"] == 2 for row in params["read"].values())},
             {"case": "再读有买方：表单勾着税务发票", "seen": by.get("FOUND"),
              "ok": bool((by.get("FOUND") or {}).get("invoice")) and by["FOUND"].get("number") == params["read"]["FOUND"]["number"]},
-            {"case": "两次都没有：不勾", "seen": by.get("NONE"), "ok": (by.get("NONE") or {}).get("invoice") in (0, False)}]
+            {"case": "两次都没有：不勾", "seen": by.get("NONE"), "ok": (by.get("NONE") or {}).get("invoice") in (0, False)},
+            {"case": "抵不抵：读到买方的不问，没有的提交前问、预选记费用", "seen": [(by.get(case) or {}).get("asked", "?") for case in CASES],
+             "ok": [(by.get(case) or {}).get("asked", "?") for case in CASES] == [None, "expense"]}]
 
 
 def verify(lab, manifest, params, camera_code=None):
