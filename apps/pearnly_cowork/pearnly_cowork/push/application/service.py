@@ -1132,38 +1132,7 @@ def save_choices(history, connection, account_set_key, items):
     return {"saved": saved}
 
 
-def _save_mrerp_units(doc, loaded, account_set_key, items) -> dict:
-    """推往 MR.ERP 的票只有物料的单位这一类（:func:`mrerp_choices_view`）：答的须是这道题能答的（`item_units.accepted`），按账套记住。"""
-    from pearnly_core.mrerp import item_units
-
-    target, _frozen, payload = mrerp_basis(doc, loaded, account_set_key)
-    asked = {item["subject"]: item for item in _mrerp_units(doc, loaded, target.account_set, payload)[1]}
-    remembered = choice_store.remembered(loaded.doc.name, target.account_set).get(choice_rules.UNIT) or {}
-    table = (connections.mrerp_observed(loaded, target.account_set) or {}).get("unit") or []
-    checked = []
-    for item in items:
-        if not isinstance(item, dict) or item.get("kind") != choice_rules.UNIT:
-            frappe.throw(_("connection.config_invalid"))
-        subject = str(item.get("subject") or "").strip()
-        if not subject:
-            frappe.throw(_("cowork.choice.subject_missing"))
-        question = asked.get(subject)
-        if question is None and str(remembered.get(subject) or "") == str(item.get("value") or "").strip():
-            continue  # 这一题此刻不再问、记着的就是这个值（同一批前一张票刚答过）
-        value = code_rules.choose(str(item.get("value") or "").strip(), [option["code"] for option in (question or {"options": table})["options"]])
-        # 不再问、答的是别的单位（改以前选过的）：须是单位表里的，同以前
-        told = item_units.accepted(question or {"options": table}, value)
-        if told is None:
-            frappe.throw(_("cowork.choice.invalid"))
-        # 显示的字：已有物料那道题写答案（「1 กล่อง = 12 ชิ้น」），新物料照旧是品名
-        checked.append((subject, told[0], told[1] if (question or {}).get("existing") else item.get("label")))
-    saved = 0
-    for subject, value, label in checked:
-        saved += int(choice_store.record(loaded.doc.name, target.account_set, choice_rules.UNIT, subject, value, label))  # loop-query: 一次最多 200 项，逐项加锁记，同 save_choices
-    return {"saved": saved}
-
-
-# 归类键由这张单的对方唯一确定的类（按对方记，`supplier_subject`）：调用方没带归类键时按这张单补上，同复核页「要选的项」记的键
+# 归类键由这张单唯一确定的类（按对方记，`supplier_subject`；没读到对方、定不了抵不抵的只管这一张）：调用方没带归类键时按这张单补上，同复核页「要选的项」记的键
 OWN_SUBJECT_KINDS = ("payment", "vat")
 
 
@@ -1171,6 +1140,9 @@ def _own_subject(kind, fields, direction) -> str:
     """没带归类键的现 / 赊、抵不抵：按这张单的对方算（同票上人改的付款方式按对方记下的取法）；补不了回空。"""
     if kind not in OWN_SUBJECT_KINDS or direction not in ("purchase", "sales"):
         return ""
+    if kind == "vat" and direction == "purchase" and choice_rules.claim_undecided(fields) \
+            or kind == "payment" and direction == "sales" and choice_rules.customer_missing(fields):
+        return choice_rules.party_document_subject(fields, direction)  # 只管这一张（同 `choices.resolve` 出题的键），不记成这家的
     name, tax = ((fields.get("seller_name"), fields.get("seller_tax")) if direction == "purchase"
                  else (fields.get("buyer_name"), fields.get("buyer_tax")))
     if not str(tax or "").strip() and not str(name or "").strip():

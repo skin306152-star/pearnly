@@ -514,7 +514,7 @@ def printed_fields(result) -> dict:
     """销售识别结果 → 共用规则读的票面字段（判缺客户、收据是不是已付用；字段名同 Cowork）。"""
     return {"document_type": result.get("document_type"), "buyer_name": result.get("buyer_name"), "buyer_tax": buyer_tax(result),
             "date": result.get("doc_date"), "due_date": result.get("printed_due"),
-            "payment_method": "credit" if result.get("printed_payment") == "credit" else "unpaid" if result.get("printed_unpaid") else ""}
+            "payment_method": "credit" if result.get("printed_payment") == "credit" or result.get("printed_credit") else "unpaid" if result.get("printed_unpaid") else ""}
 
 
 def customer_missing(doc, result=None) -> bool:

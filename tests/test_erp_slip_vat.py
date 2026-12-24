@@ -114,6 +114,12 @@ class Recognition(unittest.TestCase):
         self.assertEqual((slip_["value"], slip_["why"]), ("expense", "choice.why.vat"))
         known = recognition.web_question(self.finished(document_type="tax_invoice"), "claim")  # 这家在 Express 一贯抵
         self.assertEqual((known["has_vat"], known[recognition.SLIP_VAT]["value"], known[recognition.SLIP_VAT]["adds_line"]), (True, "claim", 1))
+        # 12-24 审查：认不出含税 / 不含税的，选抵时按含税价算；页面要跟着改，不然表单默认的不含税再加一次税
+        unknown = self.finished(price_mode=None, printed={"total": "107", "vat": "7"},
+                                lines=[{"item_type": "service", "description": "x", "qty": 1, "unit_price": 105}])
+        self.assertEqual(recognition.with_vat_choice(unknown, "claim")["price_mode"], "inclusive")
+        self.assertEqual(recognition.web_question(unknown)[recognition.SLIP_VAT]["price_mode"], "inclusive")
+        self.assertNotIn("price_mode", slip_)
         answered = recognition.with_vat_choice(self.finished(), "claim")
         self.assertIs(recognition.web_question(answered), answered)  # 记过的不再问
 
