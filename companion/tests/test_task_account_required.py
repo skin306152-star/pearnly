@@ -122,3 +122,21 @@ def test_the_activity_log_names_the_document_and_the_reason_in_the_users_languag
     monkeypatch.setattr(worker, "activity", lambda key, lang, **fmt: said.append(i18n.t(key, lang, **fmt)))
     worker._note_failed(payload, code, "zh")
     assert said == [line]
+
+
+@pytest.mark.parametrize("error, line", [
+    ("deferred input VAT account '1155-02' (ISINFO.ACCNUM28) is not postable",
+     "采购发票未写入 Express：未到期进项税科目 1155-02 在 Express 中不能记账，请在 Express 中改为可记账的科目"),
+    ("customer 'C001' has no receivable account and ISINFO.ACCNUM02 is empty",
+     "采购发票未写入 Express：应收科目 在 Express 中不能记账，请在 Express 中改为可记账的科目"),
+    ("cash account '11-01' is not a postable account", "采购发票未写入 Express：所选科目 11-01 在 Express 中不能记账，请另选科目"),
+    ("something new", "采购发票未写入 Express：所选科目在 Express 中不能记账，请另选科目"),
+])
+def test_an_account_that_cannot_be_posted_is_named_in_the_log(monkeypatch, error, line):
+    """W11（用户 12-22 定，12-24）：日志与网页同一句，说清是哪个科目、自己选的还是账套设置的。回报服务端的原文不变。"""
+    from companion import i18n, worker
+
+    said = []
+    monkeypatch.setattr(worker, "activity", lambda key, lang, **fmt: said.append(i18n.t(key, lang, **fmt)))
+    worker._note_failed({}, "ACCOUNT_NOT_POSTABLE", "zh", error)
+    assert said == [line]
