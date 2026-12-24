@@ -103,6 +103,7 @@
 		state.remove_line = line => {
 			++state.revision;
 			line.wrapper.remove(); state.lines = state.lines.filter(item => item !== line); label_lines(); changes();
+			void state.follow_department?.changed();
 		};
 		state.set_lines = async values => {
 			++state.revision;
@@ -188,6 +189,7 @@
 			page.set_primary_action(__("Submit"), () => state.can_submit() && act(async () => {
 				await state.party_choice.sync();
 				for (const line of state.lines) await line.choice.sync();
+				await state.follow_department?.settled();
 				const values = state.values(); if (!values) return;
 				values.lines = u.clean_lines(values.lines);
 				// 按台管理的商品：出库的销售单（收据）逐行选在库的台（`p.serials`；取消就不提交）
@@ -255,9 +257,9 @@
 				if (state.split_lines) {await state.set_lines(state.split_lines); state.split_lines = null;}
 				else {
 					state.split_lines = structuredClone(rows);
-					const first = rows[0], total = rows.reduce((sum, row) => sum + Math.max(0, Number(row.qty) * Number(row.unit_price) - Number(row.discount || 0)), 0);
+					const first = rows[0], place = rows.find(row => row.warehouse)?.warehouse, total = rows.reduce((sum, row) => sum + Math.max(0, Number(row.qty) * Number(row.unit_price) - Number(row.discount || 0)), 0);
 					await state.set_lines([{description: first.description, qty: 1, unit_price: Number(total.toFixed(2)),
-						discount: 0, vat_applicable: first.vat_applicable, warehouse: first.warehouse}]);
+						discount: 0, vat_applicable: first.vat_applicable, ...(place ? {warehouse: place} : {})}]);
 				}
 				changes();
 			};

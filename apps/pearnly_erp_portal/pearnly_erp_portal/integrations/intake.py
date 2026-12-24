@@ -742,6 +742,7 @@ def open_for_edit(name) -> dict:
 
     if doc.status == CONFIRMED and recorded:
         return {"direction": doc.direction, "recorded": recorded, "company": doc.company,
+                "company_facts": company.current_facts(doc.company),
                 "company_name": frappe.db.get_value("ERP Company", doc.company, "company_name") or doc.company}
     if doc.status != READY:
         frappe.throw(_("This document is no longer available"), frappe.DoesNotExistError)
@@ -795,6 +796,7 @@ def open_for_edit(name) -> dict:
             form["unsure_fields"] = unsure
     # 识别检查没过的原因不给页面（用户 2026-10-02：录入侧不出识别后的错误提示，只靠识别质量）。
     return {"direction": doc.direction, "intake": doc.name, "doc": form, "company": doc.company,
+            "company_facts": company.current_facts(doc.company),
             "company_name": frappe.db.get_value("ERP Company", doc.company, "company_name") or doc.company}
 
 

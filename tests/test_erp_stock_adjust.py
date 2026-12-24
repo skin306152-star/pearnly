@@ -109,7 +109,6 @@ class LineWarehouses(unittest.TestCase):
             mock.patch.object(documents.positions.warehouses, "receiving", self.required),
             mock.patch.object(documents.positions.warehouses, "required", self.required),
             mock.patch.object(documents.warehouses, "company_of", lambda name: self.OWNERS[name]),
-            mock.patch.object(documents.warehouses, "remember", lambda *a, **k: None),
             mock.patch.object(documents.positions.frappe.db, "get_value", lambda *a, **k: product, create=True),
             mock.patch.object(documents, "_with_units", lambda rows: rows),
             mock.patch.object(documents.numbering, "allocate", lambda **k: "IS-1"),

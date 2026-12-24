@@ -331,6 +331,7 @@
 						account_set: values.account_set}, "POST");
 					dialog.hide();
 					p.success(t("company.notice.saved"), "click");
+					await p.refresh_company_context?.();  // 仓库、部门从此归 MR.ERP 管：这几页的「新建」跟着变
 					await show();
 				}});
 			const fill = async text => {
@@ -367,6 +368,7 @@
 					__("Are you sure you want to proceed?"), async () => {
 						await p.call(MRERP + "detach", {company: name || data.name}, "POST");
 						p.success(t("company.notice.saved"), "click");
+						await p.refresh_company_context?.();
 						await show();
 					})})] : [])];
 		};

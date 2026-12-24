@@ -113,7 +113,7 @@
 			if (opened?.gone) {await go(); return;}
 			// 这张单是另一家公司的：只这一页（编辑与之后的查看页）按那家取数，同页再开另一张时按新的一张重来（线上 6：原来改本人的
 			// 当前公司、整页重载，点完网页别处也换了公司）
-			if (opened) p.page_company.enter(opened.company, opened.company_name);
+			if (opened) p.page_company.enter(opened.company, opened.company_name, opened.company_facts);
 			if (opened?.recorded) {await go(opened.recorded); return;}
 			const is_new = rest[0] === "new" || Boolean(opened), amended_from = rest[0] === "amend" ? rest[1] : undefined;
 			if ((!is_new && !amended_from && rest.length > 1) || (rest[0] === "amend" && !amended_from)) {await go(); return;}

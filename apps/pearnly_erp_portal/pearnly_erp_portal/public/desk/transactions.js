@@ -87,12 +87,14 @@
 			return previous || fallback || "";
 		},
 	};
+	// 这一页按哪家公司：LINE 卡片「编辑」打开别家公司的单时是那一家（`p.page_company` 换进来的），其余是当前公司
+	p.current_company = () => frappe.boot.pearnly_page_company || (frappe.boot.pearnly_companies || []).find(row => row.is_current);
 	// 单头「部门」（12-22）：照 Express 一张单一个、可以留空。只有这家公司有启用的部门才出（单上已经记着的照样显示）。
 	// 建议值随 `p.place.defaults` 一起取；人清空了就是不记，提交时照空的交（`value`），服务端不再补。
 	p.department = {
-		used: () => Boolean((frappe.boot.pearnly_companies || []).find(row => row.is_current)?.departments),
+		used: () => Boolean(p.current_company()?.departments),
 		// 这家公司的部门归账本管（Express / MR.ERP，服务端 `masters.departments.ledger_managed`）：这里不建、不改名
-		managed: () => Boolean((frappe.boot.pearnly_companies || []).find(row => row.is_current)?.departments_managed),
+		managed: () => Boolean(p.current_company()?.departments_managed),
 		async title(name) {
 			if (name && !frappe.utils.get_link_title("ERP Department", name)) await frappe.utils.fetch_link_title("ERP Department", name);
 		},
@@ -100,20 +102,29 @@
 		value: values => values?.department || "",
 		// 建议的部门跟着仓走（12-24）：多仓公司打开表单时还没有仓，人选了仓再按它取一次建议（仓库可以绑部门；服务端存单也按这个仓取建议，
 		// 不跟的话人没见过的建议会被当成「清空过」）。部门那格还是上次建议的值才换，人改过、清空过的不动。`warehouse()` 回单上第一个仓。
+		// 回 `{changed, settled, state}`：换仓、删行时调 `changed`；提交前等 `settled`（取建议还没回来、上次没取成的再取一次）；
+		// `state` 搬到整页时带过去接着跟（`from` / `department`）。
 		follow(form, kind, { company, department = "", warehouse, from = "" }) {
-			let last = from, offered = department;
-			return async () => {
+			let last = from, offered = department, running = null;
+			const run = async () => {
 				const control = form?.fields_dict?.department;
-				const now = warehouse() || "";
+				const now = warehouse() || "", before = last;
 				if (!control || !now || now === last) return;
 				last = now;
 				const untouched = () => (control.get_value() || "") === offered;
 				if (!untouched()) return;
-				const found = await p.place.defaults(kind, { company, context: now });
+				let found;
+				try { found = await p.place.defaults(kind, { company, context: now }); }
+				catch (error) { if (last === now) last = before; throw error; }
 				if (last !== now || !untouched() || found.department === offered) return;
 				offered = found.department;
 				control.set_input(offered);
 			};
+			const changed = () => (running = run());
+			return { changed, state: () => ({ department: offered, from: last }), async settled() {
+				await running?.catch(error => globalThis.pearnlyCaught?.(error, "department"));
+				await changed();
+			} };
 		},
 		// 列表：一列名称、一个原生筛选（公司没有部门时都不出）
 		column: () => (p.department.used() ? [{ fieldname: "department_name", width: 110, min_width: 76, label: __("Department") }] : []),
@@ -122,13 +133,13 @@
 	// 当前公司接了 Express（启动数据里当前那家带 `express_linked`）：仓库由 Express 主档同步来、期初从 Express 读回，
 	// ERP 里不给新建仓、不录期初（服务端同样拒，多仓闭环 P1）
 	// 当前公司的仓库归哪种账本管（服务端 `inventory.warehouses.ledger_of`）：空 = 自己建；接了 Express / MR.ERP 的只从账本读回
-	p.warehouse_ledger = () => (frappe.boot.pearnly_companies || []).find(row => row.is_current)?.warehouses_ledger || "";
-	p.express_company = () => Boolean((frappe.boot.pearnly_companies || []).find(row => row.is_current)?.express_linked);
+	p.warehouse_ledger = () => p.current_company()?.warehouses_ledger || "";
+	p.express_company = () => Boolean(p.current_company()?.express_linked);
 	// 当前公司接过 Express（同步落过库）：列表出 Express 列；断开后已写进 / 已断开的单照样看得见（主会话 11-01）
-	p.express_used = () => p.express_company() || Boolean((frappe.boot.pearnly_companies || []).find(row => row.is_current)?.express_used);
+	p.express_used = () => p.express_company() || Boolean(p.current_company()?.express_used);
 	// 当前公司的类型（用户 10-29）：汽车 / 手机电器按台管理，普通公司不出按台的格子与弹窗（服务端 `companies.unit_tracking` 同一口径）
 	const UNIT_KINDS = { vehicle: "vehicle", device: "device" };
-	p.unit_kind = () => UNIT_KINDS[(frappe.boot.pearnly_companies || []).find(row => row.is_current)?.company_type] || "";
+	p.unit_kind = () => UNIT_KINDS[p.current_company()?.company_type] || "";
 	p.unit_tracking = () => Boolean(p.unit_kind());
 	// 能不能改这类主档（供应商 / 客户 / 物料）：认服务端启动数据 `pearnly_edit`。原生 `frappe.model.can_write` 把「能建」也算成能写，
 	// 录采购 / 销售的人只能在单据里新建（12-10 走查 O2），打开已有的要是只读；启动数据里没有的表照旧看原生写权限
@@ -810,6 +821,7 @@
 				line.wrapper.remove();
 				lines.splice(lines.indexOf(line), 1);
 				relabel();
+				on_place?.();
 			}
 			// 扫码枪：码打完立刻补一个回车。网慢时 Link 下拉的结果还没回来，回车什么也没选中，
 			// 离开这一格时框架又把「不是商品编号的这串码」清掉，这一行就丢了（录制问题 #18）；

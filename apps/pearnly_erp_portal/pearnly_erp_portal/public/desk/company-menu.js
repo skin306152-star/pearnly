@@ -25,12 +25,15 @@
 			if (saved) Object.assign(frappe.boot, saved);
 			active = null; scope = ""; saved = null;
 		};
-		const enter = (company, company_name) => {
+		// `facts`：那家公司归哪种账本、有没有部门、类型（服务端 `masters.company.current_facts`，同启动数据里当前公司那一行）
+		const enter = (company, company_name, facts = {}) => {
 			leave();
 			if (!company || company === frappe.boot.pearnly_company) return;
-			saved = {pearnly_company: frappe.boot.pearnly_company, pearnly_company_name: frappe.boot.pearnly_company_name};
+			saved = {pearnly_company: frappe.boot.pearnly_company, pearnly_company_name: frappe.boot.pearnly_company_name,
+				pearnly_page_company: null};
 			active = company; scope = frappe.get_route()[0] || "";
-			Object.assign(frappe.boot, {pearnly_company: company, pearnly_company_name: company_name || company});
+			Object.assign(frappe.boot, {pearnly_company: company, pearnly_company_name: company_name || company,
+				pearnly_page_company: {name: company, company_name: company_name || company, ...facts}});
 		};
 		const outside = () => { const route = frappe.get_route(); return route[0] !== scope || route.length < 2; };
 		frappe.router?.on?.("change", () => { if (active && outside()) leave(); });

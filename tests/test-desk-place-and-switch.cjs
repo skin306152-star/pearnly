@@ -140,22 +140,55 @@ test('部门的建议跟着选的仓走，人动过的不覆盖', async () => {
   const make = value => { const control = { value, get_value() { return this.value; }, set_input(next) { this.value = next; } };
     return { control, form: { fields_dict: { department: control } } }; };
   const fresh = make('');
-  const changed = p.department.follow(fresh.form, 'purchase', { company: 'CO-1', department: '', warehouse: () => warehouse });
+  const { changed, settled, state } = p.department.follow(fresh.form, 'purchase', { company: 'CO-1', department: '', warehouse: () => warehouse });
   await changed();
   assert.deepEqual(asked, [], '还没选仓：不问');
-  warehouse = 'WH-1'; await changed(); await changed();
+  warehouse = 'WH-1'; await changed(); await changed(); await settled();
   assert.equal(fresh.control.value, 'DEP-WH-1');
   assert.equal(asked.length, 1, '同一个仓不重复问');
   warehouse = 'WH-2'; await changed();
   assert.equal(fresh.control.value, 'DEP-WH-2');
+  assert.deepEqual({ ...state() }, { department: 'DEP-WH-2', from: 'WH-2' });
+  // 搬到整页接着跟：没动过的照跟，清空过的不填回来
+  const moved = make('DEP-WH-2');
+  warehouse = 'WH-3';
+  await p.department.follow(moved.form, 'purchase', { ...state(), warehouse: () => warehouse }).changed();
+  assert.equal(moved.control.value, 'DEP-WH-3');
+  const emptied = make('');
+  await p.department.follow(emptied.form, 'purchase', { ...state(), warehouse: () => warehouse }).changed();
+  assert.equal(emptied.control.value, '');
   fresh.control.value = '';  // 人清空了：再换仓也不填回来
-  warehouse = 'WH-3'; await changed();
+  await changed();
   assert.equal(fresh.control.value, '');
-  const picked = make('DEP-9');
-  warehouse = 'WH-4'; await p.department.follow(picked.form, 'sales', { department: 'DEP-1', warehouse: () => warehouse })();
-  assert.equal(picked.control.value, 'DEP-9', '人选的不动');
-  await p.department.follow({ fields_dict: {} }, 'sales', { warehouse: () => 'WH-1' })();  // 公司没有部门：没有这一格
-  assert.equal(asked.length, 2);
+  await p.department.follow({ fields_dict: {} }, 'sales', { warehouse: () => 'WH-1' }).changed();  // 公司没有部门：没有这一格
+  assert.equal(asked.length, 3);
+});
+
+test('提交前等部门的建议取回来；上次没取成的再取一次', async () => {
+  const { p } = load();
+  let release, times = 0;
+  p.place.defaults = () => { times += 1; return times === 1 ? new Promise((_done, fail) => { release = () => fail(new Error('offline')); })
+    : Promise.resolve({ department: 'DEP-1' }); };
+  const control = { value: '', get_value() { return this.value; }, set_input(next) { this.value = next; } };
+  const follow = p.department.follow({ fields_dict: { department: control } }, 'sales', { warehouse: () => 'WH-1' });
+  follow.changed().catch(() => {});
+  const waiting = follow.settled();
+  release();
+  await waiting;
+  assert.equal(control.value, 'DEP-1');
+  assert.equal(times, 2);
+});
+
+test('LINE 编辑页打开别家公司的单：账本、部门、类型按那一家认，离开就还原', () => {
+  const { p, frappe } = load({ companies: [{ name: 'CO-1', is_current: true, warehouses_ledger: 'mrerp', departments_managed: true }] });
+  assert.equal(p.warehouse_ledger(), 'mrerp');
+  frappe.boot.pearnly_page_company = { name: 'CO-2', warehouses_ledger: '', departments_managed: false };
+  assert.equal(p.warehouse_ledger(), '');
+  assert.equal(p.department.managed(), false);
+  frappe.boot.pearnly_page_company = null;
+  assert.equal(p.warehouse_ledger(), 'mrerp');
+  for (const name of ['purchase.js', 'sales.js'])
+    assert.match(read(`apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/${name}`), /page_company\.enter\(opened\.company, opened\.company_name, opened\.company_facts\)/);
 });
 
 test('采购 / 销售页的建议仓先用单上带着的仓（LINE 里问的那个），服务端按 context 认', async () => {

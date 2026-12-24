@@ -45,7 +45,7 @@
 		const priced = direction === "in" || adjust;
 		// 弹窗点「全屏编辑」时把已填的值带进二级页面（两边在同一个闭包里，不必写进 URL）。
 		let carry = null;
-		let list, form, lines = null, head = null, page_files = null;
+		let list, form, lines = null, head = null, page_files = null, department_follow = null;
 
 		// 单据号的那一格：新建时把**当前要发的号**显示出来（只读预览，不占号）—— 号由系统发、
 		// 不给改，但要看得见（旧系统 mrerp 的表单也是把号填进只读输入框）。
@@ -108,16 +108,15 @@
 		// 只有一个仓的公司不出仓库栏。调拨的行就是单头调出仓，单头一变行跟着变（`p.place.track`）。
 		let place = null;
 		// 把逐条明细挂到某一处（弹窗 / 整页），并把实例记在闭包上（按钮、取值、搬家都要用）。
-		// `follow`：新单的部门跟着第一条行选的仓取建议（`p.department.follow`）；已存的草稿照单上的
-		function mount_lines(container, rows, target, defaults = {}, department = "", follow = false) {
+		// `follow`：新单的部门跟着第一条行选的仓取建议（`p.department.follow` 的起点 `{department, from}`）；已存的草稿照单上的，不给
+		function mount_lines(container, rows, target, defaults = {}, department = "", follow = null) {
 			head = target;
 			p.place.put(head, "department", department);
 			const first_place = () => lines?.lines.map(line => line.form?.get_value("warehouse")).find(Boolean) || "";
-			const on_place = follow && !transfer && p.department.follow(head, prefill_kind,
-				{ department, warehouse: first_place, from: defaults.warehouse || (rows || []).find(row => row.warehouse)?.warehouse || "" });
+			department_follow = follow && !transfer ? p.department.follow(head, prefill_kind, { ...follow, warehouse: first_place }) : null;
 			const value = key => head?.fields_dict?.[key]?.get_value() || "";
 			lines = p.trade.lines_editor(t, { cost: true, locked_price: !priced, adjust, data: rows || [],
-				single: Boolean(defaults.single), ...(on_place ? { on_place: () => void on_place() } : {}),
+				single: Boolean(defaults.single), on_place: () => void department_follow?.changed(),
 				warehouse: () => (transfer ? value("warehouse") : (defaults.warehouse || "")),
 				...(transfer ? { to_warehouse: () => value("to_warehouse") } : {}) });
 			place = transfer ? p.place.track(head, () => lines.rows()) : null;
@@ -359,6 +358,10 @@
 			d = p.dialog(name ? (doc.doc_no || name) : title_new(), fields, editable ? t("trade.action.submit") : t("trade.close"),
 				async (values, dialog) => {
 					if (!editable) { dialog.hide(); return; }
+					if (department_follow) {
+						await department_follow.settled();
+						values.department = head.fields_dict.department?.get_value() || "";
+					}
 					// 明细不在弹窗的 `get_values()` 里（它们是逐条的小表单），单独取；
 					// 必填没填时它会展开那一段并返回 null —— 那就别提交。
 					const rows = lines ? lines.values() : values.lines;
@@ -381,13 +384,13 @@
 			await files.load();
 			// 明细：录入时是**逐条摊开**的（见 `mount_lines`）；只读查看是共用只读表（`p.trade.show_lines`）。
 			if (editable) mount_lines(d.fields_dict.lines.$wrapper, doc.lines || null, d, defaults,
-				doc.department || (name ? "" : defaults.department), !name);
+				doc.department || (name ? "" : defaults.department), name ? null : { department: defaults.department, from: defaults.warehouse });
 			else await p.trade.show_lines(d);
 			// 只有新建（或还没提交的草稿）才摊成整页；已提交的单据点开就是看。
 			if (editable) {
 				// 搬到整页去改：明细也一起带走（这里**不校验**，过去了再改）。
 				p.edit_all(d, t("trade.action.fullPage"), url(SECOND), values => {
-					carry = { ...values, lines: lines ? lines.values({ check: false }) : values.lines, attachments: files.carry() };
+					carry = { ...values, lines: lines ? lines.values({ check: false }) : values.lines, attachments: files.carry(), followed: department_follow?.state() };
 				});
 			}
 		}
@@ -412,7 +415,8 @@
 			if (!current()) return;
 			form = p.layout(page.main, [...entry_fields({ doc: values, doc_no, editable: true, data, defaults }), ...attachment_fields(true)]);
 			mount_lines(form.fields_dict.lines.$wrapper, data, form, defaults,
-				carried ? p.department.value(values) : defaults.department, !carried || !p.department.value(values));
+				carried ? p.department.value(values) : defaults.department,
+				carried ? values.followed : { department: defaults.department, from: defaults.warehouse });
 			page_files = attachments_area(form, { can_attach: true });
 			page_files.restore(values.attachments);
 			await page_files.load();
@@ -422,6 +426,7 @@
 
 		async function submit_new() {
 			if (page_sending) return;  // 整页防连点：上一次还没回来不再交（12-02）
+			await department_follow?.settled();
 			const values = entry_values();
 			if (!values) return;
 			if (!await units(values.lines, values, direction)) return;
@@ -446,7 +451,7 @@
 		let open_after = null;
 		async function render(rest, current) {
 			p.clear_page(page);
-			list = null; form = null; lines = null; head = null; page_files = null;
+			list = null; form = null; lines = null; head = null; page_files = null; department_follow = null;
 			if (!rest.length) {
 				open_list();
 				const name = open_after;
