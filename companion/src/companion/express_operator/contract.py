@@ -81,8 +81,6 @@ REASONS = {
     # 保存途中停住（认不出的框、Express 被关）：账套里留了这张的半截单（单头在，金额 / 明细 / 凭证 / 税缺一样或几样）。
     # 不重录、不作废，结果 meta 带 partial {docnum, missing} 与 docnum；Express 还留着等人答框时另带 held {computer, account_set}
     "partial_saved": HUMAN,
-    # 单已存完、记的是付现金，付款方式没改过去（Express 第一次保存前选不了付款方式）：同样带 partial {docnum, missing: [payment]}
-    "payment_left": HUMAN,
     "left_open": HUMAN,
     # 另一台电脑正在存、持着要锁的行（Express 锁重试框 ข้อมูลมีผู้อื่นใช้งานอยู่，12-03 X0）：等满 engine.LOCK_WAIT_S 还在才转人工
     "record_locked": HUMAN,
