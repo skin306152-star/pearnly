@@ -112,6 +112,7 @@ class SalesEntry:
     due_date_be: str = ""
     cash_account: str = ""
     customer_type: str = ""
+    pay: Optional[Any] = None  # 载荷 30：不是收现金的用哪种收款方式（写前按账套核过，``pay_method.plan``，那里给）
     customer_payterm: Optional[int] = None
 
 
@@ -195,6 +196,9 @@ def validate_sales_payload(
         problem = guided.shape_problem(payload, doctype, "customer")
         if problem is not None:
             return PayloadValidationResult(False, *problem)
+    problem = guided.pay_method_problem(payload, doctype)
+    if problem is not None:
+        return PayloadValidationResult(False, *problem)
 
     return PayloadValidationResult(True)
 

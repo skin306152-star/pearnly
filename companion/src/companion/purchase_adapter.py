@@ -102,6 +102,7 @@ class PurchaseEntry:
     due_date_be: str = ""
     cash_account: str = ""
     supplier_type: str = ""
+    pay: Optional[Any] = None  # 载荷 30：不是付现金的用哪种付款方式（写前按账套核过，``pay_method.plan``，那里给）
     supplier_payterm: Optional[int] = None
 
 
@@ -233,6 +234,9 @@ def validate_purchase_payload(
         problem = guided.shape_problem(payload, doctype, "supplier")
         if problem is not None:
             return PayloadValidationResult(False, *problem)
+    problem = guided.pay_method_problem(payload, doctype)
+    if problem is not None:
+        return PayloadValidationResult(False, *problem)
 
     return PayloadValidationResult(True)
 

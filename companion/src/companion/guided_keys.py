@@ -11,7 +11,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
 from .payload_contract import (GUIDED_KEYS, GUIDED_PAYLOAD_VERSION, OPERATOR_DUE_DATE_PAYLOAD_VERSION, OPERATOR_HEADER_KEYS,
-                               OPERATOR_LINE_KEYS)
+                               OPERATOR_LINE_KEYS, PAY_METHOD_PAYLOAD_VERSION)
 
 HEADER_KEYS = GUIDED_KEYS["header"]
 LINE_KEYS = GUIDED_KEYS["line"]
@@ -33,6 +33,7 @@ PAYTERM_MAX = 999
 CREDIT_DOCTYPES = ("RR", "IV")  # 赊购 / 赊销：可带到期日
 CASH_DOCTYPES = ("HP", "HS")  # 现购 / 现销：可带现金科目
 STOCK_IN, STOCK_OUT = "stock_item", "stock_sale"
+PAY_METHOD_KEY = "pay_method"  # 载荷 30（D-56）：现购 / 现销不是付现金的，用账套里哪种付款 / 收款方式
 PARTY_BLOCKS = ("supplier", "customer")
 
 
@@ -136,6 +137,24 @@ def _be_date(value) -> bool:
     except ValueError:
         return False
     return True
+
+
+def pays_by_method(payload: Dict[str, Any]) -> bool:
+    """版本 ≥ 30 才读这个键（旧载荷带了也不读，同 :func:`active`）。"""
+    version = (payload or {}).get("payload_version", 1)
+    return type(version) is int and version >= PAY_METHOD_PAYLOAD_VERSION and PAY_METHOD_KEY in payload
+
+
+def pay_method_problem(payload: Dict[str, Any], doctype: str) -> Optional[Tuple[str, str]]:
+    """类型与取值；合格回 ``None``，否则 ``(子码, 原文)``。"""
+    if not pays_by_method(payload):
+        return None
+    given = payload[PAY_METHOD_KEY]
+    if doctype not in CASH_DOCTYPES or "pos" in payload or "refund" in payload:
+        return ERR_PAYLOAD_INVALID, "pay_method only goes on a plain cash purchase or cash sale"
+    if not isinstance(given, dict) or not all(isinstance(given.get(key), str) and given[key].strip() for key in ("prefix", "account")):
+        return ERR_PAYLOAD_INVALID, "pay_method needs a prefix and an account"
+    return None
 
 
 def shape_problem(payload: Dict[str, Any], doctype: str, block: str) -> Optional[Tuple[str, str]]:

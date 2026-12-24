@@ -32,7 +32,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import dbf
 
 from . import dbf_schema as S
-from . import stock_lookup, stock_template
+from . import account_rules, payment_methods, stock_lookup, stock_template
 from .logger import get_logger
 
 log = get_logger(__name__)
@@ -579,6 +579,20 @@ def _optional(probe, account_dir) -> List[Dict[str, str]]:
         return []
 
 
+def _pay_methods(account_dir) -> Dict[str, Any]:
+    """账套自己的付款 / 收款方式与现金科目（12-24 D-56，同 ERP 主档读回那三栏）：现购 / 现销写明转账付的，服务端按它出题。
+    读不出哪一栏就不带哪一栏（服务端留着上一份）。"""
+    found: Dict[str, Any] = {}
+    for key, read in (("payment_types", lambda: payment_methods.reported(account_dir, payment_methods.PAYMENT_TYPES)),
+                      ("receipt_types", lambda: payment_methods.reported(account_dir, payment_methods.RECEIPT_TYPES)),
+                      ("cash_account", lambda: account_rules.default_account(account_dir, "ACCNUM00"))):
+        try:
+            found[key] = read()
+        except Exception:
+            log.exception("%s failed: %s", key, account_dir)
+    return found
+
+
 def _within_size(lists: Dict[str, List[Dict[str, str]]]) -> Tuple[Dict[str, List[Dict[str, str]]], List[str]]:
     """三张主档合计不超过 :data:`CATALOG_MAX_BYTES` → (要报的, 没报全的那几张)。"""
     sizes = {name: [len(json.dumps(row, ensure_ascii=False).encode("utf-8", "replace")) + 2 for row in rows]
@@ -648,6 +662,7 @@ def catalog_payload(account_dir) -> Dict[str, Any]:
     return {
         **lists,
         "departments": _optional(probe_departments, account_dir),
+        **_pay_methods(account_dir),
         **({"warehouses": warehouses} if warehouses is not None else {}),
         # 单位表是空的 = 没读到（每本 Express 账都有单位）：不带这个键，云端留着上一份
         **({"units": units} if units else {}),

@@ -32,6 +32,7 @@ from . import glbal_mark
 from . import guided
 from . import last_price
 from . import master_create
+from . import pay_method
 from . import pos_journal
 from . import price_digits
 from . import service_vat
@@ -389,6 +390,9 @@ def write_sale(
     refusal = guided.choices_needed(account_dir, payload, guided.STOCK_OUT)
     if refusal:
         return DbfWriteResult(False, error_code=refusal.code, error=refusal.detail, choice=refusal.choice)
+    entry.pay, refused = pay_method.plan(account_dir, payload)
+    if refused:
+        return DbfWriteResult(False, error_code=refused[0], error=refused[1])
     vatprd = S.be_yymmdd_to_greg(payload.get("vat_period_be") or docdate_be)
     base = Decimal(entry.base_amount)
     vat = Decimal(entry.vat_amount)
@@ -532,7 +536,8 @@ def _record_sale(account_dir, entry, payload, docdate_be, docdat, vatprd, base, 
             pos_differ.extend(pos_journal.verify(account_dir, vouchers, cash_acc, journal_since, docdat=docdat,
                                                  rows=written))
         problem = master_create.verify_created(account_dir, parties) \
-            or product_master.verify_created(account_dir, nonstock, stock, accounts)
+            or product_master.verify_created(account_dir, nonstock, stock, accounts) \
+            or pay_method.problem(account_dir, entry.pay, docnum, total, written)
         if problem:
             raise _WriteError(problem, ERR_VERIFY)
         clock.lap("verify")
@@ -630,7 +635,7 @@ def _write_all(
     if cash:
         # 现销:Express 原生借现金(ISINFO.ACCNUM00),完全不碰应收(真实账套 1.4 万张 HS 无一例外;2026-10-08 核对)。
         # 载荷 21:人在引导卡上选了收款科目(``cash_account``,现金或银行,写前已核可记账)就借它
-        cash_acc = entry.cash_account or account_rules.default_account(account_dir, "ACCNUM00")
+        cash_acc = entry.pay.account if entry.pay else entry.cash_account or account_rules.default_account(account_dir, "ACCNUM00")
         if debits and cash_acc and account_rules.postable_account(account_dir, cash_acc):
             debits[0]["acc"] = cash_acc
     else:
@@ -695,6 +700,7 @@ def _write_all(
                 "REMAMT": 0.0 if cash else netamt,
                 "CSHRCV": netamt if cash else 0.0,
                 "IVCAMT": netamt if cash else 0.0,
+                **pay_method.head_fields(entry.pay, netamt, ar.field_names),  # 不是收现金的（载荷 30）
                 "DOCSTAT": "N",
                 "USERID": userid,
                 **entered_today(ar),
@@ -816,6 +822,8 @@ def _write_all(
         gl_lines.extend(written)
     else:
         rec.extend(glbal_mark.ops(account_dir, written))  # 科目余额对应格标待重算（照 Express 原生，11-12）
+    pay_method.record(account_dir, entry.pay, rec, docnum=docnum, docdat=docdat, amount=total, party=entry.customer_code, name=name,
+                      depcod=depcod, userid=userid)
 
     if following is not None:  # 自己的号（日汇总的日期号、票面号）一律不动 Express 的下一个号，正好等于它也不动（12-23 D-25 实录）
         _set_running(account_dir, prefix, book_prefix, following, rec)

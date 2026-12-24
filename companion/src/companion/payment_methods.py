@@ -24,9 +24,12 @@ from typing import Dict, List, Mapping, Optional
 import dbf
 
 from . import dbf_schema as S
+from .logger import get_logger
+
+log = get_logger(__name__)
 
 RECEIPT_TYPES = "ZR"   # 收款方式（ISRUN.DOCTYP）
-PAYMENT_TYPES = "ZP"   # 付款方式（付款单 PS 用，本批不写）
+PAYMENT_TYPES = "ZP"   # 付款方式（现购 HP 不是付现金的用它，``pay_method``；付款单 PS 没做）
 # 科目类别（服务端 ``collection.contracts.ACCOUNT_CLASSES`` 同值，契约测试守住）
 ACCOUNT_BANK = "bank"
 ACCOUNT_CASH_GROUP = "cash_group"
@@ -94,6 +97,20 @@ def bank_account_of(row: dict, accounts: Dict[str, Dict[str, str]]) -> Optional[
         return None
     return {"code": hit["code"], "bank": hit["bank"], "short": hit["short"], "number": hit["number"], "branch": hit["branch"],
             "via": via}
+
+
+def reported(account_dir, doctyp: str) -> List[dict]:
+    """报给服务端的收 / 付款方式：:func:`types` 逐行，指得到户头的带 ``bank_account``（按钮标签用；户头读不出就不带）。"""
+    rows = types(account_dir, doctyp)
+    try:
+        accounts = bank_rows(account_dir)
+        for row in rows:
+            bank = bank_account_of(row, accounts)
+            if bank:
+                row["bank_account"] = bank
+    except Exception:  # noqa: BLE001 — 户头只是标签
+        log.info("收付款方式的户头读不出，这份不带户头")
+    return rows
 
 
 def method_uses(account_dir, book_prefix: str) -> Dict[str, int]:
