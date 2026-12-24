@@ -246,12 +246,16 @@ def assumed_card(company: str, doc_ids: List[str], hint: str = "", answers=None)
     rows = [row for row in answers or () if isinstance(row, Mapping) and not str(row.get("key") or "").startswith(
         (LEDGER_PREFIX, MISMATCH_PREFIX, "operator-"))]
     assume: Dict[str, List[Dict[str, Any]]] = {}
-    kept: set = set()   # 按暂答判就掉出这张卡的单（:func:`_fell_out`）：这几张不按暂答判，题照原样留在卡上
+    # 按暂答判就掉出这张卡的单（:func:`_fell_out`）：退回上一轮它还看项时的暂答（``good``，第一轮就掉出的不按暂答判），之后不再展开；
+    # 题照那时的样子留在卡上（依赖题的答案让它写不了时，依赖题也还在），答案照收照记
+    kept: set = set()
+    good: Dict[str, List[Dict[str, Any]]] = {}
     for _pass in range(ASSUME_PASSES if rows else 0):
         keys = {item["key"] for item in card_contracts.items_of(found)}
         expanded, _errors = card_contracts.expand(found, [row for row in rows if str(row.get("key") or "") in keys])
         expanded = {doc_id: [{"kind": item["kind"], "subject": item["subject"], "value": item["value"]} for item in items]
                     for doc_id, items in expanded.items() if items and doc_id not in kept}
+        expanded.update({doc_id: good[doc_id] for doc_id in kept if doc_id in good})
         if expanded == assume:
             break
         assume = expanded
@@ -259,8 +263,10 @@ def assumed_card(company: str, doc_ids: List[str], hint: str = "", answers=None)
         fell = _fell_out(first, found, rows, assume)
         if fell:
             kept |= fell
-            assume = {doc_id: items for doc_id, items in assume.items() if doc_id not in fell}
+            assume = {doc_id: good[doc_id] if doc_id in fell else items for doc_id, items in assume.items()
+                      if doc_id not in fell or doc_id in good}
             found = precheck_api.card(company, doc_ids, hint, assume) if assume else first
+        good.update({doc_id: items for doc_id, items in assume.items() if doc_id not in fell})
     if assume:
         # 没按暂答时就有的项（:func:`answer` 记「问过」只记它们与真答了的：按暂答才冒出来、这次没答的依赖题下一轮照问，不当问过留下）
         found["_assume"], found["_base"] = assume, base

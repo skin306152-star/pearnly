@@ -1633,7 +1633,10 @@ class AnswerThatLeavesATicketUnwritable(Base):
         self.no_party = set(self.doc_ids)   # 这几张定了记录自己的题以后，判出缺供应商写不了
 
     def card(self, company, doc_ids, hint="", assume=None):
-        settled = {d for d in doc_ids if (assume or {}).get(d) or any(i.get("source") == c.REMEMBERED for i in self.items[d])}
+        # 定了哪一类就判得出缺供应商（默认记录自己的题 = 付款；``falls_on = "account"``：要到依赖题科目定了才判得出）
+        kind = getattr(self, "falls_on", "")
+        settled = {d for d in doc_ids if any(not kind or r["kind"] == kind for r in (assume or {}).get(d) or ())
+                   or any(i.get("source") == c.REMEMBERED and (not kind or i["kind"] == kind) for i in self.items[d])}
         self.not_writable = {d: "partial_fields" for d in settled if d in self.no_party}
         return super().card(company, doc_ids, hint, assume)
 
@@ -1677,6 +1680,24 @@ class AnswerThatLeavesATicketUnwritable(Base):
         peeked = run.peek(name, {"answers": [{"key": first["key"], "value": "cash"}, {"key": second["key"], "value": "cash"}]},
                           self.docs[name].version)
         self.assertEqual(sorted(q["kind"] for q in peeked["card"]["questions"]), ["account", "payment", "payment"])
+
+
+    def test_a_dependent_answer_that_makes_the_ticket_unwritable_keeps_the_dependent_question_on_the_card(self):
+        # 审查（12-25）：源题答了照旧可写、冒出依赖题（科目），依赖题答了才判成写不了：依赖题也留在卡上、交得上
+        self.second_round, self.falls_on, self.no_party, self.doc_ids = True, "account", {"I:1"}, ["I:1"]
+        name, found = self.to_card()
+        pay = found["card"]["questions"][0]
+        version = self.docs[name].version
+        account = next(q for q in run.peek(name, {"answers": [{"key": pay["key"], "value": "cash"}]}, version)["card"]["questions"]
+                       if q["kind"] == "account")
+        answers = [{"key": pay["key"], "value": "cash"}, {"key": account["key"], "value": "51-01"}]
+        self.assertEqual(sorted(q["key"] for q in run.peek(name, {"answers": answers}, version)["card"]["questions"]),
+                         sorted([pay["key"], account["key"]]))
+        done = self.answer_card(name, answers)
+        self.assertNotIn("outcome", done)
+        self.assertEqual(done["stage"], documents.REVIEW)
+        self.assertEqual([sorted(a["key"] for a in r["answers"]) for r in self.recorded if r["guided"]],
+                         [sorted([pay["key"], account["key"]])])
 
 
 class ResultSaysWhyAtConfirm(unittest.TestCase):
