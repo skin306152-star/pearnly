@@ -373,16 +373,17 @@ def _verify(account_dir, docnum: str, found, source: str, target: str, depcod: s
         heads = [r for r in stock_location.rows_where(account_dir, head, "STTRN", "DOCNUM", {docnum}) if (r.DOCNUM or "").strip() == docnum]
         if len(heads) != 1 or (heads[0].LOCCOD or "").strip() != source or (heads[0].PEOPLE or "").strip() != target:
             fail(f"{len(heads)} header rows or wrong locations", "STTRN")
-        if account_rules._gv(heads[0], "DEPCOD") != depcod:
+        if account_rules.has_field(head, "DEPCOD") and account_rules._gv(heads[0], "DEPCOD") != depcod:  # 老账套没有这一栏就没写
             fail(f"department {account_rules._gv(heads[0], 'DEPCOD')!r}, expected {depcod!r}", "STTRN")
     finally:
         head.close()
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)
     try:
         pairs: Dict[str, list] = {}
+        kept = account_rules.has_field(table, "DEPCOD")
         for r in stock_location.rows_where(account_dir, table, "STCRD", "DOCNUM", {docnum}):
             if (r.DOCNUM or "").strip() == docnum:
-                if account_rules._gv(r, "DEPCOD") != depcod:
+                if kept and account_rules._gv(r, "DEPCOD") != depcod:
                     fail(f"detail department {account_rules._gv(r, 'DEPCOD')!r}, expected {depcod!r}", "STCRD")
                 pairs.setdefault(str(r.SEQNUM or "").strip(), []).append(
                     ((r.POSOPR or "").strip(), (r.LOCCOD or "").strip(), (r.STKCOD or "").strip(), _dec(r.XTRNQTY)))

@@ -72,13 +72,14 @@ def check_quantities(account_dir, rec) -> None:
     - 照主档包装记的行不核库存单位数量：那是 Express 自己拿系数乘出来的，真账套就有 1.408 这种比设置细的系数。"""
     from . import stock_units
 
-    rows = list(rec.pending("STCRD"))
-    if not rows:
+    quantities = [(str(row.get("STKCOD") or "").strip(), Decimal(repr(round(float(row.get("TRNQTY") or 0), 8)))) for row in rec.pending("STCRD")]
+    # 整数哪种设置都录得进；只有带小数的库存行才要读设置（服务、费用单不因为读不到它写不成）
+    stock = [(code, qty) for code, qty in quantities if qty != qty.to_integral_value()
+             and str((stock_units._master(account_dir, code) or {}).get("STKTYP") or "").strip() == "0"]
+    if not stock:
         return
     digits = places(account_dir, QTY_FIELD)
-    quantities = [(str(row.get("STKCOD") or "").strip(), Decimal(repr(round(float(row.get("TRNQTY") or 0), 8)))) for row in rows]
-    unfit = [f"{code} · {format(qty.normalize(), 'f')}" for code, qty in quantities
-             if not quantity_fits(qty, digits) and str((stock_units._master(account_dir, code) or {}).get("STKTYP") or "").strip() == "0"]
+    unfit = [f"{code} · {format(qty.normalize(), 'f')}" for code, qty in stock if not quantity_fits(qty, digits)]
     if unfit:
         raise QuantityTooFine(f"more than {digits} decimals in a quantity: {', '.join(dict.fromkeys(unfit))[:200]}")
 

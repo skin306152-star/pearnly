@@ -423,3 +423,4 @@ def test_an_old_item_table_without_unit_columns_reports_items_as_before(tmp_path
 
     assert CP.item_units(lambda field: CP._gv(Old(STKCOD="A"), field)) == {}
     assert CP.item_units({"QUCOD": "ชน", "SQUCOD": "กล", "SFACTOR": "."}.get) == {"unit": "ชน", "sale_unit": "กล"}
+    assert CP.item_units({"QUCOD": "ชน", "SQUCOD": "กล", "SFACTOR": 1e300}.get) == {"unit": "ชน", "sale_unit": "กล"}  # 一格坏数不挡整份目录
