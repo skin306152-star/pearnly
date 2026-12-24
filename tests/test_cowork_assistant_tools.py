@@ -987,6 +987,15 @@ class EditDocumentTests(unittest.TestCase):
         self.assertEqual(out["status"], "not_saved")
         self.assertEqual(len(self.saved), 1)
 
+    def test_lines_with_the_same_name_keep_their_own_posting_kind(self):
+        """12-24 审查：同名两行一行没选、一行选了存货时，改明细不能把存货挪到没选的那行；自己给了类型的行也占掉它原来那一行。"""
+        for old, given, kinds in (((None, "stock"), (None, None), [None, "stock"]), (("service", "stock"), ("stock", None), ["stock", "stock"])):
+            self.doc["pages"][1]["fields"]["items"] = [{"name": "Ice", "qty": "1", "subtotal": str(at), **({"posting_kind": kind} if kind else {})}
+                                                       for at, kind in enumerate(old, 1)]
+            json.loads(tools.edit_document({"document": "H1", "version": 4, "basis": "the user said so", "items": [
+                {"name": "Ice", "qty": "2", "subtotal": "9", **({"posting_kind": kind} if kind else {})} for kind in given]}))
+            self.assertEqual([line.get("posting_kind") for line in self.saved[-1][1][1]["fields"]["items"]], kinds)
+
     def test_editing_items_keeps_each_lines_printed_unit(self):
         """D-99（12-24）：CC 改明细不丢票面单位（丢了推送就不换算），也不配错：同名同数、只改品名、改数量的沿用；同名几行单位不同又对不上数、
         换成别的物料、新加的行不带；给了 unit 照给的，空串去掉。"""
@@ -999,6 +1008,8 @@ class EditDocumentTests(unittest.TestCase):
                 ([ice, box], [row("Ice", 1, 120)], ["กล่อง"]),
                 ([ice, box], [row("Ice", 48, 480), row("Water", 1, 120)], ["ชิ้น", "กล่อง"]),
                 ([ice, box], [row("Ice", 7, 70)], [None]),
+                ([ice, box], [row("Ice", 50, 500), row("Ice", 2, 240)], ["ชิ้น", "กล่อง"]),
+                ([{"name": "Ice", "qty": "48", "amount": "480", "unit": "ชิ้น"}], [row("Ice cube", 48, 480)], ["ชิ้น"]),
                 ([ice, tee], [row("Rice", 2, 1000), row("Tee", 2, 240)], [None, "กล่อง"]),
                 ([ice, tee], [row("Ice", 4, 480, unit="กล่อง"), row("Tee", 2, 240, unit="")], ["กล่อง", None]),
                 ([{**ice, "qty": "?"}], [row("Ice", 48, 480)], ["ชิ้น"])):
