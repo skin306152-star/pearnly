@@ -122,7 +122,7 @@ def prepare(doctype, name, document) -> dict:
     held = printed.hold(doctype, name) if doctype != STOCK else None  # 识别来的单票面合计没有 / 对不上：同 Express 直写停下
     if held:
         return {"hold": held}
-    body = document(doctype, name)
+    body = for_mrerp(document(doctype, name))
     # 选账套与「同期两本选一次」的记忆在 express / 公司接入一侧（它们经 `express.push` 反向用到本模块）：用到时再导入
     from pearnly_erp_portal.express import choices as express_choices
     from pearnly_erp_portal.mrerp import catalog
@@ -154,8 +154,22 @@ def prepare(doctype, name, document) -> dict:
             "company": row, "direction": body["direction"], "book": book, "body": body, "doc_kind": found.get("doc_kind")}
 
 
+VAT_LINE_LANGUAGES = ("th", "zh", "en", "ja")
+
+
+def for_mrerp(body) -> dict:
+    """写账单据（`express.push.document` / `form_document`）→ 写 MR.ERP 用的样子：采购单上「不可抵扣的增值税」那一行标成记在通用费用物料
+    上（`contracts.mark_expensed_vat`：不当新物料问单位、建档；12-25 D-114）。准备导入与卡上问单位（:func:`units_of`）都先过这里，
+    问的和写的是同一份明细。标过的再过一次不变。"""
+    if not body or body.get("direction") != "purchase":
+        return body
+    # 这一行的品名同识别补行时的站点用词（`purchasing.recognition._vat_line_name`）：四种语言都认，站点语言改过的旧单照认
+    return contracts.mark_expensed_vat(body, {frappe._("Non-claimable VAT", lang=language) for language in VAT_LINE_LANGUAGES})
+
+
 def units_of(row, book, body, doc_kind) -> dict:
     """这张单各行在 MR.ERP 的单位：随单新建的用哪个（``units``），已有物料换不过去时人答过的（``answers``），要人选的（``needed``）。"""
+    body = for_mrerp(body)
     if body["direction"] == "purchase" and doc_kind in contracts.EXPENSE_KINDS:
         return {"units": {}, "answers": {}, "needed": []}
     units, asked = new_units_of(row, book, body)
@@ -221,6 +235,11 @@ def new_units_of(row, book, body) -> tuple:
 
     direction = body["direction"]
     fields = express_contracts.pages(body)[0]["fields"]
+    # 记在通用费用物料上的行（:func:`for_mrerp`）不问单位：页面明细与单据明细一行对一行，标记照带过去
+    shown, lines = list(fields.get("items") or ()), list(body.get("items") or ())
+    if len(shown) == len(lines):
+        fields = {**fields, "items": [{**item, new_units.EXPENSE_LINE: True} if line.get(new_units.EXPENSE_LINE) else item
+                                      for item, line in zip(shown, lines)]}
     known = {"observed": choices.observed(row, book), "mapped": contracts.products(body, _ledger_codes(row.name, body))}
     subjects = new_units.subjects(fields, direction)
     units, needed = new_units.judge(fields, direction, remembered=express_choices.chosen_many(row.name, new_units.UNIT, subjects)

@@ -362,10 +362,12 @@ class MrErpImport:
             return self._not_created(customers, missing)
         return self._import_masters(get_module("master_customer"), records, {**mappings, **shared}, "A")
 
-    def create_products(self, products: List[Dict[str, Any]], mappings: Dict[str, Any]) -> Dict[str, bool]:
+    def create_products(self, products: List[Dict[str, Any]], mappings: Dict[str, Any], expense: Optional[bool] = None) -> Dict[str, bool]:
         """自建商品(idempotent)· 导入 impstkmas · 返回 {商品码: 成功，或 MR.ERP 里已有那件的代码}。
-        分类 / 科目取这家公司的主档与参考科目，单位逐件带（`AccountDefaults.new_items`）；费用物料取这份账套选的费用科目与单位。"""
-        expense, defaults, there = bool(getattr(self.module, "expense", False)), self._defaults(), {}
+        分类 / 科目取这家公司的主档与参考科目，单位逐件带（`AccountDefaults.new_items`）；费用物料取这份账套选的费用科目与单位。
+        ``expense``：建的是不是通用费用物料（没给按这一组是不是费用采购；货品采购里有记费用的行时建那一件，`autocreate`）。"""
+        expense = bool(getattr(self.module, "expense", False)) if expense is None else bool(expense)
+        defaults, there = self._defaults(), {}
         try:
             values = defaults.products(expense=expense)
             if not expense:

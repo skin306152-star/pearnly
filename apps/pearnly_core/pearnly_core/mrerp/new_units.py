@@ -99,6 +99,16 @@ def items_of(history: Mapping[str, Any]) -> Iterable[Dict[str, Any]]:
     return []
 
 
+# 明细行的标记：这一行记在通用费用物料上（同费用采购那件，`push.xlsx.purchase._expense_item_code`），不按品名找物料、不随单新建、不问单位。
+# 现在只有 ERP 采购单上识别补的「不可抵扣的增值税」那一行带（`pearnly_erp_portal.mrerp.contracts.mark_expensed_vat`，12-25 D-114）
+EXPENSE_LINE = "expense_line"
+
+
+def goods_items_of(history: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """:func:`items_of` 里按品名对物料的那些行（去掉记在通用费用物料上的，:data:`EXPENSE_LINE`）。"""
+    return [item for item in items_of(history) if not item.get(EXPENSE_LINE)]
+
+
 def line_name(item: Mapping[str, Any]) -> str:
     return str(item.get("name") or item.get("description") or "").strip()
 
@@ -119,7 +129,7 @@ def _party(fields: Mapping[str, Any], direction: str) -> Tuple[Any, Any]:
 def subjects(fields: Mapping[str, Any], direction: str) -> List[str]:
     """这张单各件物料记单位的归类键（取记过的用）。"""
     tax, party = _party(fields, direction)
-    return list(dict.fromkeys(item_subject(direction, tax, party, line_name(item)) for item in items_of({"fields": fields}) if line_name(item)))
+    return list(dict.fromkeys(item_subject(direction, tax, party, line_name(item)) for item in goods_items_of({"fields": fields}) if line_name(item)))
 
 
 def judge(fields: Mapping[str, Any], direction: str, *, observed: Optional[Mapping[str, Any]], remembered: Mapping[str, str],
@@ -137,7 +147,7 @@ def judge(fields: Mapping[str, Any], direction: str, *, observed: Optional[Mappi
     tax, party = _party(fields, direction)
     codes = {row["code"] for row in table}
     rows: Dict[str, List[Mapping[str, Any]]] = {}
-    for item in items_of({"fields": fields}):
+    for item in goods_items_of({"fields": fields}):
         name = line_name(item)
         if name and not _resolve_product_code(name, lookup) and not is_known(name, known):
             rows.setdefault(product_code(name), []).append(item)
@@ -155,4 +165,4 @@ def judge(fields: Mapping[str, Any], direction: str, *, observed: Optional[Mappi
     return units, needed
 
 
-__all__ = ["MAPPING", "STOP", "existing", "is_known", "item_mark", "item_marks", "items_of", "judge", "known_items", "line_name", "printed_unit", "product_code", "subjects"]
+__all__ = ["EXPENSE_LINE", "MAPPING", "STOP", "existing", "goods_items_of", "is_known", "item_mark", "item_marks", "items_of", "judge", "known_items", "line_name", "printed_unit", "product_code", "subjects"]
