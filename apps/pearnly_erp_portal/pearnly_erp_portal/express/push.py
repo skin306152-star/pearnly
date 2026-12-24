@@ -1276,10 +1276,14 @@ def link_party(doctype, name, company, code):
 
 
 LINES = {SALES: "ERP Sales Document Line", PURCHASE: "Purchase Line"}
-# 引用商品的表 → 怎么认这一行是哪家公司的：明细表看主表上的公司 / 仓库 ``(主表, 栏)``，其余（None）直接看这一行的仓库
-PRODUCT_USES = {"Purchase Line": (PURCHASE, "company"), "ERP Sales Document Line": (SALES, "company"), "ERP Sale Line": ("ERP Sale", "warehouse"),
-                "ERP Stock Entry Line": (STOCK, "warehouse"), "ERP Stock Movement": None, "ERP Stock Count Entry": None,
+# 引用商品的表 → 哪一列说明「是这张单的」（None：只要引用就算别处用过）；结存跟着流水走，不另看
+PRODUCT_USES = {"Purchase Line": "parent", "ERP Sales Document Line": "parent", "ERP Sale Line": "parent",
+                "ERP Stock Entry Line": "parent", "ERP Stock Movement": "ref_id", "ERP Stock Count Entry": None,
                 "ERP Stock Count Item": None, "ERP Stock Opening": None}
+# 同一批表 → 怎么认这一行是哪家公司的：明细表看主表上的公司 / 仓库 ``(主表, 栏)``，其余（None）直接看这一行的仓库
+PRODUCT_OWNERS = {"Purchase Line": (PURCHASE, "company"), "ERP Sales Document Line": (SALES, "company"), "ERP Sale Line": ("ERP Sale", "warehouse"),
+                  "ERP Stock Entry Line": (STOCK, "warehouse"), "ERP Stock Movement": None, "ERP Stock Count Entry": None,
+                  "ERP Stock Count Item": None, "ERP Stock Opening": None}
 
 
 def _created_items(view) -> set:
@@ -1309,7 +1313,8 @@ def _only_line_named(lines, label):
 def link_products(doctype, name, company, codes, created=()):
     """写进 Express 后，把这张单随单自动建的本地商品挂上电脑实际用的存货码（同 :func:`link_party`；10-24：认不到的货物行
     提交时建本地档，电脑在 Express 里另建存货，几家公司的租户主档同步不认领本地档，会按新码再建一条同名档）。
-    只认领别家公司没用过的本地档（:func:`_used_by_others`，各种单同一条）。这家公司已有挂这个码的档时不动（库存流水已记在本地档上，不改指）。逐行按序号对上（收银日汇总按品名）、
+    采购 / 销售：随单新建出来的（``created``）只要别家公司没用过就挂，对到账套原有存货的只认领只被这张单用过的本地档；出入库、盘点、
+    收银日汇总（P3x：库存单里新建的、收银卖的）只认领没在别家公司的仓里动过库存的本地档。这家公司已有挂这个码的档时不动（库存流水已记在本地档上，不改指）。逐行按序号对上（收银日汇总按品名）、
     品名（按 :func:`_book_name` 比）也一致才认。``created``（:func:`_created_items`）：账套里这件是照 ERP 的基本单位新建的，ERP 自己定的包装换算记下来，主档同步时留着（单位名改成了
     账套的也认得）。"""
     lines = _product_lines(doctype, name) if company and isinstance(codes, list) else None
@@ -1338,7 +1343,14 @@ def link_products(doctype, name, company, codes, created=()):
             continue
         if frappe.db.get_value("ERP Product", {"express_company": company, "express_code": code}, "name"):
             continue
-        if _used_by_others(line[0], company):
+        if doctype not in LINES:
+            shared = _moved_elsewhere(line[0], company)
+        elif code in created:
+            # 账套里这件是照 ERP 这件新建的：第一张写成之前本公司已经开了几张单的也挂，不然主档同步又建一件同名的（12-24 D-71）
+            shared = _used_by_others(line[0], company)
+        else:  # 对到的是账套原有的存货，单位可能和 ERP 的不同：别的单也用着时不挂，免得同步改了单位、那几张的数量跟着错
+            shared = _used_elsewhere(line[0], name)
+        if shared:
             continue
         # 交给电脑的这一行是库存行（随单建的本地物料、出入库 / 盘点 / 收银的物料都按存货写），电脑建的就是库存品：码与「是库存品」一起挂，
         # 不然下一张单这件物料成了「有码、非库存」的 Express 费用品，被当成科目行问科目（12-14 拼车 C2-P2）
@@ -1420,11 +1432,27 @@ def _product_lines(doctype, name):
     return None
 
 
+def _moved_elsewhere(product, company):
+    """这件本地商品在别家公司的仓里动过库存（各家共用的本地档不挂某一家的码）。"""
+    own = frappe.get_all("ERP Warehouse", filters={"company": company}, pluck="name", limit_page_length=0)  # bounded: 一家公司的仓
+    return bool(frappe.get_all("ERP Stock Movement", filters={"product": product, "warehouse": ["not in", own or [""]]},
+                               limit=1))
+
+
+def _used_elsewhere(product, name):
+    for table, own in PRODUCT_USES.items():
+        filters = {"product": product}
+        if own:
+            filters[own] = ["!=", name]
+        if frappe.get_all(table, filters=filters, limit=1):
+            return True
+    return False
+
+
 def _used_by_others(product, company) -> bool:
-    """这件本地商品别家公司也用着（单据、收银、出入库、盘点、期初、库存流水）：各家共用的本地档不挂某一家的码。本公司自己开过几张单都算
-    本公司的：只看「这一张单用过」的话，第一张写成之前已经开了几张单的新物料挂不上码，主档同步又建一件同名的（12-24 D-71）。"""
+    """这件本地商品别家公司也用着：各家共用的本地档不挂某一家的码。本公司自己开过几张单都不算。"""
     places = frappe.get_all("ERP Warehouse", filters={"company": ["!=", company]}, pluck="name", limit_page_length=0)  # bounded: 别家公司的仓
-    for table, head in PRODUCT_USES.items():
+    for table, head in PRODUCT_OWNERS.items():
         theirs = ["!=", company] if head and head[1] == "company" else ["in", places]
         if theirs == ["in", []]:
             continue
