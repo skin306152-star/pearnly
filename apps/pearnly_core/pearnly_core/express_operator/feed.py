@@ -106,7 +106,7 @@ def reason_detail(raw) -> str:
 
 
 # 这几种的说明不是账本的话：候选 / 框的原文已在题里（menu_choice、dialog_choice），其余是「哪一步 · 先前的原因」
-_NO_DETAIL = frozenset({"menu_choice", "dialog_choice", "interrupted", "left_open", "partial_saved", "readback_mismatch"})
+_NO_DETAIL = frozenset({"menu_choice", "dialog_choice", "interrupted", "left_open", "partial_saved", "payment_left", "readback_mismatch"})
 _MISSING = frozenset({"party_missing", "item_missing", "warehouse_missing", "department_missing", "negative_stock",
                       "unit_missing", "item_tax_mismatch", "qty_decimals"})
 _AI = re.compile(r"^ai(?::|\s+(?:not connected|gave no answer|unavailable\b))")
