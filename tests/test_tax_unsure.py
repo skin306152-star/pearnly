@@ -24,7 +24,8 @@ def _load(name, path):
     return module
 
 
-for package in ("pearnly_core", "pearnly_core.tax_documents", "pearnly_erp_portal", "pearnly_erp_portal.recognition"):
+for package in ("pearnly_core", "pearnly_core.tax_documents", "pearnly_core.express_rules", "pearnly_core.express_rules.push",
+                "pearnly_erp_portal", "pearnly_erp_portal.recognition"):
     sys.modules.setdefault(package, types.ModuleType(package))
 tax = sys.modules["pearnly_core.tax_documents"]
 sys.modules["pearnly_core"].site_time = _load("pearnly_core.site_time", CORE / "site_time/__init__.py")
@@ -33,6 +34,8 @@ tax.codes = _load("pearnly_core.tax_documents.codes", CORE / "tax_documents/code
 tax.rules = _load("pearnly_core.tax_documents.rules", CORE / "tax_documents/rules.py")
 tax.ledger_guard = _load("pearnly_core.tax_documents.ledger_guard", CORE / "tax_documents/ledger_guard.py")
 unsure = tax.unsure = _load("pearnly_core.tax_documents.unsure", CORE / "tax_documents/unsure.py")
+tax.payment_terms = _load("pearnly_core.tax_documents.payment_terms", CORE / "tax_documents/payment_terms.py")
+sys.modules["pearnly_core.express_rules.push"].credit_days = _load("pearnly_core.express_rules.push.credit_days", CORE / "express_rules/push/credit_days.py")
 checks = _load("pearnly_erp_portal.recognition.checks", ERP / "recognition/checks.py")
 
 READ = {"invoice_number": "IV-0012", "date": "2026-11-03", "seller_tax": "0105561077332", "buyer_tax": "0105561077333",
