@@ -84,7 +84,7 @@ class Receipt(unittest.TestCase):
         cc_meta = {"operator": {"batch": "OP-1", "docnum": "", "voided": [], "placeholders": [], "reports": [],
                                 "seconds": 3, "reason": "menu_choice", "doc_type": "HP", "menu_options": OPTIONS}}
         clean = common.sanitize_push_meta(cc_meta)
-        self.assertEqual(clean, {"operator": {"doc_type": "HP", "menu_options": OPTIONS}})  # 别的 operator 键照旧丢掉
+        self.assertEqual(clean, {"operator": {"doc_type": "HP", "menu_options": OPTIONS, "batch": "OP-1"}})  # 别的 operator 键照旧丢掉
         self.assertEqual(M.stopped_at({"ok": False, "meta": {**clean, "stage": "needs_review"}}), ("HP", OPTIONS))
 
     def test_receipts_without_the_keys_are_unchanged(self):
@@ -94,7 +94,10 @@ class Receipt(unittest.TestCase):
                  '{"companion_version": "1.12.14", "doc_type": "purchase", "tables_written": ["APTRN"], "written": true}'),
                 ({"docnum": "RR1", "verify": {"state": "ok", "fields": [], "party": {}}},
                  '{"docnum": "RR1", "verify": {"fields": [], "party": {}, "state": "ok"}}'),
-                ({"operator": {"batch": "OP-1", "docnum": "HP1", "voided": ["HP0"], "reason": ""}}, "{}"),
+                ({"operator": {"batch": "OP-1", "docnum": "HP1", "voided": [], "reason": ""}}, "{}"),
+                # 作废掉的空单号与批次号 12-25 起留下（D-19）
+                ({"operator": {"batch": "OP-1", "docnum": "HP1", "voided": ["HP0"], "reason": ""}},
+                 '{"operator": {"batch": "OP-1", "voided": ["HP0"]}}'),
                 ({"operator": {"doc_type": "", "menu_options": []}}, "{}"), ({"operator": "x"}, "{}"), ({"operator": None}, "{}"),
                 ({"notes": {"pos_vouchers": ["JV1"]}, "stage": "x", "created_masters": ["P1"]},
                  '{"created_masters": ["P1"], "pos_vouchers": ["JV1"], "stage": "x"}'))

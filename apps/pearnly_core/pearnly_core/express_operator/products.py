@@ -39,7 +39,8 @@
         "status": "<点路径>",    # (company, doc_ids) -> [{"doc_id", "state": saved / queued / not_done / cancelled / unknown,
                                  # "docnum", "reason", "ref", "party"}]：这些单在站点上现在怎样（CC 重启后恢复出来的任务以它为准
                                  # 收尾；单号、对方给页面把单据写成「单号 · 对方」）。排着的可多带 "waiting"（held_before = 前面一张
-                                 # 停在半路、Express 留着等人，"blocked_by" 是哪张；account_busy = 账套正被人开着）
+                                 # 停在半路、Express 留着等人，"blocked_by" 是哪张；account_busy = 账套正被人开着）。
+                                 # 停下等人的可多带 "left"（``left_empty.reported``：那条回执说还留着哪张空单头、作废掉了哪些）
         "pending": "<点路径>",   # 可选：() -> [doc_id]：本人此刻在产品自己的「待处理」里列着的单（代录的单据编号写法）。CC「待处理」
                                  # 的代录一组按单据去重用（``tasks.attention``）：任务里没录成的单都已在那里列着的，任务不另算一条
         "reason_text": "<点路径>",  # 可选：(reason) -> str：任务里一张单没录成的原因（产品记的码）→ 按当前语言给人看的一句，

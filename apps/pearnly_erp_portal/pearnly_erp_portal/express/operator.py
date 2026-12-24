@@ -1599,9 +1599,10 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
 
 
 def _reaches(doctype, name, device) -> bool:
-    """这台电脑此刻还能写停着的那件写的那份账套（同交单时钉电脑的判定，`jobs.pin`）。"""
+    """这台电脑此刻还能写停着的那件写的那份账套（同交单时钉电脑的判定，`jobs.pin`）。停着的那件早先已经放掉的（点过【作废】、
+    上一次没到电脑上）没有要保的，交单时自己钉、钉不到那台就停下。"""
     job = jobs.find_by_name(frappe.db.get_value(doctype, name, "ledger_job") or "")
-    return bool(job) and jobs.pin(frappe.session.user, job["book_key"], chosen=device) == device
+    return not job or jobs.pin(frappe.session.user, job["book_key"], chosen=device) == device
 
 
 def left_empty(company, doc_ids) -> dict:
@@ -1769,22 +1770,27 @@ def _submit_intake(company, doc_id, answers=None, task=""):
 
 
 def _partial_docnums(halves: dict) -> dict:
-    """写账件回执里代录留下的半截单号（``meta.operator.partial``，原因 partial_saved）：``{行号: 写账件}`` → ``{行号: 单号}``，
-    一次按名单取回（不在循环里逐行查）。"""
+    """写账件回执里代录留下的半截单号（``meta.operator.partial``，原因 partial_saved）与作废掉的（`left_empty.reported`）：
+    ``{行号: 写账件}`` → ``{行号: {"docnum", "left"?}}``，一次按名单取回（不在循环里逐行查）。"""
     import json
 
     from pearnly_core.cc_desktop.documents import JOB
+    from pearnly_core.express_operator import left_empty as shared
     from pearnly_core.express_rules.push.common import operator_partial_docnum
 
     names = list(set(halves.values()))
-    rows = frappe.get_all(JOB, filters={"name": ["in", names]}, fields=["name", "meta_json"], limit_page_length=len(names))
-    metas = {}
+    rows = frappe.get_all(JOB, filters={"name": ["in", names]}, fields=["name", "status", "meta_json"], limit_page_length=len(names))
+    metas, stopped = {}, {row.name for row in rows if row.status == "manual"}
     for row in rows:
         try:
             metas[row.name] = json.loads(row.meta_json or "{}")
         except (TypeError, ValueError):
             metas[row.name] = {}
-    return {index: operator_partial_docnum(metas.get(job)) for index, job in halves.items()}
+    found = {}
+    for index, job in halves.items():
+        left = shared.reported(metas.get(job)) if job in stopped else {}
+        found[index] = {"docnum": operator_partial_docnum(metas.get(job)), **({"left": left} if left else {})}
+    return found
 
 
 def status(company, doc_ids) -> list:
@@ -1837,8 +1843,8 @@ def status(company, doc_ids) -> list:
                     "ref": str(getattr(row, "system_no", None) or target[1]),
                     "party": str(getattr(row, PARTY_FIELD[target[0]], None) or "")})
     if halves:
-        for index, docnum in _partial_docnums(halves).items():
-            out[index]["docnum"] = docnum
+        for index, told in _partial_docnums(halves).items():
+            out[index].update(told)
     if queued:
         waits = jobs.held_by_many(queued.values())
         names = {holder: _named(company, holder) for holder in set(waits.values()) if holder}

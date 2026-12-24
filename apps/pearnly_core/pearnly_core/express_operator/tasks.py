@@ -358,10 +358,30 @@ def _refresh(doc, rows) -> None:
                 row.reason = wait if wait in LEDGER_WAITS else "" if row.reason in LEDGER_WAITS else row.reason
             # 排着的被同一份账套里哪张单挡着（产品给 {ref, party}）：页面写成「单号 · 对方 · 结果不明」，停在半路等人的写「需要处理」
             blocker = r.get("blocked_by") if state == "queued" and isinstance(r.get("blocked_by"), dict) else {}
+            pending = _void_pending(row)
+            if pending:
+                from pearnly_core.express_operator import left_empty
+
+                if left_empty.settled(pending, state, r.get("left") if state == "not_done" else None):
+                    row.void_pending = None
             row.blocked_by = " · ".join(str(blocker.get(k) or "") for k in ("ref", "party") if blocker.get(k))[:140]
         for key in ("ref", "party", "voided_docnum"):
             if r.get(key) and not row.get(key):
                 row.set(key, str(r[key])[:140])
+
+
+def _void_pending(row) -> dict:
+    """这一行点过【作废】、还没得到回执确认的那张空单头：``{"docnum", "computer"}``，没有回空（``left_empty``）。"""
+    found = frappe.parse_json(row.get("void_pending") or "{}")
+    return found if isinstance(found, dict) and found.get("docnum") else {}
+
+
+def voids_of(name) -> dict:
+    """本人这个任务里点过【作废】、还没得到确认的：``{单: {"docnum", "computer"}}``。只读，补问卡出题用。"""
+    owned = frappe.db.get_value(DOCTYPE, {"name": str(name or ""), "owner": _user(), "product": site_product()}, "name")
+    rows = frappe.get_all(DOCUMENT, filters={"parent": owned, "parenttype": DOCTYPE, "void_pending": ["is", "set"]},  # bounded: 一个任务的单
+                          fields=["doc_id", "void_pending"], limit_page_length=0) if owned else []
+    return {row.doc_id: found for row in rows for found in (_void_pending(row),) if found}
 
 
 def _may_land(row) -> bool:
@@ -638,10 +658,13 @@ def _resubmit(doc, rows, answers=None, again=(), by="") -> None:
     listed = [row.doc_id for row in rows if row.doc_id in set(again or ())]
     if listed:
         batch["again"] = listed
-    if any(isinstance(item, dict) and item.get("kind") == contracts.OPERATOR_VOID for given in (answers or {}).values() for item in given or ()):
+    kept = {row.doc_id: pending for row in rows for pending in (_void_pending(row),) if pending}
+    if kept or any(isinstance(item, dict) and item.get("kind") == contracts.OPERATOR_VOID for given in (answers or {}).values() for item in given or ()):
         from pearnly_core.express_operator import left_empty
 
-        answers, void = left_empty.take(doc.company, answers, doc.name)  # 点了【作废】的：只随这一次交，不记成选择
+        answers, void = left_empty.take(doc.company, answers, doc.name, kept)  # 点了【作废】的：不记成选择
+        for row in rows:  # 交出去会放掉停着的那件、回执随之找不到：先记在行上，回执说清了才清（:func:`_refresh`），再交都带着
+            row.void_pending = frappe.as_json(void[row.doc_id]) if row.doc_id in void else None
         if void:
             batch["void"] = void
     # 重交在页面（继续 / 中途作答）或后台（收尾）里发生，不在工具调用里：进任务的对话再交，与开始卡出题、写入计划判定同一口径
