@@ -443,3 +443,19 @@ def test_a_transfer_keeps_the_printed_unit_like_native_and_can_be_voided(rl_book
                                     rl_book, selected_dir=str(rl_book))
     assert out.ok, out.error
     assert _stloc(rl_book, "ICE01", "01")["LOCBAL"] == start and _stloc(rl_book, "ICE01", "02")["LOCBAL"] == 0
+
+
+def test_the_second_line_of_a_late_transfer_records_what_the_first_one_brought_in(rl_book):
+    """先进先出、分仓计价：调入仓的第一笔进出在 30 号，补录 10 号的调拨、同一件货两行：第二行记第一行调入之后的状态，不当成又是第一批。"""
+    from account_rules_fixture import cost_method, isinfo
+    from test_dbf_stock import _chain, _receipt
+    isinfo(rl_book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y", NEGALLOW="Y")
+    cost_method(rl_book, "F")
+    _receipt(rl_book, "RR0000009", dt.date(2026, 10, 1), 10, 100)
+    _chain(rl_book, "ICE01", "01", MLOTNUM="202610010RR0000009     1", MREMBAL=10.0, MREMVAL=100.0, LOCVAL=100.0, LOCBAL=10.0)
+    assert _write(rl_book, _transfer([_line("ICE01", 1)])).ok   # 10-30
+    late = _write(rl_book, _transfer([_line("ICE01", 2), _line("ICE01", 3)], docdate_be="691010", ref_no="TF-LATE"))
+    assert late.ok, late.error
+    into = {row["SEQNUM"].strip(): row for row in _rows(rl_book, "STCRD", DOCNUM=late.docnum) if row["POSOPR"] == "3"}
+    first = f"202610103{late.docnum:<12}  1"
+    assert [(into[seq]["MLOTNUM"].rstrip(), into[seq]["MREMBAL"], into[seq]["MREMVAL"]) for seq in "12"] == [(first, 2.0, 20.0), (first, 2.0, 20.0)]

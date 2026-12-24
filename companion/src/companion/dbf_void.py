@@ -413,6 +413,14 @@ def _later_rows(remaining: list, first: dict, docnum: str) -> bool:
     return any(entry[0] > mine for entry in remaining)
 
 
+def _written_late(remaining: list, rows: List[dict], docnum: str) -> bool:
+    """写这张单时，账上已经有排在它后面的明细（记录号比它小、次序比它晚）。"""
+    mine = max((row["DOCDAT"], stock_chain.order_of(row["POSOPR"], docnum, row["SEQNUM"])) for row in rows if row["DOCDAT"]) \
+        if any(row["DOCDAT"] for row in rows) else None
+    written = min(row["RECNO"] for row in rows)
+    return mine is not None and any(entry[0] > mine and entry[6] < written for entry in remaining)
+
+
 def _previous_lot(remaining: list, before_recno: int) -> str:
     """写这张单之前这条链的链头：库存卡上排在本单第一行之前（按写入顺序，记录号）最后一条说得清链头的行——进货类的正数行就是它
     自己的新批（批号 = 日期 + 动作 + 单号 + 行号，``stock_costing.lot_number``；CC 与原生写入时新批都成为链头，不论单据日），
@@ -479,19 +487,32 @@ def _place_value_gap(account_dir: Path, key) -> Decimal:
 
 
 def _value_back(account_dir: Path, key, now: stock_chain.Chain, first: dict, qty: Decimal, value: Decimal, average: bool, told: bool,
-                back: str, cards: stock_chain.Cards) -> Decimal:
+                back: str, cards: stock_chain.Cards, late: bool = False) -> Decimal:
     """按差额回写时链上的货值。多数是减去本单的货值，两种不是（12-24）：
 
     - 平均成本，这张进货把负结存补了回来：写入时按它的单价重定过货值（``stock_chain.put``），相减得不回去；行上记着写前的货值。
-    - 先进先出的减少行：写入时当前批是按当前批自己的单价扣的，行上记的是它排到那天的成本（补录以前日期、插在当天中间的）。"""
+    - 先进先出的减少行，写它时账上已有排在它后面的行（``late``：补录以前日期、插在当天中间）：此刻的链是按当前批自己的单价扣的，行上记的是
+      它排到那天的成本，两者不是一个数。按写入先后正常录的，行上记的就是扣掉的。"""
     if average:
         return first["MREMVAL"] if qty > 0 and told and now.bal >= 0 > now.bal - qty else now.val - value
-    if qty < 0 and back == now.head and now.head:
-        chain, _lots = stock_chain.fifo_cards(account_dir, {key: now}, cards=cards)[key]
-        price = chain.price or (stock_chain.lot_price(now.val, now.bal, cards.digits) if now.bal > 0 else Decimal(0))
-        if price:
-            return now.val + (-qty * price).quantize(Decimal("0.01"), ROUND_HALF_UP)
-    return now.val - value
+    taken = _taken_from(account_dir, key, now, -qty, cards) if late and qty < 0 and back == now.head and now.head else None
+    return now.val - value if taken is None else now.val + taken
+
+
+def _taken_from(account_dir: Path, key, now: stock_chain.Chain, qty: Decimal, cards: stock_chain.Cards) -> Optional[Decimal]:
+    """先进先出：从此刻的当前批往回数 ``qty`` 个，写入时各批按自己的单价一共扣了多少：先是当前批已出掉的，再是它前面的各批。说不出来回 None。"""
+    main = account_rules.main_location(account_dir)
+    lots = sorted((row for row in cards.receipts({key[0]})[key[0]] if stock_chain._here(row, key[1], main) and row.head <= now.head),
+                  key=lambda row: row.head, reverse=True)
+    if not lots or lots[0].head != now.head:
+        return None
+    total, need = Decimal(0), qty
+    for at, lot in enumerate(lots):
+        part = min(need, max(lot.qty - (now.bal if at == 0 else 0), Decimal(0)))
+        total, need = total + (part * lot.price).quantize(Decimal("0.01"), ROUND_HALF_UP), need - part
+        if need <= 0:
+            return total
+    return None
 
 
 def _same_chain(one: stock_chain.Chain, other: stock_chain.Chain) -> bool:
@@ -580,7 +601,8 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
             average, left = methods[key[0]] == stock_chain.AVERAGE, now.bal - qty
             # 补录以前日期的单，行上记的是那天的链，不是写前的：标记只能按结存推
             told = abs(max(first["MREMBAL"], Decimal(0)) - max(left, Decimal(0))) <= Decimal("0.0001")
-            new = replace(now, bal=left, val=_value_back(account_dir, key, now, first, qty, value, average, told, back, cards), head=back,
+            new = replace(now, bal=left, val=_value_back(account_dir, key, now, first, qty, value, average, told, back, cards, _written_late(remaining[key], rows, docnum)),
+                          head=back,
                           marked=now.marked if back == now.head else marked and back == head and left <= 0 or average and not told and left < 0)
             if methods[key[0]] == stock_chain.FIFO and new.bal != now.bal:
                 if qty > 0 and back == now.head and now.bal <= _lot_size(remaining[key], now.head):
