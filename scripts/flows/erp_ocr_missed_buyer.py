@@ -56,7 +56,7 @@ def steps(params, camera_code=None):
                 "const from=frappe.get_route().join('/'); b.click();"
                 "const gone=()=>frappe.get_route().join('/')!==from, box=()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.choice&&cur_dialog;"
                 "await until(()=>gone()||box(), 30000); const d=box(); let asked=null;"
-                "if(d){asked=d.get_value('choice'); await d.set_value('choice','expense'); d.get_primary_btn().click(); await until(gone, 30000);} await idle();"
+                "if(d){asked=d.get_value('choice'); await sleep(800); await d.set_value('choice','expense'); d.get_primary_btn().click(); await until(gone, 30000);} await idle();"
                 "return {asked, invoice, number, route:frappe.get_route().join('/'), msg:msg()};")
     return [{"name": case, "shot": True, "file": case.lower(), "js": submit(case)} for case in CASES]
 
