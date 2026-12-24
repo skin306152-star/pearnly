@@ -1,7 +1,8 @@
 """票面单位与 ERP 物料单位对不上时怎么办（D-38 / D-39，12-23）。程序不换算、不猜：人答过就照答的，没答过就问 / 拒。
 
-- 已有物料、票面单位不是它的单位：收单自己出一题（`express.operator.intake_items`），选项是这件物料的各单位加「填换算」
-  （1 票面单位 = 几个基本单位，由人填），按「物料 × 票面单位」记在公司的选择里（类别 ``unit``）。选了单位 = 按那个单位记、数量照票面；
+- 已有物料、票面单位不是它的单位：收单自己出一题（`express.operator.intake_items`），选项是这件物料的各单位加两个方向的「填换算」
+  （「1 กล่อง = ? ชิ้น」「1 ชิ้น = ? กล่อง」，由人填；原来不写方向，24 个按箱记的填 12 记成了 288 箱，D-97），按「物料 × 票面单位」记在公司的
+  选择里（类别 ``unit``）。选了单位 = 按那个单位记、数量照票面；
   填了换算 = 单据行仍写票面单位，ERP 出入库与写账件都按它算（:func:`factor_of`）。
 - 随单自动建的物料：票面没写单位时，数据库给 ``base_unit`` 补了默认值，那不是谁写的。单位是谁给的凭来源记，不凭数值认（主会话 12-23）：
   · 单据行的「单位」空着 = 票面没写（:func:`line_unit` 不把默认单位抄上去）；物料的「单位」空着 = 没人写过；
@@ -19,7 +20,6 @@ PRODUCT = "ERP Product"
 KIND = unit_rules.UNIT
 PREFIX = "own|unit|"
 VALUE_MAX = 60
-FACTOR_PLACES = 4
 SOURCE, OWN = "source", "erp"  # 单位表那一行是谁定的：ERP 里定的，账本没有，同步时留着；空 = 从账本来的（:func:`kept_packs`）
 READ = "unit_read"  # 收单行上的记号：单位是票面读来的（不是物料带出来的默认值），提交时用完即去，不存
 
@@ -109,22 +109,22 @@ def base_of(product) -> str:
     return str(getattr(product, "base_unit", None) or getattr(product, "unit", None) or "").strip()
 
 
-def options(units) -> list:
-    """这件物料的各单位 + 「填换算」（形状同写账规则的单位题 `line_basis`）。"""
-    return [*({"code": name, "name": name} for name in units), {"code": unit_rules.FACTOR, "entry": dict(unit_rules.NUMBER_ENTRY)}]
+def options(units, unit="", base="") -> list:
+    """这件物料的各单位 + 两个方向的「填换算」（同写账规则的单位题 `line_basis`）。``unit``：票面单位；``base``：物料的基本单位。"""
+    return [*({"code": name, "name": name} for name in units), *unit_rules.conversion_options(unit, base)]
 
 
 def problem(units, value) -> str:
-    """答案能不能收。换算率超过 4 位小数的不收：Express 换算率那一栏只存 4 位（D-48），收了就和账本对不上。"""
+    """答案能不能收。填的数超过 4 位小数的不收：Express 换算率那一栏只存 4 位（D-48），收了就和账本对不上。"""
     found = unit_rules.answer_problem({"options": options(units)}, value) or ("too_long" if len(str(value)) > VALUE_MAX else "")
-    code, _sep, number = str(value or "").strip().partition(":")
-    if not found and code == unit_rules.FACTOR and -Decimal(number.strip()).normalize().as_tuple().exponent > FACTOR_PLACES:
+    _code, sep, number = str(value or "").strip().partition(":")
+    if not found and sep and not unit_rules.storable(Decimal(number.strip())):
         return "entry_out_of_range"
     return found
 
 
 def answer_of(company, product, unit, base) -> str:
-    """这家公司对这件物料、这个票面单位答过的（单位名，或 ``factor:<几个基本单位>``）；没答过回空。"""
+    """这家公司对这件物料、这个票面单位答过的（单位名，或 ``factor:<几个基本单位>`` / ``per:<1 个基本单位 = 几个票面单位>``）；没答过回空。"""
     from pearnly_erp_portal.express import choices
 
     return choices.chosen(company, KIND, subject(product, unit, base)) if company and product and str(unit or "").strip() else ""
@@ -132,9 +132,8 @@ def answer_of(company, product, unit, base) -> str:
 
 def factor_of(company, product, unit, base):
     """人填的换算（1 票面单位 = 几个基本单位）；没填过回 None。"""
-    code, _sep, number = answer_of(company, product, unit, base).partition(":")
-    value = unit_rules._dec(number) if code == unit_rules.FACTOR else Decimal(0)
-    return value if value > 0 else None
+    told = unit_rules.told_factor(answer_of(company, product, unit, base))
+    return unit_rules.as_decimal(told) if told else None
 
 
 def posted_factor(document, product, unit):
@@ -178,6 +177,12 @@ def in_base_units(payload, told) -> dict:
     return {**payload, "items": items}
 
 
+def unfit(payload, told) -> bool:
+    """:func:`in_base_units` 换出来的数量，小数多到 Express 存不下（25 个、一箱 12 个）：这张不写，由人改单位或数量（D-48 同一口径）。"""
+    items = in_base_units(payload, told).get("items") or []
+    return any(not unit_rules.storable(unit_rules._dec(items[index].get("qty"))) for index in told if index < len(items))
+
+
 def settle(company, product_doc, unit) -> tuple:
     """收单行的票面单位 → ``(行上写的单位, 要不要问)``。物料的单位、同一个单位的另一种写法、答过的都不问；没答过照票面留着、要问。"""
     from pearnly_erp_portal.masters.selection import units_of
@@ -190,8 +195,8 @@ def settle(company, product_doc, unit) -> tuple:
         return known, False
     answer = answer_of(company, product_doc.name, unit, base_of(product_doc))
     if answer and not problem(units, answer):
-        return (unit if answer.partition(":")[0] == unit_rules.FACTOR else answer), False
+        return (unit if unit_rules.told_factor(answer) else answer), False
     return unit, True
 
 
-__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "answer_of", "base_of", "default_unit", "factor_of", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "options", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "unstated"]
+__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "answer_of", "base_of", "default_unit", "factor_of", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "options", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "unfit", "unstated"]

@@ -197,13 +197,26 @@ class Settle(unittest.TestCase):
         self.assertEqual(self.settle("โหล", "ถุง"), ("โหล", True))  # 答过的单位物料已经没有了：再问
 
     def test_the_conversion_is_only_what_a_person_filled_in(self):
-        for told, wanted in (("factor:12", Decimal(12)), ("factor:0.5", Decimal("0.5")), ("factor:0", None), ("factor:x", None), ("กล่อง", None), ("", None)):
+        for told, wanted in (("factor:12", Decimal(12)), ("factor:0.5", Decimal("0.5")), ("factor:0", None), ("factor:x", None), ("per:4", Decimal("0.25")), ("per:0", None), ("กล่อง", None), ("", None)):
             with self.subTest(told=told), mock.patch.object(ticket_units, "answer_of", return_value=told):
                 self.assertEqual(ticket_units.factor_of("CO-1", "P-1", "โหล", "ชิ้น"), wanted)
         self.assertEqual([ticket_units.problem(["ชิ้น"], value) for value in ("ชิ้น", "factor:12")], ["", ""])
         self.assertTrue(all(ticket_units.problem(["ชิ้น"], value) for value in ("", "โหล", "factor", "factor:0", "factor:-1", "factor:abc")))
         self.assertEqual([bool(ticket_units.problem(["ชิ้น"], "factor:" + number)) for number in ("0.3333", "12.50000", "0.33333", "1.00001")],
                          [False, False, True, True])  # Express 换算率那一栏只存 4 位小数
+
+    def test_both_directions_say_which_unit_equals_how_many_of_the_other(self):
+        """物料按 กล่อง 记、票面按 ชิ้น 写：题面不写方向，填 12 就成了 1 个 = 12 箱，24 个记成 288 箱（D-97）。"""
+        entries = [row for row in ticket_units.options(["กล่อง"], "ชิ้น", "กล่อง") if row.get("entry")]
+        self.assertEqual([(row["code"], row["name"]) for row in entries], [("per", "1 กล่อง = ? ชิ้น"), ("factor", "1 ชิ้น = ? กล่อง")])
+        self.assertEqual([bool(ticket_units.problem(["กล่อง"], value)) for value in ("per:12", "per", "per:0", "per:0.33333")], [False, True, True, True])
+        self.assertEqual(self.settle("ถุง", "per:12"), ("ถุง", False))
+        with mock.patch.object(ticket_units, "answer_of", return_value="per:12"):
+            factor = ticket_units.factor_of("CO-1", "P-1", "ชิ้น", "กล่อง")
+        from pearnly_erp_portal.inventory import contracts
+
+        self.assertEqual(contracts.signed_base("purchase_in", 24, factor), Decimal(2))  # 不留 1.9999…
+        self.assertEqual(contracts.signed_base("sale_out", 24, factor), Decimal(-2))
 
     def test_a_conversion_counts_only_for_the_base_unit_it_was_filled_in_for(self):
         self.assertNotEqual(ticket_units.subject("P-1", "โหล", "ชิ้น"), ticket_units.subject("P-1", "โหล", "กล่อง"))
@@ -225,6 +238,27 @@ class HandedOver(unittest.TestCase):
                 out = ticket_units.in_base_units({"items": [row], "total": "21.40"}, {0: ("ชิ้น", Decimal(factor))})
                 self.assertEqual((out["items"][0]["qty"], out["items"][0]["unit_price"], out["items"][0]["amount"], out["total"]),
                                  (qty, price, "20.00", "21.40"))
+
+    def test_pieces_of_an_item_kept_in_boxes(self):
+        """1 กล่อง = 12 ชิ้น：24 个交成 2 箱 @120；25 个除不尽，Express 放不下就不写。"""
+        twelfth = Decimal(1) / Decimal(12)
+        row = {"qty": "24.00", "unit": "ชิ้น", "factor": "0.08", "unit_price": "10.0000", "amount": "240.00"}
+        out = ticket_units.in_base_units({"items": [row]}, {0: ("กล่อง", twelfth)})["items"]
+        self.assertEqual(out, [{"qty": "2", "unit": "กล่อง", "unit_price": "120.0000", "amount": "240.00"}])
+        self.assertEqual([ticket_units.unfit({"items": [{**row, "qty": qty}]}, {0: ("กล่อง", twelfth)}) for qty in ("24", "18", "25", "1")],
+                         [False, False, True, True])
+
+    def test_mr_erp_gets_boxes_when_the_ticket_is_in_pieces(self):
+        """真机 PG691224-829832：24 ชิ้น × 10，MR.ERP 只有 กล่อง。人答 1 กล่อง = 12 ชิ้น，采购、销售都交 2 กล่อง @120。"""
+        from pearnly_core.mrerp import item_units
+
+        with mock.patch.object(ticket_units, "answer_of", return_value="per:12"):
+            factor = ticket_units.factor_of("CO-1", "P-1", "ชิ้น", "กล่อง")
+        table = [["กล่อง", "1"], ["ชิ้น", str(factor.normalize())]]  # `express.push._unit_table` 拼的样子
+        for direction in ("purchase", "sales"):
+            line = {"qty": "24", "unit": "ชิ้น", "amount": "240.00", "unit_price": "10", "unit_table": table}
+            self.assertEqual(item_units.fit(line, item_units.uniform("BOX", "กล่อง"), direction), "")
+            self.assertEqual((line["qty"], line["unit_price"], line["amount"]), ("2", "120.0000", "240.00"))
 
     def test_mr_erp_is_told_the_printed_quantity_and_the_units_of_the_item(self):
         """换成哪个单位在共用层一处定（`pearnly_core.mrerp.item_units`，D-80），这里不先换。"""

@@ -31,7 +31,7 @@ from pearnly_core.mrerp.masters import ITEM_UNITS  # 主档观测里那一栏：
 ANSWERS = "_mrerp_line_units"  # 冻结进载荷的 ``{归类键: 答案}``
 ASK = "ask"
 QTY_UNFIT = "ERR_MRERP_LINE_QTY_UNIT"  # 数量换成 MR.ERP 的单位后两位小数放不下（`mrerp.error.<码>` 四语）
-PER = "per"  # 填换算的另一个方向：``per:<1 标准单位 = 几票面单位>``；``factor:`` 同 Express（1 票面单位 = 几标准单位）
+PER = rules.PER  # 填换算的另一个方向：``per:<1 标准单位 = 几票面单位>``；``factor:`` 是 1 票面单位 = 几标准单位（两个选项同 Express 那道题）
 TABLE, PRINTED = pack_lines.TABLE, "printed"  # 来源行上带的：单位表 ``[[单位, 几个基本单位], …]``、票面原样 ``{"qty", "unit"}``
 # 物料档完整资料（`stkmas/component/dupdata.php`）各栏位置
 _RECORD = {"std": (38, 39), "buy": (41, 44), "sell": (43, 45)}
@@ -119,8 +119,7 @@ def options(unit: str, units: Mapping[str, Any], direction: str) -> List[Dict[st
     rows = _known(units, direction)
     std = names.get(units["std"]) or units["std"]
     out = [{"code": code, "name": names.get(code) or code if factor == 1 else f"{names.get(code) or code} × {_text(factor)}"} for code, factor in rows]
-    entry = dict(rules.NUMBER_ENTRY)
-    return [*out, {"code": PER, "name": f"1 {std} = ? {unit}", "entry": entry}, {"code": rules.FACTOR, "name": f"1 {unit} = ? {std}", "entry": dict(entry)}]
+    return [*out, *rules.conversion_options(unit, std)]
 
 
 def _text(value: Fraction) -> str:
@@ -131,12 +130,7 @@ def _answered(value: str, unit: str, units: Mapping[str, Any], direction: str) -
     """答案 → 1 票面单位 = 几个标准单位；不是这道题的合格答案回 None。"""
     if not value or rules.answer_problem({"options": options(unit, units, direction)}, value):
         return None
-    code, _sep, number = value.partition(":")
-    if code == rules.FACTOR:
-        return _fraction(number)
-    if code == PER:
-        return 1 / _fraction(number)
-    return dict(_known(units, direction))[code]
+    return rules.told_factor(value) or dict(_known(units, direction))[value]
 
 
 def ratio(item: Mapping[str, Any], units: Mapping[str, Any], direction: str, answer: str = "") -> Optional[Fraction]:
@@ -228,8 +222,7 @@ def accepted(asked: Mapping[str, Any], value: Any) -> Optional[Tuple[str, str]]:
     if not text or rules.answer_problem(asked, text):
         return None
     code, sep, number = text.partition(":")
-    name = next((str(row.get("name") or code) for row in asked.get("options") or () if str(row.get("code") or "") == code), code)
-    return (f"{code}:{number.strip()}", name.replace("?", number.strip(), 1)) if sep else (code, name)
+    return (f"{code}:{number.strip()}" if sep else code, rules.answer_name(asked.get("options"), text) or code)
 
 
 def question(item: Mapping[str, Any], code: str, label: str, units: Mapping[str, Any], direction: str) -> Dict[str, Any]:

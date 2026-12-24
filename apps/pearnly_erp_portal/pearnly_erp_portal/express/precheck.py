@@ -988,10 +988,9 @@ def given_of(answers) -> dict:
     return given
 
 
-def _shown(value) -> str:
-    """没有名称的答案记下时的显示字：填换算写「× 6」，其余照值。"""
-    code, sep, number = str(value).partition(":")
-    return f"× {number}" if sep and code == book_questions.FACTOR else str(value)
+def _shown(item, value) -> str:
+    """填了数的答案记下时的显示字：填换算把数填回题面（「1 กล่อง = 12 ชิ้น」），其余照值。"""
+    return book_questions.answer_name(item.get("options"), value) if book_questions.told_factor(value) else str(value)
 
 
 def _entered(item, value, options) -> str:
@@ -1045,7 +1044,7 @@ def save(company, found, answers, seen=None) -> int:
         if not value:
             frappe.throw(_("Invalid request"))
         seen.add(own)
-        checked.append((item, value, options.get(plain) or _shown(value) or item.get("label") or ""))  # 名称空的固定选项照旧记编码
+        checked.append((item, value, options.get(plain) or _shown(item, value) or item.get("label") or ""))  # 名称空的固定选项照旧记编码
     if missed:
         frappe.throw(_("Not saved: {0}").format(", ".join(dict.fromkeys(missed))))
     for item, value, label in checked:

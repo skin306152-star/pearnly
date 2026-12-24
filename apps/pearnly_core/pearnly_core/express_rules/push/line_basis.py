@@ -2,7 +2,7 @@
 
 判法全在 `book_questions`（与 CC 桌面版写单时同一判法），这里只管：哪几行要问、答案按什么键记、记过的怎么用。
 
-- **单位**：行对到已有物料，票面单位不是它的任何一个单位、来源也没带换算 → 选它的一个单位，或「填换算」（1 票面单位 = 几库存单位）。
+- **单位**：行对到已有物料，票面单位不是它的任何一个单位、来源也没带换算 → 选它的一个单位，或「填换算」（两个方向都写明谁等于几个谁）。
   不预选。按「账套 × 方向 × 物料 × 票面单位」记住。新物料的单位是另一题（`choices._new_item_units`）。
 - **出库成本**：销货行没有成本基础（新物料；结存 ≤ 0 又没有标准成本）→ 不结转 / 填单位成本。不预选，只管这一张（归类键带单据）。
   账套或物料不许负库存的不问：那张单本来就写不进。
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
 
-from pearnly_core.express_rules.push import book_questions as rules
+from pearnly_core.express_rules.push import book_questions as rules, pack_lines
 
 UNIT, COST = rules.UNIT, rules.COST
 COST_OFF, COST_ASK = "", "ask"  # 出库成本：不碰（代录、收银）/ 问（写单时用答过的）
@@ -39,7 +39,11 @@ def cost_prefix(document) -> str:
     return f"cost|{document}|"
 
 
-def _unit_options(facts, product) -> List[Dict[str, Any]]:
+class QuantityUnfit(ValueError):
+    """按人填的换算换成库存单位后，小数多到 Express 存不下（1 个 ÷ 12）：这张不写，由人改单位或数量（`book_questions.UNFIT`）。"""
+
+
+def _unit_options(facts, product, unit: str) -> List[Dict[str, Any]]:
     names = {row["code"]: row["name"] or row["short"] for row in facts.get("units") or []}
     out, seen = [], set()
     for row in rules.item_units(product):
@@ -48,7 +52,7 @@ def _unit_options(facts, product) -> List[Dict[str, Any]]:
         seen.add(row["code"])
         name = names.get(row["code"]) or row["code"]
         out.append({"code": row["code"], "name": name if row["factor"] in ("0", "1") else f"{name} × {row['factor']}"})
-    return [*out, {"code": rules.FACTOR, "entry": dict(rules.NUMBER_ENTRY)}]
+    return [*out, *rules.conversion_options(unit, _stock_unit(facts, product))]
 
 
 def _stock_unit(facts, product) -> str:
@@ -73,6 +77,7 @@ def decide(rows: Iterable[tuple], *, facts: Optional[Mapping[str, Any]], directi
     if not facts or not facts.get("has_products"):
         return {}
     units: Dict[str, str] = {}
+    bases: Dict[str, str] = {}  # 填「1 库存单位 = 几票面单位」的行：换成哪个库存单位交
     costs: Dict[str, str] = {}
     asked, done = set(item_asked), set()
     for line, kind in rows:
@@ -92,13 +97,15 @@ def decide(rows: Iterable[tuple], *, facts: Optional[Mapping[str, Any]], directi
         when = {"when": {"kind": "item", "subject": key, "value": choice or new}} if choice or waiting else {}
         text, at = unit_text(line), line_key(own or (choice if choice != new else ""), norm)
         if product and text and facts.get("units") and not rules._has_factor(line):
-            options = _unit_options(facts, product)
+            options = _unit_options(facts, product, text)
             code = rules.resolve_unit(facts, text)
             subject = "|".join(part for part in (book, rules.unit_subject(direction, {"key": product["code"], "name": label, "unit": text})) if part)
             if code not in {row["code"] for row in options}:
                 value = chosen(UNIT, subject)
                 if value and not rules.answer_problem({"options": options}, value):
                     units[unit_key(at, text)] = value  # 同一件的每一行都记上，只是不重复出题
+                    if value.startswith(rules.PER + ":"):
+                        bases[unit_key(at, text)] = product["unit"]
                     used(UNIT, subject)
                 elif asking and (UNIT, subject) not in done:
                     done.add((UNIT, subject))
@@ -119,22 +126,30 @@ def decide(rows: Iterable[tuple], *, facts: Optional[Mapping[str, Any]], directi
         elif asking and cost == COST_ASK and (COST, subject) not in done:
             done.add((COST, subject))
             needed.append({"kind": COST, "subject": subject, "label": label, "current": "", "options": options, **when})
-    return {**({"line_units": units} if units else {}), **({"costs": costs} if costs else {})}
+    return {**({"line_units": units} if units else {}), **({"unit_bases": bases} if bases else {}), **({"costs": costs} if costs else {})}
 
 
 def apply(items: Iterable[Dict[str, Any]], applied: Mapping[str, Any], norm_of: Callable, stock_modes: Iterable[str]) -> None:
-    """把定下的写进载荷行：单位 → ``unit_code`` 或 ``factor``；成本 → ``cost_choice`` / ``cost``（只给销货出库行）。"""
-    units, costs = applied.get("line_units") or {}, applied.get("costs") or {}
+    """把定下的写进载荷行：单位 → ``unit_code`` 或 ``factor``；成本 → ``cost_choice`` / ``cost``（只给销货出库行）。填的是「1 库存单位 = 几票面
+    单位」的，换算率多半除不尽、换算率栏放不下：直接换成库存单位的数量（行金额不变），放不下的抛 :class:`QuantityUnfit`。"""
+    units, bases, costs = applied.get("line_units") or {}, applied.get("unit_bases") or {}, applied.get("costs") or {}
     for item in items or () if units or costs else ():
         if str(item.get("item_mode") or "") not in stock_modes:
             continue
         at = line_key(str(item.get("code") or "").strip(), norm_of(item.get("name")))
-        code, _sep, number = str(units.get(unit_key(at, str(item.get("unit") or ""))) or "").partition(":")
-        if code and not item.get("factor"):
+        key = unit_key(at, str(item.get("unit") or ""))
+        code, _sep, number = str(units.get(key) or "").partition(":")
+        if code == rules.PER and not item.get("factor"):
+            converted = pack_lines.in_base(item, bases.get(key) or "", rules.as_decimal(rules.told_factor(units[key])))
+            if not rules.storable(rules._dec(converted["qty"])):
+                raise QuantityUnfit(str(item.get("name") or ""))
+            item.clear()
+            item.update(converted)
+        elif code and not item.get("factor"):
             item.update({"factor": number} if code == rules.FACTOR else {"unit_code": code})
         code, _sep, number = str(costs.get(at) or "").partition(":")
         if code and item.get("item_mode") == rules.STOCK_OUT:
             item.update({"cost_choice": code, **({"cost": number} if code == rules.COST_GIVEN else {})})
 
 
-__all__ = ["COST", "COST_ASK", "COST_OFF", "UNIT", "apply", "cost_prefix", "decide", "line_key", "unit_key", "unit_text"]
+__all__ = ["COST", "COST_ASK", "COST_OFF", "QuantityUnfit", "UNIT", "apply", "cost_prefix", "decide", "line_key", "unit_key", "unit_text"]

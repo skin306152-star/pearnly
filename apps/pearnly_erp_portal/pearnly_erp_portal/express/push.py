@@ -571,9 +571,12 @@ def prepare_only(doctype, name) -> dict:
     result, _vat_fields, unmapped = _prepare_body(doctype, company_of(doctype, name), document(doctype, name))
     if unmapped and "failed" not in result and "hold" not in result:
         return {"hold": contracts.WAREHOUSE_UNMAPPED, "book": result.get("book") or {}}
+    if result.get("payload") and ticket_units.unfit(result["payload"], _told_lines(doctype, name, result["payload"].get("items"))):
+        return {"failed": UNIT_UNFIT}
     return result
 
 
+UNIT_UNFIT = ticket_units.unit_rules.UNFIT  # 数量按填的换算换成库存单位后 Express 存不下
 OPERATOR_KEY = "erp:operator:"  # 代录交的写账件的请求号前缀（`send`）
 
 
@@ -844,6 +847,9 @@ def _send(doctype, name, operator, poll=False):
     book = result.get("book") or {}
     # 停下时记这次准备用的那本（要问的项按它出、网页按它列选项）；没选出时：单上记着本对话账套就不改写（原来写空，会抹掉对话那本）
     kept = {"ledger_book": book["key"]} if book.get("key") else {} if conversation.recorded(row) else {"ledger_book": None}
+    told = _told_lines(doctype, name, result["payload"].get("items")) if result.get("payload") and not unmapped else {}
+    if told and ticket_units.unfit(result["payload"], told):
+        result = {"failed": UNIT_UNFIT, "book": book}  # 按填的换算换成库存单位后 Express 存不下：不悄悄舍掉小数（D-97）
     if "failed" in result:
         _set(doctype, name, {"ledger_state": contracts.FAILED, "ledger_reason": result["failed"][:500],
                              "ledger_needed": None})

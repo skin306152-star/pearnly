@@ -41,7 +41,7 @@ def unit_text(row: Mapping[str, Any]) -> str:
 def in_base(item: Mapping[str, Any], unit: str, factor) -> Dict[str, Any]:
     """一行换成基本单位（回新的一份）：数量 × 换算率，单价按行金额反推，单位成本 ÷ 换算率；去掉换算率。行金额不动。"""
     factor = rules._dec(factor)
-    qty = rules._dec(item.get("qty")) * factor
+    qty = rules.times(item.get("qty"), factor)
     out = {key: value for key, value in item.items() if key not in ("factor", KEY)}
     out.update(qty=rules._num(qty), unit=unit)
     if qty and item.get("amount") not in (None, ""):

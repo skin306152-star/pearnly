@@ -69,8 +69,8 @@ class Unit(unittest.TestCase):
         result = B.questions(self.facts, doc("purchase", line("โค้ก", B.STOCK_IN, unit="แพ็ค")))
         [question] = result["needed"]
         self.assertEqual(question["kind"], B.UNIT)
-        self.assertEqual([opt["code"] for opt in question["options"]], ["ขด", "ลง", "factor"])
-        self.assertEqual(question["options"][-1], {"code": "factor", "entry": {"input": "number", "min_exclusive": "0"}})
+        self.assertEqual([opt["code"] for opt in question["options"]], ["ขด", "ลง", "per", "factor"])
+        self.assertEqual(question["options"][-1], {"code": "factor", "name": "1 แพ็ค = ? ขวด", "entry": {"input": "number", "min_exclusive": "0"}})
         self.assertEqual([B.answer_problem(question, v) for v in ("ลง", "factor:6", "factor", "factor:0", "factor:x", "ลง:2", "กก")],
                          ["", "", "entry_missing", "entry_out_of_range", "entry_not_a_number", "no_entry", "not_an_option"])
         self.assertEqual(question["preselected"], "ลง", "采购只有一个采购包装单位：预选它")

@@ -5,6 +5,8 @@ LINE 保存（`intake.save_card`）、CC 引导卡的提交（`intake.submit_cha
 - 新物料、票面没写单位：答题选**不是默认的**「กล่อง」→ 写账件带 กล、ERP 物料与单据行也是 กล่อง；另一张不答就提交 → 写账停下要人选；
 - 已有物料、票面「2 โหล」：问单位（不预选），填换算 12 → 单据行 2 โหล，写账件 24 ชิ้น、单价跟着换，ERP 库存动 24；再来一张不再问；另一张答按 ชิ้น 记 → 2 ชิ้น；
   没答的点保存 → 不入账；
+- 物料按箱记、票面按个写（24 ชิ้น，D-97 真机记成 288 箱）：两个「填换算」都写明谁等于几个谁，答「1 กล่อง = 12 ชิ้น」→ 单据行 24 ชิ้น、
+  库存动 2 箱、写账件 2 กล่อง @120；25 ชิ้น 换成箱除不尽 → 写账停下说数量无效，不写成 2.08；
 - 换算取 2.5、0.5（单价除得尽）与 7、0.3333（除不尽）：数量 × 系数、行金额与单据合计一分不差，库存流水按换算后的数量动，进货成本仍等于行金额；
 - 单位是谁给的凭来源：没人选过单位的新物料，票面后来真印了「ชิ้น」→ 照写、物料记下来，不再要人选；同一件物料的两张单，一张选了单位，
   另一张的明细行不动、写账件跟着用选的；旧单（行上已抄了默认单位、物料的单位没人写过）→ 停下要人选。
@@ -52,7 +54,8 @@ code = "FU-{tag}".upper()
 facts.save(key, {{"version": 2, "customers": [{{"code": "C-FU", "name": "Flow unit party", "tax_id": {TAX!r}, "branch": "00000"}}],
     "suppliers": [{{"code": "S-FU", "name": "Flow unit party", "tax_id": {TAX!r}, "branch": "00000"}}], "departments": [],
     "units": [{{"code": "ชน", "name": "ชิ้น"}}, {{"code": "กล", "name": "กล่อง"}}, {{"code": "หล", "name": "โหล"}}],
-    "products": [{{"code": code, "name": "Flow known {tag}", "kind": "stock", "unit": "ชน", "balance": "500", "std_cost": "1"}}],
+    "products": [{{"code": code, "name": "Flow known {tag}", "kind": "stock", "unit": "ชน", "balance": "500", "std_cost": "1"}},
+                 {{"code": code + "B", "name": "Flow boxed {tag}", "kind": "stock", "unit": "กล", "balance": "500", "std_cost": "1"}}],
     "facts": {{"accounts": [{{"code": c, "name": c, "type": c[0]}} for c in (
                    "11-01-01-00", "11-02-01-00", "11-04-01-00", "41-01-00-00", "11-03-01-00", "21-04-01-00",
                    "51-03-00-00", "21-01-01-00", "11-06-01-00")],
@@ -62,18 +65,20 @@ facts.save(key, {{"version": 2, "customers": [{{"code": "C-FU", "name": "Flow un
                          "fingerprint": {{"stock_master_count": 1}}}}}}}})
 known = frappe.get_doc({{"doctype": "ERP Product", "product_name": "Flow known {tag}", "code": code, "unit": "ชิ้น", "base_unit": "ชิ้น",
     "express_company": company, "express_code": code, "express_stock": 1, "is_active": 1}}).insert(ignore_permissions=True).name
+boxed = frappe.get_doc({{"doctype": "ERP Product", "product_name": "Flow boxed {tag}", "code": code + "B", "unit": "กล่อง", "base_unit": "กล่อง",
+    "express_company": company, "express_code": code + "B", "express_stock": 1, "is_active": 1}}).insert(ignore_permissions=True).name
 DT = {{"purchase": "Purchase Document", "sales": "ERP Sales Document"}}
 LINE = {{"purchase": push.LINES["Purchase Document"], "sales": push.LINES["ERP Sales Document"]}}
-intakes, documents, products, out = [], [], [known], {{}}
+intakes, documents, products, out = [], [], [known, boxed], {{}}
 
-def receive(direction, source, label, unit, product=None):
+def receive(direction, source, label, unit, product=None, qty=2):
     ref = uuid.uuid4().hex[:8]
     file = frappe.get_doc({{"doctype": "File", "file_name": f"unit-{{ref}}.png", "is_private": 1,
         "content": base64.b64decode({base64.b64encode(PIXEL).decode()!r})}}).insert(ignore_permissions=True)
     party = ({{"buyer_name": "Flow unit party", "buyer_tax_id": {TAX!r}, "party_type": "company", "doc_kind": "receipt", "vat_rate": 7}}
              if direction == "sales" else {{"supplier_name": "Flow unit party", "supplier_tax_id": {TAX!r}, "doc_kind": "purchase_invoice",
                                           "doc_no": "FU-" + ref}})
-    line = {{"item_type": "goods", "description": label, "qty": 2, "unit_price": 10, "vat_rate": 7, **({{"unit": unit}} if unit else {{}})}}
+    line = {{"item_type": "goods", "description": label, "qty": qty, "unit_price": 10, "vat_rate": 7, **({{"unit": unit}} if unit else {{}})}}
     chosen = {{"warehouse": {warehouse!r}, "payment_decided": True,
               "lines": [{{"item_type": "goods", "product": product, "new": not product, "decided": True}}]}}
     name = frappe.get_doc({{"doctype": intake.DOCTYPE, "status": intake.READY, "direction": direction, "sent_by": {USER!r},
@@ -81,7 +86,7 @@ def receive(direction, source, label, unit, product=None):
         **({{"line_user_id": "U-flow-" + ref}} if source == intake.SOURCE_LINE else {{"session_id": "flow-" + ref}}),
         "source_file": file.file_url, "source_file_name": file.name, "file_hash": hashlib.sha256(ref.encode()).hexdigest(),
         "received_at": frappe.utils.now(), "line_choices": json.dumps(chosen),
-        "result": json.dumps({{"doc_date": frappe.utils.nowdate(), "has_vat": 1, "printed": {{"total": 21.4}}, **party, "lines": [line]}},
+        "result": json.dumps({{"doc_date": frappe.utils.nowdate(), "has_vat": 1, "printed": {{"total": round(qty * 10.7, 2)}}, **party, "lines": [line]}},
                              ensure_ascii=False)}}).insert(ignore_permissions=True).name
     frappe.db.commit()
     intakes.append(name)
@@ -213,7 +218,8 @@ def refunded():
     return seen
 
 def forget():
-    frappe.db.delete(choices.CHOICE, {{"company": company, "kind": "unit", "subject": ["like", "own|unit|" + known + "|%"]}})
+    for item in (known, boxed):
+        frappe.db.delete(choices.CHOICE, {{"company": company, "kind": "unit", "subject": ["like", "own|unit|" + item + "|%"]}})
     frappe.db.commit()
 
 for direction in ("purchase", "sales"):
@@ -241,6 +247,14 @@ for direction in ("purchase", "sales"):
             answer(packed, "factor:" + factor)
             row["x" + factor] = hand_in(direction, packed)
             forget()
+        name = receive(direction, source, "Flow boxed {tag}", "ชิ้น", boxed, 24)
+        shown = next((item for item in card.items_of(intake.judged(frappe.get_doc(intake.DOCTYPE, name))) if item["kind"] == "unit"), {{}})
+        row["boxed_names"] = [option.get("name") for option in shown.get("options") or [] if option.get("entry")]
+        answer(name, "per:12")
+        row["boxed"] = hand_in(direction, name)
+        name = receive(direction, source, "Flow boxed {tag}", "ชิ้น", boxed, 25)
+        row["odd_asked"], row["odd"] = answer(name, "per:12"), hand_in(direction, name)
+        forget()
         # 单位凭来源：新物料两张都没写单位、都没人选；第一张选了，第二张的明细行不动
         label = "Flow blank " + uuid.uuid4().hex[:6]
         first = unanswered(direction, label)
@@ -344,7 +358,15 @@ def judge(params, results, camera_code=None):
             {"case": f"{where} 新物料没写单位：选的 กล่อง 带进写账件，ERP 物料与单据行也是它", "seen": [row["new_asked"], new],
              "ok": new.get("sent", [])[1:2] == ["กล"] and new.get("line", [""])[0] == "กล่อง" and new.get("item") == ["กล่อง", "กล่อง"]},
             {"case": f"{where} 已有物料、票面 โหล：问一次单位，不预选，选项是物料的单位与填换算", "seen": row["dozen_asked"],
-             "ok": len(units) == 1 and not units[0][1] and units[0][2] == ["ชิ้น", "factor"]},
+             "ok": len(units) == 1 and not units[0][1] and units[0][2] == ["ชิ้น", "per", "factor"]},
+            {"case": f"{where} 按箱记的物料、票面 24 ชิ้น：两个填换算都写明谁等于几个谁", "seen": row["boxed_names"],
+             "ok": row["boxed_names"] == ["1 กล่อง = ? ชิ้น", "1 ชิ้น = ? กล่อง"]},
+            {"case": f"{where} 答 1 กล่อง = 12 ชิ้น：单据行 24 ชิ้น，写账件 2 กล่อง @120，库存动 2，金额不变", "seen": row["boxed"],
+             "ok": row["boxed"].get("sent") == ["กล่อง", None, None, "2"] and row["boxed"].get("price") == ["120.0000", "240.00"]
+             and row["boxed"].get("line") == ["ชิ้น", 24.0] and [row["boxed"]["books"][0][0], row["boxed"]["books"][0][2]] == [24.0, 2.0]},
+            {"case": f"{where} 25 ชิ้น 换成箱除不尽：不再问，写账停下说数量无效", "seen": [row["odd_asked"], row["odd"]],
+             "ok": not [asked for asked in row["odd_asked"] if asked[0] == "unit"] and str(row["odd"].get("reason") or "").startswith("[INVALID_QUANTITY]")
+             and row["odd"].get("sent") == [None, None, None, None]},
             {"case": f"{where} 填换算 12：单据行仍是 2 โหล，写账件 24 ชิ้น，库存动 24", "seen": dozen,
              "ok": dozen.get("sent") == ["ชิ้น", None, None, "24"] and dozen.get("line") == ["โหล", 2.0] and dozen.get("moved") == 24.0},
             {"case": f"{where} 写账件的单价跟着换、行金额不变", "seen": dozen.get("price"), "ok": dozen.get("price") == ["0.8333", "20.00"]},

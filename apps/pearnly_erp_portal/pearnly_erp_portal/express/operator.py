@@ -1175,7 +1175,7 @@ def _unit_items(company, doc, lines, chosen) -> list:
             continue
         name = str(face.get("description") or item.product_name or "")
         out.append({"kind": ticket_units.KIND, "subject": f"{INTAKE_SUBJECT}{doc.name}:{index}{UNIT_TAIL}", "label": name,
-                    "value": "", "source": "", "direction": doc.direction, "options": ticket_units.options(units_of(item)),
+                    "value": "", "source": "", "direction": doc.direction, "options": ticket_units.options(units_of(item), unit, ticket_units.base_of(item)),
                     "context": {"why": "choice.why.unit_existing", "line": {"name": name, "qty": str(face.get("qty") or ""),
                                                                             "unit": unit, "row": index + 1}}})
     return out

@@ -14,6 +14,8 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Optional
 import hashlib
 
+from pearnly_core.express_rules.push.book_questions import times
+
 CENT = Decimal("0.01")
 
 
@@ -85,7 +87,7 @@ def factor(value) -> Decimal:
 
 
 def to_base(qty_value, factor_value) -> Decimal:
-    return qty(qty_value) * factor(factor_value)
+    return times(qty(qty_value), factor(factor_value))
 
 
 def direction_of(movement_type: str) -> str:
@@ -117,7 +119,7 @@ def signed_base(movement_type: str, value, factor_value) -> Decimal:
     账直接反了；回放历史流水时又因为按类型再推一次方向，重算结果和实时结果对不上。
     现在方向只由符号表达，类型只用来决定"要不要按票面价计价"。
     """
-    return signed_qty(movement_type, value) * factor(factor_value)
+    return times(signed_qty(movement_type, value), factor(factor_value))
 
 
 @dataclass(frozen=True)

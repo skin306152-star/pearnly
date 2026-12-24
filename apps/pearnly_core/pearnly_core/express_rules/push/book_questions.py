@@ -26,6 +26,7 @@ CC 桌面版写单时（载荷 21，``guided: true``）遇到这四种情形会�
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 UNIT, NEGATIVE, COST, CASH = "unit", "negative_stock", "cost_basis", "cash_account"
@@ -39,6 +40,10 @@ COST_GIVEN, COST_NONE = "given", "none"  # 同 CC 桌面版 ``guided_keys.COST_G
 ALLOW, HOLD = "Y", "hold"  # 负库存题的两个答案：新物料设为允许负库存 / 这张先留下
 FACTOR = "factor"  # 单位题「填换算」那个选项：答案 ``factor:<1 票面单位 = 几库存单位>``
 FACTOR_PREFIX = FACTOR + ":"
+PER = "per"  # 「填换算」的另一个方向：``per:<1 库存单位 = 几票面单位>``（物料按箱记、票面按个写时只能这样填，反过来除不尽，D-97）
+# Express 的数量与换算率栏最多几位小数（TRNQTY / XTRNQTY / TFACTOR 都是 B(8,4)，108 本副本一致）
+STORED_DECIMALS = 4
+UNFIT = "[INVALID_QUANTITY] the quantity in the stock unit has more decimals than Express can hold"  # 与桌面版同一个码，两个产品都有这一句
 GIVEN_PREFIX = COST_GIVEN + ":"  # 成本题「填单位成本」的答案：``given:<每库存单位成本>``
 # 选项上「选它还要填一个数」：与引导引擎表单子题同一形状（P3 窗口 11-16 定）
 NUMBER_ENTRY = {"input": "number", "min_exclusive": "0"}
@@ -413,7 +418,8 @@ def questions(facts, payload, *, mode: str = DIRECT, remembered: Optional[Mappin
                     "options": [{"code": opt["code"], **({"factor": opt["factor"], "role": opt["role"]} if "factor" in opt
                                                          else {"name": opt.get("name", "")})} for opt in row["options"]]}
         if not row["new"]:
-            question["options"].append({"code": FACTOR, "entry": dict(NUMBER_ENTRY)})
+            stock = next((opt["code"] for opt in row["options"] if opt.get("role") == "stock"), "")
+            question["options"] += conversion_options(row["unit"], next((unit["name"] for unit in facts.get("units") or [] if unit["code"] == stock), stock))
             role = "sale" if direction == "sales" else "purchase"
             packs = [opt["code"] for opt in row["options"] if opt["role"] == role and opt["factor"] not in ("0", "1")]
             if len(packs) == 1:
@@ -457,10 +463,9 @@ def apply(payload: Dict[str, Any], decided: Mapping[str, Mapping[str, str]], *, 
         if not isinstance(item, dict) or _text(item.get("item_mode")) != mode:
             continue
         value = _text(units.get(unit_subject(direction, {"key": item.get("code"), "name": item.get("name"), "unit": item.get("unit")})))
-        if value.startswith(FACTOR_PREFIX):
-            factor = _dec(value[len(FACTOR_PREFIX):])
-            if factor > 0:
-                item["factor"] = _num(factor)
+        told = told_factor(value)
+        if told:
+            item["factor"] = _num(as_decimal(told))
         elif value:
             item["unit_code"] = value
         if mode == STOCK_OUT:
@@ -479,6 +484,45 @@ def apply(payload: Dict[str, Any], decided: Mapping[str, Mapping[str, str]], *, 
     if guided:
         payload["guided"] = True
     return payload
+
+
+def conversion_options(unit: str, base: str) -> List[Dict[str, Any]]:
+    """「填换算」的两个选项，写明谁等于几个谁：``1 <库存单位> = ? <票面单位>``、``1 <票面单位> = ? <库存单位>``。题面不写方向会填反
+    （24 个记成 288 箱，D-97），所以 ERP 收单、Express、MR.ERP 三处的单位题都从这里取。"""
+    return [{"code": PER, "name": f"1 {base} = ? {unit}", "entry": dict(NUMBER_ENTRY)},
+            {"code": FACTOR, "name": f"1 {unit} = ? {base}", "entry": dict(NUMBER_ENTRY)}]
+
+
+def told_factor(value) -> Optional[Fraction]:
+    """「填换算」的答案 → 1 票面单位 = 几个库存单位；不是填换算的答案、数不对回 None。"""
+    code, _sep, number = _text(value).partition(":")
+    amount = _dec(number)
+    if amount <= 0 or code not in (FACTOR, PER):
+        return None
+    return Fraction(amount) if code == FACTOR else 1 / Fraction(amount)
+
+
+def answer_name(options, value) -> str:
+    """答案显示的字：填换算把数填回题面（``1 กล่อง = 12 ชิ้น``），其余是选项名；认不出回空。"""
+    code, sep, number = _text(value).partition(":")
+    name = next((_text(row.get("name")) for row in options or () if _text(row.get("code")) == code), "")
+    return name.replace("?", number.strip(), 1) if sep else name
+
+
+def as_decimal(value: Fraction) -> Decimal:
+    return Decimal(value.numerator) / Decimal(value.denominator)
+
+
+def times(qty, factor) -> Decimal:
+    """数量 × 换算率。换算率可以是除出来的（1 ÷ 12）：24 × (1 ÷ 12) 就是 2，不留 1.999…。"""
+    found = _dec(qty) * _dec(factor)
+    near = found.quantize(Decimal(1).scaleb(-STORED_DECIMALS))
+    return near.normalize() + 0 if abs(found - near) < Decimal("1e-9") else found
+
+
+def storable(value: Decimal) -> bool:
+    """这个数原样进得了 Express 的数量栏（小数不超过 :data:`STORED_DECIMALS` 位）。"""
+    return -value.normalize().as_tuple().exponent <= STORED_DECIMALS
 
 
 def answer_problem(question: Mapping[str, Any], value) -> str:
@@ -522,6 +566,6 @@ def remember_of(answers: Mapping[str, Mapping[str, str]]) -> Dict[str, Dict[str,
 
 
 __all__ = ["ALLOW", "CASH", "CASH_DOCTYPES", "COST", "COST_GIVEN", "COST_NONE", "DIRECT", "FACTOR", "FACTOR_PREFIX", "GIVEN_PREFIX",
-           "HOLD", "KINDS", "NEGATIVE", "NEW_ITEM_SUBJECT", "NUMBER_ENTRY", "OPERATOR", "OPERATOR_KINDS", "UNIT", "UNIT_FALLBACK", "answer_problem", "apply",
-           "cash_question", "cost_questions", "facts_of", "held", "item_units", "norm", "questions", "remember_of",
-           "resolve_unit", "same_unit", "shortages", "unit_questions", "unit_subject"]
+           "HOLD", "KINDS", "NEGATIVE", "NEW_ITEM_SUBJECT", "NUMBER_ENTRY", "OPERATOR", "OPERATOR_KINDS", "PER", "STORED_DECIMALS", "UNFIT", "UNIT", "UNIT_FALLBACK", "answer_name", "answer_problem", "apply", "as_decimal",
+           "cash_question", "conversion_options", "cost_questions", "facts_of", "held", "item_units", "norm", "questions", "remember_of",
+           "resolve_unit", "same_unit", "shortages", "storable", "times", "told_factor", "unit_questions", "unit_subject"]

@@ -12,7 +12,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 
-from pearnly_core.express_rules.push import book_questions, choices, question_context  # noqa: E402
+from pearnly_core.express_rules.push import book_questions, choices, line_basis, question_context  # noqa: E402
 from pearnly_core.write_precheck import contracts as card, guide  # noqa: E402
 
 TAX, NAME = "0105550000001", "Synthetic Customer"
@@ -58,7 +58,8 @@ class Unit(unittest.TestCase):
         for row in ({"name": "Ice", "unit": "ถุง"}, {"name": "Printed ice", "code": "ICE", "unit": "ถุง"}):
             asked = of(resolve([row, row], book(ICE)), "unit")
             self.assertEqual([(q["subject"], q["current"], [o["code"] for o in q["options"]]) for q in asked],
-                             [(self.SUBJECT, "", ["ชน", "กล", "factor"])])
+                             [(self.SUBJECT, "", ["ชน", "กล", "per", "factor"])])
+            self.assertEqual([o["name"] for o in asked[0]["options"][2:]], ["1 ชิ้น = ? ถุง", "1 ถุง = ? ชิ้น"])
             self.assertEqual(asked[0]["options"][1]["name"], "กล่อง × 12")
 
     def test_a_unit_of_the_item_no_unit_or_a_source_factor_is_not_asked(self):
@@ -72,6 +73,17 @@ class Unit(unittest.TestCase):
             first, second = written(out, {"name": "Ice", "unit": "ถุง"}, {"name": "Ice", "unit": "ชิ้น"})
             self.assertEqual({k: v for k, v in first.items() if k in ("unit_code", "factor")}, wanted)
             self.assertEqual({k for k in second if k in ("unit_code", "factor")}, set())
+
+    def test_so_many_of_the_printed_unit_in_one_stock_unit_is_written_in_the_stock_unit(self):
+        """填「1 ชิ้น = 3 ถุง」：换算率多半除不尽，直接换成库存单位的数量、金额不变；放不下的抛出、不悄悄舍掉（D-97）。"""
+        out = resolve([{"name": "Ice", "unit": "ถุง"}], book(ICE), {"unit": {self.SUBJECT: "per:3"}})
+        self.assertEqual(of(out, "unit"), [])
+        row = {"name": "Ice", "unit": "ถุง", "qty": "24.00", "unit_price": "10.0000", "amount": "240.00"}
+        first, = written(out, dict(row))
+        self.assertEqual({key: first.get(key) for key in ("qty", "unit", "unit_price", "amount", "factor", "unit_code")},
+                         {"qty": "8", "unit": "ชน", "unit_price": "30.0000", "amount": "240.00", "factor": None, "unit_code": None})
+        with self.assertRaises(line_basis.QuantityUnfit):
+            written(out, {**row, "qty": "25.00"})
 
     def test_a_remembered_unit_the_item_no_longer_has_is_asked_again(self):
         out = resolve([{"name": "Ice", "unit": "ถุง"}], book(ICE), {"unit": {self.SUBJECT: "XX"}})
@@ -173,7 +185,7 @@ class Everywhere(unittest.TestCase):
         built = card.merge([{"doc_id": "D1", "ref": "1", "direction": "sales", "state": card.CHECK, "items": items}])
         asked = {q["kind"]: q for q in guide.build(built)["questions"]}
         self.assertEqual({kind: [o["code"] for o in q["options"] if o.get("entry")] for kind, q in asked.items()},
-                         {"unit": ["factor"], "cost_basis": ["given"]})
+                         {"unit": ["per", "factor"], "cost_basis": ["given"]})
         self.assertEqual({q["preselected"] for q in asked.values()}, {""})
         saved, errors = card.expand(built, [{"key": asked["unit"]["key"], "value": "factor:6"},
                                             {"key": asked["cost_basis"]["key"], "value": "given:7.50"}])
