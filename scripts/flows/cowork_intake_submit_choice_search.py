@@ -52,6 +52,7 @@ pool.put_facts(row, "flowcs", {{"reported_customers": [],
 fields = {{"direction": "sales", "seller_name": "Flow Operator Co", "seller_tax": {MY_TAX!r}, "buyer_name": "Flow buyer",
           "buyer_tax": {BUYER_TAX!r}, "subtotal": "100", "vat": "7", "total_amount": "107", "date": period + "-01",
           "document_type": "tax_invoice", "invoice_number": "FLOW-CS-{tag}",
+          "payment_status": "unpaid",  # 票面写明赊：没写明的销售税票要先问付款（12-23），这里只看物料题
           "items": [{{"name": {LINE!r}, "qty": "1", "price": "100", "subtotal": "100"}}]}}
 pages = [{{"page_index": 1, "fields": fields}}]
 made = storage.create_recognized(ws, pages, uuid4().hex, source="manual", confidence="high", ai_raw=pages)
