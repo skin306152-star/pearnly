@@ -58,7 +58,7 @@ doc = frappe.get_doc({{"doctype": intake.DOCTYPE, "status": intake.READY, "direc
                        "line_user_id": "U-flow-choice-{tag}", "language": "zh", "media_type": "image", "company": company, "party": supplier,
                        "is_paid": 1, "payment_method": "cash", "source_file": file.file_url, "source_file_name": file.name,
                        "file_hash": hashlib.sha256(b"choice-{tag}").hexdigest(), "received_at": frappe.utils.now(),
-                       "line_choices": json.dumps({{"warehouse": {warehouse!r}}}),
+                       "line_choices": json.dumps({{"lines": [], "warehouse": {warehouse!r}}}),
                        "result": json.dumps(result, ensure_ascii=False)}}).insert(ignore_permissions=True)
 frappe.db.commit()
 print(json.dumps({{"company": company, "book": key, "path": path, "backup": backup, "intake": doc.name, "supplier": supplier, "tag": {tag!r},
