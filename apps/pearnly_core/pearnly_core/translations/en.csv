@@ -595,6 +595,7 @@ Not authorized,Not authorized
 Not available,Not available
 Not connected,Not connected
 Not done,Not done
+Not enough disk space on the computer,Not enough disk space on the computer
 Not enough stock,Not enough stock
 Not enough storage space. The export could not be created.,Not enough storage space. The export could not be created.
 Not found,Not found
@@ -736,6 +737,7 @@ Queued to push,Queued to push
 "Read the ID card, match it against the DMS customer base, then confirm","Read the ID card, match it against the DMS customer base, then confirm"
 Reading companies and years from {0}…,Reading companies and years from {0}…
 Reading companies and years took too long. Please try again.,Reading companies and years took too long. Please try again.
+Reading the account set timed out,Reading the account set timed out
 Reason,Reason
 Receipt Meta,Receipt Meta
 Receipts and simplified tax invoices are usually not claimed,Receipts and simplified tax invoices are usually not claimed
@@ -1192,6 +1194,8 @@ assistant.tool.unavailable,This action is not supported on this site
 cc_desktop.busy,The CC Desktop service is temporarily unavailable. Try again shortly.
 cc_desktop.job_busy,This Express write is in progress.
 cc_desktop.job_invalid,The Express write is invalid.
+cc_desktop.read.disk_full,Not enough disk space on the computer
+cc_desktop.read.lease_expired,Reading the account set timed out
 cc_desktop.request_invalid,The CC Desktop request is invalid.
 cc_desktop.unauthorized,CC Desktop authentication failed.
 choice.ask.account,Select account

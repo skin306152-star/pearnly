@@ -33,7 +33,9 @@ frappe = types.ModuleType("frappe")
 # 词条键按真表翻（翻不出的原样回，同 Frappe）；英文原句照旧原样
 KEYS = {"cowork.readback.account_missing": "This account set is not on this connection.",
         "operator.report.reason.account_busy": "Account set in use",
-        "operator.report.reason.account_set_unavailable": "Account set unavailable"}
+        "operator.report.reason.account_set_unavailable": "Account set unavailable",
+        "cc_desktop.read.disk_full": "Not enough disk space on the computer",
+        "cc_desktop.read.lease_expired": "Reading the account set timed out"}
 frappe._ = lambda text: KEYS.get(text, text)
 frappe.get_hooks = lambda name: HOOKS.get(name, [])
 
@@ -375,6 +377,8 @@ class Result(Base):
         for code, reason in (("account_unreachable", "Account set unavailable"),
                              ("account_unreadable", "Account set unavailable"),
                              ("account_tables_missing", "Account set unavailable"),
+                             ("disk_full", "Not enough disk space on the computer"),
+                             ("lease_expired", "Reading the account set timed out"),
                              ("account_not_allowed", "None of your computers with CC Desktop can open this account set")):
             STATE["status"] = {"readback": NAME, "status": "failed", "code": code}
             found = guide.result({**self.CTX, "done": {"readback": NAME, "status": "reading"}}, "")

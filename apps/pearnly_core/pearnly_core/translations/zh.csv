@@ -596,6 +596,7 @@ Not authorized,未授权
 Not available,不可用
 Not connected,未连接
 Not done,未完成
+Not enough disk space on the computer,电脑磁盘空间不足
 Not enough stock,库存不够
 Not enough storage space. The export could not be created.,存储空间不足，导出文件生成失败。
 Not found,未找到
@@ -738,6 +739,7 @@ Queued to push,待推送
 "Read the ID card, match it against the DMS customer base, then confirm",读取身份证，与 DMS 客户库比对后确认资料
 Reading companies and years from {0}…,正在从 {0} 读取公司和年度…
 Reading companies and years took too long. Please try again.,读取公司和年度超时，请重试。
+Reading the account set timed out,读取账套超时
 Reason,原因
 Receipt Meta,回执信息
 Receipts and simplified tax invoices are usually not claimed,小票、简易税票的税额一般不抵进项
@@ -1194,6 +1196,8 @@ assistant.tool.unavailable,本站不支持此操作
 cc_desktop.busy,CC 桌面版服务暂时不可用，请稍后重试。
 cc_desktop.job_busy,此 Express 写入正在进行中。
 cc_desktop.job_invalid,Express 写入内容无效。
+cc_desktop.read.disk_full,电脑磁盘空间不足
+cc_desktop.read.lease_expired,读取账套超时
 cc_desktop.request_invalid,CC 桌面版请求无效。
 cc_desktop.unauthorized,CC 桌面版认证失败。
 choice.ask.account,选择科目

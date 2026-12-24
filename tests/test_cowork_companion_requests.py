@@ -460,6 +460,21 @@ class ServiceTests(unittest.TestCase):
             self.service.create("folder_list", "C1", {"n": 99}, "folder_list:99")
         self.assertIn("busy", str(caught.exception))
 
+    def test_an_empty_piece_keeps_a_long_read_alive(self):
+        """M25（12-24）：读大账套时电脑隔一阵交一个空块续租；不续就照旧到期，续过的件结果照常从 0 交起。"""
+        made = self.service.create("folder_fetch", "C1", {"root_id": "r", "path": "a.pdf"}, "folder_fetch:long")
+        request = self._lease()["request"]
+        ident = {"request": request["id"], "handle": request["handle"], "ok": True}
+        for _ in range(3):
+            self.clock.now += timedelta(seconds=contracts.LEASE_SECONDS["folder_fetch"] - 1)
+            reply = self.service.complete(_machine(), {**ident, "offset": 0, "content": "", "final": False})
+            self.assertEqual(reply, {"status": "leased", "received": 0})
+        self.assertEqual(self.service.status(made["request"])["status"], "leased")
+        content = b"%PDF"
+        self.service.complete(_machine(), {**ident, "offset": 0, "content": _b64(content), "final": True,
+                                           "size": len(content), "sha256": hashlib.sha256(content).hexdigest(), "meta": {}})
+        self.assertEqual(self.service.result(made["request"])[0], content)
+
     def test_an_older_computer_keeps_its_own_file_limit_and_a_refusal_says_it(self):
         """M45（12-24）：取一份文件的上限 40 → 44MB。没更新的电脑领到、说出来的都是 40MB，更新了的是 44MB。"""
         for number, (version, mib) in enumerate((("1.12.49", 40), ("1.12.65", 40), ("1.12.66", 44), ("1.13.0", 44))):
