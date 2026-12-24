@@ -507,3 +507,18 @@ def test_voiding_a_late_fifo_issue_that_crossed_lots_in_the_chain(book):
     assert (_master(book)["MREMBAL"], _master(book)["MREMVAL"]) == (8.0, 320.0)
     assert _void(book, late.docnum, "OU", [{"code": "ICE01", "qty": "2"}]).ok
     assert (_master(book)["MREMBAL"], _master(book)["MREMVAL"]) == (10.0, 390.0)
+
+
+def test_voiding_a_late_fifo_issue_skips_a_receipt_entered_after_the_current_lot(book):
+    """1 月 1 日的批剩 2 个 @10、1 月 20 日的批 10 个 @30；1 月 5 日补录领用 4 个扣了 80。之后补录 1 月 15 日进货 5 个 @20：先进先出不回头出它，
+    作废领用照样加回 80，不拿它的单价算。"""
+    isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", NEGALLOW="Y")
+    cost_method(book, "F")
+    _set_master(book, MLOTNUM="B/F", MREMBAL=0.0, MREMVAL=0.0, TOTBAL=0.0, TOTVAL=0.0, UNITPR=0.0)
+    for day, qty, cost in (("690101", 2, "10"), ("690120", 10, "30")):
+        assert _write(book, _entry("JU", [_line("ICE01", qty, unit_cost=cost)], ref_no=day, docdate_be=day)).ok
+    late = _write(book, _entry("OU", [_line("ICE01", 4)], ref_no="LATE", docdate_be="690105"))
+    assert late.ok and (_master(book)["MREMBAL"], _master(book)["MREMVAL"]) == (8.0, 240.0)
+    assert _write(book, _entry("JU", [_line("ICE01", 5, unit_cost="20")], ref_no="BEHIND", docdate_be="690115")).ok
+    assert _void(book, late.docnum, "OU", [{"code": "ICE01", "qty": "4"}]).ok
+    assert (_master(book)["MREMBAL"], _master(book)["MREMVAL"]) == (12.0, 320.0)
