@@ -1,6 +1,6 @@
 """代录 × 引导录入载荷 21（CC 引导式录入第 1 期，接口约定第 8 节「代录 × 新物料」，接缝负责人 CC 桌面版窗口）：
 代录单只可以带到期日（盖 27）与四个行键（单位码、存货科目组、分类、允许负库存），带了就版本至少 21 照派；带其余载荷 21 新键（引导开关、到期日、
-收款科目、出库成本、对方类型 / 账期）的代录单服务端不发——拼代录载荷时直接报错（CC 桌面版也会回 PAYLOAD_INVALID 兜底）。
+收款科目、出库成本、对方类型）的代录单服务端不发——拼代录载荷时直接报错（CC 桌面版也会回 PAYLOAD_INVALID 兜底）。
 
     python3 tests/test_express_operator_guided_keys.py
 """
@@ -43,10 +43,16 @@ class FourLineKeys(unittest.TestCase):
         with self.assertRaises(ValueError):
             contracts.for_operator({"doctype": "RR", "due_date_be": "691231"}, BATCH, target="mrerp")
 
+    def test_the_terms_of_a_new_party_are_left_out_and_the_frozen_payload_is_not_touched(self):
+        payload = {"doctype": "IV", "due_date_be": "691231", "payload_version": 21, "customer": {"name": "A", "payterm": 30}}
+        made = contracts.for_operator(payload, BATCH)
+        self.assertEqual((made["customer"], made["due_date_be"], made["payload_version"]), ({"name": "A"}, "691231", 27))
+        self.assertEqual(payload["customer"], {"name": "A", "payterm": 30})
+
     def test_other_new_keys_are_refused(self):
         for payload in ({"guided": True}, {"cash_account": "11-01"},
                         {"items": [{"cost_choice": "none"}]}, {"items": [{"cost": "1"}]},
-                        {"supplier": {"type": "01"}}, {"customer": {"payterm": 30}}):
+                        {"supplier": {"type": "01"}}, {"customer": {"type": "01"}}):
             with self.assertRaises(ValueError, msg=str(payload)):
                 contracts.for_operator(payload, BATCH)
 
