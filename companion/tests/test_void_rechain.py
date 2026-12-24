@@ -430,3 +430,37 @@ def test_voiding_an_increase_dated_before_later_rows_puts_the_negative_mark_back
     assert res.ok, res.error
     assert _void(book, res.docnum, doctype, [{"code": "ICE01", "qty": "1"}]).ok
     assert _master(book) == before
+
+
+def test_voiding_the_receipt_that_covered_an_oversell_brings_the_shortage_back(book):
+    """12-24 D-102：平均成本，出超 5 个后调增 10 个 @100，剩的按这批单价重定（5 / 500）；作废回到出超时的样子，不多出一个负的货值。"""
+    isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="A", NEGALLOW="Y")
+    _set_master(book, MLOTNUM="B/F", MREMBAL=0.0, MREMVAL=0.0, TOTBAL=0.0, TOTVAL=0.0, UNITPR=0.0)
+    assert _write(book, _entry("OU", [_line("ICE01", 5)])).ok
+    before = _master(book)
+    res = _write(book, _entry("JU", [_line("ICE01", 10, unit_cost="100")], ref_no="JU-2"))
+    assert res.ok, res.error
+    assert (_master(book)["MREMBAL"], _master(book)["MREMVAL"]) == (5.0, 500.0)
+    assert _void(book, res.docnum, "JU", [{"code": "ICE01", "qty": "10"}]).ok
+    assert {name: _master(book)[name] for name in ("MREMBAL", "MREMVAL", "TOTBAL", "TOTVAL")} == \
+        {name: before[name] for name in ("MREMBAL", "MREMVAL", "TOTBAL", "TOTVAL")}
+
+
+@pytest.mark.parametrize("method", ["A", "F"])
+def test_voiding_an_issue_entered_for_an_earlier_day_puts_the_master_back(book, method):
+    isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD=method, NEGALLOW="Y")
+    cost_method(book, method)
+    _set_master(book, MLOTNUM="B/F", MREMBAL=0.0, MREMVAL=0.0, TOTBAL=0.0, TOTVAL=0.0, UNITPR=0.0)
+    for day, doc, qty, cost in (("690105", "JU", 10, "100"), ("690110", "OU", 10, ""), ("690310", "JU", 10, "300")):
+        entry = _entry(doc, [_line("ICE01", qty, **({"unit_cost": cost} if cost else {}))], ref_no=f"{doc}-{day}", docdate_be=day)
+        assert _write(book, entry).ok
+    before = _master(book)
+    res = _write(book, _entry("OU", [_line("ICE01", 2)], ref_no="LATE", docdate_be="690106"))
+    assert res.ok, res.error
+    line = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
+    assert (line["MREMBAL"], line["XTRNVAL"]) == (10.0, 200.0)
+    assert _void(book, res.docnum, "OU", [{"code": "ICE01", "qty": "2"}]).ok
+    after = _master(book)
+    if method == "F":  # 旧批早已出完，写入时指针换到 3 月那一批；作废后停在那里、那一批整批都在，与停在出完的旧批等价
+        assert (after.pop("MREMBAL"), after.pop("MREMVAL"), after.pop("MLOTNUM")[:8]) == (10.0, 3000.0, "20260310")
+    assert after == {name: before[name] for name in after}

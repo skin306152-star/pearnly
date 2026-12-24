@@ -608,6 +608,19 @@ def test_a_cash_sale_is_placed_before_the_credit_sales_of_the_day(acct):
     assert G._stocked(acct, _sale(lines, doctype="IV", ref_no="IV-9", **GUIDED))(1, "ICE02") is False
 
 
+def test_goods_held_on_the_day_of_a_late_sale_are_not_asked_about(acct):
+    """12-24 D-102：此刻已经卖完、单据那天有货：写单按那天的成本，不该再问成本。"""
+    _cash_book(acct)
+    _set(acct, "STMAS", "STKCOD", "ICE02", STNPR=0.0, TOTBAL=2.0, TOTVAL=10.0, MREMBAL=2.0, MREMVAL=10.0)
+    _set(acct, "STLOC", "STKCOD", "ICE02", LOCBAL=2.0)
+    assert _sell(acct, _sale([_item("ICE02", 2, 30.0, "stock_sale")], docdate="690320")).ok
+    from companion import guided as G
+    late = _sale([_item("ICE02", 1, 30.0, "stock_sale")], docdate="690201", ref_no="IV-9", **GUIDED)
+    assert G._cost_line(acct, 1, late["items"][0], G._stocked(acct, late)) is None
+    now = _sale([_item("ICE02", 1, 30.0, "stock_sale")], docdate="690321", ref_no="IV-9", **GUIDED)
+    assert G._cost_line(acct, 1, now["items"][0], G._stocked(acct, now))["stkcod"] == "ICE02"
+
+
 def test_the_cost_question_looks_from_the_number_the_sale_will_get(acct, monkeypatch):
     """排在当天哪儿用写单时会取到的那个单号，与写进去的逐字相同：票面号、由簿往下编、退回日期序号都一样。"""
     from account_rules_fixture import seed

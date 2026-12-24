@@ -463,3 +463,207 @@ def test_an_infinite_price_left_in_the_stock_card_does_not_stop_the_sale(by_plac
     res = _sell(by_place, _sale([_item("ICE01", 3, 300.0, "stock_sale")]))
     assert res.ok, res.error
     assert _rows(by_place, "STCRD", DOCNUM=res.docnum)[0]["XTRNVAL"] == 125.0
+
+
+def _empty(acct):
+    from test_dbf_stock import _hold
+
+    _hold(acct, "ICE01", 0.0, 0.0)
+    _chain(acct, "ICE01", "01", MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCVAL=0.0, LOCBAL=0.0)
+
+
+@pytest.mark.parametrize("method", ["A", "F"])
+@pytest.mark.parametrize("where", ["01", None])
+def test_a_sale_dated_before_later_days_is_costed_as_of_its_day(acct, method, where):
+    """12-24 D-102：补录以前日期的单，Express 按那天的成本记，不看后来的进出；那天没有别的单、或排在那天最后都一样。
+    以前按此刻的均价：副本里同一件货 1,174 对 134,939。"""
+    isinfo(acct, MAINLOC="01", ISPERPETUA="Y", COSMTD=method, NEGALLOW="Y", **({"LOC_COST": "Y"} if where else {}))
+    cost_method(acct, method)
+    _empty(acct)
+    for day, price in (("690120", 100.0), ("690320", 300.0)):
+        assert _buy(acct, _purchase([_item("ICE01", 10, price * 10, "stock_item")], docdate=day, ref_no=day)).ok
+    now = _rows(acct, "STMAS", STKCOD="ICE01")[0]
+
+    def sell(day, qty):
+        res = _sell(acct, _sale([_item("ICE01", qty, 999.0, "stock_sale")], docdate=day, ref_no=f"{day}-{qty}"))
+        assert res.ok, res.error
+        line = _rows(acct, "STCRD", DOCNUM=res.docnum)[0]
+        return line["MREMBAL"], line["MREMVAL"], line["MLOTNUM"].strip()[:8], line["XTRNVAL"]
+
+    assert sell("690201", 2) == (10.0, 1000.0, "20260120", 200.0)   # 那天没有别的单：接在前一次之后
+    assert sell("690120", 1) == (10.0, 1000.0, "20260120", 100.0)   # 排在那天进货后面、当天最后
+    assert sell("690205", 3) == (8.0, 800.0, "20260120", 300.0)     # 接着前面补录的那一张
+    master = _rows(acct, "STMAS", STKCOD="ICE01")[0]
+    assert (master["TOTBAL"], master["TOTVAL"]) == (now["TOTBAL"] - 6, now["TOTVAL"] - 600)
+    if method == "A":
+        assert (master["MREMBAL"], master["MREMVAL"], master["MLOTNUM"]) == (14.0, 3400.0, now["MLOTNUM"])
+    assert sell("690321", 1)[3] == (242.86 if method == "A" else 100.0)   # 后面没有别的日子：照旧按此刻的链
+
+
+def test_a_purchase_dated_before_later_days_leaves_the_pointer_on_the_latest_lot(acct):
+    """平均成本：补录的进货记那天的写前结存，主档的指针仍指日期次序上最后那一批；作废后主档原样回去。"""
+    isinfo(acct, MAINLOC="01", ISPERPETUA="Y", COSMTD="A", NEGALLOW="Y")
+    cost_method(acct, "A")
+    _empty(acct)
+    for day in ("690120", "690320"):
+        assert _buy(acct, _purchase([_item("ICE01", 10, 1000.0, "stock_item")], docdate=day, ref_no=day)).ok
+    before = _rows(acct, "STMAS", STKCOD="ICE01")[0]
+    res = _buy(acct, _purchase([_item("ICE01", 5, 250.0, "stock_item")], docdate="690201", ref_no="LATE"))
+    assert res.ok, res.error
+    line = _rows(acct, "STCRD", DOCNUM=res.docnum)[0]
+    assert (line["MREMBAL"], line["MREMVAL"], line["MLOTNUM"].strip()[:8]) == (10.0, 1000.0, "20260120")
+    after = _rows(acct, "STMAS", STKCOD="ICE01")[0]
+    assert (after["MREMBAL"], after["MREMVAL"], after["MLOTNUM"]) == (25.0, 2250.0, before["MLOTNUM"])
+
+
+def test_a_sale_dated_before_the_first_receipt_has_no_goods_that_day(acct):
+    """那天还没进过货：没有那天的成本，不拿后来的均价顶。"""
+    isinfo(acct, MAINLOC="01", ISPERPETUA="Y", COSMTD="A", NEGALLOW="Y")
+    cost_method(acct, "A")
+    _empty(acct)
+    assert _buy(acct, _purchase([_item("ICE01", 10, 1000.0, "stock_item")], docdate="690320")).ok
+    from companion import stock_costing
+    book = stock_costing.Book(acct, "IV9999999", dt.date(2026, 2, 1), [PLACE])
+    assert not book.covered("ICE01", PLACE, posopr="9", seq=1)
+    later = stock_costing.Book(acct, "IV9999999", dt.date(2026, 3, 21), [PLACE])
+    assert later.covered("ICE01", PLACE, posopr="9", seq=1)
+
+
+@pytest.mark.parametrize("bal, val, posopr, after", [
+    (-5, 0, "0", (5, 500)),        # 补回来了：剩下的都是这一批的货
+    (-5, -300, "0", (5, 500)),
+    (-10, -300, "0", (0, 0)),
+    (-15, -300, "0", (-5, 700)),   # 还没补够：照旧相加
+    (-15, -300, "2", (-5, -500)),  # 退货没补够也按单价
+    (3, 90, "0", (13, 1090)),
+])
+def test_a_receipt_after_an_oversell_revalues_what_is_left_like_native(bal, val, posopr, after):
+    """12-24：两本客户账套副本里写前为负、写后不为负的 598 行，Express 记的都是「写后结存 × 这批单价」。"""
+    from decimal import Decimal as D
+    from companion import stock_chain as K
+
+    chain, _lots = K.put(K.Chain(HEAD, D(bal), D(val), bal < 0), D(10), D(1000), K.lot_id(dt.date(2026, 3, 20), posopr, "X1", 1),
+                         method=K.AVERAGE, digits=2)
+    assert (chain.bal, chain.val) == after
+    free, _lots = K.put(K.Chain(HEAD, D(-15), D(0), True), D(10), D(0), K.lot_id(dt.date(2026, 3, 20), "2", "X1", 1), method=K.AVERAGE, digits=2)
+    assert str(float(free.val)) == "0.0"   # 不写成 -0
+
+
+def test_the_later_days_are_seen_the_same_with_and_without_the_index(acct, request):
+    from companion import stock_chain as K
+
+    isinfo(acct, MAINLOC="01", ISPERPETUA="Y", COSMTD="A")
+    for number, day in enumerate((dt.date(2026, 1, 5), dt.date(2026, 2, 5), dt.date(2026, 3, 5)), start=1):
+        _receipt(acct, f"RR000000{number}", day, number, 10)
+    ask = lambda day: K.back_rows(acct, {("ICE01", None)}, day, {}, cards=K.Cards(acct))  # noqa: E731
+    days = [dt.date(2026, 1, 1), dt.date(2026, 2, 10), dt.date(2026, 3, 5)]
+    plain = [ask(day) for day in days]
+    assert [found[("ICE01", None)].day if found else None for found in plain] == [dt.date(2026, 1, 5), dt.date(2026, 2, 5), None]
+    request.getfixturevalue("indexed")
+    assert [ask(day) for day in days] == plain
+
+
+@pytest.fixture
+def indexed(monkeypatch):
+    from companion import cdx_lookup
+    from test_stock_card_reads import move_keys
+
+    monkeypatch.setattr(cdx_lookup, "find_keys", move_keys)
+
+
+def test_a_fifo_sale_that_outruns_its_day_goes_on_with_later_lots(acct):
+    """先进先出：那天的批不够扣时，Express 接着用单据日更晚、已经在账上的批（客户账套副本里不够扣的补录行）；写前仍记那天的结存。"""
+    isinfo(acct, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", NEGALLOW="Y")
+    cost_method(acct, "F")
+    _empty(acct)
+    for day, price in (("690120", 100.0), ("690320", 300.0)):
+        assert _buy(acct, _purchase([_item("ICE01", 10, price * 10, "stock_item")], docdate=day, ref_no=day)).ok
+    res = _sell(acct, _sale([_item("ICE01", 12, 999.0, "stock_sale")], docdate="690201", ref_no="LATE"))
+    assert res.ok, res.error
+    line = _rows(acct, "STCRD", DOCNUM=res.docnum)[0]
+    assert (line["MREMBAL"], line["XTRNVAL"]) == (10.0, 1600.0)
+    from decimal import Decimal
+    from companion import stock_costing
+    first = stock_costing.Book(acct, "IV9999999", dt.date(2026, 1, 1), [PLACE])
+    assert first.covered("ICE01", PLACE, posopr="9", seq=1)   # 比第一次进货还早：用后来那批，不当成没有货
+    assert first.price_out("ICE01", PLACE, Decimal(1), posopr="9", seq=1)[1] == 100
+
+
+def test_an_old_cc_receipt_that_recorded_the_balance_after_it_is_read_back(acct):
+    """11 月以前的 CC 进货行没记批号，记的是写后的结存：从它起算时先还原成写前。"""
+    _seed_day(acct, ("0", "HP0000001", 125, 1250, "", 125, 1250, {}), ("0", "HP0000002", 3, 300, "", 128, 1550, {}),
+              ("9", "HS0000001", 3, 36, "", 128, 1550, {}))
+    from companion import stock_chain as K
+    rows = K.day_rows(acct, {("ICE01", None)}, dt.date(2026, 3, 20))[("ICE01", None)]
+    assert [(row.bal, row.val) for row in rows] == [(0, 0), (125, 1250), (128, 1550)]
+
+
+def _rows_on(acct, *rows):
+    """库存卡上各天的行：``(日期, 动作, 单号, 带符号数量, 货值, 批号, 写前结存, 写前货值)``。"""
+    import dbf
+    from companion import dbf_schema
+
+    table = dbf.Table(str(acct / "STCRD.DBF"), codepage=dbf_schema.CODEPAGE)
+    table.open(dbf.READ_WRITE)
+    try:
+        for day, posopr, docnum, qty, value, head, bal, val in rows:
+            dbf_schema.append_stcrd(table, {"STKCOD": "ICE01", "LOCCOD": "01", "DOCNUM": docnum, "SEQNUM": "1", "DOCDAT": dt.date(2026, *day),
+                                            "POSOPR": posopr, "TRNQTY": float(qty), "XTRNQTY": float(qty), "XTRNVAL": float(value),
+                                            "MLOTNUM": head, "MREMBAL": float(bal), "MREMVAL": float(val)})
+    finally:
+        table.close()
+
+
+def test_the_receipts_of_the_day_it_starts_from_are_not_lost(acct, no_master):
+    """先进先出：前一天先进货、再把旧批卖到剩 0，补录的单接着用那天进的那一批，不按没有货出。"""
+    from decimal import Decimal as D
+
+    old, new = "202601010RR0000001     1", "202601200RR0000002     1"
+    _rows_on(acct, ((1, 1), "0", "RR0000001", 1, 90, "", 0, 0), ((1, 20), "0", "RR0000002", 10, 1000, old, 1, 90),
+             ((1, 20), "9", "IV0000001", 1, 90, old, 1, 90), ((4, 20), "0", "RR0000003", 5, 1500, new, 10, 1000))
+    book = _book_of(acct, "F", 15, 2500, head=new, docnum="IV0000002")
+    assert book.take("ICE01", PLACE, D(5), posopr="9", seq=1).value == D(500)
+
+
+def test_a_day_whose_lot_columns_are_empty_is_not_taken_for_no_goods(acct, no_master):
+    """之前最后一行没有批次数据（没算过的、很老的单）：接不上，照旧按此刻的链，不当成没有货按 0 出。"""
+    from decimal import Decimal as D
+
+    _rows_on(acct, ((1, 20), "9", "IV0000001", 1, 100, "", 0, 0), ((4, 20), "9", "IV0000003", 1, 100, HEAD, 10, 1000))
+    book = _book_of(acct, "A", 9, 900, docnum="IV0000002")
+    assert book.take("ICE01", PLACE, D(2), posopr="9", seq=1).value == D(200)
+
+
+def test_a_value_only_row_and_costs_given_by_people_are_carried_on(acct, no_master):
+    from decimal import Decimal as D
+
+    _rows_on(acct, ((1, 20), "7", "GR0000001", 0, 100, HEAD, 10, 1000), ((4, 20), "9", "IV0000003", 1, 100, HEAD, 10, 900))
+    book = _book_of(acct, "A", 9, 800, docnum="IV0000002")
+    first = book.take("ICE01", PLACE, D(1), posopr="9", seq=1, cost=D(50))   # 人填的成本
+    assert (first.fields["MREMVAL"], first.value) == (900.0, D(50))
+    assert book.take("ICE01", PLACE, D(1), posopr="9", seq=2).fields["MREMVAL"] == 850.0
+
+
+def test_value_back_after_a_receipt_that_covered_an_oversell(acct):
+    """平均成本：-5 / 0 进 10 个 1000 写成 5 / 500；作废回到 -5 / 0，不是 -5 / -500。"""
+    from decimal import Decimal as D
+    from companion import dbf_void
+    from companion import stock_chain as K
+
+    now, cards = K.Chain(HEAD, D(5), D(500)), K.Cards(acct)
+    back = lambda first, told: dbf_void._value_back(acct, ("ICE01", None), now, first, D(10), D(1000), True, told, HEAD, cards)  # noqa: E731
+    assert back({"MREMVAL": D(0)}, True) == 0
+    assert back({"MREMVAL": D(0)}, False) == D(-500)   # 行上记的不是写前的：只能按差额
+
+
+def test_voiding_a_late_fifo_sale_gives_the_current_lot_its_own_value_back(acct):
+    """先进先出补录的销货：行上记那天的 200，当前批扣的是它自己的单价 600；作废加回 600。"""
+    from decimal import Decimal as D
+    from companion import dbf_void
+    from companion import stock_chain as K
+
+    isinfo(acct, MAINLOC="01", ISPERPETUA="Y", COSMTD="F")
+    _rows_on(acct, ((3, 1), "0", "RR0000005", 10, 3000, "", 0, 0))
+    lot = K.lot_id(dt.date(2026, 3, 1), "0", "RR0000005", 1)
+    now = K.Chain(lot, D(8), D(2400))
+    assert dbf_void._value_back(acct, ("ICE01", None), now, {"MREMVAL": D(1000)}, D(-2), D(-200), False, False, lot, K.Cards(acct)) == D(3000)

@@ -40,6 +40,20 @@ def item_reads(monkeypatch):
     return seen
 
 
+def move_keys(account_dir, table, parts, values, where):
+    """Express 的「物料 + 日期」索引（看后面的日子有没有明细，12-24 D-102）：键里就有，不读行；别的标签当没有。"""
+    if tuple(parts) != stock_chain.MOVE_KEY:
+        return None
+    assert (table, where) == ("STCRD", ".NOT.DELETED.AND.POSOPR<>''")
+    t = dbf.Table(str(account_dir / "STCRD.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_ONLY)
+    try:
+        return {value: [(dbf.recno(r) + 1, (value, f"{r.DOCDAT:%Y%m%d}", r.POSOPR.strip(), r.DOCNUM.strip(), r.SEQNUM.strip()))
+                        for r in t if not dbf.is_deleted(r) and r.DOCDAT and r.STKCOD.strip() == value] for value in values}
+    finally:
+        t.close()
+
+
 @pytest.fixture
 def day_index(monkeypatch):
     """Express 的日期索引（DTOS(DOCDAT)）：记下问了哪些键，照表回行号。"""
@@ -59,6 +73,7 @@ def day_index(monkeypatch):
             t.close()
 
     monkeypatch.setattr(cdx_lookup, "find_key", find_key)
+    monkeypatch.setattr(cdx_lookup, "find_keys", move_keys)
     return asked
 
 

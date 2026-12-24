@@ -29,7 +29,7 @@ from __future__ import annotations
 import datetime as _dt
 import re
 from dataclasses import replace
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -478,6 +478,22 @@ def _place_value_gap(account_dir: Path, key) -> Decimal:
     return Decimal(0)
 
 
+def _value_back(account_dir: Path, key, now: stock_chain.Chain, first: dict, qty: Decimal, value: Decimal, average: bool, told: bool,
+                back: str, cards: stock_chain.Cards) -> Decimal:
+    """按差额回写时链上的货值。多数是减去本单的货值，两种不是（12-24）：
+
+    - 平均成本，这张进货把负结存补了回来：写入时按它的单价重定过货值（``stock_chain.put``），相减得不回去；行上记着写前的货值。
+    - 先进先出的减少行：写入时当前批是按当前批自己的单价扣的，行上记的是它排到那天的成本（补录以前日期、插在当天中间的）。"""
+    if average:
+        return first["MREMVAL"] if qty > 0 and told and now.bal >= 0 > now.bal - qty else now.val - value
+    if qty < 0 and back == now.head and now.head:
+        chain, _lots = stock_chain.fifo_cards(account_dir, {key: now}, cards=cards)[key]
+        price = chain.price or (stock_chain.lot_price(now.val, now.bal, cards.digits) if now.bal > 0 else Decimal(0))
+        if price:
+            return now.val + (-qty * price).quantize(Decimal("0.01"), ROUND_HALF_UP)
+    return now.val - value
+
+
 def _same_chain(one: stock_chain.Chain, other: stock_chain.Chain) -> bool:
     return abs(one.bal - other.bal) <= Decimal("0.0001") and abs(one.val - other.val) <= Decimal("0.01")
 
@@ -561,8 +577,11 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
                 back = head if head and not linked else \
                     (_previous_lot(remaining[key], min(row["RECNO"] for row in rows)) or stock_chain.EMPTY_HEAD)
             # 回到行上记的写前批号时，「负」标记也照行上的回（链仍不为正时）
-            new = replace(now, bal=now.bal - qty, val=now.val - value, head=back,
-                          marked=now.marked if back == now.head else marked and back == head and now.bal - qty <= 0)
+            average, left = methods[key[0]] == stock_chain.AVERAGE, now.bal - qty
+            # 补录以前日期的单，行上记的是那天的链，不是写前的：标记只能按结存推
+            told = abs(max(first["MREMBAL"], Decimal(0)) - max(left, Decimal(0))) <= Decimal("0.0001")
+            new = replace(now, bal=left, val=_value_back(account_dir, key, now, first, qty, value, average, told, back, cards), head=back,
+                          marked=now.marked if back == now.head else marked and back == head and left <= 0 or average and not told and left < 0)
             if methods[key[0]] == stock_chain.FIFO and new.bal != now.bal:
                 if qty > 0 and back == now.head and now.bal <= _lot_size(remaining[key], now.head):
                     new = now  # 先进先出：增加的行没动当前批，作废也不动（结存比这一批还大 = 12-23 前的 CC 把别的批并了进来，照旧减）

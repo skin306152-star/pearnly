@@ -10,7 +10,7 @@
 - 两仓 STLOC：调出 −1、调入 +1（调入仓原来没有这件就新建一行）；STMAS 这件品的总结存 TOTBAL / TOTVAL 不变；没有凭证；ISRUN 的 RL 号 +1；
 - 写入集合以外的表逐字节不变（写入集合 = STTRN、STCRD、STLOC、ISRUN 及索引；GLJNL 必须不变）；STMAS 不分仓计价逐字节不变，
   分仓计价只许批次链三栏 MLOTNUM / MREMBAL / MREMVAL 改成调出仓 STLOC 写后的链，调出仓出完了才是调入仓的（原生 RL2300611、RL2300610）、
-  UNITPR 只许等于 TOTVAL / TOTBAL（4 位）、LASUPD 只许推到单据日，其余栏与其他行逐字节不变；
+  UNITPR 只许等于 TOTVAL / TOTBAL（账套留的位数）、LASUPD 只许推到单据日，其余栏与其他行逐字节不变；
 - 再作废：单头 C、NXTSEQ 空、那一对不在（删除标记）、两仓回到写前；分仓计价两仓的链与 LOCVAL 回写前（空链批号 B/F）、主档总结存不变、
   主档链照同一条规则抄（原生作废 RL2300611：回到调出仓的链）；
 - 给了 ``--runner``：照正式 CC 重建索引，并核写入集合的 CDX 与 DBF 一致（``express_cdx_check``）。
@@ -142,8 +142,9 @@ def master_problems(before, after, code, chain, day, void=False):
             return f"STMAS {code} fields outside the lot chain changed {extra}"
         if "UNITPR" in moved:
             total = num(new.get("TOTBAL"))
-            want = (num(new.get("TOTVAL")) / total).quantize(Decimal("0.0001")) if total > 0 else None
-            if want is None or num(new["UNITPR"]).quantize(Decimal("0.0001")) != want:
+            want = num(new.get("TOTVAL")) / total if total > 0 else None
+            # 单价按账套设置留 3 或 4 位：差不过 3 位的半个末位就是同一个数
+            if want is None or abs(num(new["UNITPR"]) - want) > Decimal("0.0005"):
                 return f"STMAS {code} UNITPR {new['UNITPR']} != TOTVAL / TOTBAL {want}"
         mine = (text(new["MLOTNUM"]) or ("B/F" if void else ""), num(new["MREMBAL"]), round(num(new["MREMVAL"]), 2) if void else num(new["MREMVAL"]))
         if any(f in moved for f in CHAIN_FIELDS) and chain is not None and mine != chain:

@@ -262,8 +262,13 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
         chains[key], place_lots[key] = chain, lots
     standards = {code: standard_cost(account_dir, code) for code in codes} if by_place else {}
     # 原生存单即重算当天（``stock_chain`` 11-20 实录）：调出行（4）排到调出仓当天已有某一行之前时记排到那里时的状态、按那时的批取价
-    day = stock_chain.day_rows(account_dir, {(code, source) for code in codes}, docdat, cards=cards) if by_place else {}
+    # 单据日之后已有明细的（补录以前日期，12-24 D-102）同样记那天的状态；调入行只管这一种
+    sources = {(code, source) for code in codes if chains.get((code, source)) and chains[code, source].kept} if by_place else set()
+    targets = {(code, target) for code in codes if chains.get((code, target)) and chains[code, target].kept} if by_place else set()
+    day = stock_chain.day_rows(account_dir, sources | targets, docdat, cards=cards) if by_place else {}
+    late = stock_chain.back_rows(account_dir, sources | targets, docdat, day, cards=cards) if by_place else {}
     early_state: dict = {}
+    in_state: dict = {}
     place_values: dict = {}
     total = Decimal(0)
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)  # 只取栏目；行记进记录器
@@ -282,9 +287,11 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
             out_before, out_after, out_lots = None, None, []
             if by_wh:
                 order = stock_chain.order_of(S.STCRD_POSOPR_TRANSFER_OUT, docnum, seq)
-                if out_key not in early_state and stock_chain.ahead(day.get(out_key), order):
-                    early_state[out_key] = stock_chain.upto(account_dir, out_key, chains[out_key], day[out_key], order, docdat, method=method,
-                                                            digits=digits, standard=standards[stkcod], cards=cards)
+                if out_key not in early_state:
+                    then = stock_chain.place_of(account_dir, out_key, chains[out_key], day.get(out_key), order, docdat, late.get(out_key),
+                                                method=method, digits=digits, standard=standards[stkcod], cards=cards)
+                    if then:
+                        early_state[out_key] = then
                 qty_out = abs(units.base_qty)
                 now, now_lots = chains[out_key], place_lots.get(out_key, [])
                 out_before, before_lots = early_state.get(out_key, (now, now_lots))
@@ -296,6 +303,12 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                     _own, out_after, out_lots = stock_chain.take(now, qty_out, method=method, digits=digits, lots=now_lots, standard=standards[stkcod])
                     if method == stock_chain.AVERAGE:
                         out_after = replace(out_after, val=now.val - value)
+                if in_key not in in_state:
+                    then = stock_chain.place_of(account_dir, in_key, chains[in_key], day.get(in_key),
+                                                stock_chain.order_of(S.STCRD_POSOPR_TRANSFER_IN, docnum, seq), docdat, late.get(in_key),
+                                                method=method, digits=digits, standard=standards[stkcod], cards=cards)
+                    if then:
+                        in_state[in_key] = then
             total += value * 2 if loc_cost else value  # 原生单头货值 = 两行（调出 + 调入）之和（11-20 实录 RL2300610：2 × 712.8 = 1,425.6）
             for posopr, here, other, sign in ((S.STCRD_POSOPR_TRANSFER_OUT, source, target, -1),
                                               (S.STCRD_POSOPR_TRANSFER_IN, target, source, 1)):
@@ -321,7 +334,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                                        "MREMBAL": float(units.base_qty), "MREMVAL": float(value),
                                        "LOTBAL": float(units.base_qty), "LOTVAL": float(value),
                                        "LUNITPR": float(stock_chain.lot_price(value, abs(units.base_qty), digits))})
-                    in_before = chains[in_key]
+                    in_before = in_state[in_key][0] if in_key in in_state else chains[in_key]
                     if by_wh and sign > 0 and (in_before.head or method == stock_chain.AVERAGE):
                         # 调入仓已经有链：照原生记它写前的链与指针；先进先出的空链记本单这一批自己（原生 RL2300610），平均的空链记 B/F
                         # （12-23 客户账套副本 6 千多行调入明细）
@@ -333,8 +346,11 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                     if sign < 0:
                         chains[key], place_lots[key] = out_after, out_lots
                     else:
-                        chains[key], place_lots[key] = stock_chain.put(
-                            chains[key], abs(units.base_qty), value, lot, method=method, digits=digits, lots=place_lots.get(key, []))
+                        moved_in = {"method": method, "digits": digits}
+                        if key in in_state:
+                            in_state[key] = stock_chain.put(in_state[key][0], abs(units.base_qty), value, lot, lots=in_state[key][1], **moved_in)
+                        chains[key], place_lots[key] = stock_chain.put_behind(
+                            chains[key], abs(units.base_qty), value, lot, lots=place_lots.get(key, []), late=key in in_state, **moved_in)
                     place_values[key] = place_values.get(key, Decimal(0)) + sign * value
                 rec.append("STCRD", _filtered(table, row))
                 # 分仓计价：两个仓的期桶金额随货值增减、都记最后变动日（12-24 实录 RL2300611）；不分仓计价照旧不动金额、日期栏
