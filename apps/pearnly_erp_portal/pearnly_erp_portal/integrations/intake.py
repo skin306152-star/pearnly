@@ -835,7 +835,7 @@ def submit(name, payload, pick_party=False) -> dict:
                 found = same_new_item(made, row.get("description"), row.get("barcode"), row.get("unit"))
                 if found and not row.get("product"):
                     row.pop("new_item")
-                    row = _ticket_units([{**row, "product": found}], doc.company)[0]  # 页面开着时别的票刚建出那一件：答过的单位照套
+                    row = _ticket_units([{**row, "product": found}], doc.company)[0]  # loop-query: 一张票里答了新建、又被别的票刚建出的那几行；答过的单位照套
             lines.append(row)
         payload["lines"] = lines
     # 网页多票另建的照网页上传识别记「识别」（同网页新建，`contracts.SOURCE_OCR`）；LINE / CC 来的照旧记 line
