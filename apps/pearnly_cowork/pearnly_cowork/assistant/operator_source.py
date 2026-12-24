@@ -613,7 +613,7 @@ def status(company, doc_ids) -> list:
     from pearnly_cowork.push import lifecycle
     from pearnly_cowork.push.application.service import RESULT_UNKNOWN
 
-    out, halves, queued = [], {}, {}
+    out, halves, queued, stopped = [], {}, {}, set()
     for name in doc_ids:
         try:
             doc = storage.read(name)
@@ -629,6 +629,8 @@ def status(company, doc_ids) -> list:
                  "blocked": "not_done"}.get(pushed, "cancelled")
         if state == "not_done" and doc.get("last_push_record"):
             halves[len(out)] = doc.get("last_push_record")  # 半截单号：循环外按名单一次取回推送记录的回执
+            if pushed == "manual":  # 再交时又停下（要人选、没有能写的电脑）只改原因，报的仍是上一次的回执：`left_empty.settled` 认得出
+                stopped.add(doc.get("last_push_record"))
         sales = _directions([name]).get(name) == "sales"
         # 单号与对方一起回：CC 重启后页面没有这一页的资料清单，靠它把单据写成「单号 · 对方」
         reason = str(doc.get("last_push_reason") or "") if state == "not_done" else ""
@@ -654,7 +656,7 @@ def status(company, doc_ids) -> list:
         found = {r.name: r.response_json for r in frappe.get_all("Cowork Push Record", filters={"name": ["in", names]},
                                                                   fields=["name", "response_json"], limit_page_length=len(names))}
         for index, record in halves.items():
-            out[index]["docnum"] = _partial_docnum(found.get(record))
+            out[index].update(_partial(found.get(record), record in stopped))
     if queued:
         from pearnly_cowork.push import express_wait
 
@@ -724,15 +726,19 @@ def withdraw(company, doc_ids) -> dict:
     return out
 
 
-def _partial_docnum(raw) -> str:
-    """代录保存途中停住、Express 里留下的半截单号（回执 ``meta.operator.partial``）：未完成的单只多显示这个单号。"""
+def _partial(raw, stopped) -> dict:
+    """代录保存途中停住、Express 里留下的半截单号（回执 ``meta.operator.partial``）：未完成的单只多显示这个单号。``stopped``：这条就是
+    此刻停下的那次的回执，另带它对空单头怎么说（``left``，`left_empty.reported`）。回 ``{"docnum", "left"?}``。"""
+    from pearnly_core.express_operator import left_empty as shared
     from pearnly_core.express_rules.push.common import operator_partial_docnum
 
     try:
         response = json.loads(raw or "{}")
     except (TypeError, ValueError):
-        return ""
-    return operator_partial_docnum(response.get("meta") if isinstance(response, dict) else None)
+        return {"docnum": ""}
+    meta = response.get("meta") if isinstance(response, dict) else None
+    left = shared.reported(meta) if stopped else {}
+    return {"docnum": operator_partial_docnum(meta), **({"left": left} if left else {})}
 
 
 def _blocker(record) -> dict:

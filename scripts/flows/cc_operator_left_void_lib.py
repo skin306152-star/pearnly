@@ -2,9 +2,11 @@
 
 - 电脑的回执带「空单」记号（CC 桌面版 1.12.66 起）：卡上问留下的那张，写明单号，选项【作废】【重试】，不只有一个【重试】；
 - 点【作废】提交 → 停下的那件撤了、另交一件，载荷 ``operator.void_empty`` = 那个单号，钉在留下它的那台；不刷新，卡收成一行；
+- 电脑领走之前又点停止、再点【继续】：另交的那件照样带着那个单号（12-25）；
 - 再停一次、回执没有记号（旧版 CC 桌面版）→ 和原来一样只有【重试】；重试的载荷不带那个单号。
 
-没有真电脑：造数据用 ``cc_operator_left_lib.seed``（两产品各自的真单据、一台登记过的电脑），回执按 CC 桌面版的形状写进写账件。
+没有真电脑：造数据用 ``cc_operator_left_lib.seed``（两产品各自的真单据、一台登记过的电脑）。回执是 CC 桌面版的形状：ERP 原样写进写账件
+（它本来就原样存），Cowork 走产品收回执的那条路（`cowork_receipt.stopped`）。
 """
 from __future__ import annotations
 
@@ -24,8 +26,12 @@ frappe.db.set_value("Pearnly CC Job", job, {{"status": "manual", "reason": {why!
                     "lease_device": None, "lease_expires_at": None, "writing_key": None, "meta_json": json.dumps({meta!r})}}, update_modified=False)
 jobs.products.job_changed(jobs.find_by_name(job))
 """, COWORK: """
-job = {job!r}
-frappe.db.set_value("Cowork Push Record", job, {{"route_device": {device!r}, "response_json": json.dumps({{"meta": {meta!r}}})}}, update_modified=False)
+import sys
+sys.path.insert(0, "/workspace/scripts/regression")
+import cowork_receipt
+cowork_receipt.stopped({job!r}, {claim!r}, {why!r}, meta={meta!r})  # 走产品收回执的正路（12-25：原来直接写库，没看出批次号被净化掉）
+frappe.db.set_value("Cowork Push Record", {job!r}, "route_device", {device!r}, update_modified=False)
+frappe.set_user("Administrator")
 """}
 SETTLE = """
 frappe.db.commit()
@@ -61,10 +67,9 @@ def _user(product):
 
 def stop(lab, site, params, job, empty=True, claim=None):
     partial = {"docnum": NUMBER, "missing": ["total", "lines", "journal", "vat"], **({"empty": True} if empty else {})}
-    meta = {"operator": {"batch": params["task"], "doc": params["held"], "reason": "partial_saved", "partial": partial}}
-    if params["product"] == COWORK:
-        lab.python(site, left.HOLD[COWORK].format(job=job, claim=claim, why=WHY))
-    return lab.python(site, STOP[params["product"]].format(job=job, why=WHY, device=params["device"], meta=meta)
+    meta = {"operator": {"batch": params["task"], "doc": params["held"], "docnum": NUMBER, "voided": [], "placeholders": [], "reports": [],
+                         "seconds": 3, "reason": "partial_saved", "partial": partial}}  # 同 CC 桌面版 host._result
+    return lab.python(site, STOP[params["product"]].format(job=job, claim=claim, why=WHY, device=params["device"], meta=meta)
                       + SETTLE.format(task=params["task"], held=params["held"], user=_user(params["product"])))
 
 
@@ -128,6 +133,18 @@ from pearnly_core.express_operator import api, tasks
 frappe.set_user({_user(params["product"])!r})
 found = api.precheck(frappe.db.get_value(tasks.DOCTYPE, {params["task"]!r}, "company"), json.dumps([{params["held"]!r}]), stopped={params["task"]!r})["documents"][0]
 """
+    halted = lab.python(site, f"""
+from pearnly_core.express_operator import tasks
+frappe.set_user({_user(params["product"])!r})
+tasks.push_control({params["task"]!r}, "stop", [])
+frappe.db.commit()
+rows = [[r.state, r.reason] for r in frappe.get_doc(tasks.DOCTYPE, {params["task"]!r}).documents]
+tasks.resume({params["task"]!r})
+frappe.db.commit()
+print(json.dumps({{"stopped": rows}}))
+""")
+    first, sent_first = [row for row in sent if row[1] not in ("cancelled", "manual")], sent
+    sent = jobs(lab, site, params)
     live = [row for row in sent if row[1] not in ("cancelled", "manual")]
     again = {}
     if len(live) == 1:
@@ -145,8 +162,11 @@ print(json.dumps({{"needed": [n["kind"] for n in found.get("needed") or []], "st
         again["jobs"] = jobs(lab, site, params)
     return [
         {"case": "停下时任务里记着留下的单号", "seen": params["stopped"], "ok": params["stopped"]["rows"] == [["not_done", WHY, NUMBER]]},
-        {"case": "交回的只有一件：载荷带着要作废的单号，钉在留下它的那台电脑", "seen": sent,
-         "ok": len(live) == 1 and live[0][2:] == [params["device"], NUMBER]},
+        {"case": "交回的只有一件：载荷带着要作废的单号，钉在留下它的那台电脑", "seen": sent_first,
+         "ok": len(first) == 1 and first[0][2:] == [params["device"], NUMBER]},
+        {"case": "电脑领走之前点停止、再继续：前一件撤了，另交的那件照样带着单号、钉在同一台", "seen": {**halted, "jobs": sent},
+         "ok": halted["stopped"] == [["not_done", "[OPERATOR_STOPPED]"]] and len(live) == 1 and live[0][0] != first[0][0]
+         and live[0][2:] == [params["device"], NUMBER]},
         {"case": "回执没有「空单」记号（旧版 CC 桌面版）：不问作废，重试的载荷不带单号", "seen": again,
          "ok": "operator_void" not in again.get("needed", ["operator_void"]) and again.get("state") == "queued"
          and [row[3] for row in again["jobs"] if row[1] not in ("cancelled", "manual")] == [None]},

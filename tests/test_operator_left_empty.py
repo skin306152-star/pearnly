@@ -2,7 +2,7 @@
 
 - 只有回执带「空单」记号、Express 没留着等人时才问；旧版 CC 桌面版的回执没有这个记号，卡片、载荷都和原来一样；
 - 只在写入中停下的补问卡上问，开始前那张与写入计划再交单都不问；
-- 点了【作废】只随这一次重交带进载荷，单号、批次、电脑以站点存下的回执为准，只派给留下它的那台。
+- 点了【作废】随重交带进载荷，单号、批次、电脑以站点存下的回执为准，只派给留下它的那台；没到那台电脑上之前记在任务行上，再交都带着。
 """
 import json
 import unittest
@@ -42,6 +42,24 @@ class Receipt(unittest.TestCase):
         old = receipt()["operator"]["partial"]
         old.pop("empty")
         self.assertEqual(common.clean_operator_meta({"partial": old}), {"partial": {"docnum": "RR0000045", "missing": MISSING}})
+        self.assertEqual(common.clean_operator_meta({"batch": "b1", "doc": "P:PI-1"}), {})   # 没有别的就不留
+
+    def test_what_cowork_keeps_of_the_receipt_still_says_whose_it_is(self):
+        """Cowork 只存净化后的回执：原来丢掉批次号，真回执上永远认不出空单头，【作废】一次都出不来。"""
+        kept = common.sanitize_push_meta(receipt(voided=["RR0000044", "", 3]))
+        self.assertEqual(left_empty.of_receipt(kept), {"docnum": "RR0000045", "batch": "b1"})
+        self.assertEqual((kept["operator"]["doc"], kept["operator"]["voided"]), ("P:PI-1", ["RR0000044"]))
+
+    def test_a_kept_void_is_settled_only_by_what_the_computer_says_about_it(self):
+        pending = {"docnum": "RR0000045", "computer": "PC-1"}
+        told = left_empty.reported(receipt())
+        self.assertEqual(told, {"docnum": "RR0000045", "voided": [], "empty": True})
+        self.assertEqual(left_empty.reported({"operator": {"batch": "b1", "reason": "login_failed"}}), {})
+        for state, found, done in (("saved", None, True), ("not_done", told, False), ("not_done", {**told, "empty": False}, True),
+                                   ("not_done", {**told, "docnum": "RR0000046"}, True), ("not_done", {"docnum": "", "voided": ["RR0000045"]}, True),
+                                   ("not_done", {"docnum": "", "voided": ["RR0000044"]}, False), ("not_done", None, False),
+                                   ("queued", None, False), ("cancelled", None, False)):
+            self.assertIs(left_empty.settled(pending, state, found), done, (state, found))
 
 
 class Ask(unittest.TestCase):
@@ -65,7 +83,22 @@ class Ask(unittest.TestCase):
         self.assertEqual(self.ask(blocked, left()), blocked)
 
 
+    def test_it_is_asked_again_while_the_void_has_not_reached_the_computer(self):
+        kept = {"P:PI-1": {"docnum": "RR0000045", "computer": "PC-1"}}
+        with mock.patch.object(products, "left_empty", lambda company, ids: {}):
+            row, = left_empty.ask("CO-1", [{"doc_id": "P:PI-1", "state": "ready"}], "b1", kept)
+        self.assertEqual([(need["kind"], need["subject"]) for need in row["needed"]], [("operator_void", "RR0000045")])
+
+
 class Take(unittest.TestCase):
+    def test_one_already_answered_rides_along_until_retry_is_picked(self):
+        kept = {"P:PI-1": {"docnum": "RR0000045", "computer": "PC-1"}, "P:PI-2": {"docnum": "RR0000046", "computer": "PC-1"}}
+        other = {"kind": "party", "subject": "s", "value": "v"}
+        with mock.patch.object(products, "left_empty", lambda company, ids: {}):
+            for rows, void in (([], kept), ([other], kept), ([picked()], kept), ([picked("retry")], {"P:PI-2": kept["P:PI-2"]})):
+                self.assertEqual(left_empty.take("CO-1", {"P:PI-1": rows}, "b1", kept)[1], void, rows)
+            self.assertEqual(left_empty.take("CO-1", {}, "b1", kept), ({}, kept))
+
     def take(self, rows, found=None, batch="b1"):
         with mock.patch.object(products, "left_empty", lambda company, ids: left() if found is None else found):
             return left_empty.take("CO-1", {"P:PI-1": rows}, batch)
@@ -138,6 +171,11 @@ class Erp(base.Case):
                     mock.patch.object(frappe.db, "commit", lambda: None, create=True):
                 row, = self.operator.submit("CO-1", ["P:PI-1"], batch, "PC-9")
             self.assertEqual((row["status"], done), (status, ["released", "sent"] if status == "sent" else []), reached)
+
+    def test_once_the_stopped_job_is_gone_the_void_is_still_handed_over(self):
+        """点过【作废】、停着的那件已经放掉、那一次没到电脑上：再交不能因为找不到停着的那件就说没有能写的电脑。"""
+        with mock.patch.object(frappe.db, "get_value", lambda *a, **k: None), mock.patch.object(self.push.jobs, "find_by_name", lambda name: None):
+            self.assertTrue(self.operator._reaches(self.push.PURCHASE, "PI-1", "PC-1"))
 
     def test_a_job_voiding_one_is_pinned_to_that_computer_or_not_sent(self):
         batch = {"id": "b1", "index": 1, "total": 1, "doc": "P:PI-1", "computer": "PC-9",

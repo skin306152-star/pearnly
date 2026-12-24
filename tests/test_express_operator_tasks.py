@@ -76,6 +76,8 @@ def _fake_frappe(state):
             return value not in arg
         if op == ">":
             return value is not None and value > arg
+        if op == "is":
+            return bool(value) == (arg == "set")
         raise AssertionError(f"filter {op!r} not stubbed")
 
     def match(row, filters):
@@ -189,7 +191,6 @@ class TaskTests(unittest.TestCase):
         package = types.ModuleType("pearnly_core.express_operator")
         package.products = products
         self.voids = {}  # 点了【作废】的（`left_empty.take` 核过站点存下的回执）
-        package.left_empty = types.SimpleNamespace(take=lambda company, answers, batch: (answers or {}, dict(self.voids)))
         contracts_spec = importlib.util.spec_from_file_location(
             "op_contracts", ROOT / "apps/pearnly_core/pearnly_core/express_operator/contracts.py")
         package.contracts = importlib.util.module_from_spec(contracts_spec)
@@ -260,6 +261,11 @@ class TaskTests(unittest.TestCase):
         self.tasks = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.tasks)
         self.load_conflicts()
+        products.left_empty = lambda company, ids: {i: self.voids[i] for i in ids if i in self.voids}  # 站点存着的回执
+        package.__path__ = []
+        real = importlib.util.spec_from_file_location("op_left_empty", ROOT / "apps/pearnly_core/pearnly_core/express_operator/left_empty.py")
+        package.left_empty = importlib.util.module_from_spec(real)
+        real.loader.exec_module(package.left_empty)
         self.frappe = frappe
         self.package = package
 
@@ -390,19 +396,75 @@ class TaskTests(unittest.TestCase):
         next(row for row in self.state["rows"] if row["name"] == found[0]["task"])["status"] = "stopped"
         self.assertEqual(len(self.tasks.waiting_documents()), 300)
 
-    def test_voiding_what_was_left_rides_with_this_hand_in_only(self):
-        """D-19：点了【作废】的单号随这一次重交带进批次信息；下一次重交不再带。"""
-        made = self.tasks.create("CO-1", "2026-10")
-        self.tasks.attach(made["name"], [{"doc_id": "h1", "status": "sent"}], {}, "", None)
-        self.statuses = {"h1": {"state": "not_done", "reason": "[OPERATOR_PARTIAL_SAVED] RR0000045", "docnum": "RR0000045"}}
-        self.tasks.settle(made["name"])
-        self.voids = {"h1": {"docnum": "RR0000045", "computer": "PC-1"}}
-        self.tasks.answer(made["name"], "h1", [{"kind": "operator_void", "subject": "RR0000045", "value": "void", "label": ""}])
-        self.assertEqual(self.submitted[-1][2]["void"], self.voids)
-        self.voids, self.statuses = {}, {"h1": {"state": "not_done", "reason": "[OPERATOR_PARTIAL_SAVED] RR0000045"}}
-        self.tasks.settle(made["name"])
-        self.tasks.answer(made["name"], "h1", [])
-        self.assertNotIn("void", self.submitted[-1][2])
+    LEFT = {"docnum": "RR0000045", "computer": "PC-1"}
+
+    def _void_clicked(self, **result):
+        """空单头停着、点了【作废】；这一次交单得到 ``result``。站点上停着的那件随之放掉，回执再也找不到。"""
+        name = self.tasks.create("CO-1", "2026-10")["name"]
+        self.tasks.attach(name, [{"doc_id": "h1", "status": "sent"}], {}, "", None)
+        self.statuses = {"h1": {"state": "not_done", "reason": "[OPERATOR_PARTIAL_SAVED] RR0000045", "docnum": "RR0000045",
+                                "left": {"docnum": "RR0000045", "voided": [], "empty": True}}}
+        self.tasks.settle(name)
+        self.voids = {"h1": {**self.LEFT, "batch": name}}
+        self.result = result
+        self.tasks.products.submit = lambda company, ids, batch, computer, answers: self.submitted.append(
+            (company, list(ids), batch, computer, answers)) or [{"doc_id": i, **self.result} for i in ids]
+        self.tasks.answer(name, "h1", [{"kind": "operator_void", "subject": "RR0000045", "value": "void", "label": ""}])
+        self.assertEqual(self.submitted[-1][2]["void"], {"h1": self.LEFT})
+        self.voids, self.result = {}, {"status": "sent"}
+        return name
+
+    def _void_sent(self):
+        return self.submitted[-1][2].get("void")
+
+    def test_a_void_that_did_not_reach_the_computer_goes_with_every_later_hand_in(self):
+        """12-25 审查：点了【作废】、这一次没到电脑上，原来再交就不带了，录出第二张、空单头一直留在 Express 里。"""
+        # 准备时又停在另一道题：答完那题再交照样带着
+        name = self._void_clicked(status="needs_choice", reason="choice_needed:party")
+        self.assertEqual(self.tasks.voids_of(name), {"h1": self.LEFT})
+        self.tasks.answer(name, "h1", [{"kind": "party", "subject": "s", "value": "v", "label": ""}])
+        self.assertEqual(self._void_sent(), {"h1": self.LEFT})
+        # 排上了又点停止、撤回：继续时带着
+        self.withdrawn = {"h1": "withdrawn"}
+        self.tasks.push_control(name, "stop", [])
+        self.tasks.resume(name)
+        self.assertEqual(self._void_sent(), {"h1": self.LEFT})
+        # 那台要先更新、登录没成：回执没说到空单头，再交还带着
+        for reason in ("payload_version_outdated", "[OPERATOR_LOGIN_FAILED]"):
+            self.statuses = {"h1": {"state": "not_done", "reason": reason}}
+            self.tasks.settle(name)
+            self.tasks.answer(name, "h1", [])
+            self.assertEqual(self._void_sent(), {"h1": self.LEFT}, reason)
+        # 电脑还没读完账套：先排着，自动再交也带着
+        name = self._void_clicked(status="waiting_for_cc", reason="reading")
+        self.tasks.settle(name)
+        self.assertEqual(self._void_sent(), {"h1": self.LEFT})
+
+    def test_a_void_stops_riding_once_the_computer_has_spoken_or_retry_is_picked(self):
+        for told in ({"docnum": "", "voided": ["RR0000045"]}, {"docnum": "RR0000045", "voided": [], "empty": False}):
+            name = self._void_clicked(status="sent")
+            self.statuses = {"h1": {"state": "not_done", "reason": "[OPERATOR_X]", "left": told}}
+            self.tasks.settle(name)
+            self.assertEqual(self.tasks.voids_of(name), {})
+            self.tasks.answer(name, "h1", [])
+            self.assertIsNone(self._void_sent(), told)
+        name = self._void_clicked(status="sent")
+        self.statuses = {"h1": {"state": "saved", "docnum": "RR0000046"}}
+        self.tasks.settle(name)
+        self.assertEqual(self.tasks.voids_of(name), {})
+        name = self._void_clicked(status="needs_choice", reason="choice_needed:party")
+        self.tasks.answer(name, "h1", [{"kind": "operator_void", "subject": "RR0000045", "value": "retry", "label": ""}])
+        self.assertIsNone(self._void_sent())
+        self.assertEqual(self.tasks.voids_of(name), {})
+
+    def test_the_receipt_from_before_the_click_does_not_clear_the_void(self):
+        """这次没真交出去（在读科目表、那台电脑没报上来），产品报的仍是点【作废】之前那条回执；电脑领走、没走到作废就停的回执也一样。"""
+        name = self._void_clicked(status="waiting_for_cc", reason="express.no_writer")
+        self.withdrawn = {"h1": "settled"}
+        self.tasks.push_control(name, "stop", [])
+        self.assertEqual(self.tasks.voids_of(name), {"h1": self.LEFT})
+        self.tasks.answer(name, "h1", [])
+        self.assertEqual(self._void_sent(), {"h1": self.LEFT})
 
     def test_a_document_waiting_for_the_computer_waits_in_the_queue_and_goes_in_once_it_can(self):
         """线上 11-10（testcowork 代录 t4n5b25940）：点开始时电脑还没读到这份账套的科目表，产品回 waiting_for_cc，任务当场记

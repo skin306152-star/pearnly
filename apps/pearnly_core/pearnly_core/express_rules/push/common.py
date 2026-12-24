@@ -600,6 +600,7 @@ POS_VOUCHERS = "pos_vouchers"
 # 子菜单（原因 menu_choice）时带这张单的单据种类与子菜单里的候选命令文字，站点据此问一次走哪个、记住（评估 2026-11-05 修法 D）。
 # 只放行这两项，其余 operator 键照旧丢掉；可选：不带时净化结果与以前逐字节相同，超长 / 超条数截掉不报错。
 OPERATOR_META = "operator"
+OPERATOR_ID_MAX = 140  # 批次号、站点上的单据编号
 # 销货单实际记的收入贷方（CC 桌面版 1.12.18 起，``companion dbf_sales.revenue_entries``）：收入照物料科目组记，科目可能与载荷不同；
 # 读回比分录按它（`push.express.pushed`）。[{acc, amount}]，科目 ≤ 15 字、金额两位小数、≤ 40 条；有一条认不出就整项不留（照载荷比）。
 REVENUE_META = "revenue"
@@ -652,7 +653,8 @@ def operator_maybe_written(success: Any, meta: Any) -> bool:
 
 def clean_operator_meta(raw: Any) -> Dict[str, Any]:
     """``meta.operator`` → 只留 ``doc_type``（短字符串）、``menu_options``（字符串列表，空白归一、去空）、``partial``
-    （半截单 {docnum, missing, empty?}）、``held``（{computer, account_set, doc}）、``masters``（随单新建的主档）与 ``dialog``（配方外业务选择框），认不出的回空。"""
+    （半截单 {docnum, missing, empty?}）、``voided``（这张作废掉的空单号）、``held``（{computer, account_set, doc}）、``masters``（随单新建的主档）与 ``dialog``（配方外业务选择框），认不出的回空。
+    有这些的另留 ``batch``、``doc``（哪一批的哪张单）：Cowork 只存净化后的回执，少了它们就认不出留下的空单头、业务选择框是谁的（D-19）。"""
     if not isinstance(raw, dict):
         return {}
     out: Dict[str, Any] = {}
@@ -672,6 +674,11 @@ def clean_operator_meta(raw: Any) -> Dict[str, Any]:
                           "missing": [gap for gap in OPERATOR_PARTIAL_GAPS if gap in missing],
                           # CC 桌面版 1.12.66 起：认准了是代录自己开的、一个字没录进去的空单头，才可以让人点【作废】（D-19）
                           **({"empty": True} if partial.get("empty") is True else {})}
+    voided = raw.get("voided")
+    if isinstance(voided, list):
+        numbers = [n.strip()[:OPERATOR_DOCNUM_MAX] for n in voided[:_META_MAX_LIST] if isinstance(n, str) and n.strip()]
+        if numbers:
+            out["voided"] = numbers
     held = raw.get("held")
     if isinstance(held, dict):
         kept_held = {key: str(held[key]).strip()[:OPERATOR_HELD_TEXT] for key in ("computer", "account_set")
@@ -697,6 +704,8 @@ def clean_operator_meta(raw: Any) -> Dict[str, Any]:
                              "title": _short(dialog.get("title"), OPERATOR_DIALOG_TITLE),
                              "text": _short(dialog.get("text"), OPERATOR_DIALOG_TEXT),
                              "doc_type": _short(dialog.get("doc_type"), OPERATOR_DOC_TYPE_MAX)}
+    if out:
+        out.update({key: raw[key].strip()[:OPERATOR_ID_MAX] for key in ("batch", "doc") if isinstance(raw.get(key), str) and raw[key].strip()})
     return out
 
 

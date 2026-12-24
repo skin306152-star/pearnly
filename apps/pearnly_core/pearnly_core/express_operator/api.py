@@ -108,7 +108,7 @@ def precheck(company, doc_ids, task="", stopped=""):
     if stopped and not task:
         from pearnly_core.express_operator import left_empty
 
-        listed = left_empty.ask(company, listed, stopped)
+        listed = left_empty.ask(company, listed, stopped, tasks.voids_of(stopped))
     for doc in listed:
         target = shapes.target_view(doc.get("target")) if isinstance(doc, dict) else None
         documents.append({**doc, "target": target} if isinstance(doc, dict) and "target" in doc else doc)
