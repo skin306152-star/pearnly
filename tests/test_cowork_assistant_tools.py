@@ -987,6 +987,16 @@ class EditDocumentTests(unittest.TestCase):
         self.assertEqual(out["status"], "not_saved")
         self.assertEqual(len(self.saved), 1)
 
+    def test_editing_items_keeps_each_lines_printed_unit(self):
+        """D-99（12-24）：CC 改明细不丢票面单位（丢了推送就不换算）：同名的沿用，只改品名的同一行也沿用，新加的行不补。"""
+        for items, units in (([{"name": "Tee", "qty": "3"}, {"name": "Ice", "qty": "48"}], ["กล่อง", "ชิ้น"]),
+                             ([{"name": "Ice", "qty": "48"}, {"name": "Tea", "qty": "2"}], ["ชิ้น", "กล่อง"]),
+                             ([{"name": "Ice", "qty": "48"}, {"name": "Tee", "qty": "2"}, {"name": "Box", "qty": "1"}], ["ชิ้น", "กล่อง", None])):
+            self.doc["pages"][1]["fields"]["items"] = [{"name": "Ice", "qty": "48", "unit": "ชิ้น"}, {"name": "Tee", "qty": "2", "unit": "กล่อง"}]
+            out = json.loads(tools.edit_document({"document": "H1", "version": 4, "basis": "the user said so", "items": items}))
+            self.assertEqual([row.get("unit") for row in self.saved[-1][1][1]["fields"]["items"]], units)
+            self.assertEqual([row.get("unit") for row in out["items"]], units)
+
     def test_bad_values_and_unknown_fields_are_refused_before_saving(self):
         for changes in ({"total_amount": "abc"}, {"seller_tax": "123"}, {"direction": "refund"}, {"push_state": "x"}):
             out = json.loads(tools.edit_document({"document": "H1", "version": 4, "changes": changes}))
