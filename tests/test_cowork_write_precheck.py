@@ -815,6 +815,25 @@ class DocumentPayment(unittest.TestCase):
         with self.assertRaises(Stop):  # 只答给一张的只认现 / 赊
             module.remember("CO1", {"h1": [dict(row, kind="account", value="5100")]})
 
+    def test_a_decided_answer_kept_for_one_document_can_be_changed_on_the_card(self):
+        """没读到供应商的科目、定不了抵不抵的税额：归类键就只管这一张，「已定」里改了照原键记；原来整批作答被拒。"""
+        from pearnly_core.express_rules.push import choices as rules
+
+        subject = rules.answer_subject({"ticket_key": "h1"}, "purchase")
+        for kind, old, new in (("account", "5100", "5210"), ("vat", "claim", "expense")):
+            found = {"doc_id": "h1", "state": "check", "direction": "purchase", "items": [
+                {"kind": kind, "subject": subject, "label": "", "value": old, "source": card.DOCUMENT, "direction": "purchase"}]}
+            merged = card.merge([found])
+            key = card.items_of(merged)[0]["key"]
+            answers, errors = card.expand(merged, [{"key": key, "value": new}])
+            self.assertEqual(errors, [])
+            module, calls, patcher = load()
+            self.addCleanup(patcher.stop)
+            self.assertEqual(module.remember("CO1", answers), {"saved": 1})
+            saved, = [c for c in calls if c[0] == "save"]
+            self.assertIn(subject, str(saved))
+            self.assertIn(new, str(saved))
+
     def test_two_documents_of_one_supplier_one_remembered_on_credit_one_paid_in_cash(self):
         """同一家两张：一张照账套记住的赊购，一张单独改成现购。写入按共用付款判定：单据自己的压过账套记忆（第一级人工裁决），
         planned 与入账后的 written 是同一个函数，所以推前说的与写进去的一致。"""
