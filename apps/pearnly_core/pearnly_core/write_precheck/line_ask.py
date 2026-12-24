@@ -65,7 +65,7 @@ POOL_PROMPTS = {"item": "guide.line.search.item", "account": "guide.line.search.
                 "mrerp_menu": "guide.line.search.mrerpMenu"}
 CHOOSE = "guide.line.choose"     # 第一行「选择 {label}」（只用于下面这些「从候选里选一个」的题；其余题目照原样）
 CHOOSE_KINDS = frozenset({"party", "item", "account", "refund", "receipt", "cash_account", "location", "unit", "account_set",
-                          "current_book", "department", "stock_group", "mrerp_menu", "payment"})
+                          "current_book", "department", "stock_group", "mrerp_menu", "payment", "pay_method"})
 NUMBER_PROMPT = "guide.line.number"
 NUMBER_ABOVE = "guide.line.numberAbove"
 OTHER_PROMPT = "guide.line.other"

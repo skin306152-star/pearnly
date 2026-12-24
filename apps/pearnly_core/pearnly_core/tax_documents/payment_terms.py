@@ -170,6 +170,17 @@ def is_card(text) -> bool:
     return _code(text) == "other" and bool(_CARD.search(text))
 
 
+def paid_with(doc: Mapping) -> str:
+    """已经知道付过了的票，付款方式栏写的是怎么付的：``transfer`` / ``promptpay`` / ``cheque`` / ``card`` / ``cash``；没写、写的是没付或账期、
+    认不出回空。和 :func:`printed` 不同：不拿到期日反过来怀疑付没付（收据也印到期日）。"""
+    raw = ticked(doc.get("payment_method"))
+    text = written(raw)
+    if _UNPAID.search(raw) or _NOT_YET.search(text) or _ASKS.search(text) or _on_credit(text):
+        return ""
+    code = _code(text)
+    return ("card" if is_card(raw) else "") if code == "other" else code
+
+
 def method(code, allowed) -> str:
     """付款方式码换成这个入口可选的那几个；没有的（销售没有支票）记「其他」。"""
     return code if code in allowed else "other"

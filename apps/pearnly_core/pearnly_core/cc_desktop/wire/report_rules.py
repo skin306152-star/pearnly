@@ -226,27 +226,31 @@ def sanitize_department_usage(raw: Any) -> Dict[str, Dict[str, int]]:
     return out
 
 
-PAY_METHOD_KEYS = ("code", "prefix", "name", "name_en", "bank", "account", "account_issue", "account_class", "uses")
+PAY_TYPE_KEYS = ("code", "prefix", "name", "name_en", "bank", "account", "account_issue", "account_class", "uses")
 BANK_ACCOUNT_KEYS = ("code", "bank", "short", "number", "branch", "via")
-MAX_PAY_METHODS = 200  # 一本账套登记的收 / 付款方式（真账套几十种以内）；防坏数据撑大这一行
+MAX_PAY_TYPES = 200  # 一本账套登记的收 / 付款方式（真账套几十种以内）；防坏数据撑大这一行
 
 
-def sanitize_pay_methods(raw: Any) -> Dict[str, Any] | None:
-    """这本账套自己的付款 / 收款方式与现金科目（CC 桌面版支持载荷 30 起报，12-24 D-56；每一行与收款的 ``receipt_types`` 同形状）：
-    ``{purchase: [...], sales: [...], cash_account}``；没报（旧版）回 None——没报就不出「用哪种付款方式」那道题，照旧记现金。"""
-    if not isinstance(raw, Mapping):
+def pay_types(raw: Any) -> List[Dict[str, Any]] | None:
+    """这本账套自己的付款方式（``payment_types``，ISRUN 的 ZP 行）或收款方式（``receipt_types``，ZR 行），每一行同形状；没报回 None。
+    付款方式 CC 桌面版支持载荷 30 起报（12-24 D-56）：没报就不出「用哪种付款方式」那道题，照旧记现金。"""
+    if not isinstance(raw, list):
         return None
 
     def cleaned(row, keys):
         return {key: str(row[key]).strip()[:60] for key in keys if row.get(key) not in (None, "")}
 
-    out: Dict[str, Any] = {"cash_account": str(raw.get("cash_account") or "").strip()[:20]}
-    for side in ("purchase", "sales"):
-        rows = raw.get(side) if isinstance(raw.get(side), list) else []
-        out[side] = [{**cleaned(row, PAY_METHOD_KEYS), **({"bank_account": cleaned(row["bank_account"], BANK_ACCOUNT_KEYS)}
-                                                          if isinstance(row.get("bank_account"), Mapping) else {})}
-                     for row in rows[:MAX_PAY_METHODS] if isinstance(row, Mapping) and str(row.get("prefix") or "").strip()]
-    return out
+    return [{**cleaned(row, PAY_TYPE_KEYS), **({"bank_account": cleaned(row["bank_account"], BANK_ACCOUNT_KEYS)}
+                                               if isinstance(row.get("bank_account"), Mapping) else {})}
+            for row in raw[:MAX_PAY_TYPES] if isinstance(row, Mapping) and str(row.get("prefix") or "").strip()]
+
+
+def pay_reported(raw: Mapping[str, Any]) -> Dict[str, Any]:
+    """一份主档读回 / 目录里的付款方式三样 → ``reported_*``；没报付款方式（旧版）的一样都不给。"""
+    if pay_types(raw.get("payment_types")) is None:
+        return {}
+    return {"reported_payment_types": pay_types(raw["payment_types"]), "reported_receipt_types": pay_types(raw.get("receipt_types")) or [],
+            "reported_cash_account": str(raw.get("cash_account") or "").strip()[:20]}
 
 
 def sanitize_fingerprint(raw: Any) -> Dict[str, int]:

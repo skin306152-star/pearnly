@@ -157,6 +157,10 @@ class Payload(Case):
         self.docs["PI-1"] = {**header, "payment_method": "transfer"}
         rows("cash", "transfer")
         self.assertEqual(route(self.push.PURCHASE, "PI-1"), "transfer")          # 混合：按单头
+        self.assertEqual(self.push.paid_method(self.push.PURCHASE, "PI-1"), self.push.MIXED)  # 写账：说不上是哪一种，不挑一种记
+        payments["Z-again"] = {"name": "Z-again", "parent": "PI-1", "parenttype": self.push.PURCHASE, "method": "cash", "is_reversal": 0}
+        payments["REV-9"] = {"name": "REV-9", "parent": "PI-1", "parenttype": self.push.PURCHASE, "method": "transfer", "is_reversal": 1}
+        self.assertEqual(self.push.paid_method(self.push.PURCHASE, "PI-1"), "cash")  # 撤销过的不算，之后付的才算
         rows()
         self.assertEqual(route(self.push.PURCHASE, "PI-1"), "transfer")          # 没有明细：按单头
         rows("", "")

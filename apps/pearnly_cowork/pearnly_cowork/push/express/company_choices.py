@@ -22,7 +22,7 @@ import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import codes as code_rules
-from pearnly_core.express_rules.push import service_vat
+from pearnly_core.express_rules.push import pay_method, service_vat
 from pearnly_core.express_rules.push.choices import KINDS, NEW, PAYMENT_VALUES, VAT_VALUES
 
 SOURCES = ("task_default", "remembered", "company_rule", "express_history")  # 与 `pushed.ACCOUNT_FROM` 同一套词
@@ -54,6 +54,8 @@ def _masters(kind: str, subject: str, config: Mapping[str, Any]) -> Optional[set
     if kind == "party":
         side = "reported_customers" if str(subject or "").startswith("sales|") else "reported_suppliers"
         return _codes(config.get(side))
+    if kind == pay_method.KIND:
+        return pay_method.prefixes(config, pay_method.subject_parts(subject)[0]) or None
     if kind == "item":
         rows = config.get("reported_products")
         rows = [row for row in rows if isinstance(row, Mapping) and str(row.get("kind") or "stock") == "stock"] \

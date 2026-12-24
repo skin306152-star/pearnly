@@ -71,6 +71,8 @@ def _title_key(item: Mapping[str, Any]) -> str:
     if item.get("kind") == "party":
         return "guide.q.customer" if item.get("direction") == "sales" or str(item.get("subject") or "").startswith("sales|") \
             else "guide.q.supplier"
+    if item.get("kind") == "pay_method":
+        return "choice.ask.payment"  # 账套里的哪种付款方式（12-24 D-56）：与网页弹窗同一个题名
     return f"guide.q.{item['kind']}"
 
 
