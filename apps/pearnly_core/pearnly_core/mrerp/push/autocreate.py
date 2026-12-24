@@ -15,12 +15,13 @@ from pearnly_core.mrerp import item_units, new_units
 from pearnly_core.mrerp.push.xlsx import fmt
 from pearnly_core.mrerp.push.xlsx.lookups import (
     MRERP_CASH_CUSTOMER,
+    PARTY_PICKED,
     _build_product_lookup,
     _resolve_product_code,
     invoice_buyer_code,
     lookup_customer_code,
 )
-from pearnly_core.mrerp.push.xlsx.purchase import EXPENSE_ITEM_CODE_DEFAULT, expense_cfg, is_cash_purchase
+from pearnly_core.mrerp.push.xlsx.purchase import EXPENSE_ITEM_CODE_DEFAULT, _supplier_code, expense_cfg, is_cash_purchase
 
 
 def _with_terms(party: Dict[str, Any], h: Dict[str, Any]) -> Dict[str, Any]:
@@ -61,6 +62,19 @@ def _buyer_from_history(h: Dict[str, Any]) -> Dict[str, str]:
     }
 
 
+def derived_party_code(h: Dict[str, Any], mappings: Dict[str, Any], *, sales: bool) -> str:
+    """这张票不认已有档的话会自建的那个编码；没有对方身份（散客、现金供应商）、或配过固定对应的回空（那两种不去认）。"""
+    if sales:
+        cid = str(h.get("client_id") or "").strip()
+        if (cid and lookup_customer_code(cid, mappings)) or not (cid or invoice_buyer_code(h)):
+            return ""
+        buyer = _buyer_from_history(h)
+        return buyer["code"] if buyer["tax_id"] or buyer["name"] != "-" else ""
+    seller = _seller_from_history(h)
+    code = _supplier_code(h, mappings)
+    return code if (seller["tax_id"] or seller["name"] != "-") and code == seller["code"] else ""
+
+
 def provision_customers(adapter, valid: List[Dict[str, Any]], mappings: Dict[str, Any]) -> None:
     """缺买方客户则自建 · 建成功把码注入 mappings['clients'](原地)。"""
     if not isinstance(mappings, dict) or not mappings.get("_mrerp_auto_create_customer", True):
@@ -70,6 +84,8 @@ def provision_customers(adapter, valid: List[Dict[str, Any]], mappings: Dict[str
     pending: Dict[str, Dict[str, str]] = {}
     inject: List[tuple] = []
     for h in valid:
+        if h.get(PARTY_PICKED):
+            continue  # 挂 MR.ERP 里已有的档，不建（D-104）
         # 新平台客户主键是 Cowork Client 的名称（字符串），旧版是整数 id：按字符串比较。
         cid = str(h.get("client_id") or "").strip()
         if not cid and invoice_buyer_code(h):
@@ -149,6 +165,8 @@ def provision_suppliers(adapter, valid: List[Dict[str, Any]], mappings: Dict[str
     }
     pending: Dict[str, Dict[str, str]] = {}
     for h in valid:
+        if h.get(PARTY_PICKED):
+            continue  # 同客户
         seller = _seller_from_history(h)
         if not seller["code"]:
             # 无卖方身份(现金采购小票)→ 幂等确保现金供应商 เงินสด,不建垃圾码。
