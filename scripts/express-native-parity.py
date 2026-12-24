@@ -50,7 +50,7 @@ REGRESSION = ROOT / "scripts" / "express-shared-write-regression.py"
 NOT_RUN = 3
 
 # 直写的插件 → 单种。作废的只比作废后的样子
-KIND_OF = {"purchase": "RR", "purchase_new": "RR", "purchase_converted": "RR", "purchase_cash": "HP", "sales": "IV", "sales_converted": "IV",
+KIND_OF = {"purchase": "RR", "purchase_new": "RR", "purchase_converted": "RR", "purchase_cash": "HP", "sales": "IV", "sales_converted": "IV", "sales_hot": "IV",
            "sales_new": "HS", "sales_pos": "HS",
            "refund": "SR", "refund_cross_year": "SR", "receipt": "RE", "receipt_offsets": "RE", "stock_issue": "OU",
            "stock_adjust": "JU", "stock_count": "TK", "stock_transfer": "RL", "stock_void": "OU", "stock_transfer_void": "RL"}
