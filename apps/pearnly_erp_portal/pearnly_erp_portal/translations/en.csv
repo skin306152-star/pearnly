@@ -294,7 +294,7 @@ Checked pending items,Checked pending items
 Checked push choices,Checked push choices
 Checked push results,Checked push results
 "Checked, continue","Checked, continue"
-"Checked, not entered","Checked, not entered"
+"Checked, not posted","Checked, not posted"
 Checking a collection,Checking a collection
 Checking pending items,Checking pending items
 Checking push choices,Checking push choices
@@ -3106,7 +3106,7 @@ mrerp.menu.sales_cash,Cash sales
 mrerp.menu.sales_credit,Credit sales
 mrerp.menu.title,MR.ERP import menu
 mrerp.reason.accountBusy,This MR.ERP account is in a proxy entry
-mrerp.reason.checkedNotEntered,"Checked, not entered"
+mrerp.reason.checkedNotEntered,"Checked, not posted"
 mrerp.reason.choiceNeeded,Choose before writing to MR.ERP
 mrerp.reason.importing,Importing into MR.ERP
 mrerp.reason.loginMissing,MR.ERP sign-in is not authorized

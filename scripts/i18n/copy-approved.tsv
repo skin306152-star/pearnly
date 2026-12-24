@@ -368,3 +368,4 @@ pearnly_cowork:cowork.recon.stage.queued	zh	排队中	2026-12-24	docs/work/2026-
 pearnly_dms:dms.connect.cache.state.queued	zh	排队中	2026-12-24	docs/work/2026-12-24-queued-word.md 用户 12-24「都按你的建议来」（经主会话，9 处清单第 8 条）
 pearnly_cowork:cowork.unknown.not_entered	zh	没有入账	2026-12-24	docs/work/2026-12-24-result-unknown-one-way-评估.md 第 10 栏 用户 12-24「弹窗用词改，两处措辞改」（经主会话）
 pearnly_erp_portal:mrerp.unknown.not_entered	zh	没有入账	2026-12-24	docs/work/2026-12-24-result-unknown-one-way-评估.md 第 10 栏 用户 12-24「弹窗用词改，两处措辞改」（经主会话）
+pearnly_erp_portal:mrerp.reason.checkedNotEntered	zh	已核对，没有入账	2026-12-24	docs/work/2026-12-24-result-unknown-one-way-评估.md 第 10 栏 用户 12-24「弹窗用词改，两处措辞改」（经主会话，补一条）

@@ -1,5 +1,5 @@
 """流程用例：ERP 采购 / 销售单写进 MR.ERP 结果不明，单据页 MR.ERP 弹窗「已在 MR.ERP 核对」（用户 11-28 批准）。
-采购单选「已入账」填 MR.ERP 单号 → 状态「成功」、单号是填的那个；销售单选「未入账」→ 状态「失败」、原因「已核对，未入账」、
+采购单选「已入账」填 MR.ERP 单号 → 状态「成功」、单号是填的那个；销售单选「未入账」→ 状态「失败」、原因「已核对，没有入账」、
 弹窗换成「重试」。库里两张账本栏照此、各一条核对评论。"""
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import json
 import erp_mrerp_unknown_lib as lib
 from desk_list import ACTION, IDLE
 
-TITLE = "ERP 单据写进 MR.ERP 结果不明：弹窗「已在 MR.ERP 核对」已入账 → 成功 + 单号；未入账 → 失败 · 已核对，未入账、可重试"
+TITLE = "ERP 单据写进 MR.ERP 结果不明：弹窗「已在 MR.ERP 核对」已入账 → 成功 + 单号；未入账 → 失败 · 已核对，没有入账、可重试"
 USER = lib.USER
 DOCNUM = "PG691128-FLOW01"
 
@@ -54,8 +54,8 @@ def judge(params, results, camera_code=None):
         {"case": "采购单已入账：状态成功、MR.ERP 单号是填的那个、不再有核对", "seen": p.get("after"),
          "ok": (p.get("after") or {}).get("state") == "成功" and (p.get("after") or {}).get("docnum") == DOCNUM
          and (p.get("after") or {}).get("outcome") is None},
-        {"case": "销售单未入账：状态失败、原因「已核对，未入账」、按钮换成「重试」", "seen": s.get("after"),
-         "ok": (s.get("after") or {}).get("state") == "失败" and "已核对，未入账" in ((s.get("after") or {}).get("reason") or "")
+        {"case": "销售单未入账：状态失败、原因「已核对，没有入账」、按钮换成「重试」", "seen": s.get("after"),
+         "ok": (s.get("after") or {}).get("state") == "失败" and "已核对，没有入账" in ((s.get("after") or {}).get("reason") or "")
          and (s.get("after") or {}).get("primary") == "重试"},
     ]
 
@@ -64,7 +64,7 @@ def verify(lab, manifest, params, camera_code=None):
     got = lib.states(lab, manifest, params)
     p, s = got.get(params["purchase"][0]) or {}, got.get(params["sales"][0]) or {}
     return [
-        {"case": "库里：采购单已写入 + 单号，销售单停下「已核对，未入账」，各一条核对评论", "seen": got,
+        {"case": "库里：采购单已写入 + 单号，销售单停下「已核对，没有入账」，各一条核对评论", "seen": got,
          "ok": (p.get("ledger_state"), p.get("ledger_docnum"), p.get("ledger_reason")) == ("written", DOCNUM, "")
          and (s.get("ledger_state"), s.get("ledger_reason")) == ("held", "mrerp.confirmed_not_entered")
          and sorted(got.get("comments") or []) == sorted([params["purchase"][0], params["sales"][0]])},

@@ -1939,7 +1939,7 @@ Not posted	没有入账	ยังไม่บันทึกบัญชี	記�
 Checked in Express	已在 Express 核对	ตรวจใน Express แล้ว	Express で確認済み	express.unknown.check
 Result in Express	Express 里的结果	ผลใน Express	Express での結果	express.unknown.outcome
 Not voided	没有作废	ยังไม่ยกเลิก	取り消されていません	express.unknown.not_voided
-Checked, not entered	已核对，未入账	ตรวจแล้ว ยังไม่ลงบัญชี	確認済み・未計上	mrerp.reason.checkedNotEntered
+Checked, not posted	已核对，没有入账	ตรวจแล้ว ยังไม่บันทึกบัญชี	確認済み・記帳されていません	mrerp.reason.checkedNotEntered
 An account used is not in the MR.ERP chart of accounts. Check the account settings	所用科目不在 MR.ERP 科目表中，请检查科目设置	รหัสบัญชีที่ใช้ไม่มีในผังบัญชี MR.ERP กรุณาตรวจสอบการตั้งค่าบัญชี	使用する勘定科目が MR.ERP の勘定科目表にありません。科目設定を確認してください	mrerp.error.ERR_ACCOUNT_NEEDS_REVIEW
 The amounts do not add up. Correct them and submit again	金额合计不一致，请更正后重新提交	ยอดรวมไม่ตรงกัน กรุณาแก้ไขแล้วส่งใหม่	金額が合いません。直して再送信してください	mrerp.error.ERR_AMOUNTS_NOT_CLOSED
 Could not sign in to MR.ERP. Check the connection's username and password	MR.ERP 登录失败，请检查连接的账号和密码	เข้าสู่ระบบ MR.ERP ไม่สำเร็จ กรุณาตรวจสอบชื่อผู้ใช้และรหัสผ่านของการเชื่อมต่อ	MR.ERP にログインできません。接続のユーザー名とパスワードを確認してください	mrerp.error.ERR_AUTH

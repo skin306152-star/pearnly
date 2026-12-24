@@ -425,7 +425,7 @@ def unknown(doc) -> bool:
 def resolve_unknown(doc, entered, docnum=None) -> None:
     """结果不明的收款由人在 MR.ERP 核对后记下（收款页「已在 MR.ERP 核对」、CC 收款核对；口径同单据 `mrerp.push.resolve_unknown`）：
     已入账 = 已写入 + 人填的 MR.ERP 单号，发票余额等按客户再读一次未收清发票（不当场让人逐张填，用户 11-28）；没有入账 = 失败、原因
-    「已核对，未入账」（可撤回后重录）。调用方已核权限与 :func:`unknown`。谁何时判了什么记在收款记录的评论里。"""
+    「已核对，没有入账」（可撤回后重录）。调用方已核权限与 :func:`unknown`。谁何时判了什么记在收款记录的评论里。"""
     from pearnly_erp_portal.collection import push
     from pearnly_erp_portal.mrerp import contracts as mrerp_contracts
 

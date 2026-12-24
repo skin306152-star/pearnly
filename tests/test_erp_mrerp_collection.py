@@ -597,7 +597,7 @@ class SwitchedOn(unittest.TestCase):
 
     def test_a_person_checks_an_unknown_collection_in_mrerp_and_records_it(self):
         """11-28 用户批准：结果不明的收款人去 MR.ERP 核对后记下：已入账记已写入 + 单号、按客户再读一次未收发票（不当场逐张填）；
-        没有入账记失败「已核对，未入账」（可撤回重录）。"""
+        没有入账记失败「已核对，没有入账」（可撤回重录）。"""
         from unittest import mock
 
         from pearnly_erp_portal.mrerp import contracts as mrerp_contracts

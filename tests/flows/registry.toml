@@ -5429,7 +5429,7 @@ covers = [
 
 [[flow]]
 id = "erp.mrerp.unknown-check"
-title = "ERP 单据写进 MR.ERP 结果不明：弹窗「已在 MR.ERP 核对」已入账 → 成功 + 单号；未入账 → 失败 · 已核对，未入账、可重试"
+title = "ERP 单据写进 MR.ERP 结果不明：弹窗「已在 MR.ERP 核对」已入账 → 成功 + 单号；未入账 → 失败 · 已核对，没有入账、可重试"
 module = "scripts/flows/erp_mrerp_unknown_check.py"
 product = "erp"
 start = "/desk/pearnly-purchase"
@@ -5459,7 +5459,7 @@ covers = [
 
 [[flow]]
 id = "erp.cc.mrerp-unknown-check"
-title = "ERP 版 CC 核对 MR.ERP 结果不明：收款出允许卡、允许后记「已核对，未入账」；单据按工具函数核（只在同意了的计划里）"
+title = "ERP 版 CC 核对 MR.ERP 结果不明：收款出允许卡、允许后记「已核对，没有入账」；单据按工具函数核（只在同意了的计划里）"
 module = "scripts/flows/erp_cc_mrerp_unknown_check.py"
 product = "erp"
 start = "/assistant"

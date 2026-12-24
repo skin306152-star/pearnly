@@ -294,7 +294,7 @@ Checked pending items,查看了待处理
 Checked push choices,查看了推送前要选的项
 Checked push results,查看了推送结果
 "Checked, continue",已核对，继续
-"Checked, not entered",已核对，未入账
+"Checked, not posted",已核对，没有入账
 Checking a collection,正在查看收款结果
 Checking pending items,正在查看待处理
 Checking push choices,正在查看推送前要选的项
@@ -3106,7 +3106,7 @@ mrerp.menu.sales_cash,现金销售
 mrerp.menu.sales_credit,赊销
 mrerp.menu.title,MR.ERP 导入菜单
 mrerp.reason.accountBusy,此 MR.ERP 账号正在代录
-mrerp.reason.checkedNotEntered,已核对，未入账
+mrerp.reason.checkedNotEntered,已核对，没有入账
 mrerp.reason.choiceNeeded,写入 MR.ERP 前需要选择
 mrerp.reason.importing,正在导入 MR.ERP
 mrerp.reason.loginMissing,MR.ERP 登录未授权

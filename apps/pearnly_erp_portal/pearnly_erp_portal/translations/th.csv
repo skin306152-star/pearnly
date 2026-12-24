@@ -294,7 +294,7 @@ Checked pending items,ตรวจสอบรายการรอดำเน�
 Checked push choices,ตรวจสอบสิ่งที่ต้องเลือกก่อนส่งแล้ว
 Checked push results,ตรวจสอบผลการส่งแล้ว
 "Checked, continue",ตรวจสอบแล้ว ดำเนินการต่อ
-"Checked, not entered",ตรวจแล้ว ยังไม่ลงบัญชี
+"Checked, not posted",ตรวจแล้ว ยังไม่บันทึกบัญชี
 Checking a collection,กำลังดูผลการรับชำระ
 Checking pending items,กำลังตรวจสอบรายการรอดำเนินการ
 Checking push choices,กำลังตรวจสอบสิ่งที่ต้องเลือกก่อนส่ง
@@ -3106,7 +3106,7 @@ mrerp.menu.sales_cash,ขายเงินสด
 mrerp.menu.sales_credit,ขายเชื่อ
 mrerp.menu.title,เมนูนำเข้า MR.ERP
 mrerp.reason.accountBusy,บัญชี MR.ERP นี้กำลังบันทึกแทนอยู่
-mrerp.reason.checkedNotEntered,ตรวจแล้ว ยังไม่ลงบัญชี
+mrerp.reason.checkedNotEntered,ตรวจแล้ว ยังไม่บันทึกบัญชี
 mrerp.reason.choiceNeeded,ต้องเลือกก่อนบันทึกเข้า MR.ERP
 mrerp.reason.importing,กำลังนำเข้า MR.ERP
 mrerp.reason.loginMissing,ยังไม่ได้อนุญาตการเข้าสู่ระบบ MR.ERP

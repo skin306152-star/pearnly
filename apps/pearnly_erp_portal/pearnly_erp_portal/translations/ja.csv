@@ -294,7 +294,7 @@ Checked pending items,処理待ちの項目を確認しました
 Checked push choices,送信前の選択項目を確認しました
 Checked push results,送信結果を確認しました
 "Checked, continue",確認済み、続行
-"Checked, not entered",確認済み・未計上
+"Checked, not posted",確認済み・記帳されていません
 Checking a collection,入金の結果を確認しています
 Checking pending items,処理待ちの項目を確認しています
 Checking push choices,送信前の選択項目を確認しています
@@ -3106,7 +3106,7 @@ mrerp.menu.sales_cash,現金売上
 mrerp.menu.sales_credit,掛売上
 mrerp.menu.title,MR.ERP 取込メニュー
 mrerp.reason.accountBusy,この MR.ERP アカウントは代行入力中です
-mrerp.reason.checkedNotEntered,確認済み・未計上
+mrerp.reason.checkedNotEntered,確認済み・記帳されていません
 mrerp.reason.choiceNeeded,MR.ERP に書き込む前に選択が必要です
 mrerp.reason.importing,MR.ERP に取込中
 mrerp.reason.loginMissing,MR.ERP のログインが未許可です

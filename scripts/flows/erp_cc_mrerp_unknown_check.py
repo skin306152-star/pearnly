@@ -1,13 +1,13 @@
 """流程用例：ERP 版 CC 直写对话里核对 MR.ERP 结果不明（用户 11-28 批准）。假智能体（``[lab-tool]``，`cc_approval_lib`）调
 ``erp_collection_resolve_result``（没有入账）→ 出「允许」卡片，问句「已在 MR.ERP 核对」、卡上客户 · 发票 · 金额 · 结果 → 点「允许」→
-这笔收款失败、原因「已核对，未入账」。单据那条（``erp_resolve_push_result``，要用户同意过的写入计划）在站点里按同一个工具函数核：
+这笔收款失败、原因「已核对，没有入账」。单据那条（``erp_resolve_push_result``，要用户同意过的写入计划）在站点里按同一个工具函数核：
 已入账记已写入 + 单号；不在同意了的计划里不收。"""
 from __future__ import annotations
 
 import erp_mrerp_unknown_lib as lib
 from cc_approval_lib import JS, set_language, tool
 
-TITLE = "ERP 版 CC 核对 MR.ERP 结果不明：收款出允许卡、允许后记「已核对，未入账」；单据按工具函数记已入账 + 单号（只在同意了的计划里）"
+TITLE = "ERP 版 CC 核对 MR.ERP 结果不明：收款出允许卡、允许后记「已核对，没有入账」；单据按工具函数记已入账 + 单号（只在同意了的计划里）"
 TOOL = "erp_collection_resolve_result"
 ASK = "已在 MR.ERP 核对"
 DOCNUM = "PG691128-FLOWCC"
@@ -58,7 +58,7 @@ print(json.dumps({{"outside": outside}}, default=str))
     row = got.get(params["collections"][0]) or {}
     purchase = got.get(name) or {}
     return [
-        {"case": "库里：收款失败、原因「已核对，未入账」、一条核对评论", "seen": got,
+        {"case": "库里：收款失败、原因「已核对，没有入账」、一条核对评论", "seen": got,
          "ok": (row.get("status"), row.get("reason")) == ("failed", "mrerp.confirmed_not_entered")
          and params["collections"][0] in (got.get("comments") or [])},
         {"case": "单据：不在同意了的写入计划里，CC 核对工具不收、单子仍结果不明", "seen": {"tool": doc, "doc": purchase},
