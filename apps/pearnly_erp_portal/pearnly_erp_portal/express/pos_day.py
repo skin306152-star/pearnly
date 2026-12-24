@@ -19,7 +19,7 @@ import time
 import frappe
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import pack_lines
+from pearnly_core.express_rules.push import book_questions, pack_lines
 
 from pearnly_erp_portal.cashier import vat as receipt_vat
 from pearnly_erp_portal.express import book_match, choices, contracts, stock_entry
@@ -66,6 +66,24 @@ _REFUNDS = f"""FROM {_TABLES} WHERE w.company = %(company)s AND s.status = 'comp
     AND c.express_enabled = 1 AND c.express_linked_at IS NOT NULL AND s.sold_at >= c.express_linked_at"""
 # 退货小票上的数量、金额、收款都是正数：并进日汇总时记负数
 _SIGN = "(CASE WHEN s.sale_type = 'refund' THEN -1 ELSE 1 END)"
+
+
+def _unfit(lines) -> str:
+    """合并好的行按 ERP 自己定的包装换（就地改，同 `push._lines`）：换算率 Express 四位小数放不下的换成物料基本单位的数量；换成的数也放不下的
+    回停下原因，没有回空。账本自己的包装不看：电脑按账本的系数写。"""
+    for index, line in enumerate(lines, start=1):
+        base, product = line.pop("base", ""), line.pop("product", None)
+        factor = contracts.d(line.get("factor") or 1)
+        qty = book_questions.times(line["qty"], factor)
+        if not line["stock"] or book_questions.storable(factor) and book_questions.storable(qty):
+            continue
+        if line["code"] and ticket_units.book_pack(product, line["unit"]):  # loop-query: 只有放不下的那几行
+            continue
+        if not book_questions.storable(qty):
+            return book_questions.unfit_reason(book_questions.UNFIT, index, line["qty"], line["unit"], qty, base or line["unit"], line["name"])
+        line.pop("factor"), line.pop(pack_lines.KEY, None)
+        line.update(qty=stock_entry._plain(qty), unit=base, converted=True)
+    return ""
 
 
 def pending_days(company, before) -> list:
@@ -275,8 +293,9 @@ def document(name, ref) -> dict:
                                        "unit": row.unit if code else ticket_units.sent_unit(product, row.unit, row.product),  # loop-query: 只有抄了默认单位的旧行才查一次（同 `push._lines`）
                                        "qty": contracts.d(0), "amount": contracts.d(0), "gross": contracts.d(0),
                                        "stock": bool(product.get("express_stock")) if code else bool(row.product),
-                                       "warehouse": row.warehouse or "", "loccod": warehouses.get(row.warehouse, "")})
+                                       "warehouse": row.warehouse or "", "loccod": warehouses.get(row.warehouse, ""), "product": row.product})
         if factor != 1:
+            line["base"] = base
             line["factor"] = stock_entry._plain(factor)
             line.update({} if code else pack_lines.pack(base, factor))  # 随单新建时按基本单位交（同 `push._lines`）
         line["qty"] += contracts.d(row.qty)
@@ -326,6 +345,7 @@ def document(name, ref) -> dict:
             whole = True
     lines = [{**{key: value for key, value in line.items() if key != "gross" and (key != "vat_exempt" or exempt)},
               "qty": stock_entry._plain(line["qty"]), "amount": contracts.money(line["amount"])} for line in items]
+    unfit = _unfit(lines)
     if whole:
         # 整张计税各行税前 = 含税额 × 100/107（同 Express 没开逐行 VAT 的账套）：按各行含税额摊整张税前，免税商品也照含税价算；
         # CC 桌面版再按税前占比摊回各行含税额就是收银小票的含税额（价含税的单明细记含税，主会话 10-26 转试点窗口发现）
@@ -355,6 +375,8 @@ def document(name, ref) -> dict:
         if fields:
             body["vat_fields"] = fields
     missing = contracts.unmapped({line["warehouse"]: line["loccod"] for line in items if line["stock"] and line["warehouse"]})
+    if unfit:
+        body[stock_entry.UNFIT_KEY] = unfit
     if missing:
         body["unmapped_warehouses"] = missing  # Express 里没有对应仓库的仓：`push.send` 停下交人（G15）
     frappe.db.set_value(DOCTYPE, name, "vat_whole_document", 1 if whole else 0, update_modified=False)

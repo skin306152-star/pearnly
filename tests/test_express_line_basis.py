@@ -85,10 +85,16 @@ class Unit(unittest.TestCase):
         with self.assertRaises(line_basis.QuantityUnfit) as caught:
             written(out, {**row, "qty": "25.00"})
         self.assertEqual(book_questions.unfit_line(str(caught.exception)), ["1", "25", "ถุง", "8.333333", "ชน", "Ice"])
-        # 换算率 4 位小数放得下（1 ÷ 4）：照填「1 票面单位 = 几个」的一样带换算率，由电脑按票面单位记
+        # 除得尽的（1 ÷ 4）也换：代录照数量输入、不看换算率
         out = resolve([{"name": "Ice", "unit": "ถุง"}], book(ICE), {"unit": {self.SUBJECT: "per:4"}})
         first, = written(out, dict(row))
-        self.assertEqual((first["qty"], first["unit"], first["factor"]), ("24.00", "ถุง", "0.25"))
+        self.assertEqual((first["qty"], first["unit"], first["unit_price"], first.get("factor")), ("6", "ชน", "40.0000", None))
+        # 换算率放得下、换成的数放不下（3.5 ÷ 16 = 0.21875）：停下；填「1 票面单位 = 几个」的一样核
+        for value in ("per:16", "factor:0.0625"):
+            out = resolve([{"name": "Ice", "unit": "ถุง"}], book(ICE), {"unit": {self.SUBJECT: value}})
+            with self.assertRaises(line_basis.QuantityUnfit) as caught:
+                written(out, {**row, "qty": "3.50"})
+            self.assertEqual(book_questions.unfit_line(str(caught.exception)), ["1", "3.5", "ถุง", "0.21875", "ชน", "Ice"])
 
     def test_a_remembered_unit_the_item_no_longer_has_is_asked_again(self):
         out = resolve([{"name": "Ice", "unit": "ถุง"}], book(ICE), {"unit": {self.SUBJECT: "XX"}})
@@ -213,6 +219,7 @@ class ExtractedDecimalsTests(unittest.TestCase):
     def test_a_converted_quantity_is_kept_whole(self):
         self.assertEqual(self.row(converted=True)["qty"], "0.625")
         self.assertEqual(self.row(converted=True, qty="2.00")["qty"], "2")
+        self.assertEqual(self.row(converted=True, qty="3")["unit_price"], "66.6667")
         self.assertEqual(self.row(qty="2")["qty"], "2.00")
 
     def test_a_factor_two_decimals_cannot_hold_is_kept_whole(self):

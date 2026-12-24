@@ -478,8 +478,7 @@ def _unfit(lines, out) -> dict:
         converted = book_questions.times(item["qty"], item.get("factor") or 1)
         if not item["stock"] or not line.product or pack_lines.TABLE in item or book_questions.storable(converted):
             continue
-        if item.get("factor") and item["code"] and frappe.db.exists("ERP Product Unit", {  # loop-query: 只有放不下的那几行
-                "parenttype": "ERP Product", "parent": line.product, "unit_name": line.unit, ticket_units.SOURCE: ["is", "not set"]}):
+        if item.get("factor") and item["code"] and ticket_units.book_pack(line.product, line.unit):  # loop-query: 只有放不下的那几行
             continue
         product = frappe.db.get_value("ERP Product", line.product, ["base_unit", "unit"], as_dict=True) or {}  # loop-query: 同上，找到就回
         return {UNFIT_KEY: book_questions.unfit_reason(book_questions.UNFIT, row, line.qty, line.unit, converted,

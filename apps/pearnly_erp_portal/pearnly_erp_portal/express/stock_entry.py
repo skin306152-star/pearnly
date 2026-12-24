@@ -142,6 +142,21 @@ def remarks_of(units, product) -> dict:
     return {"remarks": remarks} if remarks else {}
 
 
+def _summed(slot) -> None:
+    """轧差后的合计收整（就地改）：ERP 流水留六位小数，几行除不尽的加起来差一丝（12 个分两行记，合计 0.999999 箱）按四位的那个数算。"""
+    near = slot["qty"].quantize(contracts.d("0.0001"))
+    if abs(slot["qty"] - near) <= contracts.d("0.000001") * slot["count"]:
+        slot["qty"] = near
+
+
+def _net_unfit(lines) -> str:
+    """轧差后有一行 Express 的数量栏放不下 → 停下原因；没有回空。看的是真要写的合计，不是单据上的每一行。"""
+    for index, line in enumerate(lines, start=1):
+        if not book_questions.storable(contracts.d(line["qty"])):
+            return book_questions.unfit_reason(book_questions.UNFIT, index, line["qty"], line["unit"], line["qty"], line["unit"], line["name"])
+    return ""
+
+
 def _net(lines) -> list:
     """物料调整单交给 TK 的明细：按「存货 × Express 仓」轧差（库存单位），净 0 的不写——Express 不分仓位，同一仓里「先减后加」的仓位
     挪动写成毛额，在不许负库存的账套里减的会被拦（同 :func:`count_document`）。单价只带**人亲手填 / 改过**的（主会话 11-06 审定 #5）：
@@ -152,10 +167,11 @@ def _net(lines) -> list:
         slot = net.get(key)
         if slot is None:
             slot = net[key] = {"code": line["code"], "name": line["name"], "unit": line["unit"], "loccod": line["loccod"],
-                               "qty": contracts.d(0), "product": line["product"], "prices": set(), "default": False}
+                               "qty": contracts.d(0), "count": 0, "product": line["product"], "prices": set(), "default": False}
             order.append(key)
         qty = contracts.d(line["qty"])
         slot["qty"] += qty
+        slot["count"] += 1
         if qty > 0:
             if line.get("manual_cost") is not None:
                 slot["prices"].add(line["manual_cost"])
@@ -164,6 +180,7 @@ def _net(lines) -> list:
     out = []
     for key in order:
         slot = net[key]
+        _summed(slot)
         if not slot["qty"]:
             continue
         item = {"code": slot["code"], "name": slot["name"], "qty": _plain(slot["qty"]), "unit": slot["unit"],
@@ -200,9 +217,13 @@ def document(name, ref, base=False) -> dict:
         whole = base or not book_questions.storable(factor)  # 换算率栏放不下（1 ÷ 12）：换成库存单位的数量交（D-97）
         if whole:
             qty, unit, cost = book_questions.times(qty, factor), stock_unit, cost / factor
-            if not unfit and not book_questions.storable(qty):
-                unfit = book_questions.unfit_reason(book_questions.UNFIT, index, line.qty, line.unit, qty, stock_unit, product.get("product_name"))
-        if not product.get("express_code"):  # 单位没人写过的让人选；以前抄了默认单位、后来选过的用选的（12-23 D-38）
+        written = qty if whole else book_questions.times(qty, factor)
+        # 轧差的单看合计（:func:`_net_unfit`）
+        if not base and not unfit and not book_questions.storable(written) and (
+                whole or not product.get("express_code") or not ticket_units.book_pack(line.product, unit)):  # loop-query: 只有放不下的那几行
+            unfit = book_questions.unfit_reason(book_questions.UNFIT, index, line.qty, line.unit, written, stock_unit, product.get("product_name"))
+        # 按人答过的换算换好的（1 ÷ 12）已是物料的基本单位，不再问
+        if not product.get("express_code") and (base or not whole or factor == 1):  # 单位没人写过的让人选；以前抄了默认单位、后来选过的用选的（12-23 D-38）
             unit = ticket_units.sent_unit(product, unit, line.product, name)  # loop-query: 只有抄了默认单位的旧行才查一次
         if doctype == COUNT and doc.direction == "out":
             qty = -qty  # 历史盘点生成的出库单（物料调整单的数量本来就带正负）
@@ -229,6 +250,7 @@ def document(name, ref, base=False) -> dict:
         warehouses[doc.to_warehouse] = book_match.warehouse_code(doc.to_warehouse, doc.posting_date)
     if adjust:
         lines = _net(lines)
+        unfit = _net_unfit(lines)
     body = {"ref": ref, "direction": "stock", "doctype": doctype, "date": str(doc.posting_date),
             "number": doc.doc_no or doc.name, "remark": str(doc.reason or "").strip(),
             "loccod": warehouses.get(doc.warehouse, ""), "lines": lines}
@@ -264,10 +286,12 @@ def count_document(name, ref) -> dict:
         for line in part["lines"]:
             key = (line["code"] or line["product"] or line["name"], line["loccod"])
             slot = net.setdefault(key, {"code": line["code"], "name": line["name"], "unit": line["unit"],
-                                        "loccod": line["loccod"], "qty": contracts.d(0), "product": line["product"]})
+                                        "loccod": line["loccod"], "qty": contracts.d(0), "count": 0, "product": line["product"]})
             slot["qty"] += contracts.d(line["qty"])
+            slot["count"] += 1
     lines, new_items = [], set()
     for slot in net.values():
+        _summed(slot)
         if not slot["qty"]:
             continue
         if not slot["code"]:
@@ -282,6 +306,9 @@ def count_document(name, ref) -> dict:
             "remark": str(count.get("title") or "").strip(), "loccod": loccod, "lines": lines}
     if missing:
         body["unmapped_warehouses"] = sorted(missing)
+    unfit = _net_unfit(lines)
+    if unfit:
+        body[UNFIT_KEY] = unfit
     if new_items:
         body["unmapped_items"] = sorted(new_items)  # 还没有 Express 编码的商品：没读到存货表时 :func:`prepare` 停下交人
     return body

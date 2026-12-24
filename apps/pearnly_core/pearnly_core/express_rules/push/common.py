@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 # facade re-export(体积闸拆分 · 付款判据簇下沉 payment.py · common.X 单一对象不变)
@@ -380,12 +380,14 @@ def extract_line_items(
         if price is None:
             price = _q(amount / qty) if qty else amount
         mode = item_mode(idx, it) if callable(item_mode) else item_mode
+        converted = bool(it.get("converted"))
         row = {
             "name": name[:50],
             # 已换成库存单位的行（``converted``，18 个 ÷ 16 = 1.125 箱）原样带：取两位就把数量改了（D-97）
-            "qty": format(qty.normalize(), "f") if it.get("converted") else _s(qty),
+            "qty": format(qty.normalize(), "f") if converted else _s(qty),
             "unit": str(it.get("unit") or it.get("uom") or "").strip()[:10],
-            "unit_price": _s(price),
+            # 换成库存单位的行单价是按行金额反推的，四位（同 `pack_lines.in_base`）：取两位，3 × 33.33 就不是 100
+            "unit_price": format((amount / qty).quantize(Decimal("0.0001"), ROUND_HALF_UP), "f") if converted else _s(price),
             "amount": _s(amount),
             "item_mode": mode,
         }

@@ -4802,6 +4802,51 @@ class StockEntries(Base):
         result = self.stock.prepare(self.body(), COMPANY, lambda company, chosen: None)
         self.assertEqual(result["hold"], E.CHOICE + ":" + choices.ACCOUNT_SET)
 
+    def converted(self, rows, product=None, book_pack=False, count=False, **head):
+        """物料按箱记，票面单位 → 几箱由 ``rows`` 给：``[(数量, 单位, 换算率)]``。回 ``(单, 问过单位的次数)``。"""
+        import types
+        from pearnly_erp_portal.products import ticket_units
+
+        lines = [types.SimpleNamespace(product="P1", qty=qty, unit=unit, unit_cost=0, warehouse=None) for qty, unit, _factor in rows]
+        factors = {unit: E.d(factor) for _qty, unit, factor in rows}
+        Doc = type("Doc", (dict,), {"__getattr__": dict.get, "__setattr__": dict.__setitem__})
+        doc = Doc(**{"direction": "out", "ref_type": None, "lines": lines, "warehouse": "W1", "posting_date": "2026-10-20",
+                     "doc_no": "IS-1", "name": "SE-1", "reason": "", **head})
+        values = {("ERP Product", "P1"): product or {"product_name": "Water", "express_code": "W-01", "base_unit": "กล่อง"},
+                  ("ERP Warehouse", "W1"): "01"}
+        asked = []
+        with mock.patch.object(frappe, "get_doc", lambda doctype, name: doc, create=True), \
+                mock.patch.object(frappe.db, "get_value", lambda doctype, name, fields=None, as_dict=False: values.get((doctype, name))), \
+                mock.patch.object(frappe, "get_all", lambda doctype, **kw: [types.SimpleNamespace(name="SE-1", posting_date="2026-10-20")], create=True), \
+                mock.patch.object(self.stock, "base_unit", lambda name, row, unit, **kw: ("กล่อง", factors[unit])), \
+                mock.patch.object(self.stock, "company_of", lambda name: "CO-1"), \
+                mock.patch.object(ticket_units, "book_pack", lambda name, unit: book_pack), \
+                mock.patch.object(ticket_units, "sent_unit", lambda row, unit, *rest: asked.append(unit) or ""):
+            return (self.stock.count_document if count else self.stock.document)("SE-1", "SE-1@x"), asked
+
+    def test_a_quantity_express_cannot_hold_stops_the_stock_document(self):
+        """D-97：出入库、调拨看每一行（换算率放得下也核换成的数）；调整与盘点看轧差后的合计；账本自己的包装不看。"""
+        twelfth, key = E.d(1) / E.d(12), self.stock.UNFIT_KEY
+        for rows, wanted in (([(24, "ชิ้น", twelfth)], None), ([(25, "ชิ้น", twelfth)], "1|25|ชิ้น|2.083333|กล่อง|Water"),
+                             ([("3.5", "ชิ้น", "0.0625")], "1|3.5|ชิ้น|0.21875|กล่อง|Water")):
+            body, _asked = self.converted(rows)
+            self.assertEqual((body.get(key) or ":").partition(":")[2] or None, wanted, rows)
+        self.assertNotIn(key, self.converted([("3.5", "ชิ้น", "0.0625")], book_pack=True)[0])
+        split = [(-5, "ชิ้น", twelfth), (-7, "ชิ้น", twelfth)]
+        body, _asked = self.converted(split, direction="adjust")
+        self.assertEqual(([line["qty"] for line in body["lines"]], body.get(key)), (["-1"], None))
+        body, _asked = self.converted([(-5, "ชิ้น", twelfth)], direction="adjust")
+        self.assertTrue(body[key].endswith("|กล่อง|Water"))
+        for rows, stops in (([(12, "ชิ้น", twelfth)], False), ([(1, "ชิ้น", twelfth)], True)):
+            body, _asked = self.converted(rows, count=True, ref_type="count")
+            self.assertEqual(key in body, stops, body)
+
+    def test_an_answered_conversion_of_a_new_item_does_not_ask_its_unit_again(self):
+        new = {"product_name": "Water", "express_code": "", "base_unit": "กล่อง"}
+        body, asked = self.converted([(24, "ชิ้น", E.d(1) / E.d(12))], product=new)
+        self.assertEqual((body["lines"][0]["unit"], body["lines"][0]["qty"], asked), ("กล่อง", "2", []))
+        self.assertEqual(self.converted([(2, "กล่อง", 1)], product=new)[1], ["กล่อง"])
+
     def test_document_signs_count_issues_and_passes_the_cost_of_increases(self):
         import types
         lines = [types.SimpleNamespace(product="P1", qty=3, unit="ถุง", unit_cost=0, warehouse=None),
@@ -5156,6 +5201,21 @@ class PosDaySummaries(Base):
                    party={"code": "C01", "name": "ร้านป้าแดง", "tax_id": "", "branch": "00000"})
         body["pos"] = {"first": "R0001", "last": "R0003", "count": 3, "payments": payments}
         return body
+
+    def test_a_line_express_cannot_hold_is_converted_or_stops_the_day(self):
+        from pearnly_erp_portal.products import ticket_units
+
+        def line(qty, factor):
+            return {"name": "Water", "code": "W-01", "unit": "ชิ้น", "qty": E.d(qty), "stock": True, "base": "กล่อง", "product": "P1", "factor": str(factor)}
+
+        twelfth = E.d(1) / E.d(12)
+        with mock.patch.object(ticket_units, "book_pack", lambda product, unit: False):
+            rows = [line(24, twelfth), line(2, "0.25")]
+            self.assertEqual(self.pos_day._unfit(rows), "")
+            self.assertEqual([(row["qty"], row["unit"], row.get("factor")) for row in rows], [("2", "กล่อง", None), (E.d(2), "ชิ้น", "0.25")])
+            self.assertTrue(self.pos_day._unfit([line("3.5", "0.0625")]).endswith(":1|3.5|ชิ้น|0.21875|กล่อง|Water"))
+        with mock.patch.object(ticket_units, "book_pack", lambda product, unit: True):
+            self.assertEqual(self.pos_day._unfit([line("3.5", "0.0625")]), "")
 
     def test_payments_take_the_change_off_cash_and_add_up_to_the_total(self):
         D = Decimal

@@ -136,6 +136,11 @@ def factor_of(company, product, unit, base):
     return unit_rules.as_decimal(told) if told else None
 
 
+def book_pack(product, unit) -> bool:
+    """这个单位是这件物料在账本里就有的包装（不是 ERP 自己定的）：电脑按账本的系数写，用不到行上的换算率。"""
+    return bool(frappe.db.exists("ERP Product Unit", {"parenttype": PRODUCT, "parent": product, "unit_name": unit, SOURCE: ["is", "not set"]}))
+
+
 def told(company, product, unit, base, document=None) -> bool:
     """人答过这件物料的这个票面单位怎么换（含 1 个对 1 个）。"""
     return bool(product and (posted_factor(document, product, unit) or factor_of(company, product, unit, base)))
@@ -198,4 +203,4 @@ def settle(company, product_doc, unit) -> tuple:
     return unit, True
 
 
-__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "answer_of", "base_of", "default_unit", "factor_of", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "options", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "told", "unstated"]
+__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "answer_of", "base_of", "book_pack", "default_unit", "factor_of", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "options", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "told", "unstated"]
