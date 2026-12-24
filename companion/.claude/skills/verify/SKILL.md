@@ -11,11 +11,25 @@ description: 验证 CC 桌面版（Windows 端，companion/ 下的代码）：�
 
 ## 1. 本机单测
 
+在 Windows（Python 3.11）上：
+
 ```bash
 cd companion
 python -m pip install --no-deps -r packaging/requirements-build.txt
 QT_QPA_PLATFORM=offscreen python -m pytest -q -p no:cacheprovider tests
 ```
+
+在 macOS 上，清单里有几个只在 Windows 上装得了的包，整条安装会失败。放进一个临时虚拟环境，滤掉它们再装：
+
+```bash
+cd companion
+python3 -m venv <临时目录>/ccvenv
+grep -v -i -E "^(winrt|windows-toasts|comtypes|#|$)" packaging/requirements-build.txt > <临时目录>/req-mac.txt
+<临时目录>/ccvenv/bin/python -m pip install --no-deps -r <临时目录>/req-mac.txt
+QT_QPA_PLATFORM=offscreen <临时目录>/ccvenv/bin/python -m pytest -q -p no:cacheprovider tests
+```
+
+不要装进系统的 Python。Windows 专属的测试在 macOS 上会自动跳过；全量以 GitHub 上在 Windows 跑的 `Companion checks` 为准。
 
 改到载荷或与服务端的约定：回到仓库根跑 `python3 tests/test_companion_contract.py`。载荷变了要升载荷版本，旧版诚实拒收。
 

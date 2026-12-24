@@ -9,6 +9,7 @@
 - 新需求开工前按 [需求影响评估模板](docs/development/templates/impact-assessment.md) 写评估，交主会话审定后再施工。
 - 多步骤、迁移或跨会话任务在 `docs/work/` 留一份本任务记录；小修由提交或 PR 承载。
 - 专题入口见 [CONTRIBUTING](CONTRIBUTING.md)：[流程](docs/development/workflow.md)、[验证](docs/development/verification.md)、[架构](docs/development/architecture.md)、[测试环境](docs/development/test-environment.md)、[现状](docs/development/current-state.md)。只读与本任务有关的，不通读历史。
+- 产品、界面、安全的现行口径在 [PRODUCT](docs/PRODUCT.md)、[DESIGN](docs/DESIGN.md)、[SECURITY](docs/SECURITY.md)，做取舍前先对照。改完怎么动手验证见验证技能：从 `.claude/skills/verify/SKILL.md` 起，按改动分网页、LINE、写账、合入前闸门、CC 桌面版。
 
 ## 自主与请示
 
