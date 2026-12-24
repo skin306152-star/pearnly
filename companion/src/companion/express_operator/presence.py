@@ -18,6 +18,7 @@ import time
 from typing import Callable, Dict, List, Optional, Protocol
 
 from .desk import CC_INPUT_MARK
+from .echo_keys import EAT, ELSEWHERE, EXPRESS, OURS, EchoKeys
 from .engine import Interrupted, Stopped
 
 
@@ -31,10 +32,14 @@ class Signals(Protocol):
 
 WH_KEYBOARD_LL, WH_MOUSE_LL, WM_QUIT, WM_APP = 13, 14, 0x0012, 0x8000
 KEY_DOWNS = (0x0100, 0x0104)  # WM_KEYDOWN、WM_SYSKEYDOWN
+LLKHF_INJECTED = 0x10  # 程序合成的键
 BUTTON_DOWNS = (0x0201, 0x0204, 0x0207, 0x020B)  # 左 / 右 / 中 / 侧键按下（移动、滚轮、抬起都不算点）
 QUIET_S = 3  # 人在本批 Express 上停手这么久就接着录（1.12.23 ⑥）
 CAP_S = 60  # 最多等这么久；人还在点 → 这张转人工（interrupted），对话里给「继续 / 停止」
 HOOK_LOST_MS = 1000  # 系统记到的输入比钩子看到的最后一个事件还晚这么多：钩子被摘了（超时会被系统悄悄摘掉）
+
+
+_LIVE: set = set()  # 正挂着钩子的各批：几批同时录时，最前面是谁的 Express 要一起认
 
 
 class HardwareInput:
@@ -42,8 +47,11 @@ class HardwareInput:
     签名的（CC 自己 ``SendInput`` 发的）只记进 ``last_any``，其余都算有人。钩子在自己的线程里收消息（低级钩子要求装它的
     线程有消息循环），``stop`` 时发 ``WM_QUIT`` 退出并摘掉。"""
 
-    def __init__(self, user32, kernel32, target: Callable[[], Optional[int]] = lambda: None):
+    def __init__(self, user32, kernel32, target: Callable[[], Optional[int]] = lambda: None,
+                 echo: Optional[EchoKeys] = None, is_express: Callable[[int], bool] = lambda _hwnd: False):
         self.user32, self.kernel32 = user32, kernel32
+        self.echo = echo  # 代录的 Express 自己补发的真键：拦下、不算有人（D-98）
+        self.is_express = is_express  # 这个窗口是不是 Express（不管哪一个）
         self.target = target  # 本批绑定的 Express 进程号（没绑定回 None）
         self.last_express = 0  # 最后一次落在本批 Express 上的点击 / 按键（1.12.23 ⑥：移动、滚轮、切前后台都不算）
         self.last_human = 0  # 最后一次不是 CC 自己发的输入（GetTickCount 毫秒）
@@ -57,6 +65,9 @@ class HardwareInput:
         if self._thread is not None and self._thread.is_alive():
             return self.active
         ready = threading.Event()
+        if self.echo is not None:
+            self.echo.reset()
+        _LIVE.add(self)
         self._thread = threading.Thread(target=self._run, args=(ready,), name="presence-hooks", daemon=True)
         self._thread.start()
         ready.wait(5)
@@ -64,6 +75,7 @@ class HardwareInput:
         return self.active
 
     def stop(self) -> None:
+        _LIVE.discard(self)
         thread, self._thread = self._thread, None
         if thread is not None and thread.is_alive() and self._tid:
             self.user32.PostThreadMessageW(self._tid, WM_QUIT, 0, 0)
@@ -114,12 +126,32 @@ class HardwareInput:
                 return msg in KEY_DOWNS and pid_of(u.GetForegroundWindow()) == int(target)
             return msg in BUTTON_DOWNS and pid_of(u.WindowFromPoint(data.pt)) == int(target)
 
+        def front() -> str:
+            hwnd = u.GetForegroundWindow()
+            pid = pid_of(hwnd)
+            if pid and pid in {int(one.target() or 0) for one in list(_LIVE)}:
+                return OURS
+            return EXPRESS if hwnd and self.is_express(hwnd) else ELSEWHERE
+
+        def echoed(msg, data) -> str:
+            if self.echo is None:
+                return ""
+            try:
+                return self.echo.seen(int(data.vkCode), msg in KEY_DOWNS, bool(data.flags & LLKHF_INJECTED), int(data.dwExtraInfo), front)
+            except Exception:  # noqa: BLE001 — 钩子里不能抛：认不出就照原样放行
+                return ""
+
         def handler(struct, counts):
             def proc(code, wparam, lparam):
                 if code >= 0:
                     now = int(k.GetTickCount())
                     self.last_any = now
                     data = ctypes.cast(lparam, ctypes.POINTER(struct)).contents
+                    verdict = echoed(int(wparam), data) if struct is KBD else ""
+                    if verdict == EAT:
+                        return 1  # 不往下传：最前面的窗口收不到
+                    if verdict:
+                        return u.CallNextHookEx(None, code, wparam, lparam)
                     if counts(int(wparam)) and data.dwExtraInfo != CC_INPUT_MARK:
                         self.last_human = now
                         try:
@@ -160,7 +192,8 @@ class HardwareInput:
 
 
 class WindowsSignals:
-    def __init__(self, target: Callable[[], Optional[int]] = lambda: None):
+    def __init__(self, target: Callable[[], Optional[int]] = lambda: None, echo: Optional[EchoKeys] = None,
+                 is_express: Callable[[int], bool] = lambda _hwnd: False):
         from ctypes import wintypes as W
 
         self.target = target
@@ -174,7 +207,7 @@ class WindowsSignals:
             _fields_ = [("cbSize", W.UINT), ("dwTime", W.DWORD)]
 
         self._info_type = LASTINPUTINFO
-        self.hooks = HardwareInput(self.user32, self.kernel32, target)
+        self.hooks = HardwareInput(self.user32, self.kernel32, target, echo, is_express)
 
     def start(self) -> None:
         self.hooks.start()

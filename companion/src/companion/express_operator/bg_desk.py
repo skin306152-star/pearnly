@@ -24,6 +24,7 @@ import time
 from typing import Dict, List, Optional
 
 from .desk import Hung, Refused
+from .echo_keys import EchoKeys
 from .win32_desk import IS_WIN, SHOT_SIZE, TH_LAYOUT, VK, WindowsDesk, button_command, png
 
 if IS_WIN:
@@ -97,8 +98,11 @@ def _select_all_at(spec: str, i: int) -> int:
 class BackgroundDesk(WindowsDesk):
     background = True  # 引擎据此告诉 AI 接手：这台只能键盘与 express_menu（鼠标动作一律被拒）
 
+    echo: Optional[EchoKeys] = None
+
     def __init__(self, express_exe: str = ""):
         super().__init__(express_exe)
+        self.echo = EchoKeys()  # Express 收到走格的键后自己补发的真键（「有人在用」的钩子据此拦下，D-98）
         self.sent = 0  # 发出的消息数（汇报里看速度用）
         self._last_focus = 0  # 上一次读到的当前格（排查用）
         self._shot_thread: Optional[threading.Thread] = None  # 超时放弃的截图线程（还卡着时不再另开一条）
@@ -198,6 +202,8 @@ class BackgroundDesk(WindowsDesk):
         if self._hung(self._main_hwnd()):  # 一串键中途 Express 无响应：余下的不投递（投递的会排队、恢复后补发）
             raise Hung("express not responding (IsHungAppWindow)")
         focus = self._focus()
+        if self.echo and vk in (VK["ENTER"], VK["TAB"]):
+            self.echo.sending()
         self._post(focus, WM_KEYDOWN, vk, _key_lparam(vk, False))
         self._post(focus, WM_KEYUP, vk, _key_lparam(vk, True))
         time.sleep(0.05)
@@ -440,6 +446,8 @@ class BackgroundDesk(WindowsDesk):
             now = (int(info.hwndFocus or 0), int(info.hwndActive or 0), len(self._tops()))  # 只数窗口、不读字
             quiet = quiet + 1 if (now == last and not busy) else 0
             if quiet >= 2:
+                if self.echo:
+                    self.echo.settled()
                 break
             last = now
             time.sleep(0.03)
