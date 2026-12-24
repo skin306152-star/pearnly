@@ -71,6 +71,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     "dialog_choice": ask("screen", DESKTOP, "p2"),                     # 中途配方外的业务选择框：框的原文与按钮带回对话，人选了 CC 去点（1.12.23 ③）
     "record_locked": wait("ledger_free"),                                # 另一台电脑正在 Express 里存、持着行锁（12-03 X0）：存完再录
     "left_open": act("cancel_in_express", "p2"),                      # 保存前停下、放弃收不干净：Express 里这张没保存的单开着，人在那台电脑的 Express 里取消
+    "payment_left": act("partial_left", "p2"),                         # 单已存完、付款方式还是付现金：人去 Express 改这一项
     "partial_saved": act("partial_left", "p2"),                        # 保存途中停住、账套里留了半截单（不重录、不作废）：说清哪张缺什么，人去账本补完
     "network_down": act("computer_online", "p2"),
     "budget": act("ours_retry", "p2"),
