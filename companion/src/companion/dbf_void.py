@@ -577,14 +577,16 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
             master_from[key[0]] = new  # 主档抄这个仓的链（写入时同样抄最后写的那个仓）
         else:
             master_from[key[0]] = new
-    if transfer:  # 调拨动两个仓的链，主档抄哪个仓与写入时同一条规则（原生作废 RL2300611：主档回到调出仓的链）
+    if transfer:  # 调拨动两个仓的链，主档抄哪个仓与写入时同一条规则（原生作废 RL2300611：主档回到调出仓的链）；
+        # 只在它是这件存货最后写的单时这样，之后还有别的单的没有原生样本，照旧
         for row in chain_rows:
             into = (row["STKCOD"], row["LOCCOD"] or main)
             if row["POSOPR"] != S.STCRD_POSOPR_TRANSFER_IN or into not in after:
                 continue
             for other in chain_rows:
                 out = (other["STKCOD"], other["LOCCOD"] or main)
-                if other["POSOPR"] == S.STCRD_POSOPR_TRANSFER_OUT and other["SEQNUM"] == row["SEQNUM"] and out in after:
+                if other["POSOPR"] == S.STCRD_POSOPR_TRANSFER_OUT and other["SEQNUM"] == row["SEQNUM"] and out in after \
+                        and not any(entry[6] > row["RECNO"] for key in (out, into) for entry in remaining[key]):
                     master_from[row["STKCOD"]] = stock_chain.master_place(after[out], after[into])
     expected = stock_chain.write(account_dir, after, values, rec=recorder) if after else {}
     for code, chain in master_from.items():
