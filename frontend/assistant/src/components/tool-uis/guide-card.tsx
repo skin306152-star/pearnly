@@ -13,7 +13,7 @@ import { Item, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/i
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ConnectReasons } from "@/components/connect-button";
 import { co, guide, steps } from "@/i18n";
-import { codeText } from "./operator-words";
+import { codeText, isMarkerCode } from "./operator-words";
 import type { CardPart } from "@/lib/approval-card";
 import { reportCaught, withReport } from "@/lib/caught";
 import { keptDecided } from "@/lib/guide-kept";
@@ -30,6 +30,7 @@ import { useSessionId } from "./operator-card";
 export { GUIDE_TOOL } from "./guide-shared";
 
 export type GuideOption = { code: string; label?: string; name?: string; note?: string; recommended?: boolean; hint?: boolean;
+  /** 对方档上写给人看的编号（ERP 客户档：Express 客户编码，code 是记录号；空 = 不写编号） */ ref?: string;
   /** 选它还要填一个数，交「码:数」（A3 四题 11-16） */ entry?: { input: "number"; min_exclusive?: string } };
 export type GuideQuestion = {
   key: string;
@@ -84,8 +85,14 @@ function connectOf(found: Partial<Pick<GuideCardData, "act" | "act_reasons">> | 
 /** 选项上显示的字：服务端翻好的 label，主档选项是名称（对方档照 Express 里看到的「代码 · 名称」，同税号几个档名称常一样），
  * 都没有用编码。 */
 export const optionText = (option: GuideOption, kind = "") =>
-  option.label || (option.name && kind === "party" && option.code && option.code !== "__new__" && option.code !== option.name ? `${option.code} · ${option.name}` : option.name)
+  option.label || (option.name && kind === "party" && partyCode(option) ? `${partyCode(option)} · ${option.name}` : option.name)
   || codeText(option.code, kind);
+/** 对方档选项上写的编号（同服务端 `guide.documents._option_label`，D-110）：带 ref 的写 ref（ERP 客户档的 Express 编码，code 是记录号），
+ *  否则写 code；标记码（@any、__new__）与名称相同的不写 */
+const partyCode = (option: GuideOption) => {
+  const shown = option.ref !== undefined ? option.ref ?? "" : option.code;
+  return shown && shown !== option.name && !isMarkerCode(shown) ? shown : "";
+};
 /** 已定项显示的值：服务端的说法，没有就取选项上的字，再没有按编码翻（`codeText`，不露 `__new__` / `@record`）。 */
 export const decidedText = (item: GuideDecided) => {
   const found = item.options?.find((option) => option.code === item.value);

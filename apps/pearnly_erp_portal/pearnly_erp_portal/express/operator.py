@@ -935,7 +935,7 @@ def intake_items(company, doc, result) -> list:
         # 没读到客户的完整税票（12-23）：选客户，或由人点「散客」；只管这一张、不预选
         items.insert(0, {"kind": "party", "subject": f"{subject}:customer", "label": str(result.get("doc_no") or doc.name), "value": "",
                          "direction": "sales", "search": OWN_CUSTOMERS,
-                         "options": [{"code": line_flow.FALLBACK, "name": _(line_flow.FALLBACK_LABELS["sales"])}],
+                         "options": [{"code": line_flow.FALLBACK, "ref": "", "name": _(line_flow.FALLBACK_LABELS["sales"])}],
                          "context": {"why": "choice.why.customer_missing", "ask": "customer", "scope": "ticket"}})
     lines = result.get("lines") or []
     open_lines = [(index, line) for index, line in enumerate(chosen.get("lines") or []) if line and not line.get("decided")]
@@ -970,7 +970,7 @@ def intake_items(company, doc, result) -> list:
         fixed = [{"code": card_new(), "name": _new_label(doc.direction)}, {"code": RECORD_ONLY, "name": _("Record only")}]
         if hint and hint not in (card_new(), RECORD_ONLY):
             # 推荐的是一件已有物料：排在最前（已有档在前、新建在后），点它就选它；其余已有的照旧走搜索
-            fixed.insert(0, {"code": hint, "name": frappe.db.get_value("ERP Product", hint, "product_name") or hint})  # loop-query: 一张收单的几行
+            fixed.insert(0, {"code": hint, "ref": "", "name": frappe.db.get_value("ERP Product", hint, "product_name") or hint})  # loop-query: 一张收单的几行
         options = [{**row, "note": _(note)} if note and row["code"] == value else row for row in fixed]
         if hint:
             options = [{**row, "hint": True} for row in options if row["code"] == hint] + [row for row in options if row["code"] != hint]
@@ -983,7 +983,8 @@ def intake_items(company, doc, result) -> list:
         from pearnly_erp_portal.integrations import line_items as intake_lines
 
         places = warehouses.names_of(company, include_inactive=False)
-        options = [{"code": place, "name": frappe.db.get_value("ERP Warehouse", place, "warehouse_name") or place}  # loop-query: 这家公司的几个仓
+        # ``ref`` 空着：交的是仓库记录号，只写名称（D-110）
+        options = [{"code": place, "ref": "", "name": frappe.db.get_value("ERP Warehouse", place, "warehouse_name") or place}  # loop-query: 这家公司的几个仓
                    for place in places]
         # 只有一个仓时预选它；多仓不推荐（用户 09-24「不要默认仓」、12-04「都不推荐默认仓」）。共用分派的仓库规则，Cowork 同一个
         only = options[0]["code"] if len(options) == 1 else ""
@@ -1463,13 +1464,16 @@ def intake_search(company, doc_id, search, txt="", start=0, page_length=20) -> d
 
         with companies.acting(company):
             rows = customers.list_customers(q=str(txt or "").strip() or None, start=start, limit=size + 1)
-        fixed = [{"code": line_flow.FALLBACK, "name": _(line_flow.FALLBACK_LABELS["sales"])}] if not start and not str(txt or "").strip() else []
-        return {"options": fixed + [{"code": item["name"], "name": item.get("customer_name") or item["name"]} for item in rows[:size]],
+        fixed = [{"code": line_flow.FALLBACK, "ref": "", "name": _(line_flow.FALLBACK_LABELS["sales"])}] \
+            if not start and not str(txt or "").strip() else []
+        # 交的是 ERP 客户的记录号（code）；写给人看的编号是它的 Express 客户编码（ref，没接 Express 的空着、只写名称，D-110）
+        return {"options": fixed + [{"code": item["name"], "ref": str(item.get("express_code") or ""),
+                                     "name": item.get("customer_name") or item["name"]} for item in rows[:size]],
                 "more": len(rows) > size}
     if search == "own_products":
         with companies.acting(company):
             rows = products.list_products(search=str(txt or "").strip() or None, is_active=1, start=start, limit=size + 1)
-        options = [{"code": item["name"], "name": " ".join(str(part) for part in (item.get("code"), item.get("product_name"))
+        options = [{"code": item["name"], "ref": "", "name": " ".join(str(part) for part in (item.get("code"), item.get("product_name"))
                                                             if part)} for item in rows]
         fixed = [{"code": card_new(), "name": _new_label(row.direction)}, {"code": RECORD_ONLY, "name": _("Record only")}] \
             if not start and not str(txt or "").strip() else []
