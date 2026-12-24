@@ -4357,14 +4357,36 @@ class LinkProducts(PushModule):
         # 电脑按库存行建的存货：码与「是库存品」一起挂，下一张单照旧是库存行（12-14 拼车 C2-P2：只挂码时第二张被当成费用品问科目）
         self.assertEqual(self.products["PRD-1"].get("express_stock"), 1)
 
-    def test_a_product_used_elsewhere_or_a_code_already_mapped_stays_as_it_is(self):
-        self.lines["L9"] = {"name": "L9", "parent": "PUR-2", "parenttype": "Purchase Document", "idx": 1,
-                            "product": "PRD-1", "description": "น้ำแข็งก้อน"}
-        self.assertEqual(self.link([{"seq": 2, "name": "น้ำแข็งก้อน", "code": "ST-0099"}]), (None, None))
-        self.lines.pop("L9")
+    def test_a_code_already_mapped_stays_as_it_is(self):
         self.products["PRD-9"] = {"name": "PRD-9", "product_name": "น้ำแข็ง", "express_company": "CO-1",
                                   "express_code": "ST-0099", "is_active": 1}
         self.assertEqual(self.link([{"seq": 2, "name": "น้ำแข็งก้อน", "code": "ST-0099"}]), (None, None))
+
+    def test_other_documents_of_the_same_company_do_not_keep_the_code_away(self):
+        """第一张写成之前同一家公司已经用这件新物料开了几张单（采购、销售、收银、出入库都算）：照样挂码；别家公司用过的各家共用，不挂
+        （12-24 D-71：原来只认「只被这一张单用过」的，主档同步又建一件同名的）。"""
+        table = fake.STATE.db.table
+        table("ERP Warehouse").update({"W1": {"name": "W1", "company": "CO-1"}, "W9": {"name": "W9", "company": "CO-2"}})
+        codes = [{"seq": 2, "name": "น้ำแข็งก้อน", "code": "ST-0099"}]
+        uses = {"Purchase Line": ("Purchase Document", "company", "CO-1", "CO-2"), "ERP Sales Document Line": ("ERP Sales Document", "company", "CO-1", "CO-2"),
+                "ERP Sale Line": ("ERP Sale", "warehouse", "W1", "W9"), "ERP Stock Entry Line": ("ERP Stock Entry", "warehouse", "W1", "W9")}
+        table("Purchase Document")["PUR-1"] = {"name": "PUR-1", "company": "CO-1"}
+        for lines, (doctype, field, ours, theirs) in uses.items():
+            for value, linked in ((ours, ("CO-1", "ST-0099")), (theirs, (None, None))):
+                with self.subTest(lines=lines, value=value):
+                    self.products["PRD-1"] = {"name": "PRD-1", "product_name": "น้ำแข็งก้อน", "is_active": 1}
+                    table(doctype)["DOC-2"] = {"name": "DOC-2", field: value}
+                    table(lines)["L9"] = {"name": "L9", "parent": "DOC-2", "parenttype": doctype, "idx": 1, "product": "PRD-1", "description": "น้ำแข็งก้อน"}
+                    self.assertEqual(self.link(codes), linked)
+                    table(lines).pop("L9")
+                    table(doctype).pop("DOC-2")
+        for place in ("ERP Stock Movement", "ERP Stock Count Entry", "ERP Stock Count Item", "ERP Stock Opening"):
+            for warehouse, linked in (("W1", ("CO-1", "ST-0099")), ("W9", (None, None))):
+                with self.subTest(place=place, warehouse=warehouse):
+                    self.products["PRD-1"] = {"name": "PRD-1", "product_name": "น้ำแข็งก้อน", "is_active": 1}
+                    table(place)["U1"] = {"name": "U1", "product": "PRD-1", "warehouse": warehouse}
+                    self.assertEqual(self.link(codes), linked)
+                    table(place).pop("U1")
 
     def test_an_operator_code_without_a_line_number_is_matched_by_the_line_name(self):
         """代录回执只报随单新建的存货 {name, code}、没有序号（`common.written_codes`，11-16 验收）：按品名认，品名唯一的那一行才挂；
@@ -4419,8 +4441,8 @@ class LinkProducts(PushModule):
 
 
     def test_stock_documents_count_and_pos_day_link_the_codes_the_computer_used(self):
-        """多仓闭环 P3x：出入库单、盘点（按交给电脑的明细序号）、收银日汇总（按品名）写进去后同样挂码；这几种单只看这件商品有没有在
-        别家公司的仓里动过库存（收银卖的本地商品必然被别的小票用过）。"""
+        """多仓闭环 P3x：出入库单、盘点（按交给电脑的明细序号）、收银日汇总（按品名）写进去后同样挂码；这件商品别家公司
+        用过的不挂（收银卖的本地商品必然被本公司别的小票用过，不算）。"""
         from unittest import mock
         fake.STATE.db.table("ERP Warehouse").update({"W1": {"name": "W1", "company": "CO-1"},
                                                      "W9": {"name": "W9", "company": "CO-2"}})

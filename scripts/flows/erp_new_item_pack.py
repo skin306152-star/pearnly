@@ -4,6 +4,7 @@
 - 采购、销售各一张 2 กล่อง；一张同一物料两行（กล่อง 在前、อัน 在后）；一张入库单 2 กล่อง（每箱成本 120）；一张盘点前没有的收银不在这里；
 - 基本单位账套里没有（「ก้อน」）的物料：问的是基本单位，答「ชิ้น」；
 - 照写账件替 Express 建出物料与结存（电脑新建只认写账件的单位，四个单位列同码、系数 1），挂码、主档同步落一次；
+- 采购、销售各一件新物料，第一张写成之前已经开了两张；
 - 同一张采购单给 MR.ERP 的样子。
 核：写账件按基本单位交（数量 24、单价跟着换、行金额不变、不带换算率），ERP 物料的基本单位与包装换算同步后还在、结存与 Express 一致；再来一张按箱的照 12 换。
 1. 打开那张采购单：明细仍写 2 กล่อง。
@@ -160,6 +161,17 @@ for label, doctype in (("purchase", push.PURCHASE), ("sales", push.SALES)):
     name = post(doctype, product, "กล่อง", "")
     sent, row["blank_asked"] = payload(doctype, name, "กล")
     row["blank"] = lines_of(sent)
+    # 第一张写成之前已经用同一件新物料开了两张（12-24 D-71）：写成那一刻就挂上码（同步认领之前看），同步后只有这一件
+    product = item()
+    name, later = post(doctype, product, "กล่อง"), post(doctype, product, "กล่อง")
+    linked, sync = [], masters._products
+    masters._products = lambda *args, **kwargs: (linked.append(frappe.db.get_value("ERP Product", product, "express_code")), sync(*args, **kwargs))[1]
+    try:
+        after = written(doctype, name, product, payload(doctype, name)[0])
+    finally:
+        masters._products = sync
+    same = frappe.get_all("ERP Product", filters={{"product_name": frappe.db.get_value("ERP Product", product, "product_name"), "is_active": 1}}, pluck="name", limit_page_length=5)
+    row["several"] = {{"linked": bool(linked and linked[0]), "item": after.get("item"), "same_name": len(same), "later_asked": payload(doctype, later)[1]}}
     out[label] = row
 
 product = item()
@@ -227,6 +239,9 @@ def judge(params, results, camera_code=None):
              and other.get("express") == ["ชน", "24"] and other.get("packs") == kept and other.get("erp_qty") == 24},
             {"case": f"{where} 没写过基本单位、只定了包装的物料，一行按箱、一行没写单位：不问，都按基本单位交", "seen": [row.get("blank_asked"), row.get("blank")],
              "ok": "unit" not in (row.get("blank_asked") or []) and [[line[0], line[1], line[3]] for line in row.get("blank") or []] == [["ชิ้น", None, "24"], ["ชิ้น", None, "2.00"]]},
+            {"case": f"{where} 第一张写成之前同一件新物料已经开了两张：写成就挂上码，不另建同名的，第二张不再问物料", "seen": row.get("several"),
+             "ok": (row.get("several") or {}).get("linked") is True and row["several"]["item"] == [True, "อัน", "อัน"] and row["several"]["same_name"] == 1
+             and row["several"]["later_asked"] == []},
         ]
     entry = rows.get("entry") or {}
     after = entry.get("after") or {}
