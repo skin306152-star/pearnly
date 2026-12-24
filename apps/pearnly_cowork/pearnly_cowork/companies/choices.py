@@ -305,8 +305,9 @@ def history_rows(company, sets) -> list:
 def value_label(kind, value) -> str:
     label = VALUE_LABELS.get((kind, value)) or remembered.value_term(kind, value)
     code, sep, number = str(value or "").partition(":")
-    if kind == "unit" and sep and code == book_questions.FACTOR:
-        return f"× {number}"  # 单位题填的换算（1 票面单位 = 几个库存单位），写法同 ERP
+    sign = {book_questions.FACTOR: "×", book_questions.PER: "÷"}.get(code) if kind == "unit" and sep else None
+    if sign:
+        return f"{sign} {number}"  # 单位题填的换算：1 票面单位 = 几个库存单位 / 1 库存单位 = 几个票面单位（D-97 两个方向）
     return _(label) if label else ""
 
 
