@@ -1124,6 +1124,12 @@ class DroppedTicket(Precheck):
         key, _during, _picked = self.book_of(lambda: {"result": {"hold": "ledger_needed"}}, session="")
         self.assertEqual(key, "")
 
+    @staticmethod
+    def decided(direction):
+        # 付款已有人定的收单记录：判定不再按记住的套（`operator.pending_payment`），这里只看单号
+        return types.SimpleNamespace(name="LI-1", company="CO-1", direction=direction, source="cc",
+                                     line_choices='{"payment_decided": true}')
+
     def test_an_unsubmitted_sales_ticket_is_judged_with_the_number_it_will_get(self):
         # H4：销售单号提交时才分配，判定时载荷没有号，含税销售票一律判「缺票号」；用将分配的那个号（不占号的预览）判
         previews = []
@@ -1133,14 +1139,14 @@ class DroppedTicket(Precheck):
                                            "pearnly_erp_portal.numbering.service": numbering}), \
                 mock.patch("pearnly_erp_portal.integrations.intake", intake, create=True), \
                 mock.patch("pearnly_erp_portal.numbering.service", numbering, create=True):
-            sales = self.operator.intake_payload(types.SimpleNamespace(name="LI-1", direction="sales"))
-            purchase = self.operator.intake_payload(types.SimpleNamespace(name="LI-1", direction="purchase"))
+            sales = self.operator.intake_payload(self.decided("sales"))
+            purchase = self.operator.intake_payload(self.decided("purchase"))
         self.assertEqual((sales["system_no"], sales["intake"]), ("SI2569-000007", "LI-1"))  # 只管这一张的答案按收单记（12-22）
         self.assertEqual(purchase["intake"], "LI-1")  # 采购同一套
         intake.build_payload = lambda doc: {"doc_date": "2026-11-16", "doc_no": "INV-1"}
         with mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.intake": intake}), \
                 mock.patch("pearnly_erp_portal.integrations.intake", intake, create=True):
-            numbered = self.operator.intake_payload(types.SimpleNamespace(name="LI-1", direction="purchase"))
+            numbered = self.operator.intake_payload(self.decided("purchase"))
         self.assertEqual(numbered["intake"], "LI-1")  # 有票号也按收单记：同一张票再传一次照样再问（用户 12-14 每批必选、不记忆）
         self.assertEqual(previews, [("sales", "2026-11-16")])
         self.assertNotIn("system_no", purchase)  # 采购按票面号判（同网页）
