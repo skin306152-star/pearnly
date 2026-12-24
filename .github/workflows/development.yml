@@ -327,6 +327,8 @@ jobs:
         run: python3 tests/test_cowork_mrerp_masters.py
       - name: The unit of items created in MR.ERP (the printed one when the account set has it, otherwise asked once; items already there are not asked)
         run: python3 tests/test_mrerp_new_units.py && python3 tests/test_mrerp_used_codes.py && python3 tests/test_mrerp_item_units.py && python3 tests/test_ledger_words.py
+      - name: An import into MR.ERP finds the supplier or customer already there by the Express rule and question, stops when the records cannot be read, and never creates one then (D-104)
+        run: python3 tests/test_mrerp_known_parties.py
       - name: MR.ERP rules shared in pearnly_core import no product and reach the network only from the session and the import; Cowork push preparation stays pure
         run: python3 tests/test_mrerp_core_boundary.py && python3 tests/test_cowork_push_purity.py && python3 tests/test_cowork_push_recheck.py
       - name: Write precheck rules shared in pearnly_core (card groups, one question per item across documents, decided, proposed and open, answers per document, preselect rules) import no framework or product
