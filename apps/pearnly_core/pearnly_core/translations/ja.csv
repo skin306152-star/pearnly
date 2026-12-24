@@ -600,6 +600,7 @@ Not authorized,未承認
 Not available,利用できません
 Not connected,未接続
 Not done,未完了
+Not enough disk space on the computer,パソコンのディスク容量が不足しています
 Not enough stock,在庫が足りません
 Not enough storage space. The export could not be created.,保存容量が不足しているため、エクスポートファイルを作成できませんでした。
 Not found,見つかりません
@@ -742,6 +743,7 @@ Queued to push,送信待ち
 "Read the ID card, match it against the DMS customer base, then confirm",身分証を読み取り、DMS顧客と照合して確定
 Reading companies and years from {0}…,{0} から会社と年度を読み込み中…
 Reading companies and years took too long. Please try again.,会社と年度の読み込みに時間がかかりすぎました。もう一度お試しください。
+Reading the account set timed out,会計データの読み取りがタイムアウトしました
 Reason,理由
 Receipt Meta,受領メタ
 Receipts and simplified tax invoices are usually not claimed,レシートと簡易税票は通常控除しません
@@ -1202,6 +1204,8 @@ assistant.tool.unavailable,このサイトではこの操作に対応してい�
 cc_desktop.busy,CC デスクトップのサービスは一時的に利用できません。しばらくしてからもう一度お試しください。
 cc_desktop.job_busy,この Express への書き込みは処理中です。
 cc_desktop.job_invalid,Express への書き込み内容が無効です。
+cc_desktop.read.disk_full,パソコンのディスク容量が不足しています
+cc_desktop.read.lease_expired,会計データの読み取りがタイムアウトしました
 cc_desktop.request_invalid,CC デスクトップのリクエストが無効です。
 cc_desktop.unauthorized,CC デスクトップの認証に失敗しました。
 choice.ask.account,勘定科目を選択

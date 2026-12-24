@@ -1020,6 +1020,8 @@ Company does not match the task	公司与任务不符	บริษัทไม�
 Choose the company in Express	请在 Express 中选择公司	เลือกบริษัทใน Express	Express で会社を選択してください	operator.report.reason.company_pick
 Account signed in elsewhere	账号已在别处登录	บัญชีเข้าสู่ระบบที่อื่นอยู่	アカウントは別の場所でログイン中です	operator.report.reason.account_in_use
 Account set unavailable	账套无法打开	เปิดชุดบัญชีไม่ได้	会計データを開けません	operator.report.reason.account_set_unavailable
+Not enough disk space on the computer	电脑磁盘空间不足	พื้นที่ดิสก์ของคอมพิวเตอร์ไม่พอ	パソコンのディスク容量が不足しています	cc_desktop.read.disk_full
+Reading the account set timed out	读取账套超时	อ่านชุดบัญชีเกินเวลา	会計データの読み取りがタイムアウトしました	cc_desktop.read.lease_expired
 Document type not supported yet	此类单据暂不支持	ยังไม่รองรับเอกสารประเภทนี้	この種類の伝票はまだ対応していません	operator.report.reason.recipe_mismatch
 Document type not supported yet	此类单据暂不支持	ยังไม่รองรับเอกสารประเภทนี้	この種類の伝票はまだ対応していません	operator.report.reason.unsupported
 Amount and VAT differ	金额和税不一致	ยอดเงินและภาษีไม่ตรงกัน	金額と税が不一致	operator.report.reason.readback_mismatch

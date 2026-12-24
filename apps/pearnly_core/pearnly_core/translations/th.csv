@@ -600,6 +600,7 @@ Not authorized,ยังไม่ได้อนุญาต
 Not available,ใช้ไม่ได้
 Not connected,ยังไม่เชื่อมต่อ
 Not done,ยังไม่เสร็จ
+Not enough disk space on the computer,พื้นที่ดิสก์ของคอมพิวเตอร์ไม่พอ
 Not enough stock,สต็อกไม่พอ
 Not enough storage space. The export could not be created.,พื้นที่จัดเก็บไม่เพียงพอ ไม่สามารถสร้างไฟล์ส่งออกได้
 Not found,ไม่พบ
@@ -742,6 +743,7 @@ Queued to push,รอส่ง
 "Read the ID card, match it against the DMS customer base, then confirm",อ่านบัตรประชาชน เทียบกับฐานลูกค้า DMS แล้วยืนยันข้อมูล
 Reading companies and years from {0}…,กำลังอ่านบริษัทและปีบัญชีจาก {0}…
 Reading companies and years took too long. Please try again.,อ่านข้อมูลบริษัทและปีบัญชีหมดเวลา กรุณาลองใหม่
+Reading the account set timed out,อ่านชุดบัญชีเกินเวลา
 Reason,สาเหตุ
 Receipt Meta,ข้อมูลผลตอบกลับ
 Receipts and simplified tax invoices are usually not claimed,ใบเสร็จและใบกำกับภาษีอย่างย่อโดยทั่วไปไม่ขอคืนภาษีซื้อ
@@ -1202,6 +1204,8 @@ assistant.tool.unavailable,เว็บไซต์นี้ไม่รอง�
 cc_desktop.busy,บริการ CC เดสก์ท็อปไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่ภายหลัง
 cc_desktop.job_busy,กำลังบันทึกลง Express อยู่
 cc_desktop.job_invalid,ข้อมูลที่จะบันทึกลง Express ไม่ถูกต้อง
+cc_desktop.read.disk_full,พื้นที่ดิสก์ของคอมพิวเตอร์ไม่พอ
+cc_desktop.read.lease_expired,อ่านชุดบัญชีเกินเวลา
 cc_desktop.request_invalid,คำขอของ CC เดสก์ท็อปไม่ถูกต้อง
 cc_desktop.unauthorized,การยืนยันตัวตน CC เดสก์ท็อปไม่สำเร็จ
 choice.ask.account,เลือกรหัสบัญชี
