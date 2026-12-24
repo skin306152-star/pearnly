@@ -195,6 +195,12 @@ class WebSubmit(unittest.TestCase):
             out = recognition.fit_slip(payload, company)
         return out, saved
 
+    def test_a_slip_without_a_supplier_is_not_remembered(self):
+        _out, saved = self.run_fit({**self.payload(1), "supplier_name": "", "supplier_tax_id": ""})
+        self.assertEqual(saved, [])
+        slip = {"supplier_name": "", "supplier_tax_id": "", "slip_vat": {}}
+        self.assertTrue(choice_rules.is_document_subject(express_choices.slip_subject(slip, "R1")))
+
     def test_ticked_means_claim_and_drops_the_vat_line(self):
         vat_line = {"item_type": "service", "description": "Non-claimable VAT", "qty": 1, "unit_price": 65.85}
         out, saved = self.run_fit(self.payload(1, lines=[self.payload(1)["lines"][0], vat_line]))

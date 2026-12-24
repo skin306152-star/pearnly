@@ -36,9 +36,7 @@ def decide(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional[
         borrow(remembered, receipts)
     trace = {}
     # 这家对方的费用科目是公司规则给的：规则管整张票（`choices.resolve` 的 ``party_account_ruled``），没记过的品名不逐行问
-    name, tax = ((fields.get("seller_name"), fields.get("seller_tax")) if direction == "purchase"
-                 else (fields.get("buyer_name"), fields.get("buyer_tax")))
-    supplier = choice_rules.supplier_subject(direction, tax, name)
+    supplier = choice_rules.answer_subject(fields, direction)
     ruled = (sources.get("account") or {}).get(supplier) == "company_rule"
     decision = choice_rules.resolve(fields, direction=direction, posting_kind=posting_kind, config=config,
                                     remembered=remembered, account_resolved=account_resolved, fixed=fixed,

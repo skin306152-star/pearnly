@@ -96,6 +96,11 @@ def _waits(doc) -> bool:
     return any(frappe.get_attr(path)(doc) for path in frappe.get_hooks("cowork_ocr_waits_for_balance") or [])
 
 
+def _payment_preset(doc) -> bool:
+    """这份识别带的付款方式是定时任务预设的，不是人这次选的（不写到销售收据上，`ocr.results`）。"""
+    return bool(doc.get("payment")) and any(frappe.get_attr(path)(doc) for path in frappe.get_hooks("cowork_ocr_payment_preset") or [])
+
+
 def _recognize_or_wait(doc, frozen, examples, source):
     """:func:`_recognize`；文件夹任务碰上识别服务停了（模型账户没额度等）照旧推迟着等，不逐份失败。"""
     try:
@@ -272,6 +277,7 @@ def _persist(doc):
             source=doc.get("history_source") or "manual",  # 入口记在任务单上；空＝部署前建的任务单（12-18）
             client=doc.client or None, direction=doc.direction, posting_kind=doc.posting_kind,
             payment=doc.get("payment") or None,  # 库里的空值＝入口没选，不是非法值
+            payment_preset=_payment_preset(doc),
             reference_kind=doc.get("reference_kind") or "physical_page",
             document_policy=policy)
     previews = (getattr(doc, "flags", None) or {}).get("cowork_previews")

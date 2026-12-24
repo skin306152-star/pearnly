@@ -254,6 +254,15 @@ class InvoiceResultPreparation(unittest.TestCase):
         self.assertTrue(plan["requires_review"])
         self.assertFalse(plan["has_billable_result"])
 
+    def test_the_payment_a_task_presets_is_not_written_on_a_sales_receipt(self):
+        """用户 12-24：收据不吃定时任务预设的付款；人上传时选的、采购票、税票照写。"""
+        def paid(kind, direction, preset):
+            plan = prepare(batch(page(inv=invoice(invoice_number="A", total_amount="107", document_type=kind))), direction=direction,
+                           payment="credit", payment_preset=preset)
+            return plan["groups"][0]["pages"][0]["fields"].get("posting_payment_manual")
+        self.assertEqual([paid("receipt", "sales", True), paid("simplified_tax_invoice", "sales", True)], [None, None])
+        self.assertEqual([paid("receipt", "sales", False), paid("receipt", "purchase", True), paid("tax_invoice", "sales", True)], ["credit"] * 3)
+
     def test_review_needed_is_not_the_same_as_failed_or_missing(self):
         for flags in ({"confidence_band": "needs_review"}, {"needs_manual_review": True}):
             plan = prepare(batch(page(1, **flags)))

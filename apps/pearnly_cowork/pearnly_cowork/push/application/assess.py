@@ -93,7 +93,7 @@ def _assess(doc, loaded, account_set_key, posting_kind, fixed, trigger, route_de
     conflict = account_match.conflict("express", account_row, fields=dated)
     if original_history(doc) != doc.name:
         blocked = blocked or "replacement"  # 改单 / 回导的票推往原单：交给人
-    fixed = service._fixed(doc.name, connection, account_set, fixed)
+    fixed = choice_rules.task_fixed(service._fixed(doc.name, connection, account_set, fixed), fields, direction)
     remembered = choice_store.remembered(connection, account_set)
     company, _read = service._company_rules(connection, account_set, account_row)
     # 商品单入账方式按公司选过的照用（同准备推送，`service._posting_decision`）
