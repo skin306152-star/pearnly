@@ -209,7 +209,7 @@ def _judged(found, pin, connection, account_set_key, day="") -> dict | None:
 
 
 def aim(connection, account_set_key, doc_connection="", doc_account_set="", *, company=None, task="",
-        day="") -> dict | None:
+        day="", computer="") -> dict | None:
     """CC 对话 / 代录里这张单写进哪：有本对话账套时回 ``{"connection", "key"}``（就是它）；模型另填了别的、账套未定、票上原本
     是别家公司的去向回拒绝（同 :func:`check` 的回包，不改投别家的票）；不受限、对话没挂公司、没有本对话账套回 None
     （调用方照旧取票上 / 模型给的，再过 :func:`check`）。"""
@@ -227,7 +227,7 @@ def aim(connection, account_set_key, doc_connection="", doc_account_set="", *, c
             return refused
     elif doc_account_set and (str(doc_connection or ""), key_of(doc_account_set)) not in found["pairs"]:
         return refusal(found, NOT_THIS_COMPANY, day, pin)
-    connection, key = place(pin, task=task)
+    connection, key = place(pin, task=task, computer=computer)
     return {"connection": connection, "key": key, "label": pin.get("label") or pin["key"]}
 
 
@@ -238,11 +238,12 @@ def _operator_computer(task="") -> str | None:
     return str(frappe.db.get_value("Pearnly Express Operator Task", task, "computer") or "") if task else None
 
 
-def place(pin, connection=None, task="") -> tuple:
+def place(pin, connection=None, task="", computer="") -> tuple:
     """本对话账套写在哪一处 (连接, 账套键)：给了 ``connection`` 且这本在那条连接上有一处就用那处的写法；只有一处就是它；
     几处（几台电脑各配一条连接）按这位用户自己能写、在线的那台挑（:func:`_serving`）。代录（``task``，或在代录对话里）先按钉哪台
     电脑挑（`connections.pool.operating_place`，12-22）：他自己的电脑关着也写进那一处等它，不因同事那处在线就写过去；只由云端 Express
-    报来的那几处不挑（代录不含云端，云端那台不领代录单，排过去就一直等，12-23）。"""
+    报来的那几处不挑（代录不含云端，云端那台不领代录单，排过去就一直等，12-23）。
+    ``computer``：这一张只能给这台（作废它留下的空单头，D-19），先按它挑。"""
     places = pin.get("places") or [(pin["connection"], pin["key"])]
     if connection is not None:
         here = next((item for item in places if item[0] == str(connection or "")), None)
@@ -250,13 +251,13 @@ def place(pin, connection=None, task="") -> tuple:
             return here
     if len(places) == 1:
         return tuple(places[0])
-    computer = _operator_computer(task)
-    if computer is not None:
+    pinned_to = _operator_computer(task)
+    if pinned_to is not None:
         from pearnly_cowork.companies import service
 
         cloud = service.cloud_places()
         places = [item for item in places if (str(item[0]), str(item[1])) not in cloud] or places
-    own = _pool().operating_place(places, frappe.session.user, chosen=computer) if computer is not None else None
+    own = _pool().operating_place(places, frappe.session.user, chosen=computer or pinned_to) if pinned_to is not None else None
     return tuple(own) if own else _serving(places, frappe.session.user)
 
 

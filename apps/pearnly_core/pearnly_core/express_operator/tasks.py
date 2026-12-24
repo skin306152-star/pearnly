@@ -764,6 +764,12 @@ def _resubmit(doc, rows, answers=None, again=(), by="", more=0, sent=None) -> No
     listed = [row.doc_id for row in rows if row.doc_id in again]
     if listed:
         batch["again"] = listed
+    if any(isinstance(item, dict) and item.get("kind") == contracts.OPERATOR_VOID for given in (answers or {}).values() for item in given or ()):
+        from pearnly_core.express_operator import left_empty
+
+        answers, void = left_empty.take(doc.company, answers, doc.name)  # 点了【作废】的：只随这一次交，不记成选择
+        if void:
+            batch["void"] = void
     # 重交在页面（继续 / 中途作答）或后台（收尾）里发生，不在工具调用里：进任务的对话再交，与开始卡出题、写入计划判定同一口径
     # （否则按网页口径重新准备，开始卡上答的收入科目等引导口径的答案被连接默认值顶掉）
     with guided.within(doc.session_id or ""):

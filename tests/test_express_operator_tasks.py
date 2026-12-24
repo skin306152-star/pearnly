@@ -188,6 +188,8 @@ class TaskTests(unittest.TestCase):
         self.offline = {}  # 钉的那台关着时它的名称（设备号 → 名称）
         package = types.ModuleType("pearnly_core.express_operator")
         package.products = products
+        self.voids = {}  # 点了【作废】的（`left_empty.take` 核过站点存下的回执）
+        package.left_empty = types.SimpleNamespace(take=lambda company, answers, batch: (answers or {}, dict(self.voids)))
         contracts_spec = importlib.util.spec_from_file_location(
             "op_contracts", ROOT / "apps/pearnly_core/pearnly_core/express_operator/contracts.py")
         package.contracts = importlib.util.module_from_spec(contracts_spec)
@@ -387,6 +389,20 @@ class TaskTests(unittest.TestCase):
         self.assertEqual((len(found), len({row["task"] for row in found})), (450, 3))
         next(row for row in self.state["rows"] if row["name"] == found[0]["task"])["status"] = "stopped"
         self.assertEqual(len(self.tasks.waiting_documents()), 300)
+
+    def test_voiding_what_was_left_rides_with_this_hand_in_only(self):
+        """D-19：点了【作废】的单号随这一次重交带进批次信息；下一次重交不再带。"""
+        made = self.tasks.create("CO-1", "2026-10")
+        self.tasks.attach(made["name"], [{"doc_id": "h1", "status": "sent"}], {}, "", None)
+        self.statuses = {"h1": {"state": "not_done", "reason": "[OPERATOR_PARTIAL_SAVED] RR0000045", "docnum": "RR0000045"}}
+        self.tasks.settle(made["name"])
+        self.voids = {"h1": {"docnum": "RR0000045", "computer": "PC-1"}}
+        self.tasks.answer(made["name"], "h1", [{"kind": "operator_void", "subject": "RR0000045", "value": "void", "label": ""}])
+        self.assertEqual(self.submitted[-1][2]["void"], self.voids)
+        self.voids, self.statuses = {}, {"h1": {"state": "not_done", "reason": "[OPERATOR_PARTIAL_SAVED] RR0000045"}}
+        self.tasks.settle(made["name"])
+        self.tasks.answer(made["name"], "h1", [])
+        self.assertNotIn("void", self.submitted[-1][2])
 
     def test_a_document_waiting_for_the_computer_waits_in_the_queue_and_goes_in_once_it_can(self):
         """线上 11-10（testcowork 代录 t4n5b25940）：点开始时电脑还没读到这份账套的科目表，产品回 waiting_for_cc，任务当场记

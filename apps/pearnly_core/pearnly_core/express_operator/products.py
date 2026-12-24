@@ -34,6 +34,8 @@
                                  # 能代录回空串。建代录任务、换公司、业务入口、收文件识别、交单都经它（:func:`unavailable`）
         "resolve": "<点路径>",   # 可选：(company, doc_id, entered, docnum) -> {"ok"}：上次推送结果不明的单，人在 Express 里核对后
                                  # 标「已入账（单号）/ 没有入账」（同产品复核页的核对那条路）；没声明的产品回 unsupported
+        "left_empty": "<点路径>",  # 可选：(company, doc_ids) -> {单据: {"docnum", "computer", "batch"}}：代录中途断了、在 Express 里留下的
+                                 # 空单头（``express_operator.left_empty``，补问卡给【作废】）；只报归本人、停着等人处理的。没声明不给
         "status": "<点路径>",    # (company, doc_ids) -> [{"doc_id", "state": saved / queued / not_done / cancelled / unknown,
                                  # "docnum", "reason", "ref", "party"}]：这些单在站点上现在怎样（CC 重启后恢复出来的任务以它为准
                                  # 收尾；单号、对方给页面把单据写成「单号 · 对方」）。排着的可多带 "waiting"（held_before = 前面一张
@@ -219,6 +221,18 @@ def submit(company, doc_ids, batch: dict, computer: str, answers=None) -> list:
         return [{"doc_id": doc_id, "status": "failed", "reason": refused} for doc_id in doc_ids]
     batch = {**batch, "target": target_of(company)}
     return list(frappe.get_attr(path)(company, list(doc_ids), batch, computer, answers or {}))
+
+
+def left_empty(company, doc_ids) -> dict:
+    """这几张里代录留下空单头的（``express_operator.left_empty``）；产品没声明、读不出回空，补问卡就和原来一样。"""
+    path = _path("left_empty")
+    if not path or not doc_ids:
+        return {}
+    try:
+        return dict(frappe.get_attr(path)(company, list(doc_ids)) or {})
+    except Exception:
+        frappe.log_error(title="Express operator left empty failed")
+        return {}
 
 
 def withdraw(company, doc_ids) -> dict:

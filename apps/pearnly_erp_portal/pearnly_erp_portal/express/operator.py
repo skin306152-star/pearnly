@@ -20,7 +20,7 @@ from pearnly_core import site_time
 from pearnly_erp_portal.access import guard
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.cc_desktop.wire import unknown_rules
-from pearnly_core.express_operator import isolate, limits
+from pearnly_core.express_operator import contracts as operator_contracts, isolate, limits
 from pearnly_erp_portal.express import contracts, push
 from pearnly_erp_portal.masters import company as companies
 
@@ -1698,6 +1698,11 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
                 frappe.db.commit()
                 results.append({"doc_id": doc_id, "status": "queued" if not recheck else "failed", "reason": recheck})
                 return results[-1]
+            void = operator_contracts.void_of({**(batch or {}), "doc": doc_id})
+            if void and not _reaches(doctype, name, void["computer"]):  # loop-query: 只有点了【作废】的那张
+                # 留下空单的那台此刻写不了：先不撤停着的那件（撤了就找不回留下的是哪张），卡片留着，等它回来再点
+                results.append({"doc_id": doc_id, "status": "failed", "reason": contracts.NO_WRITER})
+                return results[-1]
             push.release_operator(doctype, name)
             push.claim_task(doctype, name, (batch or {}).get("task"))  # loop-query: 一次交单的几张，每张一次（同下面的 send）
             result = push.send(doctype, name, operator={**batch, "index": index, "doc": doc_id, "company": company,
@@ -1727,6 +1732,32 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
         if isolate.one(doc_id, lambda: one(index, doc_id), "erp.operator.submit") is None:
             results.append(isolate.failed(doc_id))
     return results
+
+
+def _reaches(doctype, name, device) -> bool:
+    """这台电脑此刻还能写停着的那件写的那份账套（同交单时钉电脑的判定，`jobs.pin`）。"""
+    job = jobs.find_by_name(frappe.db.get_value(doctype, name, "ledger_job") or "")
+    return bool(job) and jobs.pin(frappe.session.user, job["book_key"], chosen=device) == device
+
+
+def left_empty(company, doc_ids) -> dict:
+    """这几张里代录在 Express 留下空单头的（共用层 ``express_operator.left_empty``）：看单据当前那件写账件的回执，电脑是最后领它的那台。"""
+    from pearnly_core.express_operator import left_empty as shared
+    from pearnly_erp_portal.express import precheck as write_precheck
+
+    out = {}
+    for doc_id in doc_ids:
+        if str(doc_id).startswith(INTAKE + ":"):
+            row = _intake(company, doc_id)  # loop-query: 一张补问卡上的几张
+            target = _submitted(row) if row else None
+        else:
+            target = _target(company, doc_id)  # loop-query: 同上
+        row, meta = write_precheck.operator_job(*target) if target else (None, {})  # loop-query: 同上
+        found = shared.of_receipt(meta) if row else {}
+        device = str((row or {}).get("last_device") or (row or {}).get("written_by_device") or (row or {}).get("route_device") or "")
+        if found and device:
+            out[doc_id] = {**found, "computer": device}
+    return out
 
 
 def withdraw(company, doc_ids) -> dict:

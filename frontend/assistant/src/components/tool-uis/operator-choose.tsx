@@ -94,14 +94,14 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
     if (!asking || !input.company || !othersKey) return;
     let alive = true;
     const refOf = (id: string) => refs.current.find((doc) => doc.doc_id === id)?.ref ?? "";
-    void operatorActions.precheck(input.company, othersKey.split(",")).then(
+    void operatorActions.precheck(input.company, othersKey.split(","), "", String(input.task ?? "")).then(
       (reply) => alive && setItems(itemsOfNeeded(reply.documents ?? [], refOf)),
       (caughtError: unknown) => { reportCaught(caughtError, "operator-choose"); if (alive) setItems([]); },
     );
     return () => {
       alive = false;
     };
-  }, [asking, input.company, othersKey]);
+  }, [asking, input.company, input.task, othersKey]);
   const single = docs.length === 1 ? docTitle(docs[0]!, docs[0]!.doc_id) : "";
   const questions = useMemo(
     () => [...withConditions(items ?? [], (items ?? []).map((item) => docItemQuestion(item, input.company, single))), ...unknown.map(unknownQuestion)],

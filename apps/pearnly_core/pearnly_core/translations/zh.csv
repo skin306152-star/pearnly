@@ -799,6 +799,7 @@ Response Body,响应内容
 Result,结果
 Result details,结果说明
 Result unknown,结果不明
+Retry,重试
 Retry & Lease,重试与租约
 Retry Count,已重试次数
 Retrying,重试中
@@ -1132,6 +1133,7 @@ VAT return (P.P.30) and withholding tax (P.N.D.3 / P.N.D.53) drafts with input t
 Valid for {0},剩余有效期 {0}
 Verify State,核对结果
 View result,查看结果
+Void,作废
 Voided,已作废
 Voided Number,作废单号
 Voided {0},已作废 {0}
@@ -1747,6 +1749,8 @@ nav.work,工作协作
 operator.end.not_done,失败 {0} 张：{1}
 operator.end.result_unknown,结果不明 {0} 张
 operator.end.stopped,已停止
+operator.left_empty.retry,重试
+operator.left_empty.void,作废
 operator.report.column.number,Express 单号
 operator.report.column.party,对方
 operator.report.column.reason,原因

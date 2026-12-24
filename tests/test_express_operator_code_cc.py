@@ -18,6 +18,7 @@ import io
 import json
 import sys
 import types
+import contextlib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -814,6 +815,20 @@ class PrecheckTargetTests(Base):
                          [("B", "Book B", 2), ("A", "S:\\A", 1)])  # 没有名称写位置，不写账套键（内部编号）
         self.assertEqual(out["targets"][0]["writers"], ["pc-1", "pc-2"])
         self.assertIsNone(out["documents"][3]["target"])
+
+    def test_only_the_card_shown_while_entering_offers_to_void_what_was_left(self):
+        """D-19：写入中停下的补问卡（``stopped`` = 它的任务）多一题【作废】；开始前那张带着任务，不问。"""
+        left = {"h1": {"docnum": "RR0000045", "batch": "t1", "computer": "PC-1"}}
+        self.product.precheck_rows = [{"doc_id": "h1", "state": "ready"}, {"doc_id": "h2", "state": "ready"}]
+        with mock.patch.object(api.products, "left_empty", lambda company, ids: {k: v for k, v in left.items() if k in ids}), \
+                mock.patch.object(api, "_in_task_conversation", lambda company, task="": contextlib.nullcontext()), \
+                mock.patch.object(api, "again_of", lambda task: []):
+            one, two = api.precheck("CO-1", ["h1", "h2"], stopped="t1")["documents"]
+            self.assertEqual((one["state"], one["needed"][0]["kind"], one["needed"][0]["subject"], two["state"]),
+                             ("choose", "operator_void", "RR0000045", "ready"))
+            self.assertEqual([doc["state"] for doc in api.precheck("CO-1", ["h1", "h2"], task="t1")["documents"]], ["ready", "ready"])
+            for old in ({}, {"stopped": "t2"}):   # 旧页面不带；别的任务的卡
+                self.assertEqual([doc["state"] for doc in api.precheck("CO-1", ["h1", "h2"], **old)["documents"]], ["ready", "ready"])
 
     def test_no_target_and_no_permission(self):
         self.product.precheck_rows = [{"doc_id": "h1", "state": "blocked"}]

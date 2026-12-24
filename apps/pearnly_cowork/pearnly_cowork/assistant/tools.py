@@ -993,11 +993,13 @@ def _aim(doc, connection, account_set_key, operator=None) -> dict | None:
     company = str((operator or {}).get("company") or "")
     if not company and not _in_conversation():
         return None
+    from pearnly_core.express_operator import contracts as operator_contracts
     from pearnly_cowork.assistant import write_scope
 
+    void = operator_contracts.void_of(operator)  # 要作废空单头的只能给留下它的那台：几台各配一条连接时按它挑
     return write_scope.aim(connection, account_set_key, _field(doc, "push_connection"), _field(doc, "push_account_set"),
                            company=company or None, task=str((operator or {}).get("task") or ""),
-                           day=str(_field(doc, "invoice_date") or "")[:10])
+                           day=str(_field(doc, "invoice_date") or "")[:10], **({"computer": void["computer"]} if void else {}))
 
 
 def _pinned_book(operator) -> dict | None:
@@ -1138,7 +1140,10 @@ def _submit_one(name, connection, account_set_key, posting_kind, route_device, o
         operator = {**operator, application.MRERP_OPERATOR_STAGE: staged["block"]}
     if operator and adapter == "express":
         # 代录钉在发起的那台电脑上（谁的活谁的电脑做，12-22）：``route_device`` 传进来的是这个任务已经钉过的
-        route_device = destinations.pin(target, going["account_set"], chosen=route_device)
+        from pearnly_core.express_operator import contracts as operator_contracts, left_empty
+
+        chosen = operator_contracts.void_of(operator).get("computer") or route_device  # 要作废空单头的只派给留下它的那台
+        route_device = left_empty.route(operator, destinations.pin(target, going["account_set"], chosen=chosen))
         if route_device is None:
             # 他自己的电脑没有一台能写这份账套：同确认时的原因，不落到同事的电脑上（代录要占用那台的 Express）
             push_state.record_failure(name, "push.no_writer", **going)

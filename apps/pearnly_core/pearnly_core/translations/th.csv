@@ -799,6 +799,7 @@ Response Body,เนื้อหาการตอบกลับ
 Result,ผลลัพธ์
 Result details,รายละเอียดผลลัพธ์
 Result unknown,ไม่ทราบผล
+Retry,ลองใหม่
 Retry & Lease,การลองใหม่และการจองงาน
 Retry Count,จำนวนครั้งที่ลองใหม่
 Retrying,กำลังลองใหม่
@@ -1132,6 +1133,7 @@ VAT return (P.P.30) and withholding tax (P.N.D.3 / P.N.D.53) drafts with input t
 Valid for {0},เหลืออายุ {0}
 Verify State,ผลการตรวจสอบ
 View result,ดูผลลัพธ์
+Void,ยกเลิก
 Voided,ยกเลิกแล้ว
 Voided Number,เลขที่ที่ยกเลิก
 Voided {0},ยกเลิก {0} แล้ว
@@ -1747,6 +1749,8 @@ nav.work,ทำงานร่วมกัน
 operator.end.not_done,ไม่สำเร็จ {0} ใบ: {1}
 operator.end.result_unknown,ไม่ทราบผล {0} ใบ
 operator.end.stopped,หยุดแล้ว
+operator.left_empty.retry,ลองใหม่
+operator.left_empty.void,ยกเลิก
 operator.report.column.number,เลขที่ใน Express
 operator.report.column.party,คู่ค้า
 operator.report.column.reason,สาเหตุ

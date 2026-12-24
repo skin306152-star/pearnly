@@ -640,7 +640,7 @@ def menu_item(company, doctype, name, stop=None):
 OPERATOR_DIALOG = choices.OPERATOR_DIALOG
 
 
-def _operator_job(doctype, name):
+def operator_job(doctype, name):
     """这张单当前那件写账件：代录交的、转了人工的才回 ``(行, 回执 meta)``，否则 ``(None, {})``。"""
     current = frappe.db.get_value(doctype, name, "ledger_job") if name else None
     row = frappe.db.get_value(jobs.JOB, current, ["status", "request_key", "book_key", "meta_json", "written_by_device",
@@ -657,7 +657,7 @@ def _operator_job(doctype, name):
 def dialog_stop(doctype, name) -> dict:
     """这张单停在 Express 中途一个配方外的业务选择框：回执 ``meta.operator.dialog``（过 `clean_operator_meta`）加上留着框的那台电脑与
     批次 ``{digest, title, text, buttons, stage, device, batch, doc}``；不是回空 dict。"""
-    row, meta = _operator_job(doctype, name)
+    row, meta = operator_job(doctype, name)
     raw = meta.get("operator") if isinstance(meta.get("operator"), dict) else {}
     dialog = receipt_rules.clean_operator_meta(raw).get("dialog") if row else None
     if not dialog:
@@ -1260,5 +1260,5 @@ def _resume_mrerp(company, doc_ids) -> list:
 
 __all__ = ["COLLECTION", "DOCUMENT", "INTAKE", "INTAKE_PREFIX", "MISSING", "OPERATOR_FORM", "PREFIXES", "UNKNOWN",
            "UNKNOWN_DOCUMENT", "UNKNOWN_LOG", "check", "collect", "collect_document", "collect_form", "doc_id_of", "document_view",
-           "allowed", "dialog_item", "dialog_stop", "full_options", "given_of", "menu_item", "menu_stop", "mrerp_needed", "mrerp_view", "remember",
+           "allowed", "dialog_item", "dialog_stop", "full_options", "given_of", "menu_item", "menu_stop", "operator_job", "mrerp_needed", "mrerp_view", "remember",
            "resolve_target", "resume", "save", "save_answers", "search", "target_of"]

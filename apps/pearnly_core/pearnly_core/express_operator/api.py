@@ -88,12 +88,13 @@ def _in_task_conversation(company, task=""):
 
 
 @frappe.whitelist(methods=["POST"])
-def precheck(company, doc_ids, task=""):
+def precheck(company, doc_ids, task="", stopped=""):
     """开录前预检（主会话 10-27）：产品按自己的写账准备逐张判，要人选的项连同可选值一次列出；不排写账件。
     写进哪份账套（Code 版 CC B4）：产品在判得出的单上带 ``target``（与交单同一条准备算出的），这里合成 ``targets``（几份账套、
     各几张）；只有一份时 ``target`` 就是它，没有或不止一份时为 None。
     ``task``（开始卡带上）：在这个代录任务的对话里预检——产品按本对话账套准备（同对话里的工具），本对话账套已定就不再出「账套」
-    那一题（测试机1 11-13：原来按单据日期判，还问账套、选项露内部编号）。只认本人这个任务、同一家公司。"""
+    那一题（测试机1 11-13：原来按单据日期判，还问账套、选项露内部编号）。只认本人这个任务、同一家公司。
+    ``stopped``（写入中停下的补问卡带上）：这张卡的代录任务，留下空单头的多一题【作废】（``left_empty``）；旧页面不带，照旧。"""
     _require(company)
     again = again_of(task)
     with _in_task_conversation(company, task):
@@ -103,7 +104,12 @@ def precheck(company, doc_ids, task=""):
             more = products.precheck(company, ids[at:at + BATCH_MAX], again)  # loop-query: 一次最多 BATCH_MAX 张
             found = {**found, "documents": [*(found.get("documents") or []), *(more.get("documents") or [])]}
     documents = []
-    for doc in found.get("documents") or []:
+    listed = found.get("documents") or []
+    if stopped and not task:
+        from pearnly_core.express_operator import left_empty
+
+        listed = left_empty.ask(company, listed, stopped)
+    for doc in listed:
         target = shapes.target_view(doc.get("target")) if isinstance(doc, dict) else None
         documents.append({**doc, "target": target} if isinstance(doc, dict) and "target" in doc else doc)
     targets = shapes.precheck_targets(documents)
