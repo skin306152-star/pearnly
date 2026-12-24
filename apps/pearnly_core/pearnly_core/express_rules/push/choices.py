@@ -1922,8 +1922,7 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
     elif value and payload.get("direction") == "sales":
         # 销项服务品税口径（引导卡答的 / 记过的，主会话 11-12）：同名键；``2`` 由 `common.finalize_payload` 盖 21（旧版写死 1）
         payload[service_vat.PAYLOAD_KEY] = value
-    if pay_method.apply(payload, applied.get(pay_method.KIND)):
-        version = max(version, common.PAY_METHOD_PAYLOAD_VERSION)  # 旧版 CC 桌面版不认这个键、照旧记成付现金：盖版本号让它诚实拒收
+    pay_method.apply(payload, applied.get(pay_method.KIND))
     if version > int(payload.get("payload_version") or 1):
         payload["payload_version"] = version
     return payload

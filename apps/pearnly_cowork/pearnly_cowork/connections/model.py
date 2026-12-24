@@ -15,7 +15,8 @@ CONFIG_KEYS = frozenset((
     "method", "posting_profile", "stock_acccod", "seed_customer_code", "seed_product_code", "generic_product_code",
 ))
 REPORTED_KEYS = frozenset(("reported_accounts", "reported_products", "reported_customers",
-    "reported_suppliers", "reported_departments", "reported_warehouses", "reported_department_usage", "reported_pay_methods",
+    "reported_suppliers", "reported_departments", "reported_warehouses", "reported_department_usage", "reported_payment_types",
+    "reported_receipt_types", "reported_cash_account",
     "reported_stock_acc_groups", "reported_catalog_incomplete", "reported_accounts_incomplete", "catalog_fingerprint", "max_payload_version", "companion_version"))
 # 一份账套主档存进一行的上限：上报、账套资料、目录快照、推送准备同一个数（12-22；原来各写 16MB / 8MB，三张目录各 2 万行就到）。
 # 理由：整行一次写入，要放得进 MariaDB 的 `max_allowed_packet`（生产 64MB）还留一半余量。超过照实报错，不截断。

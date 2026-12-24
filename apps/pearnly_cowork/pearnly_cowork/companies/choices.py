@@ -50,11 +50,13 @@ from pearnly_cowork.access import scope
 from pearnly_cowork.companies import rules
 from pearnly_cowork.push import choices as express_choices
 from pearnly_cowork.push.express import company_choices
-from pearnly_core.express_rules.push import service_vat
+from pearnly_core.express_rules.push import pay_method, service_vat
 from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_core.express_rules.push.choices import KINDS, PAYMENT_VALUES, VAT_VALUES
 from pearnly_core.write_precheck import remembered
 
+PAY_SIDES = {"purchase": "cowork.company.choice.group.purchase", "sales": "cowork.company.choice.group.sales"}
+PAY_WORDS = {"transfer": "Transfer", "promptpay": "PromptPay", "cheque": "Cheque", "card": "Card"}
 EDITABLE = {"payment": PAYMENT_VALUES, "vat": VAT_VALUES, service_vat.KIND: tuple(service_vat.OPTIONS)}
 VALUE_LABELS = {("payment", "cash"): "Cash", ("payment", "credit"): "Credit", ("vat", "claim"): "Claim VAT",
                 ("vat", "expense"): "Expense it", (service_vat.KIND, "accrual"): "Accrual basis",
@@ -104,6 +106,9 @@ def subject_name(kind, subject, label) -> str:
         return str(label)
     if kind == "location" and subject == "*":
         return ""  # 整份账套的默认仓：没有对象，类别名就说清了
+    if kind == pay_method.KIND:  # 「采购 · 转账」：按怎么付的记，没有对方（12-24 D-56）
+        side, method = pay_method.subject_parts(subject)
+        return " · ".join(_(word) for word in (PAY_SIDES.get(side), PAY_WORDS.get(method)) if word) or str(subject or "")
     parts = str(subject or "").split("|")
     if kind == "party" and parts[1:2] == ["walkin"]:
         return choice_rules.WALK_IN_CODE  # 散客记到哪个客户档（按账套，12-23）

@@ -110,6 +110,8 @@ def project(name: str, history: Any, docnum: Any, payload: Any, response: Any) -
             "base": _amount(payload.get("base_amount")), "vat": _amount(payload.get("vat_amount")),
             "total": _amount(payload.get("total_amount")), "lines": lines,
             "stock": any(isinstance(mode, dict) and str(mode.get("mode") or "").startswith("stock") for mode in modes),
+            # 不是付现金的（12-24 D-56）：收付款那一行记这种付款方式的科目，不是现金科目
+            **({"pay_account": str(payload["pay_method"].get("account") or "")} if isinstance(payload.get("pay_method"), dict) else {}),
             "vouchers": _vouchers(payload, meta) if direction == "sales" else []}
 
 
@@ -181,7 +183,7 @@ PAYMENT_FROM = {"manual": "chosen", "remembered": "remembered", "task_default": 
                 "company_rule": "company_rule", "explicit": "document", "doc_type": "document_type",
                 "profile": "supplier_profile", "bank": "bank", "config_default": "default"}
 # 冻结目标 decided_by 里认的类别与来源（`push.express.company_choices`）；认不出的不给
-DECIDED_KINDS = ("party", "item", "account", "payment", "vat", "department", "receipt")
+DECIDED_KINDS = ("party", "item", "account", "payment", "vat", "department", "receipt", "pay_method")
 DECIDED_SOURCES = ("task_default", "remembered", "company_rule", "express_history", "mixed")
 
 # 载荷 account_source（记的科目哪层定的，`mapper` / `sales_mapper` 与推送服务 `_decisions`）→ 给 CC 的说法。

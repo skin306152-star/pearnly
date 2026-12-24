@@ -335,6 +335,10 @@ def finalize_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     if any(isinstance(line, dict) and line.get("role") for line in payload.get("lines") or []):
         floor = max(floor, ROLE_PAYLOAD_VERSION)
     payload["payload_version"] = max(floor, int(payload.get("payload_version") or 0))
+    if payload.get("pay_method"):
+        # 旧版不认、照旧记成付现金：诚实拒收。不带它时该盖几留在里面，交代录时去掉这个键、退回那个数（`express_operator.contracts.for_operator`）
+        payload["pay_method"]["otherwise"] = payload["payload_version"]
+        payload["payload_version"] = max(PAY_METHOD_PAYLOAD_VERSION, payload["payload_version"])
     return sanitize_payload_cp874(payload)
 
 

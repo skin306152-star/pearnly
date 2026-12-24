@@ -52,7 +52,7 @@ def _empty_chart(values) -> bool:
 
 # 有 → 空时要判是没读出来还是真清空的几项（12-20；判据在共用层 `emptied_masters`）。科目表另有空科目表那道（:data:`EMPTY_CHART`）
 HELD_KEYS = ('reported_customers', 'reported_suppliers', 'reported_products', 'reported_departments',
-             'reported_warehouses', 'reported_units', 'reported_stock_acc_groups')
+             'reported_warehouses', 'reported_stock_acc_groups', 'reported_payment_types', 'reported_receipt_types')
 # 这三张从 CC 桌面版 1.12.49 起读不到就报读失败、不交这一份（`companion.catalog_probe.MasterReadFailed`），所以它报的空就是真空，照落；
 # 更早的版本被独占、读到一半出错、文件不在都给 []，空多久都不作数。部门、仓库、单位、存货科目组各版本都可能读坏了给 []，按连续读空的时间认
 FAILURE_REPORTED = ('reported_customers', 'reported_suppliers', 'reported_products')

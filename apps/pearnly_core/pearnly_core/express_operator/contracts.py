@@ -130,6 +130,7 @@ OPERATOR_HEADER_KEYS = ("due_date_be",)
 CREDIT_DOCTYPES = ("RR", "IV")
 # ``pos``（收银日汇总）、行 ``remarks``（按台号码）代录录不了（`express_operator.limits`）：产品开始前已说明并留下，到这里还带着的不派
 _DIRECT_ONLY_HEADER = ("guided", "cash_account", "pos")
+PAY_METHOD_KEY = "pay_method"  # 同 `express_rules.push.pay_method.PAYLOAD_KEY`（测试守着）
 _DIRECT_ONLY_LINE = ("cost_choice", "cost", "remarks")
 _DIRECT_ONLY_PARTY = ("type", "payterm")
 
@@ -184,6 +185,10 @@ def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, targ
     这种单记住的菜单文字，``pay_route`` 是按单据付款文字认的 ``cash`` / ``transfer``；空的不写键（载荷与以前逐字节相同），MR.ERP 不带。"""
     if target not in TARGETS:
         raise ValueError("bad operator target")
+    if isinstance(payload.get(PAY_METHOD_KEY), dict):
+        # 「用哪种付款方式」（载荷 30）是直写用的：代录在 Express 界面里照菜单录，去掉它、版本退回不带它时的数
+        payload = {**payload, "payload_version": int(payload[PAY_METHOD_KEY].get("otherwise") or 1)}
+        payload.pop(PAY_METHOD_KEY)
     info = {"id": str(batch.get("id") or ""), "index": int(batch.get("index") or 0),
             "total": int(batch.get("total") or 0), "start_at": float(batch.get("start_at") or 0)}
     if batch.get("doc"):

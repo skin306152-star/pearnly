@@ -352,7 +352,8 @@ def cash_question(facts, payload) -> Optional[Dict[str, Any]]:
     """现购 / 现销而账套现金科目不能记账（同 CC ``guided.choices_needed`` 最后一段）：``{cash_account, options, auto}``；不用问回 None。
     ``auto``：可记账科目里名称含 เงินสด 的只有一个时就是它（不问、直接用）。"""
     doctype = _text(payload.get("doctype")).upper()
-    if doctype not in CASH_DOCTYPES or "pos" in payload or "refund" in payload or payload.get("cash_account") is not None:
+    if doctype not in CASH_DOCTYPES or "pos" in payload or "refund" in payload or payload.get("cash_account") is not None \
+            or payload.get("pay_method"):  # 不是付现金的有自己的付款方式，用不到现金科目
         return None
     postable, cash = facts.get("postable"), facts.get("cash_account")
     if postable is None or cash is None:
@@ -480,7 +481,7 @@ def apply(payload: Dict[str, Any], decided: Mapping[str, Mapping[str, str]], *, 
     if operator:
         return payload
     cash = _text((decided.get(CASH) or {}).get(CASH_SUBJECT))
-    if cash and _text(payload.get("doctype")).upper() in CASH_DOCTYPES:
+    if cash and _text(payload.get("doctype")).upper() in CASH_DOCTYPES and not payload.get("pay_method"):
         payload["cash_account"] = cash
     if guided:
         payload["guided"] = True

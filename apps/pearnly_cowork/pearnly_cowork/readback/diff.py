@@ -7,7 +7,7 @@
   `push.express.pushed.fit_ref_no`）、未税 / 税额 / 含税（NETVAL / VATAMT / NETAMT，差 0.01 以上）、税务记录（ISVAT 在不在、
   AMT01 / VAT01）、分录（按科目的净额；存货单的库存行按物料科目组记，不比）。
 - 分录按 CC 桌面版实际写进 Express 的科目比（``_written``）：收付款那一行（进项第一条贷方、销项第一条借方）现购 / 现销记
-  账套的现金科目、赊购 / 赊销记对方档上的科目；期末盘存制账套的进项第一条借方是账套默认存货科目时记「购货」科目。这些换法
+  账套的现金科目（带付款方式的记那种方式的科目，12-24）、赊购 / 赊销记对方档上的科目；期末盘存制账套的进项第一条借方是账套默认存货科目时记「购货」科目。这些换法
   CC 桌面版 2026-10-08 起才有，之前照载荷写，两种都认；换成别的科目照报改过。销货的收入照物料科目组记（1.12.18）：
   推送记录里的收入行已按回执 ``meta.revenue`` 换成实际记的（`push.express.pushed`），这里照常比。
 - POS 日汇总票（现销 HS，单号由 CC 桌面版自编、参考号与销项税 REFNUM 是票号区间、借现金）照上面同样比；同一次写入的
@@ -102,7 +102,7 @@ def _written(item: Dict[str, Any], doc: Dict[str, Any],
         options = [account]
         if side == paying and not paid:
             paid = True
-            other = settings.get("cash") if cash else doc.get("party_account")
+            other = (item.get("pay_account") or settings.get("cash")) if cash else doc.get("party_account")
             if other and other != account:
                 options.insert(0, other)
         elif (purchase and side == "D" and not debited and settings.get("periodic") and settings.get("purchases")

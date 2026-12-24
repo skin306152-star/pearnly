@@ -18,10 +18,12 @@ from pearnly_core.express_rules.contracts import money_methods
 from pearnly_core.tax_documents import payment_terms
 
 KIND = "pay_method"
-PAYLOAD_KEY = "pay_method"  # 载荷表头 ``{"prefix": 付款方式前缀}``，只给现购 HP / 现销 HS
+PAYLOAD_KEY = "pay_method"  # 载荷表头 ``{"prefix": 付款方式前缀, "account": 它的科目}``，只给现购 HP / 现销 HS；电脑按前缀取科目、和这里的不同就不写
 CASH_DOCTYPES = ("HP", "HS")
 METHODS = ("transfer", "promptpay", "cheque", "card")
-CONFIG_KEY = "reported_pay_methods"  # 账套上报的 ``{purchase: [ZP 行], sales: [ZR 行], cash_account}``（`report_rules.sanitize_pay_methods`）
+# 账套上报的付款 / 收款方式（`report_rules.pay_types`）；收款方式早就报（收款用），没报付款方式的是旧版桌面版，两边都不问
+CONFIG_KEYS = {"purchase": "reported_payment_types", "sales": "reported_receipt_types"}
+CASH_ACCOUNT = "reported_cash_account"
 
 
 def paid_by(fields: Mapping[str, Any]) -> str:
@@ -32,17 +34,31 @@ def paid_by(fields: Mapping[str, Any]) -> str:
         return value if value in METHODS else ""
     if str(fields.get("posting_payment_manual") or "").strip():
         return ""  # 人在这张票上选了现金或赊账
-    code = payment_terms.settled(fields, fields.get("document_type"))
-    if code == "other":
-        return "card" if payment_terms.is_card(fields.get("payment_method")) else ""
+    code = payment_terms.paid_with(fields)
     return code if code in METHODS else ""
+
+
+def _catalog(types, cash_account="") -> List[Dict[str, Any]]:
+    return money_methods.catalog(list(types or ()), cash_account)["transfers"]
 
 
 def options(types: Iterable[Mapping[str, Any]], cash_account: str = "") -> List[Dict[str, str]]:
     """账套的付款方式 → 选项 ``[{code: 前缀, name, account}]``：只列科目是银行存款的，判法同收款（`contracts.money_methods`）；支票、折扣、
     预扣税、费用、借款这些不列。支票在 Express 里要另填支票号、付款户头与日期，票面上多半没有，和收款一样不直写成支票。"""
-    found = money_methods.listed(money_methods.catalog(list(types or ()), cash_account)["transfers"])
+    found = money_methods.listed(_catalog(types, cash_account))
     return [{"code": row["prefix"], "name": row["label"], "account": row["account"]} for row in found]
+
+
+def prefixes(config: Mapping[str, Any], direction: str) -> set:
+    """这本账套这一边能用的付款方式前缀（核答案、核公司规则用；含没列出来的，见 :func:`decide`）。"""
+    side = "sales" if direction == "sales" else "purchase"
+    return {row["prefix"] for row in _catalog(config.get(CONFIG_KEYS[side]) or (), config.get(CASH_ACCOUNT) or "")}
+
+
+def subject_parts(key: Any) -> tuple:
+    """归类键 → ``(purchase / sales, 怎么付的)``（「记住的选择」清单上写人看得懂的话）；认不出回两个空串。"""
+    parts = str(key or "").split("|")
+    return (parts[-3], parts[-1]) if len(parts) >= 3 and parts[-2] == "paid" else ("", "")
 
 
 def subject(direction: str, method: str, book: str = "") -> str:
@@ -53,30 +69,30 @@ def subject(direction: str, method: str, book: str = "") -> str:
 
 def decide(fields: Mapping[str, Any], direction: str, config: Mapping[str, Any], remembered: Mapping[str, Mapping[str, str]],
            book: str = "") -> Dict[str, Any]:
-    """``{}`` = 不涉及；``{"value", "subject"}`` = 定下的付款方式前缀；``{"question"}`` = 要人选一次。调用方已核过这张单是现购 / 现销。"""
+    """``{}`` = 不涉及；``{"value": {prefix, account}, "subject"}`` = 定下的付款方式；``{"question"}`` = 要人选一次。调用方已核过这张单是现购 / 现销。"""
     method = paid_by(fields)
     side = "sales" if direction == "sales" else "purchase"
-    reported = config.get(CONFIG_KEY)
-    if not method or not isinstance(reported, Mapping):
+    types, cash = config.get(CONFIG_KEYS[side]), config.get(CASH_ACCOUNT) or ""
+    if not method or not isinstance(types, list) or not isinstance(config.get(CONFIG_KEYS["purchase"]), list):
         return {}
-    rows = options(reported.get(side) or (), reported.get("cash_account") or "")
-    if not rows:
+    usable = {row["prefix"]: {"prefix": row["prefix"], "account": row["account"]} for row in _catalog(types, cash)}
+    if not usable:
         return {}
+    rows = options(types, cash)
     key = subject(side, method, book)
     value = str((remembered.get(KIND) or {}).get(key) or "").strip()
-    if value in {row["code"] for row in rows}:
-        return {"value": value, "subject": key}
+    if value in usable:  # 同一个户头的几种只列一种（`money_methods.listed`），选过的那种没列也照用
+        return {"value": usable[value], "subject": key}
     if len(rows) == 1:
-        return {"value": rows[0]["code"], "subject": ""}
+        return {"value": usable[rows[0]["code"]], "subject": ""}
     return {"question": {"kind": KIND, "subject": key, "label": "", "method": method, "current": "", "options": rows}}
 
 
-def apply(payload: Dict[str, Any], prefix: Optional[str]) -> bool:
-    """选定的付款方式写进载荷表头；赊购赊销、收银、退货不写。回写了没有。"""
-    if not prefix or str(payload.get("doctype") or "").upper() not in CASH_DOCTYPES or "pos" in payload or "refund" in payload:
-        return False
-    payload[PAYLOAD_KEY] = {"prefix": str(prefix).strip()}
-    return True
+def apply(payload: Dict[str, Any], chosen: Optional[Mapping[str, str]]) -> None:
+    """选定的付款方式写进载荷表头（版本由 `common.finalize_payload` 盖）；赊购赊销、收银、退货不写。"""
+    if not chosen or str(payload.get("doctype") or "").upper() not in CASH_DOCTYPES or "pos" in payload or "refund" in payload:
+        return
+    payload[PAYLOAD_KEY] = {"prefix": chosen["prefix"], "account": chosen["account"]}
 
 
-__all__ = ["CASH_DOCTYPES", "CONFIG_KEY", "KIND", "METHODS", "PAYLOAD_KEY", "apply", "decide", "options", "paid_by", "subject"]
+__all__ = ["CASH_ACCOUNT", "CASH_DOCTYPES", "CONFIG_KEYS", "KIND", "METHODS", "PAYLOAD_KEY", "apply", "decide", "options", "paid_by", "prefixes", "subject", "subject_parts"]
