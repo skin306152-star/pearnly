@@ -38,7 +38,8 @@ from .guided_keys import (  # noqa: F401  纯函数与常量原样再导出：�
     CASH_DOCTYPES, COST_GIVEN, COST_NONE, CREDIT_DOCTYPES, ERR_ACCOUNT_NOT_POSTABLE, ERR_CASH_ACCOUNT_CHOICE,
     ERR_COST_BASIS_CHOICE, ERR_INVALID_DUE_DATE, ERR_ITEM_GROUP_NOT_FOUND, ERR_PARTY_TYPE_NOT_FOUND, ERR_PAYLOAD_INVALID,
     ERR_UNIT_CHOICE, ERR_UNIT_CODE_NOT_FOUND, HEADER_KEYS, LINE_KEYS, NEGALLOW_VALUES, PARTY_KEYS, PAYTERM_MAX, STOCK_IN,
-    STOCK_OUT, active, guided, header, items, operator_allowed, operator_due_problem, party, shape_problem, uses,
+    STOCK_OUT, active, guided, header, items, operator_allowed, operator_due_problem, party, pay_method_problem, pays_by_method,
+    shape_problem, uses,
 )
 
 ITEM_GROUP_TABTYP = "22"  # ISTAB 里物料分类（STMAS.STKGRP）那一段：本机 SINCTEST 6 / 6 个在用的分类都在这一段
@@ -270,18 +271,18 @@ def choices_needed(account_dir, payload: Dict[str, Any], mode: str) -> Optional[
              if row and (row["stkcod"] or not _made_before(account_dir, made, index, item, per_item_vat))]
     if lines:
         return unit_refusal(account_dir, lines)
-    if not strict:
-        return None
-    if mode == STOCK_OUT:
+    if strict and mode == STOCK_OUT:
         lines = [row for row in (_cost_line(account_dir, index, item) for index, item in _stock_lines(payload, mode)) if row]
         if lines:
             return Refusal(ERR_COST_BASIS_CHOICE,
                            "no cost basis for line " + ", ".join(str(row["line"]) for row in lines),
                            _choice(ERR_COST_BASIS_CHOICE, lines))
     doctype = str(payload.get("doctype") or "").strip().upper()
-    if doctype in CASH_DOCTYPES and "pos" not in payload and "refund" not in payload and payload.get("cash_account") is None:
-        cash = account_rules.default_account(account_dir, CASH_SLOT)
-        if not (cash and account_rules.postable_account(account_dir, cash)):
+    # 现金科目不能记账：原来保留载荷里的应付 / 应收科目照写（现购记进应付、现销记进应收），12-24 起所有入口都停（D-56）
+    if doctype in CASH_DOCTYPES and "refund" not in payload and not header(payload, "cash_account") and not pays_by_method(payload):
+        cash = (account_rules._first(account_dir, "ISINFO") or {}).get(CASH_SLOT)  # 读坏了照抛，不当成没设；真账套必有这一栏，没有的是合成表
+        cash = None if cash is None else str(cash).strip()
+        if cash is not None and not (cash and account_rules.postable_account(account_dir, cash)):
             return Refusal(ERR_CASH_ACCOUNT_CHOICE, f"the cash account of this account set {cash!r} is not postable",
                            _choice(ERR_CASH_ACCOUNT_CHOICE, [], cash_account=cash))
     return None
