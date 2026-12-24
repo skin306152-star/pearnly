@@ -42,8 +42,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import reuse, new_item_negallow, posting_profile, service_vat
-from pearnly_core.express_rules.push.payment import payment_verdict, payment_written, receipt_is_paid, sale_payment_unclear
+from pearnly_core.express_rules.push import pay_method, reuse, new_item_negallow, posting_profile, service_vat
+from pearnly_core.express_rules.push.payment import payment_is_paid, payment_verdict, payment_written, receipt_is_paid, sale_payment_unclear
 from pearnly_core.tax_documents import payment_terms, rules as tax_rules
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines, without_blank_lines  # 原件自带的全空行不算一行（12-14）
 
@@ -56,7 +56,7 @@ MAX_REJECTED = 500
 # 存货对照的一个值：这一行不建存货、写成费用 / 服务行（不动库存；11-06 按行选）
 EXPENSE = "__expense__"
 KINDS = ("party", "item", "account", "payment", "vat", "department", "receipt", "service_vat",  # 第 8 项 = service_vat.KIND
-         "location")
+         "location", "pay_method")  # 末项 = pay_method.KIND（12-24 D-56：不是付现金的现购 / 现销用账套里的哪种付款方式）
 # A7 明细对不上：只管这一张（键带票号）的答案，同样记在记忆里、所有口径照用，但不是给人看的长期选择（不在 KINDS 里）
 DETAIL = "detail"
 LOCATION = "location"
@@ -829,6 +829,16 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             needed.append(_payment_question(party_key, name))
         # 销项服务品税口径：记过的照用；历史定不了的不分入口都问（12-18 主会话，同 12-04 进项）
         _sales_service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book)
+
+    # ── 不是付现金的现购 / 现销：用账套里的哪种付款方式（12-24 D-56，`pay_method`）；收银日汇总、退货单另有收款科目那道题 ──
+    if not receipts and not refund and payment_is_paid(fields):
+        method = pay_method.decide(fields, direction, config, remembered, book)
+        if method.get("value"):
+            applied[pay_method.KIND] = method["value"]
+            if method["subject"]:
+                used(pay_method.KIND, method["subject"])
+        elif method.get("question"):
+            needed.append(method["question"])
 
     # ── 存货对照：库存行落哪个存货；没声明过账类型的行顺带定它动不动库存（11-06 按行选）──
     catalog = _rows(config.get("reported_products"))
@@ -1912,6 +1922,8 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
     elif value and payload.get("direction") == "sales":
         # 销项服务品税口径（引导卡答的 / 记过的，主会话 11-12）：同名键；``2`` 由 `common.finalize_payload` 盖 21（旧版写死 1）
         payload[service_vat.PAYLOAD_KEY] = value
+    if pay_method.apply(payload, applied.get(pay_method.KIND)):
+        version = max(version, common.PAY_METHOD_PAYLOAD_VERSION)  # 旧版 CC 桌面版不认这个键、照旧记成付现金：盖版本号让它诚实拒收
     if version > int(payload.get("payload_version") or 1):
         payload["payload_version"] = version
     return payload

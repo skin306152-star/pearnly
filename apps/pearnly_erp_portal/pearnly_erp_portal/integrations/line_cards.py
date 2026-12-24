@@ -325,7 +325,7 @@ NEEDED_KINDS = {"party": {"sales": "Customer", "purchase": "Supplier"}, "item": 
                 "account_set": "Account Set", "stock_group": "express.kind.stockGroup", "receipt": "express.kind.receipt",
                 "vat_registered": "express.kind.vatRegistered", "refund": "express.kind.refundAccount",
                 "exempt_mode": "express.kind.exemptMode", "service_vat": {"sales": "guide.q.service_vat", "purchase": "express.kind.serviceVat"},
-                "unit": "Unit", "location": "Warehouse"}  # 收单记录自己的仓库那一项（`express.operator.intake_items`）
+                "pay_method": "Payment Method", "location": "Warehouse"}  # 收单记录自己的仓库那一项（`express.operator.intake_items`）
 
 
 def needed_text(doc, needed) -> str:

@@ -2449,6 +2449,7 @@ cowork.choice.item,品目
 cowork.choice.location,倉庫
 cowork.choice.new,伝票どおり新規作成
 cowork.choice.party,Express の取引先
+cowork.choice.pay_method,支払方法
 cowork.choice.payment,支払方法
 cowork.choice.receipt,入金勘定
 cowork.choice.service_vat,サービスの仮払付加価値税

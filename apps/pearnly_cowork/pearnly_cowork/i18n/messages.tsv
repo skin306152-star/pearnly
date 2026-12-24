@@ -1558,6 +1558,7 @@ Department	部门	แผนก	部門	cowork.choice.department
 Warehouse	仓库	คลังสินค้า	倉庫	cowork.choice.location
 Unit	单位	หน่วยนับ	単位	cowork.choice.unit
 Receiving account	收款科目	บัญชีรับเงิน	入金勘定	cowork.choice.receipt
+Payment method	付款方式	วิธีชำระเงิน	支払方法	cowork.choice.pay_method
 New, as on the invoice	新建（按票面）	สร้างใหม่ตามเอกสาร	伝票どおり新規作成	cowork.choice.new
 Expense	记费用	บันทึกเป็นค่าใช้จ่าย	経費に計上	cowork.choice.expenseLine
 New items:	新物料：	สินค้าใหม่:	新しい品目：	cowork.line.items.new

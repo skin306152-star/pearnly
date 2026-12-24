@@ -2449,6 +2449,7 @@ cowork.choice.item,Item
 cowork.choice.location,Warehouse
 cowork.choice.new,"New, as on the invoice"
 cowork.choice.party,Express record
+cowork.choice.pay_method,Payment method
 cowork.choice.payment,Payment
 cowork.choice.receipt,Receiving account
 cowork.choice.service_vat,Service input VAT

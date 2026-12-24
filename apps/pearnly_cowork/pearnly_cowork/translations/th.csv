@@ -2449,6 +2449,7 @@ cowork.choice.item,สินค้าคงเหลือ
 cowork.choice.location,คลังสินค้า
 cowork.choice.new,สร้างใหม่ตามเอกสาร
 cowork.choice.party,ข้อมูลคู่ค้าใน Express
+cowork.choice.pay_method,วิธีชำระเงิน
 cowork.choice.payment,วิธีชำระเงิน
 cowork.choice.receipt,บัญชีรับเงิน
 cowork.choice.service_vat,ภาษีซื้อของสินค้าบริการ

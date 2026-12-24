@@ -2449,6 +2449,7 @@ cowork.choice.item,物料
 cowork.choice.location,仓库
 cowork.choice.new,新建（按票面）
 cowork.choice.party,Express 对应档案
+cowork.choice.pay_method,付款方式
 cowork.choice.payment,付款方式
 cowork.choice.receipt,收款科目
 cowork.choice.service_vat,服务品进项税

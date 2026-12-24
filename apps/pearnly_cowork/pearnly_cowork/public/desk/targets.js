@@ -415,7 +415,7 @@
 				label: [row.code, row.name, row.branch && row.branch !== "00000" ? row.branch : ""].filter(Boolean).join(" · ")})),
 				{value: NEW_CHOICE, label: __("cowork.choice.new")}]};
 		}
-		if (item.kind === "department" || item.kind === "location") {
+		if (item.kind === "department" || item.kind === "location" || item.kind === "pay_method") {
 			return {...base, fieldtype: "Select", options: (item.options || []).map(row => ({value: row.code,
 				label: [row.code, row.name].filter(Boolean).join(" · ")}))};
 		}

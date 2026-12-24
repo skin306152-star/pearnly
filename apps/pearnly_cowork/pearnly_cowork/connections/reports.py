@@ -15,7 +15,7 @@ from pearnly_core.cc_desktop.wire.report_rules import (  # 上报内容的净化
     SUPPLIER_KEYS as _SUPPLIER_KEYS, UNIT_KEYS as _UNIT_KEYS, WAREHOUSE_KEYS as _WAREHOUSE_KEYS,
     account_sets as _account_sets, options as _options, sanitize_accounts as _sanitize_accounts,
     accounts_incomplete, catalog_incomplete, sanitize_catalog as _sanitize_catalog, sanitize_department_usage as _sanitize_department_usage,
-    sanitize_fingerprint as _sanitize_fingerprint,
+    sanitize_fingerprint as _sanitize_fingerprint, sanitize_pay_methods as _sanitize_pay_methods,
     sanitize_stock_acc_groups as _sanitize_stock_acc_groups)
 from pearnly_core.cc_desktop.wire import route_contracts
 from pearnly_cowork.connections import desktop_update
@@ -283,7 +283,7 @@ MAPPING_KEYS = frozenset(_MAPPING_KEYS)
 CACHE_KEYS = frozenset((
     "reported_account_sets", "account_sets_seen_at", "reported_accounts", "accounts_seen_at",
     "reported_products", "reported_customers", "reported_suppliers", "reported_departments",
-    "reported_warehouses", "reported_units", "reported_department_usage", "reported_catalog_incomplete", "reported_accounts_incomplete",
+    "reported_warehouses", "reported_department_usage", "reported_pay_methods", "reported_catalog_incomplete", "reported_accounts_incomplete",
     "catalog_seen_at", "catalog_fingerprint",
     "reported_stock_acc_groups", "stock_acc_groups_seen_at", "max_payload_version",
     "companion_version", "agent_device_name", "agent_last_seen_at", "reindex_runner", "operator_targets",
@@ -366,6 +366,9 @@ def plan_report(body: Mapping, previous: Mapping, observed_at: datetime) -> Repo
         if catalog.get("department_usage") is not None:
             # 部门用法（1.12.28 起）：旧版不报，不写空的冒充「这份账套从不填部门」（按批预选部门据此预填，`connections.batch_fields`）
             patch["reported_department_usage"] = _sanitize_department_usage(catalog["department_usage"])
+        pay_methods = _sanitize_pay_methods(catalog.get("pay_methods"))
+        if pay_methods is not None:
+            patch["reported_pay_methods"] = pay_methods  # 账套自己的付款 / 收款方式（12-24 D-56）：旧版不报，不写空的
         fingerprint = _sanitize_fingerprint(catalog.get("fingerprint"))
         if fingerprint:
             patch["catalog_fingerprint"] = fingerprint

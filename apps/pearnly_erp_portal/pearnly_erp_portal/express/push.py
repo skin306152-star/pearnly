@@ -501,7 +501,7 @@ def form_document(doctype, payload, company) -> dict:
                               has_vat=str(payload.get("has_vat", 1)) not in ("0", "False", "false", ""), due=due_of(doctype, payload),
                               total=totals.get("grand_total"), vat=totals.get("vat_amount"), lines=out,
                               currency=currency, ticket=str(payload.get("intake") or ""),
-                              unnumbered=doctype == PURCHASE and not str(payload.get("doc_no") or "").strip(),
+                              paid_by=contracts.PAID_BY.get(str(payload.get("payment_method") or ""), ""),
                               # 抵不抵：LINE / CC 的收单在提交前的题里问；网页用 Tax Invoice 勾选（`recognition.fit_slip`），不再问一遍
                               slip=payload.get("slip_vat") if doctype == PURCHASE and payload.get("source") in ("line", "cc")
                               else None)}
@@ -567,6 +567,7 @@ def _document(doctype, name) -> dict:
                               doc_date=str(doc.doc_date), number=number,
                               company=company, party=_party(doctype, doc), paid=paid, has_vat=bool(doc.has_vat),
                               total=doc.grand_total, vat=doc.vat_amount, lines=lines, currency=currency, due=due_of(doctype, doc),
+                              paid_by=contracts.PAID_BY.get(paid_method(doctype, name), ""),
                               # 只管这一张的答案按这张单记（我方单号，每张不同），不按供应商的发票号（12-22）
                               ticket=doc.system_no or doc.name,
                               unnumbered=doctype == PURCHASE and not str(doc.doc_no or "").strip(),
@@ -989,12 +990,10 @@ def _send(doctype, name, operator, poll=False):
     return {"status": "sent", **({"computer": pinned} if pinned else {})}
 
 
-def operator_pay_route(doctype, name) -> str:
-    """代录载荷 ``operator.pay_route``：已付清 / 已收清的采购、销售单认现金 / 转账，定不下来回空
-    （`pearnly_core.express_operator.menu_choice.pay_route`）。采购的付款明细（不算冲销行）方式全一致就按明细；明细不一致或没有明细，
-    按单头「付款方式」（``payment_method``）。没付清的单不给（赊购 / 赊销；采购的付款方式默认是现金，不算数）。"""
-    from pearnly_core.express_operator.menu_choice import pay_route
-
+def paid_method(doctype, name) -> str:
+    """已付清 / 已收清的采购、销售单上的付款方式（单据选项里的码：cash / transfer / promptpay / bank / cheque / other），定不下来、没付清回空。
+    采购的付款明细（不算冲销行）方式全一致就按明细；明细不一致或没有明细，按单头「付款方式」（``payment_method``）。没付清的单不给
+    （赊购 / 赊销；采购的付款方式默认是现金，不算数）。"""
     if doctype == PURCHASE:
         row = frappe.db.get_value(doctype, name, ["is_paid", "payment_status", "payment_method"], as_dict=True) or {}
         paid = bool(row.get("is_paid")) or row.get("payment_status") == "paid"
@@ -1010,7 +1009,15 @@ def operator_pay_route(doctype, name) -> str:
         methods = {str(item.get("method") or "") for item in frappe.get_all(  # bounded: 一张单的付款明细
             PURCHASE_PAYMENT, filters={"parent": name, "parenttype": doctype}, fields=["method", "is_reversal"],
             limit_page_length=PAYMENT_ROWS_MAX) if not item.get("is_reversal") and item.get("method")}
-    return pay_route(methods.pop() if len(methods) == 1 else row.get("payment_method"))
+    return methods.pop() if len(methods) == 1 else str(row.get("payment_method") or "")
+
+
+def operator_pay_route(doctype, name) -> str:
+    """代录载荷 ``operator.pay_route``：单上的付款方式（:func:`paid_method`）认现金 / 转账，定不下来回空
+    （`pearnly_core.express_operator.menu_choice.pay_route`）。"""
+    from pearnly_core.express_operator.menu_choice import pay_route
+
+    return pay_route(paid_method(doctype, name))
 
 
 PURCHASE_PAYMENT = "ERP Purchase Payment"
