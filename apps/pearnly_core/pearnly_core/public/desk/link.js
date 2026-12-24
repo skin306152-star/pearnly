@@ -144,7 +144,7 @@
 		}
 		if (!name || !doctype || READABLE_IDS.includes(doctype) || !(frappe.boot.link_title_doctypes || []).includes(doctype)) return name;
 		// 名称取不到（没权限、网断）就照旧写记录号，不让整个下拉跟着出错
-		return frappe.utils.get_link_title(doctype, name) || (await frappe.utils.fetch_link_title(doctype, name).catch(() => "")) || name;
+		return frappe.utils.get_link_title(doctype, name) || (await frappe.utils.fetch_link_title(doctype, name).catch(error => { globalThis.pearnlyCaught?.(error, "link-title"); return ""; })) || name;
 	};
 	// 筛选条件里关联档的记录号 → 名称（条件本身不动，只给「筛选条件」那行显示用）
 	p.titled_filters = async (doctype, filters) => {
