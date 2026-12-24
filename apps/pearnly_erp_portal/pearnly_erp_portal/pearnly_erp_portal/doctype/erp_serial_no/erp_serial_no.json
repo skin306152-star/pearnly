@@ -151,7 +151,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 12:00:00.000000",
+ "modified": "2026-12-24 22:00:00.000000",
  "module": "Pearnly ERP Portal",
  "name": "ERP Serial No",
  "owner": "Administrator",
@@ -176,6 +176,6 @@
  "autoname": "format:SRL-{YYYY}-{#####}",
  "naming_rule": "Expression",
  "title_field": "serial_no",
- "show_title_field_in_link": 0,
+ "show_title_field_in_link": 1,
  "search_fields": "serial_no,secondary_no,serial_tail,color"
 }

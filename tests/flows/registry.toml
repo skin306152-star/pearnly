@@ -1484,6 +1484,7 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/doctype/erp_warehouse/erp_warehouse.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/locks.py",
   "apps/pearnly_core/pearnly_core/public/desk/link.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/doctype/erp_serial_no/erp_serial_no.json",
 ]
 
 [[flow]]
