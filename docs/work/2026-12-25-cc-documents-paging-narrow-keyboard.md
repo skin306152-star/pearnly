@@ -36,6 +36,8 @@
 - 单测 `tests/test_cc_mobile_overlays.py`：视口跟踪补「可见区 60 标极矮、回到 475 取消」，31 条过。
 - 共用件影响清单（`check-impact.py`）命中 `cc-composer` 两个入口：对话页 `cc.chat` 实测过；代录页离线 `tests/test_cc_operator.py` 过，实机走 `cc.operator.stopping` / `cowork.operator.stopping` / `cc.operator.replay` 过。
 - 覆盖前端改动的 10 条流程（键盘、对话、代录、附件、ERP 与 Cowork 引导输入框）电脑与手机 23/23 过。
+- 代码审查（medium）提了一条：极矮档里已附的文件看不见。**有意保留**：可见区约 60，只够一行输入框，附件那一行怎么排都在可见区外；
+  按既有「输入框优先」，键盘收起附件就回来，发出时照带。要改得另设计（比如输入行里放附件数），不在这次范围，交主会话定。
 - 真机：留给白天真机线（三星把显示密度调到 540，三种各点一次输入框）。
 
 ## 验证（D-108）
