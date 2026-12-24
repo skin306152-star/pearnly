@@ -1137,11 +1137,11 @@ def payment_subject(direction, result) -> str:
     printed = printed_payment(direction, result)
     suffix = f"|face:{printed}" if printed else ""
     if not tax and not name:
-        from pearnly_core.tax_documents.rules import paid_hint
+        from pearnly_core.express_rules.push.field_rules import doc_type_payment_hint
 
         # 没读到对方：只管这一张、不记（:func:`apply_intake_answers`），不然下一张同样没读到的会按这张的答案带出付款（12-24）。
         # 只有销售收据、简易税票例外：没有客户就是散客，散客共用一个记忆
-        if direction == "purchase" or paid_hint(result.get("document_type")) is not True:
+        if direction == "purchase" or doc_type_payment_hint(result.get("document_type")) is not True:
             name = UNREAD_CUSTOMER
     return f"{INTAKE_PAY}{direction}|{tax or 'name:' + name}"[:140 - len(suffix)] + suffix
 
