@@ -84,6 +84,7 @@ def lookup_customer_code(client_id: int, mappings: Dict[str, Any]) -> str:
 # 与 Express 侧约定一致(express_push.sales_mapper.CASH_CUSTOMER_NAME)· MR.ERP 侧该客户档由
 # provision_customers 幂等自建。CUSCOD=CUSNAM="เงินสด"。
 MRERP_CASH_CUSTOMER = "เงินสด"
+PARTY_PICKED = "_mrerp_party_code"  # 同 `push.known_parties.PICKED`（那边引用规则层，这里保持不依赖它；测试守着两处相同）
 
 
 def invoice_buyer_code(history: Dict[str, Any]) -> str:
@@ -104,6 +105,8 @@ def resolve_customer_code(history: Dict[str, Any], mappings: Dict[str, Any]) -> 
     有意差异（用户 2026-09-26「按票面买方」）：旧版无 client_id 一律归现金客户；新平台录入不关联客户，
     照旧会让所有赊销挂在现金客户下，所以没关联时取票面买方税号。
     """
+    if history.get(PARTY_PICKED):  # MR.ERP 里已有的那个档（`push.known_parties`，D-104）
+        return str(history[PARTY_PICKED])
     cid = history.get("client_id") or 0
     if cid:
         return lookup_customer_code(cid, mappings)

@@ -36,6 +36,7 @@ from pearnly_core.mrerp.push.xlsx.fmt import (
 )
 from pearnly_core.mrerp.push.xlsx.lookups import (
     MRERP_CASH_CUSTOMER,
+    PARTY_PICKED,
     _build_product_lookup,
     _resolve_product_code,
 )
@@ -95,6 +96,8 @@ def _template_path() -> str:
 
 def _supplier_code(history: Dict[str, Any], mappings: Dict[str, Any]) -> str:
     """供应商码:mappings['suppliers'] 命中(按 client_id / 卖方税号)优先,无则回退卖方税号。"""
+    if history.get(PARTY_PICKED):  # MR.ERP 里已有的那个档（`push.known_parties`，D-104）
+        return str(history[PARTY_PICKED])
     fields = history.get("fields") if isinstance(history.get("fields"), dict) else {}
     seller_tax = clean_tax_id(fields.get("seller_tax") or fields.get("seller_tax_id"))
     cid = str(history.get("client_id") or "")

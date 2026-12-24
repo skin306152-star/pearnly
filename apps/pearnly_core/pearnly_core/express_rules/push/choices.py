@@ -1433,6 +1433,39 @@ def refused_party_question(fields, direction, config, applied, needed) -> Option
             "options": options + [{"code": NEW}], "current": "", **({} if same else {"similar": True})}
 
 
+def party_in_book(fields, direction, rows, remembered_party) -> tuple:
+    """这张票的对方在这本账套里是哪个档 → ``(编码 | NEW, None)`` 或 ``("", 要人答的那一题)``。给没有桌面端把关的账本用（MR.ERP 导入，D-104）：
+    判法就是 :func:`_decide_party`；它留给桌面端去认的（同税号同分店唯一、完全同名），这里按 :func:`_existing_party` 认。没有同税号档、
+    完全同名的不止一个：问。``rows``：账套里的对方档 ``[{code, name, tax_id, branch}]``，要先读到才能调；``remembered_party``：``{归类键: 值}``。"""
+    direction = "sales" if direction == "sales" else "purchase"
+    remembered_party = dict(remembered_party or {})
+    applied: Dict[str, Any] = {}
+    needed: List[Dict[str, Any]] = []
+    _decide_party(fields, direction, {"reported_customers" if direction == "sales" else "reported_suppliers": rows}, {"party": remembered_party},
+                  lambda _kind, subject: str(remembered_party.get(subject) or "").strip(), lambda *_used: None, applied, needed)
+    if needed:
+        return "", needed[0]
+    if applied.get("party"):
+        return str(applied["party"]), None
+    name, tax, branch = _party(fields, direction)
+    core = _norm_space(_strip_prename(name))
+    same_tax = [row for row in _rows(rows) if digits(tax) and digits(row.get("tax_id")) == digits(tax)]
+    named = [row for row in _rows(rows) if core and _norm_space(row.get("name")) == core]
+    if not same_tax and len(named) > 1:
+        return "", {"kind": "party", "subject": party_subject(direction, tax, branch, name), "label": name, "similar": True,
+                    "options": _party_options(named) + [{"code": NEW}], "current": ""}
+    return _existing_party(rows, tax, branch, name) or NEW, None
+
+
+def party_answers(remembered_party, fields, direction) -> Dict[str, str]:
+    """记过的对方档里与这张票有关的几项（这张票自己的、这一家的），交给导入那一步再判时用（:func:`party_in_book`）。"""
+    name, tax, _branch = _party(fields, direction)
+    own = party_document_subject(fields, direction)
+    prefix = f"{direction}|{digits(tax)}|" if len(digits(tax)) == 13 else f"{direction}|name:{norm_name(name)}|"
+    return {str(key): str(value) for key, value in (remembered_party or {}).items()
+            if value and (str(key) == own or (str(key).startswith(prefix) and not is_document_subject(key)))}
+
+
 def written_new_party(remembered_party, payload, party_code) -> list:
     """CC 桌面版按「新建」写成了一张（载荷对方块带 ``confirmed_new``、回执带回实际用的码 ``party_code``）：这本账套记忆里同一对方
     记成「新建」的那几项 → ``[(归类键, 码)]``，调用方改记成这个码（两产品收写成回执时同调这里，12-04）。不改的话主档读回之前，

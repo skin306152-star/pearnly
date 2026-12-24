@@ -321,7 +321,7 @@ def read_session(session, today: Optional[date] = None) -> tuple:
     if negative:
         facts["settings"]["stock_negative"] = negative
     stats = {"requests": reader.requests, "bytes": reader.bytes, "seconds": round(time.monotonic() - started, 2),
-             "listed": listed, "digest": digest(reader.listed), "counts": {key: len(value) for key, value in facts.items() if isinstance(value, list)}}
+             "listed": listed, "rows": reader.listed, "digest": digest(reader.listed), "counts": {key: len(value) for key, value in facts.items() if isinstance(value, list)}}
     return facts, stats
 
 
@@ -361,6 +361,7 @@ def read(lease, account_set_key, *, manual, login=True) -> tuple:
     # 账号锁与会话入口只在真读时载入（解析部分在离线测试里不需要框架）
     from pearnly_core.session_lock import SessionLockUnavailable
     from pearnly_core.mrerp import account as mrerp_account
+    from pearnly_core.mrerp.push import known_parties  # 它按需用本模块的导出，载入时互不依赖
 
     comidyear, _, seldb = str(account_set_key or "").partition(":")
     if not lease.get("username") or not lease.get("password"):
@@ -370,7 +371,8 @@ def read(lease, account_set_key, *, manual, login=True) -> tuple:
                                lock_wait=LOCK_WAIT_SECONDS, login=login) as session:
             session.select(comidyear, seldb)
             facts, stats = read_session(session)
-            return facts, None, stats
+        known_parties.remember_read(lease["system_url"], lease["username"], lease["password"], account_set_key, stats.pop("rows", {}), facts)
+        return facts, None, stats
     except SessionLockUnavailable:
         return None, "ERR_TECHNICAL", {}
     except (SessionError, ExportError) as exc:

@@ -175,6 +175,8 @@ ITEMS = "items"  # 这份账套已有哪些物料的记号串（`new_units.item_
 ITEM_UNITS, ITEM_UNITS_MAX = "item_units", 500
 # 导入停在「通用费用物料用哪个单位」时记下的标记：单位默认值只有它用得上，停过才问（`view`）；货品单不为它多问一题（12-23）
 EXPENSE_UNIT = "expense_unit"
+# 导入那一步停下、要人选的对方档候选（`push.known_parties.asked_rows`）：``{"suppliers" / "customers": [{code, name, tax_id, branch}]}``
+PARTIES, PARTIES_MAX = "parties", 200
 
 
 _REF_INPUT = re.compile(r"<input\b[^>]*\bname=[\"']txtacfile\[(\d+)\][\"'][^>]*>", re.IGNORECASE)
@@ -434,6 +436,13 @@ def observe(raw: Any, account: str, fields: Optional[Dict[str, List[Dict[str, st
             # 物料的单位按件并：这次读到的盖掉旧的、排到最后，只留最近的一批（只用来在开始前先问，写入时照现读的）
             kept = {**{k: v for k, v in (entry["fields"].get(ITEM_UNITS) or {}).items() if k not in fields[ITEM_UNITS]}, **fields[ITEM_UNITS]}
             entry["fields"][ITEM_UNITS] = dict(list(kept.items())[-ITEM_UNITS_MAX:])
+        if isinstance((fields or {}).get(PARTIES), dict):
+            # 对方档候选按边、按编码并：这次的盖掉旧的、排到最后，只留最近的一批（只用来在开始前先问，写入时照现读的）
+            stored = {**(entry["fields"].get(PARTIES) or {})}
+            for side, rows in fields[PARTIES].items():
+                codes = {row["code"] for row in rows}
+                stored[side] = [*(row for row in stored.get(side) or () if row.get("code") not in codes), *rows][-PARTIES_MAX:]
+            entry["fields"][PARTIES] = stored
         if isinstance((fields or {}).get("suggested"), dict):
             # 按字段并：这次没抽样的那类档案的结论留着；抽过、没有多数的（空串）去掉
             merged = {**(entry["fields"].get("suggested") or {}), **fields["suggested"]}
@@ -481,7 +490,7 @@ def view(raw: Any, observed: Any, account: str) -> Dict[str, Any]:
             "error_at": entry.get("error_at"), "fields": fields}
 
 
-__all__ = ["EXPENSE_UNIT", "ITEMS", "ITEM_UNITS", "ITEM_UNITS_MAX", "ACCOUNT_FIELDS", "CHANGED", "CHOICE_REQUIRED", "DEPOSIT_ACCOUNT_NAME", "DISCOUNT_ACCOUNT_NAME",
+__all__ = ["EXPENSE_UNIT", "ITEMS", "ITEM_UNITS", "ITEM_UNITS_MAX", "PARTIES", "PARTIES_MAX", "ACCOUNT_FIELDS", "CHANGED", "CHOICE_REQUIRED", "DEPOSIT_ACCOUNT_NAME", "DISCOUNT_ACCOUNT_NAME",
            "DOCUMENT_DIRECTIONS", "FIELDS", "FIELDS_FOR_DIRECTION", "REFERENCE",
            "SAMPLE_COLUMNS", "SUGGESTED", "WEB_DEFAULT", "head_branch_id", "parse_company_tax", "parse_head_branch", "parse_stock_negative",
            "rule_default", "sampled", "suggest",

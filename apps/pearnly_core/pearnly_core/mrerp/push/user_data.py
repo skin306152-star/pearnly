@@ -35,6 +35,10 @@ USER_DATA_ERROR_CODES = {
     "ERR_MRERP_DEFAULT_CHANGED",
     "ERR_MRERP_MASTER_UNREADABLE",
     "ERR_MRERP_LINE_QTY_UNIT",  # 数量换成 MR.ERP 的单位后两位小数放不下（`mrerp.item_units`，12-24）
+    "SUPPLIER_BRANCH_AMBIGUOUS",  # MR.ERP 里已有的对方档要人选（`push.known_parties`，D-104）
+    "SUPPLIER_DUP_SUSPECTED",
+    "CUSTOMER_BRANCH_AMBIGUOUS",
+    "CUSTOMER_DUP_SUSPECTED",
     "UNIT_CHOICE",  # 新物料的单位要人选（`mrerp.new_units.STOP`，12-23）
 }
 
