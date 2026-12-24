@@ -87,12 +87,29 @@ class Payload(unittest.TestCase):
     def test_a_cash_document_without_an_answer_is_unchanged(self):
         self.assertEqual(choices.apply_to_payload({"doctype": "HP", "items": []}, {}), {"doctype": "HP", "items": []})
 
-    def test_operator_entry_does_not_carry_it(self):
-        payload = common.finalize_payload(choices.apply_to_payload({"doctype": "HP", "items": []}, {P.KIND: TN}))
-        sent = operator_contracts.for_operator(payload, {"id": "B", "index": 1, "total": 1})
-        self.assertEqual((P.PAYLOAD_KEY, sent["payload_version"]), (operator_contracts.PAY_METHOD_KEY, operator_contracts.OPERATOR_PAYLOAD_VERSION))
-        self.assertNotIn(P.PAYLOAD_KEY, sent)
-        self.assertIn(P.PAYLOAD_KEY, payload)
+    def test_operator_entry_carries_the_same_answer(self):
+        """12-24 主会话定：代录也在付款页选方式。旧版 CC 桌面版不会选，所以盖 30。"""
+        batch = {"id": "B", "index": 1, "total": 1}
+        for kind in ("HP", "HS"):
+            payload = common.finalize_payload(choices.apply_to_payload({"doctype": kind, "items": []}, {P.KIND: TN}))
+            sent = operator_contracts.for_operator(payload, batch)
+            self.assertEqual((sent[P.PAYLOAD_KEY], sent["payload_version"]), (TN, common.PAY_METHOD_PAYLOAD_VERSION))
+            self.assertIn("otherwise", payload[P.PAYLOAD_KEY])  # 直写那份不动
+        self.assertEqual((P.PAYLOAD_KEY, common.PAY_METHOD_PAYLOAD_VERSION, P.CASH_DOCTYPES),
+                         (operator_contracts.PAY_METHOD_KEY, operator_contracts.PAY_METHOD_PAYLOAD_VERSION, operator_contracts.CASH_DOCTYPES))
+
+    def test_operator_entry_of_other_documents_is_unchanged(self):
+        batch = {"id": "B", "index": 1, "total": 1}
+        paid = common.finalize_payload(choices.apply_to_payload({"doctype": "HP", "items": []}, {P.KIND: TN}))
+        cash = {"doctype": "HP", "items": []}
+        self.assertEqual(operator_contracts.for_operator(cash, batch)["payload_version"], operator_contracts.OPERATOR_PAYLOAD_VERSION)
+        self.assertNotIn(P.PAYLOAD_KEY, operator_contracts.for_operator(cash, batch))
+        web = operator_contracts.for_operator(paid, batch, target="mrerp")  # MR.ERP 没有这一步：不带、不盖 30
+        self.assertNotIn(P.PAYLOAD_KEY, web)
+        self.assertEqual(web["payload_version"], operator_contracts.MRERP_OPERATOR_PAYLOAD_VERSION)
+        for broken in ({**paid, "doctype": "RR"}, {**paid, P.PAYLOAD_KEY: {"prefix": "TN"}}, {**paid, P.PAYLOAD_KEY: ["TN"]}):
+            with self.assertRaises(ValueError):
+                operator_contracts.for_operator(broken, batch)
 
     def test_the_read_back_expects_the_account_of_that_method(self):
         from pearnly_cowork.readback import diff
