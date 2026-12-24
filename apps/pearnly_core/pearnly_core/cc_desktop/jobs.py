@@ -24,8 +24,9 @@ import frappe
 from frappe import _
 
 from pearnly_core.cc_desktop import books, contracts, devices, documents, products, writer_rule
-from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts, report_rules, route_contracts
-from pearnly_core.express_rules.push import new_item_negallow, wire_location
+from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts, report_rules, route_contracts, unknown_rules
+from pearnly_core.express_operator import contracts as operator_contracts
+from pearnly_core.express_rules.push import common, new_item_negallow, wire_location
 
 JOB = documents.JOB
 OPEN = ("queued", "leased")
@@ -552,7 +553,8 @@ def _redeliver(context, moment):
 def _job(doc, spelling, job, peer):
     payload = wire_location.localize(json.loads(doc.payload or "{}"), path=spelling.path, root=spelling.root,
                                      row=spelling.row, uid=spelling.uid)
-    attended = route_contracts.attended(job, peer)
+    # 代录钉的是执行的那台、不是定时任务：电脑前照旧可能有人
+    attended = route_contracts.attended(job._replace(route_device="") if operator_contracts.is_operator(payload) else job, peer)
     # 推的人在哪段对话里推的（只在他登录过这台电脑时给，CC 桌面版 1.12.23 ⑨：一批没录成的通知点开回到那段对话；
     # 记法同 ERP 推送工具 `push_followup.note_origin("erp", "<单据类型>:<单号>")`）
     # 只是顺带的可选信息：取不到只记日志、照常交单

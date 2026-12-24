@@ -272,7 +272,7 @@ jobs:
       - name: "Today and now in product code come from the site's time zone in one place, never from the container clock (UTC)"
         run: python3 scripts/check-container-clock.py && python3 tests/test_container_clock.py
       - name: Every catch in product front-end code rethrows or goes to the shared error report; expected ones are registered with a reason
-        run: python3 scripts/check-swallowed-errors.py && python3 tests/test_check_swallowed_errors.py
+        run: python3 scripts/check-swallowed-errors.py && python3 tests/test_check_swallowed_errors.py && python3 tests/test_js_source.py
       - name: Stored files are read as raw bytes; a read that may turn a small file into text needs a written reason
         run: python3 scripts/check-raw-file-reads.py && python3 tests/test_check_raw_file_reads.py
       - name: Changed product entry files must be covered by a registered flow case (the flows themselves run in the local regression lab)
@@ -786,6 +786,20 @@ jobs:
         run: node tests/test-sales-form-paid.cjs && node tests/test-form-due-date.cjs
       - name: Recognising another file on the purchase or sales form does not keep the payment and due date printed on the previous one
         run: node tests/test-form-printed-values.cjs
+      - name: Verify the ERP item dialog (barcode and QR in one field, scanning, code preview) and the page that creates several items
+        run: |
+          node tests/test-product-scan.cjs
+          node tests/test-product-multi.cjs
+      - name: Verify ERP stock in, out and transfer entry (one Submit, a warehouse on each line, both transfer warehouses on the header)
+        run: node tests/test-stock-entry.cjs
+      - name: Verify the ERP opening stock page (preview before submit, late answers never replace what was typed, Excel import)
+        run: node --test tests/test_stock_opening_ui.js
+      - name: Verify the ERP party and item choice keeps real record IDs and a late scan never replaces newer input
+        run: node --test tests/test-entry-choice.cjs
+      - name: Verify the ERP stock card cells and the shared list action on selected rows
+        run: |
+          node tests/test-stock-card.cjs
+          node tests/test-selection-action.cjs
       - name: The DMS LINE hand-off page loads every text it shows, in all four languages (an expired draft showed the key dms.edit.expired)
         run: python3 tests/test_dms_booking_page_texts.py && node --test tests/test-dms-liff-sign-in.cjs tests/test-line-sign-in-expired.cjs
       - name: Every reason code CC Desktop reports has words in all four languages in Cowork and ERP (a Chinese pending card showed an English reason)
