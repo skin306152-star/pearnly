@@ -170,3 +170,31 @@ def test_reporting_30_means_28_and_29_are_written_right_too():
     """电脑只报一个最高号：报 30 的就会收到要 28（带换算的库存行）、29（调拨带部门）的单。"""
     assert {28, 29, 30} <= payload_contract.SUPPORTED_PAYLOAD_VERSIONS
     assert guided_keys.pays_by_method({"payload_version": 30, "pay_method": {}}) and not guided_keys.pays_by_method({"payload_version": 29, "pay_method": {}})
+
+
+@pytest.mark.parametrize("table, way", [("GLACC", {}), ("ISINFO", {}), ("ISRUN", _way("TN", BANK)), ("GLACC", _way("TN", BANK))])
+def test_a_table_held_by_express_waits_instead_of_asking(book, monkeypatch, table, way):  # noqa: F811
+    from companion import account_rules
+
+    real = account_rules._open
+
+    def held(folder, name):
+        if name == table:
+            raise PermissionError(name)
+        return real(folder, name)
+    monkeypatch.setattr(account_rules, "_open", held)
+    before = _state(book)
+    res = _buy(book, _bought(**way))
+    assert not res.ok and res.error_code == "ACCOUNT_BUSY_LOCKED" and table in res.error, (res.error_code, res.error)
+    assert _state(book) == before
+
+
+def test_unreadable_methods_are_left_out_of_the_report(book):  # noqa: F811
+    """报成空的会盖掉服务端原来对的那一份。"""
+    from companion.catalog_probe import _pay_methods
+
+    assert set(_pay_methods(book)) == {"payment_types", "receipt_types", "cash_account"}
+    (book / "ISINFO.DBF").unlink()
+    assert set(_pay_methods(book)) == {"payment_types", "receipt_types"}
+    (book / "ISRUN.DBF").unlink()
+    assert _pay_methods(book) == {}

@@ -570,8 +570,8 @@ def _handle_operator_task(cfg, qc, task, st):
 
     from . import guided
 
-    if guided.uses(task.payload or {}) and not guided.operator_allowed(task.payload or {}):
-        # 载荷 21（引导录入）的新键：代录只收建新物料用的四个行键（单位码、科目组、分类、允许负库存，11-12 晚）与到期日（12-22），
+    if guided.pays_by_method(task.payload or {}) or guided.uses(task.payload or {}) and not guided.operator_allowed(task.payload or {}):
+        # 付款方式（载荷 30）代录不会选，录了就成付现金：服务端交代录时本来就去掉，这里兜底。载荷 21（引导录入）的新键：代录只收建新物料用的四个行键（单位码、科目组、分类、允许负库存，11-12 晚）与到期日（12-22），
         # 带了别的新键不录（服务端本来不派，这里兜底），转人工
         qc.ack_failure(task.id, "guided entry keys are not supported for operator entry", error_code="PAYLOAD_INVALID",
                        outcome="needs_review")

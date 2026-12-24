@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import account_rules, payment_methods
 from . import dbf_schema as S
+from .guided import ERR_ACCOUNT_BUSY
 from .guided_keys import ERR_ACCOUNT_NOT_POSTABLE, PAY_METHOD_KEY as KEY, pays_by_method
 
 ERR_BOOK = "JOURNAL_BOOK_NOT_FOUND"  # 账套没有要写的那张表（同收款单的码）
@@ -65,6 +66,9 @@ def plan(account_dir, payload: Dict[str, Any]) -> Tuple[Optional[Plan], Optional
         return None, None
     doctype = str(payload.get("doctype") or "").strip().upper()
     prefix, wanted = (str(payload[KEY][key]).strip() for key in ("prefix", "account"))
+    busy = account_rules.unreadable(account_dir, "ISRUN", "BKMAS", "GLACC")
+    if busy:
+        return None, (ERR_ACCOUNT_BUSY, f"{busy} cannot be read now, nothing touched")
     rows = payment_methods.types(account_dir, payment_methods.PAYMENT_TYPES if doctype == PURCHASE else payment_methods.RECEIPT_TYPES)
     account, issue = payment_methods.account_of(rows, prefix)
     if not issue and account != wanted:

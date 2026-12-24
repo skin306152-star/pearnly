@@ -585,11 +585,11 @@ def _pay_methods(account_dir) -> Dict[str, Any]:
     found: Dict[str, Any] = {}
     for key, read in (("payment_types", lambda: payment_methods.reported(account_dir, payment_methods.PAYMENT_TYPES)),
                       ("receipt_types", lambda: payment_methods.reported(account_dir, payment_methods.RECEIPT_TYPES)),
-                      ("cash_account", lambda: account_rules.default_account(account_dir, "ACCNUM00"))):
+                      ("cash_account", lambda: str(account_rules._first(account_dir, "ISINFO")["ACCNUM00"]).strip())):
         try:
             found[key] = read()
-        except Exception:
-            log.exception("%s failed: %s", key, account_dir)
+        except Exception as error:  # noqa: BLE001 — 表不在、打不开、没有这一栏
+            log.warning("[catalog] %s 读不出，这份不带: %r", key, error)
     return found
 
 

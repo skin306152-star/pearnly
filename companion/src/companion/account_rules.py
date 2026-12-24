@@ -161,6 +161,18 @@ def groups_using(account_dir, slot: str, acc: str) -> list:
         t.close()
 
 
+def unreadable(account_dir, *names: str) -> str:
+    """这几张表里第一张在、却打不开的（Express 独占着、网络断了）；都打得开或不在回空串。拿「不能记账」拦单之前先问它：读不出不等于不能记账。"""
+    for name in names:
+        try:
+            table = _open(account_dir, name)
+        except Exception:  # noqa: BLE001
+            return name
+        if table is not None:
+            table.close()
+    return ""
+
+
 def postable_account(account_dir, acc: str) -> bool:
     """科目在这套账的科目表里、可记账（ACCTYP='0'）。"""
     acc = str(acc or "").strip()
