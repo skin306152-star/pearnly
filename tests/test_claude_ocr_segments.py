@@ -726,12 +726,13 @@ class TransactionNumber(unittest.TestCase):
 
     def test_what_a_transaction_number_looks_like(self):
         for number in (*self.TRAN, "20241231235959", "POS-25691031183814-1"):
-            self.assertTrue(segments.stamp(number), number)
-        for number in (*self.REAL, "", None, "20261031", "IV202610310001", "20261331183814", "20261031250000", "0105536080112", "INV-2026-000123"):
-            self.assertEqual(segments.stamp(number), "", number)
+            self.assertTrue(consensus.stamp(number), number)
+        for number in (*self.REAL, "", None, "20261031", "IV202610310001", "20261331183814", "20261031250000", "0105536080112", "INV-2026-000123",
+                       "RC20261031000123"):  # 最后一个：日期 + 流水
+            self.assertEqual(consensus.stamp(number), "", number)
 
     def test_the_page_is_read_once_more_and_the_numbers_are_replaced(self):
-        said_first = [f"Slip on page (print 01/11/2026, {number})." for number in self.REAL]
+        said_first = [f"Slip on page (print 01/11/2026 01:39:40, {number})." for number in self.REAL]
         said_again = [f"Tran No {number}; POS ID 1A" for number in self.TRAN]
         for first, again in ((self.slips(self.TRAN, said_first), self.slips(self.REAL)), (self.slips(self.TRAN), self.slips(self.REAL, said_again))):
             got, calls = self.read(first, tuple(dict(d, total=d["total"], seller_name="别的写法") for d in again))
@@ -764,6 +765,59 @@ class TransactionNumber(unittest.TestCase):
         got, calls = self.read(first, self.slips(self.REAL, [f"Tran No {number}" for number in self.TRAN]), own=OWN)
         self.assertEqual(len(calls), 2)
         self.assertEqual((self.numbers(got), [d["buyer_tax"] for d in got["read"]["documents"]]), (list(self.REAL), [OWN] * 3))
+
+    def test_what_counts_as_backing(self):
+        """印证要说得出身份：流水号后面跟着「Tran No」，或票号首读也看见了、前面不是订单 / 参考号。"""
+        tran, real = self.TRAN[0], self.REAL[0]
+        for first, again, number, changed in (("", f"Tran No: {tran}", real, True), ("", f"เลขที่รายการ {tran}", real, True),
+                                              ("", f"PO {tran}", real, False), (f"PO {real}", "", real, False), (f"Ref. No. {real}", "", real, False),
+                                              ("จ่าย 45012 บาท", "", "45012", False), (f"{real}-9", "", real, False), (real, "", real, True)):
+            with self.subTest(first=first, again=again, number=number):
+                got, _calls = self.read(self.slips((tran,), (first,)), self.slips((number,), (again,)))
+                self.assertEqual(self.numbers(got), [number if changed else tran])
+                self.assertEqual(segments.UNSETTLED in got["read"]["documents"][0], not changed)
+
+    def test_a_number_that_cannot_be_taken_is_marked(self):
+        """再读的票号和别页的相同（正本与副本）、卖方不同、对不准：不换，但标出来，不当成读对了。"""
+        said = [f"Tran No {self.TRAN[0]}"]
+
+        def part(a, b, fresh=False, **kw):
+            if fresh:
+                return outcome(*self.slips((self.REAL[0],), said))
+            return outcome(*self.slips((self.REAL[0],)), *self.slips((self.TRAN[0],), page=2))
+        docs = segments.read_all(2, part)["read"]["documents"]
+        self.assertEqual([d["invoice_number"] for d in docs], [self.REAL[0], self.TRAN[0]])
+        self.assertEqual([segments.UNSETTLED in d for d in docs], [False, True])
+
+    def test_one_document_whose_total_is_on_a_later_page(self):
+        """两页的一张单：单独再读首页读不到合计，两边都只有一张就是同一张。"""
+        first = self.slips(self.TRAN[:1])
+        again = tuple(dict(d, total=None) for d in self.slips(self.REAL[:1], [f"Tran No {self.TRAN[0]}"]))
+        self.assertEqual(self.numbers(self.read(first, again, total=2)[0]), [self.REAL[0]])
+
+    def test_pages_go_on_being_checked_until_the_same_number_comes_back(self):
+        """读得不同、又换不了的页不算「这家的单号本来就长这样」；没读到卖方税号的按名称分开算。"""
+        def run(again, seller=lambda page: {}):
+            calls = []
+
+            def part(a, b, fresh=False, **kw):
+                calls.append(a) if fresh else None
+                numbers = {page: f"R202611{page:02d}101010{page}" for page in range(a, b + 1)}
+                return outcome(*[dict(ticket(page - a + 1, again(page) if fresh else numbers[page], f"{page}.00", OWN), **seller(page)) for page in numbers])
+            got = segments.read_all(5, part)
+            return calls, [segments.UNSETTLED in d for d in got["read"]["documents"]]
+        self.assertEqual(run(lambda page: f"TX-{page}-0001"), ([1, 2, 3, 4, 5], [True] * 5))
+        same = lambda page: f"R202611{page:02d}101010{page}"  # noqa: E731
+        self.assertEqual(run(same)[0], [1, 2, 3])
+        self.assertEqual(run(same, lambda page: {"seller_tax": None, "seller_name": f"ร้าน {page}"})[0], [1, 2, 3, 4, 5])
+
+    def test_a_stack_mostly_read_as_transaction_numbers_does_not_pull_the_right_ones_back(self):
+        """同一家 6 张、多数读成流水号：流水号不当共性，读对的不算偏离；重读多出流水号的不收。"""
+        docs = [dict(ticket(page, f"F33SMP202611{page:02d}1838144{page}", f"{page}.00", OWN)) for page in range(1, 6)] + [ticket(6, "TI52F-2611-000006", "6.00", OWN)]
+        rules = consensus.norms(docs)
+        self.assertIsNone(next(iter(rules.values()))["shape"])
+        self.assertEqual(consensus.deviations(docs[5], rules), [])
+        self.assertFalse(consensus.accept([docs[5]], [dict(docs[0], total="6.00")], rules))
 
     def test_a_seller_whose_numbers_really_look_like_this_is_not_read_page_by_page(self):
         calls = []
