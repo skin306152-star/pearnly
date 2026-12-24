@@ -324,7 +324,7 @@ Checked MR.ERP import settings,查看了 MR.ERP 导入设置
 Checked a readback,查看了回读结果
 Checked a reconciliation's progress,查看了对账进度
 Checked in the ERP,已在 ERP 核对
-Checked in the ERP: not entered. It can be sent again,已在 ERP 核对：未入账，可重新推送
+Checked in the ERP: not posted. It can be sent again,已在 ERP 核对：没有入账，可重新推送
 Checked intake choices,查看了录入口径
 Checked pending items,查看了待处理
 Checked push choices,查看了推送前要选的项
@@ -3813,7 +3813,7 @@ intake.error.amounts_not_consistent,金额合计不一致，请更正后重新�
 intake.error.bad_or_missing_date,票面日期缺失或无法识别，请补填后重新提交
 intake.error.cash_account_missing,Express 未设置现金科目
 intake.error.choice_needed,请先为此发票选择 Express 中的对应项，再重新提交
-intake.error.confirmed_not_entered,已在 ERP 核对：未入账，可重新推送
+intake.error.confirmed_not_entered,已在 ERP 核对：没有入账，可重新推送
 intake.error.confirmed_push_unacked,结果未确认，请先在 Express 中核对，再决定是否重新推送
 intake.error.credit_note,贷项通知单需在 Express 中人工处理
 intake.error.currency_not_thb,仅泰铢发票可推送至 Express

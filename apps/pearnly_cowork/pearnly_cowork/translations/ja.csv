@@ -324,7 +324,7 @@ Checked MR.ERP import settings,MR.ERP の取り込み設定を確認しました
 Checked a readback,読み戻しの結果を確認しました
 Checked a reconciliation's progress,照合の進行状況を確認しました
 Checked in the ERP,ERP で確認済み
-Checked in the ERP: not entered. It can be sent again,ERP で確認済み：未計上。再送信できます
+Checked in the ERP: not posted. It can be sent again,ERP で確認済み：記帳されていません。再送信できます
 Checked intake choices,入力設定を確認しました
 Checked pending items,処理待ちの項目を確認しました
 Checked push choices,送信前の選択項目を確認しました
@@ -3813,7 +3813,7 @@ intake.error.amounts_not_consistent,金額が合いません。直して再送�
 intake.error.bad_or_missing_date,伝票日付がないか読み取れません。入力して再送信してください
 intake.error.cash_account_missing,Express に現金勘定が設定されていません
 intake.error.choice_needed,先にこの伝票の Express 側の項目を選んでから再送信してください
-intake.error.confirmed_not_entered,ERP で確認済み：未計上。再送信できます
+intake.error.confirmed_not_entered,ERP で確認済み：記帳されていません。再送信できます
 intake.error.confirmed_push_unacked,結果が確認できません。Express で確認してから再送信してください
 intake.error.credit_note,返品・値引伝票は Express で手動で処理してください
 intake.error.currency_not_thb,Express に送れるのはタイバーツの伝票だけです

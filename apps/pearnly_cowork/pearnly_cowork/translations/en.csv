@@ -324,7 +324,7 @@ Checked MR.ERP import settings,Checked MR.ERP import settings
 Checked a readback,Checked a readback
 Checked a reconciliation's progress,Checked a reconciliation's progress
 Checked in the ERP,Checked in the ERP
-Checked in the ERP: not entered. It can be sent again,Checked in the ERP: not entered. It can be sent again
+Checked in the ERP: not posted. It can be sent again,Checked in the ERP: not posted. It can be sent again
 Checked intake choices,Checked intake choices
 Checked pending items,Checked pending items
 Checked push choices,Checked push choices
@@ -3813,7 +3813,7 @@ intake.error.amounts_not_consistent,The amounts do not add up. Correct them and 
 intake.error.bad_or_missing_date,The invoice date is missing or unreadable. Fill it in and submit again
 intake.error.cash_account_missing,No cash account is set in Express
 intake.error.choice_needed,"Choose the Express records for this invoice first, then submit again"
-intake.error.confirmed_not_entered,Checked in the ERP: not entered. It can be sent again
+intake.error.confirmed_not_entered,Checked in the ERP: not posted. It can be sent again
 intake.error.confirmed_push_unacked,The result is not confirmed. Check in Express before sending again
 intake.error.credit_note,Credit notes need a person to post them in Express
 intake.error.currency_not_thb,Only invoices in Thai baht can be sent to Express

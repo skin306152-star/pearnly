@@ -324,7 +324,7 @@ Checked MR.ERP import settings,ตรวจสอบการตั้งค่�
 Checked a readback,ตรวจสอบผลการอ่านข้อมูลกลับแล้ว
 Checked a reconciliation's progress,ตรวจสอบความคืบหน้าการกระทบยอดแล้ว
 Checked in the ERP,ตรวจใน ERP แล้ว
-Checked in the ERP: not entered. It can be sent again,ตรวจสอบใน ERP แล้ว: ยังไม่ลงบัญชี สามารถส่งใหม่ได้
+Checked in the ERP: not posted. It can be sent again,ตรวจสอบใน ERP แล้ว: ยังไม่บันทึกบัญชี สามารถส่งใหม่ได้
 Checked intake choices,ตรวจสอบตัวเลือกการบันทึกแล้ว
 Checked pending items,ตรวจสอบรายการรอดำเนินการแล้ว
 Checked push choices,ตรวจสอบสิ่งที่ต้องเลือกก่อนส่งแล้ว
@@ -3813,7 +3813,7 @@ intake.error.amounts_not_consistent,ยอดรวมไม่ตรงกั�
 intake.error.bad_or_missing_date,ไม่มีวันที่เอกสารหรืออ่านไม่ได้ กรุณากรอกแล้วส่งใหม่
 intake.error.cash_account_missing,ยังไม่ได้ตั้งบัญชีเงินสดใน Express
 intake.error.choice_needed,กรุณาเลือกข้อมูลใน Express สำหรับเอกสารนี้ก่อน แล้วส่งใหม่
-intake.error.confirmed_not_entered,ตรวจสอบใน ERP แล้ว: ยังไม่ลงบัญชี สามารถส่งใหม่ได้
+intake.error.confirmed_not_entered,ตรวจสอบใน ERP แล้ว: ยังไม่บันทึกบัญชี สามารถส่งใหม่ได้
 intake.error.confirmed_push_unacked,ยังไม่ยืนยันผลการส่ง กรุณาตรวจสอบใน Express ก่อนตัดสินใจส่งใหม่
 intake.error.credit_note,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง
 intake.error.currency_not_thb,ส่งเข้า Express ได้เฉพาะเอกสารสกุลเงินบาท
