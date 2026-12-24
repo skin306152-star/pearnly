@@ -267,12 +267,31 @@ def test_an_unbalanced_read_whose_source_then_changes_recopies_only_the_changed_
 
 
 def test_the_snapshot_copies_in_four_megabyte_blocks(books, monkeypatch):
-    import shutil
-
     sizes = []
-    real = shutil.copyfileobj
-    monkeypatch.setattr(shutil, "copyfileobj", lambda src, dst, length=0: sizes.append(length) or real(src, dst, length))
-    _read(books)
+    real = S.open_raw
+
+    class Reader:
+        def __init__(self, raw):
+            self.raw = raw
+
+        def __enter__(self):
+            self.raw.__enter__()
+            return self
+
+        def __exit__(self, *exc):
+            return self.raw.__exit__(*exc)
+
+        def read(self, size=-1):
+            sizes.append(size)
+            return self.raw.read(size)
+
+    def open_raw(*args, **kwargs):
+        return Reader(real(*args, **kwargs))
+
+    monkeypatch.setattr(S, "open_raw", open_raw)
+    with express_read.Snapshot(books.root / "T9SINCER") as snap:
+        snap.refresh()
+    sizes = [size for size in sizes if size != express_read.STAMP_HEAD]
     assert sizes and set(sizes) == {4 * 1024 * 1024} == {express_read.COPY_BLOCK}
 
 

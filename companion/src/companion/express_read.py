@@ -7,7 +7,8 @@
   登记表或账套文件夹读不到回 account_unreachable。
 - 不碰「等账套」：不探 ISRUN、不拿写者锁、不等推送（``account_lock`` 只给写入用）。要读的表先用普通的共享读打开（Express
   开着账套照样能读）整份复制到本机临时目录，再只读打开副本；复制时文件被独占（Express 在整理、压缩）就隔几秒再试，仍不行
-  回 account_busy。读完即删副本，账套里的文件一个字节都不动。
+  回 account_busy。复制前先看本机放不放得下，放不下回 disk_full（12-24）；复制、解码每有进展就续租（``request_progress``），大账套、慢网
+  读得久不会被服务端收回重派。读完即删副本，账套里的文件一个字节都不动。
 - 表是一张一张复制的：复制前后各记一次每个源文件的大小、修改时间和表头（记录数在表头里），有一个变了（复制途中推送或
   Express 正存一张单，副本里可能只有单据和税务记录、没有凭证）就隔几秒整份重读；读满次数仍在变就照读，并在 diagnostics
   报 ``snapshot_changed``（服务端转成提示）。
@@ -30,6 +31,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import errno
 import gzip
 import json
 import ntpath
@@ -48,7 +50,7 @@ from typing import Callable, Iterator, Optional
 import dbf
 
 from . import dbf_schema as S
-from . import fiscal_period
+from . import fiscal_period, request_progress
 from .account_probe import probe_account_sets
 from .logger import get_logger
 from .request_contract import MAX_BYTES, RequestFailed, Result
@@ -66,6 +68,9 @@ READS = 3
 # 比对源文件前后是否变过时读的表头长度（DBF 表头前 32 字节含记录数与最后修改日；网络盘上的大小与修改时间可能是缓存）。
 STAMP_HEAD = 32
 COPY_BLOCK = 4 * 1024 * 1024   # 复制快照一块 4 MB（同 ``dbf_schema.block_rows``；以前 1 MB，SMB 上多 4 倍往返）
+# 复制后本机系统盘至少还留这么多：Windows 与 Express 自己也要写临时文件，写满了整台电脑都不正常。要抄的比它小就只留同样大小——
+# 盘本来就紧的老电脑，读几 MB 的小账套不受影响
+SPARE_BYTES = 512 * 1024 * 1024
 DOCNUMS_MAX = 2000
 DOCNUM_MAX = 20
 JOURNAL_LINES_MAX = 200_000
@@ -176,7 +181,9 @@ def _copy(source: Path, target: Path, waits, sleep) -> None:
         try:
             started = time.monotonic()
             with S.purpose("snapshot"), S.open_raw(source) as reader, open(target, "wb") as writer:
-                shutil.copyfileobj(reader, writer, COPY_BLOCK)
+                while block := reader.read(COPY_BLOCK):
+                    writer.write(block)
+                    request_progress.tick()
             _timed("copy", time.monotonic() - started, target.stat().st_size)
             return
         except FileNotFoundError:
@@ -184,12 +191,29 @@ def _copy(source: Path, target: Path, waits, sleep) -> None:
             return  # 这一刻表没了：当这张表缺，照缺表处理
         except PermissionError:
             code = "account_busy"  # 被独占（Express 整理 / 压缩账套）
-        except OSError:
+        except OSError as error:
+            if error.errno == errno.ENOSPC:   # 本机写满了：等不来
+                target.unlink(missing_ok=True)
+                raise RequestFailed("disk_full") from None
             code = "account_unreachable"
         target.unlink(missing_ok=True)
         if wait is None:
             raise RequestFailed(code)
         sleep(wait)
+
+
+def _room(target: Path, todo: dict) -> None:
+    """复制前先看本机放不放得下要抄的表（已有的旧副本会被盖掉、算进去）：放不下就不抄，回 disk_full，不把这台电脑的盘写满。"""
+    need = sum(stamp[0] for _source, stamp in todo.values() if isinstance(stamp, tuple))
+    held = sum(path.stat().st_size for path in (target / name for name in todo) if path.is_file())
+    try:
+        free = shutil.disk_usage(target).free
+    except OSError:
+        return   # 问不到剩余空间：照抄，真写满了 :func:`_copy` 会说
+    extra = need - held
+    if extra > 0 and extra + min(SPARE_BYTES, extra) > free:
+        log.warning("本机剩余空间不够复制账套：要 %d MB，剩 %d MB", extra >> 20, free >> 20)
+        raise RequestFailed("disk_full")
 
 
 def _stamp(path: Path):
@@ -241,6 +265,7 @@ class Snapshot:
             return False, False
         changed = True
         for _round in range(READS):
+            _room(self.target, todo)
             for name, (source, _stamped) in todo.items():
                 _copy(source, self.target / name, self.waits, self.sleep)
             after = _sources(self.account_dir, self.tables)

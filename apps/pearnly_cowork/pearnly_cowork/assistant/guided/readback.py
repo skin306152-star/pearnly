@@ -34,7 +34,9 @@ FAILED = {"account_busy": "operator.report.reason.account_busy",
           "account_unreachable": "operator.report.reason.account_set_unavailable",
           "account_unreadable": "operator.report.reason.account_set_unavailable",
           "account_tables_missing": "operator.report.reason.account_set_unavailable",
-          "account_not_allowed": WAITING["unreachable"]}
+          "account_not_allowed": WAITING["unreachable"],
+          # 12-24：本机放不下副本（换台也试过了）；电脑领走后一直没有进展、租约到期（`request_contracts.effective`）
+          "disk_full": "cc_desktop.read.disk_full", "lease_expired": "cc_desktop.read.lease_expired"}
 
 
 @contextlib.contextmanager

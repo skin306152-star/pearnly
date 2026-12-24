@@ -24,7 +24,7 @@ LOCK_ONLY = {"docno.py", "account_write_lock.py", "single_instance.py", "express
 TABLE_CALL = re.compile(r"\bdbf\.Table\(")
 BINARY_READ = re.compile(r"(?<![\w.])open\([^)]*['\"]r\+?b['\"]")
 OS_OPEN = re.compile(r"\bos\.open\(")
-# 整份复制 / 绕过 open 的读法：复制账套表只许经读取层（express_read 复制快照用 open_raw 打开源再 copyfileobj）
+# 整份复制 / 绕过 open 的读法：复制账套表只许经读取层（express_read 复制快照用 open_raw 打开源、按块读）
 COPY_OR_RAW = re.compile(r"\bshutil\.(copy|copy2|copyfile|copytree)\(|\bio\.FileIO\(|\bos\.read\(")
 # pack_backup：12-03 照写起写路已不调用的旧整份快照（只剩设置项），留着不删；cloud_link 是云端隧道传文件
 COPY_ALLOWED = {"pack_backup.py"}
