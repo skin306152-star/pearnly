@@ -17,6 +17,11 @@ def waits_for_balance(batch) -> bool:
     return str(batch.get("request_key") or "").startswith("folder:")
 
 
+def payment_preset(batch) -> bool:
+    """hooks ``cowork_ocr_payment_preset``：这份识别的付款方式是任务预设的（推 MR.ERP 的任务，`pump._submit`）。"""
+    return str(batch.get("request_key") or "").startswith("folder:")
+
+
 def recognized(batch):
     if str(batch.get("request_key") or "").startswith("folder:"):
         from pearnly_cowork.folder_intake import pump

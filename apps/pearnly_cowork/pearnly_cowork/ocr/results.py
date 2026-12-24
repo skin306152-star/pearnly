@@ -12,6 +12,7 @@ from pearnly_cowork.contracts import document_policy as policy_rules
 from pearnly_core.express_rules.contracts.history import normalize_source
 from pearnly_core.express_rules.contracts.push import (apply_batch_direction, apply_batch_payment,
     normalize_direction, normalize_payment, normalize_posting_kind)
+from pearnly_core.express_rules.push.payment import sales_receipt
 from pearnly_cowork.ocr.grouping import group_invoices
 from pearnly_cowork.ocr.pages import (
     aggregate_confidence_band, all_pages_not_invoice, assess_confidence, restore_total_before_withholding,
@@ -125,7 +126,7 @@ def _attach_unread(groups, unread, *, flag=True):
 
 def prepare_history_batch(result: PipelineResult, *, expected_page_count: int, workspace: str,
                           source: str, client=None, posting_kind=None, direction=None, payment=None,
-                          reference_kind="physical_page", document_policy=None) -> dict:
+                          reference_kind="physical_page", document_policy=None, payment_preset=False) -> dict:
     """Prepare groups for persist_batch; a result is never a billing permission.
 
     ``has_billable_result`` only distinguishes an invoice result from a complete
@@ -197,7 +198,10 @@ def prepare_history_batch(result: PipelineResult, *, expected_page_count: int, w
     declared_payment = normalize_payment(payment)
     for group in groups:
         apply_batch_direction(group["invoice_fields"], declared_direction)
-        apply_batch_payment(group["invoice_fields"], declared_payment)
+        fields = group["invoice_fields"]
+        # 定时任务预设的付款不写到销售收据上（用户 12-24）；人上传时选的照写
+        if not (payment_preset and fields.get("direction") == "sales" and sales_receipt(fields)):
+            apply_batch_payment(fields, declared_payment)
         first_final_pages = history_pages(group)
         # 简式税票票面价依法含 VAT：税额读成 0 / 没写的按 7/107 拆出（分组之后、每一页都改：不改分组结果，推送读哪页都一样）。
         split_included_vat(first_final_pages)

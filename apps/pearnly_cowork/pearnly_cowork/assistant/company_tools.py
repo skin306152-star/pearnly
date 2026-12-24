@@ -458,7 +458,7 @@ def _party(tool_input) -> tuple:
     side = "buyer" if direction == "sales" else "seller"
     # 同推送 `choices._party` 的取法（只认 ``{side}_tax``），否则按税号存的规则推送时按名字找、永远对不上
     name, tax = fields.get(f"{side}_name") or "", fields.get(f"{side}_tax") or ""
-    if not str(name).strip() and not choice_rules.digits(tax):
+    if choice_rules.party_unread(tax, name):  # 认不出是谁的不能存规则：会管到所有没读到对方的票
         frappe.throw(_("cowork.company.choice_unsupported"))
     return kind, direction, side, str(name).strip(), tax, fields
 

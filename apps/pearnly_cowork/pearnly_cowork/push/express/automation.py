@@ -1074,7 +1074,7 @@ def layers(fields: Mapping[str, Any], *, direction: str, fixed: Optional[Mapping
     公司规则（这家公司这个分店适用的）、Express 历史已定的科目（``history``）。只看按对方记的几类与部门。"""
     side = _party_side(direction)
     name, tax, party_branch = fields.get(f"{side}_name"), fields.get(f"{side}_tax"), fields.get(f"{side}_branch")
-    supplier = choice_rules.supplier_subject(direction, tax, name)
+    supplier = choice_rules.answer_subject(fields, direction)
     subjects = {"party": choice_rules.party_subject(direction, tax, party_branch, name), "account": supplier,
                 "payment": supplier, "vat": supplier, "department": "*"}
     picked = company_choices.pick(rules, branch)
