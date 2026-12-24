@@ -176,6 +176,37 @@ class Walk(Base):
             lines = G.uploads(CTX, ["P1", "P2"])["files"]
         self.assertEqual([line.get("reason_text") for line in lines], ["无法读取该 PDF 文件。", "识别失败，请重试。"])
 
+    def test_a_ticket_whose_direction_cannot_be_judged_takes_the_chosen_business(self):
+        # 12-25 D-113：选了「采购」，买卖双方都不是本公司的税票方向是空的，推 MR.ERP 抵不抵、付款一题不出，写入停在「请选择进项或销项」
+        others = {**FIELDS, "seller_tax": "0105536000000", "buyer_tax": "0105524008811", "buyer_name": "Other Co"}
+        others.pop("direction")
+        own_sale = {**others, "seller_tax": OWN_TAX}
+        self.docs.update({"H5": {"name": "H5", "record_version": 1, "pages": [{"fields": others}]},
+                          "H6": {"name": "H6", "record_version": 1, "pages": [{"fields": own_sale}]}})
+        declared, commits = [], []
+        storage.declare_direction = lambda names, direction: declared.append((list(names), direction)) or list(names)
+        operator_source.uploads = lambda company, period, batches: {
+            "P1": {"state": "done", "code": "", "documents": [{"doc_id": "H1"}, {"doc_id": "H5"}, {"doc_id": "H6"}]}}
+        with mock.patch.object(frappe.db, "commit", lambda: commits.append(1)):
+            found = G.uploads(CTX, ["P1"])
+        # 判不出的写上这次的业务；票上已声明的（H1）、按税号判得出的（H6 本公司开的销售票，由「业务对不上」一题问）不写
+        self.assertEqual((found["doc_ids"], declared, commits), (["H1", "H5", "H6"], [(["H5"], "purchase")], [1]))
+        declared.clear()
+        G.uploads({**CTX, "business": "sales"}, ["P1"])
+        self.assertEqual(declared, [(["H5"], "sales")])
+        # 卡片「只看」那一次不写；不是采购 / 销售的引导不写
+        declared.clear()
+        from pearnly_core.write_precheck import peek
+        with mock.patch.object(peek, "active", lambda: True):
+            G.uploads(CTX, ["P1"])
+        G.uploads({**CTX, "business": "documents"}, ["P1"])
+        self.assertEqual(declared, [])
+        # 写不上（票正被人改着）不让识别进度出错
+        def busy(names, direction):
+            raise frappe.ValidationError("changed")
+        storage.declare_direction = busy
+        self.assertEqual(G.uploads(CTX, ["P1"])["doc_ids"], ["H1", "H5", "H6"])
+
     def test_files_given_in_an_operator_conversation_are_recorded_on_its_task(self):
         """P4 11-24：代录对话里经引导交的文件同资料区上传一样记进代录任务（别月的票才交得进这次代录）；直写对话不记。"""
         UPLOADED.clear()
