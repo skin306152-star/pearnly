@@ -304,7 +304,7 @@ REQUIRED_FIELDS = {
         {"field": "ADDR02", "auto": ["face"]},
         {"field": "ADDR03", "auto": ["face"]},
         {"field": "ACCNUM", "auto": ["book_setting", "book_mode"], "ask": "new_party", "gap": "G-A8"},  # 应付 / 应收科目：预选账套默认，收起可改
-        {"field": "PAYTRM", "auto": ["answer"], "default": {"value": "0", "basis": "docs/work/2026-11-12-cc-guided-entry-express-coverage.md#section-9.2"}, "gap": "G-R2"},  # 账期：原生供应商档 91%、客户档 70% 是 0；单上的到期日另由 due_date_be 给
+        {"field": "PAYTRM", "auto": ["face"], "default": {"value": "0", "basis": "docs/work/2026-11-12-cc-guided-entry-express-coverage.md#section-9.2"}, "gap": "G-R2"},  # 账期：票面写明天数且与到期日对得上才带（``push.common.with_new_party_terms``；ERP 收单没留票面天数，仍是 0）；原生供应商档 91%、客户档 70% 是 0；单上的到期日另由 due_date_be 给
         {"field": "FLGVAT", "auto": ["book_mode"]},
         {"field": "VATRAT", "auto": ["constant"]},
         {"field": "TABPR", "auto": ["constant"]},
@@ -328,7 +328,7 @@ REQUIRED_FIELDS = {
         {"field": "ADDR02", "auto": ["face"]},
         {"field": "ADDR03", "auto": ["face"]},
         {"field": "ACCNUM", "auto": ["book_setting", "book_mode"], "ask": "new_party", "gap": "G-A8"},  # 应付 / 应收科目：预选账套默认，收起可改
-        {"field": "PAYTRM", "auto": ["answer"], "default": {"value": "0", "basis": "docs/work/2026-11-12-cc-guided-entry-express-coverage.md#section-9.2"}, "gap": "G-R2"},  # 账期：原生供应商档 91%、客户档 70% 是 0；单上的到期日另由 due_date_be 给
+        {"field": "PAYTRM", "auto": ["face"], "default": {"value": "0", "basis": "docs/work/2026-11-12-cc-guided-entry-express-coverage.md#section-9.2"}, "gap": "G-R2"},  # 账期：票面写明天数且与到期日对得上才带（``push.common.with_new_party_terms``；ERP 收单没留票面天数，仍是 0）；原生供应商档 91%、客户档 70% 是 0；单上的到期日另由 due_date_be 给
         {"field": "FLGVAT", "auto": ["book_mode"]},
         {"field": "VATRAT", "auto": ["constant"]},
         {"field": "TABPR", "auto": ["constant"]},
@@ -437,6 +437,18 @@ MODE_GAPS = {
             # 代录录单时 Express 界面自己处理单位与成本（主会话 11-12 定第 1 期不出题）；测试机探明代录表单后另排
             "reason": "Express handles units and cost on screen in operator entry (phase 1 asks nothing)",
             "fix": "probe the operator form on the test PC first",
+        },
+        "express:APMAS": {
+            "fields": ["PAYTRM"],
+            # 桌面端代录还不收对方块的 ``payterm``，拼代录载荷时去掉（`express_operator.contracts._without_party_terms`）
+            "reason": "the desktop does not take the credit days of a new party in operator entry yet: the new record keeps 0",
+            "fix": "a payload version the desktop accepts it at, then stop leaving it out",
+        },
+        "express:ARMAS": {
+            "fields": ["PAYTRM"],
+            # 桌面端代录还不收对方块的 ``payterm``，拼代录载荷时去掉（`express_operator.contracts._without_party_terms`）
+            "reason": "the desktop does not take the credit days of a new party in operator entry yet: the new record keeps 0",
+            "fix": "a payload version the desktop accepts it at, then stop leaving it out",
         },
         "express:HS": {
             "fields": ["CSHRCV"],

@@ -75,6 +75,7 @@ from pearnly_core.express_rules.push.common import (
     resolve_account_sourced,
     SRC_DEFAULT,
     due_date_be,
+    with_new_party_terms,
 )
 from pearnly_core.express_rules.push.account_rules import stock_lane_enabled
 from pearnly_core.express_rules.push.posting_profile import (
@@ -408,6 +409,7 @@ def build_express_payload(
         return fail("location_not_chosen")  # 多仓有库存行没定仓：不出载荷、不按主仓写（12-05 交单前兜底）
     except line_basis.QuantityUnfit as unfit:
         return fail(str(unfit))  # 按填的换算换成库存单位后 Express 存不下：不悄悄舍掉小数（D-97）
+    with_new_party_terms(payload, fields)  # 选定对方之后：只有新建的才带
     new_items_in_base_units(payload, choices, config.get("reported_products"))
     return ExpressMapResult(
         True, finalize_payload(attach_prior_docnum(payload, prior_docnum)), "ok"
