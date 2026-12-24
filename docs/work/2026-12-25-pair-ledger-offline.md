@@ -25,4 +25,4 @@
 
 **同类核对**：Cowork 与 ERP 两种通道、换密钥 / 断开重连 / 重装 / 首次配对 / 改连别的站点走同一个 `pairing_flow.run`，一起修；「重新查找」「添加文件夹」走 `apply_roots`，没有默认账套时不再整批失败；MR.ERP 成员不读 Express，不受影响；云端 Express 的设备配对不读账套，不受影响。
 
-**检查**：`companion/tests/test_pair_ledger_offline.py`，第一版 12 例在底上 11 例失败（剩下那例是「密钥不对照旧拒」），修后全过；代码审查（medium）提的 6 条都改了，各补了用例（网页那条只过了类型检查）。没有真机走过，步骤在 `2026-12-22-cc-next-release-checks.md` 的 J2 段。
+**检查**：`companion/tests/test_pair_ledger_offline.py`，第一版 12 例在底上 11 例失败（剩下那例是「密钥不对照旧拒」），修后全过；代码审查（medium）提的 6 条都改了，各补了用例（网页那条只过了类型检查）。没有真机走过，步骤在 `2026-12-22-cc-next-release-checks.md` 的 L 段。
