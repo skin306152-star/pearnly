@@ -930,7 +930,8 @@ def remember(company, answers) -> dict:
                     frappe.throw(_("cowork.choice.invalid"))
                 saved += storage.set_push_department([doc.name], value)
                 continue
-            if row.get("document"):
+            if row.get("document") and not (kind in CHOICE_KINDS and kind != PAYMENT and _per_document_party(row.get("subject"))):
+                # 归类键本来就只管这一张的（没读到供应商的科目、定不了抵不抵的税额）走下面照原键记；现 / 赊写在票上
                 if kind != PAYMENT:
                     frappe.throw(_("cowork.choice.invalid"))
                 saved += _set_document_payment(doc, value)

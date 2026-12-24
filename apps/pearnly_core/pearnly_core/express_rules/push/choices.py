@@ -541,10 +541,11 @@ def party_unread(tax, name) -> bool:
 def answer_subject(fields, direction) -> str:
     """只由对方决定的答案（付款、抵不抵、整单费用科目、服务品税口径）记在哪个键：读到对方的按对方（:func:`supplier_subject`）；没读到的只管
     这一张——共用「名字为空」那一个键时，下一张同样没读到的会照这一张的答案写，不再问（D-87）。``fields`` 要带这张票的记录名
-    （:func:`ticket_fields`）。销售票没读到客户按 :func:`customer_missing`（收据、简易税票照旧按散客）。"""
+    （:func:`ticket_fields`）。销售票没读到客户按 :func:`customer_missing`（收据、简易税票照旧按散客）。ERP 采购单（带 ``party_code`` 这一格）的
+    供应商是人选定的档，不是读出来的：名称只有符号也认得出是谁，照旧按对方。"""
     fields = fields if isinstance(fields, Mapping) else {}
     name, tax, _branch = _party(fields, direction)
-    if customer_missing(fields) if direction == "sales" else party_unread(tax, name):
+    if customer_missing(fields) if direction == "sales" else "party_code" not in fields and party_unread(tax, name):
         return party_document_subject(fields, direction)
     return supplier_subject(direction, tax, name)
 
