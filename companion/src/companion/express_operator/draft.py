@@ -92,6 +92,7 @@ class Draft:
     department_none: bool = False
     pay_prefix: str = ""  # 现购 / 现销不是付现金的：Express 付款页选哪种方式的前缀（载荷 30 ``pay_method``）；空 = 付现金，不碰付款页
     pay_bank: str = ""  # 这种方式挂的户头（``payment.settle`` 开录前按账套取的）；空 = 没挂，存完不该有银行流水
+    pay_seq: str = ""  # Express 付款方式名单里敲这两位停到它（同上，开录前现读）
     head_disc: str = ""  # 单头折扣（``fit_lines``：各行凑整多出来的几分合在一起）；空 = 不填
     tax_rate: str = ""  # 要在单头改成的税率：供应商档上是 0、票面有税时（``precheck.before_open``）；空 = 用 Express 带出的
     docnum: str = ""  # 销售：要打进单号格的票面号（与直写同一个判定，``precheck.before_open``）；空 = 由 Express 往下编
@@ -293,6 +294,7 @@ def from_payload(doc_id: str, payload: Dict) -> Draft:
                  due=_be_to_iso(payload["due_date_be"]) if payload.get("due_date_be") else "",
                  pay_prefix=str((payload.get("pay_method") or {}).get("prefix") or "").strip(),
                  pay_bank=str((payload.get("pay_method") or {}).get("bank") or "").strip(),
+                 pay_seq=str((payload.get("pay_method") or {}).get("seq") or "").strip(),
                  department=department, department_none=not department and payload.get("depcod_none") is True)
 
 

@@ -51,10 +51,10 @@ class Rig:
         rig, engine = self, Engine(self.sim, RECIPE, self.book, sleep=lambda _s: None)
         real = engine.run
 
-        def run(draft):
+        def run(draft, **more):
             if rig.before_run:
                 rig.before_run(draft)
-            rec = real(draft)
+            rec = real(draft, **more)
             return rig.after_run(draft, rec) if rig.after_run else rec
 
         engine.run = run

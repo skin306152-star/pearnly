@@ -19,7 +19,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .. import watchdog
 from ..logger import get_logger
-from . import payment
+from . import payment, payment_page
 from . import book as B
 from . import contract as K
 from . import menu as M
@@ -2132,7 +2132,8 @@ class Engine:
         if self._before is None or self.draft is None:
             return ""
         try:
-            return B.find_saved(self.draft, self.book.rows_since(self._before, payment.tables(self.draft, B.DOC_TABLES)))["docnum"]
+            found = B.find_saved(self.draft, self.book.rows_since(self._before, payment.tables(self.draft, B.DOC_TABLES)))
+            return found["docnum"] or ("" if self.paying else payment.cash_docnum(found))   # 选了付款方式的，第一次保存记成付现金就是存上了
         except Exception:  # noqa: BLE001 — 读不了就当还没看到，交给下面的判断
             return ""
 
@@ -2151,6 +2152,7 @@ class Engine:
         """开始一段记录（一张单，或探路时 ``draft=None``）。"""
         self.draft = draft
         self._save_pressed = False
+        self.paying = ""   # 在付款页改付款方式（``payment_page``）：``open`` 还没存第二次、``saving`` 存第二次之后
         self._touched = False
         self._no_wait = self._keep_reason = False
         self._hands_off = False
@@ -2238,7 +2240,8 @@ class Engine:
             return found["docnum"]
         self.rec.update(outcome="need_human", reason=reason, detail=detail[:K.DETAIL_MAX], recheck=True, held=True)
         if found.get("partial"):
-            self.rec.update(reason=PARTIAL, partial=dict(found["partial"][-1]))
+            partial = dict(found["partial"][-1])
+            self.rec.update(reason=PARTIAL if self.paying else payment.left_reason(partial), partial=partial)
         if isinstance(e, Interrupted):  # 保存途中人动过：账套里存完了上面已回单号；没存完照实交人
             self.rec["interrupt"] = dict(e.interrupt, stage="saving")
             if not found.get("partial"):
@@ -2260,22 +2263,28 @@ class Engine:
         except Exception:  # noqa: BLE001
             return {}
 
-    def run(self, draft: Draft) -> Dict:
+    def run(self, draft: Draft, *, unpaid: str = "", since: Optional[Dict[str, int]] = None) -> Dict:
         """录一张。回 ``{"outcome": saved / need_human / blocked / stopped / crash, "reason", "docnum", "voided", "readback", ...}``。
-        中途停下一律经 ``_leave`` 收尾（人点停止也是：这张按放弃收拾后回 ``stopped``，不再留着半截让关 Express 时存进账）。"""
+        中途停下一律经 ``_leave`` 收尾（人点停止也是：这张按放弃收拾后回 ``stopped``，不再留着半截让关 Express 时存进账）。
+        ``unpaid`` = 上次已存成付现金的单号（``since`` = 那次开录前的行数）：不重录，只补付款方式。"""
         self.begin(draft)
-        if self.form is None or not self.form.verified:
+        if self.form is None or not self.form.verified or draft.pay_prefix and draft.doc_type not in self.recipe.payment_page["forms"]:
             self.rec.update(outcome="need_human", reason="unsupported")
             return self.rec
         started = time.monotonic()
-        before = self.book.counts()
+        before = dict(since) if unpaid and since else self.book.counts()
         self._before = before
         self._time("book_counts", time.monotonic() - started)
         docnum = ""
         try:
-            docnum = self.run_fixed()
+            if unpaid:
+                self._save_pressed = True   # 账套里已有这张：出任何事都只读账套判，不放弃、不作废
+            docnum = "" if unpaid else self.run_fixed()
+            if draft.pay_prefix:
+                self.paying = "open"
+                docnum = payment_page.resume(self, unpaid) if unpaid else payment_page.finish(self) if docnum else ""
             self.rec["outcome"] = "saved" if docnum else "need_human"
-            if not docnum:
+            if not docnum and not self.rec["reason"]:
                 self.rec["reason"] = "unknown_screen"
             if docnum == SAVED_UNREAD:
                 docnum = ""

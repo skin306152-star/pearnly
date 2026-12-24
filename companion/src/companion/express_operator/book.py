@@ -303,7 +303,8 @@ def find_saved(draft: Draft, rows: Dict[str, List[Dict]], user: str = "") -> Dic
             continue
         missing = gaps(draft, head, rows)
         if missing:
-            partial.append({"docnum": _text(head.get("DOCNUM")), "missing": missing, "empty": is_empty(draft, head, rows, user)})
+            partial.append({"docnum": _text(head.get("DOCNUM")), "missing": missing, "empty": is_empty(draft, head, rows, user),
+                            **({"cash": True} if missing == [GAP_PAYMENT] and payment.recorded_as_cash(draft, head, rows) else {})})
         else:
             docnum = _text(head.get("DOCNUM"))
     partial = [p for p in partial if p["docnum"] != docnum]

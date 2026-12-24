@@ -1,0 +1,192 @@
+# -*- coding: utf-8 -*-
+"""代录现购 / 现销：存成付现金以后，在 Express 付款页改成选的那种付款方式（12-24）。
+
+Express 第一次保存前进不了付款页（12-24 真机），所以先照旧录完、存好，再「编辑」这张改付款方式、存第二次。中间断了不作废、不录第二张：
+还没存第二次的取消这次修改再试一次；存第二次之后出的事不碰 Express。每一步停下都以账套里读到的为准（:func:`payment.left_reason`）。
+
+步骤（真机手工走过）：编辑 → F7 → 空行双击（同 Alt+A，后台不能按 Alt）→ 名单里敲两位序号 → 确定 → 单号格带出「前缀 + 单号」→ 回车到付款额
+自动带全额 → 备注框确定后付现金才变 0 → 名单自动再弹一次，取消 → 存盘。名单是画出来的表、读不到选中哪一行，所以选完核单号格的前缀；不对就取消。
+
+不交 AI 接手；配方 ``payment_page.forms`` 里没有的单种根本不会走到这里。"""
+from __future__ import annotations
+
+import re
+from decimal import Decimal
+from typing import Dict, List, Optional
+
+from . import contract as K
+from . import payment
+
+NUMBER_WIDTH = 12  # 方式行编号栏宽（CHQNUM）：Express 从左截
+STEPS_TO_NOTE = 6  # 从单号格回车到备注框最多几下（日期、户头、金额……）
+
+
+def finish(engine) -> str:
+    """这张刚存成付现金：改成 ``draft`` 要的方式。改好回单号；没改成回空串，原因与单号写进 ``engine.rec``。"""
+    from .engine import Crash, Interrupted, Stopped
+
+    for last in (False, True):
+        docnum = payment.cash_docnum(engine._book_state())
+        if not docnum:
+            return _hand_over(engine, "the document is not in the account set as paid in cash", clean=not engine.in_edit())
+        try:
+            _change(engine, docnum)
+        except Crash:
+            raise
+        except Exception as error:  # noqa: BLE001 — 没改成：没存第二次的取消，存过的交给引擎唯一收尾入口（只读账套，不碰 Express）
+            if engine.paying == "saving":
+                raise
+            engine._event("payment_page", ok=False, docnum=docnum, error=str(error)[:200])
+            clean = _cancel(engine, docnum)
+            if last or not clean or isinstance(error, (Interrupted, Stopped)):
+                return _hand_over(engine, f"{type(error).__name__}: {error}", clean=clean)
+            continue
+        engine._event("payment_page", ok=True, docnum=docnum)
+        return docnum
+    raise AssertionError("unreachable")
+
+
+def resume(engine, docnum: str) -> str:
+    """上次断在空档里、又交来了：按单号找回这张（不重录），只补付款方式。"""
+    from .engine import ANSWER_S, Unexpected
+
+    find = engine.recipe.find_document
+    engine.ensure_form(engine.draft.doc_type)
+    if not find or engine.in_edit():
+        raise Unexpected("cannot look the document up: Express is busy with another one")
+    engine.act([{"do": "find_document", **find, "number": docnum}, {"do": "wait", "ms": 900}])
+    if not engine._wait_for(lambda: _boxes(engine) or engine.docnum_text().strip() == docnum, ANSWER_S) or _boxes(engine):
+        raise Unexpected(f"document {docnum} was not found")
+    return finish(engine)
+
+
+def _change(engine, docnum: str) -> None:
+    from .engine import SLOW_SAVE_S, UNIT_WAIT_S, Unexpected
+
+    draft, page = engine.draft, engine.recipe.payment_page
+    total = draft.totals()["total"]
+
+    def need(check, problem: str, seconds: float = UNIT_WAIT_S):
+        found = engine._wait_for(check, seconds)
+        if not found:
+            raise Unexpected(problem)
+        return found
+
+    def box(rule: str):
+        """要的那个框弹出来了：回它；弹的是别的框就停。"""
+        for w in _boxes(engine):
+            if _is(engine, w, rule):
+                return w
+            raise Unexpected(f"unexpected box: {engine._text(w)[:120]}")
+        return None
+
+    if _boxes(engine) or engine.in_edit() or engine.docnum_text().strip() != docnum:
+        raise Unexpected(f"the screen is not on {docnum}")
+    engine.command("edit")
+    need(engine.in_edit, "Express did not open the document for editing")
+    engine.act([{"do": "keys", "text": "{F7}"}, {"do": "wait", "ms": 600}])
+    cash, other = need(lambda: money_cells(engine.field_map().values(), total, Decimal(0)), "the payment tab did not open")
+    engine.act([{"do": "grid_click", "offset": engine.form.spec["grid_offset"], "double": True}, {"do": "wait", "ms": 600}])
+    need(lambda: box("list"), "the list of payment methods did not open")
+    engine.act([{"do": "keys", "text": draft.pay_seq + "{ENTER}"}, {"do": "wait", "ms": 400}])
+    engine.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 600}])
+    want = f"{draft.pay_prefix}{docnum}"[:NUMBER_WIDTH]
+    seen = need(lambda: not _boxes(engine) and engine.seen(engine.state())[1].strip(), "the method was not entered")
+    if seen != want:
+        raise Unexpected(f"the list gave {seen[:20]!r}, want {want!r}")
+
+    for _ in range(STEPS_TO_NOTE):
+        before = (engine.state().get("focus") or {}).get("rect")
+        engine.act([{"do": "keys", "text": "{ENTER}"}, {"do": "wait", "ms": engine.form.header.get("wait_ms", 350)}])
+        if need(lambda: box("note") or (engine.state().get("focus") or {}).get("rect") != before, "the cursor does not move on") is not True:
+            break
+    if not box("note"):
+        raise Unexpected("the note box did not open")
+    engine.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 600}])
+    need(lambda: box("list"), "the list did not open again after the note")
+    engine.act([{"do": "dialog_button", "text": "ยกเลิก"}, {"do": "wait", "ms": 600}])
+    need(lambda: not _boxes(engine), "the list did not close")
+
+    def settled() -> bool:
+        cells = engine.field_map()
+        return _number(cells.get(cash)) == 0 and _number(cells.get(other)) == total
+
+    need(settled, f"the page does not show {total} paid by the chosen method")
+    engine.paying = "saving"  # 从这里起出的事不取消、不再试：只读账套判
+    engine.command("save")
+    engine.act([{"do": "wait", "ms": engine.recipe.save_wait_ms}])
+    engine._auto_dialogs()
+    need(lambda: engine._book_state().get("docnum") == docnum and not engine.in_edit(), "the change was not saved", SLOW_SAVE_S)
+    engine.paying = ""
+
+
+def money_cells(fields, cash: Decimal, other: Decimal) -> Optional[tuple]:
+    """付款页上面那一排金额格（多付 · 付现金 · 其他方式 · 预扣税，字在格子上方、没有左标签）：认「0 · 合计 · 0」这样紧挨的三格。
+    恰好一排才算，回（付现金格, 其他方式格）的句柄。"""
+    rows: Dict[int, List[Dict]] = {}
+    for f in fields:
+        if f.get("cls") == "Edit" and _number(f) is not None:
+            rows.setdefault(f["rect"][1], []).append(f)
+    hits = []
+    for row in rows.values():
+        row.sort(key=lambda f: f["rect"][0])
+        hits += [(b["hwnd"], c["hwnd"]) for a, b, c in zip(row, row[1:], row[2:]) if (_number(a), _number(b), _number(c)) == (0, cash, other)]
+    return hits[0] if len(hits) == 1 else None
+
+
+def _number(field) -> Optional[Decimal]:
+    text = str((field or {}).get("text") or "").replace(",", "").strip()
+    return Decimal(text) if re.fullmatch(r"-?\d+(\.\d+)?", text) else None
+
+
+def _boxes(engine) -> List[Dict]:
+    engine.act([{"do": "wait", "ms": 0}])
+    engine._wait_blocked()  # 别人占着行、Express 没响应：同固定流程一样先等
+    return engine._dialogs()
+
+
+def _is(engine, w: Dict, name: str) -> bool:
+    return bool(re.search(engine.recipe.payment_page[name], engine._text(w)))
+
+
+def _cancel(engine, docnum: str) -> bool:
+    """放弃这次修改（还没存第二次）：自己弹的框逐个收掉，再按「取消」。画面不是这张就不碰。收干净了回真；账套里是什么样由调用方另读。"""
+    from .engine import Crash
+
+    settling, engine._settling = engine._settling, True  # 收尾不因人点停止、有人在点而中断（同 abandon）
+    try:
+        for _ in range(8):
+            boxes = _boxes(engine)
+            if boxes:
+                button = "ตกลง" if _is(engine, boxes[-1], "note") or _is(engine, boxes[-1], "confirm") else "ยกเลิก"
+                engine.act([{"do": "dialog_button", "text": button}, {"do": "wait", "ms": 600}])
+            elif not engine.in_edit():
+                return True
+            elif engine.docnum_text().strip() != docnum:
+                return False
+            else:
+                engine.command("cancel")
+                engine.act([{"do": "wait", "ms": 600}])
+    except Crash:
+        raise
+    except Exception as error:  # noqa: BLE001 — 收不掉就留给人
+        engine._event("payment_page_left_open", error=str(error)[:200])
+    finally:
+        engine._settling = settling
+    return False
+
+
+def _hand_over(engine, problem: str, *, clean: bool) -> str:
+    """没改成：照账套里此刻的样子说原因、带单号交人。Express 收干净的不占着（同一本账套后面的单照录）。"""
+    found = engine._book_state()
+    if found.get("docnum"):  # 取消把改好的存进去了（Express 有明细时取消就是存档），或人自己改好了
+        return found["docnum"]
+    partial = dict((found.get("partial") or [{}])[-1])
+    engine.rec.update(reason=payment.left_reason(partial), detail=problem[:K.DETAIL_MAX], partial=partial, recheck=True)
+    if not clean:
+        engine.rec["held"] = True
+    engine._need_human_shot(engine.draft.doc_id)
+    return ""
+
+
+__all__ = ["finish", "money_cells", "resume"]

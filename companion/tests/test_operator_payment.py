@@ -68,17 +68,19 @@ def test_a_document_saved_as_cash_is_not_finished():
     head.update({"SUPCOD": draft.party_code, "DOCDAT": draft.day, "REFNUM": draft.ref_no, "DOCSTAT": "N"})
     rows["APTRN"] = [head]
     found = B.find_saved(draft, rows)
-    assert found["docnum"] == "" and found["partial"] == [{"docnum": "HP0000093", "missing": [B.GAP_PAYMENT]}]
+    assert found["docnum"] == "" and found["partial"] == [{"docnum": "HP0000093", "missing": [B.GAP_PAYMENT], "cash": True}]
+    head.update(CSHPAY=0)  # 改了一半：不说成「记的是付现金」
+    assert B.find_saved(draft, rows)["partial"] == [{"docnum": "HP0000093", "missing": [B.GAP_PAYMENT]}]
     head.update(CSHPAY=0, CHQPAY=head["NETAMT"], CHQPAS=head["NETAMT"])
     rows["APRCPCQ"] = [{"RCPNUM": "HP0000093", "CHQNUM": "TNHP0000093", "PAYAMT": head["NETAMT"]}]
     assert B.find_saved(draft, rows)["docnum"] == "HP0000093"  # 人改完了：认得出已录成
 
 
 def test_the_method_is_checked_against_the_book_before_anything_is_opened(book):  # noqa: F811
-    for prefix, account, bank in (("TN", BANK, "BB"), ("TA", OTHER, "")):
+    for prefix, account, bank, seq in (("TN", BANK, "BB", "03"), ("TA", OTHER, "", "04")):
         payload, refused = payment.settle(book, _bought(**_way(prefix, account)))
         draft = from_payload("D1", payload)
-        assert refused is None and (draft.pay_prefix, draft.pay_bank) == (prefix, bank)
+        assert refused is None and (draft.pay_prefix, draft.pay_bank, draft.pay_seq) == (prefix, bank, seq)
     _payload, refused = payment.settle(book, _bought(**_way("TN", OTHER)))
     assert refused[0] == "ACCOUNT_NOT_POSTABLE" and "its account is now" in refused[1]
     plain = _bought()
@@ -111,6 +113,16 @@ def test_the_recipe_and_the_fixed_steps_do_not_use_those_keys():
 
     folder = Path(payment.__file__).parent
     for path in [*folder.glob("*.py"), *(folder / "recipes").glob("*.json")]:
-        if path.name != "payment.py":
+        if path.name not in ("payment.py", "payment_page.py"):
             text = path.read_text(encoding="utf-8")
             assert "{F7}" not in text and "%a" not in text and "alt+a" not in text.lower(), path.name
+
+
+def test_a_sequence_number_two_methods_share_is_refused(book):  # noqa: F811
+    """真账套里 DOCCOD 有重复的：名单里敲它停不准，不开 Express。"""
+    from account_rules_fixture import seed
+
+    seed(book, "ISRUN", [{"DOCTYP": "ZP", "DOCCOD": "03", "PREFIX": "ZX", "ACCNUM01": OTHER}])
+    payload = _bought(**_way("TN", BANK))
+    same, refused = payment.settle(book, payload)
+    assert same is payload and refused[0] == "OPERATOR_UNSUPPORTED" and "sequence number" in refused[1]

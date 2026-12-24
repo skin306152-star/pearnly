@@ -24,6 +24,7 @@ from typing import Callable, Dict, List, Optional
 
 from . import book as B
 from . import contract as K
+from . import payment
 from .draft import Draft
 from .engine import LEFT_OPEN, STOPPED, Crash, NeedHuman, Stopped
 from .helper import BudgetStop
@@ -817,9 +818,17 @@ class Runner:
                 return
         self._set(status=K.BATCH_FINISHED, reason="", current="", finished=self.clock())
 
+    def _unpaid(self, d: DocState, draft, found: Dict) -> str:
+        """上次存成了付现金、只差付款方式的那张单号：这种单真机走通了「按单号找回补完」（配方 ``payment_page.resume``）、是本批次开录后新出现的，
+        才自己补；别的回空，照旧带单号交人。"""
+        docnum = payment.cash_docnum(found)
+        page = getattr(getattr(self.engine, "recipe", None), "payment_page", None) or {}
+        return docnum if docnum and draft.doc_type in page.get("resume", ()) and d.crashes < 2 and self.may_void(docnum) else ""
+
     def _left(self, d: DocState, found: Dict) -> None:
         """账套里留着这张的半截单：带单号交人。崩溃留下的空单头照旧 placeholder_left；保存途中停下的半截单 partial_saved（带缺什么）。"""
-        d.reason = "placeholder_left" if d.crashes else "partial_saved"
+        partial = (found.get("partial") or [{}])[-1]
+        d.reason = payment.LEFT if partial.get("cash") else "placeholder_left" if d.crashes else "partial_saved"
         d.status, d.detail = K.WAITING, ",".join(found["placeholders"])
         d.partial = dict((found.get("partial") or [{}])[-1]) if found.get("partial") else {}
         d.recheck = True
@@ -843,6 +852,7 @@ class Runner:
         draft = self.draft_type(**d.draft)
         void_tries = 0   # 这一次交来作废途中断了几回（不落盘：人再点一次就重新算）
         while True:
+            unpaid = ""
             if d.status == K.ENTERING:
                 found = self._in_book(d, draft)
                 if found["docnum"]:
@@ -876,7 +886,8 @@ class Runner:
                         d.status, d.reason, d.detail, d.recheck = K.SKIPPED, STOPPED, "", True
                         self._set(status=K.BATCH_STOPPED, reason="", current="")
                         return False
-                if found["placeholders"]:
+                unpaid = self._unpaid(d, draft, found)
+                if found["placeholders"] and not unpaid:
                     self._left(d, found)
                     return True
                 if d.held and self.state.held == d.doc_id:   # 作废成了，但 Express 上还挡着框：不在上面录，留给人；再交来先读账套
@@ -890,10 +901,11 @@ class Runner:
                     d.status, d.reason = K.WAITING, "crash_repeated"
                     self._set(current="")
                     return True
-            d.status, d.counts_before = K.ENTERING, (self.before(draft) if self.before else self.book.counts())
+            if not unpaid:
+                d.status, d.counts_before = K.ENTERING, (self.before(draft) if self.before else self.book.counts())
             self._set(current=d.doc_id)
             try:
-                rec = self.engine.run(draft)
+                rec = self.engine.run(draft, unpaid=unpaid, since=d.counts_before) if unpaid else self.engine.run(draft)
             except Stopped:
                 self._set(status=K.BATCH_STOPPED, reason="", current="")
                 return False

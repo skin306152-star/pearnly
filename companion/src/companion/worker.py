@@ -569,6 +569,14 @@ class _HalfwayAcks:
         return self._qc.ack_failure(task_id, error, **options)
 
 
+def _operator_can_pay(payload: dict) -> bool:
+    """代录能不能给这张单选付款方式：只有 Express、配方里真机走通的单种。"""
+    from .express_operator import payment
+    from .express_operator.contract import TARGET_EXPRESS, target_of
+
+    return target_of(payload) == TARGET_EXPRESS and payment.allowed(payload.get("doctype"))
+
+
 def _handle_operator_task(cfg, qc, task, st):
     """代录一张（写账线里，与直写同一把账套锁 PEARNLY.LCK、同一条单线程）。代录包只在这里按需导入：不代录时零占用。
 
@@ -581,8 +589,8 @@ def _handle_operator_task(cfg, qc, task, st):
 
     from . import guided
 
-    if guided.pays_by_method(task.payload or {}) or guided.uses(task.payload or {}) and not guided.operator_allowed(task.payload or {}):
-        # 付款方式（载荷 30）代录不会选，录了就成付现金：服务端交代录时本来就去掉，这里兜底。载荷 21（引导录入）的新键：代录只收建新物料用的四个行键（单位码、科目组、分类、允许负库存，11-12 晚）与到期日（12-22），
+    if guided.pays_by_method(task.payload or {}) and not _operator_can_pay(task.payload) or guided.uses(task.payload or {}) and not guided.operator_allowed(task.payload or {}):
+        # 付款方式（载荷 30）：真机还没走通的单种不录（录了会停在付现金）。载荷 21（引导录入）的新键：代录只收建新物料用的四个行键（单位码、科目组、分类、允许负库存，11-12 晚）与到期日（12-22），
         # 带了别的新键不录（服务端本来不派，这里兜底），转人工
         qc.ack_failure(task.id, "guided entry keys are not supported for operator entry", error_code="PAYLOAD_INVALID",
                        outcome="needs_review")
