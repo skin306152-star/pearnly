@@ -5,7 +5,7 @@ description: 验证 CC 桌面版（Windows 端，companion/ 下的代码）：�
 
 # 验证：CC 桌面版
 
-> 状态：2026-12-24 起草，尚未实跑。
+> 状态：2026-12-24 实跑过的只有第 1 节（本机单测）和两条只读查询（`cc_power.py state`、`maclab_pc.py status`）。打包、装包、接栈、切域名、收尾（第 2–9 节）没跑：这些要换测试机上的 CC，留给第一个真要验 CC 桌面版的任务，跑的时候把不对的地方改掉。
 
 先读 [总入口](../../../../.claude/skills/verify/SKILL.md)。与服务端的约定由 `tests/test_companion_contract.py` 守住；发版门槛在 ADR-029。占位符的真实值在本机对照表。
 
@@ -59,14 +59,17 @@ gh run download <运行编号>            # 取安装包
 ```bash
 scripts/maclab.sh up <erp|cowork>                 # 从家目录下的工作树起；起前先 heavy-ok
 MACLAB_SRC=<被测工作树> scripts/maclab.sh live <erp|cowork>
-python3 scripts/acceptance/maclab_pc.py prepare --host testpc2
-python3 scripts/acceptance/maclab_pc.py attach --host testpc2
+python3 scripts/acceptance/maclab_pc.py status  --host testpc2                       # 只读：现有连接档案、配置哈希、CC 是否在跑；接手时先记下
+python3 scripts/acceptance/maclab_pc.py prepare --host testpc2 --address <本机此刻的局域网地址>
+python3 scripts/acceptance/maclab_pc.py attach  --host testpc2 --app <erp|cowork>
 # 验证……
-python3 scripts/acceptance/maclab_pc.py release --host testpc2
+python3 scripts/acceptance/maclab_pc.py release --host testpc2 --expect <接手时的配置哈希前 8 位>
 scripts/maclab.sh down <erp|cowork>
 ```
 
 - `live` 会打印挂的是哪个提交，拿它核对。
+- `--address` 每次先查（`ipconfig getifaddr en0`），开发机的局域网地址会变，脚本里的默认值可能是旧的；写错了测试机的 hosts 会指到别的机器。
+- `status` 的输出里有连接档案和账套路径，不贴进任务记录。
 - 另起的栈在 `down`、`reset`、`live` 时必须带齐起栈时的全部变量，否则会删到默认栈的状态目录。
 - 这套栈的页面实时推送不通，验「推送到页面」别用它。
 
@@ -76,9 +79,9 @@ scripts/maclab.sh down <erp|cowork>
 bash scripts/testenv.sh lab-start <产品>
 python3 scripts/acceptance/cc_switch.py apply --host <测试机> --channel core --domain <测试租户域名>
 # 验证……
-python3 scripts/acceptance/cc_switch.py restore --host <测试机>
+python3 scripts/acceptance/cc_switch.py restore --host <测试机> --domain <测试租户域名>
 bash scripts/testenv.sh lab-stop <产品>
-python3 scripts/acceptance/cc_switch.py settle --host <测试机>
+python3 scripts/acceptance/cc_switch.py settle --host <测试机> --domain <测试租户域名>
 ```
 
 - 切域名前后测试机都要刷新 DNS 并以普通权限重启 CC，再核 CC 的连接到的是哪一边。

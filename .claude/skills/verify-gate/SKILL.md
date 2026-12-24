@@ -34,10 +34,10 @@ FLOWS_BASE=origin/main SKIP_NPM_CI=1 python3 ~/pearnly-devtools/gate_guard.py . 
 **读结果**：
 
 ```bash
-grep -E "^exit=|^EXIT=|^FAIL|GUARD" <日志文件>
+grep -E "^GATE EXIT|^FAIL|GUARD" <日志文件>
 ```
 
-`exit=0` 并且没有 `FAIL` 行才算过。后台任务通知里的退出码只是外层命令的，不能当结果。高负载下个别测试会超时，单跑能过的先单跑确认，再说是不是环境问题。
+日志里每一步一行 `ok: <命令>` 或 `FAIL(<退出码>): <命令>`，最后一行 `GATE EXIT <码>`。`GATE EXIT 0` 并且没有 `FAIL`、`GUARD` 行才算过。后台任务通知里的退出码只是外层命令的，不能当结果。高负载下个别测试会超时，单跑能过的先单跑确认，再说是不是环境问题。
 
 ## 2. 候选检查
 

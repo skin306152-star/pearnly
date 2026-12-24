@@ -5,7 +5,7 @@ description: 在本机实验栈上验证网页改动：起回归实验栈并挂�
 
 # 验证：网页与流程（本机）
 
-> 状态：2026-12-24 起草，尚未实跑。
+> 状态：第 1–5 节 2026-12-24 照着实跑通过（另起一套栈、冒烟自检、页面与扫码入口各一个、单条流程用例、换提交后重建并核哈希、收尾）。第 6、7 节要用测试机和部署，没跑。
 
 先读 [总入口](../verify/SKILL.md) 的「什么算通过」和「动手前」。命令的权威来源是 [流程用例说明](../../../tests/flows/README.md) 与 [冒烟说明](../../../scripts/smoke/README.md)，这里是动手顺序和容易错的地方。
 
@@ -34,7 +34,8 @@ PEARNLY_REGRESSION_SRC=$PWD docker compose -p $PEARNLY_FLOWS_LAB -f infrastructu
 docker compose -p $PEARNLY_FLOWS_LAB -f infrastructure/compose/regression-lab.yml exec -T bench env/bin/python /workspace/scripts/regression/lab_init.py
 ```
 
-- 等 `lab_init.py` 打完最后一个 `READY <站点>` 再做别的。
+- 等 `lab_init.py` 打完最后一个 `READY <站点>` 再做别的：三个产品各三个站点，共 9 行。空闲的机器上从构建前端到全部就绪约 5 分钟。
+- 在 zsh 里别把一整条 compose 命令存进变量再执行，它不拆词，会报找不到文件；每次写全，或在 bash 里做。
 - 两个前端产物缺了或比源码旧，流程运行器会拦下并打印构建命令。
 - 共用的那一套（默认栈名）全机只有一套：要用它，起停之前先问主会话，用完停之前再问一次有没有人接着用。
 
@@ -53,12 +54,15 @@ docker compose -p $PEARNLY_FLOWS_LAB -f infrastructure/compose/regression-lab.ym
 docker ps -a                                                                              # 看有没有自己留下的容器
 ```
 
+`stop` 之后 bench、agents 两个容器显示 `Exited (137)` 是正常的。这套栈不再用了就 `down -v` 连卷一起删，再看一遍容器和卷都没有自己的。
+
 谁起的栈谁停。中途被停过的栈，下一轮之前 `down -v` 重建，否则残留数据会造成成片假红。
 
 ## 2. 无头浏览器点真入口
 
 - 浏览器用环境变量 `SMOKE_CHROME` 指的无头版，不借日常用的浏览器。
-- 登录不输密码：在站点容器里给测试账号建会话拿 `sid`，用法在 `scripts/smoke/session.py` 文件头（建会话、切当前公司、收尾删会话并还原公司）。
+- 登记过的入口最省事的点法：`python3 scripts/smoke/run.py --target local --entry <入口编号> --out <结果.md>`，它自己建会话、开无头浏览器、跑探针、删会话。入口编号在共用件登记表里。
+- 要自己写探针时，登录不输密码：在站点容器里给测试账号建会话拿 `sid`，用法在 `scripts/smoke/session.py` 文件头（建会话、切当前公司、收尾删会话并还原公司）。脚本要拷进 bench 容器，在 `sites` 目录下用 `../env/bin/python` 跑，换别的目录会找不到站点。`sid` 等于登录态，存文件用，不打印、不写进记录。
 - 驱动：`node scripts/smoke/drive.mjs '<JSON>'`，字段 `url`、`cookie_domain`、`sid`、`ua`、`probe`、`args`、`wait_ms`。页面未捕获异常和 `console.error` 一律算不通过。
 - 界面类验收必须在界面上真点；接口只能补证服务端行为。
 - 点完读回：按主键从站点读出单据、状态、金额，和页面上看到的比。
@@ -82,6 +86,8 @@ python3 scripts/flows/run.py --flow <id> --dataset new --viewport desktop   # �
 - 判红之前先排除环境：容器是否被内存上限杀掉（`docker inspect` 看 `OOMKilled`）、栈里是不是旧代码、是否在泰国时间 00:00–07:00 跨月。
 - 全套只在发布提交上跑一次，由主会话安排，分支上不跑全套。
 - 要截图：设 `PEARNLY_FLOWS_SHOTS=<目录>`。
+- 结果末尾的「收尾时产品拒删、跳过 on_trash 才删掉」是运行器清自己造的数据时的说明，不是失败；通过与否看 `runs passed` 那一行和退出码。
+- 这次改动没碰到任何登记的入口时，`--changed` 会报 `0 flows`、退出码 0，属正常。
 - 新加一条流程：要在两套数据、两种宽度上都过，并且在新起的栈上单跑也过。
 
 ## 4. 相机与扫码

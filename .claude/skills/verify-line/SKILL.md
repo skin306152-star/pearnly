@@ -5,7 +5,7 @@ description: 用测试手机经 adb 验证 LINE 入口：直达测试官方号�
 
 # 验证：LINE 真机
 
-> 状态：2026-12-24 起草，尚未实跑。
+> 状态：第 1、2、7 节 2026-12-24 照着实跑通过（拿锁、看指向、唤醒、直达链接进测试官方号、读标题、截图、回桌面、释放）。第 3–6 节没跑。
 
 先读 [总入口](../verify/SKILL.md)。真机由我们自己经 adb 测，不请负责人动手；只有确实必须本人做的步骤（输密码、付款）才找他。占位符的真实值在本机对照表。
 
@@ -27,6 +27,11 @@ adb devices                         # 看到 <测试手机序号> 才继续；�
 bash scripts/testenv.sh where       # 测试租户现在指向线上还是测试机
 ```
 
+- 手机熄屏时先唤醒并划开锁屏（只有滑动锁，不需要密码；哪天要密码了就停，请负责人解）：
+  ```bash
+  adb -s <测试手机序号> shell input keyevent KEYCODE_WAKEUP
+  adb -s <测试手机序号> shell wm dismiss-keyguard
+  ```
 - 要用测试机屏幕显示码图时，由主会话排先后。
 - 刚切过测试域名：手机上先强制关闭一次浏览器和 LINE 再开，否则请求还走旧连接。
 - 不是改识别本身的测试，票面识别用喂入的结果，不调真识别（见 verify-ledger-write 第 6 节）。
@@ -35,13 +40,16 @@ bash scripts/testenv.sh where       # 测试租户现在指向线上还是测试
 
 ```bash
 adb -s <测试手机序号> shell am start -a android.intent.action.VIEW -d "https://line.me/R/oaMessage/@<测试官方号 ID>/"
-# 核对标题 → 操作 → 截图
+adb -s <测试手机序号> shell uiautomator dump /sdcard/<自己的前缀>-ui.xml      # 取回后找 resource-id 以 header_title 结尾的节点，它的 text 就是聊天标题
+# 标题等于测试官方号的名字才继续 → 操作 → 截图
+adb -s <测试手机序号> exec-out screencap -p > <证据目录>/<步骤>.png
 adb -s <测试手机序号> shell input keyevent KEYCODE_HOME
 ```
 
 - 三个产品各有一个测试官方号，ID 在本机对照表。品牌官方号不是测试号，别弄混。
 - adb 默认打不了泰文，要经剪贴板或专用输入法。
 - 没弹键盘时别按返回键收键盘，会把浏览器退到桌面。
+- 推到手机上的临时文件（界面树、测试图片）用自己的前缀，用完删。
 
 ## 3. 从 LINE 进网页
 

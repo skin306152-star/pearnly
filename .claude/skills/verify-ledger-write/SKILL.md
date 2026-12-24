@@ -5,7 +5,7 @@ description: 验证写进 Express 或 MR.ERP 的路径：只写测试账套、�
 
 # 验证：写账与读回
 
-> 状态：2026-12-24 起草，尚未实跑。
+> 状态：只读的部分 2026-12-24 照着实跑通过（拿锁、探测、整本快照两次、按表读回、前后对比、核对、删快照、释放）。真写一张单再读回（第 3 节）、MR.ERP（第 5 节）、还原（第 8 节第 2 步）没跑。
 
 先读 [总入口](../verify/SKILL.md) 和 [SECURITY.md](../../../docs/SECURITY.md) 第 3 节。写错账套是最高级的缺陷，这份的每一步都不省。占位符的真实值在本机对照表。
 
@@ -26,12 +26,17 @@ python3 scripts/acceptance/locks.py acquire "ledger:<账套>" --holder <窗口�
 1. **核对落点**：这家公司现在用的是哪本账套。测试租户上有公司连着真实客户账套，位置勾选也可能带出别的盘的真账套。不是测试套就停。
 2. **看时间**：账套服务器晚上会关机，要用它的实测在 20:40 前收尾；云端 Express 主机只在泰国时间 20:00–07:00 连。不轮询服务器是否开机。
 3. **避开别人**：测试账套有别人在用，另选客户、新建单据。
-4. **取快照**（在测试机上以桌面用户跑，入口是 `scripts/acceptance/targets.py`）：
-   ```bash
-   python ledger.py probe <账套目录>                       # 没人开着才继续
-   python ledger.py snapshot <账套目录> <快照目录> --note "<用途>"
+4. **取快照**。账本工具在测试机上跑，但从开发机发起：远程账号读不到账套服务器，要借桌面用户的一次性任务，`scripts/acceptance/targets.py` 把这些都包好了。
+   ```python
+   # 在仓库根用 python3 跑；主机别名连不上时设环境变量换另一种连法，见本机对照表
+   import sys; sys.path.insert(0, "scripts/acceptance")
+   from targets import Windows, Ledger
+   book = Ledger(Windows("testpc2"), r"<账套目录>")
+   print(book.probe())                                   # busy 为空才继续
+   print(book.snapshot(r"<快照目录>", "<用途>"))        # 回文件数与字节数
    ```
-   快照放测试机本机盘，不覆盖，要重取就换名字。
+   快照放测试机本机盘，不覆盖，要重取就换名字。一本约 170 个文件的账套，探测约 15 秒，快照约 20 秒。
+   下面第 4、8 节的 `python ledger.py …` 是工具在测试机上的原始命令；从开发机发起就用同一个 `book` 的 `call("rows", …)`、`diff(前, 后)`、`verify(快照)`、`restore(快照)`。
 
 ## 3. 走真入口写
 
@@ -96,4 +101,5 @@ python3 scripts/acceptance/locks.py acquire "mrerp:<测试账号>" --holder <窗
 
 1. 任务记录里登记：写了哪本账套、哪些单号、读回结果、快照位置。
 2. 需要还原的：`python ledger.py restore <快照目录> <账套目录>`，再 `verify`。
-3. 释放占用。
+3. 自己建的快照目录删掉并回读。每次调用还会在测试机工作目录的 `jobs` 下留三个小文件（参数、输出、完成标记），输出里有账套数据，一并删掉自己这几次的。
+4. 释放占用。
