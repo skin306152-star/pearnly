@@ -196,9 +196,9 @@ def _synced_parties(company, direction) -> list:
     from pearnly_core.express_rules.push.choices import _strip_prename
     from pearnly_erp_portal.masters import access  # 主档归属口径唯一的家
 
-    doctype, name = ("ERP Customer", "customer_name") if direction == "sales" else ("ERP Supplier", "supplier_name")
+    master, name = ("ERP Customer", "customer_name") if direction == "sales" else ("ERP Supplier", "supplier_name")
     return [{"code": r.express_code, "name": _strip_prename(r.name_text), "tax_id": r.tax_id or "", "branch": r.branch_no or ""}
-            for r in frappe.get_all(doctype, filters={**access.ledger_filters(company), "ledger": contracts.LEDGER_MRERP, "is_active": 1},  # bounded: 一家公司的对方主档
+            for r in frappe.get_all(master, filters={**access.ledger_filters(company), "ledger": contracts.LEDGER_MRERP, "is_active": 1},  # bounded: 一家公司的对方主档
                                     fields=["express_code", f"{name} as name_text", "tax_id", "branch_no"], limit_page_length=0)]
 
 

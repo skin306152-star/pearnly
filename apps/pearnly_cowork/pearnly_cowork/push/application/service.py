@@ -1269,8 +1269,8 @@ def _save_mrerp_party(doc, loaded, account_set_key, items) -> tuple:
         value = code_rules.choose(str(item.get("value") or "").strip(), list(options))
         if value not in options:
             frappe.throw(_("cowork.choice.invalid"))
-        saved += int(choice_store.record(loaded.doc.name, target.account_set, "party", question.get("record_subject") or question["subject"],
-                                         value, options[value] or question["label"]))  # loop-query: 一张票一个对方
+        label = options[value] or question["label"]
+        saved += int(choice_store.record(loaded.doc.name, target.account_set, "party", question.get("record_subject") or question["subject"], value, label))  # loop-query: 一张票一个对方
     return saved, rest
 
 
