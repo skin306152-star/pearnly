@@ -304,6 +304,22 @@ def due_date_be(due, docdate_be: str) -> str:
     return f"{(parsed.year + 543) % 100:02d}{parsed.month:02d}{parsed.day:02d}"
 
 
+_DAY_COUNT = re.compile(r"(?<!\d)0*([1-9]\d{0,2})\s*(?:วัน|days?\b)", re.I)
+
+
+def _sure_credit_days(fields: Mapping[str, Any]) -> int:
+    """票面写明、说得准的账期天数，否则 0。比 `payment_terms.days` 严：那边读错只影响一张单的到期日，这里会留在对方档上。票面没印到期日时
+    到期日就是用同一个天数算的，两边对得上不能证明没读错。付款方式栏只看勾上的框，写了几个天数的不算；备注里要写明「วัน / days」
+    （「Net 50 kg」是净重）。"""
+    method = payment_terms.ticked(fields.get("payment_method"))
+    days = payment_terms.days({"payment_method": method})
+    if days:
+        return days if len(set(_DAY_COUNT.findall(method))) <= 1 else 0
+    notes = str(fields.get("notes") or "")
+    days = payment_terms.days({"notes": notes})
+    return days if str(days) in _DAY_COUNT.findall(notes) else 0
+
+
 def with_new_party_terms(payload: Dict[str, Any], fields: Mapping[str, Any]) -> None:
     """新建的对方档带上票面写明的账期天数（对方块 ``payterm``，桌面端写进新档 PAYTRM）。只在天数与这张单的到期日对得上时带：只印到期日、
     月结、人改过到期日的说不准是不是这家的约定，不带，Express 照旧记 0；到期日只有赊单有，现购现销自然不带。给了编码的是现成的档，不带
@@ -312,7 +328,7 @@ def with_new_party_terms(payload: Dict[str, Any], fields: Mapping[str, Any]) -> 
     due = payload.get("due_date_be")
     if not due or not isinstance(block, dict) or block.get("code"):
         return
-    days = payment_terms.days(fields)
+    days = _sure_credit_days(fields)
     start = _be_day(str(payload.get("docdate_be") or ""))
     if days and (_be_day(due) - start).days == days:
         block["payterm"] = days
