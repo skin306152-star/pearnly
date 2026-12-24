@@ -35,7 +35,7 @@
 | `erp.serials.dialog`（同类那处） | ERP | 通过 | 流程 erp.stock-in.units、erp.stock-transfer + 车辆探针 |
 | `shared.navigation` | 共用 | 通过 | 冒烟三产品页面都开得出；本次不改菜单 |
 | `erp.scan.pick-product` | ERP | 没测到 | 没有自动流程，要造撞码存量；读代码：本次不碰扫码与候选弹窗 |
-| `erp.line.stocktake.liff-camera`、`cowork.line.stocktake.liff-camera` | ERP、Cowork | 没测到 | 只能真机；今晚三星有人在用。改到的只是盘点码框去编号那几行挪进共用层，读码与开相机没动 |
+| `erp.line.stocktake.liff-camera`、`cowork.line.stocktake.liff-camera` | ERP、Cowork | 通过 | 真机，见下节 |
 
 流程：28 条，两套数据 × 电脑 / 手机，104/105 过（`flows.json`，头 a196d0b43）；唯一红是部门流程 new / mobile「原生接口」步页面被 403 带走（旧红，见上），改后部门流程 4/4（`dept.json`）。
 
@@ -55,5 +55,5 @@
 
 ## 真机
 
-- 真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-24 | 493020fb0 | 未上真机 | 没测到：今晚三星有人在用，随集成头排真机 | 盘点码框去编号的几行挪进共用选择框；读码与开相机没动
-- 真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-24 | 493020fb0 | 未上真机 | 没测到：今晚三星有人在用，随集成头排真机 | 同上（Cowork 那份）
+- 真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-25 | a0b8690d3d93d3c57a9938f7a9d2331cdee55dbc | 三星 SM-A146P · ERP-TEST，对着测试机 1 屏幕 | 通过 | 菜单「盘点」→ 小窗打开盘点页 → 进行中的盘点 → 开始盘点。打字找出两件同名物料，第二行是商家编号（PN00040、P-000024），没有内部编号；选第一件填 7，落到 PN00040、数量 7。点扫码弹相机授权，选「仅允许本次」→ 读到二维码 PN00090，填 8，落到 PN00090、数量 8。没填时的下拉列表也只有名称、编码、条码
+- 真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-25 | a0b8690d3d93d3c57a9938f7a9d2331cdee55dbc | 三星 SM-A146P · Cowork-test，对着测试机 1 屏幕 | 通过 | 菜单「库存盘点」→ 小窗打开盘点页 → 进行中的盘点 → 开始盘点。打「P-001」，下拉只有名称、编码、条码，没有内部编号；选 P-0015 填 4，落到 P-0015、数量 4。点扫码弹相机授权，选「仅允许本次」→ 读到 P-0017 的条码（做成二维码），填 5，落到 P-0017、数量 5
