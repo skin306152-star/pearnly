@@ -16,8 +16,7 @@
   "account": 1,
   "amount": 1,
   "item_mode": 1,
-  "qty": 1,
-  "unit_price": 1
+  "qty": 1
  },
  "companion/src/companion/dbf_fields.py": {
   "amount": 1
@@ -44,7 +43,6 @@
   "acccod": 1,
   "amount": 1,
   "cost": 1,
-  "qty": 1,
-  "unit_price": 1
+  "qty": 1
  }
 }
