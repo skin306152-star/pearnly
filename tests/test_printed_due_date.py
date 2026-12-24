@@ -102,6 +102,43 @@ class DueDate(unittest.TestCase):
             paid = payload(direction, **{**printed, "posting_payment_manual": "cash"})
             self.assertNotIn("payterm", paid[block])
 
+    def test_mrerp_creates_a_new_party_with_the_same_credit_days(self):
+        """12-25：MR.ERP 导入单据照对方档带账期、算到期日，所以随单新建的档要带票面账期；判法与 Express 同一个（D-103）。"""
+        from types import SimpleNamespace
+
+        from pearnly_core.mrerp.push import autocreate
+        from pearnly_core.mrerp.push.xlsx import customer, supplier
+
+        def created(direction, doc_type="", **fields):
+            made = []
+            adapter = SimpleNamespace(module=SimpleNamespace(doc_type=doc_type), create_customers=lambda rows, m: made.extend(rows) or {},
+                                      create_suppliers=lambda rows, m: made.extend(rows) or {})
+            step = autocreate.provision_suppliers if direction == "purchase" else autocreate.provision_customers
+            step(adapter, [history(direction, **fields)], {})
+            [party] = made
+            return party, (supplier.build_supplier_row(party, {})[16] if direction == "purchase" else customer.build_customer_row(party, {})[19])
+
+        printed = {"due_date": "2027-01-14", "payment_method": "เครดิต 30 วัน"}
+        for direction, credit in (("purchase", "purchase"), ("sales", "sales_credit")):
+            for fields, want in ((printed, 30), ({**printed, "due_date": "2027-01-31"}, 0), ({"due_date": "2027-01-14"}, 0), ({}, 0),
+                                 ({**printed, "due_date": ""}, 0), ({"due_date": "2027-01-14", "printed_credit_days": 30}, 30)):
+                party, cell = created(direction, credit, **fields)
+                self.assertEqual((party.get("credit_days", 0), cell), (want, want), (direction, fields))
+        self.assertEqual(created("purchase", "purchase", **printed, posting_payment_manual="cash")[1], 0)
+        self.assertEqual(created("sales", "sales_cash", **printed)[1], 0)
+
+    def test_an_erp_document_gives_mrerp_its_due_date_and_credit_days(self):
+        from pearnly_erp_portal.express import contracts
+        from pearnly_erp_portal.mrerp import contracts as mrerp
+
+        for days, due, want in ((30, "2027-01-14", ("2027-01-14", 30)), (0, "2027-01-14", ("2027-01-14", None)), (30, "", (None, None))):
+            body = contracts.document(
+                ref="PI-1", direction="purchase", doc_date="2026-12-15", number="IV-1", company={"tax_id": "0105548082417", "branch": ""},
+                party={"name": "บริษัท ทดสอบ จำกัด", "tax_id": "0105546015062", "branch": "00000"}, paid=False, has_vat=True, total="107.00",
+                vat="7.00", lines=[{"name": "ปูน", "qty": 1, "amount": 100, "stock": False}], due=due, term_days=days)
+            fields = mrerp.history(body, company_name="A")["fields"]
+            self.assertEqual((fields.get("due_date"), fields.get("printed_credit_days")), want)
+
     def test_an_operator_document_with_a_due_date_waits_for_a_desktop_that_fills_it(self):
         """人在复核里确认过的到期日不许悄悄换成对方档的账期（主会话 12-22 更正）：带到期日的代录单一律带键、盖 27，旧桌面版不领、
         转人工「版本过旧」，更新后用原按钮再交；不带的版本不变，旧桌面版照常领。"""

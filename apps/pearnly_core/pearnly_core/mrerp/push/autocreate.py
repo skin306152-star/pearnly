@@ -9,6 +9,8 @@ mappings['_mrerp_auto_create_customer'/'_mrerp_auto_create_product']=False 可�
 import re
 from typing import Any, Dict, List
 
+from pearnly_core.express_rules.push import credit_days
+from pearnly_core.express_rules.push.primitives import parse_invoice_date
 from pearnly_core.mrerp import item_units, new_units
 from pearnly_core.mrerp.push.xlsx import fmt
 from pearnly_core.mrerp.push.xlsx.lookups import (
@@ -18,7 +20,15 @@ from pearnly_core.mrerp.push.xlsx.lookups import (
     invoice_buyer_code,
     lookup_customer_code,
 )
-from pearnly_core.mrerp.push.xlsx.purchase import EXPENSE_ITEM_CODE_DEFAULT, expense_cfg
+from pearnly_core.mrerp.push.xlsx.purchase import EXPENSE_ITEM_CODE_DEFAULT, expense_cfg, is_cash_purchase
+
+
+def _with_terms(party: Dict[str, Any], h: Dict[str, Any]) -> Dict[str, Any]:
+    """赊账单随单新建的对方带票面写明的账期天数（``credit_days``，导入表「เครดิตเทอม」），与 Express 同一个判法（`credit_days.for_new_party`）。
+    MR.ERP 导入单据时照档算到期日；单据导入表没有账期、到期日栏，已有的档与这张票不同的带不进去。"""
+    fields = h.get("fields") if isinstance(h.get("fields"), dict) else {}
+    days = credit_days.for_new_party(fields, parse_invoice_date(h.get("invoice_date") or fields.get("date")), parse_invoice_date(fields.get("due_date")))
+    return {**party, "credit_days": days} if days else party
 
 
 def _buyer_from_history(h: Dict[str, Any]) -> Dict[str, str]:
@@ -51,6 +61,7 @@ def provision_customers(adapter, valid: List[Dict[str, Any]], mappings: Dict[str
     if not isinstance(mappings, dict) or not mappings.get("_mrerp_auto_create_customer", True):
         return
     cash_fallback = mappings.get("_mrerp_cash_customer_fallback", True)
+    on_credit = getattr(getattr(adapter, "module", None), "doc_type", "") != "sales_cash"
     pending: Dict[str, Dict[str, str]] = {}
     inject: List[tuple] = []
     for h in valid:
@@ -58,7 +69,7 @@ def provision_customers(adapter, valid: List[Dict[str, Any]], mappings: Dict[str
         cid = str(h.get("client_id") or "").strip()
         if not cid and invoice_buyer_code(h):
             # 无关联客户但票面有买方税号 → 按买方建（码 = 税号；生成器 resolve_customer_code 同源取码，不注入）。
-            buyer = _buyer_from_history(h)
+            buyer = _with_terms(_buyer_from_history(h), h) if on_credit else _buyer_from_history(h)
             pending.setdefault(buyer["code"], buyer)
             continue
         if not cid:
@@ -72,7 +83,7 @@ def provision_customers(adapter, valid: List[Dict[str, Any]], mappings: Dict[str
             continue
         if lookup_customer_code(cid, mappings):
             continue  # 已映射,跳过
-        buyer = _buyer_from_history(h)
+        buyer = _with_terms(_buyer_from_history(h), h) if on_credit else _buyer_from_history(h)
         if not buyer["code"]:
             continue
         pending.setdefault(buyer["code"], buyer)
@@ -145,6 +156,8 @@ def provision_suppliers(adapter, valid: List[Dict[str, Any]], mappings: Dict[str
             continue
         if seller["code"] in have:
             continue
+        if not is_cash_purchase(h):
+            seller = _with_terms(seller, h)
         pending.setdefault(seller["code"], seller)
     if pending:
         adapter.create_suppliers(list(pending.values()), mappings)
