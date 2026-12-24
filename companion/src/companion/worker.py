@@ -486,7 +486,7 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     qc.ack_failure(
         task.id, res.error, error_code=res.error_code, outcome=outcome, meta=meta
     )
-    _note_failed(payload, res.error_code, cfg.ui_lang)
+    _note_failed(payload, res.error_code, cfg.ui_lang, res.error)
     return outcome  # waiting_lock 等 → 调用方据此设托盘状态(占用≠失败)
 
 
@@ -508,8 +508,9 @@ def _tell_address_cut(meta: dict, lang: str) -> None:
         activity("log_address_cut", lang=lang, code=code, rest=rest)
 
 
-def _note_failed(payload: dict, code: Optional[str], lang: str) -> None:
+def _note_failed(payload: dict, code: Optional[str], lang: str, error: object = "") -> None:
     """给人看的活动日志记一行：哪种单没写进去、为什么（与网页、LINE 同一句）。英文原文与码只在 companion.log。"""
+    from . import account_refusal
     from .i18n import default_lang, normalize, t
     from .write_reasons import REASONS
 
@@ -518,8 +519,9 @@ def _note_failed(payload: dict, code: Optional[str], lang: str) -> None:
     kind = "pos" if payload.get("pos") else direction if direction in ("sales", "stock", "receipt") else "purchase"
     reason = REASONS.get(str(code or ""))
     doc = t(f"doc_{kind}", lang)
-    if reason:
-        activity("log_doc_failed", lang=lang, doc=doc, reason=dict(zip(("zh", "th", "en", "ja"), reason))[lang])
+    said = account_refusal.sentence(error, lang) if code == account_refusal.CODE else ""   # 说清是哪个科目，同网页那句
+    if said or reason:
+        activity("log_doc_failed", lang=lang, doc=doc, reason=said or dict(zip(("zh", "th", "en", "ja"), reason))[lang])
     else:
         activity("log_doc_failed_plain", lang=lang, doc=doc)
 

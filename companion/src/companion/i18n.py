@@ -386,6 +386,22 @@ _M = {
         "{doc} not written to Express: {reason}",
         "{doc}を Express に書き込めませんでした：{reason}",
     ),
+    # 「科目不能记账」的两句与三个用途（account_refusal.py），同服务端词条 express.account.*
+    "account_chosen_refused": (
+        "所选科目 {code} 在 Express 中不能记账，请另选科目",
+        "บัญชีที่เลือก {code} บันทึกใน Express ไม่ได้ กรุณาเลือกบัญชีอื่น",
+        "The chosen account {code} cannot be posted in Express. Choose another account",
+        "選んだ勘定 {code} は Express で記帳できません。別の勘定を選んでください",
+    ),
+    "account_setting_refused": (
+        "{use}科目 {code} 在 Express 中不能记账，请在 Express 中改为可记账的科目",
+        "บัญชี{use} {code} บันทึกใน Express ไม่ได้ กรุณาเปลี่ยนเป็นบัญชีที่บันทึกได้ใน Express",
+        "The {use} account {code} cannot be posted in Express. Change it to a postable account in Express",
+        "{use}勘定 {code} は Express で記帳できません。Express で記帳できる勘定に変更してください",
+    ),
+    "account_use_deferred_input_vat": ("未到期进项税", "ภาษีซื้อ-ยังไม่ถึงกำหนด", "undue input VAT", "期日未到来の仮払付加価値税"),
+    "account_use_deferred_output_vat": ("未到期销项税", "ภาษีขาย-รอเรียกเก็บ", "undue output VAT", "期日未到来の仮受付加価値税"),
+    "account_use_receivable": ("应收", "ลูกหนี้", "receivable", "売掛金"),
     "log_doc_failed_plain": (
         "{doc}未写入 Express。",
         "{doc}ไม่ได้บันทึกลง Express",
