@@ -83,7 +83,7 @@ def _ids(doc_ids) -> list:
 # 一次取回的列：判据 + 复核票面与合计（`intake.build_payload` 读的那几列）+ 提交前的付款 / 行
 RECORD_FIELDS = ["name", "source", "sent_by", "company", "direction", "status", "purchase", "sales_document", "modified",
                  "result", "line_choices", "is_paid", "payment_method", "warehouse", "item_kind", "party", "source_file_name",
-                 "amends"]
+                 "amends", "creation"]
 
 
 def _records(ctx, doc_ids) -> dict:
@@ -566,6 +566,7 @@ def push_document(ctx, doc_id, document="") -> dict:
 UNDECIDED_LINES = "undecided_lines"
 PAYMENT_UNDECIDED = "payment_undecided"
 WAREHOUSE_UNDECIDED = "warehouse_undecided"
+UNIT_UNDECIDED = "unit_undecided"
 
 
 def _choices(row) -> dict:
@@ -585,6 +586,8 @@ def _not_ready(row) -> str:
         return UNDECIDED_LINES
     if operator._warehouse_missing(row.company, _choices(row)):
         return WAREHOUSE_UNDECIDED  # 多仓、有入库行、没定仓：不交，免得按主仓悄悄写（12-05 真机 HP691205-009）
+    if operator.unit_left(row.company, row):
+        return UNIT_UNDECIDED  # 单位和那件物料对不上（同一批前一张刚建出来的也是）：结果行标「要选」，卡片转回出题
     return "" if operator.settle_payment(row.company, row.name, row) else PAYMENT_UNDECIDED
 
 
@@ -604,7 +607,7 @@ def _held_text(row) -> str:
 
 def result(ctx, doc_ids) -> dict:
     """每张一行：已入账（账本单号）/ 在写 / 留下（原因）/ 没成。还有在写的回 ``wait``（页面过一会儿再取）。"""
-    from pearnly_erp_portal.express import cc_tools
+    from pearnly_erp_portal.express import cc_tools, operator
     from pearnly_erp_portal.integrations import intake as chat_intake
 
     found = _records(ctx, doc_ids)
@@ -623,7 +626,9 @@ def result(ctx, doc_ids) -> dict:
             text = _held_text(record) if record.status == chat_intake.READY else ""  # loop-query: 留下的那张查一次这家的仓数，最多一张卡（引擎 DOCS_MAX）
             # 还没提交成单据：票面单号从识别结果来（原来只写「单据」，看不出是哪张，D-24）
             number = str((json.loads(record.result or "{}")).get("doc_no") or "") if prefix == INTAKE else ""
-            rows.append({"doc_id": doc_id, "status": HELD, **({"doc_no": number} if number else {}),
+            # 只差单位没定的：标「要选」，这张卡转回出题只问它（同写入时停在要人选的，:func:`outcome_row`）
+            choose = record.status == chat_intake.READY and not text and operator.unit_left(record.company, record)  # loop-query: 留下的那几张各看一次单位
+            rows.append({"doc_id": doc_id, "status": HELD, **({"choose": True} if choose else {}), **({"doc_no": number} if number else {}),
                          **({"reason_text": text} if text else {})})
             continue
         bare = prefix not in DOCUMENT_PREFIXES and _ledgerless(record.company, ledgerless)  # loop-query: 按公司只判一次

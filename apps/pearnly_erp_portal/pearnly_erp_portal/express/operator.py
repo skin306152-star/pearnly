@@ -1197,6 +1197,20 @@ def _unit_items(company, doc, lines, chosen) -> list:
     return out
 
 
+def unit_left(company, doc) -> bool:
+    """提交前看：这张票有没有单位还没定的行（票面单位不是那件物料的）。同一批别的票刚把「新建」的那件建出来的也算（D-106：两张票同一个新品名、
+    写的单位不同）。没定的停下问人，不拿去提交撞「单位未定义」。只读。"""
+    import json
+
+    from pearnly_erp_portal.integrations import line_items
+
+    chosen = line_items.choices_of(doc)
+    if not chosen:
+        return False
+    line_items.settle_new(doc, chosen)
+    return bool(_unit_items(company, doc, json.loads(doc.result or "{}").get("lines") or [], chosen))
+
+
 def _units_after(company, doc, result, asked) -> list:
     """卡上的暂答刚把某一行定成已有物料（:func:`assume_on` 已放到内存里的记录上）：它的单位题当场一起出，不等交了再来一轮。"""
     import json
@@ -1680,6 +1694,9 @@ def _submit_intake(company, doc_id, answers=None, task=""):
             if not settle_payment(company, row.name, record):
                 frappe.db.commit()
                 return {"doc_id": doc_id, "status": "failed", "reason": _(NO_PAYMENT_TEXT)}
+            if unit_left(company, frappe.get_doc(chat_intake.DOCTYPE, row.name)):
+                frappe.db.commit()
+                return {"doc_id": doc_id, "status": "failed", "reason": contracts.CHOICE + ":unit"}   # 要人选：对话里当场出补问卡
             # 开始前卡片答的（行的选择、付款）先落库：下面建单撞等锁回滚时不连带丢掉——之后叫醒再交不带答案（`tasks.settle`）
             frappe.db.commit()
             from pearnly_erp_portal.express import conversation

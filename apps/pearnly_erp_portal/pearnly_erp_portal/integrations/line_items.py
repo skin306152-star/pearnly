@@ -155,7 +155,7 @@ def received(doc) -> str:
     return str(getattr(doc, "creation", None) or "")
 
 
-def _settled_new(doc, value) -> bool:
+def settle_new(doc, value) -> bool:
     """答了「新建」还没提交的行：这期间同一批别的票已经建出那一件 → 改成对到它（D-106）。先对上，单位和那件不一样才问得出来。"""
     rows = [index for index, row in enumerate(value["lines"]) if row and row.get("new") and not row.get("product")]
     if not rows:
@@ -184,7 +184,7 @@ def refresh(doc) -> str:
     from pearnly_erp_portal.express import book_match
 
     value = choices_of(doc)
-    if value and _settled_new(doc, value):
+    if value and settle_new(doc, value):
         _write_back(doc, value)
     if not value or not _open(value):
         return ""
@@ -250,7 +250,7 @@ def _store(name, value):
     else:
         for index, row in enumerate(value["lines"]):
             mine = current["lines"][index] if index < len(current["lines"]) else None
-            # 还没人定的；或答了「新建」、同一批别的票已经替它建出来的（:func:`_settled_new`）
+            # 还没人定的；或答了「新建」、同一批别的票已经替它建出来的（:func:`settle_new`）
             still = mine and not mine.get("product") and (not mine.get("decided") or (mine.get("new") and row and row.get("product")))
             if row and row.get("decided") and still:
                 current["lines"][index] = row

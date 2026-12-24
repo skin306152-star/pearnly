@@ -2,7 +2,7 @@
 
 造数据（只用 new 数据集，公司接了 Express）：同时收进来的几张票、每行都答了「新建」，照各入口的提交函数一张张提交：
 - CC 引导确定（`intake.submit_chat`）、LINE 保存（`intake.save_card` 重判那一步 + 提交）各两张，采购、销售各一遍；
-- 一张票里两行同名；两张票写的单位不同（第二张不能硬记，重判后问单位）；
+- 一张票里两行同名；两张票写的单位不同（第二张不硬记：引导卡转回出题、代录出补问卡，只问单位）；
 - 收票以前就有同名的一件（人看得到还选新建）：照旧另建；同一批两张票的同一个新对方（有税号、没税号）只建一个；
 - 第一张写进账本、挂上码以后，再交第二张：对到同一件，不另建。
 全在站点里核（入口走的是同一个服务端函数），不点页面。用完作废单据、停用物料与对方。
@@ -26,7 +26,7 @@ def prepare(lab, manifest):
     lab.keep_fields(manifest["site"], "ERP Company", company, ["express_sync_state"])
     return lab.python(manifest["site"], f"""
 import base64, hashlib, os, uuid
-from pearnly_erp_portal.express import facts, operator, push, target
+from pearnly_erp_portal.express import facts, guide_documents, operator, push, target
 from pearnly_erp_portal.integrations import intake, line_items
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.products import service as items
@@ -107,16 +107,24 @@ for direction in ("purchase", "sales"):
     title = f"Flow twice {{direction}} {{tag}}"
     submit(receive(direction, [(title, 2, "กล่อง"), (title, 3, "กล่อง")]))
     row["two_lines"] = made_of(title)
-    # 单位不同：第二张不硬记，重判后改成对到那件、问单位
+    # 单位不同：第二张不硬记，引导卡标「要选」、代录停在要人选；重判后只问单位，答完记到同一件上
     title = f"Flow unit {{direction}} {{tag}}"
     first, second = receive(direction, [(title, 2, "กล่อง")]), receive(direction, [(title, 5, "แพ็ค")])
-    submit(first)
-    row["unit_refused"] = tried(lambda: submit(second))
+    ids, ctx = ["I:" + first, "I:" + second], {{"company": company, "session": ""}}
+    done = guide_documents.confirm(ctx, ids, "guide:flow:1")["docs"]
+    frappe.db.commit()
+    documents.append([DOCTYPES[direction], done[0].get("document")])
+    row["unit_held"] = [done[1].get("status"), done[1].get("reason"), [bool(r.get("choose")) for r in guide_documents.result(ctx, ids)["rows"]]]
+    row["unit_operator"] = operator._submit_intake(company, ids[1], []).get("reason")
     doc = frappe.get_doc(intake.DOCTYPE, second)
     line_items.refresh(doc)
     frappe.db.commit()
-    asked = operator.intake_items(company, frappe.get_doc(intake.DOCTYPE, second), json.loads(doc.result))
-    row["unit_asked"] = sorted({{q["kind"] for q in asked if q["kind"] in ("item", "unit")}})
+    asked = [q for q in operator.intake_items(company, frappe.get_doc(intake.DOCTYPE, second), json.loads(doc.result)) if q["kind"] in ("item", "unit")]
+    row["unit_asked"] = [q["kind"] for q in asked]
+    if row["unit_asked"] == ["unit"]:
+        operator.apply_intake_answers(company, second, [{{"kind": "unit", "subject": asked[0]["subject"], "value": "กล่อง"}}])
+        frappe.db.commit()
+        submit(second)
     row["unit"] = made_of(title)
     # 收票以前就有同名的一件：人看得到还选新建，照旧另建
     title = f"Flow before {{direction}} {{tag}}"
@@ -169,10 +177,10 @@ def verify(lab, manifest, params, camera_code=None):
             found = row.get(key) or []
             out.append({"case": f"{where} {label}：同一个新品名都答新建，只建一件、数量 5", "seen": found, "ok": len(found) == 1 and found[0][1] == 5})
         out += [
-            {"case": f"{where} 第二张单位不同：不硬记，重判后问单位、不再问物料，物料仍是一件",
-             "seen": [row.get("unit_refused"), row.get("unit_asked"), row.get("unit")],
-             "ok": bool((row.get("unit_refused") or {}).get("error")) and row.get("unit_asked") == ["unit"] and len(row.get("unit") or []) == 1
-             and row["unit"][0][1] == 2},
+            {"case": f"{where} 第二张单位不同：不硬记，引导卡标要选、代录停在要人选，只问单位；答完还是那一件、数量 7",
+             "seen": [row.get(key) for key in ("unit_held", "unit_operator", "unit_asked", "unit")],
+             "ok": row.get("unit_held") == ["held", "unit_undecided", [False, True]] and row.get("unit_operator") == "choice_needed:unit"
+             and row.get("unit_asked") == ["unit"] and len(row.get("unit") or []) == 1 and row["unit"][0][1] == 7},
             {"case": f"{where} 收票以前就有的同名件：人选新建照旧另建", "seen": row.get("before"), "ok": row.get("before") == 2},
             {"case": f"{where} 第一张写进账本挂了码再交第二张：还是那一件、数量 5", "seen": row.get("linked"),
              "ok": len(row.get("linked") or []) == 2 and row["linked"][0] is True and row["linked"][1][1] == 5},
