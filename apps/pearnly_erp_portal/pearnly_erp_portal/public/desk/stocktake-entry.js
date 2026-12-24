@@ -131,10 +131,6 @@
 		const code = d.fields_dict.code;
 		// 框里带着盘点号查，原生下拉会多一行「已应用筛选 …」把盘点号露出来：这一格不要那一行
 		code.get_filter_description = async () => null;
-		// 下拉第二行只留「编码 · 条码」：框架对显示名称的选择框会把内部编号拼在最前面（Cowork 的行号是一串随机号）
-		const merge = code.merge_duplicates.bind(code);
-		code.merge_duplicates = rows => merge(rows).map(row => ({ ...row,
-			description: String(row.description || "").split(", ").filter(part => part !== row.value).join(", ") }));
 		// 回车：扫码枪 / 手打的码按码认（捕获阶段先于原生下拉，免得它把第一项当成选中）；用方向键挑了一项才交给原生选中
 		let navigated = false;
 		code.input.addEventListener("keydown", event => {

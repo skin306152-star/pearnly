@@ -37,16 +37,25 @@ function boot({ links = LINKS, can_create = true, company = 'CO-00552' } = {}) {
     get_options() { return this.df.options; }
     get_input_value() { return this.input_value || ""; }
     toggle_href() {}
+    is_title_link() { return frappe.boot.link_title_doctypes.includes(this.get_options()); }
+    merge_duplicates(results) { return results; }
+    async get_filter_description(filters) { return filters; }
+    input_matches_item(input, item) { return Boolean(input) && `${item.label} ${item.description}`.toLowerCase().includes(input); }
     make_input() { this.input = { addEventListener() {} }; }
     show_link_and_clear_buttons() {}
     new_doc() { this.native_new_doc = true; return 'native'; }
     open_advanced_search() { this.native_advanced = true; return 'native'; }
   }
   const frappe = {
-    boot: { pearnly_links: links, pearnly_company: company },
+    boot: { pearnly_links: links, pearnly_company: company, pearnly_companies: [{ name: 'CO-00552', company_name: 'ร้านหนึ่ง' }],
+      link_title_doctypes: ['ERP Department', 'ERP Warehouse', 'ERP Company', 'User'] },
+    meta: { get_docfield: (doctype, field) => ({
+      company: doctype === 'ERP Product' ? undefined : { fieldtype: 'Link', options: 'ERP Company' },
+      warehouse: { fieldtype: 'Link', options: 'ERP Warehouse' }, status: { fieldtype: 'Select', options: 'A' } }[field]) },
     ui: { form: { ControlLink: NativeLink } },
-    utils: { icon: () => '<svg class="icon"></svg>' },
-    model: { can_create: () => can_create },
+    utils: { icon: () => '<svg class="icon"></svg>', get_link_title: (_doctype, name) => (name === 'WH-1' ? 'คลังหนึ่ง' : ''),
+      fetch_link_title: async (_doctype, name) => (name === 'WH-2' ? 'คลังสอง' : name) },
+    model: { can_create: () => can_create, with_doctype: async () => {} },
     set_route: (...parts) => routes.push(parts.join('/')),
   };
   frappe.pearnly = {};
@@ -312,6 +321,29 @@ function fakeLinkButton() {
   assert.equal(row_host.children.length, 1, '没声明要扫的类也挂上');
   row_host.children[0].click();
   assert.deepEqual(row_calls, ['own']);
+
+  // 14) 下拉里不出内部编号（12-24，D-83 尾巴）：框架拼在第二行最前面的记录号去掉，自己的编号留着；同名的用户靠邮箱分，照留；
+  //     没有显示名称的主档不动；按记录号打字回车照样选得中
+  const ids = boot();
+  const department_box = new ids.ControlLink({options: 'ERP Department'});
+  assert.deepEqual(plain(department_box.merge_duplicates([
+    {value: 'DEP-241566', label: 'สาขาประตูน้ำ', description: 'DEP-241566, 0009, ประตูน้ำ'},
+    {value: 'DEP-2', label: 'ขาย', description: 'DEP-2'}])).map(row => row.description), ['0009, ประตูน้ำ', '']);
+  const user_box = new ids.ControlLink({options: 'User'});
+  assert.equal(user_box.merge_duplicates([{value: 'a@b.c', label: 'A', description: 'a@b.c'}])[0].description, 'a@b.c');
+  const untitled = new ids.ControlLink({options: 'ERP Serial No'});
+  assert.equal(untitled.merge_duplicates([{value: 'SRL-1', description: 'SRL-1, X'}])[0].description, 'SRL-1, X');
+  assert.equal(department_box.input_matches_item('dep-2415', {value: 'DEP-241566', label: 'สาขา', description: '0009'}), true);
+  assert.equal(department_box.input_matches_item('', {value: 'DEP-241566', label: 'สาขา', description: '0009'}), false);
+
+  // 15) 「筛选条件」那行：关联档写名称不写记录号；调用方的条件原样不动；别的条件、别的比较符照旧
+  const given = {company: 'CO-00552', is_active: 1, warehouse: ['in', ['WH-1', 'WH-2']], status: 'A'};
+  assert.deepEqual(plain(await department_box.get_filter_description(given)), [
+    ['ERP Department', 'company', '=', 'ร้านหนึ่ง'], ['ERP Department', 'is_active', '=', 1],
+    ['ERP Department', 'warehouse', 'in', ['คลังหนึ่ง', 'คลังสอง']], ['ERP Department', 'status', '=', 'A']]);
+  assert.equal(given.company, 'CO-00552');
+  assert.deepEqual(plain(await new ids.ControlLink({options: 'ERP Product'}).get_filter_description([['company', '=', 'CO-00552'],
+    ['warehouse', 'is', 'not set']])), [['ERP Product', 'company', '=', 'ร้านหนึ่ง'], ['ERP Product', 'warehouse', 'is', 'not set']]);
 
   console.log('test-link-options: 全部通过');
 })();
