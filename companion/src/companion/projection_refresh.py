@@ -220,6 +220,7 @@ def collect_endpoint(
         newer_than=newer_than,
         account_sets_only=True,
         authorized_roots=authorized_roots,
+        discover=discover,
     )
     if error and version:
         state["last_master"] = version

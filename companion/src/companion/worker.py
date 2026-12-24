@@ -960,12 +960,31 @@ def route_task(cfg: CompanionConfig, qc: QueueClient, task):
 
 def _sync_account_set(cfg: CompanionConfig, hb: dict) -> None:
     """以云端为准同步账套名(C3 期望值·与 payload.account_set 同源);云端没回则不动本地所选。"""
-    if not isinstance(hb, dict):
-        return
+    if not isinstance(hb, dict) or not (cfg.account_dir or "").strip():
+        return  # 还没有默认账套的成员（pairing.pair_waiting）等本机读到了自己定，不拿服务端记着的旧名字凑半个
     new_set = str(hb.get("account_set") or "").strip()
     if new_set and new_set != (cfg.account_set or ""):
         cfg.update(account_set=new_set).save()
         log.info("[heartbeat] 账套名同步自云端 · account_set=%s", new_set)
+
+
+def _settle_account(cfg: CompanionConfig, rows: list) -> None:
+    """连上时账套读不到的成员（pairing.pair_waiting，D-107）：读到账套后定下内部默认账套，同配对时的取法（名单里第一个够得到的，
+    科目取它的默认值）。已有默认账套的不动；写账一律按任务带的账套，不落这一个。"""
+    if (cfg.account_dir or "").strip():
+        return
+    row = next((item for item in rows if item.get("writable") and str(item.get("path") or "").strip()), None)
+    if row is None:
+        return
+    from .pairing import ACCOUNT_MAP_KEYS
+
+    path, root = str(row["path"]), str(row.get("root") or "")
+    mapping = row.get("mapping") if isinstance(row.get("mapping"), dict) else {}
+    cfg.update(account_dir=path, account_set=path, account_company=str(row.get("company") or ""),
+               account_set_row=int(row.get("row") or 0), express_root=root, waiting_account=False,
+               express_exe=root and ntpath.join(root, "ExpressI.exe"),
+               **{key: str(mapping.get(key) or "") for key in ACCOUNT_MAP_KEYS}).save()
+    log.info("[heartbeat] 账套读到了，定下默认账套 · profile=%s", getattr(cfg, "profile_id", ""))
 
 
 def _sync_connection_identity(cfg: CompanionConfig, hb: dict) -> None:
@@ -1317,10 +1336,13 @@ def _run_periodic(
                     state, master, master_version
                 )
                 if complete:
+                    state["sets_known"] = not any(master.get(key) for key in ("unread_roots", "unread_paths", "away"))
                     projection_refresh.save_account_sets(state, profile_id)
+                    _settle_account(cfg, places_scope(cfg, state.get("reported_account_sets") or []))
+                    root = cfg.resolved_express_root()
             # 这次启动还没扫完（大数据根要几分钟）：账套先用本机存的上次清单、科目先用本机索引里上次的科目表
             # （load_account_sets）；本机没有科目表时不报（报「0 个」服务端会盖掉上一份，这期间要人选的科目没有选项，
-            # 2026-09-28 真机复测）。头一次启动、本机也没有清单时账套照旧报空：不报的话服务端会把目录换成只剩所选的那一个。
+            # 2026-09-28 真机复测）。头一次启动、本机也没有清单时账套只报「没变」（下面 ``held``）。
             known_sets = places_scope(cfg, state.get("reported_account_sets") or [])
             known_accts = state.get("reported_accounts")
             sets = known_sets or []
@@ -1396,13 +1418,16 @@ def _run_periodic(
                 and digest == state.get("sent_digest")
                 and now - float(state.get("sent_full_at", 0.0) or 0.0) < _FULL_REPORT_S
             )
+            # 名单是空的、又说不准是不是真的一份都没有（还没扫完，或有数据根 / 位置所在的服务器不在）：不报空名单，报了服务端会把
+            # 这台电脑原来的账套全删掉（D-107）。网页点了「重新读取」并读完的那一拍照旧整份报（要给它结果）。
+            held = not known_sets and not state.get("sets_known") and not acknowledged_refresh
             # 盯着的账套变了哪几张表（ledger_watch）：随这一拍报，报成功才清掉，失败下一拍再带
             watcher = _ledger_watcher(cfg)
             changes = watcher.take()
             hb = qc.health(
-                account_sets=None if slim else known_sets,
+                account_sets=None if slim or held else known_sets,
                 accounts=None if slim else known_accts,
-                account_sets_unchanged=slim,
+                account_sets_unchanged=slim or held,
                 method=cfg.method,
                 selected=selected,
                 mapping=mapping,
@@ -1429,7 +1454,7 @@ def _run_periodic(
             _rescan_on_settings(changes, state, now)
             # 要盯哪几本（服务端按已接公司的现用账套给，本机路径）；没带 = 一本都不盯（旧服务端、没接公司）
             watcher.sync(hb.get("watch_books") if isinstance(hb, dict) else None)
-            if not slim:
+            if not slim and not held:
                 state["sent_digest"] = digest
                 state["sent_full_at"] = now
             state["unchanged_ok"] = bool(isinstance(hb, dict) and hb.get("account_sets_unchanged_ok"))

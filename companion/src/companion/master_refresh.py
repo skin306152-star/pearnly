@@ -58,6 +58,7 @@ class _Refresh:
     signature: tuple = ()
     generation: int = 0  # 上一次整套重扫时的 _rescan_generation
     unread_passes: int = 0  # 连着几遍有没读成的
+    away: tuple = ()  # 「Express 位置」里所在服务器这会儿不在的：回来了马上在它下面找年度文件夹，不等每天一次
     retry_at: float = 0.0  # 有没读成的：到这时整套再读（_UNREAD_RETRY_S）
 
 
@@ -99,9 +100,13 @@ def _key(
     account_dir: str,
     account_sets_only: bool,
     authorized_roots: Optional[list[str]],
+    discover: tuple = (),
 ) -> str:
+    """``discover``：还没有数据根的成员按要找的位置分开（位置分给不同成员时不共用一份结果）。"""
     mode = "sets" if account_sets_only else "full"
     roots = ";".join(_norm(root) for root in _roots(express_root, authorized_roots))
+    if not roots:
+        roots = "?" + ";".join(_norm(place) for place in discover)
     return f"{roots}|{_norm(account_dir)}|{mode}"
 
 
@@ -215,10 +220,12 @@ def _scan(
     discover: tuple = (),
     previous: Optional[tuple] = None,
     force: bool = False,
+    away: tuple = (),
 ) -> None:
     """后台线程:`previous` 给了(平时的变化检查)就先比登记表,没变就不扫、不出新快照。
     整套重扫时先扫、先把结果交出去,再记登记表的修改时间 —— 够不到的共享盘读修改时间会卡好几秒,
-    不能让它拖住这次结果。`discover`(要在其下找新年度的位置)给了时,距上次找满 24 小时(或 `force`)才真去找。"""
+    不能让它拖住这次结果。`discover`(要在其下找新年度的位置)给了时,距上次找满 24 小时(或 `force`、
+    一个数据根都还没有)才真去找；`away`(上次服务器不在的位置)里回来了的马上找。"""
     error = ""
     payload = None
     signature: Optional[tuple] = None
@@ -228,13 +235,22 @@ def _scan(
         from . import device_facts, scan_pace
         from .account_index import INDEX
         from .account_probe import Unread, account_sets_payload, chart_accounts_payload
+        from .express_machine import place_away
 
         locator = device_facts.Locator()  # 本机共享表、各盘符的映射这一遍只问一次
         roots = _roots(express_root, authorized_roots)
-        if discover and (force or INDEX.discovery_due(time.time(), _DISCOVER_INTERVAL_S)):
+        back = [place for place in away if not place_away(place)]
+        if discover and (force or not roots or INDEX.discovery_due(time.time(), _DISCOVER_INTERVAL_S)):
             roots += _discover(roots, discover)
             INDEX.mark_discovered(time.time())
             looked = True
+        elif back:
+            roots += _discover(roots, back)
+            looked = True
+        still_away = tuple(place for place in (discover or away) if place_away(place))
+        with _lock:
+            if key in _refreshes:
+                _refreshes[key].away = still_away
         if previous is not None:
             signature = _signature(roots, account_dir, not account_sets_only)
             if signature == previous:
@@ -248,7 +264,7 @@ def _scan(
         chart = None
         if not account_sets_only:
             # 读不到回 None：快照不带 accounts，服务端与本机都留着上一份（不拿空表盖，12-14 K）
-            chart = chart_accounts_payload(account_dir) if account_dir else []
+            chart = chart_accounts_payload(account_dir) if account_dir else None
         done: dict = {}
         unread = Unread()
         began = time.monotonic()
@@ -271,6 +287,8 @@ def _scan(
         payload = _snapshot(roots, done, None if account_sets_only else chart, unread, partial=False)
         if looked:
             payload["roots"] = roots
+        if still_away:
+            payload["away"] = list(still_away)
         if pace.slept:
             log.info("[accounts] 账套清单读完：%d 份，让出 CPU %.1f 秒", len(payload["account_sets"]), pace.slept)
         try:
@@ -329,9 +347,9 @@ def request_master(
     `force`(网页「重新读取」):立刻整套重扫;`discover`(「Express 位置」)给了就同时在这些位置下重新找年度文件夹。
     `account_sets_only` 只表示不读科目表(科目表跟着所选账套另行刷新)。
     """
-    if not _norm(express_root) and not _norm(account_dir):
+    if not (_norm(express_root) or _norm(account_dir) or authorized_roots or discover or force):
         return None, 0.0
-    identity = _key(express_root, account_dir, account_sets_only, authorized_roots)
+    identity = _key(express_root, account_dir, account_sets_only, authorized_roots, discover)
     now = time.time()
     with _lock:
         refresh = _refreshes.setdefault(identity, _Refresh())
@@ -365,6 +383,7 @@ def request_master(
                 tuple(discover or ()) if (force or full) else (),
                 None if full else refresh.signature,
                 force,
+                () if (force or full) else refresh.away,
             ),
             name="pearnly-master-refresh",
             daemon=True,
@@ -398,8 +417,9 @@ def refresh_error(
     newer_than: float,
     account_sets_only: bool = False,
     authorized_roots: Optional[list[str]] = None,
+    discover: tuple = (),
 ) -> str:
-    identity = _key(express_root, account_dir, account_sets_only, authorized_roots)
+    identity = _key(express_root, account_dir, account_sets_only, authorized_roots, discover)
     with _lock:
         refresh = _refreshes.get(identity)
         if refresh and refresh.completed_at > newer_than and refresh.payload is None:
