@@ -306,7 +306,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                 if in_key not in in_state:
                     then = stock_chain.place_of(account_dir, in_key, chains[in_key], day.get(in_key),
                                                 stock_chain.order_of(S.STCRD_POSOPR_TRANSFER_IN, docnum, seq), docdat, late.get(in_key),
-                                                method=method, digits=digits, standard=standards[stkcod], cards=cards)
+                                                method=method, digits=digits, standard=standards[stkcod], adding=True, cards=cards)
                     if then:
                         in_state[in_key] = then
             total += value * 2 if loc_cost else value  # 原生单头货值 = 两行（调出 + 调入）之和（11-20 实录 RL2300610：2 × 712.8 = 1,425.6）
