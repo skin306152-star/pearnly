@@ -169,7 +169,7 @@ def fake_frappe(state):
             return False
 
     held = {}
-    frappe.cache = types.SimpleNamespace(lock=Lock, hgetall=lambda key: dict(held.get(key) or {}),
+    frappe.cache = types.SimpleNamespace(lock=Lock, hgetall=lambda key: {field.encode(): value for field, value in (held.get(key) or {}).items()},
                                          hset=lambda key, field, value: held.setdefault(key, {}).__setitem__(field, value),
                                          hdel=lambda key, fields: [held.get(key, {}).pop(f, None) for f in ([fields] if isinstance(fields, str) else fields)],
                                          expire_key=lambda key, seconds: None)
@@ -1225,7 +1225,7 @@ class HandsInByBatches(Base):
         self.locked = False
         lock = types.SimpleNamespace(acquire=lambda blocking=True: not self.locked, release=lambda: None)
         held = self.remembered
-        cache = types.SimpleNamespace(lock=lambda *a, **k: lock, hgetall=lambda key: dict(held.get(key) or {}),
+        cache = types.SimpleNamespace(lock=lambda *a, **k: lock, hgetall=lambda key: {field.encode(): value for field, value in (held.get(key) or {}).items()},
                                          hset=lambda key, field, value: held.setdefault(key, {}).__setitem__(field, value),
                                          hdel=lambda key, fields: [held.get(key, {}).pop(f, None) for f in ([fields] if isinstance(fields, str) else fields)],
                                          expire_key=lambda key, seconds: None)
@@ -1297,8 +1297,7 @@ class HandsInByBatches(Base):
         self.assertEqual([item["doc_id"] for item in tasks.take_controls(self.task)], ["D0010"])   # 电脑手里没有的不交给电脑
         self.finish_handing()
         self.assertNotIn("D0400", [i for ids, _batch, _answers in self.submitted for i in ids])
-        self.assertEqual((self.rows_of()["D0400"].state, self.rows_of()["D0010"].state), ("not_done", "queued"))
-        self.assertEqual(self.rows_of()["D0400"].reason, tasks.SKIPPED_REASON)
+        self.assertEqual((self.rows_of()["D0400"].state, self.rows_of()["D0010"].state), ("cancelled", "queued"))
 
     def test_a_document_skipped_at_the_moment_it_is_handed_in_is_taken_back_and_the_others_stay(self):
         api.hand_in("CO-1", self.task, self.ids)
@@ -1314,7 +1313,7 @@ class HandsInByBatches(Base):
 
         STATE["attrs"]["p.submit"] = skipping
         self.finish_handing()
-        self.assertEqual((taken, self.rows_of()["D0205"].state), (["D0205"], "not_done"))
+        self.assertEqual((taken, self.rows_of()["D0205"].state), (["D0205"], "cancelled"))
         self.assertEqual({row.state for doc_id, row in self.rows_of().items() if doc_id != "D0205"}, {"queued"})
 
     def test_answers_of_an_earlier_round_do_not_come_back(self):
@@ -1434,7 +1433,7 @@ class HandsInByBatches(Base):
 
         with mock.patch.object(tasks, "_save", collide):
             tasks.settle(self.task)
-        self.assertEqual((taken, self.rows_of()["D0001"].reason), (["D0001"], tasks.SKIPPED_REASON))
+        self.assertEqual((taken, self.rows_of()["D0001"].state), (["D0001"], "cancelled"))
 
     def test_a_skipped_document_the_product_refused_stays_skipped_and_can_be_redone(self):
         api.hand_in("CO-1", self.task, self.ids)
@@ -1448,10 +1447,44 @@ class HandsInByBatches(Base):
 
         STATE["attrs"]["p.submit"] = refusing
         self.finish_handing()
-        self.assertEqual(self.rows_of()["D0205"].reason, tasks.SKIPPED_REASON)   # 不拿用户说过不录的单来问
+        self.assertEqual(self.rows_of()["D0205"].state, "cancelled")   # 不拿用户说过不录的单来问
         STATE["attrs"]["p.submit"] = submit
         tasks.answer(self.task, "D0205", [])                                      # 改主意：重做照样能交
         self.assertEqual(self.rows_of()["D0205"].state, "queued")
+
+    def test_a_stopped_document_retried_alone_keeps_the_answer_it_was_given(self):
+        given = [{"kind": "payment", "value": "cash"}]
+        api.hand_in("CO-1", self.task, self.ids, answers={"D0300": given})
+        tasks.push_control(self.task, tasks.STOP, [])
+        tasks.answer(self.task, "D0300", [])      # 【重试】不带答案
+        self.assertEqual(self.submitted[-1][2], {"D0300": given})
+
+    def test_a_document_an_interrupted_round_already_queued_is_taken_back_when_stopped(self):
+        api.hand_in("CO-1", self.task, self.ids)
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        taken = []
+        STATE["attrs"]["p.withdraw"] = lambda company, ids: taken.extend(ids) or {i: "withdrawn" for i in ids}
+
+        def stopping(company, ids, *rest):
+            tasks.push_control(self.task, "skip", ["D0205"])
+            return [{"doc_id": i, "status": "already_queued"} for i in ids]   # 上一趟中断前就交上了
+
+        STATE["attrs"]["p.submit"] = stopping
+        tasks.hand_next(self.task)
+        self.assertIn("D0205", taken)
+
+    def test_a_skipped_document_the_computer_was_on_does_not_come_back_with_continue(self):
+        api.hand_in("CO-1", self.task, self.ids[:3])
+        row = self.rows_of()["D0001"]
+        row.state, row.reason = "queued", tasks.WAITING_FOR_CC
+        tasks.push_control(self.task, "skip", ["D0001"])
+        row.state = "queued"                      # 正好在录：撤不回，等它停下
+        STATE["attrs"]["p.status"] = lambda company, ids: [{"doc_id": i, "state": "not_done", "reason": tasks.STOPPED_REASON} for i in ids]
+        tasks.settle(self.task)
+        self.assertEqual({i: r.state for i, r in self.rows_of().items()}, {"D0000": "not_done", "D0001": "cancelled", "D0002": "not_done"})
+        self.submitted.clear()
+        tasks.resume(self.task)
+        self.assertEqual(self.submitted[0][0], ["D0000", "D0002"])
 
     def test_an_interrupted_round_is_picked_up_by_the_minute_sweep(self):
         api.hand_in("CO-1", self.task, self.ids)

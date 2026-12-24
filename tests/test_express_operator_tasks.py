@@ -52,7 +52,7 @@ def _fake_frappe(state):
     frappe.clear_messages = lambda: None
     frappe.session = types.SimpleNamespace(user="a@example.com")
     held = {}
-    frappe.cache = types.SimpleNamespace(hgetall=lambda key: dict(held.get(key) or {}),
+    frappe.cache = types.SimpleNamespace(hgetall=lambda key: {field.encode(): value for field, value in (held.get(key) or {}).items()},
                                          hset=lambda key, field, value: held.setdefault(key, {}).__setitem__(field, value),
                                          hdel=lambda key, fields: [held.get(key, {}).pop(f, None) for f in ([fields] if isinstance(fields, str) else fields)],
                                          expire_key=lambda key, seconds: None)
