@@ -50,6 +50,14 @@ class LoadedConnection:
     revision: int
 
 
+@dataclass
+class SettledConnection:
+    """只够记结论的连接（:func:`read_to_settle`）：没有目录、没有发送授权。"""
+
+    doc: object
+    revision: int
+
+
 def _now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -745,6 +753,16 @@ def _read_for_push(connection_id, workspace, client=None, actor=None):
     grant = TargetAccess(frappe.local.site, actor, doc.name, doc.workspace, True)
     evidence = TargetEvidence(frappe.local.site, actor, doc.name, latest, snapshot)
     return LoadedConnection(doc, endpoint, grant, evidence, int(doc.record_revision))
+
+
+def read_to_settle(connection_id, workspace, client=None, actor=None):
+    """记下一次已经发生的推送的结论用的（结果不明由人核对）：只锁连接、核人（角色、使用名单同 :func:`read_for_push`）与归属，不要求
+    连接还启用、账套目录还有效——停用了的也得了结得掉，不然这张票哪也推不了。不授予发送。"""
+    doc = _read(CONNECTION, connection_id, lock=True)
+    access.require_connection(doc, actor=actor, enabled=False)
+    if (doc.workspace, doc.client or "") != (workspace, client or ""):
+        access.deny()
+    return SettledConnection(doc, int(doc.record_revision))
 
 
 def preparation_for_target(loaded, target):

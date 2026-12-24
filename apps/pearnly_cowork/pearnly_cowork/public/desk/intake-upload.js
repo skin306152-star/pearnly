@@ -1243,6 +1243,8 @@
 						broken.push([record, result.reason || __("Rejected")]);
 						continue;
 					}
+					// 上一次结果不明、还没核对：换了账套也没有另推（服务端 `prepare`），列出这一张，不静默
+					if (result.blocked_reason === "unknown") broken.push([record, __("Result unknown")]);
 					// 服务端没新建推送、回了已经成功的那条（同一张票别处已推成功）：告诉人，不再静默没反应。
 					// 退回的原因照旧只记在票上（列表状态、复核页顶部），不弹窗（用户 2026-09-26）。
 					if (result.status === "success" && result.name !== record.last_push_record) {

@@ -166,7 +166,27 @@ kept = ticket(m)
 out["web"] = {{"other": elsewhere("OTHERBOOK"), "same": elsewhere("FLOWOP"), "kept": ticket(m) == kept, "outlet": recheck.of_document(m), "records": records(m)}}
 out["other"].update(before=recheck.of_document(m), said=tools._rechecked(m, last, conn["name"], "OTHERBOOK", None, ""), after=recheck.of_document(m), quiet=lease() == [],
                     again=tools._rechecked(m, last, conn["name"], "OTHERBOOK", None, ""), records=records(m))
+# 连接停用了也能记下核对的结果，不然这张票哪也推不了；记完照常能再准备
+frappe.db.set_value("Cowork ERP Connection", conn["name"], "enabled", 0, update_modified=False)
 answer(m, False)
+frappe.db.set_value("Cowork ERP Connection", conn["name"], "enabled", 1, update_modified=False)
+frappe.db.commit()
+out["web"]["settled"] = ticket(m)
+doc = storage.read(m)
+ready = app_service.submit(m, conn["name"], uuid4().hex, doc.record_version, connections.detail(conn["name"])["revision"], "FLOWOP", manual=True)
+frappe.db.commit()
+out["web"]["ready"] = ready.get("status")
+# 准备好以后票上那一次又成了结果不明：确认发送也拦，那份准备不发出去
+def flag(value):
+    frappe.db.set_value("Cowork Push Record", last, "result_unknown", value, update_modified=False)
+    frappe.db.commit()
+flag(1)
+submission.confirm(ready["name"], ready["revision"], "confirm:" + uuid4().hex)  # 拦下的不抛，原因记在票上
+frappe.db.commit()
+out["web"]["confirm"] = [frappe.db.get_value("Cowork Push Record", ready["name"], "status"), ticket(m)[1]]
+flag(0)
+app_service.cancel_prepared(ready["name"], ready["revision"])
+frappe.db.commit()
 n = push_one("FLOW-UN-{tag}-9")
 frappe.set_user({A!r})
 out["refused"] = {{"taken": lose(n)}}
@@ -253,9 +273,11 @@ print(json.dumps({{"row": dict(row), "now": now, "off": recheck.of_document({par
         {"case": "这次要写另一份账套：不交回去照原来那本写，改问人", "saved": params["other"],
          "ok": params["other"]["before"] == "checking" and params["other"]["said"]["reason"] == "push.result_unknown" and params["other"]["after"] == "ask"
          and params["other"]["quiet"] and params["other"]["again"] == params["other"]["said"] and params["other"]["records"] == [["manual", ""]]},
-        {"case": "没核对前在录入页提交到另一份账套：回结果不明那一条，不另推，票面不变，那台照样能核", "saved": params["web"],
+        {"case": "没核对前在录入页提交到另一份账套：回结果不明那一条，不另推，票面不变，那台照样能核；连接停用了也能记核对结果；准备好以后才成结果不明的，确认时拦下", "saved": params["web"],
          "ok": params["web"] == {"other": ["manual", "unknown", True], "same": ["manual", "unknown", True], "kept": True, "outlet": "checking",
-                                 "records": [["manual", ""]]}},
+                                 "records": [["manual", ""]],
+                                 "settled": ["manual", "confirmed_not_entered"], "ready": "prepared",
+                                 "confirm": ["prepared", unknown]}},
         {"case": "重发被拒：改问人，不一直停在录入中", "saved": params["refused"],
          "ok": params["refused"]["before"] == "checking" and params["refused"]["none"] and params["refused"]["after"] == "ask"
          and params["refused"]["reason"].startswith(unknown)},

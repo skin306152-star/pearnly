@@ -180,7 +180,8 @@ def prepare(history, connection, request_key, expected_history_version, expected
     if held:
         # 上次推送结果不明、还没核对：回那一条，不另推；换一份账套也不行（原来那本里可能已经有了，用户 12-24）。放在版本比对与各道
         # 前置检查之前：票上照旧停在「结果不明」，不被别的失败原因盖掉
-        return _view(held)
+        return _view(held) if held["connection"] == connection else \
+            {key: held[key] for key in ("status", "history", "result_unknown", "blocked_reason")}  # 别的连接的细节不给：这里只核过这一条
     if int(doc.record_version) != intent["expected_history_version"] or loaded.revision != intent["expected_connection_revision"]:
         storage.conflict()
     adapter = loaded.endpoint.get("adapter")
@@ -1369,7 +1370,7 @@ def resolve_unknown(name, entered, docnum=None):
         ["connection", "workspace", "client", "history"], as_dict=True)
     if not row:
         frappe.throw(_("push.record_not_found"), frappe.DoesNotExistError)
-    loaded = connections.read_for_push(row.connection, row.workspace, row.client)
+    loaded = connections.read_to_settle(row.connection, row.workspace, row.client)
     history = storage.read(row.history, for_update=True)
     doc = frappe.get_doc("Cowork Push Record", name, for_update=True)
     context = _context(history, loaded, doc.account_key)

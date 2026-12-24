@@ -653,6 +653,8 @@ def confirm(name, *, context, expected_revision, request_key):
         if (row.status != 'prepared' or row.result_unknown or row.revision != expected_revision
                 or int(history.record_version) != context.history_version):
             fail('push.native_state_invalid')
+        if unresolved(history):
+            fail(UNKNOWN_REASON)  # 准备好以后，票上那一次（另一份账套）成了结果不明：先核对。原因记成同一个码，票上照旧是结果不明
         if frappe.conf.get('pearnly_cowork_erp_push_enabled') not in (True, 1):
             fail('ERR_EXPRESS_DISABLED')
         _dispatch_record(row, context)
@@ -1459,7 +1461,7 @@ def resolve_unknown(name, *, context, entered, docnum=None, now=None):
     if type(entered) is not bool:
         fail('push.native_request_invalid')
     with atomic():
-        _authorize(context)
+        connections.read_to_settle(context.connection, context.workspace, context.client, actor=context.actor)
         _history(context)
         raw = frappe.db.get_value(RECORD, name, 'target_json')
         if not raw:

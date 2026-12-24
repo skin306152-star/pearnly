@@ -184,6 +184,19 @@ class NotPushedAgainBeforeItIsChecked(unittest.TestCase):
             with self.subTest(name):
                 self.assertIsNone(self.held(record, **ticket)[0])
 
+    def test_sending_a_prepared_one_and_settling_on_a_disabled_connection(self):
+        source = (APP / "push/native/service.py").read_text(encoding="utf-8")
+        confirm = source[source.index("\ndef confirm("):source.index("\ndef activate(")]
+        self.assertLess(confirm.index("history = _history(context)"), confirm.index("if unresolved(history):"))
+        self.assertLess(confirm.index("'replayed': True"), confirm.index("if unresolved(history):"))   # 确认过的照旧回放
+        self.assertLess(confirm.index("if unresolved(history):"), confirm.index("row.status, row.reason = 'pending', ''"))
+        settle = source[source.index("\ndef resolve_unknown("):source.index("\ndef cancel_prepared(")]
+        self.assertIn("connections.read_to_settle(", settle)
+        self.assertNotIn("_authorize(", settle)                                # 停用的连接也得了结得掉
+        reader = (APP / "connections/service.py").read_text(encoding="utf-8")
+        reader = reader[reader.index("def read_to_settle("):reader.index("def preparation_for_target(")]
+        self.assertIn("access.require_connection(doc, actor=actor, enabled=False)", reader)   # 角色与使用名单照旧核
+
     def test_it_is_looked_at_before_anything_that_could_replace_the_reason_on_the_ticket(self):
         source = (APP / "push/application/service.py").read_text(encoding="utf-8")
         body = source[source.index("def prepare("):]
