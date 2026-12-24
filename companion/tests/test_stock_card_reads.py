@@ -116,14 +116,12 @@ class _Eager(stock_costing.Book):
 
     def extend(self, places, masters=None):
         super().extend(places, masters)
-        for slot, early in list(self.unread):
-            self._load(slot, early)
+        for slot in list(self.unread):
+            self._load(slot)
 
-    def _state(self, place, posopr, seq):
-        out = super()._state(place, posopr, seq)
-        for slot, early in list(self.unread):
-            self._load(slot, early)
-        return out
+    def _place_of(self, slot, posopr, seq, adding=False):
+        then = super()._place_of(slot, posopr, seq)  # 不走「增加不必取批」那条近路
+        return (then[0], []) if adding and then and stock_chain.goes_behind(then[0]) else then
 
 
 class _Rec:

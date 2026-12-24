@@ -226,6 +226,7 @@ class Cards:
         self._days: Dict[object, Dict[str, List[DayRow]]] = {}  # 整天都读到了的
         self._parts: Dict[tuple, List[DayRow]] = {}  # (日期, 存货)：没有日期索引，按存货读的
         self._receipts: Dict[str, List[Receipt]] = {}
+        self.chained = True  # 库存卡有批次栏（老账套可能没有：没有就排不出当天的状态，``day_rows`` 回空）
 
     @property
     def digits(self) -> int:
@@ -255,12 +256,15 @@ class Cards:
         table = self._table()
         try:
             names = {name.upper() for name in table.field_names}
+            self.chained = {"MLOTNUM", "MREMBAL", "MREMVAL"} <= names
             records = cdx_lookup.records(table, numbers) if numbers is not None else \
                 stock_location.rows_where(self.account_dir, table, "STCRD", "STKCOD", codes)
             for rec in records:
                 if rec.DOCDAT != docdat:
                     continue
-                head, bal, val = (rec.MLOTNUM or "").rstrip(), _dec(rec.MREMBAL), _dec(rec.MREMVAL)
+                head, bal, val = "", Decimal(0), Decimal(0)
+                if self.chained:
+                    head, bal, val = (rec.MLOTNUM or "").rstrip(), _dec(rec.MREMBAL), _dec(rec.MREMVAL)
                 if head and head == lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM):
                     head, bal, val = "", Decimal(0), Decimal(0)  # 先进先出的第一批记的是它自己：写前这条链是空的
                 row = DayRow((rec.STKCOD or "").strip(), (rec.LOCCOD or "").strip(), order_of(rec.POSOPR, rec.DOCNUM, rec.SEQNUM),
@@ -299,8 +303,11 @@ def _movement(rec, names: set, digits: int) -> Tuple[Decimal, Decimal, Decimal]:
     lot = _receipt(rec, names, digits)
     if lot is not None:
         return lot.qty, lot.value, lot.price
-    qty, value = _dec(rec.XTRNQTY), _dec(rec.XTRNVAL)
-    return (-abs(qty) if qty.is_finite() else Decimal(0)), (abs(value) if value.is_finite() else Decimal(0)), Decimal(0)
+    posopr, qty, value = (rec.POSOPR or "").strip(), _dec(rec.XTRNQTY), _dec(rec.XTRNVAL)
+    qty, value = qty if qty.is_finite() else Decimal(0), abs(value) if value.is_finite() else Decimal(0)
+    if posopr in stock_location.SIGNED_POSOPR:  # 盘点、调整：数量自带正负（真账里有增加的那一行写 8 的）
+        return qty, value, Decimal(0)
+    return (qty if posopr in RECEIPT_POSOPR else -qty), value, Decimal(0)
 
 
 def _receipt(rec, names: set, digits: int) -> Optional[Receipt]:
@@ -407,22 +414,23 @@ def goes_behind(chain: Chain) -> bool:
     return (chain.head not in ("", EMPTY_HEAD) and not chain.marked) or chain.bal > 0
 
 
-def put(chain: Chain, qty: Decimal, value: Decimal, new_head: str, *, method: str, digits: int, lots: Iterable[Lot] = ()) -> Tuple[Chain, List[Lot]]:
+def put(chain: Chain, qty: Decimal, value: Decimal, new_head: str, *, method: str, digits: int, lots: Iterable[Lot] = (),
+        price: Decimal = Decimal(0)) -> Tuple[Chain, List[Lot]]:
     """链上增加新的一批 → (写后的链, 后续批)。平均：并进整条链、批号换成新的一批；先进先出：当前批不动，新的一批排到后面；
-    链还是空的、或出超过（没有批可出了）时新的一批成为当前批（原生）。"""
+    链还是空的、或出超过（没有批可出了）时新的一批成为当前批（原生）。``price``：库存卡上记着的单价，没给按货值 / 数量。"""
     lots = list(lots)
     if method == FIFO:
+        lot = Lot(new_head, qty, value, price or lot_price(value, qty, digits))
         if goes_behind(chain) or lots:
-            return chain, [*lots, Lot(new_head, qty, value, lot_price(value, qty, digits))] if lots and lots[-1].head < new_head else \
-                sorted([*lots, Lot(new_head, qty, value, lot_price(value, qty, digits))])
-        return replace(chain, head=new_head, bal=qty, val=value, price=lot_price(value, qty, digits), marked=False), lots
+            return chain, [*lots, lot] if lots and lots[-1].head < new_head else sorted([*lots, lot])
+        return replace(chain, head=new_head, bal=qty, val=value, price=lot.price, marked=False), lots
     return replace(chain, head=new_head, bal=chain.bal + qty, val=chain.val + value, marked=False), lots
 
 
 # 原生存单即重算当天（11-20 69EXP 先进先出 + 分仓计价逐张实录 P0–P5）：每存一张单，Express 把这件存货在这个仓当天的全部明细
 # 按「动作类别 → 单号 → 行号」重排（进货 / 调增 1、调入 3 在前，调出 4、出库 6、调减 8 在后），从排在最前那一行记的写前结存与批次指针
 # （MREMBAL / MREMVAL / MLOTNUM）起整段重算，已存单的明细与凭证金额一起改。所以 CC 后写的行排到当天已有行前面或中间时，这一行要记
-# 排到它那里时的状态（从排最前那一行记的值起，把排在它前面的走一遍，``upto``），金额也按那时的批算；之后原生存单或「计算」就与全程原生一致。
+# 排到它那里时的状态（从排最前那一行记的值起，把排在它前面的走一遍，:func:`upto`），金额也按那时的批算；之后原生存单或「计算」就与全程原生一致。
 # 不分仓计价的账套同一条规则、走主档链（12-24：本机测试账套副本里次序有别的 57 天，47 天只有这样排接得上，按写入先后只有 1 天）。
 
 
@@ -442,8 +450,10 @@ def day_rows(account_dir, keys: Iterable[Key], docdat, *, cards: Optional[Cards]
     out: Dict[Key, List[DayRow]] = {}
     if not keys or docdat is None:
         return out
-    main = account_rules.main_location(account_dir)
-    days = (cards or Cards(account_dir)).on(docdat, {key[0] for key in keys})
+    main, cards = account_rules.main_location(account_dir), cards or Cards(account_dir)
+    days = cards.on(docdat, {key[0] for key in keys})
+    if not cards.chained:
+        return out
     for key in keys:
         code, place = key
         rows = [row for row in days[code] if (row.order[0] not in TRANSFER_POSOPR if place is None else (row.loccod or main) == place)]
@@ -459,28 +469,36 @@ def moved_that_day(account_dir, code: str, docdat, docnum: str = "", *, cards: O
     return any(row.order[1] != docnum for row in (cards or Cards(account_dir)).on(docdat, {code})[code])
 
 
-def opening(first: DayRow) -> Chain:
-    """当天开日的链（取排最前那一行记的写前值）。"""
-    head, marked = unmark(first.head)
-    return Chain(head, first.bal, first.val, marked)
-
-
 def ahead(rows: Optional[List[DayRow]], order: Tuple[str, str, int]) -> bool:
     """这一行排在当天已有的某一行之前（排在最后的照旧从链此刻的状态起）。"""
     return bool(rows) and order < rows[-1].order
 
 
-def upto(chain: Chain, lots: Iterable[Lot], rows: Iterable[DayRow], order: Tuple[str, str, int], docdat, *, method: str, digits: int,
-         standard: Decimal = Decimal(0)) -> Tuple[Chain, List[Lot]]:
-    """从开日的链（``opening``，先进先出连同开日的批）起，把当天排在 ``order`` 之前的各行走一遍 → 这一行写前的 (链, 后续批)。
+def upto(account_dir, key: tuple, now: Chain, rows: List[DayRow], order: Tuple[str, str, int], docdat, *, method: str, digits: int,
+         standard: Decimal = Decimal(0), mine: Iterable[DayRow] = (), adding: bool = False, cards: Optional[Cards] = None) -> Tuple[Chain, List[Lot]]:
+    """这一行（排序键 ``order``）写前的 (链, 后续批)：从当天开日的链起，把当天排在它之前的各行走一遍（原生存单即重算当天）。
+
+    - ``now``：这条链写这张单之前的样子；``rows``：当天已有的各行（:func:`day_rows`）；``mine``：本单已经写了的行。
+    - 开日的链 = 排最前那一行记的写前值。它没记批号的：先进先出按开日的结存（此刻的减去当天动的）从最近几批数回来，不把早已卖完的批
+      当成还在；平均成本、结存为负时进货的那一行记的是 0（``stock_costing``），开日的负数从结存倒推。
+    - ``adding``：这一行是增加。先进先出、前面又只有增加时当前批不动，不必读这件存货的全部历史，后续批回空。
     12-24 D-55：以前只管排在当天最前的那种，插在中间的记成了写的那一刻的结存（当天先进货、赊销，再录现销：Express 现销排在赊销前面）。"""
-    lots = list(lots)
-    for row in rows:
-        if row.order >= order:
-            break
+    first = rows[0]
+    head, marked = unmark(first.head)
+    chain, lots = Chain(head, first.bal, first.val, marked), []
+    earlier = sorted((row for row in [*rows, *mine] if row.order < order), key=lambda row: row.order)
+    held = None if now.held is None else now.held - sum((row.qty for row in rows), Decimal(0))
+    if method == FIFO:
+        if adding and goes_behind(chain) and all(row.qty >= 0 for row in earlier):
+            return chain, []
+        chain, lots = fifo_cards(account_dir, {key: chain}, docdat, cards=cards)[key]
+        if head in ("", EMPTY_HEAD):
+            lots = held_lots(lots, max(held if held is not None else Decimal(0), Decimal(0)) - max(chain.bal, Decimal(0)))
+    elif first.bal == 0 and first.qty > 0 and held is not None and held < 0:
+        chain = replace(chain, bal=held)
+    for row in earlier:
         if row.qty > 0:
-            own = lot_id(docdat, row.order[0], row.order[1], row.order[2])
-            chain, lots = put(chain, row.qty, row.value, own, method=method, digits=digits, lots=lots)
+            chain, lots = put(chain, row.qty, row.value, lot_id(docdat, *row.order), method=method, digits=digits, lots=lots, price=row.price)
         elif row.qty < 0:
             _value, chain, lots = take(chain, -row.qty, method=method, digits=digits, lots=lots, standard=standard)
     return chain, lots
@@ -611,4 +629,4 @@ def verify(account_dir, expected: Dict[Key, dict]) -> List[str]:
     return problems
 
 
-__all__ = ["AVERAGE", "Cards", "Chain", "DayRow", "EMPTY_HEAD", "FIFO", "Lot", "RECEIPT_POSOPR", "row_head", "ahead", "applies", "day_rows", "fifo_cards", "goes_behind", "held_lots", "lot_id", "lot_price", "methods", "moved_that_day", "opening", "order_of", "mark", "moved", "put", "read", "stored_head", "take", "unmark", "upto", "verify", "write"]
+__all__ = ["AVERAGE", "Cards", "Chain", "DayRow", "EMPTY_HEAD", "FIFO", "Lot", "RECEIPT_POSOPR", "row_head", "ahead", "applies", "day_rows", "fifo_cards", "goes_behind", "held_lots", "lot_id", "lot_price", "methods", "moved_that_day", "order_of", "mark", "moved", "put", "read", "stored_head", "take", "unmark", "upto", "verify", "write"]

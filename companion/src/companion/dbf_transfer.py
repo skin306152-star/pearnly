@@ -283,11 +283,8 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
             if by_wh:
                 order = stock_chain.order_of(S.STCRD_POSOPR_TRANSFER_OUT, docnum, seq)
                 if out_key not in early_state and stock_chain.ahead(day.get(out_key), order):
-                    start = stock_chain.opening(day[out_key][0]), []
-                    if method == stock_chain.FIFO:
-                        start = stock_chain.fifo_cards(account_dir, {out_key: start[0]}, docdat, cards=cards)[out_key]
-                    early_state[out_key] = stock_chain.upto(*start, day[out_key], order, docdat, method=method, digits=digits,
-                                                            standard=standards[stkcod])
+                    early_state[out_key] = stock_chain.upto(account_dir, out_key, chains[out_key], day[out_key], order, docdat, method=method,
+                                                            digits=digits, standard=standards[stkcod], cards=cards)
                 qty_out = abs(units.base_qty)
                 now, now_lots = chains[out_key], place_lots.get(out_key, [])
                 out_before, before_lots = early_state.get(out_key, (now, now_lots))
