@@ -695,7 +695,7 @@ class Documents(Base):
     def setUp(self):
         super().setUp()
         # 会话已过期时识别完照旧直接出卡；出卡前核「写不了、又没得选」与要人处理的原因（`intake.card_notes`）这里没有可判的
-        self.enterContext(patch.object(intake, "card_notes", return_value=("", "")))
+        self.enterContext(patch.object(intake, "card_notes", return_value=("", "", None)))
 
     def event(self):
         return {"type": "message", "source": {"userId": "U1"}, "replyToken": "r",
@@ -2136,7 +2136,7 @@ class Language(Base):
             self.assertEqual(line.user_language("U1", default="th"), "ja")  # 问不到 LINE 也先用账号语言
 
     def test_the_card_uses_the_language_recorded_when_the_document_arrived(self):
-        self.enterContext(patch.object(intake, "card_notes", return_value=("", "")))
+        self.enterContext(patch.object(intake, "card_notes", return_value=("", "", None)))
         from pearnly_core import line
 
         seen = {}
@@ -3297,7 +3297,7 @@ class Billing(Base):
 
     def setUp(self):
         super().setUp()
-        self.enterContext(patch.object(intake, "card_notes", return_value=("", "")))  # 出卡前核原因：这里没有可判的
+        self.enterContext(patch.object(intake, "card_notes", return_value=("", "", None)))  # 出卡前核原因：这里没有可判的
 
     def test_units_are_physical_pages(self):
         from pearnly_erp_portal.recognition import billing, inputs
@@ -3413,7 +3413,7 @@ class SaveConflict(Base):
         super().setUp()
         from pearnly_erp_portal.integrations import line_out
 
-        self.enterContext(patch.object(intake, "card_notes", return_value=("", "")))
+        self.enterContext(patch.object(intake, "card_notes", return_value=("", "", None)))
         self.enterContext(patch.object(intake, "totals", return_value={}))
         self.enterContext(patch("pearnly_erp_portal.integrations.line_cards.preview", return_value={}))
         self.enterContext(patch("pearnly_core.line_binding.user_of", return_value="buyer"))
@@ -3972,6 +3972,25 @@ class CardShape(Base):
         self.enterContext(patch.object(line_cards, "_", _same))
         self.enterContext(patch("frappe.utils.get_url", return_value="https://testerp.pearnly.com"))
         return line_cards.preview(doc, result, totals)
+
+    def test_the_card_says_what_will_be_written(self):
+        """12-24：付款方式、税额写真正要写进账本的，另列供应商编号、科目；行上带对到的物料。判定没出写账件的照旧。"""
+        from pearnly_erp_portal.integrations import line_cards
+
+        doc = _doc()
+        result = json.loads(doc.result)
+        totals = {"grand_total": "107.00", "vat_amount": "7.00"}
+        plain = self.rows(self.card(doc, result, totals))
+        self.assertEqual((plain["VAT"], "guide.q.supplier" in plain), ("7.00", False))
+        names = [row.get("description") for row in result["lines"]]
+        effect = {"payment": "credit", "party": {"code": "S1", "name": "NBC"}, "vat_expensed": "7.00", "account": {"code": "5301", "name": "Fuel"},
+                  "department": {"code": "D1"}, "lines": [{"name": name, "item": {"code": f"P{at}"}} for at, name in enumerate(names)]}
+        card = line_cards.preview(doc, result, totals, effect=effect)
+        shown = self.rows(card)
+        self.assertEqual((shown["VAT"], shown["Subtotal"], shown["Payment method"]), ("0.00", "107.00", "guide.option.payment.credit"))
+        self.assertEqual((shown["guide.q.supplier"], shown["guide.q.account"], shown["guide.effect.vat_expensed"]), ("S1 · NBC", "5301 · Fuel", "7.00"))
+        self.assertNotIn("guide.q.department", shown)
+        self.assertIn(" · P0", json.dumps(card, ensure_ascii=False))
 
     def test_a_card_that_cannot_be_written_has_no_save(self):
         from pearnly_erp_portal.integrations import line_cards

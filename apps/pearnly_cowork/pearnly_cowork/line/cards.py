@@ -14,6 +14,7 @@ from frappe import _
 
 from pearnly_core.account import line_login
 from pearnly_core.express_rules.push import doc_sanity
+from pearnly_core.express_rules.push import effect as effect_rules
 from pearnly_core.tax_documents import codes as tax_codes, payment_terms, unsure
 
 COLORS = {"purchase": "#16873E", "sales": "#B11B50"}
@@ -94,7 +95,7 @@ def _primary(pages):
     return ((best or {}).get("fields") or {}) if best else {}
 
 
-def _items(items, shown):
+def _items(items, shown, written=()):
     rows = [{"type": "text", "text": f"{_('Items')} · {len(items)}", "size": "sm", "weight": "bold",
              "color": "#30295F", "wrap": True}]
     for index, row in enumerate(items[:shown]):
@@ -105,6 +106,8 @@ def _items(items, shown):
              "size": "xxs", "weight": "bold", "color": "#1B1B2B", "align": "end", "flex": 2, "wrap": True}]})
         rows.append({"type": "text", "text": f"{_number(row.get('qty') or 1)} × {_money(row.get('price'))}",
                      "size": "xxs", "color": "#6F688C", "wrap": True})
+        if index < len(written) and written[index]:
+            rows[-1]["text"] += f" · {written[index]}"  # 对到的物料、科目（会怎么写，说不准的空着）
     if len(items) > shown:
         from pearnly_core.line_ui import labels
 
@@ -157,6 +160,11 @@ def _card(record, pending, shown, labels=None, answered=(), stop=""):
     total = fields.get("total_amount") or record.total_amount
     # 税额并进成本的写要记的数（`line.ask._final`，12-23）；付款方式写判出来的结果，不照抄票面的字
     subtotal, vat = (total, "0") if pending.get("vat_expensed") else (fields.get("subtotal"), fields.get("vat"))
+    # 会怎么写进 Express（`express_rules.push.effect`，两产品同一份，12-24）：付款方式、税额照它写，另列对方编号、科目等
+    written = effect_rules.rows(pending.get("effect"), direction, _, [row.get("name") for row in items if isinstance(row, dict)])
+    said = {row["key"]: row for row in written.get("head") or ()}
+    if "vat_expensed" in said:
+        subtotal, vat = total, "0"
     party = "buyer" if direction == "sales" else "seller"
     flagged = unsure.card_rows(fields.get(unsure.KEY), party, fields)  # 识别拿不准、还是读出值的行（共用 `tax_documents.unsure`）
     body = [
@@ -174,7 +182,7 @@ def _card(record, pending, shown, labels=None, answered=(), stop=""):
         *(_party_rows("Seller", fields, "seller", flagged) if direction != "sales"
           else _party_rows("Buyer", fields, "buyer", flagged)),
         _separator(),
-        _items(items, shown),
+        _items(items, shown, written.get("lines") or ()),
         _separator(),
         _kv(_("Subtotal"), _money(subtotal), unsure_row="subtotal" in flagged),
         _kv(_("Discount"), _money(fields.get("discount")) if fields.get("discount") not in (None, "", "0", 0) else "-"),
@@ -183,7 +191,8 @@ def _card(record, pending, shown, labels=None, answered=(), stop=""):
         _kv(_("Document total"), _money(fields.get("total_amount") or record.total_amount), accent=accent,
             unsure_row="total" in flagged),
         _kv(_("Currency"), fields.get("currency") or "THB"),
-        _kv(_("Payment method"), _(PAYMENTS[payment]) if payment in PAYMENTS else "-"),
+        _kv(_("Payment method"), said["payment"]["value"] if "payment" in said else _(PAYMENTS[payment]) if payment in PAYMENTS else "-"),
+        *(_kv(row["label"], row["value"]) for key, row in said.items() if key != "payment"),
         *([_separator(), _stop_row(stop)] if stop else []),
     ]
     title = f"{_('Review document')} · {head}"

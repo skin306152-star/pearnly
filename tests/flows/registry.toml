@@ -2050,6 +2050,21 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.intake.review-written"
+title = "Cowork 录入复核：没有要选的票写着会记哪个科目，改了收起来，存了再出（12-24）"
+module = "scripts/flows/cowork_intake_review_written.py"
+product = "cowork"
+start = "/desk/pearnly-intake/new/{record}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_rules/push/effect.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/api.py",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js",
+]
+
+[[flow]]
 id = "cowork.push.result-unknown"
 title = "Cowork 推送结果不明：原来那台电脑能核的给重试，核不了的问人；只有一台且关机也收得回；迟到的回执不丢（12-24）"
 module = "scripts/flows/cowork_push_unknown.py"

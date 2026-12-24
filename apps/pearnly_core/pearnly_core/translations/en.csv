@@ -586,6 +586,7 @@ No sales return account has been set for this account set. Select one.,No sales 
 No sign-in credentials configured,No sign-in credentials configured
 No such local account: {0},No such local account: {0}
 No.,No.
+Non-claimable VAT,Non-claimable VAT
 None deleted: the {0} selected records are being pushed.,None deleted: the {0} selected records are being pushed.
 "None deleted: the {0} selected records have been pushed, and pushed records are kept so each push can be traced to its invoice","None deleted: the {0} selected records have been pushed, and pushed records are kept so each push can be traced to its invoice"
 Not Permitted,Not Permitted
@@ -1358,6 +1359,7 @@ guide.desc.item.__new__.mrerp,Create it in MR.ERP
 guide.desc.party.__new__,Create it in Express
 guide.desc.payment.cash,Recorded as a cash purchase or sale
 guide.desc.payment.credit,Recorded as a credit purchase or sale
+guide.effect.vat_expensed,Non-claimable VAT
 guide.line.choose,Choose {label}
 guide.line.number,Type a number
 guide.line.numberAbove,Type a number greater than {0}
