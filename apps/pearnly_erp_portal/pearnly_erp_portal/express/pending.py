@@ -83,6 +83,7 @@ REASONS = {
     "express.operator_owned": "express.reason.operatorOwned",
     "express.printed_total_missing": "express.reason.printedTotalMissing",
     "express.printed_total_mismatch": "express.reason.printedTotalMismatch",
+    "express.printed_vat_missing": "express.reason.printedVatMissing",
     "express.cc_desktop_not_connected": "No computer connected", "express.cc_desktop_offline": "express.reason.offline",
     "express.voided_after_write": "express.reason.voidedAfterWrite",
     "cc_desktop.result_unknown:moved_during_write": "express.reason.writtenNeedsHandling",  # 迟到写成转人工（单号在单据上）
