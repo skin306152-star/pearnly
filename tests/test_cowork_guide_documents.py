@@ -341,6 +341,7 @@ class Walk(Base):
         # MR.ERP 推送时才读到的导入菜单、停在单位要选的同样转回出题（12-24 D-70）
         self.assertTrue(G._needs_choice("ERR_MRERP_MENU_CHOICE_REQUIRED: 2 menus"))
         self.assertTrue(G._needs_choice("[UNIT_CHOICE] the unit of a new item needs a choice"))
+        self.assertTrue(G._needs_choice("[SUPPLIER_BRANCH_AMBIGUOUS] the party needs a choice among the records already in MR.ERP"))  # D-104
         self.assertFalse(G._needs_choice("[PERIOD_LOCKED] closed") or G._needs_choice(None))
         self.assertFalse(found["wait"])
 

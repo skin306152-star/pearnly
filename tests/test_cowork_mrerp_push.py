@@ -956,6 +956,18 @@ class KnownParty(unittest.TestCase):
                 self.assertFalse({module for module, _menu in site.uploads} & {"impapmas", "impaptran"})
         self.assertEqual({row["code"] for row in importer.account_defaults.observed["parties"]["suppliers"]}, {"V001", "V002"})
 
+    def test_after_a_stop_the_question_from_the_kept_candidates_is_answered_and_the_next_push_uses_that_record(self):
+        importer, result = push(self.site("V001", "V002"), [purchase()])
+        self.assertIn(known_parties.STOP_TEXT, result.failed[0].reasons[0])
+        kept = importer.account_defaults.observed["parties"]["suppliers"]
+        question = known_parties.question(purchase()["fields"], "purchase", kept, {})
+        self.assertEqual([option["code"] for option in question["options"]], ["V001", "V002"])
+        site = self.site("V001", "V002")
+        _, result = push(site, [purchase()], {known_parties.MAPPING: {"answers": {question["record_subject"]: "V002"}}})
+        self.assertEqual((len(result.success), result.failed), (1, []))
+        self.assertEqual(sheet_rows(dict(site.files)["impaptran"])[0][8:10], ["V002", "V002"])
+        self.assertNotIn("impapmas", {module for module, _menu in site.uploads})  # 没有建档
+
     def test_goods_and_expense_in_one_push_wait_for_a_failing_export_once(self):
         site = self.site("V001", unreadable=("expapmas",), menus={"impaptran": [("68", "ซื้อ", True), ("454", "ซื้อ-ค่าใช้จ่าย", True)]})
         push(site, [purchase("k1", posting_item_type_manual="goods"), purchase("k2", posting_item_type_manual="expense")],

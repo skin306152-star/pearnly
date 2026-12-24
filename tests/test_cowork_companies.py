@@ -1622,6 +1622,10 @@ class PendingTests(unittest.TestCase):
         # 电脑以「单位要人选」停下（12-22）：整张没写，当场选一次再推，不当失败
         stopped = history("u", last_push_status="manual", last_push_reason="[UNIT_CHOICE] the unit of line 1 needs a choice")
         self.assertEqual((classify(stopped, "2026-01-01"), pending.choice_kinds(stopped["last_push_reason"])), ("choice_needed", ["unit"]))
+        # 推 MR.ERP 停在「对方是那边哪个档」（D-104）：要人选，答对方档那一题
+        for code in ("SUPPLIER_BRANCH_AMBIGUOUS", "CUSTOMER_DUP_SUSPECTED"):
+            stopped = history("p", last_push_status="failed", last_push_reason=f"[{code}] the party needs a choice among the records already in MR.ERP")
+            self.assertEqual((classify(stopped, "2026-01-01"), pending.choice_kinds(stopped["last_push_reason"])), ("choice_needed", ["party"]))
         self.assertEqual(classify(history("a", last_push_status="manual", last_push_reason="choice_needed:party,vat"),
                                   self.CUTOFF), "choice_needed")
         self.assertEqual(classify(history("b", last_push_status="manual",
