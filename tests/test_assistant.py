@@ -6381,6 +6381,22 @@ class OperatorSessionTests(unittest.TestCase):
         self.sessions.interrupt("op_task0001")
         self.assertEqual(len(self.stops), 1)
 
+    def test_a_stop_that_meets_the_background_saving_the_task_is_tried_again(self):
+        # 12-25：后台收尾正好在存同一个任务，这一下停止撞「记录已被改过」；原来直接报错、没停下
+        from pearnly_core.express_operator import tasks
+
+        tried = []
+
+        def push_control(name, action, ids):
+            tried.append(name)
+            if len(tried) == 1:
+                raise frappe.QueryDeadlockError("changed since it was read")
+            self.stops.append((name, action, list(ids)))
+
+        with mock.patch.object(tasks, "push_control", push_control):
+            self.sessions.interrupt("op_task0001")
+        self.assertEqual((len(tried), self.stops), (2, [("task0001", "stop", [])]))
+
     def test_stop_halts_the_operator_task_first_then_ends_the_open_guide(self):
         # 主会话 11-16：点停止也结束开着的引导（卡读回已失效）；代录先停住，再结束引导，顺序不能反
         order = []

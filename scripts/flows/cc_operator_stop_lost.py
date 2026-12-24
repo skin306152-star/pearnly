@@ -96,11 +96,11 @@ def hand_again():
 handed, skipped = conflicts.attempt(hand_again)
 again = {{"handed": [r["status"] for r in handed] or ["queued" for r in skipped if r["reason"] == "already_queued"], "skipped": skipped, **look()}}
 # 继续后又点停止：那台还没核过，照样不撤、不再派
-tasks.push_control(task, tasks.STOP, [])
+conflicts.attempt(tasks.push_control, task, tasks.STOP, [])
 stopped_again = look()
 api.task_answer(task, "P:" + name, [])
 retried = look()
-tasks.push_control(task, tasks.STOP, [])
+conflicts.attempt(tasks.push_control, task, tasks.STOP, [])
 # 停着的时候，原来那台电脑的迟到回执到了：已录进，回单号
 frappe.db.set_value("Pearnly CC Job", {params["lost_job"]!r}, {{"status": "success", "reason": "", "docnum": "RR-FLOW-1"}}, update_modified=False)
 jobs.products.job_changed(jobs.find_by_name({params["lost_job"]!r}))
@@ -136,7 +136,7 @@ next(r for r in doc.documents if r.doc_id == "P:" + busy).update({{"state": "que
 doc.status, doc.finished_at, doc.flags.ignore_permissions = "queued", None, True
 doc.save()
 frappe.db.commit()
-tasks.push_control(task, tasks.STOP, [])
+conflicts.attempt(tasks.push_control, task, tasks.STOP, [])
 frappe.db.commit()
 busy = {{"job": frappe.db.get_value("Pearnly CC Job", busy_job, "status"),
          "doc": frappe.db.get_value(push.PURCHASE, busy, ["ledger_state", "ledger_job", "ledger_reason"]),
