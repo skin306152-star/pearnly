@@ -660,6 +660,10 @@ class Submit(Base):
         self.enterContext(patch.object(operator, "apply_intake_answers", side_effect=lambda company, name, answers: list(answers or [])))
         self.choices = {"lines": [{"decided": True}], "payment_decided": True}
         self.db.get_value.side_effect = self.record
+        # 单位还没定的那几张（`operator.unit_left`，读整份记录与物料）：默认都定了
+        self.unit_open = False
+        self.enterContext(patch.object(operator, "unit_left", side_effect=lambda company, doc: self.unit_open))
+        self.enterContext(patch.object(frappe, "get_doc", side_effect=lambda doctype, name=None, **kw: SimpleNamespace(name=name), create=True))
 
     def record(self, doctype, name, fields=None, as_dict=False, **kw):
         if isinstance(fields, list) and "line_choices" in fields:
@@ -674,6 +678,14 @@ class Submit(Base):
         with patch.object(intake, "submit_chat") as chat:
             results = operator.submit("CO-1", ["I:LI-1"], {"task": "T1"}, "PC-1")
         self.assertEqual(results, [{"doc_id": "I:LI-1", "status": "failed", "reason": operator.UNDECIDED_LINES_TEXT}])
+        chat.assert_not_called()
+
+    def test_a_unit_that_is_not_settled_stops_as_a_choice_instead_of_failing_on_submit(self):
+        """D-106：同一批前一张刚建出的物料，单位和这张写的不一样：停在要人选（对话里当场出补问卡），不拿去撞「单位未定义」。"""
+        self.unit_open = True
+        with patch.object(intake, "submit_chat") as chat:
+            results = operator.submit("CO-1", ["I:LI-1"], {"task": "T1"}, "PC-1")
+        self.assertEqual(results, [{"doc_id": "I:LI-1", "status": "failed", "reason": "choice_needed:unit"}])
         chat.assert_not_called()
 
     def test_payment_nobody_chose_holds_the_record_instead_of_paid_cash(self):
