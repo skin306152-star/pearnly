@@ -69,7 +69,7 @@ from typing import Optional
 # 旧版诚实拒收；不带的照旧按名找 / 建。
 # 27：代录单（``entry_mode = operator``）带到期日 ``due_date_be``（12-22；与直写同一个键、同一份值）：在「เครดิต」格填「到期日 − 单据日」的天数。
 # 旧版代录不收这个键、整单拒收，所以盖 27，派单只交给报过支持 27 的电脑；直写带它照旧盖 21。
-SUPPORTED_PAYLOAD_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30})
+SUPPORTED_PAYLOAD_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31})
 OPERATOR_PAYLOAD_VERSION = 16
 REMARKS_PAYLOAD_VERSION = 17
 MRERP_OPERATOR_PAYLOAD_VERSION = 18
@@ -94,6 +94,9 @@ TRANSFER_DEPARTMENT_PAYLOAD_VERSION = 29
 # 30：现购 / 现销不是付现金的，表头带账套的付款 / 收款方式 ``pay_method``（D-56，``pay_method.py``）。旧版不认、会记成付现金，所以盖 30，旧版诚实拒收；
 # 付现金的、没带的照旧。报 30 就会被当成也写得对 28、29 的单，所以支持 30 的包必须含那两处（tests/test_pay_method.py 守着）。
 PAY_METHOD_PAYLOAD_VERSION = 30
+# 31：代录单的新对方带票面写明的账期天数（对方块 ``payterm``，12-24；与直写同一个键、同一份值）：代录开工前建档时写进新档 PAYTRM，已有的档不动。
+# 旧版代录不收这个键、整单拒收，所以盖 31，旧版诚实拒收；直写带它照旧盖 21。报 31 就会被当成也写得对 27–30 的单，那几处必须在同一个包里。
+OPERATOR_PARTY_TERMS_PAYLOAD_VERSION = 31
 # 载荷 21 的新键名单（与服务端 ``express_rules.push.common.GUIDED_KEYS`` 逐个相同，tests/test_companion_contract.py 守着）
 GUIDED_KEYS = {
     "header": ("guided", "due_date_be", "cash_account"),
@@ -103,6 +106,7 @@ GUIDED_KEYS = {
 # 代录（entry_mode = operator）可以带的载荷 21 行键：只有代录开工前建新物料用得上的这四个（单位码、科目组、分类、允许负库存，
 # 11-12 晚主会话定）；带别的新键的代录单照旧拒收。服务端「代录单带这四键时盖 21 照派」由引导式那边对齐（接口约定第 8 节）。
 OPERATOR_HEADER_KEYS = ("due_date_be",)  # 代录可以带的表头键（版本 ≥ 27）
+OPERATOR_PARTY_KEYS = ("payterm",)  # 代录可以带的对方块的键（版本 ≥ 31）
 OPERATOR_LINE_KEYS = ("unit_code", "acccod", "stkgrp", "negallow")
 # 载荷 21 新增的原因码：三个 ``*_CHOICE`` 服务端转成引导卡上的一题，其余直接转人工
 GUIDED_CHOICE_CODES = ("UNIT_CHOICE", "COST_BASIS_CHOICE", "CASH_ACCOUNT_CHOICE")
