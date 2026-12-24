@@ -475,7 +475,7 @@ def _flip(ctx, doc_ids, before, after) -> dict:
         row = _record(ctx, doc_id)  # loop-query: 一张卡上的票，最多一张卡（引擎 DOCS_MAX）
         if row is None or row.status != before or operator._submitted(row):
             continue
-        doc = chat_intake._owned(row.name, lock=True)  # loop-query: 逐张加锁改状态，一张卡最多一张卡（引擎 DOCS_MAX）
+        doc = chat_intake._owned(row.name, lock=True)  # loop-query: 逐张加锁改状态，最多一张卡（引擎 DOCS_MAX）
         if doc.status != before:
             continue
         doc.status = after
