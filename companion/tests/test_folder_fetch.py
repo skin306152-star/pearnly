@@ -67,6 +67,53 @@ def test_folder_search_and_type_narrow_the_list(root):
     assert len(data["files"]) == 1 and data["truncated"] is True
 
 
+def test_a_share_too_large_to_finish_still_gives_the_newest_files(root):
+    """M46（12-24）：看不完时先看最近改过的文件夹。原来按名字的顺序看，最新的在最后一个文件夹里就列不到。"""
+    for number in range(20):
+        old = root / "many" / f"a{number:02}"
+        old.mkdir(parents=True)
+        for n in range(20):
+            (old / f"{n:02}.pdf").write_bytes(b"x")
+            os.utime(old / f"{n:02}.pdf", (1_700_000_000 + number, 1_700_000_000 + number))
+        os.utime(old, (1_700_000_000 + number, 1_700_000_000 + number))
+    (root / "many" / "zz" / "2026-12").mkdir(parents=True)
+    (root / "many" / "zz" / "2026-12" / "today.pdf").write_bytes(b"x")
+    ticks = iter(range(10_000))
+    # 每看一项钟走一格：只够看 100 项，全部是 400 多项
+    clock = lambda: next(ticks) * folder_fetch.SCAN_SECONDS / 100  # noqa: E731
+    data = _listed(folder_fetch.list_files(_cfg(), {"root_id": _root_id(root), "folder": "many"}, clock=clock))
+    assert data["truncated"] is True and data["scanned"] < 110
+    assert data["files"][0]["path"] == "many\\zz\\2026-12\\today.pdf"
+    assert data["files"][1]["path"].startswith("many\\a19\\")  # 接着是第二新的那个文件夹：也看到了
+
+
+def test_a_new_file_under_a_folder_that_looks_old_is_reached_before_time_runs_out(root):
+    """深处放进新文件只改最里面那层的时间：客户文件夹看着是年初的，也要在另一家几百份较新的文件看完之前打开它。"""
+    for number in range(10):
+        sub = root / "many" / "BUSY" / f"b{number}"
+        sub.mkdir(parents=True)
+        for n in range(20):
+            (sub / f"{n:02}.pdf").write_bytes(b"x")
+        os.utime(sub, (1_760_000_000, 1_760_000_000))
+    (root / "many" / "ACME" / "12").mkdir(parents=True)
+    (root / "many" / "ACME" / "12" / "today.pdf").write_bytes(b"x")
+    os.utime(root / "many" / "ACME", (1_750_000_000, 1_750_000_000))
+    ticks = iter(range(10_000))
+    clock = lambda: next(ticks) * folder_fetch.SCAN_SECONDS / 120  # noqa: E731  一共 200 多项，只够看一半
+    data = _listed(folder_fetch.list_files(_cfg(), {"root_id": _root_id(root), "folder": "many"}, clock=clock))
+    assert data["truncated"] is True and data["files"][0]["path"] == "many\\ACME\\12\\today.pdf"
+
+
+def test_only_the_newest_files_are_kept_when_there_are_more_than_asked(root):
+    for n in range(30):
+        path = root / "ACME" / "bank" / f"n{n:02}.pdf"
+        path.write_bytes(b"x")
+        os.utime(path, (1_600_000_000 + n, 1_600_000_000 + n))
+    data = _listed(folder_fetch.list_files(_cfg(), {"root_id": _root_id(root), "folder": "ACME\\bank", "limit": 3}))
+    assert [row["name"] for row in data["files"]] == ["kbank-2026-09.pdf", "n29.pdf", "n28.pdf"]
+    assert data["truncated"] is True
+
+
 def test_folders_deeper_than_the_limit_mark_the_list_truncated(root):
     deep = root / "ACME" / "deep"
     chain = deep.joinpath(*[f"d{n}" for n in range(1, folder_fetch.DEPTH + 1)])
