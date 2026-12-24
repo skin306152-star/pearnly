@@ -2,12 +2,13 @@
 """假 Express 加上付款页（12-24 测试机 2 手工走现购录下的样子）：第一次保存前进不去；存完直接 F7 进编辑、翻到付款页（先点了「编辑」再 F7 弹的是备注框），空行双击弹方式名单；
 名单按第一位序号弹查找框、回车停到那一行（送字的话第一个字会打两遍）、按「ตกลง」带出「前缀 + 单号」；回车依次到日期、付款额，再回车弹备注框，按「ตกลง」以后付现金才变 0，名单自动再弹一次；存盘记方式行、
 银行流水。名单里看不出选中哪行。inject：``pay_lands`` = 停到别的方式；``pay_page_shut`` = F7 没反应；``pay_note_shut`` = 备注框不弹；
-``pay_save`` = 第二次存盘时：``half`` 只改了单头就弹认不出的框、``dead`` 单头改完 Express 没了、``ignored`` 没存进去。"""
+``pay_save`` = 第二次存盘时：``half`` 只改了单头就弹认不出的框、``dead`` 单头改完 Express 没了、``ignored`` 没存进去、``cash_journal`` 别的都改了、凭证还记在现金上。"""
 from __future__ import annotations
 
 from _fake_express import CANCEL, FakeBook, FakeExpress
 
 EDIT = 53505
+CASH, ACCOUNT = "1111-00", "1112-01"
 METHODS = {"HP": [("01", "QP", "C1"), ("03", "TN", "BB"), ("05", "PA", "")], "HS": [("01", "QR", "C1"), ("03", "TR", "BB"), ("04", "CQ", "")]}
 SHAPE = {"HP": ("APTRN", "APRCPCQ", "PAYAMT", "CSHPAY", "CHQPAY"), "HS": ("ARTRN", "ARRCPCQ", "RCVAMT", "CSHRCV", "CHQRCV")}
 
@@ -15,7 +16,7 @@ SHAPE = {"HP": ("APTRN", "APRCPCQ", "PAYAMT", "CSHPAY", "CHQPAY"), "HS": ("ARTRN
 class PayExpress(FakeExpress):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.book.update({"APRCPCQ": [], "ARRCPCQ": [], "BKTRN": []})
+        self.book.update({"APRCPCQ": [], "ARRCPCQ": [], "BKTRN": [], "GLJNLIT": []})
         self.page = None      # 付款页：{"row": 选中的方式, "at": 光标在第几格, "done": 备注确认了, "typed": 名单里敲的}
         self.edited = False   # 编辑的是一张存过的单
         self.keys_sent, self.edits, self.finds = [], 0, 0
@@ -30,6 +31,7 @@ class PayExpress(FakeExpress):
             if not self.editing and self.form in SHAPE and self.head.get(self.docnum_label()):
                 row = self._row()
                 row.update({SHAPE[self.form][3]: row["NETAMT"], SHAPE[self.form][4]: 0.0, "CHQPAS": 0.0})
+                self.book["GLJNLIT"].append({"_row": len(self.book["GLJNLIT"]), "_del": False, "VOUCHER": row["DOCNUM"], "ACCNUM": CASH, "AMOUNT": row["NETAMT"]})
             return
         how = self.inject.pop("pay_save", "")
         if how == "ignored" or not (self.page or {}).get("done"):
@@ -47,6 +49,10 @@ class PayExpress(FakeExpress):
         self.book[lines].append({"_row": len(self.book[lines]), "_del": False, "RCPNUM": row["DOCNUM"], "CHQNUM": f"{prefix}{row['DOCNUM']}", amount: row["NETAMT"]})
         if bank:
             self.book["BKTRN"].append({"_row": len(self.book["BKTRN"]), "_del": False, "VOUCHER": row["DOCNUM"], "BNKACC": bank, "NETAMT": row["NETAMT"]})
+        if how != "cash_journal":
+            line = next(r for r in self.book["GLJNLIT"] if r["VOUCHER"] == row["DOCNUM"] and not r["_del"])
+            line["_del"] = True
+            self.book["GLJNLIT"].append({**line, "_row": len(self.book["GLJNLIT"]), "_del": False, "ACCNUM": ACCOUNT})
         self.editing, self.edited, self.page = False, False, None
 
     def _command(self, cmd):
@@ -161,7 +167,7 @@ class PayExpress(FakeExpress):
 
 
 class PayBook(FakeBook):
-    TABLES = ("APTRN", "ARTRN", "STCRD", "ISVAT", "GLJNL", "APRCPCQ", "ARRCPCQ", "BKTRN")
+    TABLES = ("APTRN", "ARTRN", "STCRD", "ISVAT", "GLJNL", "APRCPCQ", "ARRCPCQ", "BKTRN", "GLJNLIT")
 
     def counts(self, tables=TABLES):
         return super().counts(tables)
