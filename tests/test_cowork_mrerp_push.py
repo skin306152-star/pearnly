@@ -65,6 +65,17 @@ def report(rows):
     return out.getvalue()
 
 
+def exported_parties(rows, taxes, *, customer):
+    """「导出客户 / 供应商」的表（`master_export.parties` 按列号取）：``rows`` 是列表接口的行，``taxes`` = {编码: (税号, 分店)}。"""
+    book, width = Workbook(), 25 if customer else 22
+    book.active.append(["head"] * width)
+    for _ident, code, name, *_rest in rows:
+        book.active.append([code, "", "", name] + [""] * (width - 6) + list(taxes.get(code, ("", ""))))
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
 # 默认的导入页菜单（照 MR.ERP 测试账套的形态，号是合成的）：采购有一个已关联、一个未关联；销项各一个。
 MENUS = {"impaptran": [("67", "ซื้อ-เดิม", False), ("68", "ซื้อ", True)],
          "impartran": [("119", "ขายเชื่อ", True)], "imparse": [("126", "ใบขายเงินสด", True)]}
@@ -113,7 +124,7 @@ class FakeMrErp:
 
     def __init__(self, password="fakepw", importpc="1", notes=None, upload_error="", importpc_raises=False,
                  menus=None, lands=True, prefix=None, listed=None, unlinked_listing=(), change_menus_after=None,
-                 lists=None, records=None, head="00000", company_tax="", listed_amount="1,070.00"):
+                 lists=None, records=None, head="00000", company_tax="", listed_amount="1,070.00", taxes=None, unreadable=()):
         self.password, self.importpc, self.notes = password, importpc, notes
         self.upload_error, self.importpc_raises = upload_error, importpc_raises
         self.menus = dict(MENUS, **(menus or {}))
@@ -127,6 +138,8 @@ class FakeMrErp:
         self.records, self.head = dict(records or {}), head  # {(模块, id): dupdata 回应}；总店分店
         self.company_tax, self.company_reads = company_tax, []  # 本公司分店档案登记的税号；读过哪几个分店 id
         self.listed_amount = listed_amount  # 列表里每张单的金额（写后核对比票面总额，`readback.amount_check`）
+
+        self.taxes, self.unreadable = dict(taxes or {}), set(unreadable)  # 对方档的 {编码: (税号, 分店)}；导不出来的导出模块
 
     kick = False  # 同一账号在别处登录了：之后每一页都先回 checkuseruse 的被踢提示
 
@@ -171,6 +184,11 @@ class FakeMrErp:
                 menu = self.pending["menu"]
                 self.listed.setdefault(menu, []).extend(self.prefix.get(menu, "") + i for i in self.pending["invoices"])
             return response(url, self.importpc)
+        if path.endswith("/component/expdata.php") and module in ("exparmas", "expapmas"):
+            if module in self.unreadable:
+                return response(url, '<script>alert("กรุณา Login เข้าสู่ระบบ")</script>')
+            rows = (self.lists.get(module[3:]) or {}).get("inpdupdata") or []
+            return response(url, content=exported_parties(rows, self.taxes, customer=module == "exparmas"))
         if path.endswith("/component/bshlistboxdata.php"):
             import json
             payload = self.lists.get(module)

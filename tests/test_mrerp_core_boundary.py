@@ -20,6 +20,7 @@ STDLIB = {"__future__", "collections", "copy", "dataclasses", "datetime", "decim
 EXTRA = {
     "session.py": {"requests", "socket"},
     "push/transport.py": {"time", "contextlib"},
+    "push/known_parties.py": {"time"},  # D-104：存着的对方名录按年龄过期（存满一天整份重取）
     # 11-11：登录 MR.ERP 的唯一入口（同账号锁、被踢标记、会话复用），推送、读菜单 / 主档、目录采集都经它
     "account.py": {"contextlib", "pearnly_core.session_lock"},
     # 11-11 核账本的 MR.ERP 一侧：经共用会话入口读列表（拿不到锁 = 核不了）
