@@ -4,6 +4,17 @@
 # impact:<shared-parts 入口 id>、unit:<测试文件>[::<名字>]。只有打开冒烟、页面快照、人工清单的不算有测试。
 
 [[row]]
+id = "erp.cc.operator.left-empty"
+product = "ERP"
+channel = "cc-operator"
+ends = ["desktop"]
+kind = "cc-operator-hook"
+anchor = "operator:erp:left_empty"
+group = "cc.operator.left-empty"
+where = "代录 left_empty（留下空单头时补问卡给【作废】，D-19）"
+tests = ["flow:cc.operator.left-void", "unit:tests/test_operator_left_empty.py"]
+
+[[row]]
 id = "erp.cc.operator.allowed"
 product = "ERP"
 channel = "cc-operator"
