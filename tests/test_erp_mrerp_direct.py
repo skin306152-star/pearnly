@@ -1311,6 +1311,23 @@ class PureRules(unittest.TestCase):
         self.assertNotIn("payment_method", unpaid["fields"])
         self.assertNotIn("client_id", unpaid)
 
+    def test_the_party_address_and_phone_reach_both_ledgers_new_records(self):
+        """D-112：ERP 单随单新建对方档时地址、电话都交出去，Express 票面与 MR.ERP 自建档（`autocreate`）同样带；对方块怎么取在 test_erp_write_precheck。"""
+        from pearnly_core.mrerp.push import autocreate
+
+        for direction, side, phone_key in (("purchase", "seller", "seller_phone"), ("sales", "buyer", "customer_phone")):
+            body = express_contracts.document(ref="X-1@1", direction=direction, doc_date="2026-12-25", number="X-1",
+                                              company={"tax_id": "0105989581512", "branch": "00000"},
+                                              party={"code": "", "name": "ใหม่", "tax_id": "0105561000046", "branch": "00000",
+                                                     "address": "  12 ถนนยาว " * 20, "phone": "02-111"},
+                                              paid=False, has_vat=True, total="107.00", vat="7.00",
+                                              lines=[{"name": "A", "qty": "1", "amount": "100.00", "stock": True}])
+            self.assertEqual(express_contracts.pages(body)[0]["fields"][f"{side}_addr"], body["party"]["address"])
+            flat = contracts.history(body, company_name="เรา")
+            self.assertEqual((flat["fields"][f"{side}_addr"], flat["fields"][phone_key]), (body["party"]["address"], "02-111"))
+            made = (autocreate._seller_from_history if side == "seller" else autocreate._buyer_from_history)(flat)
+            self.assertEqual((made["address"], made["phone"]), (body["party"]["address"], "02-111"))
+
     def test_items_with_a_ledger_code_go_into_the_product_lookup(self):
         """11-24 测试账套真写：从 MR.ERP 读来的物料（记着它的商品代码）原来不带代码，导入按品名新建、撞上同名已有商品，报
         「รหัสสินค้าเป็นค่าว่าง」。带代码的行放进共用层商品查找表（同名同码只放一次），没代码的行照旧按品名新建；没有就不放这一项。"""

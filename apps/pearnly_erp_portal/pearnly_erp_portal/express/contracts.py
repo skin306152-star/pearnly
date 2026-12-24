@@ -464,6 +464,9 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
                       # 票面对方记号（客户编号 / 分店原文，12-14）：同税号几个 Express 档时按它问、记
                       **{key: str(party[key]).strip()[:80] for key in ("customer_no", "branch_text")
                          if str(party.get(key) or "").strip()},
+                      # 对方的地址、电话：随单新建档时带上（D-112，原来不交，新档地址全空）。地址原样整段交，放不下账本栏位的由写入那一端截断并说明
+                      **{key: str(party[key]).strip()[:limit] for key, limit in (("address", 1000), ("phone", 60))
+                         if str(party.get(key) or "").strip()},
                       # 提交前的表单里人在客户 / 供应商栏选的档（`push.form_document`）：同税号几个档时它就是这张票的答案
                       **({"picked": True} if party.get("picked") is True else {}),
                       # 散客（没有客户档，单上是「散客」「未知买方」这类占位名）：记到这本账套自己的散客档（`choices._walk_in_customer`）
@@ -630,6 +633,7 @@ def pages(doc: dict) -> list:
         **({"party_picked": True} if party.get("picked") is True else {}),
         **({"walk_in": party["walk_in"]} if party.get("walk_in") else {}),
         f"{them}_branch_text": party.get("branch_text") or "",
+        **({f"{them}_addr": party["address"]} if party.get("address") else {}),  # 随单新建档的地址（同 Cowork 票面的键，D-112）
         **({"buyer_customer_no": party.get("customer_no") or ""} if doc["direction"] != "purchase" else {}),
         "items": [{"name": item["name"], "qty": item["qty"], "price": item["price"], "subtotal": item["amount"],
                    "unit": item["unit"], "code": item["code"], "loccod": item["loccod"],
