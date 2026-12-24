@@ -101,6 +101,10 @@ def bank_account_of(row: dict, accounts: Dict[str, Dict[str, str]]) -> Optional[
 
 def reported(account_dir, doctyp: str) -> List[dict]:
     """报给服务端的收 / 付款方式：:func:`types` 逐行，指得到户头的带 ``bank_account``（按钮标签用；户头读不出就不带）。"""
+    table = _open(account_dir, "ISRUN")  # 表不在就抛：报成空清单会被当成「这本账没有任何方式」
+    if table is None:
+        raise FileNotFoundError("ISRUN")
+    table.close()
     rows = types(account_dir, doctyp)
     try:
         accounts = bank_rows(account_dir)
