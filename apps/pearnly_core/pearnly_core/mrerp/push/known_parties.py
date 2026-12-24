@@ -226,11 +226,21 @@ def decide(fields: Mapping[str, Any], direction: str, rows: List[Mapping[str, st
         return "", None
     name, tax, branch = rules._party(fields, direction)
     if len(rules.digits(taken.get("tax_id"))) == 13 == len(rules.digits(tax)) and rules.digits(taken["tax_id"]) != rules.digits(tax):
-        # 要用的编码已经是别家的档：导入会把单挂到它身上
-        return "", {"kind": "party", "subject": rules.party_subject(direction, tax, branch, name), "label": name, "similar": True,
+        # 要用的编码已经是别家的档：导入会把单挂到它身上，不能当新建；人看过、选了它（档上的税号是旧的、记错的）才挂
+        subject = rules.party_subject(direction, tax, branch, name)
+        if str((answers or {}).get(subject) or "").strip() == derived:
+            return derived, None
+        return "", {"kind": "party", "subject": subject, "label": name, "similar": True,
                     "options": rules._party_options([taken]), "current": ""}
     return derived, None  # 以前自动建过的同一个
 
 
+def question(fields: Mapping[str, Any], direction: str, rows: List[Mapping[str, str]], answers: Mapping[str, str]) -> Optional[Dict[str, Any]]:
+    """导入前（产品出题、收答案时）这张票要人答的对方档那一题，判法与导入那一步（:func:`decide`）同一份；不用问回 None。
+    「要用的编码已是别家的档」只在票面税号 13 位时出现，那时自建的编码就是税号，所以这里按税号代入，不必知道产品怎么算编码。"""
+    tax = rules.digits(rules._party(fields, direction)[1])
+    return decide(fields, direction, list(rows or ()), answers, tax if len(tax) == 13 else "")[1] if rows else None
+
+
 __all__ = ["Directory", "FEW", "KEEP_SECONDS", "MAPPING", "PICKED", "SIDES", "asked_rows", "cache_name", "decide", "frozen", "is_stop", "listing",
-           "remember_read", "settle", "stop_reason"]
+           "question", "remember_read", "settle", "stop_reason"]

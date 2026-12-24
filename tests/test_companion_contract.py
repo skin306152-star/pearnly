@@ -2851,6 +2851,15 @@ class PartyDuplicateAskedWhereTheDesktopRefuses(unittest.TestCase):
         desk = self.desktop(rows)
         self.assertIsNone(desk["_find_code"](None, "APMAS", "SUPCOD", "SUPNAM", "0105551234567", "ซัพพลาย"))
         self.assertIsNotNone(desk["_find_suspected_dup"](None, "APMAS", "SUPCOD", "SUPNAM", "0105551234567", "บริษัท ซัพพลาย"))
+        # 人选了那一档：照用，不再问（原来被「税号不同的档不认」清掉，每次答完又问，D-104 查出）；名称只是相近的别家照旧不认
+        answered = rules.resolve(fields, direction="purchase", posting_kind=None, config={"reported_suppliers": rows},
+                                 remembered={"party": {party[0]["subject"]: "S1"}}, account_resolved=True)
+        self.assertEqual(answered["applied"].get("party"), "S1")
+        self.assertFalse([item for item in answered["needed"] if item["kind"] == "party"])
+        near = [{**rows[0], "name": "ซัพพลายส์"}]
+        again = rules.resolve(fields, direction="purchase", posting_kind=None, config={"reported_suppliers": near},
+                              remembered={"party": {party[0]["subject"]: "S1"}}, account_resolved=True)
+        self.assertNotEqual(again["applied"].get("party"), "S1")
 
 
 class LineDecisionSharedTest(unittest.TestCase):
