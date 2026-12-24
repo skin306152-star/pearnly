@@ -777,10 +777,11 @@ class Submit(Base):
             self.rows.get(name) if doctype == intake.DOCTYPE else
             SimpleNamespace(ledger_state=operator.contracts.HELD, ledger_docnum="", ledger_reason="partial_saved",
                             ledger_job="J2", system_no="PE-7", supplier_name="ISUZU"))
-        jobs = [SimpleNamespace(name="J2", meta_json=meta)]
+        jobs = [SimpleNamespace(name="J2", status="manual", meta_json=meta)]
         with patch.object(frappe, "get_all", create=True, side_effect=lambda doctype, **kw: jobs):  # 循环外一次取回
             row = operator.status("CO-1", ["I:LI-1"])[0]
         self.assertEqual((row["state"], row["docnum"], row["reason"]), ("not_done", "RR0000045", "partial_saved"))
+        self.assertEqual(row["left"]["docnum"], "RR0000045")  # 停下等人的那条回执对空单头怎么说（D-19）
 
 
 if __name__ == "__main__":
