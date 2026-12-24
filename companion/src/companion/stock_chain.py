@@ -531,6 +531,14 @@ def stored_head(chain: Chain) -> str:
     return mark(chain.head) if chain.marked else chain.head
 
 
+def master_place(source: Chain, target: Chain) -> Chain:
+    """分仓计价的调拨写完（或作废完），主档的批次三栏抄哪个仓的链：调出仓的链还有剩就抄调出仓，出完了才抄调入仓。
+
+    原生 RL2300611 调出仓还剩 1 个，主档留调出仓，作废后也回到调出仓；RL2300610 把调出仓调空，主档改成调入仓。语料里最后一张是调拨、
+    主档又等于其中一个仓的 12 件全合。"""
+    return source if source.bal > 0 else target
+
+
 def write(account_dir, after: Dict[Key, Chain], value_moves: Dict[Key, Decimal], *, rec) -> Dict[Key, dict]:
     """把写后的链记进 STLOC 这几行（行已由 ``stock_location.apply`` 记好结存），``LOCVAL`` 加上本单货值 → 读回要核的值。
 
@@ -629,4 +637,4 @@ def verify(account_dir, expected: Dict[Key, dict]) -> List[str]:
     return problems
 
 
-__all__ = ["AVERAGE", "Cards", "Chain", "DayRow", "EMPTY_HEAD", "FIFO", "Lot", "RECEIPT_POSOPR", "row_head", "ahead", "applies", "day_rows", "fifo_cards", "goes_behind", "held_lots", "lot_id", "lot_price", "methods", "moved_that_day", "order_of", "mark", "moved", "put", "read", "stored_head", "take", "unmark", "upto", "verify", "write"]
+__all__ = ["AVERAGE", "Cards", "Chain", "DayRow", "EMPTY_HEAD", "FIFO", "Lot", "RECEIPT_POSOPR", "row_head", "ahead", "applies", "day_rows", "fifo_cards", "goes_behind", "held_lots", "lot_id", "lot_price", "master_place", "methods", "moved_that_day", "order_of", "mark", "moved", "put", "read", "stored_head", "take", "unmark", "upto", "verify", "write"]
