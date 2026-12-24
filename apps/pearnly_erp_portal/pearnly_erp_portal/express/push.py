@@ -502,8 +502,11 @@ def form_document(doctype, payload, company) -> dict:
             # 认不到的入库 / 出库行提交时自动建档（采购，销售收据同口径）：按库存品准备，不误问费用科目（10-24 审查）
             item["stock"] = True
     company_row = frappe.db.get_value(COMPANY, company, ["tax_id", "branch"], as_dict=True) or {}
-    return {**unfit, **contracts.document(ref="preflight", direction=DIRECTIONS[doctype], doc_date=str(payload.get("doc_date") or
-                              frappe.utils.nowdate()), number=number, company=company_row, party=party, paid=paid,
+    day = str(payload.get("doc_date") or frappe.utils.nowdate())
+    place = payload.get("warehouse") or next((line.get("warehouse") for line in lines if line.get("warehouse")), None)
+    department = _intake_department(doctype, payload, company, day, place)
+    return {**unfit, **contracts.document(ref="preflight", direction=DIRECTIONS[doctype], doc_date=day,
+                              number=number, company=company_row, party=party, paid=paid, department=department,
                               has_vat=str(payload.get("has_vat", 1)) not in ("0", "False", "false", ""), due=due_of(doctype, payload),
                               term_days=_term_days(payload.get("ocr_review"), party),
                               total=totals.get("grand_total"), vat=totals.get("vat_amount"), lines=out,
@@ -513,6 +516,27 @@ def form_document(doctype, payload, company) -> dict:
                               # 抵不抵：LINE / CC 的收单在提交前的题里问；网页用 Tax Invoice 勾选（`recognition.fit_slip`），不再问一遍
                               slip=payload.get("slip_vat") if doctype == PURCHASE and payload.get("source") in ("line", "cc")
                               else None)}
+
+
+def _intake_department(doctype, payload, company, day, warehouse) -> str:
+    """收单记录（CC、LINE，`operator.intake_payload` 标了 ``intake``）存成单据时单头会记的部门在账本里的码，交 :func:`form_document`：
+    与存单同一个判法、同一组参数（`document_department.settle`，同 `purchasing.entry.post` / `sales.entry`：「修改」原单照原单，其余是新单；
+    单头仓 = 给的仓或第一条有仓的行）。判定与「会怎么写进 Express」拿的部门就是存下后写进去的那个（D-105 同类：原来判定这边不带，
+    存单时按账本建议补上、写进去带了）。网页表单不在此列（部门栏就在表单上，提交前的判定不显示写账结果），照旧不带。
+    这一刻判不出的（卡上选的部门已停用）不带、不拦：存单时照常报。"""
+    if not payload.get("intake"):
+        return ""
+    original = frappe.db.get_value(PURCHASE, payload["amends"], ["department", "department_cleared"], as_dict=True) \
+        if doctype == PURCHASE and payload.get("amends") else None
+    value = payload.get("department", (original.department or "") if original else document_department.NOT_GIVEN)
+    try:
+        kind = document_department.SALES if doctype == SALES else document_department.PURCHASE
+        settled = document_department.settle(company, kind, value, keep=original.department if original else None, day=day,
+                                             warehouse=warehouse, was_cleared=original.department_cleared if original else None)
+    except frappe.ValidationError:
+        frappe.clear_messages()
+        return ""
+    return document_department.wire(frappe._dict(settled))
 
 
 UNFIT_KEY = stock_entry.UNFIT_KEY  # 单上带的记号：有一行换成库存单位后 Express 的数量栏放不下（:func:`_prepare_body` 停下）

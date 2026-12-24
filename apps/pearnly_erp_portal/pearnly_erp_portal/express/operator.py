@@ -11,6 +11,7 @@ ERP 的单在提交时就排进直写（机器产生的单固定走直写，主�
   （ledger_state / ledger_docnum / ledger_reason）。写账电脑照 ERP 原来的口径（开单的人登录过 CC 的电脑）。
 """
 import calendar
+import copy
 
 import frappe
 from frappe import _
@@ -604,10 +605,18 @@ def intake_payload(doc) -> dict:
     （`push.carry_party_answer`）。"""
     from pearnly_erp_portal.integrations import intake as chat_intake
 
+    settled = pending_payment(doc.company, doc)
+    if settled:
+        # 付款没人定、提交前会按记住的 / 票面写明的写回（:func:`pending_payment`）：判定按写回后的值拼，只在这份副本上、不改记录（D-105）
+        doc = copy.copy(doc)
+        for field, value in settled.items():
+            setattr(doc, field, value)
     payload = chat_intake.build_payload(doc)
     # 小票税额抵不抵由收单自己出题（:func:`_slip_item`，带 Express 历史推荐）：交判定时不再让写账规则出同一道题
     payload.pop("slip_vat", None)
     payload["intake"] = doc.name
+    if getattr(doc, "amends", None):
+        payload["amends"] = doc.amends  # 「修改」采购单：单头部门照原单定（`push.form_document`，同提交时 `entry.post` 的原单）
     if doc.direction == "sales" and not payload.get("system_no"):
         from pearnly_erp_portal.numbering import service as numbering
 
@@ -1204,18 +1213,37 @@ def settle_payment(company, name, record=None) -> bool:
 
     from pearnly_erp_portal.integrations import intake as chat_intake
 
-    record = record or frappe.db.get_value(chat_intake.DOCTYPE, name, ["line_choices", "result", "direction"], as_dict=True)
-    chosen = json.loads(record.line_choices or "null") or {}
-    if chosen.get("payment_decided"):
+    record = record or frappe.db.get_value(chat_intake.DOCTYPE, name, ["line_choices", "result", "direction", "source"],
+                                           as_dict=True)
+    if payment_decided(record):
         return True
-    value = remembered_payment(company, record)
-    if not value:
+    values = pending_payment(company, record)
+    if not values:
         return False
     # 写回前加锁重读选择：卡上别的答案可能刚提交，在当前值上并（MariaDB 关了快照隔离，11-23）
     chosen = json.loads(frappe.db.get_value(chat_intake.DOCTYPE, name, "line_choices", for_update=True) or "null") or {}
-    frappe.db.set_value(chat_intake.DOCTYPE, name, {**payment_values(record.direction, value),
-                                                     "line_choices": json.dumps({**chosen, "payment_decided": True})})
+    frappe.db.set_value(chat_intake.DOCTYPE, name, {**values, "line_choices": json.dumps({**chosen, "payment_decided": True})})
     return True
+
+
+def payment_decided(record) -> bool:
+    """这条收单记录的付款已经有人定了：卡上点过的（``payment_decided``），或 LINE 收单的（上传前在 LINE 里选过，同 :func:`intake_items`）。"""
+    import json
+
+    return bool((json.loads(getattr(record, "line_choices", None) or "null") or {}).get("payment_decided")) \
+        or getattr(record, "source", None) == SOURCE_LINE
+
+
+def pending_payment(company, record) -> dict:
+    """付款还没人定的收单记录，提交前会写回记录的付款字段（``is_paid`` / ``payment_method``，:func:`settle_payment` 落库的就是这一份）：
+    按对方记住的、票面写明的、销售收据按现销（:func:`remembered_payment`）。已定的、都没有的回空 dict。纯读。
+    写账判定与「会怎么写进 Express」拼入参时也先套这一份（:func:`intake_payload`）：卡上显示的与提交后写进去的出自同一个值（D-105：
+    记住赊账的供应商，卡上照记录的初值写「现金」，写进去是赊购）。"""
+    if payment_decided(record):
+        return {}
+    value = remembered_payment(company, record)
+    # 只认这个方向能写的值（同 :func:`payment_values`）；别的当没定：判定时不因记忆里的旧值整张报错，提交照旧要人定
+    return payment_values(record.direction, value) if value == UNPAID or value in _methods(record.direction) else {}
 
 
 def remembered_payment(company, record) -> str:
@@ -1754,7 +1782,8 @@ def _submit_intake(company, doc_id, answers=None, task=""):
     if not _submitted(row):
         try:
             rest = apply_intake_answers(company, row.name, answers)
-            record = frappe.db.get_value(chat_intake.DOCTYPE, row.name, ["line_choices", "result", "direction"], as_dict=True)
+            record = frappe.db.get_value(chat_intake.DOCTYPE, row.name, ["line_choices", "result", "direction", "source"],
+                                         as_dict=True)
             chosen = json.loads(record.line_choices or "null") or {}
             if any(line and not line.get("decided") for line in chosen.get("lines") or []):
                 frappe.db.commit()
