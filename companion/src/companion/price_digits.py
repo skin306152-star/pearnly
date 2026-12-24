@@ -52,6 +52,29 @@ def rounded(price: Decimal, digits: int) -> Decimal:
     return Decimal(price).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
 
 
+def _number(value) -> Decimal | None:
+    try:
+        found = Decimal(str(value).replace(",", "").strip())
+    except ArithmeticError:
+        return None
+    return found if found.is_finite() else None
+
+
+def item_price(item, digits: int) -> Decimal:
+    """载荷里一行的单价，照账套舍到 ``digits`` 位。服务端 ``unit_price`` 只有两位，两位放不下的另带 ``price_exact``（D-53，12-24）；旧服务端
+    没有这一键，照 ``unit_price``。舍过的价乘数量差一点凑整就对不上行金额、而行金额 ÷ 数量舍出来的对得上时用后者（同代录 ``fit_lines``：
+    票面只有数量单价、行金额由服务端算出来时会差半分）；差得多的是行上有折扣，照票面价。"""
+    exact = _number(item.get("price_exact"))
+    if exact is None:
+        return rounded(_number(item.get("unit_price")) or Decimal(0), digits)
+    price, amount, qty = rounded(exact, digits), _number(item.get("amount")), _number(item.get("qty"))
+    if amount is not None and qty:
+        near = rounded(amount / qty, digits)
+        if rounded(price * qty, 2) != amount and rounded(near * qty, 2) == amount and abs(price - near) <= Decimal(1).scaleb(-digits):
+            return near
+    return price
+
+
 def per_unit(amount: Decimal, qty: Decimal, digits: int) -> Decimal:
     """行金额 ÷ 数量 = 每一个的价，舍到 ``digits`` 位；没有数量的回行金额。明细单价凡是反推的都走这里：进货、价含税的单、退货、
     数量换成库存单位的销货行（D-45，12-23：以前销货照抄票面每打的价，数量却已换成个数）。"""
@@ -84,5 +107,5 @@ def check_quantities(account_dir, rec) -> None:
         raise QuantityTooFine(f"more than {digits} decimals in a quantity: {', '.join(dict.fromkeys(unfit))[:200]}")
 
 
-__all__ = ["ERR_QTY_DECIMALS", "FIELD", "QTY_FIELD", "QuantityTooFine", "Unknown", "check_quantities", "per_unit", "places",
+__all__ = ["ERR_QTY_DECIMALS", "FIELD", "QTY_FIELD", "QuantityTooFine", "Unknown", "check_quantities", "item_price", "per_unit", "places",
            "quantity_fits", "rounded"]

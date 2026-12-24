@@ -164,3 +164,15 @@ def test_a_purchase_with_vat_from_a_supplier_whose_rate_is_zero_gets_the_invoice
     monkeypatch.setattr(account_rules, "per_item_vat", lambda _d: True)
     assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=0.0) == "7"
     assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=7.0) == ""
+
+
+def test_operator_entry_types_the_printed_price_when_the_book_can_hold_it():
+    """D-53（12-24）：代录同样用四位的票面价；账套只留两位时照旧按行金额凑。"""
+    from companion.express_operator.draft import fit_lines
+
+    for places, price in (((3, 1), "8.125"), ((2, 1), "8.13")):
+        pay = _lines(("8", "8.12", "65.00"))
+        pay["items"][0]["price_exact"] = "8.125"
+        draft = from_payload("D1", pay)
+        assert draft.lines[0].unit_price == "8.12"   # 读不到账套留几位时照两位的录，不往格子里打它放不下的
+        assert fit_lines(draft, *places) == [] and draft.lines[0].unit_price == price
