@@ -5769,6 +5769,36 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.mrerp.existing-party"
+title = "ERP 采购单推 MR.ERP：供应商在 MR.ERP 里同税号有两个档，单据弹窗选一次挂哪个档，再交时带上、不新建（D-104）"
+module = "scripts/flows/erp_mrerp_existing_party.py"
+product = "erp"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/mrerp/push/known_parties.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
+]
+
+[[flow]]
+id = "cowork.intake.submit-mrerp-party"
+title = "Cowork 提交推往 MR.ERP 的票：上次导入停在「对方是 MR.ERP 里哪个档」，提交时就问、选一次再推，挂已有的档（D-104）"
+module = "scripts/flows/cowork_intake_submit_mrerp_party.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/mrerp/push/known_parties.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
+]
+
+[[flow]]
 id = "erp.mrerp.unknown-check"
 title = "ERP 单据写进 MR.ERP 结果不明：弹窗「已在 MR.ERP 核对」已入账 → 成功 + 单号；没有入账 → 失败 · 已核对，没有入账、可重试"
 module = "scripts/flows/erp_mrerp_unknown_check.py"
