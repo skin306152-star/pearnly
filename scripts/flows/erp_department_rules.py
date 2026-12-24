@@ -37,8 +37,10 @@ BY_ID = ("const by_id=async(doctype,label_field)=>{const row=(await frappe.db.ge
          "const list=(c.awesomplete&&c.awesomplete._list)||[]; const hit=list.find(i=>i.value===row.name);"
          "await c.set_value(row.name); await idle(); const out={found:!!hit, label:hit&&hit.label===row[label_field],"
          " value:c.get_value()===row.name, shown:c.$input.val()===row[label_field]}; box.remove(); return out;};")
-NATIVE = ("const native=(method,args)=>new Promise(done=>frappe.call({method, type:'POST', args,"
-          " callback:r=>done(true), error:r=>done(false)}));")
+# 直接打原生接口看服务端收不收：不走 frappe.call，它遇到 403 的全局处理会把页面带走，后面的步骤就断了（12-24 夜）
+NATIVE = ("const native=(method,args)=>fetch('/api/method/'+method,{method:'POST',credentials:'same-origin',"
+          "headers:{'Content-Type':'application/json','Accept':'application/json','X-Frappe-CSRF-Token':frappe.csrf_token},"
+          "body:JSON.stringify(args)}).then(r=>r.ok,()=>false);")
 PRIMARY = "(()=>{const b=frappe.pages['pearnly-departments'].page.btn_primary;return !!(b&&b.is(':visible'));})()"
 
 
