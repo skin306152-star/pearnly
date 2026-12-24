@@ -202,6 +202,7 @@ class SiteToday(unittest.TestCase):
         epoch = _real(2026, 12, 24, 13, 0, tzinfo=UTC).timestamp()  # 曼谷 20:00
         tasks = mock.Mock(ALREADY=(), view=lambda doc: {"period": "2026-12"}, expired=lambda doc: False)
         tasks.computer_of.return_value = ""
+        tasks.first_batch.side_effect = lambda doc_ids: (doc_ids, [])
         locked = mock.Mock(company="C", status="preparing")
         with mock.patch.object(operator_api, "tasks", tasks), mock.patch.object(operator_api, "_require"), \
                 mock.patch.object(operator_api.frappe, "get_doc", return_value=locked):

@@ -104,7 +104,7 @@ def feed(run_name: str, user: str) -> None:
             st = documents.state(doc) if doc else {}
             guide_decl = registry.find(doc.business) if doc else None
             if doc and doc.user == user and doc.status not in run.OPEN and st.get("todo"):
-                _forget(run_name)
+                _forget(run_name)  # loop-query: 收一次就返回
                 return
             if not guide_decl or doc.user != user or doc.status not in run.OPEN or not st.get("todo"):
                 return
