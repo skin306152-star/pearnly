@@ -42,6 +42,9 @@ EMPTY_HEAD = "B/F"
 
 # 先进先出的批：进货、调增 / 完工收货、盘盈、调入、退货回仓
 RECEIPT_POSOPR = ("0", "1", ":", "3", "2")
+# Express 自带、只含进货类行的库存卡索引：键与筛选条件（去掉空格与括号）
+RECEIPT_KEY = ("STKCOD", "LOCCOD", "DTOS(DOCDAT)", "POSOPR", "DOCNUM", "SEQNUM")
+RECEIPT_WHERE = ".NOT.DELETED.AND.POSOPR<'4'.OR.POSOPR=':'"
 TRANSFER_POSOPR = ("3", "4")  # 调入、调出
 
 Key = Tuple[str, str]  # (存货码, 仓库码)
@@ -188,6 +191,11 @@ def lot_id(docdat, posopr: str, docnum: str, seqnum) -> str:
     return f"{docdat:%Y%m%d}{str(posopr).strip()}{str(docnum).strip():<12}{str(seqnum).strip():>3}"
 
 
+def lot_id_text(day: str, posopr: str, docnum: str, seqnum: str) -> str:
+    """同 :func:`lot_id`，日期已是 ``YYYYMMDD``（索引键里的写法）。"""
+    return f"{day}{posopr.strip()}{docnum.strip():<12}{seqnum.strip():>3}"
+
+
 class Receipt(NamedTuple):
     """库存卡上进货类的一行（``fifo_cards`` 要用的几栏）。"""
 
@@ -214,11 +222,21 @@ class DayRow(NamedTuple):
     price: Decimal = Decimal(0)  # 进货类：这一批的单价
 
 
+class LotKey(NamedTuple):
+    """索引键里就有的一批（不读表）。"""
+
+    number: int
+    loccod: str
+    day: str   # YYYYMMDD
+    head: str
+
+
 class Cards:
     """一张单要看的库存卡：同一天、同一件存货只读一次，取价各处共用（12-23，热门存货的行散在全表，读一遍就接近整张 STCRD）。
 
     - 某一天的行按 Express 的日期索引只读那一天（一天几百行），不为看当天而读这件存货的全部历史；
-    - 一件存货的进货类各行要从它的全部行里挑，只有真要取批时才读（``stock_costing.Book`` 只在减少、或链上没有批可接时要）。
+    - 一件存货的进货类各行要从它的全部行里挑，只有真要取批时才读（``stock_costing.Book`` 只在减少、或链上没有批可接时要）；
+      有进货类索引时先看键，只读当前批与它之后的几行（:meth:`gather`，12-24）。
     只读写前的账本：本单的行还在记录器里，不会变。用不了索引时照旧整表读，结论相同。"""
 
     def __init__(self, account_dir):
@@ -226,6 +244,8 @@ class Cards:
         self._days: Dict[object, Dict[str, List[DayRow]]] = {}  # 整天都读到了的
         self._parts: Dict[tuple, List[DayRow]] = {}  # (日期, 存货)：没有日期索引，按存货读的
         self._receipts: Dict[str, List[Receipt]] = {}
+        self._index: Dict[str, List[LotKey]] = {}
+        self._read: Dict[int, Optional[Receipt]] = {}   # 按行号读过的；None = 不算一批（数量不为正等）
         self.chained = True  # 库存卡有批次栏（老账套可能没有：没有就排不出当天的状态，``day_rows`` 回空）
 
     @property
@@ -297,6 +317,64 @@ class Cards:
             self._receipts.update(found)
         return {code: self._receipts[code] for code in codes}
 
+    def gather(self, chains: Dict[tuple, Chain], before=None) -> Dict[str, List[Receipt]]:
+        """这几条链取批用得到的进货类各行（按行号）：当前批那一行、批号在它后面的、以及写在它那一行之后的（``fifo_cards`` 只看这些；
+        ``before`` 之后的不要）。没记当前批的链要全部。热门存货的行散在全表：先看索引键，只读这几行；没有索引照旧全读，结论相同。"""
+        main = account_rules.main_location(self.account_dir)
+        asked = {key[0] for key in chains} - set(self._receipts) - set(self._index)
+        if asked:
+            found = cdx_lookup.find_keys(self.account_dir, "STCRD", RECEIPT_KEY, asked, RECEIPT_WHERE)
+            if found is None:
+                self.receipts(asked)
+            else:
+                self._index.update({code: [LotKey(number, loc, day, lot_id_text(day, posopr, docnum, seqnum))
+                                           for number, (_code, loc, day, posopr, docnum, seqnum) in rows] for code, rows in found.items()})
+        limit = f"{before:%Y%m%d}" if before is not None else None
+        wanted: Dict[str, set] = {}
+        for key, chain in chains.items():
+            if key[0] in self._receipts:
+                continue
+            numbers = wanted.setdefault(key[0], set())
+            rows = [row for row in self._index[key[0]] if _here(row, key[1], main) and row.day]
+            current = [row.number for row in rows if row.head == chain.head]
+            whole = chain.head in ("", EMPTY_HEAD)
+            after = max(current, default=-1)
+            numbers.update(current)
+            numbers.update(row.number for row in rows if (whole or row.head > chain.head) and (limit is None or row.day < limit))
+            if chain.held is not None:   # 当前批定下之后才补录的早日期进货
+                numbers.update(row.number for row in rows if row.number > after)
+        self._read_lots(wanted)
+        for key, chain in chains.items():
+            if key[0] not in self._receipts and chain.held is not None:
+                current = [row.number for row in self._index[key[0]] if _here(row, key[1], main) and row.head == chain.head]
+                if current and self._read[max(current)] is None:
+                    self.receipts({key[0]})   # 当前批那一行不算一批（数量不为正）：定不了「之后」从哪里起，照旧全读
+        return {code: self._receipts[code] if code in self._receipts else
+                sorted((self._read[row.number] for row in self._index[code] if self._read.get(row.number)), key=lambda r: r.number)
+                for code in {key[0] for key in chains}}
+
+    def _read_lots(self, wanted: Dict[str, set]) -> None:
+        """读索引挑出来的这几行。读到的存货或批号与索引键对不上（索引没跟上表）的那件存货，照旧全读。"""
+        keys = {row.number: (code, row.head) for code, numbers in wanted.items() for row in self._index[code] if row.number in numbers}
+        missing = {number for number in keys if number not in self._read}
+        if not missing:
+            return
+        same = set()
+        digits, table = self.digits, self._table()
+        try:
+            names = {name.upper() for name in table.field_names}
+            self._read.update({number: None for number in missing})
+            for rec in cdx_lookup.records(table, missing):
+                number = dbf.recno(rec) + 1
+                if ((rec.STKCOD or "").strip(), lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM) if rec.DOCDAT else "") == keys[number]:
+                    same.add(number)
+                    self._read[number] = _receipt(rec, names, digits)
+        finally:
+            table.close()
+        stale = {keys[number][0] for number in missing - same}
+        if stale:
+            self.receipts(stale)
+
 
 def _movement(rec, names: set, digits: int) -> Tuple[Decimal, Decimal, Decimal]:
     """库存卡的一行动了多少：(带正负的库存数量, 货值, 进货类那一批的单价)。"""
@@ -308,6 +386,11 @@ def _movement(rec, names: set, digits: int) -> Tuple[Decimal, Decimal, Decimal]:
     if posopr in stock_location.SIGNED_POSOPR:  # 盘点、调整：数量自带正负（真账里有增加的那一行写 8 的）
         return qty, value, Decimal(0)
     return (qty if posopr in RECEIPT_POSOPR else -qty), value, Decimal(0)
+
+
+def _here(row, place: Optional[str], main: str) -> bool:
+    """这一行算不算这条链的：主档链（``place`` 空）不分仓；没写仓的算主仓。"""
+    return place is None or (row.loccod or main) == place
 
 
 def _receipt(rec, names: set, digits: int) -> Optional[Receipt]:
@@ -333,14 +416,14 @@ def fifo_cards(account_dir, chains: Dict[tuple, Chain], before=None, *, cards: O
     if not chains:
         return {}
     main = account_rules.main_location(account_dir)
-    receipts = (cards or Cards(account_dir)).receipts({key[0] for key in chains})
+    receipts = (cards or Cards(account_dir)).gather(chains, before)
     out = {}
     for key, chain in chains.items():
         found: List[Lot] = []
         passed: List[Tuple[int, Lot]] = []  # 批号排在当前批前面的
         at, price = -1, Decimal(0)  # 当前批那一行的行号、进货时的单价
         for row in receipts[key[0]]:
-            if key[1] is not None and (row.loccod or main) != key[1]:
+            if not _here(row, key[1], main):
                 continue
             lot = Lot(row.head, row.qty, row.value, row.price)
             if row.head == chain.head:

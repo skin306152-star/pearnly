@@ -414,3 +414,63 @@ def test_the_receipt_duplicate_check_reads_only_this_customers_receipts(acct, ke
     monkeypatch.setattr(R, "_FEW_RECEIPTS", 0)
     third = _write(acct, _payload())
     assert third.ok and third.docnum == first.docnum and keyed[-1] == ["RECTYP", "CUSCOD", "DTOS(DOCDAT)"]
+
+
+# ---------------- 带筛选条件的标签，连键一起回（12-24 热门存货） ----------------
+
+PARTS, ONLY = ("STKCOD", "DTOS(DOCDAT)", "DOCNUM"), ".NOT.DELETED.AND.POSOPR<'4'.OR.POSOPR=':'"
+
+
+@pytest.fixture
+def program(acct, monkeypatch):
+    """假的随包程序：照查询文件答。``rows`` 是 [(行号, 整条键)]；``knows`` = 认不认 F；``keys`` = 回不回键；``tag`` = 账套有没有这条标签。"""
+    (Path(acct) / "STCRD.CDX").write_bytes(b"x")
+    state = {"rows": [], "knows": True, "keys": True, "tag": True}
+
+    def run(cmd, **_kw):
+        out = []
+        for line in Path(cmd[3]).read_text("ascii").splitlines():
+            kind, number, table, expression, key, only = line.split("|")
+            assert (kind, table, expression) == ("F", "STCRD", "+".join(PARTS))
+            if not state["knows"]:
+                continue   # 旧程序：不认的行一声不吭地略过
+            if bytes.fromhex(only).decode() != ONLY or not state["tag"]:
+                out.append(f"notag|{number}")
+                continue
+            out += [f"hit|{number}|{n}" + (f"|{raw.hex().upper()}" if state["keys"] else "")
+                    for n, raw in state["rows"] if raw.startswith(bytes.fromhex(key))]
+        Path(cmd[6]).write_text("\n".join([*out, "rows_done=.T."]), "cp874")
+
+    monkeypatch.setattr(cdx_lookup.cdx_reindex, "runner_available", lambda: True)
+    monkeypatch.setattr(cdx_lookup.subprocess, "run", run)
+    monkeypatch.setattr(cdx_lookup, "_widths", lambda _dir, _table: {"STKCOD": 6, "DOCNUM": 4})
+    return state
+
+
+def test_the_key_of_each_row_comes_back_split_into_its_columns(acct, program):
+    program["rows"] = [(9, b"HOT   20260105RR2 "), (3, b"HOT   20260101RR1 "), (4, b"HOTTER20260101RR9 "), (5, b" B    20260102RR3 ")]
+    assert cdx_lookup.find_keys(acct, "STCRD", PARTS, ["HOT", "B", "NONE"], ONLY) == {
+        "HOT": [(3, ("HOT", "20260101", "RR1")), (9, ("HOT", "20260105", "RR2"))],
+        "B": [(5, ("B", "20260102", "RR3"))], "NONE": []}   # 前导空格照样补查
+
+
+@pytest.mark.parametrize("missing", ["knows", "keys", "tag"])
+def test_an_older_program_or_a_missing_index_is_not_taken_for_no_rows(acct, program, missing):
+    program[missing] = False
+    program["rows"] = [(3, b"HOT   20260101RR1 ")]
+    assert cdx_lookup.find_keys(acct, "STCRD", PARTS, ["HOT"], ONLY) is None
+
+
+def test_a_failed_second_look_is_not_taken_for_no_rows(acct, program, monkeypatch):
+    """前导空格补查那一次出错（索引忙）：整个退回，不当成这件存货没有进货。"""
+    real, calls = cdx_lookup._run_keys, []
+    monkeypatch.setattr(cdx_lookup, "_run_keys", lambda *a: calls.append(1) or (real(*a) if len(calls) == 1 else None))
+    assert cdx_lookup.find_keys(acct, "STCRD", PARTS, ["00139"], ONLY) is None and len(calls) == 2
+
+
+def test_the_bundled_program_matches_its_source_and_notes():
+    """源码、随包程序、README 三处一起换：少换一处，新的查法就悄悄退回去。"""
+    native = Path(__file__).resolve().parents[1] / "packaging" / "native"
+    current = (native / "README.md").read_text(encoding="utf-8").split("- 当前随包 exe", 1)[1].split("\n- ", 1)[0]
+    for name in ("cdx_reindex_runner.prg", "cdx_reindex_runner.exe"):
+        assert hashlib.sha256((native / name).read_bytes()).hexdigest()[:16] in current, name
