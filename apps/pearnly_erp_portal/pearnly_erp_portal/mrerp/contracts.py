@@ -79,9 +79,10 @@ def history(body: dict, *, company_name: str, doc_kind: str = "", payment_method
               "seller_branch": seller["branch"], "buyer_branch": buyer["branch"], "currency": body.get("currency") or "THB",
               "posting_payment_manual": "cash" if body["paid"] else "credit"}
     side = "seller" if direction == "purchase" else "buyer"
-    for key, field in (("address", f"{side}_addr"), ("phone", "seller_phone" if side == "seller" else "customer_phone")):
+    for key, field in (("address", f"{side}_addr"), ("phone", "seller_phone" if side == "seller" else "customer_phone"),
+                       ("email", "seller_email" if side == "seller" else "customer_email")):
         if body["party"].get(key):
-            fields[field] = body["party"][key]  # 随单新建的对方档带地址、电话（`autocreate`，D-112）
+            fields[field] = body["party"][key]  # 随单新建的对方档带地址、电话、邮箱（`autocreate`，D-112）
     if body["paid"] and payment_method:
         fields["payment_method"] = str(payment_method)
     if body.get("due_date"):
