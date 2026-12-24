@@ -112,7 +112,8 @@
 		entry: (item, name) => {
 			const codes = (item.options || []).filter(option => option.entry).map(option => option.code);
 			if (!codes.length) return [];
-			const when = `eval:${JSON.stringify(codes)}.includes(doc.${name})`;
+			// 这一题自己收起来了（改选了别的物料，`follow`）：数字格跟着收，不拦「保存」
+			const when = `eval:${JSON.stringify(codes)}.includes(doc.${name}) && !window.cur_dialog?.fields_dict?.${name}?.df?.hidden_due_to_dependency`;
 			return [{fieldtype: "Float", fieldname: `${name}_number`, label: __("guide.option.unit.factor"), precision: 4,
 				depends_on: when, mandatory_depends_on: when}];
 		},

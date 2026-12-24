@@ -24,7 +24,7 @@ from pearnly_core.cc_desktop.wire import ack_rules, link_contracts, unknown_rule
 from pearnly_core.desk import equal_rows, text_search
 from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import book_questions, choices as choice_rules, credit_days, line_basis, pack_lines
+from pearnly_core.express_rules.push import book_questions, choices as choice_rules, credit_days, desktop_units, line_basis, pack_lines
 
 from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry
 from pearnly_erp_portal.masters import company as companies, document_department
@@ -1083,12 +1083,12 @@ def _send(doctype, name, operator, poll=False):
         payload = result["payload"]
         adopt_units(doctype, name, payload, book)  # overwrite-ok: 物料在里面加锁重读，只在单位仍没人写过时写
         payload = ticket_units.in_base_units(payload, _told_lines(doctype, name, payload.get("items")))
-        payload, unfit = in_written_units(payload, book, operator=bool(operator))
-        if unfit:
-            # 换成要交的单位后 Express 的数量栏放不下：不悄悄舍掉小数，由人改单位或数量（同 :func:`_unfit`）
-            _set(doctype, name, {"ledger_state": contracts.FAILED, "ledger_reason": unfit[:500], "ledger_sent_at": None})
+        too_fine = desktop_units.unfit(payload)
+        if too_fine:
+            # 换成基本单位后小数多到 Express 存不下（2.5 × 0.3333）：同写账规则那道检查，不悄悄舍入，由人改单位或数量
+            _set(doctype, name, {"ledger_state": contracts.FAILED, "ledger_reason": too_fine, "ledger_sent_at": None})
             frappe.db.commit()
-            return {"status": "failed", "reason": unfit[:300]}
+            return {"status": "failed", "reason": too_fine}
         if operator:
             from pearnly_core.express_operator import contracts as operator_contracts
 

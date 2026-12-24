@@ -14,7 +14,7 @@ from decimal import Decimal
 
 import frappe
 
-from pearnly_core.express_rules.push import book_questions as unit_rules, pack_lines
+from pearnly_core.express_rules.push import book_questions as unit_rules, desktop_units, pack_lines
 
 PRODUCT = "ERP Product"
 KIND = unit_rules.UNIT
@@ -176,15 +176,18 @@ def kept_packs(row, item, raw, table) -> list:
 
 def in_base_units(payload, told) -> dict:
     """人填了换算的行（``told``：``{行序号: (基本单位, 换算率)}``）交给电脑前换成基本单位的数量，单价按行金额反推，不带换算率：Express 里没有这个单位，
-    电脑本来就按库存单位写；代录照数量输入、不看换算率，赊销直写换了数量却不换单价（缺陷 D-45）。金额不变。"""
+    电脑本来就按库存单位写；代录照数量输入、不看换算率，赊销直写换了数量却不换单价（缺陷 D-45）。金额不变。
+
+    写账规则记了 ``base_unit`` 的行（Express 已有的物料，`desktop_units.mark`）不在这里换：交单时按领单那台电脑的版本定。
+    换完的数量再按 D-50 定版本号（`desktop_units.settle`）；多到 Express 存不下由调用方停下。"""
     if not told:
         return payload
     items = [dict(item) for item in payload.get("items") or []]
     for index, (base, factor) in told.items():
         item = items[index] if index < len(items) else {}
-        if factor > 0 and factor != 1 and unit_rules._dec(item.get("qty")) and item.get("amount") not in (None, ""):
+        if desktop_units.BASE_UNIT not in item and factor > 0 and factor != 1 and unit_rules._dec(item.get("qty")) and item.get("amount") not in (None, ""):
             items[index] = pack_lines.in_base(item, base, factor)
-    return {**payload, "items": items}
+    return desktop_units.settle({**payload, "items": items})
 
 
 def settle(company, product_doc, unit) -> tuple:

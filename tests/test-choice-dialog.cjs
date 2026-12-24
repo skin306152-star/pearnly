@@ -212,7 +212,7 @@ test('an option that also takes a number brings one number field and hands both 
     {code: 'factor', name: '1 ชิ้น = ? กล่อง', entry}]};
   const [number] = dialog.entry(unit, 'c0');
   same([number.fieldtype, number.fieldname, number.depends_on, number.mandatory_depends_on],
-    ['Float', 'c0_number', 'eval:["per","factor"].includes(doc.c0)', 'eval:["per","factor"].includes(doc.c0)']);
+    ['Float', 'c0_number', 'eval:["per","factor"].includes(doc.c0) && !window.cur_dialog?.fields_dict?.c0?.df?.hidden_due_to_dependency', 'eval:["per","factor"].includes(doc.c0) && !window.cur_dialog?.fields_dict?.c0?.df?.hidden_due_to_dependency']);
   same(dialog.entry(item, 'c0'), []);
   assert.equal(dialog.entered(unit, {c0: 'per', c0_number: 12}, 'c0'), 'per:12');
   assert.equal(dialog.entered(unit, {c0: 'BOX', c0_number: 12}, 'c0'), 'BOX');  // 改选了不用填的：填过的数不带

@@ -100,7 +100,7 @@ test('without a current value each question defaults to the server preselect, th
 test('a unit the item does not have can be answered with one of its units or a typed conversion (12-23)', async () => {
   const unit = {kind: 'unit', subject: 'unit|sales|P1|โหล', label: 'Tea', current: '', existing: true,
     options: [{code: 'ชน', name: 'ชิ้น'}, {code: 'พค', name: 'แพ็ค × 7'}, {code: 'factor', name: '', entry: {input: 'number', min_exclusive: '0'}}]};
-  for (const [values, value] of [[{c0: 'factor', e0: 12}, 'factor:12'], [{c0: 'พค'}, 'พค'], [{c0: 'factor'}, 'factor:0']]) {
+  for (const [values, value] of [[{c0: 'factor', c0_number: 12}, 'factor:12'], [{c0: 'พค'}, 'พค'], [{c0: 'factor'}, 'factor:']]) {
     const {targets, calls, dialogs} = load([{needed: [unit], options: {}}, {needed: [], options: {}}]);
     const ready = targets.express_choices_ready({name: 'C1'}, 'K', 'H1');
     await new Promise(resolve => setImmediate(resolve));
@@ -109,7 +109,7 @@ test('a unit the item does not have can be answered with one of its units or a t
     assert.equal(pick.default, undefined);  // 不预选
     assert.equal(number.fieldtype, 'Float');
     assert.equal(number.depends_on, number.mandatory_depends_on);  // 选了「填换算」才出、才必填
-    assert.match(number.depends_on, /doc\.c0 === "factor"/);
+    assert.match(number.depends_on, /\["factor"\]\.includes\(doc\.c0\)/);
     await dialogs[0].action(values);
     assert.equal(await ready, true);
     same(JSON.parse(calls.find(call => call.method.endsWith('save_choices')).args.items).map(item => item.value), [value]);
