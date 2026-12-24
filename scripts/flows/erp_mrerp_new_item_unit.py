@@ -160,7 +160,10 @@ print(json.dumps({{"companies": frappe.db.count("ERP Company", {{"is_active": 1}
         {"case": "写进 MR.ERP 后代码挂回原来那三件，同步不多出同名的；没写过单位的那件，物料与单据行都是人选的单位", "saved": linked,
          "ok": linked["companies"] >= 2 and (linked["doc"] or {}).get("ledger_state") == "written" and len(linked["rows"]) == 3
          and all(row["express_code"] and row["express_company"] == params["company"] and row["base_unit"] == "กล่อง" for row in linked["rows"])
-         and {line["product"] for line in linked["lines"]} == {row["name"] for row in linked["rows"]} and linked["lines"][2]["unit"] == "กล่อง"},
+         # 单上还有一行是 MR.ERP 另有单位的那件（9b3eb2992 加的），这里只核 A、B、C；没写过单位的 C 是最后一行
+         and {row["name"] for row in linked["rows"]} <= {line["product"] for line in linked["lines"]}
+         and {line["product"]: line["unit"] for line in linked["lines"]}.get(
+             next((row["name"] for row in linked["rows"] if " C " in row["product_name"]), None)) == "กล่อง"},
         {"case": "供应商也挂上 MR.ERP 里用的代码", "saved": linked.get("supplier"), "ok": bool(linked.get("supplier"))},
         {"case": "准备时停在要人选（没有连网）", "seen": held,
          "ok": (held.get("ledger_state"), held.get("ledger_reason")) == ("held", "choice_needed:mrerp")},
