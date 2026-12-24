@@ -3405,6 +3405,20 @@ class UnmappedWarehouse(PushModule):
     """多仓闭环 P0（G15）：单上的仓在 Express 里没有对应仓库（主档同步读过、仍没有仓库码）：不写进 Express 主仓，停下交人
     ``express.warehouse_unmapped``；主档还没读到时照旧先等读（读到才知道有没有码）。"""
 
+    def test_a_quantity_express_cannot_hold_stops_every_way_of_preparing(self):
+        """25 个、一箱 12 个（D-97）：判定卡、代录预检、写入都经同一步，准备好了也不写；还有要选的照旧先问。"""
+        from unittest import mock
+
+        for prepared, wanted in (({"payload": {"items": []}, "book": {"key": "BK"}}, {"failed": "[INVALID_QUANTITY]", "book": {"key": "BK"}}),
+                                 ({"hold": E.CHOICE, "needed": []}, {"hold": E.CHOICE, "needed": []})):
+            with mock.patch.object(self.push, "_company", lambda name: COMPANY), \
+                    mock.patch.object(self.push.prepare, "prepare", lambda doc, company, ensure, result=prepared: result):
+                result, _vat, _unmapped = self.push._prepare_body("Purchase Document", "CO-1", {"items": [], self.push.UNFIT_KEY: True})
+            self.assertEqual({key: value.split(" ")[0] if key == "failed" else value for key, value in result.items()}, wanted)
+        line = frappe._dict(product="P-1", unit="ชิ้น")
+        for qty, wanted in (("24", {}), ("25", {self.push.UNFIT_KEY: True})):
+            self.assertEqual(self.push._unfit([line], [{"stock": True, "qty": qty, "factor": E.d(1) / E.d(12), "code": ""}]), wanted)
+
     def test_a_warehouse_without_an_express_code_is_held_after_the_masters_are_read(self):
         from unittest import mock
         self.assertEqual(E.unmapped({"WH-1": "01", "WH-2": "", "WH-3": None, "": ""}), ["WH-2", "WH-3"])

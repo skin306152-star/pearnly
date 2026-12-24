@@ -445,12 +445,13 @@ def form_document(doctype, payload, company) -> dict:
             frappe.throw(_("Warehouse not found"))
         lines.append(line)
     out = _lines(doctype, frappe._dict({"lines": lines, "company": company}))
+    unfit = _unfit(lines, out)
     for line, item in zip(lines, out):
         if creates and (line.get("item_type") or "goods") == "goods" and not line.get("product"):
             # 认不到的入库 / 出库行提交时自动建档（采购，销售收据同口径）：按库存品准备，不误问费用科目（10-24 审查）
             item["stock"] = True
     company_row = frappe.db.get_value(COMPANY, company, ["tax_id", "branch"], as_dict=True) or {}
-    return contracts.document(ref="preflight", direction=DIRECTIONS[doctype], doc_date=str(payload.get("doc_date") or
+    return {**unfit, **contracts.document(ref="preflight", direction=DIRECTIONS[doctype], doc_date=str(payload.get("doc_date") or
                               frappe.utils.nowdate()), number=number, company=company_row, party=party, paid=paid,
                               has_vat=str(payload.get("has_vat", 1)) not in ("0", "False", "false", ""),
                               total=totals.get("grand_total"), vat=totals.get("vat_amount"), lines=out,
@@ -458,7 +459,22 @@ def form_document(doctype, payload, company) -> dict:
                               unnumbered=doctype == PURCHASE and not str(payload.get("doc_no") or "").strip(),
                               # 抵不抵：LINE / CC 的收单在提交前的题里问；网页用 Tax Invoice 勾选（`recognition.fit_slip`），不再问一遍
                               slip=payload.get("slip_vat") if doctype == PURCHASE and payload.get("source") in ("line", "cc")
-                              else None)
+                              else None)}
+
+
+UNFIT_KEY = stock_entry.UNFIT_KEY  # 单上带的记号：有一行换成库存单位后 Express 的数量栏放不下（:func:`_prepare_body` 停下）
+
+
+def _unfit(lines, out) -> dict:
+    """有一行按人填的换算（或 ERP 自己定的包装）换成库存单位后，小数多到 Express 存不下（25 个、一箱 12 个，D-97）→ 记号；没有回空。
+    单位是 Express 自己的包装的不看：电脑按 Express 的系数写。"""
+    for line, item in zip(lines, out):
+        factor = contracts.d(item.get("factor") or 1)
+        if item["stock"] and factor != 1 and not ticket_units.unit_rules.storable(ticket_units.unit_rules.times(item["qty"], factor)) \
+                and not (item["code"] and frappe.db.exists("ERP Product Unit", {  # loop-query: 只有放不下的那几行
+                    "parenttype": "ERP Product", "parent": line.product, "unit_name": line.unit, ticket_units.SOURCE: ["is", "not set"]})):
+            return {UNFIT_KEY: True}
+    return {}
 
 
 def _matched_product(line, company):
@@ -510,6 +526,7 @@ def _document(doctype, name) -> dict:
     missing = contracts.unmapped({line["warehouse"]: line["loccod"] for line in lines if line["stock"] and line["warehouse"]})
     if missing:
         body["unmapped_warehouses"] = missing
+    body.update(_unfit(doc.lines, lines))
     if any(item.get("vat_exempt") for item in body["items"]):
         fields = vat_fields(body, _exempt_base(doc))
         if fields:
@@ -558,8 +575,12 @@ def _prepare_body(doctype, company, body):
     # 存货表还没读到时停在 item_unmapped
     if doctype == POS_DAY and "hold" in body:
         return body, vat_fields, unmapped  # 还不知道这家公司是不是增值税登记户：在单据上问一次（`pos_day.document`）
+    unfit = body.pop(UNFIT_KEY, None)
     prepared = stock_entry.prepare if doctype in (STOCK, COUNT) else prepare.prepare
-    return prepared(body, _company(company), masters.ensure), vat_fields, unmapped
+    result = prepared(body, _company(company), masters.ensure)
+    if unfit and "payload" in result:  # 判定卡、代录预检、写入都经这里：同一个结论
+        result = {"failed": ticket_units.unit_rules.UNFIT, "book": result.get("book") or {}}
+    return result, vat_fields, unmapped
 
 
 def prepare_only(doctype, name) -> dict:
@@ -571,12 +592,9 @@ def prepare_only(doctype, name) -> dict:
     result, _vat_fields, unmapped = _prepare_body(doctype, company_of(doctype, name), document(doctype, name))
     if unmapped and "failed" not in result and "hold" not in result:
         return {"hold": contracts.WAREHOUSE_UNMAPPED, "book": result.get("book") or {}}
-    if result.get("payload") and ticket_units.unfit(result["payload"], _told_lines(doctype, name, result["payload"].get("items"))):
-        return {"failed": UNIT_UNFIT}
     return result
 
 
-UNIT_UNFIT = ticket_units.unit_rules.UNFIT  # 数量按填的换算换成库存单位后 Express 存不下
 OPERATOR_KEY = "erp:operator:"  # 代录交的写账件的请求号前缀（`send`）
 
 
@@ -847,9 +865,6 @@ def _send(doctype, name, operator, poll=False):
     book = result.get("book") or {}
     # 停下时记这次准备用的那本（要问的项按它出、网页按它列选项）；没选出时：单上记着本对话账套就不改写（原来写空，会抹掉对话那本）
     kept = {"ledger_book": book["key"]} if book.get("key") else {} if conversation.recorded(row) else {"ledger_book": None}
-    told = _told_lines(doctype, name, result["payload"].get("items")) if result.get("payload") and not unmapped else {}
-    if told and ticket_units.unfit(result["payload"], told):
-        result = {"failed": UNIT_UNFIT, "book": book}  # 按填的换算换成库存单位后 Express 存不下：不悄悄舍掉小数（D-97）
     if "failed" in result:
         _set(doctype, name, {"ledger_state": contracts.FAILED, "ledger_reason": result["failed"][:500],
                              "ledger_needed": None})

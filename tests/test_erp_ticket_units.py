@@ -245,8 +245,8 @@ class HandedOver(unittest.TestCase):
         row = {"qty": "24.00", "unit": "ชิ้น", "factor": "0.08", "unit_price": "10.0000", "amount": "240.00"}
         out = ticket_units.in_base_units({"items": [row]}, {0: ("กล่อง", twelfth)})["items"]
         self.assertEqual(out, [{"qty": "2", "unit": "กล่อง", "unit_price": "120.0000", "amount": "240.00"}])
-        self.assertEqual([ticket_units.unfit({"items": [{**row, "qty": qty}]}, {0: ("กล่อง", twelfth)}) for qty in ("24", "18", "25", "1")],
-                         [False, False, True, True])
+        rules = ticket_units.unit_rules
+        self.assertEqual([rules.storable(rules.times(qty, twelfth)) for qty in ("24", "18", "25", "1")], [True, True, False, False])
 
     def test_mr_erp_gets_boxes_when_the_ticket_is_in_pieces(self):
         """真机 PG691224-829832：24 ชิ้น × 10，MR.ERP 只有 กล่อง。人答 1 กล่อง = 12 ชิ้น，采购、销售都交 2 กล่อง @120。"""

@@ -177,12 +177,6 @@ def in_base_units(payload, told) -> dict:
     return {**payload, "items": items}
 
 
-def unfit(payload, told) -> bool:
-    """:func:`in_base_units` 换出来的数量，小数多到 Express 存不下（25 个、一箱 12 个）：这张不写，由人改单位或数量（D-48 同一口径）。"""
-    items = in_base_units(payload, told).get("items") or []
-    return any(not unit_rules.storable(unit_rules._dec(items[index].get("qty"))) for index in told if index < len(items))
-
-
 def settle(company, product_doc, unit) -> tuple:
     """收单行的票面单位 → ``(行上写的单位, 要不要问)``。物料的单位、同一个单位的另一种写法、答过的都不问；没答过照票面留着、要问。"""
     from pearnly_erp_portal.masters.selection import units_of
@@ -199,4 +193,4 @@ def settle(company, product_doc, unit) -> tuple:
     return unit, True
 
 
-__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "answer_of", "base_of", "default_unit", "factor_of", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "options", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "unfit", "unstated"]
+__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "answer_of", "base_of", "default_unit", "factor_of", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "options", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "unstated"]

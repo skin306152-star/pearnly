@@ -193,7 +193,7 @@ def fit(item: Dict[str, Any], units: Mapping[str, Any], direction: str, *, answe
 
 def in_stock_unit(qty: Any, factor: Any) -> Decimal:
     """出入库、调拨、调整的数量：换成标准单位。来源的物料挂着 MR.ERP 代码，基本单位就是那件的标准单位（同步来、改不了）。"""
-    return rules._dec(qty) * (rules._dec(factor) or Decimal(1))
+    return rules.times(qty, rules._dec(factor) or Decimal(1))
 
 
 def _price(item: Dict[str, Any], qty: Decimal, amount: Any) -> None:

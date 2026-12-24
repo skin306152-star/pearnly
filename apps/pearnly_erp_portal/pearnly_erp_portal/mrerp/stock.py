@@ -213,13 +213,13 @@ def check_negative(doc, company) -> None:
     need = {}
     for line in doc.lines:
         factor = _factor(line.product, line.unit, company)  # loop-query: 一张单的几行
-        need[line.product] = need.get(line.product, Decimal("0")) + Decimal(str(line.qty or 0)) * Decimal(str(factor or 1))
+        need[line.product] = need.get(line.product, Decimal("0")) + item_units.in_stock_unit(line.qty, factor)
     names = warehouses.names_of(company) or []
     rows = frappe.get_all("ERP Stock Balance", filters={"product": ["in", list(need)], "warehouse": ["in", names]},  # bounded: 一张单的物料 × 本公司的仓
-                          fields=["product", "qty"], limit_page_length=0) if need and names else []
+                          fields=["product", "qty_on_hand"], limit_page_length=0) if need and names else []
     have = {}
     for row in rows:
-        have[row.product] = have.get(row.product, Decimal("0")) + Decimal(str(row.qty or 0))
+        have[row.product] = have.get(row.product, Decimal("0")) + Decimal(str(row.qty_on_hand or 0))
     if any(qty > have.get(product, Decimal("0")) for product, qty in need.items()):
         frappe.throw(frappe._("Not enough stock on hand"))
 

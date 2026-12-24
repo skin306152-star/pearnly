@@ -101,12 +101,13 @@ def _decided(found, picks):
     return decided
 
 
-def test_a_purchase_unit_that_is_not_the_items_is_asked_by_both_and_the_answer_writes(acct):
+@pytest.mark.parametrize("answer", ["factor:6", "per:2"])  # 1 กล่อง = 6 ถัง / 1 ถัง = 2 กล่อง
+def test_a_purchase_unit_that_is_not_the_items_is_asked_by_both_and_the_answer_writes(acct, answer):
     payload = _purchase([_item("ICE01", 2, 20.0, "stock_item", unit="กล่อง")], **GUIDED)
     found = _agree(acct, payload)
     assert [q["kind"] for q in found["needed"]] == [B.UNIT]
-    assert [opt["code"] for opt in found["needed"][0]["options"]] == ["ถง", "factor"]
-    res = _write(acct, B.apply(deepcopy(payload), _decided(found, {B.UNIT: "factor:6"})))
+    assert [opt["code"] for opt in found["needed"][0]["options"]] == ["ถง", "per", "factor"]
+    res = _write(acct, B.apply(deepcopy(payload), _decided(found, {B.UNIT: answer})))
     assert res.ok, (res.error_code, res.error)
 
 

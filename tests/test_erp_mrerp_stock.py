@@ -205,8 +205,8 @@ class NegativeStock(unittest.TestCase):
     def setUp(self):
         T.reset()
         T.DB.table("ERP Product")["PRD-1"] = {"name": "PRD-1", "base_unit": "ชิ้น", "unit": "ชิ้น"}
-        T.DB.table("ERP Stock Balance")["B1"] = {"product": "PRD-1", "warehouse": "WH-1", "qty": 3}
-        T.DB.table("ERP Stock Balance")["B2"] = {"product": "PRD-1", "warehouse": "WH-2", "qty": 2}
+        T.DB.table("ERP Stock Balance")["B1"] = {"product": "PRD-1", "warehouse": "WH-1", "qty_on_hand": 3}
+        T.DB.table("ERP Stock Balance")["B2"] = {"product": "PRD-1", "warehouse": "WH-2", "qty_on_hand": 2}
 
     def observed(self, value):
         T.DB.table("ERP MRERP Connection")["C1"]["master_options"] = json.dumps(
