@@ -14,7 +14,8 @@
 	const p = frappe.pearnly;
 	const ASK = {customer: "choice.ask.customer", supplier: "choice.ask.supplier", item: "choice.ask.item",
 		erp_item: "choice.ask.erp_item", account: "choice.ask.account", payment: "choice.ask.payment",
-		location: "choice.ask.location", department: "choice.ask.department", receipt: "choice.ask.receipt", pay_method: "choice.ask.payment",
+		location: "choice.ask.location", unit: "choice.ask.unit", department: "choice.ask.department", receipt: "choice.ask.receipt",
+		pay_method: "choice.ask.payment",
 		service_vat_sales: "guide.q.service_vat"};  // 销项服务税口径（进项那道题照旧用各产品自己的「服务品进项税」）
 	const scope_text = context => {
 		if (context?.scope === "party") return __(context.doc?.direction === "sales" ? "choice.scope.customer" : "choice.scope.supplier");
@@ -98,7 +99,11 @@
 				}
 				const rows = found?.options || [];
 				const top = txt ? [] : first;  // 没打字时先列预选与建议的那几项
-				return [...top, ...rows.filter(row => !top.some(shown => shown.code === row.code)), ...actions].map(as_option);
+				// 可以自己打的题（``typed``：推 MR.ERP 的客户，12-23）：没有同名的，把打的列成一项——控件只收列出来的值
+				const said = String(txt || "").trim();
+				const typed = item.typed && said && !rows.some(row => [row.code, row.name].some(value => String(value || "").toLowerCase() === said.toLowerCase()))
+					? [{code: said, name: ""}] : [];
+				return [...top, ...rows.filter(row => !top.some(shown => shown.code === row.code)), ...typed, ...actions].map(as_option);
 			};
 			return {fieldtype: "Autocomplete", options: [...first, ...actions].map(as_option), get_query: () => ({}), search_rows};
 		},

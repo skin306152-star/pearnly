@@ -582,7 +582,8 @@
 		};
 		const show_items = items => {
 			const list = Array.isArray(items) ? items : [];
-			shown_items = list.map(row => ({name: row?.name ?? "", qty: row?.qty ?? "", unit: row?.unit ?? "", price: row?.price ?? "",
+			// 数量显示同复核卡（3.00 → 3）；没改过的格子不写回，记录里仍是识别原文（`collect_into`）
+			shown_items = list.map(row => ({name: row?.name ?? "", qty: p.quantity_text(row?.qty), unit: row?.unit ?? "", price: row?.price ?? "",
 				// 旧版：金额没有 `subtotal` 时显示 `amount`，改过就写回 `subtotal`。
 				subtotal: row?.subtotal ?? row?.amount ?? "", posting_kind: row?.posting_kind || "", location: row?.location || ""}));
 			items_form.fields_dict.lines.$wrapper.empty();
@@ -1229,7 +1230,7 @@
 					if (target.connection?.adapter === "mrerp" && target.args.account_set_key
 						&& !(await mrerp_menu_ready(target, fields.direction, asked))) continue;
 					let closed = false;
-					// 推 MR.ERP 的也有要人定的（抵不抵、没读到客户，12-23），同一个弹窗
+					// 要人选的项：Express 各类，MR.ERP 是抵不抵、没读到客户、定不出的付款与物料的单位（12-23）
 					if (["express", "mrerp"].includes(target.connection?.adapter) && target.args.account_set_key
 						&& !(await express_choices_ready(target, record, intent.posting_kind, party_batch, () => { closed = true; }))) {
 						if (!closed) continue;  // 不是人关的（账套主档还在读，已提示过）：这张这次先不推，不记失败

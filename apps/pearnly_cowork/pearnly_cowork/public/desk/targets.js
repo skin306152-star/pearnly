@@ -406,18 +406,17 @@
 		// 默认值：写账规则给的当前值优先（同以前）；没有时用写账前置判定卡同一份预选（服务端共用分派 `preselect.propose` 给每题的
 		// ``preselect``，12-04：对方档、默认仓、收入科目等也有默认值）；费用科目的预选就是第一条建议（下面另有兜底）
 		const base = {fieldname: `c${index}`, label, reqd: 1, default: item.current || item.preselect?.value || undefined};
-		if (item.kind === "party") {
-			// 票上没读到客户（12-23）：整份客户表里打字找；没有名字，不给「新建」
-			if (item.missing) return {...base, fieldtype: "Autocomplete", ...(item.typed ? {ignore_validation: true} : {}), options: (item.options || []).map(row => ({value: row.code,
-				label: [row.code, row.name === row.code ? "" : row.name].filter(Boolean).join(" · ")}))};
-			// 规则已带「新建」的（疑似重复的对方档题：已有档在前、末尾新建）不再加第二个（12-05 真机 LINE / 复核页两个「新建」）
-			return {...base, fieldtype: "Select", options: [...(item.options || []).filter(row => row.code !== NEW_CHOICE).map(row => ({value: row.code,
-				label: [row.code, row.name, row.branch && row.branch !== "00000" ? row.branch : ""].filter(Boolean).join(" · ")})),
-				{value: NEW_CHOICE, label: __("cowork.choice.new")}]};
-		}
-		if (item.kind === "department" || item.kind === "location" || item.kind === "pay_method") {
-			return {...base, fieldtype: "Select", options: (item.options || []).map(row => ({value: row.code,
-				label: [row.code, row.name].filter(Boolean).join(" · ")}))};
+		// 选项多的不分是哪种题：都到服务端按页搜（门槛与搜法同引导卡、LINE）；「新建」「记费用」由服务端排在末尾（`service.with_options`）
+		const text = row => (row.entry ? row.name : row.code === NEW_CHOICE ? __("cowork.choice.new") : row.code === EXPENSE_CHOICE ? __("cowork.choice.expenseLine")
+			: [row.code, row.name === row.code ? "" : row.name, row.branch && row.branch !== "00000" ? row.branch : ""].filter(Boolean).join(" · "));
+		const suggested = (item.suggested || []).filter(row => row?.code);
+		if (!base.default && suggested.length) base.default = suggested[0].code;  // 没有预选时预选第一条建议；仍要点「保存」才算选定
+		const long = p.choice_dialog.long(item, text, renew);
+		if (long) return {...base, ...long};
+		// 票上没读到客户（12-23）：整份客户表里打字找（多的上面已到服务端搜）；没有名字，不给「新建」（`service.with_options`）
+		if (item.kind === "party" && item.missing) return {...base, fieldtype: "Autocomplete", ...(item.typed ? {ignore_validation: true} : {}), options: (item.options || []).map(row => ({value: row.code, label: text(row)}))};
+		if (["party", "department", "location", "unit", "pay_method"].includes(item.kind)) {
+			return {...base, fieldtype: "Select", options: (item.options || []).map(row => ({value: row.code, label: text(row)}))};
 		}
 		if (CHOICE_VALUES[item.kind]) {
 			return {...base, fieldtype: "Select", options: CHOICE_VALUES[item.kind].map(value => ({value,

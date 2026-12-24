@@ -117,8 +117,13 @@ sys.modules["pearnly_erp_portal.express"].choices = sys.modules["pearnly_erp_por
 _module("pearnly_erp_portal.express.guide_pending", amendable=lambda name: STATE["amendable"])
 # 网页入口的整笔重来（替身原样调；真的先提交结束读视图）
 _module("pearnly_erp_portal.purchasing.api", _fresh=lambda function, *args, **kwargs: STATE["fresh"].append(function) or function(*args, **kwargs))
+sys.modules["pearnly_core"].__path__ = [str(ROOT / "apps/pearnly_core/pearnly_core")]
 _module("pearnly_erp_portal.recognition")
 sys.modules["pearnly_erp_portal.recognition"].dates = _load("pearnly_erp_portal.recognition.dates", ERP / "recognition/dates.py")
+# 识别来的单修改时按票面合计的口径取标记：两份口径都是真文件
+for _part, _name in (("express", "contracts"), ("express", "printed"), ("recognition", "checks")):
+    setattr(sys.modules[f"pearnly_erp_portal.{_part}"], _name,
+            _load(f"pearnly_erp_portal.{_part}.{_name}", ERP / _part / f"{_name}.py"))
 amendment = _load("pearnly_erp_portal.purchasing.amendment", ERP / "purchasing/amendment.py")
 sys.modules["pearnly_erp_portal.purchasing"].amendment = amendment
 intake = _load("pearnly_erp_portal.integrations.intake", ERP / "integrations/intake.py")

@@ -199,6 +199,13 @@ def _tax_fill(company) -> tuple[dict | None, bool]:
     return None, False
 
 
+def tax_id(name) -> str:
+    """这家公司的税号：主档有就是它；没有就照公司页同一套规则（:func:`_tax_fill`）看账本此刻报没报（只读，主档由 :func:`books` 补）。
+    账本也没有回空。税号键已被别的主档占用、主档补不上的，账本报的照用：这里只要知道付款公司是谁。"""
+    row = _company_row(name)
+    return row.tax_id or (_tax_fill(dict(row))[0] or {}).get("tax_id") or ""
+
+
 def reported_taxes(company) -> list:
     """还没填税号的主档，它的账套上报了哪些有效税号（只读，不补存）；认哪几行是它的同 :func:`_tax_fill`。"""
     found = set()
@@ -214,7 +221,7 @@ def reported_taxes(company) -> list:
     return sorted(found)
 
 
-def _found(company, limit) -> list:
+def _found(company, limit, each_place=False) -> list:
     found = [identity.book(adapter, connection, row) for connection, adapter, row in _rows()
              if adapter == company.get("adapter") and identity.belongs(company, adapter, connection, row)]
     found = identity.newest_first(found if each_place else _merged(found))

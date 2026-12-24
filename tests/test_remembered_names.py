@@ -13,7 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 
 from pearnly_core.express_rules.contracts import pos  # noqa: E402
-from pearnly_core.express_rules.push import book_questions, choices as rules, new_item_negallow  # noqa: E402
+from pearnly_core.express_rules.push import book_questions, choices as rules, new_item_negallow, pay_method  # noqa: E402
 from pearnly_core.mrerp import masters, menus  # noqa: E402
 from pearnly_core.write_precheck import contracts, remembered  # noqa: E402
 
@@ -25,7 +25,8 @@ UNNAMED = rules.supplier_subject("sales", "", "ร้าน ก")
 ITEM = rules.item_subject("purchase", TAX, "ACME", "Paper A4")
 # 每一类真实的归类键（能用写账规则自己的函数造的都用它造）→ 清单上该写成什么
 SUBJECTS = {
-    "party": {rules.party_subject("purchase", TAX, "00012", "ACME"): "acme · 00012", rules.party_subject("sales", TAX, "", "ACME"): "acme"},
+    "party": {rules.party_subject("purchase", TAX, "00012", "ACME"): "acme · 00012", rules.party_subject("sales", TAX, "", "ACME"): "acme",
+              f"sales|{rules.WALK_IN}|{BOOK}": "เงินสด · ABC 69"},
     "item": {ITEM: "papera4", rules.service_item_subject(ITEM): "papera4", "stock|PRD-1": "Printer paper"},
     "negallow": {ITEM: "papera4"}, "location": {ITEM: "papera4", rules.LOCATION_DEFAULT: ""},
     "account": {PARTY: "ACME Co.", ITEM: "ACME Co. · papera4", UNNAMED: "ร้านก", rules.REVENUE_SUBJECT: "",
@@ -45,6 +46,8 @@ SUBJECTS = {
     "stock_book": {"stock_book:damage": "stock.purpose.damage", "stock_book:receipt": "nav.stockIn"},
     "exempt_mode": {"company": ""}, "vat_registered": {"company": ""}, "refund": {pos.REFUND_SUBJECT: ""},
     "cash_account": {book_questions.CASH_SUBJECT: ""},
+    "pay_method": {pay_method.subject("purchase", "transfer", BOOK): "guide.option.direction.purchase · Transfer · ABC 69",
+                   pay_method.subject("sales", "promptpay"): "guide.option.direction.sales · PromptPay"},
     "mrerp_menu": {**{kind: " · ".join(remembered.mrerp_terms("mrerp_menu", kind))
                       for kind in (*menus.PAGE_OF, menus.stock_out_kind("damage"), menus.stock_out_kind(""))}},
     "mrerp_default": {field: f"mrerp.default.{field}" for fields in masters.FIELDS_FOR_DIRECTION.values() for field in fields},
@@ -128,6 +131,14 @@ class RememberedNames(unittest.TestCase):
         used = {*remembered.terms(), *SUBJECTS["mrerp_default"].values(),
                 *(f"intake.mrerpMenu.{kind}" for kind in menus.KINDS),
                 *(f"intake.mrerpDefault.{field}" for side in masters.DOCUMENT_DIRECTIONS for field in masters.FIELDS_FOR_DIRECTION[side])}
+        self.assertEqual((remembered.WALK_IN, remembered.WALK_IN_NAME), (rules.WALK_IN, rules.WALK_IN_CODE))
+        self.assertEqual(set(remembered._PAID_BY), set(pay_method.METHODS))
+        for app in ("pearnly_cowork", "pearnly_erp_portal"):  # 付款方式用英文原文作词条，两个产品各自的翻译包都要有
+            for lang in ("zh", "th", "ja"):
+                with open(ROOT / f"apps/{app}/{app}/translations/{lang}.csv", encoding="utf-8", newline="") as handle:
+                    said = {row[0]: row[1] for row in csv.reader(handle) if len(row) > 1}
+                self.assertEqual([word for word in remembered._PAID_BY.values() if not said.get(word)], [], (app, lang))
+        used -= set(remembered._PAID_BY.values())
         for term in sorted(used):
             self.assertTrue(term in words and all(words[term][lang].strip() for lang in LANGS), term)
 

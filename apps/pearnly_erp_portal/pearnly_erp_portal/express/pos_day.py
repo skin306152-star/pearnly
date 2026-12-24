@@ -19,7 +19,7 @@ import time
 import frappe
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import choices as choice_rules
+from pearnly_core.express_rules.push import book_questions, choices as choice_rules, pack_lines
 
 from pearnly_erp_portal.cashier import vat as receipt_vat
 from pearnly_erp_portal.express import book_match, choices, contracts, stock_entry

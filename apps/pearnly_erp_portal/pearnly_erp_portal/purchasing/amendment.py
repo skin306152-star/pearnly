@@ -80,9 +80,12 @@ def face(payload) -> dict:
     out[DUE] = due_of(payload)
     out["lines"] = [{**{column: _text(row.get(column)) for column in LINE_COLUMNS}, SRC: index}
                     for index, row in enumerate(payload.get("lines") or ())]
-    if payload.get("ocr_review"):
+    if not payload.get("ocr_review"):
+        return out
+    from pearnly_erp_portal.express import contracts, printed
+
+    if printed.recognised(payload["ocr_review"]):
         # 原单是识别来的：写账前照样核票面合计（`express.contracts.printed_hold`），复核卡按它标、按它认人确认的合计（D-23）
-        from pearnly_erp_portal.express import contracts
         from pearnly_erp_portal.recognition import checks
 
         out[RECOGNIZED] = True
@@ -91,6 +94,18 @@ def face(payload) -> dict:
         if confirmed:
             out[checks.CONFIRMED_TOTAL] = confirmed
     return out
+
+
+def _marks(ocr_review, result) -> dict:
+    """新单的票面合计与识别标记：原单的标记照带，票面合计、人确认的合计按复核卡上此刻的。"""
+    from pearnly_erp_portal.recognition import checks
+
+    found = json.loads(ocr_review)
+    found.pop("confirmed", None)
+    if result.get(checks.CONFIRMED_TOTAL):
+        found["confirmed"] = result[checks.CONFIRMED_TOTAL]
+    return {"printed_total": result.get(checks.PRINTED_BY_USER),
+            "ocr_review": json.dumps(found, ensure_ascii=False, separators=(",", ":"))}
 
 
 def due_of(document) -> str:
@@ -170,7 +185,7 @@ def payload(name, result, chosen, since="") -> dict:
         for key in FIXED_TOTALS:
             out.pop(key, None)
     if result.get(RECOGNIZED):
-        out.update(_marks(base["ocr_review"], result))
+        out.update(_marks(out["ocr_review"], result))
     elif lines != originals:
         out.pop("printed_total", None)  # 手工单不核票面合计：明细变了就不留旧数
     out["lines"] = lines

@@ -209,6 +209,7 @@ apps/pearnly_cowork/pearnly_cowork/assistant/company_tools.py	ทุกเจ้
 apps/pearnly_core/pearnly_core/write_precheck/account_suggest.py	*	输入词：票面、会计员的话与 Express 科目名里的泰文费用关键词与泛词，按原字面认，翻了就认不出；不进界面（建议理由给模型，是英文）
 apps/pearnly_core/pearnly_core/express_rules/targets/account_match.py	*	数据：票面「总公司」的泰文写法，按原字面比对票面分店，不进界面
 apps/pearnly_cowork/pearnly_cowork/push/express/automation.py	*	数据：文字层里认作废 / 退货的泰文字样与泰文月名（找单据日期原文），按原字面比对票面，不进界面（分类结果只出原因码）
+apps/pearnly_core/pearnly_core/write_precheck/remembered.py	เงินสด	数据：账套里现金客户的编码（同 choices.WALK_IN_CODE），主档编码不翻译
 apps/pearnly_core/pearnly_core/claude_ocr/spec.py	*	数据：Claude 识别提示词（英文，内含泰文票据与身份证字样），给模型看，不进界面
 apps/pearnly_core/pearnly_core/claude_ocr/consensus.py	*	数据：一致性定向重读附给模型的提示（英文，内含泰文「税票号」字样），给模型看，不进界面
 apps/pearnly_core/pearnly_core/claude_ocr/segments.py	(?:TRAN(?:S(?:ACTION)?)?|TXN|TRACE|SEQ|POS|เลขที่รายการ|เลขรายการ|หมาย	数据：认票面备注里「交易流水号」的印字（泰文、英文），只用来匹配识别出的原文，不进界面

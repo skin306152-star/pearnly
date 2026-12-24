@@ -209,6 +209,7 @@
 		stock_group: "express.kind.stockGroup", receipt: "express.kind.receipt", vat_registered: "express.kind.vatRegistered",
 		stock_book: "trade.kind",  // 出库用途对应的领用簿这份账套没有：选这份账套里领用类的哪一本
 		refund: "express.kind.refundAccount", exempt_mode: "express.kind.exemptMode", service_vat: {sales: "guide.q.service_vat", purchase: "express.kind.serviceVat"},
+		unit: "Unit",  // 随单新建的物料用哪个单位（12-22）
 		pay_method: "choice.ask.payment",  // 不是付现金的：用账套里的哪种付款方式（12-24 D-56）
 		location: "Warehouse",  // 多仓账套这一行进哪个仓（按行问，12-05）
 		// 账本是 MR.ERP 的单（`express.api._mrerp_view`）：导入菜单 / 默认值，选项说明是服务端译好的单据类型 / 字段
@@ -245,12 +246,11 @@
 	const was_asked = (needed, values) => item => p.choice_dialog.asked(needed, item, at => values[`pick_${at}`]);
 	const needed_field = (item, index, direction, renew) => {
 		const kind = EXPRESS_KINDS[item.kind];
-		const options = item.options.map(option => ({value: option.code,
-			label: EXPRESS_OPTIONS[option.code] ? __(EXPRESS_OPTIONS[option.code])
-				: item.kind === "account_set" ? option.name || option.code  // 账套的编码是内部键，只显示名称与位置（名称空时才露编码）
-				: [option.code, option.name === option.code ? "" : option.name, option.branch].filter(Boolean).join(" · ")}));
-		// 选项多（科目表、整张对方档表）用官方可输入搜索的下拉，少的用普通下拉
-		return [{fieldtype: options.length > 20 ? "Autocomplete" : "Select", fieldname: `pick_${index}`, reqd: 1,
+		const label = option => option.entry ? option.name : EXPRESS_OPTIONS[option.code] ? __(EXPRESS_OPTIONS[option.code])
+			: item.kind === "account_set" ? option.name || option.code  // 账套的编码是内部键，只显示名称与位置（名称空时才露编码）
+			: [option.code, option.name === option.code ? "" : option.name, option.branch].filter(Boolean).join(" · ");
+		// 选项多（科目表、整张对方档表、物料）到服务端按页搜，少的用普通下拉
+		return [{fieldname: `pick_${index}`, reqd: 1,
 			// MR.ERP 的导入菜单 / 主档默认值：同类几项一起问时，标题用这一项自己的名字（ซื้อ (สินค้า)、บัญชีเจ้าหนี้…），
 			// 同类总称挪进说明（用户 11-16 定，沿用现成词条；Express 各项不变）
 			...(item.kind.startsWith("mrerp_") && item.label
@@ -428,14 +428,9 @@
 			...(info.vat_whole ? [{fieldtype: "Check", fieldname: "vat_whole", label: __("Whole document taxed"),
 				read_only: 1, default: 1}] : []),
 			// 题另起一节：共用排法的顶部单号 / 对方带分栏，不另起会把上面的状态几格挤进左半栏（代码审查 12-17）
-			...(info.needed?.length ? [{fieldtype: "Section Break"}, ...needed_fields(info.needed, direction)] : []),
-			// MR.ERP 结果不明：人去 MR.ERP 看过后记下（同 Cowork 复核页「核对」那张：结果 + 单号）
-			...(info.can_check ? [
-				{fieldtype: "Select", fieldname: "outcome", label: __("mrerp.unknown.outcome"), reqd: 1,
-					options: [{value: "entered", label: __("mrerp.unknown.entered")},
-						{value: "not_entered", label: __("mrerp.unknown.not_entered")}]},
-				{fieldtype: "Data", fieldname: "check_docnum", label: __("MR.ERP No."), depends_on: "eval:doc.outcome==='entered'"},
-			] : []),
+			...(form ? [{fieldtype: "Section Break"}, ...form.fields] : []),
+			// 结果不明、要人核对的（MR.ERP；Express 而原来那台电脑核不了）：人去账本里看过后记下（同 Cowork 复核页「核对」那张：结果 + 单号）
+			...(info.can_check ? p.unknown_fields(mrerp_ledger, Boolean(info.void)) : []),
 			// 停在「税务发票没有税额」：票上确实没有税的，人确认后按没有税写（D-51）
 			...(info.can_skip_vat ? [{fieldtype: "Button", fieldname: "without_vat", label: __("express.action.withoutVat"), click: async () => {
 				await p.call(api + "write_without_vat", {doctype, name}, "POST");
