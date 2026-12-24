@@ -102,6 +102,53 @@ def test_stock_lines_split_by_a_service_line_share_one_costing_state(by_place):
     assert (place["MREMBAL"], place["LOCVAL"]) == (8.0, 360.0)
 
 
+def _cash_sale(items, **header):
+    """现销：借现金，其余同赊销。"""
+    from test_stock_location import AR_ACC
+
+    sale = _sale(items, **{"doctype": "HS", "ref_no": "HS-1", **header})
+    lines = [dict(line, acc="11-01-01-00") if line["acc"] == AR_ACC else line for line in sale["lines"]]
+    return {**sale, "lines": lines}
+
+
+@pytest.mark.parametrize("method", ["A", "F"])
+@pytest.mark.parametrize("where", ["01", None])
+def test_a_document_sorting_between_the_days_rows_records_the_state_at_its_place(acct, method, where):
+    """12-24 D-55（69EXP\\TEST 原生：当天进货 24 → 赊销两张 → 再录现销）：Express 按「动作、单号」重排当天各张，现销 HS 排在赊销 IV 前面，
+    明细记的是进货之后、赊销之前的 110 / 1,100.79，不是写的那一刻的 74；分仓、不分仓都一样。总结存照旧是此刻的减。"""
+    from test_dbf_stock import _hold, _receipt as seed_receipt
+
+    isinfo(acct, MAINLOC="01", ISPERPETUA="Y", COSMTD=method, NEGALLOW="Y", **({"LOC_COST": "Y"} if where else {}))
+    cost_method(acct, method)
+    seed_receipt(acct, "RR0000009", dt.date(2026, 1, 1), 86, 860.79)
+    _hold(acct, "ICE01", 86.0, 860.79)
+    _master_chain(acct, MLOTNUM=HEAD)
+    if where:
+        _chain(acct, "ICE01", "01", MLOTNUM=HEAD, MREMBAL=86.0, MREMVAL=860.79, LOCVAL=860.79, LOCBAL=86.0)
+    bought = _buy(acct, _purchase([_item("ICE01", 24, 240.0, "stock_item")], docdate="690320"))
+    assert bought.ok, bought.error
+    for ref, qty in (("IV-1", 20), ("IV-2", 16)):
+        sold = _sell(acct, _sale([_item("ICE01", qty, 300.0, "stock_sale")], ref_no=ref))
+        assert sold.ok, sold.error
+    later = _rows(acct, "STCRD", DOCNUM=sold.docnum)[0]
+    assert later["MREMBAL"] == (90.0 if method == "A" else 66.0)
+    res = _sell(acct, _cash_sale([_item("ICE01", 2, 50.0, "stock_sale")]))
+    assert res.ok, res.error
+    assert res.docnum < sold.docnum  # HS 排在 IV 前面
+    line = _rows(acct, "STCRD", DOCNUM=res.docnum)[0]
+    lot = f"202603200{bought.docnum:<12}  1"
+    assert (line["MREMBAL"], line["MREMVAL"], line["MLOTNUM"].strip(), line["XTRNVAL"]) == \
+        ((110.0, 1100.79, lot, 20.01) if method == "A" else (86.0, 860.79, HEAD, 20.02))
+    master = _rows(acct, "STMAS", STKCOD="ICE01")[0]
+    assert (master["TOTBAL"], master["MREMBAL"]) == (72.0, 72.0 if method == "A" else 48.0)
+    if where:
+        assert _stloc(acct, "ICE01", "01")["LOCBAL"] == 72.0
+    # 再来一张现销，仍排在赊销前面：前面那张现销也算进去
+    again = _sell(acct, _cash_sale([_item("ICE01", 3, 75.0, "stock_sale")], ref_no="HS-2"))
+    assert again.ok, again.error
+    assert _rows(acct, "STCRD", DOCNUM=again.docnum)[0]["MREMBAL"] == (108.0 if method == "A" else 84.0)
+
+
 def _master_chain(acct, **fields):
     import dbf
     from companion import dbf_schema

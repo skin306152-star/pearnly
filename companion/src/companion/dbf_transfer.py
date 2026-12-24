@@ -261,8 +261,8 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     for key, (chain, lots) in stock_chain.fifo_cards(account_dir, fifo, cards=cards).items():
         chains[key], place_lots[key] = chain, lots
     standards = {code: standard_cost(account_dir, code) for code in codes} if by_place else {}
-    # 原生存单即重算当天（``stock_chain`` 11-20 实录）：调出行（4）排到调出仓当天已有行之前时记开日状态、按开日的批取价
-    firsts = stock_chain.day_firsts(account_dir, {(code, source) for code in codes}, docdat, cards=cards) if by_place else {}
+    # 原生存单即重算当天（``stock_chain`` 11-20 实录）：调出行（4）排到调出仓当天已有某一行之前时记排到那里时的状态、按那时的批取价
+    day = stock_chain.day_rows(account_dir, {(code, source) for code in codes}, docdat, cards=cards) if by_place else {}
     early_state: dict = {}
     place_values: dict = {}
     total = Decimal(0)
@@ -281,11 +281,13 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
             lot = stock_chain.lot_id(docdat, S.STCRD_POSOPR_TRANSFER_IN, docnum, seq)
             out_before, out_after, out_lots = None, None, []
             if by_wh:
-                if out_key not in early_state and stock_chain.ahead(
-                        firsts.get(out_key), stock_chain.order_of(S.STCRD_POSOPR_TRANSFER_OUT, docnum, seq)):
-                    start = stock_chain.opening(firsts[out_key])
-                    early_state[out_key] = stock_chain.fifo_cards(account_dir, {out_key: start}, docdat, cards=cards)[out_key] \
-                        if method == stock_chain.FIFO else (start, [])
+                order = stock_chain.order_of(S.STCRD_POSOPR_TRANSFER_OUT, docnum, seq)
+                if out_key not in early_state and stock_chain.ahead(day.get(out_key), order):
+                    start = stock_chain.opening(day[out_key][0]), []
+                    if method == stock_chain.FIFO:
+                        start = stock_chain.fifo_cards(account_dir, {out_key: start[0]}, docdat, cards=cards)[out_key]
+                    early_state[out_key] = stock_chain.upto(*start, day[out_key], order, docdat, method=method, digits=digits,
+                                                            standard=standards[stkcod])
                 qty_out = abs(units.base_qty)
                 now, now_lots = chains[out_key], place_lots.get(out_key, [])
                 out_before, before_lots = early_state.get(out_key, (now, now_lots))
@@ -308,7 +310,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                     "STKDES": remark or _fit(str(item.get("name") or ""), 50), "REIMBURSE": "\x00",
                     "MLOTNUM": stock_chain.row_head(heads.get(stkcod, ""), match["mrembal"]),
                 }, units.unit, here, keep_text=bool(remark))  # 有说明写说明（原生），没有才照主档品名
-                if by_wh and sign < 0:  # 调出行：调出仓的链写前结存与指针（排在当天最前的记开日状态）
+                if by_wh and sign < 0:  # 调出行：调出仓的链写前结存与指针（排到当天已有行之前的记排到那里时的状态）
                     row.update({"MREMBAL": float(out_before.bal), "MREMVAL": float(out_before.val),
                                 "MLOTNUM": stock_chain.row_head(stock_chain.stored_head(out_before), out_before.bal)})
                 stock_units.stamp(row, units)
