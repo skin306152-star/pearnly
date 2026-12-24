@@ -34,7 +34,7 @@ import scenarios  # noqa: E402
 import stress  # noqa: E402  登录一次存状态、台账同一份
 
 UPLOAD = "pearnly_core.assistant.api.upload"
-MAX_BYTES = 40 * 1024 * 1024          # pearnly_core.assistant.contracts.UPLOAD_MAX_BYTES
+MAX_BYTES = 44 * 1024 * 1024          # pearnly_core.assistant.contracts.UPLOAD_MAX_BYTES
 TARGET_BYTES = 39 * 1024 * 1024       # 上限内最大的一档，留 1MiB 给 multipart 头
 UPLOAD_TIMEOUT = 300_000
 PAUSE_BETWEEN = 45                    # 两波之间等网页进程回落（秒）

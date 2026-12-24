@@ -490,6 +490,7 @@ class OnDemandRequests(unittest.TestCase):
         self.assertEqual(set(server["LEASE_SECONDS"]), set(server["KINDS"]))
         # 一块 base64 后仍在 Frappe 默认 25MB 请求上限与租户 nginx 30m 之内
         self.assertLess(4 * ((server["CHUNK_BYTES"] + 2) // 3) + 1024, 25 * 1024 * 1024)
+        # 取回来的文件要能当附件收下
         self.assertEqual(server["MAX_BYTES"]["folder_fetch"],
                          number_constants(ROOT / "apps/pearnly_core/pearnly_core/assistant/contracts.py",
                                           ("UPLOAD_MAX_BYTES",))["UPLOAD_MAX_BYTES"])

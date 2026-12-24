@@ -90,6 +90,9 @@ def view(row, now=None) -> dict:
             "received_bytes": int(row.received_bytes or 0), "result_bytes": int(row.result_bytes or 0),
             "params": _json(row.params_json), "meta": _json(row.meta_json),
             "companion_version": row.companion_version or "",
+            # 取文件超过上限：那台电脑的上限（没更新的桌面版比附件上限小），产品照实说这个数
+            **({"limit_bytes": contracts.max_bytes(row.kind, row.companion_version)}
+               if row.kind == "folder_fetch" and code == "too_large" else {}),
             # 账套被独占、放回排队再读的轮数（`request_contracts.busy_again`）：产品据此在「读取中」时说明是在等账套
             "busy": bool(row.get("busy_rounds"))}
 
@@ -566,7 +569,7 @@ def lease_next(context, body) -> dict:
             params = contracts.localize(params, reach.path, reach.root)
         return {"request": {"id": row.name, "kind": row.kind, "params": params, "handle": handle,
                             "lease_seconds": seconds, "chunk_bytes": contracts.CHUNK_BYTES,
-                            "max_bytes": contracts.MAX_BYTES[row.kind]}}
+                            "max_bytes": contracts.max_bytes(row.kind, wanted["version"])}}
     return {"request": None}
 
 
