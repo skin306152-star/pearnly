@@ -14,7 +14,7 @@
 	const p = frappe.pearnly;
 	const ASK = {customer: "choice.ask.customer", supplier: "choice.ask.supplier", item: "choice.ask.item",
 		erp_item: "choice.ask.erp_item", account: "choice.ask.account", payment: "choice.ask.payment",
-		location: "choice.ask.location", unit: "choice.ask.unit", department: "choice.ask.department", receipt: "choice.ask.receipt",
+		location: "choice.ask.location", department: "choice.ask.department", receipt: "choice.ask.receipt", pay_method: "choice.ask.payment",
 		service_vat_sales: "guide.q.service_vat"};  // 销项服务税口径（进项那道题照旧用各产品自己的「服务品进项税」）
 	const scope_text = context => {
 		if (context?.scope === "party") return __(context.doc?.direction === "sales" ? "choice.scope.customer" : "choice.scope.supplier");

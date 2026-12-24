@@ -2121,7 +2121,7 @@ class ReceiptContract(unittest.TestCase):
         服务端没有这一栏照旧按名称判（老版 CC）。"""
         names = ("ACCOUNT_BANK", "ACCOUNT_CASH_GROUP", "ACCOUNT_CASH", "ACCOUNT_OTHER", "ACCOUNT_CLASSES")
         helper = number_constants(COMPANION / "payment_methods.py", names)
-        server = number_constants(ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/collection/contracts.py", names)
+        server = number_constants(ROOT / "apps/pearnly_core/pearnly_core/express_rules/contracts/money_methods.py", names)
         self.assertEqual(helper, server)
         self.assertEqual(tuple(server["ACCOUNT_CLASSES"]), ("bank", "cash_group", "cash", "other"))
         types = method_source_of(COMPANION / "payment_methods.py", "types")

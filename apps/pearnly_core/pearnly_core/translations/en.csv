@@ -943,6 +943,7 @@ The customer records with this tax ID have a different branch from the document.
 "The details are not confirmed yet, so it cannot be pushed to DMS","The details are not confirmed yet, so it cannot be pushed to DMS"
 The document does not say how it was paid. Select cash or credit.,The document does not say how it was paid. Select cash or credit.
 The document number the supplier issued; it must be kept as-is,The document number the supplier issued; it must be kept as-is
+The document was not paid in cash. Select its payment method in Express.,The document was not paid in cash. Select its payment method in Express.
 The export could not be created.,The export could not be created.
 The file is ready,The file is ready
 The identity service refused the password change: {0} {1},The identity service refused the password change: {0} {1}
@@ -1228,6 +1229,7 @@ choice.why.erp_location_out,This document has items to issue from stock. Select 
 choice.why.item,No item in this account set matches the name on the document. Select an item or create one.
 choice.why.item_expense,"No item in this account set matches the name on the document. Select an item, create one, or record it as an expense."
 choice.why.location,This account set has several warehouses. Select the warehouse for this line.
+choice.why.pay_method,The document was not paid in cash. Select its payment method in Express.
 choice.why.payment,The document does not say how it was paid. Select cash or credit.
 choice.why.receipt,This payment method has no receiving account yet. Select one.
 choice.why.refund,No sales return account has been set for this account set. Select one.
