@@ -533,6 +533,18 @@ class MrerpSetup(unittest.TestCase):
         vat = self.module.document("h1")["items"][-1]
         self.assertEqual((vat["kind"], vat["value"], [row["code"] for row in vat["options"]]), ("vat", "", ["claim", "expense"]))
 
+    def test_a_ticket_whose_direction_cannot_be_judged_is_asked_purchase_or_sales_first(self):
+        # 12-25 D-113：买卖双方都不是本公司，推 MR.ERP 判不出方向，一题不出，写入停在「请选择此发票为进项或销项」；同 Express 先问方向
+        sys.modules["pearnly_cowork.push.application.service"].mrerp_choices_view = lambda *a, **k: {"needed": [], "options": {}, "direction": ""}
+        found = self.module.document("h1")
+        direction = {item["kind"]: item for item in found["items"]}["direction"]
+        self.assertEqual(([row["code"] for row in direction["options"]], direction["drives"]), (["purchase", "sales"], True))
+        self.assertTrue(direction["subject"].startswith("party|"))
+        # 判出方向的不问；没判到方向那一步的（没带账套）也不问
+        for view in ({"needed": [], "options": {}, "direction": "purchase"}, {"needed": [], "options": {}}):
+            sys.modules["pearnly_cowork.push.application.service"].mrerp_choices_view = lambda *a, view=view, **k: view
+            self.assertNotIn("direction", [item["kind"] for item in self.module.document("h1")["items"]])
+
     def test_the_unit_of_a_new_item_is_on_the_same_card(self):
         unit = {"kind": "unit", "subject": "purchase|x|mug", "label": "Mug", "current": "", "options": [{"code": "BOX", "name": "กล่อง"}]}
         sys.modules["pearnly_cowork.push.application.service"].mrerp_choices_view = lambda *a: {"needed": [unit], "options": {}}
