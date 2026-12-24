@@ -40,7 +40,8 @@ frappe.db.set_value("Pearnly CC Job", job, {{"status": "queued", "reason": jobs.
                     "meta_json": None, "lease_device": None, "lease_expires_at": None, "writing_key": None}}, update_modified=False)
 frappe.db.set_value(push.PURCHASE, name, {{"ledger_state": "queued", "ledger_reason": ""}}, update_modified=False)
 busy = {params["docs"][1]!r}  # 先不参加（记成已跳过），站点级那一步才排上、再停
-task = frappe.get_doc(tasks.DOCTYPE, {params["task"]!r})
+frappe.db.commit()
+task = frappe.get_doc(tasks.DOCTYPE, {params["task"]!r}, for_update=True)
 task.documents = [r for r in task.documents if r.doc_id in ("P:" + name, "P:" + busy)]
 for row in task.documents:
     row.update({{"state": "queued", "done_at": None, "reason": ""}} if row.doc_id == "P:" + name else {{"state": "skipped", "reason": ""}})
@@ -129,7 +130,8 @@ frappe.db.set_value("Pearnly CC Job", busy_job, {{"status": "queued", "reason": 
                     "writing_key": None, "cancel_requested": "", "lease_expires_at": frappe.utils.add_to_date(None, minutes=30, as_datetime=True)}},
                     update_modified=False)
 frappe.db.set_value(push.PURCHASE, busy, {{"ledger_state": "queued", "ledger_reason": ""}}, update_modified=False)
-doc = frappe.get_doc(tasks.DOCTYPE, task)
+frappe.db.commit()
+doc = frappe.get_doc(tasks.DOCTYPE, task, for_update=True)
 next(r for r in doc.documents if r.doc_id == "P:" + busy).update({{"state": "queued", "done_at": None, "reason": ""}})
 doc.status, doc.finished_at, doc.flags.ignore_permissions = "queued", None, True
 doc.save()

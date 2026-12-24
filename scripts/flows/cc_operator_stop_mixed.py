@@ -45,7 +45,8 @@ frappe.db.set_value("Pearnly CC Job", busy_job, {{"status": "queued", "reason": 
                     "last_device": device, "meta_json": None, "lease_device": None, "writing_key": None,
                     "lease_expires_at": frappe.utils.add_to_date(None, minutes=30, as_datetime=True)}}, update_modified=False)
 frappe.db.set_value(push.PURCHASE, busy, {{"ledger_state": "queued", "ledger_reason": ""}}, update_modified=False)
-task = frappe.get_doc(tasks.DOCTYPE, {params["task"]!r})
+frappe.db.commit()
+task = frappe.get_doc(tasks.DOCTYPE, {params["task"]!r}, for_update=True)
 task.documents = [r for r in task.documents if r.doc_id in ("P:" + name, "P:" + busy)]
 for row in task.documents:
     row.update({{"state": "queued", "done_at": None, "reason": ""}})

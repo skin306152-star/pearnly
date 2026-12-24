@@ -40,7 +40,8 @@ for old in frappe.get_all("Pearnly CC Job", filters={{"source_name": waiting, "s
 frappe.db.set_value("Pearnly CC Job", job, {{"status": "queued", "reason": "", "meta_json": None, "last_device": None}}, update_modified=False)
 frappe.db.set_value(push.PURCHASE, queued, {{"ledger_state": "queued", "ledger_reason": ""}}, update_modified=False)
 frappe.db.set_value(push.PURCHASE, waiting, {{"ledger_state": "held", "ledger_job": None, "ledger_reason": contracts.NO_WRITER}}, update_modified=False)
-task = frappe.get_doc(tasks.DOCTYPE, {params["task"]!r})
+frappe.db.commit()
+task = frappe.get_doc(tasks.DOCTYPE, {params["task"]!r}, for_update=True)
 task.documents = [r for r in task.documents if r.doc_id in ("P:" + queued, "P:" + waiting)]
 for row in task.documents:
     row.update({{"state": "queued", "done_at": None, "reason": tasks.WAITING_FOR_CC if row.doc_id == "P:" + waiting else ""}})

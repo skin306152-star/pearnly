@@ -75,7 +75,8 @@ if len(docs) < 2:
     raise RuntimeError("数据集缺前置：公司 " + {company!r} + " 记不出两张已提交的采购单")
 made = sessions.create(project={company!r}, period=period, mode="operator")
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": made["id"]}}, "title", {tag!r} + " 回放")
-doc = frappe.get_doc(tasks.DOCTYPE, made["task"])
+frappe.db.commit()
+doc = frappe.get_doc(tasks.DOCTYPE, made["task"], for_update=True)
 now = frappe.utils.now_datetime().replace(microsecond=0)
 doc.title = {tag!r} + " 回放"
 doc.status = "attention"

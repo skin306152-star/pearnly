@@ -178,7 +178,8 @@ out["s2_items"] = kinds(blocked)
 out["s2_ledger"] = frappe.db.get_value(push.PURCHASE, name, ["ledger_state", "ledger_reason", "ledger_job"], as_dict=True)
 # 代录会话里这张停下的单：卡片带原因那一句；代录预检列出要选的那一项
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": made["id"]}}, "title", "{tag} H5")
-task = frappe.get_doc(tasks.DOCTYPE, made["task"])
+frappe.db.commit()
+task = frappe.get_doc(tasks.DOCTYPE, made["task"], for_update=True)
 now = frappe.utils.now_datetime().replace(microsecond=0)
 task.title, task.status, task.started_at, task.finished_at = "{tag} H5", "attention", now, now
 task.append("documents", {{"doc_id": "P:" + name, "ref": name, "party": "ผู้ขาย H5 {tag}", "doc_group": "purchase",

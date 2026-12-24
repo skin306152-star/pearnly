@@ -30,7 +30,8 @@ job = frappe.db.get_value(push.PURCHASE, name, "ledger_job")
 frappe.db.set_value("Pearnly CC Job", job, {{"status": "queued", "reason": "", "meta_json": None, "last_device": None, "route_device": device}},
                     update_modified=False)
 frappe.db.set_value(push.PURCHASE, name, {{"ledger_state": "queued", "ledger_reason": ""}}, update_modified=False)
-task = frappe.get_doc(tasks.DOCTYPE, {params["task"]!r})
+frappe.db.commit()
+task = frappe.get_doc(tasks.DOCTYPE, {params["task"]!r}, for_update=True)
 task.documents = [row for row in task.documents if row.doc_id == "P:" + name]
 for row in task.documents:
     row.update({{"state": "queued", "done_at": None, "reason": ""}})

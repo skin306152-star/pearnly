@@ -185,3 +185,6 @@ python3 scripts/flows/run.py --all --order reverse --jobs 3 --out ~/pearnly-devt
 ```
 
 改了登记表顺序、加了流程或者改了 `prepare` 的，合入前倒序全套跑一遍。部署闸认的全套不论正序倒序（说明都以 `all flows` 开头）。
+
+备数据时改代录任务（读出来、改几格、`save()`）：先 `frappe.db.commit()`，再 `get_doc(..., for_update=True)`。后台收尾随时会存同一条，不加锁就报
+「modified after you have opened it」。12-25 实验栈的后台改成生产起法后跑得更快，`cc.operator.stop-offline` 每趟都撞上。

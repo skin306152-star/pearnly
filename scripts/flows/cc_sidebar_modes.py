@@ -78,7 +78,8 @@ chat = sessions.create(project=company, period=period)
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": chat["id"]}}, "title", {tag!r} + " 对话")
 made = sessions.create(project=company, period=period, mode="operator")
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": made["id"]}}, "title", {tag!r} + " 要你处理")
-doc = frappe.get_doc(tasks.DOCTYPE, made["task"])
+frappe.db.commit()
+doc = frappe.get_doc(tasks.DOCTYPE, made["task"], for_update=True)
 doc.title = {tag!r} + " 要你处理"
 doc.status = "attention"
 doc.append("documents", {{"doc_id": doc_id, "ref": {tag!r} + "-REF", "party": "Flow party", "state": "not_done",

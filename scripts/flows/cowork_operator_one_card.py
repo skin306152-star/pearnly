@@ -32,7 +32,8 @@ native.recover_expired(record, context=context_of(record), adapter=writer, now=d
 frappe.db.commit()
 made = sessions.create(project=company["id"], period=period, mode="operator")
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": made["id"]}}, "title", {ref!r})
-task = frappe.get_doc(tasks.DOCTYPE, made["task"])
+frappe.db.commit()
+task = frappe.get_doc(tasks.DOCTYPE, made["task"], for_update=True)
 now = frappe.utils.now_datetime().replace(microsecond=0)
 task.title, task.status, task.started_at, task.finished_at = {ref!r}, "attention", now, now
 for doc, number, why in ((name, "-1", tasks.RESULT_UNKNOWN), (halted, "-2", tasks.STOPPED_REASON)):

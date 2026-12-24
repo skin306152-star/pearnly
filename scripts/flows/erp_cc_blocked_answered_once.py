@@ -143,7 +143,8 @@ out["after_view"] = {{"needed": [item["kind"] for item in view["needed"]], "can_
 
 # 代录会话里代录交的那张停下的单（同 cc_operator_stop_choice 的造法）：页面那张卡不再是提问卡
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": made["id"]}}, "title", "{tag} BQ")
-task = frappe.get_doc(tasks.DOCTYPE, made["task"])
+frappe.db.commit()
+task = frappe.get_doc(tasks.DOCTYPE, made["task"], for_update=True)
 now = frappe.utils.now_datetime().replace(microsecond=0)
 task.title, task.status, task.started_at, task.finished_at = "{tag} BQ", "attention", now, now
 task.append("documents", {{"doc_id": op_id, "ref": op_name, "party": "ผู้ขาย BQ {tag}", "doc_group": "purchase",

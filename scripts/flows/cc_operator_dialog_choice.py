@@ -110,7 +110,8 @@ out["stop"] = {{k: stop.get(k) for k in ("digest", "buttons", "device", "batch",
 checked = operator.precheck(company, ["P:" + name])["documents"][0]
 out["operator_needed"] = [(n["kind"], [o.get("code") for o in n.get("options") or []]) for n in checked.get("needed") or []]
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": made["id"]}}, "title", "{tag} BOX")
-task = frappe.get_doc(tasks.DOCTYPE, made["task"])
+frappe.db.commit()
+task = frappe.get_doc(tasks.DOCTYPE, made["task"], for_update=True)
 now = frappe.utils.now_datetime().replace(microsecond=0)
 task.title, task.status, task.started_at, task.finished_at = "{tag} BOX", "attention", now, now
 task.append("documents", {{"doc_id": "P:" + name, "ref": name, "party": "ผู้ขาย H5 {tag}", "doc_group": "purchase",

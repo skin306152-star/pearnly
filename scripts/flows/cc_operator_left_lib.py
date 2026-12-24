@@ -61,7 +61,8 @@ for name, values, state in ((held, first, "queued" if stopped_first else "held")
         frappe.db.set_value("Pearnly CC Job", job, {{"fence": 1, "attempt": 1, "lease_device": device, "route_device": device,
                             "lease_expires_at": frappe.utils.add_to_date(None, minutes=20, as_datetime=True)}}, update_modified=False)
     frappe.db.set_value(push.PURCHASE, name, {{"ledger_state": state, "ledger_reason": values["reason"]}}, update_modified=False)
-task = frappe.get_doc(tasks.DOCTYPE, {task!r})
+frappe.db.commit()
+task = frappe.get_doc(tasks.DOCTYPE, {task!r}, for_update=True)
 task.documents = [row for row in task.documents if row.doc_id in ("P:" + held, "P:" + rest)]
 for row in task.documents:
     row.update({{"state": "queued", "done_at": None, "reason": ""}})
@@ -84,7 +85,8 @@ records = [prepared(name, {{"id": made["task"], "index": i, "total": 2, "start_a
 claim = native.lease(records[0], context=context_of(records[0]), adapter=writer)  # 电脑手上正录着这张，点停止后才停在要人处理
 if not claim.get("leased"):
     raise RuntimeError("not leased: " + json.dumps(claim, default=str)[:300])
-task = frappe.get_doc(tasks.DOCTYPE, made["task"])
+frappe.db.commit()
+task = frappe.get_doc(tasks.DOCTYPE, made["task"], for_update=True)
 now = frappe.utils.now_datetime().replace(microsecond=0)
 task.title, task.started_at = {ref!r}, now
 for number, name in enumerate(names, start=1):

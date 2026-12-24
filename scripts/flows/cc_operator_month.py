@@ -34,11 +34,12 @@ earlier = str(frappe.utils.add_months(period + "-01", -1))[:7]
 done = sessions.create(project=mine, period=period, mode="operator")
 fresh = sessions.create(project=mine, period=period, mode="operator")
 now = frappe.utils.now_datetime().replace(microsecond=0)
-task = frappe.get_doc(tasks.DOCTYPE, done["task"])
+frappe.db.commit()
+task = frappe.get_doc(tasks.DOCTYPE, done["task"], for_update=True)
 task.status, task.started_at, task.finished_at = "finished", now, now
 task.append("documents", {{"doc_id": "P:FLOW-MONTH", "ref": "FLOW-MONTH", "party": "Flow seller", "doc_group": "purchase",
                            "state": "saved", "docnum": "RR0000001", "queued_at": now, "done_at": now}})
-waiting = frappe.get_doc(tasks.DOCTYPE, fresh["task"])
+waiting = frappe.get_doc(tasks.DOCTYPE, fresh["task"], for_update=True)
 waiting.message_at = now  # 说过第一句：对话里有开始前那张卡（还没有结果）
 for one in (task, waiting):
     one.flags.ignore_permissions = True
