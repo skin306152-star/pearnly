@@ -973,3 +973,135 @@ class AgreedPlanSettlesTheRecord(Base):
             results = operator.submit("CO-1", ["I:LI-1"], {"task": "T1"}, "PC-1")
         self.assertEqual(results, [{"doc_id": "I:LI-1", "status": "failed", "reason": operator.UNDECIDED_LINES_TEXT}])
         chat.assert_not_called()
+
+
+class _Record(SimpleNamespace):
+    """内存里的收单记录（同 Frappe 文档：``update`` 改字段）。"""
+
+    def update(self, values):
+        for field, value in values.items():
+            setattr(self, field, value)
+
+
+class ShownEffectIsWhatIsWritten(Base):
+    """D-105（12-25 真机，第二批 97648d00f）：供应商记住的是「赊账」、票面没写付款，复核卡「会怎么写进 Express」写「现金」，写进去是赊购。
+    收单记录这时还是初值「已付、现金」，记住的付款提交前（`settle_payment`）才写回记录。卡上的判定与提交后的写入必须出自同一份值：
+    同一张单，卡上显示的写账件 = 提交时写回记录后拼出的写账件。三种来源：按对方记住的（赊 / 现金以外的方式）、票面写明的、人在卡上改过的。"""
+
+    FACE = {"supplier_name": "V001 Co", "supplier_tax_id": "0105500000001", "doc_no": "BE-1", "doc_date": "2026-12-25",
+            "lines": [{"description": "Paper A4"}]}
+
+    def setUp(self):
+        super().setUp()
+        self.doc = None
+        self.memory = {}
+        self.enterContext(patch.object(frappe, "get_doc", create=True, side_effect=lambda *a, **kw: self.doc))
+        self.enterContext(patch("pearnly_erp_portal.express.choices.chosen",
+                                side_effect=lambda company, kind, subject: self.memory.get(subject, "")))
+        self.enterContext(patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1"]))
+        self.enterContext(patch("pearnly_erp_portal.integrations.line_items.refresh", return_value=""))
+        self.enterContext(patch.object(operator, "_slip_item", return_value=[]))
+        # 网页同一个入参只取付款两列（其余与这件无关）；写账准备把它原样当写账件，「会怎么写进 Express」照写账件说付款
+        self.enterContext(patch.object(intake, "build_payload", side_effect=lambda doc: {
+            "company": doc.company, "is_paid": int(bool(doc.is_paid)), "payment_method": doc.payment_method or "cash"}))
+        self.enterContext(patch("pearnly_erp_portal.express.precheck.collect_form", side_effect=self.collect))
+        self.enterContext(patch("pearnly_core.express_rules.push.effect.effect", side_effect=lambda payload, names: dict(payload)))
+        self.enterContext(patch("pearnly_erp_portal.express.facts.reported", return_value={}))
+        self.db.set_value.side_effect = self.set_value
+
+    @staticmethod
+    def collect(doctype, payload, company, given=None):
+        written = {"paid": payload["is_paid"], "method": payload["payment_method"] if payload["is_paid"] else ""}
+        return {"result": {"payload": written, "book": {}}, "items": [], "data": {}}
+
+    def record(self, face, chosen=None, is_paid=1, method="cash", source="cc"):
+        # CC 对话放进来的票：没写明付款的先存着「已付、现金」（`integrations.intake`），不算数
+        self.doc = _Record(name="LI-1", company="CO-1", party=None, sent_by="buyer@x", direction="purchase", source=source,
+                                   is_paid=is_paid, payment_method=method, status="ready", purchase=None, sales_document=None,
+                                   line_choices=json.dumps({"lines": [{"decided": True, "item_type": "service"}], "warehouse": None,
+                                                            **(chosen or {})}),
+                                   result=json.dumps(face))
+        self.rows["LI-1"] = SimpleNamespace(**{key: getattr(self.doc, key) for key in (
+            "name", "source", "sent_by", "company", "direction", "status", "purchase", "sales_document")})
+
+    def get_value(self, doctype, name, fields=None, as_dict=False, **kwargs):
+        if doctype == intake.DOCTYPE and fields == "line_choices":
+            return self.doc.line_choices
+        if doctype == intake.DOCTYPE and isinstance(fields, list) and "result" in fields:
+            return self.doc
+        return super().get_value(doctype, name, fields, as_dict, **kwargs)
+
+    def set_value(self, doctype, name, values, *args, **kwargs):
+        for field, value in values.items():
+            setattr(self.doc, field, value)
+
+    def shown(self, answers=()):
+        with patch("pearnly_erp_portal.express.precheck.assumed", return_value=list(answers)):
+            return operator._intake_precheck("CO-1", "I:LI-1", twins=False, judged=True)["precheck"].get("effect")
+
+    def submitted(self, answers=()):
+        """提交那一刻：卡上答的写回记录（同 `apply_intake_answers` 的付款一支），再 `settle_payment`，按记录拼写账件。"""
+        pay = operator.payment_subject("purchase", json.loads(self.doc.result), self.doc.name)
+        for answer in answers:
+            if answer["kind"] == "payment" and answer["subject"] == pay:
+                self.set_value(intake.DOCTYPE, "LI-1", {**operator.payment_values("purchase", answer["value"]), "line_choices": json.dumps(
+                    {**json.loads(self.doc.line_choices), "payment_decided": True})})
+        self.assertTrue(operator.settle_payment("CO-1", "LI-1"))
+        return self.collect(operator.push.PURCHASE, intake.build_payload(self.doc), "CO-1")["result"]["payload"]
+
+    def test_a_remembered_credit_is_shown_as_credit(self):
+        self.memory = {operator.payment_subject("purchase", self.FACE): operator.UNPAID}
+        self.record(self.FACE)
+        shown = self.shown()
+        self.assertEqual(shown, {"paid": 0, "method": ""})  # 原来：{"paid": 1, "method": "cash"}
+        self.assertEqual(shown, self.submitted())
+        self.assertEqual((self.doc.is_paid, json.loads(self.doc.line_choices)["payment_decided"]), (0, True))
+
+    def test_a_remembered_method_is_shown_as_that_method(self):
+        for method in ("cash", "transfer"):
+            self.memory = {operator.payment_subject("purchase", self.FACE): method}
+            self.record(self.FACE, is_paid=0, method="")
+            shown = self.shown()
+            self.assertEqual(shown, {"paid": 1, "method": method})
+            self.assertEqual(shown, self.submitted())
+
+    def test_a_payment_printed_on_the_ticket_is_shown_as_printed(self):
+        face = {**self.FACE, "printed_payment": "credit"}
+        self.memory = {}
+        self.record(face)
+        shown = self.shown()
+        self.assertEqual(shown, {"paid": 0, "method": ""})
+        self.assertEqual(shown, self.submitted())
+
+    def test_a_payment_the_person_changed_on_the_card_wins_over_the_remembered_one(self):
+        self.memory = {operator.payment_subject("purchase", self.FACE): operator.UNPAID}
+        self.record(self.FACE)
+        answers = [{"kind": "payment", "subject": operator.payment_subject("purchase", self.FACE, "LI-1"), "value": "transfer"}]
+        shown = self.shown(answers)
+        self.assertEqual(shown, {"paid": 1, "method": "transfer"})
+        self.assertEqual(shown, self.submitted(answers))
+
+    def test_judging_does_not_touch_the_record(self):
+        self.memory = {operator.payment_subject("purchase", self.FACE): operator.UNPAID}
+        self.record(self.FACE)
+        self.shown()
+        self.assertEqual((self.doc.is_paid, self.doc.payment_method), (1, "cash"))  # 判定只在副本上套，记录照旧
+        self.assertNotIn("payment_decided", json.loads(self.doc.line_choices))
+        self.db.set_value.assert_not_called()
+
+    def test_a_line_record_keeps_what_was_chosen_in_line(self):
+        # LINE 收单：付款上传前在 LINE 里选过（`intake_items` 当已定），记住的不盖它；卡上与提交同一个判法
+        self.memory = {operator.payment_subject("purchase", self.FACE): operator.UNPAID}
+        self.record(self.FACE, is_paid=1, method="transfer", source=operator.SOURCE_LINE)
+        self.assertEqual(operator.pending_payment("CO-1", self.doc), {})
+        self.assertTrue(operator.settle_payment("CO-1", "LI-1", self.doc))
+        self.assertEqual((self.doc.is_paid, self.doc.payment_method), (1, "transfer"))
+
+
+    def test_a_remembered_value_this_direction_cannot_write_is_left_undecided(self):
+        # 判定不因记忆里的旧值整张报「请求无效」：当没定，提交照旧要人定（不写回）
+        self.record(self.FACE)
+        with patch.object(operator, "remembered_payment", return_value="cheque-old"):
+            self.assertEqual(operator.pending_payment("CO-1", self.doc), {})
+            self.assertFalse(operator.settle_payment("CO-1", "LI-1", self.doc))
+        self.db.set_value.assert_not_called()

@@ -245,3 +245,80 @@ class WebFormPick(Base):
             self.assertEqual(purchase_entry._supplier_key(dict(supplier), COMPANY), (None, None))
             match.assert_not_called()
             self.claim.assert_not_called()  # 账套里同税号 + 分店唯一的那条也不认领
+
+
+class DepartmentSameAsSaved(Base):
+    """D-105 同类（12-25）：载荷没给部门的收单（CC、LINE）存单时取账本建议（`document_department.settle`），写进 Express 带它；
+    提交前的判定（`push.form_document`，「会怎么写进 Express」也从这里来）原来不带部门。两边按同一个判法、同一组参数定：
+    修改原单照原单（同 `purchasing.entry.post`）；网页表单（部门栏就在表单上）照旧不带；这一刻判不出的不带、不拦。"""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.object(purchase_entry, "preview", return_value={"lines": [{"line_total": 100}], "grand_total": 107,
+                                                                                 "vat_amount": 7}))
+        self.enterContext(patch.object(push, "_lines", return_value=[{"stock": False, "warehouse": "", "loccod": ""}]))
+        self.enterContext(patch.object(push, "_unfit", return_value={}))
+        self.enterContext(patch.object(push, "_term_days", return_value=0))
+        self.enterContext(patch.object(push, "_matched_product", return_value=None))
+        self.enterContext(patch("pearnly_erp_portal.inventory.warehouses.receiving", return_value=True))
+        self.enterContext(patch.object(frappe, "clear_messages", create=True))
+        self.advice = self.enterContext(patch("pearnly_erp_portal.masters.document_department.advice", return_value=(None, False)))
+        self.enterContext(patch("pearnly_erp_portal.masters.document_department.ledger_code",
+                                side_effect=lambda name: {"DEP-1": "01", "DEP-OLD": "09"}.get(name, "")))
+        self.active = {"DEP-1"}
+
+        def choose(company, value, keep=None):
+            if value and value not in self.active and value != keep:
+                raise frappe.ValidationError("This department is not available")
+            return value or None
+
+        self.enterContext(patch("pearnly_erp_portal.masters.document_department.choose", side_effect=choose))
+        self.originals = {}
+        self.enterContext(patch.object(frappe, "db", SimpleNamespace(
+            get_value=lambda doctype, name, fields=None, as_dict=False, **kw: self.originals.get(name)
+            if doctype == push.PURCHASE else _db_value(doctype, name, fields, as_dict)), create=True))
+
+    def body(self, **payload):
+        return push.form_document(push.PURCHASE, {"supplier_name": "ร้านเดิม", "doc_date": "2026-12-25", "is_paid": 0, "intake": "LI-1",
+                                                  "lines": [{"description": "A", "item_type": "goods", "warehouse": "WH-2"}],
+                                                  **payload}, COMPANY)
+
+    def test_an_offered_department_is_judged_as_it_will_be_written(self):
+        from pearnly_erp_portal.masters import document_department
+
+        self.advice.return_value = ("DEP-1", False)
+        self.assertEqual(self.body().get("department"), "01")
+        # 建议按单据日期、单头仓（没给就第一条有仓的行）取，同存单
+        self.assertEqual(self.advice.call_args.args, (COMPANY, document_department.PURCHASE, "2026-12-25", "WH-2"))
+        saved = frappe._dict(document_department.settle(COMPANY, document_department.PURCHASE, day="2026-12-25", warehouse="WH-2"))
+        self.assertEqual(self.body().get("department"), document_department.wire(saved))
+
+    def test_a_ledger_that_seldom_uses_departments_is_judged_as_none(self):
+        from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE
+
+        self.advice.return_value = (None, True)
+        self.assertEqual(self.body().get("department"), DEPARTMENT_NONE)
+
+    def test_a_department_chosen_on_the_card_wins_and_none_offered_is_not_sent(self):
+        self.advice.return_value = ("DEP-1", False)
+        self.assertEqual(self.body(department="DEP-1").get("department"), "01")
+        self.advice.return_value = (None, False)
+        self.assertNotIn("department", self.body())
+
+    def test_an_amendment_keeps_the_original_department_like_saving_does(self):
+        # 原单挂着已停用的部门：存单照留（keep），判定也照它，不报「部门不可用」；原单没部门、没清空过的照旧不带
+        self.advice.return_value = ("DEP-1", False)
+        self.originals["PD-1"] = frappe._dict(department="DEP-OLD", department_cleared=0)
+        self.assertEqual(self.body(amends="PD-1").get("department"), "09")
+        self.originals["PD-2"] = frappe._dict(department=None, department_cleared=0)
+        self.assertNotIn("department", self.body(amends="PD-2"))
+
+    def test_a_department_no_longer_available_is_left_out_not_refused(self):
+        self.assertNotIn("department", self.body(department="DEP-GONE"))
+
+    def test_a_web_form_is_judged_as_before(self):
+        self.advice.return_value = ("DEP-1", False)
+        payload = {"supplier_name": "ร้านเดิม", "doc_date": "2026-12-25", "is_paid": 0,
+                   "lines": [{"description": "A", "item_type": "goods", "warehouse": "WH-2"}]}
+        self.assertNotIn("department", push.form_document(push.PURCHASE, payload, COMPANY))
+        self.advice.assert_not_called()
