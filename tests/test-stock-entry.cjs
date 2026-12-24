@@ -26,7 +26,7 @@ function element() {
 // `departments`：这家公司有启用的部门（`transactions.js` 的 `p.department`，12-22）。
 function boot({ direction = 'in', route = [], doc = null, can_write = true, suggested = '', single = false,
   departments = false, department = '' } = {}) {
-  const calls = [], dialogs = [], routes = [], successes = [], editors = [];
+  const calls = [], dialogs = [], routes = [], successes = [], editors = [], followed = [];
   const dialog_values = {}, page_fields = {};
   let list_options, list_reloads = 0, primary = null, form_values = null;
 
@@ -44,7 +44,7 @@ function boot({ direction = 'in', route = [], doc = null, can_write = true, sugg
     place: { defaults: async () => ({ warehouse: suggested, single, departments, department }), titles: async () => {}, track: () => null, put() {},
       field: options => ({ fieldtype: "Link", options: "ERP Warehouse", fieldname: "warehouse", ...options }) },
     // 部门（`transactions.js` 的 `p.department`）：同形状的桩。公司没有部门时列表不出列与筛选，单头不出这一栏。
-    department: { follow: () => ({ changed: async () => {}, settled: async () => {}, state: () => ({}) }), used: () => departments, title: async () => {}, query: () => ({ filters: {} }),
+    department: { follow: (form, kind, { warehouse }) => ({ changed: async () => { followed.push([kind, warehouse()]); }, settled: async () => {}, state: () => ({}) }), used: () => departments, title: async () => {}, query: () => ({ filters: {} }),
       value: values => values?.department || "",
       column: () => (departments ? [{ fieldname: "department_name" }] : []),
       filter: () => (departments ? [{ fieldname: "department", fieldtype: "Link" }] : []) },
@@ -136,7 +136,7 @@ function boot({ direction = 'in', route = [], doc = null, can_write = true, sugg
     utils: { get_random: () => "key", play_sound() {}, get_link_title: () => "" },
   };
   vm.runInNewContext(source, { frappe, __: key => key, $: () => element() });
-  return { calls, dialogs, routes, successes, page,
+  return { calls, dialogs, followed, routes, successes, page,
     get primary() { return primary; },
     get lines() { return editors.at(-1); },
     get dialog_fields() { return dialog_values; },
@@ -307,8 +307,11 @@ async function settle(env) {
   const move_with_dialog = move_with.dialogs.at(-1);
   assert.ok(field_names(move_with_dialog).includes("department"), "调拨单头有部门一栏");
   move_with.values = { posting_date: "2026-09-22", warehouse: "WH-00001", to_warehouse: "WH-00002", department: "DEP-00002" };
+  Object.assign(move_with.dialog_fields, { warehouse: "WH-00001", department: "DEP-00002" });
+  move_with_dialog.fields.find(field => field.fieldname === "warehouse").onchange();
+  assert.deepEqual(JSON.parse(JSON.stringify(move_with.followed)), [["transfer", "WH-00001"]], "调拨换了调出仓：部门按它再取一次建议");
   move_with.lines.add({ product: "PRD-00001", qty: 1 });
   await move_with_dialog.action(move_with.values, move_with_dialog);
   assert.equal(the_call(move_with, "api_create_stock_entry").args.department, "DEP-00002", "调拨选的部门交给服务端");
-  console.log("PASS the department shows on receipts and issues of a company that has departments, never on transfers");
+  console.log("PASS the department shows on receipts and issues of a company that has departments, transfers follow the source warehouse");
 })().catch(error => { console.error(error); process.exitCode = 1; });
