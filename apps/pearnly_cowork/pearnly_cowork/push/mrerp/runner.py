@@ -36,6 +36,7 @@ from pearnly_cowork.connections import service as connections
 from pearnly_core.express_rules.push import common
 # 一次导入的执行（纯网络）在共用层（2026-11-03 搬去，ERP 接 MR.ERP 导入直写同用一份）；本模块对外名 `execute` 照旧。
 from pearnly_core.mrerp.push.execute import execute  # noqa: F401
+from pearnly_cowork.push import recheck
 from pearnly_cowork.push.native import service as ledger
 from pearnly_cowork.push.native.contracts import ReservationContext
 
@@ -76,6 +77,7 @@ def sweep():
         ledger.recover_expired(row.name, context=_context(row),
                                adapter=ledger.trusted_adapter_context(row.connection, OWNER, 0))
         frappe.db.commit()
+    recheck.sweep()  # 电脑领走后没了回执、又没有别的电脑来领单的 Express 票（12-24）
     for connection in frappe.db.sql_list("""SELECT DISTINCT connection FROM `tabCowork Push Record`
             WHERE status='pending' AND COALESCE(result_unknown,0)=0"""):
         dispatch_next(connection)

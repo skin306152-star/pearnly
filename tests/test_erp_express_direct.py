@@ -3604,28 +3604,62 @@ class OperatorStop(PushModule):
         with mock.patch.object(self.push.jobs, "find_by_name", lambda name: {"job": name, **job}), \
                 mock.patch.object(self.push.jobs, "of_source", lambda *a: [{"job": "J1", **job}]), \
                 mock.patch.object(self.push.jobs, "enqueue", side_effect=AssertionError("must not queue a second one"), create=True):
-            self.assertIsNone(self.push.recheck_operator(self.push.PURCHASE, "PI-1"))
+            self.assertEqual(self.push.recheck_operator(self.push.PURCHASE, "PI-1"), "")
             self.assertFalse(self.push.release_operator(self.push.PURCHASE, "PI-1"))
             self.assertEqual(self.push.send(self.push.PURCHASE, "PI-1", operator={"id": "b1"}), {"status": "already_queued"})
 
     def test_continuing_one_whose_result_is_unknown_sends_the_same_job_back_to_its_computer(self):
-        """正在录时点停止、电脑随后断开：那一件转人工、结果不明。点「继续」/ 重录原样再排、钉回原电脑去核，不撤旧件另交一件。"""
+        """正在录时点停止、电脑随后断开：那一件转人工、结果不明。点「继续」/ 重录原样再排、钉回原电脑去核，不撤旧件另交一件；那台核不了的
+        不排，回要问人的那个码（12-24）。"""
         docs = fake.STATE.db.table(self.push.PURCHASE)
         docs["PI-1"] = {"name": "PI-1", "ledger_state": "held", "ledger_job": "J1", "ledger_reason": E.LOST}
         job, sent = {"job": "J1", "status": "manual", "request_key": self.push.OPERATOR_KEY + "b1:PI-1", "reason": self.push.jobs.LOST}, []
-        with mock.patch.object(self.push.jobs, "find_by_name", lambda name: dict(job)), \
+        with mock.patch.object(self.push.jobs, "find_by_name", lambda name: {**job, "outlet": outlet}), \
                 mock.patch.object(self.push.jobs, "retry", lambda name: sent.append(name)), \
-                mock.patch.object(self.push.jobs, "lost_computer_left", lambda name: gone, create=True), \
                 mock.patch.object(self.push.jobs, "cancel", side_effect=AssertionError("must not cancel")):
-            gone = False
+            outlet = "recheck"
             self.assertEqual(self.push.recheck_operator(self.push.PURCHASE, "PI-1"), "")
-            gone = True  # 那台电脑已断开 / 移除：没有电脑能核，不排，照旧结果不明
-            self.assertEqual(self.push.recheck_operator(self.push.PURCHASE, "PI-1"), E.LOST)
+            outlet = "ask"  # 那台电脑关着 / 移除：没有电脑能核，不排，问人
+            self.assertEqual(self.push.recheck_operator(self.push.PURCHASE, "PI-1"), "push.result_unknown")
+            held, job, outlet = job, {**job, "status": "queued"}, "checking"  # 已经等着它核：不用再交
+            self.assertEqual(self.push.recheck_operator(self.push.PURCHASE, "PI-1"), "")
+            job, outlet = held, "recheck"
             for other in ({"reason": "[OPERATOR_SCREEN_LOCKED] x"}, {"request_key": "erp:purchase:PI-1"}, {"status": "leased"}):
                 held, job = job, {**job, **other}
                 self.assertIsNone(self.push.recheck_operator(self.push.PURCHASE, "PI-1"), other)
                 job = held
         self.assertEqual(sent, ["J1"])
+
+    def test_a_persons_answer_reaches_the_document_and_a_late_receipt_is_kept(self):
+        """用户 12-24：原来那台电脑核不了的问人。已入账记已写入；没有入账停下、能从头再写；那台电脑后来才说写成了的不丢。"""
+        jobs, docs = self.push.jobs, fake.STATE.db.table(self.push.PURCHASE)
+        view = {"job": "J1", "source_doctype": self.push.PURCHASE, "source_name": "PI-1", "status": "queued", "reason": jobs.LOST, "docnum": ""}
+        said = []
+
+        def put(**row):
+            docs["PI-1"] = {"name": "PI-1", "status": "submitted", "company": "CO-1", "ledger_state": "queued", "ledger_job": "J1",
+                            "ledger_reason": "", "ledger_docnum": "", **row}
+
+        with mock.patch.object(self.push, "answered", lambda *a: said.append(a)), mock.patch.object(self.push, "enabled", lambda company: True), \
+                mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-1"), \
+                mock.patch.object(self.push, "_follow_up", lambda *a: None), \
+                mock.patch.object(self.push, "_hold_written", lambda doctype, name, row, got: said.append(("held", got["docnum"]))):
+            put()
+            self.push.job_changed({**view, "outlet": "checking"})
+            self.assertEqual(docs["PI-1"]["ledger_state"], "queued")                                   # 等着它核：录入中
+            self.push.job_changed({**view, "outlet": "ask"})
+            self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_reason"]), ("held", jobs.LOST))  # 它核不了：结果不明
+            no = {**view, "status": "cancelled", "reason": jobs.NOT_ENTERED}
+            with mock.patch.object(jobs, "resolve", lambda name, entered, docnum: self.push.job_changed(no) or no):
+                self.assertTrue(self.push.resolve_unknown(self.push.PURCHASE, "PI-1", False))
+            self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_reason"], docs["PI-1"]["ledger_job"]),
+                             ("held", jobs.NOT_ENTERED, None))
+            with mock.patch.object(jobs, "resolve", lambda *a: None):
+                self.assertFalse(self.push.resolve_unknown(self.push.PURCHASE, "PI-1", False))         # 已经了结：不改
+            self.assertEqual(len(said), 1)
+            put(ledger_state="queued", ledger_job="J2")                                                # 又推了一次，那台才说写成了：转人工，不盖新的
+            self.push.job_changed({**view, "status": "success", "reason": "", "docnum": "RR9", "answered": True})
+            self.assertEqual(said[-1], ("held", "RR9"))
 
     def test_what_the_computer_is_writing_or_has_finished_is_left_to_it(self):
         key = self.push.OPERATOR_KEY + "b1:PI-1"
@@ -3710,7 +3744,7 @@ class DirectWithdraw(PushModule):
         self.assertEqual(self.rows["J1"]["cancel_requested"], E.WITHDRAWN)   # 没写成时按这个原因撤掉，单据显示已取消
         self.put("failed", job={"status": "cancelled"}, reason=E.WITHDRAWN)  # 写着时撤成的那种
         self.assertEqual(self.pull(), "withdrawn")
-        self.assertTrue(self.withdraw.can_retry(self.docs["PI-1"], {"status": "cancelled"}))
+        self.assertTrue(self.withdraw.can_retry(self.push.PURCHASE, self.docs["PI-1"], {"status": "cancelled"}))
         for state, job, reason in (("written", {"status": "success"}, ""), ("held", {"status": "manual"}, E.LOST),
                                    ("held", None, "choice_needed:account"), (None, None, "")):
             self.put(state, job=job, reason=reason)

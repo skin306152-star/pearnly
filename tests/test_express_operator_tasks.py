@@ -835,8 +835,8 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(self.submitted, [("CO-1", ["h1"], {"id": name, "total": 1, "start_at": 0, "task": name}, "CCD-1", {"h1": []})])
         self.assertEqual(out["documents"][0]["state"], "queued")
         self.statuses = {"h2": {"state": "not_done", "reason": "push.result_unknown"}}
-        with self.assertRaises(_Throw):
-            self.tasks.answer(name, "h2", [])
+        out = self.tasks.answer(name, "h2", [])  # 点的这会儿原来那台电脑核不了了：不交、不报错，卡按此刻的样子改成问人（12-24）
+        self.assertEqual((out["documents"][1]["state"], out["documents"][1]["reason"], len(self.submitted)), ("not_done", "push.result_unknown", 1))
         self.statuses = {"h2": {"state": "saved", "docnum": "RR2"}}
         self.assertEqual(self.tasks.answer(name, "h2", [])["documents"][1]["docnum"], "RR2")  # 已入账的不再交，回单号
         self.assertEqual(len(self.submitted), 1)

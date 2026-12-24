@@ -1621,8 +1621,8 @@ The chosen Express stock item no longer exists. Choose again	所选的 Express �
 The chosen Express item no longer exists. Choose again	所选的 Express 物料已不存在，请重新选择	สินค้าที่เลือกไม่มีใน Express แล้ว กรุณาเลือกใหม่	選んだ Express の品目はもうありません。選び直してください	intake.error.SERVICE_ITEM_NOT_FOUND
 Checked in the ERP	已在 ERP 核对	ตรวจใน ERP แล้ว	ERP で確認済み	cowork.unknown.check
 Result in the ERP	ERP 里的结果	ผลใน ERP	ERP での結果	cowork.unknown.outcome
-It was entered	已入账	ลงบัญชีแล้ว	計上されている	cowork.unknown.entered
-It was not entered	未入账	ยังไม่ลงบัญชี	計上されていない（再送信可）	cowork.unknown.not_entered
+Posted	已入账	บันทึกบัญชีแล้ว	記帳済み	cowork.unknown.entered
+Not posted	没有入账	ยังไม่บันทึกบัญชี	記帳されていません	cowork.unknown.not_entered
 ERP document number	ERP 单号	เลขที่เอกสารใน ERP	ERP の伝票番号	cowork.unknown.docnum
 Checked in the ERP: not entered. It can be sent again	已在 ERP 核对：未入账，可重新推送	ตรวจสอบใน ERP แล้ว: ยังไม่ลงบัญชี สามารถส่งใหม่ได้	ERP で確認済み：未計上。再送信できます	intake.error.confirmed_not_entered
 Recognition was interrupted (not charged). Upload this file again	识别已中断（未扣费），请重新上传此文件	การอ่านถูกขัดจังหวะ (ไม่มีการเรียกเก็บเงิน) กรุณาอัปโหลดไฟล์นี้อีกครั้ง	読み取りが中断されました（課金なし）。このファイルをもう一度アップロードしてください	cowork.intake.interrupted

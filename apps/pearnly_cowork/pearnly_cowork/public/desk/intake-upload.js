@@ -705,8 +705,14 @@
 				// 结果不明（服务端按推送记录判的 `push_unknown`，同录入列表；旧码照旧认）：黄条、先写「结果不明」，给「核对」（11-25）
 				const unknown = Boolean(record.push_unknown) || RESULT_UNKNOWN.test(String(record.last_push_reason));
 				const row = $(`<div class='form-message ${POLICY_SKIPPED.test(reason) ? "blue" : unknown ? "yellow" : "red"}'>`).appendTo(wrapper);
-				$("<span>").text([unknown ? __("Result unknown") : "", p.intake_push_reason(reason)].filter(Boolean).join(" · ")).appendTo(row);
-				if (unknown && record.last_push_record) {
+				// 原来那台电脑自己能核的只写「结果不明」：不叫人先去 Express 看；人点过停止的给「重试」。核不了的才问人（用户 12-24，同 ERP）
+				const checks_itself = unknown && ["recheck", "checking"].includes(record.push_outlet);
+				$("<span>").text([unknown ? __("Result unknown") : "", checks_itself ? "" : p.intake_push_reason(reason)].filter(Boolean).join(" · ")).appendTo(row);
+				if (unknown && record.push_outlet === "recheck") {
+					$("<button type='button' class='btn btn-xs btn-default ml-2'>").text(__("Retry"))
+						.on("click", () => void recheck_unknown(record)).appendTo(row);
+				}
+				if (unknown && !checks_itself && record.last_push_record) {
 					$("<button type='button' class='btn btn-xs btn-default ml-2'>").text(__("cowork.unknown.check"))
 						.on("click", () => void resolve_unknown(record)).appendTo(row);
 				}
@@ -1104,6 +1110,15 @@
 				fill(current);
 				sync_save();
 			}
+		};
+
+		/** 结果不明、原来那台电脑能核的：交回它去核；它刚关了、移除了的，刷新后这里改成问人。 */
+		const recheck_unknown = async record => {
+			const found = await p.call("pearnly_cowork.push.recheck.retry", {history: record.name}, "POST");
+			if (found?.outlet !== "ask") p.success(__("Entering"), "submit");
+			current = await detail(record.name);
+			fill(current);
+			sync_save();
 		};
 
 		const resolve_unknown = record => new Promise(resolve => {

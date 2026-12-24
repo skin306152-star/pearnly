@@ -24,7 +24,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.cc_desktop import books, contracts, devices, documents, products, writer_rule
-from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts, report_rules, route_contracts
+from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts, report_rules, route_contracts, unknown_rules
 from pearnly_core.express_operator import contracts as operator_contracts
 from pearnly_core.express_rules.push import common, new_item_negallow, wire_location
 
@@ -40,6 +40,9 @@ FIELDS = ("name", "request_key", "source_doctype", "source_name", "label", "acto
 LOST = "cc_desktop.result_unknown"
 VOIDED = "voided"  # 产品说这件不要了（来源单据已作废，`products.still_wanted`），领单前撤掉；同产品作废时撤的原因
 OUTDATED = "payload_version_outdated"
+NOT_ENTERED = "express.confirmed_not_entered"  # 结果不明、人核对后说没有入账（:func:`resolve`）：这件了结，不再派给任何电脑
+ANSWERED = "answered"  # ``stage``：结论是人核对后记下的（:func:`resolve`）
+ASKING = "asking"      # ``stage``：还排着等原电脑核、那台此刻核不了，已经告诉产品改成问人（:func:`sweep`）
 
 
 def _now():
@@ -74,6 +77,49 @@ def unknown(row) -> bool:
     return maybe_written(row) or (row.get("status") == "manual" and row.get("reason") == LOST)
 
 
+def outlet(row, peers=None) -> str:
+    """结果不明的这件此刻怎么办（共用 `wire.unknown_rules`，用户 12-24）；不是结果不明的回空串。"""
+    if not unknown(row):
+        return ""
+    device = row.get("route_device") or ""
+    peer = (devices.peers() if peers is None else peers).get(device) if device else None
+    return unknown_rules.outlet(able=bool(peer and peer.online) and row.get("book_key") in books.writable(device),
+                                lost=row.get("attempt"), stopped=bool(row.get("cancel_requested")), returned=row.get("status") == "queued")
+
+
+def resolve(name, entered, docnum="") -> dict | None:
+    """结果不明的这件，人在账本里核对后记下：``entered`` 真 = 已入账（可带单号）记成功；假 = 没有入账，这件了结、不再派。回这件；锁里看到
+    已经不是结果不明的（原电脑刚领走去核、刚有了结论）回 ``None``，不改。
+
+    人答完之后原来那台电脑才说「写成了」的不丢（:func:`acknowledge`）：说过已入账的补上单号；说过没有入账的照实记成功，产品按「单据已不在
+    等这件」处理。"""
+    doc = frappe.get_doc(JOB, name, for_update=True)
+    if not unknown(doc.as_dict()):
+        return None
+    values = {"lease_device": None, "lease_expires_at": None, "writing_key": None, "cancel_requested": "", "stage": ANSWERED}
+    if entered:
+        values.update(status="success", reason="", docnum=str(docnum or "").strip()[:40], written_by_device=doc.route_device,
+                      written_at=_now())
+    else:
+        values.update(status="cancelled", reason=NOT_ENTERED)
+    doc.update(values)
+    documents.persist(doc)
+    products.job_changed(view(doc.as_dict()))
+    return view(doc.as_dict())
+
+
+def release(name) -> dict | None:
+    """结果不明的这件，人核对后说没做成、要接着做的（库存单的原生作废：同一件重来，电脑先看原单作废了没有，不会作废两次）：不再钉在原来
+    那台，从头排。已经不是结果不明的回 ``None``。"""
+    doc = frappe.get_doc(JOB, name, for_update=True)
+    if not unknown(doc.as_dict()):
+        return None
+    doc.update({"status": "queued", "attempt": 0, "reason": "", "stage": "", "route_device": None, "cancel_requested": ""})
+    documents.persist(doc)
+    products.job_changed(view(doc.as_dict()))
+    return view(doc.as_dict())
+
+
 def drop(name, reason="cancelled") -> dict:
     """产品不要这件了（单据作废、断开 Express）：还没写的撤掉（同 :func:`cancel`）；结果不明的（:func:`unknown`）不撤——撤了，Express 里
     那张就没人知道了。停在转人工、结果不明，仍钉在原来那台，不再派；迟到的回执说写成了照记，说没写进去才撤掉（同 :func:`park_lost`）。"""
@@ -84,13 +130,6 @@ def drop(name, reason="cancelled") -> dict:
     documents.persist(doc)
     products.job_changed(view(doc.as_dict()))
     return view(doc.as_dict())
-
-
-def lost_computer_left(name) -> bool:
-    """结果不明的这件钉着的那台电脑已经断开 / 移除（没有令牌）：排回去也没有电脑能领、能核。"""
-    pinned = frappe.db.get_value(JOB, name, "route_device")
-    device = frappe.db.get_value(documents.DEVICE, pinned, ["token_digest", "retired_at"], as_dict=True) if pinned else None
-    return not device or bool(device.retired_at) or not device.token_digest
 
 
 def view(row) -> dict:
@@ -116,6 +155,7 @@ def view(row) -> dict:
             "reason": row.get("reason") or "", "verify_state": row.get("verify_state") or "", "verify": verify,
             "attempt": int(row.get("attempt") or 0),
             "maybe_written": maybe_written(row),
+            "outlet": outlet(row),  # 结果不明的此刻怎么办（自己在核 / 能重试 / 问人）；别的空串，不多查
             # 正在写时要撤（:func:`request_cancel`）：这一轮写完没写进去就撤掉，写成了照实记成功
             "cancel_requested": row.get("cancel_requested") or "", "device": row.get("written_by_device") or row.get("lease_device")
             or row.get("route_device") or "", "written_at": row.get("written_at"),
@@ -387,7 +427,7 @@ def _pin_lost(doc):
     :func:`acknowledge`，同一套）。"""
     attempt = int(doc.attempt or 0) + 1
     values = {"lease_device": None, "lease_expires_at": None, "writing_key": None, "attempt": attempt,
-              "route_device": doc.lease_device, "reason": LOST}
+              "route_device": doc.lease_device, "reason": LOST, "stage": ""}
     # 写着时要撤的（:func:`request_cancel`）不再派：结果不明转人工（可能已写进去，不能当撤了，也不再写一次）
     values["status"] = "manual" if attempt >= ack_rules.MAX_ATTEMPTS or doc.cancel_requested else "queued"
     doc.update(values)
@@ -413,14 +453,14 @@ def _recover(moment, device):
         _pin_lost(doc)
 
 
-def orphaned(row) -> bool:
+def orphaned(row, peers=None) -> bool:
     """领走的这件租约已过，领它的电脑又不在线、或这会儿写不了这份账套（:func:`_redeliver` 因此不重发给它，:func:`_recover` 又因它在线
     给续着）：没有人在写了，写没写进去不知道。:func:`_recover` 还要等别的电脑来领单才收回，只有一台电脑时没人触发。产品按这个判
     （D-86：不然「正在写」一直等不完）。"""
     if row.get("status") != "leased" or not row.get("lease_expires_at") or row.get("lease_expires_at") > _now():
         return False
     device = row.get("lease_device")
-    return not (devices.peers().get(device) or route_contracts.Peer()).online or row.get("book_key") not in books.writable(device)
+    return not ((devices.peers() if peers is None else peers).get(device) or route_contracts.Peer()).online or row.get("book_key") not in books.writable(device)
 
 
 def recover_orphan(name) -> None:
@@ -428,6 +468,40 @@ def recover_orphan(name) -> None:
     doc = frappe.get_doc(JOB, name, for_update=True)
     if orphaned(doc.as_dict()):
         _pin_lost(doc)
+
+
+def sweep() -> int:
+    """（每分钟，挂在产品已有的那一轮里）没有别的电脑来领单时也往下走：领走后没人在写了的（:func:`orphaned`）收回成结果不明；还排着等
+    原电脑核、那台此刻核不了的，告诉产品改成问人（一次）。没有这两种件时只有一条按状态索引的查询。逐件提交，撞锁的下一分钟再看。"""
+    from pearnly_core.transaction import conflicts
+
+    rows = frappe.db.sql(f"""SELECT {', '.join(FIELDS)} FROM `tab{JOB}` WHERE status IN ('leased', 'queued')
+        AND ((status = 'leased' AND lease_expires_at <= %s) OR (status = 'queued' AND reason = %s AND IFNULL(stage, '') <> %s))
+        ORDER BY creation, name""", (_now(), LOST, ASKING), as_dict=True)  # bounded: 开着的写账件
+    if not rows:
+        return 0
+    peers, count = devices.peers(), 0
+    for row in rows:
+        lost = row.status == "leased"
+        if not (orphaned(row, peers) if lost else outlet(row, peers) == unknown_rules.ASK):
+            continue
+        try:
+            if lost:
+                recover_orphan(row.name)
+            else:
+                doc = frappe.get_doc(JOB, row.name, for_update=True)  # loop-query: 只有核不了的那几件，逐件加锁改
+                if maybe_written(doc.as_dict()) and outlet(doc.as_dict(), peers) == unknown_rules.ASK:
+                    doc.stage = ASKING
+                    documents.persist(doc)
+                    products.job_changed(view(doc.as_dict()))
+            frappe.db.commit()
+            count += 1
+        except Exception as error:
+            if not (conflicts.is_busy(error) or conflicts.is_conflict(error)):
+                raise
+            frappe.db.rollback()
+            frappe.clear_messages()
+    return count
 
 
 def _redeliver(context, moment):
@@ -594,7 +668,7 @@ def _claim(context, request, moment):
             # 替写的记下是谁（只作记录与排查，单上的提交人 actor 不变）；本人的电脑写的清空
             doc.update({"status": "leased", "lease_device": context.device, "last_device": context.device,
                         "lease_expires_at": moment + timedelta(seconds=ack_rules.LEASE_SECONDS),
-                        "writing_key": doc.book_key, "fence": int(doc.fence or 0) + 1,
+                        "writing_key": doc.book_key, "fence": int(doc.fence or 0) + 1, "stage": "",
                         "writer": helper if decision.route == route_contracts.STAND_IN else None})
             documents.persist(doc)
         except frappe.UniqueValidationError:
@@ -758,12 +832,18 @@ def acknowledge(context, body) -> dict:
         raise frappe.AuthenticationError
     doc = frappe.get_doc(JOB, found[0][0])
     success = request["result"] == "success"
-    if doc.status == "success":
+    answered = doc.stage == ANSWERED and (doc.written_by_device or doc.route_device) == context.device  # 人核对后记下的，原来那台才回报
+    if answered and not success:
+        # 它说没写进去：人说的为准（已入账的不改；没有入账的一致）。回给电脑照它这一轮的结论收尾
+        transition = ack_rules.acknowledgement(branch="legacy", attempt=int(doc.attempt or 0), success=False,
+                                               outcome=request["outcome"], error=request["error"])
+        return _reply(doc, transition.stage, wire=transition.status)
+    if doc.status == "success" and not answered:
         # 同一件已经记成功（回执重发）：照原样回，不再改
         if doc.written_by_device != context.device:
             raise frappe.AuthenticationError
         return _reply(doc, "success", replayed=True)
-    mine = (doc.status == "leased" and doc.lease_device == context.device) or (
+    mine = answered or (doc.status == "leased" and doc.lease_device == context.device) or (
         doc.status in ("queued", "manual") and doc.reason == LOST and doc.route_device == context.device) or (
         doc.last_device == context.device and _late_partial(doc, request, success))
     if not mine:
@@ -805,5 +885,6 @@ def acknowledge(context, body) -> dict:
         values.update(status="cancelled", reason=doc.cancel_requested, route_device=None, lease_expires_at=None)
     doc.update(values)
     documents.persist(doc)
-    products.job_changed(view(doc.as_dict()))
+    # ``answered``：之前的结论是人核对后记下的（:func:`resolve`），这次是原来那台电脑的真回执，产品照它更正单号
+    products.job_changed({**view(doc.as_dict()), **({"answered": True} if answered else {})})
     return _reply(doc, transition.stage, wire=wire)

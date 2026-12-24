@@ -366,6 +366,7 @@ sys.modules["pearnly_core.exports.service"] = exports_service
 
 express_push = types.ModuleType("pearnly_erp_portal.express.push")
 express_push.linked = lambda company: company in ("CO-1", "CO-2")
+express_push.answered = lambda *a, **k: None  # 核对记录（单据评论），另在 test_erp_express_direct
 express_push.office_actor = lambda owner, company, book_key: "office@x"
 sys.modules["pearnly_erp_portal.express.push"] = express_push
 
@@ -735,14 +736,26 @@ FAKE_STATE = types.SimpleNamespace(make_key=lambda key: key, lock=lambda key, **
 class FakeJobs:
     JOB = "Pearnly CC Job"
 
+    outlet = "recheck"  # 结果不明时原来那台电脑能不能核（`jobs.outlet`）
+
     def __init__(self):
         self.rows = {}
+
+    def resolve(self, name, entered, docnum=""):  # 同真的 `cc_desktop.jobs.resolve`
+        if self.rows[name].get("reason") != C.EXPRESS_UNKNOWN or self.rows[name]["status"] not in ("queued", "manual"):
+            return None
+        self.rows[name].update(status="success" if entered else "cancelled", docnum=docnum,
+                               reason="" if entered else "express.confirmed_not_entered")
+        desktop.job_changed(self.view(name))
+        return self.view(name)
 
     def view(self, name):
         row = self.rows[name]
         return {"job": name, "source_doctype": row["source_doctype"], "source_name": row["source_name"],
                 "status": row["status"], "docnum": row.get("docnum", ""), "reason": row.get("reason", ""),
                 "book_key": row["book_key"],  # `maybe_written` 同真的 `cc_desktop.jobs.maybe_written`
+                "outlet": self.outlet if row["status"] in ("queued", "manual") and row.get("reason") == C.EXPRESS_UNKNOWN else "",
+                **({"answered": True} if row.get("answered") else {}),
                 "maybe_written": row["status"] == "queued" and (row.get("reason") == C.EXPRESS_UNKNOWN or bool(row.get("pinned")))}
 
     def enqueue(self, *, source_doctype, source_name, request_key, actor, book_key, payload, payload_version=1, label=""):
@@ -1291,6 +1304,36 @@ class ResultUnknown(Base):
             service.withdraw(name)
         self.assertEqual(caught.exception.code, C.NOT_WITHDRAWABLE)
         self.assertEqual(self.jobs.rows["J-" + name]["status"], "manual")  # 撤回没动写账件
+
+    def test_when_that_computer_cannot_check_a_person_is_asked_and_the_answer_is_recorded(self):
+        """用户 12-24：原来那台电脑核不了（关着、移除…）的问人「没有入账 / 已入账」，不给「重试」；别的电脑不代核。"""
+        for entered, status, docnum in ((True, C.WRITTEN, "RE1"), (False, C.FAILED, "")):
+            with self.subTest(entered=entered):
+                self.setUp()
+                self.jobs.outlet = "ask"
+                name = self.lost()
+                view = service.status(name)
+                self.assertEqual((view["retryable"], view["checkable"], view["result_unknown"]), (False, True, True))
+                self.assertEqual(service.retry(name)["status"], C.FAILED)  # 页面开着时关了机：不排，照此刻的样子问人
+                self.assertEqual(self.jobs.rows["J-" + name]["status"], "manual")
+                view = service.check_unknown(name, entered, "RE1" if entered else None)
+                self.assertEqual((view["status"], view["docnum"], view["checkable"]), (status, docnum, False))
+                if not entered:
+                    self.assertEqual(view["reason"], "express.confirmed_not_entered")
+                    self.assertEqual(service.withdraw(name)["status"], C.WITHDRAWN)     # 核对过没有入账：能撤回重录
+                    self.jobs.report("J-" + name, "success", docnum="RE9")              # 那台电脑后来才报写成了：单号照实留下
+                    row = frappe.db.get_value("ERP Collection", name, ["status", "docnum", "reason"], as_dict=True)
+                    self.assertEqual((row.status, row.docnum, row.reason), (C.WITHDRAWN, "RE9", "express.voided_after_write"))
+
+    def test_waiting_for_a_computer_that_went_away_is_not_shown_as_entering(self):
+        self.jobs.outlet = "ask"
+        made = self.draft("100")
+        service.release(made["name"], 1, "line:evt-1")
+        self.jobs.report("J-" + made["name"], "queued", reason=C.EXPRESS_UNKNOWN)
+        self.assertEqual((service.status(made["name"])["status"], service.status(made["name"])["checkable"]), (C.FAILED, True))
+        self.jobs.outlet = "checking"  # 它回来了、正等着去核
+        self.jobs.report("J-" + made["name"], "queued", reason=C.EXPRESS_UNKNOWN)
+        self.assertEqual(service.status(made["name"])["status"], C.QUEUED)
 
     def test_retry_requeues_the_same_job_on_the_same_computer(self):
         name = self.lost()

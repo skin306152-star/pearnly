@@ -1120,7 +1120,15 @@ def _push_one(name, connection=None, account_set_key=None, posting_kind=None, ro
     准备（读票到提交为止，:func:`_submit_one`）与确认发送各是自己提交的一笔事务。与 CC 桌面版领单写账撞上写者锁（1020 / 1213，
     10-20 lab）时经 `push.application.conflicts.retried` 整笔回滚、退避后重来：准备从读票重来，票没变所以请求号照旧，推送记录按
     请求号唯一；确认只重来确认（已提交的准备不再准备一次，否则请求号随 ``last_push_record`` 变了会多出一份准备）。用尽时原因记在
-    票上，回 ``failed``。"""
+    票上，回 ``failed``。
+
+    上次结果不明、原来那台电脑能核的：不另推，交回它去核那一件（`push.recheck.again`，用户 12-24）。"""
+    from pearnly_cowork.push import recheck
+
+    rechecking = recheck.again(name)
+    if rechecking:
+        frappe.db.commit()
+        return {"document": name, "status": "sent", "adapter": "express", "record": rechecking, "cc_desktop_online": True}
     try:
         staged = conflicts.retried(_submit_one, name, connection, account_set_key, posting_kind, route_device, operator)
     except conflicts.Exhausted as error:
@@ -2798,6 +2806,11 @@ def resolve_push_result(tool_input) -> str:
         return _json({"document": name, "status": "not_found"})
     if not doc.last_push_record:
         return _json(direct_push.not_saved(name, direct_push.NO_PUSH_TO_CONFIRM))
+    from pearnly_cowork.push import recheck
+
+    if recheck.again(name):  # 原来那台电脑能核的先让它核，核不了才照用户说的记（用户 12-24，同 ERP）
+        frappe.db.commit()
+        return _json(direct_push.resolved(name, {"status": direct_push.QUEUED}))
     try:
         result = application_api.resolve_unknown(doc.last_push_record, 1 if tool_input.get("entered") else 0,
                                                  str(tool_input.get("docnum") or "") or None)
@@ -5487,7 +5500,10 @@ TOOLS = [
          "required": ["documents"]},
      "handler": "pearnly_cowork.assistant.tools.push_documents"},
     {"name": "cowork_resolve_push_result", "label": "Confirmed a push result",
-     "description": direct_push.resolve_description("Express or MR.ERP"),
+     "description": direct_push.resolve_description(
+         "Express or MR.ERP", "so it can be pushed again. When the computer that was writing it into Express is online, "
+                              "that computer checks first (the result says queued); what the user said is recorded only when "
+                              "it cannot check."),
      "input_schema": direct_push.RESOLVE_SCHEMA,
      # 记成「没入账」后可以再推（可能重复入账）、记成「已入账」不再推：都改不回来，先出「允许」卡片（A 线 11-15）
      "approval": True,

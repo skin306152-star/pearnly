@@ -287,6 +287,7 @@ Check sheet,ใบตรวจสอบ
 Check the opening stock row,กรุณาตรวจสอบรายการยกมานี้
 Checkbox,ช่องทำเครื่องหมาย
 Checked a collection,ดูผลการรับชำระแล้ว
+Checked in Express,ตรวจใน Express แล้ว
 Checked in MR.ERP,ตรวจใน MR.ERP แล้ว
 Checked in {0}: {1} is voided,ตรวจสอบใน {0} แล้ว: {1} ถูกยกเลิกแล้ว
 Checked pending items,ตรวจสอบรายการรอดำเนินการแล้ว
@@ -1074,7 +1075,9 @@ Not in the account set yet,ยังไม่มีในชุดบัญช�
 Not in the list,ไม่อยู่ในรายการ
 Not in the selected month,ไม่อยู่ในเดือนที่เลือก
 Not permitted,ไม่ได้รับอนุญาต
+Not posted,ยังไม่บันทึกบัญชี
 Not saved: {0},ยังไม่ได้บันทึก: {0}
+Not voided,ยังไม่ยกเลิก
 Not written to Express (disconnected),ไม่ได้บันทึก Express (ยกเลิกเชื่อมต่อ)
 Not written to Express: {0},ไม่ได้บันทึกลง Express: {0}
 Note,หมายเหตุ
@@ -1404,6 +1407,7 @@ Requested By,ผู้ขอ
 Reset,รีเซ็ต
 Reset Password,ตั้งรหัสผ่านใหม่
 Restore,กู้คืน
+Result in Express,ผลใน Express
 Result in MR.ERP,ผลใน MR.ERP
 Retry,ลองใหม่
 Return,คืนสินค้า
@@ -2767,6 +2771,9 @@ express.state.handled,จัดการด้วยมือใน Express แ�
 express.state.refundPending,รอบันทึกการคืน
 express.state.written,บันทึกแล้ว
 express.summary.extra,ใบเพิ่มเติม
+express.unknown.check,ตรวจใน Express แล้ว
+express.unknown.not_voided,ยังไม่ยกเลิก
+express.unknown.outcome,ผลใน Express
 express.void,ยกเลิกใน Express
 express.written.checked,ตรวจสอบแล้ว ดำเนินการต่อ
 express.written.confirmedChecked,ยืนยันว่าตรวจสอบใน {0} แล้ว
@@ -3108,8 +3115,8 @@ mrerp.reason.purchaseCash,รายการซื้อใน MR.ERP บัน�
 mrerp.reason.resultUnknown,ยังไม่ยืนยันผล กรุณาตรวจสอบใน MR.ERP ก่อนตัดสินใจส่งใหม่
 mrerp.reason.voidedAfterWrite,บันทึกเข้า MR.ERP หลังยกเลิก
 mrerp.unknown.check,ตรวจใน MR.ERP แล้ว
-mrerp.unknown.entered,ลงบัญชีแล้ว
-mrerp.unknown.not_entered,ยังไม่ลงบัญชี
+mrerp.unknown.entered,บันทึกบัญชีแล้ว
+mrerp.unknown.not_entered,ยังไม่บันทึกบัญชี
 mrerp.unknown.outcome,ผลใน MR.ERP
 nav.departments,แผนก
 nav.posReceipts,บันทึกการรับเงิน

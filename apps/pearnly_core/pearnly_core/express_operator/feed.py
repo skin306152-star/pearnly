@@ -269,6 +269,15 @@ def _round(out, p: str, base: dict, asked: list, anchor, handed_back=(), stopped
     return ids
 
 
+def _ask_reason(raw) -> str:
+    """待答卡上这张的原因。结果不明而原来那台电脑能核的（给【重试】）只写「结果不明」：不叫人先去 Express 核对，电脑自己会核（用户 12-24）。"""
+    if not raw:
+        return ""
+    if raw in tasks.UNKNOWN_REASONS and raw != tasks.RESULT_UNKNOWN:
+        return _("operator.report.reason.result_unknown")
+    return products.reason_text(raw)
+
+
 def _moved_on(when, requeued, left):
     """已停止的那批停下（``when``）之后，别的单又交回、或核对出结论的最晚时刻；没有回 ``None``。"""
     return max([*(item["queued"] for item in _handed_since(requeued, when)), *(item["done"] for item in left if item["done"] > when)],
@@ -393,7 +402,7 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
         value = {"state": item["state"], "docnum": str(_get(row, "docnum") or ""),
                  "voided_docnum": str(_get(row, "voided_docnum") or ""), "reason": code, "detail": detail,
                  "level": contracts.level(code) if code else "",
-                 # 这一行只管显示：ERP 的写账通道码也是结果不明，不标「失败」。待答卡仍按 ``unknown``：ERP 的那种能【重试】
+                 # 这一行只管显示：两个结果不明的码都不标「失败」。待答卡按 ``unknown``：只有问人的那个码出题，另一个能【重试】
                  "result_unknown": item["state"] == "not_done" and result_unknown(row), **view}
         out.result(f"{use}_r{item['state']}_{_ms(item['done'])}", use, value, item["done"],
                    is_error=item["state"] == "not_done" and not result_unknown(row), bump=0)  # 结果不明不算失败：步骤标题按它数「n 个失败」（D-34）
@@ -405,7 +414,7 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
             stopped.append(item)
             continue
         asked.append(dict(item, view={**view, "reason": code, **_said(item), "level": contracts.level(code),
-                                      "reason_text": products.reason_text(item["raw"]) if item["raw"] else "",
+                                      "reason_text": _ask_reason(item["raw"]),
                                       "result_unknown": unknown}))
 
     # E11 写入中要人处理的单：同一轮并成一张卡（用户 12-16：问题一起冒出来、同一个框问几遍；12-17 定「同一轮并卡、答完自动接着录」）

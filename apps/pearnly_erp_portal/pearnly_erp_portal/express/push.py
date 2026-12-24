@@ -20,7 +20,7 @@ from frappe import _
 from frappe.utils import now_datetime
 
 from pearnly_core.cc_desktop import books, devices, jobs
-from pearnly_core.cc_desktop.wire import ack_rules, link_contracts
+from pearnly_core.cc_desktop.wire import ack_rules, link_contracts, unknown_rules
 from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import choices as choice_rules, line_basis, pack_lines
@@ -588,16 +588,38 @@ def operator_owned(doctype, name) -> bool:
 def recheck_operator(doctype, name) -> str | None:
     """代录再录一次前：上一件是代录交的、停在结果不明（电脑领走后没了回执，Express 里可能已有）——不撤旧件另交一件（会录出第二张），
     原样再排、钉回原来那台电脑，由它核过再说（同单据页「再写一次」遇到结果不明，`api.retry`）。
-    回空串 = 排回去了；那台电脑已断开 / 移除、没有电脑能核的不排，回结果不明这个原因，由人先在 Express 核对；不是这种情形回 ``None``。"""
+    回空串 = 排回去了；那台此刻核不了的（关着、移除、够不到账套、丢满次数，`jobs.outlet`）不排，回 :data:`UNKNOWN_ASK`，问人；
+    不是这种情形回 ``None``。"""
     current = frappe.db.get_value(doctype, name, "ledger_job")
     job = jobs.find_by_name(current) if current else None
-    if not job or job.get("status") != "manual" or job.get("reason") != jobs.LOST \
-            or not str(job.get("request_key") or "").startswith(OPERATOR_KEY):
+    if not job or not jobs.unknown(job) or not str(job.get("request_key") or "").startswith(OPERATOR_KEY):
         return None
-    if jobs.lost_computer_left(job["job"]):
-        return jobs.LOST
-    jobs.retry(job["job"])
-    return ""
+    if job.get("outlet") == unknown_rules.ASK:
+        return UNKNOWN_ASK
+    if job["status"] == "manual":
+        jobs.retry(job["job"])
+    return ""  # 本来就等着它核的（:data:`unknown_rules.CHECKING`）不用再交
+
+
+# 结果不明、要问人「没有入账 / 已入账」的（共用层与页面按这个码出题，同 Cowork）；``jobs.LOST`` 是能【重试】的
+UNKNOWN_ASK = "push.result_unknown"
+
+
+def resolve_unknown(doctype, name, entered, docnum="") -> bool:
+    """Express 结果不明的单，人核对后记下（单据弹窗、CC 卡与对话同一条）：转给写账件（`jobs.resolve`，单据由 :func:`job_changed` 跟着改），
+    谁何时判了什么记在单据评论里（同 `mrerp.push.resolve_unknown`）。已经不是结果不明的回假、不改。权限由调用方核；调用方提交。"""
+    before = frappe.db.get_value(doctype, name, ["ledger_job", "ledger_reason"], as_dict=True) or {}
+    if not before.get("ledger_job") or jobs.resolve(before["ledger_job"], entered, docnum) is None:
+        return False
+    answered(doctype, name, entered, docnum, before.get("ledger_reason"))
+    return True
+
+
+def answered(doctype, name, entered, docnum="", before="") -> None:
+    """核对记录：内部记录，不经翻译。"""
+    frappe.get_doc({"doctype": "Comment", "comment_type": "Info", "reference_doctype": doctype, "reference_name": name,
+                    "content": f"Express check by {frappe.session.user}: " + (f"entered {docnum or ''}".strip() if entered else "not entered")
+                               + f" (was {before or jobs.LOST})"}).insert(ignore_permissions=True)
 
 
 def release_operator(doctype, name) -> bool:
@@ -1053,8 +1075,12 @@ def _state(view):
     status = view.get("status")
     if status == "success":
         return contracts.MISMATCH if view.get("verify_state") == "mismatch" else contracts.WRITTEN
+    if status == "queued" and view.get("outlet") == unknown_rules.ASK:
+        return contracts.HELD  # 还等着原电脑核、它此刻核不了：不再说「录入中」，停在结果不明、问人（12-24）；它回来领走就变回去
     if status in ("queued", "leased"):
         return contracts.QUEUED
+    if status == "cancelled" and view.get("reason") == jobs.NOT_ENTERED:
+        return contracts.HELD  # 人核对过、没有入账（`jobs.resolve`）：停下，点【重试】从头再写
     if status == "cancelled" or str(view.get("reason") or "") in contracts.AUTO_RETRY_REASONS:
         # 转人工的件没人会自己再交：原因与「每分钟再试」的同码时（代录钉的电脑断开了，`jobs.release_pins` 的没有能写的电脑）记失败，
         # 不记停下——停下 + 这些原因算「录入中」（`contracts.ledger_word`），人会一直等
@@ -1103,7 +1129,9 @@ def _awaited(row, view) -> bool:
         return True
     if row.ledger_state == contracts.HELD:
         return row.ledger_reason != contracts.MOVED_DURING_WRITE
-    return row.ledger_state in (contracts.WRITTEN, contracts.MISMATCH) and (row.ledger_docnum or "") == (view.get("docnum") or "")
+    # 同一件只写一次：人核对后记了已入账（单号没填、填错），原电脑后来报上真单号，照它的
+    return row.ledger_state in (contracts.WRITTEN, contracts.MISMATCH) and (
+        (row.ledger_docnum or "") == (view.get("docnum") or "") or bool(view.get("answered")))
 
 
 def _hold_written(doctype, name, row, view):
@@ -1172,6 +1200,8 @@ def job_changed(view):
     values = {"ledger_state": state, "ledger_job": view.get("job"), "ledger_docnum": view.get("docnum") or "",
               "ledger_reason": "" if state in (contracts.WRITTEN, contracts.QUEUED)
               else str(view.get("reason") or "")[:ack_rules.OPERATOR_REASON_MAX]}
+    if view.get("status") == "cancelled" and state == contracts.HELD:
+        values["ledger_job"] = None  # 没有入账、那件了结了：再写另交一件；那件万一迟到写成，按单据此刻的样子收（:func:`_awaited` / :func:`_hold_written`）
     _set(doctype, name, values)
     if state != contracts.QUEUED:
         _follow_up(doctype, name, state, values)
@@ -1536,6 +1566,7 @@ def poll():
     from pearnly_core.express_operator import tasks as hands_on_tasks
     from pearnly_erp_portal.express import operator
 
+    jobs.sweep()  # 只有一台电脑、领走后关机的：没有别的电脑来领单，靠这里收回、改成问人（12-24）
     setattr(frappe.local, TASK_CACHE, {})  # 这一轮里一个代录任务只查一次（`task_open`）；frappe.local 随这次后台任务结束
     # 交给代录、在任务里等电脑的单不按直写重试（归代录；原来会被这一轮当成直写写进去），由任务自己再交（11-10）
     hands_on = operator.waiting_targets()

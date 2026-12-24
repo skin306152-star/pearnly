@@ -1229,6 +1229,7 @@ Not found,找不到
 Not included,未计入
 Not invoices {0},不是发票 {0}
 Not permitted,没有权限
+Not posted,没有入账
 Not pushed,未推送
 Not set,未填
 Not specified in books,账面未指定
@@ -1356,6 +1357,7 @@ Position differences,仓位差异
 "Possible combined match, please confirm: ledger {0} {1} of {2} equals the total of {3} bank lines ({4} to {5})",疑似合计匹配，请确认：总账 {0} {1} 的 {2} 等于银行 {3} 笔（{4} 至 {5}）的合计
 Post as expense,记费用
 Post to stock,走库存
+Posted,已入账
 Posting,入账方式
 Posting Kind,过账类型
 Preparation Evidence,准备资料证据
@@ -3256,7 +3258,7 @@ cowork.team.status,状态
 cowork.unknown.check,已在 ERP 核对
 cowork.unknown.docnum,ERP 单号
 cowork.unknown.entered,已入账
-cowork.unknown.not_entered,未入账
+cowork.unknown.not_entered,没有入账
 cowork.unknown.outcome,ERP 里的结果
 cowork.work.activity.archive,{who} 归档了此卡片
 cowork.work.activity.assign,{who} 将 {0} 添加到此卡片

@@ -1,0 +1,122 @@
+"""Cowork 推送结果不明的票此刻怎么办（`push.recheck`，用户 12-24 与 ERP 一份判据）：原来那台电脑能核的由它核，核不了的问人。
+
+    python3 tests/test_cowork_push_recheck.py
+"""
+import importlib.util
+import json
+import pathlib
+import sys
+import types
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "apps/pearnly_core")]
+APP = ROOT / "apps/pearnly_cowork/pearnly_cowork"
+from pearnly_core.express_rules.targets.identity import normalize_express_account_key  # noqa: E402
+
+KEY = normalize_express_account_key("//srv/acc/69exp/test")
+
+
+class Row(dict):
+    __getattr__ = dict.get
+    __setattr__ = dict.__setitem__
+
+
+STATE = types.SimpleNamespace(rows={}, lost=0, peers={}, reach={KEY}, queries=[], expired=[], recovered=[], commits=0)
+
+
+def _module(name, **values):
+    module = types.ModuleType(name)
+    module.__dict__.update(values)
+    sys.modules[name] = module
+    parent, _, child = name.rpartition(".")
+    if parent in sys.modules:
+        setattr(sys.modules[parent], child, module)
+    return module
+
+
+frappe = types.ModuleType("frappe")
+frappe.whitelist = lambda **k: (lambda fn: fn)
+frappe.clear_messages = lambda: None
+frappe.get_doc = lambda doctype, name: Row(STATE.rows[name])
+frappe.db = types.SimpleNamespace(
+    get_value=lambda doctype, name, fields, as_dict=False: Row(STATE.rows[name]) if as_dict else "R1" if name == "H1" else None,
+    sql_list=lambda query, values: STATE.queries.append(" ".join(query.split())) or list(STATE.expired),
+    commit=lambda: setattr(STATE, "commits", STATE.commits + 1), rollback=lambda: None)
+frappe._ = lambda text: text
+sys.modules["frappe"] = frappe
+for package in ("pearnly_cowork", "pearnly_cowork.connections", "pearnly_cowork.push", "pearnly_cowork.push.native"):
+    _module(package, __path__=[])
+_module("pearnly_cowork.connections.pool", presence=lambda connection: STATE.peers,
+        writable_reach=lambda connection, device: STATE.reach)
+_module("pearnly_cowork.push.native.contracts", ReservationContext=lambda *a, **k: (a, k))
+_module("pearnly_cowork.push.native.service", RECORD="Cowork Push Record", UNKNOWN_REASON="ERP_CONFIRMED_PUSH_RESULT_UNKNOWN",
+        lost_attempts=lambda row: STATE.lost, now_utc=lambda: "NOW", trusted_adapter_context=lambda *a: a,
+        allow_redelivery=lambda name: STATE.rows[name].update(withdraw_requested=0),
+        recover_expired=lambda name, **k: STATE.recovered.append(name))
+spec = importlib.util.spec_from_file_location("pearnly_cowork.push.recheck", APP / "push/recheck.py")
+recheck = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(recheck)
+
+
+class Outlet(unittest.TestCase):
+    def setUp(self):
+        STATE.rows = {"R1": {"name": "R1", "connection": "C1", "account_key": KEY, "status": "manual", "result_unknown": 1, "actor": "a",
+                             "reason": "ERP_CONFIRMED_PUSH_RESULT_UNKNOWN", "written_by_device": "PC-1", "withdraw_requested": 0, "history": "H1",
+                             "history_version": 1, "connection_revision": 1, "workspace": "W", "lease_owner": "o"}}
+        STATE.lost, STATE.peers, STATE.reach = 1, {"PC-1": {"online": True, "version": "1.12.49"}}, {KEY}
+        STATE.queries, STATE.expired, STATE.recovered = [], [], []
+
+    def test_the_computer_that_had_it_checks_by_itself_and_a_person_is_asked_only_when_it_cannot(self):
+        self.assertEqual(recheck.outlet("R1"), "checking")             # 它来领单就会重发给它
+        self.assertEqual(recheck.again("H1"), "R1")
+        STATE.rows["R1"]["withdraw_requested"] = 1
+        self.assertEqual(recheck.outlet("R1"), "recheck")              # 人点过撤回：点【重试】才去核
+        self.assertEqual((recheck.again("H1"), recheck.outlet("R1")), ("R1", "checking"))
+        for name, change in (("lost three times", lambda: setattr(STATE, "lost", 3)),
+                             ("offline", lambda: STATE.peers["PC-1"].update(online=False)),
+                             ("removed", lambda: STATE.peers.clear()),
+                             ("cannot tell a re-sent job", lambda: STATE.peers["PC-1"].update(version="1.0.0")),
+                             ("no longer reaches the books", lambda: STATE.reach.clear()),
+                             ("written by the server", lambda: STATE.rows["R1"].update(written_by_device="")),
+                             ("an old mark that is never re-sent", lambda: STATE.rows["R1"].update(reason="ERR_MRERP_LEGACY_MENU_UNVERIFIED"))):
+            for stopped in (0, 1):
+                with self.subTest(name=name, stopped=stopped):
+                    self.setUp()
+                    STATE.rows["R1"]["withdraw_requested"] = stopped
+                    change()
+                    self.assertEqual((recheck.outlet("R1"), recheck.again("H1")), ("ask", ""))
+
+    def test_what_is_not_an_unknown_result_has_no_outlet(self):
+        for change in ({"status": "success"}, {"status": "leased"}, {"result_unknown": 0}):
+            self.setUp()
+            STATE.rows["R1"].update(change)
+            self.assertEqual((recheck.outlet("R1"), recheck.again("H1")), ("", ""))
+        self.assertEqual(recheck.outlet(None), "")
+
+    def test_list_rows_carry_the_outlet_only_when_unknown(self):
+        rows = [{"push_unknown": 1, "last_push_record": "R1"}, {"push_unknown": 1, "last_push_record": None}, {"last_push_record": "R1"}]
+        recheck.mark(rows)
+        self.assertEqual([row.get("push_outlet") for row in rows], ["checking", "ask", None])
+
+
+class Sweep(unittest.TestCase):
+    setUp = Outlet.setUp
+
+    def test_an_expired_write_is_taken_back_without_another_computer_and_an_idle_sweep_is_one_indexed_query(self):
+        self.assertEqual((recheck.sweep(), len(STATE.queries), STATE.recovered), (0, 1, []))
+        self.assertIn("WHERE status='leased' AND lease_expires_at<=%s", STATE.queries[0])
+        spec = json.loads((APP / "pearnly_cowork/doctype/cowork_push_record/cowork_push_record.json").read_text(encoding="utf-8"))
+        self.assertEqual(next(f.get("search_index") for f in spec["fields"] if f["fieldname"] == "status"), 1)  # 不扫全表
+        STATE.expired = ["R1"]
+        self.assertEqual((recheck.sweep(), STATE.recovered), (0, []))       # 那台还在线：由它自己续租约
+        STATE.peers["PC-1"]["online"] = False
+        self.assertEqual((recheck.sweep(), STATE.recovered), (1, ["R1"]))
+
+    def test_it_runs_in_the_existing_push_round(self):
+        runner = (APP / "push/mrerp/runner.py").read_text(encoding="utf-8")
+        self.assertIn("recheck.sweep()", runner[runner.index("def sweep():"):runner.index("def _context(")])
+
+
+if __name__ == "__main__":
+    unittest.main()

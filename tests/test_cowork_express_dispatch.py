@@ -1710,7 +1710,7 @@ class Ledger(unittest.TestCase):
                 self.assertTrue(result["kept_unknown"])
                 reply = queue_contracts.ack_response(result)      # 回给电脑的照这一轮本来的结论
                 self.assertEqual((reply["status"], reply["stage"]), (status, outcome))
-                with mock.patch.object(self.ledger, "_lost_attempts", return_value=1):
+                with mock.patch.object(self.ledger, "lost_attempts", return_value=1):
                     self.assertTrue(self.ledger.redeliverable(row, A))
                     self.assertFalse(self.ledger.redeliverable(row, B))
                 again, *_ = self._half(half, outcome=outcome, row=row, attempt=attempt)   # 回执重发：不再动

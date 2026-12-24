@@ -335,6 +335,14 @@
 			return null;  // 还在账本里（或没核成）：原因已弹出
 		} finally { frappe.dom.unfreeze(); }
 	};
+	// 「已在 Express / MR.ERP 核对」那两格：结果 + 单号（单据弹窗、收款页同一份）。``voiding``：核的是库存单的作废做成了没有，没有单号要填
+	p.unknown_fields = (mrerp, voiding = false) => [
+		{fieldtype: "Select", fieldname: "outcome", label: __(mrerp ? "mrerp.unknown.outcome" : "express.unknown.outcome"), reqd: 1,
+			options: [{value: "entered", label: voiding ? __("Voided") : __("mrerp.unknown.entered")},
+				{value: "not_entered", label: voiding ? __("express.unknown.not_voided") : __("mrerp.unknown.not_entered")}]},
+		...(voiding ? [] : [{fieldtype: "Data", fieldname: "check_docnum", label: __(mrerp ? "MR.ERP No." : "Express No."),
+			depends_on: "eval:doc.outcome==='entered'"}]),
+	];
 	p.express = async (doctype, name, reload, original) => {
 		const api = "pearnly_erp_portal.express.api.";
 		const read = (picked = []) => p.call(api + "document_express",
@@ -364,7 +372,10 @@
 			? p.express_waiting({ledger_state: "queued", ledger_waiting: info.waiting}) : "";
 		// 「没有账套」：服务端按单据日期说出已连接各本的期间（`reason_text`，用户 11-14）
 		const computer = info.state === "queued" ? p.waiting_computer(info.reason) : "";
-		const reason = waiting ? waiting : computer ? computer : info.reason_text ? info.reason_text
+		// 结果不明、不用人核对的（原来那台电脑能核：给【重试】，或正等着它核）只写状态，不叫人先去 Express 看（用户 12-24）；
+		// 问人的（`can_check`）照旧说先去核对
+		const checks_itself = info.reason === "cc_desktop.result_unknown" && !info.can_check;
+		const reason = checks_itself ? "" : waiting ? waiting : computer ? computer : info.reason_text ? info.reason_text
 			: info.reason && !info.reason.startsWith("choice_needed") && info.state !== "detached"
 			? [__(EXPRESS_REASONS[info.reason] || EXPRESS_CODES[code] || coded || mrerp
 				|| info.reason_label || ""), ...shortages].filter(Boolean).join("\n")
@@ -385,13 +396,8 @@
 				read_only: 1, default: 1}] : []),
 			// 题另起一节：共用排法的顶部单号 / 对方带分栏，不另起会把上面的状态几格挤进左半栏（代码审查 12-17）
 			...(form ? [{fieldtype: "Section Break"}, ...form.fields] : []),
-			// MR.ERP 结果不明：人去 MR.ERP 看过后记下（同 Cowork 复核页「核对」那张：结果 + 单号）
-			...(info.can_check ? [
-				{fieldtype: "Select", fieldname: "outcome", label: __("mrerp.unknown.outcome"), reqd: 1,
-					options: [{value: "entered", label: __("mrerp.unknown.entered")},
-						{value: "not_entered", label: __("mrerp.unknown.not_entered")}]},
-				{fieldtype: "Data", fieldname: "check_docnum", label: __("MR.ERP No."), depends_on: "eval:doc.outcome==='entered'"},
-			] : []),
+			// 结果不明、要人核对的（MR.ERP；Express 而原来那台电脑核不了）：人去账本里看过后记下（同 Cowork 复核页「核对」那张：结果 + 单号）
+			...(info.can_check ? p.unknown_fields(mrerp_ledger, Boolean(info.void)) : []),
 			// 收银日汇总 / 退货单停住时的出口：人在 Express 里手工处理好了，标一下就不再写（主会话 10-26）
 			...(info.can_mark_handled ? [{fieldtype: "Button", fieldname: "mark_handled", label: __("express.action.markHandled"),
 				click: () => frappe.prompt([{fieldtype: "Small Text", fieldname: "reason", label: __("Reason"), reqd: 1}], async values => {
@@ -401,7 +407,7 @@
 					await reload?.();
 				}, __("express.action.markHandled"))}] : []),
 		];
-		const action = info.can_answer ? __("Save") : info.can_check ? __("mrerp.unknown.check")
+		const action = info.can_answer ? __("Save") : info.can_check ? __(mrerp_ledger ? "mrerp.unknown.check" : "express.unknown.check")
 			: info.can_retry ? __("Retry") : __("Close");
 		// 标题 = 描述句，同提交前那个弹窗（用户 12-17）；没有要答的题照旧「Express」
 		const shown = p.dialog(mrerp_ledger ? "MR.ERP" : info.can_answer ? p.choice_dialog.title(info.needed, __("Express")) : __("Express"),

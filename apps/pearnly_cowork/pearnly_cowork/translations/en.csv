@@ -1229,6 +1229,7 @@ Not found,Not found
 Not included,Not included
 Not invoices {0},Not invoices {0}
 Not permitted,Not permitted
+Not posted,Not posted
 Not pushed,Not pushed
 Not set,Not set
 Not specified in books,Not specified in books
@@ -1356,6 +1357,7 @@ Position differences,Position differences
 "Possible combined match, please confirm: ledger {0} {1} of {2} equals the total of {3} bank lines ({4} to {5})","Possible combined match, please confirm: ledger {0} {1} of {2} equals the total of {3} bank lines ({4} to {5})"
 Post as expense,Post as expense
 Post to stock,Post to stock
+Posted,Posted
 Posting,Posting
 Posting Kind,Posting Kind
 Preparation Evidence,Preparation Evidence
@@ -3255,8 +3257,8 @@ cowork.team.roles,Job Roles
 cowork.team.status,Status
 cowork.unknown.check,Checked in the ERP
 cowork.unknown.docnum,ERP document number
-cowork.unknown.entered,It was entered
-cowork.unknown.not_entered,It was not entered
+cowork.unknown.entered,Posted
+cowork.unknown.not_entered,Not posted
 cowork.unknown.outcome,Result in the ERP
 cowork.work.activity.archive,{who} archived this card
 cowork.work.activity.assign,{who} added {0} to this card

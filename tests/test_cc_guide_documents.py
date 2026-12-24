@@ -1163,11 +1163,11 @@ class OperatorStart(Base):
                                "next_offset": None},
                            precheck=lambda company, ids: {"documents": [{"doc_id": d, **self.pre.get(d, {"state": "ready"})} for d in ids]},
                            elsewhere=lambda company, period: list(self.months),
-                           computer_words=lambda company, user: "", unavailable=lambda company, user: UNAVAILABLE.get(company, ""))
+                           computer_words=lambda company, user: "", unavailable=lambda company, user: UNAVAILABLE.get(company, ""),
+                           resolve=lambda company, doc_id, entered: self.resolved.append((doc_id, entered)) or {"ok": True})
         api = sys.modules["pearnly_core.express_operator.api"]
         api.SOURCES_MAX, api.BATCH_MAX = 1000, 200
         api.precheck = lambda company, ids, task="": {"targets": [{"account_set_title": "T.8", "count": len(ids)}]}
-        api.resolve = lambda company, doc_id, entered: self.resolved.append((doc_id, entered))
         sys.modules["pearnly_core.express_operator"].tasks = tasks
         sys.modules["pearnly_core.express_operator"].products = products
         sys.modules["pearnly_core.express_operator"].api = api
@@ -1439,6 +1439,29 @@ class OperatorStart(Base):
         self.answer_card(found["run"], [{"key": unknown["key"], "value": "entered"}])
         self.assertEqual(self.resolved, [("I:2", True)])
 
+    def test_a_direct_card_asks_the_same_question_and_holds_or_writes_by_the_answer(self):
+        """用户 12-24：结果不明、原来那台电脑核不了的，直写引导卡与代录开始前那张卡同一道题；能核的（产品不给这个原因）不问。"""
+        self.now["mode"] = "chat"
+        saved = precheck_api.card
+        self.addCleanup(setattr, precheck_api, "card", saved)
+        state = {"I:2": "push.result_unknown", "I:1": "cc_desktop.result_unknown"}
+
+        def card(company, ids, *args, **kwargs):
+            found = saved(company, ids, *args, **kwargs)
+            return {**found, "unknown": [{"doc_id": d, "reason": state[d], "ref": "IV-" + d[-1]} for d in ids if d in state],
+                    "ready": [d for d in found.get("ready") or () if d not in state]}
+
+        precheck_api.card = card
+        for value in ("not_entered", "entered"):
+            with self.subTest(value=value):
+                self.resolved.clear()
+                state["I:2"] = "push.result_unknown"
+                found = run.start("S1", "purchase", doc_ids=["I:1", "I:2"])
+                asked = [q for q in found["card"]["questions"] if q["kind"] == "operator_resolve"]
+                self.assertEqual([(q["docs"], q["title_params"]["label"]) for q in asked], [(["I:2"], "IV-2")])
+                self.answer_card(found["run"], [{"key": asked[0]["key"], "value": value}])
+                self.assertEqual(self.resolved, [("I:2", value == "entered")])
+
     def test_an_empty_month_asks_for_another_month_and_reopens_the_card_there(self):
         self.sources, self.months = [], [{"month": "2026-08", "count": 25}, {"month": "2026-07", "count": 3}]
         found = self.guide_start.start("TK1")
@@ -1468,8 +1491,9 @@ class OperatorStart(Base):
         found = self.guide_start.start("TK1")
         unknown = found["card"]["questions"][0]
         trail = self.traced()
-        api = sys.modules["pearnly_core.express_operator.api"]
-        api.resolve = lambda company, doc_id, entered: trail.append("resolve")
+        products = sys.modules["pearnly_core.express_operator"].products
+        self.addCleanup(setattr, products, "resolve", products.resolve)
+        products.resolve = lambda company, doc_id, entered: trail.append("resolve")
         record = documents.record
         documents.record = lambda *args, **kwargs: trail.append("record") or record(*args, **kwargs)
         self.addCleanup(setattr, documents, "record", record)

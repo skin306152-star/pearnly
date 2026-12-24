@@ -71,6 +71,7 @@ REASONS = {
     "express.masters_failed": "company.syncExpress.failed",
     "cc_desktop.result_unknown": "express.reason.resultUnknown",
     "mrerp.confirmed_not_entered": "mrerp.reason.checkedNotEntered",
+    "express.confirmed_not_entered": "mrerp.reason.checkedNotEntered",  # 人在 Express 核对过、没有入账（`push.resolve_unknown`）
     "express.account_period_mismatch": "express.reason.periodOutside",
     "express.stock_book_missing": "express.reason.noStockBook", "express.pos_net_negative": "express.reason.posNetNegative",
     "express.pos_refund_waiting": "express.reason.refundWaiting", "pos_refund_items_invalid": "express.reason.refundItems",

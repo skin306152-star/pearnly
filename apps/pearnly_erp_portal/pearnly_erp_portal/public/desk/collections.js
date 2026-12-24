@@ -1,7 +1,7 @@
 /* 收款（11-11；用户 11-14 收成一页、一个权限）：在 LINE / CC / 网页录的收款与写进 Express（RE）或 MR.ERP（FR）的结果。收款员只看、只改自己录的，
  * 主账号与勾了「看全部记录」的是本公司全部（用户 12-23，服务端判）。
  * 页头「新建」（弹窗 `collection-new.js`，提交即放行）；点一行：草稿开原生弹窗改各张本次收、现金、各方式与折扣、销售员与部门，
- * 副按钮「撤回」；待写入 / 失败的看明细并可「撤回」（同 LINE【撤回】）；写进 Express 结果不明的只给「重试」；已写入的只看。改与撤回只认打开时的版本，别人刚改过回原因。
+ * 副按钮「撤回」；待写入 / 失败的看明细并可「撤回」（同 LINE【撤回】）；写进 Express 结果不明的给「重试」，原来那台电脑核不了的给「已在 Express 核对」；已写入的只看。改与撤回只认打开时的版本，别人刚改过回原因。
  * LINE 确认卡【编辑】打开 `pearnly-collections/<记录>`（旧地址 `pearnly-my-collections/<记录>` 转到这里）：那一笔已经不是草稿时
  * 先说「此卡片已失效」。导出、看凭证照旧（共用原件查看器 `desk/viewer.js`）。
  *
@@ -92,9 +92,11 @@
 			const vouchers = (data.methods || []).filter(item => item.file);
 			// 待写入、写入中、失败的可以撤回（同 LINE【撤回】）；写入中的先记「撤回中」，这一轮写完没写进去就撤掉（12-03 NLT #8）
 			// 账本是 MR.ERP 的、已写入的也能撤回：MR.ERP 没有删除导入，撤回后转人工、单号留着（`collection.mrerp.withdraw`）
-			// 写进 Express 结果不明的不撤回（Express 里可能已有），只给「重试」：钉回原电脑、按参照号查重再写（`collection.service.retry`）
+			// 写进 Express 结果不明的不撤回（Express 里可能已有），只给「重试」：钉回原电脑、按参照号查重再写（`collection.service.retry`）；它核不了的问人（`checkable`）
 			const can_retry = Boolean(data.retryable);
-			const can_withdraw = !can_retry && !data.checkable && !data.withdrawing && (["queued", "failed"].includes(data.status)
+			// 原来那台电脑自己会核的只写「结果不明」，不叫人先去 Express 看（用户 12-24，同单据弹窗）
+			const checks_itself = data.reason === "cc_desktop.result_unknown" && !data.checkable;
+			const can_withdraw = !can_retry && !checks_itself && !data.checkable && !data.withdrawing && (["queued", "failed"].includes(data.status)
 				|| (data.status === "writing" && data.ledger !== "mrerp")  // MR.ERP 写入中撤不了
 				|| (data.ledger === "mrerp" && data.status === "written"));
 			const voided = data.mrerp_voided;
@@ -111,7 +113,7 @@
 				shown("docnum", data.ledger === "mrerp" ? __("MR.ERP No.") : __("Express No."), data.docnum),
 				shown("book", __("Account Set"), data.book),
 				shown("total", __("Total"), money(data.total)),
-				...(data.reason_text || voided?.text ? [shown("reason", __("Reason"), voided?.text || data.reason_text, "Small Text")] : []),
+				...((data.reason_text && !checks_itself) || voided?.text ? [shown("reason", __("Reason"), voided?.text || data.reason_text, "Small Text")] : []),
 				{fieldtype: "Section Break"},
 				{fieldtype: "Table", fieldname: "invoices", label: __("Invoices"), cannot_add_rows: true,
 					cannot_delete_rows: true, in_place_edit: false, read_only: 1,
@@ -136,8 +138,9 @@
 					{fieldtype: "HTML", fieldname: "voucher_preview"}] : []),
 			]});
 			if (data.checkable) {
-				// 写进 MR.ERP 结果不明：人去 MR.ERP 看过后记下（同单据弹窗「已在 MR.ERP 核对」）；不给撤回
-				dialog.set_primary_action(__("mrerp.unknown.check"), () => check(data.name, dialog));
+				// 结果不明、要人核对的：去账本里看过后记下（同单据弹窗「已在 Express / MR.ERP 核对」）；不给撤回
+				const mrerp = data.ledger === "mrerp";
+				dialog.set_primary_action(__(mrerp ? "mrerp.unknown.check" : "express.unknown.check"), () => check(data.name, mrerp, dialog));
 			} else if (can_retry) {
 				dialog.set_primary_action(__("Retry"), () => void settle(retry(data.name, dialog)));
 			} else if (can_withdraw) {
@@ -256,21 +259,16 @@
 			if (view?.mrerp_voided) ask_again(view.mrerp_voided);
 		}
 
-		function check(name, shown) {
-			frappe.prompt([
-				{fieldtype: "Select", fieldname: "outcome", label: __("mrerp.unknown.outcome"), reqd: 1,
-					options: [{value: "entered", label: __("mrerp.unknown.entered")},
-						{value: "not_entered", label: __("mrerp.unknown.not_entered")}]},
-				{fieldtype: "Data", fieldname: "docnum", label: __("MR.ERP No."), depends_on: "eval:doc.outcome==='entered'"},
-			], values => void settle((async () => {
+		function check(name, mrerp, shown) {
+			frappe.prompt(p.unknown_fields(mrerp), values => void settle((async () => {
 				const entered = values.outcome === "entered";
-				await p.call(api + "api_collection_check", {name, entered: entered ? 1 : 0, docnum: entered ? values.docnum || "" : ""},
+				await p.call(api + "api_collection_check", {name, entered: entered ? 1 : 0, docnum: entered ? values.check_docnum || "" : ""},
 					"POST");
 				frappe.utils.play_sound("click");
 				frappe.show_alert({message: __("Saved"), indicator: "green"});
 				shown?.hide();
 				void list?.reload();
-			})()), __("mrerp.unknown.check"));
+			})()), __(mrerp ? "mrerp.unknown.check" : "express.unknown.check"));
 		}
 
 		async function retry(name, shown) {

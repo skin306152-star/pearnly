@@ -183,9 +183,10 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
         "frappe": frappe_stub(calls),
         "pearnly_cowork": ns(), "pearnly_cowork.access": ns(scope=ns(require=lambda *a: None)),
         "pearnly_cowork.access.scope": ns(require=lambda *a: None),
-        "pearnly_cowork.push": ns(lifecycle=ns(result_unknown=lambda status, reason: reason == "UNKNOWN"),
+        "pearnly_cowork.push": ns(recheck=ns(outlet=lambda record: "ask"), lifecycle=ns(result_unknown=lambda status, reason: reason == "UNKNOWN"),
                                   choices=choice_store, export_facts=ns(reason_text=lambda code: "T:" + code)),
         "pearnly_cowork.push.choices": choice_store,
+        "pearnly_cowork.push.recheck": ns(outlet=lambda record: "ask"),
         "pearnly_cowork.push.lifecycle": ns(result_unknown=lambda status, reason: reason == "UNKNOWN"),
         "pearnly_cowork.push.application": ns(service=service, goods_posting=ns(
             choose=lambda name, value: calls.append(("goods", name, value))), batch_department=BATCH_DEPARTMENT),

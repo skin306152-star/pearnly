@@ -697,6 +697,8 @@ pearnly_express_operator = {
     "status": "pearnly_erp_portal.express.operator.status",
     # 点停止：还没被电脑领走的写账件当场撤掉（12-22）
     "withdraw": "pearnly_erp_portal.express.operator.withdraw",
+    # 结果不明、原来那台电脑核不了的：人核对后标没有入账 / 已入账（12-24，同 Cowork）
+    "resolve": "pearnly_erp_portal.express.operator.resolve",
     "pending": "pearnly_erp_portal.express.operator.pending_documents",
     # 没录成的原因给模型的那句话（express_operator_status，测试机1 11-12：模型把原因码原样说给用户）
     "reason_text": "pearnly_erp_portal.express.cc_tools.reason_words",

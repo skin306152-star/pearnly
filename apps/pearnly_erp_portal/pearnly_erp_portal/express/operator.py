@@ -18,6 +18,7 @@ from frappe import _
 from pearnly_core import site_time
 from pearnly_erp_portal.access import guard
 from pearnly_core.cc_desktop import jobs
+from pearnly_core.cc_desktop.wire import unknown_rules
 from pearnly_core.express_operator import isolate, limits
 from pearnly_erp_portal.express import contracts, push
 from pearnly_erp_portal.masters import company as companies
@@ -339,6 +340,10 @@ def precheck(company, doc_ids, again=()) -> dict:
         if current and not _operator_held(current):
             documents.append({"doc_id": doc_id, "state": "blocked", "reason": "already_queued"})
             continue
+        job = jobs.find_by_name(current) if current else None  # loop-query: 代录预检逐张判，一批有上限
+        if job and jobs.unknown(job):
+            documents.append(_unknown_check(doc_id, doctype, name, job))
+            continue
         if _limit(doctype, name):  # loop-query: 代录预检逐张判（同下面的 menu_item），一批有上限
             documents.append(limits.blocked(doc_id, limits.SERIAL_UNITS))
             continue
@@ -406,6 +411,9 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
         return {"doc_id": doc_id, "state": "blocked", "reason": "not_permitted", "message": _("Not Permitted")}
     done = _submitted(row)
     if done:
+        job = jobs.find_by_name(frappe.db.get_value(*done, "ledger_job") or "")
+        if job and jobs.unknown(job):
+            return _unknown_check(doc_id, *done, job)
         found = write_precheck.collect_document(*done)
         # 已提交出单据的：中途停在子菜单 / 配方外选择框时那一题同单据一样列进 needed（12-14 I：CC 放进来的销售票代录停在
         # 「选择单据菜单」，这里原样回 legacy_row、不带候选，中途卡只有「重试」、重试还是停）
@@ -1412,8 +1420,36 @@ def book_target(book) -> dict | None:
 
 
 def _operator_held(job_name) -> bool:
+    """代录交过、停在要人处理的那一件（代录可以再录）；还等着原来那台电脑核、它此刻核不了要问人的也算。"""
     job = jobs.find_by_name(job_name)
-    return bool(job) and job.get("status") == "manual" and str(job.get("request_key") or "").startswith(push.OPERATOR_KEY)
+    return bool(job) and (job.get("status") == "manual" or job.get("outlet") == unknown_rules.ASK) \
+        and str(job.get("request_key") or "").startswith(push.OPERATOR_KEY)
+
+
+def _unknown_check(doc_id, doctype, name, job) -> dict:
+    """上次写入结果不明的一张：原来那台核不了的停下问人（同 Cowork 的原因码，开始前卡照它出「没有入账 / 已入账」），能核的照常交
+    （`push.recheck_operator` 交回那一件，不另交），两种都不再出别的题。"""
+    from pearnly_erp_portal.express import precheck as write_precheck
+
+    asks = job.get("outlet") == unknown_rules.ASK
+    view = write_precheck.document_view(doc_id, doctype, name)
+    return {"doc_id": doc_id, "ref": view["ref"], "state": "blocked" if asks else "ready", "precheck": view,
+            **({"reason": push.UNKNOWN_ASK, "message": _("express.reason.resultUnknown")} if asks else {})}
+
+
+def resolve(company, doc_id, entered, docnum="") -> dict:
+    """结果不明的单，人在 Express 核对后标已入账 / 没有入账（共用层 ``resolve``，同 Cowork；用户 12-24 两产品一套）。单据弹窗同一条路
+    （`push.resolve_unknown`）；本人不能写的、已经不是结果不明的回 ``ok`` 假。"""
+    from pearnly_erp_portal.express import precheck as write_precheck
+
+    kind, target = write_precheck.target_of(company, doc_id)
+    if kind == write_precheck.INTAKE:
+        target = _submitted(target)
+    elif kind != write_precheck.DOCUMENT:
+        target = None
+    if not target or not push.resolve_unknown(*target, bool(entered), docnum):
+        return {"ok": False, "reason": "not_unknown"}
+    return {"ok": True}
 
 
 def _remember(company, doctype, name, given, seen=None) -> None:
@@ -1703,13 +1739,19 @@ def status(company, doc_ids) -> list:
             state = "not_done"
         else:
             state = "cancelled"
+        reason = (row.ledger_reason or "") if state == "not_done" else ""
+        if reason == jobs.LOST:
+            # 结果不明：原来那台核不了的换成问人的码（页面给「没有入账 / 已入账」，同 Cowork）；正等着它核的照「录入中」
+            found = (jobs.find_by_name(row.ledger_job) or {}).get("outlet") if row.ledger_job else ""  # loop-query: 停在结果不明的几张
+            reason = push.UNKNOWN_ASK if found == unknown_rules.ASK else reason
+            state = "queued" if found == unknown_rules.CHECKING else state
         # 单号与对方一起回（同 Cowork）：CC 重启后页面没有这一页的资料清单，靠它把单据写成「单号 · 对方」
         # 未完成的单：代录保存途中停住、Express 里留下的半截单号（回执 meta.operator.partial），只多显示这个单号
         docnum = (row.ledger_docnum or "") if state == "saved" else ""
         if state == "not_done" and row.ledger_job:
             halves[len(out)] = row.ledger_job  # 半截单号：循环外按名单一次取回写账件的回执
         out.append({"doc_id": doc_id, "state": state, "docnum": docnum,
-                    "reason": (row.ledger_reason or "") if state == "not_done" else "",
+                    "reason": reason if state == "not_done" else "",
                     "ref": str(getattr(row, "system_no", None) or target[1]),
                     "party": str(getattr(row, PARTY_FIELD[target[0]], None) or "")})
     if halves:

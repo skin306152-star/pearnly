@@ -7,6 +7,8 @@ import { co, op } from "@/i18n";
 
 /** 上次推送结果不明（站点给的原因代码）。 */
 export const RESULT_UNKNOWN = "push.result_unknown";
+/** 同样结果不明，但原来那台电脑能自己去核：给「重试」，不问人（服务端 `cc_desktop.wire.unknown_rules`）。 */
+const RESULT_LOST = "cc_desktop.result_unknown";
 
 /** 看着像内部代码的（[OPERATOR_X]、choice_needed:…、reading、HTTP 原文）：不给人看。 */
 export function isRawCode(text: string): boolean {
@@ -20,7 +22,7 @@ export function isRawCode(text: string): boolean {
 /** 原因代码 → 给人看的一句：实操原因、交单时没收的状态、结果不明，站点给的已翻译原文；都不是写「需要处理」。 */
 export function reasonText(code: string | undefined, message?: string): string {
   const key = String(code ?? "").trim();
-  const known = key === RESULT_UNKNOWN ? co.ledger.code.result_unknown
+  const known = key === RESULT_UNKNOWN || key === RESULT_LOST ? co.ledger.code.result_unknown
     : op.reason[key] ?? op.refused[key] ?? (key.startsWith("already_") ? op.refused.already : undefined);
   if (known) return known;
   if (message && !isRawCode(message)) return message.trim();

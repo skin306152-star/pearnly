@@ -512,14 +512,15 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], answers=None)
         built["questions"][:0] = own
         built["counts"]["questions"] = len(built["questions"])
         held = list(dict.fromkeys([*held, *(d for q in own for d in q["docs"])]))
-    elif doc_ids and ctx.get("mode") != "chat":
+    elif doc_ids:
         # 代录对话里按菜单交的票：票面不是本对话月份的那几张先问照录不照录（P4 11-24；原来确定时交不进任务，整批「请求无效」）
         from pearnly_core.express_operator import guide_start
 
-        task = guide_start.conversation_task(ctx)
+        task = guide_start.conversation_task(ctx) if ctx.get("mode") != "chat" else None
         # 已写进账本的同一张票：开始前那张卡同一道题（不入账 / 再写一次，用户 12-23 两个入口一致）
         own = [*guide_start.other_month(ctx, doc_ids, task, st.get("follow") or []),
                *guide_start.entered_before(ctx, doc_ids, st.get("again") or [])] if task else []
+        own += guide_start.unknown_questions(found)  # 上次写入结果不明、那台电脑核不了的：直写、代录同一道题（12-24）
         own = translated(own)
         built["questions"][:0] = own
         built["counts"]["questions"] = len(built["questions"])
@@ -995,15 +996,16 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
         if extra.get("month"):
             return {"restart": True}  # 改了月份：按新月份重开这张卡（引擎重开）
     elif any(row["key"].startswith("operator-") for row in rows):
-        # 代录对话里按菜单交的票：卡上只会有别月那一题（:func:`stage`），照开始卡同一个落法
+        # 不是开始前那张卡：别月、已入账、结果不明那几题（:func:`stage`），照开始卡同一个落法
         from pearnly_core.express_operator import guide_start
 
         mine = guide_start.one_by_one([row for row in rows if guide_start.own(row["key"])], now["card"].get("questions") or [])
         rows = [row for row in rows if not guide_start.own(row["key"])]
         task = guide_start.conversation_task(ctx)
-        if task:
-            extra = guide_start.apply(ctx, mine, task)
-            # 判定只读、见到没提交的写会拒（下面 `record`）：答案收下以后再记到任务上
+        if task or any(row["key"].startswith(guide_start.RESOLVE_PREFIX) for row in mine):
+            extra = guide_start.apply(ctx, mine, task or {})
+            frappe.db.commit()  # 核对的结论独立成立，先落库（同上：下面 `record` 的判定只读，见到没提交的写会拒）
+            # 答案收下以后再记到任务上
             note = lambda: guide_start.note_entered(task, mine)
     card = {**now["card"], "questions": [q for q in now["card"].get("questions") or ()
                                           if not str(q.get("key") or "").startswith(("operator-", ))]}

@@ -287,6 +287,7 @@ Check sheet,核对表
 Check the opening stock row,请检查此期初明细
 Checkbox,勾选
 Checked a collection,查看了收款结果
+Checked in Express,已在 Express 核对
 Checked in MR.ERP,已在 MR.ERP 核对
 Checked in {0}: {1} is voided,已在 {0} 核对：{1} 已作废
 Checked pending items,查看了待处理
@@ -1074,7 +1075,9 @@ Not in the account set yet,账套中未建
 Not in the list,不在清单
 Not in the selected month,不在所选月份
 Not permitted,没有权限
+Not posted,没有入账
 Not saved: {0},没有记下：{0}
+Not voided,没有作废
 Not written to Express (disconnected),未写入 Express（已断开）
 Not written to Express: {0},未写入 Express：{0}
 Note,备注
@@ -1404,6 +1407,7 @@ Requested By,申请人
 Reset,重置
 Reset Password,重置密码
 Restore,恢复
+Result in Express,Express 里的结果
 Result in MR.ERP,MR.ERP 里的结果
 Retry,重试
 Return,退货退款
@@ -2767,6 +2771,9 @@ express.state.handled,已在 Express 手工处理
 express.state.refundPending,待写退货
 express.state.written,已写入
 express.summary.extra,补单
+express.unknown.check,已在 Express 核对
+express.unknown.not_voided,没有作废
+express.unknown.outcome,Express 里的结果
 express.void,Express 作废
 express.written.checked,已核对，继续
 express.written.confirmedChecked,已确认在 {0} 核对
@@ -3109,7 +3116,7 @@ mrerp.reason.resultUnknown,结果未确认，请先在 MR.ERP 中核对，再决
 mrerp.reason.voidedAfterWrite,作废后已写进 MR.ERP
 mrerp.unknown.check,已在 MR.ERP 核对
 mrerp.unknown.entered,已入账
-mrerp.unknown.not_entered,未入账
+mrerp.unknown.not_entered,没有入账
 mrerp.unknown.outcome,MR.ERP 里的结果
 nav.departments,部门
 nav.posReceipts,收银记录

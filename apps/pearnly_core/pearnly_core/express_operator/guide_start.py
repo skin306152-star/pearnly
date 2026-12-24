@@ -5,7 +5,7 @@
 题由写账前置判定出（开始卡、预选卡、引导卡三张合一，`guide.documents`）；原开始卡上的三样非题内容在这里变成卡上的「做不做」题：
 
 - 同一张票已写进 Express（``written``，默认跳过）：跳过 / 再录一次（答再录一次的进 ``again``，交 `hand_in`）；
-- 上次写入结果不明：已入账 / 没有入账（答了走 `api.resolve`，同开始卡上那两个按钮）；
+- 上次写入结果不明、原来那台电脑核不了的：没有入账 / 已入账（答了走 `products.resolve`）；能核的不问，照常交、由那台去核（12-24）；
 - 这个月一张可录的都没有、别的月份有：各月几张（服务端数，`products.elsewhere`）+ 留在这个月；选了月份改任务月份
   （`sessions.move`，同对话上方的月份），按新月份重开这张卡；
 - 本人放进这次代录、票面不是任务月份的（资料行带 ``other_month``，P4 11-24）：「票面 X 月 · 本对话 Y 月」——放进本次代录照录（按票面
@@ -126,11 +126,28 @@ def questions(ctx: Mapping[str, Any], doc_ids: List[str], operator: Mapping[str,
         doc_id = str(doc.get("doc_id") or "")
         label = str(doc.get("ref") or doc_id)
         if doc.get("state") == "blocked" and doc.get("reason") == tasks.RESULT_UNKNOWN:
-            out.append(_whether(RESOLVE_PREFIX + doc_id, "operator_resolve", [doc_id],
-                                [{"code": ENTERED, "label_key": "guide.option.operator_resolve.entered"},
-                                 {"code": NOT_ENTERED, "label_key": "guide.option.operator_resolve.not_entered"}],
-                                {"label": label}))
+            out.append(_unknown_question(doc_id, label))
     return out
+
+
+def _unknown_question(doc_id: str, label: str) -> Dict[str, Any]:
+    return _whether(RESOLVE_PREFIX + doc_id, "operator_resolve", [doc_id],
+                    [{"code": ENTERED, "label_key": "guide.option.operator_resolve.entered"},
+                     {"code": NOT_ENTERED, "label_key": "guide.option.operator_resolve.not_entered"}], {"label": label})
+
+
+def unknown_questions(found: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """不是开始前那张卡（直写引导、代录对话里按菜单处理的单）：判定里上次写入结果不明、原来那台电脑核不了的，出开始前卡同一道题
+    （用户 12-24 各入口一个做法）。能核的产品不给这个原因，照常往下走、由那台去核。"""
+    from pearnly_core.write_precheck import contracts as card
+
+    facts = [fact for fact in found.get(card.UNKNOWN) or () if isinstance(fact, Mapping) and fact.get("doc_id")]
+    if not facts:
+        return []
+    from pearnly_core.express_operator import tasks
+
+    return [_unknown_question(str(fact["doc_id"]), str(fact.get("ref") or fact["doc_id"])) for fact in facts
+            if fact.get("reason") == tasks.RESULT_UNKNOWN]
 
 
 def _again_questions(docs: List[Mapping[str, Any]]) -> List[Dict[str, Any]]:
@@ -238,9 +255,9 @@ def own(key: str) -> bool:
 
 def apply(ctx: Mapping[str, Any], rows: List[Dict[str, str]], operator: Mapping[str, Any]) -> Dict[str, Any]:
     """落下卡上这几题的答案（不交给写账判定）：``{again: [加进再录的单], held: [这次不录的单], follow: [别月照录的单], month?: 新月份}``。
-    已入账 / 没有入账走 `api.resolve`（同开始卡上的按钮）；月份走 `sessions.move`（同对话上方的月份，任务跟着改）。"""
+    已入账 / 没有入账走产品的核对（`products.resolve`，权限由它核：直写的人不一定能代录）；月份走 `sessions.move`（同对话上方的月份，任务跟着改）。"""
     from pearnly_core.assistant import sessions
-    from pearnly_core.express_operator import api, products
+    from pearnly_core.express_operator import products
 
     company = str(ctx.get("company") or "")
     out: Dict[str, Any] = {"again": [], "held": [], "follow": []}
@@ -262,7 +279,7 @@ def apply(ctx: Mapping[str, Any], rows: List[Dict[str, str]], operator: Mapping[
         elif key.startswith(RESOLVE_PREFIX):
             doc_id = key[len(RESOLVE_PREFIX):]
             if value in (ENTERED, NOT_ENTERED):
-                api.resolve(company, doc_id, value == ENTERED)  # loop-query: 卡上答了几张就标几张（结果不明的单很少）
+                products.resolve(company, doc_id, value == ENTERED)  # loop-query: 卡上答了几张就标几张（结果不明的单很少）
             if value == ENTERED:
                 out["held"].append(doc_id)
     return out
@@ -279,4 +296,4 @@ def card_head(ctx: Mapping[str, Any], doc_ids: List[str], operator: Mapping[str,
 
 
 __all__ = ["AGAIN", "AGAIN_ALL_PREFIX", "AGAIN_PREFIX", "ALL", "EACH", "ENTERED", "MONTH_KEY", "NOT_ENTERED", "RESOLVE_PREFIX", "SKIP", "STAY", "apply", "card_head",
-           "entered_before", "listed_entered", "note_entered", "one_by_one", "own", "questions", "start"]
+           "entered_before", "listed_entered", "note_entered", "one_by_one", "own", "questions", "start", "unknown_questions"]

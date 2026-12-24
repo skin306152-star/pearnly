@@ -387,13 +387,13 @@ class CompanionTransport(unittest.TestCase):
         row = frappe.get_doc(self.native.RECORD, name)
         self.assertEqual((row.status, row.result_unknown, row.reason), ('manual', 1, self.native.UNKNOWN_REASON))
         self.assertEqual(frappe.db.count(self.native.WRITER_LOCK, {'holder': name}), LOCKS)
-        self.assertEqual(self.native._lost_attempts(row), 1)
+        self.assertEqual(self.native.lost_attempts(row), 1)
         again = self.take()['jobs'][0]['log_id']
         self.assertNotEqual(again, handle)
         self.assertEqual(self.ack(again, **{**cut, 'error': '[ACCOUNT_WRITER_BUSY] busy'}), waiting)
         self.assertEqual(self.take()['jobs'], [])
         row = frappe.get_doc(self.native.RECORD, name)
-        self.assertEqual(self.native._lost_attempts(row), 1)
+        self.assertEqual(self.native.lost_attempts(row), 1)
         self.assertEqual(frappe.db.count(self.native.WRITER_LOCK, {'holder': name}), LOCKS)
         frappe.db.set_value(self.native.ATTEMPT, row.active_attempt, 'completed_at',
                             self.native.now_utc() - timedelta(seconds=31), update_modified=False)

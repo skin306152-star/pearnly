@@ -1229,6 +1229,7 @@ Not found,見つかりません
 Not included,未計上
 Not invoices {0},請求書以外 {0}
 Not permitted,権限がありません
+Not posted,記帳されていません
 Not pushed,未送信
 Not set,未入力
 Not specified in books,帳簿に指定なし
@@ -1356,6 +1357,7 @@ Position differences,棚番の差異
 "Possible combined match, please confirm: ledger {0} {1} of {2} equals the total of {3} bank lines ({4} to {5})",合計一致の可能性があります。確認してください：総勘定元帳 {0} {1} の {2} が銀行 {3} 件（{4}〜{5}）の合計と一致
 Post as expense,費用に計上
 Post to stock,在庫に計上
+Posted,記帳済み
 Posting,計上方法
 Posting Kind,記帳区分
 Preparation Evidence,準備情報の証拠
@@ -3255,8 +3257,8 @@ cowork.team.roles,機能権限
 cowork.team.status,状態
 cowork.unknown.check,ERP で確認済み
 cowork.unknown.docnum,ERP の伝票番号
-cowork.unknown.entered,計上されている
-cowork.unknown.not_entered,計上されていない（再送信可）
+cowork.unknown.entered,記帳済み
+cowork.unknown.not_entered,記帳されていません
 cowork.unknown.outcome,ERP での結果
 cowork.work.activity.archive,{who} がこのカードをアーカイブしました
 cowork.work.activity.assign,{who} がこのカードに {0} を追加しました

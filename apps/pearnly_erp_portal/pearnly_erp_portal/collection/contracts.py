@@ -83,8 +83,8 @@ def status_filters(filters) -> list:
 
 
 def retryable(status, reason="") -> bool:
-    """写进 Express 结果不明的：只给「重试」（共用写账队列 `cc_desktop.jobs.retry` 钉回原电脑再排，CC 桌面版按参照号查重，写过的
-    回原号、一行不写），不给「撤回」（撤回后 Express 里可能已有，再录就重复；主会话 11-25 定 A）。"""
+    """写进 Express 结果不明的：不给「撤回」（撤回后 Express 里可能已有，再录就重复；主会话 11-25 定 A）。原来那台电脑能核的给「重试」
+    （`cc_desktop.jobs.retry` 钉回原电脑，按参照号查重，写过的回原号、一行不写），核不了的问人（`service._unknown_outlet`，12-24）。"""
     return status == FAILED and str(reason or "") == EXPRESS_UNKNOWN
 
 

@@ -27,7 +27,7 @@ from frappe import _
 
 from pearnly_core.assistant import direct_push
 from pearnly_core.cc_desktop import jobs
-from pearnly_core.cc_desktop.wire import ack_rules
+from pearnly_core.cc_desktop.wire import ack_rules, unknown_rules
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import api, contracts, pending, push, target
 from pearnly_erp_portal import mrerp
@@ -397,7 +397,12 @@ def _push_one(document, tool_input) -> dict:
         return {"document": document, "status": direct_push.FAILED, **_reason(contracts.HELD, contracts.DISCONNECTED)}
     if push.operator_owned(kind.doctype, name):
         return {"document": document, "status": WITH_OPERATOR, **_reason(contracts.HELD, contracts.OPERATOR_OWNED)}
-    if _unconfirmed(row, _job(row)) or _written_held(row):
+    job = _job(row)
+    if job and jobs.unknown(job) and job.get("outlet") == unknown_rules.RECHECK:
+        # 结果不明、原来那台电脑能核：再推就是交回它去核那一件（同单据页【重试】），不另交
+        api.retry(kind.doctype, name)
+        return {"document": document, "status": "sent"}
+    if _unconfirmed(row, job) or _written_held(row):
         # 结果不明：不再推，核对后记下（erp_resolve_push_result）；迟到写成转人工：已写进，不再推
         return {"document": document, **_outcome(kind, name)}
     from pearnly_core.transaction import conflicts
@@ -867,7 +872,7 @@ def push_documents(tool_input) -> str:
 
 
 def resolve_push_result(tool_input) -> str:
-    """结果不明的单：照单据页对这种情形的「再写一次」交回原来那台电脑核对（有就报回单号，没有才写一次）。"""
+    """结果不明的单（同单据页）：原来那台电脑能核的交回它去核（有就报回单号，没有才写一次）；核不了的照用户说的记下。"""
     document = str(tool_input.get("document") or "")
     kind, name = _parse(document)
     row = _row(kind, name, write=True) if kind else None
@@ -886,14 +891,15 @@ def resolve_push_result(tool_input) -> str:
     # 账本是 MR.ERP、停在结果不明（同 :func:`_outcome` 的判法；单据弹窗 `api._mrerp_unknown` 同一判据）
     mrerp_unknown = row.ledger_state == contracts.HELD and mrerp_push.handles(row.company) \
         and str(row.ledger_reason or "").startswith(mrerp_contracts.UNKNOWN)
-    if not mrerp_unknown and (row.ledger_state != contracts.HELD or not _unknown(_job(row))):
+    job = _job(row)
+    if not mrerp_unknown and not (job and jobs.unknown(job)):
         return direct_push.dumps(direct_push.not_saved(document, direct_push.NO_PUSH_TO_CONFIRM))
     _allowed, held = direct_push.permitted([document])  # B4：「核了没有就写」也是写入，只在用户同意了的计划里
     if held:
         return direct_push.dumps(held[0])
-    if mrerp_unknown:
-        # 账本是 MR.ERP：MR.ERP 不能按号查重，照用户在 MR.ERP 看到的记下（同单据弹窗「已在 MR.ERP 核对」）：已入账记单号，
-        # 没有入账回到可再推
+    if mrerp_unknown or job.get("outlet") == unknown_rules.ASK:
+        # 账本是 MR.ERP（不能按号查重），或写 Express 的那台电脑核不了（用户 12-24）：照用户在账本里看到的记下（同单据弹窗「已在 …
+        # 核对」）：已入账记单号，没有入账回到可再推
         entered = tool_input.get("entered")
         if type(entered) is not bool:
             return direct_push.dumps(direct_push.not_saved(document, "entered_required: pass entered true or false from the user"))
@@ -905,6 +911,8 @@ def resolve_push_result(tool_input) -> str:
             return direct_push.dumps(direct_push.not_saved(document, str(error)[:300] or NOT_PERMITTED))
         outcome = _outcome(kind, name)
         return direct_push.dumps(direct_push.resolved(document, {key: outcome.get(key) for key in ("status", "docnum", "reason")}))
+    if job["status"] != "manual":  # 已经交回去、正等着原来那台电脑核
+        return direct_push.dumps(direct_push.resolved(document, {"status": direct_push.QUEUED}))
     try:
         api.retry(kind.doctype, name)
     except (frappe.ValidationError, frappe.PermissionError) as error:
@@ -1023,10 +1031,9 @@ TOOLS = [
      "handler": "pearnly_erp_portal.express.cc_tools.push_documents"},
     {"name": "erp_resolve_push_result", "label": "Confirmed a push result",
      "description": direct_push.resolve_description(
-         PROGRAM, "and ERP sends it back to the computer that was writing it, which checks Express by the "
-                  "document's number: it reports the number there if Express has it and writes it once if not (the "
-                  "same as Retry on the document). For a company whose books are MR.ERP, MR.ERP cannot be checked by "
-                  "number: entered true (with the MR.ERP number) records it as entered, false lets it be pushed again."),
+         PROGRAM, "so it can be pushed again. When the computer that was writing it into Express is online, ERP lets that "
+                 "computer check first and reports what it found; what the user said is recorded only when that computer "
+                 "cannot check, or when the books are MR.ERP."),
      "input_schema": {**direct_push.RESOLVE_SCHEMA, "properties": {**direct_push.RESOLVE_SCHEMA["properties"],
                                                                    "company": COMPANY_PROP}},
      "handler": "pearnly_erp_portal.express.cc_tools.resolve_push_result"},

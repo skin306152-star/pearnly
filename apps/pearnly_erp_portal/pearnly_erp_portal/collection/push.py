@@ -18,9 +18,10 @@ import frappe
 from frappe.utils import now_datetime
 
 from pearnly_core.cc_desktop import jobs
-from pearnly_core.cc_desktop.wire import ack_rules
+from pearnly_core.cc_desktop.wire import ack_rules, unknown_rules
 
 from pearnly_erp_portal.collection import contracts, snapshot
+from pearnly_erp_portal.express.contracts import VOIDED_AFTER_WRITE
 
 DOCTYPE = "ERP Collection"
 COMPANY = "ERP Company"
@@ -120,6 +121,17 @@ def cancel(job):
         jobs.cancel(job, CANCELLED)
 
 
+def resolve(job, entered, docnum="") -> bool:
+    """人在 Express 核对后记下（`cc_desktop.jobs.resolve`，这笔经 :func:`job_changed` 跟着改）；已经不是结果不明的回假。"""
+    return bool(job) and jobs.resolve(job, entered, docnum) is not None
+
+
+def outlet(job) -> str:
+    """这件写账结果不明时此刻怎么办（`wire.unknown_rules`）；不是结果不明的回空串。"""
+    found = jobs.find_by_name(job) if job else None
+    return (found or {}).get("outlet") or ""
+
+
 def retry(job) -> bool:
     """写进 Express 结果不明的写账件再排一次（共用 `cc_desktop.jobs.retry`：钉回原电脑，CC 桌面版按参照号查重；回执照常经
     :func:`job_changed` 记回）。不是转人工、原因不是结果不明的不动，回假。"""
@@ -149,7 +161,7 @@ def state_of(view) -> str:
         return contracts.WRITTEN
     if status == "leased":
         return contracts.WRITING
-    if status == "queued":
+    if status == "queued" and view.get("outlet") != unknown_rules.ASK:  # 等着原电脑核、它此刻核不了：停在结果不明、问人（12-24）
         return contracts.QUEUED
     return contracts.FAILED
 
@@ -162,7 +174,9 @@ def job_changed(view):
     doc = frappe.db.get_value(DOCTYPE, name, ["name", "status", "book_key", "company", "customer", "source", "job",
                                               "draft_version", "attempt", "withdraw_requested"], as_dict=True)
     if doc.status == contracts.WITHDRAWN:
-        _set(name, {"job": view.get("job")})
+        late = {"docnum": str(view.get("docnum") or "")[:40], "reason": VOIDED_AFTER_WRITE, "written_at": now_datetime()} \
+            if view.get("status") == "success" else {}  # 人核对说没有入账、撤回以后，原来那台电脑才报写成了：单号照实留下
+        _set(name, {"job": view.get("job"), **late})
         return  # 撤回在先，撤掉作业的回执不改它
     if doc.status == contracts.DRAFT or (doc.job and view.get("job") and view.get("job") != doc.job):
         return  # 退回草稿之后、或换了新写账件之后，上一件的回执不改它（草稿没有在跑的写账件）

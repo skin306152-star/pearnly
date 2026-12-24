@@ -17,6 +17,7 @@ from frappe import _
 from frappe.utils import now_datetime, nowdate
 
 from pearnly_core.cc_desktop import requests
+from pearnly_core.cc_desktop.wire import unknown_rules
 from pearnly_core.express_rules.contracts import codes
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.collection import contracts, snapshot, texts
@@ -893,6 +894,15 @@ def set_voucher(name, version, prefix, voucher) -> dict:
 # ── 确认卡、放行、撤回、状态 ─────────────────────────────────────────────────
 
 
+def _unknown_outlet(doc) -> str:
+    """写进 Express 结果不明的这笔此刻怎么办（`wire.unknown_rules`，同单据）；别的回空串。"""
+    from pearnly_erp_portal.collection import push
+
+    if not contracts.retryable(doc.status, doc.reason) or ledger.handles(doc.company):
+        return ""
+    return push.outlet(doc.job)
+
+
 def _view(doc) -> dict:
     return {"name": doc.name, "version": int(doc.draft_version or 0), "status": doc.status, "company": doc.company,
             "company_name": frappe.db.get_value(COMPANY, doc.company, "company_name") or doc.company,
@@ -911,15 +921,15 @@ def _view(doc) -> dict:
             "result_unknown": contracts.result_unknown(doc.status, doc.reason),
             # 正在写时点了撤回、还没了结（:func:`withdraw`）：状态词「撤回中」，不再给撤回
             "withdrawing": bool(int(doc.get("withdraw_requested") or 0)) and doc.status in (contracts.QUEUED, contracts.WRITING),
-            "retryable": contracts.retryable(doc.status, doc.reason) and not ledger.handles(doc.company),
-            # 写进 MR.ERP 结果不明：人去 MR.ERP 核对后记下（「已在 MR.ERP 核对」，:func:`check_unknown`）
-            "checkable": ledger.handles(doc.company) and ledger.unknown(doc),
+            "retryable": _unknown_outlet(doc) == unknown_rules.RECHECK,
+            # 写进 MR.ERP 结果不明、写进 Express 结果不明而原来那台电脑核不了的：人去账本里核对后记下（:func:`check_unknown`）
+            "checkable": _unknown_outlet(doc) == unknown_rules.ASK or (ledger.handles(doc.company) and ledger.unknown(doc)),
             "salesman": doc.salesman or "", "department": doc.department or "",
             "balances": frappe.parse_json(doc.balances) if doc.balances else {},
             # 写前被电脑拒、退回草稿（带原因，改了再放行；`push.job_changed`）
             "returned": doc.status == contracts.DRAFT and bool(int(doc.get("attempt") or 0)) and bool(doc.reason),
             # 已写进 MR.ERP 后在 ERP 撤回（转人工）：在 MR.ERP 里作废要的事实（单号、收款菜单、冲过的发票与金额）
-            **({"mrerp_voided": ledger.voided_facts(doc)} if ledger.voided(doc) else {}),
+            **({"mrerp_voided": ledger.voided_facts(doc)} if ledger.handles(doc.company) and ledger.voided(doc) else {}),
             **({"ledger": "mrerp"} if ledger.handles(doc.company) else {})}
 
 
@@ -1096,6 +1106,8 @@ def retry(name) -> dict:
     doc = _own(name, for_update=True)
     if ledger.handles(doc.company) or not contracts.retryable(doc.status, doc.reason):
         raise contracts.CollectionError(contracts.NOT_RETRYABLE, {"status": doc.status})
+    if _unknown_outlet(doc) == unknown_rules.ASK:
+        return _view(doc)  # 原来那台电脑核不了（页面开着时关了机、移除了）：不排，页面照此刻的样子问人
     if int(doc.get("withdraw_requested") or 0):
         # 撤回中写成了结果不明、人核对后要再写：撤回作罢（共用通道 `jobs.retry` 同样清掉要撤），否则下一次回执会被当成撤回
         frappe.db.set_value(DOCTYPE, name, "withdraw_requested", 0, update_modified=False)
@@ -1105,9 +1117,17 @@ def retry(name) -> dict:
 
 
 def check_unknown(name, entered, docnum=None) -> dict:
-    """写进 MR.ERP 结果不明的一笔：人在 MR.ERP 核对后记下（`collection.mrerp.resolve_unknown`）。权限同撤回；不是 MR.ERP、不是
-    结果不明的拒。``entered`` 只收布尔。"""
+    """结果不明的一笔：人在账本里核对后记下（MR.ERP `collection.mrerp.resolve_unknown`，Express `collection.push.resolve`）。权限同撤回；
+    不是结果不明的拒。``entered`` 只收布尔。"""
     doc = _own(name, for_update=True)
+    if not ledger.handles(doc.company) and contracts.retryable(doc.status, doc.reason) and type(entered) is bool:
+        from pearnly_erp_portal.collection import push
+        from pearnly_erp_portal.express import push as express_push
+
+        number = " ".join(str(docnum or "").split())
+        if push.resolve(doc.job, entered, number):
+            express_push.answered(DOCTYPE, name, entered, number, doc.reason)
+        return _view(frappe.get_doc(DOCTYPE, name))
     if not ledger.handles(doc.company) or not ledger.unknown(doc) or type(entered) is not bool:
         raise contracts.CollectionError(contracts.NOT_RETRYABLE, {"status": doc.status})
     ledger.resolve_unknown(doc, entered, docnum)

@@ -10,7 +10,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.cc_desktop import jobs
-from pearnly_core.cc_desktop.wire import ack_rules
+from pearnly_core.cc_desktop.wire import ack_rules, unknown_rules
 from pearnly_core.express_rules.push import reuse
 from pearnly_core.express_rules.push import choices as choice_rules, new_item_negallow
 from pearnly_core.write_precheck import choice_pages, remembered
@@ -279,13 +279,15 @@ def _view(doctype, row):
     if row.get("ledger_void_state"):
         # 已写进 Express、又在 ERP 作废的：看作废那一件（转人工的能重试，电脑重核原单再作废）
         void_job = jobs.find_by_name(row.ledger_void_job) if row.ledger_void_job else None
+        asks = _asks(row, void_job)
         return {"state": row.ledger_state or "", "docnum": row.ledger_docnum or "", "reason": row.ledger_void_reason or "",
                 "reason_label": pending.known_label(row.ledger_void_reason),
                 "void": row.ledger_void_state, "needed": [], "can_answer": False,
-                "can_retry": bool(void_job and void_job["status"] == "manual") and guard.has(CAPABILITIES[doctype][1]),
+                "can_retry": bool(void_job and void_job["status"] == "manual" and not asks) and guard.has(CAPABILITIES[doctype][1]),
+                "can_check": asks and guard.has(CAPABILITIES[doctype][1]),
                 # 作废那一件排队中、此刻在等 Express 关闭（同下）
                 "waiting": waiting.of_job(row.ledger_void_state, row.ledger_void_job)}
-    stuck = _pos_stuck(doctype, row, job)
+    stuck, asks = _pos_stuck(doctype, row, job), _asks(row, job)
     writer = guard.has(CAPABILITIES[doctype][1])
     pulled = withdrawing.shown(doctype, row, job)
     return {"state": row.ledger_state or "", "docnum": row.ledger_docnum or "", "reason": row.ledger_reason or "",
@@ -300,18 +302,27 @@ def _view(doctype, row):
             "needed": needed, "can_answer": bool(needed) and guard.has(CAPABILITIES[doctype][1]),
             # 代录交的那件不给「再写一次」（`retry` 拒：代录的单由代录再录；被拦那一项答过后不再列，按钮出来也只会报错）
             # 迟到写成转人工（已写进 Express、单号在单据上）不给「再写一次」：再写就是第二张（主会话 11-28；`retry` 也拒）
-            "can_retry": bool((job and job["status"] == "manual" and not blocked
-                               and not str(job.get("request_key") or "").startswith(push.OPERATOR_KEY))
-                              or withdrawing.can_retry(row, job)  # 撤回了的：从头再写一次
+            # 结果不明、原来那台电脑核不了的不给「重试」，问人（``can_check``）；能核的代录单也给：只是交回原来那台去核，不改成直写
+            "can_retry": bool((job and job["status"] == "manual" and not blocked and not asks
+                               and (jobs.unknown(job) or not str(job.get("request_key") or "").startswith(push.OPERATOR_KEY)))
+                              or withdrawing.can_retry(doctype, row, job)  # 撤回了的、核对过没有入账的：从头再写一次
                               or (stuck and not needed and (not job or job["status"] in ("manual", "cancelled"))))
             and row.ledger_reason != contracts.MOVED_DURING_WRITE and guard.has(CAPABILITIES[doctype][1]),
             # 收银日汇总 / 退货单停住（定不了、跨年、原单是手工处理的…）的出口：人标记「已在 Express 手工处理」（主会话 10-26）
             "can_mark_handled": bool(stuck) and guard.has(CAPABILITIES[doctype][1]),
+            # 结果不明、原来那台电脑核不了：人在 Express 核对后记下没有入账 / 已入账（:func:`resolve_unknown`，用户 12-24 两产品一套）
+            "can_check": asks and writer,
             # 还在等电脑的直写能撤回；写着时点了撤回、还没了结的显示「撤回中」（12-22，同 Cowork 录入页）
             "can_withdraw": pulled["can_withdraw"] and writer, "withdrawing": pulled["withdrawing"],
             "vat_whole": bool(row.get("vat_whole_document")),
             # 排队中、此刻在等 Express 关闭（有人开着这本账套；读的时候算、不写单据的原因栏）：弹窗显示现成那句
             "waiting": waiting.of_job(row.ledger_state, row.ledger_job)}
+
+
+def _asks(row, job) -> bool:
+    """结果不明的这件要不要问人：原来那台核不了的；单据已在 ERP 作废的也问——作废了的不再交给电脑（`push.still_wanted`），等不来结论。"""
+    found = (job or {}).get("outlet")
+    return found == unknown_rules.ASK or (found == unknown_rules.RECHECK and row.status == "void" and not row.get("ledger_void_state"))
 
 
 def _pos_stuck(doctype, row, job) -> bool:
@@ -565,14 +576,29 @@ ENTERED_VALUES = {"1": True, "true": True, "0": False, "false": False}  # 网页
 
 @frappe.whitelist(methods=["POST"])
 def resolve_unknown(doctype, name, entered, docnum=None):
-    """账本是 MR.ERP、停在结果不明的单：人去 MR.ERP 核对后记下（「已在 MR.ERP 核对」）。``entered``：已入账（带 MR.ERP 单号）记已写入，
-    没有入账回到可「重试」。权限同「重试」（这张单的写权限）；别的状态、别的账本拒。"""
+    """停在结果不明的单：人去账本里核对后记下（「已在 Express / MR.ERP 核对」）。``entered``：已入账（可带单号）记已写入，没有入账回到可
+    「重试」。权限同「重试」（这张单的写权限）；别的状态拒。库存单的原生作废：``entered`` 是「已作废」，没有作废的接着作废。"""
     row = _document(doctype, name, write=True)
     found = ENTERED_VALUES.get(str(entered).strip().lower())
-    if doc_ledger(row) != LEDGER_MRERP or not _mrerp_unknown(row) or found is None:
+    if found is None:
+        frappe.throw(_("Not permitted"), frappe.PermissionError)
+    if doc_ledger(row) != LEDGER_MRERP:
+        return _resolve_express(doctype, name, row, found, docnum)
+    if not _mrerp_unknown(row):
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     if not mrerp_push.resolve_unknown(doctype, name, found, docnum):
         frappe.throw(_("Not permitted"), frappe.PermissionError)
+    return _view(doctype, _document(doctype, name))
+
+
+def _resolve_express(doctype, name, row, entered, docnum) -> dict:
+    """:func:`resolve_unknown` 的 Express 那一半。答的这会儿原来那台电脑刚领走去核、或刚有了结论的不改，回单据此刻的样子，页面照它显示。"""
+    if row.get("ledger_void_state"):
+        if row.ledger_void_job and (jobs.resolve(row.ledger_void_job, True) if entered else jobs.release(row.ledger_void_job)):
+            push.answered(doctype, name, entered, before=row.ledger_void_reason)
+    else:
+        push.resolve_unknown(doctype, name, entered, " ".join(str(docnum or "").split()))
+    frappe.db.commit()
     return _view(doctype, _document(doctype, name))
 
 
@@ -601,7 +627,7 @@ def withdraw(doctype, name):
 def retry(doctype, name):
     """转人工的写账再写一次（人看过、处理好了）。电脑写失败会整笔回滚，所以按单据此刻的内容重新准备一件（重新取编码、
     重新核记住的选择，不对的停下来在这里选），不拿原来那份载荷再试；只有结果不明的（可能已经写进去了）原样再排、钉在原来
-    那台电脑上，由它按单据号查重。"""
+    那台电脑上由它核（代录的也一样）；那台核不了的不排，问人（:func:`resolve_unknown`）。"""
     row = _document(doctype, name, write=True)
     if doc_ledger(row) == LEDGER_MRERP:
         if not _mrerp_retryable(row):
@@ -615,13 +641,15 @@ def retry(doctype, name):
         void_job = jobs.find_by_name(row.ledger_void_job) if row.ledger_void_job else None
         if not void_job or void_job["status"] != "manual":
             frappe.throw(_("Not Permitted"), frappe.PermissionError)
+        if _asks(row, void_job):
+            return _view(doctype, row)  # 原来那台核不了：页面照此刻的样子问人
         jobs.retry(void_job["job"])  # 作废载荷不随单据变：原样再排，电脑先核原单再作废
         frappe.db.set_value(doctype, name, {"ledger_void_state": contracts.QUEUED, "ledger_void_reason": ""},
                             update_modified=False)
         frappe.db.commit()
         return _view(doctype, _document(doctype, name))
     job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
-    if withdrawing.can_retry(row, job):
+    if withdrawing.can_retry(doctype, row, job):
         if withdrawing.release(doctype, name):
             frappe.db.commit()
             push.send(doctype, name)
@@ -636,7 +664,9 @@ def retry(doctype, name):
         return _view(doctype, _document(doctype, name))
     if not job or job["status"] != "manual":
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
-    if str(job.get("request_key") or "").startswith(push.OPERATOR_KEY):
+    if _asks(row, job):
+        return _view(doctype, row)  # 原来那台核不了（页面开着时关了机、移除了）：不排，页面照此刻的样子问人
+    if not jobs.unknown(job) and str(job.get("request_key") or "").startswith(push.OPERATOR_KEY):
         frappe.throw(_("express.reason.operatorOwned"))  # 代录的单由代录再录，这里不改成直写
     if job["reason"] == jobs.LOST:
         jobs.retry(job["job"])

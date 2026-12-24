@@ -25,7 +25,9 @@ DOCUMENT = "Pearnly Express Operator Task Document"
 EVENT = "pearnly_operator_task"
 STATUSES = ("preparing", "queued", "running", "attention", "finished", "stopped")
 OPEN_STATES = ("pending", "queued")
-# 推送结果不明（产品回的原因码，同开始前确认）：人在 Express 核对后会变成已入账 / 没有入账，收尾时照样再问（10-29 测试机）
+# 推送结果不明（产品回的原因码，同开始前确认）：人在 Express 核对后会变成已入账 / 没有入账，收尾时照样再问（10-29 测试机）。
+# 两个码分两种出口（用户 12-24，两产品同一条，判据 `cc_desktop.wire.unknown_rules`）：``push.result_unknown`` 原来那台电脑核不了、
+# 问人；``cc_desktop.result_unknown`` 那台能核、给【重试】（重交就是交回原来那一件）
 RESULT_UNKNOWN = "push.result_unknown"
 # 同一件事 ERP 单据上记的是写账通道的码（`cc_desktop.jobs.LOST`）：两产品都要认（12-23 真机：只认上面那个，电脑迟到的回执补上单号后
 # 任务不再去问，对话一直显示失败）。ERP 的这种单点【重试】是交回原来那台电脑核对，所以「不重交」只看上面那个
@@ -727,7 +729,12 @@ def answer(name, doc_id, answers) -> dict:
         _wrap_up(doc)
         _save(doc)
         return view(doc)
-    if row is None or row.state != "not_done" or row.reason == RESULT_UNKNOWN or doc.status == "preparing":
+    if row is not None and doc.status != "preparing" and row.state == "not_done" and row.reason == RESULT_UNKNOWN:
+        # 点【重试】的这会儿，原来那台电脑核不了了（关了、移除了）：不交，回此刻的任务，卡换成问「没有入账 / 已入账」（12-24）
+        _wrap_up(doc)
+        _save(doc)
+        return view(doc)
+    if row is None or row.state != "not_done" or doc.status == "preparing":
         frappe.throw(_("Invalid request"))
     _resubmit(doc, [row], {row.doc_id: list(answers or [])})
     if answers:

@@ -818,14 +818,19 @@ class Access(Precheck):
     def test_document_states_for_written_queued_and_unknown(self):
         self.rows()
         docs = fake.STATE.db.table(self.push.PURCHASE)
-        jobs_by_name = {"J1": {"status": "manual", "reason": self.precheck.jobs.LOST},
+        jobs_by_name = {"J1": {"status": "manual", "reason": self.precheck.jobs.LOST, "outlet": "ask"},
+                        "J3": {"status": "manual", "reason": self.precheck.jobs.LOST, "outlet": "recheck"},
                         "J2": {"status": "queued", "reason": ""}}
         with mock.patch.object(self.precheck.jobs, "find_by_name", lambda name: jobs_by_name.get(name)):
             docs["PI-1"].update(ledger_state=E.WRITTEN, ledger_job=None)
             self.assertEqual(self.precheck.document_view("P:PI-1", self.push.PURCHASE, "PI-1")["reason"],
                              self.precheck.WRITTEN)
             docs["PI-1"].update(ledger_state=E.HELD, ledger_job="J1")
-            self.assertEqual(self.precheck.document_view("P:PI-1", self.push.PURCHASE, "PI-1")["state"], card.UNKNOWN)
+            view = self.precheck.document_view("P:PI-1", self.push.PURCHASE, "PI-1")
+            self.assertEqual((view["state"], view["reason"]), (card.UNKNOWN, "push.result_unknown"))  # 原来那台核不了：问人
+            docs["PI-1"].update(ledger_job="J3")  # 它能核：照常交，没有要选的
+            view = self.precheck.document_view("P:PI-1", self.push.PURCHASE, "PI-1")
+            self.assertEqual((view["state"], view["items"]), (card.CHECK, []))
             docs["PI-1"].update(ledger_job="J2")
             view = self.precheck.document_view("P:PI-1", self.push.PURCHASE, "PI-1")
             self.assertEqual((view["state"], view["reason"], view["ref"], view["party"]),

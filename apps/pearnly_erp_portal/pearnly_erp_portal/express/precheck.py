@@ -29,6 +29,7 @@ from frappe import _
 
 from pearnly_core import site_time
 from pearnly_core.cc_desktop import jobs
+from pearnly_core.cc_desktop.wire import unknown_rules
 from pearnly_core.express_operator import contracts as operator_contracts, menu_choice
 from pearnly_core.express_rules.contracts import codes as code_rules
 from pearnly_core.express_rules.contracts import pos as pos_contract
@@ -551,8 +552,11 @@ def document_view(doc_id, doctype, name, found=None, stored=None, limit="") -> d
     if head["ledger_state"] == contracts.HELD and head.get("ledger_reason") == contracts.MOVED_DURING_WRITE:
         # 迟到写成转人工：已写进 Express（单号在单据上），交人在 Express 里处理；不进「核对已入账 / 没入账」那一档（那个出口对它走不通）
         return {**view, "state": card.NOT_WRITABLE, "reason": WRITTEN}
-    if job and job.get("status") == "manual" and job.get("reason") == jobs.LOST:
-        return {**view, "state": card.UNKNOWN, "reason": jobs.LOST}
+    if job and jobs.unknown(job):
+        if job.get("outlet") == unknown_rules.ASK:
+            return {**view, "state": card.UNKNOWN, "reason": push.UNKNOWN_ASK}  # 原来那台核不了：问人（`guide_start.unknown_questions`）
+        if job.get("status") == "manual":
+            return {**view, "state": card.CHECK, "items": []}  # 交出去就是由原来那台去核那一件，载荷不变：没有要选的
     if job and job.get("status") not in ("manual", "cancelled"):
         return {**view, "state": card.NOT_WRITABLE, "reason": ALREADY_QUEUED}
     if limit:

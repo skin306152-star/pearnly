@@ -287,6 +287,7 @@ Check sheet,照合表
 Check the opening stock row,この期首明細を確認してください
 Checkbox,チェックボックス
 Checked a collection,入金の結果を確認しました
+Checked in Express,Express で確認済み
 Checked in MR.ERP,MR.ERP で確認済み
 Checked in {0}: {1} is voided,{0} で照合：{1} は取消済み
 Checked pending items,処理待ちの項目を確認しました
@@ -1074,7 +1075,9 @@ Not in the account set yet,会計データにまだありません
 Not in the list,一覧にありません
 Not in the selected month,選択した月ではありません
 Not permitted,権限がありません
+Not posted,記帳されていません
 Not saved: {0},保存されていません：{0}
+Not voided,取り消されていません
 Not written to Express (disconnected),Express 未書き込み（接続解除済み）
 Not written to Express: {0},Express に書き込めませんでした：{0}
 Note,備考
@@ -1404,6 +1407,7 @@ Requested By,申請者
 Reset,リセット
 Reset Password,パスワードを再設定
 Restore,復元
+Result in Express,Express での結果
 Result in MR.ERP,MR.ERP での結果
 Retry,再試行
 Return,返品・返金
@@ -2767,6 +2771,9 @@ express.state.handled,Express で手動処理済み
 express.state.refundPending,返品書き込み待ち
 express.state.written,書き込み済み
 express.summary.extra,追加分
+express.unknown.check,Express で確認済み
+express.unknown.not_voided,取り消されていません
+express.unknown.outcome,Express での結果
 express.void,Express で取消
 express.written.checked,確認済み、続行
 express.written.confirmedChecked,{0} での確認を記録
@@ -3108,8 +3115,8 @@ mrerp.reason.purchaseCash,MR.ERP の仕入は掛けでのみ登録できます�
 mrerp.reason.resultUnknown,結果は未確認です。再送信する前に MR.ERP で確認してください
 mrerp.reason.voidedAfterWrite,取消後に MR.ERP に書き込まれました
 mrerp.unknown.check,MR.ERP で確認済み
-mrerp.unknown.entered,計上されている
-mrerp.unknown.not_entered,計上されていない
+mrerp.unknown.entered,記帳済み
+mrerp.unknown.not_entered,記帳されていません
 mrerp.unknown.outcome,MR.ERP での結果
 nav.departments,部門
 nav.posReceipts,レジ記録

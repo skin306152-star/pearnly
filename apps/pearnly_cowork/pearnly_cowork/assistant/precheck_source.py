@@ -22,6 +22,7 @@ import json
 
 import frappe
 
+from pearnly_core.cc_desktop.wire import unknown_rules
 from pearnly_core.transaction import snapshot
 from frappe import _
 
@@ -129,6 +130,12 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
                 "legacy": {"state": "blocked", "message": refused["reason"]}}
     if moved:
         base["retargeted"] = moved
+    from pearnly_cowork.push import recheck
+
+    if lifecycle.result_unknown(doc.last_push_status, doc.last_push_reason) \
+            and recheck.outlet(doc.last_push_record) in (unknown_rules.RECHECK, unknown_rules.CHECKING):
+        # 上次结果不明、原来那台电脑能核：交出去就是由它核那一件（`tools._push_one`），没有要选的，也不问人（用户 12-24）
+        return {**base, "state": card.CHECK, "legacy": {"state": "ready"}}
     if lifecycle.result_unknown(doc.last_push_status, doc.last_push_reason):
         # 上次领单途中断了、结果不明：先在 Express 里核对（流程锁，防重复入账），不问别的
         legacy = {"state": "blocked", "reason": service.RESULT_UNKNOWN, "record": doc.last_push_record or "",

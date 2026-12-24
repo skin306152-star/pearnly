@@ -80,15 +80,25 @@ def shown(doctype, row, job) -> dict:
     return {"can_withdraw": _waits(doctype, row, task), "withdrawing": False}
 
 
-def can_retry(row, job) -> bool:
-    """撤回了的单能从头再写一次。"""
-    return _is_withdrawn(row) and (not job or job["status"] == "cancelled")
+def _released(row) -> bool:
+    """停下、那一件已经了结、点【重试】从头再写：撤回了的，和人核对过没有入账的（`push.resolve_unknown`）。"""
+    return _is_withdrawn(row) or (row.get("ledger_state") == contracts.HELD and row.get("ledger_reason") == jobs.NOT_ENTERED)
+
+
+def can_retry(doctype, row, job) -> bool:
+    """撤回了的、核对过没有入账的单能从头再写一次；代录的那种由代录再录，不改成直写。"""
+    if not _released(row) or (job and job["status"] != "cancelled"):
+        return False
+    if row.get("ledger_reason") != jobs.NOT_ENTERED:
+        return True
+    made = jobs.of_source(doctype, row.name)
+    return not (made and str(made[-1].get("request_key") or "").startswith(push.OPERATOR_KEY))
 
 
 def release(doctype, name) -> bool:
-    """【重试】一张撤回了的单：锁里仍是撤回的才放回排队（连点两次，第二次见已排就不动）。调用方提交后再交（`push.send`）。"""
+    """【重试】一张撤回了（或核对过没有入账）的单：锁里仍是这样的才放回排队（连点两次，第二次见已排就不动）。调用方提交后再交（`push.send`）。"""
     row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_reason"], as_dict=True, for_update=True) or {}
-    if not _is_withdrawn(row):
+    if not _released(row):
         return False
     push._set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_job": None, "ledger_reason": "", "ledger_needed": None})
     return True

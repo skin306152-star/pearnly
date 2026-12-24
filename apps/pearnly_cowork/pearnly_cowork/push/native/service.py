@@ -702,9 +702,18 @@ UNKNOWN_REASON = 'ERP_CONFIRMED_PUSH_RESULT_UNKNOWN'
 MAX_REDELIVERIES = MAX_ATTEMPTS
 
 
-def _lost_attempts(row):
+def lost_attempts(row):
     """丢在电脑手里几次；代录录到一半、这一次只是在等账套的（:func:`ack` 记了 ``outcome``）不计。"""
     return frappe.db.count(ATTEMPT, {'push_record': row.name, 'status': 'unknown', 'outcome': ['is', 'not set']})
+
+
+def allow_redelivery(name):
+    """人点了【重试】（`push.recheck.again`）：结果不明的这条之前要撤的作罢，原来那台来领单时照旧重发给它。别的状态不动。"""
+    with atomic():
+        row = _current(RECORD, name)
+        if row.status == 'manual' and row.result_unknown and getattr(row, 'withdraw_requested', 0):
+            row.withdraw_requested = 0
+            _save_record(row, now_utc())
 
 
 def _resting(row):
@@ -718,7 +727,7 @@ def redeliverable(row, device):
     """这条记录能不能重发给 ``device``（ADR-021 11-02 修订）：原来领它的就是这台电脑（CC 桌面版的投递；服务端 MR.ERP 执行器
     没有电脑，不重发），而且它丢在电脑手里——还在「领取中」（这台又来领单，说明手上这件已经丢了），或者过期后转成了结果不明、
     人还没核对；丢过的次数没到上限。电脑本机记着写没写过（推送记录号，`task_journal`；代录按批次文件读账套），重发不会写第二张。"""
-    if not device or (row.written_by_device or '') != device or _lost_attempts(row) >= MAX_REDELIVERIES:
+    if not device or (row.written_by_device or '') != device or lost_attempts(row) >= MAX_REDELIVERIES:
         return False
     if getattr(row, 'withdraw_requested', 0):
         return False  # 写着时要撤（:func:`withdraw_pending`）：不重发，按丢了转人工、结果不明（可能已写进去）
@@ -1120,6 +1129,10 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         row = _record(name, context)
         attempt = _attempt(row, adapter, attempt_token, fence)
         if row.status == 'success':
+            if success and _checked_by_person(row, attempt) and not row.external_docnum:
+                # 人核对后记了已入账、没填单号：原来那台电脑后来报上真单号，补上（别的不改）
+                row.external_docnum = call(text, express_docnum, length=140, optional=True) or None
+                _save_record(row, now_utc(now))
             return {**project(row), 'replayed': True}  # never replace a success receipt
         transition = acknowledgement(branch=row.branch, attempt=int(row.wire_attempt),
             success=success, outcome=outcome, error=error)
@@ -1127,6 +1140,8 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         response = _response(row.branch, transition.stage, docnum, line_modes, meta, target.get('adapter') or 'express')
         response_json = call(encode, response)
         ack_digest = call(digest, [transition.stage, success, docnum, error, line_modes, meta])
+        if success and _checked_by_person(row, attempt):
+            return _late_after_check(row, attempt, target, response, response_json, docnum, now)
         if attempt.status == 'finished':
             if attempt.ack_digest != ack_digest and _late_partial(row, attempt, success, docnum):
                 return _late_success(row, attempt, target, response, response_json, docnum, now)
@@ -1203,6 +1218,30 @@ def _late_partial(row, attempt, success, docnum):
     stored = json.loads(row.response_json or '{}') if row.response_json else {}
     return (row.active_attempt == attempt.name and isinstance(stored, dict)
             and common.late_partial_success(success, row.status, stored.get('meta'), docnum))
+
+
+CONFIRMED_NOT_ENTERED = 'confirmed_not_entered'
+
+
+def _checked_by_person(row, attempt):
+    """这次写入的结论是人核对后记下的（:func:`resolve_unknown`），电脑还没回过这一次。"""
+    return row.active_attempt == attempt.name and attempt.status == 'finished' and not attempt.ack_digest
+
+
+def _late_after_check(row, attempt, target, response, response_json, docnum, now):
+    """人核对说没有入账，原来那台电脑后来才报写成了：不能丢——账套里确实有这张。照实记成功与单号；人已经又推了一次、还没被电脑领走的那次
+    撤掉（不写第二张）。那次已经领走或写成的撤不了，账套里就是两张：票上照旧显示后一次，这里另记一条错误日志带两边的记录号与单号。"""
+    latest = frappe.db.get_value('Cowork OCR History', row.history, 'last_push_record', for_update=True)
+    if latest and latest != row.name:
+        newer = _current(RECORD, latest)
+        if newer.status in ('prepared', 'pending') and not newer.fence:
+            newer.status, newer.reason, newer.completed_at = 'cancelled', WITHDRAWN, now_utc(now)
+            _save_record(newer, now_utc(now))
+            push_state.withdrawn(newer)
+        else:
+            frappe.log_error(title='Cowork Express write landed after a person said it was not entered',
+                             message=f'{row.history}: {row.name} wrote {docnum or "-"}; now {newer.name} {newer.status} {newer.external_docnum or "-"}')
+    return _late_success(row, attempt, target, response, response_json, docnum, now)
 
 
 def _late_success(row, attempt, target, response, response_json, docnum, now):
@@ -1362,7 +1401,7 @@ def resolve_unknown(name, *, context, entered, docnum=None, now=None):
             attempt = _current(ATTEMPT, row.active_attempt)
             if attempt.status in {'leased', 'unknown'}:
                 attempt.status, attempt.completed_at = 'finished', timestamp
-                attempt.outcome = common.STAGE_SUCCESS if entered else 'confirmed_not_entered'
+                attempt.outcome = common.STAGE_SUCCESS if entered else CONFIRMED_NOT_ENTERED
                 persist(attempt)
         docnum = call(text, docnum, length=140, optional=True) or None
         row.result_unknown, row.lease_expires_at, row.completed_at = 0, None, timestamp
@@ -1372,7 +1411,7 @@ def resolve_unknown(name, *, context, entered, docnum=None, now=None):
                 {'resolution': 'checked_in_erp'}, target.get('adapter') or 'express'))
             completion.success(row, timestamp)
         else:
-            row.status, row.reason = 'manual', 'confirmed_not_entered'
+            row.status, row.reason = 'manual', CONFIRMED_NOT_ENTERED
         _save_record(row, timestamp)
         return project(row)
 

@@ -95,8 +95,9 @@ def _named(note, mrerp) -> str:
 
 UNCONFIRMED_NOTE = ("unconfirmed: the result is not known (the write may or may not be in Express: CC Desktop lost contact "
                     "while writing it). Say reason_text as given. Do not call it failed, do not release or withdraw it "
-                    "and do not record it again: on the ERP Collections page it has only Retry, which sends it to the "
-                    "same computer, and that computer does not write it twice.")
+                    "and do not record it again: on the ERP Collections page it has Retry, which sends it to the same "
+                    "computer, and that computer does not write it twice. When checkable is true that computer cannot "
+                    "check: ask the user to look in Express, then record what they found with erp_collection_resolve_result.")
 MRERP_UNCONFIRMED_NOTE = ("unconfirmed: the result is not known (MR.ERP took the import but it could not be read back). "
                           "Say reason_text as given. Do not call it failed and do not record it again: ask the user to check "
                           "in MR.ERP, then record what they found with erp_collection_resolve_result.")
@@ -501,17 +502,18 @@ def withdraw(tool_input) -> str:
 
 
 def preview_check(tool_input) -> list:
-    """「已在 MR.ERP 核对」卡片上列的（只读）：客户、各张发票、金额，加用户说的结果与 MR.ERP 单号。"""
+    """「已在 Express / MR.ERP 核对」卡片上列的（只读）：客户、各张发票、金额，加用户说的结果与单号。"""
     entered = tool_input.get("entered") is True
+    mrerp = _mrerp(service.status(str(tool_input.get("collection") or "")))
     return [*preview_withdraw(tool_input),
-            {"field": _("mrerp.unknown.outcome"), "before": "",
+            {"field": _("mrerp.unknown.outcome" if mrerp else "express.unknown.outcome"), "before": "",
              "after": _("mrerp.unknown.entered") if entered else _("mrerp.unknown.not_entered")},
-            *([{"field": _("MR.ERP No."), "before": "", "after": str(tool_input.get("docnum") or "")}]
+            *([{"field": _("MR.ERP No.") if mrerp else _("Express No."), "before": "", "after": str(tool_input.get("docnum") or "")}]
               if entered and tool_input.get("docnum") else [])]
 
 
 def check(tool_input) -> str:
-    """写进 MR.ERP 结果不明的一笔：照用户在 MR.ERP 看到的记下（`service.check_unknown`，同收款页「已在 MR.ERP 核对」）。"""
+    """结果不明的一笔：照用户在账本里看到的记下（`service.check_unknown`，同收款页「已在 Express / MR.ERP 核对」）。"""
     entered = tool_input.get("entered")
     if type(entered) is not bool:
         return _json({"status": "not_saved", "reason": "entered_required: pass entered true or false from the user"})
@@ -638,9 +640,9 @@ TOOLS = [
      "preview": "pearnly_erp_portal.collection.cc_tools.preview_withdraw",
      "handler": "pearnly_erp_portal.collection.cc_tools.withdraw"},
     {"name": "erp_collection_resolve_result", "label": "Confirmed a collection result", "modes": ["chat"],
-     "description": "A collection written into MR.ERP whose result is unknown (status unconfirmed: MR.ERP may or may not "
-                    "have it): record what the user found after checking in MR.ERP: entered true (with its MR.ERP number "
-                    "if they have it) records it as written, false records it as not entered so it can be withdrawn and "
+     "description": "A collection whose result is unknown (status unconfirmed: the books may or may not have it) and that "
+                    "is in MR.ERP or has checkable true: record what the user found after checking in MR.ERP or Express: "
+                    "entered true (with its number there if they have it) records it as written, false records it as not entered so it can be withdrawn and "
                     "recorded again. Only with the user's own answer; never guess. The user sees Allow / Deny first.",
      "input_schema": {"type": "object", "properties": {"collection": COLLECTION_PROP, "entered": {"type": "boolean"},
                                                        "docnum": {"type": "string"}}, "required": ["collection", "entered"]},

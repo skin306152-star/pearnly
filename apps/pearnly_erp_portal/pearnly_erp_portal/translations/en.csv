@@ -287,6 +287,7 @@ Check sheet,Check sheet
 Check the opening stock row,Check the opening stock row
 Checkbox,Checkbox
 Checked a collection,Checked a collection
+Checked in Express,Checked in Express
 Checked in MR.ERP,Checked in MR.ERP
 Checked in {0}: {1} is voided,Checked in {0}: {1} is voided
 Checked pending items,Checked pending items
@@ -1074,7 +1075,9 @@ Not in the account set yet,Not in the account set yet
 Not in the list,Not in the list
 Not in the selected month,Not in the selected month
 Not permitted,Not permitted
+Not posted,Not posted
 Not saved: {0},Not saved: {0}
+Not voided,Not voided
 Not written to Express (disconnected),Not written to Express (disconnected)
 Not written to Express: {0},Not written to Express: {0}
 Note,Note
@@ -1404,6 +1407,7 @@ Requested By,Requested By
 Reset,Reset
 Reset Password,Reset Password
 Restore,Restore
+Result in Express,Result in Express
 Result in MR.ERP,Result in MR.ERP
 Retry,Retry
 Return,Return
@@ -2767,6 +2771,9 @@ express.state.handled,Handled manually in Express
 express.state.refundPending,Refund to write
 express.state.written,Written
 express.summary.extra,Late receipts
+express.unknown.check,Checked in Express
+express.unknown.not_voided,Not voided
+express.unknown.outcome,Result in Express
 express.void,Cancel in Express
 express.written.checked,"Checked, continue"
 express.written.confirmedChecked,Confirmed checked in {0}
@@ -3108,8 +3115,8 @@ mrerp.reason.purchaseCash,MR.ERP purchases can only be entered on credit.
 mrerp.reason.resultUnknown,The result is not confirmed. Check in MR.ERP before sending again
 mrerp.reason.voidedAfterWrite,Written to MR.ERP after it was voided
 mrerp.unknown.check,Checked in MR.ERP
-mrerp.unknown.entered,It was entered
-mrerp.unknown.not_entered,It was not entered
+mrerp.unknown.entered,Posted
+mrerp.unknown.not_entered,Not posted
 mrerp.unknown.outcome,Result in MR.ERP
 nav.departments,Departments
 nav.posReceipts,Cashier Records

@@ -12,6 +12,7 @@ import base64
 from datetime import datetime, timedelta
 import hashlib
 import importlib
+import json
 import pathlib
 import sys
 import tempfile
@@ -27,7 +28,7 @@ import cc_desktop_fake as fake  # noqa: E402
 frappe = fake.install()
 
 from pearnly_core.cc_desktop import books, contracts, devices, documents, http_auth, jobs, requests  # noqa: E402
-from pearnly_core.cc_desktop.wire import ack_rules, link_contracts, queue_contracts, request_contracts, route_contracts  # noqa: E402
+from pearnly_core.cc_desktop.wire import ack_rules, link_contracts, queue_contracts, request_contracts, route_contracts, unknown_rules  # noqa: E402
 
 SITE = "testerp.localhost"
 KEY_A, KEY_B = "a" * 43, "b" * 43
@@ -664,6 +665,85 @@ class Queue(Base):
         self.assertEqual(self.lease(self.office)["jobs"], [])
         self.assertEqual((table()["status"], table()["reason"]), ("manual", jobs.LOST))
 
+    def lost_three_times(self):
+        job = self.enqueue()["job"]
+        for _ in range(4):
+            self.lease(self.office)
+        return job, lambda: fake.STATE.db.table(documents.JOB)[job]
+
+    def away(self, minutes=60):
+        fake.STATE.db.table(documents.DEVICE)[self.office.device]["last_seen_at"] = devices.now() - timedelta(minutes=minutes)
+
+    def test_the_computer_that_had_it_checks_first_and_a_person_is_asked_when_it_cannot(self):
+        """用户 12-24：先让原来那台电脑自己去核，核不出来再问人。"""
+        rules = unknown_rules.outlet
+        self.assertEqual([rules(able=True, lost=0), rules(able=True, lost=3), rules(able=True, lost=3, stopped=True),
+                          rules(able=True, lost=3, returned=True), rules(able=False, lost=0), rules(able=False, lost=0, returned=True),
+                          rules(able=False, lost=0, stopped=True)],
+                         ["recheck", "ask", "recheck", "checking", "ask", "ask", "ask"])
+        job, table = self.lost_three_times()
+        self.assertEqual((table()["status"], jobs.find_by_name(job)["outlet"]), ("manual", "ask"))  # 丢满三次
+        table()["cancel_requested"] = "x"
+        self.assertEqual(jobs.find_by_name(job)["outlet"], "recheck")                               # 人点过停止、那台在线
+        jobs.retry(job)
+        self.assertEqual(jobs.find_by_name(job)["outlet"], "checking")
+        self.away()
+        self.assertEqual(jobs.find_by_name(job)["outlet"], "ask")
+        self.assertEqual(jobs.find_by_name(self.enqueue(name="SD-9")["job"])["outlet"], "")         # 普通排队的不判
+
+    def test_a_persons_answer_settles_the_job_and_the_computers_own_receipt_is_never_lost(self):
+        for entered, docnum, status in ((True, "", "success"), (True, "IV-TYPED", "success"), (False, "", "cancelled")):
+            with self.subTest(entered=entered, docnum=docnum):
+                self.setUp()
+                job, table = self.lost_three_times()
+                said = jobs.resolve(job, entered, docnum)
+                self.assertEqual((said["status"], said["docnum"], said["reason"]), (status, docnum, "" if entered else jobs.NOT_ENTERED))
+                self.assertIsNone(jobs.resolve(job, not entered))            # 答过了：不再改
+                self.assertEqual(self.lease(self.office)["jobs"], [])        # 不再派给任何电脑
+                before = dict(table())
+                self.ack(self.office, job, result="failed", express_docnum=None, outcome="failed", error="x")
+                self.assertEqual(dict(table()), before)                      # 它说没写成：人说的为准
+                self.ack(self.office, job, express_docnum="IV-REAL")         # 它后来说写成了：照实记真单号
+                self.assertEqual((table()["status"], table()["docnum"]), ("success", "IV-REAL"))
+                self.assertTrue(self.changes[-1]["answered"])
+                self.assertTrue(self.ack(self.office, job, express_docnum="IV-REAL")["idempotent"])
+
+    def test_an_answer_that_comes_after_the_computer_took_it_back_changes_nothing(self):
+        job, table = self.lost_three_times()
+        jobs.retry(job)
+        self.assertEqual([j["log_id"] for j in self.lease(self.office)["jobs"]], [job])
+        self.assertIsNone(jobs.resolve(job, False))
+        self.assertIsNone(jobs.release(job))
+        self.assertEqual(table()["status"], "leased")
+
+    def test_a_void_a_person_found_undone_goes_back_to_the_queue_for_any_computer(self):
+        job, table = self.lost_three_times()
+        self.assertEqual((jobs.release(job)["status"], table()["route_device"], table()["attempt"]), ("queued", None, 0))
+        self.assertEqual(jobs.find_by_name(job)["outlet"], "")
+
+    def test_the_sweep_takes_back_and_asks_without_another_computer_and_costs_nothing_when_idle(self):
+        seen, real = [], frappe.db.sql
+        with mock.patch.object(frappe.db, "sql", lambda query, *a, **k: seen.append(" ".join(query.split())) or real(query, *a, **k)), \
+                mock.patch.object(jobs.devices, "peers", side_effect=AssertionError("nothing to look at")):
+            self.enqueue(name="SD-IDLE")                                     # 普通排队的不算
+            self.assertEqual(jobs.sweep(), 0)
+        self.assertEqual(len(seen), 1)                                       # 没有件时只有一条查询，按状态索引取，不扫全表
+        self.assertIn("WHERE status IN ('leased', 'queued')", seen[0])
+        meta = json.loads((ROOT / "apps/pearnly_core/pearnly_core/pearnly_core/doctype/pearnly_cc_job/pearnly_cc_job.json").read_text(encoding="utf-8"))
+        self.assertEqual(next(f["search_index"] for f in meta["fields"] if f["fieldname"] == "status"), 1)
+        [job] = [j["log_id"] for j in self.lease(self.office)["jobs"]]
+        table = lambda: fake.STATE.db.table(documents.JOB)[job]  # noqa: E731
+        table()["lease_expires_at"] = devices.now() - timedelta(minutes=5)
+        self.assertEqual((jobs.sweep(), table()["status"]), (0, "leased"))   # 那台还在线：代录一张单可以录很久，不收
+        self.away()
+        self.assertEqual((jobs.sweep(), table()["status"], table()["reason"]), (1, "queued", jobs.LOST))
+        self.assertEqual(self.changes[-1]["outlet"], "ask")                  # 产品当场就知道要问人
+        jobs.sweep()
+        self.assertEqual((table()["stage"], jobs.sweep()), (jobs.ASKING, 0))  # 说过一次不再说
+        self.away(0)
+        self.assertEqual([j["log_id"] for j in self.lease(self.office)["jobs"]], [job])  # 它回来了：自己领走去核
+        self.assertEqual(table()["stage"], "")
+
     def test_a_long_job_on_a_computer_still_online_is_not_taken_back(self):
         """代录一张单暂停超过租约（人在用 Express）：写账线这期间不来报到，但这台电脑的按需请求线程还在报到（在线）——别的电脑
         领单时续租约，不收回、不计次数（ADR-021 11-02 修订）。"""
@@ -859,10 +939,10 @@ class Queue(Base):
         self.assertEqual(self.lease(self.office)["jobs"], [])
         found = fake.STATE.db.table(documents.JOB)[job["job"]]
         self.assertEqual((found["status"], found["reason"]), ("manual", jobs.LOST))
-        self.assertFalse(jobs.lost_computer_left(job["job"]))
+        self.assertEqual(jobs.find_by_name(job["job"])["outlet"], "recheck")  # 点过撤回、那台在线：能核
         device = fake.STATE.db.table(documents.DEVICE)[self.office.device]
         token, device["token_digest"] = device["token_digest"], None
-        self.assertTrue(jobs.lost_computer_left(job["job"]))  # 那台电脑断开了：排回去也没有电脑能核
+        self.assertEqual(jobs.find_by_name(job["job"])["outlet"], "ask")  # 那台电脑断开了：没有电脑能核，问人
         device["token_digest"] = token
         jobs.retry(job["job"])  # 人核对后要再写：要撤的作罢
         self.assertTrue(jobs.find_by_name(job["job"])["maybe_written"])  # 那台核过之前还是可能已写，停止 / 撤回不撤
