@@ -6,7 +6,7 @@
 
 页面（复核页，电脑与手机）：明细行出「仓库」；「批量编辑」里有「仓库」一栏、只列在用的 01 / 30；全部设成 30、保存。
 库里：A 票这一行记着 30；推送准备不再问仓、载荷库存行带 ``loccod = 30``（载荷版本 ≥ 4），这一行的仓按存货对照的键记进账套记忆；
-没在行上选过的 B 票：A 推之前「要选的项」问一次默认仓、预选主仓 01；A 推过之后同一样东西照这一行记住的仓、不再问。跑完清掉造的数据。不连 Express、不发 LINE、不调模型。
+票面写「เครดิต 30 วัน」的新供应商随单带账期 30 天（12-24）。没在行上选过的 B 票：A 推之前「要选的项」问一次默认仓、预选主仓 01；A 推过之后同一样东西照这一行记住的仓、不再问。跑完清掉造的数据。不连 Express、不发 LINE、不调模型。
 """
 from __future__ import annotations
 
@@ -43,6 +43,7 @@ def stock_doc(number):
     fields = {{"direction": "purchase", "seller_name": "Flow seller", "seller_tax": {SELLER_TAX!r}, "buyer_tax": {MY_TAX!r},
               "buyer_name": "Flow Operator Co", "subtotal": "100", "vat": "7", "total_amount": "107", "date": period + "-01",
               "document_type": "tax_invoice", "invoice_number": number, "posting_kind": "stock",
+              "payment_method": "เครดิต 30 วัน", "due_date": str(frappe.utils.add_days(period + "-01", 30)),
               "items": [{{"name": {ITEM!r}, "qty": "1", "price": "100", "subtotal": "100", "posting_kind": "stock"}}]}}
     pages = [{{"page_index": 1, "fields": fields}}]
     made = storage.create_recognized(ws, pages, uuid4().hex, source="manual", confidence="high", ai_raw=pages)
@@ -112,6 +113,7 @@ row = frappe.get_doc("Cowork Push Record", prepared["name"]) if prepared.get("na
 payload = json.loads(row.payload_json or "{{}}") if row else {{}}
 out["prepared"] = {{"status": prepared.get("status"), "reason": prepared.get("reason") or ""}}
 out["loccod"] = [item.get("loccod") for item in payload.get("items") or []]
+out["terms"] = [(payload.get("supplier") or {{}}).get("payterm"), bool(payload.get("due_date_be")), (payload.get("supplier") or {{}}).get("code")]
 out["version"] = int(payload.get("payload_version") or 0)
 out["remembered"] = [dict(r) for r in frappe.get_all("Cowork Express Choice", filters={{"connection": conn, "kind": "location"}},
                                                     fields=["subject", "value"], limit_page_length=5)]
@@ -130,6 +132,8 @@ print(json.dumps(out, default=str))
          "saved": {k: rows[k] for k in ("asked", "prepared", "loccod", "version")},
          "ok": "location" not in rows["asked"] and rows["prepared"]["status"] == "prepared" and rows["loccod"] == ["30"]
          and rows["version"] >= 4},
+        {"case": "the supplier is new and goes with the 30 credit days printed on the document", "saved": rows["terms"],
+         "ok": rows["terms"] == [30, True, ""]},
         {"case": "the line's warehouse is remembered under the item key", "saved": rows["remembered"],
          "ok": rows["remembered"] == [{"subject": rows["subject"], "value": "30"}]},
         # 多仓没定仓：按这一行（这件东西）问、不预选不推荐（12-04「都不推荐默认仓」、12-05 旧整本账套默认仓不再定仓）
