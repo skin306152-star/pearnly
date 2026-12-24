@@ -1003,8 +1003,6 @@ Issued At (UTC),签发时间（UTC）
 Issued By,签发人
 Issued Request Digest,签发请求摘要
 Issues,问题
-It was entered,已入账
-It was not entered,未入账
 Item,项目
 Item Name,品名
 Items,物料
@@ -1405,7 +1403,7 @@ Push choices set for a client company or one of its branches,按客户公司或�
 Push record not found.,找不到推送记录。
 Pushed,推送时
 Pushed documents,推送了单据
-Pushed to MR.ERP before the menu fix; it may be in a menu without a journal and not posted. Check in MR.ERP before pushing again.,此单据在菜单修复前已推送至 MR.ERP，可能在未关联日记账的菜单中未入账，请在 MR.ERP 核对后再推送。
+Pushed to MR.ERP before the menu fix; it may be in a menu without a journal and not posted. Check in MR.ERP before pushing again.,此单据在菜单修复前已推送至 MR.ERP，可能在未关联日记账的菜单中没有入账，请在 MR.ERP 核对后再推送。
 Pushing documents,正在推送单据
 "Pushing is not enabled for this site, so nothing was sent.",本站点未启用推送，未发送任何内容。
 Pushing to this ERP is not supported.,不支持推送到此 ERP。
@@ -1856,7 +1854,7 @@ The ERP report uses an unsupported system type.,ERP 报告使用了不支持的�
 The ERP target context is inconsistent.,ERP 目标上下文不一致。
 The Express index tool is missing on this computer. Reinstall CC Desktop,此电脑缺少 Express 索引程序，请重新安装 CC 桌面版
 The MR.ERP customer code is too long. Choose the customer again,MR.ERP 客户代码超出允许长度，请重新选择客户
-The MR.ERP import failed. Nothing was posted,MR.ERP 导入出错，未入账
+The MR.ERP import failed. Nothing was posted,MR.ERP 导入出错，没有入账
 The MR.ERP import page shows no menu (setup incomplete or no permission).,无法读取 MR.ERP 导入页的菜单（设置未完成或账号无权限）。
 The MR.ERP menu settings changed: the chosen menu is gone or no longer linked to a journal. Choose again.,MR.ERP 菜单设置已变更（所选菜单不存在或未关联日记账），请重新选择。
 The OCR connection changed after this task was accepted.,任务受理后识别服务连接已变更。
@@ -3731,8 +3729,8 @@ intake.error.ERR_MRERP_CASH_SUPPLIER_NOT_CASH,MR.ERP 中供应商「เงิน
 intake.error.ERR_MRERP_CASH_SUPPLIER_NOT_CREATED,未能在 MR.ERP 中建立现金供应商。
 intake.error.ERR_MRERP_DEFAULT_CHANGED,所选的值在 MR.ERP 中已不存在，请重新选择。
 intake.error.ERR_MRERP_DEFAULT_CHOICE_REQUIRED,需要选择 MR.ERP 默认值，请选择后再推送。
-intake.error.ERR_MRERP_IMPORT_ERROR,MR.ERP 导入出错，未入账
-intake.error.ERR_MRERP_LEGACY_MENU_UNVERIFIED,此单据在菜单修复前已推送至 MR.ERP，可能在未关联日记账的菜单中未入账，请在 MR.ERP 核对后再推送。
+intake.error.ERR_MRERP_IMPORT_ERROR,MR.ERP 导入出错，没有入账
+intake.error.ERR_MRERP_LEGACY_MENU_UNVERIFIED,此单据在菜单修复前已推送至 MR.ERP，可能在未关联日记账的菜单中没有入账，请在 MR.ERP 核对后再推送。
 intake.error.ERR_MRERP_LINE_QTY_UNIT,数量换算为 MR.ERP 的单位后超出两位小数，无法录入。
 intake.error.ERR_MRERP_MASTER_UNREADABLE,无法读取 MR.ERP 主档。
 intake.error.ERR_MRERP_MENU_CHANGED,MR.ERP 菜单设置已变更（所选菜单不存在或未关联日记账），请重新选择。

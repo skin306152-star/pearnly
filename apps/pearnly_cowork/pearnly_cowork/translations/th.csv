@@ -1003,8 +1003,6 @@ Issued At (UTC),เวลาออก (UTC)
 Issued By,ผู้ออก
 Issued Request Digest,แฮชคำขอออกข้อมูลรับรอง
 Issues,ปัญหา
-It was entered,ลงบัญชีแล้ว
-It was not entered,ยังไม่ลงบัญชี
 Item,รายการ
 Item Name,ชื่อสินค้า
 Items,รายการ
@@ -1405,7 +1403,7 @@ Push choices set for a client company or one of its branches,ตัวเลื�
 Push record not found.,ไม่พบรายการส่ง
 Pushed,ตอนส่ง
 Pushed documents,ส่งเอกสารแล้ว
-Pushed to MR.ERP before the menu fix; it may be in a menu without a journal and not posted. Check in MR.ERP before pushing again.,เอกสารนี้ส่งเข้า MR.ERP ก่อนการแก้ไขเมนู อาจอยู่ในเมนูที่ไม่ได้เชื่อมโยงสมุดรายวันและยังไม่ลงบัญชี กรุณาตรวจสอบใน MR.ERP ก่อนส่งซ้ำ
+Pushed to MR.ERP before the menu fix; it may be in a menu without a journal and not posted. Check in MR.ERP before pushing again.,เอกสารนี้ส่งเข้า MR.ERP ก่อนการแก้ไขเมนู อาจอยู่ในเมนูที่ไม่ได้เชื่อมโยงสมุดรายวันและยังไม่บันทึกบัญชี กรุณาตรวจสอบใน MR.ERP ก่อนส่งซ้ำ
 Pushing documents,กำลังส่งเอกสาร
 "Pushing is not enabled for this site, so nothing was sent.",ไซต์นี้ยังไม่ได้เปิดใช้การส่งข้อมูล จึงไม่มีการส่งข้อมูลใด ๆ
 Pushing to this ERP is not supported.,ไม่รองรับการส่งไปยัง ERP นี้
@@ -3732,7 +3730,7 @@ intake.error.ERR_MRERP_CASH_SUPPLIER_NOT_CREATED,สร้างผู้จำ�
 intake.error.ERR_MRERP_DEFAULT_CHANGED,ค่าที่เลือกไม่มีใน MR.ERP แล้ว กรุณาเลือกใหม่
 intake.error.ERR_MRERP_DEFAULT_CHOICE_REQUIRED,กรุณาเลือกค่าเริ่มต้นของ MR.ERP สำหรับชุดบัญชีนี้ก่อนส่ง
 intake.error.ERR_MRERP_IMPORT_ERROR,การนำเข้า MR.ERP ผิดพลาด ไม่ได้บันทึกบัญชี
-intake.error.ERR_MRERP_LEGACY_MENU_UNVERIFIED,เอกสารนี้ส่งเข้า MR.ERP ก่อนการแก้ไขเมนู อาจอยู่ในเมนูที่ไม่ได้เชื่อมโยงสมุดรายวันและยังไม่ลงบัญชี กรุณาตรวจสอบใน MR.ERP ก่อนส่งซ้ำ
+intake.error.ERR_MRERP_LEGACY_MENU_UNVERIFIED,เอกสารนี้ส่งเข้า MR.ERP ก่อนการแก้ไขเมนู อาจอยู่ในเมนูที่ไม่ได้เชื่อมโยงสมุดรายวันและยังไม่บันทึกบัญชี กรุณาตรวจสอบใน MR.ERP ก่อนส่งซ้ำ
 intake.error.ERR_MRERP_LINE_QTY_UNIT,จำนวนที่แปลงเป็นหน่วยนับใน MR.ERP เกินทศนิยม 2 ตำแหน่ง ไม่สามารถบันทึกได้
 intake.error.ERR_MRERP_MASTER_UNREADABLE,ไม่สามารถอ่านข้อมูลหลักจาก MR.ERP ได้
 intake.error.ERR_MRERP_MENU_CHANGED,การตั้งค่าเมนูใน MR.ERP เปลี่ยนไป (เมนูที่เลือกไม่มีแล้วหรือไม่ได้เชื่อมโยงสมุดรายวัน) กรุณาเลือกใหม่

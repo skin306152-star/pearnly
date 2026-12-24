@@ -1948,7 +1948,7 @@ The MR.ERP customer code is too long. Choose the customer again	MR.ERP 客户代
 The invoice date is in the future. Correct it and submit again	票面日期晚于当前日期，请更正后重新提交	วันที่เอกสารเป็นวันในอนาคต กรุณาแก้แล้วส่งใหม่	伝票日付が未来です。直して再送信してください	mrerp.error.ERR_DATE_FUTURE
 Choose purchase or sales for this invoice and submit again	请选择此发票为进项或销项后重新提交	กรุณาเลือกว่าเอกสารนี้เป็นรายการซื้อหรือรายการขาย แล้วส่งใหม่	この伝票が仕入か売上かを選んで再送信してください	mrerp.error.ERR_DIRECTION_UNKNOWN
 The invoice number is longer than MR.ERP allows. Shorten it and submit again	发票号超出 MR.ERP 允许的长度，请缩短后重新提交	เลขที่เอกสารยาวเกินกว่าที่ MR.ERP รองรับ กรุณาแก้ให้สั้นลงแล้วส่งใหม่	請求書番号が MR.ERP の上限を超えています。短くして再送信してください	mrerp.error.ERR_INVOICE_NO_TOO_LONG
-The MR.ERP import failed. Nothing was posted	MR.ERP 导入出错，未入账	การนำเข้า MR.ERP ผิดพลาด ไม่ได้บันทึกบัญชี	MR.ERP の取込でエラーが発生しました。計上されていません	mrerp.error.ERR_MRERP_IMPORT_ERROR
+The MR.ERP import failed. Nothing was posted	MR.ERP 导入出错，没有入账	การนำเข้า MR.ERP ผิดพลาด ไม่ได้บันทึกบัญชี	MR.ERP の取込でエラーが発生しました。記帳されていません	mrerp.error.ERR_MRERP_IMPORT_ERROR
 This document type cannot be written to MR.ERP	此单据类型无法写入 MR.ERP	เอกสารประเภทนี้บันทึกลง MR.ERP ไม่ได้	この種類の伝票は MR.ERP に書き込めません	mrerp.error.ERR_MRERP_MODULE_UNAVAILABLE
 This item is not in MR.ERP	MR.ERP 中没有此物料	ไม่มีสินค้านี้ใน MR.ERP	この品目は MR.ERP にありません	mrerp.error.ERR_MRERP_ITEM_UNMAPPED
 This warehouse is not in MR.ERP	MR.ERP 中没有此仓库	ไม่มีคลังนี้ใน MR.ERP	この倉庫は MR.ERP にありません	mrerp.error.ERR_MRERP_WAREHOUSE_UNMAPPED

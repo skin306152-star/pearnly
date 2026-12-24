@@ -852,8 +852,6 @@ Issue Value,发出金额
 Issue documents and deduct stock,开单并出库
 Issued,出库数量
 Issues,发出
-It was entered,已入账
-It was not entered,未入账
 Item,物料
 Item / Description,品名/说明
 Item Cart,购物车
@@ -1686,7 +1684,7 @@ That warehouse is turned off,该仓库已停用
 The Express index tool is missing on this computer. Reinstall CC Desktop,此电脑缺少 Express 索引程序，请重新安装 CC 桌面版
 The LINE account that sent the document,发送此文件的 LINE 账号
 The MR.ERP customer code is too long. Choose the customer again,MR.ERP 客户代码超出允许长度，请重新选择客户
-The MR.ERP import failed. Nothing was posted,MR.ERP 导入出错，未入账
+The MR.ERP import failed. Nothing was posted,MR.ERP 导入出错，没有入账
 The MR.ERP import page shows no menu (setup incomplete or no permission).,无法读取 MR.ERP 导入页的菜单（设置未完成或账号无权限）。
 The POS daily total is not in the expected form. Import the POS export again,POS 日汇总的数据格式不对，请重新导入 POS 导出
 The Revenue Department replied in an unreadable format,税务局返回的数据格式无法解析
@@ -3067,7 +3065,7 @@ mrerp.error.ERR_INVOICE_NO_TOO_LONG,发票号超出 MR.ERP 允许的长度，请
 mrerp.error.ERR_MRERP_ACCOUNT_IN_USE,账号已在别处登录
 mrerp.error.ERR_MRERP_CASH_SUPPLIER_NOT_CASH,MR.ERP 中供应商「เงินสด」的科目不是现金或银行科目。
 mrerp.error.ERR_MRERP_CASH_SUPPLIER_NOT_CREATED,未能在 MR.ERP 中建立现金供应商。
-mrerp.error.ERR_MRERP_IMPORT_ERROR,MR.ERP 导入出错，未入账
+mrerp.error.ERR_MRERP_IMPORT_ERROR,MR.ERP 导入出错，没有入账
 mrerp.error.ERR_MRERP_ITEM_UNMAPPED,MR.ERP 中没有此物料
 mrerp.error.ERR_MRERP_LINE_QTY_UNIT,数量换算为 MR.ERP 的单位后超出两位小数，无法录入。
 mrerp.error.ERR_MRERP_MASTER_UNREADABLE,无法读取 MR.ERP 主档。

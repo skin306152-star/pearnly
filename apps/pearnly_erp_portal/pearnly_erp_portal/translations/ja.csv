@@ -852,8 +852,6 @@ Issue Value,払出金額
 Issue documents and deduct stock,伝票を登録して出庫
 Issued,出庫数量
 Issues,払出
-It was entered,計上されている
-It was not entered,計上されていない
 Item,品目
 Item / Description,品名・説明
 Item Cart,カート
@@ -1686,7 +1684,7 @@ That warehouse is turned off,この倉庫は無効です
 The Express index tool is missing on this computer. Reinstall CC Desktop,このパソコンに Express インデックスツールがありません。CC デスクトップを再インストールしてください
 The LINE account that sent the document,この書類を送ってきたLINEアカウント
 The MR.ERP customer code is too long. Choose the customer again,MR.ERP の顧客コードが長すぎます。顧客を選び直してください
-The MR.ERP import failed. Nothing was posted,MR.ERP の取込でエラーが発生しました。計上されていません
+The MR.ERP import failed. Nothing was posted,MR.ERP の取込でエラーが発生しました。記帳されていません
 The MR.ERP import page shows no menu (setup incomplete or no permission).,MR.ERP の取込画面からメニューを読み取れません（設定未完了または権限なし）。
 The POS daily total is not in the expected form. Import the POS export again,POS 日計のデータ形式が正しくありません。POS エクスポートを取り込み直してください
 The Revenue Department replied in an unreadable format,税務局の応答形式を解釈できません
@@ -3067,7 +3065,7 @@ mrerp.error.ERR_INVOICE_NO_TOO_LONG,請求書番号が MR.ERP の上限を超え
 mrerp.error.ERR_MRERP_ACCOUNT_IN_USE,アカウントは別の場所でログイン中です
 mrerp.error.ERR_MRERP_CASH_SUPPLIER_NOT_CASH,MR.ERP の仕入先「เงินสด」の勘定が現金・預金勘定ではありません。
 mrerp.error.ERR_MRERP_CASH_SUPPLIER_NOT_CREATED,MR.ERP に現金仕入先を作成できませんでした。
-mrerp.error.ERR_MRERP_IMPORT_ERROR,MR.ERP の取込でエラーが発生しました。計上されていません
+mrerp.error.ERR_MRERP_IMPORT_ERROR,MR.ERP の取込でエラーが発生しました。記帳されていません
 mrerp.error.ERR_MRERP_ITEM_UNMAPPED,この品目は MR.ERP にありません
 mrerp.error.ERR_MRERP_LINE_QTY_UNIT,MR.ERP の単位に換算した数量が小数点以下 2 桁を超えるため、登録できません。
 mrerp.error.ERR_MRERP_MASTER_UNREADABLE,MR.ERP のマスターデータを読み取れません。
