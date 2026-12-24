@@ -22,6 +22,8 @@
 *              用的是 FOR .NOT.DELETED() 的标签时多回 live|<序号>(这个查询的结果不含软删行)。
 *              查询一行一个:K|编号|表|字段|键值十六进制(已按字段宽度补空格);挑一个键表达式就是这个字段、或以「字段+」开头、
 *              没有筛选条件的标签,SEEK 到第一条、往后取到键前缀不再相同;输出 hit|编号|行号(含软删行),找不到合适标签输出
+*              F|编号|表|字段|键值十六进制|筛选条件十六进制(去掉空格和括号):只用筛选条件与它相同的标签(例:库存卡只含进货类行的那条),
+*              输出 hit|编号|行号|键十六进制(键里就有仓、日期、单号,调用方据此只读要的几行);
 *              notag|编号;最后 rows_done=.T.。
 * 传 <LOG> 时把结果写到指定文件(companion 走本地临时文件,不在共享账套留垃圾);
 * 缺省写 <DIR>\cdx_reindex_runner.log。可选参数可省略(NIL 防御兜底)。
@@ -185,7 +187,7 @@ STATIC PROCEDURE Rows(cDir, cQueries)
    // 按件品找 STCRD 一笔 531 次、持锁合计 2.8 秒，Express 抢这个索引锁只试一次，撞上就报 -120 / 丢分录。
    FOR EACH cLine IN ReadLines(cQueries)
       aParts := hb_ATokens(cLine, "|")
-      IF Len(aParts) >= 5 .AND. aParts[ 1 ] == "K"
+      IF Len(aParts) >= 5 .AND. (aParts[ 1 ] == "K" .OR. (aParts[ 1 ] == "F" .AND. Len(aParts) >= 6))
          AAdd(aQ, { Upper(aParts[ 3 ]), Len(aQ) + 1, aParts })
       ENDIF
    NEXT
@@ -215,7 +217,12 @@ STATIC PROCEDURE Rows(cDir, cQueries)
             cExpr := Upper(StrTran(OrdKey(i), " ", ""))
             IF cExpr == cField .OR. Left(cExpr, Len(cField) + 1) == cField + "+"
                cFor := Upper(StrTran(OrdFor(i), " ", ""))
-               IF Empty(cFor)
+               IF aParts[ 1 ] == "F"                  // 指明要哪一条筛选条件的标签（空格、括号不计），别的标签一律不用
+                  IF StrTran(StrTran(cFor, "(", ""), ")", "") == Upper(hb_HexToStr(aParts[ 6 ]))
+                     nTag := i
+                     EXIT
+                  ENDIF
+               ELSEIF Empty(cFor)
                   nTag := i
                   EXIT
                ELSEIF nLive == 0 .AND. (cFor == ".NOT.DELETED()" .OR. cFor == "!DELETED()" .OR. cFor == "NOTDELETED()")
@@ -233,7 +240,7 @@ STATIC PROCEDURE Rows(cDir, cQueries)
             OrdSetFocus(nTag)
             dbSeek(cKey, .T.)
             DO WHILE ! Eof() .AND. Left(OrdKeyVal(), Len(cKey)) == cKey
-               Out("hit|" + aParts[ 2 ] + "|" + LTrim(Str(RecNo())))
+               Out("hit|" + aParts[ 2 ] + "|" + LTrim(Str(RecNo())) + iif(aParts[ 1 ] == "F", "|" + hb_StrToHex(OrdKeyVal()), ""))
                dbSkip()
             ENDDO
          ENDIF
