@@ -57,6 +57,24 @@ class Effect(unittest.TestCase):
         self.assertEqual(head["vat_expensed"], "1,234.50")
         self.assertNotIn("vat_expensed", shown(bought(doc_lane="expense", vat_capitalized="0.00"))[0])
 
+    def test_the_default_stock_account_of_a_purchase_is_not_promised(self):
+        """期末盘存制的账套，电脑写的时候把默认存货科目换成购货科目：没人选过科目的采购不说。"""
+        for items in ([], [{"name": "a", "item_mode": "direct_account"}]):
+            self.assertNotIn("account", shown(bought(items=items, account_source="config_default"))[0])
+
+    def test_the_service_vat_basis_follows_the_history_like_the_computer_does(self):
+        basis = lambda srv, **more: E.effect(bought(**more), {**REPORTED, "reported_suppliers": [{"code": "S1", "srv": srv}, {"code": "S2", "srv": "12"}]}).get("service_vat")
+        self.assertEqual((basis("1", srv_vattyp="2"), basis("2", srv_vattyp="1")), ("accrual", "cash_basis"))   # 历史一贯：选过的不作数
+        self.assertEqual((basis("12", srv_vattyp="2"), basis("", srv_vattyp="2"), basis("12")), ("cash_basis", "cash_basis", None))
+        self.assertIsNone(basis("2", items=[{"name": "Ice", "code": "P1", "item_mode": "stock_item"}]))
+        self.assertIsNone(basis("2", vat_amount="0.00"))
+        self.assertIsNone(E.effect(bought(srv_vattyp="2"), {}).get("service_vat"))   # 没读过供应商档：不知道历史
+
+    def test_a_long_name_still_finds_its_line(self):
+        long = "x" * 70
+        found = E.effect(bought(items=[{"name": long[:50], "item_mode": "direct_account", "account": "5301"}, {"name": "b", "item_mode": "direct_account", "account": "5302"}]), REPORTED)
+        self.assertEqual(E.rows(found, "purchase", str, [long, "b"])["lines"], ["5301 · Fuel", "5302 · Rent"])
+
     def test_a_document_without_lines_goes_to_its_one_account(self):
         self.assertEqual(shown(bought(items=[]))[0]["account"], "5301 · Fuel")
 
