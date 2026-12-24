@@ -905,6 +905,7 @@ Line Discount,Line Discount
 Line No,Line No
 Line Total,Line Total
 Line prices include VAT,Line prices include VAT
+Line {0} {1}: {2} {3} = {4} {5},Line {0} {1}: {2} {3} = {4} {5}
 Lines,Lines
 Lines in this shift,Lines in this shift
 Linked to Express At,Linked to Express At
@@ -1756,6 +1757,7 @@ The printed total is missing,The printed total is missing
 The product code cannot be changed,The product code cannot be changed
 The product identifiers refer to different products,The product identifiers refer to different products
 The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.,The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.
+The quantity converted to the stock unit exceeds four decimal places and cannot be entered.,The quantity converted to the stock unit exceeds four decimal places and cannot be entered.
 The quantity is not a valid number,The quantity is not a valid number
 The quantity on line {0} is invalid,The quantity on line {0} is invalid
 The recognition queue is busy. Please send the document again shortly.,The recognition queue is busy. Please send the document again shortly.
@@ -2694,6 +2696,7 @@ express.error.cash_account_missing,No cash account is set in Express
 express.error.deposit_account_missing,Deposit is not set up for this account set
 express.error.invoice_not_found,The invoice is not in Express
 express.error.receipt_type_invalid,This receipt type has no usable account in Express
+express.fail.ERR_EXPRESS_LINE_QTY_UNIT,The quantity converted to the stock unit exceeds four decimal places and cannot be entered.
 express.fail.amounts_not_consistent,Amounts do not add up
 express.fail.bad_or_missing_date,Document date missing or unreadable
 express.fail.credit_note,Credit notes need a person to post them in Express
@@ -2763,6 +2766,7 @@ express.reason.resultUnknown,The result is not confirmed. Check in Express befor
 express.reason.stockInsufficient,Not enough stock in Express
 express.reason.stockShort,"{0} · Warehouse {1}: need {2}, have {3}"
 express.reason.taxMissing,The company has no 13-digit tax ID
+express.reason.unfitLine,Line {0} {1}: {2} {3} = {4} {5}
 express.reason.voidedAfterWrite,Written to Express after it was voided
 express.reason.warehouseUnmapped,The warehouse has no matching Express warehouse
 express.reason.writtenNeedsHandling,"Written to Express, needs manual handling"

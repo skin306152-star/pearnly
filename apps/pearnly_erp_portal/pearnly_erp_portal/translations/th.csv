@@ -905,6 +905,7 @@ Line Discount,ส่วนลดรายบรรทัด
 Line No,ลำดับบรรทัด
 Line Total,ยอดรวมบรรทัด
 Line prices include VAT,ราคาต่อรายการรวมภาษีมูลค่าเพิ่มแล้ว
+Line {0} {1}: {2} {3} = {4} {5},บรรทัดที่ {0} {1}: {2} {3} = {4} {5}
 Lines,รายการ
 Lines in this shift,ใบเสร็จในกะนี้
 Linked to Express At,เวลาที่เชื่อมต่อ Express
@@ -1756,6 +1757,7 @@ The printed total is missing,ไม่มียอดรวมตามเอก
 The product code cannot be changed,ไม่สามารถแก้ไขรหัสสินค้าได้
 The product identifiers refer to different products,รหัสในแถวนี้อ้างถึงสินค้าคนละรายการ
 The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.,จำนวนที่แปลงเป็นหน่วยนับใน MR.ERP เกินทศนิยม 2 ตำแหน่ง ไม่สามารถบันทึกได้
+The quantity converted to the stock unit exceeds four decimal places and cannot be entered.,จำนวนที่แปลงเป็นหน่วยนับสต็อกเกินทศนิยม 4 ตำแหน่ง ไม่สามารถบันทึกได้
 The quantity is not a valid number,จำนวนไม่ถูกต้อง
 The quantity on line {0} is invalid,จำนวนในบรรทัดที่ {0} ไม่ถูกต้อง
 The recognition queue is busy. Please send the document again shortly.,ระบบอ่านเอกสารมีคิวหนาแน่น กรุณาส่งเอกสารใหม่อีกครั้งในภายหลัง
@@ -2694,6 +2696,7 @@ express.error.cash_account_missing,ยังไม่ได้ตั้งบั
 express.error.deposit_account_missing,ชุดบัญชีนี้ยังไม่ได้ตั้งบัญชีเงินมัดจำ
 express.error.invoice_not_found,ไม่พบใบกำกับนี้ใน Express
 express.error.receipt_type_invalid,ประเภทการรับชำระนี้ไม่มีบัญชีที่ใช้ได้ใน Express
+express.fail.ERR_EXPRESS_LINE_QTY_UNIT,จำนวนที่แปลงเป็นหน่วยนับสต็อกเกินทศนิยม 4 ตำแหน่ง ไม่สามารถบันทึกได้
 express.fail.amounts_not_consistent,ยอดรวมไม่ตรงกัน
 express.fail.bad_or_missing_date,ไม่มีวันที่เอกสารหรืออ่านไม่ได้
 express.fail.credit_note,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง
@@ -2763,6 +2766,7 @@ express.reason.resultUnknown,ยังไม่ยืนยันผลการ
 express.reason.stockInsufficient,สินค้าคงเหลือใน Express ไม่พอ
 express.reason.stockShort,{0} · คลัง {1}: ต้องการ {2} มี {3}
 express.reason.taxMissing,บริษัทไม่มีเลขประจำตัวผู้เสียภาษี 13 หลัก
+express.reason.unfitLine,บรรทัดที่ {0} {1}: {2} {3} = {4} {5}
 express.reason.voidedAfterWrite,บันทึกเข้า Express หลังยกเลิก
 express.reason.warehouseUnmapped,คลังนี้ไม่มีคลังที่ตรงกันใน Express
 express.reason.writtenNeedsHandling,บันทึกเข้า Express แล้ว ต้องดำเนินการด้วยตนเอง

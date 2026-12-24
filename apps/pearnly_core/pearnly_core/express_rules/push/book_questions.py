@@ -43,10 +43,11 @@ FACTOR_PREFIX = FACTOR + ":"
 PER = "per"  # 「填换算」的另一个方向：``per:<1 库存单位 = 几票面单位>``（物料按箱记、票面按个写时只能这样填，反过来除不尽，D-97）
 # Express 的数量与换算率栏最多几位小数（TRNQTY / XTRNQTY / TFACTOR 都是 B(8,4)，108 本副本一致）
 STORED_DECIMALS = 4
-UNFIT = "[INVALID_QUANTITY] the quantity in the stock unit has more decimals than Express can hold"  # 与桌面版同一个码，两个产品都有这一句
+UNFIT = "ERR_EXPRESS_LINE_QTY_UNIT"  # 数量换成库存单位后 Express 的数量栏放不下；写法同 MR.ERP 的 ``ERR_MRERP_LINE_QTY_UNIT``（:func:`unfit_reason`）
 GIVEN_PREFIX = COST_GIVEN + ":"  # 成本题「填单位成本」的答案：``given:<每库存单位成本>``
 # 选项上「选它还要填一个数」：与引导引擎表单子题同一形状（P3 窗口 11-16 定）
 NUMBER_ENTRY = {"input": "number", "min_exclusive": "0"}
+MRERP_UNFIT = "ERR_MRERP_LINE_QTY_UNIT"  # 同上，写 MR.ERP 的（两位小数，`mrerp.item_units`）
 NEW_ITEM_SUBJECT = "new-item"  # 负库存题按账套记住的那一项（只记「允许」）
 CASH_SUBJECT = "cash"
 CASH_WORD = "เงินสด"
@@ -520,6 +521,19 @@ def times(qty, factor) -> Decimal:
     return near.normalize() + 0 if abs(found - near) < Decimal("1e-9") else found
 
 
+def unfit_reason(code: str, row: int, qty, unit, converted, base, name) -> str:
+    """换算后放不下的停下原因：``码:行号|票面数量|票面单位|换成的数|换成的单位|品名``，给人看时逐项说清（:func:`unfit_line`）。"""
+    parts = [str(row), _num(_dec(qty)), _text(unit), _num(_dec(converted).quantize(Decimal("0.000001"))), _text(base), _text(name)[:50]]
+    return code + ":" + "|".join(" ".join(part.replace("|", " ").replace(";", " ").split()) for part in parts)
+
+
+def unfit_line(reason) -> List[str]:
+    """:func:`unfit_reason` 的原因 → ``[行号, 数量, 单位, 换成的数, 换成的单位, 品名]``；不是这种原因、没带明细回空。"""
+    code, _sep, detail = _text(reason).partition(":")
+    parts = detail.split(";")[0].strip().split("|")
+    return parts if code in (UNFIT, MRERP_UNFIT) and len(parts) == 6 else []
+
+
 def storable(value: Decimal) -> bool:
     """这个数原样进得了 Express 的数量栏（小数不超过 :data:`STORED_DECIMALS` 位）。"""
     return -value.normalize().as_tuple().exponent <= STORED_DECIMALS
@@ -566,6 +580,6 @@ def remember_of(answers: Mapping[str, Mapping[str, str]]) -> Dict[str, Dict[str,
 
 
 __all__ = ["ALLOW", "CASH", "CASH_DOCTYPES", "COST", "COST_GIVEN", "COST_NONE", "DIRECT", "FACTOR", "FACTOR_PREFIX", "GIVEN_PREFIX",
-           "HOLD", "KINDS", "NEGATIVE", "NEW_ITEM_SUBJECT", "NUMBER_ENTRY", "OPERATOR", "OPERATOR_KINDS", "PER", "STORED_DECIMALS", "UNFIT", "UNIT", "UNIT_FALLBACK", "answer_name", "answer_problem", "apply", "as_decimal",
+           "HOLD", "KINDS", "MRERP_UNFIT", "NEGATIVE", "NEW_ITEM_SUBJECT", "NUMBER_ENTRY", "OPERATOR", "OPERATOR_KINDS", "PER", "STORED_DECIMALS", "UNFIT", "UNIT", "UNIT_FALLBACK", "answer_name", "answer_problem", "apply", "as_decimal",
            "cash_question", "conversion_options", "cost_questions", "facts_of", "held", "item_units", "norm", "questions", "remember_of",
-           "resolve_unit", "same_unit", "shortages", "storable", "times", "told_factor", "unit_questions", "unit_subject"]
+           "resolve_unit", "same_unit", "shortages", "storable", "times", "told_factor", "unfit_line", "unfit_reason", "unit_questions", "unit_subject"]

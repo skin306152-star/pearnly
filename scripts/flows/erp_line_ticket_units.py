@@ -6,7 +6,7 @@ LINE 保存（`intake.save_card`）、CC 引导卡的提交（`intake.submit_cha
 - 已有物料、票面「2 โหล」：问单位（不预选），填换算 12 → 单据行 2 โหล，写账件 24 ชิ้น、单价跟着换，ERP 库存动 24；再来一张不再问；另一张答按 ชิ้น 记 → 2 ชิ้น；
   没答的点保存 → 不入账；
 - 物料按箱记、票面按个写（24 ชิ้น，D-97 真机记成 288 箱）：两个「填换算」都写明谁等于几个谁，答「1 กล่อง = 12 ชิ้น」→ 单据行 24 ชิ้น、
-  库存动 2 箱、写账件 2 กล่อง @120；25 ชิ้น 换成箱除不尽 → 写账停下说数量无效，不写成 2.08；
+  库存动 2 箱、写账件 2 กล่อง @120；25 ชิ้น 换成箱除不尽 → 写账停下，说清哪一行、25 ชิ้น 换成了多少，不写成 2.08；
 - 换算取 2.5、0.5（单价除得尽）与 7、0.3333（除不尽）：数量 × 系数、行金额与单据合计一分不差，库存流水按换算后的数量动，进货成本仍等于行金额；
 - 单位是谁给的凭来源：没人选过单位的新物料，票面后来真印了「ชิ้น」→ 照写、物料记下来，不再要人选；同一件物料的两张单，一张选了单位，
   另一张的明细行不动、写账件跟着用选的；旧单（行上已抄了默认单位、物料的单位没人写过）→ 停下要人选。
@@ -364,8 +364,8 @@ def judge(params, results, camera_code=None):
             {"case": f"{where} 答 1 กล่อง = 12 ชิ้น：单据行 24 ชิ้น，写账件 2 กล่อง @120，库存动 2，金额不变", "seen": row["boxed"],
              "ok": row["boxed"].get("sent") == ["กล่อง", None, None, "2"] and row["boxed"].get("price") == ["120.0000", "240.00"]
              and row["boxed"].get("line") == ["ชิ้น", 24.0] and [row["boxed"]["books"][0][0], row["boxed"]["books"][0][2]] == [24.0, 2.0]},
-            {"case": f"{where} 25 ชิ้น 换成箱除不尽：不再问，写账停下说数量无效", "seen": [row["odd_asked"], row["odd"]],
-             "ok": not [asked for asked in row["odd_asked"] if asked[0] == "unit"] and str(row["odd"].get("reason") or "").startswith("[INVALID_QUANTITY]")
+            {"case": f"{where} 25 ชิ้น 换成箱除不尽：不再问，写账停下，原因带行号、票面数与换成的数", "seen": [row["odd_asked"], row["odd"]],
+             "ok": not [asked for asked in row["odd_asked"] if asked[0] == "unit"] and str(row["odd"].get("reason") or "").startswith("ERR_EXPRESS_LINE_QTY_UNIT:1|25|ชิ้น|2.083333|กล่อง|Flow boxed")
              and row["odd"].get("sent") == [None, None, None, None]},
             {"case": f"{where} 填换算 12：单据行仍是 2 โหล，写账件 24 ชิ้น，库存动 24", "seen": dozen,
              "ok": dozen.get("sent") == ["ชิ้น", None, None, "24"] and dozen.get("line") == ["โหล", 2.0] and dozen.get("moved") == 24.0},

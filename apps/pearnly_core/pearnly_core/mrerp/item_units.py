@@ -30,7 +30,7 @@ from pearnly_core.mrerp.masters import ITEM_UNITS  # 主档观测里那一栏：
 
 ANSWERS = "_mrerp_line_units"  # 冻结进载荷的 ``{归类键: 答案}``
 ASK = "ask"
-QTY_UNFIT = "ERR_MRERP_LINE_QTY_UNIT"  # 数量换成 MR.ERP 的单位后两位小数放不下（`mrerp.error.<码>` 四语）
+QTY_UNFIT = rules.MRERP_UNFIT  # 数量换成 MR.ERP 的单位后两位小数放不下（`mrerp.error.<码>` 四语）
 PER = rules.PER  # 填换算的另一个方向：``per:<1 标准单位 = 几票面单位>``；``factor:`` 是 1 票面单位 = 几标准单位（两个选项同 Express 那道题）
 TABLE, PRINTED = pack_lines.TABLE, "printed"  # 来源行上带的：单位表 ``[[单位, 几个基本单位], …]``、票面原样 ``{"qty", "unit"}``
 # 物料档完整资料（`stkmas/component/dupdata.php`）各栏位置
@@ -191,6 +191,13 @@ def fit(item: Dict[str, Any], units: Mapping[str, Any], direction: str, *, answe
     return ""
 
 
+def unfit_reason(item: Mapping[str, Any], row: int, label: str, units: Mapping[str, Any], direction: str, answer: str = "") -> str:
+    """:data:`QTY_UNFIT` 带上哪一行、哪个数、换成了多少（`book_questions.unfit_reason`）。"""
+    unit, qty = printed(item)
+    value, code = ratio(item, units, direction, answer) or Fraction(1), _known(units, direction)[0][0]
+    return rules.unfit_reason(QTY_UNFIT, row, qty, unit, rules.as_decimal(Fraction(rules._dec(qty)) * value), (units.get("names") or {}).get(code) or code, label)
+
+
 def in_stock_unit(qty: Any, factor: Any) -> Decimal:
     """出入库、调拨、调整的数量：换成标准单位。来源的物料挂着 MR.ERP 代码，基本单位就是那件的标准单位（同步来、改不了）。"""
     return rules.times(qty, rules._dec(factor) or Decimal(1))
@@ -250,4 +257,4 @@ def judge(rows: Iterable[Tuple[Mapping[str, Any], str, str, Mapping[str, Any]]],
 
 
 __all__ = ["ANSWERS", "ASK", "ITEM_UNITS", "PER", "PRINTED", "QTY_UNFIT", "TABLE", "accepted", "apply", "fit", "fits", "in_stock_unit", "judge", "of_product", "of_record",
-           "options", "printed", "question", "ratio", "refreshed", "rows_of", "subject", "uniform"]
+           "options", "printed", "question", "ratio", "refreshed", "rows_of", "subject", "unfit_reason", "uniform"]

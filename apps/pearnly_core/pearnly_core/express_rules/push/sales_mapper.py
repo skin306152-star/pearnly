@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.contracts.history import primary_page
-from pearnly_core.express_rules.push import book_questions, line_basis
+from pearnly_core.express_rules.push import line_basis
 from pearnly_core.express_rules.push.prior_doc import attach_prior_docnum
 from pearnly_core.express_rules.push.choices import LocationUndecided, apply_to_payload, catalog_line_accounts, new_items_in_base_units, with_line_kinds
 from datetime import date
@@ -443,8 +443,8 @@ def build_express_sales_payload(
         apply_to_payload(payload, choices, config.get("reported_customers"))
     except LocationUndecided:
         return fail("location_not_chosen")  # 多仓有库存行没定仓：不出载荷、不按主仓写（12-05 交单前兜底）
-    except line_basis.QuantityUnfit:
-        return fail(book_questions.UNFIT)  # 按填的换算换成库存单位后 Express 存不下：不悄悄舍掉小数（D-97）
+    except line_basis.QuantityUnfit as unfit:
+        return fail(str(unfit))  # 按填的换算换成库存单位后 Express 存不下：不悄悄舍掉小数（D-97）
     new_items_in_base_units(payload, choices, config.get("reported_products"))
     if pos is not None:
         payload["pos"] = pos

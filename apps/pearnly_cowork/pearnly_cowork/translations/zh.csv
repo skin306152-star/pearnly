@@ -1054,6 +1054,7 @@ Less zero-rated sales,减：零税率销售额
 Level,级别
 Light,灯光
 Line {0} ({1}): balance off by {2} — {3},第 {0} 行（{1}）余额差 {2}：{3}
+Line {0} {1}: {2} {3} = {4} {5},第 {0} 行 {1}：{2} {3} = {4} {5}
 List,列表
 List actions,列表操作
 List archived,列表已归档
@@ -1994,6 +1995,7 @@ The push data exceeds the size limit.,推送数据超过大小限制。
 The push record has changed. Reload and try again.,推送记录已更新，请重新加载后重试。
 The push target has changed. Prepare the invoice again.,推送目标已变更，请重新准备票据。
 The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.,数量换算为 MR.ERP 的单位后超出两位小数，无法录入。
+The quantity converted to the stock unit exceeds four decimal places and cannot be entered.,数量换算为库存单位后超出四位小数，无法录入。
 The quantity is not a valid number,数量不是有效数字
 The readback is not finished.,回读尚未完成。
 The readback request is invalid.,回读请求无效。
@@ -3716,6 +3718,7 @@ intake.error.ERR_BUSINESS,MR.ERP 返回错误，请在 MR.ERP 中核对
 intake.error.ERR_CUSTOMER_CODE_TOO_LONG,MR.ERP 客户代码超出允许长度，请重新选择客户
 intake.error.ERR_DATE_FUTURE,票面日期晚于当前日期，请更正后重新提交
 intake.error.ERR_DIRECTION_UNKNOWN,请选择此发票为进项或销项后重新提交
+intake.error.ERR_EXPRESS_LINE_QTY_UNIT,数量换算为库存单位后超出四位小数，无法录入。
 intake.error.ERR_INVOICE_NO_TOO_LONG,发票号超出 MR.ERP 允许的长度，请缩短后重新提交
 intake.error.ERR_LOCATION,Express 账套中无此仓库
 intake.error.ERR_MASTER_READ_FAILED,无法读取账套主档
@@ -3852,6 +3855,7 @@ intake.error.receipt_type_invalid,此收款方式在 Express 中没有可用科�
 intake.error.stockShort,{0} · 仓 {1}：需要 {2}，现有 {3}
 intake.error.stock_acc_group_missing,此账套没有存货科目组
 intake.error.stock_acc_group_required,请先为此账套选择存货科目组。
+intake.error.unfitLine,第 {0} 行 {1}：{2} {3} = {4} {5}
 intake.mrerpDefault.ap_account,应付科目
 intake.mrerpDefault.ar_account,应收科目
 intake.mrerpDefault.area,销售区域

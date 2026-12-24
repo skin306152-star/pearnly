@@ -905,6 +905,7 @@ Line Discount,行値引
 Line No,行番号
 Line Total,明細小計
 Line prices include VAT,明細単価は税込
+Line {0} {1}: {2} {3} = {4} {5},{0} 行目 {1}：{2} {3} = {4} {5}
 Lines,明細行
 Lines in this shift,このシフトのレシート
 Linked to Express At,Express 接続日時
@@ -1756,6 +1757,7 @@ The printed total is missing,伝票の合計がありません
 The product code cannot be changed,商品コードは変更できません
 The product identifiers refer to different products,この行の商品ID・コード・バーコードは別の商品を指しています
 The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.,MR.ERP の単位に換算した数量が小数点以下 2 桁を超えるため、登録できません。
+The quantity converted to the stock unit exceeds four decimal places and cannot be entered.,在庫単位に換算した数量が小数点以下 4 桁を超えるため、登録できません。
 The quantity is not a valid number,数量が正しい数値ではありません
 The quantity on line {0} is invalid,{0} 行目の数量が無効です
 The recognition queue is busy. Please send the document again shortly.,読み取りが混み合っています。しばらくしてからもう一度送ってください
@@ -2694,6 +2696,7 @@ express.error.cash_account_missing,Express に現金勘定が設定されてい�
 express.error.deposit_account_missing,この帳簿には手付金科目がありません
 express.error.invoice_not_found,この請求書は Express にありません
 express.error.receipt_type_invalid,この入金方法には Express で使える勘定科目がありません
+express.fail.ERR_EXPRESS_LINE_QTY_UNIT,在庫単位に換算した数量が小数点以下 4 桁を超えるため、登録できません。
 express.fail.amounts_not_consistent,金額が合いません
 express.fail.bad_or_missing_date,伝票日付がないか読み取れません
 express.fail.credit_note,返品・値引伝票は Express で手動で処理してください
@@ -2763,6 +2766,7 @@ express.reason.resultUnknown,結果が確認できません。Express で確認�
 express.reason.stockInsufficient,Express の在庫が足りません
 express.reason.stockShort,{0} · 倉庫 {1}：必要 {2}、在庫 {3}
 express.reason.taxMissing,会社に 13 桁の納税者番号がありません
+express.reason.unfitLine,{0} 行目 {1}：{2} {3} = {4} {5}
 express.reason.voidedAfterWrite,取消後に Express に書き込まれました
 express.reason.warehouseUnmapped,この倉庫に対応する Express の倉庫がありません
 express.reason.writtenNeedsHandling,Express に書き込み済み、手動処理が必要です

@@ -1054,6 +1054,7 @@ Less zero-rated sales,控除：ゼロ税率の売上高
 Level,レベル
 Light,ライト
 Line {0} ({1}): balance off by {2} — {3},{0} 行目（{1}）残高差 {2}：{3}
+Line {0} {1}: {2} {3} = {4} {5},{0} 行目 {1}：{2} {3} = {4} {5}
 List,リスト
 List actions,リストの操作
 List archived,リストをアーカイブしました
@@ -1994,6 +1995,7 @@ The push data exceeds the size limit.,送信データがサイズ制限を超え
 The push record has changed. Reload and try again.,送信記録が更新されました。再読み込みしてお試しください。
 The push target has changed. Prepare the invoice again.,送信先が変更されました。伝票を再度準備してください。
 The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.,MR.ERP の単位に換算した数量が小数点以下 2 桁を超えるため、登録できません。
+The quantity converted to the stock unit exceeds four decimal places and cannot be entered.,在庫単位に換算した数量が小数点以下 4 桁を超えるため、登録できません。
 The quantity is not a valid number,数量が正しい数値ではありません
 The readback is not finished.,読み戻しはまだ終わっていません。
 The readback request is invalid.,読み戻しのリクエストが無効です。
@@ -3716,6 +3718,7 @@ intake.error.ERR_BUSINESS,MR.ERP がエラーを返しました。MR.ERP で確�
 intake.error.ERR_CUSTOMER_CODE_TOO_LONG,MR.ERP の顧客コードが長すぎます。顧客を選び直してください
 intake.error.ERR_DATE_FUTURE,伝票日付が未来です。直して再送信してください
 intake.error.ERR_DIRECTION_UNKNOWN,この伝票が仕入か売上かを選んで再送信してください
+intake.error.ERR_EXPRESS_LINE_QTY_UNIT,在庫単位に換算した数量が小数点以下 4 桁を超えるため、登録できません。
 intake.error.ERR_INVOICE_NO_TOO_LONG,請求書番号が MR.ERP の上限を超えています。短くして再送信してください
 intake.error.ERR_LOCATION,この Express 会計データにこの倉庫はありません
 intake.error.ERR_MASTER_READ_FAILED,会計データのマスタを読み取れません
@@ -3852,6 +3855,7 @@ intake.error.receipt_type_invalid,この入金方法には Express で使える�
 intake.error.stockShort,{0} · 倉庫 {1}：必要 {2}、在庫 {3}
 intake.error.stock_acc_group_missing,この帳簿セットには在庫勘定グループがありません
 intake.error.stock_acc_group_required,先にこの会計データの在庫勘定グループを選んでください。
+intake.error.unfitLine,{0} 行目 {1}：{2} {3} = {4} {5}
 intake.mrerpDefault.ap_account,買掛金勘定
 intake.mrerpDefault.ar_account,売掛金勘定
 intake.mrerpDefault.area,販売地域

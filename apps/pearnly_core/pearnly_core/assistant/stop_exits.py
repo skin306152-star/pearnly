@@ -195,6 +195,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     "ERR_NEGATIVE_AMOUNT": ask("review", SERVER, "mrerp"),
     "ERR_QTY_UNREADABLE": ask("review", SERVER, "mrerp"),          # 明细数量读不懂又没行金额：人改这一格再推（11-19）
     "ERR_UNIT_PRICE_UNREADABLE": ask("review", SERVER, "mrerp"),   # 明细单价读不懂又没行金额：同上
+    "ERR_EXPRESS_LINE_QTY_UNIT": ask("review", SERVER, "p2"),       # 数量换成库存单位后 Express 四位小数放不下：人改数量或单位再写（12-24）
     "ERR_MRERP_LINE_QTY_UNIT": ask("review", SERVER, "mrerp"),     # 数量换成 MR.ERP 的单位后两位小数放不下：人改数量再推（12-24）
     "ERR_DUPLICATE_INVOICE": ask("fixed", SERVER, "mrerp"),              # 同号已在 MR.ERP：跳过 / 改号再录，不预选
     "ERR_NO_SEED_CUSTOMER": act("ledger_setting", "mrerp"),              # MR.ERP 里缺种子客户 / 物料：先在 MR.ERP 建

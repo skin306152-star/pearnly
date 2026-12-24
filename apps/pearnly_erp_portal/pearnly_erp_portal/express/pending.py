@@ -149,6 +149,14 @@ def stock_shortages(reason) -> list:
             for row in push_common.shortages_in_text(reason)]
 
 
+def unfit_lines(reason) -> list:
+    """换算后放不下的原因里是哪一行、哪个数（「第 2 行 น้ำดื่ม：25 ชิ้น = 2.083333 กล่อง」，写 Express 与 MR.ERP 同一句）；不是这种原因回 []。"""
+    from pearnly_core.express_rules.push import book_questions
+
+    found = book_questions.unfit_line(reason)
+    return [_("express.reason.unfitLine").format(found[0], found[5], *found[1:5])] if found else []
+
+
 def reason_label(state, reason) -> str:
     """给人看的一句（按当前语言）：认得的原因码给译文；要人选一次的、没有原因的写状态；电脑回报的码有译文给译文，
     没有译文的不露原文、说状态（12-03 NLT：原文是 CC 桌面版的中文技术信息）。"""
@@ -189,7 +197,7 @@ def known_label(reason) -> str:
         for key in (f"express.fail.{bare.group(1)}", f"mrerp.error.{bare.group(1)}"):
             text = _(key)
             if text != key:
-                return text
+                return "\n".join([text, *unfit_lines(reason)])
     from pearnly_core.cc_desktop.wire import ack_rules
 
     code = ack_rules.error_code(reason)  # 「[码] 原文」：码多为大写，收款单的几个照契约小写
@@ -467,4 +475,4 @@ def _operator_receipt(doctype, name) -> None:
 
 
 __all__ = ["GUIDED", "KINDS", "POSTED", "PRECHECK_PREFIXES", "REASONS", "guide_of", "writable", "STOCK_ROUTES", "counts", "ledger_of", "listed", "matches", "needs_person", "notify", "pending", "pending_counts",
-           "precheck_id", "reason_code", "reason_label", "stock_shortages"]
+           "precheck_id", "reason_code", "reason_label", "stock_shortages", "unfit_lines"]

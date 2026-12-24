@@ -23,7 +23,7 @@ from pearnly_core.cc_desktop import books, devices, jobs
 from pearnly_core.cc_desktop.wire import ack_rules, link_contracts, unknown_rules
 from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import choices as choice_rules, line_basis, pack_lines
+from pearnly_core.express_rules.push import book_questions, choices as choice_rules, line_basis, pack_lines
 
 from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry
 from pearnly_erp_portal.masters import company as companies, document_department
@@ -353,6 +353,7 @@ def _lines(doctype, doc):
         else:
             stock = goods and bool(line.product)
         # 包装单位（箱 = 12）：带上 ERP 商品单位表的换算率（CC 桌面版按 Express 主档的包装单位照原生记法写，认不出时按它换；验收 10-25）
+        qty = line.qty
         base, factor = stock_entry.base_unit(line.product, product, line.unit, strict=False, company=company,
                                              document=getattr(doc, "name", None)) \
             if stock and line.product else ("", None)
@@ -360,8 +361,11 @@ def _lines(doctype, doc):
         # 还没提交的收单行带着「票面读来的」记号（`ticket_units.READ`）：票面真印了那个默认单位，照票面
         printed = code or not (stock and line.product) or (line.unit and line.get(ticket_units.READ))
         unit = line.unit if printed else ticket_units.sent_unit(product, line.unit, line.product, getattr(doc, "name", None) or "-")  # loop-query: 只有抄了默认单位的旧行才查一次
+        if factor and line.product not in tables and not book_questions.storable(contracts.d(factor)):
+            # 换算率 4 位小数放不下（1 个 = 1/12 箱，D-97）：照票面记会差一点（24 × 0.0833），换成库存单位的数量交；MR.ERP 在共用层按票面换
+            qty, unit, factor = book_questions.times(line.qty, factor), base, None
         out.append({"name": line.description or product.get("product_name") or code, "code": code, "unit": unit,
-                    "qty": line.qty, "amount": line.line_total, "stock": stock, "warehouse": line.warehouse or "",
+                    "qty": qty, "amount": line.line_total, "stock": stock, "warehouse": line.warehouse or "",
                     "loccod": warehouses.get(line.warehouse, "") if line.warehouse else "",
                     **({"factor": factor} if factor and factor != 1 else {}),
                     **(pack_lines.pack(base, factor) if factor and not code else {}),  # 随单新建时按基本单位交（12-23 D-61）
@@ -466,14 +470,18 @@ UNFIT_KEY = stock_entry.UNFIT_KEY  # 单上带的记号：有一行换成库存�
 
 
 def _unfit(lines, out) -> dict:
-    """有一行按人填的换算（或 ERP 自己定的包装）换成库存单位后，小数多到 Express 存不下（25 个、一箱 12 个，D-97）→ 记号；没有回空。
+    """有一行按人填的换算（或 ERP 自己定的包装）换成库存单位后，小数多到 Express 存不下（25 个、一箱 12 个，D-97）→ 停下原因；没有回空。
     单位是 Express 自己的包装的不看：电脑按 Express 的系数写。"""
-    for line, item in zip(lines, out):
-        factor = contracts.d(item.get("factor") or 1)
-        if item["stock"] and factor != 1 and not ticket_units.unit_rules.storable(ticket_units.unit_rules.times(item["qty"], factor)) \
-                and not (item["code"] and frappe.db.exists("ERP Product Unit", {  # loop-query: 只有放不下的那几行
-                    "parenttype": "ERP Product", "parent": line.product, "unit_name": line.unit, ticket_units.SOURCE: ["is", "not set"]})):
-            return {UNFIT_KEY: True}
+    for row, (line, item) in enumerate(zip(lines, out), start=1):
+        converted = book_questions.times(item["qty"], item.get("factor") or 1)
+        if not item["stock"] or not line.product or pack_lines.TABLE in item or book_questions.storable(converted):
+            continue
+        if item.get("factor") and item["code"] and frappe.db.exists("ERP Product Unit", {  # loop-query: 只有放不下的那几行
+                "parenttype": "ERP Product", "parent": line.product, "unit_name": line.unit, ticket_units.SOURCE: ["is", "not set"]}):
+            continue
+        product = frappe.db.get_value("ERP Product", line.product, ["base_unit", "unit"], as_dict=True) or {}  # loop-query: 同上，找到就回
+        return {UNFIT_KEY: book_questions.unfit_reason(book_questions.UNFIT, row, line.qty, line.unit, converted,
+                                                       product.get("base_unit") or product.get("unit"), item["name"])}
     return {}
 
 
@@ -579,7 +587,7 @@ def _prepare_body(doctype, company, body):
     prepared = stock_entry.prepare if doctype in (STOCK, COUNT) else prepare.prepare
     result = prepared(body, _company(company), masters.ensure)
     if unfit and "payload" in result:  # 判定卡、代录预检、写入都经这里：同一个结论
-        result = {"failed": ticket_units.unit_rules.UNFIT, "book": result.get("book") or {}}
+        result = {"failed": unfit, "book": result.get("book") or {}}
     return result, vat_fields, unmapped
 
 

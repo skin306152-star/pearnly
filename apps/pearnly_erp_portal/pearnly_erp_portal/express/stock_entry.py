@@ -38,7 +38,7 @@ from pearnly_erp_portal.express import book_match, choices, contracts, conversat
 from pearnly_erp_portal.masters import document_department
 from pearnly_erp_portal.products import ticket_units
 
-UNFIT_KEY = "unit_unfit"  # 单上带的记号：有一行换成库存单位后 Express 的数量栏放不下（1 个 ÷ 12，D-97）
+UNFIT_KEY = "unit_unfit"  # 单上带的停下原因：有一行换成库存单位后 Express 的数量栏放不下（1 个 ÷ 12，D-97）
 DOCTYPE = "ERP Stock Entry"
 PAYLOAD_VERSION = 6
 # 调拨 RL 与作废 RL：CC 桌面版认得 RL 起的版本（合入时取 main 上当时最大的载荷版本 + 1，见 companion payload_contract）
@@ -179,7 +179,7 @@ def document(name, ref, base=False) -> dict:
     换算率 ``factor``），CC 桌面版按 Express 主档的包装单位照原生记法写（`stock_units`）；``base=True`` 换成库存单位（盘点轧差用）。"""
     doc = frappe.get_doc(DOCTYPE, name)
     doctype = kind(doc)
-    products, warehouses, lines, unfit = {}, {}, [], False
+    products, warehouses, lines, unfit = {}, {}, [], ""
     adjust = doc.direction == ADJUST_DIRECTION
     base = base or adjust  # 物料调整按库存单位轧差
     # 盘点不改台（10-26）；物料调整写 TK 也不带台号（TK 是轧差后的数）
@@ -200,7 +200,8 @@ def document(name, ref, base=False) -> dict:
         whole = base or not book_questions.storable(factor)  # 换算率栏放不下（1 ÷ 12）：换成库存单位的数量交（D-97）
         if whole:
             qty, unit, cost = book_questions.times(qty, factor), stock_unit, cost / factor
-            unfit = unfit or not book_questions.storable(qty)
+            if not unfit and not book_questions.storable(qty):
+                unfit = book_questions.unfit_reason(book_questions.UNFIT, index, line.qty, line.unit, qty, stock_unit, product.get("product_name"))
         if not product.get("express_code"):  # 单位没人写过的让人选；以前抄了默认单位、后来选过的用选的（12-23 D-38）
             unit = ticket_units.sent_unit(product, unit, line.product, name)  # loop-query: 只有抄了默认单位的旧行才查一次
         if doctype == COUNT and doc.direction == "out":
@@ -244,7 +245,7 @@ def document(name, ref, base=False) -> dict:
     if missing:
         body["unmapped_warehouses"] = missing  # Express 里没有对应仓库的仓：`push.send` 停下交人（G15）
     if unfit:
-        body[UNFIT_KEY] = True  # 换成库存单位后 Express 的数量栏放不下：`push._prepare_body` 停下
+        body[UNFIT_KEY] = unfit  # 换成库存单位后 Express 的数量栏放不下：`push._prepare_body` 停下
     return body
 
 

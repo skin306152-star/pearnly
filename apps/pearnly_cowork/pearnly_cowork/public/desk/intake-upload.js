@@ -135,7 +135,7 @@
 		// 小助手回报的码是大写（`[ENTRY_NOT_BALANCED]`），词条有的是小写（`intake.error.entry_not_balanced`）：两种都认。
 		for (const key of [`intake.error.${code}`, `intake.error.${code.toLowerCase()}`]) {
 			const translated = __(key);
-			if (translated !== key) return code === "STOCK_INSUFFICIENT" ? [translated, ...stock_shortages(text)].join("\n") : translated;
+			if (translated !== key) return [translated, ...(code === "STOCK_INSUFFICIENT" ? stock_shortages(text) : unfit_lines(text))].join("\n");
 		}
 		// 小助手回报的「[码] 原文」没有词条：不露原文（12-03 NLT），同服务端 `export_facts.reason_text`
 		return /^\[[A-Z0-9_]+\]/.test(text) ? __("Failed") : __(text);
@@ -158,6 +158,12 @@
 		return body.split(", ").map(part => part.trim().match(/^(.+?)@(\S+) need (\S+) have (\S+)(?: item \S+)?(?: new)?$/))
 			.filter(Boolean).map(([, item, loc, need, have]) =>
 				__("intake.error.stockShort", [item.trim(), loc === "all" ? __("All") : loc, need, have]));
+	};
+	/** 换算后放不下的是哪一行、哪个数：同服务端 `book_questions.unfit_line` 的解析（``码:行号|数量|单位|换成的数|换成的单位|品名``）。 */
+	const unfit_lines = text => {
+		const [, detail] = text.match(/^ERR_(?:EXPRESS|MRERP)_LINE_QTY_UNIT:([^;]*)/) || [];
+		const parts = (detail || "").trim().split("|");
+		return parts.length === 6 ? [__("intake.error.unfitLine", [parts[0], parts[5], ...parts.slice(1, 5)])] : [];
 	};
 	/** 同一份原件识别出来的全部票（按原件内的顺序）：服务端一页最多 100 张，翻页取到底（一份 176 张的，原来第 101 张起切不到别的票）。 */
 	p.intake_sibling_names = async source_file => {

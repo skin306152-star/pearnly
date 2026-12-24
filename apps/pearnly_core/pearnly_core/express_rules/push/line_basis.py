@@ -40,7 +40,8 @@ def cost_prefix(document) -> str:
 
 
 class QuantityUnfit(ValueError):
-    """按人填的换算换成库存单位后，小数多到 Express 存不下（1 个 ÷ 12）：这张不写，由人改单位或数量（`book_questions.UNFIT`）。"""
+    """按人填的换算换成库存单位后，小数多到 Express 存不下（1 个 ÷ 12）：这张不写，由人改单位或数量。内容是停下原因
+    （`book_questions.unfit_reason`：哪一行、哪个数）。"""
 
 
 def _unit_options(facts, product, unit: str) -> List[Dict[str, Any]]:
@@ -131,20 +132,25 @@ def decide(rows: Iterable[tuple], *, facts: Optional[Mapping[str, Any]], directi
 
 def apply(items: Iterable[Dict[str, Any]], applied: Mapping[str, Any], norm_of: Callable, stock_modes: Iterable[str]) -> None:
     """把定下的写进载荷行：单位 → ``unit_code`` 或 ``factor``；成本 → ``cost_choice`` / ``cost``（只给销货出库行）。填的是「1 库存单位 = 几票面
-    单位」的，换算率多半除不尽、换算率栏放不下：直接换成库存单位的数量（行金额不变），放不下的抛 :class:`QuantityUnfit`。"""
+    单位」的：换算率 4 位小数放得下（1 ÷ 4）照样写 ``factor``，电脑按票面单位记；放不下（1 ÷ 12）换成库存单位的数量（行金额不变），数量也放不下的抛
+    :class:`QuantityUnfit`。"""
     units, bases, costs = applied.get("line_units") or {}, applied.get("unit_bases") or {}, applied.get("costs") or {}
-    for item in items or () if units or costs else ():
+    for row, item in enumerate(items or () if units or costs else (), start=1):
         if str(item.get("item_mode") or "") not in stock_modes:
             continue
         at = line_key(str(item.get("code") or "").strip(), norm_of(item.get("name")))
         key = unit_key(at, str(item.get("unit") or ""))
         code, _sep, number = str(units.get(key) or "").partition(":")
         if code == rules.PER and not item.get("factor"):
-            converted = pack_lines.in_base(item, bases.get(key) or "", rules.as_decimal(rules.told_factor(units[key])))
-            if not rules.storable(rules._dec(converted["qty"])):
-                raise QuantityUnfit(str(item.get("name") or ""))
-            item.clear()
-            item.update(converted)
+            factor = rules.as_decimal(rules.told_factor(units[key]))
+            if rules.storable(factor):
+                item["factor"] = rules._num(factor)
+            else:
+                converted = pack_lines.in_base(item, bases.get(key) or "", factor)
+                if not rules.storable(rules._dec(converted["qty"])):
+                    raise QuantityUnfit(rules.unfit_reason(rules.UNFIT, row, item.get("qty"), item.get("unit"), converted["qty"], converted["unit"], item.get("name")))
+                item.clear()
+                item.update(converted)
         elif code and not item.get("factor"):
             item.update({"factor": number} if code == rules.FACTOR else {"unit_code": code})
         code, _sep, number = str(costs.get(at) or "").partition(":")

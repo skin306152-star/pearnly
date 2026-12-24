@@ -1054,6 +1054,7 @@ Less zero-rated sales,Less zero-rated sales
 Level,Level
 Light,Light
 Line {0} ({1}): balance off by {2} — {3},Line {0} ({1}): balance off by {2} — {3}
+Line {0} {1}: {2} {3} = {4} {5},Line {0} {1}: {2} {3} = {4} {5}
 List,List
 List actions,List actions
 List archived,List archived
@@ -1994,6 +1995,7 @@ The push data exceeds the size limit.,The push data exceeds the size limit.
 The push record has changed. Reload and try again.,The push record has changed. Reload and try again.
 The push target has changed. Prepare the invoice again.,The push target has changed. Prepare the invoice again.
 The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.,The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.
+The quantity converted to the stock unit exceeds four decimal places and cannot be entered.,The quantity converted to the stock unit exceeds four decimal places and cannot be entered.
 The quantity is not a valid number,The quantity is not a valid number
 The readback is not finished.,The readback is not finished.
 The readback request is invalid.,The readback request is invalid.
@@ -3716,6 +3718,7 @@ intake.error.ERR_BUSINESS,MR.ERP returned an error. Check in MR.ERP
 intake.error.ERR_CUSTOMER_CODE_TOO_LONG,The MR.ERP customer code is too long. Choose the customer again
 intake.error.ERR_DATE_FUTURE,The invoice date is in the future. Correct it and submit again
 intake.error.ERR_DIRECTION_UNKNOWN,Choose purchase or sales for this invoice and submit again
+intake.error.ERR_EXPRESS_LINE_QTY_UNIT,The quantity converted to the stock unit exceeds four decimal places and cannot be entered.
 intake.error.ERR_INVOICE_NO_TOO_LONG,The invoice number is longer than MR.ERP allows. Shorten it and submit again
 intake.error.ERR_LOCATION,This warehouse is not in the Express account set
 intake.error.ERR_MASTER_READ_FAILED,Cannot read the account set master data
@@ -3852,6 +3855,7 @@ intake.error.receipt_type_invalid,This receipt type has no usable account in Exp
 intake.error.stockShort,"{0} · Warehouse {1}: need {2}, have {3}"
 intake.error.stock_acc_group_missing,This account set has no inventory account group
 intake.error.stock_acc_group_required,Choose the inventory account group for this account set first.
+intake.error.unfitLine,Line {0} {1}: {2} {3} = {4} {5}
 intake.mrerpDefault.ap_account,Payable account
 intake.mrerpDefault.ar_account,Receivable account
 intake.mrerpDefault.area,Sales area

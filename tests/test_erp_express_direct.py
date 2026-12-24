@@ -3409,15 +3409,17 @@ class UnmappedWarehouse(PushModule):
         """25 个、一箱 12 个（D-97）：判定卡、代录预检、写入都经同一步，准备好了也不写；还有要选的照旧先问。"""
         from unittest import mock
 
-        for prepared, wanted in (({"payload": {"items": []}, "book": {"key": "BK"}}, {"failed": "[INVALID_QUANTITY]", "book": {"key": "BK"}}),
+        why = "ERR_EXPRESS_LINE_QTY_UNIT:1|25|ชิ้น|2.083333|กล่อง|Water"
+        for prepared, wanted in (({"payload": {"items": []}, "book": {"key": "BK"}}, {"failed": why, "book": {"key": "BK"}}),
                                  ({"hold": E.CHOICE, "needed": []}, {"hold": E.CHOICE, "needed": []})):
             with mock.patch.object(self.push, "_company", lambda name: COMPANY), \
                     mock.patch.object(self.push.prepare, "prepare", lambda doc, company, ensure, result=prepared: result):
-                result, _vat, _unmapped = self.push._prepare_body("Purchase Document", "CO-1", {"items": [], self.push.UNFIT_KEY: True})
-            self.assertEqual({key: value.split(" ")[0] if key == "failed" else value for key, value in result.items()}, wanted)
-        line = types.SimpleNamespace(product="P-1", unit="ชิ้น")
-        for qty, wanted in (("24", {}), ("25", {self.push.UNFIT_KEY: True})):
-            self.assertEqual(self.push._unfit([line], [{"stock": True, "qty": qty, "factor": E.d(1) / E.d(12), "code": ""}]), wanted)
+                result, _vat, _unmapped = self.push._prepare_body("Purchase Document", "CO-1", {"items": [], self.push.UNFIT_KEY: why})
+            self.assertEqual(result, wanted)
+        line = types.SimpleNamespace(product="P-1", unit="ชิ้น", qty="25")
+        with mock.patch.object(frappe.db, "get_value", lambda *a, **k: {"base_unit": "กล่อง"}, create=True):
+            for qty, wanted in ((E.d("2"), {}), (E.d(25) / E.d(12), {self.push.UNFIT_KEY: why})):
+                self.assertEqual(self.push._unfit([line], [{"stock": True, "qty": qty, "code": "", "name": "Water"}]), wanted)
 
     def test_a_warehouse_without_an_express_code_is_held_after_the_masters_are_read(self):
         from unittest import mock

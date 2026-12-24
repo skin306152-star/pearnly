@@ -300,8 +300,9 @@ def _view(doctype, row):
             "reason_text": (target.recorded_missing_text() if conversation.recorded(row)
                             else target.company_no_book_text(row.company, row.day) if row.get("day") else "")
             if row.ledger_reason == contracts.NO_BOOK
-            # 库存不足逐件带物料与仓（服务端解析、品名带空格也完整，同 LINE / CC `pending.reason_label`）
-            else pending.reason_label(row.ledger_state, row.ledger_reason) if pending.stock_shortages(row.ledger_reason) else "",
+            # 库存不足逐件带物料与仓、换算后放不下的说是哪一行哪个数（服务端解析、品名带空格也完整，同 LINE / CC `pending.reason_label`）
+            else pending.reason_label(row.ledger_state, row.ledger_reason)
+            if pending.stock_shortages(row.ledger_reason) or pending.unfit_lines(row.ledger_reason) else "",
             "needed": needed, "can_answer": bool(needed) and guard.has(CAPABILITIES[doctype][1]),
             # 代录交的那件不给「再写一次」（`retry` 拒：代录的单由代录再录；被拦那一项答过后不再列，按钮出来也只会报错）
             # 迟到写成转人工（已写进 Express、单号在单据上）不给「再写一次」：再写就是第二张（主会话 11-28；`retry` 也拒）

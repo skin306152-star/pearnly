@@ -239,7 +239,7 @@ class AccountDefaults:
         listed = {str(row[1]).strip(): row for row in (listing or {}).get("txtcode[]") or []
                   if isinstance(row, list) and len(row) >= 5 and row[1]}
         done, reasons = [], []
-        for item in new_units.items_of(history):
+        for at, item in enumerate(new_units.items_of(history), start=1):
             name = new_units.line_name(item)
             code = str(_resolve_product_code(name, lookup) or "") if name else ""
             if not code or code == generic or not item_units.printed(item)[0]:
@@ -256,12 +256,15 @@ class AccountDefaults:
             row = _readable(item) if item_units.ratio(item, units, direction, str(answers.get(key) or "")) != 1 else dict(item)
             if row is None:
                 return QTY_UNREADABLE
-            reasons.append(item_units.fit(row, units, direction, answer=str(answers.get(key) or ""), amount=_line_total(item)))
+            answer = str(answers.get(key) or "")
+            reason = item_units.fit(row, units, direction, answer=answer, amount=_line_total(item))
+            reasons.append(item_units.unfit_reason(item, at, name, units, direction, answer) if reason == item_units.QTY_UNFIT else reason)
             done.append((item, row))
         if item_units.ASK in reasons:
             return new_units.STOP
-        if any(reasons):
-            return item_units.QTY_UNFIT
+        unfit = next((reason for reason in reasons if reason), "")
+        if unfit:
+            return unfit  # 说第一行放不下的：哪一行、哪个数
         for item, row in done:
             item.clear()
             item.update(row)

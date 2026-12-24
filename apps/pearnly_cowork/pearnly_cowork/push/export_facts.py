@@ -42,6 +42,14 @@ def _shortages(text):
             for row in push_common.shortages_in_text(text)]
 
 
+def _unfit(text):
+    """换算后放不下的是哪一行、哪个数（同 ERP `express.pending.unfit_lines`；解析共用 `book_questions.unfit_line`）。"""
+    from pearnly_core.express_rules.push import book_questions
+
+    found = book_questions.unfit_line(text)
+    return [_("intake.error.unfitLine").format(found[0], found[5], *found[1:5])] if found else []
+
+
 def reason_text(reason):
     """推送账本记的原因 → 给人看的话，与网页列表 `p.intake_push_reason` 同一套词条 `intake.error.<码>`：
     小助手回报 `[码] 原文`、服务端预检 `码` 或 `码:细节`；其余是存的词条原文（`push_state.source_text`），
@@ -60,7 +68,7 @@ def reason_text(reason):
             for key in dict.fromkeys(("intake.error." + match.group(1), "intake.error." + match.group(1).lower())):
                 translated = _(key)
                 if translated != key:
-                    return "\n".join([translated, *_shortages(text)]) if match.group(1) == "STOCK_INSUFFICIENT" else translated
+                    return "\n".join([translated, *(_shortages(text) if match.group(1) == "STOCK_INSUFFICIENT" else _unfit(text))])
             if pattern is _REASON_CODES[0]:
                 return _("Failed")  # 小助手回报的「[码] 原文」没有词条：不露原文（12-03 NLT），`scripts/check-express-error-copy.py` 拦漏词条
             return _(text)

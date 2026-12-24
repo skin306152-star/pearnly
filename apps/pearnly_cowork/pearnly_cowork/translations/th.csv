@@ -1054,6 +1054,7 @@ Less zero-rated sales,ลบ ยอดขายที่เสียภาษี
 Level,ระดับ
 Light,ไฟฉาย
 Line {0} ({1}): balance off by {2} — {3},รายการที่ {0} ({1}) ยอดคงเหลือต่าง {2}: {3}
+Line {0} {1}: {2} {3} = {4} {5},บรรทัดที่ {0} {1}: {2} {3} = {4} {5}
 List,รายการ
 List actions,การดำเนินการของรายการ
 List archived,เก็บถาวรรายการแล้ว
@@ -1994,6 +1995,7 @@ The push data exceeds the size limit.,ข้อมูลส่งเกินข
 The push record has changed. Reload and try again.,รายการส่งมีการเปลี่ยนแปลง กรุณาโหลดใหม่แล้วลองอีกครั้ง
 The push target has changed. Prepare the invoice again.,ปลายทางการส่งเปลี่ยนแปลงแล้ว กรุณาเตรียมเอกสารใหม่
 The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.,จำนวนที่แปลงเป็นหน่วยนับใน MR.ERP เกินทศนิยม 2 ตำแหน่ง ไม่สามารถบันทึกได้
+The quantity converted to the stock unit exceeds four decimal places and cannot be entered.,จำนวนที่แปลงเป็นหน่วยนับสต็อกเกินทศนิยม 4 ตำแหน่ง ไม่สามารถบันทึกได้
 The quantity is not a valid number,จำนวนไม่ใช่ตัวเลขที่ถูกต้อง
 The readback is not finished.,การอ่านข้อมูลกลับยังไม่เสร็จ
 The readback request is invalid.,คำขออ่านข้อมูลบัญชีกลับไม่ถูกต้อง
@@ -3716,6 +3718,7 @@ intake.error.ERR_BUSINESS,MR.ERP แจ้งข้อผิดพลาด ก�
 intake.error.ERR_CUSTOMER_CODE_TOO_LONG,รหัสลูกค้า MR.ERP ยาวเกินกำหนด กรุณาเลือกลูกค้าใหม่
 intake.error.ERR_DATE_FUTURE,วันที่เอกสารเป็นวันในอนาคต กรุณาแก้แล้วส่งใหม่
 intake.error.ERR_DIRECTION_UNKNOWN,กรุณาเลือกว่าเอกสารนี้เป็นรายการซื้อหรือรายการขาย แล้วส่งใหม่
+intake.error.ERR_EXPRESS_LINE_QTY_UNIT,จำนวนที่แปลงเป็นหน่วยนับสต็อกเกินทศนิยม 4 ตำแหน่ง ไม่สามารถบันทึกได้
 intake.error.ERR_INVOICE_NO_TOO_LONG,เลขที่เอกสารยาวเกินกว่าที่ MR.ERP รองรับ กรุณาแก้ให้สั้นลงแล้วส่งใหม่
 intake.error.ERR_LOCATION,ไม่มีคลังสินค้านี้ในชุดบัญชี Express
 intake.error.ERR_MASTER_READ_FAILED,อ่านข้อมูลหลักของชุดบัญชีไม่ได้
@@ -3852,6 +3855,7 @@ intake.error.receipt_type_invalid,ประเภทการรับชำร�
 intake.error.stockShort,{0} · คลัง {1}: ต้องการ {2} มี {3}
 intake.error.stock_acc_group_missing,ชุดบัญชีนี้ไม่มีกลุ่มบัญชีสินค้าคงเหลือ
 intake.error.stock_acc_group_required,กรุณาเลือกกลุ่มบัญชีสินค้าคงเหลือสำหรับชุดบัญชีนี้ก่อน
+intake.error.unfitLine,บรรทัดที่ {0} {1}: {2} {3} = {4} {5}
 intake.mrerpDefault.ap_account,บัญชีเจ้าหนี้
 intake.mrerpDefault.ar_account,บัญชีลูกหนี้
 intake.mrerpDefault.area,พื้นที่การขาย

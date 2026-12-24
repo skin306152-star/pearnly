@@ -107,7 +107,10 @@ class Stops(unittest.TestCase):
     def test_what_cannot_be_read_or_does_not_fit_is_not_written(self):
         self.assertEqual(imported("purchase", self.LINE, site(record=False), MAPPED)[1], masters.UNREADABLE)
         one = {**PIECES, "qty": "1"}
-        self.assertEqual(imported("purchase", one, site(std="BOX", buy="BOX", sell="BOX"), MAPPED)[1], item_units.QTY_UNFIT)
+        why = imported("purchase", one, site(std="BOX", buy="BOX", sell="BOX"), MAPPED)[1]
+        self.assertEqual(why.partition(":")[0], item_units.QTY_UNFIT)
+        row, qty, unit, converted, _base, name = item_units.rules.unfit_line(why)  # 哪一行、哪个数、换成了多少
+        self.assertEqual((row, qty, unit, converted, name), ("1", "1", "ชิ้น", "0.083333", NAME))
 
     def test_a_quantity_written_with_commas_or_words_or_left_out_is_converted_as_the_import_reads_it(self):
         spec = dict(buy="BOX", buy_factor="12.00", sell="BOX", sell_factor="12.00")

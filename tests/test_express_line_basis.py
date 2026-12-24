@@ -82,8 +82,13 @@ class Unit(unittest.TestCase):
         first, = written(out, dict(row))
         self.assertEqual({key: first.get(key) for key in ("qty", "unit", "unit_price", "amount", "factor", "unit_code")},
                          {"qty": "8", "unit": "ชน", "unit_price": "30.0000", "amount": "240.00", "factor": None, "unit_code": None})
-        with self.assertRaises(line_basis.QuantityUnfit):
+        with self.assertRaises(line_basis.QuantityUnfit) as caught:
             written(out, {**row, "qty": "25.00"})
+        self.assertEqual(book_questions.unfit_line(str(caught.exception)), ["1", "25", "ถุง", "8.333333", "ชน", "Ice"])
+        # 换算率 4 位小数放得下（1 ÷ 4）：照填「1 票面单位 = 几个」的一样带换算率，由电脑按票面单位记
+        out = resolve([{"name": "Ice", "unit": "ถุง"}], book(ICE), {"unit": {self.SUBJECT: "per:4"}})
+        first, = written(out, dict(row))
+        self.assertEqual((first["qty"], first["unit"], first["factor"]), ("24.00", "ถุง", "0.25"))
 
     def test_a_remembered_unit_the_item_no_longer_has_is_asked_again(self):
         out = resolve([{"name": "Ice", "unit": "ถุง"}], book(ICE), {"unit": {self.SUBJECT: "XX"}})

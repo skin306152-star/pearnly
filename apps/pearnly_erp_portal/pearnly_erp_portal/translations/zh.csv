@@ -905,6 +905,7 @@ Line Discount,行折扣
 Line No,行号
 Line Total,明细小计
 Line prices include VAT,明细单价已含增值税
+Line {0} {1}: {2} {3} = {4} {5},第 {0} 行 {1}：{2} {3} = {4} {5}
 Lines,明细行
 Lines in this shift,当班小票
 Linked to Express At,接上 Express 时刻
@@ -1756,6 +1757,7 @@ The printed total is missing,没有票面合计
 The product code cannot be changed,物料编码不可修改
 The product identifiers refer to different products,该行的物料标识、编码或条码对应不同物料
 The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.,数量换算为 MR.ERP 的单位后超出两位小数，无法录入。
+The quantity converted to the stock unit exceeds four decimal places and cannot be entered.,数量换算为库存单位后超出四位小数，无法录入。
 The quantity is not a valid number,数量不是有效数字
 The quantity on line {0} is invalid,第 {0} 行数量无效
 The recognition queue is busy. Please send the document again shortly.,识别队列繁忙，请稍后重新发送
@@ -2694,6 +2696,7 @@ express.error.cash_account_missing,Express 未设置现金科目
 express.error.deposit_account_missing,此账套未设置定金科目
 express.error.invoice_not_found,Express 中没有此发票
 express.error.receipt_type_invalid,此收款方式在 Express 中没有可用科目
+express.fail.ERR_EXPRESS_LINE_QTY_UNIT,数量换算为库存单位后超出四位小数，无法录入。
 express.fail.amounts_not_consistent,金额合计不一致
 express.fail.bad_or_missing_date,单据日期缺失或无法识别
 express.fail.credit_note,贷项通知单需在 Express 中人工处理
@@ -2763,6 +2766,7 @@ express.reason.resultUnknown,结果未确认，请先在 Express 中核对，再
 express.reason.stockInsufficient,Express 库存不足
 express.reason.stockShort,{0} · 仓 {1}：需要 {2}，现有 {3}
 express.reason.taxMissing,公司没有 13 位税号
+express.reason.unfitLine,第 {0} 行 {1}：{2} {3} = {4} {5}
 express.reason.voidedAfterWrite,作废后已写进 Express
 express.reason.warehouseUnmapped,仓库在 Express 里没有对应的仓库
 express.reason.writtenNeedsHandling,已写进 Express，需人工处理

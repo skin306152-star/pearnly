@@ -87,6 +87,7 @@ SOURCES = (
     (f"{K}/assistant/write_plan.py", named(r"^SKIP_[A-Z_]+$")),
     (f"{K}/express_operator/limits.py", named(r"^(SERIAL_UNITS|POS_DAY)$")),  # 代录录不了、直写能写的
     (f"{K}/mrerp/push/user_data.py", keys_of("USER_DATA_ERROR_CODES")),
+    (f"{K}/express_rules/push/book_questions.py", named(r"^UNFIT$")),  # 换算后 Express 的数量栏放不下（D-97）
     (f"{E}/mrerp/contracts.py", keys_of("CHOICE_CODES")),
     (f"{E}/mrerp/contracts.py", named(r"^VOIDED_AFTER_WRITE$")),
 )
