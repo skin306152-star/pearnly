@@ -271,7 +271,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
         for seq, (item, match) in enumerate(zip(items, found), start=1):
             stkcod = match["stkcod"]
             units = stock_units.resolve(account_dir, stkcod, str(item.get("unit") or ""), _dec(item.get("qty")),
-                                        item.get("factor"))
+                                        item.get("factor"), printed=True)  # 主档没有的单位照票面记（12-24 真机 RL0000004）
             unit_cost = price_digits.rounded(_cost(account_dir, match), digits) if loc_cost else Decimal(0)
             value = (abs(units.base_qty) * unit_cost).quantize(Decimal("0.01"), ROUND_HALF_UP) if loc_cost else Decimal(0)
             out_key, in_key = (stkcod, source), (stkcod, target)
@@ -313,7 +313,8 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                                 "MLOTNUM": stock_chain.row_head(stock_chain.stored_head(out_before), out_before.bal)})
                 stock_units.stamp(row, units)
                 if loc_cost:
-                    priced = {"UNITPR": float(price_digits.rounded(unit_cost, digits)), "TRNVAL": float(value),
+                    # 单价是明细那个单位的（每打），每个的在 XUNITPR：照领用单的原生写法（OU0000085）；带金额的调拨换单位还没有样本
+                    priced = {"UNITPR": float(price_digits.rounded(unit_cost * units.factor, digits)), "TRNVAL": float(value),
                               "XUNITPR": float(price_digits.rounded(unit_cost, digits)), "XTRNVAL": float(value),
                               "NETVAL": float(value) if sign > 0 else 0.0}
                     if sign > 0:  # 调入那一行成为新的一批（批号：日期 + 3 + 单号行号）

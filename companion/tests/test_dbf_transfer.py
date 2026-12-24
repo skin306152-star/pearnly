@@ -376,3 +376,25 @@ def test_the_department_goes_on_the_header_and_both_lines(book, given, default, 
     assert _rows(book, "STTRN", DOCNUM=res.docnum)[0]["DEPCOD"].strip() == written
     assert [row["DEPCOD"].strip() for row in _rows(book, "STCRD", DOCNUM=res.docnum)] == [written, written]
     assert payload_contract.TRANSFER_DEPARTMENT_PAYLOAD_VERSION in payload_contract.SUPPORTED_PAYLOAD_VERSIONS
+
+
+@pytest.mark.parametrize("costed", [False, True])
+def test_a_transfer_keeps_the_printed_unit_like_native_and_can_be_voided(rl_book, costed):
+    """12-24 真机 RL0000004：2 หล × 12，两行都照票面记、XTRNQTY 24、总结存不变。分仓计价的单价按每打（照领用单推断）。"""
+    from account_rules_fixture import isinfo
+    isinfo(rl_book, MAINLOC="01", ISPERPETUA="Y", NEGALLOW="Y", LOC_COST="Y" if costed else "")
+    seed(rl_book, "ISTAB", [{"TABTYP": "20", "TYPCOD": "หล", "SHORTNAM": "โหล", "TYPDES": "โหล"}])
+    before = _rows(rl_book, "STMAS", STKCOD="ICE01")[0]["TOTBAL"]
+    start = _stloc(rl_book, "ICE01", "01")["LOCBAL"]
+    res = _write(rl_book, _transfer([_line("ICE01", 2, unit="โหล", factor="12")]))
+    assert res.ok, res.error
+    rows = _rows(rl_book, "STCRD", DOCNUM=res.docnum)
+    assert [(r["TRNQTY"], r["TQUCOD"].strip(), r["TFACTOR"], r["XTRNQTY"]) for r in rows] == [(2.0, "หล", 12.0, 24.0)] * 2
+    assert [(r["UNITPR"], r["XUNITPR"], r["TRNVAL"]) for r in rows] == [(120.0, 10.0, 240.0) if costed else (0.0, 0.0, 0.0)] * 2
+    assert _rows(rl_book, "STMAS", STKCOD="ICE01")[0]["TOTBAL"] == before
+    assert _stloc(rl_book, "ICE01", "01")["LOCBAL"] == start - 24 and _stloc(rl_book, "ICE01", "02")["LOCBAL"] == 24
+    out = dbf_void.void_stock_entry({"payload_version": 14, "direction": "stock", "action": "void", "doctype": "RL", "docnum": res.docnum,
+                                     "items": [{"seq": 1, "code": "ICE01", "loccod": "01", "qty": "2", "factor": "12"}]},
+                                    rl_book, selected_dir=str(rl_book))
+    assert out.ok, out.error
+    assert _stloc(rl_book, "ICE01", "01")["LOCBAL"] == start and _stloc(rl_book, "ICE01", "02")["LOCBAL"] == 0
