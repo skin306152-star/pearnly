@@ -551,15 +551,12 @@
 			outer.sections[0].columns.forEach(column => column.wrapper.addClass("px-0"));
 			const line_form = p.layout(outer.fields_dict.item.$wrapper, [
 				{fieldtype: "Data", fieldname: "name", label: t("intake.item.name"), read_only: !reviewable},
-				// 一行一节、成对左右摆：数量｜单位、单价｜金额、过账类型｜仓库；手机上单位紧跟在数量下面
-				{fieldtype: "Section Break"},
 				{fieldtype: "Data", fieldname: "qty", label: __("Quantity"), read_only: !reviewable},
-				{fieldtype: "Column Break"},
 				{fieldtype: "Data", fieldname: "unit", label: __("Unit"), read_only: !reviewable},
-				{fieldtype: "Section Break"},
-				{fieldtype: "Data", fieldname: "price", label: __("Unit Price"), read_only: !reviewable},
 				{fieldtype: "Column Break"},
+				{fieldtype: "Data", fieldname: "price", label: __("Unit Price"), read_only: !reviewable},
 				{fieldtype: "Data", fieldname: "subtotal", label: __("Amount"), read_only: !reviewable},
+				// 过账类型与仓库成对同一行，单独一节
 				{fieldtype: "Section Break"},
 				{fieldtype: "Select", fieldname: "posting_kind", label: __("Posting Kind"), options: KIND_OPTIONS,
 					hidden: no_kind, read_only: !reviewable},
