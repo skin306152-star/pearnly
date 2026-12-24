@@ -121,7 +121,8 @@ def _tutorial(user_id, bound, data, reply_token):
 
 
 def _save_card(name, reply_token, act=None):
-    """卡片「保存」：提交成功回单号；有要人定的项、或提交时报错（缺仓库、按台未登记、非本人…）就不入账，回原因 + 「编辑」。
+    """卡片「保存」：提交成功回单号；还有没答的题在 LINE 里接着问、问完照常保存（D-115）；LINE 里问不了的要人定的项、或提交时报错
+    （缺仓库、按台未登记、非本人…）就不入账，回原因 + 「编辑」。
     ``act`` = ``intake.cancel_card`` 时是卡片「取消」：回「已取消」（已入账的回原单号）。点过取消再点保存同样只回「已取消」。"""
     from pearnly_core.transaction import conflicts
 
@@ -158,6 +159,13 @@ def _save_card(name, reply_token, act=None):
         return
     doc = frappe.get_doc(intake.DOCTYPE, name)
     if result.get("needed"):
+        # 还有没答的题（D-115：同一批另一张刚建出这件物料、这张写的单位不同）：照出卡前那套在 LINE 里接着问，问完照常保存；
+        # 问不了的（只能在编辑页定的、正在答别的票）照旧回要定的项 +【编辑】
+        from pearnly_erp_portal.integrations import line_questions
+
+        line_user_id = getattr(frappe.local, line_out.USER, None) or doc.line_user_id
+        if result.get("open") and line_user_id and line_questions.ask_before_save(line_user_id, name, reply_token):
+            return
         line_out.reply(reply_token, [line_cards.stopped(doc, line_cards.needed_text(doc, result["needed"]))])
         return
     message = line_cards.result(doc, result, final=bool(result.get("duplicate")))

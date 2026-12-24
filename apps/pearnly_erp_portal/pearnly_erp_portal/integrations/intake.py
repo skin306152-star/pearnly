@@ -884,8 +884,8 @@ def save_card(name) -> dict:
     """LINE 卡片「保存」（用户 11-18）：不进编辑页，按卡片上的选择与识别字段（``build_payload``，同 CC 收单）走编辑页同一个
     提交（:func:`submit`，请求号同一个：编辑页提交过的再点只回原单）。提交前先按 LINE 里出题的同一份写账前置判定核一遍
     （:func:`unanswered`，11-19）：还有没答的题（旧卡、LINE 里问不了的题）不提交；再同编辑页一样按写账规则判一遍
-    （``express.api.preflight``，只对接着 Express 的公司）。有要人定的项就不提交，回 ``{"needed": [...]}``，由卡片一侧给「编辑」；
-    其余缺项照提交时原样报错。"""
+    （``express.api.preflight``，只对接着 Express 的公司）。有要人定的项就不提交，回 ``{"needed": [...]}``：出卡前那份题里没答的带
+    ``open``，卡片一侧在 LINE 里接着问、问完再保存（D-115）；Express 提交前才判出的由卡片一侧给「编辑」。其余缺项照提交时原样报错。"""
     doc = _owned(name)
     recorded = doc.purchase if doc.direction == "purchase" else doc.sales_document
     if doc.status == CONFIRMED and recorded:
@@ -897,7 +897,7 @@ def save_card(name) -> dict:
     found = judged(doc)
     needed = unanswered(doc, found)
     if needed:
-        return {"needed": needed}
+        return {"needed": needed, "open": True}  # 出卡前问的那份题里还有没答的：卡片一侧在 LINE 里接着问（D-115）
     stop = stopped_reason(doc, found)
     if stop:
         frappe.throw(stop)  # 账套里没有合格的存货科目组：不入账，回原因 + 「编辑」（旧卡）

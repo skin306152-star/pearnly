@@ -1125,7 +1125,7 @@ VAT = {"kind": "vat", "label": "Freight", "options": [{"code": "expense"}, {"cod
        "source": precheck_card.RULE}
 
 
-class LineItems(Base):
+class LineItemsBase(Base):
     """识别后先问完再出卡（用户 11-19，`line_questions`）：定不了的行问一次，整批 / 逐项 / 选已有 / 取消；有入库行、仓定不下来才
     问仓库，同一批沿用；接着问写账前置判定剩下的项（共用出题器）；全部问完才出卡。一批几张一次只问一张；旧按钮、别人的票无效。"""
 
@@ -1244,6 +1244,10 @@ class LineItems(Base):
 
     def ready_count(self, _doctype, filters):
         return sum(self.docs[name].status == "ready" for name in filters["name"][1])
+
+
+class LineItems(LineItemsBase):
+    """同上（:class:`LineItemsBase` 的替身）：识别后先问完再出卡的各条。"""
 
     def test_documents_without_a_card_outlive_the_session(self):
         self.express_book = False
@@ -2107,6 +2111,81 @@ class LineItems(Base):
             self.tap("a=erp&s=cancel")                    # 再取消重选
         self.press(question, 0)
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
+
+
+class AskBeforeSave(LineItemsBase):
+    """D-115（12-25 三星）：同一批两张票同一个新品名、单位写得不一样，第二张出卡时单位题还没有（那件物料是第一张保存才建出来的）；
+    点「保存」原来只回「单位 · 品名」+【编辑】，不说要做什么。应有：照出卡前那套在 LINE 里接着问这道题，答完照常保存（不再出卡、不用再点）；
+    LINE 里问不出题的（只能在编辑页定的）照旧回要定的项 +【编辑】。"""
+
+    UNIT = {"kind": "unit", "subject": "erp-intake:LI-1:0:unit", "label": "Lock LK25C",
+            "options": [{"code": "กล่อง", "name": "กล่อง"}, {"code": "อัน", "name": "อัน"}]}
+
+    def setUp(self):
+        super().setUp()
+        self.saved = []
+        self.express_needed = []
+
+        def save(name):
+            open_items = intake.unanswered(self.docs[name])
+            if open_items:
+                return {"needed": open_items, "open": True}
+            if self.express_needed:
+                return {"needed": list(self.express_needed)}
+            self.saved.append(name)
+            return {"name": "PD-1", "system_no": "PE-0001"}
+
+        self.enterContext(patch.object(intake, "save_card", side_effect=save))
+        self.enterContext(patch.object(frappe, "get_doc", side_effect=lambda doctype, name=None, **kw: self.docs[name]))
+        from pearnly_erp_portal.integrations import line_cards
+
+        self.enterContext(patch.object(line_cards, "result", side_effect=lambda doc, result=None, final=False, name="":
+                                       {"saved": doc.name}))
+        self.enterContext(patch.object(line_cards, "_", _same))
+        self.enterContext(patch("frappe.utils.get_url", return_value="https://testerp.pearnly.com"))
+        self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
+        self.docs["LI-1"].sent_by, self.docs["LI-1"].line_user_id = "buyer", "U1"
+        self.assertEqual(self.begin("LI-1"), [{"card": "LI-1"}])   # 出卡时还没有单位题
+        self.judge.docs["I:LI-1"] = [dict(self.UNIT)]              # 同一批另一张保存、建出了这件物料
+
+    def save(self):
+        self.tap("a=erp_save&n=LI-1")
+        return self.replies[-1]
+
+    def test_save_asks_the_open_unit_in_line_and_saves_once_it_is_answered(self):
+        question, = self.save()
+        self.assertEqual(self.labels(question), ["กล่อง", "อัน", "Cancel"])   # 已有的单位题，不是「编辑」
+        self.assertEqual(self.saved, [])
+        self.press(question, 1)
+        self.assertEqual(self.judge.records[-1][2], [{"key": precheck_card.item_key("unit", self.UNIT["subject"]), "value": "อัน"}])
+        self.assertEqual(self.saved, ["LI-1"])                    # 答完照常保存，不再出卡、不用再点
+        self.assertIn({"saved": "LI-1"}, self.replies[-1])
+        self.assertNotIn({"card": "LI-1"}, self.replies[-1])
+        self.assertNotIn(line_questions.SAVE_AFTER, self.sessions["U1"]["payload"])
+
+    def test_save_asks_even_after_the_line_session_ran_out(self):
+        self.sessions.pop("U1")
+        question, = self.save()
+        self.assertEqual(self.labels(question), ["กล่อง", "อัน", "Cancel"])
+        self.press(question, 0)
+        self.assertEqual(self.saved, ["LI-1"])
+
+    def test_cancel_on_the_question_cancels_the_card_as_before(self):
+        question, = self.save()
+        self.press(question, 2)
+        self.assertEqual((self.cancelled, self.saved), (["LI-1"], []))
+        self.assertNotIn(line_questions.SAVE_AFTER, self.sessions["U1"]["payload"])
+
+    def test_what_line_cannot_ask_still_says_what_is_needed_with_edit(self):
+        # Express 那侧提交前才判出的（`express.api.preflight`），出卡前那套问不出题：照旧回要定的项 +【编辑】，会话不动
+        self.judge.docs["I:LI-1"] = []
+        self.express_needed = [{"kind": "account", "label": "Freight"}]
+        before = copy.deepcopy(self.sessions["U1"])
+        reply, = self.save()
+        self.assertEqual(reply["text"], "express.kind.account · Freight")
+        self.assertEqual(reply["quickReply"]["items"][0]["action"]["label"], "Edit")
+        self.assertEqual(self.sessions["U1"], before)
+        self.assertEqual(self.saved, [])
 
 
 class Language(Base):
@@ -3806,10 +3885,13 @@ class CardSave(Web):
         self.assertEqual(reply["quickReply"]["items"][0]["action"]["type"], "uri")
 
     def test_save_does_not_post_while_a_question_is_unanswered(self):
-        """旧卡、LINE 里问不了的题（11-19 问完才出卡）：判定里还有没定的项（推荐没点过的同样算）就不提交，回原因 + 「编辑」。"""
+        """判定里还有没定的项（推荐没点过的同样算）就不提交：先在 LINE 里接着问（D-115）；问不了的照旧回原因 + 「编辑」。"""
         self.judged = [{**VAT, "subject": "s"}, {"kind": "location", "subject": "erp-intake:LI-1:warehouse",
                                                   "label": "Warehouse", "options": [{"code": "WH-1", "name": "Main"}]}]
-        reply = self.press()
+        # LINE 里接着问（D-115，`AskBeforeSave` 那组走真的出题器）；这里问不了（返回 False）时照旧回原因 + 「编辑」
+        with patch.object(line_questions, "ask_before_save", return_value=False) as ask:
+            reply = self.press()
+        self.assertEqual(ask.call_args.args[1:], ("LI-1", "tok"))
         self.post.assert_not_called()
         self.preflight.assert_not_called()
         self.assertEqual(self.card.call_args.args, ("CO-1", ["I:LI-1"]))
