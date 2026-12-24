@@ -22,12 +22,18 @@ USER = base.USER
 def prepare(lab, manifest):
     params = base.prepare(lab, manifest)
     return {**params, **lab.python(manifest["site"], f"""
-from pearnly_core.cc_desktop import devices, jobs
+from pearnly_core.cc_desktop import books, devices, documents, jobs
 from pearnly_core.express_operator import tasks
 from pearnly_erp_portal.express import push
 frappe.set_user({USER!r})
 name = {params["docs"][0]!r}
 device = devices.register(device_key="flow-stop-lost-" + frappe.generate_hash(length=32), device_name="FLOW-LOST")["device"]
+# 那台在线、够得到这份账套：能自己去核，才给【重试】（用户 12-24；核不了的见 ``cc_operator_unknown_asks``）
+book = frappe.get_all("Pearnly CC Book", filters={{"book_key": {params["book"]!r}}}, limit_page_length=1,
+                      fields=["path", "company", "tax_id", "branch", "period_start", "period_end", "uid"])[0]
+books.replace(device, [{{**book, "writable": True, "period_start": str(book.period_start), "period_end": str(book.period_end)}}], devices.now())
+frappe.db.set_value(documents.DEVICE, device, {{"last_seen_at": frappe.utils.add_to_date(devices.now(), minutes=2), "max_payload_version": 99}},
+                    update_modified=False)
 job = frappe.db.get_value(push.PURCHASE, name, "ledger_job")
 # 电脑领走后过了租约没回报、收回的样子（`cc_desktop.jobs._recover`）：排队中、原因结果不明、钉在原来那台
 frappe.db.set_value("Pearnly CC Job", job, {{"status": "queued", "reason": jobs.LOST, "attempt": 1, "fence": 1, "route_device": device,

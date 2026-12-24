@@ -1229,18 +1229,25 @@ def _checked_by_person(row, attempt):
 
 
 def _late_after_check(row, attempt, target, response, response_json, docnum, now):
-    """人核对说没有入账，原来那台电脑后来才报写成了：不能丢——账套里确实有这张。照实记成功与单号；人已经又推了一次、还没被电脑领走的那次
-    撤掉（不写第二张）。那次已经领走或写成的撤不了，账套里就是两张：票上照旧显示后一次，这里另记一条错误日志带两边的记录号与单号。"""
-    latest = frappe.db.get_value('Cowork OCR History', row.history, 'last_push_record', for_update=True)
-    if latest and latest != row.name:
-        newer = _current(RECORD, latest)
-        if newer.status in ('prepared', 'pending') and not newer.fence:
-            newer.status, newer.reason, newer.completed_at = 'cancelled', WITHDRAWN, now_utc(now)
-            _save_record(newer, now_utc(now))
-            push_state.withdrawn(newer)
-        else:
-            frappe.log_error(title='Cowork Express write landed after a person said it was not entered',
-                             message=f'{row.history}: {row.name} wrote {docnum or "-"}; now {newer.name} {newer.status} {newer.external_docnum or "-"}')
+    """人核对说没有入账，原来那台电脑后来才报写成了：不能丢——账套里确实有这张。照实记成功与单号；人已经又推了一次（同一张票同一去向
+    只许一条活动记录，``active_key``）、还没被电脑领走的那次撤掉，不写第二张。
+
+    那次已经领走或写成的撤不了，账套里就是两张：票上显示后一次的结果，这一条留在原来的结论上、记下单号，另记一条错误日志带两边的单号。"""
+    timestamp = now_utc(now)
+    found = frappe.db.get_value(RECORD, {'active_key': row.document_key, 'name': ['!=', row.name]}, 'name', for_update=True)
+    newer = _current(RECORD, found) if found else None
+    if newer is not None and newer.status in ('prepared', 'pending') and not newer.fence:
+        newer.status, newer.reason, newer.completed_at = 'cancelled', WITHDRAWN, timestamp
+        _save_record(newer, timestamp)
+        push_state.withdrawn(newer)
+    elif newer is not None:
+        frappe.log_error(title='Cowork Express write landed after a person said it was not entered',
+                         message=f'{row.history}: {row.name} wrote {docnum or "-"}; now {newer.name} {newer.status} {newer.external_docnum or "-"}')
+        attempt.ack_digest, attempt.response_json = call(digest, [row.name, docnum]), response_json
+        persist(attempt)
+        row.external_docnum, row.response_json = docnum, response_json
+        _save_record(row, timestamp)
+        return {**project(row), 'status': 'success', 'replayed': False}  # 回给电脑：收到了，不用再报
     return _late_success(row, attempt, target, response, response_json, docnum, now)
 
 
