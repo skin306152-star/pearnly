@@ -9,8 +9,8 @@ ERP ``recognition.claude``）。票面规则按什么次序用只写在 :func:`d
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from pearnly_core.claude_ocr import lines, segments, spec
-from pearnly_core.tax_documents import amounts, claude_kinds, payment_terms, printed_parties
+from pearnly_core.claude_ocr import consistency, lines, segments, spec
+from pearnly_core.tax_documents import amounts, claude_kinds, codes, payment_terms, printed_parties, rules
 
 ENTER = "enter"
 
@@ -26,6 +26,7 @@ class Document:
     paid: str            # 票面写明的付款方式 / 账期，没写明是空（``payment_terms.settled``）
     cancelled: bool      # 票面印着作废
     unsettled: Mapping[str, Any]  # 重读后仍定不下来的栏：``{栏: 读出的值}``
+    vat_filled: bool     # 税额是由税前与总额算出来补上的，不是票上读到的（:func:`_with_missed_vat`）
     page: Any            # 从第几页起（模型给的原值，出界的由产品自己的口径归页）
 
 
@@ -47,15 +48,31 @@ class Outcome:
     read: Mapping[str, Any] = field(default_factory=dict)  # 识别的原话，产品只为兼容取用
 
 
+def _with_missed_vat(doc, kind, document_type):
+    """只漏读了税额的税票补上（`amounts.with_missed_vat`，12-24 D-51）→ ``(票面, 补没补)``。要有 13 位卖方税号、票面没写免税 / 零税率；
+    普通收据、增减项单、别的种类不补。补上后含税 / 未税照明细再定一次（读到税额时 `consistency.settle` 本来就会定）。"""
+    if document_type not in (codes.TAX_INVOICE, codes.SIMPLIFIED_TAX_INVOICE) or rules.is_debit_note(kind) \
+            or len(amounts.digits(doc.get("seller_tax"))) != 13 \
+            or rules.no_vat_marked([doc.get("notes"), *(line.get("description") for line in doc.get("lines") or [])]):
+        return doc, False
+    filled = amounts.with_missed_vat(doc)
+    if filled.get("vat") == doc.get("vat"):
+        return doc, False
+    consistency.settle({"entry": ENTER, "documents": [filled]})
+    return filled, True
+
+
 def document(read, doc, own_tax=None, own_name=None) -> Document:
-    """一张票的整理，次序就是口径：漏读的税额 → 本公司做买方补税号 → 本方名称、分店号、全空明细行 → 票种 → 票面写明的付款方式。
+    """一张票的整理，次序就是口径：本公司做买方补税号 → 本方名称、分店号、全空明细行 → 票种 → 漏读的税额 → 票面写明的付款方式。
     ``own_tax`` / ``own_name``：本公司税号与主档名称，由产品给。不改传进来的 ``doc``。"""
     kind = read.get("doc_kind")
-    doc = printed_parties.settle(claude_kinds.with_own_buyer(amounts.with_missed_vat(doc), own_tax), own_tax, own_name)
+    doc = printed_parties.settle(claude_kinds.with_own_buyer(doc, own_tax), own_tax, own_name)
     document_type = claude_kinds.document_type(kind, doc, own_tax)
+    doc, vat_filled = _with_missed_vat(doc, kind, document_type)
     return Document(doc=doc, kind=kind, entry=read.get("entry"), copy=read.get("copy_marking") == "copy",
                     document_type=document_type, paid=payment_terms.settled(doc, document_type),
                     cancelled=doc.get(spec.CANCELLED) is True, unsettled=dict(doc.get(segments.UNSETTLED) or {}),
+                    vat_filled=vat_filled,
                     page=doc.get("page"))
 
 

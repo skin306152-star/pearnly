@@ -46,7 +46,7 @@ _BAHT = frozenset({"", "THB", "BAHT", "บาท", "฿"})
 def with_missed_vat(doc) -> dict:
     """税额栏没读到、票面的税前（扣掉折扣后）与总额恰好差 7%（差不过 0.02）的：税额就是那个差额，补上（12-24 D-51：原来当成没有税，
     把 7 铢并进成本）。只认算得准的这一种：读到 0、差得不是 7%、税前就是总额、只有总额、外币的都原样回——票上没有税的正式税票很多（房租、
-    会计费、境外票），不能按 7% 拆。回新的一份，不改传进来的。"""
+    会计费、境外票），不能按 7% 拆。哪些票种能补由调用方定（`recognition_job.outcome`）。回新的一份，不改传进来的。"""
     if str(doc.get("vat") if doc.get("vat") is not None else "").strip() or str(doc.get("currency") or "").strip().upper() not in _BAHT:
         return dict(doc)
     base, total = number(doc.get("subtotal")), number(doc.get("total"))

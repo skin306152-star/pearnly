@@ -60,6 +60,24 @@ class Standard(unittest.TestCase):
             with self.subTest(given=given):
                 self.assertEqual(outcome.of(answer(doc(**given))).documents[0].doc.get("vat"), vat)
 
+    def test_which_documents_get_the_missed_vat(self):
+        """只有税票、有卖方税号、没写免税的才补；补了的带记号，含税 / 未税照明细再定一次。"""
+        def one(kind="tax_invoice", **changes):
+            given = answer(doc(vat=None, **changes))
+            given["read"]["doc_kind"] = kind
+            [got] = outcome.of(given).documents
+            return got.doc.get("vat"), got.vat_filled
+        self.assertEqual(one(), ("7.00", True))
+        self.assertEqual(one("receipt_tax_invoice"), ("7.00", True))
+        for kind, changes in (("receipt", {}), ("credit_note", {}), ("debit_note", {}), ("quotation", {}), ("tax_invoice", {"seller_tax": None}),
+                              ("tax_invoice", {"notes": "ยกเว้นภาษีมูลค่าเพิ่ม"}), ("tax_invoice", {"lines": [{"description": "Non-VAT fee", "amount": "100.00"}]})):
+            with self.subTest(kind=kind, changes=changes):
+                self.assertEqual(one(kind, **changes), (None, False))
+        self.assertFalse(outcome.of(answer(doc())).documents[0].vat_filled)
+        for amount, mode in (("107.00", "inclusive"), ("100.00", "exclusive")):
+            [got] = outcome.of(answer(doc(vat=None, price_mode=None, lines=[{"description": "น้ำแข็ง", "amount": amount}]))).documents
+            self.assertEqual(got.doc["price_mode"], mode)
+
     def test_marks_travel_with_the_document(self):
         given = answer(doc(marked_cancelled=True, unsettled={"date": "x"}), doc(page=None))
         given["read"]["copy_marking"] = "copy"

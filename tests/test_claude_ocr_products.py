@@ -631,6 +631,14 @@ class Cowork(unittest.TestCase):
         from pearnly_cowork.ocr.execution import claude
         return claude.to_pipeline(outcome(read, ("claude-haiku-5-5", "claude-opus-5-5")), pages, 2026)
 
+    def test_a_vat_that_was_worked_out_is_marked_on_its_page(self):
+        """漏读的税额是算出来的（12-24 D-51）：页上留同「含税价拆税」的记号，无人值守的自动推送据此不当成读到的金额。"""
+        read = voucher(doc(page=1, seller_tax=GOOD_TAX, subtotal="100.00", vat=None, total="107.00", currency=None, discount=None),
+                       doc(page=2, seller_tax=GOOD_TAX, invoice_number="IV002", subtotal="100.00", vat="7.00", total="107.00", currency=None, discount=None))
+        first, second = self.pipeline(read, 2).pages
+        self.assertEqual((str(first.invoice.vat), "vat_included" in first.extraction_audit), ("7.00", True))
+        self.assertEqual((str(second.invoice.vat), "vat_included" in second.extraction_audit), ("7.00", False))
+
     def test_one_result_per_physical_page_and_saved_plan(self):
         from pearnly_cowork.ocr.results import prepare_history_batch
         read = voucher(doc(page=1), doc(page=1, invoice_number="IV002"), doc(page=3, invoice_number="IV003"))
