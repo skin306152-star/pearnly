@@ -816,3 +816,20 @@ def test_a_stock_document_without_a_department_takes_the_book_default_like_purch
     assert res.ok, res.error
     assert _rows(acct, "STTRN", DOCNUM=res.docnum)[0]["DEPCOD"].strip() == written
     assert [row["DEPCOD"].strip() for row in _rows(acct, "STCRD", DOCNUM=res.docnum)] == [written]
+
+
+@pytest.mark.parametrize("doctype", ["OU", "RL"])
+def test_a_book_whose_stock_tables_have_no_department_column_is_still_written(book, monkeypatch, doctype):
+    """老账套库存单头、明细没有 DEPCOD：写的时候丢掉这一栏，读回也不核它（以前每次都读回不符、整张撤回）。"""
+    from companion import dbf_transfer
+    if doctype == "RL":
+        seed(book, "ISRUN", [{"DOCTYP": "RL", "PREFIX": "RL", "DOCNUM": "0000001", "JNLTYP": ""}])
+    real = account_rules._gv
+    monkeypatch.setattr(account_rules, "has_field", lambda table, field: False)
+    monkeypatch.setattr(account_rules, "_gv", lambda rec, field, default="": "" if field == "DEPCOD" else real(rec, field, default))
+    if doctype == "RL":
+        res = dbf_transfer.write_transfer({"payload_version": 29, "direction": "stock", "doctype": "RL", "docdate_be": "691030", "ref_no": "T1", "loccod": "01",
+                                           "to_loccod": "02", "items": [{**_line("ICE01", 2), "loccod": "01"}]}, book, selected_dir=str(book), depcod="01")
+    else:
+        res = _write(book, _entry(doctype, [_line("ICE01", 2)]), depcod="01")
+    assert res.ok, res.error

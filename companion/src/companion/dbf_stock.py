@@ -710,11 +710,12 @@ def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: L
     try:
         heads = [r for r in stock_location.rows_where(account_dir, head, "STTRN", "DOCNUM", {docnum})
                  if (r.DOCNUM or "").strip() == docnum]
+        kept = account_rules.has_field(head, "DEPCOD")  # 没有这一栏的老账套本来就没写，不核
     finally:
         head.close()
     if len(heads) != 1:
         fail(f"{len(heads)} header rows", "STTRN")
-    if account_rules._gv(heads[0], "DEPCOD") != depcod:
+    if kept and account_rules._gv(heads[0], "DEPCOD") != depcod:
         fail(f"department {account_rules._gv(heads[0], 'DEPCOD')!r}, expected {depcod!r}", "STTRN")
     # STCRD / GLJNLIT 只按行号读 commit 动手之后追加的尾部（本批的 + 别人同时新存的同号行），不经索引：Express 抢这两张表的
     # 索引锁只试一次，撞上 STCRD 报 -120、撞上 GLJNLIT 静默丢整张单的分录（12-04 两台实测）。不在读回期间才照旧按索引读
@@ -725,7 +726,7 @@ def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: L
                 if (r.DOCNUM or "").strip() == docnum]
         signed = sum((_dec(r.XTRNVAL) * (-1 if (r.POSOPR or "").strip() == S.STCRD_POSOPR_ISSUE else 1) for r in rows),
                      Decimal(0))
-        departments = {account_rules._gv(r, "DEPCOD") for r in rows}
+        departments = {account_rules._gv(r, "DEPCOD") for r in rows} if account_rules.has_field(table, "DEPCOD") else {depcod}
     finally:
         table.close()
     if departments - {depcod}:

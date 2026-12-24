@@ -176,3 +176,16 @@ def test_a_pack_the_item_already_has_still_updates_the_last_price(book):
     assert (row["TRNQTY"], row["TFACTOR"], row["UNITPR"]) == (2.0, 12.0, 120.0)
     item = _rows(book, "STMAS", STKCOD="ICE01")[0]
     assert (item["LPURPR"], item["LPURQU"].strip(), item["LPURFAC"]) == (120.0, "หล", 12.0)
+
+
+@pytest.mark.parametrize("held", [0.0, 1.0, 10.0])
+def test_a_pack_kept_with_another_conversion_on_the_master_leaves_the_last_price_alone(book, held):
+    """主档填了包装单位、倍数却是 0 或 1（或别的数）：行上照来源的倍数记，最近价不动，免得下次手工录带出一打的价配着一个的倍数。"""
+    _set(book, "STMAS", "STKCOD", "ICE01", PQUCOD="หล", PFACTOR=held, LPURPR=7.0, LPURQU="ถง", LPURFAC=1.0)
+    row = _write(book, "RR", _line("RR", 2, 240.0, factor="12"))
+    item = _rows(book, "STMAS", STKCOD="ICE01")[0]
+    if held == 10.0:  # 主档自己的倍数为准，是主档的包装，照记
+        assert (row["TFACTOR"], item["LPURQU"].strip(), item["LPURFAC"]) == (10.0, "หล", 10.0)
+    else:
+        assert row["TFACTOR"] == 12.0
+        assert (item["LPURPR"], item["LPURQU"].strip(), item["LPURFAC"]) == (7.0, "ถง", 1.0)
