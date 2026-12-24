@@ -465,18 +465,6 @@ MODE_GAPS = {
             "reason": "Express handles units and cost on screen in operator entry (phase 1 asks nothing)",
             "fix": "probe the operator form on the test PC first",
         },
-        "express:APMAS": {
-            "fields": ["PAYTRM"],
-            # 桌面端代录还不收对方块的 ``payterm``，拼代录载荷时去掉（`express_operator.contracts._without_party_terms`）
-            "reason": "the desktop does not take the credit days of a new party in operator entry yet: the new record keeps 0",
-            "fix": "a payload version the desktop accepts it at, then stop leaving it out",
-        },
-        "express:ARMAS": {
-            "fields": ["PAYTRM"],
-            # 桌面端代录还不收对方块的 ``payterm``，拼代录载荷时去掉（`express_operator.contracts._without_party_terms`）
-            "reason": "the desktop does not take the credit days of a new party in operator entry yet: the new record keeps 0",
-            "fix": "a payload version the desktop accepts it at, then stop leaving it out",
-        },
         "express:HS": {
             "fields": ["CSHRCV"],
             # 代录现销的收款科目由 Express 界面定（主会话 11-12 定第 1 期不出题）；测试机探明那一格后另排

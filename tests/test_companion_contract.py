@@ -2509,6 +2509,22 @@ class GuidedPayload(unittest.TestCase):
         self.assertEqual(self.keys.operator_due_problem({**sent, "due_date_be": "720320"})[0], "PAYLOAD_INVALID")
         self.assertLess(operator.for_operator(self.common.finalize_payload(self._sale()), batch)["payload_version"], 27)
 
+    def test_an_operator_payload_carries_the_credit_days_of_a_new_party_from_version_31_on(self):
+        """代录新对方的账期天数（12-24）：两边同号同键，桌面版收得下服务端发出的那一份；取值同直写。"""
+        from pearnly_core.express_operator import contracts as operator
+
+        self.assertIn(31, self.client.SUPPORTED_PAYLOAD_VERSIONS)
+        self.assertEqual(operator.OPERATOR_PARTY_TERMS_PAYLOAD_VERSION, self.client.OPERATOR_PARTY_TERMS_PAYLOAD_VERSION)
+        self.assertEqual(operator.OPERATOR_PARTY_KEYS, self.client.OPERATOR_PARTY_KEYS)
+        sale = self._sale(due_date_be="690419")
+        sale["customer"].update(payterm=30)
+        sent = operator.for_operator(self.common.finalize_payload(sale), {"id": "b1", "index": 1, "total": 1})
+        self.assertEqual(sent["payload_version"], 31)
+        self.assertTrue(self.keys.operator_allowed(sent))
+        self.assertIsNone(self.keys.operator_due_problem(sent))
+        self.assertFalse(self.keys.operator_allowed({**sent, "payload_version": 30}))
+        self.assertEqual(self.keys.operator_due_problem({**sent, "customer": {**sent["customer"], "payterm": 1000}})[0], "PAYLOAD_INVALID")
+
     def test_cost_choice_and_due_date_take_only_what_the_contract_allows(self):
         def problem(doctype="IV", block="customer", line=None, **header):
             payload = self._sale(doctype=doctype, payload_version=21, **header)

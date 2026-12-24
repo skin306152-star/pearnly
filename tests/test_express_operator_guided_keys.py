@@ -1,5 +1,5 @@
 """代录 × 引导录入载荷 21（CC 引导式录入第 1 期，接口约定第 8 节「代录 × 新物料」，接缝负责人 CC 桌面版窗口）：
-代录单只可以带到期日（盖 27）与四个行键（单位码、存货科目组、分类、允许负库存），带了就版本至少 21 照派；带其余载荷 21 新键（引导开关、到期日、
+代录单只可以带到期日（盖 27）、新对方的账期天数（盖 31）与四个行键（单位码、存货科目组、分类、允许负库存），带了就版本至少 21 照派；带其余载荷 21 新键（引导开关、到期日、
 收款科目、出库成本、对方类型）的代录单服务端不发——拼代录载荷时直接报错（CC 桌面版也会回 PAYLOAD_INVALID 兜底）。
 
     python3 tests/test_express_operator_guided_keys.py
@@ -43,11 +43,17 @@ class FourLineKeys(unittest.TestCase):
         with self.assertRaises(ValueError):
             contracts.for_operator({"doctype": "RR", "due_date_be": "691231"}, BATCH, target="mrerp")
 
-    def test_the_terms_of_a_new_party_are_left_out_and_the_frozen_payload_is_not_touched(self):
-        payload = {"doctype": "IV", "due_date_be": "691231", "payload_version": 21, "customer": {"name": "A", "payterm": 30}}
-        made = contracts.for_operator(payload, BATCH)
-        self.assertEqual((made["customer"], made["due_date_be"], made["payload_version"]), ({"name": "A"}, "691231", 27))
-        self.assertEqual(payload["customer"], {"name": "A", "payterm": 30})
+    def test_the_credit_days_of_a_new_party_go_out_at_31_and_an_older_desktop_does_not_take_it(self):
+        from pearnly_core.cc_desktop.wire.route_contracts import Peer, needs_update, supports
+
+        for doctype, block in (("RR", "supplier"), ("IV", "customer")):
+            made = contracts.for_operator({"doctype": doctype, "due_date_be": "691231", "payload_version": 21, block: {"name": "A", "payterm": 30}}, BATCH)
+            self.assertEqual((made["payload_version"], made[block]["payterm"], made["due_date_be"]), (31, 30, "691231"))
+            self.assertEqual([supports(Peer(payload_version=version), 31) for version in (26, 27, 30, 31)], [False, False, False, True])
+            self.assertTrue(needs_update(31, ["PC"], {"PC": Peer(payload_version=30)}))  # 转人工「CC 桌面版版本过旧」
+        for doctype, target in (("HP", "express"), ("RR", "mrerp")):
+            with self.assertRaises(ValueError):
+                contracts.for_operator({"doctype": doctype, "supplier": {"payterm": 30}}, BATCH, target=target)
 
     def test_other_new_keys_are_refused(self):
         for payload in ({"guided": True}, {"cash_account": "11-01"},

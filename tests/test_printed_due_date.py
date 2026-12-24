@@ -75,8 +75,7 @@ class DueDate(unittest.TestCase):
                     self.assertIsNone(guided_keys.shape_problem(made, doctype, block))
                     self.assertEqual(guided_keys.party(made, block, "payterm"), want)
                     sent = operator.for_operator(made, {"id": "b", "index": 1, "total": 1})
-                    self.assertNotIn("payterm", sent[block])
-                    self.assertEqual((sent["due_date_be"], made[block]["payterm"]), (made["due_date_be"], want))
+                    self.assertEqual((sent["due_date_be"], sent[block]["payterm"], sent["payload_version"]), (made["due_date_be"], want, 31))
 
     def test_credit_days_that_are_not_sure_are_left_out(self):
         from pearnly_core.express_rules.push import credit_days

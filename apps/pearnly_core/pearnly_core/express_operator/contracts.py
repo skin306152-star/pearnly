@@ -132,6 +132,10 @@ OPERATOR_GUIDED_LINE_KEYS = ("unit_code", "acccod", "stkgrp", "negallow")
 # 「到期日 − 单据日」填「เครดิต」格并读回核对。旧版 CC 桌面版不收，所以代录单带了它版本至少 27，旧版诚实拒收；没带 = 用对方档的账期（不变）
 OPERATOR_DUE_DATE_PAYLOAD_VERSION = 27
 OPERATOR_HEADER_KEYS = ("due_date_be",)
+# 新对方档的账期天数（对方块 ``payterm``，12-24）：同一个键、同一份值，代录开工前建档时写进新档，已有的档不动。带了它的代录单版本至少 31，
+# 旧版 CC 桌面版诚实拒收。它只跟着到期日走（`express_rules.push.common.with_new_party_terms`），所以旧版本来就因 27 领不到的单才会带
+OPERATOR_PARTY_TERMS_PAYLOAD_VERSION = 31
+OPERATOR_PARTY_KEYS = ("payterm",)
 CREDIT_DOCTYPES = ("RR", "IV")
 # ``pos``（收银日汇总）、行 ``remarks``（按台号码）代录录不了（`express_operator.limits`）：产品开始前已说明并留下，到这里还带着的不派
 _DIRECT_ONLY_HEADER = ("guided", "cash_account", "pos")
@@ -144,14 +148,8 @@ _DIRECT_ONLY_LINE = ("cost_choice", "cost", "remarks")
 _DIRECT_ONLY_PARTY = ("type",)
 
 
-def _without_party_terms(payload: dict) -> dict:
-    """新对方档的账期（对方块 ``payterm``）桌面端代录还不收：去掉它，新档照旧记 0；这张单的到期日照带。不改传进来的载荷。"""
-    return {**payload, **{side: {key: value for key, value in payload[side].items() if key != "payterm"}
-                          for side in ("supplier", "customer") if isinstance(payload.get(side), dict) and "payterm" in payload[side]}}
-
-
 def _operator_guided_floor(payload: dict, target: str = TARGET_EXPRESS) -> int:
-    """代录载荷里载荷 21 新键的检查：带到期日 → 27；只带四个行键 → 21；没带 → 0；带了直写专用的新键抛 ValueError（不派）。"""
+    """代录载荷里载荷 21 新键的检查：带新对方的账期天数 → 31；带到期日 → 27；只带四个行键 → 21；没带 → 0；带了直写专用的新键抛 ValueError（不派）。"""
     dated = any(key in payload for key in OPERATOR_HEADER_KEYS)
     if dated and (target != TARGET_EXPRESS or payload.get("doctype") not in CREDIT_DOCTYPES):
         raise ValueError("due date only goes on a credit purchase or a credit sale entered into Express")
@@ -163,6 +161,10 @@ def _operator_guided_floor(payload: dict, target: str = TARGET_EXPRESS) -> int:
     lines = [item for item in payload.get("items") or [] if isinstance(item, dict)]
     if any(key in item for item in lines for key in _DIRECT_ONLY_LINE):
         raise ValueError("operator payload carries direct-write keys")
+    if any(isinstance(payload.get(block), dict) and any(key in payload[block] for key in OPERATOR_PARTY_KEYS) for block in ("supplier", "customer")):
+        if target != TARGET_EXPRESS or payload.get("doctype") not in CREDIT_DOCTYPES:
+            raise ValueError("credit days of a new party only go with a credit purchase or a credit sale entered into Express")
+        return OPERATOR_PARTY_TERMS_PAYLOAD_VERSION
     if dated:
         return OPERATOR_DUE_DATE_PAYLOAD_VERSION
     return GUIDED_PAYLOAD_VERSION if any(key in item for item in lines for key in OPERATOR_GUIDED_LINE_KEYS) else 0
@@ -224,7 +226,6 @@ def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, targ
     if PAY_METHOD_KEY in payload:  # 版本先退回不带它时的数，带它要的 30 由下面的下限定
         payload = {key: value for key, value in payload.items() if key != PAY_METHOD_KEY} | {
             "payload_version": int((payload[PAY_METHOD_KEY] or {}).get("otherwise") or 1)}
-    payload = _without_party_terms(payload)
     info = {"id": str(batch.get("id") or ""), "index": int(batch.get("index") or 0),
             "total": int(batch.get("total") or 0), "start_at": float(batch.get("start_at") or 0)}
     if batch.get("doc"):
