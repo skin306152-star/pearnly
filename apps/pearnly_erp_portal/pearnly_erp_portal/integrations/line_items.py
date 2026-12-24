@@ -150,6 +150,28 @@ def prepare(doc, result, line_user_id=None) -> dict:
     return value
 
 
+def received(doc) -> str:
+    """这张票收进来的时刻：人答「新建」以后、别的票在这之后已经建出的同一件接着用（`selection.made_since`）。"""
+    return str(getattr(doc, "creation", None) or "")
+
+
+def _settled_new(doc, value) -> bool:
+    """答了「新建」还没提交的行：这期间同一批别的票已经建出那一件 → 改成对到它（D-106）。先对上，单位和那件不一样才问得出来。"""
+    rows = [index for index, row in enumerate(value["lines"]) if row and row.get("new") and not row.get("product")]
+    if not rows:
+        return False
+    from pearnly_erp_portal.masters.selection import made_since
+
+    lines, changed = _result(doc).get("lines") or [], False
+    for index in rows:
+        line = lines[index] if index < len(lines) and isinstance(lines[index], dict) else {}
+        found = made_since(line.get("description"), doc.company, received(doc), line.get("barcode"))  # loop-query: 一张票的几行新建
+        if found:
+            value["lines"][index] = {**value["lines"][index], "product": found, "new": False}
+            changed = True
+    return changed
+
+
 def _open(value) -> list:
     """还没人定、也没认出物料的行（识别时预选成「新建」那种）的序号：人点过的（``decided``）一律不碰。"""
     return [index for index, row in enumerate(value["lines"]) if row and not row.get("decided") and not row.get("product")]
@@ -162,6 +184,8 @@ def refresh(doc) -> str:
     from pearnly_erp_portal.express import book_match
 
     value = choices_of(doc)
+    if value and _settled_new(doc, value):
+        _write_back(doc, value)
     if not value or not _open(value):
         return ""
     if book_match.mrerp_waiting(doc.company):
@@ -173,17 +197,22 @@ def refresh(doc) -> str:
     # 先按此刻已有的资料认（在读的同步不挡认得出的行）；还有认不出的，才看资料能不能当准：在读、读失败、没读过、旧了 → 等读回
     changed = _rematch(doc, result, value, book_match.matcher(doc.company, book)) \
         if book_match.data_of(book) is not None else False
-    from pearnly_core.write_precheck import peek
-
-    if changed and peek.active():
-        doc.line_choices = json.dumps(value, ensure_ascii=False)  # CC 引导卡「只看」那一次：只在内存里认上，不写、不锁这一行
-    elif changed:
-        _store(doc.name, value)  # 加锁重读、只改仍没人定的行（人刚在卡上定的不盖）
-        doc.line_choices = _stored(doc.name)
+    if changed:
+        _write_back(doc, value)
     if _open(value) and book_match.settle(doc.company, book, unresolved=True) != book_match.READY:
         # 读回成功仍没有才交回「新建」；等的是什么分开报（在读 / 电脑没开 / 要更新 / 读失败，12-03 B 下半截）
         return book_match.masters_hold(book)
     return ""
+
+
+def _write_back(doc, value) -> None:
+    from pearnly_core.write_precheck import peek
+
+    if peek.active():
+        doc.line_choices = json.dumps(value, ensure_ascii=False)  # CC 引导卡「只看」那一次：只在内存里认上，不写、不锁这一行
+    else:
+        _store(doc.name, value)  # 加锁重读、只改仍没人定的行（人刚在卡上定的不盖）
+        doc.line_choices = _stored(doc.name)
 
 
 def _rematch(doc, result, value, ledger) -> bool:
@@ -221,7 +250,9 @@ def _store(name, value):
     else:
         for index, row in enumerate(value["lines"]):
             mine = current["lines"][index] if index < len(current["lines"]) else None
-            if row and row.get("decided") and mine and not mine.get("decided") and not mine.get("product"):
+            # 还没人定的；或答了「新建」、同一批别的票已经替它建出来的（:func:`_settled_new`）
+            still = mine and not mine.get("product") and (not mine.get("decided") or (mine.get("new") and row and row.get("product")))
+            if row and row.get("decided") and still:
                 current["lines"][index] = row
         if value.get("warehouse") and not current.get("warehouse"):
             current["warehouse"] = value["warehouse"]

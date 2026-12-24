@@ -99,7 +99,7 @@ def _marks(ocr_review, result) -> dict:
             "ocr_review": json.dumps(found, ensure_ascii=False, separators=(",", ":"))}
 
 
-def payload(name, result, chosen) -> dict:
+def payload(name, result, chosen, since="") -> dict:
     """提交的载荷：原单网页表单等价载荷，只覆盖复核卡上改过的格。``result`` 是收单记录上改过的票面（:func:`face` 起），``chosen``
     是每行的选择（`integrations.line_items.choices_of`；加的行要用）。改了对方（名称 / 税号 / 分店）的不再挂原来那个供应商档，
     按改后的税号 / 名称认或新建（同新录入的票，`entry._supplier`）。"""
@@ -131,7 +131,7 @@ def payload(name, result, chosen) -> dict:
             if choice.get("product"):
                 line["product"] = choice["product"]
             if choice.get("new") and not choice.get("product"):
-                line["new_item"] = 1
+                line["new_item"] = since or 1
             if line["item_type"] == "goods" and (chosen or {}).get("warehouse"):
                 line["warehouse"] = chosen["warehouse"]
         lines.append(line)

@@ -200,7 +200,7 @@ jobs:
       - name: ERP product adjustment (mixed signs, hand-typed prices only to Express TK, a warehouse on each line, transfers one out one in, old count entries listed as adjustments)
         run: python3 tests/test_erp_stock_adjust.py
       - name: ERP per-line item and stock choice
-        run: python3 tests/test_erp_line_item_choice.py
+        run: python3 tests/test_erp_line_item_choice.py && python3 tests/test_erp_one_new_item.py
       - name: ERP recognised numbers are tidied at every entry
         run: python3 tests/test_erp_recognised_numbers.py
       - name: ERP slip VAT is asked before submitting (recognition recomputes by the answer, intake carries the question, the precheck asks the shared one)

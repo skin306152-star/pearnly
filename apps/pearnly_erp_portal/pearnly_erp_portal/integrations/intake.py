@@ -533,7 +533,7 @@ def _build_payload(doc, result) -> dict:
         # CC 里「修改」采购单（作废重开）：原单的网页表单等价载荷，只覆盖复核卡上改过的格（`purchasing.amendment`）
         from pearnly_erp_portal.purchasing import amendment
 
-        return {**amendment.payload(doc.amends, result, line_items.choices_of(doc)), "company": doc.company}
+        return {**amendment.payload(doc.amends, result, line_items.choices_of(doc), line_items.received(doc)), "company": doc.company}
     # 识别出口已规整成纯数字（`purchasing.recognition.tidy_numbers`、`sales.contracts.map_recognised`）；规整之前存下的记录
     # 在这里再过一次（主会话 11-19：「1,234.50」入账报值无效、「฿100」静默变 0）
     result = _tidy_numbers(doc.direction, result)
@@ -564,7 +564,7 @@ def _build_payload(doc, result) -> dict:
             if not payload["due_date"]:
                 payload.pop("due_date")
         if chosen:
-            lines = _chosen_lines(result, chosen)
+            lines = _chosen_lines(result, chosen, line_items.received(doc))
             stock = _place(chosen, lines)
         else:
             lines = []
@@ -605,7 +605,7 @@ def _build_payload(doc, result) -> dict:
                 row["warehouse"] = doc.warehouse
         lines.append(row)
     if chosen:
-        lines = _chosen_lines({"lines": lines}, chosen)
+        lines = _chosen_lines({"lines": lines}, chosen, line_items.received(doc))
     lines = _ticket_units(lines, doc.company)
     payload.update(company=doc.company, lines=lines, is_paid=doc.is_paid,
                    payment_method=doc.payment_method or None, source="line", attachments=attachments,
@@ -655,8 +655,8 @@ def _tidy_numbers(direction, result):
     return out
 
 
-def _chosen_lines(result, chosen):
-    """识别的行 + 这张票上每行的选择（`line_items`）：入库与否、物料、新建。"""
+def _chosen_lines(result, chosen, since=""):
+    """识别的行 + 这张票上每行的选择（`line_items`）：入库与否、物料、新建。``since``：这张票收进来的时刻，随「新建」交下去（`selection.made_since`）。"""
     lines = []
     for index, row in enumerate(result.get("lines") or []):
         choice = chosen["lines"][index] if index < len(chosen["lines"]) else None
@@ -666,7 +666,7 @@ def _chosen_lines(result, chosen):
             if choice.get("product") and not row.get("product"):
                 row["product"] = choice["product"]
             if choice.get("new") and not row.get("product"):
-                row["new_item"] = 1
+                row["new_item"] = since or 1
         lines.append(row)
     return lines
 

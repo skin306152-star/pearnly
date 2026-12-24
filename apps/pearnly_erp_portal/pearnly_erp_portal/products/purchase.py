@@ -10,10 +10,10 @@ from pearnly_erp_portal.masters import access as master_access
 
 
 def resolve(line, *, create=True, currency_rate=1, company=None, created=None):
-    """``line["new_item"]``：人在 LINE 里选了「新建」——不按品名认（同名几件时也新建一件）。``created``：随单新建的物料名记进这个列表
+    """``line["new_item"]``：人选了「新建」——不按品名认（同名几件时也新建一件）；值是这张票收进来的时刻时，那之后别的票已经建出的同一件接着用（`selection.made_since`）。``created``：随单新建的物料名记进这个列表
     （单据保存后回填来由，`purchasing.entry`）。"""
     guard.require("purchase.write")
-    fresh = bool(line.pop("new_item", None))
+    fresh = line.pop("new_item", None)
     read = bool(line.pop(ticket_units.READ, None))
     if line.get("item_type", "goods") == "service":
         return line
@@ -31,6 +31,10 @@ def resolve(line, *, create=True, currency_rate=1, company=None, created=None):
         name, found = match_product(line["description"], company)  # 这家公司该用的商品里认（别家 Express 的不认）
         if found > 1:
             frappe.throw(_("Please select an Item"))
+    if not name and fresh:
+        from pearnly_erp_portal.masters.selection import made_since
+
+        name = made_since(line["description"], company, fresh if isinstance(fresh, str) else "", line.get("barcode"), created or ())
     if not name and (create or fresh):
         product_name = contracts.require_name(line["description"])
         # 编码一律由本系统续号发（用户 2026-09-26：采购与销售同一条规则）。票面上印的是供应商

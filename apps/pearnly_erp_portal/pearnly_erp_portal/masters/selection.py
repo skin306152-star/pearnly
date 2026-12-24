@@ -150,6 +150,37 @@ def match_product(description, company=None):
     return (rows[0]["name"] if len(rows) == 1 else None), len(rows)
 
 
+MADE_WITH = {"purchase": "Purchase Document", "sales": "ERP Sales Document"}  # 物料来由「随单新建」→ 哪种单
+
+
+def made_since(description, company, since="", barcode="", mine=()):
+    """人答了「新建」的这一行，此刻是不是已经有别的票替它建好了（D-106，12-25：同一批两张票同一个新品名，各建了一件）→ 那件物料，没有回 None。
+    只认人答的时候看不到的：``mine`` 是这张单前面几行刚建的；其余是 ``since``（这张票收进来的时刻）之后、本公司别的采购 / 销售单随单建的。
+    收票以前就有的同名件不认——人看得到还选新建，就是要另建。条码相同，或名称相同（不分大小写、空格）而条码没有不同，才算同一件；
+    几件都像取最早那件。"""
+    wanted, barcode = _plain(description), str(barcode or "").strip()
+    fields = ["name", "product_name", "barcode", master_access.OWNER, "origin", "origin_doctype", "origin_name"]
+    rows = frappe.get_all("ERP Product", filters={"name": ["in", list(mine)], "is_active": 1}, fields=fields,
+                          order_by="creation asc", limit_page_length=len(mine)) if mine else []
+    if since:
+        rows += frappe.get_all("ERP Product", filters={"creation": [">=", since], "origin": ["in", list(MADE_WITH)], "is_active": 1},  # bounded: 收票到提交之间随单新建的
+                               fields=fields, order_by="creation asc", limit_page_length=0)
+    for row in rows:
+        code = str(row.get("barcode") or "").strip()
+        same = code == barcode if code and barcode else bool(wanted) and _plain(row.get("product_name")) == wanted
+        if not same:
+            continue
+        owner = row.get(master_access.OWNER)
+        if row["name"] in mine or (company and owner == company):
+            return row["name"]
+        # 还没挂码的本地件各家公司都看得到：只认本公司的单建的，别家公司的单建的不接着用（几家共用的挂不上码，同步又会多一件）
+        kind = MADE_WITH.get(row.get("origin"))
+        if not owner and kind and row.get("origin_doctype") == kind \
+                and (frappe.db.get_value(kind, row.get("origin_name"), "company") or "") == (company or ""):  # loop-query: 只有同名的那一两件
+            return row["name"]
+    return None
+
+
 # 明细「单位」格的选项给谁：能看这几类单据的人（同 `api_choices`：只给这一格要的，不等于能看物料管理页）
 UNIT_READERS = ("purchase.read", "sales.read", "stock.read", "products.view")
 

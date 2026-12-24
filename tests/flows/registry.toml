@@ -2021,6 +2021,24 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.one-new-item"
+title = "ERP：同一批几张票的同一个新品名都答「新建」，只建一件物料、结存对得上（12-25 D-106）"
+module = "scripts/flows/erp_one_new_item.py"
+start = "/desk/pearnly-products"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/selection.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/purchase.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/sales.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_items.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/amendment.py",
+]
+
+[[flow]]
 id = "erp.express.walkin-choice"
 title = "散客按名称认到带税号的客户档：提交前答过的物料题，提交后推送照用、排出写账件（12-02 真机 SI2569-000014 停在要人选）"
 module = "scripts/flows/erp_express_walkin_choice.py"
