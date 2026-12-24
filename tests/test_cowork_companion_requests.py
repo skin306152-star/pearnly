@@ -460,6 +460,18 @@ class ServiceTests(unittest.TestCase):
             self.service.create("folder_list", "C1", {"n": 99}, "folder_list:99")
         self.assertIn("busy", str(caught.exception))
 
+    def test_an_older_computer_keeps_its_own_file_limit_and_a_refusal_says_it(self):
+        """M45（12-24）：取一份文件的上限 40 → 44MB。没更新的电脑领到、说出来的都是 40MB，更新了的是 44MB。"""
+        for number, (version, mib) in enumerate((("1.12.49", 40), ("1.12.65", 40), ("1.12.66", 44), ("1.13.0", 44))):
+            made = self.service.create("folder_fetch", "C1", {"root_id": "r", "path": "big.pdf"}, f"folder_fetch:b{number}")
+            request = self._lease(version=version)["request"]
+            self.assertEqual(request["max_bytes"], mib * contracts.MIB, version)
+            self.assertNotIn("limit_bytes", self.service.status(made["request"]))
+            self.service.complete(_machine(), {"request": request["id"], "handle": request["handle"], "ok": False,
+                                                 "code": "too_large"})
+            self.assertEqual(self.service.status(made["request"])["limit_bytes"], mib * contracts.MIB, version)
+        self.assertEqual(contracts.max_bytes("express_read", "1.5.0"), contracts.MAX_BYTES["express_read"])
+
     def test_lease_complete_result_and_drop(self):
         made = self.service.create("folder_fetch", "C1", {"root_id": "r", "path": "a.pdf"}, "folder_fetch:k1")
         leased = self._lease()
@@ -467,7 +479,7 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual((request["id"], request["kind"], request["params"]), (made["request"], "folder_fetch",
                                                                                {"path": "a.pdf", "root_id": "r"}))
         self.assertEqual((request["chunk_bytes"], request["max_bytes"]),
-                         (contracts.CHUNK_BYTES, contracts.MAX_BYTES["folder_fetch"]))
+                         (contracts.CHUNK_BYTES, contracts.max_bytes("folder_fetch", "1.5.0")))
         self.assertEqual(self.service.status(made["request"])["status"], "leased")
         self.assertIsNone(self._lease()["request"])  # 一件只给一次
         content = b"%PDF-1.7 statement"
