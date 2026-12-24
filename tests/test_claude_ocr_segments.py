@@ -702,6 +702,83 @@ class MissedBuyer(unittest.TestCase):
         self.assertEqual([c[:2] for c in calls].count((1, 1)), 1)
 
 
+class TransactionNumber(unittest.TestCase):
+    """单号读成收银机的交易流水号（2026-12-24 D-58，三联油票单独读 20 遍里 1 遍三张全错）：流水号嵌着年月日时分秒 → 那一页单独再读一次，
+    两次互相印证才换，别的栏不动。下面的号码是编的，样子照真票。"""
+
+    TRAN = ("F33SMP2026103118381447048", "F33SMP20261031213354 68294", "F33SMP2026110102515645515")
+    REAL = ("TI52F000001A-2611-000003", "TI52F000001A-2611-000005", "TI52F000001A-2611-000010")
+
+    def slips(self, numbers, notes=("",) * 3, page=1):
+        return tuple(dict(ticket(page, number, f"{at + 1}0.00", OWN), notes=note) for at, (number, note) in enumerate(zip(numbers, notes)))
+
+    def read(self, first, again, total=1, kind="fuel_receipt", own=None):
+        calls = []
+
+        def part(a, b, **kw):
+            calls.append((a, b, kw))
+            got = outcome(*(first if len(calls) == 1 else again))
+            return got | {"read": got["read"] | {"doc_kind": kind}}
+        return segments.read_all(total, part, own_tax=own), calls
+
+    def numbers(self, got):
+        return [d["invoice_number"] for d in got["read"]["documents"]]
+
+    def test_what_a_transaction_number_looks_like(self):
+        for number in (*self.TRAN, "20241231235959", "POS-25691031183814-1"):
+            self.assertTrue(segments.stamp(number), number)
+        for number in (*self.REAL, "", None, "20261031", "IV202610310001", "20261331183814", "20261031250000", "0105536080112", "INV-2026-000123"):
+            self.assertEqual(segments.stamp(number), "", number)
+
+    def test_the_page_is_read_once_more_and_the_numbers_are_replaced(self):
+        said_first = [f"Slip on page (print 01/11/2026, {number})." for number in self.REAL]
+        said_again = [f"Tran No {number}; POS ID 1A" for number in self.TRAN]
+        for first, again in ((self.slips(self.TRAN, said_first), self.slips(self.REAL)), (self.slips(self.TRAN), self.slips(self.REAL, said_again))):
+            got, calls = self.read(first, tuple(dict(d, total=d["total"], seller_name="别的写法") for d in again))
+            self.assertEqual(calls, [(1, 1, {}), (1, 1, {"fresh": True})])
+            self.assertEqual(self.numbers(got), list(self.REAL))
+            self.assertEqual([dict(d, invoice_number=None) for d in got["read"]["documents"]], [dict(d, invoice_number=None) for d in first])
+            self.assertEqual(first[0]["invoice_number"], self.TRAN[0])  # 传进来的（检查点）没被改
+
+    def test_two_readings_that_agree_leave_it_alone(self):
+        got, calls = self.read(self.slips(self.TRAN), self.slips(self.TRAN))
+        self.assertEqual((len(calls), self.numbers(got), got["read"]["uncertain"]), (2, list(self.TRAN), []))
+        self.assertFalse(any(segments.UNSETTLED in d for d in got["read"]["documents"]))
+
+    def test_a_number_nothing_backs_up_is_marked_not_taken(self):
+        got, _calls = self.read(self.slips(self.TRAN), self.slips(self.REAL))
+        self.assertEqual(self.numbers(got), list(self.TRAN))
+        self.assertEqual([d[segments.UNSETTLED] for d in got["read"]["documents"]], [{"invoice_number": number} for number in self.TRAN])
+
+    def test_documents_that_do_not_line_up_are_left_alone(self):
+        said = [f"Tran No {number}" for number in self.TRAN]
+        shuffled = self.slips(self.REAL, said)
+        self.assertEqual(self.numbers(self.read(self.slips(self.TRAN), (shuffled[2], shuffled[0], shuffled[1]))[0]), list(self.REAL))  # 合计各只一张：认得出
+        equal = tuple(dict(d, total="10.00") for d in shuffled)
+        self.assertEqual(self.numbers(self.read(self.slips(self.TRAN), equal)[0]), list(self.TRAN))
+        other = tuple(dict(d, seller_tax="0105555555555") for d in shuffled)
+        self.assertEqual(self.numbers(self.read(self.slips(self.TRAN), other)[0]), list(self.TRAN))
+
+    def test_a_page_already_read_again_for_its_buyer_is_not_read_twice(self):
+        first = tuple(dict(d, buyer_tax=None, buyer_name=None) for d in self.slips(self.TRAN))
+        got, calls = self.read(first, self.slips(self.REAL, [f"Tran No {number}" for number in self.TRAN]), own=OWN)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual((self.numbers(got), [d["buyer_tax"] for d in got["read"]["documents"]]), (list(self.REAL), [OWN] * 3))
+
+    def test_a_seller_whose_numbers_really_look_like_this_is_not_read_page_by_page(self):
+        calls = []
+
+        def part(a, b, **kw):
+            calls.append((a, b, bool(kw)))
+            return outcome(*[dict(ticket(page - a + 1, f"R202611{page:02d}101010{page}", f"{page}.00", OWN)) for page in range(a, b + 1)])
+        got = segments.read_all(8, part)
+        self.assertEqual([a for a, b, again in calls if again], [1, 2, 3])
+        self.assertEqual(len(got["read"]["documents"]), 8)
+
+    def test_ordinary_numbers_are_not_read_again(self):
+        self.assertEqual(len(self.read(self.slips(self.REAL), ())[1]), 1)
+
+
 class Consensus(unittest.TestCase):
     """一致性定向重读（2026-12-14）：同卖方多数票的共性（买方税号、票号版式）偏离的票所在页单独重读，对得上才替换，
     否则记不确定；普通文件不触发。"""
