@@ -112,6 +112,7 @@ def wired(fields, *, book_tax=BOOK_TAX, own_tax=FIRM, direction=None, branches=N
     service.storage.project = lambda d, warn=True: copy.deepcopy(history)
     service.connections.read_for_push = lambda *a, **k: loaded
     service.ledger.lookup_request = lambda *a: None
+    service.ledger.unresolved = lambda doc: None
     service.ledger.read_success = lambda **k: None
     service.ledger.reserve = lambda **k: {"name": "R1", "status": "prepared"}
     service.preparation_sources.collect = collect

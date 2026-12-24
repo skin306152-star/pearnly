@@ -707,6 +707,20 @@ def lost_attempts(row):
     return frappe.db.count(ATTEMPT, {'push_record': row.name, 'status': 'unknown', 'outcome': ['is', 'not set']})
 
 
+def unresolved(history):
+    """这张票（加锁读出的）最近一次推送结果不明、还没核对：回那一条（形状同 :func:`reserve` 按同一份账套挡下的）；不是的回 None。
+    :func:`reserve` 的防重键带着连接与账套，换一份账套就认不出来，所以推送入口先按票看一次。只看票上现在指着的那一条：人只能在票上
+    核对它。调用方已锁连接与票（账本的写都先锁票，这里再锁记录不会互等）。"""
+    name = getattr(history, 'last_push_record', None)
+    if not name or getattr(history, 'last_push_status', None) != 'manual':
+        return None
+    found = frappe.db.get_value(RECORD, name, ['status', 'result_unknown'], as_dict=True, for_update=True)
+    if not found or found.status != 'manual' or not found.result_unknown:
+        return None
+    row = _current(RECORD, name)
+    return {**project(row), 'replayed': False, 'blocked_by': row.name, 'blocked_reason': 'unknown'}
+
+
 def allow_redelivery(name):
     """人点了【重试】（`push.recheck.again`）：结果不明的这条之前要撤的作罢，原来那台来领单时照旧重发给它。别的状态不动。"""
     with atomic():

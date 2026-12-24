@@ -546,6 +546,7 @@ class UnattendedRecheck(unittest.TestCase):
         service.connections.read_for_push = lambda *a, **k: types.SimpleNamespace(
             doc=types.SimpleNamespace(name="C1"), revision=7, endpoint={"adapter": "express"})
         service.ledger.lookup_request = lambda context, key: None
+        service.ledger.unresolved = lambda doc: None
 
         def past():
             raise self.Past()

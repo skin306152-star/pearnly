@@ -156,6 +156,14 @@ frappe.set_user({A!r})
 out["other"] = {{"taken": lose(m)}}
 seen(0)
 last = frappe.db.get_value("Cowork OCR History", m, "last_push_record")
+# 录入页、LINE、定时任务的提交：换一份账套也不另推，票上照旧停在结果不明
+def elsewhere(book):
+    doc = storage.read(m)
+    made = app_service.submit(m, conn["name"], uuid4().hex, doc.record_version, connections.detail(conn["name"])["revision"], book, manual=True)
+    frappe.db.commit()
+    return [made.get("status"), made.get("blocked_reason"), made.get("name") == last]
+kept = ticket(m)
+out["web"] = {{"other": elsewhere("OTHERBOOK"), "same": elsewhere("FLOWOP"), "kept": ticket(m) == kept, "outlet": recheck.of_document(m), "records": records(m)}}
 out["other"].update(before=recheck.of_document(m), said=tools._rechecked(m, last, conn["name"], "OTHERBOOK", None, ""), after=recheck.of_document(m), quiet=lease() == [],
                     again=tools._rechecked(m, last, conn["name"], "OTHERBOOK", None, ""), records=records(m))
 answer(m, False)
@@ -245,6 +253,9 @@ print(json.dumps({{"row": dict(row), "now": now, "off": recheck.of_document({par
         {"case": "这次要写另一份账套：不交回去照原来那本写，改问人", "saved": params["other"],
          "ok": params["other"]["before"] == "checking" and params["other"]["said"]["reason"] == "push.result_unknown" and params["other"]["after"] == "ask"
          and params["other"]["quiet"] and params["other"]["again"] == params["other"]["said"] and params["other"]["records"] == [["manual", ""]]},
+        {"case": "没核对前在录入页提交到另一份账套：回结果不明那一条，不另推，票面不变，那台照样能核", "saved": params["web"],
+         "ok": params["web"] == {"other": ["manual", "unknown", True], "same": ["manual", "unknown", True], "kept": True, "outlet": "checking",
+                                 "records": [["manual", ""]]}},
         {"case": "重发被拒：改问人，不一直停在录入中", "saved": params["refused"],
          "ok": params["refused"]["before"] == "checking" and params["refused"]["none"] and params["refused"]["after"] == "ask"
          and params["refused"]["reason"].startswith(unknown)},

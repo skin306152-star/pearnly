@@ -2,6 +2,7 @@
 
     python3 tests/test_cowork_push_recheck.py
 """
+import ast
 import importlib.util
 import json
 import pathlib
@@ -153,6 +154,44 @@ class Sweep(unittest.TestCase):
     def test_it_runs_in_the_existing_push_round(self):
         runner = (APP / "push/mrerp/runner.py").read_text(encoding="utf-8")
         self.assertIn("recheck.sweep()", runner[runner.index("def sweep():"):runner.index("def _context(")])
+
+
+class NotPushedAgainBeforeItIsChecked(unittest.TestCase):
+    """没核对前不另推，换一份账套也不行：推送入口按票上最近那一条看（录入页、LINE、定时任务、CC 同一个 `prepare`）。"""
+
+    def held(self, record=None, **ticket):
+        tree = ast.parse((APP / "push/native/service.py").read_text(encoding="utf-8"))
+        body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "unresolved"]
+        locks = []
+        fake = types.SimpleNamespace(db=types.SimpleNamespace(
+            get_value=lambda doctype, name, fields, as_dict, for_update: locks.append(for_update) or (Row(record) if record else None)))
+        space = {"frappe": fake, "RECORD": "Cowork Push Record", "_current": lambda doctype, name: Row(record), "project": dict}
+        exec(compile(ast.Module(body=body, type_ignores=[]), "service.py", "exec"), space)
+        out = space["unresolved"](types.SimpleNamespace(**{"last_push_status": "manual", "last_push_record": "R1", **ticket}))
+        return out, locks
+
+    def test_only_an_unchecked_unknown_result_is_given_back_instead_of_a_new_push(self):
+        unknown = {"name": "R1", "status": "manual", "result_unknown": 1, "account_key": KEY}
+        out, locks = self.held(unknown)
+        self.assertEqual((out["name"], out["status"], out["blocked_by"], out["blocked_reason"]), ("R1", "manual", "R1", "unknown"))
+        self.assertEqual(locks, [True])                                        # 照加锁读的现值判
+        for name, record, ticket in (("checked: not posted", {**unknown, "result_unknown": 0}, {}),
+                                     ("stopped for another reason", {**unknown, "result_unknown": 0, "reason": "choice_needed:item"}, {}),
+                                     ("the record is gone", None, {}),
+                                     ("it was written after all", {**unknown, "status": "success"}, {}),
+                                     ("never pushed", unknown, {"last_push_status": None, "last_push_record": None}),
+                                     ("withdrawn", unknown, {"last_push_status": None})):
+            with self.subTest(name):
+                self.assertIsNone(self.held(record, **ticket)[0])
+
+    def test_it_is_looked_at_before_anything_that_could_replace_the_reason_on_the_ticket(self):
+        source = (APP / "push/application/service.py").read_text(encoding="utf-8")
+        body = source[source.index("def prepare("):]
+        at = body.index("ledger.unresolved(doc)")
+        self.assertLess(body.index("for_update=True)"), at)                    # 票已锁住
+        self.assertLess(body.index("ledger.lookup_request("), at)              # 同一请求号照旧回放
+        for later in ("storage.conflict()", "Choose the year and account set first.", "push.adapter_not_connected", "_prepare_mrerp("):
+            self.assertLess(at, body.index(later), later)
 
 
 if __name__ == "__main__":

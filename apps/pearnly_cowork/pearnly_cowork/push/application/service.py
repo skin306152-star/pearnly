@@ -176,6 +176,11 @@ def prepare(history, connection, request_key, expected_history_version, expected
     if unattended and _touched(doc):
         # 放在请求号回放之后：自己上一次同号的那条照旧回原记录（幂等）；放在版本比对之前：人改过的票回 human，不记成失败
         return {"status": "human", "history": doc.name, "connection": connection}
+    held = ledger.unresolved(doc)
+    if held:
+        # 上次推送结果不明、还没核对：回那一条，不另推；换一份账套也不行（原来那本里可能已经有了，用户 12-24）。放在版本比对与各道
+        # 前置检查之前：票上照旧停在「结果不明」，不被别的失败原因盖掉
+        return _view(held)
     if int(doc.record_version) != intent["expected_history_version"] or loaded.revision != intent["expected_connection_revision"]:
         storage.conflict()
     adapter = loaded.endpoint.get("adapter")
