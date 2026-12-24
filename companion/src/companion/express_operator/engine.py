@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .. import watchdog
 from ..logger import get_logger
+from . import payment
 from . import book as B
 from . import contract as K
 from . import menu as M
@@ -2027,7 +2028,7 @@ class Engine:
         """读回这张开录后的行；作废过的单号在账套里真成了作废（DOCSTAT C）才算，没成的从「已作废」里拿掉，照没作废的半截单报给人
         （原来确认框没弹、没作废成也记成已作废，空单头就没人管了）。Express 写得慢就等一等再读，最多 3 次。"""
         for left in (2, 1, 0):
-            rows = self.book.rows_since(before)
+            rows = self.book.rows_since(before, payment.tables(self.draft, B.DOC_TABLES))
             table = B.DOC_TYPES[self.draft.doc_type]["head"] if self.rec["voided"] else ""
             alive = {str(r.get("DOCNUM") or "").strip() for r in rows.get(table, [])
                      if not r.get("_del") and str(r.get("DOCSTAT") or "").strip().upper() != "C"}
@@ -2129,7 +2130,7 @@ class Engine:
         if self._before is None or self.draft is None:
             return ""
         try:
-            return B.find_saved(self.draft, self.book.rows_since(self._before))["docnum"]
+            return B.find_saved(self.draft, self.book.rows_since(self._before, payment.tables(self.draft, B.DOC_TABLES)))["docnum"]
         except Exception:  # noqa: BLE001 — 读不了就当还没看到，交给下面的判断
             return ""
 

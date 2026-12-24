@@ -1,0 +1,85 @@
+# -*- coding: utf-8 -*-
+"""代录现购 / 现销用哪种付款方式（载荷 30，12-24）：开录前按账套重新认、存完读账套核对。样子照 12-24 手工录的原生单 HP0000093（转账、挂户头）、
+HS0000015（转账、没挂户头）。"""
+from __future__ import annotations
+
+import pytest
+
+from companion.express_operator import book as B
+from companion.express_operator import payment
+from companion.express_operator.draft import Draft, Line, from_payload
+from test_pay_method import BANK, OTHER, _bought, _way, book  # noqa: F401
+from test_stock_location import acct  # noqa: F401
+
+
+def _paid(kind, prefix="", bank=""):
+    return Draft(doc_id="D1", doc_type=kind, date="2026-12-24", party_code="V001", ref_no="A-1", lines=[Line(item_code="TK1", qty="1", unit_price="100")],
+                 pay_prefix=prefix, pay_bank=bank)
+
+
+def _rows(draft, *, cash=0, other=None, lines=None, banked=(), docnum="HP0000093"):
+    """一张存完的单在账套里的样子；``lines`` 方式行 [(编号, 金额)]，``banked`` 银行流水 [(户头, 金额)]。"""
+    total = draft.totals()["total"]
+    other = total - cash if other is None else other
+    purchase = draft.doc_type == "HP"
+    names = ("CSHPAY", "CHQPAY", "PAYAMT") if purchase else ("CSHRCV", "CHQRCV", "RCVAMT")
+    head = {"DOCNUM": docnum, "NETAMT": total, names[0]: cash, names[1]: other, "CHQPAS": other}
+    lines = [(f"TN{docnum}", total)] if lines is None else lines
+    return head, {"APRCPCQ" if purchase else "ARRCPCQ": [{"RCPNUM": docnum, "CHQNUM": number, names[2]: amount} for number, amount in lines],
+                  "BKTRN": [{"VOUCHER": docnum, "BNKACC": bank, "NETAMT": amount} for bank, amount in banked]}
+
+
+@pytest.mark.parametrize("kind", ["HP", "HS"])
+def test_a_document_paid_by_the_chosen_method_is_right(kind):
+    draft = _paid(kind, "TN", "BB")
+    total = draft.totals()["total"]
+    head, rows = _rows(draft, banked=[("BB", total)])
+    assert payment.problems(draft, head, rows) == []
+    plain = _paid(kind, "TN")  # 没挂户头：不该有银行流水
+    assert payment.problems(plain, *_rows(plain)) == []
+
+
+@pytest.mark.parametrize("kind", ["HP", "HS"])
+def test_what_is_wrong_is_named(kind):
+    draft = _paid(kind, "TN", "BB")
+    total = draft.totals()["total"]
+    good = [("BB", total)]
+    for made, names in (({"cash": total, "lines": [], "banked": []}, {"CSHPAY", "CSHRCV", "CHQPAY", "CHQRCV", "CHQPAS", "method", "bank"}),  # 存成了付现金
+                        ({"lines": [("SA1", total)], "banked": good}, {"method"}),                                                        # 选错了方式
+                        ({"lines": [("TN1", total), ("TN2", total)], "banked": good}, {"method"}),
+                        ({"lines": [("TN1", 1)], "banked": good}, {"method"}),
+                        ({"banked": [("KB", total)]}, {"bank"}), ({"banked": []}, {"bank"})):
+        found = {name for name, _want, _got in payment.problems(draft, *_rows(draft, **made))}
+        assert found and found <= names, (made, found)
+
+
+def test_cash_documents_are_not_looked_at():
+    draft = _paid("HP")
+    head, rows = _rows(draft, cash=draft.totals()["total"], lines=[])
+    assert payment.problems(draft, head, rows) == [] and payment.tables(draft, B.DOC_TABLES) == B.DOC_TABLES
+    assert set(payment.tables(_paid("HP", "TN"), B.DOC_TABLES)) == {*B.DOC_TABLES, "APRCPCQ", "ARRCPCQ", "BKTRN"}
+    assert payment.problems(_paid("HP", "TN"), head, {}) == []  # 表没读到的不判
+
+
+def test_a_document_saved_as_cash_is_not_finished():
+    """存成付现金、方式还没改过去：不算录完，缺的一项报 ``payment``，不重录第二张。"""
+    draft = _paid("HP", "TN")
+    head, rows = _rows(draft, cash=draft.totals()["total"], lines=[])
+    head.update({"SUPCOD": draft.party_code, "DOCDAT": draft.day, "REFNUM": draft.ref_no, "DOCSTAT": "N"})
+    rows["APTRN"] = [head]
+    found = B.find_saved(draft, rows)
+    assert found["docnum"] == "" and found["partial"] == [{"docnum": "HP0000093", "missing": [B.GAP_PAYMENT]}]
+    head.update(CSHPAY=0, CHQPAY=head["NETAMT"], CHQPAS=head["NETAMT"])
+    rows["APRCPCQ"] = [{"RCPNUM": "HP0000093", "CHQNUM": "TNHP0000093", "PAYAMT": head["NETAMT"]}]
+    assert B.find_saved(draft, rows)["docnum"] == "HP0000093"  # 人改完了：认得出已录成
+
+
+def test_the_method_is_checked_against_the_book_before_anything_is_opened(book):  # noqa: F811
+    for prefix, account, bank in (("TN", BANK, "BB"), ("TA", OTHER, "")):
+        payload, refused = payment.settle(book, _bought(**_way(prefix, account)))
+        draft = from_payload("D1", payload)
+        assert refused is None and (draft.pay_prefix, draft.pay_bank) == (prefix, bank)
+    _payload, refused = payment.settle(book, _bought(**_way("TN", OTHER)))
+    assert refused[0] == "ACCOUNT_NOT_POSTABLE" and "its account is now" in refused[1]
+    plain = _bought()
+    assert payment.settle(book, plain) == (plain, None) and from_payload("D1", plain).pay_prefix == ""
