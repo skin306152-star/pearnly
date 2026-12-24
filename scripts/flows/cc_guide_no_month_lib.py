@@ -18,12 +18,17 @@ const codes=()=>[...(page()?.querySelectorAll('[data-slot="cc-guide-option"]')||
 const find=async(txt)=>{ const box=page()?.querySelector('[data-slot="cc-guide-search"] input, input[data-slot="cc-guide-search"], input[type="search"]');
   if(!box) return null; setVal(box,txt); await sleep(3500); const out=codes(); setVal(box,''); await sleep(800); return out; };
 const state=async()=>({status: card()?.dataset.status||'', key: page()?.dataset.key||'', codes: codes(), found: page()?.dataset.key==='items'?await find(NUMBER):null});
-const back=async()=>{ if(mobile()){ document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); await sleep(500);} };
-const move=async(nth)=>{ await look();
-  if(!mobile()) press(q('[data-slot="cc-period-chip"]')); else q('[role="menu"] .lucide-calendar').closest('[role="menuitem"]').click();
+const day=(back)=>{ const now=new Date(); const d=new Date(now.getFullYear(), now.getMonth()-back, 1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); };
+const chip=async()=>mobile()?(await listed('chat')).find(s=>s.id===SESSION)?.period||'':(await look()).text;
+// 手机：对话里还没有消息时没有「…」菜单、改不了月份（原来就这样），用页面改月份的同一个接口，等于在另一台设备上改
+const move=async(nth)=>{
+  if(mobile()){ const row=(await listed('chat')).find(s=>s.id===SESSION); const r=await fetch('/api/method/pearnly_core.assistant.api.move',{method:'POST',
+    headers:{'Content-Type':'application/json','X-Frappe-CSRF-Token':window.csrf_token||window.frappe?.csrf_token||''},
+    body:JSON.stringify({session_id:SESSION, project:row?.project||'', period:nth<0?'':day(nth), scope:row?.scope||''})}); return r.ok; }
+  await look(); press(q('[data-slot="cc-period-chip"]'));
   const months=()=>qa('[role="menuitem"]').filter(e=>seen(e)&&/20\\d\\d|25\\d\\d/.test(e.innerText)&&!e.querySelector('.lucide-calendar'));
   if(!await until(()=>months().length>5,40)) return false;
-  const rows=months(); (nth<0?rows[rows.length-1].parentElement.lastElementChild:rows[nth]).click(); await sleep(400); await back(); return true; };
+  const rows=months(); (nth<0?rows[rows.length-1].parentElement.lastElementChild:rows[nth]).click(); await sleep(400); return true; };
 """
 
 
@@ -36,13 +41,13 @@ print("{{}}")
 
 
 def steps(params, search, extra=None):
-    js = JS + form.HELP + CHIP + f"const NUMBER={json.dumps(search)}, DOC={json.dumps(params['doc'])}; " + READ
+    js = JS + form.HELP + CHIP + f"const NUMBER={json.dumps(search)}, SESSION={json.dumps(params['session'])}, DOC={json.dumps(params['doc'])}; " + READ
     until = "await until(()=>%s,80); await sleep(700); "
     return [
         form.open_conversation(params), form.open_business("documents"),
         form.answer({"action": "delete", **(extra or {}), "period": params["month"]}, name="答到选单", stop="items"),
         {"name": "选单", "shot": True, "file": "1-items", "js": js + until % "codes().includes(DOC)" +
-         "const first=await state(); const at=await look(); await back(); return {...first, chip: at.text};"},
+         "return {...await state(), chip: await chip()};"},
         {"name": "到复核", "js": js + "page()?.querySelector('[data-slot=\"cc-guide-option\"][data-code=\"'+DOC+'\"]')?.click(); await sleep(300); "
          "card()?.querySelector('[data-slot=\"cc-askq-next\"]')?.click(); " + until % "card()?.dataset.status==='reviewing'" + "return {status: card()?.dataset.status||''};"},
         {"name": "改成上个月", "shot": True, "file": "2-other-month", "js": js + "const moved=await move(1); " + until % "page()?.dataset.key==='items'" + "return {moved, ...await state()};"},
@@ -54,10 +59,10 @@ def steps(params, search, extra=None):
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     doc, year = params["doc"], params["month"][:4]
-    pages = [page.get("key") for page in (by.get("答到选单") or {}).get("pages") or ()]
+    asked = {page.get("key"): page.get("title") for page in (by.get("答到选单") or {}).get("pages") or ()}
     first, review, other, again, none = (by.get(k) or {} for k in ("选单", "到复核", "改成上个月", "改回本月", "改成不指定"))
     return [
-        {"case": "没定月份：卡上先问月份，不给空清单", "seen": pages, "ok": "period" in pages and "items" not in pages},
+        {"case": "没定月份：卡上先问月份，不给空清单", "seen": asked, "ok": asked.get("period") == "月份" and "items" not in asked},
         {"case": "答了月份：选择器跟着写本月，清单里有这张单，打字搜得到", "seen": first,
          "ok": first.get("key") == "items" and doc in (first.get("codes") or []) and doc in (first.get("found") or []) and year in (first.get("chip") or "")},
         {"case": "选了到复核", "seen": review, "ok": review.get("status") == "reviewing"},
