@@ -822,6 +822,13 @@ class Undecided(unittest.TestCase):
             self.assertEqual(C.answer_subject(C.ticket_fields(purchase(seller_name=name, seller_tax=tax), "T1"), "purchase"),
                              C.supplier_subject("purchase", tax, name))
 
+    def test_a_supplier_picked_on_an_erp_document_is_known_even_when_its_name_is_only_a_sign(self):
+        """ERP 采购单的供应商是人选定的档（``party_code`` 这一格在）：名称是「-」、没税号也照旧按对方记，与 ERP 记科目的键一致。"""
+        fields = {**purchase(seller_name="-", seller_tax=""), "party_code": ""}
+        self.assertEqual(C.answer_subject(C.ticket_fields(fields, "T1"), "purchase"), C.supplier_subject("purchase", "", "-"))
+        fields.pop("party_code")
+        self.assertTrue(C.is_document_subject(C.answer_subject(C.ticket_fields(fields, "T1"), "purchase")))
+
     def test_a_sales_receipt_does_not_take_the_payment_a_task_presets(self):
         """用户 12-24：收据不吃预设，一律现销；印着「未付」的照问；税票照吃预设。"""
         sale = {"buyer_name": "Somchai", "buyer_tax": "0105562132302"}
