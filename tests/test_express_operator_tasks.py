@@ -9,6 +9,7 @@ import importlib.util
 import sys
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,6 +47,7 @@ class TimestampMismatchError_(_Throw):
 
 def _fake_frappe(state):
     frappe = types.ModuleType("frappe")
+    frappe.local = types.SimpleNamespace(message_log=[], flags=types.SimpleNamespace())
     frappe._dict = _Row
     frappe.PermissionError, frappe.DoesNotExistError = PermissionError_, DoesNotExistError_
     frappe.QueryDeadlockError, frappe.TimestampMismatchError = QueryDeadlockError_, TimestampMismatchError_
@@ -232,6 +234,13 @@ class TaskTests(unittest.TestCase):
         guided.within = within
         assistant.guided = guided
         assistant.titles = types.SimpleNamespace(PLACEHOLDER="placeholder")
+        for key in ("pearnly_core.transaction", "pearnly_core.transaction.conflicts"):
+            self.addCleanup(lambda key=key, old=sys.modules.get(key): sys.modules.pop(key, None) if old is None else sys.modules.__setitem__(key, old))
+        conflicts_spec = importlib.util.spec_from_file_location("pearnly_core.transaction.conflicts", ROOT / "apps/pearnly_core/pearnly_core/transaction/conflicts.py")
+        transaction = types.ModuleType("pearnly_core.transaction")
+        transaction.conflicts = importlib.util.module_from_spec(conflicts_spec)
+        sys.modules.update({"pearnly_core.transaction": transaction, "pearnly_core.transaction.conflicts": transaction.conflicts})
+        self.load_conflicts = lambda: conflicts_spec.loader.exec_module(transaction.conflicts)   # 替身 frappe 装好后再载
         self.saved = {k: sys.modules.get(k) for k in ("frappe", "frappe.utils", "pearnly_core", "pearnly_core.express_operator",
                                                        "pearnly_core.express_operator.products",
                                                        "pearnly_core.express_operator.contracts", "pearnly_core.assistant",
@@ -248,6 +257,7 @@ class TaskTests(unittest.TestCase):
             "op_tasks", ROOT / "apps/pearnly_core/pearnly_core/express_operator/tasks.py")
         self.tasks = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.tasks)
+        self.load_conflicts()
         self.frappe = frappe
         self.package = package
 
@@ -1055,6 +1065,18 @@ class TaskTests(unittest.TestCase):
         started = self._started()
         done = json.loads(tools.control({"task": started, "action": "skip", "documents": ["2"]}))
         self.assertEqual([c["doc_id"] for c in done["queued"]], ["h2"])
+        # 12-25：撞上后台正在存同一个任务，整笔重来，不报错
+        real, tried = self.tasks.push_control, []
+
+        def busy_once(*args):
+            tried.append(args)
+            if len(tried) == 1:
+                raise sys.modules["frappe"].QueryDeadlockError("changed since it was read")
+            return real(*args)
+
+        with mock.patch.object(self.tasks, "push_control", busy_once):
+            done = json.loads(tools.control({"task": started, "action": "skip", "documents": ["2"]}))
+        self.assertEqual((len(tried), [c["doc_id"] for c in done["queued"]]), (2, ["h2"]))
         with self.assertRaises(_Throw):
             self.tasks.leave_out(started, "skip", ["h1"])
         self.allowed.clear()

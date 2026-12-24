@@ -65,10 +65,11 @@ def _waits_for(view) -> str:
 
 
 def _controlled(view, action, wanted) -> dict:
-    from pearnly_core.express_operator import api
+    from pearnly_core.transaction import conflicts
 
-    # 撞上后台正在存同一个任务：整笔重来，同页面那几个写入口（`api._fresh`；先提交，前面已记下的不随重来丢掉）
-    return {**api._fresh(tasks.push_control, view["name"], action, wanted), "computer": _waits_for(view)}
+    # 撞上后台正在存同一个任务：整笔重来，同页面那几个写入口（`api._fresh`）。先提交，前面已记下的不随重来丢掉
+    frappe.db.commit()
+    return {**conflicts.attempt(tasks.push_control, view["name"], action, wanted), "computer": _waits_for(view)}
 
 
 WAITING_SHOWN = 20  # 准备中给模型的待录单最多这么多张（总数另给）
