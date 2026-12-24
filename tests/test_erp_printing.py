@@ -12,7 +12,7 @@ import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "apps/pearnly_erp_portal")]
+sys.path[:0] = [str(ROOT / "apps/pearnly_erp_portal"), str(ROOT / "apps/pearnly_core")]
 
 from pearnly_erp_portal.printing import contracts as C  # noqa: E402
 

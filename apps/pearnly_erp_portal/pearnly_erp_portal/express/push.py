@@ -364,7 +364,7 @@ def _lines(doctype, doc):
         if factor and line.product not in tables and not book_questions.storable(contracts.d(factor)):
             # 换算率 4 位小数放不下（1 个 = 1/12 箱，D-97）：照票面记会差一点（24 × 0.0833），换成库存单位的数量交；MR.ERP 在共用层按票面换
             qty, unit, factor, converted = book_questions.times(line.qty, factor), base, None, True
-        elif factor == 1 and unit and unit != base and ticket_units.told(company, line.product, unit, base, getattr(doc, "name", None)):
+        elif factor == 1 and unit and unit != base and ticket_units.told(company, line.product, unit, base, getattr(doc, "name", None)):  # loop-query: 只有票面单位与物料单位不同、换算又是 1 的那几行
             unit = base  # 人答过 1 个对 1 个：按物料的单位交，写账规则不再问第二遍
         out.append({"name": line.description or product.get("product_name") or code, "code": code, "unit": unit,
                     "qty": qty, **({"converted": True} if converted else {}), "amount": line.line_total, "stock": stock, "warehouse": line.warehouse or "",
@@ -1431,7 +1431,7 @@ def link_products(doctype, name, company, codes, created=()):
         frappe.db.set_value("ERP Product", line[0], {"express_company": company, "express_code": code, "express_stock": 1},
                             update_modified=False)
         if code in created:
-            frappe.db.set_value("ERP Product Unit", {"parenttype": "ERP Product", "parent": line[0]}, ticket_units.SOURCE,  # loop-query: 一张单里新建的几件
+            frappe.db.set_value("ERP Product Unit", {"parenttype": "ERP Product", "parent": line[0]}, ticket_units.SOURCE,  # loop-query: 一张单里新建的几件  # overwrite-ok: 写的是固定记号，不是由读到的值算出来的
                                 ticket_units.OWN, update_modified=False)
 
 

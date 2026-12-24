@@ -58,7 +58,8 @@ for(let k=0;k<14;k++){const c=card(); const options=()=>[...(c?.querySelectorAll
  if(fill>=0){const next0=card().querySelector('[data-slot="cc-askq-next"]'); row.blocked=!next0||next0.disabled;
   const box=card().querySelector('[data-slot="cc-askq-entry"] input'); row.box=!!box;
   if(box){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(box, words[fill]==='填单位成本'?GIVEN:FACTOR);
-   box.dispatchEvent(new Event('input',{bubbles:true})); await sleep(300);}}
+   box.dispatchEvent(new Event('input',{bubbles:true})); await sleep(300);
+   await until(()=>{const n=card()?.querySelector('[data-slot="cc-askq-next"]'); return n&&!n.disabled},80);}}
  asked.push(row); const now=card(); if(!now||(now.querySelector('[data-slot="cc-askq-question"]')?.innerText.trim()||'')!==title) continue;
  const next=now.querySelector('[data-slot="cc-askq-next"]'); if(!next||next.disabled) return {asked, stuck: title};
  const before=now.innerText; next.click(); await until(()=>!card()||card().innerText!==before,80); await sleep(500);}

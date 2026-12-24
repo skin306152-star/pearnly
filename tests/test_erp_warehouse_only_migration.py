@@ -16,6 +16,7 @@ from decimal import Decimal
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal"
+sys.path.insert(0, str(ROOT / "apps/pearnly_core"))  # 库存契约借共用的换算（`book_questions.times`）
 
 
 def load(name, path):
