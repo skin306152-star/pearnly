@@ -313,7 +313,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                                 "MLOTNUM": stock_chain.row_head(stock_chain.stored_head(out_before), out_before.bal)})
                 stock_units.stamp(row, units)
                 if loc_cost:
-                    # 单价是明细那个单位的（每打），每个的在 XUNITPR：照领用单的原生写法（OU0000085）；带金额的调拨换单位还没有样本
+                    # 单价是明细那个单位的（每打），每个的在 XUNITPR（12-24 真机 RL2300611：每箱 1,200、每个 300）
                     priced = {"UNITPR": float(price_digits.rounded(unit_cost * units.factor, digits)), "TRNVAL": float(value),
                               "XUNITPR": float(price_digits.rounded(unit_cost, digits)), "XTRNVAL": float(value),
                               "NETVAL": float(value) if sign > 0 else 0.0}
