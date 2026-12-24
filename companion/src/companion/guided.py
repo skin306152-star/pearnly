@@ -175,10 +175,10 @@ def _sale_place(account_dir, payload: Dict[str, Any]) -> str:
 
 def _stocked(account_dir, payload: Dict[str, Any]):
     """``(行号, 存货码) → 这一行排到当天的位置时有没有货可扣``：与写行时同一个判断（``stock_costing.Book.covered``），不看此刻的结存——当天有
-    排在销货后面的盘盈时，此刻有货、排到那里却没有，写出来成本是 0。排在哪儿见 :func:`_sale_place`；算不出来的按有货（照写时的）。"""
+    排在销货后面的盘盈时，此刻有货、排到那里却没有，写出来成本是 0。排在哪儿见 :func:`_sale_place`；算不出来回 None（看此刻的结存）。补录以前日期的，此刻卖完了、那天有货也算有。"""
     held: Dict[str, Any] = {}
 
-    def look(index: int, stkcod: str) -> bool:
+    def look(index: int, stkcod: str) -> Optional[bool]:
         from . import dbf_schema as S
         from . import stock_costing, stock_location
 
@@ -191,7 +191,7 @@ def _stocked(account_dir, payload: Dict[str, Any]):
             held["book"].extend([place])
             return held["book"].covered(stkcod, place, posopr=S.STCRD_POSOPR, seq=index)
         except Exception:  # noqa: BLE001 — 仓不在、日期不对这些由写单那一步照旧拦
-            return True
+            return None
 
     return look
 
@@ -208,7 +208,10 @@ def _cost_line(account_dir, index: int, item: dict, stocked) -> Optional[dict]:
     name = str(item.get("name") or "")
     if found is None:
         return {"line": index, "name": name, "stkcod": "", "balance": "0"}
-    if standard_cost(account_dir, found["stkcod"]) > 0 or (found["totbal"] > 0 and stocked(index, found["stkcod"])):
+    if standard_cost(account_dir, found["stkcod"]) > 0:
+        return None
+    held = stocked(index, found["stkcod"])
+    if found["totbal"] > 0 if held is None else held:
         return None
     balance = min(Decimal(str(found["totbal"])), Decimal(0))
     return {"line": index, "name": name, "stkcod": str(found["stkcod"]).strip(),
