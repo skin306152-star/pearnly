@@ -148,3 +148,28 @@ def test_reading_a_table_by_blocks_ticks(tmp_path, monkeypatch):
     finally:
         opened.close()
     assert ticks == [1]
+
+
+def test_a_server_that_stays_away_is_asked_less_and_less(monkeypatch):
+    """续租连不上时每次都要等几秒：隔 15、30、60……秒再试，最多到正常续租的间隔，不拖住读账套。"""
+    clock, asked = Clock(), []
+
+    def renew():
+        asked.append(clock.now)
+        raise OSError("down")
+
+    with request_progress.renewing(renew, 300, clock=clock):
+        for at in range(300, 1300):
+            clock.now = at
+            request_progress.tick()
+    assert asked == [300, 315, 345, 405, 525, 765, 1065]
+
+
+def test_renewing_gives_up_within_seconds():
+    from companion import request_client
+    sent = {}
+    client = request_client.RequestClient.__new__(request_client.RequestClient)
+    client._complete = "/x"
+    client._post = lambda path, body, timeout=None: sent.update(timeout=timeout) or {}
+    client.renew({})
+    assert sent["timeout"] <= 5
