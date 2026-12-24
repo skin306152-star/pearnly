@@ -87,6 +87,7 @@ class MrErpImport:
         self.observed_menus: Dict[str, Optional[List[Dict[str, Any]]]] = {}
         # 这家公司的导入值（推送时按主档算，见 mrerp/push/defaults.py）；自建主档要的值定不下来时记下原因码。
         self.account_defaults: Optional[AccountDefaults] = None
+        self._parties = None  # 对方名录（`known_parties.Directory`），整次推送共用
         self.default_reason: Optional[str] = None
         self._fresh_items: Dict[str, str] = {}  # 这次会话随单新建的物料 → 建档用的单位
 
@@ -322,17 +323,19 @@ class MrErpImport:
         现金供应商）与配过固定对应的不判，照旧。候选行记进主档观测，回来出题用。"""
         from pearnly_core.mrerp.push import autocreate, known_parties
 
-        direction, kept, failed, directory = "sales" if sales else "purchase", [], [], None
+        direction, kept, failed = "sales" if sales else "purchase", [], []
         for history in histories:
             derived = autocreate.derived_party_code(history, mappings, sales=sales)
             if not derived:
                 kept.append(history)
                 continue
-            if directory is None:
+            if self._parties is None:  # 整次推送共用一份：分几组导入时，读不到的不会每组再等一遍
                 account_set = f"{self.comidyear}:{self.seldb}"
-                directory = known_parties.Directory(self.account_defaults.reader, self._request, lambda side: known_parties.cache_name(
-                    self.login_url, self._username, self._password, account_set, side))
-            reason, rows = known_parties.settle(history, mappings, direction, directory, derived)
+                self._parties = known_parties.Directory(
+                    self.account_defaults.reader, self._request,
+                    lambda side: known_parties.cache_name(self.login_url, self._username, self._password, account_set, side),
+                    lambda side: known_parties.export_lock(self.login_url, account_set, side))
+            reason, rows = known_parties.settle(history, mappings, direction, self._parties, derived)
             if not reason:
                 kept.append(history)
                 continue
