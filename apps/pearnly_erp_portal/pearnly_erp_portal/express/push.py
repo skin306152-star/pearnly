@@ -587,7 +587,7 @@ def _prepare_body(doctype, company, body):
     unfit = body.pop(UNFIT_KEY, None)
     prepared = stock_entry.prepare if doctype in (STOCK, COUNT) else prepare.prepare
     result = prepared(body, _company(company), masters.ensure)
-    if unfit and ("payload" in result or result.get("failed") == desktop_units.FINE_QTY):  # 判定卡、代录预检、写入都经这里：同一个结论，说得出哪一行
+    if unfit and ("payload" in result or result.get("hold") == desktop_units.FINE_QTY):  # 判定卡、代录预检、写入都经这里：同一个结论，说得出哪一行
         result = {"failed": unfit, "book": result.get("book") or {}}
     return result, vat_fields, unmapped
 
