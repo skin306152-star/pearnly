@@ -58,6 +58,15 @@ def with_missed_vat(doc) -> dict:
     return dict(doc)
 
 
+_DECIMALS = re.compile(r"-?[\d,]+\.\d+")
+
+
+def quantity(value) -> str:
+    """数量给人看的写法：去掉小数末尾的 0（「3.00」→「3」、「1.50」→「1.5」，千分位照旧）；不是这种写法的原样。"""
+    text = str(value if value is not None else "").strip()
+    return text.rstrip("0").rstrip(".") if _DECIMALS.fullmatch(text) else text
+
+
 # 识别读出的数字的各种写法（主会话 11-19：各入口处理不一，有几处静默变 0 或丢掉）：千分位逗号、币种（฿ / THB / บาท / Baht）、
 # 百分号、各种空格、全角与印刷体减号、会计括号。只认这些写法，别的字照旧读不懂。
 _UNITS = re.compile(r"(฿|บาท|\bTHB\b|\bBaht\b|%)", re.IGNORECASE)

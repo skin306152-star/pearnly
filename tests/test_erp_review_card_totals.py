@@ -75,7 +75,7 @@ _module("pearnly_erp_portal.integrations.line_items", choices_of=lambda doc: jso
 _module("pearnly_erp_portal.products.line_memory",
         suggest=lambda row, **kw: {"item_type": "service", "product": None, "decided": False})
 SLIP = {"answer": ""}
-_module("pearnly_erp_portal.express.choices", SLIP_CHOICE="slip_vat", slip_answer=lambda company, result: SLIP["answer"])
+_module("pearnly_erp_portal.express.choices", SLIP_CHOICE="slip_vat", slip_answer=lambda company, result, ticket="": SLIP["answer"])
 
 
 def _load(name):
@@ -374,6 +374,20 @@ class Amend(Base):
                          lines=[{"item_type": "service", "description": "a", "qty": 2.0, "unit_price": 180.0, "vat_rate": 7}])
         self.assertEqual(row["blocking"], [])
         self.assertEqual(self.amounts()[2], "385.20")
+
+    def test_a_changed_due_date_is_not_put_back_by_the_old_marks(self):
+        """复核卡上改过的到期日（第二批）与票面合计、人确认的合计（D-23）存在同一份标记里：改哪样都不丢另一样。"""
+        self.amend(ocr_review='{"codes":[],"total":192.6,"due":"2027-01-14"}', due_date="2027-01-14")
+        face = amendment.face(amendment.form_payload("PD-8"))
+        for due in ("2027-02-01", ""):
+            out = amendment.payload("PD-8", {**face, "printed_due": due, "confirmed_total": 577.8}, None)
+            want = {"codes": [], "total": 192.6, "confirmed": 577.8, **({"due": due} if due else {})}
+            self.assertEqual((out["due_date"], json.loads(out["ocr_review"])), (due or None, want))
+
+    def test_a_typed_document_with_only_a_due_date_is_not_checked_as_a_recognised_one(self):
+        row = self.amend(ocr_review='{"due":"2027-01-14"}', due_date="2027-01-14", printed_total=None)
+        self.assertEqual(row["blocking"], [])
+        self.assertNotIn("recognized", amendment.face(amendment.form_payload("PD-8")))
 
     def test_a_document_that_never_added_up_still_needs_its_printed_total(self):
         self.assertEqual(self.amend(printed_total=1070)["blocking"], ["printed_total"])

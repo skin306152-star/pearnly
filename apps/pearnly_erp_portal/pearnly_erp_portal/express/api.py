@@ -317,7 +317,12 @@ def _view(doctype, row):
                               or (stuck and not needed and (not job or job["status"] in ("manual", "cancelled"))))
             and row.ledger_reason != contracts.MOVED_DURING_WRITE and guard.has(CAPABILITIES[doctype][1]),
             # 收银日汇总 / 退货单停住（定不了、跨年、原单是手工处理的…）的出口：人标记「已在 Express 手工处理」（主会话 10-26）
-            "can_mark_handled": bool(stuck) and guard.has(CAPABILITIES[doctype][1]), "can_skip_vat": _vat_missing(doctype, row),
+            "can_mark_handled": bool(stuck) and guard.has(CAPABILITIES[doctype][1]),
+            # 结果不明、原来那台电脑核不了：人在 Express 核对后记下没有入账 / 已入账（:func:`resolve_unknown`，用户 12-24 两产品一套）
+            "can_check": asks and writer,
+            # 还在等电脑的直写能撤回；写着时点了撤回、还没了结的显示「撤回中」（12-22，同 Cowork 录入页）
+            "can_skip_vat": _vat_missing(doctype, row),
+            "can_withdraw": pulled["can_withdraw"] and writer, "withdrawing": pulled["withdrawing"],
             "vat_whole": bool(row.get("vat_whole_document")),
             # 排队中、此刻在等 Express 关闭（有人开着这本账套；读的时候算、不写单据的原因栏）：弹窗显示现成那句
             "waiting": waiting.of_job(row.ledger_state, row.ledger_job)}

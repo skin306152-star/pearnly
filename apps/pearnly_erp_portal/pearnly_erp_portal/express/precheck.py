@@ -53,8 +53,8 @@ WRITE = {push.PURCHASE: "purchase.write", push.SALES: "sales.write", push.POS_DA
 ROUNDS = 6        # 收齐最多判几遍：账套 → 收银登记户 → 免税写法 → 选择项 → 存货科目组，留余量
 SMALL = 20        # 选项不多于这么多条直接给，多了走搜索（AGENTS「列表、选择与搜索」）
 SEARCH_MAX = 50   # 搜索一页最多几条
+ITEM_SEARCHES = (choice_rules.ITEMS_STOCK, choice_rules.ITEMS_ALL, choice_rules.ITEMS_SERVICE)  # 存货题的搜索类型 = 能选的范围
 CUSTOMERS_ONLY = "customers_only"  # 没读到客户的销售单选客户：没有「新建」、带现金客户（12-23）
-PRODUCTS_ALL = "products_all"  # 存货题带 non_stock：库存品与非库存品一起搜（共用层 `write_precheck.api.SEARCH_KINDS` 同名）
 SEARCH = {"item": "products", "account": "accounts", "receipt": "accounts", pos_contract.REFUND_KIND: "accounts",
           "party": "parties"}
 NOT_PERMITTED = "not_permitted"
@@ -308,11 +308,13 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
     if chosen:
         item["value_label"] = chosen.get("name") or ""
     if kind in SEARCH and len(rows) > SMALL and not raw.get("record_subject"):
-        # 同税号几个对方档的那一题只在这几个候选里选（不走整张对方表搜索，12-14）；带 ``non_stock`` 的存货题（销售服务行 12-18、
-        # 没声明过账类型的行）库存品与非库存品一起搜（同 Cowork ``products_all``）
-        item["search"] = PRODUCTS_ALL if kind == "item" and raw.get("non_stock") else CUSTOMERS_ONLY if raw.get("missing") else SEARCH[kind]
+        # 同税号几个对方档的那一题只在这几个候选里选（不走整张对方表搜索，12-14）；存货题按能选的范围搜
+        item["search"] = choice_rules.item_range(raw) if kind == "item" else CUSTOMERS_ONLY if raw.get("missing") else SEARCH[kind]
         if raw.get("missing"):
             item["missing"] = True  # 记答时按整份客户表核（`api._options`）：题上不带选项
+        if kind == "item":
+            # 「新建」固定列出、已有的走搜索（同 Cowork `precheck_source.choice_items`）：题面写着「或新建」，LINE 打字搜不到它（12-23）
+            item["options"] = [_option(row) for row in rows if row["code"] == choice_rules.NEW]
         return item
     first = [_option(chosen, note)] if chosen else []
     if kind == "account" and item["direction"] != "sales" and subject != "revenue":
@@ -1122,7 +1124,7 @@ def search(company, doc_id, search, txt="", start=0, page_length=20) -> dict:
         # 代录放文件识别出、还没提交的收单记录（A 批 1b）：物料按 ERP 物料搜，Express 那些按它会写进的账套搜
         from pearnly_erp_portal.express import operator
 
-        if search not in {*SEARCH.values(), PRODUCTS_ALL, CUSTOMERS_ONLY, "own_products", operator.OWN_CUSTOMERS}:
+        if search not in {*SEARCH.values(), *ITEM_SEARCHES, CUSTOMERS_ONLY, "own_products", operator.OWN_CUSTOMERS}:
             frappe.throw(_("Invalid request"))
         return operator.intake_search(company, doc_id, search, txt, start, page_length)
     if kind != DOCUMENT:
@@ -1131,7 +1133,7 @@ def search(company, doc_id, search, txt="", start=0, page_length=20) -> dict:
         start, page_length = max(0, int(start or 0)), max(1, min(int(page_length or 20), SEARCH_MAX))
     except (TypeError, ValueError):
         frappe.throw(_("Invalid request"))
-    if search not in {*SEARCH.values(), PRODUCTS_ALL, CUSTOMERS_ONLY}:
+    if search not in {*SEARCH.values(), *ITEM_SEARCHES, CUSTOMERS_ONLY}:
         frappe.throw(_("Invalid request"))
     doctype, name = found
     key = _book_of(doctype, name, company)

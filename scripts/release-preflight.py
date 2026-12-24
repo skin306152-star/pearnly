@@ -501,6 +501,30 @@ class Preflight:
             return SAT, f"{head}；差距已登记处置：" + "；".join(f"{g['version']} {g['accepted']}" for g in result["gaps"])
         return SAT, f"{head}；本提交服务端会盖的版本它都认"
 
+    def j_device_records(self, gate):
+        """要发的提交上，地图里任何入口最新一条真机记录是「不通过」就不过，不管这次改没改到（主会话 12-23）；用户同意带着上的写在 gate["waivers"]。"""
+        check = load_script("check-product-map")
+        found = git("grep", "-n", "-I", "真机记录", self.sha, "--", "docs/work/*.md", check=False).splitlines()
+        lines = (line.split(":", 3)[1:] for line in found)
+        entries, unread = check.records_in((name, int(number), text) for name, number, text in lines)
+        rows = map_rows(self.sha)
+        if not entries or not rows:   # 一条都没读到不当成没有不通过
+            return UNKNOWN, "读不到这个提交的真机记录或产品地图"
+        commits = check.TestedCommits({}, None)
+        entries = {row: items for row, items in entries.items() if row in rows}
+        waived = [w for w in gate.get("waivers") or [] if any(waives(w, row, item) for row, items in entries.items() for item in items)]
+        # 同意过的那几条拿掉再判：同一天别的设备上、或更早还没了结的「不通过」照样拦
+        left = {row: [item for item in items if not any(waives(w, row, item) for w in waived)] for row, items in entries.items()}
+        failed = check.failing(left, commits)
+        open_rows = [f"{row}（{item['file']}:{item['line']}，{item['date']} {item['device']}：{item['reason']}）" for row, item in failed.items()]
+        if open_rows or unread:
+            parts = [f"{len(open_rows)} 个入口最新一条真机记录是「不通过」：" + "；".join(open_rows)] if open_rows else []
+            return MISS, "；".join(parts + ([f"{len(unread)} 条真机记录认不出：" + "；".join(u.split(" —— ")[0].removeprefix("真机记录认不出：") for u in unread)] if unread else []))
+        note = "地图里没有入口的最新一条真机记录是「不通过」"
+        if waived:
+            note = "用户同意带着上：" + "；".join(f"{w['row']}（{w['agreed_on']}「{w['quote']}」）" for w in waived)
+        return SAT, note
+
     def ocr_fingerprint(self, sha, paths) -> str:
         return hashlib.sha256("\n".join(f"{path} {tree_of(sha, path)}" for path in sorted(paths)).encode()).hexdigest()[:16]
 

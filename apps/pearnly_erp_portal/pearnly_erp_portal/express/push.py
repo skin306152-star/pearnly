@@ -501,6 +501,7 @@ def form_document(doctype, payload, company) -> dict:
                               has_vat=str(payload.get("has_vat", 1)) not in ("0", "False", "false", ""), due=due_of(doctype, payload),
                               total=totals.get("grand_total"), vat=totals.get("vat_amount"), lines=out,
                               currency=currency, ticket=str(payload.get("intake") or ""),
+                              unnumbered=doctype == PURCHASE and not str(payload.get("doc_no") or "").strip(),
                               paid_by=contracts.PAID_BY.get(str(payload.get("payment_method") or ""), ""),
                               # 抵不抵：LINE / CC 的收单在提交前的题里问；网页用 Tax Invoice 勾选（`recognition.fit_slip`），不再问一遍
                               slip=payload.get("slip_vat") if doctype == PURCHASE and payload.get("source") in ("line", "cc")

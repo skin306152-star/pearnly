@@ -135,23 +135,32 @@ POLL_REASONS = (NO_BOOK, *RETRY_REASONS)
 ATTENTION_STATES = (HELD, FAILED, MISMATCH)
 
 
-def printed_hold(recognized, printed_total, grand_total, net_payable=None, vat_unread=False, vat_amount=None):
+def confirmed_total(ocr_review):
+    """识别标记（单据 ``ocr_review`` 栏的 JSON）里人确认的合计（`recognition.checks.marks`）；没有、读不懂回 ``None``。"""
+    try:
+        found = json.loads(ocr_review) if ocr_review else {}
+    except (TypeError, ValueError):
+        return None
+    return found.get("confirmed") if isinstance(found, dict) else None
+
+
+def printed_hold(recognized, printed_total, grand_total, net_payable=None, confirmed=None, vat_unread=False, vat_amount=None):
     """识别来的单能不能写账（纯判断）：回停下的原因码，``None`` = 照常写。``recognized``：单上有识别标记；
     ``net_payable``：采购单扣了预扣税后的实付额（票面合计印的可能是它，同识别时的核对 `amounts.computed_issues`，容差同）。
-    ``vat_unread``：正式税票只读到总额（`recognition.checks.marks`）；单据有税额 ``vat_amount`` 的（人补了，或票面写明含税算出来的）照写。"""
+    ``confirmed``：人在复核卡上改过数、确认的合计（`confirmed_total`，D-23）：单据合计还是它（容差同上），照写；单据合计又变了的照旧核票面合计。
+    ``vat_unread``：正式税票只读到总额（`recognition.checks.marks`）；单据有税额 ``vat_amount`` 的（人补了，或票面写明含税算出来的）照写。
+    确认合计不等于确认没有税：确认过合计的照样看这一条。"""
     if not recognized:
         return None
     from pearnly_core.tax_documents import amounts
 
     agreed, total = amounts.money(confirmed), amounts.money(grand_total)
-    if agreed is not None and agreed > 0 and total is not None and abs(agreed - total) <= amounts.TOLERANCE:
-        return None
-
-    printed = amounts.money(printed_total)
-    if printed is None or printed <= 0:  # 金额栏空着存成 0
-        return PRINTED_TOTAL_MISSING
-    if amounts.computed_issues({"total": printed}, grand_total, None, net_payable):
-        return PRINTED_TOTAL_MISMATCH
+    if agreed is None or agreed <= 0 or total is None or abs(agreed - total) > amounts.TOLERANCE:
+        printed = amounts.money(printed_total)
+        if printed is None or printed <= 0:  # 金额栏空着存成 0
+            return PRINTED_TOTAL_MISSING
+        if amounts.computed_issues({"total": printed}, grand_total, None, net_payable):
+            return PRINTED_TOTAL_MISMATCH
     if vat_unread and not amounts.money(vat_amount):
         return PRINTED_VAT_MISSING
     return None
@@ -410,7 +419,8 @@ PAID_BY = {"transfer": "transfer", "bank": "transfer", "promptpay": "promptpay",
 
 
 def document(*, ref: str, direction: str, doc_date: str, number: str, company: dict, party: dict, paid: bool,
-             has_vat: bool, total, vat, lines: list, currency: str = "THB", slip=None, ticket="", due="", paid_by="") -> dict:
+             has_vat: bool, total, vat, lines: list, currency: str = "THB", slip=None, ticket="", due="", paid_by="", unnumbered=False,
+             department: str = "") -> dict:
     """一张已提交的 ERP 单 → 交给网关的单据。``ticket``：还没提交的收单给收单记录名（只管这一张的答案按它记，:func:`pages`）。
     ``unnumbered``：采购单没填供应商发票号（``number`` 是我方单号）：Express 的发票号栏留空，同 Cowork（:func:`pages`，用户 12-22）；
     MR.ERP 的发票号是必填，照旧用我方单号（`mrerp.contracts`）。

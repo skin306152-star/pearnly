@@ -26,8 +26,10 @@ def reasons(flat) -> list:
     """展平的 history → 护栏原因码（空 = 可以写账）。总额先看顶层、再看票面字段（同 ``common.amounts``）。
     ``doc_kind``：Claude 判的单据种类，Cowork 的 Claude 路线带在票面字段上（`ocr.execution.claude.invoice`）；谷歌路线、
     ERP 单据没有（ERP 按票面合计另核，`erp_portal.express.contracts.printed_hold`），那时「完整税票只读到总额」这一条不判。"""
-    # 按票面改判成简易税票 / 收据的（没印买方、没有卖方税号，`claude_kinds.document_type`）只印总额是正常的，不按「税票只读到总额」拦
-    title = _pick(flat, "doc_kind") if _pick(flat, "document_type") in (None, codes.TAX_INVOICE) else None
+    # 人把单据类型改成了别的（``document_type_manual``，12-22）、按票面改判成简易税票 / 收据的（没印买方、没有卖方税号，
+    # `claude_kinds.document_type`，12-24）：识别给的种类不再作数，只印总额是正常的，不按「税票只读到总额」拦
+    formal = all(_pick(flat, key) in (None, codes.TAX_INVOICE) for key in ("document_type_manual", "document_type"))
+    title = _pick(flat, "doc_kind") if formal else None
     return ledger_guard.check(document_type=_pick(flat, "document_type"), title=title, number=_pick(flat, "invoice_number", "invoice_no"),
                               date=_pick(flat, "invoice_date", "date"), subtotal=_pick(flat, "subtotal"),
                               discount=_pick(flat, "discount"), vat=_pick(flat, "vat"), total=_pick(flat, "total_amount", "total"))

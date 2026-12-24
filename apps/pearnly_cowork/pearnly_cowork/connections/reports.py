@@ -283,7 +283,7 @@ MAPPING_KEYS = frozenset(_MAPPING_KEYS)
 CACHE_KEYS = frozenset((
     "reported_account_sets", "account_sets_seen_at", "reported_accounts", "accounts_seen_at",
     "reported_products", "reported_customers", "reported_suppliers", "reported_departments",
-    "reported_warehouses", "reported_department_usage", "reported_payment_types", "reported_receipt_types", "reported_cash_account", "reported_catalog_incomplete", "reported_accounts_incomplete",
+    "reported_warehouses", "reported_units", "reported_department_usage", "reported_payment_types", "reported_receipt_types", "reported_cash_account", "reported_catalog_incomplete", "reported_accounts_incomplete",
     "catalog_seen_at", "catalog_fingerprint",
     "reported_stock_acc_groups", "stock_acc_groups_seen_at", "max_payload_version",
     "companion_version", "agent_device_name", "agent_last_seen_at", "reindex_runner", "operator_targets",

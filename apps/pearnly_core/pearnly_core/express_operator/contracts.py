@@ -216,6 +216,10 @@ def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, targ
             "payload_version": max(int(payload.get("payload_version") or 1), floor)}
 
 
+# 库里存的载荷 JSON 是不是代录的（SQL ``LIKE``，同 :func:`is_operator`）：领单取排头时用，不逐条读载荷
+OPERATOR_LIKE = '%"entry_mode"%"operator"%'
+
+
 def is_operator(payload) -> bool:
     """这份写账载荷是不是交给代录的（``entry_mode=operator``）。产品据此判一张单归代录：归代录、还没录成的单直写一律不接
     （主会话 10-27）。``payload`` 可以是 dict 或存库的 JSON 文本，认不出按不是。"""

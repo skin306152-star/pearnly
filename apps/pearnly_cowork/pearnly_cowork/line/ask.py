@@ -284,10 +284,9 @@ def _card(ticket) -> list:
 
     found = _final(ticket)
     hold, payment = str(found.get("hold") or ""), found.get("payment")
-    said = [{"type": "text", "text": hold[:2000]}] if hold else []
     card = {**ticket["card"], **({"payment": payment} if payment else {}), **({"vat_expensed": True} if found.get("vat_expensed") else {})}
-    return said + cards.previews([ticket["name"]], card, {ticket["name"]: ticket.get("answers") or []},
-                                 held={ticket["name"]} if hold else None)
+    return cards.previews([ticket["name"]], card, {ticket["name"]: ticket.get("answers") or []},
+                                 held={ticket["name"]: hold} if hold else None)
 
 
 def _cancel(ticket) -> list:

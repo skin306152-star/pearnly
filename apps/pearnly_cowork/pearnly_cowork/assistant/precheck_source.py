@@ -35,7 +35,8 @@ from pearnly_cowork.access import scope
 
 # 写账规则问的类（记在账套记忆，`service.save_choices` 认得的那几类）
 # ``negallow``：存货题答「新建」时一起交来的「允许负库存」勾选（12-17，`write_precheck.contracts.expand` 展开）
-CHOICE_KINDS = ("party", "item", "account", "receipt", "department", "payment", "vat", "service_vat", "location", "detail", "negallow", "pay_method")
+CHOICE_KINDS = ("party", "item", "account", "receipt", "department", "payment", "vat", "service_vat", "location", "detail", "negallow", "unit",
+                "pay_method")
 DIRECTION = "direction"
 DOCUMENT_POLICY = "document_policy"
 GOODS_POSTING = "goods_posting"
@@ -180,10 +181,9 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
                 from pearnly_cowork.assistant.guided import push_setup
 
                 items.extend(push_setup.items(doc.push_connection, doc.push_account_set, fields.get("direction") or None)["items"])
-                # 抵不抵、没读到客户、定不出的付款（12-23）：同 Express 那几道题，推送也照它停
-                asked = service.choices_view(doc.name, doc.push_connection, doc.push_account_set)
-                frappe.db.rollback()
-                items.extend(choice_items(asked, fields, str(fields.get("direction") or "")))
+                # 抵不抵、没读到客户、定不出的付款（12-23），与随单新建的物料用哪个单位（12-23）：与推送同一判据
+                view = service.mrerp_choices_view(doc, loaded, doc.push_account_set)
+                items.extend(choice_items(view, fields, fields.get("direction") or ""))
             return {**base, "state": card.CHECK, "items": items, "legacy": legacy}
         found = service._express_context(doc, loaded, doc.push_account_set or None)
         target = service._operator_target(doc, loaded, found)
@@ -593,6 +593,8 @@ def choice_items(view, fields, direction) -> list:
             entry["drives"] = True  # 物料定了才知道是不是库存行、问不问仓与科目：引导卡上点了就按暂答再判（:func:`check`）
         if item.get(card.NO_NEGALLOW):
             entry[card.NO_NEGALLOW] = True  # 「新建」建的不是库存品（销售服务行）：卡上不出「允许负库存」（12-19 真机 B6）
+        if item.get("when"):
+            entry["when"] = dict(item["when"])  # 另一题答成这个值才问（费用科目等物料题，12-22，同 ERP）
         if item.get("typed"):
             # 推 MR.ERP 的客户题：没有客户表可搜，候选直接列，打字先筛候选、没有的按打的名称（:func:`_mrerp_search`）
             entry.update(search=SEARCH_OF[item["kind"]], options=rows[:card.SMALL_LIST])
@@ -656,14 +658,12 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
 
     matched = card_rules.search_order(matched, needle)  # 编码开头的在前（同 ERP，共用一处）
     # 「新建」「记费用」在已有档之后（提问重做 12-16，各入口同一位置）；记费用只给进项（销项服务行选非库存品，用户 12-15）
-    from pearnly_core.express_rules.push import choices as choice_rules
-
     missing = kind == "parties" and found["direction"] == "sales" and (
         choice_rules.customer_missing(found["fields"]) or bool(found["fields"].get("walk_in")))
     cash = {"code": choice_rules.WALK_IN_CODE, "name": choice_rules.WALK_IN_CODE}
-    if missing and _search_hit(cash, needle, kind) and choice_rules.cash_customer_missing([row for row in rows if isinstance(row, dict)]):
+    if missing and card.searched([cash], needle, True) and choice_rules.cash_customer_missing([row for row in rows if isinstance(row, dict)]):
         matched.append(cash)  # 没读到客户、散客：现金客户由人点；账套里已有的不另补（同题上的选项 `choices.customer_options`，12-23）
-    if kind in ("products", "products_all", "parties") and not needle and not missing:
+    if kind in (*ITEM_SEARCHES, "parties") and not needle and not missing:
         matched.append({"code": NEW, "name": ""})
     if kind == "products_all" and not needle and found["direction"] != "sales":
         matched.append({"code": EXPENSE, "name": ""})  # 这一行记费用（11-06 按行选）
@@ -679,21 +679,11 @@ def _mrerp_search(doc, kind, txt, start, page_length) -> dict:
     asked = service.choices_view(doc.name, doc.push_connection, doc.push_account_set)["needed"] if kind == "parties" else []
     frappe.db.rollback()
     needle = str(txt or "").strip().casefold()
-    rows = [row for item in asked if item["kind"] == "party" for row in item["options"] if _search_hit(row, needle, kind)]
+    rows = card.searched([row for item in asked if item["kind"] == "party" for row in item["options"]], needle, True)
     typed = questions.typed_customer(txt) if needle and any(item.get("typed") for item in asked) else None
     if typed and not any(typed["code"] == row["code"] or str(row["name"]).casefold() == typed["name"].casefold() for row in rows):
         rows.append(typed)
     return {"options": rows[start:start + page_length], "more": len(rows) > start + page_length}
-
-
-def _search_hit(row, needle, kind) -> bool:
-    """大列表打字过滤：对方按 :data:`PARTY_SEARCH_KEYS`、几个词都要有（不论先后）；科目、存货照旧按编码或名称包含整串。"""
-    if not needle:
-        return True
-    if kind != "parties":
-        return needle in str(row.get("code")).casefold() or needle in str(row.get("name") or "").casefold()
-    values = [str(row.get(key) or "").casefold() for key in PARTY_SEARCH_KEYS]
-    return all(any(word in value for value in values) for word in needle.split())
 
 
 DOCUMENT_SUBJECT = "document:"  # 这张单自己定的那一项的归类键前缀（只管这一张，不和同一家别的单合并）
@@ -1059,8 +1049,9 @@ def line_ticket(history, finished=False) -> dict:
     """LINE 识别完、出卡前问这张票的题（`line.ask`，用户 11-19）：交给共用出题器的「公司」与每题开头那行（对方 · 单据号）。
     归得上公司主档（:func:`_company_of`）回那家；归不上、但推送去向的连接上有能写这张票的账套：回 ``ticket:<单号>``，判定先问「写进
     哪本账套」（:func:`_ticket`），选了按那本建 / 认公司主档再问剩下的（主会话 11-19：不能有 LINE 问不了）；一本可选的都没有回
-    ``refused``（一句事实，不出卡）。``finished``：题都问完、要出卡时再判一次，写不进又没得选（账套里一个合格的存货科目组都没有，
-    11-19）回 ``hold``（那句现有原因：出卡前说这句、卡上不放「保存」）；这张的现 / 赊已定（答过的、这家记住的、这张单上人定的）回
+    ``refused``（一句事实，不出卡）。票面推之前一定会停的（借项 / 贷项单、外币、日期不合理、缺总额 / 单号 / 日期、金额不闭合：
+    `service.face_stop`，与推送同一判据，12-22）一开始就回 ``hold``（那句现有原因）：不出题，直接出不带「保存」的卡。``finished``：题都问完、要出卡时再判一次，写不进又没得选（账套里一个合格的存货科目组都没有，
+    11-19）回 ``hold``（那句现有原因：写在卡底、卡上不放「保存」）；这张的现 / 赊已定（答过的、这家记住的、这张单上人定的）回
     ``payment``（卡上的付款方式照它写，票面写明的不在此列）；票面税额并进成本的回 ``vat_expensed``。LINE 域只经这一个函数用到助手域（`architecture.md` 的
     line → assistant）。"""
     from pearnly_core.express_rules.contracts.history import primary_page_fields

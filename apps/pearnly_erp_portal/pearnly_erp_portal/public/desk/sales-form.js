@@ -56,7 +56,8 @@
 			return {...Object.fromEntries(["source", "source_file", "image_sha256", "ocr_review"]
 				.filter(key => doc[key] !== undefined).map(key => [key, doc[key]])),
 				...(state.ocr_review ? {ocr_review: state.ocr_review} : {}),
-				source: state.source || doc.source || "web", ...state.ocr_buyer, ...p.trade.payment_values(state, values), lines};
+				source: state.source || doc.source || "web", ...state.ocr_buyer, ...p.trade.payment_values(state, values),
+				department: p.department.value(values), lines};
 		};
 		const label_lines = () => state.lines.forEach((line, i) => {
 			// Preserve the framework's collapse indicator/listeners while changing text.

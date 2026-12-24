@@ -56,7 +56,8 @@ SEARCH_PROMPT = "guide.line.search"  # 没有按类的那句时：名称或编�
 # ``express.precheck.search_rows``、Cowork ``assistant.precheck_source.search``；存货、科目认编码或名称）
 SEARCH_PROMPTS = {"parties": "guide.line.search.party", "own_customers": "guide.line.search.party",
                   "customers_only": "guide.line.search.party", "products": "guide.line.search.item",
-                  "products_all": "guide.line.search.item", "accounts": "guide.line.search.account"}
+                  "products_all": "guide.line.search.item", "products_service": "guide.line.search.item",
+                  "accounts": "guide.line.search.account"}
 # 候选内匹配（:data:`CANDIDATES`，认编码与名称）按题目类
 POOL_PROMPTS = {"item": "guide.line.search.item", "account": "guide.line.search.account", "refund": "guide.line.search.account",
                 "receipt": "guide.line.search.account", "cash_account": "guide.line.search.account",

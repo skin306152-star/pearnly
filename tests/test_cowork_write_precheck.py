@@ -103,7 +103,7 @@ def _real(relative):
 def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_book=None, direction="purchase",
          mismatch=None, config=None, accounts=None, planned=None, hinted=None,
          menu_memory=None, record_book=("C9", "K9"), menu=None, stock_needed=None, stock_group=None, company="CO1", catalog=None,
-         posting=None, expensed=False):
+         posting=None, face="", adapter="express", expensed=False):
     """真加载判定模块；``needed``：写账规则要选的项；``block``：录不录的原因码；``goods``：商品单要选入账方式；``planned``：
     没有要选的项时推送服务给的「会怎么写」；``hinted``：带了用户说的费用类别时科目建议换成的顺序（同 `service._suggest`）；
     ``stock_group``：推送试算判出新建库存品的存货科目组还没定时选择项视图里的 ``stock_group``（`service._choices`）；``company``：这张票归的公司（`pending.company_for`，
@@ -142,7 +142,7 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
     service = ns(
         RESULT_UNKNOWN="push.result_unknown", _document_block=lambda d: block, _express_context=lambda *a: dict(found),
         _operator_target=lambda *a: dict(target), _require_matching_account=matching, _choices=choices,
-        _fixed=lambda *a: None, expensed_vat_reader=lambda: lambda doc, fields, direction: expensed,
+        _fixed=lambda *a: None, face_stop=lambda doc, adapter="": face, expensed_vat_reader=lambda: lambda doc, fields, direction: expensed,
         _document_payment=lambda d, fields, direction, items: calls.append(("doc_payment", d.name, items)) or items[-1]["value"],
         _account_row=lambda *a: {"attributes": {"tax_id": "0105555000099"}}, operator_owned=lambda d: False,
         save_choices=lambda *args, **kw: calls.append(("save",) + args + ((kw,) if kw else ())) or {
@@ -504,6 +504,7 @@ class MrerpSetup(unittest.TestCase):
         connections = sys.modules["pearnly_cowork.connections.service"]
         connections.read_for_push = lambda *a, **k: ns(endpoint={"adapter": "mrerp"}, doc=ns(name="C1"))
         self.asked = []
+        sys.modules["pearnly_cowork.push.application.service"].mrerp_choices_view = lambda *a, **k: {"needed": self.asked, "options": {}}
         sys.modules["pearnly_cowork.push.application"].service.choices_view = lambda *a, **k: {"needed": self.asked, "options": {}}
         self.remembered = []
         setup = ns(items=lambda connection, account_set, direction: {"known": True, "items": [dict(self.MENU)]},

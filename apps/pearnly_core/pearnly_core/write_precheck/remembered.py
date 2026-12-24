@@ -25,7 +25,7 @@ _PARTY = frozenset({"payment", "vat", "intake_payment", "group"})
 _ITEM = frozenset({"item", "negallow", "location"})
 # 其余各有各的写法，见 :func:`subject_of`
 _OWN = frozenset({"party", "account", "unit", "service_vat", "account_set", "stock_group", "operator_form", "receipt", "stock_book",
-                  "mrerp_menu", "mrerp_default"})
+                  "mrerp_menu", "mrerp_default", "pay_method"})
 KINDS = _WHOLE | _PARTY | _ITEM | _OWN
 # 出过题、但答案不记进清单的类：只管一张单的、记在公司资料或工作空间口径里的、建档即定的
 UNLISTED = contracts.PER_DOCUMENT_KINDS | {"current_book", "direction", "document_policy", "goods_posting"}
@@ -46,6 +46,8 @@ _MENU = {"purchase": ("mrerp.menu.purchase",), "purchase_expense": ("mrerp.menu.
 # 会出题的 MR.ERP 主档字段（`mrerp.masters.FIELDS_FOR_DIRECTION`，本包不导入产品规则，两边相等由 tests/test_remembered_names.py 守住）
 _MRERP_FIELDS = frozenset({"branch", "dept", "job", "store", "employee", "area", "delivery", "customer_type", "supplier_type", "ar_account",
                            "ap_account", "bank_account", "product_group", "unit", "expense_account"})
+_PAID_BY = {"transfer": "Transfer", "promptpay": "PromptPay", "cheque": "Cheque", "card": "Card"}
+WALK_IN, WALK_IN_NAME = "walkin", "เงินสด"  # 散客记到哪个客户档：``sales|walkin|账套``（`choices.WALK_IN` / ``WALK_IN_CODE``，两边相等由测试守住）
 _PURPOSES = ("return", "internal_use", "damage", "sample", "production", "other")
 
 
@@ -97,6 +99,12 @@ def subject_of(kind: str, subject: Any) -> Dict[str, Any]:
         if parts[at] == "sales":   # 销项按账套记一个：``sales|*|账套``
             return {"terms": (_DIRECTION_TERM["sales"],), "book": "|".join(parts[at + 2:])}
         return {"direction": parts[at], "book": "|".join(parts[:at]), **_party("|".join(parts[at + 1:at + 2]))}
+    if kind == "pay_method":                        # 用账套里的哪种付款方式：``[账套|]方向|paid|怎么付的``（12-24 D-56）
+        if len(parts) < 3 or parts[-2] != "paid":
+            return {}
+        return {"terms": tuple(term for term in (_DIRECTION_TERM.get(parts[-3]), _PAID_BY.get(parts[-1])) if term), "book": "|".join(parts[:-3])}
+    if kind == "party" and parts[1:2] == [WALK_IN]:
+        return {"party": WALK_IN_NAME, "book": "|".join(parts[2:])}
     if kind == "unit":
         if subject.startswith("own|unit|"):        # 收单里已有物料：``own|unit|物料|票面单位``
             return {"product": parts[2], "item": "|".join(parts[3:])}
@@ -154,7 +162,7 @@ def value_term(kind: str, value: Any) -> str:
 
 def terms() -> Iterable[str]:
     """这里会用到的全部词条（检查四语齐全用；``mrerp.default.*`` 按主档字段另核）。"""
-    found = {*_DIRECTION_TERM.values(), *_MARKERS.values(), *_NEGALLOW.values(), "nav.stockIn", "nav.stockOut",
+    found = {*_DIRECTION_TERM.values(), *_PAID_BY.values(), *_MARKERS.values(), *_NEGALLOW.values(), "nav.stockIn", "nav.stockOut",
              *(term for row in _MENU.values() for term in row), *(f"stock.purpose.{purpose}" for purpose in _PURPOSES)}
     found |= {value_term(kind, value) for kind, values in _OPTIONS.items() for value in values}
     return sorted(found)

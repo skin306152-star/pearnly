@@ -13,6 +13,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.account import line_login
+from pearnly_core.express_rules.push import doc_sanity
 from pearnly_core.tax_documents import codes as tax_codes, payment_terms, unsure
 
 COLORS = {"purchase": "#16873E", "sales": "#B11B50"}

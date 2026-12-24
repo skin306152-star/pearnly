@@ -70,6 +70,7 @@ export type GuideResult = {
 /** 票面（write_precheck/review.py · face）：金额是字符串，原样保留人填的值。 */
 export type DocFace = {
   doc_no: string; party_name: string; party_tax: string; party_branch: string; date: string; due_date?: string; subtotal: string; vat: string; total: string;
+  /** 票面合计：只在识别读到的合计与明细对不上时服务端才给（ERP） */ printed_total?: string;
   lines: { description: string; qty: string; unit_price: string; amount: string }[];
   /** 从清单里选的格（review.choices 里有它的键）：例 ERP 的部门，值是选项码，空串 = 不记。没有这一格的产品 / 公司不带 */
   [choice: string]: unknown;

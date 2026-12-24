@@ -38,7 +38,8 @@ from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.contracts.history import primary_page
 from pearnly_core.express_rules.push import line_basis
 from pearnly_core.express_rules.push.prior_doc import attach_prior_docnum
-from pearnly_core.express_rules.push.choices import LocationUndecided, apply_to_payload, catalog_line_accounts, walk_in_sale, with_line_kinds
+from pearnly_core.express_rules.push.choices import (LocationUndecided, apply_to_payload, catalog_line_accounts, new_items_in_base_units,
+                                                     walk_in_sale, with_line_kinds)
 from datetime import date
 from pearnly_core.express_rules.push.posting_kind import (
     POSTING_KIND_SERVICE,
