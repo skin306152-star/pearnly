@@ -435,23 +435,23 @@ class BackgroundDesk(WindowsDesk):
         started = time.monotonic()
         deadline = started + max_ms / 1000
         main = self._main_hwnd()
-        last, quiet, answered = None, 0, 0
+        last, quiet, answered = None, 0, None  # answered：连着答了几次；None = 一次都没问（只读一下状态的 wait 0）
         time.sleep(0.03)
         while time.monotonic() < deadline:
             left = max(1, int((deadline - time.monotonic()) * 1000))
             t0 = time.monotonic()
-            answered = answered + 1 if self._answers(main, left) else 0  # WM_NULL：Express 忙完才回；无响应时立刻回「没回」
+            answered = (answered or 0) + 1 if self._answers(main, left) else 0  # WM_NULL：Express 忙完才回；无响应时立刻回「没回」
             busy = time.monotonic() - t0 > 0.02
             info = self._thread_info()
             now = (int(info.hwndFocus or 0), int(info.hwndActive or 0), len(self._tops()))  # 只数窗口、不读字
             quiet = quiet + 1 if (now == last and not busy) else 0
             if quiet >= 2:
-                if self.echo and answered >= 2:   # 没回不算处理完：等它恢复，投给它的回车才轮到
+                if self.echo and (answered or 0) >= 2:   # 没回不算处理完：等它恢复，投给它的回车才轮到
                     self.echo.settled()
                 break
             last = now
             time.sleep(0.03)
-        if self.echo and not answered:
+        if self.echo and answered == 0:
             self.echo.busy()
         return time.monotonic() - started
 
