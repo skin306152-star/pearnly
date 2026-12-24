@@ -833,3 +833,15 @@ def test_a_book_whose_stock_tables_have_no_department_column_is_still_written(bo
     else:
         res = _write(book, _entry(doctype, [_line("ICE01", 2)]), depcod="01")
     assert res.ok, res.error
+
+
+@pytest.mark.parametrize("given", ["", "02"])
+def test_a_count_carries_the_department_on_its_header_only(book, given):
+    """12-24 真机 TK2400001：TK 簿默认 CPI，单头带、明细两行与凭证两行都空（科目设了「使用部门」也一样）。"""
+    from test_stock_balance_native import _set
+    _set(book, "ISRUN", "PREFIX", "TK", DEPCOD="01")
+    res = _write(book, _entry("TK", [_line("ICE01", 1, unit_cost="5"), _line("ICE02", -1)]), depcod=given)
+    assert res.ok, res.error
+    assert _rows(book, "STTRN", DOCNUM=res.docnum)[0]["DEPCOD"].strip() == (given or "01")
+    assert {r["DEPCOD"].strip() for r in _rows(book, "STCRD", DOCNUM=res.docnum)} == {""}
+    assert {str(r.get("DEPCOD") or "").strip() for r in _rows(book, "GLJNLIT", VOUCHER=res.docnum)} <= {""}
