@@ -100,9 +100,8 @@ def judge(params, results, camera_code=None):
     waiting = lambda s: s.get("retry") == 1 and s.get("listed") == 1 and not s.get("asks") and not s.get("resume") and not s.get("stop")  # noqa: E731
     return [
         {"case": "第一张停下：一张卡、一个【重试】，第二张还在录", "seen": one, "ok": one.get("retry") == 1 and one.get("listed") == 1 and not one.get("asks")},
-        {"case": "第二张结果不明：两张并成一张卡，只有一张待答卡（Cowork 先问结果不明那张，ERP 列两张、一个【重试】）", "seen": both,
-         "ok": (both.get("asks") == 1 and not both.get("retry")) if params["product"] == COWORK
-         else both.get("listed") == 2 and both.get("retry") == 1 and not both.get("asks")},
+        {"case": "第二张结果不明：两张并成一张卡，只有一张待答卡，两个产品都先问结果不明那张（没有电脑能核，12-24）", "seen": both,
+         "ok": both.get("asks") == 1 and not both.get("retry")},
         {"case": "第二张迟到的回执补成已入账，没刷新：第一张的「需要处理」还在，一个【重试】", "seen": late,
          "ok": bool(late.get("hit")) and bool(late.get("same")) and waiting(late)},
         {"case": "刷新后一样", "seen": again, "ok": bool(again.get("fresh")) and waiting(again)},
