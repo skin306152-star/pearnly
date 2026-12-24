@@ -170,6 +170,14 @@ def cleanup(lab, manifest, params):
         seen["stop"].set()
         seen["thread"].join(60)
     if params["product"] == ERP:
+        # 还在电脑手上的先收回：正在写的单不许作废（12-24），暂停那条走完时第一张就是这样，停止那条中途失败也是
+        lab.python(manifest["site"], f"""
+if frappe.db.get_value("Pearnly CC Job", {params["job"]!r}, "status") == "leased":
+    frappe.db.set_value("Pearnly CC Job", {params["job"]!r}, {{"status": "cancelled", "lease_device": None, "lease_expires_at": None}}, update_modified=False)
+    frappe.db.set_value("Purchase Document", {params["hand"]!r}, {{"ledger_state": None, "ledger_reason": "", "ledger_job": None}}, update_modified=False)
+    frappe.db.commit()
+print("{{}}")
+""")
         erp.cleanup(lab, manifest, params)
         lab.python(manifest["site"], """
 for name in frappe.get_all("Pearnly CC Device", filters={"device_label": "FLOW-HAND", "retired_at": ["is", "not set"]}, pluck="name"):

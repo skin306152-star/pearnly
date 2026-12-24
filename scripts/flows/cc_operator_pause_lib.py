@@ -41,7 +41,7 @@ def steps(params, camera_code=None):
         {"name": "有人在用", "js": look + f"report('paused','user_active',0); return see('{IN_USE}',['{LOCKED}']);"},
         {"name": "又锁屏", "js": look + f"report('paused','screen_locked',0); return see('{LOCKED}',['{IN_USE}']);"},
         {"name": "录第二张", "shot": True, "file": "3-second", "js": look + f"report('running','',1); const got=await see('第 2/2 张',{both}); "
-         "return {...got, calls: window.__calls.map(c=>c[0]+':'+(c[1].action||''))};"},
+         "return {...got, calls: window.__calls.filter(c=>c[0]==='operator_control').map(c=>c[1].action)};"},
     ]
 
 
