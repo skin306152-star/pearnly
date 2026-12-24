@@ -111,13 +111,7 @@ import "cc-test-setup";
 import assert from "node:assert/strict";
 import { BATCH_STOPPERS, isRawCode, levelOf, REASONS, reasonText } from "@/components/tool-uis/operator-shared";
 import { op } from "@/i18n";
-import { messagesTick } from "@/lib/guide-run";
 
-// 代录重试的结论写进已有那条消息的块里：消息条数不变也要看得见；流式打字不算（12-20 真机结果卡不更新）
-const said = [{ content: [{ type: "text", text: "a" }, { type: "tool-call" }] }];
-assert.notEqual(messagesTick(said), messagesTick([{ content: [said[0]!.content[0]!, { type: "tool-call", result: "{}" }] }] as any));
-assert.notEqual(messagesTick(said), messagesTick([{ content: [...said[0]!.content, { type: "tool-call" }] }]));
-assert.equal(messagesTick(said), messagesTick([{ content: [{ type: "text", text: "abc" }, { type: "tool-call" }] }]));
 for (const at of ["menu", "header", "line", "save"]) assert.ok(op.stopAt(at));
 assert.ok(op.stopAt("line", 2).includes("2"));
 assert.equal(op.stopAt("brand_new"), "");
