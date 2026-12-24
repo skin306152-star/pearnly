@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-for app in ("pearnly_core", "pearnly_cowork"):
+for app in ("pearnly_core", "pearnly_cowork", "pearnly_erp_portal"):
     sys.path.insert(0, str(ROOT / "apps" / app))
 
 from pearnly_core.cc_desktop.wire import report_rules  # noqa: E402
@@ -82,6 +82,21 @@ class Reported(unittest.TestCase):
         self.assertIsNone(report_rules.sanitize_pay_methods(None))
         got = report_rules.sanitize_pay_methods({"purchase": [{"prefix": " TN ", "account": 1112, "junk": "x"}, {"name": "no prefix"}, "x"], "sales": None})
         self.assertEqual(got, {"cash_account": "", "sales": [], "purchase": [{"prefix": "TN", "account": "1112"}]})
+
+
+class ErpDocument(unittest.TestCase):
+    def test_the_way_an_erp_document_was_paid_reaches_the_rule(self):
+        """ERP 单据的付款方式（单据选项的码）→ 写账规则认的；没付的、现金、「其他」不带，不去读票面文字。"""
+        from pearnly_erp_portal.express import contracts
+
+        for method, paid, expected in (("transfer", True, "transfer"), ("bank", True, "transfer"), ("cheque", True, "cheque"), ("promptpay", True, "promptpay"),
+                                       ("cash", True, ""), ("other", True, ""), ("transfer", False, "")):
+            doc = contracts.document(ref="P@1", direction="purchase", doc_date="2026-12-24", number="A1", company={"tax_id": "0105500000127", "branch": "00000"},
+                                     party={"name": "S", "tax_id": "0105546015062"}, paid=paid, has_vat=True, total="107", vat="7",
+                                     lines=[{"name": "x", "qty": 1, "amount": "100"}], paid_by=contracts.PAID_BY.get(method, ""))
+            fields = contracts.pages(contracts.checked(doc))[0]["fields"]
+            with self.subTest(method=method, paid=paid):
+                self.assertEqual(P.paid_by(fields), expected)
 
 
 if __name__ == "__main__":

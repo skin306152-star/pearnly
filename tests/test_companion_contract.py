@@ -2129,7 +2129,7 @@ class ReceiptContract(unittest.TestCase):
         self.assertIn("if classes is not None", types)  # 判不出结构不报这一栏
         for key in ("code", "prefix", "name", "name_en", "bank", "account", "account_issue"):
             self.assertTrue(quoted(types, key), key)  # 原有各栏不动
-        rule = method_source_of(ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/collection/contracts.py", "_transfer")
+        rule = method_source_of(ROOT / "apps/pearnly_core/pearnly_core/express_rules/contracts/money_methods.py", "_transfer")
         self.assertTrue(quoted(rule, "account_class"))
         self.assertIn("if klass in ACCOUNT_CLASSES", rule)  # 没报或认不出的值退回名称规则
 
