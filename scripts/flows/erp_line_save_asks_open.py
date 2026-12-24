@@ -16,6 +16,7 @@ from erp_lib import void_documents
 
 TITLE = "ERP LINE 卡片保存时还有没答的单位题：在 LINE 里接着问，答完照常保存（12-25 D-115）"
 USER = "admin@erp.regression"
+TAX = "0105561000105"  # 编造
 PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
 
@@ -55,7 +56,7 @@ uid = "U-flow-d115-" + tag
 file = frappe.get_doc({{"doctype": "File", "file_name": f"d115-{{tag}}.png", "is_private": 1,
                        "content": base64.b64decode({PIXEL!r})}}).insert(ignore_permissions=True)
 result = {{"doc_date": frappe.utils.nowdate(), "has_vat": 1, "vat_rate": 7, "price_mode": "exclusive", "doc_kind": "purchase_invoice",
-          "doc_no": "D115-" + tag, "supplier_name": "Flow d115 party", "supplier_tax_id": "0105561000105",
+          "doc_no": "D115-" + tag, "supplier_name": "Flow d115 party", "supplier_tax_id": {TAX!r},
           "lines": [{{"item_type": "goods", "description": title, "qty": 2, "unit": "อัน", "unit_price": 50, "vat_rate": 7}}]}}
 chosen = {{"warehouse": warehouse, "payment_decided": True,
           "lines": [{{"item_type": "goods", "product": None, "new": True, "decided": True, "negallow": "N"}}]}}

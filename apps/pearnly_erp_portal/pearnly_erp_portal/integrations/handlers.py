@@ -131,6 +131,7 @@ def _save_card(name, reply_token, act=None):
         from pearnly_erp_portal.integrations import line_questions
 
         line_user_id = getattr(frappe.local, line_out.USER, None) or doc.line_user_id
+        # overwrite-ok: 这里读出的 doc 只用来取 LINE 用户；接着问那一步按名字重读这张（`line_questions._ready`），写行选择时自己加锁重读
         if line_user_id and line_questions.ask_before_save(line_user_id, name, reply_token):
             return
     if messages is not None:
@@ -139,12 +140,12 @@ def _save_card(name, reply_token, act=None):
     _await(doc, reply_token, result.get("name") or "")
 
 
-def saved_now(name) -> list:
-    """卡片「保存」时接着问的那张问完了（`line_questions`）：在这一步照卡片「保存」同一条保存，回要发的消息（出题那一步的回复一起发）；
-    接 Express 的公司提交后在排写账，回「录入中」+【查看结果】（同 :func:`_await` 等不到回执时那条），不另起等待。还差题的照旧回
-    要定的项 +【编辑】，不再接着问（问过的已记下，剩下的是 LINE 里问不出来的）。"""
-    doc, _result, messages = _saved(name)
-    return messages if messages is not None else [line_cards.entering(doc)]
+def saved_now(name):
+    """卡片「保存」时接着问的那张问完了（`line_questions`）：在这一步照卡片「保存」同一条保存。回 ``(要发的消息, 要等的回执)``：
+    没接 Express 的、存不了的回消息（出题那一步的回复一起发）；接 Express 的已提交、在排写账，回 ``([], (这张, 单据名))``，由发回复的那一处
+    照卡片「保存」等回执（:func:`_await`）。还差题的照旧回要定的项 +【编辑】，不再接着问（问过的已记下，剩下的是 LINE 里问不出来的）。"""
+    doc, result, messages = _saved(name)
+    return (messages, None) if messages is not None else ([], (doc, result.get("name") or ""))
 
 
 def _saved(name, act=None):
@@ -186,12 +187,15 @@ def _saved(name, act=None):
     return doc, result, [message] if message is not None else None
 
 
-def _await(doc, reply_token, created=""):
+def _await(doc, reply_token, created="", before=()):
     """接 Express 的公司提交后在排写账：先三个点，写账回执到了（`express.push._set` 叫醒）回结果；等不到回「录入中」+【查看结果】
-    （`pearnly_core.line_ui.receipt`，用户 11-22）。"""
+    （`pearnly_core.line_ui.receipt`，用户 11-22）。回还要由调用方发的消息（一般是空的）：``before``（这一步还有别的话要回，卡片「保存」时
+    接着问、问完存的那一步，`line_questions`）或手里没有回复令牌时，不等回执，兜底那句跟在后面交调用方一起发。"""
     from pearnly_core.line_ui import receipt as line_receipt
     from pearnly_erp_portal.express import pending
 
+    if before or not reply_token:
+        return [*before, line_cards.entering(doc)]
     doctype, name = line_cards.recorded(doc, created)  # 提交刚回的单据名：与回执叫醒的键（`express.push._set`）同一张单
     key = pending.line_key(doctype, name)
     started = line_receipt.start(key, getattr(frappe.local, line_out.USER, None) or doc.line_user_id, reply_token,
@@ -199,10 +203,11 @@ def _await(doc, reply_token, created=""):
                                  owed="pearnly_erp_portal.integrations.line_cards.owed", args={"intake": doc.name, "name": name})
     if not started:
         line_out.reply(reply_token, [line_cards.entering(doc)])
-        return
+        return []
     message = line_cards.result(doc, name=name)  # 交单到这里之间回执已经到了：当场回结果
     if message is not None:
         line_receipt.settle(key, [message])
+    return []
 
 
 def _show_result(name, reply_token):

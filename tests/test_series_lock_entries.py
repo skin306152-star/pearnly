@@ -62,7 +62,9 @@ class LineCardsAnswerTryAgainWithTheSameButton(unittest.TestCase):
 
 class LineSaveWaitsAndRetriesFirst(unittest.TestCase):
     def test_erp_card_save_retries_lock_waits_then_answers_with_the_button(self):
-        save = function(ERP / "integrations/handlers.py", "_save_card")
+        # 存与回复拆开后（D-115：卡片「保存」时接着问、问完在那一步存，同一条存）整笔重来在 `_saved` 里，`_save_card` 经它存
+        self.assertIn("_saved(name, act)", function(ERP / "integrations/handlers.py", "_save_card"))
+        save = function(ERP / "integrations/handlers.py", "_saved")
         self.assertIn("conflicts.retried(act or intake.save_card, name, busy=True)", save)  # 第一层：等锁整笔重来
         exhausted = save.split("except (conflicts.Exhausted, conflicts.RollbackFailed):", 1)[1].split("except ", 1)[0]
         self.assertIn("frappe.db.rollback()", exhausted)  # 第三层：什么都没入账

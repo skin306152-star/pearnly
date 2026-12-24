@@ -2124,14 +2124,14 @@ class AskBeforeSave(LineItemsBase):
     def setUp(self):
         super().setUp()
         self.saved = []
-        self.express_needed = []
+        self.preflight_needed = []
 
         def save(name):
             open_items = intake.unanswered(self.docs[name])
             if open_items:
                 return {"needed": open_items, "open": True}
-            if self.express_needed:
-                return {"needed": list(self.express_needed)}
+            if self.preflight_needed:
+                return {"needed": list(self.preflight_needed)}
             self.saved.append(name)
             return {"name": "PD-1", "system_no": "PE-0001"}
 
@@ -2200,10 +2200,29 @@ class AskBeforeSave(LineItemsBase):
         self.assertEqual(self.saved, ["LI-1"])
         self.assertEqual(self.replies[-1][:2], [{"saved": "LI-1"}, {"card": "LI-2"}])
 
+    def test_a_linked_company_waits_for_the_write_receipt_like_the_card_save_and_leaves_the_queue_for_later(self):
+        # 接 Express 的公司：存下后照卡片「保存」等写账回执（先三个点，结果用这次的回复令牌回；等不到才回「录入中」），
+        # 这一步不开始排着的下一张（回复令牌只能用一次），它留在会话里
+        from pearnly_erp_portal.integrations import line_cards
+
+        question, = self.save()
+        self.add("LI-2", [self.row(True, product="P2")], warehouse="WH-1")
+        self.docs["LI-2"].sent_by = "buyer"
+        self.sessions["U1"]["payload"][line_questions.WAITING] = ["LI-2"]
+        with patch.object(line_cards, "result", return_value=None), \
+                patch.object(line_cards, "recorded", return_value=("Purchase Document", "PD-1")), \
+                patch("pearnly_core.line_ui.receipt.start", return_value=True) as start:
+            self.press(question, 0)
+        self.assertEqual(self.saved, ["LI-1"])
+        self.assertEqual(start.call_args.args[2], "r")                      # 这次的回复令牌交给等回执
+        self.assertEqual(start.call_args.args[3][0]["quickReply"]["items"][0]["action"]["label"], "View result")
+        self.assertEqual(self.sessions["U1"]["payload"][line_questions.WAITING], ["LI-2"])
+        self.assertIsNone(getattr(frappe.local, line_questions.AWAITING, None))
+
     def test_what_line_cannot_ask_still_says_what_is_needed_with_edit(self):
         # Express 那侧提交前才判出的（`express.api.preflight`），出卡前那套问不出题：照旧回要定的项 +【编辑】，会话不动
         self.judge.docs["I:LI-1"] = []
-        self.express_needed = [{"kind": "account", "label": "Freight"}]
+        self.preflight_needed = [{"kind": "account", "label": "Freight"}]
         before = copy.deepcopy(self.sessions["U1"])
         reply, = self.save()
         self.assertEqual(reply["text"], "express.kind.account · Freight")

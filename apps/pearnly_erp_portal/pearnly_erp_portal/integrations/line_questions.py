@@ -49,6 +49,9 @@ CARRY_OF = "intake_carry_of"  # 那一张是哪张票（没给本人看过，还
 HEAD = "intake_head"        # 开头那段（账套组 + 对方档）已答的题：``{收单记录名: [题的键]}``，整份判定时跳过
 # 卡片「保存」时还有题没答、在 LINE 里接着问的票（D-115，:func:`ask_before_save`）：问完不再出卡，就在那一步照常保存
 SAVE_AFTER = "intake_save_after"
+# 这一次处理里刚存下、在排写账要等回执的那张（``(收单记录, 单据名)``）：只放在 ``frappe.local`` 上，不进会话；发回复的那一处照卡片
+# 「保存」等回执（`handlers._await`），这一步不再开始排着的下一张（回复令牌只能用一次）
+AWAITING = "pearnly_erp_line_saved_await"
 # 会话里这几项是识别后的提问：答题中又点菜单重选「ซื้อ / ขาย」、取消重选时不丢（`line_flow.start` / `cancel`）
 KEPT = (line_items.ASKING, line_ask.KEY, WAITING, READING, HEAD, CARRY, CARRY_OF, SAVE_AFTER)
 # 出题器按钮的 postback 开头（= ``line_ask.ACTION``；字面量：产品地图按它认入口 line:erp:postback:precheck）
@@ -61,9 +64,24 @@ def is_step(data) -> bool:
 
 
 def send(line_user_id, messages, reply_token=""):
-    """回给这个人（`line_out`：末尾不是题时重带在问的那道题）；出卡已按一次回复 5 条翻页，超出的兜底由共用层拆开发。"""
+    """回给这个人（`line_out`：末尾不是题时重带在问的那道题）；出卡已按一次回复 5 条翻页，超出的兜底由共用层拆开发。
+    这一步刚存下一张、要等写账回执（:data:`AWAITING`）：照卡片「保存」等回执回结果（这一步别的话跟着兜底一起回）。"""
+    messages = _awaited(messages, reply_token)
     if messages:
         line_out.reply_or_push(line_user_id, messages, reply_token)
+
+
+def _awaited(messages, reply_token="") -> list:
+    """取走这一次处理里要等回执的那张（:data:`AWAITING`）交 `handlers._await`：等上了回空；等不了（有别的话要回、没有回复令牌）回
+    要发的消息（原来的 + 兜底那句）。没有要等的原样回。"""
+    waiting = getattr(frappe.local, AWAITING, None)
+    if not waiting:
+        return list(messages or ())
+    setattr(frappe.local, AWAITING, None)
+    from pearnly_erp_portal.integrations import handlers
+
+    doc, created = waiting
+    return handlers._await(doc, reply_token, created, before=list(messages or ()))
 
 
 def _text(text):
@@ -122,7 +140,10 @@ def _card_or_save(payload, doc) -> list:
     _forget_save(payload, doc.name)
     from pearnly_erp_portal.integrations import handlers
 
-    return handlers.saved_now(doc.name)
+    messages, waiting = handlers.saved_now(doc.name)
+    if waiting:
+        setattr(frappe.local, AWAITING, waiting)  # 发回复那一处等回执（:func:`send`）
+    return messages
 
 
 def _forget_save(payload, name):
@@ -252,8 +273,8 @@ def _settle(payload, outcome) -> list:
             messages += _items(payload, doc)  # loop-query: 同上，最多一张
         elif doc is not None:
             # 主档还在读的照旧挂着等读完；卡片「保存」时接着问的不挂，就此保存（ERP 单据保存即入账，Express 那边读到后自己补写）
-            messages += _finished(payload, doc) if row.get("waiting") and not _saving(payload, doc) \
-                else _card_or_save(payload, doc)  # loop-query: 同上，最多一张
+            parked = row.get("waiting") and not _saving(payload, doc)
+            messages += _finished(payload, doc) if parked else _card_or_save(payload, doc)  # loop-query: 同上，最多一张
     for row in outcome.get("cancelled") or ():
         _forget_head(payload, row.get("ref"))
         _forget_save(payload, row.get("ref"))
@@ -450,6 +471,8 @@ def _drive(payload, messages=()) -> list:
     （共用 `line_ui.more.fill`）。"""
     from pearnly_core.line_ui import more as line_more
 
+    if getattr(frappe.local, AWAITING, None):
+        return list(messages)  # 这一步刚存下一张在等回执：排着的留到他下一次动作（「还有 N 张」）
     _release(payload)  # 等主档等够了还没被叫醒的：照出卡（这个人此刻在 LINE 里有动作）
     if _busy(payload):
         return list(messages)
@@ -519,7 +542,8 @@ def begin(line_user_id, names):
             asked = open_question(line_user_id)
             messages = (question.queued(line_user_id, asked) if (asked or {}).get("quickReply")
                         else [_text(question.queued_text()), *([asked] if asked else [])])
-        return _keep(line_user_id, payload, seen, messages, known)  # overwrite-ok: messages 是发给 LINE 的消息，不写回收单
+        # overwrite-ok: messages 是发给 LINE 的消息，不写回收单；手里没有回复令牌，刚存下要等回执的兜底那句一起交调用方发
+        return _awaited(_keep(line_user_id, payload, seen, messages, known))
 
 
 def after_items(line_user_id, payload, reply_token, doc=None, cancelled=None):
@@ -567,6 +591,7 @@ def ask_before_save(line_user_id, name, reply_token) -> bool:
         _forget_save(payload, name)
         payload[SAVE_AFTER] = [*(payload.get(SAVE_AFTER) or ()), name]
         seen = set(payload.get(WAITING) or ())
+        # overwrite-ok: 这里读出的 doc 只用来出题（同 `_start_next`）；写行选择时 line_items 自己加锁重读再写
         messages = _head(payload, doc) or _items(payload, doc)
         # overwrite-ok: 本人串行块内加锁读，_keep 写回前重读并上别人新排的票
         send(line_user_id, _keep(line_user_id, payload, seen, messages, known), reply_token)
