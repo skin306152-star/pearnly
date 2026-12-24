@@ -23,11 +23,10 @@
 印了税额而买方全空的，那一页也在 :func:`recount` 里单独再读一次，读到了才补（:func:`fill_buyers`）；仍没有的照实留空，由产品问人。
 
 单号读成交易流水号（2026-12-24 D-58，同一张三联油票 20 遍里 1 遍三张全错，同级再读一次三张都对）：单号里嵌着完整的「年月日时分秒」
-（收银机流水号的样子，:func:`stamp`），那一页同样在 :func:`recount` 里单独再读一次，两次互相印证才换（:func:`fix_numbers`）。
+（收银机流水号的样子，``consensus.stamp``），那一页同样在 :func:`recount` 里单独再读一次，有凭据才换（:func:`fix_numbers`）。
 """
 import collections
 import copy
-import datetime
 import re
 
 from pearnly_core.claude_ocr import consensus, engine, spec
@@ -362,42 +361,51 @@ def fill_buyers(old, new, own_tax):
     return out
 
 
-_STAMP = re.compile(r"(?=((?:20|25)\d{12}))")
-NUMBER_KEPT = 3  # 同一卖方连着几页再读都还是原来那种单号，就当这家的单号本来就长这样，后面的页不再读（同 :data:`BUYER_MISSES`）
+NUMBER_KEPT = 3  # 同一卖方连着几页再读都读回原来那个单号，就当这家的单号本来就长这样，后面的页不再读（同 :data:`BUYER_MISSES`）
+# 备注里紧挨着号码的字：交易流水号的说法，与「不是票号」的说法（订单、参考、合同……）
+_TILL = re.compile(r"(?:TRAN(?:S(?:ACTION)?)?|TXN|TRACE|SEQ|POS|เลขที่รายการ|เลขรายการ|หมายเลขรายการ)[A-Z]{0,4}[.:#\-]*(?:NO|NUMBER)?[.:#\-]*$")
+_NOT_NUMBER = re.compile(r"(?:P\.?O|REF(?:ERENCE)?|ORDER|CONTRACT|ACCOUNT|CUSTOMER|MEMBER|TID|MID|RD|POS|สัญญา|อ้างอิง|สั่งซื้อ|สมาชิก|ลูกค้า)"
+                         r"[A-Z]{0,4}[.:#\-]*(?:NO|NUMBER|ID)?[.:#\-]*$")
 
 
-def stamp(number):
-    """单号里嵌着的「年月日时分秒」14 位（公历 20xx 或佛历 25xx）；没有回空。正常的税票号不会精确到秒，收银机的交易流水号才会。"""
-    for text in _STAMP.findall(_number({"invoice_number": number})):
-        year = int(text[:4]) - (543 if text.startswith("25") else 0)
-        try:
-            datetime.datetime(year, *(int(text[at:at + 2]) for at in range(4, 14, 2)))
-        except ValueError:
-            continue
-        return text
-    return ""
+def _seller(doc):
+    """这张票是哪家的：卖方税号，没读到用名称。"""
+    return consensus._digits(doc.get("seller_tax")) or re.sub(r"\s", "", str(doc.get("seller_name") or ""))
 
 
 def number_pages(documents):
-    """单号像交易流水号（:func:`stamp`）的页：``{页: 这页这样的票的卖方税号}``，按页升序。"""
+    """单号像交易流水号（``consensus.stamp``）的页：``{页: 这页这样的票的卖方}``，按页升序。"""
     out = {}
     for doc in documents or []:
-        if type(doc.get("page")) is int and stamp(doc.get("invoice_number")):
-            out.setdefault(doc["page"], set()).add(consensus._digits(doc.get("seller_tax")))
+        if type(doc.get("page")) is int and consensus.stamp(doc.get("invoice_number")):
+            out.setdefault(doc["page"], set()).add(_seller(doc))
     return dict(sorted(out.items()))
 
 
+def _backed(mark, number, doc, found):
+    """首读的是交易流水号、再读的才是票号，有没有凭据：再读把那个流水号抄在「Tran No」之类的后面；或再读的票号首读也看见了
+    （整个号码抄在备注里、够长、前面不是订单 / 参考 / 合同之类）。"""
+    said, saw = (str(one.get("notes") or "").upper() for one in (found, doc))
+
+    def before(text, end):
+        """号码前面紧挨着的字（去掉空白）。"""
+        return re.sub(r"\s", "", text[:end])
+
+    at = said.find(mark)
+    if at >= 0 and _TILL.search(before(said, re.search(r"[A-Z0-9]*$", said[:at]).start())):
+        return True
+    hits = re.finditer(rf"(?<![A-Z0-9/\-]){re.escape(number)}(?![/\-]?[A-Z0-9])", saw) if len(number) >= 8 else ()
+    return any(not _NOT_NUMBER.search(before(saw, hit.start())) for hit in hits)
+
+
 def fix_numbers(old, new, others=()):
-    """单独再读一次的 ``new`` 里同一张票读出了正常单号的，换掉 ``old`` 里像流水号的那个 → ``(新的一份 old, 定不下来的次序)``。
-    同一张 = 两次的合计按次序逐张相同，或这个合计在两边都只有一张。两次要互相印证才换：新单号首读抄在备注里，或首读那个流水号的时间
-    出现在再读的备注里；读得不同又印证不了的不换，记为定不下来。两次相同、对不准的原样。``others``：别的页的票号（撞上的不换）。"""
+    """单独再读一次的 ``new`` 里同一张票读出了正常单号的，换掉 ``old`` 里像流水号的那个 → ``(新的一份 old, 定不下来的次序, 读回原号的次序)``。
+    同一张 = 两次的合计按次序逐张相同，或这个合计在两边都只有一张，或两边都只有一张。有凭据（:func:`_backed`）才换；读得不同又换不了的
+    （没有凭据、撞上别的票号 ``others``、卖方不同、对不准）记为定不下来，两次相同的原样。"""
     def total(doc):
         return consensus._digits(doc.get("total"))
 
-    def notes(doc):
-        return re.sub(r"\s", "", str(doc.get("notes") or "")).upper()
-
-    in_order = len(old) == len(new) and all(total(a) and total(a) == total(b) for a, b in zip(old, new))
+    in_order = len(old) == len(new) and (len(old) == 1 or all(total(a) and total(a) == total(b) for a, b in zip(old, new)))
 
     def same(at, doc):
         if in_order:
@@ -405,20 +413,25 @@ def fix_numbers(old, new, others=()):
         hits = [other for other in new if total(other) and total(other) == total(doc)]
         return hits[0] if len(hits) == 1 and sum(total(other) == total(doc) for other in old) == 1 else {}
 
-    out, unsure, taken = [], [], {_number(doc) for doc in old} | set(others)
+    out, unsure, again, taken = [], [], [], {_number(doc) for doc in old} | set(others)
+    read_again = {_number(doc) for doc in new} - {""}
     for at, doc in enumerate(old):
-        mark = stamp(doc.get("invoice_number"))
-        found = same(at, doc) if mark else {}
-        number = _number(found)
-        if number and not stamp(number) and number not in taken \
-                and consensus._digits(found.get("seller_tax")) in ("", consensus._digits(doc.get("seller_tax"))):
-            if (len(number) >= 5 and number in notes(doc)) or mark in notes(found):
+        mark, mine = consensus.stamp(doc.get("invoice_number")), _number(doc)
+        if mark and mine in read_again:
+            again.append(at)
+        elif mark and read_again:
+            found = same(at, doc)
+            number = _number(found)
+            if number and not consensus.stamp(number) and number not in taken and _backed(mark, number, doc, found) \
+                    and consensus._digits(found.get("seller_tax")) in ("", consensus._digits(doc.get("seller_tax"))):
                 doc = dict(doc, invoice_number=found["invoice_number"])
                 taken.add(number)
-            else:
+            elif not (number and consensus.stamp(number) == mark):  # 流水号两次抄得差一两位：仍是同一个号，不算读得不同
                 unsure.append(at)
+            else:
+                again.append(at)
         out.append(doc)
-    return out, unsure
+    return out, unsure, again
 
 
 def _insert(result, page, extras):
@@ -469,7 +482,7 @@ def recount(result, read_part, checking=None, own_tax=None):
     - 页内少票：张数少于多数页的，多出来的票补进来（:func:`missed`）。同样张数 = 两次独立读法一致，就是这么多；
     - 漏读买方（:func:`buyer_pages`）：读到了才补（:func:`fill_buyers`）；同一卖方连着 :data:`BUYER_MISSES` 页都没读到就不再为它读。这一页
       可能就是首读的那一次（单页文件），要另读一次、不拿回同一个检查点（``fresh``）；
-    - 单号像交易流水号（:func:`number_pages`）：另读一次，两次互相印证才换（:func:`fix_numbers`）；和漏读买方同一页的只读一次。
+    - 单号像交易流水号（:func:`number_pages`）：另读一次，有凭据才换（:func:`fix_numbers`），本来就要定向重读的页也查；和漏读买方同一页的只读一次。
     普通文件（多数页一张、买方都读到、单号正常）不触发，原样返回。"""
     read = result.get("read")
     if not read or read.get("entry") != "enter":
@@ -481,7 +494,7 @@ def recount(result, read_part, checking=None, own_tax=None):
     # 只有一段的文件，票上的页号是模型写的原样：超出这份文件的不拿去读
     buyers = {page: sellers for page, sellers in buyer_pages(read, own_tax).items() if 1 <= page <= (checking.total or page)}
     numbers = {page: sellers for page, sellers in number_pages(read.get("documents")).items() if 1 <= page <= (checking.total or page)}
-    pages = sorted((short.keys() | buyers.keys() | numbers.keys()) - set(suspects))
+    pages = sorted((short.keys() | buyers.keys()) - set(suspects) | numbers.keys())
     if not pages:
         return result
     checking.plan(len(pages) + len(suspects))
@@ -495,15 +508,15 @@ def recount(result, read_part, checking=None, own_tax=None):
         docs = result["read"]["documents"]
         if page in numbers:
             where = [i for i, doc in enumerate(docs) if doc.get("page") == page]
-            fixed, unsure = fix_numbers([docs[i] for i in where], found, _numbers(docs, page))
-            changed = {consensus._digits(doc.get("seller_tax")) for i, doc in zip(where, fixed) if doc is not docs[i]}
+            fixed, unsure, again = fix_numbers([docs[i] for i in where], found, _numbers(docs, page))
             for at, (i, doc) in enumerate(zip(where, fixed)):
                 if at in unsure:
                     result["read"]["uncertain"].append(f"documents[{i}].invoice_number")
                     doc = unsettle(doc, ["invoice_number"])
                 docs[i] = doc
+            sure = {_seller(fixed[at]) for at in again}
             for seller in numbers[page]:
-                kept[seller] = 0 if seller in changed else kept[seller] + 1
+                kept[seller] = kept[seller] + 1 if seller in sure else 0
         if page in buyers:
             where = [i for i, doc in enumerate(docs) if doc.get("page") == page]
             got = set()
