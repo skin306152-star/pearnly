@@ -115,7 +115,8 @@ for direction in ("purchase", "sales"):
     frappe.db.commit()
     documents.append([DOCTYPES[direction], done[0].get("document")])
     row["unit_held"] = [done[1].get("status"), done[1].get("reason"), [bool(r.get("choose")) for r in guide_documents.result(ctx, ids)["rows"]]]
-    row["unit_operator"] = operator._submit_intake(company, ids[1], []).get("reason")
+    handed = operator._submit_intake(company, ids[1], [])
+    row["unit_operator"] = handed.get("reason") if isinstance(handed, dict) else "submitted"
     doc = frappe.get_doc(intake.DOCTYPE, second)
     line_items.refresh(doc)
     frappe.db.commit()
