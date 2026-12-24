@@ -419,12 +419,13 @@ export function Connections({ api }: { api: Desktop }) {
   const elsewhere = otherSite(state, product);
   const main = members.find((m) => m.kind !== "folder") ?? members[0];
   const roots = state.express_roots;
+  const offline = !!state.express_offline && !(busy === "scan" || detecting); // 电脑连着、账套所在的服务器连不上（D-107）
   // 查找中只写在这一行：全机查找、「重新查找」时；添加位置时写在「添加文件夹」按钮上，这一行照旧显示已有的年度
   const express =
     busy === "scan" || detecting
       ? st.scanning
       : !roots.length
-        ? st.expressMissing
+        ? offline ? st.expressOffline : st.expressMissing
         : roots.length > 1
           ? st.years(roots[0], roots.length)
           : roots[0];
@@ -480,7 +481,7 @@ export function Connections({ api }: { api: Desktop }) {
               <span className="flex min-w-0 items-center gap-(--cc-space-6) text-caption" data-slot="cc-local-express-status">
                 {busy === "scan" || detecting ? (
                   <span className="text-muted-foreground">{st.scanning}</span>
-                ) : !roots.length && showExpress ? (
+                ) : !roots.length && showExpress && !offline ? (
                   <span className="text-danger">{st.expressMissing}</span>
                 ) : main && !relink ? (
                   <span className="cc-status-line" data-status={main.status}>
@@ -488,8 +489,13 @@ export function Connections({ api }: { api: Desktop }) {
                     {st.status[main.status] ?? main.status}
                   </span>
                 ) : null}
+                {offline && (
+                  <span className="shrink-0 text-danger" data-slot="cc-local-express-offline">
+                    {(main && !relink ? "· " : "") + st.expressOffline}
+                  </span>
+                )}
                 <Marquee as="span" className="min-w-0 truncate text-muted-foreground">
-                  {(busy === "scan" || detecting || (!roots.length && showExpress) || (main && !relink) ? "· " : "") + (elsewhere || location.host)}
+                  {(busy === "scan" || detecting || offline || (!roots.length && showExpress) || (main && !relink) ? "· " : "") + (elsewhere || location.host)}
                 </Marquee>
               </span>
             </span>
