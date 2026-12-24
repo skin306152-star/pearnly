@@ -905,6 +905,19 @@ class ExistingParty(unittest.TestCase):
             told = CALLS[-1]["payload"]["mappings"]["_mrerp_party"]
             self.assertIn(rows[0]["code"], told["answers"].values())
 
+    def test_the_kept_candidates_do_not_ask_once_the_synced_masters_settle_the_party(self):
+        """导入停过、候选存回（两个档）之后，同步来的主档只剩一个档：开始前的卡片、停下后回来出题都照它不问，与提交时交给导入的码一致。"""
+        doc(ledger_state="queued", ledger_target="mrerp")
+        two = [{"code": "V1", "name": "ผู้ขาย", "tax_id": self.TAX, "branch": "00000"}, {"code": "V2", "name": "ผู้ขาย", "tax_id": self.TAX, "branch": "00000"}]
+        self.push_once(PURCHASE, "PUR-1", {"status": "failed", "reason": "[SUPPLIER_BRANCH_AMBIGUOUS] the party needs a choice among the records already in MR.ERP",
+                                            "menus": {}, "masters": {"parties": {"suppliers": two}}})
+        row, body = choices_row(), document(PURCHASE, "PUR-1")
+        book = {"key": "15:1", "connection": "C1"}
+        self.assertEqual(len(push.party_asked(row, book, body)), 1)
+        self.synced("ERP Supplier", ("V1", self.TAX, "00000"))
+        self.assertEqual(push.party_asked(row, book, body), [])
+        self.assertEqual(push.party_of(row, body)["frozen"]["code"], "V1")
+
     def test_a_walk_in_or_a_party_without_identity_is_not_judged(self):
         body = {"direction": "sales", "party": {"walk_in": True, "name": "x", "tax_id": ""}}
         self.assertEqual(push.party_of(choices_row(), body), {"frozen": {}, "needed": []})

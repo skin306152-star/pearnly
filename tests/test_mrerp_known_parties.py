@@ -59,8 +59,13 @@ class Reader:
         return [""] * 4 + [row["name"]] + [""] * 18 + [row["tax_id"], 1, row["branch"], ""]
 
     def request(self, _method, path, data=None, **kw):
-        assert kw == {"within": K.EXPORT_SECONDS}, kw  # 导出有硬时限
         assert self.locked, "exported without the lock"
+        if path.endswith("/component/bshlistboxdata.php"):  # 导出页自己的编码清单：按编码排好（范围取它的首末）
+            assert kw["headers"]["Referer"].endswith("/login/mainmenu.php"), kw
+            key = "txtarcodebegin" if path.startswith("exparmas") else "txtapcodebegin"
+            codes = sorted(row["code"] for row in self.rows)
+            return types.SimpleNamespace(text=json.dumps({key: [[i, code, code] for i, code in enumerate(codes, 1)]}))
+        assert kw == {"within": K.EXPORT_SECONDS, "headers": {"Referer": "/login/mainmenu.php"}}, kw  # 导出有硬时限、带来源页
         if "timeout" in self.gone or "auth" in self.gone:
             raise MRERPTechnicalError("Timeout") if "timeout" in self.gone else MRERPAuthError("expired")
         assert path.endswith("/component/expdata.php"), path
@@ -125,6 +130,13 @@ class Directory(Case):
         renamed = Reader([{**OLD, "name": "ชื่อใหม่", "tax_id": THIRD}, *more.rows[1:]])  # 改过名的重读，税号也跟着新的
         self.assertEqual(self.directory(renamed).rows("customers")[0]["tax_id"], THIRD)
         self.assertEqual((renamed.exports, renamed.records), (0, 1))
+
+    def test_the_export_range_comes_from_the_export_list_not_the_record_order(self):
+        """列表接口按记录号排，首末不一定是编码的首末（老账套后建的档编码可能更小）：范围取导出页自己的编码清单（同 `master_export`）。"""
+        rows = [{"code": "S0500", "name": "A", "tax_id": TAX, "branch": "00000"}, {"code": "S0100", "name": "B", "tax_id": OTHER, "branch": "00000"}]
+        reader = Reader(rows)
+        self.assertEqual(self.directory(reader).rows("customers"), rows)
+        self.assertEqual(reader.asked, {"txtarcodebegin": "S0100", "txtarcodeend": "S0500"})
 
     def test_a_day_later_or_after_many_changes_it_exports_again(self):
         rows = [dict(OLD)]
@@ -202,7 +214,8 @@ class Party(Case):
 
     def test_the_same_tax_and_branch_uses_the_record_whatever_its_code(self):
         for history in self.both():
-            self.assertEqual(self.settle([OLD, {**OLD, "code": "V9", "tax_id": OTHER, "name": "อื่น"}], history), ("", "V001", [], "V001"))
+            reason, picked, group, code = self.settle([OLD, {**OLD, "code": "V9", "tax_id": OTHER, "name": "อื่น"}], history)
+            self.assertEqual((reason, picked, code, [row["code"] for row in group]), ("", "V001", "V001", ["V001"]))  # 只交回这一组
             created = []
             adapter = types.SimpleNamespace(module=types.SimpleNamespace(doc_type=""), create_suppliers=lambda rows, m: created.append(rows),
                                             create_customers=lambda rows, m: created.append(rows) or {})
@@ -303,6 +316,24 @@ class Contract(unittest.TestCase):
         raw = masters.observe(raw, "1:1", {masters.PARTIES: {"suppliers": [{**OLD, "name": "ใหม่"}], "customers": [dict(OLD)]}}, at="t")
         found = masters.observed_for(raw, "1:1")[masters.PARTIES]
         self.assertEqual(([row["name"] for row in found["suppliers"]], len(found["customers"])), (["ใหม่"], 1))
+
+    def test_a_fresh_read_of_a_group_replaces_it_and_old_candidates_are_not_asked(self):
+        """MR.ERP 里删掉多的那个档之后：下一次现读交回这一组只剩一个，整组盖掉，回来就不再问；存了一天以上的候选不拿来出题。"""
+        from datetime import datetime, timedelta
+
+        fields, group = ticket()["fields"], K.group_key(ticket()["fields"], "purchase")
+        two = K.related(fields, "purchase", [OLD, {**OLD, "code": TAX}, {**OLD, "code": "X", "name": "อื่น", "tax_id": OTHER}], None, TAX)
+        self.assertEqual(([row["code"] for row in two], {row["group"] for row in two}), (["V001", TAX], {group}))
+        other = {"code": "Z1", "name": "ซี", "tax_id": THIRD, "branch": "00000", "group": "purchase|" + THIRD}
+        raw = masters.observe(None, "1:1", {masters.PARTIES: {"suppliers": [*two, other]}}, at="2026-12-25T09:00:00")
+        raw = masters.observe(raw, "1:1", {masters.PARTIES: {"suppliers": K.related(fields, "purchase", [OLD], None, TAX)}}, at="2026-12-25T10:00:00")
+        rows = masters.observed_for(raw, "1:1")[masters.PARTIES]["suppliers"]
+        self.assertEqual(sorted(row["code"] for row in rows), ["V001", "Z1"])
+        now = datetime(2026, 12, 25, 12)
+        self.assertIsNone(K.question(fields, "purchase", K.kept(rows, now), {}))
+        self.assertEqual([row["code"] for row in K.kept(rows, now + timedelta(hours=21, minutes=30))], ["V001"])
+        self.assertEqual(K.kept(rows, now + timedelta(days=2)), [])
+        self.assertEqual(K.kept([{"code": "A"}], now), [])  # 没记时刻的不认
 
 
 if __name__ == "__main__":

@@ -79,6 +79,8 @@ def recorded(fn, site, payload, password="fakepw"):
         for key in ("params", "data", "headers"):
             if kwargs.get(key) is not None:
                 entry[key] = golden._plain(kwargs[key])
+        if isinstance(entry.get("headers"), dict):  # 同网址：站点地址不进样本（仓库公开），只记站内路径
+            entry["headers"] = {k: str(v).replace(BASE, "") for k, v in entry["headers"].items()}
         if isinstance(entry.get("data"), dict) and "txtpasswords" in entry["data"]:
             # 登录表单的密码不进黄金样本（11-16 仓库公开）：只记交的对不对
             entry["data"] = {k: v for k, v in entry["data"].items() if k != "txtpasswords"}

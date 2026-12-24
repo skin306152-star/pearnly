@@ -805,6 +805,10 @@ def _mrerp_party(doc, loaded, account_set, payload) -> tuple:
     fields = choice_rules.ticket_fields(flat.get("fields"), doc.name)
     told = known_parties.frozen(fields, direction, choice_store.remembered(loaded.doc.name, account_set).get("party") or {})
     rows = ((connections.mrerp_observed(loaded, account_set) or {}).get(master_rules.PARTIES) or {}).get(known_parties.SIDES[direction]) or []
+    if rows:  # 存回时记的是 UTC、不带时区（`connections.service.observe_mrerp_masters`），同一个钟比
+        from datetime import timezone
+
+        rows = known_parties.kept(rows, datetime.now(timezone.utc).replace(tzinfo=None))
     question = known_parties.question(told["fields"], direction, rows, told["answers"])
     return told, question_context.with_context([question], fields, direction, original_url(doc)) if question else []
 

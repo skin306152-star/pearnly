@@ -450,9 +450,10 @@ def party_asked(row, book, body) -> list:
     from pearnly_core.mrerp.push import known_parties
 
     found = party_of(row, body)
-    if found["needed"] or not found["frozen"]:
-        return found["needed"]
+    if found["needed"] or not found["frozen"] or found["frozen"].get("code"):
+        return found["needed"]  # 同步来的主档已定了码（同 :func:`prepare` 交给导入的）：不按存回的候选另问
     rows = ((choices.observed(row, book) or {}).get(master_rules.PARTIES) or {}).get(known_parties.SIDES[body["direction"]]) or []
+    rows = known_parties.kept(rows, now_datetime()) if rows else []  # 与存回时（`choices.observe`）同一个钟
     fields = express_contracts.pages(body)[0]["fields"]
     question = known_parties.question(fields, body["direction"], rows, found["frozen"]["answers"])
     return question_context.with_context([question], fields, body["direction"]) if question else []

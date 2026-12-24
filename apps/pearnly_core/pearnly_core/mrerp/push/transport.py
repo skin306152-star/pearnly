@@ -336,12 +336,12 @@ class MrErpImport:
                     lambda side: known_parties.cache_name(self.login_url, self._username, self._password, account_set, side),
                     lambda side: known_parties.export_lock(self.login_url, account_set, side))
             reason, rows = known_parties.settle(history, mappings, direction, self._parties, derived)
+            if rows:  # 这张票那一组现读到的样子，停不停都存回去（盖掉旧的候选）
+                found = self.account_defaults.observed.setdefault(master_rules.PARTIES, {}).setdefault(known_parties.SIDES[direction], [])
+                found.extend(row for row in rows if row not in found)
             if not reason:
                 kept.append(history)
                 continue
-            if rows:
-                found = self.account_defaults.observed.setdefault(master_rules.PARTIES, {}).setdefault(known_parties.SIDES[direction], [])
-                found.extend(row for row in rows if row not in found)
             failed.append(self._fail_row(history, [reason]))
         return kept, failed
 
