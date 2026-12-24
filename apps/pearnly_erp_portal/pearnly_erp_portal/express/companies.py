@@ -41,10 +41,12 @@ WAITING_SYNC = (None, "", "offline", "outdated")  # 接着 Express、还没读�
 
 def books_changed(device):
     """（共用通道钩子，心跳的事务里叫）一台电脑的账套名单有变化：排一次 :func:`announce`（同站点只留一件，提交后才排）。"""
+    from pearnly_core.transaction import queue
     from pearnly_erp_portal.express import masters
 
-    frappe.enqueue("pearnly_erp_portal.express.companies.announce", queue=masters.lane(), timeout=600,
-                   enqueue_after_commit=True, job_id=f"erp-express-companies:{frappe.local.site}", deduplicate=True)
+    # 上一趟正在算也再排一趟：它看的名单里没有这次报上来的（D-93 同类）
+    queue.enqueue_latest("pearnly_erp_portal.express.companies.announce", queue=masters.lane(), timeout=600,
+                         enqueue_after_commit=True, job_id=f"erp-express-companies:{frappe.local.site}")
 
 
 def pending(refresh=False) -> list:

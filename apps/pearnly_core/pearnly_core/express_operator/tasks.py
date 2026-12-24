@@ -818,10 +818,11 @@ def waiting_documents() -> list:
 def wake_waiting(*_args, **_kwargs) -> None:
     """电脑读到账套资料了（Cowork 主档写进来、ERP 每分钟那一轮）：有等电脑的单的任务各排一次提交后的刷新（``feed.refresh`` →
     :func:`settle` 先把等电脑的单再交一次）。出错只记日志，不影响调用方。"""
+    from pearnly_core.transaction.queue import enqueue_latest
+
     try:
         for name in dict.fromkeys(item["task"] for item in waiting_documents()):
-            frappe.enqueue(REFRESH_JOB, queue="short", enqueue_after_commit=True, job_id=f"pearnly-operator-feed:{name}",
-                           deduplicate=True, task=name)
+            enqueue_latest(REFRESH_JOB, queue="short", enqueue_after_commit=True, job_id=f"pearnly-operator-feed:{name}", task=name)
     except Exception:
         frappe.log_error(title="Operator waiting wake failed")
 

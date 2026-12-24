@@ -209,7 +209,7 @@ class ErpSide(unittest.TestCase):
                 mock.patch.object(facts, "exists", lambda key: key == "old"), \
                 mock.patch.object(masters, "lane", lambda: "erp_masters", create=True), \
                 mock.patch.object(masters, "_job_id", lambda name, key: f"{name}:{key}", create=True), \
-                mock.patch.object(frappe, "enqueue", lambda method, **kw: jobs.append((method, kw["book_key"])), create=True):
+                mock.patch("pearnly_core.transaction.queue.enqueue_latest", lambda method, **kw: jobs.append((method, kw["book_key"]))):
             self.live.request_done("express_masters", "old")
             self.live.request_done("express_masters", "never")
         self.assertEqual(jobs, [("pearnly_erp_portal.express.masters.store", "old")])

@@ -846,14 +846,15 @@ class RelayTests(unittest.TestCase):
         with mock.patch.object(webhook, "frappe", fake), mock.patch.object(webhook.engine, "adapter", return_value=adapter), \
                 mock.patch.object(webhook.usage, "frappe", fake), \
                 mock.patch.dict(sys.modules, {"pearnly_core.transaction.queue": _load(  # 去重排队（12-03 #9）
-                    "shared_queue", CORE / "transaction/queue.py")}), \
+                    "shared_queue", CORE / "transaction/queue.py"), "frappe.utils": types.ModuleType("frappe.utils"),
+                    "frappe.utils.background_jobs": types.SimpleNamespace(get_job=lambda job_id: None)}), \
                 mock.patch.object(sys.modules["shared_queue"], "frappe", fake), \
                 mock.patch.object(webhook.config, "engine_code", return_value="anthropic-managed-agents"):
             self.assertEqual(webhook.receive(), {"status": "queued"})
             self.assertEqual(webhook.receive(), {"status": "duplicate"})  # 引擎重送同一事件
             self.assertEqual((queued[0]["user"], queued[0]["remote"]), ("owner@example.com", "sesn_abcd1234"))
             # 会话停下了：顺带排一次用量记账（11-11，页面关着、没有推送线程时也记得上）；重送的事件不再排
-            self.assertEqual([(q["job_id"], q["user"], q["enqueue_after_commit"]) for q in queued[1:]],
+            self.assertEqual([(q["job_id"], q["user"], q.get("enqueue_after_commit", False)) for q in queued[1:]],
                              [("assistant-usage-sesn_abcd1234", "owner@example.com", False)])
             headers["webhook-signature"] = "v1,AAAA"
             self.assertEqual(webhook.receive(), {"status": "rejected"})

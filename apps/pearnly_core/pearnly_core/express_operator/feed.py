@@ -755,8 +755,9 @@ def receipt(doc_ids, *_args, **_kwargs) -> None:
         names = frappe.get_all(tasks.DOCTYPE, filters={"name": ["in", parents], "status": ["in", list(RECEIPT_STATES)]},
                                pluck="name", limit_page_length=50)
         for name in names:
-            queue.enqueue_once(RECEIPT_JOB, queue="short", enqueue_after_commit=True, job_id=f"pearnly-operator-feed:{name}",
-                               task=name)  # 去重撞上刚过期的旧任务补排（12-03 #9）
+            # 上一趟收尾正在跑也要再排一趟：它读的是这次回执之前的（D-93）
+            queue.enqueue_latest(RECEIPT_JOB, queue="short", enqueue_after_commit=True, job_id=f"pearnly-operator-feed:{name}",
+                                 task=name)
     except Exception:
         frappe.log_error(title="Operator receipt hook failed")
 

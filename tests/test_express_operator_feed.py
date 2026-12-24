@@ -201,13 +201,17 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
     frappe.enqueue = lambda method, **kw: state["enqueued"].append((method, kw))
     frappe.set_user = lambda user: setattr(frappe.session, "user", user)
     frappe.db = types.SimpleNamespace(get_value=get_value, exists=exists, set_value=set_value,
-                                      commit=lambda: state.setdefault("commits", []).append(1))
+                                      commit=lambda: state.setdefault("commits", []).append(1),
+                                      after_commit=types.SimpleNamespace(add=lambda job: job()))  # 替身里「提交后」当场就到
     frappe.parse_json = lambda text: json.loads(text) if isinstance(text, str) else text
     frappe.as_json = lambda value: json.dumps(value, default=str)
     utils = types.ModuleType("frappe.utils")
     utils.now_datetime = lambda: state["now"]
     utils.get_system_timezone = lambda: TZ
     frappe.utils = utils
+    background = types.ModuleType("frappe.utils.background_jobs")
+    background.get_job = lambda job_id: None
+    utils.background_jobs = background
 
     products = types.ModuleType("pearnly_core.express_operator.products")
     products.allowed = lambda user, company: company in state["allowed"]
@@ -243,7 +247,7 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
     sessions.delete = lambda sid: state["sessions"].__setitem__(
         slice(None), [row for row in state["sessions"] if row["session_id"] != sid])
 
-    names = ("frappe", "frappe.utils", "pearnly_core", "pearnly_core.express_operator", "pearnly_core.assistant",
+    names = ("frappe", "frappe.utils", "frappe.utils.background_jobs", "pearnly_core", "pearnly_core.express_operator", "pearnly_core.assistant",
              "pearnly_core.assistant.contracts", "pearnly_core.assistant.guided", "pearnly_core.assistant.sessions",
              "pearnly_core.express_operator.contracts",
              "pearnly_core.express_operator.products", "pearnly_core.express_operator.shapes",
@@ -261,7 +265,7 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
     test.addCleanup(restore)
     package = types.ModuleType("pearnly_core.express_operator")
     assistant = types.ModuleType("pearnly_core.assistant")
-    sys.modules.update({"frappe": frappe, "frappe.utils": utils, "pearnly_core": types.ModuleType("pearnly_core"),
+    sys.modules.update({"frappe": frappe, "frappe.utils": utils, "frappe.utils.background_jobs": background, "pearnly_core": types.ModuleType("pearnly_core"),
                         "pearnly_core.express_operator": package, "pearnly_core.assistant": assistant,
                         "pearnly_core.assistant.sessions": sessions, "pearnly_core.express_operator.products": products})
     assistant.sessions = sessions
@@ -1104,8 +1108,8 @@ class LifecycleTests(unittest.TestCase):
         self.tasks.settle(done)
         self.feed.receipt("H-1")
         self.feed.receipt(["H-9", "nope"])
-        self.assertEqual([(m, kw["task"], kw["enqueue_after_commit"], kw["deduplicate"]) for m, kw in self.state["enqueued"]],
-                         [(self.feed.RECEIPT_JOB, name, True, True)])  # 经共用 enqueue_once 去重排
+        self.assertEqual([(m, kw["task"], kw["job_id"], kw["deduplicate"]) for m, kw in self.state["enqueued"]],
+                         [(self.feed.RECEIPT_JOB, name, f"pearnly-operator-feed:{name}", True)])  # 经共用 enqueue_latest 提交后去重排
         # 后台以任务主人身份收尾（同页面的 task_settle）
         self.state["frappe"].session.user = "Administrator"
         self.state["statuses"] = {"H-1": {"state": "saved"}}

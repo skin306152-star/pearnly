@@ -1,7 +1,8 @@
 """按任务名去重排后台任务（12-03 #9，`pearnly_core.transaction.queue.enqueue_once`）。
 
 - 撞上同名旧任务刚过期（RQ 抛 ``InvalidJobOperation``）→ 不带去重补排一次、参数原样；别的异常原样抛给调用方；补排也失败照样抛。
-- 会撞上的 5 处（代录回执刷新、AI 用量、ERP 点读 MR.ERP 菜单 / 目录、Cowork 点读 MR.ERP 菜单）与 `express.live.touch` 都经它。
+- 会撞上的（ERP 点读 MR.ERP 菜单 / 目录、Cowork 点读 MR.ERP 菜单）与 `express.live.touch` 都经它；代录回执刷新、AI 用量改经
+  ``enqueue_latest``（它里面还是走这个函数，见 `test_enqueue_latest.py`）。
 - 防复发：`scripts/check-enqueue-dedupe.py` 数直接写的 ``deduplicate=True``，超出基线失败。
 
 替身 frappe / rq，不连 Redis。
@@ -75,8 +76,6 @@ class EnqueueOnce(unittest.TestCase):
 
 class CallersUseIt(unittest.TestCase):
     SITES = {
-        "apps/pearnly_core/pearnly_core/express_operator/feed.py": 'job_id=f"pearnly-operator-feed:{name}"',
-        "apps/pearnly_core/pearnly_core/assistant/usage.py": 'job_id=f"assistant-usage-{remote}"',
         "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/choices.py": 'job_id=f"erp-mrerp-menus::',
         "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/catalog.py": 'job_id=f"erp-mrerp-catalog::{name}"',
         "apps/pearnly_cowork/pearnly_cowork/connections/mrerp_menu_reader.py": 'job_id=f"cowork-mrerp-menus::',

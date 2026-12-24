@@ -22,9 +22,9 @@ def request(conversation: str, remote: str, user: str) -> None:
     try:
         from pearnly_core.transaction import queue
 
-        # 去重撞上刚过期的旧任务补排（12-03 #9：对话最后一轮撞上就少记这一轮的用量）
-        queue.enqueue_once(JOB, queue=QUEUE, timeout=JOB_TIMEOUT, job_id=f"assistant-usage-{remote}",
-                           enqueue_after_commit=False, conversation=conversation, remote=remote, user=user)
+        # 上一趟正在跑也再排一趟：它读的累计用量可能是这一轮之前的，对话最后一轮撞上就少记（D-93 同类）
+        queue.enqueue_latest(JOB, queue=QUEUE, timeout=JOB_TIMEOUT, job_id=f"assistant-usage-{remote}",
+                             enqueue_after_commit=False, conversation=conversation, remote=remote, user=user)
     except Exception as err:  # noqa: BLE001
         _note(f"assistant usage request failed: {type(err).__name__}")
 

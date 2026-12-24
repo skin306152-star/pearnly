@@ -68,7 +68,7 @@ jobs:
       - name: Ledger changes sync at once (shared change shape, heartbeat ledger_changes and watch_books, ERP reads the changed company now, check-at-use)
         run: python3 tests/test_ledger_instant_sync.py
       - name: Background jobs deduplicated by name go through the shared enqueue_once (an old job that just expired is queued again, no new direct deduplicate)
-        run: python3 scripts/check-enqueue-dedupe.py && python3 tests/test_enqueue_once.py
+        run: python3 scripts/check-enqueue-dedupe.py && python3 tests/test_enqueue_once.py && python3 tests/test_enqueue_latest.py
       - name: Default terminal and default company carry a unique default_key (a racing second insert reads the first), DMS read account replaced under the connection row lock
         run: python3 tests/test_default_keys.py
       - name: ERP collections written to Express as receipts (only money-receiving kinds offered, reservations, release by the shown version, withdraw, rights, receipts, snapshot, read-only page)
