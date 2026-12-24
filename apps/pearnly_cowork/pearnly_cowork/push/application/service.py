@@ -805,7 +805,7 @@ def _mrerp_party(doc, loaded, account_set, payload) -> tuple:
     fields = choice_rules.ticket_fields(flat.get("fields"), doc.name)
     told = known_parties.frozen(fields, direction, choice_store.remembered(loaded.doc.name, account_set).get("party") or {})
     rows = ((connections.mrerp_observed(loaded, account_set) or {}).get(master_rules.PARTIES) or {}).get(known_parties.SIDES[direction]) or []
-    question = choice_rules.party_in_book(told["fields"], direction, rows, told["answers"])[1] if rows else None
+    question = known_parties.question(told["fields"], direction, rows, told["answers"])
     return told, question_context.with_context([question], fields, direction, original_url(doc)) if question else []
 
 

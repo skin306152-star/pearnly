@@ -254,6 +254,24 @@ class Party(Case):
             self.assertIn("DUP_SUSPECTED", reason)
             self.assertIsNone(picked)
 
+    def test_the_question_before_the_import_is_the_one_the_import_stops_on_and_its_answer_is_taken(self):
+        """产品回来出题（按停下时存回的候选）与导入那一步同一个判法：每种停下的情形都出得了题，答了导入就挂那个档，不再停、不建。"""
+        taken = {**OLD, "code": TAX, "name": "คนละเจ้า", "tax_id": OTHER}
+        cases = [([OLD, {**OLD, "code": TAX}], {}), ([OLD], {"branch": "00007"}), ([{**OLD, "tax_id": OTHER}], {}), ([taken], {}),
+                 ([{**OLD, "tax_id": ""}, {**OLD, "tax_id": "", "code": "V002"}], {"tax": ""})]
+        for rows, face in cases:
+            for direction in ("purchase", "sales"):
+                history = ticket(direction, **face, **({"client_id": "CL-1"} if direction == "sales" else {}))
+                reason, _picked, asked, _code = self.settle(rows, history)
+                question = K.question(history["fields"], direction, asked, {})
+                self.assertTrue(reason and question, (rows, face, direction))
+                self.assertEqual({o["code"] for o in question["options"]} - {rules.NEW}, {row["code"] for row in asked})
+                answers = {question.get("record_subject") or question["subject"]: asked[0]["code"]}
+                self.assertIsNone(K.question(history["fields"], direction, asked, answers))
+                history = ticket(direction, **face, **({"client_id": "CL-1"} if direction == "sales" else {}))
+                self.assertEqual(self.settle(rows, history, answers)[:2], ("", asked[0]["code"]), (rows, face, direction))
+        self.assertIsNone(K.question(ticket()["fields"], "purchase", [], {}))  # 没有存回的候选：不出题（导入那一步现读）
+
     def test_a_code_from_another_ledger_on_the_document_is_not_used(self):
         for history in self.both():
             history["fields"]["party_code"] = "EXP-7"

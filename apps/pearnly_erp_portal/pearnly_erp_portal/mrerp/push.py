@@ -183,8 +183,10 @@ def party_of(row, body) -> dict:
     family = rules.party_subject(direction, fields.get(f"{side}_tax"), fields.get(f"{side}_branch"), fields.get(f"{side}_name"))
     remembered = {subject: value for subject, value in express_choices.chosen_many(row.name, "party", [own, family]).items() if value}
     rows = _synced_parties(row.name, direction)
-    code, question = rules.party_in_book(fields, direction, rows, remembered) if rows else ("", None)
-    known = code if code != rules.NEW and any(entry["code"] == code for entry in rows) else ""
+    question = known_parties.question(fields, direction, rows, remembered)
+    code = rules.party_in_book(fields, direction, rows, remembered)[0] if rows and not question else ""
+    # 这张票自己答过（同税号几个档）：同步来的主档可能还没跟上那几个档，不按它推的码直接挂，交导入那一步照现读的与这个答案再判
+    known = code if code != rules.NEW and any(entry["code"] == code for entry in rows) and not remembered.get(own) else ""
     return {"frozen": known_parties.frozen(fields, direction, remembered, known),
             "needed": question_context.with_context([question], fields, direction) if question else []}
 
@@ -444,7 +446,6 @@ def _observe(connection, account_set, menus, masters):
 
 def party_asked(row, book, body) -> list:
     """导入那一步因对方档停下后要人选的：同步来的主档判得出就用它的题；它还没跟上（刚在 MR.ERP 多出来的档），按停下时存回的候选出。"""
-    from pearnly_core.express_rules.push import choices as rules
     from pearnly_core.mrerp import masters as master_rules
     from pearnly_core.mrerp.push import known_parties
 
@@ -453,7 +454,7 @@ def party_asked(row, book, body) -> list:
         return found["needed"]
     rows = ((choices.observed(row, book) or {}).get(master_rules.PARTIES) or {}).get(known_parties.SIDES[body["direction"]]) or []
     fields = express_contracts.pages(body)[0]["fields"]
-    question = rules.party_in_book(fields, body["direction"], rows, found["frozen"]["answers"])[1] if rows else None
+    question = known_parties.question(fields, body["direction"], rows, found["frozen"]["answers"])
     return question_context.with_context([question], fields, body["direction"]) if question else []
 
 

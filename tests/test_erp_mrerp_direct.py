@@ -824,6 +824,98 @@ class ConclusionConflict(unittest.TestCase):
         self.assertEqual(len(DB.locked), locked)
 
 
+class ExistingParty(unittest.TestCase):
+    """导入 MR.ERP 前先认那边已有的对方档（D-104）：ERP 按同步来的主档先判先问，认出的码交给导入；同步跟不上时导入那一步现读、
+    停下，回来按存回的候选出同一道题，答了再排、挂那个档。判法本身在 `test_mrerp_known_parties`。"""
+
+    TAX = "0105561012345"
+
+    def setUp(self):
+        reset()
+        self.memory = {}
+        from pearnly_erp_portal.express import choices as express_choices
+
+        def remember(company, kind, subject, value, label=""):
+            self.memory[(company, kind, subject)] = value
+
+        def chosen_many(company, kind, subjects):
+            return {subject: self.memory.get((company, kind, subject), "") for subject in subjects if subject}
+
+        for target, value in (("remember", remember), ("chosen_many", chosen_many)):
+            patcher = patch.object(express_choices, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def synced(self, doctype, *rows):
+        for code, tax, branch in rows:
+            DB.table(doctype)[code] = {"name": code, "express_company": "CO-1", "ledger": "mrerp", "is_active": 1, "express_code": code,
+                                       "name_text": "บริษัท ผู้ขาย จำกัด", "tax_id": tax, "branch_no": branch}
+
+    def push_once(self, doctype, name, outcome=None):
+        with _Module(outcome or {"status": "success", "docnum": "PG691225-000001", "menus": {}, "masters": {}}):
+            push.run(doctype, name, document)
+        return DB.table(doctype)[name]
+
+    def test_one_synced_record_of_the_tax_is_handed_to_the_import_whatever_its_code(self):
+        for doctype, master, name in ((PURCHASE, "ERP Supplier", "PUR-1"), (SALES, "ERP Customer", "SAL-1")):
+            self.synced(master, ("OLD-7", self.TAX, "00000"))
+            doc(doctype, name, ledger_state="queued", ledger_target="mrerp", doc_kind="goods" if doctype == PURCHASE else "credit")
+            saved = self.push_once(doctype, name)
+            self.assertEqual(saved["ledger_state"], "written", saved.get("ledger_reason"))
+            told = CALLS[-1]["payload"]["mappings"]["_mrerp_party"]
+            self.assertEqual(told["code"], "OLD-7")
+            self.assertEqual(told["fields"][("seller" if doctype == PURCHASE else "buyer") + "_tax"], self.TAX)
+
+    def test_two_synced_records_of_the_tax_ask_on_the_document_and_the_answer_goes_with_this_document_only(self):
+        self.synced("ERP Supplier", ("OLD-7", self.TAX, "00000"), ("OLD-8", self.TAX, "00000"))
+        doc(ledger_state="queued", ledger_target="mrerp")
+        saved = self.push_once(PURCHASE, "PUR-1")
+        self.assertEqual((saved["ledger_state"], saved["ledger_reason"], CALLS), ("held", contracts.CHOICE, []))
+        needed = json.loads(saved["ledger_needed"])
+        self.assertEqual([(item["kind"], sorted(o["code"] for o in item["options"])) for item in needed], [("party", ["OLD-7", "OLD-8"])])
+        item = needed[0]
+        self.assertFalse(push.answer(PURCHASE, "PUR-1", [{"kind": "party", "subject": item["subject"], "value": "OTHER"}]))
+        self.assertTrue(push.answer(PURCHASE, "PUR-1", [{"kind": "party", "subject": item["subject"], "value": "OLD-8"}]))
+        self.assertEqual(self.memory, {("CO-1", "party", item["record_subject"]): "OLD-8"})  # 只记在这张单上
+        self.assertEqual(DB.table(PURCHASE)["PUR-1"]["ledger_state"], "queued")
+        saved = self.push_once(PURCHASE, "PUR-1")
+        self.assertEqual(saved["ledger_state"], "written")
+        told = CALLS[-1]["payload"]["mappings"]["_mrerp_party"]
+        self.assertEqual((told.get("code"), told["answers"]), (None, {item["record_subject"]: "OLD-8"}))  # 交导入那一步照现读的再判
+        doc(name="PUR-2", ledger_state="queued", ledger_target="mrerp")
+        self.assertEqual(self.push_once(PURCHASE, "PUR-2")["ledger_state"], "held")  # 下一张照样问
+
+    def test_a_stop_at_the_import_is_asked_on_the_document_from_the_candidates_it_kept(self):
+        """同步来的主档里没有这一家（刚在 MR.ERP 建的、还没同步）：导入那一步现读、停下，候选存回连接；单子停在「要人选」且有题可答。"""
+        taken = {"code": self.TAX, "name": "คนละเจ้า", "tax_id": "0105548082417", "branch": "00000"}
+        two = [{"code": "V1", "name": "ผู้ขาย", "tax_id": self.TAX, "branch": "00000"}, {"code": "V2", "name": "ผู้ขาย", "tax_id": self.TAX, "branch": "00000"}]
+        for number, (rows, code) in enumerate(((two, "SUPPLIER_BRANCH_AMBIGUOUS"), ([taken], "SUPPLIER_DUP_SUSPECTED"))):
+            reset()  # 存回的候选按账套并：两种情形各用一本干净的
+            name = f"PUR-{number + 1}"
+            doc(name=name, ledger_state="queued", ledger_target="mrerp")
+            saved = self.push_once(PURCHASE, name, {"status": "failed", "reason": f"[{code}] the party needs a choice among the records already in MR.ERP",
+                                                     "menus": {}, "masters": {"parties": {"suppliers": rows}}})
+            self.assertEqual((saved["ledger_state"], saved["ledger_reason"]), ("held", contracts.CHOICE))
+            needed = [item for item in json.loads(saved["ledger_needed"]) if item["kind"] == "party"]
+            self.assertEqual(len(needed), 1, saved["ledger_needed"])
+            self.assertEqual({o["code"] for o in needed[0]["options"]} - {"__new__"}, {row["code"] for row in rows})
+            item = needed[0]
+            self.assertTrue(push.answer(PURCHASE, name, [{"kind": "party", "subject": item["subject"], "value": rows[0]["code"]}]))
+            saved = self.push_once(PURCHASE, name)
+            told = CALLS[-1]["payload"]["mappings"]["_mrerp_party"]
+            self.assertIn(rows[0]["code"], told["answers"].values())
+
+    def test_a_walk_in_or_a_party_without_identity_is_not_judged(self):
+        body = {"direction": "sales", "party": {"walk_in": True, "name": "x", "tax_id": ""}}
+        self.assertEqual(push.party_of(choices_row(), body), {"frozen": {}, "needed": []})
+        body = {"direction": "purchase", "party": {"name": " - ", "tax_id": ""}}
+        self.assertEqual(push.party_of(choices_row(), body), {"frozen": {}, "needed": []})
+
+
+def choices_row():
+    return Row(DB.table("ERP Company")["CO-1"])
+
+
 class _Redis:
     def __init__(self):
         self.data = {}

@@ -1428,6 +1428,34 @@ class MrErp(Precheck):
         self.observed = {key: value for key, value in self.observed.items() if key != "items"}   # 旧的读回没有物料清单：判不了，不问
         self.assertEqual(units(), [])
 
+    def test_several_mrerp_records_of_the_supplier_are_asked_on_the_card_for_this_document_only(self):
+        """D-104：同步来的 MR.ERP 供应商里同税号有两个档，开始前的卡片就问（同 Express 那一题，不预选），答案只记在这张单上；
+        只有一个档的不问、码随载荷交给导入。"""
+        self.switch(True)
+        tax = self.body["party"]["tax_id"]
+        suppliers = fake.STATE.db.table("ERP Supplier")
+        for code in ("M-1", "M-2"):
+            suppliers[code] = {"name": code, "express_company": "CO-1", "ledger": "mrerp", "is_active": 1, "express_code": code,
+                               "supplier_name": "BANGCHAK", "tax_id": tax, "branch_no": "00000"}
+        parties = lambda: [item for item in self.precheck.check("CO-1", ["P:PI-1"])["documents"][0]["items"] if item["kind"] == "party"]  # noqa: E731
+        asked, = parties()
+        self.assertEqual(([o["code"] for o in asked["options"]], asked["value"]), (["M-1", "M-2"], ""))
+        with self.assertRaises(Exception):
+            self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "party", "subject": asked["subject"], "value": "M-9"}]})
+        self.assertEqual(self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "party", "subject": asked["subject"], "value": "M-2"}]}), {"saved": 1})
+        self.assertEqual(self.remembered, [("CO-1", "party", asked["record_subject"], "M-2")])
+        with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects: {asked["record_subject"]: "M-2"}):
+            self.assertEqual(parties(), [])
+        # 网页表单提交时人在供应商栏选的档：MR.ERP 公司同样记成这张单的答案（原来只认接 Express 的公司）
+        self.remembered.clear()
+        self.body["party"] = {**self.body["party"], "code": "M-2", "picked": True}
+        self.assertTrue(self.push.remember_picked_party(self.push.PURCHASE, "PI-1"))
+        self.assertEqual(self.remembered, [("CO-1", "party", asked["record_subject"], "M-2")])
+        del suppliers["M-2"]
+        self.assertEqual(parties(), [])
+        row = self.precheck.mrerp_choices.company_row("CO-1")
+        self.assertEqual(self.precheck.mrerp_push.party_of(row, self.body)["frozen"]["code"], "M-1")
+
     def test_the_card_names_the_account_set_the_document_goes_into(self):
         """MR.ERP 单的判定带上按日期选出的那本（同 Express 单的 target）：写入计划不再说「没有指定账套」（11-16 testerp T11）。"""
         self.switch(True)
