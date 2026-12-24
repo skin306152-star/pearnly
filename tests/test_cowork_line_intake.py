@@ -1417,11 +1417,11 @@ class LineAnnounceTest(unittest.TestCase):
         # 11-11：与网页、CC 对话、CC 桌面版文件夹同一个上限（原来按下载函数默认的 20MB）
         from pearnly_core.originals.rules import UPLOAD_MAX_BYTES
 
-        self.assertEqual(UPLOAD_MAX_BYTES, 40 * 1024 * 1024)
+        self.assertEqual(UPLOAD_MAX_BYTES, 44 * 1024 * 1024)
         self.assertEqual(self._admit_line_file(UPLOAD_MAX_BYTES), (UPLOAD_MAX_BYTES, []))
 
     def test_a_line_file_over_the_limit_is_not_stored_and_says_how_large(self):
-        # 原来 20MB 起只回「没能保存这份文件」；现在超 40MB 回四语词条 upload.tooLarge（「文件超过 40 MB」）
+        # 原来 20MB 起只回「没能保存这份文件」；现在超 44MB 回四语词条 upload.tooLarge（「文件超过 44 MB」）
         from pearnly_core.originals.rules import UPLOAD_MAX_BYTES
 
         for declared in (True, False):

@@ -24,10 +24,11 @@ MAX_FILE_BYTES = 100 * 1024 * 1024
 # tests/test_upload_limits.py 核对两边对得上。
 MAX_PDF_PAGES = 128
 # 人从页面 / CC 对话交来的一份文件最多这么大（CC 附件、代录资料区、ERP 对话收单同一个；50 页扫描 PDF 约 28MB，11-10 压测，
-# 主会话 11-10 定 40MB 给密扫描留余量）。再往上的硬限是甲骨文原件服务 60MB 的 JSON 请求体（base64 后约 4/3），文件约 44MB。
+# 70 页密扫约 39MB）。12-22 由 40MB 放到硬限：甲骨文原件服务只收 60MB 的 JSON 请求体（`claude_ocr.server.MAX_BODY`），base64 后约 4/3，
+# 文件最多约 44MB。CC 桌面版从文件夹取一份同一个数（两端约定 `request_contracts.MAX_BYTES`；没更新的电脑仍是 40MB）。
 # 请求体还多一层 multipart 外壳：Frappe（bench 配置 `max_file_size`，`upload_limits`）与租户站 nginx 按
 # UPLOAD_REQUEST_MAX_BYTES 收。零依赖的 CC 契约、前端、宿主机开户脚本各写一份同样的数，tests/test_upload_limits.py 核对。
-UPLOAD_MAX_BYTES = 40 * 1024 * 1024
+UPLOAD_MAX_BYTES = 44 * 1024 * 1024
 UPLOAD_REQUEST_MAX_BYTES = UPLOAD_MAX_BYTES + 1024 * 1024
 
 

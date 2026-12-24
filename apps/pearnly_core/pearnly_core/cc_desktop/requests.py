@@ -297,7 +297,7 @@ def lease_next(context, body):
         params = contracts.localize(json.loads(doc.params or "{}"), spelling.path, spelling.root)
         return {"request": {"id": doc.name, "kind": doc.kind, "params": params, "handle": handle,
                             "lease_seconds": seconds, "chunk_bytes": contracts.CHUNK_BYTES,
-                            "max_bytes": contracts.MAX_BYTES[doc.kind]}}
+                            "max_bytes": contracts.max_bytes(doc.kind, wanted["version"])}}
     return {"request": None}
 
 
@@ -349,7 +349,7 @@ def _lease_aimed(context, wanted, kinds, moment):
         handle, seconds = _lease(doc, context, wanted, moment)
         return {"request": {"id": doc.name, "kind": doc.kind, "params": json.loads(doc.params or "{}"), "handle": handle,
                             "lease_seconds": seconds, "chunk_bytes": contracts.CHUNK_BYTES,
-                            "max_bytes": contracts.MAX_BYTES[doc.kind]}}
+                            "max_bytes": contracts.max_bytes(doc.kind, wanted["version"])}}
     return None
 
 

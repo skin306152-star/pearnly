@@ -9,7 +9,7 @@
 - 接口自己：一份文件最多 `originals.rules.UPLOAD_MAX_BYTES`。
 请求体比文件多一层 multipart 外壳（分隔行、字段名、文件名），所以 Frappe 与 nginx 按 `UPLOAD_REQUEST_MAX_BYTES` 收。
 放不进共用层的几处（零依赖的 CC 契约、前端、宿主机脚本）各写一份数字，这里逐个核对等于共用层那一个。
-超限时页面照实说「文件超过 40 MB」（四语词条 `upload.tooLarge`），浏览器先比一次大小、不白传 30 秒。
+超限时页面照实说「文件超过 44 MB」（四语词条 `upload.tooLarge`），浏览器先比一次大小、不白传 30 秒。
 """
 import importlib.util
 import json
@@ -52,7 +52,7 @@ def _multipart_overhead(fields: dict, filename: str) -> int:
 
 class SharedLimitTests(unittest.TestCase):
     def test_one_limit_for_a_file_people_hand_in(self):
-        self.assertEqual(rules.UPLOAD_MAX_BYTES, 40 * MIB)
+        self.assertEqual(rules.UPLOAD_MAX_BYTES, 44 * MIB)
         contracts = _load("upload_limits_contracts", CORE / "assistant/contracts.py")
         self.assertEqual(contracts.UPLOAD_MAX_BYTES, rules.UPLOAD_MAX_BYTES)
         # 代录资料区与 ERP 对话收单直接用共用层那一个（ERP 原来 20MB：对话里收下的 20–30MB 文件交识别时被拒）
@@ -80,7 +80,7 @@ class SharedLimitTests(unittest.TestCase):
             self.assertNotRegex(text, r"20 \* 1024 \* 1024", name)
         originals = (ERP / "recognition/originals.py").read_text(encoding="utf-8")
         self.assertRegex(originals, r"(?m)^MAX_BYTES = UPLOAD_MAX_BYTES\b")
-        # Cowork：413 是站点请求体上限挡下的，照实说共用层的数（原来写 100 MiB，实际 40MB 就挡）
+        # Cowork：413 是站点请求体上限挡下的，照实说共用层的数（原来写 100 MiB，实际 44MB 就挡）
         for name in ("post-file.js", "intake-upload.js"):
             text = (ROOT / "apps/pearnly_cowork/pearnly_cowork/public/desk" / name).read_text(encoding="utf-8")
             line = next(row for row in text.splitlines() if "=== 413" in row)
@@ -346,7 +346,7 @@ class MessageTests(unittest.TestCase):
         sys.modules["frappe"] = frappe
         try:
             limits = _load("upload_limits_message", CORE / "originals/upload_limits.py")
-            self.assertEqual(limits.too_large(), "File is larger than 40 MB")
+            self.assertEqual(limits.too_large(), "File is larger than 44 MB")
         finally:
             if saved is None:
                 sys.modules.pop("frappe", None)
@@ -402,7 +402,7 @@ import { createAttachmentAdapter } from "@/lib/managed-agents/attachments";
 import { uploadMethod } from "@/lib/frappe";
 
 const g = globalThis as any;
-const UPLOAD_MAX_BYTES = 40 * 1024 * 1024;
+const UPLOAD_MAX_BYTES = 44 * 1024 * 1024;
 g.pearnly_upload_max_bytes = UPLOAD_MAX_BYTES;  // 服务端写进页面的那个数
 g.URL.createObjectURL = () => "blob:local";
 const calls: string[] = [];
@@ -437,14 +437,14 @@ class PageTests(unittest.TestCase):
 g.fetch = async (url: string) => { calls.push(String(url)); throw new Error("must not upload"); };
 const steps = await run(big(UPLOAD_MAX_BYTES + 1));
 assert.deepEqual(steps, []);
-assert.deepEqual(refused, ["File is larger than 40 MB"]);
+assert.deepEqual(refused, ["File is larger than 44 MB"]);
 assert.deepEqual([calls, sessions], [[], []]);
 g.done();
 """)
         self.run_page(r"""
 g.fetch = async () => { throw new Error("must not upload"); };
 assert.deepEqual(await run(big(UPLOAD_MAX_BYTES + 1)), []);
-assert.deepEqual(refused, ["文件超过 40 MB"]);
+assert.deepEqual(refused, ["文件超过 44 MB"]);
 g.done();
 """, lang="zh")
 
@@ -494,9 +494,9 @@ g.done();
 g.fetch = async () => ({ ok: false, status: 413, json: async () => { throw new SyntaxError("html"); } });
 const steps = await run(big(1024));
 assert.equal(steps.at(-1).type, "incomplete");
-assert.equal(steps.at(-1).message, "File is larger than 40 MB");
+assert.equal(steps.at(-1).message, "File is larger than 44 MB");
 await assert.rejects(uploadMethod("pearnly_core.express_operator.api.intake", { company: "c" }, big(1024)),
-                     (err: any) => err.message === "File is larger than 40 MB");
+                     (err: any) => err.message === "File is larger than 44 MB");
 g.done();
 """)
 

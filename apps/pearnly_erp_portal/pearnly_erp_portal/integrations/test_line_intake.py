@@ -825,13 +825,13 @@ class Documents(Base):
         return outcome, (stored[0] if stored else None), reason, logged
 
     def test_a_line_file_of_exactly_the_shared_upload_limit_is_stored(self):
-        # 11-11：与网页、CC 对话、CC 桌面版文件夹同一个 40MB 上限（原来按下载函数默认的 20MB）
-        self.assertEqual(intake.MAX_BYTES, 40 * 1024 * 1024)
+        # 11-11：与网页、CC 对话、CC 桌面版文件夹同一个上限（原来按下载函数默认的 20MB）
+        self.assertEqual(intake.MAX_BYTES, 44 * 1024 * 1024)
         outcome, stored, reason, _logged = self._run_line_file(intake.MAX_BYTES)
         self.assertEqual((stored, reason), (intake.MAX_BYTES, None), outcome)
 
     def test_a_line_file_over_the_limit_fails_and_says_how_large(self):
-        # 原来 20MB 起只回「没能保存这份文件」；现在超 40MB 回四语词条 upload.tooLarge，记 too_large，不记错误日志
+        # 原来 20MB 起只回「没能保存这份文件」；现在超 44MB 回四语词条 upload.tooLarge，记 too_large，不记错误日志
         for declared in (True, False):
             with self.subTest(declared=declared):
                 self.replies.clear()
