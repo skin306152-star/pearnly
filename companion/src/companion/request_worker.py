@@ -25,12 +25,12 @@ from typing import Callable, Iterable, Optional
 import httpx
 
 from . import (account_history, device_link, express_doc_check, express_masters, express_read, express_receivables, folder_fetch,
-               log_bundle, request_wake)
+               log_bundle, request_progress, request_wake)
 from .config import member_active
 from .logger import get_logger
 from .queue_client import _device_name
 from .request_client import Refused, RequestClient
-from .request_contract import CHUNK_BYTES, MAX_BYTES, POLL_SECONDS, RequestFailed, Result
+from .request_contract import CHUNK_BYTES, LEASE_SECONDS, MAX_BYTES, POLL_SECONDS, RequestFailed, Result
 from .version import VERSION
 
 log = get_logger(__name__)
@@ -52,6 +52,7 @@ HANDLERS: dict = {
 # 交一块失败（网络断了一下）最多重试几次；续传（服务端说已收到多少）也算在内。
 RETRIES = 3
 OFFSET_CODE = "companion.on_demand_offset"
+STALE_CODE = "companion.on_demand_stale"   # 不是这台领的、超时被收回
 # 服务端不认这两个接口（还没部署新版）、总闸关着或配对失效（401 / 403 / 404）：这条连接隔这么久再问，不每 15 秒刷日志。
 REFUSED_BACKOFF = 600
 # 网络断、服务端 5xx（部署重启、实验栈关了域名还指着它回 502）：这条连接按次数退避（15 秒起每次翻倍、最多 5 分钟），
@@ -242,8 +243,14 @@ class RequestWorker:
             self._fail(client, ident, "unsupported_kind")
             return
         params = request.get("params") if isinstance(request.get("params"), dict) else {}
+        lease = request.get("lease_seconds")
+        lease = lease if type(lease) is int and lease > 0 else LEASE_SECONDS.get(kind, 180)
         try:
-            result = handler(cfg, params)
+            with request_progress.renewing(lambda: self._renew(client, ident), lease / 3):
+                result = handler(cfg, params)
+        except request_progress.LeaseLost:
+            log.info("按需请求已被服务端收回，不再读: %s", kind)
+            return
         except RequestFailed as error:
             self._fail(client, ident, error.code)
             return
@@ -260,6 +267,12 @@ class RequestWorker:
             self._fail(client, ident, "too_large")
             return
         self._upload(client, ident, request, result)
+
+    @staticmethod
+    def _renew(client, ident: dict) -> bool:
+        """交一个空块续租；回这件还是不是这台的。"""
+        reply = client.complete({**ident, "ok": True, "offset": 0, "content": "", "final": False})
+        return reply.get("code") != STALE_CODE
 
     def _fail(self, client, ident: dict, code: str) -> None:
         try:

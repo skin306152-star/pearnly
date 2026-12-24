@@ -18,6 +18,7 @@ from pathlib import Path
 
 import dbf
 
+from . import request_progress
 from .table_specs import TABLE_SPECS as _TABLE_SPECS
 
 CODEPAGE = "cp874"
@@ -712,6 +713,7 @@ def block_rows(table):
             if not chunk:
                 break
             size += len(chunk)
+            request_progress.tick()   # 按需请求读大表：有进展就续租
             for k in range(0, len(chunk) - rlen + 1, rlen):
                 yield _BlockRecord(array("B", chunk[k:k + rlen]), meta, index)
                 index += 1
