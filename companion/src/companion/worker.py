@@ -16,7 +16,7 @@ from typing import Callable, Optional
 
 from .config import CompanionConfig
 from .logger import activity, get_logger
-from . import account_rules, away, cdx_reindex, device_link, glbal_mark, new_masters, projection_refresh, shared_write, task_journal, writer_id
+from . import account_rules, away, cdx_reindex, device_link, glbal_mark, new_masters, projection_refresh, ref_numbers, shared_write, task_journal, writer_id
 from .write_retry import held_tables, held_text, quick_retry as _quick_retry
 from .queue_client import QueueClient, QueueClientConfig
 
@@ -455,6 +455,7 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         meta[new_masters.META_KEY] = created_masters.payload()
     if res.ok:
         _forget_waits(str(task.id))
+        _note_ref(payload, meta, cfg.ui_lang)
         log.info(f"✓ dbf task {task.id} → {res.docnum}")
         task_journal.remember(
             task_journal.key_of(task), {"docnum": res.docnum, "line_modes": res.line_modes, "meta": meta}
@@ -487,6 +488,16 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     )
     _note_failed(payload, res.error_code, cfg.ui_lang)
     return outcome  # waiting_lock 等 → 调用方据此设托盘状态(占用≠失败)
+
+
+def _note_ref(payload: dict, meta: dict, lang: str, *, operator: bool = False) -> None:
+    """票号超出 Express 参考号栏、缩过才写进去的（``ref_numbers.fit_ref_no``）：回执 ``meta.notes`` 带上写成了什么，活动日志也说一句。"""
+    cut = ref_numbers.written_note(payload or {}, operator=operator)
+    if not cut:
+        return
+    meta["notes"] = {**(meta.get("notes") or {}), ref_numbers.NOTE_REF_WRITTEN: cut}
+    for printed, written in cut.items():
+        activity("log_ref_written", lang=lang, printed=printed, written=written)
 
 
 def _tell_address_cut(meta: dict, lang: str) -> None:
@@ -613,6 +624,8 @@ def _handle_operator_task(cfg, qc, task, st):
     if ready.notes:
         meta["notes"] = dict(ready.notes)
         _tell_address_cut(meta, cfg.ui_lang)
+    if result.get("status") == "saved":
+        _note_ref(payload, meta, cfg.ui_lang, operator=True)
     return _ack_operator(cfg, qc, task, result, meta)
 
 

@@ -452,7 +452,7 @@ def prepare(body, company_row, ensure_masters) -> dict:
         "payload_version": _version(FACTOR_PAYLOAD_VERSION if any(line.get("factor") for line in body["lines"])
                                     else PAYLOAD_VERSION, body["lines"]),
         "direction": "stock", "doctype": body["doctype"],
-        "docdate_be": be_date(body["date"]), "ref_no": str(body["number"])[:15], "remark": body["remark"][:50],
+        "docdate_be": be_date(body["date"]), "ref_no": str(body["number"]), "remark": body["remark"][:50],
         "loccod": body["loccod"], "items": _items(body["lines"]),
         "account_root": book.get("root") or "", "account_dir": path, "account_company": book.get("company") or "",
         "account_set_row": 0, "account_set": wire_account_set(path, path),
@@ -523,7 +523,7 @@ def _transfer_payload(body, book, data, items) -> dict:
     path = book["path"]
     payload = {
         "payload_version": _version(TRANSFER_PAYLOAD_VERSION, body["lines"]), "direction": "stock", "doctype": TRANSFER,
-        "docdate_be": be_date(body["date"]), "ref_no": str(body["number"])[:15], "remark": body["remark"][:50],
+        "docdate_be": be_date(body["date"]), "ref_no": str(body["number"]), "remark": body["remark"][:50],
         "loccod": body["loccod"], "to_loccod": body.get("to_loccod") or "", "items": _items(body["lines"]),
         "account_root": book.get("root") or "", "account_dir": path, "account_company": book.get("company") or "",
         "account_set_row": 0, "account_set": wire_account_set(path, path), "respect_period_lock": True,
