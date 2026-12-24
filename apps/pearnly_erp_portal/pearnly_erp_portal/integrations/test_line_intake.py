@@ -2176,6 +2176,30 @@ class AskBeforeSave(LineItemsBase):
         self.assertEqual((self.cancelled, self.saved), (["LI-1"], []))
         self.assertNotIn(line_questions.SAVE_AFTER, self.sessions["U1"]["payload"])
 
+    def test_a_ticket_that_waits_for_the_ledger_once_answered_is_saved_not_parked(self):
+        # 审查（12-25）：答完时判定是「在等电脑读主档」，出卡前那套会先挂着等读完；保存时接着问的不挂（不丢卡、不留到别的票那一步才存），
+        # 就此保存（ERP 单据保存即入账，Express 那边读到后自己补写）
+        question, = self.save()
+        self.judge.facts["I:LI-1"] = {"state": "waiting", "reason": "Reading the chart of accounts"}
+        self.judge.docs["I:LI-1"] = []
+        with patch.object(self.judge, "record", side_effect=lambda company, doc_ids, answers: {
+                **self.judge.card(company, doc_ids), "writable": [], "held": []}):
+            self.press(question, 0)
+        self.assertEqual(self.saved, ["LI-1"])
+        self.assertIn({"saved": "LI-1"}, self.replies[-1])
+        self.assertNotIn(line_questions.READING, self.sessions["U1"]["payload"])
+
+    def test_other_tickets_queued_meanwhile_still_get_their_card_after_the_save(self):
+        # 审查（12-25）：保存这一步里别的票照常接着开始（出卡 / 出题），不被保存那一步吞掉
+        question, = self.save()
+        self.add("LI-2", [self.row(True, product="P2")], warehouse="WH-1")
+        self.docs["LI-2"].sent_by = "buyer"
+        payload = self.sessions["U1"]["payload"]
+        payload[line_questions.WAITING] = ["LI-2"]
+        self.press(question, 0)
+        self.assertEqual(self.saved, ["LI-1"])
+        self.assertEqual(self.replies[-1][:2], [{"saved": "LI-1"}, {"card": "LI-2"}])
+
     def test_what_line_cannot_ask_still_says_what_is_needed_with_edit(self):
         # Express 那侧提交前才判出的（`express.api.preflight`），出卡前那套问不出题：照旧回要定的项 +【编辑】，会话不动
         self.judge.docs["I:LI-1"] = []

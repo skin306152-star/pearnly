@@ -47,9 +47,8 @@ READ_KEPT = 30              # 会话里最多记几张等过的票（放出来�
 CARRY = "intake_carry"      # 上一页装不下、留到下一页最前面的那一张的消息（`line_ui.more.fill`）
 CARRY_OF = "intake_carry_of"  # 那一张是哪张票（没给本人看过，还算没出卡）
 HEAD = "intake_head"        # 开头那段（账套组 + 对方档）已答的题：``{收单记录名: [题的键]}``，整份判定时跳过
-# 卡片「保存」时还有题没答、在 LINE 里接着问的票（D-115，:func:`ask_before_save`）：问完不再出卡，照常保存
+# 卡片「保存」时还有题没答、在 LINE 里接着问的票（D-115，:func:`ask_before_save`）：问完不再出卡，就在那一步照常保存
 SAVE_AFTER = "intake_save_after"
-SAVING = "intake_saving"    # 这一步刚问完、要保存的那张（只在一次处理里用，写回会话前拿掉）
 # 会话里这几项是识别后的提问：答题中又点菜单重选「ซื้อ / ขาย」、取消重选时不丢（`line_flow.start` / `cancel`）
 KEPT = (line_items.ASKING, line_ask.KEY, WAITING, READING, HEAD, CARRY, CARRY_OF, SAVE_AFTER)
 # 出题器按钮的 postback 开头（= ``line_ask.ACTION``；字面量：产品地图按它认入口 line:erp:postback:precheck）
@@ -111,15 +110,19 @@ def cards_of(doc, result=None) -> list:
     return [_text(waiting), *card] if waiting else card
 
 
+def _saving(payload, doc) -> bool:
+    return doc.name in (payload.get(SAVE_AFTER) or ())
+
+
 def _card_or_save(payload, doc) -> list:
-    """问完的这张：卡片「保存」时接着问的（:data:`SAVE_AFTER`）不再出卡，记成这一步要保存的（:data:`SAVING`，由 :func:`_send_or_save`
-    走卡片「保存」同一条）；其余照常出卡（:func:`cards_of`）。"""
-    later = list(payload.get(SAVE_AFTER) or ())
-    if doc.name not in later:
+    """问完的这张：卡片「保存」时接着问的（:data:`SAVE_AFTER`）不再出卡，就在这一步照卡片「保存」同一条保存，回保存的结果
+    （`handlers.saved_now`，与这一步别的消息一起发）；其余照常出卡（:func:`cards_of`）。出卡的地方都经这里，哪条路问完都一样。"""
+    if not _saving(payload, doc):
         return cards_of(doc)
     _forget_save(payload, doc.name)
-    payload[SAVING] = doc.name
-    return []
+    from pearnly_erp_portal.integrations import handlers
+
+    return handlers.saved_now(doc.name)
 
 
 def _forget_save(payload, name):
@@ -248,7 +251,9 @@ def _settle(payload, outcome) -> list:
             # overwrite-ok: 这里读出的 doc 只用来出题；同名照记「允许负库存」写回行选择时 line_items._seen_negallow 自己加锁重读再写
             messages += _items(payload, doc)  # loop-query: 同上，最多一张
         elif doc is not None:
-            messages += _finished(payload, doc) if row.get("waiting") else _card_or_save(payload, doc)  # loop-query: 同上，最多一张
+            # 主档还在读的照旧挂着等读完；卡片「保存」时接着问的不挂，就此保存（ERP 单据保存即入账，Express 那边读到后自己补写）
+            messages += _finished(payload, doc) if row.get("waiting") and not _saving(payload, doc) \
+                else _card_or_save(payload, doc)  # loop-query: 同上，最多一张
     for row in outcome.get("cancelled") or ():
         _forget_head(payload, row.get("ref"))
         _forget_save(payload, row.get("ref"))
@@ -529,35 +534,22 @@ def after_items(line_user_id, payload, reply_token, doc=None, cancelled=None):
             _forget_head(payload, cancelled.name)
             _forget_save(payload, cancelled.name)
         messages = _cancel(cancelled.name) if cancelled is not None else [_text(_("Cancelled"))]
-    _send_or_save(line_user_id, payload, seen, messages, known, reply_token)
+    # overwrite-ok: 回给 LINE 的消息，不写回收单
+    send(line_user_id, _keep(line_user_id, payload, seen, _drive(payload, messages), known), reply_token)
 
 
 def _after(line_user_id, payload, outcome, reply_token):
     known = _adopt(line_user_id, payload, [row.get("ref") for key in ("finished", "cancelled") for row in outcome.get(key) or ()])
     seen = set(payload.get(WAITING) or [])
-    _send_or_save(line_user_id, payload, seen, _settle(payload, outcome), known, reply_token)
-
-
-def _send_or_save(line_user_id, payload, seen, messages, known, reply_token):
-    """问完一步：照常回消息、接着开始排着的下一张；刚问完的是卡片「保存」时接着问的那张（:data:`SAVING`）就不出卡，写回会话后走卡片
-    「保存」同一条（`handlers._save_card`，回单号 / 录入中，还差题再接着问），排着的下一张留到他下一次动作（「还有 N 张」）。"""
-    saving = payload.pop(SAVING, None)
-    if not saving:
-        # overwrite-ok: 回给 LINE 的消息，不写回收单
-        send(line_user_id, _keep(line_user_id, payload, seen, _drive(payload, messages), known), reply_token)
-        return
-    # 别人刚排进来的也不在这一步开始（一次回复只回保存的结果）：都当作见过，写回会话时照并进来
-    seen = {*seen, *(line_flow.choices(line_user_id).get(WAITING) or ())}
-    _keep(line_user_id, payload, seen, (), known)
-    from pearnly_erp_portal.integrations import handlers
-
-    handlers._save_card(saving, reply_token)
+    # overwrite-ok: 回给 LINE 的消息，不写回收单
+    send(line_user_id, _keep(line_user_id, payload, seen, _drive(payload, _settle(payload, outcome)), known), reply_token)
 
 
 def ask_before_save(line_user_id, name, reply_token) -> bool:
     """卡片「保存」时这张还有没答的题（D-115，12-25 真机：同一批两张票同一个新品名、单位不同，第二张保存时只回「单位 · 品名」+【编辑】，
-    不说要做什么）：照出卡前同一套接着问（开头那段 → 物料与仓库 → 写账前置判定剩下的，共用出题器），问完照常保存（:func:`_send_or_save`）。
-    回 False：不在这里问（会话归别的流程、正在问别的票、这张已不可保存、出卡前那套问不出题——只能在编辑页定的），调用方照旧回原因 +【编辑】。
+    不说要做什么）：照出卡前同一套接着问（开头那段 → 物料与仓库 → 写账前置判定剩下的，共用出题器），问完就在那一步保存
+    （:func:`_card_or_save`）；一道题都问不出（只能在编辑页定的）也在这里再存一次，回保存那一步的话（照旧是要定的项 +【编辑】）。
+    回 False：不在这里问（会话归别的流程、正在问别的票、这张已不可保存），调用方照旧回原因 +【编辑】。
     会话已过期的接着开一段（只放这几项提问，不带上传前的几步）。"""
     from pearnly_core import line_session
 
@@ -576,8 +568,6 @@ def ask_before_save(line_user_id, name, reply_token) -> bool:
         payload[SAVE_AFTER] = [*(payload.get(SAVE_AFTER) or ()), name]
         seen = set(payload.get(WAITING) or ())
         messages = _head(payload, doc) or _items(payload, doc)
-        if not _busy(payload):
-            return False  # 问不出题：会话不写回
         # overwrite-ok: 本人串行块内加锁读，_keep 写回前重读并上别人新排的票
         send(line_user_id, _keep(line_user_id, payload, seen, messages, known), reply_token)
         return True

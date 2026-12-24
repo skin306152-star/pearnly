@@ -121,9 +121,34 @@ def _tutorial(user_id, bound, data, reply_token):
 
 
 def _save_card(name, reply_token, act=None):
-    """卡片「保存」：提交成功回单号；还有没答的题在 LINE 里接着问、问完照常保存（D-115）；LINE 里问不了的要人定的项、或提交时报错
-    （缺仓库、按台未登记、非本人…）就不入账，回原因 + 「编辑」。
+    """卡片「保存」：提交成功回单号；还有没答的题在 LINE 里接着问、问完照常保存（D-115，`line_questions.ask_before_save`）；LINE 里
+    问不了的要人定的项、或提交时报错（缺仓库、按台未登记、非本人…）就不入账，回原因 + 「编辑」。
     ``act`` = ``intake.cancel_card`` 时是卡片「取消」：回「已取消」（已入账的回原单号）。点过取消再点保存同样只回「已取消」。"""
+    doc, result, messages = _saved(name, act)
+    if result.get("open") and act is None:
+        # 还有没答的题（D-115：同一批另一张刚建出这件物料、这张写的单位不同）：照出卡前那套在 LINE 里接着问，问完照常保存；
+        # 问不了的（正在答别的票、会话归别的流程）照旧回要定的项 +【编辑】
+        from pearnly_erp_portal.integrations import line_questions
+
+        line_user_id = getattr(frappe.local, line_out.USER, None) or doc.line_user_id
+        if line_user_id and line_questions.ask_before_save(line_user_id, name, reply_token):
+            return
+    if messages is not None:
+        line_out.reply(reply_token, messages)
+        return
+    _await(doc, reply_token, result.get("name") or "")
+
+
+def saved_now(name) -> list:
+    """卡片「保存」时接着问的那张问完了（`line_questions`）：在这一步照卡片「保存」同一条保存，回要发的消息（出题那一步的回复一起发）；
+    接 Express 的公司提交后在排写账，回「录入中」+【查看结果】（同 :func:`_await` 等不到回执时那条），不另起等待。还差题的照旧回
+    要定的项 +【编辑】，不再接着问（问过的已记下，剩下的是 LINE 里问不出来的）。"""
+    doc, _result, messages = _saved(name)
+    return messages if messages is not None else [line_cards.entering(doc)]
+
+
+def _saved(name, act=None):
+    """保存（或取消）这张：回 ``(这张, 结果, 要发的消息)``；消息是 None = 已提交、在排写账（由调用方等回执或回「录入中」）。"""
     from pearnly_core.transaction import conflicts
 
     try:
@@ -137,42 +162,28 @@ def _save_card(name, reply_token, act=None):
         # 试了仍不行（12-02 用户认可的三层处理）：什么都没入账、卡片照旧可保存；回「失败 · 请稍后重试」+ 同一个按钮再交同一张
         frappe.db.rollback()
         frappe.clear_messages()
-        line_out.reply(reply_token, [line_cards.busy(name, cancel=act is not None)])
-        return
+        return None, {}, [line_cards.busy(name, cancel=act is not None)]
     except (frappe.ValidationError, frappe.PermissionError) as error:
         frappe.db.rollback()
         text = frappe.utils.strip_html(str(error) or "") or _("Not permitted")
         frappe.clear_messages()
         doc = frappe.db.exists(intake.DOCTYPE, name) and frappe.get_doc(intake.DOCTYPE, name)
         message = line_cards.stopped(doc, text) if doc and doc.sent_by == frappe.session.user else {"type": "text", "text": text}
-        line_out.reply(reply_token, [message])
-        return
+        return None, {}, [message]
     except Exception:
         # 意外的错：记日志，回「失败」，什么都不入账（同 Cowork 卡片，11-19 真机）
         frappe.db.rollback()
         frappe.clear_messages()
         frappe.log_error(title="ERP LINE card save failed", message=frappe.get_traceback()[-1500:])
-        line_out.reply(reply_token, [{"type": "text", "text": _("Failed")}])
-        return
+        return None, {}, [{"type": "text", "text": _("Failed")}]
     if result.get("cancelled"):
-        line_out.reply(reply_token, [{"type": "text", "text": _("Cancelled")}])
-        return
+        return None, result, [{"type": "text", "text": _("Cancelled")}]
     doc = frappe.get_doc(intake.DOCTYPE, name)
     if result.get("needed"):
-        # 还有没答的题（D-115：同一批另一张刚建出这件物料、这张写的单位不同）：照出卡前那套在 LINE 里接着问，问完照常保存；
-        # 问不了的（只能在编辑页定的、正在答别的票）照旧回要定的项 +【编辑】
-        from pearnly_erp_portal.integrations import line_questions
-
-        line_user_id = getattr(frappe.local, line_out.USER, None) or doc.line_user_id
-        if result.get("open") and line_user_id and line_questions.ask_before_save(line_user_id, name, reply_token):
-            return
-        line_out.reply(reply_token, [line_cards.stopped(doc, line_cards.needed_text(doc, result["needed"]))])
-        return
+        return doc, result, [line_cards.stopped(doc, line_cards.needed_text(doc, result["needed"]))]
     message = line_cards.result(doc, result, final=bool(result.get("duplicate")))
-    if message is not None:
-        line_out.reply(reply_token, [message])  # 没接 Express：提交即成功；再点一次：此刻的状态
-        return
-    _await(doc, reply_token, result.get("name") or "")
+    # 没接 Express：提交即成功；再点一次：此刻的状态。接 Express 的在排写账：None
+    return doc, result, [message] if message is not None else None
 
 
 def _await(doc, reply_token, created=""):
