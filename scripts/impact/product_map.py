@@ -746,7 +746,8 @@ def tested(level: str) -> bool:
 ENDPOINT_APPS = ("pearnly_core", "pearnly_erp_portal", "pearnly_cowork")
 WHITELIST = re.compile(r"^[ \t]*@frappe\.whitelist\b[^\n]*\n(?:[ \t]*@[^\n]*\n)*[ \t]*(?:async[ \t]+)?def[ \t]+(\w+)", re.M)
 DOTTED = re.compile(r"\bpearnly_[a-z_]+(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
-FROM_IMPORT = re.compile(r"^[ \t]*from[ \t]+(pearnly_[\w.]+)[ \t]+import[ \t]+(?:\(([^)]*)\)|([\w ,\t]+))", re.M)
+# 括号里可以换行，没有括号的到行尾为止：以前不管有没有括号都往下一行吞，连着几行导入只认得到隔一行的（12-24）
+FROM_IMPORT = re.compile(r"^[ \t]*from[ \t]+(pearnly_[\w.]+)[ \t]+import[ \t]+(?:\(([^)]*)\)|([^\n(#\\]+))", re.M)
 CALLER_SUFFIXES = (".py", ".js", ".html", ".ts", ".tsx", ".vue", ".json", ".sh", ".ftl", ".conf", ".yml", ".yaml")
 # 调用方可能在：产品代码、前端单页、CC 桌面版、站外配置（Keycloak 主题、nginx）、开户与部署脚本。
 # 流程用例、冒烟、回归与 sample 验证脚本是测试，不算调用方
@@ -781,8 +782,8 @@ def caller_index(repo: Repo) -> tuple[dict, list]:
         if "pearnly_" not in text:
             continue
         names = set(DOTTED.findall(text))
-        for module, several, one in FROM_IMPORT.findall(text):   # 括号里才跨行；不带括号的一行一条，不吞下一行的 from
-            names.update(f"{module}.{name.strip()}" for name in re.split(r"[,\s]+", several or one) if name.strip())
+        for module, several, one in FROM_IMPORT.findall(text):
+            names.update(f"{module}.{name}" for name in re.split(r"[,\s]+", re.sub(r"#[^\n]*", "", several or one)) if name.isidentifier())
         for name in names:
             parts = name.split(".")
             for size in range(2, len(parts) + 1):
