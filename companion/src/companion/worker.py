@@ -17,7 +17,7 @@ from typing import Callable, Optional
 from .config import CompanionConfig
 from .logger import activity, get_logger
 from . import account_rules, away, cdx_reindex, device_link, glbal_mark, new_masters, projection_refresh, shared_write, task_journal, writer_id
-from .write_retry import quick_retry as _quick_retry
+from .write_retry import held_tables, held_text, quick_retry as _quick_retry
 from .queue_client import QueueClient, QueueClientConfig
 
 log = get_logger(__name__)
@@ -41,13 +41,27 @@ UNREACHABLE_RECHECK_SECONDS = (5.0, 5.0, 5.0)
 UID_MISMATCH_COOLDOWN_SECONDS = 20.0
 UID_MISMATCH_REPEAT_WINDOW = 120.0
 _uid_mismatch_seen: dict = {}   # 任务号 → 上次在这台对不上的时刻（monotonic）
-# 同一张单因 Express 独占着要写的表（重算 / 期末 / 重建索引，``shared_write.commit`` 写前探到 → ``ACCOUNT_BUSY_LOCKED``）连续回报
-# 「等账套」的次数上限：到了转人工、带原因，不无限等（12-03 NLT 分支一，12-04 并入照写）。服务端每次歇 30 秒再派
-# （ack_rules.EXPRESS_OPEN_REST_SECONDS），20 次约 10 多分钟。只记在本机内存：CC 重启从头数。
+# 「等账套」（``ACCOUNT_BUSY_LOCKED``）分两种（12-24）：
+# - 这张单要用的表被独占着（Express 重算 / 期末 / 重建索引）：一直等，放开就写。月底重算大账套要几十分钟，原来约 10 分钟就整批转人工。
+#   网页一直显示在等 Express，要放弃在那里撤回；
+# - 表没被独占，只是撞上了别人（一行被人开着不放、比对后改一再对不上）：同一张单连续 :data:`BUSY_MAX_WAITS` 次转人工、带原因
+#   （12-03 NLT 分支一，12-04 并入照写）。服务端总是先派这本账套最早的一张，不设上限的话一位客户的档案开着没关，后面别家的单全被挡住。
+# 服务端每次歇 30 秒再派（ack_rules.EXPRESS_OPEN_REST_SECONDS），20 次约 10 多分钟。只记在本机内存：CC 重启从头数。
 ERR_BUSY_TOO_LONG = "ACCOUNT_BUSY_TOO_LONG"
 BUSY_MAX_WAITS = 20
+# 没写成但不改判「等账套」的：撤销没撤干净的要人核对，账套放开了也不能当没写过再写
+HELD_KEEPS = ("WRITE_UNDO_INCOMPLETE",)
 BUSY_FORGET_SECONDS = 1800.0   # 这么久没再因占用回报这张单，计数作废（中间写成或转了别的结果）
-_busy_waits: dict = {}   # 任务号 → (连续占用次数, 上次回报时刻 monotonic)
+_busy_waits: dict = {}   # 任务号 → (连续撞上的次数, 上次回报时刻 monotonic)
+_held_waits: dict = {}   # 任务号 → (表被独占等了几次, 上次回报时刻 monotonic)
+_held_tables: dict = {}   # 任务号 → 挡住它的表：再派来先只探这几张，还占着就接着等，不整张重新计划
+# 各种单读写到的表：没写成时只看这几张有没有被独占，用不到的表被占着与它无关
+_LEDGER_TABLES = ("ISINFO", "ISRUN", "ISPRD", "ISTAB", "GLACC", "GLJNL", "GLJNLIT", "GLBAL")
+_STOCK_TABLES = ("STMAS", "STCRD", "STLOC", "ISACC")
+DOC_TABLES = {"purchase": (*_LEDGER_TABLES, "APTRN", "APMAS", "APBAL", "ISVAT", "ARTRNRM", *_STOCK_TABLES),
+              "sales": (*_LEDGER_TABLES, "ARTRN", "ARMAS", "ARBAL", "ISVAT", "ARTRNRM", "OESLM", *_STOCK_TABLES),
+              "stock": (*_LEDGER_TABLES, "STTRN", "ARTRNRM", *_STOCK_TABLES),
+              "receipt": (*_LEDGER_TABLES, "ARTRN", "ARMAS", "ARBAL", "ARRCPIT", "ARRCPCQ", "BKMAS", "BKTRN", "OESLM")}
 
 
 class AccountUnreachable(Exception):
@@ -176,18 +190,51 @@ def _note_uid_mismatch(task_id: str, now: Optional[float] = None) -> bool:
 
 
 def _note_busy(task_id: str, now: Optional[float] = None) -> int:
-    """记下这张单又因 Express 独占着账套没写成，回连续第几次（过期的计数先清掉）。"""
+    """记下这张单又撞上别人没写成，回连续第几次（过期的计数先清掉）。"""
+    return _note(_busy_waits, task_id, now)
+
+
+def _note(waits: dict, task_id: str, now: Optional[float] = None) -> int:
     moment = time.monotonic() if now is None else now
-    for key, (_count, seen) in list(_busy_waits.items()):
+    for key, (_count, seen) in list(waits.items()):
         if moment - seen > BUSY_FORGET_SECONDS:
-            _busy_waits.pop(key, None)
-    count = _busy_waits.get(task_id, (0, moment))[0] + 1
-    _busy_waits[task_id] = (count, moment)
+            waits.pop(key, None)
+    count = waits.get(task_id, (0, moment))[0] + 1
+    waits[task_id] = (count, moment)
     return count
 
 
+def _exclusively_held(account_dir: str, tables) -> list:
+    """``tables`` 里现在被别处独占的。"""
+    from . import account_lock
+
+    return account_lock.exclusive_tables(account_dir, tables)
+
+
+def _forget_waits(task_id: str) -> None:
+    for waits in (_busy_waits, _held_waits, _held_tables):
+        waits.pop(task_id, None)
+
+
+def _ack_book_held(qc, task, tables, payload: dict, lang: str, meta=None) -> str:
+    """要用的表被独占着：按「等账套」回报，不计次数、不转人工。每半分钟左右再派一次，活动日志只记第一次，运行日志隔 20 次记一次。"""
+    from .dbf_writer import ERR_WAITING_LOCK
+
+    detail = held_text(tables)
+    count = _note(_held_waits, str(task.id))
+    for key in [key for key in _held_tables if key not in _held_waits]:   # 久没再派来的（撤回了、别的电脑写了）
+        _held_tables.pop(key)
+    _held_tables[str(task.id)] = tuple(tables)
+    if count % 20 == 1:
+        log.warning(f"… dbf task {task.id} waiting_lock ({count}): {detail}")
+    if count == 1:
+        _note_failed(payload, ERR_WAITING_LOCK, lang)
+    qc.ack_failure(task.id, detail, error_code=ERR_WAITING_LOCK, outcome="waiting_lock", **({"meta": meta} if meta else {}))
+    return "waiting_lock"
+
+
 def _ack_express_busy(qc, task, detail: str, meta=None) -> str:
-    """Express 独占着要写的表：没到上限按「等账套」回报（不烧重试次数，服务端歇一会儿再派）；到了上限转人工、带原因。"""
+    """撞上别人没写成：没到上限按「等账套」回报（不烧重试次数，服务端歇一会儿再派）；到了上限转人工、带原因。"""
     from .dbf_writer import ERR_WAITING_LOCK
 
     count = _note_busy(str(task.id))
@@ -196,8 +243,8 @@ def _ack_express_busy(qc, task, detail: str, meta=None) -> str:
                        **({"meta": meta} if meta else {}))
         return "waiting_lock"
     _busy_waits.pop(str(task.id), None)
-    log.warning(f"✗ dbf task {task.id} the account set stayed held in Express for {count} tries, needs a person")
-    qc.ack_failure(task.id, f"the account set stayed held in Express for {count} tries: {detail}",
+    log.warning(f"✗ dbf task {task.id} the account set kept changing for {count} tries, needs a person")
+    qc.ack_failure(task.id, f"the account set kept changing for {count} tries: {detail}",
                    error_code=ERR_BUSY_TOO_LONG, outcome="needs_review", **({"meta": meta} if meta else {}))
     return "needs_review"
 
@@ -364,6 +411,11 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
             res = write_purchase(payload, st.account_dir, **common)
         return res
 
+    lang = cfg.ui_lang
+    known = _held_tables.get(str(task.id))
+    held_now = _exclusively_held(st.account_dir, known) if known else []
+    if held_now:   # 上次挡住它的表现在还占着：接着等，不整张重新计划（老办公机上每半分钟白算一遍）
+        return _ack_book_held(qc, task, held_now, payload, lang)
     try:
         # 科目余额没标上的格（glbal_mark：行不存在、下一年度等没有证据的情形），写成后随回执 meta.glbal_unmarked 回云端；
         # 撞在单号计数器 / 单号被占 / 任一栏比对后改上（撞上时一个字节没留）：持着本机写者锁立即重新计划重试（:func:`_quick_retry`），每次各自收集
@@ -381,6 +433,20 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
             outcome="waiting_lock",
         )
         return "waiting_lock"
+    except Exception as exc:
+        held_now = _exclusively_held(st.account_dir, DOC_TABLES.get(direction, DOC_TABLES["purchase"]))
+        if not held_now:
+            raise
+        # 重算、重建索引独占着表时连读都读不了，还没动笔就出错：是账套被占着，不是这张单有问题
+        log.info(f"… dbf task {task.id} could not read the account set while it is held: {type(exc).__name__}: {exc}")
+        return _ack_book_held(qc, task, held_now, payload, lang)
+    if not res.ok and res.error_code not in HELD_KEEPS:
+        # 没写成时先看它要用的表是不是正被独占：读不了表得出的「没写成」「科目不能记账」都不算数，等放开再写。写成的单不多探一次
+        held_now = held_tables(res.error) or _exclusively_held(st.account_dir, DOC_TABLES.get(direction, DOC_TABLES["purchase"]))
+        if held_now:
+            log.info(f"… dbf task {task.id} held: {res.error_code} · {res.error}")
+            return _ack_book_held(qc, task, held_now, payload, lang,
+                                  _push_meta(res, direction, st.account_dir, writer=common["userid"]))
     meta = _push_meta(res, direction, st.account_dir, writer=common["userid"])
     if res.ok and glbal_unmarked:
         meta["glbal_unmarked"] = list(glbal_unmarked)[:40]  # 这张单有几格科目余额没标待重算：要人在 Express 里跑一次重算
@@ -388,7 +454,7 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         # 只在写成时报：没写成整单回滚，建的档也一起撤了（同一任务重发走上面 task_journal，照上次的回执原样带回）
         meta[new_masters.META_KEY] = created_masters.payload()
     if res.ok:
-        _busy_waits.pop(str(task.id), None)
+        _forget_waits(str(task.id))
         log.info(f"✓ dbf task {task.id} → {res.docnum}")
         task_journal.remember(
             task_journal.key_of(task), {"docnum": res.docnum, "line_modes": res.line_modes, "meta": meta}
@@ -409,12 +475,12 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     outcome = _outcome_for(res.error_code)
     from .dbf_writer import ERR_WAITING_LOCK
 
-    if res.error_code == ERR_WAITING_LOCK:   # 表被独占（W.Busy）或比对后改撞上别人（W.Conflict）：等账套，连续到上限转人工
+    if res.error_code == ERR_WAITING_LOCK:   # 比对后改撞上别人（W.Conflict，表没被独占）：等账套，连续到上限转人工
         log.warning(f"… dbf task {task.id} waiting_lock: {res.error_code} · {res.error}")
         outcome = _ack_express_busy(qc, task, res.error, meta)
         _note_failed(payload, res.error_code, cfg.ui_lang)
         return outcome
-    _busy_waits.pop(str(task.id), None)
+    _forget_waits(str(task.id))
     log.warning(f"✗ dbf task {task.id} {outcome}: {res.error_code} · {res.error}")
     qc.ack_failure(
         task.id, res.error, error_code=res.error_code, outcome=outcome, meta=meta
