@@ -15,7 +15,7 @@ import time
 from contextlib import contextmanager
 from typing import Callable
 
-# 没续上（网络断了一下）隔这么久再续
+# 没续上（网络断了一下）隔这么久再续；一直连不上每次加倍，最多到正常续租的间隔（连不上时每次要等几秒，不能总停在这上面）
 RETRY_SECONDS = 15.0
 _CURRENT = threading.local()
 
@@ -27,7 +27,7 @@ class LeaseLost(BaseException):
 @contextmanager
 def renewing(renew: Callable[[], bool], every: float, *, clock: Callable[[], float] = time.monotonic):
     """这个线程接下来做的是一件按需请求：每有进展且离上次续租满 ``every`` 秒就调一次 ``renew``（回 ``False`` = 已收回）。"""
-    _CURRENT.value = [renew, float(every), clock, clock() + float(every)]
+    _CURRENT.value = [renew, float(every), clock, clock() + float(every), 0]
     try:
         yield
     finally:
@@ -39,14 +39,15 @@ def tick() -> None:
     state = getattr(_CURRENT, "value", None)
     if state is None:
         return
-    renew, every, clock, due = state
+    renew, every, clock, due, failed = state
     if clock() < due:
         return
     try:
         kept = renew()
     except Exception:  # noqa: BLE001 — 续不上不影响读；真收回了最后交结果时服务端会说
-        state[3] = clock() + min(RETRY_SECONDS, every)
+        state[3] = clock() + min(RETRY_SECONDS * 2 ** min(failed, 10), every)
+        state[4] = failed + 1
         return
     if not kept:
         raise LeaseLost()
-    state[3] = clock() + every
+    state[3], state[4] = clock() + every, 0

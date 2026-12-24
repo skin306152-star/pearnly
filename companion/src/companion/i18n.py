@@ -402,6 +402,14 @@ _M = {
     "account_use_deferred_input_vat": ("未到期进项税", "ภาษีซื้อ-ยังไม่ถึงกำหนด", "undue input VAT", "期日未到来の仮払付加価値税"),
     "account_use_deferred_output_vat": ("未到期销项税", "ภาษีขาย-รอเรียกเก็บ", "undue output VAT", "期日未到来の仮受付加価値税"),
     "account_use_receivable": ("应收", "ลูกหนี้", "receivable", "売掛金"),
+    "account_use_cash": ("现金", "เงินสด", "cash", "現金"),
+    "account_use_pay_method": ("付款方式", "วิธีชำระเงิน", "payment method", "支払方法"),
+    "pay_method_changed": (
+        "付款方式 {prefix} 在 Express 中的科目已变更，请重新提交",
+        "บัญชีของวิธีชำระเงิน {prefix} ใน Express มีการเปลี่ยนแปลง กรุณาส่งใหม่อีกครั้ง",
+        "The account of payment method {prefix} has changed in Express. Submit again",
+        "Express の支払方法 {prefix} の勘定が変更されました。もう一度送信してください",
+    ),
     "log_doc_failed_plain": (
         "{doc}未写入 Express。",
         "{doc}ไม่ได้บันทึกลง Express",
