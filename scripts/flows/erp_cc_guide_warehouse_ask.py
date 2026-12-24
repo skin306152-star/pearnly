@@ -21,11 +21,12 @@ def prepare(lab, manifest):
     out = lib.prepare(lab, manifest, tag_prefix="gw", extra=f"""
 from pearnly_erp_portal.inventory import warehouses
 from pearnly_erp_portal.masters import company as companies
-before = frappe.defaults.get_user_default(warehouses.LAST_KEY)
+# 以前版本记在本人默认值里的「上次用的仓」（网页那半 12-24 起不再记、不再用）：照旧留一份，卡片不许认它
+LAST_KEY = "pearnly_last_warehouse"
+before = frappe.defaults.get_user_default(LAST_KEY)
 with companies.acting(company):
     stores = warehouses.names_of(include_inactive=False)
-    for kind in {KINDS!r}:
-        warehouses.remember(kind, stores[1])
+    frappe.defaults.set_user_default(LAST_KEY, json.dumps({{kind + ":" + company: stores[1] for kind in {KINDS!r}}}))
 sids = [sid]
 for _index in range({len(BUSINESSES) - 1}):
     more = sessions.create(project=company, period=frappe.utils.today()[:7], mode="chat")["id"]
@@ -85,11 +86,10 @@ def verify(lab, manifest, params, camera_code=None):
 
 def cleanup(lab, manifest, params):
     lib.cleanup(lab, manifest, params, extra="""
-from pearnly_erp_portal.inventory import warehouses
 if params.get("before"):
-    frappe.defaults.set_user_default(warehouses.LAST_KEY, params["before"])
+    frappe.defaults.set_user_default("pearnly_last_warehouse", params["before"])
 else:
-    frappe.defaults.clear_user_default(warehouses.LAST_KEY)
+    frappe.defaults.clear_user_default("pearnly_last_warehouse")
 for sid in (params.get("sids") or [])[1:]:
     if frappe.db.exists("Pearnly Assistant Session", {"session_id": sid}):
         sessions.delete(sid)
