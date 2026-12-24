@@ -552,7 +552,8 @@ class OwnBuyer(unittest.TestCase):
         self.assertEqual(erp_claude.to_raw({"doc_kind": "fuel_receipt"}, slip, "purchase")["document_type"],
                          codes.SIMPLIFIED_TAX_INVOICE)
         source = (ROOT / "apps/pearnly_cowork/pearnly_cowork/ocr/execution/workflow.py").read_text()
-        self.assertIn("own_tax, own_name = own_company.for_reading(doc.workspace, company=", source)  # 本公司按这次上传所属的公司（12-14）
+        self.assertIn("own_tax, own_name = _own_company(doc)", source)
+        self.assertIn("return own_company.for_reading(doc.workspace, company=", source)  # 本公司按这次上传所属的公司（12-14）
         self.assertEqual(source.count("own_tax=own_tax"), 2)  # 原件在甲骨文、原件在本站两条都带
 
 
