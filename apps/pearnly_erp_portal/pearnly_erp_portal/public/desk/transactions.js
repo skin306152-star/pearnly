@@ -209,7 +209,7 @@
 		stock_group: "express.kind.stockGroup", receipt: "express.kind.receipt", vat_registered: "express.kind.vatRegistered",
 		stock_book: "trade.kind",  // 出库用途对应的领用簿这份账套没有：选这份账套里领用类的哪一本
 		refund: "express.kind.refundAccount", exempt_mode: "express.kind.exemptMode", service_vat: {sales: "guide.q.service_vat", purchase: "express.kind.serviceVat"},
-		unit: "Unit",  // 随单新建的物料用哪个单位（12-22）
+		pay_method: "choice.ask.payment",  // 不是付现金的：用账套里的哪种付款方式（12-24 D-56）
 		location: "Warehouse",  // 多仓账套这一行进哪个仓（按行问，12-05）
 		// 账本是 MR.ERP 的单（`express.api._mrerp_view`）：导入菜单 / 默认值，选项说明是服务端译好的单据类型 / 字段
 		mrerp_menu: "mrerp.menu.title", mrerp_default: "mrerp.default.title",

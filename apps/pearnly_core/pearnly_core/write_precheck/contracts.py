@@ -100,7 +100,7 @@ KIND_GROUPS = {
     "stock_book": STOCK,
     "item": STOCK, "stock_group": STOCK, "goods_posting": STOCK, "location": STOCK,
     "service_vat": SERVICE, "posting_kind": SERVICE,
-    "payment": PAYMENT, "receipt": PAYMENT,
+    "payment": PAYMENT, "receipt": PAYMENT, "pay_method": PAYMENT,
     # 引导式录入第 1 期（覆盖表 docs/work/2026-11-12-cc-guided-entry-express-coverage.md 第 5 节 A 类）：
     # 现购 / 现销的现金或银行科目（G-A2、G-A13）、票面单位对不上物料单位（G-A5）、新物料的名称 · 单位与收起的科目组 / 分类（G-A10）、
     # 出库没有成本基础（G-A11）、明细对不上 / 费用票选了走库存（G-A7）
