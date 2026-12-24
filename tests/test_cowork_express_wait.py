@@ -12,7 +12,7 @@ sys.path[:0] = [str(ROOT / "apps/pearnly_cowork"), str(ROOT / "apps/pearnly_core
 ROWS = []
 
 
-def _get_all(doctype, filters=None, fields=None, order_by=None, limit_page_length=None):
+def _get_all(doctype, filters=None, fields=None, order_by=None, limit_page_length=None, or_filters=None):
     def match(row):
         for key, want in (filters or {}).items():
             if isinstance(want, list) and want[0] == "in":
@@ -23,7 +23,7 @@ def _get_all(doctype, filters=None, fields=None, order_by=None, limit_page_lengt
                     return False
             elif row.get(key) != want:
                 return False
-        return True
+        return not or_filters or any(want.strip("%") in str(row.get(key) or "") for key, _like, want in or_filters)
     found = [dict(row) for row in ROWS if match(row)]
     if order_by == "updated_at desc":
         found.sort(key=lambda row: row["updated_at"], reverse=True)
@@ -116,7 +116,7 @@ class ExpressWait(unittest.TestCase):
 class AddressNote(unittest.TestCase):
     """写成了、新建的对方档地址没写全：票的行带只读的 ``push_note``（12-22）；没有的、没写成的不带。"""
 
-    def test_only_written_records_with_a_cut_address_carry_the_note(self):
+    def test_only_written_records_with_a_cut_address_or_number_carry_the_note(self):
         import json
         from unittest import mock
 
@@ -126,12 +126,14 @@ class AddressNote(unittest.TestCase):
         ROWS[:] = [{"name": "CWP-1", "status": "success", "response_json": body},
                    {"name": "CWP-2", "status": "success", "response_json": json.dumps({"meta": {}})},
                    {"name": "CWP-3", "status": "manual", "response_json": body},
-                   {"name": "CWP-4", "status": "success", "response_json": '{"address_cut" broken'}]
+                   {"name": "CWP-4", "status": "success", "response_json": '{"address_cut" broken'},
+                   {"name": "CWP-5", "status": "success", "response_json": json.dumps(
+                       {"meta": {"ref_written": [{"printed": "G0012-69-0045871", "written": "G0012690045871"}]}})}]
         rows = [{"last_push_status": "manual" if number == 3 else "success", "last_push_record": f"CWP-{number}"}
-                for number in (1, 2, 3, 4)] + [{"last_push_status": None}]
+                for number in (1, 2, 3, 4, 5)] + [{"last_push_status": None}]
         with mock.patch.object(address_note, "_", lambda _key: "{0}: {1}"):
             address_note.mark(rows)
-        self.assertEqual([row.get("push_note") for row in rows], ["S9: Bangkok", None, None, None, None])
+        self.assertEqual([row.get("push_note") for row in rows], ["S9: Bangkok", None, None, None, "G0012-69-0045871: G0012690045871", None])
         self.assertEqual(address_note.many([]), {})
 
 

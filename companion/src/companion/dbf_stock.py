@@ -83,6 +83,7 @@ from .dbf_writer import (
     verify_locations,
 )
 from .logger import get_logger
+from .ref_numbers import fit_ref_no
 from .write_result import DbfWriteResult
 
 log = get_logger(__name__)
@@ -651,7 +652,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
             # 盘点调整 TK 原生单头：货值 0、没有参考号与对方科目（实录第 9 条 TK0000001）
             "LOCCOD": header_loc or main, "TRNVAL": 0.0 if count else float(header_value),
             # REFNUM：原生这几张单界面上没有参考号栏、留空；我们写 ERP 单号，是与原生唯一有意保留的不同（主会话 11-18 认可）
-            "REFNUM": "" if count else _fit(ref_no, 15), "NXTSEQ": str(len(items)), "ACCNUMDR": account if kind == ISSUE else "",
+            "REFNUM": "" if count else fit_ref_no(ref_no), "NXTSEQ": str(len(items)), "ACCNUMDR": account if kind == ISSUE else "",
             "ACCNUMCR": account if kind != ISSUE and not count else "", "DEPCOD": depcod, "POSTGL": "", "DOCSTAT": "N",
             "USERID": userid, "CHGDAT": today}))
     finally:

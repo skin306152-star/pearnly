@@ -31,7 +31,7 @@ from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.contracts.line_items import TOLERANCE as _ITEMS_TOL, matched_target
 from pearnly_core.tax_documents.printed_parties import blank_line, without_blank_lines
 from pearnly_core.express_rules.push.primitives import _d, parse_invoice_date
-from pearnly_core.express_rules.push import address_cut
+from pearnly_core.express_rules.push import address_cut, ref_numbers
 from pearnly_core.express_rules.push.written_check import clean as clean_verify
 
 
@@ -809,6 +809,9 @@ def sanitize_push_meta(raw: Any) -> Dict[str, Any]:
     cut = address_cut.of(raw)
     if cut:
         out[address_cut.META] = cut
+    refs = ref_numbers.of(raw)
+    if refs:
+        out[ref_numbers.META] = refs
     operator = clean_operator_meta(raw.get(OPERATOR_META))
     if operator:
         out[OPERATOR_META] = operator
