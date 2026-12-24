@@ -78,7 +78,8 @@ def line_number(prefix: str, docnum: str) -> str:
 
 
 def recorded_as_cash(draft, head: Dict, rows: Dict[str, List[Dict]]) -> bool:
-    """这张单此刻完整地记着付现金：现金那栏 = 合计、其他方式两栏 0、没有方式行、没有银行流水、凭证没记到方式的科目。差一样就是改了一半，不能说成「记的是付现金」。"""
+    """这张单此刻完整地记着付现金：现金那栏 = 合计、其他方式两栏 0、没有方式行、没有银行流水、凭证没记到方式的科目（方式的科目就是账套
+    现金科目的，两种记法凭证本来一样，不看它：97 本真账套里 86 本有这样的方式）。差一样就是改了一半，不能说成「记的是付现金」。"""
     from .book import _num, _text
 
     table = METHOD_LINES.get(draft.doc_type)
@@ -86,7 +87,7 @@ def recorded_as_cash(draft, head: Dict, rows: Dict[str, List[Dict]]) -> bool:
         return False
     docnum, (cash, other, passed, _amount) = _text(head.get("DOCNUM")), _HEAD[draft.doc_type]
     lines = [row for name, column in ((table, "RCPNUM"), (BANK_LINES, "VOUCHER")) for row in rows.get(name, ()) if not row.get("_del") and _text(row.get(column)) == docnum]
-    return not lines and not _posted(draft, docnum, rows) and all(name not in head or _num(head.get(name)) == want for name, want in ((cash, draft.totals()["total"]), (other, 0), (passed, 0)))
+    return not lines and (draft.pay_is_cash or not _posted(draft, docnum, rows)) and all(name not in head or _num(head.get(name)) == want for name, want in ((cash, draft.totals()["total"]), (other, 0), (passed, 0)))
 
 
 def cash_docnum(found: Dict) -> str:
@@ -119,7 +120,7 @@ def _sequence(account_dir, doctype: str, prefix: str) -> str:
 def settle(account_dir, payload: Dict) -> Tuple[Dict, Optional[Tuple[str, str]]]:
     """开录前按账套重新认这种方式（与直写同一个判法）→ ``(载荷, 拒录的 (错误码, 原文))``：前缀不在、科目改过、不能记账的不录。
     认得出的把它挂的户头和名单里的序号一起写进载荷（:class:`draft.Draft` 的 ``pay_bank``、``pay_seq``）。没带这个键的载荷原样。"""
-    from .. import pay_method
+    from .. import account_rules, pay_method
     from ..guided_keys import PAY_METHOD_KEY
 
     found, refused = pay_method.plan(account_dir, payload)
@@ -128,7 +129,8 @@ def settle(account_dir, payload: Dict) -> Tuple[Dict, Optional[Tuple[str, str]]]
     seq = _sequence(account_dir, found.doctype, found.prefix)
     if not seq:
         return payload, ("OPERATOR_UNSUPPORTED", f"payment method {found.prefix!r} cannot be picked in the Express list by its sequence number")
-    return {**payload, PAY_METHOD_KEY: {**payload[PAY_METHOD_KEY], "account": found.account, "bank": found.bank, "seq": seq}}, None
+    return {**payload, PAY_METHOD_KEY: {**payload[PAY_METHOD_KEY], "account": found.account, "bank": found.bank, "seq": seq,
+                                       "is_cash": found.account == account_rules.default_account(account_dir, "ACCNUM00")}}, None
 
 
 __all__ = ["BANK_LINES", "LEFT", "METHOD_LINES", "TABLES", "allowed", "cash_docnum", "is_payment_key", "left_reason", "line_number", "problems", "recorded_as_cash", "settle", "tables"]
