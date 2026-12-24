@@ -34,7 +34,7 @@ from typing import Any, Dict, List, Mapping
 import frappe
 from frappe import _
 
-from pearnly_core.assistant.guide import declaration as d, reasons, registry, steps
+from pearnly_core.assistant.guide import declaration as d, months, reasons, registry, steps
 
 DOCTYPE = "Pearnly Assistant Guide Run"
 TYPE = "pearnly.guide"
@@ -349,6 +349,36 @@ def _fill_context(doc, now: Mapping[str, Any]) -> bool:
             setattr(doc, column, str(now[column]))
             filled = True
     return filled
+
+
+def _follow_month(guide: Mapping[str, Any], doc, now: Mapping[str, Any]) -> bool:
+    """按月份列单的引导（声明里有 `months` 那一步）跟着对话选择器走：引导开着时改了月份，这次引导换成新的月份，按旧月份选的单作废、
+    回去重选（选择器是权威输入，D-96）。改成「不指定」的回去问月份。只改手上的 ``doc``，存不存由调用方定。回有没有换。"""
+    key = months.step_of(guide)
+    if not key or str(doc.get("period") or "") == str(now.get("period") or ""):
+        return False
+    doc.period = str(now.get("period") or "")
+    answers = {name: value for name, value in steps.without_dependents(guide, _answers(doc), [key]).items() if name != key}
+    doc.answers = json.dumps(answers, ensure_ascii=False, default=str)
+    if doc.status == REVIEWING and steps.state(guide, answers, _decided(guide, doc, answers)) != steps.READY:
+        doc.status = ASKING
+    return True
+
+
+def month_moved(session_id: str) -> None:
+    """页面上改了这段对话的月份（`assistant.api.move`）：开着的、按月份列单的引导当场换过去并告诉页面，不等下一次作答。
+    出错不挡改月份，下一次取卡、作答照样按此刻的月份。"""
+    try:
+        for name in _open_runs(session_id):
+            doc = _locked(name)  # loop-query: 一段对话同一时刻最多一条开着的引导
+            guide = registry.find(doc.business) if doc is not None and doc.status in OPEN else None
+            now = _conversation(session_id)  # loop-query: 同上
+            if guide and not _stale(guide, doc, now) and _follow_month(guide, doc, now):
+                _settle(guide, doc, _answers(doc))  # loop-query: 同上
+        frappe.db.commit()
+    except Exception:  # noqa: BLE001 — 月份已经改好了
+        frappe.db.rollback()
+        frappe.log_error(title="Assistant guide month change failed")
 
 
 def _t(key: str) -> str:
@@ -669,6 +699,9 @@ def _checked(name: str):
         stale = _stale(guide, doc, now)
         if stale:
             _end(doc, EXPIRED, stale)
+        elif _follow_month(guide, doc, now):
+            _settle(guide, doc, _answers(doc))   # 版本 +1：照旧月份看到的那张卡交来的不收，页面换成新的
+            frappe.db.commit()
     return doc, guide, now
 
 
@@ -804,7 +837,10 @@ def answer(name: str, given: Mapping[str, Any], version: int | None = None) -> D
     if any(key in reopened for key in done):
         doc.reopened = json.dumps({key: value for key, value in reopened.items() if key not in done}, ensure_ascii=False, default=str)
     if changed and any(by_key[key].get("apply") for key in changed):
-        _fill_context(doc, _conversation(doc.session_id))
+        now = _conversation(doc.session_id)
+        _fill_context(doc, now)
+        if months.step_of(guide) in changed:
+            doc.period = str(now.get("period") or "")   # 刚答的月份已写回对话，不算在别处改了
     _acted(doc)
     _settle(guide, doc, answers)
     return _shown(doc)
@@ -1283,6 +1319,8 @@ def view_of(name: str) -> Dict[str, Any]:
         # 开始时没定、现在定了的（对话后来挂上公司、选了账套）按此刻的画卡，只在这次回包里补、不存（作答时 `_checked` 才补进记录）；
         # 原来卡上一直写「未选公司」，直到下一次作答
         _fill_context(doc, now)
+        if guide:
+            _follow_month(guide, doc, now)
     out = view(doc)
     if stale:
         out["stale"] = True
@@ -1322,6 +1360,11 @@ def search(name: str, key: str, txt: str = "", start: int = 0, page_length: int 
         frappe.throw(_("Not found"), frappe.DoesNotExistError)
     doc = frappe.get_doc(DOCTYPE, found)
     guide = _guide(doc)
+    if doc.status in OPEN:
+        # 同取卡（:func:`view_of`）：开始时没定、后来在选择器上定了的公司、月份按此刻的搜，不存（D-96：选了月份仍搜不到）
+        now = _conversation(doc.session_id)
+        _fill_context(doc, now)
+        _follow_month(guide, doc, now)
     if _documents(guide):
         if doc.status not in OPEN:
             frappe.throw(_("Invalid request"))

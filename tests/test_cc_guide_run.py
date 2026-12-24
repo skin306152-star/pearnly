@@ -55,7 +55,7 @@ _plan._iso = lambda moment: moment.isoformat() + "Z"
 _plan._to_utc = lambda moment: moment - datetime.timedelta(hours=7)
 sys.modules["pearnly_core.assistant.write_plan"] = _plan
 
-from pearnly_core.assistant.guide import run  # noqa: E402
+from pearnly_core.assistant.guide import months, run  # noqa: E402
 
 GUIDE = {"id": "collection", "label_key": "guide.business.collection", "icon": "wallet", "order": 10, "modes": ["chat"],
          "ledgers": ["express_local"], "opening_key": "guide.open.collection", "source": "form", "writes": True,
@@ -1284,6 +1284,87 @@ class NothingToSplitTests(unittest.TestCase):
         answers = {"invoices": [{"code": "IV1", "amount": "1"}], "methods": steps.NOTHING_TO_SPLIT}
         self.assertEqual(steps.state(guide, answers, {}), steps.READY)
         self.assertEqual(steps.final_values(guide, answers, {})["methods"], [])
+
+
+class FollowsTheMonthTests(Base):
+    """按对话月份列单的引导（D-96）：没定月份时在卡上问、答了写回对话；引导开着时选择器改了月份，按新的走。"""
+
+    GUIDE = {**GUIDE, "id": "documents", "expires": ["company"], "steps": [
+        {"key": "period", "input": "month", "rule": "auto", "default": "months.default", "check": "months.check", "apply": months.APPLY},
+        {"key": "items", "input": "multi", "rule": "always", "search": True, "after": ["period"], "options": "app.by_month"}]}
+    BY = {"2026-11": ["D11"], "2026-12": ["D12"]}
+
+    def setUp(self):
+        super().setUp()
+        self.now["period"] = ""
+        self.moves = []
+        ATTRS.update({"app.GUIDES": [self.GUIDE], "months.default": months.default, "months.check": months.check, months.APPLY: self.move,
+                      "app.review": lambda ctx, draft: {"draft": draft, "rows": ctx["answers"]["items"]},
+                      "app.by_month": lambda ctx, txt="", start=0, page_length=20, codes=None: self.options(self.BY.get(ctx["period"], []), codes)})
+        frappe.db.get_value = lambda doctype, filters, field: filters["name"] if filters["name"] in self.docs else None
+        frappe.get_doc = lambda doctype, name: Doc(self.docs[name])    # 只读那一份：改了不算存
+        self.addCleanup(delattr, frappe.db, "get_value"), self.addCleanup(delattr, frappe, "get_doc")
+
+    def move(self, ctx, value):
+        self.moves.append((ctx["session"], value))
+        self.now["period"] = value
+
+    def keys(self, found):
+        return [q["key"] for q in found["card"]["questions"]]
+
+    def test_no_month_is_asked_on_the_card_and_the_answer_goes_to_the_conversation(self):
+        found = run.start("S1", "documents")
+        self.assertEqual(self.keys(found), ["period"])
+        after = run.answer(found["run"], {"period": "2026-11"}, found["version"])
+        self.assertEqual((self.moves, after["period"], self.keys(after)), ([("S1", "2026-11")], "2026-11", ["items"]))
+        self.assertEqual(after["card"]["questions"][0]["options"], [{"code": "D11", "name": "D11"}])
+        self.assertEqual(run.answer(found["run"], {"items": ["D11"]}, after["version"])["status"], "reviewing")   # 自己答的不算在别处改了
+
+    def test_a_chosen_month_is_not_asked_nor_listed_as_decided(self):
+        self.now["period"] = "2026-11"
+        found = run.start("S1", "documents")
+        self.assertEqual((self.keys(found), found["card"]["decided"]), (["items"], []))
+
+    def test_without_a_company_the_month_cannot_be_kept(self):
+        self.now["company"] = ""
+        found = run.start("S1", "documents")
+        out = run.answer(found["run"], {"period": "2026-11"})
+        self.assertEqual((out["outcome"], _codes(out), self.moves), ("refused", {"period": "company_needed"}, []))
+
+    def test_changing_the_month_on_the_page_moves_the_open_card(self):
+        self.now["period"] = "2026-11"
+        name = run.start("S1", "documents")["run"]
+        seen = run.answer(name, {"items": ["D11"]})
+        self.assertEqual(seen["status"], "reviewing")
+        self.now["period"] = "2026-12"
+        run.month_moved("S1")
+        doc = self.docs[name]
+        self.assertEqual((doc.status, doc.period, json.loads(doc.answers), doc.version), ("asking", "2026-12", {}, seen["version"] + 1))
+        self.assertEqual((run.confirm(name, seen["version"])["outcome"], self.released), ("changed", []))   # 旧卡上点的确定不收
+        self.assertEqual([row["code"] for row in run.search(name, "items")["options"]], ["D12"])
+        self.now["period"] = ""                                                       # 改成不指定：又问月份
+        run.month_moved("S1")
+        self.assertEqual(self.keys(run.view_of(name)), ["period"])
+
+    def test_a_month_changed_elsewhere_is_followed_by_the_search_the_card_and_the_confirmation(self):
+        self.now["period"] = "2026-11"
+        name = run.start("S1", "documents")["run"]
+        seen = run.answer(name, {"items": ["D11"]})
+        self.now["period"] = "2026-12"
+        self.assertEqual([row["code"] for row in run.search(name, "items")["options"]], ["D12"])
+        self.assertEqual((run.view_of(name)["status"], self.docs[name].period), ("asking", "2026-11"))   # 只读，不存
+        out = run.confirm(name, seen["version"])
+        self.assertEqual((out["status"], out["period"], self.released), ("asking", "2026-12", []))      # 照旧月份选的单不办
+
+    def test_a_guide_without_a_month_step_and_an_expired_one_are_left_alone(self):
+        self.now["period"] = "2026-11"
+        name = run.start("S1", "documents")["run"]
+        NOW[0], before = NOW[0] + datetime.timedelta(hours=5), NOW[0]
+        self.addCleanup(NOW.__setitem__, 0, before)
+        self.now["period"] = "2026-12"
+        run.month_moved("S1")
+        self.assertEqual((self.docs[name].period, self.docs[name].version), ("2026-11", 1))
+        self.assertFalse(run._follow_month(GUIDE, self.docs[name], self.now))
 
 
 class FactsAreTextTests(unittest.TestCase):

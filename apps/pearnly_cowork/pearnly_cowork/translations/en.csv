@@ -3602,6 +3602,7 @@ guide.step.company.text,Text
 guide.step.documents.action,Action
 guide.step.documents.item,Document
 guide.step.documents.items,Documents
+guide.step.documents.period,Month
 guide.step.folder_task.account,Account
 guide.step.folder_task.action,Action
 guide.step.folder_task.book,Account Set

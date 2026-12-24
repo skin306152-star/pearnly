@@ -983,6 +983,7 @@ Mismatch,不一致
 Missing Values Required,必須項目が未入力です
 Mode of Payment,支払方法
 Modes of Payment,支払方法
+Month,月
 Monthly,毎月
 More Filters,追加フィルタ
 More details,その他の情報
@@ -2921,6 +2922,7 @@ guide.step.documents.direction,種類
 guide.step.documents.item,書類
 guide.step.documents.items,書類
 guide.step.documents.kind,印刷
+guide.step.documents.period,月
 guide.step.documents.reason,取消理由
 guide.step.inventory.product,商品
 guide.step.inventory.view,表示

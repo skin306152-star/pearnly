@@ -84,11 +84,11 @@ def open_business(business):
             "keys: [...(card()?.querySelectorAll('[data-slot=\"cc-guide-question\"]')||[])].map(x=>x.dataset.key)};"}
 
 
-def answer(want: dict, name: str = "作答"):
-    """一页一题答到卡离开问题页（复核卡 / 确定卡 / 结果）；回每页 {key, input, did}。要选的项在「显示更多」后面时先点开再选。"""
-    return {"name": name, "js": JS + HELP + f"const WANT={json.dumps(want, ensure_ascii=False)}; " +
+def answer(want: dict, name: str = "作答", stop: str = ""):
+    """一页一题答到卡离开问题页（复核卡 / 确定卡 / 结果），给了 ``stop`` 就停在那一题；回每页 {key, input, did}。要选的项在「显示更多」后面时先点开再选。"""
+    return {"name": name, "js": JS + HELP + f"const WANT={json.dumps(want, ensure_ascii=False)}, STOP={json.dumps(stop)}; " +
             "const pages=[]; for(let k=0;k<12;k++){ const c=card(); const qn=c?.querySelector('[data-slot=\"cc-guide-question\"]'); "
-            " if(!qn) break; const key=qn.dataset.key, input=qn.dataset.input; let did=''; "
+            " if(!qn) break; const key=qn.dataset.key, input=qn.dataset.input; let did=''; if(STOP&&key===STOP) break; "
             " const opts=[...qn.querySelectorAll('[data-slot=\"cc-guide-option\"]')]; "
             " if(key in WANT){ const w=WANT[key]; "
             "  if(input==='file'){ for(const n of [].concat(w)){ const row=opts.find(o=>o.dataset.fileName===n); if(row&&!row.hasAttribute('data-checked')) row.click(); await sleep(150);} did='file'; } "

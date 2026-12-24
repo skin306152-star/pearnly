@@ -983,6 +983,7 @@ Mismatch,Mismatch
 Missing Values Required,Missing Values Required
 Mode of Payment,Mode of Payment
 Modes of Payment,Modes of Payment
+Month,Month
 Monthly,Monthly
 More Filters,More Filters
 More details,More details
@@ -2921,6 +2922,7 @@ guide.step.documents.direction,Type
 guide.step.documents.item,Document
 guide.step.documents.items,Documents
 guide.step.documents.kind,Print
+guide.step.documents.period,Month
 guide.step.documents.reason,Void Reason
 guide.step.inventory.product,Product
 guide.step.inventory.view,View

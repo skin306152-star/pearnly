@@ -2534,6 +2534,7 @@ Export review workbook	导出复核工作簿	ส่งออกสมุดง�
 Delete the documents?	要删除单据吗？	ลบเอกสารหรือไม่	書類を削除しますか？	guide.consent.pending.delete
 Documents	单据	เอกสาร	書類	guide.business.documents
 Action	操作	การดำเนินการ	操作	guide.step.documents.action
+Month	月份	เดือน	月	guide.step.documents.period
 Document	单据	เอกสาร	書類	guide.step.documents.item
 Documents	单据	เอกสาร	書類	guide.step.documents.items
 Delete the documents?	要删除单据吗？	ลบเอกสารหรือไม่	書類を削除しますか？	guide.consent.documents.delete

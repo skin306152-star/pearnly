@@ -983,6 +983,7 @@ Mismatch,不一致
 Missing Values Required,缺少必填项
 Mode of Payment,付款方式
 Modes of Payment,付款方式
+Month,月份
 Monthly,每月
 More Filters,更多筛选条件
 More details,其他资料
@@ -2921,6 +2922,7 @@ guide.step.documents.direction,业务类型
 guide.step.documents.item,单据
 guide.step.documents.items,单据
 guide.step.documents.kind,打印
+guide.step.documents.period,月份
 guide.step.documents.reason,作废原因
 guide.step.inventory.product,物料
 guide.step.inventory.view,显示方式

@@ -4152,6 +4152,21 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.cc.guide.documents-no-month"
+title = "Cowork 版 CC「单据」引导：对话没定月份时在卡上问，答了选择器跟着变、清单与搜索都有单；中途改月份，清单跟着换（D-96）"
+module = "scripts/flows/cowork_cc_guide_no_month.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guided/pending.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/months.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
+]
+
+[[flow]]
 id = "cowork.cc.guide.documents-operator"
 title = "Cowork 版 CC「单据」引导（代录对话）真页面：选删除 → 选单 → 复核 → 允许 → 结果卡已删除 1 条；票真删了"
 module = "scripts/flows/cowork_cc_guide_documents_operator.py"
@@ -4867,6 +4882,22 @@ viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_guide_pending.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_pending.py",
+]
+
+[[flow]]
+id = "erp.cc.guide.documents-no-month"
+title = "ERP 版 CC「单据」引导：对话没定月份时在卡上问，答了选择器跟着变、清单与搜索都有单；中途改月份，清单跟着换（D-96）"
+module = "scripts/flows/erp_cc_guide_no_month.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_guide_pending.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_pending.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/months.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
 ]
 
 [[flow]]

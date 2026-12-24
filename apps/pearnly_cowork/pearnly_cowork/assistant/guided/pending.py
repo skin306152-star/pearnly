@@ -296,9 +296,13 @@ GUIDES = [
      "consent": {"key": "action", "value": "delete"},
      "steps": [
          {"key": "action", "input": "choice", "rule": "always", "options": "pearnly_cowork.assistant.guided.pending.action_options"},
-         {"key": "item", "input": "choice", "rule": "always", "search": True, "after": ["action"],
+         # 清单按对话选择器的月份；没定的在这里问
+         {"key": "period", "input": "month", "rule": "auto",
+          "default": "pearnly_core.assistant.guide.months.default", "check": "pearnly_core.assistant.guide.months.check",
+          "apply": "pearnly_core.assistant.guide.months.apply"},
+         {"key": "item", "input": "choice", "rule": "always", "search": True, "after": ["action", "period"],
           "when": {"key": "action", "in": ["handle", "review"]}, "options": "pearnly_cowork.assistant.guided.pending.item_options"},
-         {"key": "items", "input": "multi", "rule": "always", "search": True, "after": ["action"],
+         {"key": "items", "input": "multi", "rule": "always", "search": True, "after": ["action", "period"],
           "when": {"key": "action", "in": ["export", "delete"]}, "options": "pearnly_cowork.assistant.guided.pending.item_options"},
      ],
      "draft": "pearnly_cowork.assistant.guided.pending.draft", "review": "pearnly_cowork.assistant.guided.pending.review",

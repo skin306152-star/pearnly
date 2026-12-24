@@ -983,6 +983,7 @@ Mismatch,ไม่ตรงกัน
 Missing Values Required,ยังไม่ได้กรอกข้อมูลที่จำเป็น
 Mode of Payment,วิธีการชำระเงิน
 Modes of Payment,วิธีชำระเงิน
+Month,เดือน
 Monthly,ทุกเดือน
 More Filters,ตัวกรองเพิ่มเติม
 More details,ข้อมูลเพิ่มเติม
@@ -2921,6 +2922,7 @@ guide.step.documents.direction,ประเภท
 guide.step.documents.item,เอกสาร
 guide.step.documents.items,เอกสาร
 guide.step.documents.kind,พิมพ์
+guide.step.documents.period,เดือน
 guide.step.documents.reason,เหตุผลในการยกเลิก
 guide.step.inventory.product,สินค้า
 guide.step.inventory.view,มุมมอง

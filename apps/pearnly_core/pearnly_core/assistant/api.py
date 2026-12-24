@@ -47,8 +47,12 @@ def ledger_options(project, period=None, scope=None, mode=None):
 # 改对话的处理月份、分店、本对话账套（ledger，右栏下拉）；project 是它现在的公司（不能换公司，见 `sessions.move`）
 @frappe.whitelist(methods=["POST"])
 def move(session_id, project="", period=None, scope=None, ledger=None):
-    return sessions.move(session_id, project or "", period=period or None, scope=scope or None,
-                         ledger_id=ledger or None)
+    from pearnly_core.assistant.guide import run
+
+    moved = sessions.move(session_id, project or "", period=period or None, scope=scope or None,
+                          ledger_id=ledger or None)
+    run.month_moved(session_id)  # 开着的「单据」引导跟着换月份
+    return moved
 
 
 # 还没挂公司的对话：用户在「选择公司」里选了一家，挂上（只能从「最近」挂一次，见 `sessions.file_first`）
