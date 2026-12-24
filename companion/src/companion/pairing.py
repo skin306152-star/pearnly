@@ -20,7 +20,7 @@ from typing import List, Optional
 
 import httpx
 
-from . import autostart, channel
+from . import autostart, channel, scan_pace
 from .account_probe import AccountSet, probe_account_sets, with_identity
 from .config import CompanionConfig
 from .express_places import trim_root
@@ -142,6 +142,27 @@ def _report_with_retry(qc_cfg: QueueClientConfig, **report) -> dict:
     raise RuntimeError("unreachable")
 
 
+def _check_in(qc_cfg: QueueClientConfig, lang: str, **report) -> tuple:
+    """配对时连一次 Pearnly（校验密钥、上报）→ ``(回复, None)`` 或 ``({}, 失败结果)``。"""
+    try:
+        hb = _report_with_retry(qc_cfg, **report)
+    except httpx.HTTPStatusError as e:
+        cat = http_status_category(e.response.status_code)
+        if cat == "auth":
+            return {}, _failure("pair_err_invalid_code", lang)
+        if cat == "disabled":
+            return {}, _failure("pair_err_disabled", lang)
+        if cat == "push_off":
+            return {}, _failure("pair_err_push_off", lang)
+        return {}, _failure("pair_err_http", lang, code=e.response.status_code)
+    except Exception:
+        log.exception("配对时连接 Pearnly 失败")
+        return {}, _failure("pair_err_network", lang)
+    if not hb.get("ok"):
+        return {}, _failure("pair_err_rejected", lang)
+    return hb, None
+
+
 def _clean_roots(roots) -> list:
     """配对授权的数据根：去空、去重（按写法），末尾斜杠去掉但盘符根留反斜杠（``Z:\\``，:func:`express_places.trim_root`）。"""
     return list(dict.fromkeys(trim_root(root) for root in roots or () if trim_root(root)))
@@ -158,6 +179,35 @@ def _device_state_after(cfg: CompanionConfig, token: str, previous_token: str) -
     for old in (previous_token, token):
         device_link.ANNOUNCER.forget(old)
     return ""
+
+
+def _save_member(target: CompanionConfig, profile_store, enable_autostart: bool, lang: str) -> Optional[PairResult]:
+    """配好的 Express 成员存盘、打开开机自启；存不下回失败结果。"""
+    try:
+        if profile_store is not None:
+            profile_store.save_profile(target)
+            if isinstance(profile_store, ProfileStore) and \
+                    not any(item.profile_id == target.profile_id for item in profile_store.profiles):
+                # 换密钥的这个成员刚在别处被删（ProfileStore 不把已删的写回）：新密钥没存下，不报成功
+                raise ProfileStoreError("profile removed elsewhere")
+        else:
+            target.save()
+    except ProfileStoreError:
+        log.exception("保存 Express 连接失败")
+        return _failure("pair_err_profile_save", lang)
+
+    if enable_autostart:
+        try:
+            autostart.enable()
+            target.update(autostart=True)
+            if profile_store is not None:
+                profile_store.save_profile(target)
+            else:
+                target.save()
+        except Exception:
+            log.exception("写开机自启失败(忽略 · 不阻断配对)")
+
+    return None
 
 
 def pair(
@@ -199,7 +249,7 @@ def pair(
         # 账套由网页第一步选（用户 2026-09-26），这里的 chosen 只是界面上看不到的内部默认：它够不到就换成
         # 第一个本机够得到的账套，不因此拦住配对（2026-09-27 真机：默认账套目录不存在 → 配对失败）。
         reachable = next((item for item in (all_sets or []) if str(getattr(item, "path", "") or "").strip()
-                          and Path(str(item.path)).exists()), None)
+                          and scan_pace.GATE.reachable(item.path) and Path(str(item.path)).exists()), None)
         if reachable is None:
             key, fmt = _dir_missing_spec(account_dir)
             return _failure(key, lang, **fmt)
@@ -225,14 +275,18 @@ def pair(
         for item in sets
     }
     current_root = ntpath.normcase(ntpath.normpath(effective_root.replace("/", "\\")))
+    unread = False
     for root in roots:
         normalized_root = ntpath.normcase(ntpath.normpath(root.replace("/", "\\")))
         if normalized_root == current_root:
             continue
         try:
+            if not scan_pace.GATE.reachable(root):  # 服务器不在：不去碰它（每个根都会卡到系统超时）
+                raise OSError("host is out of reach")
             discovered = probe_account_sets(root)
         except Exception:
             log.warning("授权数据根暂时无法读取:%s", root)
+            unread = True
             continue
         for item in discovered:
             identity = ntpath.normcase(
@@ -260,29 +314,19 @@ def pair(
     }
     # 科目映射(配对窗全自动取值,见 pairing_flow.auto_mapping)· 随配对即时上报 + 存本地。
     _mapping = {k: str((mapping or {}).get(k) or "").strip() for k in ACCOUNT_MAP_KEYS}
-    try:
-        hb = _report_with_retry(
-            qc_cfg,
-            # 每行带上文件号与网络路径（多台电脑认同一份账套，与心跳同一套，account_probe.with_identity）
-            account_sets=with_identity([asdict(a) for a in sets]),
-            method="dbf",
-            selected=selected,
-            mapping=_mapping,
-        )
-    except httpx.HTTPStatusError as e:
-        cat = http_status_category(e.response.status_code)
-        if cat == "auth":
-            return _failure("pair_err_invalid_code", lang)
-        if cat == "disabled":
-            return _failure("pair_err_disabled", lang)
-        if cat == "push_off":
-            return _failure("pair_err_push_off", lang)
-        return _failure("pair_err_http", lang, code=e.response.status_code)
-    except Exception:
-        log.exception("配对时连接 Pearnly 失败")
-        return _failure("pair_err_network", lang)
-    if not hb.get("ok"):
-        return _failure("pair_err_rejected", lang)
+    # 换密钥的成员、又有数据根没读到：名单不全就不整份报（会把没读到的那些账套从服务端抹掉），随后的心跳用本机存的上次清单报全
+    keep_reported = unread and bool(getattr(cfg, "paired", False))
+    hb, refused = _check_in(
+        qc_cfg, lang,
+        # 每行带上文件号与网络路径（多台电脑认同一份账套，与心跳同一套，account_probe.with_identity）
+        account_sets=None if keep_reported else with_identity([asdict(a) for a in sets]),
+        account_sets_unchanged=keep_reported,
+        method="dbf",
+        selected=selected,
+        mapping=_mapping,
+    )
+    if refused is not None:
+        return refused
     identity = _connection_identity(hb, token)
     # account_set 唯一键 = 账套 PATH(端侧选定即权威);云端 config.account_set 由本心跳上报存入,
     # 不反向覆盖(避免旧 DATAT 默认串账套)。
@@ -310,29 +354,9 @@ def pair(
         **identity,
         **_mapping,
     )
-    try:
-        if profile_store is not None:
-            profile_store.save_profile(target)
-            if isinstance(profile_store, ProfileStore) and \
-                    not any(item.profile_id == target.profile_id for item in profile_store.profiles):
-                # 换密钥的这个成员刚在别处被删（ProfileStore 不把已删的写回）：新密钥没存下，不报成功
-                raise ProfileStoreError("profile removed elsewhere")
-        else:
-            target.save()
-    except ProfileStoreError:
-        log.exception("保存 Express 连接失败")
-        return _failure("pair_err_profile_save", lang)
-
-    if enable_autostart:
-        try:
-            autostart.enable()
-            target.update(autostart=True)
-            if profile_store is not None:
-                profile_store.save_profile(target)
-            else:
-                target.save()
-        except Exception:
-            log.exception("写开机自启失败(忽略 · 不阻断配对)")
+    failed = _save_member(target, profile_store, enable_autostart, lang)
+    if failed is not None:
+        return failed
 
     from .logger import activity
 
@@ -344,6 +368,61 @@ def pair(
         writable=chosen.writable,
         account_sets=len(sets),
     )
+
+
+def pair_waiting(
+    *,
+    token: str,
+    express_root: str = "",
+    authorized_roots: Optional[List[str]] = None,
+    enable_autostart: bool = True,
+    lang: str = "",
+    config: CompanionConfig,
+    profile_store: Optional[ProfileStore] = None,
+) -> PairResult:
+    """连上这台电脑，账套这会儿读不到（账套所在的服务器关着、登记表正被占着）：只校验密钥、存成 Express 成员（D-107，12-25）。
+
+    配对认的是电脑，不是账套：原来先读登记表、读不到就整个「配对失败」，夜里服务器一关，换密钥、重新连接、重装后都连不上。
+    成员原来的默认账套、行号、科目原样留着；新成员先没有默认账套，心跳读到账套后自己定（worker._settle_account）。
+    账套名单不报（服务端留着上一份）；心跳照常按授权的数据根与位置扫，服务器回来就报上去。"""
+    code = str(token or "").strip()
+    token, backend_url = _code_parts(code, config)
+    if not code and not token:
+        return _failure("pair_err_code_required", lang)
+    if not channel.known(token) or not backend_url.startswith(("https://", "http://")):
+        return _failure("pair_err_token_format", lang)
+    hb, refused = _check_in(
+        QueueClientConfig(backend_url=backend_url, bearer_token=token, companion_id="pair-probe"), lang,
+        account_sets=None, account_sets_unchanged=True, method="dbf")
+    if refused is not None:
+        return refused
+    previous_token = str(getattr(config, "bearer_token", "") or "").strip()
+    roots = _clean_roots(authorized_roots)
+    root = trim_root(express_root)
+    target = replace(config) if profile_store is not None else config
+    target.update(
+        bearer_token=token,
+        backend_url=backend_url,
+        method="dbf",
+        express_root=root,
+        authorized_roots=roots,
+        express_exe=str(Path(root) / "ExpressI.exe") if root else "",
+        paired=True,
+        kind="express",
+        pool=False,
+        waiting_account=not str(getattr(config, "account_dir", "") or "").strip(),
+        device_state=_device_state_after(config, token, previous_token),
+        **_connection_identity(hb, token),
+    )
+    failed = _save_member(target, profile_store, enable_autostart, lang)
+    if failed is not None:
+        return failed
+    log.info("已连接；账套这会儿读不到，读到后自动补上（数据根 %d 个）", len(roots))
+    company = str(target.account_company or target.endpoint_name or "Express")
+    from .logger import activity
+
+    activity("log_paired", lang=target.ui_lang, company=company)
+    return PairResult(True, company=company)
 
 
 # ── MR.ERP 的小助手成员：只读文件夹（定时任务，2026-10-09）────────────────────────────

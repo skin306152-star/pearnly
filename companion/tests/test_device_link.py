@@ -583,6 +583,7 @@ def test_an_express_code_still_needs_express_for_an_existing_writer(tmp_path, mo
     member = store.profiles[0]
     monkeypatch.setattr(pairing, "connection_kind", lambda code, cfg=None: "express")
     monkeypatch.setattr(pairing_flow, "member_roots", lambda cfg: [])
+    monkeypatch.setattr(pairing_flow, "place_away", lambda place, retry=False: False)  # 位置所在的盘在，确实没有 Express
     result = pairing_flow.run(_reload(store), "exp_C1_new@testcowork.pearnly.com", roots=[],
                               profile_id=member.profile_id)
     assert result.ok is False and result.error_key == pairing_flow.NEED_ROOTS
