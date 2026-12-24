@@ -92,7 +92,7 @@ flows = ["erp.cc.operator.intake", "erp.cc.guide.documents-edit", "erp.cc.guide.
 cell = "erp_direct.express_local"
 basis = "ERP 声明 purchase 11-23 放开直写（modes = chat + operator，同 Cowork；主会话 11-23）：题卡与代录同一张（同一份写账前置判定，test_cc_guide_documents 直写与代录同卡），确定时写入计划逐张重算判定、直写调 express.guide_documents.confirm 走网页同一个入账函数 submit_chat（付款没定 / 行没定的这一张留下）；离线单测 test_erp_guide_documents，页面流程真点卡从题到结果（本地 Express）；11-28 加交文件那段：先选业务再用输入框 + 上传只发文件，进该业务引导并交识别（erp.cc.guide.purchase-composer，修前没卡、没运行）"
 page_flows = ["erp.cc.guide.purchase", "erp.cc.guide.purchase-composer", "erp.cc.guide.guessed-composer", "erp.cc.guide.review-changed", "erp.cc.guide.review-printed", "erp.cc.guide.stopped-express"]  # guessed-composer 12-04 B2：不点业务交票开卡、不交模型
-flows = ["erp.cc.guide.after-push-choice"]  # 12-18 车 2：确定后写入停在要人选，同一张卡原地转回出题
+flows = ["erp.cc.guide.after-push-choice", "erp.cc.guide.unwritable-answer", "erp.cc.guide.unwritable-answer-page"]  # 12-18 车 2：确定后写入停在要人选，同一张卡原地转回出题；unwritable-* 12-25 D-111：没读到供应商的几张各缺仓库 / 物料，答过的题不跳不丢，交上去到复核
 
 [[row.link]]
 cell = "erp_direct.mrerp"

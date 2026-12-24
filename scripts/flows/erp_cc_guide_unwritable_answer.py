@@ -28,7 +28,7 @@ import base64, hashlib, copy
 from pearnly_core.assistant import sessions
 from pearnly_core.assistant.guide import run
 from pearnly_erp_portal.express import facts, push, target
-from pearnly_erp_portal.integrations import intake, line_items
+from pearnly_erp_portal.integrations import intake
 frappe.db.set_value("User", {USER!r}, "language", "zh")
 frappe.set_user({USER!r})
 co, tag, day = {co!r}, {tag!r}, frappe.utils.today()
@@ -49,11 +49,9 @@ for which, party, line_known, store_known in (("a", "", True, False), ("b", "", 
                            "party": "@doc", "is_paid": 1, "payment_method": "cash", "source_file": file.file_url,
                            "source_file_name": file.name, "file_hash": hashlib.sha256((tag + which).encode()).hexdigest(),
                            "received_at": frappe.utils.now(), "result": json.dumps(result, ensure_ascii=False)}}).insert(ignore_permissions=True)
-    value = line_items.prepare(doc, result)
-    value["lines"] = [{{**line, "item_type": "goods", "product": product if line_known else None, "new": False, "decided": line_known}}
-                      for line in value["lines"]]
-    value["warehouse"] = store if store_known else ""
-    value["payment_decided"] = True
+    # 行选择直接写成要的样子（同识别后预选存下的形状），不走识别后的预选：这条不开单据
+    value = {{"lines": [{{"item_type": "goods", "product": product if line_known else None, "new": False, "decided": line_known}}],
+              "warehouse": store if store_known else "", "payment_decided": True}}
     frappe.db.set_value(intake.DOCTYPE, doc.name, "line_choices", json.dumps(value))
     names[which] = doc.name
 # 账套主档：同 `erp_cc_operator_intake`，没落地就放一份最小的，已在就补两个合格的存货科目组（物料答「新建」时要），收尾按原样还原
