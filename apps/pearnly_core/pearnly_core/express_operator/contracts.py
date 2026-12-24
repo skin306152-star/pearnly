@@ -132,7 +132,13 @@ CREDIT_DOCTYPES = ("RR", "IV")
 _DIRECT_ONLY_HEADER = ("guided", "cash_account", "pos")
 PAY_METHOD_KEY = "pay_method"  # 同 `express_rules.push.pay_method.PAYLOAD_KEY`（测试守着）
 _DIRECT_ONLY_LINE = ("cost_choice", "cost", "remarks")
-_DIRECT_ONLY_PARTY = ("type", "payterm")
+_DIRECT_ONLY_PARTY = ("type",)
+
+
+def _without_party_terms(payload: dict) -> dict:
+    """新对方档的账期（对方块 ``payterm``）桌面端代录还不收：去掉它，新档照旧记 0；这张单的到期日照带。不改传进来的载荷。"""
+    return {**payload, **{side: {key: value for key, value in payload[side].items() if key != "payterm"}
+                          for side in ("supplier", "customer") if isinstance(payload.get(side), dict) and "payterm" in payload[side]}}
 
 
 def _operator_guided_floor(payload: dict, target: str = TARGET_EXPRESS) -> int:
@@ -189,6 +195,7 @@ def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, targ
         # 「用哪种付款方式」（载荷 30）是直写用的：代录在 Express 界面里照菜单录，去掉它、版本退回不带它时的数
         payload = {**payload, "payload_version": int(payload[PAY_METHOD_KEY].get("otherwise") or 1)}
         payload.pop(PAY_METHOD_KEY)
+    payload = _without_party_terms(payload)
     info = {"id": str(batch.get("id") or ""), "index": int(batch.get("index") or 0),
             "total": int(batch.get("total") or 0), "start_at": float(batch.get("start_at") or 0)}
     if batch.get("doc"):
