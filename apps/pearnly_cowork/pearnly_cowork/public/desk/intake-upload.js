@@ -98,8 +98,9 @@
 	// 明细四列照旧版（名称 / 数量 / 单价 / 金额，键是 `price` / `subtotal`），能改、不能增删行；
 	// 行级过账类型是新平台加的（Express 行级判据 `item_posting_kinds`），MR.ERP 批次不摆。
 	// 仓库（11-08）：推往多仓 Express 账套（在用的仓 ≥ 2，CC 桌面版 1.12.18 起报）的票每行可选进哪个仓；空＝记住的 / 默认仓 / 主仓。
-	const ITEM_COLUMNS = ["name", "qty", "price", "subtotal", "posting_kind", "location"];
-	const OPTIONAL_COLUMNS = new Set(["posting_kind", "location"]);  // 选回空＝不声明，从记录里去掉这一键
+	// 单位（12-24 D-99）：票面写的原文，写账按它换算库存数量，读错了在这里改；空＝票面没写。
+	const ITEM_COLUMNS = ["name", "qty", "unit", "price", "subtotal", "posting_kind", "location"];
+	const OPTIONAL_COLUMNS = new Set(["unit", "posting_kind", "location"]);  // 选回空＝不声明，从记录里去掉这一键
 	// 过账类型是 `service` / `stock`（DocType 的 Select）：下拉的选项文案按术语表来。
 	const KIND_OPTIONS = [{value: "", label: ""}, {value: "service", label: __("Service")},
 		{value: "stock", label: __("Stock")}];
@@ -413,7 +414,7 @@
 			{fieldtype: "Section Break", label: t("intake.nav.items"), fieldname: "items_section"},
 			{fieldtype: "HTML", fieldname: "lines"},
 			{fieldtype: "Button", fieldname: "add_line", label: __("Add Row"), click: () => {
-				lines.push(add_line({name: "", qty: "", price: "", subtotal: "", posting_kind: ""}, lines.length, null));
+				lines.push(add_line({name: "", qty: "", unit: "", price: "", subtotal: "", posting_kind: ""}, lines.length, null));
 				sync_save();
 			}},
 			// 一次设好每一行的过账类型（11-06 按行选物料，评估 2026-11-06 第 15 节 C9）：原生弹窗 + 表格，写回各行，存法同逐行改
@@ -550,13 +551,19 @@
 			outer.sections[0].columns.forEach(column => column.wrapper.addClass("px-0"));
 			const line_form = p.layout(outer.fields_dict.item.$wrapper, [
 				{fieldtype: "Data", fieldname: "name", label: t("intake.item.name"), read_only: !reviewable},
+				// 一行一节、成对左右摆：数量｜单位、单价｜金额、过账类型｜仓库；手机上单位紧跟在数量下面
+				{fieldtype: "Section Break"},
 				{fieldtype: "Data", fieldname: "qty", label: __("Quantity"), read_only: !reviewable},
-				// 过账类型与仓库成对同一行（两栏各三格：名称｜单价、数量｜金额、过账类型｜仓库）
+				{fieldtype: "Column Break"},
+				{fieldtype: "Data", fieldname: "unit", label: __("Unit"), read_only: !reviewable},
+				{fieldtype: "Section Break"},
+				{fieldtype: "Data", fieldname: "price", label: __("Unit Price"), read_only: !reviewable},
+				{fieldtype: "Column Break"},
+				{fieldtype: "Data", fieldname: "subtotal", label: __("Amount"), read_only: !reviewable},
+				{fieldtype: "Section Break"},
 				{fieldtype: "Select", fieldname: "posting_kind", label: __("Posting Kind"), options: KIND_OPTIONS,
 					hidden: no_kind, read_only: !reviewable},
 				{fieldtype: "Column Break"},
-				{fieldtype: "Data", fieldname: "price", label: __("Unit Price"), read_only: !reviewable},
-				{fieldtype: "Data", fieldname: "subtotal", label: __("Amount"), read_only: !reviewable},
 				{fieldtype: "Select", fieldname: "location", label: __("Warehouse"),
 					options: [{value: "", label: ""}, ...warehouse_options], hidden: warehouse_options.length ? 0 : 1,
 					read_only: !reviewable},
@@ -578,8 +585,7 @@
 		};
 		const show_items = items => {
 			const list = Array.isArray(items) ? items : [];
-			// 数量显示同复核卡（3.00 → 3）；没改过的格子不写回，记录里仍是识别原文（`collect_into`）
-			shown_items = list.map(row => ({name: row?.name ?? "", qty: p.quantity_text(row?.qty), price: row?.price ?? "",
+			shown_items = list.map(row => ({name: row?.name ?? "", qty: row?.qty ?? "", unit: row?.unit ?? "", price: row?.price ?? "",
 				// 旧版：金额没有 `subtotal` 时显示 `amount`，改过就写回 `subtotal`。
 				subtotal: row?.subtotal ?? row?.amount ?? "", posting_kind: row?.posting_kind || "", location: row?.location || ""}));
 			items_form.fields_dict.lines.$wrapper.empty();
