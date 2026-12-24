@@ -83,3 +83,34 @@ def test_the_method_is_checked_against_the_book_before_anything_is_opened(book):
     assert refused[0] == "ACCOUNT_NOT_POSTABLE" and "its account is now" in refused[1]
     plain = _bought()
     assert payment.settle(book, plain) == (plain, None) and from_payload("D1", plain).pay_prefix == ""
+
+
+def test_the_takeover_may_not_touch_the_payment_tab():
+    from companion.express_operator.engine import Engine
+
+    for text in ("F7", "f7", "ctrl+F7", "Alt+A", "alt a"):
+        assert payment.is_payment_key(text), text
+        with pytest.raises(ValueError, match="payment tab"):
+            Engine.member(_Quiet(), "key", {"text": text})
+    for text in ("F8", "Return", "Tab", "alt+s", "a", "ctrl+a", "Down"):
+        assert not payment.is_payment_key(text), text
+
+
+class _Quiet:
+    """只看按键收不收：动作不许发出去。"""
+
+    def _no_choice_box(self):
+        pass
+
+    def act(self, *args, **kwargs):
+        raise AssertionError("the key was sent")
+
+
+def test_the_recipe_and_the_fixed_steps_do_not_use_those_keys():
+    from pathlib import Path
+
+    folder = Path(payment.__file__).parent
+    for path in [*folder.glob("*.py"), *(folder / "recipes").glob("*.json")]:
+        if path.name != "payment.py":
+            text = path.read_text(encoding="utf-8")
+            assert "{F7}" not in text and "%a" not in text and "alt+a" not in text.lower(), path.name
