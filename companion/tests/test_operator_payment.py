@@ -8,7 +8,7 @@ import pytest
 from companion.express_operator import book as B
 from companion.express_operator import payment
 from companion.express_operator.draft import Draft, Line, from_payload
-from test_pay_method import BANK, OTHER, _bought, _way, book  # noqa: F401
+from test_pay_method import BANK, CASH, OTHER, _bought, _way, book  # noqa: F401
 from test_stock_location import acct  # noqa: F401
 
 
@@ -142,6 +142,26 @@ def test_the_journal_has_to_follow_the_method_and_balance():
     assert lines(goods, (BANK, "1", total)) == []
     assert lines(goods, (OTHER, "1", total)) == ["journal"]                                       # 还贷现金
     assert lines(goods, (OTHER, "1", total), (BANK, "1", total)) == ["journal_balance"]           # 新行记上了、旧行没删
+
+
+def test_a_method_on_the_cash_account_itself_is_told_apart_by_the_header(book):  # noqa: F811
+    """方式的科目就是账套现金科目（97 本真账套里 86 本有）：凭证两种记法一样，刚存成付现金时已经在它上面，不能当成改了一半。"""
+    from account_rules_fixture import seed
+
+    seed(book, "ISRUN", [{"DOCTYP": "ZP", "DOCCOD": "09", "PREFIX": "C1", "ACCNUM01": CASH}])
+    for prefix, account, same in (("C1", CASH, True), ("TN", BANK, False)):
+        payload, refused = payment.settle(book, _bought(**_way(prefix, account)))
+        assert refused is None and from_payload("D1", payload).pay_is_cash is same
+    draft = _paid("HP", "C1")
+    draft.pay_account, draft.pay_is_cash = CASH, True
+    total = draft.totals()["total"]
+    journal = [{"VOUCHER": "HP0000093", "ACCNUM": account, "TRNTYP": side, "AMOUNT": total} for account, side in (("5101", "0"), (CASH, "1"))]
+    head, rows = _rows(draft, cash=total, lines=[])
+    rows["GLJNLIT"] = journal
+    assert payment.recorded_as_cash(draft, head, rows) and "method" in [name for name, _want, _got in payment.problems(draft, head, rows)]
+    head, rows = _rows(draft, lines=[("C1HP0000093", total)])
+    rows["GLJNLIT"] = journal
+    assert payment.problems(draft, head, rows) == [] and not payment.recorded_as_cash(draft, head, rows)
 
 
 def test_a_book_without_the_newer_columns_is_not_judged_wrong():
