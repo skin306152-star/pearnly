@@ -435,23 +435,30 @@ class BackgroundDesk(WindowsDesk):
         started = time.monotonic()
         deadline = started + max_ms / 1000
         main = self._main_hwnd()
-        last, quiet = None, 0
+        last, quiet, answered = None, 0, 0
         time.sleep(0.03)
         while time.monotonic() < deadline:
             left = max(1, int((deadline - time.monotonic()) * 1000))
             t0 = time.monotonic()
-            self._send_message(main, 0x0000, 0, 0, left, track=False)  # WM_NULL：Express 忙完才回
+            answered = answered + 1 if self._answers(main, left) else 0  # WM_NULL：Express 忙完才回；无响应时立刻回「没回」
             busy = time.monotonic() - t0 > 0.02
             info = self._thread_info()
             now = (int(info.hwndFocus or 0), int(info.hwndActive or 0), len(self._tops()))  # 只数窗口、不读字
             quiet = quiet + 1 if (now == last and not busy) else 0
             if quiet >= 2:
-                if self.echo:
+                if self.echo and answered >= 2:   # 没回不算处理完：等它恢复，投给它的回车才轮到
                     self.echo.settled()
                 break
             last = now
             time.sleep(0.03)
+        if self.echo and not answered:
+            self.echo.busy()
         return time.monotonic() - started
+
+    def _answers(self, hwnd, timeout_ms: int) -> bool:
+        """Express 有没有在时限内回一个空消息。"""
+        ok = user32.SendMessageTimeoutW(hwnd, 0x0000, 0, 0, 0x2, timeout_ms, ctypes.byref(ctypes.c_size_t()))
+        return bool(ok) and not self._hung(hwnd)
 
     def _do(self, a: Dict) -> Dict:
         op = a.get("do")
