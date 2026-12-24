@@ -215,8 +215,8 @@ def get_all(doctype, filters=None, fields=None, pluck=None, limit=None, order_by
         rows = rows[:count]
     if pluck:
         return [row.get(pluck) for row in rows]
-    keys = fields or ["name"]
-    return [_Row({key: row.get(key) for key in keys}) for row in rows]
+    keys = [(key.split(" as ")[0].strip(), key.split(" as ")[-1].strip()) for key in fields or ["name"]]  # 原生的「栏 as 别名」
+    return [_Row({alias: row.get(key) for key, alias in keys}) for row in rows]
 
 
 def get_doc(doctype, name=None, for_update=False):

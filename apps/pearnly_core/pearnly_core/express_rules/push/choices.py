@@ -471,8 +471,9 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
         _missing_customer(fields, config, remembered, applied, needed)
         return
     value = chosen("party", subject)
-    if value and value != NEW and not same_entity_possible([row for row in rows if row.get("code") == value], tax):
-        # 记住的值（账套记忆 / 公司规则）是税号与票面不同的档（别家，12-14 真机 P8：人在相似名题里选错一次就记住了）：当没选过
+    if value and value != NEW and not _answerable(rows, value, tax, name):
+        # 记住的值（账套记忆 / 公司规则）是税号与票面不同的档（别家，12-14 真机 P8：人在相似名题里选错一次就记住了）：当没选过。
+        # 完全同名的除外：那一档是 12-15 起特意列进候选让人定的（票面税号可能读错一位），人选了它就照用，否则每次答完又问（D-104 查出）
         value = ""
     if pinned and (not rows or pinned in _codes(rows)):
         # 来源已给出 Express 的对方档编码（ERP 前台从 Express 回读的主档里选的，ADR-025）：照码，不问、不记
@@ -490,7 +491,7 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
                      if str(key).startswith(prefix) and str(v or "").strip()}
             if len(set(found.values())) == 1:
                 subject, value = next(iter(found.items()))
-                if value != NEW and not same_entity_possible([row for row in rows if row.get("code") == value], tax):
+                if value != NEW and not _answerable(rows, value, tax, name):
                     subject, value = party_subject(direction, tax, branch, name), ""  # 同上：别家的档不认
         if value == NEW and pinned:
             # 记过「新建」、这张单的对方档已挂上电脑写成时回的码（ERP 收回执时 `push.link_party` 挂上，主档还没读回）：按这个码，不再新建
@@ -1510,6 +1511,13 @@ def same_entity_possible(rows, tax) -> list:
     if len(wanted) != 13 or not valid_tax_id(wanted):
         return list(rows or ())
     return [row for row in rows or () if len(digits(row.get("tax_id"))) != 13 or digits(row.get("tax_id")) == wanted]
+
+
+def _answerable(rows, value, tax, name) -> bool:
+    """记住的对方档 ``value`` 能不能当这张票的答案：可能是同一家的（:func:`same_entity_possible`），或与票面完全同名、让人定过的
+    （:func:`same_name_other_tax`）。名称只是相近、税号不同的别家不算。"""
+    found = [row for row in rows if row.get("code") == value]
+    return bool(same_entity_possible(found, tax) or same_name_other_tax(found, tax, name))
 
 
 def same_name_other_tax(rows, tax, name) -> list:
