@@ -4527,6 +4527,37 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.unwritable-answer"
+title = "ERP CC 引导采购：一张卡上几张没读到供应商的票各缺仓库 / 物料，答过的题不跳、不丢，都答完交得上，写不了的按原因留下（12-25 D-111；站点里照页面的调法走 view_of → peek → answer，不点页面、不调识别）"
+module = "scripts/flows/erp_cc_guide_unwritable_answer.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+]
+
+[[flow]]
+id = "erp.cc.guide.unwritable-answer-page"
+title = "ERP CC 引导采购真页面：几张没读到供应商的票各缺仓库、物料加仓库，逐题点每题只出一次、不卡住，到复核卡写不了的按原因留下（12-25 D-111）"
+module = "scripts/flows/erp_cc_guide_unwritable_answer_page.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+]
+
+[[flow]]
 id = "erp.cc.guide.review-changed"
 title = "ERP 版 CC 直写采购引导：复核卡改数量与单价 → 写入，ERP 单与写账件载荷都是改后的数，不停在票面合计上（D-23，12-23）"
 module = "scripts/flows/erp_cc_guide_review_changed.py"

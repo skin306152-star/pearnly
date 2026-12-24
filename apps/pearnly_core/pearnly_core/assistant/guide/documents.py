@@ -241,24 +241,47 @@ def assumed_card(company: str, doc_ids: List[str], hint: str = "", answers=None)
     """按卡上的暂答判这批单（车 2「开始前一次判全」，12-18）：先照已记下的判，卡上答了的产品题（账套、业务对不上、代录自己的题不在
     其中）展开到每张单当 ``assume`` 交产品再判，判出新题、新题也答了的再判一轮，直到展开不再变（最多 :data:`ASSUME_PASSES` 轮）。
     带 ``_assume`` 回（同 `write_precheck.api.record` 的 ``assume``：记答案要对着同一张卡核）。暂答不记、不写。"""
-    found = precheck_api.card(company, doc_ids, hint)
+    found = first = precheck_api.card(company, doc_ids, hint)
     base = [item["key"] for item in card_contracts.items_of(found)]
     rows = [row for row in answers or () if isinstance(row, Mapping) and not str(row.get("key") or "").startswith(
         (LEDGER_PREFIX, MISMATCH_PREFIX, "operator-"))]
     assume: Dict[str, List[Dict[str, Any]]] = {}
+    kept: set = set()   # 按暂答判就掉出这张卡的单（:func:`_fell_out`）：这几张不按暂答判，题照原样留在卡上
     for _pass in range(ASSUME_PASSES if rows else 0):
         keys = {item["key"] for item in card_contracts.items_of(found)}
         expanded, _errors = card_contracts.expand(found, [row for row in rows if str(row.get("key") or "") in keys])
         expanded = {doc_id: [{"kind": item["kind"], "subject": item["subject"], "value": item["value"]} for item in items]
-                    for doc_id, items in expanded.items() if items}
+                    for doc_id, items in expanded.items() if items and doc_id not in kept}
         if expanded == assume:
             break
         assume = expanded
-        found = precheck_api.card(company, doc_ids, hint, assume)
+        found = precheck_api.card(company, doc_ids, hint, assume) if assume else first
+        fell = _fell_out(first, found, rows, assume)
+        if fell:
+            kept |= fell
+            assume = {doc_id: items for doc_id, items in assume.items() if doc_id not in fell}
+            found = precheck_api.card(company, doc_ids, hint, assume) if assume else first
     if assume:
         # 没按暂答时就有的项（:func:`answer` 记「问过」只记它们与真答了的：按暂答才冒出来、这次没答的依赖题下一轮照问，不当问过留下）
         found["_assume"], found["_base"] = assume, base
     return found
+
+
+def _fell_out(first: Mapping[str, Any], found: Mapping[str, Any], rows: List[Mapping[str, Any]], assume) -> set:
+    """按暂答判，就从「看它的项」变成写不了 / 等电脑 / 待核、卡上答过的题跟着撤掉的单（D-111，12-25 真机：没读到供应商的采购票，
+    答了仓库就判成写不了、仓库题撤掉，点了甲甲的题消失、点了乙甲又回来，交上去这条答案「对不上此刻的卡」一条不记，永远交不了）。
+    这几张不按暂答判：答过的题留在卡上、照记，记下以后正式判出原因，复核卡上按原因留下。按暂答照旧看项的单（依赖题同卡补出）不在内。"""
+    stopped = {str(fact.get("doc_id") or "") for state in (card_contracts.NOT_WRITABLE, card_contracts.WAITING, card_contracts.UNKNOWN)
+               for fact in found.get(state) or ()}
+    shown = {(item["key"], doc_id) for item in card_contracts.items_of(found) for doc_id in item.get("docs") or ()}
+    given = {(str(row.get("key") or ""), str(row.get("doc_id") or "")) for row in rows}
+    out = set()
+    for item in card_contracts.items_of(first):
+        for doc_id in item.get("docs") or ():
+            if doc_id in assume and doc_id in stopped and (item["key"], doc_id) not in shown \
+                    and ((item["key"], "") in given or (item["key"], doc_id) in given):
+                out.add(doc_id)
+    return out
 
 
 def _show_recommended(found: Mapping[str, Any], built: Dict[str, Any]) -> None:

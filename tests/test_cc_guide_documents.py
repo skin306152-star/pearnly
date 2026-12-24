@@ -1621,6 +1621,64 @@ class AnswerOnACardThatChanged(Base):
         self.assertEqual(len(self.recorded), 1)
 
 
+class AnswerThatLeavesATicketUnwritable(Base):
+    """D-111（12-25 真机）：一张卡上两张没读到供应商的采购票，各问一道记录自己的题（仓库）。按暂答判，答了的那张就判成写不了
+    （缺供应商）、它的题从卡上撤掉：点了甲的题消失、只剩乙，点了乙甲又回来；交上去这条答案「对不上此刻的卡」，一条不记，永远交不了。
+    应有：答过的题留在卡上、照记；每道题只问一次；都答完交得上，写不了的那几张在复核卡上按原因留下。"""
+
+    def setUp(self):
+        super().setUp()
+        self.items = {d: [{"kind": "payment", "subject": f"erp-intake-pay:purchase|{d}", "label": f"IV{d[-1]}",
+                           "options": [{"code": "cash"}, {"code": "credit"}]}] for d in self.doc_ids}
+        self.no_party = set(self.doc_ids)   # 这几张定了记录自己的题以后，判出缺供应商写不了
+
+    def card(self, company, doc_ids, hint="", assume=None):
+        settled = {d for d in doc_ids if (assume or {}).get(d) or any(i.get("source") == c.REMEMBERED for i in self.items[d])}
+        self.not_writable = {d: "partial_fields" for d in settled if d in self.no_party}
+        return super().card(company, doc_ids, hint, assume)
+
+    def keys(self, card):
+        return sorted(q["key"] for q in card["questions"])
+
+    def test_the_answered_question_stays_on_the_card_and_both_answers_go_through_together(self):
+        name, found = self.to_card()
+        first, second = sorted(found["card"]["questions"], key=lambda q: q["key"])
+        both = self.keys(found["card"])
+        # 点了甲：甲那道题还在（不跳），乙照旧在
+        peeked = run.peek(name, {"answers": [{"key": first["key"], "value": "cash"}]}, self.docs[name].version)
+        self.assertEqual(self.keys(peeked["card"]), both)
+        answers = [{"key": first["key"], "value": "cash"}, {"key": second["key"], "value": "credit"}]
+        self.assertEqual(self.keys(run.peek(name, {"answers": answers}, self.docs[name].version)["card"]), both)
+        # 两道都答了交上去：一次记下两条，进复核，两张按写不了的原因留下，不再出题
+        done = self.answer_card(name, answers)
+        self.assertNotIn("outcome", done)
+        self.assertEqual(done["stage"], documents.REVIEW)
+        self.assertEqual([sorted(a["key"] for a in r["answers"]) for r in self.recorded if r["guided"]], [both])
+        self.assertEqual(sorted(done["review"]["held"]), sorted(self.doc_ids))
+        self.assertEqual([(g["reason"], sorted(g["docs"])) for g in done["review"]["held_reasons"]],
+                         [("not_writable", sorted(self.doc_ids))])
+
+    def test_answering_one_of_them_records_it_instead_of_bringing_the_card_back(self):
+        # 只答甲就交（共用口径：卡上出过、这次没点的题不再追问）：甲照记、按写不了的原因留下；乙按没答留下，不当成「卡变了」整卡重来
+        name, found = self.to_card()
+        first, second = sorted(found["card"]["questions"], key=lambda q: q["key"])
+        done = self.answer_card(name, [{"key": first["key"], "value": "cash"}])
+        self.assertNotIn("outcome", done)
+        self.assertEqual(done["stage"], documents.REVIEW)
+        self.assertEqual([[a["key"] for a in r["answers"]] for r in self.recorded if r["guided"]], [[first["key"]]])
+        self.assertEqual([(g["reason"], g["docs"]) for g in done["review"]["held_reasons"]],
+                         [("not_writable", first["docs"]), ("held", second["docs"])])
+
+    def test_a_ticket_that_stays_writable_under_its_answer_still_gets_its_dependent_question_on_the_same_card(self):
+        # 只有甲缺供应商：乙按暂答照旧判出依赖题（科目）、同卡补出；甲那道题照旧留着
+        self.no_party, self.second_round = {"I:1"}, True
+        name, found = self.to_card()
+        first, second = sorted(found["card"]["questions"], key=lambda q: q["key"])
+        peeked = run.peek(name, {"answers": [{"key": first["key"], "value": "cash"}, {"key": second["key"], "value": "cash"}]},
+                          self.docs[name].version)
+        self.assertEqual(sorted(q["kind"] for q in peeked["card"]["questions"]), ["account", "payment", "payment"])
+
+
 class ResultSaysWhyAtConfirm(unittest.TestCase):
     """12-14 线上实测 A / B：确定时产品说了这一张为什么没交（提交被拒「单位未定义」、开录前留下），结果卡事后按记录现状重推，
     提交回滚后推不出、或推成别的（「未选付款方式」、只写「已跳过」）。结果卡以确定那一刻的原因为准；交出去的照产品现状。"""
