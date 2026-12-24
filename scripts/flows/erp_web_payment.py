@@ -99,7 +99,15 @@ def steps(params, camera_code=None):
                     + ("await submit(); await sleep(2000); const half={route:frappe.get_route().join('/')===from}; await close();"
                        f"await form.set_value('payment_method',{json.dumps(method)});" if method else "const half=null;") +
                     "await submit(); await until(()=>frappe.get_route().join('/')!==from,30000); await idle();"
+                    "window.__made=frappe.get_route()[1];"
                     "return {asked, blocked, chosen, half, route:frappe.get_route().join('/'), msg:msg()};"})
+        if kind == "purchase":
+            out.append({"name": "修改单重新识别", "js": JS + CAPTURE +
+                        f"window.__fgs=[]; frappe.set_route('{page}','amend',window.__made);" + FORM +
+                        "const before=look();"
+                        f"frappe.pearnly.trade.recognise=async()=>({{...structuredClone({json.dumps(params['read'][kind], ensure_ascii=False)}), payment_ask:undefined, is_paid:0}});"
+                        "form.fields_dict.recognise.df.click(); await until(()=>form.get_value('doc_no')&&!document.querySelector('.pearnly-waiting'),20000);"
+                        "await idle(); await sleep(1500); await close(); return {before, after:look()};"})
         extra = (params["extra"].get(kind) or [""])[0]
         out.append({"name": f"{word}第 2 张", "shot": True, "file": f"{kind}-second", "js": JS + CAPTURE +
                     f"frappe.set_route('{page}','line',{json.dumps(extra)});" + FORM +
@@ -127,6 +135,9 @@ def judge(params, results, camera_code=None):
              "ok": second.get("choice") == "" and second.get("checkbox", 0) is None},
             {"case": f"{word}：第 2 张的原件图打得开", "seen": second.get("picture"), "ok": second.get("picture") == 1},
         ]
+    again = by.get("修改单重新识别") or {}
+    out.append({"case": "采购：在「修改」上重新识别，付款照单上原来选的（已付、转账），不被识别结果盖掉", "seen": again,
+                "ok": bool(again.get("before")) and again["before"].get("checkbox") == 1 and again.get("after") == again["before"]})
     return out
 
 

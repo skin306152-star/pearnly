@@ -49,10 +49,11 @@ class WebPayment(unittest.TestCase):
 
     def test_a_ticket_whose_party_was_not_read_keeps_its_answer_to_itself(self):
         nameless = {**TICKET, "supplier_name": "", "buyer_name": ""}
-        for direction in ("purchase", "sales"):
-            ask = payment.web_fields("CO", direction, nameless)[payment.ASK]
+        for direction, kind in (("purchase", "tax_invoice"), ("purchase", "receipt"), ("sales", "tax_invoice"), ("sales", "other"), ("sales", None)):
+            ticket = {**nameless, "document_type": kind}
+            ask = payment.web_fields("CO", direction, ticket)[payment.ASK]
             payment.remember("CO", direction, {payment.ASK: ask, "is_paid": 1, "payment_method": "transfer"})
-            self.assertEqual(payment.web_fields("CO", direction, nameless), {payment.ASK: ask})
+            self.assertEqual(payment.web_fields("CO", direction, ticket), {payment.ASK: ask})
         self.assertEqual(self.memory, {})
 
 
