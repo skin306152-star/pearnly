@@ -19,6 +19,7 @@ import zipfile
 from collections import OrderedDict
 from typing import Any, Dict, List
 
+from pearnly_core.mrerp.new_units import EXPENSE_LINE
 from pearnly_core.mrerp.push.xlsx import defaults as account_values, generator as _gen
 from pearnly_core.mrerp.push.xlsx.fmt import (
     allocate_discount,
@@ -164,7 +165,8 @@ def _detail_rows(history: Dict[str, Any], mappings: Dict[str, Any]) -> List[Dict
             amount = round((qty or 0) * (price or 0), 2)
         rows.append(
             {
-                "code": _resolve_product_code(name, lookup) or "",
+                # 记在通用费用物料上的行（ERP「不可抵扣的增值税」，`new_units.EXPENSE_LINE`）：同费用采购用那一件，不按品名找
+                "code": _expense_item_code(mappings) if it.get(EXPENSE_LINE) else _resolve_product_code(name, lookup) or "",
                 "qty": qty,
                 "price": price,
                 "amount": amount,
