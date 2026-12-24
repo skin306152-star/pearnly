@@ -5571,6 +5571,23 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.mrerp.vat-expensed"
+title = "ERP 采购答「记入费用」写 MR.ERP：不可抵扣的增值税那一行挂通用费用物料，不问单位、不建别的物料，货品行 151 照常、税率 นอกระบบ（12-25 D-114）"
+module = "scripts/flows/erp_mrerp_vat_expensed.py"
+product = "erp"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/contracts.py",
+  "apps/pearnly_core/pearnly_core/mrerp/new_units.py",
+  "apps/pearnly_core/pearnly_core/mrerp/push/autocreate.py",
+  "apps/pearnly_core/pearnly_core/mrerp/push/xlsx/purchase.py",
+]
+
+[[flow]]
 id = "cowork.intake.submit-mrerp-unit"
 title = "Cowork 提交推往 MR.ERP 的票：没写单位的新物料选一次单位，MR.ERP 已有而单位换不过去的填一次换算，其余不问（12-24）"
 module = "scripts/flows/cowork_intake_submit_mrerp_unit.py"
