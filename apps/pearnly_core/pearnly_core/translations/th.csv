@@ -329,6 +329,7 @@ Document Type,ประเภทเอกสาร
 Document date,วันที่เอกสาร
 Document menu,เมนูเอกสาร
 Document no.,เลขที่เอกสาร
+Document number {0} exceeds the Express field. Entered as {1},เลขที่เอกสาร {0} ยาวเกินช่องของ Express เลขที่ที่บันทึก: {1}
 Document partly saved in Express,มีเอกสารบันทึกไม่ครบใน Express
 Document type not supported yet,ยังไม่รองรับเอกสารประเภทนี้
 Documents,จำนวนเอกสาร
@@ -1837,6 +1838,7 @@ purchase.saving,กำลังบันทึก…
 purchase.subtitle,จัดการเอกสารซื้อและรายละเอียดการชำระเงิน
 purchase.title,บันทึกการจัดซื้อ
 push.address_cut,ที่อยู่ของ {0} ยาวเกินช่องของ Express ส่วนที่ไม่ได้บันทึก: {1}
+push.ref_written,เลขที่เอกสาร {0} ยาวเกินช่องของ Express เลขที่ที่บันทึก: {1}
 receivable,ลูกหนี้
 roster.add,เพิ่มพนักงาน
 roster.addHint,กรอกชื่อที่แสดง บัญชีและรหัสผ่าน DMS ของพนักงานรายนี้ แล้วสร้างรหัสผูกแยกแต่ละรายหลังบันทึก

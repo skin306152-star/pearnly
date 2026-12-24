@@ -329,6 +329,7 @@ Document Type,Document Type
 Document date,Document date
 Document menu,Document menu
 Document no.,Document no.
+Document number {0} exceeds the Express field. Entered as {1},Document number {0} exceeds the Express field. Entered as {1}
 Document partly saved in Express,Document partly saved in Express
 Document type not supported yet,Document type not supported yet
 Documents,Documents
@@ -1835,6 +1836,7 @@ purchase.saving,Saving…
 purchase.subtitle,Manage purchase orders and payment details.
 purchase.title,Purchase Records
 push.address_cut,Address of {0} exceeds the Express fields. Not entered: {1}
+push.ref_written,Document number {0} exceeds the Express field. Entered as {1}
 receivable,receivable
 roster.add,Add operator
 roster.addHint,"Enter the display name, DMS account and password. Issue bind codes after saving."

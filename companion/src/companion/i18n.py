@@ -373,6 +373,12 @@ _M = {
         "Address of {code} exceeds the Express fields. Not entered: {rest}",
         "{code} の住所が Express の欄に収まりません。未入力：{rest}",
     ),
+    "log_ref_written": (
+        "票号 {printed} 超出 Express 栏位长度，写入票号：{written}",
+        "เลขที่เอกสาร {printed} ยาวเกินช่องของ Express เลขที่ที่บันทึก: {written}",
+        "Document number {printed} exceeds the Express field. Entered as {written}",
+        "伝票番号 {printed} が Express の欄に収まりません。入力した番号：{written}",
+    ),
     # 没写进 Express：哪种单 + 原因（原因取两产品同一句，write_reasons.py）；没有对应说法的码不写原因，原文在 companion.log
     "log_doc_failed": (
         "{doc}未写入 Express：{reason}",

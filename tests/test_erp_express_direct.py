@@ -2944,8 +2944,8 @@ class StaleJobReceipt(PushModule):
         self.assertTrue(row.get("needs_person"), row)
         self.assertFalse(row.get("push_again"), row)
 
-    def test_a_written_document_says_which_part_of_a_new_partys_address_did_not_fit(self):
-        """新建的供应商地址放不下 Express 的栏位（12-22）：单照样是写成，LINE 结果、CC 结果与网页弹窗都说出没写进去的那一截；没有的不多一个字。"""
+    def test_a_written_document_says_which_part_of_an_address_or_number_did_not_fit(self):
+        """新建的供应商地址放不下 Express 的栏位（12-22）、票号缩过（12-24）：单照样是写成，LINE 结果、CC 结果与网页弹窗都说出没写进去的那一截；没有的不多一个字。"""
         from pearnly_erp_portal.express import api, cc_tools
         stub = types.ModuleType("pearnly_erp_portal.integrations.line_flow")
         with mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.line_flow": stub}):
@@ -2953,18 +2953,21 @@ class StaleJobReceipt(PushModule):
             from pearnly_erp_portal.integrations import line_cards
         self.addCleanup(sys.modules.pop, "pearnly_erp_portal.integrations.line_cards", None)
         self.row.update(ledger_state=E.WRITTEN, ledger_reason="", ledger_docnum="RR-1", ledger_job="J1")
-        said = "S9: Bangkok"
-        for meta, note in (({"notes": {"address_cut": {"S9": "Bangkok"}}}, said), ({}, "")):
+        said, number = "S9: Bangkok", "G0012-69-0045871: G0012690045871"
+        cut, ref = {"address_cut": {"S9": "Bangkok"}}, {"ref_written": {"G0012-69-0045871": "G0012690045871"}}
+        for meta, note, found in (({"notes": cut}, said, {"address_cut": said}), ({"notes": ref}, number, {"ref_written": number}),
+                                  ({"notes": {**cut, **ref}}, number + "\n" + said, {"ref_written": number, "address_cut": said}),
+                                  ({}, "", {})):
             fake.STATE.db.table(self.JOB)["J1"].update(status="success", docnum="RR-1", meta_json=json.dumps(meta))
-            words = lambda key: "{0}: {1}" if key == "push.address_cut" else key  # noqa: E731
+            words = lambda key: "{0}: {1}" if key in ("push.address_cut", "push.ref_written") else key  # noqa: E731
             with mock.patch.object(line_cards, "_", words), mock.patch.object(api, "_", words), mock.patch.object(cc_tools, "_", words), \
                     mock.patch.object(api.push, "enabled", lambda company: True), mock.patch.object(api.guard, "has", lambda capability: True):
                 reply = line_cards.result(types.SimpleNamespace(direction="purchase", name="LI-1", get=lambda key: "PUR-1"))
                 view = api._view("Purchase Document", fake._Row({**self.row, "company": "CO-1", "day": None}))
-                outcome = cc_tools._address_cut(E.WRITTEN, fake._Row(self.row))
+                outcome = cc_tools._written_notes(E.WRITTEN, fake._Row(self.row))
             self.assertEqual(reply["text"], "\n".join(part for part in ("Succeeded · RR-1", note) if part))
             self.assertEqual((view["state"], view["reason_text"]), (E.WRITTEN, note))
-            self.assertEqual(outcome, {"address_cut": note} if note else {})
+            self.assertEqual(outcome, found)
 
     def test_a_late_write_on_a_pos_day_keeps_the_handled_exit_but_not_write_again(self):
         """收银日汇总停在迟到写成：只留「已在 Express 手工处理」，不给「再写一次」（接口也拒：再写就是第二张，主会话 11-28）。"""
