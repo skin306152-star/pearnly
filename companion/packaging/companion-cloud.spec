@@ -21,7 +21,7 @@ _pathex = [".."]
 # 代录 Express(按需导入,静态分析看得见函数里的导入,这里逐个列一遍兜底;新增模块要补进来,测试会核对目录)
 _OPERATOR_MODULES = (
     "batch", "bg_desk", "book", "contract", "credentials", "desk", "draft", "echo_keys", "engine", "evidence", "helper", "host",
-    "login_dialog", "masters", "menu", "precheck", "trail", "presence", "probe", "recipe", "scheduler", "session", "win32_desk",
+    "login_dialog", "masters", "menu", "payment", "payment_page", "precheck", "trail", "presence", "probe", "recipe", "scheduler", "session", "win32_desk",
 )
 _hidden = ["httpx", "dbf"] + [f"src.companion.express_operator.{name}" for name in _OPERATOR_MODULES]
 # 只留代录 Express 的配方;MR.ERP 代录在云端不起(runtime_mode / payload_contract.mrerp_operator_enabled),配方不带

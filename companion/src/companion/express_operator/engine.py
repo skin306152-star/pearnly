@@ -1828,6 +1828,7 @@ class Engine:
             except (Blocked, ExpressHung) as locked:
                 raise Unexpected(f"record still locked: {locked.detail}") from locked
             self._close_dialogs()
+            kept = self._already_saved()
             if self.in_edit():
                 self.command("cancel")
                 self.act([{"do": "wait", "ms": 900}])
@@ -1844,6 +1845,9 @@ class Engine:
             # 两道硬保护（10-26 实机：取消后 Express 的单号格显示的是上一张已存的单，旧逻辑据此误作废了三张好单
             # HP0000026 / IV0000022 / HS0000007）：①账套里这一张开录后才新出现的单号；②本批次开录后新建、且不是本批次
             # 已存好的单（批次给的 may_void）。任何一道对不上都不作废，转「需要你」。
+            if docnum and docnum == kept:
+                self._event("abandon_kept", docnum=docnum)   # 存过的单在改付款方式：只取消这次修改，不作废
+                docnum = ""
             if docnum and not (self._ours(docnum) and self.may_void(docnum)):
                 self._event("abandon_skip_void", docnum=docnum)
                 if self._ours(docnum):
@@ -1875,6 +1879,14 @@ class Engine:
         finally:
             self._settling = settling
         return voided
+
+    def _already_saved(self) -> str:
+        """选了付款方式的那张，在按「取消」之前账套里是不是已经存过（单头有合计）：是，画面上开着的就是在付款页改它（CC 重启、断线后再来收尾
+        也认得），只许取消、不许作废。还在录的单头合计是 0。读不了账套就抛，原样留给人。"""
+        if self._before is None or self.draft is None or not self.draft.pay_prefix:
+            return ""
+        found = B.state_of(self.draft, self.book, self._before)
+        return found["docnum"] or next((p["docnum"] for p in found["partial"] if B.GAP_TOTAL not in p["missing"]), "")
 
     def void_empty(self, draft: Draft, docnum: str, since: Dict[str, int], still_empty: Callable[[], bool]) -> Tuple[str, str]:
         """作废代录自己以前留下的空单头 ``docnum``（D-19：人在对话里点了【作废】）。回 ``("done", "")`` = 账套里已成作废；
@@ -2183,7 +2195,7 @@ class Engine:
             docnum = self._after_save_trouble(draft, e)
             if isinstance(e, BudgetStop) and not docnum:
                 # 预算用完：账套里没存完的照旧 held / partial 交人；原因仍记 budget、整批停（不让后面的单一张张再撞预算）
-                if self.rec.get("reason") != PARTIAL:
+                if self.rec.get("reason") not in (PARTIAL, payment.LEFT):
                     self.rec["reason"] = "budget"
                 self.rec["stop_batch"] = True
             return docnum
@@ -2241,7 +2253,7 @@ class Engine:
         self.rec.update(outcome="need_human", reason=reason, detail=detail[:K.DETAIL_MAX], recheck=True, held=True)
         if found.get("partial"):
             partial = dict(found["partial"][-1])
-            self.rec.update(reason=PARTIAL if self.paying else payment.left_reason(partial), partial=partial)
+            self.rec.update(reason=PARTIAL if self.paying == "saving" else payment.left_reason(partial), partial=partial)
         if isinstance(e, Interrupted):  # 保存途中人动过：账套里存完了上面已回单号；没存完照实交人
             self.rec["interrupt"] = dict(e.interrupt, stage="saving")
             if not found.get("partial"):

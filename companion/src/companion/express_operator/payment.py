@@ -2,7 +2,7 @@
 """代录现购 HP / 现销 HS 时用哪种付款 / 收款方式（载荷 30 ``pay_method``，12-24）：存完读账套核它。
 
 和直写同一道题、同一份答案（``companion.pay_method``）。Express 自己记的样子照 12-24 手工录的四张原生单：单头现金那栏 0、其他方式两栏 = 合计；
-方式行恰好一行、编号以方式前缀开头；方式挂了户头的银行流水恰好一行、没挂的没有。凭证科目由 Express 按方式自己记，不另核。"""
+方式行恰好一行、编号是「前缀 + 单号」；方式挂了户头的银行流水恰好一行、没挂的没有。凭证科目由 Express 按方式自己记，不另核。"""
 from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple
@@ -34,17 +34,26 @@ def problems(draft, head: Dict, rows: Dict[str, List[Dict]]) -> List[Tuple[str, 
         return []
     docnum, total = _text(head.get("DOCNUM")), draft.totals()["total"]
     cash, other, passed, amount = _HEAD[draft.doc_type]
-    found = [(name, str(want), str(_num(head.get(name)))) for name, want in ((cash, money(0)), (other, total), (passed, total)) if _num(head.get(name)) != want]
-    lines = [(_text(row.get("CHQNUM"))[:len(draft.pay_prefix)], _num(row.get(amount))) for row in rows[METHOD_LINES[draft.doc_type]]
+    found = [(name, str(want), str(_num(head.get(name)))) for name, want in ((cash, money(0)), (other, total), (passed, total))
+             if name in head and _num(head.get(name)) != want]   # 老账套没有的栏不比（同直写 ``pay_method.head_fields``）
+    number = line_number(draft.pay_prefix, docnum)
+    lines = [(_text(row.get("CHQNUM")), _num(row.get(amount))) for row in rows[METHOD_LINES[draft.doc_type]]
              if not row.get("_del") and _text(row.get("RCPNUM")) == docnum]
-    if lines != [(draft.pay_prefix, total)]:
-        found.append(("method", f"{draft.pay_prefix} {total}", ", ".join(f"{prefix} {value}" for prefix, value in lines)))
+    if lines != [(number, total)]:
+        found.append(("method", f"{number} {total}", ", ".join(f"{got} {value}" for got, value in lines)))
     if BANK_LINES in rows:
         banked = [(_text(row.get("BNKACC")), _num(row.get("NETAMT"))) for row in rows[BANK_LINES] if not row.get("_del") and _text(row.get("VOUCHER")) == docnum]
         want = [(draft.pay_bank, total)] if draft.pay_bank else []
         if banked != want:
             found.append(("bank", ", ".join(f"{bank} {value}" for bank, value in want), ", ".join(f"{bank} {value}" for bank, value in banked)))
     return found
+
+
+def line_number(prefix: str, docnum: str) -> str:
+    """Express 给方式行的编号：前缀 + 单号，从左截到 12 字（``CHQNUM``）。整个比，不只比前缀：「T」与「TN」都在时只比前缀会认错。"""
+    from ..payment_methods import line_number as native
+
+    return native(prefix, docnum)
 
 
 def recorded_as_cash(draft, head: Dict, rows: Dict[str, List[Dict]]) -> bool:
@@ -56,7 +65,7 @@ def recorded_as_cash(draft, head: Dict, rows: Dict[str, List[Dict]]) -> bool:
         return False
     docnum, (cash, other, passed, _amount) = _text(head.get("DOCNUM")), _HEAD[draft.doc_type]
     lines = [row for name, column in ((table, "RCPNUM"), (BANK_LINES, "VOUCHER")) for row in rows.get(name, ()) if not row.get("_del") and _text(row.get(column)) == docnum]
-    return not lines and (_num(head.get(cash)), _num(head.get(other)), _num(head.get(passed))) == (draft.totals()["total"], 0, 0)
+    return not lines and all(name not in head or _num(head.get(name)) == want for name, want in ((cash, draft.totals()["total"]), (other, 0), (passed, 0)))
 
 
 def cash_docnum(found: Dict) -> str:
@@ -101,4 +110,4 @@ def settle(account_dir, payload: Dict) -> Tuple[Dict, Optional[Tuple[str, str]]]
     return {**payload, PAY_METHOD_KEY: {**payload[PAY_METHOD_KEY], "account": found.account, "bank": found.bank, "seq": seq}}, None
 
 
-__all__ = ["BANK_LINES", "LEFT", "METHOD_LINES", "TABLES", "allowed", "cash_docnum", "is_payment_key", "left_reason", "problems", "recorded_as_cash", "settle", "tables"]
+__all__ = ["BANK_LINES", "LEFT", "METHOD_LINES", "TABLES", "allowed", "cash_docnum", "is_payment_key", "left_reason", "line_number", "problems", "recorded_as_cash", "settle", "tables"]
