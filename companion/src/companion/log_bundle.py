@@ -20,8 +20,8 @@ from typing import Callable, Iterable, List, Optional, Tuple
 
 from .request_contract import MAX_BYTES, RequestFailed, Result
 
-# 日志文件 → 轮转留几份（`logger.py`：companion 8 份、activity 4 份、window 3 份；stock_diag 不轮转）
-FILES = (("companion.log", 7), ("activity.log", 3), ("window.log", 2), ("stock_diag.log", 0))
+# 日志文件 → 轮转留几份（`logger.py`：companion 8 份、activity 4 份、window 3 份）
+FILES = (("companion.log", 7), ("activity.log", 3), ("window.log", 2))
 HOURS = (6, 24, 72)
 # 交回的 zip 最多这么大（留出余量，服务端上限 MAX_BYTES["companion_logs"]）
 LIMIT = MAX_BYTES["companion_logs"] - 64 * 1024

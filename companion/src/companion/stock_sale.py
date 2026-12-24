@@ -47,6 +47,8 @@ from .logger import get_logger
 
 log = get_logger(__name__)
 
+DIAG_MATCHES_MAX = 2000  # 诊断日志一行里同名匹配最多写这么长
+
 # COGS 分录序号(逆向 gold HS580101-001:借 COGS=8 / 贷 存货=9,接在 asset=2/rev=5/vat=6 之后)。
 COGS_SEQIT_DR = "8"
 COGS_SEQIT_CR = "9"
@@ -120,24 +122,17 @@ def find_stock_item(account_dir: Path, name: str, code: str = "") -> Optional[Di
 
 
 def _diag_no_positive(name: str, stmas: Path, matches: list) -> None:
-    """卖库存品「无正库存匹配」诊断落盘(worker logger 不进 companion.log,故直写专用文件)。
-    记 PID + STMAS 文件路径/大小/mtime + 所有同名匹配行的结存。网络账套上如出现「真库存品被
+    """卖库存品「无正库存匹配」诊断,记进 companion.log(随它轮转;12-24 前单独写 stock_diag.log,从不轮转)。
+    记 STMAS 文件路径/大小/mtime + 所有同名匹配行的结存。网络账套上如出现「真库存品被
     读成 0/漏读」(SMB 客户端缓存陈旧视图),此处能一眼看出小助手读到的是哪个版本的文件。
 
     改判负库存放行后这条线索更重要:陈旧视图不再表现为「卡住不推」,而是「把有货的品卖成负」。"""
-    from .config import LOG_DIR
-
     try:
         stt = os.stat(stmas)
         meta = f"size={stt.st_size} mtime={stt.st_mtime:.0f}"
     except OSError as e:
         meta = f"stat_err={e}"
-    line = f"pid={os.getpid()} name={name!r} file={stmas} {meta} matches={matches}"
-    try:
-        with open(LOG_DIR / "stock_diag.log", "a", encoding="utf-8") as f:
-            f.write(line + "\n")
-    except OSError:
-        pass
+    log.warning("没有正库存 name=%r file=%s %s matches=%s", name, stmas, meta, str(matches)[:DIAG_MATCHES_MAX])
 
 
 def _recorder(rec):

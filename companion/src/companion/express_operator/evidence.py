@@ -17,6 +17,10 @@ import time
 from pathlib import Path
 from typing import Dict, List
 
+from ..logger import get_logger
+
+log = get_logger(__name__)
+
 KEEP_DAYS = 30
 MANIFEST = "_batch.json"
 KEPT, EXPIRED, NONE = "kept", "expired", "none"
@@ -101,12 +105,17 @@ def expired(batch_date: str, now: float) -> bool:
 
 
 def _remove(folder: Path, manifest: Dict, *, keep_manifest: bool) -> int:
-    removed = 0
+    """删清单里列着的文件，回没删掉的个数。被占用（有人开着看、杀毒在扫）的跳过、别的照删；还有没删掉的就不记「已过期」，下次再来。"""
+    left = 0
     for name in manifest.get("files", {}).values():
         target = folder / _safe(Path(str(name)).name)
-        if target.is_file():
-            target.unlink()
-            removed += 1
+        try:
+            target.unlink(missing_ok=True)
+        except OSError as error:
+            left += 1
+            log.info("截图删不掉 %s/%s：%s", folder.name, target.name, type(error).__name__)
+    if left:
+        return left
     if keep_manifest and manifest:
         # 留下清单（记着已过期），回看时显示「已过期」；目录里只剩清单
         manifest = dict(manifest, expired=True)
@@ -115,7 +124,7 @@ def _remove(folder: Path, manifest: Dict, *, keep_manifest: bool) -> int:
         (folder / MANIFEST).unlink(missing_ok=True)
         if folder.is_dir() and not any(folder.iterdir()):
             folder.rmdir()
-    return removed
+    return left
 
 
 def prune(root: Path, *, now=time.time) -> List[str]:
@@ -130,7 +139,10 @@ def prune(root: Path, *, now=time.time) -> List[str]:
         manifest = _read(folder)
         if not manifest or manifest.get("expired") or not expired(manifest.get("date", ""), now()):
             continue
-        if _remove(folder, manifest, keep_manifest=True):
-            done.append(str(manifest.get("batch", folder.name)))
+        try:
+            if not _remove(folder, manifest, keep_manifest=True):
+                done.append(str(manifest.get("batch", folder.name)))
+        except OSError as error:   # 一批清不了（清单写不进、目录读不了）不挡后面的
+            log.info("截图清理跳过 %s：%s", folder.name, type(error).__name__)
     return done
 

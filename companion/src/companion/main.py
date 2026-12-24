@@ -212,6 +212,9 @@ def _run_dbf(store, args) -> int:
             if console:
                 return 2   # 托盘模式照常启动：Tomo 不受影响，连接问题在「连接与设置」里看到并修
 
+    from . import tidy
+
+    tidy.start()   # 一次性：过一会儿清掉旧安装包与断电留下的读账副本，清完线程就结束
     if console:
         try:
             (step_cloud_loop if cloud else step_poll_loop)(configs)
