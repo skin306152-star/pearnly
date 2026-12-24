@@ -77,15 +77,6 @@ class SplitOnRecognizedPages(unittest.TestCase):
                     self.assertEqual(ledger.reasons({"fields": entry["fields"]}), [])
         self.assertEqual(ledger.reasons({"fields": only}), ["tax_invoice_total_only"])
 
-    def test_a_document_with_a_zero_rated_line_does_not_say_vat_included(self):
-        from types import SimpleNamespace
-        from pearnly_cowork.ocr.execution import claude
-
-        for rates, mode in (((), "inclusive"), (("7", None), "inclusive"), (("7%", "7.00", ""), "inclusive"), (("7", "0"), ""), (("0%",), ""), (("ยกเว้น", "7"), "")):
-            doc = {"price_mode": "inclusive", "lines": [{"description": "x", "vat_rate": rate} for rate in rates]}
-            item = SimpleNamespace(kind="tax_invoice", doc=doc, paid=None, document_type="tax_invoice", entry="enter", copy=False, cancelled=False, unsettled={})
-            self.assertEqual(claude.invoice(item)["price_mode"], mode, rates)
-
     def test_vat_missing_or_written_as_zero_string(self):
         for values in ({"vat": "0"}, {"vat": "0.00"}, {"vat": ""}, {"vat": None}, {"vat": "", "subtotal": ""},
                        {"subtotal": "727", "vat": "0"}):

@@ -81,7 +81,7 @@ class Db:
     def exists(self, doctype, name):
         return name in self.table(doctype)
 
-    def get_value(self, doctype, name, fields=None, as_dict=False):
+    def get_value(self, doctype, name, fields=None, as_dict=False, for_update=False):
         row = self.table(doctype).get(name)
         if row is None:
             return None
