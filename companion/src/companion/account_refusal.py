@@ -18,7 +18,11 @@ SETTINGS = (
     ("deferred_input_vat", re.compile(r"deferred input VAT account '(.*?)'")),
     ("deferred_output_vat", re.compile(r"deferred output VAT account '(.*?)'")),
     ("receivable", re.compile(r"has no receivable account()")),
+    ("cash", re.compile(r"the cash account of this account set '(.*?)' is not postable")),
+    ("pay_method", re.compile(r"payment method '.*?': account '(.*?)' is not postable")),
 )
+# 付款 / 收款方式的科目在 Express 里改过、或这种方式没有科目：不是「不能记账」
+CHANGED = re.compile(r"payment method '(.*?)': (?!account '.*?' is not postable)")
 CHOSEN = re.compile(r"\baccount '(.+?)' is not a postable account")
 
 
@@ -28,5 +32,8 @@ def sentence(error: object, lang: str) -> str:
         found = pattern.search(text)
         if found:
             return " ".join(t("account_setting_refused", lang, use=t(f"account_use_{use}", lang), code=found.group(1)).split())
+    found = CHANGED.search(text)
+    if found:
+        return t("pay_method_changed", lang, prefix=found.group(1))
     found = CHOSEN.search(text)
     return t("account_chosen_refused", lang, code=found.group(1)) if found else ""
