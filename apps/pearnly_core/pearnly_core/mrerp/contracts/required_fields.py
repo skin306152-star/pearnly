@@ -153,7 +153,7 @@ REQUIRED_FIELDS = {
         {"field": "1.M", "label": "รหัสบัญชี", "auto": ["book_setting", "remembered", "book_mode"], "ask": "mrerp_default", "note": "现购记账用的现金供应商带自己的科目（参考科目「เงินสด」）；其余 = 这份账套选过的应付科目 → 现有档案最常用的那组"},  # supplier.build_supplier_row：sup['account'] 或 _mrerp_supplier_account
         {"field": "1.N", "label": "คำนำหน้า", "auto": ["computed", "master"], "note": "联系人称谓 = 第 C 列"},  # supplier.build_supplier_row prefix
         {"field": "1.O", "label": "ชื่อผู้ติดต่อ", "auto": ["face"], "note": "联系人 = 名称前 50 字"},  # supplier.build_supplier_row name[:50]
-        {"field": "1.P", "label": "เครดิตเทอม", "auto": ["constant"], "note": "固定写：信用期 0"},  # supplier.build_supplier_row 16–20
+        {"field": "1.P", "label": "เครดิตเทอม", "auto": ["face", "constant"], "note": "票面写明的账期天数（与到期日对得上、赊账单随单新建的才带）；其余写 0"},  # supplier.build_supplier_row 16–20
         {"field": "1.Q", "label": "ส่วนลด", "auto": ["constant"], "note": "固定写：折扣 0"},  # supplier.build_supplier_row 16–20
         {"field": "1.R", "label": "วงเงินเครดิต", "auto": ["constant"], "note": "固定写：信用额 0"},  # supplier.build_supplier_row 16–20
         {"field": "1.S", "label": "จัดอันดับผู้จำหน่าย", "auto": ["constant"], "note": "固定写：评级 0"},  # supplier.build_supplier_row 16–20
@@ -180,7 +180,7 @@ REQUIRED_FIELDS = {
         {"field": "1.P", "label": "รหัสพนักงานขาย", "auto": ["remembered", "book_setting"], "ask": "mrerp_default", "note": "同表头员工（写代码）"},  # _mrerp_customer_salesman
         {"field": "1.Q", "label": "รหัสพื้นที่การขาย", "auto": ["remembered", "book_setting"], "ask": "mrerp_default", "note": "同表头销售区（写代码）"},  # _mrerp_customer_area
         {"field": "1.R", "label": "รหัสประเภทขนส่ง", "auto": ["remembered", "book_setting"], "ask": "mrerp_default", "note": "同表头运输（写代码）"},  # _mrerp_customer_shipping
-        {"field": "1.S", "label": "เครดิตเทอม", "auto": ["constant"], "note": "固定写：信用期 0"},  # customer.build_customer_row 19–23
+        {"field": "1.S", "label": "เครดิตเทอม", "auto": ["face", "constant"], "note": "票面写明的账期天数（与到期日对得上、赊账单随单新建的才带）；其余写 0"},  # customer.build_customer_row 19–23
         {"field": "1.T", "label": "ส่วนลด", "auto": ["constant"], "note": "固定写：折扣 0"},  # customer.build_customer_row 19–23
         {"field": "1.U", "label": "วงเงินเครดิต", "auto": ["constant"], "note": "固定写：信用额 0"},  # customer.build_customer_row 19–23
         {"field": "1.V", "label": "จัดอันดับลูกค้า", "auto": ["constant"], "note": "固定写：评级 0"},  # customer.build_customer_row 19–23

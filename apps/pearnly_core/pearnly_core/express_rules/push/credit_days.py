@@ -1,4 +1,4 @@
-"""票面写明、说得准的账期天数（12-24）：新建的对方档带它（`common.with_new_party_terms`）。纯函数。
+"""票面写明、说得准的账期天数（12-24）：新建的对方档带它（Express `common.with_new_party_terms`，MR.ERP `mrerp.push.autocreate`）。纯函数。
 
 比 `tax_documents.payment_terms.days` 严：那边读错只影响一张单的到期日，这里会留在对方档上，以后每张没印到期日的都跟着错。票面没印到期日时
 到期日就是用同一个天数算的，两边对得上不能证明没读错。所以拿不准一律回 0（Express 照旧记 0）：印着勾选框的只看勾上的；逾期、罚息、
@@ -51,3 +51,10 @@ def marked(review) -> int:
 def of(fields: Mapping[str, Any]) -> int:
     """写账用的票面字段里的天数：识别时算好的，没有就从原文认（Cowork 留着原文）。"""
     return number(fields.get(KEY)) or printed(fields)
+
+
+def for_new_party(fields: Mapping[str, Any], day, due) -> int:
+    """新建的对方档该带的账期天数，不该带回 0：票面写明天数，而且与这张单的到期日对得上。只印到期日、月结、人改过到期日的说不准是不是这家的
+    约定，不带。``day`` / ``due``：这张赊账单的单据日与到期日（``date``），没有到期日传 ``None``。现购现销由调用方排除。"""
+    days = of(fields) if day and due else 0
+    return days if days and (due - day).days == days else 0
