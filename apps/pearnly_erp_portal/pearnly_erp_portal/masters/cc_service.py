@@ -236,7 +236,7 @@ CHOICE_KINDS = {"account_set": "current_book", "intake_payment": "payment", "sto
 def _choice_subject(kind, subject, names) -> str:
     """对象换成人看得懂的写法（页面不出内部键）：账套记「会计年度」、存货科目组与代录子菜单记「账套名（· 单据种类）」、
     收单付款方式记对方税号或名称；认不出的照原样。"""
-    from pearnly_core.express_rules.push import choices as choice_rules
+    from pearnly_core.express_rules.push import choices as choice_rules, pay_method
     from pearnly_erp_portal.express import choices
 
     subject = str(subject or "")
@@ -255,6 +255,12 @@ def _choice_subject(kind, subject, names) -> str:
         _direction, _tax, branch, name = subject.split("|", 3)
         name = names.get(("party_label", subject)) or (name[5:] if name.startswith("name:") else name)
         return " · ".join(part for part in (name, branch if branch and branch != "00000" else "") if part)
+    if kind == pay_method.KIND:
+        # 「采购 · 转账 · 账套名」：用账套里的哪种付款方式（12-24 D-56）
+        side, method = pay_method.subject_parts(subject)
+        book = subject.split("|", 1)[0] if subject.count("|") > 2 else ""
+        words = {"purchase": "purchase", "sales": "sales", "transfer": "transfer", "promptpay": "promptpay", "cheque": "Cheque", "card": "card"}
+        return " · ".join(part for part in (*(_(words[key]) for key in (side, method) if key in words), names.get(book, book)) if part) or subject
     if kind == "negallow" and "|" in subject:
         return subject.rsplit("|", 1)[1]  # 新建物料的允许负库存（12-17）：归类键同存货题「方向|对方|品名」，写成品名
     if kind == "intake_payment" and "|" in subject:

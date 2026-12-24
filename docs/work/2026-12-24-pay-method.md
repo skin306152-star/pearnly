@@ -10,10 +10,12 @@
 - 记住：账套 × 采购 / 销售 × 怎么付的。只有一种就不问；一种都没有照旧记现金。
 - 收银日汇总、收银退货另有收款科目那道题，不涉及。
 
-**载荷**：表头 `pay_method = {"prefix": 前缀}`，只给 HP / HS，盖 30。旧版 CC 桌面版诚实拒收；过渡处置同 27–29：部署后立即发新版 CC，期间照实转人工。
+**载荷**：表头 `pay_method = {"prefix", "account", "otherwise"}`，只给 HP / HS，盖 30。电脑按 prefix 取科目，和 account 不同就停下。`otherwise` 是不带它时的版本：交代录时去掉这个键、退回那个数。旧版 CC 桌面版诚实拒收；过渡处置同 27–29：部署后立即发新版 CC，期间照实转人工。
 
-**账套要报的**（桌面半做）：`pay_methods = {purchase: [ZP 行], sales: [ZR 行], cash_account}`，每行与收款的 `receipt_types` 同形状。ERP 放在主档读回结果顶层，Cowork 放在 `catalog` 里。
+**账套要报的**（桌面半做）：`payment_types`（ISRUN 的 ZP 行，与收款已报的 `receipt_types` 同形状）；Cowork 的 `catalog` 里连 `receipt_types`、`cash_account` 一起报，ERP 主档读回本来就有后两样。没报 `payment_types` 的是旧版，采购、销售都不问。空读一次沿用上次（同别的主档）。
+
+**ERP**：付款方式按付款明细，撤销过的不算；几次方式不一样的不挑一种，照旧记现金。
 
 **支票**：Express 里要另填支票号、付款户头、支票日期（12-24 原生样本 HP0000092），票面上多半没有，和收款一样不直写成支票。票面写支票付的，问的是钱从哪个户头出。
 
-**同类**：Cowork 与 ERP 的网页、LINE、CC、定时任务都走同一个 `choices.resolve`；MR.ERP、代录不涉及。
+**同类**：Cowork 与 ERP 的网页、LINE、CC、定时任务都走同一个 `choices.resolve`；MR.ERP 不涉及。代录：题会问、答案会记住，但现在不带给代录——代录现购要在 Express 付款页改填，另做。
