@@ -100,6 +100,12 @@ def is_own(master: Optional[dict], code: str) -> bool:
     return bool(master) and code in {str(master.get(field) or "").strip() for field in ("QUCOD", *(unit for unit, _factor in _PACKS))}
 
 
+def is_pack(master: Optional[dict], code: str, factor) -> bool:
+    """主档自己的包装：单位码与倍数都对得上（有的主档填了包装单位、倍数却是 0 或 1，这种按来源的倍数记，不算主档的包装）。"""
+    return bool(master) and any(str(master.get(unit) or "").strip() == code and _dec(master.get(field)) == _dec(factor)
+                                for unit, field in _PACKS)
+
+
 def _typable(account_dir, qty: Decimal) -> bool:
     """票面数量录不录得进这本账套的数量格；设置读不到当录得进（直写另有一道核，读不到就不写，``price_digits``）。"""
     try:
@@ -186,4 +192,4 @@ def stamp(row: dict, units: Units, base_cost=None) -> dict:
     return row
 
 
-__all__ = ["Units", "is_own", "resolve", "sale_price", "stamp"]
+__all__ = ["Units", "is_own", "is_pack", "resolve", "sale_price", "stamp"]

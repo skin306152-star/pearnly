@@ -172,7 +172,7 @@ def item_units(value) -> Dict[str, str]:
         code = value(unit_field)
         try:
             factor = number(value(factor_field))
-        except ValueError:
+        except (ValueError, ArithmeticError):  # 一格坏数不挡整份目录
             factor = "0"
         if not code or (code == base and factor in ("0", "1")):
             continue

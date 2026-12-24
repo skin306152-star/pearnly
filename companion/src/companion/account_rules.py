@@ -40,6 +40,11 @@ def _gv(rec, field: str, default=""):
     return default if value is None else value
 
 
+def has_field(table, field: str) -> bool:
+    """这张（打开着的）表有没有这一栏；老账套缺的栏写的时候丢掉，读回也就不核。"""
+    return field.upper() in {name.upper() for name in table.field_names}
+
+
 def _first(account_dir, name: str):
     t = _open(account_dir, name)
     if t is None:
