@@ -252,5 +252,6 @@ apps/pearnly_core/pearnly_core/assistant/ask.py	其它	输入词：提问卡选�
 apps/pearnly_core/pearnly_core/assistant/ask.py	อื่น	输入词：提问卡选项里的「其他」原词（中 / 泰 / 日），按原字面认出模型自写的「其他」选项并拒掉（卡片自带「其他」），翻了就认不出；不进界面
 apps/pearnly_core/pearnly_core/assistant/ask.py	อื่นๆ	输入词：提问卡选项里的「其他」原词（中 / 泰 / 日），按原字面认出模型自写的「其他」选项并拒掉（卡片自带「其他」），翻了就认不出；不进界面
 apps/pearnly_core/pearnly_core/assistant/ask.py	その他	输入词：提问卡选项里的「其他」原词（中 / 泰 / 日），按原字面认出模型自写的「其他」选项并拒掉（卡片自带「其他」），翻了就认不出；不进界面
+apps/pearnly_core/pearnly_core/express_rules/push/credit_days.py	*	数据：票面账期天数、逾期与「没有账期」的泰文写法，按识别抄下的原文匹配，不是界面文案
 apps/pearnly_core/pearnly_core/tax_documents/payment_terms.py	*	数据：票面付款方式与账期的泰文写法，按识别抄下的原文匹配，不是界面文案
 apps/pearnly_core/pearnly_core/tax_documents/printed_parties.py	*	数据：票面分店栏 / 名称里「总公司」的写法（原 field_clean 词表搬来），按原字面比对识别结果，不进界面
