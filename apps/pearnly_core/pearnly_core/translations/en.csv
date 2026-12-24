@@ -930,6 +930,7 @@ The ID token has no sub,The ID token has no sub
 The LINE channel is not configured for this account,The LINE channel is not configured for this account
 The OCR service returned HTTP {0}: {1},The OCR service returned HTTP {0}: {1}
 The account is disabled,The account is disabled
+The account of payment method {0} has changed in Express. Submit again,The account of payment method {0} has changed in Express. Submit again
 The account was created but no id came back,The account was created but no id came back
 The balance could not be read,The balance could not be read
 The balance grows once the platform confirms the transfer.,The balance grows once the platform confirms the transfer.
@@ -1192,6 +1193,7 @@ assistant.messageTooLong,"Message too long, up to {0} characters"
 assistant.tool.declined,Change declined
 assistant.tool.refused,Request refused
 assistant.tool.unavailable,This action is not supported on this site
+cash,cash
 cc_desktop.busy,The CC Desktop service is temporarily unavailable. Try again shortly.
 cc_desktop.job_busy,This Express write is in progress.
 cc_desktop.job_invalid,The Express write is invalid.
@@ -1331,9 +1333,12 @@ connect.title,Connect DMS
 connect.yes,Yes
 e.g. Ming (sales),e.g. Ming (sales)
 express.account.chosen,The chosen account {0} cannot be posted in Express. Choose another account
+express.account.pay_method_changed,The account of payment method {0} has changed in Express. Submit again
 express.account.setting,The {0} account {1} cannot be posted in Express. Change it to a postable account in Express
+express.account.use.cash,cash
 express.account.use.deferred_input_vat,undue input VAT
 express.account.use.deferred_output_vat,undue output VAT
+express.account.use.pay_method,payment method
 express.account.use.receivable,receivable
 express.item.negallow,Allow negative stock
 express.item.negallow.no,No
@@ -1788,6 +1793,7 @@ operator.report.state.saved,Succeeded
 operator.report.state.skipped,Skipped
 operator.report.state.waiting,Waiting
 operator.report.voided,Voided {0}
+payment method,payment method
 purchase.action.addLine,Add row
 purchase.action.new,New purchase order
 purchase.action.removeLine,Delete

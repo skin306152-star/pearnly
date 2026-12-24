@@ -39,10 +39,11 @@ def unit_text(row: Mapping[str, Any]) -> str:
 
 
 def in_base(item: Mapping[str, Any], unit: str, factor) -> Dict[str, Any]:
-    """一行换成基本单位（回新的一份）：数量 × 换算率，单价按行金额反推，单位成本 ÷ 换算率；去掉换算率。行金额不动。"""
+    """一行换成基本单位（回新的一份）：数量 × 换算率，单价按行金额反推，单位成本 ÷ 换算率；去掉换算率与票面单位的原价
+    （``price_exact``，桌面版优先用它，留着会把每箱的价写成每个的价）。行金额不动。"""
     factor = rules._dec(factor)
     qty = rules.times(item.get("qty"), factor)
-    out = {key: value for key, value in item.items() if key not in ("factor", KEY)}
+    out = {key: value for key, value in item.items() if key not in ("factor", "price_exact", KEY)}
     out.update(qty=rules._num(qty), unit=unit)
     if qty and item.get("amount") not in (None, ""):
         out["unit_price"] = format((rules._dec(item["amount"]) / qty).quantize(_PRICE, ROUND_HALF_UP), "f")

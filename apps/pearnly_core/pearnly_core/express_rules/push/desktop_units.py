@@ -118,7 +118,7 @@ def _in_base_units(line: Dict[str, Any], unit: str) -> Dict[str, Any]:
     if not qty:
         return line
     price = (rules._dec(line.get("amount")) / qty).quantize(_CENT, ROUND_HALF_UP)
-    kept = {key: value for key, value in line.items() if key not in ("factor", "unit_code")}
+    kept = {key: value for key, value in line.items() if key not in ("factor", "unit_code", "price_exact")}  # 原价是票面单位的价
     return {**kept, "qty": rules._num(qty), "unit": unit, "unit_price": f"{price:.2f}"}
 
 

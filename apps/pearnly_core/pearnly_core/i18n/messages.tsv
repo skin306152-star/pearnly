@@ -1317,6 +1317,9 @@ The {0} account {1} cannot be posted in Express. Change it to a postable account
 undue input VAT	未到期进项税	ภาษีซื้อ-ยังไม่ถึงกำหนด	期日未到来の仮払付加価値税	express.account.use.deferred_input_vat
 undue output VAT	未到期销项税	ภาษีขาย-รอเรียกเก็บ	期日未到来の仮受付加価値税	express.account.use.deferred_output_vat
 receivable	应收	ลูกหนี้	売掛金	express.account.use.receivable
+cash	现金	เงินสด	現金	express.account.use.cash
+payment method	付款方式	วิธีชำระเงิน	支払方法	express.account.use.pay_method
+The account of payment method {0} has changed in Express. Submit again	付款方式 {0} 在 Express 中的科目已变更，请重新提交	บัญชีของวิธีชำระเงิน {0} ใน Express มีการเปลี่ยนแปลง กรุณาส่งใหม่อีกครั้ง	Express の支払方法 {0} の勘定が変更されました。もう一度送信してください	express.account.pay_method_changed
 Not enough storage space. The export could not be created.	存储空间不足，导出文件生成失败。	พื้นที่จัดเก็บไม่เพียงพอ ไม่สามารถสร้างไฟล์ส่งออกได้	保存容量が不足しているため、エクスポートファイルを作成できませんでした。
 Your permissions have changed. Export the file again.	权限已变更，请重新导出。	สิทธิ์การใช้งานมีการเปลี่ยนแปลง กรุณาส่งออกใหม่	権限が変更されました。もう一度エクスポートしてください。
 The record changed. Reload it before saving.	记录已被修改，请重新加载后再保存。	รายการมีการเปลี่ยนแปลง กรุณาโหลดใหม่ก่อนบันทึก	レコードが変更されました。再読み込みしてから保存してください。	
