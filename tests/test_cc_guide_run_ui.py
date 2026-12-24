@@ -620,6 +620,15 @@ assert.match(written, /data-effect="account"/);
 assert.match(written, /5301 · Fuel/);
 assert.match(written, /data-slot="cc-guide-line-effect">P1 · Ice/);
 assert.doesNotMatch(review, /data-effect=/);
+// 票面单位（12-24）：写了就在数量旁边；不能改的是只读字，能改的（Cowork）是输入框、没写也给；没写又不能改、旧记录没有这一格的不摆
+const unitOf = async (given: any, editable: string[]) => (await html("purchase-review", async (_n, v) => ({ ...v, review: { ...v.review,
+  rows: [{ ...v.review.rows[0], editable, face: { ...v.review.rows[0].face, lines: [given] } }] } }))).match(/<[^>]*data-field="lines\.0\.unit"[^>]*>[^<]*/)?.[0] ?? "";
+const printed = { description: "A", qty: "10", unit_price: "1", amount: "10" };
+assert.match(await unitOf({ ...printed, unit: "ถุง" }, []), /<span[^>]*data-readonly[^>]*>ถุง/);
+assert.match(await unitOf({ ...printed, unit: "ถุง" }, ["lines.0.unit"]), /<input[^>]*value="ถุง"/);
+assert.match(await unitOf({ ...printed, unit: "" }, ["lines.0.unit"]), /<input/);
+assert.equal(await unitOf({ ...printed, unit: "" }, []), "");
+assert.equal(await unitOf(printed, ["lines.0.unit"]), "");
 const allow = await html("allow");
 assert.match(allow, /data-slot="cc-card-head">[^<]*[?？]/);               // 标题栏是问句（consent_title）
 assert.match(allow, /data-slot="cc-card-foot"/);                        // 同一套卡片脚（拒绝 / 允许）
