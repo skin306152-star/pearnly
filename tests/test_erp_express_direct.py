@@ -5954,6 +5954,18 @@ class PrintedTotal(PushModule):
         self.assertEqual(row["ledger_state"], E.FAILED)
         self.assertIn("INVALID_QUANTITY", row["ledger_reason"])
 
+    def test_a_quantity_that_does_not_fit_says_which_line_whoever_notices_first(self):
+        """换不尽的行：写账规则先看见（只说小数太多）也好、准备好了也好，单上留的都是说得出哪一行的那句（D-97 × D-50）。"""
+        import sys
+        from unittest import mock
+        from pearnly_core.express_rules.push import desktop_units
+        why = "ERR_EXPRESS_LINE_QTY_UNIT:1|25|ชิ้น|2.083333|กล่อง|Water"
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.express.masters": mock.MagicMock()}):
+            for found, wanted in (({"hold": desktop_units.FINE_QTY, "book": {"key": "BK"}}, {"failed": why, "book": {"key": "BK"}}),
+                                  ({"payload": {}, "book": {}}, {"failed": why, "book": {}}), ({"hold": "no_book"}, {"hold": "no_book"})):
+                with mock.patch.object(self.push.prepare, "prepare", lambda *a, found=found: found):
+                    self.assertEqual(self.push._prepare_body(self.push.PURCHASE, None, {self.push.UNFIT_KEY: why})[0], wanted)
+
     def test_the_hold_reasons_have_words_on_the_document_and_in_pending(self):
         from pearnly_erp_portal.express import pending
         js = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js").read_text(encoding="utf-8")
