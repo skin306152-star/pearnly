@@ -151,7 +151,7 @@ def test_reading_a_table_by_blocks_ticks(tmp_path, monkeypatch):
 
 
 def test_a_server_that_stays_away_is_asked_less_and_less(monkeypatch):
-    """续租连不上时每次都要等几秒：隔 15、30、60……秒再试，最多到正常续租的间隔，不拖住读账套。"""
+    """续租连不上时每次都要等几秒：隔 15、30、60 秒再试，之后每分钟一次：不拖住读账套，服务器恢复了也赶在租约到期前续上。"""
     clock, asked = Clock(), []
 
     def renew():
@@ -162,7 +162,7 @@ def test_a_server_that_stays_away_is_asked_less_and_less(monkeypatch):
         for at in range(300, 1300):
             clock.now = at
             request_progress.tick()
-    assert asked == [300, 315, 345, 405, 525, 765, 1065]
+    assert asked == [300, 315, 345, *range(405, 1300, 60)]
 
 
 def test_renewing_gives_up_within_seconds():
