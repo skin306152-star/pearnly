@@ -3,9 +3,9 @@
   "blockers": [
     {
       "name": "mrerp-existing-item-unit",
-      "summary": "写进 MR.ERP 时，已有物料在 MR.ERP 里的单位与单据上的单位不同，数量会差一个换算率：ERP 收单的单位题「填换算」不写方向，票面 24 个、物料按箱，填 12 后记成 288 箱（12-24 真机，D-97）",
+      "summary": "单据上的单位与账本里那件物料的单位不同时，数量会差一个换算率：ERP 收单与写账前的单位题「填换算」不写方向，票面 24 个、物料按箱，填 12 后记成 288 箱。接 Express 与接 MR.ERP 的公司都会错（12-24 真机写进 MR.ERP 坐实、实验栈在 Express 上复现，D-97）",
       "registered": "2026-12-24",
-      "cleared_by": "erp-small 修 D-97（批三）"
+      "cleared_by": "erp-small 的单位题方向修法 pearnly/unit-direction-1224（批三，D-97；Express 与 MR.ERP 一起收）"
     }
   ]
 }
