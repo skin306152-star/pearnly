@@ -26,3 +26,7 @@
 ## 二、删旧页面
 
 `frontend/src/pages/cowork/IntakePage.vue`、`frontend/src/pages/purchase/PurchasePage.vue`：全仓没有路由、导入、构建入口、检查登记指向它们，只有 `docs/work/` 的历史记录提到。删后 `frontend` 重新构建通过。
+
+删后 `pearnly_cowork.intake` 的 5 个接口（建、确认、排队推送、列表、汇总）在产品里没有调用方了，只剩两份早期样例脚本在调。接口没有删，照老办法登记进 `scripts/impact/product-map/not_entries.toml` 的待删候选。
+
+`frontend/src/pages/` 里另有三页也没有路由：`NotBuiltPage.vue`、`dms/ConnectPage.vue`、`dms/RosterPage.vue`，不在这次范围，没动。
