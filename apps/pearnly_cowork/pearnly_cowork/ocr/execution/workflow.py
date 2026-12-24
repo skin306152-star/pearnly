@@ -141,10 +141,10 @@ def _recognize(doc, frozen, examples, source):
             store.pages_reached(doc.name, done + 1, checking=checking)
 
         # 本公司（票上印着本公司做买方判完整税票 `claude_kinds.with_own_buyer`，用户 12-03；本方名称以主档为准 12-14）：
-        # 这次上传所属的公司（批次记的公司 → 推送账套所属公司），都没有才用工作空间的（`access.own_company`）
-        own_tax, own_name = own_company.of(doc.workspace, company=doc.get("company") or "",
-                                           connection=doc.get("target_connection") or "",
-                                           account_set=doc.get("target_account_set") or "")
+        # 这次上传所属的公司（批次记的公司 → 推送账套所属公司），都没有才用工作空间的；公司档没填税号的用账套上报的（`access.own_company.for_reading`）
+        own_tax, own_name = own_company.for_reading(doc.workspace, company=doc.get("company") or "",
+                                                    connection=doc.get("target_connection") or "",
+                                                    account_set=doc.get("target_account_set") or "")
         with core_work.step("claude"):
             if source.kind == "document":
                 document = extract_table(read_bytes(source), source.filename)

@@ -204,6 +204,9 @@ class ErpRoute(unittest.TestCase):
         self.assertEqual(raw["party_marks"], {"branch_text": "สาขา-ตัวอย่าง"})
 
 
+BOOK = "0105546015062"  # 账套上报的（校验位对的）
+
+
 class CoworkOwnCompany(unittest.TestCase):
     """Cowork 的「本公司」按这次业务所属的公司（`access.own_company`，12-14）：识别、推送准备与派发核对、CC 对话判方向共用。
     事务所型租户（工作空间税号空或是事务所的）下，客户公司的采购票、销售票照 12-03 的口径判。"""
@@ -216,7 +219,8 @@ class CoworkOwnCompany(unittest.TestCase):
         self.workspace = {"tax_id": self.FIRM, "display_name": "สำนักงานบัญชี ตัวอย่าง"}
         frappe.db = types.SimpleNamespace(get_value=lambda doctype, name, fields: (self.workspace["tax_id"],
                                                                                    self.workspace["display_name"]))
-        frappe.get_hooks = lambda name: ["companies.own_identity"] if name == "cowork_own_company" else []
+        frappe.get_hooks = lambda name: {"cowork_own_company": ["companies.own_identity"], "cowork_reported_tax": ["companies.reported_tax"]}.get(name, [])
+        self.reported, self.asked = [], []
 
         def own_identity(*, company="", connection="", account_set=""):  # 同 `companies.tasks.own_identity`
             name = company if company in self.companies else ""
@@ -226,7 +230,8 @@ class CoworkOwnCompany(unittest.TestCase):
                 return None
             row = self.companies[name]
             return row["tax_id"], row["legal_name"] or row["title"], name
-        frappe.get_attr = lambda path: own_identity
+        frappe.get_attr = lambda path: own_identity if path.endswith("own_identity") else \
+            lambda **given: self.asked.append(given) or self.reported
         self.owner = {("CONN-1", "set-a"): "C1"}
         self.companies = {"C1": {"tax_id": OWN, "legal_name": OWN_NAME, "title": "ตัวอย่าง"},
                           "C2": {"tax_id": OTHER, "legal_name": "", "title": "ร้าน ลูกค้า"}}
@@ -261,6 +266,48 @@ class CoworkOwnCompany(unittest.TestCase):
         self.companies["C1"] = {"tax_id": "", "legal_name": "", "title": "ร้าน ตัวอย่าง"}
         self.assertEqual(self.of(), ("", "ร้าน ตัวอย่าง"))
 
+    def reading(self, **given):
+        return self.module.for_reading("W", **({"connection": "CONN-1", "account_set": "set-a"} | given))
+
+    def test_reading_uses_the_tax_id_the_account_set_reports_when_the_company_has_none(self):
+        """12-24：识别时公司档没填税号就用账套上报的；填了的以公司档为准，不去问账套；推送、派发核对的本方税号不变。"""
+        self.reported = [BOOK]
+        self.assertEqual((self.reading(), self.asked), ((OWN, OWN_NAME), []))
+        self.companies["C1"]["tax_id"] = ""
+        self.assertEqual(self.reading(), (BOOK, OWN_NAME))
+        self.assertEqual(self.asked[-1]["company"], "C1")
+        self.assertEqual(self.of()[0], "")
+        for nothing in ([], [""], [BOOK, "0105527028626"], ["1234567890123"], ["0" * 13]):  # 没报、几本报得不一样、校验位不对：照没有税号
+            self.reported = nothing
+            self.assertEqual(self.reading(), ("", OWN_NAME), nothing)
+
+    def test_reading_a_set_no_company_owns_prefers_the_set_over_the_firm(self):
+        self.reported = [BOOK]
+        self.assertEqual(self.reading(account_set="set-x"), (BOOK, ""))  # 事务所的名称也不用
+        self.reported = []
+        self.assertEqual(self.reading(account_set="set-x"), (self.FIRM, "สำนักงานบัญชี ตัวอย่าง"))
+        self.assertEqual(self.reading(account_set=""), (self.FIRM, "สำนักงานบัญชี ตัวอย่าง"))
+
+    def test_erp_reads_the_same_way(self):
+        import importlib.util
+        frappe = sys.modules["frappe"]
+        row = {"tax_id": "", "company_name": "ร้าน", "mrerp_enabled": 1, "mrerp_connection": "M1", "mrerp_account_set": "7:1"}
+        frappe.db = types.SimpleNamespace(get_value=lambda *a, **k: dict(row))
+        catalog = types.ModuleType("pearnly_erp_portal.mrerp.catalog")
+        catalog.reported_tax = lambda connection, key: self.asked.append((connection, key)) or [BOOK]
+        package = types.ModuleType("pearnly_erp_portal.mrerp")
+        package.catalog, package.__path__ = catalog, []
+        spec = importlib.util.spec_from_file_location("erp_own", ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/recognition/own_company.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        from unittest import mock
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.mrerp": package, "pearnly_erp_portal.mrerp.catalog": catalog}):
+            self.assertEqual((module.of("CO"), self.asked), ((BOOK, "ร้าน"), [("M1", "7:1")]))
+            row["tax_id"] = f"{OWN[:1]}-{OWN[1:]}"
+            self.assertEqual((module.of("CO")[0], len(self.asked)), (OWN, 1))  # 公司档有就用它，不看账套
+            row.update(tax_id="", mrerp_enabled=0)
+            self.assertEqual((module.of("CO")[0], module.of("")), ("", ("", "")))
+
     def test_no_company_clue_falls_back_to_the_workspace(self):
         """只有真的没有任何公司线索（LINE「仅识别」且没选目标）才用工作空间。"""
         self.assertEqual(self.of(account_set=""), (self.FIRM, "สำนักงานบัญชี ตัวอย่าง"))
@@ -275,7 +322,7 @@ class CoworkOwnCompany(unittest.TestCase):
         app = ROOT / "apps/pearnly_cowork/pearnly_cowork"
         tasks = (app / "companies/tasks.py").read_text(encoding="utf-8")
         self.assertIn('def own_identity(*, company="", connection="", account_set="")', tasks)
-        for path, needle in (("ocr/execution/workflow.py", "own_company.of(doc.workspace, company="),
+        for path, needle in (("ocr/execution/workflow.py", "own_company.for_reading(doc.workspace, company="),
                              ("push/application/service.py", "own_company.resolve(doc.workspace, connection=connection"),
                              ("push/application/service.py", '"own_company": own_company_name'),
                              ("push/native/service.py", "own_company.tax(context.workspace, company=target['own_company'])"),
@@ -289,6 +336,11 @@ class CoworkOwnCompany(unittest.TestCase):
         for path in ("push/application/service.py", "push/native/service.py", "assistant/tools.py"):
             self.assertNotIn('get_value("Cowork Workspace", doc.workspace, "tax_id") or ""',
                              (app / path).read_text(encoding="utf-8"), path)
+        self.assertIn('cowork_reported_tax = ["pearnly_cowork.companies.tasks.reported_tax"]', hooks)
+        for side in ("sales", "purchasing"):
+            source = (ROOT / f"apps/pearnly_erp_portal/pearnly_erp_portal/{side}/recognition.py").read_text(encoding="utf-8")
+            self.assertIn("own_tax, own_name = own_company.of(company)", source)
+            self.assertNotIn('get_value("ERP Company", company', source)
         sales = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/sales/recognition.py").read_text(encoding="utf-8")
         self.assertIn("own_tax=own_tax or None, own_name=own_name or None", sales)
 
