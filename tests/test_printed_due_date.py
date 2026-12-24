@@ -78,6 +78,19 @@ class DueDate(unittest.TestCase):
                     self.assertNotIn("payterm", sent[block])
                     self.assertEqual((sent["due_date_be"], made[block]["payterm"]), (made["due_date_be"], want))
 
+    def test_credit_days_that_are_not_sure_are_left_out(self):
+        from pearnly_core.express_rules.push import credit_days
+
+        for method, notes, want in (
+                ("เครดิต 30 วัน", "", 30), ("Net 45", "", 45), ("2/10 net 30", "", 30), ("", "Credit term: 60 days", 60), ("", "Net 30 days", 30),
+                ("เครดิต 30 วัน", "เงื่อนไขการชำระเงิน 30 วัน", 30), ("", "เครดิต 30 วัน หากเกินกำหนดชำระ 7 วัน คิดดอกเบี้ย", 30),
+                ("", "☐ เครดิต 30 วัน ☑ เครดิต 60 วัน", 60), ("", "☐ เครดิต 30 วัน ☑ เงินสด", 0), ("☐ เครดิต 30 วัน ☑ เครดิต 60 วัน", "", 60),
+                ("", "หากเกินกำหนดชำระ 7 วัน คิดดอกเบี้ย", 0), ("", "ไม่มีเครดิต 30 วัน", 0), ("", "Payment overdue 15 days: interest 1.5%", 0),
+                ("Net 30 / 60 days", "", 0), ("Net 30, Net 60", "", 0), ("Net 30/60", "", 0), ("", "เครดิต 30 วัน / 60 วัน", 0), ("เครดิต 30 หรือ 60 วัน", "", 0),
+                ("เครดิต 30 วัน", "เครดิต 60 วัน", 0), ("", "Net 50 kg", 0), ("", "Net 30 kg ส่งภายใน 30 วัน", 0), ("", "N.W. Net 12.5 kg", 0),
+                ("เงินสด", "", 0), ("", "", 0), (None, None, 0)):
+            self.assertEqual(credit_days.printed({"payment_method": method, "notes": notes}), want, (method, notes))
+
     def test_a_party_already_in_the_books_or_a_paid_document_never_carries_credit_days(self):
         printed = {"due_date": "2027-01-14", "payment_method": "เครดิต 30 วัน"}
         for direction, block in (("purchase", "supplier"), ("sales", "customer")):

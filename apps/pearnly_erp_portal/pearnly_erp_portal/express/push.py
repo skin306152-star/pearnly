@@ -334,6 +334,12 @@ def marks_of(review) -> dict:
             if isinstance(marks, dict) and str(marks.get(key) or "").strip()}
 
 
+def _term_days(review, party) -> int:
+    """票面写明的账期天数，Express 里新建的对方档带它。公用的「一般供应商」「散客」不带：那是好多家共用的档，不能记某一张票的账期。"""
+    shared = _walk_in_names() | {_("General supplier", lang=lang) for lang in ("en", "zh", "th", "ja")}
+    return 0 if party.get("walk_in") or str(party.get("name") or "").strip() in shared else credit_days.marked(review)
+
+
 def _walk_in_names() -> set:
     """没有客户档的销售单上写的占位名（各语言）：「散客」与以前没读到客户时写的「未知买方」。"""
     return {_(text, lang=lang) for text in ("Walk-in customer", "Unknown buyer") for lang in ("en", "zh", "th", "ja")}
@@ -499,7 +505,7 @@ def form_document(doctype, payload, company) -> dict:
     return {**unfit, **contracts.document(ref="preflight", direction=DIRECTIONS[doctype], doc_date=str(payload.get("doc_date") or
                               frappe.utils.nowdate()), number=number, company=company_row, party=party, paid=paid,
                               has_vat=str(payload.get("has_vat", 1)) not in ("0", "False", "false", ""), due=due_of(doctype, payload),
-                              term_days=credit_days.marked(payload.get("ocr_review")),
+                              term_days=_term_days(payload.get("ocr_review"), party),
                               total=totals.get("grand_total"), vat=totals.get("vat_amount"), lines=out,
                               currency=currency, ticket=str(payload.get("intake") or ""),
                               unnumbered=doctype == PURCHASE and not str(payload.get("doc_no") or "").strip(),
@@ -565,11 +571,12 @@ def _document(doctype, name) -> dict:
         number, paid = doc.doc_no or doc.system_no, bool(doc.is_paid) or doc.payment_status == "paid"
         currency = doc.currency or "THB"
     lines = _lines(doctype, doc)
+    party = _party(doctype, doc)
     body = contracts.document(ref=ref(doc.name, doc.creation), direction=DIRECTIONS[doctype],
                               doc_date=str(doc.doc_date), number=number,
-                              company=company, party=_party(doctype, doc), paid=paid, has_vat=bool(doc.has_vat),
+                              company=company, party=party, paid=paid, has_vat=bool(doc.has_vat),
                               total=doc.grand_total, vat=doc.vat_amount, lines=lines, currency=currency, due=due_of(doctype, doc),
-                              term_days=credit_days.marked(getattr(doc, "ocr_review", None)),
+                              term_days=_term_days(getattr(doc, "ocr_review", None), party),
                               paid_by=contracts.PAID_BY.get(paid_method(doctype, name), ""),
                               # 只管这一张的答案按这张单记（我方单号，每张不同），不按供应商的发票号（12-22）
                               ticket=doc.system_no or doc.name,
