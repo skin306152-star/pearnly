@@ -45,7 +45,7 @@ def invoice(item):
     return {
         "document_type": item.document_type, "is_not_invoice": item.entry != standard.ENTER and kind not in POLICY_KINDS,
         "is_copy_or_duplicate": item.copy, "document_flag": "withholding_certificate" if kind == "withholding_certificate" else "",
-        "doc_kind": _s(kind),
+        "doc_kind": _s(kind), "price_mode": _s(doc.get("price_mode")),
         "marked_cancelled": item.cancelled,
         "invoice_number": doc.get("invoice_number"), "date": doc.get("date"), "date_raw": _s(doc.get("date_raw")),
         "seller_name": _s(doc.get("seller_name")), "seller_tax": _s(doc.get("seller_tax")), "seller_addr": _s(doc.get("seller_address")),
