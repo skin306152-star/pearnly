@@ -181,6 +181,21 @@ class Questions(unittest.TestCase):
         self.assertEqual(Q.named_customer(named), Q.named_customer({**named, "buyer_name": "somchai  jaidee"}))
         self.assertEqual([Q.named_customer({**SELL, "buyer_name": name}) for name in ("", "เงินสด")], ["", ""])
 
+    def test_a_supplier_that_was_not_read_is_asked_every_time(self):
+        """D-87：推 MR.ERP 时第一张答了赊，下一张同样没读到供应商的不问、直接写成赊。"""
+        bill = {**BUY, "seller_name": "", "seller_tax": "", "payment_status": "", "posting_item_type_manual": "goods"}
+        asked = self.run_(bill, "purchase", ticket="H1")[0]["needed"]
+        self.assertEqual([item["kind"] for item in asked], ["payment"])
+        self.assertEqual(self.run_(bill, "purchase", {"payment": "credit"}, ticket="H1")[0]["applied"], {"payment": "credit"})
+        self.assertEqual([item["kind"] for item in self.run_(bill, "purchase", ticket="H2")[0]["needed"]], ["payment"])
+
+    def test_a_sales_receipt_does_not_take_the_payment_a_task_presets(self):
+        for kind, extra, wanted in (("receipt", {}, ([], {})), ("receipt", {"payment_method": "unpaid"}, (["payment"], {})),
+                                    ("tax_invoice", {}, ([], {"payment": "credit"}))):
+            fields = rules.ticket_fields({**SELL, "document_type": kind, "buyer_name": "Shop", "buyer_tax": "0105561000071", **extra}, "H9")
+            found = Q.view(DOC, fields, "sales", "C1", "6:1", fixed={"payment": "credit"})
+            self.assertEqual(([item["kind"] for item in found["needed"]], found["applied"]), wanted, (kind, extra))
+
     def test_a_walk_in_receipt_is_still_a_cash_sale(self):
         for kind in ("receipt", "simplified_tax_invoice"):
             found, fields = self.run_({**SELL, "document_type": kind}, "sales")

@@ -43,7 +43,8 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import pay_method, reuse, new_item_negallow, posting_profile, service_vat
-from pearnly_core.express_rules.push.payment import payment_is_paid, payment_verdict, payment_written, receipt_is_paid, sale_payment_unclear
+from pearnly_core.express_rules.push.payment import (payment_is_paid, payment_verdict, payment_written, receipt_is_paid, sale_payment_unclear,
+                                                     sales_receipt)
 from pearnly_core.tax_documents import payment_terms, rules as tax_rules
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines, without_blank_lines  # 原件自带的全空行不算一行（12-14）
 
@@ -532,6 +533,29 @@ def supplier_subject(direction, tax, name) -> str:
     return f"{direction}|{tax if len(tax) == 13 else 'name:' + norm_name(name)}"
 
 
+def party_unread(tax, name) -> bool:
+    """对方的税号和名称都没读到：认不出是谁，「这家记过的」无从谈起。"""
+    return len(digits(tax)) != 13 and not norm_name(name)
+
+
+def answer_subject(fields, direction) -> str:
+    """只由对方决定的答案（付款、抵不抵、整单费用科目、服务品税口径）记在哪个键：读到对方的按对方（:func:`supplier_subject`）；没读到的只管
+    这一张——共用「名字为空」那一个键时，下一张同样没读到的会照这一张的答案写，不再问（D-87）。``fields`` 要带这张票的记录名
+    （:func:`ticket_fields`）。销售票没读到客户按 :func:`customer_missing`（收据、简易税票照旧按散客）。"""
+    fields = fields if isinstance(fields, Mapping) else {}
+    name, tax, _branch = _party(fields, direction)
+    if customer_missing(fields) if direction == "sales" else party_unread(tax, name):
+        return party_document_subject(fields, direction)
+    return supplier_subject(direction, tax, name)
+
+
+def task_fixed(fixed, fields, direction):
+    """定时任务预设里管得到这张票的那些：销售收据、简易税票不吃预设的付款（用户 12-24「收据不吃预设，一律现销」，Express 与 MR.ERP 同一条）。"""
+    if direction != "sales" or not (fixed or {}).get("payment") or not sales_receipt(fields):
+        return fixed
+    return {kind: value for kind, value in fixed.items() if kind != "payment"}
+
+
 def item_subject(direction, party_tax, party_name, item_name) -> str:
     return f"{supplier_subject(direction, party_tax, party_name)}|{norm_name(item_name)}"
 
@@ -665,7 +689,7 @@ def vat_subject(fields) -> str:
     """这张采购票「抵不抵」的答案记在哪个键：定不了抵不抵的只管这一张，小票 / 简易税票按供应商；不用问的回空串。"""
     if claim_undecided(fields):
         return party_document_subject(fields, "purchase")
-    return supplier_subject("purchase", fields.get("seller_tax"), fields.get("seller_name")) if _expense_receipt(fields) else ""
+    return answer_subject(fields, "purchase") if _expense_receipt(fields) else ""
 
 
 def expensed_vat(fields, answers: Mapping[str, str]) -> bool:
@@ -732,6 +756,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     name, tax, branch = _party(fields, direction)
     applied: Dict[str, Any] = {}
     needed: List[Dict[str, Any]] = []
+    fixed = task_fixed(fixed, fields, direction)
     config = _with_remembered(config, remembered, fixed)
 
     def chosen(kind, subject):
@@ -767,7 +792,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
         applied["department"] = value
         used("department", "*")
 
-    party_key = supplier_subject(direction, tax, name)
+    party_key = answer_subject(fields, direction)  # 没读到对方的只管这一张
     if direction == "purchase":
         # ── 付款方式：票面人工裁决 / 票面写明的优先；没有就按任务的默认值 / 这家记过的；都没有要问 ──
         # 票面写明了（付款状态 / 方式，例如收据上的「เงินสด」）就照票面，任务默认值与记过的只管票面没写的
@@ -811,14 +836,12 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     else:
         # A12：销项没有付款信号（人定的 / 票面写明的）时，这家记过的现销 / 赊销**所有口径都用**（主会话 11-17 定 C）；没记过：
         # 税票等各入口都问，和采购一样（用户 12-23；原来只有引导模式问，网页、定时任务按票种写成赊销）；收据直接按现销，各入口都不问，
-        # 这家在税票上记过的赊也不套到收据上（任务默认照用；同推 MR.ERP，`push.mrerp.questions`）
+        # 这家在税票上记过的赊、定时任务预设的都不套到收据上（用户 12-24；同推 MR.ERP，`push.mrerp.questions`）
         explicit = str(fields.get("posting_payment_manual") or "").strip()
         missing = customer_missing(fields)
-        if missing:
-            party_key = party_document_subject(fields, direction)  # 没读到客户的票不共用「没有名字」那一个记忆，只管这一张
         value = chosen("payment", party_key)
         if receipt_is_paid(fields) and not missing:
-            value = str((fixed or {}).get("payment") or "").strip()
+            value = ""
         if explicit in PAYMENT_VALUES or payment_written(fields):
             pass
         elif value in PAYMENT_VALUES:
@@ -1539,7 +1562,8 @@ def _service_vat(fields, posting_kind, config, applied, needed, chosen, used, ex
     has_vat, paid, service = purchase_basis_inputs(fields, posting_kind, config, applied, explicit, items_status)
     if not has_vat or paid or not service:
         return
-    subject = service_vat_subject("purchase", tax, name, book)
+    own = answer_subject(fields, "purchase")
+    subject = own if is_document_subject(own) else service_vat_subject("purchase", tax, name, book)
     value = chosen(service_vat.KIND, subject)
     if service_vat.chosen_value(value):
         applied[service_vat.KIND] = value
@@ -1943,5 +1967,5 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
 
 __all__ = ["DEPARTMENT_NONE", "WALK_IN_CODE", "cash_customer_missing", "customer_missing", "customer_options", "walk_in_sale", "walk_in_settled", "walk_in_records", "WALK_IN", "CASH_CUSTOMER_NAMES", "POS_DAY", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
            "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
-           "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
+           "line_kinds", "answer_subject", "party_subject", "party_unread", "resolve", "service_vat_subject", "task_fixed", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

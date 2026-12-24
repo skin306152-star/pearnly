@@ -168,7 +168,7 @@ def subjects(direction: str, fields: Mapping[str, Any], *, pos: bool = False) ->
     规则同 `push.express.choices` 的归类键。"""
     side = "buyer" if direction == "sales" else "seller"
     name, tax, branch = fields.get(f"{side}_name"), fields.get(f"{side}_tax"), fields.get(f"{side}_branch")
-    supplier = choice_rules.supplier_subject(direction, tax, name)
+    supplier = choice_rules.answer_subject(fields, direction)
     return {"party": [choice_rules.party_subject(direction, tax, branch, name)], "account": [supplier],
             "payment": [supplier], "vat": [supplier], "item": [supplier + "|*"], "department": ["*"],
             "receipt": ["*"] if pos else []}

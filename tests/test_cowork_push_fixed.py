@@ -438,9 +438,8 @@ class OwnSubject(unittest.TestCase):
 
     def test_subject_that_cannot_be_filled_is_a_precise_error(self):
         service, calls = self._wired({})
-        with self.assertRaises(Translated) as raised:
-            service.save_choices("H1", "C1", BOOK, json.dumps([{"kind": "payment", "value": "cash"}]))
-        self.assertEqual(str(raised.exception), "cowork.choice.subject_missing")
+        service.save_choices("H1", "C1", BOOK, json.dumps([{"kind": "payment", "value": "cash"}]))  # 没读到供应商：只管这一张（12-24）
+        self.assertTrue(service.choice_rules.is_document_subject(calls["records"][0][3]), calls["records"])
         service, calls = self._wired({"seller_tax": "0105599220213"})
         with self.assertRaises(Translated) as raised:  # 科目按对方 + 商品记，不由单据唯一确定：不补
             service.save_choices("H1", "C1", BOOK, json.dumps([{"kind": "account", "value": "5300"}]))

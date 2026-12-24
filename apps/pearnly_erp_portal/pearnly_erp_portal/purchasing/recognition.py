@@ -385,8 +385,9 @@ def fit_slip(payload, company):
     if company and payload.get("source") not in ("line", "cc") and not slip.get("undecided"):
         from pearnly_erp_portal.express import choices as express_choices
 
-        express_choices.remember(company, express_choices.SLIP_VAT, express_choices.slip_subject(payload),
-                                 VAT_CLAIM if claim else VAT_EXPENSE)
+        subject = express_choices.slip_subject(payload)
+        if subject:  # 供应商名称、税号都没有的不记：没有「这家」可记
+            express_choices.remember(company, express_choices.SLIP_VAT, subject, VAT_CLAIM if claim else VAT_EXPENSE)
     return payload
 
 

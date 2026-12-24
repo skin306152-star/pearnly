@@ -48,9 +48,15 @@ def payment_contradicts(fields: Dict[str, Any]) -> bool:
 
 def receipt_is_paid(fields: Dict[str, Any]) -> bool:
     """收据、简易税票本身就是钱已收的凭据(除非上面印着「未付」):销售按现销、哪个入口都不问(用户 12-23),也不看这家在税票上记过的赊。"""
+    return sales_receipt(fields) and not payment_contradicts(fields or {})
+
+
+def sales_receipt(fields: Dict[str, Any]) -> bool:
+    """收据、简易税票这类票（不论印没印「未付」）：定时任务预设的付款不管它们（用户 12-24「收据不吃预设，一律现销」），票面写明的照票面，
+    印着「未付」的照问。只用于销售。"""
     from pearnly_core.express_rules.push.field_rules import doc_type_payment_hint
 
-    return doc_type_payment_hint((fields or {}).get("document_type")) is True and not payment_contradicts(fields or {})
+    return doc_type_payment_hint((fields or {}).get("document_type")) is True
 
 
 def sale_payment_unclear(fields: Dict[str, Any]) -> bool:
