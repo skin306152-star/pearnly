@@ -52,7 +52,9 @@ def raw_fields(item, label):
            "buyer_tax_id": doc.get("buyer_tax"), "buyer_name": doc.get("buyer_name"), "discount_total": _num(doc.get("discount")),
            "printed": printed, "lines": _lines(doc, purchase), "is_document": True,
            # 票种换成全平台码（与 Cowork 的 Claude 路线同一张对照）：ERP 按它定抵不抵进项
-           "document_type": item.document_type}
+           "document_type": item.document_type,
+           # 票面写的种类（正式税票 / 发票…，平台码里并成一个）：写账前「税票只读到总额」按它判（`recognition.checks.marks`，D-51）
+           "voucher_kind": item.kind}
     if tax_rules.is_debit_note(item.kind):
         # 增项通知单：票种码记作税票（管进项抵扣），写账前要认得出它（采购识别拒收，`purchasing.recognition`，12-18）
         raw["debit_note"] = True

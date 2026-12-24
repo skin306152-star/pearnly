@@ -21,18 +21,35 @@ def recognised(review) -> bool:
     return not isinstance(found, dict) or "codes" in found or not set(found) <= {"due"}
 
 
+def vat_unread(review) -> bool:
+    """识别标记里写着「正式税票只读到总额」（`recognition.checks.marks`）。"""
+    try:
+        found = json.loads(review) if isinstance(review, str) else review
+    except ValueError:
+        return False
+    return isinstance(found, dict) and found.get("vat_unread") is True
+
+
+def vat_seen(review):
+    """识别标记去掉「正式税票只读到总额」：人看过、定了这张的税额。其余原样；没有这一项的一字不动。"""
+    if not vat_unread(review):
+        return review
+    found = json.loads(review) if isinstance(review, str) else review
+    return json.dumps({key: value for key, value in found.items() if key != "vat_unread"}, ensure_ascii=False, separators=(",", ":"))
+
+
 def hold(doctype, name):
-    """停下的原因码（票面合计没有 / 对不上），可以写回 ``None``。不是采购 / 销售单、没有识别标记的单一律 ``None``。"""
+    """停下的原因码（票面合计没有 / 对不上、正式税票没有税额），可以写回 ``None``。不是采购 / 销售单、没有识别标记的单一律 ``None``。"""
     if doctype not in (PURCHASE, SALES):
         return None
-    fields = ["ocr_review", "printed_total", "grand_total"] + (["net_payable"] if doctype == PURCHASE else [])
+    fields = ["ocr_review", "printed_total", "grand_total", "vat_amount"] + (["net_payable"] if doctype == PURCHASE else [])
     row = frappe.db.get_value(doctype, name, fields, as_dict=True) or {}
     return contracts.printed_hold(recognised(row.get("ocr_review")), row.get("printed_total"), row.get("grand_total"),
-                                  row.get("net_payable"))
+                                  row.get("net_payable"), vat_unread(row.get("ocr_review")), row.get("vat_amount"))
 
 
-# 停在这两种原因上的单，票面合计补对后当场重新准备、写账（不用作废重开）
-RELEASE = (contracts.PRINTED_TOTAL_MISSING, contracts.PRINTED_TOTAL_MISMATCH)
+# 停在这几种原因上的单，票面合计补对后当场重新准备、写账（不用作废重开）；正式税票没有税额的，人再填一次票面合计就是确认票上没有税
+RELEASE = (contracts.PRINTED_TOTAL_MISSING, contracts.PRINTED_TOTAL_MISMATCH, contracts.PRINTED_VAT_MISSING)
 LOCKED = (contracts.WRITTEN, contracts.MISMATCH)  # 已写进账本：票面合计不再改（改了也到不了账本）
 EDIT_SUBJECT = "pearnly.document_edit"  # 改动依据的记录（Comment.subject，同 Cowork `assistant.document_checks`）
 
@@ -45,7 +62,7 @@ def set_total(doctype, name, value, *, basis="", by="user", release=True) -> dic
 
     if doctype not in (PURCHASE, SALES):
         frappe.throw(frappe._("Not Permitted"), frappe.PermissionError)
-    row = frappe.db.get_value(doctype, name, ["printed_total", "status", "ledger_state", "ledger_reason", "ledger_job"],
+    row = frappe.db.get_value(doctype, name, ["printed_total", "status", "ledger_state", "ledger_reason", "ledger_job", "ocr_review"],
                               as_dict=True)
     if not row or row.status == "void":
         frappe.throw(frappe._("Not Permitted"), frappe.PermissionError)
@@ -55,7 +72,10 @@ def set_total(doctype, name, value, *, basis="", by="user", release=True) -> dic
     if total is None or total <= 0:
         frappe.throw(frappe._("Invalid request"))
     old = float(row.printed_total or 0)
-    frappe.db.set_value(doctype, name, "printed_total", float(total), update_modified=False)
+    changed = {"printed_total": float(total)}
+    if vat_unread(row.ocr_review):
+        changed["ocr_review"] = vat_seen(row.ocr_review)
+    frappe.db.set_value(doctype, name, changed, update_modified=False)
     frappe.get_doc({"doctype": "Version", "ref_doctype": doctype, "docname": name,
                     "data": frappe.as_json({"changed": [["printed_total", old, float(total)]]})}).insert(
         ignore_permissions=True)
