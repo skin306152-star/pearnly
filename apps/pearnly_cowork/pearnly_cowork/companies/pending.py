@@ -26,6 +26,7 @@ from frappe import _
 from pearnly_cowork.access import scope
 from pearnly_cowork.companies import identity
 from pearnly_core.cc_desktop.wire import ack_rules
+from pearnly_core.mrerp.push import known_parties
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
 HISTORY = "Cowork OCR History"
@@ -68,7 +69,7 @@ def classify(row, cutoff, unknown=frozenset()) -> str | None:
     if reason.startswith(SKIPPED_POLICY):
         # 这个租户选了这类单据不录入（转账凭条、预扣税凭证）：人已定了不推，不算待处理（第 7 批 B7）
         return None
-    if reason.startswith("choice_needed") or unit_stop(reason):
+    if reason.startswith("choice_needed") or unit_stop(reason) or known_parties.is_stop(reason):
         # 要人选：推送服务停在复核时状态是 manual；CC 对话、定时任务在推之前就停下时只记原因（`push_state.record_failure`），
         # 状态不变（空，或上一次的失败）——都是要人选，不能当成「失败、请重新提交」（2026-10-15 验收 F12）
         return "choice_needed"
@@ -434,6 +435,8 @@ def choice_kinds(reason) -> list:
     text = str(reason or "")
     if unit_stop(text):
         return ["unit"]
+    if known_parties.is_stop(text):
+        return ["party"]  # 推 MR.ERP 停在「对方是哪个档」（D-104）
     if not text.startswith("choice_needed:"):
         return []
     return [kind for kind in dict.fromkeys(text.split(":", 1)[1].split(",")) if kind]

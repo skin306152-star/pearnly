@@ -18,6 +18,7 @@ import json
 
 from pearnly_core.cc_desktop.wire import ack_rules
 from pearnly_core.express_rules.push import credit_days, pack_lines
+from pearnly_core.express_rules.push.choices import PARTY_REFUSALS
 from pearnly_core.mrerp import item_units, new_units
 
 LEDGER_MRERP = "mrerp"
@@ -128,17 +129,21 @@ def products(body: dict, ledger_codes=None) -> list:
     return [{"item_name": name, "erp_code": next(iter(found))} for name, found in codes.items() if len(found) == 1]
 
 
-def payload(flat: dict, *, own_tax_id: str, menus: dict, defaults: dict, products: list = (), units: dict = None, answers: dict = None) -> dict:
+def payload(flat: dict, *, own_tax_id: str, menus: dict, defaults: dict, products: list = (), units: dict = None, answers: dict = None,
+            party: dict = None) -> dict:
     """规范载荷（纯 JSON，同 Cowork 冻结进账本前的 ``json.dumps(..., default=str)``）。``products``：:func:`products`，没有就不放；
     ``units``：随单新建的物料用哪个单位（`pearnly_core.mrerp.new_units.judge`），没有就不放；
-    ``answers``：已有物料那道单位题答过的（`item_units.judge`），同上。"""
+    ``answers``：已有物料那道单位题答过的（`item_units.judge`），同上；``party``：认 MR.ERP 里已有的对方档用（`push.known_parties.frozen`）。"""
     from pearnly_core.mrerp import new_units
+    from pearnly_core.mrerp.push import known_parties
 
     mappings = {"accounts": [], "clients": []}
     if units:
         mappings[new_units.MAPPING] = dict(units)
     if answers:
         mappings[item_units.ANSWERS] = dict(answers)
+    if party:
+        mappings[known_parties.MAPPING] = dict(party)
     if products:
         mappings["products"] = list(products)
     if own_tax_id:
@@ -164,7 +169,7 @@ def settle(outcome: dict) -> dict:
                 "ledger_docnum": str(outcome.get("docnum") or "")[:140], "ledger_reason": ""}
     if status == "unknown":
         return {"ledger_state": "held", "ledger_reason": f"{UNKNOWN}: {reason}"[:500]}
-    if any(code in reason for code in CHOICE_CODES) or ack_rules.error_code(reason) == ack_rules.UNIT_CHOICE:
+    if any(code in reason for code in CHOICE_CODES) or ack_rules.error_code(reason) in {ack_rules.UNIT_CHOICE, *PARTY_REFUSALS}:
         return {"ledger_state": "held", "ledger_reason": CHOICE}
     return {"ledger_state": "failed", "ledger_reason": reason[:500]}
 

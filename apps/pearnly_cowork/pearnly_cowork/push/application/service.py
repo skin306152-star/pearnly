@@ -764,7 +764,7 @@ def mrerp_choices_view(doc, loaded, account_set_key, fixed=None) -> dict:
         asked = _mrerp_questions(doc, loaded, key, fixed=_fixed(doc.name, loaded.doc.name, key, fixed))
         needed, direction = asked["needed"], asked["direction"]
         target, _frozen, payload = mrerp_basis(doc, loaded, account_set_key, lock=False)
-        needed = [*needed, *_mrerp_units(doc, loaded, target.account_set, payload)[1]]
+        needed = [*needed, *_mrerp_party(doc, loaded, target.account_set, payload)[1], *_mrerp_units(doc, loaded, target.account_set, payload)[1]]
     except (frappe.ValidationError, frappe.PermissionError):
         frappe.clear_messages()  # 去向本身有问题（账套目录变了、没有权限）：这里不拦，照旧由提交说明原因
     finally:
@@ -787,6 +787,26 @@ def _mrerp_questions(doc, loaded, account_set, *, fixed=None) -> dict:
                                           account_tax_id=account_tax or None) or ""
     return {**questions.view(doc, fields, direction, loaded.doc.name, account_set, fixed=fixed, original=original_url(doc)),
             "fields": fields, "direction": direction}
+
+
+def _mrerp_party(doc, loaded, account_set, payload) -> tuple:
+    """→ (认对方档用的票面与答案, 要人选的)：对方在 MR.ERP 里是哪个档（D-104，`pearnly_core.mrerp.push.known_parties`，与 ERP 同一份）。Cowork 不存
+    MR.ERP 的对方档：这里只按以前推送停下时存回的那几个候选先问，没存过的由导入那一步现读、定不了就停下、存回候选，回来再问。"""
+    from pearnly_core.mrerp import masters as master_rules
+    from pearnly_core.mrerp.push import autocreate, known_parties, routing
+
+    mappings, flat = payload["mappings"], payload["histories"][0]
+    kind = routing.choose_doc_type(flat, flat, own_tax_id=mappings.get("_own_tax_id"), mappings=mappings, today=site_time.today())
+    if kind is None:
+        return {}, []
+    direction = "purchase" if kind.startswith("purchase") else "sales"
+    if not autocreate.derived_party_code(flat, mappings, sales=direction == "sales"):
+        return {}, []
+    fields = choice_rules.ticket_fields(flat.get("fields"), doc.name)
+    told = known_parties.frozen(fields, direction, choice_store.remembered(loaded.doc.name, account_set).get("party") or {})
+    rows = ((connections.mrerp_observed(loaded, account_set) or {}).get(master_rules.PARTIES) or {}).get(known_parties.SIDES[direction]) or []
+    question = choice_rules.party_in_book(told["fields"], direction, rows, told["answers"])[1] if rows else None
+    return told, question_context.with_context([question], fields, direction, original_url(doc)) if question else []
 
 
 def _mrerp_units(doc, loaded, account_set, payload) -> tuple:
@@ -1217,7 +1237,7 @@ def _save_mrerp(doc, loaded, account_set, items) -> dict:
         frappe.throw(_("connection.config_invalid"))
     units = [item for item in items if isinstance(item, dict) and item.get("kind") == choice_rules.UNIT]
     others = [item for item in items if not any(item is unit for unit in units)]
-    saved = 0
+    saved, others = _save_mrerp_party(doc, loaded, account_set, others)
     if others:
         from pearnly_cowork.push.mrerp import questions
 
@@ -1226,6 +1246,28 @@ def _save_mrerp(doc, loaded, account_set, items) -> dict:
     if units:
         saved += _save_mrerp_units(doc, loaded, account_set, units)["saved"]
     return {"saved": saved}
+
+
+def _save_mrerp_party(doc, loaded, account_set_key, items) -> tuple:
+    """「对方在 MR.ERP 里是哪个档」这一题（:func:`_mrerp_party`）的作答 → (记了几项, 其余的项)。同税号几个档只记在这张票自己的键上。"""
+    if not any(isinstance(item, dict) and item.get("kind") == "party" for item in items):
+        return 0, items
+    target, _frozen, payload = mrerp_basis(doc, loaded, account_set_key)
+    asked = {subject: question for question in _mrerp_party(doc, loaded, target.account_set, payload)[1]
+             for subject in (question["subject"], question.get("record_subject")) if subject}
+    saved, rest = 0, []
+    for item in items:
+        question = asked.get(str(item.get("subject") or "")) if isinstance(item, dict) and item.get("kind") == "party" else None
+        if question is None:
+            rest.append(item)
+            continue
+        options = {option["code"]: option.get("name") or "" for option in question["options"]}
+        value = code_rules.choose(str(item.get("value") or "").strip(), list(options))
+        if value not in options:
+            frappe.throw(_("cowork.choice.invalid"))
+        saved += int(choice_store.record(loaded.doc.name, target.account_set, "party", question.get("record_subject") or question["subject"],
+                                         value, options[value] or question["label"]))  # loop-query: 一张票一个对方
+    return saved, rest
 
 
 def _save_mrerp_units(doc, loaded, account_set_key, items) -> dict:
@@ -1486,12 +1528,18 @@ def _prepare_mrerp(doc, loaded, request_key, intent, account_set_key, catalog_re
         payload = operator_contracts.for_operator({**payload, "mrerp": staged}, batch,
                                                   target=operator_contracts.TARGET_MRERP)
     else:
+        party, asked = _mrerp_party(doc, loaded, target.account_set, payload)
         units, needed, answers = _mrerp_units(doc, loaded, target.account_set, payload)
+        needed = [*asked, *needed]
         if needed:
-            # 新物料的单位还没人选：不导入，停在这里等人选一次（同 Express 的 ``choice_needed``，`prepare`）
+            # 对方是哪个档、新物料的单位还没人选：不导入，停在这里等人选一次（同 Express 的 ``choice_needed``，`prepare`）
             return ledger.reserve(context=_context(doc, loaded, target.account_set), request_key=request_key,
                 frozen_target=frozen, frozen_payload={"adapter": "mrerp", "choice_needed": needed},
-                disposition="manual", reason="choice_needed:" + choice_rules.UNIT, checks=[])
+                disposition="manual", reason="choice_needed:" + ",".join(dict.fromkeys(item["kind"] for item in needed)), checks=[])
+        if party:
+            from pearnly_core.mrerp.push import known_parties
+
+            payload["mappings"][known_parties.MAPPING] = party
         if units:
             from pearnly_core.mrerp import new_units
 
