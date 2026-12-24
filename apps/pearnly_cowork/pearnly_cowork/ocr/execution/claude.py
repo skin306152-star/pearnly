@@ -11,6 +11,7 @@ from pearnly_core.claude_ocr import client, lines as claude_lines
 from pearnly_core.recognition_job import outcome as standard
 from pearnly_core.tax_documents import codes as tax_codes, payment_terms
 from pearnly_cowork.ocr.engine.errors import ALL_UNREAD, ContentError
+from pearnly_cowork.ocr.pages import INCLUDED_VAT_AUDIT
 from pearnly_cowork.ocr.results import UNREAD_STAGE
 from pearnly_cowork.ocr.schema import PipelineResult
 from pearnly_cowork.ocr.validation.accounting import normalize_amounts
@@ -75,9 +76,11 @@ def to_pipeline(outcome, page_count, anchor_year, own_tax="", own_name=""):
         return invoice(standard.document(result.read, {}))
 
     chain = ["CLAUDE", *[m.upper() for m in models]]
-    by_page = {}
+    by_page, vat_filled = {}, {}
     for item in result.documents:
         page = item.page if isinstance(item.page, int) and 1 <= item.page <= page_count else 1
+        if item.vat_filled:  # 税额是算出来的：同「含税价拆税」记进这一页，自动推送不当成读到的（`push.express.automation._inferred`）
+            vat_filled[page] = {"extraction_audit": {INCLUDED_VAT_AUDIT: {"subtotal": _s(item.doc.get("subtotal")), "vat": ""}}}
         by_page.setdefault(page, []).append(invoice(item))
     pages = []
     for number in range(1, page_count + 1):
@@ -96,7 +99,7 @@ def to_pipeline(outcome, page_count, anchor_year, own_tax="", own_name=""):
                                                   "notes": "claude: no document starts on this page"}
         pages.append({"page_number": number, "invoice": first, "layer_chain": chain, "layer2_model": models[0] if models else "",
                       "layer3_model": models[1] if len(models) > 1 else "",
-                      "trigger_reasons": list(result.why)})
+                      "trigger_reasons": list(result.why), **vat_filled.get(number, {})})
     body = {"pages": pages, "page_count": page_count, "elapsed_ms": int((result.seconds or 0) * 1000),
             "engine": ENGINE, "estimated_cost_thb": round((result.usd or 0) * 35, 4)}
     pipeline = PipelineResult.model_validate(body, context={"anchor_year": anchor_year})
