@@ -140,7 +140,7 @@ def build_customer_row(cust: Dict[str, Any], mappings: Dict[str, Any]) -> Dict[i
         16: _cfg(mappings, "salesman"),
         17: _cfg(mappings, "area"),
         18: _cfg(mappings, "shipping"),
-        19: 0,  # เครดิตเทอม
+        19: cust.get("credit_days") or 0,  # เครดิตเทอม：同供应商
         20: 0,  # ส่วนลด
         21: 0,  # วงเงินเครดิต
         22: 0,  # จัดอันดับ

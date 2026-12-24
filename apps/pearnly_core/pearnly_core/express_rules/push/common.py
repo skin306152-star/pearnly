@@ -311,9 +311,8 @@ def with_new_party_terms(payload: Dict[str, Any], fields: Mapping[str, Any]) -> 
     due = payload.get("due_date_be")
     if not due or not isinstance(block, dict) or block.get("code"):
         return
-    days = credit_days.of(fields)
-    start = _be_day(str(payload.get("docdate_be") or ""))
-    if days and (_be_day(due) - start).days == days:
+    days = credit_days.for_new_party(fields, _be_day(str(payload.get("docdate_be") or "")), _be_day(due))
+    if days:
         block["payterm"] = days
 
 

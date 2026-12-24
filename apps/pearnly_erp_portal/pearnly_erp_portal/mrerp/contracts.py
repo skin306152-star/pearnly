@@ -17,7 +17,7 @@ import hashlib
 import json
 
 from pearnly_core.cc_desktop.wire import ack_rules
-from pearnly_core.express_rules.push import pack_lines
+from pearnly_core.express_rules.push import credit_days, pack_lines
 from pearnly_core.mrerp import item_units
 
 LEDGER_MRERP = "mrerp"
@@ -78,6 +78,10 @@ def history(body: dict, *, company_name: str, doc_kind: str = "", payment_method
               "posting_payment_manual": "cash" if body["paid"] else "credit"}
     if body["paid"] and payment_method:
         fields["payment_method"] = str(payment_method)
+    if body.get("due_date"):
+        fields["due_date"] = body["due_date"]  # 票面的到期日与账期天数：随单新建的对方档带账期用（`autocreate._with_terms`）
+    if body.get("credit_days"):
+        fields[credit_days.KEY] = body["credit_days"]
     if direction == "purchase":
         fields["posting_item_type_manual"] = "expense" if doc_kind in EXPENSE_KINDS else "goods"
     out = {"id": history_id(body["ref"]), "invoice_no": body["number"], "invoice_date": body["date"],
