@@ -716,6 +716,16 @@ def allow_redelivery(name):
             _save_record(row, now_utc())
 
 
+def refuse_redelivery(name):
+    """结果不明的这条不再交给原来那台核，改问人（``push.recheck.outlet`` 回问人）：重发被拒了（失权、目标变了、锁对不上），或人这次要写的
+    是另一本账套（交回去会照原来那本写）。原因带上细节，仍认作结果不明。别的状态不动。"""
+    with atomic():
+        row = _current(RECORD, name)
+        if row.status == 'manual' and row.result_unknown and row.reason == UNKNOWN_REASON:
+            row.reason = UNKNOWN_REASON + ': redeliver_refused'
+            _save_record(row, now_utc())
+
+
 def _resting(row):
     """代录录到一半的上一次在等账套（Express 开着 / 别的电脑在写 / 够不到）、还没歇够：同别的等账套，歇一会儿再重发。"""
     last = frappe.db.get_value(ATTEMPT, row.active_attempt, ['status', 'outcome', 'completed_at'], as_dict=True)
@@ -1128,11 +1138,8 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         locks = _locks(context, target)
         row = _record(name, context)
         attempt = _attempt(row, adapter, attempt_token, fence)
-        if row.status == 'success':
-            if success and _checked_by_person(row, attempt) and not row.external_docnum:
-                # 人核对后记了已入账、没填单号：原来那台电脑后来报上真单号，补上（别的不改）
-                row.external_docnum = call(text, express_docnum, length=140, optional=True) or None
-                _save_record(row, now_utc(now))
+        checked_by_person = success and _checked_by_person(row, attempt)
+        if row.status == 'success' and not checked_by_person:
             return {**project(row), 'replayed': True}  # never replace a success receipt
         transition = acknowledgement(branch=row.branch, attempt=int(row.wire_attempt),
             success=success, outcome=outcome, error=error)
@@ -1140,7 +1147,11 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         response = _response(row.branch, transition.stage, docnum, line_modes, meta, target.get('adapter') or 'express')
         response_json = call(encode, response)
         ack_digest = call(digest, [transition.stage, success, docnum, error, line_modes, meta])
-        if success and _checked_by_person(row, attempt):
+        if checked_by_person:
+            attempt.ack_digest = ack_digest  # 同一份回执再来认得出（下面各路都保存这次尝试）
+            if row.status == 'success':
+                # 人核对后记了已入账：电脑后来报上的才是真单号与真结果，人填的（可能填错、没填）让给它
+                return _late_success(row, attempt, target, response, response_json, docnum or row.external_docnum, now)
             return _late_after_check(row, attempt, target, response, response_json, docnum, now)
         if attempt.status == 'finished':
             if attempt.ack_digest != ack_digest and _late_partial(row, attempt, success, docnum):
@@ -1197,6 +1208,8 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         _save_record(row, timestamp)
         if withdrawn:
             push_state.withdrawn(row)
+        if row.status in ('cancelled', 'manual'):
+            _written_earlier(row, now)
         if checked == written_check.MISMATCH and isinstance(target.get('automation'), dict):
             _automation_mismatch(row, target)
         return {**_wire(row), 'replayed': False}
@@ -1209,6 +1222,8 @@ def _wire(row):
     if row.status == 'cancelled' and row.reason == WITHDRAWN and getattr(row, 'withdraw_requested', 0):
         stage = ((out.get('response_body') or {}).get('meta') or {}).get('stage')
         out['status'] = 'manual' if stage in (common.STAGE_NEEDS_MAPPING, common.STAGE_NEEDS_REVIEW) else 'pending'
+    if row.status == 'manual' and row.reason == CONFIRMED_NOT_ENTERED and row.external_docnum:
+        out['status'] = 'success'  # 人说没有入账、后来报写成了的（:func:`_late_after_check`）：回执收下了，不用再报
     return out
 
 
@@ -1230,28 +1245,63 @@ def _checked_by_person(row, attempt):
 
 def _late_after_check(row, attempt, target, response, response_json, docnum, now):
     """人核对说没有入账，原来那台电脑后来才报写成了：不能丢——账套里确实有这张。照实记成功与单号；人已经又推了一次（同一张票同一去向
-    只许一条活动记录，``active_key``）、还没被电脑领走的那次撤掉，不写第二张。
+    只许一条活动记录，``active_key``）、这会儿没有电脑在写的那次撤掉（退回来重排的也撤），不写第二张。
 
-    那次已经领走或写成的撤不了，账套里就是两张：票上显示后一次的结果，这一条留在原来的结论上、记下单号，另记一条错误日志带两边的单号。"""
+    那次正被电脑写着、或也结果不明的：要它撤（没写进去就撤掉、不再重发），这一条先留在原来的结论上、记下单号；那次没写进去时由
+    :func:`_written_earlier` 转成功。那次已经写成的，账套里就是两张：票上显示后一次的结果。这两种都记一条错误日志带两边的单号。"""
     timestamp = now_utc(now)
     found = frappe.db.get_value(RECORD, {'active_key': row.document_key, 'name': ['!=', row.name]}, 'name', for_update=True)
     newer = _current(RECORD, found) if found else None
-    if newer is not None and newer.status in ('prepared', 'pending') and not newer.fence:
+    if newer is not None and newer.status in ('prepared', 'pending'):
         newer.status, newer.reason, newer.completed_at = 'cancelled', WITHDRAWN, timestamp
         _save_record(newer, timestamp)
         push_state.withdrawn(newer)
     elif newer is not None:
         frappe.log_error(title='Cowork Express write landed after a person said it was not entered',
                          message=f'{row.history}: {row.name} wrote {docnum or "-"}; now {newer.name} {newer.status} {newer.external_docnum or "-"}')
-        attempt.ack_digest, attempt.response_json = call(digest, [row.name, docnum]), response_json
+        if newer.status != 'success' and not getattr(newer, 'withdraw_requested', 0):
+            newer.withdraw_requested = 1
+            _save_record(newer, timestamp)
+        attempt.response_json = response_json
         persist(attempt)
         row.external_docnum, row.response_json = docnum, response_json
         _save_record(row, timestamp)
-        return {**project(row), 'status': 'success', 'replayed': False}  # 回给电脑：收到了，不用再报
-    return _late_success(row, attempt, target, response, response_json, docnum, now)
+        return {**_wire(row), 'replayed': False}
+    return _late_success(row, attempt, target, response, response_json, docnum, now, select=_no_live_push(row))
 
 
-def _late_success(row, attempt, target, response, response_json, docnum, now):
+def _no_live_push(row) -> bool:
+    """票上现在指着的那次推送没有在路上、没写成（没有、就是它、撤掉了、转人工了）：迟到的写成要写回票上，不然票上一直是没入账。"""
+    current = frappe.db.get_value('Cowork OCR History', row.history, 'last_push_record', for_update=True)
+    if not current or current == row.name:
+        return True
+    found = frappe.db.get_value(RECORD, current, ['status', 'result_unknown'], as_dict=True)
+    return not found or (found.status not in ACTIVE_STATUSES and not found.result_unknown)
+
+
+def _earlier_written(row):
+    """同一张票同一去向，人说过没有入账、电脑后来报写成了的那一条（:func:`_late_after_check` 记了单号、还没转成功的）；没有回 None。"""
+    return frappe.db.get_value(RECORD, {'history': row.history, 'document_key': row.document_key, 'name': ['!=', row.name], 'status': 'manual',
+                                        'reason': CONFIRMED_NOT_ENTERED, 'result_unknown': 0, 'external_docnum': ['is', 'set']}, 'name')
+
+
+def written_earlier(row) -> bool:
+    """这条结果不明的，同一张票前一次其实已经写成（:func:`_earlier_written`）：不能再让电脑写，问人。"""
+    return bool(_earlier_written(row))
+
+
+def _written_earlier(row, now) -> None:
+    """后一次推送没写进去、有了结论：前一次其实写成了的转成功，写回票上，不再叫人重推。"""
+    found = _earlier_written(row)
+    if not found:
+        return
+    earlier = _current(RECORD, found)
+    attempt = _current(ATTEMPT, earlier.active_attempt)
+    _late_success(earlier, attempt, json.loads(earlier.target_json), json.loads(earlier.response_json), earlier.response_json,
+                  earlier.external_docnum, now, select=_no_live_push(earlier))
+
+
+def _late_success(row, attempt, target, response, response_json, docnum, now, *, select=False):
     """把收过「未完成」的这一条改成已写入（不再动写者锁：收未完成时已放）。"""
     timestamp = now_utc(now)
     attempt.outcome, attempt.response_json, attempt.completed_at = common.STAGE_SUCCESS, response_json, timestamp
@@ -1260,7 +1310,7 @@ def _late_success(row, attempt, target, response, response_json, docnum, now):
     row.result_unknown, row.lease_expires_at, row.external_docnum, row.completed_at = 0, None, docnum, timestamp
     completion.success(row, timestamp)
     checked = _written_check(row, target, response)
-    _save_record(row, timestamp)
+    _save_record(row, timestamp, select_history=select)
     if checked == written_check.MISMATCH and isinstance(target.get('automation'), dict):
         _automation_mismatch(row, target)
     return {**project(row), 'replayed': False}
@@ -1420,6 +1470,8 @@ def resolve_unknown(name, *, context, entered, docnum=None, now=None):
         else:
             row.status, row.reason = 'manual', CONFIRMED_NOT_ENTERED
         _save_record(row, timestamp)
+        if not entered:
+            _written_earlier(row, now)
         return project(row)
 
 

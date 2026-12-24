@@ -594,11 +594,20 @@ def recheck_operator(doctype, name) -> str | None:
     job = jobs.find_by_name(current) if current else None
     if not job or not jobs.unknown(job) or not str(job.get("request_key") or "").startswith(OPERATOR_KEY):
         return None
+    if job.get("outlet") != unknown_rules.ASK and other_book(company_of(doctype, name), job):
+        jobs.ask_person(job["job"])  # 对话里现在选的是另一本：交回去会照原来那本写，问人；答没有入账后按这一本重新准备
+        return UNKNOWN_ASK
     if job.get("outlet") == unknown_rules.ASK:
         return UNKNOWN_ASK
     if job["status"] == "manual":
         jobs.retry(job["job"])
     return ""  # 本来就等着它核的（:data:`unknown_rules.CHECKING`）不用再交
+
+
+def other_book(company, job) -> bool:
+    """在对话 / 代录里，本对话账套已定、而这件写账是交到另一本的（只写对话选中的账套）。不在对话里回假。"""
+    pin = conversation.pinned(_company(company)) if company else None
+    return bool(pin and pin.get("key") and job.get("book_key") and pin["key"] != job["book_key"])
 
 
 # 结果不明、要问人「没有入账 / 已入账」的（共用层与页面按这个码出题，同 Cowork）；``jobs.LOST`` 是能【重试】的
@@ -983,12 +992,12 @@ def detach(company) -> int:
                 job = jobs.find_by_name(job_name) if job_name else None
                 if job and job["status"] in ("queued", "manual"):
                     # 回执记回单据（`job_changed`），随后改成已断开；结果不明的不撤，单据停在「结果不明」等核对
-                    if jobs.drop(job["job"], "disconnected")["status"] != "cancelled":  # loop-query: 一批 POLL_MAX
+                    if jobs.drop(job["job"], jobs.DISCONNECTED)["status"] != "cancelled":  # loop-query: 一批 POLL_MAX
                         skipped.append(name)
                         continue
                 elif job and job["status"] not in ("cancelled", "done"):
                     if job["status"] == "leased":
-                        jobs.request_cancel(job["job"], "disconnected")  # loop-query: 同上；这一轮没写进去就撤掉，不再派
+                        jobs.request_cancel(job["job"], jobs.DISCONNECTED)  # loop-query: 同上；这一轮没写进去就撤掉，不再派
                     skipped.append(name)  # 电脑正在写：等结果
                     continue
                 _set(doctype, name, {"ledger_state": contracts.DETACHED, "ledger_reason": contracts.DISCONNECTED,
@@ -1036,7 +1045,11 @@ def void(doctype, name):
         if not job or job["job"] in unwritten or job["status"] in ("queued", "manual", "cancelled"):
             _set(doctype, name, {"ledger_state": None, "ledger_job": None, "ledger_reason": "", "ledger_needed": None})
         return
-    if doctype != STOCK or not (late or row.ledger_state in (contracts.WRITTEN, contracts.MISMATCH)) or not row.ledger_docnum:
+    if doctype != STOCK or not (late or row.ledger_state in (contracts.WRITTEN, contracts.MISMATCH)):
+        return
+    if not row.ledger_docnum:
+        # 人核对后记了已入账、没填单号（`resolve_unknown`）：不知道作废 Express 里哪一张，照实说作废后还在 Express，由人去作废
+        _set(doctype, name, {"ledger_void_state": contracts.HELD, "ledger_void_reason": contracts.VOIDED_AFTER_WRITE})
         return
     company = company_of(doctype, name)
     result = stock_entry.void_payload(name, _company(company)) if company else {"hold": contracts.NO_BOOK}
@@ -1066,7 +1079,8 @@ def _cancel_unwritten(doctype, name) -> tuple:
 def _void_changed(view):
     doctype, name = view.get("source_doctype"), view.get("source_name")
     status = view.get("status")
-    state = VOIDED if status == "success" else contracts.QUEUED if status in ("queued", "leased") else contracts.HELD
+    waits = status in ("queued", "leased") and view.get("outlet") != unknown_rules.ASK  # 原来那台核不了、要问人的不说录入中（同 :func:`_state`）
+    state = VOIDED if status == "success" else contracts.QUEUED if waits else contracts.HELD
     _set(doctype, name, {"ledger_void_state": state, "ledger_void_job": view.get("job"),
                          "ledger_void_reason": "" if state != contracts.HELD else str(view.get("reason") or "")[:500]})
 

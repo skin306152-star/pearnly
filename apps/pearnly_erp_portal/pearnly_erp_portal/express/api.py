@@ -265,7 +265,9 @@ def _view(doctype, row):
     if doc_ledger(row) == LEDGER_MRERP:
         return _mrerp_view(doctype, row)
     if not push.enabled(row.company):
-        return _state_only(row)  # 断开了：已断开的照实写
+        # 断开了：已断开的照实写；断开前就结果不明的不再交给电脑，仍要人核对后记下（12-24；原来说先去核对却没有地方记）
+        job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
+        return {**_state_only(row), "can_check": bool(job and jobs.unknown(job)) and guard.has(CAPABILITIES[doctype][1])}
     data = facts.load(row.ledger_book) if row.ledger_book else None
     job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
     blocked = _party_blocked(doctype, row, job)
@@ -279,7 +281,7 @@ def _view(doctype, row):
     if row.get("ledger_void_state"):
         # 已写进 Express、又在 ERP 作废的：看作废那一件（转人工的能重试，电脑重核原单再作废）
         void_job = jobs.find_by_name(row.ledger_void_job) if row.ledger_void_job else None
-        asks = _asks(row, void_job)
+        asks = _asks(void_job)
         return {"state": row.ledger_state or "", "docnum": row.ledger_docnum or "", "reason": row.ledger_void_reason or "",
                 "reason_label": pending.known_label(row.ledger_void_reason),
                 "void": row.ledger_void_state, "needed": [], "can_answer": False,
@@ -287,7 +289,7 @@ def _view(doctype, row):
                 "can_check": asks and guard.has(CAPABILITIES[doctype][1]),
                 # 作废那一件排队中、此刻在等 Express 关闭（同下）
                 "waiting": waiting.of_job(row.ledger_void_state, row.ledger_void_job)}
-    stuck, asks = _pos_stuck(doctype, row, job), _asks(row, job)
+    stuck, asks = _pos_stuck(doctype, row, job), _asks(job)
     writer = guard.has(CAPABILITIES[doctype][1])
     pulled = withdrawing.shown(doctype, row, job)
     return {"state": row.ledger_state or "", "docnum": row.ledger_docnum or "", "reason": row.ledger_reason or "",
@@ -319,10 +321,9 @@ def _view(doctype, row):
             "waiting": waiting.of_job(row.ledger_state, row.ledger_job)}
 
 
-def _asks(row, job) -> bool:
-    """结果不明的这件要不要问人：原来那台核不了的；单据已在 ERP 作废的也问——作废了的不再交给电脑（`push.still_wanted`），等不来结论。"""
-    found = (job or {}).get("outlet")
-    return found == unknown_rules.ASK or (found == unknown_rules.RECHECK and row.status == "void" and not row.get("ledger_void_state"))
+def _asks(job) -> bool:
+    """结果不明的这件要不要问人（`jobs.outlet`）：原来那台核不了的，单据作废了、公司断开了 Express 不再交给电脑的。"""
+    return (job or {}).get("outlet") == unknown_rules.ASK
 
 
 def _pos_stuck(doctype, row, job) -> bool:
@@ -593,12 +594,18 @@ def resolve_unknown(doctype, name, entered, docnum=None):
 
 def _resolve_express(doctype, name, row, entered, docnum) -> dict:
     """:func:`resolve_unknown` 的 Express 那一半。答的这会儿原来那台电脑刚领走去核、或刚有了结论的不改，回单据此刻的样子，页面照它显示。"""
-    if row.get("ledger_void_state"):
-        if row.ledger_void_job and (jobs.resolve(row.ledger_void_job, True) if entered else jobs.release(row.ledger_void_job)):
-            push.answered(doctype, name, entered, before=row.ledger_void_reason)
-    else:
-        push.resolve_unknown(doctype, name, entered, " ".join(str(docnum or "").split()))
-    frappe.db.commit()
+    from pearnly_core.transaction import conflicts
+
+    def change():
+        if row.get("ledger_void_state"):
+            if row.ledger_void_job and (jobs.resolve(row.ledger_void_job, True) if entered else jobs.release(row.ledger_void_job)):
+                push.answered(doctype, name, entered, before=row.ledger_void_reason)
+        else:
+            push.resolve_unknown(doctype, name, entered, " ".join(str(docnum or "").split()))
+        frappe.db.commit()
+
+    frappe.db.commit()  # 只读过：结束读视图，撞上电脑领单 / 回执的锁整笔重来（同 :func:`withdraw`）
+    conflicts.attempt(change, busy=True)
     return _view(doctype, _document(doctype, name))
 
 
@@ -641,7 +648,7 @@ def retry(doctype, name):
         void_job = jobs.find_by_name(row.ledger_void_job) if row.ledger_void_job else None
         if not void_job or void_job["status"] != "manual":
             frappe.throw(_("Not Permitted"), frappe.PermissionError)
-        if _asks(row, void_job):
+        if _asks(void_job):
             return _view(doctype, row)  # 原来那台核不了：页面照此刻的样子问人
         jobs.retry(void_job["job"])  # 作废载荷不随单据变：原样再排，电脑先核原单再作废
         frappe.db.set_value(doctype, name, {"ledger_void_state": contracts.QUEUED, "ledger_void_reason": ""},
@@ -664,7 +671,7 @@ def retry(doctype, name):
         return _view(doctype, _document(doctype, name))
     if not job or job["status"] != "manual":
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
-    if _asks(row, job):
+    if _asks(job):
         return _view(doctype, row)  # 原来那台核不了（页面开着时关了机、移除了）：不排，页面照此刻的样子问人
     if not jobs.unknown(job) and str(job.get("request_key") or "").startswith(push.OPERATOR_KEY):
         frappe.throw(_("express.reason.operatorOwned"))  # 代录的单由代录再录，这里不改成直写

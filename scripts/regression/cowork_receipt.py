@@ -13,6 +13,11 @@ from datetime import datetime, timedelta, timezone
 import frappe
 
 
+def body(handle, docnum) -> dict:
+    """CC 桌面版写成后交回来的回执（两个产品的正式回执入口同一种写法）。"""
+    return {"log_id": handle, "result": "success", "express_docnum": docnum, "error": None, "agent_id": "c", "meta": {}}
+
+
 def _scope(job, owner):
     from pearnly_cowork.push.native import service as native
     from pearnly_cowork.push.native.contracts import ReservationContext

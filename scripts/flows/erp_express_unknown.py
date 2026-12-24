@@ -97,6 +97,8 @@ def verify(lab, manifest, params, camera_code=None):
 from datetime import timedelta
 from pearnly_core.cc_desktop import books, devices, documents, jobs
 from pearnly_erp_portal.express import api, push
+import sys; sys.path.insert(0, "/workspace/scripts/regression")
+import cowork_receipt
 names, own, user = {names!r}, {params["own"]!r}, {USER!r}
 frappe.set_user("Administrator")
 def job_of(name):
@@ -122,7 +124,7 @@ def lease():
     frappe.db.commit()
     return out
 def ack(job, docnum):
-    out = jobs.acknowledge(machine, {{"log_id": job, "result": "success", "express_docnum": docnum, "error": None, "agent_id": "c", "meta": {{}}}})
+    out = jobs.acknowledge(machine, cowork_receipt.body(job, docnum))
     frappe.db.commit()
     return out["status"]
 def lose(name):

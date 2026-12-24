@@ -39,6 +39,7 @@ FIELDS = ("name", "request_key", "source_doctype", "source_name", "label", "acto
           "modified", "cancel_requested")
 LOST = "cc_desktop.result_unknown"
 VOIDED = "voided"  # 产品说这件不要了（来源单据已作废，`products.still_wanted`），领单前撤掉；同产品作废时撤的原因
+DISCONNECTED = "disconnected"  # 产品断开 Express 时撤的原因
 OUTDATED = "payload_version_outdated"
 NOT_ENTERED = "express.confirmed_not_entered"  # 结果不明、人核对后说没有入账（:func:`resolve`）：这件了结，不再派给任何电脑
 ANSWERED = "answered"  # ``stage``：结论是人核对后记下的（:func:`resolve`）
@@ -81,6 +82,8 @@ def outlet(row, peers=None) -> str:
     """结果不明的这件此刻怎么办（共用 `wire.unknown_rules`，用户 12-24）；不是结果不明的回空串。"""
     if not unknown(row):
         return ""
+    if row.get("cancel_requested") in (VOIDED, DISCONNECTED):
+        return unknown_rules.ASK  # 单据作废了、公司断开了 Express：不再交给电脑（领单时 `products.still_wanted` 会挡回来），等不来结论，直接问人
     device = row.get("route_device") or ""
     peer = (devices.peers() if peers is None else peers).get(device) if device else None
     return unknown_rules.outlet(able=bool(peer and peer.online) and row.get("book_key") in books.writable(device),
@@ -106,6 +109,16 @@ def resolve(name, entered, docnum="") -> dict | None:
     documents.persist(doc)
     products.job_changed(view(doc.as_dict()))
     return view(doc.as_dict())
+
+
+def ask_person(name) -> None:
+    """结果不明的这件不再让电脑自己核、直接问人：交回去就会照原来那本账套写，而人这次要写的是另一本（只写对话选中的账套）。"""
+    doc = frappe.get_doc(JOB, name, for_update=True)
+    if not unknown(doc.as_dict()):
+        return
+    doc.update({"status": "manual", "attempt": ack_rules.MAX_ATTEMPTS, "cancel_requested": ""})
+    documents.persist(doc)
+    products.job_changed(view(doc.as_dict()))
 
 
 def release(name) -> dict | None:
@@ -251,7 +264,7 @@ def book_express_wait(book_key, moment=None) -> dict:
 def of_source(source_doctype, source_name) -> list:
     rows = frappe.get_all(JOB, filters={"source_doctype": source_doctype, "source_name": source_name},
                           fields=list(FIELDS), order_by="creation asc")
-    return [view(row) for row in rows]
+    return [view(row) for row in rows]  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
 
 
 def pin(actor, book_key, *, chosen="", version=1) -> str | None:
@@ -296,7 +309,7 @@ def release_pins(device) -> int:
             continue
         doc.update({"status": "manual", "reason": NO_WRITER, "stage": "needs_review", "route_device": None})
         documents.persist(doc)
-        products.job_changed(view(doc.as_dict()))
+        products.job_changed(view(doc.as_dict()))  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
         count += 1
     return count
 
@@ -450,7 +463,7 @@ def _recover(moment, device):
             doc.lease_expires_at = moment + timedelta(seconds=ack_rules.LEASE_SECONDS)
             documents.persist(doc)
             continue
-        _pin_lost(doc)
+        _pin_lost(doc)  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
 
 
 def orphaned(row, peers=None) -> bool:
@@ -483,24 +496,25 @@ def sweep() -> int:
     peers, count = devices.peers(), 0
     for row in rows:
         lost = row.status == "leased"
-        if not (orphaned(row, peers) if lost else outlet(row, peers) == unknown_rules.ASK):
+        if not (orphaned(row, peers) if lost else outlet(row, peers) == unknown_rules.ASK):  # loop-query: 只有租约已过、等原电脑核的几件
             continue
         try:
             if lost:
-                recover_orphan(row.name)
+                recover_orphan(row.name)  # loop-query: 只有租约已过、等原电脑核的几件
             else:
                 doc = frappe.get_doc(JOB, row.name, for_update=True)  # loop-query: 只有核不了的那几件，逐件加锁改
-                if maybe_written(doc.as_dict()) and outlet(doc.as_dict(), peers) == unknown_rules.ASK:
+                if maybe_written(doc.as_dict()) and outlet(doc.as_dict(), peers) == unknown_rules.ASK:  # loop-query: 只有租约已过、等原电脑核的几件
                     doc.stage = ASKING
                     documents.persist(doc)
-                    products.job_changed(view(doc.as_dict()))
+                    products.job_changed(view(doc.as_dict()))  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
             frappe.db.commit()
             count += 1
-        except Exception as error:
-            if not (conflicts.is_busy(error) or conflicts.is_conflict(error)):
-                raise
+        except Exception as error:  # noqa: BLE001 —— 一件坏的不拖停后面几件与这一轮别的事
             frappe.db.rollback()
             frappe.clear_messages()
+            if not (conflicts.is_busy(error) or conflicts.is_conflict(error)):
+                frappe.log_error(title="Lost Express write could not be taken back", message=f"{row.name}\n{frappe.get_traceback()[-1500:]}")
+                frappe.db.commit()
     return count
 
 
@@ -522,12 +536,12 @@ def _redeliver(context, moment):
             doc.update({"status": "manual", "lease_device": None, "lease_expires_at": None, "writing_key": None,
                         "attempt": attempt, "route_device": context.device, "reason": LOST})
             documents.persist(doc)
-            products.job_changed(view(doc.as_dict()))
+            products.job_changed(view(doc.as_dict()))  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
             continue
         doc.update({"attempt": attempt, "fence": int(doc.fence or 0) + 1,
                     "lease_expires_at": moment + timedelta(seconds=ack_rules.LEASE_SECONDS)})
         documents.persist(doc)
-        products.job_changed(view(doc.as_dict()))
+        products.job_changed(view(doc.as_dict()))  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
         peers = devices.peers()
         return [_job(doc, reach[doc.book_key], route_contracts.Job(doc.name, doc.book_key, doc.actor,
                                                                     int(doc.payload_version or 1), doc.route_device or ""),
@@ -603,7 +617,10 @@ def _heads(keys, device, peer, moment=None, since=None):
 def _refuse(doc, reason):
     """领单时发现派不出去（没有够新的电脑、提交人此刻不能交单）：转人工。可能已写进去的（:func:`maybe_written`）原因仍记结果不明、
     仍钉在原来那台：换成别的原因，人再点重试就撤旧件另交一件，写出第二张（12-24）。"""
-    doc.update({"status": "manual", "reason": LOST if maybe_written(doc.as_dict()) else reason, "stage": "needs_review"})
+    lost = maybe_written(doc.as_dict())
+    doc.update({"status": "manual", "reason": LOST if lost else reason, "stage": "needs_review"})
+    if lost:
+        doc.attempt = ack_rules.MAX_ATTEMPTS  # 派不出去、那台也就核不了：问人，不让【重试】一直绕回这里（12-24）
     documents.persist(doc)
     products.job_changed(view(doc.as_dict()))
 
@@ -646,21 +663,21 @@ def _claim(context, request, moment):
             continue
         if not decision.take:
             # 归这张单、够得到它的电脑没有一台支持这个载荷版本：等不来，转人工（与 Cowork 同一个原因码）
-            _refuse(doc, OUTDATED)
+            _refuse(doc, OUTDATED)  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
             continue
         # 提交人此刻还能交单（签发有效）；替写的由替写人签（产品已核他有权限），提交人只要账号没停用（收银日汇总由系统建、
         # 收款员不在电脑上登录 CC，用户 11-17 定稿：任何成员的单都能写）
         if not (devices.issuer_valid(doc.actor) if decision.route != route_contracts.STAND_IN else _enabled(doc.actor)):  # loop-query: 同上，只对要领的这一件
-            _refuse(doc, "cc_desktop.actor_not_allowed")
+            _refuse(doc, "cc_desktop.actor_not_allowed")  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
             continue
-        if (doc.cancel_requested and doc.reason != LOST) or not products.still_wanted(view(doc.as_dict())):
+        if (doc.cancel_requested and doc.reason != LOST) or not products.still_wanted(view(doc.as_dict())):  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
             # 领单前兜底（11-13）：来源单据排队后作废、撤写账件那一步没接上的路径，也不交给电脑写；写着时要撤的（:func:`request_cancel`）同
             if unknown(doc.as_dict()):  # 单据不要了、可能已写进去的：不派也不撤，停在结果不明
                 drop(doc.name, doc.cancel_requested or VOIDED)  # loop-query: 每份账套一件排头（至多 MAX_HEADS），少见
                 continue
             doc.update({"status": "cancelled", "reason": doc.cancel_requested or VOIDED, "route_device": None})
             documents.persist(doc)
-            products.job_changed(view(doc.as_dict()))
+            products.job_changed(view(doc.as_dict()))  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
             continue
         point = "pcc_lease_" + uuid.uuid4().hex
         frappe.db.savepoint(point)
@@ -675,7 +692,7 @@ def _claim(context, request, moment):
             # 同一份账套另一件刚被别的电脑领走（写者锁）：这份账套等它写完，看下一份
             frappe.db.rollback(save_point=point)
             continue
-        products.job_changed(view(doc.as_dict()))
+        products.job_changed(view(doc.as_dict()))  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
         return [_job(doc, reach[doc.book_key], job, peers.get(context.device))]
     return []
 

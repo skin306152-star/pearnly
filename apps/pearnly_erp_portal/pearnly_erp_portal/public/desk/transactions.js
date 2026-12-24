@@ -425,11 +425,13 @@
 					docnum: entered ? values.check_docnum || "" : ""}, "POST");
 				p.success(__("Saved"), "click");
 			} else if (info.can_retry) {
-				await p.call(api + "retry", {doctype, name}, "POST");
-				p.success(__("Entering"), "submit");
+				after = await p.call(api + "retry", {doctype, name}, "POST");
+				if (!after?.can_check) p.success(__("Entering"), "submit");
 			}
 			dialog.hide();
 			if (info.can_answer || info.can_check || info.can_retry) await reload?.();
+			// 点【重试】的这会儿那台电脑关了、移除了：没有交回去，同一个弹窗改成问人
+			if (info.can_retry && after?.can_check) await p.express(doctype, name, reload, original);
 			// 答完才判得出的后续题（选完对方档才知道要不要问服务品进项税口径等）：同一次接着弹，不等再点一次（同 Cowork 整批提交，
 			// 12-17 真机 A1）；回来的还是刚答过的那几题（没收下）不再弹
 			const answered = new Set((info.needed || []).filter(was_asked(info.needed || [], values)).map(item => `${item.kind}|${item.subject}`));

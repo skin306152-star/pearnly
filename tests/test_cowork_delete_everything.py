@@ -196,6 +196,7 @@ class PushWithdraw(unittest.TestCase):
             raise _Refused(code)
 
         module.fail = refuse
+        module._earlier_written = lambda row: None  # 同一张票前一次没有写成过（另有流程 cowork.push.result-unknown）
         module.call = lambda function, *args, **kwargs: None
         module.atomic = mock.MagicMock()
         module._context = lambda context: None
@@ -210,7 +211,7 @@ class PushWithdraw(unittest.TestCase):
 
     def _row(self, **values):
         return types.SimpleNamespace(**{"name": "CWP-1", "history": "H1", "status": "pending", "revision": 4,
-                                        "result_unknown": 0, "actor": "colleague@x", **values})
+                                        "result_unknown": 0, "actor": "colleague@x", "document_key": "D1", **values})
 
     def test_only_a_queued_push_is_withdrawn_and_the_document_goes_back_to_not_pushed(self):
         ledger = self._ledger()

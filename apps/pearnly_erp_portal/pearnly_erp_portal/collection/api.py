@@ -224,7 +224,7 @@ def api_collection_retry(name):
     """写进 Express 结果不明的一笔再写一次（同撤回的权限；`service.retry`）。"""
     from pearnly_erp_portal.collection import service
 
-    return _explained(service.retry, name)
+    return _fresh(service.retry, name)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -233,7 +233,7 @@ def api_collection_check(name, entered, docnum=None):
     from pearnly_erp_portal.collection import service
 
     found = {"1": True, "true": True, "0": False, "false": False}.get(str(entered).strip().lower())
-    return _explained(service.check_unknown, name, found, docnum)
+    return _fresh(service.check_unknown, name, found, docnum)
 
 
 @frappe.whitelist(methods=["POST"])

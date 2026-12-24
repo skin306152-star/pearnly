@@ -999,6 +999,26 @@ def _aim(doc, connection, account_set_key, operator=None) -> dict | None:
                            day=str(_field(doc, "invoice_date") or "")[:10])
 
 
+def _rechecked(name, record, target, account_set, operator, day) -> dict | None:
+    """上次结果不明、原来那台电脑能核的：不另推，交回它去核那一件（`push.recheck.again`，用户 12-24）。这次要写的是另一份账套（对话里
+    选的已经不是那一本）的不交回——它会照原来那本写——改问人，回结果不明。都不是回 None，照常准备推送。"""
+    from pearnly_core.cc_desktop.wire import unknown_rules
+    from pearnly_cowork.push import recheck
+
+    if recheck.outlet(record) not in (unknown_rules.RECHECK, unknown_rules.CHECKING):
+        return None
+    if recheck.elsewhere(record, target, account_set):
+        recheck.ask_person(record)
+        frappe.db.commit()
+        return {"document": name, "status": "failed", "reason": application.RESULT_UNKNOWN}
+    refused = _scope_refusal(target, recheck.book(record), operator, day)
+    if refused:
+        return {"document": name, "status": "failed", **refused}
+    again = recheck.again(name)
+    frappe.db.commit()
+    return {"document": name, "status": "sent", "adapter": "express", "record": again, "cc_desktop_online": True} if again else None
+
+
 def _submit_one(name, connection, account_set_key, posting_kind, route_device, operator=None) -> dict:
     """:func:`_push_one` 的准备那一步：停下 / 推不成回给页面的结论；交出去准备好了的回 ``{"submitted": (adapter, 连接, 请求号,
     准备结果)}``。重来时从头读票（撞上冲突的那次整笔回滚了）。CC 对话里直写（非代录）只推本对话已开始计划里的单（写入只走计划，
@@ -1035,6 +1055,9 @@ def _submit_one(name, connection, account_set_key, posting_kind, route_device, o
     # 推到哪个账套：用户这次说的优先（例如仅识别的单据要录进某个账套），否则用识别时选的口径
     account_set = account_set_key or (doc.push_account_set if not connection or connection == doc.push_connection
                                       else None) or None
+    rechecked = _rechecked(name, doc.last_push_record, target, account_set, operator, _field(doc, "invoice_date"))
+    if rechecked:
+        return rechecked
     posting_kind = posting_kind or doc.posting_kind or None
     try:
         view = _choices_view(name, target, account_set, posting_kind)
@@ -1122,13 +1145,7 @@ def _push_one(name, connection=None, account_set_key=None, posting_kind=None, ro
     请求号唯一；确认只重来确认（已提交的准备不再准备一次，否则请求号随 ``last_push_record`` 变了会多出一份准备）。用尽时原因记在
     票上，回 ``failed``。
 
-    上次结果不明、原来那台电脑能核的：不另推，交回它去核那一件（`push.recheck.again`，用户 12-24）。"""
-    from pearnly_cowork.push import recheck
-
-    rechecking = recheck.again(name)
-    if rechecking:
-        frappe.db.commit()
-        return {"document": name, "status": "sent", "adapter": "express", "record": rechecking, "cc_desktop_online": True}
+    上次结果不明、原来那台电脑能核的：不另推，交回它去核那一件（:func:`_rechecked`，用户 12-24）。"""
     try:
         staged = conflicts.retried(_submit_one, name, connection, account_set_key, posting_kind, route_device, operator)
     except conflicts.Exhausted as error:

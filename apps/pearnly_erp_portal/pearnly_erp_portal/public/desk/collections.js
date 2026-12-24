@@ -273,6 +273,12 @@
 
 		async function retry(name, shown) {
 			const view = await p.call(api + "api_collection_retry", {name}, "POST");
+			if (view?.checkable) {
+				// 点【重试】的这会儿那台电脑关了、移除了：没有交回去，重新打开明细问人
+				shown?.hide();
+				void list?.reload();
+				return settle(open(name));
+			}
 			frappe.utils.play_sound("submit");
 			frappe.show_alert({message: status_label(view?.status || "queued"), indicator: "blue"});
 			shown?.hide();

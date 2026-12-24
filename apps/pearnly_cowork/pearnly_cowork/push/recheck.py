@@ -15,7 +15,8 @@ from pearnly_cowork.push.native import service as ledger
 from pearnly_cowork.push.native.contracts import ReservationContext
 
 HISTORY = "Cowork OCR History"
-FIELDS = ["name", "connection", "account_key", "status", "result_unknown", "reason", "written_by_device", "withdraw_requested"]
+FIELDS = ["name", "connection", "account_key", "status", "result_unknown", "reason", "written_by_device", "withdraw_requested",
+          "history", "document_key"]
 
 
 def _able(row) -> bool:
@@ -33,7 +34,8 @@ def outlet(record) -> str:
     row = frappe.db.get_value(ledger.RECORD, record, FIELDS, as_dict=True) if record else None
     if not row or row.status != "manual" or not row.result_unknown:
         return ""
-    lost, able = ledger.lost_attempts(row), row.reason == ledger.UNKNOWN_REASON and _able(row)
+    # 前一次其实写成了的（人说没有入账、后来才报）：再交给电脑会写第二张，只问人
+    lost, able = ledger.lost_attempts(row), row.reason == ledger.UNKNOWN_REASON and _able(row) and not ledger.written_earlier(row)
     stopped = bool(row.withdraw_requested) and lost < MAX_ATTEMPTS
     return unknown_rules.outlet(able=able, lost=lost, stopped=stopped, returned=not row.withdraw_requested and lost < MAX_ATTEMPTS)
 
@@ -50,10 +52,27 @@ def mark(rows) -> None:
             row["push_outlet"] = outlet(row.get("last_push_record")) or unknown_rules.ASK  # loop-query: 停在结果不明的票，实际是个位数
 
 
+def elsewhere(record, connection, account_set) -> bool:
+    """这次要推往的去向与结果不明的那一条不是同一份账套（没另说账套的只比连接）。"""
+    row = frappe.db.get_value(ledger.RECORD, record, ["connection", "account_key"], as_dict=True)
+    return row.connection != connection or bool(
+        account_set and normalize_express_account_key(account_set) != normalize_express_account_key(row.account_key))
+
+
+def ask_person(record) -> None:
+    """结果不明的这条不再交给原来那台核，改问人（`push.native.service.refuse_redelivery`）。调用方提交。"""
+    ledger.refuse_redelivery(record)
+
+
+def book(record) -> str:
+    """这条推送写的是哪份账套。"""
+    return frappe.db.get_value(ledger.RECORD, record, "account_key") or ""
+
+
 def again(history) -> str:
     """让原来那台去核（【重试】、代录再交、对话里再推）：能核的放开、回推送记录名，那台下一次来领单就拿到同一件，不另推一次；不是结果
     不明、或它核不了的回空串。权限由调用方核；调用方提交。"""
-    record = frappe.db.get_value(HISTORY, history, "last_push_record")
+    record = frappe.db.get_value(HISTORY, history, "last_push_record", for_update=True)
     found = outlet(record)
     if found == unknown_rules.RECHECK:
         ledger.allow_redelivery(record)
@@ -66,11 +85,14 @@ def retry(history):
     from pearnly_cowork.access import scope
     from pearnly_cowork.history import storage
 
+    def change():
+        doc = storage.read(history)  # 看得到才动得了（同「核对」）
+        again(doc.name)
+        frappe.db.commit()
+        return {"outlet": of_document(doc.name)}
+
     scope.require("intake")
-    doc = storage.read(history)  # 看得到才动得了（同「核对」）
-    again(doc.name)
-    frappe.db.commit()
-    return {"outlet": of_document(doc.name)}
+    return conflicts.attempt(change, busy=True)
 
 
 def sweep() -> int:
@@ -87,12 +109,13 @@ def sweep() -> int:
                                      row.account_key, branch=row.branch, binding_generation=int(row.binding_generation or 0),
                                      connection_revision=int(row.connection_revision))
         try:
-            ledger.recover_expired(name, context=context, adapter=ledger.trusted_adapter_context(row.connection, row.lease_owner, 0))
+            ledger.recover_expired(name, context=context, adapter=ledger.trusted_adapter_context(row.connection, row.lease_owner, 0))  # loop-query: 同上
             frappe.db.commit()
             count += 1
-        except Exception as error:
-            if not (conflicts.is_busy(error) or conflicts.is_conflict(error)):
-                raise
+        except Exception as error:  # noqa: BLE001 —— 一条坏的不拖停后面几条与这一轮别的事
             frappe.db.rollback()
             frappe.clear_messages()
+            if not (conflicts.is_busy(error) or conflicts.is_conflict(error)):
+                frappe.log_error(title="Lost Cowork push could not be taken back", message=f"{name}\n{frappe.get_traceback()[-1500:]}")
+                frappe.db.commit()
     return count

@@ -258,6 +258,10 @@
 				}
 				changes();
 			};
+		} else if (doc.status === "void" && state.can_write && p.shown_unknown(doc.ledger_state, doc.ledger_reason)) {
+			// 作废前就结果不明的：电脑不再核它，人在 Express 核对后在同一个弹窗里记下（12-24；原来作废后没有入口）
+			// entry: Express
+			page.add_inner_button(doc.ledger_target === "mrerp" ? __("MR.ERP") : __("Express"), () => p.express("ERP Sales Document", doc.name, reload, state.attachments[0]?.file_url));
 		} else if (doc.status === "submitted" && state.can_write) {
 			if (doc.ledger_state)
 				// 按钮名跟单据记的账本（MR.ERP 公司的单写进 MR.ERP；用户 11-16 定沿用现成「MR.ERP」词条）

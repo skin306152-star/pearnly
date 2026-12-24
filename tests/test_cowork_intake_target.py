@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 PATH = ROOT / "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py"
 ns = types.SimpleNamespace
 

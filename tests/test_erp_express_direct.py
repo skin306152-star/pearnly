@@ -3628,7 +3628,15 @@ class OperatorStop(PushModule):
                 held, job = job, {**job, **other}
                 self.assertIsNone(self.push.recheck_operator(self.push.PURCHASE, "PI-1"), other)
                 job = held
-        self.assertEqual(sent, ["J1"])
+            # 对话里现在选的是另一本账套：不交回去（会照原来那本写），这一件改成问人；还是那一本的照旧交回
+            job, asked = {**job, "book_key": "book-a"}, []
+            docs["PI-1"]["company"] = "CO-A"
+            with mock.patch.object(self.push.jobs, "ask_person", lambda name: asked.append(name)):
+                for picked, said in (("book-b", "push.result_unknown"), ("book-a", "")):
+                    with mock.patch.object(self.push.conversation, "pinned", lambda company, picked=picked: {"key": picked}):
+                        self.assertEqual(self.push.recheck_operator(self.push.PURCHASE, "PI-1"), said)
+            self.assertEqual(asked, ["J1"])
+        self.assertEqual(sent, ["J1", "J1"])
 
     def test_a_persons_answer_reaches_the_document_and_a_late_receipt_is_kept(self):
         """用户 12-24：原来那台电脑核不了的问人。已入账记已写入；没有入账停下、能从头再写；那台电脑后来才说写成了的不丢。"""

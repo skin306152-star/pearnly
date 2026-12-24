@@ -29,8 +29,10 @@ def _load(name, path):
     return module
 
 
+sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 CONTRACTS = _load("ola_contracts", CORE / "express_operator/contracts.py")
 SITE_TIME = _load("ola_site_time", CORE / "site_time/__init__.py")
+from pearnly_core.cc_desktop.wire import unknown_rules as UNKNOWN  # noqa: E402 —— 纯规则，直接用真的
 
 
 def _package(name, **attrs):
@@ -79,7 +81,10 @@ class Hooks(unittest.TestCase):
         operator = _package("pearnly_core.express_operator", contracts=CONTRACTS)
         patcher = mock.patch.dict(sys.modules, {
             "frappe": frappe, "pearnly_core": _package("pearnly_core", site_time=SITE_TIME), "pearnly_core.express_operator": operator,
-            "pearnly_core.express_operator.contracts": CONTRACTS, **more})
+            "pearnly_core.express_operator.contracts": CONTRACTS,
+            "pearnly_core.cc_desktop": _package("pearnly_core.cc_desktop", jobs=ns()),
+            "pearnly_core.cc_desktop.wire": _package("pearnly_core.cc_desktop.wire", unknown_rules=UNKNOWN),
+            "pearnly_core.cc_desktop.wire.unknown_rules": UNKNOWN, **more})
         patcher.start()
         self.addCleanup(patcher.stop)
         return frappe
@@ -103,7 +108,6 @@ class Hooks(unittest.TestCase):
         isolate = types.ModuleType("pearnly_core.express_operator.isolate")
         limits = _load("ola_limits", CORE / "express_operator/limits.py")
         self.modules(**{"pearnly_core.express_operator.isolate": isolate, "pearnly_core.express_operator.limits": limits,
-                        "pearnly_core.cc_desktop": _package("pearnly_core.cc_desktop", jobs=ns()),
                         "pearnly_erp_portal": _package("pearnly_erp_portal"),
                         "pearnly_erp_portal.access": _package("pearnly_erp_portal.access", guard=ns()),
                         "pearnly_erp_portal.express": _package("pearnly_erp_portal.express", contracts=ns(),

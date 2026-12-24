@@ -690,6 +690,29 @@ class Queue(Base):
         self.away()
         self.assertEqual(jobs.find_by_name(job)["outlet"], "ask")
         self.assertEqual(jobs.find_by_name(self.enqueue(name="SD-9")["job"])["outlet"], "")         # 普通排队的不判
+        # 单据作废了、公司断开了 Express：电脑在线也不再核它，问人；人这次要写的是另一本账套（`ask_person`）同样问人
+        self.away(0)
+        for why in (jobs.VOIDED, jobs.DISCONNECTED):
+            table()["cancel_requested"] = why
+            self.assertEqual(jobs.find_by_name(job)["outlet"], "ask")
+        table()["cancel_requested"] = "x"
+        self.assertEqual(jobs.find_by_name(job)["outlet"], "recheck" if table()["status"] == "manual" else "checking")
+        jobs.ask_person(job)
+        self.assertEqual((table()["status"], jobs.find_by_name(job)["outlet"], self.changes[-1]["outlet"]), ("manual", "ask", "ask"))
+        self.assertEqual(self.lease(self.office)["jobs"][0]["log_id"] != job, True)
+
+    def test_one_job_that_cannot_be_taken_back_does_not_stop_the_sweep(self):
+        [job] = [j["log_id"] for j in (self.enqueue(name="SD-BAD"), self.lease(self.office))[1]["jobs"]]
+        table = fake.STATE.db.table(documents.JOB)[job]
+        table["lease_expires_at"] = devices.now() - timedelta(minutes=5)
+        self.away()
+        logged = []
+        with mock.patch.object(jobs, "recover_orphan", side_effect=RuntimeError("bad")), \
+                mock.patch.object(frappe, "log_error", lambda **k: logged.append(k["title"]), create=True), \
+                mock.patch.object(frappe, "clear_messages", lambda: None, create=True), \
+                mock.patch.object(frappe, "get_traceback", lambda *a, **k: "", create=True):
+            self.assertEqual(jobs.sweep(), 0)
+        self.assertEqual(len(logged), 1)
 
     def test_a_persons_answer_settles_the_job_and_the_computers_own_receipt_is_never_lost(self):
         for entered, docnum, status in ((True, "", "success"), (True, "IV-TYPED", "success"), (False, "", "cancelled")):

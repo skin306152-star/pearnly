@@ -146,7 +146,7 @@ def _redeliver(credential, device, request, now):
             continue  # 这会儿够不到这份账套（网络盘没连上）：先不动，连上后再重发；这台也不领别的（`_busy`）
         if mrerp and not mrerp_jobs.take(row, device):
             continue  # MR.ERP 代录单：账号租约过期后被直写 / 别的批次占了，先不重发，放开后再发（ADR-026 第 8 条）
-        claim = None
+        claim, refused = None, False
         try:
             reservation = _row_context(row, credential, device)
         except frappe.PermissionError:
@@ -160,10 +160,12 @@ def _redeliver(credential, device, request, now):
                                                                connection=row.connection),
                                      now=now, redeliver=True)
             except (frappe.ValidationError, frappe.PermissionError):
-                claim = None  # 不能再交给它（失权、目标变了、锁对不上）：下面按丢了处理
+                refused = True  # 不能再交给它（失权、目标变了、锁对不上）：下面按丢了处理
         if claim is None:
             if row.status == 'leased':
                 ledger.recover_expired(row.name, context=reservation, adapter=lost, now=now, lost=True)
+            if refused:
+                ledger.refuse_redelivery(row.name)  # 再等也不会有结论：改问人；loop-query: 只有重发被拒的那条
             continue
         job = route_contracts.Job(row.name, key, row.writer or row.entered_by or row.actor, 1, row.route_device or '')
         peer = _peers(credential.connection, device, request, now).get(device)

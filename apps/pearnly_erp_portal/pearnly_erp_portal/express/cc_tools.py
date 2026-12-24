@@ -398,6 +398,10 @@ def _push_one(document, tool_input) -> dict:
     if push.operator_owned(kind.doctype, name):
         return {"document": document, "status": WITH_OPERATOR, **_reason(contracts.HELD, contracts.OPERATOR_OWNED)}
     job = _job(row)
+    if job and jobs.unknown(job) and job.get("outlet") == unknown_rules.RECHECK and push.other_book(row.company, job):
+        jobs.ask_person(job["job"])  # 对话里现在选的是另一本账套：不交回去照原来那本写，问人
+        frappe.db.commit()
+        return {"document": document, **_outcome(kind, name)}
     if job and jobs.unknown(job) and job.get("outlet") == unknown_rules.RECHECK:
         # 结果不明、原来那台电脑能核：再推就是交回它去核那一件（同单据页【重试】），不另交
         api.retry(kind.doctype, name)
