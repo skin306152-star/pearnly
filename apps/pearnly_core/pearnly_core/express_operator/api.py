@@ -97,7 +97,11 @@ def precheck(company, doc_ids, task=""):
     _require(company)
     again = again_of(task)
     with _in_task_conversation(company, task):
-        found = products.precheck(company, _ids(doc_ids), again)
+        ids = _ids(doc_ids, SOURCES_MAX)
+        found = products.precheck(company, ids[:BATCH_MAX], again)
+        for at in range(BATCH_MAX, len(ids), BATCH_MAX):  # 同一问停下的可能不止一批：按批判、合在一起回
+            more = products.precheck(company, ids[at:at + BATCH_MAX], again)  # loop-query: 一次最多 BATCH_MAX 张
+            found = {**found, "documents": [*(found.get("documents") or []), *(more.get("documents") or [])]}
     documents = []
     for doc in found.get("documents") or []:
         target = shapes.target_view(doc.get("target")) if isinstance(doc, dict) else None
@@ -401,10 +405,10 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
              "again": [str(doc_id) for doc_id in again if str(doc_id) in doc_ids],
              # 任务号：产品按任务会话的本对话账套写（A 线 11-12）
              "task": str(task or "")}
-    now, later = tasks.first_batch(doc_ids, again) if task else (doc_ids, [])
+    now, later = tasks.first_batch(doc_ids) if task else (doc_ids, [])
     if later:
         # 一次请求里只交前一批，其余记成排队、由后台接着交（`tasks.HANDING_IN`）
-        tasks.hold_answers(str(task), {doc_id: answers.get(doc_id) for doc_id in later})
+        tasks.hold(str(task), later, answers, batch["again"])
     resumed = bool(admitted.get("submitting"))
     admitted["submitting"] = True
     results = admitted.get("results")
@@ -419,6 +423,9 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
     computer = tasks.computer_of(results) or str(computer or "")
     results = [*results, *({"doc_id": doc_id, "status": tasks.HANDING_IN, "reason": ""} for doc_id in later)]
     if task:
+        stuck = [str(item.get("doc_id")) for item in results if item.get("status") == tasks.WAITING_FOR_CC]
+        if set(stuck) & set(batch["again"]):
+            tasks.keep_waiting(str(task), stuck, batch["again"])
         tasks.attach(task, results, groups, computer,
                      site_time.at(start_at) if float(start_at or 0) else None)
         if later:
@@ -505,7 +512,7 @@ def task_answer(name, doc_id, answers):
 def task_answer_many(name, answers):
     """同一题合成一张卡后的一次作答：``{单据: [{kind, subject, value, label}]}``，几张一起交回这个任务。不调模型。"""
     answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
-    if not isinstance(answers, dict) or len(answers) > BATCH_MAX or any(not isinstance(v, list) for v in answers.values()):
+    if not isinstance(answers, dict) or len(answers) > SOURCES_MAX or any(not isinstance(v, list) for v in answers.values()):
         frappe.throw(_("Invalid request"))
     return _fresh(tasks.answer_many, name, {str(k): v for k, v in answers.items()})
 

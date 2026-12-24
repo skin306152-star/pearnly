@@ -679,6 +679,10 @@ def _end(doc, status: str, reason: str = "") -> None:
     doc.ended_reason = reason
     doc.version = int(doc.version or 0) + 1
     _save(doc)
+    if _documents(registry.find(doc.business) or {}):
+        from pearnly_core.assistant.guide import feeding
+
+        feeding.close(doc, str(doc.user or ""))
     _announce(doc)
 
 
@@ -752,6 +756,8 @@ def start(session_id: str, business: str, doc_ids=None, at: str = "asking", oper
         _docs().check_handed(now["company"], list(json.loads(documents_column)["doc_ids"]), now["session_id"])
     for name in _open_runs(now["session_id"]):
         old = _locked(name)  # loop-query: 一段对话同一时刻最多一条开着的引导（开新的先把旧的取消），按行锁逐条取
+        if later is not None and old is not None and _documents(registry.find(old.business) or {}) and _docs().state(old).get("opened"):
+            continue   # 接着开下一张时，前面那张写入后回到出题、还在等人选：留着，不当成被换掉
         if old is not None and old.status in OPEN:
             _end(old, CANCELLED, "replaced")
     stop = _call(guide["stop"], {"session": now["session_id"], "user": frappe.session.user, "business": business, "company": now["company"],

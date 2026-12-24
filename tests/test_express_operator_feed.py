@@ -200,6 +200,8 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
         (event, message, user, after_commit))
     frappe.enqueue = lambda method, **kw: state["enqueued"].append((method, kw))
     frappe.set_user = lambda user: setattr(frappe.session, "user", user)
+    held = {}
+    frappe.cache = types.SimpleNamespace(get_value=held.get, set_value=lambda key, value, expires_in_sec=None: held.__setitem__(key, value))
     frappe.db = types.SimpleNamespace(get_value=get_value, exists=exists, set_value=set_value,
                                       commit=lambda: state.setdefault("commits", []).append(1),
                                       after_commit=types.SimpleNamespace(add=lambda job: job()))  # 替身里「提交后」当场就到

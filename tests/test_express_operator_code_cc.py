@@ -168,7 +168,9 @@ def fake_frappe(state):
         def __exit__(self, *exc):
             return False
 
-    frappe.cache = types.SimpleNamespace(lock=Lock)
+    held = {}
+    frappe.cache = types.SimpleNamespace(lock=Lock, get_value=held.get,
+                                         set_value=lambda key, value, expires_in_sec=None: held.__setitem__(key, value))
     frappe.parse_json = lambda text: __import__("json").loads(text) if isinstance(text, str) else text
     frappe.as_json = lambda value: __import__("json").dumps(value, default=str)
     frappe.get_hooks = lambda name: state["hooks"].get(name)
@@ -1237,7 +1239,7 @@ class HandsInByBatches(Base):
         out = api.hand_in("CO-1", self.task, self.ids, again=["D0449"], answers={"D0300": [{"kind": "payment", "value": "cash"}]})
         self.assertEqual(len(out["results"]), 450)
         self.assertEqual((len(self.submitted[0][0]), len(self.waiting()), len(self.queued)), (200, 250, 1))
-        self.assertIn("D0449", self.submitted[0][0])            # 说了再录一次的在当场这一批（放行只跟着这次交单）
+        self.assertNotIn("D0449", self.submitted[0][0])         # 说了再录一次的也分批（D-100），放行跟着它那一批走
         self.assertEqual(self.waiting_after_settle(), 250)       # 页面收尾不抢着交
         while self.queued:                                       # 后台一趟接一趟
             job, kw = self.queued.pop()
@@ -1247,6 +1249,10 @@ class HandsInByBatches(Base):
         given = {doc_id: rows for _ids, _batch, answers in self.submitted for doc_id, rows in answers.items()}
         self.assertEqual(given["D0300"], [{"kind": "payment", "value": "cash"}])   # 同意过的答案随那一批交
         self.assertEqual([len(ids) for ids, _batch, _answers in self.submitted], [200] + [20] * 12 + [10])
+        self.assertEqual({doc_id for _ids, batch, _answers in self.submitted for doc_id in batch.get("again") or ()}, {"D0449"})
+        # 第几张、共几张按整次数：桌面版录到最后一张才收尾、退出 Express，不是每一小批退一次
+        self.assertEqual({batch["total"] for _ids, batch, _answers in self.submitted}, {450})
+        self.assertEqual([batch.get("offset", 0) for _ids, batch, _answers in self.submitted], [0, *range(200, 450, 20)])
         self.assertEqual(sorted(i for ids, _batch, _answers in self.submitted for i in ids), self.ids)   # 不重不漏
         self.assertEqual(self.waiting(), [])
         self.assertEqual(frappe.get_doc("Pearnly Express Operator Task", self.task).status, "queued")
@@ -1271,6 +1277,94 @@ class HandsInByBatches(Base):
             return out
 
         STATE["attrs"]["p.submit"] = refuse
+
+    def rows_of(self):
+        return {row.doc_id: row for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents}
+
+    def finish_handing(self):
+        while self.waiting():
+            tasks.hand_next(self.task)
+
+    def test_a_document_the_user_skips_before_its_turn_is_never_handed_in(self):
+        api.hand_in("CO-1", self.task, self.ids)
+        out = tasks.push_control(self.task, "skip", ["D0400", "D0010"])
+        self.assertEqual([item["doc_id"] for item in out["queued"]], ["D0400", "D0010"])
+        self.assertEqual([item["doc_id"] for item in tasks.take_controls(self.task)], ["D0010"])   # 电脑手里没有的不交给电脑
+        self.finish_handing()
+        self.assertNotIn("D0400", [i for ids, _batch, _answers in self.submitted for i in ids])
+        self.assertEqual((self.rows_of()["D0400"].state, self.rows_of()["D0010"].state), ("cancelled", "queued"))
+
+    def test_a_document_skipped_at_the_moment_it_is_handed_in_is_taken_back_and_the_others_stay(self):
+        api.hand_in("CO-1", self.task, self.ids)
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        taken = []
+        STATE["attrs"]["p.withdraw"] = lambda company, ids: taken.extend(ids) or {i: "withdrawn" for i in ids}
+        submit = STATE["attrs"]["p.submit"]
+
+        def skipping(company, ids, *rest):
+            if "D0205" in ids:
+                tasks.push_control(self.task, "skip", ["D0205"])
+            return submit(company, ids, *rest)
+
+        STATE["attrs"]["p.submit"] = skipping
+        self.finish_handing()
+        self.assertEqual((taken, self.rows_of()["D0205"].state), (["D0205"], "cancelled"))
+        self.assertEqual({row.state for doc_id, row in self.rows_of().items() if doc_id != "D0205"}, {"queued"})
+
+    def test_answers_of_an_earlier_round_do_not_come_back(self):
+        old, new = [{"kind": "account", "value": "X"}], [{"kind": "account", "value": "Y"}]
+        api.hand_in("CO-1", self.task, self.ids, answers={i: old for i in self.ids})
+        STATE["attrs"]["p.submit"] = lambda company, ids, batch, computer, answers: self.submitted.append((list(ids), batch, dict(answers))) or [
+            {"doc_id": i, "status": "failed", "reason": tasks.CHOICE_NEEDED + ":account"} for i in ids]
+        self.finish_handing()
+        self.submitted.clear()
+        tasks.answer(self.task, "D0300", new)          # 一张改答 Y，同一问的其余一起交回：照产品刚记下的，不带旧的 X
+        self.finish_handing()
+        given = {i: answers.get(i) for _ids, _batch, answers in self.submitted for i in _ids}
+        self.assertEqual((given.pop("D0300"), set(map(str, given.values()))), (new, {"None"}))
+
+    def test_while_the_computer_is_off_only_a_few_are_tried_and_the_rest_follow_once_it_is_back(self):
+        STATE["attrs"]["p.submit"] = lambda company, ids, batch, *rest: self.submitted.append((list(ids), dict(batch), {})) or [
+            {"doc_id": i, "status": tasks.WAITING_FOR_CC} for i in ids]
+        api.hand_in("CO-1", self.task, self.ids, again=self.ids)
+        self.finish_handing()
+        self.submitted.clear()
+        tasks.settle(self.task)
+        self.assertEqual([len(ids) for ids, _batch, _answers in self.submitted], [tasks.HAND_STEP])
+        STATE["attrs"]["p.submit"] = lambda company, ids, batch, *rest: self.submitted.append((list(ids), dict(batch), {})) or [
+            {"doc_id": i, "status": "sent"} for i in ids]
+        self.submitted.clear()
+        tasks.settle(self.task)
+        self.finish_handing()
+        self.assertEqual({row.reason for row in self.rows_of().values()}, {""})
+        self.assertEqual(sorted(i for ids, _batch, _answers in self.submitted for i in ids), self.ids)
+        self.assertEqual(sorted(i for _ids, batch, _answers in self.submitted for i in batch["again"]), self.ids)   # 等着的也还记得「再写一次」
+
+    def test_an_interrupted_round_is_picked_up_by_the_minute_sweep(self):
+        api.hand_in("CO-1", self.task, self.ids)
+        self.queued.clear()                             # 后台那一趟没跑成（部署重启、超时）
+        with mock.patch.object(tasks, "waiting_documents", lambda: [{"task": self.task, "doc_id": i, "reason": tasks.HANDING_IN} for i in self.waiting()]):
+            tasks.sweep()
+        self.assertEqual([(job, kw["name"]) for job, kw in self.queued], [(tasks.HAND_JOB, self.task)])
+        self.assertIn("pearnly_core.express_operator.tasks.sweep", (ROOT / "apps/pearnly_core/pearnly_core/hooks.py").read_text(encoding="utf-8"))
+
+    def test_more_than_200_documents_stopped_by_one_question_can_be_answered_together(self):
+        api.hand_in("CO-1", self.task, self.ids)
+        STATE["attrs"]["p.submit"] = lambda company, ids, *rest: [{"doc_id": i, "status": "failed", "reason": tasks.CHOICE_NEEDED + ":account"} for i in ids]
+        self.finish_handing()
+        for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents:
+            row.state, row.reason = "not_done", tasks.CHOICE_NEEDED + ":account"
+        asked = []
+        STATE["attrs"]["p.precheck"] = lambda company, ids: asked.append(len(ids)) or {"documents": [{"doc_id": i, "state": "ready"} for i in ids]}
+        self.assertEqual(len(api.precheck("CO-1", self.ids)["documents"]), 450)
+        self.assertEqual(asked, [200, 200, 50])
+        STATE["attrs"]["p.submit"] = lambda company, ids, batch, computer, answers: self.submitted.append((list(ids), batch, dict(answers))) or [
+            {"doc_id": i, "status": "sent"} for i in ids]
+        self.submitted.clear()
+        api.task_answer_many(self.task, {i: [{"kind": "account", "value": "Y"}] for i in self.ids})
+        self.finish_handing()
+        self.assertEqual(sorted(i for ids, _batch, _answers in self.submitted for i in ids), self.ids)
+        self.assertEqual(sum(1 for ids, _batch, answers in self.submitted for i in ids if answers.get(i)), 450)
 
     def test_a_document_deleted_while_it_waits_does_not_hold_up_the_ones_behind_it(self):
         api.hand_in("CO-1", self.task, self.ids)

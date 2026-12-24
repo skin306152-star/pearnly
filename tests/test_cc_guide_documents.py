@@ -50,7 +50,7 @@ def _throw(message, exc=ValueError):
 
 
 frappe.throw = _throw
-frappe.db = types.SimpleNamespace(commit=lambda: None, rollback=lambda: None)
+frappe.db = types.SimpleNamespace(commit=lambda: None, rollback=lambda: None, after_commit=types.SimpleNamespace(add=lambda job: job()))
 frappe.utils = types.SimpleNamespace(get_datetime=lambda value: value, now_datetime=lambda: datetime.datetime(2026, 11, 16, 10, 5))  # 放太久失效（run._idle）：同测试里的时钟
 frappe.publish_realtime = lambda *a, **kw: None
 sys.modules["frappe"] = frappe
@@ -68,6 +68,8 @@ COMMITTED, HANDED, PLANS, STARTED, QUEUED = [], [], [], [], []
 ROOM = {"left": 50}      # 识别队列还剩几个名额
 _module("pearnly_core.execution.work", room=lambda: ROOM["left"], limited=lambda: ROOM.get("limited", True))
 frappe.enqueue = lambda job, **kw: QUEUED.append((job, kw))
+sys.modules.setdefault("frappe.utils.background_jobs", types.SimpleNamespace(get_job=lambda job_id: None))
+UPLOADS = []   # 代录任务上传行：("refuse" / "forget", 任务, 文件)
 _module("pearnly_core.assistant.files", commit=lambda row, ids, via, guided=(): COMMITTED.append((row, list(ids), via)),
         start_handed=lambda row, ids: STARTED.append(list(ids)))
 _module("pearnly_core.assistant.sessions", owned=lambda session_id: {"session_id": session_id})
@@ -1998,7 +2000,56 @@ class ManyDocuments(Base):
         self.assertNotIn("uploads", found)   # 一份都没收下：照原来整次没收下说原因，不进「识别中」
         self.assertEqual({item["code"] for item in found["refused"].values()}, {"not accepted"})
         self.assertEqual(QUEUED, [])
-        self.assertEqual(STARTED, [["F1", "F2"]])   # 任务那几行也记下原因
+        self.assertEqual(STARTED, [])   # 没收下的不再交一次
+
+    def in_an_operator_task(self):
+        sessions, uploads = sys.modules["pearnly_core.assistant.sessions"], types.ModuleType("pearnly_core.express_operator.uploads")
+        for what in ("refuse", "forget"):
+            setattr(uploads, what, lambda task, files, what=what: UPLOADS.append((what, task, list(files))))
+        UPLOADS.clear()
+        for patcher in (mock.patch.object(sessions, "owned", lambda session_id: {"session_id": session_id, "operator_task": "TK1"}),
+                        mock.patch.object(sys.modules["pearnly_core.express_operator"], "uploads", uploads, create=True),
+                        mock.patch.dict(sys.modules, {"pearnly_core.express_operator.uploads": uploads})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_file_the_card_calls_failed_is_not_handed_in_again_behind_it(self):
+        def intake(ctx, files):
+            if files == ["F25"]:
+                raise RuntimeError("storage was away for a moment")
+            return {"batches": [f"B-{f}" for f in files]}
+
+        self.in_an_operator_task()
+        ATTRS["app.intake"] = intake
+        name = run.start("S1", "purchase")["run"]
+        run.answer(name, {"documents": [f"F{n}" for n in range(30)]})
+        self.feed()
+        self.assertNotIn("F25", [f for part in STARTED for f in part])   # 再交一次就会识别、扣费，卡上却说没成
+        self.assertEqual(UPLOADS, [("refuse", "TK1", ["F25"])])
+
+    def test_files_not_handed_in_leave_the_task_when_the_card_is_refused(self):
+        self.in_an_operator_task()
+        ATTRS["app.intake"] = lambda ctx, files: {"batches": list(files)}
+        name = run.start("S1", "purchase")["run"]
+        run.answer(name, {"documents": [f"F{n}" for n in range(30)]})
+        QUEUED.clear()
+        run.cancel(name, reject=True)
+        self.assertEqual(len(QUEUED), 1)   # 拒绝时排一趟去收
+        self.feed()
+        self.assertEqual(UPLOADS, [("forget", "TK1", [f"F{n}" for n in range(20, 30)])])
+
+    def test_a_card_that_asks_again_stays_when_a_later_card_opens(self):
+        self.many(450)
+        first, _found = self.to_card()
+        self.confirm_open()
+        second = next(d.name for d in self.docs.values() if d.status in run.OPEN)
+        self.docs[first].status = run.ASKING   # 第一张里几张写入后停在要人选，转回出题（`run.reask`）
+        found = run.view(self.docs[second])
+        run.confirm(second, found["version"], found["review"]["seen"])
+        self.assertEqual(self.docs[first].status, run.ASKING)
+        self.assertEqual(len([d for d in self.docs.values() if d.status in run.OPEN]), 2)   # 第三张也开了
+        run.start("S1", "purchase")            # 人自己另开一项业务：照旧都换掉
+        self.assertEqual(self.docs[first].status, run.CANCELLED)
 
     def test_nothing_more_is_handed_in_once_the_card_is_refused(self):
         taken = []

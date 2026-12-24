@@ -1552,7 +1552,7 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
                         **({"computer": result["computer"]} if result.get("computer") else {})})
         return results[-1]
 
-    for index, doc_id in enumerate(doc_ids, start=1):
+    for index, doc_id in enumerate(doc_ids, start=1 + int((batch or {}).get("offset") or 0)):  # 分批交的接着前面的数
         # 一张单数据读坏只坏它自己（`express_operator.isolate`，12-04 真机：一张数量是 abc 的旧单让整次开始失败）：
         # 回滚这一张、原因 read_failed，后面几张照交
         if isolate.one(doc_id, lambda: one(index, doc_id), "erp.operator.submit") is None:

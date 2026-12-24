@@ -394,7 +394,13 @@ def _conclude(doc) -> None:
     （:data:`HANDING_IN`）也不问，由 :func:`hand_next` 按批交。"""
     waiting = [row for row in doc.get("documents") or [] if _waiting(row)]
     if waiting:
-        _resubmit(doc, waiting, by=None, split=False)
+        # 先交几张探路：电脑还没好就都还等着，不把几百张每分钟全准备一遍；有交上的，其余由后台按批交
+        first, rest = waiting[:HAND_STEP], waiting[HAND_STEP:]
+        _resubmit(doc, first, by=None)
+        if rest and not all(_waiting(row) for row in first):
+            for row in rest:
+                row.reason = HANDING_IN
+            hand_on(doc.name, len(rest))
     _refresh(doc, [row for row in doc.get("documents") or [] if row not in waiting and _unsettled(row)])
     _finish(doc)
 
@@ -547,12 +553,35 @@ def push_control(name, action: str, doc_ids) -> dict:
             frappe.throw(_("Invalid request"))
     pending = frappe.parse_json(doc.controls or "[]") or []
     added = [{"action": action, "doc_id": d, "at": str(now_datetime())} for d in wanted]
-    doc.controls = frappe.as_json((pending + added)[-CONTROLS_MAX:])
+    sent = added
+    if action == "skip":
+        # 还没轮到交的、等电脑的：电脑手里没有它，记给电脑等于没说，之后照样会交进去。在这里就记成已跳过
+        here = {row.doc_id: row for row in doc.get("documents") or [] if row.doc_id in set(wanted) and (_handing(row) or _waiting(row))}
+        for row in here.values():
+            row.state, row.reason = "cancelled", ""
+        sent = [item for item in added if item["doc_id"] not in here]
+        if here:
+            _finish(doc)
+    doc.controls = frappe.as_json((pending + sent)[-CONTROLS_MAX:])
     _save(doc)
     return {"queued": added, "computer": doc.computer or ""}
 
 
 STOPPED_REASON = "[OPERATOR_STOPPED]"  # 同 CC 桌面版停止后没录的单回执的原因：卡片「已停止」、可以「继续」
+
+
+def _take_back(doc, rows) -> None:
+    """用户说跳过的几张，正好这一刻刚交出去：撤回来；电脑已经在录的，把跳过交给那台电脑。"""
+    if not rows:
+        return
+    done = products.withdraw(doc.company, [row.doc_id for row in rows])
+    for row in rows:
+        if done.get(row.doc_id) == "withdrawn":
+            row.state, row.reason, row.blocked_by = "cancelled", "", ""
+    _refresh(doc, [row for row in rows if done.get(row.doc_id) == "settled"])
+    left = [{"action": "skip", "doc_id": row.doc_id, "at": str(now_datetime())} for row in rows if row.state in OPEN_STATES]
+    if left:
+        doc.controls = frappe.as_json(((frappe.parse_json(doc.controls or "[]") or []) + left)[-CONTROLS_MAX:])
 
 
 def _withdraw(doc) -> bool:
@@ -648,7 +677,7 @@ def computer_of(results) -> str:
     return next((str(item["computer"]) for item in results or [] if item.get("computer")), "")
 
 
-def _resubmit(doc, rows, answers=None, again=(), by="", split=True) -> None:
+def _resubmit(doc, rows, answers=None, again=(), by="") -> None:
     """把这几张按原批次号（任务号）交回产品、派给原来那台电脑；交上的转「排队」、任务回「等电脑空闲」，没交上的记原因。
     ``again``：用户说了「再录一次」的单（同一张票已写进 Express 的产品默认跳过，按 ``batch["again"]`` 放行，同 `api.start`）。
     ``by``：人点的是哪个按钮交回的（:data:`WRITE` = 引导卡 / 写入计划的「写入」；空 = 上一张卡自己的「继续」「重试」），上一张卡收成一行时照它写；
@@ -658,13 +687,16 @@ def _resubmit(doc, rows, answers=None, again=(), by="", split=True) -> None:
     for row in rows if by is not None else ():
         row.handed_by = by  # 留给后台接着交的那几张也记：是同一次点的
     later = []
-    if split and len(rows) > HAND_MAX:
-        rows, later = first_batch(rows, again, key=lambda row: row.doc_id)
-        hold_answers(doc.name, {row.doc_id: (answers or {}).get(row.doc_id) for row in later})
+    if len(rows) > HAND_MAX:
+        rows, later = first_batch(rows)
+        hold(doc.name, [row.doc_id for row in later], answers, again)
         for row in later:
             row.state, row.reason = "queued", HANDING_IN
-    batch = {"id": doc.name, "total": len(rows), "start_at": 0, "task": doc.name}
-    listed = [row.doc_id for row in rows if row.doc_id in set(again or ())]
+    held = _held(doc.name) if any(_waiting(row) for row in rows) else {}
+    again = {*map(str, again or ()), *(doc_id for doc_id, entry in held.items() if entry.get("again"))}
+    # 张数按整次算：桌面版录到「第几张 = 总张数」就收尾、退出 Express，后面还有的不能让它以为到头了
+    batch = {"id": doc.name, "total": len(rows) + len(later), "start_at": 0, "task": doc.name}
+    listed = [row.doc_id for row in rows if row.doc_id in again]
     if listed:
         batch["again"] = listed
     # 重交在页面（继续 / 中途作答）或后台（收尾）里发生，不在工具调用里：进任务的对话再交，与开始卡出题、写入计划判定同一口径
@@ -674,11 +706,16 @@ def _resubmit(doc, rows, answers=None, again=(), by="", split=True) -> None:
                                                                     doc.computer or "", answers or {})}
     doc.computer = computer_of(results.values()) or doc.computer  # 原来那台已够不到这本账时产品会改钉，跟着记
     _took(doc, rows, results)
+    _release(doc, rows, again)
     doc.stopping_at = None  # 又交出去了：先前那次停止到此为止（点停止时还排着的都已撤回，不会走到这里）
     if (later or any(row.state == "queued" for row in rows)) and doc.status in ("attention", "finished", "stopped"):
         doc.status, doc.finished_at = "queued", None
     if later:
         hand_on(doc.name, len(later))  # 放最后：交单途中会提交，早排的那趟会读到还没记下的样子
+
+
+def _release(doc, rows, again) -> None:
+    keep_waiting(doc.name, [row.doc_id for row in rows], [row.doc_id for row in rows if _waiting(row) and row.doc_id in again])
 
 
 def _took(doc, rows, results) -> None:
@@ -699,36 +736,46 @@ def _took(doc, rows, results) -> None:
     _refresh(doc, [row for row in rows if row.state == "not_done" and row.reason in ALREADY])
 
 
-def first_batch(items, again=(), key=str) -> tuple:
-    """这次先交的一批与留给后台接着交的。用户说了「再录一次」的都在这一批：放行只跟着当场这一次交单走，留到后面会被当成重复跳过。"""
-    marked = {str(doc_id) for doc_id in again or ()}
-    room = HAND_MAX - sum(1 for item in items if str(key(item)) in marked)
-    now, later = [], []
-    for item in items:
-        if str(key(item)) in marked:
-            now.append(item)
-        elif room > 0:
-            now.append(item)
-            room -= 1
-        else:
-            later.append(item)
-    return now, later
+def first_batch(items) -> tuple:
+    """这次当场交的一批与留给后台接着交的。"""
+    items = list(items)
+    return items[:HAND_MAX], items[HAND_MAX:]
 
 
 ANSWERS_KEEP = int(timedelta(days=7).total_seconds())  # 同任务失效（:data:`EXPIRE_AFTER`）
 
 
-def _answers_key(name) -> str:
+def _held_key(name) -> str:
     return f"pearnly_operator_answers:{name}"
 
 
-def hold_answers(name, answers) -> None:
-    """留给后台交的那些单，这次一起给的答案原样留着，轮到时随那一批交给产品（不能先照「记住」的记法记：用户同意的预选只用在这一次，
-    ``remember`` 为假的记不下，11-30 同一个坑）。缓存丢了，那几张照常停下问人。"""
-    given = {doc_id: list(rows) for doc_id, rows in (answers or {}).items() if rows}
-    if given:
-        held = frappe.cache.get_value(_answers_key(name)) or {}
-        frappe.cache.set_value(_answers_key(name), {**held, **given}, expires_in_sec=ANSWERS_KEEP)
+def _held(name) -> dict:
+    """``{单: {"answers": [...], "again": 真}}``：还没交成的那些单，轮到时要随它交的。"""
+    return frappe.cache.get_value(_held_key(name)) or {}
+
+
+def hold(name, doc_ids, answers=None, again=()) -> None:
+    """留给后台交的这些单，这次给的答案与「再写一次」的放行原样留着，轮到时随那一批交给产品（答案不能先照「记住」的记法记：用户同意的
+    预选只用在这一次，``remember`` 为假的记不下，11-30 同一个坑）。按这一次的换掉上一次留的：这次没给的就清掉，旧答案不盖住后来改的。
+    缓存丢了：缺答案的照常停下问人，「再写一次」的按已入账跳过，都不会写错、写重。"""
+    held, again = _held(name), {str(doc_id) for doc_id in again or ()}
+    for doc_id in map(str, doc_ids):
+        entry = {**({"answers": list(answers[doc_id])} if (answers or {}).get(doc_id) else {}), **({"again": True} if doc_id in again else {})}
+        held.pop(doc_id, None)
+        if entry:
+            held[doc_id] = entry
+    frappe.cache.set_value(_held_key(name), held, expires_in_sec=ANSWERS_KEEP)
+
+
+def keep_waiting(name, doc_ids, again) -> None:
+    """交了、电脑还没准备好的（:data:`WAITING_FOR_CC`）留着「再写一次」：之后每次再交都要带上，不然被当成同一张票跳过。答案产品已经
+    记下，不再留。其余交出去了的清掉。"""
+    held = _held(name)
+    again = {str(doc_id) for doc_id in again or ()}
+    kept = {doc_id: entry for doc_id, entry in held.items() if doc_id not in set(map(str, doc_ids))}
+    kept.update({str(doc_id): {"again": True} for doc_id in doc_ids if str(doc_id) in again})
+    if kept != held:
+        frappe.cache.set_value(_held_key(name), kept, expires_in_sec=ANSWERS_KEEP)
 
 
 def hand_on(name, left: int) -> None:
@@ -751,16 +798,17 @@ def hand_next(name) -> None:
     if not lock.acquire(blocking=False):
         return
     try:
-        held, left = frappe.cache.get_value(_answers_key(name)) or {}, 0
+        left = 0
         for _part in range(HAND_MAX // HAND_STEP):
             frappe.db.commit()  # 结束读快照：读到上一趟刚写的、用户刚点的停止
             doc = _own(name)  # loop-query: 每交一批重读一次，读到刚点的停止
-            batch = [row.doc_id for row in doc.get("documents") or [] if _handing(row)][:HAND_STEP]
+            queued = [row.doc_id for row in doc.get("documents") or [] if _handing(row)]
+            batch, held = queued[:HAND_STEP], _held(name)
             if not batch or doc.status not in ("queued", "running"):
                 return
             with guided.within(doc.session_id or ""):
-                results = _hand_part(doc, batch, held)  # loop-query: 每次几张，交一次记一次
-            left = _current(lambda: _handed_batch(name, set(batch), results))  # loop-query: 同上
+                results = _hand_part(doc, batch, held, len(doc.get("documents") or []) - len(queued))  # loop-query: 每次几张，交一次记一次
+            left = _current(lambda: _handed_batch(name, set(batch), results, held))  # loop-query: 同上
             frappe.db.commit()
         if left:
             hand_on(name, left)
@@ -772,15 +820,18 @@ def hand_next(name) -> None:
             pass
 
 
-def _hand_part(doc, batch, held) -> dict:
+def _hand_part(doc, batch, held, before) -> dict:
     """后台交这几张：``{单: 产品的结论}``。有一张交不了（排着时被删了、没权限看了）产品整批报错：改成逐张交，那张记「数据有误」，
-    别的照交——不然每分钟重来都停在同一张上，后面的一直是「排队」。撞上等锁 / 冲突的照旧往外抛，下一分钟再来。"""
+    别的照交——不然每分钟重来都停在同一张上，后面的一直是「排队」。撞上等锁 / 冲突的照旧往外抛，下一分钟再来。
+    ``before``：这个任务里排在这几张前面的有几张——第几张、共几张按整个任务数，桌面版录到最后一张才收尾、退出 Express。"""
     from pearnly_core.express_operator import isolate
 
     def submit(ids):
+        again = [doc_id for doc_id in ids if (held.get(doc_id) or {}).get("again")]
         found = products.submit(
-            doc.company, ids, {"id": doc.name, "total": len(ids), "start_at": 0, "task": doc.name}, doc.computer or "",
-            {doc_id: held[doc_id] for doc_id in ids if held.get(doc_id)})
+            doc.company, ids, {"id": doc.name, "total": len(doc.get("documents") or []), "offset": before + batch.index(ids[0]), "start_at": 0,
+                               "task": doc.name, **({"again": again} if again else {})}, doc.computer or "",
+            {doc_id: held[doc_id]["answers"] for doc_id in ids if (held.get(doc_id) or {}).get("answers")})
         return {str(r.get("doc_id")): r for r in found}
 
     try:
@@ -793,18 +844,22 @@ def _hand_part(doc, batch, held) -> dict:
         if len(batch) == 1:
             frappe.log_error(title=f"operator.hand_in: {batch[0]}"[:140])
             return {batch[0]: isolate.failed(batch[0])}
-    return {doc_id: result for item in batch for doc_id, result in _hand_part(doc, [item], held).items()}  # loop-query: 只在整批报错时
+    return {doc_id: result for at, item in enumerate(batch) for doc_id, result in _hand_part(doc, [item], held, before + at).items()}  # loop-query: 只在整批报错时
 
 
-def _handed_batch(name, batch, results) -> int:
+def _handed_batch(name, batch, results, held) -> int:
     """这一批的结论写回任务；回还排着几张。交到一半点了停止的：那时这几张还没交成、停止没撤到它们，这里照停止再撤一次；
-    电脑已经在录的那张，把停止交给那台电脑。"""
+    电脑已经在录的那张，把停止交给那台电脑。只说跳过其中几张的（:func:`push_control`）：只撤那几张。"""
     doc = _own(name, for_update=True)
     doc.computer = computer_of(results.values()) or doc.computer  # 同 :func:`_resubmit`：产品钉的那台跟着记
-    rows = [row for row in doc.get("documents") or [] if row.doc_id in batch and (_handing(row) or row.reason == STOPPED_REASON)]
-    halted = [row for row in rows if row.reason == STOPPED_REASON]
+    rows = [row for row in doc.get("documents") or [] if row.doc_id in batch and
+            (_handing(row) or row.reason == STOPPED_REASON or row.state == "cancelled")]
+    halted = [row for row in rows if not _handing(row)]
     _took(doc, rows, results)
-    if any(row.state in OPEN_STATES for row in halted) and _withdraw(doc):
+    _release(doc, rows, {doc_id for doc_id, entry in held.items() if entry.get("again")})
+    if not (doc.stopping_at or doc.status in FINAL + ("attention",)):
+        _take_back(doc, [row for row in halted if row.state in OPEN_STATES])
+    elif any(row.state in OPEN_STATES for row in halted) and _withdraw(doc):
         if doc.status in FINAL + ("attention",):
             doc.status, doc.finished_at = "running", None
         doc.stopping_at = doc.stopping_at or now_datetime()  # 同 :func:`push_control`：手上这张录完才停，对话显示正在停止
@@ -972,16 +1027,19 @@ def waiting_documents() -> list:
     return [{"task": r.parent, "doc_id": r.doc_id, "reason": r.reason} for r in rows]
 
 
+def sweep() -> None:
+    """每分钟（两个产品都跑）：还有排着没交的（:data:`HANDING_IN`）、后台那一趟却中断了的（撞冲突、超时、部署重启），接着交。"""
+    for name, left in Counter(item["task"] for item in waiting_documents() if item["reason"] == HANDING_IN).items():
+        hand_on(name, left)
+
+
 def wake_waiting(*_args, **_kwargs) -> None:
     """电脑读到账套资料了（Cowork 主档写进来、ERP 每分钟那一轮）：有等电脑的单的任务各排一次提交后的刷新（``feed.refresh`` →
     :func:`settle` 先把等电脑的单再交一次）。出错只记日志，不影响调用方。"""
     from pearnly_core.transaction.queue import enqueue_latest
 
     try:
-        waiting = waiting_documents()
-        for name, left in Counter(item["task"] for item in waiting if item["reason"] == HANDING_IN).items():
-            hand_on(name, left)  # 后台那一趟中断了的接着交
-        for name in dict.fromkeys(item["task"] for item in waiting if item["reason"] == WAITING_FOR_CC):
+        for name in dict.fromkeys(item["task"] for item in waiting_documents() if item["reason"] == WAITING_FOR_CC):
             enqueue_latest(REFRESH_JOB, queue="short", enqueue_after_commit=True, job_id=f"pearnly-operator-feed:{name}", task=name)
     except Exception:
         frappe.log_error(title="Operator waiting wake failed")
@@ -1008,5 +1066,5 @@ def resume(name) -> dict:
 
 
 __all__ = ["CONTROL_ACTIONS", "DOCTYPE", "EXPIRED", "NOT_IN_TASK", "REHAND_SKIP", "STOP", "EVENT", "RESUMABLE", "STATUSES", "WAITING_FOR_CC", "answer", "answer_many", "rehand", "attach", "attention", "wake_waiting", "waiting_documents", "create", "delete", "expired", "expired_sessions", "listing",
-           "mark_running", "message_sent", "push_control", "read", "resume", "settle", "site_product", "take_controls", "thread", "thread_note",
+           "mark_running", "message_sent", "push_control", "read", "resume", "settle", "site_product", "sweep", "take_controls", "thread", "thread_note",
            "update", "view"]

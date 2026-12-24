@@ -159,7 +159,7 @@ def elsewhere(company, period) -> list:
     return [{"month": month, "count": counts[month]} for month in sorted(counts, reverse=True)]
 
 
-OTHER_TASKS_MAX, OTHER_BATCHES_MAX = 200, 500
+OTHER_TASKS_MAX, OTHER_BATCHES_MAX = 200, 1000  # 一个任务最多记 1000 份上传（`shapes.UPLOADS_MAX`），先看最近的
 
 
 def _other_month(company, first, last, seen) -> list:
@@ -173,7 +173,7 @@ def _other_month(company, first, last, seen) -> list:
     owned = frappe.get_all(operator_tasks.DOCTYPE, filters={"company": company, "owner": frappe.session.user},
                            pluck="name", limit_page_length=OTHER_TASKS_MAX)
     batches = frappe.get_all(operator_uploads.UPLOAD, filters={"parent": ["in", owned], "batch": ["is", "set"]},
-                             pluck="batch", limit_page_length=OTHER_BATCHES_MAX) if owned else []
+                             pluck="batch", order_by="creation desc", limit_page_length=OTHER_BATCHES_MAX) if owned else []
     names = []
     for batch in dict.fromkeys(batches):
         try:
@@ -595,7 +595,7 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
         return {"doc_id": name, "status": result.get("status") or "", "reason": str(result.get("reason") or ""),
                 **({"computer": result["computer"]} if result.get("computer") else {})}
 
-    for index, name in enumerate(doc_ids, start=1):
+    for index, name in enumerate(doc_ids, start=1 + int((batch or {}).get("offset") or 0)):  # 分批交的接着前面的数
         # 一张单数据读坏只坏它自己（`express_operator.isolate`，12-04 真机：一张旧坏单让整次开始失败）：回滚这一张、原因
         # read_failed，后面几张照交
         results.append(isolate.one(name, lambda: one(index, name), "cowork.operator.submit") or isolate.failed(name))

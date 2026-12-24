@@ -40,12 +40,13 @@ def hand(guide_decl: Mapping[str, Any], ctx: Dict[str, Any], files: List[str]) -
         # 交到一半满了 / 识别服务一时连不上：全部留着再交，已经交进去的按文件编号认回原来那件
         frappe.db.rollback()
         if not work.limited():
-            _record(ctx, files)
+            _refuse(ctx, files)
             return {"batches": [], "refused": {item: READ_FAILED for item in files}, "todo": []}
         return {"batches": [], "refused": {}, "todo": list(files)}
     refused = {str(item): str(reason) for item, reason in (made.get("refused") or {}).items()}
     busy = [item for item in now if refused.get(item) in BUSY] if work.limited() else []   # 没配名额库的站点等不来：照没收下说原因
-    _record(ctx, [item for item in now if item not in busy])   # 没收下的也走一遍：由它把原因记在任务那一行上（没识别、不扣费）
+    _record(ctx, [item for item in now if item not in refused])
+    _refuse(ctx, [item for item in now if item in refused and item not in busy])
     return {"batches": [str(batch) for batch in made.get("batches") or ()],
             "refused": {item: reason for item, reason in refused.items() if item not in busy}, "todo": [*busy, *todo]}
 
@@ -56,6 +57,28 @@ def _record(ctx: Mapping[str, Any], files: List[str]) -> None:
 
     if files:
         chat_files.start_handed(sessions.owned(ctx["session"]), files)
+
+
+def _refuse(ctx: Mapping[str, Any], files: List[str]) -> None:
+    """没收下的：在代录任务那几行上记成没成。只记，不再交——卡上已经说这一份没成，后台又交成了就是没人看得到的一次扣费。"""
+    if not files:
+        return
+    from pearnly_core.assistant import sessions
+
+    row = sessions.owned(ctx["session"])
+    if row.get("operator_task"):
+        from pearnly_core.express_operator import uploads
+
+        uploads.refuse(row["operator_task"], files)
+
+
+def close(doc, user: str) -> None:
+    """这次引导结束了（拒绝、换掉、停止）、还有没交进识别的：排一趟，由 :func:`feed` 在锁里收掉（正交着的那一份交完再收）。"""
+    from pearnly_core.assistant.guide import documents
+    from pearnly_core.transaction.queue import enqueue_latest
+
+    if documents.state(doc).get("todo"):
+        enqueue_latest(JOB, job_id=f"pearnly-guide-feed:{doc.name}", queue="default", enqueue_after_commit=True, run_name=doc.name, user=user)
 
 
 def queue(run_name: str, user: str) -> None:
@@ -80,6 +103,9 @@ def feed(run_name: str, user: str) -> None:
             doc = frappe.get_doc(run.DOCTYPE, run_name) if frappe.db.exists(run.DOCTYPE, run_name) else None  # loop-query: 每交一份重读一次，读到刚点的取消
             st = documents.state(doc) if doc else {}
             guide_decl = registry.find(doc.business) if doc else None
+            if doc and doc.user == user and doc.status not in run.OPEN and st.get("todo"):
+                _forget(doc, st["todo"])
+                return
             if not guide_decl or doc.user != user or doc.status not in run.OPEN or not st.get("todo"):
                 return
             if st.get("lang"):
@@ -104,6 +130,18 @@ def feed(run_name: str, user: str) -> None:
             pass
 
 
+def _forget(doc, files) -> None:
+    """引导已结束，没交进识别的几份不再交：代录任务上的那几行拿掉，不然一直显示「排队中」、写入计划一直当还在识别。没识别、没扣费。"""
+    from pearnly_core.assistant import sessions
+
+    row = sessions.owned(doc.session_id)
+    if row.get("operator_task"):
+        from pearnly_core.express_operator import uploads
+
+        uploads.forget(row["operator_task"], files)
+        frappe.db.commit()
+
+
 def _one(guide_decl, ctx, item) -> Dict[str, Any]:
     from pearnly_core.assistant import guided
 
@@ -114,7 +152,7 @@ def _one(guide_decl, ctx, item) -> Dict[str, Any]:
         frappe.db.rollback()
         frappe.clear_messages()
         frappe.log_error(title="Assistant guide file hand-in failed")
-        _record(ctx, [item])
+        _refuse(ctx, [item])
         return {"batches": [], "refused": {item: READ_FAILED}, "todo": []}
 
 
@@ -128,4 +166,4 @@ def sweep() -> None:
         queue(row.name, row.user)
 
 
-__all__ = ["BUSY", "JOB", "NOW", "feed", "hand", "queue", "sweep"]
+__all__ = ["BUSY", "JOB", "NOW", "close", "feed", "hand", "queue", "sweep"]

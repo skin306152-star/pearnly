@@ -152,6 +152,28 @@ def batch_of(name, request_key) -> str:
     return next((str(row.batch) for row in doc.get("uploads") or [] if key and row.request_key == key and row.batch), "")
 
 
+def refuse(name, request_keys) -> None:
+    """引导卡交识别时没收下的那几份：记成没成（上传卡片显示失败），不再交。已有识别任务号的不动。"""
+    keys = {str(key) for key in request_keys or () if key}
+    doc = tasks._own(name, for_update=True)
+    rows = [row for row in doc.get("uploads") or [] if row.request_key in keys and not row.batch and not row.start_code]
+    for row in rows:
+        row.start_code = "start_failed"
+    if rows:
+        tasks._save(doc)
+
+
+def forget(name, request_keys) -> None:
+    """引导结束时还没交进识别的那几份：拿掉那几行。已有识别任务号的不动。"""
+    keys = {str(key) for key in request_keys or () if key}
+    doc = tasks._own(name, for_update=True)
+    rows = [row for row in doc.get("uploads") or [] if row.request_key in keys and not row.batch]
+    for row in rows:
+        doc.remove(row)
+    if rows:
+        tasks._save(doc)
+
+
 def commit(name, request_keys) -> list[str]:
     """用户交出了这几份（唯一入口 ``assistant.files.commit`` 调；输入框点发送、引导卡上提交都走它）：还没进对话的记上此刻（上传
     卡片排在这一刻后面），回其中已交出、还没交成识别的请求键（调用方提交后交识别）。幂等：同几份再来不重记时刻，还没交上的照样回。"""
@@ -184,4 +206,4 @@ def read(name, batches=None) -> dict:
     return {"task": doc.name, "period": doc.period or "", "uploads": out}
 
 
-__all__ = ["UPLOAD", "check", "commit", "drop", "hold", "read", "record", "start", "waiting"]
+__all__ = ["UPLOAD", "check", "commit", "drop", "forget", "hold", "read", "record", "refuse", "start", "waiting"]

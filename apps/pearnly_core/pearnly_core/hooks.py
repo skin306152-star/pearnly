@@ -407,7 +407,9 @@ persistent_cache_keys = ["pearnly_oidc_session:*", "pearnly_oidc_state:*"]
 scheduler_events = {"cron": {"* * * * *": ["pearnly_core.execution.work.sweep", "pearnly_core.assistant.waits.sweep",
                                            "pearnly_core.line_lane.lane.sweep",
                                            # 引导卡一次交很多份：识别队列腾出名额后接着交（assistant/guide/feeding.py）
-                                           "pearnly_core.assistant.guide.feeding.sweep"],
+                                           "pearnly_core.assistant.guide.feeding.sweep",
+                                           # 代录一次几百张：后台接着交的那一趟中断了就接上（express_operator/tasks.py）
+                                           "pearnly_core.express_operator.tasks.sweep"],
                              # 导出文件 1 小时过期：每 10 分钟删一次过期的。
                              "*/10 * * * *": ["pearnly_core.exports.service.sweep", "pearnly_core.exports.stepped.revive_silent"]},
                     "hourly": ["pearnly_core.account.line_login.reconcile"],

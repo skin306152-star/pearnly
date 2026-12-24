@@ -51,6 +51,8 @@ def _fake_frappe(state):
     frappe.QueryDeadlockError, frappe.TimestampMismatchError = QueryDeadlockError_, TimestampMismatchError_
     frappe.clear_messages = lambda: None
     frappe.session = types.SimpleNamespace(user="a@example.com")
+    held = {}
+    frappe.cache = types.SimpleNamespace(get_value=held.get, set_value=lambda key, value, expires_in_sec=None: held.__setitem__(key, value))
     frappe.conf = {"pearnly_product": "cowork"}
 
     def throw(message, exc=None):
