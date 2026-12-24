@@ -346,13 +346,12 @@ class GuideCardTests(unittest.TestCase):
     def test_a_call_with_files_draws_no_card(self):
         """带 files 的调用回 opened / refused、没有卡：组件在拿到结果前后都不画（不出骨架、不写「已答 0 项」）。"""
         source = read("components/tool-uis/guide-card.tsx")
-        self.assertIn("if (filesHanded(props.args)) return null;", source)
+        self.assertIn('if (filesHanded(props.args) || askedTooMany(props.result)) return null;', source)
 
     def test_typed_cards_carry_the_connect_entry_like_the_guide_run_card(self):
         """12-05：打字开的卡（pearnly_guide）遇到「没有账套」带「连接」，同引导运行的卡（服务端 documents.card_for 同一处定 act /
         act_reasons）：要问的卡在已定项下面一行行画；不用问（nothing_to_ask）只在有要连接的组时画一张「账套」小卡，其余照旧不画。"""
         source = read("components/tool-uis/guide-card.tsx")
-        self.assertIn('if (filesHanded(props.args) || askedTooMany(props.result)) return null;', source)
         self.assertIn('if (result?.status === "nothing_to_ask") return result.act_reasons?.length ? <GuideConnectCard reasons={result.act_reasons} /> : null;', source)
         self.assertIn("<ConnectReasons reasons={live.act_reasons} busy={!!busy} />", source)   # 卡上此刻的题（点源题重判后换上的整张）
         self.assertIn('<CardFrame title={co.accountSets} slot="cc-guide-card" attrs={{ "data-phase": "connect" }}>', source)   # 沿用已有词条
