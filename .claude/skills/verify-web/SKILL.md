@@ -80,7 +80,7 @@ python3 scripts/flows/run.py --changed --base origin/main          # 只跑受�
 python3 scripts/flows/run.py --flow <id> --dataset new --viewport desktop   # 调试某一条
 ```
 
-- 推分支后 GitHub 会自动跑受影响的并回写结果；本机用于调试和 GitHub 出问题时的后备。
+- 分支推上去后 GitHub 会自动跑受影响的并回写结果。走攒批的小改动分支自己不推，由集成分支推上去时一起跑；分支窗口在本机跑自己受影响的那几条。
 - 每格要过四样：页面上看到的、库里落的、页面没报错、站点 Error Log 没新增。
 - 重跑才过不算通过。断言失败就是失败；只有环境类错误才重跑一次。
 - 判红之前先排除环境：容器是否被内存上限杀掉（`docker inspect` 看 `OOMKilled`）、栈里是不是旧代码、是否在泰国时间 00:00–07:00 跨月。
