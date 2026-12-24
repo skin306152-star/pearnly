@@ -553,6 +553,18 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(self.tasks.rehand(doc, ["h1"]), ([], [{"doc_id": "h1", "reason": "already_queued"}]))
         self.assertEqual((doc["status"], self.submitted), ("queued", []))
 
+    def test_a_document_handed_back_remembers_which_button_was_pressed(self):
+        name = self._lost_task()
+        doc = next(row for row in self.state["rows"] if row["name"] == name)
+        doc["documents"][0]["reason"] = "[OPERATOR_STOPPED] stopped"
+        self.tasks.rehand(doc, ["h1"])                             # 新卡 / 写入计划上的「写入」
+        self.assertEqual(doc["documents"][0]["handed_by"], "write")
+        doc["documents"][0].update(state="not_done", reason="[OPERATOR_STOPPED] stopped")
+        self.tasks._resubmit(doc, doc["documents"][:1], by=None)   # 后台再交：不是人点的，不改
+        self.assertEqual(doc["documents"][0]["handed_by"], "write")
+        self.tasks._resubmit(doc, doc["documents"][:1])            # 卡上自己的「继续」/「重试」
+        self.assertEqual(doc["documents"][0]["handed_by"], "")
+
     def test_a_document_asked_for_again_that_was_not_handed_in_is_not_taken_for_entered(self):
         # 用户说了「再录一次」、这次停下要人选：产品那边还是上一次的已入账，不能当成录好了
         name = self.tasks.create("CO-1", "2026-10")["name"]

@@ -751,6 +751,17 @@ class ProjectionTests(unittest.TestCase):
         moved = [dict(d, state="queued", reason="", queued_at=d["done_at"] + datetime.timedelta(minutes=9)) for d in stuck]
         after = {e["id"]: e for e in self.project(_task("queued", moved))}
         self.assertEqual(after[card["id"] + "_r"]["type"], "user.custom_tool_result")
+        # 收成一行写人点的是哪个按钮（用户 12-24）：这张卡自己的「继续」不带，新卡上的「写入」带 ``by``
+        said = lambda events: json.loads(events[card["id"] + "_r"]["content"][0]["text"])  # noqa: E731
+        self.assertEqual(said(after), {"resumed": True})
+        written = {e["id"]: e for e in self.project(_task("queued", [dict(d, handed_by="write") for d in moved]))}
+        self.assertEqual(said(written), {"resumed": True, "by": "write"})
+
+    def test_a_document_left_out_by_stop_says_stopped_like_the_card_above(self):
+        """用户 12-24：点了停止没录的那张，收尾句、报告与上方的卡同一个词；原来落到「需要处理」。"""
+        docs = self.feed._docs(_task("attention", [_doc(1, "not_done", REASONS["stopped"])]))
+        self.assertIn("operator.end.stopped", self.feed.end_text(docs, "attention", lambda text: "{0}|{1}" if text == "operator.end.not_done" else text))
+        self.assertEqual(self.feed._reason_text("stopped", str), "operator.end.stopped")
 
     def waiting(self, page, task):
         """一直开着的页面（事件按编号去重、先到的为准）上此刻等人的卡：``[(工具名, input)]``。哪几张还开着以状态事件的名单为准（页面

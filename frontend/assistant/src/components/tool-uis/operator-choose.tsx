@@ -20,7 +20,7 @@ import { type AskItem, type AskQuestion, type AskResult, answeredLine, docAnswer
 import { CardLine } from "./card-frame";
 import { type CardButton, OperatorCard, useCardAction } from "./operator-card";
 import { resumeButtons, resumeQuestion, useCanAuthorize } from "./operator-resume";
-import { cardPhase, type ChooseInput, docTitle, laterRound, operatorActions, reasonLine, reasonText, resultOf, RESULT_UNKNOWN, type RoundDoc, roundDocs, roundKey } from "./operator-shared";
+import { cardPhase, type ChooseInput, docTitle, handedLabel, laterRound, operatorActions, reasonLine, reasonText, resultOf, RESULT_UNKNOWN, type RoundDoc, roundDocs, roundKey } from "./operator-shared";
 
 const isUnknown = (doc: RoundDoc) => !!doc.result_unknown || doc.reason === RESULT_UNKNOWN;
 
@@ -115,8 +115,8 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
 
   if (resultOf<{ merged: boolean }>(props.result)?.merged || superseded || !docs.length) return null;  // 同一轮后到的单并进了新卡 / 重交后又停下出了新一轮：这张不画
   if (!asking) {
-    // 答过 / 失效 / 已取消：一行（答过写所选，刷新后没有本页的所选时写「继续」= 已交回接着录），展开看这几张单
-    const answer = phase === "answered" ? (sent ? answeredLine(sent) : "") || op.resume
+    // 答过 / 失效 / 已取消：一行（答过写所选，没有本页的所选时写点的那个按钮：这张卡的「继续」，或新卡上的「写入」），展开看这几张单
+    const answer = phase === "answered" ? (sent ? answeredLine(sent) : "") || handedLabel(props.result)
       : phase === "expired" ? guide.expired : phase === "cancelled" ? steps.cancelled : "";
     return (
       <CardLine slot="cc-op-choose" phase={phase === "answered" ? "answered" : "cancelled"} title={title} answer={answer}

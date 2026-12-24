@@ -9,7 +9,7 @@ import { op } from "@/i18n";
 import type { CardPart } from "@/lib/approval-card";
 import { desktop, OPERATOR } from "@/lib/desktop";
 import { type CardButton, OperatorCard, useCardAction } from "./operator-card";
-import { authorizeHere, cardPhase, docTitle, laterRound, LOGIN_REASONS, operatorActions, reasonText, resultOf, type ResumeInput } from "./operator-shared";
+import { authorizeHere, cardPhase, docTitle, handedLabel, laterRound, LOGIN_REASONS, operatorActions, reasonText, resultOf, type ResumeInput } from "./operator-shared";
 
 /** 本页在支持实操的 CC 桌面版窗口里（能就地设置 Express 登录）。 */
 export function useCanAuthorize(): boolean {
@@ -57,7 +57,7 @@ export const OperatorResumeCard: ToolCallMessagePartComponent = (props) => {
       part={part}
       slot="cc-op-resume"
       question={resumeQuestion(input)}
-      answer={op.resume}
+      answer={handedLabel(props.result)}
       body={
         input.detail ? (
           <div className="cc-op-before-body">

@@ -371,7 +371,7 @@ def _conclude(doc) -> None:
     """没定下来的单问产品，写回子表；都有结论了推出任务状态。等电脑的单（还没推出去，产品会说「已取消」）不问，先再交一次。"""
     waiting = [row for row in doc.get("documents") or [] if _waiting(row)]
     if waiting:
-        _resubmit(doc, waiting)
+        _resubmit(doc, waiting, by=None)
     _refresh(doc, [row for row in doc.get("documents") or [] if row not in waiting and
                    (row.state in OPEN_STATES or _may_land(row))])
     _finish(doc)
@@ -620,9 +620,11 @@ def computer_of(results) -> str:
     return next((str(item["computer"]) for item in results or [] if item.get("computer")), "")
 
 
-def _resubmit(doc, rows, answers=None, again=()) -> None:
+def _resubmit(doc, rows, answers=None, again=(), by="") -> None:
     """把这几张按原批次号（任务号）交回产品、派给原来那台电脑；交上的转「排队」、任务回「等电脑空闲」，没交上的记原因。
-    ``again``：用户说了「再录一次」的单（同一张票已写进 Express 的产品默认跳过，按 ``batch["again"]`` 放行，同 `api.start`）。"""
+    ``again``：用户说了「再录一次」的单（同一张票已写进 Express 的产品默认跳过，按 ``batch["again"]`` 放行，同 `api.start`）。
+    ``by``：人点的是哪个按钮交回的（:data:`WRITE` = 引导卡 / 写入计划的「写入」；空 = 上一张卡自己的「继续」「重试」），上一张卡收成一行时照它写；
+    ``None`` = 不是人点的（等电脑的后台再交），不改。"""
     from pearnly_core.assistant import guided
 
     batch = {"id": doc.name, "total": len(rows), "start_at": 0, "task": doc.name}
@@ -637,6 +639,8 @@ def _resubmit(doc, rows, answers=None, again=()) -> None:
     doc.computer = computer_of(results.values()) or doc.computer  # 原来那台已够不到这本账时产品会改钉，跟着记
     for row in rows:
         result = results.get(row.doc_id) or {}
+        if by is not None:
+            row.handed_by = by
         row.docnum = ""  # 上一次留下的未存完单号不跟着这次的结果说，这次的由回执给
         if str(result.get("status") or "") in ("sent", "queued"):
             row.state, row.reason = "queued", ""
@@ -658,6 +662,7 @@ def _resubmit(doc, rows, answers=None, again=()) -> None:
 REHAND_SKIP = {"queued": ALREADY_QUEUED, "pending": ALREADY_QUEUED, "saved": "already_entered",
                "skipped": "skipped", "cancelled": "cancelled"}
 NOT_IN_TASK = "not_in_task"
+WRITE = "write"  # :func:`_resubmit` 的 ``by``
 RESULT_UNKNOWN_SKIP = "last_write_result_unknown"  # 同 `api.waiting` 的跳过原因
 
 
@@ -698,7 +703,7 @@ def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None) -> tuple
         else:
             skipped.append(_rehand_skip(row))
     if handed:
-        _resubmit(doc, handed, {row.doc_id: list(answers.get(row.doc_id) or []) for row in handed}, again)
+        _resubmit(doc, handed, {row.doc_id: list(answers.get(row.doc_id) or []) for row in handed}, again, by=WRITE)
         _name_rows(doc, [row for row in handed if row.doc_id in fresh])  # 新交进来的行：单号与对方（同首次交单）
         # 交的时候才知道已写成的：同上面的「已入账」一样转述，不说成没录成
         # 同一张票已写进账本、产品跳过的（回执 written）也是

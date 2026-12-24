@@ -5,7 +5,7 @@
 //     task_settle / regroup / intake，行动接口不改；不走对话的 confirm / run_tool），点完先在本页定下卡片（结果到了以它为准）。
 // 不碰 React 组件；字走 i18n（原码不外露，认不出的写「需要处理」）。
 
-import { op } from "@/i18n";
+import { op, t } from "@/i18n";
 import { desktop, OPERATOR } from "@/lib/desktop";
 import { getMethod, postMethod, uploadMethod } from "@/lib/frappe";
 import type { ToolResultPayload } from "@/lib/managed-agents/reducer";
@@ -278,6 +278,11 @@ export function resultOf<T extends object>(result: unknown): (Partial<T> & { cod
 
 // ── 行动（行动接口不改，卡片照旧调它们；不调对话的 confirm / run_tool）──────────────────
 type Get = <T>(method: string, args?: Record<string, string | number | undefined>) => Promise<T>;
+/** 收成一行的卡写人点的是哪个按钮：在新卡上点「写入」交回的（服务端 `feed._pressed` 带 by），其余是这张卡自己的「继续」（用户 12-24）。 */
+export function handedLabel(result: unknown): string {
+  return resultOf<{ by: string }>(result)?.by === "write" ? t("recordNow") : op.resume;
+}
+
 type Post = <T>(method: string, args?: Record<string, unknown>) => Promise<T>;
 type Upload = <T>(method: string, args: Record<string, string>, file: File) => Promise<T>;
 let site: { get: Get; post: Post; upload: Upload } = { get: getMethod, post: postMethod, upload: uploadMethod };

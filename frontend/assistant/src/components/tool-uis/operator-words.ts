@@ -23,7 +23,7 @@ export function isRawCode(text: string): boolean {
 export function reasonText(code: string | undefined, message?: string): string {
   const key = String(code ?? "").trim();
   const known = key === RESULT_UNKNOWN || key === RESULT_LOST ? co.ledger.code.result_unknown
-    : op.reason[key] ?? op.refused[key] ?? (key.startsWith("already_") ? op.refused.already : undefined);
+    : key === "stopped" ? op.stopped : op.reason[key] ?? op.refused[key] ?? (key.startsWith("already_") ? op.refused.already : undefined);
   if (known) return known;
   if (message && !isRawCode(message)) return message.trim();
   return op.unknownReason;

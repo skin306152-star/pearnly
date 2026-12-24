@@ -269,6 +269,12 @@ def _round(out, p: str, base: dict, asked: list, anchor, handed_back=(), stopped
     return ids
 
 
+def _pressed(items) -> dict:
+    """上一张卡收成一行时写人点的是哪个按钮：在新卡上点「写入」交回的带 ``by``（`tasks.WRITE`），页面写「写入」；不带的写这张卡自己的「继续」
+    （用户 12-24）。"""
+    return {"by": tasks.WRITE} if any(str(_get(item["row"], "handed_by") or "") == tasks.WRITE for item in items) else {}
+
+
 def _ask_reason(raw) -> str:
     """待答卡上这张的原因。结果不明而原来那台电脑能核的（给【重试】）只写「结果不明」：不叫人先去 Express 核对，电脑自己会核（用户 12-24）。"""
     if not raw:
@@ -440,13 +446,13 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
     for closing in sorted({_both_id(_round_id(p, done) + tail, halt) for done in rounds for tail in late for halt in halts}
                           if handed else ()):
         if closing not in live:
-            out.answer(closing, {"answered": True}, max(handed), bump=2)
+            out.answer(closing, {"answered": True, **_pressed(requeued)}, max(handed), bump=2)
     for item in [*requeued, *left]:
         for tail in tails:
             closing = _round_id(p, item["done"]) + tail
             if closing not in live and closing not in closed:
                 closed.add(closing)
-                out.answer(closing, {"answered": True}, item["queued"] if item in requeued else item["done"], bump=2)
+                out.answer(closing, {"answered": True, **_pressed([item])}, item["queued"] if item in requeued else item["done"], bump=2)
 
     # E12 整批停 → 继续（同时还有等人处理的单时在上面那张里）
     if requeued:
@@ -454,7 +460,7 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
         key = max(item["done"] for item in requeued)
         for closing in dict.fromkeys(f"{p}resume_{_ms(done)}{tail}" for done in [*sorted(handed.values()), key] for tail in late):
             if closing not in (*live, resume):
-                out.answer(closing, {"resumed": True}, max(handed), bump=3)
+                out.answer(closing, {"resumed": True, **_pressed(requeued)}, max(handed), bump=3)
     if resume and not asked:
         shown = max(halted, moved or halted)
         out.tool(resume, RESUME, _stopped(base, stopped), shown, custom=True, bump=2)
@@ -788,6 +794,8 @@ def _reason_text(code, translate) -> str:
         return ""
     if code in tasks.UNKNOWN_REASONS:
         return translate("operator.report.reason.result_unknown")
+    if code == "stopped":
+        return translate("operator.end.stopped")  # 点了停止没录的：同上方那张卡的「已停止」（用户 12-24；原来落到「需要处理」）
     if code in contracts.REASONS:
         return translate(f"operator.report.reason.{code}")
     return translate("operator.report.reason.unknown")
