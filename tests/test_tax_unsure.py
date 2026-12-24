@@ -31,6 +31,7 @@ sys.modules["pearnly_core"].site_time = _load("pearnly_core.site_time", CORE / "
 tax.amounts = _load("pearnly_core.tax_documents.amounts", CORE / "tax_documents/amounts.py")
 tax.codes = _load("pearnly_core.tax_documents.codes", CORE / "tax_documents/codes.py")
 tax.rules = _load("pearnly_core.tax_documents.rules", CORE / "tax_documents/rules.py")
+tax.ledger_guard = _load("pearnly_core.tax_documents.ledger_guard", CORE / "tax_documents/ledger_guard.py")
 unsure = tax.unsure = _load("pearnly_core.tax_documents.unsure", CORE / "tax_documents/unsure.py")
 checks = _load("pearnly_erp_portal.recognition.checks", ERP / "recognition/checks.py")
 
