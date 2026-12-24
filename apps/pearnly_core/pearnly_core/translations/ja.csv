@@ -936,6 +936,7 @@ The ID token has no sub,IDトークンに sub がありません
 The LINE channel is not configured for this account,このアカウントには LINE チャンネルが設定されていません
 The OCR service returned HTTP {0}: {1},OCRサービスが HTTP {0} を返しました: {1}
 The account is disabled,アカウントは無効化されています
+The account of payment method {0} has changed in Express. Submit again,Express の支払方法 {0} の勘定が変更されました。もう一度送信してください
 The account was created but no id came back,アカウントは作成されましたがIDが返りませんでした
 The balance could not be read,残高を読み取れません
 The balance grows once the platform confirms the transfer.,プラットフォームが着金を確認すると残高に反映されます。
@@ -1202,6 +1203,7 @@ assistant.messageTooLong,メッセージが長すぎます（{0} 文字まで）
 assistant.tool.declined,この変更は拒否されました
 assistant.tool.refused,リクエストが拒否されました
 assistant.tool.unavailable,このサイトではこの操作に対応していません
+cash,現金
 cc_desktop.busy,CC デスクトップのサービスは一時的に利用できません。しばらくしてからもう一度お試しください。
 cc_desktop.job_busy,この Express への書き込みは処理中です。
 cc_desktop.job_invalid,Express への書き込み内容が無効です。
@@ -1345,9 +1347,12 @@ connect.title,DMSに接続
 connect.yes,はい
 e.g. Ming (sales),例：ミン（営業）
 express.account.chosen,選んだ勘定 {0} は Express で記帳できません。別の勘定を選んでください
+express.account.pay_method_changed,Express の支払方法 {0} の勘定が変更されました。もう一度送信してください
 express.account.setting,{0}勘定 {1} は Express で記帳できません。Express で記帳できる勘定に変更してください
+express.account.use.cash,現金
 express.account.use.deferred_input_vat,期日未到来の仮払付加価値税
 express.account.use.deferred_output_vat,期日未到来の仮受付加価値税
+express.account.use.pay_method,支払方法
 express.account.use.receivable,売掛金
 express.item.negallow,マイナス在庫を許可
 express.item.negallow.no,いいえ
@@ -1803,6 +1808,7 @@ operator.report.state.saved,成功
 operator.report.state.skipped,スキップ
 operator.report.state.waiting,待機中
 operator.report.voided,取消済み {0}
+payment method,支払方法
 operator.sources_too_many,この月の未入力伝票は {0} 件を超えています。先に未処理一覧から一部を入力してください。
 operator.uploads_too_many,1つのタスクに登録できるファイルは {0} 件までです。残りは新しいタスクで登録してください。
 purchase.action.addLine,明細を追加

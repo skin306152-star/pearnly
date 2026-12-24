@@ -152,12 +152,16 @@
 	};
 	/** 科目不能记账：同服务端 `express_rules.push.account_refusal`（自己选的科目 / 账套设置的科目两句，契约测试比对）。 */
 	const ACCOUNT_SETTINGS = [["deferred_input_vat", /deferred input VAT account '(.*?)'/],
-		["deferred_output_vat", /deferred output VAT account '(.*?)'/], ["receivable", /has no receivable account()/]];
+		["deferred_output_vat", /deferred output VAT account '(.*?)'/], ["receivable", /has no receivable account()/],
+		["cash", /the cash account of this account set '(.*?)' is not postable/],
+		["pay_method", /payment method '.*?': account '(.*?)' is not postable/]];
 	const account_refusal = text => {
 		for (const [use, pattern] of ACCOUNT_SETTINGS) {
 			const found = text.match(pattern);
 			if (found) return __("express.account.setting", [__(`express.account.use.${use}`), found[1]]).replace(/\s+/g, " ").trim();
 		}
+		const changed = text.match(/payment method '(.*?)': (?!account '.*?' is not postable)/);
+		if (changed) return __("express.account.pay_method_changed", [changed[1]]);
 		const chosen = text.match(/\baccount '(.+?)' is not a postable account/);
 		return chosen ? __("express.account.chosen", [chosen[1]]) : "";
 	};

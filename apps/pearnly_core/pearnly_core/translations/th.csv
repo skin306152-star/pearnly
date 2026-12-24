@@ -936,6 +936,7 @@ The ID token has no sub,ID token ไม่มี sub
 The LINE channel is not configured for this account,บัญชีนี้ยังไม่ได้ตั้งค่าช่องทาง LINE
 The OCR service returned HTTP {0}: {1},บริการ OCR ตอบกลับ HTTP {0}: {1}
 The account is disabled,บัญชีถูกปิดใช้งาน
+The account of payment method {0} has changed in Express. Submit again,บัญชีของวิธีชำระเงิน {0} ใน Express มีการเปลี่ยนแปลง กรุณาส่งใหม่อีกครั้ง
 The account was created but no id came back,สร้างบัญชีแล้วแต่ไม่ได้ id กลับมา
 The balance could not be read,ไม่สามารถตรวจสอบยอดคงเหลือได้
 The balance grows once the platform confirms the transfer.,ยอดคงเหลือจะเพิ่มเมื่อแพลตฟอร์มยืนยันการโอน
@@ -1202,6 +1203,7 @@ assistant.messageTooLong,ข้อความยาวเกินไป สู
 assistant.tool.declined,ปฏิเสธการเปลี่ยนแปลงนี้แล้ว
 assistant.tool.refused,คำขอถูกปฏิเสธ
 assistant.tool.unavailable,เว็บไซต์นี้ไม่รองรับการดำเนินการนี้
+cash,เงินสด
 cc_desktop.busy,บริการ CC เดสก์ท็อปไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่ภายหลัง
 cc_desktop.job_busy,กำลังบันทึกลง Express อยู่
 cc_desktop.job_invalid,ข้อมูลที่จะบันทึกลง Express ไม่ถูกต้อง
@@ -1345,9 +1347,12 @@ connect.title,เชื่อมต่อ DMS
 connect.yes,ใช่
 e.g. Ming (sales),เช่น สมชาย (ฝ่ายขาย)
 express.account.chosen,บัญชีที่เลือก {0} บันทึกใน Express ไม่ได้ กรุณาเลือกบัญชีอื่น
+express.account.pay_method_changed,บัญชีของวิธีชำระเงิน {0} ใน Express มีการเปลี่ยนแปลง กรุณาส่งใหม่อีกครั้ง
 express.account.setting,บัญชี{0} {1} บันทึกใน Express ไม่ได้ กรุณาเปลี่ยนเป็นบัญชีที่บันทึกได้ใน Express
+express.account.use.cash,เงินสด
 express.account.use.deferred_input_vat,ภาษีซื้อ-ยังไม่ถึงกำหนด
 express.account.use.deferred_output_vat,ภาษีขาย-รอเรียกเก็บ
+express.account.use.pay_method,วิธีชำระเงิน
 express.account.use.receivable,ลูกหนี้
 express.item.negallow,อนุญาตให้สินค้าติดลบ
 express.item.negallow.no,ไม่ใช่
@@ -1803,6 +1808,7 @@ operator.report.state.saved,สำเร็จ
 operator.report.state.skipped,ข้ามแล้ว
 operator.report.state.waiting,รอคิว
 operator.report.voided,ยกเลิก {0} แล้ว
+payment method,วิธีชำระเงิน
 operator.sources_too_many,เดือนนี้มีเอกสารรอบันทึกเกิน {0} ฉบับ กรุณาบันทึกบางส่วนจากรายการรอดำเนินการก่อน
 operator.uploads_too_many,หนึ่งงานรองรับได้สูงสุด {0} ไฟล์ กรุณาสร้างงานใหม่สำหรับไฟล์ที่เหลือ
 purchase.action.addLine,เพิ่มรายการ

@@ -936,6 +936,7 @@ The ID token has no sub,ID token 缺少 sub
 The LINE channel is not configured for this account,该账号未配置 LINE 通道
 The OCR service returned HTTP {0}: {1},OCR 服务返回 HTTP {0}：{1}
 The account is disabled,账号已停用
+The account of payment method {0} has changed in Express. Submit again,付款方式 {0} 在 Express 中的科目已变更，请重新提交
 The account was created but no id came back,账号已创建，但未返回 id
 The balance could not be read,无法查询余额
 The balance grows once the platform confirms the transfer.,平台确认到账后计入余额。
@@ -1202,6 +1203,7 @@ assistant.messageTooLong,消息过长，最多 {0} 字
 assistant.tool.declined,已拒绝此更改
 assistant.tool.refused,请求被拒绝
 assistant.tool.unavailable,本站不支持此操作
+cash,现金
 cc_desktop.busy,CC 桌面版服务暂时不可用，请稍后重试。
 cc_desktop.job_busy,此 Express 写入正在进行中。
 cc_desktop.job_invalid,Express 写入内容无效。
@@ -1345,9 +1347,12 @@ connect.title,连接 DMS
 connect.yes,是
 e.g. Ming (sales),如：阿明（销售）
 express.account.chosen,所选科目 {0} 在 Express 中不能记账，请另选科目
+express.account.pay_method_changed,付款方式 {0} 在 Express 中的科目已变更，请重新提交
 express.account.setting,{0}科目 {1} 在 Express 中不能记账，请在 Express 中改为可记账的科目
+express.account.use.cash,现金
 express.account.use.deferred_input_vat,未到期进项税
 express.account.use.deferred_output_vat,未到期销项税
+express.account.use.pay_method,付款方式
 express.account.use.receivable,应收
 express.item.negallow,允许负库存
 express.item.negallow.no,否
@@ -1803,6 +1808,7 @@ operator.report.state.saved,成功
 operator.report.state.skipped,已跳过
 operator.report.state.waiting,等待
 operator.report.voided,已作废 {0}
+payment method,付款方式
 operator.sources_too_many,该月待录单据超过 {0} 张，请先在待处理中录入一部分。
 operator.uploads_too_many,一个任务最多 {0} 份文件，其余请新建任务上传。
 purchase.action.addLine,添加明细

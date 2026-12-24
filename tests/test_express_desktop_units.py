@@ -43,6 +43,19 @@ class ForDesktop(unittest.TestCase):
             self.assertEqual(sent["payload_version"], 7)
         self.assertEqual(json.dumps(stored, ensure_ascii=False), before)
 
+    def test_the_price_of_the_pack_is_not_left_on_a_line_turned_into_pieces(self):
+        """CC 桌面版优先用 ``price_exact``（D-53）：它是票面单位的价，换成库存单位后还留着，单价就成了每箱的价。直写与代录、
+        对到物料的与随单新建的都核。"""
+        from pearnly_core.express_rules.push import pack_lines
+        printed = line(qty="2.00", amount="16.25", price_exact="8.125") | {"unit_price": "8.12"}
+        for more in ({}, {"entry_mode": "operator"}):
+            sent = desktop_units.for_desktop(sale(dict(printed), **more), 26)["items"][0]
+            self.assertEqual((sent["qty"], sent["unit_price"], "price_exact" in sent), ("24", "0.68", False), more)
+            kept = desktop_units.for_desktop(sale(dict(printed), **more), PACK_LINES_VERSION)["items"][0]
+            self.assertEqual(kept["price_exact"], "8.125")
+        fresh = pack_lines.in_base(printed, "ชิ้น", "12")
+        self.assertEqual((fresh["qty"], fresh["unit_price"], "price_exact" in fresh, fresh["amount"]), ("24", "0.6771", False, "16.25"))
+
     def test_the_same_document_goes_back_and_then_to_a_newer_desktop_as_printed(self):
         stored = sale(line())
         before = json.dumps(stored, ensure_ascii=False)
