@@ -588,7 +588,8 @@ def test_evidence_expires_by_the_batch_date_not_the_file_time(tmp_path):
 def test_evidence_only_removes_files_it_wrote(tmp_path):
     from companion.express_operator import evidence as E
 
-    ev = E.Evidence(tmp_path, "b1", batch_date="2026-09-01")
+    start = dt.datetime(2026, 9, 1, 9).timestamp()
+    ev = E.Evidence(tmp_path, "b1", batch_date="2026-09-01", now=lambda: start)
     ev.save("d1", tiny_png())
     foreign = ev.dir / "someone-else.txt"
     foreign.write_text("keep", encoding="utf-8")
@@ -611,7 +612,7 @@ def test_batch_tidies_screenshots_before_and_after_and_reports_expired(tmp_path)
     book = FakeBook(sim)
     calls = []
     state = BatchState.new("x", "TEST", str(tmp_path), samples()[:1])
-    ev = E.Evidence(tmp_path / "ev", state.id, batch_date="2026-09-01")
+    ev = E.Evidence(tmp_path / "ev", state.id, batch_date="2026-09-01", now=lambda: dt.datetime(2026, 9, 1, 9).timestamp())
 
     class Session:
         def ensure_open(self):
