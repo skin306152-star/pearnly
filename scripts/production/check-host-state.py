@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""部署前看一眼生产机（只读、只报告，不拦部署、不发告警）：redis-cache、交换区与缺内存、备份与改动记录外送、慢接口。
+"""部署前看一眼生产机（只读、只报告，不拦部署、不发告警）：redis-cache、交换区与缺内存、备份与改动记录外送、会越攒越多的几样、慢接口。
 
 为什么有它（2026-12-24 登录慢，docs/work/2026-12-24-login-speed.md）：缓存被没用的跟踪登记占满，各站点的缓存被挤掉，久没人登的站点
 登录要十几秒；几周里没有一处会显示出来。交换区同样：10-18 定过超 4 GB 就处理，11-04 起多数时候都超了，没人看见。
 
 两段用同一个文件：
 - 生产机段（``--collect``，或经标准输入 / ``python3 -c`` 执行）：在 redis-cache 容器里只跑 INFO、CONFIG GET、DBSIZE 三条读命令
-  （不列键、不读内容）；其余读 /proc、备份状态文件、nginx 耗时日志（只交回接口名与计数）。打一行 ``__HOST {…}``；
+  （不列键、不读内容）；其余读 /proc、备份状态文件、文件大小与个数、镜像与卷的个数、nginx 耗时日志（只交回接口名与计数）。打一行 ``__HOST {…}``；
 - 本机段（``--report <含 __HOST 行的文件> [--previous <上次的>] [--save <存到>]``）：排表、判「正常 / 注意 / 要处理」。
 
 退出码：0 报告出来了（不管正常不正常）；2 没有读数。
@@ -33,8 +33,13 @@ FULL = 0.95                # 贴着上限
 EVICTED_PER_DAY = 1000     # 贴着上限又一天挤掉这么多：站点缓存留不住（出事时约 1.3 万 / 天）
 SWAP_GIB = 4               # 用户 10-18 定：交换区超过 4 GB 就处理
 BACKUP_HOURS, BINLOG_MINUTES = 26, 20
+SHIP_SECONDS, BINLOG_DAYS = 120, 9    # 外送每 5 分钟一次，一次超过 2 分钟就是又在变慢；改动记录留 7 天，超过 9 天就是没在清
+DISK, IMAGES, SPARE_VOLUMES, INSTALLERS = 0.7, 15, 50, 6   # 磁盘占比；镜像留最近 10 份加在用的，安装包留 5 版，匿名卷部署时不再留下
 SLOW_SECONDS, SLOW_DAYS, SLOW_BUDGET = 3, 7, 40   # 慢接口：超过 3 秒、近 7 天；读日志最多 40 秒，没读完照实说
 STATE = "/opt/pearnly/state"
+DATABASE = "/var/lib/docker/volumes/pearnly-production_database/_data"
+DOWNLOADS = "/var/www/pearnly-downloads/companion/releases"
+IMAGE_REPO = "ghcr.io/skin306152-star/pearnly/frappe"
 TIMING = "/var/log/nginx/pearnly-timing.log*"
 TIMING_LINE = re.compile(r'^(\S+) \S+ (\S+) "(\S+) (\S+)" (\d+) \d+ rt=([\d.]+)')
 
@@ -65,7 +70,28 @@ def last_run(name, state=STATE, now=None):
         row = json.load(handle)
     at = dt.datetime.fromisoformat(str(row["at"]).replace("Z", "+00:00"))
     return {"status": str(row.get("status")), "at": str(row["at"]),
-            "age_minutes": round(((now or time.time()) - at.timestamp()) / 60)}
+            "age_minutes": round(((now or time.time()) - at.timestamp()) / 60),
+            **({"seconds": row["seconds"]} if "seconds" in row else {})}
+
+
+def growth_facts(database=DATABASE, downloads=DOWNLOADS, now=None):
+    """只增不减的那几样（12-24 查出改动记录 83 天没清、镜像与匿名卷从没删）：只读文件大小与个数，不连数据库、不出站点名。"""
+    def count(*args):
+        return len(set(subprocess.run(["docker", *args], capture_output=True, text=True, timeout=30,
+                                      stdin=subprocess.DEVNULL, check=True).stdout.split()))
+
+    logs = [os.stat(path) for path in glob.glob(database + "/binlog.[0-9]*") if not path.endswith(".idx")]
+    tables = sorted(((os.path.getsize(path), os.path.basename(path)[:-4].replace("@0020", " "))
+                     for path in glob.glob(database + "/*/tab*.ibd")), reverse=True)[:5]
+    disk = os.statvfs("/")
+    return {"binlogs": len(logs), "binlog_bytes": sum(one.st_size for one in logs),
+            "binlog_days": round(((now or time.time()) - min(one.st_mtime for one in logs)) / 86400, 1) if logs else None,
+            "tables": [[name, size] for size, name in tables],
+            "disk_used": (disk.f_blocks - disk.f_bfree) * disk.f_frsize, "disk_total": disk.f_blocks * disk.f_frsize,
+            "images": count("image", "ls", "--no-trunc", "-q", IMAGE_REPO),
+            "volumes": count("volume", "ls", "-q"), "spare_volumes": count("volume", "ls", "-q", "-f", "dangling=true"),
+            "installers": len(glob.glob(downloads + "/*/")),
+            "installer_bytes": sum(os.path.getsize(path) for path in glob.glob(downloads + "/*/*/*"))}
 
 
 def endpoint(uri):
@@ -102,7 +128,7 @@ def collect(container=CONTAINER):
     facts = {}
     for name, read in (("redis", lambda: redis_facts(container)), ("memory", memory_facts),
                        ("backup", lambda: last_run("backup-last.json")), ("binlog", lambda: last_run("binlog-ship-last.json")),
-                       ("slow", slow_facts)):
+                       ("growth", growth_facts), ("slow", slow_facts)):
         try:
             facts[name] = read()
         except Exception as error:  # noqa: BLE001  只报告的检查，不因一项读不到就全没了
@@ -197,6 +223,25 @@ def report(facts, previous=None):
                          note(bad, f"{title}：{found['status']}，{found['age_minutes'] / minutes:.0f} {unit}前"), f"不是 ok 或超过 {limit} {unit}"))
         return build
 
+    def shipped(found):
+        ran("改动记录外送", BINLOG_MINUTES, "分钟", 1)(found)
+        seconds = found.get("seconds")
+        if seconds is not None:
+            rows.append(("改动记录外送 用时", f"{seconds} 秒", note(seconds > SHIP_SECONDS, f"改动记录外送一次要 {seconds} 秒"), f"超过 {SHIP_SECONDS} 秒"))
+
+    def growth(found):
+        gib = lambda size: f"{size / 1024 ** 3:.1f} GB"
+        disk, days = found["disk_used"] / found["disk_total"], found["binlog_days"]
+        rows.append(("磁盘", f"{gib(found['disk_used'])} / {gib(found['disk_total'])}（{disk:.0%}）", note(disk >= DISK, f"磁盘用了 {disk:.0%}"), f"到 {DISK:.0%}"))
+        rows.append(("数据库改动记录", f"{found['binlogs']} 份，{gib(found['binlog_bytes'])}，最老 {days} 天" if days is not None else "一份也没有",
+                     note(days is None or days > BINLOG_DAYS, "改动记录没有按 7 天清" if days else "没有数据库改动记录"), f"最老超过 {BINLOG_DAYS} 天"))
+        for title, number, limit, text in (
+                ("产品镜像", found["images"], IMAGES, f"{found['images']} 份"),
+                ("没人用的卷", found["spare_volumes"], SPARE_VOLUMES, f"{found['spare_volumes']} 个（一共 {found['volumes']} 个）"),
+                ("CC 安装包", found["installers"], INSTALLERS, f"{found['installers']} 版，{gib(found['installer_bytes'])}")):
+            rows.append((title, text, note(number > limit, f"{title} {text}"), f"超过 {limit}"))
+        rows.append(("最大的 5 张表", "；".join(f"{name} {size / MIB:.0f} MB" for name, size in found["tables"]) or "没有", "参考", "看哪一张比上次大很多"))
+
     def slow(found):
         part_only = "" if found["whole"] else "（日志没读完，数偏少）"
         rows.append((f"近 {SLOW_DAYS} 天正式站超过 {SLOW_SECONDS} 秒最多的接口" + part_only, "；".join(
@@ -206,7 +251,8 @@ def report(facts, previous=None):
     part("redis", redis)
     part("memory", memory)
     part("backup", ran("最近一次备份", BACKUP_HOURS, "小时", 60))
-    part("binlog", ran("改动记录外送", BINLOG_MINUTES, "分钟", 1))
+    part("binlog", shipped)
+    part("growth", growth)
     part("slow", slow)
     return rows, todo
 

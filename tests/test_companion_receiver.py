@@ -65,6 +65,17 @@ class Receiver(unittest.TestCase):
         self.assertEqual(latest["url"], f"/downloads/companion/releases/1.2.0/{SHA}/CC-Setup.exe?v={SHA}")
         self.assertEqual(result["sha256"], hashlib.sha256(body).hexdigest())
 
+    def test_only_the_five_newest_versions_stay_and_the_current_one_always(self):
+        for version in ("1.2.9", "1.2.10", "1.2.11", "1.3.0", "1.10.0", "1.10.1"):
+            self.publish(installer(version.encode()), version=version)
+        (self.root / "releases/notes").mkdir()
+        self.publish(installer(b"1.10.2"), version="1.10.2")
+        left = {entry.name for entry in (self.root / "releases").iterdir()}
+        self.assertEqual(left, {"1.2.11", "1.3.0", "1.10.0", "1.10.1", "1.10.2", "notes"})
+        with mock.patch.object(self.module, "KEEP_RELEASES", 1):
+            self.module.prune_releases("1.3.0")
+        self.assertEqual({entry.name for entry in (self.root / "releases").iterdir()}, {"1.3.0", "1.10.2", "notes"})
+
     def test_staging_changes_nothing_users_see(self):
         result = self.publish(installer(b"staging"), target="staging")
         self.assertIn("/downloads/companion/staging/36300000000-1/", result["url"])

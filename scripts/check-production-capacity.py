@@ -345,6 +345,8 @@ else:
 checks.append('The MariaDB buffer pool is set from runtime.env and must fit its memory limit')
 assert '--log-bin=binlog' in services['mariadb']['command']
 assert '--binlog-expire-logs-seconds=604800' in services['mariadb']['command']
+# 11.4 起没有从库时默认不按期清（12-24：83 天一份没删）
+assert '--slave-connections-needed-for-purge=0' in services['mariadb']['command']
 checks.append('MariaDB keeps 7 days of binary logs for point-in-time restore')
 # 识别进程开多线程（PEARNLY_*_OCR_THREADS，pool.py）：默认 1 不改任何行为；每多一个线程每进程多要 150 MiB。
 for name in ('dms-ocr-worker', 'erp-ocr-worker', 'cowork-ocr-worker'):

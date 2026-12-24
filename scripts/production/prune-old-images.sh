@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# 生产机上只留最近几版产品镜像（在生产机上跑；deploy-run.sh 回读通过之后调用）。每次部署拉一份，以前从不删（12-24：97 份、可收 6 GB）。
+# 用法：prune-old-images.sh [一定要留的镜像 …]
+# 留：按生成时间最近 KEEP 份；任何容器（含停着的）在用的；active-image*.json 里记着的（开户用它）；参数点名的（部署前在跑的那版，退回用）。
+# 只看本产品的镜像仓库，别的镜像（数据库、Redis、Keycloak）不碰；不带 --force，Docker 自己也会拒绝删在用的。
+# 删掉的仍可从 GHCR 重新拉。退出码：0 都收了，1 有没删成的。
+set -uo pipefail
+REPO=${PEARNLY_IMAGE_REPO:-ghcr.io/skin306152-star/pearnly/frappe}
+ROOT=${PEARNLY_DEPLOY_ROOT:-/opt/pearnly/deploy}
+KEEP=${PEARNLY_KEEP_IMAGES:-10}
+
+ids=$(docker image ls --no-trunc -q "$REPO" | sort -u) || exit 1
+[[ -n "$ids" ]] || { echo "  no $REPO images"; exit 0; }
+# shellcheck disable=SC2086  # 每个编号一个参数
+newest=$(docker image inspect -f '{{.Created}} {{.Id}}' $ids | sort -r | awk -v keep="$KEEP" 'NR <= keep {print $2}') || exit 1
+named=$(cat "$ROOT"/active-image*.json 2>/dev/null | grep -oE "$REPO@sha256:[0-9a-f]{64}"; [[ $# -eq 0 ]] || printf '%s\n' "$@")
+used=$(docker ps -aq | xargs -r docker inspect -f '{{.Image}}') || exit 1
+kept=$newest$'\n'$used
+for image in $named; do kept+=$'\n'$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null); done
+
+removed=0 failed=0
+for id in $ids; do
+  grep -qxF "$id" <<< "$kept" && continue
+  # 只有摘要、没有标签的镜像，按「仓库@摘要」删；同一份挂着几个名字就逐个删
+  # shellcheck disable=SC2046
+  if docker image rm $(docker image inspect -f '{{range .RepoTags}}{{println .}}{{end}}{{range .RepoDigests}}{{println .}}{{end}}' "$id") >/dev/null 2>&1; then
+    removed=$((removed + 1))
+  else
+    failed=$((failed + 1))
+  fi
+done
+echo "  product images: removed $removed, failed $failed, $(docker image ls --no-trunc -q "$REPO" | sort -u | wc -l | tr -d ' ') left"
+[[ $failed -eq 0 ]]

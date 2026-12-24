@@ -38,7 +38,7 @@ def _payload(root: Path, relative: str) -> dict:
 
 
 def _copy_out(image: str, target: Path) -> str:
-    subprocess.run(["docker", "rm", "-f", CONTAINER], capture_output=True)
+    subprocess.run(["docker", "rm", "-fv", CONTAINER], capture_output=True)
     created = subprocess.run(["docker", "create", "--name", CONTAINER, image], capture_output=True, text=True)
     if created.returncode:
         return created.stderr.strip() or "docker create failed"
@@ -48,7 +48,7 @@ def _copy_out(image: str, target: Path) -> str:
         if copied.returncode:
             return copied.stderr.strip() or "docker cp failed"
     finally:
-        subprocess.run(["docker", "rm", "-f", CONTAINER], capture_output=True)
+        subprocess.run(["docker", "rm", "-fv", CONTAINER], capture_output=True)
     return ""
 
 
@@ -81,9 +81,9 @@ def main() -> int:
         for line in problems[:20]:
             print("  - " + line, file=sys.stderr)
         print("Sync it from this image first, then activate again:", file=sys.stderr)
-        print(f"  docker rm -f {CONTAINER}; docker create --name {CONTAINER} {image}", file=sys.stderr)
+        print(f"  docker rm -fv {CONTAINER}; docker create --name {CONTAINER} {image}", file=sys.stderr)
         print(f"  docker cp {CONTAINER}:/opt/pearnly/deploy-src/. {root}/", file=sys.stderr)
-        print(f"  docker rm -f {CONTAINER}", file=sys.stderr)
+        print(f"  docker rm -fv {CONTAINER}", file=sys.stderr)
         return 1
     print("Deploy tooling matches this image")
     return 0

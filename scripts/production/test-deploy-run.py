@@ -34,7 +34,7 @@ def stub(path, body):
 
 class Runner(unittest.TestCase):
     def run_runner(self, revision=SHA, fail_product='', memory=(30000,), lock_pid=None, config_exit=0, surfaces_exit=0,
-                   plan_exit=0, args=(), status_before=None, since_before=None, container_image=IMAGE):
+                   plan_exit=0, prune_exit=0, args=(), status_before=None, since_before=None, container_image=IMAGE):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             state, deploy, bin_dir = root / 'state', root / 'deploy', root / 'bin'
@@ -44,11 +44,11 @@ class Runner(unittest.TestCase):
             # Server copy inside the "image": the runner itself plus fake activation / readback scripts.
             runner_copy = deploy / 'scripts/production/deploy-run.sh'
             runner_copy.write_text(RUNNER.read_text())
-            for name in ('activate-product.sh', 'activate-foundation.sh', 'deploy-readback.sh'):
+            for name in ('activate-product.sh', 'activate-foundation.sh', 'deploy-readback.sh', 'prune-old-images.sh'):
                 (deploy / 'scripts/production' / name).write_text(
                     f'echo "{name} $*" >> "{trace}"\n'
                     f'[ "{name} $2" != "activate-product.sh {fail_product}" ] || {{ echo boom; exit 4; }}\n'
-                    f'echo "done {name}"\n')
+                    f'echo "done {name}"\n' + (f'exit {prune_exit}\n' if name.startswith('prune') else ''))
             # 新镜像预览本身另在生产机上跑（surfaces-plan.sh）；这里只看它在激活前、拿到新镜像、没跑成就停
             (deploy / 'scripts/production/surfaces-plan.sh').write_text(
                 f'echo "surfaces-plan.sh $*" >> "{trace}"\n'
@@ -96,12 +96,12 @@ class Runner(unittest.TestCase):
         self.assertEqual(result.returncode, 0, log)
         self.assertEqual(status, 'ok')
         steps = [line.split()[0] if not line.startswith('docker') else ' '.join(line.split()[:2]) for line in trace]
-        self.assertEqual([s for s in steps if s != 'docker rm'], [
+        self.assertEqual([s for s in steps if s not in ('docker rm', 'docker inspect')], [
             'docker ps', 'docker image', 'docker create', 'docker cp', 'check-deploy-image', 'check-tenant-config',
             'surfaces-plan.sh',
             'activate-product.sh', 'activate-product.sh', 'activate-product.sh',
             'docker exec', 'docker exec', 'docker exec',
-            'activate-foundation.sh', 'deploy-readback.sh'])
+            'activate-foundation.sh', 'deploy-readback.sh', 'prune-old-images.sh'])
         products = [line.split()[2] for line in trace if line.startswith('activate-product.sh')]
         self.assertEqual(products, ['erp', 'cowork', 'dms'])
         surfaces = [line for line in trace if 'pearnly_core.line_surfaces' in line]
@@ -109,6 +109,16 @@ class Runner(unittest.TestCase):
         self.assertTrue(all(' sync --product ' in line and f'pearnly-production-{line.split()[-1]}-web-1' in line for line in surfaces))
         self.assertIn('DEPLOY DONE', log)
         self.assertFalse(locked, 'lock is released after the run')
+
+    def test_old_images_go_last_keep_what_ran_before_and_never_fail_the_deployment(self):
+        result, trace, status, log, _ = self.run_runner(container_image='ghcr.io/before@sha256:1', prune_exit=1)
+        self.assertEqual((result.returncode, status), (0, 'ok'), log)
+        self.assertEqual(trace[-1], 'prune-old-images.sh ghcr.io/before@sha256:1')
+        self.assertIn('WARNING old images', log)
+        for step in ([line for line in trace if line.startswith('docker rm')]):
+            self.assertRegex(step, r'^docker rm -f?v ', 'a removed container must not leave its volumes behind')
+        result, trace, status, log, _ = self.run_runner(fail_product='erp')
+        self.assertFalse([line for line in trace if line.startswith('prune')])
 
     def test_preview_runs_with_the_new_image_and_its_failure_changes_nothing(self):
         result, trace, status, log, _ = self.run_runner()

@@ -10,7 +10,8 @@ The CI caller (`.github/workflows/companion-release.yml`) sends one JSON line, t
            so links handed out before the 2026-10-12 rename keep working) and `latest.json` atomically.
 
 A prod version can never go backwards, and an existing release path is never overwritten with
-different bytes. Staging copies older than seven days are removed on each call.
+different bytes. Staging copies older than seven days are removed on each call; after a prod publication
+only the five newest versions stay under `releases/` (the one in `latest.json` always does).
 
 Optional cloud package (the slim CC for the cloud Express host, `release.ps1 -BuildOnly -Cloud`): when the manifest
 line carries `cloud: {version, sha256, size}`, exactly `cloud.size` bytes of `CC-Cloud.zip` follow the installer.
@@ -37,6 +38,7 @@ LEGACY_NAME = "PearnlyCompanion-Setup.exe"  # 改名前发出去的固定下载�
 URL = "/downloads/companion"
 MAX_BYTES = 300 * 1024 * 1024
 STAGING_DAYS = 7
+KEEP_RELEASES = 5   # 与 R2 同一口径（companion-release.yml）
 
 
 def version_tuple(value):
@@ -136,6 +138,15 @@ def prune_staging():
             shutil.rmtree(entry)
 
 
+def prune_releases(current):
+    """留最近几版；`latest.json` 指着的那版一定留。删不掉不算发布失败，下次发版再删。"""
+    folders = [entry for entry in (ROOT / "releases").iterdir()
+               if entry.is_dir() and not entry.is_symlink() and re.fullmatch(r"\d{1,4}(\.\d{1,4}){2,3}", entry.name)]
+    for entry in sorted(folders, key=lambda item: version_tuple(item.name))[:-KEEP_RELEASES]:
+        if entry.name != current:
+            shutil.rmtree(entry, ignore_errors=True)
+
+
 def main():
     manifest = read_manifest()
     ROOT.mkdir(parents=True, exist_ok=True)
@@ -178,6 +189,7 @@ def main():
             latest["cloud"] = {"version": version, "url": f"{URL}/{folder}/{CLOUD_NAME}?v={source}",
                                "sha256": manifest["cloud"]["sha256"], "size": manifest["cloud"]["size"]}
         write_json(latest_file, latest)
+        prune_releases(version)
         print(json.dumps({"target": "prod", **latest}))
 
 

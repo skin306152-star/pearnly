@@ -84,6 +84,13 @@ log "start image=$image sha=$sha"
 log "free before"; free -m
 log "non-production containers"; docker ps --format '{{.Names}}' | grep -v '^pearnly-production-' || echo "(none)"
 
+# 部署前在跑的镜像：退回要用，收旧镜像时一定留着。续跑时网页已经换过，照原来那次记下的
+if [[ -z "$from" ]]; then
+  docker inspect -f '{{.Config.Image}}' pearnly-production-{erp,cowork,dms,billing}-web-1 2>/dev/null | sort -u > "$STATE/deploy-$short.before"
+fi
+before_images=()
+while read -r line; do [[ -z "$line" ]] || before_images+=("$line"); done < <(cat "$STATE/deploy-$short.before" 2>/dev/null)
+
 step=revision; set_status "running $step"
 revision=$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') \
   || fail "image is not on this host (stage it first)"
@@ -92,10 +99,11 @@ log "image revision $revision"
 
 step=sync-tooling; set_status "running $step"
 log "sync deploy tooling"
-docker rm -f pearnly-deploy-sync >/dev/null 2>&1 || true
+# 删临时容器都带 -v：镜像声明了两个卷，不带就每次留下没人用的匿名卷（12-24 攒了一千多个）
+docker rm -fv pearnly-deploy-sync >/dev/null 2>&1 || true
 docker create --name pearnly-deploy-sync "$image" >/dev/null || fail "docker create"
-docker cp pearnly-deploy-sync:/opt/pearnly/deploy-src/. "$ROOT/" || { docker rm -f pearnly-deploy-sync >/dev/null 2>&1; fail "docker cp"; }
-docker rm pearnly-deploy-sync >/dev/null
+docker cp pearnly-deploy-sync:/opt/pearnly/deploy-src/. "$ROOT/" || { docker rm -fv pearnly-deploy-sync >/dev/null 2>&1; fail "docker cp"; }
+docker rm -v pearnly-deploy-sync >/dev/null
 python3 "$ROOT/scripts/production/check-deploy-image.py" "$image" "$ROOT" || fail "deploy tooling does not match this image"
 cmp -s "$self" "$ROOT/scripts/production/deploy-run.sh" || fail "this runner is not the copy inside the image"
 
@@ -186,5 +194,9 @@ reach readback
 step=readback; set_status "running $step"
 log "readback"
 bash "$ROOT/scripts/production/deploy-readback.sh" "$image" "$since" || fail "readback found problems (activation itself finished)"
+
+# 旧镜像只留最近几版（prune-old-images.sh）：回读都过了才做；没做成只告警，下次部署再收
+log "old images"
+timeout 300 bash "$ROOT/scripts/production/prune-old-images.sh" "${before_images[@]+"${before_images[@]}"}" || log "WARNING old images were not all removed; the next deployment tries again"
 set_status ok
 log "DEPLOY DONE"

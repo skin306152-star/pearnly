@@ -20,10 +20,14 @@ BAD = {"uptime_in_seconds": 2638334, "used_memory": 267527128, "maxmemory": 2684
        "keyspace_hits": 71064394, "keyspace_misses": 8130474, "tracking_total_keys": 300, "tracking_total_items": 6000000,
        "tracking_total_prefixes": 0, "tracking_clients": 40, "keys": 1400, "tracking_table_max_keys": 1000000}
 GOOD = {**BAD, "used_memory": 30 * check.MIB, "tracking_total_items": 2000}
+# 2026-12-24 线上的读数
+GROWN = {"binlogs": 19600, "binlog_bytes": 37878 * check.MIB, "binlog_days": 82.8, "tables": [["tabCowork ERP Snapshot", 517 * check.MIB]],
+         "disk_used": 88 * 1024 ** 3, "disk_total": 473 * 1024 ** 3, "images": 97, "volumes": 1087, "spare_volumes": 1053,
+         "installers": 40, "installer_bytes": 6 * 1024 ** 3}
 WHOLE = {"redis": BAD, "memory": {"swap_used": 7 * 1024 ** 3, "swap_total": 16 * 1024 ** 3, "available": 23 * 1024 ** 3,
                                   "stalled_seconds": 848, "up_seconds": 2638334},
          "backup": {"status": "ok", "at": "2026-12-23T17:00:00Z", "age_minutes": 60},
-         "binlog": {"status": "failed", "at": "2026-12-23T17:55:00Z", "age_minutes": 5}, "slow": {"whole": True, "top": []}}
+         "binlog": {"status": "failed", "at": "2026-12-23T17:55:00Z", "age_minutes": 5}, "growth": GROWN, "slow": {"whole": True, "top": []}}
 
 
 class HostState(unittest.TestCase):
@@ -87,9 +91,39 @@ class HostState(unittest.TestCase):
         late = {**WHOLE, "backup": {**WHOLE["backup"], "age_minutes": 27 * 60}}
         self.assertEqual({row[0]: row[2] for row in check.report(late)[0]}["最近一次备份"], "注意")
 
+    def test_things_that_only_grow_are_flagged_until_they_are_cleaned(self):
+        marks = {row[0]: row[2] for row in check.report(WHOLE)[0]}
+        names = ("数据库改动记录", "产品镜像", "没人用的卷", "CC 安装包")
+        self.assertEqual([marks[name] for name in names], ["注意"] * 4)
+        self.assertEqual(marks["磁盘"], "正常")
+        clean = {**GROWN, "binlog_days": 7.0, "images": 11, "spare_volumes": 2, "installers": 5}
+        slow_ship = {"status": "ok", "at": "2026-12-23T17:55:00Z", "age_minutes": 5, "seconds": 205}
+        marks = {row[0]: row[2] for row in check.report({**WHOLE, "growth": clean, "binlog": slow_ship})[0]}
+        self.assertEqual([marks[name] for name in names], ["正常"] * 4)
+        self.assertEqual((marks["改动记录外送"], marks["改动记录外送 用时"]), ("正常", "注意"))
+
+    def test_growth_counts_log_files_without_their_index_and_names_only_tables(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder, "data")
+            (data / "_site").mkdir(parents=True)
+            for name, days in (("binlog.000001", 8), ("binlog.000002", 1), ("binlog.000001.idx", 30), ("binlog.index", 30)):
+                (data / name).write_bytes(b"x" * 10)
+                check.os.utime(data / name, (1_766_500_000 - days * 86400,) * 2)
+            (data / "_site/tabERP@0020Customer.ibd").write_bytes(b"x" * 30)
+            (data / "_site/other.ibd").write_bytes(b"x" * 90)
+            release = Path(folder, "releases/1.2.3/abc")
+            release.mkdir(parents=True)
+            (release / "CC-Setup.exe").write_bytes(b"x" * 7)
+            with patch.object(check.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "a\nb\na\n", "")):
+                found = check.growth_facts(str(data), str(Path(folder, "releases")), now=1_766_500_000)
+        self.assertEqual((found["binlogs"], found["binlog_bytes"], found["binlog_days"]), (2, 20, 8.0))
+        self.assertEqual((found["tables"], found["images"]), ([["tabERP Customer", 30]], 2))
+        self.assertEqual((found["installers"], found["installer_bytes"]), (1, 7))
+
     def test_one_part_that_cannot_be_read_does_not_lose_the_others(self):
         with patch.object(check, "redis_facts", side_effect=OSError), patch.object(check, "memory_facts", return_value=WHOLE["memory"]), \
-                patch.object(check, "last_run", return_value=WHOLE["backup"]), patch.object(check, "slow_facts", return_value=WHOLE["slow"]):
+                patch.object(check, "last_run", return_value=WHOLE["backup"]), patch.object(check, "slow_facts", return_value=WHOLE["slow"]), \
+                patch.object(check, "growth_facts", return_value=GROWN):
             facts = check.collect()
         self.assertEqual(facts["redis"], {"unread": "OSError"})
         rows, todo = check.report(facts)

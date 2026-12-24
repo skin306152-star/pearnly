@@ -210,7 +210,7 @@ def ensure_maintenance(group, *, check=True):
 
 def remove_maintenance(group):
     """收掉这个产品组的维护容器；没有就什么也不做。"""
-    subprocess.run(["docker", "rm", "-f", maintenance_name(group)], capture_output=True)
+    subprocess.run(["docker", "rm", "-fv", maintenance_name(group)], capture_output=True)
 
 
 # 每个请求的耗时（只记路径 $uri、不记查询参数，免得把参数里的个人数据写进日志）：按接口看 p50 / p95（2026-10-02 m7 只有调用次数）。

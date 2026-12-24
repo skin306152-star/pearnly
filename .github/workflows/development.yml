@@ -357,8 +357,10 @@ jobs:
         run: python3 scripts/production/test-check-liff-endpoints.py
       - name: Verify the pre-deploy tenant config check blocks same and shape differences, only reports presence, and keeps secrets inside the container
         run: python3 scripts/production/test-check-tenant-config.py
-      - name: Verify the pre-deploy host state report (cache, swap, backups, slow endpoints) flags what needs a look, only reports, and names no files
+      - name: Verify the pre-deploy host state report (cache, swap, backups, what only grows, slow endpoints) flags what needs a look, only reports, and names no files
         run: python3 scripts/production/test-check-host-state.py
+      - name: Verify a deployment keeps the newest product images, the ones in use and the one it replaced, and removes the rest
+        run: python3 scripts/production/test-prune-old-images.py
       - name: Verify the pre-deploy external settings check (Keycloak, LINE, fatcc.com registry, DNS, certificates) blocks same and shape differences and a missing entry registration, and no secret or digest leaves the host
         run: python3 scripts/production/test-check-external-config.py
       - name: Verify the post-deploy entry check walks each formal tenant's must-verify entries (LIFF, plain address, CC entry)

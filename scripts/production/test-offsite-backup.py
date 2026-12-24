@@ -1,6 +1,8 @@
 """每日异地备份与恢复演练的契约（离线，只读文件内容）。用户 2026-10-02 选方案 B；压测窗口：曼谷 02:00、防重叠、记耗时。"""
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,7 +32,8 @@ check("周日另存 weekly/", 'weekday == 7' in backup and "weekly/$day" in back
 check("备份与演练都不 exec 进生产数据库", not re.search(r"docker exec[^\n]*pearnly-production-mariadb", backup + drill))
 check("演练在一次性临时库里恢复，不写生产库", "pearnly-restore-drill" in drill and "-h mariadb" in drill
       and not re.search(r"live\(\)[^\n]*(INSERT|UPDATE|DELETE|DROP)", drill, re.I))
-check("二进制日志开启并保留 7 天（恢复到任意时刻）", "--log-bin=binlog" in compose and "--binlog-expire-logs-seconds=604800" in compose)
+check("二进制日志开启并保留 7 天（恢复到任意时刻）", "--log-bin=binlog" in compose and "--binlog-expire-logs-seconds=604800" in compose
+      and "--slave-connections-needed-for-purge=0" in compose)
 check("runtime.env 不整份 source（有带逗号的值），只取 PEARNLY_BACKUP_* 覆盖项",
       not re.search(r"(^|\s)(\.|source) \S*runtime\.env", backup) and "PEARNLY_BACKUP_*" in backup
       and backup.index("PEARNLY_BACKUP_*") < backup.index("BUCKET=${PEARNLY_BACKUP_BUCKET"))
@@ -50,6 +53,18 @@ check("改动记录不 exec 进生产数据库，读密钥的上传容器以 roo
       and all("--user 0:0" in line for line in ship.splitlines() if "/key.json:ro" in line))
 check("改动记录按时间命名、按 UTC 日期分目录，上传沿用只新建的 offsite-upload.py",
       '"binlog/$day"' in ship and "%Y%m%dT%H%M%SZ" in ship and "offsite-upload.py" in ship)
+with tempfile.TemporaryDirectory() as folder:
+    pick = "\n".join(line for line in ship.splitlines() if line.startswith(("mapfile -t pending", "for f in ${pending")))
+    ledger = Path(folder, "ledger")
+    def pending(shipped):
+        ledger.write_text(shipped)
+        return subprocess.run(["bash", "-uc", f"files=(binlog.1 binlog.2 binlog.10 binlog.3); shipped={ledger}\n{pick} echo $f; done"],
+                              capture_output=True, text=True, check=True).stdout.split()
+    if int(subprocess.run(["bash", "-c", "echo $BASH_VERSINFO"], capture_output=True, text=True).stdout) >= 4:   # macOS 自带的 3.2 没有 mapfile
+        check("一次比对台账：没传过的按顺序全挑出来，正在写的那份不算，编号相近的不误认",
+              pending("") == ["binlog.1", "binlog.2", "binlog.10"] and pending("binlog.1\n") == ["binlog.2", "binlog.10"]
+              and pending("binlog.1\nbinlog.2\nbinlog.10\n") == [])
+check("不再每份记录各查一遍台账", 'grep -qxF "$f" $shipped' not in ship)
 check("安装脚本同时装两个定时器", "pearnly-binlog-ship.timer" in install and "pearnly-offsite-backup.timer" in install)
 
 # 甲骨文那台的守望：网站连续 3 分钟打不开才发信、恢复发一封；备份按时判断

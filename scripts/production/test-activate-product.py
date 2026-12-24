@@ -254,7 +254,7 @@ elif 'ps' in args:
     def order(self, calls):
         """收维护容器 → ensure-swap → 容量检查 → 停机前的维护模式：各自第一次出现的位置。"""
         find = lambda match: next((i for i, call in enumerate(calls) if match(call)), None)
-        return (find(lambda call: call[:2] == ['rm', '-f']),
+        return (find(lambda call: call[:2] == ['rm', '-fv']),
                 find(lambda call: call[:1] == ['ensure-swap']),
                 find(lambda call: call[:1] == ['capacity']),
                 find(lambda call: 'set-maintenance-mode' in call))
@@ -266,7 +266,7 @@ elif 'ps' in args:
                 result, trace = self.run_activation(product=product, containers=self.maintenance(product))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 calls = [row['args'] for row in trace]
-                self.assertIn(['rm', '-f', f'pearnly-maintenance-{product}'], calls)
+                self.assertIn(['rm', '-fv', f'pearnly-maintenance-{product}'], calls)
                 removal, swap, capacity, maintenance_mode = self.order(calls)
                 self.assertLess(removal, swap)
                 self.assertLess(swap, capacity)
@@ -274,8 +274,8 @@ elif 'ps' in args:
                 self.assertEqual(calls[capacity], ['capacity', '--product', product, '--wait-seconds', '600'])
                 # 收之前已持有开户代理同一把 provision.lock（此刻没有开户工单在跑）
                 self.assertLess(next(i for i, row in enumerate(trace) if row['program'] == 'flock'), removal)
-                self.assertEqual([call for call in calls if call[:2] == ['rm', '-f']],
-                                 [['rm', '-f', f'pearnly-maintenance-{product}']])
+                self.assertEqual([call for call in calls if call[:2] == ['rm', '-fv']],
+                                 [['rm', '-fv', f'pearnly-maintenance-{product}']])
 
     def test_other_groups_maintenance_containers_are_left_alone(self):
         containers = {**self.maintenance('erp'), **self.maintenance('cowork')}
@@ -530,6 +530,9 @@ class FoundationActivation(unittest.TestCase):
         self.assertEqual(trace[find('backup --with-files')]['image'], 'sha256:old-running-image')
         self.assertLess(find('backup --with-files'), find('/run/bootstrap-billing.py'))
         self.assertLess(find('bench --site billing.internal migrate'), find('up -d --no-deps billing-web'))
+        # 这两个站没有定时进程：日志清理在迁移之后、放开服务之前跑一次
+        self.assertLess(find('bench --site billing.internal migrate'), find('log_settings.run_log_clean_up'))
+        self.assertLess(find('log_settings.run_log_clean_up'), find('up -d --no-deps billing-web'))
         # billing 没有后台进程：迁移不排网站搜索索引任务（否则永远滞留在共用队列）
         self.assertIn('--skip-search-index', calls[find('bench --site billing.internal migrate')])
 
@@ -555,6 +558,13 @@ class FoundationActivation(unittest.TestCase):
         find = lambda text: next(i for i, call in enumerate(calls) if text in call)
         self.assertLess(find('rm -rf /opt/keycloak/data/tmp/kc-gzip-cache'), find('restart keycloak'))
         self.assertEqual(self.themes_record, digest)
+
+    def test_failed_log_clean_up_does_not_stop_the_activation(self):
+        clean_up = 'frappe.core.doctype.log_settings.log_settings.run_log_clean_up'
+        result, trace = self.run_activation(clean_up, SOURCE.with_name('activate-foundation.sh'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Log clean-up of the billing sites failed', result.stderr)
+        self.assertTrue(any('up -d --no-deps billing-web' in ' '.join(row['args']) for row in trace))
 
     def test_failed_backup_or_migration_never_reopens_private_endpoint(self):
         for failure in ('backup', 'migrate'):

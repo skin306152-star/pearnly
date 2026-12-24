@@ -32,7 +32,7 @@ if [[ "$maintenance_labels" == "maintenance/$product" ]]; then
   if [[ "$maintenance_processes" == *site-step.py* ]]; then
     printf '%s is still running a provisioning step; kept.\n' "$maintenance" >&2
   else
-    docker rm -f "$maintenance" >/dev/null || printf '%s could not be removed; capacity check continues.\n' "$maintenance" >&2
+    docker rm -fv "$maintenance" >/dev/null || printf '%s could not be removed; capacity check continues.\n' "$maintenance" >&2
   fi
 elif [[ -n "$maintenance_labels" ]]; then
   printf '%s is not a provisioning maintenance container for %s; kept.\n' "$maintenance" "$product" >&2

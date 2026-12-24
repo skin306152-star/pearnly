@@ -92,7 +92,7 @@ class MaintenanceContainer(unittest.TestCase):
                 commands, patches = self.harness(running=running, label=label, started=started)
                 with patches[0], patches[1], patches[2], patches[3], patches[4]:
                     agent.ensure_maintenance("dms")
-                self.assertIn(["docker", "rm", "-f", self.NAME], commands)
+                self.assertIn(["docker", "rm", "-fv", self.NAME], commands)
                 self.assertTrue(any(command[:4] == ["docker", "run", "-d", "--name"] for command in commands))
 
     def test_steps_exec_inside_and_the_finished_deployment_cleans_up(self):
@@ -101,9 +101,9 @@ class MaintenanceContainer(unittest.TestCase):
             agent.site_step({**job_payload(), "action": "finalize_site"})
             self.assertEqual(commands[1][:4], ["docker", "exec", "-i", self.NAME])
             self.assertEqual(commands[1][-1], "/run/site-step.py")
-            self.assertNotIn(["docker", "rm", "-f", self.NAME], commands)
+            self.assertNotIn(["docker", "rm", "-fv", self.NAME], commands)
             agent.site_step({**job_payload(), "action": "verify_site"})
-        self.assertEqual(commands[-1], ["docker", "rm", "-f", self.NAME])
+        self.assertEqual(commands[-1], ["docker", "rm", "-fv", self.NAME])
 
     def run_job(self, action, *, live, restart=False, fail=False):
         """跑一张工单（经 `main`）：站点是否已对外由临时 nginx 目录里有没有它的配置决定；返回记下的 docker 命令。"""
@@ -154,17 +154,17 @@ class MaintenanceContainer(unittest.TestCase):
         for action, restart in (("set_ocr", False), ("set_assistant", False), ("set_line", True)):
             commands = self.run_job(action, live=True, restart=restart)
             self.assertIn(["docker", "exec", "-i", self.NAME, agent.BENCH_PYTHON, "/run/site-step.py"], commands, action)
-            self.assertEqual(commands[-1], ["docker", "rm", "-f", self.NAME], action)
+            self.assertEqual(commands[-1], ["docker", "rm", "-fv", self.NAME], action)
         # 已对外的站点改动失败也收，不为一次失败留容器
-        self.assertEqual(self.run_job("set_ocr", live=True, fail=True)[-1], ["docker", "rm", "-f", self.NAME])
+        self.assertEqual(self.run_job("set_ocr", live=True, fail=True)[-1], ["docker", "rm", "-fv", self.NAME])
 
     def test_steps_before_publishing_share_the_container_and_publishing_removes_it(self):
         # 开通流程中途（站点还没对外）：容器留给同一轮后面的步骤复用，失败的也留着等重试
         for action in ("install_app", "set_ocr", "set_assistant", "finalize_site"):
-            self.assertNotIn(["docker", "rm", "-f", self.NAME], self.run_job(action, live=False), action)
-        self.assertNotIn(["docker", "rm", "-f", self.NAME], self.run_job("set_ocr", live=False, fail=True))
+            self.assertNotIn(["docker", "rm", "-fv", self.NAME], self.run_job(action, live=False), action)
+        self.assertNotIn(["docker", "rm", "-fv", self.NAME], self.run_job("set_ocr", live=False, fail=True))
         # 现在的开通流程没有 verify_site：最后一个远端步骤 publish_site 做完就收
-        self.assertEqual(self.run_job("publish_site", live=False)[-1], ["docker", "rm", "-f", self.NAME])
+        self.assertEqual(self.run_job("publish_site", live=False)[-1], ["docker", "rm", "-fv", self.NAME])
 
     def test_teardown_is_not_blocked_by_capacity_admission(self):
         commands, patches = self.harness()
