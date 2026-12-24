@@ -64,7 +64,7 @@ def set_total(doctype, name, value, *, basis="", by="user", release=True, withou
     if doctype not in (PURCHASE, SALES):
         frappe.throw(frappe._("Not Permitted"), frappe.PermissionError)
     row = frappe.db.get_value(doctype, name, ["printed_total", "status", "ledger_state", "ledger_reason", "ledger_job", "ocr_review"],
-                              as_dict=True)
+                              as_dict=True, for_update=True)
     if not row or row.status == "void":
         frappe.throw(frappe._("Not Permitted"), frappe.PermissionError)
     if row.ledger_state in LOCKED:
