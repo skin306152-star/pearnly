@@ -2,6 +2,7 @@
 
     python3 tests/test_mrerp_known_parties.py
 """
+import contextlib
 import json
 import sys
 import types
@@ -16,9 +17,17 @@ try:
 except ModuleNotFoundError:  # 只有标准库的本机：会话模块载入时要这个名字，用不到
     sys.modules["requests"] = types.ModuleType("requests")
 
+try:
+    from pearnly_core import session_lock
+except ModuleNotFoundError:  # 本机没有 frappe：只用它的「拿不到锁」这个错
+    session_lock = types.ModuleType("pearnly_core.session_lock")
+    session_lock.SessionLockUnavailable = type("SessionLockUnavailable", (RuntimeError,), {})
+    sys.modules["pearnly_core.session_lock"] = session_lock
+
 from pearnly_core.express_rules.push import choices as rules  # noqa: E402
 from pearnly_core.mrerp import master_export, masters, session_cache  # noqa: E402
 from pearnly_core.mrerp.push import autocreate, known_parties as K, used_codes  # noqa: E402
+from pearnly_core.mrerp.push.models import MRERPAuthError, MRERPTechnicalError  # noqa: E402
 from pearnly_core.mrerp.push.xlsx import lookups, purchase  # noqa: E402
 
 TAX, OTHER, THIRD = "0105546015062", "0105548082417", "0105561077332"
@@ -32,6 +41,7 @@ class Store(dict):
 
 
 class Reader:
+    locked = False
     """列表与逐份资料；``gone``：哪一步读不到。"""
 
     def __init__(self, rows, gone=()):
@@ -48,7 +58,11 @@ class Reader:
         row = self.rows[int(ident) - 1]
         return [""] * 4 + [row["name"]] + [""] * 18 + [row["tax_id"], 1, row["branch"], ""]
 
-    def request(self, _method, path, data=None, **_kw):
+    def request(self, _method, path, data=None, **kw):
+        assert kw == {"within": K.EXPORT_SECONDS}, kw  # 导出有硬时限
+        assert self.locked, "exported without the lock"
+        if "timeout" in self.gone or "auth" in self.gone:
+            raise MRERPTechnicalError("Timeout") if "timeout" in self.gone else MRERPAuthError("expired")
         assert path.endswith("/component/expdata.php"), path
         self.exports += 1
         if "export" in self.gone:
@@ -79,7 +93,18 @@ class Case(unittest.TestCase):
         return [["head"], *customer]
 
     def directory(self, reader, side="customers"):
-        return K.Directory(reader, reader.request, lambda s: "k:" + s)
+        return K.Directory(reader, reader.request, lambda s: "k:" + s, lambda _side: self.lock(reader))
+
+    @staticmethod
+    @contextlib.contextmanager
+    def lock(reader):
+        if "lock" in reader.gone:
+            raise session_lock.SessionLockUnavailable("busy")
+        reader.locked = True
+        try:
+            yield True
+        finally:
+            reader.locked = False
 
 
 class Directory(Case):
@@ -129,13 +154,20 @@ class Directory(Case):
     def test_a_full_read_of_the_masters_leaves_the_copy_behind(self):
         K.remember_read("http://a", "u", "p", "1:1", {"customers": [[1, "V001", OLD["name"]]]}, {"customers": [dict(OLD)]})
         reader = Reader([dict(OLD)])
-        directory = K.Directory(reader, reader.request, lambda side: K.cache_name("http://a", "u", "p", "1:1", side))
+        directory = K.Directory(reader, reader.request, lambda side: K.cache_name("http://a", "u", "p", "1:1", side), lambda _side: self.lock(reader))
         self.assertEqual(directory.rows("customers"), [OLD])
         self.assertEqual((reader.exports, reader.records), (0, 0))
 
+    def test_a_lost_session_is_told_as_such_and_one_push_waits_for_a_failing_export_once(self):
+        with self.assertRaises(MRERPAuthError):
+            self.directory(Reader([dict(OLD)], gone=("auth",))).rows("customers")
+        slow = Reader([dict(OLD)], gone=("export",))
+        directory = self.directory(slow)
+        self.assertEqual([directory.rows("customers"), directory.rows("customers"), slow.exports], [None, None, 1])
+
     def test_an_empty_book_is_not_the_same_as_an_unreadable_one(self):
         self.assertEqual(self.directory(Reader([])).rows("customers"), [])
-        for gone in ("list", "export"):
+        for gone in ("list", "export", "timeout", "lock"):  # 超时、等不到别人导完，都不当成没有
             self.store.clear()
             self.assertIsNone(self.directory(Reader([dict(OLD)], gone=(gone,))).rows("customers"), gone)
         self.store.clear()
@@ -152,7 +184,7 @@ class Party(Case):
         derived = autocreate.derived_party_code(history, mappings, sales=direction == "sales")
         self.assertTrue(derived)
         with mock.patch.object(K.Directory, "rows", lambda _self, _side: None if gone else [dict(row) for row in rows]):
-            reason, asked = K.settle(history, mappings, direction, K.Directory(None, None, None), derived)
+            reason, asked = K.settle(history, mappings, direction, K.Directory(None, None, None, None), derived)
         code = lookups.resolve_customer_code(history, mappings) if direction == "sales" else purchase._supplier_code(history, mappings)
         return reason, history.get(K.PICKED), asked, code
 
