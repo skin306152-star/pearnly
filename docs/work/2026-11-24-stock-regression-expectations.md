@@ -8,7 +8,7 @@
 
 | 脚本 | 旧期望 | 新期望 | 依据（写入器提交 / 原生实录） |
 |---|---|---|---|
-| 调拨 `express-transfer-regression.py` | 单头 TRNVAL 0；两行单价金额 0；STMAS 逐字节不变 | 分仓计价（LOC_COST = Y）：单头 = 两行货值之和，两行单价、货值相等；STMAS 只许批次链三栏改成调入仓 STLOC 写后的链、UNITPR 只许等于 TOTVAL / TOTBAL，其余栏与其他行逐字节不变、总结存不变；作废后 STMAS 与作废前逐栏相同。不分仓计价照旧 | ae4d41674（11-18）、f1f5f504a（11-19）、eb386d7a4（11-20，原生 RL2300610） |
+| 调拨 `express-transfer-regression.py` | 单头 TRNVAL 0；两行单价金额 0；STMAS 逐字节不变 | 分仓计价（LOC_COST = Y）：单头 = 两行货值之和，两行单价、货值相等；STMAS 只许批次链三栏改成调出仓 STLOC 写后的链（调出仓出完了才是调入仓的，12-24 原生 RL2300611）、UNITPR 只许等于 TOTVAL / TOTBAL，其余栏与其他行逐字节不变、总结存不变；作废后 STMAS 与作废前逐栏相同。不分仓计价照旧 | ae4d41674（11-18）、f1f5f504a（11-19）、eb386d7a4（11-20，原生 RL2300610） |
 | 新物料 `express-new-item-regression.py` | 结存读 MREMBAL；写入集合不含 GLBAL | 结存读总结存 TOTBAL（老表没有时按 MREMBAL）；批次链另核：分仓计价领用出超链停 0，其余链与总结存同；写入集合加 GLBAL | f35a3f66f（11-07）、a04892dfe（11-20）、c9aaa04dd（11-12，库存单回归 54f41a5d5 已同样加入） |
 | 分仓 `express-stloc-regression.py` | 进货被拒一律算失败 | 物料组科目不在科目表（ITEM_GROUP_ACCOUNT_MISSING，原生 1155 拒存）：重拷副本、按正式路径带写前备份再写一次，必须同样拒写且账套一字节不变，才记跳过 | 11-08 ERR_GROUP_ACCOUNT；单测 `test_a_group_account_missing_from_the_chart_stops_the_document_like_native` |
 | 库存单 `express-stock-entry-regression.py` | 各仓合计对 MREMBAL；包装单位核 MREMBAL 增量；固定取第一件库存品 | 各仓合计与包装增量对总结存 TOTBAL；作废后总结存、总货值与批次链四栏都回写前（比原来多核两栏）；第一件库存品照负库存规则领不出（按仓核看主仓 LOCBAL、按全仓核看 TOTBAL，品级 NEGALLOW 优先）时顺次取下一件，都没有才跳过 | f35a3f66f（11-07）、f1f5f504a（11-19）、stock_guard |

@@ -9,10 +9,10 @@
   分仓计价两行按同一出库成本计价（单价、货值两行相等，同上实录）；
 - 两仓 STLOC：调出 −1、调入 +1（调入仓原来没有这件就新建一行）；STMAS 这件品的总结存 TOTBAL / TOTVAL 不变；没有凭证；ISRUN 的 RL 号 +1；
 - 写入集合以外的表逐字节不变（写入集合 = STTRN、STCRD、STLOC、ISRUN 及索引；GLJNL 必须不变）；STMAS 不分仓计价逐字节不变，
-  分仓计价只许批次链三栏 MLOTNUM / MREMBAL / MREMVAL 改成调入仓 STLOC 写后的链（11-19 f1f5f504a，原生「主档抄这个仓的链」）、
+  分仓计价只许批次链三栏 MLOTNUM / MREMBAL / MREMVAL 改成调出仓 STLOC 写后的链，调出仓出完了才是调入仓的（原生 RL2300611、RL2300610）、
   UNITPR 只许等于 TOTVAL / TOTBAL（4 位），其余栏与其他行逐字节不变；
 - 再作废：单头 C、NXTSEQ 空、那一对不在（删除标记）、两仓回到写前；分仓计价两仓的链与 LOCVAL 回写前（空链批号 B/F）、主档总结存不变、
-  主档链抄调入仓回写前的链（11-24 回链，照库存单原生作废实录；调拨作废本身没有原生实录）；
+  主档链照同一条规则抄（原生作废 RL2300611：回到调出仓的链）；
 - 给了 ``--runner``：照正式 CC 重建索引，并核写入集合的 CDX 与 DBF 一致（``express_cdx_check``）。
 账套没有 RL 单据簿、只有一个仓、没有 STLOC、没有库存品（或要垫货却没有可记账的 JU）时跳过并记原因。源账套只读（只 copytree 出来），工作副本用完删掉。
 
@@ -124,7 +124,7 @@ def master_rows(acct):
 
 
 def master_problems(before, after, code, chain, void=False):
-    """分仓计价：只许这件品的批次链三栏改成调入仓的链、UNITPR 只许等于 TOTVAL / TOTBAL；其余一律不变。不符回原因。"""
+    """分仓计价：只许这件品的批次链三栏改成 ``chain``（调出仓还有剩是调出仓的，否则调入仓的）、UNITPR 只许等于 TOTVAL / TOTBAL；其余一律不变。不符回原因。"""
     if set(before) != set(after):
         return f"STMAS rows {sorted(set(before) ^ set(after))[:3]}"
     for stkcod, row in before.items():
@@ -146,7 +146,7 @@ def master_problems(before, after, code, chain, void=False):
                 return f"STMAS {code} UNITPR {new['UNITPR']} != TOTVAL / TOTBAL {want}"
         mine = (text(new["MLOTNUM"]) or ("B/F" if void else ""), num(new["MREMBAL"]), round(num(new["MREMVAL"]), 2) if void else num(new["MREMVAL"]))
         if any(f in moved for f in CHAIN_FIELDS) and chain is not None and mine != chain:
-            return f"STMAS {code} lot chain {(new['MLOTNUM'], new['MREMBAL'], new['MREMVAL'])} != receiving warehouse chain {chain}"
+            return f"STMAS {code} lot chain {(new['MLOTNUM'], new['MREMBAL'], new['MREMVAL'])} != warehouse chain {chain}"
     return ""
 
 
@@ -161,6 +161,13 @@ def place_chain(acct, code, loccod):
         return None
     # 数值统一成定长小数再比：没有这一行时与建出来全 0 的行一样（以前 "0" 对 "0.0" 判成不等）
     return (f"{num(r['LOCVAL']):.2f}", f"{num(r['MREMBAL']):.4f}", f"{num(r['MREMVAL']):.2f}", text(r["MLOTNUM"]) or "B/F")
+
+
+def chain_shown(source, target):
+    """主档该抄哪个仓的链 (批号, 数量, 金额)：调出仓还有剩是调出仓，否则调入仓；两个仓有一个没记着链就不核。"""
+    if source is None or target is None:
+        return None
+    return source if source[1] > 0 else target
 
 
 def written_chain(acct, code, loccod):
@@ -266,7 +273,7 @@ def check(acct: Path) -> dict:
         return {"state": "fail", "why": f"tables outside the write set changed (STMAS / GLJNL must not): {changed}"}
     if loc_cost:
         stmas_written = master_rows(acct)
-        why = master_problems(stmas_before, stmas_written, code, written_chain(acct, code, target))
+        why = master_problems(stmas_before, stmas_written, code, chain_shown(written_chain(acct, code, source), written_chain(acct, code, target)))
         if why:
             return {"state": "fail", "why": why}
     else:
@@ -295,15 +302,15 @@ def check(acct: Path) -> dict:
     if changed:
         return {"state": "fail", "why": f"tables outside the write set changed after void: {changed}"}
     if loc_cost:
-        # 作废回链（11-24，同库存单原生作废实录；调拨作废本身没有原生实录）：两仓链回写前（空链批号 B/F），主档总结存不变、
-        # 主档链抄调入仓回写前的链；没记着链的仓（老账套链在主档上）不核链
+        # 作废回链：两仓链回写前（空链批号 B/F），主档总结存不变、
+        # 主档链照同一条规则抄；没记着链的仓（老账套链在主档上）不核链
         chains_now = {loc: place_chain(acct, code, loc) for loc in (source, target)}
         for loc, was in chains_before.items():
             if was is not None and chains_now[loc] != was:
                 return {"state": "fail", "why": f"void: STLOC {loc} chain {chains_now[loc]} != {was}"}
         why = master_problems(stmas_before, master_rows(acct), code,
-                              chains_before[target] and (chains_before[target][3] if chains_before[target][3] != "B/F" else "B/F",
-                                                         Decimal(chains_before[target][1]), Decimal(chains_before[target][2])),
+                              chain_shown(*(was and (was[3], Decimal(was[1]), Decimal(was[2]))
+                                            for was in (chains_before[source], chains_before[target]))),
                               void=True)
         if why:
             return {"state": "fail", "why": "void: " + why}
