@@ -94,6 +94,8 @@ ITEM_UNMAPPED = "express.item_unmapped"
 # 或「修改」补齐明细两边对上，新单照常写。手工录的单、上线前的老单没有识别标记，照旧
 PRINTED_TOTAL_MISSING = "express.printed_total_missing"
 PRINTED_TOTAL_MISMATCH = "express.printed_total_mismatch"
+# 正式税票只读到总额、单据上也没有税额（D-51，同 Cowork 的 `tax_documents.ledger_guard`）：停下，不按没有税写进账本
+PRINTED_VAT_MISSING = "express.printed_vat_missing"
 # 交给代录、还没录成的单（最近一件写账是代录交的）：直写、「再写一次」都不接，由代录去录（主会话 10-27）
 OPERATOR_OWNED = "express.operator_owned"
 REFUND_ORIGINAL_MANUAL = "express.pos_refund_original_manual"  # 原 HS 是人手工处理的：Express 单号不知道，退货单也要手工处理
@@ -133,19 +135,10 @@ POLL_REASONS = (NO_BOOK, *RETRY_REASONS)
 ATTENTION_STATES = (HELD, FAILED, MISMATCH)
 
 
-def confirmed_total(ocr_review):
-    """识别标记（单据 ``ocr_review`` 栏的 JSON）里人确认的合计（`recognition.checks.marks`）；没有、读不懂回 ``None``。"""
-    try:
-        found = json.loads(ocr_review) if ocr_review else {}
-    except (TypeError, ValueError):
-        return None
-    return found.get("confirmed") if isinstance(found, dict) else None
-
-
-def printed_hold(recognized, printed_total, grand_total, net_payable=None, confirmed=None):
+def printed_hold(recognized, printed_total, grand_total, net_payable=None, vat_unread=False, vat_amount=None):
     """识别来的单能不能写账（纯判断）：回停下的原因码，``None`` = 照常写。``recognized``：单上有识别标记；
     ``net_payable``：采购单扣了预扣税后的实付额（票面合计印的可能是它，同识别时的核对 `amounts.computed_issues`，容差同）。
-    ``confirmed``：人在复核卡上改过数、确认的合计（`confirmed_total`，D-23）：单据合计还是它（容差同上），照写；单据合计又变了的照旧核票面合计。"""
+    ``vat_unread``：正式税票只读到总额（`recognition.checks.marks`）；单据有税额 ``vat_amount`` 的（人补了，或票面写明含税算出来的）照写。"""
     if not recognized:
         return None
     from pearnly_core.tax_documents import amounts
@@ -159,6 +152,8 @@ def printed_hold(recognized, printed_total, grand_total, net_payable=None, confi
         return PRINTED_TOTAL_MISSING
     if amounts.computed_issues({"total": printed}, grand_total, None, net_payable):
         return PRINTED_TOTAL_MISMATCH
+    if vat_unread and not amounts.money(vat_amount):
+        return PRINTED_VAT_MISSING
     return None
 
 
@@ -655,7 +650,7 @@ def pages(doc: dict) -> list:
 
 
 __all__ = ["ATTENTION_STATES", "CONVERSATION_BOOK", "AUTO_RETRY_REASONS", "LOST", "MOVED_DURING_WRITE", "CHOICE", "ENTERING", "LEDGER_WORDS", "MISMATCH_REASON", "NOT_DONE", "RESULT_UNKNOWN", "SUCCEEDED", "UNKNOWN_REASONS", "FILTER_WORDS", "LEDGER_WORD_FIELD", "ledger_settled", "waiting_on_person", "ledger_word", "ledger_word_filter", "with_ledger_words", "result_unknown", "shown_unknown", "DocumentError", "FAILED", "HELD", "MISMATCH", "NOT_CONNECTED", "NO_BOOK", "NO_TAX", "NO_WRITER", "PERIOD_OUTSIDE",
-           "OFFLINE", "WAITING_COMPUTER", "waiting_computer", "waiting_computer_of", "OPEN_STATES", "VOIDED_AFTER_WRITE", "PRINTED_TOTAL_MISMATCH", "PRINTED_TOTAL_MISSING", "printed_hold", "WAREHOUSE_UNMAPPED", "ITEM_UNMAPPED", "unmapped", "POLL_REASONS", "PURCHASE_KINDS", "QUEUED", "READING", "MASTERS_OFFLINE", "MASTERS_UPDATE", "MASTERS_FAILED", "MASTERS_WAITS",
+           "OFFLINE", "WAITING_COMPUTER", "waiting_computer", "waiting_computer_of", "OPEN_STATES", "VOIDED_AFTER_WRITE", "PRINTED_TOTAL_MISMATCH", "PRINTED_TOTAL_MISSING", "PRINTED_VAT_MISSING", "printed_hold", "WAREHOUSE_UNMAPPED", "ITEM_UNMAPPED", "unmapped", "POLL_REASONS", "PURCHASE_KINDS", "QUEUED", "READING", "MASTERS_OFFLINE", "MASTERS_UPDATE", "MASTERS_FAILED", "MASTERS_WAITS",
            "SELF_HEALING", "NEEDS_PERSON_WAIT", "WAIT_CODES", "RETRY_REASONS", "SALES_KINDS", "needs_person",
            "SEVERAL_BOOKS", "STATES", "VERSION", "WRITTEN", "branch5", "checked", "d", "document", "money", "pages",
            "party", "product", "spread", "state", "stock_targets", "rows", "tax13", "unit_names", "unit_remarks"]

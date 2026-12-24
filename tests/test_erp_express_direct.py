@@ -5765,6 +5765,27 @@ class PrintedTotal(PushModule):
         self.assertIsNone(hold(True, 104, 107, net_payable=104))       # 票面印的是扣预扣税后的实付额
         self.assertEqual(hold(True, 105, 107, net_payable=104), E.PRINTED_TOTAL_MISMATCH)
 
+    def test_a_tax_invoice_on_which_only_the_total_was_read_is_held_until_someone_settles_its_vat(self):
+        """D-51：正式税票只读到总额，Cowork 停下交人，ERP 原来按没有税写进账本。两个产品同一判据（`tax_documents.ledger_guard`）。"""
+        import json
+        from pearnly_erp_portal.express import printed
+        from pearnly_erp_portal.recognition import checks
+        only = {"printed": {"total": 107}, "voucher_kind": "tax_invoice"}
+        for result, held in ((only, True), ({**only, "voucher_kind": "receipt_tax_invoice"}, True), ({**only, "voucher_kind": "bill_invoice"}, False),
+                             ({"printed": {"total": 107}}, False), ({**only, "printed": {"total": 107, "subtotal": 107}}, False),
+                             ({**only, "printed": {"total": 107, "vat": 7}}, False)):
+            marks = checks.marks(result)
+            self.assertEqual(printed.vat_unread(marks["ocr_review"]), held, result)
+            for doctype in (self.push.PURCHASE, self.push.SALES):
+                self.document(doctype, **marks, grand_total=107, vat_amount=0)
+                self.assertEqual(printed.hold(doctype, "PI-1"), E.PRINTED_VAT_MISSING if held else None, (doctype, result))
+                self.document(doctype, **marks, grand_total=107, vat_amount=7)  # 人补了税额
+                self.assertIsNone(printed.hold(doctype, "PI-1"), (doctype, result))
+        review = checks.marks({**only, "printed_due": "2026-12-31"})["ocr_review"]
+        self.assertEqual(json.loads(printed.vat_seen(review)), {"codes": [], "total": 107.0, "due": "2026-12-31"})
+        for same in (None, "", "bad", self.MARK):
+            self.assertEqual(printed.vat_seen(same), same)
+
     def test_a_recognized_document_without_its_printed_total_is_held_before_express(self):
         """BJC 第 7 页那张（缺第 2 页）：票面合计没读到，ERP 按已有明细算出 41,589.83，原来照写进 Express。"""
         row = self.document(ocr_review=self.MARK, printed_total=0)
@@ -5806,7 +5827,7 @@ class PrintedTotal(PushModule):
         from pearnly_erp_portal.express import pending
         js = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js").read_text(encoding="utf-8")
         words = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/i18n/messages.tsv").read_text(encoding="utf-8")
-        for code in (E.PRINTED_TOTAL_MISSING, E.PRINTED_TOTAL_MISMATCH):
+        for code in (E.PRINTED_TOTAL_MISSING, E.PRINTED_TOTAL_MISMATCH, E.PRINTED_VAT_MISSING):
             key = pending.REASONS[code]
             self.assertIn(f'"{code}": "{key}"', js)
             self.assertIn(f"\t{key}\n", words)

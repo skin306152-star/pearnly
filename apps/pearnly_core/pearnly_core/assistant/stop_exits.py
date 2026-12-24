@@ -118,6 +118,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     "express.item_unmapped": ask("precheck:new_item", DESKTOP, "p4"),
     "express.printed_total_missing": ask("review", SERVER, "p2"),
     "express.printed_total_mismatch": ask("review", SERVER, "p2"),
+    "express.printed_vat_missing": ask("review", SERVER, "p2"),
     # ── 收款（pearnly_erp_portal.collection.contracts）：都回到复核卡上对应那一格，改了再确定 ─────────────────────
     **{f"collection.{name}": ask("review", SERVER, "p1") for name in (
         "invoices_empty", "invoices_too_many", "invoice_duplicate", "invoice_not_found", "over_collected", "amount_invalid",

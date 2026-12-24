@@ -255,6 +255,10 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
     # 小票 / 简易税票抵不抵（用户 12-03 提交前定）：按 Tax Invoice 勾选重排「不可抵扣的增值税」行，网页的勾选按供应商记住
     payload = recognition.fit_slip(payload, company)
     payload = amendment.with_due_mark(payload)  # 到期日是票面写的 / 人填的才记标记
+    if amended_from:
+        from pearnly_erp_portal.express import printed
+
+        payload["ocr_review"] = printed.vat_seen(payload.get("ocr_review"))  # 「修改」过的：税额以人改后的为准
     raw_lines = list(payload.get("lines") or []) if isinstance(payload.get("lines"), list) else []
     payload["lines"] = _lines(payload)
     totals = _calculate(payload)

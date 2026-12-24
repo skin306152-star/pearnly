@@ -727,7 +727,8 @@ def document_detail(tool_input) -> str:
     from pearnly_erp_portal.express import printed
 
     if printed.recognised(doc.get("ocr_review")):
-        hold = contracts.printed_hold(True, doc.get("printed_total"), doc.get("grand_total"), doc.get("net_payable"))
+        hold = contracts.printed_hold(True, doc.get("printed_total"), doc.get("grand_total"), doc.get("net_payable"),
+                                      printed.vat_unread(doc.get("ocr_review")), doc.get("vat_amount"))
         out["checks"] = {key: value for key, value in {
             "recognition": review.get("codes") or [], "read_total": review.get("total"), "printed_hold": hold or "",
             "push": reason}.items() if value not in (None, "", [])}
@@ -1083,7 +1084,7 @@ TOOLS = [
                     "recognized document, printed_total is the total printed on the original (a field the user and you "
                     "can set) and checks has the recognition review codes, read_total (what recognition read) and "
                     "printed_hold (why it is held before Express: the printed total is missing or differs from the "
-                    "document total). edits lists the changes made with their basis. Look at the original with "
+                    "document total, or it is a tax invoice on which only the total was read). edits lists the changes made with their basis. Look at the original with "
                     "erp_document_original to find the cause.",
      "input_schema": {"type": "object", "properties": {"document": {"type": "string"}}, "required": ["document"]},
      "handler": "pearnly_erp_portal.express.cc_tools.document_detail"},

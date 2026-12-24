@@ -145,6 +145,8 @@ def _structured(raw):
     # 票面日期由代码换算佛历（旧线上口径），换算不出才用模型给的。
     result["doc_date"] = dates.printed(raw.get("doc_date_raw")) or result.get("doc_date")
     result["additional_documents"] = raw.get("additional_documents")
+    if raw.get("voucher_kind"):
+        result["voucher_kind"] = raw["voucher_kind"]  # 票面写的种类（`recognition.claude.raw_fields`）：写账前的票面核对用
     # 票种（Claude 路线给的全平台码，`recognition.claude.to_raw`）留在识别结果上：`map_recognised` 只取单据字段会把它丢掉，
     # 贷项单就被当成普通销售（12-18）。谷歌路线的销售提示词不读票种，照旧没有
     if raw.get("document_type"):

@@ -1775,6 +1775,7 @@ The start date is after the due date,วันเริ่มต้นต้อ�
 The stock count changed. Review the differences again.,ข้อมูลตรวจนับเปลี่ยนแปลงแล้ว กรุณาตรวจสอบผลต่างอีกครั้ง
 "The stock lines could not be posted. Check the items, quantities and prices",ไม่สามารถบันทึกรายการสินค้าคงคลังได้ กรุณาตรวจสอบชื่อสินค้า จำนวน และราคาต่อหน่วย
 The supplier is missing. Add it and submit again.,ไม่มีข้อมูลผู้จำหน่าย กรุณาเพิ่มแล้วส่งใหม่
+The tax invoice has no VAT amount,ใบกำกับภาษีไม่มียอดภาษีมูลค่าเพิ่ม
 The total does not match the printed total,ยอดรวมไม่ตรงกับยอดรวมตามเอกสาร
 The total is invalid,ยอดรวมไม่ถูกต้อง
 The total is missing. Add it and submit again,ไม่มียอดรวม กรุณาเพิ่มแล้วส่งใหม่
@@ -2757,6 +2758,7 @@ express.reason.periodOutside,วันที่อยู่นอกงวดข
 express.reason.posNetNegative,ยอดคืนสินค้าวันนี้มากกว่ายอดขายหลังหักลบ
 express.reason.printedTotalMismatch,ยอดรวมไม่ตรงกับยอดรวมตามเอกสาร
 express.reason.printedTotalMissing,ไม่มียอดรวมตามเอกสาร
+express.reason.printedVatMissing,ใบกำกับภาษีไม่มียอดภาษีมูลค่าเพิ่ม
 express.reason.reading,กำลังอ่านชุดบัญชี Express
 express.reason.refundCrossYear,ใบต้นฉบับและการคืนอยู่ในชุดบัญชีคนละปี
 express.reason.refundItems,รายการรับคืนต้องเป็นสินค้าคงคลังใน Express
