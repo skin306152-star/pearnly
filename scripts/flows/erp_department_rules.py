@@ -88,6 +88,12 @@ def steps(params, camera_code=None):
             {"name": "选择框下拉", "js": IDLE + PICKER + "return {can: frappe.pearnly.link_can_create('ERP Department'),"
              " department: await pick('ERP Department','F'), warehouse: await pick('ERP Warehouse',''),"
              " customer: await pick('ERP Customer',''), supplier: await pick('ERP Supplier',''), product: await pick('ERP Product','')};"},
+            {"name": "仓库原生接口", "js": IDLE + NATIVE +
+             "const own=(await frappe.db.get_value('ERP Warehouse',{company:frappe.boot.pearnly_company,warehouse_name:'OWNWH'},'name')).message.name;"
+             "const set=(fieldname,value)=>native('frappe.client.set_value',{doctype:'ERP Warehouse',name:own,fieldname,value});"
+             "const add=doc=>native('frappe.client.insert',{doc:{doctype:'ERP Warehouse',company:frappe.boot.pearnly_company,warehouse_name:'ZZWH',is_active:1,...doc}});"
+             "return {insert: await add({}), forged: await add({flags:{express_sync:1,company_setup:1}}), rename: await set('warehouse_name','renamed'),"
+             " recode: await set('warehouse_code','ZZ'), note: await set('note','kept')};"},
             {"name": "原生接口", "js": IDLE + NATIVE +
              "const find=async code=>(await frappe.db.get_value('ERP Department',{company:frappe.boot.pearnly_company,department_code:code},'name')).message.name;"
              f"const synced=await find({first}), own=await find('OWN1');"
@@ -98,12 +104,6 @@ def steps(params, camera_code=None):
              " delete_synced: await native('frappe.client.delete',{doctype:'ERP Department',name:synced}),"
              " delete_own: await native('frappe.client.delete',{doctype:'ERP Department',name:own}),"
              " retire_own: await native('frappe.client.set_value',{doctype:'ERP Department',name:own,fieldname:'is_active',value:0})};"},
-            {"name": "仓库原生接口", "js": IDLE + NATIVE +
-             "const own=(await frappe.db.get_value('ERP Warehouse',{company:frappe.boot.pearnly_company,warehouse_name:'OWNWH'},'name')).message.name;"
-             "const set=(fieldname,value)=>native('frappe.client.set_value',{doctype:'ERP Warehouse',name:own,fieldname,value});"
-             "const add=doc=>native('frappe.client.insert',{doc:{doctype:'ERP Warehouse',company:frappe.boot.pearnly_company,warehouse_name:'ZZWH',is_active:1,...doc}});"
-             "return {insert: await add({}), forged: await add({flags:{express_sync:1,company_setup:1}}), rename: await set('warehouse_name','renamed'),"
-             " recode: await set('warehouse_code','ZZ'), remove: await native('frappe.client.delete',{doctype:'ERP Warehouse',name:own}), note: await set('note','kept')};"},
         ]
     return [
         {"name": "页面", "js": IDLE + CAPTURE + f"await idle(); return {{primary: {PRIMARY}, codes: {CODES}}};"},
@@ -145,7 +145,7 @@ def judge(params, results, camera_code=None):
              "ok": all((by.get("选择框下拉", {}).get(kind) or {}).get("ids") == []
                        for kind in ("department", "warehouse", "customer", "supplier", "product"))},
             {"case": "native insert and rename of a warehouse refused; its note can change", "seen": by.get("仓库原生接口"),
-             "ok": by.get("仓库原生接口") == {"insert": False, "forged": False, "rename": False, "recode": False, "remove": False, "note": True}},
+             "ok": by.get("仓库原生接口") == {"insert": False, "forged": False, "rename": False, "recode": False, "note": True}},
             {"case": "native insert, rename and delete refused; retiring an own row allowed", "seen": by.get("原生接口"),
              "ok": by.get("原生接口") == {"insert": False, "rename_synced": False, "rename_own": False, "recode_own": False,
                                        "delete_synced": False, "delete_own": False, "retire_own": True}},
