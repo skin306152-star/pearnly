@@ -27,7 +27,7 @@ HISTORY = "Cowork OCR History"
 # 票面格 ↔ 单据主页字段（对方按方向取：采购是卖方，销售是买方）
 PARTY = {"purchase": ("seller_name", "seller_tax", "seller_branch"), "sales": ("buyer_name", "buyer_tax", "buyer_branch")}
 FACE_FIELDS = {"doc_no": "invoice_number", "date": "date", "due_date": "due_date", "subtotal": "subtotal", "vat": "vat", "total": "total_amount"}
-LINE_FIELDS = {"description": "name", "qty": "qty", "unit_price": "price", "amount": "subtotal"}
+LINE_FIELDS = {"description": "name", "qty": "qty", "unit": "unit", "unit_price": "price", "amount": "subtotal"}
 BASIS = "CC review card"        # 改动记录的依据（复核卡上本人改的，同 CC 改单据要写依据）
 NOT_AVAILABLE = "not_available"
 ENTERED, QUEUED, HELD, FAILED = "entered", "queued", "held", "failed"
@@ -261,7 +261,7 @@ def edit(ctx, doc_id, field, value) -> dict:
         # 加一行（空行）/ 删一行：明细跟着改，记进改动记录（同改明细的格）
         items = [dict(row) for row in before.get("items") or ()]
         if op == "add":
-            items.append({key: "" for key in LINE_FIELDS.values()})
+            items.append({key: "" for key in LINE_FIELDS.values() if key != "unit"})
         else:
             del items[at]
         fields["items"] = items
@@ -269,7 +269,10 @@ def edit(ctx, doc_id, field, value) -> dict:
     elif field.startswith("lines."):
         _head, index_text, column = field.split(".")
         items = [dict(row) for row in before.get("items") or ()]
-        items[int(index_text)][LINE_FIELDS[column]] = face["lines"][int(index_text)][column]
+        item, text = items[int(index_text)], face["lines"][int(index_text)][column]
+        item[LINE_FIELDS[column]] = text
+        if column == "unit" and not text:
+            item.pop("unit")   # 清空 = 票面没写单位，记录里不留这一键（同复核页）
         fields["items"] = items
         items_changed = True
     pages[index] = {**pages[index], "fields": fields}

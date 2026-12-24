@@ -35,7 +35,7 @@ FACE_KEYS = {
 }
 PRINTED = "printed_total"      # 票面合计：只在识别读到的合计与明细对不上时给（`_row`）
 DEPARTMENT = "department"      # 从清单里选的那一格（12-22）：没有部门的公司不出；空 = 不记
-LINE_KEYS = ("description", "qty", "unit_price")   # 明细里能改的列（金额 = 数量 × 单价，网页同算）
+LINE_KEYS = ("description", "qty", "unit_price")   # 明细里能改的列（金额 = 数量 × 单价，网页同算；单位只看，网页这一栏也是收起来的）
 # 改不了的格（原因码给页面，页面按码出四语）
 COMPUTED = "computed"
 BLOCKING = "blocking"          # 数量 / 单价不是数字（词条 guide.reason.blocking「单号、日期或金额有误」）
@@ -145,7 +145,7 @@ def _document_review(doc_id, kind, doc) -> dict:
     fields = {"doc_no": doc.get("doc_no") or doc.get("system_no"), "party_name": doc.get(party[0]), "party_tax": doc.get(party[1]),
               "party_branch": doc.get(party[2]), "date": doc.get("doc_date"), "due_date": push.due_of(kind.doctype, doc), "subtotal": doc.get("subtotal"),
               "vat": doc.get("vat_amount"), "total": doc.get("grand_total"),
-              "lines": [{"description": row.get("description"), "qty": row.get("qty"), "unit_price": row.get("unit_price"),
+              "lines": [{"description": row.get("description"), "qty": row.get("qty"), "unit": row.get("unit"), "unit_price": row.get("unit_price"),
                          "amount": row.get("amount")} for row in doc.get("lines") or ()]}
     face = card.face(fields)
     marks = card.check(face)
@@ -217,6 +217,7 @@ def uploads(ctx, batches) -> dict:
 def _fields(doc, result) -> dict:
     """收单记录 → 共用复核卡的票面（金额按网页同一算法算）。"""
     from pearnly_erp_portal.integrations import intake as chat_intake
+    from pearnly_erp_portal.purchasing import amendment
 
     keys = FACE_KEYS[doc.direction]
     totals = chat_intake.totals(doc, result)
@@ -227,7 +228,7 @@ def _fields(doc, result) -> dict:
     for row in result.get("lines") or ():
         qty, price = card.amount(row.get("qty")), card.amount(row.get("unit_price"))
         line_amount = qty * price if isinstance(qty, Decimal) and isinstance(price, Decimal) else row.get("amount")
-        lines.append({"description": row.get("description"), "qty": row.get("qty"), "unit_price": row.get("unit_price"),
+        lines.append({"description": row.get("description"), "qty": row.get("qty"), "unit": row.get("unit") or row.get(amendment.UNIT_SHOWN), "unit_price": row.get("unit_price"),
                       "amount": line_amount})
     fields["lines"] = lines
     return fields

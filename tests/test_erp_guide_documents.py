@@ -150,7 +150,7 @@ _spec.loader.exec_module(G)
 CTX = {"session": "S1", "user": "u@x", "business": "purchase", "company": "CO-1", "ledger": "B1", "period": "2026-11",
        "answers": {}, "run": "RUN1", "draft": ""}
 RESULT = {"doc_no": "IV-1", "doc_date": "2026-11-01", "supplier_name": "ISUZU", "supplier_tax_id": "0105536000000",
-          "supplier_branch_no": "00000", "lines": [{"description": "Paper", "qty": "2", "unit_price": "50"}]}
+          "supplier_branch_no": "00000", "lines": [{"description": "Paper", "qty": "2", "unit": "รีม", "unit_price": "50"}]}
 
 
 class Base(unittest.TestCase):
@@ -256,6 +256,8 @@ class Review(Base):
         self.assertEqual((face["party_name"], face["party_tax"], face["date"], face["total"]), ("ISUZU", "0105536000000",
                                                                                             "2026-11-01", "107.00"))
         self.assertEqual(face["lines"][0]["amount"], "100")
+        self.assertEqual((face["lines"][0]["unit"], "lines.0.unit" in row["editable"]), ("รีม", False))   # 票面单位只看（12-24）
+        self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.unit", "ลัง"), {"refused": "computed"})
         self.assertEqual(row["blocking"], [])
         self.assertIn("doc_no", row["editable"])
         self.assertIn("lines.0.qty", row["editable"])

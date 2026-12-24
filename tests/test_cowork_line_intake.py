@@ -907,6 +907,14 @@ class LineCardTest(unittest.TestCase):
         effect["lines"][0]["name"] = "other"
         self.assertIn("2 × 60.00", self.texts(self.card(pending={"effect": effect})))
 
+    def test_each_line_says_the_printed_unit(self):
+        """同 ERP 卡：数量后面写票面单位，票面没写的不留空格（12-24）。"""
+        from pearnly_cowork.line import cards
+
+        with mock.patch.object(cards, "_", side_effect=lambda text, *a, **k: text):
+            detail = lambda **row: cards._items([{"name": "A", "qty": "2", "price": "60", "subtotal": "120", **row}], 1)["contents"][2]["text"]
+            self.assertEqual((detail(unit="ลัง"), detail(unit=""), detail()), ("2 ลัง × 60.00", "2 × 60.00", "2 × 60.00"))
+
     def test_sales_card_lists_the_buyer(self):
         texts = self.texts(self.card("sales"))
         self.assertIn("B Co", texts)

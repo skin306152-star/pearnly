@@ -39,6 +39,8 @@ def judge(params, results, camera_code=None):
          "ok": handed.get("business") == "purchase" and handed.get("confirm") == "确定" and "flow intake supplier" in (handed.get("text") or "")},
         {"case": "复核卡上改单号与第一行数量，不挡写入", "seen": edited,
          "ok": bool(edited.get("ok")) and not any(d.get("blocking") for d in edited.get("docs") or []) and bool(edited.get("enabled"))},
+        {"case": "第一行写着原单的单位，只看不能改", "seen": edited.get("units"),
+         "ok": [u.get("editable") for u in edited.get("units") or []] == [False] and bool(edited["units"][0].get("text"))},
         {"case": "改完点「确定」不写：接着出判定卡或复核", "seen": nexted,
          "ok": bool(nexted.get("clicked")) and nexted.get("status") not in ("done", "failed") and not nexted.get("result")},
         {"case": "判定卡不再问原单已定的物料与付款，回到复核卡，主按钮「写入」", "seen": asked,
