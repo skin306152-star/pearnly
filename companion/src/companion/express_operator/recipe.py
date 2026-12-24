@@ -78,6 +78,9 @@ class Recipe:
         self.form_open_ms = int(data.get("form_open_ms", 6500))
         self.save_wait_ms = int(data.get("save_wait_ms", 2500))
         self.login = data.get("login") or {}
+        # 按单号找单（D-19）：真机核过命令号与查找框的样子才 verified，没核过的不用、也不报「这张是空单」
+        found = data.get("find_document") or {}
+        self.find_document: Optional[Dict] = {k: found[k] for k in ("cmd", "title", "button")} if found.get("verified") is True else None
         self._validate()
 
     def _validate(self) -> None:

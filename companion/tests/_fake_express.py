@@ -675,6 +675,9 @@ class FakeExpress:
                 self._trap_save()
             else:
                 self.dialog("1312", "Message#. 1312", "กรุณายืนยัน เพื่อยกเลิกการเพิ่มหรือแก้ไข", buttons=("ตกลง", "ยกเลิก"))
+        elif cmd == VOID and self.inject.get("lock_on_void"):
+            self.lock_left, self.after_lock = int(self.inject.pop("lock_on_void")), lambda: self._command(VOID)   # 别人正在改这张（12-24 真机）：锁框一直重试，到不了确认框
+            self.dialog("lock", "", "ไฟล์ APTRN กำลังพยายามล็อค... เรคคอร์ด 124 ข้อมูลมีผู้อื่นใช้งานอยู่", buttons=("ยกเลิกการทำงาน",))
         elif cmd == VOID and not self.editing and self.form and self.head.get(self.docnum_label(), "")[2:].isdigit():
             self.dialog("void", "ExpressI", "กรุณาเลือกตกลง เพื่อยืนยันให้ยกเลิกเอกสาร", buttons=("ตกลง", "ยกเลิก"))
 
@@ -953,7 +956,21 @@ class FakeExpress:
         if op == "close_express":
             self.alive, self.form, self.editing, self.dialogs = False, None, False, []
             return {"sent": "WM_CLOSE"}
+        if op == "find_document":
+            if self.dialogs or self.editing or not self.form:
+                raise Refused("find is disabled")
+            self._find(a["number"])
+            return {}
         raise Refused(f"unknown action {op}")
+
+    def _find(self, number: str) -> None:
+        """放大镜找单（12-24 真机）：停到那张；没有的号问要不要下一条（默认钮会跳到隔壁）。inject ``find_lands`` = 停到别的号。"""
+        table = "APTRN" if self.form in ("RR", "HP") else "ARTRN"
+        numbers = [r["DOCNUM"] for r in self.book[table] if not r["_del"]]
+        if number not in numbers:
+            self.dialog("next", "ExpressI", f"ค้นหาไม่พบ {number} ต้องการข้อมูลถัดไปหรือไม่ (Y/N)", buttons=("ตกลง", "ยกเลิก"))
+            return
+        self.head = {self.docnum_label(): self.inject.get("find_lands", number)}
 
     def act(self, actions: List[Dict], windows: bool = True) -> Dict:
         out = {"results": run(self.do, actions)}

@@ -209,6 +209,7 @@ class Runner:
         self._pause = threading.Event()
         self._stop = threading.Event()
         self._skip: set = set()
+        self._unopened: Dict = {}  # 要作废时单据窗口没开成：引擎那次的记录（原因、候选菜单）
         self.unread = ""  # 这一轮里录到一半、还没读到账套里有没有它的那张（回执 ``maybe_written``，宿主用）
         self._paused_by: str = ""
         self._probed: set = set()
@@ -417,7 +418,74 @@ class Runner:
         except Exception as error:  # noqa: BLE001
             log.info("operator recheck unread before entry · %s", type(error).__name__)
             return False
-        return not found["docnum"] and not found["placeholders"]
+        return not found["docnum"] and (not found["placeholders"] or bool(self._to_void(self.draft_type(**d.draft), found)))
+
+    def _to_void(self, draft, found: Dict) -> str:
+        """人点了【作废】的那张空单号：账套里此刻留着的正好只有它、仍认准是空单头、是本批次开录后新出现的，才回单号；差一条回空。"""
+        want, partial = getattr(draft, "void_empty", ""), found.get("partial") or []
+        if not want or found.get("docnum") or len(partial) != 1 or partial[0].get("docnum") != want or not partial[0].get("empty") or not hasattr(self.engine, "void_empty"):
+            return ""
+        return want if self.may_void(want) else ""
+
+    def _void_empty(self, d: DocState, draft, found: Dict) -> Dict:
+        """作废上次留下的空单头（D-19），回这之后账套里的样子（同 ``_in_book``）：做成了就没有半截单，这张接着从头录；没做成的照旧停下、
+        带单号交人。点确认之后读不回、或报没做成的，都以再读一次账套为准。人点了停止抛 ``Stopped``，服务器断了抛 ``Crash``。"""
+        docnum, self._unopened = self._to_void(draft, found), {}
+        if not docnum:
+            return found
+        self._set(current=d.doc_id)
+        try:
+            outcome, problem = self.engine.void_empty(draft, docnum, d.counts_before,
+                                                      lambda: bool(self._to_void(draft, self._in_book(d, draft))))
+            if outcome == "failed":
+                self._unopened = dict(self.engine.rec)   # 单据窗口就没开成：原因照正常录单说（``_one``）
+            if outcome == "held" or (outcome == "failed" and self.engine.rec.get("held")):
+                d.held, self.state.held = True, d.doc_id
+            if outcome != "done":
+                d.issues.append({"kind": "void_empty", "docnum": docnum, "detail": problem})
+            log.info("operator void empty · batch=%s · doc=%s · %s · %s %s", self.state.id, d.doc_id, docnum, outcome, problem)
+            try:
+                after, gone = self._in_book(d, draft), outcome == "done" or self._cancelled(draft, docnum, d.counts_before)
+            except Exception as error:  # noqa: BLE001 — 这会儿读不了：确认作废过的算作废，别的照原来的样子交人
+                log.info("operator void empty · book unread · %s", type(error).__name__)
+                after, gone = {"docnum": "", "partial": [], "placeholders": []} if outcome == "done" else found, outcome == "done"
+            if gone:
+                self._note_voided(d, docnum)
+            if gone or after["docnum"] or after["placeholders"]:   # 单头被人改得认不出来、又没作废的，照原来的样子交人，不录第二张
+                found = after
+            return found
+        except (Stopped, Crash):
+            raise
+        except Exception:
+            self._set(current="")
+            raise
+
+    def _note_voided(self, d: DocState, docnum: str) -> None:
+        """空单头作废掉了：记进回执。账套里没有这张的痕迹了，重新从头录，以前断过几次不再算。"""
+        d.voided.append(docnum)
+        d.reports.append({"reason": "voided", "docnum": docnum})
+        d.placeholders, d.partial, d.crashes = [n for n in d.placeholders if n != docnum], {}, 0
+
+    def _after_void(self, d: DocState, draft, found: Dict) -> Dict:
+        """要作废的那张，账套里已经认不出是这张票的了（作废途中断线、CC 重启，或作废后没读到）：真成了作废才补记、接着录；还有效的
+        （断开那会儿被人改过）照旧带单号交人，不录第二张。"""
+        want = getattr(draft, "void_empty", "")
+        if not want or want in d.voided or found["docnum"] or found["placeholders"]:
+            return found
+        table = B.DOC_TYPES[draft.doc_type]["head"]
+        alive = [r for r in self.book.rows_since(d.counts_before, [table]).get(table, [])
+                 if str(r.get("DOCNUM") or "").strip() == want and not r.get("_del")]
+        if alive and not self._cancelled(draft, want, d.counts_before):
+            return {"docnum": "", "placeholders": [want], "partial": [{"docnum": want, "missing": []}]}
+        if alive:
+            self._note_voided(d, want)
+        return found
+
+    def _cancelled(self, draft, docnum: str, since: Dict[str, int]) -> bool:
+        """这个单号在账套里是不是已成作废（DOCSTAT C）。"""
+        table = B.DOC_TYPES[draft.doc_type]["head"]
+        return any(str(r.get("DOCNUM") or "").strip() == docnum and str(r.get("DOCSTAT") or "").strip().upper() == "C"
+                   for r in self.book.rows_since(since, [table]).get(table, []))
 
     def replan(self, draft: Draft) -> None:
         """开工前核过的草稿（单价与折扣按账套小数位换过）换进批次文件，录与续录都用它。"""
@@ -629,8 +697,11 @@ class Runner:
         d = next((d for d in s.docs if d.status == K.ENTERING), None)
         self.session.attached = True
         if d is not None:
-            self.engine.begin(Draft(**d.draft))
+            draft = Draft(**d.draft)
+            self.engine.begin(draft)
             self.engine._before = d.counts_before or None
+            if draft.void_empty and draft.void_empty not in d.voided:
+                self.engine._hands_off = True   # 停在作废那一步：还没开过新单，编辑中的是人的
             s.current = d.doc_id
             if not self._leave_clean():  # 收不干净：那张记 left_open、Express 原样留给人，不关
                 self._set(current="")
@@ -746,9 +817,31 @@ class Runner:
                 return
         self._set(status=K.BATCH_FINISHED, reason="", current="", finished=self.clock())
 
+    def _left(self, d: DocState, found: Dict) -> None:
+        """账套里留着这张的半截单：带单号交人。崩溃留下的空单头照旧 placeholder_left；保存途中停下的半截单 partial_saved（带缺什么）。"""
+        d.reason = "placeholder_left" if d.crashes else "partial_saved"
+        d.status, d.detail = K.WAITING, ",".join(found["placeholders"])
+        d.partial = dict((found.get("partial") or [{}])[-1]) if found.get("partial") else {}
+        d.recheck = True
+        self._set(current="")
+
+    def _not_opened(self, d: DocState, found: Dict, rec: Dict) -> bool:
+        """要作废时单据窗口没开成：那张空单照旧带单号，原因照正常录单说（菜单要人选、业务选择框、授权、预算……），该停整批的停。"""
+        self._left(d, found)
+        if rec.get("reason") and not rec.get("stop_batch"):   # 工具层报错那一类没有人能选的，仍说「未存完」
+            d.reason, d.detail = rec["reason"], str(rec.get("detail") or "")[:K.DETAIL_MAX]
+            d.menu_options, d.dialog = list(rec.get("menu_options") or []), dict(rec.get("dialog") or {})
+            d.interrupt = dict(rec.get("interrupt") or {})
+        self._set()
+        if d.reason in K.BATCH_STOPPERS or rec.get("stop_batch"):   # 同正常录单：后面的单不一张张撞上去
+            self._set(status=K.BATCH_STOPPED, reason=str(rec.get("reason") or d.reason))
+            return False
+        return True
+
     def _one(self, d: DocState) -> bool:
         """录一张（含崩溃后的重开续录）。回 False 表示整批要停。"""
         draft = self.draft_type(**d.draft)
+        void_tries = 0   # 这一次交来作废途中断了几回（不落盘：人再点一次就重新算）
         while True:
             if d.status == K.ENTERING:
                 found = self._in_book(d, draft)
@@ -757,17 +850,45 @@ class Runner:
                     d.reports.append({"reason": "express_restarted"})
                     self._set()
                     return True
+                found = self._after_void(d, draft, found)
+                if found["placeholders"] and void_tries < 2:
+                    try:
+                        found = self._void_empty(d, draft, found)
+                    except Stopped:   # 人点了停止：这张记半截单交人，整批照停止收；自己弹的框没收掉就不关 Express
+                        if self.engine.rec.get("held"):
+                            d.held, self.state.held = True, d.doc_id
+                        self._left(d, found)
+                        self._set(status=K.BATCH_STOPPED, reason="", current="")
+                        return False
+                    except Crash:   # 作废途中服务器断了：同录单途中，等恢复、重开 Express，再从读账套判断起
+                        void_tries += 1
+                        self.unread = d.doc_id
+                        if not self._recover_crash():
+                            return False
+                        continue
+                    if found["docnum"]:   # 就在这会儿被人接着录完、存好了
+                        d.status, d.docnum = K.SAVED, found["docnum"]
+                        self._set(current="")
+                        return True
+                    if self._unopened and found["placeholders"]:
+                        return self._not_opened(d, found, self._unopened)
+                    if self._stop.is_set() and not found["placeholders"] and not d.held:   # 作废途中点了停止：作废算数，不接着录
+                        d.status, d.reason, d.detail, d.recheck = K.SKIPPED, STOPPED, "", True
+                        self._set(status=K.BATCH_STOPPED, reason="", current="")
+                        return False
                 if found["placeholders"]:
-                    # 崩溃留下的空单头照旧 placeholder_left；保存途中停下的半截单 partial_saved（带缺什么）
-                    d.reason = "placeholder_left" if d.crashes else "partial_saved"
-                    d.status, d.detail = K.WAITING, ",".join(found["placeholders"])
-                    d.partial = dict((found.get("partial") or [{}])[-1]) if found.get("partial") else {}
-                    d.recheck = True
-                    self._set()
+                    self._left(d, found)
+                    return True
+                if d.held and self.state.held == d.doc_id:   # 作废成了，但 Express 上还挡着框：不在上面录，留给人；再交来先读账套
+                    d.status, d.reason, d.detail, d.recheck = K.WAITING, LEFT_OPEN, "", True
+                    self._set(current="")
+                    if self._stop.is_set():
+                        self._set(status=K.BATCH_STOPPED, reason="")
+                        return False
                     return True
                 if d.crashes >= 2:
                     d.status, d.reason = K.WAITING, "crash_repeated"
-                    self._set()
+                    self._set(current="")
                     return True
             d.status, d.counts_before = K.ENTERING, (self.before(draft) if self.before else self.book.counts())
             self._set(current=d.doc_id)

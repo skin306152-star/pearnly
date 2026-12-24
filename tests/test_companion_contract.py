@@ -765,6 +765,20 @@ class WriteCheck(unittest.TestCase):
         self.assertIn("qc.ack_success(item['ack'], extracted_invoice_no=item['docnum']", idle)
         self.assertIn("operator_host.host().note_late(", method_source_of(COMPANION / "worker.py", "_ack_operator"))
 
+    def test_a_half_document_not_marked_empty_is_handled_as_before(self):
+        """D-19（12-24）：只有回执带 ``partial.empty: true`` 才可以让人点【作废】。旧版 CC 的回执没有这一项，服务端净化出来与旧版逐项
+        相同；不是布尔真的值也不算。CC 那头：载荷没有 ``operator.void_empty`` 就不作废任何单。"""
+        from pearnly_core.express_rules.push.common import clean_operator_meta
+
+        old = {"docnum": "RR0000045", "missing": ["total", "lines", "journal", "vat"]}
+        self.assertEqual(clean_operator_meta({"partial": dict(old)}), {"partial": old})
+        for value in (False, None, 0, "", "true", 1, ["x"]):
+            self.assertEqual(clean_operator_meta({"partial": {**old, "empty": value}}), {"partial": old}, value)
+        book = (COMPANION / "express_operator" / "book.py").read_text(encoding="utf-8").replace('"', "'")
+        self.assertEqual(book.count("partial[0]['empty'] = True"), 1)
+        asked = method_source(COMPANION / "express_operator" / "batch.py", "Runner", "_to_void")
+        self.assertIn("if not want or", asked)
+
     def test_automatic_pushes_only_go_to_a_version_that_returns_the_check(self):
         server = module_constants(self.PUSH / "automation" / "rules.py")["VERIFY_MIN_VERSION"]
         helper = module_constants(COMPANION / "version.py")["VERSION"]
