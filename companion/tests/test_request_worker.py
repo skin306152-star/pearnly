@@ -33,6 +33,9 @@ class FakeClient:
         self.calls.append(("next", body))
         return {"ok": True, "request": self.request}
 
+    def renew(self, body):
+        return self.complete(body)
+
     def complete(self, body):
         self.calls.append(("complete", body))
         if self.replies:

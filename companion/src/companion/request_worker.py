@@ -271,7 +271,7 @@ class RequestWorker:
     @staticmethod
     def _renew(client, ident: dict) -> bool:
         """交一个空块续租；回这件还是不是这台的。"""
-        reply = client.complete({**ident, "ok": True, "offset": 0, "content": "", "final": False})
+        reply = client.renew({**ident, "ok": True, "offset": 0, "content": "", "final": False})
         return reply.get("code") != STALE_CODE
 
     def _fail(self, client, ident: dict, code: str) -> None:

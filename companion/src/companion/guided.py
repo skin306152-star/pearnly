@@ -160,8 +160,31 @@ def _unit_line(account_dir, index: int, item: dict, mode: str, strict: bool) -> 
     return {"line": index, "name": name, "stkcod": stkcod, "units": units}
 
 
-def _cost_line(account_dir, index: int, item: dict) -> Optional[dict]:
-    """出库行没有成本基础（要新建的物料；结存 ≤ 0 且没有标准成本）而没给 ``cost_choice`` → 候选行 ``{line, name, stkcod, balance}``。"""
+def _stocked(account_dir, payload: Dict[str, Any]):
+    """``(行号, 存货码) → 这一行排到当天的位置时有没有货可扣``：与写行时同一个判断（``stock_costing.Book.covered``），不看此刻的结存——当天有
+    排在销货后面的盘盈时，此刻有货、排到那里却没有，写出来成本是 0。单号还没定，按排在同类单最后看；算不出来的按有货（照写时的）。"""
+    held: Dict[str, Any] = {}
+
+    def look(index: int, stkcod: str) -> bool:
+        from . import dbf_schema as S
+        from . import stock_costing, stock_location
+
+        try:
+            if not held:
+                day = S.be_yymmdd_to_greg(str(payload.get("docdate_be") or "").strip())
+                held.update(book=stock_costing.Book(account_dir, "\uffff", day), places=stock_location.plan(account_dir, payload),
+                            main=account_rules.main_location(account_dir))
+            place = (stkcod, stock_location.location_at(held["places"], index - 1) or held["main"])
+            held["book"].extend([place])
+            return held["book"].covered(stkcod, place, posopr=S.STCRD_POSOPR, seq=index)
+        except Exception:  # noqa: BLE001 — 仓不在、日期不对这些由写单那一步照旧拦
+            return True
+
+    return look
+
+
+def _cost_line(account_dir, index: int, item: dict, stocked) -> Optional[dict]:
+    """出库行没有成本基础（要新建的物料；排到的位置没有货可扣且没有标准成本）而没给 ``cost_choice`` → 候选行 ``{line, name, stkcod, balance}``。"""
     from .stock_sale import standard_cost
 
     if item.get("cost_choice") in (COST_GIVEN, COST_NONE):
@@ -172,9 +195,9 @@ def _cost_line(account_dir, index: int, item: dict) -> Optional[dict]:
     name = str(item.get("name") or "")
     if found is None:
         return {"line": index, "name": name, "stkcod": "", "balance": "0"}
-    if found["totbal"] > 0 or standard_cost(account_dir, found["stkcod"]) > 0:
+    if standard_cost(account_dir, found["stkcod"]) > 0 or (found["totbal"] > 0 and stocked(index, found["stkcod"])):
         return None
-    balance = Decimal(str(found["totbal"]))
+    balance = min(Decimal(str(found["totbal"])), Decimal(0))
     return {"line": index, "name": name, "stkcod": str(found["stkcod"]).strip(),
             "balance": format(balance.normalize(), "f") if balance else "0"}
 
@@ -273,7 +296,8 @@ def choices_needed(account_dir, payload: Dict[str, Any], mode: str) -> Optional[
     if lines:
         return unit_refusal(account_dir, lines)
     if strict and mode == STOCK_OUT:
-        lines = [row for row in (_cost_line(account_dir, index, item) for index, item in _stock_lines(payload, mode)) if row]
+        stocked = _stocked(account_dir, payload)
+        lines = [row for row in (_cost_line(account_dir, index, item, stocked) for index, item in _stock_lines(payload, mode)) if row]
         if lines:
             return Refusal(ERR_COST_BASIS_CHOICE,
                            "no cost basis for line " + ", ".join(str(row["line"]) for row in lines),

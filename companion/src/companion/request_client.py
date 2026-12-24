@@ -34,6 +34,9 @@ class Refused(Exception):
         return self.status == 401
 
 
+RENEW_TIMEOUT = 5.0
+
+
 class RequestClient:
     def __init__(self, backend_url: str, bearer_token: str, timeout: float = 30.0) -> None:
         self.backend_url = backend_url
@@ -62,3 +65,7 @@ class RequestClient:
 
     def complete(self, body: dict) -> dict:
         return self._post(self._complete, body, timeout=120.0)
+
+    def renew(self, body: dict) -> dict:
+        """续租（交一个空块）：读账套读到一半顺带做的，连不上很快就放手，不让读跟着停住。"""
+        return self._post(self._complete, body, timeout=RENEW_TIMEOUT)

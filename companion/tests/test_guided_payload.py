@@ -556,3 +556,34 @@ def test_an_operator_task_may_carry_only_the_four_keys_new_items_need():
     for extra in ({"guided": True}, {"due_date_be": "690130"}, {"supplier": {"type": "01"}}):
         assert not guided.operator_allowed({**four, **extra})
     assert not guided.operator_allowed({"items": [{"name": "x", "cost_choice": "none"}]})
+
+
+def test_the_cost_is_asked_when_the_goods_only_come_in_after_the_sale_in_the_order_of_the_day(acct):
+    """当天盘盈排在销货后面（Express 按动作排）：此刻有货、排到销货那里却没有，写出来成本是 0。写行与提问用同一个判断（12-24）。"""
+    from test_dbf_stock import _entry, _line, _write as _write_stock
+    _set(acct, "STMAS", "STKCOD", "ICE02", STNPR=0.0, TOTBAL=0.0, TOTVAL=0.0, MREMBAL=0.0, MREMVAL=0.0)
+    _set(acct, "STLOC", "STKCOD", "ICE02", LOCBAL=0.0)
+    from account_rules_fixture import seed
+    from account_rules_fixture import glacc
+    from test_dbf_stock import OFFSET_ACC
+    glacc(acct, (OFFSET_ACC, "ปรับปรุงสินค้า"))
+    seed(acct, "ISRUN", [{"DOCTYP": "JU", "PREFIX": "TK", "DOCNUM": "0000001", "JNLTYP": "00"}])
+    sale = _sale([_item("ICE02", 2, 30.0, "stock_sale")], **GUIDED)
+    counted = _write_stock(acct, _entry("TK", [_line("ICE02", 10, unit_cost="5")], docdate_be=sale["docdate_be"], account=OFFSET_ACC))
+    assert counted.ok, counted.error
+    assert _rows(acct, "STMAS", STKCOD="ICE02")[0]["TOTBAL"] == 10.0
+    res = _sell(acct, sale)
+    assert not res.ok and res.error_code == "COST_BASIS_CHOICE", (res.error_code, res.error)
+    answered = _sell(acct, _sale([_item("ICE02", 2, 30.0, "stock_sale", cost_choice="given", cost="5")], **GUIDED))
+    assert answered.ok, answered.error
+    assert _rows(acct, "STCRD", DOCNUM=answered.docnum)[0]["XTRNVAL"] == 10.0
+
+
+@pytest.mark.parametrize("raw, zh", [
+    ("the cash account of this account set '' is not postable", "现金科目 在 Express 中不能记账，请在 Express 中改为可记账的科目"),
+    ("payment method 'TR': account '1112-01' is not postable", "付款方式科目 1112-01 在 Express 中不能记账，请在 Express 中改为可记账的科目"),
+    ("payment method 'TR': its account is now '1112-02', not '1112-01'", "付款方式 TR 在 Express 中的科目已变更，请重新提交")])
+def test_the_log_names_the_cash_account_and_the_payment_method(raw, zh):
+    from companion import account_refusal
+    assert account_refusal.sentence(raw, "zh") == zh
+    assert all(account_refusal.sentence(raw, lang) for lang in ("th", "en", "ja"))
