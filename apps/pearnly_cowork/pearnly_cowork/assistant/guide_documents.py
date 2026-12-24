@@ -355,9 +355,12 @@ def _needs_choice(reason) -> bool:
     """没写成的原因是不是要人选一次：Express 的 ``choice_needed:…``、电脑停在单位要选，或 MR.ERP 推送时才读到的导入菜单 / 默认值
     （12-24 D-70：后两种原来不认，卡上只剩失败，要去别处选）。"""
     from pearnly_core.cc_desktop.wire import ack_rules
+    from pearnly_core.mrerp.push import known_parties
     from pearnly_cowork.assistant import tools
 
     reason = str(reason or "")
+    if known_parties.is_stop(reason):
+        return True  # 推 MR.ERP 停在「对方是哪个档」（D-104）
     return reason.startswith(tools.CHOICE_PREFIX) or ack_rules.error_code(reason) == ack_rules.UNIT_CHOICE \
         or any(code in reason for code in tools.MRERP_SETUP_CODES)
 

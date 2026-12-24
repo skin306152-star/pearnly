@@ -140,8 +140,8 @@ def prepare(doctype, name, document) -> dict:
     menu_view, master_view = choices.views(row, book)
     party_field = "supplier" if body["direction"] == "purchase" else "customer"
     found = frappe.db.get_value(doctype, name, ["doc_kind", "payment_method", party_field], as_dict=True) or {}
-    settled = units_of(row, book, body, found.get("doc_kind"))
-    needed = [*contracts.needed(menu_view, master_view, body["direction"]), *settled["needed"]]  # 一次问齐
+    settled, party = units_of(row, book, body, found.get("doc_kind")), party_of(row, body)
+    needed = [*contracts.needed(menu_view, master_view, body["direction"]), *party["needed"], *settled["needed"]]  # 一次问齐
     if needed:
         return {"hold": contracts.CHOICE, "needed": needed, "book": book}
     flat = contracts.history(body, company_name=row.company_name, doc_kind=found.get("doc_kind") or "",
@@ -150,7 +150,7 @@ def prepare(doctype, name, document) -> dict:
     return {"payload": contracts.payload(flat, own_tax_id=body["company"]["tax_id"], menus=menus,
                                          defaults=choices.with_department(defaults, body),
                                          products=contracts.products(body, _ledger_codes(row.name, body)),
-                                         units=settled["units"], answers=settled["answers"]),
+                                         units=settled["units"], answers=settled["answers"], party=party["frozen"]),
             "company": row, "direction": body["direction"], "book": book, "body": body, "doc_kind": found.get("doc_kind")}
 
 
@@ -165,6 +165,39 @@ def for_mrerp(body) -> dict:
         return body  # 没有「非库存、没挂物料」的行：不会有这一行，不必取用词
     # 这一行的品名同识别补行时的站点用词（`purchasing.recognition._vat_line_name`）：四种语言都认，站点语言改过的旧单照认
     return contracts.mark_expensed_vat(body, {frappe._("Non-claimable VAT", lang=language) for language in VAT_LINE_LANGUAGES})
+
+
+def party_of(row, body) -> dict:
+    """这张单的对方在 MR.ERP 里是哪个档（D-104，判法与题同 Express、与 Cowork 同一份 `known_parties`）→ ``{"frozen": 冻结进载荷的, "needed": 要人选的}``。
+    按这家公司从 MR.ERP 同步来的主档判；没同步过、散客与没有对方身份的不判（导入那一步现读，定不了就停下、回来再问）。"""
+    from pearnly_core.express_rules.push import choices as rules
+    from pearnly_core.mrerp.push import known_parties
+    from pearnly_erp_portal.express import choices as express_choices  # 同 :func:`prepare`
+
+    direction, party = body["direction"], body.get("party") or {}
+    if party.get("walk_in") or not (party.get("tax_id") or str(party.get("name") or "").strip(" -")):
+        return {"frozen": {}, "needed": []}
+    fields = express_contracts.pages(body)[0]["fields"]
+    own = rules.party_document_subject(fields, direction)
+    side = "buyer" if direction == "sales" else "seller"
+    family = rules.party_subject(direction, fields.get(f"{side}_tax"), fields.get(f"{side}_branch"), fields.get(f"{side}_name"))
+    remembered = {subject: value for subject, value in express_choices.chosen_many(row.name, "party", [own, family]).items() if value}
+    rows = _synced_parties(row.name, direction)
+    code, question = rules.party_in_book(fields, direction, rows, remembered) if rows else ("", None)
+    known = code if code != rules.NEW and any(entry["code"] == code for entry in rows) else ""
+    return {"frozen": known_parties.frozen(fields, direction, remembered, known),
+            "needed": question_context.with_context([question], fields, direction) if question else []}
+
+
+def _synced_parties(company, direction) -> list:
+    """这家公司从 MR.ERP 同步来的客户 / 供应商 ``[{code, name, tax_id, branch}]``（名称去掉称谓，同 MR.ERP 列表里的写法）。"""
+    from pearnly_core.express_rules.push.choices import _strip_prename
+    from pearnly_erp_portal.masters import access  # 主档归属口径唯一的家
+
+    doctype, name = ("ERP Customer", "customer_name") if direction == "sales" else ("ERP Supplier", "supplier_name")
+    return [{"code": r.express_code, "name": _strip_prename(r.name_text), "tax_id": r.tax_id or "", "branch": r.branch_no or ""}
+            for r in frappe.get_all(doctype, filters={**access.ledger_filters(company), "ledger": contracts.LEDGER_MRERP, "is_active": 1},  # bounded: 一家公司的对方主档
+                                    fields=["express_code", f"{name} as name_text", "tax_id", "branch_no"], limit_page_length=0)]
 
 
 def units_of(row, book, body, doc_kind) -> dict:
@@ -409,6 +442,21 @@ def _observe(connection, account_set, menus, masters):
     frappe.db.commit()
 
 
+def party_asked(row, book, body) -> list:
+    """导入那一步因对方档停下后要人选的：同步来的主档判得出就用它的题；它还没跟上（刚在 MR.ERP 多出来的档），按停下时存回的候选出。"""
+    from pearnly_core.express_rules.push import choices as rules
+    from pearnly_core.mrerp import masters as master_rules
+    from pearnly_core.mrerp.push import known_parties
+
+    found = party_of(row, body)
+    if found["needed"] or not found["frozen"]:
+        return found["needed"]
+    rows = ((choices.observed(row, book) or {}).get(master_rules.PARTIES) or {}).get(known_parties.SIDES[body["direction"]]) or []
+    fields = express_contracts.pages(body)[0]["fields"]
+    question = rules.party_in_book(fields, body["direction"], rows, found["frozen"]["answers"])[1] if rows else None
+    return question_context.with_context([question], fields, body["direction"]) if question else []
+
+
 def _conclude(doctype, name, values, prepared, book, company):
     """把导入结论记回单据并提交，回写下的值（没写回 None）。由 :func:`run` 经 `conflicts.retried` 调：重来只重来这一段。
 
@@ -433,7 +481,7 @@ def _conclude(doctype, name, values, prepared, book, company):
         else:
             menu_view, master_view = choices.views(fresh, book)
             needed = [*contracts.needed(menu_view, master_view, prepared["direction"]),
-                      *units_of(fresh, book, prepared["body"], prepared["doc_kind"])["needed"]]
+                      *party_asked(fresh, book, prepared["body"]), *units_of(fresh, book, prepared["body"], prepared["doc_kind"])["needed"]]
         values["ledger_needed"] = json.dumps(needed, ensure_ascii=False)
     else:
         values["ledger_needed"] = None
@@ -520,6 +568,11 @@ def answer(doctype, name, answers) -> bool:
         options = {option["code"]: option.get("name") or "" for option in (item or {}).get("options") or []}
         if not item or value not in options:
             return False
+        if item["kind"] == "party":
+            # 同税号几个档只记在这张单自己的键上（``record_subject``），其余按这一家记（同写 Express）
+            express_choices.remember(row.company, "party", item.get("record_subject") or item["subject"], value,  # loop-query: 一张单一个对方
+                                     options[value] or item.get("label") or "")
+            continue
         if item["kind"] == express_choices.ACCOUNT_SET:
             # 同期两本选哪本：与 Express 同一个记忆（这家公司 × 这个会计年度），`catalog.pick` 下次照它选
             express_choices.remember(row.company, item["kind"], item["subject"], value,  # loop-query: 停在单据上的几项

@@ -13,18 +13,16 @@ MR.ERP 建档只查编码重不重，不查税号、不查名称；自建的编�
 """
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import re
 import time
-import zlib
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.push import choices as rules
 from pearnly_core.mrerp import masters, session_cache
 
-MAPPING = "_mrerp_party"        # 冻结进载荷的 ``{"fields": 出题用的票面, "answers": {归类键: 值}}``
+MAPPING = "_mrerp_party"        # 冻结进载荷的 ``{"fields": 出题用的票面, "answers": {归类键: 值}, "code"?: 产品已定的编码}``
 PICKED = "_mrerp_party_code"    # 认出来的编码记在票上：取码（`_supplier_code` / `resolve_customer_code`）先看它，有它就不建档
 SIDES = {"purchase": "suppliers", "sales": "customers"}
 _MODULE = {"suppliers": "apmas", "customers": "armas"}
@@ -47,7 +45,7 @@ def cache_name(system_url, username, password, account_set, side) -> str:
 def _load(name) -> Optional[dict]:
     try:
         raw = session_cache._store().get(name)
-        value = json.loads(zlib.decompress(base64.b64decode(raw)).decode("utf-8")) if raw else None
+        value = json.loads(raw) if raw else None
     except Exception:  # noqa: BLE001 — 存的坏了、取不到：当没存过，重新导一次
         return None
     return value if isinstance(value, dict) and isinstance(value.get("rows"), dict) else None
@@ -58,8 +56,7 @@ def _save(name, rows: Mapping[str, list], at: float) -> None:
     if left <= 0:
         return
     try:
-        raw = base64.b64encode(zlib.compress(json.dumps({"at": at, "rows": rows}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")))
-        session_cache._store().set(name, raw.decode("ascii"), ex=left)
+        session_cache._store().set(name, json.dumps({"at": at, "rows": rows}, ensure_ascii=False, separators=(",", ":")), ex=left)
     except Exception:  # noqa: BLE001 — 存不进只是下次再导一次
         pass
 
@@ -102,6 +99,11 @@ class Directory:
         if side not in self._rows:
             self._rows[side] = self._read(side)
         return self._rows[side]
+
+    def codes(self, side) -> Optional[set]:
+        """列表里此刻有的编码（不取税号）；读不到回 None。"""
+        listed = listing(self.reader.listbox(_MODULE[side]))
+        return None if listed is None else {code for code, _label in listed.values()}
 
     def _read(self, side):
         listed = listing(self.reader.listbox(_MODULE[side]))
@@ -147,26 +149,42 @@ class Directory:
 # ── 这张票是哪一家 ──────────────────────────────────────────────────────────
 
 
-def frozen(fields: Mapping[str, Any], direction: str, remembered_party: Mapping[str, str]) -> Dict[str, Any]:
-    """准备推送时冻结进载荷的：出题用的票面（只留认对方要的几栏）与记过的相关答案。"""
+def frozen(fields: Mapping[str, Any], direction: str, remembered_party: Mapping[str, str], code: str = "") -> Dict[str, Any]:
+    """准备推送时冻结进载荷的：出题用的票面（只留认对方要的几栏）与记过的相关答案。``code``：产品自己的主档已定的编码。"""
     side = "buyer" if direction == "sales" else "seller"
     keys = [f"{side}_{key}" for key in ("name", "tax", "branch", "branch_text")] + ["buyer_customer_no", "ticket_key", "party_code", "party_picked"]
     return {"fields": {key: fields[key] for key in keys if fields.get(key) not in (None, "")},
-            "answers": rules.party_answers(remembered_party, fields, direction)}
+            "answers": rules.party_answers(remembered_party, fields, direction), **({"code": code} if code else {})}
+
+
+STOP_TEXT = "the party needs a choice among the records already in MR.ERP"
+
+
+def is_stop(reason) -> bool:
+    """推送停在「对方在 MR.ERP 里是哪个档要人选」（:func:`stop_reason`）：人选一次、用原按钮再推。"""
+    return STOP_TEXT in str(reason or "")
 
 
 def stop_reason(question: Mapping[str, Any], direction: str) -> str:
     """停下的原因：用写 Express 时同一组原因码，两产品照同一套「对方要选」处理与显示。"""
     who = "CUSTOMER" if direction == "sales" else "SUPPLIER"
-    return f"[{who}_{'DUP_SUSPECTED' if question.get('similar') else 'BRANCH_AMBIGUOUS'}] the party needs a choice among the records already in MR.ERP"
+    return f"[{who}_{'DUP_SUSPECTED' if question.get('similar') else 'BRANCH_AMBIGUOUS'}] {STOP_TEXT}"
 
 
 def settle(history: Dict[str, Any], mappings: Mapping[str, Any], direction: str, directory: "Directory", derived: str) -> Tuple[str, List[Dict[str, str]]]:
     """导入那一步定这张票挂哪个档（就地记在票上，:data:`PICKED`）→ ``(停下的原因 | "", 要存回去的候选行)``。读不到名录：停下、不新建。"""
+    told = (mappings or {}).get(MAPPING) or {}
+    if told.get("code"):
+        # 产品按自己同步来的主档已经定了（ERP）：只核这个编码此刻还在不在列表里，不为它取税号
+        codes = directory.codes(SIDES[direction])
+        if codes is None:
+            return masters.UNREADABLE, []
+        if told["code"] in codes:
+            history[PICKED] = told["code"]
+            return "", []
     rows = directory.rows(SIDES[direction])
     if rows is None:
         return masters.UNREADABLE, []
-    told = (mappings or {}).get(MAPPING) or {}
     fields = {**(history.get("fields") if isinstance(history.get("fields"), dict) else {}), **(told.get("fields") or {})}
     code, question = decide(fields, direction, rows, told.get("answers") or {}, derived)
     if question:
@@ -201,5 +219,5 @@ def decide(fields: Mapping[str, Any], direction: str, rows: List[Mapping[str, st
     return derived, None  # 以前自动建过的同一个
 
 
-__all__ = ["Directory", "FEW", "KEEP_SECONDS", "MAPPING", "PICKED", "SIDES", "asked_rows", "cache_name", "decide", "frozen", "listing",
+__all__ = ["Directory", "FEW", "KEEP_SECONDS", "MAPPING", "PICKED", "SIDES", "asked_rows", "cache_name", "decide", "frozen", "is_stop", "listing",
            "remember_read", "settle", "stop_reason"]

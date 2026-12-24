@@ -780,7 +780,8 @@ def mrerp_needed(company, doctype, picked=None, body=None, doc_kind=None):
              "options": [_option({**option, "name": _coded(option)}) for option in raw.get("options") or ()]}
             for raw in mrerp_contracts.needed(menu_view, master_view, direction)] + \
         ([{**raw, "value": "", "source": "", "direction": direction}
-          for raw in mrerp_push.units_of(row, (picked or {}).get("book"), body, doc_kind)["needed"]] if body else [])
+          for raw in [*mrerp_push.party_asked(row, (picked or {}).get("book"), body),
+                      *mrerp_push.units_of(row, (picked or {}).get("book"), body, doc_kind)["needed"]]] if body else [])
 
 
 def mrerp_body(doctype, name) -> tuple:
@@ -838,10 +839,12 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(No
         if not isinstance(answer, dict):
             frappe.throw(_("Invalid request"))
         key = (answer.get("kind"), answer.get("subject"))
+        item = asked.get(key)
+        if item is not None and item.get("record_subject"):
+            key = (key[0], item["record_subject"])  # 同税号几个档：一批里并成一题，答案逐张记在各自的键上
         if key in seen or answer.get("remember") is False:
             continue
-        item = asked.get(key)
-        offered = {option["code"]: option["name"] for option in item["options"]} if item is not None else {}
+        offered = {option["code"]: option.get("name") or option["code"] for option in item["options"]} if item is not None else {}
         value = code_rules.choose(answer.get("value"), list(offered))
         told = item_units.accepted(item, value) if item is not None and key[0] == choice_rules.UNIT else \
             (value, offered[value]) if value in offered else None
@@ -850,7 +853,7 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(No
         seen.add(key)
         checked.append((key, *told))
     for (kind, subject), value, label in checked:
-        if kind in (choices.ACCOUNT_SET, choice_rules.UNIT):
+        if kind in (choices.ACCOUNT_SET, choice_rules.UNIT, "party"):
             # overwrite-ok: 前面读记过的单位只用来判哪几题要问；写的是人刚选的值，不是读出再算的，后选的为准
             choices.remember(company, kind, subject, value, label)  # loop-query: 一张卡片答的几项，同一项只记一次
             continue

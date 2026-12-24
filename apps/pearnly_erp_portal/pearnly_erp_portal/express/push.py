@@ -133,10 +133,10 @@ def remember_picked_party(doctype, name) -> bool:
 
 
 def _face(doctype, name) -> tuple:
-    """存下的发票类单据按写账准备看到的票面 ``(公司, 方向, fields)``；没接 Express、单据不合形状回空票面（记不下只是写账时再问一次，
+    """存下的发票类单据按写账准备看到的票面 ``(公司, 方向, fields)``；没接账本（Express、MR.ERP）、单据不合形状回空票面（记不下只是写账时再问一次，
     不挡提交；不合形状的单写账准备另报原因）。"""
     company = frappe.db.get_value(doctype, name, "company") if doctype in (SALES, PURCHASE) else None
-    if not enabled(company):
+    if not enabled(company) and not mrerp_push.handles(company):
         return company, "", {}
     try:
         doc = contracts.checked(document(doctype, name))

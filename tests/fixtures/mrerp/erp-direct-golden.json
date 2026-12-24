@@ -474,6 +474,14 @@
      "url": "/apmas/component/bshlistboxdata.php"
     },
     {
+     "data": {
+      "txtapcodebegin": "เงินสด",
+      "txtapcodeend": "เงินสด"
+     },
+     "method": "POST",
+     "url": "/expapmas/component/expdata.php"
+    },
+    {
      "headers": {
       "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
      },
@@ -999,6 +1007,14 @@
      },
      "method": "POST",
      "url": "/apmas/component/bshlistboxdata.php"
+    },
+    {
+     "data": {
+      "txtapcodebegin": "เงินสด",
+      "txtapcodeend": "เงินสด"
+     },
+     "method": "POST",
+     "url": "/expapmas/component/expdata.php"
     },
     {
      "headers": {
