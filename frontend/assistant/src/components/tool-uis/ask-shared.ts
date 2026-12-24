@@ -428,6 +428,7 @@ export function itemQuestion(item: AskItem, company: string): AskQuestion {
     ...(item.original?.url ? { original: item.original } : {}),
     multiSelect: false,
     options,
+    ...(item.kind === "operator_void" ? { noOther: true } : {}),  // 只有作废 / 重试两条路，没有别的可填
     ...(item.search || item.options?.length ? { pickOnly: true } : {}),
     ...(item.search ? { search: { company, doc_id: item.docs[0] ?? "", kind: item.search } } : {}),
     ...(item.options?.length ? { choices: item.options } : {}),

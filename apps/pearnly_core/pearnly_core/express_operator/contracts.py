@@ -183,6 +183,15 @@ def dialog_answers(value) -> dict:
     return out
 
 
+OPERATOR_VOID = "operator_void"  # 补问卡上【作废】那一题的类（``left_empty``）
+
+
+def void_of(batch) -> dict:
+    """这一张的批次信息里带着的【作废】（``express_operator.left_empty``）：``{"docnum", "computer"}``，没有回空。"""
+    found = ((batch or {}).get("void") or {}).get(str((batch or {}).get("doc") or ""))
+    return found if isinstance(found, dict) and found.get("docnum") else {}
+
+
 def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, target: str = TARGET_EXPRESS,
                  form_choice: str = "", pay_route: str = "", dialog_answers_by_digest=None) -> dict:
     """直写载荷 → 代录载荷：加 ``entry_mode = operator`` 与批次信息，版本至少 16（旧版 CC 诚实拒收，不会被当直写写进 DBF）。
@@ -223,6 +232,9 @@ def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, targ
         answers = dialog_answers(dialog_answers_by_digest)
         if answers:  # 空的不写键：载荷与以前逐字节相同
             operator["dialog_answers"] = answers
+        void = void_of(batch).get("docnum")
+        if void:  # 人点了【作废】的那张空单号（CC 桌面版 1.12.66 起读，旧版忽略、照旧停下带单号交人）
+            operator["void_empty"] = str(void)[:20]
     return {**payload, "entry_mode": ENTRY_MODE, "operator": operator,
             "payload_version": max(int(payload.get("payload_version") or 1), floor)}
 

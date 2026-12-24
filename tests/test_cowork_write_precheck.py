@@ -1246,6 +1246,24 @@ class MenuChoice(unittest.TestCase):
         self.assertEqual([c for c in calls if c[0] == "record"],
                          [("record", "C9", "K9", "operator_form", "HP", MENU_OPTIONS[1], "HP")])
 
+    def test_an_empty_document_left_in_express_is_read_from_the_record_that_stopped(self):
+        """D-19：最近一次转了人工的推送记录里带「空单」记号的才报；没停的、旧版 CC 没带记号的、没有电脑的都不报。"""
+        partial = {"docnum": "RR0000045", "missing": ["total"], "empty": True}
+        meta = {"operator": {"batch": "t1", "doc": "h1", "reason": "partial_saved", "partial": partial}}
+        old = {"operator": {**meta["operator"], "partial": {k: v for k, v in partial.items() if k != "empty"}}}
+        docs = {name: {"last_push_status": status, "last_push_record": record}
+                for name, status, record in (("h1", "manual", "R1"), ("h2", "pending", "R2"), ("h3", "manual", "R3"), ("h4", "manual", "R4"))}
+        rows = [ns(name="R1", response_json=json.dumps({"meta": meta}), written_by_device=None, route_device="PC-1"),
+                ns(name="R3", response_json=json.dumps({"meta": old}), written_by_device="PC-1", route_device=""),
+                ns(name="R4", response_json=json.dumps({"meta": meta}), written_by_device=None, route_device=None)]
+        module, _calls, patcher = load(document(name="h1"), menu=MENU)
+        self.addCleanup(patcher.stop)
+        sys.modules["pearnly_cowork.history.storage"].read = lambda name: docs[name]
+        operator_source, asked = load_operator(module), []
+        with mock.patch.object(sys.modules["frappe"], "get_all", lambda doctype, **k: asked.append(k["filters"]["name"][1]) or rows, create=True):
+            self.assertEqual(operator_source.left_empty("CO1", list(docs)), {"h1": {"docnum": "RR0000045", "batch": "t1", "computer": "PC-1"}})
+        self.assertEqual(asked, [["R1", "R3", "R4"]])
+
     def test_a_document_with_broken_data_fails_alone_and_the_others_are_still_handed_in(self):
         """12-04 真机（同 ERP）：一张旧坏单在交单时算数抛错，整次开始失败、同批好单也交不出去。逐张隔离：坏的那张回滚、记错误
         日志、原因 read_failed，前后的好单照交。"""

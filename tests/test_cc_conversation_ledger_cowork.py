@@ -176,6 +176,21 @@ class OperatorTests(_Ledger):
         self.assertEqual((out["status"], out["reason"], self.submitted), ("failed", "push.no_writer", []))
         self.assertEqual(noted.call_args.args[:2], ("H1", "push.no_writer"))
 
+    def test_a_document_voiding_what_was_left_goes_only_to_the_computer_that_left_it(self):
+        # D-19：别的电脑没有这一批的开录记录，作废不了，还会另录一张
+        operator = {"company": "CO-T", "task": "TK1", "index": 1, "doc": "H1", "void": {"H1": {"docnum": "RR0000045", "computer": "PC-LEFT"}}}
+        self.task_ledgers["TK1"] = dict(CHOSEN_T8)
+        vars(self.doc).update(push_connection="EXP1", push_account_set=T9)
+        asked = []
+        with mock.patch.object(tools.destinations, "pin", lambda connection, key, chosen="": asked.append(chosen) or "PC-LEFT"):
+            tools._push_one("H1", route_device="PC-OLD", operator=operator)
+        self.assertEqual((asked, len(self.submitted)), (["PC-LEFT"], 1))
+        self.submitted.clear()
+        with mock.patch.object(tools.destinations, "pin", lambda connection, key, chosen="": "PC-OTHER"), \
+                mock.patch.object(tools.push_state, "record_failure", create=True):
+            out = tools._push_one("H1", operator=operator)
+        self.assertEqual((out["status"], out["reason"], self.submitted), ("failed", "push.no_writer", []))
+
     def test_an_old_batch_without_a_task_is_checked_by_company_as_before(self):
         vars(self.doc).update(push_connection="EXP1", push_account_set=T9)
         tools._push_one("H1", operator={"company": "CO-T", "index": 1, "doc": "H1"})

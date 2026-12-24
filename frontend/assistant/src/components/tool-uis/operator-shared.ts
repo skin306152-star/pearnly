@@ -309,12 +309,13 @@ export const operatorActions = {
     const gone = (reply?.gone ?? []).map((d) => ({ ...d, doc_id: String(d.doc_id), moves: [], gone: true }));
     return { documents, gone, next: typeof reply?.next_offset === "number" ? reply.next_offset : null, total: reply?.total };
   },
-  /** task：开始卡的代录任务（服务端在它的对话里预检：按本对话账套准备，已定就不问账套）；中途选那些不给。 */
-  precheck: async (company: string, docIds: readonly string[], task = "") => {
+  /** task：开始卡的代录任务（服务端在它的对话里预检：按本对话账套准备，已定就不问账套）；中途选那些不给。
+   *  stopped：写入中停下的补问卡的任务（留下空单头的多一题【作废】，服务端 `left_empty.ask`）。 */
+  precheck: async (company: string, docIds: readonly string[], task = "", stopped = "") => {
     if (!docIds.length) return { documents: [] as PrecheckDoc[], targets: [] as WriteTarget[], card: undefined as unknown };
     // 一批写进几份账套时服务端 target 为空、targets 列出每一份（张数多的在前，api.precheck）；旧服务端只给 target。
     // card：共用写账前置判定合成的「开始前确认」卡片（write_precheck，形状见 precheck-shared.ts）；旧服务端没有，页面按 documents 合成
-    const reply = await site.post<{ documents?: PrecheckDoc[]; target?: WriteTarget | null; targets?: WriteTarget[]; card?: unknown }>(API + "precheck", { company, doc_ids: JSON.stringify(docIds), ...(task ? { task } : {}) });
+    const reply = await site.post<{ documents?: PrecheckDoc[]; target?: WriteTarget | null; targets?: WriteTarget[]; card?: unknown }>(API + "precheck", { company, doc_ids: JSON.stringify(docIds), ...(task ? { task } : {}), ...(stopped ? { stopped } : {}) });
     const targets = reply?.targets?.length ? reply.targets : reply?.target ? [reply.target] : [];
     return { documents: (reply?.documents ?? []).map((d) => ({ ...d, doc_id: String(d.doc_id) })), targets, card: reply?.card };
   },
