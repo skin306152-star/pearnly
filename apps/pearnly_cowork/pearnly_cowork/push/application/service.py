@@ -749,20 +749,23 @@ def choices_view(history, connection, account_set_key=None, posting_kind=None, *
 def mrerp_choices_view(doc, loaded, account_set_key, fixed=None) -> dict:
     """推往 MR.ERP 的票要人选的（形状同 :func:`choices_view`）：抵不抵、没读到客户、定不出的付款（`push.mrerp.questions`，12-23），与随单
     新建的物料用哪个单位（`pearnly_core.mrerp.new_units`，用户 12-22；按已答的票面判，记费用的不问单位）。导入菜单与主档默认值按账套
-    选一次，另走 `connections.service.mrerp_menu`。没带账套的不问（推送那一步会拦）；没读到过主档的不问单位。只看不写。"""
+    选一次，另走 `connections.service.mrerp_menu`。没带账套的不问（推送那一步会拦）；没读到过主档的不问单位。只看不写。
+    另回 ``direction``（判出的进 / 销项，判不出是空串）：判不出时上面的题一道都出不来，由调用方先问方向（`precheck_source`，12-25 D-113）。"""
     key = str(account_set_key or "").strip()
     if not key:
         return {"needed": [], "options": {}}
-    needed = []
+    needed, direction = [], None
     try:
-        needed = _mrerp_questions(doc, loaded, key, fixed=_fixed(doc.name, loaded.doc.name, key, fixed))["needed"]
+        asked = _mrerp_questions(doc, loaded, key, fixed=_fixed(doc.name, loaded.doc.name, key, fixed))
+        needed, direction = asked["needed"], asked["direction"]
         target, _frozen, payload = mrerp_basis(doc, loaded, account_set_key, lock=False)
         needed = [*needed, *_mrerp_units(doc, loaded, target.account_set, payload)[1]]
     except (frappe.ValidationError, frappe.PermissionError):
         frappe.clear_messages()  # 去向本身有问题（账套目录变了、没有权限）：这里不拦，照旧由提交说明原因
     finally:
         frappe.db.rollback()
-    return {"needed": needed, "options": {}, "account_set": key}
+    # ``direction``：推送判出的进 / 销项（空串 = 判不出，要人先定方向，后面的题按方向才出得来；没判到这一步的不带）
+    return {"needed": needed, "options": {}, "account_set": key, **({"direction": direction} if direction is not None else {})}
 
 
 def _mrerp_questions(doc, loaded, account_set, *, fixed=None) -> dict:
