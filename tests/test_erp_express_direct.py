@@ -5770,9 +5770,9 @@ class PrintedTotal(PushModule):
         import json
         from pearnly_erp_portal.express import printed
         from pearnly_erp_portal.recognition import checks
-        only = {"printed": {"total": 107}, "voucher_kind": "tax_invoice"}
+        only = {"printed": {"total": 107}, "voucher_kind": "tax_invoice", "document_type": "tax_invoice"}
         for result, held in ((only, True), ({**only, "voucher_kind": "receipt_tax_invoice"}, True), ({**only, "voucher_kind": "bill_invoice"}, False),
-                             ({"printed": {"total": 107}}, False), ({**only, "printed": {"total": 107, "subtotal": 107}}, False),
+                             ({"printed": {"total": 107}}, False), ({**only, "voucher_kind": "receipt_tax_invoice", "document_type": "simplified_tax_invoice"}, False), ({**only, "printed": {"total": 107, "subtotal": 107}}, False),
                              ({**only, "printed": {"total": 107, "vat": 7}}, False)):
             marks = checks.marks(result)
             self.assertEqual(printed.vat_unread(marks["ocr_review"]), held, result)
@@ -5785,6 +5785,20 @@ class PrintedTotal(PushModule):
         self.assertEqual(json.loads(printed.vat_seen(review)), {"codes": [], "total": 107.0, "due": "2026-12-31"})
         for same in (None, "", "bad", self.MARK):
             self.assertEqual(printed.vat_seen(same), same)
+
+    def test_only_the_confirmation_on_the_document_page_lets_it_through(self):
+        from unittest import mock
+        from pearnly_erp_portal.express import printed
+        review = '{"codes":[],"total":107.0,"vat_unread":true}'
+        row = self.document(ocr_review=review, printed_total=170, grand_total=107, vat_amount=0, ledger_state="held", ledger_reason=E.PRINTED_TOTAL_MISMATCH)
+        with mock.patch.object(self.push, "send") as sent, mock.patch.object(frappe.db, "commit", lambda: None, create=True), \
+                mock.patch.object(frappe, "get_doc", mock.MagicMock()), mock.patch.object(frappe, "as_json", str, create=True):
+            printed.set_total(self.push.PURCHASE, "PI-1", 107)  # 改正合计不算确认没有税
+            self.assertEqual(printed.hold(self.push.PURCHASE, "PI-1"), E.PRINTED_VAT_MISSING)
+            row.update(ledger_state="held", ledger_reason=E.PRINTED_VAT_MISSING)
+            printed.set_total(self.push.PURCHASE, "PI-1", 107, without_vat=True)
+            self.assertIsNone(printed.hold(self.push.PURCHASE, "PI-1"))
+            self.assertEqual(sent.call_count, 2)
 
     def test_a_recognized_document_without_its_printed_total_is_held_before_express(self):
         """BJC 第 7 页那张（缺第 2 页）：票面合计没读到，ERP 按已有明细算出 41,589.83，原来照写进 Express。"""

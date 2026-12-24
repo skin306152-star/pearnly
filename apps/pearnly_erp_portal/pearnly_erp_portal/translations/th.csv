@@ -1361,6 +1361,7 @@ Record customer payments,บันทึกเงินที่รับจา�
 Record only,ลงบัญชีอย่างเดียว
 Record purchases,บันทึกการซื้อ
 Record sales,บันทึกการขาย
+Record without VAT,บันทึกโดยไม่มีภาษีมูลค่าเพิ่ม
 Recorded,บันทึกแล้ว
 Recorded a collection,บันทึกรับชำระแล้ว
 Recorded a count,บันทึกจำนวนที่นับได้แล้ว
@@ -2590,6 +2591,7 @@ erp.work.view.calendar,ปฏิทิน
 erp.work.view.mine,การ์ดของฉัน
 erp.work.view.table,ตาราง
 express.action.markHandled,ทำเครื่องหมายว่าจัดการใน Express แล้ว
+express.action.withoutVat,บันทึกโดยไม่มีภาษีมูลค่าเพิ่ม
 express.code.ACCOUNT_BUSY_LOCKED,Express กำลังเปิดชุดบัญชีนี้อยู่ ระบบจะส่งให้อัตโนมัติเมื่อปิด Express
 express.code.ACCOUNT_COMPANY_MISMATCH,ชุดบัญชีที่เลือกเป็นของบริษัทอื่น กรุณาตรวจสอบชุดบัญชี
 express.code.ACCOUNT_DIR_NOT_ALLOWED,CC เดสก์ท็อปไม่มีสิทธิ์บันทึกข้อมูลลงชุดบัญชีนี้ กรุณาตรวจสอบชุดบัญชีที่เลือกใน CC เดสก์ท็อป

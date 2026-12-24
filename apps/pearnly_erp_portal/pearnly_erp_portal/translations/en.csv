@@ -1361,6 +1361,7 @@ Record customer payments,Record customer payments
 Record only,Record only
 Record purchases,Record purchases
 Record sales,Record sales
+Record without VAT,Record without VAT
 Recorded,Recorded
 Recorded a collection,Recorded a collection
 Recorded a count,Recorded a count
@@ -2590,6 +2591,7 @@ erp.work.view.calendar,Calendar
 erp.work.view.mine,My cards
 erp.work.view.table,Table
 express.action.markHandled,Mark as handled in Express
+express.action.withoutVat,Record without VAT
 express.code.ACCOUNT_BUSY_LOCKED,Express has this account set open. It is sent automatically once Express is closed
 express.code.ACCOUNT_COMPANY_MISMATCH,The chosen account set belongs to another company. Check the account set
 express.code.ACCOUNT_DIR_NOT_ALLOWED,CC Desktop is not allowed to write to this account set. Check the account set chosen in CC Desktop

@@ -1361,6 +1361,7 @@ Record customer payments,顧客の入金を記録
 Record only,記帳のみ
 Record purchases,仕入入力
 Record sales,売上入力
+Record without VAT,付加価値税なしで記録
 Recorded,記録しました
 Recorded a collection,入金を記録しました
 Recorded a count,実数を記録しました
@@ -2590,6 +2591,7 @@ erp.work.view.calendar,カレンダー
 erp.work.view.mine,自分のカード
 erp.work.view.table,テーブル
 express.action.markHandled,Express で処理済みにする
+express.action.withoutVat,付加価値税なしで記録
 express.code.ACCOUNT_BUSY_LOCKED,Express でこの帳簿が開かれています。Express を閉じると自動で送信されます
 express.code.ACCOUNT_COMPANY_MISMATCH,選んだ帳簿は別の会社のものです。帳簿を確認してください
 express.code.ACCOUNT_DIR_NOT_ALLOWED,CC デスクトップはこの帳簿に書き込めません。CC デスクトップの帳簿設定を確認してください

@@ -48,16 +48,17 @@ def hold(doctype, name):
                                   row.get("net_payable"), vat_unread(row.get("ocr_review")), row.get("vat_amount"))
 
 
-# 停在这几种原因上的单，票面合计补对后当场重新准备、写账（不用作废重开）；正式税票没有税额的，人再填一次票面合计就是确认票上没有税
+# 停在这几种原因上的单，票面合计补对后当场重新准备、写账（不用作废重开）；停在正式税票没有税额上的，人确认按没有税写（:func:`set_total`）
 RELEASE = (contracts.PRINTED_TOTAL_MISSING, contracts.PRINTED_TOTAL_MISMATCH, contracts.PRINTED_VAT_MISSING)
 LOCKED = (contracts.WRITTEN, contracts.MISMATCH)  # 已写进账本：票面合计不再改（改了也到不了账本）
 EDIT_SUBJECT = "pearnly.document_edit"  # 改动依据的记录（Comment.subject，同 Cowork `assistant.document_checks`）
 
 
-def set_total(doctype, name, value, *, basis="", by="user", release=True) -> dict:
+def set_total(doctype, name, value, *, basis="", by="user", release=True, without_vat=False) -> dict:
     """补 / 改一张单的票面合计（调用方已核过这张单的开单权）：已提交的单也能改（只这一栏，2026-11-03 主会话定），
     原生版本记录留谁、何时、改前改后；``basis`` 依据（CC 改时必填）另记一条。停在票面合计上的单当场重新准备写账；``release``
-    为假（CC 对话里改，B3：写入只走计划）只改数，单据的写账状态不动，由写入计划推。"""
+    为假（CC 对话里改，B3：写入只走计划）只改数，单据的写账状态不动，由写入计划推。
+    ``without_vat``：人在单据页确认正式税票上没有税（`express.api.write_without_vat`），去掉「只读到总额」的标记；改合计不算确认。"""
     from pearnly_core.tax_documents import amounts
 
     if doctype not in (PURCHASE, SALES):
@@ -73,7 +74,7 @@ def set_total(doctype, name, value, *, basis="", by="user", release=True) -> dic
         frappe.throw(frappe._("Invalid request"))
     old = float(row.printed_total or 0)
     changed = {"printed_total": float(total)}
-    if vat_unread(row.ocr_review):
+    if without_vat:
         changed["ocr_review"] = vat_seen(row.ocr_review)
     frappe.db.set_value(doctype, name, changed, update_modified=False)
     frappe.get_doc({"doctype": "Version", "ref_doctype": doctype, "docname": name,

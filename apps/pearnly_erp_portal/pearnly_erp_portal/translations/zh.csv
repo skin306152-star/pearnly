@@ -1361,6 +1361,7 @@ Record customer payments,记录客户付款
 Record only,只记账
 Record purchases,采购录入
 Record sales,销售录入
+Record without VAT,按无增值税录入
 Recorded,已入账
 Recorded a collection,录入了收款
 Recorded a count,记录了实盘数
@@ -2590,6 +2591,7 @@ erp.work.view.calendar,日历
 erp.work.view.mine,我的卡片
 erp.work.view.table,表格
 express.action.markHandled,标记为已在 Express 手工处理
+express.action.withoutVat,按无增值税录入
 express.code.ACCOUNT_BUSY_LOCKED,Express 正在使用此账套，关闭后将自动推送
 express.code.ACCOUNT_COMPANY_MISMATCH,所选账套属于其他公司，请核对账套
 express.code.ACCOUNT_DIR_NOT_ALLOWED,CC 桌面版没有此账套的写入权限，请检查 CC 桌面版所选账套

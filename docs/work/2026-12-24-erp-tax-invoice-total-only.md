@@ -9,7 +9,8 @@
 **改法**
 - 识别结果带上票面种类 `voucher_kind`；`recognition.checks.marks` 用共用判据，在识别标记里记 `vat_unread`。
 - 写账前的核对（`express.printed.hold`）多一条：有这个标记、单据上也没有税额就停，原因 `express.printed_vat_missing`。Express 直写、代录、MR.ERP 走同一处。
-- 出口：采购单「修改」后以人改的为准；补了税额的照写；已提交的单改票面合计也算确认。销售单作废后重新录入。
+- 出口：补了税额的照写；票上确实没有税的，单据的 Express 弹窗点「按无增值税录入」。改票面合计、「修改」别的栏都不算确认。
+- 按票面改判成简易税票 / 收据的（没印买方、没有卖方税号）只印总额是正常的，两个产品都不拦（Cowork 原来会拦，`express_rules.push.ledger`）。
 
 读法、提示词、别的字段都没变；`recognition/claude.py` 在识别指纹范围里，只多带一个键。
 

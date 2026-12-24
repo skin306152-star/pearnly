@@ -428,9 +428,21 @@
 			...(info.vat_whole ? [{fieldtype: "Check", fieldname: "vat_whole", label: __("Whole document taxed"),
 				read_only: 1, default: 1}] : []),
 			// 题另起一节：共用排法的顶部单号 / 对方带分栏，不另起会把上面的状态几格挤进左半栏（代码审查 12-17）
-			...(form ? [{fieldtype: "Section Break"}, ...form.fields] : []),
-			// 结果不明、要人核对的（MR.ERP；Express 而原来那台电脑核不了）：人去账本里看过后记下（同 Cowork 复核页「核对」那张：结果 + 单号）
-			...(info.can_check ? p.unknown_fields(mrerp_ledger, Boolean(info.void)) : []),
+			...(info.needed?.length ? [{fieldtype: "Section Break"}, ...needed_fields(info.needed, direction)] : []),
+			// MR.ERP 结果不明：人去 MR.ERP 看过后记下（同 Cowork 复核页「核对」那张：结果 + 单号）
+			...(info.can_check ? [
+				{fieldtype: "Select", fieldname: "outcome", label: __("mrerp.unknown.outcome"), reqd: 1,
+					options: [{value: "entered", label: __("mrerp.unknown.entered")},
+						{value: "not_entered", label: __("mrerp.unknown.not_entered")}]},
+				{fieldtype: "Data", fieldname: "check_docnum", label: __("MR.ERP No."), depends_on: "eval:doc.outcome==='entered'"},
+			] : []),
+			// 停在「税务发票没有税额」：票上确实没有税的，人确认后按没有税写（D-51）
+			...(info.can_skip_vat ? [{fieldtype: "Button", fieldname: "without_vat", label: __("express.action.withoutVat"), click: async () => {
+				await p.call(api + "write_without_vat", {doctype, name}, "POST");
+				p.success(__("Entering"), "submit");
+				cur_dialog?.hide();
+				await reload?.();
+			}}] : []),
 			// 收银日汇总 / 退货单停住时的出口：人在 Express 里手工处理好了，标一下就不再写（主会话 10-26）
 			...(info.can_mark_handled ? [{fieldtype: "Button", fieldname: "mark_handled", label: __("express.action.markHandled"),
 				click: () => frappe.prompt([{fieldtype: "Small Text", fieldname: "reason", label: __("Reason"), reqd: 1}], async values => {
