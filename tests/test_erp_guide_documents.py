@@ -176,6 +176,8 @@ class Base(unittest.TestCase):
         operator.remembered_payment = lambda company, record: self.remembered
         self.no_warehouse = False
         operator._warehouse_missing = lambda company, chosen: self.no_warehouse
+        operator.unit_left = lambda company, doc: doc.name in self.unit_open   # 单位还没定的那几张
+        self.unit_open = set()
         operator.uploads = lambda company, period, batches: {
             "LI-1": {"state": "done", "code": "", "documents": [{"doc_id": "I:LI-1"}, {"doc_id": "I:LI-2"}]},
             "LI-3": {"state": "reading", "code": ""}}
@@ -403,6 +405,15 @@ class Confirm(Base):
         self.assertEqual(SUBMITTED, [])
         [row] = G.result(CTX, ["I:LI-1"])["rows"]
         self.assertEqual((row["status"], row["reason_text"]), ("held", "未选付款方式"))  # 结果行可见
+
+    def test_a_ticket_whose_unit_is_open_is_not_submitted_and_its_row_asks_for_a_choice(self):
+        # D-106：同一批前一张刚建出的物料，单位和这张写的不一样：不拿去撞「单位未定义」，卡片转回出题
+        self.unit_open = {"LI-1"}
+        self.records["LI-1"].line_choices = json.dumps({"lines": [{"decided": True}], "payment_decided": True})
+        [row] = G.confirm(CTX, ["I:LI-1"], "guide:RUN1:5")["docs"]
+        self.assertEqual((row["status"], row["reason"], SUBMITTED), ("held", G.UNIT_UNDECIDED, []))
+        [row] = G.result(CTX, ["I:LI-1"])["rows"]
+        self.assertEqual((row["status"], row.get("choose")), ("held", True))
 
     def test_a_refused_submission_with_a_remembered_payment_is_not_reported_as_payment_not_chosen(self):
         # 12-14 线上实测 A：对方付款记住了（提交前写回记录），提交被网页同一个入账函数拒了、整张回滚（付款写回一起回滚）。

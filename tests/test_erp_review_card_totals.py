@@ -70,7 +70,8 @@ _module("pearnly_core.line_binding")
 _module("pearnly_core.originals").__path__ = []
 _module("pearnly_core.originals.registered")
 _module("pearnly_core.originals.rules", recognition_type=None, UPLOAD_MAX_BYTES=1)
-_module("pearnly_erp_portal.integrations.line_items", choices_of=lambda doc: json.loads(doc.get("line_choices") or "null"),
+_module("pearnly_erp_portal.integrations.line_items", settle_new=lambda doc, value: [], received=lambda doc: "",
+        choices_of=lambda doc: json.loads(doc.get("line_choices") or "null"),
         _party=lambda doc, result: ("", ""), _place=lambda doc, value, payload: None)
 _module("pearnly_erp_portal.products.line_memory",
         suggest=lambda row, **kw: {"item_type": "service", "product": None, "decided": False})
