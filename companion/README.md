@@ -273,7 +273,7 @@
     单头 GLJNL 的 CREDAT / CHGDAT = 录入当天、USERID = 单头录入人（同 APTRN / ARTRN 的 USERID）；明细 GLJNLIT 的 CHGDAT = 当天、
     CHGTIM = HHMM（C(4)）。CREBY 仍是机器标记 PEARNLY（认 CC 写的凭证靠它）。只补表里有的栏，老账套缺栏不写。
     62 套离线回放（逐字段比新旧写法、只有这几栏变化）要在测试机上跑，**跑过才合**。
-- 1.12.66（正式号，用户 12-24 定；1.12.50–1.12.65 被测试包用掉，跳过；**先部署服务端再发**，旧服务端会拒 Opus 5.6、代录的 AI 接手整单转人工；`docs/work/2026-12-22-cc-b3-integration.md`）：
+- 1.12.66 起（每个测试包一个新号，**正式号 = 冻结头打出来的号**；1.12.50–1.12.65 被测试包用掉，跳过；**先部署服务端再发**，旧服务端会拒 Opus 5.6、代录的 AI 接手整单转人工；`docs/work/2026-12-22-cc-b3-integration.md`）：
   - 账套名单：没读成的数据根、账套沿用上次报的（服务器不在、读到一半卡住、登记表或 ISINFO 被 Express 占着、读途中断网），隔 1–60 分钟自己再读；
     真删了的照样消失（`account_probe.Unread`、`projection_refresh.with_unread`）。
   - 目录上报读全：商品、客户、供应商、科目、仓库、部门不再有行数上限，另带 `catalog.truncated`、`accounts_truncated`；三张主档合计 24 MB 为止。
