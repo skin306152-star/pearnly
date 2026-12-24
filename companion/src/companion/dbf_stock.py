@@ -337,6 +337,7 @@ def write_stock_entry(
     if book is None:
         return DbfWriteResult(False, error_code=ERR_BOOK,
                               error=f"no single {payload.get('book') or doctype} book (DOCTYP {kind}) in ISRUN")
+    # 部门（12-24 真机 TK2400001，TK 簿默认 CPI）：盘点只写单头，明细与凭证都空，凭证那两个科目设了「使用部门」也不带
     # 盘点没给科目：对方科目按存货的科目组取（见 ``_write``），这里留空、不查 TK 簿的默认科目；人在 ERP 里选过的照旧用
     account = str(payload.get("account") or "").strip() or ("" if doctype == COUNT else book["account"])
     depcod = account_rules.department(depcod, book["depcod"])  # 没给的照单据簿默认，同采购 / 销售（12-22 补接）
@@ -608,7 +609,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
                 docnum, seq, docdat, stkcod, str(item.get("name") or ""), float(trn),
                 float(price_digits.rounded(unit_cost, book.digits) if unit_cost else 0), val=float(value if kind == ISSUE else signed_value),
                 rem_bal=out.fields["MREMBAL"], rem_val=out.fields["MREMVAL"], posopr=line_posopr,
-                unit=unit, depcod=depcod, accnumdr=account if kind == ISSUE else "", accnumcr=account if kind != ISSUE else ""),
+                unit=unit, depcod="" if count else depcod, accnumdr=account if kind == ISSUE else "", accnumcr=account if kind != ISSUE else ""),
                 unit, stock_location.location_at(locations, seq - 1))
             # 原生：明细的品名栏是单头备注（没写备注时原生写什么待实录，先照旧写品名），批次链指当前那一批、结存记写前；
             # 增加的行成为新的一批（LOT*），NETVAL = 货值；减少的行 NETVAL 0；单价 0 的行 UNITPR / XUNITPR 空
@@ -689,7 +690,7 @@ def _post(account_dir, kind, docnum, docdat, account, remark, total, inventory, 
         journal.close()
     entries = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
     stamp = {"CHGDAT": today, "CHGTIM": _dt.datetime.now().strftime("%H%M")} if native else {}
-    written = [{**_gl_line(docnum, SEQIT, docdat, acc, descrp, side, _q2(amount), depcod, departmental), **stamp}
+    written = [{**_gl_line(docnum, SEQIT, docdat, acc, descrp, side, _q2(amount), "" if doctype == COUNT else depcod, departmental), **stamp}
                for side, acc, amount in rows]
     try:
         for line in written:
@@ -726,11 +727,12 @@ def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: L
                 if (r.DOCNUM or "").strip() == docnum]
         signed = sum((_dec(r.XTRNVAL) * (-1 if (r.POSOPR or "").strip() == S.STCRD_POSOPR_ISSUE else 1) for r in rows),
                      Decimal(0))
-        departments = {account_rules._gv(r, "DEPCOD") for r in rows} if account_rules.has_field(table, "DEPCOD") else {depcod}
+        departments = {account_rules._gv(r, "DEPCOD") for r in rows} if account_rules.has_field(table, "DEPCOD") else set()
     finally:
         table.close()
-    if departments - {depcod}:
-        fail(f"detail departments {sorted(departments)}, expected {depcod!r}", "STCRD")
+    on_lines = "" if account_rules._gv(heads[0], "POSOPR") == S.STCRD_POSOPR_COUNT else depcod  # 盘点只有单头带部门
+    if departments - {on_lines}:
+        fail(f"detail departments {sorted(departments)}, expected {on_lines!r}", "STCRD")
     if len(rows) != line_count or _q2(signed) != _q2(total):
         fail(f"{len(rows)} detail rows worth {signed}, expected {line_count} worth {total}", "STCRD")
     entries = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
