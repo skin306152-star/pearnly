@@ -2200,9 +2200,9 @@ class AskBeforeSave(LineItemsBase):
         self.assertEqual(self.saved, ["LI-1"])
         self.assertEqual(self.replies[-1][:2], [{"saved": "LI-1"}, {"card": "LI-2"}])
 
-    def test_a_linked_company_waits_for_the_write_receipt_like_the_card_save_and_leaves_the_queue_for_later(self):
-        # 接 Express 的公司：存下后照卡片「保存」等写账回执（先三个点，结果用这次的回复令牌回；等不到才回「录入中」），
-        # 这一步不开始排着的下一张（回复令牌只能用一次），它留在会话里
+    def test_a_linked_company_waits_for_the_write_receipt_like_the_card_save_with_the_next_ticket_after_the_result(self):
+        # 接 Express 的公司：存下后照卡片「保存」等写账回执（先三个点，结果用这次的回复令牌回；等不到回「录入中」、记欠条），
+        # 排着的下一张照常开始，它的卡跟在结果 / 兜底后面一起回（回复令牌只能用一次）
         from pearnly_erp_portal.integrations import line_cards
 
         question, = self.save()
@@ -2214,10 +2214,25 @@ class AskBeforeSave(LineItemsBase):
                 patch("pearnly_core.line_ui.receipt.start", return_value=True) as start:
             self.press(question, 0)
         self.assertEqual(self.saved, ["LI-1"])
-        self.assertEqual(start.call_args.args[2], "r")                      # 这次的回复令牌交给等回执
-        self.assertEqual(start.call_args.args[3][0]["quickReply"]["items"][0]["action"]["label"], "View result")
-        self.assertEqual(self.sessions["U1"]["payload"][line_questions.WAITING], ["LI-2"])
+        key, to, token, fallback = start.call_args.args
+        self.assertEqual((to, token), ("U1", "r"))                               # 这次的回复令牌交给等回执
+        self.assertEqual(fallback[0]["quickReply"]["items"][0]["action"]["label"], "View result")
+        self.assertEqual(fallback[1:], [{"card": "LI-2"}])
+        self.assertEqual(start.call_args.kwargs["args"]["then"], [{"card": "LI-2"}])
+        self.assertTrue(start.call_args.kwargs["owed"])                          # 回了兜底记欠条，没写成的之后推一次
         self.assertIsNone(getattr(frappe.local, line_questions.AWAITING, None))
+        doc = self.docs["LI-1"]
+        with patch.object(line_cards, "result", return_value={"saved": "PD-1"}), \
+                patch.object(frappe, "get_doc", return_value=doc):
+            self.assertEqual(line_cards.resume("LI-1", "PD-1", [{"card": "LI-2"}]), [{"saved": "PD-1"}, {"card": "LI-2"}])
+
+    def test_a_failure_while_asking_on_save_still_answers_what_is_needed_with_edit(self):
+        with patch.object(line_questions, "_head", side_effect=RuntimeError("boom")), \
+                patch.object(line_questions.frappe, "log_error") as log:
+            reply, = self.save()
+        self.assertEqual(reply["quickReply"]["items"][0]["action"]["label"], "Edit")
+        self.assertEqual(self.saved, [])
+        self.assertEqual([c.kwargs.get("title") for c in log.call_args_list].count("ERP LINE save question failed"), 1)
 
     def test_what_line_cannot_ask_still_says_what_is_needed_with_edit(self):
         # Express 那侧提交前才判出的（`express.api.preflight`），出卡前那套问不出题：照旧回要定的项 +【编辑】，会话不动

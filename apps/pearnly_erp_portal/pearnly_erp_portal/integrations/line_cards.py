@@ -461,16 +461,17 @@ def choice_reason(needed) -> str:
     return " · ".join(part for part in (_("guide.reason.held"), *parts) if part)
 
 
-def resume(intake, name=""):
-    """（`line_receipt` 的短任务）写账回执到了：回这张的结果；还在录入回 None 接着等。``name``：等的那张单（同等结果的键）。"""
+def resume(intake, name="", then=()):
+    """（`line_receipt` 的短任务）写账回执到了：回这张的结果；还在录入回 None 接着等。``name``：等的那张单（同等结果的键）。
+    ``then``：同一步里接着要发的话（卡片「保存」时接着问、问完存的那一步排着的下一张，`line_questions`），跟在结果后面一起回。"""
     doc = frappe.get_doc("ERP LINE Intake", intake)
     message = result(doc, name=name)
-    return [message] if message else None
+    return [message, *then] if message else None
 
 
-def owed(intake, name=""):
+def owed(intake, name="", then=()):
     """（`line_receipt.resume_owed` 的短任务）回过兜底「录入中」之后有了结论：没写成的（失败、停下要人处理、结果不明）回要推送的
-    结果（12-03 NLT #6）；写成的回 ``[]``（不推，点【查看结果】看得到）；还在录入回 None。"""
+    结果（12-03 NLT #6）；写成的回 ``[]``（不推，点【查看结果】看得到）；还在录入回 None。``then`` 已随兜底回过，这里不再带。"""
     from pearnly_erp_portal.express import contracts as express_contracts
 
     doc = frappe.get_doc("ERP LINE Intake", intake)

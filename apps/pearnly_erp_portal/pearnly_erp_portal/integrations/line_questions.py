@@ -49,8 +49,8 @@ CARRY_OF = "intake_carry_of"  # 那一张是哪张票（没给本人看过，还
 HEAD = "intake_head"        # 开头那段（账套组 + 对方档）已答的题：``{收单记录名: [题的键]}``，整份判定时跳过
 # 卡片「保存」时还有题没答、在 LINE 里接着问的票（D-115，:func:`ask_before_save`）：问完不再出卡，就在那一步照常保存
 SAVE_AFTER = "intake_save_after"
-# 这一次处理里刚存下、在排写账要等回执的那张（``(收单记录, 单据名)``）：只放在 ``frappe.local`` 上，不进会话；发回复的那一处照卡片
-# 「保存」等回执（`handlers._await`），这一步不再开始排着的下一张（回复令牌只能用一次）
+# 这一次处理里刚存下、在排写账要等回执的那张（``(收单记录, 单据名)``）：只放在 ``frappe.local`` 上，不进会话，每个入口开头清掉
+# （:func:`forget_awaiting`）；发回复的那一处照卡片「保存」等回执（`handlers._await`），这一步别的话跟在结果后面一起回
 AWAITING = "pearnly_erp_line_saved_await"
 # 会话里这几项是识别后的提问：答题中又点菜单重选「ซื้อ / ขาย」、取消重选时不丢（`line_flow.start` / `cancel`）
 KEPT = (line_items.ASKING, line_ask.KEY, WAITING, READING, HEAD, CARRY, CARRY_OF, SAVE_AFTER)
@@ -71,17 +71,22 @@ def send(line_user_id, messages, reply_token=""):
         line_out.reply_or_push(line_user_id, messages, reply_token)
 
 
+def forget_awaiting():
+    """清掉这一次处理里要等回执的记号（:data:`AWAITING`）：每个入口开头、出错兜底时调，不让它留到同一进程的下一个事件。"""
+    setattr(frappe.local, AWAITING, None)
+
+
 def _awaited(messages, reply_token="") -> list:
-    """取走这一次处理里要等回执的那张（:data:`AWAITING`）交 `handlers._await`：等上了回空；等不了（有别的话要回、没有回复令牌）回
-    要发的消息（原来的 + 兜底那句）。没有要等的原样回。"""
+    """取走这一次处理里要等回执的那张（:data:`AWAITING`）交 `handlers._await`（这一步别的话跟在结果后面一起回）：等上了回空；
+    手里没有回复令牌回要发的消息（兜底那句 + 原来的）。没有要等的原样回。"""
     waiting = getattr(frappe.local, AWAITING, None)
     if not waiting:
         return list(messages or ())
-    setattr(frappe.local, AWAITING, None)
+    forget_awaiting()
     from pearnly_erp_portal.integrations import handlers
 
-    doc, created = waiting
-    return handlers._await(doc, reply_token, created, before=list(messages or ()))
+    name, created = waiting
+    return handlers._await(frappe.get_doc(intake.DOCTYPE, name), reply_token, created, then=list(messages or ()))
 
 
 def _text(text):
@@ -223,6 +228,7 @@ def _finished(payload, doc) -> list:
 def read_done(line_user_id, name):
     """（`line_receipt` 的短任务，按发票人的身份与语言）这张等的主档读完了：放回排队最前，不发（12-18 不推送）——本人点那句
     「正在读取」带的【继续】（或下次有动作）时接着问、出卡。"""
+    forget_awaiting()  # 上一个事件出错留下的记号不带进这一步
     from pearnly_core import line_session
     from pearnly_core.line_ui import receipt as line_receipt
 
@@ -438,6 +444,7 @@ def reminder(line_user_id):
 
 def more(line_user_id, reply_token):
     """点了「还有 N 张」的【继续】：放下一页（同 :func:`_drive`）；会话过期了的从名单接回来；没有排着的了（已放完）回「此选项已失效」。"""
+    forget_awaiting()  # 上一个事件出错留下的记号不带进这一步
     from pearnly_core import line_session
 
     with line_session.serialized(line_user_id):
@@ -471,8 +478,6 @@ def _drive(payload, messages=()) -> list:
     （共用 `line_ui.more.fill`）。"""
     from pearnly_core.line_ui import more as line_more
 
-    if getattr(frappe.local, AWAITING, None):
-        return list(messages)  # 这一步刚存下一张在等回执：排着的留到他下一次动作（「还有 N 张」）
     _release(payload)  # 等主档等够了还没被叫醒的：照出卡（这个人此刻在 LINE 里有动作）
     if _busy(payload):
         return list(messages)
@@ -518,6 +523,7 @@ def begin(line_user_id, names):
     整段在这个人的串行块里（`line_session.serialized`，与 LINE 事件、别的票识别完同一把锁；调用方进块前已提交）：块里读会话是
     加锁读，`_precheck` 中途提交放掉行锁也没人能插进来改会话，两张票同时识别完、识别完时本人正在答题，都不会互相整份盖掉
     （④ 第二期 L6）。锁到点（超 60 秒）后别人改过，写回时照旧报保存前比对，调用方降级直接出卡，不静默盖掉。"""
+    forget_awaiting()  # 上一个事件出错留下的记号不带进这一步
     from pearnly_core import line_session
 
     with line_session.serialized(line_user_id):
@@ -549,6 +555,7 @@ def begin(line_user_id, names):
 def after_items(line_user_id, payload, reply_token, doc=None, cancelled=None):
     """`line_items` 问完一张（``doc``）：接着问写前判定，问完出卡；在物料 / 仓库那几步点了「取消」（``cancelled``）：这张作废。
     然后接排着的下一张。"""
+    forget_awaiting()  # 上一个事件出错留下的记号不带进这一步
     known = _adopt(line_user_id, payload, [row.name for row in (doc, cancelled) if row is not None])
     seen = set(payload.get(WAITING) or [])
     if doc is not None:
@@ -563,6 +570,7 @@ def after_items(line_user_id, payload, reply_token, doc=None, cancelled=None):
 
 
 def _after(line_user_id, payload, outcome, reply_token):
+    forget_awaiting()  # 上一个事件出错留下的记号不带进这一步
     known = _adopt(line_user_id, payload, [row.get("ref") for key in ("finished", "cancelled") for row in outcome.get(key) or ()])
     seen = set(payload.get(WAITING) or [])
     # overwrite-ok: 回给 LINE 的消息，不写回收单
@@ -575,6 +583,7 @@ def ask_before_save(line_user_id, name, reply_token) -> bool:
     （:func:`_card_or_save`）；一道题都问不出（只能在编辑页定的）也在这里再存一次，回保存那一步的话（照旧是要定的项 +【编辑】）。
     回 False：不在这里问（会话归别的流程、正在问别的票、这张已不可保存），调用方照旧回原因 +【编辑】。
     会话已过期的接着开一段（只放这几项提问，不带上传前的几步）。"""
+    forget_awaiting()  # 上一个事件出错留下的记号不带进这一步
     from pearnly_core import line_session
 
     if _elsewhere(line_user_id):
