@@ -127,7 +127,7 @@ def build_supplier_row(sup: Dict[str, Any], mappings: Dict[str, Any]) -> Dict[in
         13: str(sup.get("account") or "").strip() or _cfg(mappings, "account"),  # 现购记账用的现金供应商带自己的科目
         14: prefix,
         15: name[:50],
-        16: 0,  # เครดิตเทอม
+        16: sup.get("credit_days") or 0,  # เครดิตเทอม：票面写明的账期天数（`autocreate._with_terms`）
         17: 0,  # ส่วนลด
         18: 0,  # วงเงินเครดิต
         19: 0,  # จัดอันดับ
