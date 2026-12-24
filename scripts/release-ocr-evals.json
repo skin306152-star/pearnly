@@ -15,7 +15,7 @@
   "records": [
     {
       "eval": "load",
-      "fingerprint": "3dba606b5fa6db52",
+      "fingerprint": "0b2594f318cad2b0",
       "status": "waived",
       "by": "用户",
       "date": "2026-12-23",
@@ -25,16 +25,9 @@
     },
     {
       "eval": "slip-buyer",
-      "fingerprint": "3dba606b5fa6db52",
-      "status": "failed",
-      "evidence": "2026-12-23 用户点名密钥真读 3 遍，18 份 32 张：第 1 遍 1 份（三联油票）有 2 张漏读买方、因此票种判成简易税票；第 2、3 遍全对。漏在 Haiku 首读，同一读法交上一版线上代码处理结果相同。记录 docs/work/2026-12-22-ocr-b2.md 第 5 节",
-      "accepted": {
-        "by": "用户",
-        "date": "2026-12-23",
-        "quote": "按方案处理",
-        "scope": "只限第二批识别；方案 = 第二批先上、买方漏读的三件修复紧跟下一批（主会话转述）",
-        "todo": "下一批修好后重跑"
-      }
+      "fingerprint": "0b2594f318cad2b0",
+      "status": "passed",
+      "evidence": "2026-12-24 用户点名密钥真读 3 遍，18 份 32 张，每遍漏读买方、票种错、漏票都是 0，花费 0.1194 美元；真读的代码 1432539a3 与这里的 paths 逐字节相同。记录 docs/work/2026-12-22-ocr-b2.md 第 5 节"
     }
   ]
 }
