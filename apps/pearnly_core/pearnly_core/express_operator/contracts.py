@@ -134,7 +134,11 @@ OPERATOR_HEADER_KEYS = ("due_date_be",)
 CREDIT_DOCTYPES = ("RR", "IV")
 # ``pos``（收银日汇总）、行 ``remarks``（按台号码）代录录不了（`express_operator.limits`）：产品开始前已说明并留下，到这里还带着的不派
 _DIRECT_ONLY_HEADER = ("guided", "cash_account", "pos")
+# 不是付现金的现购 / 现销用账套里的哪种付款方式（12-24 D-56 直写，同日主会话定代录也做）：代录在 Express 付款页选这一种，存完读回核对。
+# 与直写同一个键、同一份答案；旧版 CC 桌面版不会选、见到它就不录，所以带了它版本至少 30
 PAY_METHOD_KEY = "pay_method"  # 同 `express_rules.push.pay_method.PAYLOAD_KEY`（测试守着）
+PAY_METHOD_PAYLOAD_VERSION = 30
+CASH_DOCTYPES = ("HP", "HS")
 _DIRECT_ONLY_LINE = ("cost_choice", "cost", "remarks")
 _DIRECT_ONLY_PARTY = ("type",)
 
@@ -161,6 +165,17 @@ def _operator_guided_floor(payload: dict, target: str = TARGET_EXPRESS) -> int:
     if dated:
         return OPERATOR_DUE_DATE_PAYLOAD_VERSION
     return GUIDED_PAYLOAD_VERSION if any(key in item for item in lines for key in OPERATOR_GUIDED_LINE_KEYS) else 0
+
+
+def _operator_pay_method(payload: dict, target: str) -> dict:
+    """代录载荷里的付款方式 ``{"prefix", "account"}``；没带、或录到 Express 以外的（MR.ERP 没有这一步）回空。不全、单种不对的不派。"""
+    way = payload.get(PAY_METHOD_KEY)
+    if not way or target != TARGET_EXPRESS:
+        return {}
+    found = {key: str(way.get(key) or "").strip() for key in ("prefix", "account")} if isinstance(way, dict) else {}
+    if payload.get("doctype") not in CASH_DOCTYPES or not all(found.values()) or not found:
+        raise ValueError("a payment method only goes on a cash purchase or a cash sale, with its prefix and account")
+    return found
 
 
 PAY_ROUTES = ("cash", "transfer")  # ``operator.pay_route`` 的取值（``menu_choice.pay_route``）
@@ -204,10 +219,10 @@ def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, targ
     这种单记住的菜单文字，``pay_route`` 是按单据付款文字认的 ``cash`` / ``transfer``；空的不写键（载荷与以前逐字节相同），MR.ERP 不带。"""
     if target not in TARGETS:
         raise ValueError("bad operator target")
-    if isinstance(payload.get(PAY_METHOD_KEY), dict):
-        # 「用哪种付款方式」（载荷 30）是直写用的：代录在 Express 界面里照菜单录，去掉它、版本退回不带它时的数
-        payload = {**payload, "payload_version": int(payload[PAY_METHOD_KEY].get("otherwise") or 1)}
-        payload.pop(PAY_METHOD_KEY)
+    way = _operator_pay_method(payload, target)
+    if PAY_METHOD_KEY in payload:  # 版本先退回不带它时的数，带它要的 30 由下面的下限定
+        payload = {key: value for key, value in payload.items() if key != PAY_METHOD_KEY} | {
+            "payload_version": int((payload[PAY_METHOD_KEY] or {}).get("otherwise") or 1)}
     payload = _without_party_terms(payload)
     info = {"id": str(batch.get("id") or ""), "index": int(batch.get("index") or 0),
             "total": int(batch.get("total") or 0), "start_at": float(batch.get("start_at") or 0)}
@@ -218,7 +233,7 @@ def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, targ
     if not info["id"] or info["index"] < 1 or info["total"] < info["index"]:
         raise ValueError("bad operator batch")
     operator = {"batch": info, "vat_included": bool(vat_included)}
-    floor = max(OPERATOR_PAYLOAD_VERSION, _operator_guided_floor(payload, target))
+    floor = max(OPERATOR_PAYLOAD_VERSION, _operator_guided_floor(payload, target), PAY_METHOD_PAYLOAD_VERSION if way else 0)
     if target != TARGET_EXPRESS:
         operator["target"] = target
         floor = max(floor, MRERP_OPERATOR_PAYLOAD_VERSION)
@@ -235,7 +250,7 @@ def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, targ
         void = void_of(batch).get("docnum")
         if void:  # 人点了【作废】的那张空单号（CC 桌面版 1.12.66 起读，旧版忽略、照旧停下带单号交人）
             operator["void_empty"] = str(void)[:20]
-    return {**payload, "entry_mode": ENTRY_MODE, "operator": operator,
+    return {**payload, **({PAY_METHOD_KEY: way} if way else {}), "entry_mode": ENTRY_MODE, "operator": operator,
             "payload_version": max(int(payload.get("payload_version") or 1), floor)}
 
 
