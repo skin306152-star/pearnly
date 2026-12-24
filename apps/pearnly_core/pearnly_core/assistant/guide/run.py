@@ -659,7 +659,7 @@ def _idle(doc) -> bool:
 
 def _stale(guide: Mapping[str, Any], doc, now: Mapping[str, Any]) -> str:
     """这次引导开始之后，本对话的公司 / 账套 / 月份变了没有（按声明的 ``expires``），或放太久了；回是哪一项。"""
-    if _idle(doc):
+    if _idle(doc) and not (_documents(guide) and _docs().state(doc).get("todo")):   # 还有文件排着等识别：是我们让人等，不算没人动
         return "idle"
     for name in guide.get("expires") or ():
         column = CONTEXT_FIELDS.get(name)
@@ -728,7 +728,7 @@ def _refuse_unavailable(now: Mapping[str, Any], session_id: str) -> None:
 
 
 def start(session_id: str, business: str, doc_ids=None, at: str = "asking", operator=None, hint: str = "",
-          guessed: bool = False, later=None) -> Dict[str, Any]:
+          guessed: bool = False, later=None, chosen: bool = False) -> Dict[str, Any]:
     """点菜单上的业务开一次引导。``doc_ids``（只对按单据的业务，公开入口）：别的引导 / 代录开始前把已有单据交进来，不交文件、不等识别，
     从判定（``at="asking"``）或复核（``at="review"``）接着走（`documents.initial`）。``operator``：代录开始前那张卡
     （`express_operator.guide_start.start` 调，``{task, period}``）。``hint``：打字说要办这件事时提到的客户名 / 单号（CC 工具开卡时给，
@@ -750,7 +750,7 @@ def start(session_id: str, business: str, doc_ids=None, at: str = "asking", oper
     if doc_ids is not None and not _documents(guide):
         frappe.throw(_("Invalid request"))
     # 先核单据，核不过不作废旧的；``guessed``：输入框交票没点业务（`composer.plan`），识别完按票面方向改投（:func:`reroute`）
-    documents_column = _docs().initial(doc_ids, at, operator, guessed=guessed, later=later) if _documents(guide) else None
+    documents_column = _docs().initial(doc_ids, at, operator, guessed=guessed, later=later, chosen=chosen) if _documents(guide) else None
     if doc_ids and later is None and at != _docs().FILL:
         # 先填票面的（``at=fill``，产品刚建的空白票 / 修改单据）还判不出写账项，不在这里判：产品的复核、改格、提交各自只认本人这家公司的单
         _docs().check_handed(now["company"], list(json.loads(documents_column)["doc_ids"]), now["session_id"])
@@ -1294,7 +1294,8 @@ def _open_next(doc) -> None:
             return
         _docs().opened(doc)
         _save(doc)
-        start(doc.session_id, str(queue[0].get("business") or ""), doc_ids=list(queue[0]["doc_ids"]), at="asking", later=queue[1:])
+        start(doc.session_id, str(queue[0].get("business") or ""), doc_ids=list(queue[0]["doc_ids"]), at="asking", later=queue[1:],
+              chosen=str(queue[0].get("business") or "") == str(doc.business) and _docs().chose_business(doc))
         frappe.db.commit()
     except Exception:  # noqa: BLE001 — 接着开不成不影响这张的结果；票都在，用户可再按菜单开
         frappe.db.rollback()

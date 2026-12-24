@@ -2027,6 +2027,45 @@ class ManyDocuments(Base):
         self.assertNotIn("F25", [f for part in STARTED for f in part])   # 再交一次就会识别、扣费，卡上却说没成
         self.assertEqual(UPLOADS, [("refuse", "TK1", ["F25"])])
 
+    def test_a_file_that_hit_a_database_conflict_is_handed_in_again_not_called_failed(self):
+        from pearnly_core.transaction import conflicts
+
+        tries = []
+
+        def intake(ctx, files):
+            tries.extend(files)
+            if files == ["F25"] and tries.count("F25") == 1:
+                raise RuntimeError("deadlock")
+            return {"batches": [f"B-{f}" for f in files]}
+
+        ATTRS["app.intake"] = intake
+        name = run.start("S1", "purchase")["run"]
+        run.answer(name, {"documents": [f"F{n}" for n in range(30)]})
+        with mock.patch.object(conflicts, "is_conflict", lambda error: "deadlock" in str(error)):
+            self.feed()
+            self.assertEqual(documents.state(self.docs[name])["todo"][0], "F25")
+            self.feed()
+        st = documents.state(self.docs[name])
+        self.assertEqual((st["todo"], st.get("refused") or {}), ([], {}))
+
+    def test_a_card_whose_files_still_wait_for_recognition_does_not_go_stale(self):
+        name = run.start("S1", "purchase")["run"]
+        documents._save_state(self.docs[name], {**documents.state(self.docs[name]), "todo": ["F1"]})
+        with mock.patch.object(run, "_idle", lambda doc: True):
+            self.assertEqual(run._stale(PURCHASE, self.docs[name], self.now), "")
+            documents._save_state(self.docs[name], {**documents.state(self.docs[name]), "todo": []})
+            self.assertEqual(run._stale(PURCHASE, self.docs[name], self.now), "idle")
+
+    def test_the_next_card_asks_about_the_other_direction_too(self):
+        self.many(250, sales=("I:010", "I:240"))
+        name, found = self.to_card()
+        asks = lambda found: [q for q in (found.get("card") or {}).get("questions") or () if q["key"].startswith(documents.MISMATCH_PREFIX)]
+        self.assertEqual(len(asks(found)), 1)
+        self.answer_card(name, [{"key": asks(found)[0]["key"], "value": documents.SKIP}])
+        self.confirm_open()
+        second = next(d for d in self.docs.values() if d.status in run.OPEN)
+        self.assertEqual([q["docs"] for q in asks(run.view(second))], [["I:240"]])
+
     def test_files_not_handed_in_leave_the_task_when_the_card_is_refused(self):
         self.in_an_operator_task()
         ATTRS["app.intake"] = lambda ctx, files: {"batches": list(files)}

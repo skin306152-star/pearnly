@@ -397,7 +397,7 @@ OPERATOR_DOCS_MAX = 1000         # 代录开始前：这个月的完整待录清
 
 
 def initial(doc_ids=None, at: str = ASKING, operator: Mapping[str, Any] | None = None, guessed: bool = False,
-            later: List[Mapping[str, Any]] | None = None) -> str:
+            later: List[Mapping[str, Any]] | None = None, chosen: bool = False) -> str:
     """新开一次的 ``documents`` 列：文件、识别批次、问过的题、留下的单、业务题答了什么。
 
     ``doc_ids``（公开入口，别的引导 / 代录开始前交来已有的单：待处理改票面、收银日汇总建好的票、这个月的待录清单）：不交文件、
@@ -405,7 +405,8 @@ def initial(doc_ids=None, at: str = ASKING, operator: Mapping[str, Any] | None =
     （单据不是这次按菜单交的票）。``at=fill``（单据卡的手工新建、修改）：先在复核卡上填票面（不判定、不写），确定后按
     ``at=asking`` 接着走（出判定卡 → 复核 → 写入）。
 
-    张数不限：一张卡办 :data:`DOCS_MAX` 张，其余接着开。``later``：这张之后还排着的（:func:`following`）。
+    张数不限：一张卡办 :data:`DOCS_MAX` 张，其余接着开。``later``：这张之后还排着的（:func:`following`）。``chosen``：接着办的是人点了业务
+    交来的票（:func:`chose_business`）：方向对不上的照样问，不当成已答。
 
     ``operator``（代录开始前那张卡，`express_operator.guide_start`）：``{task, period}``；单据可以是空的（这个月没有可录的，卡上问月份）。"""
     found = {"files": [], "batches": [], "asked": [], "held": [], "mismatch": ""}
@@ -414,6 +415,8 @@ def initial(doc_ids=None, at: str = ASKING, operator: Mapping[str, Any] | None =
         if (not ids and not operator) or (operator and len(ids) > OPERATOR_DOCS_MAX) or at not in AT:
             frappe.throw(_("Invalid request"))
         found.update(doc_ids=ids, preset=True, at=at, mismatch=SKIP)
+        if chosen:
+            found.update(mismatch="", chosen=True)
         if later:
             found["later"] = [dict(item) for item in later]
     if operator:
@@ -528,6 +531,12 @@ def still_here(company: str, session: str, queue: List[Mapping[str, Any]]) -> Li
 def opened(doc) -> None:
     """记下后面排着的已经接着开了：这张之后又回到出题、撤回拒绝再办完，不再开一遍。"""
     _save_state(doc, {**state(doc), "opened": True})
+
+
+def chose_business(doc) -> bool:
+    """这张卡办的是人点了业务、交文件识别出来的票（含接着开的）：方向对不上的要问。"""
+    st = state(doc)
+    return bool(st.get("chosen") or not (st.get("preset") or st.get("guessed")))
 
 
 def handed(st: Mapping[str, Any]) -> bool:

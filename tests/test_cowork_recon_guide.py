@@ -94,7 +94,7 @@ def _add(filename, content, mime, origin="tool"):
     return f"/mnt/session/uploads/F{len(STATE['added'])}/{filename}"
 
 
-_module("pearnly_core.assistant.files", attachment=_attachment, add_to_conversation=_add,
+_module("pearnly_core.assistant.files", attachment=_attachment, origin=lambda file_id: _attachment(file_id) and "user", add_to_conversation=_add,
         resolve=lambda path: path.split("/")[-2])
 SETS = [(EXPRESS_ID, "CONN-E", "2026"), (MRERP_ID, "CONN-M", "MR1")]
 

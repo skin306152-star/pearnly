@@ -192,10 +192,13 @@ def _files(file_ids) -> list:
 
 
 def files_check(ctx, value) -> str:
-    """文件只认本对话、本人的（`assistant.files.attachment`，对账工具同一道）。"""
+    """文件只认本对话、本人的（同 `assistant.files.attachment` 的认法；只核归属，不读内容：一步可以交上百份）。"""
+    from pearnly_core.assistant import files as chat_files
+
     with _conversation(ctx):
         try:
-            _files(value)
+            for file_id in value or ():
+                chat_files.origin(file_id)  # loop-query: 一步的份数有上限（引擎 steps.FILES_MAX）
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError):
             frappe.clear_messages()
             return "attachment_not_in_conversation"

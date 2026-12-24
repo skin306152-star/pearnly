@@ -1313,7 +1313,7 @@ class HandsInByBatches(Base):
 
         STATE["attrs"]["p.submit"] = skipping
         self.finish_handing()
-        self.assertEqual((taken, self.rows_of()["D0205"].state), (["D0205"], "cancelled"))
+        self.assertEqual((set(taken), self.rows_of()["D0205"].state), ({"D0205"}, "cancelled"))
         self.assertEqual({row.state for doc_id, row in self.rows_of().items() if doc_id != "D0205"}, {"queued"})
 
     def test_answers_of_an_earlier_round_do_not_come_back(self):
@@ -1433,7 +1433,7 @@ class HandsInByBatches(Base):
 
         with mock.patch.object(tasks, "_save", collide):
             tasks.settle(self.task)
-        self.assertEqual((taken, self.rows_of()["D0001"].state), (["D0001"], "cancelled"))
+        self.assertEqual((set(taken), self.rows_of()["D0001"].state), ({"D0001"}, "cancelled"))
 
     def test_a_skipped_document_the_product_refused_stays_skipped_and_can_be_redone(self):
         api.hand_in("CO-1", self.task, self.ids)
@@ -1485,6 +1485,37 @@ class HandsInByBatches(Base):
         self.submitted.clear()
         tasks.resume(self.task)
         self.assertEqual(self.submitted[0][0], ["D0000", "D0002"])
+
+    def test_stopping_after_an_interrupted_round_takes_back_what_it_had_already_queued(self):
+        api.hand_in("CO-1", self.task, self.ids)
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        asked, there = [], {"D0205": "withdrawn", "D0206": "writing"}      # 后台交到一半进程没了：产品那边有，任务还记着没交
+        STATE["attrs"]["p.withdraw"] = lambda company, ids: asked.extend(ids) or {i: there.get(i, "withdrawn") for i in ids}
+        tasks.push_control(self.task, tasks.STOP, [])
+        self.assertLessEqual({"D0205", "D0206"}, set(asked))
+        self.assertNotIn("D0300", asked)                                   # 肯定没交过的不去问
+        rows = self.rows_of()
+        self.assertEqual((rows["D0205"].reason, rows["D0206"].state, rows["D0206"].reason), (tasks.STOPPED_REASON, "queued", ""))
+
+    def test_a_document_skipped_here_goes_in_at_once_when_the_user_changes_their_mind(self):
+        self.off()
+        api.hand_in("CO-1", self.task, self.ids[:1])
+        tasks.push_control(self.task, "skip", ["D0000"])
+        self.assertEqual(self.rows_of()["D0000"].state, "cancelled")
+        self.off(only=set())
+        tasks.push_control(self.task, "retry", ["D0000"])                  # 电脑从没见过这一批，不会来取指令
+        self.assertEqual((self.rows_of()["D0000"].state, self.rows_of()["D0000"].reason, tasks.take_controls(self.task)), ("queued", "", []))
+
+    def test_every_waiting_document_gets_its_turn_within_minutes(self):
+        self.off()
+        api.hand_in("CO-1", self.task, self.ids[:300])
+        self.finish_handing()
+        self.submitted.clear()
+        start = tasks.now_datetime()
+        for minute in range(14):
+            with mock.patch.object(tasks, "now_datetime", lambda minute=minute: start + datetime.timedelta(minutes=minute)):
+                tasks.settle(self.task)
+        self.assertEqual({i for ids, _batch, _answers in self.submitted for i in ids}, set(self.ids[:300]))
 
     def test_an_interrupted_round_is_picked_up_by_the_minute_sweep(self):
         api.hand_in("CO-1", self.task, self.ids)

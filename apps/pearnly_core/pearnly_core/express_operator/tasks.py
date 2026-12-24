@@ -402,8 +402,9 @@ def _conclude(doc, sent=None) -> None:
         first, rest = waiting[:HAND_STEP], waiting[HAND_STEP:]
         _resubmit(doc, first, by=None, more=len(rest), sent=sent)
         if rest and all(_waiting(row) for row in first):
-            step = max(1, len(rest) // HAND_STEP)
-            first, rest = rest[::step][:HAND_STEP], [row for at, row in enumerate(rest) if at % step or at // step >= HAND_STEP]
+            step = -(-len(rest) // HAND_STEP)
+            turn = int((now_datetime() - datetime(2026, 1, 1)).total_seconds() // 60) % step  # 每分钟换一组，几分钟内每张都试到
+            first, rest = rest[turn::step], [row for at, row in enumerate(rest) if at % step != turn]
             _resubmit(doc, first, by=None, more=len(rest), sent=sent)
         if rest and not all(_waiting(row) for row in first):
             for row in rest:
@@ -568,13 +569,24 @@ def push_control(name, action: str, doc_ids) -> dict:
     if action == "skip":
         # 还没轮到交的、等电脑的：电脑手里没有它，记给电脑等于没说，之后照样会交进去。在这里就记成已跳过、这次不录（`left_out`，之后不随「继续」再交，用户说重做才交）
         here = {row.doc_id: row for row in doc.get("documents") or [] if row.doc_id in set(wanted) and (_handing(row) or _waiting(row))}
-        for row in here.values():
-            row.state, row.reason = "cancelled", ""
+        done = products.withdraw(doc.company, list(here)) if here else {}  # 后台那一趟中断过的，产品那边可能已经有一件
+        for doc_id, row in here.items():
+            row.state, row.reason = ("queued", "") if done.get(doc_id) == "writing" else ("cancelled", "")
+        _refresh(doc, [row for doc_id, row in here.items() if done.get(doc_id) == "settled"])
         if here:
             doc.left_out = frappe.as_json(list(dict.fromkeys([*left_out(doc), *here]))[-LEFT_OUT_MAX:])
-        sent = [item for item in added if item["doc_id"] not in here]
+        sent = [item for item in added if item["doc_id"] not in here or done.get(item["doc_id"]) == "writing"]
         if here:
             _finish(doc)
+    elif action == "retry":
+        dropped = left_out(doc)
+        back = [row for row in doc.get("documents") or [] if row.doc_id in set(wanted) and row.state == "cancelled" and row.doc_id in dropped]
+        if back:
+            # 在这里跳过的那几张，电脑从没见过：不等电脑来取，当场重交
+            doc.left_out = frappe.as_json([doc_id for doc_id in dropped if doc_id not in {row.doc_id for row in back}])
+            sent = [item for item in added if item["doc_id"] not in {row.doc_id for row in back}]
+            _resubmit(doc, back)
+            _wrap_up(doc)
     doc.controls = frappe.as_json((pending + sent)[-CONTROLS_MAX:])
     _save(doc)
     return {"queued": added, "computer": doc.computer or ""}
@@ -612,14 +624,20 @@ def _withdraw(doc) -> bool:
     """停止当场生效（12-22 真机：等电脑时点停止，只记下等电脑来取，电脑一上线先领单、照录进账套）：没定下来的单全部撤回——还没推出去
     在等电脑的、排在写账队列里的，都记成「已停止」，之后不再交、不会被领走；电脑正在录的照原来的停止规则由它自己收。
     回还有没有在电脑手里的单。"""
-    for row in doc.get("documents") or []:
-        if _handing(row):
-            row.state, row.reason = "not_done", STOPPED_REASON  # 还没轮到交的（:data:`HANDING_IN`）没有东西要撤，不再交
+    handing = [row for row in doc.get("documents") or [] if _handing(row)]
+    for row in handing[HAND_STEP:]:
+        row.state, row.reason = "not_done", STOPPED_REASON  # 还没轮到交的（:data:`HANDING_IN`）没有东西要撤，不再交
+    # 最前面那一小批不一定：后台交到一半中断了，产品那边可能已经有了、任务还没记下，一起去撤
     rows = [row for row in doc.get("documents") or [] if row.state in OPEN_STATES]
     done = products.withdraw(doc.company, [row.doc_id for row in rows])
     for row in rows:
         if done.get(row.doc_id) == "withdrawn":
             row.state, row.reason, row.blocked_by = "not_done", STOPPED_REASON, ""
+    for row in handing[:HAND_STEP]:
+        if done.get(row.doc_id) not in ("withdrawn", "writing", "settled"):
+            row.state, row.reason = "not_done", STOPPED_REASON
+        elif row.state in OPEN_STATES:
+            row.reason = ""  # 产品那边确实有一件：照已交出去的看
     _refresh(doc, [row for row in rows if done.get(row.doc_id) == "settled"])
     _finish(doc)
     return any(row.state in OPEN_STATES for row in doc.get("documents") or [])

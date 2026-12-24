@@ -157,8 +157,13 @@ def _one(guide_decl, ctx, item) -> Dict[str, Any]:
     try:
         with guided.within(ctx["session"]):
             return hand(guide_decl, ctx, [item])
-    except Exception:  # noqa: BLE001 — 这一份读不了 / 出意外：记成没收下（卡上列出来），后面的照交
+    except Exception as error:  # noqa: BLE001 — 这一份读不了 / 出意外：记成没收下（卡上列出来），后面的照交
+        from pearnly_core.transaction import conflicts
+
         frappe.db.rollback()
+        if conflicts.is_busy(error) or conflicts.is_conflict(error):
+            frappe.clear_messages()
+            return {"batches": [], "refused": {}, "todo": [item]}   # 可能已经交上了：下一分钟再交，按文件编号认回原来那件，不重复扣费
         frappe.clear_messages()
         frappe.log_error(title="Assistant guide file hand-in failed")
         _refuse(ctx, [item])
