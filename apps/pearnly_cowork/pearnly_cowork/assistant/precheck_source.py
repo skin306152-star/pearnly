@@ -183,6 +183,16 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
                 items.extend(push_setup.items(doc.push_connection, doc.push_account_set, fields.get("direction") or None)["items"])
                 # 抵不抵、没读到客户、定不出的付款（12-23），与随单新建的物料用哪个单位（12-23）：与推送同一判据
                 view = service.mrerp_choices_view(doc, loaded, doc.push_account_set)
+                if view.get("direction") == "" or (group and "direction" in view):
+                    # 判不出进项还是销项（买卖双方都不是本公司、本公司没填税号）：先定方向，同 Express（按对方记住）。原来一题不出，
+                    # 抵不抵、付款都没问，写入停在「请选择此发票为进项或销项」（12-25 D-113）。MR.ERP 不分走库存 / 记费用，只问采购 / 销售；
+                    # 卡上暂答了（``group``）也留着这题（:func:`check` 见到就不再按 Express 的三项补）
+                    from pearnly_cowork.assistant.operator_source import party_key
+
+                    subject, name = party_key(fields, "purchase")
+                    if subject:
+                        items.append({"kind": DIRECTION, "subject": subject, "label": name, "drives": True,
+                                      "options": [{"code": code} for code in ("purchase", "sales")]})
                 items.extend(choice_items(view, fields, fields.get("direction") or ""))
             return {**base, "state": card.CHECK, "items": items, "legacy": legacy}
         found = service._express_context(doc, loaded, doc.push_account_set or None)
