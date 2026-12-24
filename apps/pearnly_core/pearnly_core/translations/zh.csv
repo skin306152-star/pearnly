@@ -587,6 +587,7 @@ No sales return account has been set for this account set. Select one.,此账套
 No sign-in credentials configured,未配置登录凭据
 No such local account: {0},本地账号不存在：{0}
 No.,单号
+Non-claimable VAT,不可抵扣的增值税
 None deleted: the {0} selected records are being pushed.,未删除任何记录：选中的 {0} 条记录正在推送。
 "None deleted: the {0} selected records have been pushed, and pushed records are kept so each push can be traced to its invoice",未删除任何记录：选中的 {0} 条记录均已推送。
 Not Permitted,没有权限
@@ -1360,6 +1361,7 @@ guide.desc.item.__new__.mrerp,在 MR.ERP 新建
 guide.desc.party.__new__,在 Express 新建
 guide.desc.payment.cash,记为现购 / 现销
 guide.desc.payment.credit,记为赊购 / 赊销
+guide.effect.vat_expensed,不可抵扣的增值税
 guide.line.choose,选择{label}
 guide.line.number,输入数字
 guide.line.numberAbove,输入大于 {0} 的数字

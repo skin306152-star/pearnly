@@ -613,6 +613,13 @@ assert.match(review, /data-blocking="true"/);
 assert.match(review, /data-mark="number"/);
 assert.match(review, /data-field="total"[^>]*data-readonly/);               // 算出来的格只读
 assert.match(review, /data-slot="cc-guide-confirm"/);
+// 会怎么写进账本（12-24）：只读的几行，明细那一句写在那一行下面；旧服务端没有就不画
+const written = await html("purchase-review", async (_n, v) => ({ ...v, review: { ...v.review, rows: [{ ...v.review.rows[0],
+  effect: { head: [{ key: "account", label: "ACC", value: "5301 · Fuel" }], lines: ["P1 · Ice"] } }] } }));
+assert.match(written, /data-effect="account"/);
+assert.match(written, /5301 · Fuel/);
+assert.match(written, /data-slot="cc-guide-line-effect">P1 · Ice/);
+assert.doesNotMatch(review, /data-effect=/);
 const allow = await html("allow");
 assert.match(allow, /data-slot="cc-card-head">[^<]*[?？]/);               // 标题栏是问句（consent_title）
 assert.match(allow, /data-slot="cc-card-foot"/);                        // 同一套卡片脚（拒绝 / 允许）

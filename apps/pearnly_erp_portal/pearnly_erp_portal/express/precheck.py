@@ -542,6 +542,20 @@ def _head(doctype, name) -> dict:
             "ledger_reason": row.get("ledger_reason") or ""}
 
 
+def effect_of(found) -> dict:
+    """这张会怎么写进 Express（`express_rules.push.effect`，同 Cowork）：写账准备已经出了写账件的才有 ``{"effect"}``，还有题没答的不给。"""
+    from pearnly_core.express_rules.push import effect
+
+    result = found.get("result") or {}
+    if not result.get("payload") or found.get("items"):
+        return {}
+    key = (result.get("book") or {}).get("key")
+    data = found.get("data") or (facts.load(key) if key else None)
+    names = {**facts.reported(data), **{f"reported_{kind}": (data or {}).get(kind) for kind in ("payment_types", "receipt_types")}}
+    shown = effect.effect(result["payload"], names)
+    return {"effect": shown} if shown else {}
+
+
 def document_view(doc_id, doctype, name, found=None, stored=None, limit="") -> dict:
     """卡片的一张单（`write_precheck.contracts.merge` 的输入）。已写进去的、已在别的写账件里的不再判；上次结果不明的要人核对。
     ``limit``：代录对话里这张代录录不了的原因码（:func:`_operator_limits`）——如实说，不出题。"""
@@ -582,7 +596,7 @@ def document_view(doc_id, doctype, name, found=None, stored=None, limit="") -> d
     shown = decided_items(push.company_of(doctype, name), found["result"], found.get("data"), view["direction"],
                           head["party"], stored)
     items = [*found["items"], *shown, *[{**extra, "direction": view["direction"]} for extra in (menu, dialog) if extra]]
-    return {**view, "state": card.CHECK, "items": items}
+    return {**view, "state": card.CHECK, "items": items, **effect_of(found)}
 
 
 # ---------------- 代录停在定制菜单的子菜单 ----------------
