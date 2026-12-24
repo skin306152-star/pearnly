@@ -121,7 +121,7 @@ def test_the_first_lot_of_a_first_in_first_out_item_records_itself(book, method,
     if own:
         assert (row["MREMBAL"], row["MREMVAL"]) == (300.0, 1000.0) and row["MLOTNUM"][9:21].strip() == res.docnum[:12]
         # 当天再写一张：第一批那一行不当成「当天开头就有 300 个」
-        first = stock_chain.day_firsts(book, {("ICE01", "01")}, row["DOCDAT"])["ICE01", "01"]
+        first = stock_chain.day_rows(book, {("ICE01", "01")}, row["DOCDAT"])["ICE01", "01"][0]
         assert (first.head, first.bal, first.val) == ("", D(0), D(0))
     else:
         assert (row["MREMBAL"], row["MREMVAL"], row["MLOTNUM"].strip()) == (0.0, 0.0, "B/F")
