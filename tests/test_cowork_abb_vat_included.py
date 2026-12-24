@@ -65,6 +65,7 @@ class SplitOnRecognizedPages(unittest.TestCase):
 
         only = abb(document_type="tax_invoice", doc_kind="tax_invoice", price_mode="inclusive", subtotal="", vat="", buyer_name="B", buyer_tax=SUPPLIER, notes="")
         for own, given, right in (("", {"direction": "sales"}, True), (D2, {}, True), ("", {}, False), (SUPPLIER, {}, False), (D2, {"direction": "purchase"}, False),
+                                  (D2, {"doc_kind": "receipt_tax_invoice"}, True), (D2, {"doc_kind": "bill_invoice"}, False), (D2, {"doc_kind": "debit_note"}, False),
                                   (D2, {"price_mode": ""}, False), (D2, {"price_mode": "exclusive"}, False), (D2, {"vat": "0"}, False), (D2, {"subtotal": "727.00"}, False),
                                   (D2, {"currency": "USD"}, False), (D2, {"wht_amount": "10"}, False), (D2, {"notes": "ยกเว้นภาษีมูลค่าเพิ่ม"}, False)):
             with self.subTest(own=own, given=given):
@@ -75,6 +76,15 @@ class SplitOnRecognizedPages(unittest.TestCase):
                     self.assertIn("vat_included", entry["_extraction_audit"])
                     self.assertEqual(ledger.reasons({"fields": entry["fields"]}), [])
         self.assertEqual(ledger.reasons({"fields": only}), ["tax_invoice_total_only"])
+
+    def test_a_document_with_a_zero_rated_line_does_not_say_vat_included(self):
+        from types import SimpleNamespace
+        from pearnly_cowork.ocr.execution import claude
+
+        for rates, mode in (((), "inclusive"), (("7", None), "inclusive"), (("7%", "7.00", ""), "inclusive"), (("7", "0"), ""), (("0%",), ""), (("ยกเว้น", "7"), "")):
+            doc = {"price_mode": "inclusive", "lines": [{"description": "x", "vat_rate": rate} for rate in rates]}
+            item = SimpleNamespace(kind="tax_invoice", doc=doc, paid=None, document_type="tax_invoice", entry="enter", copy=False, cancelled=False, unsettled={})
+            self.assertEqual(claude.invoice(item)["price_mode"], mode, rates)
 
     def test_vat_missing_or_written_as_zero_string(self):
         for values in ({"vat": "0"}, {"vat": "0.00"}, {"vat": ""}, {"vat": None}, {"vat": "", "subtotal": ""},
