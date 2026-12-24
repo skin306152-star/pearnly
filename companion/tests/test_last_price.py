@@ -84,12 +84,20 @@ def test_a_free_line_keeps_the_last_price_and_date(known):
     assert _last(known, OUT, "ICE02")[0] == 50.0
 
 
-def test_two_prices_of_one_item_in_a_document_wait_for_the_native_recording(known):
-    before = _last(known, IN)
-    assert _buy(known, _purchase([_item("ICE01", 1, 500.0, "stock_item"), _item("ICE01", 1, 300.0, "stock_item")])).ok
-    assert _last(known, IN) == before
-    assert _buy(known, _purchase([_item("ICE01", 1, 300.0, "stock_item"), _item("ICE01", 2, 600.0, "stock_item")])).ok
-    assert _last(known, IN)[0] == 300.0  # 两行同价照记
+@pytest.mark.parametrize("first, second", [(500.0, 300.0), (300.0, 500.0)])
+def test_the_first_line_sets_the_last_price_of_an_item_with_two_prices(known, first, second):
+    """12-24 真机新录 RR0000114 / 115、IV0000038 / 39：两种先后都记第一行。"""
+    assert _buy(known, _purchase([_item("ICE01", 1, first, "stock_item"), _item("ICE01", 1, second, "stock_item")])).ok
+    assert _last(known, IN)[0] == first
+    assert _sell(known, _sale([_item("ICE01", 1, first, "stock_sale"), _item("ICE01", 1, second, "stock_sale")])).ok
+    assert _last(known, OUT)[0] == first
+
+
+def test_a_later_document_of_the_same_day_replaces_the_last_price(known):
+    """12-24 真机 RR0000116：同一天第二张进货，最近价 500 → 100。"""
+    for price in (500.0, 100.0):
+        assert _buy(known, _purchase([_item("ICE01", 1, price, "stock_item")])).ok
+        assert _last(known, IN)[0] == price
 
 
 def test_a_service_item_is_never_priced(known):
