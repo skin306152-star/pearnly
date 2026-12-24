@@ -847,6 +847,9 @@ class LineCardTest(unittest.TestCase):
         self.assertEqual(shown(payment="credit"), "Credit")
         self.assertEqual(shown(payment="credit", posting_payment_manual="cash"), "Cash")
         self.assertEqual(shown(payment_method="transfer"), "Transfer")
+        # 12-24 审查：税票页写账期、收据页写已付并成一张：写进去是已付，卡上不能写赊
+        self.assertEqual(shown(payment_method="เครดิต 30 วัน", payment_status="paid"), "Cash")
+        self.assertEqual(shown(payment_method="เครดิต 30 วัน", payment_status="credit"), "Credit")
 
     def texts(self, card):
         found = []

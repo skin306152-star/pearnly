@@ -508,7 +508,7 @@ def assume_on(company, doc, answers) -> tuple:
     subject = INTAKE_SUBJECT + doc.name
     chosen = json.loads(doc.line_choices or "null") or {"lines": []}
     face = json.loads(doc.result or "{}")
-    pay = payment_subject(doc.direction, face)
+    pay = payment_subject(doc.direction, face, doc.name)
     rest, answered, taken, lines = [], False, set(), {}
     for answer in answers:
         if not isinstance(answer, dict):
@@ -904,7 +904,7 @@ def intake_items(company, doc, result) -> list:
     chosen = json.loads(doc.line_choices or "null") or {}
     value = payment_default(company, doc.direction, result)
     # 卡上点过的（这一张写回了记录）、按对方记住过的（点过一次）是已定的，不再问；只按票面判出的是预选，点了才算（主会话 11-16）
-    kept = bool(value) and choices.chosen(company, PAYMENT_KIND, payment_subject(doc.direction, result)) == value
+    kept = bool(value) and choices.chosen(company, PAYMENT_KIND, payment_subject(doc.direction, result, doc.name)) == value
     # 票面写明的（12-22）、销售收据按现销的（12-23）也是已定的
     printed = bool(value) and not kept and value in (printed_payment(doc.direction, result), receipt_payment(doc.direction, result))
     if chosen.get("payment_decided") or getattr(doc, "source", "") == SOURCE_LINE:
@@ -914,7 +914,7 @@ def intake_items(company, doc, result) -> list:
     why = payment_proposal(doc.direction, result)[2] if value and not kept and not printed else ""
     methods = [{"code": code, "name": _(METHOD_LABELS[code])} for code in _methods(doc.direction)] \
         + [{"code": UNPAID, "name": _("Unpaid")}]
-    items = [{"kind": "payment", "subject": payment_subject(doc.direction, result), "label": label, "value": value,
+    items = [{"kind": "payment", "subject": payment_subject(doc.direction, result, doc.name), "label": label, "value": value,
               "source": card.REMEMBERED if kept else card.FACE if printed else card.RULE if value else "", "direction": doc.direction,
               "options": [{**row, "note": _(why)} if why and row["code"] == value else row for row in methods],
               # 描述句（12-19，同 Cowork 付款题）：只在票面没判出付款方式时说「票面没有写明…」；按票面判出了预选的那句不成立，不带
@@ -1126,7 +1126,8 @@ def _warehouse_missing(company, chosen) -> bool:
     return len(warehouses.names_of(company, include_inactive=False)) >= 2
 
 
-def payment_subject(direction, result) -> str:
+def payment_subject(direction, result, ticket="") -> str:
+    """付款题的归类键。``ticket``：收单记录名，没读到对方时放进键里——几张都没读到的不并成一题，一个答案不会写到别的票上。"""
     import re
 
     side = ("supplier" if direction == "purchase" else "buyer")
@@ -1142,7 +1143,7 @@ def payment_subject(direction, result) -> str:
         # 没读到对方：只管这一张、不记（:func:`apply_intake_answers`），不然下一张同样没读到的会按这张的答案带出付款（12-24）。
         # 只有销售收据、简易税票例外：没有客户就是散客，散客共用一个记忆
         if direction == "purchase" or doc_type_payment_hint(result.get("document_type")) is not True:
-            name = UNREAD_CUSTOMER
+            name = f"{UNREAD_CUSTOMER}:{ticket}" if ticket else UNREAD_CUSTOMER
     return f"{INTAKE_PAY}{direction}|{tax or 'name:' + name}"[:140 - len(suffix)] + suffix
 
 
@@ -1306,8 +1307,7 @@ def apply_intake_answers(company, name, answers) -> list:
     doc = frappe.get_doc(chat_intake.DOCTYPE, name, for_update=True)
     subject = INTAKE_SUBJECT + name
     chosen = json.loads(doc.line_choices or "null") or {"lines": []}
-    pay = payment_subject(doc.direction, json.loads(doc.result or "{}"))
-    from pearnly_erp_portal.products import ticket_units
+    pay = payment_subject(doc.direction, json.loads(doc.result or "{}"), name)
     from pearnly_erp_portal.purchasing import recognition
 
     face = json.loads(doc.result or "{}")
