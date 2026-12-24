@@ -61,6 +61,7 @@ class Framework(unittest.TestCase):
             self.enterContext(patch.object(module, "_", lambda text, *a, **k: text))
         self.enterContext(patch.object(frappe, "throw", _throw))
         self.enterContext(patch.object(frappe, "clear_messages", lambda: None))
+        self.enterContext(patch.object(frappe, "get_hooks", lambda name=None, *a, **k: []))
 
 
 class Runner(Framework):
@@ -169,7 +170,7 @@ class Payload(Framework):
         read = {"std": "PCS", "buy": "PCS", "buy_factor": "1", "sell": "PCS", "sell_factor": "1", "names": {"PCS": "ชิ้น"}, "name": "Known"}
         self.observed = {"unit": [{"code": "PCS", "name": "ชิ้น"}], "items": new_units.item_marks({"inpdupdata": [[1, "X-1", "Known"]]}),
                          item_units.ITEM_UNITS: {"X-1": read}}
-        doc = types.SimpleNamespace(name="CWH-1", last_push_reason="")
+        doc = frappe._dict(name="CWH-1", last_push_reason="")
         self.prepare()
         (asked,) = self.reserved[0]["frozen_payload"]["choice_needed"]
         self.assertEqual((asked["label"], asked["existing"], asked["context"]["why"]), ("Known", True, "choice.why.unit_existing"))
@@ -204,7 +205,7 @@ class Payload(Framework):
         self.payload["histories"] = [{"id": "CWH-1", "fields": fields}]
         self.observed = {"unit": [{"code": "PCS", "name": "ชิ้น"}, {"code": "BOX", "name": "กล่อง"}],
                          "items": new_units.item_marks({"inpdupdata": [[1, "X-1", "Known"]]})}
-        doc = types.SimpleNamespace(name="CWH-1", last_push_reason="")
+        doc = frappe._dict(name="CWH-1", last_push_reason="")
         self.prepare()
         (held,) = self.reserved
         self.assertEqual((held["disposition"], held["reason"], held["frozen_payload"]["adapter"]), ("manual", "choice_needed:unit", "mrerp"))
