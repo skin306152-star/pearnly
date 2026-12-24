@@ -17,16 +17,15 @@ from typing import Dict, List, Optional
 from . import contract as K
 from . import payment
 
-NUMBER_WIDTH = 12  # 方式行编号栏宽（CHQNUM）：Express 从左截
 STEPS_TO_NOTE = 6  # 从单号格回车到备注框最多几下（日期、户头、金额……）
 
 
 def finish(engine) -> str:
     """这张刚存成付现金：改成 ``draft`` 要的方式。改好回单号；没改成回空串，原因与单号写进 ``engine.rec``。"""
-    from .engine import Crash, Interrupted, Stopped
+    from .engine import SLOW_SAVE_S, Crash, Interrupted, Stopped
 
     for last in (False, True):
-        docnum = payment.cash_docnum(engine._book_state())
+        docnum = engine._wait_for(lambda: payment.cash_docnum(engine._book_state()), SLOW_SAVE_S)  # 画面先有单号，凭证最后才落账
         if not docnum:
             return _hand_over(engine, "the document is not in the account set as paid in cash", clean=not engine.in_edit())
         try:
@@ -38,7 +37,7 @@ def finish(engine) -> str:
                 raise
             engine._event("payment_page", ok=False, docnum=docnum, error=str(error)[:200])
             clean = _cancel(engine, docnum)
-            if last or not clean or isinstance(error, (Interrupted, Stopped)):
+            if last or not clean or engine._no_wait or isinstance(error, (Interrupted, Stopped)):   # 等满过的（锁框、无响应）不再试：引擎这一张里不会再等
                 return _hand_over(engine, f"{type(error).__name__}: {error}", clean=clean)
             continue
         engine._event("payment_page", ok=True, docnum=docnum)
@@ -48,15 +47,32 @@ def finish(engine) -> str:
 
 def resume(engine, docnum: str) -> str:
     """上次断在空档里、又交来了：按单号找回这张（不重录），只补付款方式。"""
-    from .engine import ANSWER_S, Unexpected
+    from .engine import ANSWER_S, Blocked, Crash, DialogHeld, MenuChoice, Unexpected
 
-    find = engine.recipe.find_document
-    engine.ensure_form(engine.draft.doc_type)
-    if not find or engine.in_edit():
-        raise Unexpected("cannot look the document up: Express is busy with another one")
-    engine.act([{"do": "find_document", **find, "number": docnum}, {"do": "wait", "ms": 900}])
-    if not engine._wait_for(lambda: _boxes(engine) or engine.docnum_text().strip() == docnum, ANSWER_S) or _boxes(engine):
-        raise Unexpected(f"document {docnum} was not found")
+    find, looking = engine.recipe.find_document, False
+    engine._hands_off = True  # 找到之前没开过单：编辑中的都是人录到一半的，不取消、不作废（同 void_empty）
+
+    def landed() -> bool:
+        """查找框自己还开着 = 还在找；弹了别的框（找不到）或停到了那张才算有结果。"""
+        boxes = _boxes(engine)
+        return any(find["title"] not in w.get("title", "") for w in boxes) or not boxes and engine.docnum_text().strip() == docnum
+
+    try:
+        engine.ensure_form(engine.draft.doc_type)
+        if not find or engine.in_edit():
+            raise Unexpected("cannot look the document up: Express is busy with another one")
+        looking = True
+        engine.act([{"do": "find_document", **find, "number": docnum}, {"do": "wait", "ms": 900}])
+        if not engine._wait_for(landed, ANSWER_S) or _boxes(engine):
+            raise Unexpected(f"document {docnum} was not found")
+    except Crash:
+        raise
+    except Exception as error:  # noqa: BLE001 — 还没动这张单：照账套里的样子交人
+        clean = (engine._leave_find() if looking else not engine._dialogs()) and not engine._persons_document()
+        gone = _hand_over(engine, f"{type(error).__name__}: {error}", clean=clean)
+        if not gone and isinstance(error, (Blocked, DialogHeld, MenuChoice)):
+            engine._note_stop(error)  # 单据窗口没开成：原因照正常录单说（菜单要人选、授权……），半截单号照带
+        return gone
     return finish(engine)
 
 
@@ -72,25 +88,28 @@ def _change(engine, docnum: str) -> None:
             raise Unexpected(problem)
         return found
 
-    def box(rule: str):
-        """要的那个框弹出来了：回它；弹的是别的框就停。"""
+    def box(rule: str, closing: str = ""):
+        """要的那个框弹出来了：回它；弹的是别的框就停。``closing`` = 刚答过、可能还没关掉的那个。"""
         for w in _boxes(engine):
             if _is(engine, w, rule):
                 return w
-            raise Unexpected(f"unexpected box: {engine._text(w)[:120]}")
+            if not closing or not _is(engine, w, closing):
+                raise Unexpected(f"unexpected box: {engine._text(w)[:120]}")
         return None
 
     if _boxes(engine) or engine.in_edit() or engine.docnum_text().strip() != docnum:
         raise Unexpected(f"the screen is not on {docnum}")
+    engine._hands_off = True
     engine.command("edit")
     need(engine.in_edit, "Express did not open the document for editing")
+    engine._hands_off = False  # 从这里起编辑中的是 CC 自己打开的
     engine.act([{"do": "keys", "text": "{F7}"}, {"do": "wait", "ms": 600}])
     cash, other = need(lambda: money_cells(engine.field_map().values(), total, Decimal(0)), "the payment tab did not open")
     engine.act([{"do": "grid_click", "offset": engine.form.spec["grid_offset"], "double": True}, {"do": "wait", "ms": 600}])
     need(lambda: box("list"), "the list of payment methods did not open")
     engine.act([{"do": "keys", "text": draft.pay_seq + "{ENTER}"}, {"do": "wait", "ms": 400}])
     engine.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 600}])
-    want = f"{draft.pay_prefix}{docnum}"[:NUMBER_WIDTH]
+    want = payment.line_number(draft.pay_prefix, docnum)
     seen = need(lambda: not _boxes(engine) and engine.seen(engine.state())[1].strip(), "the method was not entered")
     if seen != want:
         raise Unexpected(f"the list gave {seen[:20]!r}, want {want!r}")
@@ -103,7 +122,7 @@ def _change(engine, docnum: str) -> None:
     if not box("note"):
         raise Unexpected("the note box did not open")
     engine.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 600}])
-    need(lambda: box("list"), "the list did not open again after the note")
+    need(lambda: box("list", "note"), "the list did not open again after the note")
     engine.act([{"do": "dialog_button", "text": "ยกเลิก"}, {"do": "wait", "ms": 600}])
     need(lambda: not _boxes(engine), "the list did not close")
 
@@ -158,11 +177,20 @@ def _cancel(engine, docnum: str) -> bool:
         for _ in range(8):
             boxes = _boxes(engine)
             if boxes:
-                button = "ตกลง" if _is(engine, boxes[-1], "note") or _is(engine, boxes[-1], "confirm") else "ยกเลิก"
+                rule = engine._match(boxes[-1])
+                if _is(engine, boxes[-1], "note") or _is(engine, boxes[-1], "confirm"):
+                    button = "ตกลง"
+                elif _is(engine, boxes[-1], "list"):
+                    button = "ยกเลิก"
+                elif rule and rule.get("outcome") != "crash":
+                    button = rule.get("close", "ตกลง")
+                else:
+                    return False  # 认不出的框不替人答，原样留着
                 engine.act([{"do": "dialog_button", "text": button}, {"do": "wait", "ms": 600}])
             elif not engine.in_edit():
+                engine._hands_off = False
                 return True
-            elif engine.docnum_text().strip() != docnum:
+            elif engine._hands_off or engine.docnum_text().strip() != docnum:
                 return False
             else:
                 engine.command("cancel")

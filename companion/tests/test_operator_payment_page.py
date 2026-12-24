@@ -196,6 +196,135 @@ def test_express_dying_in_the_second_save_says_what_the_book_holds(tmp_path, mon
     assert len(rig.sim.book["APTRN"]) == 1 and rig.sim.edits == 1
 
 
+@pytest.mark.parametrize("where", ["entry", "page"])
+def test_a_cc_restart_never_voids_a_document_that_was_already_saved(tmp_path, monkeypatch, where):
+    """CC 在付款页上没了：重启后收拾 Express 只取消这次修改，存好的那张不作废。还没存过的照旧作废。"""
+    from companion.express_operator import payment_page
+
+    rig = Rig(tmp_path, monkeypatch)
+    sim = rig.sim
+    if where == "page":
+        monkeypatch.setattr(payment_page, "_cancel", lambda *_a: False)
+        monkeypatch.setattr(payment_page, "money_cells", lambda *_a: (_ for _ in ()).throw(RuntimeError("killed")))
+        rig.host().handle("t1", rig.job(), rig.st)
+        assert sim.editing and sim.edited and sim.book["APTRN"][0]["NETAMT"] == 107.0
+    draft = _doc()
+    engine = Engine(sim, base.RECIPE, rig.book, sleep=lambda _s: None)
+    engine.begin(draft)
+    engine._before = {name: 0 for name in PayBook.TABLES}
+    if where == "entry":
+        engine.ensure_form("HP")
+        engine.command("new")
+        sim.head.update({"ผู้จำหน่าย": "P001", "เลขที่บิล": "RC-1", "วันที่": "20261021"})
+        sim.grid = [{"item": "501780", "qty": "2", "price": "50.00", "loc": "01"}]
+        sim._prewrite()
+    voided = engine.settle_open()
+    head, = sim.book["APTRN"]
+    assert not sim.editing and not engine.rec["held"], engine.rec
+    assert (voided, head["DOCSTAT"]) == (([], "N") if where == "page" else (["HP0000001"], "C"))
+
+
+def test_a_persons_own_document_is_left_alone_when_coming_back_to_finish(tmp_path, monkeypatch):
+    rig = Rig(tmp_path, monkeypatch, resume=("HP",))
+    _host, _first = _left_as_cash(rig, monkeypatch)
+    engine = Engine(rig.sim, base.RECIPE, rig.book, sleep=lambda _s: None)
+    real = engine.ensure_form
+    engine.ensure_form = lambda kind: (real(kind), engine.command("new"))   # 人在同一个窗口点了「新建」
+    rec = engine.run(_doc(), unpaid="HP0000001", since={name: 0 for name in PayBook.TABLES})
+    assert (rec["outcome"], rec["reason"], rec["held"]) == ("need_human", "payment_left", True) and rig.sim.finds == 0
+    assert engine.settle_open() == [] and rig.sim.editing and not rig.sim.dialogs   # 关 Express 前的收尾也不碰
+
+
+@pytest.mark.parametrize("trouble, held", [("gone", False), ("slow", None)])
+def test_looking_the_document_up(tmp_path, monkeypatch, trouble, held):
+    """找不到：收掉自己的框、说清记的是付现金、不占着 Express。还在找（查找框没关）：等，不当成找不到。"""
+    rig = Rig(tmp_path, monkeypatch, resume=("HP",))
+    _left_as_cash(rig, monkeypatch)
+    sim, real = rig.sim, rig.sim._find
+
+    def find(number):
+        if trouble == "gone":
+            real("HP9999999")
+        else:
+            sim.dialog("find", base.RECIPE.find_document["title"], "ค้นหา", buttons=("ไป", "ยกเลิก"))
+            sim.finding = [number, 4]
+
+    monkeypatch.setattr(sim, "_find", find)
+    if trouble == "slow":
+        do = sim.do
+
+        def later(a):
+            if a["do"] == "wait" and a.get("ms") and getattr(sim, "finding", None):
+                sim.finding[1] -= 1
+                if not sim.finding[1]:
+                    sim.dialogs.clear()
+                    real(sim.finding[0])
+                    sim.finding = None
+            return do(a)
+
+        monkeypatch.setattr(sim, "do", later)
+    engine = Engine(sim, base.RECIPE, rig.book, sleep=lambda _s: None)
+    rec = engine.run(_doc(), unpaid="HP0000001", since={name: 0 for name in PayBook.TABLES})
+    if trouble == "slow":
+        assert (rec["outcome"], rec["docnum"]) == ("saved", "HP0000001"), rec
+    else:
+        assert (rec["reason"], bool(rec.get("held")), rec["partial"]["docnum"]) == ("payment_left", held, "HP0000001") and not sim.dialogs
+
+
+def test_the_journal_arriving_late_is_waited_for():
+    recipe = _recipe()
+    sim = PayExpress(recipe.data, background=True)
+    book, left = PayBook(sim), [3]
+    real = book.rows_since
+
+    def rows_since(since, tables=("APTRN", "ARTRN", "STCRD", "ISVAT")):
+        rows = real(since, tables)
+        if "GLJNL" in rows and rows["GLJNL"] and left[0]:
+            left[0] -= 1
+            rows["GLJNL"] = []
+        return rows
+
+    book.rows_since = rows_since
+    rec = Engine(sim, recipe, book, sleep=lambda _s: None).run(_doc())
+    assert rec["outcome"] == "saved" and sim.edits == 1, rec
+
+
+def test_a_box_nobody_knows_is_left_for_a_person():
+    recipe = _recipe()
+    sim = PayExpress(recipe.data, background=True)
+    real = sim._key_token
+    sim._key_token = lambda token: sim.dialog("odd", "ExpressI", "คำถามที่ไม่รู้จัก", buttons=("ตกลง", "ยกเลิก")) if token == "{F7}" else real(token)
+    rec = Engine(sim, recipe, PayBook(sim), sleep=lambda _s: None).run(_doc())
+    assert (rec["reason"], rec["held"], sim.edits) == ("payment_left", True, 1) and sim.dialogs[-1]["name"] == "odd"
+
+
+def test_the_note_box_closing_slowly_is_not_an_unexpected_box():
+    recipe = _recipe()
+    sim = PayExpress(recipe.data, background=True)
+    real, do, slow = sim._press, sim.do, []
+    sim._press = lambda d, button: slow.append([d, button, 3]) if d["name"] == "note" and not slow else real(d, button)
+
+    def later(a):
+        if a["do"] == "wait" and a.get("ms") and slow and slow[0][2]:
+            slow[0][2] -= 1
+            if not slow[0][2]:
+                real(*slow[0][:2])
+        return do(a)
+
+    sim.do = later
+    rec = Engine(sim, recipe, PayBook(sim), sleep=lambda _s: None).run(_doc())
+    assert rec["outcome"] == "saved" and sim.edits == 1, rec
+
+
+def test_running_out_of_budget_after_the_first_save_still_says_it_is_cash(monkeypatch):
+    from companion.express_operator import payment_page
+    from companion.express_operator.helper import BudgetStop
+
+    monkeypatch.setattr(payment_page, "finish", lambda _engine: (_ for _ in ()).throw(BudgetStop("budget")))
+    rec, _sim, _engine = _run(_doc())
+    assert rec["reason"] == "payment_left" and rec["stop_batch"]
+
+
 def test_money_cells_need_one_clear_row():
     from decimal import Decimal
 

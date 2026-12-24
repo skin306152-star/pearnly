@@ -46,8 +46,8 @@ def test_what_is_wrong_is_named(kind):
     good = [("BB", total)]
     for made, names in (({"cash": total, "lines": [], "banked": []}, {"CSHPAY", "CSHRCV", "CHQPAY", "CHQRCV", "CHQPAS", "method", "bank"}),  # 存成了付现金
                         ({"lines": [("SA1", total)], "banked": good}, {"method"}),                                                        # 选错了方式
-                        ({"lines": [("TN1", total), ("TN2", total)], "banked": good}, {"method"}),
-                        ({"lines": [("TN1", 1)], "banked": good}, {"method"}),
+                        ({"lines": [("TNHP0000093", total)] * 2, "banked": good}, {"method"}), ({"lines": [("TNXHP0000093"[:12], total)], "banked": good}, {"method"}),
+                        ({"lines": [("TNHP0000093", 1)], "banked": good}, {"method"}),
                         ({"banked": [("KB", total)]}, {"bank"}), ({"banked": []}, {"bank"})):
         found = {name for name, _want, _got in payment.problems(draft, *_rows(draft, **made))}
         assert found and found <= names, (made, found)
@@ -126,3 +126,32 @@ def test_a_sequence_number_two_methods_share_is_refused(book):  # noqa: F811
     payload = _bought(**_way("TN", BANK))
     same, refused = payment.settle(book, payload)
     assert same is payload and refused[0] == "OPERATOR_UNSUPPORTED" and "sequence number" in refused[1]
+
+
+def test_a_book_without_the_newer_columns_is_not_judged_wrong():
+    draft = _paid("HP", "TN")
+    head, rows = _rows(draft)
+    head.pop("CHQPAS")
+    assert payment.problems(draft, head, rows) == []
+    cash, none = _rows(draft, cash=draft.totals()["total"], lines=[])
+    cash.pop("CHQPAS")
+    assert payment.recorded_as_cash(draft, cash, none)
+
+
+def test_a_payment_table_another_program_holds_does_not_stop_other_documents(monkeypatch, tmp_path):
+    from companion import dbf_schema as S
+
+    for name in ("APTRN", "BKTRN"):
+        (tmp_path / f"{name}.DBF").write_bytes(b"\x03" + bytes(3) + (5).to_bytes(4, "little") + bytes(24))
+    real = S.open_raw
+    monkeypatch.setattr(S, "open_raw", lambda path, *a, **k: (_ for _ in ()).throw(PermissionError()) if "BKTRN" in str(path) else real(path, *a, **k))
+    reader = B.DbfBook(tmp_path)
+    assert reader.counts() == {"APTRN": 5}
+    monkeypatch.setattr(S, "open_raw", lambda path, *a, **k: (_ for _ in ()).throw(PermissionError()))
+    with pytest.raises(PermissionError):
+        reader.counts()
+    seen = []
+    monkeypatch.setattr(B.DbfBook, "rows_since", lambda self, since, tables=(): seen.append(set(tables)) or {})
+    B.state_of(_paid("HP"), reader, {})
+    B.state_of(_paid("HP", "TN"), reader, {})
+    assert "BKTRN" not in seen[0] and {"BKTRN", "APRCPCQ"} <= seen[1]
