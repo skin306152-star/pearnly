@@ -146,14 +146,55 @@ def _records(direction):
                    FIELDS=("name", "status"), DOCTYPE="ERP Sales Document")
 
 
-def _get_list(doctype, filters=None, **kwargs):
+def _holds(row, condition):
+    """原生条件（``[字段, 运算符, 值]``，或嵌套 ``[条件, "and"/"or", 条件…]``，或隐含「且」的条件表）对这一行成不成立。"""
+    if condition and isinstance(condition[0], str) and condition[0] == "scope":
+        return True
+    if len(condition) == 3 and isinstance(condition[0], str) and isinstance(condition[1], str) and condition[1] not in ("and", "or"):
+        field, op, value = condition
+        have = row.get(field)
+        if op == "=":
+            return have == value
+        if op == "!=":
+            return have != value
+        if op in ("in", "not in"):
+            return (have in value) == (op == "in")
+        if op == "is":
+            return bool(have) == (value == "set")
+        if op in ("like", "not like"):
+            return str(have or "").startswith(value.rstrip("%").replace("\\_", "_")) == (op == "like")
+        raise AssertionError(condition)
+    if len(condition) > 1 and condition[1] in ("and", "or"):
+        parts, words = condition[0::2], set(condition[1::2])
+        return (any if words == {"or"} else all)(_holds(row, part) for part in parts)
+    return all(_holds(row, part) for part in condition)
+
+
+def _scoped(filters):
+    """条件里那条 scope（假 `records.query` 放的：本公司、这个月、方向、网页条件），嵌套也找得到。"""
+    for item in filters:
+        if isinstance(item, list) and item and item[0] == "scope":
+            return item
+        if isinstance(item, list) and item and isinstance(item[0], list):
+            found = _scoped(item)
+            if found:
+                return found
+    return None
+
+
+def _get_list(doctype, filters=None, or_filters=None, limit_start=0, limit_page_length=0, **kwargs):
     direction = "sales" if doctype == "ERP Sales Document" else "purchase"
-    scope = next(item for item in filters if item[0] == "scope")
-    names = next(item[2] for item in filters if item[0] == "name")
-    return [dict(row) for row in _scope({"month": scope[3], "conditions": scope[5]}, direction) if row["name"] in names]
+    scope = _scoped(filters)
+    STATE.setdefault("lists", []).append((direction, filters))
+    text = str(next((item[1] for item in or_filters or () if item[0] == "q"), "")).casefold()
+    found = [dict(row) for row in _scope({"month": scope[3], "conditions": scope[5]}, direction) if _holds(row, filters)
+             and (not text or text in f"{row.get('doc_no')} {row.get('supplier_name') or row.get('buyer_name')}".casefold())]
+    return found[limit_start:limit_start + limit_page_length] if limit_page_length else found[limit_start:]
 
 
 frappe.get_list = _get_list
+_module("pearnly_erp_portal.masters.document_search",
+        documents=lambda doctype, filters, text, read=None: (filters, [["q", text]] if text else None))
 _module("pearnly_erp_portal.masters.company", acting=_acting)
 _records("purchase")
 _records("sales")
@@ -296,7 +337,7 @@ class Documents(Base):
         self.assertEqual(options[0]["name"], "IV1 · Seller A")
         found = guide.document_options({"company": "CO-1", "period": "2026-11", "answers": {"direction": "purchase"}}, txt="seller d")
         self.assertEqual([row["code"] for row in found["options"]], ["P:PD-4"])
-        self.assertEqual(STATE["queries"][-1], ("purchase", {"month": "2026-11", "q": "seller d"}))
+        self.assertEqual(STATE["queries"][-1], ("purchase", {"month": "2026-11"}))   # 打的字在列表同一个查询之后、服务端找
         sales = guide.document_options({"company": "CO-1", "period": "2026-11", "answers": {"direction": "sales"}})
         self.assertEqual(STATE["queries"][-1][1]["conditions"], [["source", "!=", "pos"]])   # 收银小票不是 S: 单，其余来源都列
         self.assertEqual([row["name"] for row in sales["options"]], ["SI-2 · Buyer B"])   # CC 收单列、收银小票不列
@@ -440,6 +481,21 @@ class VoidAndPrint(Base):
         self.assertEqual(self.codes(found), ["P:PD-4", "P:PD-8"])
         refused = run.answer(name, {"item": "P:PD-7"})["refused"]
         self.assertEqual({key: value["code"] for key, value in refused.items()}, {"item": "not offered"})
+
+    def test_void_list_pages_on_the_server_when_the_newest_cannot_be_voided(self):
+        # D-108：一页以上都已写进账本时，能作废的仍在第一页；下一页从已列出的张数起算，接着列
+        written = [{"name": f"PD-W{index}", "doc_no": f"W{index}", "supplier_name": "Seller W", "doc_date": "2026-11-20",
+                    "grand_total": 1, "status": "submitted", "company": "CO-1", "ledger_state": "written", "ledger_docnum": f"RR{index}"}
+                   for index in range(25)]
+        DOCS["purchase"][:0] = written
+        self.addCleanup(lambda: [DOCS["purchase"].remove(row) for row in written])
+        ctx = {"company": "CO-1", "period": "2026-11", "answers": {"direction": "purchase", "action": "void"}}
+        first = guide.document_options(ctx, page_length=1)
+        self.assertEqual(([row["code"] for row in first["options"]], first["more"]), (["P:PD-4"], True))
+        following = guide.document_options(ctx, start=len(first["options"]), page_length=1)
+        self.assertEqual(([row["code"] for row in following["options"]], following["more"]), (["P:PD-8"], False))
+        printed = guide.document_options({**ctx, "answers": {"direction": "purchase", "action": "print"}}, page_length=50)
+        self.assertNotIn("P:PD-1", [row["code"] for row in printed["options"]])   # 打印同样在查询里筛：草稿不列
 
     def test_void_asks_a_reason_draws_the_allow_card_and_calls_the_web_cancel(self):
         name, found = self.opened("void", "purchase")

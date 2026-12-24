@@ -189,10 +189,47 @@ def _named(records, ctx, direction, codes) -> list:
     from pearnly_erp_portal.access import guard
 
     guard.require(guard_read)
-    filters, _or, _datefield = records.query(_params(ctx, direction))
-    return frappe.get_list(records.DOCTYPE if direction == SALES else "Purchase Document",
-                           filters=[*filters, ["name", "in", names]], fields=list(records.FIELDS), distinct=True,
-                           limit_page_length=len(names))
+    filters, _or, _datefield = _query(records, ctx, direction)
+    return frappe.get_list(_doctype(records, direction), filters=_both(filters, ["name", "in", names]),
+                           fields=list(records.FIELDS), distinct=True, limit_page_length=len(names))
+
+
+def _doctype(records, direction) -> str:
+    return records.DOCTYPE if direction == SALES else "Purchase Document"
+
+
+def _both(filters, condition):
+    """``filters``（原生条件表，或已是嵌套条件）且上 ``condition``。"""
+    from pearnly_erp_portal.express import contracts
+
+    if len(filters) > 1 and isinstance(filters[1], str):
+        return [filters, "and", condition]
+    return contracts.with_ledger_words(filters, condition)
+
+
+def _query(records, ctx, direction, search=""):
+    """列表同一个查询（:func:`_params`），再且上这一操作办得了的条件（:func:`_doable`），然后才按打的字找：条件都在服务端查询里，
+    一页就是能办的那几张，翻页的起点 = 已列出的张数（D-108：原来先取一页再剔，最新 20 张都办不了时列表空、「显示更多」不翻页）。"""
+    from pearnly_erp_portal.masters import document_search
+
+    filters, _or, datefield = records.query(_params(ctx, direction))
+    doable = _doable(_answer(ctx, "action"))
+    if doable:
+        filters = _both(filters, doable)
+    return *document_search.documents(_doctype(records, direction), filters, search or None), datefield
+
+
+def _doable(action):
+    """这一操作办得了的单（原生条件，同 :func:`_fits` 一个判据）：作废、修改 = 已提交、没接账本或账本状态词还是「录入中」、没有账本
+    单号；打印 = 已提交或已作废；其余操作不筛（``None``）。"""
+    from pearnly_erp_portal.express import contracts
+
+    if action in (VOID, AMEND):
+        words = contracts.ledger_word_filter([contracts.ENTERING, ""])[0]
+        return contracts.with_ledger_words([["status", "=", SUBMITTED], ["ledger_docnum", "is", "not set"]], words)
+    if action == PRINT:
+        return ["status", "in", [SUBMITTED, VOIDED]]
+    return None
 
 
 def document_options(ctx, txt="", start=0, page_length=20, codes=None):
@@ -209,9 +246,14 @@ def document_options(ctx, txt="", start=0, page_length=20, codes=None):
                                                    if _fits(_answer(ctx, "action"), row))}
             return {"options": [by[code] for code in wanted if code in by], "more": False}
         start, size = max(0, int(start or 0)), max(1, min(int(page_length or 20), PAGE_MAX))
-        rows = records.rows(_params(ctx, direction, str(txt or "").strip()), start=start, limit=size + 1)
-    # 作废 / 打印只列这一操作办得了的单（列表查询本身不按状态筛：销售列表没有状态筛选，同网页）；翻页按列表原样
-    return {"options": [_row(direction, row) for row in rows[:size] if _fits(_answer(ctx, "action"), row)], "more": len(rows) > size}
+        from pearnly_erp_portal.access import guard
+
+        guard.require("sales.read" if direction == SALES else "purchase.read")
+        filters, or_filters, datefield = _query(records, ctx, direction, str(txt or "").strip())
+        rows = frappe.get_list(_doctype(records, direction), filters=filters, or_filters=or_filters, fields=list(records.FIELDS),
+                               distinct=True, order_by=f"{datefield} desc, creation desc",  # 同列表默认顺序（`records.rows`）
+                               limit_start=start, limit_page_length=size + 1)
+    return {"options": [_row(direction, row) for row in rows[:size]], "more": len(rows) > size}
 
 
 def _fits(action, row) -> bool:
