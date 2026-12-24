@@ -384,7 +384,7 @@ def check(root=ROOT):
         if not path.is_file():
             errors.append(f"module mapping has no destination: {old} -> {new}")
     # General UI primitives belong to the pinned official component library.
-    # Business layouts and the Dropdown's custom account trigger are intentional.
+    # Business layouts are intentional.
     for path in (root / "frontend/src").rglob("*.vue"):
         source = re.sub(r"<!--.*?-->", "", path.read_text(), flags=re.S)
         forbidden = re.search(r"<(?:input|select|textarea|table)\b|\b(?:window\.)?(?:alert|confirm|prompt)\(", source)
@@ -392,7 +392,7 @@ def check(root=ROOT):
             errors.append(f"{path.relative_to(root)}: use official Frappe UI controls/dialogs/lists")
         if re.search(r"\bpn-(?:error|table|skeleton|card)\b", source):
             errors.append(f"{path.relative_to(root)}: replace custom generic UI with official components")
-        if re.search(r"<button\b", source) and path.relative_to(root).as_posix() != "frontend/src/components/AccountMenu.vue":
+        if re.search(r"<button\b", source):
             errors.append(f"{path.relative_to(root)}: use Frappe UI Button")
     # ADR-005: normal product routes must not grow a second Vue shell.
     router = root / "frontend/src/router.ts"

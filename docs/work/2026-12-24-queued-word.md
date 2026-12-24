@@ -30,3 +30,5 @@
 删后 `pearnly_cowork.intake` 的 5 个接口（建、确认、排队推送、列表、汇总）在产品里没有调用方了，只剩两份早期样例脚本在调。接口没有删，照老办法登记进 `scripts/impact/product-map/not_entries.toml` 的待删候选。
 
 另外三页同样没有路由、导入和构建入口，也删了：`NotBuiltPage.vue`、`dms/ConnectPage.vue`、`dms/RosterPage.vue`。DMS 的连接页和花名册用的是 Desk 那一套，行为不变。
+
+只有这些旧页面用过、从 `main.ts` 走不到的 8 个部件也删了：`AccountMenu.vue`、`ChangePasswordDialog.vue`、`ShellBootCard.vue`、`useBoot.ts`、`boot-context.ts`、`icons.ts`、`nav.ts`、`shell.ts`。`push.application.api.cancel_prepared` 不删：两份实验工具脚本还在用。
