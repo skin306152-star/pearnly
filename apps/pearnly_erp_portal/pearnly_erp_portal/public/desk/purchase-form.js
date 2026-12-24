@@ -100,7 +100,8 @@
 				// 到期日有默认值：收单带来票面的、或人改过的（与打开时显示的不同）才写进账本（`purchasing.amendment.due_of`）
 				...(doc.due_given || (values.due_date || "") !== state.due_shown ? {due_given: 1} : {}),
 				// 入不入库、认不到的物料新建与否按行定（11-06 按行选物料与库存），不再交整张的开关
-				source: state.source || doc.source || "web", ...p.trade.payment_values(state, values), lines};
+				source: state.source || doc.source || "web", ...p.trade.payment_values(state, values),
+				department: p.department.value(values), lines};
 		};
 		const label_lines = () => state.lines.forEach((line, i) => {
 			// Preserve the framework's collapse indicator/listeners while changing text.

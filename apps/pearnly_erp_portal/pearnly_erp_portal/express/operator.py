@@ -1322,6 +1322,7 @@ def apply_intake_answers(company, name, answers) -> list:
     subject = INTAKE_SUBJECT + name
     chosen = json.loads(doc.line_choices or "null") or {"lines": []}
     pay = payment_subject(doc.direction, json.loads(doc.result or "{}"), name)
+    from pearnly_erp_portal.products import ticket_units
     from pearnly_erp_portal.purchasing import recognition
 
     face = json.loads(doc.result or "{}")

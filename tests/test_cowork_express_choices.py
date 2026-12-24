@@ -320,6 +320,7 @@ class ExpenseAccountAfterItem(unittest.TestCase):
     ONE = [{"name": "ของใหม่", "qty": "1", "price": "5", "subtotal": "5"}]
 
     FULL = {"buyer_tax": BIGC, "buyer_name": "บิ๊กซี", "invoice_number": "NG-1", "subtotal": "292.52"}   # 完整税票：科目按行问
+    SLIP = {"document_type": "simplified_tax_invoice", "vat": ""}   # 简易税票：科目按整家对方问
 
     def resolve(self, items, remembered=None, fields=None, **more):
         return C.resolve(purchase(posting_payment_manual="credit", items=items, **(self.FULL if fields is None else fields)),
@@ -333,7 +334,7 @@ class ExpenseAccountAfterItem(unittest.TestCase):
         self.assertTrue(C.conditional(account, result["needed"]))
         self.assertFalse(C.conditional(item, result["needed"]))
         # 简易税票只有一行时同样等
-        self.assertEqual(self.resolve(self.ONE, fields={})["needed"][1]["when"]["value"], C.EXPENSE)
+        self.assertEqual(self.resolve(self.ONE, fields=self.SLIP)["needed"][1]["when"]["value"], C.EXPENSE)
 
     def test_after_the_item_is_answered_only_an_expense_line_is_asked(self):
         key = C.item_subject(*self.PARTY, "ของใหม่")
@@ -353,7 +354,7 @@ class ExpenseAccountAfterItem(unittest.TestCase):
         # 用户 12-22：费用科目题都等物料题答完。简易税票科目按整家对方问：几行都还没定时等全部，答完有一行记费用才问
         two = [*self.ONE, {"name": "ของใหม่ 2", "qty": "1", "price": "5", "subtotal": "5"}]
         first, second = (C.item_subject(*self.PARTY, row["name"]) for row in two)
-        ask = lambda **item: self.resolve(two, {"item": {{"a": first, "b": second}[key]: value for key, value in item.items()}}, fields={})["needed"]
+        ask = lambda **item: self.resolve(two, {"item": {{"a": first, "b": second}[key]: value for key, value in item.items()}}, fields=self.SLIP)["needed"]
         needed = ask()
         self.assertEqual([row["kind"] for row in needed], ["item", "item", "account"])
         self.assertEqual(needed[2]["when"], {"kind": "item", "subjects": [first, second], "value": C.EXPENSE})
@@ -381,7 +382,7 @@ class ExpenseAccountAfterItem(unittest.TestCase):
             self.assertNotIn("account", kinds(ruled))
             self.assertEqual(ruled["applied"]["account"], accounts[0])
             # 简易税票（科目按整家对方问）：记过的直接用，不问
-            simple = self.resolve(self.ONE, {**answered, "account": {party: accounts[0]}}, fields={})
+            simple = self.resolve(self.ONE, {**answered, "account": {party: accounts[0]}}, fields=self.SLIP)
             self.assertNotIn("account", kinds(simple))
             self.assertEqual(simple["applied"]["account"], accounts[0])
         # 这一行记过的科目：物料答「记费用」后直接用，不再问

@@ -42,7 +42,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import pay_method, reuse, new_item_negallow, posting_profile, service_vat
+from pearnly_core.express_rules.push import book_questions, line_basis, pack_lines, pay_method, reuse, new_item_negallow, posting_profile, service_vat
 from pearnly_core.express_rules.push.payment import (payment_is_paid, payment_verdict, payment_written, receipt_is_paid, sale_payment_unclear,
                                                      sales_receipt)
 from pearnly_core.tax_documents import payment_terms, rules as tax_rules
@@ -647,6 +647,35 @@ def with_line_kinds(fields: Mapping[str, Any], kinds: Optional[Mapping[str, str]
     if not any(declared) or not all(declared):
         return fields  # 有的行定不下（没整批声明）：不硬写，照旧交映射器判（部分声明 = 要人补）
     return {**fields, "items": [{**item, "posting_kind": kind} for item, kind in zip(rows, declared)]}
+
+
+def _expense_only(needed, subject) -> Dict[str, Any]:
+    """这一行还等着选物料（``subject`` 的存货题在同一批里、能选「记费用」）时，费用科目题挂的条件：物料题答了「记费用」才问（12-22：
+    选了「新建」这一行就是库存品，科目题多余，却还留在同一张卡上写着「这一行费用…」）。选了已有的非库存物料，存下后重判时再问。
+    条件的形状同 `write_precheck` 卡片项的 ``when``；一次只出一题的入口照 ``needed`` 的顺序，存货题总在前。"""
+    waiting = any(item.get("kind") == "item" and item.get("subject") == subject and item.get("expense") for item in needed)
+    return {"when": {"kind": "item", "subject": subject, "value": EXPENSE}} if waiting else {}
+
+
+def _after_items(needed, expense_lines) -> Dict[str, Any]:
+    """整单一题的费用科目（说不清对哪一行）等这张票所有还没定的物料题答完（用户 12-22：费用科目题都等物料题答完）：其中有一行答了
+    「记费用」才问；已经有一行定为费用 / 服务的（``expense_lines``），答完就问。没有在问的物料题回空（直接问）。
+    只等一题时条件同 :func:`_expense_only`；等几题的写成 ``subjects``，没有 ``value`` = 答了什么都问。"""
+    asking = [item for item in needed if item.get("kind") == "item"]
+    subjects = list(dict.fromkeys(str(item["subject"]) for item in asking))
+    if not subjects or not (expense_lines or any(item.get("expense") for item in asking)):
+        return {}
+    if len(subjects) == 1 and not expense_lines:
+        return {"when": {"kind": "item", "subject": subjects[0], "value": EXPENSE}}
+    return {"when": {"kind": "item", "subjects": subjects, **({} if expense_lines else {"value": EXPENSE})}}
+
+
+def conditional(item, needed) -> bool:
+    """这一题此刻还不该问：挂着 ``when``、依赖的题有在同一批 ``needed`` 里的（还没答）。把要选的项直接列成文字的入口用它略过。"""
+    when = item.get("when") if isinstance(item, Mapping) else None
+    waits = (when.get("subjects") or [when.get("subject")]) if when else ()
+    return any(other.get("kind") == when["kind"] and other.get("subject") in waits
+               for other in needed or () if isinstance(other, Mapping)) if when else False
 
 
 def _payment_question(subject, label) -> Dict[str, Any]:
@@ -1966,7 +1995,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["DEPARTMENT_NONE", "WALK_IN_CODE", "cash_customer_missing", "customer_missing", "customer_options", "walk_in_sale", "walk_in_settled", "walk_in_records", "WALK_IN", "CASH_CUSTOMER_NAMES", "POS_DAY", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
-           "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
+__all__ = ["conditional", "DEPARTMENT_NONE", "WALK_IN_CODE", "cash_customer_missing", "customer_missing", "customer_options", "walk_in_sale", "walk_in_settled", "walk_in_records", "WALK_IN", "CASH_CUSTOMER_NAMES", "POS_DAY", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
+           "EXPENSE", "ITEMS_ALL", "ITEMS_SERVICE", "ITEMS_STOCK", "KINDS", "SERVICE_ONLY", "item_range", "items_in", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "UNIT", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "answer_subject", "party_subject", "party_unread", "resolve", "service_vat_subject", "task_fixed", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

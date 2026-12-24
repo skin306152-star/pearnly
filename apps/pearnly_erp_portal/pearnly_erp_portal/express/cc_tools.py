@@ -728,7 +728,8 @@ def document_detail(tool_input) -> str:
 
     if printed.recognised(doc.get("ocr_review")):
         hold = contracts.printed_hold(True, doc.get("printed_total"), doc.get("grand_total"), doc.get("net_payable"),
-                                      printed.vat_unread(doc.get("ocr_review")), doc.get("vat_amount"))
+                                      contracts.confirmed_total(doc.get("ocr_review")), vat_unread=printed.vat_unread(doc.get("ocr_review")),
+                                      vat_amount=doc.get("vat_amount"))
         out["checks"] = {key: value for key, value in {
             "recognition": review.get("codes") or [], "read_total": review.get("total"), "printed_hold": hold or "",
             "push": reason}.items() if value not in (None, "", [])}

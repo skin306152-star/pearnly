@@ -196,8 +196,10 @@ def _row(doc_id, doc, business: str = "", anchors=None, expensed=None) -> dict:
         # 税额并进成本的（选了记费用、小票不抵……）：卡上显示要写的数，同 ERP（12-23：卡上 7.00、写进去 0）；标记照票面算
         face = {**face, "subtotal": face["total"], "vat": "0.00"}
         editable = [field for field in editable if field not in ("subtotal", "vat")]
-    return {"doc_id": doc_id, "direction": direction, "version": str(doc.get("record_version") or ""), "face": face,
-            "marks": marks["marks"], "cells": marks["cells"], "blocking": marks["blocking"], "editable": sorted(editable)}
+    row = {"doc_id": doc_id, "direction": direction, "version": str(doc.get("record_version") or ""), "face": face,
+           "marks": marks["marks"], "cells": marks["cells"], "blocking": marks["blocking"], "editable": sorted(editable)}
+    return card.with_type(row, doc_sanity.shown_type(fields), doc_sanity.note_kind(fields), _,
+                          chosen=bool(fields.get(doc_sanity.TYPE_MANUAL)))
 
 
 def _expensed():
