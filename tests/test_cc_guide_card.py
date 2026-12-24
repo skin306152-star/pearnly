@@ -451,7 +451,10 @@ class PeekTests(unittest.TestCase):
         # 换卡按内容认：调用方每次渲染都新建同内容的卡对象，按对象比会在重画时把补出的依赖题打回原卡
         self.assertIn("const cardKey = JSON.stringify(card);", card)
         self.assertIn("if (base !== cardKey) {", card)
-        self.assertIn("busy={!!busy || judging}", card)                    # 重判在途不让交（交了也是按旧卡）
+        self.assertIn("waiting={judging}", card)                           # 重判在途不让交（交了也是按旧卡）
+        # 填数字停手才重判，在途时数字格不禁用（12-24 D-97：禁用丢焦点，逐字打的 12 只留下 1）
+        self.assertIn("if (filling) typing.current = setTimeout(() => judge(given, seq), TYPING_MS);", card)
+        self.assertIn('value={state.entries?.[o.label] ?? ""} disabled={sending}', read("components/tool-uis/ask-card.tsx"))
         self.assertIn("onSubmit([...guideAnswersOf(live, result), ...decided]);", card)
         ask = read("components/tool-uis/ask-card.tsx")
         self.assertIn("const carried = carryStates(seen, states, questions, preselect);", ask)

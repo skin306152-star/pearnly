@@ -155,6 +155,8 @@ export const AskCard: FC<{
   phase: CardPhase;
   result?: AskResult | null | undefined;
   busy: boolean;
+  /** 卡在按刚答的重判（引导卡源题）：选项与按钮先不能点，正在填的数字格照常能打——禁用会丢焦点，后面几位就打不进去（12 只留下 1，D-97） */
+  waiting?: boolean;
   failure: string;
   onSubmit: (result: AskResult) => void;
   framed?: boolean;
@@ -175,7 +177,8 @@ export const AskCard: FC<{
   onAnswer?: (states: readonly AskState[], at: number) => void;
   /** 答了还没交的存本机用的号（哪张卡、第几版）：切走对话、刷新后回来接着答；不给就不存。 */
   keep?: { card: string; version: number };
-}> = ({ questions, phase, result, busy, failure, onSubmit, framed = true, status = framed, slot = "cc-askq", extra, aside = [], startAt = 0, preselect = false, typed, onAnswer, keep }) => {
+}> = ({ questions, phase, result, busy: sending, waiting = false, failure, onSubmit, framed = true, status = framed, slot = "cc-askq", extra, aside = [], startAt = 0, preselect = false, typed, onAnswer, keep }) => {
+  const busy = sending || waiting;
   // pos：此刻要问的题里的第几题（带 show_if 的题随前面的回答收起，不占位置）
   const [pos, setPos] = useState(startAt);
   // 上次离开时答了没交的：按题的键接回，选项已经没有了的那题空着
@@ -352,7 +355,7 @@ export const AskCard: FC<{
             </QuestionnaireChoices>
             {q.options.filter((o) => o.entry && state.labels.includes(o.label)).map((o) => (
               <div key={o.label} className="cc-guide-body" data-slot="cc-askq-entry">
-                <Input inputMode="decimal" aria-label={shownLabel(shownText(o.label))} value={state.entries?.[o.label] ?? ""} disabled={busy}
+                <Input inputMode="decimal" aria-label={shownLabel(shownText(o.label))} value={state.entries?.[o.label] ?? ""} disabled={sending}
                   aria-invalid={(!!state.entries?.[o.label] && !entryOk(o.entry!, state.entries?.[o.label])) || undefined}
                   onChange={(e) => set({ ...state, entries: { ...state.entries, [o.label]: e.target.value } })} />
               </div>

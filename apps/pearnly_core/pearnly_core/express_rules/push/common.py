@@ -382,7 +382,8 @@ def extract_line_items(
         mode = item_mode(idx, it) if callable(item_mode) else item_mode
         row = {
             "name": name[:50],
-            "qty": _s(qty),
+            # 已换成库存单位的行（``converted``，18 个 ÷ 16 = 1.125 箱）原样带：取两位就把数量改了（D-97）
+            "qty": format(qty.normalize(), "f") if it.get("converted") else _s(qty),
             "unit": str(it.get("unit") or it.get("uom") or "").strip()[:10],
             "unit_price": _s(price),
             "amount": _s(amount),

@@ -136,6 +136,11 @@ def factor_of(company, product, unit, base):
     return unit_rules.as_decimal(told) if told else None
 
 
+def told(company, product, unit, base, document=None) -> bool:
+    """人答过这件物料的这个票面单位怎么换（含 1 个对 1 个）。"""
+    return bool(product and (posted_factor(document, product, unit) or factor_of(company, product, unit, base)))
+
+
 def posted_factor(document, product, unit):
     """这张单过账时库存流水按几个基本单位动的（流水上留着基本单位数量）：写账晚于过账，这期间答案被删被改也按过账那次写。没有回 None。"""
     rows = frappe.get_all("ERP Stock Movement", filters={"ref_id": document, "product": product, "unit": unit},
@@ -193,4 +198,4 @@ def settle(company, product_doc, unit) -> tuple:
     return unit, True
 
 
-__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "answer_of", "base_of", "default_unit", "factor_of", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "options", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "unstated"]
+__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "answer_of", "base_of", "default_unit", "factor_of", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "options", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "told", "unstated"]

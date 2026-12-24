@@ -272,6 +272,8 @@ export function guideAnswersOf(card: GuideCardData, result: AskResult): GuideAns
   return out;
 }
 
+/** 填数字停手多久才重判。 */
+export const TYPING_MS = 600;
 /** 卡上换成新的整张题：题的次序照 `keepOrder`，其余照新的。 */
 export const nextCard = (shown: GuideCardData, next: GuideCardData): GuideCardData =>
   ({ ...next, questions: keepOrder(shown.questions, next.questions) });
@@ -340,15 +342,25 @@ export const GuideCardBody: FC<{
   // 重判在途：排在后面的才算（前一次的回包晚到不换上）；同样的答不重判；在途时不让交（交了也是按旧卡）
   const peeking = useRef({ seq: 0, sent: "" });
   const [judging, setJudging] = useState(false);
+  // 正在填数字的题停手才重判：每打一位就判，「12」打到「1」时会按 1 判出多余的题
+  const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(typing.current), []);
   const onAnswer = (states: readonly AskState[], at: number) => {
     if (!peek || !questions[at]?.drives) return;
     const given = guideAnswersOf(live, resultFrom(questions, states));
     const sent = JSON.stringify(given);
     if (sent === peeking.current.sent) return;
+    clearTimeout(typing.current);
     const seq = ++peeking.current.seq;
     peeking.current.sent = sent;
     setRejudge(true);
     setJudging(true);
+    const filling = questions[at]!.options.some((o) => o.entry && states[at]?.labels.includes(o.label));
+    if (filling) typing.current = setTimeout(() => judge(given, seq), TYPING_MS);
+    else judge(given, seq);
+  };
+  const judge = (given: GuideAnswer[], seq: number) => {
+    if (!peek || seq !== peeking.current.seq) return;
     void peek(given).then(
       (next) => {
         if (seq !== peeking.current.seq) return;
@@ -386,7 +398,8 @@ export const GuideCardBody: FC<{
         preselect={false}
         framed={framed}
         phase="ask"
-        busy={!!busy || judging}
+        busy={!!busy}
+        waiting={judging}
         failure={failure}
         onSubmit={submit}
         onAnswer={peek ? onAnswer : undefined}

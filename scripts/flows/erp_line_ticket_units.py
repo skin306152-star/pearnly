@@ -242,6 +242,8 @@ for direction in ("purchase", "sales"):
         forget()
         name = receive(direction, source, "Flow known {tag}", "โหล", known)
         row["silent"] = hand_in(direction, name)
+        if direction == "sales" and source == intake.SOURCE_LINE:
+            opened = name
         for factor in ("2.5", "7", "0.5", "0.3333"):
             packed = receive(direction, source, "Flow known {tag}", "โหล", known)
             answer(packed, "factor:" + factor)
@@ -254,6 +256,14 @@ for direction in ("purchase", "sales"):
         row["boxed"] = hand_in(direction, name)
         name = receive(direction, source, "Flow boxed {tag}", "ชิ้น", boxed, 25)
         row["odd_asked"], row["odd"] = answer(name, "per:12"), hand_in(direction, name)
+        forget()
+        name = receive(direction, source, "Flow boxed {tag}", "ชิ้น", boxed, 2)
+        answer(name, "factor:1")  # 1 个对 1 个也是答过：写账前不再问第二遍
+        row["one"] = hand_in(direction, name)
+        forget()
+        name = receive(direction, source, "Flow boxed {tag}", "ชิ้น", boxed, 18)
+        answer(name, "per:16")    # 18 ÷ 16 = 1.125：四位小数放得下，一位不舍
+        row["third"] = hand_in(direction, name)
         forget()
         # 单位凭来源：新物料两张都没写单位、都没人选；第一张选了，第二张的明细行不动
         label = "Flow blank " + uuid.uuid4().hex[:6]
@@ -304,8 +314,6 @@ for direction in ("purchase", "sales"):
         made = unanswered(direction, label)["product"]
         row["printed"] = [hand_in(direction, receive(direction, source, label, "ชิ้น", made)), frappe.db.get_value("ERP Product", made, "unit")]
         out[direction + "/" + source] = row
-        if direction == "sales" and source == intake.SOURCE_LINE:
-            opened = name
 till = refunded()
 print(json.dumps({{"till": till, "company": company, "path": path, "backup": backup, "known": known, "intakes": intakes, "documents": documents,
                   "products": products, "open": opened, "rows": out}}, default=str, ensure_ascii=False))
@@ -362,11 +370,15 @@ def judge(params, results, camera_code=None):
             {"case": f"{where} 按箱记的物料、票面 24 ชิ้น：两个填换算都写明谁等于几个谁", "seen": row["boxed_names"],
              "ok": row["boxed_names"] == ["1 กล่อง = ? ชิ้น", "1 ชิ้น = ? กล่อง"]},
             {"case": f"{where} 答 1 กล่อง = 12 ชิ้น：单据行 24 ชิ้น，写账件 2 กล่อง @120，库存动 2，金额不变", "seen": row["boxed"],
-             "ok": row["boxed"].get("sent") == ["กล่อง", None, None, "2"] and row["boxed"].get("price") == ["120.0000", "240.00"]
+             "ok": row["boxed"].get("sent") == ["กล่อง", None, None, "2"] and row["boxed"].get("price") == ["120.00", "240.00"]
              and row["boxed"].get("line") == ["ชิ้น", 24.0] and [row["boxed"]["books"][0][0], row["boxed"]["books"][0][2]] == [24.0, 2.0]},
             {"case": f"{where} 25 ชิ้น 换成箱除不尽：不再问，写账停下，原因带行号、票面数与换成的数", "seen": [row["odd_asked"], row["odd"]],
              "ok": not [asked for asked in row["odd_asked"] if asked[0] == "unit"] and str(row["odd"].get("reason") or "").startswith("ERR_EXPRESS_LINE_QTY_UNIT:1|25|ชิ้น|2.083333|กล่อง|Flow boxed")
              and row["odd"].get("sent") == [None, None, None, None]},
+            {"case": f"{where} 答 1 ชิ้น = 1 กล่อง：写账件 2 กล่อง，不再问第二遍", "seen": row["one"],
+             "ok": row["one"].get("sent") == ["กล่อง", None, None, "2.00"] and not row["one"].get("reason") and row["one"]["books"][0][2] == 2.0},
+            {"case": f"{where} 18 ชิ้น、1 กล่อง = 16 ชิ้น：ERP 库存与写账件同是 1.125 กล่อง", "seen": row["third"],
+             "ok": row["third"].get("sent") == ["กล่อง", None, None, "1.125"] and row["third"]["books"][0][2] == 1.125},
             {"case": f"{where} 填换算 12：单据行仍是 2 โหล，写账件 24 ชิ้น，库存动 24", "seen": dozen,
              "ok": dozen.get("sent") == ["ชิ้น", None, None, "24"] and dozen.get("line") == ["โหล", 2.0] and dozen.get("moved") == 24.0},
             {"case": f"{where} 写账件的单价跟着换、行金额不变", "seen": dozen.get("price"), "ok": dozen.get("price") == ["0.8333", "20.00"]},
