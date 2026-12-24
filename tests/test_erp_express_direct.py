@@ -3415,7 +3415,7 @@ class UnmappedWarehouse(PushModule):
                     mock.patch.object(self.push.prepare, "prepare", lambda doc, company, ensure, result=prepared: result):
                 result, _vat, _unmapped = self.push._prepare_body("Purchase Document", "CO-1", {"items": [], self.push.UNFIT_KEY: True})
             self.assertEqual({key: value.split(" ")[0] if key == "failed" else value for key, value in result.items()}, wanted)
-        line = frappe._dict(product="P-1", unit="ชิ้น")
+        line = types.SimpleNamespace(product="P-1", unit="ชิ้น")
         for qty, wanted in (("24", {}), ("25", {self.push.UNFIT_KEY: True})):
             self.assertEqual(self.push._unfit([line], [{"stock": True, "qty": qty, "factor": E.d(1) / E.d(12), "code": ""}]), wanted)
 
