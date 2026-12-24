@@ -96,4 +96,4 @@ for site in "$@"; do
   }
 done
 
-echo "[done] 补配置完成；改密验证：node scripts/sample-verify-frontend-slice.mjs"
+echo "[done] 补配置完成"

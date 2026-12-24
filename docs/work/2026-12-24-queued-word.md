@@ -27,7 +27,11 @@
 
 `frontend/src/pages/cowork/IntakePage.vue`、`frontend/src/pages/purchase/PurchasePage.vue`：全仓没有路由、导入、构建入口、检查登记指向它们，只有 `docs/work/` 的历史记录提到。删后 `frontend` 重新构建通过。
 
-删后 `pearnly_cowork.intake` 的 5 个接口（建、确认、排队推送、列表、汇总）在产品里没有调用方了，只剩两份早期样例脚本在调。接口没有删，照老办法登记进 `scripts/impact/product-map/not_entries.toml` 的待删候选。
+删后 `pearnly_cowork/intake.py` 的 5 个接口（建、确认、排队推送、列表、汇总）没有调用方，整份文件与两份早期样例脚本（`sample-cowork-slice.sh`、`sample-verify-frontend-slice.mjs`）一起删。
+
+- 调用方核过：线上 CC 桌面版 1.12.49（标签 `companion-v1.12.49`）、第三批头 `455dbf61b`、线上服务端源码 `743ab595f`、hooks、定时任务、后台入队、LINE，都没有引用；`743ab595f` 上只有已删的旧页面在调。
+- 没核到：线上调用量。
+- `Intake Record` 单据类型和里面的数据不动，录入页的菜单权限还按它判。
 
 另外三页同样没有路由、导入和构建入口，也删了：`NotBuiltPage.vue`、`dms/ConnectPage.vue`、`dms/RosterPage.vue`。DMS 的连接页和花名册用的是 Desk 那一套，行为不变。
 

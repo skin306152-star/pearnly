@@ -6,31 +6,6 @@
 # 删接口时同一提交删掉这一条；有了调用方闸门会报「该删」。
 
 [[anchor]]
-anchor = "endpoint:pearnly_cowork.intake.api_create_intake"
-kind = "delete"
-reason = "12-24 旧 Vue 录入页 IntakePage.vue 删了（早已没有路由），产品里没有别的调用方；只剩 scripts/sample-cowork-slice.sh、sample-verify-frontend-slice.mjs 两份早期样例脚本在调。接口与样例脚本一起另批删"
-
-[[anchor]]
-anchor = "endpoint:pearnly_cowork.intake.api_confirm_intake"
-kind = "delete"
-reason = "12-24 旧 Vue 录入页 IntakePage.vue 删了（早已没有路由），产品里没有别的调用方；只剩 scripts/sample-cowork-slice.sh、sample-verify-frontend-slice.mjs 两份早期样例脚本在调。接口与样例脚本一起另批删"
-
-[[anchor]]
-anchor = "endpoint:pearnly_cowork.intake.api_queue_for_push"
-kind = "delete"
-reason = "12-24 旧 Vue 录入页 IntakePage.vue 删了（早已没有路由），产品里没有别的调用方；只剩 scripts/sample-cowork-slice.sh、sample-verify-frontend-slice.mjs 两份早期样例脚本在调。接口与样例脚本一起另批删"
-
-[[anchor]]
-anchor = "endpoint:pearnly_cowork.intake.api_list_intake"
-kind = "delete"
-reason = "12-24 旧 Vue 录入页 IntakePage.vue 删了（早已没有路由），产品里没有别的调用方；只剩 scripts/sample-cowork-slice.sh、sample-verify-frontend-slice.mjs 两份早期样例脚本在调。接口与样例脚本一起另批删"
-
-[[anchor]]
-anchor = "endpoint:pearnly_cowork.intake.api_summary"
-kind = "delete"
-reason = "12-24 旧 Vue 录入页 IntakePage.vue 删了（早已没有路由），产品里没有别的调用方；只剩 scripts/sample-cowork-slice.sh、sample-verify-frontend-slice.mjs 两份早期样例脚本在调。接口与样例脚本一起另批删"
-
-[[anchor]]
 anchor = "endpoint:pearnly_cowork.assistant.pending_api.mrerp_answer"
 kind = "delete"
 reason = "11-05 CC 待处理里 MR.ERP 要选导入菜单 / 默认值的单改成提问卡（PendingAsk），走共用写账前置判定 write_precheck.check / answer（W4）；后端接口归 W2，随前置判定上线后删"

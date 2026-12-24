@@ -77,7 +77,6 @@ OIDC 登录之后点界面），不是单测替代品。所以改完 → 2 秒�
 
 | 脚本 | 项数 | 覆盖 |
 |---|---|---|
-| `sample-verify-frontend-slice.mjs` | 37 | 产品壳 + 采购录入 + 录入工作台 + 账号菜单改密 |
 | `sample-verify-dms-roster.mjs` | 25 | DMS 侧栏形态 + 操作员增删改启停 + 绑定码 |
 | `sample-verify-tenant-landing.mjs` | 19 | 登录后落到工作台、裸域名、不误伤 /desk |
 | `sample-verify-login-theme.mjs` | 36 | 登录页几何/语言/默认泰语 |

@@ -44,7 +44,6 @@
  "apps/pearnly_cowork/pearnly_cowork/history/document_policy.py": 1,
  "apps/pearnly_cowork/pearnly_cowork/history/removal.py": 2,
  "apps/pearnly_cowork/pearnly_cowork/history/storage.py": 1,
- "apps/pearnly_cowork/pearnly_cowork/intake.py": 1,
  "apps/pearnly_cowork/pearnly_cowork/line/cards.py": 1,
  "apps/pearnly_cowork/pearnly_cowork/line/menu.py": 1,
  "apps/pearnly_cowork/pearnly_cowork/masters/clients.py": 2,

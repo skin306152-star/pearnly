@@ -109,7 +109,7 @@ frappe-ui 只发**源码**不发 d.ts，于是 `vue-tsc` 会进去检查它内�
 
 ## 实测证据
 
-`scripts/sample-verify-frontend-slice.mjs`，**13 项全过**：
+`scripts/sample-verify-frontend-slice.mjs`（12-24 随旧页面与旧录入接口删除，下表是当时的结果），**13 项全过**：
 
 | 项 | 验到了什么 |
 |---|---|

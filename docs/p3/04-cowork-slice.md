@@ -37,7 +37,7 @@ draft ──识别完成──> recognized ──人工确认──> confirmed �
 
 ## 实测结果（全部通过）
 
-脚本 `scripts/sample-cowork-slice.sh`：
+脚本 `scripts/sample-cowork-slice.sh`（12-24 随旧录入接口删除，下表是当时的结果）：
 
 | 步骤 | 结果 |
 |---|---|
