@@ -467,11 +467,3 @@ export function guidePlacement(runs: readonly { run: string; startedAt: string; 
   }
   return out;
 }
-
-type TickMessage = { content?: unknown };
-/** 消息条数、各条的块数、有结果的块数合成一个数字（流式打字不变，来了新块或新结果才变）。 */
-export const messagesTick = (messages: readonly TickMessage[]): number =>
-  messages.reduce((sum, message) => {
-    const parts = Array.isArray(message.content) ? message.content as Array<{ result?: unknown }> : [];
-    return sum + 1 + parts.length + parts.filter((part) => part?.result !== undefined).length;
-  }, 0);

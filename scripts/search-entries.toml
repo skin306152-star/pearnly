@@ -73,6 +73,7 @@ places = [
   "apps/pearnly_cowork/pearnly_cowork/companion/queue_heads.py::",
   "apps/pearnly_cowork/pearnly_cowork/folder_intake/pump.py::_due_kind",
   "apps/pearnly_cowork/pearnly_cowork/ocr/execution/replay.py::recorded",
+  "apps/pearnly_cowork/pearnly_cowork/push/address_note.py::many",
   "apps/pearnly_cowork/pearnly_cowork/push/choices.py::_prune_per_document",
   "apps/pearnly_cowork/pearnly_cowork/push/choices.py::forget_several",
   "apps/pearnly_cowork/pearnly_cowork/push/choices.py::menu_stops",

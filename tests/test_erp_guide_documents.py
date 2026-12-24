@@ -93,7 +93,7 @@ def _for_session(session_id):
 
 
 _module("pearnly_erp_portal.express.conversation", for_session=_for_session)
-KINDS = {"purchase": "purchase-kind", "sales": "sales-kind"}
+KINDS = {"purchase": types.SimpleNamespace(doctype="Purchase Document"), "sales": types.SimpleNamespace(doctype="ERP Sales Document")}
 OUTCOMES = {}
 _module("pearnly_erp_portal.express.cc_tools", KINDS=KINDS, WITH_OPERATOR="with_operator", _outcome=lambda kind, name: OUTCOMES[name])
 # 这家公司接了哪种账本（`express.push.enabled` / `mrerp.push.handles`）：默认接着 Express
