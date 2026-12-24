@@ -824,8 +824,20 @@ def submit(name, payload, pick_party=False) -> dict:
     payload["company"] = doc.company
     if any(isinstance(row, dict) and row.get("new_item") for row in payload.get("lines") or []):
         # 「新建」带上这张票收进来的时刻（`selection.made_since`）：从编辑页回来的只剩一个勾
-        payload["lines"] = [{**row, "new_item": line_items.received(doc) or 1} if isinstance(row, dict) and row.get("new_item") else row
-                            for row in payload["lines"]]
+        since = line_items.received(doc)
+        from pearnly_erp_portal.masters.selection import made_since, same_new_item
+
+        made = made_since(doc.company, since) if since else []
+        lines = []
+        for row in payload["lines"]:
+            if isinstance(row, dict) and row.get("new_item"):
+                row = {**row, "new_item": since or 1}
+                found = same_new_item(made, row.get("description"), row.get("barcode"), row.get("unit"))
+                if found and not row.get("product"):
+                    row.pop("new_item")
+                    row = _ticket_units([{**row, "product": found}], doc.company)[0]  # 页面开着时别的票刚建出那一件：答过的单位照套
+            lines.append(row)
+        payload["lines"] = lines
     # 网页多票另建的照网页上传识别记「识别」（同网页新建，`contracts.SOURCE_OCR`）；LINE / CC 来的照旧记 line
     payload["source"] = "ocr" if doc.get("source") == SOURCE_WEB else "line"
     # 识别标记按这张卡的识别结果补上（页面不带）；票面合计用页面上的（人可以改）

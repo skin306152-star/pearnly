@@ -83,6 +83,13 @@ class MadeSince(Base):
         self.assertEqual(self.found("Other words", barcode="885001"), "PRD-1")
         self.assertEqual(self.found(), "PRD-1")                           # 这张没读到条码：按名称
 
+    def test_the_one_in_the_same_unit_comes_first(self):
+        self.items = [item("PRD-1", unit="กล่อง"), item("PRD-2", unit="แพ็ค", creation="2026-12-25 00:12:30")]
+        self.assertEqual(self.found(unit="แพ็ค"), "PRD-2")
+        self.assertEqual(self.found(unit="กล่อง"), "PRD-1")
+        self.assertEqual(self.found(unit="ลัง"), "PRD-1")                 # 都说不通：最早那件，单位去问
+        self.assertEqual(self.found(), "PRD-1")
+
     def test_earlier_lines_of_the_same_document_count_even_without_a_time(self):
         self.items = [item(document=None)]
         self.assertEqual(self.found(since="", mine=["PRD-1"]), "PRD-1")

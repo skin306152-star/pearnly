@@ -179,19 +179,21 @@ def made_since(company, since="", mine=()) -> list:
 
 def same_new_item(rows, description, barcode="", unit="") -> str | None:
     """:func:`made_since` 里和这一行是同一件的 → 物料名。条码相同，或名称相同（不分大小写、空格；差一个点、横线就是两件）而条码没有不同。
-    这张单自己前面几行刚建的（``mine``）还要单位说得通：单位不同没有地方问，照旧各建一件。"""
+    几件都是时取单位说得通的那件，都说不通取最早那件（单位由调用方问）；这张单自己前面几行刚建的（``mine``）单位不同没有地方问，照旧各建一件。"""
     from pearnly_erp_portal.products import ticket_units
 
     wanted, barcode, unit = _plain(description), str(barcode or "").strip(), str(unit or "").strip()
+    other = None
     for row in rows:
         code = str(row.get("barcode") or "").strip()
         if not (code == barcode if code and barcode else bool(wanted) and _plain(row.get("product_name")) == wanted):
             continue
         units = [str(row.get(key) or "").strip() for key in ("unit", "base_unit") if row.get(key)]
-        if row.get("mine") and unit and units and unit not in units and not ticket_units.spelled(units, unit):
-            continue
-        return row["name"]
-    return None
+        if not unit or not units or unit in units or ticket_units.spelled(units, unit):
+            return row["name"]
+        if not row.get("mine"):
+            other = other or row["name"]
+    return other
 
 
 # 明细「单位」格的选项给谁：能看这几类单据的人（同 `api_choices`：只给这一格要的，不等于能看物料管理页）

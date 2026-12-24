@@ -109,7 +109,10 @@ for direction in ("purchase", "sales"):
     row["two_lines"] = made_of(title)
     # 一张票里两行同名、单位不同：没有地方问，照旧各建一件，票交得上
     title = f"Flow mixed {{direction}} {{tag}}"
-    row["two_units"] = [isinstance(tried(lambda: submit(receive(direction, [(title, 2, "กล่อง"), (title, 5, "แพ็ค")]))), str), made_of(title)]
+    first, second = receive(direction, [(title, 2, "กล่อง"), (title, 5, "แพ็ค")]), receive(direction, [(title, 4, "แพ็ค")])
+    row["two_units"] = [isinstance(tried(lambda: submit(first)), str)]
+    submit(second)   # 同一批另一张写แพ็ค：接着用แพ็ค那件，不去问
+    row["two_units"].append(made_of(title))
     # 第二张从编辑页交（页面上「新建」只剩一个勾）
     title = f"Flow edit {{direction}} {{tag}}"
     first, second = receive(direction, [(title, 2, "กล่อง")], "line"), receive(direction, [(title, 3, "กล่อง")], "line")
@@ -121,7 +124,9 @@ for direction in ("purchase", "sales"):
     row["edit"] = made_of(title)
     # 单位不同：第二张不硬记，引导卡标「要选」、代录停在要人选；重判后只问单位，答完记到同一件上
     title = f"Flow unit {{direction}} {{tag}}"
-    first, second, third = (receive(direction, [(title, qty, unit)]) for qty, unit in ((2, "กล่อง"), (5, "แพ็ค"), (1, "แพ็ค")))
+    first, second, third, fourth = (receive(direction, [(title, qty, unit)]) for qty, unit in ((2, "กล่อง"), (5, "แพ็ค"), (1, "แพ็ค"), (3, "แพ็ค")))
+    page = intake.build_payload(frappe.get_doc(intake.DOCTYPE, fourth))
+    page["lines"] = [{{**line, "new_item": 1}} for line in page["lines"]]
     ids, ctx = ["I:" + first, "I:" + second], {{"company": company, "session": ""}}
     done = guide_documents.confirm(ctx, ids, "guide:flow:1")["docs"]
     frappe.db.commit()
@@ -141,6 +146,9 @@ for direction in ("purchase", "sales"):
     # 第三张也写那个单位：答过的直接套上，不再问、不报错
     handed = operator._submit_intake(company, "I:" + third, [])
     row["unit_third"] = handed if isinstance(handed, dict) else "submitted"
+    row["unit_page"] = tried(lambda: intake.submit(fourth, page)["name"])   # 编辑页早就开着的那张
+    frappe.db.commit()
+    documents.append([DOCTYPES[direction], row["unit_page"] if isinstance(row["unit_page"], str) else None])
     if not isinstance(handed, dict):
         documents.append([handed[0], handed[1]])
     row["unit"] = made_of(title)
@@ -198,13 +206,13 @@ def verify(lab, manifest, params, camera_code=None):
         out += [
             {"case": f"{where} 第二张从编辑页交（页面上只剩一个勾）：还是一件、数量 5", "seen": row.get("edit"),
              "ok": len(row.get("edit") or []) == 1 and row["edit"][0][1] == 5},
-            {"case": f"{where} 一张票里两行同名、单位不同：照旧各建一件，票交得上", "seen": mixed,
-             "ok": mixed[0] is True and [found[1] for found in mixed[1]] == [2, 5]},
-            {"case": f"{where} 第二张单位不同：不硬记，引导卡标要选、代录停在要人选，只问单位；答完还是那一件，第三张照答过的不再问，共 8",
-             "seen": [row.get(key) for key in ("unit_held", "unit_operator", "unit_asked", "unit_third", "unit")],
+            {"case": f"{where} 一张票里两行同名、单位不同：照旧各建一件，票交得上；另一张票接着用单位相同的那件", "seen": mixed,
+             "ok": mixed[0] is True and [found[1] for found in mixed[1]] == [2, 9]},
+            {"case": f"{where} 第二张单位不同：不硬记，引导卡标要选、代录停在要人选，只问单位；答完还是那一件，第三张、早开着编辑页的第四张都照答过的不再问，共 11",
+             "seen": [row.get(key) for key in ("unit_held", "unit_operator", "unit_asked", "unit_third", "unit_page", "unit")],
              "ok": row.get("unit_held") == ["held", "unit_undecided", [False, True]] and row.get("unit_operator") == "choice_needed:unit"
              and row.get("unit_asked") == ["unit"] and row.get("unit_third") == "submitted" and len(row.get("unit") or []) == 1
-             and row["unit"][0][1] == 8},
+             and isinstance(row.get("unit_page"), str) and row["unit"][0][1] == 11},
             {"case": f"{where} 收票以前就有的同名件：人选新建照旧另建", "seen": row.get("before"), "ok": row.get("before") == 2},
             {"case": f"{where} 第一张写进账本挂了码再交第二张：还是那一件、数量 5", "seen": row.get("linked"),
              "ok": len(row.get("linked") or []) == 2 and row["linked"][0] is True and row["linked"][1][1] == 5},

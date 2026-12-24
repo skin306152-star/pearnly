@@ -168,7 +168,7 @@ def settle_new(doc, value) -> list:
     lines = _result(doc).get("lines") or [] if made else []
     for index in rows if made else ():
         line = lines[index] if index < len(lines) and isinstance(lines[index], dict) else {}
-        found = same_new_item(made, line.get("description"), line.get("barcode"))
+        found = same_new_item(made, line.get("description"), line.get("barcode"), line.get("unit"))
         if found:
             value["lines"][index] = {**value["lines"][index], "product": found, "new": False}
             changed.append(index)
