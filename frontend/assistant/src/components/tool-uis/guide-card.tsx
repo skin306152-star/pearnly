@@ -90,8 +90,13 @@ export const optionText = (option: GuideOption, kind = "") =>
 /** 对方档选项上写的编号（同服务端 `guide.documents._option_label`，D-110）：带 ref 的写 ref（ERP 客户档的 Express 编码，code 是记录号），
  *  否则写 code；标记码（@any、__new__）与名称相同的不写 */
 const partyCode = (option: GuideOption) => {
+  const shown = shownCode(option);
+  return shown !== option.name ? shown : "";
+};
+/** 选项上能给人看的编号：带 ref 的是 ref，否则 code；标记码不算 */
+const shownCode = (option: GuideOption) => {
   const shown = option.ref !== undefined ? option.ref ?? "" : option.code;
-  return shown && shown !== option.name && !isMarkerCode(shown) ? shown : "";
+  return shown && !isMarkerCode(shown) ? shown : "";
 };
 /** 已定项显示的值：服务端的说法，没有就取选项上的字，再没有按编码翻（`codeText`，不露 `__new__` / `@record`）。 */
 export const decidedText = (item: GuideDecided) => {
@@ -199,7 +204,8 @@ const Decided: FC<{ items: GuideDecided[]; changed?: Record<string, string>; dis
 /** 一题各选项显示的字：同名的补上区分（`distinctLabels`），出题与对回答案同用这一份。 */
 function optionTexts(question: GuideCardData["questions"][number]): string[] {
   const options = question.options ?? [];
-  return distinctLabels(options.map((option) => optionText(option, question.kind)), options.map((option) => option.code));
+  // 同名补的也是给人看的编号（带 ref 的写 ref；ERP 记录号、标记码不补，退回序号，D-110）
+  return distinctLabels(options.map((option) => optionText(option, question.kind)), options.map(shownCode));
 }
 
 /** 没有服务端搜索、不许自己填、选项超过 :data:`LONG_LIST` 项的固定列表（仓库 100 多个仓位）：只列前几项，其余在「其他」里就地找。 */

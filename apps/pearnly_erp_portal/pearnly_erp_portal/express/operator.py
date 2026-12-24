@@ -1466,9 +1466,14 @@ def intake_search(company, doc_id, search, txt="", start=0, page_length=20) -> d
             rows = customers.list_customers(q=str(txt or "").strip() or None, start=start, limit=size + 1)
         fixed = [{"code": line_flow.FALLBACK, "ref": "", "name": _(line_flow.FALLBACK_LABELS["sales"])}] \
             if not start and not str(txt or "").strip() else []
-        # 交的是 ERP 客户的记录号（code）；写给人看的编号是它的 Express 客户编码（ref，没接 Express 的空着、只写名称，D-110）
-        return {"options": fixed + [{"code": item["name"], "ref": str(item.get("express_code") or ""),
-                                     "name": item.get("customer_name") or item["name"]} for item in rows[:size]],
+        # 交的是 ERP 客户的记录号（code）；写给人看的编号是它的 Express 客户编码（ref，没接 Express 的空着、只写名称，D-110）。
+        # 同名的几条按 LINE 选客户同一份补税号、分店号（`masters.labels.party_labels`）；记录号、Express 编码不补（后者已在 ref）
+        from pearnly_erp_portal.masters import labels as master_labels
+
+        page = rows[:size]
+        names = master_labels.party_labels([{**item, "name": "", "express_code": ""} for item in page], "customer_name")
+        return {"options": fixed + [{"code": item["name"], "ref": str(item.get("express_code") or ""), "name": name or item["name"]}
+                                    for item, name in zip(page, names)],
                 "more": len(rows) > size}
     if search == "own_products":
         with companies.acting(company):
