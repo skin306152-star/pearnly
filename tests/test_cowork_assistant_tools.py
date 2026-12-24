@@ -160,7 +160,7 @@ def _install():
         "pearnly_cowork.push.application.service": dict(),
         "pearnly_cowork.push.application.api": dict(),
         # 结果不明的票原来那台电脑能不能核（另有 test_cowork_push_recheck）：默认不是这种
-        "pearnly_cowork.push.recheck": dict(again=lambda name: "", outlet=lambda record: "ask", of_document=lambda name: "ask"),
+        "pearnly_cowork.push.recheck": dict(again=lambda name: "", outlet=lambda record: "", of_document=lambda name: "ask"),
         # 推送原因按用户语言给模型（真的 reason_text 要查翻译表，这里标出「翻过了」）
         "pearnly_cowork.push.export_facts": dict(reason_text=lambda reason: "said:" + reason),
         # 推送记录此刻是不是在等 Express 关闭（只读查询，另有 test_cowork_express_wait）：默认没有在等的

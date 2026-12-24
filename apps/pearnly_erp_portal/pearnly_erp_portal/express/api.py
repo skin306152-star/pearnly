@@ -266,7 +266,8 @@ def _view(doctype, row):
         return _mrerp_view(doctype, row)
     if not push.enabled(row.company):
         # 断开了：已断开的照实写；断开前就结果不明的不再交给电脑，仍要人核对后记下（12-24；原来说先去核对却没有地方记）
-        job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
+        last = row.ledger_void_job if row.get("ledger_void_state") else row.ledger_job  # 作废了的看「照 Express 原生作废」那一件
+        job = jobs.find_by_name(last) if last else None
         return {**_state_only(row), "can_check": bool(job and jobs.unknown(job)) and guard.has(CAPABILITIES[doctype][1])}
     data = facts.load(row.ledger_book) if row.ledger_book else None
     job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None

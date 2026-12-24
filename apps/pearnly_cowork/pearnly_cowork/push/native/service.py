@@ -722,7 +722,7 @@ def refuse_redelivery(name):
     with atomic():
         row = _current(RECORD, name)
         if row.status == 'manual' and row.result_unknown and row.reason == UNKNOWN_REASON:
-            row.reason = UNKNOWN_REASON + ': redeliver_refused'
+            row.reason, row.withdraw_requested = UNKNOWN_REASON + ': redeliver_refused', 1  # 它迟到的回执说没写进去就撤掉，不排回去
             _save_record(row, now_utc())
 
 
@@ -1309,6 +1309,9 @@ def _late_success(row, attempt, target, response, response_json, docnum, now, *,
     row.status, row.reason, row.response_json = 'success', '', response_json
     row.result_unknown, row.lease_expires_at, row.external_docnum, row.completed_at = 0, None, docnum, timestamp
     completion.success(row, timestamp)
+    masters = (response.get('meta') or {}).get(report_rules.NEW_MASTERS_META)
+    if masters:
+        _merge_new_masters(row, target, masters)  # 同 :func:`ack`：不等定时读回
     checked = _written_check(row, target, response)
     _save_record(row, timestamp, select_history=select)
     if checked == written_check.MISMATCH and isinstance(target.get('automation'), dict):

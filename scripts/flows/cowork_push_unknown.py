@@ -156,7 +156,8 @@ frappe.set_user({A!r})
 out["other"] = {{"taken": lose(m)}}
 seen(0)
 last = frappe.db.get_value("Cowork OCR History", m, "last_push_record")
-out["other"].update(before=recheck.of_document(m), said=tools._rechecked(m, last, conn["name"], "OTHERBOOK", None, ""), after=recheck.of_document(m), quiet=lease() == [])
+out["other"].update(before=recheck.of_document(m), said=tools._rechecked(m, last, conn["name"], "OTHERBOOK", None, ""), after=recheck.of_document(m), quiet=lease() == [],
+                    again=tools._rechecked(m, last, conn["name"], "OTHERBOOK", None, ""), records=records(m))
 answer(m, False)
 n = push_one("FLOW-UN-{tag}-9")
 frappe.set_user({A!r})
@@ -243,7 +244,7 @@ print(json.dumps({{"row": dict(row), "now": now, "off": recheck.of_document({par
          "ok": params["typed"]["said"] == [["success", "IV-TYPED"]] and params["typed"]["ack"] == "success" and params["typed"]["records"] == [["success", "IV-H"]]},
         {"case": "这次要写另一份账套：不交回去照原来那本写，改问人", "saved": params["other"],
          "ok": params["other"]["before"] == "checking" and params["other"]["said"]["reason"] == "push.result_unknown" and params["other"]["after"] == "ask"
-         and params["other"]["quiet"]},
+         and params["other"]["quiet"] and params["other"]["again"] == params["other"]["said"] and params["other"]["records"] == [["manual", ""]]},
         {"case": "重发被拒：改问人，不一直停在录入中", "saved": params["refused"],
          "ok": params["refused"]["before"] == "checking" and params["refused"]["none"] and params["refused"]["after"] == "ask"
          and params["refused"]["reason"].startswith(unknown)},

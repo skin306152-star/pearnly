@@ -700,6 +700,9 @@ class Queue(Base):
         jobs.ask_person(job)
         self.assertEqual((table()["status"], jobs.find_by_name(job)["outlet"], self.changes[-1]["outlet"]), ("manual", "ask", "ask"))
         self.assertEqual(self.lease(self.office)["jobs"][0]["log_id"] != job, True)
+        # 那台这一轮其实还没收尾、迟到说在等账套：没写进去，照没有入账了结，不排回去写进人已经不选的那本
+        self.ack(self.office, job, result="failed", express_docnum=None, outcome="waiting_lock", error="[ACCOUNT_BUSY_LOCKED] x")
+        self.assertEqual((table()["status"], table()["reason"]), ("cancelled", jobs.NOT_ENTERED))
 
     def test_one_job_that_cannot_be_taken_back_does_not_stop_the_sweep(self):
         [job] = [j["log_id"] for j in (self.enqueue(name="SD-BAD"), self.lease(self.office))[1]["jobs"]]

@@ -228,7 +228,8 @@ def document(name, ref) -> dict:
         against = frappe.db.get_value(DOCTYPE, summary.against, ["ledger_state", "ledger_docnum", "grand_total", "day",
                                                                  "ledger_book", "ledger_book_from"],
                                       as_dict=True) if summary.against else None
-        if against and against.ledger_state == contracts.HANDLED:
+        # 人核对后记了已入账、没填单号的（12-24）同样不知道单号，等不来
+        if against and (against.ledger_state == contracts.HANDLED or (against.ledger_state in WRITTEN_STATES and not against.ledger_docnum)):
             return {"ref": ref, "hold": contracts.REFUND_ORIGINAL_MANUAL}
         if not against or against.ledger_state not in WRITTEN_STATES or not against.ledger_docnum:
             return {"ref": ref, "hold": REFUND_WAITING}

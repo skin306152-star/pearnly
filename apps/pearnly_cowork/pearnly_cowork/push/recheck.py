@@ -52,21 +52,21 @@ def mark(rows) -> None:
             row["push_outlet"] = outlet(row.get("last_push_record")) or unknown_rules.ASK  # loop-query: 停在结果不明的票，实际是个位数
 
 
+def place(record) -> tuple:
+    """这条推送写的是哪一处 (连接, 账套键)。"""
+    row = frappe.db.get_value(ledger.RECORD, record, ["connection", "account_key"], as_dict=True)
+    return row.connection, row.account_key or ""
+
+
 def elsewhere(record, connection, account_set) -> bool:
     """这次要推往的去向与结果不明的那一条不是同一份账套（没另说账套的只比连接）。"""
-    row = frappe.db.get_value(ledger.RECORD, record, ["connection", "account_key"], as_dict=True)
-    return row.connection != connection or bool(
-        account_set and normalize_express_account_key(account_set) != normalize_express_account_key(row.account_key))
+    written, key = place(record)
+    return written != connection or bool(account_set and normalize_express_account_key(account_set) != normalize_express_account_key(key))
 
 
 def ask_person(record) -> None:
     """结果不明的这条不再交给原来那台核，改问人（`push.native.service.refuse_redelivery`）。调用方提交。"""
     ledger.refuse_redelivery(record)
-
-
-def book(record) -> str:
-    """这条推送写的是哪份账套。"""
-    return frappe.db.get_value(ledger.RECORD, record, "account_key") or ""
 
 
 def again(history) -> str:
@@ -100,7 +100,7 @@ def _tell_operator() -> None:
     from pearnly_core.express_operator import feed, tasks
 
     rows = frappe.db.sql(f"""SELECT r.name, r.history FROM `tabCowork Push Record` r INNER JOIN `tab{tasks.DOCUMENT}` d ON d.doc_id=r.history
-        WHERE r.status='manual' AND r.result_unknown=1 AND r.withdraw_requested=0 AND d.state IN %s""", (tasks.OPEN_STATES,),
+        WHERE r.status='manual' AND r.result_unknown=1 AND d.state IN %s""", (tasks.OPEN_STATES,),
         as_dict=True)  # bounded: 代录在录、停在结果不明的几张
     asks = [row.history for row in rows if outlet(row.name) == unknown_rules.ASK]  # loop-query: 同上，个位数
     if asks:

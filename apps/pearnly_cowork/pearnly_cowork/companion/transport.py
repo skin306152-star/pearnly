@@ -163,7 +163,8 @@ def _redeliver(credential, device, request, now):
             except (frappe.ValidationError, frappe.PermissionError) as error:
                 if conflicts.is_conflict(error):
                     raise  # 与别的请求撞上，不是被拒：整笔重来
-                refused = True  # 不能再交给它（失权、目标变了、锁对不上）：下面按丢了处理
+                refused = frappe.conf.get('pearnly_cowork_erp_push_enabled') in (True, 1)  # 推送总开关临时关着的，开了照旧重发
+                # 不能再交给它（失权、目标变了、锁对不上）：下面按丢了处理
         if claim is None:
             if row.status == 'leased':
                 ledger.recover_expired(row.name, context=reservation, adapter=lost, now=now, lost=True)
@@ -459,6 +460,11 @@ def _follow_up(row, result):
         from pearnly_core.assistant import push_followup
         from pearnly_cowork.push import export_facts
 
+        if result.get('status') == 'manual':
+            # 这一次没写成，前一次其实写成了、票上已照前一次记成功（`ledger._written_earlier`）：照票上的说
+            record, status = frappe.db.get_value('Cowork OCR History', row.history, ['last_push_record', 'last_push_status']) or (None, None)
+            if status == 'success' and record != row.name:
+                result = {'status': status, 'external_docnum': frappe.db.get_value(ledger.RECORD, record, 'external_docnum')}
         push_followup.tell('cowork', row.name, result.get('status') == 'success', 'Express',
                            docnum=result.get('external_docnum') or '', reason=result.get('reason') or '',
                            explain=export_facts.reason_text)

@@ -999,19 +999,38 @@ def _aim(doc, connection, account_set_key, operator=None) -> dict | None:
                            day=str(_field(doc, "invoice_date") or "")[:10])
 
 
+def _pinned_book(operator) -> dict | None:
+    """本对话（代录按任务的对话）已定的账套；不在对话里、没定回 None。"""
+    company = str((operator or {}).get("company") or "")
+    if not company and not _in_conversation():
+        return None
+    from pearnly_cowork.assistant import write_scope
+
+    pin = write_scope.pinned(company or None, str((operator or {}).get("task") or ""))
+    return pin if pin and pin.get("key") else None
+
+
 def _rechecked(name, record, target, account_set, operator, day) -> dict | None:
     """上次结果不明、原来那台电脑能核的：不另推，交回它去核那一件（`push.recheck.again`，用户 12-24）。这次要写的是另一份账套（对话里
     选的已经不是那一本）的不交回——它会照原来那本写——改问人，回结果不明。都不是回 None，照常准备推送。"""
     from pearnly_core.cc_desktop.wire import unknown_rules
     from pearnly_cowork.push import recheck
 
-    if recheck.outlet(record) not in (unknown_rules.RECHECK, unknown_rules.CHECKING):
+    outlet, unknown = recheck.outlet(record), {"document": name, "status": "failed", "reason": unknown_rules.ASK_REASON}
+    if not outlet:
         return None
-    if recheck.elsewhere(record, target, account_set):
+    if outlet == unknown_rules.ASK:
+        return unknown  # 还没核对：不另推（换一本账套也不行，原来那本可能已经有了）
+    from pearnly_cowork.assistant import write_scope
+
+    written, key = recheck.place(record)
+    pin = _pinned_book(operator)
+    # 同一本账套可以在几台电脑上各登记一处：有本对话账套的看是不是这一本，不比连接
+    if not write_scope.is_pin(pin, written, key) if pin else recheck.elsewhere(record, target, account_set):
         recheck.ask_person(record)
         frappe.db.commit()
-        return {"document": name, "status": "failed", "reason": application.RESULT_UNKNOWN}
-    refused = _scope_refusal(target, recheck.book(record), operator, day)
+        return unknown
+    refused = _scope_refusal(written, key, operator, day)
     if refused:
         return {"document": name, "status": "failed", **refused}
     again = recheck.again(name)

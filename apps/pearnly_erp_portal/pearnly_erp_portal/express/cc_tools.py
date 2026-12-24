@@ -387,18 +387,19 @@ def _push_one(document, tool_input) -> dict:
     needed = _ledger_refusal(document, row)
     if needed:
         return needed
-    state = row.ledger_state or ""
+    state, job = row.ledger_state or "", _job(row)
     if state in (contracts.WRITTEN, contracts.MISMATCH, contracts.HANDLED):
         return {"document": document, "status": direct_push.ALREADY_SUCCESS, "docnum": row.ledger_docnum or ""}
-    if state == contracts.QUEUED and row.ledger_job:
+    outlet = job.get("outlet") if job and jobs.unknown(job) else ""
+    elsewhere = outlet == unknown_rules.CHECKING and push.other_book(row.company, job)  # 正等着那台核，可这次要写的是另一本
+    if state == contracts.QUEUED and row.ledger_job and not elsewhere:
         waiting = _waiting([row.ledger_job]).get(row.ledger_job)
         return {"document": document, "status": direct_push.ALREADY_PENDING, **({"waiting": waiting} if waiting else {})}
     if not push.enabled(row.company) and not mrerp_push.handles(row.company):
         return {"document": document, "status": direct_push.FAILED, **_reason(contracts.HELD, contracts.DISCONNECTED)}
     if push.operator_owned(kind.doctype, name):
         return {"document": document, "status": WITH_OPERATOR, **_reason(contracts.HELD, contracts.OPERATOR_OWNED)}
-    job = _job(row)
-    rechecks = bool(job and jobs.unknown(job) and job.get("outlet") == unknown_rules.RECHECK)
+    rechecks = outlet == unknown_rules.RECHECK or elsewhere
     if not rechecks and (_unconfirmed(row, job) or _written_held(row)):
         # 结果不明：不再推，核对后记下（erp_resolve_push_result）；迟到写成转人工：已写进，不再推
         return {"document": document, **_outcome(kind, name)}

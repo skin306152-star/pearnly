@@ -42,6 +42,7 @@ VOIDED = "voided"  # 产品说这件不要了（来源单据已作废，`product
 DISCONNECTED = "disconnected"  # 产品断开 Express 时撤的原因
 OUTDATED = "payload_version_outdated"
 NOT_ENTERED = "express.confirmed_not_entered"  # 结果不明、人核对后说没有入账（:func:`resolve`）：这件了结，不再派给任何电脑
+ASKED = NOT_ENTERED  # 改问人了（:func:`ask_person`）时记的「要撤」：不再交给电脑；它迟到的回执说没写进去就照「没有入账」了结，不排回去
 ANSWERED = "answered"  # ``stage``：结论是人核对后记下的（:func:`resolve`）
 ASKING = "asking"      # ``stage``：还排着等原电脑核、那台此刻核不了，已经告诉产品改成问人（:func:`sweep`）
 
@@ -82,8 +83,8 @@ def outlet(row, peers=None) -> str:
     """结果不明的这件此刻怎么办（共用 `wire.unknown_rules`，用户 12-24）；不是结果不明的回空串。"""
     if not unknown(row):
         return ""
-    if row.get("cancel_requested") in (VOIDED, DISCONNECTED):
-        return unknown_rules.ASK  # 单据作废了、公司断开了 Express：不再交给电脑（领单时 `products.still_wanted` 会挡回来），等不来结论，直接问人
+    if row.get("cancel_requested") in (VOIDED, DISCONNECTED, ASKED):
+        return unknown_rules.ASK  # 单据作废了、公司断开了 Express、人这次要写的是另一本账套：不再交给电脑（领单时 `products.still_wanted` 会挡回来），等不来结论，直接问人
     device = row.get("route_device") or ""
     peer = (devices.peers() if peers is None else peers).get(device) if device else None
     return unknown_rules.outlet(able=bool(peer and peer.online) and row.get("book_key") in books.writable(device),
@@ -116,7 +117,7 @@ def ask_person(name) -> None:
     doc = frappe.get_doc(JOB, name, for_update=True)
     if not unknown(doc.as_dict()):
         return
-    doc.update({"status": "manual", "attempt": ack_rules.MAX_ATTEMPTS, "cancel_requested": ""})
+    doc.update({"status": "manual", "attempt": ack_rules.MAX_ATTEMPTS, "cancel_requested": ASKED})
     documents.persist(doc)
     products.job_changed(view(doc.as_dict()))
 
