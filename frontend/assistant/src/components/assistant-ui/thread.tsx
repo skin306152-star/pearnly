@@ -178,7 +178,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; isLoading: boolean }> = ({ isEmpty, isL
           {isLoading && Loading && <Loading />}
           {isEmpty && (
             // 手机上问候在屏幕中间、输入框贴底（同 Claude 手机端）；电脑上两者一起居中
-            <div className="max-md:flex max-md:flex-1 max-md:items-center max-md:justify-center">
+            <div data-slot="cc-welcome" className="max-md:flex max-md:flex-1 max-md:items-center max-md:justify-center">
               {Welcome && (
                 <AuiIf condition={isNewChatView}>
                   <Welcome />

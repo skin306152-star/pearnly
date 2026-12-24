@@ -868,6 +868,8 @@
   --cc-keyboard-gap: 10px;        /* 外壳实测：键盘弹出时输入框下只留一小截 */
   --cc-keyboard-short-h: 300px;   /* CC 自定（12-02 实测）：键盘弹出后可见区比这矮时收起输入框上方的快捷项，输入框优先
      （新对话首页问候 + 快捷项 + 输入框要约 267；第三方高键盘加 Safari 自动填充条时可见区可能只剩 250–300）。lib/viewport.ts 读它，标 data-cc-keyboard-short */
+  --cc-keyboard-tiny-h: 160px;    /* CC 自定（12-25 D-109 实测）：比这还矮时手机顶栏（约 68）与一行输入框（约 56）放不下两样，顶栏收起、输入框收成一行；
+     手机窄横屏（三星显示密度调大，约 710 宽）键盘弹出后只剩约 60。lib/viewport.ts 读它，标 data-cc-keyboard-tiny */
 
   /* 菜单（components/ui/menu.tsx 用时从这里读，见记录 2.6；统一取值见 V8） */
   --cc-menu-offset: var(--cc-space-4);           /* 现有值·CC 自定：主菜单离触发器 */
@@ -2850,6 +2852,20 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
 :root[data-cc-keyboard] .cc-mmain .aui-thread-viewport-footer { padding-bottom: var(--cc-keyboard-gap); }
 /* 键盘弹出后可见区很矮（lib/viewport.ts 的 data-cc-keyboard-short，界限 --cc-keyboard-short-h）：收起快捷项，输入框整块露在键盘上方；键盘收起即回来 */
 :root[data-cc-keyboard-short] .cc-mmain [data-slot="cc-business-menu"] { display: none; }
+/* 可见区连顶栏带输入框都放不下（data-cc-keyboard-tiny，界限 --cc-keyboard-tiny-h；手机窄横屏键盘弹出后约 60，12-25 D-109）：顶栏、下巴、新对话的问候收起，
+   底栏贴底不留上沿，输入框在输入时也是一行（「＋」、字、发送），整块露在键盘上方；键盘收起即回来 */
+:root[data-cc-keyboard-tiny] .cc-mtopbar, :root[data-cc-keyboard-tiny] .cc-mmain :is([data-slot="cc-business-menu"], .cc-composer-chin, [data-slot="cc-welcome"]) { display: none; }
+:root[data-cc-keyboard-tiny] .cc-mmain { --cc-thread-top: 0px; }
+:root[data-cc-keyboard-tiny] .cc-mmain :is([data-slot="aui_thread-viewport"], [data-slot="cc-scroll"], [data-slot="cc-status"]) { padding-top: 0; }   /* 顶栏收起了，对话与列表页都不再给它留位置 */
+:root[data-cc-keyboard-tiny] .cc-mmain .aui-thread-viewport-footer { position: sticky; bottom: 0; margin-top: auto; padding-top: 0; }
+:root[data-cc-keyboard-tiny] .cc-mshell .cc-composer {
+  flex-direction: row; align-items: center; gap: var(--cc-space-4); min-height: 0; padding: var(--cc-mcomposer-collapsed-pad); border-radius: var(--cc-radius-full);
+}
+:root[data-cc-keyboard-tiny] .cc-mshell .cc-composer > .aui-composer-attachments { display: none; }
+:root[data-cc-keyboard-tiny] .cc-mshell .cc-composer > textarea { order: 2; flex: 1; min-width: 0; max-height: var(--cc-control-xs); }
+:root[data-cc-keyboard-tiny] .cc-mshell .cc-composer > .aui-composer-action-wrapper { display: contents; }
+:root[data-cc-keyboard-tiny] .cc-mshell .cc-composer .aui-composer-add-attachment { order: 1; }
+:root[data-cc-keyboard-tiny] .cc-mshell .cc-composer .aui-composer-send-slot { order: 3; }
 /* 手机横屏（宽 ≥ 768 走电脑布局）键盘弹出：新对话首页底栏原本与问候一起居中、不贴底，可见区只剩约 100 时输入框被推到顶上裁掉一截
    （12-03 三星 Chrome 横屏）。键盘开着时底栏也贴底、只留一小截；可见区很矮时快捷项与下巴（公司、月份、分店）先收起，输入框优先，键盘收起即回来；
    对话停在上面时（引导卡在场）底栏贴不到底，对话区上沿与底栏上沿的留白也收掉，输入框才整块露出（12-23） */

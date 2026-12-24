@@ -18,6 +18,8 @@ TITLE = "CC 手机键盘：新对话首页与已有对话里，键盘弹出（�
 READY = "document.readyState === 'complete' && !!document.querySelector('textarea[aria-label]')"
 VISIBLE = 330
 WIDE, WIDE_H, WIDE_KB = 800, 360, 100  # 手机横屏（三星约 800 × 360，宽 ≥ 768 走电脑布局）与键盘弹出后剩的可见高（12-03 三星 Chrome 实测约 100）
+# 手机窄横屏（12-25 三星真机 D-109：显示密度调大后约 710 宽，不到 768、仍走手机布局）：地址栏下整页约 240，键盘弹出后只剩约 60
+NARROW, NARROW_H, NARROW_KB = 710, 240, 60
 LOW = 250  # 最矮一档（主会话 12-02）：第三方高键盘加自动填充条、小屏手机时可见区可能只剩这么多；底栏放不下时输入框优先
 
 GUIDE = "qa('[data-slot=\"cc-guide-run\"]').pop()"
@@ -31,7 +33,7 @@ LIB = (
     " const r=box.getBoundingClientRect(); const h=window.visualViewport?visualViewport.height:innerHeight;"
     " const tr=t.getBoundingClientRect(); const hit=document.elementFromPoint(tr.left+Math.min(tr.width/2,40),tr.top+tr.height/2);"
     " return {top:Math.round(r.top), bottom:Math.round(r.bottom), visible:Math.round(h), focused:document.activeElement===t,"
-    " hit:!!hit&&(hit===t||box.contains(hit)), menu:!!document.querySelector('[data-slot=\"cc-business-menu\"]')?.getClientRects().length, empty:!document.querySelector('[data-role=\"user\"]'),"
+    " hit:!!hit&&(hit===t||box.contains(hit)), bar:!!document.querySelector('.cc-mtopbar')?.getClientRects().length, menu:!!document.querySelector('[data-slot=\"cc-business-menu\"]')?.getClientRects().length, empty:!document.querySelector('[data-role=\"user\"]'),"
     " clear:r.height>0&&r.top>=-1&&r.bottom<=h+1&&!!hit&&(hit===t||box.contains(hit))};};"
     "const focusIn=async()=>{const t=ta(); t.focus(); t.click(); await sleep(900); return measure();};"
     "const say=async s=>{const t=ta(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,s);"
@@ -55,6 +57,9 @@ def steps(params, camera_code=None):
         {"name": "横屏首页", "width": WIDE, "height": WIDE_H, "js": LIB + "await sleep(800); return measure();"},
         {"name": "横屏首页键盘弹出", "height": WIDE_KB, "shot": True, "file": "3-wide-welcome-keyboard", "js": LIB + "return await focusIn();"},
         {"name": "横屏首页键盘收起", "height": WIDE_H, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
+        {"name": "窄横屏首页", "width": NARROW, "height": NARROW_H, "js": LIB + "await sleep(800); return measure();"},
+        {"name": "窄横屏首页键盘弹出", "height": NARROW_KB, "shot": True, "file": "7-narrow-welcome-keyboard", "js": LIB + "return await focusIn();"},
+        {"name": "窄横屏首页键盘收起", "height": NARROW_H, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
         {"name": "竖屏回来", "width": 390, "height": 0, "js": LIB + "await sleep(800); return measure();"},
         {"name": "发一句", "js": LIB + f"await say({text}); await until(()=>!!document.querySelector('[data-role=\"user\"]'),80);"
          "await until(()=>!document.querySelector('button[aria-label=\"停止\"]'),120); await sleep(800); return measure();"},
@@ -63,6 +68,9 @@ def steps(params, camera_code=None):
         {"name": "对话键盘收起", "height": 0, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
         {"name": "横屏对话键盘弹出", "width": WIDE, "height": WIDE_KB, "shot": True, "file": "4-wide-thread-keyboard", "js": LIB + "return await focusIn();"},
         {"name": "横屏对话键盘收起", "height": WIDE_H, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
+        {"name": "窄横屏对话", "width": NARROW, "height": NARROW_H, "js": LIB + "await sleep(800); return measure();"},
+        {"name": "窄横屏对话键盘弹出", "height": NARROW_KB, "shot": True, "file": "8-narrow-thread-keyboard", "js": LIB + "return await focusIn();"},
+        {"name": "窄横屏对话键盘收起", "height": NARROW_H, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
         {"name": "竖屏对话键盘再弹出", "width": 390, "height": VISIBLE, "js": LIB + "return await focusIn();"},
         # 键盘开着转屏：横屏换成电脑布局、输入框重建，不再聚焦，只看露没露出来
         {"name": "键盘开着转横屏", "width": WIDE, "height": WIDE_KB, "shot": True, "file": "5-turned-with-keyboard", "js": LIB + "await sleep(900); return measure();"},
@@ -70,6 +78,10 @@ def steps(params, camera_code=None):
          f"const card=()=>{GUIDE}; await until(()=>card()?.dataset.status==='asking',120); await sleep(800); return {{picked, status: card()?.dataset.status||''}};"},
         {"name": "引导卡横屏键盘弹出", "height": WIDE_KB, "shot": True, "file": "6-guide-keyboard", "js": LIB +
          "document.querySelector('[data-slot=\"aui_thread-viewport\"]')?.scrollTo({top:0,behavior:'instant'}); return await focusIn();"},
+        {"name": "窄横屏引导卡", "width": NARROW, "height": NARROW_H, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
+        {"name": "窄横屏引导卡键盘弹出", "height": NARROW_KB, "shot": True, "file": "9-narrow-guide-keyboard", "js": LIB +
+         "document.querySelector('[data-slot=\"aui_thread-viewport\"]')?.scrollTo({top:0,behavior:'instant'}); return await focusIn();"},
+        {"name": "窄横屏引导卡键盘收起", "height": NARROW_H, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
     ]
 
 
@@ -98,6 +110,14 @@ def judge(params, results, camera_code=None):
          "seen": {k: by.get(k) for k in ("开收款引导卡", "引导卡横屏键盘弹出")},
          "ok": (by.get("开收款引导卡") or {}).get("status") == "asking"
          and all((by.get("引导卡横屏键盘弹出") or {}).get(k) for k in ("clear", "focused"))},
+        {"case": f"手机窄横屏（{NARROW} 宽仍走手机布局，D-109）：键盘弹出（可见区 {NARROW_KB}）后新对话首页、已有对话、引导卡在场三种，"
+                 "输入框都整块露在键盘上方、点得到、聚焦着；键盘收起后顶栏回来、输入框仍在屏内",
+         "seen": {k: by.get(k) for k in ("窄横屏首页键盘弹出", "窄横屏对话键盘弹出", "窄横屏引导卡键盘弹出",
+                                          "窄横屏首页键盘收起", "窄横屏对话键盘收起", "窄横屏引导卡键盘收起")},
+         "ok": all((by.get(k) or {}).get("clear") and (by.get(k) or {}).get("focused")
+                   for k in ("窄横屏首页键盘弹出", "窄横屏对话键盘弹出", "窄横屏引导卡键盘弹出"))
+         and all((by.get(k) or {}).get("clear") and (by.get(k) or {}).get("bar")
+                 for k in ("窄横屏首页键盘收起", "窄横屏对话键盘收起", "窄横屏引导卡键盘收起"))},
         {"case": "键盘收起后输入框仍在屏内",
          "seen": {k: by.get(k) for k in ("首页键盘收起", "对话键盘收起")},
          "ok": all((by.get(k) or {}).get("clear") for k in ("首页键盘收起", "对话键盘收起"))},

@@ -273,7 +273,7 @@ const props: Record<string, string> = {};
 const attrs = new Set<string>();
 // globals.css 的 --cc-keyboard-short-h（键盘弹出后可见区比它矮时收起快捷项，12-02）
 let reads = 0;
-g.getComputedStyle = () => ({ getPropertyValue: (k: string) => (reads++, k === "--cc-keyboard-short-h" ? "300px" : "") });
+g.getComputedStyle = () => ({ getPropertyValue: (k: string) => (reads++, k === "--cc-keyboard-short-h" ? "300px" : k === "--cc-keyboard-tiny-h" ? "160px" : "") });
 const root: any = {
   style: { setProperty: (k: string, v: string) => (props[k] = v) },
   toggleAttribute: (k: string, on: boolean) => (on ? attrs.add(k) : attrs.delete(k)),
@@ -295,9 +295,15 @@ assert.equal(props["--cc-vvtop"], "120px");
 g.visualViewport.height = 250;
 handlers.resize!();
 assert.equal(attrs.has("data-cc-keyboard-short"), true);
+assert.equal(attrs.has("data-cc-keyboard-tiny"), false, "250 high: the top bar stays");
+// 可见区只剩 60（手机窄横屏，12-25 D-109）：比 --cc-keyboard-tiny-h 还矮 → 再标 data-cc-keyboard-tiny（顶栏收起、输入框一行）
+g.visualViewport.height = 60;
+handlers.resize!();
+assert.equal(attrs.has("data-cc-keyboard-short") && attrs.has("data-cc-keyboard-tiny"), true);
 g.visualViewport.height = 475;
 handlers.resize!();
 assert.equal(attrs.has("data-cc-keyboard-short"), false);
+assert.equal(attrs.has("data-cc-keyboard-tiny"), false);
 // 双指放大两倍：可见区域按 CSS 像素只剩一半，乘上 scale 还是整屏，不算键盘
 g.visualViewport.height = 393;
 g.visualViewport.scale = 2;
@@ -335,6 +341,7 @@ stop();
 assert.deepEqual(Object.keys(handlers), []);
 assert.equal(attrs.has("data-cc-keyboard"), false);
 assert.equal(attrs.has("data-cc-keyboard-short"), false);
+assert.equal(attrs.has("data-cc-keyboard-tiny"), false);
 // 没有 visualViewport：不写，CSS 退回 --cc-vh
 delete g.visualViewport;
 const none: Record<string, string> = {};
