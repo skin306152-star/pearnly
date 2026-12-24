@@ -69,7 +69,7 @@ from typing import Optional
 # 旧版诚实拒收；不带的照旧按名找 / 建。
 # 27：代录单（``entry_mode = operator``）带到期日 ``due_date_be``（12-22；与直写同一个键、同一份值）：在「เครดิต」格填「到期日 − 单据日」的天数。
 # 旧版代录不收这个键、整单拒收，所以盖 27，派单只交给报过支持 27 的电脑；直写带它照旧盖 21。
-SUPPORTED_PAYLOAD_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29})
+SUPPORTED_PAYLOAD_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30})
 OPERATOR_PAYLOAD_VERSION = 16
 REMARKS_PAYLOAD_VERSION = 17
 MRERP_OPERATOR_PAYLOAD_VERSION = 18
@@ -91,6 +91,9 @@ PACK_LINES_PAYLOAD_VERSION = 28
 # 旧版诚实拒收；不带的照旧。同一版起库存单（OU / JU / PI / TK）没带部门的照单据簿默认，``depcod_none`` 对库存单与调拨同样生效。
 # 电脑只报一个最高号：报 29 就会被当成也写得对 28 的行，所以支持 29 的包必须含 28 那几处修法（D-45 / D-49 / D-50），不能单独发。
 TRANSFER_DEPARTMENT_PAYLOAD_VERSION = 29
+# 30：现购 / 现销不是付现金的，表头带账套的付款 / 收款方式 ``pay_method``（D-56，``pay_method.py``）。旧版不认、会记成付现金，所以盖 30，旧版诚实拒收；
+# 付现金的、没带的照旧。报 30 就会被当成也写得对 28、29 的单，所以支持 30 的包必须含那两处（tests/test_pay_method.py 守着）。
+PAY_METHOD_PAYLOAD_VERSION = 30
 # 载荷 21 的新键名单（与服务端 ``express_rules.push.common.GUIDED_KEYS`` 逐个相同，tests/test_companion_contract.py 守着）
 GUIDED_KEYS = {
     "header": ("guided", "due_date_be", "cash_account"),
