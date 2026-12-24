@@ -520,7 +520,7 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual([(d["reason"], d.get("docnum"), d["detail"]) for d in card["docs"]][0], ("partial_saved", "RR2400220", ""))
         self.assertNotIn("docnum", card["docs"][1])
         said = "[OPERATOR_PARTIAL_SAVED] Message#. 4653"
-        self.assertEqual(cards([_doc(1, "not_done", said, docnum="IV1")])[-1]["detail"], "Message#. 4653")  # 别的说明照留
+        self.assertEqual(cards([_doc(1, "not_done", said, docnum="IV1")])[-1]["detail"], "")  # 说明是开发诊断，不上卡（12-22）；单号照带
         halted = cards([_doc(1, "not_done", REASONS["batch"], docnum="RR9")])[-1]
         self.assertEqual(halted.get("docnum"), "RR9")
         words = {"operator.end.not_done": "未完成 {0} 张：{1}", "operator.report.reason.partial_saved": "未存完的单",
