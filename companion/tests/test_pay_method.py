@@ -27,8 +27,8 @@ def book(acct):  # noqa: F811
     seed(acct, "BKMAS", [{"BNKACC": "BB", "BNKNAM": "ธ.กรุงเทพ", "ACCNUM": BANK}])
     seed(acct, "APMAS", [{"SUPCOD": "S001", "PRENAM": "บริษัท", "SUPNAM": "โรงน้ำแข็ง จำกัด"}])
     seed(acct, "ARMAS", [{"CUSCOD": "C001", "CUSNAM": "ร้านป้าแดง"}])
-    seed(acct, "ISRUN", [{"DOCTYP": kind, "DOCCOD": "03", "PREFIX": prefix, "SHORTNAM": bank, "ACCNUM01": account, "POSDES": prefix}
-                         for kind, prefix, bank, account in (("ZP", "TN", "BB", ""), ("ZP", "TA", "", OTHER), ("ZR", "TR", "BB", ""), ("ZR", "CQ", "", OTHER))])
+    seed(acct, "ISRUN", [{"DOCTYP": kind, "DOCCOD": code, "PREFIX": prefix, "SHORTNAM": bank, "ACCNUM01": account, "POSDES": prefix}
+                         for kind, code, prefix, bank, account in (("ZP", "03", "TN", "BB", ""), ("ZP", "04", "TA", "", OTHER), ("ZR", "03", "TR", "BB", ""), ("ZR", "04", "CQ", "", OTHER))])
     return acct
 
 

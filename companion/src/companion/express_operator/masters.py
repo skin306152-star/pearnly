@@ -388,7 +388,12 @@ def prepare(payload: Dict, settings) -> Prepared:
     if not side:
         return Prepared(True, payload)
     account_dir = Path(settings.account_dir)
+    from . import payment
     from .. import guided
+
+    payload, refused = payment.settle(account_dir, payload)   # 选了付款方式的：先按这本账套重新认，认不出就一张都不开、不建主档
+    if refused:
+        return Prepared(False, payload, error_code=refused[0], error=refused[1], outcome="waiting_lock" if refused[0] == guided.ERR_ACCOUNT_BUSY else "needs_review")
 
     if guided.uses(payload):
         # 载荷 21 的四个行键（单位码、科目组、分类、允许负库存；写账线只放这四个进来，11-12 晚）：值先照直写同一套核
