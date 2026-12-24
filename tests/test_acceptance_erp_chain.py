@@ -324,8 +324,9 @@ class World:
             out["on_again"] = {"handles": True}
         elif kind == "void_importing":
             out["import_outcome"] = {"status": "imported", "docnum": state["ledger_docnum"]}
-            if self.break_at != "void-clean":
-                state.update(status="void", ledger_state="held", ledger_reason="mrerp.voided_after_write")
+            state["status"], out["void"] = "submitted", "refused: Please try again later"
+            if self.break_at == "void-let-through":
+                state["status"], out["void"] = "void", "accepted"
         elif kind in ("tax_purchase", "tax_sales"):
             invoice_no = "ACC-1-0"
             out["read"]["tax"] = {"invoice_no": invoice_no, "pending": [[invoice_no]], "passed": 200, "left_pending": 0,
@@ -839,7 +840,7 @@ class ChainScenarioTest(unittest.TestCase):
             self.assertEqual((result["outcome"], result["detail"]), (self.runner.PASS, ""), kind)
             self.assertEqual(result["facts"]["docnums"], ["PG691115-000001"], kind)
         for kind, break_at, words in (("menu.choice", "menu-forgotten", "又记着原来那个"), ("retry", "retry-hidden", "再写一次"),
-                                      ("switch.off", "switch-ignored", "仍排着"), ("void.importing", "void-clean", "作废后写进了"),
+                                      ("switch.off", "switch-ignored", "仍排着"), ("void.importing", "void-let-through", "作废被拒"),
                                       ("purchase.goods", "prefix-lost", "称谓栏"), ("sales.credit", "prefix-lost", "称谓栏"),
                                       ("tax.purchase", "tax-missing", "税报告"), ("tax.sales", "tax-missing", "税报告")):
             result, _ = self.go(f"acc.erp.mrerp.{kind}", break_at)

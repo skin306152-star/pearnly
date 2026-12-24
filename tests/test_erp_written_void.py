@@ -122,12 +122,14 @@ class Hold(Case):
 
     def test_a_write_whose_computer_went_away_is_an_unknown_result_not_an_endless_wait(self):
         past, ahead = jobs._now() - timedelta(minutes=5), jobs._now() + timedelta(minutes=1)
-        for online, expires, kind in ((False, past, "unknown"), (True, past, "writing"), (False, ahead, "writing")):
-            with self.subTest(online=online, kind=kind):
+        for online, reach, expires, kind in ((False, True, past, "unknown"), (True, False, past, "unknown"), (True, True, past, "writing"),
+                                             (False, False, ahead, "writing")):
+            with self.subTest(online=online, reach=reach, kind=kind):
                 doc = self.doc(job=("leased", ""), ledger_state="queued")
-                fake.STATE.db.table(jobs.JOB)["J1"].update(lease_device="PC-1", lease_expires_at=expires)
+                fake.STATE.db.table(jobs.JOB)["J1"].update(lease_device="PC-1", lease_expires_at=expires, book_key="B1")
                 peers = {"PC-1": route_contracts.Peer(online=online)}
-                with mock.patch.object(jobs.devices, "peers", lambda: peers), mock.patch.object(jobs, "recover_orphan") as back:
+                with mock.patch.object(jobs.devices, "peers", lambda: peers), \
+                        mock.patch.object(jobs.books, "writable", lambda device: {"B1": {}} if reach else {}), mock.patch.object(jobs, "recover_orphan") as back:
                     self.assertEqual(written.hold(PURCHASE, "D-1")["kind"], kind)
                     self.assertEqual(self.refused(doc), UNKNOWN if kind == "unknown" else WAIT)
                     back.assert_not_called()

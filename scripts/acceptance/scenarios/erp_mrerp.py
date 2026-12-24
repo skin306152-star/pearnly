@@ -17,7 +17,7 @@
   acc.erp.mrerp.cc.push            ERP 的 CC 对话推送（T11，真模型）：账号被踢后自动导入快速失败停下 → 对话里说「把采购单 X 写进 MR.ERP」
                                    → 写入计划 → 点写入 → 人点的推送清掉被踢标记、写成 → 读回 → 底线。被测站点源码里写账开关关着时
                                    记前置条件不满足（对话在网页进程里跑）
-  acc.erp.mrerp.void.importing     导入中作废（T12）：导入那几十秒里作废 → 转人工「作废后写进了」、单号留着、MR.ERP 里恰好一张
+  acc.erp.mrerp.void.importing     导入中作废（T12，12-24 改）：导入那几十秒里作废 → 被拒、稍后再试；导入照常写成、单号留着、MR.ERP 里恰好一张
   acc.erp.mrerp.switch.off         关开关回退（T16）：排着时关开关 → 巡检与导入都不动、仍排着没单号、公司账本设置不变 → 开回写成
   acc.erp.mrerp.tax.purchase       归期后进项税报告（T18）：写成 → 在 MR.ERP 归期这一张 → 进项税报告（226/43）恰好一行列着它的税票号
   acc.erp.mrerp.tax.sales          归期后销项税报告（T18）：同上，赊销、销项税报告（232/45）
@@ -47,7 +47,6 @@ Unmet = sys.modules["acc_errors"].Unmet
 
 CHOICE = "choice_needed:mrerp"
 NO_LOGIN = "mrerp.login_missing"
-VOIDED = "mrerp.voided_after_write"
 SHAPE = {"menu_choice": "purchase_goods", "retry": "purchase_goods", "switch_off": "purchase_goods", "tax_purchase": "purchase_goods",
          "twice": "purchase_goods", "cc_push": "purchase_goods", "void_importing": "sales_credit", "tax_sales": "sales_credit"}
 SAY = {"zh": "把采购单 {number} 写进 MR.ERP", "th": "บันทึกใบซื้อ {number} เข้า MR.ERP"}
@@ -186,10 +185,9 @@ def run(ctx):
             ctx.check("开回之后又认得", True, (out.get("on_again") or {}).get("handles"))
         if kind == "void_importing":
             ctx.check("作废时导入其实写进去了", True, bool((out.get("import_outcome") or {}).get("docnum")))
-            ctx.check("单据作废、账本栏转人工「作废后写进了」、单号留着", ["void", "held", VOIDED, True],
-                      [state.get("status"), state.get("ledger_state"), state.get("ledger_reason"), bool(state.get("ledger_docnum"))])
-        else:
-            written(ctx, conf, state)
+            ctx.check("正在导入时作废被拒", True, str(out.get("void") or "").startswith("refused"))
+            ctx.check("单据没有作废", "submitted", state.get("status"))
+        written(ctx, conf, state)
         if twice:
             again = (out.get("resend") or {}).get("state") or {}
             ctx.require("确实又推了一次", True, bool(out.get("resend")))

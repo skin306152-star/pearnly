@@ -6,7 +6,7 @@
 写账件与核的结果：只对这张单此刻的样子有效，状态一变就要重新确认；作废后单据不能再作废，用过即止。
 
 判据用单据的状态词那一套（`contracts.ledger_word`），另看两样单据上看不出来的：排着但可能已写进的（`jobs.unknown`，单据显示「录入中」），
-和电脑此刻正在写 / MR.ERP 正在导入的。后者作废、修订都先拒，等它写完再试（用户 12-24：作废与修订一致）；领走后租约过了、那台电脑又不在线的，
+和电脑此刻正在写 / MR.ERP 正在导入的。后者作废、修订都先拒，等它写完再试（用户 12-24：作废与修订一致）；领走后租约过了、那台电脑又不在线、或写不了这份账套的，
 没有人在写了，算结果不明（`jobs.orphaned`），不让人一直等。
 还没写进去的、没接账本的不拦。入口都走这里：`purchasing.entry`、`purchasing.service`、`sales.entry`；直接改单据的由 `ledger_guard.void_checked` 兜底。
 """
@@ -28,7 +28,7 @@ CHECK_SECONDS = 15  # 最多等电脑几秒：等不到按人说的放行，不�
 
 def _jobs(doctype, name, lock=False) -> list:
     """这张单的写账件（采购 / 销售没有原生作废那一件）。``lock``：加锁读，别人刚收回 / 刚领走的也看得到。"""
-    return frappe.db.sql(f"""SELECT name, status, reason, lease_device, lease_expires_at FROM `tab{jobs.JOB}` WHERE source_doctype = %s AND source_name = %s
+    return frappe.db.sql(f"""SELECT name, status, reason, book_key, lease_device, lease_expires_at FROM `tab{jobs.JOB}` WHERE source_doctype = %s AND source_name = %s
         ORDER BY creation{' FOR UPDATE' if lock else ''}""", (doctype, name), as_dict=True)
 
 

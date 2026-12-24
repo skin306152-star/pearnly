@@ -651,8 +651,15 @@ class Queue(Base):
                 if not want:
                     jobs.recover_orphan(job)
                     self.assertEqual(table()["status"], "leased")
+        # 电脑在线、这份账套却够不到了（盘没连上、移走了）：不会重发给它，也没有人在写
+        fake.STATE.db.table(documents.DEVICE)[self.office.device]["last_seen_at"] = devices.now()
+        self.assertFalse(jobs.orphaned(table()))
+        self.report(self.office, rows=[])
+        self.assertEqual(self.lease(self.office)["jobs"], [])
+        self.assertEqual((table()["status"], jobs.orphaned(table())), ("leased", True))
         jobs.recover_orphan(job)
         self.assertEqual((table()["status"], table()["reason"], table()["route_device"]), ("queued", jobs.LOST, self.office.device))
+        self.report(self.office)
         jobs.drop(job, "voided")
         self.assertEqual(self.lease(self.office)["jobs"], [])
         self.assertEqual((table()["status"], table()["reason"]), ("manual", jobs.LOST))

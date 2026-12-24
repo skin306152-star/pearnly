@@ -14,7 +14,7 @@ resend（真：写成后再推一次、再跑一次导入——单号不许变�
   → 再导入写成；收尾核公司上又记着原来那个（没记回就按原样写回）。
 - retry（T10）：第一次导入时只在这个进程里让连接「没有登录名」（`connection.lease` 包一层，不改连接上存的凭据）→ 停在没登录 →
   以开单人点单据页「再写一次」（`express.api.retry`）→ 写成。
-- void_importing（T12）：导入那几十秒里（真导入回来、记结论之前）以开单人把单据作废（`sales.entry.cancel`）→ 转人工「作废后写进了」、单号留着。
+- void_importing（T12）：导入那几十秒里（真导入回来、记结论之前）以开单人把单据作废（`sales.entry.cancel`）→ 被拒、稍后再试（12-24）；导入照常写成。
 - switch_off（T16）：开着开关提交（排队）→ 关开关跑每分钟巡检与导入任务 → 仍排着、没单号、公司账本设置不变 → 开回再导入写成。
 - tax_purchase / tax_sales（T18）：写成后在 MR.ERP 归期（进项 acvatdsel 210 / 销项 acvatsaledsel 214，只勾这一张，报税日期 = 今天的佛历），
   再取税报告（进项 226/43、销项 232/45，xlsx），交回列着这张税票号的行。**会改 MR.ERP 测试账套里这张单的归期**（TEST2019 专属测试，
@@ -258,8 +258,14 @@ try:
                 def importing_then_voided(*args, **kwargs):
                     outcome = real_execute(*args, **kwargs)
                     frappe.set_user(params["user"])
-                    entry.cancel(name, reason="acceptance: void while importing")
-                    frappe.db.commit()
+                    try:  # 正在导入：作废先拒，稍后再试（用户 12-24）
+                        entry.cancel(name, reason="acceptance: void while importing")
+                        frappe.db.commit()
+                        result["void"] = "accepted"
+                    except frappe.ValidationError as error:
+                        frappe.db.rollback()
+                        frappe.clear_messages()
+                        result["void"] = "refused: " + str(error)[:200]
                     frappe.set_user("Administrator")
                     result["import_outcome"] = {"status": outcome.get("status"), "docnum": outcome.get("docnum")}
                     return outcome
