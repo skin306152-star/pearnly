@@ -865,6 +865,7 @@ class PrecheckTargetTests(Base):
             "pearnly_erp_portal.express.api", "pearnly_erp_portal.express.facts", "pearnly_erp_portal.express.precheck",
             "pearnly_erp_portal.masters",
             "pearnly_erp_portal.masters.company", "pearnly_core.cc_desktop", "pearnly_core.cc_desktop.jobs")}
+        stubs["pearnly_core.cc_desktop"].__path__ = [str(ROOT / "apps/pearnly_core/pearnly_core/cc_desktop")]  # 纯规则用真的
         guard = stubs["pearnly_erp_portal.access.guard"]
         guard.has = lambda capability, user=None: True
         guard.scope_filters = lambda *args, **kwargs: {}

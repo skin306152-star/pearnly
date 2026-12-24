@@ -57,7 +57,7 @@ def operator_check(service, name):
         "pearnly_cowork.push.application.service": service,
         "pearnly_cowork.push.application.provenance": ns(original_history=lambda d: None),
         "pearnly_cowork.push.lifecycle": ns(result_unknown=lambda *a: False),
-        "pearnly_cowork.push": ns(lifecycle=ns(result_unknown=lambda *a: False)),
+        "pearnly_cowork.push": ns(lifecycle=ns(result_unknown=lambda *a: False), recheck=ns(outlet=lambda record: "")),
         "pearnly_cowork.history": ns(storage=service.storage), "pearnly_cowork.history.storage": service.storage,
         "pearnly_cowork.connections": ns(service=service.connections),
         "pearnly_cowork.connections.service": service.connections,

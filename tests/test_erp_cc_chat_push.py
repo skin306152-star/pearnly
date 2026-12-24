@@ -192,7 +192,11 @@ def _express_wait_many(names, moment=None):
     return {name: "2026-11-12T03:00:00Z" for name in names if name in WAITING}
 
 
-jobs = _module("pearnly_core.cc_desktop.jobs", LOST=LOST, find_by_name=lambda name: dict(JOBS[name]) if name in JOBS else None,
+def _unknown(row):  # 同真的 `cc_desktop.jobs.unknown`
+    return row.get("status") in ("queued", "manual") and row.get("reason") == LOST
+
+
+jobs = _module("pearnly_core.cc_desktop.jobs", LOST=LOST, unknown=_unknown, find_by_name=lambda name: dict(JOBS[name]) if name in JOBS else None,
                express_wait_many=_express_wait_many)
 importlib.import_module("pearnly_core.cc_desktop").jobs = jobs
 # 电脑报来的账套名单（「没有账套」那句列出各本期间时读，`express.target.books_of`）：这里没有电脑报过
@@ -1259,6 +1263,16 @@ class ResolveTests(unittest.TestCase):
         out = call(tools.resolve_push_result, document="P:PUR-7", entered=True, docnum="RR6910-007")
         self.assertEqual(out, {"document": "P:PUR-7", "status": "saved", "push": {"status": "queued"}})
         self.assertEqual(CALLS, [("retry", PURCHASE, "PUR-7")])
+        # 用户 12-24：原来那台电脑核不了的，照用户在 Express 看到的记下（同单据弹窗）；已经等着它核的不再交
+        CALLS.clear()
+        doc(PURCHASE, "PUR-7", reason=LOST, ledger_job="J7")
+        JOBS["J7"] = {"job": "J7", "status": "manual", "request_key": "erp:purchase:PUR-7", "reason": LOST, "outlet": "ask"}
+        call(tools.resolve_push_result, document="P:PUR-7", entered=False)
+        self.assertEqual(CALLS, [("resolve_unknown", PURCHASE, "PUR-7", "0", None)])
+        CALLS.clear()
+        JOBS["J7"].update(status="queued", outlet="checking")
+        self.assertEqual(call(tools.resolve_push_result, document="P:PUR-7", entered=False)["push"], {"status": "queued"})
+        self.assertEqual(CALLS, [])
         self.assertEqual(call(tools.resolve_push_result, document="P:NOPE", entered=True),
                          direct_push.not_found("P:NOPE"))
 

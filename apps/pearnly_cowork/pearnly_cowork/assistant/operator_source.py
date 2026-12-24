@@ -606,7 +606,6 @@ def status(company, doc_ids) -> list:
     """CC 重启后恢复出来的任务，以站点为准收尾（共用层 ``status``）：按推送记录在票上的结论说这张单现在怎样——成功 → 已入账
     （带 Express 单号）、在途 → 仍在队列、停下等人 / 失败 → 未完成（带原因）、没推过或已撤回 → 已取消；读不到（不是本人能看的、
     已删除）→ unknown。"""
-    from pearnly_core.cc_desktop.jobs import LOST as RECHECK_CODE
     from pearnly_cowork.push import recheck
     from pearnly_cowork.history import storage
     from pearnly_cowork.push import lifecycle
@@ -637,7 +636,7 @@ def status(company, doc_ids) -> list:
             found = recheck.outlet(doc.get("last_push_record"))
             state = "queued" if found == unknown_rules.CHECKING else state
             reason = RESULT_UNKNOWN if found not in (unknown_rules.RECHECK, unknown_rules.CHECKING) \
-                else RECHECK_CODE if found == unknown_rules.RECHECK else ""
+                else unknown_rules.RECHECK_REASON if found == unknown_rules.RECHECK else ""
         row = {"doc_id": name, "state": state, "docnum": docnum, "reason": reason,
                "ref": str(doc.get("invoice_no") or ""),
                "party": str(doc.get("buyer_name" if sales else "seller_name") or "")}

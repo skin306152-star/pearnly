@@ -9,6 +9,8 @@
 from .ack_rules import MAX_ATTEMPTS
 
 CHECKING, RECHECK, ASK = "checking", "recheck", "ask"
+# 代录任务的单据行按出口记两个原因码（`express_operator.tasks.UNKNOWN_REASONS`，页面据此给【重试】还是出题）：前一个 = `cc_desktop.jobs.LOST`
+RECHECK_REASON, ASK_REASON = "cc_desktop.result_unknown", "push.result_unknown"
 
 
 def outlet(*, able, lost, stopped=False, returned=False) -> str:
@@ -23,4 +25,4 @@ def outlet(*, able, lost, stopped=False, returned=False) -> str:
     return ASK if int(lost or 0) >= MAX_ATTEMPTS else RECHECK
 
 
-__all__ = ["ASK", "CHECKING", "RECHECK", "outlet"]
+__all__ = ["ASK", "ASK_REASON", "CHECKING", "RECHECK", "RECHECK_REASON", "outlet"]

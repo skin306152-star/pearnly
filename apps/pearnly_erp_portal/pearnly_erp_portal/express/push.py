@@ -602,7 +602,7 @@ def recheck_operator(doctype, name) -> str | None:
 
 
 # 结果不明、要问人「没有入账 / 已入账」的（共用层与页面按这个码出题，同 Cowork）；``jobs.LOST`` 是能【重试】的
-UNKNOWN_ASK = "push.result_unknown"
+UNKNOWN_ASK = unknown_rules.ASK_REASON
 
 
 def resolve_unknown(doctype, name, entered, docnum="") -> bool:

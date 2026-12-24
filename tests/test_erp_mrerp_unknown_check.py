@@ -44,19 +44,21 @@ class Entrances(unittest.TestCase):
         self.assertIn('"can_check": _mrerp_unknown(row) and writer', view)
         resolve = api.split("def resolve_unknown(", 1)[1].split("\n@frappe.whitelist", 1)[0]
         self.assertIn("_document(doctype, name, write=True)", resolve)  # 权限同「重试」
-        self.assertIn("doc_ledger(row) != LEDGER_MRERP or not _mrerp_unknown(row)", resolve)
+        self.assertIn("    if not _mrerp_unknown(row):\n        frappe.throw", resolve)
+        # Express 的走自己那一半（原来那台电脑核不了的，用户 12-24；`test_erp_express_direct` 与流程 erp.express.result-unknown）
+        self.assertIn("return _resolve_express(", resolve)
         page = _read("public/desk/transactions.js")
-        self.assertIn('info.can_check ? __("mrerp.unknown.check")', page)
+        self.assertIn('info.can_check ? __(mrerp_ledger ? "mrerp.unknown.check" : "express.unknown.check")', page)
         self.assertIn('api + "resolve_unknown"', page)
 
     def test_the_collections_page_offers_check_instead_of_withdraw(self):
         service = _read("collection/service.py")
-        self.assertIn('"checkable": ledger.handles(doc.company) and ledger.unknown(doc)', service)
+        self.assertIn("or (ledger.handles(doc.company) and ledger.unknown(doc))", service)
         check = service.split("def check_unknown(", 1)[1].split("\ndef ", 1)[0]
         self.assertIn("_own(name, for_update=True)", check)  # 权限同撤回
         page = _read("public/desk/collections.js")
-        self.assertIn('dialog.set_primary_action(__("mrerp.unknown.check")', page)
-        self.assertIn("!can_retry && !data.checkable", page)
+        self.assertIn('dialog.set_primary_action(__(mrerp ? "mrerp.unknown.check" : "express.unknown.check")', page)
+        self.assertIn("!can_retry && !checks_itself && !data.checkable", page)
         self.assertIn('api + "api_collection_check"', page)
 
     def test_cc_records_what_the_user_found_for_an_mrerp_unknown(self):

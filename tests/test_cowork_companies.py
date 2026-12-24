@@ -1951,6 +1951,8 @@ class OperatorSourceTests(unittest.TestCase):
     判断（`assistant.precheck_source.operator_check`，替身仍记在 service 上）；开录时先把预检里人定的按复核页同一条路记下，再按代录交（带代录标记），不经待处理、不按直写
     重推；资料区拖动改单据方向与入账类型并按对方记进公司规则「分组」，列表、预检、交单都照它。"""
 
+    outlet = "ask"
+
     def load(self, checks=None, pages=None, memory=None, docs=None):
         calls = []
         self.pages = {name: json.loads(json.dumps(value)) for name, value in (pages or {}).items()}
@@ -2000,6 +2002,8 @@ class OperatorSourceTests(unittest.TestCase):
         patcher = mock.patch.dict(sys.modules, {
             "pearnly_cowork.push.application": types.SimpleNamespace(service=service),
             "pearnly_cowork.push.application.service": service,
+            # 结果不明的票原来那台电脑能不能核（`push.recheck`，另有 test_cowork_push_recheck）
+            "pearnly_cowork.push.recheck": types.SimpleNamespace(outlet=lambda record: self.outlet),
             "pearnly_cowork.assistant.precheck_source": checking,
             "pearnly_cowork.history": types.SimpleNamespace(storage=storage, api=history),
             "pearnly_cowork.history.storage": storage,
@@ -2257,6 +2261,11 @@ class OperatorSourceTests(unittest.TestCase):
             out = module.status("CO1", ["h1", "h2", "h3", "h4", "h5", "gone"])
             unknown.append(types.SimpleNamespace(history="h5"))
             held = module.status("CO1", ["h2"])[0]
+            other = {}
+            for self.outlet in ("recheck", "checking"):  # 原来那台电脑能核：给【重试】；正等着它核：录入中（用户 12-24，同 ERP）
+                row = module.status("CO1", ["h5"])[0]
+                other[self.outlet] = (row["state"], row["reason"])
+        self.assertEqual(other, {"recheck": ("not_done", "cc_desktop.result_unknown"), "checking": ("queued", "")})
         self.assertEqual([(r["state"], r["docnum"], r["reason"]) for r in out],
                          [("saved", "HS0000014", ""), ("queued", "", ""), ("not_done", "", "[OPERATOR_PARTY_MISSING]"),
                           ("cancelled", "", ""), ("not_done", "", "push.result_unknown"), ("unknown", "", "")])
