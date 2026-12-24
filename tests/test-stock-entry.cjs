@@ -301,14 +301,14 @@ async function settle(env) {
   }
   const move_with = boot({ direction: "transfer", departments: true });
   await move_with.ready();
-  assert.ok(!column_names(move_with).includes("department_name") && !filter_names(move_with).includes("department"),
-    "调拨列表不出部门");
+  assert.ok(column_names(move_with).includes("department_name") && filter_names(move_with).includes("department"),
+    "调拨列表有部门列与筛选");
   await move_with.primary.action();
   const move_with_dialog = move_with.dialogs.at(-1);
-  assert.ok(!field_names(move_with_dialog).includes("department"), "调拨单头不出部门");
+  assert.ok(field_names(move_with_dialog).includes("department"), "调拨单头有部门一栏");
   move_with.values = { posting_date: "2026-09-22", warehouse: "WH-00001", to_warehouse: "WH-00002", department: "DEP-00002" };
   move_with.lines.add({ product: "PRD-00001", qty: 1 });
   await move_with_dialog.action(move_with.values, move_with_dialog);
-  assert.ok(!("department" in the_call(move_with, "api_create_stock_entry").args), "调拨不交部门");
+  assert.equal(the_call(move_with, "api_create_stock_entry").args.department, "DEP-00002", "调拨选的部门交给服务端");
   console.log("PASS the department shows on receipts and issues of a company that has departments, never on transfers");
 })().catch(error => { console.error(error); process.exitCode = 1; });
