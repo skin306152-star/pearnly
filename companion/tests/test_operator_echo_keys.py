@@ -266,14 +266,28 @@ def test_a_program_that_lets_go_of_ctrl_all_the_time_settles_nothing():
     assert rig.eaten() == []   # 他那一串来得慢，照样放行
 
 
-def test_an_enter_held_down_does_not_let_a_long_row_of_ours_through():
+def test_an_enter_held_down_is_never_kept_back():
+    """按住不放、连按太多，数不过来：他窗口里冒出来的一律放行；3 秒后恢复拦我们的。"""
     rig = Rig()
+    for _ in range(12):
+        rig.echo.sending()
     for _ in range(40):
         rig.key(VK_ENTER, 1, program=False)
         rig.now += 0.03
-    for _ in range(12):
+    assert [rig.eaten() for _ in range(12)] == [[]] * 12
+    rig.now += 4
+    rig.echo.sending()
+    assert rig.eaten() == [(VK_TAB, 1), (VK_TAB, 0)]
+
+
+def test_line_cells_of_ours_do_not_pile_up():
+    """走明细时一格一格投、每格都不补那一串：Express 处理完就不攒着，之后他自己迟来的一串不会被当成我们的。"""
+    rig = Rig()
+    for _ in range(10):
         rig.echo.sending()
-    assert sum(rig.eaten() == [] for _ in range(12)) == 8
+        rig.echo.settled()
+        rig.now += 0.2
+    assert [bool(rig.eaten()) for _ in range(5)].count(True) <= 3
 
 
 def test_a_ctrl_whose_release_was_never_seen_does_not_hide_the_persons_tabs():

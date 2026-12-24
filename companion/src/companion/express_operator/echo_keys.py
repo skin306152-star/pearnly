@@ -12,7 +12,8 @@ Express 收到我们投给它的回车（投 Tab 也一样）后，有些格它�
 - 最前面的不是代录用的 Express（几批同时录时，哪一批的都算）。
 人在自己的 Express 里按回车、Tab，它也会补同样一串：两串一模一样，按个数记账——人刚按过几下，就先放过几串。
 不补这一串的格（明细）只冒单独一下「松左 Ctrl」：我们没有投着键、又紧跟在人那一下后面的，才销人的一笔。别的程序也会发这一下（有台电脑每 0.3 秒一次），
-我们投着键时分不清是谁的，哪边的账都不销——最多偶尔漏一下，不会误拦人的。
+我们投着键时分不清是谁的，哪边的账都不销——最多漏几下（人正在自己的明细里连按回车、
+代录又正走合计区时），不会误拦人的。
 人真打的键随时会插在这一串中间，所以只有程序合成的键才推进或打断它。
 
 钩子还是「有人在用」那一对（``presence.HardwareInput``）：批次在录才挂、录完就摘，这里不另挂、没有定时器。"""
@@ -26,7 +27,8 @@ RUN_S = 0.25  # 一串里相邻两下最多隔这么久（真机约 15 毫秒）
 TAIL_S = 0.05  # 松 Tab 后面有时跟着的那一下松 Ctrl（真机同一毫秒；不是每次都有，等久了会误拦人自己松开的）
 PERSON_S = 3.0  # 人在自己的 Express 里按了回车 / Tab：这么久以内冒出来的一串先算他的（查商品慢时要一两秒）
 LONE_S = 0.1  # 单独一下「松左 Ctrl」离人按的那一下这么近，才算是它引出来的（真机约 15 毫秒）
-PERSON_MAX = 8  # 人的账最多记这么多笔：按住不放时每次重复都算一下，不设上限会替我们的放行一长串
+PERSON_MAX = 8  # 人的账最多记这么多笔；再多（按住不放、连按）就不数了，这段时间他窗口里冒出来的全放行，不拦
+DUE_MAX = 2  # Express 把投给它的处理完之后，还可能在路上的最多几串：早先走明细那些格的不攒着
 HELD_S = 10.0  # 按着 Alt / Ctrl 最多信这么久：切到安全桌面（Ctrl+Alt+Del、UAC）再回来，松开那一下钩子看不到
 GRACE_S = 0.3  # Express 处理完之后再等这么久，排着的那几下可能刚到钩子
 OPEN_S = 30.0  # 投一下最多管这么久（没等到「处理完」也收口，之后宁可漏、不可误拦人的）
@@ -44,6 +46,7 @@ class EchoKeys:
     def reset(self) -> None:
         """每次挂钩子前：没看着的那段时间里按了什么不知道，从头认。"""
         self._due, self._until = 0, 0.0  # 还可能冒出几串；到什么时候为止
+        self._flood = float("-inf")  # 他按得太多、数不过来：到这时为止他窗口里的一律放行
         self._person: List[float] = []  # 人在自己的 Express 里按回车 / Tab 的时刻（还没等到那一串的）
         self._down: Dict[int, str] = {}  # 左 Ctrl / 左 Alt 现在是谁按着的：hand / program
         self._since: Dict[int, float] = {}  # 最近一次看到它按下的时刻
@@ -59,7 +62,7 @@ class EchoKeys:
 
     def settled(self) -> None:
         """Express 把投给它的都处理完了：之后冒出来的与我们无关。"""
-        self._until = min(self._until, self.clock() + GRACE_S)
+        self._until, self._due = min(self._until, self.clock() + GRACE_S), min(self._due, DUE_MAX)
 
     def busy(self) -> None:
         """Express 正无响应：投给它的还没轮到，等它恢复才冒出来，接着等。"""
@@ -90,7 +93,7 @@ class EchoKeys:
             return OTHER
         where = front()
         # 先销人的账，再看我们有没有投：不然这一笔会留着替我们的一串放行
-        if where == EXPRESS and self._settle_person(now) or not self._open():
+        if where == EXPRESS and (self._settle_person(now) or now <= self._flood) or not self._open():
             self._tab_up, self._tab_at = OTHER_TAB, now
             return OTHER
         self._due -= 1
@@ -103,7 +106,9 @@ class EchoKeys:
         """人（或替他按键的远程软件）按了走格的键：在他自己的 Express 里就记一笔。按着 Alt / Ctrl 的 Tab 是切窗口、切页，不算。"""
         held = any(now - self._since.get(key, now) <= HELD_S for key in self._down)
         if down and (vk == VK_ENTER or vk == VK_TAB and not held) and front() == EXPRESS:
-            self._person = ([at for at in self._person if now - at <= PERSON_S] + [now])[-PERSON_MAX:]
+            self._person = [at for at in self._person if now - at <= PERSON_S] + [now]
+            if len(self._person) > PERSON_MAX:
+                self._person, self._flood = self._person[-PERSON_MAX:], now + PERSON_S
 
     def _settle_person(self, now: float) -> bool:
         self._person = [at for at in self._person if now - at <= PERSON_S]

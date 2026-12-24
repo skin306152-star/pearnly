@@ -608,12 +608,14 @@ def test_a_cash_sale_is_placed_before_the_credit_sales_of_the_day(acct):
     assert G._stocked(acct, _sale(lines, doctype="IV", ref_no="IV-9", **GUIDED))(1, "ICE02") is False
 
 
-def test_the_cost_question_looks_from_the_number_the_sale_will_get(acct):
-    """一个单别可以有好几本簿：票面号对得上哪本就用票面号排，否则排在默认簿最后（与写单时取号同一个判断）。"""
+def test_the_cost_question_looks_from_the_number_the_sale_will_get(acct, monkeypatch):
+    """排在当天哪儿用写单时会取到的那个单号，与写进去的逐字相同：票面号、由簿往下编、退回日期序号都一样。"""
     from account_rules_fixture import seed
     from companion import guided as G
-    assert G._sale_place(acct, {"doctype": "HS", "ref_no": "SH000123"}) == "SH000123"  # 没有簿：用票面号
-    seed(acct, "ISRUN", [{"DOCTYP": "HS", "PREFIX": prefix, "DOCNUM": "0000001", "JNLTYP": "00"} for prefix in ("HS", "SH")])
-    assert G._sale_place(acct, {"doctype": "HS", "ref_no": "SH000123"}) == "SH000123"
-    assert G._sale_place(acct, {"doctype": "HS", "ref_no": "TAX-1"}) == "HS\uffff"
-    assert G._sale_place(acct, {"doctype": "HS", "ref_no": ""}) == "HS\uffff"
+    seed(acct, "ISRUN", [{"DOCTYP": "IV", "PREFIX": "IV", "DOCNUM": "0000277", "JNLTYP": "00"}])
+    for number, switch in (("IV-9", ""), ("TAX-1", ""), ("IV-8", "seq")):
+        monkeypatch.setenv("PEARNLY_SALES_DOCNUM", switch)
+        sale = _sale([_item("ICE01", 1, 30.0, "stock_sale")], ref_no=number)
+        expected = G._sale_place(acct, sale)
+        res = _sell(acct, sale)
+        assert res.ok and res.docnum == expected, (number, switch, expected, res.docnum)
