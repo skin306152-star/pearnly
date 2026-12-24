@@ -765,6 +765,8 @@ class Engine:
                 {"do": "key", "text": inp["text"], "repeat": inp.get("repeat", 1)}
             if name == "key" and inp["text"].lower() in ("escape", "esc", "alt+f4"):
                 raise ValueError("Esc / Alt+F4 are not allowed")  # Esc 会把半张单直接存进账
+            if name == "key" and payment.is_payment_key(inp["text"]):
+                raise ValueError("the payment tab is not for the takeover")
             self.act([action, {"do": "wait", "ms": 300}])
             self._blocked_check()
             return ok

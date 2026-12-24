@@ -13,6 +13,12 @@ TABLES = (*METHOD_LINES.values(), BANK_LINES)
 _HEAD = {"HP": ("CSHPAY", "CHQPAY", "CHQPAS", "PAYAMT"), "HS": ("CSHRCV", "CHQRCV", "CHQPAS", "RCVAMT")}  # 现金、其他方式、其中已过账、方式行的金额栏
 
 
+def is_payment_key(text: str) -> bool:
+    """AI 接手时不许按的付款页快捷键（F7 = 付款页签、Alt+A = 加一行）：选错户头是记错账，画面上看不出来。固定流程与配方别处都不用这两个键。"""
+    parts = [part.strip().lower() for part in str(text or "").replace(" ", "+").split("+") if part.strip()]
+    return "f7" in parts or "alt" in parts and "a" in parts
+
+
 def tables(draft, base) -> tuple:
     """读回要看的表：选了付款方式的单加上方式行与银行流水，别的单照旧。"""
     return (*base, *(name for name in TABLES if name not in base)) if draft.pay_prefix else tuple(base)
@@ -51,4 +57,4 @@ def settle(account_dir, payload: Dict) -> Tuple[Dict, Optional[Tuple[str, str]]]
     return {**payload, PAY_METHOD_KEY: {"prefix": found.prefix, "account": found.account, "bank": found.bank}}, None
 
 
-__all__ = ["BANK_LINES", "METHOD_LINES", "TABLES", "problems", "settle", "tables"]
+__all__ = ["BANK_LINES", "METHOD_LINES", "TABLES", "is_payment_key", "problems", "settle", "tables"]
