@@ -2037,6 +2037,7 @@ class ManyDocuments(Base):
         self.assertEqual(len(QUEUED), 1)   # 拒绝时排一趟去收
         self.feed()
         self.assertEqual(UPLOADS, [("forget", "TK1", [f"F{n}" for n in range(20, 30)])])
+        self.assertEqual(documents.state(self.docs[name])["todo"], [])   # 之后撤回拒绝，也不会悄悄又交去识别
 
     def test_a_card_that_asks_again_stays_when_a_later_card_opens(self):
         self.many(450)

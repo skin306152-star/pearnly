@@ -425,7 +425,7 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
     if task:
         stuck = [str(item.get("doc_id")) for item in results if item.get("status") == tasks.WAITING_FOR_CC]
         if set(stuck) & set(batch["again"]):
-            tasks.keep_waiting(str(task), stuck, batch["again"])
+            tasks.hold(str(task), stuck, None, batch["again"])
         tasks.attach(task, results, groups, computer,
                      site_time.at(start_at) if float(start_at or 0) else None)
         if later:

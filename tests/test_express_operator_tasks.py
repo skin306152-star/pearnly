@@ -52,7 +52,10 @@ def _fake_frappe(state):
     frappe.clear_messages = lambda: None
     frappe.session = types.SimpleNamespace(user="a@example.com")
     held = {}
-    frappe.cache = types.SimpleNamespace(get_value=held.get, set_value=lambda key, value, expires_in_sec=None: held.__setitem__(key, value))
+    frappe.cache = types.SimpleNamespace(hgetall=lambda key: dict(held.get(key) or {}),
+                                         hset=lambda key, field, value: held.setdefault(key, {}).__setitem__(field, value),
+                                         hdel=lambda key, fields: [held.get(key, {}).pop(f, None) for f in ([fields] if isinstance(fields, str) else fields)],
+                                         expire_key=lambda key, seconds: None)
     frappe.conf = {"pearnly_product": "cowork"}
 
     def throw(message, exc=None):
@@ -144,7 +147,8 @@ def _fake_frappe(state):
         (event, message, user, after_commit))
     frappe.db = types.SimpleNamespace(get_value=get_value, exists=exists, set_value=set_value,
                                       commit=lambda: state.__setitem__("commits", state.get("commits", 0) + 1),
-                                      rollback=lambda: state.__setitem__("rollbacks", state.get("rollbacks", 0) + 1))
+                                      rollback=lambda: state.__setitem__("rollbacks", state.get("rollbacks", 0) + 1),
+                                      after_commit=types.SimpleNamespace(add=lambda job: job()))
     frappe.parse_json = lambda text: __import__("json").loads(text) if isinstance(text, str) else text
     frappe.as_json = lambda value: __import__("json").dumps(value, default=str)
     utils = types.ModuleType("frappe.utils")

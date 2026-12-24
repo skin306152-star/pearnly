@@ -154,7 +154,7 @@ def fake_frappe(state):
         state.setdefault("rollbacks", []).append(1)
 
     frappe.db = types.SimpleNamespace(get_value=get_value, get_all=get_all, set_value=set_value, commit=commit,
-                                      rollback=rollback, transaction_writes=0)
+                                      rollback=rollback, transaction_writes=0, after_commit=types.SimpleNamespace(add=lambda job: job()))
     frappe.local = types.SimpleNamespace(site="test.site", lang="th")
     frappe.log_error = lambda **kwargs: state.setdefault("errors", []).append(kwargs.get("title"))
 
@@ -169,8 +169,10 @@ def fake_frappe(state):
             return False
 
     held = {}
-    frappe.cache = types.SimpleNamespace(lock=Lock, get_value=held.get,
-                                         set_value=lambda key, value, expires_in_sec=None: held.__setitem__(key, value))
+    frappe.cache = types.SimpleNamespace(lock=Lock, hgetall=lambda key: dict(held.get(key) or {}),
+                                         hset=lambda key, field, value: held.setdefault(key, {}).__setitem__(field, value),
+                                         hdel=lambda key, fields: [held.get(key, {}).pop(f, None) for f in ([fields] if isinstance(fields, str) else fields)],
+                                         expire_key=lambda key, seconds: None)
     frappe.parse_json = lambda text: __import__("json").loads(text) if isinstance(text, str) else text
     frappe.as_json = lambda value: __import__("json").dumps(value, default=str)
     frappe.get_hooks = lambda name: state["hooks"].get(name)
@@ -1222,8 +1224,11 @@ class HandsInByBatches(Base):
         self.task = tasks.create("CO-1", "2026-10")["name"]
         self.locked = False
         lock = types.SimpleNamespace(acquire=lambda blocking=True: not self.locked, release=lambda: None)
-        cache = types.SimpleNamespace(lock=lambda *a, **k: lock, get_value=self.remembered.get,
-                                      set_value=lambda key, value, expires_in_sec=None: self.remembered.__setitem__(key, value))
+        held = self.remembered
+        cache = types.SimpleNamespace(lock=lambda *a, **k: lock, hgetall=lambda key: dict(held.get(key) or {}),
+                                         hset=lambda key, field, value: held.setdefault(key, {}).__setitem__(field, value),
+                                         hdel=lambda key, fields: [held.get(key, {}).pop(f, None) for f in ([fields] if isinstance(fields, str) else fields)],
+                                         expire_key=lambda key, seconds: None)
         for patcher in (mock.patch.object(frappe, "enqueue", lambda job, **kw: self.queued.append((job, kw)), create=True),
                         mock.patch.object(frappe, "cache", cache, create=True),
                         mock.patch.object(frappe, "set_user", lambda user: None, create=True),
@@ -1292,7 +1297,8 @@ class HandsInByBatches(Base):
         self.assertEqual([item["doc_id"] for item in tasks.take_controls(self.task)], ["D0010"])   # 电脑手里没有的不交给电脑
         self.finish_handing()
         self.assertNotIn("D0400", [i for ids, _batch, _answers in self.submitted for i in ids])
-        self.assertEqual((self.rows_of()["D0400"].state, self.rows_of()["D0010"].state), ("cancelled", "queued"))
+        self.assertEqual((self.rows_of()["D0400"].state, self.rows_of()["D0010"].state), ("not_done", "queued"))
+        self.assertEqual(self.rows_of()["D0400"].reason, tasks.SKIPPED_REASON)
 
     def test_a_document_skipped_at_the_moment_it_is_handed_in_is_taken_back_and_the_others_stay(self):
         api.hand_in("CO-1", self.task, self.ids)
@@ -1308,7 +1314,7 @@ class HandsInByBatches(Base):
 
         STATE["attrs"]["p.submit"] = skipping
         self.finish_handing()
-        self.assertEqual((taken, self.rows_of()["D0205"].state), (["D0205"], "cancelled"))
+        self.assertEqual((taken, self.rows_of()["D0205"].state), (["D0205"], "not_done"))
         self.assertEqual({row.state for doc_id, row in self.rows_of().items() if doc_id != "D0205"}, {"queued"})
 
     def test_answers_of_an_earlier_round_do_not_come_back(self):
@@ -1330,7 +1336,7 @@ class HandsInByBatches(Base):
         self.finish_handing()
         self.submitted.clear()
         tasks.settle(self.task)
-        self.assertEqual([len(ids) for ids, _batch, _answers in self.submitted], [tasks.HAND_STEP])
+        self.assertEqual([len(ids) for ids, _batch, _answers in self.submitted], [tasks.HAND_STEP] * 2)   # 头 20 张，再从后面匀着 20 张
         STATE["attrs"]["p.submit"] = lambda company, ids, batch, *rest: self.submitted.append((list(ids), dict(batch), {})) or [
             {"doc_id": i, "status": "sent"} for i in ids]
         self.submitted.clear()
@@ -1339,6 +1345,113 @@ class HandsInByBatches(Base):
         self.assertEqual({row.reason for row in self.rows_of().values()}, {""})
         self.assertEqual(sorted(i for ids, _batch, _answers in self.submitted for i in ids), self.ids)
         self.assertEqual(sorted(i for _ids, batch, _answers in self.submitted for i in batch["again"]), self.ids)   # 等着的也还记得「再写一次」
+
+    def mark(self):
+        """库里此刻的单据行；``back`` 照它还原（替身的任务是同一个对象，回滚要自己还原）。"""
+        seen = {i: (row.state, row.reason) for i, row in self.rows_of().items()}
+
+        def back():
+            for i, row in self.rows_of().items():
+                row.state, row.reason = seen[i]
+        return back
+
+    def off(self, only=None):
+        """电脑没准备好：``only`` 给了就只有这几张等着。"""
+        STATE["attrs"]["p.submit"] = lambda company, ids, batch, computer, answers: self.submitted.append((list(ids), dict(batch), dict(answers))) or [
+            {"doc_id": i, "status": tasks.WAITING_FOR_CC if only is None or i in only else "sent"} for i in ids]
+
+    def test_the_first_ones_being_stuck_does_not_hold_back_the_others(self):
+        self.off()
+        api.hand_in("CO-1", self.task, self.ids)
+        self.finish_handing()
+        self.off(only=set(self.ids[:30]))       # 前 30 张要写的那份账套还没好，别的好了
+        tasks.settle(self.task)
+        self.finish_handing()
+        self.assertEqual({i for i, row in self.rows_of().items() if row.reason}, set(self.ids[:30]))
+
+    def test_the_computer_back_with_many_waiting_is_told_the_whole_count(self):
+        self.off()
+        api.hand_in("CO-1", self.task, self.ids)
+        self.finish_handing()
+        self.submitted.clear()
+        self.off(only=set())
+        tasks.settle(self.task)
+        self.finish_handing()
+        self.assertEqual({batch["total"] for _ids, batch, _answers in self.submitted}, {450})
+
+    def test_stop_then_continue_keeps_the_answers_and_enter_again(self):
+        given = [{"kind": "payment", "value": "cash"}]
+        api.hand_in("CO-1", self.task, self.ids, again=["D0400"], answers={"D0300": given})
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        STATE["attrs"]["p.withdraw"] = lambda company, ids: {i: "withdrawn" for i in ids}
+        tasks.push_control(self.task, tasks.STOP, [])
+        self.submitted.clear()
+        tasks.resume(self.task)
+        self.finish_handing()
+        self.assertEqual({i: answers[i] for _ids, _batch, answers in self.submitted for i in answers if answers[i]}, {"D0300": given})
+        self.assertEqual([i for _ids, batch, _answers in self.submitted for i in batch.get("again") or ()], ["D0400"])
+
+    def test_a_save_that_collides_does_not_forget_enter_again(self):
+        self.off()
+        api.hand_in("CO-1", self.task, self.ids[:3], again=["D0001"])
+        pending, save, self.submitted[:] = [], tasks._save, []
+        self.off(only=set())
+        back = self.mark()
+
+        def collide(doc):
+            if len(self.submitted) == 1:
+                back()
+                pending.clear()                 # 回滚：提交后才做的都不做了
+                raise frappe.TimestampMismatchError("saved meanwhile")
+            return save(doc)
+
+        with mock.patch.object(frappe.db, "after_commit", types.SimpleNamespace(add=pending.append)), mock.patch.object(tasks, "_save", collide):
+            tasks.settle(self.task)
+        self.assertEqual([batch.get("again") for _ids, batch, _answers in self.submitted], [["D0001"], ["D0001"]])
+
+    def test_a_document_skipped_while_waiting_ones_are_tried_again_is_taken_back(self):
+        self.off()
+        api.hand_in("CO-1", self.task, self.ids[:3])
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        taken, state = [], {}
+        STATE["attrs"]["p.withdraw"] = lambda company, ids: taken.extend(ids) or {i: "withdrawn" for i in ids}
+
+        def skipping(company, ids, *rest):
+            if not state:
+                state["skipped"] = True         # 交单途中产品提交、放开了任务行：用户这时说跳过，收尾那一遍保存就撞上
+                tasks.push_control(self.task, "skip", ["D0001"])
+                state["back"] = self.mark()
+            return [{"doc_id": i, "status": "sent"} for i in ids]
+
+        STATE["attrs"]["p.submit"] = skipping
+        save = tasks._save
+
+        def collide(doc):
+            if "back" in state:
+                state.pop("back")()
+                raise frappe.TimestampMismatchError("saved meanwhile")
+            return save(doc)
+
+        with mock.patch.object(tasks, "_save", collide):
+            tasks.settle(self.task)
+        self.assertEqual((taken, self.rows_of()["D0001"].reason), (["D0001"], tasks.SKIPPED_REASON))
+
+    def test_a_skipped_document_the_product_refused_stays_skipped_and_can_be_redone(self):
+        api.hand_in("CO-1", self.task, self.ids)
+        submit = STATE["attrs"]["p.submit"]
+
+        def refusing(company, ids, *rest):
+            if "D0205" in ids:
+                tasks.push_control(self.task, "skip", ["D0205"])
+            return [item if item["doc_id"] != "D0205" else {"doc_id": "D0205", "status": "failed", "reason": tasks.CHOICE_NEEDED + ":account"}
+                    for item in submit(company, ids, *rest)]
+
+        STATE["attrs"]["p.submit"] = refusing
+        self.finish_handing()
+        self.assertEqual(self.rows_of()["D0205"].reason, tasks.SKIPPED_REASON)   # 不拿用户说过不录的单来问
+        STATE["attrs"]["p.submit"] = submit
+        tasks.answer(self.task, "D0205", [])                                      # 改主意：重做照样能交
+        self.assertEqual(self.rows_of()["D0205"].state, "queued")
 
     def test_an_interrupted_round_is_picked_up_by_the_minute_sweep(self):
         api.hand_in("CO-1", self.task, self.ids)

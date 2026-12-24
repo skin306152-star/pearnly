@@ -104,7 +104,7 @@ def feed(run_name: str, user: str) -> None:
             st = documents.state(doc) if doc else {}
             guide_decl = registry.find(doc.business) if doc else None
             if doc and doc.user == user and doc.status not in run.OPEN and st.get("todo"):
-                _forget(doc, st["todo"])
+                _forget(run_name)
                 return
             if not guide_decl or doc.user != user or doc.status not in run.OPEN or not st.get("todo"):
                 return
@@ -130,16 +130,25 @@ def feed(run_name: str, user: str) -> None:
             pass
 
 
-def _forget(doc, files) -> None:
-    """引导已结束，没交进识别的几份不再交：代录任务上的那几行拿掉，不然一直显示「排队中」、写入计划一直当还在识别。没识别、没扣费。"""
+def _forget(run_name) -> None:
+    """引导已结束，没交进识别的几份不再交（没识别、没扣费）：从这次引导里拿掉——撤回拒绝时不会悄悄又交进去；代录任务上的那几行也拿掉，
+    不然一直显示「排队中」、写入计划一直当还在识别。"""
     from pearnly_core.assistant import sessions
+    from pearnly_core.assistant.guide import documents, run
 
+    doc = run._locked(run_name)
+    st = documents.state(doc) if doc else {}
+    files = [str(item) for item in st.get("todo") or ()]
+    if not files or doc.status in run.OPEN:
+        return   # 这一刻撤回了拒绝：照旧接着交
     row = sessions.owned(doc.session_id)
     if row.get("operator_task"):
         from pearnly_core.express_operator import uploads
 
         uploads.forget(row["operator_task"], files)
-        frappe.db.commit()
+    documents._save_state(doc, {**st, "todo": [], "files": [item for item in st.get("files") or () if item not in set(files)]})
+    run._save(doc)
+    frappe.db.commit()
 
 
 def _one(guide_decl, ctx, item) -> Dict[str, Any]:
