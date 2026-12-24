@@ -363,6 +363,9 @@ class EveryKindAnswerIsUsed(unittest.TestCase):
         "receipt": (purchase(), "purchase", {"config": {"reported_accounts": ACCOUNTS}, "receipts": [("promptpay", "PromptPay")]}),
         "service_vat": (sales(vat="7.00", items=[{"name": "Service", "amount": "100"}]), "sales",
                         {"config": {"reported_customers": [{"code": "C1", "srv": "1"}, {"code": "C2", "srv": "2"}]}, "book": "BK1"}),
+        "pay_method": (purchase(payment_method="โอนเงิน"), "purchase", {"config": {"reported_pay_methods": {"purchase": [
+            {"prefix": "TN", "code": "03", "name": "T", "account": "11-02", "account_class": "bank"},
+            {"prefix": "SA", "code": "04", "name": "S", "account": "11-03", "account_class": "bank"}], "cash_account": "11-01"}}}),
         "detail": (sales(invoice_number="IV-9", subtotal="100.00", total_amount="107.00", items=[{"name": "A", "amount": "60"}]),
                    "sales", {}),
     }
@@ -399,6 +402,7 @@ class PayloadCarriesTheAnswer(unittest.TestCase):
         "party": "test_party", "item": "test_item", "account": "test_account", "payment": "test_payment",
         "vat": "test_vat", "department": "test_department", "service_vat": "test_service_vat",
         "location": "test_location", "detail": "test_detail",
+        "pay_method": "tests/test_express_pay_method.py::test_only_a_plain_cash_document_carries_it",
         "receipt": "tests/test_express_rules_pos_refund.py::test_a_non_cash_refund_keeps_the_receiving_account_of_the_sale",
     }
     BASE = {"account_set": "TEST", "fallback_acc": "51-01", "vat_input_acc": "11-05", "ap_acc": "21-02", "cash_acc": "11-01"}

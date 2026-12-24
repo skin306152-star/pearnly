@@ -155,7 +155,7 @@ def _kind(kind):
     return {"item": _("cowork.choice.item"), "account": _("cowork.choice.account"), "payment": _("cowork.choice.payment"),
             "vat": _("cowork.choice.vat"), "department": _("cowork.choice.department"),
             "receipt": _("cowork.choice.receipt"), "service_vat": _("cowork.choice.service_vat"),
-            "location": _("cowork.choice.location"), "unit": _("cowork.choice.unit")}.get(kind, kind)
+            "location": _("cowork.choice.location"), "pay_method": _("cowork.choice.pay_method")}.get(kind, kind)
 
 
 def _stop_reasons(found):
