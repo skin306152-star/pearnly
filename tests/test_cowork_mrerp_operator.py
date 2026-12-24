@@ -290,6 +290,28 @@ class CardDirection(Framework):
                 self.assertEqual(service._mrerp_questions(doc, loaded, "12:1")["direction"], want)
                 self.assertEqual(seen[-1], want)
 
+    def test_the_push_takes_the_same_account_set_tax_as_its_second_anchor(self):
+        # 卡上按目录税号判得出方向、不再问，推送也要判得出：载荷带上它（执行时 MR.ERP 会话读到的登记税号照旧覆盖），推前的单位题也按它判
+        book = "0105561000038"
+        loaded = types.SimpleNamespace(doc=types.SimpleNamespace(name="CWEC-MR"), revision=1, access=types.SimpleNamespace(tenant_id="T", user_id="U"),
+                                       endpoint={}, evidence=types.SimpleNamespace(snapshot={"account_sets": [{"source_id": "12:1", "attributes": {"tax_id": book}}]}))
+        target = types.SimpleNamespace(account_set="12:1")
+        for name, value in (("freeze_target", lambda *a, **k: target), ("_own_tax", lambda *a, **k: ("", "")), ("original_history", lambda doc: None),
+                            ("asdict", lambda t: {}), ("_mrerp_answered", lambda doc, loaded, account, flat, frozen: flat),
+                            ("flatten_history_for_mrerp", lambda history: {"fields": {}})):
+            self.enterContext(patch.object(service, name, value))
+        self.enterContext(patch.object(service.storage, "project", lambda doc: {"pages": []}))
+        for name in ("mrerp_mappings", "mrerp_chosen_menus", "mrerp_chosen_defaults"):
+            self.enterContext(patch.object(service.connections, name, lambda *a: {}))
+        doc = types.SimpleNamespace(name="CWH-1", client="", workspace="WS")
+        _target, _frozen, payload = service.mrerp_basis(doc, loaded, "12:1")
+        self.assertEqual(payload["mappings"].get("_account_tax_id"), book)
+        asked = []
+        self.enterContext(patch.object(routing, "choose_doc_type", lambda *a, **k: asked.append(k.get("account_tax_id")) or "purchase_expense"))
+        self.enterContext(patch.object(service.connections, "mrerp_observed", lambda loaded, account: None))
+        service._mrerp_units(doc, loaded, "12:1", {"histories": [{"fields": {}}], "mappings": payload["mappings"]})
+        self.assertEqual(asked, [book])
+
 
 class Stage(Framework):
     def setUp(self):
