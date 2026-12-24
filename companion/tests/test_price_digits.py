@@ -129,3 +129,29 @@ def test_the_first_lot_of_a_first_in_first_out_item_records_itself(book, method,
     assert sold.ok, sold.error
     line = _rows(book, "STCRD", DOCNUM=sold.docnum)[0]
     assert line["XTRNVAL"] == 666.0
+
+
+@pytest.mark.parametrize("item, digits, price", [
+    ({"unit_price": "8.12", "price_exact": "8.125", "qty": "8", "amount": "65.00"}, 2, "8.13"),
+    ({"unit_price": "8.12", "price_exact": "8.125", "qty": "8", "amount": "65.00"}, 3, "8.125"),
+    ({"unit_price": "0.12", "price_exact": "0.12345679", "qty": "81", "amount": "10.00"}, 3, "0.123"),   # 反推的价
+    ({"unit_price": "0.12", "price_exact": "0.1235", "qty": "81", "amount": "10.00"}, 3, "0.124"),       # 票面印的就是 0.1235
+    ({"unit_price": "8.12", "price_exact": "8.125", "qty": "1", "amount": "8.12"}, 2, "8.12"),           # 行金额 8.12：不写成 8.13
+    ({"unit_price": "100.12", "price_exact": "100.125", "qty": "10", "amount": "900.00"}, 3, "100.125"),  # 行上有折扣：照票面
+    ({"unit_price": "8.12", "price_exact": "8.1255", "qty": "8", "amount": "60.00"}, 4, "8.1255"),   # 票面价乘不出行金额（有折扣）：照票面
+    ({"unit_price": "8.12", "qty": "8", "amount": "65.00"}, 3, "8.12"),                               # 旧服务端只有两位
+    ({}, 2, "0.00")])
+def test_the_printed_price_is_rounded_once_to_the_setting(item, digits, price):
+    """D-53（12-24）：票面单价 8.125 以前到桌面端只剩 8.12。"""
+    assert price_digits.item_price(item, digits) == D(price)
+
+
+@pytest.mark.parametrize("digits, price", [("2", 8.13), ("3", 8.125), ("4", 8.125)])
+@pytest.mark.parametrize("mode, code", [("stock_sale", "ICE01"), ("non_stock_item", "")])
+def test_a_credit_sale_records_the_printed_price(book, digits, price, mode, code):
+    _settings(book, digits)
+    item = {**_item(code or "SVC", 8, 65.0, mode), "qty": "8", "unit_price": "8.12", "price_exact": "8.125"}
+    res = _sell(book, _sale([item]))
+    assert res.ok, res.error
+    row = [r for r in _rows(book, "STCRD") if r["DOCNUM"].strip() == res.docnum][0]
+    assert (round(row["UNITPR"], 6), row["TRNVAL"]) == (price, 65.0)

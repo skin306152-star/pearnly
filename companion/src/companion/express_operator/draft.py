@@ -54,6 +54,7 @@ class Line:
     unit_code: str = ""  # 单位框里要填的单位码与换算系数（``masters._with_units`` 按直写同一套定好）；空 = 用 Express 带出的
     factor: str = ""
     name: str = ""  # 非库存行的票面品名：账套允许录单时改品名才填（同直写写进明细的品名）
+    exact: str = ""  # 载荷 ``price_exact``：票面单价两位放不下时的原值；只在知道账套留几位时用（``fit_lines``），读不到就照两位的录
     want: str = ""  # 这一行该记的金额（载荷的行金额；按含税价录时是摊好的含税额）；空 = 载荷没给，按数量 × 单价
     disc: str = ""  # 「ส่วนลด」格要填的金额（``fit_lines`` 定；空 = 不填）
     exempt: bool = False  # 免税行（载荷 vat_exempt）：Express 原生记 VATCOD '0'、单头与进项税记录记零税额 AMTRAT0
@@ -198,7 +199,7 @@ def fit_lines(draft: "Draft", price_places: int, qty_places: int) -> List[int]:
             continue
         if qty <= 0 or want < 0:
             continue
-        printed, near = Decimal(line.unit_price), (want / qty).quantize(step, ROUND_HALF_UP)
+        printed, near = _dec(line.exact) or Decimal(line.unit_price), (want / qty).quantize(step, ROUND_HALF_UP)
         price = next((p for p in (printed, near) if p == p.quantize(step, ROUND_HALF_UP) and money(qty * p) == want),
                      (want / qty).quantize(step, ROUND_CEILING))
         over = money(qty * price) - want
@@ -224,7 +225,7 @@ def _gross_prices(items, total) -> List[tuple]:
         qty = _dec(it.get("qty")) or Decimal(1)
         amount = _dec(it.get("amount"))
         if amount is None:
-            amount = money(qty * (_dec(it.get("unit_price")) or Decimal(0)))
+            amount = money(qty * (_dec(it.get("price_exact") or it.get("unit_price")) or Decimal(0)))
         rows.append(({**it, "amount": str(amount)}, qty))
     grosses = line_grosses([row for row, _qty in rows], total)
     return [((gross / qty).quantize(Decimal("0.0001"), ROUND_HALF_UP) if qty else gross, gross)
@@ -252,6 +253,7 @@ def from_payload(doc_id: str, payload: Dict) -> Draft:
         lines.append(Line(item_code=str(it.get("code") or "").strip(), qty=_plain(qty), unit_price=_plain(price),
                           loc=str(it.get("loccod") or head_loc).strip(), unit=str(it.get("unit") or "").strip(),
                           name=str(it.get("entry_name") or ""),
+                          exact=str(it.get("price_exact") or "") if gross_price is None else "",
                           unit_code=str((it.get("entry_unit") or {}).get("code") or ""),
                           factor=str((it.get("entry_unit") or {}).get("factor") or ""),
                           want=str(money(gross if gross is not None else amount)) if (gross if gross is not None else amount) is not None else "",
