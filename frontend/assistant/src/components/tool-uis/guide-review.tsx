@@ -362,6 +362,13 @@ const DocBlock: FC<{
               <ItemActions><ChoiceCell row={row} field={field} choice={choice} disabled={disabled} onCommit={commit} /></ItemActions>
             </Item>
           ))}
+          {/* 会怎么写进账本（只看，12-24）：标签与值由服务端按真正要写的那份给好，说不准的不给；上面已有同一格可选的（部门）不重复 */}
+          {(row.effect?.head ?? []).filter((item) => !(choices && item.key in choices && item.key in face)).map((item) => (
+            <Item key={item.key} size="sm" data-effect={item.key}>
+              <ItemContent><ItemDescription>{item.label}</ItemDescription></ItemContent>
+              <ItemActions><span className="wrap-break-word text-end">{item.value}</span></ItemActions>
+            </Item>
+          ))}
           {/* 明细一行一块：说明占整行，下面数量 / 单价 / 金额三格等宽一排，每格上面写自己的列名（验收 D5：列名与格子不同列） */}
           {face.lines.map((_line, index) => (
             <div key={index} data-line={index} className="flex min-w-0 flex-col gap-(--cc-space-6)" data-slot="cc-guide-line">
@@ -385,6 +392,7 @@ const DocBlock: FC<{
                   </label>
                 ))}
               </div>
+              {row.effect?.lines?.[index] ? <span className="cc-askq-desc wrap-break-word" data-slot="cc-guide-line-effect">{row.effect.lines[index]}</span> : null}
             </div>
           ))}
           {/* 明细末尾加一行（产品给了 lines.add 才有） */}

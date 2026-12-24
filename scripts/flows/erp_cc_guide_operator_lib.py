@@ -65,6 +65,8 @@ def steps(params, camera_code=None):
          "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-review\"][data-source=\"documents\"]'),200); await sleep(1200); "
          "const r=card()?.querySelector('[data-slot=\"cc-guide-review\"]'); const b=card()?.querySelector('[data-slot=\"cc-guide-confirm\"]'); "
          "return {review: !!r, docs: [...(r?.querySelectorAll('[data-slot=\"cc-guide-doc\"]')||[])].map(d=>({doc: d.dataset.doc, blocking: !!d.dataset.blocking})), "
+         "effects: Object.fromEntries([...(r?.querySelectorAll('[data-effect]')||[])].map(e=>[e.dataset.effect, e.innerText.trim().split('\\n').pop()])), "
+         "lineEffects: [...(r?.querySelectorAll('[data-slot=\"cc-guide-line-effect\"]')||[])].map(e=>e.innerText.trim()), "
          "text: r?.innerText||'', confirm: b?b.innerText.trim():'', enabled: !!b&&!b.disabled, place: placed(card())};"},
         {"name": "确定", "shot": True, "file": "2-result", "js": JS + HELP +
          "const b=card()?.querySelector('[data-slot=\"cc-guide-confirm\"]'); b?.click(); "
@@ -85,6 +87,8 @@ def judge(params, results, camera_code=None):
         {"case": f"代录对话里开出来的是{WORD[business]}引导卡（服务端出的，不经模型），至少一题、逐题点完没有卡住",
          "seen": {"started": params.get("started"), **asked},
          "ok": asked.get("business") == business and not asked.get("stuck") and bool(asked.get("asked"))},
+        {"case": "复核卡写着这张会按现金还是赊账写进账本（12-24）", "seen": review.get("effects"),
+         "ok": (review.get("effects") or {}).get("payment") in ("现金", "赊账")},
         {"case": "复核卡：只有这一张票、不挡写入，确定那一下能点", "seen": review,
          "ok": bool(review.get("review")) and [d.get("doc") for d in review.get("docs") or []] == [doc]
          and not any(d.get("blocking") for d in review.get("docs") or []) and bool(review.get("enabled"))},

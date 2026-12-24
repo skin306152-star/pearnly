@@ -812,6 +812,7 @@ Exporting a reconciliation,照合結果を書き出しています
 Exporting a stock count,棚卸差異を書き出しています
 Exporting the review workbook,確認用ワークブックを書き出しています
 "Exporting this invoice would change its amounts on reimport. Check the line amounts, tax base, VAT and total.",この請求書は、エクスポート後に再取り込みすると金額が変わります。明細金額、税抜金額、VAT、合計を確認してください。
+Express,Express
 Express Index Tool,Express インデックスツール
 Express PC,Express の PC
 Express Root,Express プログラムフォルダー

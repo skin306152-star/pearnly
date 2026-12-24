@@ -978,10 +978,12 @@ def stopped_reason(doc, found=None) -> str:
 
 
 def card_notes(doc) -> tuple:
-    """出卡前卡上要先说的两句（同一份判定只判一次）：``(写不进又没得选的原因, 要人处理的等待原因)``；前一句有时后一句不说。"""
+    """出卡前卡上要用的三样（同一份判定只判一次）：``(写不进又没得选的原因, 要人处理的等待原因, 会怎么写进 Express)``；前一句有时后一句不说，
+    第三样是 `express_rules.push.effect` 的结果，判定没出写账件的是 ``None``。"""
     found = judged(doc)
     stop = stopped_reason(doc, found)
-    return stop, "" if stop else (waiting_reason(found) or writer_reason(doc))
+    return (stop, "" if stop else (waiting_reason(found) or writer_reason(doc)),
+            next(iter((found.get("effects") or {}).values()), None))
 
 
 def writer_reason(doc) -> str:

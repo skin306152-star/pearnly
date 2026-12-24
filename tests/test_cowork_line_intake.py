@@ -827,7 +827,7 @@ class LineHandlerTest(unittest.TestCase):
 class LineCardTest(unittest.TestCase):
     """卡片照 ERP：进项绿、只列卖方、明细逐行、合计用主题色、只有一个复核按钮。"""
 
-    def card(self, direction="purchase", payment="", **written):
+    def card(self, direction="purchase", payment="", pending=None, **written):
         from pearnly_cowork.line import cards
 
         fields = {"direction": direction, "invoice_number": "IV6906-00001", "date_raw": "1/6/2569",
@@ -838,7 +838,7 @@ class LineCardTest(unittest.TestCase):
         record.name = "CWH-1"
         with mock.patch.object(cards, "_", side_effect=lambda text, *a, **k: text), \
                 mock.patch.object(cards.frappe.utils, "get_url", return_value="https://t.example"):
-            return cards.preview(record, {"target": "识别后导出", "direction": direction, "mode": "", "payment": payment})
+            return cards.preview(record, {"target": "识别后导出", "direction": direction, "mode": "", "payment": payment, **(pending or {})})
 
     def test_the_payment_method_is_what_was_answered_when_the_document_does_not_say(self):
         """12-22：付款方式答了「赊账」，卡上还是「-」（答案记在账套里，不在票面上）。人在这张单上改的最先，票面写的最后。"""
@@ -894,6 +894,18 @@ class LineCardTest(unittest.TestCase):
         uris = [area["action"].get("uri") for area in areas if area["action"]["type"] == "uri"]
         entry = "https://t.example/api/method/pearnly_core.account.line_login.enter?to="
         self.assertEqual(uris, [entry + "%2Fdesk%2Fpearnly-stocktake", entry + "%2Fdesk%2Fpearnly-work"])
+
+    def test_the_card_says_what_will_be_written(self):
+        """12-24：付款方式、税额写真正要写进账本的，另列供应商编号、科目、部门；行上带对到的物料，品名对不上的行不带。"""
+        effect = {"payment": "credit", "party": {"code": "S1", "name": "ACME"}, "vat_expensed": "95.90", "department": {"code": "D1"},
+                  "lines": [{"name": "ข้อต่อ", "item": {"code": "P1"}}]}
+        texts = self.texts(self.card(pending={"effect": effect}))
+        after = lambda label: texts[texts.index(label) + 1]  # noqa: E731
+        self.assertEqual((after("VAT"), after("Subtotal"), after("Payment method")), ("0.00", "1,465.90", "guide.option.payment.credit"))
+        self.assertEqual((after("guide.q.supplier"), after("guide.q.department")), ("S1 · ACME", "D1"))
+        self.assertIn("2 × 60.00 · P1", texts)
+        effect["lines"][0]["name"] = "other"
+        self.assertIn("2 × 60.00", self.texts(self.card(pending={"effect": effect})))
 
     def test_sales_card_lists_the_buyer(self):
         texts = self.texts(self.card("sales"))

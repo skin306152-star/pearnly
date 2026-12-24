@@ -132,6 +132,8 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
                     item["suggested"] = [dict(row) for row in hinted]
         if planned_now and not view["needed"]:
             view["planned"] = dict(planned_now)
+            if "_effect" in planned_now:
+                view["effect"] = view["planned"].pop("_effect")
         return view, {"needed": view["needed"], "applied": dict((decided or {}).get("applied") or {}),
                       "decided_by": dict((decided or {}).get("decided_by") or {})}, (*(posting or (None, "")), None)
 
@@ -604,12 +606,20 @@ class StockGroupAndLine(unittest.TestCase):
                          (card.NOT_WRITABLE, "intake.error.STOCK_ACC_GROUP_UNFIT", "stock_acc_group_missing"))
         self.assertEqual(module.line_ticket("h1", finished=True)["hold"], "intake.error.STOCK_ACC_GROUP_UNFIT")
 
+    def test_how_it_will_be_written_reaches_the_cards_only_when_nothing_is_left_to_ask(self):
+        """会怎么写进 Express（12-24）：没有要选的才给，引导卡与 LINE 卡同一份。"""
+        effect = {"direction": "purchase", "payment": "cash", "lines": []}
+        module, _calls, patcher = load(planned={"payment": "cash", "_effect": effect})
+        self.addCleanup(patcher.stop)
+        self.assertEqual((module.document("h1")["effect"], module.line_ticket("h1", finished=True)["effect"]), (effect, effect))
+
     def test_no_stock_group_item_when_the_rule_says_no(self):
         module, _calls, patcher = load(planned={"payment": "cash"})
         self.addCleanup(patcher.stop)
         found = module.document("h1")
         self.assertNotIn("stock_group", {i["kind"] for i in found["items"]})
         self.assertEqual(found["planned"], {"payment": "cash"})
+        self.assertNotIn("effect", found)
         self.assertNotIn("hold", module.line_ticket("h1", finished=True))
 
     def test_a_document_its_face_will_stop_holds_the_line_card_before_any_question(self):

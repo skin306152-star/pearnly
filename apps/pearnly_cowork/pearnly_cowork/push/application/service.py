@@ -14,6 +14,7 @@ from pearnly_cowork.connections import access as connection_access
 from pearnly_cowork.connections import service as connections
 from pearnly_cowork.connections import preparation as preparation_sources
 from pearnly_core.assistant import guided as assistant_guided
+from pearnly_core.express_rules.push import effect as effect_rules
 from pearnly_core.express_rules.push import face_stop as face_rules
 from pearnly_core.express_rules.push import reuse, stock_acc_group
 from pearnly_core.express_rules.targets import stock_groups
@@ -914,6 +915,8 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
                                              "used_by": int(row.get("used_by") or 0)} for row in groups]}
     elif planned:
         result["planned"] = planned  # 没有要选的：推出去会怎么写（与入账后的 written 同一个函数）
+        if trial.get("effect"):
+            result["effect"] = trial["effect"]  # 写入前给人看的那几项（`express_rules.push.effect`，两产品同一份）
     return result, decision, (posting_kind, posting_from, today)
 
 
@@ -957,7 +960,7 @@ def _planned(doc, loaded, found, posting_kind, decision, today, trial=None):
     """没有要人选的项时，这张票此刻推出去会怎么写（`pushed.planned`）：与准备推送同一套试算（`prepare` 里 ``choices`` 之后那一段，
     同自动推判定 `assess._assess`），只看不记；票面本身指向的现 / 赊按付款判定不带选择再判一次。试算不成（口径没定、预检不过）
     回 None，照旧推时再说。``trial``：给了就把这次试算判出的「新建库存品的存货科目组还没定」记进 ``trial["stock_group"]``
-    （停下原因码，同 `prepare`：零主档那一档或 `stock_acc_group.new_item_group`）。"""
+    （停下原因码，同 `prepare`：零主档那一档或 `stock_acc_group.new_item_group`），``trial["effect"]`` 是给人看的那几项。"""
     if _document_block(doc):
         return None
     selected, fields, preparation = found["selected"], found["fields"], found["preparation"]
@@ -984,6 +987,8 @@ def _planned(doc, loaded, found, posting_kind, decision, today, trial=None):
         trial["stock_group"] = group
     if not payload or group:
         return None
+    if trial is not None:
+        trial["effect"] = effect_rules.effect(payload, selected["config"])
     verdict = None
     if found["direction"] == "purchase":
         verdict = payment_rules.payment_verdict(fields, profile=profile, bank_index=preparation["bank_index"],

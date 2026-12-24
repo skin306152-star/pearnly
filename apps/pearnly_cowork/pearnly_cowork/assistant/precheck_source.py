@@ -262,6 +262,8 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
             and getattr(doc, "last_push_status", None) not in ("pending", "success"):
         # 什么都不用定（全部已定）才给：还有预选 / 未定的项时写法要等人答完、重判后再看
         out["planned"] = view["planned"]
+        if view.get("effect"):
+            out["effect"] = view["effect"]
     return _with_menu(_with_menu({**out, "state": card.CHECK, "items": items}, menu), dialog)
 
 
@@ -379,6 +381,7 @@ def _with_menu(found, menu) -> dict:
     found["items"] = [*(found.get("items") or []), {**menu, "direction": found.get("direction") or ""}]
     legacy = dict(found.get("legacy") or {})
     if not menu["value"]:
+        found.pop("effect", None)
         found.pop("planned", None)  # 「会怎么写」只在什么都不用定时给（同 :func:`document`），子菜单还没定就不给
         need = {key: menu[key] for key in ("kind", "subject", "label", "options")}
         if legacy.get("state") == "ready":
@@ -870,6 +873,7 @@ def _with_items(found, judge, answers) -> dict:
         after = judge()
     if after.get("state") != card.CHECK:
         return found
+    after.pop("effect", None)
     after.pop("planned", None)  # 还有没交的题：写法等交了再说
     rest = {(item.get("kind"), item.get("subject")): item for item in after.get("items") or ()}
     items = []
@@ -1052,7 +1056,7 @@ def line_ticket(history, finished=False) -> dict:
     ``refused``（一句事实，不出卡）。票面推之前一定会停的（借项 / 贷项单、外币、日期不合理、缺总额 / 单号 / 日期、金额不闭合：
     `service.face_stop`，与推送同一判据，12-22）一开始就回 ``hold``（那句现有原因）：不出题，直接出不带「保存」的卡。``finished``：题都问完、要出卡时再判一次，写不进又没得选（账套里一个合格的存货科目组都没有，
     11-19）回 ``hold``（那句现有原因：写在卡底、卡上不放「保存」）；这张的现 / 赊已定（答过的、这家记住的、这张单上人定的）回
-    ``payment``（卡上的付款方式照它写，票面写明的不在此列）；票面税额并进成本的回 ``vat_expensed``。LINE 域只经这一个函数用到助手域（`architecture.md` 的
+    ``payment``（卡上的付款方式照它写，票面写明的不在此列）；票面税额并进成本的回 ``vat_expensed``；判定出了写账件的回 ``effect``（会怎么写进 Express，`express_rules.push.effect`）。LINE 域只经这一个函数用到助手域（`architecture.md` 的
     line → assistant）。"""
     from pearnly_core.express_rules.contracts.history import primary_page_fields
     from pearnly_cowork.history import storage
@@ -1078,7 +1082,7 @@ def line_ticket(history, finished=False) -> dict:
         # 票面税额并进成本的：卡上写要记的税额（12-23，原来照票面写 7.00、写进去 0）
         expensed = service.expensed_vat_reader()(doc, fields, found.get("direction") or str(fields.get("direction") or ""))
         return {"company": company, "heading": heading, **({"vat_expensed": True} if expensed else {}), **({"hold": str(found.get("reason") or "")} if held else {}),
-                **({"payment": payment} if payment else {})}
+                **({"payment": payment} if payment else {}), **({"effect": found["effect"]} if found.get("effect") else {})}
     if company:
         return {"company": company, "heading": heading}
     options = _ledger_options(doc)
