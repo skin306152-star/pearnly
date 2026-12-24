@@ -8,7 +8,7 @@ unvalidated provider JSON. It performs no OCR, schema validation or grouping.
 
 from copy import deepcopy
 
-from pearnly_core.tax_documents import codes as tax_codes, rules as tax_rules
+from pearnly_core.tax_documents import codes as tax_codes, ledger_guard, rules as tax_rules
 
 # 拆过税的页在 `_extraction_audit` 里记下识别原读数的键（只给排查看，不显示、不交人选）。
 INCLUDED_VAT_AUDIT = "vat_included"
@@ -196,7 +196,8 @@ def included_sale(fields, own_tax=""):
 	（12-24 D-51，两产品对齐）。采购的正式税票不算：没印税额就没有能抵的进项税，照旧停下交人。不是这种情形返回 None。"""
 	if not isinstance(fields, dict) or _not_invoice(fields) or fields.get("price_mode") != "inclusive":
 		return None
-	if fields.get("document_type") != tax_codes.TAX_INVOICE or any(str(fields.get(key) or "").strip() for key in ("subtotal", "vat")):
+	# 平台码「正式税票」还包括没有税票抬头的发票、水电单等：按识别给的种类认（同写账前的护栏）
+	if fields.get("document_type") != tax_codes.TAX_INVOICE or fields.get("doc_kind") not in ledger_guard.TAX_INVOICE_TITLES or any(str(fields.get(key) or "").strip() for key in ("subtotal", "vat")):
 		return None
 	from pearnly_core.express_rules.contracts.push import resolve_direction  # 识别镜像也导入本模块、不带写账规则：用到时才导入
 
