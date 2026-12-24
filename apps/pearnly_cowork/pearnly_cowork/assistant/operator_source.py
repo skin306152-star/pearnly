@@ -665,6 +665,34 @@ def status(company, doc_ids) -> list:
     return out
 
 
+def left_empty(company, doc_ids) -> dict:
+    """这几张里代录在 Express 留下空单头的（共用层 ``express_operator.left_empty``）：看最近一次转了人工的推送记录存下的回执，电脑是写它的那台。"""
+    from pearnly_core.express_operator import left_empty as shared
+    from pearnly_cowork.history import storage
+
+    records = {}
+    for name in doc_ids:
+        try:
+            doc = storage.read(name)  # loop-query: 一张补问卡上的几张
+        except (frappe.DoesNotExistError, frappe.PermissionError):
+            frappe.clear_messages()
+            continue
+        if str(doc.get("last_push_status") or "") == "manual" and doc.get("last_push_record"):
+            records[doc.get("last_push_record")] = name
+    out = {}
+    for row in frappe.get_all("Cowork Push Record", filters={"name": ["in", list(records)]}, limit_page_length=len(records),
+                              fields=["name", "response_json", "written_by_device", "route_device"]) if records else ():
+        try:
+            response = json.loads(row.response_json or "{}")
+        except (TypeError, ValueError):
+            continue
+        found = shared.of_receipt(response.get("meta") if isinstance(response, dict) else None)
+        device = str(row.written_by_device or row.route_device or "")
+        if found and device:
+            out[records[row.name]] = {**found, "computer": device}
+    return out
+
+
 def withdraw(company, doc_ids) -> dict:
     """代录任务点了停止（共用层 `express_operator.tasks._withdraw`）：这几张还在排队的推送撤回（同录入页「撤回」一条路，
     `push.application.service.withdraw`）；电脑正在写的记「撤回中」，这一轮没写成就撤掉；还没推的没有东西要撤；已有结论、结果不明的不动。"""

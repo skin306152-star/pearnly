@@ -793,6 +793,7 @@ Response Body,Response Body
 Result,Result
 Result details,Result details
 Result unknown,Result unknown
+Retry,Retry
 Retry & Lease,Retry & Lease
 Retry Count,Retry Count
 Retrying,Retrying
@@ -1122,6 +1123,7 @@ VAT return (P.P.30) and withholding tax (P.N.D.3 / P.N.D.53) drafts with input t
 Valid for {0},Valid for {0}
 Verify State,Verify State
 View result,View result
+Void,Void
 Voided,Voided
 Voided Number,Voided Number
 Voided {0},Voided {0}
@@ -1732,6 +1734,8 @@ nav.work,Work together
 operator.end.not_done,{0} failed: {1}
 operator.end.result_unknown,{0} with result unknown
 operator.end.stopped,Stopped
+operator.left_empty.retry,Retry
+operator.left_empty.void,Void
 operator.report.column.number,Express no.
 operator.report.column.party,Party
 operator.report.column.reason,Reason

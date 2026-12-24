@@ -721,6 +721,8 @@ pearnly_express_operator = {
     "target": "pearnly_cowork.assistant.operator_source.target",
     # 账本不能代录的公司（MR.ERP）：不建代录任务、不出业务入口、不收文件、不交单（12-22）
     "unavailable": "pearnly_cowork.assistant.operator_source.unavailable",
+    # 代录中途断了、在 Express 里留下的空单头（D-19：补问卡给【作废】）
+    "left_empty": "pearnly_cowork.assistant.operator_source.left_empty",
     "status": "pearnly_cowork.assistant.operator_source.status",
     # 点停止：还没被电脑领走的推送当场撤回（12-22）
     "withdraw": "pearnly_cowork.assistant.operator_source.withdraw",

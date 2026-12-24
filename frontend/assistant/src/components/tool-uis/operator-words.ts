@@ -86,7 +86,7 @@ const OPAQUE_CODES = new Set(["account_set", "current_book"]);
 /** 选项是写账规则里的固定值、不是主档的几类（付款方式、抵扣、口径、入账方式、怎么录……）：编码是内部值，只写名称；没名称按类翻
  *  （:data:`CODED_BY_KIND` / :data:`CODED`）。12-16 真机：ERP 代录开始卡付款方式显示「credit 未付 / cash 现金」（12-15 只修了服务税口径）。
  *  主档类（对方、物料、科目、仓、部门、收款类型……）照旧「编码 名称」，Express 里人认编码。 */
-const FIXED_KINDS = new Set(["payment", "vat", "service_vat", "goods_posting", "posting_kind", "detail", "document_policy",
+const FIXED_KINDS = new Set(["operator_void", "payment", "vat", "service_vat", "goods_posting", "posting_kind", "detail", "document_policy",
   "direction", "refund", "vat_registered", "exempt_mode"]);
 /** 服务端给的固定选项用的标记码（ERP 收单记录的「只记账」`@record`、`__new__` 一类）：不是主档编码，只写名称（12-02 线上露出「@record 只记账」）。 */
 export const isMarkerCode = (code: string) => /^(@[a-z_]+|__[a-z_]+__)$/.test(code);

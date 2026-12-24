@@ -986,6 +986,22 @@ covers = [
 ]
 
 [[flow]]
+id = "cc.operator.left-void"
+title = "代录在 Express 里留下空单头：卡上给【作废】，点了带着单号交回原来那台电脑；旧版 CC 桌面版的回执照旧只有【重试】（D-19）"
+module = "scripts/flows/cc_operator_left_void.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/left_empty.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
+]
+
+[[flow]]
 id = "cc.operator.month"
 title = "代录交过单的对话不能再改处理月份，没交单的照旧能改（12-23 夜班真机：回「请求无效」）"
 module = "scripts/flows/cc_operator_month.py"
@@ -2228,6 +2244,23 @@ covers = [
   "frontend/assistant/src/lib/managed-agents/reducer.ts",
   "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+]
+
+[[flow]]
+id = "cowork.operator.left-void"
+title = "Cowork 代录在 Express 里留下空单头：卡上给【作废】，点了带着单号交回原来那台电脑；旧版 CC 桌面版的回执照旧只有【重试】（D-19）"
+module = "scripts/flows/cowork_operator_left_void.py"
+product = "cowork"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/left_empty.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
+  "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
 ]
 
 [[flow]]

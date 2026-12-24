@@ -795,6 +795,7 @@ Response Body,レスポンス内容
 Result,結果
 Result details,結果の詳細
 Result unknown,結果不明
+Retry,再試行
 Retry & Lease,再試行とリース
 Retry Count,再試行回数
 Retrying,再試行中
@@ -1124,6 +1125,7 @@ VAT return (P.P.30) and withholding tax (P.N.D.3 / P.N.D.53) drafts with input t
 Valid for {0},残り有効時間 {0}
 Verify State,照合結果
 View result,結果を見る
+Void,取消
 Voided,取消済み
 Voided Number,取消番号
 Voided {0},取消済み {0}
@@ -1734,6 +1736,8 @@ nav.work,コラボレーション
 operator.end.not_done,失敗 {0} 件：{1}
 operator.end.result_unknown,結果不明 {0} 件
 operator.end.stopped,停止しました
+operator.left_empty.retry,再試行
+operator.left_empty.void,取消
 operator.report.column.number,Express 番号
 operator.report.column.party,取引先
 operator.report.column.reason,理由

@@ -924,7 +924,11 @@ def _send(doctype, name, operator, poll=False):
             return {"status": "already_queued"}
         # 代录归点开始的人、钉在他自己的电脑上（谁的活谁的电脑做，12-22 真机：同一本账套挂两台时落到了另一台）；直写仍归开单人、领单时判
         actor = frappe.session.user if operator else actor_of(doctype, row, book["key"])
-        pinned = jobs.pin(actor, book["key"], chosen=str(operator.get("computer") or ""), version=version) if operator else ""
+        from pearnly_core.express_operator import contracts as operator_contracts, left_empty
+
+        void = operator_contracts.void_of(operator)
+        pinned = left_empty.route(operator, jobs.pin(actor, book["key"], chosen=str(void.get("computer") or operator.get("computer") or ""),
+                                                     version=version)) if operator else ""
         if pinned is None:
             # 他自己的电脑没有一台能写这份账套：停下说明，不落到同事的电脑上（代录要占用那台的 Express）；他的电脑报上来后任务再交
             _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": contracts.NO_WRITER})

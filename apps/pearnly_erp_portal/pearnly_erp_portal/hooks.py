@@ -694,6 +694,8 @@ pearnly_express_operator = {
     # 账本不能代录的公司（MR.ERP，同 Cowork，12-22）
     "unavailable": "pearnly_erp_portal.express.operator.unavailable",
     "submit": "pearnly_erp_portal.express.operator.submit",
+    # 代录中途断了、在 Express 里留下的空单头（D-19：补问卡给【作废】）
+    "left_empty": "pearnly_erp_portal.express.operator.left_empty",
     "status": "pearnly_erp_portal.express.operator.status",
     # 点停止：还没被电脑领走的写账件当场撤掉（12-22）
     "withdraw": "pearnly_erp_portal.express.operator.withdraw",

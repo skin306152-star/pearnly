@@ -611,7 +611,7 @@ def operator_maybe_written(success: Any, meta: Any) -> bool:
 
 def clean_operator_meta(raw: Any) -> Dict[str, Any]:
     """``meta.operator`` → 只留 ``doc_type``（短字符串）、``menu_options``（字符串列表，空白归一、去空）、``partial``
-    （半截单 {docnum, missing}）、``held``（{computer, account_set, doc}）、``masters``（随单新建的主档）与 ``dialog``（配方外业务选择框），认不出的回空。"""
+    （半截单 {docnum, missing, empty?}）、``held``（{computer, account_set, doc}）、``masters``（随单新建的主档）与 ``dialog``（配方外业务选择框），认不出的回空。"""
     if not isinstance(raw, dict):
         return {}
     out: Dict[str, Any] = {}
@@ -628,7 +628,9 @@ def clean_operator_meta(raw: Any) -> Dict[str, Any]:
     if isinstance(partial, dict) and isinstance(partial.get("docnum"), str) and partial["docnum"].strip():
         missing = partial.get("missing") if isinstance(partial.get("missing"), list) else []
         out["partial"] = {"docnum": partial["docnum"].strip()[:OPERATOR_DOCNUM_MAX],
-                          "missing": [gap for gap in OPERATOR_PARTIAL_GAPS if gap in missing]}
+                          "missing": [gap for gap in OPERATOR_PARTIAL_GAPS if gap in missing],
+                          # CC 桌面版 1.12.66 起：认准了是代录自己开的、一个字没录进去的空单头，才可以让人点【作废】（D-19）
+                          **({"empty": True} if partial.get("empty") is True else {})}
     held = raw.get("held")
     if isinstance(held, dict):
         kept_held = {key: str(held[key]).strip()[:OPERATOR_HELD_TEXT] for key in ("computer", "account_set")
