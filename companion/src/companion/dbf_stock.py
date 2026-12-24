@@ -576,8 +576,9 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
         for seq, (item, match) in enumerate(zip(items, found), start=1):
             stkcod = match["stkcod"]
             # 包装单位按 Express 主档系数换成库存单位动结存（stock_units；验收 10-25 实测「1 กล่อง = 25 เส้น」按 1 写）
+            # 主档没有的单位照票面记（12-24 真机录过 JU、OU）；盘点没有样本，照旧换成库存单位
             units = stock_units.resolve(account_dir, stkcod, str(item.get("unit") or ""), _dec(item.get("qty")),
-                                        item.get("factor"))
+                                        item.get("factor"), printed=not count)
             qty = units.base_qty
             signed = -qty if kind == ISSUE else qty
             place = places[seq - 1]
