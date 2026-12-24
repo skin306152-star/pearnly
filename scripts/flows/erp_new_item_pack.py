@@ -32,6 +32,7 @@ from pearnly_core.cc_desktop import jobs
 from pearnly_erp_portal.express import choices, facts, masters, push, target
 from pearnly_erp_portal.inventory import documents as stock_documents
 from pearnly_erp_portal.masters import company as companies
+from pearnly_core.express_rules.push import pack_lines
 from pearnly_core.mrerp import item_units
 from pearnly_erp_portal.mrerp import contracts as mrerp
 from pearnly_erp_portal.products import service as items
@@ -105,7 +106,9 @@ def payload(doctype, name, unit="ชน"):
     return {{"stopped": "asked again"}}, asked
 
 def lines_of(sent):
-    return [[row.get(field) for field in ("unit", "unit_code", "factor", "qty", "unit_price", "unit_cost", "amount")] for row in sent.get("items") or []]
+    # Express 已有的物料带换算率交、记着 base_unit，由领单的电脑换（D-45）：这里照同一个算法换好再比，说的是账上记的个数
+    rows = [pack_lines.in_base(row, "อัน", row["factor"]) if "base_unit" in row else row for row in sent.get("items") or []]
+    return [[row.get(field) for field in ("unit", "unit_code", "factor", "qty", "unit_price", "unit_cost", "amount")] for row in rows]
 
 def written(doctype, name, product, sent):
     # 电脑照写账件建出来的物料与结存 → 挂码 → 主档同步落一次
