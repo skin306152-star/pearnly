@@ -26,7 +26,15 @@ def prepare(lab, manifest):
     names = [row["doc"] for row in params["docs"]]
     lab.python(manifest["site"], f"""
 from pearnly_core.cc_desktop import devices, documents, jobs
+import time
 frappe.set_user({USER!r})
+for _ in range(120):  # 提交后在后台排写账件：都排上了再动
+    frappe.db.rollback()
+    if all(frappe.db.get_value("ERP Sales Document", name, "ledger_job") for name in {names!r}):
+        break
+    time.sleep(1)
+else:
+    raise RuntimeError("not queued: " + json.dumps([frappe.db.get_value("ERP Sales Document", name, ["ledger_state", "ledger_reason", "ledger_job", "ledger_needed"]) for name in {names!r}], default=str))
 gone = devices.register(device_key="flow-unknown-gone-" + frappe.generate_hash(length=32), device_name="flow gone")["device"]
 frappe.db.set_value(documents.DEVICE, gone, {{"retired_at": frappe.utils.now_datetime(), "token_digest": None}}, update_modified=False)
 frappe.db.set_value(documents.DEVICE, {params["own"]!r}, {{"last_seen_at": devices.now(), "max_payload_version": 99}}, update_modified=False)
@@ -156,6 +164,19 @@ again = doc_of(c)
 out["late after another push"] = {{"taken": taken, "again": again, "ack": ack(hold[c], "IV-C"), "doc": doc_of(c)}}
 seen(0)
 out["late after another push"].update(lease=lease(), jobs=job_of(c))
+# 结果不明时单据作废了：那台在线也不再核它，弹窗里仍能记下核对结果
+d = names[1]
+hold[d] = frappe.db.get_value(push.SALES, d, "ledger_job")
+frappe.db.set_value("Pearnly CC Job", hold[d], {{"status": "parked", "cancel_requested": ""}}, update_modified=False)
+taken = lose(d)
+frappe.db.set_value(push.SALES, d, "status", "void", update_modified=False)
+push.void(push.SALES, d)
+frappe.db.commit()
+seen(0)
+view = api.document_express(push.SALES, d)
+out["voided"] = {{"taken": taken, "doc": doc_of(d), "view": {{k: view[k] for k in ("can_check", "can_retry")}}, "lease": lease()}}
+said = api.resolve_unknown(push.SALES, d, "0")
+out["voided"].update(said=[said.get("state"), said.get("reason"), said.get("can_check")], jobs=job_of(d)[-1:])
 out["notes"] = frappe.get_all("Comment", filters={{"reference_doctype": push.SALES, "reference_name": names[1], "comment_type": "Info"}}, pluck="content")
 print(json.dumps(out, default=str))
 """)
@@ -171,6 +192,9 @@ print(json.dumps(out, default=str))
          and one["ack"] == "success" and one["doc"] == ["written", "", "IV-A"] and one["jobs"] == [["success", "", "IV-A"]]},
         {"case": "答了没有入账不再派给它；它后来报写成了，单号照实记下", "saved": late,
          "ok": late["taken"] and late["said"] == no and late["lease"] == [] and late["doc"] == ["written", "", "IV-B"] and late["jobs"] == [["success", "", "IV-B"]]},
+        {"case": "结果不明时单据作废：那台在线也不再派，仍能记下核对结果", "saved": got["voided"],
+         "ok": got["voided"]["taken"] and got["voided"]["view"] == {"can_check": True, "can_retry": False} and got["voided"]["lease"] == []
+         and not got["voided"]["said"][2] and got["voided"]["jobs"] == [["cancelled", no, ""]]},
         {"case": "人已经又推了一次：单据停在已写进、需人工处理，新的那件不再派", "saved": twice,
          "ok": twice["taken"] and twice["again"][0] == "queued" and twice["doc"][0] == "held" and twice["doc"][1].endswith("moved_during_write")
          and twice["doc"][2] == "IV-C" and twice["lease"] == [] and [row[0] for row in twice["jobs"]] == ["success", "cancelled"]},
