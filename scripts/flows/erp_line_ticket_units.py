@@ -35,6 +35,7 @@ def prepare(lab, manifest):
     return lab.python(manifest["site"], f"""
 import base64, hashlib, os, threading, time, uuid
 from pearnly_core.cc_desktop import jobs
+from pearnly_core.express_rules.push import pack_lines
 from pearnly_core.write_precheck import contracts as card
 from pearnly_erp_portal.cashier import sales as pos, shifts, terminals
 from pearnly_erp_portal.express import choices, facts, precheck, push, target
@@ -146,6 +147,8 @@ def hand_in(direction, name):
     if line.product != known:
         products.append(line.product)
     item = (payload.get("items") or [{{}}])[0]
+    if "base_unit" in item:  # Express 已有的物料带换算率交，由领单的电脑换（D-45）：照同一个算法换好再比，说的是账上记的个数
+        item = pack_lines.in_base(item, frappe.db.get_value("ERP Product", line.product, "base_unit"), item["factor"])
     return {{"price": [item.get("unit_price"), item.get("amount")], "reason": row.ledger_reason, "sent": [item.get("unit"), item.get("unit_code"), item.get("factor"), item.get("qty")],
             "line": [line.unit, float(line.qty)], "item": frappe.db.get_value("ERP Product", line.product, ["unit", "base_unit"]),
             "moved": abs(moved(known) - before), "name": saved["name"], "books": books(saved["name"]),

@@ -57,9 +57,12 @@ for _ in range(45 if made else 0):   # 写账件由后台任务排上：等它
     frappe.db.rollback()
     time.sleep(1)
 payload = json.loads(frappe.db.get_value("Pearnly CC Job", job, "payload") or "{{}}") if job else {{}}
+from pearnly_core.express_rules.push import desktop_units, pack_lines
+handed = [desktop_units.for_desktop(payload, version).get("items") for version in (26, 31)]   # 旧电脑领到换好的个数，新电脑领到票面单位带换算率
+payload["items"] = [pack_lines.in_base(row, "กล่อง", row["factor"]) if "base_unit" in row else row for row in payload.get("items") or []]
 moved = frappe.get_all("ERP Stock Movement", filters={{"ref_id": made, "product": {params['product']!r}}}, fields=["qty_base"], limit_page_length=5) if made else []
 line = frappe.get_all("ERP Sales Document Line", filters={{"parent": made}}, fields=["unit", "qty"], limit_page_length=1) if made else []
-print(json.dumps({{"made": made, "items": payload.get("items"), "moved": [float(m.qty_base) for m in moved], "line": line,
+print(json.dumps({{"made": made, "items": payload.get("items"), "handed": handed, "moved": [float(m.qty_base) for m in moved], "line": line,
                   "saved": choices.chosen({params['company']!r}, "unit", ticket_units.subject({params['product']!r}, {TICKET!r}, "กล่อง"))}}, default=str))
 """)
     item, line = (got.get("items") or [{}])[0], (got.get("line") or [{}])[0]
@@ -68,6 +71,9 @@ print(json.dumps({{"made": made, "items": payload.get("items"), "moved": [float(
             {"case": "写账件那一行：换成账套单位的数量，不带换算率，金额 = 数量 × 单价", "seen": got,
              "ok": (item.get("unit"), item.get("factor"), float(item.get("qty") or 0)) == ("กล่อง", None, qty * factor) and qty > 0
              and abs(float(item["qty"]) * float(item["unit_price"]) - float(item["amount"])) < 0.01},
+            {"case": "旧电脑领到换好的个数、新电脑领到票面单位带换算率，都不带记号", "seen": got.get("handed"),
+             "ok": [[(row.get("unit"), float(row.get("factor") or 0), float(row.get("qty") or 0), "base_unit" in row) for row in rows or []][:1]
+                    for rows in got.get("handed") or []] == [[("กล", 0.0, qty * factor, False)], [(TICKET, factor, qty, False)]]},
             {"case": "单据行仍是票面单位，ERP 库存按换算动", "seen": got,
              "ok": line.get("unit") == TICKET and got.get("moved") == [-qty * factor]},
             {"case": "按物料与票面单位记住", "seen": got.get("saved"), "ok": got.get("saved") == "factor:" + base.FILL["factor"]}]
