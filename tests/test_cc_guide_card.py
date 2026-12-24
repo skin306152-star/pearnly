@@ -145,6 +145,13 @@ assert.deepEqual(guideCardOf(null), { questions: [], decided: [] });
 assert.equal(optionText({ code: "X", name: "Name" }), "Name");
 assert.equal(optionText({ code: "X" }), "X");
 assert.equal(optionText({ code: "เงินสด", name: "เงินสด" }, "party"), "เงินสด");
+// 对方档只写人认得的编号（D-110，12-25）：Cowork 交 Express 编码照旧「编码 · 名称」；ERP 交记录号、ref 带 Express 编码；散客标记码、
+// 没接 Express 的 ERP 客户只写名称
+assert.equal(optionText({ code: "ท001", name: "บริษัท ก" }, "party"), "ท001 · บริษัท ก");
+assert.equal(optionText({ code: "CUS-230895", ref: "ท001", name: "บริษัท ก" }, "party"), "ท001 · บริษัท ก");
+assert.equal(optionText({ code: "CUS-230896", ref: "", name: "บริษัท ข" }, "party"), "บริษัท ข");
+assert.equal(optionText({ code: "@any", ref: "", name: "散客" }, "party"), "散客");
+assert.equal(optionText({ code: "@any", name: "散客" }, "party"), "散客");
 // 只有编码的选项与已定项不露内部码（12-03 窗口 9：物料调整卡「新建」显示成 __new__、销售卡「只记账」显示成 @record）
 assert.equal(optionText({ code: "__new__" }), op.option.new);
 assert.equal(optionText({ code: "__new__" }, "item"), op.option.newItem);
@@ -171,6 +178,13 @@ assert.equal(optionText({ code: "skip" }), "skip");  // 不分类不套（可能
   // 12-16 真机：ERP 代录开始卡付款方式带了名称，曾显示「credit 未付 / cash 现金」——写账规则的固定值只写名称
   assert.equal(optionLabel("payment", { code: "credit", name: "未付" }), "未付");
   assert.equal(optionLabel("payment", { code: "promptpay", name: "PromptPay" }), "PromptPay");
+  // D-110：Cowork 主档照旧「编码 名称」；ERP 交记录号时写 ref（客户档的 Express 编码），物料、仓库 ref 空着只写名称
+  assert.equal(optionLabel("party", { code: "ท001", name: "บริษัท ก", branch: "00001" }), "ท001 · บริษัท ก · 00001");
+  assert.equal(optionLabel("item", { code: "A-01", name: "Mug" }), "A-01 Mug");
+  assert.equal(optionLabel("party", { code: "CUS-230895", ref: "ท001", name: "บริษัท ก" }), "ท001 · บริษัท ก");
+  assert.equal(optionLabel("party", { code: "@any", ref: "", name: "散客" }), "散客");
+  assert.equal(optionLabel("item", { code: "PRD-00001", ref: "", name: "Mug" }), "Mug");
+  assert.equal(optionLabel("location", { code: "WH-00001", ref: "", name: "Main" }), "Main");
   assert.equal(optionLabel("payment", { code: "cash", name: "" }), co.payCash);   // Cowork 只给编码：照旧按码翻
   assert.equal(optionLabel("vat", { code: "claim", name: "" }), co.vatClaim);
   // 主档类照旧「编码 名称」（Express 里人认编码）
