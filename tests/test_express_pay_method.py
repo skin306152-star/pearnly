@@ -9,6 +9,7 @@ for app in ("pearnly_core", "pearnly_cowork", "pearnly_erp_portal"):
     sys.path.insert(0, str(ROOT / "apps" / app))
 
 from pearnly_core.cc_desktop.wire import report_rules  # noqa: E402
+from pearnly_core.express_operator import contracts as operator_contracts  # noqa: E402
 from pearnly_core.express_rules.push import choices, common, pay_method as P, question_context  # noqa: E402
 
 TYPES = [{"prefix": "CS", "code": "17", "name": "เงินสด", "account": "1100", "account_class": "cash"},
@@ -19,7 +20,12 @@ TYPES = [{"prefix": "CS", "code": "17", "name": "เงินสด", "account":
          {"prefix": "XX", "code": "05", "name": "ไม่มีบัญชี", "account": "", "account_issue": "missing", "account_class": "bank"},
          {"prefix": "WH", "code": "06", "name": "ภาษีหัก ณ ที่จ่าย", "account": "2101", "account_class": "bank"},
          {"prefix": "CE", "code": "09", "name": "ค่าธรรมเนียม", "account": "5302", "account_class": "other"}]
-CONFIG = {P.CONFIG_KEY: report_rules.sanitize_pay_methods({"purchase": TYPES, "sales": TYPES[2:4], "cash_account": "1100"})}
+def reported(purchase, sales=()):
+    return report_rules.pay_reported({"payment_types": purchase, "receipt_types": list(sales), "cash_account": "1100"})
+
+
+CONFIG = reported(TYPES, TYPES[2:4])
+TN = {"prefix": "TN", "account": "1112"}
 TICKET = {"document_type": "tax_invoice", "invoice_number": "A1", "seller_name": "S", "seller_tax": "0105546015062", "buyer_tax": "0105500000127",
           "vat": "7.00", "subtotal": "100.00", "total_amount": "107.00", "items": []}
 
@@ -32,12 +38,14 @@ def resolve(config=CONFIG, remembered=None, direction="purchase", **fields):
 class WhenToAsk(unittest.TestCase):
     def test_how_the_document_says_it_was_paid(self):
         for text, method in (("โอนเงิน", "transfer"), ("PromptPay", "promptpay"), ("เช็ค", "cheque"), ("บัตรเครดิต VISA", "card"), ("เงินสด", ""),
-                             ("", ""), ("จ่ายแล้ว", ""), ("เครดิต 30 วัน", ""), ("unpaid", "")):
+                             ("", ""), ("จ่ายแล้ว", ""), ("เครดิต 30 วัน", ""), ("unpaid", ""), ("โอน หรือ เช็ค ภายใน 30 วัน เครดิต 30 วัน", "")):
             with self.subTest(text=text):
                 self.assertEqual(P.paid_by({**TICKET, "payment_method": text}), method)
         self.assertEqual(P.paid_by({**TICKET, "payment_method": "โอนเงิน", "posting_payment_manual": "cash"}), "")  # 人选了现金
         self.assertEqual(P.paid_by({**TICKET, "payment_method": "โอนเงิน", "paid_by": ""}), "")  # 产品的单据说了算
         self.assertEqual(P.paid_by({**TICKET, "paid_by": "cheque"}), "cheque")
+        receipt = {**TICKET, "document_type": "receipt", "date": "2026-12-01", "due_date": "2026-12-15", "payment_method": "โอนเงิน"}
+        self.assertEqual(len(resolve(**{key: receipt[key] for key in ("document_type", "date", "due_date", "payment_method")})[1]), 1)  # 收据印着更晚的到期日
 
     def test_the_choices_are_the_books_own_methods(self):
         value, asked = resolve(payment_method="โอนเงิน")
@@ -50,17 +58,20 @@ class WhenToAsk(unittest.TestCase):
     def test_nothing_is_asked_when_it_is_not_needed(self):
         for config, fields in ((CONFIG, {"payment_method": "เงินสด"}), (CONFIG, {}), (CONFIG, {"payment_method": "เครดิต 30 วัน"}),
                                ({}, {"payment_method": "โอนเงิน"}),                                             # 旧版桌面版没报
-                               ({P.CONFIG_KEY: {"purchase": TYPES[:2], "cash_account": "1100"}}, {"payment_method": "โอนเงิน"})):  # 只有现金与支票
+                               (reported(TYPES[:2]), {"payment_method": "โอนเงิน"})):  # 只有现金与支票
             with self.subTest(fields=fields):
                 self.assertEqual(resolve(config, **fields), (None, []))
 
     def test_one_answer_is_kept_per_book_and_way_of_paying(self):
         kept = {P.KIND: {"purchase|paid|transfer": "TN"}}
-        self.assertEqual(resolve(remembered=kept, payment_method="โอนเงิน"), ("TN", []))
+        self.assertEqual(resolve(remembered=kept, payment_method="โอนเงิน"), (TN, []))
         self.assertEqual(len(resolve(remembered=kept, payment_method="เช็ค")[1]), 1)
         self.assertEqual(len(resolve(remembered={P.KIND: {"purchase|paid|transfer": "ZZ"}}, payment_method="โอนเงิน")[1]), 1)  # 账套里没有了
-        one = {P.CONFIG_KEY: {"purchase": TYPES[:3], "cash_account": "1100"}}
-        self.assertEqual(resolve(one, payment_method="โอนเงิน"), ("TN", []))
+        self.assertEqual(resolve(reported(TYPES[:3]), payment_method="โอนเงิน"), (TN, []))
+        # 同一个户头两种方式只列用得多的那种；选过的那种没列出来也照用，不换成另一种
+        busy = {**TYPES[2], "prefix": "TB", "code": "08", "uses": "9"}
+        self.assertEqual(resolve(reported([TYPES[2], busy]), remembered=kept, payment_method="โอนเงิน"), (TN, []))
+        self.assertEqual(resolve(reported([TYPES[2], busy]), payment_method="โอนเงิน")[0]["prefix"], "TB")
         self.assertEqual(P.subject("sales", "cheque", "BK"), "BK|sales|paid|cheque")
 
 
@@ -68,20 +79,39 @@ class Payload(unittest.TestCase):
     def test_only_a_plain_cash_document_carries_it(self):
         for doctype, extra, carried in (("HP", {}, True), ("HS", {"direction": "sales"}, True), ("RR", {}, False), ("IV", {"direction": "sales"}, False),
                                         ("HS", {"direction": "sales", "pos": {}}, False), ("HS", {"direction": "sales", "refund": {}}, False)):
-            payload = choices.apply_to_payload({"doctype": doctype, "items": [], **extra}, {P.KIND: "TN"})
+            payload = common.finalize_payload(choices.apply_to_payload({"doctype": doctype, "items": [], **extra}, {P.KIND: TN, "department": "D1"}))
             with self.subTest(doctype=doctype, extra=extra):
-                self.assertEqual((payload.get("pay_method"), payload.get("payload_version")),
-                                 ({"prefix": "TN"}, common.PAY_METHOD_PAYLOAD_VERSION) if carried else (None, None))
+                self.assertEqual((payload.get("pay_method"), payload["payload_version"]),
+                                 ({**TN, "otherwise": 2}, common.PAY_METHOD_PAYLOAD_VERSION) if carried else (None, 2))
 
     def test_a_cash_document_without_an_answer_is_unchanged(self):
         self.assertEqual(choices.apply_to_payload({"doctype": "HP", "items": []}, {}), {"doctype": "HP", "items": []})
 
+    def test_operator_entry_does_not_carry_it(self):
+        payload = common.finalize_payload(choices.apply_to_payload({"doctype": "HP", "items": []}, {P.KIND: TN}))
+        sent = operator_contracts.for_operator(payload, {"id": "B", "index": 1, "total": 1})
+        self.assertEqual((P.PAYLOAD_KEY, sent["payload_version"]), (operator_contracts.PAY_METHOD_KEY, operator_contracts.OPERATOR_PAYLOAD_VERSION))
+        self.assertNotIn(P.PAYLOAD_KEY, sent)
+        self.assertIn(P.PAYLOAD_KEY, payload)
+
+    def test_the_read_back_expects_the_account_of_that_method(self):
+        from pearnly_cowork.readback import diff
+
+        item = {"direction": "purchase", "doctype": "HP", "lines": [{"acc": "5000", "side": "D", "amount": "107"}, {"acc": "2100", "side": "C", "amount": "107"}]}
+        self.assertEqual([options for options, _value in diff._written({**item, "pay_account": "1112"}, {}, {"cash": "1100"})], [("5000",), ("1112", "2100")])
+        self.assertEqual([options for options, _value in diff._written(item, {}, {"cash": "1100"})], [("5000",), ("1100", "2100")])
+
 
 class Reported(unittest.TestCase):
     def test_what_the_desktop_reports_is_cleaned(self):
-        self.assertIsNone(report_rules.sanitize_pay_methods(None))
-        got = report_rules.sanitize_pay_methods({"purchase": [{"prefix": " TN ", "account": 1112, "junk": "x"}, {"name": "no prefix"}, "x"], "sales": None})
-        self.assertEqual(got, {"cash_account": "", "sales": [], "purchase": [{"prefix": "TN", "account": "1112"}]})
+        self.assertEqual(report_rules.pay_reported({"receipt_types": TYPES, "cash_account": "1100"}), {})  # 旧版只报收款方式：不问
+        got = report_rules.pay_reported({"payment_types": [{"prefix": " TN ", "account": 1112, "junk": "x"}, {"name": "no prefix"}, "x"]})
+        self.assertEqual(got, {"reported_payment_types": [{"prefix": "TN", "account": "1112"}], "reported_receipt_types": [], "reported_cash_account": ""})
+
+    def test_a_kept_answer_reads_as_words(self):
+        self.assertEqual(P.subject_parts(P.subject("purchase", "transfer", "BK")), ("purchase", "transfer"))
+        self.assertEqual(P.subject_parts("sales|paid|cheque"), ("sales", "cheque"))
+        self.assertEqual(P.subject_parts("purchase|name:x"), ("", ""))
 
 
 class ErpDocument(unittest.TestCase):
