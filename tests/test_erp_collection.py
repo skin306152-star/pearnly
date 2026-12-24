@@ -1000,6 +1000,11 @@ class Reservations(Base):
             self.assertEqual(service.reserved(BOOK["key"], ["IV1"], exclude=made["name"]), {})
             self.assertEqual(service.reserved("other-book", ["IV1"]), {"IV1": C.money("4500")})
         self.assertEqual(self.available()["IV1"], "400.00")
+        # 结果不明的（账本里可能已经收了）照样占着，不能再收第二次；核对说没有入账、别的失败就放出来
+        for reason, held in ((C.EXPRESS_UNKNOWN, {"IV1": C.money("600")}), ("mrerp.result_unknown", {"IV1": C.money("600")}),
+                             ("express.confirmed_not_entered", {}), ("[WRITE_FAILED] x", {})):
+            frappe.db.set_value("ERP Collection", made["name"], {"status": C.FAILED, "reason": reason})
+            self.assertEqual(service.reserved(BOOK["key"], ["IV1"]), held, reason)
 
     def test_drafts_do_not_reserve_and_withdrawn_or_failed_ones_release_the_amount(self):
         made = self.draft("600")

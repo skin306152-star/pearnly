@@ -1250,6 +1250,14 @@ def _concluded(item, outcome) -> bool:
     return True
 
 
+def _being_checked(record, outcome) -> bool:
+    """结果不明、原来那台电脑正要去核的（`push.recheck`）：还没有结论，不说「结果不明」。"""
+    from pearnly_core.cc_desktop.wire import unknown_rules
+    from pearnly_cowork.push import recheck
+
+    return bool(outcome.get("result_unknown")) and recheck.outlet(record) == unknown_rules.CHECKING
+
+
 def _settle(results) -> None:
     """发出去的几张（`sent`）等写账结论：入账（`entered`，带 ERP 单号）、失败（带原因）、结果不明，或到点仍在排队
     （`queued`）。CC 桌面版不在线的不等（连上前不会有结论）；所有张共用一个时限。"""
@@ -1277,7 +1285,7 @@ def _settle(results) -> None:
         first = False
         frappe.db.rollback()  # 结论是 CC 桌面版回报时在别的请求里提交的：换一份新快照再读
         for name, outcome in application.outcomes(list(waiting)).items():
-            if name in waiting and _concluded(waiting[name], outcome):
+            if name in waiting and not _being_checked(name, outcome) and _concluded(waiting[name], outcome):  # loop-query: 只有结果不明的才查那台在不在
                 waiting.pop(name)
                 live.discard(name)
     _follow_up(sent)
@@ -2823,10 +2831,10 @@ def resolve_push_result(tool_input) -> str:
         return _json({"document": name, "status": "not_found"})
     if not doc.last_push_record:
         return _json(direct_push.not_saved(name, direct_push.NO_PUSH_TO_CONFIRM))
+    from pearnly_core.cc_desktop.wire import unknown_rules
     from pearnly_cowork.push import recheck
 
-    if recheck.again(name):  # 原来那台电脑能核的先让它核，核不了才照用户说的记（用户 12-24，同 ERP）
-        frappe.db.commit()
+    if recheck.of_document(name) == unknown_rules.CHECKING:  # 正等着原来那台电脑核：等它。撤回过的照用户说的记，不再交给电脑（同 ERP）
         return _json(direct_push.resolved(name, {"status": direct_push.QUEUED}))
     try:
         result = application_api.resolve_unknown(doc.last_push_record, 1 if tool_input.get("entered") else 0,

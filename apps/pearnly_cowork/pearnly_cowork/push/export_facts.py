@@ -16,8 +16,8 @@ from pearnly_cowork.push.export_actions import parse_actions
 
 _REASON_CODES = (re.compile(r"^\[([A-Z0-9_]+)\]"), re.compile(r"^EXPRESS_MANUAL:\s*([a-z_]+)"),
                  re.compile(r"^([A-Za-z][A-Za-z0-9_]*)(?=$|[:;])"))  # 「码」「码:细节」「码; 原文」（MR.ERP 导入回报存成「码; 原文」）
-# 代录任务、卡片上「结果不明」的码（`assistant.operator_source.RESULT_UNKNOWN`）→ 票上同一句（`push.lifecycle.UNKNOWN_RESULT` 的词条）
-SHOWN_UNKNOWN, UNKNOWN_CODE = "push.result_unknown", "ERP_CONFIRMED_PUSH_RESULT_UNKNOWN"
+# 代录任务、卡片上「结果不明」的两个码（问人的、能重试的，共用 `cc_desktop.wire.unknown_rules`）→ 票上同一句（`push.lifecycle.UNKNOWN_RESULT` 的词条）
+SHOWN_UNKNOWN, UNKNOWN_CODE = ("push.result_unknown", "cc_desktop.result_unknown"), "ERP_CONFIRMED_PUSH_RESULT_UNKNOWN"
 _REASON_KEY = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+")
 
 
@@ -52,7 +52,7 @@ def reason_text(reason):
     said = account_refusal(text, _)   # 科目不能记账：说清是哪个科目、自己选的还是账套设置的
     if said:
         return said
-    text = UNKNOWN_CODE if text == SHOWN_UNKNOWN else text
+    text = UNKNOWN_CODE if text in SHOWN_UNKNOWN else text
     for pattern in _REASON_CODES:
         match = pattern.match(text)
         if match:

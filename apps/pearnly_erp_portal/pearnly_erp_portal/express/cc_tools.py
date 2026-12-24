@@ -398,21 +398,14 @@ def _push_one(document, tool_input) -> dict:
     if push.operator_owned(kind.doctype, name):
         return {"document": document, "status": WITH_OPERATOR, **_reason(contracts.HELD, contracts.OPERATOR_OWNED)}
     job = _job(row)
-    if job and jobs.unknown(job) and job.get("outlet") == unknown_rules.RECHECK and push.other_book(row.company, job):
-        jobs.ask_person(job["job"])  # 对话里现在选的是另一本账套：不交回去照原来那本写，问人
-        frappe.db.commit()
-        return {"document": document, **_outcome(kind, name)}
-    if job and jobs.unknown(job) and job.get("outlet") == unknown_rules.RECHECK:
-        # 结果不明、原来那台电脑能核：再推就是交回它去核那一件（同单据页【重试】），不另交
-        api.retry(kind.doctype, name)
-        return {"document": document, "status": "sent"}
-    if _unconfirmed(row, job) or _written_held(row):
+    rechecks = bool(job and jobs.unknown(job) and job.get("outlet") == unknown_rules.RECHECK)
+    if not rechecks and (_unconfirmed(row, job) or _written_held(row)):
         # 结果不明：不再推，核对后记下（erp_resolve_push_result）；迟到写成转人工：已写进，不再推
         return {"document": document, **_outcome(kind, name)}
     from pearnly_core.transaction import conflicts
 
     try:
-        sent = _route(kind, name, row)
+        sent = _recheck(kind, name, row, job) if rechecks else _route(kind, name, row)
     except Exception as error:  # noqa: BLE001 — 只接等锁 / 冲突与业务错，别的原样抛
         if not (conflicts.is_busy(error) or conflicts.is_conflict(error)
                 or isinstance(error, (frappe.ValidationError, frappe.PermissionError))):
@@ -425,6 +418,17 @@ def _push_one(document, tool_input) -> dict:
     if not sent:
         return {"document": document, **_outcome(kind, name)}
     return {"document": document, "status": "sent"}
+
+
+def _recheck(kind, name, row, job) -> bool:
+    """结果不明、原来那台电脑能核：再推就是交回它去核那一件（同单据页【重试】），不另交。对话里现在选的是另一本账套的不交回去（会照原来
+    那本写），改成问人，回假。"""
+    if push.other_book(row.company, job):
+        jobs.ask_person(job["job"])
+        frappe.db.commit()
+        return False
+    api.retry(kind.doctype, name)
+    return True
 
 
 def _settle(results) -> None:
@@ -876,7 +880,8 @@ def push_documents(tool_input) -> str:
 
 
 def resolve_push_result(tool_input) -> str:
-    """结果不明的单（同单据页）：原来那台电脑能核的交回它去核（有就报回单号，没有才写一次）；核不了的照用户说的记下。"""
+    """结果不明的单（同单据页）：用户说了账本里有没有的照他说的记下，不再交给电脑（他撤回过、或自己补录了的，交回去会又写一张）；正等着原来那台
+    电脑核的等它；没说有没有的，能核的交回它去核。"""
     document = str(tool_input.get("document") or "")
     kind, name = _parse(document)
     row = _row(kind, name, write=True) if kind else None
@@ -901,7 +906,8 @@ def resolve_push_result(tool_input) -> str:
     _allowed, held = direct_push.permitted([document])  # B4：「核了没有就写」也是写入，只在用户同意了的计划里
     if held:
         return direct_push.dumps(held[0])
-    if mrerp_unknown or job.get("outlet") == unknown_rules.ASK:
+    outlet = "" if mrerp_unknown else job.get("outlet")
+    if mrerp_unknown or outlet == unknown_rules.ASK or (outlet == unknown_rules.RECHECK and type(tool_input.get("entered")) is bool):
         # 账本是 MR.ERP（不能按号查重），或写 Express 的那台电脑核不了（用户 12-24）：照用户在账本里看到的记下（同单据弹窗「已在 …
         # 核对」）：已入账记单号，没有入账回到可再推
         entered = tool_input.get("entered")

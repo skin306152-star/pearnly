@@ -244,7 +244,7 @@ def _requeue(doctype, name):
 push = _module("pearnly_erp_portal.express.push", requeue=_requeue, PURCHASE=PURCHASE, SALES=SALES, STOCK=STOCK, POS_DAY=POS_DAY,
                COUNT=COUNT, ready=lambda doctype: "Posted" if doctype == COUNT else "submitted",
                enabled=lambda company: ENABLED.get(company, False), company_of=_company_of,
-               operator_owned=lambda doctype, name: name in OPERATOR, send=_send,
+               other_book=lambda company, job: False, operator_owned=lambda doctype, name: name in OPERATOR, send=_send,
                document=lambda doctype, name: {"name": name})
 
 CAPABILITIES = {PURCHASE: ("purchase.read", "purchase.write"), SALES: ("sales.read", "sales.write"),
@@ -938,9 +938,12 @@ class PushTests(unittest.TestCase):
         JOBS["J4"] = {"job": "J4", "status": "manual", "request_key": "erp:purchase:PUR-4", "reason": "[PERIOD_LOCKED]"}
         with mock.patch.object(frappe, "QueryTimeoutError", Timeout, create=True), \
                 mock.patch.object(push, "send", stuck), mock.patch.object(tools.api, "retry", stuck):
-            out = call(tools.push_documents, documents=["S:SD-5", "P:PUR-4"])
+            # 结果不明、交回原来那台时撞上锁的也只算那一张（12-24）：不中断整批
+            doc(PURCHASE, "PUR-7", reason=LOST, ledger_job="J7")
+            JOBS["J7"] = {"job": "J7", "status": "manual", "request_key": "erp:purchase:PUR-7", "reason": LOST, "outlet": "recheck"}
+            out = call(tools.push_documents, documents=["P:PUR-7", "S:SD-5", "P:PUR-4"])
         by = {item["document"]: item for item in out["results"]}
-        self.assertEqual(by["S:SD-5"]["status"], "queued")
+        self.assertEqual((by["P:PUR-7"]["document"], by["S:SD-5"]["status"]), ("P:PUR-7", "queued"))
         self.assertEqual((STATE.db.table(SALES)["SD-5"]["ledger_state"], STATE.db.table(SALES)["SD-5"]["ledger_reason"]),
                          ("queued", ""))  # 巡检 `push._polled`：排队中、没有件
         self.assertEqual((by["P:PUR-4"]["status"], by["P:PUR-4"]["reason"]), ("failed", "Please try again later"))
@@ -1263,6 +1266,13 @@ class ResolveTests(unittest.TestCase):
         out = call(tools.resolve_push_result, document="P:PUR-7", entered=True, docnum="RR6910-007")
         self.assertEqual(out, {"document": "P:PUR-7", "status": "saved", "push": {"status": "queued"}})
         self.assertEqual(CALLS, [("retry", PURCHASE, "PUR-7")])
+        # 停在等人点的（撤回过）：用户说了账本里有没有就照他说的记，不再交给电脑——交回去没写过的会写进去；没说的才交回去核
+        for given, called in (({"entered": False}, ("resolve_unknown", PURCHASE, "PUR-7", "0", None)), ({}, ("retry", PURCHASE, "PUR-7"))):
+            CALLS.clear()
+            doc(PURCHASE, "PUR-7", reason=LOST, ledger_job="J7")
+            JOBS["J7"] = {"job": "J7", "status": "manual", "request_key": "erp:purchase:PUR-7", "reason": LOST, "outlet": "recheck"}
+            call(tools.resolve_push_result, document="P:PUR-7", **given)
+            self.assertEqual(CALLS, [called])
         # 用户 12-24：原来那台电脑核不了的，照用户在 Express 看到的记下（同单据弹窗）；已经等着它核的不再交
         CALLS.clear()
         doc(PURCHASE, "PUR-7", reason=LOST, ledger_job="J7")

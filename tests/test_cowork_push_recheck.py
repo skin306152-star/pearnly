@@ -22,7 +22,7 @@ class Row(dict):
     __setattr__ = dict.__setitem__
 
 
-STATE = types.SimpleNamespace(rows={}, lost=0, peers={}, reach={KEY}, queries=[], expired=[], recovered=[], commits=0, earlier=False, broken=(), errors=[])
+STATE = types.SimpleNamespace(rows={}, lost=0, peers={}, reach={KEY}, queries=[], expired=[], recovered=[], commits=0, earlier=False, broken=(), errors=[], waiting=[])
 
 
 def _module(name, **values):
@@ -64,6 +64,11 @@ def _recover(name):
     STATE.recovered.append(name)
 
 
+TOLD = []
+_module("pearnly_core.express_operator", __path__=[])
+_module("pearnly_core.express_operator.tasks", DOCUMENT="Task Document", OPEN_STATES=("pending", "queued"))
+_module("pearnly_core.express_operator.feed", receipt=TOLD.append)
+frappe.db.sql = lambda query, values, as_dict=False: STATE.queries.append(" ".join(query.split())) or [Row(r) for r in STATE.waiting]
 spec = importlib.util.spec_from_file_location("pearnly_cowork.push.recheck", APP / "push/recheck.py")
 recheck = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(recheck)
@@ -76,7 +81,8 @@ class Outlet(unittest.TestCase):
                              "history_version": 1, "connection_revision": 1, "workspace": "W", "lease_owner": "o"}}
         STATE.lost, STATE.peers, STATE.reach = 1, {"PC-1": {"online": True, "version": "1.12.49"}}, {KEY}
         STATE.queries, STATE.expired, STATE.recovered = [], [], []
-        STATE.earlier, STATE.broken, STATE.errors = False, (), []
+        STATE.earlier, STATE.broken, STATE.errors, STATE.waiting = False, (), [], []
+        TOLD.clear()
 
     def test_the_computer_that_had_it_checks_by_itself_and_a_person_is_asked_only_when_it_cannot(self):
         self.assertEqual(recheck.outlet("R1"), "checking")             # 它来领单就会重发给它
@@ -120,15 +126,24 @@ class Outlet(unittest.TestCase):
 class Sweep(unittest.TestCase):
     setUp = Outlet.setUp
 
-    def test_an_expired_write_is_taken_back_without_another_computer_and_an_idle_sweep_is_one_indexed_query(self):
-        self.assertEqual((recheck.sweep(), len(STATE.queries), STATE.recovered), (0, 1, []))
-        self.assertIn("WHERE status='leased' AND lease_expires_at<=%s", STATE.queries[0])
+    def test_an_expired_write_is_taken_back_without_another_computer_and_an_idle_sweep_is_two_indexed_queries(self):
+        self.assertEqual((recheck.sweep(), len(STATE.queries), STATE.recovered, TOLD), (0, 2, [], []))
+        self.assertIn("WHERE status='leased' AND lease_expires_at<=%s", STATE.queries[1])
+        self.assertIn("WHERE r.status='manual'", STATE.queries[0])
         spec = json.loads((APP / "pearnly_cowork/doctype/cowork_push_record/cowork_push_record.json").read_text(encoding="utf-8"))
         self.assertEqual(next(f.get("search_index") for f in spec["fields"] if f["fieldname"] == "status"), 1)  # 不扫全表
         STATE.expired = ["R1"]
         self.assertEqual((recheck.sweep(), STATE.recovered), (0, []))       # 那台还在线：由它自己续租约
         STATE.peers["PC-1"]["online"] = False
         self.assertEqual((recheck.sweep(), STATE.recovered), (1, ["R1"]))
+
+    def test_an_operator_task_still_showing_it_as_being_entered_is_told_once_its_computer_is_gone(self):
+        STATE.waiting = [{"name": "R1", "history": "H1"}]
+        recheck.sweep()
+        self.assertEqual(TOLD, [])             # 那台在线：等它核
+        STATE.peers["PC-1"]["online"] = False
+        recheck.sweep()
+        self.assertEqual(TOLD, [["H1"]])
 
     def test_one_bad_record_does_not_stop_the_rest(self):
         STATE.rows["R0"], STATE.expired, STATE.broken = dict(STATE.rows["R1"], name="R0"), ["R0", "R1"], ("R0",)

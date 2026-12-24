@@ -483,8 +483,10 @@ def _reserving_lines(book_key, docnums, exclude=None) -> list:
         chunk = parents[index:index + RESERVING_PAGE]
         heads.update({row.name: row for row in frappe.get_all(  # bounded: 一批最多 RESERVING_PAGE 个  loop-query: 按批取，不是逐行
             DOCTYPE, filters={"name": ["in", chunk], "book_key": book_key,
-                              "status": ["in", [*contracts.RESERVING, contracts.WRITTEN]]},
-            fields=["name", "status", "written_at"], limit_page_length=len(chunk))})
+                              "status": ["in", [*contracts.RESERVING, contracts.WRITTEN, contracts.FAILED]]},
+            fields=["name", "status", "reason", "written_at"], limit_page_length=len(chunk))
+            # 停下的只算结果不明的：账本里可能已经收了，放出来会收第二次；人核对或电脑回报后就不占了
+            if row.status != contracts.FAILED or row.reason in contracts.UNKNOWN_REASONS})
     return [{**row, "status": heads[row.parent].status, "written_at": heads[row.parent].written_at}
             for row in lines if row.parent in heads]
 

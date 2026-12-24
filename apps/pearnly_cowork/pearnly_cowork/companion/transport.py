@@ -35,6 +35,7 @@ from pearnly_cowork.push.native import service as ledger
 from pearnly_cowork.push.native.contracts import ReservationContext
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 from pearnly_core.cc_desktop import operator_controls, request_wake, writer_rule
+from pearnly_core.transaction import conflicts
 from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts, request_contracts, route_contracts
 from pearnly_core.express_operator import contracts as operator_target
 from . import credentials, delivery_store, devices, mrerp_jobs, queue_heads, receipt_auth, request_service
@@ -159,7 +160,9 @@ def _redeliver(credential, device, request, now):
                                      adapter=_dispatch_adapter(credential, device, row.write_route or '',
                                                                connection=row.connection),
                                      now=now, redeliver=True)
-            except (frappe.ValidationError, frappe.PermissionError):
+            except (frappe.ValidationError, frappe.PermissionError) as error:
+                if conflicts.is_conflict(error):
+                    raise  # 与别的请求撞上，不是被拒：整笔重来
                 refused = True  # 不能再交给它（失权、目标变了、锁对不上）：下面按丢了处理
         if claim is None:
             if row.status == 'leased':

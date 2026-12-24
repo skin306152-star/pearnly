@@ -95,9 +95,24 @@ def retry(history):
     return conflicts.attempt(change, busy=True)
 
 
+def _tell_operator() -> None:
+    """代录任务里还当「在录」的、其实结果不明又没有电脑能核的几张：排一次任务刷新（刷新后不再是在录，下一轮不再选中）。"""
+    from pearnly_core.express_operator import feed, tasks
+
+    rows = frappe.db.sql(f"""SELECT r.name, r.history FROM `tabCowork Push Record` r INNER JOIN `tab{tasks.DOCUMENT}` d ON d.doc_id=r.history
+        WHERE r.status='manual' AND r.result_unknown=1 AND r.withdraw_requested=0 AND d.state IN %s""", (tasks.OPEN_STATES,),
+        as_dict=True)  # bounded: 代录在录、停在结果不明的几张
+    asks = [row.history for row in rows if outlet(row.name) == unknown_rules.ASK]  # loop-query: 同上，个位数
+    if asks:
+        feed.receipt(asks)
+        frappe.db.commit()
+
+
 def sweep() -> int:
     """定时（挂在推送已有的那次巡检里，`push.mrerp.runner.sweep`）：电脑领走后过了租约、那台又不在场的，转结果不明。原来要等别的电脑
-    来领单才收回（`companion.transport._recover`），只有一台电脑、它关着时票一直停在「录入中」。没有过期的只有一条按状态索引的查询。"""
+    来领单才收回（`companion.transport._recover`），只有一台电脑、它关着时票一直停在「录入中」。已经结果不明、等着那台去核、它却关了的，
+    代录任务还写着在录：叫任务再收尾一次，改成问人。都没有时只有两条按状态索引的查询。"""
+    _tell_operator()
     names = frappe.db.sql_list("""SELECT name FROM `tabCowork Push Record` WHERE status='leased' AND lease_expires_at<=%s
         AND COALESCE(written_by_device,'')<>''""", (ledger.now_utc(),))  # bounded: 正领着、过了租约的
     count = 0
