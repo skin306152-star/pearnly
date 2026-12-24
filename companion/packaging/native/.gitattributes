@@ -1,0 +1,2 @@
+# 源码按仓库里的原字节检出：随包程序的登记（README 的 sha256，tests/test_cdx_lookup.py 核对）按字节算，Windows 检出不换行尾
+*.prg -text

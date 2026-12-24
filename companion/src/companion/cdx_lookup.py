@@ -163,6 +163,66 @@ def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
     return {value: hits[i] for i, value in enumerate(values)}
 
 
+def find_keys(account_dir, table: str, parts: Sequence[str], values: Iterable[str], where: str) -> Optional[Dict[str, List[Tuple[int, Tuple[str, ...]]]]]:
+    """Express 自带的那条键是 ``parts``（各栏，日期写 ``DTOS(栏)``）、筛选条件是 ``where``（去掉空格与括号）的标签里，第一栏等于每个值的行 →
+    ``{值: [(行号, (各栏的值)), …]}``（行号升序，值已去两头空白）。键里就有的栏不用再读表，调用方据此只读真要用的几行（12-24 热门存货）。
+
+    没有这条标签、随包程序不认这种查询、出错 → ``None``，调用方照旧按 :func:`find_many` 读（结论相同，只是多读）。原值没命中的照
+    :func:`find_many` 补查前导空格变体。"""
+    values = list(dict.fromkeys(str(v) for v in values))
+    account_dir = Path(account_dir)
+    if not values or not cdx_reindex.runner_available() or not (account_dir / f"{table}.CDX").is_file():
+        return None
+    try:
+        widths = _widths(account_dir, table)
+        sizes = [8 if part.startswith("DTOS(") else widths[part] for part in parts]
+        expression = "+".join(parts)
+        found = _run_keys(account_dir, table.upper(), expression, [_key(v, sizes[0]) for v in values], where)
+        spaced = [(i, _key(" " * n + v, sizes[0])) for i, v in enumerate(values) if found is not None and not found[i]
+                  for n in range(1, sizes[0] - len(v.encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)) + 1)]
+        if found is None or len(spaced) > MAX_SPACED:
+            return None
+        if spaced:
+            again = _run_keys(account_dir, table.upper(), expression, [key for _, key in spaced], where)
+            if again is None:
+                return None
+            for (i, _), rows in zip(spaced, again):
+                found[i] += rows
+    except Exception as exc:  # noqa: BLE001 —— 用不了就让调用方走原来的读法
+        log.warning("[cdx-lookup] %s keys by its filtered index failed: %s", table, exc)
+        return None
+
+    def split(raw: bytes) -> Tuple[str, ...]:
+        out, at = [], 0
+        for size in sizes:
+            out.append(raw[at:at + size].decode(S.CODEPAGE, errors="replace").strip())
+            at += size
+        return tuple(out)
+
+    return {value: [(number, split(raw)) for number, raw in sorted(found[i])] for i, value in enumerate(values)}
+
+
+def _run_keys(account_dir: Path, table: str, expression: str, keys: Sequence[str], where: str) -> Optional[List[List[Tuple[int, bytes]]]]:
+    """``ROWS`` 的 ``F`` 查询：每个键 → [(行号, 整条键)]；没有这条标签回 ``None``。末尾多问一条不可能有的筛选条件：认得 ``F`` 的程序回
+    ``notag``，不认得的一声不吭地略过所有 ``F``——靠这一条分辨，不把「略过」当成「没有行」。"""
+    asked = [(key, where) for key in keys] + [(keys[-1], "?")]
+    text = _ask(account_dir, "".join(f"F|{i}|{table}|{expression}|{key}|{only.encode('ascii').hex().upper()}\n"
+                                     for i, (key, only) in enumerate(asked)))
+    if "rows_done=.T." not in text:
+        raise RuntimeError(f"runner did not finish: {text.strip()[:200]}")
+    lines = [line.strip().split("|") for line in text.splitlines()]
+    missing = {int(line[1]) for line in lines if line[0] == "notag"}
+    if len(keys) not in missing:
+        raise RuntimeError("the runner does not answer filtered lookups")
+    if len(missing) > 1:
+        return None
+    out: List[List[Tuple[int, bytes]]] = [[] for _ in keys]
+    for line in lines:
+        if line[0] == "hit":
+            out[int(line[1])].append((int(line[2]), bytes.fromhex(line[3])))   # 没带键的旧程序在这里出错，照上面退回
+    return out
+
+
 def find_prefix(account_dir, table: str, field: str, prefix: str, *, deleted: bool = False) -> Optional[List[int]]:
     """``field`` 以 ``prefix`` 开头的行 → 行号（1 起，升序）；用不了索引回 ``None``（调用方整表读）。
 
@@ -236,13 +296,18 @@ def find(account_dir, table: str, field: str, value: str, *, deleted: bool = Fal
 
 
 def _run(account_dir: Path, queries: Sequence[Tuple[str, str, str]]) -> Optional[Tuple[List[List[int]], bool]]:
+    return parse(_ask(account_dir, "".join(f"K|{i}|{table}|{field}|{key}\n" for i, (table, field, key) in enumerate(queries))), len(queries))
+
+
+def _ask(account_dir: Path, queries: str) -> str:
+    """跑一次随包程序的 ``ROWS``，回它的输出。"""
     folder = Path(tempfile.mkdtemp(prefix="pearnly-rows-"))
     plan, out = folder / "rows.txt", folder / "out.log"
     try:
-        plan.write_text("".join(f"K|{i}|{table}|{field}|{key}\n" for i, (table, field, key) in enumerate(queries)), encoding="ascii")
+        plan.write_text(queries, encoding="ascii")
         subprocess.run([str(cdx_reindex.runner_path()), "ROWS", str(account_dir), str(plan), "x", "x", str(out)],
                        timeout=TIMEOUT_SECONDS, capture_output=True, creationflags=cdx_reindex._NO_WINDOW)
-        text = out.read_text(encoding="cp874", errors="replace") if out.exists() else ""
+        return out.read_text(encoding="cp874", errors="replace") if out.exists() else ""
     finally:
         for path in (plan, out):
             try:
@@ -253,7 +318,6 @@ def _run(account_dir: Path, queries: Sequence[Tuple[str, str, str]]) -> Optional
             folder.rmdir()
         except OSError:
             pass
-    return parse(text, len(queries))
 
 
 def parse(text: str, count: int) -> Optional[Tuple[List[List[int]], bool]]:
@@ -305,4 +369,4 @@ def _clusters(table, numbers: List[int]) -> List[List[int]]:
     return out
 
 
-__all__ = ["find", "find_many", "find_prefix", "parse", "records"]
+__all__ = ["find", "find_keys", "find_many", "find_prefix", "parse", "records"]

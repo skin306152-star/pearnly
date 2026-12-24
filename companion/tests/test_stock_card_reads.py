@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import random
 from decimal import Decimal
@@ -180,3 +181,90 @@ def test_reading_lots_only_when_needed_gives_the_same_cost(by_place, monkeypatch
     for _ in range(25):
         steps = [(rng.choice(("add", "take")), rng.randint(1, 9)) for _ in range(rng.randint(1, 6))]
         assert _run(stock_costing.Book, by_place, steps, monkeypatch) == _run(_Eager, by_place, steps, monkeypatch), steps
+
+
+@pytest.fixture
+def receipt_index(monkeypatch):
+    """Express 只含进货类行的索引：照表回 (行号, 键的各栏)；记下之后真从表里读了哪几行。"""
+    read = []
+
+    def find_keys(account_dir, table, parts, values, where):
+        assert (table, tuple(parts), where) == ("STCRD", stock_chain.RECEIPT_KEY, stock_chain.RECEIPT_WHERE)
+        t = dbf.Table(str(account_dir / "STCRD.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_ONLY)
+        try:
+            out = {value: [] for value in values}
+            for r in t:
+                code, op = (r.STKCOD or "").strip(), (r.POSOPR or " ")[0]
+                if not dbf.is_deleted(r) and code in out and (op < "4" or op == ":"):
+                    out[code].append((dbf.recno(r) + 1, (code, (r.LOCCOD or "").strip(), f"{r.DOCDAT:%Y%m%d}" if r.DOCDAT else "",
+                                                         op.strip(), (r.DOCNUM or "").strip(), str(r.SEQNUM or "").strip())))
+            return out
+        finally:
+            t.close()
+
+    real = cdx_lookup.records
+
+    def records(table, numbers, **kw):
+        numbers = list(numbers)
+        read.extend(numbers)
+        return real(table, numbers, **kw)
+
+    monkeypatch.setattr(cdx_lookup, "find_keys", find_keys)
+    monkeypatch.setattr(cdx_lookup, "records", records)
+    return read
+
+
+def test_only_the_current_lot_and_what_follows_it_are_read(by_place, item_reads, receipt_index):
+    for n in range(8):
+        _receipt(by_place, f"RR00000{20 + n}", dt.date(2026, 1, 2 + n), 5, 100 + n)
+    cards = stock_chain.Cards(by_place)
+    head = stock_chain.lot_id(dt.date(2026, 1, 7), "0", "RR0000025", 1)
+    chain = stock_chain.Chain(head, Decimal(3), Decimal(60), False)
+    got = stock_chain.fifo_cards(by_place, {PLACE: chain}, cards=cards)[PLACE]
+    assert [lot.head[9:18] for lot in got[1]] == ["RR0000026", "RR0000027"] and got[0].price == Decimal("21")
+    assert len(set(receipt_index)) == 3 and item_reads == []
+    # 再问同一条链不再读表
+    receipt_index.clear()
+    assert stock_chain.fifo_cards(by_place, {PLACE: chain}, cards=cards)[PLACE] == got and receipt_index == []
+
+
+def test_reading_by_the_receipt_index_gives_the_same_lots_as_reading_everything(by_place, monkeypatch, request):
+    """随机的批、补录的早日期、数量不为正的行、没写仓的行：各种当前批、``before``、有没有结存可补，两种读法逐批相同。"""
+    rng = random.Random(1224)
+    heads = ["", stock_chain.EMPTY_HEAD, "20991231" + "0" + "RR9999999".ljust(12) + "  1"]
+    for n in range(40):
+        day = dt.date(2026, 1, 1) + dt.timedelta(days=rng.randrange(60))
+        _receipt(by_place, f"RR00001{n:02}", day, rng.choice([0, 1, 4, 9]), rng.randrange(1, 90), loc=rng.choice(["01", "01", "", "02"]))
+        heads.append(stock_chain.lot_id(day, "0", f"RR00001{n:02}", 1))
+    asks = []
+    for head in heads:
+        for slot in (PLACE, ("ICE01", "02"), ("ICE01", None)):
+            chain = stock_chain.Chain(head, Decimal(1), Decimal(10), False)
+            for held in (None, Decimal(0), Decimal(25), Decimal(500)):
+                asks.append((slot, dataclasses.replace(chain, held=held), rng.choice([None, dt.date(2026, 2, 1)])))
+    def answers():
+        return [stock_chain.fifo_cards(by_place, {slot: chain}, before) for slot, chain, before in asks]
+    whole = answers()
+    request.getfixturevalue("receipt_index")
+    assert answers() == whole
+
+
+def test_an_index_that_does_not_match_the_table_falls_back_to_the_old_reading(by_place, item_reads, receipt_index, monkeypatch):
+    """索引没跟上表（键指到的行现在是别的存货）：不拿别家的进货当成本，照旧全读。"""
+    _receipt(by_place, "RR0000031", dt.date(2026, 1, 5), 5, 100)
+    _receipt(by_place, "RR0000032", dt.date(2026, 1, 6), 5, 900, code="ICE02")
+    chain = stock_chain.Chain("", Decimal(0), Decimal(0), False)
+    want = stock_chain.fifo_cards(by_place, {PLACE: chain})[PLACE]
+    real = cdx_lookup.find_keys
+
+    def stale(*args):
+        found = real(*args)
+        other = real(by_place, "STCRD", stock_chain.RECEIPT_KEY, ["ICE02"], stock_chain.RECEIPT_WHERE)["ICE02"]
+        return {code: [(other[-1][0], key) if key[4] == "RR0000031" else (number, key) for number, key in rows]
+                for code, rows in found.items()}
+
+    monkeypatch.setattr(cdx_lookup, "find_keys", stale)
+    item_reads.clear()
+    assert stock_chain.fifo_cards(by_place, {PLACE: chain})[PLACE] == want
+    assert item_reads == [{"ICE01"}]
