@@ -10,7 +10,7 @@ Windows 上的实现是 ``win32_desk.WindowsDesk``；测试里用假 Express（�
 - 键盘：``keys``（SendKeys 子集，如 ``{HOME}+{END}``、``{ENTER}``）、``key``（组合键，如 ``ctrl+F4``、``alt``）、
   ``type``（英文数字直接打，泰文走剪贴板 + Shift+Insert）、``paste``；
 - 表单：``command``（工具栏命令号，灰的拒绝）、``toolbar``（各命令亮不亮）、``fields``（当前单据窗口的输入格和左边标签）、
-  ``grid_click``（点明细表格某一格）、``dialog_button``（按弹窗里某个文字的按钮）；
+  ``grid_click``（点明细表格某一格）、``field_click``（点单据窗口里的一个输入格，光标落过去）、``dialog_button``（按弹窗里某个文字的按钮）；
 - 鼠标（只给 AI 接手用）：``click``、``drag``、``scroll``、``move``、``mouse``、``cursor``；
 - 画面：``screenshot``（缩到给定大小的 PNG，base64）、``zoom``；
 - 菜单：``menu``（``path`` 每项是编号或菜单文字，``name`` 是单据名，找法见 ``menu.resolve``）、``menu_tree``（只读，各层文字 /

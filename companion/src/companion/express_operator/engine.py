@@ -53,7 +53,7 @@ READ_OPS = frozenset({"state", "fields", "toolbar", "windows", "wait", "responsi
                       "menu_tree", "fit"})
 SAVED_UNREAD = "?"  # 画面核对已存上、单号格读不到字：单号以读账套为准
 INPUT_OPS = {"keys", "key", "type", "paste", "click", "drag", "scroll", "grid_click", "command", "dialog_button", "menu",
-             "close_form", "find_document",
+             "close_form", "find_document", "field_click",
              "activate", "box_active", "us_layout", "move", "mouse"}
 
 
@@ -392,7 +392,7 @@ class Engine:
         for a in actions:
             if a["do"] in ("keys", "key", "type", "paste", "command", "dialog_button"):
                 self._layer("keys")
-            elif a["do"] in ("click", "grid_click"):
+            elif a["do"] in ("click", "grid_click", "field_click"):
                 self._layer("clicks")
         if windows:
             self.windows = reply.get("windows", [])
@@ -1337,6 +1337,19 @@ class Engine:
         if set(wanted) - shown:  # 这本账套的表单没有要填的格：别按回车去找（走过头就进明细、占号）
             self._recover("header.footer", f"this form shows no cell for {', '.join(sorted(set(wanted) - shown))}", header_text, hdr)
             return
+        if self.recipe.field_click:
+            order = list(self.form.spec.get("footer") or {})   # 照表单上的先后点：中途退回按回车时，剩下的格都还在光标后面
+            for label in sorted(wanted, key=order.index):
+                hwnd = next(h for h, f in self.field_map().items() if f["label"] == label)
+                if not self._click_field(label, hwnd, header_text, hdr):
+                    break   # 没落过去：剩下的照旧按回车走
+                self._fill_foot_cell(label, wanted.pop(label), header_text, hdr)
+                if not wanted and (self.form.spec.get("footer") or {}).get(label) == "head_disc":
+                    # 从折扣格直接点明细，光标过不去（12-24 真机 3 次 3 次）：先回车到旁边的定金单格，这一下 Express 不补 Tab
+                    before = self._cell().get("rect")
+                    self.step(f"header.{label}", [{"do": "keys", "text": "{ENTER}"},
+                                                  {"do": "wait", "ms": self.form.header.get("wait_ms", 350)}], header_text, hdr)
+                    self._moved_from(before)
         for _ in range(8):
             if not wanted:
                 return
@@ -1346,27 +1359,70 @@ class Engine:
             if focus.get("hwnd") not in fields:
                 break  # 光标已离开单头各格（进了明细，或在弹窗上）：不再按回车
             label = fields[focus["hwnd"]]["label"]
-            value = wanted.pop(label, None)
-            if value == "":
-                self.step(f"header.{label}", [{"do": "keys", "text": "{HOME}+{END}{DEL}"}, {"do": "wait", "ms": 200}], header_text, hdr)
-                seen = self.seen(self.state())[1]
-                if re.search(r"[1-9]", seen):
-                    self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want empty", header_text, hdr)
-            elif value:
-                self.step(f"header.{label}", [{"do": "keys", "text": "{HOME}+{END}"}, {"do": "type", "text": value},
-                                              {"do": "wait", "ms": 200}], header_text, hdr)
-                seen = self.seen(self.state())[1]
-                if not same(value, seen):
-                    self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want '{value}'", header_text, hdr)
+            self._fill_foot_cell(label, wanted.pop(label, None), header_text, hdr)
             self.step(f"header.{label or 'footer'}", [{"do": "keys", "text": "{ENTER}"},
                                                       {"do": "wait", "ms": self.form.header.get("wait_ms", 350)}], header_text, hdr)
             self._moved_from(focus.get("rect"))
         self._recover("header.footer", f"the cursor did not reach {', '.join(wanted)}", header_text, hdr)
 
+    def _click_field(self, label: str, hwnd: int, header_text: str, hdr: Dict) -> bool:
+        """光标直接落到底部合计区的这一格（D-98）。在合计区按回车 / Tab 走位时 Express 会补发真键盘的 Tab，落到人正在用的窗口；投点击不会。
+        格子不收、光标没落过去回假。"""
+        try:
+            self.act([{"do": "field_click", "hwnd": hwnd}, {"do": "wait", "ms": 200}])
+        except Unexpected as refused:
+            self._event("field_click", label=label, ok=False, error=str(refused)[:120])
+            return False
+        self._dialogs_after(f"header.{label}", header_text, hdr)   # 离开上一格时 Express 可能弹框：同按回车走过去时一样处理
+        self._foot_cell = hwnd
+        landed = self._settled_on(lambda: (self.state().get("focus") or {}).get("hwnd") == hwnd)
+        self._event("field_click", label=label, ok=landed)
+        return landed
+
+    def _settled_on(self, check: Callable[[], Any]) -> bool:
+        """点出去以后等光标到位。没到就先等 Express 恢复、把排着的点击处理完再看一眼：点击还排着就去按回车，回车会跟在点击后面走过头。"""
+        if self._wait_for(check, UNIT_WAIT_S):
+            return True
+        self._wait_blocked(hung=True)
+        self.act([{"do": "wait", "ms": 1000}])
+        return bool(check())
+
+    def _fill_foot_cell(self, label: str, value: Optional[str], header_text: str, hdr: Dict) -> None:
+        """光标已在这一格：``value`` 空串 = 清掉、``None`` = 不动，填完读回核对。"""
+        if value is None:
+            return
+        keys = [{"do": "keys", "text": "{HOME}+{END}" if value else "{HOME}+{END}{DEL}"}] + ([{"do": "type", "text": value}] if value else [])
+        self.step(f"header.{label}", keys + [{"do": "wait", "ms": 200}], header_text, hdr)
+        seen = self.seen(self.state())[1]
+        if (not same(value, seen)) if value else re.search(r"[1-9]", seen):
+            self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want '{value or 'empty'}'", header_text, hdr)
+
     def _cell(self) -> Dict:
         st = self.state()
         self._auto_dialogs()
         return st.get("focus") or {}
+
+    def _into_lines(self, where: str, text: str) -> None:
+        """从单头点进明细第一格。刚在底部合计区点着填过格的（``_foot_cell``），要看到光标真的离开了单头才往下：12-24 真机，填完单头折扣
+        直接点明细，光标还在折扣格，物料码就打进去了。没离开就按一下回车到旁边一格再点；还不行停下，什么都不打。"""
+        foot, self._foot_cell = self._foot_cell, 0
+        cells = self.field_map() if foot else {}   # 点之前就有的格都是单头的；明细的格点进去才新开，之后也会出现在这份清单里
+
+        def in_lines() -> bool:
+            cell = self._cell()   # 换格那一瞬焦点可能落在整张表上：只认输入格
+            return cell.get("cls") == "Edit" and bool(cell.get("hwnd")) and cell["hwnd"] not in cells
+
+        for way in ("click", "enter"):
+            if way == "enter":
+                self.step(where, [{"do": "keys", "text": "{ENTER}"}, {"do": "wait", "ms": 350}], text, {"stage": "line"})
+            self.step(where, [{"do": "grid_click", "offset": self.form.spec["grid_offset"]}, {"do": "wait", "ms": 400}], text, {"stage": "line"})
+            if not foot or self._line_recovered:
+                return
+            left = self._settled_on(in_lines)
+            self._event("into_lines", way=way, ok=left)
+            if left:
+                return
+        self._recover(where, "the cursor stayed in the totals", text, {"stage": "line"})
 
     def _onto_item_column(self, where: str, text: str, x: Optional[int]) -> None:
         """每行录品码前焦点要在品码栏（``x`` 落在品码栏里：第 1 行是点进明细的屏幕横坐标，之后是第 1 行品码格左边 + 1）。
@@ -1561,11 +1617,14 @@ class Engine:
             self._line_recovered = False
             if index == 1:
                 self._grid_xy = None
-                self.step(where, [{"do": "grid_click", "offset": self.form.spec["grid_offset"]},
-                                  {"do": "wait", "ms": 400}], text, {"stage": "line"})
+                self._into_lines(where, text)
                 item_x = (self._grid_xy or [None])[0]
             else:
                 item_x = item_left + 1  # 第 1 行品码格的左边：之后每行焦点在它左边（行号栏）就往右走
+            if self._line_recovered:   # 点进明细时交给了 AI：这一行它已录完、光标停在下一行，不再打一遍
+                item_left = (self._cell().get("rect") or [0])[0]
+                self._lines_done = index
+                continue
             self._onto_item_column(where, text, item_x)
             start = self._cell().get("rect") or [0, 0, 0, 0]
             if index == 1:
@@ -2098,7 +2157,7 @@ class Engine:
         self.form = self.recipe.form(doc_type) if doc_type else None
         self._t0 = time.monotonic()
         self._unread = 0
-        self._lines_done = 0
+        self._lines_done = self._foot_cell = 0
         self._stage = self._line_cell = ""
         self.rec = {"doc_id": draft.doc_id if draft else "", "doc_type": doc_type, "events": [], "reports": [],
                     "layers": {}, "checkpoints": 0, "fallbacks": [], "shots_ai": 0, "shots_evidence": 0, "voided": [],
