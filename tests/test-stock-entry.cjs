@@ -36,6 +36,7 @@ function boot({ direction = 'in', route = [], doc = null, can_write = true, sugg
     warehouse_query: () => ({filters: {}}),
     // 没接 Express 的公司：列表不出 Express 列，提交前没有要问的。
     express_used: () => false,
+    shown_unknown: () => false,
     express_preflight: async () => true,
     // 不按台管理的物料：不登记、不选台，明细原样回来。
     serials: { collect: async lines => lines },

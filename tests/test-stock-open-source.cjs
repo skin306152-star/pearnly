@@ -24,6 +24,7 @@ function element(tag = 'div') {
 function boot({ doc = {}, can_write = true } = {}) {
   const opened = [], dialogs = [], receipts = [], calls = [], titled = [];
   const p = {
+    shown_unknown: () => false,
     call: async (method, args) => { calls.push({ method, args }); return method.endsWith('api_get_stock_entry') ? doc : []; },
     dialog: (title, fields, label) => {
       const title_node = element();

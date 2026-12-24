@@ -89,6 +89,16 @@ where = "代录 precheck"
 tests = ["flow:cc.operator", "flow:cc.sidebar-modes", "unit:tests/test_cc_ask.py::test_questions_answers_and_requests", "unit:tests/test_cc_ask.py::test_card_renders_like_the_code_question_card", "flow:erp.cc.operator.intake", "unit:tests/test_erp_write_precheck.py::DroppedTicket"]
 
 [[row]]
+id = "erp.cc.operator.resolve"
+product = "ERP"
+channel = "cc-operator"
+ends = ["desktop"]
+kind = "cc-operator-hook"
+anchor = "operator:erp:resolve"
+where = "代录 resolve"
+tests = ["flow:cc.operator.unknown-asks", "unit:tests/test_erp_express_direct.py"]
+
+[[row]]
 id = "erp.cc.operator.written"
 product = "ERP"
 channel = "cc-operator"
