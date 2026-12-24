@@ -368,9 +368,15 @@ def _receipt_masters(folder: Path, diag: dict, infos: list) -> dict:
 
     out = {"receipt_types": [], "receipt_run": None, "salesmen": [], "cash_account": ""}
     try:
-        out["receipt_types"] = payment_methods.types(folder, payment_methods.RECEIPT_TYPES)
+        # 户头（11-13，按钮标签「银行简称 ·账号末 4 位」）在 bank_account，没有就不带；用量 uses 见 :func:`_method_uses`
+        out["receipt_types"] = payment_methods.reported(folder, payment_methods.RECEIPT_TYPES)
     except Exception:
         log.info("收款类型读不出（没有 ISRUN？），这份不带收款类型")
+    try:
+        # 付款方式（12-24 D-56）：现购写明转账付的，服务端按它出题。读不出不带这一栏（服务端留着上一份）
+        out["payment_types"] = payment_methods.reported(folder, payment_methods.PAYMENT_TYPES)
+    except Exception:
+        log.info("付款方式读不出，这份不带付款方式")
     try:
         get = express_read._get
         runs = express_read._rows(folder, "ISRUN", {"rows": {}, "bad_rows": {}},
@@ -380,16 +386,6 @@ def _receipt_masters(folder: Path, diag: dict, infos: list) -> dict:
         out["receipt_run"] = runs[0] if runs else None
     except Exception:
         log.info("收款单据簿读不出，这份不带 receipt_run")
-    try:
-        # 户头（11-13，按钮标签「银行简称 ·账号末 4 位」）：方式进的户头 bank_account，没有就不带；用量 uses 见 :func:`_method_uses`。
-        # 旧服务端不认这两栏、照旧显示方式名
-        accounts = payment_methods.bank_rows(folder)
-        for row in out["receipt_types"]:
-            bank = payment_methods.bank_account_of(row, accounts)
-            if bank:
-                row["bank_account"] = bank
-    except Exception:
-        log.info("收款方式的户头读不出，这份不带户头")
     out["salesmen"] = express_read._rows(folder, "OESLM", diag, _salesman)
     try:
         from .account_rules import _first

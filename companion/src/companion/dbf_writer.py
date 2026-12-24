@@ -36,6 +36,7 @@ from . import glbal_mark
 from . import guided
 from . import last_price
 from . import master_create
+from . import pay_method
 from . import price_digits
 from . import purchase_lines
 from . import service_vat
@@ -288,6 +289,9 @@ def write_purchase(
         or guided.choices_needed(account_dir, payload, guided.STOCK_IN)
     if refusal:
         return DbfWriteResult(False, error_code=refusal.code, error=refusal.detail, choice=refusal.choice)
+    entry.pay, refused = pay_method.plan(account_dir, payload)
+    if refused:
+        return DbfWriteResult(False, error_code=refused[0], error=refused[1])
     vatprd = S.be_yymmdd_to_greg(payload.get("vat_period_be") or docdate_be)
     base, vat, total = (
         Decimal(entry.base_amount),
@@ -392,12 +396,14 @@ def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, va
     def readback(applied) -> None:
         clock.lap("apply")
         _verify(account_dir, docnum, total, records_vat, base=base, detail_n=detail_n, has_stock=has_stock,
-                stock_seqs=dbf_detail.stock_line_numbers(line_modes), written=_written(applied))
+                stock_seqs=dbf_detail.stock_line_numbers(line_modes), written=_written(applied),
+                paid_seqit=pay_method.SEQIT_PAID if entry.pay else S.SEQIT["ap"])
         verify_locations(account_dir, stloc_expected)
         verify_chains(account_dir, chain_expected)
         check_remarks(account_dir, docnum, remarks)
         problem = master_create.verify_created(account_dir, parties) \
-            or product_master.verify_created(account_dir, nonstock, stock, accounts)
+            or product_master.verify_created(account_dir, nonstock, stock, accounts) \
+            or pay_method.problem(account_dir, entry.pay, docnum, total, _written(applied))
         if problem:
             raise _WriteError(problem, ERR_VERIFY)
         clock.lap("verify")
@@ -539,7 +545,7 @@ def _write_all(
         # 现购:Express 原生贷现金(ISINFO.ACCNUM00),完全不碰应付(真实账套 2165 张 HP 无一例外;2026-10-08 核对)。
         # 以前贷应付、表头却写已付 → 应付控制科目虚挂一笔。
         # 载荷 21:人在引导卡上选了付款科目(``cash_account``,写前已核可记账)就贷它
-        cash = entry.cash_account or account_rules.default_account(account_dir, "ACCNUM00")
+        cash = entry.pay.account if entry.pay else entry.cash_account or account_rules.default_account(account_dir, "ACCNUM00")
         if credits and cash and account_rules.postable_account(account_dir, cash):
             credits[0]["acc"] = cash
         # 单据上的付款天数照供应商档记，到期日仍是单据日（原生 HP0000091：档上 30 天存出 30，12-23）
@@ -601,6 +607,7 @@ def _write_all(
                 "CSHPAY": netamt if paid else 0.0,
                 # 现购一张付清：RCVAMT 同净额（照原生，285 张现金、1 张转账都是；以前没写、停在 0，12-23 D-26）；赊购原生是 0，照旧不写
                 **({"RCVAMT": netamt} if paid and "RCVAMT" in ap.field_names else {}),
+                **pay_method.head_fields(entry.pay, netamt, ap.field_names),  # 不是付现金的（载荷 30）
                 "PVATPRORAT": "-",
                 "DOCSTAT": "N",
                 "USERID": userid,
@@ -678,6 +685,7 @@ def _write_all(
     finally:
         gj.close()
 
+    gl_rows = pay_method.journal(entry.pay, gl_rows)
     unbalanced = purchase_lines.imbalance(gl_rows)
     if unbalanced:  # 宁可整单失败,也不写出一张不平的凭证
         raise _WriteError(unbalanced, ERR_ENTRY_NOT_BALANCED)
@@ -692,6 +700,8 @@ def _write_all(
     finally:
         gi.close()
     rec.extend(glbal_mark.ops(account_dir, written))  # 科目余额对应格标待重算（照 Express 原生，11-12）
+    pay_method.record(account_dir, entry.pay, rec, docnum=docnum, docdat=docdat, amount=total, party=entry.supplier_code, name=name,
+                      depcod=depcod, userid=userid)
 
     notes = _update_apbal(account_dir, prefix, entry.supplier_code, docdat, total, rec=rec)
     # 赊购加供应商余额，现购不动余额；最近进货日两种都记（原生，``master_create.move_party_balance``）
@@ -827,6 +837,7 @@ def _verify(
     has_stock: bool = False,
     stock_seqs=None,
     written: Optional[Dict[str, list]] = None,
+    paid_seqit: str = S.SEQIT["ap"],
 ) -> None:
     """读回:APTRN 行在、含税额对、GLJNLIT 借贷平且应付贷方==含税、有税则 ISVAT 行在;
     有明细则行数==NXTSEQ + 行合计≈税前(走库存的行带成本签名,不查"无成本")。
@@ -890,7 +901,7 @@ def _verify(
                     dr += amt
                 else:
                     cr += amt
-                    if (r.SEQIT or "").strip() == S.SEQIT["ap"]:
+                    if (r.SEQIT or "").strip() == paid_seqit:
                         ap_cr += amt
         # 校验「借贷平 + 应付贷方==含税总额」(库存行按科目组拆了借方,总借方仍 == 总额;不再要求某一条借方 == 总额)。
         if rows < 2 or dr != cr or ap_cr != total:

@@ -233,8 +233,8 @@ def test_a_cash_account_that_cannot_be_posted_to_is_refused(acct):
 
 
 def test_guided_entry_asks_for_a_cash_account_when_the_books_own_cannot_be_posted_to(acct):
-    """账套现金科目不能记账：以前静默保留载荷里的应收 / 应付科目（现销却记了应收）。引导模式整单不写、回 CASH_ACCOUNT_CHOICE；
-    不带 guided 的照旧写；给了 cash_account 的照写。"""
+    """账套现金科目不能记账：以前静默保留载荷里的应收 / 应付科目（现销却记了应收）。12-24 起所有入口都整单不写、回 CASH_ACCOUNT_CHOICE（D-56）；
+    给了 cash_account 的照写。"""
     _cash_book(acct, cash=HEADER_ACC)
     before = _state(acct)
     for write, payload in ((_sell, _sale([_item("ICE01", 1, 30.0, "stock_sale")], doctype="HS", **GUIDED)),
@@ -245,7 +245,12 @@ def test_guided_entry_asks_for_a_cash_account_when_the_books_own_cannot_be_poste
         assert worker._outcome_for(res.error_code) == "needs_review"
         assert worker._push_meta(res, "sales", str(acct))["choice"] == res.choice
     assert _state(acct) == before
-    assert _sell(acct, _sale([_item("ICE01", 1, 30.0, "stock_sale")], doctype="HS", **V21)).ok  # 不带 guided：照旧
+    for write, payload in ((_sell, _sale([_item("ICE01", 1, 30.0, "stock_sale")], doctype="HS")),  # 不带 guided 的旧载荷
+                           (_sell, _sale([_item("ICE01", 1, 30.0, "stock_sale")], doctype="HS", **V21)),
+                           (_buy, _purchase([_item("ICE01", 1, 10.0, "stock_item")], doctype="HP"))):
+        res = write(acct, payload)
+        assert not res.ok and res.error_code == "CASH_ACCOUNT_CHOICE", (res.error_code, res.error)
+    assert _state(acct) == before
     answered = _sell(acct, _sale([_item("ICE01", 1, 30.0, "stock_sale")], doctype="HS", ref_no="HS-3", cash_account=BANK, **GUIDED))
     assert answered.ok and (BANK, "0", 32.1) in _journal(acct, answered.docnum)
     # 赊销不问现金科目
