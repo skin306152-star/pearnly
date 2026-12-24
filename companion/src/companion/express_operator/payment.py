@@ -2,16 +2,19 @@
 """代录现购 HP / 现销 HS 时用哪种付款 / 收款方式（载荷 30 ``pay_method``，12-24）：存完读账套核它。
 
 和直写同一道题、同一份答案（``companion.pay_method``）。Express 自己记的样子照 12-24 手工录的四张原生单：单头现金那栏 0、其他方式两栏 = 合计；
-方式行恰好一行、编号是「前缀 + 单号」；方式挂了户头的银行流水恰好一行、没挂的没有。凭证科目由 Express 按方式自己记，不另核。"""
+方式行恰好一行、编号是「前缀 + 单号」；方式挂了户头的银行流水恰好一行、没挂的没有。凭证
+在方式的科目上恰好记合计那么多：第二次保存断在最后时，单头、方式行都改了、凭证可能还记在现金上（12-24）。"""
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Dict, List, Optional, Tuple
 
 LEFT = "payment_left"  # 单已存完、记的是付现金，付款方式没改过去
 PARTIAL = "partial_saved"
 METHOD_LINES = {"HP": "APRCPCQ", "HS": "ARRCPCQ"}
 BANK_LINES = "BKTRN"
-TABLES = (*METHOD_LINES.values(), BANK_LINES)
+JOURNAL_LINES = "GLJNLIT"
+TABLES = (*METHOD_LINES.values(), BANK_LINES, JOURNAL_LINES)
 _HEAD = {"HP": ("CSHPAY", "CHQPAY", "CHQPAS", "PAYAMT"), "HS": ("CSHRCV", "CHQRCV", "CHQPAS", "RCVAMT")}  # 现金、其他方式、其中已过账、方式行的金额栏
 
 
@@ -46,7 +49,25 @@ def problems(draft, head: Dict, rows: Dict[str, List[Dict]]) -> List[Tuple[str, 
         want = [(draft.pay_bank, total)] if draft.pay_bank else []
         if banked != want:
             found.append(("bank", ", ".join(f"{bank} {value}" for bank, value in want), ", ".join(f"{bank} {value}" for bank, value in banked)))
+    posted = _posted(draft, docnum, rows)
+    if posted is not None and posted != total:
+        found.append(("journal", f"{draft.pay_account} {total}", str(posted)))
+    if posted is not None:   # 新的一行记上了、旧的现金行还没删：方式科目对、借贷不平
+        sides = {side: sum((_num(row.get("AMOUNT")) for row in rows[JOURNAL_LINES] if not row.get("_del") and _text(row.get("VOUCHER")) == docnum
+                            and _text(row.get("TRNTYP")) == side), Decimal(0)) for side in ("0", "1")}
+        if sides["0"] != sides["1"]:
+            found.append(("journal_balance", str(sides["0"]), str(sides["1"])))
     return found
+
+
+def _posted(draft, docnum: str, rows: Dict[str, List[Dict]]) -> Optional[Decimal]:
+    """凭证明细里这张单在方式科目上的合计；表没读到、不知道科目回 ``None``（不判）。"""
+    from .book import _num, _text
+
+    if JOURNAL_LINES not in rows or not draft.pay_account:
+        return None
+    return sum((_num(row.get("AMOUNT")) for row in rows[JOURNAL_LINES]
+                if not row.get("_del") and _text(row.get("VOUCHER")) == docnum and _text(row.get("ACCNUM")) == draft.pay_account), Decimal(0))
 
 
 def line_number(prefix: str, docnum: str) -> str:
@@ -57,7 +78,7 @@ def line_number(prefix: str, docnum: str) -> str:
 
 
 def recorded_as_cash(draft, head: Dict, rows: Dict[str, List[Dict]]) -> bool:
-    """这张单此刻完整地记着付现金：现金那栏 = 合计、其他方式两栏 0、没有方式行、没有银行流水。差一样就是改了一半，不能说成「记的是付现金」。"""
+    """这张单此刻完整地记着付现金：现金那栏 = 合计、其他方式两栏 0、没有方式行、没有银行流水、凭证没记到方式的科目。差一样就是改了一半，不能说成「记的是付现金」。"""
     from .book import _num, _text
 
     table = METHOD_LINES.get(draft.doc_type)
@@ -65,7 +86,7 @@ def recorded_as_cash(draft, head: Dict, rows: Dict[str, List[Dict]]) -> bool:
         return False
     docnum, (cash, other, passed, _amount) = _text(head.get("DOCNUM")), _HEAD[draft.doc_type]
     lines = [row for name, column in ((table, "RCPNUM"), (BANK_LINES, "VOUCHER")) for row in rows.get(name, ()) if not row.get("_del") and _text(row.get(column)) == docnum]
-    return not lines and all(name not in head or _num(head.get(name)) == want for name, want in ((cash, draft.totals()["total"]), (other, 0), (passed, 0)))
+    return not lines and not _posted(draft, docnum, rows) and all(name not in head or _num(head.get(name)) == want for name, want in ((cash, draft.totals()["total"]), (other, 0), (passed, 0)))
 
 
 def cash_docnum(found: Dict) -> str:
