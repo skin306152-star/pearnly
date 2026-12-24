@@ -112,13 +112,34 @@ def test_a_line_in_the_stock_unit_beside_it_still_records_its_price(book):
     assert (item["LPURPR"], item["LPURFAC"]) == (9.0, 1.0)
 
 
-@pytest.mark.parametrize("doctype, qty", [("OU", 1), ("JU", 1)])
-def test_a_stock_entry_is_still_converted_to_the_stock_unit(book, doctype, qty):
-    """库存单没有原生样本，先不变（登记 stock-entry-foreign-unit）。"""
-    res = _write_stock(book, _stock_entry(doctype, [_stock_line("ICE01", qty, unit="โหล", factor="12")]))
+@pytest.mark.parametrize("doctype, extra", [("JU", {"unit_cost": "120"}), ("OU", {})])
+def test_a_receipt_and_an_issue_keep_the_printed_unit_like_native(book, doctype, extra):
+    """12-24 真机 JU0000078、OU0000085：2 หล × 12；XTRNQTY 24，UNITPR 每打、XUNITPR 每个，货值 = 数量 × 每打价。"""
+    held = _rows(book, "STMAS", STKCOD="ICE01")[0]["TOTBAL"]
+    res = _write_stock(book, _stock_entry(doctype, [_stock_line("ICE01", 2, unit="โหล", factor="12", **extra)]))
     assert res.ok, res.error
     row = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
-    assert (row["TRNQTY"], row["TFACTOR"], row["XTRNQTY"]) == (12.0, 1.0, 12.0)
+    assert (row["TRNQTY"], row["TQUCOD"].strip(), row["TFACTOR"], row["XTRNQTY"]) == (2.0, "หล", 12.0, 24.0)
+    assert abs(row["UNITPR"] - row["XUNITPR"] * 12) < 0.01 and abs(row["UNITPR"] * 2 - row["TRNVAL"]) < 0.02 and row["TRNVAL"] > 0
+    if doctype == "JU":
+        assert (row["UNITPR"], row["XUNITPR"], row["TRNVAL"]) == (120.0, 10.0, 240.0)
+    assert _rows(book, "STMAS", STKCOD="ICE01")[0]["TOTBAL"] == held + (24 if doctype == "JU" else -24)
+
+
+def test_a_receipt_whose_pack_price_does_not_divide_keeps_the_printed_price(book):
+    row = _rows(book, "STCRD", DOCNUM=_write_stock(book, _stock_entry("JU", [
+        _stock_line("ICE01", 1, unit="โหล", factor="12", unit_cost="100")])).docnum)[0]
+    assert (row["TRNQTY"], row["UNITPR"], row["XUNITPR"], row["TRNVAL"]) == (1.0, 100.0, 8.333, 100.0)
+
+
+@pytest.mark.parametrize("doctype, extra, wanted", [
+    ("TK", {"unit": "โหล", "factor": "12"}, (24.0, 1.0, 24.0)), ("JU", {"unit": "กรุ๊ปx", "factor": "12"}, (24.0, 1.0, 24.0))])
+def test_a_count_and_a_unit_the_book_does_not_know_are_converted(book, doctype, extra, wanted):
+    """盘点没有换单位的原生样本；单位表里没有的单位，Express 里也录不出来。"""
+    res = _write_stock(book, _stock_entry(doctype, [_stock_line("ICE01", 2, unit_cost="120", **extra)]))
+    assert res.ok, res.error
+    row = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
+    assert (row["TRNQTY"], row["TFACTOR"], row["XTRNQTY"]) == wanted
 
 
 def test_a_line_that_is_not_converted_keeps_the_printed_price(book):
