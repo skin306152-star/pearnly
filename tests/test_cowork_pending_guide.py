@@ -346,6 +346,12 @@ class Documents(Base):
             self.assertEqual(refused["returned"]["item"]["reason"], "pending_refused")
             self.assertEqual(STATE["started"], [])
 
+    def test_no_month_in_the_conversation_is_asked_only_by_the_documents_guide(self):
+        """D-96：没定月份时原来给空清单、不说缺什么；待处理列全部，不看月份。"""
+        self.now["period"] = ""
+        asked = lambda business: [q["key"] for q in run.start(SESSION, business)["card"]["questions"]]
+        self.assertEqual((asked("documents"), asked("pending")), (["action", "period"], ["action"]))
+
     def test_the_documents_guide_runs_end_to_end_with_the_same_functions(self):
         name = run.start(SESSION, "documents")["run"]
         found = run.answer(name, {"action": "delete"})

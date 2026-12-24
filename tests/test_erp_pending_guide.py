@@ -303,6 +303,16 @@ class Documents(Base):
         page = guide.document_options({"company": "CO-1", "period": "2026-11", "answers": {"direction": "purchase"}}, page_length=1)
         self.assertTrue(page["more"])
 
+    def test_no_month_in_the_conversation_is_asked_with_the_direction_except_for_a_new_one(self):
+        """D-96：没定月份时原来给空清单、不说缺什么。"""
+        self.now["period"] = ""
+        for action, asked in (("handle", ["direction", "period"]), ("void", ["direction", "period"]), ("print", ["direction", "period"]),
+                              ("amend", ["direction", "period"]), ("delete", ["direction", "period"]), ("export", ["direction", "period"]),
+                              ("new", ["direction"])):
+            with self.subTest(action):
+                found = run.answer(run.start(SESSION, "documents")["run"], {"action": action})
+                self.assertEqual([q["key"] for q in found["card"]["questions"]], asked)
+
     def test_chosen_codes_outside_the_company_or_month_are_not_returned(self):
         ctx = {"company": "CO-1", "period": "2026-11", "answers": {"direction": "purchase"}}
         self.assertEqual([row["code"] for row in guide.document_options(ctx, codes=["P:PD-5", "P:PD-6", "S:SD-2", "P:PD-1"])["options"]],
