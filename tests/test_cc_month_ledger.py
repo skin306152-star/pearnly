@@ -628,6 +628,9 @@ assert.deepEqual(pushOutcome({ document: "p1", status: "waiting_for_cc", reason:
         self.assertIn('else if (outcome.kind === "choose") onChanged();', pending.split("export const ProposalRow: FC<", 1)[1])
         ask = pending.split("export const PendingAsk: FC<", 1)[1].split("\n};", 1)[0]
         self.assertIn("await askActions.remember(company, docs, answers);", ask)
+        # 一次最多判 200 张（服务端上限）：超过时先出这一批，答完列表重取、接着出下一批（M9：原来整批「请求无效」）
+        self.assertIn("items.slice(0, ASK_DOCS).map((item) => item.document)", ask)
+        self.assertIn("const ASK_DOCS = 200;", pending)
         self.assertIn("onChanged();", ask)
         self.assertNotIn("reason", ask)
 

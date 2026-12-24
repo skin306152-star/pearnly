@@ -13,6 +13,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
@@ -129,6 +130,36 @@ class ConnectEntry(Fakes):
         self.assertNotIn("act", result)
         card = guide_tool.prepare({"company": "C1", "doc_ids": ["d1"]})
         self.assertNotIn("input", card)
+
+
+class TooMany(unittest.TestCase):
+    """限制整改 M9：模型一次给的单超过 200 张，三个工具都回上限与怎么分批，不是「请求无效」；判定与记答案一张都没碰。"""
+
+    def setUp(self):
+        self.api = guide_tool.precheck_api
+        refuse = lambda *a, **k: self.fail("over the limit nothing is judged or saved")  # noqa: E731
+        for owner, name, value in ((self.api.products, "allowed", lambda user, company: True), (self.api, "card", refuse), (self.api, "record", refuse)):
+            patcher = mock.patch.object(owner, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        sys.modules["frappe"].session = types.SimpleNamespace(user="u@example.com")
+
+    def test_every_tool_says_the_limit_and_how_to_split(self):
+        given = {"company": "C1", "doc_ids": [f"d{n}" for n in range(201)], "answers": []}
+        for reply in (self.api.tool_check(given), self.api.tool_answer(given), guide_tool.prepare(given)["result"]):
+            found = json.loads(reply)
+            self.assertEqual((found["status"], found["count"], found["max"]), ("too_many", 201, 200))
+            self.assertIn("first 200", found["note"])
+
+    def test_exactly_the_limit_is_judged(self):
+        with mock.patch.object(self.api, "card", lambda company, doc_ids, hint="": {"seen": len(doc_ids)}):
+            found = json.loads(self.api.tool_check({"company": "C1", "doc_ids": [f"d{n}" for n in range(200)]}))
+        self.assertEqual(found["seen"], 200)
+
+    def test_the_tools_do_not_tell_the_model_to_cut_the_list(self):
+        source = (ROOT / "apps/pearnly_core/pearnly_core/assistant/tools.py").read_text(encoding="utf-8")
+        self.assertNotIn('"maxItems": 200', source)
+        self.assertNotIn('"maxItems": 20,', source)
 
 
 class Answers(Fakes):

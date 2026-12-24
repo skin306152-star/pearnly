@@ -88,8 +88,8 @@ export function accountSetChoosable(item: PendingItem): boolean {
 /** ERP 要人选的单（服务端带 guide 业务与 doc_id）：点了在这家公司这个月的对话开单据引导、原处出题（12-05、12-22）。 */
 export const guidable = (item: PendingItem) => !!item.guide && !!item.doc_id;
 
-/** 一次引导最多交几张（服务端 guide/documents.DOCS_MAX）。 */
-const GUIDE_DOCS = 200;
+/** 提问卡一次判几张（服务端 write_precheck/api.BATCH_MAX）：答完这一批、列表重取，其余的接着出下一张卡。 */
+const ASK_DOCS = 200;
 
 /** 停在要人定的前置条件、页面当场出提问卡的那几类：当场选（choose）、待选账套（account_set）、MR.ERP 导入菜单 / 默认值（mrerp）。 */
 export const asksFirst = (item: PendingItem) => choosable(item) || accountSetChoosable(item) || mrerpChoosable(item);
@@ -443,7 +443,7 @@ export const PendingAsk: FC<{
   onChanged: () => void;
   onAsk: () => void;
 }> = ({ company, items, framed = true, head, onChanged, onAsk }) => {
-  const docs = useMemo(() => items.map((item) => item.document), [items]);
+  const docs = useMemo(() => items.slice(0, ASK_DOCS).map((item) => item.document), [items]);
   // 月结台账那一行（给了 head）：同以前的当场选，收着时只是一行，点开才判定（列表不逐行读账套）
   const [open, setOpen] = useState(!head);
   const [found, setFound] = useState<AskItem[] | null>(null);
@@ -594,8 +594,8 @@ const ChatPendingBox: FC<{ company: string; month: string }> = ({ company, month
   const guide = (item: PendingItem) => {
     if (guiding || !item.guide) return;
     const business = item.guide;
-    // 点的那张排最前；一次最多 GUIDE_DOCS 张（服务端同一上限），其余办完再点
-    const docs = [item, ...items.filter((row) => row !== item && guidable(row) && row.guide === business)].map((row) => row.doc_id ?? "").slice(0, GUIDE_DOCS);
+    // 点的那张排最前；张数不限，服务端一张卡办 200 张、其余接着开下一张
+    const docs = [item, ...items.filter((row) => row !== item && guidable(row) && row.guide === business)].map((row) => row.doc_id ?? "");
     setGuiding(true);
     setFailure("");
     // 还没存的新对话先建会话（同点菜单上的业务，带上选好的公司、月份）

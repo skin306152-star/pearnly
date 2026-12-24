@@ -319,15 +319,19 @@ export const MISS_TRIES = WAIT_TRIES;
  *  - none：不在等；
  *  - poll：过 delay 毫秒再取（等人处理的 30 秒一次，其余 3、5、8、13 秒……封顶 30 秒）；
  *  - paused：识别中而页面在后台——不排定时器，推送（wakesOn）照收，回到前台马上再取；
- *  - gave_up：取满次数（识别中不会）或取卡连着失败 MISS_TRIES 次，卡上给「重试」。 */
-export type GuidePoll = { kind: "none" } | { kind: "poll"; delay: number } | { kind: "paused" } | { kind: "gave_up" };
+ *  - gave_up：取满次数（识别中不会）或取卡连着失败 MISS_TRIES 次，卡上给「重试」。取满次数的带 delay：不转圈了，但隔这么久悄悄再取一次；
+ *    连着失败的、页面在后台的不带（回到前台马上再取）。 */
+export type GuidePoll = { kind: "none" } | { kind: "poll"; delay: number } | { kind: "paused" } | { kind: "gave_up"; delay?: number };
+/** 取满次数还在等：每隔这么久再取一次（毫秒），结果晚到时卡片自己换（限制整改 M14：原来就此不取，开着不动的页面一直停在旧的那一版）。 */
+export const LATE_DELAY = 120_000;
 export function nextPoll(view: GuideView | null, tries: number, misses = 0, hidden = false): GuidePoll {
   // 打开对话时第一次取卡就没取到（还没有卡）：同样隔一会儿再取，连着失败 MISS_TRIES 次为止
   if (!view) return misses >= MISS_TRIES ? { kind: "gave_up" } : misses > 0 ? { kind: "poll", delay: waitDelay(misses - 1) } : { kind: "none" };
   const person = waitsOnPerson(view);
   // 不在等的卡没有定时器；跟着对话重取那一次没取到（网络断了一下）也接着再取，不停在旧结论上（12-23）
   if (!isWaiting(view) && !person) return misses > 0 && misses < MISS_TRIES ? { kind: "poll", delay: waitDelay(misses - 1) } : { kind: "none" };
-  if (tries >= waitTries(view) || misses >= MISS_TRIES) return { kind: "gave_up" };
+  if (misses >= MISS_TRIES) return { kind: "gave_up" };
+  if (tries >= waitTries(view)) return hidden ? { kind: "gave_up" } : { kind: "gave_up", delay: LATE_DELAY };
   if (hidden && readingWait(view)) return { kind: "paused" };
   return { kind: "poll", delay: person ? 30000 : waitDelay(tries) };
 }

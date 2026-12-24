@@ -69,6 +69,9 @@ def prepare(tool_input) -> Dict[str, Any]:
         instruction = {"opened": FILES_OPENED, "on_card": FILES_ON_CARD}.get(found.get("status"), FILES_REFUSED)
         return {"result": json.dumps({**found, "instruction": instruction}, ensure_ascii=False, default=str)}
     company, doc_ids = precheck_api._tool_ids(tool_input)
+    over = precheck_api.too_many(doc_ids)
+    if over:
+        return {"result": over}
     found, card = documents.card_for(company, doc_ids, session, guided.business_of(session),
                                      str((tool_input or {}).get("hint") or ""))
     if not documents.needs_card(card):

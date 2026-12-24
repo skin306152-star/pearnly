@@ -480,9 +480,9 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
       // 取满次数还在等：报一条（转圈本身不当卡死报，见 lib/stall-report.ts），卡上给「重试」
       if (!gaveUp && isWaiting(view)) reportCaught(new Error(`CC wait_gave_up: ${view?.stage ?? view?.status ?? ""}`), "wait_gave_up");
       setGaveUp(true);
-      return;
     }
-    if (plan.kind !== "poll") return;
+    // 取满次数的隔久一点再取（plan.delay）：结果晚到了卡片自己换；「重试」留着
+    if (plan.kind === "none" || plan.kind === "paused" || plan.delay === undefined) return;
     const timer = window.setTimeout(() => { tries.current += 1; load(); }, plan.delay);
     return () => window.clearTimeout(timer);
   }, [view, missed, load, progressKey]);

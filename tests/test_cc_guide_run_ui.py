@@ -37,7 +37,7 @@ import assert from "node:assert/strict";
 import { answeredOk, firstPosition, initialValue, isClosed, isWaiting, resultProgress, splitTotal, toSend, WAIT_TRIES, waitDelay,
   type GuideQuestion } from "@/lib/guide-run";
 import { menuOf, businessName, useBusiness } from "@/lib/business";
-import { followsLedgers, guidePlacement, MISS_TRIES, nextPoll, READING_TRIES, readingWait, retryInsteadOfWrite, waitSignal, wakesOn, waitsOnPerson, waitTries } from "@/lib/guide-run";
+import { followsLedgers, guidePlacement, LATE_DELAY, MISS_TRIES, nextPoll, READING_TRIES, readingWait, retryInsteadOfWrite, waitSignal, wakesOn, waitsOnPerson, waitTries } from "@/lib/guide-run";
 import { NEAR_BOTTOM_PX, NearBottom, revealTop } from "@/lib/follow-scroll";
 
 const q = (input: string, extra: Partial<GuideQuestion> = {}): GuideQuestion =>
@@ -237,6 +237,10 @@ assert.equal(nextPoll(asked, 200).kind, "none");
 const optionWait = { ...asking, card: { questions: [q("amounts", { wait: true })], decided: [], ready: false } } as any;
 assert.equal(nextPoll(optionWait, WAIT_TRIES - 1, 0, true).kind, "poll");
 assert.equal(nextPoll(optionWait, WAIT_TRIES).kind, "gave_up");
+// 取满次数后每 LATE_DELAY 再取一次（M14）；页面在后台不排（回来马上取），连着取不到的不再对着出错的接口取
+assert.deepEqual(nextPoll(optionWait, WAIT_TRIES + 50), { kind: "gave_up", delay: LATE_DELAY });
+assert.deepEqual(nextPoll(optionWait, WAIT_TRIES, 0, true), { kind: "gave_up" });
+assert.deepEqual(nextPoll(optionWait, WAIT_TRIES, MISS_TRIES), { kind: "gave_up" });
 assert.deepEqual(nextPoll({ ...reviewing, review: offline } as any, 0), { kind: "poll", delay: 30000 });
 assert.equal(nextPoll({ ...reviewing, review: offline } as any, READING_TRIES).kind, "gave_up");
 // 真进展换掉取的次数：多读了几页、换段（识别中 → 复核等电脑读账套）都算，同一版同一状态里也分得开
@@ -313,18 +317,24 @@ assert.equal(v.status, "cancelled");
 LONG_READ = r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
-import { isWaiting, nextPoll, READING_TRIES, setGuideTransport, viewGuide, waitDelay, waitSignal, type GuideView } from "@/lib/guide-run";
+import { isWaiting, LATE_DELAY, nextPoll, READING_TRIES, setGuideTransport, viewGuide, waitDelay, waitSignal, type GuideView } from "@/lib/guide-run";
 
 const MIN = 60_000;
 const DONE_AT = 22 * MIN;            // 19:29:09 发出 → 19:51 读完
 let now = 0;
 let fail = false;                    // 识别真失败的那一份
+let late = 0;                        // 写入的结果这时刻才有
 let broken = 0;                      // 接下来几次取卡失败（网络断了）
 let brokenFrom = Number.POSITIVE_INFINITY;   // 这时刻以后一直取不到
 const calls: string[] = [];
 const pagesAt = (t: number) => Math.min(63, Math.floor(t / (12.5 * MIN / 9)) * 7);   // 每段 7 页，前 9 段约 12.5 分钟，最后一段到读完
 function server(): GuideView {
   const base = { run: "GR-1", business: "purchase", status: "asking", version: 2, source: "documents" } as const;
+  if (late) {
+    const written = now >= late;
+    return { ...base, status: "done", stage: "result", result: { status: written ? "done" : "started", wait: !written,
+      rows: [{ doc_id: "D1", status: written ? "entered" : "queued" }] } } as any;
+  }
   if (fail && now >= 3 * MIN) {
     return { ...base, stage: "files", uploads: { wait: false, files: [{ batch: "OCR-1", state: "failed", reason_text: "อ่านไฟล์ไม่ได้" }] },
              card: { version: 2, ready: false, decided: [], questions: [{ key: "documents", input: "file", rule: "always", tier: "how", title: "", required: true }] } } as any;
@@ -359,10 +369,10 @@ async function mount(until: number) {
   while (now < until) {
     if (view && !isWaiting(view) && turnedAt < 0) turnedAt = now;
     const plan = nextPoll(view, tries, misses);
-    if (plan.kind === "none") break;
-    if (plan.kind === "gave_up") { gaveUp = true; break; }
-    if (plan.kind !== "poll") break;
-    now += plan.delay;
+    if (plan.kind === "gave_up") gaveUp = true;
+    const delay = (plan as { delay?: number }).delay;
+    if (delay === undefined) break;
+    now += delay;
     tries += 1;
     await load();
   }
@@ -405,6 +415,15 @@ r = await mount(40 * MIN);
 assert.equal(r.gaveUp, true);
 assert.equal(r.view?.stage, "reading");
 brokenFrom = Number.POSITIVE_INFINITY;
+
+// 4b) 写入的结果 60 分钟后才有（电脑排着队、中间没有进展），页面一直开着不动：次数用完给「重试」，之后隔久一点再取，结果到了卡自己换（M14）
+now = 0; calls.length = 0; late = 60 * MIN;
+r = await mount(70 * MIN);
+assert.equal(r.gaveUp, true);
+assert.equal((r.view?.result as any)?.rows[0].status, "entered");
+assert.ok(r.turnedAt >= late && r.turnedAt <= late + LATE_DELAY, `late result at ${r.turnedAt}`);
+assert.ok(calls.length < READING_TRIES + 30, `views ${calls.length}`);
+late = 0;
 
 // 5) 识别真失败：卡回到交文件、列出原因，不再取、不给「重试」
 now = 0; fail = true; calls.length = 0;

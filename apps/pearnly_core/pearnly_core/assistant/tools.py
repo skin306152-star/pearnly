@@ -93,6 +93,10 @@ def operator_month(tool_input) -> str:
     return json.dumps({"status": "set", "month": moved["period"]})
 
 
+# 要判的单：不写 maxItems——写死 200 时模型会自己截掉后面的、谁也不知道；多给了由工具回 too_many 说怎么分（限制整改 M9）
+_DOC_IDS = {"type": "array", "items": {"type": "string"}, "minItems": 1,
+            "description": "All the documents this is about, never cut short; over 200 the reply says how to split them."}
+
 CORE_TOOLS = [
     {"name": "pearnly_whoami",
      "label": "Checked your account",
@@ -130,7 +134,7 @@ CORE_TOOLS = [
                     "reorders the suggested expense accounts and their reason.",
      "input_schema": {"type": "object", "properties": {
          "company": {"type": "string", "description": "The company id the documents belong to."},
-         "doc_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 200},
+         "doc_ids": _DOC_IDS,
          "mode": {"type": "string", "enum": ["direct", "operator", "pending"]},
          "hint": {"type": "string", "description": "The expense category the user stated, in their words."}},
          "required": ["company", "doc_ids"]},
@@ -153,10 +157,10 @@ CORE_TOOLS = [
                     "for that business on the page, which recognises the files; the user reviews and confirms them there.",
      "input_schema": {"type": "object", "properties": {
          "company": {"type": "string", "description": "The company id the documents belong to."},
-         "doc_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 200},
+         "doc_ids": _DOC_IDS,
          "business": {"type": "string", "description": "With files: the business they are for (purchase or sales)."},
-         "files": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 20,
-                   "description": "Files the user sent in this conversation (paths from the message), to recognise on the guide card."},
+         "files": {"type": "array", "items": {"type": "string"}, "minItems": 1,
+                   "description": "All the files the user sent in this conversation (paths from the message), to recognise on the guide card."},
          "hint": {"type": "string", "description": "The expense category the user stated, in their words."}},
          "required": ["company"]},
      "handler": "pearnly_core.assistant.ask.unanswered"},
@@ -185,7 +189,7 @@ CORE_TOOLS = [
                     "the same way. Without doc_id a payment is remembered for the supplier (its later documents too).",
      "input_schema": {"type": "object", "properties": {
          "company": {"type": "string"},
-         "doc_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 200},
+         "doc_ids": _DOC_IDS,
          "answers": {"type": "array", "items": {"type": "object", "properties": {
              "key": {"type": "string"}, "value": {"type": "string"},
              "doc_id": {"type": "string", "description": "Only this document (payment only); not remembered."}},
@@ -211,8 +215,9 @@ CORE_TOOLS = [
                     "writing starts only with pearnly_write_start after the user answers. A new plan replaces the one "
                     "not yet started.",
      "input_schema": {"type": "object", "properties": {
-         "documents": {"type": "array", "items": {"type": "string"}, "maxItems": 200,
-                       "description": "Direct write: the documents to write. Operator: only these of the waiting list."},
+         "documents": {"type": "array", "items": {"type": "string"},
+                       "description": "Direct write: all the documents to write, never cut short (over 200 the reply says "
+                                      "how to split them). Operator: only these of the waiting list."},
          "again": {"type": "array", "items": {"type": "string"},
                    "description": "Operator: already entered documents the user wants entered again."}}},
      "handler": "pearnly_core.assistant.write_plan.tool_plan"},

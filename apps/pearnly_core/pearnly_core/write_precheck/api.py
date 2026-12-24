@@ -23,12 +23,20 @@ SEARCH_KINDS = ("accounts", "products", "products_all", "products_service", "par
 PAGE_MAX = 50
 
 
-def _ids(doc_ids) -> list:
+def _listed(doc_ids) -> list:
     doc_ids = frappe.parse_json(doc_ids) if isinstance(doc_ids, str) else doc_ids
     if not isinstance(doc_ids, (list, tuple)):
         frappe.throw(_("Invalid request"))
     doc_ids = list(dict.fromkeys(str(d) for d in doc_ids if d))
-    if not doc_ids or len(doc_ids) > BATCH_MAX:
+    if not doc_ids:
+        frappe.throw(_("Invalid request"))
+    return doc_ids
+
+
+def _ids(doc_ids) -> list:
+    """页面交来的单（页面自己按 :data:`BATCH_MAX` 分批）。"""
+    doc_ids = _listed(doc_ids)
+    if len(doc_ids) > BATCH_MAX:
         frappe.throw(_("Invalid request"))
     return doc_ids
 
@@ -187,10 +195,25 @@ def _kept_proposals(before, answers) -> list:
 # ── CC 工具（共用层 `assistant.tools.CORE_TOOLS` 声明）：开始写账前取要人定的项、用户在提问卡片里答完后记下 ──
 
 
+# 给模型看的话（英文，不经 _()）
+TOO_MANY_NOTE = (f"Nothing was checked or saved: one call takes at most {BATCH_MAX} documents. Call again with the first {BATCH_MAX}, "
+                 "finish them, then do the rest the same way. Tell the user how many are left each time.")
+
+
 def _tool_ids(tool_input) -> tuple:
     company = str((tool_input or {}).get("company") or "")
     _require(company)
-    return company, _ids((tool_input or {}).get("doc_ids"))
+    return company, _listed((tool_input or {}).get("doc_ids"))
+
+
+def too_many(doc_ids) -> str:
+    """模型一次给的单超过 :data:`BATCH_MAX` 张：回给它的结果（最多几张、怎么分批，形状同 `assistant.write_plan` 的 too_many）；
+    没超过回空。原来只回「请求无效」，模型和用户都不知道该分批（限制整改 M9）。"""
+    import json
+
+    if len(doc_ids) <= BATCH_MAX:
+        return ""
+    return json.dumps({"status": "too_many", "count": len(doc_ids), "max": BATCH_MAX, "note": TOO_MANY_NOTE})
 
 
 def tool_check(tool_input) -> str:
@@ -200,6 +223,9 @@ def tool_check(tool_input) -> str:
     mode = (tool_input or {}).get("mode") or "direct"
     if mode not in MODES:
         frappe.throw(_("Invalid request"))
+    over = too_many(doc_ids)
+    if over:
+        return over
     found = card(company, doc_ids, str((tool_input or {}).get("hint") or ""))
     return json.dumps({**found, "mode": mode}, ensure_ascii=False, default=str)
 
@@ -208,6 +234,9 @@ def tool_answer(tool_input) -> str:
     import json
 
     company, doc_ids = _tool_ids(tool_input)
+    over = too_many(doc_ids)
+    if over:
+        return over
     # CC 对话里口头作答与引导卡同一口径：没答的预选不生效（引导式录入第 1 期）
     found = record(company, doc_ids, (tool_input or {}).get("answers"), bool((tool_input or {}).get("resume")),
                    guided=_in_conversation())
