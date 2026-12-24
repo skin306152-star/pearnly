@@ -26,6 +26,18 @@ CONFIG_KEYS = {"purchase": "reported_payment_types", "sales": "reported_receipt_
 CASH_ACCOUNT = "reported_cash_account"
 
 
+def _printed_method(fields: Mapping[str, Any]) -> str:
+    """已经知道付过了的票，付款方式栏写的是怎么付的：``transfer`` / ``promptpay`` / ``cheque`` / ``card`` / ``cash``；没写、写的是没付或账期、
+    认不出回空。和 ``payment_terms.printed`` 不同：不拿到期日反过来怀疑付没付（收据也印到期日）。只有写账用，识别用不到，所以放在这里。"""
+    raw = payment_terms.ticked(fields.get("payment_method"))
+    text = payment_terms.written(raw)
+    if payment_terms._UNPAID.search(raw) or payment_terms._NOT_YET.search(text) or payment_terms._ASKS.search(text) \
+            or payment_terms._on_credit(text):
+        return ""
+    code = payment_terms._code(text)
+    return ("card" if payment_terms.is_card(raw) else "") if code == "other" else code
+
+
 def paid_by(fields: Mapping[str, Any]) -> str:
     """这张单写明是怎么付的（:data:`METHODS`）；现金、没写、写了认不出、没付的回空。``paid_by``：产品自己的单据给的（ERP 单头的付款方式），优先。"""
     fields = fields or {}
@@ -34,7 +46,7 @@ def paid_by(fields: Mapping[str, Any]) -> str:
         return value if value in METHODS else ""
     if str(fields.get("posting_payment_manual") or "").strip():
         return ""  # 人在这张票上选了现金或赊账
-    code = payment_terms.paid_with(fields)
+    code = _printed_method(fields)
     return code if code in METHODS else ""
 
 
