@@ -130,6 +130,38 @@
 			? {filters: {company}} : null;
 	};
 
+	// ── 下拉里不出内部编号（12-24）──────────────────────────────────────────────
+	// 显示名称的主档，框架固定把记录号（DEP-241566 这类）拼在第二行最前面，末尾「筛选条件」那行也直接写关联档的记录号
+	// （公司 等于 "CO-…"）。人认的是名称与自己的编号，记录号一律不出；按记录号打字照样搜得到。
+	// 用户账号的记录号就是登录邮箱，同名的人靠它分，照留。
+	const READABLE_IDS = ["User"];
+	p.without_record_id = row => ({...row,
+		description: String(row.description || "").split(", ").filter(part => part !== row.value).join(", ")});
+	const title_of = async (doctype, name) => {
+		if (doctype === "ERP Company") {
+			const row = (frappe.boot.pearnly_companies || []).find(item => item.name === name);
+			if (row) return row.company_name || name;
+		}
+		if (!doctype || READABLE_IDS.includes(doctype) || !(frappe.boot.link_title_doctypes || []).includes(doctype)) return name;
+		return frappe.utils.get_link_title(doctype, name) || (await frappe.utils.fetch_link_title(doctype, name)) || name;
+	};
+	// 筛选条件里关联档的记录号 → 名称（条件本身不动，只给「筛选条件」那行显示用）
+	p.titled_filters = async (doctype, filters) => {
+		const rows = Array.isArray(filters) ? filters : Object.entries(filters || {})
+			.map(([key, value]) => [doctype, key, ...(Array.isArray(value) ? value : ["=", value])]);
+		await frappe.model.with_doctype(doctype, () => {});
+		return Promise.all(rows.map(async source => {
+			const row = source.length === 3 ? [doctype, ...source] : [...source];
+			if (!["=", "!=", "in", "not in"].includes(row[2])) return row;
+			// 自带查询的条件里的 `company` 不一定是这个主档的字段（客户 / 供应商 / 物料按归属公司查）
+			const field = frappe.meta.get_docfield(row[0], row[1]);
+			const target = row[1] === "name" ? row[0] : field?.fieldtype === "Link" ? field.options : row[1] === "company" ? "ERP Company" : "";
+			row[3] = Array.isArray(row[3]) ? await Promise.all(row[3].map(value => title_of(target, value)))
+				: await title_of(target, row[3]);
+			return row;
+		}));
+	};
+
 	// ── 扫码：选择框右侧那颗「扫码」按钮 ─────────────────────────────────────
 	// 用户 2026-09-23："把全局所有用到选择物料的选项的地方，全部加图二那个组件，扫码组件，
 	// 扫到匹配后自动带出"。
@@ -195,6 +227,20 @@
 		set_custom_query(args) {
 			super.set_custom_query(args);
 			if (typeof p.link_query_wrap === "function") p.link_query_wrap(args);
+		}
+
+		merge_duplicates(results) {
+			const rows = super.merge_duplicates(results);
+			return this.is_title_link() && !READABLE_IDS.includes(this.get_options()) ? rows.map(p.without_record_id) : rows;
+		}
+
+		async get_filter_description(filters) {
+			return super.get_filter_description(await p.titled_filters(this.get_options(), filters));
+		}
+
+		// 打的是记录号时，回车 / Tab 照样能选中（原生只比显示出来的字）
+		input_matches_item(input, item) {
+			return super.input_matches_item(input, item) || Boolean(input) && String(item.value || "").toLowerCase().includes(input);
 		}
 
 		// 官方那两项的兜底：万一入口还在（字段没设 `only_select`），动作也必须落在我们自己的页面上。
