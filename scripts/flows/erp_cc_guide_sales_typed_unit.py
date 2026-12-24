@@ -50,12 +50,13 @@ TYPE = """row.typed=[];
   await until(()=>{const n=card()?.querySelector('[data-slot="cc-askq-next"]'); return n&&!n.disabled;},120);"""
 
 
-def steps(params, camera_code=None):
+def steps(params, camera_code=None, told=TOLD):
     start = "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(box, words[fill]==='填单位成本'?GIVEN:FACTOR);\n   box.dispatchEvent(new Event('input',{bubbles:true})); await sleep(300);"
     pick = "words.findIndex(w=>/ = \\? กล่อง$/.test(w)||w==='填单位成本')"
     answer = base.ANSWER
     for old, new in ((start, "if(words[fill]!=='填单位成本'){" + TYPE.replace("TYPED", json.dumps(TYPED)) + "} else {" + start + "}"),
-                     (pick, f"words.findIndex(w=>w==={json.dumps(TOLD, ensure_ascii=False)}||w==='填单位成本')")):
+                     ("asked.push(row);", "row.picked=words[pick]; asked.push(row);"),
+                     (pick, f"words.findIndex(w=>w==={json.dumps(told, ensure_ascii=False)}||w==='填单位成本')")):
         if answer.count(old) != 1:
             raise AssertionError("题卡点法改了，这条的打字片段要跟着改")
         answer = answer.replace(old, new)
@@ -63,13 +64,16 @@ def steps(params, camera_code=None):
     return [{**step, "js": js} if step["name"] == "题卡" else step for step in lib.steps(params, camera_code)]
 
 
-def judge(params, results, camera_code=None):
+def once(results, told=TOLD) -> list:
     asked = next((r.get("value") or {} for r in results if r.get("step") == "题卡"), {}).get("asked") or []
     rows = [row for row in asked if any(" = ? " in word for word in row.get("words") or [])]
-    return [*lib.judge(params, results, camera_code),
-            {"case": "同一张票同一件物料的换算只问一次", "seen": rows, "ok": len(rows) == 1 and TOLD in rows[0]["words"]},
+    return [{"case": "同一张票同一件物料的换算只问一次", "seen": rows, "ok": len(rows) == 1 and told in rows[0]["words"]},
             {"case": "逐位打 12（快打、每位之间停过重判）都一位不丢", "seen": rows[0].get("typed") if rows else None,
              "ok": bool(rows) and [(t["lost"], t["value"]) for t in rows[0].get("typed") or []] == [(0, TYPED)] * 2}]
+
+
+def judge(params, results, camera_code=None):
+    return [*lib.judge(params, results, camera_code), *once(results)]
 
 
 def verify(lab, manifest, params, camera_code=None):

@@ -712,7 +712,7 @@ def intake_mrerp_view(company, doc_id, row) -> dict:
 
     from pearnly_core.write_precheck import contracts as card
     from pearnly_core.express_rules.push import choices as choice_rules
-    from pearnly_erp_portal.express import contracts as express_contracts, precheck as write_precheck
+    from pearnly_erp_portal.express import choices, contracts as express_contracts, precheck as write_precheck
     from pearnly_erp_portal.integrations import intake as chat_intake
 
     done = _submitted(row)
@@ -731,16 +731,18 @@ def intake_mrerp_view(company, doc_id, row) -> dict:
     # 卡上的暂答（CC 引导卡点了还没交，同 :func:`_intake_precheck`）放到内存里的记录上再判：选了「新建」当场接着问单位
     doc = frappe.get_doc(chat_intake.DOCTYPE, row.name)
     assumed = write_precheck.assumed(doc_id)
-    settled = assume_on(company, doc, assumed)[1] if assumed else set()
+    given, settled, _lines = assume_on(company, doc, assumed) if assumed else (None, set(), set())
     if settled:
         view = {**view, "items": [*view["items"], *_units_after(company, doc, json.loads(doc.result or "{}"), view["items"])]}
-    items = write_precheck.mrerp_needed(company, doctype, picked, *intake_mrerp_body(company, doc)) or []
-    # 这一行还在问是哪件 ERP 物料：选了已有的就不新建，单位等它答了再问（同 :func:`same_line_once`）
+    with choices.assuming(company, given or {}):  # 单位的暂答决定行上带不带换算（同 :func:`intake_found`）
+        items = write_precheck.mrerp_needed(company, doctype, picked, *intake_mrerp_body(company, doc)) or []
+    # 这一行还在问是哪件 ERP 物料、或收单自己在问它按哪个单位记：MR.ERP 的单位题等它答了再看还用不用问，同一件的换算不在一张卡上问两遍
+    # （同 :func:`same_line_once`；12-24 D-97 真机：两道都答了提交反被整批拒）
     asking = {choice_rules.norm_name(str(item.get("label") or "")[:50]) for item in view["items"]
-              if item.get("kind") == "item" and (item["kind"], item.get("subject")) not in settled}
+              if item.get("kind") in ("item", choice_rules.UNIT) and (item["kind"], item.get("subject")) not in settled}
     items = [item for item in items
              if item["kind"] != choice_rules.UNIT or choice_rules.norm_name(str(item.get("label") or "")[:50]) not in asking]
-    own = [{**item, "drives": True} if item.get("kind") == "item" else item for item in view["items"]]
+    own = [{**item, "drives": True} if item.get("kind") in ("item", choice_rules.UNIT) else item for item in view["items"]]
     return {**view, "items": [*own, *items]}
 
 
@@ -771,11 +773,22 @@ def remember_intake_mrerp(company, row, answers, seen=None) -> int:
         own = INTAKE_SUBJECT + row.name
         rest = [answer for answer in answers if not str(answer.get("subject") or "").startswith((own, INTAKE_PAY))]
         return write_precheck.save_mrerp(company, done[0], rest, seen, done[1]) if rest else 0
+    doctype, picked = push.PURCHASE if row.direction == "purchase" else push.SALES, _intake_picked(company, row)
+
+    def asked() -> set:
+        body = intake_mrerp_body(company, frappe.get_doc(chat_intake.DOCTYPE, row.name))
+        return {(item["kind"], item["subject"]) for item in write_precheck.mrerp_needed(company, doctype, picked, *body) or ()}
+
+    # 收单自己那几项写回以后，MR.ERP 那边原来在问的单位可能就不用问了（换算已定）：那一条跳过，别的对不上照旧整批拒（同 :func:`remember_intake`）
+    own = any(str(answer.get("subject") or "").startswith((INTAKE_SUBJECT + row.name, INTAKE_PAY)) for answer in answers)
+    before = asked() if own else set()
     rest = apply_intake_answers(company, row.name, answers)
+    if rest and before:
+        gone = before - asked()
+        rest = [answer for answer in rest if (answer.get("kind"), answer.get("subject")) not in gone]
     if not rest:
         return 0
-    doctype = push.PURCHASE if row.direction == "purchase" else push.SALES
-    return write_precheck.save_mrerp(company, doctype, rest, seen, picked=_intake_picked(company, row),
+    return write_precheck.save_mrerp(company, doctype, rest, seen, picked=picked,
                                      body=intake_mrerp_body(company, frappe.get_doc(chat_intake.DOCTYPE, row.name)))
 
 

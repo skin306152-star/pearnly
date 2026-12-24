@@ -5263,6 +5263,21 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.mrerp-typed-unit"
+title = "ERP 版 CC 直写采购引导（MR.ERP）：物料按箱记、票面 24 个，收单与写账前两道单位题只出一道，答完提交成功，库存与交给 MR.ERP 的同是 2 箱（12-24 D-97）"
+module = "scripts/flows/erp_cc_guide_mrerp_typed_unit.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+  "apps/pearnly_core/pearnly_core/mrerp/item_units.py",
+]
+
+[[flow]]
 id = "erp.cc.guide.stopped-mrerp"
 title = "ERP 版 CC 直写采购（MR.ERP）：写入时才停在要人选 → 同一张卡回来出题 → 答完再写，不多出一张单（12-24 D-70）"
 module = "scripts/flows/erp_cc_guide_stopped_mrerp.py"

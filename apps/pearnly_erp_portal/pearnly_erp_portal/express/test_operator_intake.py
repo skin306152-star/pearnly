@@ -424,6 +424,17 @@ class Precheck(Base):
                 with patch.object(precheck, "assumed", return_value=[{"kind": "item", "subject": line["subject"], "value": "__new__"}]), \
                         patch.object(operator, "assume_on", return_value=(None, {("item", line["subject"])}, set())) as assume:
                     answered = operator.intake_mrerp_view("CO-1", "I:LI-7", row)
+            # 12-24 D-97：收单自己在问这一行按哪个单位记，MR.ERP 的单位题先不出；按暂答定了还换不过去的才接着问
+            ours = {"kind": "unit", "subject": "erp-intake:LI-7:0:unit", "label": "Mug", "source": "", "value": ""}
+            with patch.object(operator, "intake_own_view", return_value={**own, "items": [ours]}):
+                single = operator.intake_mrerp_view("CO-1", "I:LI-7", row)
+                with patch.object(precheck, "assumed", return_value=[{"kind": "unit", "subject": ours["subject"], "value": "per:12"}]), \
+                        patch.object(operator, "assume_on", return_value=({"unit": {"own|unit|P": "per:12"}}, {("unit", ours["subject"])}, set())), \
+                        patch.object(operator, "_units_after", return_value=[]):
+                    follow = operator.intake_mrerp_view("CO-1", "I:LI-7", row)
+        self.assertEqual([item["subject"] for item in single["items"]], [ours["subject"], "sales"])
+        self.assertTrue(single["items"][0]["drives"])
+        self.assertEqual([item["subject"] for item in follow["items"]], [ours["subject"], "sales", unit["subject"]])
         # 已提交成 ERP 单（写入时停在要选、卡片转回出题，12-24 D-70）：按那张单判，不回「写不了」
         done = SimpleNamespace(**{**vars(row), "status": "confirmed", "sales_document": "SI-1"})
         with patch.object(precheck, "mrerp_view", side_effect=lambda doc_id, doctype, name: {"doc_id": doc_id, "state": "check", "of": (doctype, name)}):
@@ -451,7 +462,18 @@ class Precheck(Base):
                 patch.object(precheck, "save_mrerp", side_effect=lambda company, doctype, given, seen, name=None, picked=None, body=None:
                              saved.append((doctype, given, name, picked)) or 1), \
                 patch.object(frappe, "get_doc", side_effect=lambda doctype, name: self.rows[name]), \
-                patch.object(operator, "intake_mrerp_body", return_value=(None, None)):
+                patch.object(operator, "intake_mrerp_body", return_value=(None, None)), \
+                patch.object(precheck, "mrerp_needed", return_value=[menu]) as asks:
+            self.assertEqual(operator.remember_intake_mrerp("CO-1", row, answers), 1)
+            # 旧卡上两道单位题都答了：收单那道写回后 MR.ERP 不再问的那条跳过，不整批拒；本来就没问过的照旧交给核值那步拒
+            both = [{"kind": "unit", "subject": "erp-intake:LI-7:0:unit", "value": "per:12"}, {"kind": "unit", "subject": unit["subject"], "value": "per:12"},
+                    {"kind": "unit", "subject": "sales|x|other", "value": "per:12"}]
+            written.return_value, asks.side_effect = both[1:], [[menu, unit], [menu]]
+            self.assertEqual(operator.remember_intake_mrerp("CO-1", row, both), 1)
+            self.assertEqual(saved.pop()[1], both[2:])
+            written.reset_mock()
+            written.return_value, asks.side_effect = answers[1:], None
+            saved.clear()
             self.assertEqual(operator.remember_intake_mrerp("CO-1", row, answers), 1)
         written.assert_called_once_with("CO-1", "LI-7", answers)
         self.assertEqual(saved, [(precheck.push.SALES, answers[1:], None, book)])

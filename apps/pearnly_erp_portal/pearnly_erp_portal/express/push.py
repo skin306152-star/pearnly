@@ -356,7 +356,7 @@ def _lines(doctype, doc):
         qty, converted = line.qty, False
         base, factor = stock_entry.base_unit(line.product, product, line.unit, strict=False, company=company,
                                              document=getattr(doc, "name", None)) \
-            if stock and line.product else ("", None)
+            if line.product and (stock or line.product in tables) else ("", None)  # MR.ERP 的数量每行都要换到它的单位，不只库存行
         # 随单自动建的物料票面没写单位：不拿系统默认的单位当票面写的，用人选的（12-23 D-38）
         # 还没提交的收单行带着「票面读来的」记号（`ticket_units.READ`）：票面真印了那个默认单位，照票面
         printed = code or not (stock and line.product) or (line.unit and line.get(ticket_units.READ))
@@ -370,7 +370,7 @@ def _lines(doctype, doc):
                     "qty": qty, **({"converted": True} if converted else {}), "amount": line.line_total, "stock": stock, "warehouse": line.warehouse or "",
                     "loccod": warehouses.get(line.warehouse, "") if line.warehouse else "",
                     **({"factor": factor} if factor and factor != 1 else {}),
-                    **(pack_lines.pack(base, factor) if factor and not code else {}),  # 随单新建时按基本单位交（12-23 D-61）
+                    **(pack_lines.pack(base, factor) if stock and factor and not code else {}),  # 随单新建时按基本单位交（12-23 D-61）
                     **({pack_lines.TABLE: _unit_table(product, tables.get(line.product), unit, factor)} if line.product in tables else {}),
                     **({"vat_exempt": True} if exempt_rates and not _rate(line) > 0 else {}),
                     **stock_entry.remarks_of(units.get(index), product)})
