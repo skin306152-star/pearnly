@@ -4,6 +4,7 @@
 import re
 
 from pearnly_core.claude_ocr import client, segments
+from pearnly_core.express_rules.push import credit_days
 from pearnly_core.recognition_job import outcome as standard
 from pearnly_core.tax_documents import payment_terms, printed_parties, rules as tax_rules
 
@@ -68,6 +69,9 @@ def raw_fields(item, label):
     due = payment_terms.due({**doc, "date": dates.printed(doc.get("date_raw")) or doc.get("date")})
     if due:
         raw["printed_due"] = due  # 票面的到期日 / 账期：赊账写账用它，没有就沿用对方档的账期
+    days = credit_days.printed(doc)
+    if days:
+        raw[credit_days.KEY] = days  # 票面写明的账期天数：Express 里新建的对方档带它
     marks = {"customer_no": "" if purchase else doc.get("buyer_customer_no"),
              "branch_text": doc.get("seller_branch_text" if purchase else "buyer_branch_text")}
     marks = {key: str(value).strip()[:80] for key, value in marks.items() if str(value or "").strip()}

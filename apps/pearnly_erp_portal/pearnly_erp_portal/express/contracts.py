@@ -18,7 +18,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 import json
 import re
 
-from pearnly_core.express_rules.push import pack_lines
+from pearnly_core.express_rules.push import credit_days, pack_lines
 
 VERSION = 1
 CENT = Decimal("0.01")
@@ -420,14 +420,15 @@ PAID_BY = {"transfer": "transfer", "bank": "transfer", "promptpay": "promptpay",
 
 def document(*, ref: str, direction: str, doc_date: str, number: str, company: dict, party: dict, paid: bool,
              has_vat: bool, total, vat, lines: list, currency: str = "THB", slip=None, ticket="", due="", paid_by="", unnumbered=False,
-             department: str = "") -> dict:
+             department: str = "", term_days: int = 0) -> dict:
     """一张已提交的 ERP 单 → 交给网关的单据。``ticket``：还没提交的收单给收单记录名（只管这一张的答案按它记，:func:`pages`）。
     ``unnumbered``：采购单没填供应商发票号（``number`` 是我方单号）：Express 的发票号栏留空，同 Cowork（:func:`pages`，用户 12-22）；
     MR.ERP 的发票号是必填，照旧用我方单号（`mrerp.contracts`）。
 
     ``lines``：``[{name, code, unit, qty, amount（行金额，ERP 原样）, loccod, stock}]``。税前额 = 含税总额 − 税额，
     逐行金额摊成合计等于税前额（ERP 的行金额可能含税、可能没扣整单折扣），单价 = 行金额 / 数量。
-    ``department``：单头部门在账本里的码，或「不记部门」（`masters.document_department.wire`）；空的不放这一键，照旧由账本默认定。"""
+    ``department``：单头部门在账本里的码，或「不记部门」（`masters.document_department.wire`）；空的不放这一键，照旧由账本默认定。
+    ``term_days``：票面写明的账期天数，赊账单带到期日时才带，写账新建对方档用；没有不放这一键。"""
     total, vat = d(total), d(vat) if has_vat else Decimal(0)
     base = total - vat
     rows = [line for line in lines if d(line.get("qty")) > 0]
@@ -471,7 +472,7 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
             **({"paid_by": str(paid_by)} if paid and paid_by else {}),
             "paid": bool(paid), "has_vat": bool(has_vat) and vat > 0,
             # 票面的到期日 / 账期（赊账单才带）：写账按它写到期日；不带沿用对方档的账期
-            **({"due_date": str(due)[:10]} if due and not paid else {}),
+            **({"due_date": str(due)[:10], **({"credit_days": term_days} if term_days else {})} if due and not paid else {}),
             "currency": (str(currency or "THB").strip().upper() or "THB")[:3],
             "subtotal": money(base), "vat": money(vat), "total": money(total), "items": items,
             **({"department": str(department).strip()[:20]} if str(department or "").strip() else {}),
@@ -620,6 +621,7 @@ def pages(doc: dict) -> list:
         "payment_status": "paid" if doc["paid"] else "unpaid",
         "paid_by": doc.get("paid_by") or "",
         **({"due_date": doc["due_date"]} if doc.get("due_date") else {}),
+        **({credit_days.KEY: doc["credit_days"]} if doc.get("credit_days") else {}),  # 票面写明的账期天数
         # 进项按可抵进项的货票车道（有明细、按行声明库存 / 服务）
         "posting_item_type_manual": "goods",
         f"{them}_name": party["name"], f"{them}_tax": party["tax_id"], f"{them}_branch": party["branch"],
