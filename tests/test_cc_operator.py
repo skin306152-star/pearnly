@@ -243,6 +243,23 @@ assert.equal(progressText({ done: 0, total: 2, label: "waiting_computer" }), `${
   assert.equal(line(s3), `${op.nth(1, 2)} · ${op.reason.screen_locked}`);
   const stopping = markStopping(s3);
   assert.equal(project([own("entering", 46)] as any, stopping), stopping);
+  // 停下以后桥还没取到停止、又报了停下前的话：不收；点继续后不先写旧话
+  const idle = { type: "session.status_idle", id: `pop_${T}_st_47`, processed_at: at(47), stop_reason: { type: "end_turn" } };
+  const halted = project([idle, own("screen_locked", 48)] as any, stopping);
+  assert.equal(liveProgress(halted), null);
+  assert.equal(liveProgress(project([{ type: "session.status_running", id: `pop_${T}_st_49`, processed_at: at(49) }] as any, halted)), null);
+}
+// 桥上来一张才加一张：共几张沿用服务端的，不写成「第 2/2 张」
+{
+  const own = (total: number, label: string, second: number, done = 1) => ({ type: "pearnly.progress", id: `local-${T}_${done}_${label}`,
+    processed_at: at(second), tool_use_id: "", done, total, label, detail: "" });
+  let s4 = project([{ type: "session.status_running", id: `pop_${T}_st_31`, processed_at: at(30) },
+    { type: "pearnly.progress", id: `pop_${T}_pg_entering_1_31`, processed_at: at(31), tool_use_id: "", done: 1, total: 22, label: "entering" }] as any);
+  assert.equal(project([own(1, "entering", 34), own(2, "entering", 37)] as any, s4), s4);
+  s4 = project([own(2, "screen_locked", 40)] as any, s4);
+  assert.equal(progressText(liveProgress(s4)!), `${op.nth(2, 22)} · ${op.reason.screen_locked}`);
+  s4 = project([own(3, "entering", 43, 2)] as any, s4);
+  assert.equal(progressText(liveProgress(s4)!), op.nth(3, 22));
 }
 // 同一个编号再来一次、话变了（那台电脑离线 / 回到在线，D-43）：开着的页面跟着换；「正在停止」不被它换回去；更早的不倒退
 {

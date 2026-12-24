@@ -605,6 +605,25 @@ export function applyEvent(state: Projection, event: FeedEvent): Projection {
   return withDerivedStatuses(applyEventInner(state, event));
 }
 
+/** 执行电脑本页合成的进度并进来前对一下张数：桥上的批次来一张才加一张（22 张的任务录第 2 张时桥上只有 2 张），共几张沿用已知较大的；
+ *  桥上还不全时，录到第几张也不倒退。 */
+function bridged(known: ProgressEvent | undefined, event: ProgressEvent): ProgressEvent {
+  if (!known || event.total >= known.total) return event;
+  return { ...event, total: known.total, done: Math.max(known.done, event.done) };
+}
+
+/** 一条进度写进状态：同一步只认 processed_at 最新的；相同时刻认后一段的（读完各页才逐页重读），同一段认 done 大的。 */
+function withProgress(state: Projection, key: string, known: ProgressEvent | undefined, event: ProgressEvent): Projection {
+  const at = serverTime(event.processed_at) ?? Infinity;
+  const was = known ? (serverTime(known.processed_at) ?? -Infinity) : -Infinity;
+  const stage = (label: string) => (label === "checking_pages" ? 1 : 0);
+  const ahead = !known || stage(event.label) > stage(known.label) ||
+    (stage(event.label) === stage(known.label) && event.done >= known.done);
+  const newer = !known || at > was || (at === was && ahead);
+  if (!newer) return state;
+  return { ...state, messages: withoutOldResult(state.messages, event), progress: new Map(state.progress).set(key, event) };
+}
+
 /** 服务端时间（RFC 3339）→ 毫秒；解析不了回 null。小数秒只留三位：引擎给到微秒，有的浏览器多于三位就解析不了。 */
 function serverTime(iso: string | null | undefined): number | null {
   const at = Date.parse(String(iso ?? "").replace(/(\.\d{3})\d+/, "$1"));
@@ -623,26 +642,21 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
       return { ...state, notices: insertNotice(state.notices, event) };
 
     case "pearnly.progress": {
-      // 同一步只认 processed_at 最新的一条；相同时刻认后一段的（读完各页才逐页重读），同一段认 done 大的
       const key = event.tool_use_id ?? "";
       const known = state.progress.get(key);
       const own = event.id.startsWith("local-"); // 执行电脑的页面照桥合成的（每几秒一条），桥不知道点没点停止
-      if (own && known && known.done === event.done && known.total === event.total && (known.id === event.id || known.label === STOPPING)) return state;
-      if (known?.label === STOPPING && own) {
-        // 只更新张数，仍是正在停止；时间留着服务端那一刻，之后的服务端事件照常盖过它
-        return { ...state, progress: new Map(state.progress).set(key, { ...known, done: event.done, total: event.total }) };
+      if (own) {
+        if (!state.isRunning) return state; // 已经停下：桥要过几秒才取到停止，这期间报的是停下前的话
+        const now = bridged(known, event);
+        if (known && known.done === now.done && known.total === now.total && (known.label === now.label || known.label === STOPPING)) return state;
+        // 正在停止：只更新张数，仍是正在停止；时间留着服务端那一刻，之后的服务端事件照常盖过它
+        if (known?.label === STOPPING) return { ...state, progress: new Map(state.progress).set(key, { ...known, done: now.done, total: now.total }) };
+        return withProgress(state, key, known, now);
       }
       if (event.label === STOPPING && known?.id.startsWith("local-")) {
         return { ...state, progress: new Map(state.progress).set(key, event) }; // 本机时钟可能比服务端快，不按时间比
       }
-      const at = serverTime(event.processed_at) ?? Infinity;
-      const was = known ? (serverTime(known.processed_at) ?? -Infinity) : -Infinity;
-      const stage = (label: string) => (label === "checking_pages" ? 1 : 0);
-      const ahead = !known || stage(event.label) > stage(known.label) ||
-        (stage(event.label) === stage(known.label) && event.done >= known.done);
-      const newer = !known || at > was || (at === was && ahead);
-      if (!newer) return state;
-      return { ...state, messages: withoutOldResult(state.messages, event), progress: new Map(state.progress).set(key, event) };
+      return withProgress(state, key, known, event);
     }
 
     // ---------------------------------------------------------------- turns

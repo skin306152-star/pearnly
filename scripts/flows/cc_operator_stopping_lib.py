@@ -170,12 +170,14 @@ def cleanup(lab, manifest, params):
         seen["stop"].set()
         seen["thread"].join(60)
     if params["product"] == ERP:
-        # 还在电脑手上的先收回：正在写的单不许作废（12-24），暂停那条走完时第一张就是这样，停止那条中途失败也是
+        # 任务先停下：进行中的删不掉，会留在站点上；还在电脑手上的先收回：正在写的单不许作废（12-24），暂停那条走完时第一张就是这样，停止那条中途失败也是
         lab.python(manifest["site"], f"""
+if frappe.db.exists("Pearnly Express Operator Task", {params["task"]!r}):
+    frappe.db.set_value("Pearnly Express Operator Task", {params["task"]!r}, "status", "stopped", update_modified=False)
 if frappe.db.get_value("Pearnly CC Job", {params["job"]!r}, "status") == "leased":
     frappe.db.set_value("Pearnly CC Job", {params["job"]!r}, {{"status": "cancelled", "lease_device": None, "lease_expires_at": None}}, update_modified=False)
     frappe.db.set_value("Purchase Document", {params["hand"]!r}, {{"ledger_state": None, "ledger_reason": "", "ledger_job": None}}, update_modified=False)
-    frappe.db.commit()
+frappe.db.commit()
 print("{{}}")
 """)
         erp.cleanup(lab, manifest, params)

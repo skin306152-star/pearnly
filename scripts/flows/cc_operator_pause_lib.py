@@ -2,6 +2,7 @@
 
 只有执行电脑自己的 CC 窗口知道「为什么暂停」：页面每 3 秒读一次桥，把进度写进状态行。这里在页面脚本之前注入一个假桥（``PRELOAD``），
 步骤里换它报的状态：在录 → 锁屏 → 回来接着录 → 有人在用 → 又锁屏 → 录第二张。每换一次，状态行要跟着换、不刷新；停止键一直能点。
+假桥同真的一样来一张才加一张（录第一张时只有一张），共几张要沿用服务端的。
 任务与两张单同 `cc_operator_stopping_lib`（第一张电脑领走正在录，第二张排着）。真的锁屏与桌面版自己的暂停在这里验不了。
 """
 from __future__ import annotations
@@ -29,7 +30,7 @@ def steps(params, camera_code=None):
     docs = json.dumps([params["hand"], params["rest"]])
     look = (JS + "const line=()=>q('[data-slot=\"cc-run-indicator\"]')?.innerText.trim()||''; "
             "const report=(status,reason,done)=>{window.__batches=[{id:" + json.dumps(params["task"]) + ",status,reason,"
-            "docs:" + docs + ".map((doc_id,i)=>({doc_id,status:i<done?'saved':i===done?'entering':'pending'}))}];}; "
+            "docs:" + docs + ".slice(0,done+1).map((doc_id,i)=>({doc_id,status:i<done?'saved':i===done?'entering':'pending'}))}];}; "
             "const see=async(has,not)=>{const seen=await until(()=>line().includes(has)&&!not.some(w=>line().includes(w)),40); "
             "return {seen: !!seen, line: line(), stop: !!q('[data-stop]')&&!q('[data-stop]').disabled};}; ")
     both = json.dumps([LOCKED, IN_USE], ensure_ascii=False)
