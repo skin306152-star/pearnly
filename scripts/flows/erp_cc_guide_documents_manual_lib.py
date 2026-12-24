@@ -35,6 +35,10 @@ original = None
 if {original!r}:
     # 被修改的原单：识别完成的采购收单记录用网页同一个入账函数提交（备数不排写账 = 还没写进账本，CC 里能修改）
     record = frappe.get_doc(intake.DOCTYPE, {params['intake']!r})
+    read = json.loads(record.result or "{{}}")
+    for line in read.get("lines") or []:
+        line["unit"] = line.get("unit") or "ชิ้น"   # 票面写了单位：复核卡上要看得见
+    frappe.db.set_value(intake.DOCTYPE, record.name, "result", json.dumps(read, ensure_ascii=False))
     chosen = json.loads(record.line_choices or "{{}}")
     frappe.db.set_value(intake.DOCTYPE, record.name, "line_choices", json.dumps({{**chosen, "payment_decided": True}}))
     queue, push.queue = push.queue, lambda doctype, name: None

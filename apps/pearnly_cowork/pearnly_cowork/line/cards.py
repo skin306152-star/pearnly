@@ -2,7 +2,7 @@
 
 标题「复核单据 · 进项/销项」+ 副标题，进项绿、销项红；左灰标签、右粗体值；上面是 LINE 里的选择
 （目标 · 公司 · 年度、业务类型、入账方式），分隔线后是票面（单据号、日期、票种、对方名称 / 税号 / 分店 / 地址），
-再是全部明细（名称、数量 × 单价 = 金额），最后是金额与付款。字段取识别记录的主页面，与复核页同一判据。
+再是全部明细（名称、数量 单位 × 单价 = 金额），最后是金额与付款。字段取识别记录的主页面，与复核页同一判据。
 推往 ERP 的票出卡前已在 LINE 里问完要人定的题（`line.ask`，用户 11-19），答过的结果列在 LINE 的选择那一组后面（题 · 对象 → 选的值）。
 """
 import json
@@ -104,7 +104,7 @@ def _items(items, shown, written=()):
              "color": "#1B1B2B", "flex": 5, "wrap": True},
             {"type": "text", "text": _money(row.get("subtotal")) if row.get("subtotal") not in (None, "") else " ",
              "size": "xxs", "weight": "bold", "color": "#1B1B2B", "align": "end", "flex": 2, "wrap": True}]})
-        rows.append({"type": "text", "text": f"{_number(row.get('qty') or 1)} × {_money(row.get('price'))}",
+        rows.append({"type": "text", "text": " ".join(part for part in (_number(row.get("qty") or 1), str(row.get("unit") or ""), "×", _money(row.get("price"))) if part),
                      "size": "xxs", "color": "#6F688C", "wrap": True})
         if index < len(written) and written[index]:
             rows[-1]["text"] += f" · {written[index]}"  # 对到的物料、科目（会怎么写，说不准的空着）

@@ -27,6 +27,7 @@ import {
   type GuideResult, type GuideReview as FormReviewData, type GuideReviewTable, type GuideTableRow, type GuideUploads, type GuideView, HEAD_FIELDS, isDocResult, isDocReview,
   LINE_FIELDS, refusedText, reopenGuide, retryInsteadOfWrite, subsAnswered, viewGuide,
 } from "@/lib/guide-run";
+import { cn } from "@/lib/utils";
 import { ChangeList } from "./approval-bar";
 import { CardFrame, CardLine, type FrameButton } from "./card-frame";
 import { operatorTitle } from "./guide-operator";
@@ -251,8 +252,11 @@ const HEAD_LABEL: Record<(typeof HEAD_FIELDS)[number], () => string> = {
   date: () => co.proposal.date, due_date: () => co.proposal.dueDate, subtotal: () => co.proposal.beforeVat, vat: () => co.proposal.vat, total: () => co.proposal.total,
 };
 const LINE_LABEL: Record<(typeof LINE_FIELDS)[number], () => string> = {
-  description: () => guide.description, qty: () => guide.qty, unit_price: () => guide.unitPrice, amount: () => guide.amount,
+  description: () => guide.description, qty: () => guide.qty, unit: () => guide.unit, unit_price: () => guide.unitPrice, amount: () => guide.amount,
 };
+/** 这一行摆不摆单位：票面写了，或这一格能改（Cowork）。旧记录没有这一格、票面没写又不能改的不摆。 */
+const showsUnit = (row: DocRow, index: number): boolean =>
+  row.face.lines[index]?.unit !== undefined && (!!row.face.lines[index].unit || canEdit(row, `lines.${index}.unit`));
 const NUMERIC = new Set(["subtotal", "vat", "total", "printed_total", "qty", "unit_price", "amount"]);
 
 /** 一格：能改的是输入框（失焦或回车时值变了才交），不能改的是只读字；有标记的标红，写不进账本的同样标红。 */
@@ -369,7 +373,7 @@ const DocBlock: FC<{
               <ItemActions><span className="wrap-break-word text-end">{item.value}</span></ItemActions>
             </Item>
           ))}
-          {/* 明细一行一块：说明占整行，下面数量 / 单价 / 金额三格等宽一排，每格上面写自己的列名（验收 D5：列名与格子不同列） */}
+          {/* 明细一行一块：说明占整行，下面数量 / 单价 / 金额三格等宽一排（有单位的两格一排：数量｜单位、单价｜金额，同网页复核页），每格上面写自己的列名（验收 D5：列名与格子不同列） */}
           {face.lines.map((_line, index) => (
             <div key={index} data-line={index} className="flex min-w-0 flex-col gap-(--cc-space-6)" data-slot="cc-guide-line">
               <div className="flex min-w-0 items-center gap-(--cc-space-6)">
@@ -384,8 +388,8 @@ const DocBlock: FC<{
                   </Button>
                 ) : null}
               </div>
-              <div className="grid grid-cols-3 gap-(--cc-space-8)">
-                {(["qty", "unit_price", "amount"] as const).map((column) => (
+              <div className={cn("grid gap-(--cc-space-8)", showsUnit(row, index) ? "grid-cols-2" : "grid-cols-3")}>
+                {(showsUnit(row, index) ? ["qty", "unit", "unit_price", "amount"] as const : ["qty", "unit_price", "amount"] as const).map((column) => (
                   <label key={column} className="flex min-w-0 flex-col gap-(--cc-space-4)">
                     <span className="cc-askq-desc">{LINE_LABEL[column]()}</span>
                     <Cell row={row} field={`lines.${index}.${column}`} label={LINE_LABEL[column]()} disabled={disabled} onCommit={commit} fill />

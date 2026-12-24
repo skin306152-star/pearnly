@@ -137,7 +137,7 @@ const ITEMS = Array.from({ length: 40 }, (_x, i) => ({ code: `RICE-${String(i + 
 const FACES: Record<string, DocFace> = {
   "D-1": { doc_no: "IV2026-0117", party_name: "บจก. โฟลว์ ซัพพลาย", party_tax: "1111111111111", party_branch: "00000", date: "2026-11-03",
     subtotal: "1000.00", vat: "70.00", total: "1070.00",
-    lines: [{ description: "ข้าวสาร 5 กก.", qty: "10", unit_price: "100.00", amount: "1000.00" }] },
+    lines: [{ description: "ข้าวสาร 5 กก.", qty: "10", unit: "ถุง", unit_price: "100.00", amount: "1000.00" }] },
   "D-2": { doc_no: "", party_name: "ห้างหุ้นส่วนจำกัด เฮียเส็งพาณิชย์ค้าส่งบรรจุภัณฑ์พลาสติกและกระดาษทุกชนิด", party_tax: "123", party_branch: "", date: "2026-11-05", subtotal: "500.00", vat: "35.00", total: "540.00",
     lines: [{ description: "ถุงพลาสติก", qty: "5", unit_price: "100.00", amount: "500.00" }] },
 };

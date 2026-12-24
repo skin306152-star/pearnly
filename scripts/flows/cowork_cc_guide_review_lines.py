@@ -22,6 +22,7 @@ def prepare(lab, manifest):
 def steps(params, camera_code=None):
     base = lib.steps(params, camera_code)
     lines = edit_review("加删行", [["add"], ["fill", "lines.0.description", "flow extra"], ["fill", "lines.0.qty", "1"],
+                                   ["fill", "lines.0.unit", "ลัง"],
                                    ["fill", "lines.0.unit_price", "100"], ["fill", "lines.0.amount", "100"], ["add"], ["remove", 1]],
                         shot="1-lines")
     # 加删行之后先填票面（引擎转成 at=fill，主按钮「确定」）：确定后新行的题（入不入账）在判定卡上问，再回复核「立即录入」
@@ -57,11 +58,11 @@ from pearnly_cowork.history import storage
 doc = storage.project(storage.read({params['doc']!r}))
 pages = doc.get("pages") or []
 fields = (pages[0].get("fields") or {{}}) if pages else {{}}
-print(json.dumps({{"items": [{{k: row.get(k) for k in ("name", "qty", "price", "subtotal")}} for row in fields.get("items") or []]}}, default=str))
+print(json.dumps({{"items": [{{k: row.get(k) for k in ("name", "qty", "unit", "price", "subtotal")}} for row in fields.get("items") or []]}}, default=str))
 """)
     return [
-        {"case": "单据主页上的明细就是卡上留下的那一行（加的写回主页，删掉的那行不在，写入前最后那一改也在）", "seen": items,
-         "ok": items.get("items") == [{"name": "flow extra C2", "qty": "1", "price": "100", "subtotal": "100"}]},
+        {"case": "单据主页上的明细就是卡上留下的那一行（加的写回主页，单位也在，删掉的那行不在，写入前最后那一改也在）", "seen": items,
+         "ok": items.get("items") == [{"name": "flow extra C2", "qty": "1", "unit": "ลัง", "price": "100", "subtotal": "100"}]},
     ]
 
 

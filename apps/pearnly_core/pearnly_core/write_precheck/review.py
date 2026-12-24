@@ -2,7 +2,7 @@
 
 复核卡 = 写账前确认卡（`write_precheck`）+ 一批票的票面与标记。这里只定**形状与规则**，不读不存（产品经钩子读票面、存改动）：
 
-- 票面行（:func:`face`）：``{doc_no, party_name, party_tax, party_branch, date, subtotal, vat, total, lines: [{description, qty,
+- 票面行（:func:`face`）：``{doc_no, party_name, party_tax, party_branch, date, subtotal, vat, total, lines: [{description, qty, unit,
   unit_price, amount}]}``，金额是字符串（原样保留人填的值，算的时候换 ``Decimal``）。
 - 标记码（:data:`MARKS`，前端按码出四语，行上写最短的词）：number 单号、duplicate 重复、tax_id 税号、amount 金额、date 日期。
 - 校验（:func:`check`）：税号 13 位校验位、分店 5 位；未税 + 税额 = 合计（到 0.01）；税额 ≈ 未税 × 7%（差 1 泰铢内算平）；明细
@@ -27,7 +27,7 @@ from pearnly_core.tax_documents.amounts import digits, quantity, valid_tax_id
 NUMBER, DUPLICATE, TAX_ID, AMOUNT, DATE = "number", "duplicate", "tax_id", "amount", "date"
 MARKS = (NUMBER, DUPLICATE, TAX_ID, AMOUNT, DATE)
 FIELDS = ("doc_no", "party_name", "party_tax", "party_branch", "date", "due_date", "subtotal", "vat", "total")
-LINE_FIELDS = ("description", "qty", "unit_price", "amount")
+LINE_FIELDS = ("description", "qty", "unit", "unit_price", "amount")   # unit = 票面写的单位原文，空 = 票面没写
 EDITABLE = frozenset(FIELDS)
 MONEY_FIELDS = ("subtotal", "vat", "total")
 CENT = Decimal("0.01")

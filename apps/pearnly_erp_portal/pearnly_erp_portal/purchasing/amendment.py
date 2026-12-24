@@ -32,6 +32,7 @@ DUE = "printed_due"
 DUE_GIVEN = "due_given"
 PARTY_KEYS = ("supplier_name", "supplier_tax_id", "supplier_branch_no")
 LINE_COLUMNS = ("description", "qty", "unit_price")
+UNIT_SHOWN = "unit_shown"  # 原单这一行的单位，只给复核卡看：不叫 ``unit``，不然判定会当成要问单位的行，答了又不作数（照原单写）
 SRC = "src"          # 明细这一行来自原单第几行（加的行没有）
 RECOGNIZED = "recognized"   # 原单带识别标记（写账前核票面合计）
 HEAD_OFFICE = "00000"
@@ -73,11 +74,11 @@ def form_payload(name) -> dict:
 
 
 def face(payload) -> dict:
-    """复核卡的起点（收单记录的 ``result``，形状同识别结果）：原单的单头几格与每行说明 / 数量 / 单价，每行带 ``src``。"""
+    """复核卡的起点（收单记录的 ``result``，形状同识别结果）：原单的单头几格与每行说明 / 数量 / 单位（只看）/ 单价，每行带 ``src``。"""
     out = {key: _text(payload.get(key)) for key in FACE.values()}
     out["doc_date"] = out["doc_date"][:10]
     out[DUE] = due_of(payload)
-    out["lines"] = [{**{column: _text(row.get(column)) for column in LINE_COLUMNS}, SRC: index}
+    out["lines"] = [{**{column: _text(row.get(column)) for column in LINE_COLUMNS}, **({UNIT_SHOWN: _text(row["unit"])} if row.get("unit") else {}), SRC: index}
                     for index, row in enumerate(payload.get("lines") or ())]
     if not payload.get("ocr_review"):
         return out

@@ -31,7 +31,7 @@ HELP = (
     " if(!b) return {removed:false, why:'no button'}; b.click(); await until(()=>lines()===n-1&&idle(),120); await sleep(300); return {removed: lines()===n-1, lines: lines()};}; "
     "const readReview=()=>{const r=card()?.querySelector('[data-slot=\"cc-guide-review\"]'); const b=card()?.querySelector('[data-slot=\"cc-guide-confirm\"]'); "
     " return {review: !!r, source: r?.dataset.source||'', docs: [...(r?.querySelectorAll('[data-slot=\"cc-guide-doc\"]')||[])].map(d=>({doc: d.dataset.doc, blocking: !!d.dataset.blocking})), "
-    " lines: lines(), canAdd: !!card()?.querySelector('[data-slot=\"cc-guide-line-add\"]'), "
+    " lines: lines(), units: [...(r?.querySelectorAll('[data-slot=\"cc-guide-cell\"][data-field$=\".unit\"]')||[])].map(x=>({text: x.value??x.innerText.trim(), editable: x.tagName==='INPUT'})), canAdd: !!card()?.querySelector('[data-slot=\"cc-guide-line-add\"]'), "
     " canRemove: !!card()?.querySelector('[data-slot=\"cc-guide-line-remove\"]'), text: r?.innerText||'', confirm: b?b.innerText.trim():'', enabled: !!b&&!b.disabled};}; "
 )
 
