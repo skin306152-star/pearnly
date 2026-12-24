@@ -139,7 +139,8 @@ class Payload(Framework):
         self.enterContext(patch.object(service.connections, "mrerp_observed", lambda loaded, account: self.observed))
         self.enterContext(patch.object(service.choice_store, "remembered", lambda *a: {"unit": self.remembered}))
         self.enterContext(patch.object(service, "original_url", lambda doc: ""))
-        self.loaded = types.SimpleNamespace(doc=types.SimpleNamespace(name="CWEC-MR"))
+        # 同真实的 `LoadedConnection`：带连接目录快照（这里没有账套行，判方向只看本公司税号）
+        self.loaded = types.SimpleNamespace(doc=types.SimpleNamespace(name="CWEC-MR"), evidence=types.SimpleNamespace(snapshot={}))
         self.block = {"connection": "CWEC-MR", "doc_type": "purchase", "lines": []}
 
     def prepare(self, operator=None, route_device=""):
