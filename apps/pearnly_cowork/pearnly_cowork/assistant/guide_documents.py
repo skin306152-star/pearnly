@@ -4,7 +4,8 @@
 每个函数只转调已有的服务函数，不另写规则：
 
 - 交文件 / 识别：代录资料区同一个入口（`operator_source.intake` / `uploads`：存成来源文件、按这家公司现用的连接与账套交识别，
-  同录入工作台上传）。方向由识别判（票上卖方是本公司 = 销售），选了采购交了销售票由题卡的「业务对不上」一题问。
+  同录入工作台上传）。方向由识别判（票上卖方是本公司 = 销售），选了采购交了销售票由题卡的「业务对不上」一题问；判不出的按这次选的业务
+  写到票上（:func:`_declare_business`）。
 - 复核：票面形状与标记照共用契约 `pearnly_core.write_precheck.review`；改一格写回单据主页（`history.storage.update_pages`，带
   版本号、别人刚改过不覆盖），改动记进改动记录（`document_checks.record`，依据 = 复核卡上本人改的），同复核页与 CC 改单据。
 - 确定（直写）：CC 推送工具同一个服务函数（`tools.push_documents`：只推写入计划已开始的单、本对话账套）。
@@ -97,7 +98,7 @@ def _operator_task(ctx) -> str:
 
 
 def uploads(ctx, batches) -> dict:
-    """这几份识别到哪了（只读，同代录资料区）；识别完带出识别出的单，还有在读的回 ``wait``。"""
+    """这几份识别到哪了（同代录资料区）；识别完带出识别出的单（判不出方向的按这次的业务写上，:func:`_declare_business`），还有在读的回 ``wait``。"""
     from pearnly_cowork.assistant import operator_source
 
     names = [str(batch) for batch in batches or () if batch]
@@ -113,7 +114,41 @@ def uploads(ctx, batches) -> dict:
                       **({"reason_text": said} if said else {}), **progress(state)})
         wait = wait or state["state"] in ("queued", "reading")
         doc_ids.extend(document["doc_id"] for document in state.get("documents") or ())
-    return {"files": files, "doc_ids": list(dict.fromkeys(doc_ids)), "wait": wait}
+    doc_ids = list(dict.fromkeys(doc_ids))
+    _declare_business(ctx, doc_ids)
+    return {"files": files, "doc_ids": doc_ids, "wait": wait}
+
+
+def _declare_business(ctx, doc_ids) -> None:
+    """识别出的票按税号判不出进 / 销项的（买卖双方都不是本公司、本公司没填税号或填错）：这次引导选的业务（采购 / 销售）写到票上当声明
+    的方向（`storage.declare_direction`：只写还没方向的草稿票）。判得出的不写：方向照票面，选错业务的由题卡「业务对不上」一题问。
+    原来只有复核卡按业务显示，写账判定与推送都不知道（12-25 D-113：推 MR.ERP 的票抵不抵、付款一题不出，写入停在「请选择进项或销项」）。
+    当场提交（同 `operator_source._settle`：接着判卡片的预检「只是看」要回滚）；卡片「只看」那一次不写。"""
+    from pearnly_core.write_precheck import peek
+
+    business = str(ctx.get("business") or "")
+    if business not in PARTY or not doc_ids or peek.active():
+        return
+    from pearnly_cowork.assistant import tools
+    from pearnly_cowork.history import storage
+
+    anchors, unknown = tools.direction_anchors(), []
+    for doc_id in doc_ids:
+        doc = _read(doc_id)  # loop-query: 一次引导最多一张卡（引擎 DOCS_MAX），税号一批内缓存
+        if not doc or not doc.get("pages"):
+            continue
+        index, pages = _primary(doc)
+        fields = (pages[index].get("fields") or {}) if index is not None else {}
+        if not tools.judged_direction(fields, doc.get("workspace"), doc.get("push_connection"), doc.get("push_account_set"), anchors):
+            unknown.append(doc_id)
+    if not unknown:
+        return
+    try:
+        if storage.declare_direction(unknown, business):
+            frappe.db.commit()
+    except (frappe.ValidationError, frappe.PermissionError):
+        frappe.db.rollback()  # 写不上（票正被人改着等）：卡片照旧按业务显示，推送时停在要选方向
+        frappe.clear_messages()
 
 
 def failure_text(code) -> str:
