@@ -7,8 +7,8 @@
 - 每件存货按自己的计价方法（存货科目组 ISACC.METHOD，不是 ISINFO.COSMTD）与链走，算法一处：``stock_chain`` 的 ``take`` / ``put``（12-23）。
 - 减少行的明细批次栏一律照原生记写前链与当前批的指针（11-22 70EXP\\test 实录：记写后、不带指针时，财务原生存同日进货后
   Express 从这一行重算当天，把链当成空，CC 的销货被算成 200、原生 1,260；照原生记则逐栏收敛）。
-- 分仓计价（LOC_COST = Y，这个仓记着链）：用这个仓的链，写后更新它、主档抄它；排到当天已有行之前的行记开日状态、按开日的链取价
-  （存单即重算当天，库存 C）。其余用主档的链。
+- 分仓计价（LOC_COST = Y，这个仓记着链）：用这个仓的链，写后更新它、主档抄它。其余用主档的链。
+- 排到当天已有某一行之前的，记排到那里时的状态、按那时的链取价（存单即重算当天，库存 C；12-24 D-55 起插在中间的、不分仓计价的也一样）。
 - 增加：成为新的一批（LOT*），明细记写前结存（为负记 0）与当前批的指针；分仓计价的写后更新这个仓的链，主档抄它。
 
 一张单建一个 ``Book``（同一张单前面的行已经动过的结存、批，后面的行接着用）；写完由调用方在 STLOC 结存记好后
@@ -162,8 +162,8 @@ class Book:
         # 每条链此刻的状态与先进先出的后续批：(存货, 仓) = 这个仓的链，(存货, None) = 主档的链
         self.chains: Dict[Slot, stock_chain.Chain] = {}
         self.lots: Dict[Slot, List[stock_chain.Lot]] = {}
-        self.firsts: Dict[Tuple[str, str], stock_chain.DayFirst] = {}
-        self.early: Dict[Tuple[str, str], Tuple[stock_chain.Chain, List[stock_chain.Lot]]] = {}
+        self.day: Dict[Slot, List[stock_chain.DayRow]] = {}  # 单据当天各条链已有的明细，按原生重算的次序
+        self.early: Dict[Slot, Tuple[stock_chain.Chain, List[stock_chain.Lot]]] = {}  # 排到当天已有行之前的：排到那里时的状态
         # 先进先出的批要读这件存货的全部库存卡，增加的行多半用不着：只记下写前的链，真要取批时才读（``_load``）。
         # 键带「是不是开日状态」；值 = (写前的链, 只看哪天之前的批, 读之前本单已经排到后面的批)
         self.cards = stock_chain.Cards(account_dir)
@@ -193,7 +193,9 @@ class Book:
                 for code in codes})
         if self.by_place:
             self.chains.update(stock_chain.read(self.account_dir, places))
-            self.firsts.update(stock_chain.day_firsts(self.account_dir, places, self.docdat, cards=self.cards))
+        # 分仓计价、链却还在主档上的老存货：当天哪些行动过主档链没有样本，照旧按写的那一刻记
+        slots = {place for place in places if self.kept(place)} if self.by_place else {(place[0], None) for place in places}
+        self.day.update(stock_chain.day_rows(self.account_dir, slots - set(self.lots), self.docdat, cards=self.cards))
         fresh = {place if self.kept(place) else (place[0], None) for place in places} - set(self.lots)
         for slot in fresh:
             self.lots[slot] = []
@@ -251,16 +253,23 @@ class Book:
         return chain.bal > 0 or (self.methods[place[0]] == stock_chain.AVERAGE and chain.val > 0)
 
     def _state(self, place, posopr: str, seq: int) -> Tuple[Slot, bool]:
-        """这一行走哪条链、是不是开日状态：排到当天已有各行之前的，从开日的链起。"""
+        """这一行走哪条链、是不是按当天次序算的状态：排到当天已有某一行之前的，从开日的链走到它那里（``stock_chain.upto``）。"""
         slot = self._slot(place)
-        if self.kept(place):
-            if place not in self.early and stock_chain.ahead(self.firsts.get(place),
-                                                             stock_chain.order_of(posopr, self.docnum, seq)):
-                self.early[place] = stock_chain.opening(self.firsts[place]), []
-                if self.methods[place[0]] == stock_chain.FIFO:
-                    self.unread[place, True] = (self.early[place][0], self.docdat, [])
-            return slot, place in self.early
-        return slot, False
+        rows, order = self.day.get(slot), stock_chain.order_of(posopr, self.docnum, seq)
+        if slot not in self.early and stock_chain.ahead(rows, order):
+            chain, lots, method = stock_chain.opening(rows[0]), [], self.methods[slot[0]]
+            earlier = [row for row in rows if row.order < order]
+            if method == stock_chain.FIFO and stock_chain.goes_behind(chain) and all(row.qty >= 0 for row in earlier):
+                # 前面只有增加（多半是当天别的进货）：当前批不动，真要取批时才读库存卡（``_load`` 再把这几批排上去）
+                self.unread[slot, True] = (chain, self.docdat, [
+                    (row.qty, row.value, stock_chain.lot_id(self.docdat, *row.order)) for row in earlier if row.qty > 0])
+            else:
+                if method == stock_chain.FIFO:  # 要从开日的批走起
+                    chain, lots = stock_chain.fifo_cards(self.account_dir, {slot: chain}, self.docdat, cards=self.cards)[slot]
+                chain, lots = stock_chain.upto(chain, lots, earlier, order, self.docdat, method=method, digits=self.digits,
+                                               standard=self.standards.get(slot[0], Decimal(0)))
+            self.early[slot] = chain, lots
+        return slot, slot in self.early
 
     def _chain(self, slot: Slot, early: bool) -> Tuple[stock_chain.Chain, List[stock_chain.Lot]]:
         """要取批时用：这条链此刻的 (链, 后续批)。"""
@@ -298,8 +307,8 @@ class Book:
             value = given
         unit_cost = value / qty if qty and cost is None else (cost if value else Decimal(0))
         if early:
-            self.early[place] = (after, left)
-            now, later = self._chain(place, False)
+            self.early[slot] = (after, left)
+            now, later = self._chain(slot, False)
             _own, after, left = self._take(stkcod, now, later, qty)  # 当天整段重算后的当前批只看一共出了多少
             if self.methods[stkcod] == stock_chain.AVERAGE:
                 after = replace(after, val=now.val - value)
@@ -316,8 +325,8 @@ class Book:
         head = lot_number(self.docdat, posopr, self.docnum, seq)
         after, left = self._put(slot, early, qty, value, head)
         if early:
-            self.early[place] = (after, left)
-            after, left = self._put(place, False, qty, value, head)
+            self.early[slot] = (after, left)
+            after, left = self._put(slot, False, qty, value, head)
         return self._apply(stkcod, place, qty, value, unit_cost, value, before, after, left, early, posopr, seq)
 
     def _apply(self, stkcod, place, signed, signed_value, unit_cost, value, before, after, left, early, posopr, seq) -> Line:
@@ -335,7 +344,7 @@ class Book:
                 bal, raw = max(bal, Decimal(0)), before.head
         kept_bal, kept_val, kept_head = bal, before.val, stock_chain.row_head(raw, before.bal)
         own = lot_number(self.docdat, posopr, self.docnum, seq)
-        chain = self.early[place][0] if early else after
+        chain = self.early[slot][0] if early else after
         if increase and str(posopr) in _FIRST_LOT_ITSELF and self.methods[stkcod] == stock_chain.FIFO and chain.head == own \
                 and before.head in ("", stock_chain.EMPTY_HEAD) and before.bal == 0 and not before.marked:
             # 先进先出、还没有批时的第一批：原生明细记它自己这一批的数量与货值（语料进货 2,668 行、退货 313 行，12-23 真机 RR0000113 /

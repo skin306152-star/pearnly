@@ -68,6 +68,16 @@ def test_a_purchase_behind_the_current_lot_reads_only_that_day(by_place, item_re
     assert day_index == [[("DTOS(DOCDAT)", "20260115")]]
 
 
+def test_a_purchase_between_the_days_rows_still_reads_only_that_day(by_place, item_reads, day_index):
+    """当天前面有别的进货、后面有赊销：先进先出的进货不必为排次序去读这件存货的全部历史（12-24 D-55）。"""
+    assert _buy(by_place, _purchase([_item("ICE01", 4, 200.0, "stock_item")])).ok
+    assert _sell(by_place, _sale([_item("ICE01", 1, 100.0, "stock_sale")], docdate="690115")).ok
+    item_reads.clear()
+    res = _buy(by_place, _purchase([_item("ICE01", 2, 110.0, "stock_item")], ref_no="PO-2"))
+    assert res.ok, res.error
+    assert item_reads == []
+
+
 def test_a_sale_reads_the_card_of_an_item_once(by_place, item_reads, day_index):
     res = _sell(by_place, _sale([_item("ICE01", 1, 100.0, "stock_sale"), _item("ICE01", 2, 200.0, "stock_sale")]))
     assert res.ok, res.error
@@ -93,10 +103,10 @@ def test_the_day_is_read_the_same_with_and_without_the_date_index(by_place, monk
     _receipt(by_place, "RR0000011", DAY, 3, 150)
     _receipt(by_place, "HP0000001", DAY, 2, 90, loc="")
     _receipt(by_place, "RR0000012", DAY, 1, 50, code="ICE02")
-    whole = stock_chain.day_firsts(by_place, {PLACE, ("ICE02", "01")}, DAY)
-    assert whole[PLACE].order == ("0", "HP0000001", 1)  # 没写仓的行算主仓
+    whole = stock_chain.day_rows(by_place, {PLACE, ("ICE02", "01")}, DAY)
+    assert [row.order for row in whole[PLACE]] == [("0", "HP0000001", 1), ("0", "RR0000011", 1)]  # 没写仓的行算主仓
     request.getfixturevalue("day_index")
-    assert stock_chain.day_firsts(by_place, {PLACE, ("ICE02", "01")}, DAY) == whole
+    assert stock_chain.day_rows(by_place, {PLACE, ("ICE02", "01")}, DAY) == whole
     assert stock_chain.moved_that_day(by_place, "ICE02", DAY)
     assert not stock_chain.moved_that_day(by_place, "ICE02", DAY, "RR0000012")
 

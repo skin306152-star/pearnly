@@ -42,6 +42,7 @@ EMPTY_HEAD = "B/F"
 
 # 先进先出的批：进货、调增 / 完工收货、盘盈、调入、退货回仓
 RECEIPT_POSOPR = ("0", "1", ":", "3", "2")
+TRANSFER_POSOPR = ("3", "4")  # 调入、调出
 
 Key = Tuple[str, str]  # (存货码, 仓库码)
 
@@ -200,7 +201,7 @@ class Receipt(NamedTuple):
 
 
 class DayRow(NamedTuple):
-    """库存卡上某一天的一行（``day_firsts`` / ``moved_that_day`` 要用的几栏）。"""
+    """库存卡上某一天的一行（``day_rows`` / ``moved_that_day`` 要用的几栏）。"""
 
     code: str
     loccod: str
@@ -208,6 +209,9 @@ class DayRow(NamedTuple):
     head: str
     bal: Decimal
     val: Decimal
+    qty: Decimal = Decimal(0)    # 这一行动了多少库存单位（带正负）
+    value: Decimal = Decimal(0)  # 这一行的货值（正数）
+    price: Decimal = Decimal(0)  # 进货类：这一批的单价
 
 
 class Cards:
@@ -247,8 +251,10 @@ class Cards:
     def _read_day(self, docdat, codes: set) -> None:
         numbers = cdx_lookup.find_key(self.account_dir, "STCRD", [("DTOS(DOCDAT)", f"{docdat:%Y%m%d}")])
         found: Dict[str, List[DayRow]] = {}
+        digits = self.digits
         table = self._table()
         try:
+            names = {name.upper() for name in table.field_names}
             records = cdx_lookup.records(table, numbers) if numbers is not None else \
                 stock_location.rows_where(self.account_dir, table, "STCRD", "STKCOD", codes)
             for rec in records:
@@ -258,7 +264,7 @@ class Cards:
                 if head and head == lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM):
                     head, bal, val = "", Decimal(0), Decimal(0)  # 先进先出的第一批记的是它自己：写前这条链是空的
                 row = DayRow((rec.STKCOD or "").strip(), (rec.LOCCOD or "").strip(), order_of(rec.POSOPR, rec.DOCNUM, rec.SEQNUM),
-                             head, bal, val)
+                             head, bal, val, *_movement(rec, names, digits))
                 found.setdefault(row.code, []).append(row)
         finally:
             table.close()
@@ -288,6 +294,15 @@ class Cards:
         return {code: self._receipts[code] for code in codes}
 
 
+def _movement(rec, names: set, digits: int) -> Tuple[Decimal, Decimal, Decimal]:
+    """库存卡的一行动了多少：(带正负的库存数量, 货值, 进货类那一批的单价)。"""
+    lot = _receipt(rec, names, digits)
+    if lot is not None:
+        return lot.qty, lot.value, lot.price
+    qty, value = _dec(rec.XTRNQTY), _dec(rec.XTRNVAL)
+    return (-abs(qty) if qty.is_finite() else Decimal(0)), (abs(value) if value.is_finite() else Decimal(0)), Decimal(0)
+
+
 def _receipt(rec, names: set, digits: int) -> Optional[Receipt]:
     if (rec.POSOPR or "").strip() not in RECEIPT_POSOPR or not rec.DOCDAT:
         return None
@@ -306,7 +321,7 @@ def _receipt(rec, names: set, digits: int) -> Optional[Receipt]:
 
 def fifo_cards(account_dir, chains: Dict[tuple, Chain], before=None, *, cards: Optional[Cards] = None) -> Dict[tuple, Tuple[Chain, List[Lot]]]:
     """先进先出：各条链（补上当前批进货时的单价）与当前批之后还有哪些批（由早到晚；批号大于当前批的才算，
-    12-23 逐行重放）。键 (存货, 仓) 只看这个仓的批，(存货, None) 是主档链、不分仓。``before``：只看这一天之前的批（当天开日的批，见 ``day_firsts``）。
+    12-23 逐行重放）。键 (存货, 仓) 只看这个仓的批，(存货, None) 是主档链、不分仓。``before``：只看这一天之前的批（当天开日的批，见 ``day_rows``）。
     ``cards``：同一张单共用的库存卡（:class:`Cards`）。"""
     if not chains:
         return {}
@@ -406,16 +421,9 @@ def put(chain: Chain, qty: Decimal, value: Decimal, new_head: str, *, method: st
 
 # 原生存单即重算当天（11-20 69EXP 先进先出 + 分仓计价逐张实录 P0–P5）：每存一张单，Express 把这件存货在这个仓当天的全部明细
 # 按「动作类别 → 单号 → 行号」重排（进货 / 调增 1、调入 3 在前，调出 4、出库 6、调减 8 在后），从排在最前那一行记的写前结存与批次指针
-# （MREMBAL / MREMVAL / MLOTNUM）起整段重算，已存单的明细与凭证金额一起改。所以 CC 后写的行排到当天已有行前面时，这一行要记当天开日的
-# 状态（= 原来排最前那一行记的值），金额也按开日的批算；之后原生存单或「计算」就与全程原生一致。
-
-
-@dataclass(frozen=True)
-class DayFirst:
-    order: Tuple[str, str, int]  # 排序键：(动作类别, 单号, 行号)
-    head: str  # 那一行记的批次指针（原样，含「-」）
-    bal: Decimal
-    val: Decimal
+# （MREMBAL / MREMVAL / MLOTNUM）起整段重算，已存单的明细与凭证金额一起改。所以 CC 后写的行排到当天已有行前面或中间时，这一行要记
+# 排到它那里时的状态（从排最前那一行记的值起，把排在它前面的走一遍，``upto``），金额也按那时的批算；之后原生存单或「计算」就与全程原生一致。
+# 不分仓计价的账套同一条规则、走主档链（12-24：本机测试账套副本里次序有别的 57 天，47 天只有这样排接得上，按写入先后只有 1 天）。
 
 
 def order_of(posopr: str, docnum: str, seqnum) -> Tuple[str, str, int]:
@@ -427,18 +435,20 @@ def order_of(posopr: str, docnum: str, seqnum) -> Tuple[str, str, int]:
     return (str(posopr or "").strip(), str(docnum or "").strip(), seq)
 
 
-def day_firsts(account_dir, keys: Iterable[Key], docdat, *, cards: Optional[Cards] = None) -> Dict[Key, DayFirst]:
-    """各 (存货, 仓) 这一天已有明细里排在最前的那一行（没有就不在结果里）。"""
+def day_rows(account_dir, keys: Iterable[Key], docdat, *, cards: Optional[Cards] = None) -> Dict[Key, List[DayRow]]:
+    """各条链这一天已有的明细，按原生当天重算的次序（没有就不在结果里）。键 (存货, 仓) 只看这个仓的行；(存货, None) 是主档链，不分仓：
+    调拨的两行一出一进、不动主档链，不算在内。"""
     keys = set(keys)
-    out: Dict[Key, DayFirst] = {}
+    out: Dict[Key, List[DayRow]] = {}
     if not keys or docdat is None:
         return out
     main = account_rules.main_location(account_dir)
-    for code, rows in (cards or Cards(account_dir)).on(docdat, {key[0] for key in keys}).items():
-        for row in rows:
-            key = (code, row.loccod or main)
-            if key in keys and (key not in out or row.order < out[key].order):
-                out[key] = DayFirst(row.order, row.head, row.bal, row.val)
+    days = (cards or Cards(account_dir)).on(docdat, {key[0] for key in keys})
+    for key in keys:
+        code, place = key
+        rows = [row for row in days[code] if (row.order[0] not in TRANSFER_POSOPR if place is None else (row.loccod or main) == place)]
+        if rows:
+            out[key] = sorted(rows, key=lambda row: row.order)
     return out
 
 
@@ -449,15 +459,31 @@ def moved_that_day(account_dir, code: str, docdat, docnum: str = "", *, cards: O
     return any(row.order[1] != docnum for row in (cards or Cards(account_dir)).on(docdat, {code})[code])
 
 
-def opening(first: DayFirst) -> Chain:
+def opening(first: DayRow) -> Chain:
     """当天开日的链（取排最前那一行记的写前值）。"""
     head, marked = unmark(first.head)
     return Chain(head, first.bal, first.val, marked)
 
 
-def ahead(first: Optional[DayFirst], order: Tuple[str, str, int]) -> bool:
-    """这一行排在当天已有各行之前。"""
-    return first is not None and order < first.order
+def ahead(rows: Optional[List[DayRow]], order: Tuple[str, str, int]) -> bool:
+    """这一行排在当天已有的某一行之前（排在最后的照旧从链此刻的状态起）。"""
+    return bool(rows) and order < rows[-1].order
+
+
+def upto(chain: Chain, lots: Iterable[Lot], rows: Iterable[DayRow], order: Tuple[str, str, int], docdat, *, method: str, digits: int,
+         standard: Decimal = Decimal(0)) -> Tuple[Chain, List[Lot]]:
+    """从开日的链（``opening``，先进先出连同开日的批）起，把当天排在 ``order`` 之前的各行走一遍 → 这一行写前的 (链, 后续批)。
+    12-24 D-55：以前只管排在当天最前的那种，插在中间的记成了写的那一刻的结存（当天先进货、赊销，再录现销：Express 现销排在赊销前面）。"""
+    lots = list(lots)
+    for row in rows:
+        if row.order >= order:
+            break
+        if row.qty > 0:
+            own = lot_id(docdat, row.order[0], row.order[1], row.order[2])
+            chain, lots = put(chain, row.qty, row.value, own, method=method, digits=digits, lots=lots)
+        elif row.qty < 0:
+            _value, chain, lots = take(chain, -row.qty, method=method, digits=digits, lots=lots, standard=standard)
+    return chain, lots
 
 
 def _stcrd(account_dir):
@@ -585,4 +611,4 @@ def verify(account_dir, expected: Dict[Key, dict]) -> List[str]:
     return problems
 
 
-__all__ = ["AVERAGE", "Cards", "Chain", "DayFirst", "EMPTY_HEAD", "FIFO", "Lot", "RECEIPT_POSOPR", "row_head", "ahead", "applies", "day_firsts", "fifo_cards", "goes_behind", "held_lots", "lot_id", "lot_price", "methods", "moved_that_day", "opening", "order_of", "mark", "moved", "put", "read", "stored_head", "take", "unmark", "verify", "write"]
+__all__ = ["AVERAGE", "Cards", "Chain", "DayRow", "EMPTY_HEAD", "FIFO", "Lot", "RECEIPT_POSOPR", "row_head", "ahead", "applies", "day_rows", "fifo_cards", "goes_behind", "held_lots", "lot_id", "lot_price", "methods", "moved_that_day", "opening", "order_of", "mark", "moved", "put", "read", "stored_head", "take", "unmark", "upto", "verify", "write"]
