@@ -589,7 +589,8 @@ export function applyEvent(state: Projection, event: FeedEvent): Projection {
   // Replay and tail overlap by design (the stream opens before history is
   // fetched, so no gap can appear); dedupe on the persisted event id.
   // Previews carry no id and are handled by their event_id instead.
-  if (isPersisted(event)) {
+  // 执行电脑本页合成的进度（local-）不按编号去重：编号只含张数与原因，锁屏、解锁、再锁屏会用回同一个编号，按时刻先后换。
+  if (isPersisted(event) && !(event.type === "pearnly.progress" && event.id.startsWith("local-"))) {
     if (state.seen.has(event.id)) return event.type === "pearnly.progress" ? refreshed(state, event) : state;
     state = { ...state, seen: new Set(state.seen).add(event.id) };
   }
@@ -626,6 +627,7 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
       const key = event.tool_use_id ?? "";
       const known = state.progress.get(key);
       const own = event.id.startsWith("local-"); // 执行电脑的页面照桥合成的（每几秒一条），桥不知道点没点停止
+      if (own && known && known.done === event.done && known.total === event.total && (known.id === event.id || known.label === STOPPING)) return state;
       if (known?.label === STOPPING && own) {
         // 只更新张数，仍是正在停止；时间留着服务端那一刻，之后的服务端事件照常盖过它
         return { ...state, progress: new Map(state.progress).set(key, { ...known, done: event.done, total: event.total }) };

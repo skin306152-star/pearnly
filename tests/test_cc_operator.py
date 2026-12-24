@@ -228,6 +228,22 @@ assert.equal(progressText(liveProgress(state)!), `${op.nth(2, 2)} · ${op.reason
 state = project([{ type: "pearnly.progress", id: `pop_${T}_p_old`, processed_at: at(7), tool_use_id: "", done: 0, total: 2, label: "waiting_computer" }], state);
 assert.equal(liveProgress(state)!.label, "screen_locked");
 assert.equal(progressText({ done: 0, total: 2, label: "waiting_computer" }), `${op.nth(0, 2)} · ${op.queued}`);
+// 锁屏 → 解锁 → 又锁屏（执行电脑每 3 秒合成一条，编号只含张数与原因，同一句会再来）：状态行跟着换，不停在头一次的「电脑已锁屏」；
+// 同一句再来不重画；「正在停止」不被它换掉（12-24）
+{
+  const own = (label: string, second: number, done = 0) => ({ type: "pearnly.progress", id: `local-${T}_${done}_${label}`, processed_at: at(second),
+    tool_use_id: "", done, total: 2, label, detail: "" });
+  const line = (s: any) => progressText(liveProgress(s)!);
+  let s3 = project([{ type: "session.status_running", id: `pop_${T}_st_30`, processed_at: at(30) }, own("entering", 31), own("screen_locked", 34)] as any);
+  assert.equal(line(s3), `${op.nth(1, 2)} · ${op.reason.screen_locked}`);
+  assert.equal(project([own("screen_locked", 37)] as any, s3), s3);
+  s3 = project([own("entering", 40)] as any, s3);
+  assert.equal(line(s3), op.nth(1, 2));
+  s3 = project([own("screen_locked", 43)] as any, s3);
+  assert.equal(line(s3), `${op.nth(1, 2)} · ${op.reason.screen_locked}`);
+  const stopping = markStopping(s3);
+  assert.equal(project([own("entering", 46)] as any, stopping), stopping);
+}
 // 同一个编号再来一次、话变了（那台电脑离线 / 回到在线，D-43）：开着的页面跟着换；「正在停止」不被它换回去；更早的不倒退
 {
   const say = (detail: string, extra = {}) => ({ type: "pearnly.progress", id: `pop_${T}_pg_waiting_computer_0_5`, processed_at: at(5), tool_use_id: "",
