@@ -470,6 +470,9 @@ class Host:
                 presence = self.parts.get(batch_id, {}).get("presence")
                 if presence is not None:
                     presence.close()  # 录完摘键鼠钩子
+                echo = getattr(self.parts.get(batch_id, {}).get("desk"), "echo", None)
+                if echo is not None and echo.eaten:
+                    log.info("operator echo keys · batch=%s · %d kept from other windows", batch_id, echo.eaten)
                 self.notify(runner.snapshot())
 
     def _result(self, batch_id: str, doc) -> Dict:
@@ -691,7 +694,8 @@ def express_factory(state, store, settings, root: Path, notify, member=None):
                       own_pids=lambda: [int(pid) for pid in read_marks(root)],
                       ensure_login=cloud_login())
     holder: Dict = {}
-    presence = Presence(WindowsSignals(target=lambda: desk.pid), lambda: desk.last_input_tick,
+    presence = Presence(WindowsSignals(target=lambda: desk.pid, echo=getattr(desk, "echo", None),
+                                        is_express=lambda hwnd: desk.is_express(hwnd, True)), lambda: desk.last_input_tick,
                         stop_requested=lambda: holder["runner"].stop_requested(),
                         on_pause=lambda r: holder["runner"].presence_paused(r),
                         on_resume=lambda: holder["runner"].presence_resumed(),
