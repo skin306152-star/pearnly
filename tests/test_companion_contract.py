@@ -1167,11 +1167,13 @@ class Release1122Edges(unittest.TestCase):
         self.assertIn(f'"{code}"', (ROOT / "apps/pearnly_core/pearnly_core/cc_desktop/wire/ack_rules.py").read_text(encoding="utf-8"))
 
     def test_the_desktop_that_says_it_prices_pack_lines_right_is_the_one_that_does(self):
-        """D-45（12-23）：28 两端同号，是桌面版认的最高版本；报它的那一版必须带着修法（换过数量的销货行按库存单位算单价）——先报后修的话，
+        """D-45（12-23）：28 两端同号，桌面版认；电脑只报最高号，报 29（调拨带部门）也算报了 28。报它的那一版必须带着修法（换过数量的销货行按库存单位算单价）——先报后修的话，
         服务端会把票面的包装单位原样交给一台写不对的电脑。没有写账件盖 28。"""
         server = number_constants(RULES / "common.py", ("PACK_LINES_VERSION",))["PACK_LINES_VERSION"]
         self.assertEqual(_literal(COMPANION / "payload_contract.py", "PACK_LINES_PAYLOAD_VERSION"), server)
-        self.assertEqual(max(_literal(COMPANION / "payload_contract.py", "SUPPORTED_PAYLOAD_VERSIONS")), server)
+        supported = _literal(COMPANION / "payload_contract.py", "SUPPORTED_PAYLOAD_VERSIONS")
+        self.assertIn(server, supported)
+        self.assertEqual(max(supported), _literal(COMPANION / "payload_contract.py", "TRANSFER_DEPARTMENT_PAYLOAD_VERSION"))
         self.assertIn("def sale_price(", (COMPANION / "stock_units.py").read_text(encoding="utf-8"))
         self.assertEqual((COMPANION / "stock_sale.py").read_text(encoding="utf-8").count("stock_units.sale_price("), 2)  # 出库两支都用
         # 入库单的成本也看这个号（D-49）：报 28 的桌面版按票面单位的成本折成每个的
