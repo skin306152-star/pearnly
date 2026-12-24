@@ -263,10 +263,10 @@ class A12SalesPayment(unittest.TestCase):
         key = choices.supplier_subject("sales", "0105550000002", "Synthetic Customer")
         self.assertNotIn("payment", kinds(resolve(sales(document_type="tax_invoice"), "sales", remembered={"payment": {key: "credit"}})))
         self.assertNotIn("payment", kinds(resolve(sales(document_type="tax_invoice"), "sales", fixed={"payment": "cash"})))
-        # 这家在税票上答过赊销：收据仍是现销，不套；任务默认照用
+        # 这家在税票上答过赊销：收据仍是现销，不套；定时任务预设的也不套（用户 12-24「收据不吃预设，一律现销」）
         receipt = resolve(sales(document_type="receipt"), "sales", remembered={"payment": {key: "credit"}})
         self.assertEqual((kinds(receipt), receipt["applied"].get("payment")), (kinds(resolve(sales(document_type="receipt"), "sales")), None))
-        self.assertEqual(resolve(sales(document_type="receipt"), "sales", fixed={"payment": "credit"})["applied"]["payment"], "credit")
+        self.assertNotIn("payment", resolve(sales(document_type="receipt"), "sales", fixed={"payment": "credit"})["applied"])
 
     def test_written_is_not_asked(self):
         self.assertNotIn("payment", kinds(resolve(sales(payment_status="paid"), "sales", guided=True)))

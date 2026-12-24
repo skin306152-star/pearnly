@@ -802,6 +802,41 @@ class Undecided(unittest.TestCase):
     def sold(self, **fields):
         return {"document_type": "tax_invoice", "vat": "7", "subtotal": "100", "total_amount": "107", "invoice_number": "S1", **fields}
 
+    def test_a_purchase_whose_supplier_was_not_read_keeps_its_answers_to_itself(self):
+        """D-87：没读到供应商的票原来都记在「名字为空」那一个键，下一张同样没读到的照上一张的答案写、不再问。"""
+        def ask(ticket, remembered=None):
+            return C.resolve(C.ticket_fields(bill, ticket), direction="purchase", posting_kind="service", config=CONFIG, remembered=remembered or {})
+
+        for tax in ("", "01055"):  # 没读到、读了一半
+            bill = purchase(seller_name="", seller_tax=tax)
+            first = {item["kind"]: item["subject"] for item in ask("T1")["needed"]}
+            self.assertLessEqual({"payment", "account"}, set(first))
+            self.assertTrue(all(C.is_document_subject(first[kind]) for kind in ("payment", "account")), first)
+            answers = {"payment": {first["payment"]: "credit", "purchase|name:": "credit"},
+                       "account": {first["account"]: "53-01", "purchase|name:": "53-01"}}  # 旧的空名字记忆也不再认
+            self.assertEqual(ask("T1", answers)["applied"].get("payment"), "credit")
+            again = ask("T2", answers)
+            self.assertLessEqual({"payment", "account"}, set(kinds(again)))
+            self.assertNotIn("payment", again["applied"])
+        for name, tax in (("Shop A", ""), ("", SUPPLIER)):  # 读到名称或税号的照旧按这家记
+            self.assertEqual(C.answer_subject(C.ticket_fields(purchase(seller_name=name, seller_tax=tax), "T1"), "purchase"),
+                             C.supplier_subject("purchase", tax, name))
+
+    def test_a_sales_receipt_does_not_take_the_payment_a_task_presets(self):
+        """用户 12-24：收据不吃预设，一律现销；印着「未付」的照问；税票照吃预设。"""
+        sale = {"buyer_name": "Somchai", "buyer_tax": "0105562132302"}
+        for kind in ("receipt", "simplified_tax_invoice"):
+            for preset in C.PAYMENT_VALUES:
+                got = C.resolve(self.sold(document_type=kind, **sale), direction="sales", posting_kind="service", config=CONFIG, remembered={},
+                                fixed={"payment": preset})
+                self.assertEqual(("payment" in got["applied"], "payment" in kinds(got)), (False, False), (kind, preset))
+        unpaid = C.resolve(self.sold(document_type="receipt", payment_method="unpaid", **sale), direction="sales", posting_kind="service",
+                           config=CONFIG, remembered={}, fixed={"payment": "credit"})
+        self.assertIn("payment", kinds(unpaid))
+        invoice = C.resolve(self.sold(**sale), direction="sales", posting_kind="service", config=CONFIG, remembered={}, fixed={"payment": "credit"})
+        self.assertEqual((invoice["applied"]["payment"], invoice["applied"]["payment_from"]), ("credit", "task_default"))
+        self.assertEqual(C.task_fixed({"payment": "credit", "vat": "claim"}, {"document_type": "receipt"}, "purchase"), {"payment": "credit", "vat": "claim"})
+
     def test_a_tax_invoice_whose_customer_was_not_read_stops_for_a_person(self):
         asked = self.ask(self.sold(), "sales")
         item, payment = asked["needed"]  # 付款没写的税票同时问现销 / 赊销（用户 12-23），没读到客户的只管这一张

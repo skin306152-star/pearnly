@@ -723,8 +723,7 @@ def _set_document_payment(doc, value) -> int:
     direction = str(fields.get("direction") or "")
     if direction not in ("purchase", "sales") or value not in choice_rules.PAYMENT_VALUES:
         frappe.throw(_("cowork.choice.invalid"))
-    side = "buyer" if direction == "sales" else "seller"
-    subject = choice_rules.supplier_subject(direction, fields.get(f"{side}_tax"), fields.get(f"{side}_name"))
+    subject = choice_rules.answer_subject(fields, direction)
     return int(bool(service._document_payment(doc, fields, direction,
                                               [{"kind": PAYMENT, "subject": subject, "value": value}])))
 
@@ -736,7 +735,7 @@ def decided_items(decision, fields, direction) -> list:
     applied, decided_by = decision.get("applied") or {}, decision.get("decided_by") or {}
     side = "buyer" if direction == "sales" else "seller"
     name, tax = fields.get(f"{side}_name"), fields.get(f"{side}_tax")
-    subject = choice_rules.supplier_subject(direction, tax, name)
+    subject = choice_rules.answer_subject(fields, direction)
     sources = decision.get("account_sources")
     lines, every = _line_account_items(applied, sources, fields, direction, name, tax)
     out = []
@@ -755,6 +754,8 @@ def decided_items(decision, fields, direction) -> list:
             own, source = applied["vat_subject"], card.DOCUMENT  # 这张票自己答的（没读到买方、票种认不出）：改也只改这一张
         if not value or not source or not subject:
             continue
+        if source == card.REMEMBERED and choice_rules.is_document_subject(own):
+            source = card.DOCUMENT  # 没读到对方的票：答案只管这一张，不说成「这家记住的」
         item = {"kind": kind, "subject": own, "label": str(name or ""), "value": value, "source": source,
                 "direction": direction}
         if kind == "payment":

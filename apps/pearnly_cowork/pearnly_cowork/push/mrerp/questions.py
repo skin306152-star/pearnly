@@ -54,7 +54,7 @@ def _own(workspace, connection, account_set) -> str:
 def view(doc, fields, direction, connection, account_set, *, fixed=None, original="", again=False) -> dict:
     """→ ``{"needed": [题], "applied": {类: 值}}``。``fields`` 是主页字段（带 ``ticket_key``）；``fixed`` 是任务默认，只管小票的税额与付款。
     ``again``：不看记住的，这张票会问的题全列（核答案用：别处刚答过的也能再答）。"""
-    remembered, fixed = {} if again else store.remembered(connection, account_set), fixed or {}
+    remembered, fixed = {} if again else store.remembered(connection, account_set), rules.task_fixed(fixed, fields, direction) or {}
     needed, applied = [], {}
 
     def settle(kind, subject, question, default=""):
@@ -72,7 +72,7 @@ def view(doc, fields, direction, connection, account_set, *, fixed=None, origina
             settle("vat", subject, {"label": str(fields.get("seller_name") or ""), "options": [{"code": code} for code in rules.VAT_VALUES],
                                     **({"undecided": undecided} if undecided else {})}, "" if undecided else fixed.get("vat"))
         if str(fields.get("posting_payment_manual") or "").strip() not in rules.PAYMENT_VALUES and not payment_written(fields):
-            settle("payment", rules.supplier_subject("purchase", fields.get("seller_tax"), fields.get("seller_name")),
+            settle("payment", rules.answer_subject(fields, "purchase"),
                    {"label": str(fields.get("seller_name") or ""), "options": [{"code": code} for code in rules.PAYMENT_VALUES]}, fixed.get("payment"))
     elif direction == "sales":
         missing = rules.customer_missing(fields)
@@ -83,10 +83,8 @@ def view(doc, fields, direction, connection, account_set, *, fixed=None, origina
         receipt = str(fields.get("document_type") or "") != "tax_invoice"
         if manual not in rules.PAYMENT_VALUES and not payment_written(fields) and (
                 sale_payment_unclear(fields) or payment_contradicts(fields) or (missing and receipt)):
-            subject = rules.party_document_subject(fields, "sales") if missing else \
-                rules.supplier_subject("sales", fields.get("buyer_tax"), fields.get("buyer_name"))
-            settle("payment", subject, {"label": str(fields.get("buyer_name") or ""),
-                                        "options": [{"code": code} for code in rules.PAYMENT_VALUES]}, fixed.get("payment"))
+            settle("payment", rules.answer_subject(fields, "sales"),
+                   {"label": str(fields.get("buyer_name") or ""), "options": [{"code": code} for code in rules.PAYMENT_VALUES]}, fixed.get("payment"))
     for item in needed:
         value, source, note = preselect.propose(item, fields=fields, direction=direction)
         if value:

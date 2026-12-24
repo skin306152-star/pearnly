@@ -257,8 +257,8 @@ PER_DOCUMENT = (DETAIL,)
 # 同税号几个对方档、这张票没有记号时只管这一张的对方档答案（归类键 ``方向|税号|doc:票号``，`choices.is_document_subject`，12-14）：
 # 同上，不列、按天清
 PARTY_DOCUMENT_LIKE = "%|doc:%"
-# 答案能只管一张票的类：对方档；定不了抵不抵的采购票（没读到买方、票种认不出）；没读到客户的销售票的付款（12-23）
-DOCUMENT_ANSWERED = ("party", "vat", "payment")
+# 答案能只管一张票的类：对方档；定不了抵不抵的采购票（没读到买方、票种认不出）；没读到对方的票的付款、整单科目、服务品税口径（12-24）
+DOCUMENT_ANSWERED = ("party", "vat", "payment", "account", "service_vat")
 
 
 def of_sets(connection, account_sets) -> list:
