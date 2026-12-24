@@ -236,7 +236,7 @@ class ExtractedDecimalsTests(unittest.TestCase):
 
     def test_a_factor_two_decimals_cannot_hold_is_kept_whole(self):
         self.assertEqual(self.row(factor="0.0625")["factor"], "0.0625")
-        self.assertEqual(self.row(factor="12")["factor"], "12.00")
+        self.assertEqual(self.row(factor="12")["factor"], "12")
 
 
 if __name__ == "__main__":

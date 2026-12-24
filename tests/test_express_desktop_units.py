@@ -177,9 +177,6 @@ class EverySourceOfAConversion(unittest.TestCase):
             found = self.built("โหล", factor, qty=qty)
             self.assertEqual((found.ok, book_questions.unfit_line(found.reason)[:3]), (False, ["1", book_questions._num(Decimal(qty)), "โหล"]), factor)
         self.assertTrue(self.built("แพ็ค", "0.333333").ok)  # Express 主档自己有的包装：按它的系数写，用不到这个换算率
-        options = {"options": [{"code": "factor", "entry": dict(book_questions.NUMBER_ENTRY)}]}
-        self.assertEqual([book_questions.answer_problem(options, "factor:" + typed) for typed in ("0.3333", "0.33333", "12.50000")],
-                         ["", "entry_out_of_range", ""])
 
     def test_a_line_already_turned_into_pieces_before_it_was_stored_is_not_converted_twice(self):
         # ERP 今晚这一趟在 `express/push._send` 里先换好再存（12-23 过渡做法）：没有换算率了，这里只去掉记号

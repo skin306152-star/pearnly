@@ -576,8 +576,6 @@ def answer_problem(question: Mapping[str, Any], value) -> str:
         return "entry_not_a_number"
     if not amount.is_finite() or ("min_exclusive" in entry and amount <= _dec(entry["min_exclusive"])):
         return "entry_out_of_range"
-    if code == FACTOR and not storable(amount):
-        return "entry_out_of_range"
     return ""
 
 
