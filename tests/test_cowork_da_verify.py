@@ -213,7 +213,7 @@ class HistoryVersion(unittest.TestCase):
         self.assertEqual(history_rules.stamp(settled, {"read_at": "2026-09-01T00:00:00Z"})["version"], 1)  # 旧存的
         self.assertIsNone(history_rules.stamp(None, stored))
         source = (APP / "readback/history.py").read_text(encoding="utf-8")
-        self.assertIn('rules.stamp(rules.settled(out["accounts"], now.date(), stored.get("taken_at")), stored)', source)
+        self.assertIn('rules.stamp(rules.settled(out["accounts"], site_time.today(), stored.get("taken_at")), stored)', source)
 
     def test_the_judgement_reads_the_day_the_history_was_read(self):
         decide = (APP / "push/express/decide.py").read_text(encoding="utf-8")
