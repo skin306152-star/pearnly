@@ -22,7 +22,8 @@ TITLE_WIDTH = 26
 # 概括时只给模型看首条消息开头这么多字、CC 第一段回复开头这么多字：标题只看开头就够，输入短、花费小。
 TITLE_SOURCE_MAX = 1_000
 TITLE_REPLY_MAX = 400
-TEXT_MAX = 20_000
+TEXT_MAX = 20_000          # 用户自己打的字；附件说明一行约 100 字，不占它（几百份文件就到了）
+ATTACHMENT_NOTE_MAX = 200_000  # 附件说明整段：约 2000 份
 DENY_MAX = 2_000
 # 一次工具结果最多交给模型这么多字：结果整段留在对话里、后面每一轮都要再读一遍（占上下文、按量计费），约 200 张单的清单就到。
 # 超过时不切字符：清单少列几条、写明列了几条共几条（:func:`fit_result`），模型翻页或分批再取。
@@ -81,8 +82,10 @@ def message_text(value) -> str:
     text = str(value or "").strip()
     if not text:
         raise ContractError("message is empty")
-    if len(text) > TEXT_MAX:
-        raise ContractError("message too long")
+    note = ATTACHMENT_NOTE.search(text) if len(text) <= TEXT_MAX + ATTACHMENT_NOTE_MAX else None
+    typed = text[:note.start()] if note else text
+    if len(typed) > TEXT_MAX or len(text) - len(typed) > ATTACHMENT_NOTE_MAX:
+        raise ContractError("message too long", key="assistant.messageTooLong", values=(TEXT_MAX,))
     return text
 
 

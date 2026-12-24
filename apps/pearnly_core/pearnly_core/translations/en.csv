@@ -530,6 +530,7 @@ Master Data,Master Data
 Match result must be unmatched / existing customer / new customer,Match result must be unmatched / existing customer / new customer
 Max Payload Version,Max Payload Version
 Max Retries,Max Retries
+"Message too long, up to {0} characters","Message too long, up to {0} characters"
 Missing code or state,Missing code or state
 Month,Month
 Most used fitting group in the account set,Most used fitting group in the account set
@@ -1177,6 +1178,7 @@ account.themeDark,Pearnly Dark
 account.themeLight,Pearnly Light
 account.usernameFormat,"Username must contain 3–30 letters, digits, dots, underscores or hyphens."
 account.usernameTaken,This username is already in use.
+assistant.messageTooLong,"Message too long, up to {0} characters"
 assistant.tool.declined,Change declined
 assistant.tool.refused,Request refused
 assistant.tool.unavailable,This action is not supported on this site

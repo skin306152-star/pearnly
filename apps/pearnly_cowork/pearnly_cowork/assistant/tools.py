@@ -556,9 +556,6 @@ def _attach_waiting(rows) -> None:
             row["waiting"] = _reason(express_wait.CODE)
 
 
-CONVERSATION_DOCUMENTS_MAX = 500
-
-
 def _conversation_documents() -> list:
     """本对话附件识别出的单（``cowork_list_documents`` 的 ``this_conversation``，11-10 线上压测 S1）：每个用户附件按识别时的
     请求号（``assistant:<附件>``，重试的 ``:2``…）找本人的识别批次，代录随消息发出交给任务的那份（`files.taken`）也算；
@@ -584,7 +581,7 @@ def _conversation_documents() -> list:
             names += _recognition().detail(batch).get("history_records") or []
         except (frappe.DoesNotExistError, frappe.PermissionError):
             frappe.clear_messages()
-    return list(dict.fromkeys(names))[:CONVERSATION_DOCUMENTS_MAX]
+    return list(dict.fromkeys(names))
 
 
 def list_documents(tool_input) -> str:

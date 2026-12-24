@@ -3769,6 +3769,13 @@ class ConversationDocumentsTests(unittest.TestCase):
         self.assertIn("this_conversation", declared["input_schema"]["properties"])
         self.assertIn("never filter them by the work month", declared["description"])
 
+    def test_more_than_five_hundred_documents_are_all_found(self):
+        # 限制整改 M29：原来只取前 500 张、不说
+        many = [f"M{n}" for n in range(620)]
+        with mock.patch.object(tools, "_recognition", lambda: types.SimpleNamespace(detail=lambda batch: {
+                "history_records": many if batch == "B-A" else []})):
+            self.assertEqual(tools._conversation_documents(), many)
+
     def test_nothing_recognized_here_lists_nothing(self):
         frappe.calls.clear()
         with mock.patch.object(tools, "_recognition", lambda: types.SimpleNamespace(detail=lambda batch: {})):

@@ -867,6 +867,7 @@ Checked your account	已查看账号信息	ตรวจสอบข้อมู�
 The tool failed. Try again later.	工具执行失败，请稍后再试。	เครื่องมือทำงานไม่สำเร็จ โปรดลองอีกครั้งภายหลัง	ツールの実行に失敗しました。しばらくしてからもう一度お試しください。
 Change declined	已拒绝此更改	ปฏิเสธการเปลี่ยนแปลงนี้แล้ว	この変更は拒否されました	assistant.tool.declined
 This action is not supported on this site	本站不支持此操作	เว็บไซต์นี้ไม่รองรับการดำเนินการนี้	このサイトではこの操作に対応していません	assistant.tool.unavailable
+Message too long, up to {0} characters	消息过长，最多 {0} 字	ข้อความยาวเกินไป สูงสุด {0} ตัวอักษร	メッセージが長すぎます（{0} 文字まで）	assistant.messageTooLong
 Request refused	请求被拒绝	คำขอถูกปฏิเสธ	リクエストが拒否されました	assistant.tool.refused
 No file was received.	未收到文件。	ไม่ได้รับไฟล์	ファイルを受信していません。
 Conversation not found	未找到对话	ไม่พบการสนทนา	会話が見つかりません

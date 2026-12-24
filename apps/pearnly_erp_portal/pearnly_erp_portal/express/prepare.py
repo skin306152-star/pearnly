@@ -169,7 +169,7 @@ def party_needed(doc, company_row):
         same = [row for row in rows if name in choice_rules.norm_name(row.get("name"))
                 or (choice_rules.norm_name(row.get("name")) or "\0") in name]
     options = [{"code": row["code"], "name": row.get("name") or "", "branch": choice_rules.branch5(row.get("branch"))}
-               for row in (same or rows)[:2000]]
+               for row in (same or rows)]
     several = choice_rules.several_party_question(contracts.pages(doc)[0]["fields"], doc["direction"], rows)
     if several:
         # 同税号几个档（12-14 每批必选）：同写账规则那一题，答了记在这张票上

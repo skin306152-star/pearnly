@@ -120,6 +120,8 @@ class StockToMrErp(unittest.TestCase):
         self.assertEqual(payload["kind"], "out")
         self.assertEqual(payload["lines"], [{"code": "P0001", "store": "0001", "qty": "24"}])  # 2 箱 × 12
         self.assertEqual((payload["number"], payload["date"], payload["notes"][0]), ("OUT-1", "2026-11-03", "เบิกใช้"))
+        # 说明长过一格（50 字）的接着写第二格，第三格仍是我方单号；调拨 / 调整走同一处
+        self.assertEqual(stock._notes({"remark": "ก" * 50 + "ข" * 30, "number": "OUT-1"}), ["ก" * 50, "ข" * 30, "OUT-1"])
         self.assertEqual(STOCK_CALLS[0]["target"], {"account_set": "15:1"})
 
     def test_a_receipt_carries_the_cost_per_stock_unit_and_one_without_a_cost_leaves_it_to_mrerp(self):

@@ -199,6 +199,14 @@ class ContractTests(unittest.TestCase):
             contracts.message_text("   ")
         with self.assertRaises(contracts.ContractError):
             contracts.message_text("x" * (contracts.TEXT_MAX + 1))
+        # 附件说明不占打字的字数（限制整改 M13：两百来份文件时整条消息发不出去，还回一句英文）
+        note = "\n\n[Attached files, mounted read-only in the sandbox:\n" + "\n".join(
+            f"- scan-2026-12-{n:04d}.jpg → /mnt/session/uploads/file_{n:024d}/scan-2026-12-{n:04d}.jpg" for n in range(400)) + "]"
+        self.assertGreater(len(note), contracts.TEXT_MAX)
+        self.assertEqual(contracts.message_text("งวด 12" + note), "งวด 12" + note)
+        with self.assertRaises(contracts.ContractError) as too_long:
+            contracts.message_text("x" * (contracts.TEXT_MAX + 1) + note)
+        self.assertEqual((too_long.exception.key, too_long.exception.values), ("assistant.messageTooLong", (contracts.TEXT_MAX,)))
         self.assertEqual(contracts.title_from("  a \n b  " + "c" * 100), ("a b " + "c" * 100)[:contracts.TITLE_MAX])
 
     def test_confirmations(self):

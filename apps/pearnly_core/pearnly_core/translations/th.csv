@@ -531,6 +531,7 @@ Master Data,ข้อมูลหลัก
 Match result must be unmatched / existing customer / new customer,ผลการจับคู่ต้องเป็น «ยังไม่จับคู่» «ลูกค้าที่มีอยู่» หรือ «ลูกค้าใหม่» เท่านั้น
 Max Payload Version,เวอร์ชันข้อมูลสูงสุด
 Max Retries,จำนวนครั้งลองใหม่สูงสุด
+"Message too long, up to {0} characters",ข้อความยาวเกินไป สูงสุด {0} ตัวอักษร
 Missing code or state,ขาด code หรือ state
 Month,เดือน
 Most used fitting group in the account set,กลุ่มที่ใช้มากที่สุดในชุดบัญชี
@@ -1179,6 +1180,7 @@ account.themeDark,Pearnly โหมดมืด
 account.themeLight,Pearnly โหมดสว่าง
 account.usernameFormat,ชื่อผู้ใช้ต้องมี 3–30 ตัว เป็นตัวอักษรอังกฤษ ตัวเลข จุด ขีดล่าง หรือขีดกลาง
 account.usernameTaken,ชื่อผู้ใช้นี้ถูกใช้งานแล้ว
+assistant.messageTooLong,ข้อความยาวเกินไป สูงสุด {0} ตัวอักษร
 assistant.tool.declined,ปฏิเสธการเปลี่ยนแปลงนี้แล้ว
 assistant.tool.refused,คำขอถูกปฏิเสธ
 assistant.tool.unavailable,เว็บไซต์นี้ไม่รองรับการดำเนินการนี้

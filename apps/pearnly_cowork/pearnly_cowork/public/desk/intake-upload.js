@@ -30,13 +30,13 @@
 		submitting: "Submitting", waiting: "cowork.intake.waitingRoom", recognizing: "intake.status.recognizing",
 		recognized: "intake.status.recognized", not_invoice: "not_invoice", failed: "Failed"};
 	// 识别是后台排队做的：受理后按旧线上 `ocr-job-poll.ts` 的节奏轮询批次，直到有结论。
-	//   每 1.5 秒一次、最长 60 分钟（服务端排队 30 分钟没开始才过期、开始处理后不再按提交时间过期；
-	//   原来 20 分钟就在页面上判超时，服务端其实还在做 · 2026-09-28 压测）；连续 10 次读不到状态（约 15 秒）才算失联。
+	//   成不成只听服务端的（排队 30 分钟没开始就过期，开始后做完或失败都有结论），页面自己不判超时：原来满 60 分钟写「失败」，
+	//   服务端其实还在做，结果之后照样出现（限制整改 M15）。等满 60 分钟后改成一分钟问一次。
 	// 识别有结论时服务端推一条「pearnly_ocr_work」，收到就立刻读结果；开始识别时推一条（带 reading），每读完一页也推一条
 	// （带 pages_done），直接更新等候页上的「识别中 / 第几页」。
 	// 轮询只作兜底：实时连接在线时 20 秒一次，连接不在时照旧 5 秒一次（2026-10-01 生产压测：每人同时等 6 份、每份每 5 秒
 	// 读一次状态，上百人同时用时网页进程被这些读状态占满）。连续 4 次读不到状态才算失联。
-	const POLL = {every_ms: 5000, pushed_ms: 20000, max_ms: 60 * 60 * 1000, soft_fails: 4};
+	const POLL = {every_ms: 5000, pushed_ms: 20000, slow_after_ms: 60 * 60 * 1000, slow_ms: 60000, soft_fails: 4};
 	const woken = new Map();  // 批次名 → 唤醒它的等待
 	const progressed = new Map();  // 批次名 → 收到按页进度时调用
 	const listen = () => {
@@ -1313,8 +1313,8 @@
 				}
 				if (batch && (FINISHED.has(batch.state) || BROKEN.has(batch.state))) return batch;
 				if (batch && on_progress) on_progress(batch);
-				if (Date.now() - started > POLL.max_ms) return {state: "failed", last_code: "timeout"};
-				await Promise.race([sleep(poll_ms()), new Promise(resolve => woken.set(name, resolve))]);
+				const pause = Date.now() - started > POLL.slow_after_ms ? POLL.slow_ms : poll_ms();
+				await Promise.race([sleep(pause), new Promise(resolve => woken.set(name, resolve))]);
 				woken.delete(name);
 			}
 			return null;

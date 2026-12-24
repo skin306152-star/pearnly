@@ -100,6 +100,12 @@ def _plain(value) -> str:
     return "0" if text in ("-0", "") else text
 
 
+def _notes(body) -> list:
+    """MR.ERP 备注三格、每格 50 字（`push.xlsx.stock` 的 ``NOTE_MAX``）：单据的说明接着写进前两格，第三格是我方单号。"""
+    remark = str(body.get("remark") or "")
+    return [remark[:50], remark[50:100], str(body.get("number") or "")[:50]]
+
+
 def payload(name, body, menus, defaults) -> dict:
     """共用层 `push.stock.execute` 的载荷（见那边文件头）；物料 / 仓库码缺了回 ``{"hold": 原因}``。"""
     direction = frappe.db.get_value(DOCTYPE, name, "direction")
@@ -118,9 +124,8 @@ def payload(name, body, menus, defaults) -> dict:
         if kind == IN and cost is not None:
             line["price"] = _plain(cost.quantize(Decimal("0.0001")))
         lines.append(line)
-    notes = [str(body.get("remark") or "")[:50], "", str(body.get("number") or "")[:50]]
     return {"payload": {"kind": kind, "number": str(body.get("number") or "")[:18], "date": body["date"],
-                        "notes": notes, "lines": lines, "menu": (menus or {}).get(menu_kind(direction, purpose)) or "",
+                        "notes": _notes(body), "lines": lines, "menu": (menus or {}).get(menu_kind(direction, purpose)) or "",
                         "defaults": dict(defaults or {})}}
 
 
@@ -144,7 +149,7 @@ def form_payload(direction, body, menus, defaults) -> dict:
                 line["price"] = _plain(cost.quantize(Decimal("0.0001")))
         lines.append(line)
     out = {"kind": direction, "number": str(body.get("number") or "")[:18], "date": body["date"],
-           "notes": [str(body.get("remark") or "")[:50], "", str(body.get("number") or "")[:50]], "lines": lines,
+           "notes": _notes(body), "lines": lines,
            "menu": (menus or {}).get(menu_kind(direction)) or "", "defaults": dict(defaults or {})}
     if direction == TRANSFER:
         if not str(body.get("loccod") or "").strip() or not str(body.get("to_loccod") or "").strip():

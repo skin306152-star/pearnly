@@ -531,6 +531,7 @@ Master Data,主数据
 Match result must be unmatched / existing customer / new customer,匹配结果必须为「未匹配」「已有客户」或「新建客户」
 Max Payload Version,最高载荷版本
 Max Retries,最大重试次数
+"Message too long, up to {0} characters",消息过长，最多 {0} 字
 Missing code or state,缺少 code 或 state
 Month,月份
 Most used fitting group in the account set,账套里用得最多的合格组
@@ -1179,6 +1180,7 @@ account.themeDark,Pearnly 深色
 account.themeLight,Pearnly 浅色
 account.usernameFormat,用户名须为 3–30 位字母、数字、点、下划线或短横线。
 account.usernameTaken,该用户名已被使用。
+assistant.messageTooLong,消息过长，最多 {0} 字
 assistant.tool.declined,已拒绝此更改
 assistant.tool.refused,请求被拒绝
 assistant.tool.unavailable,本站不支持此操作
