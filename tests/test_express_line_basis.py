@@ -198,5 +198,27 @@ class Everywhere(unittest.TestCase):
         self.assertEqual(card.expand(built, [{"key": asked["unit"]["key"], "value": "factor"}])[1][0]["code"], card.ERR_NOT_OFFERED)
 
 
+
+class ExtractedDecimalsTests(unittest.TestCase):
+    """写账件明细不把换算出来的数取成两位（D-97）：换成库存单位的数量、两位写不下的换算率原样带；票面数量照旧两位。"""
+
+    def row(self, **extra):
+        from decimal import Decimal
+
+        from pearnly_core.express_rules.push import common
+
+        item = {"name": "A", "qty": "0.625", "unit": "กล่อง", "price": "320", "subtotal": "200.00", "code": "A1", **extra}
+        return common.extract_line_items({"items": [item]}, Decimal("200"), item_mode=common.ITEM_MODE_STOCK)["items"][0]
+
+    def test_a_converted_quantity_is_kept_whole(self):
+        self.assertEqual(self.row(converted=True)["qty"], "0.625")
+        self.assertEqual(self.row(converted=True, qty="2.00")["qty"], "2")
+        self.assertEqual(self.row(qty="2")["qty"], "2.00")
+
+    def test_a_factor_two_decimals_cannot_hold_is_kept_whole(self):
+        self.assertEqual(self.row(factor="0.0625")["factor"], "0.0625")
+        self.assertEqual(self.row(factor="12")["factor"], "12.00")
+
+
 if __name__ == "__main__":
     unittest.main()

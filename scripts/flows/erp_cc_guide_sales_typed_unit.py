@@ -52,7 +52,7 @@ TYPE = """row.typed=[];
 
 def steps(params, camera_code=None):
     start = "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(box, words[fill]==='填单位成本'?GIVEN:FACTOR);\n   box.dispatchEvent(new Event('input',{bubbles:true})); await sleep(300);"
-    pick = "words.findIndex(w=>/ = \\\\? กล่อง$/.test(w)||w==='填单位成本')"
+    pick = "words.findIndex(w=>/ = \\? กล่อง$/.test(w)||w==='填单位成本')"
     answer = base.ANSWER
     for old, new in ((start, "if(words[fill]!=='填单位成本'){" + TYPE.replace("TYPED", json.dumps(TYPED)) + "} else {" + start + "}"),
                      (pick, f"words.findIndex(w=>w==={json.dumps(TOLD, ensure_ascii=False)}||w==='填单位成本')")):

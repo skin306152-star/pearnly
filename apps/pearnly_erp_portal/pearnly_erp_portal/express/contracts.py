@@ -613,6 +613,7 @@ def pages(doc: dict) -> list:
         **({"buyer_customer_no": party.get("customer_no") or ""} if doc["direction"] != "purchase" else {}),
         "items": [{"name": item["name"], "qty": item["qty"], "price": item["price"], "subtotal": item["amount"],
                    "unit": item["unit"], "code": item["code"], "loccod": item["loccod"],
+                   **({"converted": True} if item.get("converted") else {}),
                    **({"factor": item["factor"]} if item.get("factor") else {}),
                    **({pack_lines.KEY: item[pack_lines.KEY]} if pack_lines.of(item) else {}),
                    **({"vat_exempt": True} if item.get("vat_exempt") else {}),
