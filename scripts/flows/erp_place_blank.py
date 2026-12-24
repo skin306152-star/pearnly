@@ -3,7 +3,7 @@
 两套数据的公司都有几个仓。先给管理员留下以前版本记过的「上次用的仓」（每种单都记着同一个仓），公司的收银台也挂着仓——以前的版本
 按这两样预填，所以改回去这条就红。然后逐个打开：采购、销售、入库、出库、物料调整、调拨、新建盘点，没接账本的公司另加录入期初、
 新建物料里的期初：仓库栏都空着；采购、入库加第二行跟第一行选的仓；多仓不选仓，入库交不上去。
-单仓公司照旧直接用那一个仓、不出仓库栏：同一个接口按公司问一次（停用到只剩一个仓的公司另建一家来问）。
+单仓公司照旧直接用那一个仓、不出仓库栏：同一个接口按公司问一次（单仓公司另建一家来问）。
 """
 from __future__ import annotations
 
@@ -129,10 +129,9 @@ print(json.dumps({{"entries": frappe.db.count("ERP Stock Entry", {{"owner": {USE
 
 
 def cleanup(lab, manifest, params):
-    """这一遍留给管理员的旧记忆、建的单仓公司（停用）收掉，不影响别的流程（成功、失败、超时都跑）。"""
+    """这一遍留给管理员的旧记忆收掉，不影响别的流程（成功、失败、超时都跑）；建的单仓公司由收尾统一删。"""
     lab.python(manifest["site"], f"""
 frappe.defaults.clear_user_default("pearnly_last_warehouse", {USER!r})
-frappe.db.set_value("ERP Company", {params['single']!r}, "is_active", 0)
 frappe.db.commit()
 print(json.dumps({{"ok": True}}))
 """)
