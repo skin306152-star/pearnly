@@ -1775,6 +1775,7 @@ The start date is after the due date,开始日期不能晚于到期日
 The stock count changed. Review the differences again.,盘点数据已变化，请重新查看并确认差异。
 "The stock lines could not be posted. Check the items, quantities and prices",无法记录库存明细，请核对品名、数量和单价
 The supplier is missing. Add it and submit again.,缺少供应商，请补充后重新提交
+The tax invoice has no VAT amount,税务发票没有税额
 The total does not match the printed total,合计与票面合计不一致
 The total is invalid,合计无效
 The total is missing. Add it and submit again,缺少合计金额，请补充后重新提交
@@ -2757,6 +2758,7 @@ express.reason.periodOutside,日期不在账套期间内
 express.reason.posNetNegative,当天退货冲减后为负数
 express.reason.printedTotalMismatch,合计与票面合计不一致
 express.reason.printedTotalMissing,没有票面合计
+express.reason.printedVatMissing,税务发票没有税额
 express.reason.reading,正在读取 Express 账套
 express.reason.refundCrossYear,原单与退货在不同年度账套
 express.reason.refundItems,退货明细须为 Express 库存商品

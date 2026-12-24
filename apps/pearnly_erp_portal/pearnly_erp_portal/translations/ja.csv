@@ -1775,6 +1775,7 @@ The start date is after the due date,開始日が期日より後です
 The stock count changed. Review the differences again.,棚卸内容が変更されました。差異を再確認してください。
 "The stock lines could not be posted. Check the items, quantities and prices",在庫明細を記帳できません。品名・数量・単価を確認してください
 The supplier is missing. Add it and submit again.,仕入先がありません。追加して再送信してください
+The tax invoice has no VAT amount,税務請求書に税額がありません
 The total does not match the printed total,合計が伝票の合計と一致しません
 The total is invalid,合計が無効です
 The total is missing. Add it and submit again,合計がありません。追加して再送信してください
@@ -2757,6 +2758,7 @@ express.reason.periodOutside,日付が会計データの期間外です
 express.reason.posNetNegative,この日は返品が売上を上回っています
 express.reason.printedTotalMismatch,合計が伝票の合計と一致しません
 express.reason.printedTotalMissing,伝票の合計がありません
+express.reason.printedVatMissing,税務請求書に税額がありません
 express.reason.reading,Express 会計データを読み取り中
 express.reason.refundCrossYear,元伝票と返品が別年度の会計データにあります
 express.reason.refundItems,返品明細は Express の在庫品である必要があります

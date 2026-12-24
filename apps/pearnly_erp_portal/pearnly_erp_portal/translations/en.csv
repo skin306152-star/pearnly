@@ -1775,6 +1775,7 @@ The start date is after the due date,The start date is after the due date
 The stock count changed. Review the differences again.,The stock count changed. Review the differences again.
 "The stock lines could not be posted. Check the items, quantities and prices","The stock lines could not be posted. Check the items, quantities and prices"
 The supplier is missing. Add it and submit again.,The supplier is missing. Add it and submit again.
+The tax invoice has no VAT amount,The tax invoice has no VAT amount
 The total does not match the printed total,The total does not match the printed total
 The total is invalid,The total is invalid
 The total is missing. Add it and submit again,The total is missing. Add it and submit again
@@ -2757,6 +2758,7 @@ express.reason.periodOutside,Date outside the account set period
 express.reason.posNetNegative,Refunds exceed sales for this day after netting
 express.reason.printedTotalMismatch,The total does not match the printed total
 express.reason.printedTotalMissing,The printed total is missing
+express.reason.printedVatMissing,The tax invoice has no VAT amount
 express.reason.reading,Reading the Express account set
 express.reason.refundCrossYear,Original and refund are in different account set years
 express.reason.refundItems,Each returned line must be an Express stock item

@@ -264,6 +264,8 @@ def _structured(raw):
     for key in ("supplier_tax_id", "buyer_tax_id"):
         result[key] = doc_amounts.repaired_tax_id(result.get(key))
     result["buyer_name"] = raw.get("buyer_name")
+    if raw.get("voucher_kind"):
+        result["voucher_kind"] = raw["voucher_kind"]  # 票面写的种类（`recognition.claude.raw_fields`）：写账前的票面核对用
     if raw.get("printed_payment"):
         result["printed_payment"] = raw["printed_payment"]  # 票面写明的现 / 赊（`recognition.claude.to_raw`）
     if raw.get("printed_unpaid"):

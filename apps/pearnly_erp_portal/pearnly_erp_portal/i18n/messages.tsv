@@ -1923,6 +1923,7 @@ Checking push results	正在查看推送结果	กำลังตรวจสอ
 Printed Total	票面合计	ยอดรวมตามเอกสาร	伝票の合計
 The printed total is missing	没有票面合计	ไม่มียอดรวมตามเอกสาร	伝票の合計がありません	express.reason.printedTotalMissing
 The total does not match the printed total	合计与票面合计不一致	ยอดรวมไม่ตรงกับยอดรวมตามเอกสาร	合計が伝票の合計と一致しません	express.reason.printedTotalMismatch
+The tax invoice has no VAT amount	税务发票没有税额	ใบกำกับภาษีไม่มียอดภาษีมูลค่าเพิ่ม	税務請求書に税額がありません	express.reason.printedVatMissing
 The company has no MR.ERP account set	公司未设置 MR.ERP 账套	บริษัทยังไม่ได้ตั้งค่าชุดบัญชี MR.ERP	会社に MR.ERP の会計データが設定されていません	mrerp.reason.notConfigured
 MR.ERP sign-in is not authorized	MR.ERP 登录未授权	ยังไม่ได้อนุญาตการเข้าสู่ระบบ MR.ERP	MR.ERP のログインが未許可です	mrerp.reason.loginMissing
 The เงินสด supplier in MR.ERP is not on a cash or bank account.	MR.ERP 中供应商「เงินสด」的科目不是现金或银行科目。	ผู้จำหน่าย เงินสด ใน MR.ERP ไม่ได้ผูกกับบัญชีเงินสดหรือธนาคาร	MR.ERP の仕入先「เงินสด」の勘定が現金・預金勘定ではありません。	mrerp.error.ERR_MRERP_CASH_SUPPLIER_NOT_CASH
