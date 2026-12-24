@@ -289,7 +289,7 @@ def write_stcrd_detail(
     try:
         for seq, it in zip(line_numbers(items, seqs), items):
             qty = float(Decimal(str(it.get("qty") or "1")))
-            unit_price = float(Decimal(str(it.get("unit_price") or "0")))
+            unit_price = float(price_digits.item_price(it, digits))
             amount = float(Decimal(str(it.get("amount") or "0")))
             name = str(it.get("name") or "")
             unit = str(it.get("unit") or "")
