@@ -256,6 +256,9 @@ DEPARTMENT_NONE_PAYLOAD_VERSION = 24
 # 就按票面品名新建服务品，盖 26 让它诚实拒收（25 是允许负库存，库存单用）；不带的不升
 SERVICE_CHOICE_PAYLOAD_VERSION = 26
 SERVICE_CHOICES = ("code", "name", "new")
+# 不是付现金的现购 / 现销带账套的付款方式（``pay_method``，12-24 D-56）：旧版 CC 桌面版不认、照旧记成付现金，盖 30 让它诚实拒收
+# （27 代录到期日、28 数量超位、29 调拨带部门）；付现金的不带、不升
+PAY_METHOD_PAYLOAD_VERSION = 30
 GUIDED_KEYS = {
     "header": ("guided", "due_date_be", "cash_account"),
     "line": ("unit_code", "acccod", "stkgrp", "cost_choice", "cost", "negallow"),

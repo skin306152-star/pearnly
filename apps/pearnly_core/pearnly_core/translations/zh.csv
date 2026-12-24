@@ -945,6 +945,7 @@ The customer records with this tax ID have a different branch from the document.
 "The details are not confirmed yet, so it cannot be pushed to DMS",资料未确认，无法推送到 DMS
 The document does not say how it was paid. Select cash or credit.,票面没有写明付款方式，请选择现金或赊账。
 The document number the supplier issued; it must be kept as-is,供应商开具的单据号，须原样保留
+The document was not paid in cash. Select its payment method in Express.,此单不是付现金，请选择 Express 中的付款方式。
 The export could not be created.,导出文件生成失败。
 The file is ready,文件已准备好
 The identity service refused the password change: {0} {1},身份服务拒绝修改密码：{0} {1}
@@ -1230,6 +1231,7 @@ choice.why.erp_location_out,此单有要出库的物料，请选择出库的仓�
 choice.why.item,账套里没有与票面品名对应的物料，请选择对应物料或新建。
 choice.why.item_expense,账套里没有与票面品名对应的物料，请选择对应物料、新建或记为费用。
 choice.why.location,此账套有多个仓库，请选择这一行物料的仓库。
+choice.why.pay_method,此单不是付现金，请选择 Express 中的付款方式。
 choice.why.payment,票面没有写明付款方式，请选择现金或赊账。
 choice.why.receipt,这种收款方式还没有对应的收款科目，请选择。
 choice.why.refund,此账套还没有记过销货退回科目，请选择。
