@@ -5853,6 +5853,23 @@ class PrintedTotal(PushModule):
                 self.assertEqual(self.push.send(self.push.PURCHASE, "PI-1"), {"status": "sent"}, extra)
             self.assertEqual(len(made), 1, extra)
 
+    def test_a_filled_in_conversion_express_cannot_hold_stops_before_the_queue(self):
+        """2.5 × 0.3333 = 0.83325（D-48 / D-50）：不舍入、不排写账件，单上写明数量无效。"""
+        from unittest import mock
+        row = self.document(printed_total=0)
+        line = {"qty": "2.5", "unit": "กล่อง", "factor": "0.3333", "amount": "20.00", "item_mode": "stock_item"}
+        with mock.patch.object(self.push, "document", lambda doctype, name: {"ref": "PI-1@x", "number": "PI-1"}), \
+                mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-1"), \
+                mock.patch.object(self.push, "_prepare_body", lambda doctype, company, body:
+                                  ({"payload": {"payload_version": 7, "items": [line]}, "book": {"key": "BK"}}, None, None)), \
+                mock.patch.object(self.push, "adopt_units", lambda *a: None), \
+                mock.patch.object(self.push, "_told_lines", lambda *a: {0: ("ชิ้น", Decimal("0.3333"))}), \
+                mock.patch.object(self.push.jobs, "enqueue", side_effect=AssertionError("must not queue")), \
+                mock.patch.object(frappe.db, "commit", lambda: None, create=True):
+            self.assertEqual(self.push.send(self.push.PURCHASE, "PI-1")["status"], "failed")
+        self.assertEqual(row["ledger_state"], E.FAILED)
+        self.assertIn("INVALID_QUANTITY", row["ledger_reason"])
+
     def test_the_hold_reasons_have_words_on_the_document_and_in_pending(self):
         from pearnly_erp_portal.express import pending
         js = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js").read_text(encoding="utf-8")

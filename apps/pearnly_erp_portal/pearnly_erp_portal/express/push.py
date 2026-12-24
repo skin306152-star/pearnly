@@ -23,7 +23,7 @@ from pearnly_core.cc_desktop import books, devices, jobs
 from pearnly_core.cc_desktop.wire import ack_rules, link_contracts, unknown_rules
 from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import book_questions, choices as choice_rules, line_basis, pack_lines
+from pearnly_core.express_rules.push import book_questions, choices as choice_rules, desktop_units, line_basis, pack_lines
 
 from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry
 from pearnly_erp_portal.masters import company as companies, document_department
@@ -893,6 +893,12 @@ def _send(doctype, name, operator, poll=False):
         payload = result["payload"]
         adopt_units(doctype, name, payload, book)  # overwrite-ok: 物料在里面加锁重读，只在单位仍没人写过时写
         payload = ticket_units.in_base_units(payload, _told_lines(doctype, name, payload.get("items")))
+        too_fine = desktop_units.unfit(payload)
+        if too_fine:
+            # 换成基本单位后小数多到 Express 存不下（2.5 × 0.3333）：同写账规则那道检查，不悄悄舍入，由人改单位或数量
+            _set(doctype, name, {"ledger_state": contracts.FAILED, "ledger_reason": too_fine, "ledger_sent_at": None})
+            frappe.db.commit()
+            return {"status": "failed", "reason": too_fine}
         if operator:
             from pearnly_core.express_operator import contracts as operator_contracts
 

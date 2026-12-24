@@ -231,6 +231,35 @@ class HandedOver(unittest.TestCase):
         self.assertEqual(out, [{"qty": "24", "unit": "ชิ้น", "unit_price": "5.0000", "amount": "120.00"}, rows[1]])
         self.assertEqual(rows[0]["qty"], "2.00")
 
+    def test_a_line_the_rules_marked_is_left_for_the_computer_that_takes_it(self):
+        """Express 已有的物料（写账规则记了 ``base_unit``）：不先换，交单时旧电脑拿换好的个数、新电脑拿票面的单位；没编码的新物料照旧先换。"""
+        from pearnly_core.express_rules.push import desktop_units
+
+        line = {"qty": "2", "unit": "โหล", "factor": "12", "unit_price": "120.00", "amount": "240.00", "item_mode": "stock_sale"}
+        payload = {"direction": "sales", "payload_version": 7, "items": [{**line, "code": "PN1", "base_unit": "ชน"}, dict(line)]}
+        out = ticket_units.in_base_units(payload, {0: ("ชิ้น", Decimal(12)), 1: ("ชิ้น", Decimal(12))})
+        self.assertEqual(out["items"][0], payload["items"][0])
+        self.assertEqual((out["items"][1]["qty"], out["items"][1]["unit"], out["items"][1].get("factor")), ("24", "ชิ้น", None))
+        for version, wanted in ((26, ("24", "ชน", None, "10.00")), (28, ("2", "โหล", "12", "120.00")), (29, ("2", "โหล", "12", "120.00"))):
+            with self.subTest(version=version):
+                first, second = desktop_units.for_desktop(out, version)["items"]
+                self.assertEqual((first["qty"], first["unit"], first.get("factor"), first["unit_price"]), wanted)
+                self.assertNotIn("base_unit", first)
+                self.assertEqual((second["qty"], second["unit"]), ("24", "ชิ้น"))
+
+    def test_a_converted_quantity_express_cannot_hold_is_stopped_and_a_fine_one_goes_to_a_newer_desktop(self):
+        from pearnly_core.express_rules.push import common, desktop_units
+
+        def out(qty, factor):
+            line = {"qty": qty, "unit": "โหล", "factor": factor, "amount": "20.00", "item_mode": next(iter(common.STOCK_ITEM_MODES))}
+            return ticket_units.in_base_units({"payload_version": 7, "items": [line]}, {0: ("ชิ้น", Decimal(factor))})
+
+        self.assertTrue(desktop_units.unfit(out("2.5", "0.3333")))  # 0.83325
+        fine = out("2", "0.3333")
+        self.assertFalse(desktop_units.unfit(fine))
+        self.assertEqual(fine["payload_version"], common.FINE_QTY_PAYLOAD_VERSION)
+        self.assertEqual(out("2", "12")["payload_version"], 7)
+
     def test_the_amount_never_changes_whatever_the_conversion_is(self):
         for factor, qty, price in (("2.5", "5", "4.0000"), ("7", "14", "1.4286"), ("12", "24", "0.8333"), ("0.5", "1", "20.0000"), ("0.3333", "0.6666", "30.0030")):
             with self.subTest(factor=factor):
