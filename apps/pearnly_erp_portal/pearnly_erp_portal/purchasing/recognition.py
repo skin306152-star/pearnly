@@ -9,6 +9,7 @@ from frappe import _
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.purchasing import contracts, files
 from pearnly_erp_portal.recognition import billing, checks, dates, originals, own_company, policy
+from pearnly_core.express_rules.push import credit_days
 from pearnly_core.originals import registered
 from pearnly_core.originals.rules import recognition_type
 from pearnly_core.tax_documents import amounts as doc_amounts, codes as tax_codes, rules as tax_rules
@@ -272,6 +273,8 @@ def _structured(raw):
         result["printed_unpaid"] = True  # 收据上印着「未付」（`recognition.claude.to_raw`）
     if raw.get("printed_due"):
         result["printed_due"] = raw["printed_due"]
+    if raw.get(credit_days.KEY):
+        result[credit_days.KEY] = raw[credit_days.KEY]  # 票面写明的账期天数，随识别标记落单
     if isinstance(raw.get("party_marks"), dict):
         result["party_marks"] = raw["party_marks"]  # 票面分店原文（`recognition.claude.to_raw`），随识别标记落单
     # 票种：票面标题认得出就以标题为准，其次模型给的，都没有就是「其他」（共用码表，ADR-0012）。

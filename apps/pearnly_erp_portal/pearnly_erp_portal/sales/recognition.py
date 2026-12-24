@@ -2,6 +2,7 @@
 
 import frappe
 from frappe import _
+from pearnly_core.express_rules.push import credit_days
 from pearnly_core.originals import registered
 from pearnly_core.originals.rules import recognition_type
 from pearnly_core.tax_documents import codes as tax_codes, rules as tax_rules
@@ -161,6 +162,8 @@ def _structured(raw):
         result["printed_credit"] = True  # 收据上印着赊（`recognition.claude.to_raw`）
     if raw.get("printed_due"):
         result["printed_due"] = result["due_date"] = raw["printed_due"]
+    if raw.get(credit_days.KEY):
+        result[credit_days.KEY] = raw[credit_days.KEY]  # 票面写明的账期天数，随识别标记落单
     if isinstance(raw.get("party_marks"), dict):
         result["party_marks"] = raw["party_marks"]  # 票面客户编号 / 分店原文（`recognition.claude.to_raw`），随识别标记落单
     _finish(result)

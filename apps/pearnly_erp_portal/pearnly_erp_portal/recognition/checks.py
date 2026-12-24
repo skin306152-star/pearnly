@@ -17,6 +17,7 @@ from datetime import date, timedelta
 import json
 
 from pearnly_core import site_time
+from pearnly_core.express_rules.push import credit_days
 from pearnly_core.tax_documents import codes as tax_codes, ledger_guard, rules as tax_rules, unsure
 # 票面核对的纯规则 2026-09-27 起在共用层（Cowork 同用）；这里只留 ERP 的提示语、重读策略与提示词片段。
 from pearnly_core.tax_documents.amounts import (  # noqa: F401 - ERP 各处按 checks.<名字> 调用
@@ -147,12 +148,13 @@ def marks(result) -> dict:
     marks = {key: str(marks[key]).strip()[:80] for key in ("customer_no", "branch_text") if str(marks.get(key) or "").strip()}
     # 票面的到期日 / 账期（12-22，复核卡可改）：赊账写账按它；不带就沿用对方档的账期（`express.push.due_of`）
     due = str(result.get("printed_due") or "")[:10]
+    days = credit_days.number(result.get(credit_days.KEY))  # 票面写明的账期天数：写账新建对方档时带（`credit_days.marked`）
     # 票面对方记号（客户编号 / 分店原文，12-14）：写账时同税号几个 Express 档按它问、记（`express.push.party_of`）
     by_user, confirmed = money(result.get(PRINTED_BY_USER)), money(result.get(CONFIRMED_TOTAL))
     read = result.get("printed") or {}
     unread = result.get("document_type") == tax_codes.TAX_INVOICE and ledger_guard.TAX_INVOICE_TOTAL_ONLY in ledger_guard.check(
         title=result.get("voucher_kind"), subtotal=read.get("subtotal"), discount=read.get("discount"), vat=read.get("vat"), total=read.get("total"))
     return {"printed_total": float(by_user) if by_user is not None else printed,
-            "ocr_review": json.dumps({"codes": review, "total": printed, **({"party": marks} if marks else {}), **({"due": due} if due else {}),
+            "ocr_review": json.dumps({"codes": review, "total": printed, **({"party": marks} if marks else {}), **({"due": due} if due else {}), **({credit_days.KEY: days} if days else {}),
                                       **({"confirmed": float(confirmed)} if confirmed else {}), **({"vat_unread": True} if unread else {})},
                                      ensure_ascii=False, separators=(",", ":"))}
