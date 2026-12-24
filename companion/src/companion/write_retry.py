@@ -26,6 +26,20 @@ _NUMBER_CONFLICT = re.compile(r"ISRUN:\d+:DOCNUM|:(?:DOCNUM|VOUCHER) (?:taken|pe
                               r"|(?:^|\()[A-Z][A-Z0-9_]*:\d+:[A-Z0-9_]+(?=\)|$)")
 
 
+# 写前探到表被独占（``shared_write.Busy``，一个字节没动）：各写路的原文都带着是哪几张
+_HELD = re.compile(r"held exclusively in Express \(([A-Z0-9_,]+)\), nothing touched")
+
+
+def held_tables(error) -> tuple:
+    """「等账套」的原文里说被独占的表；别的原因（值被别人改了、一行被人锁着）回空。"""
+    found = _HELD.search(str(error or ""))
+    return tuple(found.group(1).split(",")) if found else ()
+
+
+def held_text(tables) -> str:
+    return f"the account set is held exclusively in Express ({','.join(tables)}), nothing touched"
+
+
 def number_conflict(res) -> bool:
     from .dbf_writer import ERR_WAITING_LOCK
 
