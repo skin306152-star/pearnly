@@ -25,6 +25,7 @@ from . import contract as K
 from . import menu as M
 from .desk import MenuAmbiguous
 from .draft import Draft
+from .evidence import NEED_HUMAN
 from .helper import BudgetStop, NoHelper, png_block
 
 # 写进 companion.log（托盘进程的日志）：AI 接不上时的错误码，不含截图与请求体
@@ -577,7 +578,7 @@ class Engine:
             # 截图本身在 desk 里先判 Express 有没有响应、限时（后台做法 PrintWindow 会跟着 Express 卡住，12-04 706）：
             # 无响应就不截，回空串，照样转人工
             res = self.desk.act([{"do": "screenshot", "size": [1280, 720]}], False)["results"][0]
-            return str(self.evidence(f"{doc_id}-need-human", res["png"]) or "") if res.get("png") else ""
+            return str(self.evidence(f"{doc_id}{NEED_HUMAN}", res["png"]) or "") if res.get("png") else ""
         except Exception:  # noqa: BLE001
             return ""
         finally:
