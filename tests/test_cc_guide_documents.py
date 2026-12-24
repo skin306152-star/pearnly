@@ -2043,10 +2043,15 @@ class ManyDocuments(Base):
         run.answer(name, {"documents": [f"F{n}" for n in range(30)]})
         with mock.patch.object(conflicts, "is_conflict", lambda error: "deadlock" in str(error)):
             self.feed()
-            self.assertEqual(documents.state(self.docs[name])["todo"][0], "F25")
+        st = documents.state(self.docs[name])
+        self.assertEqual((st["todo"], st.get("refused") or {}, tries[-1]), ([], {}, "F25"))   # 排到最后，别的先交
+        tries.clear()
+        ATTRS["app.intake"] = lambda ctx, files: tries.extend(files) or (_ for _ in ()).throw(RuntimeError("deadlock"))
+        documents._save_state(self.docs[name], {**documents.state(self.docs[name]), "todo": ["G1"]})
+        with mock.patch.object(conflicts, "is_conflict", lambda error: "deadlock" in str(error)):
             self.feed()
         st = documents.state(self.docs[name])
-        self.assertEqual((st["todo"], st.get("refused") or {}), ([], {}))
+        self.assertEqual((len(tries), st["todo"], list(st["refused"])), (5, [], ["G1"]))   # 一直撞的不拖住别的，几次后说没成
 
     def test_a_card_whose_files_still_wait_for_recognition_does_not_go_stale(self):
         name = run.start("S1", "purchase")["run"]

@@ -1489,13 +1489,14 @@ class HandsInByBatches(Base):
     def test_stopping_after_an_interrupted_round_takes_back_what_it_had_already_queued(self):
         api.hand_in("CO-1", self.task, self.ids)
         STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
-        asked, there = [], {"D0205": "withdrawn", "D0206": "writing"}      # 后台交到一半进程没了：产品那边有，任务还记着没交
+        asked, there = [], {"D0205": "withdrawn", "D0206": "writing", "D0207": "settled"}      # 后台交到一半进程没了：产品那边有，任务还记着没交
         STATE["attrs"]["p.withdraw"] = lambda company, ids: asked.extend(ids) or {i: there.get(i, "withdrawn") for i in ids}
         tasks.push_control(self.task, tasks.STOP, [])
         self.assertLessEqual({"D0205", "D0206"}, set(asked))
         self.assertNotIn("D0300", asked)                                   # 肯定没交过的不去问
         rows = self.rows_of()
         self.assertEqual((rows["D0205"].reason, rows["D0206"].state, rows["D0206"].reason), (tasks.STOPPED_REASON, "queued", ""))
+        self.assertEqual(rows["D0207"].reason, tasks.STOPPED_REASON)       # 产品说的结论可能是上一次写的，不抄
 
     def test_a_document_skipped_here_goes_in_at_once_when_the_user_changes_their_mind(self):
         self.off()

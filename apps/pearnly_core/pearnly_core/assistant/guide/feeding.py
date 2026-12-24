@@ -20,6 +20,7 @@ import frappe
 NOW = 20                 # 作答那次请求里当场交几份（一份约一秒，请求超时 120 秒内）；其余后台交
 SECONDS = 180            # 后台一趟最多交这么久（队列任务 300 秒超时）；没交完的下一分钟接着
 BUSY = ("queue_busy", "queue_full")   # 产品说「识别队列满了」的原因码：排着再交，不算没收下
+TRIES = 5                # 一份撞数据库冲突最多试几次；再不行记没成，不一直排着
 READ_FAILED = "read_failed"          # 这一份出了意外：共用原因表里的「数据有误」
 JOB = "pearnly_core.assistant.guide.feeding.feed"
 
@@ -114,10 +115,19 @@ def feed(run_name: str, user: str) -> None:
             made = _one(guide_decl, {**run._ctx(doc, {}), **({"guessed": True} if st.get("guessed") else {})}, item)  # loop-query: 一次交一份，中断了从下一份接着
             if made["todo"]:
                 return   # 满了：排着
+            tries = {**(st.get("tries") or {}), item: int((st.get("tries") or {}).get(item) or 0) + 1}
+            if made.get("again") and tries[item] >= TRIES:
+                _refuse(run._ctx(doc, {}), [item])
+                made = {"batches": [], "refused": {item: READ_FAILED}}
             doc = run._locked(run_name)  # loop-query: 每交一份记一次，中断了从下一份接着
             if doc is None:
                 return
             st = documents.state(doc)
+            if made.get("again"):   # 撞了冲突：排到最后，别的先交
+                documents._save_state(doc, {**st, "todo": [*(other for other in st.get("todo") or () if other != item), item], "tries": tries})
+                run._save(doc)
+                frappe.db.commit()
+                continue
             documents._save_state(doc, {**st, "todo": [other for other in st.get("todo") or () if other != item],
                                         "batches": list(dict.fromkeys([*st["batches"], *made["batches"]])),
                                         "refused": {**(st.get("refused") or {}), **made["refused"]}})
@@ -163,7 +173,7 @@ def _one(guide_decl, ctx, item) -> Dict[str, Any]:
         frappe.db.rollback()
         if conflicts.is_busy(error) or conflicts.is_conflict(error):
             frappe.clear_messages()
-            return {"batches": [], "refused": {}, "todo": [item]}   # 可能已经交上了：下一分钟再交，按文件编号认回原来那件，不重复扣费
+            return {"batches": [], "refused": {}, "todo": [], "again": True}   # 可能已经交上了：再交一次按文件编号认回原来那件，不重复扣费
         frappe.clear_messages()
         frappe.log_error(title="Assistant guide file hand-in failed")
         _refuse(ctx, [item])

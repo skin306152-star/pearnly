@@ -569,10 +569,11 @@ def push_control(name, action: str, doc_ids) -> dict:
     if action == "skip":
         # 还没轮到交的、等电脑的：电脑手里没有它，记给电脑等于没说，之后照样会交进去。在这里就记成已跳过、这次不录（`left_out`，之后不随「继续」再交，用户说重做才交）
         here = {row.doc_id: row for row in doc.get("documents") or [] if row.doc_id in set(wanted) and (_handing(row) or _waiting(row))}
-        done = products.withdraw(doc.company, list(here)) if here else {}  # 后台那一趟中断过的，产品那边可能已经有一件
+        # 后台那一趟中断过的，产品那边可能已经有一件：一起撤。只有电脑正在录的才照排着看；别的都照用户说的记，不抄产品的结论
+        # （那可能是上一次写的）——真是这一趟刚写成的，之后再交产品会认出来，不会写第二张
+        done = products.withdraw(doc.company, list(here)) if here else {}
         for doc_id, row in here.items():
             row.state, row.reason = ("queued", "") if done.get(doc_id) == "writing" else ("cancelled", "")
-        _refresh(doc, [row for doc_id, row in here.items() if done.get(doc_id) == "settled"])
         if here:
             doc.left_out = frappe.as_json(list(dict.fromkeys([*left_out(doc), *here]))[-LEFT_OUT_MAX:])
         sent = [item for item in added if item["doc_id"] not in here or done.get(item["doc_id"]) == "writing"]
@@ -580,15 +581,17 @@ def push_control(name, action: str, doc_ids) -> dict:
             _finish(doc)
     elif action == "retry":
         dropped = left_out(doc)
-        back = [row for row in doc.get("documents") or [] if row.doc_id in set(wanted) and row.state == "cancelled" and row.doc_id in dropped]
-        if back:
-            # 在这里跳过的那几张，电脑从没见过：不等电脑来取，当场重交
-            doc.left_out = frappe.as_json([doc_id for doc_id in dropped if doc_id not in {row.doc_id for row in back}])
-            sent = [item for item in added if item["doc_id"] not in {row.doc_id for row in back}]
-            _resubmit(doc, back)
-            _wrap_up(doc)
+        back = [row.doc_id for row in doc.get("documents") or [] if row.doc_id in set(wanted) and row.state == "cancelled" and row.doc_id in dropped]
+        sent = [item for item in added if item["doc_id"] not in back]
     doc.controls = frappe.as_json((pending + sent)[-CONTROLS_MAX:])
     _save(doc)
+    if action == "retry" and back:
+        # 在这里跳过的那几张，电脑没有它们，不会来取指令：当场重交，与点【重试】同一条路（过期的不交、撞冲突整笔重来）
+        from pearnly_core.express_operator import api
+
+        frappe.db.commit()
+        for doc_id in back:
+            api._fresh(answer, name, doc_id, [])  # loop-query: 用户点名的几张
     return {"queued": added, "computer": doc.computer or ""}
 
 
@@ -634,11 +637,9 @@ def _withdraw(doc) -> bool:
         if done.get(row.doc_id) == "withdrawn":
             row.state, row.reason, row.blocked_by = "not_done", STOPPED_REASON, ""
     for row in handing[:HAND_STEP]:
-        if done.get(row.doc_id) not in ("withdrawn", "writing", "settled"):
-            row.state, row.reason = "not_done", STOPPED_REASON
-        elif row.state in OPEN_STATES:
-            row.reason = ""  # 产品那边确实有一件：照已交出去的看
-    _refresh(doc, [row for row in rows if done.get(row.doc_id) == "settled"])
+        # 只有电脑正在录的才照排着看；别的都是已停止，不抄产品的结论（可能是上一次写的，见 :func:`push_control`）
+        row.state, row.reason = ("queued", "") if done.get(row.doc_id) == "writing" else ("not_done", STOPPED_REASON)
+    _refresh(doc, [row for row in rows if done.get(row.doc_id) == "settled" and row not in handing])
     _finish(doc)
     return any(row.state in OPEN_STATES for row in doc.get("documents") or [])
 
@@ -998,7 +999,10 @@ def answer(name, doc_id, answers) -> dict:
     if row is None or doc.status == "preparing" or (row.state != "not_done" and not (row.state == "cancelled" and row.doc_id in dropped)):
         frappe.throw(_("Invalid request"))
     if row.doc_id in dropped:
-        doc.left_out = frappe.as_json([doc_id for doc_id in dropped if doc_id != row.doc_id])  # 改主意了
+        # 改主意了：之前说跳过、电脑还没来取的那条也作罢
+        doc.left_out = frappe.as_json([doc_id for doc_id in dropped if doc_id != row.doc_id])
+        doc.controls = frappe.as_json([item for item in frappe.parse_json(doc.controls or "[]") or []
+                                       if not (item.get("action") == "skip" and item.get("doc_id") == row.doc_id)])
     _resubmit(doc, [row], {row.doc_id: list(answers or [])})
     if answers:
         # 同一任务里别的「要人选」的单一起交回（11-08 生产：同一客户在 24 张上各停一次、要答 24 遍）：答案刚由产品记下，
