@@ -2648,6 +2648,7 @@ def edit_document(tool_input) -> str:
             _filled({"name": str(row.get("name") or "").strip(),
                      **{key: _amount(row[key]) for key in ("qty", "price", "subtotal") if row.get(key) not in (None, "")},
                      **({"posting_kind": _clean("posting_kind", row["posting_kind"])} if row.get("posting_kind") else {})})
+            | ({"unit": str(row["unit"] or "").strip()[:20]} if "unit" in row else {})
             for row in items if isinstance(row, dict)]
     except ValueError as error:
         return _json({"status": "not_saved", "reason": str(error)})
@@ -2690,20 +2691,42 @@ def edit_document(tool_input) -> str:
 
 
 def _kept_marks(old, rows):
-    """改明细时没给的过账类型与票面单位，沿用原来同名那一行的（复核页逐行选的服务 / 存货，以前 CC 改一次明细就全丢了；
-    单位丢了推送就按物料自己的单位记、数量不换算，D-99）。同名几行按出现顺序一一对上；原来没有的行不补。只改了品名的行（行数没变、同一位置）单位照旧。"""
+    """改明细时没给的过账类型与票面单位沿用原来的（复核页逐行选的服务 / 存货，以前 CC 改一次明细就全丢了；单位丢了推送就不换算，
+    D-99）。过账类型：同名几行按出现顺序一一对上，原来没有的行不补。单位见 :func:`_kept_units`；给了 ``unit`` 照给的，空串是去掉。"""
     old = [row for row in old or [] if isinstance(row, dict)]
-    pool, kept_names = {}, {row.get("name") or "" for row in rows}
+    pool, units = {}, _kept_units(old, rows)
     for row in old:
-        pool.setdefault(str(row.get("name") or "").strip(), []).append(row)
+        if row.get("posting_kind"):
+            pool.setdefault(str(row.get("name") or "").strip(), []).append(row["posting_kind"])
     out = []
-    for index, row in enumerate(rows):
-        same = pool.get(row.get("name") or "")
-        before = same.pop(0) if same else {}
-        if not before and len(rows) == len(old) and str(old[index].get("name") or "").strip() not in kept_names:
-            before = {"unit": old[index].get("unit")}  # 改了品名的同一行
-        out.append({**{key: before[key] for key in ("posting_kind", "unit") if before.get(key)}, **row})
+    for row, unit in zip(rows, units):
+        kinds = pool.get(row.get("name") or "")
+        row = {**row, "posting_kind": kinds.pop(0)} if kinds and not row.get("posting_kind") else dict(row)
+        unit = row.pop("unit", unit)
+        out.append({**row, "unit": unit} if unit else row)
     return out
+
+
+def _kept_units(old, rows) -> list:
+    """每一行沿用的票面单位：依次认同名且数量金额没变的、同名的、只是数量金额没变的（改了品名）。候选几行单位不同就不猜。"""
+    name = lambda row: str(row.get("name") or "").strip()
+
+    def figures(row):
+        try:
+            return tuple(Decimal(_amount(row[key])) for key in ("qty", "subtotal"))
+        except (KeyError, ValueError):  # 没写或识别来的不是数字：不拿来认行
+            return None
+
+    same_figures = lambda one, other: figures(one) is not None and figures(one) == figures(other)
+    same_name = lambda one, other: name(one) == name(other)
+    left, units = list(old), {}
+    for alike in (lambda one, other: same_name(one, other) and same_figures(one, other), same_name, same_figures):
+        for index, row in enumerate(rows):
+            hits = [] if index in units else [item for item in left if alike(item, row)]
+            if hits and len({item.get("unit") or "" for item in hits}) == 1:
+                units[index] = hits[0].get("unit") or ""
+                left = [item for item in left if item is not hits[0]]
+    return [units.get(index, "") for index in range(len(rows))]
 
 
 ORIGINAL_PAGES_MAX = 3
@@ -5362,6 +5385,9 @@ TOOLS = [
          "items": {"type": "array", "items": {"type": "object", "properties": {
              "name": {"type": "string"}, "qty": {"type": ["string", "number"]},
              "price": {"type": ["string", "number"]}, "subtotal": {"type": ["string", "number"]},
+             "unit": {"type": "string", "description": "The unit the qty counts, as printed. It decides the stock quantity "
+                                                       "written; pass it when the qty now counts another unit, or leave it "
+                                                       "out to keep the line's current one."},
              "posting_kind": {"type": "string", "enum": ["service", "stock"],
                               "description": "Per line, as on the review page; leave it out to keep the line's current one."}}}},
          "basis": {"type": "string", "description": "What the change is based on, in a few words: the user's words, "
