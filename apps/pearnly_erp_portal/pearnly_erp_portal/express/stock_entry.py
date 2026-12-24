@@ -143,10 +143,8 @@ def remarks_of(units, product) -> dict:
 
 
 def _summed(slot) -> None:
-    """轧差后的合计收整（就地改）：ERP 流水留六位小数，几行除不尽的加起来差一丝（12 个分两行记，合计 0.999999 箱）按四位的那个数算。"""
-    near = slot["qty"].quantize(contracts.d("0.0001"))
-    if abs(slot["qty"] - near) <= contracts.d("0.000001") * slot["count"]:
-        slot["qty"] = near
+    """轧差后的合计收整（就地改）：几行除不尽的加起来是整数的（5 个与 7 个 ÷ 12）就是那个整数，不留 0.999…。"""
+    slot["qty"] = book_questions.times(slot["qty"], 1)
 
 
 def _net_unfit(lines) -> str:
@@ -167,11 +165,10 @@ def _net(lines) -> list:
         slot = net.get(key)
         if slot is None:
             slot = net[key] = {"code": line["code"], "name": line["name"], "unit": line["unit"], "loccod": line["loccod"],
-                               "qty": contracts.d(0), "count": 0, "product": line["product"], "prices": set(), "default": False}
+                               "qty": contracts.d(0), "product": line["product"], "prices": set(), "default": False}
             order.append(key)
         qty = contracts.d(line["qty"])
         slot["qty"] += qty
-        slot["count"] += 1
         if qty > 0:
             if line.get("manual_cost") is not None:
                 slot["prices"].add(line["manual_cost"])
@@ -286,9 +283,8 @@ def count_document(name, ref) -> dict:
         for line in part["lines"]:
             key = (line["code"] or line["product"] or line["name"], line["loccod"])
             slot = net.setdefault(key, {"code": line["code"], "name": line["name"], "unit": line["unit"],
-                                        "loccod": line["loccod"], "qty": contracts.d(0), "count": 0, "product": line["product"]})
+                                        "loccod": line["loccod"], "qty": contracts.d(0), "product": line["product"]})
             slot["qty"] += contracts.d(line["qty"])
-            slot["count"] += 1
     lines, new_items = [], set()
     for slot in net.values():
         _summed(slot)

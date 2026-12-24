@@ -8,6 +8,7 @@
 - 交单：先用网页同一个入账函数提交（只一次），再按代录交提交出的 ERP 单据；提交失败原样回。
 - 状态：没提交的算取消；提交了按那张单的写账状态。
 """
+import contextlib
 import json
 from types import SimpleNamespace
 import unittest
@@ -15,7 +16,7 @@ from unittest.mock import Mock, patch
 
 import frappe
 
-from pearnly_erp_portal.express import operator
+from pearnly_erp_portal.express import choices, operator
 from pearnly_erp_portal.integrations import intake
 
 
@@ -425,13 +426,16 @@ class Precheck(Base):
                         patch.object(operator, "assume_on", return_value=(None, {("item", line["subject"])}, set())) as assume:
                     answered = operator.intake_mrerp_view("CO-1", "I:LI-7", row)
             # 12-24 D-97：收单自己在问这一行按哪个单位记，MR.ERP 的单位题先不出；按暂答定了还换不过去的才接着问
+            scoped = []
             ours = {"kind": "unit", "subject": "erp-intake:LI-7:0:unit", "label": "Mug", "source": "", "value": ""}
             with patch.object(operator, "intake_own_view", return_value={**own, "items": [ours]}):
                 single = operator.intake_mrerp_view("CO-1", "I:LI-7", row)
                 with patch.object(precheck, "assumed", return_value=[{"kind": "unit", "subject": ours["subject"], "value": "per:12"}]), \
-                        patch.object(operator, "assume_on", return_value=({"unit": {"own|unit|P": "per:12"}}, {("unit", ours["subject"])}, set())), \
+                        patch.object(operator, "assume_on", return_value=({"unit": {"own|unit|P": "per:12", unit["subject"]: "per:12"}}, {("unit", ours["subject"])}, set())), \
+                        patch.object(choices, "assuming", side_effect=lambda company, values: scoped.append(values) or contextlib.nullcontext()), \
                         patch.object(operator, "_units_after", return_value=[]):
                     follow = operator.intake_mrerp_view("CO-1", "I:LI-7", row)
+        self.assertEqual(scoped, [{"unit": {"own|unit|P": "per:12"}}])  # MR.ERP 那道的暂答不当成记住的：答了还留在卡上，才交得出去
         self.assertEqual([item["subject"] for item in single["items"]], [ours["subject"], "sales"])
         self.assertTrue(single["items"][0]["drives"])
         self.assertEqual([item["subject"] for item in follow["items"]], [ours["subject"], "sales", unit["subject"]])

@@ -4835,6 +4835,8 @@ class StockEntries(Base):
         split = [(-5, "ชิ้น", twelfth), (-7, "ชิ้น", twelfth)]
         body, _asked = self.converted(split, direction="adjust")
         self.assertEqual(([line["qty"] for line in body["lines"]], body.get(key)), (["-1"], None))
+        body, _asked = self.converted([(-1, "ชิ้น", "0.083333"), (-23, "ชิ้น", "0.083333")], direction="adjust")  # 流水留六位的换算率
+        self.assertEqual(([line["qty"] for line in body["lines"]], body.get(key)), (["-2"], None))
         body, _asked = self.converted([(-5, "ชิ้น", twelfth)], direction="adjust")
         self.assertTrue(body[key].endswith("|กล่อง|Water"))
         for rows, stops in (([(12, "ชิ้น", twelfth)], False), ([(1, "ชิ้น", twelfth)], True)):
@@ -5208,9 +5210,8 @@ class PosDaySummaries(Base):
         def line(qty, factor):
             return {"name": "Water", "code": "W-01", "unit": "ชิ้น", "qty": E.d(qty), "stock": True, "base": "กล่อง", "product": "P1", "factor": str(factor)}
 
-        twelfth = E.d(1) / E.d(12)
         with mock.patch.object(ticket_units, "book_pack", lambda product, unit: False):
-            rows = [line(24, twelfth), line(2, "0.25")]
+            rows = [line(24, "0.083333"), line(2, "0.25")]
             self.assertEqual(self.pos_day._unfit(rows), "")
             self.assertEqual([(row["qty"], row["unit"], row.get("factor")) for row in rows], [("2", "กล่อง", None), (E.d(2), "ชิ้น", "0.25")])
             self.assertTrue(self.pos_day._unfit([line("3.5", "0.0625")]).endswith(":1|3.5|ชิ้น|0.21875|กล่อง|Water"))

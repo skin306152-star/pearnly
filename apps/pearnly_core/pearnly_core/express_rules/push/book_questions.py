@@ -514,9 +514,18 @@ def as_decimal(value: Fraction) -> Decimal:
     return Decimal(value.numerator) / Decimal(value.denominator)
 
 
+def exact_rate(factor) -> Fraction:
+    """换算率的原数。单位表、库存流水只存六位小数，除出来的（1 ÷ 12 存成 0.083333）认回那个分数；人填的四位以内的照填的算。"""
+    rate = Fraction(_dec(factor))
+    if rate <= 0 or storable(_dec(factor)):
+        return rate
+    whole = Fraction(1, max(1, round(1 / rate)))
+    return next((near for near in (rate.limit_denominator(100), whole) if abs(near - rate) <= Fraction(1, 2_000_000) and near), rate)
+
+
 def times(qty, factor) -> Decimal:
-    """数量 × 换算率。换算率可以是除出来的（1 ÷ 12）：24 × (1 ÷ 12) 就是 2，不留 1.999…。"""
-    found = _dec(qty) * _dec(factor)
+    """数量 × 换算率。换算率可以是除出来的（1 ÷ 12，:func:`exact_rate`）：24 × (1 ÷ 12) 就是 2，不留 1.999…。"""
+    found = as_decimal(Fraction(_dec(qty)) * exact_rate(factor))
     near = found.quantize(Decimal(1).scaleb(-STORED_DECIMALS))
     return near.normalize() + 0 if abs(found - near) < Decimal("1e-9") else found
 

@@ -142,10 +142,11 @@ def apply(items: Iterable[Dict[str, Any]], applied: Mapping[str, Any], norm_of: 
         key = unit_key(at, str(item.get("unit") or ""))
         code, _sep, number = str(units.get(key) or "").partition(":")
         if code in (rules.PER, rules.FACTOR) and not item.get("factor"):
-            converted = pack_lines.in_base(item, bases.get(key) or "", rules.as_decimal(rules.told_factor(units[key])))
+            factor = rules.as_decimal(rules.told_factor(units[key]))
+            converted = pack_lines.in_base(item, bases.get(key) or "", factor)
             if not rules.storable(rules._dec(converted["qty"])):
                 raise QuantityUnfit(rules.unfit_reason(rules.UNFIT, row, item.get("qty"), item.get("unit"), converted["qty"], converted["unit"], item.get("name")))
-            if code == rules.PER:
+            if code == rules.PER or not rules.storable(factor):
                 item.clear()
                 item.update(converted)
             else:

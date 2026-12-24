@@ -714,6 +714,7 @@ def intake_mrerp_view(company, doc_id, row) -> dict:
     from pearnly_core.express_rules.push import choices as choice_rules
     from pearnly_erp_portal.express import choices, contracts as express_contracts, precheck as write_precheck
     from pearnly_erp_portal.integrations import intake as chat_intake
+    from pearnly_erp_portal.products import ticket_units
 
     done = _submitted(row)
     if done and frappe.db.get_value(*done, "status") == "submitted":  # 已作废的照旧回写不了（:func:`intake_own_view`）
@@ -734,7 +735,9 @@ def intake_mrerp_view(company, doc_id, row) -> dict:
     given, settled, _lines = assume_on(company, doc, assumed) if assumed else (None, set(), set())
     if settled:
         view = {**view, "items": [*view["items"], *_units_after(company, doc, json.loads(doc.result or "{}"), view["items"])]}
-    with choices.assuming(company, given or {}):  # 单位的暂答决定行上带不带换算（同 :func:`intake_found`）
+    # 单位的暂答决定行上带不带换算（同 :func:`intake_found`）。只当收单自己那道是答过的：MR.ERP 那道的暂答也算进去，它就从卡上消失、交不出去
+    told = {key: value for key, value in ((given or {}).get(choice_rules.UNIT) or {}).items() if key.startswith(ticket_units.PREFIX)}
+    with choices.assuming(company, {choice_rules.UNIT: told}):
         items = write_precheck.mrerp_needed(company, doctype, picked, *intake_mrerp_body(company, doc)) or []
     # 这一行还在问是哪件 ERP 物料、或收单自己在问它按哪个单位记：MR.ERP 的单位题等它答了再看还用不用问，同一件的换算不在一张卡上问两遍
     # （同 :func:`same_line_once`；12-24 D-97 真机：两道都答了提交反被整批拒）

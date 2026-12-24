@@ -205,6 +205,18 @@ class Everywhere(unittest.TestCase):
 
 
 
+class RateTests(unittest.TestCase):
+    def test_a_rate_kept_to_six_decimals_is_the_division_it_came_from(self):
+        """单位表、库存流水只存六位：1 ÷ 12 存成 0.083333，24 个仍是 2 箱；25 个仍放不下；人填的四位以内照填的算。"""
+        for qty, rate, wanted in (("24", "0.083333", "2"), ("-23", "0.083333", None), ("25", "0.083333", None), ("7", "0.142857", "1"),
+                                  ("144", "0.006944", "1"), ("2", "0.3333", "0.6666"), ("2", "1.5", "3"), ("48", "0.291667", "14")):
+            got = book_questions.times(qty, rate)
+            self.assertEqual(format(got.normalize(), "f") if book_questions.storable(got) else None, wanted, (qty, rate))
+        out = resolve([{"name": "Ice", "unit": "ถุง"}], book(ICE), {"unit": {Unit.SUBJECT: "factor:0.083333"}})
+        first, = written(out, {"name": "Ice", "unit": "ถุง", "qty": "24.00", "unit_price": "10.0000", "amount": "240.00"})
+        self.assertEqual((first["qty"], first["unit"], first.get("factor")), ("2", "ชน", None))
+
+
 class ExtractedDecimalsTests(unittest.TestCase):
     """写账件明细不把换算出来的数取成两位（D-97）：换成库存单位的数量、两位写不下的换算率原样带；票面数量照旧两位。"""
 
