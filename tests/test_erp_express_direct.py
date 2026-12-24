@@ -5755,6 +5755,14 @@ class PrintedTotal(PushModule):
                                    (purchase, {"due_date": "2027-01-14", "ocr_review": "bad"}, "")):
             self.assertEqual(self.push.due_of(doctype, doc), want, doc)
 
+    def test_the_printed_credit_days_never_go_to_a_party_shared_by_many(self):
+        """「一般供应商」「散客」是好多家共用的档：不能记某一张票上印的账期（12-24）。"""
+        review = '{"codes":[],"total":107.0,"printed_credit_days":30}'
+        for party, want in (({"name": "บริษัท ทดสอบ จำกัด"}, 30), ({"name": "General supplier"}, 0), ({"name": "Walk-in customer"}, 0),
+                            ({"name": "A", "walk_in": True}, 0)):
+            self.assertEqual(self.push._term_days(review, party), want, party)
+        self.assertEqual(self.push._term_days('{"due":"2027-01-14"}', {"name": "A"}), 0)
+
     def test_the_pure_rule(self):
         hold = E.printed_hold
         self.assertIsNone(hold(False, None, 100))                      # 手工单 / 老单：不核对
