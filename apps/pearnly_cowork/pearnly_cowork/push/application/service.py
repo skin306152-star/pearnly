@@ -988,7 +988,8 @@ def _planned(doc, loaded, found, posting_kind, decision, today, trial=None):
     if not payload or group:
         return None
     if trial is not None:
-        trial["effect"] = effect_rules.effect(payload, selected["config"])
+        shown = effect_rules.effect(payload, selected["config"])
+        trial["effect"] = {**shown, "printed": [str(row.get("name") or "") for row in fields.get("items") or () if isinstance(row, dict)]} if shown else None
     verdict = None
     if found["direction"] == "purchase":
         verdict = payment_rules.payment_verdict(fields, profile=profile, bank_index=preparation["bank_index"],

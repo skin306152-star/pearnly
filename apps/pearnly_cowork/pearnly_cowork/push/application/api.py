@@ -95,8 +95,7 @@ def choices(history, connection, account_set_key=None, posting_kind=None, option
         from pearnly_core.express_rules.push import effect
 
         found = view["effect"]
-        names = [line["name"] for line in found["lines"]]
-        view["effect"] = {**effect.rows(found, found["direction"], frappe._, names), "names": names}  # 复核页直接显示的几行，按本页语言
+        view["effect"] = {**effect.rows(found, found["direction"], frappe._, found["printed"]), "names": found["printed"]}  # 复核页直接显示的几行，按本页语言
     if options == "page":
         from pearnly_core.write_precheck import choice_pages
 

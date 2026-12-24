@@ -6,13 +6,14 @@ ERP 与 Cowork 的写账件同一个形状，所以只有这一份；卡片、LI
 **说不准的不给**，不写一个可能错的数：
 - 对方、物料没有编码（电脑写的那一刻才按名称找，找不到就新建）：不给编码，也不说「新建」；
 - 库存行的科目（电脑按物料的科目组记，销售收入、存货都是）：不给；
+- 采购落到账套默认存货科目的（期末盘存制的账套电脑会换成购货科目）：不给；
 - 没选过的部门（电脑取单据簿默认）、票面没写的到期日（对方档的账期不在主档里）：不给。
 """
 from __future__ import annotations
 
 from typing import Any, Dict, List, Mapping, Optional
 
-from pearnly_core.express_rules.push import common, reuse
+from pearnly_core.express_rules.push import common, reuse, service_vat
 from pearnly_core.express_rules.push.pay_method import CONFIG_KEYS
 from pearnly_core.express_rules.push.primitives import _d
 
@@ -20,7 +21,8 @@ CASH, CREDIT = "cash", "credit"
 # 单据类型 → 现 / 赊（同 `cowork.push.express.pushed.PAYMENT_OF`）
 PAYMENT_OF = {("purchase", "HP"): CASH, ("purchase", "RR"): CREDIT, ("sales", "HS"): CASH, ("sales", "IV"): CREDIT}
 SIDES = {"purchase": ("supplier", "reported_suppliers"), "sales": ("customer", "reported_customers")}
-SERVICE_VAT = {"1": "accrual", "2": "cash_basis"}
+SERVICE_VAT = {value: code for code, value in service_vat.OPTIONS.items()}
+NAME_MAX = 50  # 写账件里品名留多长（`extract_line_items`）
 NO_COST = "none"  # 出库不结转成本（`line_basis` 的 ``cost_choice``）
 
 
@@ -35,13 +37,36 @@ def _named(reported: Mapping[str, Any], table: str, code: str, key: str = "code"
     return {"code": code, **({"name": names[code]} if names.get(code) else {})}
 
 
+def _whole_account(payload: Mapping[str, Any]) -> str:
+    """整张单的科目；采购没人选过、落到账套默认存货科目的回空。"""
+    if payload.get("direction") == "purchase" and payload.get("account_source") == common.SRC_DEFAULT:
+        return ""
+    return _text(payload.get("items_account"))
+
+
+def _service_basis(payload: Mapping[str, Any], reported: Mapping[str, Any], lines) -> str:
+    """服务品税额口径。采购照电脑写的那一刻同一个判法：这家供应商、这本账套的历史一贯就按历史，人选过的只在历史定不了时用
+    （`service_vat.basis`）；没有服务行、没有税的不说。销售照写账件带的。"""
+    chosen = _text(payload.get(service_vat.PAYLOAD_KEY))
+    if payload.get("direction") != "purchase":
+        return SERVICE_VAT.get(chosen, "")
+    rows = reported.get("reported_suppliers")
+    if rows is None or lines and all(_text(item.get("item_mode")) in common.STOCK_ITEM_MODES for item in lines if isinstance(item, Mapping)):
+        return ""
+    known = reuse.derived(rows, "effect:srv", lambda: {_text(row.get("code")): _text(row.get("srv")) for row in rows if isinstance(row, Mapping)})
+    book = reuse.derived(rows, "effect:srv:book", lambda: service_vat.book_verdict(known.values()))
+    code = _text((payload.get("supplier") or {}).get("code"))
+    return SERVICE_VAT.get(service_vat.basis(has_vat=(_d(payload.get("vat_amount")) or 0) > 0, cash=False, service=True,
+                                             supplier=known.get(code, ""), book=book, chosen=chosen) or "", "")
+
+
 def _line(item: Mapping[str, Any], payload: Mapping[str, Any], reported: Mapping[str, Any]) -> Dict[str, Any]:
     out: Dict[str, Any] = {"name": _text(item.get("name"))}
     stock = _text(item.get("item_mode")) in common.STOCK_ITEM_MODES
     if _text(item.get("code")):
         out["item"] = _named(reported, "reported_products", _text(item["code"]))
     if not stock:
-        account = _text(item.get("account")) or _text(payload.get("items_account"))
+        account = _text(item.get("account")) or _whole_account(payload)
         if account and _text(item.get("item_mode")) == common.ITEM_MODE_DIRECT:
             out["account"] = _named(reported, "reported_accounts", account)
     elif _text(item.get("cost_choice")) == NO_COST:
@@ -70,8 +95,9 @@ def effect(payload: Any, reported: Optional[Mapping[str, Any]] = None) -> Option
     expensed = _d(payload.get("vat_capitalized")) if payload.get("doc_lane") == "expense" else 0
     if expensed and expensed > 0:
         out["vat_expensed"] = _text(payload["vat_capitalized"])
-    if payment == CREDIT and SERVICE_VAT.get(_text(payload.get("srv_vattyp"))):
-        out["service_vat"] = SERVICE_VAT[_text(payload["srv_vattyp"])]
+    basis = _service_basis(payload, reported, payload.get("items") or ()) if payment == CREDIT else ""
+    if basis:
+        out["service_vat"] = basis
     if _text(payload.get("depcod")):
         out["department"] = _named(reported, "reported_departments", _text(payload["depcod"]))
     if payment == CREDIT and _text(payload.get("due_date_be")):
@@ -81,8 +107,8 @@ def effect(payload: Any, reported: Optional[Mapping[str, Any]] = None) -> Option
     if len(accounts) == 1 and all(line.get("account") for line in lines):
         out["account"] = next(iter(accounts.values()))
         lines = [{key: value for key, value in line.items() if key != "account"} for line in lines]
-    elif not lines and _text(payload.get("items_account")):
-        out["account"] = _named(reported, "reported_accounts", _text(payload["items_account"]))  # 没有明细的票：整张记一行这个科目
+    elif not lines and _whole_account(payload):
+        out["account"] = _named(reported, "reported_accounts", _whole_account(payload))  # 没有明细的票：整张记一行这个科目
     out["lines"] = lines
     return out
 
@@ -94,7 +120,8 @@ def operated(found: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def _squeezed(value: Any) -> str:
-    return "".join(_text(value).split()).casefold()
+    """品名按写账件同样的截短与净化再比：票面的品名可以比写账件里的长、带账套存不下的字。"""
+    return "".join(common.thai_dbf_safe(_text(value)[:NAME_MAX]).split()).casefold()
 
 
 def _shown(found: Mapping[str, Any]) -> str:

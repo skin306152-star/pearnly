@@ -803,13 +803,15 @@
 			const kept = lines.filter(line => !line.removed);
 			const aligned = effect?.lines && effect.names.length === kept.length;
 			kept.forEach((line, index) => {
-				const text = aligned && String(line.form.get_value("name") || "").trim() === effect.names[index] ? effect.lines[index] : "";
+				const text = aligned && String(line.form.get_value("name") || "").trim() === effect.names[index].trim() ? effect.lines[index] : "";
 				line.form.set_df_property("effect", "hidden", text ? 0 : 1);
 				line.form.set_value("effect", text);
 			});
 			effect_shown = Boolean(effect);
 		};
+		let party_turn = 0;  // 同一张票接连取两次（存前、存后）：晚回来的旧结果不盖新的
 		const load_party = async record => {
+			const turn = ++party_turn;
 			party_view = null;
 			if (effect_shown) paint_effect(null);
 			form.set_df_property("party_code", "hidden", 1);
@@ -821,7 +823,7 @@
 				account_set_key: target.args.account_set_key, posting_kind: record.posting_kind || undefined,
 				options: "none"})
 				.catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "intake-upload"); return null; });
-			if (current?.name !== record.name) return;
+			if (turn !== party_turn || current?.name !== record.name) return;
 			if (view?.effect && !dirty() && !["success", "pending"].includes(record.last_push_status)) paint_effect(view.effect);
 			if (!view?.party) return;
 			party_view = {...view.party, target};
@@ -848,6 +850,7 @@
 				account_set_key: target.args.account_set_key, subject: party_view.subject || "", value}, "POST");
 			party_view.value = value;
 			form.set_df_property("party_code", "reqd", 0);
+			void load_party(current);  // 换了对方档，会怎么写跟着变：重取
 		};
 
 		/** 把一张票摆到左边（识别回填、换票、保存后重读都走这里）。 */
