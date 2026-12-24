@@ -198,3 +198,12 @@ def test_unreadable_methods_are_left_out_of_the_report(book):  # noqa: F811
     assert set(_pay_methods(book)) == {"payment_types", "receipt_types"}
     (book / "ISRUN.DBF").unlink()
     assert _pay_methods(book) == {}
+
+
+def test_a_book_held_on_the_tables_of_a_payment_method_makes_the_document_wait():
+    """方式行、户头、银行流水被 Express 独占着：同别的表一样等账套，不当成写失败。"""
+    from companion import worker
+    paid = {"payload_version": 30, "pay_method": {"prefix": "TR", "account": "1112-01"}}
+    assert {"APRCPCQ", "BKMAS", "BKTRN"} <= set(worker._tables_of(paid, "purchase"))
+    assert {"ARRCPCQ", "BKMAS", "BKTRN"} <= set(worker._tables_of(paid, "sales"))
+    assert not {"APRCPCQ", "BKTRN"} & set(worker._tables_of({"payload_version": 30}, "purchase"))
