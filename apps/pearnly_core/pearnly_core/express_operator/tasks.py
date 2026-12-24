@@ -569,11 +569,9 @@ def push_control(name, action: str, doc_ids) -> dict:
     if action == "skip":
         # 还没轮到交的、等电脑的：电脑手里没有它，记给电脑等于没说，之后照样会交进去。在这里就记成已跳过、这次不录（`left_out`，之后不随「继续」再交，用户说重做才交）
         here = {row.doc_id: row for row in doc.get("documents") or [] if row.doc_id in set(wanted) and (_handing(row) or _waiting(row))}
-        # 后台那一趟中断过的，产品那边可能已经有一件：一起撤。只有电脑正在录的才照排着看；别的都照用户说的记，不抄产品的结论
-        # （那可能是上一次写的）——真是这一趟刚写成的，之后再交产品会认出来，不会写第二张
+        # 后台那一趟中断过的，产品那边可能已经有一件：一起撤（:func:`_pulled`）
         done = products.withdraw(doc.company, list(here)) if here else {}
-        for doc_id, row in here.items():
-            row.state, row.reason = ("queued", "") if done.get(doc_id) == "writing" else ("cancelled", "")
+        _pulled(doc, list(here.values()), done, "cancelled", "")
         if here:
             doc.left_out = frappe.as_json(list(dict.fromkeys([*left_out(doc), *here]))[-LEFT_OUT_MAX:])
         sent = [item for item in added if item["doc_id"] not in here or done.get(item["doc_id"]) == "writing"]
@@ -590,12 +588,24 @@ def push_control(name, action: str, doc_ids) -> dict:
         from pearnly_core.express_operator import api
 
         frappe.db.commit()
-        for doc_id in back:
-            api._fresh(answer, name, doc_id, [])  # loop-query: 用户点名的几张
+        if api._fresh(redo, name, back) is None:
+            added = sent   # 任务已失效：没交，不说已排上
     return {"queued": added, "computer": doc.computer or ""}
 
 
 STOPPED_REASON = "[OPERATOR_STOPPED]"  # 同 CC 桌面版停止后没录的单回执的原因：卡片「已停止」、可以「继续」
+
+
+def _pulled(doc, rows, done, state, reason) -> None:
+    """任务里记着还没交出去的几张，用户说停止 / 跳过、去产品那边撤过了（``done``）：电脑正在录的照排着看；后台中断那一趟其实已经写成、或结果
+    不明的照实记；其余一律照用户说的记（``state`` / ``reason``）。说了「再写一次」的不看产品的结论：那是上一次写的。"""
+    held = _held(doc.name)
+    _refresh(doc, [row for row in rows if done.get(row.doc_id) == "settled" and not (held.get(row.doc_id) or {}).get("again")])
+    for row in rows:
+        if done.get(row.doc_id) == "writing":
+            row.state, row.reason = "queued", ""
+        elif row.state != "saved" and not (row.state == "not_done" and row.reason in UNKNOWN_REASONS):
+            row.state, row.reason = state, reason
 
 
 def _reclaim(doc, sent) -> None:
@@ -636,9 +646,7 @@ def _withdraw(doc) -> bool:
     for row in rows:
         if done.get(row.doc_id) == "withdrawn":
             row.state, row.reason, row.blocked_by = "not_done", STOPPED_REASON, ""
-    for row in handing[:HAND_STEP]:
-        # 只有电脑正在录的才照排着看；别的都是已停止，不抄产品的结论（可能是上一次写的，见 :func:`push_control`）
-        row.state, row.reason = ("queued", "") if done.get(row.doc_id) == "writing" else ("not_done", STOPPED_REASON)
+    _pulled(doc, handing[:HAND_STEP], done, "not_done", STOPPED_REASON)
     _refresh(doc, [row for row in rows if done.get(row.doc_id) == "settled" and row not in handing])
     _finish(doc)
     return any(row.state in OPEN_STATES for row in doc.get("documents") or [])
@@ -999,10 +1007,7 @@ def answer(name, doc_id, answers) -> dict:
     if row is None or doc.status == "preparing" or (row.state != "not_done" and not (row.state == "cancelled" and row.doc_id in dropped)):
         frappe.throw(_("Invalid request"))
     if row.doc_id in dropped:
-        # 改主意了：之前说跳过、电脑还没来取的那条也作罢
-        doc.left_out = frappe.as_json([doc_id for doc_id in dropped if doc_id != row.doc_id])
-        doc.controls = frappe.as_json([item for item in frappe.parse_json(doc.controls or "[]") or []
-                                       if not (item.get("action") == "skip" and item.get("doc_id") == row.doc_id)])
+        _undrop(doc, {row.doc_id})
     _resubmit(doc, [row], {row.doc_id: list(answers or [])})
     if answers:
         # 同一任务里别的「要人选」的单一起交回（11-08 生产：同一客户在 24 张上各停一次、要答 24 遍）：答案刚由产品记下，
@@ -1014,6 +1019,29 @@ def answer(name, doc_id, answers) -> dict:
     _wrap_up(doc)
     _save(doc)
     return view(doc)
+
+
+def redo(name, doc_ids) -> dict | None:
+    """在任务里跳过、电脑没有的那几张，用户改主意说还是录：一次交回（多的照样分批）。任务已失效的不交，回 None。"""
+    doc = _own(name, for_update=True)
+    _require_company(doc.company)
+    if expired(doc):
+        return None
+    dropped = left_out(doc)
+    rows = [row for row in doc.get("documents") or [] if row.doc_id in set(doc_ids) and row.state == "cancelled" and row.doc_id in dropped]
+    if rows:
+        _undrop(doc, {row.doc_id for row in rows})
+        _resubmit(doc, rows)
+        _wrap_up(doc)
+        _save(doc)
+    return view(doc)
+
+
+def _undrop(doc, doc_ids) -> None:
+    """用户改主意：从「这次不录」拿出来，之前说跳过、电脑还没来取的那条也作罢。"""
+    doc.left_out = frappe.as_json([doc_id for doc_id in left_out(doc) if doc_id not in doc_ids])
+    doc.controls = frappe.as_json([item for item in frappe.parse_json(doc.controls or "[]") or []
+                                   if not (item.get("action") == "skip" and item.get("doc_id") in doc_ids)])
 
 
 def answer_many(name, answers) -> dict:

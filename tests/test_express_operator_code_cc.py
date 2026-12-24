@@ -1496,7 +1496,28 @@ class HandsInByBatches(Base):
         self.assertNotIn("D0300", asked)                                   # 肯定没交过的不去问
         rows = self.rows_of()
         self.assertEqual((rows["D0205"].reason, rows["D0206"].state, rows["D0206"].reason), (tasks.STOPPED_REASON, "queued", ""))
-        self.assertEqual(rows["D0207"].reason, tasks.STOPPED_REASON)       # 产品说的结论可能是上一次写的，不抄
+        self.assertEqual(rows["D0207"].reason, tasks.STOPPED_REASON)
+
+    def test_what_an_interrupted_round_really_wrote_is_told_and_an_older_entry_is_not(self):
+        api.hand_in("CO-1", self.task, self.ids, again=["D0206"])
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        STATE["attrs"]["p.withdraw"] = lambda company, ids: {i: "settled" for i in ids}
+        STATE["attrs"]["p.status"] = lambda company, ids: [{"doc_id": i, "state": "saved", "docnum": "RR1"} for i in ids]
+        tasks.push_control(self.task, "skip", ["D0205", "D0206"])
+        rows = self.rows_of()
+        self.assertEqual((rows["D0205"].state, rows["D0205"].docnum), ("saved", "RR1"))
+        self.assertEqual(rows["D0206"].state, "cancelled")                 # 说了再写一次的：那是上一次写的
+
+    def test_several_skipped_documents_are_redone_in_one_batch_and_an_expired_task_says_so(self):
+        self.off()
+        api.hand_in("CO-1", self.task, self.ids[:5])
+        tasks.push_control(self.task, "skip", self.ids[:3])
+        self.submitted.clear()
+        with mock.patch.object(tasks, "expired", lambda doc: True):
+            self.assertEqual(tasks.push_control(self.task, "retry", self.ids[:3])["queued"], [])
+        self.assertEqual(self.submitted, [])
+        tasks.push_control(self.task, "retry", self.ids[:3])
+        self.assertEqual([(ids, batch["total"]) for ids, batch, _answers in self.submitted], [(self.ids[:3], 3)])
 
     def test_a_document_skipped_here_goes_in_at_once_when_the_user_changes_their_mind(self):
         self.off()
