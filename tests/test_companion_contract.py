@@ -721,8 +721,10 @@ class WriteCheck(unittest.TestCase):
         for key in ("partial", "held", "docnum", "missing", "computer", "account_set"):
             self.assertTrue(quoted(clean, key), key)
         core = (ROOT / "apps" / "pearnly_core" / "pearnly_core" / "express_operator" / "contracts.py").read_text(encoding="utf-8")
-        self.assertIn('"partial_saved": HUMAN', core)
-        self.assertIn('"partial_saved": HUMAN', (COMPANION / "express_operator" / "contract.py").read_text(encoding="utf-8"))
+        desk = (COMPANION / "express_operator" / "contract.py").read_text(encoding="utf-8")
+        for reason in ("partial_saved", "payment_left"):
+            self.assertIn(f'"{reason}": HUMAN', core)
+            self.assertIn(f'"{reason}": HUMAN', desk)
         sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
         from pearnly_core.express_rules.push.common import clean_operator_meta, operator_partial_docnum
 

@@ -827,6 +827,7 @@ Save,บันทึก
 Save purchase order,บันทึกเอกสารซื้อ
 Saved,บันทึกแล้ว
 Saved as a draft; confirm it before it can be pushed,บันทึกเป็นฉบับร่าง ต้องยืนยันก่อนจึงจะส่งได้
+Saved in Express as paid in cash. The payment method has not been changed,บันทึกใน Express แล้วเป็นชำระด้วยเงินสด ยังไม่ได้เปลี่ยนวิธีชำระเงิน
 Saved push choices,บันทึกตัวเลือกการส่งแล้ว
 Saving push choices,กำลังบันทึกตัวเลือกการส่ง
 "Scan to add this account, then send the bind code in LINE.",สแกนเพื่อเพิ่มเพื่อน แล้วส่งรหัสผูกนี้ใน LINE
@@ -1788,6 +1789,7 @@ operator.report.reason.operator_pos_day,ยอดรวมรายวัน POS
 operator.report.reason.operator_serial_units,เอกสารที่ติดตามรายชิ้นยังไม่รองรับการบันทึกแทน
 operator.report.reason.partial_saved,มีเอกสารบันทึกไม่ครบใน Express
 operator.report.reason.party_missing,ไม่มีคู่ค้านี้ใน Express
+operator.report.reason.payment_left,บันทึกใน Express แล้วเป็นชำระด้วยเงินสด ยังไม่ได้เปลี่ยนวิธีชำระเงิน
 operator.report.reason.period_locked,งวดปิดบัญชีแล้ว
 operator.report.reason.period_outside,วันที่อยู่นอกงวดของชุดบัญชี
 operator.report.reason.placeholder_left,มีเอกสารว่างรอยกเลิก

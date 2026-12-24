@@ -825,6 +825,7 @@ Save,Save
 Save purchase order,Save purchase order
 Saved,Saved
 Saved as a draft; confirm it before it can be pushed,Saved as a draft; confirm it before it can be pushed
+Saved in Express as paid in cash. The payment method has not been changed,Saved in Express as paid in cash. The payment method has not been changed
 Saved push choices,Saved push choices
 Saving push choices,Saving push choices
 "Scan to add this account, then send the bind code in LINE.","Scan to add this account, then send the bind code in LINE."
@@ -1786,6 +1787,7 @@ operator.report.reason.operator_pos_day,Proxy entry is not yet available for POS
 operator.report.reason.operator_serial_units,Proxy entry is not yet available for documents tracked by unit
 operator.report.reason.partial_saved,Document partly saved in Express
 operator.report.reason.party_missing,Party not in Express
+operator.report.reason.payment_left,Saved in Express as paid in cash. The payment method has not been changed
 operator.report.reason.period_locked,Period closed
 operator.report.reason.period_outside,Date outside the account set period
 operator.report.reason.placeholder_left,Blank document left to void

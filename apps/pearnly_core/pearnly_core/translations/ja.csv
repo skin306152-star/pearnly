@@ -827,6 +827,7 @@ Save,保存
 Save purchase order,仕入伝票を保存
 Saved,保存しました
 Saved as a draft; confirm it before it can be pushed,保存すると下書きになります。確認してから送信できます
+Saved in Express as paid in cash. The payment method has not been changed,Express に現金払いで保存済みです。支払方法は変更されていません
 Saved push choices,送信の選択を保存しました
 Saving push choices,送信の選択を保存しています
 "Scan to add this account, then send the bind code in LINE.",スキャンして友だち追加し、LINEでこの連携コードを送信してください。
@@ -1788,6 +1789,7 @@ operator.report.reason.operator_pos_day,POS 日次集計は代行入力に未対
 operator.report.reason.operator_serial_units,個体管理の伝票は代行入力に未対応
 operator.report.reason.partial_saved,Express に保存が完了していない伝票があります
 operator.report.reason.party_missing,Express に取引先がありません
+operator.report.reason.payment_left,Express に現金払いで保存済みです。支払方法は変更されていません
 operator.report.reason.period_locked,期間は締め済みです
 operator.report.reason.period_outside,日付が会計データの期間外です
 operator.report.reason.placeholder_left,取消待ちの空伝票があります
