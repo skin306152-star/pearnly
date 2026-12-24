@@ -254,6 +254,17 @@ class Walk(Base):
         self.assertEqual([line["description"] for line in found["face"]["lines"]], ["Pen"])
         self.assertRaises(Exception, G.edit, CTX, "H1", "lines.4.remove", "")
 
+    def test_the_printed_unit_is_shown_and_can_be_put_right(self):
+        """12-24：复核卡明细带票面单位，能改（同网页复核页）；清空 = 票面没写，记录里不留这一键；改数量不动单位。"""
+        [row] = G.review(CTX, ["H1"])["rows"]
+        self.assertEqual(row["face"]["lines"][0]["unit"], "")
+        self.assertIn("lines.0.unit", row["editable"])
+        found = G.edit(CTX, "H1", "lines.0.unit", "ลัง")
+        self.assertEqual((found["face"]["lines"][0]["unit"], CALLS["update"][-1][1]["items"][0]["unit"]), ("ลัง", "ลัง"))
+        self.assertEqual(G.edit(CTX, "H1", "lines.0.qty", "4")["face"]["lines"][0]["unit"], "ลัง")
+        self.assertEqual(G.edit(CTX, "H1", "lines.0.unit", " ")["face"]["lines"][0]["unit"], "")
+        self.assertNotIn("unit", CALLS["update"][-1][1]["items"][0])
+
     def test_a_document_changed_meanwhile_is_not_overwritten(self):
         original = storage.update_pages
         storage.update_pages = lambda name, pages, version: original(name, pages, "1")
