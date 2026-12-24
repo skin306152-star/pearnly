@@ -2083,8 +2083,8 @@ site = "cowork"
 id = "cc.desktop.bridge"
 product = "CC"
 where = "桌面版「此电脑」→ 连接 / 系统"
-steps = "Windows 测试机 CC：公司行暂停 / 断开、重新查找、添加文件夹 / 移除位置、以前授权的文件夹、开机自启、保持唤醒、更新、日志；公司页「在电脑上选择文件夹」；定时任务新建 / 编辑弹窗「文件夹」格的「在电脑上选择」（选深层子文件夹、新文件夹，选完即选中）；登录后自动连接"
-expect = "每项生效；只剩一个位置时 × 灰"
+steps = "Windows 测试机 CC：公司行暂停 / 断开、重新查找、添加文件夹 / 移除位置、以前授权的文件夹、开机自启、保持唤醒、更新、日志；公司页「在电脑上选择文件夹」；定时任务新建 / 编辑弹窗「文件夹」格的「在电脑上选择」（选深层子文件夹、新文件夹，选完即选中）；登录后自动连接；账套服务器关着时移除后重连、断开后重连（离线 companion/tests/test_pair_ledger_offline.py）"
+expect = "每项生效；只剩一个位置时 × 灰；服务器关着也连得上，写「已连接 · 账套服务器连接不上」，默认账套不变"
 check = "manual"
 files = ["frontend/assistant/src/assistant.tsx", "frontend/assistant/src/components/company-picker.tsx", "frontend/assistant/src/components/settings.tsx", "frontend/assistant/src/components/company-cards.tsx", "frontend/assistant/src/components/scheduled-tasks.tsx", "frontend/assistant/src/lib/task-folder-pick.ts", "frontend/assistant/src/components/shortcut.tsx", "frontend/assistant/src/lib/back-stack.ts", "frontend/assistant/src/lib/install.ts", "frontend/assistant/src/lib/push.ts", "frontend/assistant/src/lib/variant.ts", "companion/src/companion/tomo_bridge.py", "companion/src/companion/desktop_settings.py", "companion/src/companion/window_link.py", "companion/src/companion/window_main.py", "companion/src/companion/device_link.py", "companion/src/companion/folder_plan.py", "companion/src/companion/gui_tomo.py", "companion/src/companion/gui_tray.py", "companion/src/companion/pairing_flow.py"]
 
