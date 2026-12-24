@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple
 
+LEFT = "payment_left"  # 单已存完、记的是付现金，付款方式没改过去
+PARTIAL = "partial_saved"
 METHOD_LINES = {"HP": "APRCPCQ", "HS": "ARRCPCQ"}
 BANK_LINES = "BKTRN"
 TABLES = (*METHOD_LINES.values(), BANK_LINES)
@@ -45,16 +47,58 @@ def problems(draft, head: Dict, rows: Dict[str, List[Dict]]) -> List[Tuple[str, 
     return found
 
 
+def recorded_as_cash(draft, head: Dict, rows: Dict[str, List[Dict]]) -> bool:
+    """这张单此刻完整地记着付现金：现金那栏 = 合计、其他方式两栏 0、没有方式行、没有银行流水。差一样就是改了一半，不能说成「记的是付现金」。"""
+    from .book import _num, _text
+
+    table = METHOD_LINES.get(draft.doc_type)
+    if not draft.pay_prefix or table not in rows:
+        return False
+    docnum, (cash, other, passed, _amount) = _text(head.get("DOCNUM")), _HEAD[draft.doc_type]
+    lines = [row for name, column in ((table, "RCPNUM"), (BANK_LINES, "VOUCHER")) for row in rows.get(name, ()) if not row.get("_del") and _text(row.get(column)) == docnum]
+    return not lines and (_num(head.get(cash)), _num(head.get(other)), _num(head.get(passed))) == (draft.totals()["total"], 0, 0)
+
+
+def cash_docnum(found: Dict) -> str:
+    """:func:`book.find_saved` 认出的「只差付款方式」那张的单号；没有、或不止留着这一张，回空串。"""
+    partial = found.get("partial") or []
+    return partial[0]["docnum"] if len(partial) == 1 and partial[0].get("cash") and not found.get("docnum") else ""
+
+
+def left_reason(partial: Dict) -> str:
+    return LEFT if partial.get("cash") else PARTIAL
+
+
+def allowed(doctype: str) -> bool:
+    """这种单能不能代录成选的付款方式：配方里真机走通的才有（``payment_page.forms``）。"""
+    from .recipe import load
+
+    return str(doctype or "").strip().upper() in load().payment_page["forms"]
+
+
+def _sequence(account_dir, doctype: str, prefix: str) -> str:
+    """Express 名单里敲哪两位（ISRUN.DOCCOD）能停到这种方式：现读这本账套。真账套里序号有重复的，重复的停不准，回空串。"""
+    from .. import payment_methods as M
+
+    rows = M.types(account_dir, M.PAYMENT_TYPES if doctype == "HP" else M.RECEIPT_TYPES)
+    codes = {row["code"] for row in rows if row["prefix"] == prefix}
+    code = codes.pop() if len(codes) == 1 else ""
+    return code if len(code) == 2 and code.isdigit() and sum(row["code"] == code for row in rows) == 1 else ""
+
+
 def settle(account_dir, payload: Dict) -> Tuple[Dict, Optional[Tuple[str, str]]]:
     """开录前按账套重新认这种方式（与直写同一个判法）→ ``(载荷, 拒录的 (错误码, 原文))``：前缀不在、科目改过、不能记账的不录。
-    认得出的把它挂的户头一起写进载荷（:class:`draft.Draft` 的 ``pay_bank``），读回按它核银行流水。没带这个键的载荷原样。"""
+    认得出的把它挂的户头和名单里的序号一起写进载荷（:class:`draft.Draft` 的 ``pay_bank``、``pay_seq``）。没带这个键的载荷原样。"""
     from .. import pay_method
     from ..guided_keys import PAY_METHOD_KEY
 
     found, refused = pay_method.plan(account_dir, payload)
     if refused or found is None:
         return payload, refused
-    return {**payload, PAY_METHOD_KEY: {"prefix": found.prefix, "account": found.account, "bank": found.bank}}, None
+    seq = _sequence(account_dir, found.doctype, found.prefix)
+    if not seq:
+        return payload, ("OPERATOR_UNSUPPORTED", f"payment method {found.prefix!r} cannot be picked in the Express list by its sequence number")
+    return {**payload, PAY_METHOD_KEY: {**payload[PAY_METHOD_KEY], "account": found.account, "bank": found.bank, "seq": seq}}, None
 
 
-__all__ = ["BANK_LINES", "METHOD_LINES", "TABLES", "is_payment_key", "problems", "settle", "tables"]
+__all__ = ["BANK_LINES", "LEFT", "METHOD_LINES", "TABLES", "allowed", "cash_docnum", "is_payment_key", "left_reason", "problems", "recorded_as_cash", "settle", "tables"]

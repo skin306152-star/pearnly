@@ -967,7 +967,7 @@ class WindowsDesk:
         user32.PostMessageW(dialog, WM_COMMAND, wparam, lparam)
         return {"pressed": text}
 
-    def grid_click(self, offset=(112, 30)) -> Dict:
+    def grid_click(self, offset=(112, 30), double: bool = False) -> Dict:
         """点明细表格（MFCGridCtrl）的某一格：表格控件实际位置 + 偏移（按 100% 写，乘系统缩放）。回车进不去表格，只能这样进。"""
         self.guard()
         grids = [self._rect(ch) for ch in self._children(self.active_form())
@@ -977,7 +977,7 @@ class WindowsDesk:
         left, top, right, bottom = max(grids, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
         scale = user32.GetDpiForSystem() / 96
         x, y = int(left + offset[0] * scale), int(top + offset[1] * scale)
-        self.click(x, y)
+        self.click(x, y, count=2 if double else 1)
         return {"xy": [x, y]}
 
     def show_main(self) -> bool:
@@ -1151,7 +1151,7 @@ class WindowsDesk:
         if op == "dialog_button":
             return self.dialog_button(a["text"])
         if op == "grid_click":
-            return self.grid_click(a.get("offset", (112, 30)))
+            return self.grid_click(a.get("offset", (112, 30)), bool(a.get("double")))
         if op == "field_click":
             return self.field_click(int(a["hwnd"]))
         if op == "login_fill":

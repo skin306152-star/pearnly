@@ -49,7 +49,7 @@ WM_KEYDOWN, WM_KEYUP, WM_CHAR, WM_COMMAND, WM_SYSCOMMAND = 0x0100, 0x0101, 0x010
 WM_ACTIVATE, WA_ACTIVE = 0x0006, 1
 WM_NCACTIVATE = 0x0086
 WM_INPUTLANGCHANGEREQUEST, LANG_THAI = 0x0050, 0x041E
-WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON, SC_CLOSE = 0x0201, 0x0202, 0x0001, 0xF060
+WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK, MK_LBUTTON, SC_CLOSE = 0x0201, 0x0202, 0x0203, 0x0001, 0xF060
 EM_SETSEL, CB_SETEDITSEL = 0x00B1, 0x0142
 SCAN = {0x0D: 0x1C, 0x09: 0x0F, 0x24: 0x47, 0x23: 0x4F, 0x26: 0x48, 0x28: 0x50, 0x25: 0x4B, 0x27: 0x4D}
 
@@ -338,7 +338,7 @@ class BackgroundDesk(WindowsDesk):
         self._post(dialog, WM_COMMAND, wparam, lparam)
         return {"pressed": text}
 
-    def grid_click(self, offset=(112, 30)) -> Dict:
+    def grid_click(self, offset=(112, 30), double: bool = False) -> Dict:
         grids = [ch for ch in self._children(self.active_form())
                  if user32.IsWindowVisible(ch) and self._cls(ch) == "MFCGridCtrl"]
         if not grids:
@@ -349,6 +349,9 @@ class BackgroundDesk(WindowsDesk):
         lparam = (y << 16) | (x & 0xFFFF)
         self._post(grid, WM_LBUTTONDOWN, MK_LBUTTON, lparam)
         self._post(grid, WM_LBUTTONUP, 0, lparam)
+        if double:   # 双击 = 按下、抬起、双击、抬起（系统给真鼠标也是这四条）
+            self._post(grid, WM_LBUTTONDBLCLK, MK_LBUTTON, lparam)
+            self._post(grid, WM_LBUTTONUP, 0, lparam)
         # 回报屏幕坐标（同前台做法）：引擎拿它比焦点格的位置，看焦点有没有落在点的那一栏（行号栏可编辑的账套，11-19）
         point = W.POINT(x, y)
         user32.ClientToScreen(grid, ctypes.byref(point))
