@@ -506,6 +506,7 @@ def _taken_from(account_dir: Path, key, now: stock_chain.Chain, qty: Decimal, ca
                   key=lambda row: row.head, reverse=True)
     if not lots or lots[0].head != now.head:
         return None
+    lots = [lot for lot in lots if lot.number <= lots[0].number]  # 当前批定下之后才补录的、日期更早的进货：先进先出不回头出它（同 ``fifo_cards``）
     total, need = Decimal(0), qty
     for at, lot in enumerate(lots):
         part = min(need, max(lot.qty - (now.bal if at == 0 else 0), Decimal(0)))
