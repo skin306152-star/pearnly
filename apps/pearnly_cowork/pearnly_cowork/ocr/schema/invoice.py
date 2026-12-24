@@ -156,6 +156,9 @@ class ThaiInvoice(BaseModel):
     # Claude 识别判的单据种类（``doc_kind``，如 tax_invoice / receipt_tax_invoice / bill_invoice），原样带到票面上：写账前的护栏
     # 「模型判为税票却只读到总额」按它判（`tax_documents.ledger_guard`，2026-11-03）。谷歌路线没有，为空。
     doc_kind: str = Field(default="", description="the document kind as Claude read it; empty on other routes")
+    # Claude 读的「票面价含税 / 不含税」（``inclusive`` / ``exclusive``，12-24 D-51）：写明含税、只读到总额的销售税票按它算税额（`ocr.pages.split_included_vat`）。
+    # 谷歌路线没有，为空。
+    price_mode: str = Field(default="", description="inclusive / exclusive as Claude read it; empty on other routes")
     # Claude 认出票上印着作废（``claude_ocr.spec.CANCELLED``，用户 12-15）：票照常录、照常复核；只给无人值守的自动推送停下用
     # （`push.express.automation` 的 ``void``），不显示、不进推送载荷。谷歌路线没有，为 False。
     marked_cancelled: bool = Field(default=False, description="Claude saw a cancelled marking; internal, never shown")

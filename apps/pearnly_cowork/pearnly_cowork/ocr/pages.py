@@ -8,7 +8,7 @@ unvalidated provider JSON. It performs no OCR, schema validation or grouping.
 
 from copy import deepcopy
 
-from pearnly_core.tax_documents import rules as tax_rules
+from pearnly_core.tax_documents import codes as tax_codes, rules as tax_rules
 
 # 拆过税的页在 `_extraction_audit` 里记下识别原读数的键（只给排查看，不显示、不交人选）。
 INCLUDED_VAT_AUDIT = "vat_included"
@@ -19,9 +19,9 @@ def _invoice_fields(invoice) -> dict:
 	fields.pop("additional_invoices", None)
 	if not fields.get("payment_received"):
 		fields.pop("payment_received", None)
-	for key in ("payment_status", "due_date"):
+	for key in ("payment_status", "due_date", "price_mode"):
 		if not fields.get(key):
-			fields.pop(key, None)  # 只在票面写明现 / 赊、到期日 / 账期时带（见 ThaiInvoice）
+			fields.pop(key, None)  # 只在票面写明现 / 赊、到期日 / 账期、含税 / 不含税时带（见 ThaiInvoice）
 	if not fields.get("marked_cancelled"):
 		fields.pop("marked_cancelled", None)  # 只在认出作废时带（内部标记，见 ThaiInvoice.marked_cancelled）
 	tax_ids = []
@@ -191,17 +191,33 @@ def included_vat(fields):
 		currency=fields.get("currency"), texts=printed_texts(fields), vat_printed=_vat_printed(fields))
 
 
-def split_included_vat(pages: list[dict]) -> int:
+def included_sale(fields, own_tax=""):
+	"""本公司开的正式税票，写明含税、税前额与税额都没读到：税额由总额准确算出（同一条拆法），不交人补。ERP 的销售识别本来就这样算
+	（12-24 D-51，两产品对齐）。采购的正式税票不算：没印税额就没有能抵的进项税，照旧停下交人。不是这种情形返回 None。"""
+	if not isinstance(fields, dict) or _not_invoice(fields) or fields.get("price_mode") != "inclusive":
+		return None
+	if fields.get("document_type") != tax_codes.TAX_INVOICE or any(str(fields.get(key) or "").strip() for key in ("subtotal", "vat")):
+		return None
+	from pearnly_core.express_rules.contracts.push import resolve_direction  # 识别镜像也导入本模块、不带写账规则：用到时才导入
+
+	if resolve_direction({"fields": fields}, {}, own_tax_id=own_tax) != "sales":
+		return None
+	return included_vat({**fields, "document_type": tax_codes.SIMPLIFIED_TAX_INVOICE})
+
+
+def split_included_vat(pages: list[dict], own_tax="") -> int:
 	"""简式税票的票面价依法含 VAT（ม.86/6）：识别出税额 0 / 没写、税前额就是总额的，按 7/107 拆出税前额与税额。
 	销项、进项一样拆（进项抵不抵仍由推送时「小票 / 简式税票问一次抵不抵进项」定）；已拆好的、别的票种、外币、
 	写明免税 / 零税率的、票面税额栏明确印着 0 的不动。只规整数字：不加提示、不交人选，原读数记进这一页的 `_extraction_audit`。返回改了几页。
 
 	2026-10-13 testcowork 教程录制：手写 ABB 合计 727.00 读成税前 727.00、税额 0，ภ.พ.30 少记 47.56 销项税；
-	同一本另三张模型自己拆对了（597.00 → 557.94 + 39.06）。"""
+	同一本另三张模型自己拆对了（597.00 → 557.94 + 39.06）。
+
+	``own_tax``：本公司税号，没声明方向的票按它认是不是销售（:func:`included_sale`）。"""
 	changed = 0
 	for page in pages or []:
 		fields = page.get("fields") if isinstance(page, dict) else None
-		split = included_vat(fields)
+		split = included_sale(fields, own_tax) or included_vat(fields)
 		if split is None or not split.applies:
 			continue
 		audit = page.get("_extraction_audit")

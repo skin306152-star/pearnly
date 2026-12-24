@@ -126,7 +126,7 @@ def _attach_unread(groups, unread, *, flag=True):
 
 def prepare_history_batch(result: PipelineResult, *, expected_page_count: int, workspace: str,
                           source: str, client=None, posting_kind=None, direction=None, payment=None,
-                          reference_kind="physical_page", document_policy=None, payment_preset=False) -> dict:
+                          reference_kind="physical_page", document_policy=None, payment_preset=False, own_tax="") -> dict:
     """Prepare groups for persist_batch; a result is never a billing permission.
 
     ``has_billable_result`` only distinguishes an invoice result from a complete
@@ -204,7 +204,8 @@ def prepare_history_batch(result: PipelineResult, *, expected_page_count: int, w
             apply_batch_payment(fields, declared_payment)
         first_final_pages = history_pages(group)
         # 简式税票票面价依法含 VAT：税额读成 0 / 没写的按 7/107 拆出（分组之后、每一页都改：不改分组结果，推送读哪页都一样）。
-        split_included_vat(first_final_pages)
+        # 本公司开的正式税票写明含税、只读到总额的同样拆（``own_tax`` 认方向）。
+        split_included_vat(first_final_pages, own_tax)
         prepared.append({"workspace": workspace, "client": client, "source": source,
             "source_page_indices": list(group["page_indices"]), "pages": first_final_pages,
             # Legacy insert_ocr_history defaulted ai_raw to the first saved

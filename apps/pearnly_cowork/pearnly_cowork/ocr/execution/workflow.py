@@ -147,9 +147,7 @@ def _recognize(doc, frozen, examples, source):
 
         # 本公司（票上印着本公司做买方判完整税票 `claude_kinds.with_own_buyer`，用户 12-03；本方名称以主档为准 12-14）：
         # 这次上传所属的公司（批次记的公司 → 推送账套所属公司），都没有才用工作空间的；公司档没填税号的用账套上报的（`access.own_company.for_reading`）
-        own_tax, own_name = own_company.for_reading(doc.workspace, company=doc.get("company") or "",
-                                                    connection=doc.get("target_connection") or "",
-                                                    account_set=doc.get("target_account_set") or "")
+        own_tax, own_name = _own_company(doc)
         with core_work.step("claude"):
             if source.kind == "document":
                 document = extract_table(read_bytes(source), source.filename)
@@ -265,6 +263,12 @@ def _freeze_result(doc, result, frozen, examples, remote=None):
     return doc
 
 
+def _own_company(doc) -> tuple:
+    """这件识别任务的本公司 ``(税号, 名称)``：识别与存档用同一份。"""
+    return own_company.for_reading(doc.workspace, company=doc.get("company") or "", connection=doc.get("target_connection") or "",
+                                   account_set=doc.get("target_account_set") or "")
+
+
 def _persist(doc):
     """调用方（``run``）在这之前刚复核过（开头的复核，或识别后 ``_freeze_result`` 的复核），中间没有等待或外部调用。"""
     anchor = date.fromisoformat(str(doc.anchor_date)).year
@@ -279,7 +283,8 @@ def _persist(doc):
             payment=doc.get("payment") or None,  # 库里的空值＝入口没选，不是非法值
             payment_preset=_payment_preset(doc),
             reference_kind=doc.get("reference_kind") or "physical_page",
-            document_policy=policy)
+            document_policy=policy,
+            own_tax=_own_company(doc)[0])
     previews = (getattr(doc, "flags", None) or {}).get("cowork_previews")
     # Read after provider/result commits. This transaction contains every history,
     # its sealed source binding, and the receipt that makes billing eligible.

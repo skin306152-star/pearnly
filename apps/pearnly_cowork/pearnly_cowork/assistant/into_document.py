@@ -163,7 +163,7 @@ def merge(name, temporary, filename) -> dict:
                             update_modified=False)
     saved = storage.update_pages(name, fresh.get("pages") or [], str(current.get("record_version")))
     after = (saved.get("pages") or [{}])[0].get("fields") or {}
-    keys = sorted((set(before) | set(after)) - {"items", "marked_cancelled"})  # 识别内部标记不进改动记录（12-15）
+    keys = sorted((set(before) | set(after)) - {"items", "marked_cancelled", "price_mode"})  # 识别内部标记不进改动记录（12-15）
     document_checks.record(name, before, after, keys, items_changed=before.get("items") != after.get("items"),
                            basis=f"added {filename} to the original and recognized the whole file again")
     removal.delete(json.dumps([temporary]))  # 拼好的原件现在归原单，不会被一起删；原单旧的原件没人用了才删
