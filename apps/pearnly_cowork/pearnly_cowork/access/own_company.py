@@ -10,6 +10,7 @@
 import frappe
 
 HOOK = "cowork_own_company"
+REPORTED_HOOK = "cowork_reported_tax"
 
 
 def resolve(workspace, *, company="", connection="", account_set="") -> tuple:
@@ -30,6 +31,22 @@ def resolve(workspace, *, company="", connection="", account_set="") -> tuple:
 def of(workspace, *, company="", connection="", account_set="") -> tuple:
     """``(税号, 名称)``（见 :func:`resolve`）。"""
     return resolve(workspace, company=company, connection=connection, account_set=account_set)[:2]
+
+
+def for_reading(workspace, *, company="", connection="", account_set="") -> tuple:
+    """识别用的 ``(税号, 名称)``：同 :func:`of`，但公司档没填税号（或这份账套归不到公司档）时用账套自己上报的（``cowork_reported_tax``，
+    取法与 ERP 同一份 `targets.own_tax`，12-24）。推送与派发核对不走这里：冻结的是公司档的税号，账套上报的另外一起比。"""
+    from pearnly_core.express_rules.targets import own_tax
+
+    own, name, found = resolve(workspace, company=company, connection=connection, account_set=account_set)
+    reported = []
+    if not (found and own.strip()) and (found or connection and account_set):
+        for path in frappe.get_hooks(REPORTED_HOOK) or []:
+            reported += frappe.get_attr(path)(company=found, connection=connection or "", account_set=account_set or "") or []
+    taken = own_tax.for_reading(own if found else "", reported)
+    if taken and not found:
+        return taken, ""  # 归不到公司档、账套报了税号：工作空间的税号与名称多半是事务所的，都不用（名称会顶掉票面的买方名）
+    return taken or own, name
 
 
 def tax(workspace, *, company="", connection="", account_set="") -> str:
