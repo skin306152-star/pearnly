@@ -10,7 +10,7 @@
 - 两仓 STLOC：调出 −1、调入 +1（调入仓原来没有这件就新建一行）；STMAS 这件品的总结存 TOTBAL / TOTVAL 不变；没有凭证；ISRUN 的 RL 号 +1；
 - 写入集合以外的表逐字节不变（写入集合 = STTRN、STCRD、STLOC、ISRUN 及索引；GLJNL 必须不变）；STMAS 不分仓计价逐字节不变，
   分仓计价只许批次链三栏 MLOTNUM / MREMBAL / MREMVAL 改成调出仓 STLOC 写后的链，调出仓出完了才是调入仓的（原生 RL2300611、RL2300610）、
-  UNITPR 只许等于 TOTVAL / TOTBAL（4 位），其余栏与其他行逐字节不变；
+  UNITPR 只许等于 TOTVAL / TOTBAL（4 位）、LASUPD 只许推到单据日，其余栏与其他行逐字节不变；
 - 再作废：单头 C、NXTSEQ 空、那一对不在（删除标记）、两仓回到写前；分仓计价两仓的链与 LOCVAL 回写前（空链批号 B/F）、主档总结存不变、
   主档链照同一条规则抄（原生作废 RL2300611：回到调出仓的链）；
 - 给了 ``--runner``：照正式 CC 重建索引，并核写入集合的 CDX 与 DBF 一致（``express_cdx_check``）。
@@ -108,7 +108,7 @@ def num(value):
 
 def digests(acct, skip=WRITE_SET):
     return {p.name.upper(): hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(acct).iterdir()
-            if p.is_file() and p.stem.upper() not in skip}
+            if p.is_file() and p.stem.upper() not in skip and p.name.upper() != "PEARNLY.DOCNO"}  # 发号水位不是账
 
 
 def master_rows(acct):
@@ -123,8 +123,9 @@ def master_rows(acct):
         t.close()
 
 
-def master_problems(before, after, code, chain, void=False):
-    """分仓计价：只许这件品的批次链三栏改成 ``chain``（调出仓还有剩是调出仓的，否则调入仓的）、UNITPR 只许等于 TOTVAL / TOTBAL；其余一律不变。不符回原因。"""
+def master_problems(before, after, code, chain, day, void=False):
+    """分仓计价：只许这件品的批次链三栏改成 ``chain``（调出仓还有剩是调出仓的，否则调入仓的）、UNITPR 只许等于 TOTVAL / TOTBAL、
+    最后变动日 LASUPD 只许推到单据日 ``day``；其余一律不变。不符回原因。"""
     if set(before) != set(after):
         return f"STMAS rows {sorted(set(before) ^ set(after))[:3]}"
     for stkcod, row in before.items():
@@ -136,7 +137,7 @@ def master_problems(before, after, code, chain, void=False):
             continue
         if num(new.get("TOTBAL")) != num(row.get("TOTBAL")) or num(new.get("TOTVAL")) != num(row.get("TOTVAL")):
             return f"STMAS {code} TOTBAL / TOTVAL {row.get('TOTBAL')} / {row.get('TOTVAL')} -> {new.get('TOTBAL')} / {new.get('TOTVAL')}"
-        extra = [f for f in moved if f not in CHAIN_FIELDS + ("UNITPR",)]
+        extra = [f for f in moved if f not in CHAIN_FIELDS + ("UNITPR",) and not (f == "LASUPD" and new[f] == day)]
         if extra:
             return f"STMAS {code} fields outside the lot chain changed {extra}"
         if "UNITPR" in moved:
@@ -273,7 +274,7 @@ def check(acct: Path) -> dict:
         return {"state": "fail", "why": f"tables outside the write set changed (STMAS / GLJNL must not): {changed}"}
     if loc_cost:
         stmas_written = master_rows(acct)
-        why = master_problems(stmas_before, stmas_written, code, chain_shown(written_chain(acct, code, source), written_chain(acct, code, target)))
+        why = master_problems(stmas_before, stmas_written, code, chain_shown(written_chain(acct, code, source), written_chain(acct, code, target)), day)
         if why:
             return {"state": "fail", "why": why}
     else:
@@ -311,7 +312,7 @@ def check(acct: Path) -> dict:
         why = master_problems(stmas_before, master_rows(acct), code,
                               chain_shown(*(was and (was[3], Decimal(was[1]), Decimal(was[2]))
                                             for was in (chains_before[source], chains_before[target]))),
-                              void=True)
+                              day, void=True)
         if why:
             return {"state": "fail", "why": "void: " + why}
     return {"state": "ok", "loc_cost": loc_cost, "doc": docnum, "item": code, "from": source, "to": target, "new_target_row": target not in before,
