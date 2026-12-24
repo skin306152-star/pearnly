@@ -11,7 +11,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
 from .payload_contract import (GUIDED_KEYS, GUIDED_PAYLOAD_VERSION, OPERATOR_DUE_DATE_PAYLOAD_VERSION, OPERATOR_HEADER_KEYS,
-                               OPERATOR_LINE_KEYS, PAY_METHOD_PAYLOAD_VERSION)
+                               OPERATOR_LINE_KEYS, OPERATOR_PARTY_KEYS, OPERATOR_PARTY_TERMS_PAYLOAD_VERSION, PAY_METHOD_PAYLOAD_VERSION)
 
 HEADER_KEYS = GUIDED_KEYS["header"]
 LINE_KEYS = GUIDED_KEYS["line"]
@@ -63,20 +63,30 @@ def uses(payload) -> bool:
 
 def operator_allowed(payload) -> bool:
     """代录单能不能带着它的新键录：只带了代录建新物料用得上的四个行键（:data:`OPERATOR_LINE_KEYS`）→ 能；
-    版本 ≥ 27 还可以带到期日（:data:`OPERATOR_HEADER_KEYS`）；出现了别的表头键、对方块的新键或别的行键 → 不能（照旧拒收）。没带新键当然能。"""
+    版本 ≥ 27 还可以带到期日（:data:`OPERATOR_HEADER_KEYS`），版本 ≥ 31 还可以带新对方的账期天数（:data:`OPERATOR_PARTY_KEYS`）；出现了
+    别的表头键、对方块的键或行键 → 不能（照旧拒收）。没带新键当然能。"""
     payload = payload if isinstance(payload, dict) else {}
-    dated = int(payload.get("payload_version") or 1) >= OPERATOR_DUE_DATE_PAYLOAD_VERSION
+    version = int(payload.get("payload_version") or 1)
+    dated = version >= OPERATOR_DUE_DATE_PAYLOAD_VERSION
+    terms = OPERATOR_PARTY_KEYS if version >= OPERATOR_PARTY_TERMS_PAYLOAD_VERSION else ()
     if any(key in payload for key in HEADER_KEYS if not (dated and key in OPERATOR_HEADER_KEYS)):
         return False
-    if any(isinstance(payload.get(block), dict) and any(key in payload[block] for key in PARTY_KEYS) for block in PARTY_BLOCKS):
+    if any(isinstance(payload.get(block), dict) and any(key in payload[block] for key in PARTY_KEYS if key not in terms)
+           for block in PARTY_BLOCKS):
         return False
     other = set(LINE_KEYS) - set(OPERATOR_LINE_KEYS)
     return not any(isinstance(item, dict) and any(key in item for key in other) for item in payload.get("items") or [])
 
 
 def operator_due_problem(payload) -> Optional[Tuple[str, str]]:
-    """代录单的到期日合不合格（没带是 ``None``）：取值与直写同一条（:func:`shape_problem`），另外天数要进得了 PAYTRM N(3)。"""
+    """代录单的到期日、新对方的账期天数合不合格（没带是 ``None``）：取值与直写同一条（:func:`shape_problem`），另外到期日的天数要进得了
+    PAYTRM N(3)。"""
     payload = payload if isinstance(payload, dict) else {}
+    for block in PARTY_BLOCKS:
+        if isinstance(payload.get(block), dict) and "payterm" in payload[block]:
+            found = shape_problem({block: {"payterm": payload[block]["payterm"]}}, "", block)
+            if found:
+                return found
     if "due_date_be" not in payload:
         return None
     found = shape_problem({**payload, "items": []}, str(payload.get("doctype") or ""), "")

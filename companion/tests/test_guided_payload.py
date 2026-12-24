@@ -558,6 +558,18 @@ def test_an_operator_task_may_carry_only_the_four_keys_new_items_need():
     assert not guided.operator_allowed({"items": [{"name": "x", "cost_choice": "none"}]})
 
 
+def test_an_operator_task_carries_the_credit_days_of_a_new_party_from_version_31_on():
+    """12-24：版本 ≥ 31 的代录单可以带新对方的账期天数，取值同直写；类型码（``type``）与别的键照旧拒收，旧版本带了也拒收。"""
+    for block in ("supplier", "customer"):
+        sent = {"payload_version": 31, "docdate_be": "690105", block: {"name": "x", "payterm": 30}}
+        assert guided.operator_allowed(sent) and guided.operator_due_problem(sent) is None
+        assert not guided.operator_allowed({**sent, "payload_version": 30})
+        assert not guided.operator_allowed({**sent, block: {"payterm": 30, "type": "01"}})
+        assert not guided.operator_allowed({**sent, "cash_account": "11-01"})
+        for bad in ("30", 30.0, -1, 1000, True, None):
+            assert guided.operator_due_problem({**sent, block: {"payterm": bad}})[0] == "PAYLOAD_INVALID", bad
+
+
 def test_the_cost_is_asked_when_the_goods_only_come_in_after_the_sale_in_the_order_of_the_day(acct):
     """当天盘盈排在销货后面（Express 按动作排）：此刻有货、排到销货那里却没有，写出来成本是 0。写行与提问用同一个判断（12-24）。"""
     from test_dbf_stock import _entry, _line, _write as _write_stock

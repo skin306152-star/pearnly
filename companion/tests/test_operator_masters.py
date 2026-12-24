@@ -110,6 +110,25 @@ class OperatorMastersTest(unittest.TestCase):
         self.assertEqual([c["kind"] for c in ready.created], ["party", "item"])
         self.assertEqual(_digest(self.acct, TRANSACTION_TABLES), before)  # 交易表与 ISRUN 一字节不动
 
+    def test_a_new_party_takes_the_credit_days_and_one_already_there_is_not_touched(self):
+        """12-24：带账期天数的代录单，新建的档写进 PAYTRM；没带的照旧 0；这一家已经在账套里的，一个字不改。"""
+        table = dbf.Table(str(self.acct / "APMAS.DBF"), codepage=S.CODEPAGE)  # 夹具没有这一栏
+        table.open(dbf.READ_WRITE)
+        table.add_fields("PAYTRM N(3,0)")
+        table.close()
+
+        def terms():
+            return {row["TAXID"].strip(): int(row["PAYTRM"] or 0) for row in _rows(self.acct, "APMAS")}
+
+        party = _purchase()["supplier"]
+        self._prepare({**_purchase(), "payload_version": 31, "supplier": {**party, "payterm": 30}})
+        self.assertEqual(terms(), {"0105555000011": 30})
+        before = _digest(self.acct, ("APMAS",))
+        self._prepare({**_purchase(), "payload_version": 31, "supplier": {**party, "payterm": 60}})
+        self.assertEqual(_digest(self.acct, ("APMAS",)), before)
+        self._prepare(_purchase(supplier={**party, "name": "บริษัท อีกราย จำกัด", "tax_id": "0105555000029"}))
+        self.assertEqual(terms(), {"0105555000011": 30, "0105555000029": 0})
+
     def test_stock_line_gets_a_stock_item(self):
         self._seed_stock()
         payload = _purchase(items=[{"name": "ผงชูรส", "qty": "2", "unit_price": "50", "amount": "100.00",

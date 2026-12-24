@@ -462,7 +462,8 @@ def test_the_assemblers_match_the_targets_the_heartbeat_reports():
     assert payload_contract.OPERATOR_DUE_DATE_PAYLOAD_VERSION in payload_contract.SUPPORTED_PAYLOAD_VERSIONS  # 12-22 代录到期日
     assert payload_contract.PACK_LINES_PAYLOAD_VERSION in payload_contract.SUPPORTED_PAYLOAD_VERSIONS  # 12-23 带换算的行（D-45）
     assert payload_contract.TRANSFER_DEPARTMENT_PAYLOAD_VERSION in payload_contract.SUPPORTED_PAYLOAD_VERSIONS  # 12-22 调拨单带部门
-    assert payload_contract.PAY_METHOD_PAYLOAD_VERSION == max(payload_contract.SUPPORTED_PAYLOAD_VERSIONS)  # 最高是付款方式 30（12-24 D-56）
+    assert payload_contract.PAY_METHOD_PAYLOAD_VERSION in payload_contract.SUPPORTED_PAYLOAD_VERSIONS  # 12-24 付款方式（D-56）
+    assert payload_contract.OPERATOR_PARTY_TERMS_PAYLOAD_VERSION == max(payload_contract.SUPPORTED_PAYLOAD_VERSIONS)  # 最高是新对方的账期 31（12-24）
     assert K.target_of({}) == K.target_of({"operator": {"batch": {}}}) == "express"
     assert K.target_of(mrerp_payload()) == "mrerp"
 
