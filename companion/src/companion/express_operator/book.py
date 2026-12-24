@@ -109,8 +109,12 @@ class DbfBook:
         for name in tables:
             path = self._path(name)
             if path is not None:
-                with S.open_raw(path) as reader:
-                    out[name] = struct.unpack("<I", reader.read(8)[4:8])[0]
+                try:
+                    with S.open_raw(path) as reader:
+                        out[name] = struct.unpack("<I", reader.read(8)[4:8])[0]
+                except OSError:
+                    if name not in payment.TABLES:   # 付款方式的三张表只有选了付款方式的单才看：这会儿打不开不挡别的单，要看时从头读
+                        raise
         return out
 
     @_entry("operator_readback")   # 代录写后读回（ADR-029）
@@ -317,7 +321,7 @@ def find_saved(draft: Draft, rows: Dict[str, List[Dict]], user: str = "") -> Dic
 def state_of(draft: Draft, book: "Book", since: Dict[str, int]) -> Dict:
     """读账套判这张（含凭证表）：同 :func:`find_saved`。"""
     user = getattr(book, "user", None)   # 装配时挂上（``host.express_factory``）；认不出登录账号就没有 ``empty``
-    return find_saved(draft, book.rows_since(since, STATE_TABLES), str(user() or "") if callable(user) else "")
+    return find_saved(draft, book.rows_since(since, payment.tables(draft, DOC_TABLES + (JOURNAL,))), str(user() or "") if callable(user) else "")
 
 
 def compare(draft: Draft, rows: Dict[str, List[Dict]], docnum: str = "", *, check_ref: bool = True) -> Dict:
