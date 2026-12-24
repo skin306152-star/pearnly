@@ -289,6 +289,19 @@ def _pairs(account_dir: Path, structures: Dict[str, Dict[str, _Field]], table: s
 DERIVED_FIELDS = frozenset({"UNITPR", "LUNITPR", "LPURPR", "LPURFAC", "LSELLPR", "LSELLFAC"})
 
 
+# 商品主档最近价的两组（同 ``last_price._FIELDS``）：一组是同一张单的价、单位、倍数、折扣、日期，拆开就没有意义。撤回时一组里有一栏不再是我们写的，
+# 整组都留对方的，不逐栏还原（逐栏还原会拼出「对方的新价 + 更早的旧单位」，下次手工录带出来，12-24 D-89）
+PRICE_TABLE = "STMAS"
+PRICE_GROUPS = (("LPURPR", "LPURQU", "LPURFAC", "LPDISC", "LPURDAT"), ("LSELLPR", "LSELLQU", "LSELLFAC", "LSDISC", "LSELDAT"))
+
+
+def _groups_to_keep(table: str, ours: Dict[str, bool]) -> set:
+    """这一行撤回时整组不动的栏。``ours``：本次写过的栏 → 现在还是不是我们写的值。"""
+    if table.upper() != PRICE_TABLE:
+        return set()
+    return {name for group in PRICE_GROUPS if any(ours.get(name) is False for name in group) for name in group}
+
+
 def plan_text(account_dir: Path, ops: Sequence[Op]) -> str:
     """操作清单 → runner 的清单文件（一行一个操作，``|`` 分隔，值都是十六进制）：
 
@@ -863,12 +876,66 @@ def _remove(folder: Path) -> None:
         pass
 
 
+UNDO_PLAN_FILE = "undo-plan.txt"   # 撤回用的清单：去掉了被别人改过的最近价那几组；原清单不动，下次启动重撤时照原清单重新判
+
+
+def _still_ours(record, field_name: str, wanted: str) -> bool:
+    """这一栏现在是不是我们写的值；``wanted``：清单里新值的文字（:func:`_text`）。"""
+    value = record[field_name]
+    if value is None or isinstance(value, (_dt.date, _dt.datetime)):
+        return (value.strftime("%Y%m%d") if value else "") == wanted.strip()
+    if isinstance(value, str):
+        return value.rstrip() == wanted.rstrip()
+    return _same(value, Decimal(wanted.strip() or "0"))
+
+
+def _undo_plan(account_dir: Path, plan: Path, undo: Path, folder: Path) -> Path:
+    """撤回前先读商品主档：最近价那一组（进货、销货各一组）有一栏不再是我们写的，就从撤回用的清单里去掉整组（:data:`PRICE_GROUPS`）。
+    runner 按清单逐栏撤，不在清单里的栏不碰；操作的条数与次序不变，撤销日志照旧对得上。没有要去掉的用原清单。读和撤之间有极短的空档。"""
+    lines = [line for line in plan.read_text(encoding="ascii").replace("\r", "").split("\n") if line]
+    rows = {}
+    for step in undo.read_text(encoding="ascii", errors="replace").splitlines():
+        parts = step.strip().split("|")
+        if len(parts) >= 4 and parts[0] == "S" and parts[1].upper() == PRICE_TABLE:
+            rows[int(parts[3]) - 1] = int(parts[2])
+    if not rows:
+        return plan
+    table = S.Table(str(Path(account_dir) / f"{PRICE_TABLE}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table.open(dbf.READ_ONLY)
+    dropped = False
+    try:
+        for index, number in rows.items():
+            kind, name, row, pairs = lines[index].split("|", 3)
+            parts = {pair.split("=", 1)[0].rstrip("~").upper(): pair for pair in pairs.split(";") if "=" in pair}
+            record = table[number - 1]
+            prices = {field_name for group in PRICE_GROUPS for field_name in group}
+            ours = {field_name: _still_ours(record, field_name, bytes.fromhex(pair.rsplit(">", 1)[1]).decode(S.CODEPAGE, errors="replace"))
+                    for field_name, pair in parts.items() if field_name in prices}
+            keep = _groups_to_keep(name, ours)
+            if keep & set(parts):
+                dropped = True
+                log.warning("[shared-write] undo leaves the last price of %s:%s, changed after us", name, row)
+                lines[index] = "|".join((kind, name, row, ";".join(pair for field_name, pair in parts.items() if field_name not in keep)))
+    finally:
+        table.close()
+    if not dropped:
+        return plan
+    path = folder / UNDO_PLAN_FILE
+    path.write_text("\n".join(lines) + "\n", encoding="ascii")
+    return path
+
+
 def _undo_with_runner(account_dir: Path, plan: Path, undo: Path, folder: Path) -> bool:
     if not undo.exists():
         return True   # 一步都还没开始
     out = folder / "undo-out.log"
     try:
-        _run_runner([str(cdx_reindex.runner_path()), "UNDO", str(account_dir), str(plan), str(undo),
+        used = _undo_plan(account_dir, plan, undo, folder)
+    except Exception:   # noqa: BLE001 — 读不出主档不能挡住撤回：照原清单撤（最近价那几栏逐栏还原，同以前）
+        log.exception("[shared-write] could not check the last prices before the undo")
+        used = plan
+    try:
+        _run_runner([str(cdx_reindex.runner_path()), "UNDO", str(account_dir), str(used), str(undo),
                      str(ROW_LOCK_SECONDS), str(out)], "UNDO", folder)
     except RunnerAbandoned:
         return False   # 还在跑、结果待定：目录留着，下次启动按它写下的 undo-out.log 收尾（recover_leftovers）
@@ -1206,9 +1273,12 @@ def _undo_dbf(table, undo: List[tuple]) -> None:
                 rec._data[:] = array("B", step[3])   # 我们写完没人再动：按原字节写回
                 rec._update_disk()
                 continue
-            # 我们写完后又被别人改过（同 runner）：没动过的栏写回旧值，动过的数字栏只减回我们那一份，其它栏留对方的新值
+            # 我们写完后又被别人改过（同 runner）：没动过的栏写回旧值，动过的数字栏只减回我们那一份，其它栏留对方的新值；最近价按组（同 _undo_plan）
+            keep = _groups_to_keep(step[1], {name.upper(): name not in later for name in changes})
             back = {}
             for name, (old, new) in changes.items():
+                if name.upper() in keep:
+                    continue
                 if name not in later:
                     back[name] = old
                 elif name.upper() in DERIVED_FIELDS:
