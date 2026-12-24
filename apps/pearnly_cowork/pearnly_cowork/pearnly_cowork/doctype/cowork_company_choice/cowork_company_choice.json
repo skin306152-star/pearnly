@@ -63,7 +63,7 @@
    "label": "Kind",
    "fieldtype": "Select",
    "read_only": 1,
-   "options": "party\nitem\naccount\npayment\nvat\ndepartment\nreceipt\nservice_vat\nlocation\ngroup\npay_method",
+   "options": "party\nitem\naccount\npayment\nvat\ndepartment\nreceipt\nservice_vat\nlocation\npay_method\ngroup",
    "reqd": 1
   },
   {
