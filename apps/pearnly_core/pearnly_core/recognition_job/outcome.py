@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from pearnly_core.claude_ocr import lines, segments, spec
-from pearnly_core.tax_documents import claude_kinds, payment_terms, printed_parties
+from pearnly_core.tax_documents import amounts, claude_kinds, payment_terms, printed_parties
 
 ENTER = "enter"
 
@@ -48,10 +48,10 @@ class Outcome:
 
 
 def document(read, doc, own_tax=None, own_name=None) -> Document:
-    """一张票的整理，次序就是口径：本公司做买方补税号 → 本方名称、分店号、全空明细行 → 票种 → 票面写明的付款方式。
+    """一张票的整理，次序就是口径：漏读的税额 → 本公司做买方补税号 → 本方名称、分店号、全空明细行 → 票种 → 票面写明的付款方式。
     ``own_tax`` / ``own_name``：本公司税号与主档名称，由产品给。不改传进来的 ``doc``。"""
     kind = read.get("doc_kind")
-    doc = printed_parties.settle(claude_kinds.with_own_buyer(doc, own_tax), own_tax, own_name)
+    doc = printed_parties.settle(claude_kinds.with_own_buyer(amounts.with_missed_vat(doc), own_tax), own_tax, own_name)
     document_type = claude_kinds.document_type(kind, doc, own_tax)
     return Document(doc=doc, kind=kind, entry=read.get("entry"), copy=read.get("copy_marking") == "copy",
                     document_type=document_type, paid=payment_terms.settled(doc, document_type),

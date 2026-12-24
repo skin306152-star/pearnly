@@ -48,6 +48,18 @@ class Standard(unittest.TestCase):
         self.assertEqual((got.models, got.why, got.escalated, got.usd, got.where), (("haiku", "opus"), ("w",), True, 0.1, "oracle"))
         self.assertEqual(given, before)  # 不改识别的原话
 
+    def test_a_missed_vat_is_filled_only_when_the_figures_prove_it(self):
+        """税前与总额恰好差 7%、只有税额没读到：补上差额（12-24 D-51）。别的都不动：票上没有税的正式税票很多，不能按 7% 拆。"""
+        for given, vat in (({"vat": None}, "7.00"), ({"vat": " "}, "7.00"), ({"vat": None, "currency": "THB"}, "7.00"),
+                           ({"vat": None, "subtotal": "1,234.56", "total": "1,320.98"}, "86.42"),
+                           ({"vat": None, "subtotal": "110.00", "discount": "10.00"}, "7.00"),   # 小计是折扣前
+                           ({"vat": None, "discount": "10.00"}, "7.00"),                          # 小计是折扣后
+                           ({"vat": "0.00"}, "0.00"), ({"vat": None, "subtotal": None}, None), ({"vat": None, "subtotal": "107.00"}, None),
+                           ({"vat": None, "subtotal": "98.00"}, None), ({"vat": None, "currency": "USD"}, None),
+                           ({"vat": None, "subtotal": "NaN"}, None), ({"vat": None, "total": "-107.00", "subtotal": "-100.00"}, None)):
+            with self.subTest(given=given):
+                self.assertEqual(outcome.of(answer(doc(**given))).documents[0].doc.get("vat"), vat)
+
     def test_marks_travel_with_the_document(self):
         given = answer(doc(marked_cancelled=True, unsettled={"date": "x"}), doc(page=None))
         given["read"]["copy_marking"] = "copy"
