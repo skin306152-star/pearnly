@@ -15,6 +15,7 @@ import re
 import socket
 import sys
 import unittest
+from urllib.parse import urlsplit
 from datetime import date
 from unittest.mock import MagicMock, patch
 
@@ -28,12 +29,13 @@ try:
     from pearnly_core.mrerp import new_units
     from pearnly_core.mrerp.push.user_data import is_user_data_error
     from pearnly_core.mrerp import account as mrerp_account
-    from pearnly_core.mrerp.push import routing, transport
+    from pearnly_core.mrerp.push import known_parties, routing, transport
     from pearnly_core.mrerp.push.models import MRERPBusinessError
     from pearnly_cowork.push.mrerp import runner
 except ImportError as exc:  # 需要 Frappe 环境（bench 的 Python）
     raise unittest.SkipTest(f"needs the Frappe bench environment: {exc}")
 
+known_parties.export_lock = lambda *_args: contextlib.nullcontext(True)  # 这里没有 Redis；锁在 test_mrerp_known_parties
 BASE = "https://www.mrerp4sme.com"
 PUBLIC = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
 LOGIN_PAGE = '<form><input name="txtusers"><input name="txtpasswords"></form>'
@@ -928,6 +930,66 @@ class Defaults(unittest.TestCase):
 def supplier_record(account):
     """`apmas/component/dupdata.php` 回应（第 1 列类型、第 14 列科目，`masters.SAMPLE_COLUMNS`）。"""
     return [1, "2-11", "", 1, "x"] + [""] * 9 + [account]
+
+
+class KnownParty(unittest.TestCase):
+    """导入前先认 MR.ERP 里已有的对方档（D-104），走完整条导入。"""
+
+    def site(self, *codes, **more):
+        rows = [[i, code, "ผู้ขายเดิม"] for i, code in enumerate(codes, 1)]
+        return FakeMrErp(lists={"apmas": {**LISTS["apmas"], "inpdupdata": rows}}, taxes={code: (SUPPLIER, "00000") for code in codes}, **more)
+
+    def test_the_old_record_is_used_and_nothing_is_created(self):
+        site = self.site("V001")
+        _, result = push(site, [purchase()])
+        self.assertEqual((len(result.success), result.failed), (1, []))
+        self.assertEqual([module for module, _menu in site.uploads], ["impstkmas", "impaptran"] if any(m == "impstkmas" for m, _ in site.uploads) else ["impaptran"])
+        self.assertEqual(sheet_rows(dict(site.files)["impaptran"])[0][8:10], ["V001", "V001"])
+
+    def test_unreadable_or_several_records_stop_before_any_supplier_or_document_is_written(self):
+        for site, why in ((self.site("V001", unreadable=("expapmas",)), "ERR_MRERP_MASTER_UNREADABLE"),
+                          (self.site("V001", "V002"), known_parties.STOP_TEXT)):
+            with self.subTest(why=why):
+                importer, result = push(site, [purchase()])
+                self.assertEqual(len(result.success), 0)
+                self.assertIn(why, result.failed[0].reasons[0])
+                self.assertFalse({module for module, _menu in site.uploads} & {"impapmas", "impaptran"})
+        self.assertEqual({row["code"] for row in importer.account_defaults.observed["parties"]["suppliers"]}, {"V001", "V002"})
+
+    def test_goods_and_expense_in_one_push_wait_for_a_failing_export_once(self):
+        site = self.site("V001", unreadable=("expapmas",), menus={"impaptran": [("68", "ซื้อ", True), ("454", "ซื้อ-ค่าใช้จ่าย", True)]})
+        push(site, [purchase("k1", posting_item_type_manual="goods"), purchase("k2", posting_item_type_manual="expense")],
+             {"_mrerp_menus": {"purchase": "68", "purchase_expense": "454"}})
+        self.assertEqual(sum(path.endswith("/component/expdata.php") for _method, path in site.calls), 1)
+
+
+class TimeLimit(unittest.TestCase):
+    def test_a_download_that_trickles_past_the_limit_is_a_timeout(self):
+        from pearnly_core.mrerp import session as sessions
+
+        class Slow(requests.Response):
+            def iter_content(self, _size=1, decode_unicode=False):
+                for _ in range(50):
+                    clock[0] += 5
+                    yield b"x"
+
+        clock, sent = [0.0], {}
+        slow = Slow()
+        slow.url, slow.status_code, slow.raw = BASE + "/e", 200, io.BytesIO()
+
+        def send(_method, _url, **kwargs):
+            sent.update(kwargs)
+            return slow
+
+        with patch.object(sessions, "public_host", return_value=urlsplit(BASE).hostname):
+            one = sessions.MrErpSession(BASE, "u", "p")
+        with patch.object(sessions.time, "monotonic", lambda: clock[0]), patch.object(one.http, "request", send):
+            with self.assertRaises(sessions.SessionError) as caught:
+                one.request("POST", "e", within=60)
+            self.assertEqual(caught.exception.code, "ERR_TECHNICAL")
+            self.assertEqual((sent["timeout"], sent["stream"], clock[0]), (60, True, 65.0))
+            slow._content = False
+            self.assertEqual(one.request("POST", "e", within=600).content, b"x" * 50)
 
 
 class CashPurchase(unittest.TestCase):

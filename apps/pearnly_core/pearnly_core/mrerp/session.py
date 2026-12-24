@@ -16,6 +16,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
+import time
 from urllib.parse import urljoin, urlsplit
 
 import requests
@@ -103,8 +104,9 @@ class MrErpSession:
         if (urlsplit(url).hostname or "").lower().rstrip(".") != self.host:
             raise SessionError("ERR_TECHNICAL", "request left the configured MR.ERP site")
         kwargs.setdefault("timeout", self.timeout)
+        within = kwargs.pop("within", None)
         try:
-            response = self.http.request(method, url, **kwargs)
+            response = self._read_within(method, url, within, kwargs) if within else self.http.request(method, url, **kwargs)
         except requests.RequestException as exc:
             raise SessionError("ERR_TECHNICAL", f"{method} {path}: {type(exc).__name__}") from None
         if response.status_code >= 500:
@@ -112,6 +114,22 @@ class MrErpSession:
         if KICKED_TEXT in (response.text or "")[:4000]:
             self.kicked, self._logged_in, self._selected = True, False, False
             raise SessionError("ERR_ACCOUNT_IN_USE", f"{method} {path}: signed in elsewhere")
+        return response
+
+    def _read_within(self, method, url, within, kwargs):
+        """整个请求（等回应 + 收内容）限 ``within`` 秒：``timeout`` 只管两次收到数据的间隔，慢慢吐的下载能拖很久。到点算超时。"""
+        until = time.monotonic() + within
+        response = self.http.request(method, url, **{**kwargs, "timeout": within, "stream": True})
+        if response._content is False:  # 内容还没收
+            parts = []
+            try:
+                for part in response.iter_content(65536):
+                    parts.append(part)
+                    if time.monotonic() > until:
+                        raise requests.Timeout("over the time limit")
+            finally:
+                response.close()
+            response._content = b"".join(parts)
         return response
 
     def restore(self, cookie) -> bool:
