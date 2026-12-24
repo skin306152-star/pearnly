@@ -26,7 +26,7 @@ def steps(params, camera_code=None):
              "d.$wrapper.find('.btn-primary:visible').first().click();"
              "for(let k=0;k<40&&!(window.cur_dialog&&cur_dialog!==d&&cur_dialog.$wrapper.is(':visible'));k++) await new Promise(r=>setTimeout(r,250));"
              "const pr=cur_dialog; await pr.set_value('outcome','entered'); await idle();"
-             f"await pr.set_value('docnum', {DOCNUM!r}); pr.$wrapper.find('.btn-primary:visible').first().click();"
+             f"await pr.set_value('check_docnum', {DOCNUM!r}); pr.$wrapper.find('.btn-primary:visible').first().click();"
              "await idle(); await new Promise(r=>setTimeout(r,1200));"
              # 再点开这一笔（电脑、手机同一个弹窗；手机列表不出单号那一列）读状态与单号
              "frappe.set_route('pearnly-collections'); await idle(); await new Promise(r=>setTimeout(r,800));"
