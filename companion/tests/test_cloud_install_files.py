@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import json
 import logging
 import time
@@ -216,6 +217,20 @@ def test_a_new_version_replaces_the_package(tmp_path):
     cc = tmp_path / "tunnel" / "cc"
     assert (cc / "CC-Cloud.zip").read_bytes() == body
     assert json.loads((cc / "cloud.json").read_text())["version"] == "1.21.0"
+
+
+def test_only_the_version_in_use_stays_in_the_cache(tmp_path):
+    _prepare(tmp_path, _Client(latest={"cloud": _entry()}))
+    (tmp_path / "cache" / "1.19.0").mkdir()   # 刚动过：可能是另一次准备正在用的，这次不碰
+    (tmp_path / "cache" / "mine").mkdir()   # 不是版本目录：不是我们的，不碰
+    body = ZIP + b"new"
+    _prepare(tmp_path, _Client(latest={"cloud": _entry("1.21.0", body)}, body=body))
+    assert sorted(p.name for p in (tmp_path / "cache").iterdir()) == ["1.19.0", "1.20.0", "1.21.0", "mine"]
+    for name in ("1.19.0", "1.20.0", "mine"):
+        os.utime(tmp_path / "cache" / name, (1, 1))
+    _prepare(tmp_path, _Client(fail=True))   # 离线：用在用的这一版，顺便清掉旧的
+    assert sorted(p.name for p in (tmp_path / "cache").iterdir()) == ["1.21.0", "mine"]
+    pkg.drop_others(tmp_path / "gone" / "1.21.0")   # 缓存目录读不了也不抛
 
 
 def test_the_install_script_ships_with_the_package_and_is_found_from_source():

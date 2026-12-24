@@ -29,6 +29,8 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -339,7 +341,22 @@ def prepare(root: Path, host: str, *, site: Optional[str] = None, cache: Optiona
         raise PackageError(WRITE_FAILED) from None
     entry = fetch() if fetch is not None else fetch_entry(site, client=client)
     folder, meta = ensure_cached(entry=entry, cache=cache, site=site, client=client)
-    return place(root, host, folder, meta, script=script)
+    result = place(root, host, folder, meta, script=script)
+    drop_others(folder)
+    return result
+
+
+def drop_others(folder: Path) -> None:
+    """放好以后缓存只留在用的这一版（以前每版留一份）；只删版本号命名、一天没动过的目录（刚下的可能是另一次
+    准备正在用的）；文件已放好，这里出错不影响配对，删不掉的下次再删。"""
+    folder = Path(folder)
+    try:
+        for other in folder.parent.iterdir():
+            if (other.name != folder.name and _VERSION.match(other.name) and other.is_dir() and not other.is_symlink()
+                    and time.time() - other.stat().st_mtime >= 86400):
+                shutil.rmtree(other, ignore_errors=True)
+    except OSError as exc:
+        log.info("清云端包旧版本失败：%s", type(exc).__name__)
 
 
 def refresh(root: Path, host: str, *, site: Optional[str] = None, client: Callable[[float], Any] = _client,
@@ -361,6 +378,6 @@ def install_command(drive: str, token: str) -> str:
             f"\\\\tsclient\\{letter}\\{CC_DIR}\\{SCRIPT} -Token {token}")
 
 
-__all__ = ["CHECKSUM", "CODES", "DOWNLOAD_FAILED", "NO_PACKAGE", "PackageError", "WRITE_FAILED", "download",
+__all__ = ["CHECKSUM", "CODES", "DOWNLOAD_FAILED", "NO_PACKAGE", "PackageError", "WRITE_FAILED", "download", "drop_others",
            "ensure_cached", "fetch_entry", "install_command", "newest_cached", "parse_entry", "place", "placed_version",
            "prepare", "refresh", "script_path", "tunnel_manifest"]

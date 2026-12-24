@@ -505,7 +505,7 @@ class TrayApp(QObject):
         # 下载放后台线程 → UI 不卡死(61MB 主线程同步下载是「点了就卡」的根因)。同「检查更新」：线程真正结束后才松引用、
         # 交结果。结果信号发出时线程还没退出，那时丢掉最后一个引用，Qt 判「线程还在跑就被销毁」直接退出（11-01 测试机
         # 1.12.7 自动更新到 1.12.8，下载完就崩在 Qt6Core，安装包没起来）。
-        worker = ProbeThread(lambda: download_installer(DOWNLOAD_SITE, url))
+        worker = ProbeThread(lambda: download_installer(DOWNLOAD_SITE, url, version))
         self._update_worker = worker
         result: list = []
         worker.ok.connect(result.append)

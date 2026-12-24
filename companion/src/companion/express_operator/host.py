@@ -790,6 +790,6 @@ def startup_tidy(root: Optional[Path] = None) -> None:
     try:
         prune(base / "evidence")
     except Exception:  # noqa: BLE001
-        pass
+        log.exception("operator startup tidy failed")
     if root is None and read_marks(base):
         host()

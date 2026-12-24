@@ -144,7 +144,10 @@ def test_uninstall_removes_autostart_and_the_empty_local_folder_but_keeps_user_d
     assert "not FileExists(Target)" in uninstall  # 1.9.1 及以前卸载留下、指向已删程序的那一项也清掉
     removed = _section(script, "[UninstallDelete]")
     entries = [line for line in removed.splitlines() if line.startswith("Type:")]
-    assert entries == ['Type: dirifempty; Name: "{localappdata}\\Pearnly\\write-backups"',
+    # 自动更新下的安装包能重新下载，卸载时删；写账前备份只删空目录
+    assert entries == ['Type: files; Name: "{localappdata}\\Pearnly\\updates\\CC-Setup_*"',
+                       'Type: dirifempty; Name: "{localappdata}\\Pearnly\\updates"',
+                       'Type: dirifempty; Name: "{localappdata}\\Pearnly\\write-backups"',
                        'Type: dirifempty; Name: "{localappdata}\\Pearnly"']
     # 配置、日志、配对（%APPDATA%\Pearnly）与设备密钥备份（HKCU\Software\Pearnly）照旧不删
     assert "{userappdata}\\Pearnly" not in script and "{appdata}\\Pearnly" not in script

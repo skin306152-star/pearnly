@@ -53,6 +53,8 @@ from .logger import get_logger
 
 log = get_logger(__name__)
 
+CACHE_MAX_BYTES = 200 * 1024 * 1024  # 窗口网页缓存上限（只是缓存，登录信息在 web 目录，不受它管）
+
 GRANTED = (QWebEnginePermission.PermissionType.Notifications, QWebEnginePermission.PermissionType.ClipboardReadWrite)
 
 
@@ -341,6 +343,7 @@ class TomoWindow(QMainWindow):
         self.profile = QWebEngineProfile("tomo", self)
         self.profile.setPersistentStoragePath(str(folder / "web"))
         self.profile.setCachePath(str(folder / "cache"))
+        self.profile.setHttpCacheMaximumSize(CACHE_MAX_BYTES)   # 不设时由网页内核按剩余磁盘自己定；超出的由内核删最久没用的
         self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         # 网页的浏览器语言跟 Windows 的显示语言（不设时网页内核按 Qt 的本机区域设置，不一定是显示语言）：登录页按它显示，
         # 新电脑第一次登录后它就是对话页的语言（用户 2026-10-13，泰文系统的新电脑登录后不能变成账号里存的中文）
