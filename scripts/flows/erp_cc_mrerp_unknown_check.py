@@ -33,8 +33,8 @@ def judge(params, results, camera_code=None):
     card, allowed = by.get("收款核对：出卡") or {}, by.get("收款核对：允许") or {}
     rows = card.get("rows") or []
     return [
-        {"case": "出允许卡：问句「已在 MR.ERP 核对」，卡上客户、发票、金额、结果「未入账」", "seen": card,
-         "ok": bool(card.get("shown")) and card.get("question") == ASK and len(rows) == 4 and "未入账" in rows[3]
+        {"case": "出允许卡：问句「已在 MR.ERP 核对」，卡上客户、发票、金额、结果「没有入账」", "seen": card,
+         "ok": bool(card.get("shown")) and card.get("question") == ASK and len(rows) == 4 and "没有入账" in rows[3]
          and not card.get("overflow")},
         {"case": "点允许：模型收到 saved", "seen": allowed, "ok": (allowed.get("result") or {}).get("status") == "saved"},
     ]
