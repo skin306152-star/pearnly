@@ -114,10 +114,10 @@ Filename: "{app}\companion.exe"; Parameters: "--background"; Flags: nowait posti
 Filename: "{app}\companion.exe"; Flags: nowait runasoriginaluser skipifsilent
 
 [UninstallDelete]
-; 写账套前的本机快照目录(src/companion/dbf_writer.py:写完即删);只删空目录,万一留着快照不动
 ; 自动更新下的安装包(src/companion/updater.py):只删我们自己下的安装包,目录空了才删
 Type: files; Name: "{localappdata}\Pearnly\updates\CC-Setup_*"
 Type: dirifempty; Name: "{localappdata}\Pearnly\updates"
+; 写账套前的本机快照目录(src/companion/dbf_writer.py:写完即删);只删空目录,万一留着快照不动
 Type: dirifempty; Name: "{localappdata}\Pearnly\write-backups"
 Type: dirifempty; Name: "{localappdata}\Pearnly"
 
