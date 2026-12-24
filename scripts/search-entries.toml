@@ -101,3 +101,9 @@ reason = "盘点明细：整份已在页面上，按行上显示的几格比；�
 places = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js::",
 ]
+
+[[group]]
+reason = "共用选择框回车认项：服务端已按声明搜回的几行里，打的是记录号时也认得到（第二行不再显示记录号，原生只比显示出来的字，12-24）"
+places = [
+  "apps/pearnly_core/pearnly_core/public/desk/link.js::",
+]
