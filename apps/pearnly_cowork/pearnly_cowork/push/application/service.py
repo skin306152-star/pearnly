@@ -601,9 +601,8 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
         # 票上人改的付款方式：这家还没定过才按对方记下（「记住会计第一次的选择」，用户 2026-09-28）。已记住的、公司规则定的不因单张改动
         # 而变（12-23：一张改成现金，下一张没动过的也写成现购），只另记一条改值给自动推判定看（R1）。CC「只改这一张」从不记。
         # 复核页「要选的项」、自动推判定都整笔回滚，不落
-        name, tax = ((fields.get("seller_name"), fields.get("seller_tax")) if direction == "purchase"
-                     else (fields.get("buyer_name"), fields.get("buyer_tax")))
-        _remember_payment(connection, account_set, choice_rules.supplier_subject(direction, tax, name), remember, name,
+        name = fields.get("seller_name") if direction == "purchase" else fields.get("buyer_name")
+        _remember_payment(connection, account_set, choice_rules.answer_subject(fields, direction), remember, name,
                           (sources.get("payment") or {}), once=bool(fields.get(PAYMENT_ONCE)))
     for subject, picked in (applied.pop("remember_locations", None) or {}).items():
         # 复核页这一行人选的仓：按这一行（同存货对照的键）记下，同一家同一样东西下回照它；整笔回滚的「只看」不落
@@ -665,9 +664,8 @@ def _account_from(decision, connection, account_set, fields, direction, since, s
         return "task_default"
     if decision.get("history"):
         return "express_history"
-    # 与 choices.resolve 记科目的键同一取法（_party 只用 seller_tax），否则按名字记下的选择 / 规则查不到
-    name, tax = fields.get("seller_name"), fields.get("seller_tax")
-    subject = choice_rules.supplier_subject(direction, tax, name)
+    # 与 choices.resolve 记科目的键同一取法，否则按名字记下的选择 / 规则查不到
+    subject = choice_rules.answer_subject(fields, "purchase")
     if ((sources or {}).get("account") or {}).get(subject) == "company_rule":
         # 规则值并进了 remembered、同键的账套记忆存规则时已删，chosen_at 查不到：先认规则，不报成 remembered
         return "company_rule"
@@ -1094,7 +1092,7 @@ def save_choices(history, connection, account_set_key, items):
         return _save_mrerp_units(doc, loaded, account_set_key, items)
     target, _flat, fields, direction, _preparation, config = _express_facts(doc, loaded, account_set_key)
     # 定时任务默认处理定下的类别只管这张票：不写进账套记忆（要改就改任务），整批不记。
-    covered = _fixed(doc.name, loaded.doc.name, target.account_set, None) or {}
+    covered = choice_rules.task_fixed(_fixed(doc.name, loaded.doc.name, target.account_set, None), fields, direction) or {}
     if any(isinstance(item, dict) and str(item.get("kind") or "") in covered for item in items):
         frappe.throw(_("cowork.choice.task_default"))
     allowed = {
@@ -1141,14 +1139,10 @@ def _own_subject(kind, fields, direction) -> str:
     """没带归类键的现 / 赊、抵不抵：按这张单的对方算（同票上人改的付款方式按对方记下的取法）；补不了回空。"""
     if kind not in OWN_SUBJECT_KINDS or direction not in ("purchase", "sales"):
         return ""
-    if kind == "vat" and direction == "purchase" and choice_rules.claim_undecided(fields) \
-            or kind == "payment" and direction == "sales" and choice_rules.customer_missing(fields):
+    if kind == "vat" and direction == "purchase" and choice_rules.claim_undecided(fields):
         return choice_rules.party_document_subject(fields, direction)  # 只管这一张（同 `choices.resolve` 出题的键），不记成这家的
-    name, tax = ((fields.get("seller_name"), fields.get("seller_tax")) if direction == "purchase"
-                 else (fields.get("buyer_name"), fields.get("buyer_tax")))
-    if not str(tax or "").strip() and not str(name or "").strip():
-        return ""
-    return choice_rules.supplier_subject(direction, tax, name)
+    subject = choice_rules.answer_subject(fields, direction)
+    return "" if direction == "sales" and subject == choice_rules.supplier_subject(direction, "", "") else subject  # 散客不记
 
 
 def _document_payment(doc, fields, direction, items):
@@ -1158,8 +1152,7 @@ def _document_payment(doc, fields, direction, items):
     供应商的两张票一张现金、一张赊账，后记的盖掉先记的，两张都按同一个值写进 Express，所以按票写在票上。"""
     if direction not in ("purchase", "sales") or doc.last_push_status in ("pending", "success"):
         return None
-    side = "buyer" if direction == "sales" else "seller"
-    subject = choice_rules.supplier_subject(direction, fields.get(f"{side}_tax"), fields.get(f"{side}_name"))
+    subject = choice_rules.answer_subject(fields, direction)
     values = [str(item.get("value") or "").strip() for item in items
               if item.get("kind") == "payment" and str(item.get("subject") or "") == subject]
     if not values or values[-1] not in choice_rules.PAYMENT_VALUES:

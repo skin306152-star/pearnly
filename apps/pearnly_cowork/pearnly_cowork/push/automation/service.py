@@ -186,7 +186,7 @@ def chosen_kinds(connection, account_set, fields, direction, payload, since, acc
         found.add("vat")
     side = "buyer" if direction == "sales" else "seller"
     name, tax, branch = fields.get(f"{side}_name"), fields.get(f"{side}_tax"), fields.get(f"{side}_branch")
-    supplier = choice_rules.supplier_subject(direction, tax, name)
+    supplier = choice_rules.answer_subject(fields, direction)
     subjects = {"party": choice_rules.party_subject(direction, tax, branch, name), "account": supplier,
                 "payment": supplier, "vat": supplier, "department": "*"}
     since = frappe.utils.get_datetime(since) if since else None

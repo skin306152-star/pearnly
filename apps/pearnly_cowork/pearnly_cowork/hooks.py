@@ -484,6 +484,8 @@ pearnly_ocr_handlers = {"cowork.invoice": "pearnly_cowork.ocr.execution.workflow
 # LINE 发来的单据：识别落成票后推卡、最终失败时回一句（不是从 LINE 来的原件什么都不做）。
 # 轮到识别时余额不足、要等充值后自己接着做的来源（文件夹任务，用户 10-07 定）；别的来源当场失败、说余额不足
 cowork_ocr_waits_for_balance = ["pearnly_cowork.folder_intake.events.waits_for_balance"]
+# 这份识别带的付款方式是定时任务预设的，不是人这次选的：不写到销售收据上（用户 12-24）
+cowork_ocr_payment_preset = ["pearnly_cowork.folder_intake.events.payment_preset"]
 cowork_ocr_recognized = ["pearnly_cowork.line.intake.recognized", "pearnly_cowork.folder_intake.events.recognized"]
 # 推送时这张票已定的选择（push/application/service.py 的 `_fixed`）：定时任务的票推往该任务的连接与账套时带任务默认处理，
 # 网页复核页、手机、CC 重推同一口径；取不到回 {}（2026-10-12）。
