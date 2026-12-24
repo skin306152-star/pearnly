@@ -114,7 +114,8 @@ class DueDate(unittest.TestCase):
             adapter = SimpleNamespace(module=SimpleNamespace(doc_type=doc_type), create_customers=lambda rows, m: made.extend(rows) or {},
                                       create_suppliers=lambda rows, m: made.extend(rows) or {})
             step = autocreate.provision_suppliers if direction == "purchase" else autocreate.provision_customers
-            step(adapter, [history(direction, **fields)], {})
+            client = fields.pop("_client", "")
+            step(adapter, [{**history(direction, **fields), **({"client_id": client} if client else {})}], {})
             [party] = made
             return party, (supplier.build_supplier_row(party, {})[16] if direction == "purchase" else customer.build_customer_row(party, {})[19])
 
@@ -125,6 +126,11 @@ class DueDate(unittest.TestCase):
                 party, cell = created(direction, credit, **fields)
                 self.assertEqual((party.get("credit_days", 0), cell), (want, want), (direction, fields))
         self.assertEqual(created("purchase", "purchase", **printed, posting_payment_manual="cash")[1], 0)
+        # 没有税号：供应商按名称推码照带；客户只剩记录号，Cowork 几个买方会共用，不带，ERP 给了核过的天数才带
+        self.assertEqual(created("purchase", "purchase", **printed, seller_tax="")[1], 30)
+        nobody = {**printed, "buyer_tax": "", "_client": "CL-1"}
+        self.assertEqual(created("sales", "sales_credit", **nobody)[1], 0)
+        self.assertEqual(created("sales", "sales_credit", **nobody, printed_credit_days=30)[1], 30)
         self.assertEqual(created("sales", "sales_cash", **printed)[1], 0)
 
     def test_an_erp_document_gives_mrerp_its_due_date_and_credit_days(self):
