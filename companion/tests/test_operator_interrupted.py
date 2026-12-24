@@ -94,3 +94,37 @@ def test_after_a_person_touched_express_a_mismatch_is_interrupted_not_handed_to_
     with pytest.raises(Interrupted) as stop:
         engine._recover("line1.qty", "cell is '5', want '3'", "qty typed", {"stage": "line"})
     assert stop.value.interrupt == {"stage": "editing", "where": "line1.qty", "what": "cell is '5', want '3'"}
+
+
+def test_a_person_who_keeps_clicking_while_the_ai_is_at_work_stops_the_document():
+    """P-09（12-24）：AI 接手途中人一直点，等满 60 秒是停下交人；以前被当成一次工具出错交回模型，模型接着操作。"""
+    from companion.express_operator.helper import ComputerUseHelper
+
+    turns, sent = [], []
+
+    def transport(kind, request):
+        turns.append(kind)
+        if len(turns) == 1:
+            return {"content": [{"type": "tool_use", "id": f"k{n}", "name": "key", "input": {"text": "Return"}}
+                                for n in range(2)], "stop_reason": "tool_use"}
+        return {"content": [{"type": "tool_use", "id": "f", "name": "finish",
+                             "input": {"status": "resolved", "note": "ok"}}], "stop_reason": "tool_use"}
+
+    def kept_clicking():
+        raise Interrupted("", "kept using Express")
+
+    sim = FakeExpress(RECIPE.data)
+    engine = Engine(sim, RECIPE, FakeBook(sim), helper=ComputerUseHelper(transport, sleep=lambda _s: None),
+                    sleep=lambda _s: None)
+    engine.begin(samples()[0])
+    engine._stage = "line1.qty"
+    engine.presence = kept_clicking
+    engine.screenshot = lambda _purpose: "iVBOR"
+    real = sim.act
+    sim.act = lambda actions, windows=True: sent.extend(
+        a["do"] for a in actions if a["do"] in ("key", "keys", "type", "click")) or real(actions, windows)
+    with pytest.raises(Interrupted) as stop:
+        engine._recover("line1.qty", "unexpected box", "qty typed", {"stage": "line"}, reverify=lambda: True)
+    assert stop.value.reason == "interrupted"
+    assert stop.value.interrupt == {"stage": "editing", "where": "line1.qty", "what": "kept using Express"}
+    assert turns == ["turn"] and sent == []   # 没再问模型，一个键也没发进 Express
