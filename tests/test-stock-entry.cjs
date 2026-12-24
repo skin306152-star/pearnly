@@ -44,7 +44,7 @@ function boot({ direction = 'in', route = [], doc = null, can_write = true, sugg
     place: { defaults: async () => ({ warehouse: suggested, single, departments, department }), titles: async () => {}, track: () => null, put() {},
       field: options => ({ fieldtype: "Link", options: "ERP Warehouse", fieldname: "warehouse", ...options }) },
     // 部门（`transactions.js` 的 `p.department`）：同形状的桩。公司没有部门时列表不出列与筛选，单头不出这一栏。
-    department: { used: () => departments, title: async () => {}, query: () => ({ filters: {} }),
+    department: { follow: () => async () => {}, used: () => departments, title: async () => {}, query: () => ({ filters: {} }),
       value: values => values?.department || "",
       column: () => (departments ? [{ fieldname: "department_name" }] : []),
       filter: () => (departments ? [{ fieldname: "department", fieldtype: "Link" }] : []) },

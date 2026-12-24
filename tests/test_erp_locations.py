@@ -251,34 +251,22 @@ class Locations(unittest.TestCase):
             terminal("OFF", new=False, changed=True).validate()
         terminal("OFF", new=False, changed=False).validate()  # 仓后来停用：没换仓的旧收银台照样能存
 
-    def test_prefill_suggests_a_warehouse_and_the_server_no_longer_guesses(self):
-        """多仓闭环 P1（主会话 10-26 问 1 / 问 2）：建议顺序 来源 → 本人上次（人 + 单据类型 + 公司）→ 卖货仓（只给进货类）→
-        唯一启用仓 → 空（必须选）；只建议本公司启用的仓；服务端 receiving() 不再落卖货仓。"""
+    def test_several_warehouses_are_never_filled_in_for_you(self):
+        """用户 12-04「都不推荐默认仓」、12-24 定 A（D-85）：多仓只认单据自带的仓，不按本人上次选的、收银台挂的仓推断；单仓直接用；
+        只认本公司启用的仓；服务端 receiving() 同样不兜底。"""
         W = L.warehouses
-        active = {"CO-1": ["W1", "W2", "SHOP"], "CO-2": ["X1"]}
-        defaults = {}
-        patches = [
-            mock.patch.object(W, "_active_of", lambda company: active.get(company, [])),
-            mock.patch.object(W.companies, "document_company", lambda company=None: company or "CO-1"),
-            mock.patch.object(W.companies, "terminal_warehouse", lambda company: "SHOP" if company == "CO-1" else None),
-            mock.patch.object(W.frappe, "defaults", types.SimpleNamespace(
-                get_user_default=lambda key, user=None: defaults.get(key),
-                set_user_default=lambda key, value, user=None: defaults.__setitem__(key, value)), create=True),
-        ]
-        for patcher in patches:
+        active = {"CO-1": ["W1", "W2", "SHOP"], "CO-2": ["X1"], "CO-3": []}
+        for patcher in (mock.patch.object(W, "_active_of", lambda company: active.get(company, [])),
+                        mock.patch.object(W.companies, "document_company", lambda company=None: company or "CO-1")):
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.assertEqual(W.prefill("purchase", "CO-1"), {"warehouse": "SHOP", "reason": "selling", "single": False})
-        self.assertEqual(W.prefill("sales", "CO-1"), {"warehouse": "", "reason": "", "single": False})  # 出货类不给卖货仓，多仓必须选
+        for kind in W.KINDS:
+            self.assertEqual(W.prefill(kind, "CO-1"), {"warehouse": "", "reason": "", "single": False}, kind)
+            # 只有一个仓：直接用，界面明细不出仓库栏（`single`，11-19）
+            self.assertEqual(W.prefill(kind, "CO-2"), {"warehouse": "X1", "reason": "sole", "single": True}, kind)
+            self.assertEqual(W.prefill(kind, "CO-3"), {"warehouse": "", "reason": "", "single": False}, kind)
         self.assertEqual(W.prefill("sales", "CO-1", context="W2"), {"warehouse": "W2", "reason": "context", "single": False})
         self.assertEqual(W.prefill("sales", "CO-1", context="X1")["reason"], "")  # 别家公司的仓不当来源
-        W.remember("purchase", "W1", "CO-1")
-        self.assertEqual(W.prefill("purchase", "CO-1"), {"warehouse": "W1", "reason": "last", "single": False})
-        self.assertEqual(W.prefill("stock_in", "CO-1")["reason"], "selling")  # 按单据类型分开记
-        active["CO-1"].remove("W1")  # 上次那个仓停用了：不再建议
-        self.assertEqual(W.prefill("purchase", "CO-1")["warehouse"], "SHOP")
-        # 只有一个仓：界面明细不出仓库栏（`single`，11-19）
-        self.assertEqual(W.prefill("sales", "CO-2"), {"warehouse": "X1", "reason": "sole", "single": True})
         with self.assertRaisesRegex(Refused, "Invalid value"):
             W.prefill("anything", "CO-1")
         calls = []

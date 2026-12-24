@@ -78,6 +78,7 @@
 				await field.onchange?.call(this);
 				// 单位格跟着物料与出入库勾选换选项（只记账的行不限，`p.trade.bind_units`）
 				if (state.editable && line.ready && ["product", "stock_in"].includes(field.fieldname)) await line.units();
+				if (["warehouse", "stock_in"].includes(field.fieldname)) void state.follow_department?.();
 				if (!field.read_only) change();
 			},
 			...(field.fieldtype === "Currency" ? {formatter: value => p.money(value, state.form?.get_value("currency") || state.defaults.settings.base_currency)} : {}),

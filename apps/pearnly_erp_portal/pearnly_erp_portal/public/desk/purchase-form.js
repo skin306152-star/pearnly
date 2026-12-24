@@ -38,7 +38,7 @@
 			await form.set_values(Object.fromEntries(["subtotal", "vat_amount", "wht_amount", "grand_total", "net_payable"]
 				.map(key => [key, result[key]])));
 		}, 400);
-		// 仓库按行（11-19）：第一行用建议仓（单上带着的仓 → 本人上次 → 卖货仓 → 唯一仓 → 空 = 必须选），新行跟上一行；只有一个仓的公司明细不出仓库栏。
+		// 仓库按行（11-19）：第一行用建议仓（单上带着的仓 → 唯一仓 → 空 = 必须选），新行跟上一行；只有一个仓的公司明细不出仓库栏。
 		// 单上带着的仓：LINE 卡片「编辑」打开时是 LINE 里问的那一个（一张票问一次，`integrations/intake.py::_place`），已存的单是它的默认仓
 		const place = await p.place.defaults("purchase", {company: doc.company, context: doc.warehouse});
 		if (!still_current()) return () => {state.disposed = true;};
@@ -155,6 +155,9 @@
 				label: line.form.get_value("description") || "", stock: line.form.get_value("stock_in"),
 				warehouse: line.form.get_value("warehouse"),
 				set: values => line.form.set_values({stock_in: values.stock, warehouse: values.warehouse})}))});
+		if (editable && !doc.name && doc.department === undefined) state.follow_department = p.department.follow(form, "purchase", {company: doc.company,
+			department: place.department, from: place.warehouse, warehouse: () => state.lines.find(line =>
+				Number(line.form.get_value("stock_in")) && line.form.get_value("warehouse"))?.form.get_value("warehouse")});
 		p.trade.require_blank(form, doc); // LINE 卡「编辑」打开：读不懂的数空着、必须填（主会话 11-19）
 		await state.set_lines(doc.lines?.length ? doc.lines : [{}]);
 		form.sections.filter(section => section.df.collapsed).forEach(section => section.collapse(true));

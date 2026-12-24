@@ -16,7 +16,7 @@
 		const input_names = ["product", "product_code", "internal_code", "barcode", "serial_no", "secondary_no", "color", "unit", "warehouse",
 			"qty", "unit_cost"];
 		const text_value = value => String(value ?? "");
-		// 表头仓按服务端 `warehouses.prefill` 预填（本人上次 → 卖货仓 → 唯一仓 → 空 = 必须选），页面建好后填进去
+		// 表头仓按服务端 `warehouses.prefill` 预填（唯一仓；多仓空着 = 必须选），页面建好后填进去
 		const header_values = { warehouse: "", as_of_date: frappe.datetime.get_today(), note: "" };
 		const header_change = key => () => {
 			if (!form || !active()) return;

@@ -26,7 +26,6 @@ class ErpBootItems(unittest.TestCase):
         self.companies = types.ModuleType("pearnly_erp_portal.masters.company")
         self.companies.company_options = Mock(return_value=[{"name": "CO-00001"}])
         self.companies.active_company = Mock(return_value="CO-00001")
-        self.companies.selling_warehouse = Mock(return_value="WH-1")
         self.guard = types.ModuleType("pearnly_erp_portal.access.guard")
         self.guard.has = Mock(return_value=True)
         # 看不看得到参考成本：单据里就地新建物料的弹窗据此出不出那一格（12-10 走查 O2）
@@ -66,7 +65,6 @@ class ErpBootItems(unittest.TestCase):
         # mrerp 2026-09-30: no company yet → active_company raises; LINE must still show.
         self.companies.company_options.side_effect = PermissionError("No company")
         self.companies.active_company.side_effect = PermissionError("No company")
-        self.companies.selling_warehouse.side_effect = PermissionError("No company")
         boot = Boot()
         self.namespace["boot_session"](boot)
         self.assertEqual(boot["pearnly_line"], True)

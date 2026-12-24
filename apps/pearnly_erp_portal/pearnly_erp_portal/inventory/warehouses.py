@@ -148,32 +148,20 @@ def receiving(value=None, *, company=None) -> str:
     """**单据收发用哪个仓**：单据上明确的仓；没写时只认「这家公司只有一个启用仓」，多个就报错让人选（同 `required()`）。
 
     以前没写时落「卖货的那个仓」——那是服务端替人猜，多仓公司里货会静默落到收银台的仓（多仓闭环 G3，主会话 10-26 问 1：
-    **预填**卖货仓、看得见可改，**服务端不兜底**）。卖货仓现在只作建议，由 :func:`prefill` 给界面和自动渠道
-    （LINE / 识别收单）在建单时写到单上。
+    **服务端不兜底**）；界面也不替人选（:func:`prefill`）。
     """
     return required(value, company=company)
 
 
-# 预填（多仓闭环 P1，G2–G4，主会话 10-26 问 1 / 问 2）：界面与自动渠道建单时建议一个仓，写在单上、看得见可改；服务端不再兜底。
-PREFILL_CONTEXT, PREFILL_LAST, PREFILL_SELLING, PREFILL_SOLE = "context", "last", "selling", "sole"
-INBOUND = ("purchase", "stock_in", "opening")  # 进货类：卖货仓只给它们当建议（问 1：进货就进卖货那个仓）
-KINDS = INBOUND + ("sales", "stock_out", "count", "transfer", "stock_adjust")
-LAST_KEY = "pearnly_last_warehouse"  # Frappe 原生 user default：{"单据类型:公司": 仓}（问 2：按人 + 单据类型 + 公司记）
-
-
-def _last_choices(user=None) -> dict:
-    import json
-
-    try:
-        value = json.loads(frappe.defaults.get_user_default(LAST_KEY, user=user) or "{}")
-    except (TypeError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
+# 预填：界面建单时单上已经定下来的仓。**多仓不替人选**（用户 12-04「都不推荐默认仓」、12-24 定 A，D-85）：只认来源带来的仓，
+# 不按「本人上次选的」「收银台挂的仓」推断；只有一个启用仓的公司直接用它，其余留空、必须选（服务端同样不兜底，:func:`receiving`）。
+PREFILL_CONTEXT, PREFILL_SOLE = "context", "sole"
+KINDS = ("purchase", "stock_in", "opening", "sales", "stock_out", "count", "transfer", "stock_adjust")
 
 
 def prefill(kind, company=None, context=None) -> dict:
-    """建议用哪个仓 → ``{"warehouse": 仓或空, "reason": 理由}``：来源（收银台 / 来源单据给的 ``context``）→ 本人上次在这家公司
-    这种单据选的 → 卖货仓（只给进货类）→ 这家公司唯一的启用仓 → 空（必须选）。只建议启用着的本公司仓；不是公司默认仓。"""
+    """先填哪个仓 → ``{"warehouse": 仓或空, "reason": 理由}``：来源单据给的 ``context`` → 这家公司唯一的启用仓 → 空（必须选）。
+    只认启用着的本公司仓。"""
     if kind not in KINDS:
         frappe.throw(_("Invalid value"))
     return prefill_for(kind, companies.document_company(company), context=context)
@@ -185,44 +173,23 @@ def _active_of(company) -> list:
                           order_by="creation asc", limit_page_length=0)
 
 
-def prefill_for(kind, company, *, user=None, context=None) -> dict:
+def prefill_for(kind, company, *, context=None) -> dict:
     """同 :func:`prefill`，公司已由调用方核过（网页：按本人可用范围；LINE 识别任务：收单时按发单人核过），这里不再按当前账号核。
-    ``user``：按谁上次选的（默认当前账号）。``single``：这家公司只有一个启用仓（界面明细不出仓库栏，服务端自动取它，11-19）。"""
+    ``single``：这家公司只有一个启用仓（界面明细不出仓库栏，服务端自动取它，11-19）。"""
     if kind not in KINDS or not company:
         return {"warehouse": "", "reason": "", "single": False}
-    active = set(_active_of(company))
+    active = _active_of(company)
     single = len(active) == 1
     if context and context in active:
         return {"warehouse": context, "reason": PREFILL_CONTEXT, "single": single}
-    last = _last_choices(user).get(f"{kind}:{company}")
-    if last in active:
-        return {"warehouse": last, "reason": PREFILL_LAST, "single": single}
-    if kind in INBOUND:
-        shop = companies.terminal_warehouse(company)
-        if shop in active:
-            return {"warehouse": shop, "reason": PREFILL_SELLING, "single": single}
     if single:
-        return {"warehouse": next(iter(active)), "reason": PREFILL_SOLE, "single": single}
+        return {"warehouse": active[0], "reason": PREFILL_SOLE, "single": single}
     return {"warehouse": "", "reason": "", "single": single}
-
-
-def remember(kind, warehouse, company=None) -> None:
-    """记下本人在这家公司这种单据上选的仓（只作下次预填）。"""
-    import json
-
-    if kind not in KINDS or not warehouse:
-        return
-    company = companies.document_company(company)
-    choices = _last_choices()
-    if choices.get(f"{kind}:{company}") == warehouse:
-        return
-    choices[f"{kind}:{company}"] = warehouse
-    frappe.defaults.set_user_default(LAST_KEY, json.dumps(choices, separators=(",", ":")))
 
 
 @frappe.whitelist()
 def api_prefill(kind=None, company=None, context=None):
-    """界面建单时取建议仓（采购、销售、出入库、期初、盘点同一个）。"""
+    """界面建单时取先填的仓与「只有一个仓」（采购、销售、出入库、期初、盘点同一个）；人选了仓再带 ``context`` 问一次取那个仓的部门。"""
     if not any(guard.has(capability) for capability in ("stock.read", "purchase.read", "sales.read", "count.read")):
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     from pearnly_erp_portal.masters import document_department

@@ -12,7 +12,7 @@
 	p.location_query = warehouse => doc => ({ query: "pearnly_erp_portal.inventory.locations.api_location_options",
 		params: { warehouse: (typeof warehouse === "function" ? warehouse(doc) : warehouse) || doc?.warehouse || "" } });
 	// 仓库（多仓闭环 P1，G2–G4；11-19 按行选仓，同 Express 原生）：采购、销售、入库、出库、物料调整明细每行一个仓库，调拨单头一出一进，
-	// 期初、盘点单头一个仓。建议仓按服务端 `warehouses.prefill`（来源 → 本人上次 → 卖货仓（只给进货类）→ 唯一启用仓 → 空 = 必须选），
+	// 期初、盘点单头一个仓。建议仓按服务端 `warehouses.prefill`（来源 → 唯一启用仓 → 空 = 必须选；多仓不替人选，用户 12-24），
 	// 看得见、可改；服务端不再替人猜。只有一个仓的公司明细不出仓库栏（服务端自动取唯一仓）。
 	p.place = {
 		// `{warehouse, single}`：建议仓与「这家公司只有一个启用仓」
@@ -98,6 +98,23 @@
 		},
 		query: () => ({ filters: { company: frappe.boot.pearnly_company || "", is_active: 1 } }),
 		value: values => values?.department || "",
+		// 建议的部门跟着仓走（12-24）：多仓公司打开表单时还没有仓，人选了仓再按它取一次建议（仓库可以绑部门；服务端存单也按这个仓取建议，
+		// 不跟的话人没见过的建议会被当成「清空过」）。部门那格还是上次建议的值才换，人改过、清空过的不动。`warehouse()` 回单上第一个仓。
+		follow(form, kind, { company, department = "", warehouse, from = "" }) {
+			let last = from, offered = department;
+			return async () => {
+				const control = form?.fields_dict?.department;
+				const now = warehouse() || "";
+				if (!control || !now || now === last) return;
+				last = now;
+				const untouched = () => (control.get_value() || "") === offered;
+				if (!untouched()) return;
+				const found = await p.place.defaults(kind, { company, context: now });
+				if (last !== now || !untouched() || found.department === offered) return;
+				offered = found.department;
+				control.set_input(offered);
+			};
+		},
 		// 列表：一列名称、一个原生筛选（公司没有部门时都不出）
 		column: () => (p.department.used() ? [{ fieldname: "department_name", width: 110, min_width: 76, label: __("Department") }] : []),
 		filter: () => (p.department.used() ? [{ fieldname: "department", label: __("Department"), fieldtype: "Link" }] : []),
@@ -700,7 +717,7 @@
 		// `adjust`：物料调整单（岳父 11-06）——数量可正可负；增加的行单价默认带这一行的仓现在的均价（人可以改，改过的记
 		// `unit_cost_manual`，写 Express 只带这种），减少的行单价那一格只读（按出货时均价出）
 		lines_editor(t, { cost = false, locked_price = false, adjust = false, data = [], warehouse, to_warehouse,
-			single = false } = {}) {
+			single = false, on_place } = {}) {
 			const price = cost ? "unit_cost" : "unit_price";
 			const host = $("<div class='pearnly-line-editor'></div>");
 			const lines = [];
@@ -740,7 +757,7 @@
 					{ fieldtype: "Link", options: "ERP Warehouse", only_select: true, get_query: p.warehouse_query(),
 						reqd: transfer || single ? 0 : 1, hidden: transfer || single ? 1 : 0,
 						fieldname: "warehouse", label: t("trade.warehouse"),
-						onchange: () => (adjust && line.ready ? void default_cost(line) : null) },
+						onchange: () => { if (adjust && line.ready) void default_cost(line); on_place?.(); } },
 					// 说明挪到仓库下面（11-19 去掉仓位后中栏只剩一格），三栏长度接近
 					{ fieldtype: "Data", fieldname: "description", label: t("trade.description") },
 					{ fieldtype: "Column Break" },

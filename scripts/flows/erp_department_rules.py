@@ -4,7 +4,8 @@
 - 接了 Express 的公司（新开户）：部门从账本读回（这里按正式落库函数 `express.masters._departments` 落两个），页头没有「新建部门」，
   打开一行各栏只读、保存键不可点；接口直接新建同样被拒（服务端拦，不靠页面隐藏）。
   12-24（真机 D 项）：单据里的部门、仓库选择框打字后下拉里没有「新建」（没接账本的公司有）；原生接口新建、改名、删除都被拒，
-  没接账本时自己建的那条也改不了名、只能停用。
+  没接账本时自己建的那条也改不了名、只能停用。仓库同一口径（D-84）：原生接口新建、给自己建的仓改名改编号都被拒。
+- 选择框（D-83 尾巴）：部门、仓库、客户、供应商、物料的下拉里，名称下面那行与末尾的筛选说明都不出内部编号。
 """
 from __future__ import annotations
 
@@ -23,6 +24,8 @@ PICKER = ("const pick=async(doctype,text)=>{const box=$('<div>').appendTo(docume
           "const c=frappe.ui.form.make_control({df:{fieldtype:'Link',options:doctype,fieldname:'flow_pick',label:'x'},parent:box,render_input:true});"
           "c.$input.trigger('focus'); c.$input.val(text).trigger('input'); await new Promise(r=>setTimeout(r,1500)); await idle();"
           "const list=(c.awesomplete&&c.awesomplete._list)||[]; const out={rows:list.length,"
+          # 露出内部编号的行：说明里带着这一条自己的记录号，或筛选说明里有 CO-… / WH-… 这类记录号
+          " ids:list.filter(i=>String(i.description||'').split(', ').includes(i.value)||(i.value==='filter_description__link_option'&&/\\b(CO|WH|DEP|CUS|SUP|PRD)-\\d+/.test(i.html||''))).map(i=>i.description||i.html),"
           " actions:list.map(i=>String(i&&i.value||'')).filter(v=>v.endsWith('__link_option')&&v!=='filter_description__link_option')}; box.remove(); return out;};")
 NATIVE = ("const native=(method,args)=>new Promise(done=>frappe.call({method, type:'POST', args,"
           " callback:r=>done(true), error:r=>done(false)}));")
@@ -48,6 +51,12 @@ if linked:
     if not frappe.db.exists("ERP Department", {{"company": {company!r}, "department_code": "OWN1"}}):
         own = frappe.get_doc({{"doctype": "ERP Department", "company": {company!r}, "department_code": "OWN1",
                               "department_name": "Built before the books"}})
+        own.flags.express_sync = True
+        own.insert(ignore_permissions=True)
+        frappe.db.commit()
+    # 仓库同样留一个没接账本时自己建的（停用着，不进别的流程的仓库清单）
+    if not frappe.db.exists("ERP Warehouse", {{"company": {company!r}, "warehouse_name": "OWNWH"}}):
+        own = frappe.get_doc({{"doctype": "ERP Warehouse", "company": {company!r}, "warehouse_name": "OWNWH", "is_active": 0}})
         own.flags.express_sync = True
         own.insert(ignore_permissions=True)
         frappe.db.commit()
@@ -77,7 +86,8 @@ def steps(params, camera_code=None):
              "await new Promise(r=>setTimeout(r,600)); d&&d.hide&&d.hide(); return out;"},
             {"name": "接口新建", "js": IDLE + create + "return made;"},
             {"name": "选择框下拉", "js": IDLE + PICKER + "return {can: frappe.pearnly.link_can_create('ERP Department'),"
-             " department: await pick('ERP Department','F'), warehouse: await pick('ERP Warehouse','')};"},
+             " department: await pick('ERP Department','F'), warehouse: await pick('ERP Warehouse',''),"
+             " customer: await pick('ERP Customer',''), supplier: await pick('ERP Supplier',''), product: await pick('ERP Product','')};"},
             {"name": "原生接口", "js": IDLE + NATIVE +
              "const find=async code=>(await frappe.db.get_value('ERP Department',{company:frappe.boot.pearnly_company,department_code:code},'name')).message.name;"
              f"const synced=await find({first}), own=await find('OWN1');"
@@ -88,6 +98,12 @@ def steps(params, camera_code=None):
              " delete_synced: await native('frappe.client.delete',{doctype:'ERP Department',name:synced}),"
              " delete_own: await native('frappe.client.delete',{doctype:'ERP Department',name:own}),"
              " retire_own: await native('frappe.client.set_value',{doctype:'ERP Department',name:own,fieldname:'is_active',value:0})};"},
+            {"name": "仓库原生接口", "js": IDLE + NATIVE +
+             "const own=(await frappe.db.get_value('ERP Warehouse',{company:frappe.boot.pearnly_company,warehouse_name:'OWNWH'},'name')).message.name;"
+             "const set=(fieldname,value)=>native('frappe.client.set_value',{doctype:'ERP Warehouse',name:own,fieldname,value});"
+             "const add=doc=>native('frappe.client.insert',{doc:{doctype:'ERP Warehouse',company:frappe.boot.pearnly_company,warehouse_name:'ZZWH',is_active:1,...doc}});"
+             "return {insert: await add({}), forged: await add({flags:{express_sync:1,company_setup:1}}), rename: await set('warehouse_name','renamed'),"
+             " recode: await set('warehouse_code','ZZ'), remove: await native('frappe.client.delete',{doctype:'ERP Warehouse',name:own}), note: await set('note','kept')};"},
         ]
     return [
         {"name": "页面", "js": IDLE + CAPTURE + f"await idle(); return {{primary: {PRIMARY}, codes: {CODES}}};"},
@@ -125,6 +141,11 @@ def judge(params, results, camera_code=None):
              "ok": by.get("选择框下拉", {}).get("can") is False
              and all((by.get("选择框下拉", {}).get(kind) or {}).get("rows", 0) > 0
                      and (by.get("选择框下拉", {}).get(kind) or {}).get("actions") == [] for kind in ("department", "warehouse"))},
+            {"case": "pickers never show an internal record number", "seen": by.get("选择框下拉"),
+             "ok": all((by.get("选择框下拉", {}).get(kind) or {}).get("ids") == []
+                       for kind in ("department", "warehouse", "customer", "supplier", "product"))},
+            {"case": "native insert and rename of a warehouse refused; its note can change", "seen": by.get("仓库原生接口"),
+             "ok": by.get("仓库原生接口") == {"insert": False, "forged": False, "rename": False, "recode": False, "remove": False, "note": True}},
             {"case": "native insert, rename and delete refused; retiring an own row allowed", "seen": by.get("原生接口"),
              "ok": by.get("原生接口") == {"insert": False, "rename_synced": False, "rename_own": False, "recode_own": False,
                                        "delete_synced": False, "delete_own": False, "retire_own": True}},
@@ -149,13 +170,16 @@ synced = frappe.get_all("ERP Department", filters={{"company": {params['company'
                         fields=["department_code", "department_name", "ledger", "short_name", "is_active"], order_by="department_code asc")
 own = frappe.get_all("ERP Department", filters={{"company": {params['company']!r}, "department_code": ["in", ["OWN1", "OWN2", "ZZ9"]]}},
                      fields=["department_code", "department_name", "is_active"])
-print(json.dumps({{"rows": rows, "synced": synced, "own": own}}))
+stores = frappe.get_all("ERP Warehouse", filters={{"company": {params['company']!r}, "warehouse_name": ["in", ["OWNWH", "ZZWH", "renamed"]]}},
+                        fields=["warehouse_name", "warehouse_code"])
+print(json.dumps({{"rows": rows, "synced": synced, "own": own, "stores": stores}}))
 """)
     if params["linked"]:
         return [{"case": "nothing created, synced rows kept", "saved": got,
                  "ok": got["rows"] == [] and [r["department_code"] for r in got["synced"]] == params["synced"]
                  and all(r["ledger"] == "express" and r["is_active"] == 1 and r["short_name"] for r in got["synced"])
                  and "renamed" not in [r["department_name"] for r in got["synced"]]
+                 and [(row["warehouse_name"], row["warehouse_code"] or "") for row in got["stores"]] == [("OWNWH", "")]
                  and got["own"] == [{"department_code": "OWN1", "department_name": "Built before the books", "is_active": 0}]}]
     return [{"case": "exactly one row saved", "saved": got,
              "ok": len(got["rows"]) == 1 and got["rows"][0]["department_name"] == params["name"]

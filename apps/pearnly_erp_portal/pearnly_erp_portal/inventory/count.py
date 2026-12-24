@@ -203,7 +203,6 @@ def create_count(*, title, warehouse=None, notes=None, snapshot=True) -> dict:
         doc.name = bulk.reserve(COUNT, 1)[0]
         doc.flags.name_set = True
         names = bulk.reserve(ITEM, len(snap)) if snap else []
-    warehouses.remember("count", warehouse)  # 下次建盘点预填本人上次选的仓（多仓闭环 P1，问 2）
     count_state.write_document(doc, "insert")
     if not snapshot:
             return {"name": doc.name, "rows": 0}

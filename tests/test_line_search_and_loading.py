@@ -211,10 +211,10 @@ class ErpNoMatch(unittest.TestCase):
 
 class ErpLastWarehouse(unittest.TestCase):
     """验收问题 20：表名写成 "ERP Line Intake"（实际 "ERP LINE Intake"），选「库存商品」后 LINE 没有回复。
-    11-06 起 LINE 识别预填仓走 `line_items._prefill` → `warehouses.prefill_for`（按这张票的公司与发单人）：这条路读写收单记录
-    都要用注册名，预填按这张票自己的公司和发单人取。"""
+    11-06 起 LINE 识别预填仓走 `line_items._prefill` → `warehouses.prefill_for`（按这张票的公司）：这条路读写收单记录
+    都要用注册名，预填按这张票自己的公司取。"""
 
-    def test_the_line_path_reads_the_intake_by_its_registered_name_and_prefills_for_its_sender(self):
+    def test_the_line_path_reads_the_intake_by_its_registered_name_and_prefills_for_its_company(self):
         import json
         from pathlib import Path
 
@@ -230,9 +230,9 @@ class ErpLastWarehouse(unittest.TestCase):
         self.assertEqual(read.call_args.args, (intake.DOCTYPE, "LI-1"))
         self.assertEqual(db.set_value.call_args.args[:3], (intake.DOCTYPE, "LI-1", "line_choices"))
         card = SimpleNamespace(direction="purchase", company="CO-1", sent_by="u@example.com")
-        with patch.object(warehouses, "prefill_for", return_value={"warehouse": "WH-1", "reason": "last"}) as prefill:
+        with patch.object(warehouses, "prefill_for", return_value={"warehouse": "WH-1", "reason": "sole"}) as prefill:
             self.assertEqual(line_items._prefill(card), "WH-1")
-        prefill.assert_called_once_with("purchase", "CO-1", user="u@example.com")
+        prefill.assert_called_once_with("purchase", "CO-1")
 
 
 class WaitingBubble(unittest.TestCase):

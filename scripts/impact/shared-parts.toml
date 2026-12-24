@@ -2685,8 +2685,8 @@ files = ["apps/pearnly_cowork/pearnly_cowork/public/desk/stocktake.js", "apps/pe
 id = "erp.place.header"
 product = "ERP"
 where = "采购 / 销售 / 入库 / 出库明细行「仓库」（多仓闭环 P1；11-19 起按行选仓、不再有单头仓与库位，调拨仍是单头一出一进）"
-steps = "多仓公司新建采购单：第一行仓按建议预填（本人上次 → 卖货仓 → 唯一仓 → 空）；加行沿用上一行的仓，逐行可改；「批量编辑」的「全部」一键设同一个仓；选商品不改行仓；提交后各行货落各自的仓；销售、入库、出库同样走一遍（入库两行两仓提交后各落各仓，流程 erp_stock_out_new）；调拨单头调出仓变、行跟着变，同仓被拒（流程 erp_stock_transfer）；多仓公司库存行不选仓提交被拒"
-expect = "货落到每行选的仓；不再落登录时的卖货仓；切公司后新建单按新公司预填"
+steps = "多仓公司新建采购单：第一行仓库栏空着、自己选（12-24 起多仓不预填，流程 erp.place.blank）；加行沿用上一行的仓，逐行可改；「批量编辑」的「全部」一键设同一个仓；选商品不改行仓；提交后各行货落各自的仓；销售、入库、出库同样走一遍（入库两行两仓提交后各落各仓，流程 erp_stock_out_new）；调拨单头调出仓变、行跟着变，同仓被拒（流程 erp_stock_transfer）；多仓公司库存行不选仓提交被拒"
+expect = "货落到每行选的仓；不再落登录时的卖货仓；切到只有一个仓的公司不出仓库栏、直接用那个仓"
 check = "manual"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-form.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-fields.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales-form.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales-fields.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-entry.js", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/positions.py"]
 
@@ -2703,7 +2703,7 @@ files = ["apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/products.js", "
 id = "erp.inventory.opening.row-warehouse"
 product = "ERP"
 where = "库存 → 录入期初：每行「仓库」（多仓闭环 P1 G5）"
-steps = "表头仓已预填；两行各选不同的仓（一行空着 = 表头仓）→ 预览 → 提交；Excel 带仓库列导入"
+steps = "表头仓空着（只有一个仓的公司已填好），选一个；两行各选不同的仓（一行空着 = 表头仓）→ 预览 → 提交；Excel 带仓库列导入"
 expect = "各行落到各自的仓；库位在预览就按这一行的仓的清单核"
 check = "manual"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-opening.js", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/opening_batch.py"]
@@ -2711,9 +2711,9 @@ files = ["apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-opening.j
 [[entry]]
 id = "erp.warehouses.express-new-hidden"
 product = "ERP"
-where = "仓库页：当前公司接了 Express"
-steps = "切到接了 Express 的公司 → 仓库页；单据（采购、销售、出入库、调拨）与筛选里的仓库选择框打字看下拉"
-expect = "没有「新建」按钮、空列表也不出新建；仓库选择框的下拉里没有「新建仓库」（12-24 起，同部门）；没接 Express 的公司照旧能新建"
+where = "仓库页：当前公司接了 Express 或 MR.ERP"
+steps = "切到接了 Express 的公司、接了 MR.ERP 的公司各一家 → 仓库页；单据（采购、销售、出入库、调拨）与筛选里的仓库选择框打字看下拉"
+expect = "没有「新建」按钮、空列表也不出新建；仓库选择框的下拉里没有「新建仓库」（12-24 起，同部门）；没接账本的公司照旧能新建；没接账本时自己建的仓名称与编号只读（12-24 D-84）"
 check = "manual"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/warehouses.js", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/warehouses.py"]
 

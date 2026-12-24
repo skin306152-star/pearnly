@@ -22,7 +22,7 @@ function load({ companies = [] } = {}) {
     re_route: {}, model: {}, realtime: { on() {}, off() {} }, ui: { Sidebar: class {} }, datetime: { str_to_user: v => v },
     breadcrumbs: { set_custom_breadcrumbs() {}, add() {} }, utils: { escape_html: v => v, get_link_title: () => 'Main', fetch_link_title: async () => 'Main' }, msg_dialog,
     show_not_permitted: name => shown.push(name), get_route: () => ['pearnly-purchase', 'PUR-OTHER'],
-    call: async ({ method, args }) => { calls.push({ method, args }); return { message: { warehouse: 'WH-2', reason: 'last', single: false } }; } };
+    call: async ({ method, args }) => { calls.push({ method, args }); return { message: { warehouse: 'WH-2', reason: 'sole', single: false } }; } };
   const context = { frappe, window: { addEventListener() {} }, document: { body: { classList: { add() {} } }, addEventListener() {} },
     $: () => ({ on() {} }), __: k => k, locals: {}, setTimeout, clearTimeout,
     localStorage: { getItem() { return null; }, setItem() {}, length: 0, key() {} } };
@@ -129,8 +129,35 @@ test('预填问服务端 `warehouses.api_prefill`（单据类型 + 当前公司�
   assert.deepEqual({ ...call.args }, { kind: 'purchase', company: 'CO-1', context: '' });
 });
 
-// LINE 卡片「编辑」打开的采购 / 销售页：各行默认 LINE 里问的那个仓（单上带着的 `doc.warehouse`，`intake._place`），不是本人上次的仓
-// （11-19 按行选仓后表单不再有单头仓，曾只按本人上次 / 卖货仓预填，LINE 里答的仓在编辑页丢了）
+// LINE 卡片「编辑」打开的采购 / 销售页：各行默认 LINE 里问的那个仓（单上带着的 `doc.warehouse`，`intake._place`）
+// （11-19 按行选仓后表单不再有单头仓，LINE 里答的仓在编辑页丢过）
+// 多仓公司打开表单时还没有仓（12-24 不预填）：人选了仓，部门的建议按它再取一次；人改过、清空过的不动
+test('部门的建议跟着选的仓走，人动过的不覆盖', async () => {
+  const { p } = load();
+  const asked = [];
+  p.place.defaults = async (kind, { company, context }) => { asked.push([kind, company, context]); return { department: `DEP-${context}` }; };
+  let warehouse = '';
+  const make = value => { const control = { value, get_value() { return this.value; }, set_input(next) { this.value = next; } };
+    return { control, form: { fields_dict: { department: control } } }; };
+  const fresh = make('');
+  const changed = p.department.follow(fresh.form, 'purchase', { company: 'CO-1', department: '', warehouse: () => warehouse });
+  await changed();
+  assert.deepEqual(asked, [], '还没选仓：不问');
+  warehouse = 'WH-1'; await changed(); await changed();
+  assert.equal(fresh.control.value, 'DEP-WH-1');
+  assert.equal(asked.length, 1, '同一个仓不重复问');
+  warehouse = 'WH-2'; await changed();
+  assert.equal(fresh.control.value, 'DEP-WH-2');
+  fresh.control.value = '';  // 人清空了：再换仓也不填回来
+  warehouse = 'WH-3'; await changed();
+  assert.equal(fresh.control.value, '');
+  const picked = make('DEP-9');
+  warehouse = 'WH-4'; await p.department.follow(picked.form, 'sales', { department: 'DEP-1', warehouse: () => warehouse })();
+  assert.equal(picked.control.value, 'DEP-9', '人选的不动');
+  await p.department.follow({ fields_dict: {} }, 'sales', { warehouse: () => 'WH-1' })();  // 公司没有部门：没有这一格
+  assert.equal(asked.length, 2);
+});
+
 test('采购 / 销售页的建议仓先用单上带着的仓（LINE 里问的那个），服务端按 context 认', async () => {
   const { p, calls } = load();
   await p.place.defaults('purchase', { company: 'CO-2', context: 'WH-LINE' });

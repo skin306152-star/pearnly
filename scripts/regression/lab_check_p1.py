@@ -115,8 +115,8 @@ def main():
         def c8():
             frappe.set_user(BUYER)
             return {"prefill": warehouses.api_prefill(kind="purchase", company=m["name"]),
-                    "pass": warehouses.api_prefill(kind="purchase", company=m["name"]).get("warehouse") in (w1, w2)}
-        case("预填：采购岗在 M 建采购单 → 本人上次选的仓", "ok", c8)
+                    "pass": warehouses.api_prefill(kind="purchase", company=m["name"]).get("warehouse") == ""}
+        case("预填：采购岗在多仓 M、之前选过 → 照样空（12-24 起不按上次预填）", "ok", c8)
 
         def c9():
             frappe.set_user(SELLER)
@@ -196,8 +196,8 @@ def main():
             pre = warehouses.api_prefill(kind="stock_in", company=m["name"])
             return {"name": doc.name, "head": [doc.warehouse, doc.get("location")], "lines": [[r.get("warehouse"), r.location] for r in doc.lines],
                     "prefill_after": pre, "pass": doc.get("location") == "A-02" and all(r.location == "A-02" for r in doc.lines)
-                    and pre.get("warehouse") == w1}
-        case("入库单：单头 W1 + A-02 → 行带 A-02；之后预填入库 = W1（本人上次）", "ok", c14)
+                    and pre.get("warehouse") == ""}
+        case("入库单：单头 W1 + A-02 → 行带 A-02；之后预填入库照样空", "ok", c14)
 
         def c15():
             frappe.set_user(ADMIN)

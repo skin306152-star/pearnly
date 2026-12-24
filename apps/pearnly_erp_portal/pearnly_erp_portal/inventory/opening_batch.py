@@ -390,9 +390,7 @@ def _submit(*, warehouse, as_of_date, rows, note, review_token=None, legacy=Fals
 
 def submit(*, warehouse, as_of_date, rows, review_token, note=None):
     require_batch_access()
-    result = _submit(warehouse=warehouse, as_of_date=as_of_date, rows=rows, note=note, review_token=review_token, segmented=True)
-    warehouses.remember("opening", warehouse)  # 下次预填本人上次选的仓（多仓闭环 P1，问 2）
-    return result
+    return _submit(warehouse=warehouse, as_of_date=as_of_date, rows=rows, note=note, review_token=review_token, segmented=True)
 
 
 def upsert_one(*, product, warehouse, as_of_date, qty, unit_cost=None, note=None):

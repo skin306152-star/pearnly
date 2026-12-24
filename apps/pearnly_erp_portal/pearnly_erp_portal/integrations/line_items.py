@@ -127,7 +127,7 @@ def _book(doc, result):
 
 
 def prepare(doc, result, line_user_id=None) -> dict:
-    """识别完一张：每行预选并存到票上；单头仓按「这一批 LINE 里选过的 → 本人上次 → 卖货仓 → 唯一仓」预填（同网页）。
+    """识别完一张：每行预选并存到票上；单头仓按「这一批 LINE 里选过的 → 同一对方同一品名上次的仓 → 唯一仓」定（:func:`_place`）。
     ERP 里认不出的行再按这张票写进的那本账套已读回的主档认（`express.book_match`，11-30），不押在主档同步已落库上。"""
     from pearnly_erp_portal.express import book_match
 
@@ -268,8 +268,8 @@ def _remembered_place(doc, value):
 def _prefill(doc):
     from pearnly_erp_portal.inventory import warehouses
 
-    # 公司在收单时已按发单人核过（`intake.receive`）：按这张票的公司和发单人取，不再按当前账号核（识别任务是系统路径）
-    return warehouses.prefill_for(doc.direction, doc.company, user=doc.sent_by).get("warehouse") or None
+    # 公司在收单时已按发单人核过（`intake.receive`）：按这张票的公司取，不再按当前账号核（识别任务是系统路径）
+    return warehouses.prefill_for(doc.direction, doc.company).get("warehouse") or None
 
 
 def _usable_warehouse(name, company):

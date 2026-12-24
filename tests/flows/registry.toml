@@ -1470,7 +1470,7 @@ covers = [
 
 [[flow]]
 id = "erp.departments.rules"
-title = "ERP 部门主档：自建公司新建 / 查重 / 搜索，接账本的公司从账本读回、只读、选择框不出新建、服务端拒新建 / 改名 / 删除（12-22、12-24）"
+title = "ERP 部门主档：自建公司新建 / 查重 / 搜索，接账本的公司从账本读回、只读、选择框不出新建、服务端拒新建 / 改名 / 删除；仓库同一口径；选择框不露内部编号（12-22、12-24）"
 module = "scripts/flows/erp_department_rules.py"
 start = "/desk/pearnly-departments"
 user = "admin"
@@ -1481,6 +1481,9 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/departments.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/page/pearnly_departments/pearnly_departments.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/doctype/erp_department/erp_department.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/doctype/erp_warehouse/erp_warehouse.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/locks.py",
+  "apps/pearnly_core/pearnly_core/public/desk/link.js",
 ]
 
 [[flow]]
@@ -2651,6 +2654,22 @@ viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_core/pearnly_core/public/desk/actions.js",
   "apps/pearnly_core/pearnly_core/account/languages.py",
+]
+
+[[flow]]
+id = "erp.place.blank"
+title = "ERP 网页建单：多仓公司采购 / 销售 / 入库 / 出库 / 调整 / 调拨 / 盘点 / 期初 / 新建物料期初的仓库栏空着，记过上次的仓、收银台挂着仓也一样；第二行跟第一行；单仓直接用（12-04、D-85）"
+module = "scripts/flows/erp_place_blank.py"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/warehouses.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-entry.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-opening.js",
 ]
 
 [[flow]]

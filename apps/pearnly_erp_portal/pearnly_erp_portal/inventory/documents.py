@@ -213,8 +213,6 @@ def create_entry(*, direction, posting_date, lines, warehouse=None, supplier=Non
     destination = _destination(warehouse, to_warehouse, company) if transfer else None
     if transfer:
         raw = [{**line, "warehouse": warehouse} for line in raw]
-    if not ref_type and not stock_count:  # 人建的单（盘点、采购入库等系统单不算）：下次预填本人上次选的仓（多仓闭环 P1，问 2）
-        warehouses.remember(TRANSFER if transfer else "stock_" + direction, warehouse, company)
     lines = _with_units([positions.prepare(line, warehouse, company=company, allow_inactive=bool(stock_count))
                          for line in raw])
     if direction == ADJUST:

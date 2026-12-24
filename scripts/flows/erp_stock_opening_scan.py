@@ -62,7 +62,7 @@ if(!await action(t('stock.opening.title'))) return {{error:'no opening button'}}
 await until(()=>frappe.get_route()[1]==='opening', 15000);
 const page=await until(()=>pageOf('pearnly-inventory'), 20000); if(!page) return {{error:'page did not open'}};
 const head=await until(()=>page.querySelector('[data-fieldname="warehouse"] input'), 15000); if(!head) return {{error:'no warehouse field'}};
-// 表头仓按本人上次用的仓异步预填：等页面请求都回来再设，不然会被盖回去
+// 表头仓异步预填（单仓公司）：等页面请求都回来再设
 await idle(); await sleep(800); await idle();
 setInput(head, {js_value(params['warehouse'])}); await sleep(1200); await idle();
 return {{warehouse: head.value}};"""},

@@ -53,8 +53,8 @@ doc = frappe.get_doc({{"doctype": intake.DOCTYPE, "status": intake.READY, "direc
                        "received_at": frappe.utils.now(), "result": json.dumps(result, ensure_ascii=False)}}).insert(ignore_permissions=True)
 value = line_items.prepare(doc, result)
 preset = [dict(row) for row in value["lines"]]
-# 同 LINE 里选仓那一步：答一个不是本人建议仓的仓（这一批 LINE 里选过的仓优先于建议仓，`line_items._place`）
-suggested = warehouses.prefill_for("purchase", {co!r}, user=frappe.session.user).get("warehouse")
+# 同 LINE 里选仓那一步：多仓不预填（`line_items._place`），答一个仓
+suggested = warehouses.prefill_for("purchase", {co!r}).get("warehouse")
 value["warehouse"] = next((name for name in {stores!r} if name != suggested), {stores[0]!r})
 frappe.db.set_value(intake.DOCTYPE, doc.name, "line_choices", json.dumps(value))
 frappe.db.commit()

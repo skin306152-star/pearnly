@@ -227,7 +227,7 @@
 		// ── 建商品顺手放期初（多仓闭环 P1 G1）──────────────────────────────────
 		// 能录期初的人才出现（同库存页「录入期初库存」入口）；接了 Express 的公司期初从 Express 读回，不出现（服务端同样拒）。
 		const can_open = () => Boolean(frappe.boot.pearnly_pages?.includes("pearnly-stock-in")) && !p.express_company();
-		// 一件商品放进几个仓：原生 Grid，仓库默认按 `warehouses.prefill` 预填
+		// 一件商品放进几个仓：原生 Grid，仓库按 `warehouses.prefill` 先填（唯一仓；多仓空着 = 必须选）
 		const opening_grid = warehouse => [
 			{ fieldtype: "Section Break", label: t("product.field.opening"), collapsible: 1, collapsed: 1 },
 			{ fieldtype: "Table", fieldname: "opening", label: t("product.field.opening"), data: [], fields: [

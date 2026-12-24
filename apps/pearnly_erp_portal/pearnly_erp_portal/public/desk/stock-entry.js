@@ -30,7 +30,7 @@
 		const root = { in: "pearnly-stock-in", out: "pearnly-stock-out", transfer: "pearnly-stock-transfer",
 			adjust: "pearnly-stock-adjust" }[direction];
 		const nav_label = { in: "nav.stockIn", out: "nav.stockOut", transfer: "nav.stockTransfer", adjust: "nav.stockAdjust" }[direction];
-		// 预填本人上次选的仓（`warehouses.prefill` 的单据类型）
+		// 问先填哪个仓时的单据类型（`warehouses.prefill`）
 		const prefill_kind = transfer ? "transfer" : `stock_${direction}`;
 		const SECOND = "new";
 		const canWrite = !view && frappe.model.can_write("ERP Stock Entry");
@@ -104,16 +104,20 @@
 			// 单据号永远是只读的（上面那次 map 会把它放开）。
 			.map(field => (field.fieldname === "doc_no" ? { ...field, read_only: 1 } : field));
 
-		// 按行选仓：第一行用建议仓（服务端 `warehouses.prefill`：本人上次 → 卖货仓（只给入库）→ 唯一仓 → 空 = 必须选），新行跟上一行；
+		// 按行选仓：第一行用建议仓（服务端 `warehouses.prefill`：唯一仓，多仓空着 = 必须选），新行跟上一行；
 		// 只有一个仓的公司不出仓库栏。调拨的行就是单头调出仓，单头一变行跟着变（`p.place.track`）。
 		let place = null;
 		// 把逐条明细挂到某一处（弹窗 / 整页），并把实例记在闭包上（按钮、取值、搬家都要用）。
-		function mount_lines(container, rows, target, defaults = {}, department = "") {
+		// `follow`：新单的部门跟着第一条行选的仓取建议（`p.department.follow`）；已存的草稿照单上的
+		function mount_lines(container, rows, target, defaults = {}, department = "", follow = false) {
 			head = target;
 			p.place.put(head, "department", department);
+			const first_place = () => lines?.lines.map(line => line.form?.get_value("warehouse")).find(Boolean) || "";
+			const on_place = follow && !transfer && p.department.follow(head, prefill_kind,
+				{ department, warehouse: first_place, from: defaults.warehouse || (rows || []).find(row => row.warehouse)?.warehouse || "" });
 			const value = key => head?.fields_dict?.[key]?.get_value() || "";
 			lines = p.trade.lines_editor(t, { cost: true, locked_price: !priced, adjust, data: rows || [],
-				single: Boolean(defaults.single),
+				single: Boolean(defaults.single), ...(on_place ? { on_place: () => void on_place() } : {}),
 				warehouse: () => (transfer ? value("warehouse") : (defaults.warehouse || "")),
 				...(transfer ? { to_warehouse: () => value("to_warehouse") } : {}) });
 			place = transfer ? p.place.track(head, () => lines.rows()) : null;
@@ -377,7 +381,7 @@
 			await files.load();
 			// 明细：录入时是**逐条摊开**的（见 `mount_lines`）；只读查看是共用只读表（`p.trade.show_lines`）。
 			if (editable) mount_lines(d.fields_dict.lines.$wrapper, doc.lines || null, d, defaults,
-				doc.department || (name ? "" : defaults.department));
+				doc.department || (name ? "" : defaults.department), !name);
 			else await p.trade.show_lines(d);
 			// 只有新建（或还没提交的草稿）才摊成整页；已提交的单据点开就是看。
 			if (editable) {
@@ -408,7 +412,7 @@
 			if (!current()) return;
 			form = p.layout(page.main, [...entry_fields({ doc: values, doc_no, editable: true, data, defaults }), ...attachment_fields(true)]);
 			mount_lines(form.fields_dict.lines.$wrapper, data, form, defaults,
-				carried ? p.department.value(values) : defaults.department);
+				carried ? p.department.value(values) : defaults.department, !carried || !p.department.value(values));
 			page_files = attachments_area(form, { can_attach: true });
 			page_files.restore(values.attachments);
 			await page_files.load();
