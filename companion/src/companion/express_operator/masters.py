@@ -349,6 +349,7 @@ def _with_units(account_dir, payload: Dict) -> Dict:
         if units.qty != qty:
             row["qty"] = f"{units.qty.normalize():f}"
             amount = stock_units._dec(item.get("amount")) or qty * stock_units._dec(item.get("unit_price"))
+            row.pop("price_exact", None)
             row["unit_price"] = str((amount / units.qty).quantize(Decimal("0.0001"), ROUND_HALF_UP))
         rows.append(row)
     return {**payload, "items": rows}

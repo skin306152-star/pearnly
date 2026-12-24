@@ -392,7 +392,7 @@ def write_stock_lines(
         for seq, it in zip(dbf_detail.line_numbers(items, seqs), items):
             name = str(it.get("name") or "")
             qty = float(Decimal(str(it.get("qty") or "1")))
-            unit_price = float(Decimal(str(it.get("unit_price") or "0")))
+            unit_price = float(price_digits.item_price(it, book.digits))
             amount = float(Decimal(str(it.get("amount") or "0")))
             unit = str(it.get("unit") or "")
             item = find_stock_item(account_dir, name, str(it.get("code") or ""))

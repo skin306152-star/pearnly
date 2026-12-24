@@ -46,6 +46,23 @@ class ExtractLineItemsTests(unittest.TestCase):
         self.assertEqual(r['items'][0]['name'], '58AUTOMAT(10/1L)')
         self.assertEqual(r['items'][0]['amount'], '170.00')
 
+    def test_a_price_two_decimals_cannot_hold_is_also_given_exact(self):
+        """D-53（12-24）：票面 8.125 以前只交 8.12。``unit_price`` 照旧两位（旧版 CC 桌面版只认它），放不下的另带 ``price_exact``。"""
+        r = extract_line_items(_fields([{'name': 'A', 'qty': '8', 'price': '8.125', 'subtotal': '65.00'},
+                                        {'name': 'B', 'qty': '3', 'subtotal': '10.00'},
+                                        {'name': 'C', 'qty': '1', 'price': '5.50', 'subtotal': '5.50'}]), Decimal('80.50'))
+        self.assertEqual(r['status'], ITEMS_OK)
+        self.assertEqual([(i['unit_price'], i.get('price_exact')) for i in r['items']],
+                         [('8.12', '8.125'), ('3.33', '3.33333333'), ('5.50', None)])
+
+    def test_a_spread_line_gets_its_own_exact_price(self):
+        """含税单价摊回不含税：单价按摊后的金额重算，不留票面那个。"""
+        r = extract_line_items(_fields([{'name': 'A', 'qty': '8', 'price': '13.375', 'subtotal': '107.00'},
+                                        {'name': 'B', 'qty': '3', 'price': '35.6667', 'subtotal': '107.00'}]),
+                               Decimal('200.00'), total=Decimal('214.00'))
+        self.assertEqual([(i['amount'], i['unit_price'], i.get('price_exact')) for i in r['items']],
+                         [('100.00', '12.50', None), ('100.00', '33.33', '33.33333333')])
+
     def test_empty_no_items(self):
         self.assertEqual(extract_line_items({}, Decimal('100'))['status'], ITEMS_EMPTY)
         self.assertEqual(extract_line_items(_fields([]), Decimal('100'))['status'], ITEMS_EMPTY)

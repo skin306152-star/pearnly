@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 # facade re-export(体积闸拆分 · 付款判据簇下沉 payment.py · common.X 单一对象不变)
@@ -36,6 +36,7 @@ from pearnly_core.express_rules.push.written_check import clean as clean_verify
 
 
 _CENT = Decimal("0.01")
+_PRICE_STEP = Decimal("0.00000001")
 _BALANCE_TOL = Decimal("0.02")  # 税前+税额 与 含税 容差
 _VAT_RATE = Decimal("7")
 
@@ -76,6 +77,14 @@ def _q(v: Decimal) -> Decimal:
 def _s(v: Decimal) -> str:
     """decimal → 定点字符串(钱不用 float · 保两位)。"""
     return format(_q(v), "f")
+
+
+def _prices(price: Decimal) -> Dict[str, str]:
+    """一行的单价：``unit_price`` 两位（一直这样）；票面价或反推的价两位放不下时另带 ``price_exact``（票面几位就几位，反推的
+    留八位：只在写进账套时舍一次，先舍四位再舍三位会差末位）。
+    留几位由 CC 桌面版照账套设置定（``price_digits``，ISINFO.DSIMLPRI 2–4 位，D-53 12-24）；旧版不认这一键，照旧写两位的。"""
+    exact = price.quantize(_PRICE_STEP, rounding=ROUND_HALF_UP)
+    return {"unit_price": _s(price), **({"price_exact": format(exact.normalize(), "f")} if exact != _q(price) else {})}
 
 
 def fail(reason: str, items: Optional[List[Dict[str, Any]]] = None) -> ExpressMapResult:
@@ -351,7 +360,7 @@ def extract_line_items(
     入:fields.items = [{name, qty, price, subtotal}](OCR · 数值为字符串/可空);base=税前额;
     item_mode=每行写入模式(V2 默认 non_stock_item·companion 据此匹配/建非库存主档)。
     出:{items, status, line_sum}。status 见上常量。仅 status==ok 时 items 应落 STCRD。
-    每行 items: {name, qty, unit, unit_price, amount, item_mode}(amount=行净额,逐行求和须≈base)。
+    每行 items: {name, qty, unit, unit_price, price_exact?, amount, item_mode}(amount=行净额,逐行求和须≈base)。
     """
     raw = fields.get("items")
     # 原件自带的全空行(无品名、数量单价金额都空或 0)跳过,不算缺项(`printed_parties.blank_line`,2026-12-14);
@@ -381,13 +390,13 @@ def extract_line_items(
         if qty is None or qty == 0:
             qty = Decimal("1")
         if price is None:
-            price = _q(amount / qty) if qty else amount
+            price = amount / qty if qty else amount
         mode = item_mode(idx, it) if callable(item_mode) else item_mode
         row = {
             "name": name[:50],
             "qty": _s(qty),
             "unit": str(it.get("unit") or it.get("uom") or "").strip()[:10],
-            "unit_price": _s(price),
+            **_prices(price),
             "amount": _s(amount),
             "item_mode": mode,
         }
@@ -467,8 +476,8 @@ def _rescale_items_exvat(
     for it, amt in scaled:
         tot += amt
         q = _d(it["qty"])
-        up = _q(amt / q) if q and q != 0 else amt
-        out.append({**it, "amount": _s(amt), "unit_price": _s(up)})
+        up = amt / q if q and q != 0 else amt
+        out.append({**{key: value for key, value in it.items() if key != "price_exact"}, "amount": _s(amt), **_prices(up)})
     if abs(_q(tot) - _q(base)) > _ITEMS_TOL:
         return None
     return out
