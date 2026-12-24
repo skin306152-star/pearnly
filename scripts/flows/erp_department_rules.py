@@ -5,6 +5,7 @@
   打开一行各栏只读、保存键不可点；接口直接新建同样被拒（服务端拦，不靠页面隐藏）。
   12-24（真机 D 项）：单据里的部门、仓库选择框打字后下拉里没有「新建」（没接账本的公司有）；原生接口新建、改名、删除都被拒，
   没接账本时自己建的那条也改不了名、只能停用。仓库同一口径（D-84）：原生接口新建、给自己建的仓改名改编号都被拒。
+- 选择框（D-83 尾巴）：部门、仓库、客户、供应商、物料的下拉里，名称下面那行与末尾的筛选说明都不出内部编号。
 """
 from __future__ import annotations
 
@@ -23,6 +24,8 @@ PICKER = ("const pick=async(doctype,text)=>{const box=$('<div>').appendTo(docume
           "const c=frappe.ui.form.make_control({df:{fieldtype:'Link',options:doctype,fieldname:'flow_pick',label:'x'},parent:box,render_input:true});"
           "c.$input.trigger('focus'); c.$input.val(text).trigger('input'); await new Promise(r=>setTimeout(r,1500)); await idle();"
           "const list=(c.awesomplete&&c.awesomplete._list)||[]; const out={rows:list.length,"
+          # 露出内部编号的行：说明里带着这一条自己的记录号，或筛选说明里有 CO-… / WH-… 这类记录号
+          " ids:list.filter(i=>String(i.description||'').split(', ').includes(i.value)||(i.value==='filter_description__link_option'&&/\\b(CO|WH|DEP|CUS|SUP|PRD)-\\d+/.test(i.html||''))).map(i=>i.description||i.html),"
           " actions:list.map(i=>String(i&&i.value||'')).filter(v=>v.endsWith('__link_option')&&v!=='filter_description__link_option')}; box.remove(); return out;};")
 NATIVE = ("const native=(method,args)=>new Promise(done=>frappe.call({method, type:'POST', args,"
           " callback:r=>done(true), error:r=>done(false)}));")
@@ -83,7 +86,8 @@ def steps(params, camera_code=None):
              "await new Promise(r=>setTimeout(r,600)); d&&d.hide&&d.hide(); return out;"},
             {"name": "接口新建", "js": IDLE + create + "return made;"},
             {"name": "选择框下拉", "js": IDLE + PICKER + "return {can: frappe.pearnly.link_can_create('ERP Department'),"
-             " department: await pick('ERP Department','F'), warehouse: await pick('ERP Warehouse','')};"},
+             " department: await pick('ERP Department','F'), warehouse: await pick('ERP Warehouse',''),"
+             " customer: await pick('ERP Customer',''), supplier: await pick('ERP Supplier',''), product: await pick('ERP Product','')};"},
             {"name": "仓库原生接口", "js": IDLE + NATIVE +
              "const own=(await frappe.db.get_value('ERP Warehouse',{company:frappe.boot.pearnly_company,warehouse_name:'OWNWH'},'name')).message.name;"
              "const set=(fieldname,value)=>native('frappe.client.set_value',{doctype:'ERP Warehouse',name:own,fieldname,value});"
@@ -137,6 +141,9 @@ def judge(params, results, camera_code=None):
              "ok": by.get("选择框下拉", {}).get("can") is False
              and all((by.get("选择框下拉", {}).get(kind) or {}).get("rows", 0) > 0
                      and (by.get("选择框下拉", {}).get(kind) or {}).get("actions") == [] for kind in ("department", "warehouse"))},
+            {"case": "pickers never show an internal record number", "seen": by.get("选择框下拉"),
+             "ok": all((by.get("选择框下拉", {}).get(kind) or {}).get("ids") == []
+                       for kind in ("department", "warehouse", "customer", "supplier", "product"))},
             {"case": "native insert and rename of a warehouse refused; its note can change", "seen": by.get("仓库原生接口"),
              "ok": by.get("仓库原生接口") == {"insert": False, "forged": False, "rename": False, "recode": False, "note": True}},
             {"case": "native insert, rename and delete refused; retiring an own row allowed", "seen": by.get("原生接口"),
