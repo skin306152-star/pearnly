@@ -208,7 +208,7 @@ class Book:
             return
         start, added = self.unread.pop(slot)
         # 这张单还没读的一次读齐；已经有增加行排在后面的链多半用不到各批，不带上
-        self.cards.receipts({slot[0]} | {key[0] for key, (_start, behind) in self.unread.items() if not behind})
+        self.cards.gather({slot: start, **{key: chain for key, (chain, behind) in self.unread.items() if not behind}})
         chain, lots = stock_chain.fifo_cards(self.account_dir, {slot: start}, cards=self.cards)[slot]
         if not start.head:  # 链上没记批号：仓链这时没有结存、从空链起；主档是老数据，总结存里链上没有的部分按最近几批
             held = _dec(self.masters[slot[0]]["totbal"]) - start.bal if slot[1] is None else Decimal(0)
