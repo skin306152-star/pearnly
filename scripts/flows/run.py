@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import difflib
 import fnmatch
 import importlib.util
 import json
@@ -1065,6 +1066,21 @@ def key(cell):
     return (cell["flow"], cell["dataset"], cell["viewport"]) if isinstance(cell, dict) else (cell[0]["id"], cell[1], cell[2])
 
 
+def unknown_flows(names, flows) -> str:
+    """``--flow`` 里登记表没有的名字 → 报错的话（各列相近的几个）；都认识回空串。不拦的话跑 0 格也算通过。"""
+    ids = [f["id"] for f in flows]
+    lines = []
+    for name in dict.fromkeys(names):
+        if name in ids:
+            continue
+        parts = [part for part in name.replace(",", " ").split() if part]  # 逗号、空格连写的分开找
+        near = dict.fromkeys(i for part in parts for i in
+                             ([part] if part in ids else [i for i in ids if part in i][:5] or difflib.get_close_matches(part, ids, 5)))
+        lines.append(f"不认识的流程：{name!r}" + (f"；相近的：{', '.join(near)}" if near else "")
+                     + ("（一个 --flow 只写一个名字）" if len(parts) > 1 else ""))
+    return "\n".join(lines)
+
+
 def scope_flows(flows, scope):
     """范围说明对应的流程：`all flows` 全部、`base <分叉点>` 改动涉及的；部分范围（--flow / --dataset / --viewport）认不出，回 None。"""
     if scope == "all flows":
@@ -1241,6 +1257,9 @@ def main(argv=None) -> int:
             scope = "partial"
         if args.flow:
             scope = "flows " + ",".join(args.flow) + (" partial" if scope == "partial" else "")
+            unknown = unknown_flows(args.flow, flows)
+            if unknown:
+                parser.error(unknown)
             flows = [f for f in flows if f["id"] in args.flow]
         elif args.changed:
             base = merge_base(args.base)
@@ -1250,6 +1269,8 @@ def main(argv=None) -> int:
         elif not args.all:
             parser.error("--all, --flow, --changed or --rerun-failed")
         cells, flow_count = expand(flows, args.dataset, args.viewport), len(flows)
+        if flows and not cells:  # 没有涉及的流程（--changed）仍算通过；选了流程却一格不剩，是筛选条件写错了
+            parser.error(f"筛选后 0 格：{scope} 里的流程没有 --dataset {args.dataset or '-'} / --viewport {args.viewport or '-'} 这样的格")
     if (args.plan or args.shard or args.merge is not None) and previous:
         parser.error("--plan / --shard / --merge 不配 --rerun-failed（补跑在汇总之后做）")
     if args.shard and (args.post_status or args.merge is not None or args.plan):

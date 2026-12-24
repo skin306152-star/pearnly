@@ -103,7 +103,8 @@ def decide():
             args = ["--changed", "--base", before]
         else:
             skip = "commit already on origin/main and no earlier tested head found in its history"
-    plan = json.loads(subprocess.run(RUN + args + ["--plan"], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+    # 报错（不认识的流程名、筛选后 0 格）直接写进日志，不收走
+    plan = json.loads(subprocess.run(RUN + args + ["--plan"], cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True).stdout)
     if event == "push" and post and not skip:
         status = existing_status(sha)
         if covered(status, plan["scope"]):

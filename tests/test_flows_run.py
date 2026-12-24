@@ -245,6 +245,32 @@ class RerunFailed(unittest.TestCase):
         self.assertEqual(run.unposted_note("base 4ffe8aea6abc", False), "")
         self.assertEqual(run.unposted_note("all flows", False), run.UNPOSTED)
 
+    def refused(self, *argv):
+        with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.main(*argv)
+        self.assertNotIn(stop.exception.code, (0, None))
+        self.assertEqual(self.ran, [])
+        return err.getvalue()
+
+    def test_an_unknown_flow_name_is_an_error_that_lists_the_near_ones(self):
+        # 12-24：名字写错、逗号连写时原来跑 0 格也报通过
+        self.assertIn("相近的：a.one", self.refused("--flow", "a.onne"))
+        self.assertIn("相近的：a.one, b.two", self.refused("--flow", "a.one,b.two"))
+        self.assertNotIn("相近的", self.refused("--flow", "zzzzzz"))
+        self.assertIn("b.twoo", self.refused("--flow", "a.one", "--flow", "b.twoo"))  # 有一个认识的也不放过
+        self.refused("--flow", "a.onne", "--plan")
+
+    def test_a_filter_that_leaves_nothing_is_an_error(self):
+        flows = [{"id": "a.one", "module": "x", "datasets": ["new"], "viewports": ["desktop"]}]
+        run.registry = lambda: flows
+        for argv in (["--flow", "a.one", "--dataset", "old"], ["--all", "--viewport", "mobile"]):
+            self.assertIn("0 格", self.refused(*argv))
+
+    def test_a_change_that_touches_no_flow_still_passes(self):
+        with mock.patch.object(run, "changed_files", lambda base: []), mock.patch.object(run, "changed_flows", lambda *_: []):
+            self.assertEqual(self.main("--changed", "--base", "HEAD")[0], 0)
+        self.assertEqual(self.ran, [])
+
     def test_partial_scope_cannot_post_status(self):
         with self.assertRaises(SystemExit) as stop:
             self.main("--rerun-failed", str(self.previous(scope="flows a.one")), "--post-status")
