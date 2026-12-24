@@ -58,10 +58,10 @@ def _changes(read, names, day, value) -> Dict[str, object]:
 
 
 def _kept(account_dir, code: str, value) -> bool:
-    """这一行的价记不记：主档没有的单位（倍数不是 1）看 :data:`FOREIGN_UNITS`。"""
+    """这一行的价记不记：主档没有的单位、或主档上倍数不同的（倍数不是 1）看 :data:`FOREIGN_UNITS`。"""
     if FOREIGN_UNITS or value[FACTOR] in (0, 1):
         return True
-    return stock_units.is_own(stock_units._master(account_dir, code), str(value[UNIT]).strip())
+    return stock_units.is_pack(stock_units._master(account_dir, code), str(value[UNIT]).strip(), value[FACTOR])
 
 
 def record(account_dir, day, rec: W.Recorder) -> None:

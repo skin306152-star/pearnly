@@ -96,3 +96,13 @@ def test_an_item_made_with_the_document_is_checked_too(book):
     res = _write_stock(book, _stock_entry("JU", [_new("ถ่านใหม่", "1.234", unit_cost="5")], payload_version=15))
     assert (res.ok, res.error_code) == (False, "QTY_DECIMALS"), res.error
     assert _state(book) == before
+
+
+def test_lines_without_a_fraction_of_stock_do_not_need_the_quantity_setting(book):
+    """数量设置读不到：服务行、整数的库存行照写；带小数的库存行定不了，不写。"""
+    _settings(book, "x")
+    assert _write_kind(book, "IV服务", "1.234").ok
+    assert _write_kind(book, "IV", "1").ok
+    before = _state(book)
+    assert not _write_kind(book, "IV", "1.5").ok
+    assert _state(book) == before
