@@ -503,6 +503,25 @@ def _fallback_name(direction):
     return _(line_flow.FALLBACK_LABELS[direction], lang=channel_language())
 
 
+DEPARTMENT = "erp_department"   # 识别结果里记着的「部门」（CC 复核卡上选的；档名，空串 = 不记）；没有这一键 = 没人动过
+
+
+def department_of(doc, result):
+    """这张票提交时单头会记的部门（档名或 None）：卡上选过的照选的；没动过的按提交同一个取法（「修改」照原单，其余取建议值，
+    `masters.document_department.settle`）。CC 复核卡、LINE 确认卡显示它。"""
+    from pearnly_erp_portal.masters import document_department
+
+    if DEPARTMENT in result:
+        return result[DEPARTMENT] or None
+    if doc.get("amends"):
+        return frappe.db.get_value("Purchase Document", doc.amends, "department")
+    # 仓同提交时单头的仓：有入库 / 出库行才有（:func:`_place`），只记账的票不按仓库绑的部门取
+    chosen = line_items.choices_of(doc)
+    warehouse = _place(chosen, [row for row in chosen["lines"] if row]).get("warehouse") if chosen \
+        else doc.get("warehouse") if doc.get("item_kind") == "goods" else None
+    return document_department.offered(doc.company, doc.direction, result.get("doc_date"), warehouse)
+
+
 def buyer_tax(result) -> str:
     """销售票面读出的买方税号（13 位、过校验位，同提交时认客户的那一份），认不出回空串。"""
     from pearnly_erp_portal.sales import contracts as sales_contracts

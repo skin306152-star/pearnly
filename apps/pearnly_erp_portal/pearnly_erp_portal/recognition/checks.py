@@ -16,6 +16,7 @@
 from datetime import date, timedelta
 import json
 
+from pearnly_core import site_time
 from pearnly_core.tax_documents import codes as tax_codes, ledger_guard, rules as tax_rules, unsure
 # 票面核对的纯规则 2026-09-27 起在共用层（Cowork 同用）；这里只留 ERP 的提示语、重读策略与提示词片段。
 from pearnly_core.tax_documents.amounts import (  # noqa: F401 - ERP 各处按 checks.<名字> 调用
@@ -137,8 +138,8 @@ READ_LINES = "read_lines"       # 第一次改数之前、识别读到的明细�
 def marks(result) -> dict:
     """识别结果落到单据上的两栏（2026-11-03「CC 通用疑难处理」）：``printed_total`` 票面印的合计（人可以改），``ocr_review``
     识别标记——这次识别的复核码与识别读到的合计（JSON，不给页面看）。有标记的单写账前核对票面合计（`express.contracts.printed_hold`），
-    识别读到的合计留在标记里，与人改过的值分得清。``vat_unread``：正式税票只读到总额（两个产品同一判据
-    `tax_documents.ledger_guard`，D-51）；按票面改判成简易税票 / 收据的（没印买方、没有卖方税号）只印总额是正常的，不算。"""
+    识别读到的合计留在标记里，与人改过的值分得清；``confirmed`` 是人在复核卡上改过数、确认的合计。``vat_unread``：正式税票只读到总额
+    （两个产品同一判据 `tax_documents.ledger_guard`，D-51）；按票面改判成简易税票 / 收据的（没印买方、没有卖方税号）只印总额是正常的，不算。"""
     total = money((result.get("printed") or {}).get("total"))
     printed = float(total) if total is not None else None
     review = [str(code) for code in result.get("review") or []]
@@ -147,10 +148,11 @@ def marks(result) -> dict:
     # 票面的到期日 / 账期（12-22，复核卡可改）：赊账写账按它；不带就沿用对方档的账期（`express.push.due_of`）
     due = str(result.get("printed_due") or "")[:10]
     # 票面对方记号（客户编号 / 分店原文，12-14）：写账时同税号几个 Express 档按它问、记（`express.push.party_of`）
+    by_user, confirmed = money(result.get(PRINTED_BY_USER)), money(result.get(CONFIRMED_TOTAL))
     read = result.get("printed") or {}
     unread = result.get("document_type") == tax_codes.TAX_INVOICE and ledger_guard.TAX_INVOICE_TOTAL_ONLY in ledger_guard.check(
         title=result.get("voucher_kind"), subtotal=read.get("subtotal"), discount=read.get("discount"), vat=read.get("vat"), total=read.get("total"))
-    return {"printed_total": printed,
+    return {"printed_total": float(by_user) if by_user is not None else printed,
             "ocr_review": json.dumps({"codes": review, "total": printed, **({"party": marks} if marks else {}), **({"due": due} if due else {}),
-                                      **({"vat_unread": True} if unread else {})},
+                                      **({"confirmed": float(confirmed)} if confirmed else {}), **({"vat_unread": True} if unread else {})},
                                      ensure_ascii=False, separators=(",", ":"))}

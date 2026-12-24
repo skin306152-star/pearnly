@@ -582,7 +582,7 @@ class CompanyApiTests(unittest.TestCase):
         found = cc_companies.detail("CO-00001", "2026-10")["choices"]
         self.assertEqual([(row["key"], row["kind"], row["subject_label"], row["value_label"]) for row in found], [
             ("EXC-5", "party", "เงินสด · Siam 69", "K-1"),
-            ("EXC-4", "payment", "0105500000009", "Credit"),
+            ("EXC-4", "payment", "0105500000009", "guide.option.payment.credit"),   # 词条按看的人的语言翻，不用记下时的那句
             ("EXC-3", "operator_form", "Siam 69 · HP", "1. Cash purchase"),
             ("EXC-2", "stock_group", "Siam 69", "Stock group 1"),
             ("EXC-1", "current_book", "2026", "Siam 69"),

@@ -45,7 +45,8 @@ def hold(doctype, name):
     fields = ["ocr_review", "printed_total", "grand_total", "vat_amount"] + (["net_payable"] if doctype == PURCHASE else [])
     row = frappe.db.get_value(doctype, name, fields, as_dict=True) or {}
     return contracts.printed_hold(recognised(row.get("ocr_review")), row.get("printed_total"), row.get("grand_total"),
-                                  row.get("net_payable"), vat_unread(row.get("ocr_review")), row.get("vat_amount"))
+                                  row.get("net_payable"), contracts.confirmed_total(row.get("ocr_review")),
+                                  vat_unread=vat_unread(row.get("ocr_review")), vat_amount=row.get("vat_amount"))
 
 
 # 停在这几种原因上的单，票面合计补对后当场重新准备、写账（不用作废重开）；停在正式税票没有税额上的，人确认按没有税写（:func:`set_total`）

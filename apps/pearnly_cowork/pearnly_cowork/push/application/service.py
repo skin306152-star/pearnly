@@ -739,12 +739,29 @@ def choices_view(history, connection, account_set_key=None, posting_kind=None, *
         # 这类单据录不录还没定（或定了不录）：先不问对方档、科目这些，提交时停在口径那一步
         return {"needed": [], "options": {}}
     if loaded.endpoint.get("adapter") == "mrerp":
-        key = str(account_set_key or "").strip()  # 没带账套键的不问：推送那一步会拦（写账必须带明确账套，12-01）
-        found = _mrerp_questions(doc, loaded, key, fixed=_fixed(doc.name, loaded.doc.name, key, fixed)) if key else {"needed": []}
-        return {"needed": found["needed"], "options": {}, "account_set": key}
+        return mrerp_choices_view(doc, loaded, account_set_key, fixed)
     found = _express_context(doc, loaded, account_set_key)
     fixed = _fixed(doc.name, loaded.doc.name, found["target"].account_set, fixed)
     return _choices(doc, loaded, found, posting_kind, fixed=fixed, hint=hint)[0]
+
+
+def mrerp_choices_view(doc, loaded, account_set_key, fixed=None) -> dict:
+    """推往 MR.ERP 的票要人选的（形状同 :func:`choices_view`）：抵不抵、没读到客户、定不出的付款（`push.mrerp.questions`，12-23），与随单
+    新建的物料用哪个单位（`pearnly_core.mrerp.new_units`，用户 12-22；按已答的票面判，记费用的不问单位）。导入菜单与主档默认值按账套
+    选一次，另走 `connections.service.mrerp_menu`。没带账套的不问（推送那一步会拦）；没读到过主档的不问单位。只看不写。"""
+    key = str(account_set_key or "").strip()
+    if not key:
+        return {"needed": [], "options": {}}
+    needed = []
+    try:
+        needed = _mrerp_questions(doc, loaded, key, fixed=_fixed(doc.name, loaded.doc.name, key, fixed))["needed"]
+        target, _frozen, payload = mrerp_basis(doc, loaded, account_set_key, lock=False)
+        needed = [*needed, *_mrerp_units(doc, loaded, target.account_set, payload)[1]]
+    except (frappe.ValidationError, frappe.PermissionError):
+        frappe.clear_messages()  # 去向本身有问题（账套目录变了、没有权限）：这里不拦，照旧由提交说明原因
+    finally:
+        frappe.db.rollback()
+    return {"needed": needed, "options": {}, "account_set": key}
 
 
 def _mrerp_questions(doc, loaded, account_set, *, fixed=None) -> dict:
@@ -757,6 +774,56 @@ def _mrerp_questions(doc, loaded, account_set, *, fixed=None) -> dict:
     direction = resolve_account_direction(flatten_history_for_mrerp(history_value), history_value, own_tax_id=own, account_tax_id=None) or ""
     return {**questions.view(doc, fields, direction, loaded.doc.name, account_set, fixed=fixed, original=original_url(doc)),
             "fields": fields, "direction": direction}
+
+
+def _mrerp_units(doc, loaded, account_set, payload) -> tuple:
+    """→ (``{自建物料代码: 单位代码}``, 要人选的, 已有物料那道单位题答过的)。费用采购只用一件通用费用物料，不逐件定；配了通用销售商品的不新建。
+    方向判不出的照旧推（要不要停由导入那一步判），只有已经停在单位上的才出题；记住的单位与换算照样带上，不让每张新票都先停一次。"""
+    from pearnly_core.cc_desktop.wire import ack_rules
+    from pearnly_core.mrerp import item_units, new_units
+    from pearnly_core.mrerp.push import routing
+    from pearnly_core.mrerp.push.xlsx.lookups import _build_product_lookup, _resolve_product_code
+
+    observed, mappings, flat = connections.mrerp_observed(loaded, account_set), payload["mappings"], payload["histories"][0]
+    kind = routing.choose_doc_type(flat, flat, own_tax_id=mappings.get("_own_tax_id"), mappings=mappings,
+                                   today=site_time.today())
+    stopped = ack_rules.error_code(getattr(doc, "last_push_reason", "")) == ack_rules.UNIT_CHOICE
+    if kind == "purchase_expense" or str(mappings.get("_mrerp_generic_product") or "").strip():
+        return {}, [], {}
+    direction = "purchase" if kind == "purchase" else "sales"
+    fields = {**choice_rules.ticket_fields(flat.get("fields"), doc.name), "items": new_units.items_of(flat)}
+    remembered = choice_store.remembered(loaded.doc.name, account_set).get(choice_rules.UNIT) or {}
+    units, needed = new_units.judge(fields, direction, observed=observed, mapped=mappings.get("products") or (), remembered=remembered)
+    # 已有物料、票面单位在 MR.ERP 换不过去的（D-80，与 ERP 同一份）：单位是推送时读过的那几件，没读过的由导入那一步停下、记下，回来再问
+    lookup = _build_product_lookup(mappings)
+    rows = item_units.rows_of(fields["items"], lambda name: _resolve_product_code(name, lookup), (observed or {}).get(item_units.ITEM_UNITS))
+    answers, more = item_units.judge(rows, direction, remembered)
+    if kind is None and not stopped:
+        return units, [], answers
+    return units, question_context.with_context([*needed, *more], fields, direction, original_url(doc)), answers
+
+
+def choices_picked(history, connection, account_set_key, posting_kind, picked):
+    """提交弹窗里选了物料、还没点「保存」：把它当作这份账套记过的再判一次（`push.choices.assuming`，只在内存里），写账规则自己就会问出
+    库存行的仓、记费用那行的科目（用户 12-22 W8，同 CC 引导卡）；选过的物料题照原样留着。只认这张票此刻在问的物料题；按暂答要等电脑读
+    主档的照原判定回，存了以后照现有的说。"""
+    picked = json.loads(picked) if isinstance(picked, str) else picked
+    if not isinstance(picked, list) or len(picked) > 200:
+        frappe.throw(_("connection.config_invalid"))
+    found = choices_view(history, connection, account_set_key, posting_kind)
+    asked = {item["subject"] for item in found["needed"] if item.get("kind") == "item"}
+    values = {str(row["subject"]): str(row.get("value") or "").strip() for row in picked
+              if isinstance(row, dict) and row.get("kind") == "item" and row.get("subject") in asked}
+    values = {subject: value for subject, value in values.items() if value}
+    if not values:
+        return found
+    with choice_store.assuming({"item": values}):
+        after = choices_view(history, connection, account_set_key, posting_kind)
+    if after.get("wait"):
+        return found
+    chosen = [item for item in found["needed"] if item.get("kind") == "item" and item["subject"] in values]
+    rest = [item for item in after["needed"] if item.get("kind") != "item" or item["subject"] not in values]
+    return {**after, "options": {**found["options"], **after["options"]}, "needed": [*chosen, *rest]}
 
 
 def original_url(doc) -> str:
@@ -858,8 +925,9 @@ def with_options(item, listed) -> dict:
     （12-16 各入口同一位置）；少的把费用科目的建议排最前，多的由弹窗先列建议（`write_precheck.choice_pages`，整张不随票变，几张票共用
     一份缓存）。对方档的题自带候选，只把「新建」归到末尾、只留一个（12-05：规则带了、页面又加，出过两个）；其余题原样回。"""
     if item.get("kind") == "party":
+        # 票上没读到客户的（``missing``，12-23）没有名字可建：不给「新建」
         return {**item, "options": [*(row for row in item.get("options") or () if row.get("code") != choice_rules.NEW),
-                                    {"code": choice_rules.NEW, "name": ""}]}
+                                    *([] if item.get("missing") else [{"code": choice_rules.NEW, "name": ""}])]}
     if item.get("kind") not in LISTED_KINDS:
         return item
     from pearnly_core.write_precheck import contracts as card_rules
@@ -1078,18 +1146,10 @@ def save_choices(history, connection, account_set_key, items):
     doc = storage.read(history)
     loaded = connections.read_for_push(connection, doc.workspace, doc.client, lock=True)
     items = json.loads(items) if isinstance(items, str) else items
-    if loaded.endpoint.get("adapter") == "mrerp":
-        from pearnly_cowork.push.mrerp import questions
-
-        found = _mrerp_questions(doc, loaded, str(account_set_key or ""))
-        if not account_set_key or not isinstance(items, list) or not items:
-            frappe.throw(_("connection.config_invalid"))
-        return {"saved": questions.save(doc, found["fields"], found["direction"], loaded.doc.name, account_set_key, items)}
-    target, _flat, fields, direction, _preparation, config = _express_facts(doc, loaded, account_set_key)
     if not isinstance(items, list) or not 1 <= len(items) <= 200:
         frappe.throw(_("connection.config_invalid"))
     if loaded.endpoint.get("adapter") == "mrerp":
-        return _save_mrerp_units(doc, loaded, account_set_key, items)
+        return _save_mrerp(doc, loaded, str(account_set_key or "").strip(), items)
     target, _flat, fields, direction, _preparation, config = _express_facts(doc, loaded, account_set_key)
     # 定时任务默认处理定下的类别只管这张票：不写进账套记忆（要改就改任务），整批不记。
     covered = choice_rules.task_fixed(_fixed(doc.name, loaded.doc.name, target.account_set, None), fields, direction) or {}
@@ -1104,7 +1164,8 @@ def save_choices(history, connection, account_set_key, items):
         "payment": set(choice_rules.PAYMENT_VALUES), "vat": set(choice_rules.VAT_VALUES),
         pay_method.KIND: pay_method.prefixes(config, direction),
         service_vat.KIND: set(service_vat.OPTIONS), "detail": set(choice_rules.DETAIL_VALUES),
-        new_item_negallow.KIND: set(new_item_negallow.ANSWERS)}
+        new_item_negallow.KIND: set(new_item_negallow.ANSWERS),
+        choice_rules.UNIT: {r.get("code") for r in config.get("reported_units") or [] if isinstance(r, dict)}}
     # 没读到客户的销售票选「现金客户」：账套里还没有这一档时也能选（CC 桌面版认账套自己的现金客户），12-23
     parties = {choice_rules.WALK_IN_CODE} | {r.get("code") for key in ("reported_customers", "reported_suppliers")
                for r in config.get(key) or [] if isinstance(r, dict)}
@@ -1121,13 +1182,62 @@ def save_choices(history, connection, account_set_key, items):
         elif kind == "item" and value == choice_rules.EXPENSE:
             pass  # 这一行记费用（不建存货，11-06 按行选）
         elif not value or (options and value not in options) or (kind in ("payment", "vat", service_vat.KIND, pay_method.KIND, choice_rules.LOCATION, "detail",
-                                                                                     new_item_negallow.KIND)
+                                                                                     new_item_negallow.KIND, choice_rules.UNIT)
                                                                  and value not in options):
             frappe.throw(_("cowork.choice.invalid"))
         subject = str(item.get("subject") or "").strip() or _own_subject(kind, fields, direction)
         if not subject:
             frappe.throw(_("cowork.choice.subject_missing"))
         saved += int(choice_store.record(loaded.doc.name, target.account_set, kind, subject, value, item.get("label")))
+    return {"saved": saved}
+
+
+def _save_mrerp(doc, loaded, account_set, items) -> dict:
+    """推往 MR.ERP 的票的作答（:func:`mrerp_choices_view` 的两类题）：新物料的单位按读回的单位表核，其余（抵不抵、客户、付款）按这张票
+    问的那几题核；有一项不对整批拒。"""
+    if not account_set:
+        frappe.throw(_("connection.config_invalid"))
+    units = [item for item in items if isinstance(item, dict) and item.get("kind") == choice_rules.UNIT]
+    others = [item for item in items if not any(item is unit for unit in units)]
+    saved = 0
+    if others:
+        from pearnly_cowork.push.mrerp import questions
+
+        found = _mrerp_questions(doc, loaded, account_set)
+        saved += questions.save(doc, found["fields"], found["direction"], loaded.doc.name, account_set, others)
+    if units:
+        saved += _save_mrerp_units(doc, loaded, account_set, units)["saved"]
+    return {"saved": saved}
+
+
+def _save_mrerp_units(doc, loaded, account_set_key, items) -> dict:
+    """推往 MR.ERP 的票只有物料的单位这一类（:func:`mrerp_choices_view`）：答的须是这道题能答的（`item_units.accepted`），按账套记住。"""
+    from pearnly_core.mrerp import item_units
+
+    target, _frozen, payload = mrerp_basis(doc, loaded, account_set_key)
+    asked = {item["subject"]: item for item in _mrerp_units(doc, loaded, target.account_set, payload)[1]}
+    remembered = choice_store.remembered(loaded.doc.name, target.account_set).get(choice_rules.UNIT) or {}
+    table = (connections.mrerp_observed(loaded, target.account_set) or {}).get("unit") or []
+    checked = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("kind") != choice_rules.UNIT:
+            frappe.throw(_("connection.config_invalid"))
+        subject = str(item.get("subject") or "").strip()
+        if not subject:
+            frappe.throw(_("cowork.choice.subject_missing"))
+        question = asked.get(subject)
+        if question is None and str(remembered.get(subject) or "") == str(item.get("value") or "").strip():
+            continue  # 这一题此刻不再问、记着的就是这个值（同一批前一张票刚答过）
+        value = code_rules.choose(str(item.get("value") or "").strip(), [option["code"] for option in (question or {"options": table})["options"]])
+        # 不再问、答的是别的单位（改以前选过的）：须是单位表里的，同以前
+        told = item_units.accepted(question or {"options": table}, value)
+        if told is None:
+            frappe.throw(_("cowork.choice.invalid"))
+        # 显示的字：已有物料那道题写答案（「1 กล่อง = 12 ชิ้น」），新物料照旧是品名
+        checked.append((subject, told[0], told[1] if (question or {}).get("existing") else item.get("label")))
+    saved = 0
+    for subject, value, label in checked:
+        saved += int(choice_store.record(loaded.doc.name, target.account_set, choice_rules.UNIT, subject, value, label))  # loop-query: 一次最多 200 项，逐项加锁记，同 save_choices
     return {"saved": saved}
 
 
