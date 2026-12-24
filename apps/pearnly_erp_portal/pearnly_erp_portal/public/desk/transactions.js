@@ -998,9 +998,8 @@
 		if (ask) await form.set_values({payment_choice: "", is_paid: 0, payment_method: ""});
 		draw();
 	};
-	// 草稿、「修改」上重新识别：付款照单上原来选的，不拿识别结果盖（``kept`` 为真时去掉这两项）
-	p.trade.keep_payment = ({is_paid, payment_method, ...rest}, kept) => kept ? rest
-		: {...rest, ...(is_paid === undefined ? {} : {is_paid}), ...(payment_method === undefined ? {} : {payment_method})};
+	// 草稿、「修改」上重新识别：付款照单上原来选的，不拿识别结果盖
+	p.trade.keeps_payment = (key, saved) => Boolean(saved) && ["is_paid", "payment_method"].includes(key);
 	// 提交的付款：按下拉选的算（勾选框藏着时值是 0，Frappe 取表单值会丢掉它，没有要选的也补回 0）；还没选的不带 ``is_paid``（服务端据此拒收，不当成未付）
 	p.trade.payment_values = (state, {payment_choice, is_paid, ...values}) => !state.payment_ask || values.doc_kind === "quotation"
 		? {...values, is_paid: is_paid ? 1 : 0} : {...values, payment_ask: state.payment_ask, ...(payment_choice ? {is_paid: payment_choice === "paid" ? 1 : 0} : {})};
