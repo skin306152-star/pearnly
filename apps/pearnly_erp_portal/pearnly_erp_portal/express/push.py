@@ -1347,7 +1347,7 @@ def link_products(doctype, name, company, codes, created=()):
             shared = _moved_elsewhere(line[0], company)
         elif code in created:
             # 账套里这件是照 ERP 这件新建的：第一张写成之前本公司已经开了几张单的也挂，不然主档同步又建一件同名的（12-24 D-71）
-            shared = _used_by_others(line[0], company)
+            shared = _used_by_others(line[0], company)  # loop-query: 一张单里随单新建的几件，每件固定几张表各取一行
         else:  # 对到的是账套原有的存货，单位可能和 ERP 的不同：别的单也用着时不挂，免得同步改了单位、那几张的数量跟着错
             shared = _used_elsewhere(line[0], name)
         if shared:
@@ -1457,10 +1457,10 @@ def _used_by_others(product, company) -> bool:
         if theirs == ["in", []]:
             continue
         if head is None:
-            found = frappe.get_all(table, filters={"product": product, "warehouse": theirs}, limit=1)
+            found = frappe.get_all(table, filters={"product": product, "warehouse": theirs}, limit=1)  # loop-query: 固定的几张表，各取一行
         else:
             doctype, field = head  # 原生的子表条件：一条带 LIMIT 的联表查询
-            found = frappe.get_all(doctype, filters=[[table, "product", "=", product], [doctype, field, *theirs]], limit=1)
+            found = frappe.get_all(doctype, filters=[[table, "product", "=", product], [doctype, field, *theirs]], limit=1)  # loop-query: 同上
         if found:
             return True
     return False

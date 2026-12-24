@@ -260,6 +260,10 @@ class _DBApi:
 
     def set_value(self, doctype, name, field, value=None, update_modified=True):
         values = field if isinstance(field, dict) else {field: value}
+        if isinstance(name, dict):  # 原生：给条件就改全部对得上的行
+            for row in [row for row in STATE.db.table(doctype).values() if _match(row, name)]:
+                row.update(values)
+            return
         STATE.db.table(doctype)[name].update(values)
 
     def table_exists(self, doctype):
