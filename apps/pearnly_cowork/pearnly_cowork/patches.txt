@@ -39,3 +39,4 @@ pearnly_cowork.patches.v0_0_32_no_mrerp_operator
 pearnly_cowork.patches.v0_0_33_own_records
 pearnly_cowork.patches.v0_0_33_no_cloud_operator
 pearnly_cowork.patches.v0_0_34_one_book_ids
+pearnly_cowork.patches.v0_0_35_old_directory_snapshots

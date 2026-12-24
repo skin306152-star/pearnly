@@ -28,7 +28,7 @@
 为持久保存合并前后所有幂等键，Connection增加隐藏只读`refresh_request_aliases`（label: Refresh Request Aliases），由同一连接锁事务维护operation UUID→request_id/request_hash。需原生migrate新增字段；更新配置清head但不清alias，旧revision的旧key明确拒绝，不可被重新绑定到新head。升级前无alias的历史请求仍按其原operation UUID恢复并补齐alias。alias没有通用CRUD/API出口；历史保留/归档策略尚未实现，不自动删除审计关联。
 
 - **Cowork ERP Connection**：workspace/client 原生Link、adapter、label、enabled、record_revision、allowed_users、脱敏配置JSON；三种原生Password字段；binding_generation/bound_account_set/bound_profile_key只允许内部维护，公开创建固定legacy generation=0。保存更新锁连接、检查expected_revision；配置更新清除当前heads，旧Snapshot/Refresh仍保留。
-- **Cowork ERP Snapshot**：connection/revision/generation/scope、projection_revision、source_hash/content_hash、normalized body、可选preparation、UTC观测与安装时间。业务服务只新增，通用修改和删除拒绝。
+- **Cowork ERP Snapshot**：connection/revision/generation/scope、projection_revision、source_hash/content_hash、normalized body、可选preparation、UTC观测与安装时间。业务服务只新增，通用修改和删除拒绝。旧的只留被顶下去 7 天以内的（12-24，`connections.snapshots.trim`，见 [记录](../2026-12-24-old-directory-snapshots.md)）。
 - **Cowork ERP Refresh**：UUID request_id、connection/revision/generation/scope/actor、requested/succeeded/failed（历史superseded值仅保留兼容）、结果版本和UTC时间。当前无collector领取接口；只有可信内部install可完成申请。
 
 配置管理需要当前 `master_data` + 实际 `Cowork Admin` 角色；普通使用需要 `intake` + `Cowork Intake`/`Cowork Admin`。日志服务单独校验 `push_log` + `Cowork Push Log`/`Cowork Admin`，日志权限不会授予准备/刷新权。Admin只有intake而无master_data时，可按普通使用路径读取已分配连接，不能修改配置。

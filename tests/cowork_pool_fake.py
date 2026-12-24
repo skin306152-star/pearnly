@@ -187,6 +187,12 @@ class Db:
     def _sql(self, q, values):
         pool = sys.modules.get("pearnly_cowork.connections.pool")
         base = q.removesuffix(" FOR UPDATE")
+        snapshots = sys.modules.get("pearnly_cowork.connections.snapshots")
+        if snapshots is not None and base == " ".join(snapshots.Q_HISTORY.split()):
+            rows = [row for row in self.rows("Cowork ERP Snapshot") if row.connection == values[0]]
+            rows.sort(key=lambda row: (row.installed_at or datetime.min, row.projection_revision or 0, row.name))
+            return [Doc(name=row.name, scope_kind=row.scope_kind, scope_key=row.scope_key, installed_at=row.installed_at)
+                    for row in rows]
         refresh = self.rows("Cowork ERP Refresh")
         if "`tabCowork ERP Refresh`" in q:
             if "lease_handle=%s" in q:

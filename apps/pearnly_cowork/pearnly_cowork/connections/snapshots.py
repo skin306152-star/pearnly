@@ -1,10 +1,36 @@
 """Immutable native directory publication with no implied preparation authority."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import uuid
 import frappe
 from frappe import _
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 from . import access, model, state
+
+# 被新的一份顶下去满这么久的目录就删（12-24：内容一变整份新存一行、旧的从不删，一个站攒到 517 MB）。代码只读指针指着的那份，
+# 旧的只为查问题留一阵。
+KEEP_REPLACED = timedelta(days=7)
+# 一次最多删几份（一份几百 KB）：发布在电脑心跳的事务里做，存量由补丁 `v0_0_35_old_directory_snapshots` 分批收。
+TRIM_BATCH = 50
+Q_HISTORY = """SELECT name, scope_kind, scope_key, installed_at FROM `tabCowork ERP Snapshot`
+    WHERE connection=%s ORDER BY installed_at, projection_revision, name"""
+
+
+def trim(doc, *, now=None):
+    """删这条连接上被顶下去满 :data:`KEEP_REPLACED` 的旧目录，回删了几份。指针指着的、同一范围里最新的一份永远留。
+    调用方锁着连接并负责提交。按名字删、不带 LIMIT：数据库改动记录只记这条语句，不把删掉的整份内容再抄一遍。"""
+    cutoff = (now or datetime.now(timezone.utc).replace(tzinfo=None)) - KEEP_REPLACED
+    heads = state.heads(doc).values()
+    if not all(isinstance(head, dict) for head in heads):
+        return 0  # 指针读不懂就说不清哪份在用：一份不删
+    pointed = {head.get("snapshot_id") for head in heads}
+    scopes = {}
+    for row in frappe.db.sql(Q_HISTORY, (doc.name,), as_dict=True):
+        scopes.setdefault((row.scope_kind, row.scope_key), []).append(row)
+    gone = [old.name for rows in scopes.values() for old, newer in zip(rows, rows[1:])
+            if old.name not in pointed and newer.installed_at and newer.installed_at < cutoff][:TRIM_BATCH]
+    if gone:
+        frappe.db.delete(state.SNAPSHOT, {"name": ("in", gone)})
+    return len(gone)
 
 
 def body_for(value):
@@ -68,4 +94,6 @@ def publish(doc, normalized, *, preparation=None, request_id=None, preserve_pend
         # 心跳每分钟都会带同一份目录来：指针没变就不重写连接这一行（整行含上报记录，会全量进数据库日志）。
         doc.projection_heads = encoded
         access.write(doc)
+    if not same:
+        trim(doc)
     return {"snapshot_id": snapshot.name, "revision": snapshot.projection_revision, "published": not same}
