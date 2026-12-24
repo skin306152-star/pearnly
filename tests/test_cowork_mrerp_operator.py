@@ -231,7 +231,10 @@ class Payload(Framework):
         self.reserved.clear()
         self.remembered, fields["posting_item_type_manual"] = {}, "expense"
         self.prepare()
-        self.assertEqual((self.reserved[0]["disposition"], self.reserved[0]["frozen_payload"]), ("prepared", self.payload))
+        frozen = json.loads(json.dumps(self.reserved[0]["frozen_payload"]))
+        told = frozen["mappings"].pop("_mrerp_party")  # 认 MR.ERP 里已有的对方档用的票面（D-104），其余原样
+        self.assertEqual((self.reserved[0]["disposition"], frozen), ("prepared", json.loads(json.dumps(self.payload))))
+        self.assertTrue(told["fields"].get("seller_name") or told["fields"].get("seller_tax"))
 
     def test_an_operator_payload_carries_the_target_version_block_and_computer(self):
         with patch.object(contracts, "MRERP_OPERATOR_ENABLED", True):

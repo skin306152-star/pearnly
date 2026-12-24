@@ -148,12 +148,19 @@ class Directory:
 
         if not listed:
             return []
-        module, _code_key, prefix = master_export.EXPORTS[side]
-        codes = [code for code, _name in listed.values()]  # 列表按编码排好，首末就是范围（同 `master_export`）
+        module, code_key, prefix = master_export.EXPORTS[side]
+        base = str(getattr(self.reader, "_base", "") or "")
+        headers = {"X-Requested-With": "XMLHttpRequest", "Origin": base, "Referer": f"{base}/login/mainmenu.php"}
         try:
             with self._lock(side):
+                # 范围取导出页自己的编码清单首末（按编码排好，同 `master_export.export`）；列表接口那份按记录号排，首末不一定盖得全
+                found = masters.parse_listbox(self._request("POST", f"{module}/component/bshlistboxdata.php", data={}, headers=headers).text or "")
+                codes = [str(item[1]).strip() for item in (found or {}).get(code_key) or () if isinstance(item, list) and len(item) >= 2
+                         and str(item[1]).strip()]
+                if not codes:
+                    return None  # 列表里有对方、导出页却没有编码：不是预期的样子
                 response = self._request("POST", f"{module}/component/expdata.php", data={f"{prefix}begin": codes[0], f"{prefix}end": codes[-1]},
-                                         within=EXPORT_SECONDS)
+                                         headers={"Referer": headers["Referer"]}, within=EXPORT_SECONDS)
             return master_export.parties(master_export.xlsx_rows(response.content or b""), customer=side == "customers")
         except (master_export.ExportError, MRERPTechnicalError, SessionLockUnavailable):
             return None  # 超时、断线、等不到锁、回的不是表：都是读不到（被踢、要重新登录的照旧往上抛）
@@ -185,7 +192,8 @@ def stop_reason(question: Mapping[str, Any], direction: str) -> str:
 
 
 def settle(history: Dict[str, Any], mappings: Mapping[str, Any], direction: str, directory: "Directory", derived: str) -> Tuple[str, List[Dict[str, str]]]:
-    """导入那一步定这张票挂哪个档（就地记在票上，:data:`PICKED`）→ ``(停下的原因 | "", 要存回去的候选行)``。读不到名录：停下、不新建。"""
+    """导入那一步定这张票挂哪个档（就地记在票上，:data:`PICKED`）→ ``(停下的原因 | "", 要存回去的候选行)``。读不到名录：停下、不新建。
+    现读了名录的，不论停不停都交回这张票的那一组（:func:`related`）：存回去盖掉旧的，回来出题照现在的样子。"""
     told = (mappings or {}).get(MAPPING) or {}
     if told.get("code"):
         # 产品按自己同步来的主档已经定了（ERP）：只核这个编码此刻还在不在列表里，不为它取税号
@@ -200,17 +208,52 @@ def settle(history: Dict[str, Any], mappings: Mapping[str, Any], direction: str,
         return masters.UNREADABLE, []
     fields = {**(history.get("fields") if isinstance(history.get("fields"), dict) else {}), **(told.get("fields") or {})}
     code, question = decide(fields, direction, rows, told.get("answers") or {}, derived)
+    group = related(fields, direction, rows, question, derived)
     if question:
-        return stop_reason(question, direction), asked_rows(question, rows)
+        return stop_reason(question, direction), group
     if code:
         history[PICKED] = code
-    return "", []
+    return "", group
 
 
 def asked_rows(question: Mapping[str, Any], rows: List[Mapping[str, str]]) -> List[Dict[str, str]]:
-    """这一题列出的那几个档（带税号、分店），存回主档观测：回来出题时照同一套判法再判。"""
+    """这一题列出的那几个档（带税号、分店）。"""
     codes = {str(option.get("code") or "") for option in question.get("options") or ()}
     return [dict(row) for row in rows if row["code"] in codes]
+
+
+def group_key(fields: Mapping[str, Any], direction: str) -> str:
+    """这张票的对方归哪一组候选：13 位税号按税号，否则按去掉称谓的名称。"""
+    name, tax, _branch = rules._party(fields, direction)
+    tax = rules.digits(tax)
+    return f"{direction}|{tax}" if len(tax) == 13 else f"{direction}|name:{rules.norm_name(name)}"
+
+
+def related(fields: Mapping[str, Any], direction: str, rows: List[Mapping[str, str]], question: Optional[Mapping[str, Any]], derived: str
+            ) -> List[Dict[str, str]]:
+    """这张票在名录里牵涉的档（带 ``group``）：同税号的、完全同名的、题里列的、要用的编码那一档。存回主档观测，整组盖掉旧的。"""
+    name, tax, _branch = rules._party(fields, direction)
+    wanted, core = rules.digits(tax), rules._norm_space(rules._strip_prename(name))
+    codes = {str(option.get("code") or "") for option in (question or {}).get("options") or ()} | ({derived} if derived else set())
+    group = group_key(fields, direction)
+    return [{**dict(row), "group": group} for row in rows
+            if row["code"] in codes or (len(wanted) == 13 and rules.digits(row.get("tax_id")) == wanted)
+            or (core and rules._norm_space(row.get("name")) == core)]
+
+
+def kept(rows: Any, now) -> List[Dict[str, str]]:
+    """存回的候选里一天内读到的（``at`` 是读到的时刻，同 `masters.observe`）：再旧的不拿来出题，交导入那一步现读。"""
+    from datetime import datetime, timedelta
+
+    out = []
+    for row in rows or ():
+        try:
+            seen = datetime.fromisoformat(str(row.get("at") or ""))
+        except ValueError:
+            continue
+        if now - seen.replace(tzinfo=None) < timedelta(seconds=KEEP_SECONDS):
+            out.append(row)
+    return out
 
 
 def decide(fields: Mapping[str, Any], direction: str, rows: List[Mapping[str, str]], answers: Mapping[str, str], derived: str
@@ -242,5 +285,5 @@ def question(fields: Mapping[str, Any], direction: str, rows: List[Mapping[str, 
     return decide(fields, direction, list(rows or ()), answers, tax if len(tax) == 13 else "")[1] if rows else None
 
 
-__all__ = ["Directory", "FEW", "KEEP_SECONDS", "MAPPING", "PICKED", "SIDES", "asked_rows", "cache_name", "decide", "frozen", "is_stop", "listing",
-           "question", "remember_read", "settle", "stop_reason"]
+__all__ = ["Directory", "FEW", "KEEP_SECONDS", "MAPPING", "PICKED", "SIDES", "asked_rows", "cache_name", "decide", "frozen", "group_key", "is_stop",
+           "kept", "listing", "question", "related", "remember_read", "settle", "stop_reason"]

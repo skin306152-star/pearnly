@@ -191,6 +191,11 @@ class FakeMrErp:
                 return response(url, '<script>alert("กรุณา Login เข้าสู่ระบบ")</script>')
             rows = (self.lists.get(module[3:]) or {}).get("inpdupdata") or []
             return response(url, content=exported_parties(rows, self.taxes, customer=module == "exparmas"))
+        if path.endswith("/component/bshlistboxdata.php") and module in ("exparmas", "expapmas") and module not in self.lists:
+            import json  # 导出页自己的编码清单（按编码排好，范围取它的首末）
+            rows = (self.lists.get(module[3:]) or {}).get("inpdupdata") or []
+            key = "txtarcodebegin" if module == "exparmas" else "txtapcodebegin"
+            return response(url, json.dumps({key: [[i, code, code] for i, code in enumerate(sorted(str(r[1]) for r in rows), 1)]}))
         if path.endswith("/component/bshlistboxdata.php"):
             import json
             payload = self.lists.get(module)

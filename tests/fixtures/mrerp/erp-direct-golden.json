@@ -367,8 +367,8 @@
       "txtusers": "fakeuser"
      },
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/"
+      "Origin": "",
+      "Referer": "/"
      },
      "method": "POST",
      "url": "/login/checklogin.php"
@@ -379,7 +379,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/selectdb.php"
+      "Referer": "/login/selectdb.php"
      },
      "method": "GET",
      "params": {
@@ -390,28 +390,28 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impaptran/formupload.php?idmenu=363"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/acreffile/acreffileform.php"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/armas/allform.php"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/artran/allform.php"
@@ -419,8 +419,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -429,8 +429,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -439,8 +439,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -449,8 +449,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -458,7 +458,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impaptran/formupload.php?idmenu=363"
@@ -466,24 +466,37 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
      "url": "/apmas/component/bshlistboxdata.php"
     },
     {
+     "data": {},
+     "headers": {
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
+      "X-Requested-With": "XMLHttpRequest"
+     },
+     "method": "POST",
+     "url": "/expapmas/component/bshlistboxdata.php"
+    },
+    {
      "data": {
       "txtapcodebegin": "เงินสด",
       "txtapcodeend": "เงินสด"
+     },
+     "headers": {
+      "Referer": "/login/mainmenu.php"
      },
      "method": "POST",
      "url": "/expapmas/component/expdata.php"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impapmas/formupload.php?idmenu=359"
@@ -508,8 +521,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impapmas/formupload.php?idmenu=359",
+      "Origin": "",
+      "Referer": "/impapmas/formupload.php?idmenu=359",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -522,8 +535,8 @@
      },
      "headers": {
       "Content-Type": "application/x-www-form-urlencoded",
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impapmas/formupload.php?idmenu=359"
+      "Origin": "",
+      "Referer": "/impapmas/formupload.php?idmenu=359"
      },
      "method": "POST",
      "url": "/impapmas/formrdpc.php"
@@ -553,8 +566,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impapmas/formrdpc.php",
+      "Origin": "",
+      "Referer": "/impapmas/formrdpc.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -563,8 +576,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -572,7 +585,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impstkmas/formupload.php?idmenu=353"
@@ -597,8 +610,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impstkmas/formupload.php?idmenu=353",
+      "Origin": "",
+      "Referer": "/impstkmas/formupload.php?idmenu=353",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -611,8 +624,8 @@
      },
      "headers": {
       "Content-Type": "application/x-www-form-urlencoded",
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impstkmas/formupload.php?idmenu=353"
+      "Origin": "",
+      "Referer": "/impstkmas/formupload.php?idmenu=353"
      },
      "method": "POST",
      "url": "/impstkmas/formrdpc.php"
@@ -642,8 +655,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impstkmas/formrdpc.php",
+      "Origin": "",
+      "Referer": "/impstkmas/formrdpc.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -651,7 +664,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impaptran/formupload.php?idmenu=363"
@@ -676,8 +689,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impaptran/formupload.php?idmenu=363",
+      "Origin": "",
+      "Referer": "/impaptran/formupload.php?idmenu=363",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -690,8 +703,8 @@
      },
      "headers": {
       "Content-Type": "application/x-www-form-urlencoded",
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impaptran/formupload.php?idmenu=363"
+      "Origin": "",
+      "Referer": "/impaptran/formupload.php?idmenu=363"
      },
      "method": "POST",
      "url": "/impaptran/formrdpc.php"
@@ -721,8 +734,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impaptran/formrdpc.php",
+      "Origin": "",
+      "Referer": "/impaptran/formrdpc.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -730,7 +743,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/aptran/allview.php?idmenu=454"
@@ -742,8 +755,8 @@
       "showdata_pages": "1"
      },
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/aptran/allview.php",
+      "Origin": "",
+      "Referer": "/aptran/allview.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -902,8 +915,8 @@
       "txtusers": "fakeuser"
      },
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/"
+      "Origin": "",
+      "Referer": "/"
      },
      "method": "POST",
      "url": "/login/checklogin.php"
@@ -914,7 +927,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/selectdb.php"
+      "Referer": "/login/selectdb.php"
      },
      "method": "GET",
      "params": {
@@ -925,28 +938,28 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impaptran/formupload.php?idmenu=363"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/acreffile/acreffileform.php"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/armas/allform.php"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/artran/allform.php"
@@ -954,8 +967,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -964,8 +977,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -974,8 +987,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -984,8 +997,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -993,7 +1006,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impaptran/formupload.php?idmenu=363"
@@ -1001,24 +1014,37 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
      "url": "/apmas/component/bshlistboxdata.php"
     },
     {
+     "data": {},
+     "headers": {
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
+      "X-Requested-With": "XMLHttpRequest"
+     },
+     "method": "POST",
+     "url": "/expapmas/component/bshlistboxdata.php"
+    },
+    {
      "data": {
       "txtapcodebegin": "เงินสด",
       "txtapcodeend": "เงินสด"
+     },
+     "headers": {
+      "Referer": "/login/mainmenu.php"
      },
      "method": "POST",
      "url": "/expapmas/component/expdata.php"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impapmas/formupload.php?idmenu=359"
@@ -1043,8 +1069,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impapmas/formupload.php?idmenu=359",
+      "Origin": "",
+      "Referer": "/impapmas/formupload.php?idmenu=359",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1057,8 +1083,8 @@
      },
      "headers": {
       "Content-Type": "application/x-www-form-urlencoded",
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impapmas/formupload.php?idmenu=359"
+      "Origin": "",
+      "Referer": "/impapmas/formupload.php?idmenu=359"
      },
      "method": "POST",
      "url": "/impapmas/formrdpc.php"
@@ -1088,8 +1114,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impapmas/formrdpc.php",
+      "Origin": "",
+      "Referer": "/impapmas/formrdpc.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1098,8 +1124,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1107,7 +1133,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impstkmas/formupload.php?idmenu=353"
@@ -1132,8 +1158,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impstkmas/formupload.php?idmenu=353",
+      "Origin": "",
+      "Referer": "/impstkmas/formupload.php?idmenu=353",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1146,8 +1172,8 @@
      },
      "headers": {
       "Content-Type": "application/x-www-form-urlencoded",
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impstkmas/formupload.php?idmenu=353"
+      "Origin": "",
+      "Referer": "/impstkmas/formupload.php?idmenu=353"
      },
      "method": "POST",
      "url": "/impstkmas/formrdpc.php"
@@ -1177,8 +1203,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impstkmas/formrdpc.php",
+      "Origin": "",
+      "Referer": "/impstkmas/formrdpc.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1186,7 +1212,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impaptran/formupload.php?idmenu=363"
@@ -1211,8 +1237,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impaptran/formupload.php?idmenu=363",
+      "Origin": "",
+      "Referer": "/impaptran/formupload.php?idmenu=363",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1225,8 +1251,8 @@
      },
      "headers": {
       "Content-Type": "application/x-www-form-urlencoded",
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impaptran/formupload.php?idmenu=363"
+      "Origin": "",
+      "Referer": "/impaptran/formupload.php?idmenu=363"
      },
      "method": "POST",
      "url": "/impaptran/formrdpc.php"
@@ -1256,8 +1282,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impaptran/formrdpc.php",
+      "Origin": "",
+      "Referer": "/impaptran/formrdpc.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1265,7 +1291,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/aptran/allview.php?idmenu=68"
@@ -1277,8 +1303,8 @@
       "showdata_pages": "1"
      },
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/aptran/allview.php",
+      "Origin": "",
+      "Referer": "/aptran/allview.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1444,8 +1470,8 @@
       "txtusers": "fakeuser"
      },
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/"
+      "Origin": "",
+      "Referer": "/"
      },
      "method": "POST",
      "url": "/login/checklogin.php"
@@ -1456,7 +1482,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/selectdb.php"
+      "Referer": "/login/selectdb.php"
      },
      "method": "GET",
      "params": {
@@ -1467,28 +1493,28 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/imparse/formupload.php?idmenu=371"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/acreffile/acreffileform.php"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/armas/allform.php"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/artran/allform.php"
@@ -1496,8 +1522,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1506,8 +1532,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1515,14 +1541,14 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/imparse/formupload.php?idmenu=371"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/imparmas/formupload.php?idmenu=367"
@@ -1547,8 +1573,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/imparmas/formupload.php?idmenu=367",
+      "Origin": "",
+      "Referer": "/imparmas/formupload.php?idmenu=367",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1561,8 +1587,8 @@
      },
      "headers": {
       "Content-Type": "application/x-www-form-urlencoded",
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/imparmas/formupload.php?idmenu=367"
+      "Origin": "",
+      "Referer": "/imparmas/formupload.php?idmenu=367"
      },
      "method": "POST",
      "url": "/imparmas/formrdpc.php"
@@ -1592,8 +1618,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/imparmas/formrdpc.php",
+      "Origin": "",
+      "Referer": "/imparmas/formrdpc.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1602,8 +1628,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1612,8 +1638,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1621,7 +1647,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impstkmas/formupload.php?idmenu=353"
@@ -1646,8 +1672,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impstkmas/formupload.php?idmenu=353",
+      "Origin": "",
+      "Referer": "/impstkmas/formupload.php?idmenu=353",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1660,8 +1686,8 @@
      },
      "headers": {
       "Content-Type": "application/x-www-form-urlencoded",
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impstkmas/formupload.php?idmenu=353"
+      "Origin": "",
+      "Referer": "/impstkmas/formupload.php?idmenu=353"
      },
      "method": "POST",
      "url": "/impstkmas/formrdpc.php"
@@ -1691,8 +1717,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impstkmas/formrdpc.php",
+      "Origin": "",
+      "Referer": "/impstkmas/formrdpc.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1700,7 +1726,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/imparse/formupload.php?idmenu=371"
@@ -1725,8 +1751,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/imparse/formupload.php?idmenu=371",
+      "Origin": "",
+      "Referer": "/imparse/formupload.php?idmenu=371",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1739,8 +1765,8 @@
      },
      "headers": {
       "Content-Type": "application/x-www-form-urlencoded",
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/imparse/formupload.php?idmenu=371"
+      "Origin": "",
+      "Referer": "/imparse/formupload.php?idmenu=371"
      },
      "method": "POST",
      "url": "/imparse/formrdpc.php"
@@ -1770,8 +1796,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/imparse/formrdpc.php",
+      "Origin": "",
+      "Referer": "/imparse/formrdpc.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1779,7 +1805,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/arse/allview.php?idmenu=126"
@@ -1791,8 +1817,8 @@
       "showdata_pages": "1"
      },
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/arse/allview.php",
+      "Origin": "",
+      "Referer": "/arse/allview.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -1958,8 +1984,8 @@
       "txtusers": "fakeuser"
      },
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/"
+      "Origin": "",
+      "Referer": "/"
      },
      "method": "POST",
      "url": "/login/checklogin.php"
@@ -1970,7 +1996,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/selectdb.php"
+      "Referer": "/login/selectdb.php"
      },
      "method": "GET",
      "params": {
@@ -1981,28 +2007,28 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impartran/formupload.php?idmenu=370"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/acreffile/acreffileform.php"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/armas/allform.php"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/artran/allform.php"
@@ -2010,8 +2036,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -2020,8 +2046,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -2029,14 +2055,14 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impartran/formupload.php?idmenu=370"
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/imparmas/formupload.php?idmenu=367"
@@ -2061,8 +2087,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/imparmas/formupload.php?idmenu=367",
+      "Origin": "",
+      "Referer": "/imparmas/formupload.php?idmenu=367",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -2075,8 +2101,8 @@
      },
      "headers": {
       "Content-Type": "application/x-www-form-urlencoded",
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/imparmas/formupload.php?idmenu=367"
+      "Origin": "",
+      "Referer": "/imparmas/formupload.php?idmenu=367"
      },
      "method": "POST",
      "url": "/imparmas/formrdpc.php"
@@ -2106,8 +2132,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/imparmas/formrdpc.php",
+      "Origin": "",
+      "Referer": "/imparmas/formrdpc.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -2116,8 +2142,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -2126,8 +2152,8 @@
     {
      "data": {},
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php",
+      "Origin": "",
+      "Referer": "/login/mainmenu.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -2135,7 +2161,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impstkmas/formupload.php?idmenu=353"
@@ -2160,8 +2186,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impstkmas/formupload.php?idmenu=353",
+      "Origin": "",
+      "Referer": "/impstkmas/formupload.php?idmenu=353",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -2174,8 +2200,8 @@
      },
      "headers": {
       "Content-Type": "application/x-www-form-urlencoded",
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impstkmas/formupload.php?idmenu=353"
+      "Origin": "",
+      "Referer": "/impstkmas/formupload.php?idmenu=353"
      },
      "method": "POST",
      "url": "/impstkmas/formrdpc.php"
@@ -2205,8 +2231,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impstkmas/formrdpc.php",
+      "Origin": "",
+      "Referer": "/impstkmas/formrdpc.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -2214,7 +2240,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/impartran/formupload.php?idmenu=370"
@@ -2239,8 +2265,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impartran/formupload.php?idmenu=370",
+      "Origin": "",
+      "Referer": "/impartran/formupload.php?idmenu=370",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -2253,8 +2279,8 @@
      },
      "headers": {
       "Content-Type": "application/x-www-form-urlencoded",
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impartran/formupload.php?idmenu=370"
+      "Origin": "",
+      "Referer": "/impartran/formupload.php?idmenu=370"
      },
      "method": "POST",
      "url": "/impartran/formrdpc.php"
@@ -2284,8 +2310,8 @@
       ]
      ],
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/impartran/formrdpc.php",
+      "Origin": "",
+      "Referer": "/impartran/formrdpc.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
@@ -2293,7 +2319,7 @@
     },
     {
      "headers": {
-      "Referer": "https://www.mrerp4sme.com/login/mainmenu.php"
+      "Referer": "/login/mainmenu.php"
      },
      "method": "GET",
      "url": "/artran/allview.php?idmenu=119"
@@ -2305,8 +2331,8 @@
       "showdata_pages": "1"
      },
      "headers": {
-      "Origin": "https://www.mrerp4sme.com",
-      "Referer": "https://www.mrerp4sme.com/artran/allview.php",
+      "Origin": "",
+      "Referer": "/artran/allview.php",
       "X-Requested-With": "XMLHttpRequest"
      },
      "method": "POST",
