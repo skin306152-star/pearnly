@@ -63,6 +63,17 @@ DOC_TABLES = {"purchase": (*_LEDGER_TABLES, "APTRN", "APMAS", "APBAL", "ISVAT", 
               "stock": (*_LEDGER_TABLES, "STTRN", "ARTRNRM", *_STOCK_TABLES),
               "receipt": (*_LEDGER_TABLES, "ARTRN", "ARMAS", "ARBAL", "ARRCPIT", "ARRCPCQ", "BKMAS", "BKTRN", "OESLM")}
 
+# 不是付现金的现购 / 现销（载荷 30）另要写的：没带付款方式的单与它们无关
+_PAY_METHOD_TABLES = {"purchase": ("APRCPCQ", "BKMAS", "BKTRN"), "sales": ("ARRCPCQ", "BKMAS", "BKTRN")}
+
+
+def _tables_of(payload: dict, direction: str) -> tuple:
+    """这张单读写到的表。"""
+    from .guided_keys import pays_by_method
+
+    base = DOC_TABLES.get(direction, DOC_TABLES["purchase"])
+    return (*base, *_PAY_METHOD_TABLES.get(direction, ())) if pays_by_method(payload) else base
+
 
 class AccountUnreachable(Exception):
     """账套登记了、也授权了，只是这会儿读不到（登记表打不开 / 账套文件夹连不上）：稍后自动重试，不算失败。
@@ -434,7 +445,7 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         )
         return "waiting_lock"
     except Exception as exc:
-        held_now = _exclusively_held(st.account_dir, DOC_TABLES.get(direction, DOC_TABLES["purchase"]))
+        held_now = _exclusively_held(st.account_dir, _tables_of(payload, direction))
         if not held_now:
             raise
         # 重算、重建索引独占着表时连读都读不了，还没动笔就出错：是账套被占着，不是这张单有问题
@@ -442,7 +453,7 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         return _ack_book_held(qc, task, held_now, payload, lang)
     if not res.ok and res.error_code not in HELD_KEEPS:
         # 没写成时先看它要用的表是不是正被独占：读不了表得出的「没写成」「科目不能记账」都不算数，等放开再写。写成的单不多探一次
-        held_now = held_tables(res.error) or _exclusively_held(st.account_dir, DOC_TABLES.get(direction, DOC_TABLES["purchase"]))
+        held_now = held_tables(res.error) or _exclusively_held(st.account_dir, _tables_of(payload, direction))
         if held_now:
             log.info(f"… dbf task {task.id} held: {res.error_code} · {res.error}")
             return _ack_book_held(qc, task, held_now, payload, lang,
