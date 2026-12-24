@@ -293,3 +293,28 @@ def test_windows_the_system_draws_over_express_are_not_dialogs(u, monkeypatch, c
     desk = Desk()
     monkeypatch.setattr(Desk, "_tops", win32_desk.WindowsDesk._tops)
     assert [w["hwnd"] for w in desk.windows()] == ([extra] if listed else []) + [BOX, MAIN]
+
+
+def test_an_express_that_does_not_answer_is_not_taken_as_done(u, monkeypatch):
+    """D-98：无响应时空消息立刻被退回，不能当成「处理完了」。真走 ``settle``：卡 40 秒后恢复，补发的那一串照样拦下。"""
+    from companion.express_operator.echo_keys import EAT, ELSEWHERE, LALT, LCTRL, OTHER, VK_TAB, EchoKeys
+
+    now = [100.0]
+    desk = Desk()
+    desk.echo = EchoKeys(clock=lambda: now[0])
+    desk._thread_info = lambda: type("I", (), {"hwndFocus": 203, "hwndActive": MAIN})()
+
+    def tab():
+        return [desk.echo.seen(vk, down, True, 0, lambda: ELSEWHERE) for vk, down in ((LALT, False), (LCTRL, False), (VK_TAB, True), (VK_TAB, False))][2:]
+
+    desk._press(0x0D)
+    for flag in ("null_ok", "hung"):   # 系统还没判无响应的头几秒；判了以后
+        monkeypatch.setattr(u, flag, flag == "hung")
+        desk.settle(200)
+        now[0] += 20
+    u.hung, u.null_ok = False, True
+    assert tab() == [EAT, EAT]
+    desk._press(0x0D)
+    desk.settle(1000)
+    now[0] += 1
+    assert tab() == [OTHER, OTHER]   # 真回应过、处理完了：一秒后冒出来的与我们无关
