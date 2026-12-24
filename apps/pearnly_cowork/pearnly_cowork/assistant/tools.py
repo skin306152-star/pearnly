@@ -24,6 +24,7 @@ from pearnly_cowork.access import own_company
 from pearnly_cowork.access import scope, search_rules
 from pearnly_cowork.connections import api as connections_api
 from pearnly_core.mrerp import needs as mrerp_needs
+from pearnly_core.originals.rules import UPLOAD_MAX_BYTES
 from pearnly_cowork.connections import service as connections
 from pearnly_cowork.folder_intake import destinations, rules
 from pearnly_cowork.folder_intake import contracts as folder_contracts
@@ -4031,6 +4032,8 @@ FOLDER_FILE_TYPES = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "im
                      ".tsv": "text/tab-separated-values", ".txt": "text/plain", ".md": "text/markdown",
                      ".json": "application/json",
                      ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
+FOLDER_OLDER_LIMIT = ("That computer's CC Desktop is an older version with this lower limit; after CC Desktop there is "
+                      "updated, files up to {0} MB can be brought in.")
 FOLDER_WAITING = {"offline": "The computer that reads this folder is offline. Nothing was read; ask the user to turn "
                              "it on or open CC Desktop there.",
                   "update_needed": "CC Desktop on that computer must be updated before files can be read from it."}
@@ -4076,7 +4079,13 @@ def _folder_wait(requests, seconds) -> dict:
 def _folder_not_done(state) -> dict:
     if state.get("status") in ("requested", "leased"):
         return {"status": "reading", "note": FOLDER_STILL_READING}
-    return {"status": "failed", "reason": state.get("code") or state.get("status")}
+    out = {"status": "failed", "reason": state.get("code") or state.get("status")}
+    limit = state.get("limit_bytes")
+    if limit:
+        out["limit_mb"] = limit // (1024 * 1024)
+        if limit < UPLOAD_MAX_BYTES:
+            out["note"] = FOLDER_OLDER_LIMIT.format(UPLOAD_MAX_BYTES // (1024 * 1024))
+    return out
 
 
 def _waiting_for_cc(made) -> dict:
@@ -5632,7 +5641,8 @@ TOOLS = [
      "description": "Bring up to 5 files from a folder the user's computer opened to the website into this chat "
                     "(reader, root_id and paths as listed by cowork_folder_files). Use each returned file like a user "
                     "attachment: for cowork_recon_start (a bank statement, ledger or VAT report), "
-                    "cowork_recognize_attachments or cowork_stocktake_create. Up to 40 MB each, the same types as chat "
+                    "cowork_recognize_attachments or cowork_stocktake_create. "
+                    f"Up to {UPLOAD_MAX_BYTES // (1024 * 1024)} MB each, the same types as chat "
                     "attachments. Bringing a file in does not recognize it and is not charged. waiting_for_cc as in "
                     "cowork_folder_files; reading means that file is still coming: call again with the same input "
                     "(files already added are not brought in twice), never wait with sleep.",

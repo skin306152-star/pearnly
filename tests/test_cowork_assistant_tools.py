@@ -4516,6 +4516,16 @@ class FolderFilesTests(unittest.TestCase):
         self.assertEqual([call[4]["scope"] for call in self.calls if call[0] == "fetch"], ["sesn_1"] * 3)
         self.assertEqual((out["files_added_to_chat"], out["files_note"]), (True, tools.FILES_ADDED_NOTE))
 
+    def test_a_file_over_the_limit_says_the_limit_of_that_computer(self):
+        """M45（12-24）：上限 44MB；那台电脑的 CC 桌面版还没更新时只交得了 40MB，照实说它的数与更新后的数。"""
+        mib = 1024 * 1024
+        for limit, note in ((44 * mib, False), (40 * mib, True)):
+            self.states["F-ACME\\big.pdf"] = {"request": "F-ACME\\big.pdf", "status": "failed", "code": "too_large",
+                                             "limit_bytes": limit}
+            row = json.loads(tools.folder_fetch({"reader": "C1", "root_id": "r1", "paths": ["ACME\\big.pdf"]}))["files"][0]
+            self.assertEqual((row["status"], row["reason"], row["limit_mb"]), ("failed", "too_large", limit // mib))
+            self.assertEqual("44 MB" in row.get("note", ""), note)
+
     def test_two_spellings_of_one_file_are_fetched_once(self):
         for spelling in ("ACME/x.pdf", "ACME\\x.pdf"):
             self.made[spelling] = {"request": "F-X", "status": "requested"}

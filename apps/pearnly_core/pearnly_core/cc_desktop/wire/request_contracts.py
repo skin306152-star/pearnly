@@ -10,7 +10,7 @@ ERP 前台的主档镜像与准备写账载荷的账套资料）。纯规则，�
 与推送队列（lease / ack）完全分开：自己一张表（Cowork Companion Request）、两条机器方法（``request_api``，登记在
 ``http_auth.REQUEST_METHODS``），小助手另起一条轮询线程领取；读得再慢也不挡推送、不碰推送的围栏、写者锁与看门狗。
 状态：requested（等电脑来领）→ leased（电脑在做，带一次性的 handle）→ done / failed；没人来领或做到一半超时算
-expired。结果字节分块交回（每块 ``CHUNK_BYTES``，base64 后仍在 Frappe 默认 25MB 请求上限之内，更在租户站点 nginx 41m 之内），
+expired。结果字节分块交回（每块 ``CHUNK_BYTES``，base64 后仍在 Frappe 默认 25MB 请求上限之内，更在租户站点 nginx 45m 之内），
 存在站点私有目录，取走即删。时间一律存 UTC。
 
 加一种请求（kind）：
@@ -81,9 +81,12 @@ STATUSES = ("requested", "leased", "done", "failed", "expired")
 OPEN = ("requested", "leased")
 CHUNK_BYTES = 4 * MIB
 # express_masters：gzip 后的大小（商品上万、STLOC 十几万行时实测远小于它）；超了 CC 回 too_large，不截断
-MAX_BYTES = {"express_read": 50 * MIB, "folder_list": 2 * MIB, "folder_fetch": 40 * MIB, "account_history": 5 * MIB,
+MAX_BYTES = {"express_read": 50 * MIB, "folder_list": 2 * MIB, "folder_fetch": 44 * MIB, "account_history": 5 * MIB,
              "express_masters": 16 * MIB, "express_marks": 64 * 1024, "express_doc_check": 256 * 1024,
              "express_ar_open": 2 * MIB, "companion_logs": 8 * MIB}
+# 旧版 CC 桌面版从文件夹取一份只交得了这么多（(这一版起不受限, 之前的上限)）：``MAX_BYTES`` 是新版的数，那台电脑还没更新时按它的版本
+# 给上限、说上限（:func:`max_bytes`）。取文件的上限与对话附件同一个数（tests/test_companion_contract.py 核对），只在放宽时加一行
+OLDER_MAX_BYTES = {"folder_fetch": ("1.12.66", 40 * MIB)}
 LEASE_SECONDS = {"express_read": 900, "folder_list": 180, "folder_fetch": 600, "account_history": 900,
                  "express_masters": 900, "express_marks": 120, "express_doc_check": 120, "express_ar_open": 180,
                  "companion_logs": 300}
@@ -285,6 +288,12 @@ def minimum(kind_value: Any, params_value: Any = None) -> str:
         if isinstance(params_value, dict) and key in params_value and version_tuple(version) > version_tuple(found):
             found = version
     return found
+
+
+def max_bytes(kind_value: str, version: Any) -> int:
+    """这个版本的 CC 桌面版做这种请求，一件结果最多交多少字节。"""
+    since, older = OLDER_MAX_BYTES.get(kind_value, ("", 0))
+    return older if since and not supports(version, since) else MAX_BYTES[kind_value]
 
 
 def seen_recently(at: Optional[datetime], now: datetime) -> bool:

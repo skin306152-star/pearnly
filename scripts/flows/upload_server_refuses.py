@@ -5,8 +5,8 @@ LINE、直接调接口都不经页面。上传又改成边收边写盘（ADR-028
 这里绕过页面，直接按 multipart 打接口（同 CC 桌面版、脚本的做法），逐项核对：
 
 1. CC 附件接口（`pearnly_core.assistant.api.upload`）：
-   - 请求体超过 Frappe 上限（文件比 40MB 大 2MB）：413，站点没收这份；
-   - 文件比 40MB 大一点、请求体还在 Frappe 上限内：服务端自己的上限照样拒收，回「文件超过 40 MB」；
+   - 请求体超过 Frappe 上限（文件比 44MB 大 2MB）：413，站点没收这份；
+   - 文件比 44MB 大一点、请求体还在 Frappe 上限内：服务端自己的上限照样拒收，回「文件超过 44 MB」；
    - 空文件、不收的类型（.exe；12-03 起 BMP / TIFF 是收的，主线总表第 17 条）：服务端回各自的原因；
    - 之后这段对话的留存目录里一份也没有，也没有因此去引擎开远端会话（`remote_ids` 仍是空的）。
 2. Cowork 录入接口（`pearnly_cowork.files.api.upload`，只在 Cowork 跑）：超限 413；不收的类型（.exe）在文件已经按块落到临时文件之后
@@ -22,12 +22,12 @@ import uuid
 
 from cc_lib import JS
 
-TITLE = "服务端自己守住上传上限与类型：直接打接口超限 413、超 40MB 一点也拒收、空文件与不收的类型拒收；被拒的不落盘、不开远端会话、临时文件删掉"
+TITLE = "服务端自己守住上传上限与类型：直接打接口超限 413、超 44MB 一点也拒收、空文件与不收的类型拒收；被拒的不落盘、不开远端会话、临时文件删掉"
 READY = "document.readyState === 'complete' && !!window.csrf_token"
 
-# 直接按 multipart 打一个接口（不经页面的选文件），回 HTTP 状态与站点给人看的那句。size：字节数；-1 = 比 40MB 大 2MB（请求体也超）、
-# -2 = 比 40MB 大 256KB（请求体还在 Frappe 上限内）
-POST = ("const MB=1024*1024, MAX=40*MB; "
+# 直接按 multipart 打一个接口（不经页面的选文件），回 HTTP 状态与站点给人看的那句。size：字节数；-1 = 比 44MB 大 2MB（请求体也超）、
+# -2 = 比 44MB 大 256KB（请求体还在 Frappe 上限内）
+POST = ("const MB=1024*1024, MAX=44*MB; "
         "const post=async(method,fields,name,size,type)=>{const n=size===-1?MAX+2*MB:size===-2?MAX+256*1024:size; "
         "const form=new FormData(); for(const [k,v] of Object.entries(fields)) form.append(k,v); "
         "form.append('file',new File([new Uint8Array(n)],name,{type})); "
@@ -75,8 +75,8 @@ def judge(params, results, camera_code=None):
                             and "[object" not in case.get("said", ""))
     cases = [
         {"case": "CC 附件：请求体超过 Frappe 上限直接 413", "seen": over, "ok": bool(cc.get("sid")) and over.get("status") == 413},
-        {"case": "CC 附件：比 40MB 大一点（请求体没超）由服务端自己的上限拒收，回「文件超过 40 MB」", "seen": near,
-         "ok": refused(near) and "40 MB" in near.get("said", "")},
+        {"case": "CC 附件：比 44MB 大一点（请求体没超）由服务端自己的上限拒收，回「文件超过 44 MB」", "seen": near,
+         "ok": refused(near) and "44 MB" in near.get("said", "")},
         # 原因按请求语言回词条（实验账号是中文；同页面选文件时拒收的那两句，`upload.fileEmpty` / `upload.typeUnsupported`）
         {"case": "CC 附件：空文件、不收的类型由服务端拒收，按请求语言说原因（文件为空 / 不支持此文件类型）", "seen": {"empty": empty, "exe": exe},
          "ok": refused(empty) and refused(exe) and empty.get("said") == "文件为空" and exe.get("said") == "不支持此文件类型"},
