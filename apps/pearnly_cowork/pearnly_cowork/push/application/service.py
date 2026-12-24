@@ -798,8 +798,8 @@ def _mrerp_units(doc, loaded, account_set, payload) -> tuple:
     from pearnly_core.mrerp.push.xlsx.lookups import _build_product_lookup, _resolve_product_code
 
     observed, mappings, flat = connections.mrerp_observed(loaded, account_set), payload["mappings"], payload["histories"][0]
-    kind = routing.choose_doc_type(flat, flat, own_tax_id=mappings.get("_own_tax_id"), mappings=mappings,
-                                   today=site_time.today())
+    kind = routing.choose_doc_type(flat, flat, own_tax_id=mappings.get("_own_tax_id"), account_tax_id=mappings.get("_account_tax_id"),
+                                   mappings=mappings, today=site_time.today())
     stopped = ack_rules.error_code(getattr(doc, "last_push_reason", "")) == ack_rules.UNIT_CHOICE
     if kind == "purchase_expense" or str(mappings.get("_mrerp_generic_product") or "").strip():
         return {}, [], {}
@@ -1414,6 +1414,11 @@ def mrerp_basis(doc, loaded, account_set_key, catalog_request_id=None, catalog_r
     mappings = deepcopy(connections.mrerp_mappings(loaded))
     if own_tax:
         mappings["_own_tax_id"] = own_tax  # 方向锚点：判进项 / 销项（`mrerp.push.routing`），不拿它挡别家的票
+    account_tax = _account_tax(_account_row(loaded, target))
+    if account_tax:
+        # 第二个锚点先用账套目录里这份账套的税号（卡上判方向同一份，`_mrerp_questions`，12-25 审查）；执行时在 MR.ERP 会话里读到登记的
+        # 税号照旧覆盖它（`transport.note_account_tax`）
+        mappings["_account_tax_id"] = account_tax
     # 推往的这家公司自己的税号目录里没有（MR.ERP 选公司页不带税号）：执行时在 MR.ERP 会话里读它登记的税号，
     # 作第二个锚点判方向（`pearnly_core.mrerp.push.transport.upload_routed_batch`，同 Express 按账套税号判）。
     # 这份账套各类单据选过的 MR.ERP 菜单（选一次记住，用户 2026-09-28）；推送时按导入页核对，失效就停下。
