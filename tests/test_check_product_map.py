@@ -1,6 +1,7 @@
 """产品地图闸门 scripts/check-product-map.py 的四条规则（评估与审定 docs/work/2026-11-04-product-map.md）。纯离线。
 真实地图与代码是否一致不在这里核：同一 CI 步骤紧接着跑闸门本身。"""
 import importlib.util
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -109,6 +110,15 @@ class Rules(unittest.TestCase):
         self.assertIn("部署后逐个正式租户核（上线必验）：`erp.c`", report)
         self.assertEqual(gate.render(product_map, {}, FLOWS, IMPACT, markdown=True), "没有改到地图里的入口。")
 
+
+    def test_imports_on_lines_next_to_each_other_are_all_seen(self):
+        """12-24：正则把下一行一起吞掉，连着的导入隔一行才认一行；谁在上面加一行，后面认得到的就全换一批。"""
+        text = ("from pearnly_core.a import one\nfrom pearnly_core.b import two as b2\nfrom pearnly_core.c import (three,  # note\n    four)\n"
+                "from pearnly_core.d import five  # why\n")
+        found = {(module, name) for module, several, one in pm.FROM_IMPORT.findall(text)
+                 for name in ("one", "two", "three", "four", "five", "note", "why") if re.search(rf"\b{name}\b", re.sub(r"#[^\n]*", "", several or one))}
+        self.assertEqual(found, {("pearnly_core.a", "one"), ("pearnly_core.b", "two"), ("pearnly_core.c", "three"), ("pearnly_core.c", "four"),
+                                 ("pearnly_core.d", "five")})
 
     def test_rule_1_and_2_endpoints_without_callers(self):
         endpoints = {"pearnly_x.api.dead": pm.Endpoint("pearnly_x.api.dead", "apps/x/api.py", []),
