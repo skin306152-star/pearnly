@@ -15,8 +15,10 @@ import time
 from contextlib import contextmanager
 from typing import Callable
 
-# 没续上（网络断了一下）隔这么久再续；一直连不上每次加倍，最多到正常续租的间隔（连不上时每次要等几秒，不能总停在这上面）
+# 没续上（网络断了一下）隔这么久再续；一直连不上每次加倍，最多隔 RETRY_MAX_SECONDS：每次要等几秒，不能总停在这上面；
+# 也不能隔太久——正常续租的间隔是租约的三分之一，跟着它会跨过租约到期那一刻，服务器早就好了还是被收回重读
 RETRY_SECONDS = 15.0
+RETRY_MAX_SECONDS = 60.0
 _CURRENT = threading.local()
 
 
@@ -45,7 +47,7 @@ def tick() -> None:
     try:
         kept = renew()
     except Exception:  # noqa: BLE001 — 续不上不影响读；真收回了最后交结果时服务端会说
-        state[3] = clock() + min(RETRY_SECONDS * 2 ** min(failed, 10), every)
+        state[3] = clock() + min(RETRY_SECONDS * 2 ** min(failed, 10), RETRY_MAX_SECONDS, every)
         state[4] = failed + 1
         return
     if not kept:

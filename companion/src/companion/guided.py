@@ -162,7 +162,7 @@ def _unit_line(account_dir, index: int, item: dict, mode: str, strict: bool) -> 
 
 def _stocked(account_dir, payload: Dict[str, Any]):
     """``(行号, 存货码) → 这一行排到当天的位置时有没有货可扣``：与写行时同一个判断（``stock_costing.Book.covered``），不看此刻的结存——当天有
-    排在销货后面的盘盈时，此刻有货、排到那里却没有，写出来成本是 0。单号还没定，按排在同类单最后看；算不出来的按有货（照写时的）。"""
+    排在销货后面的盘盈时，此刻有货、排到那里却没有，写出来成本是 0。单号还没定，按这一种单（HS 排在 IV 前面）里的最后一张看；算不出来的按有货（照写时的）。"""
     held: Dict[str, Any] = {}
 
     def look(index: int, stkcod: str) -> bool:
@@ -172,7 +172,7 @@ def _stocked(account_dir, payload: Dict[str, Any]):
         try:
             if not held:
                 day = S.be_yymmdd_to_greg(str(payload.get("docdate_be") or "").strip())
-                held.update(book=stock_costing.Book(account_dir, "\uffff", day), places=stock_location.plan(account_dir, payload),
+                held.update(book=stock_costing.Book(account_dir, f"{str(payload.get('doctype') or '').strip().upper()}\uffff", day), places=stock_location.plan(account_dir, payload),
                             main=account_rules.main_location(account_dir))
             place = (stkcod, stock_location.location_at(held["places"], index - 1) or held["main"])
             held["book"].extend([place])
