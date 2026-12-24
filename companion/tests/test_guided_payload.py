@@ -587,3 +587,22 @@ def test_the_log_names_the_cash_account_and_the_payment_method(raw, zh):
     from companion import account_refusal
     assert account_refusal.sentence(raw, "zh") == zh
     assert all(account_refusal.sentence(raw, lang) for lang in ("th", "en", "ja"))
+
+
+def test_a_cash_sale_is_placed_before_the_credit_sales_of_the_day(acct):
+    """现销 HS 排在当天赊销 IV 前面：开日 2 个、赊销卖掉 2 个、盘盈 10 个，再录现销 1 个——写行时有那 2 个可扣，不该问成本（答了也用不上）。"""
+    from account_rules_fixture import glacc, seed
+    from test_dbf_stock import OFFSET_ACC, _entry, _line, _write as _write_stock
+    _cash_book(acct)
+    glacc(acct, (OFFSET_ACC, "ปรับปรุงสินค้า"))
+    seed(acct, "ISRUN", [{"DOCTYP": "JU", "PREFIX": "TK", "DOCNUM": "0000001", "JNLTYP": "00"}])
+    _set(acct, "STMAS", "STKCOD", "ICE02", STNPR=0.0, TOTBAL=2.0, TOTVAL=10.0, MREMBAL=2.0, MREMVAL=10.0)
+    _set(acct, "STLOC", "STKCOD", "ICE02", LOCBAL=2.0)
+    credit = _sale([_item("ICE02", 2, 30.0, "stock_sale")])
+    assert _sell(acct, credit).ok
+    assert _write_stock(acct, _entry("TK", [_line("ICE02", 10, unit_cost="5")], docdate_be=credit["docdate_be"], account=OFFSET_ACC)).ok
+    from companion import guided as G
+    lines = [_item("ICE02", 1, 30.0, "stock_sale")]
+    look = G._stocked(acct, _sale(lines, doctype="HS", **GUIDED))
+    assert look(1, "ICE02") is True
+    assert G._stocked(acct, _sale(lines, doctype="IV", **GUIDED))(1, "ICE02") is False
