@@ -709,6 +709,13 @@ class Units(Base):
             for amount, want in (("201", {step: "stock_units_limit"}), ("200", {})):
                 self.assertEqual(_codes(run.answer(name, {step: [{"code": P2_WH1, "amount": amount}]})), want, (business, amount))
 
+    def test_changing_a_return_into_a_receipt_looks_at_the_quantities_again(self):
+        # 收回按行算（每行 200 台）、登记新台按整张单算：改了用途，已填的数量要重新看，不留一题填不完的
+        name, _found = self.walk("stock_in", {"purpose": "return", "warehouse": "WH1"})
+        rows = [{"code": P2_WH1, "amount": "150"}, {"code": P2_WH1.replace("WH1", "WH2"), "amount": "150"}]
+        self.assertEqual(_codes(run.answer(name, {"rows": rows})), {})
+        self.assertEqual(_codes(run.answer(name, {"purpose": "other"})), {"purpose": "stock_units_limit"})
+
     def test_every_unit_in_stock_can_be_picked(self):
         # 原来只列前 200 台
         more = [{"name": f"X{n}", "serial_no": f"X{n}", "product": "P2", "status": "in_stock", "warehouse": "WH1"} for n in range(230)]

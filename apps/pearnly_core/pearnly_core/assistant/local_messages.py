@@ -12,7 +12,7 @@ import frappe
 from pearnly_core.assistant import contracts
 
 DOCTYPE = "Pearnly Assistant Local Message"
-TEXT_MAX = 20000
+TEXT_MAX = contracts.TEXT_MAX + contracts.ATTACHMENT_NOTE_MAX  # 同收消息的上限：截在附件说明中间，页面就认不出附件
 KEEP = 200          # 一段对话最多回放这么多条（只交文件的消息，远少于这个数）
 CARRY_MAX = 20      # 一次最多带给模型这么多条（旧的先舍）
 FIELDS = ["name", "text", "creation"]
@@ -64,8 +64,8 @@ def uncarried(conversation: str) -> list[dict]:
 
 
 def carry_note(rows) -> str:
-    """系统消息里的一段：没带过的这几条消息原文；没有回空。"""
-    lines = [str(row.get("text") or "").strip() for row in rows or ()]
+    """系统消息里的一段：没带过的这几条消息原文；没有回空。文件已在卡上办，很长的附件名单带到 `contracts.TEXT_MAX` 字为止。"""
+    lines = [str(row.get("text") or "").strip()[:contracts.TEXT_MAX] for row in rows or ()]
     lines = [line for line in lines if line]
     return CARRY_INTRO.format(lines="\n".join(f"- {line}" for line in lines)) if lines else ""
 

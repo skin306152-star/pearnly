@@ -207,6 +207,9 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(contracts.ContractError) as too_long:
             contracts.message_text("x" * (contracts.TEXT_MAX + 1) + note)
         self.assertEqual((too_long.exception.key, too_long.exception.values), ("assistant.messageTooLong", (contracts.TEXT_MAX,)))
+        # 交给引导卡的那份存在本站：存得下整段，截在名单中间页面就认不出附件；带给模型时名单不无限长
+        self.assertEqual(_local.TEXT_MAX, contracts.TEXT_MAX + contracts.ATTACHMENT_NOTE_MAX)
+        self.assertLess(len(_local.carry_note([{"text": "งวด 12" + note}])), contracts.TEXT_MAX + 1000)
         self.assertEqual(contracts.title_from("  a \n b  " + "c" * 100), ("a b " + "c" * 100)[:contracts.TITLE_MAX])
 
     def test_confirmations(self):

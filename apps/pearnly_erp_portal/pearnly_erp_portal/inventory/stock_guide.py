@@ -472,6 +472,11 @@ def rows_check(ctx, value) -> str:
     return _amount_check(ctx, "units")
 
 
+def purpose_check(ctx, value) -> str:
+    """入库改用途：收回按行算、登记新台按整张单算，已填的数量要重新看一次。"""
+    return _amount_check(ctx, "units")
+
+
 def plus_check(ctx, value) -> str:
     return _amount_check(ctx, "plus_units")
 
