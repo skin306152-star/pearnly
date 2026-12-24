@@ -1516,7 +1516,7 @@ const RUN = {
     outside: (n: number, month: string) => `${n} 张不在 ${month}`,
   },
   th: {
-    queued: "อยู่ในคิว", stopping: "กำลังหยุด", reading: "กำลังอ่าน",
+    queued: "รอคิว", stopping: "กำลังหยุด", reading: "กำลังอ่าน",
     readingPages: (n: number, m: number) => `กำลังอ่าน ${n}/${m} หน้า`,
     checkingPages: (n: number, m: number) => `กำลังตรวจสอบ ${n}/${m} หน้า`,
     readingTotal: (m: number) => `กำลังอ่าน · ${m} หน้า`,
@@ -1524,7 +1524,7 @@ const RUN = {
     outside: (n: number, month: string) => `${n} ใบไม่อยู่ใน ${month}`,
   },
   ja: {
-    queued: "順番待ち", stopping: "停止しています", reading: "読み取り中",
+    queued: "待機中", stopping: "停止しています", reading: "読み取り中",
     readingPages: (n: number, m: number) => `読み取り中 ${n}/${m} ページ`,
     checkingPages: (n: number, m: number) => `確認中 ${n}/${m} ページ`,
     readingTotal: (m: number) => `読み取り中 · 全 ${m} ページ`,

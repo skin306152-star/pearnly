@@ -1434,7 +1434,7 @@ guide.q.vat,ภาษีซื้อ
 guide.q.vat_registered,จดทะเบียนภาษีมูลค่าเพิ่ม
 guide.reason.account_period_mismatch,งวดไม่ตรง
 guide.reason.already_entered,บันทึกบัญชีแล้ว
-guide.reason.already_queued,อยู่ในคิวแล้ว
+guide.reason.already_queued,รอคิว
 guide.reason.already_written,บันทึกบัญชีแล้ว
 guide.reason.blocking,เลขที่ วันที่ หรือจำนวนเงินไม่ถูกต้อง
 guide.reason.credit_note,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง

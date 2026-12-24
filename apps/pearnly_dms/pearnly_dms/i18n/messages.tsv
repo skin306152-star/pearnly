@@ -24,7 +24,7 @@ Data captured at	资料取得时间	เวลาที่อ่านข้อ�
 Last successful completion	上次成功完成时间	เวลาที่อ่านสำเร็จล่าสุด	前回成功時の完了時刻	dms.connect.cache.field.completed_at
 Latest error code	最近错误代码	รหัสข้อผิดพลาดล่าสุด	最新のエラーコード	dms.connect.cache.field.error_code
 Not read yet	尚未读取	ยังไม่ได้อ่าน	未読み取り	dms.connect.cache.state.idle
-Queued	已排队	อยู่ในคิว	待機中	dms.connect.cache.state.queued
+Queued	排队中	รอคิว	待機中	dms.connect.cache.state.queued
 Reading	正在读取	กำลังอ่าน	読み取り中	dms.connect.cache.state.running
 Account busy; resuming shortly	账号繁忙，稍后继续	บัญชีไม่ว่าง จะอ่านต่อในอีกสักครู่	アカウント使用中、まもなく続行	dms.connect.cache.state.waiting
 Data updated	资料已更新	อัปเดตข้อมูลแล้ว	データ更新完了	dms.connect.cache.state.succeeded

@@ -1370,7 +1370,7 @@ No computer connected	未连接电脑	ยังไม่ได้เชื่อ
 CC Desktop needs an update	CC 桌面版需更新	CC เดสก์ท็อปต้องอัปเดต	CC デスクトップの更新が必要です	company.syncExpress.outdated
 Sync failed	同步失败	ซิงค์ไม่สำเร็จ	同期に失敗しました	company.syncExpress.failed
 Syncing	同步中	กำลังซิงค์	同期中	company.syncExpress.syncing
-Queued	排队中	อยู่ในคิว	待機中	company.syncExpress.queued
+Queued	排队中	รอคิว	待機中	company.syncExpress.queued
 Maintained in Express	由 Express 维护	จัดการใน Express	Express で管理
 Maintained in MR.ERP	由 MR.ERP 维护	จัดการใน MR.ERP	MR.ERP で管理
 Express Company	Express 公司	บริษัท Express	Express 会社

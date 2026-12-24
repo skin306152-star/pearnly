@@ -293,7 +293,7 @@ Province,府
 Qty,台数
 Quantity,数量
 Query Requested,查询请求时间
-Queued,已排队
+Queued,排队中
 Rank by number of cars or amount?,请选择排行指标：台数或金额
 Rank sales by what?,请选择销售排行依据
 Read / refresh selected data,读取／刷新所选资料
@@ -906,7 +906,7 @@ dms.connect.cache.select,请至少选择一组资料。
 dms.connect.cache.stale,旧资料：{0}
 dms.connect.cache.state.failed,读取失败，将稍后自动重试
 dms.connect.cache.state.idle,尚未读取
-dms.connect.cache.state.queued,已排队
+dms.connect.cache.state.queued,排队中
 dms.connect.cache.state.running,正在读取
 dms.connect.cache.state.succeeded,资料已更新
 dms.connect.cache.state.waiting,账号繁忙，稍后继续

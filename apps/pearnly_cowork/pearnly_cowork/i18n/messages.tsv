@@ -860,7 +860,7 @@ Start reconciliation	开始对账	เริ่มกระทบยอด	照合
 Choose both files first	请选择两份文件	กรุณาเลือกไฟล์ทั้งสองก่อน	先に2つのファイルを選択してください	cowork.recon.bothFiles
 Checking	核对中	กำลังตรวจสอบ	照合中	cowork.recon.checking
 Upload files	上传文件	อัปโหลดไฟล์	ファイルのアップロード	cowork.recon.stage.upload
-Queued	排队等待	รอคิว	順番待ち	cowork.recon.stage.queued
+Queued	排队中	รอคิว	待機中	cowork.recon.stage.queued
 Read files	读取文件	อ่านไฟล์	ファイルの読み取り	cowork.recon.stage.reading
 Read bank statement	读取银行对账单	อ่านรายการเดินบัญชี	銀行明細の読み取り	cowork.recon.stage.statement
 Read general ledger	读取总账	อ่านบัญชีแยกประเภท	総勘定元帳の読み取り	cowork.recon.stage.ledger
@@ -1739,7 +1739,7 @@ Options	选项	ตัวเลือก	オプション
 Questions	问题	คำถาม	質問	
 Expires At	到期时间	เวลาหมดอายุ	有効期限	
 Electronic file	电子文件	ไฟล์อิเล็กทรอนิกส์	電子ファイル	cowork.recon.live.electronic
-Queued, {0} tasks ahead	排队中，前面还有 {0} 个任务	อยู่ในคิว มีงานก่อนหน้า {0} งาน	待機中（前に {0} 件）	cowork.recon.live.ahead
+Queued, {0} tasks ahead	排队中，前面还有 {0} 个任务	รอคิว มีงานก่อนหน้า {0} งาน	待機中（前に {0} 件）	cowork.recon.live.ahead
 {0}/{1} pages	{0}/{1} 页	{0}/{1} หน้า	{0}/{1} ページ	cowork.recon.live.pages
 Read	已读取	อ่านแล้ว	読み取り済み	cowork.recon.live.read
 Pending	待处理	รอดำเนินการ	処理待ち	cowork.recon.live.waiting
@@ -1785,7 +1785,7 @@ In progress	进行中	กำลังดำเนินการ	進行中	cowor
 In progress ({0})	进行中（{0}）	กำลังดำเนินการ ({0})	進行中（{0}）	cowork.recon.runningCount
 Progress	进度	ความคืบหน้า	進捗	cowork.recon.col.progress
 Started at	开始时间	เวลาเริ่ม	開始日時	cowork.recon.col.startedAt
-Waiting in line, will submit automatically	排队中，稍后自动提交	อยู่ในคิว ระบบจะส่งให้อัตโนมัติ	順番待ち・自動で送信します	cowork.intake.waitingRoom
+Waiting in line, will submit automatically	排队中，稍后自动提交	รอคิว ระบบจะส่งให้อัตโนมัติ	待機中・自動で送信します	cowork.intake.waitingRoom
 Direct upload is not available. Please upload again.	暂时无法直接上传，请重新上传。	ไม่สามารถอัปโหลดโดยตรงได้ในขณะนี้ กรุณาอัปโหลดใหม่	現在直接アップロードできません。もう一度アップロードしてください。	
 The uploaded file was not received. Please upload again.	未收到上传的文件，请重新上传。	ไม่ได้รับไฟล์ที่อัปโหลด กรุณาอัปโหลดใหม่	アップロードしたファイルを受け取れませんでした。もう一度アップロードしてください。	
 The preview is temporarily unavailable. Please try again.	预览暂时无法显示，请稍后再试。	ไม่สามารถแสดงตัวอย่างได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง	プレビューを一時的に表示できません。もう一度お試しください。	

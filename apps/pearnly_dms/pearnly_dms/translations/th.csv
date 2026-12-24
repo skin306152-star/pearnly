@@ -293,7 +293,7 @@ Province,จังหวัด
 Qty,จำนวน
 Quantity,จำนวน
 Query Requested,เวลาที่ขอสอบถาม
-Queued,อยู่ในคิว
+Queued,รอคิว
 Rank by number of cars or amount?,กรุณาเลือกจัดอันดับตามจำนวนคันหรือยอดเงิน
 Rank sales by what?,กรุณาเลือกเกณฑ์การจัดอันดับยอดขาย
 Read / refresh selected data,อ่าน / อัปเดตข้อมูลที่เลือก
@@ -906,7 +906,7 @@ dms.connect.cache.select,กรุณาเลือกข้อมูลอย�
 dms.connect.cache.stale,ข้อมูลเก่า ณ {0}
 dms.connect.cache.state.failed,อ่านไม่สำเร็จ ระบบจะลองใหม่ให้อัตโนมัติ
 dms.connect.cache.state.idle,ยังไม่ได้อ่าน
-dms.connect.cache.state.queued,อยู่ในคิว
+dms.connect.cache.state.queued,รอคิว
 dms.connect.cache.state.running,กำลังอ่าน
 dms.connect.cache.state.succeeded,อัปเดตข้อมูลแล้ว
 dms.connect.cache.state.waiting,บัญชีไม่ว่าง จะอ่านต่อในอีกสักครู่

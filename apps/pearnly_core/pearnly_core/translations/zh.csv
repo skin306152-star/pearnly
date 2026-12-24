@@ -1434,7 +1434,7 @@ guide.q.vat,进项税
 guide.q.vat_registered,增值税登记户
 guide.reason.account_period_mismatch,期间不符
 guide.reason.already_entered,已入账
-guide.reason.already_queued,已排队
+guide.reason.already_queued,排队中
 guide.reason.already_written,已入账
 guide.reason.blocking,单号、日期或金额有误
 guide.reason.credit_note,贷项通知单需在 Express 中人工处理

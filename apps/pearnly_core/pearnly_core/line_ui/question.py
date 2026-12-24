@@ -38,7 +38,7 @@ def attach(line_user_id, messages) -> list:
 
 
 def queued_text() -> str:
-    """「排队中」：多产品的 LINE 用同一条词。按键取——各产品自己的「Queued」是网页上别处的说法（Cowork 对账写「排队等待」），按英文取会随站点变。"""
+    """「排队中」：多产品的 LINE 用同一条词。按键取——各产品自己的「Queued」是网页上别处的词条，按英文取会随站点变。"""
     return _("line.queue.waiting")
 
 

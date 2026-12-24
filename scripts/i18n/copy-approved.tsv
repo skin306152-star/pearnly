@@ -363,3 +363,6 @@ pearnly_erp_portal:trade.export.all	zh	收发存报表 合并全部仓	2026-12-2
 pearnly_erp_portal:trade.export.byWarehouse	zh	收发存报表 分仓	2026-12-22	docs/work/2026-12-22-stock-card-export-by-warehouse-评估.md 第 10.1 节（12-22 用户提出并确认）
 pearnly_erp_portal:trade.export.summary	zh	收发存报表 汇总	2026-12-22	docs/work/2026-12-22-stock-card-export-by-warehouse-评估.md 第 10.1 节（12-22 用户提出并确认）
 pearnly_cowork:intake.error.ACCOUNT_NOT_POSTABLE	zh	所选科目在 Express 中不能记账，请另选科目	2026-12-22	docs/work/2026-12-22-guide-questions.md 用户 12-22「同意改」（经主会话）
+pearnly_core:guide.reason.already_queued	zh	排队中	2026-12-24	docs/work/2026-12-24-queued-word.md 用户 12-24「都按你的建议来」（经主会话，9 处清单第 8 条）
+pearnly_cowork:cowork.recon.stage.queued	zh	排队中	2026-12-24	docs/work/2026-12-24-queued-word.md 用户 12-24「都按你的建议来」（经主会话，9 处清单第 8 条）
+pearnly_dms:dms.connect.cache.state.queued	zh	排队中	2026-12-24	docs/work/2026-12-24-queued-word.md 用户 12-24「都按你的建议来」（经主会话，9 处清单第 8 条）

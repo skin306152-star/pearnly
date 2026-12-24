@@ -1410,7 +1410,7 @@ Quantity,数量
 Quantity counted this time,今回の実地数量
 Quantity differences,数量差異
 Questions,質問
-Queued,順番待ち
+Queued,待機中
 "Queued, {0} ahead",順番待ち · 前に {0} 件
 "Queued, {0} tasks ahead",待機中（前に {0} 件）
 Rate %,税率 %
@@ -2324,7 +2324,7 @@ Waiting,待機中
 Waiting for recognition,読み取り待ち
 Waiting for the recognition charge to complete.,課金の完了待ち
 Waiting for this account set's stock purchases to be entered first.,同じ会計データの仕入が先に登録されるのを待っています。
-"Waiting in line, will submit automatically",順番待ち・自動で送信します
+"Waiting in line, will submit automatically",待機中・自動で送信します
 Waiting to start,開始待ち
 Warehouse,倉庫
 Warehouse check,倉庫照合結果
@@ -2656,7 +2656,7 @@ cowork.folder.wb.invoice,請求書番号
 cowork.folder.wb.reason,確認表がない理由
 cowork.folder.workbook_not_ready,結果表はまだ準備できていません。
 cowork.intake.interrupted,読み取りが中断されました（課金なし）。このファイルをもう一度アップロードしてください
-cowork.intake.waitingRoom,順番待ち・自動で送信します
+cowork.intake.waitingRoom,待機中・自動で送信します
 cowork.intoDocument.replace,このファイルを含めて再認識し（有料）、この伝票を置き換えます
 cowork.line.boundAt,連携日時
 cowork.line.code,連携コード
@@ -2857,7 +2857,7 @@ cowork.recon.stage.done,完了
 cowork.recon.stage.invoice,請求書の読み取り
 cowork.recon.stage.ledger,総勘定元帳の読み取り
 cowork.recon.stage.matching,照合と保存
-cowork.recon.stage.queued,順番待ち
+cowork.recon.stage.queued,待機中
 cowork.recon.stage.reading,ファイルの読み取り
 cowork.recon.stage.report,売上税報告の読み取り
 cowork.recon.stage.statement,銀行明細の読み取り
@@ -3875,7 +3875,7 @@ intake.mrerpMenu.sales_credit,掛売上
 intake.mrerpMenu.title,MR.ERP 取込メニュー
 intake.target.accountSet,会計データ
 intake.wait.page,{0}/{1} ページ目
-intake.wait.queued,順番待ち
+intake.wait.queued,待機中
 intake.wait.uploading,アップロード中
 keyword,カードを検索
 leased,取得済み

@@ -844,7 +844,7 @@ Subscription and top-up	订阅与充值	สมัครแพ็กเกจแ�
 Recognized {0}/{1} pages · {2}%	已识别 {0}/{1} 页 · {2}%	อ่านแล้ว {0}/{1} หน้า · {2}%	{0}/{1} ページ読み取り済み · {2}%	shell.wait.pages
 Checking {0}/{1} pages	核对中 {0}/{1} 页	กำลังตรวจสอบ {0}/{1} หน้า	確認中 {0}/{1} ページ	shell.wait.checking
 Uploading	上传中	กำลังอัปโหลด	アップロード中	intake.wait.uploading
-Queued	排队中	รอคิว	順番待ち	intake.wait.queued
+Queued	排队中	รอคิว	待機中	intake.wait.queued
 Page {0}/{1}	第 {0}/{1} 页	หน้า {0}/{1}	{0}/{1} ページ目	intake.wait.page
 This photo could not be read. Save it as JPEG and upload it again.	无法读取此照片，请另存为 JPEG 后重新上传。	ไม่สามารถอ่านรูปภาพนี้ได้ กรุณาบันทึกเป็น JPEG แล้วอัปโหลดใหม่	この写真を読み取れません。JPEG で保存してからアップロードし直してください。
 Preparing the file	正在准备文件	กำลังเตรียมไฟล์	ファイルを準備しています	
@@ -1127,7 +1127,7 @@ Proxy entry is not yet available for documents tracked by unit	按台管理的�
 Proxy entry is not yet available for POS daily totals	收银日汇总暂不支持代录	ยอดรวมรายวัน POS ยังไม่รองรับการบันทึกแทน	POS 日次集計は代行入力に未対応	guide.reason.operator_pos_day
 Account set of another company	其他公司的账套	ชุดบัญชีของบริษัทอื่น	別会社の帳簿	guide.reason.not_this_company_book
 Not this conversation's account set	非本对话账套	ไม่ใช่ชุดบัญชีของบทสนทนานี้	この会話の帳簿ではありません	guide.reason.not_this_conversation_book
-Queued	已排队	อยู่ในคิวแล้ว	登録待ち	guide.reason.already_queued
+Queued	排队中	รอคิว	待機中	guide.reason.already_queued
 Posted	已入账	บันทึกบัญชีแล้ว	記帳済み	guide.reason.already_written
 Not found	未找到	ไม่พบ	見つかりません	guide.reason.unknown_document
 Credit notes need a person to post them in Express	贷项通知单需在 Express 中人工处理	ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง	返品・値引伝票は Express で手動で処理してください	guide.reason.credit_note

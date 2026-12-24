@@ -1412,7 +1412,7 @@ Quantity differences,ผลต่างจำนวน
 Questions,คำถาม
 Queued,รอคิว
 "Queued, {0} ahead",กำลังรอคิว · ก่อนหน้ายังมี {0} ไฟล์
-"Queued, {0} tasks ahead",อยู่ในคิว มีงานก่อนหน้า {0} งาน
+"Queued, {0} tasks ahead",รอคิว มีงานก่อนหน้า {0} งาน
 Rate %,อัตราร้อยละ
 Rate differs from the usual rate,อัตราไม่ตรงกับอัตราปกติ
 Rate not confirmed for this date,ยังไม่ยืนยันอัตราภาษีของวันที่นี้
@@ -2324,7 +2324,7 @@ Waiting,รอ
 Waiting for recognition,รอการอ่าน
 Waiting for the recognition charge to complete.,กำลังรอการตัดค่าบริการให้เสร็จสิ้น
 Waiting for this account set's stock purchases to be entered first.,รอบันทึกรายการซื้อสินค้าของชุดบัญชีนี้ก่อน
-"Waiting in line, will submit automatically",อยู่ในคิว ระบบจะส่งให้อัตโนมัติ
+"Waiting in line, will submit automatically",รอคิว ระบบจะส่งให้อัตโนมัติ
 Waiting to start,รอเริ่ม
 Warehouse,คลังสินค้า
 Warehouse check,ผลเทียบคลังสินค้า
@@ -2656,7 +2656,7 @@ cowork.folder.wb.invoice,เลขที่ใบกำกับภาษี
 cowork.folder.wb.reason,สาเหตุที่ไม่มีตารางตรวจทาน
 cowork.folder.workbook_not_ready,ตารางผลยังไม่พร้อม
 cowork.intake.interrupted,การอ่านถูกขัดจังหวะ (ไม่มีการเรียกเก็บเงิน) กรุณาอัปโหลดไฟล์นี้อีกครั้ง
-cowork.intake.waitingRoom,อยู่ในคิว ระบบจะส่งให้อัตโนมัติ
+cowork.intake.waitingRoom,รอคิว ระบบจะส่งให้อัตโนมัติ
 cowork.intoDocument.replace,อ่านใหม่พร้อมไฟล์นี้ (มีค่าใช้จ่าย) และแทนที่เอกสารนี้
 cowork.line.boundAt,เวลาที่ผูกบัญชี
 cowork.line.code,รหัสผูกบัญชี
@@ -2809,7 +2809,7 @@ cowork.recon.kpi.matched,จับคู่แล้ว
 cowork.recon.kpi.pending,ผลต่างที่ต้องตรวจสอบ
 cowork.recon.kpi.rate,อัตราการจับคู่
 cowork.recon.kpi.unmatched,ไม่พบคู่
-cowork.recon.live.ahead,อยู่ในคิว มีงานก่อนหน้า {0} งาน
+cowork.recon.live.ahead,รอคิว มีงานก่อนหน้า {0} งาน
 cowork.recon.live.back,กลับไปยังรายการ
 cowork.recon.live.electronic,ไฟล์อิเล็กทรอนิกส์
 cowork.recon.live.files,ดำเนินการแล้ว {0}/{1} ไฟล์

@@ -2247,7 +2247,7 @@ company.syncExpress,ซิงค์ Express
 company.syncExpress.failed,ซิงค์ไม่สำเร็จ
 company.syncExpress.offline,ยังไม่ได้เชื่อมต่อคอมพิวเตอร์
 company.syncExpress.outdated,CC เดสก์ท็อปต้องอัปเดต
-company.syncExpress.queued,อยู่ในคิว
+company.syncExpress.queued,รอคิว
 company.syncExpress.reading,กำลังอ่าน
 company.syncExpress.ready,ซิงค์แล้ว
 company.syncExpress.syncing,กำลังซิงค์
