@@ -149,6 +149,139 @@ def test_a_document_sorting_between_the_days_rows_records_the_state_at_its_place
     assert _rows(acct, "STCRD", DOCNUM=again.docnum)[0]["MREMBAL"] == (108.0 if method == "A" else 84.0)
 
 
+def _seed_day(acct, *rows):
+    """当天已有的明细（别的程序 / Express 写的）：``(动作, 单号, 带符号数量, 货值, 记的批号, 记的结存, 记的货值, 其余栏)``。"""
+    import dbf
+    from companion import dbf_schema
+
+    table = dbf.Table(str(acct / "STCRD.DBF"), codepage=dbf_schema.CODEPAGE)
+    table.open(dbf.READ_WRITE)
+    try:
+        for posopr, docnum, qty, value, head, bal, val, more in rows:
+            dbf_schema.append_stcrd(table, {"STKCOD": "ICE01", "LOCCOD": "01", "DOCNUM": docnum, "SEQNUM": "1", "DOCDAT": dt.date(2026, 3, 20),
+                                            "POSOPR": posopr, "TRNQTY": float(qty), "XTRNQTY": float(qty), "XTRNVAL": float(value),
+                                            "MLOTNUM": head, "MREMBAL": float(bal), "MREMVAL": float(val), **more})
+    finally:
+        table.close()
+
+
+def _book_of(acct, method, held, value, head=HEAD, *, docnum="JU0000009"):
+    """不分仓、单价两位的账套上的一张单（只算、不落盘）。"""
+    from companion import stock_costing
+    from test_dbf_stock import _hold
+    from test_stock_card_reads import _Rec
+
+    isinfo(acct, MAINLOC="01", ISPERPETUA="Y", COSMTD=method, NEGALLOW="Y")
+    cost_method(acct, method)
+    _hold(acct, "ICE01", float(held), float(value))
+    _master_chain(acct, MLOTNUM=head)
+    return stock_costing.Book(acct, docnum, dt.date(2026, 3, 20), [("ICE01", "01")], rec=_Rec())
+
+
+@pytest.fixture
+def no_master(monkeypatch):
+    monkeypatch.setattr("companion.stock_sale.move_stmas", lambda *a, **k: None)
+
+
+PLACE = ("ICE01", "01")
+
+
+def test_an_adjustment_that_adds_is_walked_as_an_addition(acct, no_master):
+    """动作 8 的数量自带正负，真账里有增加的那一行写 8 的：不能当成减少。"""
+    from decimal import Decimal as D
+
+    _seed_day(acct, ("8", "JU0000001", 10, 100, HEAD, 100, 1000, {}), ("9", "IV0000001", 5, 50, HEAD, 110, 1100, {}))
+    book = _book_of(acct, "A", 105, 1050, docnum="JU0000009")
+    line = book.take("ICE01", PLACE, D(1), posopr="8", seq=1)
+    assert (line.fields["MREMBAL"], line.fields["MREMVAL"]) == (110.0, 1100.0)
+
+
+def test_lines_of_one_document_are_each_placed_where_they_sort(acct, no_master):
+    """一张调整单里增加（1）排在当天领用（6）前面、减少（8）排在后面：各按自己的位置记。"""
+    from decimal import Decimal as D
+
+    _seed_day(acct, ("6", "OU0000001", 30, 300, HEAD, 100, 1000, {}))
+    book = _book_of(acct, "A", 70, 700)
+    added = book.add("ICE01", PLACE, D(10), D(100), posopr="1", seq=1)
+    taken = book.take("ICE01", PLACE, D(5), posopr="8", seq=2)
+    assert (added.fields["MREMBAL"], taken.fields["MREMBAL"]) == (100.0, 80.0)
+    assert book.chains["ICE01", None].bal == D(75)
+
+
+def test_whether_a_sale_has_goods_is_judged_at_its_place(acct):
+    """当天进货 24 又被赊销卖完，再录现销：现销排在赊销前面，那时有货，照链结转成本（以前看写的那一刻结存 0，成本记 0）。"""
+    from test_dbf_stock import _hold
+
+    isinfo(acct, MAINLOC="01", ISPERPETUA="Y", COSMTD="A", NEGALLOW="Y")
+    cost_method(acct, "A")
+    _hold(acct, "ICE01", 0.0, 0.0)
+    assert _buy(acct, _purchase([_item("ICE01", 24, 240.0, "stock_item")], docdate="690320")).ok
+    assert _sell(acct, _sale([_item("ICE01", 24, 480.0, "stock_sale")], ref_no="IV-1")).ok
+    res = _sell(acct, _cash_sale([_item("ICE01", 2, 40.0, "stock_sale")]))
+    assert res.ok, res.error
+    line = _rows(acct, "STCRD", DOCNUM=res.docnum)[0]
+    assert (line["MREMBAL"], line["XTRNVAL"]) == (24.0, 20.0)
+
+
+def test_a_day_that_opens_without_a_lot_takes_only_the_lots_still_held(acct, no_master):
+    """先进先出、当天第一行没记批号（旧版写的）：开日的批按结存从最近几批数，不从早已卖完的批取。"""
+    from decimal import Decimal as D
+    from test_dbf_stock import _receipt as seed_receipt
+
+    seed_receipt(acct, "RR0000001", dt.date(2026, 1, 1), 100, 500)
+    seed_receipt(acct, "RR0000002", dt.date(2026, 2, 1), 20, 200)
+    _seed_day(acct, ("9", "IV0000001", 3, 30, "", 0, 0, {}))
+    book = _book_of(acct, "F", 17, 170, head="", docnum="HS0000001")
+    assert book.take("ICE01", PLACE, D(5), posopr="9", seq=1).value == D(50)
+
+
+def test_a_day_that_opens_below_zero_keeps_the_shortage(acct, no_master):
+    """平均成本、结存 -5 时进货 10，那一行记的写前是 0：之后排在中间的单要从 -5 算起，是 5 不是 10。"""
+    from decimal import Decimal as D
+
+    _seed_day(acct, ("0", "RR0000001", 10, 100, "B/F", 0, 0, {}), ("9", "IV0000001", 1, 10, HEAD, 5, 100, {}))
+    book = _book_of(acct, "A", 4, 90, docnum="HS0000001")
+    assert book.take("ICE01", PLACE, D(1), posopr="9", seq=1).fields["MREMBAL"] == 5.0
+
+
+def test_the_price_on_the_card_is_the_price_of_that_days_lot(acct, no_master):
+    from decimal import Decimal as D
+
+    _seed_day(acct, ("0", "RR0000001", 3, 100, "", 0, 0, {"LOTBAL": 3.0, "LOTVAL": 100.0, "LUNITPR": 33.0}), ("9", "IV0000001", 1, 33, HEAD, 3, 100, {}))
+    book = _book_of(acct, "F", 2, 67, docnum="HS0000001")
+    assert book.take("ICE01", PLACE, D(2), posopr="9", seq=1).value == D(66)
+
+
+def test_a_card_without_lot_columns_is_written_as_before(acct, monkeypatch):
+    """老账套的库存卡没有批次栏：排不出当天的状态，照此刻的状态写，不许因此写不成。"""
+    from companion import stock_chain
+
+    _seed_day(acct, ("9", "IV0000001", 1, 10, HEAD, 5, 50, {}))
+    cards = stock_chain.Cards(acct)
+    real = stock_chain.S.Table
+
+    class Old:
+        """同一张表，但没有批次三栏。"""
+
+        def __init__(self, *args, **kw):
+            self.table = real(*args, **kw)
+
+        def __getattr__(self, name):
+            return getattr(self.table, name)
+
+        def __iter__(self):
+            return iter(self.table)
+
+        @property
+        def field_names(self):
+            return [name for name in self.table.field_names if name not in ("MLOTNUM", "MREMBAL", "MREMVAL")]
+
+    monkeypatch.setattr(cards, "_table", lambda: (lambda t: (t.open(__import__("dbf").READ_ONLY), t)[1])(Old(str(stock_chain._stcrd(acct)), codepage="cp874")))
+    monkeypatch.setattr(stock_chain.stock_location, "rows_where", lambda _dir, table, *_a: [rec for rec in table.table])
+    assert stock_chain.day_rows(acct, {("ICE01", None)}, dt.date(2026, 3, 20), cards=cards) == {}
+    assert stock_chain.moved_that_day(acct, "ICE01", dt.date(2026, 3, 20), cards=cards)
+
+
 def _master_chain(acct, **fields):
     import dbf
     from companion import dbf_schema

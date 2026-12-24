@@ -399,7 +399,7 @@ def write_stock_lines(
             loc = stock_location.location_at(locations, seq - 1)
             if item:
                 book.extend([(item["stkcod"], loc or main)])
-            if item and (book.total_balance(item["stkcod"]) > 0 or book.has_cost((item["stkcod"], loc or main))):
+            if item and book.covered(item["stkcod"], (item["stkcod"], loc or main), posopr=S.STCRD_POSOPR, seq=seq):
                 # ① 复用(有正库存):真扣库存 + 照原生取价结转 COGS(``stock_costing``)
                 # 包装单位按 Express 主档系数换成库存单位动结存、算成本(stock_units;验收 10-25)
                 units = stock_units.resolve(account_dir, item["stkcod"], unit, qty, it.get("factor"), printed=True)
