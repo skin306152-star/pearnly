@@ -988,14 +988,24 @@ class EditDocumentTests(unittest.TestCase):
         self.assertEqual(len(self.saved), 1)
 
     def test_editing_items_keeps_each_lines_printed_unit(self):
-        """D-99（12-24）：CC 改明细不丢票面单位（丢了推送就不换算）：同名的沿用，只改品名的同一行也沿用，新加的行不补。"""
-        for items, units in (([{"name": "Tee", "qty": "3"}, {"name": "Ice", "qty": "48"}], ["กล่อง", "ชิ้น"]),
-                             ([{"name": "Ice", "qty": "48"}, {"name": "Tea", "qty": "2"}], ["ชิ้น", "กล่อง"]),
-                             ([{"name": "Ice", "qty": "48"}, {"name": "Tee", "qty": "2"}, {"name": "Box", "qty": "1"}], ["ชิ้น", "กล่อง", None])):
-            self.doc["pages"][1]["fields"]["items"] = [{"name": "Ice", "qty": "48", "unit": "ชิ้น"}, {"name": "Tee", "qty": "2", "unit": "กล่อง"}]
+        """D-99（12-24）：CC 改明细不丢票面单位（丢了推送就不换算），也不配错：同名同数、只改品名、改数量的沿用；同名几行单位不同又对不上数、
+        换成别的物料、新加的行不带；给了 unit 照给的，空串去掉。"""
+        ice, tee = {"name": "Ice", "qty": "48.00", "subtotal": "480.00", "unit": "ชิ้น"}, {"name": "Tee", "qty": "2", "subtotal": "240", "unit": "กล่อง"}
+        box = {"name": "Ice", "qty": "1", "subtotal": "120", "unit": "กล่อง"}
+        row = lambda name, qty, subtotal, **more: {"name": name, "qty": qty, "subtotal": subtotal, **more}
+        for old, items, units in (
+                ([ice, tee], [row("Tee", 3, 360), row("Ice", 48, 480)], ["กล่อง", "ชิ้น"]),
+                ([ice, tee], [row("Ice cube", 48, 480), row("Tee", 2, 240), row("Box", 1, 5)], ["ชิ้น", "กล่อง", None]),
+                ([ice, box], [row("Ice", 1, 120)], ["กล่อง"]),
+                ([ice, box], [row("Ice", 48, 480), row("Water", 1, 120)], ["ชิ้น", "กล่อง"]),
+                ([ice, box], [row("Ice", 7, 70)], [None]),
+                ([ice, tee], [row("Rice", 2, 1000), row("Tee", 2, 240)], [None, "กล่อง"]),
+                ([ice, tee], [row("Ice", 4, 480, unit="กล่อง"), row("Tee", 2, 240, unit="")], ["กล่อง", None]),
+                ([{**ice, "qty": "?"}], [row("Ice", 48, 480)], ["ชิ้น"])):
+            self.doc["pages"][1]["fields"]["items"] = [dict(line) for line in old]
             out = json.loads(tools.edit_document({"document": "H1", "version": 4, "basis": "the user said so", "items": items}))
-            self.assertEqual([row.get("unit") for row in self.saved[-1][1][1]["fields"]["items"]], units)
-            self.assertEqual([row.get("unit") for row in out["items"]], units)
+            self.assertEqual([line.get("unit") for line in self.saved[-1][1][1]["fields"]["items"]], units, items)
+            self.assertEqual([line.get("unit") for line in out["items"]], units)
 
     def test_bad_values_and_unknown_fields_are_refused_before_saving(self):
         for changes in ({"total_amount": "abc"}, {"seller_tax": "123"}, {"direction": "refund"}, {"push_state": "x"}):
