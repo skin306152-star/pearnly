@@ -4545,6 +4545,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.line.save-asks-open"
+title = "ERP LINE 卡片保存时还有没答的单位题（出卡后才有，同 D-106 同批建出物料）：在 LINE 里接着问，答完照常保存（12-25 D-115；站点里照 LINE 回调的调法走，回复在脚本里截下、不连 LINE）"
+module = "scripts/flows/erp_line_save_asks_open.py"
+product = "erp"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/handlers.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py",
+]
+
+[[flow]]
 id = "erp.cc.guide.unwritable-answer"
 title = "ERP CC 引导采购：一张卡上几张没读到供应商的票各缺仓库 / 物料，答过的题不跳、不丢，都答完交得上，写不了的按原因留下（12-25 D-111；站点里照页面的调法走 view_of → peek → answer，不点页面、不调识别）"
 module = "scripts/flows/erp_cc_guide_unwritable_answer.py"
