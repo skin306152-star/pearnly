@@ -259,6 +259,14 @@ def test_a_single_general_journal_book_is_used_whatever_its_prefix(datat):
     assert [row[3] for row in _isrun(datat) if row[:3] == ("GL", "00", "GJ")] == ["0000001"]  # 凭证号是自己的日期号
 
 
+def test_a_cash_account_that_cannot_be_posted_stops_the_day_before_writing(datat):
+    """账套现金科目不能记账：以前日汇总会记进应收（12-24 D-56）。这种单没有「选现金科目」这道题，回去 Express 设置的原因。"""
+    F.isinfo(datat, ACCNUM00="", ACCNUM02=RECEIVABLE)
+    res = _write(datat, _pos_sale())
+    assert not res.ok and res.error_code == "ACCOUNT_NOT_POSTABLE" and "cash account" in res.error
+    assert not _rows(datat, "ARTRN") and not _rows(datat, "GLJNL")
+
+
 def test_a_receiving_account_that_cannot_be_posted_stops_before_writing(datat):
     res = _write(datat, _pos_sale(transfers=[{"acc": "11-09-99-99", "amount": "535.00", "label": "QR"}]))
     assert not res.ok

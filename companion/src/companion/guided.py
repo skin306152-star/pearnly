@@ -44,6 +44,7 @@ from .guided_keys import (  # noqa: F401  纯函数与常量原样再导出：�
 
 ITEM_GROUP_TABTYP = "22"  # ISTAB 里物料分类（STMAS.STKGRP）那一段：本机 SINCTEST 6 / 6 个在用的分类都在这一段
 CASH_SLOT = "ACCNUM00"
+ERR_ACCOUNT_BUSY = "ACCOUNT_BUSY_LOCKED"  # 同 ``dbf_writer.ERR_WAITING_LOCK``：账套此刻读不了，稍后自己再写，不转人工
 _PARTY_TABLE = {"supplier": ("APMAS", "SUPTYP"), "customer": ("ARMAS", "CUSTYP")}
 _ROLES = (("QUCOD", None, "stock"), ("SQUCOD", "SFACTOR", "sale"), ("PQUCOD", "PFACTOR", "purchase"),
           ("CQUCOD", "CFACTOR", "count"))
@@ -280,9 +281,14 @@ def choices_needed(account_dir, payload: Dict[str, Any], mode: str) -> Optional[
     doctype = str(payload.get("doctype") or "").strip().upper()
     # 现金科目不能记账：原来保留载荷里的应付 / 应收科目照写（现购记进应付、现销记进应收），12-24 起所有入口都停（D-56）
     if doctype in CASH_DOCTYPES and "refund" not in payload and not header(payload, "cash_account") and not pays_by_method(payload):
-        cash = (account_rules._first(account_dir, "ISINFO") or {}).get(CASH_SLOT)  # 读坏了照抛，不当成没设；真账套必有这一栏，没有的是合成表
+        busy = account_rules.unreadable(account_dir, "ISINFO", "GLACC")
+        if busy:
+            return Refusal(ERR_ACCOUNT_BUSY, f"{busy} cannot be read now, nothing touched")
+        cash = (account_rules._first(account_dir, "ISINFO") or {}).get(CASH_SLOT)  # 真账套必有这一栏，没有的是合成表
         cash = None if cash is None else str(cash).strip()
         if cash is not None and not (cash and account_rules.postable_account(account_dir, cash)):
+            if "pos" in payload:  # 收银日汇总没有「选现金科目」这道题（载荷不许带 cash_account）：要去 Express 把现金科目设好
+                return Refusal(ERR_ACCOUNT_NOT_POSTABLE, f"the cash account of this account set {cash!r} is not postable")
             return Refusal(ERR_CASH_ACCOUNT_CHOICE, f"the cash account of this account set {cash!r} is not postable",
                            _choice(ERR_CASH_ACCOUNT_CHOICE, [], cash_account=cash))
     return None
