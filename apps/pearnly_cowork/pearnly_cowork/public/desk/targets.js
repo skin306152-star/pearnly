@@ -407,7 +407,7 @@
 		// ``preselect``，12-04：对方档、默认仓、收入科目等也有默认值）；费用科目的预选就是第一条建议（下面另有兜底）
 		const base = {fieldname: `c${index}`, label, reqd: 1, default: item.current || item.preselect?.value || undefined};
 		// 选项多的不分是哪种题：都到服务端按页搜（门槛与搜法同引导卡、LINE）；「新建」「记费用」由服务端排在末尾（`service.with_options`）
-		const text = row => (row.entry ? row.name || __("guide.option.unit.factor") : row.code === NEW_CHOICE ? __("cowork.choice.new") : row.code === EXPENSE_CHOICE ? __("cowork.choice.expenseLine")
+		const text = row => (row.entry ? row.name : row.code === NEW_CHOICE ? __("cowork.choice.new") : row.code === EXPENSE_CHOICE ? __("cowork.choice.expenseLine")
 			: [row.code, row.name === row.code ? "" : row.name, row.branch && row.branch !== "00000" ? row.branch : ""].filter(Boolean).join(" · "));
 		const suggested = (item.suggested || []).filter(row => row?.code);
 		if (!base.default && suggested.length) base.default = suggested[0].code;  // 没有预选时预选第一条建议；仍要点「保存」才算选定
