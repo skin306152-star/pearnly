@@ -58,6 +58,8 @@ def _local_appdata_root() -> Path:
 CLOUD_TUNNEL_DIR = _local_appdata_root() / "cloud-tunnel"
 # 云端精简包的本机缓存（cloud_link/cloud_package.py）：<版本>\CC-Cloud.zip + cloud.json；只在要放进隧道盘时才建
 CLOUD_PACKAGE_DIR = _local_appdata_root() / "cloud-package"
+# 自动更新的安装包（updater.py）：只放待装的那一份，装上后新版启动时删掉（tidy.py）
+UPDATE_DIR = _local_appdata_root() / "updates"
 
 
 def _default_backend_url() -> str:

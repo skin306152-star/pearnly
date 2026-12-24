@@ -69,7 +69,7 @@ def test_a_failed_download_is_reported_after_the_thread_finished(monkeypatch):
 
 def test_a_real_download_thread_hands_over_the_installer(monkeypatch):
     app, calls = _tray(monkeypatch)
-    monkeypatch.setattr(updater, "download_installer", lambda site, url: r"C:\tmp\Setup.exe")
+    monkeypatch.setattr(updater, "download_installer", lambda site, url, version: r"C:\tmp\Setup.exe")
     app._start_download("1.12.9", "/x.exe")
     deadline = time.monotonic() + 5
     while app._update_worker is not None and time.monotonic() < deadline:

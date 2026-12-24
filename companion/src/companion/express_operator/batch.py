@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import uuid
@@ -151,8 +152,15 @@ class BatchStore:
 
     def recent(self, limit: int) -> List[str]:
         """最近改过的批次（新的在前）。"""
-        files = sorted(self.root.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-        return [p.stem for p in files[:limit]]
+        return [Path(name).stem for _at, name in sorted(self._files(), reverse=True)[:limit]]
+
+    def _files(self) -> List[tuple]:
+        """``(修改时间, 文件名)``。一次列目录就带回时间，不逐个再查（空闲时每分钟看一次，``Host.late``）。"""
+        try:
+            with os.scandir(self.root) as entries:
+                return [(e.stat().st_mtime, e.name) for e in entries if e.name.endswith(".json")]
+        except OSError:
+            return []
 
     def delete(self, batch_id: str) -> None:
         self.path(batch_id).unlink(missing_ok=True)
