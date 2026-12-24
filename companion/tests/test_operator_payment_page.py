@@ -65,6 +65,14 @@ def test_a_cash_document_is_entered_key_for_key_as_before(kind):
     assert seen[0] == seen[1] and not any(a.get("cmd") == EDIT or a.get("double") for batch in seen[0] for a in batch)
 
 
+def test_a_method_on_the_cash_account_goes_through_the_page_too(monkeypatch):
+    import _fake_payment
+
+    monkeypatch.setattr(_fake_payment, "ACCOUNT", _fake_payment.CASH)
+    rec, sim, _engine = _run(_doc(pay_account=_fake_payment.CASH, pay_is_cash=True))
+    assert (rec["outcome"], sim.edits) == ("saved", 1) and [row["CHQNUM"] for row in sim.book["APRCPCQ"]] == ["TNHP0000001"], rec
+
+
 def test_a_kind_not_proven_in_express_is_not_opened_at_all():
     rec, sim, _engine = _run(_doc("HS"), recipe=_recipe(("HP",)))
     assert (rec["outcome"], rec["reason"]) == ("need_human", "unsupported") and sim.form is None and not sim.book["ARTRN"]
