@@ -1026,7 +1026,8 @@ class LineCardSaveTest(unittest.TestCase):
 
     def test_save_stops_when_a_choice_is_needed(self):
         self.view = {"needed": [{"kind": "account"}]}
-        self.assertEqual(self.save.save("CWH-3"), {"stop": "T:choice_needed"})
+        # 还要人选：带 ``open``，LINE 卡片一侧先在 LINE 里接着问（D-116，`line.ask.ask_before_save`），问不了才回这句 +【编辑】
+        self.assertEqual(self.save.save("CWH-3"), {"stop": "T:choice_needed", "open": True})
         self.submit.assert_not_called()
 
     def test_save_stops_without_an_account_set_and_on_a_failed_push(self):

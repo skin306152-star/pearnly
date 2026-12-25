@@ -44,6 +44,9 @@ STEP = "a=precheck"  # 共用出题器的按钮（= ``line_ask.ACTION``；字面
 PARTY, ITEMS, PRECHECK = "party", "items", "precheck"  # 当前这一张问到哪一段
 SENT = ("pending", "success")  # 已推出去的推送状态：不再出卡（卡上「取消」也不动它们，`card_save.KEPT`）
 MORE = "more"  # 「还有 N 张」的【继续】（a=cowork_item&v=more&n=剩余张数，:func:`_more`）
+# 卡片「保存」时这张还有题没答、在 LINE 里接着问（D-116，:func:`ask_before_save`）：票上标 ``save``，问完不出卡，这一步照卡片「保存」
+# 同一条存（`line.save.reply`）。问完的那张只在这一次处理里记在 ``frappe.local`` 上（不进会话），每个入口开头清掉
+SAVING = "pearnly_cowork_line_saving"
 
 
 def is_step(data) -> bool:
@@ -289,6 +292,24 @@ def _card(ticket) -> list:
                                  held={ticket["name"]: hold} if hold else None)
 
 
+def _finish(ticket, messages) -> None:
+    """问完的这张：卡片「保存」时接着问的（票上 ``save``）不出卡，记成这一步要存的（:data:`SAVING`，由 :func:`step` 照卡片「保存」存）；
+    其余照常出卡（:func:`_card`）。出卡的地方都经这里。"""
+    if ticket.get("save"):
+        setattr(frappe.local, SAVING, ticket)
+        return
+    messages.extend(_card(ticket))
+
+
+def _saving():
+    return getattr(frappe.local, SAVING, None)
+
+
+def forget_saving():
+    """清掉这一次处理里要存的那张（:data:`SAVING`）：每个入口开头、出错兜底时调，不让它留到同一进程的下一个事件。"""
+    setattr(frappe.local, SAVING, None)
+
+
 def _cancel(ticket) -> list:
     from pearnly_cowork.line import save
 
@@ -336,7 +357,7 @@ def _precheck(payload, ticket, messages) -> bool:
     outcome = None
     if ticket.get("failed"):
         state["current"] = None
-        messages.extend(_card(ticket))
+        _finish(ticket, messages)
         return False
     try:
         from pearnly_cowork.assistant import precheck_source
@@ -358,7 +379,7 @@ def _precheck(payload, ticket, messages) -> bool:
         line_ask.stop(payload)
     if outcome is None:
         state["current"] = None
-        messages.extend(_card(ticket))
+        _finish(ticket, messages)
         return False
     return _settle(payload, outcome, messages)
 
@@ -379,8 +400,10 @@ def _settle(payload, outcome, messages) -> bool:
                 party_done, state["current"] = ticket, None  # 账套组与对方档问完：接着按行追问、再整份判定（下面，先发出题器的消息）
                 ticket = None
                 continue
-            if not (row.get("waiting") and _park(payload, ticket, row["waiting"], messages)):  # loop-query: 只认当前这一张，最多一张
-                messages.extend(_card(ticket))  # loop-query: 只认 ref 对上的当前这一张，每次最多一张
+            # 在等科目表的照旧挂着等读完；卡片「保存」时接着问的不挂（保存那一条自己等科目表读好再推，`line.save`）
+            parked = not ticket.get("save") and row.get("waiting") and _park(payload, ticket, row["waiting"], messages)  # loop-query: 只认当前这一张，最多一张
+            if not parked:
+                _finish(ticket, messages)  # loop-query: 只认 ref 对上的当前这一张，每次最多一张
             state["current"] = ticket = None
     for row in outcome.get("cancelled") or ():
         if ticket and row.get("ref") == ticket["name"]:
@@ -402,7 +425,7 @@ def _start(payload, ticket, messages) -> bool:
     if _party(payload, ticket, messages):
         return True
     if ticket.get("stopped"):
-        messages.extend(_card(ticket))
+        _finish(ticket, messages)
         return False
     return _rest(payload, ticket, messages)
 
@@ -428,6 +451,8 @@ def _run(payload, messages) -> list:
     """当前没有在问的：排着的票（先上一页留下的 ``carry``）逐张开始，有题的出第一题、停在这一张；没题的直接出卡。一次回复装不下
     的停住，末尾接「还有 N 张」+【继续】（共用 `line_ui.more.fill`）。"""
     state = _state(payload)
+    if _saving():
+        return _prompted(state, messages)  # 这一步刚问完一张、要照卡片「保存」存：排着的留到下一次动作（「还有 N 张」随保存结果带上）
     _release(payload)  # 等科目表等够了还没被叫醒的：照出卡（这个人此刻在 LINE 里有动作）
     if not state.get("current"):
         line_ask.stop(payload)  # 不该有残留的提问（例如上一张出错时）
@@ -469,6 +494,7 @@ def arrive(line_user_id, records, pending) -> list:
     """识别完一份（`intake.announce`：已切成绑定的这个账号、按本人的语言）：回这次要发的消息。``pending`` 是上传时记下的这次选择。"""
     from pearnly_cowork.line import cards
 
+    forget_saving()  # 上一个事件出错留下的记号不带进这一步
     card = {key: pending.get(key) for key in ("direction", "target", "mode")}
     plain = not pending.get("push")
     if plain and len(records) <= line_more.LIMIT and not _queued(line_user_id):
@@ -505,7 +531,8 @@ def touch(line_user_id):
 
 
 def step(line_user_id, data, reply_token):
-    """出卡前提问的按钮点回来。"""
+    """出卡前提问的按钮点回来。卡片「保存」时接着问的那张问完了（:data:`SAVING`）：不出卡，照卡片「保存」同一条存（:func:`_saved`）。"""
+    forget_saving()  # 上一个事件出错留下的记号不带进这一步
     with line_session.serialized(line_user_id):
         payload = flow.choices(line_user_id)
         existed = bool(payload)
@@ -538,7 +565,51 @@ def step(line_user_id, data, reply_token):
         _prompted(state, messages)
         if existed:
             _keep(line_user_id, payload, known)
+    _saved(line_user_id, messages, reply_token)
+
+
+def _saved(line_user_id, messages, reply_token):
+    """回这一步的话；这一步刚问完卡片「保存」时接着问的那张（:data:`SAVING`）：没有别的话要回就照卡片「保存」存（`line.save.reply`：
+    推出去先三个点、等回执回结果，等不到回「录入中」并记欠条，同点「保存」），有别的话要回（少见）就照旧出它的卡（人再点一次保存），
+    不和等回执抢同一个回复令牌。"""
+    ticket = _saving()
+    forget_saving()
+    if ticket and not messages:
+        from pearnly_cowork.line import save
+
+        save.reply(ticket["name"], reply_token)
+        return
+    if ticket:
+        messages = [*messages, *_card(ticket)]
     send(line_user_id, messages, reply_token)
+
+
+def ask_before_save(line_user_id, name, reply_token) -> bool:
+    """卡片「保存」时这张还有要人选的（D-116，同 ERP D-115：原来只回「需要选择」+【编辑】，不说选什么）：照出卡前同一套接着问
+    （开头那段 → 按行追问 → 写账前置判定剩下的），问完照卡片「保存」存（:func:`step` → :func:`_saved`）。
+    回 False：不在这里问（会话归别的流程、正在问别的票、出卡前那套问不出题——只能在编辑页定的），调用方照旧回原因 +【编辑】。
+    会话已过期的接着开一段（只放这张的提问）。"""
+    forget_saving()
+    if not line_user_id or _elsewhere(line_user_id):
+        return False
+    with line_session.serialized(line_user_id):
+        payload = flow.choices(line_user_id)
+        state = _state(payload)
+        if state.get("current"):
+            return False
+        _adopted, known = _adopt(line_user_id, payload)
+        state["to"] = line_user_id
+        state["queue"] = [row for row in state["queue"] if row.get("name") != name]
+        ticket = {"name": name, "card": {}, "answers": [], "save": True}
+        messages = []
+        asking = _start(payload, ticket, messages)
+        if not asking or _saving():
+            forget_saving()
+            return False  # 问不出题：会话不写回
+        _prompted(state, messages)
+        _keep(line_user_id, payload, known)  # overwrite-ok: 本人的串行块里（line_session.serialized）读会话再写回，同 arrive / step
+    send(line_user_id, messages, reply_token)
+    return True
 
 
 def _items_answer(payload, state, ticket, answered, messages):
@@ -559,7 +630,9 @@ def _items_answer(payload, state, ticket, answered, messages):
 
 def text(line_user_id, message, reply_token) -> bool:
     """答题中打的字：按行追问「选已有存货」那一步是找存货，出题器在等答时是打编号 / 搜索（对不上回没找到、重问这一题）；按行追问的
-    其余各步打了与答题无关的字，重发当前这道题。没有题在等答回 False（交给别的处理）。菜单词、解绑词在调用方之前已接走。"""
+    其余各步打了与答题无关的字，重发当前这道题。没有题在等答回 False（交给别的处理）。菜单词、解绑词在调用方之前已接走。
+    卡片「保存」时接着问的那张答完了：同 :func:`step`，照卡片「保存」存（:func:`_saved`）。"""
+    forget_saving()  # 上一个事件出错留下的记号不带进这一步
     with line_session.serialized(line_user_id):
         payload = flow.choices(line_user_id)
         state = _state(payload)
@@ -587,9 +660,9 @@ def text(line_user_id, message, reply_token) -> bool:
         _merged(line_user_id, payload, seen, messages)
         _prompted(state, messages)
         _keep(line_user_id, payload)
-    send(line_user_id, messages, reply_token)
+    _saved(line_user_id, messages, reply_token)
     return True
 
 
-__all__ = ["ITEMS", "PARTY", "PRECHECK", "READ_FALLBACK", "STEP", "TICKETS", "arrive", "is_step", "read_done", "reattach", "send", "step",
-           "text", "touch", "with_question"]
+__all__ = ["ITEMS", "PARTY", "PRECHECK", "READ_FALLBACK", "SAVING", "STEP", "TICKETS", "arrive", "ask_before_save", "forget_saving", "is_step",
+           "read_done", "reattach", "send", "step", "text", "touch", "with_question"]

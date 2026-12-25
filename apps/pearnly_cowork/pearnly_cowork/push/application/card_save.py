@@ -93,7 +93,8 @@ def save(name) -> dict:
                                           account_set=account_set)
             return {"stop": view["wait"].get("message") or "", **({"wait": True, "connection": connection} if reading else {})}
         if view.get("needed"):
-            return {"stop": export_facts.reason_text("choice_needed")}
+            # 还要人选：LINE 卡片一侧先照出卡前那套接着问（``open``，D-116 `line.ask.ask_before_save`），问不了才回这句 +【编辑】
+            return {"stop": export_facts.reason_text("choice_needed"), "open": True}
         if stock_group_stop(view):
             return {"stop": stock_group_stop(view)}
     revision = frappe.db.get_value(connections.CONNECTION, connection, "record_revision")

@@ -138,6 +138,8 @@ def reply(name, reply_token, cancel=False):
     from pearnly_core.line_ui import receipt as line_receipt
 
     result, message = _save(name, cancel)
+    if result.get("open") and not cancel and _asked(name, reply_token):
+        return  # 还要人选：在 LINE 里接着问，问完照这里存（D-116）
     if message is not None and not result.get("wait"):
         line.reply(reply_token, [message])
         return
@@ -153,6 +155,21 @@ def reply(name, reply_token, cancel=False):
         now = _outcome(name)  # 交单到这里之间回执已经到了：当场回结果
         if now:
             line_receipt.settle(key(name), [now])
+
+
+def _asked(name, reply_token) -> bool:
+    """卡片「保存」判出还要人选（`card_save` 的 ``open``）：照出卡前那套在 LINE 里接着问（`line.ask.ask_before_save`），问完再存；
+    问不了（正在答别的票、出卡前那套问不出题）、出错（记日志）回 False，照旧回「需要选择」+【编辑】。"""
+    from pearnly_cowork.line import ask
+
+    try:
+        return ask.ask_before_save(_line_user(), name, reply_token)
+    except Exception:
+        frappe.db.rollback()
+        frappe.clear_messages()
+        ask.forget_saving()
+        frappe.log_error(title="Cowork LINE save question failed", message=frappe.get_traceback()[-1500:])
+        return False
 
 
 def _line_user() -> str:

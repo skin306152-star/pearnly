@@ -903,6 +903,70 @@ class LineAskTest(unittest.TestCase):
                 self.press(self.last(), 1)
                 self.assertEqual(self.saved[-1][0], "H1")
 
+    # ── 卡片「保存」时还要人选（D-116，同 ERP D-115） ──
+
+    def save_card(self):
+        """点卡上的「保存」：判定替身里还有没定的项就回「需要选择」+ ``open``（同 `card_save.save`），否则记成推出去了。"""
+        pushed = self.pushed = getattr(self, "pushed", [])
+
+        def saved(name, cancel=False):
+            card = self.backend.card(self.company, [name])
+            if any(item.get("source") != c.REMEMBERED for item in c.items_of(card)):
+                return {"stop": "choice_needed", "open": True}, save._stopped(name, "choice_needed")
+            pushed.append(name)
+            return {"saved": True}, {"type": "text", "text": "Saved"}
+
+        with mock.patch.object(save, "_save", side_effect=saved), mock.patch.object(save, "_line_user", return_value="U1"), \
+                mock.patch.object(save, "_edit", return_value={"type": "action", "action": {"type": "uri", "label": "Edit", "uri": "x"}}), \
+                mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.sent.append(messages) or True):
+            save.reply("H1", "tok")
+
+    def test_save_with_a_choice_still_open_asks_it_in_line_and_saves_once_answered(self):
+        self.arrive("H1")                                   # 出卡时没有题
+        self.backend.docs = {"H1": [PAY_OPEN]}              # 出卡以后才有一道要人选的（例如另一张刚改了记住的）
+        self.save_card()
+        self.assertEqual(self.labels(), ["Cash", "Credit", "Cancel"])   # 已有的那道题，不是「需要选择」+【编辑】
+        self.assertEqual(self.pushed, [])
+        self.assertTrue(self.payload()["tickets"]["current"]["save"])
+        with mock.patch.object(save, "_save", side_effect=lambda name, cancel=False: (
+                self.pushed.append(name) or {"saved": True}, {"type": "text", "text": "Saved"})), \
+                mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.sent.append(messages) or True):
+            self.tap("Cash")
+        self.assertEqual(self.pushed, ["H1"])                # 答完照卡片「保存」存，不再出卡、不用再点
+        self.assertEqual(self.sent[-1], [{"type": "text", "text": "Saved"}])
+        self.assertIsNone(self.payload()["tickets"]["current"])
+        self.assertIsNone(getattr(ask.frappe.local, ask.SAVING, None))
+
+    def test_save_that_line_cannot_ask_still_says_choice_needed_with_edit(self):
+        self.arrive("H1")
+        before = json.loads(json.dumps(self.payload()))
+        with mock.patch.object(save, "_save", side_effect=lambda name, cancel=False: (
+                {"stop": "choice_needed", "open": True}, {"type": "text", "text": "choice_needed",
+                                                         "quickReply": {"items": [{"action": {"label": "Edit"}}]}})), \
+                mock.patch.object(save, "_line_user", return_value="U1"), \
+                mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.sent.append(messages) or True):
+            save.reply("H1", "tok")                         # 判定替身里没有题：出卡前那套问不出
+        self.assertEqual(self.sent[-1][0]["text"], "choice_needed")
+        self.assertEqual(self.labels(self.sent[-1][0]), ["Edit"])
+        self.assertEqual(self.payload(), before)            # 会话不动
+
+    def test_cancel_on_the_question_drops_the_ticket_as_before(self):
+        self.arrive("H1")
+        self.backend.docs = {"H1": [PAY_OPEN]}
+        self.save_card()
+        self.tap("Cancel")
+        self.assertEqual((self.dropped, self.pushed), (["H1"], []))
+
+    def test_a_save_question_finished_by_typing_also_saves(self):
+        self.arrive("H1")
+        self.backend.docs = {"H1": [PAY_OPEN]}
+        self.save_card()
+        with mock.patch.object(save, "_save", side_effect=lambda name, cancel=False: (
+                self.pushed.append(name) or {"saved": True}, {"type": "text", "text": "Saved"})), \
+                mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.sent.append(messages) or True):
+            self.assertTrue(self.type("1"))                 # 打编号答
+        self.assertEqual(self.pushed, ["H1"])
+
     # ── 边界 ──
 
     def test_line_reaches_assistant_only_through_line_ticket(self):
