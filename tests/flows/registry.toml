@@ -4545,6 +4545,22 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.line.save-asks-open"
+title = "Cowork LINE 卡片保存时还要人选（出卡后才有）：在 LINE 里接着问，答完照常保存（12-25 D-116；站点里照 LINE 回调的调法走，回复在脚本里截下、不连 LINE）"
+module = "scripts/flows/cowork_line_save_asks_open.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/line/ask.py",
+  "apps/pearnly_cowork/pearnly_cowork/line/save.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/card_save.py",
+]
+
+[[flow]]
 id = "erp.line.save-asks-open"
 title = "ERP LINE 卡片保存时还有没答的单位题（出卡后才有，同 D-106 同批建出物料）：在 LINE 里接着问，答完照常保存（12-25 D-115；站点里照 LINE 回调的调法走，回复在脚本里截下、不连 LINE）"
 module = "scripts/flows/erp_line_save_asks_open.py"
