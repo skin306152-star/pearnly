@@ -79,6 +79,15 @@ def title(history) -> str:
     return " · ".join(str(part) for part in (party, fields.get("invoice_number")) if part)
 
 
+def card_head(history) -> dict:
+    """卡片抬头要的几样（`line.ask` 卡片「保存」时接着问的那张，出卡时记的已不在会话里，D-116）：去向、方向、付款方式（按人定的 > 票面）。"""
+    doc = storage.read(history)
+    pages = json.loads(doc.get("pages") or "[]") if isinstance(doc.get("pages"), str) else doc.get("pages") or []
+    fields = next((page.get("fields") or {} for page in pages if isinstance(page, dict) and not page.get("is_copy")), {})
+    return {"target": str(doc.get("intake_target") or ""), "direction": str(fields.get("direction") or ""),
+            "payment": str(fields.get("posting_payment_manual") or fields.get("payment_method") or "")}
+
+
 def save(history, items) -> None:
     """``items`` = ``[{kind: item | location, subject, value, label}]``：记进这张票推往的账套（同复核页「要选的项」）。"""
     doc = storage.read(history)
@@ -110,4 +119,4 @@ def search(history, text, limit, line=None) -> list:
     return text_search.pick(matched, text, lambda row: (row["code"], row["name"]))[:limit]
 
 
-__all__ = ["rows", "save", "search", "title"]
+__all__ = ["card_head", "rows", "save", "search", "title"]

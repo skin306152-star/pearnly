@@ -165,7 +165,9 @@ def _next(payload) -> list:
 
 def _entry(ticket) -> dict:
     """名单里记的一张：重新开始问、出卡要的那几样（答到一半的不记，重来）。"""
-    return {"name": ticket["name"], "card": ticket.get("card") or {}, **({"plain": True} if ticket.get("plain") else {})}
+    # 卡片「保存」时接着问的（``save``）也记着：会话过期后接回来，问完照样存，不再出卡（D-116）
+    return {"name": ticket["name"], "card": ticket.get("card") or {}, **({"plain": True} if ticket.get("plain") else {}),
+            **({"save": True} if ticket.get("save") else {})}
 
 
 def _held(payload) -> list:
@@ -577,11 +579,20 @@ def _saved(line_user_id, messages, reply_token):
     if ticket and not messages:
         from pearnly_cowork.line import save
 
-        save.reply(ticket["name"], reply_token)
+        # 问过的已记下：这一次保存不再接着问（还差的是 LINE 里问不出来的，照旧回原因 +【编辑】；同 ERP `handlers.saved_now`）
+        save.reply(ticket["name"], reply_token, ask=False)
         return
     if ticket:
         messages = [*messages, *_card(ticket)]
     send(line_user_id, messages, reply_token)
+
+
+def _card_of(name) -> dict:
+    """保存时接着问的那张的卡片抬头（出卡时那几样已不在会话里）：按票上记的去向重算目标 ERP、入账方式（同 `line.intake._remember`；
+    票上的几样经 `push.application.line_items.card_head` 取，line 不直接读识别记录）。"""
+    head = items._side("card_head")(name) if items._side("card_head") else {}
+    choices = {"target": head.get("target") or "", "payment": head.get("payment") or ""}
+    return {"direction": head.get("direction") or "", "target": flow.target_name(choices), "mode": flow.mode_label(choices)}
 
 
 def ask_before_save(line_user_id, name, reply_token) -> bool:
@@ -589,27 +600,36 @@ def ask_before_save(line_user_id, name, reply_token) -> bool:
     （开头那段 → 按行追问 → 写账前置判定剩下的），问完照卡片「保存」存（:func:`step` → :func:`_saved`）。
     回 False：不在这里问（会话归别的流程、正在问别的票、出卡前那套问不出题——只能在编辑页定的），调用方照旧回原因 +【编辑】。
     会话已过期的接着开一段（只放这张的提问）。"""
+    messages = questions_on_save(line_user_id, name)
+    if messages is None:
+        return False
+    send(line_user_id, messages, reply_token)
+    return True
+
+
+def questions_on_save(line_user_id, name):
+    """同 :func:`ask_before_save`，只回要发的消息（这张的第一道题），由调用方发；问不了回 None。也给等科目表读完再存的那一步用
+    （`line.save.resume`：结果用等着的那张回复令牌回）。"""
     forget_saving()
     if not line_user_id or _elsewhere(line_user_id):
-        return False
+        return None
     with line_session.serialized(line_user_id):
         payload = flow.choices(line_user_id)
         state = _state(payload)
         if state.get("current"):
-            return False
+            return None
         _adopted, known = _adopt(line_user_id, payload)
         state["to"] = line_user_id
         state["queue"] = [row for row in state["queue"] if row.get("name") != name]
-        ticket = {"name": name, "card": {}, "answers": [], "save": True}
+        ticket = {"name": name, "card": _card_of(name), "answers": [], "save": True}
         messages = []
         asking = _start(payload, ticket, messages)
         if not asking or _saving():
             forget_saving()
-            return False  # 问不出题：会话不写回
+            return None  # 问不出题：会话不写回
         _prompted(state, messages)
         _keep(line_user_id, payload, known)  # overwrite-ok: 本人的串行块里（line_session.serialized）读会话再写回，同 arrive / step
-    send(line_user_id, messages, reply_token)
-    return True
+    return messages
 
 
 def _items_answer(payload, state, ticket, answered, messages):
@@ -665,4 +685,4 @@ def text(line_user_id, message, reply_token) -> bool:
 
 
 __all__ = ["ITEMS", "PARTY", "PRECHECK", "READ_FALLBACK", "SAVING", "STEP", "TICKETS", "arrive", "ask_before_save", "forget_saving", "is_step",
-           "read_done", "reattach", "send", "step", "text", "touch", "with_question"]
+           "questions_on_save", "read_done", "reattach", "send", "step", "text", "touch", "with_question"]

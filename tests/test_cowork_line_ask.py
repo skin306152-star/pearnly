@@ -917,6 +917,7 @@ class LineAskTest(unittest.TestCase):
             return {"saved": True}, {"type": "text", "text": "Saved"}
 
         with mock.patch.object(save, "_save", side_effect=saved), mock.patch.object(save, "_line_user", return_value="U1"), \
+                mock.patch.object(ask, "_card_of", return_value={"target": "Express"}), \
                 mock.patch.object(save, "_edit", return_value={"type": "action", "action": {"type": "uri", "label": "Edit", "uri": "x"}}), \
                 mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.sent.append(messages) or True):
             save.reply("H1", "tok")
@@ -937,6 +938,58 @@ class LineAskTest(unittest.TestCase):
         self.assertIsNone(self.payload()["tickets"]["current"])
         self.assertIsNone(getattr(ask.frappe.local, ask.SAVING, None))
 
+    def test_a_save_that_still_needs_a_choice_after_the_answers_says_so_with_edit_instead_of_asking_again(self):
+        # 审查（12-25）：问完以后那一次保存仍判出要人选（LINE 问不出来的），照旧回「需要选择」+【编辑】，不再从头问一遍（同 ERP）
+        self.arrive("H1")
+        self.backend.docs = {"H1": [PAY_OPEN]}
+        self.save_card()
+        stuck = lambda name, cancel=False: ({"stop": "choice_needed", "open": True}, {"type": "text", "text": "choice_needed",
+                                            "quickReply": {"items": [{"action": {"label": "Edit"}}]}})
+        with mock.patch.object(save, "_save", side_effect=stuck), \
+                mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.sent.append(messages) or True):
+            self.tap("Cash")
+        self.assertEqual(self.sent[-1][0]["text"], "choice_needed")
+        self.assertIsNone(self.payload()["tickets"]["current"])
+
+    def test_a_save_question_left_until_the_session_ran_out_still_saves_when_taken_up_again(self):
+        # 审查（12-25）：「问完要保存」跟着票进没出卡的名单，会话过期后接回来照样问、问完存，不再出一张卡
+        self.arrive("H1")
+        self.backend.docs = {"H1": [PAY_OPEN]}
+        self.save_card()
+        self.assertEqual([row.get("save") for row in ask._held(self.payload())], [True])
+        self.store.pop("U1")                                 # 会话过期
+        with mock.patch.object(save, "_save", side_effect=lambda name, cancel=False: (
+                self.pushed.append(name) or {"saved": True}, {"type": "text", "text": "Saved"})), \
+                mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.sent.append(messages) or True):
+            ask.step("U1", "a=cowork_item&v=more&n=1", "tok")   # 点【继续】：从名单接回来重新问
+            self.tap("Cash")
+        self.assertEqual(self.pushed, ["H1"])
+        self.assertNotIn({"type": "flex", "card": "H1", "answered": [{"label": "Payment · ABC", "value": "Cash"}]},
+                         [m for batch in self.sent for m in batch])
+
+    def test_a_choice_found_after_the_chart_is_read_is_asked_with_the_waiting_reply(self):
+        # 审查（12-25）：保存时在等科目表，读好以后判出要人选：续办（`save.resume`）回那道题（用等着的那张回复令牌），不回「需要选择」+【编辑】
+        self.arrive("H1")
+        self.backend.docs = {"H1": [PAY_OPEN]}
+        with mock.patch.object(save, "_outcome", return_value=False), \
+                mock.patch.object(save, "_save", side_effect=lambda name, cancel=False: (
+                    {"stop": "choice_needed", "open": True}, {"type": "text", "text": "choice_needed"})), \
+                mock.patch.object(ask, "_card_of", return_value={"target": "Express"}):
+            asked = save.resume("H1", "U1")
+        self.assertEqual(self.labels(asked[-1]), ["Cash", "Credit", "Cancel"])
+        self.assertTrue(self.payload()["tickets"]["current"]["save"])
+
+    def test_the_card_of_a_save_question_is_worked_out_from_the_record(self):
+        from pearnly_cowork.push.application import line_items
+
+        record = {"intake_target": "mrerp", "pages": json.dumps([{"fields": {"direction": "purchase", "payment_method": "credit"}}])}
+        with mock.patch("pearnly_cowork.history.storage.read", return_value=record):
+            head = line_items.card_head("H1")
+        self.assertEqual(head, {"target": "mrerp", "direction": "purchase", "payment": "credit"})
+        with mock.patch.object(items, "_side", side_effect=lambda name: (lambda history: head) if name == "card_head" else None), \
+                mock.patch.object(flow, "_", side_effect=lambda text, *a, **k: text):
+            self.assertEqual(ask._card_of("H1"), {"direction": "purchase", "target": "MR.ERP", "mode": "Credit"})
+
     def test_save_that_line_cannot_ask_still_says_choice_needed_with_edit(self):
         self.arrive("H1")
         before = json.loads(json.dumps(self.payload()))
@@ -944,6 +997,7 @@ class LineAskTest(unittest.TestCase):
                 {"stop": "choice_needed", "open": True}, {"type": "text", "text": "choice_needed",
                                                          "quickReply": {"items": [{"action": {"label": "Edit"}}]}})), \
                 mock.patch.object(save, "_line_user", return_value="U1"), \
+                mock.patch.object(ask, "_card_of", return_value={"target": "Express"}), \
                 mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.sent.append(messages) or True):
             save.reply("H1", "tok")                         # 判定替身里没有题：出卡前那套问不出
         self.assertEqual(self.sent[-1][0]["text"], "choice_needed")

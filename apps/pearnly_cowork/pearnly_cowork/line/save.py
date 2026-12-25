@@ -132,13 +132,13 @@ def _save(name, cancel=False):
     return result, _outcome(name) or None
 
 
-def reply(name, reply_token, cancel=False):
+def reply(name, reply_token, cancel=False, ask=True):
     """postback 入口：推出去了先三个点、等回执回结果（见模块说明）；停下回原因 + 快捷回复「编辑」。``cancel``：卡片「取消」。"""
     from pearnly_core import line
     from pearnly_core.line_ui import receipt as line_receipt
 
     result, message = _save(name, cancel)
-    if result.get("open") and not cancel and _asked(name, reply_token):
+    if result.get("open") and not cancel and ask and _asked(name, reply_token):
         return  # 还要人选：在 LINE 里接着问，问完照这里存（D-116）
     if message is not None and not result.get("wait"):
         line.reply(reply_token, [message])
@@ -147,7 +147,8 @@ def reply(name, reply_token, cancel=False):
     topics = [f"cowork:refresh:{result['connection']}"] if result.get("wait") and result.get("connection") else []
     started = line_receipt.start(key(name), _line_user(), reply_token, fallback,
                                  resume="pearnly_cowork.line.save.resume", owed="pearnly_cowork.line.save.owed",
-                                 args={"name": name}, topics=topics)
+                                 # 在等科目表的带上等的人：读好以后判出还要人选，续办（:func:`resume`）在 LINE 里接着问
+                                 args={"name": name, **({"to": _line_user()} if result.get("wait") else {})}, topics=topics)
     if not started:
         line.reply(reply_token, fallback)
         return
@@ -177,9 +178,10 @@ def _line_user() -> str:
     return (getattr(frappe.local, "pearnly_line_batch", None) or {}).get("to") or ""
 
 
-def resume(name):
+def resume(name, to=""):
     """（`line_receipt` 的短任务，按发单人的身份与语言）推送回执到了、或科目表读好了：推出去了回结果（还在录入回 None 接着等）；
-    还没推（在等科目表）就接着保存，停下回原因，又在等回 None。"""
+    还没推（在等科目表）就接着保存，停下回原因，又在等回 None。读好以后判出还要人选（``open``）：同点「保存」，在 LINE 里接着问
+    （`line.ask.questions_on_save`，题用等着的那张回复令牌回；``to``：等的人），问不了才回原因 +【编辑】（D-116）。"""
     now = _outcome(name)
     if now:
         return [now]
@@ -188,10 +190,28 @@ def resume(name):
     result, message = _save(name)
     if result.get("wait") or message is None:
         return None
+    if result.get("open") and to:
+        asked = _questions(name, to)
+        if asked:
+            return asked
     return [message]
 
 
-def owed(name):
+def _questions(name, to):
+    """等科目表读好以后判出还要人选：接着问的第一道题（`line.ask.questions_on_save`）；问不了、出错（记日志）回 None。"""
+    from pearnly_cowork.line import ask
+
+    try:
+        return ask.questions_on_save(to, name)
+    except Exception:
+        frappe.db.rollback()
+        frappe.clear_messages()
+        ask.forget_saving()
+        frappe.log_error(title="Cowork LINE save question failed", message=frappe.get_traceback()[-1500:])
+        return None
+
+
+def owed(name, to=""):
     """（`line_receipt.resume_owed` 的短任务，按发单人的身份与语言）回过兜底「录入中」之后推送有了结论：失败、结果不明回要推送的
     结果（12-03 NLT #6：只看到「录入中」以为已入账）；成功回 ``[]``（不推，点【查看结果】看得到）；还没结论回 None。"""
     from pearnly_cowork.push.application import card_save
