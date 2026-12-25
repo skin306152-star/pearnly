@@ -161,8 +161,8 @@ def for_mrerp(body) -> dict:
     """写账单据（`express.push.document` / `form_document`）→ 写 MR.ERP 用的样子：采购单上「不可抵扣的增值税」那一行标成记在通用费用物料
     上（`contracts.mark_expensed_vat`：不当新物料问单位、建档；12-25 D-114）。准备导入与卡上问单位（:func:`units_of`）都先过这里，
     问的和写的是同一份明细。标过的再过一次不变。"""
-    if not body or body.get("direction") != "purchase":
-        return body
+    if not body or body.get("direction") != "purchase" or not any(not item.get("stock") and not item.get("code") for item in body.get("items") or ()):
+        return body  # 没有「非库存、没挂物料」的行：不会有这一行，不必取用词
     # 这一行的品名同识别补行时的站点用词（`purchasing.recognition._vat_line_name`）：四种语言都认，站点语言改过的旧单照认
     return contracts.mark_expensed_vat(body, {frappe._("Non-claimable VAT", lang=language) for language in VAT_LINE_LANGUAGES})
 

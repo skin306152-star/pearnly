@@ -386,7 +386,7 @@ def install():
         raise exc(message)
 
     frappe.throw = throw
-    frappe._ = lambda text: text
+    frappe._ = lambda text, *args, **kwargs: text  # 同真的 `frappe._`（收 lang 等参数）
     frappe.get_all = get_all
     frappe.get_doc = get_doc
     frappe.new_doc = new_doc
