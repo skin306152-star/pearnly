@@ -74,7 +74,8 @@ flows = ["cowork.cc.guide", "cowork.cc.guide.held-reask", "cowork.cc.guide.rejec
 [[row.link]]
 cell = "cowork_direct.mrerp"
 basis = "同本地 Express 那格的声明；Cowork 的 MR.ERP 发票推送在线（push/mrerp，无开关）。11-24 修：判定卡原来不出 MR.ERP 导入菜单 / 默认值题（guided.push_setup 没有调用方），多菜单或缺默认值时每张停在要选；现在推送目标是 MR.ERP 时卡上问、按账套记一次。接 MR.ERP 的公司（编造连接）真页面从题卡（导入菜单）点到复核、「立即录入」、结果卡，菜单记在账套名下（实验栈电脑 / 手机两格）；MR.ERP 专属测试账套上卡上作答后写成 PG691124-405464"
-page_flows = ["cowork.cc.guide.mrerp-purchase"]
+page_flows = ["cowork.cc.guide.mrerp-purchase",
+              "cowork.cc.guide.mrerp-unknown-direction"]  # 12-25 D-113：买卖双方都不是本公司的票先问采购 / 销售，再问抵扣与付款；交文件时选的业务写到票上
 device = ["docs/work/2026-11-24-cc-guide-mrerp-direct.md::11-24 MR.ERP 专属测试账套真写"]
 
 [[row.link]]
