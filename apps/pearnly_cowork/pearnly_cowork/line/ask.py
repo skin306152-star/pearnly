@@ -155,6 +155,9 @@ def _next(payload) -> list:
     out = []
     state = _state(payload)
     ticket = state["queue"].pop(0)
+    # 从排队 / 名单里再开始的票都按普通票问完出卡（人再点一次保存）：「问完要保存」只给卡片「保存」时当场接着问的那一张（D-116，
+    # :func:`questions_on_save`）。排队里的这一步（到达、【继续】、读完放回）不走保存那一条，问完就存会丢卡（审查 12-25）
+    ticket.pop("save", None)
     state["carry_of"] = _entry(ticket)  # 这一页装不下它时（``carry``）知道是哪张，还算没出卡
     _start(payload, ticket, out)
     return out
@@ -165,9 +168,7 @@ def _next(payload) -> list:
 
 def _entry(ticket) -> dict:
     """名单里记的一张：重新开始问、出卡要的那几样（答到一半的不记，重来）。"""
-    # 卡片「保存」时接着问的（``save``）也记着：会话过期后接回来，问完照样存，不再出卡（D-116）
-    return {"name": ticket["name"], "card": ticket.get("card") or {}, **({"plain": True} if ticket.get("plain") else {}),
-            **({"save": True} if ticket.get("save") else {})}
+    return {"name": ticket["name"], "card": ticket.get("card") or {}, **({"plain": True} if ticket.get("plain") else {})}
 
 
 def _held(payload) -> list:
@@ -620,7 +621,15 @@ def questions_on_save(line_user_id, name):
             return None
         _adopted, known = _adopt(line_user_id, payload)
         state["to"] = line_user_id
+        # 同 :func:`_run` 开始前：没有在问的就不该有残留的提问（例如上一张出错时），免得这张排在别人的题后面
+        line_ask.stop(payload)
+        payload.pop(items.ASKING, None)
+        # 这张在会话里的别的副本（排着的、等科目表读完的、上一页装不下留着的）都拿掉：问完存了，不再出一张卡或从头再问
         state["queue"] = [row for row in state["queue"] if row.get("name") != name]
+        state["reading"] = [row for row in state["reading"] if row.get("name") != name]
+        if (state.get("carry_of") or {}).get("name") == name:
+            state.pop("carry", None)
+            state.pop("carry_of", None)
         ticket = {"name": name, "card": _card_of(name), "answers": [], "save": True}
         messages = []
         asking = _start(payload, ticket, messages)

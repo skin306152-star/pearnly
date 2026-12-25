@@ -951,21 +951,36 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual(self.sent[-1][0]["text"], "choice_needed")
         self.assertIsNone(self.payload()["tickets"]["current"])
 
-    def test_a_save_question_left_until_the_session_ran_out_still_saves_when_taken_up_again(self):
-        # 审查（12-25）：「问完要保存」跟着票进没出卡的名单，会话过期后接回来照样问、问完存，不再出一张卡
+    def test_a_save_question_taken_up_again_after_the_session_ran_out_ends_with_its_card_not_a_silent_save(self):
+        # 审查（12-25 两轮）：会话过期后从名单接回来的，按普通票问完出卡（人再点一次保存）；不在排队那一步悄悄存、也不丢卡
         self.arrive("H1")
         self.backend.docs = {"H1": [PAY_OPEN]}
         self.save_card()
-        self.assertEqual([row.get("save") for row in ask._held(self.payload())], [True])
         self.store.pop("U1")                                 # 会话过期
-        with mock.patch.object(save, "_save", side_effect=lambda name, cancel=False: (
-                self.pushed.append(name) or {"saved": True}, {"type": "text", "text": "Saved"})), \
-                mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.sent.append(messages) or True):
-            ask.step("U1", "a=cowork_item&v=more&n=1", "tok")   # 点【继续】：从名单接回来重新问
-            self.tap("Cash")
-        self.assertEqual(self.pushed, ["H1"])
-        self.assertNotIn({"type": "flex", "card": "H1", "answered": [{"label": "Payment · ABC", "value": "Cash"}]},
-                         [m for batch in self.sent for m in batch])
+        ask.step("U1", "a=cowork_item&v=more&n=1", "tok")   # 点【继续】：从名单接回来重新问
+        self.tap("Cash")
+        self.assertEqual(self.pushed, [])
+        self.assertEqual(self.cards_sent()[-1]["card"], "H1")
+        self.assertIsNone(getattr(ask.frappe.local, ask.SAVING, None))
+
+    def test_asking_on_save_clears_stale_asking_and_other_copies_of_the_ticket(self):
+        # 审查（12-25）：残留的提问状态先清掉（同 `_run`）；这张在等读取 / 排队里的副本拿掉，问完存了不再出卡
+        self.arrive("H1")
+        self.backend.docs = {"H9": [PAY_OPEN]}
+        self.arrive("H9")                                   # 另一张开始问……
+        payload = self.payload()
+        self.assertTrue(line_ask.asking(payload))
+        payload["tickets"]["current"] = None                # ……之后它没了（上一张出错），出题器里留着它的题
+        payload["tickets"]["reading"] = [{"name": "H1", "card": {}, "answers": [], "read_at": 0}]
+        payload["tickets"]["queue"] = [{"name": "H1", "card": {}, "answers": []}]
+        self.store["U1"]["payload"] = payload
+        self.backend.docs = {"H1": [PAY_OPEN]}
+        self.save_card()
+        self.assertEqual(self.labels(), ["Cash", "Credit", "Cancel"])
+        self.assertIn("H1", self.last()["text"])            # 问的是这张的题，不是残留的那张
+        state = self.payload()["tickets"]
+        self.assertEqual((state["reading"], state["current"]["name"]), ([], "H1"))
+        self.assertNotIn("H1", [row["name"] for row in state["queue"]])   # 被打断的 H9 照常从名单接回来排着
 
     def test_a_choice_found_after_the_chart_is_read_is_asked_with_the_waiting_reply(self):
         # 审查（12-25）：保存时在等科目表，读好以后判出要人选：续办（`save.resume`）回那道题（用等着的那张回复令牌），不回「需要选择」+【编辑】
