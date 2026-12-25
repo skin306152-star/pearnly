@@ -20,7 +20,7 @@ from cowork_operator_lib import BASE, CLEANUP, LABEL, TAX  # noqa: E402
 TITLE = "Cowork LINE 卡片保存时还要人选（出卡后才有）：在 LINE 里接着问，答完照常保存（12-25 D-116）"
 MY_LABEL = "Flow line save asks"
 MY_TAX = "0994000777061"  # 合成公司的税号（实验室专用）
-SELLER = "0107561000013"
+SELLER = "0107561000013"  # 编造（同 cowork_line_face_stop）
 
 LINE = """
 from unittest import mock
