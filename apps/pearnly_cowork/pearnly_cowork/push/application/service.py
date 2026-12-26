@@ -789,14 +789,23 @@ def _mrerp_questions(doc, loaded, account_set, *, fixed=None) -> dict:
             "fields": fields, "direction": direction}
 
 
+def _mrerp_kind(flat, mappings):
+    """这张票会走 MR.ERP 的哪一类导入（判不出方向回 None）：对方题、单位题与导入那一步同一套锚点——公司的税号，再是这份账套自己的。
+    少交一个锚点，导入判得出方向的票这里会当判不出：题出不来，答案也不随导入交过去。"""
+    from pearnly_core.mrerp.push import routing
+
+    return routing.choose_doc_type(flat, flat, own_tax_id=mappings.get("_own_tax_id"), account_tax_id=mappings.get("_account_tax_id"),
+                                   mappings=mappings, today=site_time.today())
+
+
 def _mrerp_party(doc, loaded, account_set, payload) -> tuple:
     """→ (认对方档用的票面与答案, 要人选的)：对方在 MR.ERP 里是哪个档（D-104，`pearnly_core.mrerp.push.known_parties`，与 ERP 同一份）。Cowork 不存
     MR.ERP 的对方档：这里只按以前推送停下时存回的那几个候选先问，没存过的由导入那一步现读、定不了就停下、存回候选，回来再问。"""
     from pearnly_core.mrerp import masters as master_rules
-    from pearnly_core.mrerp.push import autocreate, known_parties, routing
+    from pearnly_core.mrerp.push import autocreate, known_parties
 
     mappings, flat = payload["mappings"], payload["histories"][0]
-    kind = routing.choose_doc_type(flat, flat, own_tax_id=mappings.get("_own_tax_id"), mappings=mappings, today=site_time.today())
+    kind = _mrerp_kind(flat, mappings)
     if kind is None:
         return {}, []
     direction = "purchase" if kind.startswith("purchase") else "sales"
@@ -818,12 +827,10 @@ def _mrerp_units(doc, loaded, account_set, payload) -> tuple:
     方向判不出的照旧推（要不要停由导入那一步判），只有已经停在单位上的才出题；记住的单位与换算照样带上，不让每张新票都先停一次。"""
     from pearnly_core.cc_desktop.wire import ack_rules
     from pearnly_core.mrerp import item_units, new_units
-    from pearnly_core.mrerp.push import routing
     from pearnly_core.mrerp.push.xlsx.lookups import _build_product_lookup, _resolve_product_code
 
     observed, mappings, flat = connections.mrerp_observed(loaded, account_set), payload["mappings"], payload["histories"][0]
-    kind = routing.choose_doc_type(flat, flat, own_tax_id=mappings.get("_own_tax_id"), account_tax_id=mappings.get("_account_tax_id"),
-                                   mappings=mappings, today=site_time.today())
+    kind = _mrerp_kind(flat, mappings)
     stopped = ack_rules.error_code(getattr(doc, "last_push_reason", "")) == ack_rules.UNIT_CHOICE
     if kind == "purchase_expense" or str(mappings.get("_mrerp_generic_product") or "").strip():
         return {}, [], {}
