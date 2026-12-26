@@ -456,6 +456,7 @@ class Book:
         if self.rec is None or not self.mine:
             return out
         results: Dict[Slot, Any] = {}
+        tied: set = set()   # 有跨仓连带的存货：它的几条链要么都改、要么都不改
         calendar = None
         for slot, rows in self.mine.items():
             code, method = slot[0], self.methods[slot[0]]
@@ -474,7 +475,7 @@ class Book:
             try:
                 result = stock_recost.replay(self.account_dir, self.cards, slot, self.docdat, method=method, digits=self.digits,
                                              standard=self.standards.get(code, Decimal(0)), mine=mine, back=back, owed=owed,
-                                             now=self.opened[slot])
+                                             now=self.opened[slot], cascade=True)
                 if result is None:
                     continue
                 for head, row in heads.items():   # 本单自己的行重走出来要与已经记的一样（凭证已经照它算了）
@@ -484,15 +485,35 @@ class Book:
                         raise stock_recost.Left(stock_recost.WHY_OWN, head)
                 # 旧行的货值变动要记进它自己那一期的各仓货值：记不了（日期不在会计日历里、这张单不记各仓结存）就不重算，
                 # 不让总货值与各期货值对不上
-                if any(value for _day, _loc, value in result.worth) and stock_location._file(self.account_dir, stock_location.TABLE) is not None:
-                    calendar = calendar or fiscal_period.load(self.account_dir)
-                    if not located or calendar is None or any(value and calendar.locate(day) is None for day, _loc, value in result.worth):
-                        raise stock_recost.Left(stock_recost.WHY_PERIOD, code)
+                # 跨仓连带（12-26 真机 6c）：窗口里调拨的调出行成本变了，同一张单的调入行跟着改，调入仓那条链从调入行起重走。
+                # 调入仓本单也在动、或那条链接不上的：这件货整件不重算
+                subs: Dict[Slot, Any] = {}
+                into: Dict[Slot, list] = {}
+                for card, _old, new in result.transfers:
+                    into.setdefault((code, str(card.raw.get("PEOPLE") or "").strip()), []).append((card, new))
+                for target, rows in into.items():
+                    if not target[1] or target == slot or target in self.mine or target in results:
+                        raise stock_recost.Left(stock_recost.WHY_KIND, "transfer into a warehouse this document also moves")
+                    self.extend([target])
+                    if not self.kept(target):
+                        raise stock_recost.Left(stock_recost.WHY_KIND, "transfer into a warehouse that keeps no chain")
+                    values = {(card.docnum, int(str(card.raw.get("SEQNUM") or "0").strip() or 0)): new for card, new in rows}
+                    subs[target] = stock_recost.replay_changed(
+                        self.account_dir, self.cards, target, values, min(card.raw["DOCDAT"] for card, _new in rows), method=method,
+                        digits=self.digits, standard=self.standards.get(code, Decimal(0)), now=self.chains[target])
+                for one in (result, *subs.values()):
+                    if any(value for _day, _loc, value in one.worth) and stock_location._file(self.account_dir, stock_location.TABLE) is not None:
+                        calendar = calendar or fiscal_period.load(self.account_dir)
+                        if not located or calendar is None or any(value and calendar.locate(day) is None for day, _loc, value in one.worth):
+                            raise stock_recost.Left(stock_recost.WHY_PERIOD, code)
             except stock_recost.Left as left:
                 log.warning("cost chain of %s not replayed from %s: %s", code, self.docdat, left)
                 stock_recost.note_left(self.rec, code, self.docdat, left.why)
                 continue
             results[slot] = result
+            results.update(subs)
+            if subs:
+                tied.add(code)
         if not results:
             return out
         acccods = stock_recost.groups(self.account_dir, {slot[0] for slot in results})
@@ -505,9 +526,13 @@ class Book:
             except (stock_recost.Left, stock_sale.StockItemNotFound) as left:
                 voucher = getattr(left, "voucher", "")
                 dropped = [slot for slot, result in results.items() if not voucher or voucher in stock_recost.vouchers_of(result)]
+                dropped += [slot for slot in results if slot not in dropped and slot[0] in tied and slot[0] in {gone[0] for gone in dropped}]
+                said = set()
                 for slot in dropped:
                     log.warning("cost chain of %s not replayed from %s: %s", slot[0], self.docdat, left)
-                    stock_recost.note_left(self.rec, slot[0], self.docdat, getattr(left, "why", stock_recost.WHY_VOUCHER))
+                    if not (slot[0] in tied and slot[0] in said):   # 连带的几条链是一件事，说一次
+                        stock_recost.note_left(self.rec, slot[0], self.docdat, getattr(left, "why", stock_recost.WHY_VOUCHER))
+                    said.add(slot[0])
                     del results[slot]
         if not results:
             return out
