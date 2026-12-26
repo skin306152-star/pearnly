@@ -87,6 +87,7 @@ class Receive(Base):
         self.enterContext(patch.object(intake, "_store", return_value=SimpleNamespace(file_url="/private/files/a.pdf", name="F-1")))
         self.submit = self.enterContext(patch("pearnly_core.execution.work.submit"))
         self.enterContext(patch.object(intake, "now", return_value="2026-11-08 15:00:00"))
+        self.touched = self.enterContext(patch.object(intake, "touch"))
 
     def receive(self, **overrides):
         values = dict(company="CO-1", direction="purchase", filename="bill.pdf", content=b"%PDF", request_key="assistant:file_1",
@@ -113,6 +114,7 @@ class Receive(Base):
     def test_the_same_attachment_is_not_recognised_or_charged_twice(self):
         self.db.get_value.return_value = SimpleNamespace(name="LI-00007", status=intake.READY)
         self.assertEqual(self.receive(), {"name": "LI-00007", "status": intake.READY, "reused": True})
+        self.touched.assert_called_once_with("LI-00007", idle_days=1)  # 又交来也算动过，原图的 180 天重新算
         self.assertEqual(self.inserted, [])
         self.submit.assert_not_called()
         self.db.get_value.return_value = SimpleNamespace(name="LI-00007", status=intake.FAILED)

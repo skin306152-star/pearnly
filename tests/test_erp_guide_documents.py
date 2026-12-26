@@ -71,6 +71,7 @@ _module("pearnly_erp_portal")
 _module("pearnly_erp_portal.express")
 _module("pearnly_erp_portal.integrations")
 intake = _module("pearnly_erp_portal.integrations.intake", DOCTYPE="ERP LINE Intake", READY="ready", CONFIRMED="confirmed", REJECTED="rejected",
+                 recognized=lambda doc: bool(doc.get("source_file_name") or doc.get("file_hash")),
                  FAILED="failed", SOURCE_CC="cc", DIRECTION_CAPABILITY={"purchase": "purchase.write", "sales": "sales.write"})
 for _part in ("purchasing", "recognition"):   # 票面合计的判据用真的（纯函数）；从改数到写账载荷见 test_erp_review_card_totals.py
     _module(f"pearnly_erp_portal.{_part}").__path__ = [str(ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal" / _part)]

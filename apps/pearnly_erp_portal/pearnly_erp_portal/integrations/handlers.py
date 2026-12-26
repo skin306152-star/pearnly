@@ -162,6 +162,7 @@ def _saved(name, act=None):
     try:
         # 同网页入口（11-28 B ②）：锁卡片之前先结束这次回调开头的读视图（到这里只读过绑定、权限），撞冲突整笔重来；
         # 成功先提交、再回 LINE（回了「已保存 / 已取消」就一定落了库）
+        intake.touch(name)  # 点了卡就算动过：没保存成也从此刻重新算原图留多久
         frappe.db.commit()
         # busy：取号等锁 1205 也整笔重来（锁等待缩到 8 秒、最多 3 次，12-02）；卡片请求号 `line-intake:<记录>` 防重
         result = conflicts.retried(act or intake.save_card, name, busy=True)

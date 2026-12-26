@@ -34,6 +34,8 @@ class Base(unittest.TestCase):
         self.enterContext(patch.object(frappe, "db", Mock(**{"get_value.return_value": None, "sql.return_value": [[1]]}),
                                        create=True))
         self.enterContext(patch.object(frappe, "throw", side_effect=self.reject))
+        # 本人动了这张、原图的 180 天重新算（真库上的样子在 `scripts/test-erp-retention-native.py`）
+        self.touched = self.enterContext(patch.object(intake, "touch"))
         self.enterContext(patch.object(frappe, "set_user", lambda user: setattr(frappe.session, "user", user)))
         # 卡片保存 / 取消整笔重来（`conflicts.retried`，11-28 B ②）：替身里没有请求上下文的 frappe.local.flags
         from pearnly_core.transaction import conflicts
@@ -3847,6 +3849,23 @@ class Web(Base):
             intake.open_for_edit("LI-1")
         with self.assertRaises(frappe.PermissionError):
             intake.submit("LI-1", {})
+
+    def test_opening_or_pressing_the_card_counts_as_activity_even_when_it_was_not_saved(self):
+        intake.open_for_edit("LI-1")
+        self.touched.assert_called_once_with("LI-1")
+        self.touched.reset_mock()
+        with patch.object(intake, "save_card", side_effect=frappe.ValidationError("missing")), \
+                patch.object(handlers.line_cards, "stopped", return_value={"type": "text", "text": "missing"}):
+            handlers._save_card("LI-1", "tok")
+        self.touched.assert_called_once_with("LI-1")
+
+    def test_a_ticket_whose_image_is_gone_is_still_submitted_without_it(self):
+        """放了 180 天没提交、原图已清：照识别结果提交，不带一个空附件（带了就报「找不到文件」）。"""
+        with patch.object(intake, "_file_name", return_value=""), \
+                patch("pearnly_erp_portal.purchasing.entry.post", return_value={"name": "PD-1"}) as post:
+            intake.submit("LI-1", {"attachments": []})
+        self.assertEqual(post.call_args.args[0]["attachments"], [])
+        self.assertIn("ocr_review", post.call_args.args[0])
 
     def test_open_prefills_the_native_form_with_choices_and_source_file(self):
         opened = intake.open_for_edit("LI-1")

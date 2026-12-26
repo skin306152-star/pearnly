@@ -184,13 +184,34 @@ def redirect_download():
     raise _Redirect(store.download_url(found["ref"], found["filename"]))
 
 
+def _shared(doc) -> bool:
+    """还有别的登记指着同一份原件（复制登记的内容一样，Frappe 的内容哈希相同）。"""
+    return bool(frappe.db.count("File", {"content_hash": doc.content_hash, "name": ["!=", doc.name]}))
+
+
+def discard(file) -> None:
+    """到期清理用（`originals.retention`）：先删存放处那份、再删 File。存放处删不掉就抛出、登记还在，下次再来；平时删附件是反过来
+    （先删登记、排任务删存放处），任务失败就再也找不到那份。别的登记还指着时只删这条登记。还有 Link 字段指着就抛 ``LinkExistsError``，
+    要在删存放处**之前**查：`delete_doc` 自己也查，但那时图已经没了。"""
+    from frappe.model.delete_doc import check_if_doc_is_dynamically_linked, check_if_doc_is_linked
+
+    doc = _doc(file)
+    check_if_doc_is_linked(doc)
+    check_if_doc_is_dynamically_linked(doc)
+    found = entry(doc)
+    alone = bool(found) and not _shared(doc)
+    if alone:
+        store.delete([found["ref"]])  # 已经删了：`RegisteredFile.on_trash` 不再排任务
+    frappe.delete_doc("File", doc.name, ignore_permissions=True, delete_permanently=True, flags={"original_deleted": alone})
+
+
 class RegisteredFile:
     """File 的扩展（``extend_doctype_class``）：登记的最后一条删掉时，排后台任务删存放处那份（提交后才排；删不掉照任务队列
     重试 / 记失败）。要在 Frappe 删本机那份之前读出登记，所以不能用 ``on_trash`` 文档事件（那时盘上已删）。"""
 
     def on_trash(self):
         found = entry(self) if NAME.fullmatch(self.file_name or "") else None
-        shared = found and frappe.db.count("File", {"content_hash": self.content_hash, "name": ["!=", self.name]})
+        shared = found and (self.flags.get("original_deleted") or _shared(self))
         self.flags.disk_after_commit = True
         try:
             result = super().on_trash()
@@ -223,5 +244,5 @@ def purge(refs):
     store.delete(refs)
 
 
-__all__ = ["content", "copy", "create", "entries", "entry", "filename", "page_image", "pages", "purge", "put",
+__all__ = ["content", "copy", "create", "discard", "entries", "entry", "filename", "page_image", "pages", "purge", "put",
            "RegisteredFile", "redirect_download", "sha256", "stored"]

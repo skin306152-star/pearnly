@@ -30,11 +30,13 @@ GROUPS = {
             "pearnly_erp_portal.inventory.test_opening_flow",
             "scripts/test-erp-work-native.py",
             "scripts/test-erp-work-boards-native.py",
+            "scripts/test-erp-retention-native.py",
         ],
         "cowork.regression.localhost": [
             "scripts/test-cowork-recon-intake-native.py",
             "scripts/test-cowork-work-native.py",
             "scripts/test-cowork-work-boards-native.py",
+            "scripts/test-cowork-retention-native.py",
         ],
         "control.regression.localhost": ["pearnly_control.payments.test_history"],
     },

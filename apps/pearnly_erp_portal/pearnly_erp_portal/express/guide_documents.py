@@ -83,7 +83,7 @@ def _ids(doc_ids) -> list:
 # 一次取回的列：判据 + 复核票面与合计（`intake.build_payload` 读的那几列）+ 提交前的付款 / 行
 RECORD_FIELDS = ["name", "source", "sent_by", "company", "direction", "status", "purchase", "sales_document", "modified",
                  "result", "line_choices", "is_paid", "payment_method", "warehouse", "item_kind", "party", "source_file_name",
-                 "amends", "creation"]
+                 "file_hash", "amends", "creation"]
 
 
 def _records(ctx, doc_ids) -> dict:
@@ -238,11 +238,12 @@ def _stopped(doc, result, found) -> str | None:
     """这张照此刻的数写账会不会停在票面合计上（写账前同一个判据 `contracts.printed_hold`，``found`` 是 `intake.totals`）。
     手工新建的、修改手工单的不核。"""
     from pearnly_erp_portal.express import contracts
+    from pearnly_erp_portal.integrations import intake as chat_intake
     from pearnly_erp_portal.purchasing import amendment
     from pearnly_erp_portal.recognition import checks
 
     marks = checks.marks(result)
-    return contracts.printed_hold(bool(doc.get("source_file_name") or result.get(amendment.RECOGNIZED)), marks["printed_total"],
+    return contracts.printed_hold(bool(chat_intake.recognized(doc) or result.get(amendment.RECOGNIZED)), marks["printed_total"],
                                   found.get("grand_total"), found.get("net_payable") if doc.direction == "purchase" else None,
                                   result.get(checks.CONFIRMED_TOTAL))
 
@@ -289,6 +290,7 @@ def _version(doc) -> str:
 
 def _row(doc_id, doc, departments=None) -> dict:
     """``departments``：这家公司有没有部门（一批只查一次）；不给就现查。"""
+    from pearnly_erp_portal.integrations import intake as chat_intake
     from pearnly_erp_portal.masters import document_department
 
     result = json.loads(doc.result or "{}")
@@ -299,7 +301,7 @@ def _row(doc_id, doc, departments=None) -> dict:
     marks = card.check(face, card.unsettled_face(result.get("unsettled"), "seller" if doc.direction == "purchase" else "buyer",
                                                     {"invoice_number": result.get("doc_no"), "buyer_tax": result.get("buyer_tax_id"),
                                                      "seller_tax": result.get("supplier_tax_id") or result.get("seller_tax_id")}))
-    if not doc.get("source_file_name"):
+    if not chat_intake.recognized(doc):
         # 手工新建 / 修改（没有文件）：票面还没填出对方或一行有名称的明细时，网页同一个入账函数提交不了（供应商、明细必填），
         # 也判不出写账要定的项——这一张不往下走（同写不进账本的格），填好才放行
         if doc.direction == "purchase" and not face["party_name"]:
@@ -309,7 +311,7 @@ def _row(doc_id, doc, departments=None) -> dict:
     from pearnly_erp_portal.recognition import checks
 
     held = _stopped(doc, result, fields) if fields.get("total") is not None else None
-    if held or (doc.get("source_file_name") and result.get(checks.PRINTED_BY_USER) is not None):
+    if held or (chat_intake.recognized(doc) and result.get(checks.PRINTED_BY_USER) is not None):
         # 识别读到的合计与明细对不上：写账前会停下的，这里就标出来、给「票面合计」一格改（同网页单据页那一栏），这一张先不写（D-23）
         printed = checks.marks(result)["printed_total"]
         face[PRINTED] = "" if printed is None else f"{printed:.2f}"

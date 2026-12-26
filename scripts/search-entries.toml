@@ -108,3 +108,9 @@ reason = "共用选择框回车认项：服务端已按声明搜回的几行里�
 places = [
   "apps/pearnly_core/pearnly_core/public/desk/link.js::",
 ]
+
+[[group]]
+reason = "不是搜索：每日清理原图前，取出识别结果里还记着原件编号的那几条收单（12-26）"
+places = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/retention.py::_batch_files",
+]

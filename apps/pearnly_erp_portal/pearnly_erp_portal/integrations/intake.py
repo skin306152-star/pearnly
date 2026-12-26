@@ -325,6 +325,20 @@ def _file_name(doc):
     return doc.get("source_file_name") or ""
 
 
+def recognized(doc) -> bool:
+    """这张是从图 / PDF 识别来的（不是手工新建的）。看指纹不看原图：没提交的原图满 180 天会删（`integrations.retention`），
+    识别标记、票面合计照样要核。"""
+    return bool(_file_name(doc) or doc.get("file_hash"))
+
+
+def touch(name, idle_days=0) -> None:
+    """本人动了这张还没提交的（打开编辑、点卡、又交来同一份）：原图的 180 天从此刻重新算。``idle_days``：这么多天内动过的不再记
+    （CC 复核卡按 ``modified`` 认版本，同一轮里反复交来不能让卡变旧）。调用方提交。"""
+    now_at = now_datetime()
+    frappe.db.sql(f"""UPDATE `tab{DOCTYPE}` SET modified = %s WHERE name = %s AND sent_by = %s AND status = %s
+        AND modified <= %s""", (now_at, name, frappe.session.user, READY, add_to_date(now_at, days=-idle_days)))
+
+
 def _drop(doc, status, reason=""):
     """识别没成：状态落定，源文件删掉（不留件）。"""
     name = _file_name(doc)
@@ -582,7 +596,7 @@ def _build_payload(doc, result) -> dict:
     goods = doc.item_kind == "goods"
     # CC 里手工新建的票没有文件（:func:`receive_blank`）：不带附件、不带识别标记（同网页手工录入）
     attachments = [{"file": _file_name(doc), "kind": "bill"}] if _file_name(doc) else []
-    marks = _recogniser(doc.direction).marks(result) if _file_name(doc) else {}
+    marks = _recogniser(doc.direction).marks(result) if recognized(doc) else {}
     party = doc.party if doc.party not in ("", None, line_flow.FROM_DOCUMENT, line_flow.FALLBACK) else None
     # 销售票面没有客户、又不用人选的（收据、简易税票）就是散客（12-23；原来写成「未知买方」、在 Express 新建这个客户）
     walk_in = doc.direction == "sales" and not party and not str(result.get("buyer_name") or "").strip() \
@@ -788,6 +802,7 @@ def _owned(name, *, lock=False):
 
 def open_for_edit(name) -> dict:
     """卡片「编辑」打开的数据：已入账就给单号（页面转去查看页），否则给预填好的表单数据。"""
+    touch(name)
     doc = _owned(name)
     recorded = doc.purchase if doc.direction == "purchase" else doc.sales_document
     from pearnly_erp_portal.masters import company
@@ -897,9 +912,9 @@ def submit(name, payload, pick_party=False) -> dict:
     payload["source"] = "ocr" if doc.get("source") == SOURCE_WEB else "line"
     # 识别标记按这张卡的识别结果补上（页面不带）；票面合计用页面上的（人可以改）
     payload["ocr_review"] = _recogniser(doc.direction).marks(json.loads(doc.result or "{}"))["ocr_review"]
-    source = {"file": _file_name(doc), "kind": "bill"}
-    others = [row for row in payload.get("attachments") or [] if row.get("file") != source["file"]]
-    payload["attachments"] = [source, *others]
+    source = _file_name(doc)  # 空：放了 180 天没提交，原图已清（`integrations.retention`），照识别结果提交、不带原图
+    others = [row for row in payload.get("attachments") or [] if row.get("file") != source]
+    payload["attachments"] = [{"file": source, "kind": "bill"}, *others] if source else others
 
     def finish(created):
         link = "purchase" if doc.direction == "purchase" else "sales_document"
@@ -1087,6 +1102,7 @@ def receive_chat(*, company, direction, filename, content, request_key, session_
     found = frappe.db.get_value(DOCTYPE, {"source": SOURCE_CC, "sent_by": user, "request_key": key},
                                 ["name", "status"], as_dict=True, order_by="creation desc") if key else None
     if found and found.status not in (FAILED, REJECTED):
+        touch(found.name, idle_days=1)
         return {"name": found.name, "status": found.status, "reused": True}
     file = _store(content, filename)
     doc = frappe.get_doc({

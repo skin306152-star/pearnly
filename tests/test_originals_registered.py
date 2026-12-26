@@ -194,6 +194,43 @@ class Delete(unittest.TestCase):
         self.assertEqual(self.trash(types.SimpleNamespace(file_name="a.pdf", content_hash="h", name="F2")), ["frappe"])
 
 
+class Discard(unittest.TestCase):
+    """到期清理（用户 12-26）：先删存放处、再删登记；存放处删不掉登记还在。"""
+
+    def discard(self, doc, others=0, failing=None, linked=None):
+        calls = []
+        db = mock.MagicMock()
+        db.count.return_value = others
+
+        def delete(refs):
+            if failing:
+                raise failing
+            calls.append(("original", refs))
+
+        links = "frappe.model.delete_doc.check_if_doc_is_"
+        with mock.patch.object(registered.frappe, "db", db), mock.patch.object(registered.store, "delete", delete), \
+                mock.patch(links + "linked", side_effect=linked), mock.patch(links + "dynamically_linked"), \
+                mock.patch.object(registered.frappe, "delete_doc", lambda *a, **k: calls.append(("file", k["flags"]))):
+            try:
+                registered.discard(doc)
+            except Exception as error:  # noqa: BLE001
+                self.assertIs(error, failing or linked)
+        return calls
+
+    def test_the_original_goes_first(self):
+        self.assertEqual(self.discard(stub()), [("original", [ENTRY["ref"]]), ("file", {"original_deleted": True})])
+
+    def test_a_shared_original_stays(self):
+        self.assertEqual(self.discard(stub(), others=1), [("file", {"original_deleted": False})])
+
+    def test_nothing_is_deleted_while_a_record_still_links_to_it(self):
+        """单据附件、收款凭证还指着：图先删了再被引用检查拦下，单据就再也打不开那张图。"""
+        self.assertEqual(self.discard(stub(), linked=registered.frappe.LinkExistsError("linked")), [])
+
+    def test_the_registration_stays_when_the_original_cannot_be_deleted(self):
+        self.assertEqual(self.discard(stub(), failing=RuntimeError("down")), [])
+
+
 class DiskAfterCommit(unittest.TestCase):
     """删除时盘上那份提交后才删（11-28 B ②）：被回滚（整笔重来）时盘上原样不动，重来那次还读得到登记。"""
 

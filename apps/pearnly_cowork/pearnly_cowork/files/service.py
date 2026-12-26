@@ -513,41 +513,16 @@ def purge(source_names):
     数据库行当场删；磁盘文件与桶里的对象等事务提交后再删（回滚时不丢文件），桶里的放后台任务，不拖慢删除请求。
     返回删掉的原件数。"""
     paths, prefixes, edge_objects, removed = [], [], [], 0
-    bucket_name = cloud.bucket()
     for name in dict.fromkeys(source_names or []):
-        source = frappe.db.get_value(access.SOURCE, name, ["name", "stored_file", "storage_url"], as_dict=True,
-                                     for_update=True)
+        source = lock_source(name)
         if not source or frappe.db.exists(access.HISTORY, {"source_file": name}) \
                 or frappe.db.exists("Cowork OCR Batch", {"source_file": name, "phase": ["in", ACTIVE_BATCH]}):
             continue
-        files = frappe.get_all("File", filters={"attached_to_doctype": access.SOURCE, "attached_to_name": name},
-                               fields=["name", "file_url"], ignore_permissions=True)
-        if source.stored_file and source.stored_file not in {row.name for row in files}:
-            row = frappe.db.get_value("File", source.stored_file, ["name", "file_url"], as_dict=True)
-            if row:
-                files.append(row)
-        for row in files:
-            frappe.db.delete("File", {"name": row.name})
-            # 框架按内容去重：同样内容的别的文件记录还指着这份磁盘文件就留着。
-            if row.file_url and not frappe.db.exists("File", {"file_url": row.file_url}):
-                parts = [part for part in row.file_url.split("/") if part and part != ".."]
-                paths.append(frappe.get_site_path(*(parts if parts[:1] == ["private"] else ["public", *parts])))
-        # 50 ทวิ 参考记录（`history.certificates`）随原件与它的识别批次一起删，不再进报税草稿
-        batches = frappe.get_all("Cowork OCR Batch", filters={"source_file": name}, pluck="name",
-                                 ignore_permissions=True)
-        frappe.db.delete(WHT_CERTIFICATE, {"source_file": name})
-        if batches:
-            frappe.db.delete(WHT_CERTIFICATE, {"batch": ["in", batches]})
-        frappe.db.delete("Cowork OCR Batch", {"source_file": name})
-        frappe.db.delete(access.SOURCE, {"name": name})
+        paths += drop_rows(source)
         removed += 1
-        found = store.parse(source.storage_url) if source.storage_url else None
-        if found and found[0] == store.ORACLE:
-            edge_objects.append(found[1][0])
-        elif found:
-            prefixes.append((found[1][0], found[1][1]))
-        if bucket_name:
-            prefixes.append((bucket_name, f"{frappe.local.site}/previews/{name}/"))
+        found_edge, found_prefixes = stored_objects(source)
+        edge_objects += found_edge
+        prefixes += found_prefixes
     if paths:
         frappe.db.after_commit.add(lambda: _remove_paths(paths))
     if prefixes:
@@ -557,6 +532,45 @@ def purge(source_names):
         frappe.enqueue("pearnly_cowork.files.service.purge_edge", queue="short", names=edge_objects,
                        enqueue_after_commit=True)
     return removed
+
+
+def lock_source(name):
+    return frappe.db.get_value(access.SOURCE, name, ["name", "stored_file", "storage_url"], as_dict=True, for_update=True)
+
+
+def stored_objects(source):
+    """这份原件在存放处的东西：``(甲骨文对象名, [(谷歌桶, 前缀)])``，含预览。"""
+    found = store.parse(source.storage_url) if source.storage_url else None
+    edge = [found[1][0]] if found and found[0] == store.ORACLE else []
+    prefixes = [(found[1][0], found[1][1])] if found and found[0] != store.ORACLE else []
+    if cloud.bucket():
+        prefixes.append((cloud.bucket(), f"{frappe.local.site}/previews/{source.name}/"))
+    return edge, prefixes
+
+
+def drop_rows(source):
+    """删这份原件的数据库行（File、识别批次、50 ทวิ 参考记录、原件记录），回要在提交后删的磁盘路径。调用方锁着这一行、已判过能删。"""
+    name, paths = source.name, []
+    files = frappe.get_all("File", filters={"attached_to_doctype": access.SOURCE, "attached_to_name": name},
+                           fields=["name", "file_url"], ignore_permissions=True)
+    if source.stored_file and source.stored_file not in {row.name for row in files}:
+        row = frappe.db.get_value("File", source.stored_file, ["name", "file_url"], as_dict=True)
+        if row:
+            files.append(row)
+    for row in files:
+        frappe.db.delete("File", {"name": row.name})
+        # 框架按内容去重：同样内容的别的文件记录还指着这份磁盘文件就留着。
+        if row.file_url and not frappe.db.exists("File", {"file_url": row.file_url}):
+            parts = [part for part in row.file_url.split("/") if part and part != ".."]
+            paths.append(frappe.get_site_path(*(parts if parts[:1] == ["private"] else ["public", *parts])))
+    # 50 ทวิ 参考记录（`history.certificates`）随原件与它的识别批次一起删，不再进报税草稿
+    batches = frappe.get_all("Cowork OCR Batch", filters={"source_file": name}, pluck="name", ignore_permissions=True)
+    frappe.db.delete(WHT_CERTIFICATE, {"source_file": name})
+    if batches:
+        frappe.db.delete(WHT_CERTIFICATE, {"batch": ["in", batches]})
+    frappe.db.delete("Cowork OCR Batch", {"source_file": name})
+    frappe.db.delete(access.SOURCE, {"name": name})
+    return paths
 
 
 def _remove_paths(paths):
