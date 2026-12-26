@@ -85,7 +85,7 @@ def walk(moves: Iterable[Move], chain: Chain, lots: Iterable[Lot] = (), *, metho
             if method == FIFO and chain.head in ("", stock_chain.EMPTY_HEAD, NEVER) and chain.bal <= 0:
                 if lots:   # 链上还没有批、后面有已在账上的批：先成为当前批，行上记它整批（真机 N3 q1：出库排在进货之前，记的是那批 10 / 2,000）
                     first = lots.pop(0)
-                    chain = replace(chain, head=first.head, bal=first.qty, val=first.value, price=first.price)
+                    chain = replace(chain, head=first.head, bal=first.qty, val=first.value, price=first.price, marked=False)
                 else:
                     blank = True
             cost, after, lots = stock_chain.take(chain, -move.qty, method=method, digits=digits, lots=lots, standard=standard)
@@ -99,7 +99,9 @@ def walk(moves: Iterable[Move], chain: Chain, lots: Iterable[Lot] = (), *, metho
 def start_chain(head: str, bal: Decimal, val: Decimal, *, own: str = "", qty: Decimal = ZERO, method: str, price: Decimal = ZERO) -> Chain:
     """一行上记的写前三栏 → 从它起重走要用的链。先进先出的第一批记的是它自己、还没动过：写前是空链。"""
     raw, marked = stock_chain.unmark(head)
-    if raw == NEVER:   # 表里只有一个「-」：从来没有过批就卖超的先进先出链（12-26 真机 JY s1），没有当前批
+    # 表里只有一个「-」：从来没有过批就卖超的先进先出链（12-26 真机 JY s1），没有当前批。12-26 以前我们自己写的这种行记的是 B/F、
+    # 写前结存 0（客户账里就是这种）：同样当空链，走完才停得到主档的「-」上
+    if raw == NEVER or method == FIFO and raw == stock_chain.EMPTY_HEAD and not bal:
         raw = ""
     if method == FIFO and own and raw == own and bal == qty and not marked:
         return Chain("", ZERO, ZERO)
