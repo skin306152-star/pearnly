@@ -499,11 +499,11 @@ def _drive(payload, messages=()) -> list:
     def start():
         """一次回复只等得了一张的回执：已有一张在等，下一张又是问完要保存的（D-124）就停在这里，点【继续】再开始它。"""
         if not getattr(frappe.local, AWAITING, None):
-            messages = _start_next(payload)
+            messages = _start_next(payload)  # overwrite-ok: 读改写收单在 `_start_next`（基线登记的存量），这里只转交它出的消息
             return [None, *messages] if getattr(frappe.local, AWAITING, None) else messages
         if payload[WAITING][0] in (payload.get(SAVE_AFTER) or ()) and _ready(payload[WAITING][0]) is not None:
             return [line_more.message(len(payload[WAITING]), _more_data(len(payload[WAITING])))]
-        return _start_next(payload)
+        return _start_next(payload)  # overwrite-ok: 同上
 
     # overwrite-ok: 读改写收单在 `_start_next`（基线登记的存量）；这里只按页转交它出的消息
     messages, carry = line_more.fill([*room, *messages], start, lambda: _busy(payload),  # loop-query: 一个文件里的几张票逐张开始，遇到要问的就停
