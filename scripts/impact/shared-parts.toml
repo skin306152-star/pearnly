@@ -408,7 +408,7 @@ paths = ["apps/pearnly_core/pearnly_core/desk/text_search.py"]
 markers = ["text_search"]
 search = ["apps/**/*.py"]
 entries = ["shared.typed-search", "erp.search.parties", "erp.search.fields", "erp.search.documents", "erp.line.chat", "cowork.line.chat", "erp.line.collection", "erp.line.precheck-questions", "cowork.line.precheck-questions", "cowork.line.item-questions", "erp.cashier.search", "erp.entry.choices", "erp.collection.server", "cowork.companies"]
-not_entries = { "apps/pearnly_core/pearnly_core/line_ui/pick.py" = "只在注释里提到（结果上面那一句什么时候加）", "apps/pearnly_core/pearnly_core/desk/equal_rows.py" = "按完全相同取数，只用它比是不是同一个字；用户入口见用 equal_rows 的各处" }
+not_entries = { "apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_column.py" = "给三张大主档加存好的统一写法那一列，安装和迁移后跑；用户入口见 link_search 的各处", "apps/pearnly_core/pearnly_core/line_ui/pick.py" = "只在注释里提到（结果上面那一句什么时候加）", "apps/pearnly_core/pearnly_core/desk/equal_rows.py" = "按完全相同取数，只用它比是不是同一个字；用户入口见用 equal_rows 的各处" }
 
 [[part]]
 id = "erp-masters-selection"
