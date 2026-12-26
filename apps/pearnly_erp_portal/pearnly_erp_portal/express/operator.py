@@ -1987,7 +1987,7 @@ def status(company, doc_ids) -> list:
             out[index].update(told)
     if queued:
         waits = jobs.held_by_many(queued.values())
-        names = {holder: _named(company, holder) for holder in set(waits.values()) if holder}
+        names = {holder: _named(company, holder) for holder in set(waits.values()) if holder}  # loop-query: 挡着的单一本账套最多一张（排头），一家公司只有几本
         for index, job in queued.items():
             if job in waits:
                 blocker = names.get(waits[job]) or {}
