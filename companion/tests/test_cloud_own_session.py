@@ -89,36 +89,57 @@ def test_the_report_of_the_cloud_cc_is_remembered(tmp_path, vault):  # noqa: F81
 
 # ── 主机每人只给一个会话：认得出「接到了会计正用着的会话」，还给她 ────────────────
 
-def _watch(spans, now):
-    """``spans``：有人连着的时段；从 0 秒起每秒看一次到 ``now``。"""
+def _watch(spans, ends, handed=()):
+    """``spans``：``(起, 止, 电脑)``；每秒看一次。``handed``：桥交过会话的时刻。回 ``ends`` 那一刻交来会话时的判断。"""
     clock = [0.0]
-    watch = own_session.Watch(active=lambda: any(a <= clock[0] < b for a, b in spans), clock=lambda: clock[0])
-    while clock[0] < now:
+    watch = own_session.Watch(client=lambda: next((who for a, b, who in spans if a <= clock[0] < b), ""), clock=lambda: clock[0])
+    while clock[0] < ends:
         watch.note()
+        if clock[0] in handed:
+            watch.taken()
         clock[0] += 1.0
-    watch.note()
-    return watch.taken()
+    return watch, watch.taken()
 
 
-def test_a_session_someone_was_using_is_told_from_one_nobody_was_using():
-    assert _watch([(0, 100), (102, 999)], 110) is True      # 用着，被接走，隧道随即来
-    assert _watch([(0, 999)], 60) is True                   # 换手快得没看见断开
-    assert _watch([(0, 100), (130, 999)], 140) is False     # 她先走了半分钟
-    assert _watch([(130, 999)], 160) is False               # 一直没人，只有桥连上来
-    assert _watch([(0, 8), (10, 999)], 20) is False         # 只连了几秒：登录过程，不算在用
-    assert _watch([(0, 100)], 110) is False
+def test_the_person_whose_session_cc_was_given_is_told_from_everything_else():
+    assert _watch([(0, 100, "HER"), (102, 999, "CCPC")], 130)[1] is True       # 用着，被接走
+    assert _watch([(0, 100, "HER"), (100, 999, "CCPC")], 105)[1] is True       # 换手快得没看见断开
+    assert _watch([(0, 100, "HER"), (130, 999, "CCPC")], 140)[1] is False      # 她先走了半分钟
+    assert _watch([(130, 999, "CCPC")], 160)[1] is False                       # 一直没人
+    assert _watch([(0, 8, "HER"), (10, 999, "CCPC")], 20)[1] is False          # 只连了几秒：登录过程
+    assert _watch([(0, 100, "CCPC"), (102, 999, "CCPC")], 110)[1] is False     # CC 自己断开再连
+    assert _watch([(0, 100, "CC2"), (102, 999, "CCPC")], 110, handed=(5,))[1] is False   # 另一台电脑的 CC，不是人
+    assert _watch([(0, 100, "HER")], 110)[1] is False
+    # 干着活时桥断了、她登进来、桥又自己连上：也看得见
+    assert _watch([(0, 50, "CCPC"), (60, 200, "HER"), (201, 999, "CCPC")], 210, handed=(5,))[1] is True
 
 
-def test_the_cloud_cc_tells_when_it_was_given_the_session_of_someone(tmp_path, monkeypatch):
+def test_it_is_said_once_so_that_cc_can_come_back_after_she_is_done():
+    watch, taken = _watch([(0, 100, "HER"), (102, 999, "CCPC")], 110)
+    assert taken is True and watch.taken() is False
+
+
+def test_every_new_session_from_the_bridge_is_judged_again(tmp_path, monkeypatch):
     ctl = tmp_path / "ctl"
     ctl.mkdir()
-    for own, taken in ((False, True), (True, False)):       # 在 CC 自己的会话里：是 CC 自己断开重连
-        monkeypatch.setattr(own_session, "here", lambda own=own: own)
-        (ctl / protocol.SESSION_FILE).write_bytes(protocol.encode_session(protocol.new_session()))
-        watch = type("W", (), {"note": lambda self: None, "taken": lambda self: True})()
-        link = cloud_side.connect(lambda: False, find=lambda: tmp_path, sleep=lambda s: None, watch=watch)
-        assert link.taken is taken
-        assert cloud_books.status_payload(link, None, places_of=lambda s: [], version="1")["taken"] is taken
+    answers = [True, False, True]
+    monkeypatch.setattr(own_session, "WATCH", type("W", (), {"taken": lambda self: answers.pop(0)})())
+    hand = lambda: (ctl / protocol.SESSION_FILE).write_bytes(protocol.encode_session(protocol.new_session()))  # noqa: E731
+    hand()
+    link = cloud_side.connect(lambda: False, find=lambda: tmp_path, sleep=lambda s: None)
+    told = lambda: cloud_books.status_payload(link, None, places_of=lambda s: [], version="1")["taken"]  # noqa: E731
+    assert told() is True
+    for wanted in (False, True):                            # 还回去之后 CC 再连上来：不再当成刚接走她；之后又碰上就再报
+        hand()
+        assert link.refresh() is not None and told() is wanted
+
+
+def test_the_cloud_cc_starts_looking_when_it_starts(monkeypatch):
+    started = []
+    monkeypatch.setattr(own_session, "_watching", False)
+    monkeypatch.setattr(own_session.threading, "Thread", lambda **kw: type("T", (), {"start": lambda self: started.append(kw["name"])})())
+    assert cloud_side.start(lambda: True) is None and cloud_side.start(lambda: True) is None
+    assert started == ["cloud-session-watch"]
 
 
 def _landed(tmp_path, *, local_before=False, took=False, agreed=False, taken=False):
@@ -167,6 +188,9 @@ def test_nothing_is_given_back_when_each_has_a_session_or_a_person_agreed(tmp_pa
 def test_a_person_who_was_told_keeps_the_session(tmp_path, vault):  # noqa: F811
     bridge, _host_, _link = _landed(tmp_path, taken=True)
     assert bridge._said_other_ends(_store(tmp_path), HOST) is True
+    from companion.tomo_bridge import _host_key
+
+    assert _host_key(" CLOUD.Example.COM ") == "cloud.example.com"   # 页面交来的地址与宿主的写法对得上
     bridge._cloud_halted = None
     _store(tmp_path).set_halted(HOST, "")
     assert bridge._said_other_ends(_store(tmp_path), HOST) is False
@@ -193,17 +217,3 @@ def test_the_host_sees_that_the_line_of_the_accountant_went_when_cc_came(tmp_pat
         assert host.took_local() is True
     finally:
         host.stop()
-
-
-def test_while_waiting_for_the_tunnel_the_session_is_looked_at_all_along(tmp_path, monkeypatch):
-    """接线整条走：会计用着（没有隧道）100 秒，被接走，隧道跟着来。等待的步子最长 30 秒，换手只有两秒，也要看得见。"""
-    ctl = tmp_path / "ctl"
-    ctl.mkdir()
-    monkeypatch.setattr(own_session, "here", lambda: False)
-    for left, wanted in ((100, True), (60, False)):       # 60：她 40 秒前自己走了
-        clock = [0.0]
-        (ctl / protocol.SESSION_FILE).write_bytes(protocol.encode_session(protocol.new_session()))
-        monkeypatch.setattr(own_session, "active_now", lambda left=left, clock=clock: clock[0] < left or clock[0] >= 102)
-        link = cloud_side.connect(lambda: False, find=lambda clock=clock: tmp_path if clock[0] >= 104 else None,
-                                  sleep=lambda s, clock=clock: clock.__setitem__(0, clock[0] + s), clock=lambda clock=clock: clock[0])
-        assert link.taken is wanted, left

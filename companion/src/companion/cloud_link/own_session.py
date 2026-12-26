@@ -9,8 +9,8 @@
 - 会计那个会话里也会由启动文件夹拉起一份云端 CC。她的登录程序把本机的盘都带上去时，那一份也看得到隧道盘。两份抢着取任务会乱，
   所以不在 CC 自己会话里的那份，看到本账号另有 CC 自己的会话就等着（:func:`stand_by`），没有才照旧干活（主机不认启动程序时）。
 
-主机要是每人只给一个会话（不认启动程序），连上去接到的就是会计正用着的那个。:class:`Watch` 给会计会话里的云端 CC 用：没有隧道时这个会话
-一直有人连着、随即隧道来了 = 那个人刚被接走；它报给桥，桥把会话还给她（``tomo_bridge._give_back``）。
+主机要是每人只给一个会话（不认启动程序），连上去接到的就是会计正用着的那个。云端 CC 用 :class:`Watch` 看着：
+另一台电脑上的人正连着，随即换成了桥那台 = 她刚被接走；报给桥，桥把会话还给她（``tomo_bridge._give_back``）。
 
 只读会话信息（``WTSQuerySessionInformation``），不碰任何会话。读不到按「没有自己的会话」算，行为同以前。
 """
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 import time
 from typing import Callable, Iterable, Optional
 
@@ -27,11 +28,10 @@ log = get_logger(__name__)
 
 PROGRAM = "cmd.exe /c title Pearnly CC"
 
-_INITIAL_PROGRAM, _USER, _DOMAIN, _STATE = 0, 5, 7, 8   # WTS_INFO_CLASS
+_INITIAL_PROGRAM, _USER, _DOMAIN, _STATE, _CLIENT = 0, 5, 7, 8, 10   # WTS_INFO_CLASS
 _ACTIVE = 0            # WTSActive：有人连着
-USED_SECONDS = 20.0    # 没有隧道却有人连着这么久：是人在用，不是桥刚连上、隧道盘还没出来
-HANDOVER_SECONDS = 5.0   # 那个人断开到隧道来的会话接上，不超过这么久才算「被接走」；再久是她自己先走了
-STILL_SECONDS = 45.0   # 换手快得没看见断开：一直连着这么久（桥连上到拿到会话最多三十来秒）也算
+USED_SECONDS = 20.0    # 连着这么久才算在用
+HANDOVER_SECONDS = 5.0   # 她断开到别的电脑接上，不超过这么久才算「被接走」；再久是她自己先走了
 
 
 def mine(current: int, rows: Iterable[tuple]) -> bool:
@@ -105,32 +105,55 @@ def _answer(rule: Callable[[int, list], bool], read) -> bool:
 
 
 class Watch:
-    """等隧道期间每秒看一次这个会话有没有人连着（:meth:`note`）；拿到会话时 :meth:`taken` 答「刚才在用的人是不是被接走了」。"""
+    """这个会话里连着的是哪台电脑，每秒看一次（:meth:`note`）。桥交来新会话时 :meth:`taken` 答：刚才在用的是不是别的电脑上的人、
+    现在被接过来了。那一段里桥交过会话的是另一台电脑的 CC，不是人，不算。"""
 
-    def __init__(self, active: Optional[Callable[[], bool]] = None, clock: Callable[[], float] = time.monotonic) -> None:
-        self._active, self._clock = active or active_now, clock
-        self._since: Optional[float] = None   # 这一段有人连着，从什么时候起
-        self._left: Optional[float] = None    # 上一段「人在用」什么时候断的
+    def __init__(self, client: Optional[Callable[[], str]] = None, clock: Callable[[], float] = time.monotonic) -> None:
+        self._client, self._clock, self._lock = client or client_now, clock, threading.Lock()
+        self._name, self._since, self._cc = "", 0.0, False    # 此刻连着的电脑、从什么时候起、它是不是 CC
+        self._left: Optional[tuple] = None                    # 上一个在用的人：（电脑，什么时候断的）
 
     def note(self) -> None:
-        now, on = self._clock(), self._active()
-        if on and self._since is None:
-            self._since = now
-        elif not on and self._since is not None:
-            self._left = now if now - self._since >= USED_SECONDS else self._left
-            self._since = None
+        name, now = self._client(), self._clock()
+        with self._lock:
+            if name == self._name:
+                return
+            if self._name and not self._cc and now - self._since >= USED_SECONDS:
+                self._left = (self._name, now)
+            self._name, self._since, self._cc = name, now, False
 
     def taken(self) -> bool:
-        if self._since is None:
-            return False
-        return self._clock() - self._since >= STILL_SECONDS or \
-            (self._left is not None and self._since - self._left <= HANDOVER_SECONDS)
+        self.note()
+        with self._lock:
+            left, self._left = self._left, None               # 只算一次：她拿回去、CC 之后再连上来，要重新看
+            self._cc = bool(self._name)
+            return left is not None and bool(self._name) and left[0] != self._name and self._since - left[1] <= HANDOVER_SECONDS
+
+    def run(self) -> None:
+        while True:
+            self.note()
+            time.sleep(1.0)
 
 
-def active_now() -> bool:
-    """本进程所在的会话此刻有没有人连着；不是 Windows、读不了回 False。"""
+WATCH = Watch(client=lambda: client_now())
+
+
+_watching = False
+
+
+def start_watch() -> None:
+    """云端 CC 起来时调（``cloud_side.start``）：后台每秒看一眼，只读；一个进程只起一条线程。"""
+    global _watching
+    if _watching:
+        return
+    _watching = True
+    threading.Thread(target=WATCH.run, name="cloud-session-watch", daemon=True).start()
+
+
+def client_now() -> str:
+    """本进程所在的会话此刻是哪台电脑连着（电脑名）；没人连着、不是 Windows、读不了回空串。"""
     if sys.platform != "win32":
-        return False
+        return ""
     import ctypes
     from ctypes import wintypes
 
@@ -139,15 +162,21 @@ def active_now() -> bool:
         wts.WTSQuerySessionInformationW.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_int,
                                                     ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.DWORD)]
         wts.WTSFreeMemory.argtypes, wts.WTSFreeMemory.restype = [ctypes.c_void_p], None
-        found, size = ctypes.c_void_p(), wintypes.DWORD()
-        if not wts.WTSQuerySessionInformationW(None, 0xFFFFFFFF, _STATE, ctypes.byref(found), ctypes.byref(size)):   # 当前会话
-            return False
-        try:
-            return ctypes.c_int.from_address(found.value).value == _ACTIVE
-        finally:
-            wts.WTSFreeMemory(found)
+
+        def ask(what: int, read):
+            found, size = ctypes.c_void_p(), wintypes.DWORD()
+            if not wts.WTSQuerySessionInformationW(None, 0xFFFFFFFF, what, ctypes.byref(found), ctypes.byref(size)):   # 当前会话
+                return None
+            try:
+                return read(found.value)
+            finally:
+                wts.WTSFreeMemory(found)
+
+        if ask(_STATE, lambda at: ctypes.c_int.from_address(at).value) != _ACTIVE:
+            return ""
+        return str(ask(_CLIENT, ctypes.wstring_at) or "").upper()
     except Exception:  # noqa: BLE001
-        return False
+        return ""
 
 
 def here(read: Optional[Callable[[], Optional[tuple]]] = None) -> bool:
@@ -160,4 +189,4 @@ def stand_by(read: Optional[Callable[[], Optional[tuple]]] = None) -> bool:
     return _answer(elsewhere, read)
 
 
-__all__ = ["PROGRAM", "Watch", "active_now", "elsewhere", "here", "mine", "stand_by"]
+__all__ = ["PROGRAM", "WATCH", "Watch", "client_now", "elsewhere", "here", "mine", "stand_by", "start_watch"]

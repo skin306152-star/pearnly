@@ -253,6 +253,10 @@ def uninstall_script(pid: int, base: Path) -> str:
         f"Wait-Process -Id {int(pid)} -ErrorAction SilentlyContinue",
         "$before = Test-Path -LiteralPath " + _ps(base),
         *removal_lines(),
+        # 会计那个会话里也有一份从这个目录起的（own_session：它只等着）：不结束它，目录删不掉、再绑定时安装脚本又当成「已在跑」
+        "Get-Process -Name companion -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ([string]$_.Path).StartsWith("
+        + _ps(str(base) + "\\") + ", [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue",
+        "Start-Sleep -Seconds 1",
         *_link_lines(base, "Remove-Item -LiteralPath $p -Force"),
         "$m = Join-Path " + _ps(base) + " " + _ps(MARKER),
         "$ok = (Test-Path -LiteralPath $m) -and ([string](Get-Content -LiteralPath $m -Raw)).Trim() -eq " + _ps(MARKER_TEXT.strip()),

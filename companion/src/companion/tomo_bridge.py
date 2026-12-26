@@ -127,6 +127,16 @@ AUTO_INSTALL_LOGOFF_WAIT = 30.0
 AUTO_INSTALL_START_WAIT = 120.0
 
 
+def _host_key(name) -> str:
+    """地址按存连接时的规则规范（同 ``CloudHost.host``）；不合规照原样。"""
+    from .cloud_link import rdp
+
+    try:
+        return rdp.host(name)
+    except rdp.RdpValueError:
+        return str(name)
+
+
 def _host_connected(host) -> bool:
     """宿主的连接窗口是不是已连接（已登录）。"""
     from .cloud_link import settings_link
@@ -1133,7 +1143,7 @@ class TomoBridge(QObject):
             user, password = found
             found = None
         store, session_rdp, via, program = self._cloud_links(), self._session_rdp(), self._device_name(), self._cloud_program
-        self._cloud_agreed = host if self._said_other_ends(store, host) else ""
+        self._cloud_agreed = _host_key(host) if self._said_other_ends(store, host) else ""
 
         def work() -> dict:
             nonlocal password

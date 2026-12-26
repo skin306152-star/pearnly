@@ -265,6 +265,14 @@ class CloudLink:
             while self.generation == generation and not stop():
                 self._changed.wait(step)
 
+    def look_who_was_there(self) -> None:
+        """桥交来新会话（第一次、之后每次连上）时重新判断一次，旧结论不留。"""
+        from . import own_session
+
+        self.taken = own_session.WATCH.taken()
+        if self.taken:
+            log.info("这个云端会话刚才有别的电脑上的人在用，被接过来了：告诉桥还回去")
+
     def refresh(self) -> Optional[protocol.Session]:
         """``ctl`` 里有新会话文件就换上并回它；没有回 None。"""
         with self._lock:
@@ -272,6 +280,7 @@ class CloudLink:
             if fresh is None:
                 return None
             self._session = fresh
+            self.look_who_was_there()
             for listener in list(self._listeners):
                 listener(fresh)
         log.info("云端会话已换新")
@@ -282,18 +291,12 @@ def connect(stop: Callable[[], bool], *, find: Callable[[], Optional[Path]] = fi
             take: Callable[[Path], Optional[protocol.Session]] = take_session,
             sleep: Callable[[float], None] = time.sleep, first: float = BACKOFF_FIRST,
             most: float = BACKOFF_MOST, watch_factory=None,
-            clock: Callable[[], float] = time.monotonic, watch=None) -> Optional[CloudLink]:
+            clock: Callable[[], float] = time.monotonic) -> Optional[CloudLink]:
     """等到隧道盘与会话文件都在：回 :class:`CloudLink`；等的时候 ``stop()`` 为真回 None。
 
     没有隧道盘：1 秒起翻倍、最多 30 秒探一次（探不到的盘符立即失败，不费事）。有隧道盘没会话：盯着 ``ctl``，桥一写新会话就接，
     最多等 ``most`` 秒再看一遍兜底。11-28 真机：以前一律退避到 15 分钟，桥重连后云端要等 3.5 分钟以上才接上。"""
     from . import own_session
-
-    watch, ended = watch or own_session.Watch(clock=clock), stop
-
-    def stop() -> bool:   # 等的每一秒都会问要不要停：顺带看这个会话有没有人连着
-        watch.note()
-        return ended()
 
     wait, said, asked = first, "", None
     while not stop():
@@ -313,9 +316,7 @@ def connect(stop: Callable[[], bool], *, find: Callable[[], Optional[Path]] = fi
                 except OSError:
                     pass
             link = CloudLink(root, session, take=take)
-            link.taken = watch.taken() and not own_session.here()
-            if link.taken:
-                log.info("这个云端会话刚才有人在用，被接过来了：告诉桥还回去")
+            link.look_who_was_there()
             return link
         state = NO_TUNNEL if root is None else "no_session"
         if state != said:
@@ -704,8 +705,9 @@ def install(link: CloudLink, *, watch: bool = True, watch_factory=None, **option
 
 def start(stop: Callable[[], bool], **kwargs) -> Optional[Running]:
     """云端模式启动时调：等隧道与会话（:func:`connect`）、装上 transport。等的时候要停回 None。"""
-    from . import dir_watch
+    from . import dir_watch, own_session
 
+    own_session.start_watch()
     kwargs.setdefault("watch_factory", dir_watch.open_watcher)
     link = connect(stop, **kwargs)
     return install(link) if link is not None else None

@@ -534,3 +534,11 @@ def test_a_connect_made_while_waiting_for_the_receipt_is_kept(tmp_path, vault, m
 
 def test_the_new_ctl_kinds_are_swept_with_the_other_state_files():
     assert ctl_files.UNINSTALL_FILE in ctl_files.FILES and ctl_files.UNINSTALLED_FILE in ctl_files.FILES
+
+
+def test_removal_ends_the_copy_in_the_other_session_before_deleting_the_folder(tmp_path):
+    """会计会话里那份云端 CC 从同一个目录起（12-26）：占着文件目录就删不掉，再绑定时安装脚本又当成已在跑。只结束从我们目录起的。"""
+    script = cloud_self.uninstall_script(7, tmp_path / "CC-Cloud")
+    ends = script.index("Stop-Process -Force")
+    assert script.index("Wait-Process -Id 7") < ends < script.index("-Recurse -Force -ErrorAction SilentlyContinue }")
+    assert "Get-Process -Name companion" in script and "$_.Path).StartsWith('" + str(tmp_path / "CC-Cloud") + "\\', " in script
