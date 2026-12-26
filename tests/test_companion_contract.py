@@ -1757,11 +1757,9 @@ class WriteDispatch(unittest.TestCase):
             if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "LOCATION_KEYS")))
         settings = method_source_of(COMPANION / "worker.py", "_task_settings")
         read = set(re.findall(r"""payload or \{\}\)\.get\(['"]([a-z_]+)['"]\)""", settings))
-        # account_uid：云端成员没带账套时看有没有文件号（12-01）；领单时由 wire_location.localize 写上（UID_KEY）
-        self.assertEqual(read, {"account_set", "account_root", "account_uid"})
-        uid_key = next(node.value.value for node in ast.parse(self.LOCATION.read_text(encoding="utf-8")).body
-                       if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "UID_KEY")
-        self.assertTrue(read <= keys | {uid_key})
+        # 没带账套的一律不写（用户 12-01），云端成员也不再看文件号
+        self.assertEqual(read, {"account_set", "account_root"})
+        self.assertTrue(read <= keys)
 
 
 class PoolRequests(unittest.TestCase):
