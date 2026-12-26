@@ -111,6 +111,7 @@ AUTO_INSTALL_CONNECT_WAIT = 90.0
 # 让开时每隔多久看一次本机的登录程序关了没有、连着几次没有才连回去（约 30 秒：她关了马上又开、程序重连的空当不抢）
 LOCAL_LOOK_MS = 10_000
 COLLIDE_AGAIN = 300.0   # 换了号重连后，这么久以内又撞上：主机不给单独的会话，认定共用
+APP_REFUSED = 5         # RemoteApp 会话连着这么多次登录上就断、云端没有动静：退到兜底的桌面会话
 UNHEARD_MS = 95_000   # 连上以后云端那份 CC 这么久一声没有：多半落进了别人的会话
 LANDED_MS = 3_000   # 连上以后过这么久看：会计在本机的那条连接还在不在（不在 = 接走了她的会话）
 LOCAL_FREE_TIMES = 3
@@ -276,6 +277,7 @@ class TomoBridge(QObject):
         self._cloud_halted = None
         self._cloud_agreed = ""   # 人在「别处的登录将断开」之后点的连接：接到会计的会话是他要的，不还回去
         self._cloud_moved: dict = {}   # 主机 → 上次换号重连的时刻（_collided）
+        self._app_dropped: tuple = (0, None)   # RemoteApp 会话登录上又断、云端一声没有，连着几次、数到哪一次连接（_app_refused）
         self._app_retried: set = set()   # RemoteApp 会话里没回音、已经原样再连过一次的主机（_unheard）
         self._cloud_landed = None   # 已经替它看过「有没有接走本机会计」的那个宿主
 
@@ -1366,6 +1368,7 @@ class TomoBridge(QObject):
         if (getattr(host, "cloud_state", None) or {}).get("taken") is True:
             self._later(0, lambda: self._give_back(host))
             return
+        self._app_refused(host, snapshot)
         landed = (host, getattr(host, "epoch", None))   # 每次连上都看：断线很久后自己重连，正是容易认错的时候
         if getattr(snapshot, "state", None) is not State.CONNECTED or self._cloud_landed == landed:
             return
@@ -1375,6 +1378,22 @@ class TomoBridge(QObject):
                         (self._collided(host, "接走了本机的会计") or self._give_back(host)))
         if self._link_seen(name):
             self._later(UNHEARD_MS, lambda: self._cloud_landed == landed and self._unheard(host))
+
+    def _app_refused(self, host, snapshot) -> None:
+        """RemoteApp 会话登录上了又马上断、云端那份 CC 一声没有，连着 :data:`APP_REFUSED` 次：主机不许这种会话，退到兜底。
+        没登录上的（断网、主机关着）不算；中间有过一次动静就重新数。"""
+        from .cloud_link.session import State
+
+        count, last = self._app_dropped
+        landed = (host, getattr(host, "epoch", None))
+        if getattr(host, "app", False) is not True or getattr(snapshot, "state", None) is not State.RETRY_WAIT or \
+                self._cloud_landed != landed or last == landed or not callable(getattr(host, "heard", None)):
+            return
+        count = 0 if host.heard() else count + 1
+        self._app_dropped = (count, landed)
+        if count >= APP_REFUSED:
+            self._app_dropped = (0, landed)
+            self._later(0, lambda: self._cloud_host is host and self._collided(host, "登录上就断"))
 
     def _unheard(self, host) -> None:
         """连上这么久云端那份 CC 一声没有：主机不许 RemoteApp，或（兜底的桌面会话）落进了别人的会话，那里的云端 CC 不取会话

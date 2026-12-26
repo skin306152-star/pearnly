@@ -509,3 +509,33 @@ def test_no_answer_in_the_session_of_cc_is_tried_once_more_before_the_fallback(t
         [fn for ms, fn in later if ms == tomo_bridge.UNHEARD_MS][-1]()
         numbers.append((_store(tmp_path).get(HOST).session_no, len(made)))
     assert numbers == [(0, 2), (1, 3)]
+
+
+def test_a_host_that_throws_the_session_of_cc_out_every_time_gets_the_fallback(tmp_path, vault):  # noqa: F811
+    from companion import tomo_bridge
+
+    bridge, made, _later = _bridge(tmp_path)
+    host, heard = made[0], [False]
+    connected, waiting = Snapshot(State.CONNECTED, None, None, "", 0, None), Snapshot(State.RETRY_WAIT, None, Outcome.DROPPED, "", 1, 0.0)
+    host.app, host.heard, host.aside = True, (lambda: heard[0]), False
+    host.session = type("S", (), {"snapshot": lambda self: connected})()
+
+    def drop(epoch, lands=True):
+        host.epoch = epoch
+        if lands:
+            bridge._cloud_changed(connected)
+        bridge._cloud_changed(waiting)
+        bridge._cloud_changed(waiting)                      # 同一次断开报两遍只算一次
+
+    for n in range(tomo_bridge.APP_REFUSED - 1):
+        drop(n)
+    heard[0] = True                                         # 中间有过动静：重新数
+    drop(100)
+    heard[0] = False
+    for n in range(20):                                     # 断网：没登录上，不算
+        drop(200 + n, lands=False)
+    for n in range(tomo_bridge.APP_REFUSED - 1):
+        drop(300 + n)
+    assert len(made) == 1 and _store(tmp_path).get(HOST).session_no == 0
+    drop(400)
+    assert len(made) == 2 and _store(tmp_path).get(HOST).session_no == 1
