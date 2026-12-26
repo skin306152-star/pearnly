@@ -3,14 +3,20 @@
 对话页（CC）的界面语言另按这台设备记住的走（规则见 `ui_language`）：记在本站的 `pearnly_locale`
 （身份服务的写法，下次登录也按它向身份服务要登录页语言），对话页的请求带着页面当前的语言（`use_page_language`）。
 """
+import contextlib
+import time
+
 import frappe
 from frappe import _
-from pearnly_core.account import oidc_session, ui_language
+from pearnly_core.account import after_response, oidc_session, ui_language, user_defaults
+from pearnly_core.execution import state as pearnly_state
 
 LANGUAGES = {"th": "th", "zh": "zh-CN", "en": "en", "ja": "ja"}
 # 这台设备的界面语言（浏览器能留多久就留多久：Chrome 最长 400 天）；退出登录不清
 DEVICE_COOKIE = "pearnly_locale"
 DEVICE_DAYS = 400
+# 本站已换、身份服务那边还没写成的语言：写成就清掉，没写成下次登录再写
+PENDING = "pearnly_pending_locale"
 # 对话页每个请求带着页面当前的界面语言（frontend/assistant/src/lib/frappe.ts）
 PAGE_LANGUAGE_HEADER = "X-Pearnly-Lang"
 
@@ -68,7 +74,49 @@ def _sync_or_defer(language):
     # Frappe sessions can outlive an OIDC session. Language is a profile preference,
     # so remember the choice and synchronize it on the next verified SSO login.
     pending = None if oidc_session.update_locale(LANGUAGES[language]) else language
-    frappe.defaults.set_user_default("pearnly_pending_locale", pending)
+    frappe.defaults.set_user_default(PENDING, pending)
+
+
+@contextlib.contextmanager
+def one_at_a_time(user):
+    """同一个人几处同时登录时，改他的资料与默认值排队做，不然互相撞（记录已被别人改过 / 死锁），登录就报错。
+    拿到以后先提交一次才看得到前一个写的；走完提交了才放手。等太久就不等了，照旧直接做。"""
+    lock = pearnly_state.store().lock(f"pearnly_login_profile:{user}", timeout=30, blocking_timeout=10)
+    held = lock.acquire()
+    try:
+        frappe.db.commit()
+        yield
+        frappe.db.commit()
+    finally:
+        if held:
+            with contextlib.suppress(Exception):  # 超过 30 秒已自动放开
+                lock.release()
+
+
+def _write_back(user, language, chosen_at):
+    """响应发出之后把登录时定下的语言写回身份服务（要 4 趟请求，线上 0.4–1 秒，不让用户等）。
+
+    写不成（登录服务不通、凭据失效）就留着待同步，下次登录再写。登录之后用户又自己改过语言的，不拿旧的盖掉。"""
+    if user_defaults.current(PENDING, user) != language:
+        return
+    frappe.db.commit()  # 等登录服务时不占着事务；之后也才看得到别的请求这期间提交的
+    if not oidc_session.update_locale(LANGUAGES[language], chosen_at=chosen_at):
+        frappe.logger("pearnly.identity").warning("after sign-in: the language was not written back; kept for the next sign-in")
+        return
+    with one_at_a_time(user):
+        if user_defaults.current(PENDING, user) == language:
+            frappe.defaults.set_user_default(PENDING, None, user)
+
+
+def _keep_for_write_back(user, language, claim_locale):
+    """身份服务给的已经是这个语言：不用写，清掉以前没写成的；不是：记成待同步，响应之后写。"""
+    if claim_locale == LANGUAGES[language]:
+        if user_defaults.current(PENDING, user):
+            frappe.defaults.set_user_default(PENDING, None, user)
+        return
+    frappe.defaults.set_user_default(PENDING, language, user)
+    chosen_at = time.time()
+    after_response.run("language", lambda: _write_back(user, language, chosen_at))
 
 
 def finish_login_locale(user, claim_locale, shown=None, picked=False):
@@ -76,12 +124,11 @@ def finish_login_locale(user, claim_locale, shown=None, picked=False):
     picked：那是用户在登录页上点选的。
 
     这次登录给这台设备定了新语言（登录页上点的，或这台设备第一次登录时登录页显示的）：记在这台设备上，也当作账号的新语言，
-    与产品里改语言同一条路写回身份服务（2026-10-12 用户：登录页选了英文，进去却是账号里存的中文；2026-10-13：没点、
-    只是按系统语言显示的泰文，新设备上进去同样要是泰文）。其次是之前没同步成功的选择，最后才是账号里存的。"""
+    响应发出之后写回身份服务（`_write_back`；2026-10-12 用户：登录页选了英文，进去却是账号里存的中文；2026-10-13：没点、只是按系统语言显示的泰文，新设备上进去同样要是泰文）。其次是之前没同步成功的选择，最后才是账号里存的。"""
     choice = sign_in_choice(shown, picked)
-    pending = choice or frappe.defaults.get_user_default("pearnly_pending_locale", user=user)
+    pending = choice or user_defaults.current(PENDING, user)
     if pending in LANGUAGES:
-        _sync_or_defer(pending)
+        _keep_for_write_back(user, pending, claim_locale)
         locale = LANGUAGES[pending]
     else:
         locale = claim_locale

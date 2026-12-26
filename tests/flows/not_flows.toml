@@ -21,7 +21,7 @@ reason = "控制面成员私有接口：只收产品站点经私有通道转来�
 
 [[file]]
 file = "apps/pearnly_core/pearnly_core/identity.py"
-reason = "身份绑定与登录回调：bind_identity 只给开户脚本和系统管理员在后台调（没有页面），callback 是身份服务登录跳回来的协议入口，要真身份服务与浏览器登录；离线由 pearnly_core.account.test_identity_callback 等候选检查守住"
+reason = "身份绑定与登录回调：bind_identity 只给开户脚本和系统管理员在后台调（没有页面），callback 是身份服务登录跳回来的协议入口，要真身份服务与浏览器登录；真 Keycloak 的成功 / 失败 / 权限 / 并发 / 换密钥与请求趟数由登录实验栈 scripts/entry-login-lab.sh callback 守住，离线由 pearnly_core.account.test_identity_callback 等候选检查守住"
 
 [[file]]
 file = "apps/pearnly_core/pearnly_core/account/line_login.py"
