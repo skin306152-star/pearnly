@@ -4,7 +4,19 @@ import datetime as dt, os, random, time
 from decimal import Decimal as D
 import pytest
 from companion import stock_chain, stock_recost, stock_replay
-from test_cost_recalc_samples import CODE, _open_book, _do, _lot
+from test_cost_recalc_samples import CODE, _open_book, _lot
+import itertools
+_N = itertools.count(1)
+
+
+def _do(book, kind, day, qty, amount):
+    """同 test_cost_recalc_samples._do，参考号每张不同：原来用「动作 + 日期」，同一天两张销货会撞单号。"""
+    ref = f"{'P' if kind == '0' else 'S'}{next(_N):05d}"
+    if kind == "0": res = _buy(book, _purchase([_item(CODE, qty, float(amount), "stock_item")], docdate=day, ref_no=ref))
+    elif kind == "9": res = _sell(book, _sale([_item(CODE, qty, 500.0 * qty, "stock_sale")], docdate=day, ref_no=ref))
+    else: res = _write(book, _entry("OU", [_line(CODE, qty)], docdate_be=day))
+    assert res.ok, (kind, day, res.error)
+    return res
 from test_dbf_stock import book, _set_row, _write, _entry, _line  # noqa: F401
 from test_stock_location import COGS_ACC, INVENTORY_ACC, _append, _buy, _item, _purchase, _rows, _sale, _sell, _stloc, acct  # noqa: F401
 from test_void_rechain import _void
