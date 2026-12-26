@@ -18,12 +18,13 @@ Express 手工存一张单，会当场把这件存货后面的旧出库重算，
 （真机 k2 / k4）。
 
 只改这些（真机前后快照逐表比出来的）：
-- STCRD 旧出库（POSOPR 6）：UNITPR / TRNVAL / XUNITPR / XTRNVAL 与写前三栏；旧销货（9）：只改 XUNITPR / XTRNVAL 与写前三栏，
+- STCRD 旧领用（POSOPR 6）、旧调减（8）：UNITPR / TRNVAL / XUNITPR / XTRNVAL 与写前三栏；旧销货（9）：只改 XUNITPR / XTRNVAL 与写前三栏，
   UNITPR / TRNVAL 是售价不动；旧的增加行：写前三栏，平均成本的进货（0）另有 VALCHG。
 - GLJNLIT：被改出库 / 销货那张凭证的成本借贷两行各加差额（同科目几件货合成一行，只能按差额改）；旧进货的差额变了，存货借方与
   「ปรับต้นทุนโดยโปรแกรม」那一行跟着改，差额没了那一行打删除标记。
 - STLOC 的当期货值按**每张旧单自己的会计期**加减；总货值、分仓货值、批次链由 ``stock_costing.Book`` 收尾时一并记。
-别的行型（调减、盘亏、调出、退货……）还没有 Express 的样本：窗口里有它们无妨，但重走后它们的数要变时，这条链不重走。
+别的行型（盘亏、调出、退供应商、客户退货……）的改法还没接：窗口里有它们无妨，但重走后它们的数要变（或退货前面有行变了）时，
+这条链不重走。
 """
 
 from __future__ import annotations
@@ -64,11 +65,13 @@ WHY_OWN = "own_rows"              # 本单自己的行重走出来与已经记�
 
 _CENT = Decimal("0.01")
 _NEAR = Decimal("0.005")
-ISSUE, SALE, PURCHASE = S.STCRD_POSOPR_ISSUE, S.STCRD_POSOPR, S.STCRD_POSOPR_PURCHASE
-COST_SEQIT = {SALE: ("8", "9"), ISSUE: ("1", "1")}   # 成本凭证的 (借, 贷) 行 SEQIT
+ISSUE, SALE, PURCHASE, ADJUST, RETURN = S.STCRD_POSOPR_ISSUE, S.STCRD_POSOPR, S.STCRD_POSOPR_PURCHASE, S.STCRD_POSOPR_ADJUST, "2"
+# 成本凭证的 (借, 贷) 行 SEQIT：销货 8 / 9；领用、调减都是 1（真机 OU0000002、JU0000001：贷存货、借单上的对方科目）
+COST_SEQIT = {SALE: ("8", "9"), ISSUE: ("1", "1"), ADJUST: ("1", "1")}
+_COUNTER = {ISSUE: "ACCNUMDR", ADJUST: "ACCNUMCR"}   # 库存单明细上记对方科目的栏
 COST_CHANGE_TEXT = "ปรับต้นทุนโดยโปรแกรม"   # Express 自己记的摘要（``purchase_lines`` 写本单时用同一句）
 _FIELDS = ("STKCOD", "LOCCOD", "DOCNUM", "SEQNUM", "DOCDAT", "POSOPR", "TRNQTY", "UNITPR", "TRNVAL", "XTRNQTY", "XUNITPR", "XTRNVAL",
-           "MLOTNUM", "MREMBAL", "MREMVAL", "VALCHG", "LOTBAL", "LOTVAL", "LUNITPR", "ACCNUMDR")
+           "MLOTNUM", "MREMBAL", "MREMVAL", "VALCHG", "LOTBAL", "LOTVAL", "LUNITPR", "ACCNUMDR", "ACCNUMCR")
 
 
 class Left(Exception):
@@ -273,7 +276,16 @@ def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, 
             result.own[one.move.head] = one
             continue
         _diff(card, one, result, digits, has_change)
+    _no_return_after_a_change(window, result)
     return result
+
+
+def _no_return_after_a_change(window: List[Card], result: "Result") -> None:
+    """客户退货（POSOPR 2）的货值跟着原销货的成本走（真机第 7 组：销货 300 → 750，退回的那 1 个 100 → 250）；哪张退货对哪张销货
+    还没接。窗口里有成本变了的行、它后面又有退货：这条链不重走，不拿退货的旧货值往下算。"""
+    changed = [card.move.head for card, _old, _new in [*result.costs, *result.changes]]
+    if changed and any(card.posopr == RETURN and card.move.head > min(changed) for card in window):
+        raise Left(WHY_KIND, "a customer return follows a row whose cost changed")
 
 
 def _not_behind_the_lot_in_use(window: List[Card], own_moves, now: Optional[stock_chain.Chain]) -> None:
@@ -316,6 +328,7 @@ def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since
     result = Result(end, left, {})
     for one in seen:
         _diff(by_number[one.move.ref], one, result, digits, has_change)
+    _no_return_after_a_change(kept, result)
     return result
 
 
@@ -365,10 +378,11 @@ def _diff(card: Card, seen: stock_replay.Seen, result: Result, digits: int, has_
             if posopr not in COST_SEQIT:
                 raise Left(WHY_KIND, f"POSOPR {posopr}")
             qty, trade = -seen.move.qty, abs(_dec(raw.get("TRNQTY")))
-            put("XTRNVAL", seen.cost)
+            sign = -1 if _dec(raw.get("XTRNVAL")) < 0 else 1   # 调减的货值在表里带负号（真机 JU0000001：-100 → -250）
+            put("XTRNVAL", sign * seen.cost)
             put("XUNITPR", price_digits.rounded(seen.cost / qty, digits) if qty else Decimal(0))
-            if posopr == ISSUE:   # 领用的 UNITPR / TRNVAL 就是成本（交易单位的单价）；销货的是售价，不动
-                put("TRNVAL", seen.cost)
+            if posopr != SALE:   # 领用、调减的 UNITPR / TRNVAL 就是成本（交易单位的单价）；销货的是售价，不动
+                put("TRNVAL", sign * seen.cost)
                 put("UNITPR", price_digits.rounded(seen.cost / trade, digits) if trade else Decimal(0))
             result.costs.append((card, old_cost, seen.cost))
             result.worth.append((raw["DOCDAT"], loc, old_cost - seen.cost))
@@ -429,7 +443,7 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
         inventory, cost = accounts[slot[0]]
         for card, old, new in result.costs:
             debit, credit = COST_SEQIT[card.posopr]
-            expense = str(card.raw.get("ACCNUMDR") or "").strip() if card.posopr == ISSUE else cost
+            expense = str(card.raw.get(_COUNTER[card.posopr]) or "").strip() if card.posopr in _COUNTER else cost
             for key in ((card.docnum, debit, S.TRNTYP_DEBIT, expense), (card.docnum, credit, S.TRNTYP_CREDIT, inventory)):
                 deltas[key] = deltas.get(key, Decimal(0)) + new - old
         for card, old, new in result.changes:
