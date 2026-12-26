@@ -87,3 +87,38 @@ def test_voiding_the_late_increase_puts_the_return_back_at_its_old_cost(book):  
     assert lines == [100.0, 100.0]
     master = _rows(book, "STMAS", STKCOD=CODE)[0]
     assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (7.0, 700.0)
+
+
+def _two_rows(returned):
+    """窗口里一张销货（3 个，账上成本 300）和退它 1 个的退货（账上成本 ``returned``）。"""
+    from companion import stock_replay
+    sale = stock_recost.Card(1, {"POSOPR": "9", "DOCNUM": "IV0000045", "SEQNUM": "  1", "XTRNQTY": 3.0, "XTRNVAL": 300.0},
+                             stock_replay.Move("202612059IV0000045     1", Decimal(-3), Decimal(0), Decimal(0), 1))
+    back = stock_recost.Card(2, {"POSOPR": "2", "DOCNUM": "SR0000001", "SEQNUM": "  1", "RDOCNUM": "IV0000045     1", "XTRNVAL": returned},
+                             stock_replay.Move("202612062SR0000001     1", Decimal(1), Decimal(str(returned)), Decimal(str(returned)), 2))
+    return [sale, back]
+
+
+def _walked(window, bal, val):
+    from companion import stock_chain
+    start = stock_chain.Chain("202612010RR0000121     1", Decimal(bal), Decimal(val))
+    seen, _end, _left = stock_recost._walk(window, [], start, [], method="A", digits=2, standard=Decimal(0))
+    return {one.move.ref: one for one in seen}
+
+
+def test_a_return_is_left_as_it_is_when_the_cost_of_its_sale_does_not_change():
+    """保险（第三批 12-26 审查）：原销货的成本没变（链 10 个 1,000，3 个仍是 300），退货就不动——哪怕账上的退货成本是人在 Express 里
+    改过的 80，不是「原销货单价 100 × 1」。拿掉这道保险，退货会被改成 100。"""
+    seen = _walked(_two_rows(80.0), 10, 1000)
+    assert (seen[1].cost, seen[2].move.value) == (Decimal(300), Decimal("80.0"))
+
+
+def test_a_return_whose_cost_was_changed_by_hand_stops_the_replay_when_its_sale_changes():
+    """保险：账上的退货成本（人改成 80）本来就不等于「账上原销货单价 100 × 1」，原销货的成本又要变（链 20 个 5,000，3 个成了 750）：
+    不知道退货该跟到哪个数，这条链不重走、照旧提示。没被改过的（100）照常跟到 250。"""
+    import pytest
+    with pytest.raises(stock_recost.Left) as left:
+        _walked(_two_rows(80.0), 20, 5000)
+    assert left.value.why == stock_recost.WHY_KIND
+    seen = _walked(_two_rows(100.0), 20, 5000)
+    assert (seen[1].cost, seen[2].move.value) == (Decimal(750), Decimal("250.00"))
