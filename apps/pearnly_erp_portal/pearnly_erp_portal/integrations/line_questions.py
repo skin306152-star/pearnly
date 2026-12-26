@@ -501,7 +501,7 @@ def _drive(payload, messages=()) -> list:
         if not getattr(frappe.local, AWAITING, None):
             messages = _start_next(payload)
             return [None, *messages] if getattr(frappe.local, AWAITING, None) else messages
-        if payload[WAITING][0] in (payload.get(SAVE_AFTER) or ()):
+        if payload[WAITING][0] in (payload.get(SAVE_AFTER) or ()) and _ready(payload[WAITING][0]) is not None:
             return [line_more.message(len(payload[WAITING]), _more_data(len(payload[WAITING])))]
         return _start_next(payload)
 

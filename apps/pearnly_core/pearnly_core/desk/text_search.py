@@ -25,8 +25,10 @@ _SARA_AM = re.compile("\u0e4d([\u0e48-\u0e4b]?)\u0e32")  # NFKC 把 ำ 拆成 �
 
 
 def spelled(text) -> str:
-    """「是不是同一个名字」用的写法：全半角、大小写、空白（含不换行空格）归一，泰文声调、标点都照原样留着。"""
-    return " ".join(_SARA_AM.sub("\\1\u0e33", unicodedata.normalize("NFKC", str(text or ""))).split()).casefold()
+    """「是不是同一个名字」用的写法：全半角、大小写、空白（含不换行空格）归一，看不见的字符（零宽空格、读码器的 GS 分隔符）去掉——库里
+    「等于」也不看它们；泰文声调、标点都照原样留着。"""
+    seen = "".join(char for char in str(text or "") if char in "\t\n\r\v\f" or unicodedata.category(char) not in ("Cc", "Cf"))
+    return " ".join(_SARA_AM.sub("\\1\u0e33", unicodedata.normalize("NFKC", seen)).split()).casefold()
 
 
 def same(first, second) -> bool:

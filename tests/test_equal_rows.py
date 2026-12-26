@@ -24,7 +24,8 @@ class Same(unittest.TestCase):
     def test_tone_marks_make_another_name_but_case_width_and_spaces_do_not(self):
         for first, second in ((TIGER, SHIRT), ("ผ้าขาว", "ผ้าข้าว"), ("ท่อ 1/2", "ท่อ 12"), ("1.5", "15")):
             self.assertFalse(text_search.same(first, second), (first, second))
-        for first, second in (("ABC  Co", "abc co"), ("ＡＢ", "ab"), ("a\u00a0b", "a b"), ("น้ำ", "น\u0e4d\u0e49า"), ("น้ำ", "น\u0e49\u0e4dา")):
+        for first, second in (("ABC  Co", "abc co"), ("ＡＢ", "ab"), ("a\u00a0b", "a b"), ("น้ำ", "น\u0e4d\u0e49า"), ("น้ำ", "น\u0e49\u0e4dา"), ("ปูน\u200bตราเสือ", TIGER),
+                              ("0108850001000019\x1d21A", "010885000100001921A"), ("ก\nข", "ก ข")):
             self.assertTrue(text_search.same(first, second), (first, second))
 
 
