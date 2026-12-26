@@ -728,12 +728,12 @@ def test_the_session_of_cc_itself_never_stops_for_a_host_that_is_slow_or_away():
     s.keep = True
     s.connect()
     waits = []
-    for _ in range(6):                                       # 主机关着：每次都连不上
+    for _ in range(15):                                      # 主机关着：每次都连不上
         s.on_disconnected(516, 0)
         waits.append(s.seconds_until_retry())
         clock.now += waits[-1]
         assert s.tick() is True
-    assert waits == [5, 15, 60, 120, 300, 300]
+    assert waits == [5, 15, 30] + [60] * 10 + [300, 300]
     broken[0] = True                                         # 后台画面起不来：抛给窗口记一笔，下一次照样排着
     s.on_disconnected(516, 0)
     clock.now += 300

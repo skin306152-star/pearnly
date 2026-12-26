@@ -22,8 +22,9 @@ from .reasons import Outcome
 RETRY_DELAYS = (60, 120, 240, 480)
 RETRY_MAX = 15 * 60
 STABLE_SECONDS = 10 * 60
-# CC 自己的 RemoteApp 会话（``CloudSession.keep``）要一直在线：头一次断了马上连，主机关着时最多隔 5 分钟看一次；连稳 2 分钟就算恢复
-KEEP_DELAYS = (5, 15, 60, 120)
+# CC 自己的 RemoteApp 会话（``CloudSession.keep``）要一直在线：头一次断了马上连，头十来分钟最多隔 1 分钟（网络刚好、主机刚起时不多等），
+# 再久（主机夜里关着）隔 5 分钟看一次；连稳 2 分钟就算恢复
+KEEP_DELAYS = (5, 15, 30) + (60,) * 10
 KEEP_MAX = 5 * 60
 KEEP_STABLE = 2 * 60
 # 「正在连接」最多等多久（秒）：到点控件还没报登录完成、也没报断开 / 登录失败，就按登录失败停住、关掉这次连接、不自动重连。
@@ -41,7 +42,7 @@ class State(str, Enum):
 
 
 def retry_delay(attempt: int, keep: bool = False) -> int:
-    """第 ``attempt`` 次重连（从 0 起）前等几秒：60、120、240、480，之后 900；``keep``：5、15、60、120，之后 300。"""
+    """第 ``attempt`` 次重连（从 0 起）前等几秒：60、120、240、480，之后 900；``keep``：5、15、30，十次 60，之后 300。"""
     delays, most = (KEEP_DELAYS, KEEP_MAX) if keep else (RETRY_DELAYS, RETRY_MAX)
     attempt = max(0, attempt)
     return delays[attempt] if attempt < len(delays) else most

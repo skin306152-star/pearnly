@@ -65,6 +65,7 @@ EXIT_REFUSED = 7
 
 OK = "ok"
 NO_TUNNEL = "no_tunnel"
+ASKED_WAIT = 2.0
 STAND_BY = "stand_by"   # 会话是交给另一份的（own_session.may_take）
 NO_HOST = "no_host"
 UNPAIRED = "unpaired"
@@ -323,10 +324,12 @@ def connect(stop: Callable[[], bool], *, find: Callable[[], Optional[Path]] = fi
         if state != said:
             log.info("云端等待隧道 · 状态=%s", state)
             said = state
+        before = asked
         if root is not None:
             asked = want_session(root, asked, clock())
         if root is not None and watch_factory is not None:
-            _wait_for_ctl(root, watch_factory, most, stop)
+            # 刚请过桥：它一般一秒内就写好，常赶在监视打开之前，过两秒先看一眼（12-27 真机：漏掉这次变化，白等了 30 秒）
+            _wait_for_ctl(root, watch_factory, most if asked == before else min(most, ASKED_WAIT), stop)
         else:
             _sleep_until(wait, stop, sleep)
             wait = min(most, wait * 2)
