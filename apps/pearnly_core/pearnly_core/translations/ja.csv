@@ -211,6 +211,8 @@ Continue,続ける
 Conversation not found,会話が見つかりません
 Copy,コピー
 Cost of goods sold,売上原価
+Costs of {0} from {1} were not recalculated. Recalculate this item's stock in Express (4 → 7 → 4),{0} の {1} 以降の原価は未再計算です。Express でこの商品の在庫を再計算してください（4 → 7 → 4）
+Costs of {0} from {1} were not recalculated. Run the stock recalculation for this item in Express (menu 4 → 7 → 4),{0} の {1} 以降の原価は再計算されていません。Express でこの商品の在庫再計算を実行してください（メニュー 4 → 7 → 4）
 Could not acquire the lock: {0},ロックを取得できません：{0}
 Could not call the model: {0},モデルを呼び出せません: {0}
 Could not create the OIDC client: {0} {1},OIDCクライアントの作成に失敗: {0} {1}
@@ -746,6 +748,7 @@ Reading companies and years from {0}…,{0} から会社と年度を読み込み
 Reading companies and years took too long. Please try again.,会社と年度の読み込みに時間がかかりすぎました。もう一度お試しください。
 Reading the account set timed out,会計データの読み取りがタイムアウトしました
 Reason,理由
+Recalculated the cost of {0} earlier documents as Express does: {1},Express と同じ方法で過去の伝票 {0} 件の原価を再計算しました：{1}
 Receipt Meta,受領メタ
 Receipts and simplified tax invoices are usually not claimed,レシートと簡易税票は通常控除しません
 Received,受領額
@@ -1814,9 +1817,9 @@ operator.report.state.saved,成功
 operator.report.state.skipped,スキップ
 operator.report.state.waiting,待機中
 operator.report.voided,取消済み {0}
-payment method,支払方法
 operator.sources_too_many,この月の未入力伝票は {0} 件を超えています。先に未処理一覧から一部を入力してください。
 operator.uploads_too_many,1つのタスクに登録できるファイルは {0} 件までです。残りは新しいタスクで登録してください。
+payment method,支払方法
 purchase.action.addLine,明細を追加
 purchase.action.new,仕入伝票を作成
 purchase.action.removeLine,削除
@@ -1850,6 +1853,8 @@ purchase.saving,保存中…
 purchase.subtitle,仕入伝票と支払明細を管理します。
 purchase.title,仕入記録
 push.address_cut,{0} の住所が Express の欄に収まりません。未入力：{1}
+push.cost_not_recalculated,{0} の {1} 以降の原価は未再計算です。Express でこの商品の在庫を再計算してください（4 → 7 → 4）
+push.cost_recalculated,Express と同じ方法で過去の伝票 {0} 件の原価を再計算しました：{1}
 push.ref_written,伝票番号 {0} が Express の欄に収まりません。入力した番号：{1}
 receivable,売掛金
 roster.add,オペレーターを追加

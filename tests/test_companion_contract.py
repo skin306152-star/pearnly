@@ -3123,6 +3123,46 @@ class AddressNotWritten(unittest.TestCase):
         self.assertEqual((len(rest), rest[-1]), (500, "…"))
 
 
+class OldCostsRecalculated(unittest.TestCase):
+    """写一张存货单时旧单成本跟着重算（12-26）：桌面版回执 ``notes.cost_recalculated`` / ``notes.cost_not_recalculated`` 经服务端净化
+    留在写账记录里（查得到改了哪几张、原成本与新成本），并显示在写成结果处；两端同名、原因码同一组。"""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
+        from pearnly_core.express_rules.push import common, cost_recalc, written_notes
+        cls.rules, cls.common, cls.notes = cost_recalc, common, written_notes
+
+    def test_both_ends_use_the_same_names_and_reasons(self):
+        desktop = module_constants(COMPANION / "stock_recost.py")
+        self.assertEqual((desktop["NOTE_DONE"], desktop["NOTE_LEFT"]), (self.rules.DONE_META, self.rules.LEFT_META))
+        self.assertEqual({value for name, value in desktop.items() if name.startswith("WHY_")}, set(self.rules.WHYS))
+
+    def test_the_receipt_notes_survive_and_read_the_same_everywhere(self):
+        meta = {"notes": {"cost_recalculated": {"count": 3, "docs": [["OU0000002", 777.8, 1160.7], ["OU0000003", 155.55, 232.14]]},
+                          "cost_not_recalculated": [{"code": "A2EN1", "from": "2026-12-21", "why": "unexplained"}]},
+                "verify": {"state": "ok", "fields": []}}
+        clean = self.common.sanitize_push_meta(meta)
+        self.assertEqual(clean["cost_recalculated"], {"count": 3, "docs": [["OU0000002", 777.8, 1160.7], ["OU0000003", 155.55, 232.14]]})
+        self.assertEqual(clean["cost_not_recalculated"], [{"code": "A2EN1", "from": "2026-12-21", "why": "unexplained"}])
+        self.assertEqual(clean["verify"]["state"], "ok")   # 照样算写成
+        for rule in (self.rules.Done, self.rules.Left):
+            self.assertEqual(rule.of(meta), rule.of(clean))   # ERP 存原样、Cowork 存净化过的，读出来一样
+        said = self.notes.text(clean, lambda key: {"push.cost_recalculated": "{0}: {1}", "push.cost_not_recalculated": "{0} / {1}"}[key])
+        self.assertEqual(said, "A2EN1 / 2026-12-21\n3: OU0000002 777.80 → 1,160.70; OU0000003 155.55 → 232.14")
+
+    def test_odd_notes_are_left_out_and_a_long_list_is_cut_but_keeps_its_count(self):
+        for raw in (None, "x", {"notes": "x"}, {"notes": {"cost_recalculated": "x", "cost_not_recalculated": "x"}},
+                    {"notes": {"cost_recalculated": {"docs": [["", 1, 2], ["A", "x", 2], "y"]}, "cost_not_recalculated": [{"code": ""}, 3]}}):
+            self.assertEqual((self.rules.Done.of(raw), self.rules.Left.of(raw)), ({}, []))
+        clean = self.common.sanitize_push_meta({"docnum": "RR1"})
+        self.assertFalse({"cost_recalculated", "cost_not_recalculated"} & set(clean))
+        many = self.rules.Done.of({"notes": {"cost_recalculated": {"count": 80, "docs": [[f"OU{n}", 1, 2] for n in range(80)]}}})
+        self.assertEqual((many["count"], len(many["docs"])), (80, 50))
+        self.assertTrue(self.rules.Done.text(many, lambda _key: "{0}: {1}").endswith(" …"))
+        self.assertEqual(self.rules.Left.of({"notes": {"cost_not_recalculated": [{"code": "A", "from": "2026-01-01", "why": "made up"}]}})[0]["why"], "")
+
+
 class AccountRefusalWords(unittest.TestCase):
     """「科目不能记账」在 CC 桌面版日志里与网页、LINE、CC 对话同一句（W11，用户 12-22 定）：认法、几句话、各个用途逐字相同，四种语言都比。"""
 

@@ -211,6 +211,8 @@ Continue,继续
 Conversation not found,未找到对话
 Copy,复制
 Cost of goods sold,出库成本
+Costs of {0} from {1} were not recalculated. Recalculate this item's stock in Express (4 → 7 → 4),{0} 自 {1} 起的旧单成本未重算。请在 Express 重算该商品结存（4 → 7 → 4）
+Costs of {0} from {1} were not recalculated. Run the stock recalculation for this item in Express (menu 4 → 7 → 4),{0} 自 {1} 起的旧单成本未重算。请在 Express 对该商品执行重算结存（菜单 4 → 7 → 4）
 Could not acquire the lock: {0},获取锁失败：{0}
 Could not call the model: {0},调用模型失败：{0}
 Could not create the OIDC client: {0} {1},创建 OIDC 客户端失败：{0} {1}
@@ -746,6 +748,7 @@ Reading companies and years from {0}…,正在从 {0} 读取公司和年度…
 Reading companies and years took too long. Please try again.,读取公司和年度超时，请重试。
 Reading the account set timed out,读取账套超时
 Reason,原因
+Recalculated the cost of {0} earlier documents as Express does: {1},已照 Express 重算 {0} 张旧单的成本：{1}
 Receipt Meta,回执信息
 Receipts and simplified tax invoices are usually not claimed,小票、简易税票的税额一般不抵进项
 Received,实收金额
@@ -1814,9 +1817,9 @@ operator.report.state.saved,成功
 operator.report.state.skipped,已跳过
 operator.report.state.waiting,等待
 operator.report.voided,已作废 {0}
-payment method,付款方式
 operator.sources_too_many,该月待录单据超过 {0} 张，请先在待处理中录入一部分。
 operator.uploads_too_many,一个任务最多 {0} 份文件，其余请新建任务上传。
+payment method,付款方式
 purchase.action.addLine,添加明细
 purchase.action.new,新建采购单
 purchase.action.removeLine,删除
@@ -1850,6 +1853,8 @@ purchase.saving,提交中…
 purchase.subtitle,管理采购单据及付款明细。
 purchase.title,采购记录
 push.address_cut,{0} 的地址超出 Express 栏位长度，未写入：{1}
+push.cost_not_recalculated,{0} 自 {1} 起的旧单成本未重算。请在 Express 重算该商品结存（4 → 7 → 4）
+push.cost_recalculated,已照 Express 重算 {0} 张旧单的成本：{1}
 push.ref_written,票号 {0} 超出 Express 栏位长度，写入票号：{1}
 receivable,应收
 roster.add,新增操作员
