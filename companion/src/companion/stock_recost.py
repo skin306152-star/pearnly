@@ -319,7 +319,7 @@ def _origins(window: List[Card], method: str) -> Dict[int, Card]:
 def _walk(window: List[Card], own_moves, chain, lots, *, method: str, digits: int, standard: Decimal):
     """窗口里的行（连同本单的行）重走 → (各行, 走完的链, 后续批)。客户退货退回的货值跟着原销货的成本走（12-26 真机第 7 组：补录进货后
     销货 3 个 300 → 750，12-06 退回的那 1 个 100 → 250，凭证借存货 / 贷销货成本同改）：原销货也在窗口里的退货，货值按原销货重走出来的
-    单价重定，再走一遍，直到不再变。"""
+    单价重定，再走一遍，直到不再变。原销货成本没变的退货不动；账上的退货成本本来就对不上原销货的（人改过）不重走。"""
     origins = _origins(window, method)
     moves = {card.number: card.move for card in window}
     for _round in range(len(origins) + 2):
@@ -330,7 +330,13 @@ def _walk(window: List[Card], own_moves, chain, lots, *, method: str, digits: in
             origin = origins.get(card.number)
             if origin is None or not origin.move.qty:
                 continue
-            unit = price_digits.rounded(costs[origin.move.head] / -origin.move.qty, digits)
+            sold, recorded = -origin.move.qty, abs(_dec(origin.raw.get("XTRNVAL")))
+            if _near(costs[origin.move.head], recorded):
+                continue   # 原销货的成本没变：退货不动（哪怕账上的退货成本不是「原销货单价 × 数量」——那是人改过的，留着）
+            if not _near(_q2(price_digits.rounded(recorded / sold, digits) * card.move.qty), card.move.value):
+                # 退货账上的成本本来就不等于「账上原销货单价 × 数量」：被人改过，不知道该跟到哪个数，这条链不重走
+                raise Left(WHY_KIND, "a customer return whose cost was changed by hand follows its sale")
+            unit = price_digits.rounded(costs[origin.move.head] / sold, digits)
             value = _q2(unit * card.move.qty)
             if not _near(value, moves[card.number].value):
                 moves[card.number] = replace(card.move, value=value, price=unit)
