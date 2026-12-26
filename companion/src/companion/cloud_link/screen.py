@@ -160,7 +160,7 @@ class ScreenHost:
         while True:
             try:
                 message = json.loads(conn.recv())
-            except (EOFError, OSError, ValueError):
+            except (EOFError, OSError, ValueError, TypeError):   # TypeError：另一条线程刚把它关了
                 break
             if "event" in message:
                 self._post(lambda message=message: self._event(message))
@@ -306,7 +306,7 @@ class Child:
         while True:
             try:
                 self.work.append(json.loads(self._conn.recv()))
-            except (EOFError, OSError, ValueError):
+            except (EOFError, OSError, ValueError, TypeError):
                 self.work.append({"id": 0, "op": "quit", "path": [], "args": []})   # 托盘没了
                 wake()
                 return

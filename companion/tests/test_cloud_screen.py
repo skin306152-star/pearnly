@@ -61,7 +61,7 @@ def pair():
 
     def spawn(env):
         process, ax = _Process(), _Ax()
-        conn = Client(env[screen.ENV_PIPE], "AF_UNIX", authkey=env[screen.ENV_KEY].encode())
+        conn = Client(env[screen.ENV_PIPE], authkey=env[screen.ENV_KEY].encode())
         child = screen.Child(conn, type("H", (), {"control": ax})(), lambda control, drive, credssp: applied.append((control, drive, credssp)))
 
         def run():
