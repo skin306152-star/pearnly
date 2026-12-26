@@ -288,9 +288,20 @@ def test_a_decrease_after_the_late_receipt_takes_its_new_cost_like_the_sample(bo
 
 
 def test_a_row_kind_not_wired_yet_leaves_the_chain_alone(book):  # noqa: F811
-    """盘亏落在补录的进货后面：这一种的凭证改法还没接，整条链不重算，后面的销货也不动，回执点出来。"""
+    """退供应商（行型 7，直写不写这种单，Express 里录的会在账上）落在补录的进货后面：这一种的凭证改法还没接，整条链不重算，后面的
+    销货也不动，回执点出来。这里拿一张调减的行改成退供应商的样子（数量、成本记正数）。"""
     _mixed(book)
-    assert _write(book, _entry("TK", [_line(CODE, -1)], docdate_be="691207")).ok
+    less = _write(book, _entry("JU", [_line(CODE, -1)], docdate_be="691207"))
+    assert less.ok, less.error
+    table = dbf.Table(str(book / "STCRD.DBF"), codepage=S.CODEPAGE)
+    table.open(dbf.READ_WRITE)
+    try:
+        for rec in S.live_rows(table):
+            if (rec.DOCNUM or "").strip() == less.docnum:
+                with rec as row:
+                    row.POSOPR, row.TRNQTY, row.XTRNQTY, row.TRNVAL, row.XTRNVAL = "7", 1.0, 1.0, 100.0, 100.0
+    finally:
+        table.close()
     before = {_key(row): row["XTRNVAL"] for row in _rows(book, "STCRD", STKCOD=CODE)}
     res = _do(book, IN, "691203", 10, 4000)
     after = {_key(row): row["XTRNVAL"] for row in _rows(book, "STCRD", STKCOD=CODE)}

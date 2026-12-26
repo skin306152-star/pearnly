@@ -69,9 +69,11 @@ _NEAR = Decimal("0.005")
 ISSUE, SALE, PURCHASE, ADJUST, RETURN = S.STCRD_POSOPR_ISSUE, S.STCRD_POSOPR, S.STCRD_POSOPR_PURCHASE, S.STCRD_POSOPR_ADJUST, "2"
 # 成本凭证的 (借, 贷) 行 SEQIT：销货 8 / 9；领用、调减都是 1（真机 OU0000002、JU0000001：贷存货、借单上的对方科目）
 # 客户退货也是 8 / 9，方向相反：借存货、贷销货成本（真机第 7 组 SR0000001）
-COST_SEQIT = {SALE: ("8", "9"), ISSUE: ("1", "1"), ADJUST: ("1", "1"), RETURN: ("8", "9")}
-# 凭证按科目记净额的单（调整单一张里可以有增有减，同一科目的几行合成一行，借贷看净额在哪边）：按「凭证 + 科目」带符号改
-NETTED = frozenset({ADJUST})
+# 盘点单的盘亏行（行型 ``;``，对方是销货成本科目）同调减（真机 P/t1 的盘点单 TK0000008：贷存货 / 借 51-01，SEQIT 都是 1）
+COUNT_LOSS = S.STCRD_POSOPR_COUNT_LOSS
+COST_SEQIT = {SALE: ("8", "9"), ISSUE: ("1", "1"), ADJUST: ("1", "1"), RETURN: ("8", "9"), COUNT_LOSS: ("1", "1")}
+# 凭证按科目记净额的单（调整单、盘点单一张里可以有增有减，同一科目的几行合成一行，借贷看净额在哪边）：按「凭证 + 科目」带符号改
+NETTED = frozenset({ADJUST, COUNT_LOSS})
 _COUNTER = {ISSUE: "ACCNUMDR", ADJUST: "ACCNUMCR"}   # 库存单明细上记对方科目的栏
 COST_CHANGE_TEXT = "ปรับต้นทุนโดยโปรแกรม"   # Express 自己记的摘要（``purchase_lines`` 写本单时用同一句）
 _FIELDS = ("STKCOD", "LOCCOD", "DOCNUM", "SEQNUM", "DOCDAT", "POSOPR", "TRNQTY", "UNITPR", "TRNVAL", "XTRNQTY", "XUNITPR", "XTRNVAL",
