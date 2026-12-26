@@ -161,8 +161,8 @@ class InternalCodes(unittest.TestCase):
 
         from pearnly_erp_portal.products import service
 
-        rows = {"barcode": [{"name": "PRD-1", "product_name": "A", "express_company": ""}],
-                "internal_code": [{"name": "PRD-2", "product_name": "B", "express_company": ""}]}
+        rows = {"barcode": [{"name": "PRD-1", "product_name": "A", "express_company": "", "barcode": "8858998583485"}],
+                "internal_code": [{"name": "PRD-2", "product_name": "B", "express_company": "", "internal_code": "8858998583485"}]}
         get_list = lambda doctype, filters=None, fields=None, **kw: rows.get(next(k for k in filters if k != "is_active"), [])  # noqa: E731
         with mock.patch.object(service.guard, "require", lambda capability: None), \
                 mock.patch.object(service.frappe, "get_list", side_effect=get_list), \

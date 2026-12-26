@@ -116,24 +116,28 @@ def candidates(value, company=None, *, active_only=True, exclude=None, rows_of=N
         return (company and row.get("express_company") in (company, "", None)) or (not company and not row.get("express_company"))
 
     def query(field, wanted):
+        columns = list(dict.fromkeys([*fields, field]))  # 按哪一列找就取哪一列，下面按原字核
         filters = {field: wanted, **({"is_active": 1} if active_only else {})}
         if exclude:
             filters["name"] = ["!=", exclude]
         if rows_of:
-            return rows_of(filters, fields)
-        return frappe.get_all(PRODUCT, filters=filters, fields=fields, limit_page_length=20)
+            return rows_of(filters, columns)
+        return frappe.get_all(PRODUCT, filters=filters, fields=columns, limit_page_length=20)
+
+    def same(row, field, values):
+        """库里「等于」不论泰文声调：กข1 与 ก็ข1 是两个码（D-118）。"""
+        return any(text_search.same(row.get(field), code) for code in values)
 
     found = {}
     for field in FIELDS:
         values = wanted["exact"] + (wanted["gtin"] if field == "barcode" else [])
         for row in query(field, values[0] if len(values) == 1 else ["in", values]):
-            if row.get(field) is not None and not any(text_search.same(row[field], code) for code in values):
-                continue  # 库里「等于」不论泰文声调：กข1 与 ก็ข1 是两个码（D-118）
-            if visible(row) and row["name"] not in found:
+            if same(row, field, values) and visible(row) and row["name"] not in found:
                 found[row["name"]] = {**row, "matched_by": field}
     unit_values = wanted["exact"] + wanted["gtin"]
-    parents = frappe.get_all(UNIT, filters={"barcode": unit_values[0] if len(unit_values) == 1 else ["in", unit_values],
-                                            "parenttype": PRODUCT}, pluck="parent", limit_page_length=20)
+    units = frappe.get_all(UNIT, filters={"barcode": unit_values[0] if len(unit_values) == 1 else ["in", unit_values],
+                                          "parenttype": PRODUCT}, fields=["parent", "barcode"], limit_page_length=20)
+    parents = [row["parent"] for row in units if same(row, "barcode", unit_values)]
     if parents:
         for row in query("name", ["in", parents]):
             if visible(row) and row["name"] not in found:

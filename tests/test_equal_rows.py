@@ -81,6 +81,15 @@ class Names(Database):
         self.assertEqual([row["name"] for row in codes.candidates("ข้าว1", "CO")], ["P-1"])
         self.assertEqual(equal_rows.first("ERP Product", "code", "ขาว1", {"express_company": "CO"}), None)
 
+    def test_the_unit_barcode_and_the_qr_text_are_compared_as_written_too(self):
+        self.product("P-1", "ก", code="", barcode="", internal_code="", express_code="", qr_payload="กล่องข้าว1")
+        self.product("P-2", "ข", code="", barcode="", internal_code="", express_code="", qr_payload="")
+        self.table[codes.UNIT] = [{"parent": "P-2", "parenttype": codes.PRODUCT, "barcode": "ลังข้าว1"}]
+        for value, name, kind in (("กล่องข้าว1", "P-1", "qr_payload"), ("ลังข้าว1", "P-2", codes.UNIT_BARCODE)):
+            self.assertEqual(codes.candidates(value.replace("้", ""), "CO"), [], value)
+            row, = codes.candidates(value, "CO")
+            self.assertEqual((row["name"], row["matched_by"]), (name, kind))
+
     def test_an_empty_name_reads_nothing(self):
         with mock.patch.object(frappe, "get_all", side_effect=AssertionError):
             self.assertEqual(equal_rows.rows("ERP Product", "product_name", "  "), [])
