@@ -387,4 +387,64 @@ def test_money_cells_need_one_clear_row():
     assert money_cells(row(44, "0.00", "", "1,070.00"), total, none) is None
 
 
+class Killed(BaseException):
+    """CC 进程被结束：任何 except Exception 都接不到，磁盘上留着「正在录」。"""
+
+
+def _killed_at(rig, where):
+    """录到付款页的这一步 CC 没了；Express 与它弹着的框原样留着。"""
+    sim, real = rig.sim, rig.sim.act
+
+    def act(actions, windows=True):
+        reply = real(actions, windows)
+        now = sim.dialogs[-1]["name"] if sim.dialogs else "edit" if sim.page and sim.page["row"] else ""
+        if sim.page and now == where:
+            raise Killed(where)
+        return reply
+
+    sim.act = act
+    with pytest.raises(Killed):
+        rig.host().handle("t1", rig.job(), rig.st)
+    sim.act = real
+    assert sim.editing and sim.edited and sim.book["APTRN"][0]["CSHPAY"] == 107.0
+
+
+@pytest.mark.parametrize("where", ["methods", "search", "edit", "note"])
+def test_a_restarted_cc_puts_its_own_payment_page_away_and_finishes_the_document(tmp_path, monkeypatch, where):
+    """12-26 真机：CC 在名单上的查找框弹着时没了，重启后不认得自己的框、停下等人。现在先收掉再按单号补完，不录第二张。"""
+    rig = Rig(tmp_path, monkeypatch, resume=("HP",))
+    _killed_at(rig, where)
+    again = rig.host().handle("t1", rig.job(), rig.st)
+    assert (again["status"], again["docnum"]) == ("saved", "HP0000001"), again
+    assert [row["CHQNUM"] for row in rig.sim.book["APRCPCQ"]] == ["TNHP0000001"] and len(rig.sim.book["APTRN"]) == 1
+    assert not rig.sim.dialogs and not rig.sim.editing and not rig.sim.log.count("void HP0000001")
+
+
+@pytest.mark.parametrize("other", ["document", "box"])
+def test_a_restarted_cc_leaves_what_is_not_its_payment_page_alone(tmp_path, monkeypatch, other):
+    """画面换成了别的单、或框里有认不出的：一下不碰，带单号交人。"""
+    rig = Rig(tmp_path, monkeypatch, resume=("HP",))
+    _killed_at(rig, "methods" if other == "box" else "edit")
+    if other == "box":
+        rig.sim.dialog("odd", "ExpressI", "คำถามที่ไม่รู้จัก", buttons=("ตกลง", "ยกเลิก"))
+    else:
+        rig.sim.head[rig.sim.docnum_label()] = "HP0000777"
+    boxes, log = [d["name"] for d in rig.sim.dialogs], list(rig.sim.log)
+    again = rig.host().handle("t1", rig.job(), rig.st)
+    assert (again["status"], again["reason"], again["meta"]["partial"]["docnum"]) == ("human", "payment_left", "HP0000001"), again
+    assert [d["name"] for d in rig.sim.dialogs] == boxes and rig.sim.editing and not rig.sim.book["APRCPCQ"], (log, rig.sim.log)
+
+
+@pytest.mark.parametrize("where", ["methods", "search", "note"])
+def test_the_page_is_put_away_when_nobody_sends_the_document_again(tmp_path, monkeypatch, where):
+    """这张没再派回来：关 Express 前的收尾也认得付款页自己的框，只取消这次修改，存好的那张不作废。"""
+    rig = Rig(tmp_path, monkeypatch, resume=("HP",))
+    _killed_at(rig, where)
+    engine = Engine(rig.sim, base.RECIPE, rig.book, sleep=lambda _s: None)
+    engine.begin(_doc())
+    engine._before = {name: 0 for name in PayBook.TABLES}
+    assert engine.settle_open() == [] and not engine.rec["held"], engine.rec
+    assert not rig.sim.editing and not rig.sim.dialogs and rig.sim.book["APTRN"][0]["DOCSTAT"] == "N"
+
+
 assert K.level("payment_left") == K.HUMAN and Runner and no_lock and replace
