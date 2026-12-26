@@ -305,6 +305,10 @@ def _void_lines(account_dir: Path, docnum: str, kind: str, recorder: W.Recorder)
             if _text(rec, "DOCNUM") != docnum:
                 continue
             row = {name: rec[name] for name in ("STKCOD", "LOCCOD", "XTRNQTY", "XTRNVAL", "TRNVAL", "DOCDAT")}
+            if "VALCHG" in fields_present:
+                # 这一行补回负结存时记过差额（12-26）：它进存货的是「货值 + 差额」，作废也退这么多（``stock_location.move`` 认这一栏）。
+                # Express 自己作废这种单的样本没有，按「作废后等于写之前」做
+                row["VALCHG"] = rec["VALCHG"]
             chained = {"MREMBAL", "MREMVAL", "MLOTNUM"} <= fields_present
             if chained:
                 chain_rows.append({"STKCOD": _text(rec, "STKCOD"), "LOCCOD": _text(rec, "LOCCOD"), "POSOPR": _text(rec, "POSOPR"),
