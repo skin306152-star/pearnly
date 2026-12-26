@@ -314,6 +314,9 @@ class CardDirection(Framework):
         self.enterContext(patch.object(service.connections, "mrerp_observed", lambda loaded, account: None))
         service._mrerp_units(doc, loaded, "12:1", {"histories": [{"fields": {}}], "mappings": payload["mappings"]})
         self.assertEqual(asked, [book])
+        # 对方题（D-104）也按它判：少了它，只有账套税号认得出方向的票不出题、答案不随导入交过去，停下后答了又停
+        service._mrerp_party(doc, loaded, "12:1", {"histories": [{"fields": {}}], "mappings": payload["mappings"]})
+        self.assertEqual(asked, [book, book])
 
 
 class Stage(Framework):
