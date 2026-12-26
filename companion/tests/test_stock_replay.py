@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""成本链重放对真机样本：Express 1.0.1.94 界面手工录、每步整本快照（12-26，测试机 1 的 D-102 与测试机 2 的 A1 第 1、3、4、5 组；
+"""成本链重放对真机样本：Express 1.0.1.94 界面手工录、每步整本快照（12-26，测试机 1 的 D-102 与测试机 2 的 A1 第 1–8 组、N1：
+两种计价、销货、卖超与卖光、锁月、两件货跨月、退货 / 调减 / 退供应商夹在中间、除不尽、成本为 0 的旧出库、分仓计价加调拨；
 ``tests/data/express-recalc-samples.json`` 只留样本物料的库存卡、主档、凭证金额）。手工存补录单与「重算结存」是同一套算法，所以每个
 快照都是标准答案：这条链从头走、从任何一行记的写前栏起往后走，走出来的成本、写前三栏、差额与主档三栏都要与快照逐栏相同。"""
 from __future__ import annotations
@@ -40,7 +41,9 @@ def _wrong(seen, end, item):
         if one.move.qty < 0:
             got["XTRNVAL"] = one.cost
         for name, value in got.items():
-            same = row[name].rstrip() == value if name == "MLOTNUM" else abs(_d(row[name]) - value) <= Decimal("0.005")
+            # 调减（POSOPR 8）的金额在表里带负号，成本按绝对值比
+            same = row[name].rstrip() == value if name == "MLOTNUM" else \
+                abs((abs(_d(row[name])) if name == "XTRNVAL" else _d(row[name])) - value) <= Decimal("0.005")
             if not same:
                 out.append((row["DOCNUM"], name, row[name], str(value)))
     master = item["master"]
