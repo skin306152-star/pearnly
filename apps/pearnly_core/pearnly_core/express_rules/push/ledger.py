@@ -1,5 +1,6 @@
 """写账前的通用护栏接到 Express / MR.ERP 直写（2026-11-03）：从推送用的展平 history（``history.flatten_history_for_mrerp``）
 取票面金额与必填项，交 ``tax_documents.ledger_guard.check``；原因码换成两边各自已有的拦截原因（文案、待处理归类都沿用）。纯函数。"""
+from pearnly_core.express_rules.contracts.push import normalize_direction
 from pearnly_core.express_rules.push import field_clean, missing
 from pearnly_core.tax_documents import codes, ledger_guard
 
@@ -54,6 +55,11 @@ def needs_number(flat, direction) -> bool:
     return kind not in _NUMBER_OPTIONAL
 
 
+def _direction(flat):
+    """推送准备已写在顶层；LINE 出卡时只有票面字段上声明的，照推送同一个函数归一（income 是销售、expense 是采购）。"""
+    return normalize_direction(_pick(flat, "direction"))
+
+
 def express_reason(flat):
     """停在哪：金额对不上说金额；其余是缺东西，把缺的几项（连同对方，方向已知时）一次说全；只缺日期的照旧说日期那句。
     护栏没话说、只缺对方或单号的也在这里停（D-122）：推送判级一定停在这两项上，LINE 出卡前就说，不先问一圈题、给一个点了必失败的「保存」。"""
@@ -61,7 +67,7 @@ def express_reason(flat):
     if found and found[0] == ledger_guard.AMOUNTS_NOT_CLOSED:
         return EXPRESS_REASON[found[0]]
     lacking = [*party_missing(flat), *(item for code in found for item in MISSING[code])]
-    direction = _pick(flat, "direction")  # 推送准备已写在顶层；LINE 出卡时只有票面字段上声明的
+    direction = _direction(flat)
     if direction in ("purchase", "sales") and needs_number(flat, direction) \
             and not field_clean.clean_invoice_no(_pick(flat, "invoice_no", "invoice_number")):
         lacking.append(missing.NUMBER)  # 护栏只管完整税票；这种票后面判级也会停在单号上，一起说
@@ -73,7 +79,7 @@ def express_reason(flat):
 def party_missing(flat) -> list:
     """缺对方名称（同两个 mapper 写进载荷的那个名字，判级按它停）：方向没判出来的不说。"""
     fields = flat.get("fields") if isinstance(flat.get("fields"), dict) else {}
-    direction = _pick(flat, "direction")
+    direction = _direction(flat)
     if direction == "purchase":
         return [] if field_clean.supplier_name(flat, fields) else [missing.SUPPLIER]
     return [missing.CUSTOMER] if direction == "sales" and field_clean.buyer_unnamed(flat, fields) else []

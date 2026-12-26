@@ -76,6 +76,8 @@ class Judged(unittest.TestCase):
         said = lambda **over: missing.items(face_stop.express({"fields": {**fields, **over}}, today=date(2026, 9, 21)))  # noqa: E731
         self.assertEqual(said(), ["supplier_missing", "invoice_no_missing"])
         self.assertEqual(said(direction=""), ["invoice_no_missing"])   # 方向没定：不猜是供应商还是客户
+        self.assertEqual(said(direction="expense"), ["supplier_missing", "invoice_no_missing"])   # 旧写法照推送同一个函数归一
+        self.assertEqual(said(direction="income", buyer_tax=OTHER, invoice_number="A1"), ["customer_missing"])
 
     def test_a_line_card_offers_save_only_when_the_push_would_not_stop_on_the_face(self):
         """D-122：只缺对方 / 单号的票，出卡前（`face_stop`）和推送准备停在同一句；能写的照样不拦。"""
