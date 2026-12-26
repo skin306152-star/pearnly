@@ -269,6 +269,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     late = stock_chain.back_rows(account_dir, sources | targets, docdat, day, cards=cards) if by_place else {}
     early_state: dict = {}
     in_state: dict = {}
+    behind: set = set()   # 后面已有明细、却没跟着重算的存货（回执各说一次）
     place_values: dict = {}
     total = Decimal(0)
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)  # 只取栏目；行记进记录器
@@ -357,6 +358,16 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                 moves.append(stock_location.Move(stkcod, here, sign * units.base_qty, sign * value if loc_cost else Decimal(0),
                                                  docdat, stock_location.KIND_TRANSFER_COSTED if loc_cost
                                                  else stock_location.KIND_TRANSFER))
+            if by_wh and stkcod not in behind:
+                # 调拨还没接「后面的旧单跟着重算」（``stock_recost``；Express 会改，12-26 真机第 6 组 w2：补录 12-04 调拨后调出仓 12-06 的
+                # 出库 598.80 → 1,798.80）。这张调拨后面两个仓里已有这件货的明细（补录以前日期，或排到当天已有行之前）：回执说一声，
+                # 由人在 Express 跑「重算结存」。不分仓计价的调拨不动成本，没有这回事
+                orders = {out_key: stock_chain.order_of(S.STCRD_POSOPR_TRANSFER_OUT, docnum, seq),
+                          in_key: stock_chain.order_of(S.STCRD_POSOPR_TRANSFER_IN, docnum, seq)}
+                if any(late.get(key) or any(row.order > order for row in day.get(key, ())) for key, order in orders.items()):
+                    from . import stock_recost
+                    behind.add(stkcod)
+                    stock_recost.note_left(rec, stkcod, docdat, stock_recost.WHY_KIND)
             if by_wh:
                 shown = stock_chain.master_place(chains[out_key], chains[in_key])
                 stock_sale.move_stmas(account_dir, stkcod, 0, 0, fields={"MLOTNUM": stock_chain.stored_head(shown)},
