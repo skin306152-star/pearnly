@@ -296,6 +296,25 @@ class ManufactureYearTests(Isolated):
         self.qa._on_manuyear("t", "U1", qa, " 2568 ", "tok")
         self.assertEqual((qa["answers"]["manuyear"], qa["step"]), ("2025", "paint"))
 
+    def test_a_typed_colour_is_taken_only_by_its_whole_name_or_code(self):
+        """12-26 D-121：打「สี」（颜色）直接选成了「ส้ม」（橙）。"""
+        paints = [["P1", "BLK", "ดำ"], ["P2", "ORG", "ส้ม"], ["P3", "WHT", "ขาว"], ["P4", "WHP", "ขาวมุก"], ["P5", "", "White"]]
+        self.sync.paints = lambda *args, **kwargs: paints
+        self.qa._commit_paint, self.qa.qa_cards.ask_paint = Mock(), Mock()
+        for text, chosen, listed in (("สี", None, paints), ("ดี", None, paints), ("ส้ม", "P2", None), ("สม", "P2", None),
+                                     ("org", "P2", None), ("ขาว", "P3", None), ("มุก", None, [paints[3]]), ("ขา", None, paints[2:4]),
+                                     ("WHITE", "P5", None), ("-", None, paints)):
+            with self.subTest(text=text):
+                self.qa._commit_paint.reset_mock()
+                self.qa.qa_cards.ask_paint.reset_mock()
+                self.qa._on_paint("t", "U1", {"answers": {}}, text, "tok")
+                if chosen:
+                    self.assertEqual(self.qa._commit_paint.call_args.args[3][0], chosen)
+                    self.qa.qa_cards.ask_paint.assert_not_called()
+                else:
+                    self.qa._commit_paint.assert_not_called()
+                    self.assertEqual(self.qa.qa_cards.ask_paint.call_args.args[1], listed)
+
     def test_a_buddhist_year_is_stored_as_the_western_year(self):
         # 车型主档都是公历；员工按佛历填就换算（主会话 2026-12-10 定），超出范围重问。
         rows = importlib.import_module("pearnly_dms.masters.master_rows")

@@ -47,7 +47,7 @@ from pearnly_dms.booking.conversation.qa_util import (
     car_matches,
     find_row,
     norm,
-    norm_row,
+    paint_hits,
     row_name,
 )
 
@@ -304,12 +304,11 @@ def _on_car_search(tenant_id, line_user_id, qa, text, reply_token) -> None:
 
 def _on_paint(tenant_id, line_user_id, qa, text, reply_token) -> None:
     paints = booking_qa_sync.paints(tenant_id, line_user_id, qa, persist=_persist)
-    needle = norm(text)
-    hits = [r for r in paints if needle and needle in norm_row(r)]
-    if len(hits) == 1:
-        _commit_paint(tenant_id, line_user_id, qa, hits[0], reply_token)
+    chosen, hits = paint_hits(paints, text)
+    if chosen:
+        _commit_paint(tenant_id, line_user_id, qa, chosen, reply_token)
     else:
-        # 0 命中（重列全部）/ 多命中（列命中项）都回颜色按钮，不推进状态。
+        # 没有打全名称或代码：0 命中重列全部、其余列命中的，都回颜色按钮，不推进状态。
         page = (qa.get("pages") or {}).get("paints", 0)
         _send(line_user_id, qa_cards.ask_paint(car_label_of(qa), hits or paints, page), reply_token)
 

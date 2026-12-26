@@ -68,6 +68,26 @@ def norm_row(row) -> str:
     return norm(f"{name} {code}")
 
 
+_TONES = "\u0e47\u0e48\u0e49\u0e4a\u0e4b\u0e4c\u0e4e"  # ็ ่ ้ ๊ ๋ ์ ๎：常漏打，不算差别
+
+
+def _letters(text) -> str:
+    """选颜色比对用：字母、数字和泰文元音留着（:func:`norm` 会把 สี 变成 ส，对上 ส้ม），声调不论。"""
+    return "".join(ch for ch in str(text or "").casefold()
+                   if ch.isalnum() or ("\u0e31" <= ch <= "\u0e3a" and ch not in _TONES))
+
+
+def paint_hits(rows, text) -> "tuple[Optional[list], List[list]]":
+    """打字选颜色 → ``(打的就是它的全名或代码的那一项, 名称或代码里含这几个字的)``。只有第一个能直接选定；只含一部分的，
+    哪怕只有一项也列出来由人点（12-26 D-121：打 สี 直接选成了 ส้ม）。"""
+    wanted = _letters(text)
+    if not wanted:
+        return None, []
+    named = [(row, [_letters(cell) for cell in list(row)[1:3]]) for row in rows or []]
+    whole = [row for row, cells in named if wanted in cells]
+    return whole[0] if len(whole) == 1 else None, [row for row, cells in named if any(wanted in cell for cell in cells)]
+
+
 def row_name(row) -> str:
     """主档行 `[id, code, name, ...]` 的名称；缺名回退代码/ID。"""
     if len(row) > 2 and row[2]:
