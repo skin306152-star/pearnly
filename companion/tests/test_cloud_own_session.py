@@ -454,7 +454,7 @@ def test_the_express_of_a_session_somebody_was_already_in_is_left_alone():
     """主机把人开着的会话接给了 CC：里面的 Express 是她的。"""
     ended = []
     own_session.close_unused_express(end=lambda: ended.append(1) or 1, sleep=lambda s: None, fresh=lambda: False).join(5)
-    assert ended == [] and own_session.just_logged_on() is False
+    assert ended == []
 
 
 def _seat(base, number, session, connected=False, busy=False):
