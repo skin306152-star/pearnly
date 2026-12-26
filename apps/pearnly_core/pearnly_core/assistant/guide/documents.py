@@ -889,7 +889,7 @@ def _reasons(found: Mapping[str, Any], doc_ids: List[str], key: str, code: str) 
 
 
 # 产品给的原因有两种：已按本轮语言翻好的一句（Cowork：科目表在读 / 电脑没开……），或原因码（ERP：express.no_writer、no_account_set）
-_REASON_CODE = re.compile(r"^[a-z0-9_.:-]+$")
+_REASON_CODE = re.compile(r"^[a-z0-9_.:,-]+$")
 
 
 def _fact_text(reason: str) -> str:
@@ -1291,7 +1291,9 @@ def confirm(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], consent: st
     blocked = [row["doc_id"] for row in rows if row.get("blocking")]
     docs = [doc_id for doc_id in now["review_docs"] if doc_id not in blocked]
     retype = _retype(now.get("found") or {})
-    held = [{"doc_id": doc_id, "reason": BLOCKING, **({"reason_text": retype[doc_id]} if retype.get(doc_id) else {})}
+    why = {row["doc_id"]: review_card.blocked_text(row, frappe._, getattr(frappe.local, "lang", "")) for row in rows if row.get("blocking")}
+    why.update({doc_id: text for doc_id, text in retype.items() if text})
+    held = [{"doc_id": doc_id, "reason": BLOCKING, **({"reason_text": why[doc_id]} if why.get(doc_id) else {})}
             for doc_id in blocked]
     entered = now.get("entered") or {}
     # 留下的按复核卡上那一行的原因记（写不了 / 结果不明 / 待选择，带已翻好的那句）：原来一律记「待选择」，写不了的（已入账、
@@ -1394,7 +1396,7 @@ def _handing(stored: Mapping[str, Any]) -> set:
     return tasks.handing(str(stored["handed"].get("batch") or ""), late)
 
 
-_CODE = re.compile(r"[a-z][a-z0-9]*(?:[_.:-][a-z0-9]+)+")
+_CODE = re.compile(r"[a-z][a-z0-9]*(?:[_.:,-][a-z0-9]+)+")
 
 
 def _said(reason: Any, text: Any = "") -> str:

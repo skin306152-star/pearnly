@@ -1128,6 +1128,8 @@ Minimum Stock,最低库存
 Mirror,镜像
 Mismatched,不一致
 Missing page,此处缺页
+"Missing: Before VAT, VAT. Add it and submit again",缺少税前、税额，请补充后重新提交
+Missing: {0}. Add it and submit again,缺少{0}，请补充后重新提交
 Modified at (UTC),修改时间（UTC）
 Month,月份
 Month paid,支付月份
@@ -3748,6 +3750,7 @@ intake.error.ERR_NO_CLIENT,缺少客户，请选择客户后重新提交
 intake.error.ERR_NO_CUSTOMER_MAPPING,MR.ERP 中没有此客户的对应档案，请选择客户后重新提交
 intake.error.ERR_NO_INVOICE_DATE,票面日期缺失或无法识别，请补填后重新提交
 intake.error.ERR_NO_INVOICE_NO,缺少发票号，请补充后重新提交
+intake.error.ERR_NO_SUBTOTAL_VAT,缺少税前、税额，请补充后重新提交
 intake.error.ERR_NO_SUPPLIER,MR.ERP 中没有此供应商，请核对供应商名称和税号
 intake.error.ERR_NO_TOTAL_AMOUNT,缺少合计金额，请补充后重新提交
 intake.error.ERR_PAYLOAD_VERSION,CC 桌面版版本过旧，请更新后重新提交
@@ -3833,6 +3836,7 @@ intake.error.items_incomplete,部分明细缺少品名或金额，请补全后�
 intake.error.items_mismatch,明细合计与票面金额不一致，请修改明细后重新提交
 intake.error.location_not_chosen,请选择仓库
 intake.error.low_confidence,部分字段无法确认，请对照原件核对后重新提交
+intake.error.missing,缺少{0}，请补充后重新提交
 intake.error.mrerp_credit_note,贷项通知单需在 MR.ERP 中人工处理
 intake.error.mrerp_currency_not_thb,仅泰铢发票可推送至 MR.ERP
 intake.error.mrerp_debit_note,借项通知单需在 MR.ERP 中人工处理

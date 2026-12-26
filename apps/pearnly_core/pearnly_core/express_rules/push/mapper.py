@@ -88,7 +88,7 @@ from pearnly_core.express_rules.push.field_clean import (
     clean_address,
     clean_branch_no,
     clean_invoice_no,
-    clean_seller,
+    supplier_name,
     clean_tax_id,
 )
 from pearnly_core.express_rules.push.field_rules import lane_verdict
@@ -284,8 +284,7 @@ def build_express_payload(
             return fail("no_input_vat_account")
 
     # ③ 官方名核验 · 已核验则优先用税局 RD 官方抬头(进账更干净)·否则回落 AI 名
-    official = history.get("seller_name_official") if history.get("seller_name_verified") else None
-    name = clean_seller(official or fields.get("seller_name") or history.get("seller_name"))
+    name = supplier_name(history, fields)
     tax_id = clean_tax_id(fields.get("seller_tax") or fields.get("seller_tax_id"))
     address = clean_address(fields.get("seller_addr"))
     branch = clean_branch_no(fields.get("seller_branch"))

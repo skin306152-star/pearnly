@@ -11,15 +11,12 @@ from typing import Any, Dict, List, Optional
 from pearnly_core.express_rules.contracts import push as direction_mod
 from pearnly_core.express_rules.contracts.push import clean_tax_id
 from pearnly_core.express_rules.push.account_rules import account_set_allowed, chart_codes, wire_account_set
-from pearnly_core.express_rules.push import face_stop
+from pearnly_core.express_rules.push import face_stop, missing
 from pearnly_core.express_rules.push.mapper import build_express_payload
 from pearnly_core.express_rules.push.sales_mapper import build_express_sales_payload
 from pearnly_core.express_rules.push.history import flatten_history_for_mrerp
 from pearnly_core.express_rules.push import confidence, ledger, reuse
-from pearnly_core.tax_documents.codes import PAYMENT_EVIDENCE, RECEIPT, SIMPLIFIED_TAX_INVOICE
 
-# 票面本来就常没有票号的票种（:func:`_needs_number`）
-_NUMBER_OPTIONAL = (RECEIPT, SIMPLIFIED_TAX_INVOICE, PAYMENT_EVIDENCE)
 
 @dataclass(frozen=True)
 class ExpressContext:
@@ -139,19 +136,6 @@ def _allowed_directions(config: Dict[str, Any]) -> tuple:
         raw = [x.strip() for x in raw.split(",") if x.strip()]
     out = tuple(str(x).lower() for x in raw)
     return out or ("purchase", "sales")
-
-
-def _needs_number(flat: Dict[str, Any], direction: str) -> bool:
-    """这张票没有票号算不算缺（12-22 主会话定，同 `tax_documents.ledger_guard` 的口径与 11-12 覆盖表 D-5）。
-
-    进项：收据、简式税票、付款凭证本来就常没有票号，照写、Express 的发票号栏（REFNUM）留空——原生赊购单 17%、现购单 50% 没有
-    （S 盘副本 1033 套），线上 CC 桌面版收空的。其余（完整税票、票种没读出来等）照旧要。以前这里取不到票种，一律按完整税票要。
-    销项：一律要——票面号就是写进 Express 的单号、也是电脑端防重复写的凭据（`sales_adapter` 没有就拒收）。"""
-    if direction != "purchase":
-        return True
-    fields = flat.get("fields") if isinstance(flat.get("fields"), dict) else {}
-    kind = str(flat.get("document_type") or fields.get("document_type") or "").strip()
-    return kind not in _NUMBER_OPTIONAL
 
 
 def _grade(history: Dict[str, Any], payload: Dict[str, Any], has_category: bool, direction: str, needs_number: bool = True):
@@ -344,10 +328,11 @@ def preflight_express(
                 )
         pf.checks.append(Check("chart", OK))
 
-        verdict = _grade(history, payload, bool(category), direction, _needs_number(flat, direction))
+        verdict = _grade(history, payload, bool(category), direction, ledger.needs_number(flat, direction))
         pf.verdict = verdict
         if verdict is not None and verdict.action != "post":
-            reason = "low_confidence:" + ",".join(verdict.reasons)
+            party = missing.CUSTOMER if direction == "sales" else missing.SUPPLIER  # 判级只说「缺对方」：销售缺的是客户
+            reason = missing.reason(party if item == "vendor_missing" else item for item in verdict.reasons)
             return _block(pf, "confidence", reason=reason, request_body=payload)
         pf.checks.append(Check("confidence", OK))
 

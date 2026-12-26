@@ -1128,6 +1128,8 @@ Minimum Stock,Minimum Stock
 Mirror,Mirror
 Mismatched,Mismatched
 Missing page,Missing page
+"Missing: Before VAT, VAT. Add it and submit again","Missing: Before VAT, VAT. Add it and submit again"
+Missing: {0}. Add it and submit again,Missing: {0}. Add it and submit again
 Modified at (UTC),Modified at (UTC)
 Month,Month
 Month paid,Month paid
@@ -3748,6 +3750,7 @@ intake.error.ERR_NO_CLIENT,The customer is missing. Choose the customer and subm
 intake.error.ERR_NO_CUSTOMER_MAPPING,This customer has no match in MR.ERP. Choose the customer and submit again
 intake.error.ERR_NO_INVOICE_DATE,The invoice date is missing or unreadable. Fill it in and submit again
 intake.error.ERR_NO_INVOICE_NO,The invoice number is missing. Add it and submit again.
+intake.error.ERR_NO_SUBTOTAL_VAT,"Missing: Before VAT, VAT. Add it and submit again"
 intake.error.ERR_NO_SUPPLIER,This supplier is not in MR.ERP. Check the supplier name and tax ID
 intake.error.ERR_NO_TOTAL_AMOUNT,The total is missing. Add it and submit again
 intake.error.ERR_PAYLOAD_VERSION,CC Desktop is out of date. Update CC Desktop and submit again
@@ -3833,6 +3836,7 @@ intake.error.items_incomplete,Some line items have no name or amount. Fix the li
 intake.error.items_mismatch,The line items do not add up to the invoice amount. Fix the lines and submit again
 intake.error.location_not_chosen,Choose the warehouse
 intake.error.low_confidence,Some fields are uncertain. Check them against the original and submit again
+intake.error.missing,Missing: {0}. Add it and submit again
 intake.error.mrerp_credit_note,Credit notes need a person to post them in MR.ERP
 intake.error.mrerp_currency_not_thb,Only invoices in Thai baht can be sent to MR.ERP
 intake.error.mrerp_debit_note,Debit notes need a person to post them in MR.ERP

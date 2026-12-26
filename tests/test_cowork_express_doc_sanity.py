@@ -169,7 +169,7 @@ class FaceStopTests(unittest.TestCase):
                 ({'doc_kind': 'debit_note'}, 'debit_note', 'mrerp_debit_note', True),
                 ({'document_type': 'credit_note'}, 'credit_note', 'mrerp_credit_note', True),
                 ({'currency': 'USD'}, 'currency_not_thb:usd', 'mrerp_currency_not_thb:usd', True),
-                ({'total_amount': ''}, 'amounts_not_consistent', 'ERR_NO_TOTAL_AMOUNT', False),
+                ({'total_amount': ''}, 'low_confidence:total_missing', 'ERR_NO_TOTAL_AMOUNT', False),
                 ({'total_amount': '900.00'}, 'amounts_not_consistent', 'ERR_AMOUNTS_NOT_CLOSED', False),
                 ({'invoice_number': ''}, 'low_confidence:invoice_no_missing', 'ERR_NO_INVOICE_NO', False),
                 ({'date': ''}, 'bad_or_missing_date', 'ERR_NO_INVOICE_DATE', False),
@@ -226,8 +226,8 @@ class FaceStopTests(unittest.TestCase):
         from pearnly_core.express_rules.push import ledger
         fields = _fields(doc_kind='tax_invoice', invoice_number='IV-1', date='2025-12-01', total_amount='107.00')
         flat = lambda f: {'fields': f, 'invoice_date': f['date']}
-        self.assertEqual(ledger.express_reason(flat(fields)), 'amounts_not_consistent')
-        self.assertEqual(ledger.express_reason(flat({**fields, 'document_type_manual': 'tax_invoice'})), 'amounts_not_consistent')
+        self.assertEqual(ledger.express_reason(flat(fields)), 'low_confidence:subtotal_missing,vat_missing')
+        self.assertEqual(ledger.express_reason(flat({**fields, 'document_type_manual': 'tax_invoice'})), 'low_confidence:subtotal_missing,vat_missing')
         self.assertIsNone(ledger.express_reason(flat({**fields, 'document_type': 'receipt', 'document_type_manual': 'receipt'})))
 
 

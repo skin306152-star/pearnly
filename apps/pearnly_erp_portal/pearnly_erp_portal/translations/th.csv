@@ -980,6 +980,7 @@ Method,วิธีชำระเงิน
 Mirror,มิเรอร์
 Mismatch,ไม่ตรงกัน
 Missing Values Required,ยังไม่ได้กรอกข้อมูลที่จำเป็น
+"Missing: Before VAT, VAT. Add it and submit again","ไม่มีข้อมูลยอดก่อนภาษี, ภาษีมูลค่าเพิ่ม กรุณาเพิ่มแล้วส่งใหม่"
 Mode of Payment,วิธีการชำระเงิน
 Modes of Payment,วิธีชำระเงิน
 Month,เดือน
@@ -3094,6 +3095,7 @@ mrerp.error.ERR_NO_CLIENT,ไม่มีข้อมูลลูกค้า �
 mrerp.error.ERR_NO_CUSTOMER_MAPPING,ไม่มีข้อมูลลูกค้านี้ใน MR.ERP กรุณาเลือกลูกค้าแล้วส่งใหม่
 mrerp.error.ERR_NO_INVOICE_DATE,ไม่มีวันที่เอกสารหรืออ่านไม่ได้ กรุณากรอกแล้วส่งใหม่
 mrerp.error.ERR_NO_INVOICE_NO,ไม่มีเลขที่เอกสาร กรุณาเพิ่มแล้วส่งใหม่
+mrerp.error.ERR_NO_SUBTOTAL_VAT,"ไม่มีข้อมูลยอดก่อนภาษี, ภาษีมูลค่าเพิ่ม กรุณาเพิ่มแล้วส่งใหม่"
 mrerp.error.ERR_NO_SUPPLIER,ไม่มีผู้จำหน่ายนี้ใน MR.ERP กรุณาตรวจสอบชื่อและเลขประจำตัวผู้เสียภาษี
 mrerp.error.ERR_NO_TOTAL_AMOUNT,ไม่มียอดรวม กรุณาเพิ่มแล้วส่งใหม่
 mrerp.error.ERR_QTY_UNREADABLE,อ่านจำนวนในรายการไม่ได้ กรุณาแก้ไขแล้วส่งใหม่

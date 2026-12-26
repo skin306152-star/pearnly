@@ -456,6 +456,8 @@ Input VAT,进项税
 Intake Workbench,录入工作台
 Integrations,集成
 "Invalid Filters for field {0}. Filters must be a list of filters, where each filter is a list with four values: doctype, fieldname, operator, and value.",字段 {0} 的筛选无效：每个筛选须为含文档类型、字段名、运算符和值的列表
+Invalid amount,金额无效
+Invalid date,日期无效
 Invalid push channel,推送渠道不合法
 Invited By,邀请人
 Invoice No. / Count,发票
@@ -536,6 +538,7 @@ Max Payload Version,最高载荷版本
 Max Retries,最大重试次数
 "Message too long, up to {0} characters",消息过长，最多 {0} 字
 Missing code or state,缺少 code 或 state
+Missing: {0},缺少{0}
 Month,月份
 Most used fitting group in the account set,账套里用得最多的合格组
 My Profile,个人信息
@@ -1451,17 +1454,20 @@ guide.reason.account_period_mismatch,期间不符
 guide.reason.already_entered,已入账
 guide.reason.already_queued,排队中
 guide.reason.already_written,已入账
+guide.reason.amount_invalid,金额无效
 guide.reason.blocking,单号、日期或金额有误
 guide.reason.credit_note,贷项通知单需在 Express 中人工处理
 guide.reason.currency_not_thb,仅泰铢发票可推送至 Express
 guide.reason.date_future,票面日期晚于当前日期，请更正后重新提交
 guide.reason.date_implausible,票面日期可能有误，请核对后重新提交
+guide.reason.date_invalid,日期无效
 guide.reason.debit_note,借项通知单需在 Express 中人工处理
 guide.reason.failed,处理出错
 guide.reason.held,待选择
 guide.reason.last_write_result_unknown,结果不明
 guide.reason.ledger_needed,未选账套
 guide.reason.left_out,不入账
+guide.reason.missing,缺少{0}
 guide.reason.moved_to_not_entered,不入账
 guide.reason.mrerp_credit_note,贷项通知单需在 MR.ERP 中人工处理
 guide.reason.mrerp_currency_not_thb,仅泰铢发票可推送至 MR.ERP
@@ -1503,6 +1509,14 @@ guide.why.payment.rule,按票种判断
 guide.why.remembered,上次选过并记住
 guide.why.rule,按规则判断
 guide.why.suggested,按往来记录建议
+guide_missing_customer,客户
+guide_missing_date,日期
+guide_missing_lines,明细
+guide_missing_number,单号
+guide_missing_subtotal,税前
+guide_missing_supplier,供应商
+guide_missing_total,合计
+guide_missing_vat,税额
 home.balance.title,账户余额
 home.balance.used,本月已用 {0} 页 · 套餐 {1} 本周期剩余 {2} 页
 home.balance.usedNoPlan,本月已用 {0} 页 · 按量计费

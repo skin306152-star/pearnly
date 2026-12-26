@@ -89,7 +89,7 @@ class ExpressDirect(unittest.TestCase):
             with self.subTest(fields=fields):
                 result = self.preflight(fields, None)
                 self.assertFalse(result.ready)
-                self.assertEqual(result.reason, "amounts_not_consistent")
+                self.assertEqual(result.reason, "low_confidence:total_missing")
 
     def test_full_tax_invoice_read_with_total_only_is_held(self):
         """旧写法：只有总额就按 7% 反推照写。"""
@@ -97,7 +97,7 @@ class ExpressDirect(unittest.TestCase):
         result = self.preflight(fields, "107.00")
         self.assertFalse(result.ready)
         self.assertEqual((result.reason, [c.key for c in result.checks if c.status == "blocked"]),
-                         ("amounts_not_consistent", ["document"]))
+                         ("low_confidence:subtotal_missing,vat_missing", ["document"]))
 
     def test_simplified_invoice_and_bill_with_total_only_are_still_written(self):
         for fields in ({"document_type": "simplified_tax_invoice", "invoice_number": "R1", "date": "2026-10-01"},
@@ -148,7 +148,11 @@ class MrErpDirect(unittest.TestCase):
         fields = {"invoice_number": "A1", "date": "2026-10-01", "subtotal": "1000.00", "vat": "70.00"}
         valid, failed = self.preflight(self.history(fields, "1170.00"))
         self.assertEqual((valid, failed[0].reasons), ([], ["ERR_AMOUNTS_NOT_CLOSED"]))
+        only_total = {"invoice_number": "A1", "date": "2026-10-01", "document_type": "tax_invoice", "doc_kind": "tax_invoice"}
+        valid, failed = self.preflight(self.history(only_total, "107.00"))
+        self.assertEqual((valid, failed[0].reasons), ([], ["ERR_NO_SUBTOTAL_VAT"]))  # 只读到合计：说缺税前、税额（12-26）
         from pearnly_core.mrerp.push.user_data import USER_DATA_ERROR_CODES
+        self.assertIn("ERR_NO_SUBTOTAL_VAT", USER_DATA_ERROR_CODES)
         self.assertIn("ERR_AMOUNTS_NOT_CLOSED", USER_DATA_ERROR_CODES)  # 重推一样，不自动重试
 
     def test_sales_credit_goes_through_the_same_guard(self):

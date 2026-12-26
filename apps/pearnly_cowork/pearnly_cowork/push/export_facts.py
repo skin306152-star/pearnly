@@ -61,6 +61,12 @@ def reason_text(reason):
     if said:
         return said
     text = UNKNOWN_CODE if text in SHOWN_UNKNOWN else text
+    from pearnly_core.express_rules.push import missing
+
+    lacking = missing.items(text)  # 票上缺了哪几项：写出来（用户 12-26）；分不出的旧码照下面那句
+    if lacking:
+        # 英文项名「Document no.」排在最后时后面紧跟句点：只留一个
+        return _("intake.error.missing").format(missing.words(lacking, _, getattr(frappe.local, "lang", ""))).replace("..", ".")
     for pattern in _REASON_CODES:
         match = pattern.match(text)
         if match:

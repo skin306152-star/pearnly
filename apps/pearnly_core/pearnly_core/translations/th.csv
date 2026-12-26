@@ -456,6 +456,8 @@ Input VAT,ภาษีซื้อ
 Intake Workbench,ศูนย์บันทึกเอกสาร
 Integrations,การเชื่อมต่อ
 "Invalid Filters for field {0}. Filters must be a list of filters, where each filter is a list with four values: doctype, fieldname, operator, and value.",ตัวกรองของฟิลด์ {0} ไม่ถูกต้อง: ตัวกรองแต่ละรายการต้องเป็นลิสต์ 4 ค่า คือ ประเภทเอกสาร ชื่อฟิลด์ ตัวดำเนินการ และค่า
+Invalid amount,จำนวนเงินไม่ถูกต้อง
+Invalid date,วันที่ไม่ถูกต้อง
 Invalid push channel,ช่องทางส่งไม่ถูกต้อง
 Invited By,ผู้เชิญ
 Invoice No. / Count,ใบกำกับภาษี
@@ -536,6 +538,7 @@ Max Payload Version,เวอร์ชันข้อมูลสูงสุด
 Max Retries,จำนวนครั้งลองใหม่สูงสุด
 "Message too long, up to {0} characters",ข้อความยาวเกินไป สูงสุด {0} ตัวอักษร
 Missing code or state,ขาด code หรือ state
+Missing: {0},ไม่มีข้อมูล{0}
 Month,เดือน
 Most used fitting group in the account set,กลุ่มที่ใช้มากที่สุดในชุดบัญชี
 My Profile,ข้อมูลส่วนตัว
@@ -1451,17 +1454,20 @@ guide.reason.account_period_mismatch,งวดไม่ตรง
 guide.reason.already_entered,บันทึกบัญชีแล้ว
 guide.reason.already_queued,รอคิว
 guide.reason.already_written,บันทึกบัญชีแล้ว
+guide.reason.amount_invalid,จำนวนเงินไม่ถูกต้อง
 guide.reason.blocking,เลขที่ วันที่ หรือจำนวนเงินไม่ถูกต้อง
 guide.reason.credit_note,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง
 guide.reason.currency_not_thb,ส่งเข้า Express ได้เฉพาะเอกสารสกุลเงินบาท
 guide.reason.date_future,วันที่เอกสารเป็นวันในอนาคต กรุณาแก้แล้วส่งใหม่
 guide.reason.date_implausible,วันที่เอกสารอาจไม่ถูกต้อง กรุณาตรวจสอบแล้วส่งใหม่
+guide.reason.date_invalid,วันที่ไม่ถูกต้อง
 guide.reason.debit_note,ใบเพิ่มหนี้ต้องบันทึกใน Express ด้วยตนเอง
 guide.reason.failed,เกิดข้อผิดพลาด
 guide.reason.held,ต้องเลือก
 guide.reason.last_write_result_unknown,ไม่ทราบผล
 guide.reason.ledger_needed,ยังไม่เลือกชุดบัญชี
 guide.reason.left_out,ไม่บันทึกบัญชี
+guide.reason.missing,ไม่มีข้อมูล{0}
 guide.reason.moved_to_not_entered,ไม่บันทึกบัญชี
 guide.reason.mrerp_credit_note,ใบลดหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
 guide.reason.mrerp_currency_not_thb,ส่งเข้า MR.ERP ได้เฉพาะเอกสารสกุลเงินบาท
@@ -1503,6 +1509,14 @@ guide.why.payment.rule,ตามประเภทเอกสาร
 guide.why.remembered,เลือกไว้ครั้งก่อนและจำไว้
 guide.why.rule,ตามกฎ
 guide.why.suggested,แนะนำจากรายการที่ผ่านมา
+guide_missing_customer,ลูกค้า
+guide_missing_date,วันที่
+guide_missing_lines,รายการ
+guide_missing_number,เลขที่เอกสาร
+guide_missing_subtotal,ยอดก่อนภาษี
+guide_missing_supplier,ผู้จำหน่าย
+guide_missing_total,ยอดรวม
+guide_missing_vat,ภาษีมูลค่าเพิ่ม
 home.balance.title,ยอดคงเหลือในบัญชี
 home.balance.used,เดือนนี้ใช้ไป {0} หน้า · แพ็กเกจ {1} รอบนี้คงเหลือ {2} หน้า
 home.balance.usedNoPlan,เดือนนี้ใช้ไป {0} หน้า · คิดค่าบริการตามการใช้งาน

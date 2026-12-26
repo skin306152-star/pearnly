@@ -3232,6 +3232,7 @@ class ListAndRunsTests(unittest.TestCase):
         history = types.ModuleType("pearnly_core.express_rules.contracts.history")
         history.primary_page_fields = lambda pages: (pages[0].get("fields") or {}) if pages else {}
         push = types.ModuleType("pearnly_core.express_rules.contracts.push")
+        push.clean_tax_id = str  # 共用规则层 `push.field_clean` 顶上导入
         push.normalize_direction = lambda value: value if value in ("purchase", "sales") else None
         contracts = sys.modules.setdefault("pearnly_cowork.contracts", types.ModuleType("pearnly_cowork.contracts"))
         patcher = mock.patch.dict(sys.modules, {"pearnly_core.express_rules.contracts.history": history,
@@ -3831,6 +3832,7 @@ class CompanyScopeTests(unittest.TestCase):
         history = types.ModuleType("pearnly_core.express_rules.contracts.history")
         history.primary_page_fields = lambda pages: (pages[0].get("fields") or {}) if pages else {}
         push = types.ModuleType("pearnly_core.express_rules.contracts.push")
+        push.clean_tax_id = str  # 共用规则层 `push.field_clean` 顶上导入
         push.normalize_direction = lambda value: value if value in ("purchase", "sales") else None
         contracts = sys.modules.setdefault("pearnly_cowork.contracts", types.ModuleType("pearnly_cowork.contracts"))
         self.asked = []
@@ -5435,6 +5437,7 @@ class MrErpTests(unittest.TestCase):
         history.primary_page_fields = lambda pages: (pages[0].get("fields") or {}) if pages else {}
         history.primary_page = lambda pages: pages[0] if pages else None
         push = types.ModuleType("pearnly_core.express_rules.contracts.push")
+        push.clean_tax_id = str  # 共用规则层 `push.field_clean` 顶上导入
         push.normalize_direction = lambda value: value if value in ("purchase", "sales") else None
         contracts = sys.modules.setdefault("pearnly_cowork.contracts", types.ModuleType("pearnly_cowork.contracts"))
         patches = [

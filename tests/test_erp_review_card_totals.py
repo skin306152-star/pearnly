@@ -279,8 +279,9 @@ class Misread(Base):
     def test_a_missing_printed_total_is_offered_and_a_bad_value_refused(self):
         row = self.open(purchase(total=None))
         self.assertEqual((row["face"]["printed_total"], row["blocking"]), ("", ["printed_total"]))
+        self.assertTrue(row["blocking_text"]["printed_total"])   # 为什么写不了：单据页现成那句（没有票面合计）
         for value in ("abc", "0", ""):
-            self.assertEqual(self.edit("printed_total", value), {"refused": "blocking"})
+            self.assertEqual(self.edit("printed_total", value), {"refused": "amount_invalid"})
         self.assertEqual(self.written()[0], contracts.PRINTED_TOTAL_MISSING)
 
 

@@ -392,6 +392,8 @@
 		const bare = (info.reason || "").match(/^(ERR_[A-Z0-9_]+|[a-z][a-z0-9_]*)(?=$|[:;])/)?.[1];
 		// 写入前通用检查的码（low_confidence:vendor_missing、bad_or_missing_date…，同 `express.pending.reason_label`）用 `express.fail.<码>`
 		const mrerp = (info.reason || "").startsWith("mrerp.result_unknown") ? "mrerp.reason.resultUnknown"
+			// 票上缺了哪几项（low_confidence:supplier_missing,…）：服务端拼好的那句（`reason_label`）
+			: bare === "low_confidence" && info.reason_label ? ""
 			: bare && __(`express.fail.${bare}`) !== `express.fail.${bare}` ? `express.fail.${bare}`
 			: bare && __(`mrerp.error.${bare}`) !== `mrerp.error.${bare}` ? `mrerp.error.${bare}` : "";
 		const shortages = code === "STOCK_INSUFFICIENT"

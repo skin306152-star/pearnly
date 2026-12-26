@@ -771,11 +771,13 @@ class Access(Precheck):
         # 12-14 拼车补验 P2：缺单号（low_confidence:invoice_no_missing）共用原因表里没有，复核卡只剩「无法写入」
         from pearnly_erp_portal.express import pending
 
-        words = {"express.fail.low_confidence": "部分字段无法确认", "guide.reason.period_outside": "期间不符"}
+        words = {"express.fail.low_confidence": "部分字段无法确认", "guide.reason.missing": "缺少{0}", "guide_missing_number": "单号", "guide.reason.period_outside": "期间不符"}
         with mock.patch.object(pending, "_", lambda text: words.get(text, text)), \
                 mock.patch.object(frappe, "_", lambda text, *a, **k: words.get(text, text)):
             said = self.precheck._said({"doc_id": "I:1", "state": card.NOT_WRITABLE, "reason": "low_confidence:invoice_no_missing"})
-            self.assertEqual(said["reason_text"], "部分字段无法确认")
+            self.assertEqual(said["reason_text"], "缺少单号")
+            old = self.precheck._said({"doc_id": "I:9", "state": card.NOT_WRITABLE, "reason": "low_confidence:vendor_missing"})
+            self.assertEqual(old["reason_text"], "部分字段无法确认")   # 存量旧码分不出采购 / 销售：照原来那句
             self.assertEqual(said["reason"], "low_confidence:invoice_no_missing")   # 码照留
             kept = {"doc_id": "I:2", "state": card.NOT_WRITABLE, "reason": "express.period_outside"}
             self.assertEqual(self.precheck._said(kept), kept)   # 共用表里有的照表那一句
