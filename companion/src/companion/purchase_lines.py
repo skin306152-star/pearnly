@@ -226,7 +226,9 @@ def cost_change(account_dir, gl_rows: List[GlRow], changes: Dict[Tuple[str, str]
         if at is None:
             raise StockLineError(f"cost change {raw} has no inventory debit {inventory} to go against")
         seqit, acc, side, amt = rows[at]
-        rows[at] = (seqit, acc, side, Decimal(str(amt)) - less)
+        left = Decimal(str(amt)) - less
+        # 差额比这张的进货额还大（先补一部分仍为负、再补平的那一张）：存货那条翻到贷方，不写负数金额。这一种没有实录，按借贷对称推的
+        rows[at] = (seqit, acc, side, left) if left >= 0 else (seqit, acc, S.TRNTYP_CREDIT, -left)
         last = max(i for i, row in enumerate(rows) if row[0] in (S.SEQIT["purchase"], S.SEQIT["cost_change"]))
         rows.insert(last + 1, (S.SEQIT["cost_change"], cost, S.TRNTYP_DEBIT if less > 0 else S.TRNTYP_CREDIT, abs(less)))
     return [row for row in _merged(rows) if row[3] != 0]
