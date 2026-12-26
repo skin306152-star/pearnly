@@ -83,9 +83,9 @@ class Recipe:
         found = data.get("find_document") or {}
         self.find_document: Optional[Dict] = {k: found[k] for k in ("cmd", "title", "button")} if found.get("verified") is True else None
         page = data.get("payment_page") or {}
-        # 付款页（12-24）：``forms`` = 真机走通、可以选付款方式的单种；``resume`` = 断了再交时可以自己找回补完的单种；其余是认框的字
+        # 付款页（12-24）：``forms`` = 真机走通、可以选付款方式的单种；``resume`` = 断了再交时可以自己找回补完的单种；``banked`` = 挂银行户头的方式也走通的单种；其余是认框的字
         self.payment_page: Dict = {**{k: page.get(k, "") for k in ("list", "note", "confirm")},
-                                   **{k: frozenset(page.get(k) or ()) for k in ("forms", "resume")}}
+                                   **{k: frozenset(page.get(k) or ()) for k in ("forms", "resume", "banked")}}
         self._validate()
 
     def _validate(self) -> None:
