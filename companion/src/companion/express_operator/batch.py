@@ -678,6 +678,8 @@ class Runner:
         log.info("operator held check · batch=%s · doc=%s · released (express %s, doc %s)", s.id, s.held,
                  "gone" if opened is None else "no unknown box", getattr(d, "status", ""))
         release(s)
+        if opened is None:   # Express 已经没了（12-26 真机：在付款页上被结束）：这一批再有单来先重开，不然每张都停在「没有 Express 窗口」
+            self._reopen, self.engine.form_open = bool(s.started), None
         self._set()
         if opened is not None and s.status in (K.BATCH_FINISHED, K.BATCH_STOPPED):
             # 这一批早已收尾（当时 Express 留着等人没退出）：现在框没了，正常退出 Express，释放授权名额（11-14 测试机2）
