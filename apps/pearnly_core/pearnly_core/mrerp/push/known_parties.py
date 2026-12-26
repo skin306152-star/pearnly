@@ -105,7 +105,8 @@ class Directory:
         self._rows: Dict[str, Optional[List[Dict[str, str]]]] = {}
 
     def rows(self, side) -> Optional[List[Dict[str, str]]]:
-        """``[{code, name, tax_id, branch}]``；读不到回 None（调用方停下，不许当成没有）。"""
+        """``[{code, name, tax_id, branch}]``；读不到回 None（调用方停下，不许当成没有）。名称去掉称谓：MR.ERP 的称谓另有一栏，人手工建的
+        档却常把「บริษัท …」写进名称栏，不去掉就和票面比不上、另建一个（同 ERP `mrerp.push._synced_parties`）。"""
         if side not in self._rows:
             self._rows[side] = self._read(side)
         return self._rows[side]
@@ -139,7 +140,7 @@ class Directory:
             full[ident] = [*listed[ident], str(record[_TAX] or "").strip(), str(record[_BRANCH] or "").strip()]
         if changed or not fresh or len(kept) != len(full):
             _save(name, full, at)
-        return [{"code": code, "name": label, "tax_id": tax, "branch": branch} for code, label, tax, branch in (full[ident] for ident in listed)]
+        return [{"code": code, "name": rules._strip_prename(label), "tax_id": tax, "branch": branch} for code, label, tax, branch in (full[ident] for ident in listed)]
 
     def _export(self, side, listed) -> Optional[List[Mapping[str, Any]]]:
         from pearnly_core.mrerp import master_export
@@ -267,10 +268,11 @@ def decide(fields: Mapping[str, Any], direction: str, rows: List[Mapping[str, st
     taken = next((row for row in rows if row["code"] == derived), None)
     if taken is None:
         return "", None
-    name, tax, branch = rules._party(fields, direction)
+    name, tax, _branch = rules._party(fields, direction)
     if len(rules.digits(taken.get("tax_id"))) == 13 == len(rules.digits(tax)) and rules.digits(taken["tax_id"]) != rules.digits(tax):
-        # 要用的编码已经是别家的档：导入会把单挂到它身上，不能当新建；人看过、选了它（档上的税号是旧的、记错的）才挂
-        subject = rules.party_subject(direction, tax, branch, name)
+        # 要用的编码已经是别家的档：导入会把单挂到它身上，不能当新建；人看过、选了它（档上的税号是旧的、记错的）才挂。
+        # 答案记在这张票自己的键上：和「选已有档还是新建」共用一个键时，两题的答案互相盖掉，答完又问、绕不出来
+        subject = rules.party_document_subject(fields, direction)
         if str((answers or {}).get(subject) or "").strip() == derived:
             return derived, None
         return "", {"kind": "party", "subject": subject, "label": name, "similar": True,

@@ -131,6 +131,20 @@ class PartyEveryBatch(unittest.TestCase):
         self.assertTrue(C.is_document_subject(f"sales|{TAX}|doc:IV-1|x"))
         self.assertFalse(C.is_document_subject(f"sales|{TAX}|00000|x"))
 
+    def test_new_for_the_same_name_with_another_tax_is_not_the_record_turned_down(self):
+        """完全同名、税号是别家的档列出来让人定，人答「新建」：写 Express 也照新建，不挂回那个档（12-26 审查，与导入 MR.ERP 同一处）；
+        建出来以后（带票面这个税号）认建出来的那个。"""
+        ours, theirs = "0105561000038", "0105561000046"
+        config = {**CONFIG, "reported_customers": [{"code": "A1", "name": "Same Co", "tax_id": theirs, "branch": "00000"}]}
+        ticket = sale(buyer_name="Same Co", buyer_tax=ours)
+        asked = party_of(run(ticket, config=config))
+        self.assertEqual([option["code"] for option in asked["options"]], ["A1", C.NEW])
+        answers = {asked["subject"]: C.NEW}
+        self.assertEqual(run(ticket, answers, config=config)["applied"]["party"], C.NEW)
+        made = {"code": "N1", "name": "Same Co", "tax_id": ours, "branch": "00000"}
+        config = {**config, "reported_customers": [*config["reported_customers"], made]}
+        self.assertEqual(run(ticket, answers, config=config)["applied"]["party"], "N1")
+
 
 if __name__ == "__main__":
     unittest.main()
