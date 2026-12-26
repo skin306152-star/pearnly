@@ -12,7 +12,7 @@
 """
 import frappe
 from frappe import _
-from pearnly_core.desk import scan_codes
+from pearnly_core.desk import scan_codes, text_search
 
 PRODUCT = "ERP Product"
 UNIT = "ERP Product Unit"
@@ -127,6 +127,8 @@ def candidates(value, company=None, *, active_only=True, exclude=None, rows_of=N
     for field in FIELDS:
         values = wanted["exact"] + (wanted["gtin"] if field == "barcode" else [])
         for row in query(field, values[0] if len(values) == 1 else ["in", values]):
+            if row.get(field) is not None and not any(text_search.same(row[field], code) for code in values):
+                continue  # 库里「等于」不论泰文声调：กข1 与 ก็ข1 是两个码（D-118）
             if visible(row) and row["name"] not in found:
                 found[row["name"]] = {**row, "matched_by": field}
     unit_values = wanted["exact"] + wanted["gtin"]

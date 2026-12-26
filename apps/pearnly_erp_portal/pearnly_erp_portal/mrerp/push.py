@@ -24,6 +24,7 @@ import frappe
 from frappe.utils import now_datetime
 
 from pearnly_core import site_time
+from pearnly_core.desk import text_search
 from pearnly_core.express_rules.push import question_context
 from pearnly_core.express_rules.push.choices import UNIT
 from pearnly_core.mrerp import item_units
@@ -209,6 +210,8 @@ def _synced_units(company, body, table) -> dict:
     if names:
         found.update({r.name: r for r in frappe.get_all("ERP Product", filters={**filters, "product_name": ["in", names]}, fields=fields,
                                                        limit_page_length=len(names) * 4)})
+    wanted = {text_search.spelled(value) for value in (*names, *codes)}  # 库里「等于」不论泰文声调（D-118）
+    found = {key: r for key, r in found.items() if wanted & {text_search.spelled(r.product_name), text_search.spelled(r.express_code)}}
     packs = {}
     for r in frappe.get_all("ERP Product Unit", filters={"parenttype": "ERP Product", "parent": ["in", list(found)]},  # bounded: 一张单的物料
                             fields=["parent", "unit_name", "factor_to_base"], order_by="idx asc", limit_page_length=0) if found else []:

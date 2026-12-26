@@ -30,6 +30,7 @@ from frappe import _
 from pearnly_core import site_time
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.cc_desktop.wire import unknown_rules
+from pearnly_core.desk import equal_rows
 from pearnly_core.express_operator import contracts as operator_contracts, menu_choice
 from pearnly_core.express_rules.contracts import codes as code_rules
 from pearnly_core.express_rules.contracts import pos as pos_contract
@@ -373,7 +374,7 @@ def _account_history(company, party) -> list:
     name = str(party.get("name") or "").strip()
     if not company or not (len(tax) == 13 or name):
         return []
-    match, value = ("p.supplier_tax_id = %s", tax) if len(tax) == 13 else ("p.supplier_name = %s", name)
+    match, value = ("p.supplier_tax_id = %s", (tax,)) if len(tax) == 13 else (equal_rows.sql("p.supplier_name"), (name, name))
     return _memo(("history", company, match, value), lambda: _read_history(company, match, value))
 
 
@@ -386,7 +387,7 @@ def _read_history(company, match, value) -> list:
             AND COALESCE(JSON_VALUE(j.payload, '$.account_source'), '') NOT IN (%s, %s)
         GROUP BY code HAVING code IS NOT NULL AND code != ''
         ORDER BY docs DESC, code LIMIT {HISTORY_ROWS}""",
-        (company, value, contracts.WRITTEN, since, receipt_rules.SRC_DEFAULT, "item"), as_dict=True)
+        (company, *value, contracts.WRITTEN, since, receipt_rules.SRC_DEFAULT, "item"), as_dict=True)
     return [{"code": str(row.code).strip(), "docs": int(row.docs or 0), "last": str(row.at or "")}
             for row in rows if str(row.code or "").strip()]
 
