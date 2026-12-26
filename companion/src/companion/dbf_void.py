@@ -596,7 +596,8 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
         # 没换成本单的批就不动；换了就按库存卡写入顺序找本单之前的链头（_previous_lot）。原生盘盈行记的是写前指针、挂靠批只在 RDOCNUM
         # （11-28 70EXP\\test 原生 TK0000002 与其作废：主档回到行上记的批号），与其他行一样原样回写
         # 旧版 CC 盘盈行挂不上进货批时批号是空的，同样不是写前指针（写入时主档已换成本单的批），也走找回（11-28 101 本回放 T7HENG15）
-        legacy_gain = first["POSOPR"] == S.STCRD_POSOPR_COUNT and first["qty"] > 0 \
+        # 行上的批号带「负」标记的就是写前指针（卖超后盘盈：写前链头是「-」+ 最近进货那一批，去掉标记恰好等于挂靠批），不算旧版行
+        legacy_gain = first["POSOPR"] == S.STCRD_POSOPR_COUNT and first["qty"] > 0 and not marked \
             and (not head or _links_purchase(head, first["RDOCNUM"]))
         linked = legacy_gain or _own_lot(head, docnum)
         if fits and first["DOCDAT"] and not _later_rows(remaining[key], first, docnum):
