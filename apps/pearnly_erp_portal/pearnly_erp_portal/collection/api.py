@@ -221,7 +221,7 @@ def api_collection_submit(company, customer, invoices, request, cash=0, methods=
 
 @frappe.whitelist(methods=["POST"])
 def api_collection_retry(name):
-    """写进 Express 结果不明的一笔再写一次（同撤回的权限；`service.retry`）。"""
+    """失败、确定没写进去的一笔再写一次，或写进 Express 结果不明的交回原来那台电脑（同撤回的权限；`service.retry`）。"""
     from pearnly_erp_portal.collection import service
 
     return _fresh(service.retry, name)

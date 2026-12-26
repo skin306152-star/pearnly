@@ -52,6 +52,13 @@ def handles(company) -> bool:
     return mrerp_push.handles(company)
 
 
+def release_kick(company) -> bool:
+    """清掉这家公司 MR.ERP 账号的「被踢」标记（同单据，`mrerp.push.release_kick`）：只给人点的重试用。"""
+    from pearnly_erp_portal.mrerp import push as mrerp_push
+
+    return mrerp_push.release_kick(company)
+
+
 def _name(company_row):
     return company_row.get("name") if isinstance(company_row, dict) else company_row
 

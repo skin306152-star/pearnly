@@ -94,6 +94,8 @@
 			// 账本是 MR.ERP 的、已写入的也能撤回：MR.ERP 没有删除导入，撤回后转人工、单号留着（`collection.mrerp.withdraw`）
 			// 写进 Express 结果不明的不撤回（Express 里可能已有），只给「重试」：钉回原电脑、按参照号查重再写（`collection.service.retry`）；它核不了的问人（`checkable`）
 			const can_retry = Boolean(data.retryable);
+			// 失败、确定没写进去的：「重试」原来这一笔（不用重填），旁边照旧能撤回
+			const can_resend = Boolean(data.resendable);
 			// 原来那台电脑自己会核的只写「结果不明」，不叫人先去 Express 看（用户 12-24，同单据弹窗）
 			const checks_itself = data.reason === "cc_desktop.result_unknown" && !data.checkable;
 			const can_withdraw = !can_retry && !checks_itself && !data.checkable && !data.withdrawing && (["queued", "failed"].includes(data.status)
@@ -141,8 +143,12 @@
 				// 结果不明、要人核对的：去账本里看过后记下（同单据弹窗「已在 Express / MR.ERP 核对」）；不给撤回
 				const mrerp = data.ledger === "mrerp";
 				dialog.set_primary_action(__(mrerp ? "mrerp.unknown.check" : "express.unknown.check"), () => check(data.name, mrerp, dialog));
-			} else if (can_retry) {
+			} else if (can_retry || can_resend) {
 				dialog.set_primary_action(__("Retry"), () => void settle(retry(data.name, dialog)));
+				if (can_resend) {
+					dialog.set_secondary_action_label(__("Withdraw"));
+					dialog.set_secondary_action(() => void settle(withdraw(data.name, dialog)));
+				}
 			} else if (can_withdraw) {
 				dialog.set_primary_action(__("Withdraw"), () => void settle(withdraw(data.name, dialog)));
 			} else if (voided) {

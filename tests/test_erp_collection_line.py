@@ -1931,6 +1931,29 @@ class Returned(Base):
         self.assertEqual(LINE.pushes, [])
         self.assertIn("Failed · Could not record this collection", self.last_text())  # 认不出的码不露原文（12-03 NLT #7）
 
+    def test_a_failure_offers_retry_and_a_second_failure_is_told_again(self):
+        """12-26：失败那条带【重试】：原来那一笔再写一次，等结果同放行（三个点、用这次的令牌回）；再失败照样告诉；已经在排的再点只回状态。"""
+        name = self.released()
+        self.jobs.report("J-" + name, "manual", reason="[WRITE_FAILED] disk")
+        flow.notify(name)
+        button = LINE.replies[-1][1][-1]["quickReply"]["items"][0]["action"]
+        self.assertEqual((button["label"], button["data"]), ("Retry", f"a=col&s=rt&n={name}"))
+        replies = len(LINE.replies)
+        self.tap(button["data"], event="evt-r1")
+        self.assertEqual((self.jobs.rows["J-" + name]["status"], len(LINE.replies)), ("queued", replies))  # 等着，先不回
+        self.jobs.report("J-" + name, "manual", reason="[WRITE_FAILED] disk")
+        flow.notify(name)
+        self.assertEqual(LINE.replies[-1][0], "r-evt-r1")
+        self.assertIn("Failed · ", self.last_text())
+        self.tap(button["data"], event="evt-r2")
+        self.tap(button["data"], event="evt-r3")  # 点两下：不另交，回此刻的状态
+        self.assertEqual(len(self.jobs.rows), 1)
+        self.assertIn("Entering", self.last_text())
+        self.jobs.report("J-" + name, "success", docnum="RE7")
+        flow.notify(name)
+        self.assertIn("Succeeded · RE7", self.last_text())
+        self.assertNotIn("quickReply", LINE.replies[-1][1][-1])
+
     def test_cc_records_are_not_pushed_to_line(self):
         frappe.session.user = "a@x"
         made = service.create_draft("CO-1", C1, [{"docnum": "IV2", "amount": "500"}], cash="500", source="cc")

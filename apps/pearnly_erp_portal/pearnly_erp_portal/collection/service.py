@@ -938,6 +938,8 @@ def _view(doc) -> dict:
             # 正在写时点了撤回、还没了结（:func:`withdraw`）：状态词「撤回中」，不再给撤回
             "withdrawing": bool(int(doc.get("withdraw_requested") or 0)) and doc.status in (contracts.QUEUED, contracts.WRITING),
             "retryable": _unknown_outlet(doc) == unknown_rules.RECHECK,
+            # 失败、确定没写进去的：原来这一笔再写一次（:func:`retry`），也还能撤回
+            "resendable": contracts.resendable(doc.status, doc.reason, doc.docnum),
             # 写进 MR.ERP 结果不明、写进 Express 结果不明而原来那台电脑核不了的：人去账本里核对后记下（:func:`check_unknown`）
             "checkable": _unknown_outlet(doc) == unknown_rules.ASK or (ledger.handles(doc.company) and ledger.unknown(doc)),
             "salesman": doc.salesman or "", "department": doc.department or "",
@@ -1077,6 +1079,11 @@ def release_retried(name, version, consent, busy_result=False) -> dict:
     return _retried(release, name, version, consent, busy_result=busy_result)
 
 
+def retry_retried(name, busy_result=False) -> dict:
+    """:func:`retry` 经 :func:`_retried`（LINE【重试】）。"""
+    return _retried(retry, name, busy_result=busy_result)
+
+
 def update_draft_retried(*args, **kwargs) -> dict:
     """:func:`update_draft` 经 :func:`_retried`（CC 改草稿）。"""
     return _retried(update_draft, *args, **kwargs)
@@ -1114,11 +1121,36 @@ def withdraw(name) -> dict:
     return _view(doc)
 
 
+def _resend(name) -> dict:
+    """失败、确定没写进去的一笔再写一次：不改内容（日期、发票、金额、方式都是原来的），占回发票余额再交（`push.resend`）。失败时余额已经
+    放开，别的收款可能已收了同一张：同放行一样先锁快照行、再锁本笔、核一遍，不够收的照放行的说法拒，这笔不动。"""
+    head = frappe.db.get_value(DOCTYPE, name, ["book_key"], as_dict=True) if name else None
+    used = _used(name)
+    locked = snapshot.lock(head.book_key, used) if head else {}
+    doc = _own(name, for_update=True)
+    if not contracts.resendable(doc.status, doc.reason, doc.docnum):
+        raise contracts.CollectionError(contracts.NOT_RETRYABLE, {"status": doc.status})
+    if snapshot.stale(doc.book_key, used, locked):
+        _stale()
+    _checked(doc.company, {"key": doc.book_key, **_book_row(doc)}, doc.customer, _draft_of(doc), record=doc.name,
+             require_vouchers=True, locked=locked, used=used)
+    doc.update({"status": contracts.QUEUED, "reason": "", "withdraw_requested": 0})
+    doc.save(ignore_permissions=True)
+    snapshot.reserve(locked)
+    from pearnly_erp_portal.collection import push
+
+    push.resend(doc)
+    return _view(frappe.get_doc(DOCTYPE, name))
+
+
 def retry(name) -> dict:
-    """写进 Express 结果不明的再写一次（同 ERP 单据弹窗「重试」：共用写账队列 `cc_desktop.jobs.retry` 钉回原电脑再排，CC 桌面版
+    """「重试」（收款页、LINE 失败那条）：确定没写进去的走 :func:`_resend`；下面是结果不明的。写进 Express 结果不明的再写一次（同 ERP 单据弹窗「重试」：共用写账队列 `cc_desktop.jobs.retry` 钉回原电脑再排，CC 桌面版
     写前按参照号查重，写过的回原号、一行不写；回执照常记回，`push.job_changed`）。别的状态、账本是 MR.ERP 的不行。"""
     from pearnly_erp_portal.collection import push
 
+    seen = _own(name)
+    if contracts.resendable(seen.status, seen.reason, seen.docnum):
+        return _resend(name)  # 锁序同放行（快照行 → 收款记录），所以先不加锁看一眼；锁到之后再核
     doc = _own(name, for_update=True)
     if ledger.handles(doc.company) or not contracts.retryable(doc.status, doc.reason):
         raise contracts.CollectionError(contracts.NOT_RETRYABLE, {"status": doc.status})
