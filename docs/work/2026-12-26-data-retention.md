@@ -1,6 +1,6 @@
-# 数据保留三件（2026-12-26）
+# 数据保留（2026-12-26）
 
-用户 12-26 定：没生成票的原图留 180 天后删；删对话时 CC 的操作记录一起删；LINE 没取走的消息留 90 天后删。三产品按类做，不加开关、不加提示。
+用户 12-26 定：没生成票的原图留 180 天后删；删对话时 CC 的操作记录一起删；LINE 没取走的消息留 90 天后删；DMS 扫描页的身份证照片照原来的 7 天真的删掉。三产品按类做，不加开关、不加提示。
 
 ## 规则写在哪
 
@@ -9,6 +9,7 @@
 | 没生成票的原图 | `pearnly_core/originals/retention.py`（一轮怎么跑）、`pearnly_cowork/files/retention.py`、`pearnly_erp_portal/integrations/retention.py`，挂各自的 daily | `scripts/test-cowork-retention-native.py`、`scripts/test-erp-retention-native.py` |
 | CC 操作记录 | `assistant/toolrun.py` 的 `forget`（删对话的同一笔事务）、`prune`（daily，补收对话早已删掉的） | `scripts/test-assistant-runs-native.py` |
 | LINE 没取走的消息 | `line_ui/outbox.py` 文件头；每条带期限，Redis 到期自己清，没有定时任务 | `scripts/test-line-outbox-native.py` |
+| DMS 身份证扫描照片 | `intake/scan.py` 的 `purge_expired`，并在已有的每 5 分钟清理上，一轮最多 200 张 | `tests/test_dms_scan_retention.py`（真目录真文件） |
 
 ## 不删的（容易误删）
 
@@ -21,6 +22,10 @@
 ## 顺序与上限
 
 先删存放处、再删记录：存放处连不上整轮停，记录都在，明天再来（平时删附件是反过来的）。删之前锁住重判。每站每天最多 200 份、60 秒。
+
+## DMS 照片原来为什么删不掉
+
+规矩本来就是 7 天，但只在下一次有人上传时顺手删、只看目录里前 200 个；没人上传就一直留着。天数没改。
 
 ## 已知缺口
 

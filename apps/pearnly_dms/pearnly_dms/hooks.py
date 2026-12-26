@@ -47,6 +47,8 @@ scheduler_events = {"cron": {
     # 库存停放报表的文件 24 小时后真删（`query/stock_files`，并在已有的 */5 上，不新增定时项）
     "*/5 * * * *": ["pearnly_dms.query.snapshot_sync.sweep_stale",
                       "pearnly_dms.query.stock_files.purge_expired",
+                      # 扫描页的身份证照片 7 天后真删（`intake/scan`）
+                      "pearnly_dms.intake.scan.purge_expired",
                       "pearnly_dms.booking.recovery.reconcile_due",
                       "pearnly_dms.booking.delivery.schedule_due",
                       "pearnly_dms.booking.claim_recovery.schedule_due"],

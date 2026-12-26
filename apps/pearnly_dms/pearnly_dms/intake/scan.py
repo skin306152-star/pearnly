@@ -38,7 +38,7 @@ TTL_SECONDS = 60 * 60
 # 原件与归属留 7 天：订车会把它作为「身份证复印件」附进 DMS（可能在建档之后过一阵才订、失败还要补传），
 # 和聊天里发的照片一样能取到（2026-10-05 测试机：识别后即删，订车附件失败）。
 _KEEP_SECONDS = 7 * 24 * 3600
-_STALE_SECONDS = _KEEP_SECONDS
+PURGE_BATCH = 200
 _KEY = "pearnly:dms:id-scan:"
 _STARTED = "pearnly:dms:id-scan-started:"
 _ID = re.compile(r"[0-9a-f]{16}")
@@ -114,19 +114,25 @@ def _binding(line_user_id: str) -> Optional[dict]:
     }
 
 
-def _sweep(directory: Path) -> None:
-    """顺手删掉 7 天前留下的照片（有界：只看这一个目录）。"""
-    cutoff = time.time() - _STALE_SECONDS
+def purge_expired() -> int:
+    """每 5 分钟（用户 12-26；原来只在下一次有人上传时顺手删、只看前 200 个，没人上传就一直留着）：删 7 天前留下的照片，回删了几张。
+    只看这一个目录；一轮最多删 ``PURGE_BATCH`` 张，剩下的下一轮接着删；删不掉的跳过，不占这一轮的份数。"""
+    cutoff, gone = time.time() - _KEEP_SECONDS, 0
     try:
-        entries = list(os.scandir(directory))
-    except OSError:
-        return
-    for entry in entries[:200]:
-        try:
-            if entry.is_file() and entry.stat().st_mtime < cutoff:
-                os.unlink(entry.path)
-        except OSError:
-            continue
+        entries = os.scandir(_directory())
+    except FileNotFoundError:  # 这个站点还没人用过扫描页
+        return 0
+    with entries:
+        for entry in entries:
+            if gone >= PURGE_BATCH:
+                break
+            try:
+                if entry.is_file(follow_symlinks=False) and entry.stat(follow_symlinks=False).st_mtime < cutoff:
+                    os.unlink(entry.path)
+                    gone += 1
+            except OSError:
+                continue
+    return gone
 
 
 def store_upload(line_user_id: str, content: bytes) -> dict:
@@ -150,7 +156,6 @@ def store_upload(line_user_id: str, content: bytes) -> dict:
     scan_id = secrets.token_hex(8)
     directory = _directory()
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    _sweep(directory)
     path = directory / scan_id
     path.write_bytes(content)
     _state().set_value(_KEY + scan_id, {"line_user_id": line_user_id, "size": len(content)},
@@ -236,4 +241,4 @@ def content(message_id: str) -> bytes:
 
 
 __all__ = ["PREFIX", "ScanError", "content", "handle_code", "link", "marker_text", "prompt",
-           "read", "start", "store_upload"]
+           "purge_expired", "read", "start", "store_upload"]
