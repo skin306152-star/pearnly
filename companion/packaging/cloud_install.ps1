@@ -11,7 +11,9 @@
 #   3. 启动一次 companion.exe --cloud --pair <令牌>，按退出码打印一行结果；
 #   4. 配对成功（退出码 0）才在本用户「启动」文件夹建快捷方式 CC.lnk：companion.exe --cloud（不带令牌），再启动一次
 #      companion.exe --cloud（带 -Logoff 时不起，改为注销本会话，见下）；配对失败不留快捷方式（之前安装建的、指向上面目录的 CC.lnk 删掉）。
-# 不做的事：不要管理员、不改系统设置与执行策略、不建计划任务、不写注册表、不碰上面两个目录与隧道 ctl\install-hello 以外的地方；
+# 不做的事：不要管理员、不改系统设置与执行策略、不写注册表、不碰上面两个目录与隧道 ctl\install-hello 以外的地方；
+#   本脚本不建计划任务：云端 CC 起来后自己给本账号建一条「Pearnly CC (<域>-<用户>)」（重连时打开 CC.lnk，cloud_link/cloud_task.py，
+#   用户 12-26 同意），在 CC 里「移除」连接时删；这里只在配对失败、删掉快捷方式时一并删它；
 #   令牌不写进任何文件、快捷方式、日志，不回显；不模拟键鼠、不点系统对话框。
 [CmdletBinding()]
 param([Parameter(Mandatory = $true)][string]$Token, [switch]$Logoff)
@@ -76,6 +78,18 @@ function Test-CloudCcRunning($Procs, [string]$Base) {
         if ($path -and $path.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
     }
     return $false
+}
+# 删本账号那条重连拉起的计划任务（名字、标记同 cloud_link/cloud_task.py）：不是我们的不碰，删不了不挡
+function Remove-ConnectTask {
+    try {
+        $name = 'Pearnly CC (' + [Security.Principal.WindowsIdentity]::GetCurrent().Name.Replace('\', '-') + ')'
+        $service = New-Object -ComObject Schedule.Service
+        $service.Connect()
+        $folder = $service.GetFolder('\')
+        $task = $folder.GetTask($name)
+        if (([string]$task.Definition.RegistrationInfo.Description).Contains('pearnly-cc-cloud-task v1')) { $folder.DeleteTask($name, 0) }
+    }
+    catch { }
 }
 trap { Close-Session; break }
 
@@ -193,6 +207,7 @@ if ($code -ne 0) {
         [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($old)
         [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
         if ($oldTarget.StartsWith($base + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+            Remove-ConnectTask
             Remove-Item -LiteralPath $linkPath -Force
         }
     }

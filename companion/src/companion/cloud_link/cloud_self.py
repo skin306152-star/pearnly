@@ -8,10 +8,11 @@ r"""云端那份 CC 管自己的安装（段 ③ 里不依赖 V1 的两件，202
   启动文件夹里**指向我们目录的** ``CC.lnk`` 改指新版本 → 启动新版本 ``companion.exe --cloud``；本进程随即退出（:attr:`CloudLink.quit`）。
   旧版本目录留着（回退用），不删。失败只记日志，同一版本不反复试（直到 ``cloud.json`` 换了版本）。
 - **断开连带删**（:func:`handle_uninstall`）：桥「断开」时经 ``ctl\uninstall.json``（当前会话加密，``ctl_files``）请云端删掉我们装的
-  东西。只删两样，删前各自校验：
+  东西。只删三样，删前各自校验：
   1. 安装目录：路径**写死**为 ``%LOCALAPPDATA%\Pearnly\CC-Cloud``，且本进程的 exe 就在它下面一层的版本目录里，且目录里有我们的
      标记文件 ``.pearnly-cc-cloud``（内容固定）——三条都对才删；
-  2. 启动文件夹的 ``CC.lnk``：只有指向上面那个目录的才删（同 ``cloud_install.ps1`` 配对失败时的判法）。
+  2. 本账号那条重连拉起的计划任务（``cloud_task``，只删带我们标记的），先于快捷方式删；
+  3. 启动文件夹的 ``CC.lnk``：只有指向上面那个目录的才删（同 ``cloud_install.ps1`` 配对失败时的判法）。
   另删本用户凭据管理器里我们存的 Express 登录与设备密钥（:func:`forget_credentials`，12-23）。
   别的（配置、已写登记、日志、别人的快捷方式）一概不碰。删前回读一次（回执里写目录与快捷方式在不在），删要等本进程退出后由
   小进程做，删后小进程再回读一次，结果写一行到 ``%LOCALAPPDATA%\Pearnly\cc-cloud-uninstall.txt``（在被删目录外，夜间真机核对用）。
@@ -241,14 +242,17 @@ _SESSION_SCRIPT = (
 
 
 def uninstall_script(pid: int, base: Path) -> str:
-    """小进程：等 ``pid`` 退出 → 删指向我们目录的 CC.lnk → 标记文件还对才删 ``base`` → 回读一次，结果写一行到目录外的 trace →
+    """小进程：等 ``pid`` 退出 → 删重连拉起的计划任务（``cloud_task``）→ 删指向我们目录的 CC.lnk → 标记文件还对才删 ``base`` → 回读一次，结果写一行到目录外的 trace →
     删干净了、本会话里什么都没开着就注销本会话（:data:`_SESSION_SCRIPT`）。"""
+    from .cloud_task import removal_lines
+
     trace = Path(base).parent / TRACE
     lines = [
         "Set-Location -LiteralPath " + _ps(Path(base).parent),   # 小进程自己不待在要删的目录里
         _trace_line(trace, "uninstall helper started pid=" + str(int(pid))),
         f"Wait-Process -Id {int(pid)} -ErrorAction SilentlyContinue",
         "$before = Test-Path -LiteralPath " + _ps(base),
+        *removal_lines(),
         *_link_lines(base, "Remove-Item -LiteralPath $p -Force"),
         "$m = Join-Path " + _ps(base) + " " + _ps(MARKER),
         "$ok = (Test-Path -LiteralPath $m) -and ([string](Get-Content -LiteralPath $m -Raw)).Trim() -eq " + _ps(MARKER_TEXT.strip()),
@@ -256,7 +260,7 @@ def uninstall_script(pid: int, base: Path) -> str:
         "$after = Test-Path -LiteralPath " + _ps(base),
         "$lnk = Test-Path -LiteralPath $p",
         "Add-Content -LiteralPath " + _ps(trace) + " -Value ((Get-Date).ToString('s') + ' marker=' + $ok + ' before=' + $before"
-        " + ' after=' + $after + ' link=' + $lnk)",
+        " + ' after=' + $after + ' link=' + $lnk + ' task=' + $task)",
         *_SESSION_SCRIPT,
         "Add-Content -LiteralPath " + _ps(trace) + " -Value ((Get-Date).ToString('s') + ' logoff=' + $leave + ' open='"
         " + (@($open | ForEach-Object { $_.ProcessName }) -join ','))",
