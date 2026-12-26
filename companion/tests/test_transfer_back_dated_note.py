@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
-"""调拨直写还没接重算（``dbf_transfer`` 自己走链，不经 ``stock_costing.Book``）：分仓计价的账套里补录一张以前日期的调拨，调出仓
-后面已有的出库成本 Express 会跟着改（12-26 真机第 6 组 w2：01 仓 12-06 出 6 件 598.80 → 1,798.80），我们不改——回执要说出来，
-让人去 Express 跑「重算结存」。不分仓计价的调拨不动成本，不提示；排在最后的调拨也不提示。"""
+"""补录的调拨什么时候在回执里说「后面的旧单没有重算」：只在真的该重算却没重算时（分仓计价、后面已有这件货的明细、链却重走
+不了）。重算成了的列出改了哪几张；不分仓计价的调拨不动成本、排在最后的调拨后面没有行，都不说。"""
 from __future__ import annotations
 
 import pytest
@@ -23,9 +22,20 @@ def _moved(book, by_place, day):   # noqa: F811
     return res
 
 
-def test_a_back_dated_transfer_in_a_book_costed_by_warehouse_says_the_old_rows_were_not_recalculated(book):   # noqa: F811
+def test_a_back_dated_transfer_whose_chain_cannot_be_replayed_says_so(book, monkeypatch):   # noqa: F811
+    def cannot(*_args, **_how):
+        raise stock_recost.Left(stock_recost.WHY_UNEXPLAINED, "test")
+    monkeypatch.setattr(stock_recost, "replay", cannot)
     res = _moved(book, True, "691204")
-    assert res.notes[stock_recost.NOTE_LEFT] == [{"code": CODE, "from": "2026-12-04", "why": stock_recost.WHY_KIND}]
+    assert res.notes[stock_recost.NOTE_LEFT] == [{"code": CODE, "from": "2026-12-04", "why": stock_recost.WHY_UNEXPLAINED}]
+    assert stock_recost.NOTE_DONE not in res.notes
+
+
+def test_a_back_dated_transfer_that_was_replayed_lists_the_old_document(book):   # noqa: F811
+    """01 仓进 10 × 100、10 × 400，12-06 出 6（600）；补录 12-04 调出 5：那张出库成 5 × 100 + 1 × 400 = 900。"""
+    res = _moved(book, True, "691204")
+    assert stock_recost.NOTE_LEFT not in res.notes
+    assert [doc[1:] for doc in res.notes[stock_recost.NOTE_DONE]["docs"]] == [[600.0, 900.0]]
 
 
 @pytest.mark.parametrize("by_place,day", [(True, "691210"), (False, "691204")], ids=["排在最后", "不分仓计价"])
