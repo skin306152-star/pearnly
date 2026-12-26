@@ -25,6 +25,7 @@ import os
 import signal
 import sys
 import threading
+import time
 from contextlib import contextmanager
 
 from . import runtime_mode
@@ -202,6 +203,29 @@ def _cloud_configs() -> list:
     return [cfg for cfg in configs if cfg.paused or (cfg.account_dir and (cfg.account_set or "").strip())]
 
 
+CLOUD_RETRY_SECONDS = (5.0, 15.0, 60.0)   # 云端主循环出错后隔多久重来（连着出错逐次放慢，跑稳 CLOUD_STEADY_SECONDS 后从头算）
+CLOUD_STEADY_SECONDS = 600.0
+
+
+def _cloud_round(run, stop, *, clock=time.monotonic, wait=time.sleep):
+    """云端主循环的兜底（D-64）：``run`` 抛出没接住的错误就记下、隔一会儿在本进程里重来，不退出——云端 CC 只在新登录时由启动文件夹
+    拉起，一退出就要等人进云端注销。正常返回就回它的结果；要停时回 None。"""
+    failed = 0
+    while not stop():
+        began = clock()
+        try:
+            return run()
+        except Exception:
+            failed = 0 if clock() - began >= CLOUD_STEADY_SECONDS else failed
+            pause = CLOUD_RETRY_SECONDS[min(failed, len(CLOUD_RETRY_SECONDS) - 1)]
+            failed += 1
+            log.exception("云端主循环出错，%d 秒后重来", int(pause))
+            until = clock() + pause
+            while not stop() and clock() < until:
+                wait(0.5)
+    return None
+
+
 def step_cloud_loop() -> None:
     """云端那份 CC（``--cloud``，runtime_mode）：取任务直写（代录单照常交代录宿主，在云端会话里开 Express）+ 按需请求。
     托盘、窗口、通知、自动更新、开机自启、防睡眠、文件夹自动录入一样都不起；MR.ERP 成员调用前已去掉（runtime_mode.serves）。
@@ -213,7 +237,7 @@ def step_cloud_loop() -> None:
 
     stop = lambda: _STOP  # noqa: E731
     # 先等隧道盘与桥交来的会话（没有隧道盘就退避等、最多 30 秒探一次；有隧道盘就盯 ctl，桥写新会话即接，不退出），装上隧道 transport：之后所有联网请求都走隧道
-    tunnel = cloud_side.start(stop)
+    tunnel = _cloud_round(lambda: cloud_side.start(stop), stop)
     if tunnel is None:
         return
     link = tunnel.link
@@ -231,7 +255,9 @@ def step_cloud_loop() -> None:
     # 录单或交请求时不自升级（cloud_self.upgrade 推迟到下一次看 ctl）
     link.busy = lambda: handling() or requests.busy()
     said = None
-    try:
+
+    def serve() -> None:
+        nonlocal said
         while not stop():
             generation = link.generation
             current[:] = _cloud_configs()
@@ -246,6 +272,9 @@ def step_cloud_loop() -> None:
             # 按需请求线程只在有已配对成员时才起（RequestWorker.start）：开头那次成员还没下发、没起来，成员到了再起（重复调不重起）
             requests.start()
             step_poll_loop(list(current), stop=lambda: stop() or link.generation != generation)
+
+    try:
+        _cloud_round(serve, stop)
     finally:
         requests.stop()
         if link.removed:

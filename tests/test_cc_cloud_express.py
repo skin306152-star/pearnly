@@ -340,10 +340,6 @@ class OpenEverywhere(unittest.TestCase):
         self.assertNotIn("<Caret", place[:place.index("<FolderIcon")])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CloudReconnect(unittest.TestCase):
     """11-30 用户：被挤 / 未连接时行上一个「重新连接」；被挤时先用官方 AlertDialog 确认（会断开别处正在用的登录），一句话、不加标题。"""
 
@@ -453,3 +449,7 @@ class CloudAddPlacePicker(unittest.TestCase):
         self.assertIn("{st.notConnected}", dialog)
         self.assertIn("{st.scanning}", dialog)
         self.assertIn("{st.noFolders}", dialog)
+
+
+if __name__ == "__main__":
+    unittest.main()

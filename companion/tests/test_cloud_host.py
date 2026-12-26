@@ -1160,6 +1160,55 @@ def test_a_cloud_cc_that_stops_asking_is_silent_until_it_asks_again(tmp_path):
         host.stop()
 
 
+def _reconnected(tmp_path):
+    """重新连接、刚登录上：远程桌面通了，云端那份 CC 还没回第一声。"""
+    _saved(tmp_path).set_token(HOST, "erp.pearnly.com", "https://erp.pearnly.com", CORE_TOKEN)
+    host, *_ = _host(tmp_path)
+    now, told = [1000.0], []
+    host._clock = lambda: now[0]
+    host.start()
+    now[0] += 20
+    host._changed(Snapshot(State.CONNECTED, None, None, "", 0, None), "")
+    host._on_change = lambda snapshot, text: told.append((host.unanswered(), host.silent()))
+    return host, now, told
+
+
+def test_after_reconnecting_a_dead_cloud_cc_is_never_taken_as_connected(tmp_path):
+    """D-64（12-23 真机）：云端 CC 停了、重连接回旧会话，页面先假显示「已连接」约 3 分半。"""
+    host, now, told = _reconnected(tmp_path)
+    try:
+        assert (host.unanswered(), host.silent()) == (True, False)
+        host._next_scan = now[0] + 500
+        assert host._next_wake() <= now[0] + 91           # 到点叫醒中转线程，不靠兜底扫描凑巧
+        now[0] += 91
+        host._tell_silence()
+        assert told == [(False, True)]
+    finally:
+        host.stop()
+
+
+def test_after_reconnecting_the_first_answer_makes_it_connected_at_once(tmp_path):
+    host, now, told = _reconnected(tmp_path)
+    try:
+        _drop_request(host, protocol.decode_session(host.ctl_file.read_bytes()))
+        host.pump()
+        assert told == [(False, False)]
+        now[0] += 100
+        assert (host.unanswered(), host.silent()) == (False, False)   # 回过以后照旧按 180 秒判
+    finally:
+        host.stop()
+
+
+def test_a_session_the_cloud_cc_asked_for_itself_is_not_waited_on(tmp_path):
+    host, *_ = _reconnected(tmp_path)
+    try:
+        host.ctl_file.unlink()
+        (host.ctl_dir / protocol.SESSION_WANTED_FILE).write_bytes(b"")
+        assert host.pump_session_wanted() is True and host.unanswered() is False
+    finally:
+        host.stop()
+
+
 def test_a_cloud_cc_without_sites_is_never_silent(tmp_path):
     _saved(tmp_path)
     host, *_ = _host(tmp_path)
@@ -1178,6 +1227,23 @@ def test_the_silence_limit_is_the_servers_online_limit():
 
     text = (Path(__file__).resolve().parents[2] / "apps/pearnly_core/pearnly_core/cc_desktop/contracts.py").read_text(encoding="utf-8")
     assert f"ONLINE_SECONDS = {int(cloud_host.SILENT_SECONDS)}\n" in text
+
+
+def test_the_page_says_connecting_until_the_cloud_cc_answers(tmp_path, vault):
+    host = _InstallHost()
+    host.silent, host.unanswered = (lambda: False), (lambda: True)
+    bridge = _bridge(tmp_path, {"store": _saved(tmp_path)}, [])
+    bridge._cloud_host = host
+    state = lambda: json.loads(bridge.call("cloud_status", "{}"))["state"]  # noqa: E731
+    assert state() == "connected"              # 从没报到过（首装中）：照现有的安装步骤显示
+    bridge._remember_seen(HOST)
+    assert state() == "connecting"
+    bridge._install_logoff.add(HOST)           # 已提示需先注销：那一行要「已连接」才显示得出来
+    assert state() == "connected"
+    bridge._install_logoff.clear()
+    host.unanswered = lambda: False
+    assert state() == "connected"
+    bridge.shutdown()
 
 
 def test_the_page_is_told_when_the_cloud_cc_is_silent(tmp_path, vault):

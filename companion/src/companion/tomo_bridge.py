@@ -962,10 +962,14 @@ class TomoBridge(QObject):
                 self._cloud_step = ""   # 云端 CC 报来状态（账套已找过）：这一步完了
             if self._cloud_step:
                 result["step"] = self._cloud_step
-            silent = getattr(host, "silent", None)
-            if callable(silent) and not self._auto_installing and not self._cloud_step and silent() and \
+            silent, unanswered = getattr(host, "silent", None), getattr(host, "unanswered", None)
+            if callable(silent) and not self._auto_installing and not self._cloud_step and \
                     (getattr(host, "cloud_state", None) is not None or self._link_seen(host.host)):
-                result["silent"] = True   # 远程桌面连着、云端 CC 没动静：页面照电脑离线写「连接中断」，给「重新连接」（12-22）
+                if silent():
+                    result["silent"] = True   # 远程桌面连着、云端 CC 没动静：页面照电脑离线写「连接中断」，给「重新连接」（12-22）
+                elif result.get("state") == settings_link.CONNECTED and host.host not in self._install_logoff and \
+                        callable(unanswered) and unanswered():
+                    result["state"] = settings_link.CONNECTING   # 云端 CC 还没回第一声：远程桌面通了也不算连上（D-64）
             if host is not None and host.host in self._install_logoff:
                 if getattr(host, "cloud_state", None) is not None:
                     self._install_logoff.discard(host.host)

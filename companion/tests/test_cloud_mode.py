@@ -702,3 +702,39 @@ def test_the_cloud_copy_tidies_what_it_leaves_in_the_temp_folder(cloud, monkeypa
     monkeypatch.setattr(main, "step_cloud_loop", lambda: seen.append("loop"))
     store = SimpleNamespace(runtime_configs=lambda include_paused: [])
     assert main._run_dbf(store, SimpleNamespace(headless=False)) == 0 and seen == ["tidy", "loop"]
+
+
+# ── 主循环出错在本进程里重来（D-64） ───────────────────────────────────────
+
+
+def test_an_error_in_the_cloud_loop_is_started_over_in_the_same_process(cloud):
+    link = _Link()
+    cloud.setattr(main, "CLOUD_RETRY_SECONDS", (0.0,))
+    runs = []
+
+    def poll(events, configs, stop):
+        runs.append(1)
+        if len(runs) < 3:
+            raise RuntimeError("unexpected")
+        cloud.setattr(main, "_STOP", True)
+
+    events = _cloud_loop(cloud, link, [[_member("p-express")]] * 3, poll)
+    assert len(runs) == 3 and events[-2:] == [("requests-stopped",), ("tunnel-stopped",)]
+
+
+def test_the_cloud_loop_backs_off_and_still_leaves_for_an_upgrade_or_a_removal():
+    now, waits, stopping = [0.0], [], []
+
+    def run():
+        waits.append(now[0])
+        if len(waits) == 5:
+            now[0] += main.CLOUD_STEADY_SECONDS      # 跑稳了再错：从头算
+        raise RuntimeError("unexpected")
+
+    def wait(seconds):
+        now[0] += seconds
+        if len(waits) == 6:
+            stopping.append(1)                       # 等着重来时请退出：不再起
+
+    assert main._cloud_round(run, lambda: bool(stopping), clock=lambda: now[0], wait=wait) is None
+    assert [round(b - a) for a, b in zip(waits, waits[1:])] == [5, 15, 60, 60, 605] and len(waits) == 6

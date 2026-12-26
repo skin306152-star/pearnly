@@ -71,6 +71,9 @@ INSTALL_HELLO = "install-hello"   # 安装脚本一开始写的握手文件（ct
 INSTALL_DONE = "install-done"     # 安装脚本带 -Logoff 时结束前写的：logoff（注销了刚新建的安装会话）/ kept（护栏判定不是，没注销）/
 #                                   running（本用户已有在跑的云端 CC，没重新配对；刚新建的会话照样注销）
 SILENT_SECONDS = 180.0   # 多久没动静算云端 CC 不在：同服务端判电脑在线的时限（pearnly_core/cc_desktop/contracts.ONLINE_SECONDS）
+# 登录上以后等云端那份 CC 用新会话回第一声多久（秒）：在跑的那份几秒内就回，最慢等到它 60 秒一次的兜底；新登录由启动文件夹拉起的约
+# 40 秒（12-23 真机）。到点还没回就当没动静，不再等满 SILENT_SECONDS（D-64：它停了、重连回旧会话时假显示「已连接」约 3 分半）
+ANSWER_SECONDS = 90.0
 SUBST_TIMEOUT = 15
 _NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 # 会话结束：不在连、不在已连上（断开、等重连、停住）
@@ -299,6 +302,9 @@ class CloudHost:
         # 云端那份 CC 最近一次有动静的时刻（领单、心跳、状态文件都算；换会话从头算），和上次告诉界面的结论（:meth:`silent`）
         self._heard_at = 0.0
         self._silent_told = False
+        # 换了会话以后云端回过没有；这次会话登录上的时刻（还没登录上是 None）
+        self._answered = True
+        self._login_at: Optional[float] = None
         self._session_wanted_at: Optional[float] = None   # 上次响应云端「请换会话」的时刻（单调时钟）
         self._set_title = set_title or _queued_title
         self._title_lang = ""
@@ -425,6 +431,9 @@ class CloudHost:
     def _changed(self, snapshot, description: str) -> None:
         if snapshot is not None and snapshot.state not in _LIVE:
             _step("remove session file", self._remove_ctl)
+        if snapshot is not None and snapshot.state is State.CONNECTED and self._login_at is None:
+            self._login_at = self._clock()
+            self._poke()   # 中转线程按新的到点时刻醒
         try:
             self._on_change(snapshot, description)
         except Exception:
@@ -504,6 +513,7 @@ class CloudHost:
         # 新会话：云端那份 CC 要用它重新报状态（换会话时它会马上报）；旧的那份可能属于已经不在的进程，不能再当「云端在报」
         self.cloud_state = None
         self._heard_at = self._clock()
+        self._answered, self._login_at = False, None
         log.info("云端连接换了新会话 · 主机=%s", self.host)
         _step("publish members", self.publish_members)
         with self._cred_lock:
@@ -565,7 +575,9 @@ class CloudHost:
             if not self._running:
                 return False
             self._session_wanted_at = now
+            login = self._login_at
             self._rotate()
+            self._answered, self._login_at = True, login   # 是云端那份 CC 自己来要的：它在
         log.info("云端请换会话：已换 · 主机=%s", self.host)
         return True
 
@@ -585,7 +597,7 @@ class CloudHost:
             log.info("云端状态文件不对 · 原因=%s", error.code)
             return False
         self.cloud_state = payload
-        self._heard_at = self._clock()
+        self._heard_at, self._answered = self._clock(), True
         try:
             self._on_change(None, "")
         except Exception:
@@ -687,6 +699,8 @@ class CloudHost:
     def _next_wake(self) -> float:
         """下一个到点要醒的时刻（单调时钟）：兜底扫描、凭据交接兜底删、配对过期 / 等回执 / 兜底删，取最早。"""
         times = [self._next_scan]
+        if not self._answered and self._login_at is not None and not self._silent_told:
+            times.append(self._login_at + ANSWER_SECONDS + 0.1)
         due = self._sweeper.next_due
         if due is not None:
             times.append(due)
@@ -726,8 +740,15 @@ class CloudHost:
 
     def silent(self) -> bool:
         """云端那份 CC 超过 :data:`SILENT_SECONDS` 没有动静（停了、死了，或重连回了它不在的会话）：远程桌面还连着，但单据没人领。
-        只在登记了站点时算：没有站点时它本来就不领单。"""
-        return self._running and self._clock() - self._heard_at > SILENT_SECONDS and bool(self.members())
+        只在登记了站点时算：没有站点时它本来就不领单。换会话登录上以后一声没回过的，只等 :data:`ANSWER_SECONDS`。"""
+        since, limit = self._heard_at, SILENT_SECONDS
+        if not self._answered and self._login_at is not None:
+            since, limit = self._login_at, ANSWER_SECONDS
+        return self._running and self._clock() - since > limit and bool(self.members())
+
+    def unanswered(self) -> bool:
+        """换会话以后云端那份 CC 还没回过第一声、也没到判它没动静的时候：还不能说连上了。"""
+        return self._running and not self._answered and bool(self.members()) and not self.silent()
 
     def _tell_silence(self) -> None:
         """结论变了就告诉界面（页面只在有变化时重取状态）。"""
@@ -971,7 +992,10 @@ class CloudHost:
     def _process(self, relay, path) -> None:
         try:
             if relay.process(path):
+                first, self._answered = not self._answered, True
                 self._heard_at = self._clock()
+                if first and not self._silent_told:   # 说过没动静的，由 _tell_silence 告诉
+                    self._on_change(None, "")   # 页面从「正在连接」换成已连接
         except Exception:
             log.exception("隧道处理请求失败")
         finally:
