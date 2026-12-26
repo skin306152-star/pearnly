@@ -397,12 +397,13 @@ class Book:
             # 标记（11-18 实录 JU0000001：原生记的是开日状态）
             # 进货照记负数与标记（12-26 真机 RR0000123：卖超 3 个后进货，行上 -3、批号带「-」）。当天排在它后面的出库不算在内：
             # 那种情形 ``before`` 已经是它排到的位置上的链（``place_of``）
-            # 客户退货：链头是具体一批的同进货（12-26 真机 B48 的 SR0000001：卖超 3 个后退回，行上 -3、批号带「-」；客户账套副本
-            # 先进先出 10 行同样，例 SR002400053：-400、「-02402150RR2400035     5」）。链头是 B/F 的：先进先出记「B/F」不带负标记、
-            # 写前结存照记负数（客户账套副本 nlt 的 4 行，例 SR002400001：-193）；平均成本没有样本，照旧记 0、B/F
+            # 客户退货（依据按每件货的计价方法分，12-26 客户账套副本 214 本里 Express 自己写的退货行，写前负结存的全是平均成本的货）：
+            # 链头是具体一批的照记负数与标记（平均成本：真机 B48 的 SR0000001 行上 -3、批号带「-」，副本 5 行同样；先进先出没有实据，
+            # 是照进货推的）。链头是 B/F 的：平均成本记「B/F」不带负标记、写前结存照记负数（副本 nlt 的 SR002400001 两行：-193、
+            # -427，都是跨年退货）；先进先出没有样本，照旧记 0、B/F
             if str(posopr) == S.STCRD_POSOPR_PURCHASE or (str(posopr) == STCRD_POSOPR_RETURN and before.head[:1].isdigit()):
                 pass
-            elif str(posopr) == STCRD_POSOPR_RETURN and self.methods[stkcod] == stock_chain.FIFO:
+            elif str(posopr) == STCRD_POSOPR_RETURN and self.methods[stkcod] == stock_chain.AVERAGE:
                 raw = before.head
             elif str(posopr) not in (S.STCRD_POSOPR_RECEIVE, S.STCRD_POSOPR_COUNT) or self._moved_today(stkcod):
                 bal, raw = max(bal, Decimal(0)), before.head
