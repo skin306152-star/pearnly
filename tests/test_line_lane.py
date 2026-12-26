@@ -195,9 +195,14 @@ class Receiving(LaneCase):
         row = self.db.events["evt-m1"]
         self.assertEqual((row["status"], row["line_timestamp"], row["set_index"]), ("queued", 1000, 0))
 
-    def test_group_events_have_no_lane(self):
-        self.assertEqual(line_lane.user_of({"source": {"type": "group", "userId": USER}}), "")
+    def test_only_one_to_one_events_have_a_user(self):
+        """群聊、多人聊天的不处理（用户 12-26）；没写来源类型的按一对一。"""
+        for kind in ("group", "room"):
+            self.assertFalse(line_lane.one_to_one({"source": {"type": kind, "userId": USER}}))
+            self.assertEqual(line_lane.user_of({"source": {"type": kind, "userId": USER}}), "")
+        self.assertTrue(line_lane.one_to_one({"source": {"userId": USER}}))
         self.assertEqual(line_lane.user_of({"source": {"userId": USER}}), USER)
+        self.assertTrue(line_lane.one_to_one({}))
 
 
 class Draining(LaneCase):
@@ -534,6 +539,48 @@ class Webhook(LaneCase):
         result = self.post([self.event("a", 1000)], signature="bad")
         self.assertEqual(result, {"ok": False, "error": "bad_signature"})
         self.assertEqual(self.db.events, {})
+
+    def crowd(self, name, kind, body, user=USER):
+        """群聊 / 多人聊天里的一条。"""
+        room = {"group": {"groupId": "C1"}, "room": {"roomId": "R1"}}[kind]
+        return {"webhookEventId": "evt-" + name, "timestamp": 1000, "replyToken": "rt-" + name,
+                "source": {"type": kind, **room, **({"userId": user} if user else {})}, **body}
+
+    def test_nothing_said_in_a_group_reaches_any_product(self):
+        """三个产品的文字、图片、按钮，和进群 / 退群通知：不分发、不占坑、不落行、不起道，只记条数。"""
+        text = {"type": "message", "message": {"type": "text", "id": "t", "text": "เมนู"}}
+        image = {"type": "message", "message": {"type": "image", "id": "i"}}
+        taps = {"erp": "a=mode:purchase", "cowork": "action=cowork_erp_start", "dms": "action=menu_booking",
+                "outbox": "a=line_outbox"}
+        bodies = {"text": text, "image": image, "join": {"type": "join"}, "leave": {"type": "leave"},
+                  **{name: {"type": "postback", "postback": {"data": data}} for name, data in taps.items()}}
+        starts, claims = [], []
+        self.patch(line_lane, "start", starts.append)
+        self.patch(line, "_claim_event", lambda event_id, source: claims.append(event_id) or False)
+        for kind in ("group", "room"):
+            for name, body in bodies.items():
+                with self.subTest(kind=kind, event=name):
+                    user = "" if name in ("join", "leave") else USER
+                    self.dispatched.clear()
+                    self.assertEqual(self.post([self.crowd(kind + name, kind, body, user)]), {"ok": True})
+                    self.assertEqual(self.dispatched, [("count", "group_skipped")])
+                    self.assertEqual((starts, claims, self.db.events, self.db.lanes), ([], [], {}, {}))
+
+    def test_one_to_one_events_around_a_group_event_are_still_queued(self):
+        starts = []
+        text = {"type": "message", "message": {"type": "text", "id": "t", "text": "เมนู"}}
+        with patch.object(line_lane, "start", starts.append):
+            self.post([self.event("a", 1000), self.crowd("g", "group", text), self.event("b", 2000)])
+        self.assertEqual(sorted(self.db.events), ["evt-a", "evt-b"])
+        self.assertEqual(starts, [USER])
+
+    def test_an_event_without_a_source_is_still_handled_on_the_spot(self):
+        """没有来源的（账号关联失败）不是群聊：照旧占坑、当场分发。"""
+        claims = []
+        self.patch(line, "_claim_event", lambda event_id, source: claims.append(event_id) or True)
+        self.patch(line, "_finish_event", lambda *a: None)
+        self.post([{"type": "accountLink", "webhookEventId": "evt-link", "postback": {"data": "link"}}])
+        self.assertEqual((claims, self.dispatched), (["evt-link"], ["link"]))
 
     def test_a_redelivered_event_is_not_queued_again(self):
         starts = []

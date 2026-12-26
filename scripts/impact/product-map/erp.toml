@@ -680,9 +680,9 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-message"
 anchor = "line:erp:message:text"
-where = "LINE 里给 ERP 打字（「เมนู」回菜单卡、「ซื้อ」「ยกเลิก」等；认不出的话回菜单卡，12-01）"
+where = "LINE 里给 ERP 打字（「เมนู」回菜单卡、「ซื้อ」「ยกเลิก」等；认不出的话回菜单卡，12-01）；只在一对一，群聊里的不处理（用户 12-26）"
 parts = ["line", "line-menu-card"]
-tests = ["impact:erp.line.webhook-sim", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_menu_words_reply_the_card_with_the_permitted_rich_menu_items", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_unrecognised_words_reply_the_card", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_the_menu_word_while_a_question_waits_shows_the_card_then_the_question_again", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_words_typed_while_an_item_question_waits_never_bring_the_menu_card", "unit:tests/test_line_menu_card.py"]
+tests = ["impact:erp.line.webhook-sim", "flow:erp.line.group-ignored", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_menu_words_reply_the_card_with_the_permitted_rich_menu_items", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_unrecognised_words_reply_the_card", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_the_menu_word_while_a_question_waits_shows_the_card_then_the_question_again", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_words_typed_while_an_item_question_waits_never_bring_the_menu_card", "unit:tests/test_line_menu_card.py"]
 group = "line.message.text"
 
 [[row]]
