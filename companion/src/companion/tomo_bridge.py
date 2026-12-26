@@ -110,6 +110,7 @@ BROWSE_WAIT = 20.0
 AUTO_INSTALL_CONNECT_WAIT = 90.0
 # 让开时每隔多久看一次本机的登录程序关了没有、连着几次没有才连回去（约 30 秒：她关了马上又开、程序重连的空当不抢）
 LOCAL_LOOK_MS = 10_000
+LANDED_MS = 3_000   # 连上以后过这么久看：会计在本机的那条连接还在不在（不在 = 接走了她的会话）
 LOCAL_FREE_TIMES = 3
 # 安装连接：断开 3 秒 → 登录 → 远端拷包解压 → 配对（令牌 device_pairing.INSTALL_TOKEN_TTL = 300 秒，安装脚本自己最多等 150 秒）
 AUTO_INSTALL_PAIR_WAIT = 320.0
@@ -261,6 +262,8 @@ class TomoBridge(QObject):
         self._auto_install_report_wait = AUTO_INSTALL_REPORT_WAIT
         # 连接停住（被挤 / 登录失败 / 远端断开）后自动关掉的那次快照：窗口已关，状态照样回给页面；人点连接、断开、移除时清掉
         self._cloud_halted = None
+        self._cloud_agreed = ""   # 人在「别处的登录将断开」之后点的连接：接到会计的会话是他要的，不还回去
+        self._cloud_landed = None   # 已经替它看过「有没有接走本机会计」的那个宿主
 
     @Slot(result=str)
     def state(self) -> str:
@@ -1130,6 +1133,7 @@ class TomoBridge(QObject):
             user, password = found
             found = None
         store, session_rdp, via, program = self._cloud_links(), self._session_rdp(), self._device_name(), self._cloud_program
+        self._cloud_agreed = host if self._said_other_ends(store, host) else ""
 
         def work() -> dict:
             nonlocal password
@@ -1140,6 +1144,14 @@ class TomoBridge(QObject):
                 password = ""
 
         return self._job(work, after=lambda result: self._person_connected(settings_link, result))
+
+    def _said_other_ends(self, store, name: str) -> bool:
+        """页面这一刻写的是不是「账号已在别处登录」：是的话点连接前已经说过别处的登录将断开。"""
+        from .cloud_link.reasons import Outcome
+
+        link = store.get(name) if store is not None else None
+        return getattr(link, "halted", "") == "replaced" or getattr(self._cloud_host, "aside", False) is True or \
+            getattr(self._cloud_halted, "halt", None) is Outcome.REPLACED
 
     def _person_connected(self, settings_link, result: dict) -> dict:
         """（界面线程）人点了「连接 / 重新连接」：「注销后替人再连一次」的额度随之重置。"""
@@ -1218,6 +1230,7 @@ class TomoBridge(QObject):
             self._cloud_release_stale(store)
             return False
         log.info("启动时自动连云端")
+        self._cloud_agreed = ""
         self._after_cloud_connect(settings_link, {"ok": True, "host": link.host}, yielding=True)
         self.changed.emit()
         return True
@@ -1231,6 +1244,7 @@ class TomoBridge(QObject):
         self._remember_halt(snapshot)
         self._close_when_halted(snapshot)
         self._remember_cloud_seen()
+        self._look_who_was_there(snapshot)
         self._connect_after_logoff(snapshot)
         self.changed.emit()
 
@@ -1317,6 +1331,52 @@ class TomoBridge(QObject):
 
         self._later(0, close)
 
+    # ---- 接到了会计正用着的会话：还回去（主机每人只给一个会话时，用户 12-26） ----
+    def _look_who_was_there(self, snapshot) -> None:
+        """连接前不提示「别处的登录将断开」，因为 CC 有自己的会话；主机不给单独的会话时，连上去就把正用着的会计挤掉了。认出来就还：
+        云端 CC 报「这个会话刚才有人在用」，或会计在本机的那条连接随着我们连上就没了。人在提示之后点的连接不算；正在装云端 CC 时不看
+        （那时接到旧会话有「需先注销」那条路）。"""
+        from .cloud_link.session import State
+
+        host = self._cloud_host
+        name = getattr(host, "host", "")
+        if host is None or getattr(host, "aside", False) is True or self._cloud_agreed == name or self._auto_installing:
+            return
+        if (getattr(host, "cloud_state", None) or {}).get("taken") is True:
+            self._later(0, lambda: self._give_back(host))
+            return
+        if getattr(snapshot, "state", None) is not State.CONNECTED or not getattr(host, "local_before", False) or \
+                self._cloud_landed is host:
+            return
+        self._cloud_landed = host
+        self._later(LANDED_MS, lambda: host.took_local() and self._give_back(host))
+
+    def _give_back(self, host) -> None:
+        """（界面线程）关掉连接窗口让她登回来。她在本机：等她关了再自己连（同让开）。在别的电脑上看不到她：停住写「账号已在别处登录」，等人点。"""
+        from .cloud_link.reasons import Outcome
+        from .cloud_link.session import Snapshot, State
+
+        if self._cloud_host is not host or getattr(host, "aside", False) is True:
+            return
+        log.info("接到了会计正用着的云端会话，还回去 · 主机=%s 在本机=%s", host.host, getattr(host, "local_before", False))
+        halted = "" if getattr(host, "local_before", False) else "replaced"
+        self._remember_shared(host.host, halted)
+        if not halted:
+            self._stand_aside(host)
+            return
+        self._stop_cloud_host()
+        self._cloud_halted = Snapshot(State.HALTED, Outcome.REPLACED, Outcome.REPLACED, "taken", 0, None)
+        self.changed.emit()
+
+    def _remember_shared(self, name: str, halted: str) -> None:
+        try:
+            store = self._cloud_links()
+            if store is not None:
+                store.set_shared_session(name)
+                store.set_halted(name, halted)   # 空串：不算「被别处挤下线」，CC 重启后照常自动连（那时会再看本机）
+        except Exception:
+            log.exception("记云端会话共用失败")
+
     # ---- 让开：会计在同一台电脑上用服务商的登录程序（用户 12-26） ----
     def _yield_to_local(self, host) -> bool:
         """被挤下线：是本机的登录程序挤的就让开、等它关了自己连回去，回 True；看不到本机有（别的电脑上的人）回 False，照旧停住等人点。"""
@@ -1324,12 +1384,7 @@ class TomoBridge(QObject):
         if not callable(busy) or not busy():
             return False
         self._stand_aside(host)
-        try:
-            store = self._cloud_links()
-            if store is not None:
-                store.set_halted(host.host, "")   # 不算「被别处挤下线」：CC 重启后照常自动连（那时会再看本机）
-        except Exception:
-            log.exception("清云端停住记录失败")
+        self._remember_shared(host.host, "")
         return True
 
     def _stand_aside(self, host) -> None:

@@ -100,7 +100,7 @@ def status_payload(link, store, *, places_of=places, version: Optional[str] = No
     if version is None:
         from ..version import VERSION as version
     return {"version": str(version), "members": link.members_code or "", "places": places_of(store),
-            "own_session": own() is True,
+            "own_session": own() is True, "taken": getattr(link, "taken", False) is True,
             "scan": getattr(link, "scan_code", "") or "", "scanned_at": int(getattr(link, "scanned_at", 0) or 0),
             "add": dict(getattr(link, "add_result", {}) or {}), "browse": dict(getattr(link, "browse_result", {}) or {})}
 

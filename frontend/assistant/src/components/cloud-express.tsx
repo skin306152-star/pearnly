@@ -523,7 +523,8 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
   // 点「连接」后看到过「正在连接」：之后回到「未连接」（连接窗口被关、连不上）就结束等待
   const went = useRef(false);
   const passwordInput = useRef<HTMLInputElement>(null);
-  // 会计与 CC 共用一个云端账号（用户 12-26）：连上去可能把正登着的人挤下线，点「连接」先说一句；这次打开里答应过就不再问（密码填错重来时）
+  // 被别处的登录挤下线后再连，会把那个人挤下线：先说一句；这次打开里答应过就不再问（密码填错重来时）。CC 有自己的云端会话，
+  // 平常连接不碰会计，第一次点「连接」不说（用户 12-26）
   const [confirming, setConfirming] = useState(false);
   const agreed = useRef(false);
   useEffect(() => {
@@ -602,8 +603,7 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
     }
     setWaiting(true);
   };
-  // CC 自己此刻连着（重新登录）：断开的只是它自己，不用说
-  const press = () => (agreed.current || state === "connected" ? void submit() : setConfirming(true));
+  const press = () => (agreed.current || state !== "replaced" ? void submit() : setConfirming(true));
   const agree = () => {
     agreed.current = true;
     void submit();

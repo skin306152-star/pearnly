@@ -277,6 +277,7 @@ class CloudHost:
         self._read_credential = read_credential or _read_bridge_credential
         self._run_thread = run_thread
         self._in_use = in_use or _in_use_here
+        self.local_before = False   # 起连接那一刻会计正在本机用着（:meth:`took_local`）
         self.aside = False   # 让开着：会计在本机用着云端，连接窗口关了、中转留着（:meth:`stand_aside`）
         self._lock = threading.RLock()
         self._running = False
@@ -349,6 +350,7 @@ class CloudHost:
             if self._drives is None:
                 self._drives = WindowsDrives()
             self._running = True
+            self.local_before = self.busy_here()
             self._halt = threading.Event()
             try:
                 for name in ("in", "out", "ctl"):
@@ -386,10 +388,14 @@ class CloudHost:
 
     def must_wait(self) -> bool:
         """自动连之前要不要等会计关掉本机的登录程序：云端 CC 报过它在自己的会话里（``own_session``）就不用等，连上去不会碰到她；
-        没报过（主机不给单独的会话，或还没连过）才看本机。"""
+        没报过（主机不给单独的会话，或还没连过）、或碰到过同一个会话，才看本机。"""
         store = self._links()
         link = store.get(self.host) if store is not None else None
-        return link is not None and link.own_session is not True and self.busy_here()
+        return link is not None and (link.shared_session or not link.own_session) and self.busy_here()
+
+    def took_local(self) -> bool:
+        """连上之后：起连接时会计在本机用着、现在她那条没了 = 主机只给一个会话，把她接走了。"""
+        return self.local_before and not self.busy_here()
 
     def stand_aside(self) -> None:
         """让开：只关连接窗口，隧道盘、中转、会话都留着。会计的登录程序接管的是同一个云端会话，云端 CC 还在里面跑；她的程序把本机

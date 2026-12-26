@@ -314,6 +314,6 @@ def test_every_key_we_write_is_listed_as_known():
     from companion.cloud_link import link_store
 
     link = link_store.CloudLink(host="h", port=1, user="u", domain="d", device_cipher="c", tunnel_drive="Z", halted="user",
-                                cloud_seen=True, program="a.exe", own_session=True, members=(link_store.Member("s", "https://s", "t"),))
+                                cloud_seen=True, program="a.exe", own_session=True, shared_session=True, members=(link_store.Member("s", "https://s", "t"),))
     raw = link.to_dict()
     assert set(raw) == link_store._LINK_KEYS and set(raw["members"][0]) == link_store._MEMBER_KEYS

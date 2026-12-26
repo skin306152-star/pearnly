@@ -232,6 +232,7 @@ class CloudLink:
         self.status_lock = threading.Lock()   # 监视线程与命令线程都会写状态文件：同一时刻只一个写（共用 .part 名）
         # 段 ③：自升级备好了 / 断开要删我们装的东西 → 本进程退出（main.step_cloud_loop 的 stop 看它）；试过失败的版本不再试
         self.quit = threading.Event()
+        self.taken = False   # 接到的是会计正用着的会话（own_session.Watch）：报给桥，桥还回去
         self.removed = False   # 因「移除」退出：停下直写之后删本用户的两种凭据（cloud_self.forget_credentials）
         self.upgrade_failed: set = set()
         # 写账线或按需请求正忙（main.step_cloud_loop 接上）：忙时自升级推迟到下一次看 ctl；推迟过的版本只记一次日志
@@ -281,12 +282,18 @@ def connect(stop: Callable[[], bool], *, find: Callable[[], Optional[Path]] = fi
             take: Callable[[Path], Optional[protocol.Session]] = take_session,
             sleep: Callable[[float], None] = time.sleep, first: float = BACKOFF_FIRST,
             most: float = BACKOFF_MOST, watch_factory=None,
-            clock: Callable[[], float] = time.monotonic) -> Optional[CloudLink]:
+            clock: Callable[[], float] = time.monotonic, watch=None) -> Optional[CloudLink]:
     """等到隧道盘与会话文件都在：回 :class:`CloudLink`；等的时候 ``stop()`` 为真回 None。
 
     没有隧道盘：1 秒起翻倍、最多 30 秒探一次（探不到的盘符立即失败，不费事）。有隧道盘没会话：盯着 ``ctl``，桥一写新会话就接，
     最多等 ``most`` 秒再看一遍兜底。11-28 真机：以前一律退避到 15 分钟，桥重连后云端要等 3.5 分钟以上才接上。"""
     from . import own_session
+
+    watch, ended = watch or own_session.Watch(clock=clock), stop
+
+    def stop() -> bool:   # 等的每一秒都会问要不要停：顺带看这个会话有没有人连着
+        watch.note()
+        return ended()
 
     wait, said, asked = first, "", None
     while not stop():
@@ -305,7 +312,11 @@ def connect(stop: Callable[[], bool], *, find: Callable[[], Optional[Path]] = fi
                     (Path(root) / "ctl" / protocol.SESSION_WANTED_FILE).unlink(missing_ok=True)
                 except OSError:
                     pass
-            return CloudLink(root, session, take=take)
+            link = CloudLink(root, session, take=take)
+            link.taken = watch.taken() and not own_session.here()
+            if link.taken:
+                log.info("这个云端会话刚才有人在用，被接过来了：告诉桥还回去")
+            return link
         state = NO_TUNNEL if root is None else "no_session"
         if state != said:
             log.info("云端等待隧道 · 状态=%s", state)

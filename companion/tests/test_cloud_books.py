@@ -121,7 +121,7 @@ def test_status_is_sealed_with_the_session_and_rewritten_only_when_it_changes(tm
     assert cloud_books.write_status(link, load=lambda: None, payload_of=payload) is True
     got = ctl_files.open_(path.read_bytes(), link.session, "status")[1]
     assert got == {"version": "1.12.26", "members": "ready", "places": places, "scan": "", "scanned_at": 0, "add": {},
-                   "browse": {}, "own_session": False}
+                   "browse": {}, "own_session": False, "taken": False}
     path.unlink()   # 桥读走了
     assert cloud_books.write_status(link, load=lambda: None, payload_of=payload) is False
     places.append({"path": "E:\\x", "ledgers": 1})
