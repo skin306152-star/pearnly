@@ -319,7 +319,7 @@ Express 组 6901915（8 张作废税票，账上已清 0）字段不计入读错
 
 ## 架构与开户边界
 
-所有代码工作包先运行 `python3 scripts/check-architecture.py`；DMS 改动运行 `python3 scripts/check-dms-offline.py`（207 条离线业务断言，无网络）。不要批量执行未审过的 sample 脚本。
+所有代码工作包先运行 `python3 scripts/check-architecture.py`；构建镜像前的静态检查只有一个入口 `bash scripts/release-static-checks.sh`（先 `npm ci --prefix frontend`），Development checks 与 build-production 都调用它，加减检查只改它；DMS 改动运行 `python3 scripts/check-dms-offline.py`（207 条离线业务断言，无网络）。不要批量执行未审过的 sample 脚本。
 
 使用锁定 Frappe 运行环境、候选源码挂载、`--network none` 运行 `tests/test_cloud_onboarding.py` 和 `tests/test_dms_entrypoints.py`。前者以替身身份服务和数据库验证拒绝边界，后者验证真实框架的导入、RPC 白名单和旧队列路径解析；两者都不证明真实开户、收款或 DMS 写单已经验收。
 

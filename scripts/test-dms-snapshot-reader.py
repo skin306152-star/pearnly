@@ -16,7 +16,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/pearnly_dms"))
+for app in ("pearnly_core", "pearnly_dms"):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / app))
 
 from pearnly_dms.client.gateway import DmsClient
 from pearnly_dms.client.client_intake import _ADDR_MAP, _ADDR_SUFFIXES, _IDENTITY_MAP

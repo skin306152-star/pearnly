@@ -9,6 +9,7 @@
    「凡是发版时会跑的测试，合入前至少有一处会跑」。
 4. 每个关卡要么写明合入前在哪跑（那个工作流里真有这一步），要么写明为什么只能发版时跑；判定用到的 GitHub 检查名真实存在。
 5. 发版关卡步骤里调用的每个测试 / 检查脚本，合入前的工作流或检查入口里也调用；例外逐个登记在 release_only_scripts 并写原因。
+6. 调用的写法也要逐字相同（12-26）：合入前经别的入口或带着 PYTHONPATH 跑同一个脚本，不算跑过发版那条命令。候选车道由第 3 条管。
 
     python3 scripts/check-release-gates.py      退出码 0 = 对上，1 = 有问题（逐条打印）
 """
@@ -28,6 +29,18 @@ _spec.loader.exec_module(pf)
 def _read(path: str) -> str:
     target = ROOT / path
     return target.read_text(encoding="utf-8") if target.is_file() else ""
+
+
+def script_commands(body: str) -> set:
+    """一段 run 里调用本仓脚本的命令：去掉注释行与 ``run:`` 前缀，按 ``&&`` 拆开。"""
+    out = set()
+    for line in body.splitlines():
+        line = line.strip()
+        if line.startswith(("#", "- name:", "name:")):
+            continue
+        line = line.removeprefix("run:").strip()
+        out |= {part.strip() for part in line.split("&&") if pf.script_refs(part)}
+    return out
 
 
 def problems(manifest: dict, read=_read, workflow_files=None) -> list:
@@ -152,6 +165,20 @@ def problems(manifest: dict, read=_read, workflow_files=None) -> list:
         for ref in sorted(pf.script_refs(body)):
             if ref not in premerge_refs and ref not in allowed:
                 out.append(f"{where}：发版时调用 {ref}，合入前没有任何工作流或检查入口调用（加进合入前的检查，或登记 release_only_scripts 写原因）")
+
+    # 6. 写法逐字相同：同一个脚本换了入口或环境，合入前绿不代表发版时绿
+    premerge_commands = set()
+    for path in manifest["premerge_sources"]:
+        if path.endswith(".yml"):
+            for steps in pf.workflow_steps(read(path)).values():
+                for step in steps:
+                    premerge_commands |= script_commands("\n".join(step["body"]))
+    for where, body in script_bodies:
+        for command in sorted(script_commands(body) - premerge_commands):
+            refs = pf.script_refs(command)
+            if cand["script"] in refs or refs <= set(allowed) or not refs <= premerge_refs:
+                continue
+            out.append(f"{where}：发版时跑「{command}」，合入前的工作流里没有一字不差的同一条命令（两边共用一个脚本入口）")
     for ref in allowed:
         if not (ROOT / ref).is_file() and read(ref) == "":
             out.append(f"release_only_scripts：{ref} 不存在")

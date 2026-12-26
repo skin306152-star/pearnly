@@ -11,21 +11,6 @@
           "actions/setup-node": {
             "role": "setup"
           },
-          "Enforce architecture boundaries": {
-            "gate": [
-              "build-static"
-            ]
-          },
-          "Verify Desk retry actions": {
-            "gate": [
-              "build-static"
-            ]
-          },
-          "Verify native POS entry and lifecycle": {
-            "gate": [
-              "build-static"
-            ]
-          },
           "Build the shared frontend": {
             "gate": [
               "frontend-build"
@@ -36,7 +21,7 @@
               "frontend-build"
             ]
           },
-          "Verify offline DMS editor snapshot rendering": {
+          "Static checks before the image build (the same script Development checks runs)": {
             "gate": [
               "build-static"
             ]
@@ -325,14 +310,10 @@
       "premerge": [
         {
           "workflow": ".github/workflows/development.yml",
-          "step": "Enforce architecture boundaries"
-        },
-        {
-          "workflow": ".github/workflows/development.yml",
-          "step": "Exercise audited offline DMS contracts"
+          "step": "Static checks before the image build (the same script build-production runs)"
         }
       ],
-      "remedy": "推分支跑 Development checks；本机 bash ~/pearnly-devtools/ 下全闸门脚本或按 development.yml 逐项跑",
+      "remedy": "推分支跑 Development checks；本机 npm ci --prefix frontend 后 bash scripts/release-static-checks.sh（构建与开发检查共用的入口）",
       "duration": "GitHub 约 12 分钟",
       "needs": "GitHub 托管机器"
     },

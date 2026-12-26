@@ -251,12 +251,6 @@ jobs:
         run: python3 tests/test_claude_ocr_deploy_bundle.py
       - name: Verify evaluation scripts refuse the production claude-ocr route and replays drop it
         run: python3 tests/test_claude_ocr_eval_guard.py
-      - name: Verify DMS queue and reply-token call contracts
-        run: python3 scripts/test-dms-call-contracts.py
-      - name: Verify exact DMS customer identity before automatic writes
-        run: python3 scripts/test-dms-customer-identity.py
-      - name: Enforce architecture boundaries
-        run: python3 scripts/check-architecture.py
       - name: Every release gate (build-production, stage-production, companion-release, deploy.sh, deploy-run.sh) is registered in scripts/release-gates.json, and what the release runs also runs before merge
         run: python3 scripts/check-release-gates.py && python3 tests/test_release_gates.py
       - name: "Release debt: the CC release matrix results still belong to this companion/src tree (report only unless RELEASE_MATRIX_POLICY says block)"
@@ -644,10 +638,10 @@ jobs:
         run: python3 tests/test_cc_session_panel.py
       - name: Verify the month-end ledger card and company page section (digital accountant phase 1)
         run: python3 tests/test_cc_month_ledger.py
-      - name: Verify offline DMS editor snapshot rendering
+      - name: Static checks before the image build (the same script build-production runs)
         run: |
           npm ci --prefix frontend
-          node --test scripts/test-dms-editor-snapshot.cjs
+          bash scripts/release-static-checks.sh
       - name: Verify native Desk lifecycle
         run: node tests/test-native-desk.cjs
       - name: Verify Autocomplete fields that can be read-only use a read-only control
@@ -691,9 +685,6 @@ jobs:
           node tests/test-stocktake-scanner.cjs
           node tests/test-scan-symbologies.cjs
           node tests/test-stocktake-entry-scan.cjs
-          node tests/test-line-stocktake.cjs
-      - name: Verify native POS entry and lifecycle
-        run: node --test tests/test_pos_lifecycle.js
       - name: Verify the pearnly.com free tools (baht text, VAT, withholding tax, tax ID)
         run: node --test tests/test-website-tools.cjs
       - name: Verify product list selection and deletion
@@ -716,8 +707,6 @@ jobs:
         run: node --test tests/test-push-choice-suggest.cjs
       - name: Verify the shared choice dialog layout (description title, sections, material naming, original)
         run: node --test tests/test-choice-dialog.cjs
-      - name: Verify Desk retry actions
-        run: node scripts/production/test-issue-actions.cjs
       - name: Sign-in lands on the first permitted page or the requested one, never outside the site, and the provisioning watcher signs in again after its session is dropped
         run: |
           python3 scripts/production/test-login-routing.py

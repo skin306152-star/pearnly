@@ -26,26 +26,14 @@ jobs:
           cache-dependency-path: |
             frontend/package-lock.json
             frontend/assistant/package-lock.json
-      - name: Enforce architecture boundaries
-        run: |
-          python3 scripts/check-architecture.py
-          python3 scripts/test-dms-call-contracts.py
-          python3 scripts/test-dms-customer-identity.py
-          python3 scripts/test-dms-snapshot-reader.py
-      - name: Verify Desk retry actions
-        run: |
-          node scripts/production/test-issue-actions.cjs
-          node tests/test-line-stocktake.cjs
-      - name: Verify native POS entry and lifecycle
-        run: node --test tests/test_pos_lifecycle.js
       - name: Build the shared frontend
         working-directory: frontend
         run: npm ci && npm run build
       - name: Build the assistant frontend (ADR-019)
         working-directory: frontend/assistant
         run: npm ci && npm run build
-      - name: Verify offline DMS editor snapshot rendering
-        run: node --test scripts/test-dms-editor-snapshot.cjs
+      - name: Static checks before the image build (the same script Development checks runs)
+        run: bash scripts/release-static-checks.sh
       - name: Build an amd64 image from the exact source revision
         # Layer cache: reuse the dependency layers of the last *verified* image (tagged
         # build-cache by the publish step, after every check passed). Only safe while every

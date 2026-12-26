@@ -93,9 +93,9 @@ class ManifestTest(unittest.TestCase):
 
     def test_new_release_step_is_red(self):
         path = ".github/workflows/build-production.yml"
-        text = gates._read(path).replace("      - name: Verify Desk retry actions",
+        text = gates._read(path).replace("      - name: Static checks before the image build",
                                          "      - name: Brand new release-only check\n        run: python3 scripts/brand-new.py\n"
-                                         "      - name: Verify Desk retry actions")
+                                         "      - name: Static checks before the image build")
         found = self.check({path: text})
         self.assertTrue(any("Brand new release-only check" in p and "没登记" in p for p in found), found)
 
@@ -125,10 +125,25 @@ class ManifestTest(unittest.TestCase):
 
     def test_release_script_not_run_before_merge_is_red(self):
         path = ".github/workflows/build-production.yml"
-        text = gates._read(path).replace("node tests/test-line-stocktake.cjs",
-                                         "node tests/test-line-stocktake.cjs\n          python3 scripts/only-at-release.py")
+        text = gates._read(path).replace("run: bash scripts/release-static-checks.sh",
+                                         "run: bash scripts/release-static-checks.sh && python3 scripts/only-at-release.py")
         found = self.check({path: text})
         self.assertTrue(any("scripts/only-at-release.py" in p for p in found), found)
+
+    def test_same_script_run_another_way_before_merge_is_red(self):
+        """12-26：开发检查经 check-dms-offline.py（带 PYTHONPATH）跑，发版构建裸跑同一个文件，打了发布标记才红。"""
+        path = ".github/workflows/build-production.yml"
+        bare = "python3 scripts/test-dms-snapshot-reader.py"
+        text = gates._read(path).replace("run: bash scripts/release-static-checks.sh", f"run: {bare}")
+        found = self.check({path: text})
+        self.assertTrue(any(bare in p and "一字不差" in p for p in found), found)
+        # 合入前多带一个 PYTHONPATH 也不算同一条命令；真正同一条才放行
+        dev = ".github/workflows/development.yml"
+        entry = "bash scripts/release-static-checks.sh"
+        with_path = gates._read(dev).replace(entry, f"PYTHONPATH=apps/pearnly_core {bare}")
+        self.assertTrue(any(bare in p and "一字不差" in p for p in self.check({path: text, dev: with_path})))
+        same = gates._read(dev).replace(entry, f"{entry}\n          {bare}")
+        self.assertEqual(self.check({path: text, dev: same}), [])
 
     def test_premerge_step_must_exist(self):
         path = ".github/workflows/companion.yml"
