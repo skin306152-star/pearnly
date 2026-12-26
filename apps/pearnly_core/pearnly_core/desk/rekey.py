@@ -37,10 +37,10 @@ def run(doctype: str, fields: List[str], plan: Callable, newer: str) -> Dict[str
             frappe.db.delete(doctype, {"name": row.name})  # loop-query: 只在迁移跑一次，换键的没几条（下同）  # overwrite-ok: 迁移时停着站，没有别的写者
             counts["dropped"] += 1
             continue
-        there = frappe.db.get_value(doctype, to["name"], newer, for_update=True)  # loop-query: 同上
-        if there is not None:
+        there = frappe.db.get_value(doctype, to["name"], ["name", newer], as_dict=True, for_update=True)  # loop-query: 同上
+        if there:
             counts["merged"] += 1
-            older = row.name if str(there) >= str(row[newer] or "") else to["name"]
+            older = row.name if str(there[newer] or "") >= str(row[newer] or "") else to["name"]
             frappe.db.delete(doctype, {"name": older})  # loop-query: 同上  # overwrite-ok: 同上
             if older == row.name:
                 continue
@@ -57,8 +57,8 @@ def run(doctype: str, fields: List[str], plan: Callable, newer: str) -> Dict[str
 
 
 def first_run(patch: str) -> bool:
-    """这个补丁在本站还没记过跑完：看不出原来是哪一个的，只在第一次删（那之后新记的都是新键，重跑不能再删）。"""
-    return not frappe.db.exists("Patch Log", {"patch": patch})
+    """这个补丁在本站还没记过跑完（失败跳过的不算，Frappe 会重跑）：看不出原来是哪一个的，只在第一次删（那之后新记的都是新键，重跑不能再删）。"""
+    return not frappe.db.exists("Patch Log", {"patch": patch, "skipped": 0})
 
 
 __all__ = ["DROP", "first_run", "run"]

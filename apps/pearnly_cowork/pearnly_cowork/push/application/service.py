@@ -1237,6 +1237,7 @@ def save_choices(history, connection, account_set_key, items):
         subject = str(item.get("subject") or "").strip() or _own_subject(kind, fields, direction)
         if not subject:
             frappe.throw(_("cowork.choice.subject_missing"))
+        subject = choice_rules.current_subject(kind, subject, item.get("label"))
         saved += int(choice_store.record(loaded.doc.name, target.account_set, kind, subject, value, item.get("label")))
     return {"saved": saved}
 
