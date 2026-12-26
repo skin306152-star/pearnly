@@ -269,6 +269,7 @@ class CloudLink:
         """桥交来新会话（第一次、之后每次连上）时重新判断一次，旧结论不留。"""
         from . import own_session
 
+        own_session.SEAT_WATCH.take()   # CC 的会话现在是这个；换下来的那个自己注销
         self.taken = own_session.WATCH.taken()
         if self.taken:
             log.info("这个云端会话刚才有别的电脑上的人在用，被接过来了：告诉桥还回去")

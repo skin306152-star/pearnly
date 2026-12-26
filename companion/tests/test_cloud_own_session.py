@@ -365,7 +365,7 @@ def test_the_copy_opened_in_the_session_of_the_accountant_leaves_at_once(tmp_pat
 def test_only_a_while_after_sign_in_the_unused_express_is_closed():
     now, ended = [0.0], []
     thread = own_session.close_unused_express(end=lambda: ended.append(now[0]) or (1 if len(ended) == 3 else 0),
-                                              sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0])
+                                              sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0], fresh=lambda: True)
     thread.join(5)
     assert not thread.is_alive() and ended[0] == 0 and ended[-1] < own_session.EXPRESS_WATCH_SECONDS
 
@@ -448,3 +448,64 @@ def test_who_is_on_this_computer_is_looked_at_before_every_connect(tmp_path):
         assert provide() == "pw" and host.local_before is True
     finally:
         host.stop()
+
+
+def test_the_express_of_a_session_somebody_was_already_in_is_left_alone():
+    """主机把人开着的会话接给了 CC：里面的 Express 是她的。"""
+    ended = []
+    own_session.close_unused_express(end=lambda: ended.append(1) or 1, sleep=lambda s: None, fresh=lambda: False).join(5)
+    assert ended == [] and own_session.just_logged_on() is False
+
+
+def _seat(base, number, session, connected=False, busy=False):
+    done = []
+    seat = own_session.Seat(lambda: base, number=lambda: number, session=lambda: session, connected=lambda: connected,
+                            log_off=lambda: done.append(session))
+    seat.busy = lambda: busy
+    return seat, done
+
+
+def test_the_session_cc_moved_out_of_signs_itself_off_and_nobody_elses_does(tmp_path):
+    old, gone = _seat(tmp_path, "1", 501)
+    old.take()
+    assert [old.look() for _ in range(3)] == [False] * 3 and gone == []          # 位子还是自己的
+    new, _ = _seat(tmp_path, "0", 507)
+    new.take()
+    assert (tmp_path / own_session.SEAT).read_text() == "0 507" and (tmp_path / own_session.MARK).exists()
+    assert [old.look(), old.look()] == [False, True] and gone == [501]           # 连着两次才算
+    same, left = _seat(tmp_path, "0", 504)                                       # 编号一样、会话不一样的旧会话也收
+    assert [same.look(), same.look()] == [False, True] and left == [504]
+    for number, connected, busy in (("", False, False), (None, False, False), ("1", True, False), ("1", False, True)):
+        seat, done = _seat(tmp_path, number, 500, connected, busy)               # 别人的会话、有人连着、单还没做完：都不动
+        assert [seat.look() for _ in range(4)] == [False] * 4 and done == [], (number, connected, busy)
+        seat.take()
+        assert (tmp_path / own_session.SEAT).read_text() == "0 507" or number == "1"
+        new.take()
+    assert _seat(tmp_path / "none", "1", 9)[0].look() is False
+
+
+def test_a_mark_nobody_renewed_for_days_no_longer_counts(tmp_path):
+    import os
+    import time
+
+    mark = tmp_path / own_session.MARK
+    mark.write_text("")
+    assert own_session.settle(tmp_path, lambda: "") is False
+    old = time.time() - (own_session.MARK_DAYS + 1) * 86400
+    os.utime(mark, (old, old))
+    assert own_session.settle(tmp_path, lambda: "") is True
+
+
+def test_no_answer_in_the_session_of_cc_is_tried_once_more_before_the_fallback(tmp_path, vault):  # noqa: F811
+    from companion import tomo_bridge
+
+    bridge, made, later = _bridge(tmp_path)
+    connected, numbers = Snapshot(State.CONNECTED, None, None, "", 0, None), []
+    for n in (1, 2):
+        host = made[-1]
+        host.app, host.session, host.heard = True, type("S", (), {"snapshot": lambda self: connected})(), (lambda: False)
+        host.aside, host.epoch = False, n
+        bridge._cloud_changed(connected)
+        [fn for ms, fn in later if ms == tomo_bridge.UNHEARD_MS][-1]()
+        numbers.append((_store(tmp_path).get(HOST).session_no, len(made)))
+    assert numbers == [(0, 2), (1, 3)]

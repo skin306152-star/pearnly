@@ -276,6 +276,7 @@ class TomoBridge(QObject):
         self._cloud_halted = None
         self._cloud_agreed = ""   # 人在「别处的登录将断开」之后点的连接：接到会计的会话是他要的，不还回去
         self._cloud_moved: dict = {}   # 主机 → 上次换号重连的时刻（_collided）
+        self._app_retried: set = set()   # RemoteApp 会话里没回音、已经原样再连过一次的主机（_unheard）
         self._cloud_landed = None   # 已经替它看过「有没有接走本机会计」的那个宿主
 
     @Slot(result=str)
@@ -1381,10 +1382,17 @@ class TomoBridge(QObject):
         heard = getattr(host, "heard", None)
         if self._cloud_host is host and callable(heard) and not heard() and _host_connected(host) and \
                 not getattr(host, "aside", False) and not self._auto_installing:
+            from .cloud_link import settings_link
+
+            if getattr(host, "app", False) is True and host.host not in self._app_retried:
+                # RemoteApp 会话里第一次没回音：多半是云端那份起慢了、正在换版本；原样再连一次（连上会再叫它起一次），还不行才退兜底
+                self._app_retried.add(host.host)
+                log.info("云端没回音，再连一次 · 主机=%s", host.host)
+                self._after_cloud_connect(settings_link, {"ok": True, "host": host.host})
+                self.changed.emit()
+                return
             before = self._shared(host.host)
             if not self._collided(host, "没回音") and not before and self._shared(host.host):
-                from .cloud_link import settings_link
-
                 # 刚认定共用：这次的会话还写着只给某个编号，会计会话里那份云端 CC 不会取；按「谁在谁取」重连一次
                 self._after_cloud_connect(settings_link, {"ok": True, "host": host.host})
                 self.changed.emit()
@@ -1396,6 +1404,7 @@ class TomoBridge(QObject):
             if store is not None and hasattr(store, "app_session"):
                 store.app_session(name)
                 self._cloud_moved.pop(name, None)
+                self._app_retried.discard(name)
         except Exception:
             log.exception("云端会话回到编号 0 失败")
 

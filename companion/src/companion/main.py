@@ -232,7 +232,7 @@ def step_cloud_loop() -> None:
 
     成员由桥下发（``ctl\\members.json``，D3，``cloud_side.take_members``）：没有成员时等着、不退出（它是登录时从启动文件夹起来的，
     一退出就要等到下次登录）；成员变了（新站点登记、站点被删）停下直写循环、重读成员再起。"""
-    from .cloud_link import cloud_side
+    from .cloud_link import cloud_side, own_session
     from .request_worker import RequestWorker
 
     stop = lambda: _STOP  # noqa: E731
@@ -255,6 +255,7 @@ def step_cloud_loop() -> None:
     requests = RequestWorker(lambda: current)
     # 录单或交请求时不自升级（cloud_self.upgrade 推迟到下一次看 ctl）
     link.busy = lambda: handling() or requests.busy()
+    own_session.SEAT_WATCH.busy = link.busy
     said = None
 
     def serve() -> None:
@@ -303,6 +304,7 @@ def _run_dbf(store, args) -> int:
         if own_session.in_app():
             own_session.keep_window()
             own_session.close_unused_express()
+        own_session.SEAT_WATCH.start()   # CC 换到新会话以后，旧会话里的这份把自己的会话注销掉
         tidy.start()   # 临时文件夹固定了（runtime_mode.steady_temp），注销不再替我们清读账副本
         try:
             step_cloud_loop()

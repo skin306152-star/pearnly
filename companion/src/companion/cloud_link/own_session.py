@@ -10,6 +10,8 @@
 - 会话里没有窗口约 30 秒就会被主机注销：云端 CC 留一个 1×1、放在屏幕外的窗口撑着（:func:`keep_window`）；服务商自动开的那个 Express
   停在登录框、没人用，关掉（:func:`close_unused_express`）。
 - 会计登录时启动文件夹也会拉起一份云端 CC：看到 :data:`MARK` 知道 CC 有自己的会话，立刻退出（:func:`settle`）。
+- 主机换给 CC 一个新会话后（注销、重启、换编号），接上的那份记下位子（:func:`take_seat`）；旧会话里的那份看到位子不是自己的、没人连着、
+  手上没有单，就注销自己的会话（:class:`Seat`）。任何时候属于 CC 的会话只留一个，别人的会话从不碰。
 
 **兜底**（主机不许 RemoteApp、连上后云端一直没回音）：编号 1 起是带启动程序的桌面会话（:func:`program`），撞上了换下一个编号
 （``tomo_bridge._collided``）；主机连这样也只给一个会话，就认定共用，让着会计。CC 每次启动先回到编号 0 再试。
@@ -37,6 +39,8 @@ ENV = "PEARNLY_CC_SESSION"
 APP = ("C:\\Windows\\System32\\cmd.exe",
        '/c set "' + ENV + '=0"&& start "" "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\CC.lnk"')
 MARK = ".own-session"      # 在安装目录里：CC 有自己的会话，别的会话里的那份不用跑
+MARK_DAYS = 7              # 标记这么久没更新就不算（主机后来不给 RemoteApp 了，别的会话里的那份得能跑起来）
+SEAT = ".session-now"      # 在安装目录里：接着桥的是哪个编号、哪个会话
 OWNER_FILE = "session-owner"
 ANY = "any"
 
@@ -206,12 +210,103 @@ def settle(base: Optional[Path], read: Optional[Callable[[], Optional[str]]] = N
             mark.write_text("", encoding="ascii")
         elif number:
             mark.unlink(missing_ok=True)
-        elif number == "" and mark.exists():
+        elif number == "" and mark.exists() and time.time() - mark.stat().st_mtime < MARK_DAYS * 86400:
             log.info("CC 有自己的云端会话，这个会话里的这份不用跑")
             return False
     except OSError as exc:
         log.info("云端会话标记读写失败：%s", type(exc).__name__)
     return True
+
+
+def session_id() -> int:
+    """本进程所在的会话号；不是 Windows、读不了回 0。"""
+    if sys.platform != "win32":
+        return 0
+    import ctypes
+    from ctypes import wintypes
+
+    found = wintypes.DWORD()
+    return int(found.value) if ctypes.WinDLL("kernel32").ProcessIdToSessionId(os.getpid(), ctypes.byref(found)) else 0
+
+
+def _log_off() -> None:
+    """注销本会话（只有本会话）。"""
+    import ctypes
+    from ctypes import wintypes
+
+    wts = ctypes.WinDLL("wtsapi32")
+    wts.WTSLogoffSession.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL]
+    wts.WTSLogoffSession(None, _THIS, False)
+
+
+SEAT_SECONDS = 10.0
+
+
+class Seat:
+    """CC 自己的会话只留一个：每次接上桥时 :meth:`take`；之后每 10 秒 :meth:`look` 一次，位子给了 CC 的另一个会话、这边没人连着、
+    连着两次都没有单在做，就注销自己。别人的会话里（编号空）从不注销。``busy`` 由 ``main.step_cloud_loop`` 接上。"""
+
+    def __init__(self, base: Callable[[], Optional[Path]], number=None, session: Callable[[], int] = session_id,
+                 connected: Optional[Callable[[], bool]] = None, log_off: Callable[[], None] = _log_off) -> None:
+        self._base, self._number, self._session = base, number or mine, session
+        self._connected, self._log_off = connected or (lambda: bool(client_now())), log_off
+        self.busy: Callable[[], bool] = lambda: False
+        self._idle, self._started = 0, False
+
+    def _me(self) -> str:
+        number, session = self._number(), self._session()
+        return f"{number} {session}" if number and session else ""
+
+    def take(self) -> None:
+        me, base = self._me(), self._base()
+        if not me or base is None:
+            return
+        try:
+            (Path(base) / SEAT).write_text(me, encoding="ascii")
+            if me.startswith("0 "):
+                (Path(base) / MARK).write_text("", encoding="ascii")
+        except OSError as exc:
+            log.info("云端会话位子没记下：%s", type(exc).__name__)
+
+    def look(self) -> bool:
+        """该注销就注销，回注销了没有。"""
+        me, base = self._me(), self._base()
+        try:
+            now = (Path(base) / SEAT).read_text(encoding="ascii").strip() if me and base is not None else ""
+        except (OSError, ValueError):
+            now = ""
+        gone = bool(now) and now != me and not self._connected() and not self.busy()
+        self._idle = self._idle + 1 if gone else 0
+        if self._idle < 2:
+            return False
+        log.info("CC 换了新的云端会话，注销这个旧的")
+        self._log_off()
+        return True
+
+    def start(self) -> None:
+        if self._started:
+            return
+        self._started = True
+
+        def run() -> None:
+            while True:
+                time.sleep(SEAT_SECONDS)
+                try:
+                    if self.look():
+                        return
+                except Exception:
+                    log.exception("看云端会话位子失败")
+
+        threading.Thread(target=run, name="cloud-session-seat", daemon=True).start()
+
+
+def _base() -> Optional[Path]:
+    from . import cloud_self
+
+    return cloud_self.install_base()
+
+
+SEAT_WATCH = Seat(_base)
 
 
 def in_app(env=None, app: Optional[Callable[[], bool]] = None) -> bool:
@@ -247,12 +342,17 @@ EXPRESS_WATCH_SECONDS = 90.0   # 服务商的登录脚本开 Express 在登录�
 
 
 def close_unused_express(end: Optional[Callable[[], int]] = None, sleep: Callable[[float], None] = time.sleep,
-                         clock: Callable[[], float] = time.monotonic) -> threading.Thread:
+                         clock: Callable[[], float] = time.monotonic, fresh: Optional[Callable[[], bool]] = None) -> threading.Thread:
     """CC 自己的 RemoteApp 会话里，服务商的登录脚本自动开的 Express 停在登录框、没人会用：关掉，不白占内存。
-    只在起来后的这一阵子看，只关本会话里的；CC 直写不经 Express 程序。"""
+    只在刚登录出来的新会话里做、只在起来后的这一阵子看、只关本会话里的；CC 直写不经 Express 程序。早就登着的会话不碰：
+    主机要是把人开着的会话接给了 CC，里面的 Express 是她的。"""
     end = end or _end_express_here
+    fresh = fresh or just_logged_on
 
     def run() -> None:
+        if not fresh():
+            log.info("这个云端会话不是刚登录的，里面的 Express 不动")
+            return
         until, closed = clock() + EXPRESS_WATCH_SECONDS, 0
         while clock() < until:
             closed += end()
@@ -262,6 +362,30 @@ def close_unused_express(end: Optional[Callable[[], int]] = None, sleep: Callabl
     thread = threading.Thread(target=run, name="cloud-close-express", daemon=True)
     thread.start()
     return thread
+
+
+FRESH_SECONDS = 180.0
+
+
+def just_logged_on() -> bool:
+    """本会话是不是刚登录出来的（:data:`FRESH_SECONDS` 内）；读不到按不是。"""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    class Info(ctypes.Structure):   # WTSINFOW
+        _fields_ = [("state", ctypes.c_int), ("sid", wintypes.DWORD), ("counts", wintypes.DWORD * 6), ("station", wintypes.WCHAR * 32),
+                    ("domain", wintypes.WCHAR * 17), ("user", wintypes.WCHAR * 21), ("connect", ctypes.c_int64), ("disconnect", ctypes.c_int64),
+                    ("input", ctypes.c_int64), ("logon", ctypes.c_int64), ("now", ctypes.c_int64)]
+
+    def age(at: int) -> float:
+        info = Info.from_address(at)
+        return (info.now - info.logon) / 1e7 if info.logon > 0 else -1.0
+
+    found = _ask(24, age)   # WTSSessionInfo
+    log.info("云端会话登录了 %s 秒", "?" if found is None else int(found))
+    return found is not None and 0 <= found <= FRESH_SECONDS
 
 
 def _processes_here(wanted: Callable[[str], bool]) -> list:
@@ -309,5 +433,5 @@ def _end_express_here() -> int:
     return done
 
 
-__all__ = ["ANY", "APP", "ENV", "MARK", "OWNER_FILE", "PROGRAM", "WATCH", "Watch", "client_now", "close_unused_express", "here", "in_app",
-           "initial_program", "keep_window", "may_take", "mine", "number_of", "program", "remote_app_here", "settle", "start_watch"]
+__all__ = ["ANY", "APP", "ENV", "MARK", "OWNER_FILE", "PROGRAM", "SEAT", "SEAT_WATCH", "Seat", "WATCH", "Watch", "client_now", "close_unused_express", "here", "in_app",
+           "initial_program", "just_logged_on", "keep_window", "may_take", "mine", "number_of", "program", "remote_app_here", "settle", "start_watch"]

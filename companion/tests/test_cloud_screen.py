@@ -136,6 +136,18 @@ def test_when_the_process_dies_it_counts_as_a_dropped_line_and_is_started_again(
     assert len(made) == 2 and made[1][1].calls == [("Connect",)]
 
 
+def test_a_process_that_stopped_answering_is_ended(pair, monkeypatch):
+    host, made, _applied, _router = pair
+    host.control.setProperty("Server", "h")
+    monkeypatch.setattr(screen, "CALL_SECONDS", 0.05)
+    made[0][0].turn = lambda: None                          # 收得到、不回
+    killed = []
+    host._child.kill = lambda: killed.append(1)
+    with pytest.raises(screen.ScreenError, match="timeout"):
+        host.control.setProperty("Server", "h")
+    assert killed == [1]
+
+
 def test_closing_ends_the_process_and_says_nothing_more(pair):
     host, made, _applied, router = pair
     host.control.call("Connect")

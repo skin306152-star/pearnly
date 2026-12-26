@@ -147,6 +147,9 @@ class ScreenHost:
                 try:
                     reply = replies.get(timeout=CALL_SECONDS)
                 except queue.Empty:
+                    child = self._child
+                    if child is not None:
+                        _quiet(child.kill)   # 卡住了：结束它，读管道的线程随之报断开，重连时另起一个
                     raise ScreenError("timeout") from None
                 if reply is None:
                     raise ScreenError("gone")
@@ -236,8 +239,8 @@ def child_command() -> list:
 class _Process:
     """``CreateProcessW`` 起的进程：只要 ``pid`` / ``wait`` / ``kill``。"""
 
-    def __init__(self, kernel32: Any, handle: int, pid: int, desktop: Any) -> None:
-        self._kernel32, self._handle, self.pid, self._desktop = kernel32, handle, pid, desktop
+    def __init__(self, kernel32: Any, handle: int, pid: int, desktop: Any, close_desktop: Callable[[Any], Any]) -> None:
+        self._kernel32, self._handle, self.pid, self._desktop, self._close_desktop = kernel32, handle, pid, desktop, close_desktop
 
     def wait(self, timeout: float) -> None:
         if self._kernel32.WaitForSingleObject(self._handle, int(timeout * 1000)) != 0:
@@ -246,9 +249,13 @@ class _Process:
     def kill(self) -> None:
         self._kernel32.TerminateProcess(self._handle, 1)
 
+    def __del__(self) -> None:
+        self._kernel32.CloseHandle(self._handle)
+        self._close_desktop(self._desktop)
+
 
 def spawn_child(env: dict) -> Any:
-    """建（或打开）隐藏桌面，在上面起 :func:`child_command`。桌面句柄留到本进程退出：桌面随最后一个用它的进程一起没。"""
+    """建（或打开）隐藏桌面，在上面起 :func:`child_command`。桌面句柄随子进程一起放掉：桌面随最后一个用它的进程一起没。"""
     if sys.platform != "win32":
         raise ScreenError("not windows")
     import ctypes
@@ -257,6 +264,7 @@ def spawn_child(env: dict) -> Any:
     user32, kernel32 = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
     user32.CreateDesktopW.argtypes = [wintypes.LPCWSTR, wintypes.LPVOID, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID]
     user32.CreateDesktopW.restype = wintypes.HANDLE
+    user32.CloseDesktop.argtypes = [wintypes.HANDLE]
     desktop = user32.CreateDesktopW(DESKTOP, None, None, 0, 0x10000000, None)   # GENERIC_ALL；已有同名的就打开它
     if not desktop:
         raise ScreenError("CreateDesktop %d" % ctypes.get_last_error())
@@ -283,7 +291,7 @@ def spawn_child(env: dict) -> Any:
     if not kernel32.CreateProcessW(None, line, None, None, False, 0x00000400 | 0x08000000, block, None, ctypes.byref(info), ctypes.byref(made)):
         raise ScreenError("CreateProcess %d" % ctypes.get_last_error())
     kernel32.CloseHandle(made.thread)
-    return _Process(kernel32, made.process, made.pid, desktop)
+    return _Process(kernel32, made.process, made.pid, desktop, user32.CloseDesktop)
 
 
 # ── 子进程 ────────────────────────────────────────────────────────────────────
