@@ -155,8 +155,8 @@ def _next(payload) -> list:
     out = []
     state = _state(payload)
     ticket = state["queue"].pop(0)
-    if not _open([ticket]):
-        return out  # 排着的时候从卡片上取消、在网页上推送或删掉了（D-124：卡片「保存」排进来的，卡在人眼前）
+    if ticket.get("save") and not _open([ticket]):
+        return out  # 卡片「保存」排进来的（D-124），排着的时候从卡片上取消、在网页上推送或删掉了：卡在人眼前，不再问。没出过卡的照旧出卡
     state["carry_of"] = _entry(ticket)  # 这一页装不下它时（``carry``）知道是哪张，还算没出卡
     _start(payload, ticket, out)
     return out

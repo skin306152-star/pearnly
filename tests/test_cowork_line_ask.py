@@ -692,6 +692,18 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual(self.backend.records, [])
         self.replied_within_five()
 
+    def test_a_recognize_only_ticket_finished_on_the_web_while_paging_still_gets_its_card(self):
+        # 没出过卡的票不能一声不响地少一张（12-26 流程 cowork.line.lane 翻页格）：只有卡片「保存」排进来的才因已处理而跳过
+        self.settled.add("H7")
+        self.arrive(*[f"H{n}" for n in range(1, 8)], push=False)
+        for _page in range(7):
+            rows = (self.last().get("quickReply") or {}).get("items") or []
+            if not rows:
+                break
+            ask.step("U1", rows[-1]["action"]["data"], "tok")
+        self.assertEqual([row["card"] for page in self.sent for row in page if row.get("card")],
+                         [f"H{n}" for n in range(1, 8)])
+
     def test_recognize_only_cards_still_come_straight_out_while_a_question_waits(self):
         self.backend.docs = {"H1": [PAY]}
         self.arrive("H1")
