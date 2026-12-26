@@ -88,6 +88,8 @@ class CloudLink:
     cloud_seen: Optional[bool] = None
     # 用户选的服务商登录程序（本机 exe 的完整路径，12-17 用户：连接弹窗选登录程序代替手填地址）；旧文件没有这一项
     program: str = ""
+    # 云端 CC 报过它在 CC 自己的会话里（``own_session``，12-26）：之后自动连不必先看会计在不在用；旧文件没有这一项
+    own_session: bool = False
     # 文件里这一版不认识的键（更新的版本写的）：改写文件时原样写回，不丢（12-19：1.12.41 写的 halted 被不认识它的 1.12.43 改写时丢了）
     extra: dict = field(default_factory=dict, repr=False, compare=False)
 
@@ -112,6 +114,8 @@ class CloudLink:
             raw["cloud_seen"] = bool(self.cloud_seen)
         if self.program:
             raw["program"] = self.program
+        if self.own_session:
+            raw["own_session"] = True
         return raw
 
     @classmethod
@@ -139,12 +143,13 @@ class CloudLink:
                    tunnel_drive=_drive(raw.get("tunnel_drive")),
                    halted=raw.get("halted") if raw.get("halted") in HALTED_VALUES else "",
                    cloud_seen=(raw.get("cloud_seen") is True) if "cloud_seen" in raw else None,
-                   program=_program(raw.get("program")), extra=_unknown(raw, _LINK_KEYS))
+                   program=_program(raw.get("program")), own_session=raw.get("own_session") is True,
+                   extra=_unknown(raw, _LINK_KEYS))
 
 
 # 这一版认识的键（:meth:`CloudLink.to_dict` 写的）；加新键时一并加，否则清掉的值会被当成「不认识的键」写回去
 _LINK_KEYS = frozenset({"host", "port", "user", "domain", "host_name", "via", "device", "members", "tunnel_drive", "halted",
-                        "cloud_seen", "program"})
+                        "cloud_seen", "program", "own_session"})
 _MEMBER_KEYS = frozenset({"site", "backend_url", "token"})
 _FILE_KEYS = frozenset({"schema_version", "links"})
 
@@ -278,6 +283,13 @@ class LinkStore:
             link = self.get(host)
             if link is not None and not link.cloud_seen:
                 self._put(replace(link, cloud_seen=True))
+
+    def set_own_session(self, host: str, own: bool) -> None:
+        """记下云端 CC 这次报的「在不在 CC 自己的会话里」；没变不写。"""
+        with self._lock:
+            link = self.get(host)
+            if link is not None and link.own_session != bool(own):
+                self._put(replace(link, own_session=bool(own)))
 
     def set_halted(self, host: str, halted: str) -> None:
         """记下 / 清掉停住原因（只认 :data:`HALTED_VALUES`，其余当清掉）；没变不写。"""

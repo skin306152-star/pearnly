@@ -367,7 +367,7 @@ class CloudHost:
                                                     nonscriptable=self._nonscriptable(), on_change=self._changed,
                                                     on_closed=self._closed)
                 if hasattr(self._window, "hold"):
-                    self._window.hold = self.busy_here
+                    self._window.hold = self.must_wait
                 start_idle = getattr(self._window, "start_idle", None)
                 if connect or not callable(start_idle):
                     self._window.start()
@@ -383,6 +383,13 @@ class CloudHost:
         store = self._links()
         link = store.get(self.host) if store is not None else None
         return link is not None and bool(self._in_use(link.host, link.port))
+
+    def must_wait(self) -> bool:
+        """自动连之前要不要等会计关掉本机的登录程序：云端 CC 报过它在自己的会话里（``own_session``）就不用等，连上去不会碰到她；
+        没报过（主机不给单独的会话，或还没连过）才看本机。"""
+        store = self._links()
+        link = store.get(self.host) if store is not None else None
+        return link is not None and link.own_session is not True and self.busy_here()
 
     def stand_aside(self) -> None:
         """让开：只关连接窗口，隧道盘、中转、会话都留着。会计的登录程序接管的是同一个云端会话，云端 CC 还在里面跑；她的程序把本机

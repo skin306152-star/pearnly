@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from companion.cloud_link import reasons, session, window
+from companion.cloud_link import own_session, reasons, session, window
 from companion.cloud_link.reasons import Outcome
 from companion.cloud_link.session import CloudSession, State
 
@@ -382,10 +382,10 @@ def test_apply_settings_sets_the_start_program_only_when_given():
     assert "ClearTextPassword" not in ax.subs["AdvancedSettings9"].props   # 设不进去就不连、不交密码
 
 
-def test_the_start_program_is_used_once_and_cleared_on_the_next_connect():
-    assert window.program_for_connect("powershell -File x.ps1", False) == "powershell -File x.ps1"
-    assert window.program_for_connect(None, True) == ""      # 上一次设过：这次清掉
-    assert window.program_for_connect(None, False) is None   # 平常的连接不碰这一项
+def test_every_ordinary_connect_carries_the_program_that_names_the_session_of_cc():
+    assert window.program_for_connect("powershell -File x.ps1") == "powershell -File x.ps1"   # 安装连接，只用一次
+    # 主机按这串字认会话（12-26 云端主机实测：换一串就又另开一个）：改了它，升级后的 CC 就回不到原来的会话
+    assert window.program_for_connect(None) == own_session.PROGRAM == "cmd.exe /c title Pearnly CC"
 
 
 def test_apply_settings_falls_back_to_older_advanced_settings():

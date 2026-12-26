@@ -88,7 +88,7 @@ def test_a_retry_after_a_dropped_line_asks_first_whether_the_accountant_is_on(tm
     from companion.cloud_link.window import HOLD_MS, CloudWindow
 
     did = []
-    window = type("W", (), {"hold": staticmethod(host.busy_here), "session": type("S", (), {"tick": lambda self: did.append("connect") or True})(),
+    window = type("W", (), {"hold": staticmethod(host.must_wait), "session": type("S", (), {"tick": lambda self: did.append("connect") or True})(),
                             "_timer": type("T", (), {"start": lambda self, ms: did.append(ms)})()})()
     CloudWindow._retry_due(window)
     window.hold = lambda: False
@@ -158,7 +158,8 @@ def test_starting_cc_while_the_accountant_is_on_does_not_push_her_out(tmp_path, 
     def busy(name, on_change):
         host = make(name, on_change)
         begin = host.start
-        host.busy_here, host.aside = (lambda: True), False
+        host.busy_here = host.must_wait = lambda: True
+        host.aside = False
         host.start = lambda **kw: starts.append(kw) or begin()
         host.stand_aside = lambda: setattr(host, "aside", True)
         return host

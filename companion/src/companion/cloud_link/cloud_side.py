@@ -65,6 +65,7 @@ EXIT_REFUSED = 7
 
 OK = "ok"
 NO_TUNNEL = "no_tunnel"
+STAND_BY = "stand_by"   # CC 自己的会话是另一个（own_session）
 NO_HOST = "no_host"
 UNPAIRED = "unpaired"
 
@@ -184,8 +185,13 @@ def run_pair(token: str, *, root=None, find: Callable[[], Optional[Path]] = find
 # ── 会话 ──────────────────────────────────────────────────────────────────────
 
 def take_session(root: Path) -> Optional[protocol.Session]:
-    r"""读 ``ctl\session.json``，读后删除并回读；没有或不合规回 None（不合规的也删掉，等桥下一次写）。"""
+    r"""读 ``ctl\session.json``，读后删除并回读；没有或不合规回 None（不合规的也删掉，等桥下一次写）。
+    CC 自己的会话是另一个（``own_session.stand_by``）时不取：会话只交给那一份，会计会话里的这份等着。"""
     from . import cred_handoff as handoff
+    from . import own_session
+
+    if own_session.stand_by():
+        return None
 
     data = handoff.take(Path(root) / "ctl" / protocol.SESSION_FILE)
     if data is None:
@@ -280,9 +286,17 @@ def connect(stop: Callable[[], bool], *, find: Callable[[], Optional[Path]] = fi
 
     没有隧道盘：1 秒起翻倍、最多 30 秒探一次（探不到的盘符立即失败，不费事）。有隧道盘没会话：盯着 ``ctl``，桥一写新会话就接，
     最多等 ``most`` 秒再看一遍兜底。11-28 真机：以前一律退避到 15 分钟，桥重连后云端要等 3.5 分钟以上才接上。"""
+    from . import own_session
+
     wait, said, asked = first, "", None
     while not stop():
         root = find()
+        if root is not None and own_session.stand_by():   # 会计会话里的这份：不取、也不请桥换会话，过一会儿再看
+            if said != STAND_BY:
+                log.info("云端等待隧道 · 状态=%s", STAND_BY)
+                said = STAND_BY
+            _sleep_until(BACKOFF_MOST, stop, sleep)
+            continue
         session = take(root) if root is not None else None
         if session is not None:
             log.info("云端会话已就绪")

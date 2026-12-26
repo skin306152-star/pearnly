@@ -23,6 +23,7 @@ import time
 from typing import Callable, Iterable, List, Optional
 
 from ..logger import get_logger
+from . import own_session
 
 log = get_logger(__name__)
 
@@ -93,11 +94,13 @@ def places(store, *, probe: Optional[Callable] = None) -> list:
 
 # ── 状态文件 ──────────────────────────────────────────────────────────────────
 
-def status_payload(link, store, *, places_of=places, version: Optional[str] = None) -> dict:
+def status_payload(link, store, *, places_of=places, version: Optional[str] = None,
+                   own: Callable[[], bool] = own_session.here) -> dict:
     """要报给桥的状态（不含时间戳以外的易变项，便于比较「内容变了才写」）。"""
     if version is None:
         from ..version import VERSION as version
     return {"version": str(version), "members": link.members_code or "", "places": places_of(store),
+            "own_session": own() is True,
             "scan": getattr(link, "scan_code", "") or "", "scanned_at": int(getattr(link, "scanned_at", 0) or 0),
             "add": dict(getattr(link, "add_result", {}) or {}), "browse": dict(getattr(link, "browse_result", {}) or {})}
 

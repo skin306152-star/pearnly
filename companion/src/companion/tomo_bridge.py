@@ -1158,8 +1158,8 @@ class TomoBridge(QObject):
             host = self._cloud_host_new(result["host"], self._cloud_changed)
             self._cloud_host = host
             fresh = self._first_install(host, by_person)
-            busy = getattr(host, "busy_here", None)
-            if yielding and callable(busy) and busy():   # 不是人点的，会计正在本机用着：不挤她，等她关了再连
+            wait = getattr(host, "must_wait", None)
+            if yielding and callable(wait) and wait():   # 不是人点的，会计正在本机用着、连上去会挤到她：等她关了再连
                 host.start(connect=False)
                 self._stand_aside(host)
                 return result
@@ -1276,6 +1276,8 @@ class TomoBridge(QObject):
             store = self._cloud_links()
             if store is not None and hasattr(store, "set_cloud_seen"):
                 store.set_cloud_seen(host.host)
+            if store is not None and hasattr(store, "set_own_session"):
+                store.set_own_session(host.host, host.cloud_state.get("own_session") is True)
         except Exception:
             log.exception("记云端 CC 已报到失败")
 

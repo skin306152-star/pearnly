@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from ..logger import get_logger
-from . import rdp
+from . import own_session, rdp
 from .session import CONNECT_SECONDS, CloudSession, Snapshot, State
 
 log = get_logger(__name__)
@@ -124,12 +124,10 @@ def set_start_program(ax: Any, program: str) -> None:
     _set(secured, "WorkDir", "")
 
 
-def program_for_connect(pending: Optional[str], was_set: bool) -> Optional[str]:
-    """这一次连接要写进控件的启动程序：有待用的（安装连接）就用它；没有、但上一次设过 → 空串（清掉，回到服务器默认）；
-    都没有 → None（不碰控件这一项）。待用的只用一次，由调用方取走。"""
-    if pending is not None:
-        return pending
-    return "" if was_set else None
+def program_for_connect(pending: Optional[str]) -> str:
+    """这一次连接要写进控件的启动程序：有待用的（安装连接）就用它，只用一次、由调用方取走；平常一律带 CC 自己会话的那一串
+    （``own_session.PROGRAM``），主机据此给 CC 单独一个会话，不和会计的登录程序抢。"""
+    return pending if pending is not None else own_session.PROGRAM
 
 
 def apply_settings(ax: Any, params: ConnectParams, password: str, *,
@@ -274,9 +272,8 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self._timer = _QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._retry_due)
-        # 下一次连接时远端启动的程序（段 ③ a 安装连接，只用一次：起连接时取走）；控件上设过的话下一次连接要清掉
+        # 下一次连接时远端启动的程序（段 ③ a 安装连接，只用一次：起连接时取走；平常带 own_session.PROGRAM）
         self._start_program: Optional[str] = None
-        self._program_set = False
         self._reconnect = _QTimer(self)
         self._reconnect.setSingleShot(True)
         self._reconnect.timeout.connect(self._reconnect_due)
@@ -315,7 +312,7 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self._later(delay_ms)
 
     def resume(self, delay_ms: int = 3000) -> None:
-        """安装连接结束后回到平常的连接：还连着（程序没跑完）先断开，过 ``delay_ms`` 再连（这次不带启动程序，控件上的清掉）。"""
+        """安装连接结束后回到平常的连接：还连着（程序没跑完）先断开，过 ``delay_ms`` 再连（这次带回 CC 自己会话的那一串）。"""
         self._start_program = None
         self.session.user_close()
         self._schedule()
@@ -336,12 +333,10 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
     def _open(self) -> None:
         control = self._control()
         password = self._password_provider()
-        program = program_for_connect(self._start_program, self._program_set)
-        self._start_program = None   # 只用一次：重连、下一次连接都不再带
+        program = program_for_connect(self._start_program)
+        self._start_program = None   # 只用一次：重连、下一次连接都回到 CC 自己的会话
         try:
             apply_settings(control, self._params, password, nonscriptable=self._nonscriptable, start_program=program)
-            if program is not None:
-                self._program_set = bool(program)
         finally:
             del password
             program = None
