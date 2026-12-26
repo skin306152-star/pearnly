@@ -724,6 +724,7 @@ def _(new):
     p.page.on("request", lambda r: calls.append(r.url) if "pearnly_core.identity.callback" in r.url else None)
     p.cc("erpone")
     expect(p.who("erp.lab"), "erpone")
+    p.page.goto("about:blank")                       # 页面还没回来的请求会把新登的 Cookie 又写回去，先离开
     p.context.add_cookies(old)                       # 第一次回应没送到：浏览器里还是上一个人的登录
     expect(p.who("erp.lab"), "linked", "前提")
     p.open(calls[-1])
