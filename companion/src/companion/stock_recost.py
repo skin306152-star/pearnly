@@ -71,13 +71,14 @@ ISSUE, SALE, PURCHASE, ADJUST, RETURN = S.STCRD_POSOPR_ISSUE, S.STCRD_POSOPR, S.
 # 客户退货也是 8 / 9，方向相反：借存货、贷销货成本（真机第 7 组 SR0000001）
 # 盘点单的盘亏行（行型 ``;``，对方是销货成本科目）同调减（真机 P/t1 的盘点单 TK0000008：贷存货 / 借 51-01，SEQIT 都是 1）
 COUNT_LOSS = S.STCRD_POSOPR_COUNT_LOSS
+TRANSFER_OUT, TRANSFER_IN = S.STCRD_POSOPR_TRANSFER_OUT, S.STCRD_POSOPR_TRANSFER_IN
 COST_SEQIT = {SALE: ("8", "9"), ISSUE: ("1", "1"), ADJUST: ("1", "1"), RETURN: ("8", "9"), COUNT_LOSS: ("1", "1")}
 # 凭证按科目记净额的单（调整单、盘点单一张里可以有增有减，同一科目的几行合成一行，借贷看净额在哪边）：按「凭证 + 科目」带符号改
 NETTED = frozenset({ADJUST, COUNT_LOSS})
 _COUNTER = {ISSUE: "ACCNUMDR", ADJUST: "ACCNUMCR"}   # 库存单明细上记对方科目的栏
 COST_CHANGE_TEXT = "ปรับต้นทุนโดยโปรแกรม"   # Express 自己记的摘要（``purchase_lines`` 写本单时用同一句）
 _FIELDS = ("STKCOD", "LOCCOD", "DOCNUM", "SEQNUM", "DOCDAT", "POSOPR", "TRNQTY", "UNITPR", "TRNVAL", "XTRNQTY", "XUNITPR", "XTRNVAL",
-           "MLOTNUM", "MREMBAL", "MREMVAL", "VALCHG", "LOTBAL", "LOTVAL", "LUNITPR", "ACCNUMDR", "ACCNUMCR", "DEPCOD", "RDOCNUM")
+           "MLOTNUM", "MREMBAL", "MREMVAL", "VALCHG", "LOTBAL", "LOTVAL", "LUNITPR", "ACCNUMDR", "ACCNUMCR", "DEPCOD", "RDOCNUM", "NETVAL", "PEOPLE")
 
 
 class Left(Exception):
@@ -131,6 +132,8 @@ class Result:
     worth: List[Tuple[Any, str, Decimal]] = field(default_factory=list)   # (单据日, 仓, 货值变动)：旧行重算带来的存货货值增减
     costs: List[Tuple[Card, Decimal, Decimal]] = field(default_factory=list)     # (旧出库 / 销货行, 原成本, 新成本)
     changes: List[Tuple[Card, Decimal, Decimal]] = field(default_factory=list)   # (旧进货行, 原差额, 新差额)
+    # (调拨的调出 / 调入行, 原货值, 新货值)：调拨没有凭证；调出行变了，同一张单的调入行与调入仓后面的行要跟着走（``replay_changed``）
+    transfers: List[Tuple[Card, Decimal, Decimal]] = field(default_factory=list)
 
 
 def _move(raw: dict, method: str, digits: int, ref) -> stock_replay.Move:
@@ -246,7 +249,7 @@ def _same(seen: stock_replay.Seen, card: Card, has_change: bool) -> bool:
 
 def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, digits: int, standard: Decimal,
            mine: List[Tuple[stock_replay.Move, stock_chain.Chain]], back: bool, owed: bool,
-           now: Optional[stock_chain.Chain] = None) -> Optional[Result]:
+           now: Optional[stock_chain.Chain] = None, cascade: bool = False) -> Optional[Result]:
     """这条链重走一遍 → 要改的旧行与走完的链；不需要重走回 None；不能重走抛 :class:`Left`。
 
     ``mine``：本单在这条链上的各行与各自写前的链（``Book`` 已经按它的位置算好的）；``back``：本单的行后面还有行；
@@ -300,6 +303,8 @@ def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, 
             continue
         _diff(card, one, result, digits, has_change)
     _no_return_after_a_change(window, result, method)
+    if result.transfers and not cascade:
+        raise Left(WHY_KIND, "a transfer follows a row whose cost changed")
     return result
 
 
@@ -379,7 +384,7 @@ def _not_behind_the_lot_in_use(window: List[Card], own_moves, now: Optional[stoc
 
 
 def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since, *, method: str, digits: int,
-                   standard: Decimal, now: Optional[stock_chain.Chain] = None) -> Optional[Result]:
+                   standard: Decimal, now: Optional[stock_chain.Chain] = None, cascade: bool = False) -> Optional[Result]:
     """作废：把 ``gone``（行号，1 起）这几行拿掉，这条链从它们的第一行起重走 → 要改的旧行与走完的链；后面没有别的行回 None。
     Express 作废补录的单，后面旧单的成本与凭证全部退回（12-26 真机 a3 / s2 / k4 / f3 / f4）。同样先证明现有的数（连同要作废的行）走得出来。"""
     window = read_cards(account_dir, cards, slot, since, method=method, digits=digits)
@@ -401,6 +406,43 @@ def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since
     for one in seen:
         _diff(by_number[one.move.ref], one, result, digits, has_change)
     _no_return_after_a_change(kept, result, method)
+    if result.transfers and not cascade:
+        raise Left(WHY_KIND, "a transfer follows a row whose cost changed")
+    return result
+
+
+def replay_changed(account_dir, cards: stock_chain.Cards, slot, values: Dict[Tuple[str, int], Decimal], since, *, method: str, digits: int,
+                   standard: Decimal, now: Optional[stock_chain.Chain] = None) -> Result:
+    """跨仓连带：调出行的成本变了，调入仓这条链从调入行起重走 → 要改的旧行与走完的链。``values``：(调拨单号, 行号) → 调入行的新货值
+    （= 同一张单调出行的新成本）；``since``：最早那张调拨的日期。先证明现有的数走得出来；调入行找不到抛 :class:`Left`。
+    真机 6c：补录让 01 仓调出成本 500 → 1,250（先进先出 2,000），调入行同改，02 仓后面的出库 300 → 750（1,200），凭证同改。"""
+    window = read_cards(account_dir, cards, slot, since, method=method, digits=digits)
+
+    def key(card: Card) -> Tuple[str, int]:
+        return card.docnum, int(str(card.raw.get("SEQNUM") or "0").strip() or 0)
+
+    hits = [at for at, card in enumerate(window) if card.posopr == TRANSFER_IN and key(card) in values]
+    if len(hits) != len(values):
+        raise Left(WHY_UNEXPLAINED, "the line the transfer came in on is not on the card")
+    window = window[hits[0]:]
+    if len(window) > LIMIT:
+        raise Left(WHY_LONG, f"{len(window)} rows")
+    has_change = all("VALCHG" in card.raw for card in window)
+    chain, lots = _explained(account_dir, cards, slot, window, now, method=method, digits=digits, standard=standard)
+    fresh = []
+    for card in window:
+        if card.posopr == TRANSFER_IN and key(card) in values:
+            value = _q2(values[key(card)])
+            card = Card(card.number, card.raw, replace(card.move, value=value, price=stock_chain.lot_price(value, card.move.qty, digits)))
+        fresh.append(card)
+    by_number = {card.number: card for card in fresh}
+    seen, end, left = _walk(fresh, [], chain, lots, method=method, digits=digits, standard=standard)
+    result = Result(end, left, {})
+    for one in seen:
+        _diff(by_number[one.move.ref], one, result, digits, has_change)
+    _no_return_after_a_change(fresh, result, method)
+    if any(card.posopr == TRANSFER_OUT for card, _old, _new in result.transfers):
+        raise Left(WHY_KIND, "a second transfer follows the one whose cost changed")   # 再往下一个仓连带：没有样本，不走
     return result
 
 
@@ -447,7 +489,7 @@ def _diff(card: Card, seen: stock_replay.Seen, result: Result, digits: int, has_
     if seen.move.qty < 0:
         old_cost = abs(_dec(raw.get("XTRNVAL")))
         if not _near(old_cost, seen.cost):
-            if posopr not in COST_SEQIT:
+            if posopr not in COST_SEQIT and posopr != TRANSFER_OUT:
                 raise Left(WHY_KIND, f"POSOPR {posopr}")
             qty, trade = -seen.move.qty, abs(_dec(raw.get("TRNQTY")))
             sign = -1 if _dec(raw.get("XTRNVAL")) < 0 else 1   # 调减的货值在表里带负号（真机 JU0000001：-100 → -250）
@@ -456,10 +498,23 @@ def _diff(card: Card, seen: stock_replay.Seen, result: Result, digits: int, has_
             if posopr != SALE:   # 领用、调减的 UNITPR / TRNVAL 就是成本（交易单位的单价）；销货的是售价，不动
                 put("TRNVAL", sign * seen.cost)
                 put("UNITPR", price_digits.rounded(seen.cost / trade, digits) if trade else Decimal(0))
-            result.costs.append((card, old_cost, seen.cost))
+            (result.transfers if posopr == TRANSFER_OUT else result.costs).append((card, old_cost, seen.cost))
             result.worth.append((raw["DOCDAT"], loc, old_cost - seen.cost))
     else:
         old_value = abs(_dec(raw.get("XTRNVAL")))
+        if posopr == TRANSFER_IN and not _near(old_value, seen.move.value):
+            # 调入行的货值跟着同一张单调出行的新成本走（``replay_changed``；12-26 真机 6c：调出 500 → 1,250，调入行同改）：成本、
+            # 金额、单价与它这一批的货值一起改（调拨行的 UNITPR / TRNVAL / NETVAL 记的也是成本）
+            trade = abs(_dec(raw.get("TRNQTY")))
+            put("XTRNVAL", seen.move.value)
+            put("XUNITPR", seen.move.price)
+            put("TRNVAL", seen.move.value)
+            put("NETVAL", seen.move.value)
+            put("UNITPR", price_digits.rounded(seen.move.value / trade, digits) if trade else Decimal(0))
+            put("LOTVAL", seen.move.value)
+            put("LUNITPR", seen.move.price)
+            result.transfers.append((card, old_value, seen.move.value))
+            result.worth.append((raw["DOCDAT"], loc, seen.move.value - old_value))
         if posopr == RETURN and not _near(old_value, seen.move.value):
             # 客户退货退回的货值跟着原销货的新成本走（``_walk``）：这一行的成本、单价与它这一批的货值一起改；UNITPR / TRNVAL 是售价，不动
             put("XTRNVAL", seen.move.value)
@@ -762,7 +817,7 @@ def note_done(rec, results: Dict[tuple, Result]) -> None:
     """回执：这一笔改了哪些旧单的成本（单号、原成本 → 新成本；差额变了的进货也列）。清单最多 :data:`LISTED` 条，数量照实。"""
     docs: Dict[str, List[Decimal]] = {}
     for result in results.values():
-        for card, old, new in [*result.costs, *result.changes]:
+        for card, old, new in [*result.costs, *result.changes, *(one for one in result.transfers if one[0].posopr == TRANSFER_OUT)]:
             pair = docs.setdefault(card.docnum, [Decimal(0), Decimal(0)])
             pair[0] += old
             pair[1] += new
@@ -776,4 +831,4 @@ def note_left(rec, code: str, day, why: str) -> None:
     rec.notes.setdefault(NOTE_LEFT, []).append({"code": code, "from": f"{day:%Y-%m-%d}", "why": why})
 
 
-__all__ = ["Left", "LIMIT", "NOTE_DONE", "NOTE_LEFT", "Result", "groups", "journal_plan", "journal_record", "note_done", "note_left", "record_cards", "replay", "replay_without", "vouchers_of"]
+__all__ = ["Left", "LIMIT", "NOTE_DONE", "NOTE_LEFT", "Result", "groups", "journal_plan", "journal_record", "note_done", "note_left", "record_cards", "replay", "replay_changed", "replay_without", "vouchers_of"]

@@ -36,17 +36,17 @@ def _book(book):   # noqa: F811
         assert res.ok, res.error
 
 
-def _wrong(book, loc, snap=None):   # noqa: F811
+def _wrong(book, loc, snap=None, sample="A2FF1"):   # noqa: F811
     """这个仓的库存卡、结存与批次链与样本不同的地方（行按日期、行型、数量对；批号里的单号换成各自的）。"""
     snap = snap or W2
-    item = snap[f"A2FF1@{loc}"]
+    item = snap[f"{sample}@{loc}"]
     key = lambda row: (row["DOCDAT"] if isinstance(row["DOCDAT"], str) else f"{row['DOCDAT']:%Y%m%d}", str(row["POSOPR"]).strip(), abs(float(row["XTRNQTY"])))  # noqa: E731
     lot = lambda row: f"{key(row)[0]}{key(row)[1]}{str(row['DOCNUM']).strip():<12}{str(row['SEQNUM']).strip():>3}"  # noqa: E731
     ours = {key(row): row for row in _rows(book, "STCRD", STKCOD=CODE) if str(row["LOCCOD"]).strip() == loc}
     theirs = {key(row): row for row in item["card"]}
     assert set(ours) == set(theirs), (sorted(ours), sorted(theirs))
     names = {}   # 样本的批号 → 我们的（两个仓的行分开对：日期、行型、数量在两个仓里会重）
-    for place_name, other in snap.items():
+    for place_name, other in ((name, one) for name, one in snap.items() if name.startswith(sample)):
         mine = {key(row): row for row in _rows(book, "STCRD", STKCOD=CODE) if str(row["LOCCOD"]).strip() == place_name[-2:]}
         for row in other["card"]:
             names[lot(row)] = lot(mine[key(row)])
@@ -102,3 +102,100 @@ def test_voiding_the_back_dated_transfer_puts_both_warehouses_back(book):   # no
     assert _wrong(book, "02", W1) == []
     master = _rows(book, "STMAS", STKCOD=CODE)[0]
     assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (11.0, 4097.8)
+
+
+# —— 跨仓连带（真机 6c）：调拨落在别人的重算窗口里 ——
+X0, X1 = SAMPLES["g6c/x0"]["items"], SAMPLES["g6c/x1"]["items"]
+
+
+def _moved_before(book, method):   # noqa: F811
+    """样本 ``g6c/x0``：01 仓进 10 × 100（12-02）、调拨 01 → 02 共 5 件（12-04）、01 仓出 2、02 仓出 3（12-06）。"""
+    _open_book(book, method, True)
+    seed(book, "ISRUN", [{"DOCTYP": "RL", "PREFIX": "RL", "DOCNUM": "0000001", "JNLTYP": ""}])
+    if _stloc(book, CODE, "02") is None:
+        seed(book, "STLOC", [{"STKCOD": CODE, "LOCCOD": "02"}])
+    _chain(book, CODE, "02", MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCVAL=0.0, LOCBAL=0.0, BEGBAL=0.0, BEGVAL=0.0)
+    res = _buy(book, _purchase([_item(CODE, 10, 1000.0, "stock_item", loccod="01")], docdate="691202", ref_no="0691202"))
+    assert res.ok, res.error
+    moved = _move(book, _transfer([_moved_line(CODE, 5)], docdate_be="691204"))
+    assert moved.ok, moved.error
+    out = {}
+    for loc, qty in (("01", 2), ("02", 3)):
+        out[loc] = _write(book, _entry("OU", [_line(CODE, qty, loccod=loc)], docdate_be="691206", loccod=loc))
+        assert out[loc].ok, out[loc].error
+    return moved, out
+
+
+def _credit(book, docnum):   # noqa: F811
+    from test_stock_location import INVENTORY_ACC
+    return sorted(float(r["AMOUNT"]) for r in _rows(book, "GLJNLIT", VOUCHER=docnum)
+                  if str(r["ACCNUM"]).strip() == INVENTORY_ACC and str(r["TRNTYP"]).strip() == "1")
+
+
+@pytest.mark.parametrize("method,sample,total,issued", [("A", "A2EN1", 3750.0, (500.0, 750.0)), ("F", "A2FF1", 3000.0, (800.0, 1200.0))],
+                         ids=["平均", "先进先出"])
+def test_a_late_receipt_changes_the_transfer_and_the_rows_after_it_in_the_other_warehouse(book, method, sample, total, issued):   # noqa: F811
+    """补录 01 仓 12-01 进 10 × 400：调出行 500 → 1,250（先进先出 2,000），调入行同改，02 仓 12-06 的出库 300 → 750（1,200），
+    两张出库的凭证同改。两个仓逐栏与样本 ``g6c/x1`` 相同。"""
+    moved, out = _moved_before(book, method)
+    assert _wrong(book, "01", X0, sample) == [] and _wrong(book, "02", X0, sample) == []
+    late = _buy(book, _purchase([_item(CODE, 10, 4000.0, "stock_item", loccod="01")], docdate="691201", ref_no="0691201"))
+    assert late.ok, late.error
+    assert stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
+    assert _wrong(book, "01", X1, sample) == []
+    assert _wrong(book, "02", X1, sample) == []
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (15.0, total)
+    assert (_credit(book, out["01"].docnum), _credit(book, out["02"].docnum)) == ([issued[0]], [issued[1]])
+    assert moved.docnum in [doc[0] for doc in late.notes[stock_recost.NOTE_DONE]["docs"]]
+
+
+def _costs(book, moved, out):   # noqa: F811
+    rows = {(str(r["DOCNUM"]).strip(), str(r["POSOPR"]).strip()): abs(float(r["XTRNVAL"])) for r in _rows(book, "STCRD", STKCOD=CODE)}
+    return rows[moved.docnum, "4"], rows[moved.docnum, "3"], rows[out["01"].docnum, "6"], rows[out["02"].docnum, "6"]
+
+
+@pytest.mark.parametrize("method,sample,after", [("A", "A2EN1", (1250.0, 1250.0, 500.0, 750.0)), ("F", "A2FF1", (2000.0, 2000.0, 800.0, 1200.0))],
+                         ids=["平均", "先进先出"])
+def test_voiding_the_late_increase_puts_the_transfer_and_the_other_warehouse_back(book, method, sample, after):   # noqa: F811
+    """写完再作废：补录一张调增（01 仓 12-01，10 × 400；库存单可以作废）后调出、调入、两仓的出库同样改成样本 ``g6c/x1`` 的数；作废它，
+    两个仓回到 ``g6c/x0``（库存卡、结存、批次链逐栏），出库凭证退回 200 / 300。"""
+    from test_dbf_stock import COGS_ACC
+    from test_dbf_void import _void
+    moved, out = _moved_before(book, method)
+    late = _write(book, _entry("JU", [_line(CODE, 10, unit_cost="400", loccod="01")], docdate_be="691201", account=COGS_ACC, loccod="01"))
+    assert late.ok, late.error
+    assert _costs(book, moved, out) == after
+    gone = _void(book, late.docnum, "JU", [{"seq": 1, "code": CODE, "loccod": "01", "qty": "10"}])
+    assert gone.ok, gone.error
+    assert stock_recost.NOTE_LEFT not in (gone.notes or {}), gone.notes
+    assert _wrong(book, "01", X0, sample) == []
+    assert _wrong(book, "02", X0, sample) == []
+    assert _costs(book, moved, out) == (500.0, 500.0, 200.0, 300.0)
+    assert (_credit(book, out["01"].docnum), _credit(book, out["02"].docnum)) == ([200.0], [300.0])
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (5.0, 500.0)
+
+
+def test_when_the_other_warehouse_cannot_be_replayed_neither_chain_is_touched(book, monkeypatch):   # noqa: F811
+    """连带走不通（调入仓那条链接不上）：这件货两条链都不重算，调出行、调入行、两仓的出库一分不动，回执说一次。"""
+    def cannot(*_args, **_how):
+        raise stock_recost.Left(stock_recost.WHY_UNEXPLAINED, "test")
+    moved, out = _moved_before(book, "A")
+    monkeypatch.setattr(stock_recost, "replay_changed", cannot)
+    late = _buy(book, _purchase([_item(CODE, 10, 4000.0, "stock_item", loccod="01")], docdate="691201", ref_no="0691201"))
+    assert late.ok, late.error
+    assert late.notes[stock_recost.NOTE_LEFT] == [{"code": CODE, "from": "2026-12-01", "why": stock_recost.WHY_UNEXPLAINED}]
+    assert stock_recost.NOTE_DONE not in late.notes
+    assert _costs(book, moved, out) == (500.0, 500.0, 200.0, 300.0)
+
+
+def test_a_second_transfer_further_on_stops_the_whole_item(book):   # noqa: F811
+    """调入仓后面又把货调走（这里调回 01 仓 1 件；再往下连带没有样本）：整件不重算、提示，旧行不动。"""
+    moved, out = _moved_before(book, "A")
+    on = _move(book, _transfer([_moved_line(CODE, 1, loccod="02")], docdate_be="691207", loccod="02", to_loccod="01"))
+    assert on.ok, on.error
+    late = _buy(book, _purchase([_item(CODE, 10, 4000.0, "stock_item", loccod="01")], docdate="691201", ref_no="0691201"))
+    assert late.ok, late.error
+    assert [one["why"] for one in late.notes[stock_recost.NOTE_LEFT]] == [stock_recost.WHY_KIND]
+    assert _costs(book, moved, out) == (500.0, 500.0, 200.0, 300.0)
