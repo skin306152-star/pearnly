@@ -391,3 +391,15 @@ def test_old_rows_whose_period_cannot_be_found_are_left_alone(book, monkeypatch)
     costs = {_key(row): row["XTRNVAL"] for row in _rows(book, "STCRD", STKCOD=CODE)}
     assert (costs[("20261222", OUT, 5.0)], costs[("20261223", OUT, 1.0)]) == (777.8, 155.55)
     assert round(_rows(book, "STMAS", STKCOD=CODE)[0]["TOTVAL"] - worth, 2) == 4000.0
+
+
+def test_an_ordinary_document_on_a_chain_that_cannot_be_reproduced_says_nothing(book):  # noqa: F811
+    """提示只在真的该重算却没重算时出：链上的旧行算不出来（这里批次栏全空），但这张单排在最后、后面没有要改的行——照写，不带提示。"""
+    from test_dbf_stock import _set_row
+    _open_book(book, "A", False)
+    _do(book, IN, "691210", 10, 2000)
+    out = _do(book, OUT, "691212", 2, 0)
+    _set_row(book, "STCRD", "DOCNUM", out.docnum, MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0)
+    for kind, day, qty, amount in ((OUT, "691213", 1, 0), (IN, "691214", 5, 500), (SELL, "691215", 1, 0)):
+        res = _do(book, kind, day, qty, amount)
+        assert stock_recost.NOTE_LEFT not in (res.notes or {}) and stock_recost.NOTE_DONE not in (res.notes or {}), res.notes
