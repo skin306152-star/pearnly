@@ -403,3 +403,52 @@ def test_an_ordinary_document_on_a_chain_that_cannot_be_reproduced_says_nothing(
     for kind, day, qty, amount in ((OUT, "691213", 1, 0), (IN, "691214", 5, 500), (SELL, "691215", 1, 0)):
         res = _do(book, kind, day, qty, amount)
         assert stock_recost.NOTE_LEFT not in (res.notes or {}) and stock_recost.NOTE_DONE not in (res.notes or {}), res.notes
+
+
+def test_the_stock_line_of_an_old_receipt_goes_comes_back_and_goes_again_like_the_sample(book):  # noqa: F811
+    """真机 Q 组（A2EN2，RR0000124）：进 5 × 100、出 8、再进 3 × 200——差额 600 刚好等于进货额，凭证里存货那行没有数、只剩调整行（u1）。
+    补录 12-03 进 3 × 160 后差额没了：调整行撤掉，存货那行补回 600、摘要是调整那一句（u2），旧出库 500 → 980。
+    再让它回到卖超（样本 u3 是在 Express 里作废那张补录进货；直写不能作废进货，这里改成补录一张 12-04 出 3，旧出库把货出光、
+    12-10 那张又成了补回负结存的）：存货那行再撤掉，调整行另起一行 600。拿掉「减到 0 就撤」这一句，最后一步会留下一行 0.00。"""
+    from test_dbf_stock import COGS_ACC
+
+    def lines(docnum):   # 这张凭证里还算数的存货 / 成本行：(SEQIT, 哪个科目, 借贷, 金额, 是不是调整那一句)
+        return sorted((str(r["SEQIT"]).strip(), "存货" if str(r["ACCNUM"]).strip() == INVENTORY_ACC else "成本", str(r["TRNTYP"]).strip(),
+                       float(r["AMOUNT"]), str(r["DESCRP"]).strip() == stock_recost.COST_CHANGE_TEXT)
+                      for r in _rows(book, "GLJNLIT", VOUCHER=docnum) if str(r["ACCNUM"]).strip() in (INVENTORY_ACC, COGS_ACC))
+
+    def cost(docnum):
+        return _rows(book, "STCRD", DOCNUM=docnum)[0]["XTRNVAL"]
+
+    _open_book(book, "A", False)
+    _do(book, IN, "691201", 5, 500)
+    out = _do(book, OUT, "691205", 8, 0).docnum
+    late = _do(book, IN, "691210", 3, 600).docnum
+    assert lines(late) == [("1", "成本", "0", 600.0, True)] and cost(out) == 500.0                    # u1
+    _do(book, IN, "691203", 3, 480)
+    assert lines(late) == [("0", "存货", "0", 600.0, True)] and cost(out) == 980.0                    # u2
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (3.0, 600.0)
+    res = _do(book, OUT, "691204", 3, 0)
+    assert stock_recost.NOTE_LEFT not in (res.notes or {}), res.notes
+    assert lines(late) == [("1", "成本", "0", 600.0, True)] and cost(out) == 612.5                    # 同 u3 的样子
+    assert _rows(book, "STCRD", DOCNUM=late)[0]["VALCHG"] == -600.0
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (0.0, 0.0)
+    every = [(str(r["SEQIT"]).strip(), float(r["AMOUNT"] or 0)) for r in _rows(book, "GLJNLIT", VOUCHER=late)]
+    assert all(amount for _seqit, amount in every), every                                              # 没有 0.00 的行留着
+
+
+def test_the_cost_lines_of_an_old_sale_that_come_to_nothing_are_taken_out(book):  # noqa: F811
+    """真机 P/t2：旧销货的成本减到 0 时，成本两行（SEQIT 8、9）撤掉，不留 0.00；收入那几行不动。这里：进 5、销 3（成本 300），
+    再补录一张更早的领用把 5 个出光，那张销货就没货可取了。"""
+    _open_book(book, "A", False)
+    _do(book, IN, "691201", 5, 500)
+    sale = _do(book, SELL, "691210", 3, 0).docnum
+    before = [(str(r["SEQIT"]).strip(), float(r["AMOUNT"])) for r in _rows(book, "GLJNLIT", VOUCHER=sale)]
+    assert ("8", 300.0) in before and ("9", 300.0) in before
+    res = _do(book, OUT, "691205", 5, 0)
+    assert stock_recost.NOTE_LEFT not in (res.notes or {}), res.notes
+    assert _rows(book, "STCRD", DOCNUM=sale)[0]["XTRNVAL"] == 0.0
+    after = [(str(r["SEQIT"]).strip(), float(r["AMOUNT"])) for r in _rows(book, "GLJNLIT", VOUCHER=sale)]
+    assert after == [row for row in before if row[0] not in ("8", "9")]
