@@ -1144,7 +1144,8 @@ def _resend(name) -> dict:
 
 
 def retry(name) -> dict:
-    """「重试」（收款页、LINE 失败那条）：确定没写进去的走 :func:`_resend`；下面是结果不明的。写进 Express 结果不明的再写一次（同 ERP 单据弹窗「重试」：共用写账队列 `cc_desktop.jobs.retry` 钉回原电脑再排，CC 桌面版
+    """「重试」（收款页、LINE 失败那条）：确定没写进去的走 :func:`_resend`；下面是写进 Express 结果不明的
+    （同 ERP 单据弹窗「重试」：共用写账队列 `cc_desktop.jobs.retry` 钉回原电脑再排，CC 桌面版
     写前按参照号查重，写过的回原号、一行不写；回执照常记回，`push.job_changed`）。别的状态、账本是 MR.ERP 的不行。"""
     from pearnly_erp_portal.collection import push
 

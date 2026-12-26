@@ -149,6 +149,8 @@ def resend(doc) -> None:
     from pearnly_erp_portal.collection import mrerp as ledger
 
     if ledger.handles(doc.company):
+        if doc.job:  # 当初是写 Express 的，公司后来改用 MR.ERP：账套、发票都是原来那本的，不能改写到另一个账本
+            raise contracts.CollectionError(contracts.NOT_RETRYABLE, {"status": doc.status})
         ledger.release_kick(doc.company)  # 人点的：这个账号在别处登录过的也照常登录（同单据【重试】）
         send(doc.name)
         return
