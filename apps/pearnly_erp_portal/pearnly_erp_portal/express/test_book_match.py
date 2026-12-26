@@ -165,9 +165,10 @@ class Claim(unittest.TestCase):
         self.enterContext(patch("pearnly_core.execution.state.store", return_value=lock))
 
     def test_an_existing_code_is_reused_and_reactivated(self):
-        db = Mock(get_value=Mock(side_effect=lambda doctype, filters, field, **kw:
-                                 "PRD-1" if isinstance(filters, dict) else 0))
-        with patch.object(frappe, "db", db, create=True), patch.object(frappe, "get_doc") as get_doc:
+        db = Mock(get_value=Mock(return_value=0))
+        with patch.object(frappe, "db", db, create=True), patch.object(frappe, "get_doc") as get_doc, \
+                patch.object(frappe, "get_all", side_effect=lambda doctype, filters=None, **kw:
+                             [{"name": "PRD-1", "express_code": "X"}] if filters["express_code"] == "X" else []):
             self.assertEqual(masters.claim(masters.PRODUCT, "CO-1", BOOK, {"express_code": "X"}), "PRD-1")
         get_doc.assert_not_called()
         db.set_value.assert_called_once_with(masters.PRODUCT, "PRD-1", "is_active", 1, update_modified=False)
@@ -176,6 +177,7 @@ class Claim(unittest.TestCase):
         doc = MagicMock(name="doc")
         doc.name = "PRD-NEW"
         with patch.object(frappe, "db", Mock(get_value=Mock(return_value=None)), create=True), \
+                patch.object(frappe, "get_all", return_value=[]), \
                 patch.object(frappe, "get_doc", return_value=doc) as get_doc:
             values = {"express_code": "X", "express_company": "CO-1", "ledger": "express", "product_name": "A",
                       "units": [{"unit_name": "box", "factor": "12"}]}
@@ -249,6 +251,7 @@ class RetireScope(unittest.TestCase):
         with patch.object(frappe, "local", SimpleNamespace(site="t"), create=True), \
                 patch("pearnly_core.execution.state.store", return_value=MagicMock()), \
                 patch.object(frappe, "db", Mock(get_value=Mock(return_value=None)), create=True), \
+                patch.object(frappe, "get_all", return_value=[]), \
                 patch.object(frappe, "get_doc", return_value=doc) as get_doc:
             masters.claim(masters.CUSTOMER, "CO-1", OTHER, {"express_code": "C-9", "customer_name": "Nine"})
         self.assertEqual(get_doc.call_args.args[0][masters.CLAIMED_FROM], OTHER["key"])
