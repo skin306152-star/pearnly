@@ -214,23 +214,31 @@ def _interrupt_wait(line_user_id, payload):
 
 
 def resume_step(line_user_id, step, value, note=""):
-    """（`line_receipt` 的短任务，按收款员的身份与语言）读好了：接着走这一步，回它的消息；还在读、或会话已不在这一步回 None。"""
-    payload = payload_of(line_user_id)
-    if payload.get("reading") != value if step == "customer" else payload.get("step") != step:
-        return None
-    previous = getattr(frappe.local, "pearnly_collection_resuming", False)
-    frappe.local.pearnly_collection_resuming = True
-    try:
-        with _captured() as messages, _guarded(""):
-            if step == "customer":
-                _pick_customer(line_user_id, payload, value, "", note=note)
-            else:
-                _ANSWERS[step](line_user_id, payload, value, "")
-    except _StillReading:
-        return None
-    finally:
-        frappe.local.pearnly_collection_resuming = previous
-    return messages or None
+    """（`line_receipt` 的短任务，按收款员的身份与语言）读好了：接着走这一步，用等着的那张令牌回；还在读、或会话已不在这一步什么都不做。
+    回 None：回复在这里发，不交回 `line_receipt`——读会话、写会话、回复都在本人的串行块里，同他此刻点的按钮不互相盖；
+    等待已经不在了（刚点了别的、刚回过兜底）就整笔退回，会话留在人眼前那条消息上。"""
+    key = _read_key(line_user_id)
+    with line_session.serialized(line_user_id):
+        payload = payload_of(line_user_id)
+        if not line_receipt.pending(key) or (payload.get("reading") != value if step == "customer" else payload.get("step") != step):
+            return None
+        previous = getattr(frappe.local, "pearnly_collection_resuming", False)
+        frappe.local.pearnly_collection_resuming = True
+        try:
+            with _captured() as messages, _guarded(""):
+                if step == "customer":
+                    _pick_customer(line_user_id, payload, value, "", note=note)
+                else:
+                    _ANSWERS[step](line_user_id, payload, value, "")
+        except _StillReading:
+            return None
+        finally:
+            frappe.local.pearnly_collection_resuming = previous
+        if messages and not line_receipt.settle(key, messages):
+            frappe.db.rollback()
+        else:
+            frappe.db.commit()  # 放开串行块之前提交：下一条事件读到的就是这次写的
+    return None
 
 
 @contextlib.contextmanager
@@ -758,8 +766,10 @@ def _pick_customer(line_user_id, payload, value, reply_token, note=""):
     service = _service()
     if value not in (payload.get("offered") or {}) and not service.customers(payload["company"], value, limit=1)["items"]:
         return _text(reply_token, _("This option is no longer current"))
-    found = service.open_invoices(payload["company"], value, payload.get("day"))
-    state = found.get("refresh")
+    # 叫醒的是「读失败」：不再请电脑重读（会一直失败到等待到头），照读失败列上次的
+    failed = _resuming() and service.read_failed(payload["company"], value, payload.get("day"))
+    found = service.open_invoices(payload["company"], value, payload.get("day"), refresh=not failed)
+    state = "failed" if failed else found.get("refresh")
     waiting = state == "reading"
     if waiting and _resuming():
         raise _StillReading()
@@ -770,6 +780,10 @@ def _pick_customer(line_user_id, payload, value, reply_token, note=""):
     payload.pop("reading", None)
     if waiting:
         payload["reading"] = value
+        # 这次回复前面要说的（点了旧按钮：选项已失效）跟着走：读好了、等不到都要说
+        said = [message["text"] for message in getattr(frappe.local, "pearnly_collection_prefix", None) or [] if message.get("text")]
+        frappe.local.pearnly_collection_prefix = []
+        note = "\n".join([*said, *([note] if note else [])])
     payload["old_read"] = {} if state == "ready" else {"state": state, "at": found.get("read_at") or ""}
     kept = list(payload.get("picked") or []) if value == payload.get("customer") else []  # 点回同一位客户：勾过的还在
     payload.update(customer=value, customer_name=name, sheet=secrets.token_hex(4), direct="", picked=[], cash="0", methods=[], allocation=None,
@@ -787,7 +801,7 @@ def _pick_customer(line_user_id, payload, value, reply_token, note=""):
         if waiting:
             # 先三个点，读好了接着出发票列表；等不到回「正在读取」（按账本说 MR.ERP / Express）+【刷新】
             return _wait_read(line_user_id, reply_token, service.reading_topics(payload["company"], payload.get("day"), value),
-                              "customer", value, lambda: _ask(reply_token, service.reading_text(payload["company"]),
+                              "customer", value, lambda: _ask(reply_token, "\n".join([*([note] if note else []), service.reading_text(payload["company"])]),
                                                               [_button(_("Refresh"), _data("customer", value))]), note=note)
         if state == "offline":  # 读不到不是「没有」：照实说电脑没连
             return _ask_customer(reply_token, note=_("No computer connected"), line_user_id=line_user_id, payload=payload)

@@ -369,6 +369,46 @@ class FreshInvoices(Base):
         self.assertIn("Could not read the account set", self.last_text())
         self.assertNotIn("No open invoices", self.last_text())
 
+    def test_a_read_the_computer_reports_failed_is_not_asked_again_until_the_wait_ends(self):
+        self.wait()
+        asked = self.read.call_count
+        with mock.patch.object(service, "read_failed", return_value=True):
+            line_receipt.resume(self.KEY)
+        self.assertEqual((self.read.call_count, LINE.replies[-1][0], self.step()), (asked, "r-evt-w", "invoices"))
+        self.assertIn("Could not read the account set · Last read ", self.card())
+
+    def test_read_failed_is_the_state_of_the_last_request_for_that_customer(self):
+        from pearnly_core.cc_desktop import requests
+        frappe.session.user = "a@x"
+        for made, failed in ((None, False), ({"status": "done"}, False), ({"status": "failed"}, True)):
+            with mock.patch.object(requests, "latest", create=True, return_value=made) as latest:
+                self.assertEqual(service.read_failed("CO-1", C1), failed)
+        self.assertEqual(latest.call_args.args[1], T.snapshot.request_key(latest.call_args.args[1].split(":")[1], C1))
+
+    def test_the_reply_after_the_read_is_sent_inside_the_person_s_own_block(self):
+        """读会话、写会话、回复同在本人的串行块里；刚回过兜底（令牌已取走）就整笔退回，不留一张发不出去的卡。"""
+        self.wait()
+        self.read.return_value = "ready"
+        inside, sent = [], []
+
+        @contextlib.contextmanager
+        def block(uid, **kw):
+            inside.append(uid)
+            yield
+            inside.pop()
+        real = line_receipt.settle
+        with mock.patch.object(session_module, "serialized", block), \
+                mock.patch.object(line_receipt, "settle", side_effect=lambda *a: (sent.append(list(inside)), real(*a))[1]):
+            line_receipt.resume(self.KEY)
+        self.assertEqual((sent, LINE.replies[-1][0]), ([["U1"]], "r-evt-w"))
+        self.wait(event="evt-x")
+        self.read.return_value = "ready"
+        replies = len(LINE.replies)
+        with mock.patch.object(line_receipt, "settle", return_value=False), mock.patch.object(frappe.db, "rollback") as back:
+            line_receipt.resume(self.KEY)
+        back.assert_called_once_with()
+        self.assertEqual(len(LINE.replies), replies)
+
     def test_what_is_typed_or_tapped_while_reading(self):
         """等着读时：找不到的字说一句、接着等；另一位客户换过去；旧按钮说已失效、接着等；【取消】不再回发票。"""
         self.wait()
@@ -387,7 +427,10 @@ class FreshInvoices(Base):
             self.assertEqual((LINE.replies[-1][0], self.payload()["customer"], self.step()), ("r-evt-o", "2100900", "method"))
         self.wait()
         self.tap("a=col&s=method&v=%40cash", event="evt-old")
-        self.assertTrue(line_receipt.pending(self.KEY))
+        self.read.return_value = "ready"
+        line_receipt.resume(self.KEY)
+        self.assertIn("This option is no longer", self.last_text())  # 读好后那条仍说刚才点的已失效
+        self.wait()
         self.type("cancel")
         self.assertEqual(self.last_text(), "Cancelled")
         replies = len(LINE.replies)

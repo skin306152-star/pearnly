@@ -427,6 +427,18 @@ def reading_topics(company, day=None, customer=None) -> list:
     return ["cc-request:" + express_contracts.MASTERS_REQUEST + book["key"]]
 
 
+def read_failed(company, customer, day=None) -> bool:
+    """按这位客户最近发的那件读取，电脑报了失败（能换的电脑、能再等的轮数都用完了，`requests.complete`）。MR.ERP 的读失败由
+    :func:`open_invoices` 的 ``refresh`` 直接回。"""
+    if ledger.handles(company):
+        return False
+    from pearnly_core.cc_desktop import requests
+
+    book = book_for(_company(company), day or nowdate())
+    made = requests.latest(snapshot.KIND, snapshot.request_key(book["key"], customer_code(company, customer)))
+    return bool(made) and made["status"] == "failed"
+
+
 def reading_text(company) -> str:
     """「正在读取」按账本说：MR.ERP 的说 MR.ERP，其余照旧 Express。"""
     return _(ledger.READING_TEXT) if ledger.handles(company) else _("Reading from Express")
