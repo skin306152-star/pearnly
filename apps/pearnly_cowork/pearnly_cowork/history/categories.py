@@ -13,6 +13,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from pearnly_core.express_rules.push import item_names
 from pearnly_core.transaction import conflicts
 from pearnly_cowork.access import scope
 from pearnly_cowork.contracts import classification as rules
@@ -20,6 +21,7 @@ from pearnly_cowork.contracts import classification as rules
 CATEGORY = "Cowork Invoice Category"
 MEMORY = "Cowork Supplier Category Memory"
 TYPES = (CATEGORY, MEMORY)
+NOISE = re.compile(r"[\s.,()\-_/\\'\"&*#:;]+")
 _WRITE = object()
 
 
@@ -246,9 +248,13 @@ def _item(fields):
     return ""
 
 
+def plain(name) -> str:
+    return unicodedata.normalize("NFC", str(name or "")).lower()
+
+
 def _item_key(name):
-    # 只为比对：大小写、空白、标点不算区别；泰文声调符保留。
-    return re.sub(r"[\s.,()\-_/\\'\"&*#:;]+", "", unicodedata.normalize("NFC", str(name or "")).lower())
+    # 只为比对：大小写、空白、标点不算区别，两个数字之间的 / . - 留着（12-26 D-119）；泰文声调符保留。
+    return item_names.squeeze(plain(name), NOISE)
 
 
 def _memory_keys(workspace, client, seller, item=""):

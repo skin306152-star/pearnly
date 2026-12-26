@@ -168,9 +168,9 @@ def _neg_question(asking) -> dict:
 
 
 def _norm(label) -> str:
-    from pearnly_core.express_rules.push.choices import norm_name
+    from pearnly_core.express_rules.push.choices import item_norm
 
-    return norm_name(label)
+    return item_norm(label)
 
 
 def _negallow_after_new(row) -> bool:

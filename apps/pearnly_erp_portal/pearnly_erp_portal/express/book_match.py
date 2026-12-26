@@ -7,7 +7,7 @@
 - 写进哪本：与写账准备同一个式子 `target.pick(公司, 单据日期, 本对话账套)`（CC 对话 / 代录里是本对话账套，网页 / LINE 按单据日期）。
   只认这一本：不在别的账套、别家公司、别的租户里找。接 MR.ERP 的公司不走这里（主档整读全落 ERP，见 :func:`mrerp_waiting`）。
 - 这本账套已读回的整套主档（`express.facts`）：商品按编码 / 条码，其次规范化品名（同写账规则「Express 有同名就照名取」的
-  ``norm_name``），**唯一才认**，几条都像不认（照现有选项交人选）；客户 / 供应商按税号 + 分店唯一才认；仓库按仓码、名称、唯一空白仓认主仓。
+  ``item_norm``），**唯一才认**，几条都像不认（照现有选项交人选）；客户 / 供应商按税号 + 分店唯一才认；仓库按仓码、名称、唯一空白仓认主仓。
 - 物料层（`products.line_memory`）不依赖这里：调用方把 :func:`matcher` 给的回调交进去（ERP 认不出时才调）。
 - 认出就按「这家公司 + Express 编码」认领已有的 ERP 档、没有就照落库同一套字段补建（`express.masters.claim`），之后现用账套落库按码认它。
 - 主档可信吗（:func:`settle`）：读请求在途、读好了还没取、最近一次读失败、还没读过 → 不可信（「正在读取 Express 账套」，`express.masters_reading`，
@@ -20,7 +20,7 @@ import time
 
 import frappe
 
-from pearnly_core.express_rules.push.choices import norm_name
+from pearnly_core.express_rules.push.choices import item_norm
 
 READY, WAITING = "ready", "waiting"
 READING = "express.masters_reading"   # = `express.contracts.READING`（复用既有原因码与文案）
@@ -177,7 +177,7 @@ def _index(data, name):
             barcode = str(row.get("barcode") or "").strip()
             if barcode:
                 by_barcode.setdefault(barcode, []).append(row)
-            label = norm_name(row.get("name"))
+            label = item_norm(row.get("name"))
             if label:
                 by_name.setdefault(label, []).append(row)
         built[name] = (by_code, by_barcode, by_name)
@@ -205,7 +205,7 @@ def product_row(line, data) -> tuple:
         found = by_barcode.get(value) or []
         if len(found) == 1:
             return found[0], 1
-    found = by_name.get(norm_name((line or {}).get("description"))) or []
+    found = by_name.get(item_norm((line or {}).get("description"))) or []
     return (found[0], 1) if len(found) == 1 else (None, len(found))
 
 

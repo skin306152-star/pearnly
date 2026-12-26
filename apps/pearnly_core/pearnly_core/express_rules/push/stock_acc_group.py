@@ -92,17 +92,17 @@ def new_item_group(payload: Optional[Dict[str, Any]], config: Optional[Dict[str,
         一个都没有 → REASON_ACC_GROUP_MISSING(要在 Express 里配)。
     载荷或端点已带仍合格的组(`remembered_group`)、没有要新建的库存品 → 回空;带的组已不合格当没带(11-22)。没带存货码、名字与账套里已有的库存品同名的行不是新建：电脑照名取已有那件
     （CC 桌面版 `stock_purchase` 复用同名库存品，``choices`` 同名不问存货对照），不为它定组。"""
-    from pearnly_core.express_rules.push.choices import norm_name
+    from pearnly_core.express_rules.push.choices import item_norm
     from pearnly_core.express_rules.push.common import STOCK_ITEM_MODES
 
     payload, cfg = payload or {}, config or {}
     if remembered_group(cfg, payload):
         return StockAccGroupChoice("", "", False)
-    existing = {norm_name(row.get("name")) for row in cfg.get("reported_products") or ()
+    existing = {item_norm(row.get("name")) for row in cfg.get("reported_products") or ()
                 if isinstance(row, dict) and str(row.get("code") or "").strip()
-                and str(row.get("kind") or "stock") == "stock" and norm_name(row.get("name"))}
+                and str(row.get("kind") or "stock") == "stock" and item_norm(row.get("name"))}
     if not any(isinstance(item, dict) and item.get("item_mode") in STOCK_ITEM_MODES and not str(item.get("code") or "").strip()
-               and norm_name(item.get("name")) not in existing for item in payload.get("items") or ()):
+               and item_norm(item.get("name")) not in existing for item in payload.get("items") or ()):
         return StockAccGroupChoice("", "", False)
     groups = fit_stock_acc_groups(cfg)
     total = stock_master_count(cfg)

@@ -18,6 +18,7 @@ import unicodedata
 from difflib import SequenceMatcher
 from decimal import Decimal, InvalidOperation
 
+from pearnly_core.express_rules.push import item_names
 from pearnly_core.tax_documents.amounts import valid_tax_id
 
 PARTIES = ("seller", "buyer")
@@ -52,6 +53,11 @@ def name_key(value) -> str:
     return _NAME_NOISE.sub("", clean_name(value).lower())
 
 
+def item_key(value) -> str:
+    """品名的比对键：同 :func:`name_key`，两个数字之间的 / . - 留着（1/2 寸不是 12 寸，12-26 D-119）。"""
+    return item_names.squeeze(clean_name(value).lower(), _NAME_NOISE)
+
+
 def similar(first, second) -> bool:
     """两个名称是不是同一个名称读错了几个字（相似度够高）；完全相同也算。"""
     a, b = name_key(first), name_key(second)
@@ -78,5 +84,5 @@ def price_key(value) -> str:
     return str(amount.quantize(Decimal("0.01"))) if amount.is_finite() and amount > 0 else ""
 
 
-__all__ = ["PARTIES", "SIMILAR", "UNIT_WORDS", "clean_name", "name_key", "placeholder_item_name", "price_key",
+__all__ = ["PARTIES", "SIMILAR", "UNIT_WORDS", "clean_name", "item_key", "name_key", "placeholder_item_name", "price_key",
            "similar", "tax_key"]

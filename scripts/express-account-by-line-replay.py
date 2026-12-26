@@ -71,7 +71,7 @@ def run(core: Path, found):
         fields = {"seller_name": supplier, "seller_tax": "", "subtotal": "100.00", "vat": "7.00",
                   "posting_item_type_manual": "goods",
                   "items": [{"name": label, "qty": "1", "subtotal": "1"} for label, _ in named]}
-        native = {choices.norm_name(label): acc for label, acc in named}
+        native = {choices.item_norm(label): acc for label, acc in named}
         for _round in range(len(named) + 2):
             out = choices.resolve(fields, direction="purchase", posting_kind="service", config={},
                                   remembered={"account": memory})
@@ -81,14 +81,14 @@ def run(core: Path, found):
             for row in asked:
                 counts["questions"] += 1
                 label = row.get("label") or ""
-                answer = native.get(choices.norm_name(label)) if row["subject"] != choices.supplier_subject(
+                answer = native.get(choices.item_norm(label)) if row["subject"] != choices.supplier_subject(
                     "purchase", "", supplier) else named[0][1]
                 memory[row["subject"]] = answer or named[0][1]
         applied = out["applied"]
         lines = applied.get("line_accounts") or {}
         document = applied.get("account") or ""
         for label, acc in named:
-            landed = lines.get(choices.norm_name(label)) or document
+            landed = lines.get(choices.item_norm(label)) or document
             counts["lines"] += 1
             counts["wrong" if landed != acc else "right"] += 1
             if by_line:

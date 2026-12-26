@@ -84,3 +84,5 @@ pearnly_erp_portal.patches.v1_37_drop_several_party_choices
 pearnly_erp_portal.patches.v1_38_no_cloud_operator
 # 税号查询缓存（12-23）：旧版把税务局认不出的回应也当「查不到」存 7 天，清掉这些旧结果，上线后点「查询」会重新去问
 pearnly_erp_portal.patches.v1_39_drop_failed_tax_lookups
+# 品名里两个数字之间的 / . - 不再去掉（12-26 D-119）：记住的答案按原名换到新键，看不出原来是哪一个的删掉重问
+pearnly_erp_portal.patches.v1_40_item_symbol_keys

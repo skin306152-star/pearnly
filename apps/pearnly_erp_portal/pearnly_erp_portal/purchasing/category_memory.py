@@ -12,13 +12,20 @@ import unicodedata
 
 import frappe
 
+from pearnly_core.express_rules.push import item_names
+
 MEMORY = "ERP Purchase Category Memory"
 CATEGORY = "ERP Purchase Category"
+NOISE = re.compile(r"[\s.,()\-_/\\'\"&*#:;]+")
+
+
+def plain(name) -> str:
+    return unicodedata.normalize("NFC", str(name or "")).lower()
 
 
 def item_key(name):
-    # 只为比对：大小写、空白、标点不算区别；泰文声调符保留（与 Cowork `history.categories._item_key` 同一口径）。
-    return re.sub(r"[\s.,()\-_/\\'\"&*#:;]+", "", unicodedata.normalize("NFC", str(name or "")).lower())[:140]
+    # 只为比对：大小写、空白、标点不算区别，两个数字之间的 / . - 留着；泰文声调符保留（与 Cowork `history.categories._item_key` 同一口径）。
+    return item_names.squeeze(plain(name), NOISE)[:140]
 
 
 def memory_name(supplier, key):

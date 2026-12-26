@@ -1036,7 +1036,7 @@ class BigLists(unittest.TestCase):
         from pearnly_core.express_rules.push import choices as choice_rules
 
         items = [{"name": "ค่าบริการหน้าร้าน 7-11", "qty": "1", "price": "5000"}]
-        decided = {"applied": {"kinds": {choice_rules.norm_name("ค่าบริการหน้าร้าน 7-11"): "service"}}}
+        decided = {"applied": {"kinds": {choice_rules.item_norm("ค่าบริการหน้าร้าน 7-11"): "service"}}}
         fields = {"direction": "sales", "buyer_name": "ร้าน B", "buyer_tax": "0105555000022", "items": items}
         module, _calls, patcher = load(document(pages=json.dumps([{"fields": fields}])), decided=decided, goods=True,
                                        direction="sales")
@@ -1698,7 +1698,7 @@ class LineAccountKeys(unittest.TestCase):
                          [("account", subject, "53-01-01-00")])
         # 记下之后（按行记）：历史照旧一贯，写的是人选的
         written = self.judge({"account": {subject: "53-01-01-00"}}, history="53-05-02-00")
-        self.assertEqual(written["applied"]["line_accounts"], {self.rules.norm_name(self.LINE): "53-01-01-00"})
+        self.assertEqual(written["applied"]["line_accounts"], {self.rules.item_norm(self.LINE): "53-01-01-00"})
         self.assertNotIn("history", written)
         self.assertEqual(self.accounts(written), {key: (card.DECIDED, "53-01-01-00", card.REMEMBERED)})
 
@@ -1712,7 +1712,7 @@ class LineAccountKeys(unittest.TestCase):
         key, _subject = self.line_key()
         catalog = [{"code": "SV-01", "name": self.LINE, "kind": "non_stock", "account": "53-05-02-00"}]
         decision = self.judge({}, catalog=catalog)
-        self.assertEqual(decision["applied"]["line_accounts"], {self.rules.norm_name(self.LINE): "53-05-02-00"})
+        self.assertEqual(decision["applied"]["line_accounts"], {self.rules.item_norm(self.LINE): "53-05-02-00"})
         self.assertEqual(self.accounts(decision), {key: (card.DECIDED, "53-05-02-00", card.BOOK_SETTING)})
 
     def test_a_remembered_sales_income_account_is_listed_under_the_key_of_its_question(self):

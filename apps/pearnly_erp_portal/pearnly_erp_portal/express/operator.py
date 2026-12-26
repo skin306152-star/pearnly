@@ -579,15 +579,15 @@ def same_line_once(asked, express_items, given=None) -> list:
     被依赖的题不在卡上时共用层当它成立，会在人还没说是哪件物料时就要答（12-22 审查）。"""
     from pearnly_core.express_rules.push import choices as choice_rules
 
-    own = {choice_rules.norm_name(str(item.get("label") or "")[:50]) for item in asked
+    own = {choice_rules.item_norm(str(item.get("label") or "")[:50]) for item in asked
            if item.get("kind") == "item" and str(item.get("subject") or "").startswith(INTAKE_SUBJECT)}
     own.discard("")
     # 收单自己在问这一行按哪个单位记：写账规则那道「已有物料的单位」题不再出（答了单位行就对得上，填了换算行上带着换算率）
-    units = {choice_rules.norm_name(str(item.get("label") or "")[:50]) for item in asked
+    units = {choice_rules.item_norm(str(item.get("label") or "")[:50]) for item in asked
              if item.get("kind") == choice_rules.UNIT and str(item.get("subject") or "").startswith(INTAKE_SUBJECT)}
 
     def waits(item):
-        label = choice_rules.norm_name(str(item.get("label") or "")[:50])
+        label = choice_rules.item_norm(str(item.get("label") or "")[:50])
         return (item.get("kind") == "item" and label in own) or (item.get("kind") == choice_rules.UNIT and label in units
                                                                  and "|unit|" in str(item.get("subject") or ""))
 
@@ -760,10 +760,10 @@ def intake_mrerp_view(company, doc_id, row) -> dict:
         items = write_precheck.mrerp_needed(company, doctype, picked, *intake_mrerp_body(company, doc)) or []
     # 这一行还在问是哪件 ERP 物料、或收单自己在问它按哪个单位记：MR.ERP 的单位题等它答了再看还用不用问，同一件的换算不在一张卡上问两遍
     # （同 :func:`same_line_once`；12-24 D-97 真机：两道都答了提交反被整批拒）
-    asking = {choice_rules.norm_name(str(item.get("label") or "")[:50]) for item in view["items"]
+    asking = {choice_rules.item_norm(str(item.get("label") or "")[:50]) for item in view["items"]
               if item.get("kind") in ("item", choice_rules.UNIT) and (item["kind"], item.get("subject")) not in settled}
     items = [item for item in items
-             if item["kind"] != choice_rules.UNIT or choice_rules.norm_name(str(item.get("label") or "")[:50]) not in asking]
+             if item["kind"] != choice_rules.UNIT or choice_rules.item_norm(str(item.get("label") or "")[:50]) not in asking]
     own = [{**item, "drives": True} if item.get("kind") in ("item", choice_rules.UNIT) else item for item in view["items"]]
     return {**view, "items": [*own, *items]}
 

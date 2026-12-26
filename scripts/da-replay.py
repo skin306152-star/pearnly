@@ -763,14 +763,14 @@ _PRODUCT_INDEXES: Dict[int, Dict[str, Any]] = {}
 
 
 def _product_index(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
-    """存货主档按归一品名（`choices.norm_name`，库存品在前）与码的索引，按 ``id(rows)`` 缓存（同 `_master_index`）。"""
+    """存货主档按归一品名（`choices.item_norm`，库存品在前）与码的索引，按 ``id(rows)`` 缓存（同 `_master_index`）。"""
     found = _PRODUCT_INDEXES.get(id(rows))
     if found is None or found["rows"] is not rows:
-        from pearnly_core.express_rules.push.choices import norm_name
+        from pearnly_core.express_rules.push.choices import item_norm
 
         by_name: Dict[str, List[Mapping[str, Any]]] = collections.defaultdict(list)
         for row in sorted(rows, key=lambda item: item.get("kind") != "stock"):
-            name = norm_name(row.get("name"))
+            name = item_norm(row.get("name"))
             if name:
                 by_name[name].append(row)
         found = _PRODUCT_INDEXES[id(rows)] = {"rows": rows, "name": by_name,
@@ -1011,11 +1011,11 @@ def payload_values(payload: Mapping[str, Any], book: Mapping[str, Any], fields: 
     out["posting"] = ("stock" if declared == "stock" else "service") if declared is not None else \
         "stock" if stock else "service"
     if stock:
-        from pearnly_core.express_rules.push.choices import norm_name
+        from pearnly_core.express_rules.push.choices import item_norm
 
         index = _product_index(book["products"])["name"]
         out["item"] = tuple(str(item.get("code") or "").strip()
-                            or next((row["code"] for row in index.get(norm_name(item.get("name")), ())), "new")
+                            or next((row["code"] for row in index.get(item_norm(item.get("name")), ())), "new")
                             for item in stock)
     else:
         out["item"] = ()
@@ -1407,7 +1407,7 @@ def judge_document(m, doc, book, memory: Memory, prior: Dict[str, List[Dict[str,
     for item, line in zip(fields.get("items") or (), doc.get("lines") or ()):
         item_codes.setdefault(m["choices"].item_subject(direction, fields.get(f"{party}_tax"),
                                                         fields.get(f"{party}_name"), str(item["name"])[:50]), line.code)
-    item_names = {norm(str(item["name"])[:50]) for item in fields.get("items") or ()}
+    item_names = {m["choices"].item_norm(str(item["name"])[:50]) for item in fields.get("items") or ()}
 
     def configure():
         # `choices.resolve` 只查这张单各行归类键记过的码：只留这些（不扫整份记忆，大账套几万个存货）

@@ -28,11 +28,13 @@ GROUPS = {
             "pearnly_erp_portal.access.test_native_boundaries",
             "pearnly_erp_portal.access.test_opening_native",
             "pearnly_erp_portal.inventory.test_opening_flow",
+            "pearnly_erp_portal.patches.test_item_symbol_keys_site",
             "scripts/test-erp-work-native.py",
             "scripts/test-erp-work-boards-native.py",
             "scripts/test-erp-retention-native.py",
         ],
         "cowork.regression.localhost": [
+            "pearnly_cowork.patches.test_item_symbol_keys_site",
             "scripts/test-cowork-recon-intake-native.py",
             "scripts/test-cowork-work-native.py",
             "scripts/test-cowork-work-boards-native.py",

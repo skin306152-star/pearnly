@@ -554,9 +554,9 @@ def _seen_negallow(doc, payload) -> None:
 
 
 def _norm(label) -> str:
-    from pearnly_core.express_rules.push.choices import norm_name
+    from pearnly_core.express_rules.push.choices import item_norm
 
-    return norm_name(label)
+    return item_norm(label)
 
 
 def _set_negallow(doc, payload, index, answer) -> None:

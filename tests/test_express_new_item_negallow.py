@@ -118,7 +118,7 @@ class QuestionMarkTest(unittest.TestCase):
                         with self.subTest(direction=direction, posting_kind=posting_kind, undeclared=undeclared,
                                           label=question["label"]):
                             out = run({"item": {question["subject"]: choices.NEW}, neg.KIND: {question["subject"]: "Y"}})
-                            written = choices.norm_name(question["label"]) in (out["applied"].get(neg.KIND) or {})
+                            written = choices.item_norm(question["label"]) in (out["applied"].get(neg.KIND) or {})
                             marked = bool(question.get(neg.QUESTION_FLAG))
                             self.assertEqual(written, not marked)
                             seen["marked" if marked else "offered"] += 1

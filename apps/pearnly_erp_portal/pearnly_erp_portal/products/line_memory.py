@@ -13,7 +13,7 @@ import json
 import frappe
 
 from pearnly_core.desk import equal_rows
-from pearnly_core.express_rules.push.choices import item_subject, norm_name
+from pearnly_core.express_rules.push.choices import item_norm, item_subject
 from pearnly_erp_portal.products import line_rules
 
 MEMORY = "ERP Line Item Memory"
@@ -29,7 +29,7 @@ def memory_name(company, key) -> str:
 
 
 def _item_key(description) -> str:
-    return norm_name(description)[:140]
+    return item_norm(description)[:140]
 
 
 def _product(name, company):

@@ -130,7 +130,7 @@ def prepare(workspace, pages):
 
 def _remember(workspace, kind, tax, value, price=""):
     key = _key(workspace, "party", tax) if kind == "party" else _key(workspace, "item", tax, price,
-                                                                       rules.name_key(value))
+                                                                       rules.item_key(value))
     exists = frappe.db.get_value(MEMORY, key, "name", for_update=True)
     row = frappe.get_doc(MEMORY, key, for_update=True) if exists else frappe.get_doc({
         "doctype": MEMORY, "record_key": key, "workspace": workspace, "kind": kind, "tax_id": tax,
