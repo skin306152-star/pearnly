@@ -14,7 +14,9 @@ import pytest
 from companion import stock_chain, stock_replay
 
 SAMPLES = json.loads((Path(__file__).parent / "data" / "express-recalc-samples.json").read_text(encoding="utf-8"))
-CASES = [(snap, code) for snap, book in sorted(SAMPLES.items()) for code in sorted(book["items"])]
+# N7 的 r1、r2 是 Express 手工存、还没跑「重算结存」的样子（旧出库仍 80）；准绳是重算之后的整本（r1c：60），这两个快照不比
+NOT_RECALCULATED = {"n7/r1", "n7/r2"}
+CASES = [(snap, code) for snap, book in sorted(SAMPLES.items()) if snap not in NOT_RECALCULATED for code in sorted(book["items"])]
 
 
 def _d(value) -> Decimal:
@@ -42,6 +44,8 @@ def _wrong(seen, end, item):
             got["XTRNVAL"] = one.cost
         for name, value in got.items():
             # 调减（POSOPR 8）的金额在表里带负号，成本按绝对值比
+            if name == "MLOTNUM" and one.blank and row["POSOPR"] == "9":
+                value = "-"   # 从没有过批的销货行，批号记「-」（真机 JY s1、s2；写入层 ``stock_costing`` 记的也是这个）
             same = row[name].rstrip() == value if name == "MLOTNUM" else \
                 abs((abs(_d(row[name])) if name == "XTRNVAL" else _d(row[name])) - value) <= Decimal("0.005")
             if not same:
