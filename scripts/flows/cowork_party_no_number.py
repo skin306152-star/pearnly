@@ -141,11 +141,13 @@ out["line_last"] = [str(m.get("text") or m.get("altText") or m.get("type"))[:200
 
 # 没有票号的销售收据：写不了，LINE 不问题，直接出写着原因的卡
 stopped = receipt("LS", 1)
+speaking, frappe.local.lang = frappe.local.lang, "zh"
 found = ask.arrive("U-flow-no-number-s-{tag}", [stopped], {{"direction": "sales", "target": "Express", "push": True}})
 frappe.db.commit()
 out["line_sales"] = {{"asking": bool((flow.choices("U-flow-no-number-s-{tag}").get(ask.TICKETS) or {{}}).get("current")),
                      "last": [((m.get("contents") or {{}}).get("body") or {{}}).get("contents", [{{}}])[-1].get("text") for m in found if isinstance(m, dict)],
                      "save": "cowork_save" in json.dumps(found)}}
+frappe.local.lang = speaking
 
 def judged(name):
     return [item["kind"] for item in precheck_source.document(name).get("items") or [] if item.get("source") != card.REMEMBERED]
