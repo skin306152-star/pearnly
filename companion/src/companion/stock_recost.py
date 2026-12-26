@@ -526,7 +526,8 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
         if less < 0:   # 差额反过来（成本记贷方）没有样本
             raise Left(WHY_VOUCHER, f"{voucher} cost change would be {debit}/{less}", voucher)
         if stock is not None:
-            planned.append((stock[0], stock[1], debit))
+            # 存货那一行减到 0：打删除标记、金额留着（12-26 真机 Q/u1、u3 的 RR0000124），不写 0.00
+            planned.append((stock[0], stock[1], debit or None))
         elif debit:
             # 存货那一行当初金额是 0、没写出来（差额刚好等于进货额）：现在要有数了，照样补一行。要有这张凭证别的行才补得出日期与摘要
             if not books[voucher] or change is None:
