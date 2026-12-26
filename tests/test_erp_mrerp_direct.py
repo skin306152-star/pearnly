@@ -1069,6 +1069,9 @@ class KickedAccount(unittest.TestCase):
             ("apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py", "submit", "_release_kick"),
             ("apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py", "send", "release_kick"),
             ("apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py", "release_kick", "clear"),
+            # 12-26 收款页与 LINE 失败那条的【重试】（人点的；每分钟自动再试走 `collection.mrerp.poll`，不清）
+            ("apps/pearnly_erp_portal/pearnly_erp_portal/collection/push.py", "resend", "release_kick"),
+            ("apps/pearnly_erp_portal/pearnly_erp_portal/collection/mrerp.py", "release_kick", "release_kick"),
             ("apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_tools.py", "_route", "manual"),
             # 11-14 公司接入第 3 批：人在从连接添加 / 公司页选账套后的那次主档整读（往下传的几层）
             ("apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/catalog.py", "choose", "manual"),

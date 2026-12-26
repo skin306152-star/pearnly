@@ -467,7 +467,7 @@ BUILDERS = {ERP + "line_cards.py": {"entering"}, ERP + "line_collection.py": {"_
 CALLERS = {"entering": {"result", "_await"},  # result：只在 final（再点保存 / 查看结果）时回录入中
            # owed_release：回过兜底之后、只在已失败 / 退回时推结果（12-03 NLT #6），不会是「录入中」
            # resume_withdraw / owed_withdraw：撤回中之后有了结论才回（已撤回 / 成功 / 失败，12-04）
-           "_result_messages": {"_release", "resume_release", "_show_result", "owed_release", "resume_withdraw",
+           "_result_messages": {"_await_result", "resume_release", "_show_result", "owed_release", "resume_withdraw",
                                 "owed_withdraw"},
            # _outcome：推出去在等电脑、能写的电脑都关着时当场回「录入中 · 电脑离线」——这是要人处理的结论，不是过程（12-03 B 下半截，
            # 同 ERP result 对要人处理的等待当场回）
@@ -476,7 +476,7 @@ CALLERS = {"entering": {"result", "_await"},  # result：只在 final（再点�
            # old_read_text：等不到时列的是上次读到的发票，卡上写明还在读、上次几点读的（D-123，12-26）
            "reading_text": {"_pick_customer", "old_read_text"}}
 # 这些函数必须真的交给 line_receipt.start（兜底只在等不到时发）
-WAITERS = {ERP + "handlers.py": {"_await"}, ERP + "line_collection.py": {"_release", "_wait_read"},
+WAITERS = {ERP + "handlers.py": {"_await"}, ERP + "line_collection.py": {"_await_result", "_wait_read"},
            COWORK + "save.py": {"reply"}, COWORK + "flow.py": {"_wait_accounts"}}
 
 
