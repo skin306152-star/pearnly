@@ -284,6 +284,7 @@ REQUIRED_FIELDS = {
         {"field": "ACCNUMCR", "auto": ["master", "computed"]},
         {"field": "MREMBAL", "auto": ["computed"]},
         {"field": "MREMVAL", "auto": ["computed"]},
+        {"field": "VALCHG", "auto": ["computed"]},
         {"field": "TOTBAL", "auto": ["computed"]},
         {"field": "TOTVAL", "auto": ["computed"]},
         {"field": "LASUPD", "auto": ["computed"]},  # 主档最后变动日 = 单据日（原生进货 / 销货，11-22 实录）
