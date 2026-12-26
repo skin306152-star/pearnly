@@ -397,7 +397,8 @@ class Book:
                 bal, raw = max(bal, Decimal(0)), before.head
         kept_bal, kept_val, kept_head = bal, before.val, stock_chain.row_head(raw, before.bal)
         if not increase and self.methods[stkcod] == stock_chain.FIFO and not raw and not before.bal:
-            kept_head = ""   # 先进先出、链上从没有过批的减少行：批号栏空着，不记 B/F（12-26 真机 N3 q0 的 OU0000003）
+            # 先进先出、链上从没有过批的减少行，不记 B/F：销货记「-」（12-26 真机 JY s1、s2），领用等记空（N3 q0、3/z0）
+            kept_head = "-" if str(posopr) == S.STCRD_POSOPR else ""
         own = lot_number(self.docdat, posopr, self.docnum, seq)
         if increase and str(posopr) in _FIRST_LOT_ITSELF and self.methods[stkcod] == stock_chain.FIFO and leads \
                 and before.head in ("", stock_chain.EMPTY_HEAD) and before.bal == 0 and not before.marked:
