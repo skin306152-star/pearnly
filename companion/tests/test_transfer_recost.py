@@ -125,6 +125,54 @@ def test_a_back_dated_transfer_with_two_lines_of_one_item_ends_where_one_line_do
     assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (11.0, 2897.8)
 
 
+def _place_like_w2(book):   # noqa: F811
+    for loc in ("01", "02"):
+        place, his = _stloc(book, CODE, loc), next(row for row in W2[f"A2FF1@{loc}"]["loc"] if row["LOCCOD"] == loc)
+        assert [round(float(place[name]), 2) for name in ("LOCBAL", "LOCVAL", "MREMBAL", "MREMVAL")] == \
+            [round(float(his[name]), 2) for name in ("LOCBAL", "LOCVAL", "MREMBAL", "MREMVAL")], loc
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (11.0, 2897.8)
+
+
+def test_two_back_dated_transfers_on_one_day_end_where_one_transfer_does(book):   # noqa: F811
+    """同一天补录两张调拨（12-04，先 3 件、再 2 件；当天按单号排，后一张排在前一张后面）：各按 01 仓第一批取价（299.40、199.60），
+    后一张写的时候前一张已经在账上、它后面的旧行已经重算过一次；两张写完，旧行、两个仓的结存与批次链、总货值与一张调 5 件时
+    （``g6/w2``）相同。"""
+    _book(book)
+    first = _move(book, _transfer([_moved_line(CODE, 3)], docdate_be="691204"))
+    assert first.ok, first.error
+    second = _move(book, _transfer([_moved_line(CODE, 2)], docdate_be="691204"))
+    assert second.ok, second.error
+    assert first.docnum < second.docnum
+    for res in (first, second):
+        assert stock_recost.NOTE_LEFT not in (res.notes or {}), res.notes
+    assert (_value(book, first.docnum, CODE, "4"), _value(book, first.docnum, CODE, "3")) == ([299.4], [299.4])
+    assert (_value(book, second.docnum, CODE, "4"), _value(book, second.docnum, CODE, "3")) == ([199.6], [199.6])
+    issued = {(str(r["LOCCOD"]).strip(), f"{r['DOCDAT']:%m%d}"): round(abs(float(r["XTRNVAL"])), 2)
+              for r in _rows(book, "STCRD", STKCOD=CODE) if str(r["POSOPR"]).strip() == "6"}
+    assert issued == {("01", "1205"): 299.4, ("01", "1206"): 1798.8, ("02", "1205"): 599.4, ("02", "1206"): 1398.6}
+    _place_like_w2(book)
+
+
+def test_a_transfer_out_and_back_on_one_day_leaves_the_old_rows_alone(book):   # noqa: F811
+    """同一天补录一去一回（12-04：01 → 02 调 5 件，再 02 → 01 调回 5 件）。第二张的调出行排在 02 仓，它调走的是哪一批、
+    调回 01 仓后排在哪，没有 Express 样本：不管重算成没成，凭证里的存货净额都要等于总货值、两个仓的货值之和等于总货值、
+    总数量不变，调出调入两行货值相等。"""
+    from test_stock_location import INVENTORY_ACC
+    _book(book)
+    first = _move(book, _transfer([_moved_line(CODE, 5)], docdate_be="691204"))
+    assert first.ok, first.error
+    back = _move(book, _transfer([_moved_line(CODE, 5, loccod="02")], docdate_be="691204", loccod="02", to_loccod="01"))
+    assert back.ok, back.error
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    places = [_stloc(book, CODE, loc) for loc in ("01", "02")]
+    stock = round(sum(float(r["AMOUNT"]) * (1 if str(r["TRNTYP"]).strip() == "0" else -1)
+                      for r in _rows(book, "GLJNLIT") if str(r["ACCNUM"]).strip() == INVENTORY_ACC), 2)
+    assert master["TOTBAL"] == 11.0 == sum(place["LOCBAL"] for place in places)
+    assert round(master["TOTVAL"], 2) == round(sum(place["LOCVAL"] for place in places), 2) == stock
+    assert _value(book, back.docnum, CODE, "4") == _value(book, back.docnum, CODE, "3")
+
+
 # —— 跨仓连带（真机 6c）：调拨落在别人的重算窗口里 ——
 X0, X1 = SAMPLES["g6c/x0"]["items"], SAMPLES["g6c/x1"]["items"]
 
