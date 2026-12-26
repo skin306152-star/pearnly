@@ -432,6 +432,7 @@ Could not connect to MR.ERP,เชื่อมต่อ MR.ERP ไม่ได�
 Could not create the cash supplier in MR.ERP.,สร้างผู้จำหน่ายเงินสดใน MR.ERP ไม่สำเร็จ
 Could not enter this document in Express,บันทึกเอกสารนี้ลงใน Express ไม่สำเร็จ
 Could not read the MR.ERP master data.,ไม่สามารถอ่านข้อมูลหลักจาก MR.ERP ได้
+Could not read the account set,ไม่สามารถอ่านข้อมูลจากชุดบัญชีได้
 Could not read this document. Please send it again.,ไม่สามารถอ่านเอกสารได้ กรุณาส่งใหม่อีกครั้ง
 Could not record this collection,บันทึกการรับชำระนี้ไม่ได้
 Could not record this document. Please try again.,บันทึกเอกสารไม่สำเร็จ กรุณาลองใหม่
@@ -894,6 +895,7 @@ Last Receipt,ใบเสร็จสุดท้าย
 Last counted at,ตรวจนับล่าสุดเมื่อ
 Last counted by,ผู้ตรวจนับล่าสุด
 Last page,หน้าสุดท้าย
+Last read {0},อ่านล่าสุด {0}
 Last transacted,ทำรายการล่าสุด
 Late receipts,ใบเพิ่มเติม
 Leave all unchecked to allow every company,หากไม่เลือก จะเห็นได้ทุกบริษัท

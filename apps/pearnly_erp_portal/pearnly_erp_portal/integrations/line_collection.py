@@ -63,6 +63,7 @@ EDIT_ROUTE = "/desk/pearnly-collections/"  # 11-14 起「收款」一页（旧�
 CONFIRM_WORDS = frozenset(("ยืนยัน", "确认", "確認", "ok", "confirm"))
 # 打字取消：同点【取消】（每一步都认；四种语言）
 CANCEL_WORDS = frozenset(("ยกเลิก", "取消", "キャンセル", "cancel"))
+READ_FAILED = "Could not read the account set"  # 电脑或 MR.ERP 读这位客户的发票失败
 SHOWN_INVOICES = 5  # 收款方式那一问开头逐张列几张（单号 · 日期 · 未收），其余写「另有 N 项」；合计那行照全部算
 # 回执里这两种「不能收」带每张发票此刻的余额（`collection.push`）；没带余额的（如服务品现金制）照原因说
 BALANCE_CODES = contracts.UNCOLLECTABLE  # CC 回的原样小写码（11-14 前写成大写、对不上）
@@ -190,30 +191,41 @@ def _read_key(line_user_id) -> str:
     return f"erp:col-read:{line_user_id}"
 
 
-def _wait_read(line_user_id, reply_token, topics, step, value, fallback):
+def _wait_read(line_user_id, reply_token, topics, step, value, fallback, note=""):
     """电脑还在读（未收清发票、收款方式）：先三个点，读好了接着回这一步的下一问；等不到回 ``fallback`` 原句（用户 11-22）。
-    接着回的那一次（:func:`resume_step`）又碰到还在读：不再起一轮，抛 :class:`_StillReading` 接着等。"""
+    接着回的那一次（:func:`resume_step`）又碰到还在读：不再起一轮，抛 :class:`_StillReading` 接着等。``note``：读好后那条回复最前面要说的话。"""
     if _resuming():
         raise _StillReading()
     with _captured() as messages:
         fallback()
     if not line_receipt.start(_read_key(line_user_id), line_user_id, reply_token, messages,
                               resume="pearnly_erp_portal.integrations.line_collection.resume_step",
-                              args={"line_user_id": line_user_id, "step": step, "value": value}, topics=topics):
+                              args={"line_user_id": line_user_id, "step": step, "value": value, **({"note": note} if note else {})},
+                              topics=topics):
         _send(reply_token, messages)
 
 
-def resume_step(line_user_id, step, value):
+def _interrupt_wait(line_user_id, payload):
+    """等这位客户的未收发票时（``reading``，:func:`_pick_customer`）人又打了字、点了按钮：那一次等待不再回话（不然它的回复会插在后面几步中间）；
+    ``reading`` 留着，这一次没有换客户就接着等。已经回过兜底的（卡在人眼前了）去掉 ``reading``，照卡上的来。"""
+    if payload.get("reading") and not line_receipt.forget(_read_key(line_user_id)):
+        payload.pop("reading")
+        line_session.set_session(line_user_id, STATE, payload, ttl_minutes=TTL_MINUTES)  # 不换步号：眼前那张卡的按钮照样认
+
+
+def resume_step(line_user_id, step, value, note=""):
     """（`line_receipt` 的短任务，按收款员的身份与语言）读好了：接着走这一步，回它的消息；还在读、或会话已不在这一步回 None。"""
     payload = payload_of(line_user_id)
-    wanted = {"customer": ("customer",), "invoices": ("invoices",)}.get(step) or ()
-    if payload.get("step") not in wanted:
+    if payload.get("reading") != value if step == "customer" else payload.get("step") != step:
         return None
     previous = getattr(frappe.local, "pearnly_collection_resuming", False)
     frappe.local.pearnly_collection_resuming = True
     try:
         with _captured() as messages, _guarded(""):
-            _ANSWERS[step](line_user_id, payload, value, "")
+            if step == "customer":
+                _pick_customer(line_user_id, payload, value, "", note=note)
+            else:
+                _ANSWERS[step](line_user_id, payload, value, "")
     except _StillReading:
         return None
     finally:
@@ -289,6 +301,7 @@ def start(line_user_id, user, reply_token):
     if not guard.has(WRITE, user=user):
         return _refused(reply_token)
     with acting(user), _guarded(reply_token), _told_first(user):
+        line_receipt.forget(_read_key(line_user_id))  # 上一笔还在等读回的：不再回话
         _discard(payload_of(line_user_id).get("name"))  # 重开一笔：上一笔没放行的草稿作废，它的卡跟着失效
         rows = _service().companies_for()
         if not rows:
@@ -325,6 +338,10 @@ def answer(line_user_id, user, data, reply_token, event_id="", picked=""):
         payload = payload_of(line_user_id)
         if not payload.get("step"):
             return _text(reply_token, _(EXPIRED))  # 会话过期 / 已结束：不是「旧步骤」
+        _interrupt_wait(line_user_id, payload)
+        if step == "customer" and payload["step"] == "invoices" and (
+                payload.get("reading") or payload.get("old_read") and value == payload["customer"]):
+            return _pick_customer(line_user_id, payload, value, reply_token)  # 等着读时改点另一位；列着上次读到的那张卡下面的【刷新】
         handler = _ANSWERS.get(step)
         if handler is None or _STEP_OF.get(step, step) != payload["step"] or not _this_time(step, params, payload):
             return _stale(line_user_id, payload, reply_token)  # 旧步骤、旧一次提问的按钮：说一句已失效、照当前这一步再问
@@ -346,8 +363,10 @@ def _cancel_step(line_user_id, turn, reply_token):
     payload = payload_of(line_user_id)
     if not payload.get("step"):
         return _text(reply_token, _(EXPIRED))
+    _interrupt_wait(line_user_id, payload)
     if not turn or turn != payload.get("turn"):
         return _stale(line_user_id, payload, reply_token)
+    line_receipt.forget(_read_key(line_user_id))
     _discard(payload.get("name"))
     _clear(line_user_id)
     _text(reply_token, _("Cancelled"))
@@ -358,8 +377,10 @@ def _change_customer(line_user_id, turn, reply_token):
     payload = payload_of(line_user_id)
     if not payload.get("step"):
         return _text(reply_token, _(EXPIRED))
+    _interrupt_wait(line_user_id, payload)
     if not turn or turn != payload.get("turn"):
         return _stale(line_user_id, payload, reply_token)
+    line_receipt.forget(_read_key(line_user_id))
     _after_company(line_user_id, {key: payload[key] for key in ("company", "companies", "day") if payload.get(key)}, reply_token)
     _discard(payload.get("name"))  # 回到选客户以后才作废：上一行被服务端拒了时，会话还停在这张草稿上
 
@@ -369,6 +390,7 @@ def _change_method(line_user_id, turn, reply_token):
     payload = payload_of(line_user_id)
     if not payload.get("step"):
         return _text(reply_token, _(EXPIRED))
+    _interrupt_wait(line_user_id, payload)
     if not turn or turn != payload.get("turn") or payload["step"] not in ("amount", "voucher") or payload.get("name"):
         return _stale(line_user_id, payload, reply_token)
     payload["methods"] = _settled_methods(payload)
@@ -392,6 +414,7 @@ def text(line_user_id, user, typed, reply_token, event_id="") -> bool:
         if _word(typed) in CANCEL_WORDS:
             _cancel_step(line_user_id, payload.get("turn"), reply_token)
             return True
+        _interrupt_wait(line_user_id, payload)
         listed = _numbered(payload, step)
         index = typed_number(typed, len(listed))
         if index is not None:
@@ -413,7 +436,7 @@ def text(line_user_id, user, typed, reply_token, event_id="") -> bool:
             _type_day(line_user_id, payload, typed, reply_token)
         elif step == "pick":
             _answer_pick(line_user_id, payload, typed, reply_token)
-        elif step == "customer":
+        elif step == "customer" or payload.get("reading"):  # 还在等这位客户的发票、卡没出：打的字照选客户那步认
             _type_customer(line_user_id, payload, typed, reply_token)
         elif step == "invoices":
             _type_on_invoices(line_user_id, payload, typed, reply_token)
@@ -707,7 +730,10 @@ def _type_customer(line_user_id, payload, typed, reply_token, switching=False):
     if len(exact) == 1 or (len(items) == 1 and (found.get("invoices") or (pick.sure(typed) and not switching))):
         return _pick_customer(line_user_id, payload, (exact or items)[0]["code"], reply_token)
     if not items:
+        if payload.get("reading"):  # 等着读上一位的发票时打的、没找到：说一句，接着等
+            return _pick_customer(line_user_id, payload, payload["reading"], reply_token, note=_("No match for “{0}”").format(typed[:40]))
         return _ask_customer(reply_token, note=_("No match for “{0}”").format(typed[:40]), line_user_id=line_user_id, payload=payload)
+    payload.pop("reading", None)
     # 选发票那步打了别的客户（:func:`_type_on_invoices`）：回到选客户；勾过的留着，点回这位客户还在（:func:`_pick_customer`）
     payload["step"] = "customer"
     payload["offered"] = {row["code"]: row["name"] for row in items}
@@ -725,15 +751,26 @@ def _named(typed, docnums) -> list:
 
 
 def _pick_customer(line_user_id, payload, value, reply_token, note=""):
-    """客户定了（打字、点按钮、打序号、打发票号都走这里）：只有一张未收的发票就直接选上、问收款方式；否则出选发票卡，打发票号点名的先勾上。"""
+    """客户定了（打字、点按钮、打序号、打发票号都走这里）：只有一张未收的发票就直接选上、问收款方式；否则出选发票卡，打发票号点名的先勾上。
+
+    先等电脑（或 MR.ERP）按这位客户读完再出（D-123，同网页与 CC）：读好前显示 LINE 自带的三个点，读好了用同一张回复令牌回。等不到、电脑没连、
+    要更新、读失败时照列上次读到的，卡上写明原因与读取时刻（``old_read``），这份可能不全，只剩一张也不替人选。"""
     service = _service()
     if value not in (payload.get("offered") or {}) and not service.customers(payload["company"], value, limit=1)["items"]:
         return _text(reply_token, _("This option is no longer current"))
     found = service.open_invoices(payload["company"], value, payload.get("day"))
+    state = found.get("refresh")
+    waiting = state == "reading"
+    if waiting and _resuming():
+        raise _StillReading()
     name = (payload.get("offered") or {}).get(value) or next(
         (row["name"] for row in service.customers(payload["company"], value, limit=MAX_CHOICES)["items"]
          if row["code"] == value), value)
     payload.pop("offered", None)
+    payload.pop("reading", None)
+    if waiting:
+        payload["reading"] = value
+    payload["old_read"] = {} if state == "ready" else {"state": state, "at": found.get("read_at") or ""}
     kept = list(payload.get("picked") or []) if value == payload.get("customer") else []  # 点回同一位客户：勾过的还在
     payload.update(customer=value, customer_name=name, sheet=secrets.token_hex(4), direct="", picked=[], cash="0", methods=[], allocation=None,
                    due={row["docnum"]: row["available"] for row in found["items"]},
@@ -747,22 +784,28 @@ def _pick_customer(line_user_id, payload, value, reply_token, note=""):
     if not payload["order"]:
         payload["step"] = "customer"
         _save(line_user_id, payload)
-        if found.get("refresh") == "reading":
+        if waiting:
             # 先三个点，读好了接着出发票列表；等不到回「正在读取」（按账本说 MR.ERP / Express）+【刷新】
             return _wait_read(line_user_id, reply_token, service.reading_topics(payload["company"], payload.get("day"), value),
                               "customer", value, lambda: _ask(reply_token, service.reading_text(payload["company"]),
-                                                              [_button(_("Refresh"), _data("customer", value))]))
-        if found.get("refresh") == "offline":  # 读不到不是「没有」：照实说电脑没连
+                                                              [_button(_("Refresh"), _data("customer", value))]), note=note)
+        if state == "offline":  # 读不到不是「没有」：照实说电脑没连
             return _ask_customer(reply_token, note=_("No computer connected"), line_user_id=line_user_id, payload=payload)
-        if found.get("refresh") == "outdated":
+        if state == "outdated":
             return _ask_customer(reply_token, note=_("CC Desktop needs an update"), line_user_id=line_user_id, payload=payload)
+        if state == "failed":
+            return _ask_customer(reply_token, note=_(READ_FAILED), line_user_id=line_user_id, payload=payload)
         # 带上是哪一位：打一段名称只对上一位时是系统选上的，名字没在前面出现过
         return _ask_customer(reply_token, note=f"{name}\n{_('No open invoices')}", line_user_id=line_user_id, payload=payload)
     payload["step"] = "invoices"
+    if waiting:
+        _save(line_user_id, payload)
+        return _wait_read(line_user_id, reply_token, service.reading_topics(payload["company"], payload.get("day"), value),
+                          "customer", value, lambda: _show_invoices(payload, reply_token, note=note), note=note)
     payload.pop("named", None)
     only = payload["order"][0] if len(payload["order"]) == 1 else ""
-    # 两种照旧出卡：只剩抵减单（不能单独收）；勾过 / 点名的那张已不在、剩下的是另一张（不替人换成没说过的那张）
-    if only and not _is_offset(payload, only) and (not wanted or only in wanted):
+    # 三种出卡由人点：列的是上次读到的（可能少了刚开的）；只剩抵减单（不能单独收）；勾过 / 点名的那张已不在、剩下的是另一张（不替人换成没说过的那张）
+    if only and not payload["old_read"] and not _is_offset(payload, only) and (not wanted or only in wanted):
         # 只有一张未收的发票：不出只有一项的选发票卡、不用再点【下一步】（用户 12-18、12-22 真机）；客户与单号写在下一问的第一行
         # （:func:`_status_line`）和确认卡上，金额在确认卡【编辑】里还能改，【取消】重来
         payload.update(picked=[only], direct=only)
@@ -810,10 +853,24 @@ def _full(payload, docnums) -> list:
 def _show_invoices(payload, reply_token, note=""):
     from pearnly_erp_portal.integrations import line_collection_cards as cards
 
-    messages = [{**cards.invoices(payload), "quickReply": {"items": _back()}}]
+    again = [_button(_("Refresh"), _data("customer", payload["customer"]))] if payload.get("old_read") else []
+    messages = [{**cards.invoices(payload), "quickReply": {"items": [*again, *_back()]}}]
     if note:
         messages.insert(0, {"type": "text", "text": note})
     _send(reply_token, messages)
+
+
+def old_read_text(payload) -> str:
+    """列的是上次读到的发票时卡上那一行：为什么不是刚读的 · 上次读取时刻（佛历日期 时:分）；刚读回的回空串。"""
+    found = payload.get("old_read") or {}
+    if not found:
+        return ""
+    from pearnly_erp_portal.integrations.line_cards import _be_date
+
+    reason = {"offline": _("No computer connected"), "outdated": _("CC Desktop needs an update"),
+              "reading": _service().reading_text(payload["company"])}.get(found.get("state")) or _(READ_FAILED)
+    at = str(found.get("at") or "")
+    return " · ".join(part for part in (reason, _("Last read {0}").format(f"{_be_date(at)} {at[11:16]}") if at else "") if part)
 
 
 def _answer_invoice(line_user_id, payload, value, reply_token):
@@ -1398,7 +1455,9 @@ def ask_again(line_user_id, user) -> list:
     同点了旧步骤的按钮（:func:`_repeat`，确认卡、收款方式那几步照它重出一张）。没在收款里、没有收款岗位、停在要等读数据的两步
     （``_NOT_ASKED_AGAIN``）→ []；出错只记日志，不挡菜单卡。"""
     payload = payload_of(line_user_id)
-    if not payload.get("step") or payload["step"] in _NOT_ASKED_AGAIN or not guard.has(WRITE, user=user):
+    if payload.get("reading") and not line_receipt.pending(_read_key(line_user_id)):
+        payload.pop("reading")  # 已回过兜底：卡在人眼前，照出
+    if not payload.get("step") or payload.get("reading") or payload["step"] in _NOT_ASKED_AGAIN or not guard.has(WRITE, user=user):
         return []
     try:
         with acting(user), line_out.collecting() as messages:
@@ -1420,6 +1479,8 @@ def _stale(line_user_id, payload, reply_token):
 def _repeat(line_user_id, payload, reply_token):
     """照当前这一步再问一次（停在按钮那几步时打了别的字、点了旧步骤的按钮）。"""
     step = payload["step"]
+    if payload.get("reading"):  # 还在等这位客户的发票：接着等，不出上次读到的
+        return _pick_customer(line_user_id, payload, payload["reading"], reply_token)
     if step == "company":
         return _ask_company(reply_token, payload)
     if step == "customer":

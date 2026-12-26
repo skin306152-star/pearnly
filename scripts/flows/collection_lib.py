@@ -155,6 +155,9 @@ def inline(path, **kwargs):
         kwargs.pop(key, None)
     return frappe.get_attr(path)(**kwargs)
 frappe.enqueue = inline
+# 选好客户先等电脑按客户读完再出卡（D-123）：实验栈没有电脑，缺省当成刚读好；测等待与读不到的由 ``extra`` 换
+from pearnly_erp_portal.collection import snapshot
+snapshot.request = lambda *args, **kwargs: snapshot.READY
 {extra}
 out = []
 for index, item in enumerate({json.dumps(events, ensure_ascii=False)}):

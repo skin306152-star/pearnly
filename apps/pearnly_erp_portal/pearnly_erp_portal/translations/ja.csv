@@ -432,6 +432,7 @@ Could not connect to MR.ERP,MR.ERP に接続できません
 Could not create the cash supplier in MR.ERP.,MR.ERP に現金仕入先を作成できませんでした。
 Could not enter this document in Express,この伝票を Express に入力できませんでした
 Could not read the MR.ERP master data.,MR.ERP のマスターデータを読み取れません。
+Could not read the account set,会計データを読み取れません
 Could not read this document. Please send it again.,読み取れませんでした。もう一度送ってください
 Could not record this collection,この入金を記録できません
 Could not record this document. Please try again.,記録できませんでした。もう一度お試しください
@@ -894,6 +895,7 @@ Last Receipt,最後のレシート
 Last counted at,最終棚卸日時
 Last counted by,最終棚卸者
 Last page,最終ページ
+Last read {0},最終読み取り {0}
 Last transacted,最終取引
 Late receipts,追加分
 Leave all unchecked to allow every company,未チェックの場合は全社を許可します

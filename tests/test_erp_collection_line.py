@@ -189,6 +189,12 @@ class Base(T.Base):
         frappe.session.user = "Guest"  # webhook 是 Guest，按绑定的账号调服务
         T.S.table("Pearnly LINE Binding").update({"B1": {"name": "B1", "user": "a@x", "status": "active",
                                                           "line_user_id": "U1"}})
+        # 电脑按客户读未收发票：缺省当场读好（D-123 起先等读完再出卡）；测等待、读不到的用例自己换
+        asked = T.snapshot.request
+        read = mock.patch.object(T.snapshot, "request", return_value="ready",
+                                 side_effect=lambda *args, **kw: (asked(*args, **kw), mock.DEFAULT)[1])  # 照样真发一件
+        self.read = read.start()
+        self.addCleanup(read.stop)
         self.timers = Timers()
         timer = mock.patch.object(line_receipt, "Timer", self.timers)
         timer.start()
@@ -276,6 +282,130 @@ class Base(T.Base):
 
     def card_button(self, label):
         return next(item for item in self.flex_buttons() if item["label"] == label)
+
+
+class FreshInvoices(Base):
+    """D-123（12-26 三星真机）：客户 5 张未收，发票卡按上次读到的只列 4 张。先等读完再出卡；读不到时照列上次的、写明原因与时刻、由人点。"""
+
+    KEY = "erp:col-read:U1"
+
+    def wait(self, code=C1, event="evt-w"):
+        """选好客户、电脑还在读：什么都不回，只有三个点。"""
+        self.tap("a=col&s=start")
+        self.read.return_value = "reading"
+        replies = len(LINE.replies)
+        self.type(code, event=event)
+        self.assertEqual(len(LINE.replies), replies)
+        self.assertTrue(line_receipt.pending(self.KEY))
+
+    def new_invoice(self, docnum="IV9", customer=C1):
+        """电脑读回了刚开的一张。"""
+        table = T.S.table("ERP Receivable Snapshot")
+        row = next(row for row in table.values() if row["customer"] == customer)
+        table["SNAP-" + docnum] = {**row, "name": "SNAP-" + docnum, "docnum": docnum}
+        self.read.return_value = "ready"
+
+    def card(self):
+        return json.dumps(self.last(), ensure_ascii=False)
+
+    def test_an_invoice_issued_since_the_last_read_is_on_the_card(self):
+        self.wait()
+        self.assertEqual(LINE.loading[-1], "U1")
+        line_receipt.resume(self.KEY)  # 叫醒了但还在读：接着等
+        self.assertTrue(line_receipt.pending(self.KEY))
+        self.new_invoice()
+        line_receipt.resume(self.KEY)
+        self.assertEqual((LINE.replies[-1][0], sorted(self.payload()["order"])), ("r-evt-w", ["IV1", "IV2", "IV9"]))
+        self.assertNotIn("Last read", self.card())
+        self.assertNotIn("Refresh", [item["label"] for item in self.buttons()])
+        self.assertFalse(LINE.pushes)
+        replies = len(LINE.replies)
+        self.timeout()
+        self.assertEqual(len(LINE.replies), replies)
+
+    def test_the_only_invoice_of_the_last_read_is_not_picked_while_a_second_one_is_being_read(self):
+        self.wait("2100900")
+        self.new_invoice(customer="2100900")
+        line_receipt.resume(self.KEY)
+        self.assertEqual((self.step(), self.payload()["picked"], len(self.payload()["order"])), ("invoices", [], 2))
+
+    def test_when_the_read_does_not_finish_the_last_read_is_listed_with_its_time(self):
+        self.wait("2100900")
+        self.timeout()
+        self.assertEqual((LINE.replies[-1][0], self.step(), self.payload()["picked"]), ("r-evt-w", "invoices", []))
+        self.assertRegex(self.card(), r"Reading from Express · Last read \d\d/\d\d/25\d\d \d\d:\d\d")
+        self.assertEqual([item["label"] for item in self.buttons()], ["Refresh", "Change customer", "Cancel"])
+        self.tap("a=col&s=inv&v=IV3")  # 卡上照样能勾、能往下走；勾了以后那一行还在
+        self.assertIn("Last read", self.card())
+        self.tap("a=col&s=invoices&v=done")
+        self.assertEqual((self.step(), self.payload()["picked"]), ("method", ["IV3"]))
+
+    def test_refresh_reads_again_and_keeps_what_was_ticked(self):
+        self.wait()
+        self.timeout()
+        self.tap("a=col&s=inv&v=IV2")
+        self.new_invoice()
+        self.tap(self.buttons()[0]["data"], event="evt-r")
+        self.assertEqual((self.payload()["picked"], len(self.payload()["order"])), (["IV2"], 3))
+        self.assertNotIn("Last read", self.card())
+
+    def test_no_computer_lists_the_last_read_and_never_picks_the_only_invoice(self):
+        for state, reason in (("offline", "No computer connected"), ("outdated", "CC Desktop needs an update"),
+                              ("failed", "Could not read the account set")):
+            with self.subTest(state=state):
+                self.read.return_value = state
+                self.tap("a=col&s=start")
+                self.type("2100900")
+                self.assertEqual((self.step(), self.payload()["picked"]), ("invoices", []))
+                self.assertIn(reason + " · Last read ", self.card())
+                self.assertFalse(line_receipt.pending(self.KEY))
+
+    def test_a_failed_read_with_nothing_listed_is_not_no_open_invoices(self):
+        T.S.table("ERP Customer")["X1"] = {"name": "X1", "express_company": "CO-1", "express_code": "99001",
+                                          "customer_name": "shop one", "is_active": 1}
+        self.read.return_value = "failed"
+        self.tap("a=col&s=start")
+        self.type("99001")
+        self.assertIn("Could not read the account set", self.last_text())
+        self.assertNotIn("No open invoices", self.last_text())
+
+    def test_what_is_typed_or_tapped_while_reading(self):
+        """等着读时：找不到的字说一句、接着等；另一位客户换过去；旧按钮说已失效、接着等；【取消】不再回发票。"""
+        self.wait()
+        self.type("zzqq", event="evt-z")
+        self.assertTrue(line_receipt.pending(self.KEY))
+        self.new_invoice()
+        line_receipt.resume(self.KEY)
+        self.assertEqual(LINE.replies[-1][0], "r-evt-z")
+        self.assertIn("No match for “zzqq”", self.last_text())
+        self.assertEqual(len(self.payload()["order"]), 3)
+        for act in (lambda: self.type("ลุงชัย", event="evt-o"), lambda: self.tap("a=col&s=customer&v=2100900", event="evt-o")):
+            self.wait()
+            act()
+            self.read.return_value = "ready"
+            line_receipt.resume(self.KEY)
+            self.assertEqual((LINE.replies[-1][0], self.payload()["customer"], self.step()), ("r-evt-o", "2100900", "method"))
+        self.wait()
+        self.tap("a=col&s=method&v=%40cash", event="evt-old")
+        self.assertTrue(line_receipt.pending(self.KEY))
+        self.type("cancel")
+        self.assertEqual(self.last_text(), "Cancelled")
+        replies = len(LINE.replies)
+        line_receipt.resume(self.KEY)
+        self.timeout()
+        self.assertEqual(len(LINE.replies), replies)
+
+    def test_an_invoice_number_typed_while_reading_is_ticked(self):
+        self.wait()
+        self.type("IV2")
+        self.read.return_value = "ready"
+        line_receipt.resume(self.KEY)
+        self.assertEqual((self.step(), self.payload()["picked"]), ("invoices", ["IV2"]))
+
+    def test_the_menu_card_while_reading_does_not_list_the_last_read(self):
+        self.wait()
+        self.assertEqual(flow.ask_again("U1", "a@x"), [])
+        self.assertTrue(line_receipt.pending(self.KEY))
 
 
 class Steps(Base):
@@ -496,6 +626,7 @@ class Steps(Base):
         self.type("nothing like it")
         self.assertIn("No match for “nothing like it”", self.last_text())
         replies = len(LINE.replies)
+        self.read.return_value = "reading"
         self.type("99007", event="evt-7")  # 整串编号：直接选上（快照里还没有这位客户的发票：请电脑读，先三个点）
         self.assertEqual((self.step(), self.payload()["customer"]), ("customer", "99007"))
         self.assertEqual(len(LINE.replies), replies)  # 不先回过程文字

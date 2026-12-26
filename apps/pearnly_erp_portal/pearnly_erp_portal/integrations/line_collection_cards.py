@@ -76,7 +76,7 @@ def _invoice_row(docnum, payload):
 def invoices(payload) -> dict:
     """未收清发票的多选列表（日期早的在前；抵减单在发票下面，标类型、金额带负号）。列不下的写「另有 N 项」；勾上的一定列出来。"""
     from pearnly_core.line_ui import labels
-    from pearnly_erp_portal.integrations.line_collection import LISTED, PER_BUBBLE, _picked_total
+    from pearnly_erp_portal.integrations.line_collection import LISTED, PER_BUBBLE, _picked_total, old_read_text
 
     order, picked = payload["order"], set(payload.get("picked") or [])
     if len(order) > LISTED:
@@ -88,9 +88,11 @@ def invoices(payload) -> dict:
                                                                        _money(_picked_total(payload))),
          "size": "sm", "weight": "bold", "color": ACCENT, "wrap": True},
         _clean(_postback(_("Next step"), _data("invoices", "done", k=payload.get("sheet") or ""), "primary"))]}
-    bubbles = []
+    bubbles, old = [], old_read_text(payload)
     for start in range(0, len(order), PER_BUBBLE):
         rows = [_invoice_row(docnum, payload) for docnum in order[start:start + PER_BUBBLE]]
+        if old:  # 列的是上次读到的：每张气泡都写（左右滑时看得到）
+            rows.insert(0, {"type": "text", "text": old, "size": "xs", "color": "#777777", "wrap": True})
         if left and start + PER_BUBBLE >= len(order):
             rows.append({"type": "text", "size": "sm", "color": "#777777", "margin": "md", "wrap": True, "text": labels.more(left)})
         bubbles.append({"type": "bubble", "size": "mega",

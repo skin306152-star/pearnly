@@ -432,6 +432,7 @@ Could not connect to MR.ERP,无法连接 MR.ERP
 Could not create the cash supplier in MR.ERP.,未能在 MR.ERP 中建立现金供应商。
 Could not enter this document in Express,未能录入 Express
 Could not read the MR.ERP master data.,无法读取 MR.ERP 主档。
+Could not read the account set,无法读取账套
 Could not read this document. Please send it again.,识别失败，请重新发送
 Could not record this collection,无法录入此收款
 Could not record this document. Please try again.,入账失败，请重试
@@ -894,6 +895,7 @@ Last Receipt,末张小票
 Last counted at,上次盘点时间
 Last counted by,上次盘点人
 Last page,末页
+Last read {0},上次读取 {0}
 Last transacted,最近交易时间
 Late receipts,补单
 Leave all unchecked to allow every company,不勾选则可查看全部公司

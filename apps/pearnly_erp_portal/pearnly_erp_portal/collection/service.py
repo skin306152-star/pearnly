@@ -537,7 +537,7 @@ def warm(company, day=None) -> None:
 
 def open_invoices(company, customer, day=None, refresh=True, exclude=None, book=None, docnums=()) -> dict:
     """一位客户此刻能收的发票（快照减去别的记录的预留），日期早的在前：``{"items": [{docnum, doc_date, net, received,
-    remaining, reserved, available, salesman, department}], "refresh": ready | reading | offline | outdated}``。
+    remaining, reserved, available, salesman, department}], "refresh": ready | reading | offline | outdated | failed, "read_at": 上次读到的时刻}``。
     ``refresh``：同时请电脑按这位客户即时读一次（读好前先给快照里的）；``book``：已有的草稿冻结的那本；``docnums``：这次读
     同时按单号查这几张在账套里的状态（CC 桌面版 1.12.22 起，结果多一项 ``looked_up``，见 `snapshot.looked_up`）。"""
     guard.require(WRITE)
@@ -558,9 +558,11 @@ def open_invoices(company, customer, day=None, refresh=True, exclude=None, book=
                                                                        "available")}}
              for value in rows.values() if value["available"] > 0]
     items.sort(key=lambda item: item["offset"])  # 抵减单列在发票下面（主会话 11-28）
+    # 这几张最早的那次读取：写后回执只更新其中一张的时刻，整份是最早那次读齐的
+    read_at = min((str(item["read_at"])[:19] for item in items if item.get("read_at")), default="")
     for item in items:
         item.pop("read_at", None)
-    found = {"items": items, "refresh": state, "book": book["key"], "customer": customer}
+    found = {"items": items, "refresh": state, "book": book["key"], "customer": customer, "read_at": read_at}
     if docnums:
         found["looked_up"] = snapshot.looked_up(book["key"], customer, docnums) if state == snapshot.READY else {}
     return found

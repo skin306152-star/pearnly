@@ -30,6 +30,7 @@ def prepare(lab, manifest):
     seeded = seed(lab, manifest, tag)
     first, second = seeded["invoices"]
     single = _single(lab, manifest, seeded, tag)
+    fresh = _fresh(lab, manifest, seeded)
     events = [["postback", "a=col&s=start"], ["text", seeded["customer"]],
               ["postback", f"a=col&s=inv&v={first}"], ["postback", f"a=col&s=inv&v={second}"],
               ["postback", "a=col&s=invoices&v=done"], ["postback", "a=col&s=method&v=BB"], ["text", "500"],
@@ -49,7 +50,7 @@ print(json.dumps({{"variant": line_menu.wanted_variant({COLLECTOR!r}), "sales": 
 """)
     return {**seeded, "tag": tag, "name": card.get("name") or "", "version": card.get("version"), "menu": menu,
             "steps": [row["step"] for row in ran], "errors": [row["error"] for row in ran if row["error"] or not row["handled"]],
-            "card_buttons": postbacks(ran[-1]["messages"]), "cases": [], "single": single,
+            "card_buttons": postbacks(ran[-1]["messages"]), "cases": [], "single": single, "fresh": fresh,
             "picker": {key: picker.get(key) for key in ("type", "mode", "initial", "max")}, "today": today.isoformat(),
             "earlier": earlier, "future_text": "\n".join(message.get("text", "") for message in ran[-2]["messages"]),
             "card_text": json.dumps(ran[-1]["messages"], ensure_ascii=False)}
@@ -95,6 +96,56 @@ print("{{}}")
 """)
 
 
+def _rows(lab, seeded, site) -> list:
+    """这位客户此刻快照里的行（按读回的写法，可再落回去）。"""
+    return lab.python(site, f"""
+from pearnly_erp_portal.collection import snapshot
+print(json.dumps([{{"docnum": row.docnum, "rectyp": row.rectyp, "docdat": str(row.doc_date), "customer": row.customer, "salesman": row.salesman or "",
+                   "department": row.department or "", "net": str(row.net), "received": str(row.received), "remaining": str(row.remaining)}}
+                  for row in snapshot.rows({seeded["book"]!r}, {seeded["customer"]!r})], default=str))
+""")
+
+
+def _land(seeded, rows) -> str:
+    """站点里跑的一行：电脑按这位客户读回了 ``rows``。"""
+    return (f"snapshot.replace({seeded['company']!r}, {seeded['book']!r}, json.loads({json.dumps(rows, ensure_ascii=False)!r}), "
+            f"frappe.utils.now_datetime().isoformat(), customer={seeded['customer']!r}); frappe.db.commit()")
+
+
+def _fresh(lab, manifest, seeded) -> dict:
+    """D-123（12-26 真机）：上次读到的只有第一张，账套里又开了第二张。``read``：等到电脑读完（按请求主题叫醒的真路径）再出卡，两张都在；
+    ``late``：等不到；``offline``：电脑没连——后两种列上次读到的那张、写明原因与时刻、不替人选。跑完快照回到两张。"""
+    site, code = manifest["site"], seeded["customer"]
+    kept = _rows(lab, seeded, site)
+    first = [row for row in kept if row["docnum"] == seeded["invoices"][0]]
+    done = f"""
+def finished():
+    now["state"] = snapshot.READY
+    {_land(seeded, kept)}
+    line_receipt.wake_topic("cc-request:" + snapshot.request_key({seeded["book"]!r}, {code!r}))
+line_receipt.Timer = lambda seconds, function: types.SimpleNamespace(daemon=True, start=finished)
+"""
+    out = {}
+    try:
+        for way, state, extra in (("late", "reading", ""), ("offline", "offline", ""), ("read", "reading", done)):
+            ran = line_events(lab, site, [["postback", "a=col&s=start"], ["text", code]], extra=f"""
+{_land(seeded, first)}
+now = {{"state": {state!r}}}
+snapshot.request = lambda *args, **kwargs: now["state"]
+{extra}""")["events"][-1]
+            quick = ((ran["messages"] or [{}])[-1].get("quickReply") or {}).get("items") or []
+            out[way] = {"step": ran["step"], "error": ran["error"], "order": ran["session"].get("order"), "picked": ran["session"].get("picked"),
+                        "replies": len(ran["messages"]), "buttons": [item["action"].get("label") for item in quick],
+                        "text": json.dumps(ran["messages"], ensure_ascii=False)}
+        return out
+    finally:
+        lab.python(site, f"""
+from pearnly_erp_portal.collection import snapshot
+{_land(seeded, kept)}
+print("{{}}")
+""")
+
+
 def cleanup(lab, manifest, params):
     restore(lab, manifest, params)
 
@@ -129,6 +180,7 @@ def judge(params, results, camera_code=None):
     seen = next((r.get("value") or {} for r in results if r.get("step") == "改草稿"), {})
     before = seen.get("before") or {}
     single = {way: row for way, row in params["single"].items() if way != "back"}
+    fresh = params["fresh"]
     back, party, first = params["single"]["back"], f"{params['customer']} flow collect {params['tag']}", params["invoices"][0]
     return [
         {"case": "a customer with one open invoice goes straight to the method question however chosen, then to the card",
@@ -139,6 +191,14 @@ def judge(params, results, camera_code=None):
          "ok": back["steps"] == ["customer", "method", "method", "method", "customer", ""] and not back["errors"]
          and all(back["ends"][at] == ["更换客户", "取消"] for at in (1, 2, 3)) and back["texts"][2].split("\n")[0] == party
          and back["texts"][3].split("\n")[0] == f"没有找到客户「zz-{params['tag']}-none」" and back["texts"][5] == "已取消"},
+        {"case": "the invoice card waits for the read and has the invoice issued since the last one", "seen": fresh["read"],
+         "ok": fresh["read"]["order"] == params["invoices"] and not fresh["read"]["picked"] and fresh["read"]["replies"] == 1
+         and "上次读取" not in fresh["read"]["text"] and fresh["read"]["buttons"] == ["更换客户", "取消"] and not fresh["read"]["error"]},
+        {"case": "when it cannot be read the last read is listed with the reason and time, and nothing is picked",
+         "seen": {way: fresh[way] for way in ("late", "offline")},
+         "ok": all(row["step"] == "invoices" and row["order"] == params["invoices"][:1] and not row["picked"] and not row["error"]
+                   and row["replies"] == 1 and row["buttons"] == ["刷新", "更换客户", "取消"] for row in (fresh["late"], fresh["offline"]))
+         and "正在读取 Express · 上次读取 " in fresh["late"]["text"] and "未连接电脑 · 上次读取 " in fresh["offline"]["text"]},
         {"case": "every LINE step was answered in order", "seen": {"steps": params["steps"], "errors": params["errors"]},
          "ok": params["steps"] == EXPECTED and not params["errors"]},
         {"case": "before the card the calendar opens on today and stops at today; tomorrow is asked again",

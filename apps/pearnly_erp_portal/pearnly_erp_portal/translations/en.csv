@@ -432,6 +432,7 @@ Could not connect to MR.ERP,Could not connect to MR.ERP
 Could not create the cash supplier in MR.ERP.,Could not create the cash supplier in MR.ERP.
 Could not enter this document in Express,Could not enter this document in Express
 Could not read the MR.ERP master data.,Could not read the MR.ERP master data.
+Could not read the account set,Could not read the account set
 Could not read this document. Please send it again.,Could not read this document. Please send it again.
 Could not record this collection,Could not record this collection
 Could not record this document. Please try again.,Could not record this document. Please try again.
@@ -894,6 +895,7 @@ Last Receipt,Last Receipt
 Last counted at,Last counted at
 Last counted by,Last counted by
 Last page,Last page
+Last read {0},Last read {0}
 Last transacted,Last transacted
 Late receipts,Late receipts
 Leave all unchecked to allow every company,Leave all unchecked to allow every company

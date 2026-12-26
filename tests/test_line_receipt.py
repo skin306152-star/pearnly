@@ -473,7 +473,8 @@ CALLERS = {"entering": {"result", "_await"},  # result：只在 final（再点�
            # 同 ERP result 对要人处理的等待当场回）
            "_entering": {"reply", "show", "_outcome"}, "_wait_accounts": {"_ask_account"},
            "_wait_read": {"_pick_customer", "_answer_invoices_done"},
-           "reading_text": {"_pick_customer"}}
+           # old_read_text：等不到时列的是上次读到的发票，卡上写明还在读、上次几点读的（D-123，12-26）
+           "reading_text": {"_pick_customer", "old_read_text"}}
 # 这些函数必须真的交给 line_receipt.start（兜底只在等不到时发）
 WAITERS = {ERP + "handlers.py": {"_await"}, ERP + "line_collection.py": {"_release", "_wait_read"},
            COWORK + "save.py": {"reply"}, COWORK + "flow.py": {"_wait_accounts"}}
