@@ -263,15 +263,53 @@ def test_two_items_on_one_voucher_line_each_take_their_own_difference(book):  # 
         assert (master["TOTBAL"], round(master["TOTVAL"], 2), round(master["MREMVAL"], 2)) == (16.0, worth, worth)
 
 
-def test_a_row_kind_not_wired_yet_leaves_the_chain_alone(book):  # noqa: F811
-    """调减落在补录的进货后面（真机第 7 组里 Express 会把它的成本与凭证一起改）：这一种的凭证改法还没接，整条链不重算，
-    后面的销货也不动，回执点出来。"""
+def _mixed(book, *later):  # noqa: F811
+    """真机第 7 组的底子：12-01 进 10 × 100、12-05 赊销 3，再接 ``later``。"""
     _open_book(book, "A", False)
     _do(book, IN, "691201", 10, 1000)
     _do(book, SELL, "691205", 3, 0)
-    assert _write(book, _entry("JU", [_line(CODE, -1)], docdate_be="691207")).ok
+    return [later_doc(book) for later_doc in later]
+
+
+def test_a_decrease_after_the_late_receipt_takes_its_new_cost_like_the_sample(book):  # noqa: F811
+    """真机第 7 组 r0 → r1：补录 12-03 进 10 × 400 后，12-07 调减的那 1 个从 100 变 250，货值带负号，凭证贷存货、借对方科目同改。
+    （样本里它前面还有一张退货、后面有一张退供应商，这里只有销货与调减：调减时的均价同样是 4,250 ÷ 17 = 250。）"""
+    (cut,) = _mixed(book, lambda b: _write(b, _entry("JU", [_line(CODE, -1)], docdate_be="691207")))
+    assert cut.ok, cut.error
+    row = _rows(book, "STCRD", DOCNUM=cut.docnum)[0]
+    assert (row["XTRNVAL"], row["TRNVAL"], row["XUNITPR"]) == (-100.0, -100.0, 100.0)
+    res = _do(book, IN, "691203", 10, 4000)
+    row = _rows(book, "STCRD", DOCNUM=cut.docnum)[0]
+    assert (row["XTRNVAL"], row["TRNVAL"], row["XUNITPR"], row["UNITPR"], row["MREMBAL"], row["MREMVAL"]) == (-250.0, -250.0, 250.0, 250.0, 17.0, 4250.0)
+    assert sorted((str(r["TRNTYP"]).strip(), float(r["AMOUNT"])) for r in _rows(book, "GLJNLIT", VOUCHER=cut.docnum)) == [("0", 250.0), ("1", 250.0)]
+    assert stock_recost.NOTE_LEFT not in res.notes and res.notes[stock_recost.NOTE_DONE]["count"] == 2
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (16.0, 4000.0)
+
+
+def test_a_row_kind_not_wired_yet_leaves_the_chain_alone(book):  # noqa: F811
+    """盘亏落在补录的进货后面：这一种的凭证改法还没接，整条链不重算，后面的销货也不动，回执点出来。"""
+    _mixed(book)
+    assert _write(book, _entry("TK", [_line(CODE, -1)], docdate_be="691207")).ok
     before = {_key(row): row["XTRNVAL"] for row in _rows(book, "STCRD", STKCOD=CODE)}
     res = _do(book, IN, "691203", 10, 4000)
     after = {_key(row): row["XTRNVAL"] for row in _rows(book, "STCRD", STKCOD=CODE)}
     assert {key: after[key] for key in before} == before
     assert res.notes[stock_recost.NOTE_LEFT] == [{"code": CODE, "from": "2026-12-03", "why": stock_recost.WHY_KIND}]
+
+
+def test_a_customer_return_after_a_changed_row_stops_the_replay():
+    """拿掉这道保险就红：退货的货值跟着原销货的成本走，哪张对哪张还没接——退货前面有行的成本变了，这条链不重走。"""
+    from companion import stock_replay
+
+    def card(number, head, posopr):
+        return stock_recost.Card(number, {"POSOPR": posopr, "DOCNUM": head[9:21]}, stock_replay.Move(head, Decimal(1)))
+
+    sale, back = card(1, "202612059IV0000045     1", "9"), card(2, "202612062SR0000001     1", "2")
+    changed = stock_recost.Result(None, [], {}, costs=[(sale, Decimal(300), Decimal(750))])
+    with pytest.raises(stock_recost.Left) as left:
+        stock_recost._no_return_after_a_change([sale, back], changed)
+    assert left.value.why == stock_recost.WHY_KIND
+    stock_recost._no_return_after_a_change([back, sale], stock_recost.Result(None, [], {}))                       # 没有行变：不拦
+    early = card(3, "202612012SR0000000     1", "2")
+    stock_recost._no_return_after_a_change([early, sale], changed)                                                  # 退货在变了的行前面：不拦
