@@ -905,7 +905,7 @@ class LineAskTest(unittest.TestCase):
 
     # ── 卡片「保存」时还要人选（D-116，同 ERP D-115） ──
 
-    def save_card(self):
+    def save_card(self, name="H1"):
         """点卡上的「保存」：判定替身里还有没定的项就回「需要选择」+ ``open``（同 `card_save.save`），否则记成推出去了。"""
         pushed = self.pushed = getattr(self, "pushed", [])
 
@@ -920,7 +920,86 @@ class LineAskTest(unittest.TestCase):
                 mock.patch.object(ask, "_card_of", return_value={"target": "Express"}), \
                 mock.patch.object(save, "_edit", return_value={"type": "action", "action": {"type": "uri", "label": "Edit", "uri": "x"}}), \
                 mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.sent.append(messages) or True):
-            save.reply("H1", "tok")
+            save.reply(name, "tok")
+
+    def tap_saving(self, label, message=None):
+        """点题的按钮；这一步问完要保存的照卡片「保存」存（记进 ``pushed``）。"""
+        with mock.patch.object(save, "_save", side_effect=lambda name, cancel=False: (
+                self.pushed.append(name) or {"saved": True}, {"type": "text", "text": "Saved"})), \
+                mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.sent.append(messages) or True):
+            self.tap(label, message)
+
+    def busy_save(self):
+        """H1 的卡已出；正在答 H2 的题时点 H1 的「保存」（这时 H1 也有一道没答的题）。回 H2 的那道题。"""
+        self.arrive("H1")
+        self.backend.docs = {"H2": [dict(PAY_OPEN, subject="purchase|2")]}
+        self.arrive("H2")
+        asked = self.last()
+        self.backend.docs["H1"] = [PAY_OPEN]
+        self.save_card()
+        return asked
+
+    def test_save_while_another_ticket_is_being_asked_queues_it_and_saves_after_its_own_answers(self):
+        # D-124（12-26 三星，ERP 同一处）：正在答别的票时点「保存」，原来只回「需要选择」，【编辑】又被在问的那道题顶掉
+        asked = self.busy_save()
+        self.assertEqual([(row["text"], self.labels(row)) for row in self.sent[-1]], [("line.queue.waiting", self.labels(asked))])
+        state = self.payload()["tickets"]
+        self.assertEqual((state["current"]["name"], state["current"]["prompt"], [row["name"] for row in state["queue"]]),
+                         ("H2", asked, ["H1"]))              # 在问的不变，重带的仍是整道题，不是「排队中」那句
+        self.tap_saving("Cash", asked)                       # H2 答完出卡，接着问 H1
+        self.assertEqual(self.sent[-1][0]["card"], "H2")
+        self.assertIn("H1", self.last()["text"])
+        self.assertEqual(self.pushed, [])
+        self.tap_saving("Credit")
+        self.assertEqual(self.pushed, ["H1"])                # 问完就存，不再出它的卡
+        self.assertEqual(self.sent[-1], [{"type": "text", "text": "Saved"}])
+        self.assertEqual([row["card"] for row in self.cards_sent()], ["H1", "H2"])
+
+    def test_save_tapped_again_on_the_ticket_being_asked_or_queued_does_not_queue_it_twice(self):
+        self.busy_save()
+        self.save_card()
+        self.assertEqual([row["name"] for row in self.payload()["tickets"]["queue"]], ["H1"])
+        prompt = self.payload()["tickets"]["current"]["prompt"]
+        self.save_card("H2")                                 # 在问的就是它：再出这道题
+        self.assertEqual(self.sent[-1], [prompt])
+        self.assertEqual([row["name"] for row in self.payload()["tickets"]["queue"]], ["H1"])
+
+    def test_a_queued_save_cancelled_from_its_card_is_neither_asked_nor_saved(self):
+        asked = self.busy_save()
+        self.settled.add("H1")
+        self.tap_saving("Cash", asked)
+        self.assertEqual([row.get("card") for row in self.sent[-1]], ["H2"])
+        self.assertEqual((self.pushed, self.payload()["tickets"]["queue"], self.payload()["tickets"]["current"]), ([], [], None))
+
+    def test_a_queued_save_with_nothing_left_to_ask_gets_its_card_when_the_reply_already_says_something(self):
+        asked = self.busy_save()
+        self.backend.docs["H1"] = []                         # 别处记住了答案：轮到时一道题都不剩
+        self.arrive("H3")
+        self.tap_saving("Cash", asked)                       # 这一步已有 H2 的卡要回：出 H1 的卡，后面的照常
+        self.assertEqual([row.get("card") for row in self.sent[-1]], ["H2", "H1", "H3"])
+        self.assertEqual(self.pushed, [])
+        self.assertIsNone(getattr(ask.frappe.local, ask.SAVING, None))
+
+    def test_a_queued_save_with_nothing_left_to_ask_and_nothing_else_to_say_is_saved_and_the_rest_stays_queued(self):
+        self.busy_save()
+        self.backend.docs["H1"] = []
+        self.arrive("H3")
+        self.settled.add("H2")                               # 在问的那张在别处处理掉了：点【继续】，这一步没有别的话
+        with mock.patch.object(save, "_save", side_effect=lambda name, cancel=False: (
+                self.pushed.append(name) or {"saved": True}, {"type": "text", "text": "Saved"})), \
+                mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.sent.append(messages) or True):
+            ask.step("U1", "a=cowork_item&v=more&n=1", "tok")
+        self.assertEqual(self.pushed, ["H1"])                # 就此保存，停在它上面；H3 还排着
+        self.assertEqual([row["name"] for row in self.payload()["tickets"]["queue"]], ["H3"])
+
+    def test_a_ticket_arriving_meanwhile_gives_the_queued_save_its_card(self):
+        self.busy_save()
+        self.backend.docs["H1"] = []
+        self.settled.add("H2")
+        self.arrive("H3")                                    # 识别完那一步不替人保存：两张都出卡
+        self.assertEqual([row.get("card") for row in self.sent[-1]], ["H1", "H3"])
+        self.assertEqual(self.pushed, [])
+        self.assertIsNone(getattr(ask.frappe.local, ask.SAVING, None))
 
     def test_save_with_a_choice_still_open_asks_it_in_line_and_saves_once_answered(self):
         self.arrive("H1")                                   # 出卡时没有题

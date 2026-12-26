@@ -155,9 +155,8 @@ def _next(payload) -> list:
     out = []
     state = _state(payload)
     ticket = state["queue"].pop(0)
-    # 从排队 / 名单里再开始的票都按普通票问完出卡（人再点一次保存）：「问完要保存」只给卡片「保存」时当场接着问的那一张（D-116，
-    # :func:`questions_on_save`）。排队里的这一步（到达、【继续】、读完放回）不走保存那一条，问完就存会丢卡（审查 12-25）
-    ticket.pop("save", None)
+    if not _open([ticket]):
+        return out  # 排着的时候从卡片上取消、在网页上推送或删掉了（D-124：卡片「保存」排进来的，卡在人眼前）
     state["carry_of"] = _entry(ticket)  # 这一页装不下它时（``carry``）知道是哪张，还算没出卡
     _start(payload, ticket, out)
     return out
@@ -463,9 +462,13 @@ def _rest(payload, ticket, messages) -> bool:
     return _precheck(payload, ticket, messages)
 
 
-def _run(payload, messages) -> list:
+def _run(payload, messages, saves=True) -> list:
     """当前没有在问的：排着的票（先上一页留下的 ``carry``）逐张开始，有题的出第一题、停在这一张；没题的直接出卡。一次回复装不下
-    的停住，末尾接「还有 N 张」+【继续】（共用 `line_ui.more.fill`）。"""
+    的停住，末尾接「还有 N 张」+【继续】（共用 `line_ui.more.fill`）。
+
+    ``saves``：调用方会照卡片「保存」存这一步问完的那张（:func:`_saved`，只有 :func:`step` 与 :func:`text`）。卡片「保存」排进来的
+    （票上 ``save``，D-124）轮到时一道题都不剩：这一步还没有别的话就记成要存的、停在它上面（一个回复令牌只等得了一张的回执）；
+    有别的话、或调用方不存（:func:`arrive`）就出它的卡，不丢。"""
     state = _state(payload)
     if _saving():
         return _prompted(state, messages)  # 这一步刚问完一张、要照卡片「保存」存：排着的留到下一次动作（「还有 N 张」随保存结果带上）
@@ -473,8 +476,19 @@ def _run(payload, messages) -> list:
     if not state.get("current"):
         line_ask.stop(payload)  # 不该有残留的提问（例如上一张出错时）
         payload.pop(items.ASKING, None)
+    said = [bool(messages or state.get("carry"))]
+
+    def start():
+        out = _next(payload)
+        ticket = _saving()
+        if ticket and (said[0] or not saves):
+            forget_saving()
+            out += _card(ticket)
+        said[0] = said[0] or bool(out)
+        return out
+
     if not state.get("current"):
-        page, carry = line_more.fill(messages, lambda: _next(payload), lambda: bool(state.get("current")),  # loop-query: 一次上传的几张票，有题即停、逐张出卡
+        page, carry = line_more.fill(messages, start, lambda: bool(state.get("current") or _saving()),  # loop-query: 一次上传的几张票，有题即停、逐张出卡
                                      lambda: len(state["queue"]), _more_data, state.pop("carry", None))
         messages[:] = page
         if carry is not None:
@@ -490,7 +504,7 @@ def _names(state) -> set:
     return {ticket.get("name") for ticket in state["queue"]} | ({current.get("name")} if current else set())
 
 
-def _merged(line_user_id, payload, seen, messages) -> None:
+def _merged(line_user_id, payload, seen, messages, saves=True) -> None:
     """写回会话前再读一次，并上别人刚排进来的票（``seen`` 外的，`arrive` 交进来的）：一次发几张、几张同时识别完时，读会话与
     写回之间有人排进来，整份写回会把它盖掉、那张一直不出卡（同 ERP 12-03 拼车 E9）。此刻没在问的，并进来的接着开始。"""
     state = _state(payload)
@@ -500,7 +514,7 @@ def _merged(line_user_id, payload, seen, messages) -> None:
     if extra:
         state["queue"].extend(extra)
         if not state.get("current"):
-            _run(payload, messages)
+            _run(payload, messages, saves)
 
 
 # ── 对外入口 ──────────────────────────────────────────────────────────────────
@@ -524,8 +538,8 @@ def arrive(line_user_id, records, pending) -> list:
         _adopted, known = _adopt(line_user_id, payload)
         seen = _names(state)
         open_prompt = (state.get("current") or {}).get("prompt")
-        messages = [] if state.get("current") else _run(payload, [])
-        _merged(line_user_id, payload, seen, messages)
+        messages = [] if state.get("current") else _run(payload, [], saves=False)
+        _merged(line_user_id, payload, seen, messages, saves=False)
         # 正在问别的：新票排在后面，只回「排队中」、当前这道题的按钮挂在这句上（共用 `question.queued`，同 ERP；D-74）
         messages = question.queued(line_user_id, open_prompt) if open_prompt else _prompted(state, messages)
         _keep(line_user_id, payload, known)
@@ -612,7 +626,8 @@ def _card_of(name) -> dict:
 def ask_before_save(line_user_id, name, reply_token) -> bool:
     """卡片「保存」时这张还有要人选的（D-116，同 ERP D-115：原来只回「需要选择」+【编辑】，不说选什么）：照出卡前同一套接着问
     （开头那段 → 按行追问 → 写账前置判定剩下的），问完照卡片「保存」存（:func:`step` → :func:`_saved`）。
-    回 False：不在这里问（会话归别的流程、正在问别的票、出卡前那套问不出题——只能在编辑页定的），调用方照旧回原因 +【编辑】。
+    正在问别的票：排到它后面、回「排队中」（D-124，:func:`questions_on_save`）。
+    回 False：不在这里问（会话归别的流程、出卡前那套问不出题——只能在编辑页定的），调用方照旧回原因 +【编辑】。
     会话已过期的接着开一段（只放这张的提问）。"""
     messages = questions_on_save(line_user_id, name)
     if messages is None:
@@ -623,20 +638,22 @@ def ask_before_save(line_user_id, name, reply_token) -> bool:
 
 def questions_on_save(line_user_id, name):
     """同 :func:`ask_before_save`，只回要发的消息（这张的第一道题），由调用方发；问不了回 None。也给等科目表读完再存的那一步用
-    （`line.save.resume`：结果用等着的那张回复令牌回）。"""
+    （`line.save.resume`：结果用等着的那张回复令牌回）。
+
+    正在问别的票（D-124）：这张排到它后面、票上留着 ``save``，回「排队中」+ 当前这道题的按钮，轮到它再接着问；在问的就是这张，再出这道题。"""
     forget_saving()
     if not line_user_id or _elsewhere(line_user_id):
         return None
     with line_session.serialized(line_user_id):
         payload = _session(line_user_id)
         state = _state(payload)
-        if state.get("current"):
+        current = state.get("current") or {}
+        if current and not current.get("prompt"):
             return None
+        if current.get("name") == name:
+            return [current["prompt"]]
         _adopted, known = _adopt(line_user_id, payload)
         state["to"] = line_user_id
-        # 同 :func:`_run` 开始前：没有在问的就不该有残留的提问（例如上一张出错时），免得这张排在别人的题后面
-        line_ask.stop(payload)
-        payload.pop(items.ASKING, None)
         # 这张在会话里的别的副本（排着的、等科目表读完的、上一页装不下留着的）都拿掉：问完存了，不再出一张卡或从头再问
         state["queue"] = [row for row in state["queue"] if row.get("name") != name]
         state["reading"] = [row for row in state["reading"] if row.get("name") != name]
@@ -644,6 +661,13 @@ def questions_on_save(line_user_id, name):
             state.pop("carry", None)
             state.pop("carry_of", None)
         ticket = {"name": name, "card": _card_of(name), "answers": [], "save": True}
+        if current:
+            state["queue"].insert(0, ticket)
+            _keep(line_user_id, payload, known)  # overwrite-ok: 本人的串行块里（line_session.serialized）读会话再写回，同 arrive / step
+            return question.queued(line_user_id, current["prompt"])
+        # 同 :func:`_run` 开始前：没有在问的就不该有残留的提问（例如上一张出错时），免得这张排在别人的题后面
+        line_ask.stop(payload)
+        payload.pop(items.ASKING, None)
         messages = []
         asking = _start(payload, ticket, messages)
         if not asking or _saving():

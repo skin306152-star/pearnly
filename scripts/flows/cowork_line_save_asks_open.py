@@ -6,6 +6,7 @@
 - 点保存：回的是付款方式那道题，不是「需要选择」+【编辑】；这时没有推送；
 - 先拿同样的另一张走一遍取消（D-120，12-26 ERP 三星同一处）：出了题不答，从卡片上点「取消」——票删掉，题跟着没了，旧按钮只回已失效；
   接着这一张照样出得了题；
+- 正在答一张的题时点另一张的「保存」（D-124，12-26 ERP 三星同一处）：回「排队中」、按钮仍是在问的那道题的；在问的那张取消后接着问排着的这张；
 - 点「Credit」（不预选，按名字点）：照卡片「保存」同一条存，回保存那一步的话（实验栈没有写账电脑，同直接点保存回「没有能写的电脑」），付款方式重新记住；
   会话里没有在问的票。
 不连 Express、不发 LINE、不调模型。
@@ -55,9 +56,11 @@ fields = {{"direction": "purchase", "seller_name": "Flow seller", "seller_tax": 
 pages = [{{"page_index": 1, "fields": fields}}]
 made = storage.create_recognized(ws, pages, uuid4().hex, source="cowork_line", confidence="high", ai_raw=pages)
 name = made["name"]
-pages2 = [{{"page_index": 1, "fields": {{**fields, "invoice_number": "FLOW-SB-{tag}"}}}}]
-other = storage.create_recognized(ws, pages2, uuid4().hex, source="cowork_line", confidence="high", ai_raw=pages2)["name"]
-storage.set_push_targets([name, other], conn["name"], "FLOWSA", "express")
+def another(mark):
+    rows = [{{"page_index": 1, "fields": {{**fields, "invoice_number": f"FLOW-{{mark}}-{tag}"}}}}]
+    return storage.create_recognized(ws, rows, uuid4().hex, source="cowork_line", confidence="high", ai_raw=rows)["name"]
+other, held, queued = another("SB"), another("SC"), another("SD")  # 后两张：答着一张时点另一张的「保存」（D-124）
+storage.set_push_targets([name, other, held, queued], conn["name"], "FLOWSA", "express")
 frappe.db.commit()
 for kind, value in (("account", "5300"), ("payment", "credit")):
     application.save_choices(name, conn["name"], "FLOWSA", json.dumps([
@@ -74,7 +77,7 @@ sets = frappe.get_all("Cowork Express Choice", filters={{"connection": conn["nam
                       pluck="account_set")
 gone = remembered.forget(conn["name"], sets, "payment", ["purchase|{SELLER}"])
 frappe.db.commit()
-print(json.dumps({{"connection": conn["name"], "name": name, "other": other, "asked_at_card": asking, "gone": gone, "uid": "U-flow-sa-" + {tag!r}}}, default=str))
+print(json.dumps({{"connection": conn["name"], "name": name, "other": other, "held": held, "queued": queued, "asked_at_card": asking, "gone": gone, "uid": "U-flow-sa-" + {tag!r}}}, default=str))
 """), "cases": []}
 
 
@@ -105,6 +108,22 @@ out["cancelled"] = {{"left": bool(frappe.db.exists("Cowork OCR History", other))
 old, _waits = captured(lambda: ask.step(uid, dead[0]["data"] if dead else "a=precheck&b=x", "flow-token-c"))
 frappe.db.commit()
 out["old_button"] = {{"said": texts(old), "buttons": bool(old and old[-1] and old[-1][-1].get("quickReply"))}}
+held, queued = {params['held']!r}, {params['queued']!r}
+buttons = lambda found: [item["action"] for item in ((found[-1][-1] if found and found[-1] else {{}}).get("quickReply") or {{}}).get("items") or ()]
+cancel = lambda found: next((o["data"] for o in reversed(buttons(found)) if o.get("type") == "postback"), "a=precheck&b=x")  # 题上最后一个按钮是「取消」
+exists = lambda history: bool(frappe.db.exists("Cowork OCR History", history))
+one, _waits = captured(lambda: save.reply(held, "flow-token-d"))
+frappe.db.commit()
+two, _waits = captured(lambda: save.reply(queued, "flow-token-e"))
+frappe.db.commit()
+out["queue"] = {{"asked": [o.get("label") for o in buttons(one)], "said": texts(two), "same_buttons": buttons(two) == buttons(one),
+                "ref": [row["name"] for row in (flow.choices(uid).get("tickets") or {{}}).get("queue") or ()]}}
+three, _waits = captured(lambda: ask.step(uid, cancel(two), "flow-token-f"))
+frappe.db.commit()
+out["queue"].update(then=texts(three), next_buttons=[o.get("label") for o in buttons(three)], first=exists(held), second=exists(queued))
+captured(lambda: ask.step(uid, cancel(three), "flow-token-g"))
+frappe.db.commit()
+out["queue"].update(end=exists(queued), left=(flow.choices(uid).get("tickets") or {{}}).get("current"))
 sent, waits = captured(lambda: save.reply(name, "flow-token-1"))
 frappe.db.commit()
 first = sent[-1][-1] if sent and sent[-1] else {{}}
@@ -136,6 +155,12 @@ print(json.dumps(out, ensure_ascii=False, default=str))
          "ok": len(got.get("other_asked") or []) >= 3 and got.get("cancelled", {}).get("left") is False and got["cancelled"]["after"] == 1},
         {"case": "再点那道题的旧按钮：只回一句已失效，不再带出同一题", "seen": got.get("old_button"),
          "ok": len((got.get("old_button") or {}).get("said") or []) == 1 and len(got["old_button"]["said"][0]) == 1 and not got["old_button"]["buttons"]},
+        {"case": "正在答一张的题时点另一张的保存：回「排队中」、按钮还是在问的那道题的", "seen": got.get("queue"),
+         "ok": len((got.get("queue") or {}).get("asked") or []) >= 3 and [len(batch) for batch in got["queue"]["said"]] == [1]
+         and got["queue"]["same_buttons"] and got["queue"]["ref"] == [params["queued"]]},
+        {"case": "在问的那张取消后接着问排着的这张；这张再取消就都没了", "seen": got.get("queue"),
+         "ok": len(((got.get("queue") or {}).get("then") or [[]])[-1]) == 2 and got["queue"]["next_buttons"] == got["queue"]["asked"]
+         and got["queue"]["first"] is False and got["queue"]["second"] is True and got["queue"]["end"] is False and not got["queue"]["left"]},
         {"case": "点保存：回的是付款方式那道题，不是「需要选择」+【编辑】；这时没有推送", "seen": got,
          "ok": len(first.get("options") or []) >= 2 and not first.get("edit") and not got.get("pushed_after_first")},
         # 实验栈没有能写这本账套的电脑：卡片「保存」在这里回「没有能写的电脑」那句（同直接点保存），所以看的是回的是保存那一步的话

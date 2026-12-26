@@ -127,7 +127,7 @@ def _save_card(name, reply_token, act=None):
     doc, result, messages = _saved(name, act)
     if result.get("open") and act is None:
         # 还有没答的题（D-115：同一批另一张刚建出这件物料、这张写的单位不同）：照出卡前那套在 LINE 里接着问，问完照常保存；
-        # 问不了的（正在答别的票、会话归别的流程）照旧回要定的项 +【编辑】
+        # 正在答别的票就排在它后面、回「排队中」（D-124）；问不了的（会话归别的流程）照旧回要定的项 +【编辑】
         from pearnly_erp_portal.integrations import line_questions
 
         line_user_id = getattr(frappe.local, line_out.USER, None) or doc.line_user_id

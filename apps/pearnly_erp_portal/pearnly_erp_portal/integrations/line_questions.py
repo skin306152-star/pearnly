@@ -474,9 +474,11 @@ def more(line_user_id, reply_token):
 
 
 def _start_next(payload) -> list:
-    """排着的下一张开始：先账套组与对方档，再物料与仓库，再写前判定；没有题就出卡。回它这次要出的消息。"""
-    doc = _ready(payload[WAITING].pop(0))
+    """排着的下一张开始：先账套组与对方档，再物料与仓库，再写前判定；没有题就出卡（问完要保存的照常保存）。回它这次要出的消息。"""
+    name = payload[WAITING].pop(0)
+    doc = _ready(name)
     if doc is None:
+        _forget_save(payload, name)  # 排着的时候从卡片上取消、在网页上提交了
         return []
     payload[CARRY_OF] = doc.name  # 这一页装不下它时（:data:`CARRY`）知道是哪张
     line_items.adopt(doc, payload)  # 这一批刚在 LINE 里选过的仓沿用
@@ -491,12 +493,22 @@ def _drive(payload, messages=()) -> list:
     _release(payload)  # 等主档等够了还没被叫醒的：照出卡（这个人此刻在 LINE 里有动作）
     if _busy(payload):
         return list(messages)
-    # 刚存下一张要等回执的（:data:`AWAITING`）：它的结果 / 兜底排在这一页最前面（`handlers._await`），装页时先占一条，不让末尾那条被截掉
+    # 刚存下一张要等回执的（:data:`AWAITING`）：它的结果 / 兜底排在这一页最前面（`handlers._await`），装页时先占一条（``None``），不让末尾那条被截掉
     room = [None] if getattr(frappe.local, AWAITING, None) else []
+
+    def start():
+        """一次回复只等得了一张的回执：已有一张在等，下一张又是问完要保存的（D-124）就停在这里，点【继续】再开始它。"""
+        if not getattr(frappe.local, AWAITING, None):
+            messages = _start_next(payload)
+            return [None, *messages] if getattr(frappe.local, AWAITING, None) else messages
+        if payload[WAITING][0] in (payload.get(SAVE_AFTER) or ()):
+            return [line_more.message(len(payload[WAITING]), _more_data(len(payload[WAITING])))]
+        return _start_next(payload)
+
     # overwrite-ok: 读改写收单在 `_start_next`（基线登记的存量）；这里只按页转交它出的消息
-    messages, carry = line_more.fill([*room, *messages], lambda: _start_next(payload), lambda: _busy(payload),  # loop-query: 一个文件里的几张票逐张开始，遇到要问的就停
+    messages, carry = line_more.fill([*room, *messages], start, lambda: _busy(payload),  # loop-query: 一个文件里的几张票逐张开始，遇到要问的就停
                                      lambda: len(payload.get(WAITING) or ()), _more_data, payload.pop(CARRY, None))
-    messages = messages[len(room):]
+    messages = [message for message in messages if message is not None]
     if carry is not None:
         payload[CARRY] = carry
     else:
@@ -529,6 +541,17 @@ def _keep(line_user_id, payload, seen, messages=(), known=()) -> list:
     return messages
 
 
+def _queued(line_user_id) -> list:
+    """正在答别的票、这张排在后面：回一句「排队中」，在问的那道题的按钮挂在这一句上（快捷回复只挂在最后一条上）；不再整段重发题目——
+    一次发 5 张时同一道题连出 5 遍（12-03 拼车 E9）。共用 `question.queued`（同 Cowork，12-24）：题按同一个序号重出，已发的、还在
+    待取箱里的那组按钮都照样认。"""
+    from pearnly_core.line_ui import question
+
+    asked = open_question(line_user_id)
+    return (question.queued(line_user_id, asked) if (asked or {}).get("quickReply")
+            else [_text(question.queued_text()), *([asked] if asked else [])])
+
+
 def begin(line_user_id, names):
     """识别完的几张票（`intake.run`）：回这次要发的消息（卡 / 第一题；正在问别的就排在后面、回「排队中」）。
     会话已过期或已换成别的流程（收款）回 None：调用方照旧直接出卡（卡片「保存」照判定兜底）。
@@ -553,14 +576,7 @@ def begin(line_user_id, names):
         seen = set(payload[WAITING])
         messages = _drive(payload)
         if not messages and _busy(payload):
-            # 正在答别的票：这张排在后面，回一句「排队中」，在问的那道题的按钮挂在这一句上（快捷回复只挂在最后一条上）；
-            # 不再整段重发题目——一次发 5 张时同一道题连出 5 遍（12-03 拼车 E9）。共用 `question.queued`（同 Cowork，12-24）：
-            # 题按同一个序号重出，已发的、还在待取箱里的那组按钮都照样认
-            from pearnly_core.line_ui import question
-
-            asked = open_question(line_user_id)
-            messages = (question.queued(line_user_id, asked) if (asked or {}).get("quickReply")
-                        else [_text(question.queued_text()), *([asked] if asked else [])])
+            messages = _queued(line_user_id)  # 正在答别的票：这张排在后面
         # overwrite-ok: messages 是发给 LINE 的消息，不写回收单；手里没有回复令牌，刚存下要等回执的兜底那句一起交调用方发
         return _awaited(_keep(line_user_id, payload, seen, messages, known))
 
@@ -594,7 +610,8 @@ def ask_before_save(line_user_id, name, reply_token) -> bool:
     """卡片「保存」时这张还有没答的题（D-115，12-25 真机：同一批两张票同一个新品名、单位不同，第二张保存时只回「单位 · 品名」+【编辑】，
     不说要做什么）：照出卡前同一套接着问（开头那段 → 物料与仓库 → 写账前置判定剩下的，共用出题器），问完就在那一步保存
     （:func:`_card_or_save`）；一道题都问不出（只能在编辑页定的）也在这里再存一次，回保存那一步的话（照旧是要定的项 +【编辑】）。
-    回 False：不在这里问（会话归别的流程、正在问别的票、这张已不可保存），调用方照旧回原因 +【编辑】。
+    正在问别的票（D-124）：这张排到在问的那张后面、记着问完要保存，回「排队中」+ 当前这道题的按钮，轮到它再接着问；在问的就是这张，再出
+    这道题。回 False：不在这里问（会话归别的流程、这张已不可保存），调用方照旧回原因 +【编辑】。
     会话已过期的接着开一段（只放这几项提问，不带上传前的几步）。"""
     forget_awaiting()  # 上一个事件出错留下的记号不带进这一步
     from pearnly_core import line_session
@@ -604,8 +621,14 @@ def ask_before_save(line_user_id, name, reply_token) -> bool:
     with line_session.serialized(line_user_id):
         payload = _session(line_user_id)
         doc = _ready(name)
-        if doc is None or _busy(payload):
+        if doc is None:
             return False
+        busy = _busy(payload)
+        if busy and _held(payload)[:1] == [name]:
+            question = open_question(line_user_id)
+            if question:
+                send(line_user_id, [question], reply_token)
+            return bool(question)
         known = _adopt(line_user_id, payload, [name])
         payload[WAITING] = [row for row in payload.get(WAITING) or () if row != name]
         if not payload[WAITING]:
@@ -613,6 +636,11 @@ def ask_before_save(line_user_id, name, reply_token) -> bool:
         _forget_save(payload, name)
         payload[SAVE_AFTER] = [*(payload.get(SAVE_AFTER) or ()), name]
         seen = set(payload.get(WAITING) or ())
+        if busy:
+            payload[WAITING] = [name, *(payload.get(WAITING) or ())]
+            # overwrite-ok: 同下，本人串行块内加锁读，_keep 写回前重读并上别人新排的票
+            send(line_user_id, _keep(line_user_id, payload, seen, _queued(line_user_id), known), reply_token)
+            return True
         # overwrite-ok: 这里读出的 doc 只用来出题（同 `_start_next`）；写行选择时 line_items 自己加锁重读再写
         messages = _head(payload, doc) or _items(payload, doc)
         # overwrite-ok: 本人串行块内加锁读，_keep 写回前重读并上别人新排的票

@@ -160,7 +160,7 @@ def reply(name, reply_token, cancel=False, ask=True):
 
 def _asked(name, reply_token) -> bool:
     """卡片「保存」判出还要人选（`card_save` 的 ``open``）：照出卡前那套在 LINE 里接着问（`line.ask.ask_before_save`），问完再存；
-    问不了（正在答别的票、出卡前那套问不出题）、出错（记日志）回 False，照旧回「需要选择」+【编辑】。"""
+    正在答别的票就排在它后面、回「排队中」（D-124）；问不了（出卡前那套问不出题）、出错（记日志）回 False，照旧回「需要选择」+【编辑】。"""
     from pearnly_cowork.line import ask
 
     try:

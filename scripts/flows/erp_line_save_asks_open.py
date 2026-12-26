@@ -7,6 +7,7 @@
 - 点保存：回的是那道单位题（选项有「กล่อง」），不是「单位 · 品名」+【编辑】；这时不入账；
 - 先拿同样的另一张走一遍取消（D-120，12-26 三星）：出了单位题不答，从卡片上点「取消」——票作废，题跟着没了，旧按钮只回已失效、不再带出同一题；
   接着这一张照样出得了题（不排在那道死题后面）；
+- 正在答一张的单位题时点另一张的「保存」（D-124，12-26 三星）：回「排队中」、按钮仍是在问的那道题的；在问的那张取消后接着问排着的这张；
 - 点「กล่อง」：照常保存，收单记录已提交、ERP 采购单的这一行是 กล่อง；会话里不留「问完要保存」的记号。
 用完作废单据、删收单记录与这件物料的单位答案、停用物料、还原账套资料、清掉造的 LINE 会话。
 """
@@ -73,14 +74,16 @@ before = intake.unanswered(frappe.get_doc(intake.DOCTYPE, name))
 chosen["lines"][0].update(product=product, new=False)
 frappe.db.set_value(intake.DOCTYPE, name, "line_choices", json.dumps(chosen))
 # 同样的另一张：出了单位题以后从卡片上取消（D-120）
-second = frappe.get_doc({{"doctype": "File", "file_name": f"d120-{{tag}}.png", "is_private": 1,
-                         "content": base64.b64decode({PIXEL!r}) + tag.encode()}}).insert(ignore_permissions=True)
-other = frappe.copy_doc(frappe.get_doc(intake.DOCTYPE, name))
-other.update({{"source_file": second.file_url, "source_file_name": second.name, "file_hash": hashlib.sha256(("x" + tag).encode()).hexdigest(),
-              "line_choices": json.dumps(chosen), "result": json.dumps({{**result, "doc_no": "D120-" + tag}}, ensure_ascii=False)}})
-other = other.insert(ignore_permissions=True).name
+def copy(mark):
+    second = frappe.get_doc({{"doctype": "File", "file_name": f"{{mark}}-{{tag}}.png", "is_private": 1,
+                             "content": base64.b64decode({PIXEL!r}) + (mark + tag).encode()}}).insert(ignore_permissions=True)
+    row = frappe.copy_doc(frappe.get_doc(intake.DOCTYPE, name))
+    row.update({{"source_file": second.file_url, "source_file_name": second.name, "file_hash": hashlib.sha256((mark + tag).encode()).hexdigest(),
+                "line_choices": json.dumps(chosen), "result": json.dumps({{**result, "doc_no": mark + "-" + tag}}, ensure_ascii=False)}})
+    return row.insert(ignore_permissions=True).name
+other, asking, queued = copy("D120"), copy("D124A"), copy("D124B")  # 后两张：答着一张时点另一张的「保存」（D-124）
 frappe.db.commit()
-print(json.dumps({{"other": other, "company": company, "path": path, "backup": backup, "tag": tag, "product": product, "intake": name, "uid": uid,
+print(json.dumps({{"other": other, "asking": asking, "queued": queued, "company": company, "path": path, "backup": backup, "tag": tag, "product": product, "intake": name, "uid": uid,
                   "before": before}}, ensure_ascii=False, default=str))
 """)
 
@@ -100,6 +103,7 @@ from pearnly_core import line_session
 from pearnly_erp_portal.integrations import handlers, intake, line_flow, line_out, line_questions
 frappe.set_user({USER!r})
 name, other, uid = {params['intake']!r}, {params['other']!r}, {params['uid']!r}
+asking, queued = {params['asking']!r}, {params['queued']!r}
 sent = []
 capture = lambda *args, **kwargs: sent.append([m for m in (args[1] if len(args) > 1 else kwargs.get("messages") or []) if isinstance(m, dict)]) or True
 out = {{}}
@@ -119,6 +123,21 @@ with mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: c
     line_questions.answer(uid, {USER!r}, next((o["data"] for o in dead if o.get("label") == "กล่อง"), "a=precheck&b=x"), "flow-token-c")
     frappe.db.commit()
     out["old_button"] = {{"said": texts(), "buttons": bool(sent and sent[-1] and sent[-1][-1].get("quickReply"))}}
+    buttons = lambda: [item["action"] for item in ((sent[-1] if sent and sent[-1] else [{{}}])[-1].get("quickReply") or {{}}).get("items") or ()]
+    cancel = lambda: next((o["data"] for o in reversed(buttons()) if o.get("type") == "postback"), "a=precheck&b=x")  # 题上最后一个按钮是「取消」
+    handlers._save_card(asking, "flow-token-d")
+    frappe.db.commit()
+    held = [o.get("label") for o in buttons()]
+    handlers._save_card(queued, "flow-token-e")
+    frappe.db.commit()
+    out["queue"] = {{"asked": held, "said": texts(), "same_buttons": [o.get("label") for o in buttons()] == held, "ref": line_flow.choices(uid).get("intake_wait")}}
+    line_questions.answer(uid, {USER!r}, cancel(), "flow-token-f")
+    frappe.db.commit()
+    out["queue"].update(then=texts(), next_buttons=[o.get("label") for o in buttons()], first=frappe.db.get_value(intake.DOCTYPE, asking, "status"),
+                        second=frappe.db.get_value(intake.DOCTYPE, queued, "status"))
+    line_questions.answer(uid, {USER!r}, cancel(), "flow-token-g")
+    frappe.db.commit()
+    out["queue"].update(end=frappe.db.get_value(intake.DOCTYPE, queued, "status"), left=line_questions.open_question(uid))
     handlers._save_card(name, "flow-token-1")
     frappe.db.commit()
     first = (sent[-1] if sent else [{{}}])[-1]
@@ -148,6 +167,12 @@ print(json.dumps(out, ensure_ascii=False, default=str))
          and len(got["cancelled"]["said"]) == 1 and not got["cancelled"]["question"]},
         {"case": "再点那道题的旧按钮：只回一句已失效，不再带出同一题", "seen": got.get("old_button"),
          "ok": len((got.get("old_button") or {}).get("said") or []) == 1 and not got["old_button"]["buttons"]},
+        {"case": "正在答一张的题时点另一张的保存：回「排队中」、按钮还是在问的那道题的", "seen": got.get("queue"),
+         "ok": "กล่อง" in ((got.get("queue") or {}).get("asked") or []) and len(got["queue"]["said"]) == 1 and got["queue"]["same_buttons"]
+         and got["queue"]["ref"] == [params["queued"]]},
+        {"case": "在问的那张取消后接着问排着的这张；这张再取消就都没了", "seen": got.get("queue"),
+         "ok": len((got.get("queue") or {}).get("then") or []) == 2 and "กล่อง" in got["queue"]["next_buttons"] and got["queue"]["first"] == "cancelled"
+         and got["queue"]["second"] == "ready" and got["queue"]["end"] == "cancelled" and not got["queue"]["left"]},
         {"case": "点保存：回的是那道单位题（有「กล่อง」可点），不是「单位 · 品名」+【编辑】；这时不入账", "seen": got,
          "ok": "กล่อง" in (first.get("options") or []) and not first.get("edit") and got.get("status_after_first") == "ready"},
         {"case": "点「กล่อง」：照常保存，收单记录已提交成采购单，这一行记 กล่อง", "seen": got,
@@ -176,9 +201,9 @@ if backup and os.path.exists(backup):
 name = {params.get("intake") or ""!r}
 if name and frappe.db.get_value(intake.DOCTYPE, name, "status") == intake.READY:
     frappe.delete_doc(intake.DOCTYPE, name, ignore_permissions=True, force=True)
-other = {params.get("other") or ""!r}
-if other and frappe.db.exists(intake.DOCTYPE, other):
-    frappe.delete_doc(intake.DOCTYPE, other, ignore_permissions=True, force=True)
+for other in {[params[key] for key in ("other", "asking", "queued") if params.get(key)]!r}:
+    if frappe.db.exists(intake.DOCTYPE, other):
+        frappe.delete_doc(intake.DOCTYPE, other, ignore_permissions=True, force=True)
 if {params.get("product") or ""!r}:
     frappe.db.set_value("ERP Product", {params.get("product") or ""!r}, "is_active", 0, update_modified=False)
     # 这张答的单位按「物料 × 票面单位」记在这家公司（`products.ticket_units`）：删掉，不留给同一站点的下一格

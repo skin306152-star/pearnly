@@ -2228,6 +2228,67 @@ class AskBeforeSave(LineItemsBase):
                 patch.object(frappe, "get_doc", return_value=doc):
             self.assertEqual(line_cards.resume("LI-1", "PD-1", [{"card": "LI-2"}]), [{"saved": "PD-1"}, {"card": "LI-2"}])
 
+    def busy_save(self):
+        """正在答 LI-2 的单位题时点 LI-1 的「保存」。回 LI-2 的那道题。"""
+        self.add("LI-2", [self.row(True, product="P2")], warehouse="WH-1")
+        self.docs["LI-2"].sent_by, self.docs["LI-2"].line_user_id = "buyer", "U1"
+        self.judge.docs["I:LI-2"] = [dict(self.UNIT, subject="erp-intake:LI-2:0:unit", label="Second item")]
+        asked = self.begin("LI-2")[-1]
+        self.save()
+        return asked
+
+    def test_save_while_another_ticket_is_being_asked_queues_it_and_saves_after_its_own_answers(self):
+        # D-124（12-26 三星）：正在答别的票时点「保存」，原来只回「单位 · 品名」，【编辑】又被在问的那道题顶掉
+        asked = self.busy_save()
+        self.assertEqual([(row["text"], self.labels(row)) for row in self.replies[-1]], [("line.queue.waiting", self.labels(asked))])
+        payload = self.sessions["U1"]["payload"]
+        self.assertEqual((payload[line_questions.WAITING], payload[line_questions.SAVE_AFTER]), (["LI-1"], ["LI-1"]))
+        self.save()                                              # 再点一次：不排两遍
+        self.assertEqual(self.sessions["U1"]["payload"][line_questions.WAITING], ["LI-1"])
+        self.press(asked, 1)                                     # LI-2 答完出卡，接着问 LI-1
+        self.assertEqual(self.replies[-1][0], {"card": "LI-2"})
+        self.assertIn("Lock LK25C", self.replies[-1][-1]["text"])
+        self.assertEqual(self.saved, [])
+        self.press(self.replies[-1][-1], 0)
+        self.assertEqual(self.saved, ["LI-1"])                   # 问完就存，不再出它的卡
+        self.assertIn({"saved": "LI-1"}, self.replies[-1])
+        self.assertNotIn({"card": "LI-1"}, self.replies[-1])
+        self.assertNotIn(line_questions.SAVE_AFTER, self.sessions["U1"]["payload"])
+
+    def test_save_on_the_ticket_being_asked_shows_its_question_again(self):
+        question, = self.save()
+        again, = self.save()
+        self.assertEqual((again["text"], self.labels(again)), (question["text"], self.labels(question)))
+        self.assertFalse(self.sessions["U1"]["payload"].get(line_questions.WAITING))
+
+    def test_a_queued_save_cancelled_from_its_card_is_neither_asked_nor_saved(self):
+        asked = self.busy_save()
+        self.gone("LI-1", intake.CANCELLED)
+        self.press(asked, 1)
+        self.assertEqual((self.replies[-1], self.saved), ([{"card": "LI-2"}], []))
+        self.assertNotIn(line_questions.SAVE_AFTER, self.sessions["U1"]["payload"])
+
+    def test_one_reply_waits_for_one_write_receipt_and_the_next_queued_save_starts_on_continue(self):
+        # 一个回复令牌只等得了一张的写账回执：同一步里第二张问完要保存的停在「还有 N 张」+【继续】，点了再存，不把前一张的结果弄丢
+        from pearnly_erp_portal.integrations import line_cards
+
+        asked = self.busy_save()
+        self.add("LI-3", [self.row(True, product="P3")], warehouse="WH-1")
+        self.docs["LI-3"].sent_by, self.docs["LI-3"].line_user_id = "buyer", "U1"
+        payload = self.sessions["U1"]["payload"]
+        payload[line_questions.WAITING], payload[line_questions.SAVE_AFTER] = ["LI-1", "LI-3"], ["LI-1", "LI-3"]
+        self.judge.docs["I:LI-1"] = []                           # 轮到时两张都没有题了
+        with patch.object(line_cards, "result", return_value=None), \
+                patch.object(line_cards, "recorded", return_value=("Purchase Document", "PD-1")), \
+                patch("pearnly_core.line_ui.receipt.start", return_value=True) as start:
+            self.press(asked, 1)
+            self.assertEqual(self.saved, ["LI-1"])
+            then = start.call_args.kwargs["args"]["then"]
+            self.assertEqual((then[0], self.labels(then[-1]), len(then)), ({"card": "LI-2"}, ["Continue"], 2))
+            self.press(then[-1], 0)
+            self.assertEqual((self.saved, start.call_count), (["LI-1", "LI-3"], 2))
+        self.assertNotIn(line_questions.SAVE_AFTER, self.sessions["U1"]["payload"])
+
     def gone(self, name, status):
         """这张从题以外的地方处理掉了（卡片上点「取消」、网页上提交）。"""
         self.docs[name].status = status
