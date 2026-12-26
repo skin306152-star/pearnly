@@ -265,6 +265,9 @@ def _run_dbf(store, args) -> int:
         log.info("云端模式 · method=dbf · profiles=%d", len(configs))
     if cloud:
         # 云端那份：成员由桥下发，没有就等（step_cloud_loop），不以 2 退出；缺账套的成员不起
+        from . import tidy
+
+        tidy.start()   # 临时文件夹固定了（runtime_mode.steady_temp），注销不再替我们清读账副本
         try:
             step_cloud_loop()
         except KeyboardInterrupt:

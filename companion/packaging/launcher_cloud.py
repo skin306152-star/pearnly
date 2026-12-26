@@ -12,6 +12,9 @@ if __name__ == "__main__":
         sys.exit(2)
     if "--cloud" not in args:
         sys.argv.insert(1, "--cloud")
+    from src.companion.runtime_mode import steady_temp
+
+    steady_temp()   # 早于主程序：它一导入就有模块记下临时文件夹
     from src.companion.main import main
 
     sys.exit(main())

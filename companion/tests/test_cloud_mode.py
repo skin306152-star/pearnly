@@ -25,6 +25,7 @@ from src.companion import (
     payload_contract,
     queue_client,
     runtime_mode,
+    tidy,
     toast,
 )
 from src.companion.config import polls_queue
@@ -41,6 +42,7 @@ def local(monkeypatch):
     monkeypatch.delenv(runtime_mode.VIA_ENV)
     # 跑测试的机器可能就在远程桌面会话里：默认不认会话客户端名，要测它的用例自己放回
     monkeypatch.setattr(runtime_mode, "_session_client_name", lambda: "")
+    monkeypatch.setattr(tidy, "start", lambda: None)   # 走 ``_run_dbf`` 的用例不留清理线程给后面的
     return monkeypatch
 
 
@@ -653,3 +655,50 @@ def test_local_heartbeat_is_byte_for_byte_unchanged(local):
                 ("account_set_row", 1), ("express_root", "D:\\")]
     assert list(json.loads(plain[0]).items()) == expected
     assert json.loads(plain[1]) == {"offline": True}
+
+
+# ── 临时文件夹固定（第四批补审 12-26） ─────────────────────────────────────
+
+
+def test_a_write_cut_off_in_one_cloud_session_is_found_in_the_next(monkeypatch, tmp_path):
+    """远程桌面主机每个会话各有一个 ``%TEMP%``，云端 CC 只在新会话里起来：上次断在半途的撤销日志要在新会话里还找得到。"""
+    import tempfile
+
+    from src.companion import shared_write
+
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    monkeypatch.delenv("TMPDIR", raising=False)   # Mac 上它排在 TEMP 前面
+
+    def sign_in(session):
+        own = tmp_path / "Temp" / session
+        own.mkdir(parents=True)
+        for name in ("TEMP", "TMP"):
+            monkeypatch.setenv(name, str(own))
+        return runtime_mode.steady_temp()
+
+    first = sign_in("267")
+    left = Path(tempfile.mkdtemp(prefix=shared_write.LEFTOVER_PREFIX))
+    (left / shared_write.ACCOUNT_FILE).write_text(str(tmp_path / "TEST"), encoding="utf-8")
+    (left / "undo.txt").write_text("", encoding="ascii")
+    assert sign_in("268") == first
+    assert [text.split(" ")[0] for text in shared_write.unresolved_leftovers()] == [left.name]
+
+
+def test_the_temp_folder_is_left_alone_when_there_is_no_place_for_it(monkeypatch, tmp_path):
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    for env in ({"TEMP": "x"}, {"TEMP": "x", "LOCALAPPDATA": str(tmp_path / "file")}):
+        assert runtime_mode.steady_temp(env) == "" and env["TEMP"] == "x"
+
+
+def test_the_cloud_launcher_fixes_the_temp_folder_before_the_program_is_imported():
+    text = (Path(__file__).resolve().parents[1] / "packaging" / "launcher_cloud.py").read_text(encoding="utf-8")
+    assert text.index("steady_temp()") < text.index("from src.companion.main import main")
+
+
+def test_the_cloud_copy_tidies_what_it_leaves_in_the_temp_folder(cloud, monkeypatch):
+    seen = []
+    monkeypatch.setattr(tidy, "start", lambda: seen.append("tidy"))
+    monkeypatch.setattr(main, "step_cloud_loop", lambda: seen.append("loop"))
+    store = SimpleNamespace(runtime_configs=lambda include_paused: [])
+    assert main._run_dbf(store, SimpleNamespace(headless=False)) == 0 and seen == ["tidy", "loop"]

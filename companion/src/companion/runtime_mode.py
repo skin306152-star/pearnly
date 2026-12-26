@@ -22,6 +22,7 @@ CLOUD_ENV = "PEARNLY_CC_CLOUD"
 # 桥电脑的显示名（桥启动云端 CC 时交过来；心跳 ``link.via``）
 VIA_ENV = "PEARNLY_CLOUD_VIA"
 CLOUD = "cloud"
+CLOUD_TEMP = "cloud-temp"
 # 与心跳 ``device``（本机名）同一上限
 TEXT_MAX = 60
 
@@ -36,6 +37,27 @@ def enable(via: Optional[str] = None) -> None:
 def cloud() -> bool:
     """这一份是不是云端那份 CC。"""
     return os.environ.get(CLOUD_ENV, "").strip() == "1"
+
+
+def steady_temp(env=None) -> str:
+    r"""云端那份的临时文件夹固定到 ``%LOCALAPPDATA%\Pearnly\cloud-temp``（:data:`CLOUD_TEMP`），回用上的路径；没有这个环境变量、建不了时
+    不改、回空串。远程桌面主机给每个会话单独的 ``%TEMP%``（12-23 真机：267、268、270、273 各一个，注销可能清掉），而云端 CC 只在新会话里
+    起来：上次写到一半留下的撤销日志（``shared_write.recover_leftovers`` 按临时文件夹找）就永远找不到，半张单撤不掉、重派又写一张。
+    要在别的模块取过临时文件夹之前调（``packaging/launcher_cloud.py`` 导入主程序之前）。"""
+    import tempfile
+
+    env = os.environ if env is None else env
+    local = str(env.get("LOCALAPPDATA") or "").strip()
+    if not local:
+        return ""
+    folder = os.path.join(local, "Pearnly", CLOUD_TEMP)
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError:
+        return ""
+    env["TEMP"] = env["TMP"] = folder
+    tempfile.tempdir = None   # 取过就缓存着旧的：下次重新按环境变量取
+    return folder
 
 
 def _text(value) -> str:
