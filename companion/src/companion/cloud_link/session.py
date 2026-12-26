@@ -59,6 +59,8 @@ class CloudSession:
         self._open = open_connection
         self._close = close_connection
         self._clock = clock
+        # CC 自己的 RemoteApp 会话（``own_session``）：主机注销、结束它都不是人干的，当断线照常重连，不停住等人
+        self.keep = False
         self._state = State.IDLE
         self._halt: Optional[Outcome] = None
         self._last_outcome: Optional[Outcome] = None
@@ -149,6 +151,8 @@ class CloudSession:
             # 人已断开 / 已停住 / 本来就在等：这条是上一次连接的尾巴，不改结果
             return self._last_outcome or Outcome.USER_CLOSED
         outcome = reasons.classify_disconnect(disc_reason, extended_reason)
+        if self.keep and outcome in (Outcome.REMOTE_ENDED, Outcome.USER_CLOSED):
+            outcome = Outcome.DROPPED
         if self._login_failed:
             outcome = Outcome.LOGIN_FAILED
         self._apply(outcome, name)

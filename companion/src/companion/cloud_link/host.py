@@ -214,7 +214,7 @@ def _default_forward():
     return client, httpx_forward(client)
 
 
-def _qt_window(params, *, password_provider, nonscriptable, on_change, on_closed):
+def _qt_window(params, *, password_provider, nonscriptable, on_change, on_closed, hidden=False):
     """真的连接窗口；另装一个关窗监视，窗口关掉（``closeEvent`` 做完断开）后回到事件循环再叫 ``on_closed``。"""
     from PySide6.QtCore import QEvent, QObject, QTimer
 
@@ -227,7 +227,7 @@ def _qt_window(params, *, password_provider, nonscriptable, on_change, on_closed
             return False
 
     win = cloud_window.CloudWindow(params, password_provider=password_provider, nonscriptable=nonscriptable,
-                                   on_change=on_change)
+                                   on_change=on_change, hidden=hidden)
     watch = _CloseWatch(win)
     win.installEventFilter(watch)
     return win
@@ -278,6 +278,7 @@ class CloudHost:
         self._read_credential = read_credential or _read_bridge_credential
         self._run_thread = run_thread
         self._in_use = in_use or _in_use_here
+        self.app = False            # 这次连的是 CC 自己的 RemoteApp 会话（``own_session`` 编号 0）：碰不到会计，不用让她
         self.local_before = False   # 起连接那一刻会计正在本机用着（:meth:`took_local`）
         self.aside = False   # 让开着：会计在本机用着云端，连接窗口关了、中转留着（:meth:`stand_aside`）
         self._lock = threading.RLock()
@@ -366,9 +367,10 @@ class CloudHost:
                 params = ConnectParams.make(host=link.host, port=link.port, user=link.user, domain=link.domain,
                                             tunnel_drive=self.drive)
                 provider = (self._password_provider or _link_password_provider)(self.host)
+                self.app = self._app_session()
                 self._window = self._window_factory(params, password_provider=self._provide(provider),
                                                     nonscriptable=self._nonscriptable(), on_change=self._changed,
-                                                    on_closed=self._closed)
+                                                    on_closed=self._closed, **({"hidden": True} if self.app else {}))
                 if hasattr(self._window, "hold"):
                     self._window.hold = self.must_wait
                     self._window.own_program = lambda: own_session.program(self._session_no())
@@ -390,7 +392,9 @@ class CloudHost:
 
     def must_wait(self) -> bool:
         """自动连之前要不要等会计关掉本机的登录程序：云端 CC 报过它在自己的会话里（``own_session``）就不用等，连上去不会碰到她；
-        没报过（主机不给单独的会话，或还没连过）、或碰到过同一个会话，才看本机。"""
+        没报过（主机不给单独的会话，或还没连过）、或碰到过同一个会话，才看本机。CC 自己的 RemoteApp 会话碰不到她，从不等。"""
+        if self._app_session():
+            return False
         store = self._links()
         link = store.get(self.host) if store is not None else None
         return link is not None and (link.shared_session or not link.own_session) and self.busy_here()
@@ -398,6 +402,10 @@ class CloudHost:
     def _link(self):
         store = self._links()
         return store.get(self.host) if store is not None else None
+
+    def _app_session(self) -> bool:
+        link = self._link()
+        return link is not None and link.session_no == 0 and not link.shared_session
 
     def _session_no(self) -> int:
         return getattr(self._link(), "session_no", 0)
@@ -418,7 +426,7 @@ class CloudHost:
 
     def took_local(self) -> bool:
         """连上之后：起连接时会计在本机用着、现在她那条没了 = 主机只给一个会话，把她接走了。"""
-        return self.local_before and not self.busy_here()
+        return not self.app and self.local_before and not self.busy_here()
 
     def stand_aside(self) -> None:
         """让开：只关连接窗口，隧道盘、中转、会话都留着。会计的登录程序接管的是同一个云端会话，云端 CC 还在里面跑；她的程序把本机

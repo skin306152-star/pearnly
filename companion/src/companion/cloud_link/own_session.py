@@ -1,21 +1,26 @@
 # -*- coding: utf-8 -*-
-"""CC 自己的云端会话（用户 12-26：会计登没登小程序，CC 都照常用，互不影响）。
+"""CC 自己的云端会话（用户 12-26：会计登没登小程序，CC 都照常用；不被挤、不挤她、不打断她，云端不多占资源）。
 
-同一个云端账号能不能有两个会话、连上去进哪一个，由主机按「连接时的启动程序」认（12-26 云端主机实测）：带 :data:`PROGRAM` 连就另有一个
-会话，之后断开再连都回到它；换一串字又另开一个。但隔很久以后的第一次登录会认错：会计登进来接走 CC 的会话，或 CC 连上去落进她断开着的
-那个；紧接着再连一次就各归各（11-30、12-18、12-26 共四对）。所以：
+主机的策略是每个账号一个会话。普通桌面类型的连接之间，主机随时可能把一个接到另一个里——带不带启动程序、带哪一串都挡不住，两个方向都有
+（12-26 云端主机重现 8 次）。RemoteApp 类型的会话主机另算：7 轮、谁先谁后、隔 20 秒到 10 分钟，没有一次碰到会计的桌面。所以：
 
-- 桥平常的连接带 :func:`program`；**这串字的写法不要改**，改了就认不出原来的会话。它在远端只是设一下窗口标题，不起任何东西。
-- 被挤下线、或落进不是自己的会话：换下一个编号马上重连，另开自己的，原来那个会话留给会计（``tomo_bridge._collided``）。
-- 桥把这次的编号写在 ``ctl\\session-owner``；云端 CC 在编号对得上的会话里才取会话文件（:func:`may_take`）。会计会话里由启动文件夹拉起的
-  那一份、CC 换号之前的那一份都看得到隧道盘（她的登录程序把本机的盘带上去时），靠这个不来抢。
-- 主机要是每人只给一个会话，换号也还是同一个：短时间里又撞上就认定「共用」，桥写 ``any``，谁在谁取，并让着会计。这时 :class:`Watch`
-  看着「另一台电脑上的人刚被接走」，报给桥还回去（``tomo_bridge._give_back``）。
+- **编号 0 = RemoteApp 类型**（:data:`APP`），平常都用它。连接时指定的程序由主机在会话里拉起：设上 :data:`ENV` 再打开启动文件夹里的
+  ``CC.lnk``（云端 CC 自己升级时改它指向新版本；路径由云端那边的 cmd 展开）。这种会话没有桌面，占内存约是桌面会话的一半，云端 CC 退出后
+  主机自己注销它，不留残余。它会把会话里的窗口画到本机，所以连接放在本机一个看不见的桌面上（``screen``）。
+- 会话里没有窗口约 30 秒就会被主机注销：云端 CC 留一个 1×1、放在屏幕外的窗口撑着（:func:`keep_window`）；服务商自动开的那个 Express
+  停在登录框、没人用，关掉（:func:`close_unused_express`）。
+- 会计登录时启动文件夹也会拉起一份云端 CC：看到 :data:`MARK` 知道 CC 有自己的会话，立刻退出（:func:`settle`）。
+
+**兜底**（主机不许 RemoteApp、连上后云端一直没回音）：编号 1 起是带启动程序的桌面会话（:func:`program`），撞上了换下一个编号
+（``tomo_bridge._collided``）；主机连这样也只给一个会话，就认定共用，让着会计。CC 每次启动先回到编号 0 再试。
+
+桥把这次的编号写在 ``ctl\\session-owner``，编号对得上的那份云端 CC 才取会话文件、才碰 ``ctl``（:func:`may_take`）；共用时写 ``any``。
 
 只读会话信息（``WTSQuerySessionInformation``），不碰任何会话。读不到就照取，行为同以前。
 """
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
@@ -27,6 +32,11 @@ from ..logger import get_logger
 log = get_logger(__name__)
 
 PROGRAM = "cmd.exe /c title Pearnly CC"
+ENV = "PEARNLY_CC_SESSION"
+# RemoteApp 类型：主机上起的程序与参数。cmd 展开 %APPDATA%；它的黑框只画在本机看不见的桌面上
+APP = ("C:\\Windows\\System32\\cmd.exe",
+       '/c set "' + ENV + '=0"&& start "" "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\CC.lnk"')
+MARK = ".own-session"      # 在安装目录里：CC 有自己的会话，别的会话里的那份不用跑
 OWNER_FILE = "session-owner"
 ANY = "any"
 
@@ -38,16 +48,14 @@ USED_SECONDS = 20.0    # 连着这么久才算在用
 HANDOVER_SECONDS = 5.0   # 她断开到别的电脑接上，不超过这么久才算「被接走」；再久是她自己先走了
 
 
-def program(number: int = 0) -> str:
-    """第 ``number`` 个 CC 自己会话的启动程序；0 就是 :data:`PROGRAM`。"""
-    return f"{PROGRAM} {int(number)}" if number else PROGRAM
+def program(number: int) -> str:
+    """兜底：第 ``number`` 个带启动程序的桌面会话（1 起）。这串字在远端只是设一下窗口标题。"""
+    return f"{PROGRAM} {int(number)}"
 
 
 def number_of(initial: Optional[str]) -> Optional[str]:
-    """会话的启动程序 → CC 自己会话的编号（字符串，同 ``session-owner`` 里写的）；不是 CC 的回 None。"""
+    """会话的启动程序 → 兜底那几个桌面会话的编号（字符串，同 ``session-owner`` 里写的）；不是 CC 的回 None。"""
     text = str(initial or "").strip()
-    if text == PROGRAM:
-        return "0"
     rest = text[len(PROGRAM) + 1:] if text.startswith(PROGRAM + " ") else ""
     return rest if rest.isascii() and rest.isdigit() else None
 
@@ -87,9 +95,19 @@ def initial_program() -> Optional[str]:
     return _text(_INITIAL_PROGRAM)
 
 
+def mine(read: Optional[Callable[[], Optional[str]]] = None, env=None) -> Optional[str]:
+    """这份云端 CC 所在会话的编号：``"0"`` = CC 自己的 RemoteApp 会话（连接拉起它时设的 :data:`ENV`，自升级起的新进程照样带着）；
+    ``"1"`` 起 = 兜底的桌面会话；空串 = 别人的会话；None = 读不到。"""
+    given = str((os.environ if env is None else env).get(ENV) or "")
+    if given.isascii() and given.isdigit():
+        return given
+    initial = (read or initial_program)()
+    return None if initial is None else number_of(initial) or ""
+
+
 def here(read: Optional[Callable[[], Optional[str]]] = None) -> bool:
-    """这份云端 CC 在不在 CC 自己的会话里（报给桥：在，桥自动连就不必先等会计关掉本机的登录程序）。"""
-    return number_of((read or initial_program)()) is not None
+    """这份云端 CC 在不在 CC 自己的会话里（报给桥）。"""
+    return bool(mine(read))
 
 
 def may_take(root: Path, read: Optional[Callable[[], Optional[str]]] = None) -> bool:
@@ -107,8 +125,8 @@ def may_take(root: Path, read: Optional[Callable[[], Optional[str]]] = None) -> 
             time.sleep(0.2)
     if not owner or owner == ANY:
         return True
-    initial = (read or initial_program)()
-    return initial is None or number_of(initial) == owner
+    number = mine(read)
+    return number is None or number == owner
 
 
 class Watch:
@@ -166,5 +184,113 @@ def client_now() -> str:
     return str(_text(_CLIENT) or "").upper()
 
 
-__all__ = ["ANY", "OWNER_FILE", "PROGRAM", "WATCH", "Watch", "client_now", "here", "initial_program", "may_take", "number_of", "program",
-           "start_watch"]
+# ── 云端 CC 起来时 ────────────────────────────────────────────────────────────
+
+def settle(base: Optional[Path], read: Optional[Callable[[], Optional[str]]] = None) -> bool:
+    """云端 CC 起来先看自己该不该跑，回 False = 立刻退出：CC 有自己的会话（:data:`MARK`）而这份在别人的会话里。
+    在 CC 自己的 RemoteApp 会话里：记下标记；在兜底的桌面会话里：去掉标记（那时别的会话里的可能还用得上）。"""
+    number = mine(read)
+    mark = Path(base) / MARK if base is not None else None
+    if mark is None:
+        return True
+    try:
+        if number == "0":
+            mark.write_text("", encoding="ascii")
+        elif number:
+            mark.unlink(missing_ok=True)
+        elif number == "" and mark.exists():
+            log.info("CC 有自己的云端会话，这个会话里的这份不用跑")
+            return False
+    except OSError as exc:
+        log.info("云端会话标记读写失败：%s", type(exc).__name__)
+    return True
+
+
+def in_app(env=None) -> bool:
+    """在 CC 自己的 RemoteApp 会话里。"""
+    return str((os.environ if env is None else env).get(ENV) or "") == "0"
+
+
+def keep_window() -> None:
+    """留一个看不见的小窗口：RemoteApp 会话里一个窗口都没有时，主机约 30 秒后注销它。一条线程只为它转消息。"""
+    if sys.platform != "win32":
+        return
+
+    def run() -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32")
+        user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, *([ctypes.c_int] * 4),
+                                           wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+        user32.CreateWindowExW.restype = wintypes.HWND
+        # WS_EX_NOACTIVATE；WS_POPUP | WS_VISIBLE。不加 WS_EX_TOOLWINDOW：那种窗口主机不算
+        if not user32.CreateWindowExW(0x08000000, "STATIC", "CC", 0x90000000, -32000, -32000, 1, 1, None, None, None, None):
+            log.warning("云端会话的小窗口没建成")
+            return
+        message = wintypes.MSG()
+        while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
+            user32.DispatchMessageW(ctypes.byref(message))
+
+    threading.Thread(target=run, name="cloud-keep-window", daemon=True).start()
+
+
+EXPRESS_WATCH_SECONDS = 90.0   # 服务商的登录脚本开 Express 在登录后几秒到几十秒
+
+
+def close_unused_express(end: Optional[Callable[[], int]] = None, sleep: Callable[[float], None] = time.sleep,
+                         clock: Callable[[], float] = time.monotonic) -> threading.Thread:
+    """CC 自己的 RemoteApp 会话里，服务商的登录脚本自动开的 Express 停在登录框、没人会用：关掉，不白占内存。
+    只在起来后的这一阵子看，只关本会话里的；CC 直写不经 Express 程序。"""
+    end = end or _end_express_here
+
+    def run() -> None:
+        until, closed = clock() + EXPRESS_WATCH_SECONDS, 0
+        while clock() < until:
+            closed += end()
+            sleep(3.0)
+        log.info("云端会话里自动开的 Express · 关了=%d", closed)
+
+    thread = threading.Thread(target=run, name="cloud-close-express", daemon=True)
+    thread.start()
+    return thread
+
+
+def _end_express_here() -> int:
+    if sys.platform != "win32":
+        return 0
+    import ctypes
+    from ctypes import wintypes
+
+    class Info(ctypes.Structure):
+        _fields_ = [("sid", wintypes.DWORD), ("pid", wintypes.DWORD), ("name", wintypes.LPWSTR), ("user", wintypes.LPVOID)]
+
+    try:
+        wts, kernel = ctypes.WinDLL("wtsapi32"), ctypes.WinDLL("kernel32")
+        kernel.OpenProcess.restype, kernel.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.TerminateProcess.argtypes, kernel.CloseHandle.argtypes = [wintypes.HANDLE, wintypes.UINT], [wintypes.HANDLE]
+        wts.WTSEnumerateProcessesW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.POINTER(Info)),
+                                               ctypes.POINTER(wintypes.DWORD)]
+        wts.WTSFreeMemory.argtypes = [ctypes.c_void_p]
+        here_, table, count, done = wintypes.DWORD(), ctypes.POINTER(Info)(), wintypes.DWORD(), 0
+        kernel.ProcessIdToSessionId(os.getpid(), ctypes.byref(here_))
+        if not here_.value or not wts.WTSEnumerateProcessesW(None, 0, 1, ctypes.byref(table), ctypes.byref(count)):
+            return 0
+        try:
+            pids = [table[i].pid for i in range(count.value)
+                    if table[i].sid == here_.value and str(table[i].name or "").lower().startswith("expressi")]
+        finally:
+            wts.WTSFreeMemory(ctypes.cast(table, ctypes.c_void_p))
+        for pid in pids:
+            handle = kernel.OpenProcess(0x0001, False, pid)   # PROCESS_TERMINATE
+            if handle:
+                done += bool(kernel.TerminateProcess(handle, 0))
+                kernel.CloseHandle(handle)
+        return done
+    except Exception as exc:  # noqa: BLE001 - 关不掉只是多占内存
+        log.info("关云端会话里自动开的 Express 失败：%s", type(exc).__name__)
+        return 0
+
+
+__all__ = ["ANY", "APP", "ENV", "MARK", "OWNER_FILE", "PROGRAM", "WATCH", "Watch", "client_now", "close_unused_express", "here", "in_app",
+           "initial_program", "keep_window", "may_take", "mine", "number_of", "program", "settle", "start_watch"]

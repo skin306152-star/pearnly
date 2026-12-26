@@ -80,6 +80,7 @@ def test_standing_aside_closes_the_window_and_still_answers_the_cloud_cc(tmp_pat
 
 def test_a_retry_after_a_dropped_line_asks_first_whether_the_accountant_is_on(tmp_path):
     _saved(tmp_path)
+    _saved(tmp_path).next_session(HOST)              # 兜底的桌面会话；CC 自己的 RemoteApp 会话从不等她
     host, _drives, windows, *_ = _host(tmp_path)
     asked = []
     host._in_use = lambda name, port: asked.append((name, port)) or True
@@ -88,7 +89,7 @@ def test_a_retry_after_a_dropped_line_asks_first_whether_the_accountant_is_on(tm
     from companion.cloud_link.window import HOLD_MS, CloudWindow
 
     did = []
-    window = type("W", (), {"hold": staticmethod(host.must_wait), "session": type("S", (), {"tick": lambda self: did.append("connect") or True})(),
+    window = type("W", (), {"hidden": False, "hold": staticmethod(host.must_wait), "session": type("S", (), {"tick": lambda self: did.append("connect") or True})(),
                             "_timer": type("T", (), {"start": lambda self, ms: did.append(ms)})()})()
     CloudWindow._retry_due(window)
     window.hold = lambda: False

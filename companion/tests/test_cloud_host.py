@@ -81,7 +81,8 @@ class FakeDrives:
 class FakeWindow:
     """假的连接窗口：照 CloudWindow 的样子，起连接时调一次 password_provider，关窗 = 断开并通知。"""
 
-    def __init__(self, params, *, password_provider, nonscriptable, on_change, on_closed, events, fail_close=False):
+    def __init__(self, params, *, password_provider, nonscriptable, on_change, on_closed, events, fail_close=False, hidden=False):
+        self.hidden = hidden
         self.params = params
         self._provider = password_provider
         self.on_change = on_change

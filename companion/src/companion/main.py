@@ -247,7 +247,7 @@ def step_cloud_loop() -> None:
         from .cloud_link import cloud_self, cloud_task
 
         cloud_self.ensure_marker(cloud_self.install_base())   # 11-25 之前装的没有标记：装在我们目录里的那份补上
-        cloud_task.ensure_later()   # 停了以后重连能拉起来（D-64）
+        cloud_task.ensure_later()   # 兜底的桌面会话里：停了以后重连能拉起来（D-64）；自己的会话每次连上主机都会拉起，不要它
     except Exception:
         log.exception("云端安装标记检查失败")
     cloud_side.checked(cloud_side.check_ctl, link)   # 桥在会话之后紧跟着写的成员文件：不等监视线程，先看一眼
@@ -296,7 +296,13 @@ def _run_dbf(store, args) -> int:
     if cloud:
         # 云端那份：成员由桥下发，没有就等（step_cloud_loop），不以 2 退出；缺账套的成员不起
         from . import tidy
+        from .cloud_link import cloud_self, own_session
 
+        if not own_session.settle(cloud_self.install_base()):
+            return 0   # 会计的会话里由启动文件夹拉起的这份：CC 有自己的会话，不占她的资源
+        if own_session.in_app():
+            own_session.keep_window()
+            own_session.close_unused_express()
         tidy.start()   # 临时文件夹固定了（runtime_mode.steady_temp），注销不再替我们清读账副本
         try:
             step_cloud_loop()
@@ -376,6 +382,8 @@ def main() -> int:
     # 安装脚本交来的隧道根(它自己所在的 \\tsclient\<盘>\cc 的上一级);只配对时用,合规才用
     parser.add_argument("--tunnel", default="", help=argparse.SUPPRESS)
     parser.add_argument("--window", action="store_true", help=argparse.SUPPRESS)  # CC 窗口进程(托盘拉起)
+    # 云端连接的后台画面进程(托盘在看不见的桌面上拉起,cloud_link/screen.py;只有远程桌面控件,不加载 Qt)
+    parser.add_argument("--cloud-screen", action="store_true", help=argparse.SUPPRESS)
     # MR.ERP 代录的网页窗口进程(ADR-026:每批由代录宿主拉起、录完退出;网页内核只在这里,托盘不加载)
     parser.add_argument("--mrerp-desk", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -388,6 +396,11 @@ def main() -> int:
         from .mrerp_operator.web_driver import child_main
 
         return child_main()
+    if args.cloud_screen:
+        setup_logging()
+        from .cloud_link.screen import child_main as screen_main
+
+        return screen_main()
     if args.window:
         # CC 窗口进程(2026-10-18 轻量化):网页内核只在这里;不占单实例锁、不跑取任务,关窗口就退出
         from .window_main import run as run_window

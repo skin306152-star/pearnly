@@ -98,7 +98,7 @@ tmp = Path(tempfile.mkdtemp())
 store = LinkStore.load(tmp / "cloud_link.json", protector=Protector())
 store.save_link(host="198.51.100.7", port=3390, user="CLOUDUSER-01", domain="example")
 
-def window_factory(params, *, password_provider, nonscriptable, on_change, on_closed):
+def window_factory(params, *, password_provider, nonscriptable, on_change, on_closed, hidden=False):
     from src.companion.cloud_link import window
     window.available = lambda: True
     win = window.CloudWindow(params, password_provider=password_provider, nonscriptable=nonscriptable,

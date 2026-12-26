@@ -1169,6 +1169,8 @@ class TomoBridge(QObject):
     def _person_connected(self, settings_link, result: dict) -> dict:
         """（界面线程）人点了「连接 / 重新连接」：「注销后替人再连一次」的额度随之重置。"""
         self._logoff_retried.discard(str(result.get("host") or ""))
+        if result.get("host"):
+            self._app_session(str(result["host"]))
         return self._after_cloud_connect(settings_link, result, by_person=True)
 
     def _after_cloud_connect(self, settings_link, result: dict, by_person: bool = False, yielding: bool = False) -> dict:
@@ -1243,6 +1245,7 @@ class TomoBridge(QObject):
             self._cloud_release_stale(store)
             return False
         log.info("启动时自动连云端")
+        self._app_session(link.host)
         self._cloud_agreed = ""
         self._after_cloud_connect(settings_link, {"ok": True, "host": link.host}, yielding=True)
         self.changed.emit()
@@ -1334,9 +1337,11 @@ class TomoBridge(QObject):
                 halt = getattr(current, "halt", None)
                 self._end_auto_install(host, str(getattr(halt, "value", "") or "halted"))
             self._cloud_halted = current
-            if getattr(current, "halt", None) is Outcome.REPLACED and self._collided(host, "被挤"):
+            # CC 自己的 RemoteApp 会话只会被另一台电脑上的 CC 接走（会计的登录碰不到它）：停住等人点，两台不来回抢
+            pushed = getattr(current, "halt", None) is Outcome.REPLACED and getattr(host, "app", False) is not True
+            if pushed and self._collided(host, "被挤"):
                 return
-            if getattr(current, "halt", None) is Outcome.REPLACED and self._yield_to_local(host):
+            if pushed and self._yield_to_local(host):
                 self.changed.emit()
                 return
             log.info("云端连接停住，关掉连接窗口 · 主机=%s 原因=%s", getattr(host, "host", ""),
@@ -1371,8 +1376,8 @@ class TomoBridge(QObject):
             self._later(UNHEARD_MS, lambda: self._cloud_landed == landed and self._unheard(host))
 
     def _unheard(self, host) -> None:
-        """连上这么久云端那份 CC 一声没有：落进的是别人的会话（那里的云端 CC 不取会话，``own_session.may_take``），或 CC 自己会话里那份死了。
-        换号另开一个，新会话由启动文件夹拉起云端 CC。人答应过、正在装、已断开的不管。"""
+        """连上这么久云端那份 CC 一声没有：主机不许 RemoteApp，或（兜底的桌面会话）落进了别人的会话，那里的云端 CC 不取会话
+        （``own_session.may_take``）。换下一个编号另开一个。人答应过、正在装、已断开的不管。"""
         heard = getattr(host, "heard", None)
         if self._cloud_host is host and callable(heard) and not heard() and _host_connected(host) and \
                 not getattr(host, "aside", False) and not self._auto_installing:
@@ -1383,6 +1388,16 @@ class TomoBridge(QObject):
                 # 刚认定共用：这次的会话还写着只给某个编号，会计会话里那份云端 CC 不会取；按「谁在谁取」重连一次
                 self._after_cloud_connect(settings_link, {"ok": True, "host": host.host})
                 self.changed.emit()
+
+    def _app_session(self, name: str) -> None:
+        """重新从 CC 自己的 RemoteApp 会话试起（``own_session`` 编号 0）。"""
+        try:
+            store = self._cloud_links()
+            if store is not None and hasattr(store, "app_session"):
+                store.app_session(name)
+                self._cloud_moved.pop(name, None)
+        except Exception:
+            log.exception("云端会话回到编号 0 失败")
 
     def _shared(self, name: str) -> bool:
         try:

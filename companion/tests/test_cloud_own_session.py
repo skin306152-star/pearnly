@@ -17,9 +17,8 @@ from test_cloud_remember import _auto_bridge, _connect, _store
 
 def test_the_program_names_the_session_and_its_number():
     # 写法改了，升级后的 CC 就认不出原来的会话（12-26 云端主机实测：换一串就又另开一个）
-    assert [own_session.program(n) for n in (0, 1, 12)] == \
-        ["cmd.exe /c title Pearnly CC", "cmd.exe /c title Pearnly CC 1", "cmd.exe /c title Pearnly CC 12"]
-    for text, number in (("cmd.exe /c title Pearnly CC", "0"), ("cmd.exe /c title Pearnly CC 12", "12"), ("", None), (None, None),
+    assert [own_session.program(n) for n in (1, 12)] == ["cmd.exe /c title Pearnly CC 1", "cmd.exe /c title Pearnly CC 12"]
+    for text, number in (("cmd.exe /c title Pearnly CC", None), ("cmd.exe /c title Pearnly CC 12", "12"), ("", None), (None, None),
                          ("cmd.exe /c title Pearnly CC x", None), ("powershell -File x.ps1", None)):
         assert own_session.number_of(text) == number and own_session.here(lambda text=text: text) is (number is not None)
 
@@ -29,8 +28,8 @@ def test_only_the_copy_in_the_session_of_this_number_takes_the_tunnel(tmp_path):
     assert own_session.may_take(tmp_path, lambda: "") is True                       # 旧版的桥没写归属
     (tmp_path / "ctl").mkdir()
     owner = tmp_path / "ctl" / own_session.OWNER_FILE
-    for text, reads in (("0", {own(0): True, own(1): False, (lambda: ""): False, (lambda: None): True}),   # 会计的会话不取；读不到照取
-                        ("2", {own(2): True, own(0): False}),                       # 换号之前的旧会话（留给了会计）不取
+    for text, reads in (("1", {own(1): True, own(3): False, (lambda: ""): False, (lambda: None): True}),   # 会计的会话不取；读不到照取
+                        ("2", {own(2): True, own(1): False}),                       # 换号之前的旧会话（留给了会计）不取
                         ("any", {own(5): True, (lambda: ""): True}), ("", {(lambda: ""): True})):
         owner.write_text(text, encoding="ascii")
         for read, wanted in reads.items():
@@ -69,6 +68,8 @@ def test_cc_waits_for_the_accountant_only_until_its_own_session_is_known(tmp_pat
     _saved(tmp_path)
     host, *_ = _host(tmp_path)
     host._in_use = lambda name, port: True
+    assert host.must_wait() is False                        # CC 自己的 RemoteApp 会话碰不到她
+    host._links().next_session(HOST)                        # 下面是兜底的桌面会话
     assert host.must_wait() is True
     host._links().set_own_session(HOST, True)
     assert host.must_wait() is False and host.busy_here() is True
@@ -212,6 +213,7 @@ def test_the_host_sees_that_the_line_of_the_accountant_went_when_cc_came(tmp_pat
     host, *_ = _host(tmp_path)
     local = [True]
     host._in_use = lambda name, port: local[0]
+    host._links().next_session(HOST)
     host.start()
     try:
         assert host.took_local() is False                  # 两边都在：各有各的会话
@@ -284,7 +286,7 @@ def test_the_bridge_says_whom_the_session_is_for_and_connects_under_that_number(
     host.start()
     owner = host.ctl_dir / own_session.OWNER_FILE
     try:
-        assert owner.read_text() == "1" and windows[0].own_program() == own_session.program(1)
+        assert owner.read_text() == "1" and windows[0].own_program() == own_session.program(1) and windows[0].hidden is False
         host._links().set_shared_session(HOST)
         with host._lock:
             host._rotate()
@@ -292,21 +294,68 @@ def test_the_bridge_says_whom_the_session_is_for_and_connects_under_that_number(
     finally:
         host.stop()
     assert not owner.exists()
+    host._links()._put(host._links().get(HOST).__class__(**{**host._links().get(HOST).__dict__, "shared_session": False}))
+    host._links().app_session(HOST)
+    host.start()
+    try:
+        assert owner.read_text() == "0" and windows[1].hidden is True and host.app is True
+    finally:
+        host.stop()
 
 
-def test_the_window_connects_with_the_program_of_the_current_number(monkeypatch):
+def test_the_window_connects_to_the_kind_of_session_it_is_for(monkeypatch):
     from companion.cloud_link import window
 
     used = []
-    monkeypatch.setattr(window, "apply_settings", lambda *a, start_program, **kw: used.append(start_program))
-    fake = type("W", (), {"_control": lambda self: type("C", (), {"call": lambda self, name: None})(), "_password_provider": lambda self: "pw",
-                          "own_program": lambda self: own_session.program(3), "_params": None, "_nonscriptable": None,
-                          "_deadline": type("T", (), {"start": lambda self, ms: None})()})()
-    fake._start_program = "powershell -File x.ps1"
-    window.CloudWindow._open(fake)                          # 安装连接：带安装命令，只这一次
-    window.CloudWindow._open(fake)
-    assert used == ["powershell -File x.ps1", own_session.program(3)]
+    monkeypatch.setattr(window, "apply_settings", lambda *a, nonscriptable, **kw: used.append(kw))
+    for hidden, install, usual in (
+            (False, {"start_program": "powershell x"}, {"start_program": own_session.program(3)}),
+            (True, {"remote_app": window.install_app("powershell x")}, {"remote_app": own_session.APP})):
+        fake = type("W", (), {"_control": lambda self: type("C", (), {"call": lambda self, name: None})(), "_password_provider": lambda self: "pw",
+                              "own_program": lambda self: own_session.program(3), "_params": None, "_nonscriptable": None, "hidden": hidden,
+                              "_deadline": type("T", (), {"start": lambda self, ms: None})()})()
+        fake._start_program = "powershell x"
+        window.CloudWindow._open(fake)                      # 安装连接：带安装命令，只这一次
+        window.CloudWindow._open(fake)
+        assert used[-2:] == [install, usual], hidden
 
+
+def test_the_cloud_cc_knows_its_session_by_what_the_connection_started_it_with(tmp_path, monkeypatch):
+    env = {own_session.ENV: "0"}
+    assert own_session.mine(lambda: "", env) == "0" and own_session.in_app(env) is True
+    assert own_session.mine(lambda: "", {}) == "" and own_session.mine(lambda: None, {}) is None and own_session.in_app({}) is False
+    monkeypatch.setenv(own_session.ENV, "0")
+    (tmp_path / "ctl").mkdir()
+    (tmp_path / "ctl" / own_session.OWNER_FILE).write_text("0")
+    assert own_session.may_take(tmp_path, lambda: "") is True
+
+
+def test_the_copy_opened_in_the_session_of_the_accountant_leaves_at_once(tmp_path, monkeypatch):
+    settle = lambda initial: own_session.settle(tmp_path, lambda: initial)  # noqa: E731
+    assert settle("") is True                               # CC 还没有自己的会话（主机只给一个）：照旧留下
+    monkeypatch.setenv(own_session.ENV, "0")
+    assert settle("") is True                               # CC 自己的会话：记下
+    monkeypatch.delenv(own_session.ENV)
+    assert settle("") is False and settle(None) is True     # 会计的会话：退出；读不到会话信息：不敢退
+    assert settle(own_session.program(1)) is True and settle("") is True   # 退到兜底的桌面会话：标记去掉
+
+
+def test_only_a_while_after_sign_in_the_unused_express_is_closed():
+    now, ended = [0.0], []
+    thread = own_session.close_unused_express(end=lambda: ended.append(now[0]) or (1 if len(ended) == 3 else 0),
+                                              sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0])
+    thread.join(5)
+    assert not thread.is_alive() and ended[0] == 0 and ended[-1] < own_session.EXPRESS_WATCH_SECONDS
+
+
+def test_the_task_is_removed_in_the_session_of_cc(tmp_path, monkeypatch):
+    from companion.cloud_link import cloud_self, cloud_task
+
+    monkeypatch.setattr(cloud_self, "installed_dir", lambda base, exe=None: base)
+    monkeypatch.setenv(own_session.ENV, "0")
+    ran = []
+    assert cloud_task.ensure(tmp_path, run=lambda command: ran.append(command[-1]) or "") == cloud_task.UNNEEDED
+    assert len(ran) == 1 and "DeleteTask" in ran[0] and "RegisterTaskDefinition" not in ran[0]
 
 def test_after_every_reconnect_the_session_is_looked_at_again(tmp_path, vault):  # noqa: F811
     from companion import tomo_bridge

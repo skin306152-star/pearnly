@@ -42,11 +42,13 @@ ADVANCED_SETTINGS = ("AdvancedSettings9", "AdvancedSettings8", "AdvancedSettings
 try:
     from PySide6.QtCore import QEvent as _QEvent
     from PySide6.QtCore import QTimer as _QTimer
+    from PySide6.QtCore import Signal as _Signal
     from PySide6.QtWidgets import QWidget as _QWidget
     # 屏幕缩放变了（拖到另一块屏；Qt 6.6 起有 DevicePixelRatioChange，旧版用 ScreenChangeInternal）
     _SCREEN_CHANGE = getattr(_QEvent.Type, "DevicePixelRatioChange", None) or getattr(_QEvent.Type, "ScreenChangeInternal")
 except Exception:  # noqa: BLE001 - 没装 PySide6（云端精简包）：只是不能用
     _QTimer = None
+    _Signal = None
     _QWidget = object  # type: ignore[assignment,misc]
     _SCREEN_CHANGE = None
 
@@ -124,15 +126,26 @@ def set_start_program(ax: Any, program: str) -> None:
     _set(secured, "WorkDir", "")
 
 
-def program_for_connect(pending: Optional[str], own: str = own_session.PROGRAM) -> str:
-    """这一次连接要写进控件的启动程序：有待用的（安装连接）就用它，只用一次、由调用方取走；平常一律带 CC 自己会话的那一串
-    （``own_session.program``），主机据此给 CC 单独一个会话，不和会计的登录程序抢。"""
-    return pending if pending is not None else own
+def set_remote_app(ax: Any, app: Optional[tuple]) -> None:
+    """``app`` = (程序, 参数)：连成 RemoteApp 类型的会话，主机登录后起这个程序；None = 普通桌面。设不进去抛 :class:`ControlSettingError`。"""
+    remote = ax.querySubObject("RemoteProgram2") or ax.querySubObject("RemoteProgram")
+    if remote is None:
+        raise ControlSettingError("RemoteProgram")
+    _set(remote, "RemoteProgramMode", app is not None)
+    if app is not None:
+        _set(remote, "RemoteApplicationName", "CC")
+        _set(remote, "RemoteApplicationProgram", app[0])
+        _set(remote, "RemoteApplicationArgs", app[1])
+
+
+def install_app(command: str) -> tuple:
+    """安装命令（一行 PowerShell，含一次性令牌）→ RemoteApp 类型里要起的程序与参数。"""
+    return own_session.APP[0], "/c " + command
 
 
 def apply_settings(ax: Any, params: ConnectParams, password: str, *,
                    nonscriptable: Optional[Callable[[Any, NonScriptable], None]],
-                   start_program: Optional[str] = None) -> None:
+                   start_program: Optional[str] = None, remote_app: Optional[tuple] = None) -> None:
     """把参数写进控件（``ax`` 需有 ``setProperty`` / ``querySubObject``，即 ``ax_host.Control``）。任何一项设不进去就抛错、不连。
     ``start_program``：None 不碰；字符串（含空串 = 清掉上一次的）写进 :func:`set_start_program`。
 
@@ -165,6 +178,8 @@ def apply_settings(ax: Any, params: ConnectParams, password: str, *,
     nonscriptable(ax, NonScriptable(enable_credssp=True, drive=params.tunnel_drive))
     if start_program is not None:
         set_start_program(ax, start_program)
+    if remote_app is not None:
+        set_remote_app(ax, remote_app)
     _set(adv, "ClearTextPassword", password)
 
 
@@ -237,13 +252,15 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
 
     ``password_provider``：每次起连接时调一次，回这次要用的密码（例如请人输入，或由上层从它自己的保管处取）。
     ``nonscriptable``：见模块说明。``on_change(snapshot, description)``：状态变了时通知上层（托盘、对话页）。
-    ``host_factory``：建控件宿主（默认 ``ax_host.AxHost``；测试注入假的）。"""
+    ``host_factory``：建控件宿主（默认 ``ax_host.AxHost``；测试注入假的）。``hidden``：连接放到看不见的后台画面进程里。"""
+
+    ran = _Signal(object) if _Signal is not None else None   # 别的线程把一件事排到界面线程做
 
     def __init__(self, params: ConnectParams, *, password_provider: Callable[[], str],
                  nonscriptable: Optional[Callable[[Any, NonScriptable], None]],
                  on_change: Optional[Callable[[Snapshot, str], None]] = None,
                  clock: Callable[[], float] = time.monotonic, icon: Any = None,
-                 host_factory: Optional[Callable[..., Any]] = None):
+                 host_factory: Optional[Callable[..., Any]] = None, hidden: bool = False):
         if not available():
             raise WindowUnavailable("cloud Express window needs Windows with PySide6 and comtypes")
         super().__init__()
@@ -260,9 +277,20 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
             icon = pearnly_icon()
         self.setWindowIcon(icon)
         self._fit()
+        # CC 自己的 RemoteApp 会话：连接在后台画面进程里（``screen``），这个窗口从不显示，只用它的计时器与事件循环
+        self.hidden = bool(hidden)
+        if self.hidden and host_factory is None:
+            from . import screen
+
+            host_factory = lambda parent, w, h, router: screen.ScreenHost(parent, w, h, router=router, post=self.ran.emit)  # noqa: E731
+            self._nonscriptable = screen.nonscriptable
+        if _Signal is not None:
+            self.ran.connect(lambda action: action())
         self.session = CloudSession(self._open, self._close, clock)
+        self.session.keep = self.hidden
         self.events = EventRouter(self.session,
-                                  read_extended=lambda: self._control().property("ExtendedDisconnectReason"),
+                                  # 后台画面的随事件一起交来：进程没了时不能为了问原因再拉起一个
+                                  read_extended=lambda: self._host.last[0] if self.hidden else self._control().property("ExtendedDisconnectReason"),
                                   describe=self._error_description, on_change=self._on_change)
         width, height = self._pixels()
         try:
@@ -272,7 +300,7 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self._timer = _QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._retry_due)
-        # 下一次连接时远端启动的程序（段 ③ a 安装连接，只用一次：起连接时取走；平常带 own_session.program）
+        # 下一次连接时远端启动的程序（段 ③ a 安装连接，只用一次：起连接时取走；平常回到 CC 自己的会话）
         self._start_program: Optional[str] = None
         self._reconnect = _QTimer(self)
         self._reconnect.setSingleShot(True)
@@ -283,17 +311,31 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self._deadline.timeout.connect(self._connect_due)
         # 断线后到了重连时刻先问一句：本机有别的程序正连着这台主机（会计在用）就过一会儿再看（host 接上 busy_here）
         self.hold: Callable[[], bool] = lambda: False
-        self.own_program: Callable[[], str] = own_session.program   # CC 自己会话的启动程序（host 接上，带现在的编号）
+        self.own_program: Callable[[], str] = lambda: own_session.program(1)   # 兜底桌面会话的启动程序（host 接上，带现在的编号）
 
     # ---- 对外 ----
     def start(self) -> None:
-        """最小化显示（任务栏有图标）并开始连接。"""
+        """最小化显示（任务栏有图标）并开始连接；后台画面的不显示，起不来就过一会儿再试。"""
+        if self.hidden:
+            self._attempt(self.connect_now)
+            return
         self.showMinimized()
         self.connect_now()
 
     def start_idle(self) -> None:
         """最小化显示、先不连（首装：第一次连接由 :meth:`run_program_once` 带安装命令起）。"""
-        self.showMinimized()
+        if not self.hidden:
+            self.showMinimized()
+
+    def _attempt(self, action: Callable[[], Any]) -> None:
+        """后台画面：这一次没连起来（子进程没起来、属性设不进）按断线算，照常退避重试，不停下来等人。"""
+        try:
+            action()
+        except Exception as error:  # noqa: BLE001
+            log.info("云端连接没起来，过一会儿再试：%s", type(error).__name__)
+            self.session.on_fatal_error(0)
+            self._schedule()
+            self._notify(self.session.snapshot(), "")
 
     def connect_now(self) -> bool:
         """人点「连接」：停住 / 等重连时也立刻连。"""
@@ -324,6 +366,9 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self._reconnect.start(int(delay_ms))
 
     def _reconnect_due(self) -> None:
+        if self.hidden:
+            self._attempt(self.connect_now)
+            return
         try:
             self.connect_now()
         except Exception as error:  # noqa: BLE001 - 设不进去：停在未连接，等人点「连接」
@@ -334,13 +379,17 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
     def _open(self) -> None:
         control = self._control()
         password = self._password_provider()
-        program = program_for_connect(self._start_program, self.own_program())
-        self._start_program = None   # 只用一次：重连、下一次连接都回到 CC 自己的会话
+        install, self._start_program = self._start_program, None   # 安装命令只用一次：重连、下一次连接都回到 CC 自己的会话
         try:
-            apply_settings(control, self._params, password, nonscriptable=self._nonscriptable, start_program=program)
+            if self.hidden:
+                apply_settings(control, self._params, password, nonscriptable=self._nonscriptable,
+                               remote_app=own_session.APP if install is None else install_app(install))
+            else:
+                apply_settings(control, self._params, password, nonscriptable=self._nonscriptable,
+                               start_program=self.own_program() if install is None else install)
         finally:
             del password
-            program = None
+            install = None
         control.call("Connect")
         self._deadline.start(int(CONNECT_SECONDS * 1000) + 500)
 
@@ -379,6 +428,8 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self.setFixedSize(width, height)
 
     def _error_description(self, disc_reason: int, extended: int) -> str:
+        if self.hidden:
+            return self._host.last[1]
         return str(self._control().call("GetErrorDescription", disc_reason, extended) or "")
 
     def _on_change(self, snapshot: Snapshot, description: str) -> None:
@@ -399,6 +450,11 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
     def _retry_due(self) -> None:
         if self.hold():
             self._timer.start(HOLD_MS)
+            return
+        if self.hidden:
+            self._attempt(self.session.tick)
+            if self.session.seconds_until_retry() is not None:
+                self._schedule()
             return
         try:
             started = self.session.tick()

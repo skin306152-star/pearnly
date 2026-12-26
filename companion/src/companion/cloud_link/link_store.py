@@ -92,7 +92,7 @@ class CloudLink:
     own_session: bool = False
     # 这台主机上连过去会接到会计的会话（被挤过，或接走过她，12-26）：之后一直先看她在不在用；删掉连接重新绑定才清
     shared_session: bool = False
-    # CC 自己的会话现在是第几个（``own_session.program``）：被挤、落进别人的会话时换下一个，另开自己的
+    # CC 自己的会话现在是第几个（``own_session``）：0 = RemoteApp 类型，平常都是它；1 起 = 兜底的桌面会话，撞上了换下一个
     session_no: int = 0
     # 文件里这一版不认识的键（更新的版本写的）：改写文件时原样写回，不丢（12-19：1.12.41 写的 halted 被不认识它的 1.12.43 改写时丢了）
     extra: dict = field(default_factory=dict, repr=False, compare=False)
@@ -310,6 +310,13 @@ class LinkStore:
             link = self._need(host)
             self._put(replace(link, session_no=link.session_no + 1))
             return link.session_no + 1
+
+    def app_session(self, host: str) -> None:
+        """回到 CC 自己的 RemoteApp 会话（CC 启动、人点连接时：上次退到兜底多半是一时的）；认定共用的主机不动。已是不写。"""
+        with self._lock:
+            link = self.get(host)
+            if link is not None and link.session_no and not link.shared_session:
+                self._put(replace(link, session_no=0))
 
     def set_shared_session(self, host: str) -> None:
         """这台主机上 CC 与会计碰到过同一个会话：记下。已记过不写。"""

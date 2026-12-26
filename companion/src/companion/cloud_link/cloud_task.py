@@ -39,6 +39,7 @@ FIND = (
 )
 
 CREATED, PRESENT, OTHER, NO_LINK, FAILED, NOT_INSTALLED = "created", "present", "other", "no_link", "failed", "not_installed"
+UNNEEDED = "unneeded"
 
 
 def creation_script(base: Path) -> str:
@@ -82,11 +83,18 @@ def _run(command: list) -> str:
 
 def ensure(base: Optional[Path] = None, exe=None, run: Callable[[list], str] = _run) -> str:
     """装在我们目录里的那份才补建；回结果码，从不抛。建不成的主机上每次起来试一次，不重试、不提示。"""
-    from . import cloud_self
+    from . import cloud_self, own_session
 
     base = cloud_self.install_base() if base is None else base
     if cloud_self.installed_dir(base, exe) is None:
         return NOT_INSTALLED
+    if own_session.in_app():   # CC 自己的会话每次连上主机都会拉起云端 CC：不要这条任务，之前建过的删掉，不在云端多留东西
+        try:
+            run(cloud_self.helper_command("; ".join(removal_lines())))
+        except Exception as exc:  # noqa: BLE001 - 删不掉只是多留一条，拉起来的那份会自己退出
+            log.info("云端重连拉起任务删除失败：%s", type(exc).__name__)
+        log.info("云端重连拉起任务 · 结果=%s", UNNEEDED)
+        return UNNEEDED
     try:
         said = [line.strip()[5:] for line in run(cloud_self.helper_command(creation_script(base))).splitlines()
                 if line.strip().startswith("task=")]

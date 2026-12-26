@@ -383,9 +383,33 @@ def test_apply_settings_sets_the_start_program_only_when_given():
 
 
 def test_every_ordinary_connect_carries_the_program_that_names_the_session_of_cc():
-    assert window.program_for_connect("powershell -File x.ps1") == "powershell -File x.ps1"   # 安装连接，只用一次
-    # 主机按这串字认会话（12-26 云端主机实测：换一串就又另开一个）：改了它，升级后的 CC 就回不到原来的会话
-    assert window.program_for_connect(None) == own_session.PROGRAM == "cmd.exe /c title Pearnly CC"
+    ax = FakeAx()                                           # RemoteApp 类型：主机把它和会计的桌面登录分开算（12-26 实测）
+    window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None, remote_app=own_session.APP)
+    props = ax.subs["RemoteProgram2"].props
+    assert props["RemoteProgramMode"] is True and props["RemoteApplicationProgram"] == "C:\\Windows\\System32\\cmd.exe"
+    assert props["RemoteApplicationArgs"].startswith('/c set "PEARNLY_CC_SESSION=0"&& start "" "%APPDATA%') and \
+        props["RemoteApplicationArgs"].endswith('Startup\\CC.lnk"')
+    assert window.install_app("powershell -File x.ps1") == (own_session.APP[0], "/c powershell -File x.ps1")
+    ax = FakeAx(missing={"RemoteProgram2", "RemoteProgram"})
+    with pytest.raises(window.ControlSettingError, match="RemoteProgram"):
+        window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None, remote_app=own_session.APP)
+    assert "ClearTextPassword" not in ax.subs["AdvancedSettings9"].props
+
+
+def test_the_session_of_cc_itself_comes_back_when_the_host_ends_it():
+    for keep, state in ((False, State.HALTED), (True, State.RETRY_WAIT)):
+        s = CloudSession(lambda: None, lambda: None, lambda: 0.0)
+        s.keep = keep
+        s.connect()
+        s.on_login_complete()
+        s.on_disconnected(3, 0)                             # 服务器断开、原因不明
+        assert s.state is state, keep
+    s = CloudSession(lambda: None, lambda: None, lambda: 0.0)
+    s.keep = True
+    s.connect()
+    s.on_login_complete()
+    s.on_disconnected(3, 5)                                 # 被另一台电脑上的 CC 接走：照旧停住，两台不来回抢
+    assert s.state is State.HALTED and s.snapshot().halt is Outcome.REPLACED
 
 
 def test_apply_settings_falls_back_to_older_advanced_settings():
