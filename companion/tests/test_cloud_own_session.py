@@ -306,3 +306,74 @@ def test_the_window_connects_with_the_program_of_the_current_number(monkeypatch)
     window.CloudWindow._open(fake)                          # 安装连接：带安装命令，只这一次
     window.CloudWindow._open(fake)
     assert used == ["powershell -File x.ps1", own_session.program(3)]
+
+
+def test_after_every_reconnect_the_session_is_looked_at_again(tmp_path, vault):  # noqa: F811
+    from companion import tomo_bridge
+
+    bridge, made, later = _bridge(tmp_path)
+    host, connected = made[0], Snapshot(State.CONNECTED, None, None, "", 0, None)
+    host.session, host.heard, host.aside = type("S", (), {"snapshot": lambda self: connected})(), (lambda: False), False
+    looks = lambda: [fn for ms, fn in later if ms == tomo_bridge.UNHEARD_MS]  # noqa: E731
+    for epoch in ("a", "a", "b"):                           # 断线很久后同一个宿主自己重连：换了会话号
+        host.epoch = epoch
+        bridge._cloud_changed(connected)
+    assert len(looks()) == 2
+    looks()[0]()                                            # 上一次连接排的，不管这一次
+    assert len(made) == 1
+    looks()[1]()
+    assert len(made) == 2
+
+
+def test_on_a_host_with_one_session_the_copy_in_it_gets_the_tunnel_in_the_end(tmp_path, vault):  # noqa: F811
+    from companion import tomo_bridge
+
+    bridge, made, later = _bridge(tmp_path)
+    connected = Snapshot(State.CONNECTED, None, None, "", 0, None)
+    for n in (1, 2, 3):                                     # 没回音 → 换号 → 又没回音 → 认定共用，再连一次写 any
+        host = made[-1]
+        host.session, host.heard, host.aside, host.epoch = type("S", (), {"snapshot": lambda self: connected})(), (lambda: False), False, n
+        bridge._cloud_changed(connected)
+        [fn for ms, fn in later if ms == tomo_bridge.UNHEARD_MS][-1]()
+    assert len(made) == 3 and _store(tmp_path).get(HOST).shared_session is True   # 第三次还没回音：不再折腾
+
+
+def test_an_owner_that_cannot_be_read_right_now_is_not_taken_as_anyone(tmp_path, monkeypatch):
+    (tmp_path / "ctl").mkdir()
+    tries = []
+    monkeypatch.setattr(own_session.time, "sleep", lambda s: tries.append(s))
+
+    def busy(self, **kw):
+        raise PermissionError("replacing")
+
+    monkeypatch.setattr(own_session.Path, "read_text", busy)
+    assert own_session.may_take(tmp_path, lambda: "") is False and len(tries) == 2
+
+
+def test_requests_left_from_another_session_do_not_count_as_the_cloud_cc_at_work(tmp_path):
+    from companion.cloud_link.tunnel_relay import TunnelRelay
+
+    heard, mine, old = [], protocol.new_session(), protocol.new_session()
+    relay = TunnelRelay(tmp_path, mine, "https://erp.test", "pcc_x_y", lambda out: (_ for _ in ()).throw(OSError()), on_request=lambda: heard.append(1))
+    relay.ensure_dirs()
+    for session, wanted in ((old, 0), (mine, 1)):
+        rid = protocol.new_id()
+        (relay.inbox / protocol.request_name(1, rid)).write_bytes(protocol.encode_request(
+            session, seq=1, request_id=rid, method="POST", path="/api/method/pearnly_core.cc_desktop.machine.lease", body=b"{}"))
+        relay.poll_once()
+        assert len(heard) == wanted
+
+
+def test_who_is_on_this_computer_is_looked_at_before_every_connect(tmp_path):
+    _saved(tmp_path)
+    host, *_ = _host(tmp_path)
+    local = [False]
+    host._in_use = lambda name, port: local[0]
+    host.start()
+    try:
+        provide = host._provide(lambda: "pw")
+        provide()
+        local[0] = True                                     # 断线期间她在本机登进来了
+        assert provide() == "pw" and host.local_before is True
+    finally:
+        host.stop()

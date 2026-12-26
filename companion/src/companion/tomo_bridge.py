@@ -1360,13 +1360,15 @@ class TomoBridge(QObject):
         if (getattr(host, "cloud_state", None) or {}).get("taken") is True:
             self._later(0, lambda: self._give_back(host))
             return
-        if getattr(snapshot, "state", None) is not State.CONNECTED or self._cloud_landed is host:
+        landed = (host, getattr(host, "epoch", None))   # 每次连上都看：断线很久后自己重连，正是容易认错的时候
+        if getattr(snapshot, "state", None) is not State.CONNECTED or self._cloud_landed == landed:
             return
-        self._cloud_landed = host
+        self._cloud_landed = landed
         if getattr(host, "local_before", False):
-            self._later(LANDED_MS, lambda: host.took_local() and (self._collided(host, "接走了本机的会计") or self._give_back(host)))
+            self._later(LANDED_MS, lambda: self._cloud_landed == landed and host.took_local() and
+                        (self._collided(host, "接走了本机的会计") or self._give_back(host)))
         if self._link_seen(name):
-            self._later(UNHEARD_MS, lambda: self._unheard(host))
+            self._later(UNHEARD_MS, lambda: self._cloud_landed == landed and self._unheard(host))
 
     def _unheard(self, host) -> None:
         """连上这么久云端那份 CC 一声没有：落进的是别人的会话（那里的云端 CC 不取会话，``own_session.may_take``），或 CC 自己会话里那份死了。
@@ -1374,7 +1376,21 @@ class TomoBridge(QObject):
         heard = getattr(host, "heard", None)
         if self._cloud_host is host and callable(heard) and not heard() and _host_connected(host) and \
                 not getattr(host, "aside", False) and not self._auto_installing:
-            self._collided(host, "没回音")
+            before = self._shared(host.host)
+            if not self._collided(host, "没回音") and not before and self._shared(host.host):
+                from .cloud_link import settings_link
+
+                # 刚认定共用：这次的会话还写着只给某个编号，会计会话里那份云端 CC 不会取；按「谁在谁取」重连一次
+                self._after_cloud_connect(settings_link, {"ok": True, "host": host.host})
+                self.changed.emit()
+
+    def _shared(self, name: str) -> bool:
+        try:
+            store = self._cloud_links()
+            return getattr(store.get(name) if store is not None else None, "shared_session", False) is True
+        except Exception:
+            log.exception("读云端连接失败")
+            return False
 
     # ---- 与会计撞到同一个会话：换一个，另开自己的（用户 12-26：她登着，CC 也照常用） ----
     def _collided(self, host, why: str) -> bool:

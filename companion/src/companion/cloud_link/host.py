@@ -407,6 +407,11 @@ class CloudHost:
         link = self._link()
         return own_session.ANY if link is None or link.shared_session else str(link.session_no)
 
+    @property
+    def epoch(self):
+        """这次连接的会话号；每次起连接都换。"""
+        return getattr(self._session, "epoch", None)
+
     def heard(self) -> bool:
         """这次连上以后，云端那份 CC 有过动静没有。"""
         return self.cloud_state is not None or self._answered
@@ -546,6 +551,7 @@ class CloudHost:
         """包一层 ``password_provider``：窗口每次起连接调一次，取到密码后换会话（start 后第一次沿用 start 换的）。"""
         def provide() -> str:
             password = provider()
+            self.local_before = self.busy_here()   # 每次起连接前都看一眼（:meth:`took_local`）
             with self._lock:
                 if self._fresh:
                     self._fresh = False
@@ -560,7 +566,7 @@ class CloudHost:
         from .tunnel_relay import TunnelRelay
 
         session = self._new_session()
-        relay = TunnelRelay(self.root, session, "", "", self._forward, route=self._route)
+        relay = TunnelRelay(self.root, session, "", "", self._forward, route=self._route, on_request=self._from_cloud)
         relay.ensure_dirs()
         ctl = self.ctl_file
         ctl.parent.mkdir(parents=True, exist_ok=True)
@@ -1056,15 +1062,18 @@ class CloudHost:
 
     def _process(self, relay, path) -> None:
         try:
-            if relay.process(path):
-                first, self._answered = not self._answered, True
-                self._heard_at = self._clock()
-                if first and not self._silent_told:   # 说过没动静的，由 _tell_silence 告诉
-                    self._on_change(None, "")   # 页面从「正在连接」换成已连接
+            relay.process(path)
         except Exception:
             log.exception("隧道处理请求失败")
         finally:
             self._done(path)
+
+    def _from_cloud(self) -> None:
+        """云端那份 CC 用这次的会话来了一个请求：它在干活。"""
+        first, self._answered = not self._answered, True
+        self._heard_at = self._clock()
+        if first and not self._silent_told:   # 说过没动静的，由 _tell_silence 告诉
+            self._on_change(None, "")   # 页面从「正在连接」换成已连接
 
     def _done(self, path) -> None:
         with self._inflight_lock:

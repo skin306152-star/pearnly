@@ -91,7 +91,8 @@ def normalize_site(site: str) -> str:
 
 class TunnelRelay:
     def __init__(self, root, session: protocol.Session, site: str, token: Union[str, Callable[[], str]],
-                 forward: Forward, *, clock: Callable[[], float] = time.time, route: Optional[Route] = None) -> None:
+                 forward: Forward, *, clock: Callable[[], float] = time.time, route: Optional[Route] = None,
+                 on_request: Optional[Callable[[], None]] = None) -> None:
         self.root = Path(root)
         self.inbox = self.root / "in"
         self.outbox = self.root / "out"
@@ -102,6 +103,7 @@ class TunnelRelay:
         self._forward = forward
         self._clock = clock
         self._route = route
+        self._on_request = on_request   # 会话号、签名都对的请求来了（被拒的不算：旧会话里留下的那份也会投）
         self._guard = protocol.ReplayGuard()
         self._guard_lock = threading.Lock()
 
@@ -149,6 +151,8 @@ class TunnelRelay:
                 answer = error.code != protocol.REPLAYED and not self._seen(request_id)
                 self._refuse(request_id, error.code, "-", "-", started, answer=answer)
                 return True
+            if self._on_request is not None:
+                self._on_request()
             self._relay(request, started)
             return True
         finally:

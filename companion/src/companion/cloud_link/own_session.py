@@ -33,6 +33,7 @@ ANY = "any"
 _INITIAL_PROGRAM, _STATE, _CLIENT = 0, 8, 10   # WTS_INFO_CLASS
 _ACTIVE = 0            # WTSActive：有人连着
 _THIS = 0xFFFFFFFF     # WTS_CURRENT_SESSION
+_READ_TRIES = 3
 USED_SECONDS = 20.0    # 连着这么久才算在用
 HANDOVER_SECONDS = 5.0   # 她断开到别的电脑接上，不超过这么久才算「被接走」；再久是她自己先走了
 
@@ -93,10 +94,17 @@ def here(read: Optional[Callable[[], Optional[str]]] = None) -> bool:
 
 def may_take(root: Path, read: Optional[Callable[[], Optional[str]]] = None) -> bool:
     """桥交在 ``ctl`` 的会话是不是给这一份云端 CC 的。旧版的桥没写归属、写的是 ``any``、读不到自己的启动程序：照取。"""
-    try:
-        owner = (Path(root) / "ctl" / OWNER_FILE).read_text(encoding="ascii").strip()
-    except (OSError, UnicodeDecodeError):
-        return True
+    owner = ""
+    for left in range(_READ_TRIES, 0, -1):
+        try:
+            owner = (Path(root) / "ctl" / OWNER_FILE).read_text(encoding="ascii").strip()
+            break
+        except (FileNotFoundError, UnicodeDecodeError):
+            return True
+        except OSError:            # 桥正在替换这份文件、隧道盘刚断：读不到不等于没写，这一轮不取
+            if left == 1:
+                return False
+            time.sleep(0.2)
     if not owner or owner == ANY:
         return True
     initial = (read or initial_program)()
