@@ -29,7 +29,9 @@ from . import dbf_schema as S
 from . import price_digits
 from . import stock_chain
 from . import stock_location
+from .logger import get_logger
 
+log = get_logger(__name__)
 _CENT = Decimal("0.01")
 Slot = Tuple[str, Optional[str]]
 
@@ -143,6 +145,14 @@ class Line:
     change: Decimal = Decimal(0)  # 平均成本：这批进货把负结存补回来、剩下的按它的单价重定时的差额（库存卡 VALCHG，带符号）；没重定是 0
 
 
+@dataclass
+class Finish:
+    """``Book.finish`` 的结果：旧行重算带来的、调用方要接着记的两样。"""
+
+    moves: List[Any] = field(default_factory=list)      # 各仓当期货值的增减（``stock_location.Move``，并进本单的变动一起 ``apply``）
+    entries: List[dict] = field(default_factory=list)   # 改到的旧凭证分录行（并进本单的分录一起交 ``glbal_mark.ops``）
+
+
 class Book:
     """一张单的取价与批次状态。``places`` = 这张单要动的 (存货码, 仓)；``masters`` = 各存货写前的主档快照
     （``stock_lookup`` 的结存：stkcod、totbal / totval、mrembal / mremval）。"""
@@ -175,6 +185,11 @@ class Book:
         self.unread: Dict[Slot, Tuple[stock_chain.Chain, List[Tuple[Decimal, Decimal, str]]]] = {}
         self.place_values: Dict[Tuple[str, str], Decimal] = {}
         self.totals: Dict[str, Tuple[Decimal, Decimal]] = {}
+        # 交 ``finish`` 重算旧行用：各条链写这张单之前的样子、本单各行写前的链与记下的差额、主档的批次栏此刻抄的是哪条链
+        self.opened: Dict[Slot, stock_chain.Chain] = {}
+        self.befores: Dict[Slot, Dict[str, stock_chain.Chain]] = {}
+        self.line_changes: Dict[str, Decimal] = {}
+        self.master_slot: Dict[str, Slot] = {}
         self.extend(places, masters)
 
     def extend(self, places: Iterable[Tuple[str, str]], masters: Optional[Dict[str, Dict[str, Any]]] = None) -> None:
@@ -207,6 +222,7 @@ class Book:
                                                self.day, cards=self.cards))
         fresh = {place if self.kept(place) else (place[0], None) for place in places} - set(self.lots)
         for slot in fresh:
+            self.opened[slot] = self.chains[slot]
             self.lots[slot] = []
             if self.methods[slot[0]] == stock_chain.FIFO:
                 self.unread[slot] = (self.chains[slot], [])
@@ -342,9 +358,16 @@ class Book:
         after, left = self._put(slot, qty, value, head, late=bool(then))
         # 平均成本卖超后进货：剩下的货按这批单价重定（``stock_chain.put``），差额是卖超那几个的成本，记在进货这一张（12-26 真机 RR0000123：
         # 卖超 3 个，进 10 × 200，VALCHG -600，总货值与分仓当月货值同减，凭证见 ``purchase_lines.cost_change``）。不记的话总货值比批次链多，
-        # 卖光后永远剩着。别的增加单（调增、退货、盘盈、调入）差额记在哪还没有实录，照旧不记
-        change = after.val - now.val - value if str(posopr) == S.STCRD_POSOPR_PURCHASE and self.methods[stkcod] == stock_chain.AVERAGE \
-            else Decimal(0)
+        # 卖光后永远剩着。补录的按它那天的位置算（那天不欠货就没有差额；后面的旧行交 ``finish`` 重算）。真表的货值栏是浮点，差额取到分。
+        # 别的增加单（调增、退货、盘盈、调入）差额记在哪还没有实录，照旧不记
+        change = Decimal(0)
+        if str(posopr) == S.STCRD_POSOPR_PURCHASE and self.methods[stkcod] == stock_chain.AVERAGE:
+            placed = stock_chain.put(before, qty, value, head, method=stock_chain.AVERAGE, digits=self.digits)[0] if then else after
+            change = _q2(placed.val - _q2(before.val if then else now.val) - value)
+            if then:
+                # 此刻的链按「此刻欠不欠货」重定过，这一行的差额却是按它那天算的：链上货值照「原值 + 货值 + 这一行的差额」走，
+                # 总货值与链才是一个数。后面的旧行重算成之后（``finish``）换成走完的链
+                after = replace(after, val=_q2(now.val) + value + change)
         return self._apply(stkcod, place, qty, value, unit_cost, value, before, after, left, posopr, seq,
                            leads=not then[1] if then else after.head == head, change=change)  # 这一批成为当前批
 
@@ -360,7 +383,11 @@ class Book:
             # 主档链上的增加行遇到负结存或「负」标记：只有调增（JU / PI，POSOPR 1）且当天还没有别的明细时照记写前原值（11-25 70EXP\\test
             # 原生 JU 实录：000004 主档 -/F、-2（10-26 起）→ 行记 -2 / -/F，原生作废按行原样回写）；当天已有出库把链扣负时记 0、指针去
             # 标记（11-18 实录 JU0000001：原生记的是开日状态）；进货、退货没有这种实录，照旧同后者
-            if str(posopr) not in (S.STCRD_POSOPR_RECEIVE, S.STCRD_POSOPR_COUNT) or self._moved_today(stkcod):
+            # 进货照记负数与标记（12-26 真机 RR0000123：卖超 3 个后进货，行上 -3、批号带「-」）。当天排在它后面的出库不算在内：
+            # 那种情形 ``before`` 已经是它排到的位置上的链（``place_of``）
+            if str(posopr) == S.STCRD_POSOPR_PURCHASE:
+                pass
+            elif str(posopr) not in (S.STCRD_POSOPR_RECEIVE, S.STCRD_POSOPR_COUNT) or self._moved_today(stkcod):
                 bal, raw = max(bal, Decimal(0)), before.head
         kept_bal, kept_val, kept_head = bal, before.val, stock_chain.row_head(raw, before.bal)
         own = lot_number(self.docdat, posopr, self.docnum, seq)
@@ -380,6 +407,9 @@ class Book:
         if increase:
             fields.update({"LOTBAL": float(signed), "LOTVAL": float(value), "LUNITPR": float(stock_chain.lot_price(value, signed, self.digits))})
         self.chains[slot], self.lots[slot] = after, left
+        self.befores.setdefault(slot, {})[own] = before
+        self.line_changes[own] = change
+        self.master_slot[stkcod] = slot
         self.mine.setdefault(slot, []).append(stock_chain.DayRow(
             stkcod, place[1], stock_chain.order_of(posopr, self.docnum, seq), "", Decimal(0), Decimal(0), signed, value,
             stock_chain.lot_price(value, signed, self.digits) if increase else Decimal(0)))
@@ -391,6 +421,93 @@ class Book:
         if change:
             fields["VALCHG"] = float(change)
         return Line(unit_cost, value, fields, change)
+
+    def finish(self) -> Finish:
+        """这张单的行都记完之后调一次（在 ``stock_location.apply``、``chain_writes``、``glbal_mark.ops`` 之前）：同一条链上已有的旧行
+        跟着重算（``stock_recost``：补录以前日期、排到当天已有行之前、先进先出卖超后进货），旧库存卡与旧凭证的改动记进同一个记录器，
+        走完的链、总货值、分仓货值并进本单的。不需要重算的单什么都不读。重算不了的链照旧（回执记一条），不拦单。"""
+        from . import stock_recost, stock_replay, stock_sale
+
+        out = Finish()
+        if self.rec is None or not self.mine:
+            return out
+        results: Dict[Slot, Any] = {}
+        for slot, rows in self.mine.items():
+            code, method = slot[0], self.methods[slot[0]]
+            heads = {lot_number(self.docdat, row.order[0], row.order[1], row.order[2]): row for row in rows}
+            first = min(row.order for row in rows)
+            back = slot in self.back or any(row.order > first for row in self.day.get(slot, ()))
+            owed = method == stock_chain.FIFO and self.opened[slot].marked and \
+                any(row.qty > 0 and row.order[0] == S.STCRD_POSOPR_PURCHASE for row in rows)
+            if not (back or owed):
+                continue
+            mine = [(stock_replay.Move(head, row.qty, row.value if row.qty > 0 else Decimal(0), row.price), self.befores[slot][head])
+                    for head, row in heads.items()]
+            try:
+                result = stock_recost.replay(self.account_dir, self.cards, slot, self.docdat, method=method, digits=self.digits,
+                                             standard=self.standards.get(code, Decimal(0)), mine=mine, back=back, owed=owed)
+                if result is None:
+                    continue
+                for head, row in heads.items():   # 本单自己的行重走出来要与已经记的一样（凭证已经照它算了）
+                    seen = result.own[head]
+                    same = abs(seen.cost - row.value) <= _CENT / 2 if row.qty < 0 else abs(seen.change - self.line_changes.get(head, 0)) <= _CENT / 2
+                    if not same:
+                        raise stock_recost.Left(stock_recost.WHY_OWN, head)
+            except stock_recost.Left as left:
+                log.warning("cost chain of %s not replayed from %s: %s", code, self.docdat, left)
+                stock_recost.note_left(self.rec, code, self.docdat, left.why)
+                continue
+            results[slot] = result
+        if not results:
+            return out
+        acccods = stock_recost.groups(self.account_dir, {slot[0] for slot in results})
+        while results:   # 旧凭证找不到该改的行：用到那张凭证的链不重算，其余照算
+            try:
+                accounts = {code: stock_sale.stock_accounts(self.account_dir, acccods.get(code, "")) for code in {slot[0] for slot in results}}
+                planned = stock_recost.journal_plan(self.account_dir, results, accounts,
+                                                    account_rules.default_account(self.account_dir, "ACCNUM04"))
+                break
+            except (stock_recost.Left, stock_sale.StockItemNotFound) as left:
+                voucher = getattr(left, "voucher", "")
+                dropped = [slot for slot, result in results.items() if not voucher or voucher in stock_recost.vouchers_of(result)]
+                for slot in dropped:
+                    log.warning("cost chain of %s not replayed from %s: %s", slot[0], self.docdat, left)
+                    stock_recost.note_left(self.rec, slot[0], self.docdat, getattr(left, "why", stock_recost.WHY_VOUCHER))
+                    del results[slot]
+        if not results:
+            return out
+        out.entries = stock_recost.journal_record(planned, rec=self.rec)
+        stock_recost.record_cards(results, rec=self.rec)
+        main = account_rules.main_location(self.account_dir)
+        for slot, result in results.items():
+            code = slot[0]
+            self._own_rows(code, result)
+            self.chains[slot] = replace(self.chains[slot], head=result.end.head, bal=result.end.bal, val=result.end.val,
+                                        marked=result.end.marked, price=result.end.price)
+            self.lots[slot] = list(result.lots)
+            self.unread.pop(slot, None)
+            moved = sum((value for _day, _loc, value in result.worth), Decimal(0))
+            now = self.now(code)
+            self.totals[code] = (now["totbal"], _q2(now["totval"] + moved))
+            if slot[1] is not None:
+                self.place_values[slot] = self.place_values.get(slot, Decimal(0)) + moved
+            out.moves += [stock_location.Move(code, loc or main, Decimal(0), value, day, stock_location.KIND_VOID)
+                          for day, loc, value in result.worth if value]
+            shown = self.chains[self.master_slot.get(code, slot)]   # 主档的批次栏抄本单最后动的那条链
+            stock_sale.move_stmas(self.account_dir, code, Decimal(0), moved, lots=(shown.bal, shown.val), rec=self.rec,
+                                  fields={"MLOTNUM": stock_chain.stored_head(shown)})
+        stock_recost.note_done(self.rec, results)
+        return out
+
+    def _own_rows(self, code: str, result) -> None:
+        """本单已记的明细行，批次三栏换成重走出来的（先进先出卖超后进货：这一批补完旧单之后自己还剩多少）。"""
+        for handle, values in self.rec.pending_items("STCRD"):
+            if str(values.get("DOCNUM") or "").strip() != self.docnum or str(values.get("STKCOD") or "").strip() != code:
+                continue
+            seen = result.own.get(lot_number(self.docdat, str(values.get("POSOPR") or ""), self.docnum, values.get("SEQNUM")))
+            if seen is not None:
+                fresh = {"MLOTNUM": seen.head, "MREMBAL": float(seen.before.bal), "MREMVAL": float(seen.before.val)}
+                self.rec.update(handle, {name: value for name, value in fresh.items() if name in values})
 
     def chain_writes(self) -> Tuple[Dict[Tuple[str, str], stock_chain.Chain], Dict[Tuple[str, str], Decimal]]:
         """交 ``stock_chain.write``：写后各 (存货, 仓) 的链与本单货值。"""
