@@ -29,9 +29,14 @@ export function reasonText(code: string | undefined, message?: string): string {
   return op.unknownReason;
 }
 
+/** 停下以后要人去做的那一件（12-26：半截单只说「未存完」，会计不知道要去 Express 里核对或作废）；没有的回空。 */
+export const reasonNext = (code: string | undefined): string => op.reasonNext[String(code ?? "").trim()] ?? "";
+
 /** 停下的原因，后面带账本里留下的那张未存完的单的单号（12-23：不写是哪张，人不知道去处理哪一张）。 */
 export function reasonLine(doc: { reason?: string | undefined; reason_text?: string | undefined; docnum?: string | undefined }): string {
-  return [doc.reason_text || reasonText(doc.reason), doc.docnum].filter(Boolean).join(" · ");
+  const next = reasonNext(doc.reason);
+  const said = doc.reason_text || reasonText(doc.reason);
+  return [said, doc.docnum, said.includes(next) ? "" : next].filter(Boolean).join(" · ");
 }
 
 /** 一张单的标题：单号 · 对方（没有的不写）；都没有写 fallback，fallback 像内部编号（CWH-…、P:…、64 位哈希）就写「单据」，

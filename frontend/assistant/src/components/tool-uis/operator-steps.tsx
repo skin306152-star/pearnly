@@ -31,6 +31,7 @@ import {
   goneLabel,
   groupOf,
   operatorActions,
+  reasonNext,
   reasonText,
   RESULT_UNKNOWN,
   resultOf,
@@ -82,7 +83,7 @@ export function documentRow(result: unknown, isError: boolean, progress: Progres
   if (read.result_unknown || read.reason === RESULT_UNKNOWN) return { tone: "unknown", detail: co.ledger.code.result_unknown ?? "" };
   if (isError || read.state === "not_done") {
     const reason = reasonText(read.reason ?? read.code);
-    return { tone: "failed", detail: [reason, read.docnum, read.voided_docnum ? op.voidedNo(read.voided_docnum) : ""].filter(Boolean).join(" · ") };
+    return { tone: "failed", detail: [reason, read.docnum, read.voided_docnum ? op.voidedNo(read.voided_docnum) : "", reasonNext(read.reason ?? read.code)].filter(Boolean).join(" · ") };
   }
   if (read.state === "skipped" || read.state === "cancelled") return { tone: "skipped", detail: op.doc.skipped! };
   return { tone: "done", detail: read.docnum ?? "" };

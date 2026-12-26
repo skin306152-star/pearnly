@@ -13,7 +13,7 @@ import { reportCaught, withReport } from "@/lib/caught";
 
 export const API = "pearnly_core.express_operator.api.";
 
-export { type ChoiceOption, docTitle, goneLabel, isRawCode, NEW_CODE, optionLabel, reasonLine, reasonText, RESULT_UNKNOWN } from "./operator-words";
+export { type ChoiceOption, docTitle, goneLabel, isRawCode, NEW_CODE, optionLabel, reasonLine, reasonNext, reasonText, RESULT_UNKNOWN } from "./operator-words";
 import type { ChoiceOption } from "./operator-words";
 export { cardFailed, type CardPhase, cardPhase, settleCard } from "./card-phase";
 

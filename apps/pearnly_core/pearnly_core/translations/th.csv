@@ -638,6 +638,8 @@ Only the configuration was checked; the connection was not tested,ตรวจ�
 Only the owner can manage it,เฉพาะผู้รับผิดชอบเท่านั้นที่จัดการได้
 Open View,มุมมองที่เปิด
 Open in browser,เปิดในเบราว์เซอร์
+"Open the document in Express to check it, or void it and enter it again",กรุณาเปิดเอกสารนี้ใน Express เพื่อตรวจสอบ หรือยกเลิกแล้วบันทึกใหม่
+"Open the document in Express to check it, or void it and try again",กรุณาเปิดเอกสารนี้ใน Express เพื่อตรวจสอบ หรือยกเลิกแล้วลองใหม่
 "Open the iPhone Settings → LINE, turn on Camera, then come back to LINE. Scanning starts again by itself.",เปิด การตั้งค่า → LINE เปิด กล้อง แล้วกลับมาที่ LINE ระบบจะเริ่มสแกนใหม่เอง
 "Open the phone Settings → Apps → LINE → Permissions → Camera, choose Allow, then come back to LINE. Scanning starts again by itself.",เปิด การตั้งค่า → แอปพลิเคชัน → LINE → การอนุญาต → กล้อง เลือก อนุญาต แล้วกลับมาที่ LINE ระบบจะเริ่มสแกนใหม่เอง
 Operator,พนักงาน
@@ -1764,6 +1766,7 @@ operator.report.column.time,ใช้เวลา
 operator.report.column.total,ยอดเงิน
 operator.report.match,ยอดเงินและภาษีตรงกัน
 operator.report.mismatch,ยอดเงินและภาษีไม่ตรงกัน
+operator.report.next.partial_saved,กรุณาเปิดเอกสารนี้ใน Express เพื่อตรวจสอบ หรือยกเลิกแล้วลองใหม่
 operator.report.reason.account_busy,ชุดบัญชีกำลังถูกใช้งาน
 operator.report.reason.account_in_use,บัญชีเข้าสู่ระบบที่อื่นอยู่
 operator.report.reason.account_set_unavailable,เปิดชุดบัญชีไม่ได้

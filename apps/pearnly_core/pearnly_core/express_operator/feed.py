@@ -817,6 +817,10 @@ def report_name(task) -> str:
     return f"{safe}.csv"
 
 
+# 原因后面再带一句要人去做什么（12-26：Express 存到一半没了，账上是半截单；只说「未存完」会计不知道要去 Express 里核对或作废）
+NEXT_STEP = frozenset({"partial_saved"})
+
+
 def _reason_text(code, translate) -> str:
     if not code:
         return ""
@@ -829,9 +833,15 @@ def _reason_text(code, translate) -> str:
     return translate("operator.report.reason.unknown")
 
 
+def _with_next(code, translate) -> str:
+    """单张的原因，后面带要人去做的那一句（有的话）；收尾那一行汇总几张，不带。"""
+    said = _reason_text(code, translate)
+    return f"{said} · {translate(f'operator.report.next.{code}')}" if code in NEXT_STEP else said
+
+
 def reason_line(raw, translate) -> str:
     """代录停下的一句原因（同代录报告那一栏）；不是代录回执的回空串（调用方用产品自己的说法）。"""
-    return _reason_text(reason_code(raw), translate) if tasks._ACK_REASON.match(str(raw or "").strip()) else ""
+    return _with_next(reason_code(raw), translate) if tasks._ACK_REASON.match(str(raw or "").strip()) else ""
 
 
 def model_reason(raw) -> str:
@@ -860,7 +870,7 @@ def report_rows(task, translate) -> list[list[str]]:
                 reason = " · ".join(part for part in (reason if held else "", translate(
                     "operator.report.reason.unknown" if held else "operator.report.reason.account_busy")) if part)
         else:
-            parts = [_reason_text(code or ("voided" if state == "cancelled" else ""), translate)]
+            parts = [_with_next(code or ("voided" if state == "cancelled" else ""), translate)]
             if _get(row, "voided_docnum"):
                 parts.append(translate("operator.report.voided").format(_get(row, "voided_docnum")))
             reason = " · ".join(part for part in parts if part)
