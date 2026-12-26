@@ -195,6 +195,27 @@ def _lots_after(account_dir, cards: stock_chain.Cards, slot, chain: stock_chain.
     return stock_chain.Chain(chain.head, chain.bal, chain.val, chain.marked, price=found.price), lots
 
 
+def _explained(account_dir, cards, slot, window: List[Card], now: Optional[stock_chain.Chain], *, method: str, digits: int,
+               standard: Decimal) -> Tuple[stock_chain.Chain, List[stock_chain.Lot]]:
+    """账上现有的行从窗口第一行记的写前栏起走一遍，要走得出每一行记的数，走完还要停在链此刻的样子（``now``：主档 / 这个仓记的
+    批次三栏）→ (起点的链, 起点时排在后面的批)。走不出来抛 :class:`Left`。"""
+    has_change = all("VALCHG" in card.raw for card in window)
+    chain, lots = _recorded(window[0], method), []
+    if method == stock_chain.FIFO:
+        chain, lots = _lots_after(account_dir, cards, slot, chain)
+    by_number = {card.number: card for card in window}
+    seen, end, _left = stock_replay.walk([card.move for card in window], chain, lots, method=method, digits=digits, standard=standard)
+    for one in seen:
+        if not _same(one, by_number[one.move.ref], has_change):
+            raise Left(WHY_UNEXPLAINED, by_number[one.move.ref].docnum)
+    def shown(one: stock_chain.Chain) -> str:   # 还没有批的链：表里空着与记 B/F 是一回事
+        head = stock_chain.stored_head(one).rstrip()
+        return "" if head == stock_chain.EMPTY_HEAD else head
+    if now is not None and not (_near(end.bal, now.bal) and _near(end.val, now.val) and shown(end) == shown(now)):
+        raise Left(WHY_UNEXPLAINED, "the chain on the books is not where its rows end")
+    return chain, lots
+
+
 def _same(seen: stock_replay.Seen, card: Card, has_change: bool) -> bool:
     raw = card.raw
     if seen.move.qty < 0 and not _near(abs(_dec(raw.get("XTRNVAL"))), seen.cost):
@@ -207,11 +228,12 @@ def _same(seen: stock_replay.Seen, card: Card, has_change: bool) -> bool:
 
 
 def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, digits: int, standard: Decimal,
-           mine: List[Tuple[stock_replay.Move, stock_chain.Chain]], back: bool, owed: bool) -> Optional[Result]:
+           mine: List[Tuple[stock_replay.Move, stock_chain.Chain]], back: bool, owed: bool,
+           now: Optional[stock_chain.Chain] = None) -> Optional[Result]:
     """这条链重走一遍 → 要改的旧行与走完的链；不需要重走回 None；不能重走抛 :class:`Left`。
 
     ``mine``：本单在这条链上的各行与各自写前的链（``Book`` 已经按它的位置算好的）；``back``：本单的行后面还有行；
-    ``owed``：先进先出、本单有进货、链此刻欠着货。"""
+    ``owed``：先进先出、本单有进货、链此刻欠着货；``now``：这条链写这张单之前在账上的样子。"""
     if not mine or not (back or owed):
         return None
     first_own = min(move.head for move, _chain in mine)
@@ -228,19 +250,15 @@ def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, 
         raise Left(WHY_LONG, f"{len(window)} rows")
     has_change = all("VALCHG" in card.raw for card in window)
 
-    # 一、账上现有的行自己走一遍，必须走得出账上的数
+    # 一、账上现有的行自己走一遍，必须走得出账上的数、停在链此刻的样子
     start = window[0]
-    chain, lots = _recorded(start, method), []
-    if method == stock_chain.FIFO:
-        chain, lots = _lots_after(account_dir, cards, slot, chain)
-    seen, _end, _left = stock_replay.walk([card.move for card in window], chain, lots, method=method, digits=digits, standard=standard)
     by_number = {card.number: card for card in window}
-    for one in seen:
-        if not _same(one, by_number[one.move.ref], has_change):
-            raise Left(WHY_UNEXPLAINED, f"{by_number[one.move.ref].docnum}")
+    chain, lots = _explained(account_dir, cards, slot, window, now, method=method, digits=digits, standard=standard)
 
     # 二、带上本单的行再走一遍
     own_moves = [move for move, _chain in mine]
+    if method == stock_chain.FIFO:
+        _not_behind_the_lot_in_use(window, own_moves, now)
     if earlier or start.move.head < first_own:
         chain0, lots0 = chain, lots
     else:   # 本单的第一行排在最前：从它写前的链起
@@ -255,6 +273,49 @@ def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, 
             result.own[one.move.head] = one
             continue
         _diff(card, one, result, digits, has_change)
+    return result
+
+
+def _not_behind_the_lot_in_use(window: List[Card], own_moves, now: Optional[stock_chain.Chain]) -> None:
+    """先进先出：补录的进货，日期比正在出的那一批还早，而那一批还有剩（前面的出库已经从它取过货）。Express 手工存这样一张时回不回头
+    重排，没有样本（客户账套副本里看得到的是不回头）；这种链不重走，照以前的写法把新的一批排在后面。"""
+    for move in own_moves:
+        if move.qty <= 0:
+            continue
+        after = next((card for card in window if card.move.head > move.head), None)
+        if after is not None:
+            head, bal = stock_chain.unmark(str(after.raw.get("MLOTNUM") or ""))[0], _dec(after.raw.get("MREMBAL"))
+        elif now is not None:
+            head, bal = now.head, now.bal
+        else:
+            continue
+        if head not in ("", stock_chain.EMPTY_HEAD) and head > move.head and bal > 0:
+            raise Left(WHY_KIND, "receipt dated before the lot in use")
+
+
+def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since, *, method: str, digits: int,
+                   standard: Decimal, now: Optional[stock_chain.Chain] = None) -> Optional[Result]:
+    """作废：把 ``gone``（行号，1 起）这几行拿掉，这条链从它们的第一行起重走 → 要改的旧行与走完的链；后面没有别的行回 None。
+    Express 作废补录的单，后面旧单的成本与凭证全部退回（12-26 真机 a3 / s2 / k4 / f3 / f4）。同样先证明现有的数（连同要作废的行）走得出来。"""
+    window = read_cards(account_dir, cards, slot, since, method=method, digits=digits)
+    lost = [card for card in window if card.number in gone]
+    if not lost:
+        return None
+    window = [card for card in window if card.move.head >= lost[0].move.head]
+    kept = [card for card in window if card.number not in gone]
+    if not kept:
+        return None
+    if len(window) > LIMIT:
+        raise Left(WHY_LONG, f"{len(window)} rows")
+    has_change = all("VALCHG" in card.raw for card in window)
+    by_number = {card.number: card for card in window}
+    chain, lots = _explained(account_dir, cards, slot, window, now, method=method, digits=digits, standard=standard)
+    heads = {card.move.head for card in lost}
+    seen, end, left = stock_replay.walk([card.move for card in kept], chain, [lot for lot in lots if lot.head not in heads],
+                                        method=method, digits=digits, standard=standard)
+    result = Result(end, left, {})
+    for one in seen:
+        _diff(by_number[one.move.ref], one, result, digits, has_change)
     return result
 
 
@@ -312,6 +373,7 @@ def _diff(card: Card, seen: stock_replay.Seen, result: Result, digits: int, has_
             result.costs.append((card, old_cost, seen.cost))
             result.worth.append((raw["DOCDAT"], loc, old_cost - seen.cost))
     else:
+        # 老表没有 VALCHG 这一栏（真账套都有）：原差额读不到，当 0；重走出差额来就是要改而改不了
         old_change = _dec(raw.get("VALCHG")) if has_change else Decimal(0)
         if not _near(old_change, seen.change):
             if posopr != PURCHASE or not has_change:
@@ -456,4 +518,4 @@ def note_left(rec, code: str, day, why: str) -> None:
     rec.notes.setdefault(NOTE_LEFT, []).append({"code": code, "from": f"{day:%Y-%m-%d}", "why": why})
 
 
-__all__ = ["Left", "LIMIT", "NOTE_DONE", "NOTE_LEFT", "Result", "groups", "journal_plan", "journal_record", "note_done", "note_left", "record_cards", "replay", "vouchers_of"]
+__all__ = ["Left", "LIMIT", "NOTE_DONE", "NOTE_LEFT", "Result", "groups", "journal_plan", "journal_record", "note_done", "note_left", "record_cards", "replay", "replay_without", "vouchers_of"]

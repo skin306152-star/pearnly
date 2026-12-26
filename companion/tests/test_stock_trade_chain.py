@@ -492,7 +492,8 @@ def test_a_sale_dated_before_later_days_is_costed_as_of_its_day(acct, method, wh
 
     assert sell("690201", 2) == (10.0, 1000.0, "20260120", 200.0)   # 那天没有别的单：接在前一次之后
     assert sell("690120", 1) == (10.0, 1000.0, "20260120", 100.0)   # 排在那天进货后面、当天最后
-    assert sell("690205", 3) == (8.0, 800.0, "20260120", 300.0)     # 接着前面补录的那一张
+    # 接着前面补录的两张：1 月 20 日那张补录后，2 月 1 日那张记的写前结存跟着改成 9（12-26 起后面的旧行跟着重算，同 Express）
+    assert sell("690205", 3) == (7.0, 700.0, "20260120", 300.0)
     master = _rows(acct, "STMAS", STKCOD="ICE01")[0]
     assert (master["TOTBAL"], master["TOTVAL"]) == (now["TOTBAL"] - 6, now["TOTVAL"] - 600)
     if method == "A":

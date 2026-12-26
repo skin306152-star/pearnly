@@ -104,7 +104,8 @@ def test_a_document_written_after_a_void_continues_the_restored_chain(book):
 
 
 def test_voiding_an_adjustment_that_is_not_the_last_on_the_chain_takes_only_its_own_part_out(book):
-    """链上后面还有别的单：不改别的单的明细，链按差额回；批号指着后面那张单的批，留着（原生作废非链尾的单没有实录）。"""
+    """链上后面还有别的单：链回到没有这张单的样子，后面那张单记的写前结存跟着退回（12-26 真机 f3 / f4：Express 作废补录的单，
+    后面各行的写前三栏一起改；以前没有实录，不动别的单的明细）。"""
     acct = _by_place(book)
     first = _write(acct, _entry("JU", [_line("ICE01", 2, unit_cost="15")]))
     second = _write(acct, _entry("JU", [_line("ICE01", 1, unit_cost="20")], docdate_be="690321"))
@@ -113,7 +114,7 @@ def test_voiding_an_adjustment_that_is_not_the_last_on_the_chain_takes_only_its_
     assert _void(acct, first.docnum, "JU", [{"code": "ICE01", "qty": "2"}]).ok
     assert _place(acct) == (1.0, 20.0, 1.0, 20.0, lot)
     assert _master(acct)["MLOTNUM"] == lot
-    assert _rows(acct, "STCRD", DOCNUM=second.docnum)[0]["MREMBAL"] == 2.0  # 后面那张单的明细一字不动
+    assert _rows(acct, "STCRD", DOCNUM=second.docnum)[0]["MREMBAL"] == 0.0  # 后面那张单写前不再有这 2 个
 
 
 def test_a_row_that_does_not_lead_to_the_current_chain_falls_back_to_taking_the_difference_out(book):
@@ -178,14 +179,14 @@ def test_an_increase_on_a_master_chain_left_negative_on_an_earlier_day_records_i
     assert _master(book) == before
 
 
-def test_a_purchase_on_a_master_chain_left_negative_keeps_recording_zero_and_the_plain_lot(acct):
-    """进货 RR 行没有跨日负链的原生实录：照旧记 0、批号去标记（11-25 只按调增 JU 的实录改）。"""
+def test_a_purchase_on_a_master_chain_left_negative_records_the_negative_balance_and_the_mark(acct):
+    """进货 RR 行遇到跨日的负链，照记负数与标记（12-26 真机 RR0000123：卖超 3 个后进货，行上 -3、批号带「-」；以前没有实录，记 0）。"""
     isinfo(acct, MAINLOC="01", ISPERPETUA="Y", COSMTD="A", NEGALLOW="Y")
     _set_master(acct, MLOTNUM="-/F", MREMBAL=-2.0, MREMVAL=0.0, TOTBAL=-2.0, TOTVAL=0.0)
     res = _buy(acct, _purchase([_item("ICE01", 5, 100.0, "stock_item")]))
     assert res.ok, res.error
     line = [r for r in _rows(acct, "STCRD", STKCOD="ICE01") if r["POSOPR"] == "0"][-1]
-    assert (line["MREMBAL"], line["MLOTNUM"].rstrip()) == (0.0, "B/F")
+    assert (line["MREMBAL"], line["MLOTNUM"].rstrip()) == (-2.0, "-/F")
 
 
 def test_voiding_a_count_loss_puts_the_master_lot_back_whether_or_not_the_row_records_it(book):
@@ -461,9 +462,8 @@ def test_voiding_an_issue_entered_for_an_earlier_day_puts_the_master_back(book, 
     assert (line["MREMBAL"], line["XTRNVAL"]) == (10.0, 200.0)
     assert _void(book, res.docnum, "OU", [{"code": "ICE01", "qty": "2"}]).ok
     after = _master(book)
-    if method == "F":  # 旧批早已出完，写入时指针换到 3 月那一批；作废后停在那里、那一批整批都在，与停在出完的旧批等价
-        assert (after.pop("MREMBAL"), after.pop("MREMVAL"), after.pop("MLOTNUM")[:8]) == (10.0, 3000.0, "20260310")
-    assert after == {name: before[name] for name in after}
+    # 先进先出也整个回到写前：补录时 1 月 10 日那张旧领用跟着改成跨批取（12-26 起，同 Express），作废时一起退回，当前批仍是出完的旧批
+    assert after == before
 
 
 def test_voiding_a_fifo_issue_that_crossed_lots_gives_back_what_it_took(book):
@@ -478,7 +478,8 @@ def test_voiding_a_fifo_issue_that_crossed_lots_gives_back_what_it_took(book):
     assert (_master(book)["MREMBAL"], _master(book)["MREMVAL"]) == (7.0, 140.0)
     assert _write(book, _entry("JU", [_line("ICE01", 4, unit_cost="30")], ref_no="IN", docdate_be="690120")).ok
     assert _void(book, issue.docnum, "OU", [{"code": "ICE01", "qty": "8"}]).ok
-    assert (_master(book)["MREMBAL"], _master(book)["MREMVAL"]) == (15.0, 250.0)
+    # 主档记的是当前那一批还剩多少：领用拿掉后旧批 5 个 @10 都在（12-26 真机 f4：作废后主档回到最早那一批）。总货值照样加回 110
+    assert (_master(book)["MREMBAL"], _master(book)["MREMVAL"], _master(book)["TOTVAL"]) == (5.0, 50.0, 370.0)
 
 
 def test_voiding_a_fifo_issue_after_a_later_one_gives_back_its_own_cost(book):
@@ -492,7 +493,8 @@ def test_voiding_a_fifo_issue_after_a_later_one_gives_back_its_own_cost(book):
     assert _write(book, _entry("OU", [_line("ICE01", 3)], ref_no="TWO", docdate_be="690116")).ok
     assert (_master(book)["MREMBAL"], _master(book)["MREMVAL"]) == (8.0, 160.0)
     assert _void(book, first.docnum, "OU", [{"code": "ICE01", "qty": "4"}]).ok
-    assert (_master(book)["MREMBAL"], _master(book)["MREMVAL"], _master(book)["TOTVAL"]) == (12.0, 200.0, 200.0)
+    # 后一张领用跟着重算：前一张拿掉后它的 3 个都从旧批出（30，原来 50），旧批还剩 2 个（12-26 真机 f3：作废后旧出库 1,099 → 699）
+    assert (_master(book)["MREMBAL"], _master(book)["MREMVAL"], _master(book)["TOTVAL"]) == (2.0, 20.0, 220.0)
 
 
 def test_voiding_a_late_fifo_issue_that_crossed_lots_in_the_chain(book):
@@ -506,7 +508,8 @@ def test_voiding_a_late_fifo_issue_that_crossed_lots_in_the_chain(book):
     assert late.ok and _rows(book, "STCRD", DOCNUM=late.docnum)[0]["XTRNVAL"] == 20.0
     assert (_master(book)["MREMBAL"], _master(book)["MREMVAL"]) == (8.0, 320.0)
     assert _void(book, late.docnum, "OU", [{"code": "ICE01", "qty": "2"}]).ok
-    assert (_master(book)["MREMBAL"], _master(book)["MREMVAL"]) == (10.0, 390.0)
+    # 补录时后面两张旧领用跟着改成跨批取，作废时一起退回：当前批回到 3 月那一批剩的 1 个 @30（12-26 起，同 Express）
+    assert (_master(book)["MREMBAL"], _master(book)["MREMVAL"]) == (1.0, 30.0)
 
 
 def test_voiding_a_late_fifo_issue_skips_a_receipt_entered_after_the_current_lot(book):

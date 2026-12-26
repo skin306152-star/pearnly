@@ -641,9 +641,7 @@ def _write_all(
             gl_rows = purchase_lines.cost_change(account_dir, gl_rows, changes)
     # 同一条成本链上已有的旧行跟着重算（补录、先进先出卖超后进货；``stock_costing.Book.finish``）：旧库存卡、旧凭证记进同一个记录器，
     # 各仓当期货值的增减并进本单的变动，改到的旧分录并进下面的待重算标记
-    settled = costing["book"].finish() if costing and costing.get("book") is not None else None
-    if settled is not None and moves is not None:
-        moves.extend(settled.moves)
+    recosted = settle_costs(costing, moves)
 
     if vat > 0 and not deferred_vat:
         # 进项税记录只给有税额的单：整单免税（税额 0）原生不记（语料 5,078 张全免税进货单 95% 没有这一行，主会话 10-29）；
@@ -707,7 +705,7 @@ def _write_all(
             _append(gi, "GLJNLIT", rec, S.journal_stamp(gi, line), native=True)
     finally:
         gi.close()
-    rec.extend(glbal_mark.ops(account_dir, written + (settled.entries if settled is not None else [])))  # 科目余额对应格标待重算（照 Express 原生，11-12）
+    rec.extend(glbal_mark.ops(account_dir, written + recosted))  # 科目余额对应格标待重算（照 Express 原生，11-12）
     pay_method.record(account_dir, entry.pay, rec, docnum=docnum, docdat=docdat, amount=total, party=entry.supplier_code, name=name,
                       depcod=depcod, userid=userid)
 
@@ -782,6 +780,18 @@ def record_locations(account_dir, moves, notes, *, rec):
     except stock_location.LocationError as e:
         raise _WriteError(str(e), ERR_LOCATION) from e
     return expected, ({**(notes or {}), **extra} if extra else notes)
+
+
+def settle_costs(costing, moves) -> list:
+    """这张单的库存行都记完之后、记各仓结存与待重算标记之前调一次：同一条成本链上已有的旧行跟着重算（``stock_costing.Book.finish``）。
+    各仓当期货值的增减并进 ``moves``，回改到的旧凭证分录行（调用方并进本单的分录一起交 ``glbal_mark.ops``）。进货、销货、退货共用。"""
+    book = (costing or {}).get("book")
+    if book is None:
+        return []
+    settled = book.finish()
+    if moves is not None:
+        moves.extend(settled.moves)
+    return settled.entries
 
 
 def record_chains(account_dir, costing, *, rec) -> dict:
