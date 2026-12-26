@@ -30,7 +30,7 @@ Express 手工存一张单，会当场把这件存货后面的旧出库重算，
 from __future__ import annotations
 
 import datetime as _dt
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -68,11 +68,12 @@ _CENT = Decimal("0.01")
 _NEAR = Decimal("0.005")
 ISSUE, SALE, PURCHASE, ADJUST, RETURN = S.STCRD_POSOPR_ISSUE, S.STCRD_POSOPR, S.STCRD_POSOPR_PURCHASE, S.STCRD_POSOPR_ADJUST, "2"
 # 成本凭证的 (借, 贷) 行 SEQIT：销货 8 / 9；领用、调减都是 1（真机 OU0000002、JU0000001：贷存货、借单上的对方科目）
-COST_SEQIT = {SALE: ("8", "9"), ISSUE: ("1", "1"), ADJUST: ("1", "1")}
+# 客户退货也是 8 / 9，方向相反：借存货、贷销货成本（真机第 7 组 SR0000001）
+COST_SEQIT = {SALE: ("8", "9"), ISSUE: ("1", "1"), ADJUST: ("1", "1"), RETURN: ("8", "9")}
 _COUNTER = {ISSUE: "ACCNUMDR", ADJUST: "ACCNUMCR"}   # 库存单明细上记对方科目的栏
 COST_CHANGE_TEXT = "ปรับต้นทุนโดยโปรแกรม"   # Express 自己记的摘要（``purchase_lines`` 写本单时用同一句）
 _FIELDS = ("STKCOD", "LOCCOD", "DOCNUM", "SEQNUM", "DOCDAT", "POSOPR", "TRNQTY", "UNITPR", "TRNVAL", "XTRNQTY", "XUNITPR", "XTRNVAL",
-           "MLOTNUM", "MREMBAL", "MREMVAL", "VALCHG", "LOTBAL", "LOTVAL", "LUNITPR", "ACCNUMDR", "ACCNUMCR", "DEPCOD")
+           "MLOTNUM", "MREMBAL", "MREMVAL", "VALCHG", "LOTBAL", "LOTVAL", "LUNITPR", "ACCNUMDR", "ACCNUMCR", "DEPCOD", "RDOCNUM")
 
 
 class Left(Exception):
@@ -286,8 +287,7 @@ def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, 
     else:   # 本单的第一行排在最前：从它写前的链起
         chain0 = next(before for move, before in mine if move.head == first_own)
         chain0, lots0 = _lots_after(account_dir, cards, slot, chain0) if method == stock_chain.FIFO else (chain0, [])
-    seen, end, left = stock_replay.walk([*(card.move for card in window), *own_moves], chain0, lots0, method=method, digits=digits,
-                                        standard=standard)
+    seen, end, left = _walk(window, own_moves, chain0, lots0, method=method, digits=digits, standard=standard)
     result = Result(end, left, {})
     for one in seen:
         card = by_number.get(one.move.ref) if isinstance(one.move.ref, int) else None
@@ -295,15 +295,57 @@ def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, 
             result.own[one.move.head] = one
             continue
         _diff(card, one, result, digits, has_change)
-    _no_return_after_a_change(window, result)
+    _no_return_after_a_change(window, result, method)
     return result
 
 
-def _no_return_after_a_change(window: List[Card], result: "Result") -> None:
-    """客户退货（POSOPR 2）的货值跟着原销货的成本走（真机第 7 组：销货 300 → 750，退回的那 1 个 100 → 250）；哪张退货对哪张销货
-    还没接。窗口里有成本变了的行、它后面又有退货：这条链不重走，不拿退货的旧货值往下算。"""
+def _origins(window: List[Card], method: str) -> Dict[int, Card]:
+    """窗口里的客户退货各自退的是哪一行销货（行号 → 那张销货的行）；原销货不在窗口里的不在结果里。退货行的 RDOCNUM 记「原单号 +
+    右对齐的原单行号」（``dbf_refund.rdocnum``）。只接平均成本（真机第 7 组）；先进先出没有样本。"""
+    if method != stock_chain.AVERAGE:
+        return {}
+    sales = {(card.docnum, int(str(card.raw.get("SEQNUM") or "0").strip() or 0)): card for card in window if card.posopr == SALE}
+    out: Dict[int, Card] = {}
+    for card in window:
+        parts = str(card.raw.get("RDOCNUM") or "").split()
+        if card.posopr != RETURN or len(parts) != 2 or not parts[1].isdigit():
+            continue
+        origin = sales.get((parts[0], int(parts[1])))
+        if origin is not None and origin.move.head < card.move.head:
+            out[card.number] = origin
+    return out
+
+
+def _walk(window: List[Card], own_moves, chain, lots, *, method: str, digits: int, standard: Decimal):
+    """窗口里的行（连同本单的行）重走 → (各行, 走完的链, 后续批)。客户退货退回的货值跟着原销货的成本走（12-26 真机第 7 组：补录进货后
+    销货 3 个 300 → 750，12-06 退回的那 1 个 100 → 250，凭证借存货 / 贷销货成本同改）：原销货也在窗口里的退货，货值按原销货重走出来的
+    单价重定，再走一遍，直到不再变。"""
+    origins = _origins(window, method)
+    moves = {card.number: card.move for card in window}
+    for _round in range(len(origins) + 2):
+        seen, end, left = stock_replay.walk([*moves.values(), *own_moves], chain, lots, method=method, digits=digits, standard=standard)
+        costs = {one.move.head: one.cost for one in seen}
+        again = False
+        for card in window:
+            origin = origins.get(card.number)
+            if origin is None or not origin.move.qty:
+                continue
+            unit = price_digits.rounded(costs[origin.move.head] / -origin.move.qty, digits)
+            value = _q2(unit * card.move.qty)
+            if not _near(value, moves[card.number].value):
+                moves[card.number] = replace(card.move, value=value, price=unit)
+                again = True
+        if not again:
+            return seen, end, left
+    raise Left(WHY_UNEXPLAINED, "customer returns do not settle")
+
+
+def _no_return_after_a_change(window: List[Card], result: "Result", method: str) -> None:
+    """客户退货（POSOPR 2）的货值跟着原销货的成本走。原销货也在窗口里的由 :func:`_walk` 跟着改；原销货不在窗口里（或先进先出）的
+    没有样本：窗口里有成本变了的行、它后面又有这样的退货，这条链不重走，不拿退货的旧货值往下算。"""
     changed = [card.move.head for card, _old, _new in [*result.costs, *result.changes]]
-    if changed and any(card.posopr == RETURN and card.move.head > min(changed) for card in window):
+    followed = _origins(window, method)
+    if changed and any(card.posopr == RETURN and card.number not in followed and card.move.head > min(changed) for card in window):
         raise Left(WHY_KIND, "a customer return follows a row whose cost changed")
 
 
@@ -344,12 +386,11 @@ def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since
     by_number = {card.number: card for card in window}
     chain, lots = _explained(account_dir, cards, slot, window, now, method=method, digits=digits, standard=standard)
     heads = {card.move.head for card in lost}
-    seen, end, left = stock_replay.walk([card.move for card in kept], chain, [lot for lot in lots if lot.head not in heads],
-                                        method=method, digits=digits, standard=standard)
+    seen, end, left = _walk(kept, [], chain, [lot for lot in lots if lot.head not in heads], method=method, digits=digits, standard=standard)
     result = Result(end, left, {})
     for one in seen:
         _diff(by_number[one.move.ref], one, result, digits, has_change)
-    _no_return_after_a_change(kept, result)
+    _no_return_after_a_change(kept, result, method)
     return result
 
 
@@ -408,6 +449,15 @@ def _diff(card: Card, seen: stock_replay.Seen, result: Result, digits: int, has_
             result.costs.append((card, old_cost, seen.cost))
             result.worth.append((raw["DOCDAT"], loc, old_cost - seen.cost))
     else:
+        old_value = abs(_dec(raw.get("XTRNVAL")))
+        if posopr == RETURN and not _near(old_value, seen.move.value):
+            # 客户退货退回的货值跟着原销货的新成本走（``_walk``）：这一行的成本、单价与它这一批的货值一起改；UNITPR / TRNVAL 是售价，不动
+            put("XTRNVAL", seen.move.value)
+            put("XUNITPR", seen.move.price)
+            put("LOTVAL", seen.move.value)
+            put("LUNITPR", seen.move.price)
+            result.costs.append((card, old_value, seen.move.value))
+            result.worth.append((raw["DOCDAT"], loc, seen.move.value - old_value))
         # 老表没有 VALCHG 这一栏（真账套都有）：原差额读不到，当 0；重走出差额来就是要改而改不了
         old_change = _dec(raw.get("VALCHG")) if has_change else Decimal(0)
         if not _near(old_change, seen.change):
@@ -467,7 +517,8 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
         for card, old, new in result.costs:
             debit, credit = COST_SEQIT[card.posopr]
             expense = str(card.raw.get(_COUNTER[card.posopr]) or "").strip() if card.posopr in _COUNTER else cost
-            for key in ((card.docnum, debit, S.TRNTYP_DEBIT, expense), (card.docnum, credit, S.TRNTYP_CREDIT, inventory)):
+            taken, given = (inventory, cost) if card.posopr == RETURN else (expense, inventory)   # 借方科目、贷方科目
+            for key in ((card.docnum, debit, S.TRNTYP_DEBIT, taken), (card.docnum, credit, S.TRNTYP_CREDIT, given)):
                 deltas[key] = deltas.get(key, Decimal(0)) + new - old
                 olds[key] = olds.get(key, Decimal(0)) + old
                 cards.setdefault(key, card)
