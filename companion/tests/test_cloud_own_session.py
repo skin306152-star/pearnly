@@ -223,11 +223,7 @@ def test_the_host_sees_that_the_line_of_the_accountant_went_when_cc_came(tmp_pat
 
 # ── 隔很久后的第一次登录会认错会话（12-26 实测）：换一个，另开自己的，会计那边不动 ──────────
 
-def _bridge(tmp_path, monkeypatch):
-    from companion import tomo_bridge
-
-    now = [1000.0]
-    monkeypatch.setattr(tomo_bridge.time, "monotonic", lambda: now[0])
+def _bridge(tmp_path):
     _connect(tmp_path)
     _store(tmp_path).set_cloud_seen(HOST)
     holder, later = {}, []
@@ -235,7 +231,7 @@ def _bridge(tmp_path, monkeypatch):
     bridge._cloud_links = lambda: _store(tmp_path)
     bridge._later = lambda ms, fn: fn() if ms == 0 else later.append((ms, fn))
     bridge.cloud_autoconnect()
-    return bridge, made, later, now
+    return bridge, made, later
 
 
 def _push_out(bridge, host):
@@ -245,31 +241,30 @@ def _push_out(bridge, host):
     bridge._cloud_changed(halted)
 
 
-def test_pushed_out_cc_opens_another_session_at_once_and_leaves_that_one_to_her(tmp_path, vault, monkeypatch):  # noqa: F811
-    bridge, made, _later, now = _bridge(tmp_path, monkeypatch)
+def test_pushed_out_cc_opens_another_session_at_once_and_leaves_that_one_to_her(tmp_path, vault):  # noqa: F811
+    bridge, made, _later = _bridge(tmp_path)
     _push_out(bridge, made[0])
     link = _store(tmp_path).get(HOST)
     assert len(made) == 2 and bridge._cloud_host is made[1] and made[1].running is True and made[0].running is False
     assert (link.session_no, link.shared_session, link.halted) == (1, False, "")   # 不用人点；CC 重启也照常自动连
-    now[0] += 3600                                          # 过了很久又认错一次：再换一个
+    bridge._cloud_moved[HOST] -= 3600                       # 过了很久又认错一次：再换一个
     _push_out(bridge, made[1])
     assert len(made) == 3 and _store(tmp_path).get(HOST).session_no == 2
 
 
-def test_pushed_out_again_right_away_means_the_host_gives_one_session(tmp_path, vault, monkeypatch):  # noqa: F811
-    bridge, made, _later, now = _bridge(tmp_path, monkeypatch)
+def test_pushed_out_again_right_away_means_the_host_gives_one_session(tmp_path, vault):  # noqa: F811
+    bridge, made, _later = _bridge(tmp_path)
     _push_out(bridge, made[0])
-    now[0] += 20
     _push_out(bridge, made[1])                              # 不和她来回抢：认定共用，停住等人点
     link = _store(tmp_path).get(HOST)
     assert len(made) == 2 and bridge._cloud_host is None and (link.shared_session, link.halted) == (True, "replaced")
 
 
-def test_a_session_where_the_cloud_cc_never_answers_is_left_for_another(tmp_path, vault, monkeypatch):  # noqa: F811
+def test_a_session_where_the_cloud_cc_never_answers_is_left_for_another(tmp_path, vault):  # noqa: F811
     from companion import tomo_bridge
 
     for heard, moved in ((True, 1), (False, 2)):
-        bridge, made, later, _now = _bridge(tmp_path / str(heard), monkeypatch)
+        bridge, made, later = _bridge(tmp_path / str(heard))
         host = made[0]
         connected = Snapshot(State.CONNECTED, None, None, "", 0, None)
         host.session, host.heard, host.aside = type("S", (), {"snapshot": lambda self: connected})(), (lambda heard=heard: heard), False
