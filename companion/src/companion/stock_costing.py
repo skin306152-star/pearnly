@@ -445,7 +445,8 @@ class Book:
                     for head, row in heads.items()]
             try:
                 result = stock_recost.replay(self.account_dir, self.cards, slot, self.docdat, method=method, digits=self.digits,
-                                             standard=self.standards.get(code, Decimal(0)), mine=mine, back=back, owed=owed)
+                                             standard=self.standards.get(code, Decimal(0)), mine=mine, back=back, owed=owed,
+                                             now=self.opened[slot])
                 if result is None:
                     continue
                 for head, row in heads.items():   # 本单自己的行重走出来要与已经记的一样（凭证已经照它算了）

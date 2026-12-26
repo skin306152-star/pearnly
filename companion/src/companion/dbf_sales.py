@@ -67,6 +67,7 @@ from .dbf_writer import (
     _located,
     record_chains,
     record_locations,
+    settle_costs,
     verify_chains,
     verify_locations,
     _verify_index,
@@ -494,6 +495,7 @@ def _record_sale(account_dir, entry, payload, docdate_be, docdat, vatprd, base, 
                 account_dir, entry, docdate_be, docdat, vatprd, base, vat, total, has_vat, userid, depcod,
                 **_located(locations, moves, costing), srv=srv, deferred_vat=deferred_vat, rec=rec, gl_lines=gl_lines,
             )
+            gl_lines.extend(settle_costs(costing, moves))  # 这件存货后面已有的旧出库跟着重算（补录以前日期）
             stloc_expected, notes = record_locations(account_dir, moves, notes, rec=rec)
             chain_expected = record_chains(account_dir, costing, rec=rec)
             remarks = dbf_remarks.write(account_dir, docnum, enumerate(entry.items, start=1), rec=rec)

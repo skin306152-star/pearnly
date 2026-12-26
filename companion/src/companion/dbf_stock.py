@@ -392,7 +392,8 @@ def write_stock_entry(
                                                      docnum=docnum, chain_out=chain_out, rec=rec)
             posted = _post(account_dir, kind, docnum, docdat, account, remark, total, inventory, depcod=depcod,
                            userid=userid, today=today, doctype=doctype,
-                           jnltyp=book["jnltyp"] if doctype == COUNT else "", by_group=by_group, rec=rec)  # 领用 / 调整照旧 00（已验收），盘点照原生取 ISRUN 的
+                           jnltyp=book["jnltyp"] if doctype == COUNT else "", by_group=by_group, rec=rec,
+                           recosted=chain_out.get("entries") or [])  # 领用 / 调整照旧 00（已验收），盘点照原生取 ISRUN 的
             set_running(account_dir, kind, book["prefix"], following, rec)
             stloc_expected, notes = record_locations(account_dir, moves, None, rec)
             chain_expected = stock_chain.write(account_dir, chain_out.get("after", {}), chain_out.get("values", {}), rec=rec)
@@ -641,6 +642,13 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
             lines.append(dbf_detail.line_mode(seq, str(item.get("name") or ""), stkcod, mode=stock_sale.ITEM_MODE))
     finally:
         table.close()
+    # 同一条成本链上已有的旧行跟着重算（补录以前日期、排到当天已有行之前；``stock_costing.Book.finish``）：各仓当期货值的增减并进
+    # 本单的变动，改到的旧凭证分录交 ``_post`` 一起标待重算
+    settled = book.finish()
+    if moves is not None:
+        moves.extend(settled.moves)
+    if chain_out is not None:
+        chain_out["entries"] = settled.entries
     if book.by_place and chain_out is not None:
         after, values = book.chain_writes()
         chain_out.update({"after": after, "values": values})
@@ -661,10 +669,12 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
 
 
 def _post(account_dir, kind, docnum, docdat, account, remark, total, inventory, *, depcod, userid, today, doctype="",
-          jnltyp="", by_group=(), rec: W.Recorder) -> List[Tuple]:
+          jnltyp="", by_group=(), recosted=(), rec: W.Recorder) -> List[Tuple]:
     """凭证（日记账取 ISRUN 那一行的，没有是 00）。定期盘存账套、零金额不过账 → []；否则回写下的分录 ``[(借贷, 科目, 金额)]``。
     盘点调整 TK 的摘要照原生「ตรวจนับสินค้า + 单号」（实录第 9 条），不用备注；``by_group``：盘点按科目组分好的 ``[(科目, 借方金额)]``。"""
     if not _perpetual(account_dir) or not (by_group or any(inventory.values())):
+        if recosted:   # 本单自己不过账，改到的旧凭证照样标待重算
+            rec.extend(glbal_mark.ops(account_dir, list(recosted)))
         return []
     descrp = _fit(f"{_DESCRIPTION[COUNT]} {docnum}" if doctype == COUNT else remark or f"{_DESCRIPTION[kind]} {docnum}", 50)
     rows: List[Tuple[str, str, Decimal]] = []
@@ -698,7 +708,7 @@ def _post(account_dir, kind, docnum, docdat, account, remark, total, inventory, 
             rec.append("GLJNLIT", S.journal_stamp(entries, _filtered(entries, line)))
     finally:
         entries.close()
-    rec.extend(glbal_mark.ops(account_dir, written))  # 科目余额对应格标待重算（照 Express 原生，11-12；同收款）
+    rec.extend(glbal_mark.ops(account_dir, written + list(recosted)))  # 科目余额对应格标待重算（照 Express 原生，11-12；同收款）
     return [(side, acc, _q2(amount)) for side, acc, amount in rows]
 
 

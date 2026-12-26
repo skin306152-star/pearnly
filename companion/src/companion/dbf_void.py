@@ -40,6 +40,7 @@ from . import dbf_remarks
 from . import dbf_schema as S
 from . import fiscal_period
 from . import glbal_mark
+from . import price_digits
 from . import shared_write as W
 from . import stock_chain
 from . import stock_guard
@@ -229,8 +230,6 @@ def void_stock_entry(
             if not transfer:  # 调拨不改全仓结存（STMAS 不动），也没有凭证
                 _restore_masters(account_dir, moves, recorder)
             _void_head(account_dir, docnum, recorder)
-            if not transfer:
-                _void_journal(account_dir, docnum, recorder)
             if remarks:
                 dbf_remarks.void(account_dir, docnum, rec=recorder)
             expected = {}
@@ -241,7 +240,12 @@ def void_stock_entry(
                 except stock_location.LocationError as exc:
                     raise _WriteError(str(exc), ERR_LOCATION) from exc
             voided = {row["RECNO"] for row in chain_rows} | _line_recnos(account_dir, docnum)
-            chain_expected = _rechain(account_dir, docnum, transfer, chain_rows, chains_before, recorder, voided)
+            chain_expected, recosted, more = _rechain(account_dir, docnum, transfer, chain_rows, chains_before, recorder, voided)
+            expected.update(more)
+            if not transfer:
+                _void_journal(account_dir, docnum, recorder, recosted)
+            elif recosted:
+                recorder.extend(glbal_mark.ops(account_dir, recosted))
             clock.lap("plan")
     except Exception as exc:  # 记录阶段失败：一个字节没写
         clock.lap("failed_step")
@@ -539,9 +543,16 @@ def _replay(account_dir: Path, key, start: stock_chain.Chain, rows: List[dict], 
 
 def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[dict], before: Dict, recorder: W.Recorder,
              voided=frozenset()) -> Dict:
-    """批次链回写前（见模块说明）→ 仓链读回要核的值。"""
+    """批次链回写前（见模块说明）→ (仓链读回要核的值, 后面旧单退回成本时改到的分录行, 各仓结存读回要核的值里跟着变的)。
+
+    这条链上本单后面还有别的行时，那些旧行的成本与凭证跟着退回（``stock_recost.replay_without``，12-26：Express 作废补录的单就是这样），
+    链停在重走完的样子；走不出来的链照旧按差额回、回执记一条。"""
     if not before:
-        return {}
+        return {}, [], {}
+    from . import stock_costing, stock_recost
+    recost: Dict = {}       # 链 → 重走的结果
+    plain: Dict = {}        # 链 → 不重走时照旧算出来的链（旧凭证改不了时退回它）
+    digits = price_digits.places(account_dir)
     main = account_rules.main_location(account_dir)
     by_place = stock_chain.applies(account_dir)
     after: Dict = {}
@@ -610,6 +621,18 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
                     new = now  # 先进先出：增加的行没动当前批，作废也不动（结存比这一批还大 = 12-23 前的 CC 把别的批并了进来，照旧减）
                 elif new.bal <= 0:
                     new = replace(new, bal=Decimal(0), val=Decimal(0))  # 当前批就是本单这一批：回到之前那一批出完的样子
+        if first["DOCDAT"] and _later_rows(remaining[key], first, docnum):
+            try:
+                result = stock_recost.replay_without(account_dir, cards, key, {row["RECNO"] + 1 for row in rows}, first["DOCDAT"],
+                                                     method=methods[key[0]], digits=digits,
+                                                     standard=stock_costing.standard_cost(account_dir, key[0]), now=now)
+            except stock_recost.Left as left:
+                log.warning("void %s: cost chain of %s not replayed from %s: %s", docnum, key[0], first["DOCDAT"], left)
+                stock_recost.note_left(recorder, key[0], first["DOCDAT"], left.why)
+                result = None
+            if result is not None:
+                recost[key], plain[key] = result, new
+                new = replace(new, head=result.end.head, bal=result.end.bal, val=result.end.val, marked=result.end.marked)
         if legacy_gain:  # 已知限制（11-28）：旧版行没记写前指针，主档批号按库存卡写入顺序推（清过卡回 B/F），结存货值不受影响
             log.info("旧版盘盈行 · 作废 %s · 存货 %s · 仓 %s · 行上批号 %r · 主档批号按写入顺序回到 %r",
                      docnum, key[0], key[1] or "-", first["MLOTNUM"], stock_chain.stored_head(new))
@@ -630,11 +653,47 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
                 if other["POSOPR"] == S.STCRD_POSOPR_TRANSFER_OUT and other["SEQNUM"] == row["SEQNUM"] and out in after \
                         and not any(entry[6] > row["RECNO"] for key in (out, into) for entry in remaining[key]):
                     master_from[row["STKCOD"]] = stock_chain.master_place(after[out], after[into])
+    entries: List[dict] = []
+    worth: Dict[str, Decimal] = {}
+    more: Dict = {}
+    planned = None
+    while recost:   # 旧凭证找不到该改的行：用到那张凭证的链照旧按差额回，其余照算
+        try:
+            groups = stock_recost.groups(account_dir, {key[0] for key in recost})
+            accounts = {key[0]: stock_sale.stock_accounts(account_dir, groups.get(key[0], "")) for key in recost}
+            planned = stock_recost.journal_plan(account_dir, recost, accounts, account_rules.default_account(account_dir, "ACCNUM04"))
+            break
+        except (stock_recost.Left, stock_sale.StockItemNotFound) as left:
+            voucher = getattr(left, "voucher", "")
+            for key in [key for key, result in recost.items() if not voucher or voucher in stock_recost.vouchers_of(result)]:
+                log.warning("void %s: cost chain of %s not replayed: %s", docnum, key[0], left)
+                stock_recost.note_left(recorder, key[0], chain_rows[0]["DOCDAT"], getattr(left, "why", stock_recost.WHY_VOUCHER))
+                if key in after:
+                    after[key] = plain[key]
+                if master_from.get(key[0]) is not None and _same_chain(master_from[key[0]], replace(plain[key], head=recost[key].end.head,
+                                                                         bal=recost[key].end.bal, val=recost[key].end.val,
+                                                                         marked=recost[key].end.marked)):
+                    master_from[key[0]] = plain[key]
+                del recost[key]
+    if recost:
+        entries = stock_recost.journal_record(planned, rec=recorder)
+        stock_recost.record_cards(recost, rec=recorder)
+        moves = []
+        for key, result in recost.items():
+            moved = sum((value for _day, _loc, value in result.worth), Decimal(0))
+            worth[key[0]] = worth.get(key[0], Decimal(0)) + moved
+            if key[1] is not None:
+                values[key] = values.get(key, Decimal(0)) + moved
+            moves += [stock_location.Move(key[0], loc or main, Decimal(0), value, day, stock_location.KIND_VOID)
+                      for day, loc, value in result.worth if value]
+        if moves and stock_location._file(account_dir, stock_location.TABLE) is not None:
+            more, _notes = stock_location.apply(account_dir, moves, rec=recorder)
+        stock_recost.note_done(recorder, recost)
     expected = stock_chain.write(account_dir, after, values, rec=recorder) if after else {}
     for code, chain in master_from.items():
-        stock_sale.move_stmas(account_dir, code, 0, 0, fields={"MLOTNUM": stock_chain.stored_head(chain)},
+        stock_sale.move_stmas(account_dir, code, 0, worth.get(code, Decimal(0)), fields={"MLOTNUM": stock_chain.stored_head(chain)},
                               lots=(chain.bal, chain.val), rec=recorder)
-    return expected
+    return expected, entries, more
 
 
 def _restore_masters(account_dir: Path, moves: List[stock_location.Move], recorder: W.Recorder) -> None:
@@ -659,8 +718,9 @@ def _void_head(account_dir: Path, docnum: str, recorder: W.Recorder) -> None:
         table.close()
 
 
-def _void_journal(account_dir: Path, docnum: str, recorder: W.Recorder) -> None:
-    """凭证头标 C、分录金额改成空（零金额 / 定期盘存账套没有凭证，什么都不动）。"""
+def _void_journal(account_dir: Path, docnum: str, recorder: W.Recorder, recosted=()) -> None:
+    """凭证头标 C、分录金额改成空（零金额 / 定期盘存账套没有凭证，什么都不动）。``recosted``：后面旧单跟着退回成本时改到的分录行
+    （``_rechain``），与本单的一起标待重算。"""
     journal = _open(account_dir, "GLJNL", dbf.READ_ONLY)
     try:
         for rec in stock_location.rows_where(account_dir, journal, "GLJNL", "VOUCHER", {docnum}):
@@ -677,7 +737,7 @@ def _void_journal(account_dir: Path, docnum: str, recorder: W.Recorder) -> None:
                 recorder.swap("GLJNLIT", W.recno(rec), {"AMOUNT": (rec["AMOUNT"], None)})  # 空值（不是 0），同原生
     finally:
         entries.close()
-    recorder.extend(glbal_mark.ops(account_dir, written))  # 科目余额对应格标待重算（照 Express 原生，11-12；同收款）
+    recorder.extend(glbal_mark.ops(account_dir, written + list(recosted)))  # 科目余额对应格标待重算（照 Express 原生，11-12；同收款）
 
 
 def _verify(account_dir: Path, docnum: str) -> None:
