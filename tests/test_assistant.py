@@ -3159,12 +3159,13 @@ class NoticeTests(unittest.TestCase):
                 mock.patch.object(sessions, "owned", lambda sid, allow_archived=False: owned.append(allow_archived) or row), \
                 mock.patch.object(sessions.engine, "adapter", return_value=api), \
                 mock.patch.object(sessions.notices, "detach", lambda sid, user: calls.append(("detach", sid, user))), \
+                mock.patch.object(sessions.toolrun, "forget", lambda sid: calls.append(("runs", sid))), \
                 mock.patch.object(sessions.notices, "mark_seen", lambda sid, user: calls.append(("seen", sid, user))), \
                 mock.patch.object(sessions.frappe, "delete_doc", lambda dt, name, ignore_permissions=False:
                                   calls.append(("delete", dt, name)), create=True):
             sessions.delete("sesn_mine1")
             self.assertEqual(calls, [("remote", "sesn_mine1"), ("detach", "sesn_mine1", "a@example.com"),
-                                     ("delete", "Pearnly Assistant Session", "row1"), ("forget", "row1")])
+                                     ("runs", "sesn_mine1"), ("delete", "Pearnly Assistant Session", "row1"), ("forget", "row1")])
             calls.clear()
             sessions.notices_seen("sesn_mine1")  # 归档的对话也能打开看
             self.assertEqual((calls, owned[-1]), ([("seen", "sesn_mine1", "a@example.com")], True))
@@ -4934,6 +4935,9 @@ class _SessionDb:
         self.rows = {row["name"]: _Row(row) for row in rows}
         self.locked, self.commits = [], 0
 
+    def delete(self, doctype, filters=None):
+        """删对话时一起删的几张表：这个替身里没有它们的行。"""
+
     def _find(self, filters):
         if isinstance(filters, str):
             return self.rows.get(filters)
@@ -5640,6 +5644,9 @@ class _ProjectDb:
     def __init__(self, *rows):
         self.rows = [_Row(row) for row in rows]
         self.writes, self.sql_seen = [], []
+
+    def delete(self, doctype, filters=None):
+        """删对话时一起删的几张表：这个替身里没有它们的行。"""
 
     @staticmethod
     def _ok(row, filters):
@@ -7727,6 +7734,9 @@ class _SessionSnapshotDb:
         self.rows = {row["name"]: {**row, "version": 1} for row in rows}
         self.view, self.mine, self.boom = None, set(), 0
         self.commits = self.rollbacks = 0
+
+    def delete(self, doctype, filters=None):
+        """删对话时一起删的几张表：这个替身里没有它们的行。"""
 
     def _snapshot(self):
         if self.view is None:

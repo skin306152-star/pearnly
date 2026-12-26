@@ -787,6 +787,7 @@ def delete(session_id) -> None:
         local_messages.forget(locked.session_id)
         write_plan.forget(locked.session_id)
         guide_run.forget(locked.session_id)  # 引导运行记录随对话删
+        toolrun.forget(locked.session_id)  # CC 的操作记录随对话删（用户 12-26）
         frappe.delete_doc(SESSION, locked.name, ignore_permissions=True)
         files.forget(locked.name)
         return True

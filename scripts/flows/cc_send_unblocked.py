@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import uuid
 
-from cc_lib import JS
+from cc_lib import JS, drop_chats
 from cowork_operator_lib import close_company, open_company
 
 TITLE = "CC 输入框不被挂着的东西挡住：超限文件选中时拒收不留失败卡；提问卡浮着时打字即作答；允许卡挂着时打字当场发出，站点先结束那一轮、卡片作废（不执行）"
@@ -136,9 +136,8 @@ def steps(params, camera_code=None):
          f"const bubble=await until(()=>has(state().users,{json.dumps(words['offline'])}),80); "
          f"const replied=await until(()=>has(state().replies,{reply(words['offline'])}),240); "
          "return {removed, clicked, bubble, replied, after: state()};"},
-        {"name": "删除会话", "js": JS +
+        {"name": "会话清单", "js": JS +
          f"const mine=(await ownChats({json.dumps(params['tag'])},'chat')); "
-         "for(const s of mine) await call('pearnly_core.assistant.api.delete',{session_id:s.id},true); "
          "return {ids: mine.map(s=>s.id), left: (await listed('chat')).filter(s=>!(s.title||'').trim()).length};"},
     ]
 
@@ -147,7 +146,7 @@ def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     picked, sent, asked, gated, offline, cleared, removed = (by.get(k) or {} for k in (
         "选超限与空文件", "带着没超限的发出", "提问卡挂着时打字发送", "允许卡挂着时打字发送", "一时传不上的附件", "移除失败卡后发出",
-        "删除会话"))
+        "会话清单"))
     refused, mixed = picked.get("refused") or {}, picked.get("mixed") or {}
     words = params["words"]
     limit = str(int(picked.get("max") or 0) // (1024 * 1024))
@@ -183,7 +182,7 @@ def judge(params, results, camera_code=None):
          and not (offline.get("held") or {}).get("users")},
         {"case": "点失败卡上的 × 移除后再点发送：发得出去、CC 回了这一句", "seen": cleared,
          "ok": bool(cleared.get("removed")) and bool(cleared.get("clicked")) and bool(cleared.get("bubble")) and bool(cleared.get("replied"))},
-        {"case": "删掉这几段会话，没有多出空标题的会话", "seen": {**removed, "blank_before": picked.get("blank")}, "ok": len(removed.get("ids") or []) >= 4 and removed.get("left") == picked.get("blank")},
+        {"case": "这几段会话都在侧栏里，没有多出空标题的会话", "seen": {**removed, "blank_before": picked.get("blank")}, "ok": len(removed.get("ids") or []) >= 4 and removed.get("left") == picked.get("blank")},
     ]
 
 
@@ -194,12 +193,14 @@ rows = frappe.db.sql("select tool, status, result from `tabPearnly Assistant Too
                      "and (tool_input like %s or tool = 'ask_user')", ({params['start']!r}, {tool!r}, "%{params['tag']}%"), as_dict=True)
 note = frappe.db.sql("select count(*) from `tabPearnly Assistant Tool Run` where creation >= %s and tool = %s and status in ('running', 'done', 'error') "
                      "and tool_input like %s", ({params['start']!r}, {tool!r}, "%{params['tag']}%"))[0][0]
-print(json.dumps({{"runs": [[r.tool, r.status] for r in rows], "executed": int(note)}}))
+{drop_chats(params['tag'], f"admin@{params['product']}.regression")}
+print(json.dumps({{"runs": [[r.tool, r.status] for r in rows], "executed": int(note), **dropped}}))
 """)
     runs = out.get("runs") or []
     return [
         {"case": "执行记录：提问卡是答完的（done，打字即作答），写备注那次是 cancelled（作废），没有执行过", "seen": out,
          "ok": ["ask_user", "done"] in runs and [tool, "cancelled"] in runs and out.get("executed") == 0},
+        {"case": "删掉这几段会话，它们的操作记录一起没了", "seen": out, "ok": (out.get("chats") or 0) >= 4 and out.get("runs_left") == 0},
     ]
 
 

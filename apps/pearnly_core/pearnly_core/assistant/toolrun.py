@@ -194,6 +194,31 @@ def execute(conversation: str, remote: str, call: dict) -> str:
     return _finish(conversation, remote, run.name, use_id, call.get("name"), call.get("input"))
 
 
+def forget(conversation: str) -> None:
+    """删对话时一起删（用户 12-26）。还在跑、挂着等的照删：工具照常做完，只是没地方记；挂着的不再交回。"""
+    if conversation:
+        frappe.db.delete(TOOL_RUN, {"session_id": conversation})
+
+
+PRUNE_BATCH = 500
+PRUNE_ROUNDS = 20
+
+
+def prune() -> None:
+    """每天：对话已经不在、一天没动过的执行记录删掉（以前删对话没带走的，和删完之后迟到的调用又写进来的）。删不完明天接着删。"""
+    cutoff = frappe.utils.add_to_date(frappe.utils.now_datetime(), days=-1)
+    for _round in range(PRUNE_ROUNDS):
+        frappe.db.commit()
+        gone = frappe.db.sql(  # loop-query: 分批，最多 PRUNE_ROUNDS 批
+            f"""SELECT t.name FROM `tab{TOOL_RUN}` t LEFT JOIN `tab{SESSION}` s ON s.session_id = t.session_id
+            WHERE s.name IS NULL AND t.modified < %s LIMIT {PRUNE_BATCH}""", (cutoff,), pluck=True)
+        if gone:
+            frappe.db.delete(TOOL_RUN, {"name": ("in", gone)})  # loop-query: 同上
+        frappe.db.commit()
+        if len(gone) < PRUNE_BATCH:
+            return
+
+
 def session_mode(conversation: str) -> str:
     """这段会话是代录（挂着代录任务）还是直写（同 `sessions` 列表里的 mode）。"""
     return "operator" if frappe.db.get_value(SESSION, {"session_id": conversation}, "operator_task") else "chat"

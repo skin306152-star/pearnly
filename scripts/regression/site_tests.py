@@ -37,6 +37,7 @@ GROUPS = {
             "scripts/test-cowork-work-native.py",
             "scripts/test-cowork-work-boards-native.py",
             "scripts/test-cowork-retention-native.py",
+            "scripts/test-assistant-runs-native.py",
         ],
         "control.regression.localhost": ["pearnly_control.payments.test_history"],
     },

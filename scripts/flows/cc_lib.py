@@ -150,3 +150,16 @@ def placed_case(step: str, value: dict) -> dict:
     place = (value or {}).get("place") or {}
     return {"case": f"{step}：引导卡在对话最下面、自动滚到看得见（不用往上翻）", "seen": place,
             "ok": bool(place.get("last")) and bool(place.get("seen")) and place.get("head", True) is not False}
+
+
+def drop_chats(tag, user):
+    """（`verify` 里、读完操作记录之后）删掉标题带 ``tag`` 的对话，走产品的删对话。操作记录随对话删（12-26）：页面步骤里先删了，
+    `verify` 就读不到这一轮调过什么。回拼进 ``lab.python`` 的代码，结果在 ``dropped``：删了几段、这几段还剩几条操作记录。"""
+    return f"""
+from pearnly_core.assistant import sessions
+frappe.set_user({user!r})
+mine = frappe.get_all(sessions.SESSION, filters={{"user": {user!r}, "title": ["like", "%{tag}%"]}}, pluck="session_id")
+for sid in mine: sessions.delete(sid)
+frappe.db.commit()
+dropped = {{"chats": len(mine), "runs_left": frappe.db.count("Pearnly Assistant Tool Run", {{"session_id": ["in", mine or [""]]}})}}
+"""
