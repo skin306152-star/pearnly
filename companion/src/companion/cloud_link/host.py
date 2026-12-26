@@ -103,6 +103,12 @@ def tunnel_root(host: str, base: Optional[Path] = None) -> Path:
     return Path(base) / rdp.host(host)
 
 
+def _in_use_here(host: str, port: int) -> bool:
+    from .local_use import in_use
+
+    return in_use(host, port)
+
+
 def release_stale_drive(host: str, letter: str, *, drives=None, base: Optional[Path] = None) -> bool:
     """CC 上次被强行结束（任务管理器、崩溃、安装覆盖）时 subst 盘没撤、一直留到注销：这次启动不连（没存密码 / 被挤下线）或
     没连着就断开时撤掉。只撤指向这条连接隧道根目录的那个盘符；不是 Windows、读不到、指向别处都不碰。回撤没撤。"""
@@ -253,7 +259,8 @@ class CloudHost:
                  set_title: Optional[Callable[[Any, str], None]] = None,
                  watch_factory: Optional[Callable[[Path], Any]] = None,
                  fallback_seconds: float = FALLBACK_SECONDS,
-                 run_thread: bool = True) -> None:
+                 run_thread: bool = True,
+                 in_use: Optional[Callable[[str, int], bool]] = None) -> None:
         self.host = rdp.host(host)
         self._links = links
         self._on_change = on_change or (lambda snapshot, description: None)
@@ -269,6 +276,8 @@ class CloudHost:
         self._wall = wall
         self._read_credential = read_credential or _read_bridge_credential
         self._run_thread = run_thread
+        self._in_use = in_use or _in_use_here
+        self.aside = False   # 让开着：会计在本机用着云端，连接窗口关了、中转留着（:meth:`stand_aside`）
         self._lock = threading.RLock()
         self._running = False
         self._stopping = False
@@ -357,6 +366,8 @@ class CloudHost:
                 self._window = self._window_factory(params, password_provider=self._provide(provider),
                                                     nonscriptable=self._nonscriptable(), on_change=self._changed,
                                                     on_closed=self._closed)
+                if hasattr(self._window, "hold"):
+                    self._window.hold = self.busy_here
                 start_idle = getattr(self._window, "start_idle", None)
                 if connect or not callable(start_idle):
                     self._window.start()
@@ -366,6 +377,28 @@ class CloudHost:
                 self.stop()
                 raise
             log.info("云端连接已起 · 主机=%s 隧道盘=%s:", self.host, self.drive)
+
+    def busy_here(self) -> bool:
+        """本机有别的程序正连着这台云端主机（会计在用服务商的登录程序，``local_use``）。"""
+        store = self._links()
+        link = store.get(self.host) if store is not None else None
+        return link is not None and bool(self._in_use(link.host, link.port))
+
+    def stand_aside(self) -> None:
+        """让开：只关连接窗口，隧道盘、中转、会话都留着。会计的登录程序接管的是同一个云端会话，云端 CC 还在里面跑；她的程序把本机
+        的盘（连同隧道盘）一起带上去时，云端 CC 照样经它领单（11-30 真机：被挤后领单没断）。没带上去就等她关了再连。"""
+        with self._lock:
+            if not self._running or self.aside:
+                return
+            self.aside = True
+            self._answered, self._login_at = False, self._clock()   # 换了一条路：先听到云端一声再说还连着
+            self._silent_told = False
+            window, self._window = self._window, None
+        if window is not None:
+            _step("close window", window.close)
+            if hasattr(window, "deleteLater"):
+                _step("delete window", window.deleteLater)
+        log.info("云端让开：本机有别的程序连着 · 主机=%s", self.host)
 
     def connect_now(self) -> bool:
         """已起着、窗口还在时人再点「连接」：立刻连（停住 / 等重连 / 未连接都算）。"""
@@ -425,7 +458,7 @@ class CloudHost:
 
     def _closed(self) -> None:
         """人把连接窗口关掉了（窗口已断开、不重连）：停中转、撤隧道盘。"""
-        if self._running and not self._stopping:
+        if self._running and not self._stopping and not self.aside:
             self.stop()
 
     def _changed(self, snapshot, description: str) -> None:

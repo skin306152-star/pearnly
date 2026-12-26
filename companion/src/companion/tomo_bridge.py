@@ -108,6 +108,9 @@ BROWSE_WAIT = 20.0
 
 # 段 ③ a 首次自动安装：连上后最多等多久（秒）、起安装连接后最多等配对多久（秒）、轮询间隔（毫秒）
 AUTO_INSTALL_CONNECT_WAIT = 90.0
+# 让开时每隔多久看一次本机的登录程序关了没有、连着几次没有才连回去（约 30 秒：她关了马上又开、程序重连的空当不抢）
+LOCAL_LOOK_MS = 10_000
+LOCAL_FREE_TIMES = 3
 # 安装连接：断开 3 秒 → 登录 → 远端拷包解压 → 配对（令牌 device_pairing.INSTALL_TOKEN_TTL = 300 秒，安装脚本自己最多等 150 秒）
 AUTO_INSTALL_PAIR_WAIT = 320.0
 AUTO_INSTALL_TICK_MS = 1000
@@ -947,6 +950,11 @@ class TomoBridge(QObject):
             result = settings_link.status(self._cloud_links(), self._cloud_session(),
                                           getattr(host, "cloud_state", None) if host is not None else None,
                                           halted=self._cloud_halted if host is None else None)
+            aside = getattr(host, "aside", False) is True
+            if aside:
+                # 让开着：云端 CC 还经会计那条连接领着单就是「已连接」，听不到它就写账号已在别处登录
+                heard = not host.unanswered() and not host.silent()
+                result["state"] = settings_link.CONNECTED if heard else settings_link.REPLACED
             if self._cloud_package_code:
                 result["package"] = self._cloud_package_code
             self._browse_timed_out(result)
@@ -963,7 +971,7 @@ class TomoBridge(QObject):
             if self._cloud_step:
                 result["step"] = self._cloud_step
             silent, unanswered = getattr(host, "silent", None), getattr(host, "unanswered", None)
-            if callable(silent) and not self._auto_installing and not self._cloud_step and \
+            if callable(silent) and not aside and not self._auto_installing and not self._cloud_step and \
                     (getattr(host, "cloud_state", None) is not None or self._link_seen(host.host)):
                 if silent():
                     result["silent"] = True   # 远程桌面连着、云端 CC 没动静：页面照电脑离线写「连接中断」，给「重新连接」（12-22）
@@ -1138,7 +1146,7 @@ class TomoBridge(QObject):
         self._logoff_retried.discard(str(result.get("host") or ""))
         return self._after_cloud_connect(settings_link, result, by_person=True)
 
-    def _after_cloud_connect(self, settings_link, result: dict, by_person: bool = False) -> dict:
+    def _after_cloud_connect(self, settings_link, result: dict, by_person: bool = False, yielding: bool = False) -> dict:
         """（界面线程）存好了：起这条连接的宿主（先停旧的），回包的状态换成会话实况；起不来照样存着、回「未连接」。"""
         if not result.get("ok") or not result.get("host"):
             return result
@@ -1150,6 +1158,11 @@ class TomoBridge(QObject):
             host = self._cloud_host_new(result["host"], self._cloud_changed)
             self._cloud_host = host
             fresh = self._first_install(host, by_person)
+            busy = getattr(host, "busy_here", None)
+            if yielding and callable(busy) and busy():   # 不是人点的，会计正在本机用着：不挤她，等她关了再连
+                host.start(connect=False)
+                self._stand_aside(host)
+                return result
             if fresh:
                 host.start(connect=False)   # 云端 CC 从没报过：第一次连接直接就是安装连接，不先建平常会话（11-30）
             else:
@@ -1205,7 +1218,7 @@ class TomoBridge(QObject):
             self._cloud_release_stale(store)
             return False
         log.info("启动时自动连云端")
-        self._after_cloud_connect(settings_link, {"ok": True, "host": link.host})
+        self._after_cloud_connect(settings_link, {"ok": True, "host": link.host}, yielding=True)
         self.changed.emit()
         return True
 
@@ -1292,12 +1305,51 @@ class TomoBridge(QObject):
                 halt = getattr(current, "halt", None)
                 self._end_auto_install(host, str(getattr(halt, "value", "") or "halted"))
             self._cloud_halted = current
+            if getattr(current, "halt", None) is Outcome.REPLACED and self._yield_to_local(host):
+                self.changed.emit()
+                return
             log.info("云端连接停住，关掉连接窗口 · 主机=%s 原因=%s", getattr(host, "host", ""),
                      getattr(getattr(current, "halt", None), "value", ""))
             self._stop_cloud_host()
             self.changed.emit()
 
         self._later(0, close)
+
+    # ---- 让开：会计在同一台电脑上用服务商的登录程序（用户 12-26） ----
+    def _yield_to_local(self, host) -> bool:
+        """被挤下线：是本机的登录程序挤的就让开、等它关了自己连回去，回 True；看不到本机有（别的电脑上的人）回 False，照旧停住等人点。"""
+        busy = getattr(host, "busy_here", None)
+        if not callable(busy) or not busy():
+            return False
+        self._stand_aside(host)
+        try:
+            store = self._cloud_links()
+            if store is not None:
+                store.set_halted(host.host, "")   # 不算「被别处挤下线」：CC 重启后照常自动连（那时会再看本机）
+        except Exception:
+            log.exception("清云端停住记录失败")
+        return True
+
+    def _stand_aside(self, host) -> None:
+        host.stand_aside()
+        self._cloud_halted = None
+        free = 0
+
+        def look() -> None:
+            nonlocal free
+            if self._cloud_host is not host or not host.aside:
+                return   # 人点了连接 / 断开 / 移除
+            free = 0 if host.busy_here() else free + 1
+            if free < LOCAL_FREE_TIMES:
+                return self._later(LOCAL_LOOK_MS, look)
+            from .cloud_link import settings_link
+
+            log.info("本机的登录程序已关，云端自己连回去 · 主机=%s", host.host)
+            self._after_cloud_connect(settings_link, {"ok": True, "host": host.host}, yielding=True)
+            self.changed.emit()
+
+        self._later(LOCAL_LOOK_MS, look)
+        self.changed.emit()
 
     def _remember_halt(self, snapshot) -> None:
         from .cloud_link.reasons import Outcome

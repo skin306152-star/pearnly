@@ -231,6 +231,9 @@ def fitted_size(width: int, height: int, ratio: float) -> tuple:
     return max(1, math.ceil(int(width) / ratio)), max(1, math.ceil(int(height) / ratio))
 
 
+HOLD_MS = 10_000   # 会计在本机用着时，隔这么久再看一次
+
+
 class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
     """云端 Express 连接窗口。构造后调 :meth:`start` 以最小化显示并开始连接。
 
@@ -281,6 +284,8 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self._deadline = _QTimer(self)
         self._deadline.setSingleShot(True)
         self._deadline.timeout.connect(self._connect_due)
+        # 断线后到了重连时刻先问一句：本机有别的程序正连着这台主机（会计在用）就过一会儿再看（host 接上 busy_here）
+        self.hold: Callable[[], bool] = lambda: False
 
     # ---- 对外 ----
     def start(self) -> None:
@@ -396,6 +401,9 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
             self._timer.start(int(wait * 1000) + 50)
 
     def _retry_due(self) -> None:
+        if self.hold():
+            self._timer.start(HOLD_MS)
+            return
         try:
             started = self.session.tick()
         except Exception as error:  # noqa: BLE001 - 设不进去：停在未连接，等人点「连接」
