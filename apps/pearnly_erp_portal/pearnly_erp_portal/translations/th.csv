@@ -277,8 +277,10 @@ Change Amount,เงินทอน
 Change Total,เงินทอนรวม
 Change cards on the work board,กรุณาแก้ไขการ์ดบนบอร์ดงาน
 Change cover,เปลี่ยนปก
+Change customer,เปลี่ยนลูกค้า
 Change list color,เปลี่ยนสีรายการ
 Change members,เปลี่ยนสมาชิก
+Change method,เปลี่ยนวิธีรับชำระ
 Chart,แผนภูมิ
 Chart by,แผนภูมิแบ่งตาม
 Chassis No,เลขตัวถัง
@@ -1038,6 +1040,7 @@ No company is available for this account,บัญชีนี้ไม่มี
 No company selected,ยังไม่ได้เลือกบริษัท
 No computer can write this account set,ไม่มีเครื่องที่บันทึกชุดบัญชีนี้ได้
 No computer connected,ยังไม่ได้เชื่อมต่อคอมพิวเตอร์
+No customer matches “{0}”,ไม่พบลูกค้า “{0}”
 No due date,ไม่มีวันครบกำหนด
 No item matches the scanned code {0},ไม่พบสินค้าที่ตรงกับรหัส {0}
 No items found. Scan barcode again.,ไม่พบสินค้า กรุณาสแกนบาร์โค้ดอีกครั้ง

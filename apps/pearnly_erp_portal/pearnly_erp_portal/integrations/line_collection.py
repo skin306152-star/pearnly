@@ -7,6 +7,9 @@
    显示合计；余额已扣别人预留）→ 4. 收款方式（现金 + 这本账套能收钱的转账类型）→ 5. 金额 → 6. 转账发一张凭证照片（每笔一张）
    → 不够时【再加一种方式】【折扣】【下次再收】（下次再收：选哪张留余额、或逐张输入）；超过未收的请重输 → 7. 确认卡
    （公司·账套·客户·各张本次收·方式·折扣·合计）带【确认】【编辑】【撤回】。
+   收款方式那一问开头写客户编号 + 名称与勾了的各张（单号 · 日期 · 未收）：客户、发票多半是系统按打的字直接选上的。选好客户以后每一步都有
+   【更换客户】【取消】，填金额、等凭证另有【更换方式】（:func:`_back`、:func:`_method_again`）；停在收款方式、金额时打别的客户就换过去，
+   数字只当金额（:func:`_type_other_customer`）；「ยกเลิก / 取消」打字也算取消（12-26 真实对话）。
 2. 放行：【确认】按钮或打「ยืนยัน / 确认 / ok」（大小写、空格不论）→ `collection.service.release`（卡片展示的版本 + 这次 LINE
    事件号作同意）；卡片之后改过回 ``changed`` 就重出卡片。【编辑】经 `line_login.entry_url` 打开网页原生弹窗（只改这张草稿）。
    卡片有效期照 DMS（共享笔记「卡片有效期规则」A 节）：每张卡一个一次性确认号（`line_session.consume_nonce`），【确认】【撤回】都要它；
@@ -32,6 +35,7 @@ from pearnly_core import line, line_binding, line_session
 from pearnly_core.line_ui import pick
 from pearnly_core.line_ui import receipt as line_receipt
 from pearnly_core.line_ui.labels import choice_labels, typed_number
+from pearnly_core.line_ui.labels import more as more_items
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.collection import contracts
@@ -57,6 +61,9 @@ LISTED = 50
 EDIT_ROUTE = "/desk/pearnly-collections/"  # 11-14 起「收款」一页（旧的 pearnly-my-collections/<记录> 仍转过来）
 # 打字确认（用户手打的词不翻译；四种语言 + ok）。比较时去掉空白、不分大小写
 CONFIRM_WORDS = frozenset(("ยืนยัน", "确认", "確認", "ok", "confirm"))
+# 打字取消：同点【取消】（每一步都认；四种语言）
+CANCEL_WORDS = frozenset(("ยกเลิก", "取消", "キャンセル", "cancel"))
+SHOWN_INVOICES = 5  # 收款方式那一问开头逐张列几张（单号 · 日期 · 未收），其余写「另有 N 项」；合计那行照全部算
 # 回执里这两种「不能收」带每张发票此刻的余额（`collection.push`）；没带余额的（如服务品现金制）照原因说
 BALANCE_CODES = contracts.UNCOLLECTABLE  # CC 回的原样小写码（11-14 前写成大写、对不上）
 _TOLD_KEY = "pearnly:erp:collection:line-told:"
@@ -136,6 +143,11 @@ def _button(label, data):
 
 def _cancel():
     return _button(_("Cancel"), _data("cancel", getattr(frappe.local, "pearnly_collection_turn", "") or ""))
+
+
+def _back() -> list:
+    """选好客户以后每一步都带的【更换客户】【取消】（12-26 真机：到了收款方式这步想换客户，只能重发菜单命令从头来）；同【取消】只认最新那条消息上的。"""
+    return [_button(_("Change customer"), _data("change", getattr(frappe.local, "pearnly_collection_turn", "") or "")), _cancel()]
 
 
 def _send(reply_token, messages):
@@ -221,8 +233,10 @@ def background(line_user_id, reply_token):
         frappe.local.pearnly_collection_to = previous
 
 
-def _ask(reply_token, text, items=()):
-    items = list(items)[:MAX_CHOICES] + [_cancel()]
+def _ask(reply_token, text, items=(), back=False):
+    """``back``：客户已选好的那几步，末尾带【更换客户】【取消】（:func:`_back`）；LINE 最多 13 个按钮，选项让出一个位置（正文列着全部编号，打序号照样能选）。"""
+    ends = _back() if back else [_cancel()]
+    items = list(items)[:MAX_CHOICES + 1 - len(ends)] + ends
     _send(reply_token, [{"type": "text", "text": text, "quickReply": {"items": items}}])
 
 
@@ -298,6 +312,10 @@ def answer(line_user_id, user, data, reply_token, event_id="", picked=""):
     with acting(user), _guarded(reply_token):
         if step == "cancel":
             return _cancel_step(line_user_id, value, reply_token)
+        if step == "change":
+            return _change_customer(line_user_id, value, reply_token)
+        if step == "method_again":
+            return _change_method(line_user_id, value, reply_token)
         if step == "ok":  # 卡片上的【确认】：只认当前这张卡的一次性确认号
             return _confirm_tap(line_user_id, params, reply_token, event_id)
         if step == "wd":
@@ -335,6 +353,31 @@ def _cancel_step(line_user_id, turn, reply_token):
     _text(reply_token, _("Cancelled"))
 
 
+def _change_customer(line_user_id, turn, reply_token):
+    """【更换客户】：公司、收款日期（问过的）、账套不变，回到选客户；这一笔勾的发票、方式、金额都不带，没放行的草稿作废。旧消息上的同【取消】。"""
+    payload = payload_of(line_user_id)
+    if not payload.get("step"):
+        return _text(reply_token, _(EXPIRED))
+    if not turn or turn != payload.get("turn"):
+        return _stale(line_user_id, payload, reply_token)
+    _discard(payload.get("name"))
+    _after_company(line_user_id, {key: payload[key] for key in ("company", "companies", "day") if payload.get(key)}, reply_token)
+
+
+def _change_method(line_user_id, turn, reply_token):
+    """【更换方式】（填金额、等凭证那两步）：正在填的这一种不算，回到选收款方式；前面已收的几种还在。填折扣时回到【再加一种方式】那一问。"""
+    payload = payload_of(line_user_id)
+    if not payload.get("step"):
+        return _text(reply_token, _(EXPIRED))
+    if not turn or turn != payload.get("turn") or payload["step"] not in ("amount", "voucher") or payload.get("name"):
+        return _stale(line_user_id, payload, reply_token)
+    payload["methods"] = _settled_methods(payload)
+    payload.pop("voucher_for", None)
+    if payload.pop("pending", "") == DISCOUNT:
+        return _after_amounts(line_user_id, payload, reply_token)
+    _ask_method(line_user_id, payload, reply_token)
+
+
 def text(line_user_id, user, typed, reply_token, event_id="") -> bool:
     """会话停在收款里时收到的文字（客户关键字、金额、确认词）；不在收款里返回 False。"""
     payload = payload_of(line_user_id)
@@ -346,6 +389,9 @@ def text(line_user_id, user, typed, reply_token, event_id="") -> bool:
         return True
     typed = str(typed or "").strip()
     with acting(user), _guarded(reply_token):
+        if _word(typed) in CANCEL_WORDS:
+            _cancel_step(line_user_id, payload.get("turn"), reply_token)
+            return True
         listed = _numbered(payload, step)
         index = typed_number(typed, len(listed))
         if index is not None:
@@ -374,7 +420,9 @@ def text(line_user_id, user, typed, reply_token, event_id="") -> bool:
         elif step in ("amount", "each"):
             _type_amount(line_user_id, payload, typed, reply_token)
         elif step == "voucher":
-            _ask_voucher(reply_token)
+            _ask_voucher(payload, reply_token)
+        elif step == "method":
+            _type_method(line_user_id, payload, typed, reply_token)
         else:
             # 按钮那几步打了对不上的字：先说找不到，再照这一步问一次（NLT 12-03 #10：原来没有任何提示）
             if typed:
@@ -404,8 +452,20 @@ def _numbered(payload, step) -> list:
     return []
 
 
+def _word(typed) -> str:
+    return re.sub(r"\s+", "", str(typed or "")).casefold()
+
+
 def is_confirm(typed) -> bool:
-    return re.sub(r"\s+", "", str(typed or "")).casefold() in CONFIRM_WORDS
+    return _word(typed) in CONFIRM_WORDS
+
+
+_MONEY_MARKS = re.compile(r"[\s,./\-+฿]|บาท|baht|thb|泰铢|バーツ|元|円")
+
+
+def _numeral(typed) -> bool:
+    """打的是数字（可带千分位、小数点、「บาท」这类单位）：当金额看，不拿去搜客户。"""
+    return _MONEY_MARKS.sub("", str(typed or "").casefold()).isdigit()
 
 
 # ── 公司 ────────────────────────────────────────────────────────────────────
@@ -750,7 +810,7 @@ def _full(payload, docnums) -> list:
 def _show_invoices(payload, reply_token, note=""):
     from pearnly_erp_portal.integrations import line_collection_cards as cards
 
-    messages = [cards.invoices(payload)]
+    messages = [{**cards.invoices(payload), "quickReply": {"items": _back()}}]
     if note:
         messages.insert(0, {"type": "text", "text": note})
     _send(reply_token, messages)
@@ -758,7 +818,7 @@ def _show_invoices(payload, reply_token, note=""):
 
 def _answer_invoice(line_user_id, payload, value, reply_token):
     if value not in payload.get("due", {}):
-        return _text(reply_token, _("This option is no longer current"))
+        return _stale(line_user_id, payload, reply_token)
     picked = list(payload.get("picked") or [])
     if value in picked:
         picked.remove(value)
@@ -810,7 +870,7 @@ def _answer_invoices_done(line_user_id, payload, value, reply_token):
         # 收款方式要的主档电脑还在读：先三个点，读好了接着问收款方式；等不到回「正在读取」+【查看结果】（点了接着出这一步）
         _wait_read(line_user_id, reply_token, _service().reading_topics(payload["company"], payload.get("day")), "invoices", "",
                    lambda: _send(reply_token, [{"type": "text", "text": _explain(error), "quickReply": {"items": [
-                       _button(_("View result"), _data("invoices", k=payload.get("sheet") or "")), _cancel()]}}]))
+                       _button(_("View result"), _data("invoices", k=payload.get("sheet") or "")), *_back()]}}]))
 
 
 # ── 收款方式与金额 ───────────────────────────────────────────────────────────
@@ -843,32 +903,91 @@ def _unused(payload) -> list:
                   if row["prefix"] not in used]
 
 
-def _status_line(payload) -> str:
-    head = _("{0} selected · total {1}").format(len(payload.get("picked") or []), money(_picked_total(payload)))
-    if payload.get("direct") and not _paid(payload):  # 没出选发票卡、直接选上的：写明是哪位客户的哪一张
-        head = f"{payload['customer_name']} · {payload['direct']}\n{head}"
+def _status_line(payload, detail=False) -> str:
+    """一问的开头。还没录过钱时写明是哪位客户（编号 + 名称），``detail`` 再列勾了哪几张（单号 · 日期 · 未收）——客户、发票多半是系统按打的字
+    直接选上的，看一眼就能认（用户 12-26）；录过一种以后只写已收与未收。"""
+    picked = payload.get("picked") or []
+    lines = []
+    if not _paid(payload):
+        lines.append(f"{payload['customer']} {payload.get('customer_name') or ''}".strip())
+        if detail:
+            lines += [_invoice_line(payload, docnum) for docnum in picked[:SHOWN_INVOICES]]
+            if len(picked) > SHOWN_INVOICES:
+                lines.append(more_items(len(picked) - SHOWN_INVOICES))
+    lines.append(_("{0} selected · total {1}").format(len(picked), money(_picked_total(payload))))
     if _paid(payload):
-        head += "\n" + _("Received {0} · due {1}").format(money(_paid(payload)), money(_rest(payload)))
-    return head
+        lines.append(_("Received {0} · due {1}").format(money(_paid(payload)), money(_rest(payload))))
+    return "\n".join(lines)
 
 
-def _ask_method(line_user_id, payload, reply_token):
+def _invoice_line(payload, docnum) -> str:
+    """一张发票：单号 · 日期（佛历，同选发票卡）· 未收；抵减单标类型、金额带负号。"""
+    from pearnly_erp_portal.integrations.line_cards import _be_date
+    from pearnly_erp_portal.integrations.line_collection_cards import _kind
+
+    kind = _kind((payload.get("kinds") or {}).get(docnum))
+    due = ("-" if kind else "") + money(payload["due"][docnum])
+    return " · ".join(part for part in (docnum, kind, _be_date((payload.get("dates") or {}).get(docnum)), _("Due {0}").format(due)) if part)
+
+
+def _ask_method(line_user_id, payload, reply_token, note=""):
     options = _unused(payload)
     payload.update(step="method", offered=[key for key, _label in options])
     _save(line_user_id, payload)
     if not options:
-        return _text(reply_token, _("This collection method is not available"))
+        return _ask(reply_token, _("This collection method is not available"), back=True)
     if len(options) == 1:  # 只有一种能选：不问，直接问金额（问句里写着是哪一种）
         return _answer_method(line_user_id, payload, options[0][0], reply_token)
-    lines = [_status_line(payload), _("Choose the collection method")]
+    lines = [note] if note else []
+    lines += [_status_line(payload, detail=True), _("Choose the collection method")]
     lines += [f"{index}. {label}" for index, (_key, label) in enumerate(options, 1)]
     _ask(reply_token, "\n".join(lines),
-         [_button(text, _data("method", key)) for text, (key, _label) in zip(choice_labels([label for _key, label in options]), options)])
+         [_button(text, _data("method", key)) for text, (key, _label) in zip(choice_labels([label for _key, label in options]), options)],
+         back=True)
+
+
+def _type_method(line_user_id, payload, typed, reply_token):
+    """停在收款方式这步打的字：是列出的某一种方式的名称就选它；不是方式的，当成要换客户去找（:func:`_type_other_customer`）；
+    打的是数字（多半先打了金额）不去找，照这一步再问。"""
+    from pearnly_erp_portal.integrations import line_flow
+
+    offered = payload.get("offered") or []
+    if len(_word(typed)) > 1 and not _numeral(typed):
+        _exact, found = line_flow.match([(key, label, []) for key, label in _unused(payload) if key in offered], typed)
+        if len(found) == 1:
+            return _answer_method(line_user_id, payload, found[0][0], reply_token)
+        if not found:
+            asked = _type_other_customer(line_user_id, payload, typed, reply_token)
+            if asked is not None:
+                return _ask_method(line_user_id, payload, reply_token, note=asked)
+            return None
+    _ask_method(line_user_id, payload, reply_token)
+
+
+def _type_other_customer(line_user_id, payload, typed, reply_token):
+    """客户已选好、还没录过钱时打的字对上别的客户：换过去（同选发票那步，规则在 :func:`_type_customer`），已回话，回 None。没换的回要说的
+    那一句（空串＝不用说），由调用方照当前这一步再问。
+
+    录过一种方式、附过凭证以后不凭打字换（那些会跟着丢），用【更换客户】；数字、确认词不当客户找。"""
+    if _paid(payload) or payload.get("methods"):
+        return _("No match for “{0}”").format(typed[:40])
+    if not typed or _numeral(typed) or is_confirm(typed):
+        return ""
+    codes = [row["code"] for row in _service().customers(payload["company"], typed, limit=MAX_CHOICES)["items"]]
+    if not codes:
+        return _("No customer matches “{0}”").format(typed[:40])
+    if codes == [payload.get("customer")]:
+        return ""
+    for key in ("pending", "offered"):  # ``offered`` 在收款方式那步记的是方式，不是客户
+        payload.pop(key, None)
+    # 客户、发票都是系统直接选上的（没勾过）：只对上一位就直接换；自己勾过发票的、只打了两三个字的，列出来点
+    _type_customer(line_user_id, payload, typed, reply_token, switching=not payload.get("direct") or len(_word(typed)) < 4)
+    return None
 
 
 def _answer_method(line_user_id, payload, value, reply_token):
     if value not in (payload.get("offered") or []):
-        return _text(reply_token, _("This option is no longer current"))
+        return _stale(line_user_id, payload, reply_token)
     payload.pop("offered", None)
     payload.update(step="amount", pending=value)
     _save(line_user_id, payload)
@@ -885,14 +1004,29 @@ def _pending_name(payload) -> str:
                  if row["prefix"] == pending), pending)
 
 
+def _settled_methods(payload) -> list:
+    """已经定下的几种；正在等凭证的那一种不算（还没附上）。"""
+    waiting = payload.get("voucher_for") if payload.get("step") == "voucher" else ""
+    return [row for row in payload.get("methods") or [] if not waiting or row["prefix"] != waiting]
+
+
+def _method_again(payload) -> list:
+    """填金额、等凭证那两步的【更换方式】：不止一种可选时才有（折扣：回【再加一种方式】那一问）。"""
+    if payload.get("pending") != DISCOUNT and len(_unused({**payload, "methods": _settled_methods(payload)})) < 2:
+        return []
+    return [_button(_("Change method"), _data("method_again", payload.get("turn") or ""))]
+
+
 def _ask_amount(payload, reply_token, note=""):
     rest = money(_rest(payload))
-    lines = [note] if note else [_status_line(payload)]
+    # 只有一种收款方式时没问过方式：发票明细写在这一问
+    lines = [note] if note else [_status_line(payload, detail=len(_unused(payload)) < 2)]
     if payload.get("pending") == DISCOUNT:
         lines.append(_("Enter the discount amount"))
     else:
         lines.append(_("Enter the amount for {0}").format(_pending_name(payload)))
-    _ask(reply_token, "\n".join(lines), [_button(rest, _data("amount", rest.replace(",", ""), t=payload.get("turn") or ""))])
+    _ask(reply_token, "\n".join(lines), [_button(rest, _data("amount", rest.replace(",", ""), t=payload.get("turn") or "")), *_method_again(payload)],
+         back=True)
 
 
 def _type_amount(line_user_id, payload, typed, reply_token):
@@ -901,6 +1035,9 @@ def _type_amount(line_user_id, payload, typed, reply_token):
     try:
         amount = contracts.money(typed, allow_zero=False)
     except contracts.CollectionError:
+        # 不是金额：可能是要换客户（:func:`_type_other_customer`）；没换成就照旧请他填金额
+        if _type_other_customer(line_user_id, payload, typed, reply_token) is None:
+            return None
         return _ask_amount(payload, reply_token, note=_("Enter a valid amount"))
     rest = _rest(payload)
     if amount > rest:
@@ -917,7 +1054,7 @@ def _type_amount(line_user_id, payload, typed, reply_token):
                                    "voucher": ""})
         payload.update(step="voucher", voucher_for=pending)
         _save(line_user_id, payload)
-        return _ask_voucher(reply_token)
+        return _ask_voucher(payload, reply_token)
     _after_amounts(line_user_id, payload, reply_token)
 
 
@@ -940,7 +1077,7 @@ def _after_amounts(line_user_id, payload, reply_token):
     options.append(_button(_("Collect later"), _data("more", "later")))
     payload["step"] = "more"
     _save(line_user_id, payload)
-    _ask(reply_token, _status_line(payload), options)
+    _ask(reply_token, _status_line(payload), options, back=True)
 
 
 def _answer_more(line_user_id, payload, value, reply_token):
@@ -952,7 +1089,7 @@ def _answer_more(line_user_id, payload, value, reply_token):
         return _ask_amount(payload, reply_token)
     if value == "later":
         return _ask_split(line_user_id, payload, reply_token)
-    _text(reply_token, _("This option is no longer current"))
+    _stale(line_user_id, payload, reply_token)
 
 
 # ── 部分收款：哪张留余额 ─────────────────────────────────────────────────────
@@ -969,17 +1106,17 @@ def _ask_split(line_user_id, payload, reply_token):
     # 留余额的那张：其余收满后还要收到钱（> 0）
     keeps = [docnum for docnum in picked if total - _amount(payload["due"][docnum]) < paid]
     options = [_button(_("Oldest first"), _data("split", OLDEST))]
-    if len(keeps) <= MAX_CHOICES - 2:
+    if len(keeps) <= MAX_CHOICES - 3:  # 另有【从最早的开始】【逐张输入】【更换客户】（【取消】不占）
         options += [_button(docnum, _data("split", docnum)) for docnum in keeps]
     options.append(_button(_("Enter each"), _data("split", EACH)))
     payload.update(step="split", offered=[OLDEST, EACH, *keeps])
     _save(line_user_id, payload)
-    _ask(reply_token, _status_line(payload) + "\n" + _("Which invoice keeps the balance?"), options)
+    _ask(reply_token, _status_line(payload) + "\n" + _("Which invoice keeps the balance?"), options, back=True)
 
 
 def _answer_split(line_user_id, payload, value, reply_token):
     if value not in (payload.get("offered") or []):
-        return _text(reply_token, _("This option is no longer current"))
+        return _stale(line_user_id, payload, reply_token)
     payload.pop("offered", None)
     picked, paid = _picked_invoices(payload), _paid(payload)
     offsets = [docnum for docnum in payload["picked"] if _is_offset(payload, docnum)]
@@ -1011,7 +1148,8 @@ def _ask_each(payload, reply_token, note=""):
     kind = _kind((payload.get("kinds") or {}).get(docnum))  # 抵减单标类型，金额照填正数（从合计里扣）
     lines += [" · ".join(part for part in (docnum, kind, _("Due {0}").format(money(due))) if part),
               _("Enter the amount for {0}").format(docnum)]
-    _ask(reply_token, "\n".join(lines), [_button(value, _data("each", value.replace(",", ""), t=payload.get("turn") or "")) for value in choices])
+    _ask(reply_token, "\n".join(lines), [_button(value, _data("each", value.replace(",", ""), t=payload.get("turn") or "")) for value in choices],
+         back=True)
 
 
 def _each_amount(line_user_id, payload, typed, reply_token):
@@ -1049,8 +1187,9 @@ def _answer_each(line_user_id, payload, value, reply_token):
 # ── 凭证 ────────────────────────────────────────────────────────────────────
 
 
-def _ask_voucher(reply_token):
-    _ask(reply_token, _("Send a photo of the transfer slip"))
+def _ask_voucher(payload, reply_token):
+    # 已经出过草稿的（卡上缺凭证）：方式在草稿里，要改用确认卡的【编辑】，这里只留【更换客户】【取消】
+    _ask(reply_token, _("Send a photo of the transfer slip"), [] if payload.get("name") else _method_again(payload), back=True)
 
 
 def wants_voucher(line_user_id) -> bool:
@@ -1197,7 +1336,7 @@ def _ask_pick(line_user_id, payload, reply_token, note=""):
     picker = {"type": "datetimepicker", "label": str(_("Pick a date"))[:20], "data": _data("pick"), "mode": "date",
               "initial": found["initial"] if ranged else min(str(payload.get("day") or today)[:10], today),
               "max": payload["pick_end"], **({"min": found["start"]} if ranged else {})}
-    _ask(reply_token, "\n".join(lines), [{"type": "action", "action": picker}])
+    _ask(reply_token, "\n".join(lines), [{"type": "action", "action": picker}], back=True)
 
 
 def _answer_pick(line_user_id, payload, value, reply_token):
@@ -1227,7 +1366,7 @@ def _show_card(line_user_id, payload, card, reply_token, note=""):
     messages = [cards.confirm(card, edit_url=edit_url(card["name"]), nonce=state["nonce"])]
     if state["step"] == "voucher":
         # 缺转账凭证：先只要照片，收到后（`store_voucher` 补进草稿）才出确认卡——卡发出后不再追问（用户 11-19「问完再出卡」）
-        messages = [{"type": "text", "text": _("Send a photo of the transfer slip"), "quickReply": {"items": [_cancel()]}}]
+        messages = [{"type": "text", "text": _("Send a photo of the transfer slip"), "quickReply": {"items": _back()}}]
     elif card.get("problem"):
         messages.insert(0, {"type": "text", "text": _explain(contracts.CollectionError(card["problem"],
                                                                                          card.get("detail")))})
@@ -1290,7 +1429,7 @@ def _repeat(line_user_id, payload, reply_token):
     if step == "each":
         return _ask_each(payload, reply_token)
     if step == "voucher":
-        return _ask_voucher(reply_token) if not payload.get("name") else _show_card(
+        return _ask_voucher(payload, reply_token) if not payload.get("name") else _show_card(
             line_user_id, payload, _service().card(payload["name"]), reply_token)
     if step == "card":
         return _show_card(line_user_id, payload, _service().card(payload["name"]), reply_token)

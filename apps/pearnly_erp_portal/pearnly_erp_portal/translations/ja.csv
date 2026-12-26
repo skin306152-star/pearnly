@@ -277,8 +277,10 @@ Change Amount,お釣り
 Change Total,お釣り合計
 Change cards on the work board,作業ボードでカードを変更してください
 Change cover,カバーを変更
+Change customer,顧客を変更
 Change list color,リストの色を変更
 Change members,メンバーを変更
+Change method,方法を変更
 Chart,グラフ
 Chart by,グラフの軸
 Chassis No,車台番号
@@ -1038,6 +1040,7 @@ No company is available for this account,このアカウントで使える会社
 No company selected,会社が未選択です
 No computer can write this account set,この会計データに書き込めるパソコンがありません
 No computer connected,パソコン未接続
+No customer matches “{0}”,顧客「{0}」は見つかりません
 No due date,期日なし
 No item matches the scanned code {0},スキャンしたコード {0} に一致する商品がありません
 No items found. Scan barcode again.,商品が見つかりません。バーコードを再スキャンしてください

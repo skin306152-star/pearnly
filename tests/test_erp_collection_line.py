@@ -305,7 +305,7 @@ class Steps(Base):
         # 11-13：方式名开头相同（เงินโอนเข้าบัญชี SCB/…），截到 20 字后原来两两一样；现在序号 + 不同的那段，列表里写全名
         self.assertEqual([item["label"] for item in self.buttons()],
                          ["1. Cash", "2. …SCB/ออมทรัพย์", "3. …BBL/ออมทรัพย์", "4. …BBL/กระแส", "5. …SCB/กระแส",
-                          "6. …KB/CA", "Cancel"])
+                          "6. …KB/CA", "Change customer", "Cancel"])
         self.assertIn("2. เงินโอนเข้าบัญชี SCB/ออมทรัพย์", self.last_text())
         self.pick("Cash")
         self.assertEqual((self.step(), self.buttons()[0]["label"]), ("amount", "1,500.00"))
@@ -351,8 +351,9 @@ class Steps(Base):
                 choose()
                 self.assertEqual((self.step(), self.payload()["customer"], self.payload()["picked"]), ("method", "2100900", ["IV3"]))
                 self.assertFalse(self.flex_buttons())
-                self.assertEqual(self.last_text().split("\n")[:3],
-                                 ["ร้านลุงชัย · IV3", "1 selected · total 50.00", "Choose the collection method"])
+                self.assertEqual(self.last_text().split("\n")[:4],
+                                 ["2100900 ร้านลุงชัย", "IV3 · 03/10/2569 · Due 50.00", "1 selected · total 50.00",
+                                  "Choose the collection method"])
                 self.pick("Cash")
                 self.type("50")
                 self.assertEqual(self.step(), "card")  # 照旧要点【保存】才写
@@ -439,7 +440,7 @@ class Steps(Base):
                                      ("invoices", ["Selected", "Next step"]))
                     self.tap("a=col&s=invoices&v=done")
                 self.assertEqual(self.step(), "method")
-                self.assertIn("ร้านลุงชัย · IV3", self.last_text())
+                self.assertIn("2100900 ร้านลุงชัย\nIV3 · 03/10/2569 · Due 50.00\n", self.last_text())
 
     def test_a_single_collection_method_is_not_asked(self):
         """同类：只有一种收款方式能选时不问，直接问金额，问句里写着是哪一种。"""
@@ -449,7 +450,7 @@ class Steps(Base):
             self.type("ลุงชัย")
         self.assertEqual((self.step(), self.payload()["pending"]), ("amount", "@cash"))
         self.assertEqual(self.last_text().split("\n"),
-                         ["ร้านลุงชัย · IV3", "1 selected · total 50.00", "Enter the amount for Cash"])
+                         ["2100900 ร้านลุงชัย", "IV3 · 03/10/2569 · Due 50.00", "1 selected · total 50.00", "Enter the amount for Cash"])
 
     def test_a_draft_refused_with_one_of_the_picked_invoices_left_says_why_and_goes_on(self):
         """建草稿时别人刚收走一张、剩下勾过的一张：说原因，接着问那张的收款方式。"""
@@ -560,7 +561,7 @@ class Steps(Base):
             self.timeout()
         self.assertEqual(LINE.replies[-1][0], "r-evt-n")
         self.assertEqual(self.last_text(), "Reading from Express")
-        self.assertEqual([item["label"] for item in self.buttons()], ["View result", "Cancel"])
+        self.assertEqual([item["label"] for item in self.buttons()], ["View result", "Change customer", "Cancel"])
         self.tap(self.buttons()[0]["data"], event="evt-v")  # 【查看结果】：主档读好了就接着问收款方式
         self.assertIn("Choose the collection method", self.last_text())
 
@@ -652,14 +653,16 @@ class Steps(Base):
         self.assertEqual(self.payload()["picked"], ["IV0000042"])
 
     def test_typing_something_unexpected_on_a_button_step_says_no_match_before_asking_again(self):
-        """NLT 12-03 #10 同类：按钮那几步（收款方式等）打了对不上的字，原来不说就重问；现在先说找不到。"""
+        """NLT 12-03 #10 同类：按钮那几步（收款方式等）打了对不上的字，原来不说就重问；现在先说没有这位客户（12-26：原来只说「找不到」，
+        看不出找的是什么），带【更换客户】【取消】再问这一步。"""
         self.tap("a=col&s=start")
         self.type(C1)
         self.tap("a=col&s=inv&v=IV1")
         self.tap("a=col&s=invoices&v=done")
         self.type("hello")
         self.assertEqual(self.step(), "method")
-        self.assertEqual(self.last()[0]["text"], "No match for “hello”")
+        self.assertEqual(self.last_text().split("\n")[0], "No customer matches “hello”")
+        self.assertEqual([item["label"] for item in self.buttons()][-2:], ["Change customer", "Cancel"])
         self.assertIn("Choose the collection method", self.last_text())
 
     def test_an_invoice_row_is_tapped_as_a_whole_and_its_state_wraps_instead_of_being_cut(self):
@@ -783,6 +786,194 @@ class Steps(Base):
         self.assertFalse(self.type("anything"))  # 不在收款里：交给别的处理
 
 
+class GoingBack(Base):
+    """12-26 真实对话：唯一匹配直接到收款方式，看不出是哪位客户、哪一张；到了这步想换客户只能重发菜单命令。"""
+
+    def labels(self):
+        return [item["label"] for item in self.buttons()]
+
+    def one(self):
+        """2100900 只有一张未收：打编号直接到收款方式。"""
+        self.tap("a=col&s=start")
+        self.type("2100900")
+        self.assertEqual(self.step(), "method")
+
+    def test_the_method_question_opens_with_the_customer_and_each_invoice(self):
+        self.to_invoices()
+        self.assertEqual(self.last_text().split("\n")[:5],
+                         ["2100883 ร้านป้าแดง", "IV1 · 01/10/2569 · Due 1,000.00", "IV2 · 05/10/2569 · Due 500.00",
+                          "2 selected · total 1,500.00", "Choose the collection method"])
+        self.pick("Cash")  # 方式刚问过、明细刚列过：金额这一问只留客户与合计
+        self.assertEqual(self.last_text().split("\n"),
+                         ["2100883 ร้านป้าแดง", "2 selected · total 1,500.00", "Enter the amount for Cash"])
+
+    def test_many_invoices_list_five_and_count_the_rest(self):
+        payload = {"customer": "C", "customer_name": "N", "picked": [f"IV{n}" for n in range(1, 9)],
+                   "due": {f"IV{n}": "10.00" for n in range(1, 9)}, "dates": {f"IV{n}": "2026-10-01" for n in range(1, 9)}, "kinds": {"IV2": "5"}}
+        self.assertEqual(flow._status_line(payload, detail=True).split("\n"),
+                         ["C N", "IV1 · 01/10/2569 · Due 10.00", "IV2 · Credit Note · 01/10/2569 · Due -10.00",
+                          *(f"IV{n} · 01/10/2569 · Due 10.00" for n in (3, 4, 5)),
+                          "3 more items", "8 selected · total 60.00"])
+
+    def test_change_customer_and_cancel_are_on_every_step_after_the_customer(self):
+        ends = ["Change customer", "Cancel"]
+        self.AUTO_PICK = False
+        self.tap("a=col&s=start")
+        self.assertEqual(self.labels()[-1:], ["Cancel"])
+        self.assertNotIn("Change customer", self.labels())
+        self.type(C1)
+        self.assertEqual((self.step(), self.labels()), ("invoices", ends))
+        self.tap("a=col&s=inv&v=IV1")
+        self.tap("a=col&s=inv&v=IV2")
+        self.tap("a=col&s=invoices&v=done")
+        self.assertEqual((self.step(), self.labels()[-2:]), ("method", ends))
+        self.pick("…BBL/กระแส")
+        self.assertEqual((self.step(), self.labels()), ("amount", ["1,500.00", "Change method", *ends]))
+        self.type("700")
+        self.assertEqual((self.step(), self.labels()), ("voucher", ["Change method", *ends]))
+        self.type("hello")  # 等照片时打字：照样要照片
+        self.assertEqual((self.step(), self.labels()), ("voucher", ["Change method", *ends]))
+        flow.store_voucher("U1", "a@x", "m1", "s.jpg", self.payload()["voucher_for"], "r-v")
+        self.assertEqual((self.step(), self.labels()[-2:]), ("more", ends))
+        self.pick("Collect later")
+        self.assertEqual((self.step(), self.labels()[-2:]), ("split", ends))
+        self.pick("Enter each")
+        self.assertEqual((self.step(), self.labels()[-2:]), ("each", ends))
+        self.type("700")
+        self.type("0")
+        self.assertEqual((self.step(), self.labels()), ("pick", ["Pick a date", *ends]))
+
+    def test_change_customer_starts_the_customer_step_again_without_the_old_answers(self):
+        self.to_invoices(("IV1",))
+        self.pick("Cash")
+        old = next(item for item in self.buttons() if item["label"] == "Change customer")["data"]
+        self.pick("Change customer")
+        self.assertEqual((self.step(), self.last_text().split("\n")[0]), ("customer", "Choose the customer"))
+        for key in ("customer", "picked", "pending", "cash", "methods", "due"):
+            self.assertNotIn(key, self.payload())
+        self.type("2100900")
+        self.assertEqual((self.step(), self.payload()["picked"]), ("method", ["IV3"]))
+        self.tap_old(old)  # 旧消息上的【更换客户】不动正在录的
+        self.assertIn("This option is no longer current", self.last_text())
+        self.tap("a=col&s=cancel&v=" + self.payload()["turn"])
+        self.tap(old)
+        self.assertEqual(self.last_text(), flow.EXPIRED)
+
+    def test_another_customer_typed_at_the_method_or_amount_step_switches(self):
+        for step in ("method", "amount"):
+            with self.subTest(step):
+                self.one()
+                if step == "amount":
+                    self.pick("Cash")
+                self.type("ป้าแดง")  # 系统直接选上的那位，没录过别的：只对上一位就换过去
+                self.assertEqual((self.step(), self.payload()["customer"], self.payload()["picked"]), ("invoices", C1, []))
+                self.assertNotIn("pending", self.payload())
+        self.to_invoices(("IV1",))
+        self.type("ลุงชัย")  # 自己勾过发票的：列出来点，不直接换
+        self.assertEqual((self.step(), self.labels()[:1]), ("customer", ["1. ร้านลุงชัย"]))
+        self.pick("ร้านลุงชัย")
+        self.assertEqual((self.step(), self.payload()["customer"]), ("method", "2100900"))
+
+    def test_numbers_and_confirm_words_are_never_looked_up_as_a_customer(self):
+        for typed in ("5,625.00", "2100883", "5625 บาท", "๕๖๒๕", "0812345678", "ok"):
+            with self.subTest(typed):
+                self.one()
+                with mock.patch.object(service, "customers", side_effect=AssertionError("searched")):
+                    self.type(typed)
+                self.assertEqual((self.step(), self.payload()["customer"]), ("method", "2100900"))
+                self.assertEqual(self.last_text().split("\n")[0], "2100900 ร้านลุงชัย")  # 不说「找不到」，照这一步再问
+        self.pick("Cash")
+        with mock.patch.object(service, "customers", side_effect=AssertionError("searched")):
+            for typed in ("9,999", "50 บาท"):
+                self.type(typed)
+                self.assertEqual(self.step(), "amount")
+
+    def test_a_word_no_customer_has_keeps_the_step(self):
+        self.one()
+        self.pick("Cash")
+        self.type("hello")
+        self.assertEqual((self.step(), self.last_text().split("\n")), ("amount", ["Enter a valid amount", "Enter the amount for Cash"]))
+        self.assertEqual(self.labels(), ["50.00", "Change method", "Change customer", "Cancel"])
+        self.type("ลุงชัย")  # 还是这位客户
+        self.assertEqual((self.step(), self.payload()["customer"]), ("amount", "2100900"))
+
+    def test_after_money_was_entered_a_typed_word_does_not_switch_the_customer(self):
+        self.to_invoices(("IV1",))
+        self.pick("Cash")
+        self.type("400")
+        self.pick("Add a method")
+        self.type("ลุงชัย")
+        self.assertEqual((self.step(), self.payload()["customer"], self.payload()["cash"]), ("method", C1, "400.00"))
+        self.assertIn("Change customer", self.labels())
+
+    def test_a_method_can_be_typed_by_name(self):
+        self.one()
+        self.type("cash")
+        self.assertEqual((self.step(), self.payload()["pending"]), ("amount", "@cash"))
+        self.one()
+        self.type("SCB")  # 两种：不猜，照这一步再问
+        self.assertEqual((self.step(), self.last_text().split("\n")[0]), ("method", "2100900 ร้านลุงชัย"))
+
+    def test_change_method_drops_only_the_one_being_entered(self):
+        self.to_invoices(("IV1",))
+        self.pick("Cash")
+        self.pick("Change method")
+        self.assertEqual((self.step(), self.payload()["methods"]), ("method", []))
+        self.pick("Cash")
+        self.type("400")
+        self.pick("Add a method")
+        self.pick("…BBL/กระแส")
+        self.pick("600.00")  # 全额按钮：直接进下一步
+        self.assertEqual(self.step(), "voucher")
+        self.pick("Change method")
+        self.assertEqual((self.step(), self.payload()["cash"], self.payload()["methods"]), ("method", "400.00", []))
+        flow.store_voucher("U1", "a@x", "m1", "s.jpg", "TB", "r-v")  # 换了方式以后才到的照片：不挂
+        self.assertEqual((self.step(), self.payload()["methods"]), ("method", []))
+        self.assertIn("Received 400.00 · due 600.00", self.last_text())
+        self.tap("a=col&s=cancel&v=" + self.payload()["turn"])
+
+    def test_change_method_while_entering_a_discount_goes_back_to_the_choices(self):
+        self.to_invoices(("IV1",))
+        self.pick("Cash")
+        self.type("400")
+        self.pick("Discount")
+        self.pick("Change method")
+        self.assertEqual((self.step(), self.labels()[:3]), ("more", ["Add a method", "Discount", "Collect later"]))
+
+    def test_cancel_can_be_typed(self):
+        for typed in ("ยกเลิก", " Cancel "):
+            self.one()
+            self.type(typed)
+            self.assertEqual((self.last_text(), self.step()), ("Cancelled", None))
+
+    def test_change_customer_while_a_draft_waits_for_its_slip_drops_the_draft(self):
+        name = self._draft_without_slip()
+        self.pick("Change customer")
+        self.assertEqual(self.step(), "customer")
+        self.assertEqual(T.S.table("ERP Collection")[name]["status"], C.WITHDRAWN)
+
+    def _draft_without_slip(self):
+        frappe.session.user = "a@x"
+        try:
+            card = service.create_draft("CO-1", C1, [{"docnum": "IV1", "amount": "1000"}],
+                                        methods=[{"prefix": "TB", "amount": "1000", "voucher": ""}], source="line")
+            flow._show_card("U1", {}, card, "r-card")
+        finally:
+            frappe.session.user = "Guest"
+        self.assertEqual((self.step(), self.labels()), ("voucher", ["Change customer", "Cancel"]))
+        return card["name"]
+
+    def test_twelve_methods_leave_room_for_both_buttons_and_the_last_is_typed(self):
+        rows = {"cash": False, "discount": None, "transfers": [{"prefix": f"T{n:02d}", "name": f"Bank {n:02d}", "label": f"Bank {n:02d}"}
+                                                               for n in range(1, 13)]}
+        with mock.patch.object(service, "methods", return_value=rows):
+            self.one()
+            self.assertEqual((len(self.labels()), self.labels()[-2:]), (13, ["Change customer", "Cancel"]))
+            self.assertIn("12. Bank 12", self.last_text())
+            self.type("12")
+        self.assertEqual((self.step(), self.payload()["pending"]), ("amount", "T12"))
+
+
 class Amounts(Base):
     def test_overcollection_is_refused_and_asked_again(self):
         self.to_invoices()
@@ -801,7 +992,7 @@ class Amounts(Base):
         self.type("1000")
         self.assertEqual(self.step(), "more")
         self.assertIn("Received 1,000.00 · due 500.00", self.last_text())
-        self.assertEqual([item["label"] for item in self.buttons()], ["Add a method", "Discount", "Collect later", "Cancel"])
+        self.assertEqual([item["label"] for item in self.buttons()], ["Add a method", "Discount", "Collect later", "Change customer", "Cancel"])
         self.tap("a=col&s=more&v=method")
         self.assertNotIn("Cash", [item["label"] for item in self.buttons()])  # 现金已用过
         self.tap("a=col&s=method&v=BB")
@@ -836,7 +1027,7 @@ class Amounts(Base):
         self.type("1200")
         self.tap("a=col&s=more&v=later")
         self.assertEqual(self.step(), "split")
-        self.assertEqual([item["label"] for item in self.buttons()], ["Oldest first", "IV1", "IV2", "Enter each", "Cancel"])
+        self.assertEqual([item["label"] for item in self.buttons()], ["Oldest first", "IV1", "IV2", "Enter each", "Change customer", "Cancel"])
         self.tap("a=col&s=split&v=IV1")
         self.assertEqual(self.step(), "card")
         rows = {row["docnum"]: str(row["amount"]) for row in T.S.table("ERP Collection Invoice").values()}
@@ -958,7 +1149,7 @@ class Amounts(Base):
         flow._show_card("U1", {}, made, "r-x")
         self.assertEqual(self.flex_buttons(), [])
         self.assertEqual(self.last_text(), "Send a photo of the transfer slip")
-        self.assertEqual([item["action"]["label"] for item in self.last()[-1]["quickReply"]["items"]], ["Cancel"])
+        self.assertEqual([item["action"]["label"] for item in self.last()[-1]["quickReply"]["items"]], ["Change customer", "Cancel"])
         self.assertEqual((self.step(), self.payload()["voucher_for"]), ("voucher", "BB"))
         self.type("ok")  # 等凭证时打字：再请发照片，仍不出卡
         self.assertEqual((self.flex_buttons(), self.last_text()), ([], "Send a photo of the transfer slip"))
@@ -1515,7 +1706,7 @@ class AccountLabels(Base):
         self.to_invoices(("IV1",))
         labels = [item["label"] for item in self.buttons()]
         # TR、SC 进同一户头 S1：只列原生用得多的 SC；BB 没账号：只写银行名；TB 户头没名字：照旧方式名；KB 没报户头：方式名
-        self.assertEqual(labels, ["1. Cash", "2. กรุงเทพ", "3. …BBL/กระแส", "4. SCB/SA ·6789", "5. …KB/CA", "Cancel"])
+        self.assertEqual(labels, ["1. Cash", "2. กรุงเทพ", "3. …BBL/กระแส", "4. SCB/SA ·6789", "5. …KB/CA", "Change customer", "Cancel"])
         self.assertIn("4. SCB/SA ·6789", self.last_text())
         self.assertNotIn("TR", [parse_qs(item["data"]).get("v", [""])[0] for item in self.buttons()])
         self.pick("SCB/SA ·6789")
@@ -2070,7 +2261,7 @@ class PickStep(Base):
         self.assertEqual({key: action[key] for key in ("label", "mode", "initial", "min", "max")},
                          {"label": "Pick a date", "mode": "date", "initial": "2026-11-11", "min": "2026-01-01",
                           "max": "2026-11-11"})
-        self.assertEqual([item["label"] for item in self.buttons()], ["Pick a date", "Cancel"])
+        self.assertEqual([item["label"] for item in self.buttons()], ["Pick a date", "Change customer", "Cancel"])
 
     def test_an_earlier_date_is_written_as_picked(self):
         self.to_pick()

@@ -277,8 +277,10 @@ Change Amount,Change Amount
 Change Total,Change Total
 Change cards on the work board,Change cards on the work board
 Change cover,Change cover
+Change customer,Change customer
 Change list color,Change list color
 Change members,Change members
+Change method,Change method
 Chart,Chart
 Chart by,Chart by
 Chassis No,Chassis No
@@ -1038,6 +1040,7 @@ No company is available for this account,No company is available for this accoun
 No company selected,No company selected
 No computer can write this account set,No computer can write this account set
 No computer connected,No computer connected
+No customer matches “{0}”,No customer matches “{0}”
 No due date,No due date
 No item matches the scanned code {0},No item matches the scanned code {0}
 No items found. Scan barcode again.,No items found. Scan barcode again.
