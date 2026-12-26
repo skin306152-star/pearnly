@@ -683,7 +683,7 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
                     master_from[key[0]] = plain[key]
                 del recost[key]
     if recost:
-        entries = stock_recost.journal_record(planned, rec=recorder)
+        entries = stock_recost.journal_record(account_dir, planned, rec=recorder)
         stock_recost.record_cards(recost, rec=recorder)
         moves = []
         for key, result in recost.items():
