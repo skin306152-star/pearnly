@@ -868,9 +868,10 @@ class NarrowWindowBarLayout(unittest.TestCase):
 <button class=cc-winbtn>o</button><button class=cc-winbtn data-close id=close>x</button></div></div>
 <div id=shell class="cc-mshell"></div></div></div><pre id=out></pre><script>
 document.documentElement.style.setProperty('--cc-vvh', innerHeight + 'px');
-requestAnimationFrame(() => {{ const r = id => document.getElementById(id).getBoundingClientRect();
+// 当场量，不等下一帧：--dump-dom 可能先于那一帧倒出、读到空的（12-26 GitHub 红过一次）；样式表没载完脚本不会跑，量到的就是排好的
+const r = id => document.getElementById(id).getBoundingClientRect();
 document.getElementById('out').textContent = JSON.stringify({{w: innerWidth, bar: [r('bar').left, r('bar').right],
-min: r('min').left, close: r('close').right, shell: r('shell').top}}); }});
+min: r('min').left, close: r('close').right, shell: r('shell').top}});
 </script></body></html>""", encoding="utf-8")
             dom = subprocess.run([_chrome(), "--headless", "--disable-gpu", "--no-sandbox", "--window-size=480,520",
                                   "--virtual-time-budget=2000", "--dump-dom", page.as_uri()],
