@@ -522,7 +522,9 @@ def uploads(company, period, batches) -> dict:
             documents.append({"doc_id": name, "ref": row.invoice_no or "", "date": str(row.invoice_date or ""),
                               "party": (row.buyer_name if sales else row.seller_name) or "",
                               "waiting": str(row.last_push_status or "") not in tools.PUSHED_OR_ON_ITS_WAY
-                              and not row.guide_rejected, **({"rejected": True} if row.guide_rejected else {})})
+                              and not row.guide_rejected, **({"rejected": True} if row.guide_rejected else {}),
+                              # 判不出进 / 销项的标上：引导卡按这次选的业务写上（`guide_documents._declare_business`），不再逐张读一遍
+                              **({} if directions.get(name) else {"undirected": True})})
         out[batch]["documents"] = documents
     return out
 
