@@ -269,7 +269,9 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     late = stock_chain.back_rows(account_dir, sources | targets, docdat, day, cards=cards) if by_place else {}
     early_state: dict = {}
     in_state: dict = {}
-    behind: set = set()   # 后面已有明细、却没跟着重算的存货（回执各说一次）
+    behind: set = set()   # 后面已有明细的存货：旧行要跟着重算
+    own: list = []        # 本单按仓走的各行：(链, 行型, 行号, 带符号数量, 货值, 这一批的单价, 写前的链)
+    shown_at: dict = {}   # 主档的批次栏抄的是哪个仓的链
     place_values: dict = {}
     total = Decimal(0)
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)  # 只取栏目；行记进记录器
@@ -344,6 +346,9 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                     row.update(priced)
                 if by_wh:
                     key = out_key if sign < 0 else in_key
+                    own.append((key, posopr, seq, sign * abs(units.base_qty), value,
+                                stock_chain.lot_price(value, abs(units.base_qty), digits) if sign > 0 else Decimal(0),
+                                out_before if sign < 0 else in_before))
                     if sign < 0:
                         chains[key], place_lots[key] = out_after, out_lots
                     else:
@@ -359,17 +364,14 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                                                  docdat, stock_location.KIND_TRANSFER_COSTED if loc_cost
                                                  else stock_location.KIND_TRANSFER))
             if by_wh and stkcod not in behind:
-                # 调拨还没接「后面的旧单跟着重算」（``stock_recost``；Express 会改，12-26 真机第 6 组 w2：补录 12-04 调拨后调出仓 12-06 的
-                # 出库 598.80 → 1,798.80）。这张调拨后面两个仓里已有这件货的明细（补录以前日期，或排到当天已有行之前）：回执说一声，
-                # 由人在 Express 跑「重算结存」。不分仓计价的调拨不动成本，没有这回事
+                # 这张调拨后面两个仓里已有这件货的明细（补录以前日期，或排到当天已有行之前）：行都记完之后旧行跟着重算（``_recost``）
                 orders = {out_key: stock_chain.order_of(S.STCRD_POSOPR_TRANSFER_OUT, docnum, seq),
                           in_key: stock_chain.order_of(S.STCRD_POSOPR_TRANSFER_IN, docnum, seq)}
                 if any(late.get(key) or any(row.order > order for row in day.get(key, ())) for key, order in orders.items()):
-                    from . import stock_recost
                     behind.add(stkcod)
-                    stock_recost.note_left(rec, stkcod, docdat, stock_recost.WHY_KIND)
             if by_wh:
                 shown = stock_chain.master_place(chains[out_key], chains[in_key])
+                shown_at[stkcod] = out_key if shown is chains[out_key] else in_key
                 stock_sale.move_stmas(account_dir, stkcod, 0, 0, fields={"MLOTNUM": stock_chain.stored_head(shown)},
                                       lots=(shown.bal, shown.val), rec=rec)
             if loc_cost:  # 分仓计价的原生调拨把主档最后变动日推到单据日（12-23，语料界面录 6 件全是）；不分仓计价的主档一栏不动（10-26 实录）
@@ -377,6 +379,9 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
             lines.append(dbf_detail.line_mode(seq, str(item.get("name") or ""), stkcod, mode=stock_sale.ITEM_MODE))
     finally:
         table.close()
+    if behind:
+        moves += _recost(account_dir, docnum, docdat, [row for row in own if row[0][0] in behind], chains, place_lots, place_values,
+                         shown_at, rec=rec)
     if by_place and chain_out is not None:
         chain_out.update({"after": {key: chains[key] for key in place_values}, "values": place_values})
     head = _open(account_dir, "STTRN", dbf.READ_ONLY)
@@ -387,6 +392,37 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     finally:
         head.close()
     return docnum, lines, moves
+
+
+def _recost(account_dir, docnum, docdat, own, chains, place_lots, place_values, shown_at, *, rec) -> list:
+    """补录的调拨（后面两个仓里已有这件货的明细）：旧行跟着重算，同进货、销货、库存单（``stock_costing.Book.finish`` /
+    ``stock_recost``；12-26 真机第 6 组 w2：补录 12-04 调拨 01 → 02 后，01 仓 12-06 的出库 598.80 → 1,798.80，02 仓的旧单不变）。
+
+    调拨自己的两行照上面算好的不动：这里只把它们（各自写前的链、写后的链）交给 ``Book``，由它重走后面的旧行、改旧库存卡与旧凭证、
+    把走完的链与货值变动并回来。重算不了的链照旧（回执记一条），不拦单。→ 各仓当期货值的增减。"""
+    from . import glbal_mark, stock_costing
+    if not own:
+        return []
+    book = stock_costing.Book(account_dir, docnum, docdat, {row[0] for row in own}, rec=rec)
+    for key, posopr, seq, signed, value, price, before in own:
+        if not book.kept(key):
+            return []
+        head = stock_costing.lot_number(docdat, posopr, docnum, seq)
+        book.mine.setdefault(key, []).append(stock_chain.DayRow(key[0], key[1], stock_chain.order_of(posopr, docnum, seq), "", Decimal(0),
+                                                               Decimal(0), signed, value, price))
+        book.befores.setdefault(key, {})[head] = before
+        book.line_changes[head] = Decimal(0)
+    for key in book.mine:
+        book.chains[key], book.lots[key] = chains[key], list(place_lots.get(key, []))
+        book.unread.pop(key, None)
+        book.place_values[key] = place_values.get(key, Decimal(0))
+        book.master_slot[key[0]] = shown_at.get(key[0], key)
+    settled = book.finish()
+    for key in book.mine:
+        chains[key], place_lots[key], place_values[key] = book.chains[key], book.lots.get(key, []), book.place_values[key]
+    if settled.entries:
+        rec.extend(glbal_mark.ops(account_dir, settled.entries))   # 改到的旧凭证：科目余额对应格标待重算（调拨自己不过账）
+    return settled.moves
 
 
 def _verify(account_dir, docnum: str, found, source: str, target: str, depcod: str = "") -> None:
