@@ -10,53 +10,53 @@ import pytest
 
 from companion.cloud_link import cloud_books, cloud_side, own_session
 from companion.cloud_link import tunnel_protocol as protocol
+from companion.cloud_link.reasons import Outcome
 from companion.cloud_link.session import Snapshot, State
 from test_cloud_host import HOST, _host, _saved, vault  # noqa: F401 - vault 是夹具
 from test_cloud_remember import _auto_bridge, _connect, _store
 
-ME, OTHER = "host\\acc-01", "host\\acc-02"
-OWN, HERS = (460, own_session.PROGRAM, ME), (463, "", ME)
+def test_the_program_names_the_session_and_its_number():
+    # 写法改了，升级后的 CC 就认不出原来的会话（12-26 云端主机实测：换一串就又另开一个）
+    assert [own_session.program(n) for n in (0, 1, 12)] == \
+        ["cmd.exe /c title Pearnly CC", "cmd.exe /c title Pearnly CC 1", "cmd.exe /c title Pearnly CC 12"]
+    for text, number in (("cmd.exe /c title Pearnly CC", "0"), ("cmd.exe /c title Pearnly CC 12", "12"), ("", None), (None, None),
+                         ("cmd.exe /c title Pearnly CC x", None), ("powershell -File x.ps1", None)):
+        assert own_session.number_of(text) == number and own_session.here(lambda text=text: text) is (number is not None)
 
 
-def test_which_session_belongs_to_cc():
-    cases = [(460, [OWN, HERS], True, False),                                  # CC 自己的
-             (463, [OWN, HERS], False, True),                                  # 会计的，CC 另有自己的 → 等着
-             (463, [HERS], False, False),                                      # 主机不给单独的会话：照旧干活
-             (463, [HERS, (470, own_session.PROGRAM, OTHER)], False, False),   # 别人账号的 CC 不算
-             (463, [HERS, (464, "powershell -File x.ps1", ME)], False, False),  # 安装连接不算
-             (9, [OWN], False, False)]                                         # 自己这个会话没读到：不当成要等
-    for sid, rows, own, wait in cases:
-        read = lambda sid=sid, rows=rows: (sid, rows)  # noqa: E731
-        assert (own_session.here(read), own_session.stand_by(read)) == (own, wait), (sid, rows)
+def test_only_the_copy_in_the_session_of_this_number_takes_the_tunnel(tmp_path):
+    own = lambda n: lambda: own_session.program(n)  # noqa: E731
+    assert own_session.may_take(tmp_path, lambda: "") is True                       # 旧版的桥没写归属
+    (tmp_path / "ctl").mkdir()
+    owner = tmp_path / "ctl" / own_session.OWNER_FILE
+    for text, reads in (("0", {own(0): True, own(1): False, (lambda: ""): False, (lambda: None): True}),   # 会计的会话不取；读不到照取
+                        ("2", {own(2): True, own(0): False}),                       # 换号之前的旧会话（留给了会计）不取
+                        ("any", {own(5): True, (lambda: ""): True}), ("", {(lambda: ""): True})):
+        owner.write_text(text, encoding="ascii")
+        for read, wanted in reads.items():
+            assert own_session.may_take(tmp_path, read) is wanted, (text, read())
 
 
-def test_when_the_sessions_cannot_be_read_the_cloud_cc_works_as_before():
-    def refused():
-        raise OSError("no")
-
-    for read in (refused, lambda: None):
-        assert own_session.here(read) is False and own_session.stand_by(read) is False
+@pytest.mark.skipif(sys.platform != "win32", reason="reads the real session")
+def test_the_session_is_read_on_windows():
+    assert isinstance(own_session.initial_program(), str) and own_session.here() is False
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="reads the real sessions")
-def test_the_sessions_are_read_on_windows():
-    current, rows = own_session._read()
-    assert isinstance(current, int) and all(len(row) == 3 for row in rows)
-    assert own_session.stand_by() is False
-
-
-def test_the_copy_in_the_session_of_the_accountant_leaves_the_tunnel_alone(tmp_path, monkeypatch):
+def test_the_copy_that_is_not_meant_leaves_everything_in_the_tunnel_alone(tmp_path, monkeypatch):
     ctl = tmp_path / "ctl"
     ctl.mkdir()
-    (ctl / protocol.SESSION_FILE).write_bytes(protocol.encode_session(protocol.new_session()))
+    hand = lambda: (ctl / protocol.SESSION_FILE).write_bytes(protocol.encode_session(protocol.new_session()))  # noqa: E731
+    hand()
     waits = []
-    monkeypatch.setattr(own_session, "stand_by", lambda: len(waits) < 2)
+    monkeypatch.setattr(own_session, "may_take", lambda root: len(waits) >= 2)
     link = cloud_side.connect(lambda: False, find=lambda: tmp_path, sleep=waits.append)
-    assert len(waits) >= 2 and link is not None             # 等的时候没拿走会话；CC 自己的会话没了才接手
+    assert len(waits) >= 2 and link is not None             # 等的时候没拿走会话；轮到它了才接手
     assert not (ctl / protocol.SESSION_WANTED_FILE).exists()
-    (ctl / protocol.SESSION_FILE).write_bytes(protocol.encode_session(protocol.new_session()))
-    monkeypatch.setattr(own_session, "stand_by", lambda: True)
-    assert link.refresh() is None and (ctl / protocol.SESSION_FILE).exists()   # 干着活时 CC 自己的会话来了：新会话留给它
+    monkeypatch.setattr(own_session, "may_take", lambda root: False)   # 桥换了号：会话交给另一份
+    hand()
+    (ctl / "uninstall.json").write_text("x")
+    assert link.refresh() is None and cloud_side.check_ctl(link) is None
+    assert (ctl / protocol.SESSION_FILE).exists() and (ctl / "uninstall.json").exists()   # 读后即删的文件一份都没碰
 
 
 def test_the_status_says_whether_it_runs_in_the_session_of_cc():
@@ -142,8 +142,10 @@ def test_the_cloud_cc_starts_looking_when_it_starts(monkeypatch):
     assert started == ["cloud-session-watch"]
 
 
-def _landed(tmp_path, *, local_before=False, took=False, agreed=False, taken=False):
+def _landed(tmp_path, *, local_before=False, took=False, agreed=False, taken=False, shared=False):
     _connect(tmp_path)
+    if shared:
+        _store(tmp_path).set_shared_session(HOST)
     holder, later = {"store": _store(tmp_path)}, []
     bridge, made = _auto_bridge(tmp_path, holder)
     bridge._later = lambda ms, fn: later.append((ms, fn))
@@ -172,7 +174,7 @@ def test_someone_on_another_computer_gets_the_session_back_and_the_row_says_so(t
 
 def test_the_accountant_on_this_computer_gets_it_back_and_cc_returns_when_she_is_done(tmp_path, vault):  # noqa: F811
     for case in ({"took": True}, {"taken": True}):
-        bridge, host, link = _landed(tmp_path, local_before=True, **case)
+        bridge, host, link = _landed(tmp_path, local_before=True, shared=True, **case)
         assert host.aside is True and bridge._cloud_host is host, case
         assert json.loads(bridge.call("cloud_status", "{}"))["state"] == "replaced"
         assert link.halted == "" and link.shared_session is True
@@ -217,3 +219,95 @@ def test_the_host_sees_that_the_line_of_the_accountant_went_when_cc_came(tmp_pat
         assert host.took_local() is True
     finally:
         host.stop()
+
+
+# ── 隔很久后的第一次登录会认错会话（12-26 实测）：换一个，另开自己的，会计那边不动 ──────────
+
+def _bridge(tmp_path, monkeypatch):
+    from companion import tomo_bridge
+
+    now = [1000.0]
+    monkeypatch.setattr(tomo_bridge.time, "monotonic", lambda: now[0])
+    _connect(tmp_path)
+    _store(tmp_path).set_cloud_seen(HOST)
+    holder, later = {}, []
+    bridge, made = _auto_bridge(tmp_path, holder)
+    bridge._cloud_links = lambda: _store(tmp_path)
+    bridge._later = lambda ms, fn: fn() if ms == 0 else later.append((ms, fn))
+    bridge.cloud_autoconnect()
+    return bridge, made, later, now
+
+
+def _push_out(bridge, host):
+    halted = Snapshot(State.HALTED, Outcome.REPLACED, Outcome.REPLACED, "x", 0, None)
+    host.aside, host.busy_here = False, lambda: False
+    host.session = type("S", (), {"snapshot": lambda self: halted})()
+    bridge._cloud_changed(halted)
+
+
+def test_pushed_out_cc_opens_another_session_at_once_and_leaves_that_one_to_her(tmp_path, vault, monkeypatch):  # noqa: F811
+    bridge, made, _later, now = _bridge(tmp_path, monkeypatch)
+    _push_out(bridge, made[0])
+    link = _store(tmp_path).get(HOST)
+    assert len(made) == 2 and bridge._cloud_host is made[1] and made[1].running is True and made[0].running is False
+    assert (link.session_no, link.shared_session, link.halted) == (1, False, "")   # 不用人点；CC 重启也照常自动连
+    now[0] += 3600                                          # 过了很久又认错一次：再换一个
+    _push_out(bridge, made[1])
+    assert len(made) == 3 and _store(tmp_path).get(HOST).session_no == 2
+
+
+def test_pushed_out_again_right_away_means_the_host_gives_one_session(tmp_path, vault, monkeypatch):  # noqa: F811
+    bridge, made, _later, now = _bridge(tmp_path, monkeypatch)
+    _push_out(bridge, made[0])
+    now[0] += 20
+    _push_out(bridge, made[1])                              # 不和她来回抢：认定共用，停住等人点
+    link = _store(tmp_path).get(HOST)
+    assert len(made) == 2 and bridge._cloud_host is None and (link.shared_session, link.halted) == (True, "replaced")
+
+
+def test_a_session_where_the_cloud_cc_never_answers_is_left_for_another(tmp_path, vault, monkeypatch):  # noqa: F811
+    from companion import tomo_bridge
+
+    for heard, moved in ((True, 1), (False, 2)):
+        bridge, made, later, _now = _bridge(tmp_path / str(heard), monkeypatch)
+        host = made[0]
+        connected = Snapshot(State.CONNECTED, None, None, "", 0, None)
+        host.session, host.heard, host.aside = type("S", (), {"snapshot": lambda self: connected})(), (lambda heard=heard: heard), False
+        bridge._cloud_changed(connected)
+        [look] = [fn for ms, fn in later if ms == tomo_bridge.UNHEARD_MS]
+        look()
+        assert len(made) == moved
+
+
+def test_the_bridge_says_whom_the_session_is_for_and_connects_under_that_number(tmp_path, monkeypatch):
+    from test_cloud_host import FakeWindow
+
+    monkeypatch.setattr(FakeWindow, "hold", None, raising=False)   # 真窗口有这两个接口
+    _saved(tmp_path)
+    host, _drives, windows, *_ = _host(tmp_path)
+    host._links().next_session(HOST)
+    host.start()
+    owner = host.ctl_dir / own_session.OWNER_FILE
+    try:
+        assert owner.read_text() == "1" and windows[0].own_program() == own_session.program(1)
+        host._links().set_shared_session(HOST)
+        with host._lock:
+            host._rotate()
+        assert owner.read_text() == "any"
+    finally:
+        host.stop()
+    assert not owner.exists()
+
+
+def test_the_window_connects_with_the_program_of_the_current_number(monkeypatch):
+    from companion.cloud_link import window
+
+    used = []
+    monkeypatch.setattr(window, "apply_settings", lambda *a, start_program, **kw: used.append(start_program))
+    fake = type("W", (), {"_control": lambda self: type("C", (), {"call": lambda self, name: None})(), "_password_provider": lambda self: "pw",
+                          "own_program": lambda self: own_session.program(3), "_params": None, "_nonscriptable": None,
+                          "_deadline": type("T", (), {"start": lambda self, ms: None})()})()
+    fake._start_program = "powershell -File x.ps1"
+    window.CloudWindow._open(fake)                          # 安装连接：带安装命令，只这一次
+    window.CloudWindow._open(fake)
+    assert used == ["powershell -File x.ps1", own_session.program(3)]

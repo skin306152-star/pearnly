@@ -99,6 +99,7 @@ def test_a_retry_after_a_dropped_line_asks_first_whether_the_accountant_is_on(tm
 def _pushed_out(tmp_path, local):
     """连着时被挤下线；``local``：本机有没有登录程序连着（逐次）。"""
     _connect(tmp_path)
+    _store(tmp_path).set_shared_session(HOST)              # 主机每人只给一个会话：换号也没用，让开（换号见 test_cloud_own_session）
     holder, later = {"store": _store(tmp_path)}, []
     bridge, made = _auto_bridge(tmp_path, holder)
     bridge._later = lambda ms, fn: fn() if ms == 0 else later.append((ms, fn))

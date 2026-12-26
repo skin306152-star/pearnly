@@ -124,10 +124,10 @@ def set_start_program(ax: Any, program: str) -> None:
     _set(secured, "WorkDir", "")
 
 
-def program_for_connect(pending: Optional[str]) -> str:
+def program_for_connect(pending: Optional[str], own: str = own_session.PROGRAM) -> str:
     """这一次连接要写进控件的启动程序：有待用的（安装连接）就用它，只用一次、由调用方取走；平常一律带 CC 自己会话的那一串
-    （``own_session.PROGRAM``），主机据此给 CC 单独一个会话，不和会计的登录程序抢。"""
-    return pending if pending is not None else own_session.PROGRAM
+    （``own_session.program``），主机据此给 CC 单独一个会话，不和会计的登录程序抢。"""
+    return pending if pending is not None else own
 
 
 def apply_settings(ax: Any, params: ConnectParams, password: str, *,
@@ -272,7 +272,7 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self._timer = _QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._retry_due)
-        # 下一次连接时远端启动的程序（段 ③ a 安装连接，只用一次：起连接时取走；平常带 own_session.PROGRAM）
+        # 下一次连接时远端启动的程序（段 ③ a 安装连接，只用一次：起连接时取走；平常带 own_session.program）
         self._start_program: Optional[str] = None
         self._reconnect = _QTimer(self)
         self._reconnect.setSingleShot(True)
@@ -283,6 +283,7 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self._deadline.timeout.connect(self._connect_due)
         # 断线后到了重连时刻先问一句：本机有别的程序正连着这台主机（会计在用）就过一会儿再看（host 接上 busy_here）
         self.hold: Callable[[], bool] = lambda: False
+        self.own_program: Callable[[], str] = own_session.program   # CC 自己会话的启动程序（host 接上，带现在的编号）
 
     # ---- 对外 ----
     def start(self) -> None:
@@ -333,7 +334,7 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
     def _open(self) -> None:
         control = self._control()
         password = self._password_provider()
-        program = program_for_connect(self._start_program)
+        program = program_for_connect(self._start_program, self.own_program())
         self._start_program = None   # 只用一次：重连、下一次连接都回到 CC 自己的会话
         try:
             apply_settings(control, self._params, password, nonscriptable=self._nonscriptable, start_program=program)

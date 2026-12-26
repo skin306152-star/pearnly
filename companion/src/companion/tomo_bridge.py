@@ -110,6 +110,8 @@ BROWSE_WAIT = 20.0
 AUTO_INSTALL_CONNECT_WAIT = 90.0
 # 让开时每隔多久看一次本机的登录程序关了没有、连着几次没有才连回去（约 30 秒：她关了马上又开、程序重连的空当不抢）
 LOCAL_LOOK_MS = 10_000
+COLLIDE_AGAIN = 300.0   # 换了号重连后，这么久以内又撞上：主机不给单独的会话，认定共用
+UNHEARD_MS = 95_000   # 连上以后云端那份 CC 这么久一声没有：多半落进了别人的会话
 LANDED_MS = 3_000   # 连上以后过这么久看：会计在本机的那条连接还在不在（不在 = 接走了她的会话）
 LOCAL_FREE_TIMES = 3
 # 安装连接：断开 3 秒 → 登录 → 远端拷包解压 → 配对（令牌 device_pairing.INSTALL_TOKEN_TTL = 300 秒，安装脚本自己最多等 150 秒）
@@ -273,6 +275,7 @@ class TomoBridge(QObject):
         # 连接停住（被挤 / 登录失败 / 远端断开）后自动关掉的那次快照：窗口已关，状态照样回给页面；人点连接、断开、移除时清掉
         self._cloud_halted = None
         self._cloud_agreed = ""   # 人在「别处的登录将断开」之后点的连接：接到会计的会话是他要的，不还回去
+        self._cloud_moved: dict = {}   # 主机 → 上次换号重连的时刻（_collided）
         self._cloud_landed = None   # 已经替它看过「有没有接走本机会计」的那个宿主
 
     @Slot(result=str)
@@ -1331,6 +1334,8 @@ class TomoBridge(QObject):
                 halt = getattr(current, "halt", None)
                 self._end_auto_install(host, str(getattr(halt, "value", "") or "halted"))
             self._cloud_halted = current
+            if getattr(current, "halt", None) is Outcome.REPLACED and self._collided(host, "被挤"):
+                return
             if getattr(current, "halt", None) is Outcome.REPLACED and self._yield_to_local(host):
                 self.changed.emit()
                 return
@@ -1355,11 +1360,51 @@ class TomoBridge(QObject):
         if (getattr(host, "cloud_state", None) or {}).get("taken") is True:
             self._later(0, lambda: self._give_back(host))
             return
-        if getattr(snapshot, "state", None) is not State.CONNECTED or not getattr(host, "local_before", False) or \
-                self._cloud_landed is host:
+        if getattr(snapshot, "state", None) is not State.CONNECTED or self._cloud_landed is host:
             return
         self._cloud_landed = host
-        self._later(LANDED_MS, lambda: host.took_local() and self._give_back(host))
+        if getattr(host, "local_before", False):
+            self._later(LANDED_MS, lambda: host.took_local() and (self._collided(host, "接走了本机的会计") or self._give_back(host)))
+        if self._link_seen(name):
+            self._later(UNHEARD_MS, lambda: self._unheard(host))
+
+    def _unheard(self, host) -> None:
+        """连上这么久云端那份 CC 一声没有：落进的是别人的会话（那里的云端 CC 不取会话，``own_session.may_take``），或 CC 自己会话里那份死了。
+        换号另开一个，新会话由启动文件夹拉起云端 CC。人答应过、正在装、已断开的不管。"""
+        heard = getattr(host, "heard", None)
+        if self._cloud_host is host and callable(heard) and not heard() and _host_connected(host) and \
+                not getattr(host, "aside", False) and not self._auto_installing:
+            self._collided(host, "没回音")
+
+    # ---- 与会计撞到同一个会话：换一个，另开自己的（用户 12-26：她登着，CC 也照常用） ----
+    def _collided(self, host, why: str) -> bool:
+        """（界面线程）被挤下线、或落进了别人的会话：换下一个编号马上重连，主机就另给一个会话，原来那个留给她。回换了没有。
+        这台主机已认定共用、或刚换过又撞上（:data:`COLLIDE_AGAIN`）：主机每人只给一个会话，换也没用，认定共用，回 False 走让开 / 停住。"""
+        name = getattr(host, "host", "")
+        if self._cloud_host is not host or self._auto_installing or not self._link_seen(name):
+            return False   # 云端还没装好（没报到过）：新会话里也没有云端 CC，照原来停住
+        try:
+            store = self._cloud_links()
+            link = store.get(name) if store is not None else None
+            if link is None or not hasattr(store, "next_session") or link.shared_session:
+                return False
+            last, now = self._cloud_moved.get(name), time.monotonic()
+            if last is not None and now - last < COLLIDE_AGAIN:
+                store.set_shared_session(name)
+                log.info("换了会话又撞上，这台云端主机按共用一个会话处理 · 主机=%s", name)
+                return False
+            number = store.next_session(name)
+            store.set_halted(name, "")
+        except Exception:
+            log.exception("换云端会话失败")
+            return False
+        self._cloud_moved[name] = now
+        log.info("云端会话撞上了（%s），另开一个 · 主机=%s 编号=%d", why, name, number)
+        from .cloud_link import settings_link
+
+        self._after_cloud_connect(settings_link, {"ok": True, "host": name})
+        self.changed.emit()
+        return True
 
     def _give_back(self, host) -> None:
         """（界面线程）关掉连接窗口让她登回来。她在本机：等她关了再自己连（同让开）。在别的电脑上看不到她：停住写「账号已在别处登录」，等人点。"""

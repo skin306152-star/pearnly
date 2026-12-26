@@ -65,7 +65,7 @@ EXIT_REFUSED = 7
 
 OK = "ok"
 NO_TUNNEL = "no_tunnel"
-STAND_BY = "stand_by"   # CC 自己的会话是另一个（own_session）
+STAND_BY = "stand_by"   # 会话是交给另一份的（own_session.may_take）
 NO_HOST = "no_host"
 UNPAIRED = "unpaired"
 
@@ -186,11 +186,11 @@ def run_pair(token: str, *, root=None, find: Callable[[], Optional[Path]] = find
 
 def take_session(root: Path) -> Optional[protocol.Session]:
     r"""读 ``ctl\session.json``，读后删除并回读；没有或不合规回 None（不合规的也删掉，等桥下一次写）。
-    CC 自己的会话是另一个（``own_session.stand_by``）时不取：会话只交给那一份，会计会话里的这份等着。"""
+    不是交给这一份的（``own_session.may_take``）不取：会计会话里、换号之前的旧会话里也各有一份，等着。"""
     from . import cred_handoff as handoff
     from . import own_session
 
-    if own_session.stand_by():
+    if not own_session.may_take(root):
         return None
 
     data = handoff.take(Path(root) / "ctl" / protocol.SESSION_FILE)
@@ -301,7 +301,7 @@ def connect(stop: Callable[[], bool], *, find: Callable[[], Optional[Path]] = fi
     wait, said, asked = first, "", None
     while not stop():
         root = find()
-        if root is not None and own_session.stand_by():   # 会计会话里的这份：不取、也不请桥换会话，过一会儿再看
+        if root is not None and not own_session.may_take(root):   # 不是交给这一份的：不取、也不请桥换会话，过一会儿再看
             if said != STAND_BY:
                 log.info("云端等待隧道 · 状态=%s", STAND_BY)
                 said = STAND_BY
@@ -545,7 +545,10 @@ def check_ctl(link: CloudLink, *, host: Optional[Callable[[], str]] = None, hand
     云端包就自升级；有撤销就交 ``cred_cloud.handle_forget``（回它的原因码，没有撤销回 None）。
     监视线程与直写循环启动时都会调，同一时刻只一个在看。"""
     from . import cred_handoff as handoff
+    from . import own_session
 
+    if not own_session.may_take(link.root):
+        return None   # 会话交给另一份了（桥换了号）：ctl 里的文件读后即删，这一份碰了那一份就收不到
     with link.check_lock:
         fresh = link.refresh()
         if link.quit.is_set():

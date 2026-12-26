@@ -55,6 +55,7 @@ from ..logger import get_logger
 from . import cred_handoff as handoff
 from . import device_pairing as pairing
 from . import dir_watch
+from . import own_session
 from . import rdp
 from . import tunnel_protocol as protocol
 from .session import State
@@ -370,6 +371,7 @@ class CloudHost:
                                                     on_closed=self._closed)
                 if hasattr(self._window, "hold"):
                     self._window.hold = self.must_wait
+                    self._window.own_program = lambda: own_session.program(self._session_no())
                 start_idle = getattr(self._window, "start_idle", None)
                 if connect or not callable(start_idle):
                     self._window.start()
@@ -392,6 +394,22 @@ class CloudHost:
         store = self._links()
         link = store.get(self.host) if store is not None else None
         return link is not None and (link.shared_session or not link.own_session) and self.busy_here()
+
+    def _link(self):
+        store = self._links()
+        return store.get(self.host) if store is not None else None
+
+    def _session_no(self) -> int:
+        return getattr(self._link(), "session_no", 0)
+
+    def _session_owner(self) -> str:
+        """这次的会话交给哪一份云端 CC（``own_session.may_take``）；这台主机上与会计共用一个会话时谁在谁取。"""
+        link = self._link()
+        return own_session.ANY if link is None or link.shared_session else str(link.session_no)
+
+    def heard(self) -> bool:
+        """这次连上以后，云端那份 CC 有过动静没有。"""
+        return self.cloud_state is not None or self._answered
 
     def took_local(self) -> bool:
         """连上之后：起连接时会计在本机用着、现在她那条没了 = 主机只给一个会话，把她接走了。"""
@@ -546,6 +564,7 @@ class CloudHost:
         relay.ensure_dirs()
         ctl = self.ctl_file
         ctl.parent.mkdir(parents=True, exist_ok=True)
+        handoff.write_atomic(self.ctl_dir / own_session.OWNER_FILE, self._session_owner().encode("ascii"))   # 先写归属，再写会话
         part = ctl.with_name(ctl.name + ".part")
         try:
             with open(part, "wb") as handle:
@@ -1075,7 +1094,7 @@ def _link_password_provider(host: str) -> Callable[[], str]:
 def _ctl_files() -> tuple:
     from . import ctl_files
 
-    return tuple(ctl_files.FILES) + (INSTALL_HELLO, INSTALL_DONE)
+    return tuple(ctl_files.FILES) + (INSTALL_HELLO, INSTALL_DONE, own_session.OWNER_FILE)
 
 
 def _step(name: str, action: Callable[[], Any]) -> None:
