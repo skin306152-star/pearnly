@@ -363,6 +363,18 @@ class CloudReconnect(unittest.TestCase):
         self.assertNotIn("AlertDialogDescription", block)
         self.assertIn('from "@/components/ui/alert-dialog";', text)
 
+    def test_connecting_from_the_dialog_says_first_that_the_other_sign_in_will_end(self):
+        # 12-26 用户：CC 和会计共用一个云端账号。同一句话、同一种确认框；CC 自己连着、或这次打开里答应过就不再问
+        text = read(ROW)
+        dialog = text[text.index("export const CloudExpressConnect"):text.index("export const CloudAddPlace")]
+        self.assertIn('const press = () => (agreed.current || state === "connected" ? void submit() : setConfirming(true));', dialog)
+        self.assertIn("onClick={press}", dialog)
+        self.assertNotIn("onClick={() => void submit()}", dialog)
+        block = dialog.split("<AlertDialog open={confirming}", 1)[1].split("</AlertDialog>", 1)[0]
+        self.assertIn("<AlertDialogTitle>{st.reconnectConfirm}</AlertDialogTitle>", block)
+        self.assertIn("<AlertDialogAction onClick={agree}>{st.connect}</AlertDialogAction>", block)
+        self.assertNotIn("AlertDialogDescription", block)
+
     def test_provider_line_only_while_connected_or_not_connected(self):
         text = read(ROW)
         self.assertIn('{link && !step && !cloud && (state === "connected" || state === "idle") && (status.installLogoff || status.installBlocked) && (', text)

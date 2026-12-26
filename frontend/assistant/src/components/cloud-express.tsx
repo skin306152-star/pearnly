@@ -523,6 +523,9 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
   // 点「连接」后看到过「正在连接」：之后回到「未连接」（连接窗口被关、连不上）就结束等待
   const went = useRef(false);
   const passwordInput = useRef<HTMLInputElement>(null);
+  // 会计与 CC 共用一个云端账号（用户 12-26）：连上去可能把正登着的人挤下线，点「连接」先说一句；这次打开里答应过就不再问（密码填错重来时）
+  const [confirming, setConfirming] = useState(false);
+  const agreed = useRef(false);
   useEffect(() => {
     let alive = true;
     const load = () =>
@@ -599,8 +602,15 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
     }
     setWaiting(true);
   };
+  // CC 自己此刻连着（重新登录）：断开的只是它自己，不用说
+  const press = () => (agreed.current || state === "connected" ? void submit() : setConfirming(true));
+  const agree = () => {
+    agreed.current = true;
+    void submit();
+  };
   const progress = waiting || busy;
   return (
+    <>
     <Dialog open onOpenChange={(v) => !v && onClose(false)}>
       <DialogContent
         aria-describedby={undefined}
@@ -697,12 +707,24 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
           <Button variant="outline" onClick={() => onClose(false)}>
             {t("cancel")}
           </Button>
-          <Button disabled={progress || !address.trim() || !user.trim()} onClick={() => void submit()}>
+          <Button disabled={progress || !address.trim() || !user.trim()} onClick={press}>
             {st.connect}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <AlertDialog open={confirming} onOpenChange={setConfirming}>
+      <AlertDialogContent size="sm" data-slot="cc-cloud-express-connect-confirm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{st.reconnectConfirm}</AlertDialogTitle>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+          <AlertDialogAction onClick={agree}>{st.connect}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    </>
   );
 };
 
