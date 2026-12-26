@@ -70,6 +70,8 @@ ISSUE, SALE, PURCHASE, ADJUST, RETURN = S.STCRD_POSOPR_ISSUE, S.STCRD_POSOPR, S.
 # 成本凭证的 (借, 贷) 行 SEQIT：销货 8 / 9；领用、调减都是 1（真机 OU0000002、JU0000001：贷存货、借单上的对方科目）
 # 客户退货也是 8 / 9，方向相反：借存货、贷销货成本（真机第 7 组 SR0000001）
 COST_SEQIT = {SALE: ("8", "9"), ISSUE: ("1", "1"), ADJUST: ("1", "1"), RETURN: ("8", "9")}
+# 凭证按科目记净额的单（调整单一张里可以有增有减，同一科目的几行合成一行，借贷看净额在哪边）：按「凭证 + 科目」带符号改
+NETTED = frozenset({ADJUST})
 _COUNTER = {ISSUE: "ACCNUMDR", ADJUST: "ACCNUMCR"}   # 库存单明细上记对方科目的栏
 COST_CHANGE_TEXT = "ปรับต้นทุนโดยโปรแกรม"   # Express 自己记的摘要（``purchase_lines`` 写本单时用同一句）
 _FIELDS = ("STKCOD", "LOCCOD", "DOCNUM", "SEQNUM", "DOCDAT", "POSOPR", "TRNQTY", "UNITPR", "TRNVAL", "XTRNQTY", "XUNITPR", "XTRNVAL",
@@ -505,9 +507,10 @@ def _line(lines, seqit: str, side: str, account: str = "", text: str = "") -> Op
     hits = [(number, row) for number, row in lines
             if str(row.get("SEQIT") or "").strip() == seqit and str(row.get("TRNTYP") or "").strip() == side
             and (not text or str(row.get("DESCRP") or "").strip() == text)]
-    if text or len(hits) == 1:
+    if text:
         return hits[0] if len(hits) == 1 else None
-    hits = [(number, row) for number, row in hits if str(row.get("ACCNUM") or "").strip() == account]
+    # 科目必须对得上：SEQIT 与借贷对得上的只有一行也不算（一张单有增有减时凭证按净额合并，那一行可能是另一个科目的，12-26 审查）
+    hits = [(number, row) for number, row in hits if account and str(row.get("ACCNUM") or "").strip() == account]
     return hits[0] if len(hits) == 1 else None
 
 
@@ -518,19 +521,29 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
     adjust: Dict[Tuple[str, str, str], Decimal] = {}        # (凭证, 存货科目, 成本科目) → 差额变了多少（新 − 旧）
     olds: Dict[Tuple[str, str, str, str], Decimal] = {}     # 同上的键 → 这几件货原来的成本合计（0 = 凭证里本来就没有这一行）
     cards: Dict[Tuple[str, str, str, str], Card] = {}
+    stocks: set = set()                                     # deltas 里哪几个键是存货那一边
+    net: Dict[Tuple[str, str, str], Decimal] = {}           # (凭证, SEQIT, 科目) → 这个科目的净额变多少（借正贷负）；见 NETTED
     for slot, result in results.items():
         inventory, cost = accounts[slot[0]]
         for card, old, new in result.costs:
             debit, credit = COST_SEQIT[card.posopr]
             expense = str(card.raw.get(_COUNTER[card.posopr]) or "").strip() if card.posopr in _COUNTER else cost
+            if card.posopr in NETTED:
+                # 一张单里可以有增有减、几件货同一个科目：凭证每个科目只有一行净额。按「凭证 + 科目」带符号合起来（借正贷负）再落一次
+                if not expense or expense == inventory:
+                    raise Left(WHY_VOUCHER, f"{card.docnum} has no other account", card.docnum)
+                for account, signed in ((expense, new - old), (inventory, old - new)):
+                    net[(card.docnum, debit, account)] = net.get((card.docnum, debit, account), Decimal(0)) + signed
+                continue
             taken, given = (inventory, cost) if card.posopr == RETURN else (expense, inventory)   # 借方科目、贷方科目
+            stocks.add((card.docnum, debit, S.TRNTYP_DEBIT, taken) if card.posopr == RETURN else (card.docnum, credit, S.TRNTYP_CREDIT, given))
             for key in ((card.docnum, debit, S.TRNTYP_DEBIT, taken), (card.docnum, credit, S.TRNTYP_CREDIT, given)):
                 deltas[key] = deltas.get(key, Decimal(0)) + new - old
                 olds[key] = olds.get(key, Decimal(0)) + old
                 cards.setdefault(key, card)
         for card, old, new in result.changes:
             adjust[(card.docnum, inventory, cost)] = adjust.get((card.docnum, inventory, cost), Decimal(0)) + new - old
-    books = _journal(account_dir, {key[0] for key in deltas} | {key[0] for key in adjust})
+    books = _journal(account_dir, {key[0] for key in deltas} | {key[0] for key in adjust} | {key[0] for key in net})
     planned: List[Tuple[Any, dict, Optional[Decimal]]] = []
     missing: Dict[str, list] = {}
     # 几个键可能落到同一行（两件货科目不同、凭证里却合在一行）：先认出各是哪一行，按行把差额合起来，一行只改一次
@@ -539,7 +552,8 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
         voucher, seqit, side, account = key
         if not delta:
             continue
-        hit = _line(books[voucher], seqit, side, account)
+        # 存货科目不能记账时写入的是默认存货科目（``fallback``）：这个科目也算对得上
+        hit = _line(books[voucher], seqit, side, account) or (_line(books[voucher], seqit, side, fallback) if key in stocks else None)
         if hit is None and delta > 0 and not olds[key] and account and not any(
                 str(row.get("SEQIT") or "").strip() == seqit and str(row.get("TRNTYP") or "").strip() == side for _n, row in books[voucher]):
             # 原来成本是 0、凭证里本来就没有成本行：照 Express 补出来（下面按凭证凑齐借贷）
@@ -555,6 +569,19 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
         if amount < 0:   # 翻成负数的不改
             raise Left(WHY_VOUCHER, f"{voucher} line {number} would be {amount}", voucher)
         amounts.setdefault(voucher, {})[number] = amount
+    for (voucher, seqit, account), delta in net.items():
+        if not _q2(delta):
+            continue
+        hits = [(number, row) for number, row in books[voucher]
+                if str(row.get("SEQIT") or "").strip() == seqit and str(row.get("ACCNUM") or "").strip() == account]
+        if len(hits) != 1 or hits[0][1].get("AMOUNT") is None:   # 没有这个科目的行（净额原来刚好 0）、有几行、金额空白：不改
+            raise Left(WHY_VOUCHER, f"{voucher} {seqit}/{account}", voucher)
+        number, row = hits[0]
+        was = _dec(row.get("AMOUNT")) * (1 if str(row.get("TRNTYP") or "").strip() == S.TRNTYP_DEBIT else -1)
+        now = _q2(was + delta)
+        if now and (now > 0) != (was > 0):   # 净额要从一边翻到另一边：Express 怎么写没有样本，不改
+            raise Left(WHY_VOUCHER, f"{voucher} {account} would turn from {was} to {now}", voucher)
+        amounts.setdefault(voucher, {})[number] = abs(now)
     issues = {key[0] for key, card in cards.items() if card.posopr == ISSUE}
     for voucher, found in amounts.items():
         live = {number for number, _row in books[voucher]}
