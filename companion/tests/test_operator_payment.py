@@ -8,7 +8,7 @@ import pytest
 from companion.express_operator import book as B
 from companion.express_operator import payment
 from companion.express_operator.draft import Draft, Line, from_payload
-from test_pay_method import BANK, CASH, OTHER, _bought, _way, book  # noqa: F401
+from test_pay_method import BANK, CASH, OTHER, _bought, _sold, _way, book  # noqa: F401
 from test_stock_location import acct  # noqa: F401
 
 
@@ -85,6 +85,15 @@ def test_the_method_is_checked_against_the_book_before_anything_is_opened(book):
     assert refused[0] == "ACCOUNT_NOT_POSTABLE" and "its account is now" in refused[1]
     plain = _bought()
     assert payment.settle(book, plain) == (plain, None) and from_payload("D1", plain).pay_prefix == ""
+
+
+def test_a_bank_account_method_of_a_kind_not_walked_through_is_refused_before_anything_is_opened(book):  # noqa: F811
+    """现销挂银行户头的方式（多写一行收款流水）真机没走过：不开 Express、不录；没挂户头的现销、挂户头的现购照录。"""
+    payload = _sold(**_way("TR", BANK))
+    same, refused = payment.settle(book, payload)
+    assert same is payload and refused[0] == "OPERATOR_UNSUPPORTED" and "bank account" in refused[1]
+    for given in (_sold(**_way("CQ", OTHER)), _bought(**_way("TN", BANK))):
+        assert payment.settle(book, given)[1] is None
 
 
 def test_the_takeover_may_not_touch_the_payment_tab():

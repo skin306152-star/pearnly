@@ -83,6 +83,7 @@ def test_only_the_kinds_walked_through_in_express_are_open_in_the_shipped_recipe
     """现购、现销连同「断了按单号补完」12-26 真机都走通了才开（主会话 12-26）；别的单种没走过，不许混进来，补完也不许比录的多。"""
     page = R.load().payment_page
     assert page["forms"] == page["resume"] == frozenset({"HP", "HS"})
+    assert page["banked"] == frozenset({"HP"})   # 挂银行户头的：现销没走过，走通才许加（主会话 12-26）
     assert payment.allowed("HP") and payment.allowed("HS") and not any(payment.allowed(kind) for kind in ("RR", "IV", "SR", "GR", "", None))
 
 

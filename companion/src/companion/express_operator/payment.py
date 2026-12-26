@@ -100,11 +100,11 @@ def left_reason(partial: Dict) -> str:
     return LEFT if partial.get("cash") else PARTIAL
 
 
-def allowed(doctype: str) -> bool:
-    """这种单能不能代录成选的付款方式：配方里真机走通的才有（``payment_page.forms``）。"""
+def allowed(doctype: str, what: str = "forms") -> bool:
+    """这种单能不能代录成选的付款方式：配方里真机走通的才有（``payment_page.forms``；挂银行户头的方式另看 ``banked``）。"""
     from .recipe import load
 
-    return str(doctype or "").strip().upper() in load().payment_page["forms"]
+    return str(doctype or "").strip().upper() in load().payment_page[what]
 
 
 def _sequence(account_dir, doctype: str, prefix: str) -> str:
@@ -129,6 +129,8 @@ def settle(account_dir, payload: Dict) -> Tuple[Dict, Optional[Tuple[str, str]]]
     seq = _sequence(account_dir, found.doctype, found.prefix)
     if not seq:
         return payload, ("OPERATOR_UNSUPPORTED", f"payment method {found.prefix!r} cannot be picked in the Express list by its sequence number")
+    if found.bank and not allowed(found.doctype, "banked"):   # 挂户头的多写一行银行流水：这种单没走通过就不开（12-26 只走通了现购）
+        return payload, ("OPERATOR_UNSUPPORTED", f"payment method {found.prefix!r} has a bank account, not proven for {found.doctype}")
     return {**payload, PAY_METHOD_KEY: {**payload[PAY_METHOD_KEY], "account": found.account, "bank": found.bank, "seq": seq,
                                        "is_cash": found.account == account_rules.default_account(account_dir, "ACCNUM00")}}, None
 
