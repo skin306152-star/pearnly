@@ -6,7 +6,7 @@
 - 点保存：回的是付款方式那道题，不是「需要选择」+【编辑】；这时没有推送；
 - 先拿同样的另一张走一遍取消（D-120，12-26 ERP 三星同一处）：出了题不答，从卡片上点「取消」——票删掉，题跟着没了，旧按钮只回已失效；
   接着这一张照样出得了题；
-- 点第一个选项（Credit）：照卡片「保存」同一条存，回保存那一步的话（实验栈没有写账电脑，同直接点保存回「没有能写的电脑」），付款方式重新记住；
+- 点「Credit」（不预选，按名字点）：照卡片「保存」同一条存，回保存那一步的话（实验栈没有写账电脑，同直接点保存回「没有能写的电脑」），付款方式重新记住；
   会话里没有在问的票。
 不连 Express、不发 LINE、不调模型。
 """
@@ -112,7 +112,8 @@ options = [item["action"] for item in (first.get("quickReply") or {{}}).get("ite
 out["first"] = {{"text": first.get("text") or "", "options": [o.get("label") for o in options],
                 "edit": any(o.get("type") == "uri" for o in options)}}
 out["pushed_after_first"] = frappe.db.get_value("Cowork OCR History", name, "last_push_status") or ""
-pick = next((o for o in options if o.get("type") == "postback"), None)
+# 按「赊账」这一项点，不按次序：票面没写付款的不再推荐哪一个（用户 12-23），选项照固定次序排、现金在前
+pick = next((o for o in options if o.get("type") == "postback" and o.get("label") == "Credit"), None)
 out["picked"] = bool(pick)
 if pick:
     sent2, waits2 = captured(lambda: ask.step(uid, pick["data"], "flow-token-2"))
