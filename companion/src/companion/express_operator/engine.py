@@ -2110,10 +2110,8 @@ class Engine:
             return self.in_edit()
         except Crash:
             return False
-        except Unexpected as e:
+        except Exception as e:  # noqa: BLE001 — 桌面层直接抛的 Refused 与引擎转成的 Unexpected 都算（12-26 真机：只认后一种，误报「还开着」）
             return "no Express window" not in str(e)
-        except Exception:  # noqa: BLE001
-            return True
 
     def settle_open(self) -> List[str]:
         """关 Express 前收掉还在编辑中的单（批次 ``_close`` 调）：就是 ``abandon``，作废两道闸照旧；收不干净时 ``rec["held"]``。"""

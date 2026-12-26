@@ -447,4 +447,48 @@ def test_the_page_is_put_away_when_nobody_sends_the_document_again(tmp_path, mon
     assert not rig.sim.editing and not rig.sim.dialogs and rig.sim.book["APTRN"][0]["DOCSTAT"] == "N"
 
 
+@pytest.mark.parametrize("again_at_once", [True, False])
+def test_express_ending_on_the_page_is_opened_again_for_the_same_document(tmp_path, monkeypatch, again_at_once):
+    """12-26 真机：付款页开着、还没存第二次时 Express 没了，CC 一直开着。这张说清记的是付现金；再交来要重新开 Express、按单号补完，
+    不能每次都停在「没有 Express 窗口」。空闲检查先放过手的（等一分钟以后再交）也一样。"""
+    from companion.express_operator.desk import Refused
+
+    rig = Rig(tmp_path, monkeypatch, resume=("HP",))
+    sim, real = rig.sim, rig.sim.act
+    ends = [True]
+
+    def act(actions, windows=True):
+        if not sim.alive:   # 真机：桌面层直接抛，不是回一份空的窗口清单
+            raise Refused("no Express window")
+        reply = real(actions, windows)
+        if ends and sim.page and sim.page["row"]:
+            ends.clear()
+            sim.alive, sim.form, sim.editing, sim.edited, sim.page, sim.dialogs = False, None, False, False, None, []
+        return reply
+
+    sim.act = act
+    host = rig.host()
+    first = host.handle("t1", rig.job(), rig.st)
+    assert (first["status"], first["reason"], first["meta"]["partial"]["docnum"]) == ("human", "payment_left", "HP0000001"), first
+    if not again_at_once:
+        assert not next(iter(host.runners.values())).still_held()
+    again = host.handle("t2", rig.job(), rig.st)
+    assert (again["status"], again["docnum"], rig.opened) == ("saved", "HP0000001", 2), again
+    assert [row["CHQNUM"] for row in sim.book["APRCPCQ"]] == ["TNHP0000001"] and len(sim.book["APTRN"]) == 1
+
+
+def test_a_document_is_not_said_to_be_open_when_express_is_gone(tmp_path, monkeypatch):
+    """收尾读 Express 时它已经没了：不说「Express 里还开着没存的单」（12-26 真机 HS0000029，账上其实是改了一半）。"""
+    from companion.express_operator.desk import Refused
+
+    recipe = _recipe()
+    sim = PayExpress(recipe.data, background=True)
+    engine = Engine(sim, recipe, PayBook(sim), sleep=lambda _s: None)
+    engine.begin(_doc())
+    monkeypatch.setattr(sim, "act", lambda *_a, **_k: (_ for _ in ()).throw(Refused("no Express window")))
+    assert engine.unsaved_open() is False
+    monkeypatch.setattr(sim, "act", lambda *_a, **_k: (_ for _ in ()).throw(Refused("the button is disabled")))
+    assert engine.unsaved_open() is True
+
+
 assert K.level("payment_left") == K.HUMAN and Runner and no_lock and replace
