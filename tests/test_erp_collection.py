@@ -1401,6 +1401,16 @@ class ResultUnknown(Base):
         self.assertEqual((self.jobs.rows["J-" + name]["status"], self.jobs.rows["J-" + name + "-1"]["status"]), ("cancelled", "queued"))
         self.assertEqual(self.jobs.rows["J-" + name]["payload"], self.jobs.rows["J-" + name + "-1"]["payload"])
 
+    def test_a_failed_express_collection_is_not_sent_to_mrerp_after_the_company_changed_its_ledger(self):
+        """当初写 Express 的那笔带着那边的写账作业：改用 MR.ERP 后再点「重试」要拒，不留成一直「录入中」。"""
+        from pearnly_erp_portal.collection import mrerp as ledger
+
+        name = self.failed()
+        doc = frappe.get_doc("ERP Collection", name)
+        with mock.patch.object(ledger, "handles", lambda company: True), self.assertRaises(C.CollectionError) as caught:
+            push.resend(doc)
+        self.assertEqual((caught.exception.code, service.status(name)["status"]), (C.NOT_RETRYABLE, C.FAILED))
+
     def test_what_may_be_written_is_never_resent(self):
         for reason, docnum in ((C.EXPRESS_UNKNOWN, ""), ("mrerp.result_unknown: ERR_TECHNICAL: x", ""), ("ERR_BOOM", "FR1")):
             self.assertFalse(C.resendable(C.FAILED, reason, docnum))
