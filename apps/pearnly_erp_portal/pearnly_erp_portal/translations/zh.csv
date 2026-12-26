@@ -277,8 +277,10 @@ Change Amount,找零
 Change Total,找零合计
 Change cards on the work board,请在工作看板上修改卡片
 Change cover,更改封面
+Change customer,更换客户
 Change list color,更改列表颜色
 Change members,变更成员
+Change method,更换方式
 Chart,图表
 Chart by,统计维度
 Chassis No,车架号
@@ -1039,6 +1041,7 @@ No company is available for this account,此账号无可用公司
 No company selected,未选公司
 No computer can write this account set,没有能写此账套的电脑
 No computer connected,未连接电脑
+No customer matches “{0}”,没有找到客户「{0}」
 No due date,无到期日
 No item matches the scanned code {0},未找到与扫描编码 {0} 匹配的物料
 No items found. Scan barcode again.,未找到物料，请重新扫码

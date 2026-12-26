@@ -77,6 +77,13 @@ print(json.dumps(rows, default=str))
             ran = line_events(lab, site, [["postback", "a=col&s=start"], *events])["events"]
             out[way] = {"steps": [row["step"] for row in ran], "errors": [row["error"] for row in ran if row["error"]],
                         "picked": ran[1]["session"].get("picked"), "text": (ran[1]["messages"] or [{}])[-1].get("text", "")}
+        # 停在收款方式这步（12-26）：打金额不当客户找、打没有的客户说没有这位客户，都照这一步再问；点【更换客户】回到选客户，再打字取消
+        ran = line_events(lab, site, [["postback", "a=col&s=start"], ["text", code], ["text", "5,625.00"], ["text", f"zz-{tag}-none"]])["events"]
+        ran += line_events(lab, site, [["postback", "a=col&s=change&v=" + str(ran[-1]["session"].get("turn") or "")], ["text", "ยกเลิก"]])["events"]
+        out["back"] = {"steps": [row["step"] for row in ran], "errors": [row["error"] for row in ran if row["error"]],
+                       "texts": ["\n".join(message.get("text", "") for message in row["messages"]) for row in ran],
+                       "ends": [[item["action"].get("label") for item in ((row["messages"] or [{}])[-1].get("quickReply") or {}).get("items") or []][-2:]
+                                for row in ran]}
         return out
     finally:
         lab.python(site, f"""
@@ -121,12 +128,17 @@ return {{before, closed: !!closed, msg: msg(), route: frappe.get_route(), path: 
 def judge(params, results, camera_code=None):
     seen = next((r.get("value") or {} for r in results if r.get("step") == "改草稿"), {})
     before = seen.get("before") or {}
-    single = params["single"]
+    single = {way: row for way, row in params["single"].items() if way != "back"}
+    back, party, first = params["single"]["back"], f"{params['customer']} flow collect {params['tag']}", params["invoices"][0]
     return [
         {"case": "a customer with one open invoice goes straight to the method question however chosen, then to the card",
          "seen": single, "ok": single["name"]["steps"] == ["customer", "method", "amount", "pick", "card"]
          and all(row["steps"][:2] == ["customer", "method"] and row["picked"] == params["invoices"][:1] and not row["errors"]
-                 and row["text"].split("\n")[0].endswith(" · " + params["invoices"][0]) for row in single.values())},
+                 and row["text"].split("\n")[:2] == [party, f"{first} · 01/10/2569 · 未收 1,000.00"] for row in single.values())},
+        {"case": "at the method step an amount or an unknown customer asks the step again, and change customer goes back", "seen": back,
+         "ok": back["steps"] == ["customer", "method", "method", "method", "customer", ""] and not back["errors"]
+         and all(back["ends"][at] == ["更换客户", "取消"] for at in (1, 2, 3)) and back["texts"][2].split("\n")[0] == party
+         and back["texts"][3].split("\n")[0] == f"没有找到客户「zz-{params['tag']}-none」" and back["texts"][5] == "已取消"},
         {"case": "every LINE step was answered in order", "seen": {"steps": params["steps"], "errors": params["errors"]},
          "ok": params["steps"] == EXPECTED and not params["errors"]},
         {"case": "before the card the calendar opens on today and stops at today; tomorrow is asked again",
