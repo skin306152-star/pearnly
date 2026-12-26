@@ -143,7 +143,7 @@ def judge(params, results, camera_code=None):
          "ok": params["steps"] == EXPECTED and not params["errors"]},
         {"case": "before the card the calendar opens on today and stops at today; tomorrow is asked again",
          "seen": {k: params.get(k) for k in ("picker", "today", "future_text")},
-         "ok": params["picker"] == {"type": "datetimepicker", "mode": "date", "initial": params["today"], "max": params["today"]}
+         "ok": "选择收款日期" in params["future_text"] and params["picker"] == {"type": "datetimepicker", "mode": "date", "initial": params["today"], "max": params["today"]}
          and "收款日期不能晚于今天" in params["future_text"]},
         {"case": "the card shows the picked earlier date", "seen": params["earlier"],
          "ok": "/".join(reversed(params["earlier"].split("-")))[:6] in params["card_text"]},

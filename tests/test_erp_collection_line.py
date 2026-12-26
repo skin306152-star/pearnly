@@ -2256,7 +2256,7 @@ class PickStep(Base):
 
     def test_the_calendar_opens_on_today_and_stops_at_today(self):
         self.to_pick()
-        self.assertEqual(self.last_text(), "Collection Date")  # 不另写会计期间（用户 12-18 真机），范围只靠日历限
+        self.assertEqual(self.last_text(), "Choose the collection date")  # 不另写会计期间（用户 12-18 真机），范围只靠日历限
         action = self.picker()
         self.assertEqual({key: action[key] for key in ("label", "mode", "initial", "min", "max")},
                          {"label": "Pick a date", "mode": "date", "initial": "2026-11-11", "min": "2026-01-01",

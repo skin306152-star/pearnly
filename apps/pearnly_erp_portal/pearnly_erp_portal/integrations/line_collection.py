@@ -1332,7 +1332,7 @@ def _ask_pick(line_user_id, payload, reply_token, note=""):
     _save(line_user_id, payload)
     lines = [note] if note else []
     # 只问「收款日期」：可选范围由日历本身限定，不另写会计期间（用户 12-18 真机：「突然出现个会计期间给我看懵了」）
-    lines += [_("Collection Date")]
+    lines += [_("Choose the collection date")]
     picker = {"type": "datetimepicker", "label": str(_("Pick a date"))[:20], "data": _data("pick"), "mode": "date",
               "initial": found["initial"] if ranged else min(str(payload.get("day") or today)[:10], today),
               "max": payload["pick_end"], **({"min": found["start"]} if ranged else {})}
