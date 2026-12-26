@@ -628,15 +628,17 @@ def _write_all(
     if deferred_vat:
         # 口径 2：进项税那一行改借「未到期进项税」（同原生）
         gl_rows = [(seq, deferred_vat if seq == S.SEQIT["input_vat"] else acc, side, amt) for seq, acc, side, amt in gl_rows]
-    line_modes, groups = [], {}
+    line_modes, groups, changes = [], {}, {}
     if write_detail:
         line_modes, groups = purchase_lines.write_detail(
             account_dir, docnum, docdat, entry, gl_rows, depcod=depcod, userid=userid,
             items=inclusive_items(entry.items, flgvat, total),  # 现购价含税：明细记含税（同原生）
-            **_located(locations, moves, costing), rec=rec,
+            changes=changes, **_located(locations, moves, costing), rec=rec,
         )
         gl_rows = purchase_lines.stock_journal(account_dir, gl_rows, groups, getattr(entry, "items_account", ""),
                                                periodic=periodic)
+        if changes and not periodic:
+            gl_rows = purchase_lines.cost_change(account_dir, gl_rows, changes)
 
     if vat > 0 and not deferred_vat:
         # 进项税记录只给有税额的单：整单免税（税额 0）原生不记（语料 5,078 张全免税进货单 95% 没有这一行，主会话 10-29）；
@@ -692,7 +694,8 @@ def _write_all(
 
     departmental = _department_accounts(account_dir) if depcod else frozenset()
     gi = _writable(account_dir, "GLJNLIT", rec)
-    written = [_gl_line(docnum, seqit, docdat, accnum, descrp, trntyp, amt, depcod, departmental)
+    written = [_gl_line(docnum, seqit, docdat, accnum, purchase_lines.COST_CHANGE_TEXT if seqit == S.SEQIT["cost_change"] else descrp,
+                        trntyp, amt, depcod, departmental)
                for seqit, accnum, trntyp, amt in gl_rows]
     try:
         for line in written:

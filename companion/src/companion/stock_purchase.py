@@ -103,11 +103,13 @@ def write_stock_in_lines(
     moves: Optional[list] = None,
     seqs: Optional[List[int]] = None,
     groups: Optional[Dict[Tuple[str, str], Decimal]] = None,
+    changes: Optional[Dict[Tuple[str, str], Decimal]] = None,
     costing: Optional[Dict] = None,
     rec,
 ) -> Tuple[List[Dict], Dict[str, Decimal]]:
     """写库存入库行 + 累加 STMAS 结存,返回 (逐行 mode 结果, {存货科目码: 入库金额合计})。
     ``groups``(可选):按物料科目组累计 {(存货科目 ACCNUM01, 购货 / 成本科目 ACCNUM02): 入库金额}。
+    ``changes``(可选):同样的键,累计卖超后进货的成本差额(``stock_costing.Line.change``)。
 
     items = item_mode=='stock_item' 的行(记进同一个记录器,一次执行、读回不符按撤销日志撤回)。逐行:建/复用 STKTYP=0 库存档
     → 按码读现结存 → 追加 STCRD 入库行 → STMAS 结存累加。
@@ -202,10 +204,12 @@ def write_stock_in_lines(
             row.update({name: value for name, value in out.fields.items() if name in st_fields and name != "XUNITPR"})
             rec.append("STCRD", stock_units.stamp(row, units, base_cost=base_cost), native=True)
             if moves is not None:
-                moves.append(stock_location.move(row, stock_location.KIND_PURCHASE))
+                moves.append(stock_location.move({**row, "VALCHG": out.change}, stock_location.KIND_PURCHASE))
             in_by_account[inv_acc] = in_by_account.get(inv_acc, Decimal("0")) + amount
             if groups is not None:
                 groups[(inv_acc, _cogs_acc)] = groups.get((inv_acc, _cogs_acc), Decimal("0")) + amount
+            if changes is not None and out.change:
+                changes[(inv_acc, _cogs_acc)] = changes.get((inv_acc, _cogs_acc), Decimal("0")) + out.change
             line_modes.append(
                 dbf_detail.line_mode(
                     seq,
