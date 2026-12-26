@@ -481,9 +481,9 @@ def _drive(payload, messages=()) -> list:
     _release(payload)  # 等主档等够了还没被叫醒的：照出卡（这个人此刻在 LINE 里有动作）
     if _busy(payload):
         return list(messages)
-    # overwrite-ok: 读改写收单在 `_start_next`（基线登记的存量）；这里只按页转交它出的消息
     # 刚存下一张要等回执的（:data:`AWAITING`）：它的结果 / 兜底排在这一页最前面（`handlers._await`），装页时先占一条，不让末尾那条被截掉
     room = [None] if getattr(frappe.local, AWAITING, None) else []
+    # overwrite-ok: 读改写收单在 `_start_next`（基线登记的存量）；这里只按页转交它出的消息
     messages, carry = line_more.fill([*room, *messages], lambda: _start_next(payload), lambda: _busy(payload),  # loop-query: 一个文件里的几张票逐张开始，遇到要问的就停
                                      lambda: len(payload.get(WAITING) or ()), _more_data, payload.pop(CARRY, None))
     messages = messages[len(room):]
