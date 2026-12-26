@@ -384,15 +384,18 @@ def test_apply_settings_sets_the_start_program_only_when_given():
 
 def test_every_ordinary_connect_carries_the_program_that_names_the_session_of_cc():
     ax = FakeAx()                                           # RemoteApp 类型：主机把它和会计的桌面登录分开算（12-26 实测）
-    window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None, remote_app=own_session.APP)
-    props = ax.subs["RemoteProgram2"].props
-    assert props["RemoteProgramMode"] is True and props["RemoteApplicationProgram"] == "C:\\Windows\\System32\\cmd.exe"
-    assert props["RemoteApplicationArgs"].startswith('/c set "PEARNLY_CC_SESSION=0"&& start "" "%APPDATA%') and \
-        props["RemoteApplicationArgs"].endswith('Startup\\CC.lnk"')
-    assert window.install_app("powershell -File x.ps1") == (own_session.APP[0], "/c powershell -File x.ps1")
-    ax = FakeAx(missing={"RemoteProgram2", "RemoteProgram"})
-    with pytest.raises(window.ControlSettingError, match="RemoteProgram"):
-        window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None, remote_app=own_session.APP)
+    window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None, remote_app=True)
+    assert ax.subs["RemoteProgram"].props == {"RemoteProgramMode": True}
+    called = []
+    ax.subs["RemoteProgram"].call = lambda *args: called.append(args)
+    window.start_app(ax, own_session.APP)
+    program, args = own_session.APP
+    assert called == [("ServerStartProgram", program, "", "", False, args, True)] and program == "C:\\Windows\\System32\\cmd.exe"
+    assert args.startswith('/c set "PEARNLY_CC_SESSION=0"&& start "" "%APPDATA%') and args.endswith('Startup\\CC.lnk"')
+    assert window.install_app("powershell -File x.ps1") == (program, "/c powershell -File x.ps1")
+    ax = FakeAx(missing={"RemoteProgram"})
+    with pytest.raises(window.ControlSettingError, match="RemoteProgramMode"):
+        window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None, remote_app=True)
     assert "ClearTextPassword" not in ax.subs["AdvancedSettings9"].props
 
 

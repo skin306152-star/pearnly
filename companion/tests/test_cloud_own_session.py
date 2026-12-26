@@ -310,14 +310,34 @@ def test_the_window_connects_to_the_kind_of_session_it_is_for(monkeypatch):
     monkeypatch.setattr(window, "apply_settings", lambda *a, nonscriptable, **kw: used.append(kw))
     for hidden, install, usual in (
             (False, {"start_program": "powershell x"}, {"start_program": own_session.program(3)}),
-            (True, {"remote_app": window.install_app("powershell x")}, {"remote_app": own_session.APP})):
+            (True, {"remote_app": True}, {"remote_app": True})):
         fake = type("W", (), {"_control": lambda self: type("C", (), {"call": lambda self, name: None})(), "_password_provider": lambda self: "pw",
                               "own_program": lambda self: own_session.program(3), "_params": None, "_nonscriptable": None, "hidden": hidden,
                               "_deadline": type("T", (), {"start": lambda self, ms: None})()})()
         fake._start_program = "powershell x"
         window.CloudWindow._open(fake)                      # 安装连接：带安装命令，只这一次
+        first = getattr(fake, "_app", None)
         window.CloudWindow._open(fake)
         assert used[-2:] == [install, usual], hidden
+        if hidden:
+            assert (first, fake._app) == (window.install_app("powershell x"), own_session.APP)
+
+
+def test_the_cloud_cc_is_started_once_at_every_sign_in(monkeypatch):
+    from companion.cloud_link import window
+
+    started = []
+    monkeypatch.setattr(window, "start_app", lambda control, app: started.append(app))
+    fake = type("W", (), {"_schedule": lambda self: None, "_deadline": type("T", (), {"stop": lambda self: None})(), "_control": lambda self: "ax",
+                          "_notify": lambda self, *a: None, "last_description": ""})()
+    fake._app = own_session.APP
+    connected = Snapshot(State.CONNECTED, None, None, "", 0, None)
+    for snapshot in (Snapshot(State.CONNECTING, None, None, "", 0, None), connected, connected):
+        window.CloudWindow._on_change(fake, snapshot, "")
+    assert started == [own_session.APP]
+    fake._app = own_session.APP                             # 断线重连，又登录上一次
+    window.CloudWindow._on_change(fake, connected, "")
+    assert started == [own_session.APP] * 2
 
 
 def test_the_cloud_cc_knows_its_session_by_what_the_connection_started_it_with(tmp_path, monkeypatch):

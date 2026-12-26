@@ -126,16 +126,18 @@ def set_start_program(ax: Any, program: str) -> None:
     _set(secured, "WorkDir", "")
 
 
-def set_remote_app(ax: Any, app: Optional[tuple]) -> None:
-    """``app`` = (程序, 参数)：连成 RemoteApp 类型的会话，主机登录后起这个程序；None = 普通桌面。设不进去抛 :class:`ControlSettingError`。"""
-    remote = ax.querySubObject("RemoteProgram2") or ax.querySubObject("RemoteProgram")
+def set_remote_app(ax: Any) -> None:
+    """连成 RemoteApp 类型的会话（没有桌面）。设不进去抛 :class:`ControlSettingError`。"""
+    _set(ax.querySubObject("RemoteProgram"), "RemoteProgramMode", True)
+
+
+def start_app(ax: Any, app: tuple) -> None:
+    """在已经登录的 RemoteApp 会话里起一个程序：``app`` = (程序, 参数)，参数里的环境变量由主机展开。要登录成功以后才能调
+    （ITSRemoteProgram::ServerStartProgram；只设 RemoteApplicationProgram 属性主机不会起，12-27 真机）。"""
+    remote = ax.querySubObject("RemoteProgram")
     if remote is None:
         raise ControlSettingError("RemoteProgram")
-    _set(remote, "RemoteProgramMode", app is not None)
-    if app is not None:
-        _set(remote, "RemoteApplicationName", "CC")
-        _set(remote, "RemoteApplicationProgram", app[0])
-        _set(remote, "RemoteApplicationArgs", app[1])
+    remote.call("ServerStartProgram", app[0], "", "", False, app[1], True)
 
 
 def install_app(command: str) -> tuple:
@@ -145,7 +147,7 @@ def install_app(command: str) -> tuple:
 
 def apply_settings(ax: Any, params: ConnectParams, password: str, *,
                    nonscriptable: Optional[Callable[[Any, NonScriptable], None]],
-                   start_program: Optional[str] = None, remote_app: Optional[tuple] = None) -> None:
+                   start_program: Optional[str] = None, remote_app: bool = False) -> None:
     """把参数写进控件（``ax`` 需有 ``setProperty`` / ``querySubObject``，即 ``ax_host.Control``）。任何一项设不进去就抛错、不连。
     ``start_program``：None 不碰；字符串（含空串 = 清掉上一次的）写进 :func:`set_start_program`。
 
@@ -178,8 +180,8 @@ def apply_settings(ax: Any, params: ConnectParams, password: str, *,
     nonscriptable(ax, NonScriptable(enable_credssp=True, drive=params.tunnel_drive))
     if start_program is not None:
         set_start_program(ax, start_program)
-    if remote_app is not None:
-        set_remote_app(ax, remote_app)
+    if remote_app:
+        set_remote_app(ax)
     _set(adv, "ClearTextPassword", password)
 
 
@@ -302,6 +304,7 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self._timer.timeout.connect(self._retry_due)
         # 下一次连接时远端启动的程序（段 ③ a 安装连接，只用一次：起连接时取走；平常回到 CC 自己的会话）
         self._start_program: Optional[str] = None
+        self._app: Optional[tuple] = None   # 这次登录上以后要在 RemoteApp 会话里起的程序
         self._reconnect = _QTimer(self)
         self._reconnect.setSingleShot(True)
         self._reconnect.timeout.connect(self._reconnect_due)
@@ -382,8 +385,8 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         install, self._start_program = self._start_program, None   # 安装命令只用一次：重连、下一次连接都回到 CC 自己的会话
         try:
             if self.hidden:
-                apply_settings(control, self._params, password, nonscriptable=self._nonscriptable,
-                               remote_app=own_session.APP if install is None else install_app(install))
+                self._app = own_session.APP if install is None else install_app(install)
+                apply_settings(control, self._params, password, nonscriptable=self._nonscriptable, remote_app=True)
             else:
                 apply_settings(control, self._params, password, nonscriptable=self._nonscriptable,
                                start_program=self.own_program() if install is None else install)
@@ -438,6 +441,12 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self._schedule()
         if snapshot.state is not State.CONNECTING:
             self._deadline.stop()
+        app, self._app = (self._app, None) if snapshot.state is State.CONNECTED else (None, self._app)
+        if app is not None:   # 每次登录上都起一次：云端 CC 还在跑的话，多起的那份由单实例锁挡掉、自己退出
+            try:
+                start_app(self._control(), app)
+            except Exception as error:  # noqa: BLE001 - 没起来：云端一直没回音，上层换兜底
+                log.info("云端程序没能起：%s", type(error).__name__)
         self._notify(snapshot, description)
 
     def _schedule(self) -> None:
