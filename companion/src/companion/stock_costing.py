@@ -357,6 +357,11 @@ class Book:
         head = lot_number(self.docdat, posopr, self.docnum, seq)
         now = self.chains[slot]
         after, left = self._put(slot, qty, value, head, late=bool(then))
+        owed = -(now.held if now.held is not None else Decimal(0)) if slot not in self.mine else Decimal(0)
+        if self.methods[stkcod] == stock_chain.FIFO and owed > 0 and not then and after.head == head and after.bal == qty:
+            # 先进先出、卖超后来货、这一批成了当前批：它先抵掉欠着的数量，能出的只剩「这批 − 欠的」，货值整批留在这一批上
+            # （卖光时一起带走，数量 0 就不剩货值——回头补旧单做不成时的保底，12-26 审查；做得成时 ``finish`` 换成重走出来的链）
+            after = replace(after, bal=max(qty - owed, Decimal(0)))
         # 平均成本卖超后进货：剩下的货按这批单价重定（``stock_chain.put``），差额是卖超那几个的成本，记在进货这一张（12-26 真机 RR0000123：
         # 卖超 3 个，进 10 × 200，VALCHG -600，总货值与分仓当月货值同减，凭证见 ``purchase_lines.cost_change``）。不记的话总货值比批次链多，
         # 卖光后永远剩着。补录的按它那天的位置算（那天不欠货就没有差额；后面的旧行交 ``finish`` 重算）。真表的货值栏是浮点，差额取到分。
@@ -491,7 +496,7 @@ class Book:
                     del results[slot]
         if not results:
             return out
-        out.entries = stock_recost.journal_record(planned, rec=self.rec)
+        out.entries = stock_recost.journal_record(self.account_dir, planned, rec=self.rec)
         stock_recost.record_cards(results, rec=self.rec)
         main = account_rules.main_location(self.account_dir)
         for slot, result in results.items():

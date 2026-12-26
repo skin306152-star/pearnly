@@ -450,9 +450,11 @@ def _day_row(rec, names: set, digits: int, chained: bool) -> DayRow:
     head, bal, val = "", Decimal(0), Decimal(0)
     if chained:
         head, bal, val = (rec.MLOTNUM or "").rstrip(), _dec(rec.MREMBAL), _dec(rec.MREMVAL)
-    if head and head == lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM):
-        head, bal, val = "", Decimal(0), Decimal(0)  # 先进先出的第一批记的是它自己：写前这条链是空的
     cost, (qty, value, price) = _dec(rec.XTRNVAL), _movement(rec, names, digits)
+    if head and head == lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM) and bal == qty:
+        # 先进先出的第一批记的是它自己、一个没动：写前这条链是空的。记着自己却不足整批的（12-26 真机 RR0000124：这一批先补了前面卖超的
+        # 3 个，行上记的是补完还剩 7 个）照原样留着——它已经是当前批，:func:`upto` 走到这一行时不再加一遍
+        head, bal, val = "", Decimal(0), Decimal(0)
     if chained and not head and qty > 0 and bal >= qty:  # 11 月以前的 CC 进货行没记批号，记的是写后的结存：还原成写前
         bal, val = bal - qty, val - (abs(cost) if cost.is_finite() else value)
     return DayRow((rec.STKCOD or "").strip(), (rec.LOCCOD or "").strip(), order_of(rec.POSOPR, rec.DOCNUM, rec.SEQNUM),
@@ -702,6 +704,8 @@ def upto(account_dir, key: tuple, now: Chain, rows: List[DayRow], order: Tuple[s
         cost = row.value if row.cost is None else row.cost
         if row.qty > 0 and method == AVERAGE:
             chain, lots = put(chain, row.qty, cost, lot_id(on, *row.order), method=method, digits=digits, lots=lots)
+        elif row.qty > 0 and chain.head == lot_id(on, *row.order):
+            continue  # 起点那一行记的就是它自己这一批还剩多少（补过前面的卖超）：链已经是它，不再加一遍
         elif row.qty > 0:
             mark = lot_id(on, *row.order)
             waiting = lots if not goes_behind(chain) and lots and lots[0].head > mark else []  # 链还空着，后面等着的只有更晚的批：这一批先成为当前批
