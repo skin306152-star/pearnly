@@ -704,8 +704,10 @@ def upto(account_dir, key: tuple, now: Chain, rows: List[DayRow], order: Tuple[s
         cost = row.value if row.cost is None else row.cost
         if row.qty > 0 and method == AVERAGE:
             chain, lots = put(chain, row.qty, cost, lot_id(on, *row.order), method=method, digits=digits, lots=lots)
-        elif row.qty > 0 and chain.head == lot_id(on, *row.order):
-            continue  # 起点那一行记的就是它自己这一批还剩多少（补过前面的卖超）：链已经是它，不再加一遍
+        elif row.qty > 0 and chain.head[:1].isdigit() and chain.head >= lot_id(on, *row.order):
+            # 起点那一行记的就是它自己这一批还剩多少（补过前面的卖超）：链已经是它，不再加一遍。记的当前批比它还晚的，是它早被
+            # 前面欠着的出库取空了，同样不加回来（12-26 审查）
+            continue
         elif row.qty > 0:
             mark = lot_id(on, *row.order)
             waiting = lots if not goes_behind(chain) and lots and lots[0].head > mark else []  # 链还空着，后面等着的只有更晚的批：这一批先成为当前批

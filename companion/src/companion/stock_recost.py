@@ -245,8 +245,6 @@ def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, 
     ``owed``：先进先出、本单有进货、链此刻欠着货；``now``：这条链写这张单之前在账上的样子。"""
     if not mine:
         return None
-    if not (back or owed):
-        return None
     first_own = min(move.head for move, _chain in mine)
     # 当天排在本单第一行之前的行不动（它们写前的状态与本单无关）
     after = read_cards(account_dir, cards, slot, docdat, method=method, digits=digits) if back else []
@@ -504,14 +502,27 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
         stock = next((hit for side in (S.TRNTYP_DEBIT, S.TRNTYP_CREDIT) for account in (inventory, fallback)
                       for hit in [_line(books[voucher], S.SEQIT["purchase"], side, account)] if hit is not None), None)
         change = _line(books[voucher], S.SEQIT["cost_change"], S.TRNTYP_DEBIT, text=COST_CHANGE_TEXT)
-        if stock is None or stock[1].get("AMOUNT") is None:
+        if stock is not None and stock[1].get("AMOUNT") is None:
             raise Left(WHY_VOUCHER, f"{voucher} cost change line", voucher)
-        was = _dec(stock[1].get("AMOUNT")) * (1 if str(stock[1].get("TRNTYP") or "").strip() == S.TRNTYP_DEBIT else -1)
+        was = Decimal(0) if stock is None else \
+            _dec(stock[1].get("AMOUNT")) * (1 if str(stock[1].get("TRNTYP") or "").strip() == S.TRNTYP_DEBIT else -1)
         debit = _q2(was + delta)
         less = _q2((_dec(change[1].get("AMOUNT")) if change else Decimal(0)) - delta)
         if less < 0:   # 差额反过来（成本记贷方）没有样本
             raise Left(WHY_VOUCHER, f"{voucher} cost change would be {debit}/{less}", voucher)
-        planned.append((stock[0], stock[1], debit))
+        if stock is not None:
+            planned.append((stock[0], stock[1], debit))
+        elif debit:
+            # 存货那一行当初金额是 0、没写出来（差额刚好等于进货额）：现在要有数了，照样补一行。要有这张凭证别的行才补得出日期与摘要
+            if not books[voucher] or change is None:
+                raise Left(WHY_VOUCHER, f"{voucher} has no stock line", voucher)
+            from . import dbf_writer
+            row = next(line for _n, line in books[voucher] if str(line.get("DESCRP") or "").strip() != COST_CHANGE_TEXT) \
+                if any(str(line.get("DESCRP") or "").strip() != COST_CHANGE_TEXT for _n, line in books[voucher]) else change[1]
+            planned.append(("GLJNLIT", dbf_writer._gl_line(voucher, S.SEQIT["purchase"], row.get("VOUDAT"), inventory,
+                                                           str(row.get("DESCRP") or "").rstrip(),
+                                                           S.TRNTYP_DEBIT if debit > 0 else S.TRNTYP_CREDIT, abs(debit),
+                                                           str(row.get("DEPCOD") or "").strip(), dbf_writer._department_accounts(account_dir)), None))
         if change is not None:
             planned.append((change[0], change[1], less or None))
         elif less:
