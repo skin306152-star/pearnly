@@ -84,6 +84,7 @@ from .dbf_writer import (
     audit_fields,
     record_chains,
     record_locations,
+    settle_costs,
     verify_chains,
     verify_locations,
 )
@@ -630,6 +631,7 @@ def write_refund(payload: Dict[str, Any], account_dir, entry, *, userid: str = S
             rec.extend(arbal)
             master_create.move_party_balance(account_dir, "ARMAS", cuscod, -Decimal(entry.total_amount),
                                              rec=rec)  # 退现金也减客户余额（实录 SR0000001）
+            posted.extend(settle_costs(costing, moves))  # 这件存货后面已有的旧出库跟着重算（补录以前日期）
             stloc_expected, notes = record_locations(account_dir, moves, notes, rec=rec)
             chain_expected = record_chains(account_dir, costing, rec=rec)
             remarks = dbf_remarks.write(account_dir, docnum, ((line.seq, line.item) for line in lines),

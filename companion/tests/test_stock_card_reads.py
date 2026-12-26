@@ -85,13 +85,14 @@ def test_a_purchase_behind_the_current_lot_reads_only_that_day(by_place, item_re
 
 
 def test_a_purchase_between_the_days_rows_still_reads_only_that_day(by_place, item_reads, day_index):
-    """当天前面有别的进货、后面有赊销：先进先出的进货不必为排次序去读这件存货的全部历史（12-24 D-55）。"""
+    """当天前面有别的进货、后面有赊销：进货排在赊销前面，赊销那一行要跟着重算（12-26），为此看一次这件存货排在当前批后面的批。
+    真账套按进货类索引只读那几行；这里的合成账套没有那条索引，记成按存货读了一次。"""
     assert _buy(by_place, _purchase([_item("ICE01", 4, 200.0, "stock_item")])).ok
     assert _sell(by_place, _sale([_item("ICE01", 1, 100.0, "stock_sale")], docdate="690115")).ok
     item_reads.clear()
     res = _buy(by_place, _purchase([_item("ICE01", 2, 110.0, "stock_item")], ref_no="PO-2"))
     assert res.ok, res.error
-    assert item_reads == []
+    assert item_reads == [{"ICE01"}]
 
 
 def test_a_sale_reads_the_card_of_an_item_once(by_place, item_reads, day_index):
