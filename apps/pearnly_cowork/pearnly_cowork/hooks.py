@@ -603,6 +603,8 @@ scheduler_events = {"cron": {"*/5 * * * *": ["pearnly_cowork.push.mrerp.runner.s
                                              # 网页上传 / LINE 的票判类、出提议，不推（数字会计员第 3 期、用户 12-15，push/automation/sweep.py）
                                              "pearnly_cowork.push.automation.sweep.run"],
                              "* * * * *": [
+                                 # 推往 MR.ERP 等账号的、没发出去到点自动再试的，重新排上（push/mrerp/runner.py）
+                                 "pearnly_cowork.push.mrerp.runner.tick",
                                  # 等识别的对账：提醒万一没送到、时限到了、开始读了、名额腾出来了，放回队列（recon_center/waiting.py）
                                  "pearnly_cowork.recon_center.waiting.tick",
                                  # 对账按租户限流：清掉不在跑却占着名额的，补位（recon_center/slots.py）

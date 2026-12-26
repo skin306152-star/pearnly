@@ -65,13 +65,17 @@ logger = logging.getLogger(__name__)
 # รหัสสินค้า[เพื่อซื้อ|เพื่อขาย]ดังกล่าวมีอยู่ในระบบแล้ว）
 _CODE_EXISTS = re.compile(r"รหัส(?:ลูกค้า|ผู้จำหน่าย|สินค้า(?:เพื่อซื้อ|เพื่อขาย)?)ดังกล่าวมีอยู่ในระบบแล้ว")
 
+# 等同账号的锁最多多久；等不到不算失败，回去排着下一轮再来（`push.again.WAIT`）。要短于 Cowork 的领取时限
+# （`ack_rules.LEASE_SECONDS` 120 秒）：原来等 180 秒，等着等着被巡检当成进程没了、先判成结果不明（12-26 实测）
+LOCK_WAIT_SECONDS = 60.0
+
 READBACK_NOT_FOUND = "ERR_MRERP_READBACK_NOT_FOUND"
 READBACK_NOT_LINKED = "ERR_MRERP_READBACK_NOT_LINKED"
 
 
 class MrErpImport:
     def __init__(self, *, system_url: str, username: str, password: str, comidyear: str, seldb: str,
-                 doc_type: str = "sales_credit", lock_timeout: float = 180.0):
+                 doc_type: str = "sales_credit", lock_timeout: float = LOCK_WAIT_SECONDS):
         if not system_url or not username or not password:
             raise MRERPAuthError("system url, username and password are required")
         self.login_url = system_url.rstrip("/")
@@ -122,7 +126,9 @@ class MrErpImport:
     def _mapped(error: SessionError):
         if error.code == "ERR_ACCOUNT_IN_USE":
             return MRERPAccountInUseError(str(error))
-        return MRERPAuthError(str(error)) if error.code == "ERR_AUTH" else MRERPTechnicalError(str(error))
+        mapped = MRERPAuthError(str(error)) if error.code == "ERR_AUTH" else MRERPTechnicalError(str(error))
+        mapped.temporary = error.temporary
+        return mapped
 
     def _prepare(self, module) -> None:
         """登录 + 选账套（幂等）；idus 从这次要导入的模块页抓（旧版 prepare(formupload) 同法）。"""

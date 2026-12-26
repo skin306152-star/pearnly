@@ -389,7 +389,8 @@
 		// 科目不能记账：服务端按原文说清是哪个科目（`reason_label`，`express_rules.push.account_refusal`）
 		const coded = code && code !== "ACCOUNT_NOT_POSTABLE" && __(`express.error.${code}`) !== `express.error.${code}` ? `express.error.${code}` : "";
 		// MR.ERP 账本的单（同 `express.pending.reason_label`）：结果不明一句；共用层的「码」「码:细节」「码; 原文」用 `mrerp.error.<码>`
-		const bare = (info.reason || "").match(/^(ERR_[A-Z0-9_]+|[a-z][a-z0-9_]*)(?=$|[:;])/)?.[1];
+		// 没发出去、等着自动再试的（`mrerp.contracts.RETRY`）：说上一次为什么没成
+		const bare = (info.reason || "").replace(/^mrerp\.retry:\d+:/, "").match(/^(ERR_[A-Z0-9_]+|[a-z][a-z0-9_]*)(?=$|[:;])/)?.[1];
 		// 写入前通用检查的码（low_confidence:vendor_missing、bad_or_missing_date…，同 `express.pending.reason_label`）用 `express.fail.<码>`
 		const mrerp = (info.reason || "").startsWith("mrerp.result_unknown") ? "mrerp.reason.resultUnknown"
 			// 票上缺了哪几项（low_confidence:supplier_missing,…）：服务端拼好的那句（`reason_label`）

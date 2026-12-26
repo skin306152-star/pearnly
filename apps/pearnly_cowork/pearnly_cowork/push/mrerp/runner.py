@@ -14,15 +14,19 @@
     实际单号；「发票号已存在」也要在所选菜单查到才算已推过；受理了却查不到 = 结果不明（放开写者锁、不自动重推，
     同导入确认发出后异常）。菜单定不下来（要人选 / 选过的失效 / 没有已关联日记账的）在导入前停下、转人工；
     这次读到的菜单选项存回连接，给选择入口用；
-  · 不自动重试（旧版 MR.ERP 同样不重试）；银行流水佐证未接（付款判定仍按人工选择 → 票面）；
+  · 没发出去的自动再试（12-26，有意变化：旧版一次就转人工；两产品同一条规则 `pearnly_core.mrerp.push.again`）：连不上的共试 3 次、
+    隔 1 分钟与 5 分钟，同账号的锁等不到的不计次数，都退回待发送、由 :func:`tick` 到点再排。次数同 Express 记在 ``wire_attempt``。
+    导入确认发出过的不在内；
+  · 银行流水佐证未接（付款判定仍按人工选择 → 票面）；
   · 交给代录的记录（``entry_mode=operator``，ADR-026 第 1 条，2026-11-03）不领、不排：由选定电脑的 CC 桌面版在网页里录；
   · 同账号互斥（ADR-026 第 8 条，2026-11-02）：账号正被 CC 桌面版代录占着时不领、照旧待发送（`account_busy`），
-    不算失败、不转人工；代录放开账号（或电脑不在、租约过期）后由定时巡检再排。
+    不算失败、不转人工；代录放开账号（或电脑不在、租约过期）后由 :func:`tick` 再排。
 """
 from __future__ import annotations
 
 import json
 import logging
+from datetime import timedelta
 
 import frappe
 
@@ -36,6 +40,7 @@ from pearnly_cowork.connections import service as connections
 from pearnly_core.express_rules.push import common
 # 一次导入的执行（纯网络）在共用层（2026-11-03 搬去，ERP 接 MR.ERP 导入直写同用一份）；本模块对外名 `execute` 照旧。
 from pearnly_core.mrerp.push.execute import execute  # noqa: F401
+from pearnly_core.mrerp.push import again
 from pearnly_cowork.push import recheck
 from pearnly_cowork.push.native import service as ledger
 from pearnly_cowork.push.native.contracts import ReservationContext
@@ -58,13 +63,26 @@ def dispatch_next(connection):
     """同一连接串行：一条结束后接着排最早一条待发送的 MR.ERP 记录。"""
     # 代录记录（`entry_mode=operator`，ADR-026）由选定电脑的 CC 桌面版领，不在这里排；它们都带 ``route_device``，直写的 MR.ERP
     # 记录没有（`assistant.tools._submit_one` 只给 Express 与 MR.ERP 代录传），先在查询里排掉，再逐条按载荷核一次
-    rows = frappe.db.sql("""SELECT name, target_json, payload_json FROM `tabCowork Push Record`
-        WHERE connection=%s AND status='pending' AND COALESCE(result_unknown,0)=0 AND COALESCE(route_device,'')=''
-        ORDER BY created_at, name LIMIT 20""", (connection,), as_dict=True)
+    # 没到再试时候的跳过（``wire_attempt`` = 下一次是第几次，上一次的结束时刻在那次尝试上），后面到点的照排
+    now = ledger.now_utc()
+    rows = frappe.db.sql("""SELECT r.name, r.target_json, r.payload_json FROM `tabCowork Push Record` r
+        LEFT JOIN `tabCowork Push Attempt` a ON a.name=r.active_attempt
+        WHERE r.connection=%s AND r.status='pending' AND COALESCE(r.result_unknown,0)=0 AND COALESCE(r.route_device,'')=''
+            AND (COALESCE(r.wire_attempt,0)<2 OR a.completed_at IS NULL OR a.completed_at<=IF(r.wire_attempt=2,%s,%s))
+        ORDER BY r.created_at, r.name LIMIT 20""",
+        (connection, *(now - timedelta(seconds=again.delay(attempt)) for attempt in (2, 3))), as_dict=True)
     for row in rows:
         if (json.loads(row.target_json or "{}").get("adapter")) == "mrerp" and not is_operator(row.payload_json):
             dispatch(row.name)
             return
+
+
+def tick():
+    """每分钟：等账号的、到点自动再试的待发送记录重新排上（同 ERP `mrerp.push.poll`）。只排队，不判过期——那是 :func:`sweep` 的事。"""
+    for connection in frappe.db.sql_list("""SELECT DISTINCT r.connection FROM `tabCowork Push Record` r
+            JOIN `tabCowork ERP Connection` c ON c.name=r.connection
+            WHERE r.status='pending' AND COALESCE(r.result_unknown,0)=0 AND c.adapter='mrerp'"""):
+        dispatch_next(connection)
 
 
 def sweep():
@@ -143,6 +161,8 @@ def run(record):
         logger.error("[mrerp-push] outcome of %s not recorded after retries: status=%s docnum=%s", record,
                      outcome.get("status"), outcome.get("docnum") or "")
         return
+    if outcome.get("again"):
+        return  # 连不上 / 账号正忙：同连接的下一条这会儿也一样，不接着试，由 :func:`tick` 每分钟排
     dispatch_next(row.connection)
 
 
@@ -162,7 +182,7 @@ def _conclude(record, context, adapter, fence, token, outcome):
     else:
         success = outcome["status"] == "success"
         ledger.ack(record, context=context, adapter=adapter, fence=fence, attempt_token=token, success=success,
-                   outcome=common.STAGE_SUCCESS if success else common.STAGE_NEEDS_REVIEW,
+                   outcome=common.STAGE_SUCCESS if success else again.stage(outcome),
                    express_docnum=outcome.get("docnum"), error=None if success else outcome["reason"],
                    meta=outcome.get("meta"))
     frappe.db.commit()

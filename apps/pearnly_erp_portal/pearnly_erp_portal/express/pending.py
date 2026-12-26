@@ -103,6 +103,7 @@ CODES = {"PERIOD_LOCKED": "express.reason.periodLocked", "STOCK_INSUFFICIENT": "
 # 大写 ERR_ 码与小写防呆码），
 # 译文在 `mrerp.error.<码>`（同 Cowork `intake.error.<码>` 的四语），没有译文的原样
 MRERP_UNKNOWN = "mrerp.result_unknown"
+MRERP_RETRY = "mrerp.retry:"  # 「mrerp.retry:<第几次>:<上一次的原因>」（`mrerp.contracts.RETRY`）
 _MRERP_CODE = re.compile(r"^(ERR_[A-Z0-9_]+|[a-z][a-z0-9_]*)(?=$|[:;])")  # 共用层的 ERR_ 码与防呆码（mrerp_credit_note、date_future…）
 _BARE_CODE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$")
 # 「码:细节」也只是码（low_confidence:vendor_missing,invoice_no_missing）：没有译文时同样不原样给人看
@@ -191,6 +192,8 @@ def known_label(reason) -> str:
         return _(REASONS[reason])
     if reason.startswith(MRERP_UNKNOWN):
         return _("mrerp.reason.resultUnknown")
+    if reason.startswith(MRERP_RETRY):  # 没发出去、等着自动再试：说上一次为什么没成
+        return known_label(reason[len(MRERP_RETRY):].partition(":")[2])
     from pearnly_core.express_rules.push import missing
 
     lacking = missing.items(reason)  # 票上缺了哪几项：写出来（用户 12-26）；分不出的旧码照下面那句

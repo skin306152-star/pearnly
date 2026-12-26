@@ -20,6 +20,7 @@ from pearnly_core.cc_desktop.wire import ack_rules
 from pearnly_core.express_rules.push import credit_days, pack_lines
 from pearnly_core.express_rules.push.choices import PARTY_REFUSALS
 from pearnly_core.mrerp import item_units, new_units
+from pearnly_core.mrerp.push import again
 
 LEDGER_MRERP = "mrerp"
 # 单据上的账本原因码（``ledger_reason``）：MR.ERP 这一条自己的
@@ -28,6 +29,9 @@ NO_LOGIN = "mrerp.login_missing"               # 连接还没在 CC 桌面版里
 ACCOUNT_BUSY = "mrerp.account_busy"            # 这个 MR.ERP 账号正被代录占着：等账号（不算失败）
 IMPORTING = "mrerp.importing"                  # 已领、正在导入（进程死掉过期后转结果不明）
 UNKNOWN = "mrerp.result_unknown"               # 导入受理了却查不到 / 发出后出错：可能已落库，不自动重推
+# 没发出去、过一会儿自动再试（排队中的原因，12-26）：``mrerp.retry:<下一次是第几次>:<上一次的原因>``。次数与间隔同 Cowork
+# （`pearnly_core.mrerp.push.again`、`cc_desktop.wire.ack_rules`）；记在原因里，不另加栏
+RETRY = "mrerp.retry"
 # 结果不明由人去 MR.ERP 核对后说「没有入账」（同 Cowork 推送记录的 ``confirmed_not_entered``）：可以再推 / 撤回
 CONFIRMED_NOT_ENTERED = "mrerp.confirmed_not_entered"
 # ERP 里作废以后才知道已经导入了（12-24 起自己的码，文案说 MR.ERP）；以前记的是 Express 那个码，两个都认
@@ -163,8 +167,34 @@ CHOICE_CODES = ("ERR_MRERP_MENU_CHOICE_REQUIRED", "ERR_MRERP_MENU_CHANGED",
                 "ERR_MRERP_DEFAULT_CHOICE_REQUIRED", "ERR_MRERP_DEFAULT_CHANGED")
 
 
-def settle(outcome: dict) -> dict:
-    """导入结论 → 单据账本栏的值（状态码同 `express.contracts`：written / mismatch / held / failed）。"""
+def retry_of(reason) -> tuple:
+    """原因栏 → ``(下一次是第几次, 上一次的原因)``；不是在等再试的回 ``(1, "")``。"""
+    prefix, _sep, rest = str(reason or "").partition(RETRY + ":")
+    attempt, _sep, last = rest.partition(":")
+    return (int(attempt), last) if not prefix and attempt.isdigit() else (1, "")
+
+
+def queued_again(outcome: dict, attempt: int):
+    """没写进去的导入结论要不要回去排着（单据与收款同一处判）→ 排队中的原因；不排（要人处理、次数用完、发出过）回 ``None``。
+    连不上的计次再试；等账号的不计次，排在第几次照旧（第 1 次原因留空，显示「录入中」）。"""
+    reason = str(outcome.get("reason") or "")
+    if outcome.get("status") != "failed" or not outcome.get("again"):
+        return None
+    step = ack_rules.acknowledgement(branch="legacy", attempt=attempt, success=False, outcome=again.stage(outcome), error=reason)
+    if not step.retry:
+        return None
+    if step.attempt < 2:
+        return ""
+    last = reason if step.attempt > attempt else "ERR_TECHNICAL"  # 等账号这一次不算：原因仍是之前连不上
+    return f"{RETRY}:{step.attempt}:{last}"[:500]
+
+
+def settle(outcome: dict, attempt: int = 1) -> dict:
+    """导入结论 → 单据账本栏的值（状态码同 `express.contracts`：written / mismatch / held / failed；没发出去、自动再试的回 queued）。
+    ``attempt``：这是第几次（:func:`retry_of`）。"""
+    waiting = queued_again(outcome, attempt)
+    if waiting is not None:
+        return {"ledger_state": "queued", "ledger_reason": waiting}
     status, reason = outcome.get("status"), str(outcome.get("reason") or "")
     if status == "success":
         # 写后核对（共用层读回列表核含税合计，`pearnly_core.mrerp.push.readback.amount_check`）核不上：同 Express 的
@@ -210,4 +240,4 @@ def needed(menu_view: dict, master_view: dict, direction: str, kinds: tuple = No
 
 
 __all__ = ["ACCOUNT_BUSY", "CHOICE", "CONFIRMED_NOT_ENTERED", "DOCNUM_MAX", "IMPORTING", "LEDGER_MRERP", "MOVED_DURING_IMPORT",
-           "NOT_CONFIGURED", "NO_LOGIN", "UNKNOWN", "checked", "history", "mark_expensed_vat", "history_id", "needed", "payload", "products", "settle"]
+           "NOT_CONFIGURED", "NO_LOGIN", "RETRY", "UNKNOWN", "checked", "history", "mark_expensed_vat", "history_id", "needed", "payload", "products", "queued_again", "retry_of", "settle"]

@@ -9,9 +9,7 @@ from __future__ import annotations
 import logging
 from copy import deepcopy
 
-from pearnly_core.session_lock import SessionLockUnavailable
-from pearnly_core.mrerp.push import readback, used_codes
-from pearnly_core.mrerp.push.models import MRERPAccountInUseError, MRERPAuthError, MRERPBusinessError, MRERPTechnicalError
+from pearnly_core.mrerp.push import failure, readback, used_codes
 from pearnly_core.mrerp.push.transport import MrErpImport
 from pearnly_core.mrerp.push.user_data import is_user_data_error
 from pearnly_core.mrerp.push.xlsx.fmt import history_number
@@ -29,14 +27,10 @@ def execute(payload, target, secrets, system_url, today):
         with importer:
             histories, mappings = deepcopy(payload.get("histories") or []), deepcopy(payload.get("mappings") or {})
             result = importer.upload_routed_batch(histories, mappings, today=today)
-    except (MRERPAuthError, MRERPBusinessError, MRERPTechnicalError, SessionLockUnavailable) as error:
-        code = {MRERPAccountInUseError: "ERR_MRERP_ACCOUNT_IN_USE", MRERPAuthError: "ERR_AUTH",
-                MRERPBusinessError: "ERR_BUSINESS", MRERPTechnicalError: "ERR_TECHNICAL"}.get(type(error), "ERR_SESSION_LOCK")
-        text = str(error)
-        return _exception(importer, text if text.startswith(code) else f"{code}: {text}")
     except Exception as error:  # noqa: BLE001 — 契约：任何异常都要落到账本，不冒到队列
-        logger.exception("MR.ERP push raised")
-        return _exception(importer, f"ERR_UNEXPECTED: {type(error).__name__}: {error}")
+        if not isinstance(error, failure.KNOWN):
+            logger.exception("MR.ERP push raised")
+        return _exception(importer, error)
     meta = {"elapsed_ms": result.elapsed_ms, "xlsx_size_bytes": result.xlsx_size_bytes}
     menus = importer.observed_menus
     masters = importer.account_defaults.observed if importer.account_defaults else {}
@@ -66,8 +60,6 @@ def execute(payload, target, secrets, system_url, today):
             "menus": menus, "masters": masters}
 
 
-def _exception(importer, reason):
-    sent = bool(importer and importer.import_sent)
-    return {"status": "unknown" if sent else "failed", "reason": reason[:500],
-            "menus": importer.observed_menus if importer else {},
-            "masters": importer.account_defaults.observed if importer and importer.account_defaults else {}}
+def _exception(importer, error):
+    return failure.outcome(error, sent=bool(importer and importer.import_sent), menus=importer.observed_menus if importer else None,
+                         masters=importer.account_defaults.observed if importer and importer.account_defaults else None)

@@ -43,9 +43,17 @@ def lock_key(system_url, username):
     return f"mrerp|{str(system_url or '').strip().rstrip('/').lower()}|{username}"
 
 
+def _lost(exc) -> bool:
+    """请求没通（连不上、超时、收到一半断了）；地址不对、跳转太多这类再试也一样的不算。"""
+    return isinstance(exc, (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError))
+
+
 class SessionError(Exception):
-    def __init__(self, code, detail=""):
-        self.code = code
+    """``temporary``：连不上（超时、断线、域名解析不了、对方 5xx），过一会儿可能就好；推送据此自动再试（`push.again`）。同是
+    ``ERR_TECHNICAL`` 的「跳离原站点」「选账套回了别的状态」不算。"""
+
+    def __init__(self, code, detail="", *, temporary=False):
+        self.code, self.temporary = code, temporary
         super().__init__(f"{code}: {detail}"[:300])
 
 
@@ -58,7 +66,7 @@ def public_host(url):
     except ValueError:
         raise SessionError("ERR_URL_BLOCKED", url) from None
     except OSError as exc:
-        raise SessionError("ERR_TECHNICAL", f"resolve {url}: {exc}") from None
+        raise SessionError("ERR_TECHNICAL", f"resolve {url}: {exc}", temporary=True) from None
     for info in infos:
         if not ipaddress.ip_address(info[4][0]).is_global:
             raise SessionError("ERR_URL_BLOCKED", f"non-public address for {host}")
@@ -108,9 +116,9 @@ class MrErpSession:
         try:
             response = self._read_within(method, url, within, kwargs) if within else self.http.request(method, url, **kwargs)
         except requests.RequestException as exc:
-            raise SessionError("ERR_TECHNICAL", f"{method} {path}: {type(exc).__name__}") from None
+            raise SessionError("ERR_TECHNICAL", f"{method} {path}: {type(exc).__name__}", temporary=_lost(exc)) from None
         if response.status_code >= 500:
-            raise SessionError("ERR_TECHNICAL", f"{method} {path}: status {response.status_code}")
+            raise SessionError("ERR_TECHNICAL", f"{method} {path}: status {response.status_code}", temporary=True)
         if KICKED_TEXT in (response.text or "")[:4000]:
             self.kicked, self._logged_in, self._selected = True, False, False
             raise SessionError("ERR_ACCOUNT_IN_USE", f"{method} {path}: signed in elsewhere")

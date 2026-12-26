@@ -743,6 +743,20 @@ class ConclusionConflict(unittest.TestCase):
         self.assertIn(("ERP Collection", "COL261116-AB12"), DB.locked[1:])  # 领取之后，记结论前又加锁读了一次
         self.assertEqual(TOLD, ["COL261116-AB12"])
 
+    def test_an_unreachable_mrerp_is_tried_again_without_telling_anyone(self):
+        """12-26：同单据——连不上回「待写入」、次数记在原因里、先不告诉录入的人；没到点不领；第 3 次才失败并告诉一次。"""
+        collection(cash="100.00")
+        lost = {"status": "failed", "reason": "ERR_TECHNICAL: x", "again": "retry"}
+        for attempt, wait in ((2, 60), (3, 300)):
+            calls, saved = self.run_with(lost)
+            self.assertEqual((len(calls), saved["status"], saved["reason"]), (1, contracts.QUEUED, f"mrerp.retry:{attempt}:ERR_TECHNICAL: x"))
+            saved["modified"] = NOW - datetime.timedelta(seconds=wait - 1)
+            self.assertEqual(self.run_with(lost)[0], [])
+            saved["modified"] = NOW - datetime.timedelta(seconds=wait)
+        self.assertEqual(TOLD, [])
+        calls, saved = self.run_with(lost)
+        self.assertEqual((len(calls), saved["status"], saved["reason"], TOLD), (1, contracts.FAILED, "ERR_TECHNICAL: x", ["COL261116-AB12"]))
+
     def test_written_while_the_poll_had_turned_it_unknown_and_then_it_was_withdrawn(self):
         """导入写进了 MR.ERP，此间这笔已被别的路径改过：被巡检转成结果不明的照实记已写入；结果不明后又被撤回的按「写进去后撤回」
         转人工（已撤回 + express.voided_after_write + 单号留着），不记成干净的已写入；没写进去的不盖。"""

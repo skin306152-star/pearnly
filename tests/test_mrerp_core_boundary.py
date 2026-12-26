@@ -28,19 +28,14 @@ EXTRA = {
     # 11-09 风险 7：复用的会话存在不淘汰的状态 Redis（与账号锁同一个，键不带站点前缀，两产品共用）
     "session_cache.py": {"pearnly_core.execution"},
     "kick_mark.py": {"pearnly_core.execution", "sys"},
-    # 2026-11-03 由 Cowork 下沉的执行与读取（纯网络，凭据由调用方交进来）：只经会话 / 导入连网，各拿账号锁
-    "push/execute.py": {"pearnly_core.session_lock"},
+    "push/failure.py": {"pearnly_core.session_lock"},  # 12-26 导入抛出的错误算哪一种：认得「等不到账号锁」
+    # 2026-11-03 由 Cowork 下沉的读取（纯网络，凭据由调用方交进来）：只经会话连网，各拿账号锁
     "menu_read.py": {"pearnly_core.session_lock"},
     "collect.py": {"time", "pearnly_core.session_lock"},
     # 11-14 公司接入第 3 批：整读主档（导出页与结存报表的 xlsx 用标准库读），经共用会话入口
     "master_export.py": {"time", "xml.etree", "pearnly_core.session_lock", "hashlib"},  # 11-22 列表摘要（用时再核探测）
-    # 11-17 ERP 收款直写：收款导入（经导入 5 步与共用会话入口）与读一位客户的未收单（经共用会话入口）
-    "push/receipt.py": {"pearnly_core.session_lock"},
+    # 11-17 ERP 收款直写：读一位客户的未收单（经共用会话入口）
     "receivables.py": {"pearnly_core.session_lock"},
-    # 11-19 ERP 库存单直写：入库 / 出库导入（经导入 5 步与共用会话入口）
-    "push/stock.py": {"pearnly_core.session_lock"},
-    # 调拨 / 调整照网页表单原生保存（经共用会话入口）
-    "push/stock_form.py": {"pearnly_core.session_lock"},
     "item_units.py": {"fractions"},  # 12-24 数量换成 MR.ERP 记账的单位：除不尽的换算率不能先舍入（D-80）
     "push/report_parser.py": {"openpyxl"},
     "push/xlsx/generator.py": {"openpyxl", "openpyxl.styles"},

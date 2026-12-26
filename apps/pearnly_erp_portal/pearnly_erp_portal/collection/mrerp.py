@@ -298,10 +298,20 @@ def dispatch(name):
                    deduplicate=True, enqueue_after_commit=True, timeout=JOB_TIMEOUT_SECONDS, name=name)
 
 
+def _due(row) -> bool:
+    """等着自动再试的到没到点（``modified`` = 上一次领取的时刻）；不是在等再试的一律到了（同 `mrerp.push._due`）。"""
+    from pearnly_core.mrerp.push import again
+
+    from pearnly_erp_portal.mrerp import contracts as mrerp_contracts
+
+    attempt, _last = mrerp_contracts.retry_of(row.reason)
+    return attempt < 2 or again.due(attempt, frappe.utils.get_datetime(row.modified) if row.modified else None, now_datetime())
+
+
 def _claim(name):
     """行锁里从「待写入」领成「写入中」并提交（修改时刻记领取时刻，:func:`poll` 判进程死掉用）；领不到回 None。"""
-    row = frappe.db.get_value(DOCTYPE, name, ["name", "status", "company", "job"], as_dict=True, for_update=True)
-    if not row or row.status != contracts.QUEUED or row.job or not handles(row.company):
+    row = frappe.db.get_value(DOCTYPE, name, ["name", "status", "company", "job", "reason", "modified"], as_dict=True, for_update=True)
+    if not row or row.status != contracts.QUEUED or row.job or not handles(row.company) or not _due(row):
         frappe.db.rollback()
         return None
     from pearnly_erp_portal.mrerp import contracts as mrerp_contracts
@@ -343,14 +353,18 @@ def prepare(doc) -> dict:
 MENU_CODES = ("ERR_MRERP_MENU_CHOICE_REQUIRED", "ERR_MRERP_MENU_CHANGED")
 
 
-def settle(outcome) -> dict:
-    """导入结论 → 收款记录的值：成功 = 已写入 + MR.ERP 单号（列表金额核不上照记已写入、原因记 ``ERR_MRERP_AMOUNT_MISMATCH``）；
+def settle(outcome, attempt=1) -> dict:
+    """导入结论 → 收款记录的值：没发出去、自动再试的回「待写入」（同单据 `mrerp.contracts.queued_again`）；
+    成功 = 已写入 + MR.ERP 单号（列表金额核不上照记已写入、原因记 ``ERR_MRERP_AMOUNT_MISMATCH``）；
     结果不明 = 失败 + ``mrerp.result_unknown: …``（不自动重推）；收款菜单要人选 = 失败 + :data:`MENU_NEEDED`；其余失败照原因。"""
     from pearnly_core.mrerp.push import readback
 
     from pearnly_erp_portal.mrerp import contracts as mrerp_contracts
 
     status, reason = outcome.get("status"), str(outcome.get("reason") or "")
+    waiting = mrerp_contracts.queued_again(outcome, attempt)
+    if waiting is not None:
+        return {"status": contracts.QUEUED, "reason": waiting}
     if status == "success":
         verify = ((outcome.get("meta") or {}).get("verify") or {}).get("state")
         docnum = str(outcome.get("docnum") or "")[:40]
@@ -376,6 +390,7 @@ def run(name):
     row = _claim(name)
     if row is None:
         return
+    attempt = mrerp_contracts.retry_of(row.reason)[0]
     doc = frappe.get_doc(DOCTYPE, name)
     prepared = prepare(doc)
     if "failed" in prepared:
@@ -391,8 +406,9 @@ def run(name):
         push._tell(doc)
         return
     if operator_holds(lock_key(lease["system_url"], lease["username"])):
-        # 这个 MR.ERP 账号正被代录占着：照旧待写入，每分钟再看（不算失败）
-        push._set(name, {"status": contracts.QUEUED, "reason": mrerp_contracts.ACCOUNT_BUSY})
+        # 这个 MR.ERP 账号正被代录占着：照旧待写入，每分钟再看（不算失败）；试过的留着次数
+        push._set(name, {"status": contracts.QUEUED,
+                         "reason": row.reason if attempt > 1 else mrerp_contracts.ACCOUNT_BUSY})
         frappe.db.commit()
         return
     from pearnly_core.mrerp.push.receipt import execute  # 连网的共用层只在导入任务里载入（同 `mrerp.push.run`）
@@ -408,10 +424,12 @@ def run(name):
         frappe.db.rollback()
     # 记结论（④ 按类同 A2 #16，11-28）：导入已经发出、结果在手里，撞冲突只整笔重来记结论这一段，不再导入。原来不在 `retried` 里：
     # 撞一次任务就失败，这笔停在「写入中」，15 分钟后被 :func:`poll` 转成结果不明，已写进 MR.ERP 的也要人工核。用尽照旧抛出。
-    values = conflicts.retried(_conclude, name, settle(outcome))
+    values = conflicts.retried(_conclude, name, settle(outcome, attempt))
     if values and values.get("docnum"):
         request(doc.company, book, doc.customer)  # 写后余额：按这位客户再读一次未收发票
         frappe.db.commit()
+    if values and values.get("status") == contracts.QUEUED:
+        return  # 自动再试：还没有结论，不告诉录入的人
     push._tell(doc)
 
 
@@ -549,7 +567,7 @@ def voided_facts(doc) -> dict:
 
 
 def poll():
-    """（每分钟）等账号的、没排上的待写入再排；「写入中」超过 15 分钟的（进程死了）转结果不明。开关关着什么都不做。"""
+    """（每分钟）等账号的、没排上的、到点自动再试的待写入再排；「写入中」超过 15 分钟的（进程死了）转结果不明。开关关着什么都不做。"""
     if not mrerp.enabled():
         return
     from datetime import timedelta
@@ -560,7 +578,7 @@ def poll():
     stale = now_datetime() - timedelta(minutes=IMPORTING_MINUTES)
     rows = frappe.get_all(DOCTYPE, filters={"status": ["in", [contracts.QUEUED, contracts.WRITING]],  # bounded: 待写入 / 写入中的收款
                                             "job": ["is", "not set"]},
-                          fields=["name", "status", "company", "modified"], order_by="modified asc",
+                          fields=["name", "status", "company", "reason", "modified"], order_by="modified asc",
                           limit_page_length=0)
     for row in rows:
         if not handles(row.company):  # loop-query: 每分钟看待写的收款，公司一般一两家
@@ -575,7 +593,7 @@ def poll():
                         and now.modified and frappe.utils.get_datetime(now.modified) < stale:
                     push._set(row.name, {"status": contracts.FAILED,  # loop-query: 进程死掉的写入中，极少
                                          "reason": f"{mrerp_contracts.UNKNOWN}: ERR_IMPORT_INTERRUPTED"})
-        else:
+        elif _due(row):
             dispatch(row.name)
     frappe.db.commit()
 
