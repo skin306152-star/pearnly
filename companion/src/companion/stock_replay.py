@@ -41,10 +41,13 @@ class Seen:
     cost: Decimal        # 减少行：成本；增加行：照记的货值
     change: Decimal = ZERO   # 平均成本的增加行：重定货值的差额（VALCHG）
     own: bool = False    # 先进先出的增加行：记的是它自己这一批
+    blank: bool = False  # 先进先出的减少行：链上从没有过批，也没有后来的批可取——批号栏空着（真机 N3 q0）
 
     @property
     def head(self) -> str:
         """行上记的批号（MLOTNUM）：先进先出记自己这一批的，被前面卖超的出库取空了还不够时照带「负」标记（客户账套副本里的进货、调入行）。"""
+        if self.blank:
+            return ""
         if self.own:
             return stock_chain.stored_head(self.before)
         return stock_chain.row_head(stock_chain.stored_head(self.before), self.before.bal)
@@ -77,8 +80,15 @@ def walk(moves: Iterable[Move], chain: Chain, lots: Iterable[Lot] = (), *, metho
             out.append(Seen(move, chain, move.value, change=after.val - chain.val - move.value))
             chain = after
         elif move.qty < 0:
+            blank = False
+            if method == FIFO and chain.head in ("", stock_chain.EMPTY_HEAD) and not chain.marked and chain.bal == 0:
+                if lots:   # 链上还没有批、后面有已在账上的批：先成为当前批，行上记它整批（真机 N3 q1：出库排在进货之前，记的是那批 10 / 2,000）
+                    first = lots.pop(0)
+                    chain = replace(chain, head=first.head, bal=first.qty, val=first.value, price=first.price)
+                else:
+                    blank = True
             cost, after, lots = stock_chain.take(chain, -move.qty, method=method, digits=digits, lots=lots, standard=standard)
-            out.append(Seen(move, chain, cost))
+            out.append(Seen(move, chain, cost, blank=blank))
             chain = after
         else:
             out.append(Seen(move, chain, move.value))

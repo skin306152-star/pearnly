@@ -96,7 +96,9 @@ def test_every_price_column_keeps_the_decimals_of_the_setting(book, digits, meth
     lot = _rows(book, "STCRD", DOCNUM=bought.docnum)[0]
     assert lot["LUNITPR"] == lot["XUNITPR"] == float(price_digits.rounded(D(1000) / D(300), most))
     if method == "F":
-        assert line["XTRNVAL"] == float((D(str(lot["LUNITPR"])) * 200).quantize(D("0.01")))
+        # 同一天两张进货，现购 HP 的单号排在赊购 RR 前面：Express 存单即把当天重排，现购那一批（7 个、100）先出，其余 193 个按赊购那批
+        # 的单价（12-26 起后写的进货排到当天已有进货之前时，后面的行跟着重走；以前照写入先后，200 个全按赊购那批）
+        assert line["XTRNVAL"] == float(D(100) + (D(str(lot["LUNITPR"])) * 193).quantize(D("0.01")))
 
 
 def test_no_other_module_rounds_a_price_to_a_fixed_number_of_decimals():
