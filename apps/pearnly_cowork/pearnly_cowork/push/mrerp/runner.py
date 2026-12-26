@@ -82,7 +82,7 @@ def tick():
     for connection in frappe.db.sql_list("""SELECT DISTINCT r.connection FROM `tabCowork Push Record` r
             JOIN `tabCowork ERP Connection` c ON c.name=r.connection
             WHERE r.status='pending' AND COALESCE(r.result_unknown,0)=0 AND c.adapter='mrerp'"""):
-        dispatch_next(connection)
+        dispatch_next(connection)  # loop-query: 有待发送 MR.ERP 记录的连接，一个租户几条
 
 
 def sweep():
