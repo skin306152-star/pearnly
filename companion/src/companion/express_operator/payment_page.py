@@ -6,7 +6,7 @@ Express 第一次保存前进不了付款页（12-24 真机），所以先照旧
 
 步骤（12-24 测试机 2 后台走通现购）：存完停在这张上直接 F7，Express 自己进编辑（先点「编辑」再 F7 弹的是备注框）→ 空行双击开名单 → 敲第一位序号
 弹查找框，敲完回车停到那一行 → 确定 → 单号格带出「前缀 + 单号」→ 回车到付款额
-自动带全额 → 备注框确定后付现金才变 0 → 名单自动再弹一次，取消 → 存盘。名单是画出来的表、读不到选中哪一行，所以选完核单号格的前缀；不对就取消。
+自动带全额 → 备注框确定后付现金才变 0（现销没有备注框，12-26 真机）→ 名单自动再弹一次，取消 → 存盘。名单是画出来的表、读不到选中哪一行，所以选完核单号格的前缀；不对就取消。
 
 不交 AI 接手；配方 ``payment_page.forms`` 里没有的单种根本不会走到这里。"""
 from __future__ import annotations
@@ -18,7 +18,7 @@ from typing import Dict, List, Optional
 from . import contract as K
 from . import payment
 
-STEPS_TO_NOTE = 6  # 从单号格回车到备注框最多几下（日期、户头、金额……）
+STEPS_TO_NOTE = 6  # 从单号格回车到备注框（现销直接到名单）最多几下（日期、户头、金额……）
 
 
 def finish(engine) -> str:
@@ -121,12 +121,13 @@ def _change(engine, docnum: str) -> None:
     for _ in range(STEPS_TO_NOTE):
         before = (engine.state().get("focus") or {}).get("rect")
         engine.act([{"do": "keys", "text": "{ENTER}"}, {"do": "wait", "ms": engine.form.header.get("wait_ms", 350)}])
-        if need(lambda: box("note") or (engine.state().get("focus") or {}).get("rect") != before, "the cursor does not move on") is not True:
+        if need(lambda: box("note", "list") or box("list") or (engine.state().get("focus") or {}).get("rect") != before, "the cursor does not move on") is not True:
             break
-    if not box("note"):
-        raise Unexpected("the note box did not open")
-    engine.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 600}])
-    need(lambda: box("list", "note"), "the list did not open again after the note")
+    if box("note", "list"):
+        engine.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 600}])
+        need(lambda: box("list", "note"), "the list did not open again after the note")
+    elif not box("list"):
+        raise Unexpected("neither the note box nor the list opened")
     engine.act([{"do": "dialog_button", "text": "ยกเลิก"}, {"do": "wait", "ms": 600}])
     need(lambda: not _boxes(engine), "the list did not close")
 
