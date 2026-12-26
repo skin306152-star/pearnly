@@ -163,10 +163,11 @@ def revert(item: Move) -> Move:
 
 
 def move(row: dict, kind: str) -> Move:
-    """刚写的一条 STCRD 库存行 → 它在 STLOC 上的变动（进货为正、销货为负，数量 XTRNQTY、货值 XTRNVAL）。"""
+    """刚写的一条 STCRD 库存行 → 它在 STLOC 上的变动（进货为正、销货为负，数量 XTRNQTY、货值 XTRNVAL；进货行带着成本差额
+    VALCHG 的一并算进货值，12-26 真机）。"""
     sign = Decimal(-1) if kind in (KIND_SALE, KIND_ISSUE) else Decimal(1)
     return Move(str(row["STKCOD"]).strip(), str(row["LOCCOD"]).strip(), sign * _dec(row.get("XTRNQTY")),
-                sign * _dec(row.get("XTRNVAL")), row.get("DOCDAT"), kind)
+                sign * (_dec(row.get("XTRNVAL")) + _dec(row.get("VALCHG"))), row.get("DOCDAT"), kind)
 
 
 # ── 写 ──────────────────────────────────────────────────────────────────────

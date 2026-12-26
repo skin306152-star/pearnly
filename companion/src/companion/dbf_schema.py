@@ -773,7 +773,7 @@ def orgnum_to_branch5(v) -> str:
 RECTYP = {"RR": "3", "HP": "1"}
 
 # GLJNLIT.SEQIT 按分录角色定(标准答案全表一致:采购=0 / 进项税=3 / 应付=6)。
-SEQIT = {"purchase": "0", "input_vat": "3", "ap": "6"}
+SEQIT = {"purchase": "0", "cost_change": "1", "input_vat": "3", "ap": "6"}
 
 JNLTYP_PURCHASE = "04"  # 采购日记账
 ISVAT_VATREC_INPUT = "P"  # 进项税(喂 ภ.พ.30)

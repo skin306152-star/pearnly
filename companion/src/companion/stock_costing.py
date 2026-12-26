@@ -140,6 +140,7 @@ class Line:
     unit_cost: Decimal  # 每个库存单位的成本
     value: Decimal  # 货值（正数）
     fields: Dict[str, Any] = field(default_factory=dict)  # MREMBAL / MREMVAL / MLOTNUM（+ 增加行的 LOTBAL / LOTVAL / LUNITPR）、XUNITPR
+    change: Decimal = Decimal(0)  # 平均成本：这批进货把负结存补回来、剩下的按它的单价重定时的差额（库存卡 VALCHG，带符号）；没重定是 0
 
 
 class Book:
@@ -337,16 +338,23 @@ class Book:
         if unit_cost is None:
             unit_cost = value / qty if qty else Decimal(0)
         head = lot_number(self.docdat, posopr, self.docnum, seq)
+        now = self.chains[slot]
         after, left = self._put(slot, qty, value, head, late=bool(then))
+        # 平均成本卖超后进货：剩下的货按这批单价重定（``stock_chain.put``），差额是卖超那几个的成本，记在进货这一张（12-26 真机 RR0000123：
+        # 卖超 3 个，进 10 × 200，VALCHG -600，总货值与分仓当月货值同减，凭证见 ``purchase_lines.cost_change``）。不记的话总货值比批次链多，
+        # 卖光后永远剩着。别的增加单（调增、退货、盘盈、调入）差额记在哪还没有实录，照旧不记
+        change = after.val - now.val - value if str(posopr) == S.STCRD_POSOPR_PURCHASE and self.methods[stkcod] == stock_chain.AVERAGE \
+            else Decimal(0)
         return self._apply(stkcod, place, qty, value, unit_cost, value, before, after, left, posopr, seq,
-                           leads=not then[1] if then else after.head == head)  # 这一批成为当前批
+                           leads=not then[1] if then else after.head == head, change=change)  # 这一批成为当前批
 
-    def _apply(self, stkcod, place, signed, signed_value, unit_cost, value, before, after, left, posopr, seq, leads=False) -> Line:
+    def _apply(self, stkcod, place, signed, signed_value, unit_cost, value, before, after, left, posopr, seq, leads=False, change=Decimal(0)) -> Line:
         from . import stock_sale  # 主档增减共用 ``stock_sale.move_stmas``（避免循环导入）
 
         here, slot, increase = self.kept(place), self._slot(place), signed > 0
         now = self.now(stkcod)
-        self.totals[stkcod] = (now["totbal"] + signed, _q2(now["totval"] + signed_value))
+        moved = signed_value + change
+        self.totals[stkcod] = (now["totbal"] + signed, _q2(now["totval"] + moved))
         bal, raw = before.bal, stock_chain.stored_head(before)
         if not here and increase and (bal < 0 or before.marked):
             # 主档链上的增加行遇到负结存或「负」标记：只有调增（JU / PI，POSOPR 1）且当天还没有别的明细时照记写前原值（11-25 70EXP\\test
@@ -376,11 +384,13 @@ class Book:
             stkcod, place[1], stock_chain.order_of(posopr, self.docnum, seq), "", Decimal(0), Decimal(0), signed, value,
             stock_chain.lot_price(value, signed, self.digits) if increase else Decimal(0)))
         if here:
-            self.place_values[place] = self.place_values.get(place, Decimal(0)) + signed_value
+            self.place_values[place] = self.place_values.get(place, Decimal(0)) + moved
         # 主档的批次栏 = 这一行走的链写后的样子（分仓计价抄这个仓的链）
-        stock_sale.move_stmas(self.account_dir, stkcod, signed, signed_value, lots=(after.bal, after.val), rec=self.rec,
+        stock_sale.move_stmas(self.account_dir, stkcod, signed, moved, lots=(after.bal, after.val), rec=self.rec,
                               fields={**self.master_fields, "MLOTNUM": stock_chain.stored_head(after)})
-        return Line(unit_cost, value, fields)
+        if change:
+            fields["VALCHG"] = float(change)
+        return Line(unit_cost, value, fields, change)
 
     def chain_writes(self) -> Tuple[Dict[Tuple[str, str], stock_chain.Chain], Dict[Tuple[str, str], Decimal]]:
         """交 ``stock_chain.write``：写后各 (存货, 仓) 的链与本单货值。"""
