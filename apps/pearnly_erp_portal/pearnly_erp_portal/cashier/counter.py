@@ -65,7 +65,13 @@ def products_page(*, terminal=None, search=None, limit=50, start=0) -> dict:
     for row in rows:
         row["warehouse"] = warehouse
         row["qty_on_hand"] = round(totals.get(row["name"], 0.0), 6)
-    return {"items": rows, "total": products.count_products(search=search)}
+    total = products.count_products(search=search)
+    if search and total == 1 and len(rows) == 1:
+        from pearnly_erp_portal.masters import link_search
+
+        # 只搜到一件时收银台会自动进车：靠容错字、去声调才对上的不自动进
+        rows[0]["certain"] = int(link_search.certain("ERP Product", rows[0]["name"], search))
+    return {"items": rows, "total": total}
 
 
 def lookup(value, *, terminal=None) -> dict:

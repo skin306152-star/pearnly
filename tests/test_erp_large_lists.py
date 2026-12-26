@@ -16,7 +16,7 @@ class PagedLists(unittest.TestCase):
                 return [{"total": 3}]  # 计数在数据库里数（list_filters.count 的 COUNT 聚合）
             return ["N1", "N2", "N3"] if kwargs.get("pluck") else [{"name": "N1"}]
 
-        searched = lambda doctype, text: [["searched", doctype, text]] if text else None  # noqa: E731（同一份搜索字段：`link_search.or_filters`）
+        searched = lambda doctype, text, **scope: [["searched", doctype, text]] if text else None  # noqa: E731（同一份搜索字段：`link_search.or_filters`）
         patches = [mock.patch.object(module.frappe, "get_list", side_effect=get_list), mock.patch.object(module.guard, "require")]
         if module.__name__.endswith((".customers", ".suppliers")):
             patches.append(mock.patch("pearnly_erp_portal.masters.link_search.or_filters", side_effect=searched))

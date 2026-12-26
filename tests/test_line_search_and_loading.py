@@ -68,13 +68,20 @@ class ErpFind(unittest.TestCase):
             self.assertEqual(line_flow.match(rows, text), (None, [rows[0][:2]]), text)
 
     def test_another_company_type_with_the_same_name_is_not_taken(self):
-        # 只剩一项会直接选上（`search`），类型不同的是另一家，不能对上
-        self.assertEqual(self.find("บริษัท พลาสติกไทย จำกัด"), (None, []))
-        self.assertEqual(self.find("ห้างหุ้นส่วนจำกัด สยามพลาสติก"), (None, []))
+        # 类型不同的是另一家：一个类型对的都没有时列出来由人点，不直接选上（`certain`）
+        for text, listed in (("บริษัท พลาสติกไทย จำกัด", ["CO-3"]), ("ห้างหุ้นส่วนจำกัด สยามพลาสติก", ["CO-1", "CO-2"])):
+            self.assertEqual([key for key, _label in self.find(text)[1]], listed)
+            self.assertFalse(line_flow.certain(self.ROWS, text), text)
         self.assertEqual(self.find("บริษัท ไม่มีชื่อนี้ จำกัด"), (None, []))
 
-    def test_only_a_company_type_finds_nothing_as_before(self):
-        self.assertEqual(self.find("บริษัท"), (None, []))
+    def test_only_a_company_type_lists_the_companies_of_that_type(self):
+        self.assertEqual([key for key, _label in self.find("บริษัท")[1]], ["CO-1", "CO-2"])
+
+    def test_only_a_plain_single_match_is_taken_for_the_user(self):
+        for text, taken in (("siam steel", True), ("Siam Stel", False), ("พลาสติกไทย", True), ("พล่าสติกไทย", False), ("พลาสติก", False),
+                            ("ไม่มีชื่อนี้", False), ("3", False)):
+            self.assertIs(line_flow.certain(self.ROWS, text), taken, text)
+        self.assertEqual([key for key, _label in self.find("Siam Stel")[1]], ["CO-4"])   # 错一个字的照样列出来
 
     def test_a_partial_code_never_selects(self):
         self.assertEqual(self.find("CO-")[0], None)
@@ -94,9 +101,9 @@ class ErpFindByLedgerAndTaxNumber(unittest.TestCase):
         self.assertEqual(line_flow.match(self.ROWS, "demo02"), ("CO-7", []))
         self.assertEqual(line_flow.match(self.ROWS, " DEMO01 "), ("CO-8", []))
 
-    def test_part_of_the_tax_number_or_folder_lists_the_matches_with_name_hits_first(self):
+    def test_part_of_the_tax_number_or_folder_lists_the_matches_with_code_hits_first(self):
         self.assertEqual([key for key, _label in line_flow.match(self.ROWS, "9921002")[1]], ["CO-7"])
-        self.assertEqual([key for key, _label in line_flow.match(self.ROWS, "demo")[1]], ["CO-9", "CO-7", "CO-8"])
+        self.assertEqual([key for key, _label in line_flow.match(self.ROWS, "demo")[1]], ["CO-7", "CO-8", "CO-9"])   # 编号开头的在名称开头的前面
 
     def test_company_rows_carry_the_tax_number_and_the_ledger_folders(self):
         from pearnly_core.cc_desktop import books

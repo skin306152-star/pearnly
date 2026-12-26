@@ -599,7 +599,7 @@ def matches(item, search) -> bool:
              item.get("amount"), item.get("date"))
     from pearnly_core.desk import text_search
 
-    return text_search.matches((" ".join(str(part or "") for part in parts),), needle)
+    return text_search.matches(parts, needle)
 
 
 def _shown(items) -> list:

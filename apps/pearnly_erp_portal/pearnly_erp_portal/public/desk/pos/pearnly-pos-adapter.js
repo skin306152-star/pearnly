@@ -316,6 +316,7 @@ frappe.provide("frappe.pearnly.pos_next");
 			uom: row.unit || "",
 			price_list_rate: Number(row.unit_price || 0),
 			actual_qty: on_hand,
+			pearnly_certain: row.certain,
 			has_batch_no: 0,
 			has_serial_no: 0,
 			barcode: row.barcode || "",
@@ -924,6 +925,7 @@ frappe.provide("frappe.pearnly.pos_next");
 			// 与**声音**（官方那两声只在"回车"那条路上，而相机是 `set_value()` 回填、没有回车）。
 			add_filtered_item_to_cart() {
 				if (!this.pearnly_scope?.is_active()) return;
+				if (this.items?.[0]?.pearnly_certain === 0) return;  // 靠容错字才搜到的这一件只列出，由人点
 				const out = super.add_filtered_item_to_cart();
 				// 相机扫到的字回填进搜索框 → 官方画出一条并自动进车 —— 这一路官方是**静音**的
 				// （它只在回车那条路上播 `submit`）。按我们旧页面的口径补同一颗音：

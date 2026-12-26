@@ -26,6 +26,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import line, line_session
+from pearnly_core.desk import text_search
 from pearnly_core.line_ui import held_files, pick
 from pearnly_core.line_ui.labels import typed_number
 
@@ -414,10 +415,10 @@ def _search_department(line_user_id, payload, text, reply_token) -> bool:
     if index is not None:
         _choose(line_user_id, payload, batch_fields.KIND, index, reply_token)
         return True
-    words = str(text or "").strip().lower()
-    found = [option for option in _department_ordered(payload)
-             if option["code"] != batch_fields.NONE and words
-             and (words in option["code"].lower() or words in str(option.get("name") or "").lower())]
+    words = str(text or "").strip()
+    hits = text_search.found([option for option in _department_ordered(payload) if option["code"] != batch_fields.NONE], words,
+                             lambda option: (option["code"], option.get("name")))
+    found = [hit.row for hit in hits]
     if not found:
         _ask_department_search(line_user_id, payload, reply_token,
                                note=_("No department matches “{0}”").format(str(text)[:40]))
@@ -426,12 +427,12 @@ def _search_department(line_user_id, payload, text, reply_token) -> bool:
     labels = [_department_label(option) for option in found]
     payload["offered"] = {batch_fields.KIND: [option["code"] for option in found]}
     payload["offered_labels"] = {batch_fields.KIND: labels}
-    if total == 1 and (pick.sure(words) or words == found[0]["code"].lower()):  # 只对上一个：直接选上（用户 12-22：结果唯一不再让人点）
+    if text_search.only(hits) and (pick.sure(words) or words.casefold() == str(found[0]["code"]).casefold()):  # 只对上一个：直接选上（用户 12-22：结果唯一不再让人点）
         _choose(line_user_id, payload, batch_fields.KIND, 0, reply_token, note=labels[0])
         return True
     # 抬头写「找到 N 个部门」（12-17 真机：共用账套那条写成「个账套」，用户同意改）
     text = pick.results(_("Found {0} departments. Tap the number to choose:").format(total), labels, more,
-                        _("Too many matches; type a few more letters to narrow it down"))
+                        _("Too many matches; type a few more letters to narrow it down"), note=_(pick.SIMILAR) if text_search.similar(hits) else "")
     _ask(line_user_id, payload, reply_token, text, [_button(str(index + 1), urlencode({"a": "cowork", "s": batch_fields.KIND, "v": index}))
                                          for index in range(len(found))])
     return True
@@ -533,11 +534,13 @@ def search(line_user_id, text, reply_token) -> bool:
     # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
     total, more, found = len(found), len(found) > MAX_RESULTS, found[:MAX_RESULTS]
     _offer(payload, [row["value"] for row in found], [row["label"] for row in found])
-    if total == 1 and pick.sure(text):  # 只对上一份：直接选上（用户 12-22：结果唯一不再让人点）
+    typed = text
+    if pick.sure(text) and account_search.certain(payload["target"], rows, text):  # 只对上一份：直接选上（用户 12-22：结果唯一不再让人点）
         _choose(line_user_id, payload, "account", 0, reply_token, note=found[0]["label"])
         return True
     text = pick.results(_("Found {0}. Tap the number to choose:").format(total),  # 抬头写找到的总数
-                        [row["label"] for row in found], more, _("Too many matches; type a few more letters to narrow it down"))
+                        [row["label"] for row in found], more, _("Too many matches; type a few more letters to narrow it down"),
+                        note=_(pick.SIMILAR) if account_search.similar(payload["target"], rows, typed) else "")
     items = [_button(str(index + 1), urlencode({"a": "cowork", "s": "account", "v": index}))
              for index in range(len(found))]
     _ask(line_user_id, payload, reply_token, text, items)

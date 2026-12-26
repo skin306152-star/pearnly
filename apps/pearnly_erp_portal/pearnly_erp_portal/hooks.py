@@ -604,9 +604,9 @@ pearnly_navigation[0]["permissions"]["pearnly-collections"] = {"any_role": [_rul
 pearnly_navigation[0]["permissions"]["pearnly-my-collections"] = {"any_role": [_rules.COLLECTOR_ROLE, _rules.ADMIN_ROLE]}
 # 任务管理的默认看板（团队可见、默认三列）在装好 / 升级后建好。
 after_install = ["pearnly_erp_portal.access.setup.sync_roles", "pearnly_erp_portal.team.login_settings.apply",
-                 "pearnly_erp_portal.work.service.ensure_on_migrate"]
+                 "pearnly_erp_portal.work.service.ensure_on_migrate", "pearnly_erp_portal.masters.search_column.ensure"]
 after_migrate = ["pearnly_erp_portal.access.setup.sync_roles", "pearnly_erp_portal.team.login_settings.apply",
-                 "pearnly_erp_portal.work.service.ensure_on_migrate"]
+                 "pearnly_erp_portal.work.service.ensure_on_migrate", "pearnly_erp_portal.masters.search_column.ensure"]
 
 has_permission.update({
     "ERP Stock Entry": "pearnly_erp_portal.inventory.access.entry_permission",

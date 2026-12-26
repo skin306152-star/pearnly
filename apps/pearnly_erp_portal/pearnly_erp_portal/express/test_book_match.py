@@ -308,10 +308,9 @@ class CollectionCustomers(Base):
 
     def test_without_a_read_book_the_erp_ledger_customers_are_used(self):
         self.book_for.return_value = None
-        with patch("pearnly_erp_portal.masters.link_search.count", return_value=0) as count, \
-                patch("pearnly_erp_portal.masters.link_search.rows", return_value=[]):
-            self.assertEqual(self.service.customers("CO-1"), {"items": [], "total": 0})
-        count.assert_called_once()
+        with patch("pearnly_erp_portal.masters.link_search.page", return_value=([], 0)) as page:
+            self.assertEqual(self.service.customers("CO-1"), {"items": [], "total": 0, "certain": False, "similar": False})
+        page.assert_called_once()
 
 
 class Warehouse(Base):

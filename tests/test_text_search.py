@@ -22,8 +22,8 @@ class Pick(unittest.TestCase):
         return [row["code"] for row in text_search.pick(ROWS, text, lambda row: (row["code"], row["name"]))]
 
     def test_words_in_the_typed_order_come_first_then_any_order_and_across_fields(self):
-        self.assertEqual(self.codes("cement 50"), ["C-2", "C-50", "C-1"])
-        self.assertEqual(self.codes("50 cement"), ["C-1", "C-50", "C-2"])
+        self.assertEqual(self.codes("cement 50"), ["C-2", "C-1", "C-50"])   # 同一栏里的先于编码 + 名称跨两栏凑齐的
+        self.assertEqual(self.codes("50 cement"), ["C-1", "C-2", "C-50"])
 
     def test_every_word_is_needed_and_marks_are_plain_text(self):
         self.assertEqual(self.codes("cement 99"), [])
@@ -32,6 +32,72 @@ class Pick(unittest.TestCase):
 
     def test_a_legal_prefix_typed_together_is_split(self):
         self.assertTrue(text_search.matches(["บริษัท ลีฟ จำกัด"], "บริษัทลีฟ"))
+
+
+PARTIES = [("CP-001", "บริษัท ซี.พี.ฟู้ดสโตร์ จำกัด", "0105500000011"), ("CP-003", "บริษัท ซีพี ออลล์ จำกัด (มหาชน)", "0107500000021"),
+           ("CP-005", "ห้างหุ้นส่วนจำกัด ซีรีย์ พีเค การค้า", ""), ("CP-006", "บริษัท พีซี อินเตอร์ฟู้ด จำกัด", ""),
+           ("SM-001", "บริษัท สมชายการค้า จำกัด", "0105500000061"), ("SM-002", "ห้างหุ้นส่วนจำกัด สมชาย การค้า", ""),
+           ("RC-001", "ร้านข้าวสารเจ๊แดง", ""), ("RC-002", "ร้านขาวสะอาดซักรีด", ""), ("HO-001", "บริษัท โฮมโปรดักส์ เซ็นเตอร์ จำกัด (มหาชน)", ""),
+           ("TY-001", "TOYO SEIKO (THAILAND) CO., LTD.", ""), ("JP-1", "ﾀｲﾖｰ産業株式会社", ""), ("CN-1", "永盛（泰国）有限公司", ""), ("กข-0012", "ร้านทองแท้", "")]
+GOODS = [("G1", "ท่อ PVC 1/2 นิ้ว"), ("G2", "ท่อ PVC 12 นิ้ว"), ("G3", "น้ำดื่มสิงห์ 1.5 ลิตร"), ("G4", "ปูนซีเมนต์ตราเสือ 50 กก.")]
+
+
+class Relevance(unittest.TestCase):
+    """12-26：按相关度打分。每条规则有对得上的，也有不该出的。"""
+
+    def codes(self, text, rows=PARTIES):
+        return [hit.row[0] for hit in text_search.found(rows, text, lambda row: row)]
+
+    def check(self, cases, rows=PARTIES):
+        for text, wanted in cases:
+            with self.subTest(text=text):
+                self.assertEqual(self.codes(text, rows), wanted)
+
+    def test_tones_marks_spaces_and_width_do_not_matter(self):
+        self.check([("ซีพี", ["CP-001", "CP-003"]), ("ซี.พี. ฟูดส์", ["CP-001"]), ("ซีพีออล", ["CP-003"]), ("สมชายการค้า", ["SM-001", "SM-002"]),
+                    ("ＴＯＹＯ", ["TY-001"]), ("Toyo-Seiko", ["TY-001"]), ("タイヨー", ["JP-1"]), ("永盛(泰国)", ["CN-1"]), ("ดู", []), ("ดี", [])])
+
+    def test_short_words_must_stand_together_or_alone(self):
+        self.check([("ซี พี", ["CP-001", "CP-003"])])   # 不带出「ซีรีย์ พีเค」「พีซี อินเตอร์ฟู้ด」
+
+    def test_the_same_tone_marks_come_first(self):
+        self.check([("ขาว", ["RC-002", "RC-001"]), ("ข้าว", ["RC-001", "RC-002"])])
+
+    def test_typos_by_length_and_only_when_nothing_else_is_found(self):
+        self.check([("โฮมโปรดัคส์", ["HO-001"]), ("toyx", []), ("toyo seikx", ["TY-001"]), ("สมชายการคา", ["SM-001", "SM-002"]), ("ไม่มีบริษัทนี้", [])])
+
+    def test_the_company_type_typed_leaves_out_the_other_type(self):
+        self.check([("หจก.สมชาย", ["SM-002"]), ("บจก สมชายการค้า", ["SM-001"]), ("สมชาย", ["SM-001", "SM-002"]),
+                    ("บริษัท ทองแท้", ["กข-0012"])])   # 一家公司类型对的都没有：照样列出，由人点
+
+    def test_a_name_that_only_begins_like_a_company_type_is_whole(self):
+        rows = [("1", "รานีการค้า"), ("2", "บริษัท รานีเทรดดิ้ง จำกัด"), ("3", "ร้านอาหารไทย")]
+        self.check([("รานี", ["1", "2"]), ("อาหาร", ["3"]), ("ร้านอาหาร", ["3"])], rows)
+
+    def test_codes_and_tax_ids_ignore_separators(self):
+        self.check([("กข0012", ["กข-0012"]), ("cp001", ["CP-001"]), ("0-1055-00000-06-1", ["SM-001"]), ("๐๑๐๕๕๐๐๐๐๐๐๖๑", ["SM-001"]), ("cp002", [])])
+
+    def test_marks_between_digits_count(self):
+        self.check([("ท่อ 1/2", ["G1"]), ("ท่อ 12", ["G2"]), ("1.5 ลิตร", ["G3"]), ("15 ลิตร", []), ("นำดื่ม สิงห์", ["G3"]), ("ปูน ตราเสือ", ["G4"])], GOODS)
+
+    def test_only_a_plain_single_match_is_taken_for_the_user(self):
+        def only(text):
+            row = text_search.only(text_search.found(PARTIES, text, lambda row: row))
+            return row and row[0]
+        for text, taken in (("โฮมโปรดักส์", "HO-001"), ("โฮมโปรดัคส์", None), ("โฮมโปรดักส", "HO-001"), ("สมชาย", None), ("ข้าวสาร", "RC-001"),
+                            ("ขาวสาร", None), ("cp-001", "CP-001"), ("cp001", None), ("บริษัท ทองแท้", None)):
+            with self.subTest(text=text):
+                self.assertEqual(only(text), taken)
+
+    def test_candidates_are_never_fewer_than_the_matches(self):
+        """库里按 ``stems`` / ``pieces`` 取候选：搜得到的一定在里面。"""
+        for rows in (PARTIES, GOODS):
+            for text in ("ซี.พี. ฟูดส์", "โฮมโปรดัคส์", "toyo seikx", "ท่อ 1/2", "หจก.สมชาย", "กข0012", "永盛 泰国"):
+                query = text_search.Query(text)
+                for hit in text_search.found(rows, text, lambda row: row):
+                    hay = text_search.squeeze(" ".join(hit.row))
+                    wanted = query.pieces if hit.score[0] else query.stems
+                    self.assertTrue((any if hit.score[0] else all)(text_search.squeeze(part) in hay for part in wanted) or query.code in hay, text)
 
 
 class SameRule(unittest.TestCase):

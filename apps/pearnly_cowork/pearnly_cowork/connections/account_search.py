@@ -49,9 +49,11 @@ def label(adapter: object, row: Mapping[str, Any]) -> str:
     return " · ".join(part for part in (company, name) if part)
 
 
-def _haystack(adapter: object, row: Mapping[str, Any]) -> str:
+def _cells(adapter: object, row: Mapping[str, Any]) -> list:
+    """搜得到的几个值：账套名、年度文件夹、公司、法定名、账套键、税号。"""
     attributes = _attributes(row)
-    return " ".join((label(adapter, row), _text(row.get("source_id")), _text(attributes.get("tax_id")))).casefold()
+    return [_text(value) for value in (row.get("label"), attributes.get("root_label"), attributes.get("company"), attributes.get("company_name"),
+                                       *str(row.get("source_id") or "").replace("/", "\\").split("\\"), attributes.get("tax_id"))]
 
 
 def _order(adapter: object, row: Mapping[str, Any]):
@@ -66,12 +68,22 @@ def _order(adapter: object, row: Mapping[str, Any]):
 
 
 def search(adapter: object, rows: Iterable[Any] | None, query: object) -> list[dict[str, str]]:
-    """→ 匹配的账套 `[{value: 账套键, label: 全名}]`，按上面的顺序；没有词就返空。"""
-    if not text_search.words(_text(query)):
-        return []
-    found = text_search.pick(sorted(usable(adapter, rows), key=lambda row: _order(adapter, row)), _text(query),
-                             lambda row: (_haystack(adapter, row),))
+    """→ 匹配的账套 `[{value: 账套键, label: 全名}]`，像的在前（`text_search`）、同分按上面的顺序；没有词就返空。"""
+    found = [hit.row for hit in _hits(adapter, rows, query)]
     return [{"value": _text(row.get("source_id")), "label": text} for row, text in zip(found, labels(adapter, found))]
+
+
+def _hits(adapter, rows, query) -> list:
+    return text_search.found(sorted(usable(adapter, rows), key=lambda row: _order(adapter, row)), _text(query), lambda row: _cells(adapter, row))
+
+
+def certain(adapter: object, rows: Iterable[Any] | None, query: object) -> bool:
+    """只对上一份、且不靠容错（`text_search.only`）：能替人直接选上。"""
+    return text_search.only(_hits(adapter, rows, query)) is not None
+
+
+def similar(adapter: object, rows: Iterable[Any] | None, query: object) -> bool:
+    return text_search.similar(_hits(adapter, rows, query))
 
 
 def labels(adapter: object, rows) -> list:
@@ -82,4 +94,4 @@ def labels(adapter: object, rows) -> list:
     return distinct_labels([label(adapter, row) for row in rows], [_text(row.get("source_id")) for row in rows])
 
 
-__all__ = ["label", "labels", "search", "usable"]
+__all__ = ["certain", "label", "labels", "search", "similar", "usable"]

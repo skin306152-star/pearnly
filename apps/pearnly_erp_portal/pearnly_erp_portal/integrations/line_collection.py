@@ -629,17 +629,18 @@ def _type_book(line_user_id, payload, typed, reply_token):
 
     short = payload.get("book_short") or {}
     labels = payload["books"]
-    exact, found = line_flow.match([(code, label, [code, short.get(code) or ""]) for code, label in labels.items()], typed)
+    rows = [(code, label, [code, short.get(code) or ""]) for code, label in labels.items()]
+    exact, found = line_flow.match(rows, typed)
     if exact:
         return _answer_book(line_user_id, payload, exact, reply_token)
-    if len(found) == 1:
+    if line_flow.certain(rows, typed):
         return _answer_book(line_user_id, payload, found[0][0], reply_token)
     if not found:
         return _ask_book(reply_token, payload, note=_("No match for “{0}”").format(typed[:40]))
     total, more, found = len(found), len(found) > MAX_CHOICES, found[:MAX_CHOICES]
     payload["numbered"] = {"step": "book", "keys": [key for key, _label in found]}  # 打序号选（`_numbered`）
     _save(line_user_id, payload)
-    _ask(reply_token, _found(total, [label for _key, label in found], more),
+    _ask(reply_token, _found(total, [label for _key, label in found], more, line_flow.similar(rows, typed)),
          [_button(str(index), _data("book", key)) for index, (key, _label) in enumerate(found, 1)])  # 账套只放序号（同上）
 
 
@@ -668,17 +669,18 @@ def _type_menu(line_user_id, payload, typed, reply_token):
     from pearnly_erp_portal.integrations import line_flow
 
     labels = payload["menus"]
-    exact, found = line_flow.match([(code, label, [code]) for code, label in labels.items()], typed)
+    rows = [(code, label, [code]) for code, label in labels.items()]
+    exact, found = line_flow.match(rows, typed)
     if exact:
         return _answer_menu(line_user_id, payload, exact, reply_token)
-    if len(found) == 1:
+    if line_flow.certain(rows, typed):
         return _answer_menu(line_user_id, payload, found[0][0], reply_token)
     if not found:
         return _ask_menu(reply_token, payload, note=_("No match for “{0}”").format(typed[:40]))
     total, more, found = len(found), len(found) > MAX_CHOICES, found[:MAX_CHOICES]
     payload["numbered"] = {"step": "menu", "keys": [key for key, _label in found]}  # 打序号选（`_numbered`）
     _save(line_user_id, payload)
-    _ask(reply_token, _found(total, [label for _key, label in found], more),
+    _ask(reply_token, _found(total, [label for _key, label in found], more, line_flow.similar(rows, typed)),
          [_button(text, _data("menu", key)) for text, (key, _label) in zip(choice_labels([label for _key, label in found]), found)])
 
 
@@ -694,13 +696,14 @@ def _type_company(line_user_id, payload, typed, reply_token):
     from pearnly_erp_portal.integrations import line_flow
 
     # 与采购 / 销售选公司同一份（`line_flow.match`）：名称、税号、账套目录名等，不分大小写包含（11-15 真机：按税号找不到）
-    exact, found = line_flow.match(line_flow.company_rows(payload["companies"]), typed)
+    rows = line_flow.company_rows(payload["companies"])
+    exact, found = line_flow.match(rows, typed)
     labels = payload["companies"]
     # 打字选中的（税号、账套名、名称唯一命中）：下一问的第一行是选中的那家，点按钮的有按钮字可看（11-15 真机）
     if exact:
         return _pick_company(line_user_id, payload, exact, reply_token, note=labels.get(exact) or "")
     found = [(key, labels.get(key) or label) for key, label in found]
-    if len(found) == 1:
+    if line_flow.certain(rows, typed):
         return _pick_company(line_user_id, payload, found[0][0], reply_token, note=found[0][1])
     if not found:
         return _ask_company(reply_token, payload, note=_("No match for “{0}”").format(typed[:40]))
@@ -709,17 +712,17 @@ def _type_company(line_user_id, payload, typed, reply_token):
     total, more, found = len(found), len(found) > MAX_CHOICES, found[:MAX_CHOICES]
     payload["numbered"] = {"step": "company", "keys": [key for key, _label in found]}  # 打序号选（`_numbered`）
     _save(line_user_id, payload)
-    _ask(reply_token, _found(total, [label for _key, label in found], more),  # 抬头写找到的总数
+    _ask(reply_token, _found(total, [label for _key, label in found], more, line_flow.similar(rows, typed)),  # 抬头写找到的总数
          [_button(text, _data("company", key)) for text, (key, _label) in zip(choice_labels([label for _key, label in found]), found)])
 
 
 # ── 客户 ────────────────────────────────────────────────────────────────────
 
 
-def _found(total, labels, more) -> str:
+def _found(total, labels, more, near=False) -> str:
     """打字找到的：「找到 N 个」+ 前 12 个编号，还有更多时末行请多输入几个字（共用件 ``line_ui.pick``）。"""
     return pick.results(_("Found {0}. Tap the number to choose:").format(total), labels, more,
-                        _("Too many matches; type a few more letters to narrow it down"))
+                        _("Too many matches; type a few more letters to narrow it down"), note=_(pick.SIMILAR) if near else "")
 
 
 def _ask_customer(reply_token, note="", line_user_id=None, payload=None):
@@ -752,7 +755,7 @@ def _type_customer(line_user_id, payload, typed, reply_token, switching=False):
     payload["named"] = {code: _named(typed, docnums) for code, docnums in (found.get("invoices") or {}).items()}
     exact = [row for row in items if str(row["code"]).casefold() == typed.casefold()]
     # 编号打全，或（名称、税号、电话、发票号）只对上一位：直接选上，不列只有一项的单子（同选公司）
-    if len(exact) == 1 or (len(items) == 1 and (found.get("invoices") or (pick.sure(typed) and not switching))):
+    if len(exact) == 1 or (len(items) == 1 and (found.get("invoices") or (found.get("certain") and pick.sure(typed) and not switching))):
         return _pick_customer(line_user_id, payload, (exact or items)[0]["code"], reply_token)
     if not items:
         if payload.get("reading"):  # 等着读上一位的发票时打的、没找到：说一句，接着等
@@ -765,7 +768,7 @@ def _type_customer(line_user_id, payload, typed, reply_token, switching=False):
     _save(line_user_id, payload)
     # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
     _ask(reply_token, _found(max(len(items), int(found.get("total") or 0)), [f"{row['code']} {row['name']}" for row in items],
-                             int(found.get("total") or 0) > len(items)),
+                             int(found.get("total") or 0) > len(items), found.get("similar")),
          [_button(text, _data("customer", row["code"])) for text, row in zip(choice_labels([row["name"] for row in items]), items)])
 
 
@@ -1041,8 +1044,9 @@ def _type_method(line_user_id, payload, typed, reply_token):
 
     offered = payload.get("offered") or []
     if len(_word(typed)) > 1 and not _numeral(typed):
-        _exact, found = line_flow.match([(key, label, []) for key, label in _unused(payload) if key in offered], typed)
-        if len(found) == 1:
+        rows = [(key, label, []) for key, label in _unused(payload) if key in offered]
+        _exact, found = line_flow.match(rows, typed)
+        if line_flow.certain(rows, typed):
             return _answer_method(line_user_id, payload, found[0][0], reply_token)
         if not found:
             asked = _type_other_customer(line_user_id, payload, typed, reply_token)

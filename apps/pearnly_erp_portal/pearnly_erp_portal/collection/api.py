@@ -171,14 +171,13 @@ def api_collection_choose_menu(company, value, day=None):
 
 @frappe.whitelist()
 def api_collection_customer_search(txt="", company=None, start=0):
-    """客户输入框（官方 Autocomplete 的 ``get_query``）：按编号或名字服务端搜、一次一页，不一次取全。"""
+    """客户输入框（共用的服务端搜索下拉，`public/desk/select.js` 的 ``search_rows``）：一次一页，不一次取全。"""
     from pearnly_erp_portal.collection import service
 
     if not company:
         return []
     found = _explained(service.customers, company, q=txt, start=start, limit=20)
-    # description 放税号：原生 Autocomplete 在本地再按「标签 + 说明 + 值」筛一遍，按税号搜到的不会被筛掉（11-15），下拉第二行就是税号；
-    # 按发票号找到的客户再带上对上的单号（NLT 12-03 #13：不带就被本地那一遍筛掉，打发票号搜不到）
+    # 下拉第二行：税号；按发票号找到的客户再带上对上的单号
     invoices = found.get("invoices") or {}
     return [{"value": row["code"], "label": f"{row['code']} {row['name']}",
              "description": " · ".join(filter(None, [row.get("tax_id") or "", *invoices.get(row["code"], [])]))}
