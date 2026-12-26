@@ -12,6 +12,7 @@ import json
 
 import frappe
 
+from pearnly_core.desk import equal_rows
 from pearnly_core.express_rules.push.choices import item_subject, norm_name
 from pearnly_erp_portal.products import line_rules
 
@@ -75,8 +76,7 @@ def agreed(company, direction, description):
     key = _item_key(description)
     if not key:
         return None
-    rows = frappe.get_all(MEMORY, filters={"company": company, "direction": direction, "item_key": key},
-                          fields=["product", "item_type"], limit_page_length=20)
+    rows = equal_rows.rows(MEMORY, "item_key", key, {"company": company, "direction": direction}, ["product", "item_type"], limit=20)
     found = {(row.product or "", row.item_type or "") for row in rows}
     if len(found) != 1:
         return None

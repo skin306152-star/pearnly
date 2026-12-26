@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+import re
+import unicodedata
 from typing import Any, Callable, Iterable, List
 
 ORDERED, LOOSE, MISS = 0, 1, 2
@@ -17,6 +19,20 @@ ORDERED, LOOSE, MISS = 0, 1, 2
 # 打的字以前缀开头就在前缀后断开，连着打、隔空格打、只打核心名都找得到。
 PREFIXES = ("ห้างหุ้นส่วนจำกัด", "ห้างหุ้นส่วนสามัญ", "ห้างหุ้นส่วน", "บริษัทจำกัด", "บริษัท", "หจก.", "หจก", "หสน.", "บจก.", "บจก",
             "บมจ.", "บจ.", "ร้าน", "นางสาว", "นาย", "นาง", "คุณ")
+
+
+_SARA_AM = re.compile("\u0e4d([\u0e48-\u0e4b]?)\u0e32")  # NFKC 把 ำ 拆成 ํ + า；人也会把声调打在中间
+
+
+def spelled(text) -> str:
+    """「是不是同一个名字」用的写法：全半角、大小写、空白（含不换行空格）归一，泰文声调、标点都照原样留着。"""
+    return " ".join(_SARA_AM.sub("\\1\u0e33", unicodedata.normalize("NFKC", str(text or ""))).split()).casefold()
+
+
+def same(first, second) -> bool:
+    """两个名称 / 编码是不是同一个。库里「等于」不论泰文声调（``utf8mb4_unicode_ci``：ตราเสือ 等于 ตราเสื้อ），拿名称在库里
+    取到的行，自动用上之前都要再过这一道（`desk.equal_rows`；12-26 D-118）。"""
+    return spelled(first) == spelled(second)
 
 
 def words(text) -> list:

@@ -21,6 +21,7 @@ from frappe.utils import now_datetime
 
 from pearnly_core.cc_desktop import books, devices, jobs
 from pearnly_core.cc_desktop.wire import ack_rules, link_contracts, unknown_rules
+from pearnly_core.desk import equal_rows, text_search
 from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import book_questions, choices as choice_rules, line_basis, pack_lines
@@ -192,7 +193,7 @@ def answered_party(doc):
     code = choices.chosen(doc.company, "party", choice_rules.party_document_subject(fields, face["direction"]))
     if not code or code == choice_rules.NEW:
         return ""
-    return frappe.db.get_value(master, {"express_code": code, master_access.OWNER: doc.company, "is_active": 1}, "name") or ""
+    return equal_rows.first(master, "express_code", code, {master_access.OWNER: doc.company, "is_active": 1}) or ""
 
 
 def requeue_several(doctype, name) -> bool:
@@ -1338,9 +1339,11 @@ def link_party(doctype, name, company, code):
     row = frappe.db.get_value(party_doctype, current, ["express_code", "express_company"], as_dict=True)
     if not row or row.express_code or (row.express_company or company) != company:
         return
-    mapped = frappe.db.get_value(party_doctype, {"express_company": company, "express_code": code, "is_active": 1}, "name")
+    mapped = next((row.name for row in frappe.get_all(party_doctype, filters={"express_company": company, "express_code": code, "is_active": 1},
+                                                      fields=["name", "express_code"], limit_page_length=equal_rows.LIMIT)
+                   if text_search.same(row.express_code, code)), None)  # 库里「等于」不论泰文声调（D-118）
     if mapped and mapped != current:
-        _set(doctype, name, {field: mapped})
+        _set(doctype, name, {field: mapped})  # overwrite-ok: mapped 读自对方主档，不是这张单的旧值；单据只改指那个档
         if not frappe.get_all(doctype, filters={field: current, "name": ["!=", name]}, limit=1):
             frappe.db.set_value(party_doctype, current, "is_active", 0, update_modified=False)
         return
@@ -1415,7 +1418,7 @@ def link_products(doctype, name, company, codes, created=()):
             continue
         if _book_name(label) not in {_book_name(line[1]), _book_name(product.product_name)}:
             continue
-        if frappe.db.get_value("ERP Product", {"express_company": company, "express_code": code}, "name"):
+        if equal_rows.first("ERP Product", "express_code", code, {"express_company": company}):
             continue
         if doctype not in LINES:
             shared = _moved_elsewhere(line[0], company)

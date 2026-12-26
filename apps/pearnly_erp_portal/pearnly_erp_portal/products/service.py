@@ -7,7 +7,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import browser_text
-from pearnly_core.desk import list_filters
+from pearnly_core.desk import equal_rows, list_filters
 from pearnly_erp_portal.access import guard, listing, rules
 from pearnly_erp_portal.products import categories, codes, contracts, workbook
 
@@ -139,9 +139,9 @@ def find(field: str, value, company: str | None = None) -> str | None:
     if field not in contracts.UNIQUE_FIELDS or not value:
         return None
     if not company:
-        return frappe.db.get_value(DOCTYPE, {field: value, "express_company": ["is", "not set"]}, "name")
-    found = frappe.db.sql(f"""select name from `tab{DOCTYPE}` where `{field}` = %s
-        and ifnull(express_company, '') in ('', %s) order by ifnull(express_company, '') = '' limit 1""", (value, company))
+        return equal_rows.first(DOCTYPE, field, value, {"express_company": ["is", "not set"]})
+    found = frappe.db.sql(f"""select name from `tab{DOCTYPE}` where {equal_rows.sql(f"`{field}`")}
+        and ifnull(express_company, '') in ('', %s) order by ifnull(express_company, '') = '' limit 1""", (value, value, company))
     return found[0][0] if found else None
 
 

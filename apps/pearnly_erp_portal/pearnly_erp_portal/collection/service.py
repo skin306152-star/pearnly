@@ -18,6 +18,7 @@ from frappe.utils import now_datetime, nowdate
 
 from pearnly_core.cc_desktop import requests
 from pearnly_core.cc_desktop.wire import unknown_rules
+from pearnly_core.desk import equal_rows
 from pearnly_core.express_rules.contracts import codes
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.collection import contracts, snapshot, texts
@@ -349,11 +350,10 @@ def _customer_name(company, code):
     book = _book_customers(company)
     if book is not None:
         return next(row["name"] for row in book if row["code"] == code)  # 编码刚按这张表认过
-    name = frappe.db.get_value(CUSTOMER, {**master_access.ledger_filters(company), "express_code": code, "is_active": 1},
-                               "customer_name")
-    if name is None:
+    found = equal_rows.rows(CUSTOMER, "express_code", code, {master_access.OWNER: company, "is_active": 1}, ["customer_name"])
+    if not found:
         raise contracts.CollectionError(NO_CUSTOMER, {"customer": code})
-    return name
+    return found[0].customer_name
 
 
 # ── 收款方式 ─────────────────────────────────────────────────────────────────

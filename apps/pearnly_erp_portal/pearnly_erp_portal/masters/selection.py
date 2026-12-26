@@ -2,6 +2,7 @@
 import frappe
 from frappe import _
 
+from pearnly_core.desk import equal_rows, text_search
 from pearnly_erp_portal.access import guard, rules
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.masters import access as master_access
@@ -50,8 +51,10 @@ def match_party(kind, name, *, tax_id=None, branch_type=None, branch_no=None, co
         filters[title] = name
     else:
         return None
-    rows = for_company(frappe.get_all(doctype, filters=filters, fields=["name", master_access.OWNER, title],
-                                      limit_page_length=50), company)
+    rows = frappe.get_all(doctype, filters=filters, fields=["name", master_access.OWNER, title], limit_page_length=50)
+    if not tax_id:
+        rows = [row for row in rows if text_search.same(row.get(title), name)]  # 库里「等于」不论泰文声调（D-118）
+    rows = for_company(rows, company)
     if len(rows) > 1 and not tax_id:
         rows = _in_use(kind, rows, name, title, company)
     if len(rows) > 1:
@@ -138,10 +141,9 @@ def own_unit(product_doc, unit):
 
 def match_product(description, company=None):
     """明细行按品名认商品（没选商品时）：``(商品, 认出几条)``。按 :func:`for_company` 只在这家公司该用的商品里认；
-    认出不止一条时商品给 None，调用方按各自口径处理（要人选）。"""
-    rows = frappe.get_all("ERP Product", filters={"product_name": description, "is_active": 1},
-                          fields=["name", master_access.OWNER, "express_code", "code", "express_stock"],
-                          limit_page_length=50)
+    认出不止一条时商品给 None，调用方按各自口径处理（要人选）。只差泰文声调的是另一件（`equal_rows`），不认。"""
+    rows = equal_rows.rows("ERP Product", "product_name", description, {"is_active": 1},
+                           ["name", master_access.OWNER, "express_code", "code", "express_stock"])
     rows = for_company(rows, company)
     for prefer in (lambda row: description in (row.get("express_code"), row.get("code")),  # 编码就是品名的那条
                    lambda row: bool(row.get("express_stock"))):                          # 库存品
@@ -221,6 +223,7 @@ def api_choices(kind, context, txt="", scan=False, company=None):
         names = [row["name"] for row in product_codes.candidates(text, company, rows_of=rows_of)]
         rows = frappe.get_all(doctype, filters=filters, or_filters=[["name", "in", names or [""]], [title, "=", text]],
                               fields=fields, order_by=f"{title} asc, name asc", limit_page_length=20)
+        rows = [row for row in rows if row.name in names or text_search.same(row.get(title), text)]  # 只有一件会直接填上（D-118）
     else:
         if not exact:
             # 没公司时打字找：同全部物料 / 客户 / 供应商搜索框的字段（`link_search.or_filters`，S3 12-14：客户、供应商原来另有一份
@@ -228,6 +231,8 @@ def api_choices(kind, context, txt="", scan=False, company=None):
             filters, matches = link_search.masters(doctype, filters, text, read=frappe.get_all)  # 同下面的取数：有录单权限、没有主档权限的人也能选
         rows = frappe.get_all(doctype, filters=filters, or_filters=matches, fields=fields,
                               order_by=f"{title} asc, name asc", limit_page_length=20)
+        if exact:
+            rows = [row for row in rows if any(text_search.same(row.get(field), text) for field in (title, *codes))]
     if company:
         rows.sort(key=lambda row: row.get(master_access.OWNER) != company)
     if kind == "product":

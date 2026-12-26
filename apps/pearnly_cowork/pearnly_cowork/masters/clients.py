@@ -30,6 +30,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
+from pearnly_core.desk import equal_rows
 from pearnly_cowork.access import scope
 from pearnly_cowork.masters import buyer_resolve, client_import, client_records
 
@@ -141,12 +142,17 @@ def _memory_filter(workspace, buyer_name, buyer_tax):
             "buyer_tax": (buyer_tax or "").strip()}
 
 
+def _memory(workspace, buyer_name, buyer_tax, fields) -> list:
+    """这个买家记过的那一行；名称只差泰文声调的是另一家（`equal_rows`，12-26 D-118）。"""
+    filters = _memory_filter(workspace, buyer_name, buyer_tax)
+    return equal_rows.rows(MEMORY, "buyer_name", filters.pop("buyer_name"), filters, fields)
+
+
 def memory_row(workspace, buyer_name, buyer_tax):
     """The learned mapping for this buyer, as ``{client_id, client_name}``, or None."""
     if not buyer_name or not buyer_name.strip():
         return None
-    rows = frappe.get_all(MEMORY, filters=_memory_filter(workspace, buyer_name, buyer_tax),
-        fields=["client"], limit_page_length=1)
+    rows = _memory(workspace, buyer_name, buyer_tax, ["client"])
     client = rows and rows[0].get("client")
     if not client or not frappe.db.exists(CLIENT, {"name": client, "workspace": workspace,
             "enabled": 1}):
@@ -159,8 +165,7 @@ def learn_buyer(workspace, buyer_name, buyer_tax, client):
     """Learn buyer → client: an existing row is re-pointed and counted up, as deployed."""
     if not buyer_name or not buyer_name.strip() or not client:
         return None
-    existing = frappe.get_all(MEMORY, filters=_memory_filter(workspace, buyer_name, buyer_tax),
-        fields=["name"], limit_page_length=1)
+    existing = _memory(workspace, buyer_name, buyer_tax, ["name"])
     if existing:
         row = frappe.get_doc(MEMORY, existing[0]["name"])
         row.client = client

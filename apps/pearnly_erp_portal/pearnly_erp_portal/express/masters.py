@@ -36,6 +36,7 @@ from frappe import _
 from frappe.utils import now_datetime, nowdate
 
 from pearnly_core.cc_desktop import jobs, requests
+from pearnly_core.desk import equal_rows
 from pearnly_core.ledger_sync import emptied_masters
 
 from pearnly_erp_portal.express import bulk, contracts, facts, push, target
@@ -1106,8 +1107,7 @@ def _claimed(doctype, company, code):
     from pearnly_erp_portal.masters import access as master_access
 
     for value in dict.fromkeys((code, _loose(code))):
-        name = frappe.db.get_value(doctype, {master_access.OWNER: company, "express_code": value}, "name",
-                                   order_by="creation asc")
+        name = equal_rows.first(doctype, "express_code", value, {master_access.OWNER: company}, order_by="creation asc")
         if name:
             return name
     return None

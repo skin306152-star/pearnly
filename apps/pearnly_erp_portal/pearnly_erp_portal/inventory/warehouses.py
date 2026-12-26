@@ -13,6 +13,7 @@
 import frappe
 from frappe import _
 
+from pearnly_core.desk import equal_rows
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.masters import company as companies
 
@@ -77,8 +78,7 @@ def resolve(value=None, *, create=False, company=None):
         return None
     if len(value) > 140:
         frappe.throw(_("Invalid value"))
-    name = frappe.db.exists(DOCTYPE, value) or frappe.db.get_value(
-        DOCTYPE, {"warehouse_name": value, "company": company}, "name")
+    name = frappe.db.exists(DOCTYPE, value) or equal_rows.first(DOCTYPE, "warehouse_name", value, {"company": company})
     if name:
         row = frappe.db.get_value(DOCTYPE, name, ["is_active", "company"], as_dict=True)
         if not row or not row.is_active or row.company != company:
@@ -90,7 +90,7 @@ def resolve(value=None, *, create=False, company=None):
         return None
     # Serialize catalog creation, then re-read after a competing transaction commits.
     frappe.db.sql("select name from `tabDocType` where name=%s for update", (DOCTYPE,))
-    name = frappe.db.get_value(DOCTYPE, {"warehouse_name": value, "company": company}, "name")
+    name = equal_rows.first(DOCTYPE, "warehouse_name", value, {"company": company})
     if name:
         return name
     doc = frappe.get_doc({"doctype": DOCTYPE, "warehouse_name": value, "company": company,

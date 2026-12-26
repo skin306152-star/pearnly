@@ -1010,6 +1010,8 @@ def _line_history(company, direction, result, descriptions) -> dict:
     没有按名称）；销售看这家客户的销售单行（销售单头不存税号：按挂的客户档的税号，没有按单头买方名称）。"""
     import re
 
+    from pearnly_core.desk import equal_rows
+
     names = sorted({" ".join(str(name).split()) for name in descriptions if str(name or "").strip()})
     side = "supplier" if direction == "purchase" else "buyer"
     tax = re.sub(r"\D", "", str(result.get(f"{side}_tax_id") or ""))
@@ -1019,7 +1021,7 @@ def _line_history(company, direction, result, descriptions) -> dict:
     marks = ", ".join(["%s"] * len(names))
     product = """LEFT JOIN `tabERP Product` pr ON pr.name = l.product"""
     if direction == "purchase":
-        match, value = ("p.supplier_tax_id = %s", tax) if len(tax) == 13 else ("p.supplier_name = %s", party)
+        match, value = ("p.supplier_tax_id = %s", (tax,)) if len(tax) == 13 else (equal_rows.sql("p.supplier_name"), (party, party))
         query = f"""SELECT l.description AS description, l.item_type AS item_type, l.product AS product,
                 pr.is_active AS product_active
             FROM `tabPurchase Line` l JOIN `tabPurchase Document` p ON p.name = l.parent AND l.parenttype = 'Purchase Document'
@@ -1027,7 +1029,7 @@ def _line_history(company, direction, result, descriptions) -> dict:
             WHERE p.company = %s AND {match} AND p.status = 'submitted' AND l.description IN ({marks})
             ORDER BY p.creation DESC LIMIT {LINE_HISTORY_ROWS}"""
     else:
-        match, value = ("c.tax_id = %s", tax) if len(tax) == 13 else ("s.buyer_name = %s", party)
+        match, value = ("c.tax_id = %s", (tax,)) if len(tax) == 13 else (equal_rows.sql("s.buyer_name"), (party, party))
         query = f"""SELECT l.description AS description, l.item_type AS item_type, l.product AS product,
                 pr.is_active AS product_active
             FROM `tabERP Sales Document Line` l JOIN `tabERP Sales Document` s ON s.name = l.parent
@@ -1036,7 +1038,7 @@ def _line_history(company, direction, result, descriptions) -> dict:
             {product}
             WHERE s.company = %s AND {match} AND s.status = 'submitted' AND l.description IN ({marks})
             ORDER BY s.creation DESC LIMIT {LINE_HISTORY_ROWS}"""
-    rows = frappe.db.sql(query, (company, value, *names), as_dict=True)
+    rows = frappe.db.sql(query, (company, *value, *names), as_dict=True)
     found = {}
     for row in rows:
         key = line_key(row.description)

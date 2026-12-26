@@ -12,7 +12,7 @@ import frappe
 from frappe import _
 from frappe.utils import now, nowdate
 
-from pearnly_core.desk import list_filters
+from pearnly_core.desk import equal_rows, list_filters
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.masters import company as companies, document_search
 from pearnly_erp_portal.purchasing import contracts, settings
@@ -90,7 +90,7 @@ def _resolve_supplier(supplier, supplier_name):
     name = (supplier_name or "").strip()
     if not name:
         return None, supplier_name
-    matched = frappe.db.get_value("ERP Supplier", {"supplier_name": name}, "name")
+    matched = equal_rows.first("ERP Supplier", "supplier_name", name)
     return matched, name
 
 
