@@ -106,6 +106,8 @@ def lot_heads(account_dir, codes, marked=None) -> Dict[str, str]:
     return out
 
 
+# 平均成本把负结存补回来时记差额（VALCHG）的增加行：进货、调增 / 完工收货、盘盈
+COST_CHANGE_POSOPR = frozenset({S.STCRD_POSOPR_PURCHASE, S.STCRD_POSOPR_RECEIVE, S.STCRD_POSOPR_COUNT})
 _FIRST_LOT_ITSELF = frozenset({S.STCRD_POSOPR_PURCHASE, "2"})  # 进货、退货：先进先出的第一批明细记自己
 
 
@@ -365,9 +367,10 @@ class Book:
         # 平均成本卖超后进货：剩下的货按这批单价重定（``stock_chain.put``），差额是卖超那几个的成本，记在进货这一张（12-26 真机 RR0000123：
         # 卖超 3 个，进 10 × 200，VALCHG -600，总货值与分仓当月货值同减，凭证见 ``purchase_lines.cost_change``）。不记的话总货值比批次链多，
         # 卖光后永远剩着。补录的按它那天的位置算（那天不欠货就没有差额；后面的旧行交 ``finish`` 重算）。真表的货值栏是浮点，差额取到分。
-        # 别的增加单（调增、退货、盘盈、调入）差额记在哪还没有实录，照旧不记
+        # 调增、完工收货、盘盈同样记这一笔差额（12-26 真机 B17 的 JU0000001、B23 的 PI0000001 / TK0000008，都是 VALCHG -600）；
+        # 客户退货、调入的记法另有样本，还没接
         change = Decimal(0)
-        if str(posopr) == S.STCRD_POSOPR_PURCHASE and self.methods[stkcod] == stock_chain.AVERAGE:
+        if str(posopr) in COST_CHANGE_POSOPR and self.methods[stkcod] == stock_chain.AVERAGE:
             placed = stock_chain.put(before, qty, value, head, method=stock_chain.AVERAGE, digits=self.digits)[0] if then else after
             change = _q2(placed.val - _q2(before.val if then else now.val) - value)
             if then:

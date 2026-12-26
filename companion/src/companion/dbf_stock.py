@@ -57,6 +57,7 @@ from . import stock_chain
 from . import stock_costing
 from . import stock_guard
 from . import stock_location
+from . import stock_recost
 from . import stock_template
 from . import stock_sale
 from . import stock_units
@@ -393,7 +394,7 @@ def write_stock_entry(
             posted = _post(account_dir, kind, docnum, docdat, account, remark, total, inventory, depcod=depcod,
                            userid=userid, today=today, doctype=doctype,
                            jnltyp=book["jnltyp"] if doctype == COUNT else "", by_group=by_group, rec=rec,
-                           recosted=chain_out.get("entries") or [])  # 领用 / 调整照旧 00（已验收），盘点照原生取 ISRUN 的
+                           recosted=chain_out.get("entries") or [], cost_change=chain_out.get("cost_change") or {})  # 领用 / 调整照旧 00（已验收），盘点照原生取 ISRUN 的
             set_running(account_dir, kind, book["prefix"], following, rec)
             stloc_expected, notes = record_locations(account_dir, moves, None, rec)
             chain_expected = stock_chain.write(account_dir, chain_out.get("after", {}), chain_out.get("values", {}), rec=rec)
@@ -559,6 +560,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
     inventory: Dict[str, Decimal] = {}
     by_group: Dict[Tuple[bool, str], Decimal] = {}  # 盘点：(是不是对方科目, 科目) → 借方金额（贷方为负），按明细先后排，同原生
     lines: List[Dict] = []
+    changed: Dict[str, Any] = {}   # 补回负结存的差额怎么进凭证：{"merged": 并进对方那一行的, "lines": {销货成本科目: 另加一行的借方}}
     perpetual = _perpetual(account_dir)  # 定期盘存账套不过账，也就不查存货科目组（验收 10-25：缺组时原来报笼统的写盘失败）
     main = account_rules.main_location(account_dir)
     places = [(match["stkcod"], stock_location.location_at(locations, index) or main) for index, match in enumerate(found)]
@@ -633,11 +635,19 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
             total += signed_value
             if value and perpetual:
                 inventory_account, cost_account = stock_sale.stock_accounts(account_dir, match.get("acccod") or "")
-                inventory[inventory_account] = inventory.get(inventory_account, Decimal(0)) + signed_value
+                # 平均成本、这一行把负结存补回来：存货只进「货值 + 差额」（差额为负）。对方科目就是这件货的销货成本科目时两边同减、
+                # 不另加行（12-26 真机 B17 调增、B23 盘盈：借存货 1,400 / 贷 51-01 1,400）；对方是别的科目时对方照记全额，另加一行
+                # 借销货成本（B23 完工收货：借存货 1,400、贷 11-04-03 2,000、借 51-01 600，摘要是 Express 那一句）
+                posted = signed_value + out.change
+                inventory[inventory_account] = inventory.get(inventory_account, Decimal(0)) + posted
+                if out.change and (account or cost_account) == cost_account:
+                    changed["merged"] = changed.get("merged", Decimal(0)) + out.change
+                elif out.change:
+                    changed.setdefault("lines", {})[cost_account] = changed.get("lines", {}).get(cost_account, Decimal(0)) - out.change
                 if count and not account:
                     if (True, cost_account) not in by_group and not account_rules.postable_account(account_dir, cost_account):
                         raise _WriteError(f"{doctype} account {cost_account!r} of item {stkcod} is not a postable account", ERR_ACCOUNT)
-                    for key, amount in (((False, inventory_account), signed_value), ((True, cost_account), -signed_value)):
+                    for key, amount in (((False, inventory_account), posted), ((True, cost_account), -posted)):
                         by_group[key] = by_group.get(key, Decimal(0)) + amount
             lines.append(dbf_detail.line_mode(seq, str(item.get("name") or ""), stkcod, mode=stock_sale.ITEM_MODE))
     finally:
@@ -649,6 +659,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
         moves.extend(settled.moves)
     if chain_out is not None:
         chain_out["entries"] = settled.entries
+        chain_out["cost_change"] = changed
     if book.by_place and chain_out is not None:
         after, values = book.chain_writes()
         chain_out.update({"after": after, "values": values})
@@ -669,15 +680,17 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
 
 
 def _post(account_dir, kind, docnum, docdat, account, remark, total, inventory, *, depcod, userid, today, doctype="",
-          jnltyp="", by_group=(), recosted=(), rec: W.Recorder) -> List[Tuple]:
+          jnltyp="", by_group=(), recosted=(), cost_change=None, rec: W.Recorder) -> List[Tuple]:
     """凭证（日记账取 ISRUN 那一行的，没有是 00）。定期盘存账套、零金额不过账 → []；否则回写下的分录 ``[(借贷, 科目, 金额)]``。
     盘点调整 TK 的摘要照原生「ตรวจนับสินค้า + 单号」（实录第 9 条），不用备注；``by_group``：盘点按科目组分好的 ``[(科目, 借方金额)]``。"""
-    if not _perpetual(account_dir) or not (by_group or any(inventory.values())):
+    # 存货净额刚好是 0、却有另加的成本差额行（恰好补平负结存、对方又是别的科目）：照样过账，对方那一行与差额行都要有
+    if not _perpetual(account_dir) or not (by_group or any(inventory.values()) or (cost_change or {}).get("lines")):
         if recosted:   # 本单自己不过账，改到的旧凭证照样标待重算
             rec.extend(glbal_mark.ops(account_dir, list(recosted)))
         return []
     descrp = _fit(f"{_DESCRIPTION[COUNT]} {docnum}" if doctype == COUNT else remark or f"{_DESCRIPTION[kind]} {docnum}", 50)
     rows: List[Tuple[str, str, Decimal]] = []
+    extra: List[Tuple[str, str, Decimal]] = []
     if by_group:
         rows += [(S.TRNTYP_DEBIT if amount > 0 else S.TRNTYP_CREDIT, acc, abs(amount)) for acc, amount in by_group]
     elif kind == ISSUE:
@@ -686,8 +699,13 @@ def _post(account_dir, kind, docnum, docdat, account, remark, total, inventory, 
     else:
         rows += [(S.TRNTYP_DEBIT if amount > 0 else S.TRNTYP_CREDIT, acc, abs(amount))
                  for acc, amount in inventory.items() if amount]
-        if total:
-            rows.append((S.TRNTYP_CREDIT if total > 0 else S.TRNTYP_DEBIT, account, abs(total)))
+        against = total + (cost_change or {}).get("merged", Decimal(0))   # 对方就是销货成本科目的行：差额并进来，两边同数
+        if against:
+            rows.append((S.TRNTYP_CREDIT if against > 0 else S.TRNTYP_DEBIT, account, abs(against)))
+        # 对方是别的科目：另加一行借销货成本（摘要见下）
+        extra = [(S.TRNTYP_DEBIT if amount > 0 else S.TRNTYP_CREDIT, acc, abs(amount))
+                 for acc, amount in ((cost_change or {}).get("lines") or {}).items() if amount]
+        rows += extra
     departmental = _department_accounts(account_dir)
     journal = _open(account_dir, "GLJNL", dbf.READ_ONLY)
     try:
@@ -701,8 +719,10 @@ def _post(account_dir, kind, docnum, docdat, account, remark, total, inventory, 
         journal.close()
     entries = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
     stamp = {"CHGDAT": today, "CHGTIM": _dt.datetime.now().strftime("%H%M")} if native else {}
-    written = [{**_gl_line(docnum, SEQIT, docdat, acc, descrp, side, _q2(amount), "" if doctype == COUNT else depcod, departmental), **stamp}
-               for side, acc, amount in rows]
+    adjusted = len(rows) - len(extra)   # 这之后的行是成本差额那几行
+    written = [{**_gl_line(docnum, SEQIT, docdat, acc, stock_recost.COST_CHANGE_TEXT if at >= adjusted else descrp, side, _q2(amount),
+                           "" if doctype == COUNT else depcod, departmental), **stamp}
+               for at, (side, acc, amount) in enumerate(rows)]
     try:
         for line in written:
             rec.append("GLJNLIT", S.journal_stamp(entries, _filtered(entries, line)))

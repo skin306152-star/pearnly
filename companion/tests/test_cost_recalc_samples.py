@@ -452,3 +452,47 @@ def test_the_cost_lines_of_an_old_sale_that_come_to_nothing_are_taken_out(book):
     assert _rows(book, "STCRD", DOCNUM=sale)[0]["XTRNVAL"] == 0.0
     after = [(str(r["SEQIT"]).strip(), float(r["AMOUNT"])) for r in _rows(book, "GLJNLIT", VOUCHER=sale)]
     assert after == [row for row in before if row[0] not in ("8", "9")]
+
+
+def _oversold(book):  # noqa: F811
+    """真机「补负结存」各组的底子：进 5 × 100、出 8，结存 -3、货值 0。"""
+    _open_book(book, "A", False)
+    _do(book, IN, "691201", 5, 500)
+    _do(book, OUT, "691205", 8, 0)
+
+
+def _cost_lines(book, docnum):  # noqa: F811
+    return [(str(r["ACCNUM"]).strip(), str(r["TRNTYP"]).strip(), float(r["AMOUNT"]), str(r["DESCRP"]).strip() == stock_recost.COST_CHANGE_TEXT)
+            for r in _rows(book, "GLJNLIT", VOUCHER=docnum)]
+
+
+@pytest.mark.parametrize("doctype,line", [("JU", {"unit_cost": "200"}), ("TK", {"unit_cost": "200"})], ids=["调增", "盘盈"])
+def test_an_increase_whose_other_side_is_the_cost_account_takes_the_cost_change_on_both_sides(book, doctype, line):  # noqa: F811
+    """真机 B17 调增 JU0000001、B23 盘盈 TK0000008（底子 -3 / 0，补 10 × 200）：库存卡 VALCHG -600、写前 -3 且批号带负标记；
+    对方科目就是销货成本，凭证两边都是 1,400、不另加行；结存 7、货值 1,400。拿掉就红：以前不记差额，货值 2,000，卖光后剩 600。"""
+    from test_dbf_stock import COGS_ACC
+    _oversold(book)
+    res = _write(book, _entry(doctype, [_line(CODE, 10, **line)], docdate_be="691210", account=COGS_ACC))
+    assert res.ok, res.error
+    row = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
+    assert (row["XTRNVAL"], row["MREMBAL"], row["MREMVAL"], row["VALCHG"], str(row["MLOTNUM"])[:1]) == (2000.0, -3.0, 0.0, -600.0, "-")
+    assert sorted(_cost_lines(book, res.docnum)) == [(INVENTORY_ACC, "0", 1400.0, False), (COGS_ACC, "1", 1400.0, False)]
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2), master["MREMBAL"], round(master["MREMVAL"], 2)) == (7.0, 1400.0, 7.0, 1400.0)
+    _do(book, OUT, "691220", 7, 0)
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (0.0, 0.0)
+
+
+def test_an_increase_whose_other_side_is_another_account_gets_a_cost_change_line(book):  # noqa: F811
+    """真机 B23 完工收货 PI0000001：对方是别的科目（样本 11-04-03-00）照记 2,000，存货借 1,400，另加一行借销货成本 600、
+    摘要是 Express 那一句。这里用调整单的对方科目（51-05-00-00）当「别的科目」。"""
+    from test_dbf_stock import COGS_ACC, OFFSET_ACC as AP_ACC
+    _oversold(book)
+    res = _write(book, _entry("JU", [_line(CODE, 10, unit_cost="200")], docdate_be="691210", account=AP_ACC))
+    assert res.ok, res.error
+    assert _rows(book, "STCRD", DOCNUM=res.docnum)[0]["VALCHG"] == -600.0
+    assert sorted(_cost_lines(book, res.docnum)) == sorted([(INVENTORY_ACC, "0", 1400.0, False), (AP_ACC, "1", 2000.0, False),
+                                                              (COGS_ACC, "0", 600.0, True)])
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (7.0, 1400.0)
