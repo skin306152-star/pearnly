@@ -220,3 +220,93 @@ def test_a_second_transfer_further_on_stops_the_whole_item(book):   # noqa: F811
     assert late.ok, late.error
     assert [one["why"] for one in late.notes[stock_recost.NOTE_LEFT]] == [stock_recost.WHY_KIND]
     assert _costs(book, moved, out) == (500.0, 500.0, 200.0, 300.0)
+
+
+# —— 一张调拨几件货 ——
+SECOND = "ZZ02"
+
+
+def _second_item(book):   # noqa: F811
+    """第二件货：照第一件复制主档与两个仓的分仓行（同一个存货科目组）。"""
+    import dbf
+    from companion import dbf_schema as S
+    for name in ("STMAS", "STLOC"):
+        table = dbf.Table(str(book / f"{name}.DBF"), codepage=S.CODEPAGE)
+        table.open(dbf.READ_WRITE)
+        try:
+            rows = [{field: rec[field] for field in table.field_names} for rec in S.live_rows(table) if (rec.STKCOD or "").strip() == CODE]
+            for row in rows:
+                table.append({**row, "STKCOD": SECOND})
+        finally:
+            table.close()
+
+
+def _two_items(book):   # noqa: F811
+    """两件货都在 01 仓进 10 × 99.80（12-01）、10 × 399.80（12-03）；第一件 12-06 在 01 仓出 6，第二件后面没有行。"""
+    _open_book(book, "F", True)
+    seed(book, "ISRUN", [{"DOCTYP": "RL", "PREFIX": "RL", "DOCNUM": "0000001", "JNLTYP": ""}])
+    if _stloc(book, CODE, "02") is None:
+        seed(book, "STLOC", [{"STKCOD": CODE, "LOCCOD": "02"}])
+    _chain(book, CODE, "02", MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCVAL=0.0, LOCBAL=0.0, BEGBAL=0.0, BEGVAL=0.0)
+    _second_item(book)
+    for day, amount in (("691201", 998.0), ("691203", 3998.0)):
+        res = _buy(book, _purchase([_item(CODE, 10, amount, "stock_item", loccod="01"), _item(SECOND, 10, amount, "stock_item", loccod="01")],
+                                   docdate=day, ref_no=f"0{day}"))
+        assert res.ok, res.error
+    out = _write(book, _entry("OU", [_line(CODE, 6, loccod="01")], docdate_be="691206", loccod="01"))
+    assert out.ok, out.error
+    return out
+
+
+def _value(book, docnum, code, posopr):   # noqa: F811
+    return [round(abs(float(r["XTRNVAL"])), 2) for r in _rows(book, "STCRD", DOCNUM=docnum)
+            if str(r["STKCOD"]).strip() == code and str(r["POSOPR"]).strip() == posopr]
+
+
+def _totals(book, code):   # noqa: F811
+    master = _rows(book, "STMAS", STKCOD=code)[0]
+    return (master["TOTBAL"], round(master["TOTVAL"], 2),
+            *[(_stloc(book, code, loc)["LOCBAL"], round(_stloc(book, code, loc)["LOCVAL"], 2)) for loc in ("01", "02")])
+
+
+def test_a_back_dated_transfer_of_two_items_recalculates_only_the_one_with_rows_after_it(book):   # noqa: F811
+    """一张补录的调拨两件货各 5 件：第一件后面有出库，跟着重算（6 件 598.80 → 5 × 99.80 + 1 × 399.80 = 898.80）；第二件后面没有行，
+    不重算也不提示。两件货各自的总货值 = 两个仓的货值之和，调拨前后总货值只少掉重算出来的那一笔。"""
+    out = _two_items(book)
+    assert _value(book, out.docnum, CODE, "6") == [598.8]
+    res = _move(book, _transfer([_moved_line(CODE, 5), _moved_line(SECOND, 5)], docdate_be="691204"))
+    assert res.ok, res.error
+    assert stock_recost.NOTE_LEFT not in (res.notes or {}), res.notes
+    assert [doc for doc in res.notes[stock_recost.NOTE_DONE]["docs"]] == [[out.docnum, 598.8, 898.8]]
+    assert (_value(book, res.docnum, CODE, "4"), _value(book, res.docnum, CODE, "3")) == ([499.0], [499.0])
+    assert (_value(book, res.docnum, SECOND, "4"), _value(book, res.docnum, SECOND, "3")) == ([499.0], [499.0])
+    assert _value(book, out.docnum, CODE, "6") == [898.8]
+    assert _totals(book, CODE) == (14.0, 4097.2, (9.0, 3598.2), (5.0, 499.0))      # 4,996 − 898.80
+    assert _totals(book, SECOND) == (20.0, 4996.0, (15.0, 4497.0), (5.0, 499.0))   # 没出过货：只是挪了仓
+
+
+def test_a_transfer_of_two_items_inside_the_window_carries_each_item_to_the_other_warehouse(book):   # noqa: F811
+    """跨仓连带也按件分开：一张调拨两件货（12-07 各 5 件），之后 02 仓各出 3（12-08）；只给第一件补录 01 仓 11-30 进 10 × 49.80。
+    先进先出按日期重取：第一件 12-06 的出库 598.80 → 298.80，调出的 5 件 799.00 → 299.00（4 × 49.80 + 1 × 99.80），调入行同改，
+    02 仓出库 479.40 → 179.40。第二件一分不动。凭证里的存货净额 = 两件货的总货值。"""
+    _two_items(book)
+    moved = _move(book, _transfer([_moved_line(CODE, 5), _moved_line(SECOND, 5)], docdate_be="691207"))
+    assert moved.ok, moved.error
+    issued = _write(book, _entry("OU", [_line(CODE, 3, loccod="02"), _line(SECOND, 3, loccod="02")], docdate_be="691208", loccod="02"))
+    assert issued.ok, issued.error
+    before = (_value(book, moved.docnum, SECOND, "4"), _value(book, moved.docnum, SECOND, "3"), _value(book, issued.docnum, SECOND, "6"),
+              _totals(book, SECOND))
+    was = (_value(book, moved.docnum, CODE, "4"), _value(book, issued.docnum, CODE, "6"))
+    late = _buy(book, _purchase([_item(CODE, 10, 498.0, "stock_item", loccod="01")], docdate="691130", ref_no="0691130"))
+    assert late.ok, late.error
+    assert stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
+    now = (_value(book, moved.docnum, CODE, "4"), _value(book, issued.docnum, CODE, "6"))
+    assert (was, now) == (([799.0], [479.4]), ([299.0], [179.4])) and _value(book, moved.docnum, CODE, "3") == [299.0]
+    assert (_value(book, moved.docnum, SECOND, "4"), _value(book, moved.docnum, SECOND, "3"), _value(book, issued.docnum, SECOND, "6"),
+            _totals(book, SECOND)) == before
+    total, value, one, two = _totals(book, CODE)
+    assert round(one[1] + two[1], 2) == value   # 两个仓的货值之和 = 总货值
+    from test_stock_location import INVENTORY_ACC
+    stock = round(sum(float(r["AMOUNT"]) * (1 if str(r["TRNTYP"]).strip() == "0" else -1)
+                      for r in _rows(book, "GLJNLIT") if str(r["ACCNUM"]).strip() == INVENTORY_ACC), 2)
+    assert stock == round(value + _totals(book, SECOND)[1], 2)   # 凭证里的存货净额 = 两件货的总货值
