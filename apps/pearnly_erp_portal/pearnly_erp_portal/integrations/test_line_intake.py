@@ -2226,6 +2226,37 @@ class AskBeforeSave(LineItemsBase):
                 patch.object(frappe, "get_doc", return_value=doc):
             self.assertEqual(line_cards.resume("LI-1", "PD-1", [{"card": "LI-2"}]), [{"saved": "PD-1"}, {"card": "LI-2"}])
 
+    def page_after_a_waiting_save(self, queued):
+        """答完就保存、在等写账回执，后面还排着 ``queued`` 张：LINE 一次最多回 5 条，结果 / 兜底占一条，这一页一条都不能被截掉。"""
+        from pearnly_erp_portal.integrations import line_cards
+
+        question, = self.save()
+        names = [f"LI-{index + 2}" for index in range(queued)]
+        for name in names:
+            self.add(name, [self.row(True, product="P2")], warehouse="WH-1")
+            self.docs[name].sent_by = "buyer"
+        self.sessions["U1"]["payload"][line_questions.WAITING] = list(names)
+        with patch.object(line_cards, "result", return_value=None), \
+                patch.object(line_cards, "recorded", return_value=("Purchase Document", "PD-1")), \
+                patch("pearnly_core.line_ui.receipt.start", return_value=True) as start:
+            self.press(question, 0)
+        fallback, then = start.call_args.args[3], start.call_args.kwargs["args"]["then"]
+        self.assertEqual(fallback[1:], then)
+        self.assertLessEqual(len(fallback), 5)
+        payload = self.sessions["U1"]["payload"]
+        kept = [row["card"] for row in payload.get(line_questions.CARRY) or []] + list(payload.get(line_questions.WAITING) or [])
+        self.assertEqual([row["card"] for row in then if "card" in row] + kept, names)   # 一张都不少：出了的加留着的
+        self.assertEqual("quickReply" in then[-1], bool(kept))                           # 有留着的，最后一条是【继续】
+
+    def test_four_tickets_after_a_save_that_waits_fit_with_the_result(self):
+        self.page_after_a_waiting_save(4)
+
+    def test_five_tickets_after_a_save_that_waits_leave_room_for_the_result(self):
+        self.page_after_a_waiting_save(5)   # 审查（12-26）：原来 5 张卡加结果 6 条，第 5 张被截掉、再也看不到
+
+    def test_six_tickets_after_a_save_that_waits_keep_the_continue_button(self):
+        self.page_after_a_waiting_save(6)
+
     def test_a_failure_while_asking_on_save_still_answers_what_is_needed_with_edit(self):
         with patch.object(line_questions, "_head", side_effect=RuntimeError("boom")), \
                 patch.object(line_questions.frappe, "log_error") as log:
