@@ -397,9 +397,13 @@ class Book:
             # 标记（11-18 实录 JU0000001：原生记的是开日状态）
             # 进货照记负数与标记（12-26 真机 RR0000123：卖超 3 个后进货，行上 -3、批号带「-」）。当天排在它后面的出库不算在内：
             # 那种情形 ``before`` 已经是它排到的位置上的链（``place_of``）
-            # 客户退货同进货（12-26 真机 B48 的 SR0000001：卖超 3 个后退回，行上 -3、批号带「-」）
-            if str(posopr) in (S.STCRD_POSOPR_PURCHASE, STCRD_POSOPR_RETURN):
+            # 客户退货：链头是具体一批的同进货（12-26 真机 B48 的 SR0000001：卖超 3 个后退回，行上 -3、批号带「-」；客户账套副本
+            # 先进先出 10 行同样，例 SR002400053：-400、「-02402150RR2400035     5」）。链头是 B/F 的：先进先出记「B/F」不带负标记、
+            # 写前结存照记负数（客户账套副本 nlt 的 4 行，例 SR002400001：-193）；平均成本没有样本，照旧记 0、B/F
+            if str(posopr) == S.STCRD_POSOPR_PURCHASE or (str(posopr) == STCRD_POSOPR_RETURN and before.head[:1].isdigit()):
                 pass
+            elif str(posopr) == STCRD_POSOPR_RETURN and self.methods[stkcod] == stock_chain.FIFO:
+                raw = before.head
             elif str(posopr) not in (S.STCRD_POSOPR_RECEIVE, S.STCRD_POSOPR_COUNT) or self._moved_today(stkcod):
                 bal, raw = max(bal, Decimal(0)), before.head
         kept_bal, kept_val, kept_head = bal, before.val, stock_chain.row_head(raw, before.bal)
