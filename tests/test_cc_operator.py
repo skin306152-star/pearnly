@@ -426,6 +426,8 @@ const g = globalThis as any;
   assert.ok(!posts.some(([m]) => /confirm|run_tool/.test(m)));
   assert.equal(resumeQuestion({ reason: "stopped" }), op.stopped);
   assert.equal(resumeQuestion({ reason: "login_missing", ref: "INV-1", party: "S" }), `${op.reason.login_missing} · INV-1 · S`);
+  // 半截单（12-26）：单号后面带要人去做什么，不只说「未存完」
+  assert.equal(resumeQuestion({ reason: "partial_saved", docnum: "HP1", ref: "INV-1" }), `${op.reason.partial_saved} · HP1 · INV-1 · ${op.reasonNext.partial_saved}`);
 
   // 执行电脑上的桥：合成进度并进那段会话、开始了报一次、取到 stop 走桥停下、做完以站点为准收尾
   assert.deepEqual(progressOf({ id: "OPT-1", status: "paused", reason: "screen_locked", docs: [{ doc_id: "A", status: "saved" }, { doc_id: "B", status: "entering" }] }, "t"),

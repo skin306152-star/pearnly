@@ -919,6 +919,9 @@ class DetailTests(unittest.TestCase):
 
     def test_a_stopped_document_says_it_was_stopped(self):
         self.assertEqual(self.feed.reason_line("[OPERATOR_STOPPED]", str), "operator.end.stopped")
+        # 半截单（12-26）：后面带要人去 Express 里做什么
+        self.assertEqual(self.feed.reason_line("[OPERATOR_PARTIAL_SAVED] HP1", str),
+                         "operator.report.reason.partial_saved · operator.report.next.partial_saved")
 
     def test_an_old_computer_s_screenshot_path_is_not_shown_and_product_codes_have_no_detail(self):
         old = "[OPERATOR_UNKNOWN_SCREEN] C:\\Users\\skin3\\AppData\\Local\\CC\\operator\\b1\\need-human.png · form_open: ai: 没打开"

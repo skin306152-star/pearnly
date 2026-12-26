@@ -9,7 +9,7 @@ import { op } from "@/i18n";
 import type { CardPart } from "@/lib/approval-card";
 import { desktop, OPERATOR } from "@/lib/desktop";
 import { type CardButton, OperatorCard, useCardAction } from "./operator-card";
-import { authorizeHere, cardPhase, docTitle, handedLabel, laterRound, LOGIN_REASONS, operatorActions, reasonText, resultOf, type ResumeInput } from "./operator-shared";
+import { authorizeHere, cardPhase, docTitle, handedLabel, laterRound, LOGIN_REASONS, operatorActions, reasonNext, reasonText, resultOf, type ResumeInput } from "./operator-shared";
 
 /** 本页在支持实操的 CC 桌面版窗口里（能就地设置 Express 登录）。 */
 export function useCanAuthorize(): boolean {
@@ -30,7 +30,7 @@ export function useCanAuthorize(): boolean {
 export function resumeQuestion(input: Pick<ResumeInput, "reason" | "docnum" | "doc_id" | "ref" | "party">): string {
   const reason = input.reason === "stopped" ? op.stopped : reasonText(input.reason);
   const doc = input.reason === "stopped" ? "" : docTitle(input, "");
-  return [reason, input.docnum, doc].filter(Boolean).join(" · ");
+  return [reason, input.docnum, doc, reasonNext(input.reason)].filter(Boolean).join(" · ");
 }
 
 /** 〔设置〕（要设置 Express 登录、且本页能设置）与〔继续〕：继续卡、补问卡的后一段（operator-choose.tsx）同一份。 */
