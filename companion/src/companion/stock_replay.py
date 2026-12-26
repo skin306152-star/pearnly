@@ -19,6 +19,7 @@ from . import stock_chain
 from .stock_chain import FIFO, Chain, Lot
 
 ZERO = Decimal(0)
+NEVER = stock_chain.unmark("-")[0]   # ``stock_chain.take`` 给从没有过批就出超的先进先出链记的批号（存进表里是一个「-」）
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,7 @@ def walk(moves: Iterable[Move], chain: Chain, lots: Iterable[Lot] = (), *, metho
             chain = after
         elif move.qty < 0:
             blank = False
-            if method == FIFO and chain.head in ("", stock_chain.EMPTY_HEAD) and not chain.marked and chain.bal == 0:
+            if method == FIFO and chain.head in ("", stock_chain.EMPTY_HEAD, NEVER) and chain.bal <= 0:
                 if lots:   # 链上还没有批、后面有已在账上的批：先成为当前批，行上记它整批（真机 N3 q1：出库排在进货之前，记的是那批 10 / 2,000）
                     first = lots.pop(0)
                     chain = replace(chain, head=first.head, bal=first.qty, val=first.value, price=first.price)
@@ -98,6 +99,8 @@ def walk(moves: Iterable[Move], chain: Chain, lots: Iterable[Lot] = (), *, metho
 def start_chain(head: str, bal: Decimal, val: Decimal, *, own: str = "", qty: Decimal = ZERO, method: str, price: Decimal = ZERO) -> Chain:
     """一行上记的写前三栏 → 从它起重走要用的链。先进先出的第一批记的是它自己、还没动过：写前是空链。"""
     raw, marked = stock_chain.unmark(head)
+    if raw == NEVER:   # 表里只有一个「-」：从来没有过批就卖超的先进先出链（12-26 真机 JY s1），没有当前批
+        raw = ""
     if method == FIFO and own and raw == own and bal == qty and not marked:
         return Chain("", ZERO, ZERO)
     return Chain(raw, bal, val, marked, price=price)

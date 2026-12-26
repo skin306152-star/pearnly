@@ -233,7 +233,10 @@ def _same(seen: stock_replay.Seen, card: Card, has_change: bool) -> bool:
         return False
     if has_change and not _near(_dec(raw.get("VALCHG")), seen.change):
         return False
-    return str(raw.get("MLOTNUM") or "").rstrip() == seen.head.rstrip()
+    recorded = str(raw.get("MLOTNUM") or "").rstrip()
+    if seen.blank:   # 先进先出、从没有过批的出库：Express 记空或只记一个「-」（真机 N3 q0、JY s1）；12-26 以前我们记的是 B/F
+        return recorded in ("", "-", stock_chain.EMPTY_HEAD)
+    return recorded == seen.head.rstrip()
 
 
 def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, digits: int, standard: Decimal,
