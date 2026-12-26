@@ -303,7 +303,8 @@ class ManufactureYearTests(Isolated):
         self.qa._commit_paint, self.qa.qa_cards.ask_paint = Mock(), Mock()
         for text, chosen, listed in (("สี", None, paints), ("ดี", None, paints), ("ส้ม", "P2", None), ("สม", "P2", None),
                                      ("org", "P2", None), ("ขาว", "P3", None), ("มุก", None, [paints[3]]), ("ขา", None, paints[2:4]),
-                                     ("WHITE", "P5", None), ("-", None, paints)):
+                                     ("WHITE", "P5", None), ("ขาว WHT", "P3", None), ("wht ขาว", "P3", None),
+                                     ("-", None, paints)):
             with self.subTest(text=text):
                 self.qa._commit_paint.reset_mock()
                 self.qa.qa_cards.ask_paint.reset_mock()

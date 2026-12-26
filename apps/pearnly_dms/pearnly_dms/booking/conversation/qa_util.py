@@ -83,7 +83,10 @@ def paint_hits(rows, text) -> "tuple[Optional[list], List[list]]":
     wanted = _letters(text)
     if not wanted:
         return None, []
-    named = [(row, [_letters(cell) for cell in list(row)[1:3]]) for row in rows or []]
+    named = []
+    for row in rows or []:
+        code, name = (_letters(cell) for cell in (list(row)[1:3] + ["", ""])[:2])
+        named.append((row, [code, name, name + code, code + name]))  # 名称和代码连着打也算打全
     whole = [row for row, cells in named if wanted in cells]
     return whole[0] if len(whole) == 1 else None, [row for row, cells in named if any(wanted in cell for cell in cells)]
 
