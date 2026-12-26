@@ -33,7 +33,12 @@ _G3 = [(None, IN, "691201", 5, 500), ("g3/npre", OUT, "691205", 8, 0), (None, IN
        ("g3/n1", IN, "691203", 5, 800), ("g3/n2", OUT, "691202", 2, 0)]
 G3_A, G3_F = ("A2EN1", _G3), ("A2FF1", _G3)
 G5 = ("A2EN1", [(None, IN, "691105", 10, 1000), (None, OUT, "691120", 2, 0), ("g5/k0", OUT, "691210", 2, 0), ("g5/k2", IN, "691015", 10, 3000)])
-GROUPS = {"D102 平均": D102_A, "D102 先进先出": D102_F, "销货": G1, "卖超 平均": G3_A, "卖超 先进先出": G3_F, "跨月": G5}
+G8 = ("A2EN1", [(None, IN, "691201", 3, 99.99), (None, OUT, "691205", 1, 0), (None, OUT, "691206", 1, 0), ("g8/e0", OUT, "691207", 1, 0),
+                ("g8/e1", IN, "691202", 7, 77.77), ("g8/e2", OUT, "691208", 7, 0)])
+_N1 = [*[(None, *step[1:]) for step in _G3[:4]], ("n1/z1", OUT, "691213", 5, 0)]
+N1_A, N1_F = ("A2EN1", _N1), ("A2FF1", _N1)
+GROUPS = {"D102 平均": D102_A, "D102 先进先出": D102_F, "销货": G1, "卖超 平均": G3_A, "卖超 先进先出": G3_F, "跨月": G5,
+          "除不尽": G8, "卖光 平均": N1_A, "卖光 先进先出": N1_F}
 
 
 def _d(value) -> Decimal:
@@ -221,3 +226,52 @@ def test_voiding_the_late_issue_puts_the_old_rows_back_as_express_does(book, gro
     assert not _compare(book, SAMPLES[before]["items"][code])
     # 平均成本两张旧出库都退回；先进先出只有取的批变了的那一张（真机 f1 → f0：12-23 那张 699 → 499）
     assert res.notes[stock_recost.NOTE_DONE]["count"] == (2 if group == "D102 平均" else 1)
+
+
+def test_two_items_on_one_voucher_line_each_take_their_own_difference(book):  # noqa: F811
+    """真机第 2 组：一张领用单两件货、同一个存货科目，凭证借贷各只有一行（300）。补录一张两件货的进货后，两件各自重算
+    （甲 200 → 400、乙 100 → 140），每张领用的凭证都是 540；11 月、12 月两张都改。"""
+    _open_book(book, "A", False)
+    _hold(book, "ICE02", 0.0, 0.0)
+    _chain(book, "ICE02", "01", MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCVAL=0.0, LOCBAL=0.0, BEGBAL=0.0, BEGVAL=0.0)
+    assert stock_chain.methods(book, {"ICE02"}) == {"ICE02": "A"}
+
+    def buy(day, first, second):
+        res = _buy(book, _purchase([_item(CODE, 10, first, "stock_item"), _item("ICE02", 10, second, "stock_item")], docdate=day, ref_no=day))
+        assert res.ok, res.error
+        return res
+
+    def out(day):
+        res = _write(book, _entry("OU", [_line(CODE, 2), _line("ICE02", 2)], docdate_be=day))
+        assert res.ok, res.error
+        return res.docnum
+
+    def voucher(docnum):
+        rows = _rows(book, "GLJNLIT", VOUCHER=docnum)
+        return sorted((str(r["TRNTYP"]).strip(), float(r["AMOUNT"])) for r in rows)
+
+    buy("691110", 1000.0, 500.0)
+    november, december = out("691120"), out("691210")
+    assert voucher(november) == voucher(december) == [("0", 300.0), ("1", 300.0)]
+    late = buy("691115", 3000.0, 900.0)
+    costs = {(str(r["DOCNUM"]).strip(), str(r["STKCOD"]).strip()): r["XTRNVAL"] for r in _rows(book, "STCRD") if str(r["POSOPR"]).strip() == OUT}
+    assert costs == {(november, CODE): 400.0, (november, "ICE02"): 140.0, (december, CODE): 400.0, (december, "ICE02"): 140.0}
+    assert voucher(november) == voucher(december) == [("0", 540.0), ("1", 540.0)]
+    assert late.notes[stock_recost.NOTE_DONE] == {"count": 2, "docs": [[min(november, december), 300.0, 540.0], [max(november, december), 300.0, 540.0]]}
+    for code, worth in ((CODE, 3200.0), ("ICE02", 1120.0)):   # 真机 m1：甲 16 个 3,200；乙 16 个 1,120
+        master = _rows(book, "STMAS", STKCOD=code)[0]
+        assert (master["TOTBAL"], round(master["TOTVAL"], 2), round(master["MREMVAL"], 2)) == (16.0, worth, worth)
+
+
+def test_a_row_kind_not_wired_yet_leaves_the_chain_alone(book):  # noqa: F811
+    """调减落在补录的进货后面（真机第 7 组里 Express 会把它的成本与凭证一起改）：这一种的凭证改法还没接，整条链不重算，
+    后面的销货也不动，回执点出来。"""
+    _open_book(book, "A", False)
+    _do(book, IN, "691201", 10, 1000)
+    _do(book, SELL, "691205", 3, 0)
+    assert _write(book, _entry("JU", [_line(CODE, -1)], docdate_be="691207")).ok
+    before = {_key(row): row["XTRNVAL"] for row in _rows(book, "STCRD", STKCOD=CODE)}
+    res = _do(book, IN, "691203", 10, 4000)
+    after = {_key(row): row["XTRNVAL"] for row in _rows(book, "STCRD", STKCOD=CODE)}
+    assert {key: after[key] for key in before} == before
+    assert res.notes[stock_recost.NOTE_LEFT] == [{"code": CODE, "from": "2026-12-03", "why": stock_recost.WHY_KIND}]
