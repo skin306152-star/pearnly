@@ -816,16 +816,16 @@ def _require(capability, user=None):
         raise PermissionError_("Not permitted")
 
 
-def _ledger_rows(doctype, company, text, *, start=0, limit=20, filters=None, ledger_only=False):
-    """`masters.link_search.rows` 的替身（真查询是原生 SQL，另有流程守）：这家的账本客户，名称 / 编码 / 税号包含所打的字。"""
+def _ledger_page(doctype, company, text, *, start=0, limit=20, filters=None, ledger_only=False):
+    """`masters.link_search.page` 的替身（真查询是原生 SQL，另有流程守）：这家的账本客户，名称 / 编码 / 税号包含所打的字。"""
     words = str(text or "").split()
     found = []
     for row in sorted(S.table("ERP Customer").values(), key=lambda row: (row.get("customer_name"), row["name"])):
         hay = " ".join(str(row.get(key) or "") for key in ("name", "customer_name", "express_code", "tax_id"))
         if row.get("express_company") == company and row.get("express_code") and all(word in hay for word in words):
             found.append(Row(name=row["name"], title=row["customer_name"], express_code=row["express_code"],
-                             tax_id=row.get("tax_id") or ""))
-    return found[start:start + limit]
+                             tax_id=row.get("tax_id") or "", plain=True))
+    return found[start:start + limit], len(found)
 
 
 def _own_only(doctype, user=None):
@@ -864,9 +864,7 @@ class Base(unittest.TestCase):
             mock.patch.object(snapshot, "_state", return_value=FAKE_STATE),
             mock.patch.object(push, "jobs", self.jobs),
             mock.patch.object(records, "display_name", side_effect=lambda user: user.split("@")[0].upper()),
-            mock.patch("pearnly_erp_portal.masters.link_search.rows", side_effect=_ledger_rows),
-            mock.patch("pearnly_erp_portal.masters.link_search.count",
-                       side_effect=lambda *a, **k: len(_ledger_rows(*a, **{**k, "start": 0, "limit": 10 ** 6}))),
+            mock.patch("pearnly_erp_portal.masters.link_search.page", side_effect=_ledger_page),
         ]
         for patch in patches:
             patch.start()

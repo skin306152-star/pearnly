@@ -68,8 +68,9 @@
 			{fieldtype: "Select", fieldname: "menu", label: __("mrerp.menu.title"), hidden: 1, change: () => void settle(pick_menu())},
 			{fieldtype: "Column Break"},
 			{fieldtype: "Autocomplete", fieldname: "customer", label: __("Customer"), reqd: 1, ignore_validation: true,
-				get_query: () => ({query: "pearnly_erp_portal.collection.api.api_collection_customer_search",
-					params: {company: dialog.get_value("company") || ""}}),
+				// 服务端搜出来的照单列出（原生那一格会在浏览器里再筛一遍，容错找到的会被筛掉）
+				get_query: () => ({}), search_rows: txt => p.call("pearnly_erp_portal.collection.api.api_collection_customer_search",
+					{txt: txt || "", company: dialog.get_value("company") || ""}),
 				change: () => void settle(pick_customer())},
 			{fieldtype: "Section Break", label: __("Invoices")},
 			{fieldtype: "Table", fieldname: "invoices", cannot_add_rows: true, cannot_delete_rows: true, in_place_edit: true,

@@ -11,8 +11,7 @@ places = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py::in_order",
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py::loose_filters",
   "apps/pearnly_cowork/pearnly_cowork/access/search_rules.py::document_filters",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py::_phone_names",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py::or_filters",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py::_candidates",
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py::document_filters",
 ]
 

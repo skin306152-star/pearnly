@@ -18,7 +18,7 @@ from frappe.utils import now_datetime, nowdate
 
 from pearnly_core.cc_desktop import requests
 from pearnly_core.cc_desktop.wire import unknown_rules
-from pearnly_core.desk import equal_rows
+from pearnly_core.desk import equal_rows, text_search
 from pearnly_core.express_rules.contracts import codes
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.collection import contracts, snapshot, texts
@@ -248,8 +248,8 @@ def choose_book(company, key, day=None) -> dict:
 
 def customers(company, q="", start=0, limit=12) -> dict:
     """找客户：这家公司从 Express 同步来的客户，按编号或名字的一部分（服务端分页，LINE 快捷回复最多 12 个）。
-    ``{"items": [{code, name, tax_id}], "total"}``。收款员看所有客户（不按收款员过滤）。"""
-    from pearnly_erp_portal.masters import link_search
+    ``{"items": [{code, name, tax_id}], "total", "certain", "similar"}``；``certain``：只对上这一位、且不靠容错（系统能直接选上，`text_search.only`）。收款员看所有客户（不按收款员过滤）。"""
+    from pearnly_erp_portal.masters import link_search, search_rules
 
     guard.require(WRITE)
     _company(company)
@@ -261,17 +261,22 @@ def customers(company, q="", start=0, limit=12) -> dict:
     book = _book_customers(company)
     if book is not None:
         # 收款写进本对话账套（网页 / LINE 按今天选的那本）：客户按这本已读回的客户表列，不等主档同步落进 ERP（11-30 收款选客户为空）
-        found = _hits(book, text)
-        if not found and text:
-            return _customers_by_invoice(company, text, start, limit)
+        hits = search_rules.ledger_party_hits(book, text) if text else []
+        # 容错字才对上的排在按发票号找之后：打的可能就是发票号
+        if text and (not hits or hits[0].score[0]):
+            by_invoice = _customers_by_invoice(company, text, start, limit)
+            if by_invoice["items"] or not hits:
+                return by_invoice
+        found = [hit.row for hit in hits] if text else book
         return {"items": [{"code": row["code"], "name": row["name"], "tax_id": row["tax_id"]} for row in found[start:start + limit]],
-                "total": len(found)}
-    total = link_search.count(CUSTOMER, company, text, filters={"is_active": 1}, ledger_only=True)
-    if not total and text:
-        return _customers_by_invoice(company, text, start, limit)
-    found = link_search.rows(CUSTOMER, company, text, start=start, limit=limit, filters={"is_active": 1}, ledger_only=True)
+                "total": len(found), "certain": text_search.only(hits) is not None, "similar": text_search.similar(hits)}
+    found, total = link_search.page(CUSTOMER, company, text, start=start, limit=limit, filters={"is_active": 1}, ledger_only=True)
+    if text and not any(row.plain for row in found):
+        by_invoice = _customers_by_invoice(company, text, start, limit)
+        if by_invoice["items"] or not total:
+            return by_invoice
     return {"items": [{"code": row.express_code, "name": row.title, "tax_id": row.tax_id or ""} for row in found],
-            "total": total}
+            "total": total, "certain": total == 1 and bool(found) and bool(found[0].plain), "similar": bool(found and found[0].similar)}
 
 
 INVOICE_WORDS_MAX = 5
@@ -283,13 +288,6 @@ def _book_customers(company):
     from pearnly_erp_portal.express import book_match
 
     return book_match.parties("customers", company)
-
-
-def _hits(rows, text) -> list:
-    """账套读回的客户里搜到的：编码、名称、核心名、税号、分店号、电话（不论横线），规则同待处理 / 代录选账套对方（`search_rules.ledger_parties`）。"""
-    from pearnly_erp_portal.masters import search_rules
-
-    return search_rules.ledger_parties(rows, text)
 
 
 def _customers_by_invoice(company, text, start, limit) -> dict:

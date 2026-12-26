@@ -113,6 +113,17 @@ def fields(doctype) -> tuple:
     return ("name", *COLUMNS[doctype])
 
 
+def ranked(doctype) -> tuple:
+    """打分时各栏的先后（`text_search.score` 的第几栏）：编码类在前，其次名称，再是其余；税号、电话、记录号在后。"""
+    title, listed = TITLE_OF[doctype], COLUMNS[doctype]
+    codes = [column for column in listed if column in CODE_COLUMNS]
+    last = [column for column in listed if column in ("tax_id", "phone", "contact_phone")]
+    return (*codes, title, *(column for column in listed if column not in (*codes, title, *last)), *last, "name")
+
+
+CODE_COLUMNS = ("express_code", "code", "internal_code", "barcode", "qr_payload", "warehouse_code", "department_code")
+
+
 def row_fields(doctype) -> tuple:
     """已取回的行上要比的键（:func:`row_matches`）：物料再加分类名（行上要先补好 :data:`CATEGORY_NAME`）。"""
     return (*fields(doctype), CATEGORY_NAME) if doctype == PRODUCT else fields(doctype)
@@ -129,11 +140,8 @@ PREFIXES, words, literal, pattern, text_matches = (text_search.PREFIXES, text_se
 def row_matches(row, text, doctype) -> bool:
     """已取回的一行（dict）是否命中打的字（空字恒命中），比 :func:`row_fields` 那几个值。
     售卖单位条码这类不在行上的由调用方另判。"""
-    found = words(" ".join(str(text or "").split()))
-    if not found:
-        return True
     row = row or {}
-    return text_search.rank([row.get(field) for field in row_fields(doctype)], found) != text_search.MISS
+    return text_search.matches([row.get(field) for field in (*ranked(doctype), *([CATEGORY_NAME] if doctype == PRODUCT else []))], text)
 
 
 # Express / MR.ERP 账套读回的对方档（不是 ERP 主档：收款按读回的客户表选客户 `collection.service`、待处理 / 代录选账套里的对方
@@ -147,28 +155,27 @@ def found_in(values, wanted) -> bool:
     return text_search.rank(values, wanted) != text_search.MISS
 
 
-def ledger_party_rank(row, text) -> int:
-    """账套读回的一行对方档搜得怎么样（`text_search.ORDERED` / ``LOOSE`` / ``MISS``）；电话样子的词按数字比（不论横线）。"""
+def ledger_party_values(row) -> list:
     row = row or {}
-    phone = phone_digits(row.get("phone") or "")
-
-    def dialled(word):
-        digits = phone_digits(word)
-        return bool(digits and phone and digits in phone)
-    return text_search.rank([row.get(key) for key in LEDGER_PARTY], words(text), also=dialled)
+    return [row.get(key) for key in LEDGER_PARTY]
 
 
 def ledger_party_matches(row, text) -> bool:
-    return not words(text) or ledger_party_rank(row, text) != text_search.MISS
+    return text_search.matches(ledger_party_values(row), text)
+
+
+def ledger_party_hits(rows, text) -> list:
+    """账套读回的对方档里搜到的（`text_search.found`）：像的在前。"""
+    def dialled(row, word):
+        digits, phone = phone_digits(word), phone_digits((row or {}).get("phone") or "")
+        return bool(digits and phone and digits in phone)
+    return text_search.found(rows, text, ledger_party_values, also=dialled)
 
 
 def ledger_parties(rows, text) -> list:
-    """账套读回的对方档里搜到的几行：顺序对的在前。没打字原样回。"""
+    """同上，只要行；没打字原样回。"""
     rows = list(rows)
-    if not words(text):
-        return rows
-    ranked = [(ledger_party_rank(row, text), row) for row in rows]
-    return [row for level in (text_search.ORDERED, text_search.LOOSE) for at, row in ranked if at == level]
+    return [hit.row for hit in ledger_party_hits(rows, text)] if words(text) else rows
 
 
 # 电话列：库里有的带横线 / 空格（081-234-5678），有的不带；打的字只要是电话样子，两边都去掉这些再比（11-15 真机：带横线才搜得到）

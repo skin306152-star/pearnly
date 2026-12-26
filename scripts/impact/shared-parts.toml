@@ -394,12 +394,21 @@ not_entries = { "apps/pearnly_erp_portal/pearnly_erp_portal/hooks.py" = "Jinja �
 
 [[part]]
 id = "search-fields"
-name = "全部搜索框认的字段（物料 / 仓库 / 客户 / 供应商一处定义：masters/search_rules + link_search；12-12 搜索框字段统一 S1 / S2，12-14 S3 客户 / 供应商，12-22 S4 单据 / 按台记录与 Cowork 自己的一份；闸门 check-search-fields）"
-paths = ["apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py", "apps/pearnly_cowork/pearnly_cowork/access/search_rules.py"]
+name = "全部搜索框认的字段（物料 / 仓库 / 客户 / 供应商一处定义：masters/search_rules + link_search；12-12 搜索框字段统一 S1 / S2，12-14 S3 客户 / 供应商，12-22 S4 单据 / 按台记录与 Cowork 自己的一份；怎么算对上、谁在前在 desk/text_search，12-26 起按相关度打分；闸门 check-search-fields）"
+paths = ["apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_column.py", "apps/pearnly_cowork/pearnly_cowork/access/search_rules.py"]
 markers = ["link_search", "search_rules", "warehouses.matching"]
 search = ["apps/**/*.py", "apps/**/*.html", "apps/**/*.js"]
 entries = ["erp.search.fields", "erp.search.parties", "erp.search.documents", "erp.masters.scope", "erp.entry.choices", "erp.collection.server", "erp.line.item-questions", "erp.line.webhook-sim", "erp.stock-count.code", "erp.line.stocktake", "erp.cashier.search", "erp.page.departments"]
 not_entries = { "apps/pearnly_erp_portal/pearnly_erp_portal/products/codes.py" = "只在注释里提到（打字找物料的字段在 search_rules，这里只管按码完全相同）" }
+
+[[part]]
+id = "text-search"
+name = "打字找东西怎么算对上、谁在前、能不能替人直接选上（desk/text_search，ERP 与 Cowork 全部搜索框同一份；12-26 起按相关度打分）"
+paths = ["apps/pearnly_core/pearnly_core/desk/text_search.py"]
+markers = ["text_search"]
+search = ["apps/**/*.py"]
+entries = ["shared.typed-search", "erp.search.parties", "erp.search.fields", "erp.search.documents", "erp.line.chat", "cowork.line.chat", "erp.line.collection", "erp.line.precheck-questions", "cowork.line.precheck-questions", "cowork.line.item-questions", "erp.cashier.search", "erp.entry.choices", "erp.collection.server", "cowork.companies"]
+not_entries = { "apps/pearnly_core/pearnly_core/line_ui/pick.py" = "只在注释里提到（结果上面那一句什么时候加）", "apps/pearnly_core/pearnly_core/desk/equal_rows.py" = "按完全相同取数，只用它比是不是同一个字；用户入口见用 equal_rows 的各处" }
 
 [[part]]
 id = "erp-masters-selection"
@@ -2889,6 +2898,15 @@ steps = "离线：tests/test_cc_guide_act_order.py（乱序回包不盖新票面
 expect = "第一次点「确定」就进下一步，刚填的明细与合计不丢；改格时「确定」可点；拒收的格显示原因，后面排着的「确定」不发"
 check = "manual"
 files = ["frontend/assistant/src/components/tool-uis/guide-run-card.tsx", "frontend/assistant/src/components/tool-uis/guide-review.tsx", "frontend/assistant/src/components/tool-uis/guide-operator.tsx"]
+
+[[entry]]
+id = "shared.typed-search"
+product = "共用"
+where = "ERP 与 Cowork 全部打字找东西的地方（选择框、列表搜索、LINE 打字找、CC 引导卡与弹窗的长选项、待处理）"
+steps = "离线：tests/test_text_search.py（每条规则正反例、能不能替人直接选上）、tests/test_line_search_and_loading.py、tests/test_erp_party_search.py；真库：masters.test_search_sql_parity（库里取候选与共用规则逐条对照）。实验栈：同一家公司按 少声调 / 不打点 / 连着打 / 漏一个字 / 公司类型缩写 / 编码不带横线 各搜一次"
+expect = "搜得到、像的在前；「ซี พี」不带出不相干的；靠容错字才找到的只列出、不替人选；数字之间的 / . - 算数（1/2 不是 12）"
+check = "offline"
+files = ["apps/pearnly_core/pearnly_core/assistant/work_guide.py", "apps/pearnly_core/pearnly_core/write_precheck/contracts.py", "apps/pearnly_core/pearnly_core/write_precheck/line_ask.py", "apps/pearnly_cowork/pearnly_cowork/access/search_rules.py", "apps/pearnly_cowork/pearnly_cowork/assistant/guided/company.py", "apps/pearnly_cowork/pearnly_cowork/assistant/guided/folder_task.py", "apps/pearnly_cowork/pearnly_cowork/assistant/guided/readback.py", "apps/pearnly_cowork/pearnly_cowork/assistant/guided/stocktake.py", "apps/pearnly_cowork/pearnly_cowork/assistant/tools.py", "apps/pearnly_cowork/pearnly_cowork/companies/pending.py", "apps/pearnly_cowork/pearnly_cowork/companies/service.py", "apps/pearnly_cowork/pearnly_cowork/connections/account_search.py", "apps/pearnly_cowork/pearnly_cowork/line/flow.py", "apps/pearnly_cowork/pearnly_cowork/line/items.py", "apps/pearnly_cowork/pearnly_cowork/push/application/line_items.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/guide.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py", "apps/pearnly_erp_portal/pearnly_erp_portal/express/pending.py", "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py", "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock_guide.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_service.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/company_search.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/document_search.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/guide.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/selection.py", "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/catalog.py", "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py", "apps/pearnly_erp_portal/pearnly_erp_portal/products/codes.py"]
 
 [[entry]]
 id = "erp.search.parties"

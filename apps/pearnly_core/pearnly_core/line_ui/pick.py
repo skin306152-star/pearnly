@@ -20,6 +20,8 @@ from typing import Iterable, List, Sequence
 
 # LINE 快捷回复最多 13 个按钮，留 1 个给「取消」：一次最多列 12 个候选。三个产品的 LINE「选一个」都引用这一处，不另定。
 LIMIT = 12
+# 列出来的都是靠容错字找到的（`text_search.similar`）时，结果上面加的一句（四语在共用层术语表）
+SIMILAR = "No exact match. Similar names:"
 
 
 def listable(count: int) -> bool:
@@ -62,4 +64,4 @@ def results(head: str, labels: Sequence[str], more: bool, too_many: str, note: s
     return _join([note, head, *numbered(shown), too_many if more or len(labels) > LIMIT else ""])
 
 
-__all__ = ["LIMIT", "ask", "listable", "numbered", "results", "sure"]
+__all__ = ["LIMIT", "SIMILAR", "ask", "listable", "numbered", "results", "sure"]

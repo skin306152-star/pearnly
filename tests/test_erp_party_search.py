@@ -14,39 +14,78 @@ class Meta:
 
 
 class ListPaths(unittest.TestCase):
-    """客户 / 供应商列表页、CC「列出客户 / 供应商」、客户 / 供应商引导卡（都经 `link_search.or_filters`）。"""
+    """客户 / 供应商列表页、CC「列出客户 / 供应商」、客户 / 供应商引导卡（都经 `link_search.or_filters`）：库里取候选，再按共用规则定。"""
 
-    def test_every_searched_column_and_the_phone_by_its_digits(self):
-        from pearnly_erp_portal.masters import link_search, search_rules
+    stored = False   # 这个站点还没加上存好的那一列：现算，列名都在查询里
+
+    def search(self, text, rows, doctype="ERP Customer"):
+        from pearnly_erp_portal.masters import link_search
 
         sql = []
 
-        def run(query, values, pluck=False):
+        def run(query, values, as_dict=False):
             sql.append((query, values))
-            return ["CUST-00007"]
+            return [frappe._dict(row) for row in rows]
 
         with mock.patch.object(link_search.frappe, "get_meta", return_value=Meta()), \
-                mock.patch.object(link_search.access, "master_query", return_value="(`tabERP Customer`.`express_company` is null or `tabERP Customer`.`express_company` = 'CO-1')"), \
+                mock.patch.object(link_search.search_column, "ready", return_value=self.stored), \
+                mock.patch.object(link_search.access, "master_query", return_value="(`tabERP Customer`.`express_company` = 'CO-1')"), \
                 mock.patch.object(link_search.frappe, "db", mock.Mock(sql=mock.Mock(side_effect=run))):
-            found = link_search.or_filters("ERP Customer", "0812345678")
-        self.assertEqual([item[0] for item in found[:-1]], list(search_rules.fields("ERP Customer")))
-        self.assertEqual({item[2] for item in found[:-1]}, {"%0812345678%"})
-        self.assertEqual(found[-1], ["name", "in", ["CUST-00007"]])
-        query, values = sql[0]
-        self.assertIn("replace(", query)               # 去横线、空格等再比
-        self.assertIn("'CO-1'", query)                 # 范围同列表的权限钩子（本人当前公司 + 本地档）
-        self.assertEqual((values["phone"], values["limit"]), ("%0812345678%", 50))
+            return link_search.or_filters(doctype, text), sql
 
-    def test_words_are_not_a_phone(self):
+    def test_every_searched_column_is_in_the_candidates_and_the_scope_is_kept(self):
+        from pearnly_erp_portal.masters import search_rules
+
+        found, sql = self.search("081 234 5678", [{"name": "CUST-7", "customer_name": "ลีฟ", "contact_phone": "081-234-5678"},
+                                                  {"name": "CUST-8", "customer_name": "Other", "contact_phone": "099"}])
+        self.assertEqual(found, [["name", "in", ["CUST-7"]]])       # 候选只会多取，定不定由共用规则
+        query, values = sql[0]
+        for column in search_rules.fields("ERP Customer"):
+            self.assertIn(f"`{column}`", query)
+        self.assertIn("'CO-1'", query)                              # 范围同列表的权限钩子（本人当前公司 + 本地档）
+        self.assertEqual((values["code"], values["take"]), ("%0812345678%", 500))
+
+    def test_typos_are_looked_for_only_when_nothing_else_is_found(self):
+        found, sql = self.search("somchai", [{"name": "S1", "customer_name": "Somchai Trading"}])
+        self.assertEqual((found, len(sql)), ([["name", "in", ["S1"]]], 1))
+        found, sql = self.search("semchia", [{"name": "S1", "customer_name": "Somchat Trading"}])
+        self.assertEqual((found, len(sql)), ([["name", "in", [""]]], 2))      # 差两处：7 个字只容一处
+        found, sql = self.search("somchai", [{"name": "S1", "customer_name": "Somchat Trading"}])
+        self.assertEqual((found, len(sql)), ([["name", "in", ["S1"]]], 2))
+
+    def test_a_table_without_the_owner_column_is_scoped_by_the_given_company(self):
         from pearnly_erp_portal.masters import link_search
 
-        with mock.patch.object(link_search.frappe, "get_meta", return_value=Meta()), \
-                mock.patch.object(link_search.frappe, "db", mock.Mock()) as db:
-            found = link_search.or_filters("ERP Supplier", "nbc bangna")
-        db.sql.assert_not_called()
-        self.assertEqual([item[0] for item in found],
-                         ["name", "supplier_name", "express_code", "tax_id", "phone", "branch_no", "branch_name"])
-        self.assertEqual({item[2] for item in found}, {"%nbc%bangna%"})
+        with mock.patch.object(link_search, "or_filters", wraps=link_search.or_filters) as asked, \
+                mock.patch.object(link_search.search_column, "ready", return_value=True), \
+                mock.patch.object(link_search.frappe, "get_meta", return_value=Meta()), \
+                mock.patch.object(link_search.access, "master_query", side_effect=AssertionError), \
+                mock.patch.object(link_search.frappe, "db", mock.Mock(sql=mock.Mock(return_value=[]))) as db:
+            link_search.masters("ERP Department", [["company", "=", "CO-1"], ["is_active", "=", 1]], "ฝ่ายขาย")
+        self.assertEqual(asked.call_args.kwargs["within"], {"company": "CO-1", "is_active": 1})
+        query, values = db.sql.call_args_list[0].args
+        self.assertIn("`company` = %(w_company)s", query)
+        self.assertEqual(values["w_company"], "CO-1")
+
+    def test_a_full_page_of_similar_names_is_still_listed(self):
+        close = [{"name": f"S{at}", "customer_name": "Somchat Trading"} for at in range(500)]
+        from pearnly_erp_portal.masters import link_search
+
+        with mock.patch.object(link_search, "_candidates", side_effect=lambda *a, typos=False, **k: [frappe._dict(row) for row in close] if typos else []), \
+                mock.patch.object(link_search.frappe, "get_meta", return_value=Meta()), \
+                mock.patch.object(link_search.access, "master_query", return_value=""):
+            found = link_search.or_filters("ERP Customer", "somchai")
+        self.assertEqual(len(found[0][2]), 500)
+
+    def test_the_stored_column_is_read_once_it_is_there(self):
+        self.stored = True
+        query = self.search("somchai", [])[1][0][0]
+        self.assertIn("`search_key` as hay", query)
+        self.assertNotIn("regexp_replace", query)
+
+    def test_nothing_typed_filters_nothing(self):
+        found, sql = self.search("  - ", [])
+        self.assertEqual((found, sql), (None, []))
 
 
 class LinePartyChoice(unittest.TestCase):
@@ -87,12 +126,9 @@ class DocumentPartyCell(unittest.TestCase):
                 mock.patch("pearnly_erp_portal.masters.link_search.or_filters", return_value=searched) as or_filters, \
                 mock.patch.object(selection.frappe, "get_all", return_value=[]) as get_all:
             selection.api_choices("customer", "sales", txt="0812345678")
-            or_filters.assert_called_once_with("ERP Customer", "0812345678")
+            self.assertEqual(or_filters.call_args.args, ("ERP Customer", "0812345678"))
+            self.assertFalse(or_filters.call_args.kwargs["owned"])   # 没有公司的人照旧不按公司分
             self.assertIs(get_all.call_args.kwargs["or_filters"], searched)
-            with mock.patch.object(selection.frappe, "get_list", side_effect=frappe.PermissionError), \
-                    mock.patch.object(selection.frappe, "get_meta", return_value=Meta()):
-                selection.api_choices("customer", "sales", txt="acme trading")   # 两个词先看有没有按先后的：不要主档权限
-            self.assertIsNone(get_all.call_args.kwargs["or_filters"])
             selection.api_choices("supplier", "purchase", txt="C-0042", scan=1)   # 回车按名称、编码完全相同
             self.assertEqual(get_all.call_args.kwargs["or_filters"],
                              [["supplier_name", "=", "C-0042"], ["express_code", "=", "C-0042"], ["tax_id", "=", "C-0042"],

@@ -35,6 +35,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Mapping, Optional
 from urllib.parse import parse_qs, urlencode
 
+from pearnly_core.desk import text_search
 from pearnly_core.line_ui import pick
 from pearnly_core.line_ui.labels import QUICK_LABEL_MAX, choice_labels
 from pearnly_core.write_precheck import contracts as c
@@ -345,7 +346,7 @@ def _entry_prompt(batch: Dict[str, Any], option: Mapping[str, Any], backend) -> 
     return _message(batch, lines, [], backend)
 
 
-def _results(batch: Dict[str, Any], rows: List[Dict[str, str]], more: bool, backend) -> Dict[str, Any]:
+def _results(batch: Dict[str, Any], rows: List[Dict[str, str]], more: bool, backend, near=False) -> Dict[str, Any]:
     """打字搜到的结果：编号「编码 名称」+ 快捷回复；还有更多时加一句缩小范围。"""
     batch["seq"] = int(batch.get("seq") or 0) + 1
     choices = [{"code": row["code"], "label": option_words(row)} for row in rows]
@@ -355,7 +356,8 @@ def _results(batch: Dict[str, Any], rows: List[Dict[str, str]], more: bool, back
     question = batch["question"]
     text = pick.results("\n".join(line for line in (question.get("prompt") or "", batch.get("heading") or "", _first_line(question, backend),
                                                  question["label"], question.get("detail") or "") if line),
-                        [choice["label"] for choice in choices], more, backend.text(TOO_MANY))
+                        [choice["label"] for choice in choices], more, backend.text(TOO_MANY),
+                        note=backend.text(pick.SIMILAR) if near else "")
     return _message(batch, [text], [{"code": choice["code"], "label": str(index)} for index, choice in enumerate(choices, 1)],
                     backend)
 
@@ -521,13 +523,12 @@ def text(payload: Dict[str, Any], message: str, user=None, backend=None) -> Opti
     if question.get("free") and wanted:  # 可自己填的题：打的字原样作答（同 CC 引导卡「其他」）
         return _answer(state, wanted[:c.VALUE_MAX], wanted[:c.VALUE_MAX], user, backend)
     if question["search"] == CANDIDATES and wanted:
-        folded = wanted.casefold()
-        rows = [{"code": row["code"], "name": row["label"]} for row in question.get("pool") or ()
-                if any(folded in str(row.get(field) or "").casefold() for field in ("code", "label", "full"))]
-        if len(rows) == 1:  # 唯一对上就选上
+        hits = text_search.found(question.get("pool") or (), wanted, lambda row: (row.get("code"), row.get("label"), row.get("full")))
+        rows = [{"code": hit.row["code"], "name": hit.row["label"]} for hit in hits]
+        if text_search.only(hits) and (pick.sure(wanted) or wanted.casefold() == str(rows[0]["code"]).casefold()):  # 唯一对上就选上
             return _take(state, rows[0]["code"], rows[0]["name"], user, backend)
         if rows:  # 多于 12 个：列前 12 个、末行请多输入几个字（候选全在，打得更准就找得到，不截断）
-            return _outcome(state, [_results(batch, rows[:MAX_CHOICES], len(rows) > MAX_CHOICES, backend)])
+            return _outcome(state, [_results(batch, rows[:MAX_CHOICES], len(rows) > MAX_CHOICES, backend, text_search.similar(hits))])
     elif question["search"] and wanted:
         doc_id = (question["docs"] or batch["doc_ids"])[0]
         found = backend.search(batch["company"], doc_id, question["search"], wanted, 0, MAX_CHOICES)

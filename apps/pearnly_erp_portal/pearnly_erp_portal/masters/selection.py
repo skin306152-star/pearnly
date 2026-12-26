@@ -255,10 +255,12 @@ def api_choices(kind, context, txt="", scan=False, company=None):
     if company and not exact:
         # 打字找：与选择框、LINE、收款同一份查询（`link_search`：名称、编码、税号、电话不论横线，本公司账本档在前；11-15 真机
         # 采购单供应商框按电话搜不到——这里原来另有一份只认名称 / 编码 / 税号的匹配）
-        names = [row.name for row in link_search.rows(doctype, company, text, limit=20, filters={"is_active": 1})]
+        listed = link_search.rows(doctype, company, text, limit=20, filters={"is_active": 1})
+        names, plain = [row.name for row in listed], {row.name for row in listed if row.plain}
         found = {row.name: row for row in frappe.get_all(doctype, filters={"name": ["in", names or [""]]}, fields=fields,
                                                          limit_page_length=len(names) or 1)}
-        rows = [found[name] for name in names if name in found]
+        # ``certain``：只有这一项时网页可以替人填上（回车）；靠容错字、去声调才对上的只列出来点
+        rows = [frappe._dict(found[name], certain=int(name in plain)) for name in names if name in found]
     elif exact and kind == "product":
         # 回车 / 扫码：同扫码认物料（`codes.candidates`：全部码、售卖单位条码、GTIN 各种写法，完全相同），再加品名完全相同
         from pearnly_erp_portal.products import codes as product_codes
@@ -277,6 +279,8 @@ def api_choices(kind, context, txt="", scan=False, company=None):
             filters, matches = link_search.masters(doctype, filters, text, read=frappe.get_all)  # 同下面的取数：有录单权限、没有主档权限的人也能选
         rows = frappe.get_all(doctype, filters=filters, or_filters=matches, fields=fields,
                               order_by=f"{title} asc, name asc", limit_page_length=20)
+        if not exact and text and len(rows) == 1:
+            rows[0]["certain"] = int(link_search.certain(doctype, rows[0]["name"], text))
         if exact:
             rows = [row for row in rows if any(text_search.same(row.get(field), text) for field in (title, *codes))]
     if company:

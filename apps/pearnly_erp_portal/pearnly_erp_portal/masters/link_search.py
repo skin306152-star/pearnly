@@ -14,11 +14,11 @@
 import frappe
 from frappe import _
 
-from pearnly_erp_portal.masters import access, company as companies, document_search, search_rules
+from pearnly_core.desk import text_search
+from pearnly_erp_portal.masters import access, company as companies, search_column, search_rules
 
 PAGE_MAX = 50
 TITLES = search_rules.TITLES
-EXACT = ("express_code", "code", "internal_code", "barcode", "qr_payload")  # 打的字与这些码完全相同的排最前（扫码、按编码打；同 `codes.FIELDS`）
 FILTERABLE = {"is_active", "party_type", "track_serial", "express_stock", "category"}
 
 
@@ -73,22 +73,12 @@ def in_order(doctype, text, *, prefix="") -> str:
 
 
 def masters(doctype, filters, text, *, read=None) -> tuple:
-    """主档列表按打的字找：默认按本人权限看有没有（列表页）；用 ``get_all`` 取数的入口把它传进来。字段同 :func:`or_filters`，先后规则见 `document_search.searched`。"""
-    return document_search.searched(doctype, filters, or_filters(doctype, text), loose_filters(doctype, text), read=read or frappe.get_list)
-
-
-def loose_filters(doctype, text):
-    if len(search_rules.words(text)) < 2:
-        return None
-    meta = frappe.get_meta(doctype)
-
-    def extra(word):
-        digits = search_rules.phone_digits(word) if doctype in search_rules.PHONES else ""
-        phoned = _phone_names(doctype, digits) if digits else []
-        named = _category_names(search_rules.pattern(word)) if doctype == search_rules.PRODUCT else []
-        return [*([["name", "in", phoned]] if phoned else []), *([["category", "in", named]] if named else [])]
-    return search_rules.loose_filters([column for column in search_rules.fields(doctype) if column == "name" or meta.has_field(column)],
-                                      text, extra)
+    """主档列表按打的字找 → ``(filters, or_filters)``，字段与规则同 :func:`or_filters`。列表照人选的列排，这里只定出哪些。
+    ``read``：调用方自己取数用的函数（按本人权限的 ``get_list`` 还会再过一遍权限）。"""
+    # 候选里先套上调用方给的「某列 = 某值」（公司、在用…）：别家的、停用的档不占候选，也不让它们挡住容错那一步
+    pairs = filters.items() if isinstance(filters, dict) else [(item[0], item[2]) for item in filters or [] if len(item) == 3 and item[1] == "="]
+    within = {column: value for column, value in pairs if isinstance(value, (str, int))}
+    return filters, or_filters(doctype, text, within=within, owned=read is not frappe.get_all)
 
 
 def _category_names(like) -> list:
@@ -96,57 +86,126 @@ def _category_names(like) -> list:
     return frappe.get_all(category, filters={title: ["like", like]}, pluck="name", limit_page_length=CATEGORY_MAX)
 
 
-# ``or_filters`` 路径先查出的分类 / 单位条码 / 电话名单的上限（只用来缩小，不放宽范围）
-CATEGORY_MAX = 50
-UNIT_MAX = 20
-PHONE_MAX = 50
+CATEGORY_MAX = 500
+RANK_MAX = 500     # 取回来打分的候选最多这么多行；更多时（打的字太短）前面这些照样打分，其余照库里的次序跟在后面
+NAMES_MAX = 5000   # 列表页按档名过滤，最多带这么多个
 
 
-def _phone_names(doctype, digits) -> list:
-    """电话去掉横线、空格等后含这串数字的档（客户 / 供应商列表页这类 ``get_list`` 入口用；同 :func:`text_condition` 的电话口径）。
-    范围同列表的权限钩子（`access.master_query`：本人当前公司 + 本地档，管理员不限），最多 :data:`PHONE_MAX` 条（短数字命中多时
-    名单外的只按原样格式命中）；列表本身仍按本人权限再过一遍。"""
-    columns = [column for column in search_rules.PHONES.get(doctype, ()) if frappe.get_meta(doctype).has_field(column)]
-    if not columns:
+def _hay(doctype) -> str:
+    """一行里可搜的几栏统一写法后接成的一串：存好的那一列（`search_column`）；这个站点还没加上时现算。"""
+    return f"`{search_column.COLUMN}`" if search_column.ready(doctype) else search_column.expression(doctype)
+
+
+def _candidates(doctype, where, values, text, order, columns, *, limit=RANK_MAX, typos=False) -> list:
+    """库里取候选：每个词（``typos`` 时任一切片）出现在这一行的某一栏，物料另认分类名与售卖单位条码；连着的、开头的先取。
+    只会多取不会漏，对不对、谁在前由 `text_search` 定。"""
+    query = text_search.Query(text)
+    stems = [text_search.squeeze(piece) for piece in query.pieces] if typos else [*query.stems]
+    if not stems:
         return []
-    scope = access.master_query(doctype) or "1=1"
-    matched = " or ".join(f"{search_rules.phone_column(column)} like %(phone)s" for column in columns)
-    return frappe.db.sql(f"select `name` from `tab{doctype}` where ({scope}) and ({matched}) order by `name` limit %(limit)s",
-                         {"phone": f"%{digits}%", "limit": PHONE_MAX}, pluck=True)
-
-
-def or_filters(doctype, text):
-    """打的字 → ``frappe.get_list`` 的 ``or_filters``（同 :func:`text_condition` 的字段与口径，给按本人权限列的入口用）；
-    没打字回 None。物料的分类名、单位条码，客户 / 供应商的电话（不论横线）先各查一次有上限的名单再作 ``in``。"""
-    text = " ".join(str(text or "").split())
-    if not text:
-        return None
-    like = search_rules.pattern(text)
-    meta = frappe.get_meta(doctype)
-    found = [[column, "like", like] for column in search_rules.fields(doctype) if column == "name" or meta.has_field(column)]
+    values = {**values, **{f"s_{at}": f"%{stem}%" for at, stem in enumerate(stems)}, "whole": f"%{text_search.squeeze(query.joined)}%",
+              "code": f"%{query.code}%", "typed": query.text, "take": limit}
+    parts = []
+    if doctype == search_rules.PRODUCT:  # 分类名：分类主档一家几十个，取回来比
+        category, title = search_rules.PRODUCT_CATEGORY
+        kinds = frappe.get_all(category, fields=["name", title], limit_page_length=CATEGORY_MAX)
+    for at in range(len(stems)):
+        part = f"hay like %(s_{at})s"
+        if doctype == search_rules.PRODUCT:
+            part += f" or `category` in %(cat_{at})s"
+            named = [row.name for row in kinds if stems[at] in text_search.squeeze(row[title])]
+            values[f"cat_{at}"] = tuple(named) or ("",)
+        parts.append(f"({part})")
+    matched = f"({(' or ' if typos else ' and ').join(parts)}) or hay like %(code)s"
     if doctype == search_rules.PRODUCT:
         unit, barcode = search_rules.PRODUCT_UNIT_BARCODE
-        named = _category_names(like)
-        if named:
-            found.append(["category", "in", named])
-        parents = frappe.get_all(unit, filters={barcode: text, "parenttype": doctype}, pluck="parent", limit_page_length=UNIT_MAX)
-        if parents:
-            found.append(["name", "in", sorted(set(parents))])
-    digits = search_rules.phone_digits(text) if doctype in search_rules.PHONES else ""
-    if digits:
-        phoned = _phone_names(doctype, digits)
-        if phoned:
-            found.append(["name", "in", phoned])
-    return found
+        matched += f" or `name` in (select `parent` from `tab{unit}` where `parenttype` = '{doctype}' and `{barcode}` = %(typed)s)"
+    near = " + ".join(f"(hay like %(s_{at})s)" for at in range(len(stems))) if typos else "(hay like %(whole)s)"
+    listed = ", ".join(f"`{column}`" for column in dict.fromkeys(("name", *columns)))
+    return frappe.db.sql(f"""select {listed} from (select *, {_hay(doctype)} as hay from `tab{doctype}` where {" and ".join(where)}) found
+        where {matched} order by {near} desc, (hay like %(code)s) desc, {", ".join(order)} limit %(take)s""", values, as_dict=True)
 
 
-def _conditions(doctype, company, text, filters=None, *, ledger_only=False):
-    """搜索条件（选择框、LINE 选客户 / 供应商、收款选客户同一份）：``(where 片段列表, 参数, 排序片段列表, 名称列, 展示列)``。
-    范围同权限口径；``ledger_only`` 只要这家的账本档（带账本编码，收款只能挂账本里有的客户）；打字按 :func:`text_condition`
-    （名称、编码、账本编码、条码、税号等，物料另加分类名与单位条码；几个词都要有，顺序对的排在前面），账本编码 / 条码完全相同的排最前。"""
+def _searched_columns(doctype) -> list:
+    meta = frappe.get_meta(doctype)
+    return [column for column in search_rules.ranked(doctype) if column == "name" or meta.has_field(column)]
+
+
+def _ranked(doctype, where, values, text, order, columns) -> tuple:
+    """按打的字找 → ``(搜到的行（像的在前）, 候选是不是到了上限, {档名: (放宽之前的写法也对得上, 靠容错字)})``。一条都没有才容错字。"""
+    searched = _searched_columns(doctype)
+    wanted = [*columns, *searched, *(["category"] if doctype == search_rules.PRODUCT else [])]
+    named, units = {}, set()
+
+    def cells(row):
+        return [row.get(column) for column in searched] + [named.get(row.get("category"))]
+
+    for typos in (False, True):
+        taken = _candidates(doctype, where, values, text, order, wanted, typos=typos)  # loop-query: 最多两次，没有零错字的才容错再取一次
+        if doctype == search_rules.PRODUCT and taken:
+            category, title = search_rules.PRODUCT_CATEGORY
+            named = dict(frappe.get_all(category,  # loop-query: 同上
+                                        filters={"name": ["in", list({row.category for row in taken if row.category}) or [""]]},
+                                        fields=["name", title], as_list=True, limit_page_length=RANK_MAX))
+            unit, barcode = search_rules.PRODUCT_UNIT_BARCODE
+            units = set(frappe.get_all(unit,  # loop-query: 同上
+                                       filters={barcode: " ".join(str(text).split()), "parenttype": doctype}, pluck="parent",
+                                       limit_page_length=UNIT_MAX))
+        hits = text_search.found(taken, text, cells, also=lambda row, word: _phone_matches(doctype, row, word), typos=typos)
+        boxed = [row for row in taken if row.name in units and not any(hit.row is row for hit in hits)]
+        if hits or boxed:
+            return [*boxed, *(hit.row for hit in hits)], not typos and len(taken) >= RANK_MAX, {**{row.name: (True, False) for row in boxed},
+                                                                                 **{hit.row.name: (hit.plain, hit.score[0] > 0) for hit in hits}}
+    return [], False, {}
+
+
+def certain(doctype, name, text) -> bool:
+    """只搜到 ``name`` 这一个时能不能替人直接用上：不靠容错字、去声调也对得上（`text_search.only`），或打的就是它的售卖单位条码。"""
+    row = frappe.db.get_value(doctype, name, ["name", *(column for column in _searched_columns(doctype) if column != "name")], as_dict=True)
+    if not row:
+        return False
+    hits = text_search.found([row], text, lambda item: [item.get(column) for column in _searched_columns(doctype)],
+                             also=lambda item, word: _phone_matches(doctype, item, word))
+    if text_search.only(hits):
+        return True
+    unit, barcode = search_rules.PRODUCT_UNIT_BARCODE
+    return doctype == search_rules.PRODUCT and bool(frappe.db.exists(unit, {barcode: " ".join(str(text or "").split()), "parent": name}))
+
+
+def _phone_matches(doctype, row, word) -> bool:
+    digits = search_rules.phone_digits(word)
+    return bool(digits) and any(digits in search_rules.phone_digits(row.get(column)) for column in search_rules.PHONES.get(doctype, ()))
+
+
+UNIT_MAX = 20
+
+
+def or_filters(doctype, text, *, within=None, owned=True):
+    """打的字 → 列表的 ``or_filters``：按 :data:`text_search` 的规则先在库里找出是哪几个档，再按档名过滤；没打字回 None。
+    ``owned``：按公司分的三种主档，范围同列表的权限钩子（`access.master_query`），列表本身仍按本人权限再过一遍；用 ``get_all`` 取数的
+    入口范围由它自己的条件定。``within``：再加的「某列 = 某值」。搜到太多（超过 :data:`RANK_MAX`）时不逐行打分，
+    照候选条件列出，最多 :data:`NAMES_MAX` 个。"""
+    if not text_search.Query(text):
+        return None
+    meta = frappe.get_meta(doctype)
+    where = [f"({owned and doctype in TITLES and access.master_query(doctype) or '1=1'})"]
+    values = {}
+    for column, value in (within or {}).items():
+        if meta.has_field(column):
+            where.append(f"`{column}` = %(w_{column})s")
+            values[f"w_{column}"] = value
+    order = ["`name` asc"]
+    rows, full, _plain = _ranked(doctype, where, values, text, order, [])
+    if full:
+        rows = _candidates(doctype, where, values, text, order, [], limit=NAMES_MAX)
+    return [["name", "in", [row.name for row in rows] or [""]]]
+
+
+def _scope(doctype, company, filters=None, *, ledger_only=False) -> tuple:
+    """选择框、LINE 选客户 / 供应商、收款选客户的范围与同分时的次序：``(where 片段, 参数, 排序片段)``。
+    范围同权限口径；``ledger_only`` 只要这家的账本档（带账本编码，收款只能挂账本里有的客户）。"""
     title = TITLES[doctype]
     meta = frappe.get_meta(doctype)
-    searched = [column for column in search_rules.columns(doctype) if meta.has_field(column)]
     if ledger_only:
         where, values = [f"`{access.OWNER}` = %(own)s", "ifnull(`express_code`, '') != ''"], {}
     else:
@@ -158,36 +217,59 @@ def _conditions(doctype, company, text, filters=None, *, ledger_only=False):
             frappe.throw(_("Invalid request"))
         where.append(f"`{key}` = %(f_{key})s")
         values[f"f_{key}"] = value
-    exact = ""
-    matched = text_condition(doctype, text, values)
-    if matched:
-        where.append(matched)
-        exact = " or ".join(f"`{column}` = %(text)s" for column in EXACT if meta.has_field(column))
     values["own"] = company
     # 本公司之后先列有账本编码的（11-15 实验栈复现：本公司随单 / 盘点新建、还没写进账本的物料按名称排在前，第一页 10 条占 9 条，
     # 上千条账本物料挤不进第一页）
-    coded = "(ifnull(`express_code`, '') != '') desc" if meta.has_field("express_code") else ""
-    order = [f"({exact}) desc" if exact else "", in_order(doctype, text) if matched else "", f"(`{access.OWNER}` = %(own)s) desc", coded, f"`{title}` asc", "`name` asc"]
-    return where, values, [part for part in order if part], title, [column for column in searched if column != title][:3]
+    coded = ["(ifnull(`express_code`, '') != '') desc"] if meta.has_field("express_code") else []
+    return where, values, [f"(`{access.OWNER}` = %(own)s) desc", *coded, f"`{title}` asc", "`name` asc"]
+
+
+def _page(doctype, company, text, columns, *, start=0, limit=20, filters=None, ledger_only=False) -> tuple:
+    """``(这一页的行, 总数, {档名: (放宽之前的写法也对得上, 靠容错字)})``。没打字照次序列；打了字按像不像排（`text_search`）。"""
+    where, values, order = _scope(doctype, company, filters, ledger_only=ledger_only)
+    start, limit = max(0, int(start or 0)), max(1, int(limit or 20))
+    listed = ", ".join(f"`{column}`" for column in dict.fromkeys(("name", *columns)))
+    if not text_search.Query(text):
+        rows = frappe.db.sql(f"""select {listed} from `tab{doctype}` where {" and ".join(where)}
+            order by {", ".join(order)} limit %(start)s, %(page_len)s""", {**values, "start": start, "page_len": limit}, as_dict=True)
+        return rows, None, {}
+    hits, full, plain = _ranked(doctype, where, values, text, order, columns)
+    if not full:
+        return hits[start:start + limit], len(hits), plain
+    # 候选到了上限：打过分的在前，其余照库里的次序跟在后面（候选条件只会多取，字太短时才走到这里）
+    every = _candidates(doctype, where, values, text, order, columns, limit=NAMES_MAX)
+    first = {row.name for row in hits}
+    rows = [*hits, *(row for row in every[RANK_MAX:] if row.name not in first)]
+    return rows[start:start + limit], len(rows), plain
 
 
 def rows(doctype, company, text, *, start=0, limit=20, filters=None, ledger_only=False):
-    """按 :func:`_conditions` 找一页：``[{name, title, express_code, tax_id, branch_type, branch_no, …}]``（调用方自己判权限；
-    分店两列给 LINE 列表区分同名的几条，`integrations.line_flow.party_labels`）。另带全部可搜的列（`search_rules.columns`），
-    LINE 按这些列给找出来的几条排序、认整串编号（`integrations.line_flow.match`）。"""
-    where, values, order, title, _described = _conditions(doctype, company, text, filters, ledger_only=ledger_only)
-    values.update(start=max(0, int(start or 0)), page_len=max(1, int(limit or 20)))
+    """找一页：``[{name, title, express_code, tax_id, branch_type, branch_no, …, plain}]``（调用方自己判权限；分店两列给 LINE 列表区分
+    同名的几条，`integrations.line_flow.party_labels`）。另带全部可搜的列（`search_rules.columns`）；``plain``：不靠容错、去声调也对得上
+    （只对上一项能不能直接选上看它，`text_search.only`）。"""
+    return _shaped(doctype, *_page(doctype, company, text, _wanted(doctype), start=start, limit=limit, filters=filters,
+                                   ledger_only=ledger_only)[::2])
+
+
+def _wanted(doctype) -> list:
     meta = frappe.get_meta(doctype)
-    wanted = dict.fromkeys(("express_code", "tax_id", "branch_type", "branch_no", *search_rules.columns(doctype)))
-    extra = ", ".join(f"`{column}`" if meta.has_field(column) else f"'' as `{column}`" for column in wanted)
-    return frappe.db.sql(
-        f"""select `name`, `{title}` as title, {extra} from `tab{doctype}` where {" and ".join(where)}
-            order by {", ".join(order)} limit %(start)s, %(page_len)s""", values, as_dict=True)
+    return [column for column in dict.fromkeys((TITLES[doctype], "express_code", "tax_id", "branch_type", "branch_no",
+                                                *search_rules.columns(doctype))) if meta.has_field(column)]
 
 
-def count(doctype, company, text, *, filters=None, ledger_only=False) -> int:
-    where, values, _order, _title, _described = _conditions(doctype, company, text, filters, ledger_only=ledger_only)
-    return int(frappe.db.sql(f"select count(*) from `tab{doctype}` where {' and '.join(where)}", values)[0][0])
+def _shaped(doctype, found, plain) -> list:
+    blank = dict.fromkeys(("express_code", "tax_id", "branch_type", "branch_no", *search_rules.columns(doctype)), "")
+    return [frappe._dict({**blank, **row, "title": row.get(TITLES[doctype]), "plain": plain.get(row.name, (False,))[0],
+                         "similar": plain.get(row.name, (False, False))[1]}) for row in found]
+
+
+def page(doctype, company, text, *, start=0, limit=20, filters=None, ledger_only=False) -> tuple:
+    """同 :func:`rows`，另带总数：``(行, 总数)``。"""
+    found, total, plain = _page(doctype, company, text, _wanted(doctype), start=start, limit=limit, filters=filters, ledger_only=ledger_only)
+    if total is None:
+        where, values, _order = _scope(doctype, company, filters, ledger_only=ledger_only)
+        total = int(frappe.db.sql(f"select count(*) from `tab{doctype}` where {' and '.join(where)}", values)[0][0])
+    return _shaped(doctype, found, plain), total
 
 
 @frappe.whitelist()
@@ -199,11 +281,7 @@ def search(doctype, txt, searchfield, start, page_len, filters):
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     filters = dict(filters or {})
     company = _company(filters.pop("company", None))
-    where, values, order, title, described = _conditions(doctype, company, txt, filters)
-    values["start"] = max(0, int(start or 0))
-    values["page_len"] = max(1, min(int(page_len or 20), PAGE_MAX))
-    return frappe.db.sql(
-        f"""select `name`, `{title}`, {", ".join(f"`{column}`" for column in described) or "''"}
-            from `tab{doctype}` where {" and ".join(where)}
-            order by {", ".join(part for part in order if part)} limit %(start)s, %(page_len)s""",
-        values)
+    title, meta = TITLES[doctype], frappe.get_meta(doctype)
+    described = [column for column in search_rules.columns(doctype) if column != title and meta.has_field(column)][:3]
+    found = _page(doctype, company, txt, [title, *described], start=start, limit=min(int(page_len or 20), PAGE_MAX), filters=filters)[0]
+    return [tuple(row.get(column) for column in ("name", title, *(described or [""]))) for row in found]

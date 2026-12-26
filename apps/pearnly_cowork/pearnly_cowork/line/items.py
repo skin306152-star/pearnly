@@ -443,10 +443,11 @@ def _found(asking, text) -> list:
 
 
 def _search_location(asking, row, wanted) -> list:
-    """仓多于 12 个时打的字：在这几个仓里按编号、名称找（同找存货：整串包含），找到的列序号按钮（回传同找到的存货 ``o``，点了才算）。"""
-    folded = wanted.casefold()
-    found = [option for option in row.get("options") or ()
-             if folded in str(option.get("code") or "").casefold() or folded in str(option.get("name") or "").casefold()]
+    """仓多于 12 个时打的字：在这几个仓里按编号、名称找（共用规则 `text_search`），找到的列序号按钮（回传同找到的存货 ``o``，点了才算）。"""
+    from pearnly_core.desk import text_search
+
+    hits = text_search.found(row.get("options") or (), wanted, lambda option: (option.get("code"), option.get("name")))
+    found = [hit.row for hit in hits]
     if not found:
         asking.pop("offered", None)
         return [{"type": "text", "text": _("No match for “{0}”").format(wanted[:40])}, _location_question(asking)]
@@ -454,7 +455,7 @@ def _search_location(asking, row, wanted) -> list:
     asking["offered"] = [option["code"] for option in found]
     asking["offered_labels"] = [_option_label(option) for option in found]
     text = pick.results(_("Found {0} warehouses. Tap the number to choose:").format(total), asking["offered_labels"], more,
-                        _("Too many matches; type a few more letters to narrow it down"))
+                        _("Too many matches; type a few more letters to narrow it down"), note=_(pick.SIMILAR) if text_search.similar(hits) else "")
     return [_message(text, [_button(str(index), v="o", i=asking["i"], k=index - 1) for index in range(1, len(found) + 1)])]
 
 

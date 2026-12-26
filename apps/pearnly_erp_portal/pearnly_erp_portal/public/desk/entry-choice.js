@@ -120,7 +120,8 @@
 						if (!current(own)) return;
 						listed_for = text;
 						set_rows(rows);
-						if (rows.length === 1) {
+						// 按码 / 名称完全相同查的没有 certain；打字找的只有不靠容错的才替人填
+						if (rows.length === 1 && rows[0].certain !== 0) {
 							await control.set_value(label(rows[0])); await sync();
 						} else if (control.$input.is(":focus")) {
 							control.awesomplete.evaluate();

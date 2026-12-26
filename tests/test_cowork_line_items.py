@@ -318,8 +318,8 @@ class LineItemsTest(unittest.TestCase):
         found = self.items.search(self.payload, "13")[-1]
         self.assertEqual(found["text"].splitlines()[1:], ["1. 13 Store 13"])
         self.payload = json.loads(json.dumps(self.payload))
-        by_name = self.items.search(self.payload, "store 1")[-1]  # 名称也认：Store 10–13
-        self.assertEqual(self.labels(by_name), ["1", "2", "3", "4", "Cancel"])
+        by_name = self.items.search(self.payload, "store 1")[-1]  # 名称也认：Store 10–13，编码 01 的也列、排在最后
+        self.assertEqual(self.labels(by_name), ["1", "2", "3", "4", "5", "Cancel"])
         self.payload = json.loads(json.dumps(self.payload))
         status, done = self.tap(by_name, "4")
         self.assertEqual(self.saved[-1][1], [{"kind": "location", "subject": "*", "value": "13", "label": ""}])
