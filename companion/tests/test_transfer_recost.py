@@ -104,6 +104,27 @@ def test_voiding_the_back_dated_transfer_puts_both_warehouses_back(book):   # no
     assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (11.0, 4097.8)
 
 
+def test_a_back_dated_transfer_with_two_lines_of_one_item_ends_where_one_line_does(book):   # noqa: F811
+    """一张调拨里同一件货分两行（2 件 + 3 件）：两行各自的成本加起来就是样本那一行的 499，后面的旧行、两个仓的结存与批次链、
+    总货值都与一行调 5 件时（``g6/w2``）相同。"""
+    _book(book)
+    res = _move(book, _transfer([_moved_line(CODE, 2), _moved_line(CODE, 3)], docdate_be="691204"))
+    assert res.ok, res.error
+    assert stock_recost.NOTE_LEFT not in (res.notes or {}), res.notes
+    rows = {(str(r["LOCCOD"]).strip(), str(r["POSOPR"]).strip(), abs(float(r["XTRNQTY"])), f"{r['DOCDAT']:%m%d}"): r
+            for r in _rows(book, "STCRD", STKCOD=CODE)}
+    assert [round(abs(rows["01", "4", qty, "1204"]["XTRNVAL"]), 2) for qty in (2.0, 3.0)] == [199.6, 299.4]
+    assert [round(abs(rows["02", "3", qty, "1204"]["XTRNVAL"]), 2) for qty in (2.0, 3.0)] == [199.6, 299.4]
+    assert round(abs(rows["01", "6", 6.0, "1206"]["XTRNVAL"]), 2) == 1798.8
+    assert (round(abs(rows["02", "6", 3.0, "1205"]["XTRNVAL"]), 2), round(abs(rows["02", "6", 7.0, "1206"]["XTRNVAL"]), 2)) == (599.4, 1398.6)
+    for loc in ("01", "02"):
+        place, his = _stloc(book, CODE, loc), next(row for row in W2[f"A2FF1@{loc}"]["loc"] if row["LOCCOD"] == loc)
+        assert [round(float(place[name]), 2) for name in ("LOCBAL", "LOCVAL", "MREMBAL", "MREMVAL")] == \
+            [round(float(his[name]), 2) for name in ("LOCBAL", "LOCVAL", "MREMBAL", "MREMVAL")], loc
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (11.0, 2897.8)
+
+
 # —— 跨仓连带（真机 6c）：调拨落在别人的重算窗口里 ——
 X0, X1 = SAMPLES["g6c/x0"]["items"], SAMPLES["g6c/x1"]["items"]
 
