@@ -1273,6 +1273,7 @@ class PendingTests(unittest.TestCase):
             self.assertEqual(label("mrerp.result_unknown: ERR_TECHNICAL"), table["mrerp.reason.resultUnknown"])
             self.assertEqual(label("ERR_MRERP_IMPORT_ERROR; Error : Duplicate entry"), table["mrerp.error.ERR_MRERP_IMPORT_ERROR"])
             self.assertEqual(label("ERR_AUTH: credentials rejected on mainmenu"), table["mrerp.error.ERR_AUTH"])
+            self.assertEqual(label("mrerp.retry:2:ERR_TECHNICAL: GET /: ConnectTimeout"), table["mrerp.error.ERR_TECHNICAL"])  # 等着自动再试
             self.assertEqual(label("ERR_MRERP_ACCOUNT_IN_USE: signed in elsewhere, waiting for a manual push"),
                              table["mrerp.error.ERR_MRERP_ACCOUNT_IN_USE"])  # 11-09 风险 7：被踢标记拦下的自动推送
             self.assertEqual(label("mrerp_currency_not_thb:usd"), table["mrerp.error.mrerp_currency_not_thb"])

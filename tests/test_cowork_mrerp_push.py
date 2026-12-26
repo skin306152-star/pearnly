@@ -752,6 +752,17 @@ class ConclusionConflict(unittest.TestCase):
                 self.assertEqual(calls["dispatch_next"], ["CWEC-MR"])  # 写者锁放了，接着排同连接下一条
                 self.assertGreaterEqual(db.rollback.call_count, 1)
 
+    def test_a_failure_that_never_left_is_receipted_as_a_plain_failure_and_waits_for_the_tick(self):
+        """12-26：没发出去的——连不上按普通失败交回执（账本计次再排）、等账号按等账套；都不马上接着排，由每分钟那一轮排。发出过的照旧结果不明。"""
+        for outcome, stage in (({"status": "failed", "reason": "ERR_TECHNICAL: x", "again": "retry"}, "failed"),
+                               ({"status": "failed", "reason": "ERR_SESSION_LOCK: x", "again": "wait"}, "waiting_lock"),
+                               ({"status": "failed", "reason": "ERR_AUTH: x"}, "needs_review")):
+            with self.subTest(stage=stage):
+                seen = []
+                calls, _db = self.run_record(outcome, lambda name, **kw: seen.append((kw["success"], kw["outcome"], kw["error"])))
+                self.assertEqual(seen, [(False, stage, outcome["reason"])])
+                self.assertEqual(calls["dispatch_next"], ["CWEC-MR"] if stage == "needs_review" else [])
+
     def test_retries_used_up_keep_the_lease_and_do_not_raise(self):
         receipt, seen = self.flaky(9)
         calls, _db = self.run_record({"status": "success", "docnum": "PG691128-000002", "meta": {}}, receipt, exhausted=True)

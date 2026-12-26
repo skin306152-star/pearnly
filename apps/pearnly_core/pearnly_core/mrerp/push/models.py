@@ -82,7 +82,9 @@ class ImportResult:
 
 
 class MRERPError(Exception):
-    """MR.ERP 推送失败的基类（旧 services/erp/exceptions.py）。"""
+    """MR.ERP 推送失败的基类（旧 services/erp/exceptions.py）。``temporary`` 照会话错误带过来（`session.SessionError`）。"""
+
+    temporary = False
 
 
 class MRERPAuthError(MRERPError):

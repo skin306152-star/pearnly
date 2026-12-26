@@ -760,6 +760,49 @@ class ConclusionConflict(unittest.TestCase):
                          ("written", "", "PG691128-000009"))
         self.assertEqual(len(ENQUEUED), 0)  # 没再排一次导入
 
+    LOST = {"status": "failed", "reason": "ERR_TECHNICAL: GET /: ConnectTimeout", "again": "retry", "menus": {}, "masters": {}}
+
+    def test_an_unreachable_mrerp_is_tried_again_by_the_poll_and_then_given_up(self):
+        """12-26：连不上 → 仍排队中；没到点巡检不排、任务也领不到；到点再排再导，第 3 次才失败。每次只发一次导入，人点【重试】从头算。"""
+        row = doc(ledger_state="queued", ledger_target="mrerp")
+        for attempt, wait in ((2, 60), (3, 300)):
+            with _Module(self.LOST):
+                push.run(PURCHASE, "PUR-1", document)
+                row = DB.table(PURCHASE)["PUR-1"]
+                self.assertEqual((row["ledger_state"], contracts.retry_of(row["ledger_reason"])[0]), ("queued", attempt))
+                ENQUEUED.clear()
+                CALLS.clear()
+                row["ledger_sent_at"] = NOW - datetime.timedelta(seconds=wait - 1)
+                push.poll()
+                push.run(PURCHASE, "PUR-1", document)
+                self.assertEqual(push.send(PURCHASE, "PUR-1"), {"status": "already_queued"})  # 自动的入口不清次数
+                self.assertEqual((ENQUEUED, CALLS), ([], []))
+                row["ledger_sent_at"] = NOW - datetime.timedelta(seconds=wait)
+                push.poll()
+                self.assertEqual(len(ENQUEUED), 1)
+        with _Module(self.LOST):
+            push.run(PURCHASE, "PUR-1", document)
+            row = DB.table(PURCHASE)["PUR-1"]
+            self.assertEqual((row["ledger_state"], row["ledger_reason"]), ("failed", self.LOST["reason"]))
+            ENQUEUED.clear()
+            push.poll()
+            self.assertEqual(ENQUEUED, [])
+            with patch.object(push, "release_kick", lambda company: True):
+                self.assertEqual(push.send(PURCHASE, "PUR-1", manual=True), {"status": "sent"})
+            self.assertEqual((row["ledger_state"], row["ledger_reason"]), ("queued", ""))
+
+    def test_a_document_voided_while_it_was_unreachable_is_not_tried_again(self):
+        doc(ledger_state="queued", ledger_target="mrerp")
+
+        def voided(*args):
+            DB.table(PURCHASE)["PUR-1"].update(status="void", ledger_state=None, ledger_reason="")
+            return dict(self.LOST)
+
+        with _Module({}):
+            sys.modules["pearnly_core.mrerp.push.execute"].execute = voided
+            push.run(PURCHASE, "PUR-1", document)
+        self.assertIsNone(DB.table(PURCHASE)["PUR-1"]["ledger_state"])
+
     def test_a_mismatched_write_on_a_document_voided_while_importing_keeps_its_number(self):
         """④ code-review 3：写进了但核不上（mismatch）、导入期间单据作废：同「写进去后作废」转人工、单号留着（修前账本栏清空、单号丢了）。"""
         from pearnly_erp_portal.express import contracts as E
@@ -1325,6 +1368,20 @@ class PureRules(unittest.TestCase):
                          contracts.CHOICE)
         self.assertEqual(contracts.settle({"status": "failed", "reason": "ERR_AUTH: x"}),
                          {"ledger_state": "failed", "ledger_reason": "ERR_AUTH: x"})
+
+    def test_an_import_that_never_left_goes_back_to_the_queue_three_attempts_in_all(self):
+        """12-26：连不上共 3 次；等账号不计次、不丢次数；发出过的（``unknown``）带着 ``again`` 也不再排。"""
+        lost = {"status": "failed", "reason": "ERR_TECHNICAL: GET /: ConnectTimeout", "again": "retry"}
+        busy = {"status": "failed", "reason": "ERR_SESSION_LOCK: x", "again": "wait"}
+        self.assertEqual(contracts.settle(lost), {"ledger_state": "queued", "ledger_reason": "mrerp.retry:2:" + lost["reason"]})
+        self.assertEqual(contracts.settle(lost, 2)["ledger_reason"], "mrerp.retry:3:" + lost["reason"])
+        self.assertEqual(contracts.settle(lost, 3), {"ledger_state": "failed", "ledger_reason": lost["reason"]})
+        self.assertEqual(contracts.settle(busy), {"ledger_state": "queued", "ledger_reason": ""})
+        self.assertEqual(contracts.settle(busy, 3), {"ledger_state": "queued", "ledger_reason": "mrerp.retry:3:ERR_TECHNICAL"})
+        self.assertEqual(contracts.settle({**lost, "status": "unknown"})["ledger_state"], "held")
+        for reason, found in (("mrerp.retry:3:ERR_TECHNICAL: a:b", (3, "ERR_TECHNICAL: a:b")), ("", (1, "")), (None, (1, "")),
+                              (contracts.ACCOUNT_BUSY, (1, "")), ("x mrerp.retry:3:y", (1, ""))):
+            self.assertEqual(contracts.retry_of(reason), found)
 
     def test_a_written_import_whose_listed_amount_differs_is_a_mismatch(self):
         verify = {"meta": {"verify": {"state": "mismatch", "fields": ["amount"]}}}

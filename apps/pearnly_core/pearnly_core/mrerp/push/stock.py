@@ -24,13 +24,12 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict
 
-from pearnly_core.session_lock import SessionLockUnavailable
 from pearnly_core.mrerp import menus as mrerp_menus
 from pearnly_core.mrerp.master_reader import MasterReader
-from pearnly_core.mrerp.push import readback
+from pearnly_core.mrerp.push import failure, readback
 from pearnly_core.mrerp.push.defaults import AccountDefaults, Missing, tag_default_changed
 from pearnly_core.mrerp.push.duplicates import is_already_pushed_error
-from pearnly_core.mrerp.push.models import MRERPAccountInUseError, MRERPAuthError, MRERPBusinessError, MRERPTechnicalError
+from pearnly_core.mrerp.push.models import MRERPBusinessError
 from pearnly_core.mrerp.push.preview_parse import TAGSTRIP_RE, preview_hints
 from pearnly_core.mrerp.push.report_parser import parse_import_report
 from pearnly_core.mrerp.push.transport import READBACK_NOT_FOUND, READBACK_NOT_LINKED, MrErpImport
@@ -53,14 +52,10 @@ def execute(entry: Dict[str, Any], target: Dict[str, Any], secrets: Dict[str, st
                                doc_type=doc_type)
         with importer:
             return _run(importer, entry)
-    except (MRERPAuthError, MRERPBusinessError, MRERPTechnicalError, SessionLockUnavailable) as error:
-        code = {MRERPAccountInUseError: "ERR_MRERP_ACCOUNT_IN_USE", MRERPAuthError: "ERR_AUTH",
-                MRERPBusinessError: "ERR_BUSINESS", MRERPTechnicalError: "ERR_TECHNICAL"}.get(type(error), "ERR_SESSION_LOCK")
-        text = str(error)
-        return _exception(importer, text if text.startswith(code) else f"{code}: {text}")
     except Exception as error:  # noqa: BLE001 — 契约：任何异常都要落到单据上，不冒到队列
-        logger.exception("MR.ERP stock push raised")
-        return _exception(importer, f"ERR_UNEXPECTED: {type(error).__name__}: {error}")
+        if not isinstance(error, failure.KNOWN):
+            logger.exception("MR.ERP stock push raised")
+        return _exception(importer, error)
 
 
 def _outcome(importer, status, reason="", docnum="", meta=None) -> Dict[str, Any]:
@@ -69,11 +64,9 @@ def _outcome(importer, status, reason="", docnum="", meta=None) -> Dict[str, Any
             "menus": importer.observed_menus, "masters": defaults.observed if defaults else {}}
 
 
-def _exception(importer, reason) -> Dict[str, Any]:
-    sent = bool(importer and importer.import_sent)
-    return {"status": "unknown" if sent else "failed", "reason": reason[:500],
-            "menus": importer.observed_menus if importer else {},
-            "masters": importer.account_defaults.observed if importer and importer.account_defaults else {}}
+def _exception(importer, error) -> Dict[str, Any]:
+    return failure.outcome(error, sent=bool(importer and importer.import_sent), menus=importer.observed_menus if importer else None,
+                         masters=importer.account_defaults.observed if importer and importer.account_defaults else None)
 
 
 def filled(defaults: AccountDefaults, entry: Dict[str, Any]) -> Dict[str, Any]:

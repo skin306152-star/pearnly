@@ -99,7 +99,7 @@ class Runner(Framework):
         with patch.object(frappe, "db", db), patch.object(runner, "dispatch", dispatched.append):
             runner.dispatch_next("CWEC-MR")
         self.assertEqual(dispatched, ["CWP-D"])
-        self.assertIn("COALESCE(route_device,'')=''", " ".join(db.sql.call_args[0][0].split()))
+        self.assertIn("COALESCE(r.route_device,'')=''", " ".join(db.sql.call_args[0][0].split()))
 
 
 class Target(Framework):

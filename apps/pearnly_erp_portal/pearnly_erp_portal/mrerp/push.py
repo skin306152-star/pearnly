@@ -13,6 +13,8 @@
   照导，MR.ERP 那边按读到的核对，要选就停下（读到的选项存回连接）。选一次（:func:`answer`）记在公司上后再排。
 - 同账号互斥（ADR-026 第 8 条）：导入拿共用层的账号短锁（`session_lock.account_lock`，导入 5 步里拿）；被 CC 桌面版代录占着
   （`operator_holds`）时不导、照旧排队（``mrerp.account_busy``），每分钟（:func:`poll`）再看，不算失败。
+- 没发出去的自动再试（12-26，两产品同一条规则 `pearnly_core.mrerp.push.again`）：连不上的共试 3 次、隔 1 分钟与 5 分钟，同账号的锁
+  等不到的照旧排着、不计次数；都仍是「排队中」（``mrerp.retry:…``），到点由 :func:`poll` 再排，次数用完才失败。发出过的不在内。
 - 幂等：只从「排队中」领（行锁里改成「正在导入」并提交）；导入发出之后出错、受理了却查不到 = 结果不明（停下、不自动重推）；
   进程死掉的「正在导入」超过 15 分钟转结果不明。同一张单的 MR.ERP 单号固定（`contracts.history_id`），重推遇「单号已存在」回读认领。
 - 推送不查重、不拦（用户 10-08）。
@@ -28,6 +30,7 @@ from pearnly_core.desk import text_search
 from pearnly_core.express_rules.push import question_context
 from pearnly_core.express_rules.push.choices import UNIT
 from pearnly_core.mrerp import item_units
+from pearnly_core.mrerp.push import again
 from pearnly_core.transaction import conflicts
 
 from pearnly_erp_portal import mrerp
@@ -332,6 +335,8 @@ def send(doctype, name, manual=False):
         release_kick(row.company)
     if row.ledger_state == express_contracts.QUEUED and row.ledger_reason == contracts.IMPORTING:
         return {"status": "already_queued"}
+    if row.ledger_state == express_contracts.QUEUED and not manual and contracts.retry_of(row.ledger_reason)[0] > 1:
+        return {"status": "already_queued"}  # 等着自动再试：不清次数，到点由每分钟那一轮排；人点的才立刻从头试
     if row.ledger_state in (express_contracts.WRITTEN, express_contracts.MISMATCH):
         return {"status": "already_queued"}
     if str(row.ledger_reason or "").startswith(contracts.UNKNOWN):
@@ -363,11 +368,17 @@ def release_kick(company) -> bool:
     return cleared
 
 
+def _due(row) -> bool:
+    """等着自动再试的单到没到点（不是在等再试的一律到了）。"""
+    attempt, _last = contracts.retry_of(row.ledger_reason)
+    return attempt < 2 or again.due(attempt, frappe.utils.get_datetime(row.ledger_sent_at) if row.ledger_sent_at else None, now_datetime())
+
+
 def _claim(doctype, name):
-    """行锁里从「排队中」领成「正在导入」并提交；领不到回 None。"""
-    row = _row(doctype, name, ["name", "owner", "company", "status", "ledger_state", "ledger_reason"], for_update=True)
+    """行锁里从「排队中」领成「正在导入」并提交；领不到、还没到再试的时候回 None。"""
+    row = _row(doctype, name, ["name", "owner", "company", "status", "ledger_state", "ledger_reason", "ledger_sent_at"], for_update=True)
     if not row or row.status != "submitted" or row.ledger_state != express_contracts.QUEUED \
-            or row.ledger_reason == contracts.IMPORTING or not handles(row.company):
+            or row.ledger_reason == contracts.IMPORTING or not handles(row.company) or not _due(row):
         frappe.db.rollback()
         return None
     return row
@@ -403,7 +414,8 @@ def run(doctype, name, document, link=None):
         frappe.db.commit()
         return
     if operator_holds(lock_key(lease["system_url"], lease["username"])):
-        _set(doctype, name, {"ledger_reason": contracts.ACCOUNT_BUSY})  # 等账号：照旧排队，每分钟再看
+        if contracts.retry_of(row.ledger_reason)[0] < 2:  # 试过的留着次数，不改原因
+            _set(doctype, name, {"ledger_reason": contracts.ACCOUNT_BUSY})  # 等账号：照旧排队，每分钟再看
         frappe.db.commit()
         return
     _set(doctype, name, {"ledger_reason": contracts.IMPORTING, "ledger_sent_at": now_datetime(), "ledger_book": book["key"]})
@@ -429,7 +441,7 @@ def run(doctype, name, document, link=None):
     # 记结论（④ A2 #16，11-28）：导入已经发出、结果在手里，这一段撞冲突（1213 / 保存前比对）只整笔重来这一段，不再导入。
     # 原来不在 `retried` 里：撞一次任务就失败，单据停在「正在导入」，15 分钟后被 :func:`poll` 转成结果不明，已写进 MR.ERP 的也要人工核。
     # 用尽照旧抛出（同修前：停在「正在导入」，由巡检转结果不明）。
-    values = conflicts.retried(_conclude, doctype, name, contracts.settle(outcome), prepared, book, company.name)
+    values = conflicts.retried(_conclude, doctype, name, contracts.settle(outcome, contracts.retry_of(row.ledger_reason)[0]), prepared, book, company.name)
     if values and values.get("ledger_state") in (express_contracts.WRITTEN, express_contracts.MISMATCH):
         if link is not None and (outcome.get("meta") or {}).get("codes"):
             try:
@@ -596,7 +608,7 @@ def answer(doctype, name, answers) -> bool:
 
 
 def poll():
-    """（每分钟，`express.push.poll` 末尾调）等账号的再排；「正在导入」超过 15 分钟的（进程死了）转结果不明。"""
+    """（每分钟，`express.push.poll` 末尾调）等账号的、到点自动再试的再排；「正在导入」超过 15 分钟的（进程死了）转结果不明。"""
     if not mrerp.enabled():
         return
     stale = now_datetime() - timedelta(minutes=contracts.IMPORTING_MINUTES)
@@ -610,7 +622,7 @@ def poll():
             if row.ledger_reason == contracts.IMPORTING:
                 if row.ledger_sent_at and frappe.utils.get_datetime(row.ledger_sent_at) < stale:
                     _interrupted(doctype, row.name, stale)
-            else:
+            elif _due(row):
                 # 列出时的旧值只决定排不排：任务领取时在行锁里按现值再核一次（:func:`_claim`：仍排队中、不在导入、已提交），
                 # 列出之后被转走的这一件领不到、什么都不改
                 dispatch(doctype, row.name)

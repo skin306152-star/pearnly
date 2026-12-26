@@ -258,9 +258,8 @@ def execute(entry: Dict[str, Any], target: Dict[str, Any], secrets: Dict[str, st
             today: Optional[date] = None) -> Dict[str, Any]:
     """→ ``{status: success | failed | unknown, reason, docnum, meta, menus, masters}``（同 `push.stock.execute`）。永不抛。
     ``menus``：这次在主菜单页读到的这类单据菜单 ``{模块: [{idmenu, label, linked}]}``（存回连接给「问一次」用）。"""
-    from pearnly_core.session_lock import SessionLockUnavailable
     from pearnly_core.mrerp import account as mrerp_account
-    from pearnly_core.mrerp.session import SessionError
+    from pearnly_core.mrerp.push import failure
 
     comidyear, _, seldb = str(target.get("account_set") or "").partition(":")
     state: Dict[str, Any] = {"sent": False, "menus": {}, "masters": {}}
@@ -272,16 +271,10 @@ def execute(entry: Dict[str, Any], target: Dict[str, Any], secrets: Dict[str, st
                                lock_wait=LOCK_WAIT_SECONDS) as session:
             session.select(comidyear, seldb, probe="impstktranrec/formupload.php?idmenu=356")
             return _run(session, entry, comidyear, seldb, state, today or site_time.today())
-    except mrerp_account.Marked:
-        return _outcome("failed", mrerp_account.IN_USE)
-    except SessionLockUnavailable:
-        return _outcome("failed", "ERR_MRERP_ACCOUNT_IN_USE")
-    except SessionError as error:
-        return _outcome("unknown" if state["sent"] else "failed", f"{error.code}: {error}", menus=state["menus"])
     except Exception as error:  # noqa: BLE001 — 契约：任何异常都要落到单据上
-        logger.exception("MR.ERP stock form save raised")
-        return _outcome("unknown" if state["sent"] else "failed", f"ERR_UNEXPECTED: {type(error).__name__}: {error}",
-                        menus=state["menus"])
+        if not isinstance(error, failure.KNOWN):
+            logger.exception("MR.ERP stock form save raised")
+        return {**_outcome("failed", menus=state["menus"]), **failure.outcome(error, sent=state["sent"], menus=state["menus"])}
 
 
 def _signed_out(text: str) -> bool:
