@@ -640,6 +640,7 @@ Open View,開く画面
 Open in browser,ブラウザで開く
 "Open the document in Express to check it, or void it and enter it again",Express でこの伝票を開いて確認するか、取消後に再入力してください
 "Open the document in Express to check it, or void it and try again",Express でこの伝票を開いて確認するか、取消後に再試行してください
+"Open the document in Express to check it, or void it and try again. Also check the bank transactions",Express でこの伝票を開いて確認するか、取消後に再試行し、銀行取引も確認してください
 "Open the iPhone Settings → LINE, turn on Camera, then come back to LINE. Scanning starts again by itself.",iPhone の「設定 → LINE」で「カメラ」をオンにして LINE に戻ると、自動でスキャンが再開します。
 "Open the phone Settings → Apps → LINE → Permissions → Camera, choose Allow, then come back to LINE. Scanning starts again by itself.",スマートフォンの「設定 → アプリ → LINE → 権限 → カメラ」で「許可」を選び、LINE に戻ると自動でスキャンが再開します。
 Operator,ユーザー
@@ -1767,6 +1768,7 @@ operator.report.column.total,金額
 operator.report.match,金額と税が一致
 operator.report.mismatch,金額と税が不一致
 operator.report.next.partial_saved,Express でこの伝票を開いて確認するか、取消後に再試行してください
+operator.report.next.partial_saved_bank,Express でこの伝票を開いて確認するか、取消後に再試行し、銀行取引も確認してください
 operator.report.reason.account_busy,会計データは使用中です
 operator.report.reason.account_in_use,アカウントは別の場所でログイン中です
 operator.report.reason.account_set_unavailable,会計データを開けません

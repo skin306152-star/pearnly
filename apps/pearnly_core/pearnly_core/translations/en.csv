@@ -638,6 +638,7 @@ Open View,Open View
 Open in browser,Open in browser
 "Open the document in Express to check it, or void it and enter it again","Open the document in Express to check it, or void it and enter it again"
 "Open the document in Express to check it, or void it and try again","Open the document in Express to check it, or void it and try again"
+"Open the document in Express to check it, or void it and try again. Also check the bank transactions","Open the document in Express to check it, or void it and try again. Also check the bank transactions"
 "Open the iPhone Settings → LINE, turn on Camera, then come back to LINE. Scanning starts again by itself.","Open the iPhone Settings → LINE, turn on Camera, then come back to LINE. Scanning starts again by itself."
 "Open the phone Settings → Apps → LINE → Permissions → Camera, choose Allow, then come back to LINE. Scanning starts again by itself.","Open the phone Settings → Apps → LINE → Permissions → Camera, choose Allow, then come back to LINE. Scanning starts again by itself."
 Operator,Operator
@@ -1765,6 +1766,7 @@ operator.report.column.total,Amount
 operator.report.match,Amount and VAT match
 operator.report.mismatch,Amount and VAT differ
 operator.report.next.partial_saved,"Open the document in Express to check it, or void it and try again"
+operator.report.next.partial_saved_bank,"Open the document in Express to check it, or void it and try again. Also check the bank transactions"
 operator.report.reason.account_busy,Account set in use
 operator.report.reason.account_in_use,Account signed in elsewhere
 operator.report.reason.account_set_unavailable,Account set unavailable

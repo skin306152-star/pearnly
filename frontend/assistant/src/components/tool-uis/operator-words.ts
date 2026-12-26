@@ -29,12 +29,12 @@ export function reasonText(code: string | undefined, message?: string): string {
   return op.unknownReason;
 }
 
-/** 停下以后要人去做的那一件（12-26：半截单只说「未存完」，会计不知道要去 Express 里核对或作废）；没有的回空。 */
+/** 停下以后要人去做的那一件（12-26：半截单只说「未存完」，会计不知道要去 Express 里核对或作废）；没有的回空。`code`：服务端给的 next，没有（旧投影）按原因码。 */
 export const reasonNext = (code: string | undefined): string => op.reasonNext[String(code ?? "").trim()] ?? "";
 
 /** 停下的原因，后面带账本里留下的那张未存完的单的单号（12-23：不写是哪张，人不知道去处理哪一张）。 */
-export function reasonLine(doc: { reason?: string | undefined; reason_text?: string | undefined; docnum?: string | undefined }): string {
-  const next = reasonNext(doc.reason);
+export function reasonLine(doc: { reason?: string | undefined; reason_text?: string | undefined; docnum?: string | undefined; next?: string | undefined }): string {
+  const next = reasonNext(doc.next ?? doc.reason);
   const said = doc.reason_text || reasonText(doc.reason);
   return [said, doc.docnum, said.includes(next) ? "" : next].filter(Boolean).join(" · ");
 }
