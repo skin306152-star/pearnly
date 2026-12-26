@@ -644,7 +644,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
         table.close()
     # 同一条成本链上已有的旧行跟着重算（补录以前日期、排到当天已有行之前；``stock_costing.Book.finish``）：各仓当期货值的增减并进
     # 本单的变动，改到的旧凭证分录交 ``_post`` 一起标待重算
-    settled = book.finish()
+    settled = book.finish(located=moves is not None)
     if moves is not None:
         moves.extend(settled.moves)
     if chain_out is not None:

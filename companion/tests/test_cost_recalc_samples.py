@@ -173,7 +173,7 @@ def test_without_the_replay_the_old_rows_are_not_what_express_left(book, group, 
     """拿掉重算就红：同样的单、不重算旧行，账就不是 Express 的样子（上面那条用例分得出来）。"""
     from companion import stock_costing
     item, last = _until_last(book, group)
-    monkeypatch.setattr(stock_costing.Book, "finish", lambda self: stock_costing.Finish())
+    monkeypatch.setattr(stock_costing.Book, "finish", lambda self, **how: stock_costing.Finish())
     _do(book, *last)
     assert _compare(book, item)
 
@@ -313,3 +313,81 @@ def test_a_customer_return_after_a_changed_row_stops_the_replay():
     stock_recost._no_return_after_a_change([back, sale], stock_recost.Result(None, [], {}))                       # 没有行变：不拦
     early = card(3, "202612012SR0000000     1", "2")
     stock_recost._no_return_after_a_change([early, sale], changed)                                                  # 退货在变了的行前面：不拦
+
+
+def test_two_items_that_share_one_voucher_line_are_added_up_before_it_is_rewritten(monkeypatch):
+    """拿掉「按行合起来」就红：两件货科目不同、旧凭证里却合在一行（存货科目不能记账时都记到默认科目），那一行只能改一次，
+    金额是两件的差额之和；以前各算一次，后一次盖掉前一次。"""
+    from companion import stock_replay
+
+    def card(number, code):
+        raw = {"POSOPR": "6", "DOCNUM": "OU0000009", "ACCNUMDR": "53-03-06-00", "STKCOD": code}
+        return stock_recost.Card(number, raw, stock_replay.Move(f"202612056OU0000009   {number:>3}", Decimal(-2)))
+
+    lines = [(11, {"VOUCHER": "OU0000009", "SEQIT": "1", "TRNTYP": "0", "ACCNUM": "53-03-06-00", "AMOUNT": 300.0}),
+             (12, {"VOUCHER": "OU0000009", "SEQIT": "1", "TRNTYP": "1", "ACCNUM": "11-04-99-00", "AMOUNT": 300.0})]
+    monkeypatch.setattr(stock_recost, "_journal", lambda _dir, vouchers: {voucher: lines for voucher in vouchers})
+    results = {("A", None): stock_recost.Result(None, [], {}, costs=[(card(1, "A"), Decimal(200), Decimal(400))]),
+               ("B", None): stock_recost.Result(None, [], {}, costs=[(card(2, "B"), Decimal(100), Decimal(140))])}
+    planned = stock_recost.journal_plan("x", results, {"A": ("11-04-01-00", "51-01"), "B": ("11-04-02-00", "51-02")}, "11-04-99-00")
+    assert sorted((number, amount) for number, _row, amount in planned) == [(11, Decimal("540.00")), (12, Decimal("540.00"))]
+
+
+def test_a_cost_change_finds_the_stock_line_after_an_earlier_group_turned_it_to_a_credit(monkeypatch):
+    """拿掉就红：两个科目组共用一个存货科目，前一组的差额把存货那条翻到了贷方，后一组照样记得上，不整单拒写。"""
+    from companion import account_rules, purchase_lines
+    monkeypatch.setattr(account_rules, "default_account", lambda _dir, _name: "11-04-99-00")
+    rows = [("0", "11-04-01-00", "0", Decimal(200)), ("6", "21-02-01-00", "1", Decimal(200))]
+    out = purchase_lines.cost_change("x", rows, {("11-04-01-00", "51-01"): Decimal(-600), ("11-04-01-00", "51-02"): Decimal(-50)})
+    assert out == [("0", "11-04-01-00", "1", Decimal(450)), ("1", "51-01", "0", Decimal(600)), ("1", "51-02", "0", Decimal(50)),
+                   ("6", "21-02-01-00", "1", Decimal(200))]
+    assert sum(amount if side == "0" else -amount for _seq, _acc, side, amount in out) == 0
+
+
+def test_a_first_in_first_out_receipt_dated_before_the_first_lot_goes_in_front_of_it(book):  # noqa: F811
+    """拿掉「第一批没动不算正在出的那一批」就红：账上只有 12-10 进的一批和 12-12 的出库，补录 12-05 的进货后，出库改从新的一批取
+    （2 × 100），原来那批整批还在。数是按样本的规则推的（同第 3 组 n1：补录的批排到前面、后面的出库重取），没有专门的真机样本。"""
+    _open_book(book, "F", False)
+    _do(book, IN, "691210", 10, 2000)
+    out = _do(book, OUT, "691212", 2, 0)
+    res = _do(book, IN, "691205", 5, 500)
+    assert stock_recost.NOTE_LEFT not in (res.notes or {}), res.notes
+    assert _rows(book, "STCRD", DOCNUM=out.docnum)[0]["XTRNVAL"] == 200.0
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2), master["MREMBAL"], round(master["MREMVAL"], 2), master["MLOTNUM"][:9]) == \
+        (13.0, 2300.0, 3.0, 300.0, "202612050")
+
+
+def test_later_rows_that_cannot_even_be_joined_are_said_in_the_receipt(book):  # noqa: F811
+    """拿掉就红：后面的旧行批次栏全空（很老的写法），连起点都接不上——不重算，但回执要说，不能一声不响。"""
+    from test_dbf_stock import _set_row
+    _open_book(book, "A", False)
+    _do(book, IN, "691210", 10, 2000)
+    out = _do(book, OUT, "691212", 2, 0)
+    for row in _rows(book, "STCRD", STKCOD=CODE):
+        _set_row(book, "STCRD", "DOCNUM", str(row["DOCNUM"]).strip(), MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0)
+    res = _do(book, OUT, "691205", 1, 0)
+    assert res.notes[stock_recost.NOTE_LEFT] == [{"code": CODE, "from": "2026-12-05", "why": stock_recost.WHY_UNEXPLAINED}]
+    assert _rows(book, "STCRD", DOCNUM=out.docnum)[0]["XTRNVAL"] == 400.0
+
+
+def test_old_rows_whose_period_cannot_be_found_are_left_alone(book, monkeypatch):  # noqa: F811
+    """拿掉就红：旧行的日期不在会计日历里，各仓当期货值没处记——不重算，总货值不动，回执说明。"""
+    from companion import fiscal_period
+    _item_, last = _until_last(book, "D102 平均")
+    worth = _rows(book, "STMAS", STKCOD=CODE)[0]["TOTVAL"]
+    real = fiscal_period.load(book)
+
+    class Calendar:
+        periods = real.periods
+
+        @staticmethod
+        def locate(day):
+            return None if f"{day:%m%d}" in ("1222", "1223") else real.locate(day)
+
+    monkeypatch.setattr(fiscal_period, "load", lambda _dir: Calendar)
+    res = _do(book, *last)
+    assert res.notes[stock_recost.NOTE_LEFT] == [{"code": CODE, "from": "2026-12-21", "why": stock_recost.WHY_PERIOD}]
+    costs = {_key(row): row["XTRNVAL"] for row in _rows(book, "STCRD", STKCOD=CODE)}
+    assert (costs[("20261222", OUT, 5.0)], costs[("20261223", OUT, 1.0)]) == (777.8, 155.55)
+    assert round(_rows(book, "STMAS", STKCOD=CODE)[0]["TOTVAL"] - worth, 2) == 4000.0

@@ -28,7 +28,7 @@ from frappe import _
 from pearnly_core.assistant import direct_push
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.cc_desktop.wire import ack_rules, unknown_rules
-from pearnly_core.express_rules.push import address_cut, ref_numbers
+from pearnly_core.express_rules.push import address_cut, ref_numbers, written_notes
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import api, contracts, pending, push, target
 from pearnly_erp_portal import mrerp
@@ -267,10 +267,10 @@ def _waiting(names) -> dict:
 
 
 def _written_notes(state, row) -> dict:
-    """写成了、有内容没能原样写进去的：``{"ref_written" / "address_cut": 给人看的那句}``（票号缩过、新建的对方档地址没写全，
-    `express_rules.push.written_notes` 同两类，12-22、12-24）；没有回空。"""
+    """写成了、随结果要说一声的：``{"ref_written" / "address_cut" / "cost_recalculated" / "cost_not_recalculated": 给人看的那句}``
+    （票号缩过、新建的对方档地址没写全、跟着重算了成本的旧单、没能重算的存货；`express_rules.push.written_notes` 同几类）；没有回空。"""
     job = jobs.find_by_name(row.ledger_job) if state == contracts.WRITTEN and row.get("ledger_job") else None
-    said = {rule.META: rule.text(rule.of(job), _) for rule in (ref_numbers, address_cut)} if job else {}
+    said = {rule.META: rule.text(rule.of(job), _) for rule in written_notes.RULES} if job else {}
     return {key: text for key, text in said.items() if text}
 
 

@@ -724,7 +724,8 @@ def _stcrd(account_dir):
     return path
 
 
-def back_rows(account_dir, keys: Iterable[Key], docdat, day: Dict[Key, List[DayRow]], *, cards: Cards) -> Dict[Key, Back]:
+def back_rows(account_dir, keys: Iterable[Key], docdat, day: Dict[Key, List[DayRow]], *, cards: Cards,
+              declined: Optional[set] = None) -> Dict[Key, Back]:
     """补录以前日期（12-24 D-102）：单据日之后已有明细的那几条链，从哪一天的行起算；单据日就是最后一天的不在结果里。``day`` = 当天已有的行
     （:func:`day_rows`）。
 
@@ -743,6 +744,8 @@ def back_rows(account_dir, keys: Iterable[Key], docdat, day: Dict[Key, List[DayR
         found = Back(docdat, day[key]) if day.get(key) else Back(before[0], before[1][-1:]) if before else Back(*later)
         start = found.rows[0]
         if start.qty < 0 and not start.head and not start.bal and not start.val:
+            if declined is not None:
+                declined.add(key)   # 后面明明有行、却接不上：调用方要让人知道这条链没重算
             continue  # 那一行的批次栏全空（没算过的、很老的 CC 单）：接不上，照旧按此刻的链
         out[key] = found
     return out

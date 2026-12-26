@@ -190,6 +190,7 @@ class Book:
         self.befores: Dict[Slot, Dict[str, stock_chain.Chain]] = {}
         self.line_changes: Dict[str, Decimal] = {}
         self.master_slot: Dict[str, Slot] = {}
+        self.declined: set = set()   # 单据日之后有明细、却接不上的链（``stock_chain.back_rows``）
         self.extend(places, masters)
 
     def extend(self, places: Iterable[Tuple[str, str]], masters: Optional[Dict[str, Dict[str, Any]]] = None) -> None:
@@ -219,7 +220,7 @@ class Book:
         slots -= set(self.lots)
         self.day.update(stock_chain.day_rows(self.account_dir, slots, self.docdat, cards=self.cards))
         self.back.update(stock_chain.back_rows(self.account_dir, {slot for slot in slots if self._may_be_late(slot[0])}, self.docdat,
-                                               self.day, cards=self.cards))
+                                               self.day, cards=self.cards, declined=self.declined))
         fresh = {place if self.kept(place) else (place[0], None) for place in places} - set(self.lots)
         for slot in fresh:
             self.opened[slot] = self.chains[slot]
@@ -422,18 +423,25 @@ class Book:
             fields["VALCHG"] = float(change)
         return Line(unit_cost, value, fields, change)
 
-    def finish(self) -> Finish:
+    def finish(self, located: bool = True) -> Finish:
         """这张单的行都记完之后调一次（在 ``stock_location.apply``、``chain_writes``、``glbal_mark.ops`` 之前）：同一条链上已有的旧行
         跟着重算（``stock_recost``：补录以前日期、排到当天已有行之前、先进先出卖超后进货），旧库存卡与旧凭证的改动记进同一个记录器，
-        走完的链、总货值、分仓货值并进本单的。不需要重算的单什么都不读。重算不了的链照旧（回执记一条），不拦单。"""
+        走完的链、总货值、分仓货值并进本单的。不需要重算的单什么都不读。重算不了的链照旧（回执记一条），不拦单。
+        ``located``：调用方会把 ``moves`` 记进各仓结存（没带仓位的老载荷不记：旧行的货值变动没处落，这样的链不重算）。"""
         from . import stock_recost, stock_replay, stock_sale
+
+        from . import fiscal_period
 
         out = Finish()
         if self.rec is None or not self.mine:
             return out
         results: Dict[Slot, Any] = {}
+        calendar = None
         for slot, rows in self.mine.items():
             code, method = slot[0], self.methods[slot[0]]
+            if slot in self.declined:   # 后面有旧行，却连起点都接不上：不重算，照样说一声
+                stock_recost.note_left(self.rec, code, self.docdat, stock_recost.WHY_UNEXPLAINED)
+                continue
             heads = {lot_number(self.docdat, row.order[0], row.order[1], row.order[2]): row for row in rows}
             first = min(row.order for row in rows)
             back = slot in self.back or any(row.order > first for row in self.day.get(slot, ()))
@@ -454,6 +462,12 @@ class Book:
                     same = abs(seen.cost - row.value) <= _CENT / 2 if row.qty < 0 else abs(seen.change - self.line_changes.get(head, 0)) <= _CENT / 2
                     if not same:
                         raise stock_recost.Left(stock_recost.WHY_OWN, head)
+                # 旧行的货值变动要记进它自己那一期的各仓货值：记不了（日期不在会计日历里、这张单不记各仓结存）就不重算，
+                # 不让总货值与各期货值对不上
+                if any(value for _day, _loc, value in result.worth) and stock_location._file(self.account_dir, stock_location.TABLE) is not None:
+                    calendar = calendar or fiscal_period.load(self.account_dir)
+                    if not located or calendar is None or any(value and calendar.locate(day) is None for day, _loc, value in result.worth):
+                        raise stock_recost.Left(stock_recost.WHY_PERIOD, code)
             except stock_recost.Left as left:
                 log.warning("cost chain of %s not replayed from %s: %s", code, self.docdat, left)
                 stock_recost.note_left(self.rec, code, self.docdat, left.why)
