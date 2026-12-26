@@ -1828,8 +1828,10 @@ class Engine:
                 self._wait_blocked()  # 锁重试框不点「取消」：等另一台存完、框自己消失再收（超时就留给人，见下面的 except）
             except (Blocked, ExpressHung) as locked:
                 raise Unexpected(f"record still locked: {locked.detail}") from locked
-            self._close_dialogs()
             kept = self._already_saved()
+            if kept:
+                payment_page.close_boxes(self)
+            self._close_dialogs()
             if self.in_edit():
                 self.command("cancel")
                 self.act([{"do": "wait", "ms": 900}])
@@ -2124,11 +2126,14 @@ class Engine:
         # 上一张等满停下时记的「不再等」照旧带着：Express 还挡着（锁框还在 / 无响应）就原样留给人、不再等一轮（12-05 真机：
         # 原来这里清掉，空闲检查放手后关 Express 前的收尾又等锁 120 秒）；已经不挡着了由 ``abandon`` 清掉、照常收尾
         if not self.baseline:
-            # 接管来的 Express（CC 重启后收拾上次留下的）：单据窗口不是这个引擎开的、没记基准窗口。顶层窗口里不是别的窗口
-            # 所属的（主窗口）当基准，所属的才算弹窗——不然主窗口也被当成认不出的框，收不了
-            seen = self.desk.act([{"do": "wait", "ms": 0}], True).get("windows") or []
-            self.baseline = {w["hwnd"] for w in seen if not w.get("owned")}
+            self.take_over()
         return self.abandon()
+
+    def take_over(self) -> None:
+        """接管来的 Express（CC 重启后收拾上次留下的）：单据窗口不是这个引擎开的、没记基准窗口。顶层窗口里不是别的窗口
+        所属的（主窗口）当基准，所属的才算弹窗——不然主窗口也被当成认不出的框，收不了。"""
+        seen = self.desk.act([{"do": "wait", "ms": 0}], True).get("windows") or []
+        self.baseline = {w["hwnd"] for w in seen if not w.get("owned")}
 
     def _screen_note(self) -> str:
         """判不了画面时记下当时看到的（进「未完成」的明细，给人和排查用）：Express 当前窗口标题、新弹出的框里的字、单号格。"""

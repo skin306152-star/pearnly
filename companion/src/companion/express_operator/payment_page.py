@@ -59,6 +59,8 @@ def resume(engine, docnum: str) -> str:
         return any(find["title"] not in w.get("title", "") for w in boxes) or not boxes and engine.docnum_text().strip() == docnum
 
     try:
+        if _put_away(engine, docnum) and engine._book_state().get("docnum"):
+            return docnum   # 收的时候 Express 把改好的存进去了
         engine.ensure_form(engine.draft.doc_type)
         if not find or engine.in_edit():
             raise Unexpected("cannot look the document up: Express is busy with another one")
@@ -75,6 +77,36 @@ def resume(engine, docnum: str) -> str:
             engine._note_stop(error)  # 单据窗口没开成：原因照正常录单说（菜单要人选、授权……），半截单号照带
         return gone
     return finish(engine)
+
+
+def _put_away(engine, docnum: str) -> bool:
+    """CC 在付款页上没了、重启后接管自己开的那个 Express（12-26 真机：名单上的查找框还弹着）：先取消那次修改，再按单号从头补。
+    只在刚接管时做一次；画面正是这张、弹着的全是付款页自己的框才收，别的一下不碰。收过回真。"""
+    from .engine import Unexpected
+
+    if engine.baseline:   # 单据窗口是这个引擎自己开的：编辑中的不是上一个 CC 留下的
+        return False
+    engine.take_over()
+    boxes = _boxes(engine)
+    if not all(_button(engine, w, boxes) for w in boxes):
+        raise Unexpected(f"a box is open in Express: {engine._text(boxes[0])[:120]}")   # 认不出的框挡着：菜单、关窗口都别发，留给人
+    if not engine.in_edit() or engine.docnum_text().strip() != docnum:
+        return False
+    engine._hands_off = False
+    done = _cancel(engine, docnum)
+    engine._hands_off = True
+    engine._event("payment_page_put_away", ok=done, docnum=docnum)
+    return done
+
+
+def close_boxes(engine) -> None:
+    """放弃时先收掉付款页自己弹的框（配方的认框名单里没有它们）；认不出的留给调用方照旧停下。"""
+    for _ in range(6):
+        boxes = _boxes(engine)
+        buttons = [_button(engine, w, boxes) for w in boxes]
+        if not boxes or not all(buttons):
+            return
+        engine.act([{"do": "dialog_button", "text": buttons[0]}, {"do": "wait", "ms": 600}])
 
 
 def _change(engine, docnum: str) -> None:
@@ -232,4 +264,4 @@ def _hand_over(engine, problem: str, *, clean: bool) -> str:
     return ""
 
 
-__all__ = ["finish", "money_cells", "resume"]
+__all__ = ["close_boxes", "finish", "money_cells", "resume"]
