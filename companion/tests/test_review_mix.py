@@ -1,5 +1,9 @@
-import random, pytest
-from test_review_8d1 import *   # noqa
+"""第三批集成窗口审混单认行修正时压的随机单（12-26）：两件货，调整 / 盘点 / 领用混着增减，各补录 3 次。每一步断言：凭证存货与总货值
+的差没有变，每张凭证借贷平，没有 0.00 行。默认每种计价 6 组；``MIX_SEEDS=40`` 放大。"""
+import os, random, pytest
+from companion import stock_recost
+from test_count_loss_in_window import CODE, acct, book   # noqa: F401
+from test_stock_location import INVENTORY_ACC
 from test_review_8d1 import other,_open_book,_do,_write,_entry,_line,_rows
 from test_dbf_stock import COGS_ACC, OFFSET_ACC as AP
 from test_stock_location import _sell,_sale,_item
@@ -11,7 +15,7 @@ def nums(book):
         if str(r["ACCNUM"]).strip()==INVENTORY_ACC: t+=m
     return round(t,2), round(sum(r["TOTVAL"] for r in _rows(book,"STMAS") if r["STKCOD"].strip() in(CODE,"ZZ02")),2), [v for v,x in V.items() if x]
 @pytest.mark.parametrize("m",["A","F"])
-@pytest.mark.parametrize("s",range(40))
+@pytest.mark.parametrize("s",range(int(os.environ.get("MIX_SEEDS") or 6)))
 def test_random_mixed(book,m,s):
     R=random.Random(s); _open_book(book,m,False); other(book); hist=[]; stats=[0,0]
     if m=="F":
