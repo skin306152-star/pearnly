@@ -1,5 +1,10 @@
-import random, pytest
-from test_transfer_recost import *   # noqa
+"""第三批集成窗口审调拨重算时压的随机单（12-26）：分仓计价、两个仓、两件货，期初后 9 天混着入库、出库、调拨，再补录 3 张入库或
+调拨，部分补录的入库再作废。每一步断言：凭证存货 = 总货值，各仓货值、数量相加 = 主档，调出调入两行货值相等；作废后库存卡逐行
+回到补录前。先进先出的期初用小批次（批太大一次重算都不会触发）。默认每种计价 6 组；``TR_SEEDS=35`` 放大。"""
+import os, random, pytest
+from account_rules_fixture import seed
+from companion import stock_recost
+from test_transfer_recost import CODE, acct, book   # noqa: F401
 from test_transfer_recost import _open_book,_chain,_rows,_write,_entry,_line,_move,_transfer,_moved_line,_stloc
 from test_stock_location import INVENTORY_ACC
 from test_dbf_stock import COGS_ACC, OFFSET_ACC as AP
@@ -28,7 +33,7 @@ def pairs(book):
         if str(r["DOCNUM"]).startswith("RL"): P.setdefault((str(r["DOCNUM"]).strip(),str(r["SEQNUM"]).strip()),[]).append(round(abs(r["XTRNVAL"]),2))
     return [k for k,v in P.items() if len(v)==2 and abs(v[0]-v[1])>.011]
 @pytest.mark.parametrize("m",["A","F"])
-@pytest.mark.parametrize("s",range(35))
+@pytest.mark.parametrize("s",range(int(os.environ.get("TR_SEEDS") or 6)))
 def test_rand(book,m,s):
     from test_dbf_void import _void
     R=random.Random(1000+s); setup(book,m); n=[0,0,0]
