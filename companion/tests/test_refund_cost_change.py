@@ -21,13 +21,15 @@ def _sold(book, day, qty):   # noqa: F811
     return res
 
 
-def _returned(book, qty=8):   # noqa: F811
+def _returned(book, qty=8, between=()):   # noqa: F811
     """底子同样本：进 5 × 100（12-01）、现销 8（12-05，卖超 3），再退回 ``qty`` 个（12-10）。"""
     _open_book(book, "A", False)
     glacc(book, (CASH, "เงินสด"), (REFUND_ACC, "รับคืน/ลดหนี้"), (OUTPUT_VAT, "ภาษีขาย"))
     seed(book, "ISRUN", [{"DOCTYP": "SR", "PREFIX": "SR", "DOCNUM": "0000000", "JNLTYP": "03"}])
     _do(book, IN, "691201", 5, 500)
     sale = _sold(book, "691205", 8)
+    for day, count, amount in between:
+        _do(book, IN, day, count, amount)
     base = Decimal(500) * qty
     vat = (base * Decimal("0.07")).quantize(Decimal("0.01"))
     assert sale.docnum.startswith("HS"), sale.docnum
@@ -67,3 +69,21 @@ def test_a_return_that_does_not_cover_the_oversell_is_written_as_before(book):  
     assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (-1.0, 125.0)
     cost = sorted(float(r["AMOUNT"]) for r in _rows(book, "GLJNLIT", VOUCHER=res.docnum) if str(r["SEQIT"]).strip() in ("8", "9"))
     assert cost == [125.0, 125.0]
+
+
+def test_a_difference_larger_than_the_cost_returned_turns_the_two_cost_lines_round(book):   # noqa: F811
+    """推的，没有 Express 样本（第三批 12-26 审查要的保险）：卖超 3，先进 2 × 200（还欠 1，货值 400 照加），再退回 2 个（成本 125）。
+    剩 1 个按退回单价 62.50，差额 -462.50 比退回的成本还大：成本两行换边——贷存货、借销货成本 337.50——借贷平、金额是正数、
+    没有 0.00 行，凭证里的存货金额等于总货值。"""
+    res = _returned(book, qty=2, between=[("691208", 2, 400)])
+    row = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
+    assert (row["XTRNVAL"], row["VALCHG"]) == (125.0, -462.5)
+    lines = [(str(r["SEQIT"]).strip(), str(r["ACCNUM"]).strip(), str(r["TRNTYP"]).strip(), float(r["AMOUNT"]))
+             for r in _rows(book, "GLJNLIT", VOUCHER=res.docnum)]
+    assert sorted(line for line in lines if line[0] in ("8", "9")) == [("8", INVENTORY_ACC, "1", 337.5), ("9", COGS_ACC, "0", 337.5)]
+    assert all(amount > 0 for *_rest, amount in lines)
+    assert round(sum(amount if side == "0" else -amount for _s, _a, side, amount in lines), 2) == 0
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    stock = round(sum(float(r["AMOUNT"]) * (1 if str(r["TRNTYP"]).strip() == "0" else -1)
+                      for r in _rows(book, "GLJNLIT") if str(r["ACCNUM"]).strip() == INVENTORY_ACC), 2)
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2), stock) == (1.0, 62.5, 62.5)
