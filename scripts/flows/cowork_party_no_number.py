@@ -7,7 +7,8 @@ Express 的发票号栏留空。完整税票与销售照旧要票号。
 造数据同 `cowork_cc_guide_docs_lib`（一条 Express 连接、一家公司、账套 T.8），客户资料换成同一税号两个档（C-HQ 总店、C-BR 分店 2）；
 每个入口两张收据：对方名称相同、没有票号，票面分店原文「สาขาที่ 1」「สาขาที่ 2」。票面是照识别输出格式人工整理的，不调识别。
 - 录入页：第一张选 C-HQ；页面打开第二张，「客户编号」空着、必填；在页面上选 C-BR，第一张仍是 C-HQ；
-- LINE（出卡前的题，`line.ask.arrive` / ``step``，消息截住不发）：两张各问一次，第一张选 C-HQ、第二张选 C-BR，两张卡上各写着选的档；
+- LINE（出卡前的题，`line.ask.arrive` / ``step``，消息截住不发）：两张没有票号的采购收据各问一次，第一张选 V-HQ、第二张选 V-BR，两张卡上各写着选的档，
+  都准备好写账；没有票号的销售收据写不了（销售一律要票号），不问、卡底写缺少单号、不给「保存」（12-26 D-122，原来问完一推照样停在缺单号）；
 - CC 判定（`assistant.precheck_source`，直写与代录同一份）：第一张答 C-HQ 后，第二张仍出题；
 - 有票号的两张各问各的；同一张票（同一个票号）再传一次照样再问，不沿用上一张选的档。
 - 采购：两张没有票号的收据、同税号两个供应商档，各问各的、准备好写账、票号留空；没有票号的完整税票仍停在缺票号；
@@ -99,8 +100,9 @@ def payload_code(name):
             "ref_no": body.get("ref_no")}}
 
 out = {{}}
-web, line, chat, numbered = [[receipt(pair, 1, number), receipt(pair, 2, other)] for pair, number, other in (
-    ("WEB", "", ""), ("LINE", "", ""), ("CC", "", ""), ("NO", "FLOW-NN-{tag}-1", "FLOW-NN-{tag}-2"))]
+web, line, chat, numbered = [[receipt(pair, 1, number, way), receipt(pair, 2, other, way)] for pair, number, other, way in (
+    ("WEB", "", "", "sales"), ("LINE", "", "", "purchase"), ("CC", "", "", "sales"), ("NO", "FLOW-NN-{tag}-1", "FLOW-NN-{tag}-2", "sales"))]
+kinds.update(dict.fromkeys(line, "purchase"))
 pick(web[0], "C-HQ")
 out["web_second"] = party(web[1])
 
@@ -108,7 +110,7 @@ out["web_second"] = party(web[1])
 who, sent = "U-flow-no-number-{tag}", []
 ask.send = lambda line_user_id, messages, reply_token="": sent.extend(messages or [])
 wanted, asked = {{line[0]: "Flow twin HQ", line[1]: "Flow twin BR"}}, []
-messages = ask.arrive(who, line, {{"direction": "sales", "target": "Express", "push": True}})
+messages = ask.arrive(who, line, {{"direction": "purchase", "target": "Express", "push": True}})
 frappe.db.commit()
 cards = []
 def cards_in(found):
@@ -134,8 +136,16 @@ for _ in range(16):
     ask.step(who, data, "")
     frappe.db.commit()
     messages = list(sent)
-out["line_asked"], out["line_cards"] = asked, [[code for code in ("C-HQ", "C-BR") if code in json.dumps(message, ensure_ascii=False)] for message in cards]
+out["line_asked"], out["line_cards"] = asked, [[code for code in ("V-HQ", "V-BR") if code in json.dumps(message, ensure_ascii=False)] for message in cards]
 out["line_last"] = [str(m.get("text") or m.get("altText") or m.get("type"))[:200] for m in messages if isinstance(m, dict)][:4]
+
+# 没有票号的销售收据：写不了，LINE 不问题，直接出写着原因的卡
+stopped = receipt("LS", 1)
+found = ask.arrive("U-flow-no-number-s-{tag}", [stopped], {{"direction": "sales", "target": "Express", "push": True}})
+frappe.db.commit()
+out["line_sales"] = {{"asking": bool((flow.choices("U-flow-no-number-s-{tag}").get(ask.TICKETS) or {{}}).get("current")),
+                     "last": [((m.get("contents") or {{}}).get("body") or {{}}).get("contents", [{{}}])[-1].get("text") for m in found if isinstance(m, dict)],
+                     "save": "cowork_save" in json.dumps(found)}}
 
 def judged(name):
     return [item["kind"] for item in precheck_source.document(name).get("items") or [] if item.get("source") != card.REMEMBERED]
@@ -156,7 +166,7 @@ out["buy_second"] = party(buys[1])
 pick(buys[1], "V-BR")
 pick(full, "V-HQ")
 out["buy_codes"], out["full"] = [payload_code(name) for name in buys], payload_code(full)
-print(json.dumps({{"company": company["id"], "connection": conn["name"], "web": web, "docs": [*web, *line, *chat, *numbered, again, *buys, full], **out}},
+print(json.dumps({{"company": company["id"], "connection": conn["name"], "web": web, "docs": [*web, *line, *chat, *numbered, again, *buys, full, stopped], **out}},
                  default=str, ensure_ascii=False))
 """)
     return {**out, "cases": []}
@@ -201,10 +211,14 @@ def judge(params, results, camera_code=None):
         {"case": "录入页打开第二张：客户编号空着、必填、两个档都在", "seen": shown,
          "ok": shown.get("value") == "" and shown.get("reqd") == 1 and set(shown.get("options") or []) >= {"C-HQ", "C-BR"}},
         {"case": "页面上选了分店", "seen": picked, "ok": picked.get("value") == "C-BR"},
-        {"case": "LINE：两张各问一次客户", "seen": {"asked": params.get("line_asked"), "last": params.get("line_last")},
+        {"case": "LINE：两张没有票号的采购收据各问一次供应商", "seen": {"asked": params.get("line_asked"), "last": params.get("line_last")},
          "ok": sorted(parties) == [1, 2]},
-        {"case": "LINE：两张卡上各写着用的是哪个档", "seen": params.get("line_cards"), "ok": params.get("line_cards") == [["C-HQ"], ["C-BR"]]},
-        {"case": "LINE 那两张：写账各用各选的档", "seen": params.get("line_codes"), "ok": codes("line_codes") == ["C-HQ", "C-BR"]},
+        {"case": "LINE：两张卡上各写着用的是哪个档", "seen": params.get("line_cards"), "ok": params.get("line_cards") == [["V-HQ"], ["V-BR"]]},
+        {"case": "LINE 那两张：写账各用各选的档", "seen": params.get("line_codes"),
+         "ok": [(row.get("status"), row.get("code"), row.get("ref_no")) for row in params.get("line_codes") or []]
+               == [("prepared", "V-HQ", ""), ("prepared", "V-BR", "")]},
+        {"case": "LINE 没有票号的销售收据：不问客户，卡底写缺少单号，没有「保存」", "seen": params.get("line_sales"),
+         "ok": params.get("line_sales") == {"asking": False, "last": ["缺少单号，请补充后重新提交"], "save": False}},
         {"case": "CC 判定（直写、代录同一份）：第二张仍出题", "seen": params.get("cc_second"), "ok": "party" in (params.get("cc_second") or [])},
         {"case": "CC 那两张：写账各用各选的档", "seen": params.get("cc_codes"), "ok": codes("cc_codes") == ["C-HQ", "C-BR"]},
         {"case": "同一张票再传一次：照样再问，不沿用上一张选的档", "seen": params.get("again"), "ok": params.get("again") == {"asked": True, "value": ""}},
