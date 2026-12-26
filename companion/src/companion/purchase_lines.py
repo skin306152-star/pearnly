@@ -23,6 +23,7 @@ from . import dbf_schema as S
 from . import stock_purchase
 
 GlRow = Tuple[str, str, str, Decimal]  # (SEQIT, ACCNUM, TRNTYP, 金额)
+COST_CHANGE_TEXT = "ปรับต้นทุนโดยโปรแกรม"  # Express 自己记的摘要，原样写进账本
 
 
 class StockLineError(Exception):
@@ -82,6 +83,7 @@ def write_detail(
     moves: Optional[list] = None,
     items: Optional[list] = None,
     costing: Optional[dict] = None,
+    changes: Optional[Dict[Tuple[str, str], Decimal]] = None,
     rec,
 ) -> Tuple[List[dict], Dict[Tuple[str, str], Decimal]]:
     """写本单明细行,返回 (逐行 mode 结果, 库存行按物料科目组累计的入库额 {(ACCNUM01, ACCNUM02): 金额},交 :func:`stock_journal`)。
@@ -126,6 +128,7 @@ def write_detail(
                 userid=userid,
                 ref_no=entry.ref_no,
                 groups=groups,
+                changes=changes,
                 **({"locations": locations, "moves": moves} if locations is not None else {}),
                 **({"costing": costing} if costing is not None else {}),
                 **numbered,
@@ -206,6 +209,27 @@ def stock_journal(account_dir, gl_rows: List[GlRow], groups: Dict[Tuple[str, str
             continue
         out.append(row)
     return _merged(out)
+
+
+def cost_change(account_dir, gl_rows: List[GlRow], changes: Dict[Tuple[str, str], Decimal]) -> List[GlRow]:
+    """平均成本卖超后进货的成本差额记进这张进货凭证（12-26 真机 RR0000123：10 × 200，存货借 1,400、销货成本借 600、应付贷 2,140）：
+    存货那条借方减去差额，另加一条借物料科目组的销货成本科目（SEQIT 1，摘要 :data:`COST_CHANGE_TEXT`），紧跟在购货借方后面。
+    差额反过来（剩下的货值要加）时存货借方加、成本记贷方；这一种没有实录，按借贷对称推的。定期盘存不记存货，不调。"""
+    rows = list(gl_rows)
+    fallback = account_rules.default_account(account_dir, "ACCNUM04")  # 科目组的存货科目不能记账时借方改记了它（:func:`stock_journal`）
+    for (inventory, cost), raw in changes.items():
+        less = -Decimal(str(raw))   # 正 = 存货少记这么多，成本多记这么多
+        if not less:
+            continue
+        debits = {acc: i for i, (seqit, acc, side, _amt) in enumerate(rows) if seqit == S.SEQIT["purchase"] and side == S.TRNTYP_DEBIT}
+        at = debits.get(inventory, debits.get(fallback))
+        if at is None:
+            raise StockLineError(f"cost change {raw} has no inventory debit {inventory} to go against")
+        seqit, acc, side, amt = rows[at]
+        rows[at] = (seqit, acc, side, Decimal(str(amt)) - less)
+        last = max(i for i, row in enumerate(rows) if row[0] in (S.SEQIT["purchase"], S.SEQIT["cost_change"]))
+        rows.insert(last + 1, (S.SEQIT["cost_change"], cost, S.TRNTYP_DEBIT if less > 0 else S.TRNTYP_CREDIT, abs(less)))
+    return [row for row in _merged(rows) if row[3] != 0]
 
 
 def _merged(rows: List[GlRow]) -> List[GlRow]:
