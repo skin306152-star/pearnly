@@ -3,7 +3,14 @@ from __future__ import annotations
 import sys
 from types import ModuleType, SimpleNamespace
 
-from src.companion import main
+import pytest
+
+from src.companion import main, tidy
+
+
+@pytest.fixture(autouse=True)
+def _no_tidy_thread(monkeypatch):
+    monkeypatch.setattr(tidy, "start", lambda: None)   # 走 ``_run_dbf`` 的用例不留清理线程给后面的
 
 
 class _Store:
