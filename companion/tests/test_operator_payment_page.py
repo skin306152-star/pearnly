@@ -47,6 +47,7 @@ def test_the_document_is_saved_then_changed_to_the_chosen_method(kind, backgroun
     lines = sim.book["APRCPCQ" if kind == "HP" else "ARRCPCQ"]
     assert [row["CHQNUM"] for row in lines] == [f"{WAYS[kind][0]}{kind}0000001"]
     assert [row["BNKACC"] for row in sim.book["BKTRN"]] == ([WAYS[kind][1]] if WAYS[kind][1] else [])
+    assert [event["ok"] for event in rec["events"] if event["kind"] == "payment_page"] == [True]
     assert sim.edits == 1 and not sim.dialogs and not sim.editing and not sim.log.count(f"void {kind}0000001")
     assert not [key for key in sim.keys_sent if key in ("{ESC}", "%a")]  # 后台发不出 Alt；Esc 会存档
 

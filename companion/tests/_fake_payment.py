@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """假 Express 加上付款页（12-24 测试机 2 手工走现购录下的样子）：第一次保存前进不去；存完直接 F7 进编辑、翻到付款页（先点了「编辑」再 F7 弹的是备注框），空行双击弹方式名单；
-名单按第一位序号弹查找框、回车停到那一行（送字的话第一个字会打两遍）、按「ตกลง」带出「前缀 + 单号」；回车依次到日期、付款额，再回车弹备注框，按「ตกลง」以后付现金才变 0，名单自动再弹一次；存盘记方式行、
+名单按第一位序号弹查找框、回车停到那一行（送字的话第一个字会打两遍）、按「ตกลง」带出「前缀 + 单号」；回车依次到日期、付款额，再回车弹备注框，按「ตกลง」以后付现金才变 0，名单自动再弹一次；现销（12-26 真机）没有备注框，付款额回车后直接再弹名单、付现金已变 0；存盘记方式行、
 银行流水。名单里看不出选中哪行。inject：``pay_lands`` = 停到别的方式；``pay_page_shut`` = F7 没反应；``pay_note_shut`` = 备注框不弹；
 ``pay_save`` = 第二次存盘时：``half`` 只改了单头就弹认不出的框、``dead`` 单头改完 Express 没了、``ignored`` 没存进去、``cash_journal`` 别的都改了、凭证还记在现金上。"""
 from __future__ import annotations
@@ -117,6 +117,9 @@ class PayExpress(FakeExpress):
         elif self.page and token == "{ENTER}" and not self.dialogs and self.page["row"]:
             if self.page["at"] < 3:
                 self.page["at"] += 1
+            elif self.form == "HS":
+                self.page["done"] = True
+                self._methods()
             elif not self.inject.get("pay_note_shut"):
                 self.dialog("note", "ป้อนรายละเอียดเพิ่มเติม", "หมายเหตุ", buttons=("ตกลง",))
         else:
