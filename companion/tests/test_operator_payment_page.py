@@ -79,10 +79,11 @@ def test_a_kind_not_proven_in_express_is_not_opened_at_all():
     assert (rec["outcome"], rec["reason"]) == ("need_human", "unsupported") and sim.form is None and not sim.book["ARTRN"]
 
 
-def test_nothing_is_open_yet_in_the_shipped_recipe():
-    """第二次保存途中断掉的样子真机没验过之前，一种都不许开（主会话 12-24）。"""
-    assert R.load().payment_page["forms"] == R.load().payment_page["resume"] == frozenset()
-    assert not payment.allowed("HP") and not payment.allowed("HS")
+def test_only_the_kinds_walked_through_in_express_are_open_in_the_shipped_recipe():
+    """现购、现销连同「断了按单号补完」12-26 真机都走通了才开（主会话 12-26）；别的单种没走过，不许混进来，补完也不许比录的多。"""
+    page = R.load().payment_page
+    assert page["forms"] == page["resume"] == frozenset({"HP", "HS"})
+    assert payment.allowed("HP") and payment.allowed("HS") and not any(payment.allowed(kind) for kind in ("RR", "IV", "SR", "GR", "", None))
 
 
 def test_the_right_number_giving_the_wrong_method_is_not_saved():
@@ -197,6 +198,7 @@ def test_one_a_person_has_already_changed_is_recognised(tmp_path, monkeypatch):
     rig.sim.book["BKTRN"].append({"_row": 0, "_del": False, "VOUCHER": "HP0000001", "BNKACC": "BB", "NETAMT": 107.0})
     again = host.handle("t2", rig.job(), rig.st)
     assert (again["status"], again["reason"]) == ("human", "partial_saved")   # 凭证还记在现金上：没改完
+    assert again["detail"].startswith("bank ledger")   # 付款方式挂着银行户头：站点多说一句核对银行流水
     rig.sim.book["GLJNLIT"][0]["ACCNUM"] = ACCOUNT
     again = host.handle("t3", rig.job(), rig.st)
     assert (again["status"], again["docnum"], rig.sim.edits) == ("saved", "HP0000001", 0)

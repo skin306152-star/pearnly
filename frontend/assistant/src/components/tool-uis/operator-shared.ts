@@ -174,6 +174,7 @@ export type DocumentResult = {
   state?: "saved" | "not_done" | "cancelled" | "skipped";
   docnum?: string;
   voided_docnum?: string;
+  next?: string;
   reason?: string;
   level?: Level;
   result_unknown?: boolean;
@@ -188,13 +189,13 @@ export type StartResult = { sent?: number; not_sent?: Array<DocRef & { reason?: 
 /** operator_choose 的 input：每张没做成、要人处理的单一张（整批停的不在这里）。 */
 /** detail：账本自己的话（弹窗原文、查不到的码，站点 feed.reason_detail），没有就不显示；stop：停在录单的哪一步（feed.stop_at）。 */
 /** 写入中停下等人的一张单（补问卡里的一行）。 */
-export type RoundDoc = { doc_id: string; ref?: string; party?: string; reason?: string; reason_text?: string; detail?: string; docnum?: string; stop?: { step: string; line?: number }; level?: Level; result_unknown?: boolean };
+export type RoundDoc = { doc_id: string; ref?: string; party?: string; reason?: string; reason_text?: string; detail?: string; docnum?: string; next?: string; stop?: { step: string; line?: number }; level?: Level; result_unknown?: boolean };
 /** operator_choose 的 input：同一轮停下的单并成一张（12-17，``docs``）；旧服务端一张一张（只有第一张那几个字段）。 */
 /** ``stopped``：同一时刻还有因停止 / 整批停没录成的单，并在这张卡的后一段（12-23，同一时刻最多一张待答卡），【继续】只管这几张。 */
 export type ChooseInput = RoundDoc & { task: string; company: string; docs?: RoundDoc[]; stopped?: ResumeInput & { docs?: RoundDoc[] } };
 
 /** operator_resume 的 input：整批停（或停止，reason = stopped）时一张；doc_ids = 会被继续的几张。 */
-export type ResumeInput = { task: string; company: string; reason: string; detail?: string; docnum?: string; doc_id?: string; ref?: string; party?: string; doc_ids?: string[] };
+export type ResumeInput = { task: string; company: string; reason: string; detail?: string; docnum?: string; next?: string; doc_id?: string; ref?: string; party?: string; doc_ids?: string[] };
 
 /** 这张卡的单（旧服务端一张一张：就是 input 自己）。 */
 export function roundDocs(input: ChooseInput): RoundDoc[] {

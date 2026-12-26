@@ -2161,6 +2161,12 @@ class ItemUnits(unittest.TestCase):
 
 
 class OperatorReceiptDetail(unittest.TestCase):
+    def test_the_bank_ledger_mark_of_a_partly_saved_document_is_the_one_the_site_reads(self):
+        """付款方式挂银行户头的半截单：CC 说明开头那几个字与站点认的是同一个（对不上就少说「核对银行流水」）。"""
+        mark = module_constants(COMPANION / "express_operator" / "host.py")["BANK_LEDGER"]
+        feed = (ROOT / "apps/pearnly_core/pearnly_core/express_operator/feed.py").read_text(encoding="utf-8")
+        self.assertIn(rf'\[OPERATOR_PARTIAL_SAVED\]\s*{mark}\b', feed)
+
     """代录回执（写账回执 ``ack_failure``，CC 桌面版 1.12.15 起）：说明（detail）以 AI 接手的结论原文开头
     （``ai: <结论> · <步骤>: <固定流程问题>``）、最多 2000 字，**不再以截图路径开头**；转人工那一刻的截图本机路径放在
     ``meta.operator.evidence``（字符串，站点单独处理）。旧服务端对说明长度有上限的自行截断，不影响 CC。"""

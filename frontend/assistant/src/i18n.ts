@@ -1219,7 +1219,7 @@ const OPERATOR = {
     entered: "Posted", notEntered: "Not posted", noDocs: "No documents to process",
     confirmLeft: (n: number) => (n === 1 ? "1 item left in Before you start" : `${n} items left in Before you start`),
     taskCount: (n: number) => (n === 1 ? "1 task" : `${n} tasks`),
-    reasonNext: { partial_saved: "Open the document in Express to check it, or void it and try again" } as Record<string, string>,
+    reasonNext: { partial_saved: "Open the document in Express to check it, or void it and try again", partial_saved_bank: "Open the document in Express to check it, or void it and try again. Also check the bank transactions" } as Record<string, string>,
     voidedNo: (no: string) => `Voided ${no}`,
     /** 停在录单的哪一步（站点 feed.stop_at）。 */
     stopAt: (step: string, line?: number) => step === "line" ? (line ? `Line ${line}` : "Line items")
@@ -1306,7 +1306,7 @@ const OPERATOR = {
     entered: "已入账", notEntered: "没有入账", noDocs: "没有要处理的单据",
     confirmLeft: (n: number) => `开始前确认还有 ${n} 项`,
     taskCount: (n: number) => `${n} 个任务`,
-    reasonNext: { partial_saved: "请在 Express 中打开此单核对，或作废后重试" } as Record<string, string>,
+    reasonNext: { partial_saved: "请在 Express 中打开此单核对，或作废后重试", partial_saved_bank: "请在 Express 中打开此单核对，或作废后重试，并核对银行流水" } as Record<string, string>,
     voidedNo: (no: string) => `已作废 ${no}`,
     /** 停在录单的哪一步（站点 feed.stop_at）。 */
     stopAt: (step: string, line?: number) => step === "line" ? (line ? `第 ${line} 行明细` : "填写明细")
@@ -1393,7 +1393,7 @@ const OPERATOR = {
     entered: "บันทึกบัญชีแล้ว", notEntered: "ยังไม่บันทึกบัญชี", noDocs: "ไม่มีเอกสารที่ต้องทำ",
     confirmLeft: (n: number) => `ตรวจก่อนเริ่มเหลือ ${n} รายการ`,
     taskCount: (n: number) => `${n} งาน`,
-    reasonNext: { partial_saved: "กรุณาเปิดเอกสารนี้ใน Express เพื่อตรวจสอบ หรือยกเลิกแล้วลองใหม่" } as Record<string, string>,
+    reasonNext: { partial_saved: "กรุณาเปิดเอกสารนี้ใน Express เพื่อตรวจสอบ หรือยกเลิกแล้วลองใหม่", partial_saved_bank: "กรุณาเปิดเอกสารนี้ใน Express เพื่อตรวจสอบ หรือยกเลิกแล้วลองใหม่ และตรวจสอบรายการเดินบัญชีธนาคาร" } as Record<string, string>,
     voidedNo: (no: string) => `ยกเลิก ${no} แล้ว`,
     /** 停在录单的哪一步（站点 feed.stop_at）。 */
     stopAt: (step: string, line?: number) => step === "line" ? (line ? `รายการที่ ${line}` : "กรอกรายการสินค้า")
@@ -1480,7 +1480,7 @@ const OPERATOR = {
     entered: "記帳済み", notEntered: "記帳されていません", noDocs: "処理する伝票はありません",
     confirmLeft: (n: number) => `開始前の確認が残り ${n} 項目`,
     taskCount: (n: number) => `${n} 件のタスク`,
-    reasonNext: { partial_saved: "Express でこの伝票を開いて確認するか、取消後に再試行してください" } as Record<string, string>,
+    reasonNext: { partial_saved: "Express でこの伝票を開いて確認するか、取消後に再試行してください", partial_saved_bank: "Express でこの伝票を開いて確認するか、取消後に再試行し、銀行取引も確認してください" } as Record<string, string>,
     voidedNo: (no: string) => `${no} を取消済み`,
     /** 停在录单的哪一步（站点 feed.stop_at）。 */
     stopAt: (step: string, line?: number) => step === "line" ? (line ? `明細 ${line} 行目` : "明細の入力")

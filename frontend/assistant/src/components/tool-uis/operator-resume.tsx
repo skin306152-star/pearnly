@@ -27,10 +27,10 @@ export function useCanAuthorize(): boolean {
 }
 
 /** 问话：停下的原因（停止写「已停止」）与账本里留下的单号，卡住的那张写在后面。 */
-export function resumeQuestion(input: Pick<ResumeInput, "reason" | "docnum" | "doc_id" | "ref" | "party">): string {
+export function resumeQuestion(input: Pick<ResumeInput, "reason" | "next" | "docnum" | "doc_id" | "ref" | "party">): string {
   const reason = input.reason === "stopped" ? op.stopped : reasonText(input.reason);
   const doc = input.reason === "stopped" ? "" : docTitle(input, "");
-  return [reason, input.docnum, doc, reasonNext(input.reason)].filter(Boolean).join(" · ");
+  return [reason, input.docnum, doc, reasonNext(input.next ?? input.reason)].filter(Boolean).join(" · ");
 }
 
 /** 〔设置〕（要设置 Express 登录、且本页能设置）与〔继续〕：继续卡、补问卡的后一段（operator-choose.tsx）同一份。 */

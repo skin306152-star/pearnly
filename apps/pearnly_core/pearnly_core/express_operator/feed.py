@@ -144,6 +144,18 @@ def stop_at(raw) -> dict:
     return out
 
 
+# 原因后面再带一句要人去做什么（12-26：Express 存到一半没了，账上是半截单；只说「未存完」会计不知道要去 Express 里核对或作废）
+NEXT_STEP = frozenset({"partial_saved"})
+_BANK_LEDGER = re.compile(r"^\[OPERATOR_PARTIAL_SAVED\]\s*bank ledger\b")
+
+
+def next_step(raw) -> str:
+    """要人去做的那一句的代码（``operator.report.next.<代码>``、页面 ``op.reasonNext``）；没有回空。付款方式挂着银行户头的半截单（CC
+    说明以 ``bank ledger`` 开头）另有一句，带上核对银行流水：流水已写、方式行没写时断掉，Express 作废那张不会带走流水。"""
+    code = reason_code(raw)
+    return "" if code not in NEXT_STEP else f"{code}_bank" if _BANK_LEDGER.match(str(raw or "").strip()) else code
+
+
 def left_behind(row) -> str:
     """没录成的这张在账本里留下的那张未存完的单的单号（产品 ``status`` 按回执 ``meta.operator.partial`` 给）；没留下回空。
     不写是哪张，人不知道去账本里处理哪一张（12-23 真机 D-19）。"""
@@ -153,7 +165,8 @@ def left_behind(row) -> str:
 def _said(item) -> dict:
     """停下的这张给人看的说明与留下的单号：单号自成一项 ``docnum``；说明只是同一个单号时不重复。"""
     number, detail = left_behind(item["row"]), reason_detail(item["raw"])
-    return {"detail": "" if number and detail == number else detail, **({"docnum": number} if number else {})}
+    step = next_step(item["raw"])
+    return {"detail": "" if number and detail == number else detail, **({"docnum": number} if number else {}), **({"next": step} if step else {})}
 
 
 def _resumable(raw) -> bool:
@@ -433,6 +446,7 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
         detail = reason_detail(item["raw"])
         value = {"state": item["state"], "docnum": str(_get(row, "docnum") or ""),
                  "voided_docnum": str(_get(row, "voided_docnum") or ""), "reason": code, "detail": detail,
+                 **({"next": next_step(item["raw"])} if item["state"] == "not_done" and next_step(item["raw"]) else {}),
                  "level": contracts.level(code) if code else "",
                  # 这一行只管显示：两个结果不明的码都不标「失败」。待答卡按 ``unknown``：只有问人的那个码出题，另一个能【重试】
                  "result_unknown": item["state"] == "not_done" and result_unknown(row), **view}
@@ -817,10 +831,6 @@ def report_name(task) -> str:
     return f"{safe}.csv"
 
 
-# 原因后面再带一句要人去做什么（12-26：Express 存到一半没了，账上是半截单；只说「未存完」会计不知道要去 Express 里核对或作废）
-NEXT_STEP = frozenset({"partial_saved"})
-
-
 def _reason_text(code, translate) -> str:
     if not code:
         return ""
@@ -833,15 +843,15 @@ def _reason_text(code, translate) -> str:
     return translate("operator.report.reason.unknown")
 
 
-def _with_next(code, translate) -> str:
+def _with_next(raw, translate, code="") -> str:
     """单张的原因，后面带要人去做的那一句（有的话）；收尾那一行汇总几张，不带。"""
-    said = _reason_text(code, translate)
-    return f"{said} · {translate(f'operator.report.next.{code}')}" if code in NEXT_STEP else said
+    said, step = _reason_text(code or reason_code(raw), translate), next_step(raw)
+    return f"{said} · {translate(f'operator.report.next.{step}')}" if step else said
 
 
 def reason_line(raw, translate) -> str:
     """代录停下的一句原因（同代录报告那一栏）；不是代录回执的回空串（调用方用产品自己的说法）。"""
-    return _with_next(reason_code(raw), translate) if tasks._ACK_REASON.match(str(raw or "").strip()) else ""
+    return _with_next(raw, translate) if tasks._ACK_REASON.match(str(raw or "").strip()) else ""
 
 
 def model_reason(raw) -> str:
@@ -870,7 +880,7 @@ def report_rows(task, translate) -> list[list[str]]:
                 reason = " · ".join(part for part in (reason if held else "", translate(
                     "operator.report.reason.unknown" if held else "operator.report.reason.account_busy")) if part)
         else:
-            parts = [_with_next(code or ("voided" if state == "cancelled" else ""), translate)]
+            parts = [_with_next(_get(row, "reason"), translate, code or ("voided" if state == "cancelled" else ""))]
             if _get(row, "voided_docnum"):
                 parts.append(translate("operator.report.voided").format(_get(row, "voided_docnum")))
             reason = " · ".join(part for part in parts if part)

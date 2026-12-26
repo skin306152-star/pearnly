@@ -34,6 +34,7 @@ HELD_CHECK_S = 60  # 留着等人的 Express：空闲时隔多久看一次框答
 RECENT_SHOWN = 50  # CC 窗口里列出的最近任务数
 # 本机记下「代录开 / 接管的 Express」：进程号 → 批次、账套、程序，正常退出后删掉（主会话 10-27）
 EXPRESS_MARKS = "express.json"
+BANK_LEDGER = "bank ledger"   # 半截单说明的开头：服务端据此多说一句核对银行流水（``express_operator.feed.next_step``）
 # CC 启动后等这么久：原批次的单没派回来接管上次留下的 Express，才按 Express 原生方式收拾掉它
 ORPHAN_GRACE_S = 180
 _MARKS_LOCK = threading.Lock()
@@ -506,7 +507,10 @@ class Host:
                     "meta": meta}
         if doc.status == K.ENTERING:
             return {"status": "waiting", "reason": doc.reason or "network_wait", "meta": meta}
-        return {"status": "human", "reason": doc.reason or "unknown_screen", "detail": doc.detail[:K.DETAIL_MAX],
+        detail = doc.detail
+        if doc.reason == "partial_saved" and (getattr(doc, "draft", None) or {}).get("pay_bank"):
+            detail = f"{BANK_LEDGER} · {detail}"   # 付款方式挂银行户头：银行流水可能已写进去，作废那张时 Express 不一定带走（12-26 真机 HP0000106）
+        return {"status": "human", "reason": doc.reason or "unknown_screen", "detail": detail[:K.DETAIL_MAX],
                 "meta": meta}
 
     # ── CC 窗口（桥）──────────────────────────────────────────────────────

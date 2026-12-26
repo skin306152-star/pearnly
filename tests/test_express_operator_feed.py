@@ -922,6 +922,10 @@ class DetailTests(unittest.TestCase):
         # 半截单（12-26）：后面带要人去 Express 里做什么
         self.assertEqual(self.feed.reason_line("[OPERATOR_PARTIAL_SAVED] HP1", str),
                          "operator.report.reason.partial_saved · operator.report.next.partial_saved")
+        # 付款方式挂银行户头的（CC 说明以 bank ledger 开头）另带核对银行流水；别的原因碰巧有这几个字不算
+        self.assertEqual(self.feed.next_step("[OPERATOR_PARTIAL_SAVED] bank ledger · HP1"), "partial_saved_bank")
+        self.assertEqual(self.feed.next_step("[OPERATOR_PARTIAL_SAVED] HP1 bank ledger"), "partial_saved")
+        self.assertEqual(self.feed.next_step("[OPERATOR_UNKNOWN_SCREEN] bank ledger"), "")
 
     def test_an_old_computer_s_screenshot_path_is_not_shown_and_product_codes_have_no_detail(self):
         old = "[OPERATOR_UNKNOWN_SCREEN] C:\\Users\\skin3\\AppData\\Local\\CC\\operator\\b1\\need-human.png · form_open: ai: 没打开"

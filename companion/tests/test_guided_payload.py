@@ -540,9 +540,9 @@ def test_an_operator_task_with_guided_keys_is_refused(acct):
                                                    "items": [{"name": "x", "unit_code": "ขด"}]})
     assert worker._handle_operator_task(None, Queue(), task, None) == "needs_review"
     assert Queue.failures[0][2]["error_code"] == "PAYLOAD_INVALID" and Queue.failures[0][2]["outcome"] == "needs_review"
-    paid = types.SimpleNamespace(id="T2", payload={"entry_mode": "operator", "payload_version": 30, "doctype": "HP",
+    paid = types.SimpleNamespace(id="T2", payload={"entry_mode": "operator", "payload_version": 30, "doctype": "RR",
                                                    "pay_method": {"prefix": "TN", "account": BANK}})
-    assert worker._handle_operator_task(None, Queue(), paid, None) == "needs_review"  # 代录不会选付款方式：不能录成付现金（12-24 D-56）
+    assert worker._handle_operator_task(None, Queue(), paid, None) == "needs_review"  # 这种单代录没走通选付款方式：不能录成付现金（12-24 D-56；现购、现销 12-26 走通）
     assert Queue.failures[1][2]["error_code"] == "PAYLOAD_INVALID"
     assert guided.uses({"supplier": {"payterm": 3}}) and guided.uses({"items": [{"negallow": ""}]}) and guided.uses({"guided": False})
     assert not guided.uses({"items": [{"unit": "ขวด", "factor": "2"}], "supplier": {"code": "S"}})
