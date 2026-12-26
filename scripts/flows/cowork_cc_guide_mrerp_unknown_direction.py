@@ -9,7 +9,7 @@
 
 - A 张从已有单据交进采购引导（``run.start(doc_ids=…)``，同待处理交单：不经交文件那一步）：页面上题卡先问「采购 / 销售」，点采购后接着问
   抵不抵、付款（不预选），逐题点完 → 复核卡 →「立即录入」→ 结果卡；
-- B 张走交文件那一步（产品的 ``uploads`` 钩子，识别进度换成「这份已识别出 B」，实验栈没有识别）：开头选的「采购」写到票上，推 MR.ERP 的题
+- B 张走交文件那一步（产品的 ``uploads`` 钩子，识别任务换成「存好了，识别出 B」，实验栈没有识别）：开头选的「采购」写到票上，推 MR.ERP 的题
   就有抵不抵、付款。
 
 verify：A 张方向按答的写成采购、抵不抵与付款都记下、有推送记录（停的原因不是判不出方向）；B 张方向是采购、要问的题里有抵不抵与付款。
@@ -111,9 +111,10 @@ def judge(params, results, camera_code=None):
 
 def verify(lab, manifest, params, camera_code=None):
     got = lab.python(manifest["site"], f"""
-from pearnly_cowork.assistant import guide_documents, operator_source
+from pearnly_cowork.assistant import guide_documents
 from pearnly_cowork.connections import service as connections
 from pearnly_cowork.history import storage
+from pearnly_cowork.ocr.execution import service as ocr
 from pearnly_cowork.push import choices as store
 from pearnly_cowork.push.application import service
 frappe.set_user({USER!r})
@@ -126,9 +127,9 @@ def direction(name):
 records = frappe.get_all("Cowork Push Record", filters={{"history": a}}, fields=["status", "reason"], limit_page_length=5)
 a_state = frappe.db.get_value("Cowork OCR History", a, ["last_push_status", "last_push_reason"], as_dict=True)
 remembered = store.remembered(conn, {mr.SET!r})
-# B 张：交文件那一步（识别进度换成「这份识别出 B」，只在这个进程里）
+# B 张：交文件那一步（只把这一份的识别任务换成「存好了，识别出 B」，在这个进程里；判哪几张认不出方向走真的 `operator_source.uploads`）
 before_b = direction(b)
-operator_source.uploads = lambda company, period, batches: {{"P-B": {{"state": "done", "code": "", "documents": [{{"doc_id": b}}]}}}}
+ocr.detail = lambda batch: {{"state": "saved", "history_records": [b]}}
 found = guide_documents.uploads({{"business": "purchase", "company": {params['company']!r}, "session": {params['session']!r}}}, ["P-B"])
 doc = storage.read(b)
 loaded = connections.read_for_push(doc.push_connection, doc.workspace, doc.client, lock=True)
