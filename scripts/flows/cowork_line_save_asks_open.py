@@ -4,6 +4,8 @@
 都按这家卖方记住了——出卡时没有题。出卡以后撤掉记住的付款方式（同别处改了记忆），保存时才判出要人选。
 在站点里照 LINE 回调的调法走（`line.save.reply` → 出题器的按钮 `line.ask.step`），LINE 的回复与等回执在脚本里截下、不连 LINE：
 - 点保存：回的是付款方式那道题，不是「需要选择」+【编辑】；这时没有推送；
+- 先拿同样的另一张走一遍取消（D-120，12-26 ERP 三星同一处）：出了题不答，从卡片上点「取消」——票删掉，题跟着没了，旧按钮只回已失效；
+  接着这一张照样出得了题；
 - 点第一个选项（Credit）：照卡片「保存」同一条存，回保存那一步的话（实验栈没有写账电脑，同直接点保存回「没有能写的电脑」），付款方式重新记住；
   会话里没有在问的票。
 不连 Express、不发 LINE、不调模型。
@@ -53,7 +55,9 @@ fields = {{"direction": "purchase", "seller_name": "Flow seller", "seller_tax": 
 pages = [{{"page_index": 1, "fields": fields}}]
 made = storage.create_recognized(ws, pages, uuid4().hex, source="cowork_line", confidence="high", ai_raw=pages)
 name = made["name"]
-storage.set_push_targets([name], conn["name"], "FLOWSA", "express")
+pages2 = [{{"page_index": 1, "fields": {{**fields, "invoice_number": "FLOW-SB-{tag}"}}}}]
+other = storage.create_recognized(ws, pages2, uuid4().hex, source="cowork_line", confidence="high", ai_raw=pages2)["name"]
+storage.set_push_targets([name, other], conn["name"], "FLOWSA", "express")
 frappe.db.commit()
 for kind, value in (("account", "5300"), ("payment", "credit")):
     application.save_choices(name, conn["name"], "FLOWSA", json.dumps([
@@ -70,7 +74,7 @@ sets = frappe.get_all("Cowork Express Choice", filters={{"connection": conn["nam
                       pluck="account_set")
 gone = remembered.forget(conn["name"], sets, "payment", ["purchase|{SELLER}"])
 frappe.db.commit()
-print(json.dumps({{"connection": conn["name"], "name": name, "asked_at_card": asking, "gone": gone, "uid": "U-flow-sa-" + {tag!r}}}, default=str))
+print(json.dumps({{"connection": conn["name"], "name": name, "other": other, "asked_at_card": asking, "gone": gone, "uid": "U-flow-sa-" + {tag!r}}}, default=str))
 """), "cases": []}
 
 
@@ -87,8 +91,20 @@ def verify(lab, manifest, params, camera_code=None):
 frappe.set_user("admin@cowork.regression")
 from pearnly_core import line_session
 from pearnly_cowork.line import flow
-name, uid = {params['name']!r}, {params['uid']!r}
+name, other, uid = {params['name']!r}, {params['other']!r}, {params['uid']!r}
 out = {{}}
+texts = lambda found: [[m.get("text") or m.get("type") for m in batch] for batch in found]
+asked, _waits = captured(lambda: save.reply(other, "flow-token-a"))
+frappe.db.commit()
+dead = [item["action"] for item in ((asked[-1][-1] if asked and asked[-1] else {{}}).get("quickReply") or {{}}).get("items") or ()]
+out["other_asked"] = [o.get("label") for o in dead]
+gone, _waits = captured(lambda: save.reply(other, "flow-token-b", cancel=True))
+frappe.db.commit()
+out["cancelled"] = {{"left": bool(frappe.db.exists("Cowork OCR History", other)), "said": texts(gone),
+                    "after": len(ask.with_question(uid, [{{"type": "text", "text": "x"}}]))}}
+old, _waits = captured(lambda: ask.step(uid, dead[0]["data"] if dead else "a=precheck&b=x", "flow-token-c"))
+frappe.db.commit()
+out["old_button"] = {{"said": texts(old), "buttons": bool(old and old[-1] and old[-1][-1].get("quickReply"))}}
 sent, waits = captured(lambda: save.reply(name, "flow-token-1"))
 frappe.db.commit()
 first = sent[-1][-1] if sent and sent[-1] else {{}}
@@ -115,6 +131,10 @@ print(json.dumps(out, ensure_ascii=False, default=str))
     return [
         {"case": "准备：出卡时没有题（付款方式记住了），撤掉记忆后保存时才要人选", "seen": params,
          "ok": params.get("asked_at_card") is False and params.get("gone", 0) >= 1},
+        {"case": "另一张出了题、从卡片上取消：票删掉，题跟着没了", "seen": got.get("cancelled"),
+         "ok": len(got.get("other_asked") or []) >= 3 and got.get("cancelled", {}).get("left") is False and got["cancelled"]["after"] == 1},
+        {"case": "再点那道题的旧按钮：只回一句已失效，不再带出同一题", "seen": got.get("old_button"),
+         "ok": len((got.get("old_button") or {}).get("said") or []) == 1 and len(got["old_button"]["said"][0]) == 1 and not got["old_button"]["buttons"]},
         {"case": "点保存：回的是付款方式那道题，不是「需要选择」+【编辑】；这时没有推送", "seen": got,
          "ok": len(first.get("options") or []) >= 2 and not first.get("edit") and not got.get("pushed_after_first")},
         # 实验栈没有能写这本账套的电脑：卡片「保存」在这里回「没有能写的电脑」那句（同直接点保存），所以看的是回的是保存那一步的话
