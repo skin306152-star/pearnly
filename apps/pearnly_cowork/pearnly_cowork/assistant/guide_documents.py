@@ -103,7 +103,7 @@ def uploads(ctx, batches) -> dict:
 
     names = [str(batch) for batch in batches or () if batch]
     found = operator_source.uploads(str(ctx.get("company") or ""), "", names) if names else {}
-    files, doc_ids, wait = [], [], False
+    files, doc_ids, unknown, wait = [], [], [], False
     for batch in names:
         state = found.get(batch)
         if state is None:
@@ -114,35 +114,24 @@ def uploads(ctx, batches) -> dict:
                       **({"reason_text": said} if said else {}), **progress(state)})
         wait = wait or state["state"] in ("queued", "reading")
         doc_ids.extend(document["doc_id"] for document in state.get("documents") or ())
-    doc_ids = list(dict.fromkeys(doc_ids))
-    _declare_business(ctx, doc_ids)
-    return {"files": files, "doc_ids": doc_ids, "wait": wait}
+        unknown.extend(document["doc_id"] for document in state.get("documents") or () if document.get("undirected"))
+    _declare_business(ctx, list(dict.fromkeys(unknown)))
+    return {"files": files, "doc_ids": list(dict.fromkeys(doc_ids)), "wait": wait}
 
 
-def _declare_business(ctx, doc_ids) -> None:
+def _declare_business(ctx, unknown) -> None:
     """识别出的票按税号判不出进 / 销项的（买卖双方都不是本公司、本公司没填税号或填错）：这次引导选的业务（采购 / 销售）写到票上当声明
     的方向（`storage.declare_direction`：只写还没方向的草稿票）。判得出的不写：方向照票面，选错业务的由题卡「业务对不上」一题问。
     原来只有复核卡按业务显示，写账判定与推送都不知道（12-25 D-113：推 MR.ERP 的票抵不抵、付款一题不出，写入停在「请选择进项或销项」）。
+    ``unknown``：`operator_source.uploads` 一次查出的判不出方向的那几张——识别进度每几秒取一次、每次作答也取，一次交几百份时不能逐张再读一遍。
     当场提交（同 `operator_source._settle`：接着判卡片的预检「只是看」要回滚）；卡片「只看」那一次不写。"""
     from pearnly_core.write_precheck import peek
 
     business = str(ctx.get("business") or "")
-    if business not in PARTY or not doc_ids or peek.active():
+    if business not in PARTY or not unknown or peek.active():
         return
-    from pearnly_cowork.assistant import tools
     from pearnly_cowork.history import storage
 
-    anchors, unknown = tools.direction_anchors(), []
-    for doc_id in doc_ids:
-        doc = _read(doc_id)  # loop-query: 一次引导最多一张卡（引擎 DOCS_MAX），税号一批内缓存
-        if not doc or not doc.get("pages"):
-            continue
-        index, pages = _primary(doc)
-        fields = (pages[index].get("fields") or {}) if index is not None else {}
-        if not tools.judged_direction(fields, doc.get("workspace"), doc.get("push_connection"), doc.get("push_account_set"), anchors):
-            unknown.append(doc_id)
-    if not unknown:
-        return
     try:
         if storage.declare_direction(unknown, business):
             frappe.db.commit()
