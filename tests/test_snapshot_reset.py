@@ -65,6 +65,7 @@ REGISTERED = {
     ("pearnly_erp_portal/pearnly_erp_portal/express/ledger_check.py", "check"): (1, "紧跟在本函数自己的提交之后"),
     ("pearnly_erp_portal/pearnly_erp_portal/express/push.py", "_send"): (1, "只在中途已提交之后撤销这之后自己的写"),
     ("pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py", "_read_chat"): (1, "执行器已提交租约，此前只读"),
+    ("pearnly_erp_portal/pearnly_erp_portal/integrations/line_collection.py", "resume_step"): (1, "读完接着问的短任务（`line_ui.receipt.resume`，之前只读）：等待已经不在了，撤销自己刚写的会话，留在人眼前那条消息上"),
     ("pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py", "_claim"): (1, "后台任务开头"),
 }
 
