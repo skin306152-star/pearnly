@@ -72,10 +72,6 @@ class Store:
             self.ttl = getattr(self, "ttl", {})
             self.ttl[key] = args[0]
             return 1
-        if name == "PERSIST":
-            self.ttl = getattr(self, "ttl", {})
-            self.ttl[key] = None
-            return 1
         raise AssertionError(name)
 
     def set(self, key, value, ex=None, nx=False):
@@ -294,7 +290,7 @@ class Sender(Base):
 
 
 class Keeping(Base):
-    """主会话 12-18：别处看不到的结果不设过期、不悄悄丢；网页列表里看得到的才过期（`line_ui.outbox` 文件头）。"""
+    """别处看不到的结果留 90 天（用户 12-26），网页列表里看得到的留 7 天（`line_ui.outbox` 文件头）。"""
 
     def later(self, seconds):
         now = outbox.time.time()
@@ -303,12 +299,34 @@ class Keeping(Base):
     def ttl(self, user="U1"):
         return getattr(self.store, "ttl", {}).get("site|" + outbox._BOX + user, "unset")
 
-    def test_a_result_seen_nowhere_else_does_not_expire(self):
+    def test_a_result_seen_nowhere_else_is_kept_for_ninety_days(self):
         outbox.hold("U1", [text("ERP ticket card")])
-        self.assertIsNone(self.ttl())
-        with self.later(outbox.KEEP_SECONDS * 10):
+        self.assertEqual((self.ttl(), outbox.LASTING_SECONDS), (90 * 86400, 90 * 86400))
+        with self.later(outbox.LASTING_SECONDS + 60):
+            self.assertEqual(outbox.count("U1"), 0)
+        with self.later(outbox.LASTING_SECONDS - 60):
             self.assertEqual(outbox.count("U1"), 1)
             self.assertEqual(outbox.view("U1"), [text("ERP ticket card")])
+
+    def test_an_entry_from_before_the_limit_counts_from_when_it_was_put_in(self):
+        """12-26 之前放进的没写期限：从放进那一刻算 90 天；再放新的时到期的顺手去掉。"""
+        now = outbox.time.time()
+        full = "site|" + outbox._BOX + "U1"
+        for days in (91, 89):
+            self.store.execute_command("RPUSH", full, json.dumps({"messages": [text(str(days))], "by": "a@x",
+                                                                  "at": now - days * 86400, "until": None}))
+        self.assertEqual(outbox.count("U1"), 1)
+        outbox.hold("U1", [text("new")], lasting=False)
+        self.assertEqual(self.box(), [[text("89")], [text("new")]])
+        self.assertAlmostEqual(self.ttl(), outbox.KEEP_SECONDS, delta=2)
+
+    def test_putting_an_entry_back_does_not_start_its_time_again(self):
+        outbox.hold("U1", [text("old")])
+        with self.later(80 * 86400):
+            taken = []
+            outbox.take("U1", 5, entries=taken)
+            outbox.restore("U1", taken)
+            self.assertAlmostEqual(self.ttl(), 10 * 86400, delta=2)
 
     def test_a_result_on_a_web_list_expires_after_the_keep_time(self):
         outbox.hold("U1", [text("Cowork card")], lasting=False)
@@ -322,7 +340,7 @@ class Keeping(Base):
     def test_one_lasting_entry_keeps_the_whole_box_and_expired_ones_are_skipped(self):
         outbox.hold("U1", [text("Cowork card")], lasting=False)
         outbox.hold("U1", [text("ERP ticket card")])
-        self.assertIsNone(self.ttl())
+        self.assertEqual(self.ttl(), outbox.LASTING_SECONDS)
         with self.later(outbox.KEEP_SECONDS + 60):
             self.assertEqual(outbox.count("U1"), 1)
             with line.batch("U1", "tok"):

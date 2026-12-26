@@ -6,14 +6,14 @@ ERP、Cowork、DMS 都经 `pearnly_core.line` 的发送出口落到这里，产�
 
 - **存哪、存多久**（主会话 12-18：别处看不到的结果不许悄悄过期）：不淘汰的 Redis（`execution.state`，键按站点加前缀），一个 LINE
   用户一份，按到达先后排。每条单独定期限：
-  - **默认不过期**（``lasting=True``）：留到被取走（下次有动作时补在回话前面 / 点【查看结果】）或作废（换绑 / 解绑），例如 ERP 识别完
+  - **默认留 90 天**（``lasting=True``，:data:`LASTING_SECONDS`，用户 12-26；原来不过期）：从第一次放进算，留到被取走（下次有动作时补在
+    回话前面 / 点【查看结果】）、作废（换绑 / 解绑）或到期，例如 ERP 识别完
     还没保存的 LINE 收单（没有网页列表，只能从卡片打开；识别已扣费）、收款下一步、DMS 慢动作的结果、令牌被拒 / 不确定送达时的回话。
   - **网页列表里看得到同一结果的才过期**（``lasting=False``）：:data:`KEEP_SECONDS`（7 天，同 `line_ui.receipt` 欠条）。只有
     Cowork 识别的结果（识别出的票与网页上传同一条链、在网页录入列表里；识别不成 / 看不出发票 / 额度不足 / 排队满的回话是「请重发」，
     没有要人处理的结果）
     与保存后的结论（单据已在采购 / 销售 / 收款列表）。过期没取走的不再回 LINE，网页上照样有这一条。
-  - 整份的 Redis 期限跟着最长的那条：有一条不过期的整份就不过期（PERSIST），全是会过期的整份 :data:`KEEP_SECONDS` 后自己清掉；
-    已过期的条放出 / 计数时跳过。
+  - 整份的 Redis 期限就是最晚到期的那条，到点 Redis 自己清掉，不用定时任务；已过期的条放出 / 计数时跳过，再放新的时顺手去掉。
   - **不设条数上限**：每一条都对应本人自己的一次动作（发一张票、点一次保存），条数由本人的动作量决定，不会被别人或系统灌满；
     下次有动作就补出最多 5 条、点【查看结果】按页全放出（每页「还有 N 张」+【继续】）。设上限就得丢旧的或拒新的，两样都违背「不悄悄丢」。
 - **什么时候放出**：本人下一次在 LINE 里有动作（发消息、点任何按钮、点菜单）：
@@ -31,12 +31,14 @@ ERP、Cowork、DMS 都经 `pearnly_core.line` 的发送出口落到这里，产�
 """
 import json
 import logging
+import math
 import time
 
 from frappe import _
 
 logger = logging.getLogger(__name__)
 
+LASTING_SECONDS = 90 * 86400  # 默认留多久（网页列表里看不到的结果，用户 12-26）
 KEEP_SECONDS = 7 * 86400  # 会过期的那几类留多久（``lasting=False``，网页列表里看得到；同 `line_ui.receipt.OWED_SECONDS`）
 EXPECT_SECONDS = 30 * 60  # 「在做」的登记最多留多久（识别、取图都在这之内；过了就当做完了）
 ACTION = "line_outbox"  # 【查看结果】的 postback 动作（共用层接，``a=line_outbox``）
@@ -75,24 +77,47 @@ def _entry(raw):
         return None
 
 
+def _until(entry) -> float:
+    """这条到什么时候为止。12-26 之前放进的没写期限（``until`` 为空）：从放进那一刻算 90 天。"""
+    if not entry:
+        return 0
+    until = entry.get("until")
+    return float(until) if until is not None else float(entry.get("at") or 0) + LASTING_SECONDS
+
+
 def _live(entry, now) -> bool:
-    """这条还算不算数：不过期的（``until`` 为空）一直算；会过期的到点作废。"""
-    until = (entry or {}).get("until")
-    return entry is not None and (until is None or float(until) > now)
+    """这条还算不算数：到点作废。"""
+    return _until(entry) > now
 
 
 def _settle(client, full) -> None:
-    """整份的 Redis 期限跟着最长的那条：有不过期的就整份不过期，全是会过期的就 :data:`KEEP_SECONDS` 后清掉。"""
-    rows = client.execute_command("LRANGE", full, 0, -1) or ()
-    if any((_entry(raw) or {}).get("until", 0) is None for raw in rows):
-        client.execute_command("PERSIST", full)
-    else:
-        client.execute_command("EXPIRE", full, KEEP_SECONDS)
+    """整份的 Redis 期限 = 最晚到期的那条；已经到期的条去掉（全到期就整份没了）。"""
+    now, last = time.time(), 0
+    for raw in client.execute_command("LRANGE", full, 0, -1) or ():
+        until = _until(_entry(raw))
+        if until > now:
+            last = max(last, until)
+        else:
+            client.execute_command("LREM", full, 1, raw)
+    if last:
+        client.execute_command("EXPIRE", full, math.ceil(last - now))
+
+
+def expire_existing() -> int:
+    """给本站已有的箱子按 :func:`_settle` 补上期限（补丁 `v0_0_14_line_outbox_expiry` 用，重跑不延长）；回看了几份。"""
+    client, cursor, seen = _store(), 0, 0
+    while True:
+        cursor, keys = client.execute_command("SCAN", cursor, "MATCH", client.make_key(_BOX + "*"), "COUNT", 500)
+        for full in keys:
+            _settle(client, full)
+            seen += 1
+        if not int(cursor):
+            return seen
 
 
 def hold(line_user_id, messages, *, lasting=True) -> bool:
     """存进本人的待取箱（按到达先后）。``lasting=False``：同一结果在网页列表里看得到，:data:`KEEP_SECONDS` 后没取走就不再回 LINE；
-    默认不过期（见文件头）。记不下回 False。"""
+    默认 :data:`LASTING_SECONDS`（见文件头）。记不下回 False。"""
     messages = [message for message in (messages or ()) if message]
     if not line_user_id:
         return False
@@ -103,7 +128,7 @@ def hold(line_user_id, messages, *, lasting=True) -> bool:
         full = client.make_key(_BOX + line_user_id)
         now = time.time()
         client.execute_command("RPUSH", full, json.dumps({"messages": messages, "by": _acting(), "at": now,
-                                                          "until": None if lasting else now + KEEP_SECONDS},
+                                                          "until": now + (LASTING_SECONDS if lasting else KEEP_SECONDS)},
                                                          ensure_ascii=False, default=str))
         _settle(client, full)
         return True
@@ -309,5 +334,5 @@ def view(line_user_id) -> list:
     return [{"type": "text", "text": _("Nothing to show")}]
 
 
-__all__ = ["ACTION", "EXPECT_SECONDS", "KEEP_SECONDS", "button", "count", "done", "expect", "expecting", "hold",
+__all__ = ["ACTION", "EXPECT_SECONDS", "KEEP_SECONDS", "LASTING_SECONDS", "button", "count", "done", "expect", "expecting", "expire_existing", "hold",
            "is_view", "restore", "take", "view", "waiting_messages", "withdraw"]
