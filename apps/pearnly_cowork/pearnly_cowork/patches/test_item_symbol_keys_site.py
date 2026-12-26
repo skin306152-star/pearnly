@@ -5,7 +5,8 @@ import frappe
 
 from pearnly_core.express_rules.push import choices as rules
 from pearnly_cowork.companies import rules as company_rules
-from pearnly_cowork.history import categories
+from pearnly_cowork.contracts import recognized_names
+from pearnly_cowork.history import categories, names
 from pearnly_cowork.patches import v0_0_37_item_symbol_keys as patch
 from pearnly_cowork.push import choices
 
@@ -55,6 +56,26 @@ class ItemSymbolKeys(unittest.TestCase):
         choice("item", HEAD + "ท่อ12", "P12")
         patch.execute()
         self.assertEqual(self.saved(), {**want, ("item", HEAD + "ท่อ12"): "P12"})
+
+    def test_a_newer_row_without_a_time_is_no_duplicate_key(self):
+        choice("item", HEAD + "ท่อ12", "NEW", "ท่อ 1/2")
+        choice("item", HEAD + "ท่อ1/2", "OLD", "ท่อ 1/2", None)
+        patch.execute()
+        self.assertEqual(self.saved(), {("item", HEAD + "ท่อ1/2"): "NEW"})
+
+    def test_a_skipped_run_still_drops_what_cannot_be_told(self):
+        frappe.get_doc({"doctype": "Patch Log", "patch": patch.PATCH, "skipped": 1}).insert(ignore_permissions=True)
+        choice("item", HEAD + "ท่อ12", "P?")
+        patch.execute()
+        self.assertEqual(self.saved(), {})
+
+    def test_item_name_memory(self):
+        key = names._key("D119-WS", "item", TAX, "50.00", "ท่อ12")
+        put(names.MEMORY, key, record_key=key, workspace="D119-WS", kind="item", tax_id=TAX, price="50.00", value="ท่อ 1/2")
+        patch.execute()
+        new = names._key("D119-WS", "item", TAX, "50.00", recognized_names.item_key("ท่อ 1 / 2"))  # 换个写法再补：还是这一行
+        self.assertEqual(frappe.db.sql(f"SELECT name, record_key, value FROM `tab{names.MEMORY}` WHERE workspace='D119-WS'"),
+                         ((new, new, "ท่อ 1/2"),))
 
     def test_category_memory(self):
         for item, category in (("ท่อ 1/2", "A"), ("", "B")):

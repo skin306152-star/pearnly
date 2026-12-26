@@ -117,6 +117,12 @@ class Moving(unittest.TestCase):
         self.assertIsNone(self.moved("item", head + "ท่อ1", ""))
         self.assertIsNone(self.moved("item", head + "ท่อ1/2x12", ""))  # 键里已有符号：新规则记的
 
+    def test_an_answer_from_a_page_opened_before_the_change(self):
+        head = f"purchase|{TAX}|"
+        self.assertEqual(C.current_subject("item", head + "ท่อ12", "ท่อ 1/2"), head + "ท่อ1/2")
+        for subject, label in ((head + "ท่อ12", "ท่อ 12"), (head + "ท่อ1/2", "ท่อ 1/2"), (head + "ท่อ12", ""), (head + "ท่อ12", "ร้านเหล็ก")):
+            self.assertEqual(C.current_subject("item", subject, label), subject)
+
     def test_keys_without_an_item_are_left_alone(self):
         for kind, subject, label in (("account", f"purchase|{TAX}", "ร้าน 1/2"), ("account", "revenue", ""), ("location", "*", ""),
                                      ("item", "stock|PRD-0012", "ท่อ 1/2"), ("unit", "unit|purchase|P-12|กล่อง12", "ท่อ 1/2"),

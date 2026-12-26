@@ -574,6 +574,13 @@ def item_subject(direction, party_tax, party_name, item_name) -> str:
     return f"{supplier_subject(direction, party_tax, party_name)}|{item_norm(item_name)}"
 
 
+def current_subject(kind, subject, label) -> str:
+    """交来的归类键照现在的品名归一算（12-26 D-119）：升级前打开的页面上，「1/2」那一行的键还是「12」，照记就记到 12 上。按一起交来的
+    品名 ``label`` 认，对不上的原样用。"""
+    found = item_names.moved(kind, subject, label, norm_name, item_norm)
+    return found if found and found != item_names.UNSURE else subject
+
+
 def service_item_subject(subject: str) -> str:
     """行上写明只记账的销售行自己的归类键（12-23）：同一件东西出库时与只记账时能选的物料不同，一个键答不了两种，一批单并成一题会卡住。
     第二段仍是对方、最后一段仍是品名（记住的选择列表照旧认）。"""
@@ -2065,7 +2072,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["conditional", "DEPARTMENT_NONE", "WALK_IN_CODE", "cash_customer_missing", "customer_missing", "customer_options", "walk_in_sale", "walk_in_settled", "walk_in_records", "WALK_IN", "CASH_CUSTOMER_NAMES", "POS_DAY", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
+__all__ = ["conditional", "DEPARTMENT_NONE", "WALK_IN_CODE", "cash_customer_missing", "customer_missing", "customer_options", "walk_in_sale", "walk_in_settled", "walk_in_records", "WALK_IN", "CASH_CUSTOMER_NAMES", "POS_DAY", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "current_subject", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
            "EXPENSE", "ITEMS_ALL", "ITEMS_SERVICE", "ITEMS_STOCK", "KINDS", "SERVICE_ONLY", "item_norm", "item_range", "items_in", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "UNIT", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "answer_subject", "party_subject", "party_unread", "resolve", "service_vat_subject", "task_fixed", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]
