@@ -5,7 +5,8 @@
 - 基本单位账套里没有（「ก้อน」）的物料：问的是基本单位，答「ชิ้น」；
 - 照写账件替 Express 建出物料与结存（电脑新建只认写账件的单位，四个单位列同码、系数 1），挂码、主档同步落一次；
 - 采购、销售各一件新物料，第一张写成之前已经开了两张；
-- 同一张采购单给 MR.ERP 的样子。
+- 同一张采购单给 MR.ERP 的样子；
+- 这件物料已在 Express 之后再入库一张、代录销售三张（没有销售包装、แพ็ค × 8、× 7）：交前换好，凑不成整数的停下（12-26）。
 核：写账件按基本单位交（数量 24、单价跟着换、行金额不变、不带换算率），ERP 物料的基本单位与包装换算同步后还在、结存与 Express 一致；再来一张按箱的照 12 换。
 1. 打开那张采购单：明细仍写 2 กล่อง。
 """
@@ -180,6 +181,38 @@ entry = stock_documents.create_entry(direction="in", posting_date=frappe.utils.n
 documents.append([push.STOCK, entry])
 sent, asked = payload(push.STOCK, entry)
 out["entry"] = {{"asked": asked, "sent": lines_of(sent), "stopped": sent.get("stopped"), "after": written(push.STOCK, entry, product, sent)}}
+# 这件物料已在 Express，包装还是 ERP 自己定的：入库、销售（直写、代录）都换好了再交（12-26）
+again = stock_documents.create_entry(direction="in", posting_date=frappe.utils.nowdate(), warehouse=warehouse, submit=True,
+    lines=[{{"product": product, "qty": 2, "unit": "กล่อง", "unit_cost": 120}}])["name"]
+documents.append([push.STOCK, again])
+out["entry_again"] = lines_of(payload(push.STOCK, again)[0])
+from unittest import mock
+
+def operated(units):
+    # 真走 `push.send` 的代录那一支；对话与钉电脑不在这条里核，换成放行
+    name = post(push.SALES, product, *units)
+    with mock.patch.object(push, "_conversation_lost", return_value=""), mock.patch.object(push.jobs, "pin", return_value=""), \
+            mock.patch.object(push.conversation, "for_task", side_effect=lambda task: __import__("contextlib").nullcontext()):
+        done = push.send(push.SALES, name, operator={{"id": "flow-" + tag, "index": 1, "total": 1, "start_at": 0}})
+    frappe.db.commit()
+    job = frappe.db.get_value(push.SALES, name, "ledger_job")
+    sent = json.loads(frappe.db.get_value(jobs.JOB, job, "payload")) if job else {{}}
+    return {{"mode": sent.get("entry_mode"), "sent": lines_of(sent), "state": frappe.db.get_value(push.SALES, name, "ledger_state"), "reason": done.get("reason")}}
+
+out["operator"] = operated(["กล่อง"])
+def boxed(factor):
+    # Express 主档给这件物料定了销售单位：单位框会带出 แพ็ค × factor
+    known = facts.load(key)
+    known["units"] = [*UNITS, {{"code": "พค", "name": "แพ็ค"}}]
+    for row in known["products"]:
+        if row["code"] == frappe.db.get_value("ERP Product", product, "express_code"):
+            row.update(sale_unit="พค", sale_factor=factor)
+    facts.save(key, known)
+
+boxed("8")
+out["operator_pack"] = operated(["กล่อง"])
+boxed("7")
+out["operator_stopped"] = operated(["อัน"])
 print(json.dumps({{"company": company, "path": path, "backup": backup, "documents": documents, "products": products, "rows": out}},
                  default=str, ensure_ascii=False))
 """)
@@ -249,6 +282,15 @@ def judge(params, results, camera_code=None):
         {"case": "入库单 2 กล่อง（每箱 120）：交 24 อัน、每个 10，同步后换算还在、结存一致", "seen": entry,
          "ok": [[line[0], line[2], float(line[3] or 0), float(line[5] or 0)] for line in entry.get("sent") or []] == [["อัน", None, 24.0, 10.0]]
          and after.get("express", [""])[0] == "อน" and after.get("packs") == kept and after.get("erp_qty") == 24},
+        {"case": "同一件物料已在 Express，再入 2 กล่อง（每箱 120）：交 24 อัน、每个 10，货值 240 不是 2,880", "seen": rows.get("entry_again"),
+         "ok": [[line[0], line[2], float(line[3] or 0), float(line[5] or 0)] for line in rows.get("entry_again") or []] == [["อน", None, 24.0, 10.0]]},
+        {"case": "代录 2 กล่อง：数量格是 24、单价 150，行金额不变", "seen": rows.get("operator"),
+         "ok": (rows.get("operator") or {}).get("mode") == "operator" and [[line[2], line[3], line[4], line[6]] for line in rows["operator"]["sent"]] == [[None, "24", "150.0000", "3600.00"]]},
+        {"case": "代录，Express 单位框会带出 แพ็ค × 8：交 3 แพ็ค = 24 个", "seen": rows.get("operator_pack"),
+         "ok": [[line[0], line[2], line[3], line[4], line[6]] for line in (rows.get("operator_pack") or {}).get("sent") or []] == [["พค", None, "3", "1200.0000", "3600.00"]]},
+        {"case": "代录 2 อัน，单位框带出 แพ็ค × 7、凑不成整数：不录，单据停下说明", "seen": rows.get("operator_stopped"),
+         "ok": (rows.get("operator_stopped") or {}).get("sent") == [] and rows["operator_stopped"]["state"] == "failed"
+         and "ERR_EXPRESS_LINE_QTY_UNIT" in str(rows["operator_stopped"]["reason"])},
         {"case": "给 MR.ERP 的同一张：数量换成 24 时单位也是อัน，不是 24 กล่อง", "seen": rows.get("mrerp"),
          "ok": rows.get("mrerp") == ["อัน", "24", "150.0000", "3600.00"]},
         {"case": "采购单打开：明细仍写票面的 กล่อง", "seen": next((r.get("value") for r in results if r.get("step") == "打开采购单"), None),

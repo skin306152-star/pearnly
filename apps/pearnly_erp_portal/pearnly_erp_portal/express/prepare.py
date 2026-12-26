@@ -29,6 +29,11 @@ SOURCE = "erp_desk"
 _NO_MAPPINGS = {"accounts": [], "clients": []}
 
 
+def book_facts(data) -> dict:
+    """这份账套资料里写账规则按行问、交单前换单位用的那一半（`book_questions.facts_of`）；一批单一起准备时只整理一次。"""
+    return reuse.derived(data, "book_facts", lambda: book_questions.facts_of(data))
+
+
 def _config(book, data, company_name):
     reported = facts.reported(data)
     # 6 个默认科目：读回资料（ISINFO 一变盯守就重读）比账套行（CC 扫描名单，最长 24 小时重扫）新就用读回的，否则以账套行为准；
@@ -41,7 +46,7 @@ def _config(book, data, company_name):
               "reported_account_sets": [{"path": book["path"], "writable": True, "root": book.get("root") or ""}],
               **mapping, **reported,
               # 物料单位、结存：按行问的两题用（12-22）；一批单一起判定时整份主档只整理一次
-              "book_facts": reuse.derived(data, "book_facts", lambda: book_questions.facts_of(data))}
+              "book_facts": book_facts(data)}
     # 选过的组已不在这份账套的合格名单里当没选过，写账规则照「没定组」重新定 / 问（`stock_groups.still_fit`，11-22）
     group = stock_groups.still_fit(choices.chosen(company_name, choices.STOCK_GROUP, book["key"]),
                                    config.get("reported_stock_acc_groups"))

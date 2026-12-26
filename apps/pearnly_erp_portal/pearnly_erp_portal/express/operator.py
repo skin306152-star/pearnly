@@ -1420,6 +1420,13 @@ def legacy_row(doc_id, found) -> dict:
         return {"doc_id": doc_id, "state": "waiting", "reason": hold, "message": _(hold)}
     if hold:
         return {"doc_id": doc_id, "state": "blocked", "reason": hold, "message": _(hold)}
+    if result.get("payload") and (result.get("book") or {}).get("key"):
+        # 数量换成 Express 单位框带出的单位后放不下（3 个、一包 7 个）：开始前就说，不等交单时才停
+        from pearnly_erp_portal.express import pending
+
+        unfit = push.in_written_units(result["payload"], result["book"], operator=True)[1]
+        if unfit:
+            return {"doc_id": doc_id, "state": "blocked", "reason": unfit, "message": pending.reason_label(contracts.FAILED, unfit)}
     return {"doc_id": doc_id, "state": "ready"}
 
 

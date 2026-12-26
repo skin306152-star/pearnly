@@ -179,6 +179,8 @@ jobs:
         run: python3 tests/test_express_new_item_unit.py
       - name: A ticket unit the ERP item does not have is asked, never swapped; the default unit nobody wrote is not a unit
         run: python3 tests/test_erp_ticket_units.py
+      - name: Quantities leave for the computer in the unit CC Desktop writes right, with the price and cost of that unit (direct sales, receipts, operator)
+        run: python3 tests/test_express_for_ledger.py
       - name: ERP asks in the CC card for the unit of an existing item and the cost of a sale without one
         run: python3 tests/test_express_line_basis.py
       - name: ERP master records synced from Express keep their identity fields

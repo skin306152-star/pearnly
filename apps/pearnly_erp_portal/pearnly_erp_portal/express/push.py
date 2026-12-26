@@ -810,6 +810,14 @@ def claim_task(doctype, name, task) -> None:
         frappe.db.set_value(doctype, name, "ledger_task", task, update_modified=False)
 
 
+def in_written_units(payload, book, *, operator=False) -> tuple:
+    """交给电脑前换成 CC 桌面版写得对的单位（`pack_lines.for_ledger`）→ ``(载荷, 停下原因)``；代录预检（`operator.legacy_row`）同一判法。
+    直写只有带换算的行要换：整份账套资料很大，用不到就不读。"""
+    if not operator and not any(item.get("factor") for item in payload.get("items") or []):
+        return payload, ""
+    return pack_lines.for_ledger(payload, prepare.book_facts(facts.load(book["key"])), operator=operator)
+
+
 def _send(doctype, name, operator, poll=False):
     if not operator and operator_owned(doctype, name):
         return {"status": "held", "reason": contracts.OPERATOR_OWNED}
@@ -893,6 +901,12 @@ def _send(doctype, name, operator, poll=False):
         payload = result["payload"]
         adopt_units(doctype, name, payload, book)  # overwrite-ok: 物料在里面加锁重读，只在单位仍没人写过时写
         payload = ticket_units.in_base_units(payload, _told_lines(doctype, name, payload.get("items")))
+        payload, unfit = in_written_units(payload, book, operator=bool(operator))
+        if unfit:
+            # 换成要交的单位后 Express 的数量栏放不下：不悄悄舍掉小数，由人改单位或数量（同 :func:`_unfit`）
+            _set(doctype, name, {"ledger_state": contracts.FAILED, "ledger_reason": unfit[:500], "ledger_sent_at": None})
+            frappe.db.commit()
+            return {"status": "failed", "reason": unfit[:300]}
         if operator:
             from pearnly_core.express_operator import contracts as operator_contracts
 

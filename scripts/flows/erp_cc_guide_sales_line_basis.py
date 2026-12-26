@@ -1,7 +1,8 @@
 """流程用例：ERP 版 CC 直写销售引导，物料已有、票面单位不是它的单位、又没有成本：题卡问单位与出库成本，各填一个数，写进载荷（12-22）。
 
 同 `erp_cc_guide_sales`，只把账套资料换成「这件物料只有单位 กล、结存 0、没有标准成本、账套允许负库存」。点到这两题时选「要填数」的
-那一项、填上，其余照推荐或第一项点。verify 另核：答案记下；排上的写账件那一行带 ``factor`` 与 ``cost_choice`` / ``cost``。"""
+那一项、填上，其余照推荐或第一项点。verify 另核：答案记下；排上的写账件那一行按填的换算换成账套单位（数量、单价一起换，行金额不变，12-26），带
+``cost_choice`` / ``cost``。"""
 from __future__ import annotations
 
 import json
@@ -101,14 +102,17 @@ row = frappe.db.get_value("Pearnly CC Job", job, "*", as_dict=True) if job else 
 payload = json.loads((row or {{}}).get("payload") or "{{}}")
 saved = frappe.get_all(choices.CHOICE, filters={{"company": {params['company']!r}, "kind": ["in", ["unit", "cost_basis"]],
                        "subject": ["like", "%" + {params['code']!r} + "%"]}}, fields=["kind", "subject", "value"], limit_page_length=20)
-print(json.dumps({{"made": made, "job": job, "items": payload.get("items"), "version": payload.get("payload_version"), "saved": saved,
+ticket = frappe.get_all("ERP Sales Document Line", filters={{"parent": made}}, fields=["qty", "line_total"], limit_page_length=1) if made else []
+print(json.dumps({{"made": made, "job": job, "ticket": ticket, "items": payload.get("items"), "version": payload.get("payload_version"), "saved": saved,
                   "reason": frappe.db.get_value("ERP Sales Document", made, "ledger_reason") if made else ""}}, default=str))
 """)
-    line = (got.get("items") or [{}])[0]
+    line, qty = (got.get("items") or [{}])[0], float((got.get("ticket") or [{}])[0].get("qty") or 0)
     saved = {row["kind"]: row for row in got.get("saved") or []}
     return [*lib.verify(lab, manifest, params, camera_code),
-            {"case": "写账件那一行照填的写：换算 6、单位成本 7.5，旧版电脑会拒收而不是写错", "seen": got,
-             "ok": (line.get("factor"), line.get("cost_choice"), line.get("cost")) == ("6", "given", "7.5") and int(got.get("version") or 0) >= 21},
+            {"case": "写账件那一行照填的写：换算 6 换成账套单位的数量与单价、行金额不变、不带换算率，单位成本 7.5", "seen": got,
+             "ok": (line.get("unit"), line.get("factor"), line.get("cost_choice"), line.get("cost")) == ("กล", None, "given", "7.5")
+             and qty > 0 and float(line.get("qty") or 0) == qty * 6 and abs(float(line["qty"]) * float(line["unit_price"]) - float(line["amount"])) < 0.01
+             and int(got.get("version") or 0) >= 21},
             {"case": "单位按物料记住；成本只记在这张收单记录上", "seen": saved,
              "ok": saved.get("unit", {}).get("value") == "factor:6" and saved.get("cost_basis", {}).get("value") == "given:7.5"
              and params["intake"] in saved.get("cost_basis", {}).get("subject", "")}]
