@@ -89,7 +89,7 @@ def test_two_ccs_handed_the_same_task_at_once_write_it_once(monkeypatch, tmp_pat
     monkeypatch.setattr(dbf_writer, "write_purchase", write_purchase)
     monkeypatch.setattr(worker, "_task_settings", settings)
     queues = [_Queue(), _Queue()]
-    task = SimpleNamespace(id="CWP-9", payload={"direction": "purchase"}, invoice_no="X")
+    task = SimpleNamespace(id="CWP-9", payload={"direction": "purchase", "account_set": "A"}, invoice_no="X")
     threads = [threading.Thread(target=worker._handle_dbf_task, args=(SimpleNamespace(default_depcod="", ui_lang="en"), q, task))
                for q in queues]
     [t.start() for t in threads]
@@ -99,6 +99,40 @@ def test_two_ccs_handed_the_same_task_at_once_write_it_once(monkeypatch, tmp_pat
     assert [a[0] for a in acks] == ["success", "success"]
     assert {a[2] for a in acks} == {"RR-1"}
     assert sorted(bool(a[3].get("duplicate_skipped")) for a in acks) == [False, True]
+
+
+def test_a_cc_killed_right_after_its_write_leaves_the_next_one_nothing_to_write(monkeypatch, tmp_path):
+    """第一份 CC 写成、写入层当场记下（``shared_write.for_task``）之后被杀；第二份之前已查过「没写过」，拿到锁再查到这一条，照它的
+    单号回报、不写第二张。"""
+    from companion import dbf_writer, shared_write
+    from companion.write_result import DbfWriteResult
+
+    class Killed(BaseException):
+        pass
+
+    task = SimpleNamespace(id="CWP-7", payload={"direction": "purchase", "account_set": "A"}, invoice_no="X")
+    cfg, writes = SimpleNamespace(default_depcod="", ui_lang="en"), []
+
+    def write_purchase(payload, account_dir, **kwargs):
+        writes.append(1)
+        shared_write._remember_task({"key": shared_write._task.get(), "receipt": {"docnum": "RR-7", "line_modes": None, "meta": {}}}, "t")
+        raise Killed if len(writes) == 1 else AssertionError("written twice")
+
+    def settings(cfg, payload):   # 第二份：查完「没写过」、拿锁之前，第一份写成并被杀
+        if not writes:
+            monkeypatch.setattr(worker, "_task_settings", lambda cfg, payload: place)
+            try:
+                worker._handle_dbf_task(cfg, _Queue(), task)
+            except Killed:
+                pass
+        return place
+
+    place = SimpleNamespace(account_dir=str(tmp_path), account_set="A", account_company="", has_selection=lambda: True)
+    monkeypatch.setattr(dbf_writer, "write_purchase", write_purchase)
+    monkeypatch.setattr(worker, "_task_settings", settings)
+    queue = _Queue()
+    worker._handle_dbf_task(cfg, queue, task)
+    assert writes == [1] and queue.acks[-1][0] == "success" and queue.acks[-1][2] == "RR-7"
 
 
 def _shut(monkeypatch, path, times):
