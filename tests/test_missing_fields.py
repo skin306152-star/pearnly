@@ -69,6 +69,14 @@ class Judged(unittest.TestCase):
             # 单号没印不算缺：缺供应商时不顺带说缺单号
             self.assertEqual(missing.items(self.reason("purchase", document_type=kind, invoice_number="", seller_name="")), ["supplier_missing"])
 
+    def test_the_line_card_knows_the_direction_declared_on_the_fields(self):
+        from pearnly_core.express_rules.push import face_stop
+
+        fields = {"document_type": "tax_invoice", "direction": "purchase", "subtotal": "100", "vat": "7", "total_amount": "107", "date": "2026-09-01"}
+        said = lambda **over: missing.items(face_stop.express({"fields": {**fields, **over}}, today=date(2026, 9, 21)))  # noqa: E731
+        self.assertEqual(said(), ["supplier_missing", "invoice_no_missing"])
+        self.assertEqual(said(direction=""), ["invoice_no_missing"])   # 方向没定：不猜是供应商还是客户
+
     def test_old_and_unknown_items_are_not_guessed(self):
         for reason in ("low_confidence:vendor_missing", "low_confidence", "low_confidence:", "low_confidence:duplicate_suspected",
                        "low_confidence:supplier_missing,new_thing", "amounts_not_consistent", "", None):

@@ -60,7 +60,8 @@ def express_reason(flat):
     if found[0] == ledger_guard.AMOUNTS_NOT_CLOSED:
         return EXPRESS_REASON[found[0]]
     lacking = [*party_missing(flat), *(item for code in found for item in MISSING[code])]
-    if flat.get("direction") in ("purchase", "sales") and needs_number(flat, flat["direction"]) \
+    direction = _pick(flat, "direction")  # 推送准备已写在顶层；LINE 出卡时只有票面字段上声明的
+    if direction in ("purchase", "sales") and needs_number(flat, direction) \
             and not field_clean.clean_invoice_no(_pick(flat, "invoice_no", "invoice_number")):
         lacking.append(missing.NUMBER)  # 护栏只管完整税票；这种票后面判级也会停在单号上，一起说
     return EXPRESS_REASON[ledger_guard.DATE_MISSING] if lacking == [missing.DATE] else missing.reason(lacking)
@@ -69,7 +70,7 @@ def express_reason(flat):
 def party_missing(flat) -> list:
     """缺对方名称（同两个 mapper 写进载荷的那个名字，判级按它停）：方向没判出来的不说。"""
     fields = flat.get("fields") if isinstance(flat.get("fields"), dict) else {}
-    direction = flat.get("direction")
+    direction = _pick(flat, "direction")
     if direction == "purchase":
         return [] if field_clean.supplier_name(flat, fields) else [missing.SUPPLIER]
     return [missing.CUSTOMER] if direction == "sales" and field_clean.buyer_unnamed(flat, fields) else []
