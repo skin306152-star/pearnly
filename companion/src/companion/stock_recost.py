@@ -516,14 +516,17 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
         # 存货那一条可能在贷方（差额比进货额还大的那一张，``purchase_lines.cost_change``）：借贷两边都找，带符号算完再定借贷
         stock = next((hit for side in (S.TRNTYP_DEBIT, S.TRNTYP_CREDIT) for account in (inventory, fallback)
                       for hit in [_line(books[voucher], S.SEQIT["purchase"], side, account)] if hit is not None), None)
-        change = _line(books[voucher], S.SEQIT["cost_change"], S.TRNTYP_DEBIT, text=COST_CHANGE_TEXT)
+        # 调整那一行平常在借方；卖超的那几个按标准成本出、比进价贵时差额反过来，记在贷方（12-26 真机 Q/u1 的 RR0000123：贷 300）
+        change = next((hit for side in (S.TRNTYP_DEBIT, S.TRNTYP_CREDIT)
+                       for hit in [_line(books[voucher], S.SEQIT["cost_change"], side, text=COST_CHANGE_TEXT)] if hit is not None), None)
+        credit = change is not None and str(change[1].get("TRNTYP") or "").strip() == S.TRNTYP_CREDIT
         if stock is not None and stock[1].get("AMOUNT") is None:
             raise Left(WHY_VOUCHER, f"{voucher} cost change line", voucher)
         was = Decimal(0) if stock is None else \
             _dec(stock[1].get("AMOUNT")) * (1 if str(stock[1].get("TRNTYP") or "").strip() == S.TRNTYP_DEBIT else -1)
         debit = _q2(was + delta)
-        less = _q2((_dec(change[1].get("AMOUNT")) if change else Decimal(0)) - delta)
-        if less < 0:   # 差额反过来（成本记贷方）没有样本
+        less = _q2((_dec(change[1].get("AMOUNT")) * (-1 if credit else 1) if change else Decimal(0)) - delta)   # 带符号：借正贷负
+        if change is not None and less and (less < 0) != credit:   # 活着的调整行要从一边翻到另一边：没有样本
             raise Left(WHY_VOUCHER, f"{voucher} cost change would be {debit}/{less}", voucher)
         if stock is not None:
             # 存货那一行减到 0：打删除标记、金额留着（12-26 真机 Q/u1、u3 的 RR0000124），不写 0.00
@@ -541,14 +544,16 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
                                                            S.TRNTYP_DEBIT if debit > 0 else S.TRNTYP_CREDIT, abs(debit),
                                                            str(row.get("DEPCOD") or "").strip(), dbf_writer._department_accounts(account_dir)), None))
         if change is not None:
-            planned.append((change[0], change[1], less or None))
+            # 差额没了：调整行打删除标记、金额留着（真机 N2 p2 借方那行；Q/u2 贷方那行同样不再算数）
+            planned.append((change[0], change[1], abs(less) or None))
         elif less:
-            # 旧进货原来没有差额、重走后有了：补一行借成本科目，格式同我们写新进货时的那一行（真机 RR0000123：SEQIT 1、摘要是 Express
+            # 旧进货原来没有差额、重走后有了：补一行借成本科目（差额反过来时记贷方，真机 Q/u3：另追加一行新的，不复用删掉的），格式同我们写新进货时的那一行（真机 RR0000123：SEQIT 1、摘要是 Express
             # 自己那句）。Express 给旧进货补这一行时放在哪没有样本（缺样本单 N2）；按 SEQIT 与摘要认行，不靠位置
             from . import dbf_writer
             row = stock[1]
             planned.append(("GLJNLIT", dbf_writer._gl_line(voucher, S.SEQIT["cost_change"], row.get("VOUDAT"), cost, COST_CHANGE_TEXT,
-                                                           S.TRNTYP_DEBIT, less, str(row.get("DEPCOD") or "").strip(),
+                                                           S.TRNTYP_DEBIT if less > 0 else S.TRNTYP_CREDIT, abs(less),
+                                                           str(row.get("DEPCOD") or "").strip(),
                                                            dbf_writer._department_accounts(account_dir)), None))
     return planned
 
