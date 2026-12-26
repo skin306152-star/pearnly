@@ -489,12 +489,24 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
             raise Left(WHY_VOUCHER, f"{voucher} {seqit}/{side}", voucher)
         lines[hit[0]] = (voucher, hit[1], lines.get(hit[0], (voucher, hit[1], Decimal(0)))[2] + delta)
     planned += _new_lines(account_dir, missing, books)
+    amounts: Dict[str, Dict[int, Decimal]] = {}
     for number, (voucher, row, delta) in lines.items():
         amount = _q2(_dec(row.get("AMOUNT")) + delta)
-        # 成本减到 0（重走后这张出库没货可取了）：金额记 0.00、行留着。Express 这时是留 0 还是清掉整张凭证没有样本；翻成负数的不改
-        if amount < 0:
+        if amount < 0:   # 翻成负数的不改
             raise Left(WHY_VOUCHER, f"{voucher} line {number} would be {amount}", voucher)
-        planned.append((number, row, amount))
+        amounts.setdefault(voucher, {})[number] = amount
+    issues = {key[0] for key, card in cards.items() if card.posopr == ISSUE}
+    for voucher, found in amounts.items():
+        live = {number for number, _row in books[voucher]}
+        if voucher in issues and set(found) == live and not any(found.values()):
+            # 领用的成本回到 0、整张凭证都成了 0：Express 把凭证单头与分录行打删除标记（12-26 真机 N3 q3，金额留着）
+            head = _head_number(account_dir, voucher)
+            if head is None:
+                raise Left(WHY_VOUCHER, f"{voucher} has no voucher head", voucher)
+            planned.append(("GLJNL!", {"number": head}, None))
+            planned += [(number, row, None) for number, row in books[voucher]]
+        else:   # 销货等：成本两行减到 0 时金额记 0.00、行留着（Express 这时怎么记没有样本）
+            planned += [(number, row, found[number]) for number, row in books[voucher] if number in found]
     for (voucher, inventory, cost), delta in adjust.items():
         if not delta:
             continue
@@ -573,16 +585,20 @@ def _new_lines(account_dir, missing: Dict[str, list], books) -> list:
     return out
 
 
-def _has_head(account_dir, voucher: str) -> bool:
-    """这张凭证在 GLJNL 里有没有单头（未删）。"""
+def _head_number(account_dir, voucher: str) -> Optional[int]:
+    """这张凭证在 GLJNL 里的单头（未删）的行号；没有回 None。"""
     table = stock_location._open(account_dir, "GLJNL", dbf.READ_ONLY)
     if table is None:
-        return False
+        return None
     try:
-        return any(stock_location._text(rec, "VOUCHER") == voucher
-                   for rec in stock_location.rows_where(account_dir, table, "GLJNL", "VOUCHER", {voucher}))
+        return next((dbf.recno(rec) + 1 for rec in stock_location.rows_where(account_dir, table, "GLJNL", "VOUCHER", {voucher})
+                     if stock_location._text(rec, "VOUCHER") == voucher), None)
     finally:
         table.close()
+
+
+def _has_head(account_dir, voucher: str) -> bool:
+    return _head_number(account_dir, voucher) is not None
 
 
 def journal_record(account_dir, planned, *, rec) -> List[dict]:
@@ -594,6 +610,9 @@ def journal_record(account_dir, planned, *, rec) -> List[dict]:
             rec.swap("GLJNLIT", number, {"AMOUNT": (row.get("AMOUNT"), float(-amount)), "TRNTYP": (row.get("TRNTYP"), S.TRNTYP_CREDIT),
                                          "VOUCHER": (row.get("VOUCHER"), row.get("VOUCHER"))})
             touched.append({"ACCNUM": row.get("ACCNUM"), "DEPCOD": row.get("DEPCOD"), "VOUDAT": row.get("VOUDAT")})
+            continue
+        if number == "GLJNL!":   # 整张凭证都成了 0 的领用：单头打删除标记
+            rec.delete("GLJNL", row["number"])
             continue
         if isinstance(number, str):   # 补出来的凭证单头 / 分录行
             if number not in fields:
