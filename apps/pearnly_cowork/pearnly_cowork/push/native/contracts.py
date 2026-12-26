@@ -100,7 +100,7 @@ def writer_identities(context, target):
     v1：一把整条连接的 endpoint 锁 + 一把账套锁（工作空间 + 数据根 + 账套键，同一份账套跨连接也互斥）。
     v2（Express，``lock_scheme: 2``）：不再锁整条连接（D6）；账套锁公式不变（规范根 + 规范键，登记后永不改，与部署前在途的
     旧记录取同一把）；冻结了内容键（税号 + 分店 + 期初）的再加一把公司锁：认定万一把同一份账套拆成两份登记、或同公司同期
-    在两台电脑本机各有一份拷贝时，也不会同时写。一张结果不明只挡这份账套和同公司同期的副本。"""
+    在两台电脑本机各有一份拷贝时，也不会同时写。结果不明的放开这些锁，不挡别的单（用户 12-26）。"""
     text(context.account_key, length=1024)
     account = digest(['account', context.workspace,
                       normalize_express_account_key(target.get('root_key')), context.account])

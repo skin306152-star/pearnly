@@ -642,10 +642,6 @@ def status(company, doc_ids) -> list:
         row = {"doc_id": name, "state": state, "docnum": docnum, "reason": reason,
                "ref": str(doc.get("invoice_no") or ""),
                "party": str(doc.get("buyer_name" if sales else "seller_name") or "")}
-        if state == "queued" and doc.get("last_push_record"):
-            blocker = _blocker(doc.get("last_push_record"))
-            if blocker:
-                row["blocked_by"] = blocker
         out.append(row)
     if halves:
         names = list(set(halves.values()))
@@ -694,29 +690,6 @@ def _partial_docnum(raw) -> str:
     except (TypeError, ValueError):
         return ""
     return operator_partial_docnum(response.get("meta") if isinstance(response, dict) else None)
-
-
-def _blocker(record) -> dict:
-    """排着的这张被同一份账套里哪张「结果不明」的单挡着（写者锁由它持有、人还没核对，ADR-021 11-02 修订）：
-    ``{doc_id, ref, party}``，没有就空。只看同一连接同一账套键（同 `push.native.service._older_writer` 的第一道）；读不到的不说。"""
-    from pearnly_cowork.history import storage
-
-    found = frappe.db.get_value("Cowork Push Record", record, ["connection", "account_key"], as_dict=True)
-    if not found:
-        return {}
-    rows = frappe.db.sql("""SELECT history FROM `tabCowork Push Record` WHERE connection = %s AND account_key = %s
-        AND name <> %s AND status = 'manual' AND result_unknown = 1 ORDER BY created_at, name LIMIT 1""",
-                         (found.connection, found.account_key, record), as_dict=True)
-    if not rows:
-        return {}
-    try:
-        doc = storage.read(rows[0].history)
-    except (frappe.DoesNotExistError, frappe.PermissionError):
-        frappe.clear_messages()
-        return {}
-    sales = _directions([doc.name]).get(doc.name) == "sales"
-    return {"doc_id": doc.name, "ref": str(doc.get("invoice_no") or ""),
-            "party": str(doc.get("buyer_name" if sales else "seller_name") or "")}
 
 
 def pending_documents() -> list:

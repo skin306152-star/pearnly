@@ -245,14 +245,14 @@ def _locks(context, target):
     return result
 
 
-_OPEN_WRITE = "(r.status='leased' OR (r.status='manual' AND COALESCE(r.result_unknown,0)=1))"
+_OPEN_WRITE = "r.status='leased'"  # 只让着正在写的：结果不明的不挡后面的单（用户 12-26，两产品一条规则）
 
 
 def _older_writer(row, target, *, lock=True):
-    """锁口径 v2 的记录还要让着已经领走或结果不明的别的记录（不论它按哪种口径持锁）：
+    """锁口径 v2 的记录还要让着已经领走、正在写的别的记录（不论它按哪种口径持锁；结果不明的不算，ADR-021 12-26 修订）：
 
     - 同一连接、同一账套键：部署前在途的旧记录如果冻结的是空的程序目录（补丁按今天的目录登记了规范根），它持的账套锁与
-      v2 记录算出的不是同一把——按账套键再核一次，结果不明的旧单照样挡住这份账套（ADR-021，D6）。调用方已锁连接行：同一
+      v2 记录算出的不是同一把——按账套键再核一次（ADR-021，D6）。调用方已锁连接行：同一
       连接上的记录状态变化都先锁它，这里的加锁读看到的是最新提交的。
     - 同一工作空间里登记的内容键（税号 + 分店 + 期初）与这份账套**现在**登记的相同的（第 3 批审查）：准备那会儿登记还没有
       内容键（冻结的公司锁为空）、或部署前的 v1 记录本来就没有公司锁时，公司锁挡不住同公司另一份拷贝。这些记录可能在别的
@@ -765,8 +765,9 @@ def redeliverable(row, device):
 def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
     """Claim one known pending record. Never scans or executes an ERP queue.
 
-    ``redeliver``：把丢在原电脑手里的这条重发给它（:func:`redeliverable`）。写者锁一直由这条记录持有、不放（同账套别的单照样
-    等它），上一次领单作废（记结果不明）、换新 fence；已经交出去的判定（自动推的版本核对）不再重核。"""
+    ``redeliver``：把丢在原电脑手里的这条重发给它（:func:`redeliverable`）。还「领取中」的写者锁仍在它名下；已转结果不明的锁放开了
+    （:func:`_keep_unknown`），重新取，别的单正写着就等它写完（回 ``waiting_lock``，仍是结果不明、下一轮再发）。上一次领单作废（记结果
+    不明）、换新 fence；已经交出去的判定（自动推的版本核对）不再重核。"""
     with atomic():
         loaded = _dispatch_context(context, adapter)
         raw = frappe.db.get_value(RECORD, name, 'target_json')
@@ -779,9 +780,13 @@ def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
         row = _record(name, context)
         _dispatch_record(row, context)
         if redeliver:
-            if (not redeliverable(row, adapter.device or '') or not row.active_attempt
-                    or any(lock.holder != row.name or int(lock.holder_fence or 0) != int(row.fence) for lock in locks)):
+            if not redeliverable(row, adapter.device or '') or not row.active_attempt:
                 raise LeaseUnavailable()
+            if row.status == 'leased':
+                if any(lock.holder != row.name or int(lock.holder_fence or 0) != int(row.fence) for lock in locks):
+                    raise LeaseUnavailable()
+            elif any(lock.holder and lock.holder != row.name for lock in locks) or _older_writer(row, target):
+                return {'leased': False, 'reason': 'waiting_lock', 'record': project(row)}
             previous = _current(ATTEMPT, row.active_attempt)
             if previous.status == 'leased':
                 previous.status = 'unknown'
@@ -1084,6 +1089,11 @@ def _attempt(row, adapter, token, fence):
     return attempt
 
 
+def _own(row, locks):
+    """还在这条记录名下的写者锁：结果不明的已经放开（:func:`_keep_unknown`），这会儿可能是别的单在写，不能动。"""
+    return [lock for lock in locks if lock.holder == row.name]
+
+
 def _release(row, locks):
     for lock in locks:
         if lock.holder != row.name or int(lock.holder_fence or 0) != int(row.fence):
@@ -1182,7 +1192,7 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
             fail('push.native_stale_attempt')
         timestamp = now_utc(now)
         if common.operator_maybe_written(success, meta):
-            # 代录录到一半断了（12-22）：同租约过期（:func:`recover_expired`）——结果不明、写者锁不放，只重发给原电脑
+            # 代录录到一半断了（12-22）：同租约过期（:func:`recover_expired`）——结果不明，只重发给原电脑
             if attempt.status == 'leased':
                 if ack_rules.rests(transition.reason):  # 只是在等账套：不计次数、歇够了再重发（:func:`_resting`）
                     attempt.outcome, attempt.completed_at = transition.stage, timestamp
@@ -1194,7 +1204,7 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
             # 回给电脑的照这一轮本来的结论（回执协议里没有结果不明这一种，同 :func:`_wire`）
             return {**project(row), 'status': transition.status, 'result_unknown': False, 'response_body': response,
                     'kept_unknown': True, 'replayed': False}
-        _release(row, locks)
+        _release(row, locks if row.status == 'leased' else _own(row, locks))
         attempt.status, attempt.ack_digest = 'finished', ack_digest
         attempt.outcome, attempt.response_json, attempt.completed_at = transition.stage, response_json, timestamp
         persist(attempt)
@@ -1398,17 +1408,18 @@ def extend(name, *, context, adapter, now=None):
 
 
 def _keep_unknown(row, attempt, locks, reason=UNKNOWN_REASON):
-    """领走的这件不知道写没写进去：转人工、结果不明，写者锁一直由它持有、不放。"""
-    if int(attempt.fence) != int(row.fence) or any(
-            lock.holder != row.name or int(lock.holder_fence or 0) != int(row.fence) for lock in locks):
+    """领走的这件不知道写没写进去：转人工、结果不明，放开写者锁，同账套后面的单照常写（用户 12-26，同 ERP `cc_desktop.jobs._pin_lost`）。
+    它自己仍不许重推（``active_key`` 留着）、不交给别的电脑：只重发给原来那台，或等人核对。"""
+    if int(attempt.fence) != int(row.fence):
         fail('push.native_lock_conflict')
+    _release(row, locks)
     attempt.status = 'unknown'
     persist(attempt)
     row.status, row.result_unknown, row.reason = 'manual', 1, reason
 
 
 def recover_expired(name, *, context, adapter, now=None, lost=False):
-    """Expired leased work is unknown/manual; retain all writer locks, never retry.
+    """Expired leased work is unknown/manual; its writer locks are released, never retry.
 
     ``lost``：领它的电脑自己又来领单（手上这件已经丢了）、重发次数却已满（:data:`MAX_REDELIVERIES`）：不等租约到期，同样转人工
     + 结果不明。"""
@@ -1431,8 +1442,8 @@ def recover_expired(name, *, context, adapter, now=None, lost=False):
 def mark_unknown(name, *, context, adapter, fence, attempt_token, reason='ERP_CONFIRMED_PUSH_RESULT_UNKNOWN'):
     """The owning attempt already sent an irreversible write and then lost its result.
 
-    Same effect as an expired lease (`recover_expired`): manual + unknown, all writer
-    locks retained, never retried automatically. Used by the server-side MR.ERP
+    Same effect as an expired lease (`recover_expired`): manual + unknown, writer locks
+    released, this write itself never retried automatically. Used by the server-side MR.ERP
     executor after its import confirmation request was sent.
     """
     with atomic():
@@ -1445,12 +1456,7 @@ def mark_unknown(name, *, context, adapter, fence, attempt_token, reason='ERP_CO
         attempt = _attempt(row, adapter, attempt_token, fence)
         if row.status != 'leased' or attempt.status != 'leased':
             return {**project(row), 'replayed': True}
-        if any(lock.holder != row.name or int(lock.holder_fence or 0) != int(row.fence) for lock in locks):
-            fail('push.native_lock_conflict')
-        attempt.status = 'unknown'
-        persist(attempt)
-        row.status, row.result_unknown = 'manual', 1
-        row.reason = call(text, reason, length=500)
+        _keep_unknown(row, attempt, locks, reason=call(text, reason, length=500))
         _save_record(row, now_utc())
         return {**project(row), 'replayed': False}
 
@@ -1459,7 +1465,7 @@ def resolve_unknown(name, *, context, entered, docnum=None, now=None):
     """结果不明（写入已发出、没拿到结果；或修复前推进了没关联日记账的 MR.ERP 菜单）由人去 ERP 核对后解除。
 
     已入账 → 记成功（可填 ERP 实际单号），走与正常成功同一个收尾；未入账 → 放开，这张票可以重推。
-    这条记录还占着的写者锁一并放掉。只接受「转人工 + 结果不明」的记录，别的状态一律拒绝。"""
+    这条记录还占着写者锁的一并放掉。只接受「转人工 + 结果不明」的记录，别的状态一律拒绝。"""
     _context(context)
     if type(entered) is not bool:
         fail('push.native_request_invalid')
@@ -1475,7 +1481,7 @@ def resolve_unknown(name, *, context, entered, docnum=None, now=None):
         if row.status != 'manual' or not row.result_unknown:
             fail('push.native_state_invalid')
         timestamp = now_utc(now)
-        _release(row, [lock for lock in locks if lock.holder == row.name])
+        _release(row, _own(row, locks))
         if row.active_attempt:
             attempt = _current(ATTEMPT, row.active_attempt)
             if attempt.status in {'leased', 'unknown'}:

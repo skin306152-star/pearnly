@@ -813,6 +813,15 @@ class Transport(unittest.TestCase):
         self.assertNotIn("CWP-9", jobs[0]["task_key"])  # 不透明：不暴露账本记录号
         self.assertEqual(queue_contracts.task_key("CWP-9"), queue_contracts.task_key("CWP-9"))
 
+    def test_an_unknown_job_whose_book_is_being_written_waits_and_the_computer_takes_the_next_one(self):
+        """结果不明的重发时，同账套别的单正写着（锁已放开，用户 12-26）：不发、不改成问人，这台接着领别的；下一轮再发。"""
+        self.lost(status="manual")
+        self.outcome["CWP-9"] = "waiting"
+        self.pending = [_row("CWP-2", "s2")]
+        jobs = self.run_lease()["jobs"]
+        self.assertEqual([j["task_key"] for j in jobs], [queue_contracts.task_key("CWP-2")])
+        self.assertFalse([call for call in self.calls if call[0] in ("recover", "refuse")])
+
     def test_an_old_cc_desktop_never_gets_a_lost_job_again(self):
         """认不出重发的同一条记录的旧版（按投递号记账）：不重发，照旧等租约到期转结果不明，不会写第二张。"""
         self.lost()
@@ -823,8 +832,7 @@ class Transport(unittest.TestCase):
         self.assertFalse([call for call in self.calls if call[0] == "recover" or call[-1] == "redeliver"])
 
     def test_a_lost_job_that_cannot_go_back_is_left_to_people_and_the_queue_flows(self):
-        """重发次数满了（或失权、目标变了）：这件转人工 + 结果不明（`recover_expired(lost=True)`，锁仍保留给人核对），
-        这台照常领别的账套。"""
+        """重发次数满了（或失权、目标变了）：这件转人工 + 结果不明（`recover_expired(lost=True)`），这台照常领后面的。"""
         self.lost()
         self.redeliverable = False
         self.pending = [_row("CWP-2", "s2")]
@@ -839,7 +847,7 @@ class Transport(unittest.TestCase):
 
     def test_an_expired_lease_of_a_computer_still_present_is_extended_never_unknown(self):
         """代录一张单暂停超过租约：写账线这期间不来，但那台电脑的按需请求线程 90 秒内来过——续租约，不判结果不明；那台电脑
-        真不在了才转结果不明（锁保留）。"""
+        真不在了才转结果不明。"""
         self.expired = [Record(name="CWP-7", owner_id="companion:b", written_by_device=B),
                         Record(name="CWP-8", owner_id="companion:c", written_by_device="PC-GONE")]
         self.present = {B}
@@ -1512,13 +1520,14 @@ class Ledger(unittest.TestCase):
         self.older = [("CWP-1",)]
         self.assertTrue(self.ledger._older_writer(row, {"lock_scheme": LOCK_SCHEME}))
         query, values = self.sql[-1]
-        self.assertIn("result_unknown", query)
+        self.assertIn("r.status='leased'", query)
+        self.assertNotIn("result_unknown", query)  # 只让着正在写的，结果不明的不挡（用户 12-26）
         self.assertTrue(query.endswith("FOR UPDATE"))
         self.assertEqual(values, ("CONN", "k1", "CWP-2"))
 
     def test_scheme_two_also_waits_for_an_open_record_of_the_same_company_by_the_current_registration(self):
         # 第 3 批审查 6：冻结的公司锁为空（准备时登记没有内容键）或部署前的 v1 记录（本来没有公司锁）时，按这份账套现在
-        # 登记的内容键再核一次同工作空间里领走 / 结果不明的记录；别的连接的记录不加锁读
+        # 登记的内容键再核一次同工作空间里正在写的记录；别的连接的记录不加锁读
         row = Record(name="CWP-2", connection="CONN", account_key="k1", workspace="WS")
         answers = iter([[], [("CWP-OTHER-COPY",)]])
         self.ledger.frappe.db.sql = lambda q, values=(), as_dict=False: (
@@ -1675,7 +1684,7 @@ class Ledger(unittest.TestCase):
             self.assertEqual((made[0]["device"], made[0]["device_owner"], made[0]["route"]), (A, OTHER, rc.READER))
             self.assertEqual((row.written_by_device, row.write_route), (A, rc.READER))
             self.assertTrue(claim["leased"])
-            # 同一账套键上有领走 / 结果不明的别的记录：等（v2 不锁整条连接，旧单冻结的根可能不同）
+            # 同一账套键上有正在写的别的记录：等（v2 不锁整条连接，旧单冻结的根可能不同）
             row.status = "pending"
             self.older = [("CWP-0",)]
             self.assertEqual(self.ledger.lease("CWP-1", context=self.context, adapter=adapter)["reason"], "waiting_lock")
@@ -1716,14 +1725,14 @@ class Ledger(unittest.TestCase):
         self.saves = saved.call_count
         return result, row, attempt, lock
 
-    def test_an_operator_document_cut_off_half_way_keeps_its_lock_and_goes_back_only_to_its_own_computer(self):
-        """12-22：代录录明细时服务器断了（``meta.operator.maybe_written``）：同租约过期——结果不明、写者锁不放，只重发给原电脑。"""
+    def test_an_operator_document_cut_off_half_way_frees_the_book_and_goes_back_only_to_its_own_computer(self):
+        """12-22：代录录明细时服务器断了（``meta.operator.maybe_written``）：同租约过期——结果不明，放开写者锁（用户 12-26），只重发给原电脑。"""
         half = {"operator": {"batch": "b1", "maybe_written": True}}
         for outcome, status in (("waiting_lock", "pending"), ("needs_review", "manual")):
             with self.subTest(outcome=outcome):
                 result, row, attempt, lock = self._half(half, outcome=outcome)
                 self.assertEqual((row.status, row.result_unknown, row.reason), ("manual", 1, self.ledger.UNKNOWN_REASON))
-                self.assertEqual((attempt.status, lock.holder, self.saves), ("unknown", "CWP-1", 1))
+                self.assertEqual((attempt.status, lock.holder, self.saves), ("unknown", None, 1))
                 self.assertTrue(result["kept_unknown"])
                 reply = queue_contracts.ack_response(result)      # 回给电脑的照这一轮本来的结论
                 self.assertEqual((reply["status"], reply["stage"]), (status, outcome))
@@ -1734,13 +1743,13 @@ class Ledger(unittest.TestCase):
                 self.assertEqual((queue_contracts.ack_response(again)["status"], self.saves), (status, 0))
 
     def test_a_half_document_waiting_for_the_book_rests_and_is_not_counted_as_lost(self):
-        """录到一半的再派回原电脑时账套被占着 / 够不到：锁照旧不放，歇够了才重发、不计次数（同别的等账套）。"""
+        """录到一半的再派回原电脑时账套被占着 / 够不到：不占锁，歇够了才重发、不计次数（同别的等账套）。"""
         half = {"operator": {"maybe_written": True}}
         for error, waits in (("[ACCOUNT_BUSY_LOCKED] open", True), ("[ACCOUNT_WRITER_BUSY] busy", True),
                              ("[ACCOUNT_SET_UNREACHABLE] later", True), ("[OPERATOR_NETWORK_DOWN] network_down", False)):
             with self.subTest(error=error):
                 _result, row, attempt, lock = self._half(half, error=error)
-                self.assertEqual((row.status, row.result_unknown, attempt.status, lock.holder), ("manual", 1, "unknown", "CWP-1"))
+                self.assertEqual((row.status, row.result_unknown, attempt.status, lock.holder), ("manual", 1, "unknown", None))
                 self.assertEqual(attempt.get("outcome"), "waiting_lock" if waits else None)
                 self.values.update({("AT", key): attempt.get(key) for key in ("status", "outcome", "completed_at")})
                 counted = []
@@ -1750,6 +1759,61 @@ class Ledger(unittest.TestCase):
                 if waits:
                     self.values[("AT", "completed_at")] = attempt.completed_at - timedelta(seconds=31)
                     self.assertTrue(self.ledger.redeliverable(row, A))
+
+    def _unknown(self, holder, *, status="manual"):
+        """结果不明的 CWP-1 与它要的那把锁（此刻归 ``holder``）。"""
+        row = Record(name="CWP-1", status=status, result_unknown=int(status == "manual"), reason=self.ledger.UNKNOWN_REASON, fence=1, wire_attempt=0,
+                     branch="legacy", failure_count=0, workspace="WS", client="", connection="CONN", account_key="k1", binding_generation=0,
+                     payload_json="{}", target_json="{}", written_by_device=A, active_attempt="AT", document_key="D")
+        return row, Record(name="LOCK", holder=holder, holder_fence=7 if holder else 0)
+
+    def _again(self, row, lock):
+        self.values[("CWP-1", "target_json")] = json.dumps(self.target(lock_scheme=LOCK_SCHEME))
+        self.values[("CWP-1", "payload_json")] = "{}"
+        adapter = self.ledger.trusted_adapter_context("CONN", "companion:x", 0, device=A)
+        with mock.patch.multiple(self.ledger, _dispatch_context=mock.Mock(return_value=self.loaded), _dispatch_target=mock.Mock(return_value=()),
+                                 _locks=mock.Mock(return_value=[lock]), _record=mock.Mock(return_value=row), _dispatch_record=mock.Mock(),
+                                 redeliverable=mock.Mock(return_value=True), _current=mock.Mock(return_value=Record(status="unknown")),
+                                 _new=lambda doctype, name, **v: Record(name=name, **v), project=lambda r: dict(r), _save_record=mock.Mock()):
+            return self.ledger.lease("CWP-1", context=self.context, adapter=adapter, redeliver=True)
+
+    def test_an_unknown_write_sent_back_takes_the_book_again_or_waits_for_the_one_being_written(self):
+        """结果不明的放开了锁（用户 12-26）：重发给原电脑时重新取；别的单正写着就等它，仍是结果不明，不抢、不改成问人。"""
+        row, lock = self._unknown("CWP-9")
+        got = self._again(row, lock)
+        self.assertEqual((got["leased"], got["reason"]), (False, "waiting_lock"))
+        self.assertEqual((row.status, row.result_unknown, row.fence, lock.holder, lock.holder_fence), ("manual", 1, 1, "CWP-9", 7))
+        self.older = [("CWP-8",)]                      # 锁空着，按账套键核到别的在写
+        row, lock = self._unknown(None)
+        self.assertEqual(self._again(row, lock)["reason"], "waiting_lock")
+        self.older = []
+        for holder in (None, "CWP-1"):                 # 空着的；升级前留在它名下的
+            row, lock = self._unknown(holder)
+            self.assertTrue(self._again(row, lock)["leased"])
+            self.assertEqual((row.status, row.result_unknown, row.fence, lock.holder, lock.holder_fence), ("leased", 0, 2, "CWP-1", 2))
+        row, lock = self._unknown("CWP-9", status="leased")   # 还领取中的，锁必须在它名下
+        with self.assertRaises(self.ledger.LeaseUnavailable):
+            self._again(row, lock)
+
+    def test_a_late_receipt_or_a_person_settling_an_unknown_write_leaves_the_lock_of_the_one_being_written(self):
+        for how in ("receipt", "person"):
+            with self.subTest(how=how):
+                row, lock = self._unknown("CWP-9")
+                self.values[("CWP-1", "target_json")] = json.dumps(self.target(lock_scheme=LOCK_SCHEME))
+                adapter = self.ledger.trusted_adapter_context("CONN", "companion:x", 0)
+                attempt = Record(status="unknown", fence=1)
+                with mock.patch.multiple(self.ledger, _receipt_scope=mock.Mock(), _history=mock.Mock(), _locks=mock.Mock(return_value=[lock]),
+                                         _record=mock.Mock(return_value=row), _attempt=mock.Mock(return_value=attempt),
+                                         _current=mock.Mock(return_value=attempt), _written_earlier=mock.Mock(), project=lambda r: dict(r),
+                                         _save_record=mock.Mock(), _context=mock.Mock()), \
+                        mock.patch.object(self.ledger.connections, "read_to_settle", create=True):
+                    if how == "receipt":
+                        self.ledger.ack("CWP-1", context=self.context, adapter=adapter, fence=1, attempt_token="t", success=False,
+                                        outcome="needs_review", error="[X] no")
+                    else:
+                        self.ledger.resolve_unknown("CWP-1", context=self.context, entered=False)
+                self.assertEqual((row.status, row.result_unknown, attempt.status), ("manual", 0, "finished"))
+                self.assertEqual((lock.holder, lock.holder_fence), ("CWP-9", 7))
 
     def test_a_document_not_started_or_from_an_older_cc_desktop_goes_back_to_the_queue_as_before(self):
         for meta in ({"operator": {"batch": "b1"}}, {"operator": {"maybe_written": "yes"}}, None):

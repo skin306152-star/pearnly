@@ -125,8 +125,8 @@ def _redeliver(credential, device, request, now):
       没送到）；
     - 它领过、过期时它不在（别的电脑领单时转成了结果不明）、人还没核对的。
 
-    写者锁一直由这条记录持有（同账套别的单照样等它），电脑本机按 ``task_key`` 记着写没写过（代录按批次文件读账套），写过的回上次
-    单号、不写第二张。重发次数满了、或这条已不能再交给它（失权、目标变了），领取中的转人工 + 结果不明，留给人核对。"""
+    还「领取中」的写者锁一直由它持有；转成结果不明的已放开，重发时重新取，别的单正写着就等下一轮。电脑本机按 ``task_key`` 记着写没写过
+    （代录按批次文件读账套），写过的回上次单号、不写第二张。重发次数满了、或这条已不能再交给它（失权、目标变了），领取中的转人工 + 结果不明，留给人核对。"""
     if not request_contracts.supports(_dispatch_adapter(credential, device, '').version,
                                       queue_contracts.TASK_KEY_MIN_COMPANION):
         return []  # 认不出重发的同一条记录的旧版：不重发，照旧到期转结果不明（兼容）
@@ -165,6 +165,8 @@ def _redeliver(credential, device, request, now):
                     raise  # 与别的请求撞上，不是被拒：整笔重来
                 refused = frappe.conf.get('pearnly_cowork_erp_push_enabled') in (True, 1)  # 推送总开关临时关着的，开了照旧重发
                 # 不能再交给它（失权、目标变了、锁对不上）：下面按丢了处理
+        if claim is not None and not claim['leased']:
+            continue  # 同账套别的单正写着：这条仍是结果不明，下一轮再发
         if claim is None:
             if row.status == 'leased':
                 ledger.recover_expired(row.name, context=reservation, adapter=lost, now=now, lost=True)

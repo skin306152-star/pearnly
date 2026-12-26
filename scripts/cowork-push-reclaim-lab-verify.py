@@ -7,11 +7,12 @@
     PEARNLY_FLOWS_LAB=<实验室项目> python3 scripts/cowork-push-reclaim-lab-verify.py [--site cowork-new.regression.localhost]
 
 场景：
-1. 丢在电脑手里的单只重发给原来那台、写者锁一直归它（同账套下一张等着），丢了的那次领单的回执不再算数，重发后的回执记成功、放锁；
-2. 过期转成结果不明的单重发给原电脑，满 3 次不再重发、锁留给人核对；
+1. 丢在电脑手里、还领取中的单只重发给原来那台、写者锁一直归它（同账套下一张等着），丢了的那次领单的回执不再算数，重发后的回执记成功、放锁；
+2. 过期转成结果不明的放开写者锁（用户 12-26），重发给原电脑时重新取，满 3 次不再重发、留给人核对；
 3. 电脑还在：续租约连同写者锁，续过的租约到期前回收不动它；电脑自己说丢了（重发次数满）时不等到期就转人工 + 结果不明，迟到的
    回执照收；
-4. 代录页：排着的单被同账套一张结果不明的单挡着时，`operator_source.status` 报出挡着它的那张（单号、对方），核对后不再报。
+4. 结果不明的不挡后面的单（用户 12-26）：别的电脑照常领走下一张；这时原电脑回来，不明的那张等它写完，写完重发、记成功；迟到回执与人核对都不动
+   别人正写着的锁；升级补丁放开以前留下的锁。
 """
 from __future__ import annotations
 
@@ -79,8 +80,8 @@ for number in range(1, native.MAX_REDELIVERIES + 1):
     again = native.lease(a, context=context_of(a), adapter=pc_a, now=later, redeliver=True); frappe.db.commit()
     rounds.append(["redelivered", again["leased"], state(a).result_unknown])
 out["rounds"] = rounds
-out["after_limit"] = refused(lambda: native.lease(a, context=context_of(a), adapter=pc_a, now=now, redeliver=True))
 out["locks_kept"] = len(locks(a))
+out["after_limit"] = refused(lambda: native.lease(a, context=context_of(a), adapter=pc_a, now=now, redeliver=True))
 native.resolve_unknown(a, context=context_of(a), entered=False); frappe.db.commit()
 out["resolved"] = [state(a).status, state(a).reason, len(locks(a))]
 ''',
@@ -100,18 +101,48 @@ late = native.ack(a, context=context_of(a), adapter=pc_a, fence=claim["fence"], 
                   success=True, express_docnum="LATE"); frappe.db.commit()
 out["late"] = [late["status"], len(locks(a))]
 ''',
-    "a_queued_document_names_the_unknown_one_blocking_it": r'''
-from pearnly_cowork.assistant import operator_source
-first, second = recognized("RECLAIM-A4"), recognized("RECLAIM-B4")
-a, b = prepared(first), prepared(second)
-native.lease(a, context=context_of(a), adapter=pc_a, now=now); frappe.db.commit()
-native.recover_expired(a, context=context_of(a), adapter=pc_a, now=now + timedelta(seconds=121)); frappe.db.commit()
-company_name = company.get("name") or company.get("company") if isinstance(company, dict) else company
-rows = {row["doc_id"]: row for row in operator_source.status(company_name, [first, second])}
-out["blocked"] = [rows[second]["state"], rows[second].get("blocked_by")]
-out["blocker"] = [rows[first]["state"], rows[first]["reason"], rows[first].get("blocked_by")]
-native.resolve_unknown(a, context=context_of(a), entered=False); frappe.db.commit()
-out["after"] = operator_source.status(company_name, [second])[0].get("blocked_by")
+    "an_unknown_write_does_not_hold_up_the_next_one": r'''
+from pearnly_cowork.patches import v0_0_36_unknown_releases_writer_lock as patch
+a, b, c = (prepared(recognized("RECLAIM-" + n)) for n in ("A4", "B4", "C4"))
+def lose(record, pc, at):
+    claim = native.lease(record, context=context_of(record), adapter=pc, now=at)
+    native.recover_expired(record, context=context_of(record), adapter=pc, now=at + timedelta(seconds=121)); frappe.db.commit()
+    return claim
+first = lose(a, pc_a, now)
+at = now + timedelta(seconds=130)
+writing = native.lease(b, context=context_of(b), adapter=pc_b, now=at); frappe.db.commit()
+out["b"] = [state(a).status, state(a).result_unknown, writing["leased"], len(locks(b)) > 0]
+back = native.lease(a, context=context_of(a), adapter=pc_a, now=at, redeliver=True); frappe.db.commit()
+out["a_waits"] = [back["leased"], back["reason"], state(a).status, state(a).result_unknown]
+native.ack(b, context=context_of(b), adapter=pc_b, fence=writing["fence"], attempt_token=writing["attempt_token"], success=True, express_docnum="RR-B")
+frappe.db.commit()
+again = native.lease(a, context=context_of(a), adapter=pc_a, now=at, redeliver=True); frappe.db.commit()
+out["c_waits"] = native.lease(c, context=context_of(c), adapter=pc_b, now=at)["reason"]
+done = native.ack(a, context=context_of(a), adapter=pc_a, fence=again["fence"], attempt_token=again["attempt_token"], success=True, express_docnum="RR-A")
+frappe.db.commit()
+out["a"] = [again["leased"], done["status"], done["external_docnum"], len(locks(a))]
+out["attempts"] = frappe.db.count("Cowork Push Attempt", {"push_record": a})
+# 别人正写着时：不明的那张迟到回执、人来核对，都不动人家的锁
+held = {}
+for how, name in (("receipt", "D4"), ("person", "E4")):
+    lost = prepared(recognized("RECLAIM-" + name)); claim = lose(lost, pc_a, at)
+    other = prepared(recognized("RECLAIM-X" + name)); busy = native.lease(other, context=context_of(other), adapter=pc_b, now=at); frappe.db.commit()
+    before = [row.holder_fence for row in locks(other)]
+    if how == "receipt":
+        native.ack(lost, context=context_of(lost), adapter=pc_a, fence=claim["fence"], attempt_token=claim["attempt_token"], success=True, express_docnum="RR-D")
+    else:
+        native.resolve_unknown(lost, context=context_of(lost), entered=False)
+    frappe.db.commit()
+    held[how] = [busy["leased"], state(lost).status, state(lost).result_unknown, before == [row.holder_fence for row in locks(other)] and len(before) > 0]
+    native.ack(other, context=context_of(other), adapter=pc_b, fence=busy["fence"], attempt_token=busy["attempt_token"], success=True, express_docnum="RR-X")
+    frappe.db.commit()
+out["held"] = held
+# 升级前留下的：结果不明的还占着锁
+f = prepared(recognized("RECLAIM-F4")); lose(f, pc_a, at)
+frappe.db.sql("UPDATE `tabCowork Push Writer Lock` SET holder=%s, holder_fence=1 WHERE account_key='flowop'", (f,)); frappe.db.commit()
+out["old"] = [native.lease(c, context=context_of(c), adapter=pc_b, now=at)["reason"], len(locks(f)) > 0]
+patch.execute(); frappe.db.commit()
+out["upgraded"] = [len(locks(f)), state(f).result_unknown, native.lease(c, context=context_of(c), adapter=pc_b, now=at)["leased"]]; frappe.db.commit()
 ''',
 }
 
@@ -123,16 +154,18 @@ EXPECT = {
         and o["old_attempt"] == "unknown" and o["b_still_waits"] == "waiting_lock" and o["old_receipt"]
         and o["done"] == ["success", "RR-ONCE", 0] and o["b_after"] is True),
     "unknown_goes_back_until_the_limit": lambda o: (
-        o["rounds"] == [["manual", 1, o["locks_kept"]], ["redelivered", True, 0]] * 2 + [["manual", 1, o["locks_kept"]]]
-        and o["locks_kept"] > 0 and o["after_limit"] == "LeaseUnavailable"
+        o["rounds"] == [["manual", 1, 0], ["redelivered", True, 0]] * 2 + [["manual", 1, 0]]
+        and o["locks_kept"] == 0 and o["after_limit"] == "LeaseUnavailable"
         and o["resolved"] == ["manual", "confirmed_not_entered", 0]),
     "a_present_computer_keeps_its_lease": lambda o: (
         o["extended"][0] == o["extended"][1] and o["locks_follow"] == [o["extended"][0]]
-        and o["early_recover"] == "leased" and o["lost"] == ["manual", True, o["lost"][2]] and o["lost"][2] > 0
+        and o["early_recover"] == "leased" and o["lost"] == ["manual", True, 0]
         and o["late"] == ["success", 0]),
-    "a_queued_document_names_the_unknown_one_blocking_it": lambda o: (
-        o["blocked"][0] == "queued" and (o["blocked"][1] or {}).get("ref") == "RECLAIM-A4"
-        and o["blocker"][:2] == ["not_done", "push.result_unknown"] and not o["blocker"][2] and o["after"] is None),
+    "an_unknown_write_does_not_hold_up_the_next_one": lambda o: (
+        o["b"] == ["manual", 1, True, True] and o["a_waits"] == [False, "waiting_lock", "manual", 1] and o["c_waits"] == "waiting_lock"
+        and o["a"] == [True, "success", "RR-A", 0] and o["attempts"] == 2
+        and o["held"] == {"receipt": [True, "success", 0, True], "person": [True, "manual", 0, True]}
+        and o["old"] == ["waiting_lock", True] and o["upgraded"] == [0, 1, True]),
 }
 
 

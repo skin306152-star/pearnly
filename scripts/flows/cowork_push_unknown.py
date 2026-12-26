@@ -1,6 +1,7 @@
 """流程用例：Cowork 推送结果不明——先让原来那台电脑自己去核，核不了才问人（用户 12-24，与 ERP 一个做法）。
 
-造数借 ``cowork_office_writer``（按 CC 桌面版的样子登记电脑、报账套，走正式领单与回执入口）。同一份账套同时只写一件，所以一张一张来。
+造数借 ``cowork_office_writer``（按 CC 桌面版的样子登记电脑、报账套，走正式领单与回执入口）。一张一张来，每张单独看；最后一格两台电脑，
+看结果不明的不挡后面的单（用户 12-26）。
 
 页面（录入复核页）：原来那台在线、人点过撤回 → 黄条只写「结果不明」+「重试」；点了以后没有「已在 ERP 核对」。那台关机后刷新 → 说先去核对、
 给「已在 ERP 核对」。站点级：只有一台电脑、领走后关机 → 定时巡检收回；它回来重发给它、回原单号；答「没有入账」后它才报写成了 → 照实记成功，
@@ -200,6 +201,25 @@ out["refused"]["none"] = lease() == []
 transport.ledger.lease = real
 out["refused"].update(after=recheck.of_document(n), reason=ticket(n)[1])
 answer(n, False)
+# 同账套有结果不明的，后面的单照常写（用户 12-26，同 ERP）：别的电脑领走下一张；原来那台回来时那张正写着就等它写完，再核自己那张
+q = push_one("FLOW-UN-{tag}-Q")
+frappe.set_user({A!r})
+out["next"] = {{"taken": lose(q)}}
+first_machine, second_office = machine, computer([{A!r}])
+frappe.db.set_value("Cowork CC Desktop Device", second_office["device"], "companion_version", "1.12.49", update_modified=False)
+r = push_one("FLOW-UN-{tag}-R")
+frappe.set_user({A!r})
+machine = second_office["machine"]
+seen(0)
+out["next"].update(other=lease() == [r], still=ticket(q))
+machine = first_machine
+seen(0)
+out["next"].update(waits=lease() == [], outlet=recheck.of_document(q))
+machine = second_office["machine"]
+out["next"]["wrote"] = ack(r, "IV-R")
+seen(2)
+machine = first_machine
+out["next"].update(back=lease() == [q], ack=ack(q, "IV-Q"), records=[records(q), records(r)])
 frappe.db.set_value("Cowork Push Record", hold, "status", "pending", update_modified=False)
 frappe.db.commit()
 taken = lose(c)
@@ -278,6 +298,10 @@ print(json.dumps({{"row": dict(row), "now": now, "off": recheck.of_document({par
                                  "records": [["manual", ""]],
                                  "settled": ["manual", "confirmed_not_entered"], "ready": "prepared",
                                  "confirm": ["prepared", unknown]}},
+        {"case": "同账套有结果不明的：别的电脑照常写下一张；原来那台回来等它写完再核自己那张，不改成问人，各只写一次", "saved": params["next"],
+         "ok": params["next"]["taken"] and params["next"]["other"] and params["next"]["still"] == ["manual", unknown] and params["next"]["waits"]
+         and params["next"]["outlet"] == "checking" and params["next"]["wrote"] == "success" and params["next"]["back"] and params["next"]["ack"] == "success"
+         and params["next"]["records"] == [[["success", "IV-Q"]], [["success", "IV-R"]]]},
         {"case": "重发被拒：改问人，不一直停在录入中", "saved": params["refused"],
          "ok": params["refused"]["before"] == "checking" and params["refused"]["none"] and params["refused"]["after"] == "ask"
          and params["refused"]["reason"].startswith(unknown)},

@@ -620,7 +620,7 @@ OPERATOR_INTERRUPT_WHERE, OPERATOR_INTERRUPT_WHAT = 60, 200
 def operator_maybe_written(success: Any, meta: Any) -> bool:
     """没写成的代录回执说「这张可能录到一半」（``meta.operator.maybe_written`` 为真，CC 桌面版 2026-12-22 起）：录明细时服务器断了、
     还没读到账套里有没有它。只有这台电脑记着录到哪，放开给别的电脑会从头录出第二张：两产品都按「租约过期、结果不明」收
-    （共用通道钉回原电脑，Cowork 留着写者锁只重发给原电脑）。还没开始录的不带；旧版不带这个键，照旧。"""
+    （共用通道钉回原电脑，Cowork 只重发给原电脑）。还没开始录的不带；旧版不带这个键，照旧。"""
     operator = meta.get(OPERATOR_META) if isinstance(meta, dict) else None
     return success is not True and isinstance(operator, dict) and operator.get(OPERATOR_MAYBE_WRITTEN) is True
 
