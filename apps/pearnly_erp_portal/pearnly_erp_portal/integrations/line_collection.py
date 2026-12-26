@@ -23,6 +23,7 @@
 规则、权限、金额全部在 `collection.service`（LINE 只调它，不另写一份）；这里只管问与记。身份是绑定的 ERP 账号。
 """
 import contextlib
+import functools
 import re
 import secrets
 from decimal import Decimal
@@ -98,6 +99,17 @@ def _save(line_user_id, payload, ttl_minutes=TTL_MINUTES):
     payload["turn"] = secrets.token_hex(4)
     frappe.local.pearnly_collection_turn = payload["turn"]
     line_session.set_session(line_user_id, STATE, payload, ttl_minutes=ttl_minutes)
+
+
+def _in_turn(function):
+    """收款的每个入口（第一个参数是 LINE 用户）都在本人的串行块里读会话、改、写回：连点、补发、群里同时发的一条排在后面，读到的是前一条
+    写完的（块里 :func:`payload_of` 是加锁读）。一对一的事件在道里已经持有这把锁（可重入，不多等）；群聊的事件不进道
+    （`line_lane.user_of`），当场在各自的网页线程里处理，靠这里排队。"""
+    @functools.wraps(function)
+    def run(line_user_id, *args, **kwargs):
+        with line_session.serialized(line_user_id):
+            return function(line_user_id, *args, **kwargs)
+    return run
 
 
 def _clear(line_user_id):
@@ -304,6 +316,7 @@ def _guarded(reply_token):
 # ── 入口 ────────────────────────────────────────────────────────────────────
 
 
+@_in_turn
 def start(line_user_id, user, reply_token):
     """富菜单「收款」/「เมนู」里的收款按钮。"""
     if not guard.has(WRITE, user=user):
@@ -322,6 +335,7 @@ def start(line_user_id, user, reply_token):
         _ask_company(reply_token, payload)
 
 
+@_in_turn
 def answer(line_user_id, user, data, reply_token, event_id="", picked=""):
     """``a=col`` 的按钮点回来。``picked``：日历选的日期（LINE ``postback.params.date``，收款日期那一步）。"""
     params = {key: values[0] for key, values in parse_qs(data or "").items()}
@@ -408,6 +422,7 @@ def _change_method(line_user_id, turn, reply_token):
     _ask_method(line_user_id, payload, reply_token)
 
 
+@_in_turn
 def text(line_user_id, user, typed, reply_token, event_id="") -> bool:
     """会话停在收款里时收到的文字（客户关键字、金额、确认词）；不在收款里返回 False。"""
     payload = payload_of(line_user_id)
@@ -1267,6 +1282,7 @@ def wants_voucher(line_user_id) -> bool:
     return payload_of(line_user_id).get("step") == "voucher"
 
 
+@_in_turn
 def receive_voucher(line_user_id, user, message, reply_token):
     """会话停在「发转账凭证」时收到的图片 / PDF：webhook 里不下载（LINE 取图慢，回调里同步下载会被 LINE 断开），
     排后台取图、存凭证，再用这次的回复令牌接着问下一步。"""
@@ -1464,6 +1480,7 @@ def edit_url(name) -> str:
 _NOT_ASKED_AGAIN = ("more", "split")
 
 
+@_in_turn
 def ask_again(line_user_id, user) -> list:
     """收款停在某一步时，这一步再问一遍的消息（不发送，调用方拼进菜单卡后的同一次回复，真机 12-01：答题中打「เมนู」后这道题要重新出现）。
     同点了旧步骤的按钮（:func:`_repeat`，确认卡、收款方式那几步照它重出一张）。没在收款里、没有收款岗位、停在要等读数据的两步

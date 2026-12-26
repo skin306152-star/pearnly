@@ -13,6 +13,8 @@ import contextlib
 import json
 import pathlib
 import sys
+import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -449,6 +451,105 @@ class FreshInvoices(Base):
         self.wait()
         self.assertEqual(flow.ask_again("U1", "a@x"), [])
         self.assertTrue(line_receipt.pending(self.KEY))
+
+
+class Together(Base):
+    """同一个人的两条同时处理（连点、LINE 补发、群里同时发）：都在本人的串行块里读会话、改、写回，后到的读到前一条写完的。"""
+
+    def setUp(self):
+        super().setUp()
+        lock, self.inside = threading.RLock(), []
+        real_get, real_set, real_clear = session_module.get_session, session_module.set_session, session_module.clear_session
+
+        @contextlib.contextmanager
+        def block(uid, **kw):
+            with lock:
+                self.inside.append(uid)
+                try:
+                    yield
+                finally:
+                    self.inside.pop()
+
+        def get(uid):
+            self.outside.extend([] if self.inside else ["get"])
+            found = json.loads(json.dumps(real_get(uid)))
+            time.sleep(self.slow)  # 读和写之间留空：没排队的两条会读到同一份
+            return found
+
+        def keep(real, name):
+            return lambda *args, **kw: (self.outside.extend([] if self.inside else [name]), real(*args, **kw))[1]
+        self.outside, self.slow = [], 0
+        for name, value in (("serialized", block), ("get_session", get), ("set_session", keep(real_set, "set")),
+                            ("clear_session", keep(real_clear, "clear"))):
+            patch = mock.patch.object(session_module, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def both(self, *actions):
+        """两条几乎同时到，各在一个线程里处理。"""
+        self.slow, errors, gate = 0.02, [], threading.Barrier(len(actions))
+
+        def run(action):
+            gate.wait()
+            try:
+                action()
+            except Exception as error:  # noqa: BLE001
+                errors.append(error)
+        threads = [threading.Thread(target=run, args=(action,)) for action in actions]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.slow = 0
+        self.assertEqual(errors, [])
+
+    def button(self, label):
+        return next(item["data"] for item in self.buttons() if item["label"] == label)
+
+    def to_second_amount(self):
+        """录好一种（现金 100），正在填第二种的金额。"""
+        self.to_invoices(("IV1",))
+        self.pick("Cash")
+        self.type("100")
+        self.tap("a=col&s=more&v=method")
+        self.pick("…SCB/ออมทรัพย์")
+
+    def test_change_customer_tapped_twice_at_once_goes_back_once(self):
+        self.to_invoices(("IV1",))
+        data, before = self.button("Change customer"), len(LINE.replies)
+        self.both(*[lambda: flow.answer("U1", "a@x", data, "r-same", "evt-same")] * 2)
+        said = ["\n".join(message.get("text", "") for message in messages) for _token, messages in LINE.replies[before:]]
+        self.assertEqual(sorted("This option is no longer" in text for text in said), [False, True])
+        self.assertEqual((self.step(), self.payload().get("picked")), ("customer", None))
+        self.assertEqual(self.outside, [])
+
+    def test_change_method_tapped_twice_at_once_keeps_the_method_already_entered(self):
+        self.to_second_amount()
+        data, before = self.button("Change method"), len(LINE.replies)
+        self.both(*[lambda: flow.answer("U1", "a@x", data, "r-same", "evt-same")] * 2)
+        said = ["\n".join(message.get("text", "") for message in messages) for _token, messages in LINE.replies[before:]]
+        self.assertEqual(sorted("This option is no longer" in text for text in said), [False, True])
+        self.assertEqual((self.step(), str(flow._cash(self.payload()))), ("method", "100.00"))
+
+    def test_two_invoices_ticked_at_once_are_both_ticked(self):
+        self.tap("a=col&s=start")
+        self.type(C1)
+        sheet = self.payload()["sheet"]
+        self.both(*[lambda docnum=docnum: flow.answer("U1", "a@x", f"a=col&s=inv&v={docnum}&k={sheet}", "r-" + docnum, "evt-" + docnum)
+                    for docnum in ("IV1", "IV2")])
+        self.assertEqual(self.payload()["picked"], ["IV1", "IV2"])
+
+    def test_every_entry_reads_and_writes_the_session_inside_the_block(self):
+        self.to_second_amount()
+        self.type("zzqq")
+        flow.ask_again("U1", "a@x")
+        self.tap(self.button("Change customer"))
+        self.read.return_value = "reading"
+        self.type(C1)
+        self.read.return_value = "ready"
+        line_receipt.resume("erp:col-read:U1")
+        self.type("cancel")
+        self.assertEqual(self.outside, [])
 
 
 class Steps(Base):
