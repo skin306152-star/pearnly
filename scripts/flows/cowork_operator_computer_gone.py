@@ -12,12 +12,11 @@ from cowork_office_writer import B, DEVICES, SEED
 from cowork_operator_lib import CLEANUP, LABEL
 
 TITLE = "Cowork 代录单排着时钉的电脑离线：开着的页面不刷新，状态行自己写出在等哪台电脑"
-cleanup = pinned.cleanup
 
 
 def prepare(lab, manifest):
-    return lab.python(manifest["site"], CLEANUP + pinned.TASKS + "drop_tasks()\ntokens = {}\n" + SEED + f"""
-from datetime import datetime, timedelta, timezone
+    params = lab.python(manifest["site"], CLEANUP + pinned.TASKS + "drop_tasks()\ntokens = {}\n" + SEED + f"""
+from datetime import datetime, timezone
 from pearnly_core.assistant import attention, sessions
 from pearnly_core.express_operator import api
 frappe.db.set_value("User", {B!r}, "language", "zh")
@@ -31,14 +30,17 @@ made = sessions.create(project=company["id"], period=period, mode="operator")
 frappe.db.commit()
 handed = api.hand_in(company["id"], made["task"], [name])
 frappe.db.set_value(credentials.DOCTYPE, one["machine"].credential_id, "last_seen_at",
-                    datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=180 - {shared.LEFT}), update_modified=False)
+                    datetime.now(timezone.utc).replace(tzinfo=None), update_modified=False)
 frappe.db.commit()
-print(json.dumps({{"session": made["id"], "task": made["task"], "results": handed.get("results")}}, default=str))
+print(json.dumps({{"session": made["id"], "task": made["task"], "results": handed.get("results"),
+                  "credential_doctype": credentials.DOCTYPE, "credential": one["machine"].credential_id}}, default=str))
 """)
+    shared.watch(lab, manifest, params["session"], params["credential_doctype"], params["credential"])
+    return params
 
 
 def steps(params, camera_code=None):
-    return shared.steps(LABEL)
+    return shared.steps(LABEL, params)
 
 
 def judge(params, results, camera_code=None):
@@ -46,4 +48,9 @@ def judge(params, results, camera_code=None):
 
 
 def verify(lab, manifest, params, camera_code=None):
-    return []
+    return shared.verify(params)
+
+
+def cleanup(lab, manifest, params):
+    shared.stop(params)
+    pinned.cleanup(lab, manifest, params)

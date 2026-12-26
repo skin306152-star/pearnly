@@ -14,8 +14,7 @@ USER, NAME = base.USER, "PC-FLOW-GONE"
 
 def prepare(lab, manifest):
     params = base.prepare(lab, manifest)
-    return {**params, **lab.python(manifest["site"], f"""
-from datetime import timedelta
+    params = {**params, **lab.python(manifest["site"], f"""
 from pearnly_core.cc_desktop import books, devices, documents
 from pearnly_core.express_operator import tasks
 from pearnly_erp_portal.express import push
@@ -38,15 +37,16 @@ for row in task.documents:
 task.status, task.finished_at, task.computer = "queued", None, device
 task.flags.ignore_permissions = True
 task.save()
-frappe.db.set_value(documents.DEVICE, device, {{"last_seen_at": devices.now() - timedelta(seconds=180 - {shared.LEFT}), "max_payload_version": 99}},
-                    update_modified=False)
+frappe.db.set_value(documents.DEVICE, device, {{"last_seen_at": devices.now(), "max_payload_version": 99}}, update_modified=False)
 frappe.db.commit()
 print(json.dumps({{"gone_device": device}}))
 """)}
+    shared.watch(lab, manifest, params["session"], "Pearnly CC Device", params["gone_device"])
+    return params
 
 
 def steps(params, camera_code=None):
-    return shared.steps(NAME)
+    return shared.steps(NAME, params)
 
 
 def judge(params, results, camera_code=None):
@@ -54,10 +54,11 @@ def judge(params, results, camera_code=None):
 
 
 def verify(lab, manifest, params, camera_code=None):
-    return []
+    return shared.verify(params)
 
 
 def cleanup(lab, manifest, params):
+    shared.stop(params)
     try:
         base.cleanup(lab, manifest, params)
     finally:
