@@ -440,7 +440,7 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
         if not delta:
             continue
         hit = _line(books[voucher], seqit, side, account)
-        if hit is None:
+        if hit is None or hit[1].get("AMOUNT") is None:   # 金额是空白的行（作废过的凭证）不改
             raise Left(WHY_VOUCHER, f"{voucher} {seqit}/{side}", voucher)
         amount = _q2(_dec(hit[1].get("AMOUNT")) + delta)
         if amount <= 0:   # 成本行减到 0 或翻面：Express 怎么记没有样本
@@ -452,7 +452,7 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
         stock = _line(books[voucher], S.SEQIT["purchase"], S.TRNTYP_DEBIT, inventory) or \
             _line(books[voucher], S.SEQIT["purchase"], S.TRNTYP_DEBIT, fallback)
         change = _line(books[voucher], S.SEQIT["cost_change"], S.TRNTYP_DEBIT, text=COST_CHANGE_TEXT)
-        if stock is None or change is None:   # 旧进货本来没有这一行、现在要长出来：Express 追加在哪没有样本
+        if stock is None or change is None or stock[1].get("AMOUNT") is None:   # 旧进货本来没有这一行、现在要长出来：Express 追加在哪没有样本
             raise Left(WHY_VOUCHER, f"{voucher} cost change line", voucher)
         debit, less = _q2(_dec(stock[1].get("AMOUNT")) + delta), _q2(_dec(change[1].get("AMOUNT")) - delta)
         if debit <= 0 or less < 0:
