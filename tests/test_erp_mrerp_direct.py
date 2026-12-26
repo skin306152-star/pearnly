@@ -918,6 +918,31 @@ class ExistingParty(unittest.TestCase):
         self.assertEqual(push.party_asked(row, book, body), [])
         self.assertEqual(push.party_of(row, body)["frozen"]["code"], "V1")
 
+    def test_a_stop_because_the_synced_code_is_gone_can_be_answered(self):
+        """同步来的主档还认着 A，A 在 MR.ERP 里已经删了、那边现有两个同税号的档：导入停下后单上要有题可答，不是空题、重试又停（12-26 审查）。"""
+        self.synced("ERP Supplier", ("A", self.TAX, "00000"))
+        doc(ledger_state="queued", ledger_target="mrerp")
+        two = [{"code": code, "name": "ผู้ขาย", "tax_id": self.TAX, "branch": "00000"} for code in ("V1", "V2")]
+        saved = self.push_once(PURCHASE, "PUR-1", {"status": "failed", "menus": {}, "masters": {"parties": {"suppliers": two}},
+                                                    "reason": "[SUPPLIER_BRANCH_AMBIGUOUS] the party needs a choice among the records already in MR.ERP"})
+        self.assertEqual(CALLS[-1]["payload"]["mappings"]["_mrerp_party"]["code"], "A")
+        [item] = [item for item in json.loads(saved["ledger_needed"]) if item["kind"] == "party"]
+        self.assertEqual({o["code"] for o in item["options"]}, {"V1", "V2"})
+        self.assertTrue(push.answer(PURCHASE, "PUR-1", [{"kind": "party", "subject": item["subject"], "value": "V2"}]))
+        self.push_once(PURCHASE, "PUR-1")
+        told = CALLS[-1]["payload"]["mappings"]["_mrerp_party"]
+        self.assertEqual((told.get("code"), list(told["answers"].values())), (None, ["V2"]))
+
+    def test_a_code_from_the_express_masters_is_not_handed_to_mrerp(self):
+        """公司原来接 Express：单上供应商带的是 Express 编码，MR.ERP 里同码的可能是另一家，不交；从 MR.ERP 同步来的照交（12-26 审查）。"""
+        doc(ledger_state="queued", ledger_target="mrerp")
+        body = document(PURCHASE, "PUR-1")
+        body = {**body, "party": {**body["party"], "code": "S001", "tax_id": self.TAX}}
+        self.assertNotIn("party_code", push.party_of(choices_row(), body)["frozen"]["fields"])
+        self.synced("ERP Supplier", ("S001", self.TAX, "00000"))
+        told = push.party_of(choices_row(), body)["frozen"]
+        self.assertEqual((told["code"], told["fields"]["party_code"]), ("S001", "S001"))
+
     def test_a_walk_in_or_a_party_without_identity_is_not_judged(self):
         body = {"direction": "sales", "party": {"walk_in": True, "name": "x", "tax_id": ""}}
         self.assertEqual(push.party_of(choices_row(), body), {"frozen": {}, "needed": []})

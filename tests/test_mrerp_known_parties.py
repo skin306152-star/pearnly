@@ -285,6 +285,49 @@ class Party(Case):
                 self.assertEqual(self.settle(rows, history, answers)[:2], ("", asked[0]["code"]), (rows, face, direction))
         self.assertIsNone(K.question(ticket()["fields"], "purchase", [], {}))  # 没有存回的候选：不出题（导入那一步现读）
 
+    def test_new_is_taken_as_new_and_never_goes_back_to_the_record_just_turned_down(self):
+        """答了「新建」：同名异税号的那个、几个同名里的第一个都是人刚否掉的，不许又挂回去（12-26 审查）；建出来以后认建出来的那个。"""
+        same_name = ([{**OLD, "tax_id": OTHER}], {}, TAX)
+        two = ([{**OLD, "tax_id": ""}, {**OLD, "tax_id": "", "code": "V002"}], {"tax": ""}, None)
+        for rows, face, _code in (same_name, two):
+            for direction in ("purchase", "sales"):
+                more = {"client_id": "CL-1"} if direction == "sales" else {}
+                history = ticket(direction, **face, **more)
+                question = K.question(history["fields"], direction, rows, {})
+                answers = {question.get("record_subject") or question["subject"]: rules.NEW}
+                derived = autocreate.derived_party_code(history, {}, sales=direction == "sales")
+                reason, picked, _asked, _code = self.settle(rows, ticket(direction, **face, **more), answers)
+                self.assertEqual((reason, picked), ("", None), (direction, face))   # 不停、不挂，交后面新建
+                made = {**OLD, "code": derived, "tax_id": face.get("tax", TAX)}
+                self.assertEqual(self.settle([*rows, made], ticket(direction, **face, **more), answers)[:2], ("", derived), (direction, face))
+
+    def test_a_record_whose_name_carries_the_title_is_the_same_name(self):
+        """人手工建的档把「บริษัท …」写进名称栏、没填税号：同一家，挂它，不另建一个（12-26 审查）。经真的名录取。"""
+        for title in ("บริษัท ", "หจก.", "ร้าน"):
+            for direction, more in (("purchase", {}), ("sales", {"client_id": "CL-1"})):
+                for tax in (TAX, ""):
+                    self.store.clear()
+                    history = ticket(direction, tax=tax, **more)
+                    reader = Reader([{**OLD, "tax_id": "", "name": title + OLD["name"]}])
+                    derived = autocreate.derived_party_code(history, {}, sales=direction == "sales")
+                    reason, _rows = K.settle(history, {K.MAPPING: {"answers": {}}}, direction, self.directory(reader), derived)
+                    self.assertEqual((reason, history.get(K.PICKED)), ("", "V001"), (title, direction, tax))
+
+    def test_the_question_of_a_taken_code_does_not_wipe_the_answer_before_it(self):
+        """自建的编码被别家占着、又有名称相近的档：先答「新建」、再答占着编码的那个，两题各记各的，答完就走，不来回问（12-26 审查）。"""
+        rows = [{**OLD, "code": TAX, "name": "คนละเจ้า", "tax_id": OTHER}, {**OLD, "code": "B1", "name": OLD["name"] + "ก", "tax_id": ""}]
+        for direction in ("purchase", "sales"):
+            answers = {}
+            for want in (rules.NEW, TAX):
+                question = K.question(ticket(direction)["fields"], direction, rows, answers)
+                self.assertIsNotNone(question, (direction, want))
+                self.assertIn(want, {option["code"] for option in question["options"]})
+                answers[question.get("record_subject") or question["subject"]] = want
+            self.assertEqual(len(answers), 2)
+            self.assertIsNone(K.question(ticket(direction)["fields"], direction, rows, answers))
+            self.assertEqual(self.settle(rows, ticket(direction), answers)[:2], ("", TAX))
+            self.assertTrue(self.settle(rows, ticket(direction, key="T-2"), answers)[0])   # 挂别家编码只管这一张，下一张照样问
+
     def test_a_code_from_another_ledger_on_the_document_is_not_used(self):
         for history in self.both():
             history["fields"]["party_code"] = "EXP-7"

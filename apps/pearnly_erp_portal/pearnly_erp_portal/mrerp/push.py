@@ -178,12 +178,14 @@ def party_of(row, body) -> dict:
     direction, party = body["direction"], body.get("party") or {}
     if party.get("walk_in") or not (party.get("tax_id") or str(party.get("name") or "").strip(" -")):
         return {"frozen": {}, "needed": []}
-    fields = express_contracts.pages(body)[0]["fields"]
+    fields, rows = express_contracts.pages(body)[0]["fields"], _synced_parties(row.name, direction)
+    if fields.get("party_code") and not any(entry["code"] == fields["party_code"] for entry in rows):
+        # 单上挂的档不是从 MR.ERP 同步来的（公司原来接 Express）：那是别的账本的编码，MR.ERP 里同码的可能是另一家，不交（同物料 `_ledger_codes`）
+        fields = {key: value for key, value in fields.items() if key not in ("party_code", "party_picked")}
     own = rules.party_document_subject(fields, direction)
     side = "buyer" if direction == "sales" else "seller"
     family = rules.party_subject(direction, fields.get(f"{side}_tax"), fields.get(f"{side}_branch"), fields.get(f"{side}_name"))
     remembered = {subject: value for subject, value in express_choices.chosen_many(row.name, "party", [own, family]).items() if value}
-    rows = _synced_parties(row.name, direction)
     question = known_parties.question(fields, direction, rows, remembered)
     code = rules.party_in_book(fields, direction, rows, remembered)[0] if rows and not question else ""
     # 这张票自己答过（同税号几个档）：同步来的主档可能还没跟上那几个档，不按它推的码直接挂，交导入那一步照现读的与这个答案再判
@@ -447,19 +449,21 @@ def _observe(connection, account_set, menus, masters):
     frappe.db.commit()
 
 
-def party_asked(row, book, body) -> list:
-    """导入那一步因对方档停下后要人选的：同步来的主档判得出就用它的题；它还没跟上（刚在 MR.ERP 多出来的档），按停下时存回的候选出。"""
+def party_asked(row, book, body, stopped=False) -> list:
+    """导入那一步因对方档停下后要人选的：同步来的主档判得出就用它的题；它还没跟上（刚在 MR.ERP 多出来的档），按停下时存回的候选出。
+    ``stopped``：导入刚停下（:func:`_conclude`）——候选是这一刻现读的，比同步来的主档新，先按它出题。不然主档还认着一个已经删掉的编码时
+    回空题：单停在「要人选」却没有可选的，重试又停。"""
     from pearnly_core.mrerp import masters as master_rules
     from pearnly_core.mrerp.push import known_parties
 
     found = party_of(row, body)
-    if found["needed"] or not found["frozen"] or found["frozen"].get("code"):
+    if not found["frozen"] or not stopped and (found["needed"] or found["frozen"].get("code")):
         return found["needed"]  # 同步来的主档已定了码（同 :func:`prepare` 交给导入的）：不按存回的候选另问
     rows = ((choices.observed(row, book) or {}).get(master_rules.PARTIES) or {}).get(known_parties.SIDES[body["direction"]]) or []
     rows = known_parties.kept(rows, now_datetime()) if rows else []  # 与存回时（`choices.observe`）同一个钟
     fields = express_contracts.pages(body)[0]["fields"]
-    question = known_parties.question(fields, body["direction"], rows, found["frozen"]["answers"])
-    return question_context.with_context([question], fields, body["direction"]) if question else []
+    question = known_parties.question({**fields, **found["frozen"]["fields"]}, body["direction"], rows, found["frozen"]["answers"])
+    return question_context.with_context([question], fields, body["direction"]) if question else found["needed"]
 
 
 def _conclude(doctype, name, values, prepared, book, company):
@@ -486,7 +490,7 @@ def _conclude(doctype, name, values, prepared, book, company):
         else:
             menu_view, master_view = choices.views(fresh, book)
             needed = [*contracts.needed(menu_view, master_view, prepared["direction"]),
-                      *party_asked(fresh, book, prepared["body"]), *units_of(fresh, book, prepared["body"], prepared["doc_kind"])["needed"]]
+                      *party_asked(fresh, book, prepared["body"], stopped=True), *units_of(fresh, book, prepared["body"], prepared["doc_kind"])["needed"]]
         values["ledger_needed"] = json.dumps(needed, ensure_ascii=False)
     else:
         values["ledger_needed"] = None

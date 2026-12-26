@@ -497,10 +497,10 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
             # 记过「新建」、这张单的对方档已挂上电脑写成时回的码（ERP 收回执时 `push.link_party` 挂上，主档还没读回）：按这个码，不再新建
             applied["party"] = pinned
             used("party", subject)
-        elif value == NEW and _existing_party(rows, tax, branch, name):
+        elif value == NEW and _created_since(rows, tax, branch, name):
             # 记过「新建」、账套里现在已有这一档（第一张单建出来、主档已读回）：按档用，不再带 confirmed_new（带了 CC 桌面版跳过查重、
             # 每张都建一个重复档，12-04 审查）
-            applied["party"] = _existing_party(rows, tax, branch, name)
+            applied["party"] = _created_since(rows, tax, branch, name)
             used("party", subject)
         elif value and (value == NEW or not rows or value in _codes(rows)):
             applied["party"] = value
@@ -1440,6 +1440,12 @@ def party_in_book(fields, direction, rows, remembered_party) -> tuple:
     完全同名的不止一个：问。``rows``：账套里的对方档 ``[{code, name, tax_id, branch}]``，要先读到才能调；``remembered_party``：``{归类键: 值}``。"""
     direction = "sales" if direction == "sales" else "purchase"
     remembered_party = dict(remembered_party or {})
+    name, tax, branch = _party(fields, direction)
+    core = _norm_space(_strip_prename(name))
+    same_tax = [row for row in _rows(rows) if digits(tax) and digits(row.get("tax_id")) == digits(tax)]
+    named = [row for row in _rows(rows) if core and _norm_space(row.get("name")) == core]
+    if not same_tax and len(named) > 1 and str(remembered_party.get(party_subject(direction, tax, branch, name)) or "").strip() == NEW:
+        return NEW, None  # 几个同名的里人选了「新建」：不挂回其中第一个；已经建出来的由调用方按自建的编码认（`known_parties.decide`）
     applied: Dict[str, Any] = {}
     needed: List[Dict[str, Any]] = []
     _decide_party(fields, direction, {"reported_customers" if direction == "sales" else "reported_suppliers": rows}, {"party": remembered_party},
@@ -1448,10 +1454,6 @@ def party_in_book(fields, direction, rows, remembered_party) -> tuple:
         return "", needed[0]
     if applied.get("party"):
         return str(applied["party"]), None
-    name, tax, branch = _party(fields, direction)
-    core = _norm_space(_strip_prename(name))
-    same_tax = [row for row in _rows(rows) if digits(tax) and digits(row.get("tax_id")) == digits(tax)]
-    named = [row for row in _rows(rows) if core and _norm_space(row.get("name")) == core]
     if not same_tax and len(named) > 1:
         return "", {"kind": "party", "subject": party_subject(direction, tax, branch, name), "label": name, "similar": True,
                     "options": _party_options(named) + [{"code": NEW}], "current": ""}
@@ -1499,6 +1501,14 @@ def _existing_party(rows, tax, branch, name) -> str:
     core = _norm_space(_strip_prename(name))
     named = [row for row in rows if core and _norm_space(row.get("name")) == core]
     return str(named[0]["code"]).strip() if named else ""
+
+
+def _created_since(rows, tax, branch, name) -> str:
+    """答过「新建」的这一家，账套里是不是已经建出来了：票面有 13 位税号的，建出来的档带着同一个税号，只按税号认——按名称会认回出题时列着、
+    人刚否掉的那个同名异税号的档（D-104 审查）；没有税号的照旧按完全同名认。没有回空串。"""
+    if len(digits(tax)) == 13 and not any(digits(row.get("tax_id")) == digits(tax) for row in rows or () if isinstance(row, Mapping)):
+        return ""
+    return _existing_party(rows, tax, branch, name)
 
 
 def same_entity_possible(rows, tax) -> list:
