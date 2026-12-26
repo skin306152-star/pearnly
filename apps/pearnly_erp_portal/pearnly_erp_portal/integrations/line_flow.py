@@ -56,6 +56,7 @@ DIRECTION_WORDS = {"ซื้อ": "purchase", "purchase": "purchase", "buy": "p
 _GENERIC_NAME_WORDS = re.compile("|".join(re.escape(word) for word in sorted((
     "ห้างหุ้นส่วนจำกัด", "ห้างหุ้นส่วนสามัญ", "บริษัท", "จำกัด", "(มหาชน)", "มหาชน", "หจก.", "บจก.", "บมจ.",
     "Company Limited", "Co., Ltd.", "Co.,Ltd.", "Co., Ltd", "Limited", "Ltd."), key=len, reverse=True)), re.IGNORECASE)
+_TYPE_RUN = re.compile(rf"(?:{_GENERIC_NAME_WORDS.pattern})(?:\s*(?:{_GENERIC_NAME_WORDS.pattern}))*", re.IGNORECASE)  # 「จำกัด(มหาชน)」连着写的算一段
 
 
 # ── 会话 ────────────────────────────────────────────────────────────────────
@@ -478,6 +479,27 @@ def _fold(text) -> str:
     return re.sub(r"[\s.,()\-_/]+", "", short_name(text)).casefold()
 
 
+def _squeezed(text) -> str:
+    return "".join(str(text or "").split()).casefold()
+
+
+def _company_types(text) -> tuple:
+    """打的字里单独成词的公司类型词（「บริษัท … จำกัด」「Co., Ltd.」）→ ``(去掉它们后的字, [类型词])``。名称比对时已去掉这些词，
+    它们不能再当名称里的词找（12-26 D-117：打公司全名找不到），改按原样核名称里有没有：打「บริษัท X」不会对上「ห้างหุ้นส่วน X」。
+    只打了类型词、或类型词与名称连着打的，照旧。"""
+    kinds = []
+
+    def alone(found):
+        before, after = text[:found.start()], text[found.end():]
+        if (before and not before[-1].isspace()) or (after and not after[0].isspace()):
+            return found.group()
+        kinds.extend(_squeezed(word) for word in _GENERIC_NAME_WORDS.findall(found.group()))
+        return " "
+
+    rest = _TYPE_RUN.sub(alone, text).strip()
+    return (rest, kinds) if rest else (text, [])
+
+
 def find(step, payload, user, text):
     """``(准确命中的那一项或 None, [(值, 名称)] 模糊匹配)``，规则见 :func:`match`。"""
     return match(_searchable(step, payload, user, str(text or "").strip()), text)
@@ -488,7 +510,7 @@ def match(rows, text):
 
     ``rows`` 是 ``[(值, 名称, [编号…])]``，可带第 4 项 ``[其余可搜的值…]``（只认模糊命中，不当整串编号）。编号（税号、公司编号、账套目录名 / 账套键、Express 编码、仓库编码）整串相同
     （不分大小写；13 位数字按税号比）就是准确命中；否则按词找：名称或任一编号去掉公司类型词、空白、标点后不分大小写包含
-    每个词（几个词时每个词都要有），名称命中的排在只靠编号命中的前面，名称相同 / 开头相同的再往前（11-15 真机：按税号、
+    每个词（几个词时每个词都要有；单独成词的公司类型词按原样核，:func:`_company_types`），名称命中的排在只靠编号命中的前面，名称相同 / 开头相同的再往前（11-15 真机：按税号、
     按账套目录名找不到泰文名的公司）。"""
     wanted = str(text or "").strip()
     digits = re.sub(r"\D", "", wanted)
@@ -498,11 +520,15 @@ def match(rows, text):
         return exact[0][0], []
     if exact:
         return None, exact  # 同一税号几家（不同分店）：列出来点
-    words = [_fold(word) for word in wanted.split() if _fold(word)] or [_fold(wanted)]
+    rest, kinds = _company_types(wanted)
+    words = [_fold(word) for word in rest.split() if _fold(word)] or [_fold(wanted)]
     if not any(words):
         return None, []
     hits = []
     for key, label, codes, *others in rows:
+        if kinds and not all(any(kind in _squeezed(value) for value in (label, *codes, *(others[0] if others else ())))
+                             for kind in kinds):
+            continue
         name = _fold(label)
         by_name = all(word in name for word in words)
         folded = [_fold(code) for code in [*codes, *(others[0] if others else ())] if code]
