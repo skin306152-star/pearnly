@@ -15,9 +15,9 @@ import time
 from urllib.parse import unquote
 
 import frappe
-import jwt
 import requests
 from frappe import _
+from pearnly_core.account import oidc_http
 
 from pearnly_control.assistant_entry import contracts
 
@@ -35,7 +35,6 @@ TRIED_COOKIE = "pearnly_ai_tried"
 LANG_COOKIE = "pearnly_locale"
 # 用户在入口页上点了语言才有（30 分钟，用过一次就删）：这次登录算用户在这台设备上自己选的语言
 LANG_PICKED_COOKIE = "pearnly_locale_picked"
-_jwks: dict = {}
 
 
 def enabled() -> bool:
@@ -102,7 +101,7 @@ def _discovery(issuer: str) -> dict:
     cached = frappe.cache.get_value(key)
     if cached:
         return cached
-    doc = requests.get(issuer + "/.well-known/openid-configuration", timeout=10).json()
+    doc = oidc_http.get(issuer + "/.well-known/openid-configuration", timeout=10).json()
     frappe.cache.set_value(key, doc, expires_in_sec=DISCOVERY_TTL)
     return doc
 
@@ -254,16 +253,14 @@ def resume_url(site="") -> str:
 def _verify(code: str, saved: dict) -> tuple[dict, str]:
     """换取并核对 ID token：返回声明与原文（原文只用来结束这次登录）。"""
     disc = _discovery(saved["issuer"])
-    response = requests.post(disc["token_endpoint"], timeout=15, data={
+    response = oidc_http.post(disc["token_endpoint"], timeout=15, data={
         "grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri(),
         "client_id": contracts.CLIENT_ID, "code_verifier": saved["verifier"]})
     if response.status_code != 200 or not response.json().get("id_token"):
         frappe.throw(_("Sign-in failed. Try again."))
     id_token = response.json()["id_token"]
-    client = _jwks.get(saved["issuer"]) or _jwks.setdefault(saved["issuer"], jwt.PyJWKClient(disc["jwks_uri"]))
-    claims = jwt.decode(id_token, client.get_signing_key_from_jwt(id_token).key, algorithms=["RS256"],
-                        audience=contracts.CLIENT_ID, issuer=saved["issuer"],
-                        options={"require": ["exp", "iat", "sub", "iss"]})
+    claims = oidc_http.decode(id_token, disc["jwks_uri"], audience=contracts.CLIENT_ID, issuer=saved["issuer"],
+                              options={"require": ["exp", "iat", "sub", "iss"]})
     if claims.get("nonce") != saved["nonce"]:
         frappe.throw(_("Sign-in failed. Try again."))
     return claims, id_token

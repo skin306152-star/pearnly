@@ -22,9 +22,9 @@ from urllib.parse import quote, urlencode
 
 import frappe
 import jwt
-import requests
 from frappe import _
-from pearnly_core.account import oidc_session, preferences, ui_language
+from frappe.auth import LoginManager
+from pearnly_core.account import after_response, oidc_http, oidc_session, preferences, ui_language
 from pearnly_core.execution import state as pearnly_state
 
 STATE_TTL = 600  # 秒
@@ -65,7 +65,7 @@ def _discovery() -> dict:
     if cached:
         return cached
     url = issuer() + "/.well-known/openid-configuration"
-    doc = requests.get(url, timeout=10).json()
+    doc = oidc_http.get(url, timeout=10).json()
     frappe.cache.set_value("pearnly_oidc_discovery", doc, expires_in_sec=DISCOVERY_TTL)
     return doc
 
@@ -314,17 +314,18 @@ def _callback(code, state, error):
     _finished(state, user)
     _mark("session")
     tokens = frappe.local.pearnly_verified_tokens
-    if source:
-        # LINE 专用身份不是本站账号：只留注销凭据，不拿它的令牌改资料、不用它的用户名和语言。
-        oidc_session.remember({"id_token": tokens["id_token"]}, subject)
-        preferences.finish_login_locale(user, None, saved.get("locale"), bool(saved.get("picked")))
-        identity_filters = {"issuer": token_issuer, "user": user, "status": "active"}
-    else:
-        oidc_session.remember(tokens, subject)
-        from pearnly_core.account.profile import apply_login_username
-        apply_login_username(user, claims)
-        preferences.finish_login_locale(user, claims.get("locale"), saved.get("locale"), bool(saved.get("picked")))
-        identity_filters = {"issuer": token_issuer, "subject": subject}
+    with preferences.one_at_a_time(user):
+        if source:
+            # LINE 专用身份不是本站账号：只留注销凭据，不拿它的令牌改资料、不用它的用户名和语言。
+            oidc_session.remember({"id_token": tokens["id_token"]}, subject)
+            preferences.finish_login_locale(user, None, saved.get("locale"), bool(saved.get("picked")))
+            identity_filters = {"issuer": token_issuer, "user": user, "status": "active"}
+        else:
+            oidc_session.remember(tokens, subject)
+            from pearnly_core.account.profile import apply_login_username
+            apply_login_username(user, claims)
+            preferences.finish_login_locale(user, claims.get("locale"), saved.get("locale"), bool(saved.get("picked")))
+            identity_filters = {"issuer": token_issuer, "subject": subject}
     _mark("profile")
 
     frappe.db.set_value(
@@ -399,8 +400,7 @@ def sign_out(to=None):
 def backchannel_logout(logout_token=None):
     """OIDC back-channel logout: a signed provider event, never an admin token."""
     try:
-        signing_key = jwt.PyJWKClient(_discovery()["jwks_uri"]).get_signing_key_from_jwt(logout_token)
-        claims = jwt.decode(logout_token, signing_key.key, algorithms=["RS256"],
+        claims = oidc_http.decode(logout_token, _discovery()["jwks_uri"],
             audience=_conf("pearnly_oidc_client_id"), issuer=issuer(),
             options={"require": ["iat", "jti", "iss", "aud", "sid"]})
         event = "http://schemas.openid.net/event/backchannel-logout"
@@ -421,7 +421,7 @@ def backchannel_logout(logout_token=None):
 
 def _exchange_and_verify(code: str, saved: dict) -> dict:
     disc = _discovery()
-    resp = requests.post(
+    resp = oidc_http.post(
         disc["token_endpoint"],
         data={
             "grant_type": "authorization_code",
@@ -441,12 +441,9 @@ def _exchange_and_verify(code: str, saved: dict) -> dict:
     if not id_token:
         _verification_failed("the identity service returned no id_token")
 
-    jwks_client = jwt.PyJWKClient(disc["jwks_uri"])
-    signing_key = jwks_client.get_signing_key_from_jwt(id_token)
-    claims = jwt.decode(
+    claims = oidc_http.decode(
         id_token,
-        signing_key.key,
-        algorithms=["RS256"],
+        disc["jwks_uri"],
         audience=_conf("pearnly_oidc_client_id"),
         options={"require": ["exp", "iat", "sub", "iss"]},
     )
@@ -475,8 +472,20 @@ def _resolve_user(token_issuer: str, subject: str) -> str:
     return user
 
 
+class _Login(LoginManager):
+    """原生登录，只把建启动缓存（全站表行数等）挪到响应发出之后：线上光数表行数就要 0.2–0.5 秒，用户不用等它。
+    用到这几份缓存的地方（原生工作区页、可见的单据与页面清单）发现没有时都会自己现建，不会看到空的。"""
+
+    __slots__ = ()
+
+    def setup_boot_cache(self):
+        after_response.run("boot_cache", super().setup_boot_cache)
+
+
 def _login_as(user: str):
-    frappe.local.login_manager.login_as(user)
+    manager = frappe.local.login_manager
+    manager.__class__ = _Login  # 本次请求已建好的那个（带着请求进来时的状态），只换这一个方法
+    manager.login_as(user)
 
 
 # ── 供控制面调用：登记绑定（邀请） ──────────────────────────────────────────

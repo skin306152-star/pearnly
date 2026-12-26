@@ -36,6 +36,7 @@ case "$command" in
   serve) serve ;;
   members) py entry-login-lab-members.py ;;
   verify) verify "$@" ;;
+  callback) python3 scripts/entry-login-lab-callback.py "$@" ;;
   all) up && py entry-login-lab-keycloak.py && py entry-login-lab-sites.py && serve && py entry-login-lab-members.py && verify "$@" ;;
   down) dc down --volumes ;;
   *) echo "usage: $0 up|setup|serve|members|verify|all|down" >&2; exit 2 ;;

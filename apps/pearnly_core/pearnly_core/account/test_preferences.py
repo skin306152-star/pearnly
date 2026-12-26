@@ -1,4 +1,5 @@
 """Offline failure-boundary tests; no Site writes or outbound calls."""
+import contextlib
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -31,7 +32,7 @@ class TestPreferences(unittest.TestCase):
             p = patch.object(module, "_", lambda text: text)
             p.start()
             self.addCleanup(p.stop)
-        p = patch.object(oidc_session, "requests")
+        p = patch.object(oidc_session, "oidc_http")
         self.http = p.start()
         self.addCleanup(p.stop)
         p = patch.object(oidc_session, "remember")
@@ -152,7 +153,8 @@ class TestPreferences(unittest.TestCase):
     def sign_in(self, device, shown, picked=False, claim="zh-CN"):
         self.native.request.cookies = {"pearnly_locale": device} if device else {}
         self.native.local.cookie_manager.reset_mock()
-        with patch.object(preferences, "_sync_or_defer") as sync, \
+        with patch.object(preferences, "_keep_for_write_back") as sync, \
+                patch.object(preferences.user_defaults, "current", self.native.defaults.get_user_default), \
                 patch.object(preferences, "apply_login_locale") as apply:
             preferences.finish_login_locale("preview@example.test", claim, shown, picked)
         return sync, apply
@@ -161,19 +163,19 @@ class TestPreferences(unittest.TestCase):
         # 2026-10-12：入口页选了英文，账号里存的是中文、身份服务给的也是中文 → 以这次选的为准，并写回身份服务
         self.native.defaults.get_user_default.return_value = "th"
         sync, apply = self.sign_in("zh-CN", "en", picked=True)
-        sync.assert_called_once_with("en")
+        self.assertEqual(sync.call_args.args[:2], ("preview@example.test", "en"))
         apply.assert_called_once_with("preview@example.test", "en")
         self.native.local.cookie_manager.set_cookie.assert_called_with(
             "pearnly_locale", "en", max_age=preferences.DEVICE_DAYS * 86400, httponly=True)
         sync, apply = self.sign_in("", "fr", picked=True)  # 不认识的不算，按之前没同步的
-        sync.assert_called_once_with("th")
+        self.assertEqual(sync.call_args.args[:2], ("preview@example.test", "th"))
         apply.assert_called_once_with("preview@example.test", "th")
 
     def test_first_sign_in_on_a_device_takes_the_language_the_login_page_showed(self):
         # 2026-10-13：泰文系统的新电脑，登录页按系统语言显示泰文（没点），账号是中文 → 泰文，写回身份服务、记在这台设备上
         self.native.defaults.get_user_default.return_value = None
         sync, apply = self.sign_in("", "th")
-        sync.assert_called_once_with("th")
+        self.assertEqual(sync.call_args.args[:2], ("preview@example.test", "th"))
         apply.assert_called_once_with("preview@example.test", "th")
         self.native.local.cookie_manager.set_cookie.assert_called_once_with(
             "pearnly_locale", "th", max_age=preferences.DEVICE_DAYS * 86400, httponly=True)
@@ -190,6 +192,78 @@ class TestPreferences(unittest.TestCase):
         sync, apply = self.sign_in("", None, claim="zh-CN")
         apply.assert_called_once_with("preview@example.test", "zh-CN")
         self.native.local.cookie_manager.set_cookie.assert_not_called()
+
+    def after_sign_in(self, claim, pending=None, answer=True, changed_meanwhile=None):
+        """登录定下 th：返回（响应前请求了几次、待同步值先后、日志）。`answer` 是写回的结果或异常。"""
+        kept, later = {"value": pending}, []
+        self.native.local.request.after_response.add = later.append
+        self.native.defaults.set_user_default.side_effect = lambda key, value, user: kept.__setitem__("value", value)
+
+        def write(locale, chosen_at=None):
+            self.assertEqual(locale, "th")
+            if changed_meanwhile:
+                kept["value"] = changed_meanwhile
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with patch.object(preferences.user_defaults, "current", lambda key, user: kept["value"]), \
+                patch.object(preferences.after_response, "frappe", self.native), \
+                patch.object(preferences, "one_at_a_time", lambda user: contextlib.nullcontext()), \
+                patch.object(oidc_session, "update_locale", side_effect=write) as update, patch("builtins.print"):
+            preferences._keep_for_write_back("preview@example.test", "th", claim)
+            before = (update.call_count, kept["value"])
+            for job in later:
+                job()
+        return before, update.call_count, kept["value"]
+
+    def test_the_same_language_is_not_written_and_clears_an_old_pending_one(self):
+        self.assertEqual(self.after_sign_in("th", pending="en"), ((0, None), 0, None))
+
+    def test_another_language_is_written_after_the_response(self):
+        self.assertEqual(self.after_sign_in("en"), ((0, "th"), 1, None))
+        self.native.db.commit.assert_called()  # 响应之后框架不再提交，要自己提交
+
+    def test_a_failed_write_back_is_logged_and_kept_for_the_next_sign_in(self):
+        for answer in (False, ConnectionError("down")):
+            self.native.logger.return_value.warning.reset_mock()
+            self.assertEqual(self.after_sign_in("en", answer=answer), ((0, "th"), 1, "th"))
+            self.native.logger.return_value.warning.assert_called_once()
+
+    def test_a_choice_made_meanwhile_is_not_cleared(self):
+        self.assertEqual(self.after_sign_in("en", changed_meanwhile="ja"), ((0, "th"), 1, "ja"))
+
+    def test_profile_changes_of_one_person_wait_for_each_other(self):
+        lock, steps = self.native.cache.lock.return_value, []
+        lock.acquire.side_effect = lambda: steps.append("lock") or True
+        lock.release.side_effect = lambda: steps.append("release")
+        self.native.db.commit.side_effect = lambda: steps.append("commit")
+        with preferences.one_at_a_time("a@example.test"):
+            steps.append("work")
+        self.assertEqual(steps, ["lock", "commit", "work", "commit", "release"])
+        steps.clear()
+        with self.assertRaises(KeyError), preferences.one_at_a_time("a@example.test"):
+            raise KeyError
+        self.assertEqual(steps, ["lock", "commit", "release"])  # 出错不提交，照样放手
+
+    def test_signing_out_meanwhile_does_not_bring_the_credentials_back(self):
+        saved = self.native.cache.get_value.return_value
+        self.native.cache.get_value.side_effect = [saved, None]  # 等刷新令牌的工夫退出了
+        self.assertFalse(oidc_session.update_locale("th", chosen_at=100))
+        self.remember.assert_not_called()
+        self.http.get.assert_not_called()
+        self.native.cache.get_value.side_effect = [saved, saved, None]  # 写语言的工夫退出了
+        self.http.get.side_effect = [self.response(200, {"id": "subject-a"}),
+                                     self.response(200, {"attributes": {"locale": ["th"]}})]
+        self.assertTrue(oidc_session.update_locale("th", chosen_at=100))
+        self.remember.assert_called_once()  # 只有写之前那次
+
+    def test_an_older_choice_never_overwrites_a_newer_one_of_the_same_session(self):
+        self.native.cache.get_value.return_value = {
+            "id_token": "verified-id", "refresh_token": "old-refresh", "subject": "subject-a", "locale_at": 200}
+        self.assertTrue(oidc_session.update_locale("th", chosen_at=100))
+        self.http.post.assert_not_called()
+        self.assertEqual(self.native.cache.get_value.call_args.kwargs, {"use_local_cache": False})
 
     def test_page_requests_use_the_page_language(self):
         # 日语 11-08 起是界面语言（9810fed69）；不认识的语言照旧不动

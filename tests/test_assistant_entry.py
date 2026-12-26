@@ -108,9 +108,13 @@ class GoTests(unittest.TestCase):
                                                               delete_cookie=self.deleted.append))
         package = types.ModuleType("pearnly_control.assistant_entry")
         package.contracts = contracts
-        modules = {"frappe": native, "jwt": types.ModuleType("jwt"), "requests": types.ModuleType("requests"),
+        account = types.ModuleType("pearnly_core.account")
+        account.oidc_http = types.ModuleType("pearnly_core.account.oidc_http")
+        modules = {"frappe": native, "requests": types.ModuleType("requests"),
                    "pearnly_control": types.ModuleType("pearnly_control"), "pearnly_control.assistant_entry": package,
-                   "pearnly_control.assistant_entry.contracts": contracts}
+                   "pearnly_control.assistant_entry.contracts": contracts,
+                   "pearnly_core": types.ModuleType("pearnly_core"), "pearnly_core.account": account,
+                   "pearnly_core.account.oidc_http": account.oidc_http}
         patcher = mock.patch.dict(sys.modules, modules)
         patcher.start()
         self.addCleanup(patcher.stop)
