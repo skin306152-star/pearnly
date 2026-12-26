@@ -9,7 +9,7 @@ Express 的发票号栏留空。完整税票与销售照旧要票号。
 - 录入页：第一张选 C-HQ；页面打开第二张，「客户编号」空着、必填；在页面上选 C-BR，第一张仍是 C-HQ；
 - LINE（出卡前的题，`line.ask.arrive` / ``step``，消息截住不发）：两张没有票号的采购收据各问一次，第一张选 V-HQ、第二张选 V-BR，两张卡上各写着选的档，
   都准备好写账；没有票号的销售收据写不了（销售一律要票号），不问、卡底写缺少单号、不给「保存」（12-26 D-122，原来问完一推照样停在缺单号）；
-- CC 判定（`assistant.precheck_source`，直写与代录同一份）：第一张答 C-HQ 后，第二张仍出题；
+- CC 判定（`assistant.precheck_source`，直写与代录同一份）：第一张答 C-HQ 后，第二张仍出题；在复核卡上补上单号后各用各选的档、准备好写账；
 - 有票号的两张各问各的；同一张票（同一个票号）再传一次照样再问，不沿用上一张选的档。
 - 采购：两张没有票号的收据、同税号两个供应商档，各问各的、准备好写账、票号留空；没有票号的完整税票仍停在缺票号；
 每一对都准备推送：载荷里的客户码各是各选的。实验栈没有电脑来领，不写 Express。
@@ -154,6 +154,11 @@ def judged(name):
 pick(chat[0], "C-HQ")
 out["cc_second"] = judged(chat[1])
 pick(chat[1], "C-BR") if "party" in out["cc_second"] else None
+# 销售没有票号写不了：照人在 CC 复核卡上那样补上单号（同一个函数），各自选过的档要留着、真能准备好写账（D-122）
+from pearnly_cowork.assistant import guide_documents
+for index, name in enumerate(chat, 1):
+    guide_documents.edit({{"business": "sales"}}, name, "doc_no", "FLOW-NN-{tag}-CC%d" % index)
+frappe.db.commit()
 pick(numbered[0], "C-HQ")
 out["numbered_second"] = party(numbered[1])
 pick(numbered[1], "C-BR")
@@ -222,7 +227,8 @@ def judge(params, results, camera_code=None):
         {"case": "LINE 没有票号的销售收据：不问客户，卡底写缺少单号，没有「保存」", "seen": params.get("line_sales"),
          "ok": params.get("line_sales") == {"asking": False, "last": ["缺少单号，请补充后重新提交"], "save": False}},
         {"case": "CC 判定（直写、代录同一份）：第二张仍出题", "seen": params.get("cc_second"), "ok": "party" in (params.get("cc_second") or [])},
-        {"case": "CC 那两张：写账各用各选的档", "seen": params.get("cc_codes"), "ok": codes("cc_codes") == ["C-HQ", "C-BR"]},
+        {"case": "CC 那两张：补上单号后准备好写账，各用各选的档", "seen": params.get("cc_codes"),
+         "ok": codes("cc_codes") == ["C-HQ", "C-BR"] and [row.get("status") for row in params.get("cc_codes") or []] == ["prepared"] * 2},
         {"case": "同一张票再传一次：照样再问，不沿用上一张选的档", "seen": params.get("again"), "ok": params.get("again") == {"asked": True, "value": ""}},
         {"case": "采购收据没有票号：第二张仍出题", "seen": params.get("buy_second"), "ok": params.get("buy_second") == {"asked": True, "value": ""}},
         {"case": "采购收据没有票号：准备好写账、各用各选的供应商、票号留空", "seen": params.get("buy_codes"),
