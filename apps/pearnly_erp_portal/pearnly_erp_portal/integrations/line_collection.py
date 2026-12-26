@@ -360,8 +360,8 @@ def _change_customer(line_user_id, turn, reply_token):
         return _text(reply_token, _(EXPIRED))
     if not turn or turn != payload.get("turn"):
         return _stale(line_user_id, payload, reply_token)
-    _discard(payload.get("name"))
     _after_company(line_user_id, {key: payload[key] for key in ("company", "companies", "day") if payload.get(key)}, reply_token)
+    _discard(payload.get("name"))  # 回到选客户以后才作废：上一行被服务端拒了时，会话还停在这张草稿上
 
 
 def _change_method(line_user_id, turn, reply_token):
