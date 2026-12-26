@@ -788,7 +788,7 @@ def settle_costs(costing, moves) -> list:
     book = (costing or {}).get("book")
     if book is None:
         return []
-    settled = book.finish()
+    settled = book.finish(located=moves is not None)
     if moves is not None:
         moves.extend(settled.moves)
     return settled.entries

@@ -18,7 +18,7 @@ LEFT_META = "cost_not_recalculated"
 DONE_MESSAGE = "push.cost_recalculated"       # 「已照 Express 重算 {0} 张旧单的成本：{1}」
 LEFT_MESSAGE = "push.cost_not_recalculated"   # 「{0} 自 {1} 起的旧单成本未重算。请在 Express 重算该商品结存（4 → 7 → 4）」
 DOCS_MAX, SHOWN_MAX, LEFT_MAX = 50, 5, 20
-WHYS = ("unexplained", "too_many_rows", "kind_without_sample", "voucher_lines", "own_rows")
+WHYS = ("unexplained", "too_many_rows", "kind_without_sample", "voucher_lines", "own_rows", "period_values")
 
 
 def _notes(meta: Any, key: str) -> Any:
