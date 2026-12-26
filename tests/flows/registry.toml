@@ -6631,6 +6631,24 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.line.missing-fill"
+title = "Cowork LINE 缺供应商 / 客户名 / 单号的票：卡底写缺哪几项、没有「保存」、不问题；从【编辑】补齐后提交，该问的照问，写成单（D-122，12-26）"
+module = "scripts/flows/cowork_line_missing_fill.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_rules/push/ledger.py",
+  "apps/pearnly_core/pearnly_core/express_rules/push/missing.py",
+  "apps/pearnly_core/pearnly_core/express_rules/push/face_stop.py",
+  "apps/pearnly_cowork/pearnly_cowork/line/ask.py",
+  "apps/pearnly_cowork/pearnly_cowork/line/cards.py",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js",
+]
+
+[[flow]]
 id = "cowork.cc.guide.direction-peek"
 title = "Cowork 版 CC 引导：判不出方向的票先问方向（源题），点了方向同一张卡当场补出依赖题、改选重算，不提交不换卡；作答后到复核（车 2 开始前一次判全，12-18）"
 module = "scripts/flows/cowork_cc_guide_direction_peek.py"
