@@ -8,6 +8,8 @@ from unittest.mock import patch
 
 MODULE = Path(__file__).resolve().parents[1] / "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/category_memory.py"
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/pearnly_core"))  # 品名归一在共用层（12-26 D-119）
+
 
 class Row(dict):
     __getattr__ = dict.get
