@@ -38,7 +38,7 @@ DEPARTMENT = "department"      # 从清单里选的那一格（12-22）：没有
 LINE_KEYS = ("description", "qty", "unit_price")   # 明细里能改的列（金额 = 数量 × 单价，网页同算）
 # 改不了的格（原因码给页面，页面按码出四语）
 COMPUTED = "computed"
-BLOCKING = "blocking"          # 数量 / 单价不是数字（词条 guide.reason.blocking「单号、日期或金额有误」）
+AMOUNT_INVALID = "amount_invalid"   # 数量 / 单价 / 票面合计填的不是能用的数（词条 guide.reason.amount_invalid）
 NOT_AVAILABLE = "not_available"
 # 结果行状态（引擎约定 entered / queued / held / failed）
 ENTERED, QUEUED, HELD, FAILED = "entered", "queued", "held", "failed"
@@ -311,6 +311,8 @@ def _row(doc_id, doc, departments=None) -> dict:
         printed = checks.marks(result)["printed_total"]
         face[PRINTED] = "" if printed is None else f"{printed:.2f}"
     if held:
+        from pearnly_erp_portal.express import pending
+
         marks["cells"][PRINTED] = card.AMOUNT
         marks["blocking"].append(PRINTED)
         marks["marks"] = [code for code in card.MARKS if code in marks["marks"] or code == card.AMOUNT]
@@ -318,7 +320,8 @@ def _row(doc_id, doc, departments=None) -> dict:
                 *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in LINE_KEYS), card.ADD_LINE,
                 *(f"lines.{index}.{card.REMOVE}" for index in range(len(face["lines"])))]
     return {"doc_id": doc_id, "direction": doc.direction, "version": _version(doc), "face": face, "marks": marks["marks"],
-            "cells": marks["cells"], "blocking": marks["blocking"], "editable": editable}
+            "cells": marks["cells"], "blocking": marks["blocking"], "editable": editable,
+            **({"blocking_text": {PRINTED: pending.known_label(held)}} if held else {})}
 
 
 def review(ctx, doc_ids) -> dict:
@@ -380,7 +383,7 @@ def edit(ctx, doc_id, field, value) -> dict:
     if field == PRINTED:
         value = card.amount(value)
         if not isinstance(value, Decimal) or value <= 0:
-            return {"refused": BLOCKING}
+            return {"refused": AMOUNT_INVALID}
         result[checks.PRINTED_BY_USER] = str(value)
     elif field in keys:
         face, _marks = card.edit(card.face(_fields(doc, result)), field, value)
@@ -416,14 +419,14 @@ def edit(ctx, doc_id, field, value) -> dict:
             return {"refused": COMPUTED}
         if column != "description" and card.amount(value) is card.NOT_A_NUMBER:
             # 数量 / 单价不是数字：不存（收单记录按网页同一算法算合计，存进去取卡、确定都会出错；12-04 真机 E9 填 abc）
-            return {"refused": BLOCKING}
+            return {"refused": AMOUNT_INVALID}
         if column != "description":
             _keep_read(result, agreed)
         lines[int(index)][column] = card._text(value)
         if before and column != "description" and not chat_intake.totals(doc, result):
             # 网页同一算法算不出（数量 0 / 负数等）：不存（12-14 拼车补验 P1：数量改成 0 存进去，之后取卡、确定、改都「值无效」，
             # 卡刷新后整张消失、改不回）
-            return {"refused": BLOCKING}
+            return {"refused": AMOUNT_INVALID}
         if column == "description":
             _relined(doc, result, "named", int(index))
         else:

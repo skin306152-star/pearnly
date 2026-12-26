@@ -44,9 +44,9 @@ def judge(params, results, camera_code=None):
         {"case": "复核卡上填好单号、供应商、税号，加一行填说明 / 数量 / 单价，再加一行删掉：最后一行、不挡写入", "seen": filled,
          "ok": bool(filled.get("ok")) and filled.get("lines") == 1 and bool(filled.get("enabled"))
          and not any(d.get("blocking") for d in filled.get("docs") or [])},
-        {"case": "数量填字母：服务端拒收，卡上说「单号、日期或金额有误」，格子回到原来的数，不出「处理出错」（12-04 真机 E9）",
+        {"case": "数量填字母：服务端拒收，卡上说「金额无效」，格子回到原来的数，不出「处理出错」（12-04 真机 E9）",
          "seen": by.get("数量填字母"),
-         "ok": (by.get("数量填字母") or {}).get("said") == "单号、日期或金额有误" and (by.get("数量填字母") or {}).get("after") == "3"
+         "ok": (by.get("数量填字母") or {}).get("said") == "金额无效" and (by.get("数量填字母") or {}).get("after") == "3"
          and not (by.get("数量填字母") or {}).get("errors")},
         {"case": "填完点「确定」不写：接着出判定卡（或没有题直接到复核）", "seen": nexted,
          "ok": bool(nexted.get("clicked")) and nexted.get("status") not in ("done", "failed") and not nexted.get("result")},

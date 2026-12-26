@@ -1,15 +1,21 @@
 """写账前的通用护栏接到 Express / MR.ERP 直写（2026-11-03）：从推送用的展平 history（``history.flatten_history_for_mrerp``）
 取票面金额与必填项，交 ``tax_documents.ledger_guard.check``；原因码换成两边各自已有的拦截原因（文案、待处理归类都沿用）。纯函数。"""
+from pearnly_core.express_rules.push import field_clean, missing
 from pearnly_core.tax_documents import codes, ledger_guard
 
 # Express 直写：沿用 mapper / confidence 已有的原因（已有文案 intake.error.*，待处理照「转人工」显示）
-EXPRESS_REASON = {ledger_guard.TOTAL_MISSING: "amounts_not_consistent", ledger_guard.AMOUNTS_NOT_CLOSED: "amounts_not_consistent",
-                  ledger_guard.TAX_INVOICE_TOTAL_ONLY: "amounts_not_consistent",
-                  ledger_guard.NUMBER_MISSING: "low_confidence:invoice_no_missing", ledger_guard.DATE_MISSING: "bad_or_missing_date"}
+EXPRESS_REASON = {ledger_guard.AMOUNTS_NOT_CLOSED: "amounts_not_consistent", ledger_guard.DATE_MISSING: "bad_or_missing_date"}
+# 护栏说缺了的 → 缺的是哪几项（12-26：一次说全，`missing`）
+MISSING = {ledger_guard.TOTAL_MISSING: (missing.TOTAL,), ledger_guard.TAX_INVOICE_TOTAL_ONLY: (missing.SUBTOTAL, missing.VAT),
+           ledger_guard.NUMBER_MISSING: (missing.NUMBER,), ledger_guard.DATE_MISSING: (missing.DATE,)}
 # MR.ERP 直写：沿用预检已有的错误码；金额不闭合是新码（同属「用户数据错」，不自动重试，``mrerp.push.user_data``）
 MRERP_REASON = {ledger_guard.TOTAL_MISSING: "ERR_NO_TOTAL_AMOUNT", ledger_guard.AMOUNTS_NOT_CLOSED: "ERR_AMOUNTS_NOT_CLOSED",
-                ledger_guard.TAX_INVOICE_TOTAL_ONLY: "ERR_AMOUNTS_NOT_CLOSED", ledger_guard.NUMBER_MISSING: "ERR_NO_INVOICE_NO",
+                ledger_guard.TAX_INVOICE_TOTAL_ONLY: "ERR_NO_SUBTOTAL_VAT", ledger_guard.NUMBER_MISSING: "ERR_NO_INVOICE_NO",
                 ledger_guard.DATE_MISSING: "ERR_NO_INVOICE_DATE"}
+
+
+# 票面本来就常没有票号的票种（:func:`needs_number`）
+_NUMBER_OPTIONAL = (codes.RECEIPT, codes.SIMPLIFIED_TAX_INVOICE, codes.PAYMENT_EVIDENCE)
 
 
 def _pick(flat, *keys):
@@ -33,9 +39,40 @@ def reasons(flat) -> list:
                               discount=_pick(flat, "discount"), vat=_pick(flat, "vat"), total=_pick(flat, "total_amount", "total"))
 
 
+def needs_number(flat, direction) -> bool:
+    """这张票没有票号算不算缺（12-22 主会话定，同 `tax_documents.ledger_guard` 的口径与 11-12 覆盖表 D-5）。
+
+    进项：收据、简式税票、付款凭证本来就常没有票号，照写、Express 的发票号栏（REFNUM）留空——原生赊购单 17%、现购单 50% 没有
+    （S 盘副本 1033 套），线上 CC 桌面版收空的。其余（完整税票、票种没读出来等）照旧要。以前这里取不到票种，一律按完整税票要。
+    销项：一律要——票面号就是写进 Express 的单号、也是电脑端防重复写的凭据（`sales_adapter` 没有就拒收）。"""
+    if direction != "purchase":
+        return True
+    fields = flat.get("fields") if isinstance(flat.get("fields"), dict) else {}
+    kind = str(flat.get("document_type") or fields.get("document_type") or "").strip()
+    return kind not in _NUMBER_OPTIONAL
+
+
 def express_reason(flat):
+    """停在哪：金额对不上说金额；其余是缺东西，把缺的几项（连同对方，方向已知时）一次说全；只缺日期的照旧说日期那句。"""
     found = reasons(flat)
-    return EXPRESS_REASON[found[0]] if found else None
+    if not found:
+        return None
+    if found[0] == ledger_guard.AMOUNTS_NOT_CLOSED:
+        return EXPRESS_REASON[found[0]]
+    lacking = [*party_missing(flat), *(item for code in found for item in MISSING[code])]
+    if flat.get("direction") in ("purchase", "sales") and needs_number(flat, flat["direction"]) \
+            and not field_clean.clean_invoice_no(_pick(flat, "invoice_no", "invoice_number")):
+        lacking.append(missing.NUMBER)  # 护栏只管完整税票；这种票后面判级也会停在单号上，一起说
+    return EXPRESS_REASON[ledger_guard.DATE_MISSING] if lacking == [missing.DATE] else missing.reason(lacking)
+
+
+def party_missing(flat) -> list:
+    """缺对方名称（同两个 mapper 写进载荷的那个名字，判级按它停）：方向没判出来的不说。"""
+    fields = flat.get("fields") if isinstance(flat.get("fields"), dict) else {}
+    direction = flat.get("direction")
+    if direction == "purchase":
+        return [] if field_clean.supplier_name(flat, fields) else [missing.SUPPLIER]
+    return [missing.CUSTOMER] if direction == "sales" and field_clean.buyer_unnamed(flat, fields) else []
 
 
 def mrerp_reason(flat):

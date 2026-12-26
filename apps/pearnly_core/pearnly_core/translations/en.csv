@@ -453,6 +453,8 @@ Input VAT,Input VAT
 Intake Workbench,Intake Workbench
 Integrations,Integrations
 "Invalid Filters for field {0}. Filters must be a list of filters, where each filter is a list with four values: doctype, fieldname, operator, and value.","Invalid Filters for field {0}. Filters must be a list of filters, where each filter is a list with four values: doctype, fieldname, operator, and value."
+Invalid amount,Invalid amount
+Invalid date,Invalid date
 Invalid push channel,Invalid push channel
 Invited By,Invited By
 Invoice No. / Count,Invoice No. / Count
@@ -533,6 +535,7 @@ Max Payload Version,Max Payload Version
 Max Retries,Max Retries
 "Message too long, up to {0} characters","Message too long, up to {0} characters"
 Missing code or state,Missing code or state
+Missing: {0},Missing: {0}
 Month,Month
 Most used fitting group in the account set,Most used fitting group in the account set
 My Profile,My Profile
@@ -1438,17 +1441,20 @@ guide.reason.account_period_mismatch,Period mismatch
 guide.reason.already_entered,Posted
 guide.reason.already_queued,Queued
 guide.reason.already_written,Posted
+guide.reason.amount_invalid,Invalid amount
 guide.reason.blocking,"Number, date or amount is invalid"
 guide.reason.credit_note,Credit notes need a person to post them in Express
 guide.reason.currency_not_thb,Only invoices in Thai baht can be sent to Express
 guide.reason.date_future,The invoice date is in the future. Correct it and submit again
 guide.reason.date_implausible,The invoice date looks wrong. Correct it and submit again
+guide.reason.date_invalid,Invalid date
 guide.reason.debit_note,Debit notes need a person to post them in Express
 guide.reason.failed,Processing error
 guide.reason.held,Needs a choice
 guide.reason.last_write_result_unknown,Result unknown
 guide.reason.ledger_needed,Account set not chosen
 guide.reason.left_out,Skip
+guide.reason.missing,Missing: {0}
 guide.reason.moved_to_not_entered,Skip
 guide.reason.mrerp_credit_note,Credit notes need a person to post them in MR.ERP
 guide.reason.mrerp_currency_not_thb,Only invoices in Thai baht can be sent to MR.ERP
@@ -1490,6 +1496,14 @@ guide.why.payment.rule,From the document type
 guide.why.remembered,Chosen before and remembered
 guide.why.rule,By rule
 guide.why.suggested,Suggested from past entries
+guide_missing_customer,Customer
+guide_missing_date,Date
+guide_missing_lines,Lines
+guide_missing_number,Document no.
+guide_missing_subtotal,Before VAT
+guide_missing_supplier,Supplier
+guide_missing_total,Total
+guide_missing_vat,VAT
 home.balance.title,Account balance
 home.balance.used,"Used {0} pages this month · plan {1}, {2} left this cycle"
 home.balance.usedNoPlan,Used {0} pages this month · pay-as-you-go

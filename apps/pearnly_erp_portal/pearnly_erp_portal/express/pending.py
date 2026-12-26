@@ -190,6 +190,11 @@ def known_label(reason) -> str:
         return _(REASONS[reason])
     if reason.startswith(MRERP_UNKNOWN):
         return _("mrerp.reason.resultUnknown")
+    from pearnly_core.express_rules.push import missing
+
+    lacking = missing.items(reason)  # 票上缺了哪几项：写出来（用户 12-26）；分不出的旧码照下面那句
+    if lacking:
+        return _("guide.reason.missing").format(missing.words(lacking, _, getattr(frappe.local, "lang", "")))
     bare = _MRERP_CODE.match(reason)
     if bare:
         # 写入前通用检查的码（`express_rules.push` 的 mapper / confidence / ledger：low_confidence:vendor_missing、

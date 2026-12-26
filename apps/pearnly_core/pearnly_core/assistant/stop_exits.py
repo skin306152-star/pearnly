@@ -212,6 +212,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     "ERR_NO_INVOICE_DATE": ask("review", SERVER, "mrerp"),
     "ERR_NO_TOTAL_AMOUNT": ask("review", SERVER, "mrerp"),
     "ERR_AMOUNTS_NOT_CLOSED": ask("review", SERVER, "mrerp"),
+    "ERR_NO_SUBTOTAL_VAT": ask("review", SERVER, "mrerp"),
     "ERR_TAX_ID_INVALID": ask("review", SERVER, "mrerp"),
     "ERR_DATE_FUTURE": ask("review", SERVER, "mrerp"),
 }

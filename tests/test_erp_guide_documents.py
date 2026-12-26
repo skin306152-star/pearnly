@@ -268,10 +268,10 @@ class Review(Base):
         self.assertEqual((STATE["saved"][-1]["doc_no"], STATE["saved"][-1]["lines"][0]["qty"]), ("IV-9", "3"))
         self.assertEqual(G.edit(CTX, "I:LI-1", "total", "1"), {"refused": G.COMPUTED})
         self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.amount", "1"), {"refused": G.COMPUTED})
-        # 12-04 真机 E9：数量 / 单价不是数字不存、回「单号、日期或金额有误」（存进去取卡和确定都会出错）；说明照存
+        # 12-04 真机 E9：数量 / 单价不是数字不存、回「金额无效」（存进去取卡和确定都会出错）；说明照存
         saved = len(STATE["saved"])
-        self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.qty", "abc"), {"refused": G.BLOCKING})
-        self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.unit_price", "1,2x"), {"refused": G.BLOCKING})
+        self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.qty", "abc"), {"refused": G.AMOUNT_INVALID})
+        self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.unit_price", "1,2x"), {"refused": G.AMOUNT_INVALID})
         self.assertEqual(len(STATE["saved"]), saved)
         G.edit(CTX, "I:LI-1", "lines.0.qty", "2.5")
         self.assertEqual(STATE["saved"][-1]["lines"][0]["qty"], "2.5")
@@ -304,8 +304,8 @@ class Review(Base):
         intake.totals = lambda doc, result: {} if any(Decimal(str(line.get("qty") or 0)) <= 0 for line in result["lines"]) \
             else {"grand_total": "107.00"}
         saved = len(STATE["saved"])
-        self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.qty", "0"), {"refused": G.BLOCKING})
-        self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.qty", "-1"), {"refused": G.BLOCKING})
+        self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.qty", "0"), {"refused": G.AMOUNT_INVALID})
+        self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.qty", "-1"), {"refused": G.AMOUNT_INVALID})
         self.assertEqual(len(STATE["saved"]), saved)
         G.edit(CTX, "I:LI-1", "lines.0.qty", "4")
         self.assertEqual(STATE["saved"][-1]["lines"][0]["qty"], "4")

@@ -61,7 +61,7 @@ def grade(
 
     direction:judge_direction 给的 route(purchase/expense=可入账)。非可入账 → 不自动过账,落草稿。
     confidence_band:OCR band(文路无图,传 'high' 视为 L1 确定解析)。
-    require_invoice_no:调用方已判定这类票没印票号不算缺时传 False(`preflight._needs_number`)。
+    require_invoice_no:调用方已判定这类票没印票号不算缺时传 False(`ledger.needs_number`)。
     require_category:文路要求命中分类才 post(关键词可靠);图路发票难自动归类,传 False 不拦。
     """
     reasons: list[str] = []

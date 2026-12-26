@@ -980,6 +980,7 @@ Method,Method
 Mirror,Mirror
 Mismatch,Mismatch
 Missing Values Required,Missing Values Required
+"Missing: Before VAT, VAT. Add it and submit again","Missing: Before VAT, VAT. Add it and submit again"
 Mode of Payment,Mode of Payment
 Modes of Payment,Modes of Payment
 Month,Month
@@ -3090,6 +3091,7 @@ mrerp.error.ERR_NO_CLIENT,The customer is missing. Choose the customer and submi
 mrerp.error.ERR_NO_CUSTOMER_MAPPING,This customer has no match in MR.ERP. Choose the customer and submit again
 mrerp.error.ERR_NO_INVOICE_DATE,The invoice date is missing or unreadable. Fill it in and submit again
 mrerp.error.ERR_NO_INVOICE_NO,The invoice number is missing. Add it and submit again.
+mrerp.error.ERR_NO_SUBTOTAL_VAT,"Missing: Before VAT, VAT. Add it and submit again"
 mrerp.error.ERR_NO_SUPPLIER,This supplier is not in MR.ERP. Check the supplier name and tax ID
 mrerp.error.ERR_NO_TOTAL_AMOUNT,The total is missing. Add it and submit again
 mrerp.error.ERR_QTY_UNREADABLE,A line quantity cannot be read. Correct it and submit again

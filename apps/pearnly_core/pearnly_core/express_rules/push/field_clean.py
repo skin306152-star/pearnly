@@ -83,6 +83,35 @@ def clean_branch_no(raw) -> str:
     return branch_number(raw)
 
 
+def supplier_name(history, fields) -> str:
+    """写进载荷的供应商名：已核验的税局官方抬头优先，否则票面卖方名（清洗后；没有回空）。"""
+    official = history.get("seller_name_official") if history.get("seller_name_verified") else None
+    return clean_seller(official or fields.get("seller_name") or history.get("seller_name"))
+
+
+def buyer_name_raw(history, fields):
+    """票面买方名（没清洗：现金客户「เงินสด」会被清洗当噪声抹掉，销项要先认它）。"""
+    return fields.get("buyer_name") or fields.get("customer_name") or history.get("buyer_name")
+
+
+def buyer_tax(fields) -> str:
+    return clean_tax_id(fields.get("buyer_tax") or fields.get("buyer_tax_id") or fields.get("customer_tax"))
+
+
+# 现金客户的写法（销项专用）
+CASH_BUYER_TOKENS = frozenset({"เงินสด", "ขายสด", "cash"})
+
+
+def is_cash_buyer(raw) -> bool:
+    return str(raw or "").strip().lower() in CASH_BUYER_TOKENS
+
+
+def buyer_unnamed(history, fields) -> bool:
+    """有税号却没有名称的客户（写不了）；名称税号都没有的是散客、记现金客户，不算。"""
+    raw = buyer_name_raw(history, fields)
+    return bool(buyer_tax(fields)) and not clean_seller(raw) and not is_cash_buyer(raw)
+
+
 def clean_seller(raw) -> str:
     """卖家清洗:剥空白;纯金额/字段标签/完整日期/无内容/过短(<2)→ ''(不展示假值)。
 

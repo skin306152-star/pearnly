@@ -132,6 +132,8 @@
 		if (!code) return text ? __(text) : text;
 		const account = code === "ACCOUNT_NOT_POSTABLE" && account_refusal(text);
 		if (account) return account;
+		const lacking = code === "low_confidence" && missing_items(text);
+		if (lacking) return lacking;
 		// 小助手回报的码是大写（`[ENTRY_NOT_BALANCED]`），词条有的是小写（`intake.error.entry_not_balanced`）：两种都认。
 		for (const key of [`intake.error.${code}`, `intake.error.${code.toLowerCase()}`]) {
 			const translated = __(key);
@@ -139,6 +141,16 @@
 		}
 		// 小助手回报的「[码] 原文」没有词条：不露原文（12-03 NLT），同服务端 `export_facts.reason_text`
 		return /^\[[A-Z0-9_]+\]/.test(text) ? __("Failed") : __(text);
+	};
+	/** 票上缺了哪几项（`low_confidence:<项>,<项>`）：同服务端 `express_rules.push.missing`（表与次序契约测试比对）；分不出的旧码回空，照原来那句。 */
+	const MISSING = {supplier_missing: "guide_missing_supplier", customer_missing: "guide_missing_customer",
+		invoice_no_missing: "guide_missing_number", date_missing: "guide_missing_date", total_missing: "guide_missing_total",
+		subtotal_missing: "guide_missing_subtotal", vat_missing: "guide_missing_vat", lines_missing: "guide_missing_lines"};
+	const missing_items = text => {
+		const items = text.slice(text.indexOf(":") + 1).split(",");
+		if (!items.every(item => Object.hasOwn(MISSING, item))) return "";
+		const joiner = ["zh", "ja"].includes(String(frappe.boot.lang || "").slice(0, 2)) ? "、" : ", ";
+		return __("intake.error.missing", [items.map(item => __(MISSING[item])).join(joiner)]).replace("..", ".");  // 英文「Document no.」后只留一个句点
 	};
 	/** 科目不能记账：同服务端 `express_rules.push.account_refusal`（自己选的科目 / 账套设置的科目两句，契约测试比对）。 */
 	const ACCOUNT_SETTINGS = [["deferred_input_vat", /deferred input VAT account '(.*?)'/],

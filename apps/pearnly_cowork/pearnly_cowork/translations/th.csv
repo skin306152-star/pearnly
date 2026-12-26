@@ -1127,6 +1127,8 @@ Minimum Stock,สต็อกขั้นต่ำ
 Mirror,มิเรอร์
 Mismatched,ไม่ตรงกัน
 Missing page,หน้าขาดหาย
+"Missing: Before VAT, VAT. Add it and submit again","ไม่มีข้อมูลยอดก่อนภาษี, ภาษีมูลค่าเพิ่ม กรุณาเพิ่มแล้วส่งใหม่"
+Missing: {0}. Add it and submit again,ไม่มีข้อมูล{0} กรุณาเพิ่มแล้วส่งใหม่
 Modified at (UTC),เวลาแก้ไข (UTC)
 Month,เดือน
 Month paid,เดือนที่จ่ายเงินได้
@@ -3746,6 +3748,7 @@ intake.error.ERR_NO_CLIENT,ไม่มีข้อมูลลูกค้า �
 intake.error.ERR_NO_CUSTOMER_MAPPING,ไม่มีข้อมูลลูกค้านี้ใน MR.ERP กรุณาเลือกลูกค้าแล้วส่งใหม่
 intake.error.ERR_NO_INVOICE_DATE,ไม่มีวันที่เอกสารหรืออ่านไม่ได้ กรุณากรอกแล้วส่งใหม่
 intake.error.ERR_NO_INVOICE_NO,ไม่มีเลขที่เอกสาร กรุณาเพิ่มแล้วส่งใหม่
+intake.error.ERR_NO_SUBTOTAL_VAT,"ไม่มีข้อมูลยอดก่อนภาษี, ภาษีมูลค่าเพิ่ม กรุณาเพิ่มแล้วส่งใหม่"
 intake.error.ERR_NO_SUPPLIER,ไม่มีผู้จำหน่ายนี้ใน MR.ERP กรุณาตรวจสอบชื่อและเลขประจำตัวผู้เสียภาษี
 intake.error.ERR_NO_TOTAL_AMOUNT,ไม่มียอดรวม กรุณาเพิ่มแล้วส่งใหม่
 intake.error.ERR_PAYLOAD_VERSION,CC เดสก์ท็อปเป็นรุ่นเก่า กรุณาอัปเดตแล้วส่งใหม่
@@ -3831,6 +3834,7 @@ intake.error.items_incomplete,บางรายการไม่มีชื�
 intake.error.items_mismatch,ยอดรวมรายการไม่ตรงกับยอดในเอกสาร กรุณาแก้รายการแล้วส่งใหม่
 intake.error.location_not_chosen,กรุณาเลือกคลังสินค้า
 intake.error.low_confidence,ข้อมูลบางช่องยังยืนยันไม่ได้ กรุณาตรวจสอบกับต้นฉบับแล้วส่งใหม่
+intake.error.missing,ไม่มีข้อมูล{0} กรุณาเพิ่มแล้วส่งใหม่
 intake.error.mrerp_credit_note,ใบลดหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
 intake.error.mrerp_currency_not_thb,ส่งเข้า MR.ERP ได้เฉพาะเอกสารสกุลเงินบาท
 intake.error.mrerp_debit_note,ใบเพิ่มหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง

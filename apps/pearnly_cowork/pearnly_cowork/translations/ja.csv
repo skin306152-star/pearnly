@@ -1127,6 +1127,8 @@ Minimum Stock,最低在庫
 Mirror,ミラー
 Mismatched,不一致
 Missing page,ページ欠落
+"Missing: Before VAT, VAT. Add it and submit again",税抜、税額がありません。追加して再送信してください
+Missing: {0}. Add it and submit again,{0}がありません。追加して再送信してください
 Modified at (UTC),更新日時（UTC）
 Month,月
 Month paid,支払月
@@ -3746,6 +3748,7 @@ intake.error.ERR_NO_CLIENT,顧客がありません。顧客を選択して再�
 intake.error.ERR_NO_CUSTOMER_MAPPING,この顧客は MR.ERP に対応する顧客がありません。顧客を選んで再送信してください
 intake.error.ERR_NO_INVOICE_DATE,伝票日付がないか読み取れません。入力して再送信してください
 intake.error.ERR_NO_INVOICE_NO,請求書番号がありません。追加して再送信してください
+intake.error.ERR_NO_SUBTOTAL_VAT,税抜、税額がありません。追加して再送信してください
 intake.error.ERR_NO_SUPPLIER,この仕入先は MR.ERP にありません。仕入先名と税番号を確認してください
 intake.error.ERR_NO_TOTAL_AMOUNT,合計がありません。追加して再送信してください
 intake.error.ERR_PAYLOAD_VERSION,CC デスクトップが古いバージョンです。更新して再送信してください
@@ -3831,6 +3834,7 @@ intake.error.items_incomplete,品名または金額のない明細がありま�
 intake.error.items_mismatch,明細の合計が伝票の金額と合いません。明細を直して再送信してください
 intake.error.location_not_chosen,倉庫を選んでください
 intake.error.low_confidence,不確かな項目があります。原本と照合して再送信してください
+intake.error.missing,{0}がありません。追加して再送信してください
 intake.error.mrerp_credit_note,返品・値引伝票は MR.ERP で手動で処理してください
 intake.error.mrerp_currency_not_thb,MR.ERP に送れるのはタイバーツの伝票だけです
 intake.error.mrerp_debit_note,追加請求伝票は MR.ERP で手動で処理してください

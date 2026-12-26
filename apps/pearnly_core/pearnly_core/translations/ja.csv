@@ -454,6 +454,8 @@ Input VAT,仮払消費税
 Intake Workbench,取り込みワークベンチ
 Integrations,連携
 "Invalid Filters for field {0}. Filters must be a list of filters, where each filter is a list with four values: doctype, fieldname, operator, and value.",フィールド {0} のフィルタが無効です。各フィルタはドキュメントタイプ・フィールド名・演算子・値の4値のリストである必要があります
+Invalid amount,金額が正しくありません
+Invalid date,日付が無効です
 Invalid push channel,送信チャネルが不正です
 Invited By,招待者
 Invoice No. / Count,請求書
@@ -534,6 +536,7 @@ Max Payload Version,最大ペイロードバージョン
 Max Retries,最大再試行
 "Message too long, up to {0} characters",メッセージが長すぎます（{0} 文字まで）
 Missing code or state,code または state がありません
+Missing: {0},{0}がありません
 Month,月
 Most used fitting group in the account set,会計データで最も使われている適合グループ
 My Profile,個人プロフィール
@@ -1440,17 +1443,20 @@ guide.reason.account_period_mismatch,期間が一致しません
 guide.reason.already_entered,記帳済み
 guide.reason.already_queued,待機中
 guide.reason.already_written,記帳済み
+guide.reason.amount_invalid,金額が正しくありません
 guide.reason.blocking,番号・日付・金額に誤り
 guide.reason.credit_note,返品・値引伝票は Express で手動で処理してください
 guide.reason.currency_not_thb,Express に送れるのはタイバーツの伝票だけです
 guide.reason.date_future,伝票日付が未来です。直して再送信してください
 guide.reason.date_implausible,伝票日付がおかしいようです。確認して再送信してください
+guide.reason.date_invalid,日付が無効です
 guide.reason.debit_note,追加請求伝票は Express で手動で処理してください
 guide.reason.failed,処理エラー
 guide.reason.held,選択待ち
 guide.reason.last_write_result_unknown,結果不明
 guide.reason.ledger_needed,帳簿未選択
 guide.reason.left_out,記帳しない
+guide.reason.missing,{0}がありません
 guide.reason.moved_to_not_entered,記帳しない
 guide.reason.mrerp_credit_note,返品・値引伝票は MR.ERP で手動で処理してください
 guide.reason.mrerp_currency_not_thb,MR.ERP に送れるのはタイバーツの伝票だけです
@@ -1492,6 +1498,14 @@ guide.why.payment.rule,書類の種類から判断
 guide.why.remembered,前回の選択を記憶
 guide.why.rule,ルールで判断
 guide.why.suggested,過去の記帳から提案
+guide_missing_customer,顧客
+guide_missing_date,日付
+guide_missing_lines,明細
+guide_missing_number,伝票番号
+guide_missing_subtotal,税抜
+guide_missing_supplier,仕入先
+guide_missing_total,合計
+guide_missing_vat,税額
 home.balance.title,口座残高
 home.balance.used,今月 {0} 枚使用 · プラン {1}、今サイクル残り {2} 枚
 home.balance.usedNoPlan,今月 {0} 枚使用 · 未登録の従量課金

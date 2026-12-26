@@ -1521,6 +1521,7 @@ CC Desktop could not write this invoice. It is retried automatically	CC 桌面�
 The result is not confirmed. Check in Express before sending again	结果未确认，请先在 Express 中核对，再决定是否重新推送	ยังไม่ยืนยันผลการส่ง กรุณาตรวจสอบใน Express ก่อนตัดสินใจส่งใหม่	結果が確認できません。Express で確認してから再送信してください	intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN
 The result is not confirmed. Check in Express before sending again	结果未确认，请先在 Express 中核对，再决定是否重新推送	ยังไม่ยืนยันผลการส่ง กรุณาตรวจสอบใน Express ก่อนตัดสินใจส่งใหม่	結果が確認できません。Express で確認してから再送信してください	intake.error.confirmed_push_unacked
 Some fields are uncertain. Check them against the original and submit again	部分字段无法确认，请对照原件核对后重新提交	ข้อมูลบางช่องยังยืนยันไม่ได้ กรุณาตรวจสอบกับต้นฉบับแล้วส่งใหม่	不確かな項目があります。原本と照合して再送信してください	intake.error.low_confidence
+Missing: {0}. Add it and submit again	缺少{0}，请补充后重新提交	ไม่มีข้อมูล{0} กรุณาเพิ่มแล้วส่งใหม่	{0}がありません。追加して再送信してください	intake.error.missing
 Only invoices in Thai baht can be sent to Express	仅泰铢发票可推送至 Express	ส่งเข้า Express ได้เฉพาะเอกสารสกุลเงินบาท	Express に送れるのはタイバーツの伝票だけです	intake.error.currency_not_thb
 The invoice date is in the future. Correct it and submit again	票面日期晚于当前日期，请更正后重新提交	วันที่เอกสารเป็นวันในอนาคต กรุณาแก้แล้วส่งใหม่	伝票日付が未来です。直して再送信してください	intake.error.date_future
 The invoice date looks wrong. Correct it and submit again	票面日期可能有误，请核对后重新提交	วันที่เอกสารอาจไม่ถูกต้อง กรุณาตรวจสอบแล้วส่งใหม่	伝票日付がおかしいようです。確認して再送信してください	intake.error.date_implausible
@@ -2418,6 +2419,7 @@ A line quantity cannot be read. Correct it and submit again	明细数量无法�
 This customer has no match in MR.ERP. Choose the customer and submit again	MR.ERP 中没有此客户的对应档案，请选择客户后重新提交	ไม่มีข้อมูลลูกค้านี้ใน MR.ERP กรุณาเลือกลูกค้าแล้วส่งใหม่	この顧客は MR.ERP に対応する顧客がありません。顧客を選んで再送信してください	intake.error.ERR_NO_CUSTOMER_MAPPING
 This supplier is not in MR.ERP. Check the supplier name and tax ID	MR.ERP 中没有此供应商，请核对供应商名称和税号	ไม่มีผู้จำหน่ายนี้ใน MR.ERP กรุณาตรวจสอบชื่อและเลขประจำตัวผู้เสียภาษี	この仕入先は MR.ERP にありません。仕入先名と税番号を確認してください	intake.error.ERR_NO_SUPPLIER
 The total is missing. Add it and submit again	缺少合计金额，请补充后重新提交	ไม่มียอดรวม กรุณาเพิ่มแล้วส่งใหม่	合計がありません。追加して再送信してください	intake.error.ERR_NO_TOTAL_AMOUNT
+Missing: Before VAT, VAT. Add it and submit again	缺少税前、税额，请补充后重新提交	ไม่มีข้อมูลยอดก่อนภาษี, ภาษีมูลค่าเพิ่ม กรุณาเพิ่มแล้วส่งใหม่	税抜、税額がありません。追加して再送信してください	intake.error.ERR_NO_SUBTOTAL_VAT
 This MR.ERP account is in use. Send again later	此 MR.ERP 账号正在使用中，请稍后重新推送	บัญชี MR.ERP นี้กำลังใช้งานอยู่ กรุณาส่งใหม่ภายหลัง	この MR.ERP アカウントは使用中です。後で再送信してください	intake.error.ERR_SESSION_LOCK
 MR.ERP does not support this tax rate. Check it and submit again	MR.ERP 不支持此税率，请核对税率后重新提交	MR.ERP ไม่รองรับอัตราภาษีนี้ กรุณาตรวจสอบแล้วส่งใหม่	MR.ERP はこの税率に対応していません。確認して再送信してください	intake.error.ERR_TAX_RATE_INVALID
 Could not connect to MR.ERP	无法连接 MR.ERP	เชื่อมต่อ MR.ERP ไม่ได้	MR.ERP に接続できません	intake.error.ERR_TECHNICAL

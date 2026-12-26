@@ -77,11 +77,13 @@ from pearnly_core.express_rules.push.posting_profile import (
 )
 from pearnly_core.express_rules.push.stock_acc_group import remembered_group, resolve_stock_acc_group
 from pearnly_core.express_rules.push.field_clean import (
+    buyer_name_raw,
+    buyer_tax,
     clean_address,
     clean_branch_no,
     clean_invoice_no,
     clean_seller,
-    clean_tax_id,
+    is_cash_buyer,
 )
 
 
@@ -90,18 +92,12 @@ from pearnly_core.express_rules.push.field_clean import (
 # "เงินสด"/"cash")误当噪声抹空 → 触发 confirm 的 vendor_missing。这里对销项直接认现金客户:
 # 用现成档(customer_new=False · 不新建 · 不冒重客户),让记账挂到固定现金客户名下。
 CASH_CUSTOMER_NAME = "เงินสด"
-_CASH_BUYER_TOKENS = frozenset({"เงินสด", "ขายสด", "cash"})
 
 # 每批「库存」过账开关(录入向导 step① · 仅 Express 销项)选中时,商品明细行的写入模式。
 # 小助手 1.1.39 起认它:按真实 STKTYP=0 进销存出库 + 移动加权成本结转 COGS;非真库存品它
 # 自退 needs_review。与画像框架的 ITEM_MODE_STOCK(采购侧 · 本期不发)分属两条路 —— 这条是
 # 用户对本批显式指定的销项路,不经指纹推断。缺省仍走销售·服务(item_mode_for · 行为不变)。
 # ITEM_MODE_STOCK_SALE 定义在 common(与 ITEM_MODE_STOCK 并列),这里照名导入,老调用点不动。
-
-
-def _is_cash_buyer(raw: Any) -> bool:
-    """买方是否为现金客人(销项专用判定)。"""
-    return str(raw or "").strip().lower() in _CASH_BUYER_TOKENS
 
 
 def _resolve_customer(
@@ -268,16 +264,14 @@ def build_express_sales_payload(
         if not vat_acc:
             return fail("no_output_vat_account")
 
-    raw_buyer = fields.get("buyer_name") or fields.get("customer_name") or history.get("buyer_name")
-    tax_id = clean_tax_id(
-        fields.get("buyer_tax") or fields.get("buyer_tax_id") or fields.get("customer_tax")
-    )
+    raw_buyer = buyer_name_raw(history, fields)
+    tax_id = buyer_tax(fields)
     address = clean_address(fields.get("buyer_addr"))
     branch = clean_branch_no(fields.get("buyer_branch"))
     # 票面没有买方（门店简易税票开给散客：没名字也没税号）同现金客户：记到账套的现金客户，不建新客户、不拦
     # （10-09 实测停在 vendor_missing）。有税号却没名字的照旧按客户找 / 建。
     walk_in = not clean_seller(raw_buyer) and not tax_id
-    if walk_in or _is_cash_buyer(raw_buyer):
+    if walk_in or is_cash_buyer(raw_buyer):
         name = CASH_CUSTOMER_NAME
         # 现金/散客客户用现成档(不新建)→ 不带地址(简易税票无须买方地址)。
         customer = {

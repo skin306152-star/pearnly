@@ -1971,6 +1971,7 @@ The invoice date is missing or unreadable. Fill it in and submit again	票面日
 The invoice number is missing. Add it and submit again.	缺少发票号，请补充后重新提交	ไม่มีเลขที่เอกสาร กรุณาเพิ่มแล้วส่งใหม่	請求書番号がありません。追加して再送信してください	mrerp.error.ERR_NO_INVOICE_NO
 This supplier is not in MR.ERP. Check the supplier name and tax ID	MR.ERP 中没有此供应商，请核对供应商名称和税号	ไม่มีผู้จำหน่ายนี้ใน MR.ERP กรุณาตรวจสอบชื่อและเลขประจำตัวผู้เสียภาษี	この仕入先は MR.ERP にありません。仕入先名と税番号を確認してください	mrerp.error.ERR_NO_SUPPLIER
 The total is missing. Add it and submit again	缺少合计金额，请补充后重新提交	ไม่มียอดรวม กรุณาเพิ่มแล้วส่งใหม่	合計がありません。追加して再送信してください	mrerp.error.ERR_NO_TOTAL_AMOUNT
+Missing: Before VAT, VAT. Add it and submit again	缺少税前、税额，请补充后重新提交	ไม่มีข้อมูลยอดก่อนภาษี, ภาษีมูลค่าเพิ่ม กรุณาเพิ่มแล้วส่งใหม่	税抜、税額がありません。追加して再送信してください	mrerp.error.ERR_NO_SUBTOTAL_VAT
 This MR.ERP account is in use. Send again later	此 MR.ERP 账号正在使用中，请稍后重新推送	บัญชี MR.ERP นี้กำลังใช้งานอยู่ กรุณาส่งใหม่ภายหลัง	この MR.ERP アカウントは使用中です。後で再送信してください	mrerp.error.ERR_SESSION_LOCK
 MR.ERP does not support this tax rate. Check it and submit again	MR.ERP 不支持此税率，请核对税率后重新提交	MR.ERP ไม่รองรับอัตราภาษีนี้ กรุณาตรวจสอบแล้วส่งใหม่	MR.ERP はこの税率に対応していません。確認して再送信してください	mrerp.error.ERR_TAX_RATE_INVALID
 Could not connect to MR.ERP	无法连接 MR.ERP	เชื่อมต่อ MR.ERP ไม่ได้	MR.ERP に接続できません	mrerp.error.ERR_TECHNICAL

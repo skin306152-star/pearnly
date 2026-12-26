@@ -162,6 +162,29 @@ def check(row: Mapping[str, Any], unsettled: Mapping[str, str] | None = None) ->
     return {"marks": marks, "cells": cells, "blocking": blocking}
 
 
+def blocked_text(row: Mapping[str, Any], translate, lang) -> str:
+    """这一行为什么写不了（``blocking`` 的格）：没填的一次说全「缺少单号、供应商」，日期、金额填错的各一句，「 · 」隔开（用户 12-26：
+    原来一律「单号、日期或金额有误」）。产品对某一格另有现成说法的（票面合计）放在 ``blocking_text``，照用。说不出的回空。"""
+    from pearnly_core.express_rules.push import missing
+
+    lacks = {"doc_no": missing.NUMBER, "party_name": missing.CUSTOMER if row.get("direction") == "sales" else missing.SUPPLIER,
+             "lines": missing.LINES, "date": missing.DATE}
+    face_now, given = row.get("face") or {}, row.get("blocking_text") or {}
+    lacking, wrong = [], []
+    for field in row.get("blocking") or ():
+        if given.get(field):
+            wrong.append(str(given[field]))
+        elif field in lacks and not (field == "date" and _text(face_now.get("date"))):
+            lacking.append(lacks[field])
+        elif field == "date":
+            wrong.append(str(translate("guide.reason.date_invalid")))
+        elif field in MONEY_FIELDS or field.startswith("lines."):
+            wrong.append(str(translate("guide.reason.amount_invalid")))
+    said = [str(translate("guide.reason.missing")).format(missing.words([item for item in missing.WORDS if item in lacking], translate, lang))] \
+        if lacking else []
+    return " · ".join(dict.fromkeys(said + wrong))
+
+
 def line_op(field: Any) -> Tuple[str, int]:
     """明细的加行 / 删行操作：``("add", -1)``、``("remove", 行号)``；别的格回 ``("", -1)``。"""
     text = str(field or "")

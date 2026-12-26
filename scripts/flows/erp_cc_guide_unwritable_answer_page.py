@@ -50,6 +50,8 @@ def judge(params, results, camera_code=None):
          "ok": len(titles) >= 4 and len(set(titles)) == len(titles) and not asked.get("stuck") and not asked.get("left")},
         {"case": "复核卡：只列丙（有供应商的那张）", "seen": review,
          "ok": bool(review.get("review")) and review.get("docs") == [params["ids"][2]]},
+        {"case": "留下的甲、乙写明缺的是供应商，不再只说「部分字段无法确认」（用户 12-26）", "seen": review.get("text"),
+         "ok": "缺少供应商" in (review.get("text") or "") and "部分字段无法确认" not in (review.get("text") or "")},
     ]
 
 

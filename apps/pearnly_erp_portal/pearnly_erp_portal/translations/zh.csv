@@ -980,6 +980,7 @@ Method,付款方式
 Mirror,镜像
 Mismatch,不一致
 Missing Values Required,缺少必填项
+"Missing: Before VAT, VAT. Add it and submit again",缺少税前、税额，请补充后重新提交
 Mode of Payment,付款方式
 Modes of Payment,付款方式
 Month,月份
@@ -3090,6 +3091,7 @@ mrerp.error.ERR_NO_CLIENT,缺少客户，请选择客户后重新提交
 mrerp.error.ERR_NO_CUSTOMER_MAPPING,MR.ERP 中没有此客户的对应档案，请选择客户后重新提交
 mrerp.error.ERR_NO_INVOICE_DATE,票面日期缺失或无法识别，请补填后重新提交
 mrerp.error.ERR_NO_INVOICE_NO,缺少发票号，请补充后重新提交
+mrerp.error.ERR_NO_SUBTOTAL_VAT,缺少税前、税额，请补充后重新提交
 mrerp.error.ERR_NO_SUPPLIER,MR.ERP 中没有此供应商，请核对供应商名称和税号
 mrerp.error.ERR_NO_TOTAL_AMOUNT,缺少合计金额，请补充后重新提交
 mrerp.error.ERR_QTY_UNREADABLE,明细数量无法识别，请更正后重新提交

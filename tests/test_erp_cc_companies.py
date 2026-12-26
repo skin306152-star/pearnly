@@ -1292,6 +1292,7 @@ class PendingTests(unittest.TestCase):
         codes = set(re.findall(r'\bfail\("([a-z][a-z0-9_]*)"', source)) | set(re.findall(r'"([a-z][a-z0-9_]*):" \+', source))
         ledger = (rules / "push/ledger.py").read_text(encoding="utf-8").split("EXPRESS_REASON = {", 1)[1].split("}", 1)[0]
         codes |= {value.split(":")[0] for value in re.findall(r':\s*"([a-z][a-z0-9_:]*)"', ledger)}
+        codes.add(re.search(r'CODE = "([a-z_]+)"', (rules / "push/missing.py").read_text(encoding="utf-8")).group(1))
         self.assertIn("low_confidence", codes)
         self.assertIn("bad_or_missing_date", codes)
         table = {key: values[0] for key, values in keys.items()}

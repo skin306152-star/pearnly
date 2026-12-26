@@ -12,6 +12,7 @@ USER_DATA_ERROR_CODES = {
     "ERR_NO_INVOICE_DATE",
     "ERR_NO_TOTAL_AMOUNT",
     "ERR_AMOUNTS_NOT_CLOSED",  # 写账前通用护栏（`tax_documents.ledger_guard`）：票面金额对不上
+    "ERR_NO_SUBTOTAL_VAT",  # 同上：完整税票只读到合计，没有税前和税额（12-26 从上一条分出来，说清缺的是哪两项）
     "ERR_NEGATIVE_AMOUNT",
     # 明细印了数量 / 单价却读不懂、又没有行金额（主会话 11-19：不按 0 写，要人改这一格）
     "ERR_QTY_UNREADABLE",
