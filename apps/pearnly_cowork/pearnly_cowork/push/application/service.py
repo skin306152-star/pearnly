@@ -35,7 +35,7 @@ from pearnly_cowork.push.express import goods_posting
 from pearnly_core.express_rules.push import payment as payment_rules
 from pearnly_core.express_rules.push import book_questions, line_basis, new_item_negallow, pay_method, service_vat
 from pearnly_cowork.push.express import pushed as pushed_rules
-from pearnly_core.express_rules.push import address_cut, written_check
+from pearnly_core.express_rules.push import address_cut, cost_recalc, written_check
 from pearnly_core.express_rules.push import question_context
 from pearnly_core.express_rules.push.common import SRC_CATEGORY, resolve_account_sourced
 from pearnly_core.express_rules.push.prepare import prepare_express
@@ -1801,6 +1801,11 @@ def _entered(row, rules_now=None):
     cut = address_cut.text(address_cut.of(response.get("meta") if isinstance(response, dict) else None), _)
     if cut:
         item["address_cut"] = cut
+    # 跟着重算了成本的旧单、没能重算的存货（12-26）：同样随写成结果说出来
+    for rule in (cost_recalc.Left, cost_recalc.Done):
+        said = rule.text(rule.of(response.get("meta") if isinstance(response, dict) else None), _)
+        if said:
+            item[rule.META] = said
     # 数字会计员第 3 期第 13 条：自动推的单说清是哪一类、按哪一档、谁触发的；写完核对的结论（只防写入走样与挂错对方）
     automation = target.get("automation") if isinstance(target, dict) else None
     if isinstance(automation, dict):

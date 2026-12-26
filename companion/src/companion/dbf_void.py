@@ -630,6 +630,13 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
                 log.warning("void %s: cost chain of %s not replayed from %s: %s", docnum, key[0], first["DOCDAT"], left)
                 stock_recost.note_left(recorder, key[0], first["DOCDAT"], left.why)
                 result = None
+            if result is not None and any(value for _day, _loc, value in result.worth) \
+                    and stock_location._file(account_dir, stock_location.TABLE) is not None:
+                # 旧行的货值变动要记进它自己那一期的各仓货值，记不了（日期不在会计日历里）就不重算
+                calendar = fiscal_period.load(account_dir)
+                if calendar is None or any(value and calendar.locate(day) is None for day, _loc, value in result.worth):
+                    stock_recost.note_left(recorder, key[0], first["DOCDAT"], stock_recost.WHY_PERIOD)
+                    result = None
             if result is not None:
                 recost[key], plain[key] = result, new
                 new = replace(new, head=result.end.head, bal=result.end.bal, val=result.end.val, marked=result.end.marked)

@@ -62,6 +62,7 @@ WHY_LONG = "too_many_rows"
 WHY_KIND = "kind_without_sample"  # 要改的行型还没有 Express 的样本
 WHY_VOUCHER = "voucher_lines"     # 凭证里找不到要改的那一对成本行
 WHY_OWN = "own_rows"              # 本单自己的行重走出来与已经记的不同
+WHY_PERIOD = "period_values"      # 旧行的日期不在会计日历里（或这张单没带仓位）：各仓当期货值没处记
 
 _CENT = Decimal("0.01")
 _NEAR = Decimal("0.005")
@@ -297,6 +298,8 @@ def _not_behind_the_lot_in_use(window: List[Card], own_moves, now: Optional[stoc
         after = next((card for card in window if card.move.head > move.head), None)
         if after is not None:
             head, bal = stock_chain.unmark(str(after.raw.get("MLOTNUM") or ""))[0], _dec(after.raw.get("MREMBAL"))
+            if head == after.move.head and bal == after.move.qty:
+                continue   # 后面那一行是还一个没动的第一批（记的是它自己）：前面没有出库取过它，补录的这一批排到它前面就是了
         elif now is not None:
             head, bal = now.head, now.bal
         else:
@@ -450,16 +453,20 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
             adjust[(card.docnum, inventory)] = adjust.get((card.docnum, inventory), Decimal(0)) + new - old
     books = _journal(account_dir, {key[0] for key in deltas} | {key[0] for key in adjust})
     planned: List[Tuple[int, dict, Optional[Decimal]]] = []
+    # 几个键可能落到同一行（两件货科目不同、凭证里却合在一行）：先认出各是哪一行，按行把差额合起来，一行只改一次
+    lines: Dict[int, Tuple[str, dict, Decimal]] = {}
     for (voucher, seqit, side, account), delta in deltas.items():
         if not delta:
             continue
         hit = _line(books[voucher], seqit, side, account)
         if hit is None or hit[1].get("AMOUNT") is None:   # 金额是空白的行（作废过的凭证）不改
             raise Left(WHY_VOUCHER, f"{voucher} {seqit}/{side}", voucher)
-        amount = _q2(_dec(hit[1].get("AMOUNT")) + delta)
+        lines[hit[0]] = (voucher, hit[1], lines.get(hit[0], (voucher, hit[1], Decimal(0)))[2] + delta)
+    for number, (voucher, row, delta) in lines.items():
+        amount = _q2(_dec(row.get("AMOUNT")) + delta)
         if amount <= 0:   # 成本行减到 0 或翻面：Express 怎么记没有样本
-            raise Left(WHY_VOUCHER, f"{voucher} {seqit}/{side} would be {amount}", voucher)
-        planned.append((hit[0], hit[1], amount))
+            raise Left(WHY_VOUCHER, f"{voucher} line {number} would be {amount}", voucher)
+        planned.append((number, row, amount))
     for (voucher, inventory), delta in adjust.items():
         if not delta:
             continue
