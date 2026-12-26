@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from cc_lib import JS
 
-LEFT = 40  # 秒：打开页面后还算在线多久（在线窗口 180 秒，先把最近报到拨到 180 - LEFT 秒前）
+LEFT = 90  # 秒：备完数据后还算在线多久（在线窗口 180 秒，先把最近报到拨到 180 - LEFT 秒前）。要容得下打开页面、读到第一眼；
+# 原来 40 秒，GitHub 上慢的那份机器一格走了 46.9 秒，没打开完就离线了（12-25）
+GONE_WAIT = LEFT + 40  # 秒：第二步最多等状态行自己变多久，比 LEFT 多出页面下一次读到的时间
 LINE = ("const line=()=>[...document.querySelectorAll('.aui-thread-root *')].filter(e=>!e.children.length||e.children.length<4)"
         ".map(e=>e.textContent.trim()).filter(t=>/0\\/1/.test(t)).sort((a,b)=>a.length-b.length)[0]||'';")
 
@@ -17,7 +19,7 @@ def steps(name):
     return [
         {"name": "还在线", "shot": True, "file": "1-online", "js": JS + named + "await until(()=>line(),160); return {line: line()};"},
         {"name": "满三分钟没报到", "shot": True, "file": "2-gone", "js": JS + named +
-         "for(let i=0;i<80&&!line().includes(NAME);i++) await sleep(1000); return {line: line()};"},
+         f"for(let i=0;i<{GONE_WAIT}&&!line().includes(NAME);i++) await sleep(1000); " + "return {line: line()};"},
     ]
 
 
