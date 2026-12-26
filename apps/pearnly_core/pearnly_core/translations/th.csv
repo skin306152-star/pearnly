@@ -211,6 +211,8 @@ Continue,ดำเนินการต่อ
 Conversation not found,ไม่พบการสนทนา
 Copy,คัดลอก
 Cost of goods sold,ต้นทุนขาย
+Costs of {0} from {1} were not recalculated. Recalculate this item's stock in Express (4 → 7 → 4),ต้นทุนของ {0} ตั้งแต่ {1} ยังไม่ได้คำนวณใหม่ โปรดคำนวณยอดคงเหลือสินค้านี้ใน Express (4 → 7 → 4)
+Costs of {0} from {1} were not recalculated. Run the stock recalculation for this item in Express (menu 4 → 7 → 4),ต้นทุนของ {0} ตั้งแต่ {1} ยังไม่ได้คำนวณใหม่ โปรดสั่งคำนวณยอดคงเหลือสินค้ารายการนี้ใน Express (เมนู 4 → 7 → 4)
 Could not acquire the lock: {0},ขอล็อกไม่สำเร็จ: {0}
 Could not call the model: {0},เรียกโมเดลไม่สำเร็จ: {0}
 Could not create the OIDC client: {0} {1},สร้าง OIDC client ไม่สำเร็จ: {0} {1}
@@ -746,6 +748,7 @@ Reading companies and years from {0}…,กำลังอ่านบริษ�
 Reading companies and years took too long. Please try again.,อ่านข้อมูลบริษัทและปีบัญชีหมดเวลา กรุณาลองใหม่
 Reading the account set timed out,อ่านชุดบัญชีเกินเวลา
 Reason,สาเหตุ
+Recalculated the cost of {0} earlier documents as Express does: {1},คำนวณต้นทุนเอกสารเดิม {0} ใบใหม่ตามวิธีของ Express: {1}
 Receipt Meta,ข้อมูลผลตอบกลับ
 Receipts and simplified tax invoices are usually not claimed,ใบเสร็จและใบกำกับภาษีอย่างย่อโดยทั่วไปไม่ขอคืนภาษีซื้อ
 Received,จำนวนเงินที่ได้รับจริง
@@ -1814,9 +1817,9 @@ operator.report.state.saved,สำเร็จ
 operator.report.state.skipped,ข้ามแล้ว
 operator.report.state.waiting,รอคิว
 operator.report.voided,ยกเลิก {0} แล้ว
-payment method,วิธีชำระเงิน
 operator.sources_too_many,เดือนนี้มีเอกสารรอบันทึกเกิน {0} ฉบับ กรุณาบันทึกบางส่วนจากรายการรอดำเนินการก่อน
 operator.uploads_too_many,หนึ่งงานรองรับได้สูงสุด {0} ไฟล์ กรุณาสร้างงานใหม่สำหรับไฟล์ที่เหลือ
+payment method,วิธีชำระเงิน
 purchase.action.addLine,เพิ่มรายการ
 purchase.action.new,สร้างเอกสารซื้อใหม่
 purchase.action.removeLine,ลบ
@@ -1850,6 +1853,8 @@ purchase.saving,กำลังบันทึก…
 purchase.subtitle,จัดการเอกสารซื้อและรายละเอียดการชำระเงิน
 purchase.title,บันทึกการจัดซื้อ
 push.address_cut,ที่อยู่ของ {0} ยาวเกินช่องของ Express ส่วนที่ไม่ได้บันทึก: {1}
+push.cost_not_recalculated,ต้นทุนของ {0} ตั้งแต่ {1} ยังไม่ได้คำนวณใหม่ โปรดคำนวณยอดคงเหลือสินค้านี้ใน Express (4 → 7 → 4)
+push.cost_recalculated,คำนวณต้นทุนเอกสารเดิม {0} ใบใหม่ตามวิธีของ Express: {1}
 push.ref_written,เลขที่เอกสาร {0} ยาวเกินช่องของ Express เลขที่ที่บันทึก: {1}
 receivable,ลูกหนี้
 roster.add,เพิ่มพนักงาน

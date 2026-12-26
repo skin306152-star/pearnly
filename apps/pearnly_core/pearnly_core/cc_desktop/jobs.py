@@ -159,7 +159,7 @@ def view(row) -> dict:
         meta = json.loads(row.get("meta_json") or "{}")
     except ValueError:
         pass
-    from pearnly_core.express_rules.push import address_cut, ref_numbers
+    from pearnly_core.express_rules.push import address_cut, cost_recalc, ref_numbers
     from pearnly_core.express_rules.push.common import written_codes
 
     # 直写回执在顶层；代录回执只在 meta.operator.masters 里报随单新建的（11-16 验收，已发出去的版本也认）
@@ -182,6 +182,10 @@ def view(row) -> dict:
             "address_cut": address_cut.of(meta),
             # 票号放不下、缩过写进去的 [{printed, written}]（`express_rules.push.ref_numbers`，12-24）
             "ref_written": ref_numbers.of(meta),
+            # 这一笔跟着重算了成本的旧单 {count, docs: [[单号, 原成本, 新成本]]}、没能重算的存货 [{code, from, why}]
+            # （`express_rules.push.cost_recalc`，12-26）：回执原样留在 meta_json 里可查，这里带出给写成结果处显示
+            "cost_recalculated": cost_recalc.Done.of(meta),
+            "cost_not_recalculated": cost_recalc.Left.of(meta),
             # 收款单 RE（载荷 20）：电脑回报的单号与每张发票写后余额 {docnum, invoices: [{docnum, remaining_after}]}，原样带出；别的单为空
             "receipt": _receipt(meta),
             # 这一件新建的主档行（CC 桌面版回执 meta.new_masters，12-05；净化后的 {suppliers / customers / products: [行]}）：产品据此不等

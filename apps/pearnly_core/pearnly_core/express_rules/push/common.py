@@ -32,7 +32,7 @@ from pearnly_core.express_rules.contracts.line_items import TOLERANCE as _ITEMS_
 from pearnly_core.tax_documents.printed_parties import blank_line, without_blank_lines
 from pearnly_core.express_rules.push import credit_days, pack_lines
 from pearnly_core.express_rules.push.primitives import _d, parse_invoice_date
-from pearnly_core.express_rules.push import address_cut, ref_numbers
+from pearnly_core.express_rules.push import address_cut, cost_recalc, ref_numbers
 from pearnly_core.express_rules.push.written_check import clean as clean_verify
 
 
@@ -899,6 +899,10 @@ def sanitize_push_meta(raw: Any) -> Dict[str, Any]:
     refs = ref_numbers.of(raw)
     if refs:
         out[ref_numbers.META] = refs
+    for rule in (cost_recalc.Done, cost_recalc.Left):   # 跟着重算了成本的旧单、没能重算的存货（12-26）
+        found = rule.of(raw)
+        if found:
+            out[rule.META] = found
     operator = clean_operator_meta(raw.get(OPERATOR_META))
     if operator:
         out[OPERATOR_META] = operator

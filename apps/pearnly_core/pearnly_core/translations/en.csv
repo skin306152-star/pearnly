@@ -211,6 +211,8 @@ Continue,Continue
 Conversation not found,Conversation not found
 Copy,Copy
 Cost of goods sold,Cost of goods sold
+Costs of {0} from {1} were not recalculated. Recalculate this item's stock in Express (4 → 7 → 4),Costs of {0} from {1} were not recalculated. Recalculate this item's stock in Express (4 → 7 → 4)
+Costs of {0} from {1} were not recalculated. Run the stock recalculation for this item in Express (menu 4 → 7 → 4),Costs of {0} from {1} were not recalculated. Run the stock recalculation for this item in Express (menu 4 → 7 → 4)
 Could not acquire the lock: {0},Could not acquire the lock: {0}
 Could not call the model: {0},Could not call the model: {0}
 Could not create the OIDC client: {0} {1},Could not create the OIDC client: {0} {1}
@@ -744,6 +746,7 @@ Reading companies and years from {0}…,Reading companies and years from {0}…
 Reading companies and years took too long. Please try again.,Reading companies and years took too long. Please try again.
 Reading the account set timed out,Reading the account set timed out
 Reason,Reason
+Recalculated the cost of {0} earlier documents as Express does: {1},Recalculated the cost of {0} earlier documents as Express does: {1}
 Receipt Meta,Receipt Meta
 Receipts and simplified tax invoices are usually not claimed,Receipts and simplified tax invoices are usually not claimed
 Received,Received
@@ -1812,9 +1815,9 @@ operator.report.state.saved,Succeeded
 operator.report.state.skipped,Skipped
 operator.report.state.waiting,Waiting
 operator.report.voided,Voided {0}
-payment method,payment method
 operator.sources_too_many,This month has more than {0} documents waiting. Enter part of them from the pending list first.
 operator.uploads_too_many,A task holds up to {0} files. Start a new task for the rest.
+payment method,payment method
 purchase.action.addLine,Add row
 purchase.action.new,New purchase order
 purchase.action.removeLine,Delete
@@ -1848,6 +1851,8 @@ purchase.saving,Saving…
 purchase.subtitle,Manage purchase orders and payment details.
 purchase.title,Purchase Records
 push.address_cut,Address of {0} exceeds the Express fields. Not entered: {1}
+push.cost_not_recalculated,Costs of {0} from {1} were not recalculated. Recalculate this item's stock in Express (4 → 7 → 4)
+push.cost_recalculated,Recalculated the cost of {0} earlier documents as Express does: {1}
 push.ref_written,Document number {0} exceeds the Express field. Entered as {1}
 receivable,receivable
 roster.add,Add operator
