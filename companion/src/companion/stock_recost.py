@@ -508,8 +508,8 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
                 raise Left(WHY_VOUCHER, f"{voucher} has no voucher head", voucher)
             planned.append(("GLJNL!", {"number": head}, None))
             planned += [(number, row, None) for number, row in books[voucher]]
-        else:   # 销货等：成本两行减到 0 时金额记 0.00、行留着（Express 这时怎么记没有样本）
-            planned += [(number, row, found[number]) for number, row in books[voucher] if number in found]
+        else:   # 销货等：减到 0 的成本行打删除标记、金额留着，凭证别的行不动（12-26 真机 P/t2：SEQIT 8、9 两行）
+            planned += [(number, row, found[number] or None) for number, row in books[voucher] if number in found]
     for (voucher, inventory, cost), delta in adjust.items():
         if not delta:
             continue
@@ -534,8 +534,9 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
             from . import dbf_writer
             row = next(line for _n, line in books[voucher] if str(line.get("DESCRP") or "").strip() != COST_CHANGE_TEXT) \
                 if any(str(line.get("DESCRP") or "").strip() != COST_CHANGE_TEXT for _n, line in books[voucher]) else change[1]
+            # 摘要用调整那一句，不是原单的摘要（12-26 真机 Q/u2：追加一行 SEQIT 0、摘要「ปรับต้นทุนโดยโปรแกรม」）
             planned.append(("GLJNLIT", dbf_writer._gl_line(voucher, S.SEQIT["purchase"], row.get("VOUDAT"), inventory,
-                                                           str(row.get("DESCRP") or "").rstrip(),
+                                                           COST_CHANGE_TEXT,
                                                            S.TRNTYP_DEBIT if debit > 0 else S.TRNTYP_CREDIT, abs(debit),
                                                            str(row.get("DEPCOD") or "").strip(), dbf_writer._department_accounts(account_dir)), None))
         if change is not None:
