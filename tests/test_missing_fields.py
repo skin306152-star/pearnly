@@ -77,6 +77,21 @@ class Judged(unittest.TestCase):
         self.assertEqual(said(), ["supplier_missing", "invoice_no_missing"])
         self.assertEqual(said(direction=""), ["invoice_no_missing"])   # 方向没定：不猜是供应商还是客户
 
+    def test_a_line_card_offers_save_only_when_the_push_would_not_stop_on_the_face(self):
+        """D-122：只缺对方 / 单号的票，出卡前（`face_stop`）和推送准备停在同一句；能写的照样不拦。"""
+        from pearnly_core.express_rules.push import face_stop
+
+        for direction in ("purchase", "sales"):
+            party, tax = ("seller_name", "seller_tax") if direction == "purchase" else ("buyer_name", "buyer_tax")
+            for kind in ("tax_invoice", "receipt", "simplified_tax_invoice", "payment_evidence", "other", ""):
+                for over in ({}, {party: ""}, {"invoice_number": ""}, {party: "", "invoice_number": ""}, {party: "", tax: ""}, {party: "เงินสด"}):
+                    with self.subTest(direction=direction, kind=kind, over=over):
+                        fields = {"seller_name": "Vendor Company", "buyer_name": "Buyer Company", "document_type": kind, "direction": direction,
+                                  "seller_tax": OTHER if direction == "purchase" else OWN, "buyer_tax": OWN if direction == "purchase" else OTHER,
+                                  "subtotal": "100", "vat": "7", "total_amount": "107", "date": "2026-09-01", "invoice_number": "INV1", **over}
+                        self.assertEqual(face_stop.express({"fields": fields}, today=date(2026, 9, 21)) or "",
+                                         self.reason(direction, **{"document_type": kind, **over}))
+
     def test_old_and_unknown_items_are_not_guessed(self):
         for reason in ("low_confidence:vendor_missing", "low_confidence", "low_confidence:", "low_confidence:duplicate_suspected",
                        "low_confidence:supplier_missing,new_thing", "amounts_not_consistent", "", None):

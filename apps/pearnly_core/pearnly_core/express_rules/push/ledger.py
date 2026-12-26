@@ -55,17 +55,18 @@ def needs_number(flat, direction) -> bool:
 
 
 def express_reason(flat):
-    """停在哪：金额对不上说金额；其余是缺东西，把缺的几项（连同对方，方向已知时）一次说全；只缺日期的照旧说日期那句。"""
+    """停在哪：金额对不上说金额；其余是缺东西，把缺的几项（连同对方，方向已知时）一次说全；只缺日期的照旧说日期那句。
+    护栏没话说、只缺对方或单号的也在这里停（D-122）：推送判级一定停在这两项上，LINE 出卡前就说，不先问一圈题、给一个点了必失败的「保存」。"""
     found = reasons(flat)
-    if not found:
-        return None
-    if found[0] == ledger_guard.AMOUNTS_NOT_CLOSED:
+    if found and found[0] == ledger_guard.AMOUNTS_NOT_CLOSED:
         return EXPRESS_REASON[found[0]]
     lacking = [*party_missing(flat), *(item for code in found for item in MISSING[code])]
     direction = _pick(flat, "direction")  # 推送准备已写在顶层；LINE 出卡时只有票面字段上声明的
     if direction in ("purchase", "sales") and needs_number(flat, direction) \
             and not field_clean.clean_invoice_no(_pick(flat, "invoice_no", "invoice_number")):
         lacking.append(missing.NUMBER)  # 护栏只管完整税票；这种票后面判级也会停在单号上，一起说
+    if not lacking:
+        return None
     return EXPRESS_REASON[ledger_guard.DATE_MISSING] if lacking == [missing.DATE] else missing.reason(lacking)
 
 
