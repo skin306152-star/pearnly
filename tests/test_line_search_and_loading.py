@@ -52,6 +52,30 @@ class ErpFind(unittest.TestCase):
         self.assertEqual([key for key, _label in self.find("siam steel")[1]], ["CO-4"])
         self.assertEqual(self.find("ไม่มีชื่อนี้"), (None, []))
 
+    def test_the_full_registered_name_finds_the_company(self):
+        """12-26 D-117：打公司全名（「บริษัท … จำกัด」带空格）原来一家都找不到。"""
+        for text, wanted in (("บริษัท สยามพลาสติก จำกัด", ["CO-1", "CO-2"]), ("บริษัท สยามพลาสติก", ["CO-1", "CO-2"]),
+                             ("สยามพลาสติก จำกัด", ["CO-1", "CO-2"]), ("ห้างหุ้นส่วนจำกัด พลาสติกไทย", ["CO-3"]),
+                             ("Siam Steel Co., Ltd.", ["CO-4"]), ("siam steel co.,ltd.", ["CO-4"]),
+                             ("บริษัทสยามพลาสติก จำกัด", ["CO-1", "CO-2"])):
+            exact, hits = self.find(text)
+            self.assertIsNone(exact, text)
+            self.assertEqual([key for key, _label in hits], wanted, text)
+
+    def test_a_public_company_is_found_however_its_type_is_spaced(self):
+        rows = [("CO-5", "บริษัท ซีพี ออลล์ จำกัด (มหาชน)", ["CO-5"]), ("CO-6", "บริษัท ซีพี ออลล์ จำกัด", ["CO-6"])]
+        for text in ("บริษัท ซีพี ออลล์ จำกัด (มหาชน)", "บริษัท ซีพี ออลล์ จำกัด(มหาชน)", "บริษัท ซีพี ออลล์ (มหาชน)"):
+            self.assertEqual(line_flow.match(rows, text), (None, [rows[0][:2]]), text)
+
+    def test_another_company_type_with_the_same_name_is_not_taken(self):
+        # 只剩一项会直接选上（`search`），类型不同的是另一家，不能对上
+        self.assertEqual(self.find("บริษัท พลาสติกไทย จำกัด"), (None, []))
+        self.assertEqual(self.find("ห้างหุ้นส่วนจำกัด สยามพลาสติก"), (None, []))
+        self.assertEqual(self.find("บริษัท ไม่มีชื่อนี้ จำกัด"), (None, []))
+
+    def test_only_a_company_type_finds_nothing_as_before(self):
+        self.assertEqual(self.find("บริษัท"), (None, []))
+
     def test_a_partial_code_never_selects(self):
         self.assertEqual(self.find("CO-")[0], None)
 
