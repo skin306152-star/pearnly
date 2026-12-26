@@ -324,6 +324,8 @@ def test_the_cloud_cc_knows_its_session_by_what_the_connection_started_it_with(t
     env = {own_session.ENV: "0"}
     assert own_session.mine(lambda: "", env) == "0" and own_session.in_app(env) is True
     assert own_session.mine(lambda: "", {}) == "" and own_session.mine(lambda: None, {}) is None and own_session.in_app({}) is False
+    # 重连时计划任务拉起的那份没有环境变量：看会话里有没有主机的 RemoteApp 外壳（12-27 真机）
+    assert own_session.mine(lambda: "", {}, lambda: True) == "0" and own_session.in_app({}, lambda: True) is True
     monkeypatch.setenv(own_session.ENV, "0")
     (tmp_path / "ctl").mkdir()
     (tmp_path / "ctl" / own_session.OWNER_FILE).write_text("0")

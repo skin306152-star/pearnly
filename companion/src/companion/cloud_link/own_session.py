@@ -95,14 +95,22 @@ def initial_program() -> Optional[str]:
     return _text(_INITIAL_PROGRAM)
 
 
-def mine(read: Optional[Callable[[], Optional[str]]] = None, env=None) -> Optional[str]:
-    """这份云端 CC 所在会话的编号：``"0"`` = CC 自己的 RemoteApp 会话（连接拉起它时设的 :data:`ENV`，自升级起的新进程照样带着）；
-    ``"1"`` 起 = 兜底的桌面会话；空串 = 别人的会话；None = 读不到。"""
+def mine(read: Optional[Callable[[], Optional[str]]] = None, env=None, app: Optional[Callable[[], bool]] = None) -> Optional[str]:
+    """这份云端 CC 所在会话的编号：``"0"`` = CC 自己的 RemoteApp 会话；``"1"`` 起 = 兜底的桌面会话；空串 = 别人的会话；None = 读不到。
+    RemoteApp 会话看两样：连接拉起它时设的 :data:`ENV`，或会话里有主机的 RemoteApp 外壳——重连时计划任务拉起的那份没有前一样
+    （12-27 真机：它占着单实例锁，又以为自己在别人的会话里）。"""
     given = str((os.environ if env is None else env).get(ENV) or "")
     if given.isascii() and given.isdigit():
         return given
+    if (app or remote_app_here)():
+        return "0"
     initial = (read or initial_program)()
     return None if initial is None else number_of(initial) or ""
+
+
+def remote_app_here() -> bool:
+    """本会话是 RemoteApp 类型（外壳是 ``rdpshell.exe``，没有桌面）。"""
+    return bool(_processes_here(lambda name: name == "rdpshell.exe"))
 
 
 def here(read: Optional[Callable[[], Optional[str]]] = None) -> bool:
@@ -206,9 +214,9 @@ def settle(base: Optional[Path], read: Optional[Callable[[], Optional[str]]] = N
     return True
 
 
-def in_app(env=None) -> bool:
+def in_app(env=None, app: Optional[Callable[[], bool]] = None) -> bool:
     """在 CC 自己的 RemoteApp 会话里。"""
-    return str((os.environ if env is None else env).get(ENV) or "") == "0"
+    return mine(lambda: "", env, app) == "0"
 
 
 def keep_window() -> None:
@@ -256,9 +264,10 @@ def close_unused_express(end: Optional[Callable[[], int]] = None, sleep: Callabl
     return thread
 
 
-def _end_express_here() -> int:
+def _processes_here(wanted: Callable[[str], bool]) -> list:
+    """本会话里名字合 ``wanted``（小写）的进程号；不是 Windows、读不了回空。"""
     if sys.platform != "win32":
-        return 0
+        return []
     import ctypes
     from ctypes import wintypes
 
@@ -267,30 +276,38 @@ def _end_express_here() -> int:
 
     try:
         wts, kernel = ctypes.WinDLL("wtsapi32"), ctypes.WinDLL("kernel32")
-        kernel.OpenProcess.restype, kernel.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        kernel.TerminateProcess.argtypes, kernel.CloseHandle.argtypes = [wintypes.HANDLE, wintypes.UINT], [wintypes.HANDLE]
         wts.WTSEnumerateProcessesW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.POINTER(Info)),
                                                ctypes.POINTER(wintypes.DWORD)]
-        wts.WTSFreeMemory.argtypes = [ctypes.c_void_p]
-        here_, table, count, done = wintypes.DWORD(), ctypes.POINTER(Info)(), wintypes.DWORD(), 0
-        kernel.ProcessIdToSessionId(os.getpid(), ctypes.byref(here_))
-        if not here_.value or not wts.WTSEnumerateProcessesW(None, 0, 1, ctypes.byref(table), ctypes.byref(count)):
-            return 0
+        wts.WTSFreeMemory.argtypes, wts.WTSFreeMemory.restype = [ctypes.c_void_p], None
+        session, table, count = wintypes.DWORD(), ctypes.POINTER(Info)(), wintypes.DWORD()
+        kernel.ProcessIdToSessionId(os.getpid(), ctypes.byref(session))
+        if not session.value or not wts.WTSEnumerateProcessesW(None, 0, 1, ctypes.byref(table), ctypes.byref(count)):
+            return []
         try:
-            pids = [table[i].pid for i in range(count.value)
-                    if table[i].sid == here_.value and str(table[i].name or "").lower().startswith("expressi")]
+            return [table[i].pid for i in range(count.value)
+                    if table[i].sid == session.value and wanted(str(table[i].name or "").lower())]
         finally:
             wts.WTSFreeMemory(ctypes.cast(table, ctypes.c_void_p))
-        for pid in pids:
-            handle = kernel.OpenProcess(0x0001, False, pid)   # PROCESS_TERMINATE
-            if handle:
-                done += bool(kernel.TerminateProcess(handle, 0))
-                kernel.CloseHandle(handle)
-        return done
-    except Exception as exc:  # noqa: BLE001 - 关不掉只是多占内存
-        log.info("关云端会话里自动开的 Express 失败：%s", type(exc).__name__)
-        return 0
+    except Exception as exc:  # noqa: BLE001
+        log.info("读云端会话里的进程失败：%s", type(exc).__name__)
+        return []
+
+
+def _end_express_here() -> int:
+    done = 0
+    for pid in _processes_here(lambda name: name.startswith("expressi")):
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.OpenProcess.restype, kernel.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.TerminateProcess.argtypes, kernel.CloseHandle.argtypes = [wintypes.HANDLE, wintypes.UINT], [wintypes.HANDLE]
+        handle = kernel.OpenProcess(0x0001, False, pid)   # PROCESS_TERMINATE
+        if handle:
+            done += bool(kernel.TerminateProcess(handle, 0))
+            kernel.CloseHandle(handle)
+    return done
 
 
 __all__ = ["ANY", "APP", "ENV", "MARK", "OWNER_FILE", "PROGRAM", "WATCH", "Watch", "client_now", "close_unused_express", "here", "in_app",
-           "initial_program", "keep_window", "may_take", "mine", "number_of", "program", "settle", "start_watch"]
+           "initial_program", "keep_window", "may_take", "mine", "number_of", "program", "remote_app_here", "settle", "start_watch"]
