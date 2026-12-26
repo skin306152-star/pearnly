@@ -1026,6 +1026,29 @@ class LineAskTest(unittest.TestCase):
         self.tap("Cancel")
         self.assertEqual((self.dropped, self.pushed), (["H1"], []))
 
+    def test_a_ticket_settled_elsewhere_takes_its_open_question_with_it(self):
+        # D-120（12-26 三星，ERP 同一处）：出了题不答，往上在卡片上点「取消」、或在网页上推掉：题不留着，后来的票不排在它后面
+        self.arrive("H1")
+        self.backend.docs = {"H1": [PAY_OPEN]}
+        self.save_card()
+        question = self.last()
+        self.settled.add("H1")
+        self.assertEqual(ask.with_question("U1", [{"type": "text", "text": "Cancelled"}]), [{"type": "text", "text": "Cancelled"}])
+        self.tap("Cash", question)                           # 旧按钮：回已失效，不再带着那道题
+        self.assertEqual([row["text"] for row in self.sent[-1]], ["This option is no longer current"])
+        self.assertEqual((self.pushed, self.backend.records), ([], []))
+        self.arrive("H2")
+        self.assertEqual(self.last()["card"], "H2")
+        self.assertIsNone(self.payload()["tickets"]["current"])
+
+    def test_the_next_ticket_comes_out_when_the_one_being_asked_was_settled_elsewhere(self):
+        self.backend.docs = {"H1": [PAY_OPEN]}
+        self.arrive("H1")
+        self.arrive("H2")                                    # 排在 H1 的题后面
+        self.settled.add("H1")
+        self.arrive("H3")
+        self.assertEqual([row["card"] for row in self.sent[-1]], ["H2", "H3"])
+
     def test_a_save_question_finished_by_typing_also_saves(self):
         self.arrive("H1")
         self.backend.docs = {"H1": [PAY_OPEN]}

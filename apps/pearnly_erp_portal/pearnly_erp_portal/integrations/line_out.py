@@ -54,7 +54,7 @@ def _with_question(line_user_id, messages) -> list:
         frappe.log_error(title="ERP LINE open question failed", message=frappe.get_traceback()[-1500:])
         question = None  # 重带不出来不挡这次消息
     if not question:
-        return messages
+        return _with_reminder(line_user_id, messages)  # 在问的那张已取消 / 已在网页处理（`line_questions._session`）：有排着的带【继续】
     pending = line._collects(to=line_user_id)
     if pending is not None and question in pending["messages"]:
         # 同一次事件里前面的回复已带过这道题（webhook 整段在 `line.batch` 里，几次回复合成一次发）：拿掉前面那份，只留最后一条

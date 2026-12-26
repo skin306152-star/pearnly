@@ -191,6 +191,18 @@ def _open(rows) -> list:
     return [row for row in rows if row["name"] in found]
 
 
+def _session(line_user_id) -> dict:
+    """这个人会话里的提问；在问的那张已经不在等处理（从它的卡片上点了「取消」、在网页上推送或删掉了，D-120）时，这道题不算在问：
+    原来题还留着，点选项回「此选项已失效」再出同一题，后来的票也一直排在它后面。这里只改读出来的这份，由调用方照常写回。"""
+    payload = flow.choices(line_user_id)
+    current = (payload.get(TICKETS) or {}).get("current")
+    if current and not _open([current]):
+        payload[TICKETS] = {**payload[TICKETS], "current": None}  # 不动读出来的里层：只读的几处（重带题）也经这里
+        line_ask.stop(payload)
+        payload.pop(items.ASKING, None)
+    return payload
+
+
 def _elsewhere(line_user_id) -> bool:
     """会话此刻归别的流程：不动它。"""
     state = (line_session.get_session(line_user_id) or {}).get("state")
@@ -253,7 +265,7 @@ def reattach(line_user_id) -> None:
     if question.asks(last) or pending.pop("own_buttons", None):  # 【编辑】这种只打开网页的不算题；使用手册的按钮要留在最后
         return
     try:
-        prompt = ((flow.choices(line_user_id).get(TICKETS) or {}).get("current") or {}).get("prompt")
+        prompt = ((_session(line_user_id).get(TICKETS) or {}).get("current") or {}).get("prompt")
         if not prompt and len(pending["messages"]) < line_more.LIMIT:
             prompt = _reminder(line_user_id)
     except Exception:
@@ -266,7 +278,7 @@ def reattach(line_user_id) -> None:
 def with_question(line_user_id, messages) -> list:
     """（hooks ``pearnly_line_open_question``，`pearnly_core.line_ui.question`）不经 webhook 的后台结果（保存后的推送结论、识别结果）
     末尾重带当前这道题；没有题、但还有没出卡的票就带「还有 N 张」+【继续】，同 :func:`reattach`（12-22 三星真机：结果回来后题的按钮没了）。"""
-    prompt = ((flow.choices(line_user_id).get(TICKETS) or {}).get("current") or {}).get("prompt") or _reminder(line_user_id)
+    prompt = ((_session(line_user_id).get(TICKETS) or {}).get("current") or {}).get("prompt") or _reminder(line_user_id)
     return [*messages, prompt] if isinstance(prompt, dict) and prompt.get("quickReply") else list(messages)
 
 
@@ -503,7 +515,7 @@ def arrive(line_user_id, records, pending) -> list:
     if plain and len(records) <= line_more.LIMIT and not _queued(line_user_id):
         return cards.previews(records, card)  # 「仅识别」一次放得下、前面也没排着的：直接出卡，不动会话
     with line_session.serialized(line_user_id):
-        payload = flow.choices(line_user_id)
+        payload = _session(line_user_id)
         state = _state(payload)
         state["to"] = line_user_id
         state["queue"].extend({"name": name, "card": card, "answers": [], **({"plain": True} if plain else {})}
@@ -537,7 +549,7 @@ def step(line_user_id, data, reply_token):
     """出卡前提问的按钮点回来。卡片「保存」时接着问的那张问完了（:data:`SAVING`）：不出卡，照卡片「保存」同一条存（:func:`_saved`）。"""
     forget_saving()  # 上一个事件出错留下的记号不带进这一步
     with line_session.serialized(line_user_id):
-        payload = flow.choices(line_user_id)
+        payload = _session(line_user_id)
         existed = bool(payload)
         adopted, known = _adopt(line_user_id, payload)
         existed = existed or adopted
@@ -615,7 +627,7 @@ def questions_on_save(line_user_id, name):
     if not line_user_id or _elsewhere(line_user_id):
         return None
     with line_session.serialized(line_user_id):
-        payload = flow.choices(line_user_id)
+        payload = _session(line_user_id)
         state = _state(payload)
         if state.get("current"):
             return None
@@ -663,7 +675,7 @@ def text(line_user_id, message, reply_token) -> bool:
     卡片「保存」时接着问的那张答完了：同 :func:`step`，照卡片「保存」存（:func:`_saved`）。"""
     forget_saving()  # 上一个事件出错留下的记号不带进这一步
     with line_session.serialized(line_user_id):
-        payload = flow.choices(line_user_id)
+        payload = _session(line_user_id)
         state = _state(payload)
         state["to"] = line_user_id
         seen = _names(state)

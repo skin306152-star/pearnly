@@ -2226,6 +2226,41 @@ class AskBeforeSave(LineItemsBase):
                 patch.object(frappe, "get_doc", return_value=doc):
             self.assertEqual(line_cards.resume("LI-1", "PD-1", [{"card": "LI-2"}]), [{"saved": "PD-1"}, {"card": "LI-2"}])
 
+    def gone(self, name, status):
+        """这张从题以外的地方处理掉了（卡片上点「取消」、网页上提交）。"""
+        self.docs[name].status = status
+
+    def test_cancelling_from_the_card_takes_the_open_question_with_it(self):
+        # D-120（12-26 三星）：出了单位题不答，往上在这张卡上点「取消」——票作废了，题还在：之后每条回复都带着它，点选项永远回「已失效」加同一题
+        frappe.db.count.side_effect = lambda doctype, filters: sum(self.docs[name].status == filters["status"] for name in filters["name"][1])
+        question, = self.save()
+        with patch.object(intake, "cancel_card", side_effect=lambda name: self.gone(name, intake.CANCELLED) or {"cancelled": True}):
+            self.tap("a=erp_cancel&n=LI-1")
+        self.assertEqual(self.replies[-1], [{"type": "text", "text": "Cancelled"}])           # 不再带着那道题
+        self.press(question, 0)                                                                # 旧按钮：回已失效，也不再带
+        self.assertEqual([row["text"] for row in self.replies[-1]], ["This option is no longer current"])
+        self.assertEqual((self.saved, self.judge.records), ([], []))
+        self.add("LI-2", [self.row(True, product="P2")], warehouse="WH-1")
+        self.assertEqual(self.begin("LI-2"), [{"card": "LI-2"}])                               # 后来的票照常出卡，不排在死题后面
+        self.assertNotIn(line_questions.SAVE_AFTER, self.sessions["U1"]["payload"])
+
+    def test_a_ticket_submitted_on_the_web_meanwhile_does_not_leave_its_question_behind(self):
+        for status in (intake.CONFIRMED, intake.CANCELLED):
+            with self.subTest(status=status):
+                self.docs["LI-1"].status = intake.READY
+                self.save()
+                self.gone("LI-1", status)
+                self.assertIsNone(line_questions.open_question("U1"))
+                self.add("LI-2", [self.row(True, product="P2")], warehouse="WH-1")
+                self.assertEqual(self.begin("LI-2"), [{"card": "LI-2"}])
+
+    def test_an_item_question_goes_with_its_ticket_too(self):
+        self.add("LI-3", [self.row()], warehouse="WH-1")
+        self.assertIn("quickReply", self.begin("LI-3")[-1])                                     # 物料题在等答
+        self.gone("LI-3", intake.CANCELLED)
+        self.add("LI-4", [self.row(True, product="P2")], warehouse="WH-1")
+        self.assertEqual(self.begin("LI-4"), [{"card": "LI-4"}])
+
     def page_after_a_waiting_save(self, queued):
         """答完就保存、在等写账回执，后面还排着 ``queued`` 张：LINE 一次最多回 5 条，结果 / 兜底占一条，这一页一条都不能被截掉。"""
         from pearnly_erp_portal.integrations import line_cards

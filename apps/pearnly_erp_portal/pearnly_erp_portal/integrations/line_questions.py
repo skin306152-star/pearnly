@@ -261,6 +261,20 @@ def _cancel(name) -> list:
     return [_text(_("Cancelled"))]
 
 
+def _session(line_user_id) -> dict:
+    """这个人会话里的提问；在问的那张已经不在等处理（从它的卡片上点了「取消」、在网页上提交或删掉了，D-120）时，这道题不算在问：
+    原来题还留着，点选项永远回「此选项已失效」再出同一题，后来的票也一直排在它后面。这里只改读出来的这份，由调用方照常写回。"""
+    payload = line_flow.choices(line_user_id)
+    asked = (payload.get(line_items.ASKING) or {}).get("intake") or ((payload.get(line_ask.KEY) or {}).get("current") or {}).get("ref")
+    if asked and not (frappe.db.exists(intake.DOCTYPE, asked) and _doc(asked).status == intake.READY):
+        payload = copy.deepcopy(payload)  # 不动读出来的里层：只读的几处（重带题）也经这里
+        payload.pop(line_items.ASKING, None)
+        line_ask.stop(payload)
+        _forget_head(payload, asked)
+        _forget_save(payload, asked)
+    return payload
+
+
 def _busy(payload) -> bool:
     """此刻有一张在问（物料 / 仓库那几步，或写前判定的题）。"""
     return bool((payload.get(line_items.ASKING) or {}).get("intake")) or line_ask.asking(payload)
@@ -360,14 +374,10 @@ def open_question(line_user_id):
     """这个 LINE 用户此刻在等答的那道题（`line_out` 在别的消息末尾重带用）；没有回 None。只读：不改会话、不作废已发的按钮——
     物料 / 仓库题按这一张、这一步重出；写前判定的题在会话副本上按同一个序号重出（按钮与已发的那组一样，认同一题），正在等填数的重出
     填数提示，正在显示搜索结果的重出那组结果。"""
-    payload = line_flow.choices(line_user_id)
+    payload = _session(line_user_id)
     asking = payload.get(line_items.ASKING) or {}
     if asking.get("intake"):
-        name = asking["intake"]
-        if not frappe.db.exists(intake.DOCTYPE, name):
-            return None
-        doc = _doc(name)
-        return line_items.current(doc, dict(asking)) if doc.status == intake.READY else None
+        return line_items.current(_doc(asking["intake"]), dict(asking))
     batch = copy.deepcopy((payload.get(line_ask.KEY) or {}).get("current"))
     if not batch or not batch.get("question"):
         return None
@@ -436,7 +446,7 @@ def reminder(line_user_id):
     from pearnly_core.line_ui import more as line_more, waiting
 
     rows = waiting.listed(line_flow.STATE, line_user_id)
-    if not rows or _elsewhere(line_user_id) or _busy(line_flow.choices(line_user_id)):
+    if not rows or _elsewhere(line_user_id) or _busy(_session(line_user_id)):
         return None
     left = frappe.db.count(intake.DOCTYPE, {"name": ["in", [row["name"] for row in rows]], "status": intake.READY})
     return line_more.message(left, _more_data(left)) if left else None
@@ -448,7 +458,7 @@ def more(line_user_id, reply_token):
     from pearnly_core import line_session
 
     with line_session.serialized(line_user_id):
-        payload = line_flow.choices(line_user_id)
+        payload = _session(line_user_id)
         known = set() if _elsewhere(line_user_id) else _adopt(line_user_id, payload)
         reading = _still_reading(payload) if payload and not _busy(payload) and not (
             payload.get(WAITING) or payload.get(CARRY)) else None
@@ -530,7 +540,7 @@ def begin(line_user_id, names):
     from pearnly_core import line_session
 
     with line_session.serialized(line_user_id):
-        payload = line_flow.choices(line_user_id)
+        payload = _session(line_user_id)
         if not payload:
             return None
         waiting = list(payload.get(WAITING) or [])
@@ -592,7 +602,7 @@ def ask_before_save(line_user_id, name, reply_token) -> bool:
     if _elsewhere(line_user_id):
         return False
     with line_session.serialized(line_user_id):
-        payload = line_flow.choices(line_user_id)
+        payload = _session(line_user_id)
         doc = _ready(name)
         if doc is None or _busy(payload):
             return False
@@ -613,7 +623,7 @@ def ask_before_save(line_user_id, name, reply_token) -> bool:
 def answer(line_user_id, user, data, reply_token):
     """出题器的按钮点回来（``a=precheck``）：只认在问的这一张、这一题（出题器判）；会话过期了从没出卡的那一张重新开始问
     （:func:`more`），一张都没有回「此选项已失效」。"""
-    payload = line_flow.choices(line_user_id)
+    payload = _session(line_user_id)
     if not payload:
         return more(line_user_id, reply_token)
     _after(line_user_id, payload, line_ask.postback(payload, data, user=user), reply_token)
@@ -623,7 +633,7 @@ def text(line_user_id, user, text, reply_token) -> bool:
     """有题在等答时收到的文字。写前判定的题：打编号选、搜索题打名称或编码找，别的回没找到并重问（出题器判）；物料 / 仓库那几步
     （打名称找物料、找仓库已由 `line_items.search` 先认）：打的字与答题无关，重发这道题（不回「请点击下方菜单开始」，11-19 真机）。
     没题在等答、正在重选上传前的几步、打的是「ซื้อ / ขาย」这类开始词时返回 False，交给别的流程（菜单词在调用方之前已认）。"""
-    payload = line_flow.choices(line_user_id)
+    payload = _session(line_user_id)
     wanted = str(text or "").strip()
     if not _busy(payload) or not wanted:
         return False
