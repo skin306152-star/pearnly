@@ -336,8 +336,7 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
             action()
         except Exception as error:  # noqa: BLE001
             log.info("云端连接没起来，过一会儿再试：%s", type(error).__name__)
-            self.session.on_fatal_error(0)
-            self._schedule()
+            self._schedule()   # 会话已按断线排好下一次（CloudSession.keep）
             self._notify(self.session.snapshot(), "")
 
     def connect_now(self) -> bool:
@@ -399,8 +398,9 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
     def _connect_due(self) -> None:
         """连接总超时到点：还在「正在连接」就按登录失败停住（session 关掉这次连接），通知上层。"""
         if self.session.connect_overdue():
-            log.info("云端 Express 连接超时（%d 秒没有登录完成也没有断开）：按登录失败停住", CONNECT_SECONDS)
-            self._on_change(self.session.snapshot(), "")
+            snapshot = self.session.snapshot()
+            log.info("云端 Express 连接超时（%d 秒没有登录完成也没有断开）→ %s", CONNECT_SECONDS, snapshot.state.value)
+            self._on_change(snapshot, "")
 
     def _close(self) -> None:
         control = self._host.control

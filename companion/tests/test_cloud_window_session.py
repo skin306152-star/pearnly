@@ -711,3 +711,41 @@ def test_window_halts_a_connection_that_never_reports_and_tells_the_page(qt_app,
     w._connect_due()
     assert w.session.state is State.CONNECTED
     w.close()
+
+
+def test_the_session_of_cc_itself_never_stops_for_a_host_that_is_slow_or_away():
+    """RemoteApp 会话一直在线：断了 5 秒就连；打不开、登录到点没结果都按断线再试；到点没结果连着两次才停住（可能是密码不对）。"""
+    from companion.cloud_link.session import CONNECT_SECONDS, CloudSession
+
+    clock, opened, broken = Clock(), [], [False]
+
+    def open_connection():
+        opened.append(clock())
+        if broken[0]:
+            raise RuntimeError
+
+    s = CloudSession(open_connection, lambda: None, clock)
+    s.keep = True
+    s.connect()
+    waits = []
+    for _ in range(6):                                       # 主机关着：每次都连不上
+        s.on_disconnected(516, 0)
+        waits.append(s.seconds_until_retry())
+        clock.now += waits[-1]
+        assert s.tick() is True
+    assert waits == [5, 15, 60, 120, 300, 300]
+    broken[0] = True                                         # 后台画面起不来：抛给窗口记一笔，下一次照样排着
+    s.on_disconnected(516, 0)
+    clock.now += 300
+    with pytest.raises(RuntimeError):
+        s.tick()
+    assert s.state is State.RETRY_WAIT and s.seconds_until_retry() == 300
+    broken[0] = False
+    clock.now += 300
+    s.tick()
+    clock.now += CONNECT_SECONDS
+    assert s.connect_overdue() is True and s.state is State.RETRY_WAIT
+    clock.now += 300
+    s.tick()
+    clock.now += CONNECT_SECONDS
+    assert s.connect_overdue() is True and s.state is State.HALTED and s.snapshot().halt is Outcome.LOGIN_FAILED

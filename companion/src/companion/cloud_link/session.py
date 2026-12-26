@@ -22,6 +22,10 @@ from .reasons import Outcome
 RETRY_DELAYS = (60, 120, 240, 480)
 RETRY_MAX = 15 * 60
 STABLE_SECONDS = 10 * 60
+# CC 自己的 RemoteApp 会话（``CloudSession.keep``）要一直在线：头一次断了马上连，主机关着时最多隔 5 分钟看一次；连稳 2 分钟就算恢复
+KEEP_DELAYS = (5, 15, 60, 120)
+KEEP_MAX = 5 * 60
+KEEP_STABLE = 2 * 60
 # 「正在连接」最多等多久（秒）：到点控件还没报登录完成、也没报断开 / 登录失败，就按登录失败停住、关掉这次连接、不自动重连。
 # 12-22 真机：密码被拒时控件弹了系统要密码的框（被连接窗口挡住），不发任何事件，页面一直「正在连接」。网络不通控件自己会报
 # 断开（走退避重连），到这里还没动静的只见过等凭据这一种；按登录失败停住也不会拿错密码反复试（防锁号）。
@@ -36,11 +40,11 @@ class State(str, Enum):
     HALTED = "halted"            # 登录失败 / 被挤 / 远端断开：停住等人
 
 
-def retry_delay(attempt: int) -> int:
-    """第 ``attempt`` 次重连（从 0 起）前等几秒：60、120、240、480，之后 900。"""
-    if attempt < 0:
-        attempt = 0
-    return RETRY_DELAYS[attempt] if attempt < len(RETRY_DELAYS) else RETRY_MAX
+def retry_delay(attempt: int, keep: bool = False) -> int:
+    """第 ``attempt`` 次重连（从 0 起）前等几秒：60、120、240、480，之后 900；``keep``：5、15、60、120，之后 300。"""
+    delays, most = (KEEP_DELAYS, KEEP_MAX) if keep else (RETRY_DELAYS, RETRY_MAX)
+    attempt = max(0, attempt)
+    return delays[attempt] if attempt < len(delays) else most
 
 
 @dataclass(frozen=True)
@@ -61,6 +65,7 @@ class CloudSession:
         self._clock = clock
         # CC 自己的 RemoteApp 会话（``own_session``）：主机注销、结束它都不是人干的，当断线照常重连，不停住等人
         self.keep = False
+        self._overdue = 0             # 连着几次登录到点没结果（keep 时头一次当断线：主机正在重启、正忙）
         self._state = State.IDLE
         self._halt: Optional[Outcome] = None
         self._last_outcome: Optional[Outcome] = None
@@ -91,7 +96,7 @@ class CloudSession:
         if self._state in (State.CONNECTING, State.CONNECTED):
             return False
         self._halt = None
-        self._attempt = 0
+        self._attempt = self._overdue = 0
         self._start()
         return True
 
@@ -116,6 +121,11 @@ class CloudSession:
             return False
         if self._clock() - self._connect_started < CONNECT_SECONDS:
             return False
+        self._overdue += 1
+        if self.keep and self._overdue < 2:   # 再试一次还这样才按登录失败停住，不拿错密码反复试
+            self._apply(Outcome.DROPPED, "connect_timeout")
+            self._close()
+            return True
         self._login_failed = True
         self._enter_halt(Outcome.LOGIN_FAILED, "connect_timeout")
         self._close()
@@ -130,6 +140,7 @@ class CloudSession:
         if self._state is not State.CONNECTING or self._login_failed:
             return
         self._state = State.CONNECTED
+        self._overdue = 0
         self._connected_since = self._clock()
         self._retry_at = None
         self._connect_started = None
@@ -175,8 +186,13 @@ class CloudSession:
         try:
             self._open()
         except Exception as error:
-            # 参数 / 控件设不进去：回到未连接、不排重连（重试也一样设不进去），异常交给调用方
-            self._enter_idle(None, f"open_failed_{type(error).__name__}")
+            # 参数 / 控件设不进去：回到未连接、不排重连（重试也一样设不进去），异常交给调用方。
+            # keep：多半是后台画面进程没起来、卡住了，下次另起一个，按断线重试
+            name = f"open_failed_{type(error).__name__}"
+            if self.keep:
+                self._apply(Outcome.DROPPED, name)
+            else:
+                self._enter_idle(None, name)
             raise
 
     def _apply(self, outcome: Outcome, name: str) -> None:
@@ -186,9 +202,9 @@ class CloudSession:
             self._enter_idle(outcome, name)
         else:
             now = self._clock()
-            if self._connected_since is not None and now - self._connected_since >= STABLE_SECONDS:
+            if self._connected_since is not None and now - self._connected_since >= (KEEP_STABLE if self.keep else STABLE_SECONDS):
                 self._attempt = 0
-            self._retry_at = now + retry_delay(self._attempt)
+            self._retry_at = now + retry_delay(self._attempt, self.keep)
             self._attempt += 1
             self._state = State.RETRY_WAIT
             self._connected_since = None
