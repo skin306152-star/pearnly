@@ -106,8 +106,9 @@ def lot_heads(account_dir, codes, marked=None) -> Dict[str, str]:
     return out
 
 
-# 平均成本把负结存补回来时记差额（VALCHG）的增加行：进货、调增 / 完工收货、盘盈
-COST_CHANGE_POSOPR = frozenset({S.STCRD_POSOPR_PURCHASE, S.STCRD_POSOPR_RECEIVE, S.STCRD_POSOPR_COUNT})
+# 平均成本把负结存补回来时记差额（VALCHG）的增加行：进货、调增 / 完工收货、盘盈、客户退货
+STCRD_POSOPR_RETURN = "2"
+COST_CHANGE_POSOPR = frozenset({S.STCRD_POSOPR_PURCHASE, S.STCRD_POSOPR_RECEIVE, S.STCRD_POSOPR_COUNT, STCRD_POSOPR_RETURN})
 _FIRST_LOT_ITSELF = frozenset({S.STCRD_POSOPR_PURCHASE, "2"})  # 进货、退货：先进先出的第一批明细记自己
 
 
@@ -368,11 +369,13 @@ class Book:
         # 卖超 3 个，进 10 × 200，VALCHG -600，总货值与分仓当月货值同减，凭证见 ``purchase_lines.cost_change``）。不记的话总货值比批次链多，
         # 卖光后永远剩着。补录的按它那天的位置算（那天不欠货就没有差额；后面的旧行交 ``finish`` 重算）。真表的货值栏是浮点，差额取到分。
         # 调增、完工收货、盘盈同样记这一笔差额（12-26 真机 B17 的 JU0000001、B23 的 PI0000001 / TK0000008，都是 VALCHG -600）；
-        # 客户退货、调入的记法另有样本，还没接
+        # 客户退货也记（B48 的 SR0000001：卖超 3 个后退回 8 个、成本 62.50，VALCHG -187.50；凭证见 ``dbf_refund``）；调入的记法另有样本，还没接
         change = Decimal(0)
         if str(posopr) in COST_CHANGE_POSOPR and self.methods[stkcod] == stock_chain.AVERAGE:
             placed = stock_chain.put(before, qty, value, head, method=stock_chain.AVERAGE, digits=self.digits)[0] if then else after
             change = _q2(placed.val - _q2(before.val if then else now.val) - value)
+            if str(posopr) == STCRD_POSOPR_RETURN and placed.bal < 0:
+                change = Decimal(0)   # 退货还没补够：链按退回的单价重定（``stock_chain.put``），这一行记不记差额没有样本，照旧不记
             if then:
                 # 此刻的链按「此刻欠不欠货」重定过，这一行的差额却是按它那天算的：链上货值照「原值 + 货值 + 这一行的差额」走，
                 # 总货值与链才是一个数。后面的旧行重算成之后（``finish``）换成走完的链
@@ -391,10 +394,11 @@ class Book:
         if not here and increase and (bal < 0 or before.marked):
             # 主档链上的增加行遇到负结存或「负」标记：只有调增（JU / PI，POSOPR 1）且当天还没有别的明细时照记写前原值（11-25 70EXP\\test
             # 原生 JU 实录：000004 主档 -/F、-2（10-26 起）→ 行记 -2 / -/F，原生作废按行原样回写）；当天已有出库把链扣负时记 0、指针去
-            # 标记（11-18 实录 JU0000001：原生记的是开日状态）；进货、退货没有这种实录，照旧同后者
+            # 标记（11-18 实录 JU0000001：原生记的是开日状态）
             # 进货照记负数与标记（12-26 真机 RR0000123：卖超 3 个后进货，行上 -3、批号带「-」）。当天排在它后面的出库不算在内：
             # 那种情形 ``before`` 已经是它排到的位置上的链（``place_of``）
-            if str(posopr) == S.STCRD_POSOPR_PURCHASE:
+            # 客户退货同进货（12-26 真机 B48 的 SR0000001：卖超 3 个后退回，行上 -3、批号带「-」）
+            if str(posopr) in (S.STCRD_POSOPR_PURCHASE, STCRD_POSOPR_RETURN):
                 pass
             elif str(posopr) not in (S.STCRD_POSOPR_RECEIVE, S.STCRD_POSOPR_COUNT) or self._moved_today(stkcod):
                 bal, raw = max(bal, Decimal(0)), before.head
