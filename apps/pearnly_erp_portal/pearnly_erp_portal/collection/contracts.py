@@ -75,6 +75,12 @@ def retryable(status, reason="") -> bool:
     return status == FAILED and str(reason or "") == EXPRESS_UNKNOWN
 
 
+def resendable(status, reason="", docnum="") -> bool:
+    """失败、而且确定没写进去的：给「重试」——原来这一笔再写一次，不用重填（12-26，两种账本同一条；`service.retry`）。结果不明的
+    （可能写进去了）、记着账本单号的（写进去之后才失败）不算；撤回照旧也给。"""
+    return status == FAILED and not result_unknown(status, reason) and not str(docnum or "").strip()
+
+
 WITHDRAWING = "Withdrawing"  # 正在写时点了撤回（12-03 NLT #8）：这一轮写完没写进去就撤掉，写成了照实记成功
 
 

@@ -142,6 +142,27 @@ def retry(job) -> bool:
     return True
 
 
+def resend(doc) -> None:
+    """失败、确定没写进去的一笔再写一次（`service.retry` 已改回待写入、占回发票余额，同一事务里）。Express：原来那件写账还停在转人工的
+    原样再排（同一个请求号与载荷，YOUREF 仍是记录号，CC 桌面版写前按它查重）；没有那件、或它已经了结的（没有账套、核对过没有入账），
+    换新请求号另交一件。账本是 MR.ERP 的排一次导入（单号固定，已有就读回认领）。"""
+    from pearnly_erp_portal.collection import mrerp as ledger
+
+    if ledger.handles(doc.company):
+        ledger.release_kick(doc.company)  # 人点的：这个账号在别处登录过的也照常登录（同单据【重试】）
+        send(doc.name)
+        return
+    found = jobs.find_by_name(doc.job) if doc.job else None
+    if found and found["status"] == "manual":
+        jobs.retry(doc.job)
+        return
+    if found and found["status"] != "cancelled":
+        raise contracts.CollectionError(contracts.BUSY)  # 还在路上或已写成：不另交一件
+    if found:
+        _set(doc.name, {"job": None, "attempt": int(doc.get("attempt") or 0) + 1})
+    send(doc.name)
+
+
 def _meta(view):
     """回执的附带信息（每张发票的余额）：共用通道交进来的视图里有就用；没有就读这件作业存下的回执。"""
     found = view.get("receipt")

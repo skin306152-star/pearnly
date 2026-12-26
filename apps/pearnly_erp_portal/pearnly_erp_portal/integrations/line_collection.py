@@ -355,6 +355,8 @@ def answer(line_user_id, user, data, reply_token, event_id="", picked=""):
             return _confirm_tap(line_user_id, params, reply_token, event_id)
         if step == "wd":
             return _withdraw_tap(line_user_id, params, reply_token)
+        if step == "rt":
+            return _retry_tap(line_user_id, params.get("n") or "", reply_token)
         if step == "res":
             return _show_result(params.get("n") or "", reply_token, line_user_id)
         payload = payload_of(line_user_id)
@@ -1648,6 +1650,25 @@ def _release(line_user_id, name, version, reply_token, event_id):
         return _show_card(line_user_id, payload_of(line_user_id), card, reply_token, note=note)
     if payload_of(line_user_id).get("name") == name:
         _clear(line_user_id)
+    _await_result(line_user_id, name, reply_token)
+
+
+def _retry_tap(line_user_id, name, reply_token):
+    """失败那条上的【重试】：原来这一笔再写一次（`service.retry`），等结果同放行。已经不是失败的（点了两下、网页上先点了、撤回了）回此刻
+    的状态；别的收款已收了同一张等再写不了的，按放行的说法回原因（`_guarded`）。"""
+    frappe.db.commit()  # 之前只读过；重来时整笔回滚不带别的
+    service = _service()
+    before = service.status(name)
+    if not before.get("resendable"):
+        return _show_result(name, reply_token, line_user_id)
+    if service.retry_retried(name, busy_result=True).get("status") == service.BUSY:
+        return _text(reply_token, _("Please try again later"))
+    _untold(name, before)
+    _await_result(line_user_id, name, reply_token)
+
+
+def _await_result(line_user_id, name, reply_token):
+    """放行、重试之后等结果。"""
     _pending_on(name)
     # 先三个点，收款回执落库时（:func:`notify`）回结果；等不到回「录入中」+【查看结果】【撤回】（用户 11-22）
     view = _service().status(name)
@@ -1775,7 +1796,9 @@ def _result_messages(view) -> list:
     status = view.get("status")
     head = f"{view.get('customer_name') or ''} · {money(view.get('total'))}"
     if status in (contracts.WRITTEN, contracts.FAILED, contracts.WITHDRAWN):
-        return [{"type": "text", "text": _status_text(view) + "\n" + head}]
+        # 失败、确定没写进去的：给【重试】，原来这一笔再写一次、不用重填（12-26）
+        again = {"quickReply": {"items": [_button(_("Retry"), _data("rt", n=view["name"]))]}} if view.get("resendable") else {}
+        return [{"type": "text", "text": _status_text(view) + "\n" + head, **again}]
     # 还没写成：录入中（同网页的状态词）；没被电脑领走前可撤回。这本账套此刻在等 Express 关闭就带上现成那句（只在这条回复里，
     # 不另推送；当天第一笔放行时电脑还没去试，不知道）
     waiting = view.get("status") == contracts.QUEUED and _service().express_waiting(view["name"])
@@ -1802,14 +1825,21 @@ def _receipt_key(name) -> str:
     return f"erp:col:{name}"
 
 
-def claim(name, view) -> bool:
-    """同一个结果只告诉一次（后台等结果的回复与回执后的推送谁先到谁发）。"""
-    store = _state()
+def _told_key(name, view) -> str:
     key = f"{_TOLD_KEY}{name}:{view.get('status')}:{view.get('docnum') or ''}:{view.get('job') or ''}"
     if view.get("returned"):
         key += f":v{view.get('version')}"  # 退回草稿每次版本不同：第二次被拒照样还回
-    key = store.make_key(key)
-    return bool(store.set(key, "1", nx=True, ex=7 * 86400))
+    return _state().make_key(key)
+
+
+def claim(name, view) -> bool:
+    """同一个结果只告诉一次（后台等结果的回复与回执后的推送谁先到谁发）。"""
+    return bool(_state().set(_told_key(name, view), "1", nx=True, ex=7 * 86400))
+
+
+def _untold(name, view):
+    """重试过的：上一次的失败不算告诉过这一次的，再失败照样告诉。"""
+    _state().delete(_told_key(name, view))
 
 
 def _read(name) -> dict:

@@ -1348,7 +1348,7 @@ class ResultUnknown(Base):
         self.assertEqual((self.jobs.rows["J-" + name]["status"], self.jobs.rows["J-" + name]["pinned"]), ("queued", True))
         self.assertEqual(frappe.db.get_value("ERP Collection", name, "reason"), "")
 
-    def test_retry_is_only_for_result_unknown(self):
+    def test_a_draft_sent_back_is_released_not_retried(self):
         made = self.draft("100")
         service.release(made["name"], 1, "line:evt-1")
         self.jobs.report("J-" + made["name"], "manual", reason="[already_collected] IV1")
@@ -1356,6 +1356,57 @@ class ResultUnknown(Base):
             with self.subTest(name=name), self.assertRaises(C.CollectionError) as caught:
                 service.retry(name)
             self.assertEqual(caught.exception.code, C.NOT_RETRYABLE)
+
+    def failed(self, amount="100", reason="[WRITE_FAILED] disk"):
+        made = self.draft(amount)
+        service.release(made["name"], 1, "line:evt-1")
+        self.jobs.report("J-" + made["name"], "manual", reason=reason)
+        return made["name"]
+
+    def test_a_failed_one_is_retried_as_the_same_record_and_can_still_be_withdrawn(self):
+        """12-26：确定没写进去的失败给「重试」：原来那笔、原来那件写账再排，内容一字不变；写成后同平常一样。不重试也照旧能撤回。"""
+        name = self.failed()
+        view = service.status(name)
+        self.assertEqual((view["status"], view["resendable"], view["retryable"]), (C.FAILED, True, False))
+        before = {key: view[key] for key in ("doc_date", "invoices", "cash", "methods", "total", "customer", "book")}
+        view = service.retry(name)
+        self.assertEqual((view["status"], view["reason"], view["resendable"]), (C.QUEUED, "", False))
+        self.assertEqual({key: view[key] for key in before}, before)
+        self.assertEqual((len(self.jobs.rows), self.jobs.rows["J-" + name]["status"]), (1, "queued"))
+        with self.assertRaises(C.CollectionError) as caught:  # 点两下：第二下已经在排，不另交
+            service.retry(name)
+        self.assertEqual(caught.exception.code, C.NOT_RETRYABLE)
+        self.jobs.report("J-" + name, "success", docnum="RE1")
+        view = service.status(name)
+        self.assertEqual((view["status"], view["docnum"], view["resendable"]), (C.WRITTEN, "RE1", False))
+        self.assertEqual(service.withdraw(self.failed())["status"], C.WITHDRAWN)
+
+    def test_a_retry_takes_the_balance_again_and_refuses_when_someone_else_collected_it(self):
+        name = self.failed("600")
+        other = self.draft("600")
+        service.release(other["name"], 1, "line:evt-2")  # 失败时余额放开了，别的收款先收走
+        with self.assertRaises(C.CollectionError) as caught:
+            service.retry(name)
+        self.assertEqual(caught.exception.code, C.OVER_COLLECTED)
+        self.assertEqual((service.status(name)["status"], self.jobs.rows["J-" + name]["status"]), (C.FAILED, "manual"))
+        service.withdraw(other["name"])
+        self.assertEqual(service.retry(name)["status"], C.QUEUED)
+
+    def test_one_checked_as_not_entered_is_sent_as_a_new_job_with_the_same_reference(self):
+        self.jobs.outlet = "ask"
+        name = self.lost()
+        service.check_unknown(name, False)
+        self.assertEqual(service.retry(name)["status"], C.QUEUED)
+        self.assertEqual(sorted(self.jobs.rows), ["J-" + name, "J-" + name + "-1"])
+        self.assertEqual((self.jobs.rows["J-" + name]["status"], self.jobs.rows["J-" + name + "-1"]["status"]), ("cancelled", "queued"))
+        self.assertEqual(self.jobs.rows["J-" + name]["payload"], self.jobs.rows["J-" + name + "-1"]["payload"])
+
+    def test_what_may_be_written_is_never_resent(self):
+        for reason, docnum in ((C.EXPRESS_UNKNOWN, ""), ("mrerp.result_unknown: ERR_TECHNICAL: x", ""), ("ERR_BOOM", "FR1")):
+            self.assertFalse(C.resendable(C.FAILED, reason, docnum))
+        for status in (C.DRAFT, C.QUEUED, C.WRITING, C.WRITTEN, C.WITHDRAWN):
+            self.assertFalse(C.resendable(status, "ERR_BOOM"))
+        self.assertTrue(C.resendable(C.FAILED, "express.confirmed_not_entered"))
 
     def test_the_status_filter_lists_result_unknown_apart_from_failed(self):
         """主会话 11-28：筛选也是显示——「结果不明」单列一档、「失败」不含它；服务端条件（不在浏览器里过滤），判据同状态词。"""
