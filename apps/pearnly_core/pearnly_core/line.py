@@ -623,7 +623,9 @@ USAGE_KINDS = ("reply_ok", "reply_rejected", "reply_failed", "reply_unknown",
                # 按用户的道（line_lane）：排队超时才轮到 / 处理到一半进程没了（都是罕见的真故障）
                "lane_expired", "lane_interrupted",
                # 同一个人连点同一个按钮 / 连发同一句：没等到上一次的回复就又点了，静默丢掉的那几下（`line_lane` 连点一节）
-               "lane_repeat")
+               "lane_repeat",
+               # 群聊、多人聊天里的事件：不处理（用户 12-26），只记有几条
+               "group_skipped")
 
 
 def _count(kind: str) -> None:
@@ -1113,13 +1115,18 @@ def webhook():
     from pearnly_core.line_lane import lane as line_lane
 
     # 一对一的事件只收件：落一行排进本人的道，提交后回 200，由道按到达序逐条处理（line_lane 模块头）。
-    # 群组等没有用户的事件照旧当场处理。
+    # 没有用户的事件（如账号关联失败）照旧当场处理。
+    # 群聊、多人聊天里的一律不处理（用户 12-26）：不答话、不收图、不识别、不进任何产品流程，被拉进 / 移出群也一样。三个产品都从
+    # 这里收件，只在这里拦；什么都不做就不怕重投，不落事件行（群里每句话都会来一条）。
     arrived = line_lane.utcnow()
     users: list = []
     for index, event in enumerate(payload.get("events") or []):
+        if not line_lane.one_to_one(event):
+            _count("group_skipped")
+            continue
         user = line_lane.user_of(event)
         if user:
-            # 同一请求里的几条差 1 微秒，保住请求内的先后；当场提交，后面群组事件处理失败的回滚不冲掉它
+            # 同一请求里的几条差 1 微秒，保住请求内的先后；当场提交，后面当场处理的事件失败回滚时不冲掉它
             if line_lane.store(event, user, arrived + timedelta(microseconds=index)):  # loop-query: 一个 webhook 请求里的事件（LINE 一次投递有界，通常 1 条），每条各自幂等占坑
                 frappe.db.commit()
                 if user not in users:

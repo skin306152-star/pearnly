@@ -5916,6 +5916,51 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.line.group-ignored"
+title = "ERP LINE 群聊、多人聊天里打字、发图、点按钮：不回话、不识别、不计费、会话不变、待取箱不放出；一对一发同样三条照常（用户 12-26）"
+module = "scripts/flows/line_group_ignored.py"
+product = "erp"
+start = "/desk/pearnly-home"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/line.py",
+  "apps/pearnly_core/pearnly_core/line_lane/lane.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/handlers.py",
+]
+
+[[flow]]
+id = "cowork.line.group-ignored"
+title = "Cowork LINE 群聊、多人聊天里打字、发图、点按钮：不回话、不识别、不计费、会话不变、待取箱不放出；一对一发同样三条照常（用户 12-26）"
+module = "scripts/flows/line_group_ignored.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/line.py",
+  "apps/pearnly_core/pearnly_core/line_lane/lane.py",
+  "apps/pearnly_cowork/pearnly_cowork/line/handlers.py",
+]
+
+[[flow]]
+id = "dms.line.group-ignored"
+title = "DMS LINE 群聊、多人聊天里打字、发图、点按钮：不回话、不识别、不计费、会话不变、待取箱不放出；一对一发同样三条照常（用户 12-26）"
+module = "scripts/flows/line_group_ignored.py"
+product = "dms"
+start = "/desk"
+user = "operator"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/line.py",
+  "apps/pearnly_core/pearnly_core/line_lane/lane.py",
+  "apps/pearnly_dms/pearnly_dms/line/handlers.py",
+]
+
+[[flow]]
 id = "erp.line.batch-question"
 title = "ERP LINE 一次发 2 张 / 4 张要问的票：同一道题只出一次，其余回「排队中」、按钮挂在这句上；答完接着出下一道，每张都出卡（D-74，12-24）"
 module = "scripts/flows/line_batch_question.py"

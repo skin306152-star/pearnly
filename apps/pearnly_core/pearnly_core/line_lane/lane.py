@@ -73,12 +73,14 @@ def utcnow() -> datetime:
 # ── 收件 ────────────────────────────────────────────────────────────────────
 
 
+def one_to_one(event: dict) -> bool:
+    """一对一聊天的事件（没写来源的也算）。群聊（group）、多人聊天（room）的回 False：webhook 不处理（用户 12-26）。"""
+    return ((event or {}).get("source") or {}).get("type", "user") == "user"
+
+
 def user_of(event: dict) -> str:
-    """一对一聊天的事件 → 发事件的 LINE 用户；群组、没有用户的 → ""（照旧当场处理）。"""
-    source = (event or {}).get("source") or {}
-    if source.get("type", "user") != "user":
-        return ""
-    return str(source.get("userId") or "")
+    """一对一聊天的事件 → 发事件的 LINE 用户；群聊的、没有用户的 → ""。"""
+    return str(((event or {}).get("source") or {}).get("userId") or "") if one_to_one(event) else ""
 
 
 def content_of(event: dict) -> dict:
