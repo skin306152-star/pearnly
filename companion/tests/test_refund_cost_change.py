@@ -1,0 +1,69 @@
+# -*- coding: utf-8 -*-
+"""客户退货把负结存补回来（平均成本）：照真机 B48/d 的次序直写——进 5 × 100、赊销 8、客户退回 8——之后这件存货的库存卡、主档、
+各期货值、凭证里的存货金额都与 Express 那一步的整本快照相同（``tests/data/express-recalc-samples.json`` 的 ``b48/d``）。
+
+样本：SR0000001 退回的 8 个按原销货成本 62.50 记 500，写前 -3 / 0、批号带负标记，VALCHG -187.50（卖超的 3 个 × 62.50）；
+凭证成本两行都是 312.50（差额并进去，不另加行）；结存 5、货值 312.50。"""
+from __future__ import annotations
+
+from decimal import Decimal
+
+from account_rules_fixture import glacc, seed
+from test_cost_recalc_samples import CODE, IN, SAMPLES, _compare, _do, _open_book, _rows, acct, book   # noqa: F401
+from test_dbf_refund import CASH, OUTPUT_VAT, REFUND_ACC, _refund
+from test_stock_location import COGS_ACC, INVENTORY_ACC, _item, _sale, _sell
+
+
+def _sold(book, day, qty):   # noqa: F811
+    """现销（直写的客户退货只对现销单退；样本的底子是赊销，成本那一侧记法相同）。"""
+    res = _sell(book, _sale([_item(CODE, qty, 500.0 * qty, "stock_sale")], docdate=day, ref_no=f"HS{day}", doctype="HS"))
+    assert res.ok, res.error
+    return res
+
+
+def _returned(book, qty=8):   # noqa: F811
+    """底子同样本：进 5 × 100（12-01）、现销 8（12-05，卖超 3），再退回 ``qty`` 个（12-10）。"""
+    _open_book(book, "A", False)
+    glacc(book, (CASH, "เงินสด"), (REFUND_ACC, "รับคืน/ลดหนี้"), (OUTPUT_VAT, "ภาษีขาย"))
+    seed(book, "ISRUN", [{"DOCTYP": "SR", "PREFIX": "SR", "DOCNUM": "0000000", "JNLTYP": "03"}])
+    _do(book, IN, "691201", 5, 500)
+    sale = _sold(book, "691205", 8)
+    base = Decimal(500) * qty
+    vat = (base * Decimal("0.07")).quantize(Decimal("0.01"))
+    assert sale.docnum.startswith("HS"), sale.docnum
+    payload = _refund(str(qty), f"{base + vat:.2f}", f"{base:.2f}", f"{vat:.2f}", against=sale.docnum, against_total="4280.00", code=CODE,
+                      docdate_be="691210", vat_period_be="691201",
+                      customer={"code": "C001", "name": "ร้านป้าแดง", "tax_id": "", "prename": "", "customer_new": False})
+    res = _sell(book, payload)
+    assert res.ok, res.error
+    return res
+
+
+def test_a_customer_return_that_covers_an_oversell_leaves_the_books_as_express_left_them(book):   # noqa: F811
+    res = _returned(book)
+    wrong = _compare(book, SAMPLES["b48/d"]["items"]["A2EN2"])
+    assert not wrong, f"{wrong} notes={res.notes}"
+    row = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
+    assert (row["XTRNVAL"], row["MREMBAL"], row["MREMVAL"], row["VALCHG"], str(row["MLOTNUM"])[:1]) == (500.0, -3.0, 0.0, -187.5, "-")
+    cost = sorted((str(r["ACCNUM"]).strip(), str(r["SEQIT"]).strip(), str(r["TRNTYP"]).strip(), float(r["AMOUNT"]))
+                  for r in _rows(book, "GLJNLIT", VOUCHER=res.docnum) if str(r["SEQIT"]).strip() in ("8", "9"))
+    assert cost == [(INVENTORY_ACC, "8", "0", 312.5), (COGS_ACC, "9", "1", 312.5)]
+
+
+def test_the_goods_returned_and_sold_again_leave_no_value_behind(book):   # noqa: F811
+    """拿掉就红：以前不记差额，总货值 500；5 个再卖光之后还剩 187.50 永远挂在账上。"""
+    _returned(book)
+    _sold(book, "691220", 5)
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (0.0, 0.0)
+
+
+def test_a_return_that_does_not_cover_the_oversell_is_written_as_before(book):   # noqa: F811
+    """还没补够（退 2 个，结存 -1）：这一行记不记差额没有 Express 样本，照旧不记，凭证成本两行就是原成本 125。"""
+    res = _returned(book, qty=2)
+    row = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
+    assert (row["XTRNVAL"], row["VALCHG"] or 0.0) == (125.0, 0.0)
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (-1.0, 125.0)
+    cost = sorted(float(r["AMOUNT"]) for r in _rows(book, "GLJNLIT", VOUCHER=res.docnum) if str(r["SEQIT"]).strip() in ("8", "9"))
+    assert cost == [125.0, 125.0]

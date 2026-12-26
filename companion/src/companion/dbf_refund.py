@@ -818,8 +818,10 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
         rec.append("STCRD", {key: value for key, value in row.items() if key.upper() in detail_fields})
         if moves is not None:
             moves.append(stock_location.move(row, stock_location.KIND_RETURN))
-        if line.cost:
-            cogs[line.accounts] = cogs.get(line.accounts, Decimal(0)) + line.cost
+        # 平均成本、这张退货把负结存补回来：差额（``out.change``，带符号）并进成本两行，不另加行（12-26 真机 B48 的 SR0000001：
+        # 退回 500、VALCHG -187.50，借存货 312.50 / 贷销货成本 312.50）
+        if line.cost + out.change:
+            cogs[line.accounts] = cogs.get(line.accounts, Decimal(0)) + line.cost + out.change
         line_modes.append(dbf_detail.line_mode(line.number, str(item.get("name") or ""), line.stkcod,
                                                mode=stock_sale.ITEM_MODE))
     for index, item in enumerate(entry.items):
@@ -851,8 +853,11 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
         side = S.TRNTYP_CREDIT if role == "cash" else S.TRNTYP_DEBIT
         gl_rows.append((SEQIT[role], acc, side, _q2(ln["amount"])))
     for (inventory_acc, cogs_acc), value in cogs.items():
-        gl_rows.append((SEQIT_INVENTORY, inventory_acc, S.TRNTYP_DEBIT, _q2(value)))
-        gl_rows.append((SEQIT_COGS, cogs_acc, S.TRNTYP_CREDIT, _q2(value)))
+        if not _q2(value):
+            continue
+        back = value < 0   # 差额比退回的成本还大（推的，没有样本）：两行换边，金额记正数
+        gl_rows.append((SEQIT_INVENTORY, inventory_acc, S.TRNTYP_CREDIT if back else S.TRNTYP_DEBIT, _q2(abs(value))))
+        gl_rows.append((SEQIT_COGS, cogs_acc, S.TRNTYP_DEBIT if back else S.TRNTYP_CREDIT, _q2(abs(value))))
     descrp = _fit(f"{DESCRIPTION} {name}", 50)
     journal = _readonly(account_dir, "GLJNL")
     try:
