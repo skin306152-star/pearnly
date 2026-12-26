@@ -40,19 +40,19 @@ def value_for(answer: Any) -> str:
 
 def readback(payload: Any, new_masters: Any) -> list:
     """载荷里带了 ``negallow`` 的新建行（没有存货码），回执新建物料里同名那一件的值对不上的品名（按载荷顺序、去重）。"""
-    from pearnly_core.express_rules.push.choices import norm_name  # choices 导入本模块：这里晚导入
+    from pearnly_core.express_rules.push.choices import item_norm  # choices 导入本模块：这里晚导入
 
     items = (payload or {}).get("items") if isinstance(payload, Mapping) else None
     rows = (new_masters or {}).get("products") if isinstance(new_masters, Mapping) else None
-    got = {norm_name(row.get("name")): str(row.get("negallow") or "").strip().upper()
-           for row in rows or () if isinstance(row, Mapping) and "negallow" in row and norm_name(row.get("name"))}
+    got = {item_norm(row.get("name")): str(row.get("negallow") or "").strip().upper()
+           for row in rows or () if isinstance(row, Mapping) and "negallow" in row and item_norm(row.get("name"))}
     out: list = []
     for item in items or ():
         if not isinstance(item, Mapping) or str(item.get("code") or "").strip():
             continue
         want = answered(item.get("negallow"))
         name = str(item.get("name") or "").strip()
-        key = norm_name(name)
+        key = item_norm(name)
         if want and key in got and got[key] != want and name not in out:
             out.append(name)
     return out

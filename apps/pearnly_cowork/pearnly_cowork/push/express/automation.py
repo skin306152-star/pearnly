@@ -680,7 +680,7 @@ def _items_known(facts: Facts) -> bool:
     lines = [item for item in _payload(facts).get("items") or []
              if isinstance(item, Mapping) and str(item.get("item_mode") or "") in STOCK_MODES]
     for item in lines:
-        name = choice_rules.norm_name(str(item.get("name") or "")[:50])
+        name = choice_rules.item_norm(str(item.get("name") or "")[:50])
         if not name or (name not in mapped and name not in names):
             return False
     return bool(lines)
@@ -690,7 +690,7 @@ def _stock_names(facts: Facts) -> set:
     """这份账套报上来的库存品（``kind`` 是 stock）归一后的品名。"""
     config = facts.config if isinstance(facts.config, Mapping) else {}
     rows = config.get("reported_products") if isinstance(config.get("reported_products"), list) else []
-    return {choice_rules.norm_name(row.get("name")) for row in rows
+    return {choice_rules.item_norm(row.get("name")) for row in rows
             if isinstance(row, Mapping) and str(row.get("kind") or "stock") == "stock"} - {""}
 
 
@@ -719,7 +719,7 @@ def posting_by_history(facts: Facts) -> str:
         if not _stock_lines(payload):
             return "no_lines"
         return A if _items_known(facts) else "items"
-    names = {choice_rules.norm_name(str(item.get("name") or "")[:50])
+    names = {choice_rules.item_norm(str(item.get("name") or "")[:50])
              for item in [*(facts.fields.get("items") or []), *(payload.get("items") or [])] if isinstance(item, Mapping)}
     if _stock_lines(payload) or names & _stock_names(facts):
         return "named"

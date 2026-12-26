@@ -249,13 +249,13 @@ class Locations(unittest.TestCase):
         result = self.resolve()
         self.assertEqual((kinds(result), result["applied"].get("locations")), (["location"], None))
         answered = self.resolve(remembered={"location": {self.subject(): "30"}})  # 待处理里当场选了、按这件东西记住
-        self.assertEqual((kinds(answered), answered["applied"]["locations"]), ([], {C.norm_name(ICE): "30"}))
+        self.assertEqual((kinds(answered), answered["applied"]["locations"]), ([], {C.item_norm(ICE): "30"}))
 
     def test_order_is_line_pick_then_line_memory_and_the_old_book_default_no_longer_decides(self):
         # 12-05 用户定 A：整本账套的旧默认仓（``*``）不再用来定仓，只认行上自带的与按这件东西记住的；没有就问
         line_memory = {"location": {self.subject(): "30", "*": "01"}}
         self.assertIn("location", kinds(self.resolve(remembered={"location": {"*": "30"}})))
-        self.assertEqual(self.resolve(remembered=line_memory)["applied"]["locations"], {C.norm_name(ICE): "30"})
+        self.assertEqual(self.resolve(remembered=line_memory)["applied"]["locations"], {C.item_norm(ICE): "30"})
         picked = self.resolve(remembered={"location": {"*": "30"}}, location="01")
         # 人在这一行选了主仓：不带仓码（载荷同以前），并按这一行记下
         self.assertNotIn("locations", picked["applied"])
@@ -287,8 +287,8 @@ class Locations(unittest.TestCase):
     def test_the_guard_matches_long_names_and_covers_lines_the_rule_did_not_see(self):
         # 代码审查 12-05：长品名按前 50 字对上已定的仓；规则一行库存行都没认出来时，多仓照样核载荷里的库存行
         long = "น้ำแข็ง" * 12
-        applied = {"multi_warehouse": True, "location_settled": {C.norm_name(long[:50]): "30"},
-                   "locations": {C.norm_name(long[:50]): "30"}}
+        applied = {"multi_warehouse": True, "location_settled": {C.item_norm(long[:50]): "30"},
+                   "locations": {C.item_norm(long[:50]): "30"}}
         payload = {"direction": "purchase", "items": [{"name": long, "item_mode": "stock_item"}]}
         C.apply_to_payload(payload, applied)
         self.assertEqual(payload["items"][0]["loccod"], "30")
@@ -408,12 +408,12 @@ class NonStockSameName(unittest.TestCase):
         result = self.resolve("stock")
         self.assertNotIn("item", kinds(result))
         self.assertNotIn("location", kinds(result))  # 这一行不动库存：不问出库仓
-        self.assertEqual(result["applied"]["kinds"], {C.norm_name("ค่าบริการหน้าร้าน 7-11"): "service"})
+        self.assertEqual(result["applied"]["kinds"], {C.item_norm("ค่าบริการหน้าร้าน 7-11"): "service"})
 
     def test_undeclared_lines_settle_the_same_way(self):
         result = self.resolve(None, undeclared_lines=True)
         self.assertEqual([kind for kind in kinds(result) if kind != "party"], [])
-        self.assertEqual(result["applied"]["kinds"], {C.norm_name("ค่าบริการหน้าร้าน 7-11"): "service"})
+        self.assertEqual(result["applied"]["kinds"], {C.item_norm("ค่าบริการหน้าร้าน 7-11"): "service"})
 
     def test_a_line_the_user_declared_stock_still_asks(self):
         items = [{"name": "ค่าบริการหน้าร้าน 7-11", "qty": "1", "price": "5000", "subtotal": "5000", "posting_kind": "stock"}]
@@ -525,14 +525,14 @@ class SalesServiceLineChosen(unittest.TestCase):
         before = C.item_subject("sales", BIGC, "", label)  # 12-23 以前按「对方 × 品名」一个键记的
         self.assertEqual(self.question(self.declared(label, {"item": {before: stock}}))["subject"], question["subject"])
         self.assertEqual(self.declared(label, {"item": {before: "SRV01"}})["applied"]["services"],
-                         {C.norm_name(label): {"choice": "code", "code": "SRV01"}})  # 还能用的照用，不重问
+                         {C.item_norm(label): {"choice": "code", "code": "SRV01"}})  # 还能用的照用，不重问
         for batch in ("service", None):
             with self.subTest(batch=batch):
                 asked = self.question(self.resolve(label, posting_kind=batch))
                 self.assertEqual(C.item_range(asked), C.ITEMS_ALL)
                 result = self.resolve(label, {"item": {asked["subject"]: stock}}, posting_kind=batch)
                 self.assertEqual((result["applied"]["items"], result["applied"]["kinds"]),
-                                 ({C.norm_name(label): stock}, {C.norm_name(label): "stock"}))
+                                 ({C.item_norm(label): stock}, {C.norm_name(label): "stock"}))
 
     def declared(self, label, remembered=None):
         items = [{"name": label, "qty": "1", "price": "300", "subtotal": "300", "posting_kind": "service"}]
@@ -642,8 +642,8 @@ class SalesServiceLineChosen(unittest.TestCase):
         subject = self.question(self.resolve(label, posting_kind=None))["subject"]
         result = self.resolve(label, {"item": {subject: C.NEW}}, posting_kind=None)
         self.assertIsNone(self.question(result))
-        self.assertNotIn(C.norm_name(label), result["applied"].get("items") or {})
-        self.assertNotEqual((result["applied"].get("kinds") or {}).get(C.norm_name(label)), "stock")
+        self.assertNotIn(C.item_norm(label), result["applied"].get("items") or {})
+        self.assertNotEqual((result["applied"].get("kinds") or {}).get(C.item_norm(label)), "stock")
         self.assertEqual(self.payload(result, label)["items"][0]["item_choice"], "new")
 
     def test_a_direct_account_profile_asks_nothing(self):

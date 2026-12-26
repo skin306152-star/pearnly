@@ -42,7 +42,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import book_questions, line_basis, pack_lines, pay_method, reuse, new_item_negallow, posting_profile, service_vat
+from pearnly_core.express_rules.push import book_questions, item_names, line_basis, pack_lines, pay_method, reuse, new_item_negallow, posting_profile, service_vat
 from pearnly_core.express_rules.push.payment import (payment_is_paid, payment_verdict, payment_written, receipt_is_paid, sale_payment_unclear,
                                                      sales_receipt)
 from pearnly_core.tax_documents import payment_terms, rules as tax_rules
@@ -87,12 +87,24 @@ def digits(value) -> str:
     return re.sub(r"\D", "", str(value or ""))
 
 
-def norm_name(value) -> str:
-    """名称归一（只用于比对 / 做键）：小写、去法人前后缀、去空白与标点；泰文声调符保留。"""
+_NOISE = re.compile(r"[\s.,()\-_/\\'\"&]+")
+
+
+def _without_legal(value) -> str:
     text = unicodedata.normalize("NFC", str(value or "")).lower().replace("\xa0", " ")
     for word in sorted(_LEGAL, key=len, reverse=True):
         text = text.replace(word.lower(), " ")
-    return re.sub(r"[\s.,()\-_/\\'\"&]+", "", text)
+    return text
+
+
+def norm_name(value) -> str:
+    """对方名称归一（只用于比对 / 做键）：小写、去法人前后缀、去空白与标点；泰文声调符保留。品名用 :func:`item_norm`。"""
+    return _NOISE.sub("", _without_legal(value))
+
+
+def item_norm(value) -> str:
+    """品名归一（只用于比对 / 做键）：同 :func:`norm_name`，但两个数字之间的 ``/`` ``.`` ``-`` 留着（1/2 寸不是 12 寸，12-26 D-119）。"""
+    return item_names.squeeze(_without_legal(value), _NOISE)
 
 
 def branch5(value) -> str:
@@ -559,7 +571,7 @@ def task_fixed(fixed, fields, direction):
 
 
 def item_subject(direction, party_tax, party_name, item_name) -> str:
-    return f"{supplier_subject(direction, party_tax, party_name)}|{norm_name(item_name)}"
+    return f"{supplier_subject(direction, party_tax, party_name)}|{item_norm(item_name)}"
 
 
 def service_item_subject(subject: str) -> str:
@@ -587,18 +599,23 @@ def _codes(rows) -> set:
 
 
 def _norms(rows) -> List[str]:
-    """各行的规范名称（与 ``rows`` 同序）。"""
+    """各行（对方）的规范名称（与 ``rows`` 同序）。"""
     return reuse.derived(rows, "norms", lambda: [norm_name(row.get("name")) for row in rows])
 
 
+def _item_norms(rows) -> List[str]:
+    """各行（物料）的规范品名（与 ``rows`` 同序）。"""
+    return reuse.derived(rows, "item_norms", lambda: [item_norm(row.get("name")) for row in rows])
+
+
 def _named(rows) -> Dict[str, Any]:
-    """规范名称 → 编码（同名的取后面那件；没有名称的不算）。"""
-    return reuse.derived(rows, "named", lambda: {norm: row["code"] for row, norm in zip(rows, _norms(rows)) if norm})
+    """规范品名 → 编码（同名的取后面那件；没有名称的不算）。"""
+    return reuse.derived(rows, "named", lambda: {norm: row["code"] for row, norm in zip(rows, _item_norms(rows)) if norm})
 
 
 def _counts(rows) -> Counter:
-    """规范名称 → 几件。"""
-    return reuse.derived(rows, "counts", lambda: Counter(norm for norm in _norms(rows) if norm))
+    """规范品名 → 几件。"""
+    return reuse.derived(rows, "counts", lambda: Counter(norm for norm in _item_norms(rows) if norm))
 
 
 def _split_stock(catalog):
@@ -631,7 +648,7 @@ def line_kinds(items, posting_kind, kinds: Optional[Mapping[str, str]] = None) -
     own = [_row_kind(item) for item in rows]
     batch = posting_kind if posting_kind in ("stock", "service") and not any(own) else ""
     picked = kinds or {}
-    return [kind or str(picked.get(norm_name(str(item.get("name") or "")[:50])) or "") or batch
+    return [kind or str(picked.get(item_norm(str(item.get("name") or "")[:50])) or "") or batch
             for item, kind in zip(rows, own)]
 
 
@@ -916,7 +933,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             if str(line.get("code") or "").strip():
                 continue  # 行上已给出 Express 存货码（ERP 前台的单）：照码写，不按品名对、不问
             label = str(line.get("name") or "").strip()[:50]  # 载荷里的品名截到 50 字（`extract_line_items`）
-            norm = norm_name(label)
+            norm = item_norm(label)
             key = item_subject(direction, tax, name, label)
             if own == "service":
                 continue  # 行上声明了服务（复核页逐行选的）：不问存货
@@ -986,7 +1003,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
         if undeclared == "non_stock" and "stock" in kinds.values():
             # 有一行选了库存品：其余没定下的行照画像本来就写成非库存行，写明它——有一行没写明时整张不按行写，选了的那件会丢（12-23）
             for line in rows_all:
-                kinds.setdefault(norm_name(str(line.get("name") or "").strip()[:50]), "service")
+                kinds.setdefault(item_norm(str(line.get("name") or "").strip()[:50]), "service")
     if items:
         applied["items"] = items
     if kinds:
@@ -1003,7 +1020,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
         applied.update(line_basis.decide(
             zip(rows_all, line_kinds(rows_all, posting_kind, kinds)), facts=config.get("book_facts"), direction=direction, picked=items,
             item_asked=[question["subject"] for question in needed if question.get("kind") == "item"], allowed=negallow,
-            subject_of=lambda label: item_subject(direction, tax, name, label), norm_of=norm_name, chosen=chosen, used=used, needed=needed,
+            subject_of=lambda label: item_subject(direction, tax, name, label), norm_of=item_norm, chosen=chosen, used=used, needed=needed,
             asking=bool(line_asks.get("asking")), cost=str(line_asks.get("cost") or ""), document=str(line_asks.get("document") or ""),
             book=book, new=NEW))
     lines = _stock_lines(fields, posting_kind, kinds)
@@ -1142,7 +1159,7 @@ def _new_item_negallow(rows_all, posting_kind, kinds, items, catalog, products, 
         if kind != "stock" or str(line.get("code") or "").strip():
             continue
         label = str(line.get("name") or "").strip()[:50]
-        norm = norm_name(label)
+        norm = item_norm(label)
         if not norm or norm in seen:
             continue
         seen.add(norm)
@@ -1189,7 +1206,7 @@ def _new_item_units(rows_all, posting_kind, kinds, items, config, products, need
     seen = set()
     for line, kind in zip(rows_all, line_kinds(rows_all, posting_kind, kinds)):
         label = str(line.get("name") or "").strip()[:50]
-        norm, key = norm_name(label), subject_of(label)
+        norm, key = item_norm(label), subject_of(label)
         if not norm or norm in seen or str(line.get("code") or "").strip() or _row_kind(line) == "service":
             continue  # 写明只记账的行建的是服务品，不要单位（与同名的库存行各管各的，12-23）
         question = asking.get(key)
@@ -1204,7 +1221,7 @@ def _new_item_units(rows_all, posting_kind, kinds, items, config, products, need
         # 同名几行是同一件新物料：每一行的单位都认得出才不问（CC 桌面版逐行核，有一行认不出就整张停）
         # 来源定好包装换算的行说的是基本单位（`pack_lines`，12-23 D-61）
         texts = [pack_lines.unit_text(row) for row in rows_all
-                 if norm_name(str(row.get("name") or "").strip()[:50]) == norm and _row_kind(row) != "service"]
+                 if item_norm(str(row.get("name") or "").strip()[:50]) == norm and _row_kind(row) != "service"]
         if all(reuse.derived(facts, ("unit", text), lambda text=text: book_questions.resolve_unit(facts, text)) for text in texts):
             continue
         value = chosen(UNIT, key)
@@ -1224,7 +1241,7 @@ def new_items_in_base_units(payload, applied, products) -> Dict[str, Any]:
     picked = applied.get("items") or {}
 
     def is_new(item) -> bool:
-        norm = norm_name(item.get("name"))
+        norm = item_norm(item.get("name"))
         return names is not None and not str(item.get("code") or "").strip() and (picked.get(norm) == NEW or norm not in names)
 
     return pack_lines.settle(payload, is_new)
@@ -1268,7 +1285,7 @@ def _locations(config, lines, direction, tax, name, remembered, chosen, used, ap
     open_lines: Dict[str, str] = {}
     for line in lines:
         label = str(line.get("name") or "").strip()[:50]
-        norm = norm_name(label)
+        norm = item_norm(label)
         # 行上带的仓：Cowork 复核页逐行选的 ``location``；ERP 单据每行自带的仓（``loccod``，ERP 仓映射到的 Express 仓码）
         own = str(line.get("location") or line.get("loccod") or "").strip()
         key = item_subject(direction, tax, name, label)
@@ -1705,7 +1722,7 @@ def _line_accounts(rows, effective, has_stock, direction, tax, name, remembered,
         if str(line.get("code") or "").strip() or str(line.get("account") or "").strip():
             continue
         label = str(line.get("name") or "").strip()[:50]
-        norm = norm_name(label)
+        norm = item_norm(label)
         if not norm or norm in wanted:
             continue
         wanted.add(norm)
@@ -1792,14 +1809,14 @@ def written_line_accounts(payload) -> list:
             continue
         label = str(item.get("name") or "").strip()[:50]
         account = str(item.get("account") or "").strip() or default
-        if norm_name(label) and account:
+        if item_norm(label) and account:
             out[item_subject("purchase", tax, name, label)] = account[:20]
     return list(out.items())
 
 
 def _line_key(name) -> str:
     """载荷行 → `_locations` 记仓用的键（同那里的取法：去空白、前 50 字、规整；长品名两边才对得上，代码审查 12-05）。"""
-    return norm_name(str(name or "").strip()[:50])
+    return item_norm(str(name or "").strip()[:50])
 
 
 class LocationUndecided(ValueError):
@@ -1854,9 +1871,9 @@ def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, need
     stock, others = _split_stock(catalog)
     other_codes, codes = _codes(others), _codes(stock)
     counts = _counts(catalog)
-    other_names = reuse.derived(others, "norm_set", lambda: set(_norms(others)))
+    other_names = reuse.derived(others, "norm_set", lambda: set(_item_norms(others)))
     other_code_by_name = reuse.derived(others, "code_by_name", lambda: {
-        norm: str(row.get("code") or "").strip() for row, norm in zip(others, _norms(others))})
+        norm: str(row.get("code") or "").strip() for row, norm in zip(others, _item_norms(others))})
     asked = {question.get("subject") for question in needed if question.get("kind") == "item"}
     services: Dict[str, Dict[str, str]] = {}
     undeclared = {subject_of(str(line.get("name") or "").strip()[:50]) for line, own in zip(rows_all, own_kinds) if not own}
@@ -1865,7 +1882,7 @@ def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, need
         if str(line.get("code") or "").strip() or str(line.get("account") or "").strip():
             continue
         label = str(line.get("name") or "").strip()[:50]
-        norm, key = norm_name(label), subject_of(label)
+        norm, key = item_norm(label), subject_of(label)
         if own == "service":
             shared, key = key, service_item_subject(key)
             if not norm or norm in services or key in asked or (shared in asked and shared in undeclared):
@@ -1892,7 +1909,7 @@ def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, need
             items[norm], kinds[norm] = value, "stock"  # 人把这一行对到了一件库存品：照库存行写
             used("item", key)
         elif counts.get(norm) == 1 and norm in other_names:
-            # 带上那件的码：这里按 `norm_name`（去标点、去法人词）判同名，CC 桌面版按名找只去空白，票面「.รายได้ค่าเช่า…」这里
+            # 带上那件的码：这里按 `item_norm`（去标点、去法人词）判同名，CC 桌面版按名找只去空白，票面「.รายได้ค่าเช่า…」这里
             # 同名、电脑上找不到（甲骨文 158 本回放 12-19，3 本账各 1 行）。仍是「同名那件」（不是人选的码）：桌面版先按码取，
             # 开了「按商品记增值税」、税码不同的照旧建对应税码的
             services[norm] = {"choice": "name", "code": other_code_by_name.get(norm, "")}
@@ -1962,7 +1979,7 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
     version = 1
     if items:
         for item in payload.get("items") or []:
-            code = items.get(norm_name(item.get("name")))
+            code = items.get(item_norm(item.get("name")))
             if item.get("code"):
                 continue  # 行上自带的存货码（`common.extract_line_items` 照来源带上）不被同名的选择盖掉
             if code and code != NEW and str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES:
@@ -1973,7 +1990,7 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
         # 随单新建的库存物料的「允许负库存」（12-17）：只给没有存货码的库存行（有码 = 已有物料，CC 一个字节不改）；
         # 行键 ``negallow`` 由 `common.finalize_payload` 盖 21，旧版 CC 桌面版诚实拒收
         for item in payload.get("items") or []:
-            value = negallow.get(norm_name(item.get("name")))
+            value = negallow.get(item_norm(item.get("name")))
             if value and not str(item.get("code") or "").strip() \
                     and str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES:
                 item["negallow"] = value
@@ -1981,14 +1998,14 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
     if units:
         # 随单新建的库存物料人选的单位（12-22）：只给没有存货码的库存行；行键 ``unit_code`` 由 `common.finalize_payload` 盖 21
         for item in payload.get("items") or []:
-            value = units.get(norm_name(item.get("name")))
+            value = units.get(item_norm(item.get("name")))
             if value and not str(item.get("code") or "").strip() and str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES:
                 item["unit_code"] = value
-    line_basis.apply(payload.get("items"), applied, norm_name, common.STOCK_ITEM_MODES)
+    line_basis.apply(payload.get("items"), applied, item_norm, common.STOCK_ITEM_MODES)
     services = applied.get("services") or {}
     for item in payload.get("items") or [] if services else ():
         # 销售服务行人怎么定的物料（载荷 25，`_sales_service_lines`）：只写到不动库存、没有行科目、没有自带码的服务行上
-        picked = services.get(norm_name(item.get("name")))
+        picked = services.get(item_norm(item.get("name")))
         # 人选了哪件就写哪件：这时仍是非库存行、又有科目的，科目是照同名物料补的（`catalog_line_accounts`），不挡（12-23）
         if picked and str(item.get("item_mode") or "") == common.ITEM_MODE_NONSTOCK and not item.get("code") \
                 and (not item.get("account") or picked["choice"] == "code"):
@@ -2047,6 +2064,6 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
 
 
 __all__ = ["conditional", "DEPARTMENT_NONE", "WALK_IN_CODE", "cash_customer_missing", "customer_missing", "customer_options", "walk_in_sale", "walk_in_settled", "walk_in_records", "WALK_IN", "CASH_CUSTOMER_NAMES", "POS_DAY", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
-           "EXPENSE", "ITEMS_ALL", "ITEMS_SERVICE", "ITEMS_STOCK", "KINDS", "SERVICE_ONLY", "item_range", "items_in", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "UNIT", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
+           "EXPENSE", "ITEMS_ALL", "ITEMS_SERVICE", "ITEMS_STOCK", "KINDS", "SERVICE_ONLY", "item_norm", "item_range", "items_in", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "UNIT", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "answer_subject", "party_subject", "party_unread", "resolve", "service_vat_subject", "task_fixed", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

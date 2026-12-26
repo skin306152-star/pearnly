@@ -9,6 +9,7 @@ import re
 from typing import Any, Dict, Optional
 
 from pearnly_core.express_rules.contracts.push import clean_tax_id
+from pearnly_core.express_rules.push import item_names
 from pearnly_core.mrerp.push.xlsx.fmt import fmt_str
 from pearnly_core.tax_documents import amounts
 
@@ -24,7 +25,7 @@ _PRODUCT_NAME_NORM_RE = re.compile(r"[\s\.,\-_/\\()&\"'`*]+")
 def _norm_product_name(s: Any) -> str:
     if not s:
         return ""
-    out = _PRODUCT_NAME_NORM_RE.sub("", str(s))
+    out = item_names.squeeze(str(s), _PRODUCT_NAME_NORM_RE)  # 数字之间的 / . - 留着：1/2 寸不是 12 寸（12-26 D-119）
     return out.lower().strip()[:256]
 
 
@@ -44,16 +45,10 @@ def _build_product_lookup(mappings: Optional[Dict[str, Any]]) -> Dict[str, str]:
         erp_code = p.get("erp_code")
         if not erp_code:
             continue
-        # 2026-05-26 修:同时按【item_name 现算的 _norm_product_name】+【存的 item_name_norm】
-        # 双 key 入表。根因:自动建档 _upsert_mapping 存的 item_name_norm 用的是
-        # normalize_item_name(带空格),而 _resolve_product_code 查表用 _norm_product_name
-        # (去空格)· 两套归一不一致 → 查不到 → 回退占位码 123 → 复核 NAME_MISMATCH ·
-        # 自动建出的商品永远推不成。现算 key 保证 resolve 必命中,存的 key 留兼容。
-        code = str(erp_code).strip()
-        item_name = p.get("item_name") or ""
-        for k in {_norm_product_name(item_name), (p.get("item_name_norm") or "")}:
-            if k:
-                out[k] = code
+        # 只按 item_name 现算：对照里存着的 item_name_norm 是旧规则算的（1/2 与 12 同一个），拿它当键又会认错（12-26 D-119）
+        norm = _norm_product_name(p.get("item_name") or "")
+        if norm:
+            out[norm] = str(erp_code).strip()
     return out
 
 

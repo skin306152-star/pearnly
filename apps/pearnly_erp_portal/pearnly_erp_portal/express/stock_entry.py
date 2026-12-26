@@ -30,7 +30,7 @@ import frappe
 
 from pearnly_core.express_rules.push.account_rules import wire_account_set
 from pearnly_core.express_rules.push import book_questions, new_item_negallow, pack_lines
-from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE, NEW, UNIT, norm_name
+from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE, NEW, UNIT, item_norm
 from pearnly_core.express_rules.push.common import FACTOR_PAYLOAD_VERSION, REMARKS_PAYLOAD_VERSION
 from pearnly_core.express_rules.targets import stock_groups
 
@@ -317,7 +317,7 @@ def _item_choices(body, data, company):
         return None
     products = [row for row in facts.reported(data).get("reported_products") or []
                 if str(row.get("kind") or "stock") == "stock"]
-    named = [(norm_name(row.get("name")), str(row.get("code") or "").strip()) for row in products if norm_name(row.get("name"))]
+    named = [(item_norm(row.get("name")), str(row.get("code") or "").strip()) for row in products if item_norm(row.get("name"))]
     names = dict(named)
     single = {norm for norm, count in Counter(norm for norm, _code in named).items() if count == 1}
     by_name = {book_questions.norm(row.get("name")) for row in products}   # 电脑照名找只去空白、大小写（同 `choices.resolve`，12-22）
@@ -362,10 +362,10 @@ def _item_choices(body, data, company):
             unit_of(line, subject, True)
         elif value and value in codes:
             line["code"] = value
-        elif norm_name(line.get("name")) in names and not value and (
-                book_questions.norm(line.get("name")) in by_name or norm_name(line.get("name")) in single):
+        elif item_norm(line.get("name")) in names and not value and (
+                book_questions.norm(line.get("name")) in by_name or item_norm(line.get("name")) in single):
             if book_questions.norm(line.get("name")) not in by_name:
-                line["code"] = names[norm_name(line.get("name"))]   # 宽归一才对上、只此一件：带上码，电脑不再新建
+                line["code"] = names[item_norm(line.get("name"))]   # 宽归一才对上、只此一件：带上码，电脑不再新建
             continue  # Express 里有同名存货：电脑照名认得到，不用问
         elif subject not in asked:
             asked.add(subject)

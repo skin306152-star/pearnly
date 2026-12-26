@@ -793,7 +793,7 @@ def _line_account_items(applied, sources, fields, direction, name, tax) -> tuple
         if not isinstance(line, dict):
             continue
         label = str(line.get("name") or "").strip()[:50]
-        norm = choice_rules.norm_name(label)
+        norm = choice_rules.item_norm(label)
         if not norm or norm in seen:
             continue
         seen.add(norm)

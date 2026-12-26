@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from pearnly_core.express_rules.push.choices import (DETAIL, LOCATION, REFUND, REVENUE_SUBJECT, UNIT, is_document_subject,
-                                                       norm_name, supplier_subject, without_blank_lines)
+                                                       item_norm, supplier_subject, without_blank_lines)
 from pearnly_core.tax_documents.amounts import quantity
 
 from pearnly_core.tax_documents.rules import REVIEW_OTHER_BUYER, REVIEW_TAX_INVOICE_WITHOUT_BUYER
@@ -83,9 +83,9 @@ def _line(item: Mapping[str, Any], fields: Mapping[str, Any], direction: str) ->
     name, tax, _branch = _party(fields, direction)
     if kind == "account" and not subject.startswith(supplier_subject(direction, tax, name) + "|"):
         return None  # 整单科目题（键只到对方）：label 是对方名，不是哪一行
-    target = norm_name(label[:50])
+    target = item_norm(label[:50])
     rows = [row for row in without_blank_lines(fields.get("items")) or [] if isinstance(row, Mapping)]
-    hits = [index for index, row in enumerate(rows) if norm_name(_text(row.get("name"))[:50]) == target]
+    hits = [index for index, row in enumerate(rows) if item_norm(_text(row.get("name"))[:50]) == target]
     if not hits:
         return None
     row = rows[hits[0]]

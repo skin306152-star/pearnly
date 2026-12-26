@@ -447,7 +447,7 @@ class PayloadCarriesTheAnswer(unittest.TestCase):
 
     def test_item(self):
         payload = choices.apply_to_payload({"direction": "purchase", "items": [{"name": "Ice", "item_mode": "stock_item"}]},
-                                           {"items": {choices.norm_name("Ice"): "P-001"}})
+                                           {"items": {choices.item_norm("Ice"): "P-001"}})
         self.assertEqual(payload["items"][0]["code"], "P-001")
 
     def test_department(self):
@@ -455,7 +455,7 @@ class PayloadCarriesTheAnswer(unittest.TestCase):
 
     def test_location(self):
         payload = choices.apply_to_payload({"direction": "purchase", "items": [{"name": "Ice", "item_mode": "stock_item"}]},
-                                           {"locations": {choices.norm_name("Ice"): "02"}})
+                                           {"locations": {choices.item_norm("Ice"): "02"}})
         self.assertEqual(payload["items"][0]["loccod"], "02")
 
     def test_service_vat(self):
