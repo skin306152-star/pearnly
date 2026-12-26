@@ -3606,7 +3606,9 @@ class _AccountFrappe(types.ModuleType):
         self.pending = {}
         self.defaults = types.SimpleNamespace(
             get_user_default=lambda key, user=None: self.pending.get(key),
-            set_user_default=lambda key, value: self.pending.__setitem__(key, value))
+            set_user_default=lambda key, value, user=None: self.pending.__setitem__(key, value))
+        self.db = types.SimpleNamespace(commit=lambda: None)
+        self.logger = lambda name: types.SimpleNamespace(warning=lambda text: None)
 
     def get_doc(self, doctype, name):
         return self.user
@@ -3654,11 +3656,18 @@ def _preferences(native, synced=True):
     """按 native 载入 account/preferences；身份服务换成只记写了什么的替身（synced=False：写不进，留到下次登录）。"""
     written = []
     oidc = types.ModuleType("pearnly_core.account.oidc_session")
-    oidc.update_locale = lambda locale: written.append(locale) or synced
+    oidc.update_locale = lambda locale, chosen_at=None: written.append(locale) or synced
     package = types.ModuleType("pearnly_core.account")
     package.oidc_session, package.ui_language = oidc, ui_language
+    # 登录里的写回在响应之后做，这里当场做完
+    package.after_response = types.SimpleNamespace(run=lambda name, job: job())
+    package.user_defaults = types.SimpleNamespace(current=lambda key, user=None: native.pending.get(key))
+    execution = types.ModuleType("pearnly_core.execution")
+    execution.state = types.SimpleNamespace(store=lambda: types.SimpleNamespace(
+        lock=lambda *a, **kw: types.SimpleNamespace(acquire=lambda: True, release=lambda: None)))
     with mock.patch.dict(sys.modules, {"frappe": native, "pearnly_core.account": package,
                                        "pearnly_core.account.oidc_session": oidc,
+                                       "pearnly_core.execution": execution,
                                        "pearnly_core.account.ui_language": ui_language}):
         module = _load("assistant_account_preferences", CORE / "account/preferences.py")
     return module, written
