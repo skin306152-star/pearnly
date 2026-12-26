@@ -186,7 +186,9 @@ class Walk(Base):
         declared, commits = [], []
         storage.declare_direction = lambda names, direction: declared.append((list(names), direction)) or list(names)
         operator_source.uploads = lambda company, period, batches: {
-            "P1": {"state": "done", "code": "", "documents": [{"doc_id": "H1"}, {"doc_id": "H5"}, {"doc_id": "H6"}]}}
+            "P1": {"state": "done", "code": "", "documents": [{"doc_id": "H1"}, {"doc_id": "H5", "undirected": True}, {"doc_id": "H6"}]}}
+        # 方向由 `operator_source.uploads` 一次查出：识别进度每几秒取一次，这里一张都不再读（一次可以交几百份）
+        storage.read = lambda *a, **kw: self.fail("the reading progress reads a ticket on every poll")
         with mock.patch.object(frappe.db, "commit", lambda: commits.append(1)):
             found = G.uploads(CTX, ["P1"])
         # 判不出的写上这次的业务；票上已声明的（H1）、按税号判得出的（H6 本公司开的销售票，由「业务对不上」一题问）不写
