@@ -19,3 +19,11 @@
 真机记录 | cowork.line.postback.precheck | 2026-12-28 | fdb7b804d1e80f77b61681b52cd293c4c414f10f | 三星 SM-A146P · Cowork-test | 通过 | LY-6912-01 推送后停在题上 → 答「zz99」同样重问 → 答对 → 成功 PG691225-051792
 
 没测到：接 Express 的那行、D-168、D-169（夜里没有 Express），留白班。
+
+## 盘点扫码（D-180 改了共用的读码器，重点一遍）
+
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-28 | fdb7b804d1e80f77b61681b52cd293c4c414f10f | 三星 SM-A146P · ERP-TEST，对着测试电脑屏幕 | 通过 | 菜单「盘点」→ 免密进页 → 开始盘点 → 扫描 → 相机授权「仅允许本次」→ 认出 PN00040 → 存 14、库里读回 14（STC-ENTRY-241564）。第一次点「不允许」：停在「去设置打开」的提示，等 6 秒多不再弹授权
+
+真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-28 | fdb7b804d1e80f77b61681b52cd293c4c414f10f | 三星 SM-A146P · Cowork-test，对着测试电脑屏幕 | 通过 | 同样步骤，存 13、库里读回 13（c266ded9-f392-4c28-ae5c-b4a4f498146c）。第一次点「不允许」：同样停住，8 秒不再弹授权
+
+这个头上没重点：去设置打开后切回自动重开、永久拒绝（5a18dd266f 上过）。
