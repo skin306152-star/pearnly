@@ -136,7 +136,7 @@ jobs:
       - name: CC Desktop shared machine channel (register, routing, writer lock, receipts, on-demand requests)
         run: python3 tests/test_cc_desktop_channel.py
       - name: Remote control (one-time link ticket, one phone per link, only the linked phone connects, every way out tells the computer)
-        run: python3 tests/test_remote_control.py && python3 tests/test_remote_vendor.py
+        run: python3 tests/test_remote_control.py && python3 tests/test_remote_vendor.py && python3 tests/test_remote_relay_meter.py
       - name: MR.ERP logins are authorized in CC Desktop (one-time tickets, exact machine POST, no password back, logins on the computer row)
         run: python3 tests/test_mrerp_cc_login.py
       - name: MR.ERP passwords are no longer taken on web pages (CC page and Cowork Desk use the authorization component)
