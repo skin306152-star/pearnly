@@ -57,6 +57,7 @@ try:
                                   "has_vat": 1, "price_mode": "exclusive", "doc_kind": "purchase_invoice", "update_stock": 0, "doc_no": no,
                                   "printed_total": 107, "lines": [{{"item_type": "service", "description": "flow answer", "qty": 1,
                                   "unit_price": 100, "vat_rate": 7}}]}}, request_id="flow-" + no)["name"]
+            frappe.db.set_value(push.PURCHASE, name, {{"ledger_state": "queued", "ledger_reason": "", "ledger_target": "express"}}, update_modified=False)  # 同 `push.queue` 记的
             frappe.db.commit()
             push.send(push.PURCHASE, name)
             frappe.db.commit()
