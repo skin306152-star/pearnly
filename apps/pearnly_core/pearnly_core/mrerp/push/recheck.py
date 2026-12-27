@@ -1,6 +1,6 @@
-"""结果不明的单系统自己先去 MR.ERP 按单号找一遍（主会话 12-27 夜定 A15 丙案前三步；ERP 单据、收款与 Cowork 推送共用）。
+"""结果不明的单系统自己先去 MR.ERP 按单号找一遍（A15 丙案，用户 12-27 夜定；ERP 单据、收款与 Cowork 推送共用）。
 
-导入发出以后没等到回音、或受理了却读不回来，这一张记「结果不明」，原来只能等人去 MR.ERP 看。现在隔 :data:`TIMES` 各找一次（只读，找法同导入后的
+导入发出以后没等到回音、或受理了却读不回来，这一张记「结果不明」，原来只能等人去 MR.ERP 看。现在隔 1、5、15 分钟各找一次（:data:`TIMES`；只读，找法同导入后的
 回读：发进哪个菜单就在那个菜单的列表里找）：
 
 - 找到、金额也对得上（没有金额可比的库存出库比日期）：按写成记，和当时就读回来的一样；
@@ -9,13 +9,16 @@
 
 **只接着用刚才导入留下的会话，不为它重新登录**：同一账号只能在一处登录，这时会计多半正登录着 MR.ERP 在核这一张，重新登录会把人踢下线。
 
-后面的单照常发，不等这一张（用户 12-26）。「列表也读不了时后面的单先不发」主会话另问用户，这里只把 :data:`UNREADABLE` 单列出来，没有接。
+后面的单照常发，不等这一张（用户 12-26）；只有真去看了、MR.ERP 连列表都给不出来（超时、断线、5xx、空页）时，同一个 MR.ERP 账号后面的单先排着不发
+（:func:`held`，各产品发之前问；用户 12-27 夜定），免得一张接一张都成结果不明。这不是锁：最多排到第 3 次该看的时候，到点自己过期、照旧发；
+中途哪一次列表读得了就立即放开。没能去看的（会话已不在、账号被人登录着、这本账没设好这个菜单）说不上 MR.ERP 坏没坏，不挡后面的单。
 
 要找的那几样（:func:`sent_of`）在导入发出之前就记进不淘汰的状态 Redis（:func:`remember`）：发出后进程被杀、记结论没记上，之后由巡检转成
 结果不明的也找得到。丢了只是少自动看几次。只有单据停在结果不明时才会用到，写成了、没发出去的记着也没人看，一小时后自己过期。规则与读取在这里，记结论归各产品。
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import time
@@ -26,11 +29,11 @@ from pearnly_core.mrerp.push import readback
 
 logger = logging.getLogger(__name__)
 
-TIMES = (60, 300, 900)      # 记成结果不明以后第几秒各看一次
+TIMES = (60, 360, 1260)     # 记成结果不明以后第几秒各看一次（隔 1、5、15 分钟）
 WINDOW = 3600               # 产品每分钟只看这么久以内的不明单；记着的也只留这么久
 LOCK_WAIT = 20
 FOUND, ABSENT, UNREADABLE, BUSY = "found", "absent", "unreadable", "busy"
-_PREFIX = "pearnly:mrerp-recheck:"
+_PREFIX, _HOLD = "pearnly:mrerp-recheck:", "pearnly:mrerp-hold:"
 
 
 def sent_of(module: str, menu: Any, number: str, total: Any = None, **more) -> Dict[str, Any]:
@@ -101,32 +104,63 @@ def meta_of(sent: Dict[str, Any], found: Dict[str, Any]) -> Dict[str, Any]:
     return {key: value for key, value in given.items() if value}
 
 
+# ── 后面的单先排着 ─────────────────────────────────────────────────────────
+
+
+def _hold_name(account) -> str:
+    return _HOLD + hashlib.sha256(str(account or "").encode("utf-8")).hexdigest()[:32]  # 原文（含用户名）不进键名，同 `kick_mark._name`
+
+
+def held(account) -> bool:
+    """这个 MR.ERP 账号（`session.lock_key`）后面的单此刻先不发。读不到当没有。永不抛。"""
+    try:
+        return bool(session_cache._store().get(_hold_name(account)))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _hold(account, entry, broken, now) -> None:
+    """看过这一次以后：MR.ERP 给不出列表就让后面的单先排着，到这一张第 3 次该看的时候为止（已经排着的不延长）；其余、或已是第 3 次，放开。"""
+    left = int(entry.get("at", 0) + TIMES[-1] - now)
+    try:
+        if broken and left > 0 and int(entry.get("step") or 0) < len(TIMES) - 1:
+            session_cache._store().set(_hold_name(account), "1", ex=left, nx=True)
+        else:
+            session_cache._store().delete(_hold_name(account))
+    except Exception:  # noqa: BLE001 — 记不上：照旧发；删不掉：到点自己过期
+        logger.warning("MR.ERP hold not stored")
+
+
 # ── 去看一眼 ───────────────────────────────────────────────────────────────
 
 
-def look(lease: Dict[str, str], account_set: str, sent: Dict[str, Any]) -> Dict[str, Any]:
-    """→ ``{"state": found | absent | unreadable | busy, "docnum"?, "verify"?}``。只读，永不抛。不算人点的：账号有「被踢」标记时不登录去抢。"""
+def look(lease: Dict[str, str], account_set: str, entry: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
+    """→ ``{"state": found | absent | unreadable | busy, "docnum"?, "verify"?}``。只读，永不抛。不算人点的：账号有「被踢」标记时不登录去抢。
+    ``entry``：:func:`due` 给的那一条。看完顺带定后面的单排不排（:func:`held`）。"""
     comidyear, _, seldb = str(account_set or "").partition(":")
     if not lease.get("username") or not lease.get("password") or not comidyear or not seldb:
         return {"state": UNREADABLE}
     # 连网的那一半去看的时候才载入：每分钟的巡检也用到本模块
     from pearnly_core.mrerp import account as mrerp_account
-    from pearnly_core.mrerp.session import SessionError
+    from pearnly_core.mrerp.session import SessionError, lock_key
     from pearnly_core.session_lock import SessionLockUnavailable
 
     try:
         with mrerp_account.use(lease["system_url"], lease["username"], lease["password"], manual=False, lock_wait=LOCK_WAIT,
                                login=False) as session:
             session.select(comidyear, seldb, probe="impstktranrec/formupload.php?idmenu=356")
-            return _find(session, sent)
+            found = _find(session, entry["sent"])
+            broken = found.pop("broken", False)
     except (mrerp_account.Marked, SessionLockUnavailable):
-        return {"state": BUSY}
+        return {"state": BUSY}  # 没去看：后面的单排不排照旧
     except SessionError as error:
         logger.info("[mrerp-recheck] stopped: %s", error.code)
-        return {"state": UNREADABLE}
+        found, broken = {"state": UNREADABLE}, error.temporary
     except Exception:  # noqa: BLE001 — 契约：看不了就是看不了
         logger.exception("[mrerp-recheck] raised")
-        return {"state": UNREADABLE}
+        found, broken = {"state": UNREADABLE}, False
+    _hold(lock_key(lease["system_url"], lease["username"]), entry, broken, time.time() if now is None else now)
+    return found
 
 
 def _find(session, sent) -> Dict[str, Any]:
@@ -138,14 +172,16 @@ def _find(session, sent) -> Dict[str, Any]:
         # 调拨、调整走网页表单：列表另有一种读法，单号是 MR.ERP 那边的全号
         return {"state": FOUND, "docnum": number} if stock_form._read_back(session, module, menu, number, home) else {"state": ABSENT}
     page = session.request("GET", f"{module}/allview.php?idmenu={menu}", headers=home)
-    if page.status_code >= 400 or readback.listing_problem(page.text or ""):
-        return {"state": UNREADABLE}
+    if page.status_code >= 400 or not (page.text or "").strip():
+        return {"state": UNREADABLE, "broken": True}
+    if readback.listing_problem(page.text):
+        return {"state": UNREADABLE}  # 这本账没设好这个菜单，不是 MR.ERP 坏了
     answer = session.request("POST", f"{module}/component/showdata.php",
                              data={"showdata_numrows": str(readback.PAGE_ROWS), "showdata_pages": "1", "searchdataval": number},
                              headers={"Referer": f"{session.base}/{module}/allview.php", "X-Requested-With": "XMLHttpRequest", "Origin": session.base})
     rows = readback.parse_rows(answer.text or "")
     if answer.status_code >= 400 or not rows and 'id="nodata"' not in (answer.text or ""):
-        return {"state": UNREADABLE}
+        return {"state": UNREADABLE, "broken": True}
     row = readback.find(rows, number)
     if row is None:
         return {"state": ABSENT}
@@ -158,4 +194,4 @@ def _find(session, sent) -> Dict[str, Any]:
     return {"state": FOUND, "docnum": row.docno, "verify": verify} if verify["state"] == "ok" else {"state": ABSENT}
 
 
-__all__ = ["ABSENT", "BUSY", "FOUND", "TIMES", "UNREADABLE", "WINDOW", "after", "due", "key", "look", "meta_of", "note", "remember", "sent_of"]
+__all__ = ["ABSENT", "BUSY", "FOUND", "TIMES", "UNREADABLE", "WINDOW", "after", "due", "held", "key", "look", "meta_of", "note", "remember", "sent_of"]

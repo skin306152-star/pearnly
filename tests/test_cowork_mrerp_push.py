@@ -728,6 +728,17 @@ class ConclusionConflict(unittest.TestCase):
             runner.run("CWP-1")
         return calls, db
 
+    def test_a_push_waits_while_mrerp_cannot_give_its_list(self):
+        """A15 第 4 步：不领、不导入，照旧待发送（由每分钟的 `tick` 再排）。"""
+        ok = {"status": "success", "docnum": "PG1", "reason": "", "meta": {}}
+        with patch.object(runner.mrerp_recheck, "held", return_value=True):
+            calls, db = self.run_record(ok, lambda *a, **k: self.fail("no receipt"))
+        self.assertEqual((calls["execute"], calls["dispatch_next"]), (0, []))
+        db.rollback.assert_called()
+        db.commit.assert_not_called()
+        with patch.object(runner.mrerp_recheck, "held", return_value=False):
+            self.assertEqual(self.run_record(ok, lambda *a, **k: None)[0]["execute"], 1)
+
     def look_again(self, found, now=None, taken=False):
         """结果不明的自己去找一次（A15，12-28）→ (回执, 看完记的)。``now``：记结论那一刻记录的样子（人可能刚核过）。"""
         import frappe

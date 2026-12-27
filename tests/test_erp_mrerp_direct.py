@@ -637,8 +637,8 @@ class SwitchedOn(unittest.TestCase):
         masters.after_write = linked.append
         entry = {"sent": {"module": "aptran", "menu": "67", "number": "IV-1", "total": "1.00", **(entry or {})}, "book": {"connection": "C1", "key": "15:1"}}
 
-        def look(_lease, account_set, sent):
-            self.assertEqual((account_set, sent["number"]), ("15:1", "IV-1"))
+        def look(_lease, account_set, given):
+            self.assertEqual((account_set, given["sent"]["number"]), ("15:1", "IV-1"))
             DB.table(PURCHASE)["PUR-1"].update(meanwhile or {})
             return found
 
@@ -706,6 +706,25 @@ class SwitchedOn(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 push.run(PURCHASE, "PUR-1", document)
         self.assertEqual(kept.call_args.args, (recheck.key("erp.test", PURCHASE, "PUR-1"), {"number": "IV-1"}))
+
+    def test_documents_wait_while_mrerp_cannot_give_its_list(self):
+        """A15 第 4 步：排着的不导入、不记失败，仍是排队中；放开后照常写。"""
+        from unittest import mock
+
+        from pearnly_core.mrerp.push import recheck
+
+        for reason in ("", contracts.ACCOUNT_BUSY, "mrerp.retry:2:ERR_TECHNICAL"):
+            CALLS.clear()
+            doc(ledger_state="queued", ledger_target="mrerp", ledger_reason=reason)
+            with _Module({"status": "success", "docnum": "PG1", "menus": {}, "masters": {}}):
+                with mock.patch.object(recheck, "held", return_value=True) as held, mock.patch.object(push, "_due", return_value=True):
+                    push.run(PURCHASE, "PUR-1", document)
+                saved = DB.table(PURCHASE)["PUR-1"]
+                self.assertEqual((saved["ledger_state"], saved["ledger_reason"], CALLS), ("queued", reason if "retry" in reason else "", []))
+                self.assertIn("|", held.call_args.args[0])
+                with mock.patch.object(recheck, "held", return_value=False), mock.patch.object(push, "_due", return_value=True):
+                    push.run(PURCHASE, "PUR-1", document)
+            self.assertEqual((DB.table(PURCHASE)["PUR-1"]["ledger_state"], len(CALLS)), ("written", 1))
 
     def test_a_look_that_breaks_counts_as_one(self):
         from unittest import mock

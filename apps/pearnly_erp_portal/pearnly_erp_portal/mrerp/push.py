@@ -394,6 +394,7 @@ def run(doctype, name, document, link=None):
     if not mrerp.enabled():
         return
     # 连网的共用层（requests / openpyxl / Redis）只在导入任务里载入：本模块在只有标准库的离线检查里也要能导入（Express 入口导入它）
+    from pearnly_core.mrerp.push import recheck
     from pearnly_core.mrerp.push.execute import execute
     from pearnly_core.mrerp.session import lock_key
     from pearnly_core.session_lock import operator_holds
@@ -420,6 +421,11 @@ def run(doctype, name, document, link=None):
     if operator_holds(lock_key(lease["system_url"], lease["username"])):
         if contracts.retry_of(row.ledger_reason)[0] < 2:  # 试过的留着次数，不改原因
             _set(doctype, name, {"ledger_reason": contracts.ACCOUNT_BUSY})  # 等账号：照旧排队，每分钟再看
+        frappe.db.commit()
+        return
+    if recheck.held(lock_key(lease["system_url"], lease["username"])):  # 前面有一张结果不明、MR.ERP 连列表都读不了：先排着，每分钟再看
+        if row.ledger_reason and contracts.retry_of(row.ledger_reason)[0] < 2:
+            _set(doctype, name, {"ledger_reason": ""})
         frappe.db.commit()
         return
     _set(doctype, name, {"ledger_reason": contracts.IMPORTING, "ledger_sent_at": now_datetime(), "ledger_book": book["key"]})
@@ -510,7 +516,7 @@ def _look_once(doctype, name, row, entry, link) -> str:
     lease = connections.lease(book["connection"])
     frappe.db.commit()  # 对外请求期间不留着读视图
     busy = bool(lease.get("username")) and operator_holds(lock_key(lease["system_url"], lease["username"]))
-    found = {"state": recheck.BUSY} if busy else recheck.look(lease, book["key"], entry["sent"])
+    found = {"state": recheck.BUSY} if busy else recheck.look(lease, book["key"], entry)
     if found["state"] == recheck.FOUND and _taken(found["docnum"], book["key"], doctype, name):
         found = {"state": recheck.ABSENT}
     if found["state"] == recheck.FOUND:

@@ -419,6 +419,11 @@ def run(name):
         frappe.db.commit()
         return
     from pearnly_core.mrerp.push import recheck  # 连网的共用层只在导入任务里载入（同 `mrerp.push.run`）
+
+    if recheck.held(lock_key(lease["system_url"], lease["username"])):  # 同 `mrerp.push.run`：先排着，每分钟再看
+        push._set(name, {"status": contracts.QUEUED, "reason": row.reason if attempt > 1 else ""})
+        frappe.db.commit()
+        return
     from pearnly_core.mrerp.push.receipt import execute
 
     mark = recheck.key(frappe.local.site, DOCTYPE, name)
@@ -478,7 +483,7 @@ def _look_once(name, doc, entry) -> str:
     lease = connections.lease(book["connection"])
     frappe.db.commit()  # 对外请求期间不留着读视图
     busy = bool(lease.get("username")) and operator_holds(lock_key(lease["system_url"], lease["username"]))
-    found = {"state": recheck.BUSY} if busy else recheck.look(lease, book["key"], entry["sent"])
+    found = {"state": recheck.BUSY} if busy else recheck.look(lease, book["key"], entry)
     if found["state"] == recheck.FOUND:
         outcome = {"status": "success", "docnum": found["docnum"], "reason": "", "meta": recheck.meta_of(entry["sent"], found)}
         if conflicts.retried(_conclude_found, name, settle(outcome)):

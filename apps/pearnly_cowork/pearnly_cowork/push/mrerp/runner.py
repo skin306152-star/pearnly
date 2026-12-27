@@ -136,6 +136,9 @@ def run(record):
             # 定时巡检 / 代录放开账号后再排；这一次领取整笔撤回
             frappe.db.rollback()
             return
+        if mrerp_recheck.held(lock_key(system_url, secrets.get("username") or "")):
+            frappe.db.rollback()  # 前面有一条结果不明、MR.ERP 连列表都读不了：不领，照旧待发送，由 :func:`tick` 每分钟再排（同 ERP）
+            return
     except ledger.LeaseUnavailable:
         frappe.db.rollback()
         return
@@ -203,7 +206,7 @@ def _look_once(record, row, entry) -> str:
     frappe.db.commit()  # 放掉连接锁，之后才对外请求
     lease = {"system_url": system_url, "username": secrets.get("username") or "", "password": secrets.get("password") or ""}
     found = {"state": mrerp_recheck.BUSY} if account_busy(system_url, lease["username"]) else \
-        mrerp_recheck.look(lease, target.get("account_set"), entry["sent"])
+        mrerp_recheck.look(lease, target.get("account_set"), entry)
     if found["state"] == mrerp_recheck.FOUND and frappe.db.exists(RECORD, {"external_docnum": found["docnum"], "connection": row.connection,
                                                                            "account_key": row.account_key, "name": ["!=", record]}):
         found = {"state": mrerp_recheck.ABSENT}

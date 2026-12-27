@@ -595,6 +595,21 @@ class SwitchedOn(unittest.TestCase):
         ledger.poll()
         self.assertEqual(ENQUEUED, [])  # 失败的（含结果不明）不自动重排
 
+    def test_a_collection_waits_while_mrerp_cannot_give_its_list(self):
+        from unittest import mock
+
+        from pearnly_core.mrerp.push import recheck
+
+        collection(cash="100.00", status=contracts.QUEUED)
+        with _network(), _execute({"status": "success", "docnum": "FR1", "menus": {}, "masters": {}}) as calls:
+            with mock.patch.object(recheck, "held", return_value=True):
+                ledger.run("COL261116-AB12")
+            saved = DB.table("ERP Collection")["COL261116-AB12"]
+            self.assertEqual((saved["status"], saved["reason"], calls), (contracts.QUEUED, "", []))
+            with mock.patch.object(recheck, "held", return_value=False):
+                ledger.run("COL261116-AB12")
+        self.assertEqual((DB.table("ERP Collection")["COL261116-AB12"]["status"], len(calls)), (contracts.WRITTEN, 1))
+
     def test_an_unknown_collection_found_in_mrerp_is_recorded_as_written(self):
         """A15（12-28）：结果不明的系统自己先去收款列表里按单号找；找到照写成的记、再读一次未收发票、告诉录入的人；没有的照旧等人核。"""
         from unittest import mock
