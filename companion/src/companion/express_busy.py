@@ -14,6 +14,8 @@ Express 按下「重算结存」后逐张独占打开账套文件；那一刻只
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import errno
 import sys
 import threading
@@ -31,6 +33,18 @@ REFUSED_SECONDS = 120.0   # 这条线程被拦过之后这么久内仍算「刚�
 _lock = threading.Lock()
 _cached: tuple = (0.0, False)
 _local = threading.local()
+_finishing: "contextvars.ContextVar[bool]" = contextvars.ContextVar("pearnly_express_busy_finishing", default=False)
+
+
+@contextlib.contextmanager
+def finishing():
+    """一张单已经写进账套、正在读回核对的这一段：不拦。这时让开等于把写好的单撤掉——撤回要再开表写一遍，Express 真开始独占
+    的话还撤不干净；把这一两秒的读回做完，是手上最短的一条路。"""
+    token = _finishing.set(True)
+    try:
+        yield
+    finally:
+        _finishing.reset(token)
 PROBE: Optional[Callable[[], List[str]]] = None   # 测试可换：回本机 Express 各主窗口的标题
 
 
@@ -101,6 +115,8 @@ def showing() -> bool:
 def refuse(path) -> None:
     """重算画面开着就不许打开 ``path``：抛的是 Express 真独占着表时系统给的同一种错（``PermissionError``，Errno 13），
     各入口已有的「账套被独占」处理原样接住。"""
+    if _finishing.get():
+        return
     if showing():
         _local.refused_at = time.monotonic()
         raise PermissionError(errno.EACCES, "Express is on its recalculation screen on this computer, the file was not opened",

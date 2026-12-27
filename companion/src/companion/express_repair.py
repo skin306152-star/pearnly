@@ -932,7 +932,10 @@ def schedule(account_dir, since: Dict[str, int], mine: Dict[str, set]) -> None:
             until = chosen[1]
             _last_round[key] = now
             marks[:] = [m for m in marks if m[0] > chosen[0]]   # 用过的起点不再用（不为同一段再开一次表）
-        marks.append((now, dict(since)))
+        # 连着写得很密（持续碰撞时每 1–3 秒重排一次）时不是每次都记：相邻两个起点至少隔这么久，留着的 MARKS 个起点就总能
+        # 跨过 SETTLE_SECONDS——不然只剩最近十几秒的，永远挑不出「够久以前」的那一次，碰撞不停补齐就一直不跑（code review 1205 同一情形）
+        if not marks or now - marks[-1][0] >= SETTLE_SECONDS / (MARKS - 2):
+            marks.append((now, dict(since)))
         del marks[:-MARKS]
         _arm(key, QUIET_SECONDS, 0)
     if until is not None:

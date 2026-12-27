@@ -401,6 +401,21 @@ def test_the_next_write_looks_only_as_far_as_a_write_made_long_enough_ago(book, 
     assert len([t for t in _Timer.made if t.delay == 0.0]) == 1
 
 
+def test_writes_coming_every_second_for_minutes_still_get_a_round(book, pending, monkeypatch):
+    """持续碰撞：每秒重排一次、几分钟不停。「够久以前」的起点一直挑得出来，每隔 SETTLE_SECONDS 左右顺带看一轮
+    （以前靠 MAX_DEFER_SECONDS；code review 1205）。"""
+    rounds = []
+    monkeypatch.setattr(R, "run", lambda account_dir, since, mine, **k: rounds.append(k.get("until")) or [])
+    for n in range(300):
+        pending[0] += 1
+        R.schedule(book, {"GLJNL": 40 + n}, {})
+        for timer in [t for t in _Timer.made if t.delay == 0.0]:
+            _Timer.made.remove(timer)
+            timer.fire()
+    assert len(rounds) >= 300 // (2 * int(R.SETTLE_SECONDS)) and all(rounds)
+    assert len(R._marks[str(book)]) <= R.MARKS and len(_live()) == 1
+
+
 def test_a_round_already_running_is_not_joined_by_another(book, pending, monkeypatch):
     inside = []
 

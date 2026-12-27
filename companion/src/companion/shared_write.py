@@ -1828,11 +1828,14 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     written = time.monotonic() - started
     if written > SLOW_SECONDS:
         log.warning("[shared-write] slow: probe-to-written %.2fs (limit %.0fs), tables %s", written, SLOW_SECONDS, ",".join(tables(ops)))
+    from . import express_busy
+
     token = _verifying.set(applied)
     try:
-        if verify is not None:
-            verify(applied)
-        check_unique(rec.account_dir, ops, applied)
+        with express_busy.finishing():   # 已经写进去了：读回这一段不因为重算画面让开（让开 = 撤掉写好的单，D-145 审查）
+            if verify is not None:
+                verify(applied)
+            check_unique(rec.account_dir, ops, applied)
     except Exception as exc:
         undone = applied.rollback()
         if not undone:

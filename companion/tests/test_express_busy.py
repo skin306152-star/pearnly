@@ -144,3 +144,24 @@ def test_the_leftover_undo_at_start_is_put_off_while_the_screen_is_up_and_done_b
     assert W.before_update() != "" and ran == []                             # 更新前那一次也不去开
     screen.clear()
     assert W.recover_leftovers(min_age=0.0) == ["X: undone=True"] and ran == [0.0] and not W.recover_deferred()
+
+
+def test_reading_back_a_document_already_written_is_not_refused(screen, real_book):
+    """已经写进账套、正在读回核对时人打开了重算画面：读回照做完。让开的话写好的单要撤掉，撤回又要开表写一遍。"""
+    from companion import shared_write as W
+
+    seen = []
+
+    def readback(applied):
+        screen.append(RECALC)                                               # 写完、读回之前画面开了
+        table = S.Table(str(real_book / "STCRD.DBF"), codepage=S.CODEPAGE)
+        table.open(dbf.READ_ONLY)
+        seen.append(len(table))
+        table.close()
+
+    rec = W.Recorder(real_book)
+    rec.append("STCRD", {"DOCNUM": "HS0000009"})
+    applied = W.commit(rec, verify=readback)
+    assert seen == [2] and len(applied.appended) == 1 and not express_busy.refused()
+    with pytest.raises(PermissionError):                                    # 读回之外照拦
+        S.Table(str(real_book / "STCRD.DBF"), codepage=S.CODEPAGE)
