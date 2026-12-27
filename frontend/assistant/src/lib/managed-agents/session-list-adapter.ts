@@ -152,6 +152,28 @@ export function touchedSince(remoteId: string, asked: number): boolean {
   return (touched.get(remoteId) ?? -1) >= asked;
 }
 
+// ---------------------------------------------------------------- 删掉的对话
+// 删除请求发出后，之前读的那份列表可能还在路上、还带着这段对话。组件库把它并进来：删除没完时留下一行有数据、没编号映射的，
+// 页面给它建组件就抛「Entry not available in the store」（D-129）；删完了则整行又冒出来。所以交给组件库之前去掉。
+// 编号不会再用，只在这一页开着时记
+const deleted = new Set<string>();
+let undeleted: (session: string) => void = () => undefined;
+
+/** 这段对话正在删或已经删了（本页删的、别的设备删的）：之后到的列表里不再要它。 */
+export function noteDeleted(remoteId: string) {
+  deleted.add(remoteId);
+}
+
+/** 没删成的对话：等着的那段时间到的列表没带上它，补拉一次（list-sync.ts）。 */
+export function onUndeleted(listener: (session: string) => void): () => void {
+  undeleted = listener;
+  return () => {
+    if (undeleted === listener) undeleted = () => undefined;
+  };
+}
+
+const listedThreads = (page: SessionPage) => page.sessions.filter((s) => !deleted.has(s.id)).map(toThreadMetadata);
+
 const toThreadMetadata = (s: SessionSummary) => {
   noteBusiness(s.id, (s as ListedSession).business, (s as ListedSession).business_at); // 本对话业务（输入框上方的业务菜单）与选的时刻随列表记下
   return threadMetadata(s);
@@ -182,7 +204,7 @@ export const sessionListAdapter: RemoteThreadListAdapter = {
       absorb(page, asked);
       if (!after) noteFirst(page, seen);
       if (useProjects.getState().kind && !after) noteCursor({ recent: null, groups: {} });
-      return { threads: page.sessions.map(toThreadMetadata), nextCursor: page.nextCursor ?? undefined };
+      return { threads: listedThreads(page), nextCursor: page.nextCursor ?? undefined };
     }
     if (!after) {
       const seen = clock();
@@ -191,7 +213,7 @@ export const sessionListAdapter: RemoteThreadListAdapter = {
       noteFirst(page, seen);
       const cursor = { recent: page.nextCursor || null, groups: { ...(page.groups ?? {}) } };
       noteCursor(cursor);
-      return { threads: page.sessions.map(toThreadMetadata), nextCursor: encodeCursor(cursor) };
+      return { threads: listedThreads(page), nextCursor: encodeCursor(cursor) };
     }
     const cursor = decodeCursor(after);
     const group = pickGroup(cursor, takeRequestedGroup(), projectOrder());
@@ -208,7 +230,7 @@ export const sessionListAdapter: RemoteThreadListAdapter = {
     }
     const next = { recent: group ? cursor.recent : page.nextCursor || null, groups };
     noteCursor(next);
-    return { threads: page.sessions.map(toThreadMetadata), nextCursor: encodeCursor(next) };
+    return { threads: listedThreads(page), nextCursor: encodeCursor(next) };
   },
 
   async initialize(threadId) {
@@ -265,9 +287,16 @@ export const sessionListAdapter: RemoteThreadListAdapter = {
 
   async delete(remoteId) {
     const synced = takeQuiet("delete", remoteId);
+    noteDeleted(remoteId);
     if (!synced) {
       touch(remoteId);
-      await deleteSession(remoteId);
+      try {
+        await deleteSession(remoteId);
+      } catch (error) {
+        deleted.delete(remoteId);
+        undeleted(remoteId);
+        throw error;
+      }
     }
     // 删了：从组里手排的先后里去掉（别的设备删的是按数据收拾，不是人改的；此刻这一行已经不在了）
     if (synced) noteListRead(clock(), [remoteId]);

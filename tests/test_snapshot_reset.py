@@ -27,8 +27,7 @@ GUARDS = ("snapshot.fresh", "snapshot.require_clean")
 REGISTERED = {
     ("pearnly_control/pearnly_control/account/member_api.py", "execute"): (1, "失败分支撤销这次执行；要留的意图行服务里已先提交"),
     ("pearnly_core/pearnly_core/assistant/titles.py", "_finish"): (1, "后台取标题：领取已提交，失败日志随即提交"),
-    ("pearnly_core/pearnly_core/assistant/titles.py", "_gone"): (1, "后台取标题出错分支，之前的都已提交"),
-    ("pearnly_core/pearnly_core/assistant/webhook.py", "_gone"): (1, "后台出错分支，只撤销出错那一步自己的写"),
+    ("pearnly_core/pearnly_core/assistant/context.py", "gone"): (1, "只在后台任务的出错分支里问（起标题：之前的都已提交；引擎回调：只撤销出错那一步自己的写）"),
     ("pearnly_core/pearnly_core/cc_desktop/machine.py", "_login"): (1, "此前只有锁定读，回滚只放锁"),
     ("pearnly_core/pearnly_core/write_precheck/peek.py", "only_look"): (1, "CC 引导卡「只看」那一次的结尾：这一段本来就只看不写，整笔回滚丢掉判定途中的一切改动（车 2，12-18）"),
     ("pearnly_core/pearnly_core/execution/work.py", "_finish"): (1, "紧跟在本函数自己的提交之后"),

@@ -15,7 +15,7 @@ import time
 
 import frappe
 
-from pearnly_core.assistant import config, contracts, engine, toolrun, usage
+from pearnly_core.assistant import config, context, contracts, engine, toolrun, usage
 
 SESSION = "Pearnly Assistant Session"
 SEEN_TTL = 24 * 3600
@@ -105,12 +105,6 @@ def run_pending(conversation: str, remote: str, user: str) -> None:
         for call in contracts.pending_calls(engine.adapter().events(remote, newest_first=True)):
             toolrun.execute(conversation, remote, call)
     except Exception:
-        if _gone(conversation):
-            return  # 排队期间对话被删了（远端会话跟着删、读不到）：静默收手，不记错误（11-09 e2e，同 `titles._gone`）
+        if context.gone(conversation):  # 失败的这笔本来就整笔回滚
+            return  # 排队期间对话被删了、或正在删（远端会话先没、读不到）：静默收手，不记错误（11-09 e2e、D-128，同 `titles`）
         raise
-
-
-def _gone(conversation) -> bool:
-    """本站这段对话已经删掉了。先结束任务的读快照，看的是此刻的表（失败的这笔本来就整笔回滚）。"""
-    frappe.db.rollback()
-    return not frappe.db.exists(SESSION, {"session_id": conversation})

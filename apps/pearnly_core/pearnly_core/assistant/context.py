@@ -14,6 +14,7 @@ import frappe
 from pearnly_core.assistant import contracts
 
 SESSION = "Pearnly Assistant Session"
+DELETING_TTL = 600  # 删一段对话（先删引擎那边的每一段、再删本站这一行）最多算这么久
 
 
 def note(conversation: str, events) -> bool:
@@ -52,3 +53,23 @@ def caught_up(row, events) -> bool:
     if row.get("modified") and at <= contracts.site_time(row.get("modified")):
         return False
     return active(row.name, at, wait=False)
+
+
+def _deleting_key(conversation: str) -> str:
+    return f"pearnly_assistant:deleting:{conversation}"
+
+
+def deleting(conversation: str, on: bool = True) -> None:
+    """这段对话开始删了（没删成的收回）。引擎那边先没、本站这一行后没，中间来读的后台任务靠它知道对话正在删（`gone`）。
+    丢了只是多记一条错误，放普通缓存。"""
+    if on:
+        frappe.cache.set_value(_deleting_key(conversation), 1, expires_in_sec=DELETING_TTL)
+    else:
+        frappe.cache.delete_value(_deleting_key(conversation))
+
+
+def gone(conversation: str) -> bool:
+    """后台任务读引擎出错时问：这段对话在本站已经删掉、或正在删（D-128）。先结束任务的读快照，看的是此刻的表。"""
+    frappe.db.rollback()
+    return not frappe.db.exists(SESSION, {"session_id": conversation}) \
+        or bool(frappe.cache.get_value(_deleting_key(conversation), expires=True))
