@@ -35,6 +35,7 @@ GROUPS = {
             "scripts/test-erp-retention-native.py",
             "scripts/test-growth-cleanup-native.py",
             "scripts/test-heic-native.py",
+            "scripts/test-ai-usage-retention-native.py",
         ],
         "cowork.regression.localhost": [
             "pearnly_cowork.patches.test_item_symbol_keys_site",
