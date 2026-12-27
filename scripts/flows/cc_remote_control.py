@@ -63,8 +63,8 @@ def prepare(lab, manifest):
     return {"before": before, "cowork": cowork, "paths": {
         "register": "pearnly_cowork.companion.api.register" if cowork else "pearnly_core.cc_desktop.api.register",
         "beat": machine + ("heartbeat.report" if cowork else "heartbeat"),
-        "next": machine + ("request_api.next_request" if cowork else "request_next"),
-        "complete": machine + ("request_api.complete_request" if cowork else "request_complete")}}
+        "next": machine + ("request_api.next_request" if cowork else "next_request"),
+        "complete": machine + ("request_api.complete_request" if cowork else "complete_request")}}
 
 
 def steps(params, camera_code=None):
