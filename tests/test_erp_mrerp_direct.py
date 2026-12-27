@@ -766,11 +766,12 @@ class ConclusionConflict(unittest.TestCase):
         """D-171：公司改接 Express 以后，还排着、停在要人选的 MR.ERP 单两边都不会再写：标「已断开」；正在导入的、结果不明的、写成的不动；
         只断开还没接别的，不标（重新接上同一本接着写）。"""
         states = {"PUR-1": ("queued", ""), "PUR-2": ("held", contracts.CHOICE), "PUR-3": ("queued", contracts.IMPORTING), "PUR-4": ("held", contracts.UNKNOWN),
-                  "PUR-5": ("written", ""), "PUR-6": ("failed", "ERR_X")}
-        for express, changed in ((0, ()), (1, ("PUR-1", "PUR-2"))):
+                  "PUR-5": ("written", ""), "PUR-6": ("failed", "ERR_X"), "PUR-7": ("held", "express.account_set_missing")}
+        self.assertIn("express.account_set_missing", push.LEFT_REASONS)
+        for express, changed in ((0, ()), (1, ("PUR-1", "PUR-2", "PUR-7"))):
             for name, (state, reason) in states.items():
                 doc(name=name, ledger_state=state, ledger_reason=reason, ledger_target="mrerp", ledger_sent_at=NOW)
-            DB.table("ERP Company")["CO-1"].update(mrerp_enabled=0, express_enabled=express)
+            DB.table("ERP Company")["CO-1"].update(mrerp_enabled=0, express_enabled=express, mrerp_connection="C1")
             push.poll()
             for name, before in states.items():
                 row = DB.table(PURCHASE)[name]

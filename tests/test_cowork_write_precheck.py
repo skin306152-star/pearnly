@@ -1506,15 +1506,21 @@ class TakenBackMeanwhile(unittest.TestCase):
     """D-172：答题途中这张被人撤回了（票上清回「没推」）：答完不替他重推；没推过的、停在要人选的照旧推。"""
 
     def test_what_someone_took_back_is_not_pushed_again(self):
-        for status, last, pushed in ((None, {"status": "cancelled", "reason": "push.withdrawn"}, False), ("failed", {"status": "failed", "reason": "x"}, True),
-                                     (None, None, True), (None, {"status": "cancelled", "reason": "replaced"}, True),
-                                     ("manual", {"status": "cancelled", "reason": "push.withdrawn"}, True)):
+        import datetime
+
+        now = datetime.datetime(2026, 12, 28, 2, 0)
+        taken = {"status": "cancelled", "reason": "push.withdrawn", "completed_at": now - datetime.timedelta(minutes=2)}
+        # 撤回以后又推、推之前就停在要人选的（只记原因，不改状态、不建推送记录）；隔天才来答的：照推
+        for status, last, pushed, why in ((None, taken, False, ""), ("failed", {"status": "failed", "reason": "x", "completed_at": now}, True, "x"),
+                                          (None, None, True, ""), (None, {**taken, "reason": "replaced"}, True, ""), ("manual", taken, True, "x"),
+                                          (None, taken, True, "choice_needed:party"),
+                                          (None, {**taken, "completed_at": now - datetime.timedelta(days=1)}, True, "")):
             doc, sent = document(), []
             module, _calls, patcher = load(doc)
-            doc.last_push_status, doc.name = status, "h1"
+            doc.last_push_status, doc.last_push_reason, doc.name = status, why, "h1"
             object.__setattr__(doc, "get", lambda key, default=None, doc=doc: getattr(doc, key, default))
-            modules = {"pearnly_cowork.push.native": ns(service=ns(WITHDRAWN="push.withdrawn")),
-                       "pearnly_cowork.push.native.service": ns(WITHDRAWN="push.withdrawn"),
+            modules = {"pearnly_cowork.push.native": ns(service=ns(WITHDRAWN="push.withdrawn", now_utc=lambda: now)),
+                       "pearnly_cowork.push.native.service": ns(WITHDRAWN="push.withdrawn", now_utc=lambda: now),
                        "pearnly_cowork.assistant.pending_api": ns(_reader=lambda *a: ""),
                        "pearnly_cowork.assistant.tools": ns(_push_one=lambda name, route_device="": sent.append(name) or {"status": "sent"}),
                        "pearnly_cowork.history.storage": ns(read=lambda name: doc),
@@ -1531,7 +1537,7 @@ class TakenBackMeanwhile(unittest.TestCase):
                 stack.enter_context(mock.patch.object(module.scope, "require", lambda *a: None, create=True))
                 module.resume("CO1", ["h1"])
             patcher.stop()
-            self.assertEqual(sent, ["h1"] if pushed else [], (status, last))
+            self.assertEqual(sent, ["h1"] if pushed else [], (status, last, why))
 
 
 class ConversationBook(unittest.TestCase):

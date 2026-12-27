@@ -50,10 +50,16 @@ for name, (was, reason) in zip(left, (("held", "choice_needed:mrerp"), ("queued"
     frappe.db.set_value(push.PURCHASE, name, {{"ledger_state": was, "ledger_reason": reason, "ledger_needed": None, "ledger_target": "mrerp"}}, update_modified=False)
 frappe.db.commit()
 out["asks"] = precheck.held_for_choice(push.PURCHASE, left[0])
-precheck.resume(co, ["P:" + left[0]])
+api.answer(push.PURCHASE, left[0], json.dumps([{{"kind": "party", "subject": "flow-old", "value": "V1"}}]))
+out["remembered"] = frappe.db.count(choices.CHOICE, {{"company": co, "subject": "flow-old"}})
 frappe.db.commit()
 out["answered_left"] = state(left[0])
+was = frappe.db.get_value("ERP Company", co, "mrerp_connection")
+frappe.db.set_value("ERP Company", co, "mrerp_connection", was or "flow", update_modified=False)  # 接过 MR.ERP 的公司（巡检只看有这种公司的站点）
+frappe.db.commit()
 mr_push.poll()
+frappe.db.set_value("ERP Company", co, "mrerp_connection", was, update_modified=False)
+frappe.db.commit()
 out["left"] = [state(name) for name in left]
 # 3
 subject = rules.supplier_subject("purchase", "", "flow late " + {params['tag']!r})
@@ -75,7 +81,8 @@ print(json.dumps(out, ensure_ascii=False, default=str))
         {"case": "答完排了件，撤回后没有件", "saved": [got["answered"], got["taken"]], "ok": got["answered"] == ["queued", "", 1] and got["taken"] == ["held", "express.withdrawn", 0]},
         {"case": "D-172：别人这时才答完，单仍是已撤回、没有件", "saved": [got["late"], got["still"]], "ok": got["late"] == [False, []] and got["still"] == got["taken"]},
         {"case": "人点【重试】才写，只有一件", "saved": got["retried"], "ok": got["retried"] == ["queued", "", 1]},
-        {"case": "D-171：不再出题；答完标已断开", "saved": [got["asks"], got["answered_left"]], "ok": got["asks"] is False and got["answered_left"] == gone},
+        {"case": "D-171：不再出题；硬答也不记，标已断开", "saved": [got["asks"], got["answered_left"], got["remembered"]],
+         "ok": got["asks"] is False and got["answered_left"] == gone and got["remembered"] == 0},
         {"case": "巡检把排着的也标出来，结果不明的不动", "saved": got["left"], "ok": got["left"] == [gone, gone, ["held", "mrerp.result_unknown: ERR_TECHNICAL", 0]]},
         {"case": "D-170：只有写成的那种账本改得动，编码记在它名下，Express 里照旧要答", "saved": [got["replaced"], got["kept"]],
          "ok": got["replaced"] == [False, True] and got["kept"] == ["V-7", "mrerp", ""]},

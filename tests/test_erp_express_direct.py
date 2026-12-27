@@ -4693,6 +4693,16 @@ class LinkParty(PushModule):
             self.assertEqual((rows[name]["value"], rows[name]["ledger"], choices.chosen("CO-1", "party", subject)), ("V-7", wrote, ""), wrote)
             self.assertFalse(self.parties["CUS-1"].get("express_code"), wrote)
 
+    def test_a_receipt_after_only_disconnecting_still_leaves_its_code(self):
+        """D-170：只断开、还没接别的（之后会接回同一本）：晚到的回执照挂，记在写成的那种账本名下，接回来不另建同名的。两个方向。"""
+        company = fake.STATE.db.table("ERP Company")["CO-1"]
+        company.update({"express_enabled": 0, "mrerp_enabled": 0, "mrerp_connection": "C1"})
+        for wrote in ("mrerp", "express"):
+            self.parties["CUS-1"] = {"name": "CUS-1", "customer_name": "a", "express_company": "CO-1", "is_active": 1}
+            self.docs["SD-1"] = {"name": "SD-1", "customer": "CUS-1", "company": "CO-1"}
+            self.push.link_party("ERP Sales Document", "SD-1", "CO-1", "V-7", wrote)
+            self.assertEqual((self.parties["CUS-1"]["express_code"], self.parties["CUS-1"]["ledger"]), ("V-7", wrote))
+
     def test_an_answer_that_meets_someone_elses_keeps_the_ledger_it_was_given_for(self):
         """两人同一刻答同一题（后到的改成它的值，`transaction.keyed`）与「答案带账本种类」（D-147）、晚到的回执（D-170）合在一起：后到的那份
         也记着答时接的账本，换账本以前那张单的回执改不动它。"""
@@ -6585,6 +6595,20 @@ class ExpressWaiting(PushModule):
                     except Busy:
                         continue
             self.assertEqual((store["ledger_state"], store["ledger_reason"], len(tried)), ("held", E.WITHDRAWN, 0 if stale else 1), stale)
+
+    def test_an_old_question_of_mrerp_is_not_answered_for_express(self):
+        """D-171：停在 MR.ERP 的题、公司已改接 Express、巡检还没标的那一会儿：单据页不再给这些题，硬答也不记，标已断开。"""
+        api = self.api()
+        question = json.dumps([{"kind": "party", "subject": "purchase|x", "options": [{"code": "V1", "name": "a"}]}])
+        row = Row({"name": "PUR-1", "company": "CO-1", "ledger_state": "held", "ledger_job": None, "ledger_book": None, "ledger_docnum": "",
+                   "ledger_reason": "choice_needed:mrerp", "ledger_needed": question, "ledger_target": "mrerp", "status": "submitted"})
+        left = []
+        with mock.patch.object(api, "_document", lambda d, n, write=False: row), mock.patch.object(api.mrerp_push, "handles", lambda company: False), \
+                mock.patch.object(api.push, "enabled", lambda company: True), mock.patch.object(api.guard, "has", lambda capability, user=None: True), \
+                mock.patch.object(api.mrerp_push, "left_behind", lambda d, n: left.append(n) or True), \
+                mock.patch.object(api.choices, "remember", side_effect=AssertionError("must not be remembered")):
+            view = api.answer("Purchase Document", "PUR-1", json.dumps([{"kind": "party", "subject": "purchase|x", "value": "V1"}]))
+        self.assertEqual((left, view["needed"], view["can_answer"]), (["PUR-1"], [], False))
 
     def test_putting_a_failed_document_back_checks_it_again_under_the_lock(self):
         for state, job, seen, wanted, more in (("failed", None, None, True, {}), ("held", "J1", "J1", True, {}), ("queued", None, None, False, {}),
