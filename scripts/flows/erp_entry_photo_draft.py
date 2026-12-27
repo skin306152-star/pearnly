@@ -54,7 +54,7 @@ def _steps(kind, params):
     return [
         {"name": f"{kind} 填好附图再拍", "shot": True, "js": HEAD + f"""
 window.__fgs.length=0; frappe.set_route('{route}','new'); {ready}
-const pick=await until(()=>window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.entry_manual).pop(),20000); await pick.set_value('entry_manual',1); await idle();
+const way=await until(()=>window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.entry_manual).pop(),20000); await way.set_value('entry_manual',1); await idle();
 const form=window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.add_line).pop(); await form.set_values({js_value(head)}); await idle();
 const lines=()=>window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.{stock}&&f.fields_dict.qty&&document.contains(f.wrapper[0]||f.wrapper));
 await lines()[0].set_values({{description:'line A {tag}',qty:3,unit_price:100,{stock}:0}}); form.fields_dict.add_line.$input.trigger('click'); await until(()=>lines().length===2,8000); await idle();
