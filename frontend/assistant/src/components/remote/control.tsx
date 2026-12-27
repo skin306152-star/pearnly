@@ -2,11 +2,12 @@
 // 手势见 gestures.ts；连接见 lib/remote.ts（请电脑开、解开连接信息）与 lib/remote-link.ts（画面与输入）。
 // 断了自己重连两分钟（手机切网络、锁屏回来、电脑睡醒），打开的文件、终端都留着；电脑那边不许了就停下说原因。
 import { FolderIcon, KeyboardIcon, MoreHorizontalIcon, SignalHighIcon, SignalLowIcon, SignalMediumIcon, RectangleHorizontalIcon, SquareTerminalIcon, XIcon } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/remote/confirm";
 import { RemoteFiles } from "@/components/remote/files";
 import { KeyButton } from "@/components/remote/key-button";
 import { GestureGuide, gesturesSeen } from "@/components/remote/gesture-guide";
+import { OnDemand } from "@/components/remote/on-demand";
 import { bindGestures, clampView, FIT, fitted, reveal, type Touch, type View } from "@/components/remote/gestures";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeading, DialogPortal, DialogSurface } from "@/components/ui/dialog";
@@ -24,7 +25,7 @@ import { Transfers } from "@/lib/remote-transfers";
 import { touchOnly } from "@/lib/touch";
 import { CODE_TO_MAC_KEYCODE as KEY, createImeInputController } from "@/vendor/openuu/keymap.js";
 
-const RemoteTerminal = lazy(() => import("@/components/remote/terminal"));
+const loadTerminal = () => import("@/components/remote/terminal");
 
 const ALIVE_MS = 30_000;
 /** 断线后自己接着连多久；进来第一次连不上只试这么久，人在等着。 */
@@ -248,7 +249,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
     if (on && !start && !gesturesSeen()) setGuide(true);
   }, [on, start]);
 
-  // 手机返回键：先关开着的那一块，再退出控制（整屏本身是组件库的弹窗，返回键由 lib/back-stack.ts 统一管）
+  // 手机返回键要多退一层：开着的那一块也算一层（怎么关见下面 onEscapeKeyDown）
   useBackLayer(panel !== "", () => setPanel(""));
 
   const place = useCallback((next: View) => {
@@ -322,8 +323,13 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       aria-describedby={undefined}
       className="cc-remote-screen"
       data-phase={phase.kind}
-      // Esc 是要发给电脑的键，不当成退出；打开时不把焦点放到第一个按钮上
-      onEscapeKeyDown={(e) => e.preventDefault()}
+      // 真按的 Esc 是要发给电脑的键，不当成退出。手机返回键（lib/back-stack.ts）发来的不是真按键：先关开着的那一块，再退出控制
+      onEscapeKeyDown={(e) => {
+        e.preventDefault();
+        if (e.isTrusted) return;
+        if (panel) setPanel("");
+        else onExit();
+      }}
       onOpenAutoFocus={(e) => e.preventDefault()}
     >
       <DialogHeading className="sr-only">{`${rc.title} ${name}`}</DialogHeading>
@@ -381,7 +387,11 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
         </div>
       )}
       {shown.current && panel === "files" && <RemoteFiles link={on ? link : null} transfers={transfers} hidden={failed} onClose={() => setPanel("")} onChange={onFileChange} />}
-      {shown.current && panel === "terminal" && <Suspense fallback={null}><RemoteTerminal link={on ? link : null} hidden={failed} onClose={() => setPanel("")} /></Suspense>}
+      {shown.current && panel === "terminal" && (
+        <OnDemand load={loadTerminal} frame={(waiting) => <section className="cc-remote-panel" aria-label={rc.terminal}>{waiting}</section>} onClose={() => setPanel("")}>
+          {(RemoteTerminal) => <RemoteTerminal link={on ? link : null} hidden={failed} onClose={() => setPanel("")} />}
+        </OnDemand>
+      )}
       <GestureGuide open={guide} onClose={() => setGuide(false)} />
     </DialogSurface>
     </DialogPortal>

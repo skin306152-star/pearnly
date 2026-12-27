@@ -3,6 +3,7 @@ import importlib.util
 import pathlib
 import tempfile
 import unittest
+from datetime import datetime, timezone
 
 PATH = pathlib.Path(__file__).resolve().parents[1] / "infrastructure/remote-relay/meter.py"
 spec = importlib.util.spec_from_file_location("remote_relay_meter", PATH)
@@ -43,6 +44,33 @@ class Metering(unittest.TestCase):
         self.path.write_text("{")
         with self.assertRaises(ValueError):
             self.make()
+
+
+class Passes(unittest.TestCase):
+    """站点签的通行证（pearnly_core/remote/rules.py）中转这边认；过期、改过、别的钥匙签的、总钥匙本身都不认。"""
+
+    def test_the_site_signs_what_the_relay_accepts(self):
+        path = PATH.parents[2] / "apps/pearnly_core/pearnly_core/remote/rules.py"
+        spec = importlib.util.spec_from_file_location("remote_rules", path)
+        rules = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rules)
+        now, master = datetime(2026, 12, 27, 9, 0), "m" * 32
+        made = rules.relay_pass(master, "site\nuser\nsession", now)
+        at = now.replace(tzinfo=timezone.utc).timestamp()
+        good = lambda value, seconds=0, key=master: meter.pass_ok(key, value, now=lambda: at + seconds)
+        self.assertTrue(good(made) and good(made, rules.RELAY_PASS_SECONDS - 1))
+        self.assertFalse(good(made, rules.RELAY_PASS_SECONDS))
+        self.assertFalse(good(made, key="x" * 32))
+        kind, until, who, sign = made.split(".")
+        for bad in (master, "", None, made[:-1], f"{kind}.{int(until) + 9999}.{who}.{sign}", f"{kind}.{until}.{'0' * 16}.{sign}", f"p1.\u0661.{who}.{sign}", "é.é.é.é", "p1.1.a.é"):
+            self.assertFalse(good(bad), bad)
+        self.assertNotIn("user", made)
+        self.assertEqual(rules.relay_pass("", "x", now), "")
+
+    def test_a_phone_sends_it_in_the_address_and_a_computer_in_the_header(self):
+        self.assertEqual(meter.shown_pass({"X-Forwarded-Uri": "/relay?token=p1.a.b.c"}), "p1.a.b.c")
+        self.assertEqual(meter.shown_pass({"Authorization": "Bearer p1.a.b.c"}), "p1.a.b.c")
+        self.assertEqual(meter.shown_pass({}), "")
 
 
 if __name__ == "__main__":

@@ -1207,7 +1207,10 @@ function Layout({ results, onSidebarResize }: { results: ReturnType<typeof useRe
 /** 远程控制页：两端各一页，不共用（用户 12-27：电脑是被控端，手机是控制端）。 */
 function RemotePage() {
   const { isMobile } = useSidebar();
-  return remoteRole(isMobile) === "host" ? <RemoteHostPage /> : <RemotePhonePage />;
+  const role = remoteRole(isMobile);
+  if (role) return role === "host" ? <RemoteHostPage /> : <RemotePhonePage />;
+  // 扫码的网址在 LINE 里、电脑浏览器里打开的：不取票（地址里还留着），换到手机浏览器打开照样能绑
+  return <div className="cc-page flex flex-1 flex-col"><p className="cc-empty-line" role="status">{rc.openOnPhone}</p></div>;
 }
 
 // 侧栏收起 / 展开记在本机（设计文档 3.1）：刷新后照旧；收起时左上角只留展开按钮（MainTopBar）。手机抽屉不记

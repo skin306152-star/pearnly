@@ -1,7 +1,10 @@
-# 只开 443：证书走 TLS-ALPN，不需要 80
+# 只开 443：证书走 TLS-ALPN，不需要 80；没开 UDP，不声明 HTTP/3
 {
 	auto_https disable_redirects
 	admin off
+	servers {
+		protocols h1 h2
+	}
 }
 {$RELAY_HOST} {
 	tls {
@@ -12,9 +15,17 @@
 	handle /usage {
 		reverse_proxy relay:9180
 	}
-	handle {
+	# 中转自己不验人：每条连接先问计量程序，通行证对、没过期才放
+	handle /relay {
+		forward_auth relay:9180 {
+			uri /allow
+		}
 		reverse_proxy relay:3340 {
 			flush_interval -1
 		}
+	}
+	# 电脑量延迟用，不带通行证，几个字节就答完
+	handle /ping {
+		reverse_proxy relay:3340
 	}
 }

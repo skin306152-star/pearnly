@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -221,6 +222,27 @@ def _elevated(path: str, arguments: str, timeout: float) -> int:
         kernel32.CloseHandle(info.hProcess)
 
 
+@contextmanager
+def _kept(path: Path):
+    """占住这个文件：别的程序可以读，不能改、删、换（核过校验值到以管理员身份运行之间，不给人调包）。"""
+    if sys.platform != "win32":
+        yield
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    handle = kernel32.CreateFileW(str(path), 0x80000000, 0x1, None, 3, 0, None)  # GENERIC_READ、只许别人读、OPEN_EXISTING
+    if handle in (None, wintypes.HANDLE(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield
+    finally:
+        kernel32.CloseHandle(wintypes.HANDLE(handle))
+
+
 def _user_sid() -> str:
     """当前 Windows 用户的 SID：安装包据此只给这个人开管道。提权以后的「当前用户」可能是另一个管理员账号，所以由这边交过去。"""
     found = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=15,
@@ -238,9 +260,11 @@ def install(progress: Callable[[str, int, int], None] = lambda _stage, _done, _s
     path = download(manifest, lambda done, size: progress("downloading", done, size))
     progress("installing", 0, 0)
     try:
-        if not _ready(manifest):
-            raise ComponentError("mismatch")
-        code = run(str(path), f"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLOWSID={sid()}", INSTALL_SECONDS)
+        arguments = f"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLOWSID={sid()}"
+        with _kept(path):
+            if not _ready(manifest):
+                raise ComponentError("mismatch")
+            code = run(str(path), arguments, INSTALL_SECONDS)
     except ComponentError:
         raise
     except OSError as error:

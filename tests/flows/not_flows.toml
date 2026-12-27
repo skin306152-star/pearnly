@@ -387,3 +387,35 @@ reason = "系统通知（Notification / service worker showNotification）在无
 [[file]]
 file = "apps/pearnly_cowork/pearnly_cowork/pearnly_cowork/doctype/cowork_bank_reconciliation/cowork_bank_reconciliation.py"
 reason = "银行对账把模型识别出的行转成对账行（补年份、纠佛历）：只有扫描件 / PDF 走付费识别时才到，回归实验室不调付费识别；表格直读那条路由流程 cowork.recon.run 跑，这里由 tests/test_cowork_recon_scanned_docs.py 候选检查守住"
+
+[[file]]
+file = "frontend/assistant/src/components/remote/files.tsx"
+reason = "远程控制里电脑上的文件：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验，真 Windows 与真手机另有实机清单（docs/work/2026-12-27-cc-remote-评估.md 第 17 节）"
+
+[[file]]
+file = "frontend/assistant/src/components/remote/terminal.tsx"
+reason = "远程控制里电脑的终端：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验，真 Windows 与真手机另有实机清单（docs/work/2026-12-27-cc-remote-评估.md 第 17 节）"
+
+[[file]]
+file = "frontend/assistant/src/components/remote/gestures.ts"
+reason = "远程画面上的手势（换算另由 tests/test_assistant_ui.py 离线守住）：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验，真 Windows 与真手机另有实机清单（docs/work/2026-12-27-cc-remote-评估.md 第 17 节）"
+
+[[file]]
+file = "frontend/assistant/src/components/remote/gesture-guide.tsx"
+reason = "看到远程画面后才出的手势说明：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验，真 Windows 与真手机另有实机清单（docs/work/2026-12-27-cc-remote-评估.md 第 17 节）"
+
+[[file]]
+file = "frontend/assistant/src/components/remote/key-button.tsx"
+reason = "远程画面与终端里的按键：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验，真 Windows 与真手机另有实机清单（docs/work/2026-12-27-cc-remote-评估.md 第 17 节）"
+
+[[file]]
+file = "frontend/assistant/src/components/remote/scanner.tsx"
+reason = "扫电脑二维码的相机窗口（共用读码器不改；用假摄像头放二维码验过）：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验，真 Windows 与真手机另有实机清单（docs/work/2026-12-27-cc-remote-评估.md 第 17 节）"
+
+[[file]]
+file = "frontend/assistant/src/lib/remote-link.ts"
+reason = "远程画面的连接与解码：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验，真 Windows 与真手机另有实机清单（docs/work/2026-12-27-cc-remote-评估.md 第 17 节）"
+
+[[file]]
+file = "frontend/assistant/src/lib/remote-transfers.ts"
+reason = "远程传文件：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验，真 Windows 与真手机另有实机清单（docs/work/2026-12-27-cc-remote-评估.md 第 17 节）"

@@ -15,7 +15,7 @@ import { ItemActions, ItemButton, ItemContent, ItemDescription, ItemGroup, ItemM
 import { Marquee } from "@/components/ui/marquee";
 import { Skeleton } from "@/components/ui/skeleton";
 import { rc, t } from "@/i18n";
-import { reportCaught } from "@/lib/caught";
+import { reportCaught, withReport } from "@/lib/caught";
 import { transientError } from "@/lib/frappe";
 import { onConnectionChange, onSiteEvent } from "@/lib/managed-agents/realtime";
 import { useBackLayer } from "@/lib/back-stack";
@@ -57,13 +57,24 @@ export function RemotePhonePage() {
   // 退出控制回来：重取一次在线状态
   useEffect(() => void (!using && reload()), [using, reload]);
 
+  /** 送这张票之前绑着哪几台：票只能用一次，绑成了而回音丢在路上时，再送会说过期——看列表里多没多出一台来认。 */
+  const before = useRef<{ ticket: string; ids: Set<string> } | null>(null);
   const link = useCallback(async (ticket: string): Promise<{ problem: string; again?: boolean }> => {
     try {
+      if (before.current?.ticket !== ticket) before.current = { ticket, ids: new Set((await computers()).map((row) => row.id)) };
       const made = await bind(ticket);
       setFresh(made.computer);
       await reload();
       return { problem: "" };
     } catch (e) { reportCaught(e, "remote");
+      const known = before.current?.ticket === ticket ? before.current.ids : null;
+      const now = known && await computers().catch(withReport(() => null, "remote"));
+      const added = now && now.find((row) => !known.has(row.id));
+      if (added) {
+        setRows(now);
+        setFresh(added.id);
+        return { problem: "" };
+      }
       return { problem: remoteError(e), again: transientError(e) };
     }
   }, [reload]);

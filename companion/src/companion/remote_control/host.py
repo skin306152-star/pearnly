@@ -115,6 +115,28 @@ class Host:
             self._refused = self._session or self._refused
             return self.close()
 
+    def shutdown(self, wait: float = 5.0) -> None:
+        """CC 要退出：有人连着（或正等人连）就关掉再走，不留一个电脑上看不见、也断不开的远程控制。界面线程叫，最多等 ``wait`` 秒；
+        等不到也不要紧——组件自己半分钟没人来问就停（companion/remote-host/apply.py）。"""
+        if not self._session:
+            return
+        worker = threading.Thread(target=self.close, name="pearnly-remote-shutdown", daemon=True)
+        worker.start()
+        worker.join(wait)
+
+    def tidy(self) -> None:
+        """CC 刚起来：上次没好好退出（崩溃、被结束、更新重启）时组件可能还开着，先停掉、换密码。没装组件就什么都不做。"""
+        with self._lock:
+            if self._session:
+                return
+            try:
+                running = self._pipe("get_status").get("is_host_running")
+            except service_pipe.PipeError:
+                return
+            if running:
+                log.info("上次留下的远程控制还开着，先关掉")
+                self._stop()
+
     def _stop(self) -> None:
         for step in (("stop_host", {}), ("regenerate_pin", {"strong": True})):  # 换掉密码，同时作废组件记住的手机
             try:

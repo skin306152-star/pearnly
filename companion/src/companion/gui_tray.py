@@ -267,6 +267,9 @@ class TrayApp(QObject):
         from .remote_control.host import HOST as remote_host
 
         self._remote_notice = RemoteNotice(remote_host, lang=lambda: self.lang, on_change=self._remote_changed)
+        import threading
+
+        threading.Thread(target=remote_host.tidy, name="pearnly-remote-tidy", daemon=True).start()
         self._prefetch_timer = QTimer()
         self._prefetch_timer.setSingleShot(True)
         self._prefetch_timer.timeout.connect(self._prefetch_remote)
@@ -1029,6 +1032,9 @@ class TrayApp(QObject):
             self._keep_awake.stop()   # 退出 CC 马上放开，系统按原电源设置睡眠
         if getattr(self, "_hotkey", None) is not None:
             self._hotkey.release()
+        from .remote_control.host import HOST as remote_host
+
+        remote_host.shutdown()   # 有手机正控制着：先断开，提示条没了就不能还连着
         if getattr(self, "_bridge", None) is not None:
             self._bridge.shutdown()
         if getattr(self, "_window", None) is not None:

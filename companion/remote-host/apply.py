@@ -58,6 +58,14 @@ CHANGES = {
          "                full = id.IsSystem || new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);\n            });\n        }\n"
          "        catch\n        {\n        }\n        return full;\n    }\n\n"
          "    private void HandlePipeClient(NamedPipeServerStream pipe, CancellationToken ct)\n    {"),
+        # CC 不在了（退出、崩溃、被结束）就自己停：CC 开着被控时每 2 秒来问一次，半分钟没人问就没人看得见、也断不开这部手机了
+        ("    private bool _isHostRunning;\n", "    private bool _isHostRunning;\n    private long _lastAskedTickMs = Environment.TickCount64;\n"),
+        ("    private ServiceIpcResponse ProcessIpcRequestOnDispatcher(ServiceIpcRequest req)\n    {\n",
+         "    private ServiceIpcResponse ProcessIpcRequestOnDispatcher(ServiceIpcRequest req)\n    {\n        _lastAskedTickMs = Environment.TickCount64;\n"),
+        ("            (_, _) => RefreshIdentitySnapshot(),\n            _dispatcher\n",
+         "            (_, _) =>\n            {\n                if (_isHostRunning && Environment.TickCount64 - _lastAskedTickMs > 30_000)\n                {\n"
+         "                    OpenUULogger.Shared.Info(\"SERVICE\", \"CC is gone; host stopped.\");\n                    StopHostInternal();\n                }\n"
+         "                RefreshIdentitySnapshot();\n            },\n            _dispatcher\n"),
         # 手机打的字不留：上游把它放进状态行（连着的人断线、拖到一半时按着的键在 InputInjector 里松开）
         ("            _dispatcher.BeginInvoke(() => _lastStatusLog = L10n.F(\"input.log_prefix\", msg));\n", "            _ = msg; // Pearnly: what the phone types is never kept\n"),
         ("    private void StopAllStreams()\n    {\n", "    private void StopAllStreams()\n    {\n        _inputInjector.ReleaseHeldButton();\n"),

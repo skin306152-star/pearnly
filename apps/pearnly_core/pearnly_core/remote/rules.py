@@ -9,9 +9,10 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import hmac
 import re
 import secrets
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 KIND = "remote_control"
@@ -22,6 +23,8 @@ CONNECT_SECONDS = 60
 ALIVE_EVERY = 30
 ALIVE_SECONDS = 90
 KEEP_DAYS = 90
+# 中转通行证管多久：只在连上中转那一刻验；断线重连会重新发一张
+RELAY_PASS_SECONDS = 12 * 3600
 MAX_ACTIONS = 100
 LIVE = ("requested", "connected")
 LINKS = ("direct", "relay")
@@ -97,6 +100,16 @@ def live(status: Any, requested_at: Optional[datetime], alive_at: Optional[datet
     if status == "connected":
         return alive_at is not None and (now - alive_at).total_seconds() <= ALIVE_SECONDS
     return False
+
+
+def relay_pass(master: str, who: str, now: datetime) -> str:
+    """中转的通行证：``p1.<到期的 Unix 秒>.<谁的摘要>.<签名>``，用总钥匙签。摘要只为查得出是哪一次连接在滥用。没设总钥匙回空串。
+    与 `infrastructure/remote-relay/meter.py` 的 ``pass_ok`` 是同一套（tests/test_remote_relay_meter.py 对着验）。"""
+    if not master:
+        return ""
+    until = int(now.replace(tzinfo=timezone.utc).timestamp()) + RELAY_PASS_SECONDS
+    body = f"p1.{until}.{hashlib.sha256(who.encode('utf-8')).hexdigest()[:16]}"
+    return body + "." + hmac.new(master.encode("utf-8"), body.encode("ascii"), hashlib.sha256).hexdigest()
 
 
 def usage(link: Any = None, relay_kb: Any = None, direct_kb: Any = None, switches: Any = None) -> dict:

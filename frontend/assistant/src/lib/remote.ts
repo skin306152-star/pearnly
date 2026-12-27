@@ -61,10 +61,11 @@ export async function hostSite(): Promise<HostSite> {
   return call<HostSite>("computer", { device_key: await deviceKey() });
 }
 
-/** 新发一张绑定票，回二维码里的网址（本站地址；手机自带相机扫了也打开 CC 接着绑）。票放在 # 后面，不进服务器日志。 */
+/** 新发一张绑定票，回二维码里的网址（本站地址；手机自带相机扫了也打开 CC 接着绑）。票放在 # 后面，不进服务器日志。
+ *  openExternalBrowser：用 LINE 的扫码去扫时，请 LINE 换到手机浏览器打开；不然绑到 LINE 自己的浏览器里，手机上的 CC 看不到。 */
 export async function hostCode(): Promise<{ url: string; until: number }> {
   const made = await call<{ ticket: string; expires_in: number }>("ticket", { device_key: await deviceKey() });
-  return { url: `${location.origin}/assistant?view=${VIEW_QUERY}#bind=${made.ticket}`, until: Date.now() + made.expires_in * 1000 };
+  return { url: `${location.origin}/assistant?view=${VIEW_QUERY}&openExternalBrowser=1#bind=${made.ticket}`, until: Date.now() + made.expires_in * 1000 };
 }
 
 export async function hostUnlink(phone: string): Promise<void> {

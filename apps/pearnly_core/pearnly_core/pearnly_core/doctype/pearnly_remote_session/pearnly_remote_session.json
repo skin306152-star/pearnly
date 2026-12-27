@@ -60,7 +60,7 @@
    "fieldtype": "Select",
    "label": "Status",
    "read_only": 1,
-   "options": "requested\nconnected\nended"
+   "options": "\nrequested\nconnected\nended"
   },
   {
    "fieldname": "request",

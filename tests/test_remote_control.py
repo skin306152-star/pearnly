@@ -270,6 +270,14 @@ class Connecting(Base):
             with mock.patch.object(access, "_usage", return_value={"open": False}) as get:
                 self.assertEqual((access.relay_open(), access.relay_open(), get.call_count), (False, False, 1))
 
+    def test_the_phone_and_the_computer_get_a_pass_never_the_key(self):
+        frappe.conf["pearnly_remote_relay_token"] = "master-key-of-the-relay"
+        made = service.connect(self.bind(), PHONE, PUBLIC)
+        given = [made["relay"]["token"], self.lease()["params"]["relay"]["token"]]
+        self.assertEqual(given[0], given[1])
+        self.assertTrue(given[0].startswith("p1."))
+        self.assertNotIn("master-key", given[0])
+
     def test_no_relay_means_no_entry_and_no_connection(self):
         binding = self.bind()
         self.assertEqual(access.declared(), {"remote": access.API})

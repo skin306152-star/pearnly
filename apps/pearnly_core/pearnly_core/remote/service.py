@@ -189,8 +189,7 @@ def connect(binding, phone, key, after=None) -> dict:
     ``after``：断线后自己接着连时带上一次的编号。电脑上的人刚点了「断开」的那一次，电脑不再接（companion remote_control/host.py）。"""
     row, key = _mine(binding, phone), rules.public_key(key)
     after = rules.name(after) if after else ""
-    route = access.relay()
-    if not route["url"]:
+    if not access.relay()["url"]:
         return {"reason": "unavailable"}
     way = channel.current()
     if not (way.info([row.device]).get(row.device) or {}).get("online"):
@@ -204,6 +203,7 @@ def connect(binding, phone, key, after=None) -> dict:
     moment, name = clock.now(), rules.new_name()
     documents.new(SESSION, name, {"binding": row.name, "user": row.user, "device": row.device, "phone_label": row.phone_label,
                                   "status": "requested", "requested_at": moment})
+    route = access.relay_pass(name, row.user, moment)
     request = way.send(row.device, "remote:" + name, {"action": rules.OPEN, "session": name, "key": key, "relay": route,
                                                      "phone": row.phone_label or "", "after": after}, row.user)
     if not request:
@@ -218,8 +218,9 @@ def connect(binding, phone, key, after=None) -> dict:
     return {"session": name, "relay": {**route, "open": access.relay_open()}}
 
 
-def _session(session, phone):
-    row = frappe.db.get_value(SESSION, rules.name(session), _SESSION_FIELDS, as_dict=True)
+def _session(session, phone, lock=False):
+    """``lock``：接着要写这一行的，先锁住再读（同时来的「断开」不会被盖掉）。"""
+    row = frappe.db.get_value(SESSION, rules.name(session), _SESSION_FIELDS, as_dict=True, for_update=lock)
     if not row or row.user != _user():
         _refuse()
     bound = frappe.db.get_value(BINDING, row.binding, ["name", "phone_digest"], as_dict=True)
@@ -255,7 +256,7 @@ def offer(session, phone) -> dict:
 
 def alive(session, phone, **usage) -> dict:
     """连着的时候手机定时报一次；回 ``ok: false`` 就是已经不许连了（带原因），手机自己退出（电脑那边另收到关闭）。"""
-    row, bound = _session(session, phone)
+    row, bound = _session(session, phone, lock=True)
     if not bound or row.status != "connected":
         return {"ok": False, "reason": rules.ended_reason(row.end_reason) if bound else "removed"}
     frappe.db.set_value(SESSION, row.name, {"alive_at": clock.now(), **rules.usage(**usage)}, update_modified=False)
@@ -263,7 +264,7 @@ def alive(session, phone, **usage) -> dict:
 
 
 def end(session, phone, **usage) -> dict:
-    row, _bound = _session(session, phone)
+    row, _bound = _session(session, phone, lock=True)
     used = rules.usage(**usage)
     if used and row.status == "connected":
         frappe.db.set_value(SESSION, row.name, used, update_modified=False)

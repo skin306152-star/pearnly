@@ -154,6 +154,7 @@ frappe.get_all = get_all
 frappe.throw = throw
 frappe._ = lambda text, *args, **kwargs: text
 frappe.session = types.SimpleNamespace(user="boss@x")
+frappe.conf = {}  # 没配远程控制的中转：不出入口
 frappe.local = types.SimpleNamespace()
 frappe.PermissionError = PermissionError_
 frappe.DoesNotExistError = DoesNotExistError

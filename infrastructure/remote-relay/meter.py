@@ -6,8 +6,12 @@
 - ``RELAY_SOFT_GB``：到了就报 ``open: false``。站点据此不再让新的连接走中转（握手照常，直连不受影响），走着中转的由手机停下说明；
 - ``RELAY_HARD_GB``：到了就停掉中转，下个月自动恢复。站点那边出什么差错也不会超出云厂商的免费额度。
 
-``GET /usage``（``Authorization: Bearer <令牌>``）回 ``{month, sent_gb, soft_gb, hard_gb, open, running}``，另留最近 12 个月。
+中转自己不验人，只在内网收：每条连接先由反向代理问 ``GET /allow``，通行证（站点用总钥匙签的，`pearnly_core/remote/rules.py`
+``relay_pass``）对、没过期才放进来。总钥匙（``RELAY_TOKEN``）不发给手机和电脑。
+
+``GET /usage``（``Authorization: Bearer <总钥匙>``）回 ``{month, sent_gb, soft_gb, hard_gb, open, running}``，另留最近 12 个月。
 """
+import hashlib
 import hmac
 import json
 import os
@@ -16,6 +20,7 @@ import re
 import subprocess
 import threading
 import time
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -67,9 +72,25 @@ class Meter:
         return self.sent < self.hard
 
 
-def config(token):
+def pass_ok(master, value, now=time.time):
+    parts = value.split(".") if isinstance(value, str) and len(value) < 200 else []
+    if len(parts) != 4 or parts[0] != "p1" or not parts[1].isascii() or not parts[1].isdigit():
+        return False
+    made = hmac.new(master.encode(), ".".join(parts[:3]).encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(made.encode(), parts[3].encode()) and int(parts[1]) > now()
+
+
+def shown_pass(headers):
+    """连接带来的通行证：电脑放在 Authorization 里，浏览器放在网址的 ?token=（反向代理用 X-Forwarded-Uri 转来）。"""
+    kind, _, value = (headers.get("Authorization") or "").partition(" ")
+    if kind == "Bearer" and value:
+        return value
+    return (urllib.parse.parse_qs(urllib.parse.urlsplit(headers.get("X-Forwarded-Uri") or "").query).get("token") or [""])[0]
+
+
+def config():
     return "\n".join(['http_bind_addr = "0.0.0.0:3340"', "enable_metrics = true", 'metrics_bind_addr = "127.0.0.1:9090"',
-                      f"access.shared_token = [{json.dumps(token)}]", ""])
+                      'access = "everyone"', ""])
 
 
 def main():
@@ -80,11 +101,15 @@ def main():
     if not 0 < soft < hard:
         raise SystemExit("要 0 < RELAY_SOFT_GB < RELAY_HARD_GB")
     meter = Meter("/data/usage.json", soft, hard)
-    pathlib.Path("/tmp/relay.toml").write_text(config(token))
+    pathlib.Path("/tmp/relay.toml").write_text(config())
     box = {"relay": None}
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == "/allow":
+                self.send_response(200 if pass_ok(token, shown_pass(self.headers)) else 401)
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
             allowed = hmac.compare_digest(self.headers.get("Authorization") or "", f"Bearer {token}")
             body = json.dumps(meter.state(box["relay"] is not None)).encode() if allowed and self.path == "/usage" else b"{}"
             self.send_response(200 if allowed and self.path == "/usage" else 401 if not allowed else 404)

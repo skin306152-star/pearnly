@@ -860,7 +860,7 @@ class NarrowWindowBarLayout(unittest.TestCase):
             out = pathlib.Path(tmp) / "dist"
             subprocess.run([NODE, str(VITE), "build", "--outDir", str(out), "--logLevel", "error"], cwd=FRONTEND,
                            check=True, capture_output=True, timeout=300)
-            css = next(out.glob("assets/*.css"))
+            css = max(out.glob("assets/*.css"), key=lambda item: item.stat().st_size)  # 用到才下载的那几包（终端）另有自己的小样式
             page = pathlib.Path(tmp) / "bar.html"
             page.write_text(f"""<!doctype html><html data-cc-winbar=""><head><meta charset=utf-8><link rel=stylesheet href="{css.as_uri()}"></head>
 <body><div id=root><div class="{wrapper}">

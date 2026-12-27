@@ -341,3 +341,24 @@ def test_the_page_can_ask_who_is_connected_while_the_component_is_slow():
         done = threading.Event()
         threading.Thread(target=lambda: (made.active(), done.set()), daemon=True).start()
         assert done.wait(2)
+
+
+# ── CC 退出与上次没好好退出 ─────────────────────────────────────────────
+
+
+def test_leaving_cc_ends_the_session_and_a_leftover_is_stopped_at_the_next_start():
+    parts, phone = Component(), Phone()
+    made, *_rest = make(parts)
+    made.shutdown()
+    assert parts.calls == []   # 没人连着：退出不碰组件
+    made.open(SESSION, params(phone))
+    made.shutdown()
+    assert not parts.running and made.active() is None
+    parts.running, parts.calls = True, []   # 上次崩溃留下的
+    fresh, *_rest = make(parts)
+    fresh.tidy()
+    assert not parts.running and parts.names() == ["get_status", "stop_host", "regenerate_pin"]
+    fresh.open(SESSION, params(phone))
+    fresh.tidy()
+    assert parts.running   # 正有人用着：不动
+    make(Component(dead=True))[0].tidy()

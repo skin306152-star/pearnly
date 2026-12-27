@@ -4,7 +4,7 @@ import urllib.request
 
 import frappe
 
-from pearnly_core.remote import documents, rules
+from pearnly_core.remote import rules
 
 
 API = "pearnly_core.remote.api."
@@ -12,8 +12,15 @@ OPEN_KEY = "pearnly_remote_relay_open"
 
 
 def relay() -> dict:
-    """中转的地址与令牌（站点配置，全平台一份，开通时写）。"""
+    """中转的地址与总钥匙（站点配置，全平台一份，开通时写）。总钥匙只在站点与中转之间用，不发给手机和电脑。"""
     return {"url": str(frappe.conf.get("pearnly_remote_relay_url") or ""), "token": str(frappe.conf.get("pearnly_remote_relay_token") or "")}
+
+
+def relay_pass(session, user, now) -> dict:
+    """发给手机与电脑的那一份：地址，加一张只管这一次连接、半天到期的通行证（中转 `infrastructure/remote-relay/meter.py` 验）。"""
+    found = relay()
+    who = f"{frappe.local.site}\n{user}\n{session}"
+    return {"url": found["url"], "token": rules.relay_pass(found["token"], who, now)}
 
 
 def _usage(url) -> dict:
@@ -55,6 +62,8 @@ def ready(actor, device, params, now) -> bool:
         return False
     if params.get("action") == rules.CLOSE:
         return True
+    from pearnly_core.remote import documents
+
     row = frappe.db.get_value(documents.SESSION, params.get("session"), ["user", "device", "binding", "status", "requested_at",
                                                                          "alive_at"], as_dict=True)
     return bool(row and row.user == actor and row.device == device and row.status == "requested"
