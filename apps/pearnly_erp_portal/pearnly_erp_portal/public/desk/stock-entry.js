@@ -502,12 +502,13 @@
 			await open_new(current);
 		}
 
-		return { root, render, editor };
+		return { root, render, editor, leave: () => draft.clear() };
 	}
 
 	p.stockEntry = async (page, t, direction, wrapper) => {
-		const { root, render } = entry_kit(page, t, direction);
+		const { root, render, leave } = entry_kit(page, t, direction);
 		const show = p.routed_page({ wrapper, root, render });
+		$(wrapper).on("hide", leave);  // 切到别的页面 = 填回来的那张不要了，浏览器里不留
 		await show();
 	};
 
