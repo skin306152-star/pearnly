@@ -221,6 +221,8 @@ def normalize_item(raw: Mapping[str, Any], direction: str = "") -> Dict[str, Any
         item["options"] = options
     if raw.get("search"):
         item["search"] = _text(raw.get("search"), 40)
+    if raw.get("record_subject"):
+        item[PER_TICKET] = True  # 答案逐张记在各自的票上（同税号几个对方档）：选项不同的不并（:func:`_apart`）
     if raw.get(NO_NEGALLOW):
         item[NO_NEGALLOW] = True  # 「新建」下面不带「允许负库存」勾选（建出来不是库存品 / 写不进 Express，12-18、12-19）
     if raw.get(LEDGER):
@@ -424,6 +426,28 @@ def _fact(doc: Mapping[str, Any], doc_id: str) -> Dict[str, Any]:
     return fact
 
 
+PER_TICKET = "_per_ticket"  # 只在合卡时用，不带进卡片
+
+
+def _apart(found: Dict[str, List[Dict[str, Any]]], order: List[str]) -> List[str]:
+    """逐张记答案的题（:data:`PER_TICKET`），几张票的可选项不一样时按可选项分成几题（12-28 D-150：并成一题只列得出一张的选项，选了另一张
+    没有的，整批答案被拒；只列共有的又会只剩「新建」，把人引去建重复的档）。键带可选项的指纹，重判一次还是同一个。改 ``found``、回新的次序。"""
+    keys: List[str] = []
+    for key in order:
+        variants: Dict[str, List[Dict[str, Any]]] = {}
+        for item in found[key]:
+            codes = _codes(item.get("options")) if item.pop(PER_TICKET, False) and not item.get("search") else None
+            variants.setdefault("\0".join(sorted(codes or ())), []).append(item)
+        if len(variants) > 1:
+            for codes, items in variants.items():
+                own = f"{key}-{hashlib.sha256(codes.encode('utf-8')).hexdigest()[:8]}"
+                found[own] = [{**item, "key": own} for item in items]
+                keys.append(own)
+        else:
+            keys.append(key)
+    return keys
+
+
 def _target_key(target: Mapping[str, Any]) -> Tuple[str, str]:
     return str(target.get("connection") or ""), str(target.get("account_set") or "")
 
@@ -476,7 +500,7 @@ def merge(docs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
             found.setdefault(item["key"], []).append(item)
     items: List[Dict[str, Any]] = []
     pending_docs: set = set()
-    for key in order:
+    for key in _apart(found, order):
         candidates = found[key]
         chosen = dict(_pick(candidates))
         chosen.pop("doc_id", None)
