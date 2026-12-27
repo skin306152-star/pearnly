@@ -33,7 +33,9 @@ A refund cannot be more than the original sale,A refund cannot be more than the 
 A refund needs the original sale,A refund needs the original sale
 A required account is not set,A required account is not set
 "A similar customer already exists in Express. Choose it, or confirm this is a new customer","A similar customer already exists in Express. Choose it, or confirm this is a new customer"
+"A similar customer already exists in the account set. Choose it, or confirm this is a new customer","A similar customer already exists in the account set. Choose it, or confirm this is a new customer"
 "A similar supplier already exists in Express. Choose it, or confirm this is a new supplier","A similar supplier already exists in Express. Choose it, or confirm this is a new supplier"
+"A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier","A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier"
 A stock count needs a name,A stock count needs a name
 A stock entry needs at least one line,A stock entry needs at least one line
 A stored source file must carry its hash,A stored source file must carry its hash
@@ -1531,8 +1533,10 @@ Setting the printed total,Setting the printed total
 Setup Auto Email,Setup Auto Email
 Several Express customers have this tax ID. Choose the customer and submit again,Several Express customers have this tax ID. Choose the customer and submit again
 Several Express suppliers have this tax ID. Choose the supplier and submit again,Several Express suppliers have this tax ID. Choose the supplier and submit again
+Several customers in the account set have this tax ID. Choose the customer and submit again,Several customers in the account set have this tax ID. Choose the customer and submit again
 Several matches found for {0}. Please select a record.,Several matches found for {0}. Please select a record.
 Several matches found. Please select a record.,Several matches found. Please select a record.
+Several suppliers in the account set have this tax ID. Choose the supplier and submit again,Several suppliers in the account set have this tax ID. Choose the supplier and submit again
 Sheet,Sheet
 Shelf,Shelf
 Shift,Shift
@@ -2645,8 +2649,8 @@ express.error.BAD_SALES_DOCTYPE,This document type cannot be written to Express.
 express.error.CASH_ACCOUNT_CHOICE,Cash account not set
 express.error.CDX_REINDEX_FAILED,"Express could not index the invoice, so it was undone. It is retried automatically"
 express.error.COST_BASIS_CHOICE,Cost of goods sold not set
-express.error.CUSTOMER_BRANCH_AMBIGUOUS,Several Express customers have this tax ID. Choose the customer and submit again
-express.error.CUSTOMER_DUP_SUSPECTED,"A similar customer already exists in Express. Choose it, or confirm this is a new customer"
+express.error.CUSTOMER_BRANCH_AMBIGUOUS,Several customers in the account set have this tax ID. Choose the customer and submit again
+express.error.CUSTOMER_DUP_SUSPECTED,"A similar customer already exists in the account set. Choose it, or confirm this is a new customer"
 express.error.CUSTOMER_NOT_IN_ARMAS,This customer is not in Express and could not be created. Check the customer name and tax ID
 express.error.DBF_WRITE_FAILED,Writing to Express failed and was undone. It is retried automatically
 express.error.EMPTY_ITEMS,This invoice has no lines. Add them and submit again.
@@ -2692,8 +2696,8 @@ express.error.SERVICE_VAT_BASIS_CHOICE,Service input VAT basis not set
 express.error.STOCK_ACC_GROUP_UNFIT,Choose the inventory account group for this account set first.
 express.error.STOCK_IN_FAILED,"The stock lines could not be posted. Check the items, quantities and prices"
 express.error.STOCK_ITEM_NOT_FOUND,This item is not a stock item in Express. Choose another item
-express.error.SUPPLIER_BRANCH_AMBIGUOUS,Several Express suppliers have this tax ID. Choose the supplier and submit again
-express.error.SUPPLIER_DUP_SUSPECTED,"A similar supplier already exists in Express. Choose it, or confirm this is a new supplier"
+express.error.SUPPLIER_BRANCH_AMBIGUOUS,Several suppliers in the account set have this tax ID. Choose the supplier and submit again
+express.error.SUPPLIER_DUP_SUSPECTED,"A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier"
 express.error.SUPPLIER_NOT_IN_APMAS,This supplier is not in Express and could not be created. Check the supplier name and tax ID
 express.error.UNIT_CHOICE,Unit not set
 express.error.UNIT_CODE_NOT_FOUND,Unit not found in Express

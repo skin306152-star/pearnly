@@ -52,7 +52,9 @@ A rule cannot move to another PC. Turn it off and create a new one.,A rule canno
 A same-day reminder must be earlier than the run time.,A same-day reminder must be earlier than the run time.
 A scheduled task cannot move to another PC. Turn it off and create a new one.,A scheduled task cannot move to another PC. Turn it off and create a new one.
 "A similar customer already exists in Express. Choose it, or confirm this is a new customer","A similar customer already exists in Express. Choose it, or confirm this is a new customer"
+"A similar customer already exists in the account set. Choose it, or confirm this is a new customer","A similar customer already exists in the account set. Choose it, or confirm this is a new customer"
 "A similar supplier already exists in Express. Choose it, or confirm this is a new supplier","A similar supplier already exists in Express. Choose it, or confirm this is a new supplier"
+"A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier","A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier"
 A step failed and will be retried in ten minutes.,A step failed and will be retried in ten minutes.
 A successful push has no ERP document number. Check its receipt.,A successful push has no ERP document number. Check its receipt.
 A text field is too long. Shorten it and try again,A text field is too long. Shorten it and try again
@@ -1703,6 +1705,8 @@ Settings Json,Settings Json
 Several Express customers have this tax ID. Choose the customer and submit again,Several Express customers have this tax ID. Choose the customer and submit again
 Several Express suppliers have this tax ID. Choose the supplier and submit again,Several Express suppliers have this tax ID. Choose the supplier and submit again
 "Several accounts share lines with this statement. Choose it once and the reconciliation reruns from the same files, without reading them again.","Several accounts share lines with this statement. Choose it once and the reconciliation reruns from the same files, without reading them again."
+Several customers in the account set have this tax ID. Choose the customer and submit again,Several customers in the account set have this tax ID. Choose the customer and submit again
+Several suppliers in the account set have this tax ID. Choose the supplier and submit again,Several suppliers in the account set have this tax ID. Choose the supplier and submit again
 Sheet,Sheet
 Sheets,Sheets
 Short,Short
@@ -3704,8 +3708,8 @@ intake.error.BAD_SALES_DOCTYPE,This document type cannot be written to Express. 
 intake.error.CASH_ACCOUNT_CHOICE,Cash account not set
 intake.error.CDX_REINDEX_FAILED,"Express could not index the invoice, so it was undone. It is retried automatically"
 intake.error.COST_BASIS_CHOICE,Cost of goods sold not set
-intake.error.CUSTOMER_BRANCH_AMBIGUOUS,Several Express customers have this tax ID. Choose the customer and submit again
-intake.error.CUSTOMER_DUP_SUSPECTED,"A similar customer already exists in Express. Choose it, or confirm this is a new customer"
+intake.error.CUSTOMER_BRANCH_AMBIGUOUS,Several customers in the account set have this tax ID. Choose the customer and submit again
+intake.error.CUSTOMER_DUP_SUSPECTED,"A similar customer already exists in the account set. Choose it, or confirm this is a new customer"
 intake.error.CUSTOMER_NOT_IN_ARMAS,This customer is not in Express and could not be created. Check the customer name and tax ID
 intake.error.DBF_WRITE_FAILED,Writing to Express failed and was undone. It is retried automatically
 intake.error.DUPLICATE_CONTENT_DIFFERS,"Express already has this invoice number with different content. Check it, or choose Send anyway"
@@ -3799,8 +3803,8 @@ intake.error.STOCK_ACC_GROUP_UNFIT,Choose the inventory account group for this a
 intake.error.STOCK_INSUFFICIENT,Not enough stock in Express
 intake.error.STOCK_IN_FAILED,"The stock lines could not be posted. Check the items, quantities and prices"
 intake.error.STOCK_ITEM_NOT_FOUND,The chosen Express stock item no longer exists. Choose again
-intake.error.SUPPLIER_BRANCH_AMBIGUOUS,Several Express suppliers have this tax ID. Choose the supplier and submit again
-intake.error.SUPPLIER_DUP_SUSPECTED,"A similar supplier already exists in Express. Choose it, or confirm this is a new supplier"
+intake.error.SUPPLIER_BRANCH_AMBIGUOUS,Several suppliers in the account set have this tax ID. Choose the supplier and submit again
+intake.error.SUPPLIER_DUP_SUSPECTED,"A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier"
 intake.error.SUPPLIER_NOT_IN_APMAS,This supplier is not in Express and could not be created. Check the supplier name and tax ID
 intake.error.UNIT_CHOICE,Unit not set
 intake.error.UNIT_CODE_NOT_FOUND,Unit not found in Express

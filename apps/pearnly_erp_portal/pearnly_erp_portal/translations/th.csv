@@ -33,7 +33,9 @@ A refund cannot be more than the original sale,ยอดคืนเงินต
 A refund needs the original sale,การคืนเงินต้องระบุเอกสารขายต้นฉบับ
 A required account is not set,ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้
 "A similar customer already exists in Express. Choose it, or confirm this is a new customer",มีลูกค้าที่คล้ายกันอยู่ใน Express แล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นลูกค้าใหม่
+"A similar customer already exists in the account set. Choose it, or confirm this is a new customer",มีลูกค้าที่คล้ายกันอยู่ในชุดบัญชีแล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นลูกค้าใหม่
 "A similar supplier already exists in Express. Choose it, or confirm this is a new supplier",มีผู้จำหน่ายที่คล้ายกันอยู่ใน Express แล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นผู้จำหน่ายใหม่
+"A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier",มีผู้จำหน่ายที่คล้ายกันอยู่ในชุดบัญชีแล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นผู้จำหน่ายใหม่
 A stock count needs a name,กรุณากรอกชื่อเอกสารตรวจนับ
 A stock entry needs at least one line,เอกสารรับ-จ่ายสินค้าต้องมีรายการอย่างน้อย 1 รายการ
 A stored source file must carry its hash,ไฟล์ที่เก็บต้องมีค่าแฮช
@@ -1531,8 +1533,10 @@ Setting the printed total,กำลังแก้ยอดรวมตามเ
 Setup Auto Email,ตั้งค่าอีเมลอัตโนมัติ
 Several Express customers have this tax ID. Choose the customer and submit again,มีลูกค้าหลายรายใน Express ใช้เลขประจำตัวผู้เสียภาษีนี้ กรุณาเลือกลูกค้าแล้วส่งใหม่
 Several Express suppliers have this tax ID. Choose the supplier and submit again,มีผู้จำหน่ายหลายรายใน Express ใช้เลขประจำตัวผู้เสียภาษีนี้ กรุณาเลือกผู้จำหน่ายแล้วส่งใหม่
+Several customers in the account set have this tax ID. Choose the customer and submit again,มีลูกค้าหลายรายในชุดบัญชีใช้เลขประจำตัวผู้เสียภาษีนี้ กรุณาเลือกลูกค้าแล้วส่งใหม่
 Several matches found for {0}. Please select a record.,พบหลายรายการที่ตรงกับ「{0}」 กรุณาเลือกรายการ
 Several matches found. Please select a record.,พบหลายรายการที่ตรงกัน กรุณาเลือกรายการ
+Several suppliers in the account set have this tax ID. Choose the supplier and submit again,มีผู้จำหน่ายหลายรายในชุดบัญชีใช้เลขประจำตัวผู้เสียภาษีนี้ กรุณาเลือกผู้จำหน่ายแล้วส่งใหม่
 Sheet,ไฟล์
 Shelf,ตำแหน่ง
 Shift,กะ
@@ -2645,8 +2649,8 @@ express.error.BAD_SALES_DOCTYPE,ประเภทเอกสารนี้บ
 express.error.CASH_ACCOUNT_CHOICE,ยังไม่ได้กำหนดบัญชีเงินสด
 express.error.CDX_REINDEX_FAILED,Express สร้างดัชนีไม่สำเร็จ จึงยกเลิกแล้ว ระบบจะลองใหม่อัตโนมัติ
 express.error.COST_BASIS_CHOICE,ยังไม่ได้กำหนดต้นทุนขาย
-express.error.CUSTOMER_BRANCH_AMBIGUOUS,มีลูกค้าหลายรายใน Express ใช้เลขประจำตัวผู้เสียภาษีนี้ กรุณาเลือกลูกค้าแล้วส่งใหม่
-express.error.CUSTOMER_DUP_SUSPECTED,มีลูกค้าที่คล้ายกันอยู่ใน Express แล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นลูกค้าใหม่
+express.error.CUSTOMER_BRANCH_AMBIGUOUS,มีลูกค้าหลายรายในชุดบัญชีใช้เลขประจำตัวผู้เสียภาษีนี้ กรุณาเลือกลูกค้าแล้วส่งใหม่
+express.error.CUSTOMER_DUP_SUSPECTED,มีลูกค้าที่คล้ายกันอยู่ในชุดบัญชีแล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นลูกค้าใหม่
 express.error.CUSTOMER_NOT_IN_ARMAS,ไม่มีลูกค้ารายนี้ใน Express และไม่สามารถสร้างได้ กรุณาตรวจสอบชื่อลูกค้าและเลขประจำตัวผู้เสียภาษี
 express.error.DBF_WRITE_FAILED,บันทึกลง Express ไม่สำเร็จ ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ
 express.error.EMPTY_ITEMS,เอกสารนี้ไม่มีรายการ กรุณาเพิ่มแล้วส่งใหม่
@@ -2692,8 +2696,8 @@ express.error.SERVICE_VAT_BASIS_CHOICE,ยังไม่ได้กำหน�
 express.error.STOCK_ACC_GROUP_UNFIT,กรุณาเลือกกลุ่มบัญชีสินค้าคงเหลือสำหรับชุดบัญชีนี้ก่อน
 express.error.STOCK_IN_FAILED,ไม่สามารถบันทึกรายการสินค้าคงคลังได้ กรุณาตรวจสอบชื่อสินค้า จำนวน และราคาต่อหน่วย
 express.error.STOCK_ITEM_NOT_FOUND,สินค้านี้ไม่ใช่สินค้าคงคลังใน Express กรุณาเลือกสินค้าอื่น
-express.error.SUPPLIER_BRANCH_AMBIGUOUS,มีผู้จำหน่ายหลายรายใน Express ใช้เลขประจำตัวผู้เสียภาษีนี้ กรุณาเลือกผู้จำหน่ายแล้วส่งใหม่
-express.error.SUPPLIER_DUP_SUSPECTED,มีผู้จำหน่ายที่คล้ายกันอยู่ใน Express แล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นผู้จำหน่ายใหม่
+express.error.SUPPLIER_BRANCH_AMBIGUOUS,มีผู้จำหน่ายหลายรายในชุดบัญชีใช้เลขประจำตัวผู้เสียภาษีนี้ กรุณาเลือกผู้จำหน่ายแล้วส่งใหม่
+express.error.SUPPLIER_DUP_SUSPECTED,มีผู้จำหน่ายที่คล้ายกันอยู่ในชุดบัญชีแล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นผู้จำหน่ายใหม่
 express.error.SUPPLIER_NOT_IN_APMAS,ไม่มีผู้จำหน่ายรายนี้ใน Express และไม่สามารถสร้างได้ กรุณาตรวจสอบชื่อผู้จำหน่ายและเลขประจำตัวผู้เสียภาษี
 express.error.UNIT_CHOICE,ยังไม่ได้กำหนดหน่วยนับ
 express.error.UNIT_CODE_NOT_FOUND,ไม่พบหน่วยนับนี้ใน Express

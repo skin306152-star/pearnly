@@ -52,7 +52,9 @@ A rule cannot move to another PC. Turn it off and create a new one.,规则无法
 A same-day reminder must be earlier than the run time.,当天提醒要早于运行时间
 A scheduled task cannot move to another PC. Turn it off and create a new one.,定时任务无法转移至其他电脑，请停用后新建定时任务。
 "A similar customer already exists in Express. Choose it, or confirm this is a new customer",Express 中已存在相似客户，请选择该客户或确认为新客户
+"A similar customer already exists in the account set. Choose it, or confirm this is a new customer",账套中已存在相似客户，请选择该客户或确认为新客户
 "A similar supplier already exists in Express. Choose it, or confirm this is a new supplier",Express 中已存在相似供应商，请选择该供应商或确认为新供应商
+"A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier",账套中已存在相似供应商，请选择该供应商或确认为新供应商
 A step failed and will be retried in ten minutes.,此步骤出错，将于十分钟后重试。
 A successful push has no ERP document number. Check its receipt.,已有成功推送缺少 ERP 凭证号，请核对回执。
 A text field is too long. Shorten it and try again,文本字段过长，请缩短后重试
@@ -1703,6 +1705,8 @@ Settings Json,配置数据（JSON）
 Several Express customers have this tax ID. Choose the customer and submit again,Express 中有多个客户使用此税号，请选择客户后重新提交
 Several Express suppliers have this tax ID. Choose the supplier and submit again,Express 中有多个供应商使用此税号，请选择供应商后重新提交
 "Several accounts share lines with this statement. Choose it once and the reconciliation reruns from the same files, without reading them again.",多个科目均有可匹配的流水。选择后将使用原文件重新核对（不重新识别）。
+Several customers in the account set have this tax ID. Choose the customer and submit again,账套中有多个客户使用此税号，请选择客户后重新提交
+Several suppliers in the account set have this tax ID. Choose the supplier and submit again,账套中有多个供应商使用此税号，请选择供应商后重新提交
 Sheet,表格文件
 Sheets,页数
 Short,盘亏
@@ -3704,8 +3708,8 @@ intake.error.BAD_SALES_DOCTYPE,此单据类型无法写入 Express，请核对�
 intake.error.CASH_ACCOUNT_CHOICE,现金科目未定
 intake.error.CDX_REINDEX_FAILED,Express 索引重建失败，已撤回，将自动重试
 intake.error.COST_BASIS_CHOICE,出库成本未定
-intake.error.CUSTOMER_BRANCH_AMBIGUOUS,Express 中有多个客户使用此税号，请选择客户后重新提交
-intake.error.CUSTOMER_DUP_SUSPECTED,Express 中已存在相似客户，请选择该客户或确认为新客户
+intake.error.CUSTOMER_BRANCH_AMBIGUOUS,账套中有多个客户使用此税号，请选择客户后重新提交
+intake.error.CUSTOMER_DUP_SUSPECTED,账套中已存在相似客户，请选择该客户或确认为新客户
 intake.error.CUSTOMER_NOT_IN_ARMAS,Express 中不存在此客户且无法创建，请核对客户名称和税号
 intake.error.DBF_WRITE_FAILED,写入 Express 失败，已撤回，将自动重试
 intake.error.DUPLICATE_CONTENT_DIFFERS,Express 中已有相同单号但内容不同，请核对；如需另记一张，请点击「仍然推送」
@@ -3799,8 +3803,8 @@ intake.error.STOCK_ACC_GROUP_UNFIT,请先为此账套选择存货科目组。
 intake.error.STOCK_INSUFFICIENT,Express 库存不足
 intake.error.STOCK_IN_FAILED,无法记录库存明细，请核对品名、数量和单价
 intake.error.STOCK_ITEM_NOT_FOUND,所选的 Express 存货已不存在，请重新选择
-intake.error.SUPPLIER_BRANCH_AMBIGUOUS,Express 中有多个供应商使用此税号，请选择供应商后重新提交
-intake.error.SUPPLIER_DUP_SUSPECTED,Express 中已存在相似供应商，请选择该供应商或确认为新供应商
+intake.error.SUPPLIER_BRANCH_AMBIGUOUS,账套中有多个供应商使用此税号，请选择供应商后重新提交
+intake.error.SUPPLIER_DUP_SUSPECTED,账套中已存在相似供应商，请选择该供应商或确认为新供应商
 intake.error.SUPPLIER_NOT_IN_APMAS,Express 中不存在此供应商且无法创建，请核对供应商名称和税号
 intake.error.UNIT_CHOICE,单位未定
 intake.error.UNIT_CODE_NOT_FOUND,Express 中没有此单位

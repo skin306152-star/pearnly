@@ -33,7 +33,9 @@ A refund cannot be more than the original sale,返品は元の売上を超えら
 A refund needs the original sale,返品には元の売上が必要です
 A required account is not set,必要な勘定科目が設定されていません
 "A similar customer already exists in Express. Choose it, or confirm this is a new customer",Express に似た得意先があります。それを選ぶか、新しい得意先であることを確認してください
+"A similar customer already exists in the account set. Choose it, or confirm this is a new customer",会計データに似た得意先があります。それを選ぶか、新しい得意先であることを確認してください
 "A similar supplier already exists in Express. Choose it, or confirm this is a new supplier",Express に似た仕入先があります。それを選ぶか、新しい仕入先であることを確認してください
+"A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier",会計データに似た仕入先があります。それを選ぶか、新しい仕入先であることを確認してください
 A stock count needs a name,棚卸には名前が必要です
 A stock entry needs at least one line,入出庫伝票には少なくとも1行必要です
 A stored source file must carry its hash,保存したファイルにはハッシュが必要です
@@ -1531,8 +1533,10 @@ Setting the printed total,伝票の合計を設定しています
 Setup Auto Email,自動メールを設定
 Several Express customers have this tax ID. Choose the customer and submit again,Express にこの納税者番号の得意先が複数あります。得意先を選んで再送信してください
 Several Express suppliers have this tax ID. Choose the supplier and submit again,Express にこの納税者番号の仕入先が複数あります。仕入先を選んで再送信してください
+Several customers in the account set have this tax ID. Choose the customer and submit again,会計データにこの納税者番号の得意先が複数あります。得意先を選んで再送信してください
 Several matches found for {0}. Please select a record.,「{0}」に複数の候補があります。レコードを選択してください。
 Several matches found. Please select a record.,複数の候補があります。レコードを選択してください。
+Several suppliers in the account set have this tax ID. Choose the supplier and submit again,会計データにこの納税者番号の仕入先が複数あります。仕入先を選んで再送信してください
 Sheet,シート
 Shelf,棚番
 Shift,シフト
@@ -2645,8 +2649,8 @@ express.error.BAD_SALES_DOCTYPE,この書類の種類は Express に書き込め
 express.error.CASH_ACCOUNT_CHOICE,現金勘定が未設定です
 express.error.CDX_REINDEX_FAILED,Express の索引を作れず元に戻しました。自動で再試行します
 express.error.COST_BASIS_CHOICE,売上原価が未設定です
-express.error.CUSTOMER_BRANCH_AMBIGUOUS,Express にこの納税者番号の得意先が複数あります。得意先を選んで再送信してください
-express.error.CUSTOMER_DUP_SUSPECTED,Express に似た得意先があります。それを選ぶか、新しい得意先であることを確認してください
+express.error.CUSTOMER_BRANCH_AMBIGUOUS,会計データにこの納税者番号の得意先が複数あります。得意先を選んで再送信してください
+express.error.CUSTOMER_DUP_SUSPECTED,会計データに似た得意先があります。それを選ぶか、新しい得意先であることを確認してください
 express.error.CUSTOMER_NOT_IN_ARMAS,Express にこの得意先がなく、作成もできませんでした。名称と納税者番号を確認してください
 express.error.DBF_WRITE_FAILED,Express への書き込みに失敗し、元に戻しました。自動で再試行します
 express.error.EMPTY_ITEMS,この請求書には明細がありません。追加して再送信してください
@@ -2692,8 +2696,8 @@ express.error.SERVICE_VAT_BASIS_CHOICE,サービスの仮払付加価値税の�
 express.error.STOCK_ACC_GROUP_UNFIT,先にこの会計データの在庫勘定グループを選んでください。
 express.error.STOCK_IN_FAILED,在庫明細を記帳できません。品名・数量・単価を確認してください
 express.error.STOCK_ITEM_NOT_FOUND,この品目は Express の在庫品目ではありません。別の品目を選んでください
-express.error.SUPPLIER_BRANCH_AMBIGUOUS,Express にこの納税者番号の仕入先が複数あります。仕入先を選んで再送信してください
-express.error.SUPPLIER_DUP_SUSPECTED,Express に似た仕入先があります。それを選ぶか、新しい仕入先であることを確認してください
+express.error.SUPPLIER_BRANCH_AMBIGUOUS,会計データにこの納税者番号の仕入先が複数あります。仕入先を選んで再送信してください
+express.error.SUPPLIER_DUP_SUSPECTED,会計データに似た仕入先があります。それを選ぶか、新しい仕入先であることを確認してください
 express.error.SUPPLIER_NOT_IN_APMAS,Express にこの仕入先がなく、作成もできませんでした。名称と納税者番号を確認してください
 express.error.UNIT_CHOICE,単位が未設定です
 express.error.UNIT_CODE_NOT_FOUND,Express にこの単位がありません

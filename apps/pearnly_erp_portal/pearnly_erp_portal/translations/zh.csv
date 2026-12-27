@@ -33,7 +33,9 @@ A refund cannot be more than the original sale,退款不能超过原始销售单
 A refund needs the original sale,退款必须指定原始销售单
 A required account is not set,缺少所需科目
 "A similar customer already exists in Express. Choose it, or confirm this is a new customer",Express 中已存在相似客户，请选择该客户或确认为新客户
+"A similar customer already exists in the account set. Choose it, or confirm this is a new customer",账套中已存在相似客户，请选择该客户或确认为新客户
 "A similar supplier already exists in Express. Choose it, or confirm this is a new supplier",Express 中已存在相似供应商，请选择该供应商或确认为新供应商
+"A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier",账套中已存在相似供应商，请选择该供应商或确认为新供应商
 A stock count needs a name,请填写盘点单名称
 A stock entry needs at least one line,出入库单至少需要一行明细
 A stored source file must carry its hash,存档文件必须包含文件指纹
@@ -1531,8 +1533,10 @@ Setting the printed total,正在改票面合计
 Setup Auto Email,设置自动邮件
 Several Express customers have this tax ID. Choose the customer and submit again,Express 中有多个客户使用此税号，请选择客户后重新提交
 Several Express suppliers have this tax ID. Choose the supplier and submit again,Express 中有多个供应商使用此税号，请选择供应商后重新提交
+Several customers in the account set have this tax ID. Choose the customer and submit again,账套中有多个客户使用此税号，请选择客户后重新提交
 Several matches found for {0}. Please select a record.,「{0}」找到多个匹配结果，请选择一条记录。
 Several matches found. Please select a record.,找到多个匹配结果，请选择一条记录。
+Several suppliers in the account set have this tax ID. Choose the supplier and submit again,账套中有多个供应商使用此税号，请选择供应商后重新提交
 Sheet,表格文件
 Shelf,仓位
 Shift,班次
@@ -2645,8 +2649,8 @@ express.error.BAD_SALES_DOCTYPE,此单据类型无法写入 Express，请核对�
 express.error.CASH_ACCOUNT_CHOICE,现金科目未定
 express.error.CDX_REINDEX_FAILED,Express 索引重建失败，已撤回，将自动重试
 express.error.COST_BASIS_CHOICE,出库成本未定
-express.error.CUSTOMER_BRANCH_AMBIGUOUS,Express 中有多个客户使用此税号，请选择客户后重新提交
-express.error.CUSTOMER_DUP_SUSPECTED,Express 中已存在相似客户，请选择该客户或确认为新客户
+express.error.CUSTOMER_BRANCH_AMBIGUOUS,账套中有多个客户使用此税号，请选择客户后重新提交
+express.error.CUSTOMER_DUP_SUSPECTED,账套中已存在相似客户，请选择该客户或确认为新客户
 express.error.CUSTOMER_NOT_IN_ARMAS,Express 中不存在此客户且无法创建，请核对客户名称和税号
 express.error.DBF_WRITE_FAILED,写入 Express 失败，已撤回，将自动重试
 express.error.EMPTY_ITEMS,此发票没有明细，请补充后重新提交
@@ -2692,8 +2696,8 @@ express.error.SERVICE_VAT_BASIS_CHOICE,服务品进项税口径未定
 express.error.STOCK_ACC_GROUP_UNFIT,请先为此账套选择存货科目组。
 express.error.STOCK_IN_FAILED,无法记录库存明细，请核对品名、数量和单价
 express.error.STOCK_ITEM_NOT_FOUND,此商品在 Express 中不是库存品，请另选商品
-express.error.SUPPLIER_BRANCH_AMBIGUOUS,Express 中有多个供应商使用此税号，请选择供应商后重新提交
-express.error.SUPPLIER_DUP_SUSPECTED,Express 中已存在相似供应商，请选择该供应商或确认为新供应商
+express.error.SUPPLIER_BRANCH_AMBIGUOUS,账套中有多个供应商使用此税号，请选择供应商后重新提交
+express.error.SUPPLIER_DUP_SUSPECTED,账套中已存在相似供应商，请选择该供应商或确认为新供应商
 express.error.SUPPLIER_NOT_IN_APMAS,Express 中不存在此供应商且无法创建，请核对供应商名称和税号
 express.error.UNIT_CHOICE,单位未定
 express.error.UNIT_CODE_NOT_FOUND,Express 中没有此单位

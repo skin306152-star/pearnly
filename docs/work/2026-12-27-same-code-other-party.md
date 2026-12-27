@@ -70,4 +70,41 @@
 | Cowork 写 Express，电脑退回的对方档、单位 | 一起修 |
 | 收款（ERP LINE → MR.ERP）停在选收款菜单 | 没改，不走这套题 |
 
-四条提示写死「Express」，改字清单等用户同意，不在这次提交里。
+### 改字清单（用户 12-27 同意）
+
+四条提示写死「Express」，写进 MR.ERP 也用它。两产品同一组（ERP `express.error.*`、Cowork `intake.error.*`），只把「Express 中」换成「账套中」。用户看过四条四语，原话：「那还是改统称吧，方便快捷」。
+
+| 码 | 语言 | 原文 | 新文 |
+| --- | --- | --- | --- |
+| CUSTOMER_DUP_SUSPECTED | 中 | Express 中已存在相似客户，请选择该客户或确认为新客户 | 账套中已存在相似客户，请选择该客户或确认为新客户 |
+| | 英 | A similar customer already exists in Express. Choose it, or confirm this is a new customer | A similar customer already exists in the account set. Choose it, or confirm this is a new customer |
+| | 泰 | มีลูกค้าที่คล้ายกันอยู่ใน Express แล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นลูกค้าใหม่ | มีลูกค้าที่คล้ายกันอยู่ในชุดบัญชีแล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นลูกค้าใหม่ |
+| | 日 | Express に似た得意先があります。それを選ぶか、新しい得意先であることを確認してください | 会計データに似た得意先があります。それを選ぶか、新しい得意先であることを確認してください |
+| SUPPLIER_DUP_SUSPECTED | 中 | Express 中已存在相似供应商，请选择该供应商或确认为新供应商 | 账套中已存在相似供应商，请选择该供应商或确认为新供应商 |
+| | 英 | A similar supplier already exists in Express. Choose it, or confirm this is a new supplier | A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier |
+| | 泰 | มีผู้จำหน่ายที่คล้ายกันอยู่ใน Express แล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นผู้จำหน่ายใหม่ | มีผู้จำหน่ายที่คล้ายกันอยู่ในชุดบัญชีแล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นผู้จำหน่ายใหม่ |
+| | 日 | Express に似た仕入先があります。それを選ぶか、新しい仕入先であることを確認してください | 会計データに似た仕入先があります。それを選ぶか、新しい仕入先であることを確認してください |
+| CUSTOMER_BRANCH_AMBIGUOUS | 中 | Express 中有多个客户使用此税号，请选择客户后重新提交 | 账套中有多个客户使用此税号，请选择客户后重新提交 |
+| | 英 | Several Express customers have this tax ID. Choose the customer and submit again | Several customers in the account set have this tax ID. Choose the customer and submit again |
+| | 泰 | มีลูกค้าหลายรายใน Express ใช้เลขประจำตัวผู้เสียภาษีนี้ กรุณาเลือกลูกค้าแล้วส่งใหม่ | มีลูกค้าหลายรายในชุดบัญชีใช้เลขประจำตัวผู้เสียภาษีนี้ กรุณาเลือกลูกค้าแล้วส่งใหม่ |
+| | 日 | Express にこの納税者番号の得意先が複数あります。得意先を選んで再送信してください | 会計データにこの納税者番号の得意先が複数あります。得意先を選んで再送信してください |
+| SUPPLIER_BRANCH_AMBIGUOUS | 中 | Express 中有多个供应商使用此税号，请选择供应商后重新提交 | 账套中有多个供应商使用此税号，请选择供应商后重新提交 |
+| | 英 | Several Express suppliers have this tax ID. Choose the supplier and submit again | Several suppliers in the account set have this tax ID. Choose the supplier and submit again |
+| | 泰 | มีผู้จำหน่ายหลายรายใน Express ใช้เลขประจำตัวผู้เสียภาษีนี้ กรุณาเลือกผู้จำหน่ายแล้วส่งใหม่ | มีผู้จำหน่ายหลายรายในชุดบัญชีใช้เลขประจำตัวผู้เสียภาษีนี้ กรุณาเลือกผู้จำหน่ายแล้วส่งใหม่ |
+| | 日 | Express にこの納税者番号の仕入先が複数あります。仕入先を選んで再送信してください | 会計データにこの納税者番号の仕入先が複数あります。仕入先を選んで再送信してください |
+
+## 选了没有税号的客户，票面买方税号丢了
+
+**原因**：ERP 的销售单没有买方税号这一栏，写账只看所选的客户档；档上没有税号，写账件就是空的，卡上显示「-」，销项税表缺买方税号。CC 桌面版 12-15 起就定了「档上没有税号用票面的」，是服务端没把票面的交过去。
+
+**规则**（用户 12-27，客户、供应商同一条，`choices.kept_tax`）：档上有税号用档上的，哪怕与票面不同；档上没有的保留票面读到的 13 位；现金客户、散客不带。
+
+票面税号随识别标记落在单上（`ocr_review`，不加字段），只补进写账件和随单新建的档，不参与认对方，也不改答案的键。
+
+| 同类 | 结论 |
+| --- | --- |
+| ERP 销售：网页、LINE、CC × Express | 修：写账件、LINE 卡片 |
+| ERP 销售 × MR.ERP | 随单新建的客户档带上票面税号；挂已有的档时，MR.ERP 的导入表没有税号这一栏，带不过去 |
+| ERP 采购 LINE、CC | 单头存着票面税号，写账本来就带；只修卡片显示 |
+| ERP 采购网页 | 修：选没有税号的供应商时，表单原来把识别出的税号清空 |
+| Cowork 两个方向 | 本来就一致：票上有税号的不走「没读到客户」那题，选别的档时票面税号留着 |

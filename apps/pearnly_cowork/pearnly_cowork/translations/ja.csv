@@ -52,7 +52,9 @@ A rule cannot move to another PC. Turn it off and create a new one.,ルールは
 A same-day reminder must be earlier than the run time.,当日のリマインドは実行時刻より前にしてください
 A scheduled task cannot move to another PC. Turn it off and create a new one.,定期タスクは別のパソコンに移せません。停止して新しく作成してください。
 "A similar customer already exists in Express. Choose it, or confirm this is a new customer",Express に似た得意先があります。それを選ぶか、新しい得意先であることを確認してください
+"A similar customer already exists in the account set. Choose it, or confirm this is a new customer",会計データに似た得意先があります。それを選ぶか、新しい得意先であることを確認してください
 "A similar supplier already exists in Express. Choose it, or confirm this is a new supplier",Express に似た仕入先があります。それを選ぶか、新しい仕入先であることを確認してください
+"A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier",会計データに似た仕入先があります。それを選ぶか、新しい仕入先であることを確認してください
 A step failed and will be retried in ten minutes.,この手順が失敗しました。10 分後に再試行します。
 A successful push has no ERP document number. Check its receipt.,成功済みの送信にERP伝票番号がありません。確認応答を確認してください。
 A text field is too long. Shorten it and try again,文字が長すぎる項目があります。短くしてからもう一度お試しください
@@ -1703,6 +1705,8 @@ Settings Json,設定データ（JSON）
 Several Express customers have this tax ID. Choose the customer and submit again,Express にこの納税者番号の得意先が複数あります。得意先を選んで再送信してください
 Several Express suppliers have this tax ID. Choose the supplier and submit again,Express にこの納税者番号の仕入先が複数あります。仕入先を選んで再送信してください
 "Several accounts share lines with this statement. Choose it once and the reconciliation reruns from the same files, without reading them again.",複数の科目に一致する明細があります。一度選ぶと同じファイルで照合し直します（再読み取りはしません）。
+Several customers in the account set have this tax ID. Choose the customer and submit again,会計データにこの納税者番号の得意先が複数あります。得意先を選んで再送信してください
+Several suppliers in the account set have this tax ID. Choose the supplier and submit again,会計データにこの納税者番号の仕入先が複数あります。仕入先を選んで再送信してください
 Sheet,シート
 Sheets,枚数
 Short,不足
@@ -3704,8 +3708,8 @@ intake.error.BAD_SALES_DOCTYPE,この書類の種類は Express に書き込め�
 intake.error.CASH_ACCOUNT_CHOICE,現金勘定が未設定です
 intake.error.CDX_REINDEX_FAILED,Express の索引を作れず元に戻しました。自動で再試行します
 intake.error.COST_BASIS_CHOICE,売上原価が未設定です
-intake.error.CUSTOMER_BRANCH_AMBIGUOUS,Express にこの納税者番号の得意先が複数あります。得意先を選んで再送信してください
-intake.error.CUSTOMER_DUP_SUSPECTED,Express に似た得意先があります。それを選ぶか、新しい得意先であることを確認してください
+intake.error.CUSTOMER_BRANCH_AMBIGUOUS,会計データにこの納税者番号の得意先が複数あります。得意先を選んで再送信してください
+intake.error.CUSTOMER_DUP_SUSPECTED,会計データに似た得意先があります。それを選ぶか、新しい得意先であることを確認してください
 intake.error.CUSTOMER_NOT_IN_ARMAS,Express にこの得意先がなく、作成もできませんでした。名称と納税者番号を確認してください
 intake.error.DBF_WRITE_FAILED,Express への書き込みに失敗し、元に戻しました。自動で再試行します
 intake.error.DUPLICATE_CONTENT_DIFFERS,Express に同じ番号で内容の違う伝票があります。確認するか「このまま送信」を選んでください
@@ -3799,8 +3803,8 @@ intake.error.STOCK_ACC_GROUP_UNFIT,先にこの会計データの在庫勘定グ
 intake.error.STOCK_INSUFFICIENT,Express の在庫が足りません
 intake.error.STOCK_IN_FAILED,在庫明細を記帳できません。品名・数量・単価を確認してください
 intake.error.STOCK_ITEM_NOT_FOUND,選んだ Express の在庫品目はもうありません。選び直してください
-intake.error.SUPPLIER_BRANCH_AMBIGUOUS,Express にこの納税者番号の仕入先が複数あります。仕入先を選んで再送信してください
-intake.error.SUPPLIER_DUP_SUSPECTED,Express に似た仕入先があります。それを選ぶか、新しい仕入先であることを確認してください
+intake.error.SUPPLIER_BRANCH_AMBIGUOUS,会計データにこの納税者番号の仕入先が複数あります。仕入先を選んで再送信してください
+intake.error.SUPPLIER_DUP_SUSPECTED,会計データに似た仕入先があります。それを選ぶか、新しい仕入先であることを確認してください
 intake.error.SUPPLIER_NOT_IN_APMAS,Express にこの仕入先がなく、作成もできませんでした。名称と納税者番号を確認してください
 intake.error.UNIT_CHOICE,単位が未設定です
 intake.error.UNIT_CODE_NOT_FOUND,Express にこの単位がありません
