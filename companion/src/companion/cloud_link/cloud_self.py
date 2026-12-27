@@ -56,7 +56,8 @@ UPGRADE_TRACE = "cc-cloud-upgrade.txt"
 TRIED = ".upgrade-tried"           # 在安装目录里：换到哪个版本的小进程起过几次（只记最近一个版本，覆盖着写）
 UPGRADE_TRIES = 2                  # 同一个版本起过这么多次小进程、起来的还是旧版：不再升，照常领单
 WRITING = ".writing-"              # 在安装目录里：正在写一张单的那份云端 CC 握着的文件（写完、退出、崩了都随之消失）
-WRITING_WAIT = 12.0                # 「移除」回执之前，最多等别的会话里那份写完这么多秒（桥等回执 20 秒）
+WRITING_WAIT = 12.0                # 「移除」回执之前，最多等别的会话里那份写完这么多秒
+IDLE_WAIT = 17.0                   # 从收到「移除」算起，最多等「谁开着账套」查完这么多秒（和上面那段同时走；桥等回执 30 秒）
 KEEP_OLDER = 1                     # 比在跑的旧的版本目录留几个（回退用）
 _VERSION = re.compile(r"^\d{1,4}(\.\d{1,4}){2,3}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -508,7 +509,7 @@ def _in_background(ask: Callable[[], set]) -> Callable[[float], set]:
 def uninstall(*, base: Optional[Path] = None, exe=None, spawn: Callable[[list], None] = spawn_detached,
               pid: Optional[int] = None, read_link_target: Optional[Callable[[], str]] = None,
               sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
-              idle: Optional[Callable[[], set]] = None, idle_wait: float = 17.0) -> dict:
+              idle: Optional[Callable[[], set]] = None, idle_wait: float = IDLE_WAIT) -> dict:
     """校验后起删的小进程；回 ``{code, dir, link}``（``dir`` / ``link`` 是删前回读：在不在 / 指不指向我们目录）。
 
     小进程会结束目录下别的会话里的那几份：有一份正写着一张单就先等它写完，等不到回 :data:`BUSY`、什么都不删（切断了账套里会留下写到
@@ -520,7 +521,7 @@ def uninstall(*, base: Optional[Path] = None, exe=None, spawn: Callable[[list], 
         log.info("云端卸载 · 结果=%s 目录在=%s", NOT_OURS, before["dir"])
         return {"code": NOT_OURS, **before}
     began = clock()
-    unused = _in_background(idle or _idle_express)   # 查谁开着账套要几秒：和下面的等待同时做，合起来不超过桥等回执的 20 秒
+    unused = _in_background(idle or _idle_express)   # 查谁开着账套要几秒：和下面的等待同时做，合起来不超过 IDLE_WAIT
     end = began + WRITING_WAIT
     while _others_writing(base):
         if clock() >= end:

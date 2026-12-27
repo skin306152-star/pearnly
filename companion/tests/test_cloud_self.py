@@ -437,6 +437,13 @@ def test_removal_and_the_old_session_use_one_list_of_what_does_not_count(tmp_pat
     assert sorted(work.replace("'", "").split(",")) == sorted(own_session._WORK) and "-like 'ExpressI*'" in script
 
 
+def test_the_bridge_waits_longer_than_the_cloud_can_take_to_answer():
+    """云端最多用 IDLE_WAIT 秒才回执，看到请求本身还要几秒：桥要多等 10 秒以上，不然云端删成了这边却写没移除。"""
+    from companion.cloud_link import host
+
+    assert cloud_self.WRITING_WAIT < cloud_self.IDLE_WAIT and host.UNINSTALL_SECONDS - cloud_self.IDLE_WAIT >= 10
+
+
 def test_removal_tells_its_helper_which_express_nobody_uses(tmp_path):
     base, exe = _layout(tmp_path)
     spawned = []
