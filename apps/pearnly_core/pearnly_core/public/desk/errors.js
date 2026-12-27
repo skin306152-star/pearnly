@@ -86,8 +86,14 @@
 		window.pearnlyCaught(error, kind);
 		return typeof fallback === "function" ? fallback(error) : fallback;
 	};
+	// 浏览器自己发的提示，不是页面脚本抛的错：一帧里尺寸变化的通知没送完、顺延到下一帧时，它往 window 发一个 error 事件
+	// （没有 error 对象、没有堆栈；旧版 Chrome 写作「loop limit exceeded」）。页面照常，不回传（D-163，12-27：线上慢设备留下
+	// 假记录，流程里代录对话的手机格随机变红）。页面代码自己抛的、带 error 对象的不在此列
+	const browser_notice = (event) => !event.error
+		&& /ResizeObserver loop (completed with undelivered notifications|limit exceeded)/.test(String(event.message || ""));
 	window.addEventListener("error", (event) => {
 		if (!event || (!event.message && !event.error)) return; // 资源加载失败（图片等）不算
+		if (browser_notice(event)) return;
 		send({
 			kind: "error",
 			message: String(event.message || (event.error && event.error.message) || ""),
