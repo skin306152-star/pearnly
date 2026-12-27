@@ -132,6 +132,17 @@ def cowork():
     turned = frappe.get_doc("File", heic.as_photo(scan.name))
     MADE.append(turned)
     assert on_disk(turned)[:3] == JPEG and not frappe.db.exists("File", scan.name)
+    # 同一请求重发：原来那条已经换成转好的，认得出已经挂上，不报错、不多一张
+    from types import SimpleNamespace
+
+    from pearnly_cowork.stocktake import counting
+
+    sent, name = keep(f"{tag()}.tif", tiff() + b"\0\0\0"), "ENTRY-" + tag()
+    with patch.object(counting.service, "_task", lambda task: task), patch.object(counting.service, "_linked", lambda *a: SimpleNamespace(name=name)), \
+            patch.object(counting.service, "contract", lambda *a: name):
+        assert counting.attach_photos("T", name, [sent.file_url]) == 1
+        assert counting.attach_photos("T", name, [sent.file_url]) == 0
+    MADE.extend(frappe.get_doc("File", one) for one in frappe.get_all("File", filters={"attached_to_name": name}, pluck="name"))
     held = keep(f"{tag()}.tif", tiff() + b"\0", attached_to_doctype="User", attached_to_name="Administrator")
     MADE.append(frappe.get_doc("File", heic.as_photo(held.name)))
     assert frappe.db.exists("File", held.name)  # 挂着别处的原件不删

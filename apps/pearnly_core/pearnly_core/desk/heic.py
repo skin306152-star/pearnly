@@ -140,6 +140,16 @@ def photo_bytes(content: bytes) -> bytes:
     return to_jpeg(content) if is_heic(content) or picture_kind(content) else b""
 
 
+TURNED = "pearnly:photo-turned:"
+TURNED_KEPT = 24 * 3600
+
+
+def turned_into(url) -> str | None:
+    """这个地址的图转过（`as_photo` 把原来那条删了）：回转成的那条 File。同一个请求重发时，按它认出已经存好了。"""
+    name = frappe.cache.get_value(TURNED + str(url))
+    return name if name and frappe.db.exists("File", name) else None
+
+
 def as_photo(name) -> str | None:
     """要放进图片格的一条 File 回显示得出来的那条：本来就行的是它自己；TIFF 之类转成 JPEG 另存一条（原来那条没挂过别处就删掉）；
     真读不出回 ``None``。物料图、商品图、盘点照片（ERP、Cowork）都走这里，收哪些格式只在这一处定。"""
@@ -159,11 +169,17 @@ def as_photo(name) -> str | None:
     if registered.entry(doc):  # 原来存在原件层的，转好的也存原件层
         import uuid
 
-        stored = registered.put(doc.file_name[:4] + (uuid.uuid4().hex + uuid.uuid4().hex)[:48], filename, picture)
+        from pearnly_core.execution.errors import Deferred
+
+        try:
+            stored = registered.put(doc.file_name[:4] + (uuid.uuid4().hex + uuid.uuid4().hex)[:48], filename, picture)
+        except Deferred:
+            stored = None  # 存放处一时连不上：先存本机，照样看得到
     if stored is None or isinstance(stored, dict):
         stored = frappe.get_doc({"doctype": "File", "file_name": filename, "is_private": 1,
                                  "content": picture}).insert(ignore_permissions=True)
     if doc.owner == frappe.session.user and not doc.attached_to_name:
+        frappe.cache.set_value(TURNED + doc.file_url, stored.name, expires_in_sec=TURNED_KEPT)
         frappe.delete_doc("File", doc.name, ignore_permissions=True, delete_permanently=True)
     return stored.name
 
