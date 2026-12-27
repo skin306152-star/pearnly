@@ -843,14 +843,17 @@ PLAN_PREFIXES = {PURCHASE: ("P",), SALES: ("S",), STOCK: ("M", "T"), POS_DAY: ("
 def requeue(doctype, name) -> bool:
     """交直写撞上等锁超时 / 冲突、整笔回滚之后（CC 对话直写，12-02 取号等锁）：这张还停在可交的状态（排队中 / 停下、没有件、
     账本是 Express）就标回「排队中、还没交进队列」并提交，每分钟 :func:`poll` 自己再交（锁内按现值再判）；回标没标上。
-    标不上（别的状态、撞锁）不抛。"""
+    人撤下来的（直写「撤回」、代录「停止」）不标：撞的往往就是撤回那把锁，盖回去巡检就写进账套了（D-172 同类）。标不上（别的状态、撞锁）不抛。"""
+    from pearnly_core.express_operator.tasks import STOPPED_REASON
+
     if doctype not in DIRECTIONS:
         return False
     try:
-        row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_job", "ledger_target"], as_dict=True,
+        row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_job", "ledger_target", "ledger_reason"], as_dict=True,
                                   for_update=True) or {}
         if row.get("ledger_state") not in contracts.OPEN_STATES or row.get("ledger_job") \
-                or row.get("ledger_target") == mrerp_contracts.LEDGER_MRERP:
+                or row.get("ledger_target") == mrerp_contracts.LEDGER_MRERP \
+                or row.get("ledger_state") == contracts.HELD and row.get("ledger_reason") in (contracts.WITHDRAWN, STOPPED_REASON):
             frappe.db.commit()  # 只做过加锁读：放掉行锁（调用方接着在对话里等别的单的结论）
             return False
         _set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_reason": ""})

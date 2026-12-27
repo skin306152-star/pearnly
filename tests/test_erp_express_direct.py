@@ -3953,6 +3953,21 @@ class DirectWithdraw(PushModule):
         self.assertEqual((doc["ledger_state"], doc["ledger_job"], doc["ledger_reason"]), ("queued", None, ""))
         self.assertFalse(self.withdraw.release(self.push.PURCHASE, "PI-1"))  # 连点两次：第二次不动
 
+    def test_a_push_that_met_the_withdrawal_s_lock_does_not_bring_it_back(self):
+        """D-172 同类：CC 对话推这张撞上撤回正拿着的锁、整笔回滚，随后标回排队（`push.requeue`）：撤回已经落库，不许盖回去让巡检写进账套；
+        没人撤回的照旧标回排队中。"""
+        self.put("queued")
+        self.assertTrue(self.push.requeue(self.push.PURCHASE, "PI-1"))
+        self.assertEqual(self.pull(), "withdrawn")
+        self.assertFalse(self.push.requeue(self.push.PURCHASE, "PI-1"))
+        doc = self.docs["PI-1"]
+        self.assertEqual((doc["ledger_state"], doc["ledger_reason"], self.push._polled(types.SimpleNamespace(**doc))), ("held", E.WITHDRAWN, False))
+        doc["ledger_reason"] = "[OPERATOR_STOPPED]"                          # 代录点了停止的同样不接
+        self.assertFalse(self.push.requeue(self.push.PURCHASE, "PI-1"))
+        for reason in ("choice_needed:account", E.NO_WRITER, ""):            # 没人撤的照旧
+            self.put("held", reason=reason)
+            self.assertTrue(self.push.requeue(self.push.PURCHASE, "PI-1"), reason)
+
     def test_waiting_without_a_job_yet_is_taken_back_too(self):
         for state, reason in (("queued", ""), ("held", E.NO_WRITER), ("held", E.NO_BOOK)):
             self.put(state, reason=reason)
