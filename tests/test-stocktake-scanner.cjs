@@ -18,7 +18,9 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
     applyConstraints: async value => constraints.push(value) };
   const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
   const video = { readyState: 2, play: async () => {} };
-  const $ = () => ({ find: () => ({ get: () => video, addClass() {}, removeClass() {}, one() {} }) });
+  const hint = { isConnected: true }, seen = new Set();   // 提示那一句、`visibilitychange` 的监听
+  const page = { visibilityState: 'visible', addEventListener: (_type, fn) => seen.add(fn), removeEventListener: (_type, fn) => seen.delete(fn) };
+  const $ = () => ({ 0: hint, text() { return this; }, find: () => ({ get: () => video, addClass() {}, removeClass() {}, one() {} }) });
   const p = {}, formats = ['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf','codabar','qr_code'];
   class Detector {
     static async getSupportedFormats() { if (supported) return supported(); return formats; }
@@ -29,7 +31,7 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
   const cancel = key => callbacks.delete(key);
   const window = { BarcodeDetector: Detector, isSecureContext: true, setTimeout: schedule, clearTimeout: cancel,
     location: { href: 'https://site.invalid/desk/pearnly-stock-count/C1' } };
-  vm.runInNewContext(source, { window, URL,
+  vm.runInNewContext(source, { window, URL, document: page,
     navigator: { userAgent: ua, permissions: permission && { query: permission }, mediaDevices: {
       getUserMedia: value => { requests.push(value); return acquire ? acquire(stream, value) : Promise.resolve(stream); },
       enumerateDevices: async () => devices },
@@ -45,7 +47,7 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
   // scan.js，所以按同一份契约补一个 —— 判据就是官方那一位 `frappe.boot.user.mute_sounds`。
   p.sounds_muted = () => Boolean(muted);
   const reader = p.scan_reader({ host: {}, on_result: (code, metadata) => {result.push(code);details.push(metadata);}, on_error: error => errors.push(error) });
-  return { p, reader, window, messages, pending: () => callbacks.size, result, details, errors, constraints, video, vibrations, sounds, requests, stops: () => stops,
+  return { p, reader, window, messages, hint, page, come_back: () => [...seen].forEach(fn => fn()), pending: () => callbacks.size, result, details, errors, constraints, video, vibrations, sounds, requests, stops: () => stops,
     async tick() { const next = callbacks.entries().next().value; assert.ok(next); callbacks.delete(next[0]); await next[1](); await flush(); } };
 }
 
@@ -122,6 +124,20 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
     if (stop) cancel();
     for (const state of states || []) { status.state = state; [...heard].forEach(fn => fn()); }
     assert.equal(again, want);
+  }
+  // 提示接上权限变化：改回允许就重开一次；页面还在后台时不开，切回来才开；提示已被别的内容换掉（人改用手动输入）就不开
+  for (const [hidden, connected, before, after] of [[false, true, 1, 1], [true, true, 0, 1], [false, false, 0, 0]]) {
+    const heard = new Set(), status = { state: 'denied', addEventListener: (_type, fn) => heard.add(fn), removeEventListener: (_type, fn) => heard.delete(fn) };
+    const hinted = fixture({ permission: async () => status });
+    let opened = 0;
+    hinted.p.scan_hint({ empty() { return this; }, append() { return this; } }, 'denied', () => opened++);
+    await flush();
+    hinted.hint.isConnected = connected;
+    if (hidden) hinted.page.visibilityState = 'hidden';
+    status.state = 'granted'; [...heard].forEach(fn => fn());
+    assert.equal(opened, before, 'permission allowed');
+    hinted.page.visibilityState = 'visible'; hinted.come_back(); hinted.come_back();
+    assert.equal(opened, after, 'back to the page');
   }
   const line = fixture({ ua: 'Mozilla/5.0 (Linux; Android 13; wv) Line/14.1.0', acquire: () => Promise.reject(named('NotAllowedError')) });
   await line.reader.start();
