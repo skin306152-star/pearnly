@@ -298,3 +298,41 @@ def test_a_first_in_first_out_transfer_into_an_oversold_warehouse_goes_back_and_
     assert stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
     assert (_cost(book, moved, "3"), _cost(book, short), _cost(book, after)) == (4000.0, 1450.0, 400.0)
     _even(book, ("01", "02"))
+
+
+@pytest.mark.parametrize("later", [False, True], ids=["后面没有单", "后面还有出库"])
+def test_voiding_the_lot_that_covered_an_oversold_issue_uncovers_it_again(book, later):   # noqa: F811
+    """先进先出：调增 12-10 补上了 12-05 卖超的 3 件（250 → 550）；作废它，那张出库回到只有 5 件的成本。"""
+    from test_dbf_stock import OFFSET_ACC
+    from test_dbf_void import _void
+    _places(book, "F", ("01", "02"))
+    _in(book, "691201", 5, 50, "02")
+    short = _out(book, "691205", 8, "02")
+    more = _write(book, _entry("JU", [_line(CODE, 10, unit_cost="100", loccod="02")], docdate_be="691210", account=OFFSET_ACC, loccod="02"))
+    assert more.ok, more.error
+    assert _cost(book, short) == 550.0
+    out = _out(book, "691212", 2, "02") if later else None
+    gone = _void(book, more.docnum, "JU", [{"seq": 1, "code": CODE, "loccod": "02", "qty": "10"}])
+    assert gone.ok, gone.error
+    assert stock_recost.NOTE_LEFT not in (gone.notes or {}), gone.notes
+    assert _cost(book, short) == 250.0
+    if later:
+        assert _cost(book, out) == 0.0
+    place, master = _stloc(book, CODE, "02"), _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (place["LOCBAL"], place["LOCVAL"], round(master["TOTVAL"], 2)) == (-5.0 if later else -3.0, 0.0, 0.0)
+    _even(book, ("01", "02"))
+
+
+def test_a_lot_dated_between_an_oversold_issue_and_the_lot_that_covered_it_covers_it_first(book):   # noqa: F811
+    """先进先出：12-05 卖超（一件没有，出 2），12-20 进 5 × 300 补上（600）；再补录 12-10 进 5 × 100：那张出库改取早的这一批（200）。
+    以前不改也不提示。"""
+    _places(book, "F", ("01", "02"))
+    short = _out(book, "691205", 2, "02")
+    _in(book, "691220", 5, 300, "02")
+    assert _cost(book, short) == 600.0
+    late = _in(book, "691210", 5, 100, "02")
+    assert stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
+    assert _cost(book, short) == 200.0
+    place = _stloc(book, CODE, "02")
+    assert (place["LOCBAL"], place["LOCVAL"], place["MREMBAL"], place["MREMVAL"]) == (8.0, 1800.0, 3.0, 300.0)
+    _even(book, ("01", "02"))

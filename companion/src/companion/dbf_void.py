@@ -632,7 +632,12 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
                     new = now  # 先进先出：增加的行没动当前批，作废也不动（结存比这一批还大 = 12-23 前的 CC 把别的批并了进来，照旧减）
                 elif new.bal <= 0:
                     new = replace(new, bal=Decimal(0), val=Decimal(0))  # 当前批就是本单这一批：回到之前那一批出完的样子
-        if first["DOCDAT"] and _later_rows(remaining[key], first, docnum):
+        # 先进先出：这一批进来时补过前面卖超的出库，后面没有别的行也要重走，把那几张退回去。没补过的两种不用：前面还有批在用（写前有
+        # 结存），或它就是第一批、整批都在（行上记自己这一批的整批，或手工存的 B/F、0）
+        covered = methods[key[0]] == stock_chain.FIFO and any(
+            row["qty"] > 0 and row["MREMBAL"] <= 0 and stock_chain.unmark(row["MLOTNUM"])[0] not in ("", stock_chain.EMPTY_HEAD)
+            or row["qty"] > row["MREMBAL"] > 0 and _own_lot(row["MLOTNUM"], docnum) for row in rows)
+        if first["DOCDAT"] and (covered or _later_rows(remaining[key], first, docnum)):
             solve = functools.partial(stock_recost.replay_without, account_dir, cards, key, {row["RECNO"] + 1 for row in rows}, first["DOCDAT"],
                                       method=methods[key[0]], digits=digits, standard=stock_costing.standard_cost(account_dir, key[0]),
                                       now=now, cascade=True)
