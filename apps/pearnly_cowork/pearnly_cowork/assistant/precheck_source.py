@@ -600,6 +600,8 @@ def choice_items(view, fields, direction) -> list:
                  "value": value, "source": source, "direction": direction}
         if item.get("when"):
             entry["when"] = item["when"]  # 物料题答「新建」才成立的单位题（12-22）
+        if item.get("record_subject"):
+            entry["record_subject"] = item["record_subject"]  # 逐张记答案的题：几张票可选的档不同就分开问（同 ERP，D-150）
         if item.get("context"):
             entry["context"] = item["context"]  # 哪张票、哪一行、问什么、管多久（`service._choices` 挂的，提问重做 12-16）
         if item["kind"] == "item":

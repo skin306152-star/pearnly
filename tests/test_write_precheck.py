@@ -141,6 +141,30 @@ class Merge(unittest.TestCase):
         self.assertEqual(items[0]["docs"], ["D1", "D2"])
         self.assertEqual(card["targets"], [{**TARGET, "count": 3}])
 
+    def test_answers_kept_per_ticket_are_asked_apart_when_their_choices_differ(self):
+        """D-150：同税号几个对方档的题逐张记答案；两张票停下时可选的档不同，并成一题时选了只有一张有的那个，整批被拒。"""
+        def held(*codes, **more):
+            return {**party(), "record_subject": "x", "options": [{"code": code} for code in (*codes, "__new__")], **more}
+
+        docs = [doc("D1", held("DV28", "DV30"), ref="A1"), doc("D2", held("DV30"), ref="A2"), doc("D3", held("DV30", "DV28"), ref="A3")]
+        card = c.merge(docs)
+        items = c.items_of(card)
+        self.assertEqual([(item["docs"], item["refs"], {o["code"] for o in item["options"]}) for item in sorted(items, key=lambda one: one["docs"])],
+                         [(["D1", "D3"], ["A1", "A3"], {"DV28", "DV30", "__new__"}), (["D2"], ["A2"], {"DV30", "__new__"})])
+        self.assertEqual({item["subject"] for item in items}, {party()["subject"]})
+        self.assertEqual({item["key"] for item in items}, {item["key"] for item in c.items_of(c.merge(docs[::-1]))})  # 重判还是同一个键
+        self.assertFalse([item for item in items if c.PER_TICKET in item])
+        first, second = sorted(items, key=lambda one: one["docs"])
+        expanded, errors = c.expand(card, [{"key": first["key"], "value": "DV28"}, {"key": second["key"], "value": "DV30"}])
+        self.assertEqual(({doc_id: rows[0]["value"] for doc_id, rows in expanded.items()}, errors),
+                         ({"D1": "DV28", "D3": "DV28", "D2": "DV30"}, []))
+        self.assertEqual(c.held_back(card, [{"key": first["key"], "value": "DV28"}]), ["D2"])
+        # 选项相同的照旧一题、键不变；整家公司记一次的（没有自己的键）照旧并
+        (same,) = c.items_of(c.merge([doc("D1", held("DV28")), doc("D2", held("DV28"))]))
+        self.assertEqual((same["key"], same["docs"]), (c.item_key("party", party()["subject"]), ["D1", "D2"]))
+        (shared,) = c.items_of(c.merge([doc("D1", party()), doc("D2", {**party(), "options": [{"code": "S001"}]})]))
+        self.assertEqual(shared["docs"], ["D1", "D2"])
+
     def test_strongest_state_then_most_common_value_wins(self):
         card = c.merge([doc("D1", party(value="S001", source=c.HISTORY)),
                         doc("D2", party(value="S002", source=c.HISTORY)),
