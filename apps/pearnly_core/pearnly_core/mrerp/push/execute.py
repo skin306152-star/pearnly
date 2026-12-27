@@ -27,8 +27,8 @@ def execute(payload, target, secrets, system_url, today):
         with importer:
             histories, mappings = deepcopy(payload.get("histories") or []), deepcopy(payload.get("mappings") or {})
             result = importer.upload_routed_batch(histories, mappings, today=today)
-            filled = party_tax.after_sale(importer, result.success[0].original, mappings) \
-                if result.success and str(result.success[0].doc_type).startswith("sales") else ""
+            filled = party_tax.after_import(importer, result.success[0].original, mappings,
+                                            sales=str(result.success[0].doc_type).startswith("sales")) if result.success else ""
     except Exception as error:  # noqa: BLE001 — 契约：任何异常都要落到账本，不冒到队列
         if not isinstance(error, failure.KNOWN):
             logger.exception("MR.ERP push raised")
@@ -47,7 +47,7 @@ def execute(payload, target, secrets, system_url, today):
         # 进了哪类单据、哪个导入菜单：记进推送回执，CC 说得出「记成现销，进了 ใบขายเงินสด」（`application.service._entered`）
         meta.update({key: value for key, value in (("doc_type", row.doc_type), ("mrerp_menu", row.menu)) if value})
         if filled == "filled":
-            meta["party_tax_filled"] = True  # 顺带把票面税号补进了这份客户档（`party_tax`）
+            meta["party_tax_filled"] = True  # 顺带把票面税号补进了对方那份档（`party_tax`）
         # 这一张在 MR.ERP 里实际用的对方与物料代码（建档时注入了 mappings）：产品挂回自己随单建的档（`used_codes`，12-24 D-71）
         try:
             meta["codes"] = used_codes.of(histories[0], mappings)
