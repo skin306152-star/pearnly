@@ -83,7 +83,8 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
     if not path:
         return {"options": [], "more": False}
     found = frappe.get_attr(path)(company, doc_id, kind, txt, start, page_length) or {}
-    options = [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")}
+    # ``ref``：写给人看的编码（ERP 客户交的 code 是记录号），原来在这里丢掉，搜索结果就写出了记录号（D-135）
+    options = [{"code": str(row.get("code") or ""), "name": str(row.get("name") or ""), **({"ref": str(row["ref"] or "")} if "ref" in row else {})}
                for row in found.get("options") or () if isinstance(row, dict) and row.get("code")]
     return {"options": options[:page_length], "more": bool(found.get("more"))}
 

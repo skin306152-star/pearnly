@@ -192,6 +192,32 @@ class Render(Fixture):
         self.tap(backend, message, 2)
         self.assertEqual(backend.records[-1][2], [{"key": backend.records[-1][2][0]["key"], "value": "IC-02"}])
 
+    def test_buttons_and_results_show_only_codes_a_person_knows(self):
+        """D-135（12-27 三星）：没读到客户的销售票，按钮写成「@any · 散客」；打字搜到的客户写出 ERP 记录号。同 CC 卡片的 D-110。"""
+        walk_in = {"code": "@any", "ref": "", "name": "散客"}
+        rows = [{"code": "CUS-0001", "ref": "ก012", "name": "Somchai"}, {"code": "CUS-0002", "ref": "", "name": "Somsri"}]
+        backend = Backend({"d1": [{**PARTY, "options": [walk_in]}]}, parties=rows)
+        message = self.start(backend)["messages"][0]
+        self.assertEqual(labels(message), ["散客", "取消"])
+        found = self.type(backend, "som")["messages"][0]
+        self.assertIn("1. ก012 Somchai", found["text"])
+        self.assertIn("2. Somsri", found["text"])
+        self.assertNotIn("CUS-", found["text"])
+        done = self.tap(backend, found, 0)
+        self.assertEqual(backend.records[-1][2], [{"key": PARTY_KEY, "value": "CUS-0001"}])  # 交的仍是记录号
+        self.assertEqual(done["finished"][0]["answers"][0]["value_label"], "ก012 Somchai")
+
+    def test_a_listed_choice_shows_its_reference_and_is_found_by_it(self):
+        rows = [{"code": f"CUS-{i:04d}", "ref": f"ก{i:03d}", "name": "Somchai"} for i in range(1, 3)]
+        message = self.start(Backend({"d1": [{**PARTY, "search": "", "options": rows}]}))["messages"][0]
+        self.assertEqual(labels(message)[:2], ["ก001 · Somchai", "ก002 · Somchai"])
+        many = [{"code": f"CUS-{i:04d}", "ref": f"ก{i:03d}", "name": f"Somchai {i}"} for i in range(1, 15)]
+        backend = Backend({"d1": [{**PARTY, "search": "", "options": many}]})
+        self.payload = {}
+        self.start(backend)
+        self.type(backend, "ก007")
+        self.assertEqual(backend.records[-1][2], [{"key": PARTY_KEY, "value": "CUS-0007"}])
+
     def test_search_question_offers_the_preselected_value_and_the_prompt(self):
         backend = Backend({"d1": [{**PARTY, "value": "S01", "value_label": "ABC Co", "source": c.HISTORY}]})
         message = self.start(backend)["messages"][0]
