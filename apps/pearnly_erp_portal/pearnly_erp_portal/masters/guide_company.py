@@ -64,7 +64,7 @@ def _can(capability, user=None) -> bool:
 
 def _row(ctx):
     company = _company(ctx)
-    return frappe.db.get_value("ERP Company", company, ["name", "express_book", *{_field(key) for key in FIELDS}], as_dict=True) \
+    return frappe.db.get_value("ERP Company", company, ["name", "express_book", "express_enabled", "mrerp_connection", *{_field(key) for key in FIELDS}], as_dict=True) \
         if company else None
 
 
@@ -109,9 +109,13 @@ def _fixed(pairs, codes):
 
 
 def field_options(ctx, txt="", start=0, page_length=20, codes=None):
-    """改资料：要改哪几项（公司页基本信息那几格的字段名）；接了 Express 的公司没有名称、电话、地址（公司页只读，`express.locks`）。"""
+    """改资料：要改哪几项（公司页基本信息那几格的字段名）；接了 Express 的公司没有名称、电话、地址（公司页只读，`express.locks`），
+    同步用的账套还登记在这个税号下时也没有税号、分店（:func:`express.locks.identity_locked`）。"""
+    from pearnly_erp_portal.express import locks
+
     row = _row(ctx)
-    keys = [key for key in FIELDS if not (row and row.express_book and key in LOCKED)]
+    held = (*(LOCKED if row and row.express_book else ()), *(locks.IDENTITY if row and locks.identity_locked(row) else ()))
+    keys = [key for key in FIELDS if key not in held]
     return _fixed([(key, LABELS[key]) for key in keys], codes)
 
 

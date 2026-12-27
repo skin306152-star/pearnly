@@ -514,6 +514,10 @@ def get_profile(name=None) -> dict:
     payload["can_write"] = guard.has("company.manage")
     # 接了 Express 的公司：名称、地址、电话以 Express 为准，页面只读（服务端由 `express.locks` 拦）
     payload["express_locked"] = bool(doc.get("express_book"))
+    # 税号、分店：账套按这两格认，同步用的那本还登记在它下面时只读（同一处拦，`express.locks.identity_locked`）
+    from pearnly_erp_portal.express import locks as express_locks
+
+    payload["identity_locked"] = express_locks.identity_locked(doc)
     payload["can_lookup"] = guard.has("tax.lookup")
     # 收银那一节：这家公司收哪几种钱、有哪几台收银台、以及"能不能改"。
     # 收发银台的管理判据放在**公司**这一侧（`company.manage`）—— 建公司时就要配，

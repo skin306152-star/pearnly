@@ -457,6 +457,8 @@
 			const ro = {read_only: !data.can_write};
 			// 接了 Express 的公司：名称、地址、电话以 Express 账套为准（同步时覆盖，打印抬头取自这里；`express.locks.COMPANY_LOCKED`）
 			const locked = {read_only: !data.can_write || Boolean(data.express_locked)};
+			// 税号、分店：账套按这两格认，改了会认到另一家的账套（服务端同一处拦，`express.locks.identity_locked`）
+			const identity = {read_only: !data.can_write || Boolean(data.identity_locked)};
 			// 建公司时配的那套（收银台）在这里能改：判据是服务端的 `company.manage`
 			// （见 `api_get_profile` 的 `can_manage_pos`）。
 			const can_edit_pos = Boolean(data.can_manage_pos) && Boolean(data.can_write);
@@ -466,11 +468,11 @@
 					{reqd: 1, default: data.company_name || "", ...locked}),
 				f("short_name", "company.field.shortName", "Data",
 					{default: data.short_name || "", ...ro}),
-				f("tax_id", "company.field.taxId", "Data", {default: data.tax_id || "", ...ro}),
+				f("tax_id", "company.field.taxId", "Data", {default: data.tax_id || "", ...identity}),
 				// 接了 Express 的公司名称、地址以 Express 为准：查税务局只回填登记户那一格
 				...(data.can_lookup ? [f("lookup", "company.lookup.action", "Button",
 					{click: () => lookup_tax(form, Boolean(data.express_locked))})] : []),
-				f("branch", "company.field.branch", "Data", {default: data.branch || "", ...ro}),
+				f("branch", "company.field.branch", "Data", {default: data.branch || "", ...identity}),
 				f("vat_registered", "company.field.vatRegistered", "Select",
 					{options: VAT_OPTIONS, default: data.vat_registered || "", ...ro}),
 				{fieldtype: "Column Break"},
