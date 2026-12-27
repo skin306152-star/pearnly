@@ -40,7 +40,8 @@ def judge(params, results, camera_code=None):
     return [
         {"case": "复核卡列着这张票、供应商那格标着，不能写入", "seen": before,
          "ok": [d.get("blocking") for d in before.get("docs") or []] == [True] and before.get("enabled") is False},
-        {"case": "补上供应商", "seen": filled, "ok": all(row.get("ok") for row in filled.get("did") or [{}])},
+        # 补上就接着问这家供应商的科目：复核卡换成题卡，那一格已不在页面上；填的值由 `verify` 按落库核
+        {"case": "补上供应商", "seen": filled, "ok": all(row.get("ok") for row in filled.get("did") or [{}]) or (filled.get("review") is False and bool(asked.get("asked")))},
         {"case": "接着的题没有卡住", "seen": asked, "ok": not asked.get("stuck") and bool(asked.get("review"))},
         {"case": "不再挡写入", "seen": after, "ok": [d.get("blocking") for d in after.get("docs") or []] == [False] and bool(after.get("enabled"))},
     ]
