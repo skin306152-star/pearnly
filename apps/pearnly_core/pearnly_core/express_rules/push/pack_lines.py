@@ -19,6 +19,7 @@ from pearnly_core.express_rules.push import book_questions as rules
 KEY = "stock_pack"
 TABLE = "unit_table"  # 行上带的物料单位表 ``[[单位, 几个基本单位], …]``：只给账本是 MR.ERP 的（换算由 MR.ERP 规则那边做），写 Express 不用
 _PRICE = Decimal("0.0001")
+_SHOWN = Decimal("0.01")  # 旧版代录不核账套的数量位数（D-50）：换出来超过两位的录进去会被 Express 舍掉，不录
 _COST = Decimal("0.0000000001")  # 10 位：每箱 100、一箱 12 个，乘回来仍是 100
 
 
@@ -76,24 +77,19 @@ def _default_unit(product, direction: str) -> Tuple[str, Decimal]:
     return product["unit"], Decimal(1)
 
 
-def for_ledger(payload: Dict[str, Any], facts: Optional[Mapping[str, Any]], *, operator: bool = False) -> Tuple[Dict[str, Any], str]:
-    """交给电脑前把数量换成 CC 桌面版写得对的单位 → ``(载荷, 停下原因)``；不用换的原样回。行金额不动。``facts``：`book_questions.facts_of`。
+def for_ledger(payload: Dict[str, Any], facts: Optional[Mapping[str, Any]]) -> Tuple[Dict[str, Any], str]:
+    """旧版 CC 桌面版的代录：数量换成 Express 单位框自己带出来的单位 → ``(载荷, 停下原因)``；不用换的原样回，行金额不动。
+    ``facts``：`book_questions.facts_of`。只由 `desktop_units.for_operator` 按电脑新旧调。
 
-    1.12.49 及更早的写法（12-26 逐条真写核过），不论电脑新旧都这样交，新的收到换好的数也写得对：
-    - **直写销售**：Express 没有这个包装时数量按 ``factor`` 换成库存单位、单价却照抄票面的（D-45）；**入库单**同样，成本照抄每包的（D-49）。
-      这两种换成库存单位。Express 自己有的包装、采购、收银退货、出库、调拨本来就写对，不动。
-    - **代录**：不看行上的单位和 ``factor``，单位框直接按确定，数量记成这件物料默认的销售 / 采购单位（D-11：3 个记成 3 包 = 21 个）。
-      换成那个默认单位；换出来 Express 放不下的（3 个 ÷ 7）不写，回停下原因，由人改单位或数量。"""
-    if not facts or not facts.get("has_products"):
-        return payload, ""
+    1.12.49 及更早的代录不看行上的单位和 ``factor``，单位框直接按确定，数量记成这件物料默认的销售 / 采购单位（D-11：3 个记成 3 包 = 21 个）。
+    换出来 Express 放不下的（3 个 ÷ 7）不写，回停下原因，由人改单位或数量。旧版直写与入库单另由 `desktop_units.for_desktop` 换。"""
     direction = str(payload.get("direction") or "")
-    receipt = direction == "stock" and payload.get("doctype") == "JU"
-    if not (operator or receipt or direction == "sales") or payload.get("refund"):
+    if not facts or not facts.get("has_products") or payload.get("refund"):
         return payload, ""
     items = list(payload.get("items") or [])
     changed = False
     for index, item in enumerate(items):
-        if not isinstance(item, dict) or not (receipt or item.get("item_mode") in (rules.STOCK_IN, rules.STOCK_OUT)):
+        if not isinstance(item, dict) or item.get("item_mode") not in (rules.STOCK_IN, rules.STOCK_OUT):
             continue
         product, sure = rules._found(facts, item)
         given = rules._has_factor(item)
@@ -108,16 +104,13 @@ def for_ledger(payload: Dict[str, Any], facts: Optional[Mapping[str, Any]], *, o
                 rate = Decimal(1)
             else:
                 rate = packed or (rules._dec(item["factor"]) if given else Decimal(1))
-            unit = product["unit"]
-            if operator:
-                unit, default = _default_unit(product, direction)
-                if (code == unit and packed == default) or rate == default == 1:
-                    continue  # 界面带出来的就是票面这个单位
-                rate = rules.as_decimal(Fraction(rate) / Fraction(default)) if default != 1 else rate
-            elif packed or rate == 1:
-                continue
+            unit, default = _default_unit(product, direction)
+            if (code == unit and packed == default) or rate == default == 1:
+                continue  # 界面带出来的就是票面这个单位
+            rate = rules.as_decimal(Fraction(rate) / Fraction(default)) if default != 1 else rate
         converted = in_base({key: value for key, value in item.items() if key != "unit_code"}, unit, rate)
-        if not rules.storable(rules._dec(converted["qty"])):
+        qty = rules._dec(converted["qty"])
+        if not rules.storable(qty) or qty != qty.quantize(_SHOWN):
             shown = next((row["name"] or row["short"] for row in facts.get("units") or [] if row["code"] == unit), "") or unit
             return payload, rules.unfit_reason(rules.UNFIT, index + 1, item.get("qty"), item.get("unit"), converted["qty"], shown, item.get("name"))
         items[index], changed = converted, True

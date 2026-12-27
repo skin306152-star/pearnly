@@ -240,7 +240,7 @@ class HandedOver(unittest.TestCase):
         out = ticket_units.in_base_units(payload, {0: ("ชิ้น", Decimal(12)), 1: ("ชิ้น", Decimal(12))})
         self.assertEqual(out["items"][0], payload["items"][0])
         self.assertEqual((out["items"][1]["qty"], out["items"][1]["unit"], out["items"][1].get("factor")), ("24", "ชิ้น", None))
-        for version, wanted in ((26, ("24", "ชน", None, "10.00")), (28, ("2", "โหล", "12", "120.00")), (29, ("2", "โหล", "12", "120.00"))):
+        for version, wanted in ((26, ("24", "ชน", None, "10.0000")), (28, ("2", "โหล", "12", "120.00")), (29, ("2", "โหล", "12", "120.00"))):
             with self.subTest(version=version):
                 first, second = desktop_units.for_desktop(out, version)["items"]
                 self.assertEqual((first["qty"], first["unit"], first.get("factor"), first["unit_price"]), wanted)

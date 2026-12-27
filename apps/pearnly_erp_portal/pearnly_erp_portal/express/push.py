@@ -992,12 +992,13 @@ def claim_task(doctype, name, task) -> None:
         frappe.db.set_value(doctype, name, "ledger_task", task, update_modified=False)
 
 
-def in_written_units(payload, book, *, operator=False) -> tuple:
-    """交给电脑前换成 CC 桌面版写得对的单位（`pack_lines.for_ledger`）→ ``(载荷, 停下原因)``；代录预检（`operator.legacy_row`）同一判法。
-    直写只有带换算的行要换：整份账套资料很大，用不到就不读。"""
-    if not operator and not any(item.get("factor") for item in payload.get("items") or []):
-        return payload, ""
-    return pack_lines.for_ledger(payload, prepare.book_facts(facts.load(book["key"])), operator=operator)
+def operator_units(payload, book, device) -> tuple:
+    """代录的单换成那台电脑录得对的单位（`desktop_units.for_operator`）→ ``(载荷, 停下原因)``；预检（`operator.legacy_row`）同一判法。
+    ``device``：钉的电脑，空 = 他没登记过电脑（按旧版判）。"""
+    from pearnly_core.cc_desktop import devices
+
+    peer = devices.peers().get(device) if device else None
+    return desktop_units.for_operator(payload, prepare.book_facts(facts.load(book["key"])), peer.payload_version if peer else None)
 
 
 def _send(doctype, name, operator, poll=False):
@@ -1124,6 +1125,13 @@ def _send(doctype, name, operator, poll=False):
             _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": contracts.NO_WRITER})
             frappe.db.commit()
             return {"status": "held", "reason": contracts.NO_WRITER}
+        if operator:
+            payload, unfit = operator_units(payload, book, pinned)
+            if unfit:
+                # 旧版电脑的单位框带出的单位装不下这个数：不录，由人改单位或数量（同 :func:`_unfit`）
+                _set(doctype, name, {"ledger_state": contracts.FAILED, "ledger_reason": unfit[:500], "ledger_sent_at": None})
+                frappe.db.commit()
+                return {"status": "failed", "reason": unfit[:300]}
         # 撤掉的那几件（与作废件）占着原来的请求号：后面的按第几件编号。锁里、且已核过没有没撤销的件，这个数只在显式撤旧件
         # 再交时增加，不会因并发现算成下一件（编号算法与线上已排的件一致）
         key = (f"{OPERATOR_KEY}{operator['id']}:" if operator else f"erp:{DIRECTIONS[doctype]}:") + body['ref'] \

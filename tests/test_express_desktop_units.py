@@ -1,7 +1,7 @@
 """带换算的明细行按电脑的新旧交（`express_rules.push.desktop_units`，D-45）：不连库、不依赖 Frappe。
 
 - 报不到 28 的（含没报过版本的）换成个数：数量 × 换算、单价 = 行金额 ÷ 新数量、单位是库存单位，行金额不动；报 28 的原样；
-- 主档有这个包装的、单位就是库存单位的、随单新建的、收银退货、直写的采购不换；代录两个方向都换（旧版代录不看换算）；
+- 主档有这个包装的、单位就是库存单位的、随单新建的、收银退货、直写的采购不换；代录的另在排队前换（`test_express_for_ledger`）；
 - 存着的写账件前后逐字节不变；同一张先给旧电脑、再给新电脑，各按各的。
 """
 import json
@@ -22,6 +22,8 @@ FACTS = book_questions.facts_of({
                   "purchase_unit": "กล", "purchase_factor": "1"}],
     "units": [{"code": "ชน", "name": "ชิ้น"}, {"code": "หล", "name": "โหล"}, {"code": "พค", "name": "แพ็ค"}, {"code": "กล", "name": "กล่อง"}]})
 
+ONE_UNIT = book_questions.facts_of({"products": [{"code": "P1", "name": "Tea", "kind": "stock", "unit": "ชน"}], "units": [{"code": "ชน", "name": "ชิ้น"}, {"code": "หล", "name": "โหล"}]})
+
 
 def line(unit="โหล", factor="12", mode="stock_sale", qty="2.00", amount="240.00", **more):
     return {"name": "Tea", "code": "P1", "qty": qty, "unit": unit, "unit_price": "120.00", "amount": amount, "item_mode": mode,
@@ -38,7 +40,7 @@ class ForDesktop(unittest.TestCase):
         before = json.dumps(stored, ensure_ascii=False)
         for reported in (None, 0, 26, 27):
             sent = desktop_units.for_desktop(stored, reported)
-            self.assertEqual(sent["items"], [{"name": "Tea", "code": "P1", "qty": "24", "unit": "ชน", "unit_price": "10.00",
+            self.assertEqual(sent["items"], [{"name": "Tea", "code": "P1", "qty": "24", "unit": "ชน", "unit_price": "10.0000",
                                               "amount": "240.00", "item_mode": "stock_sale"}], reported)
             self.assertEqual(sent["payload_version"], 7)
         self.assertEqual(json.dumps(stored, ensure_ascii=False), before)
@@ -49,8 +51,9 @@ class ForDesktop(unittest.TestCase):
         from pearnly_core.express_rules.push import pack_lines
         printed = line(qty="2.00", amount="16.25", price_exact="8.125") | {"unit_price": "8.12"}
         for more in ({}, {"entry_mode": "operator"}):
-            sent = desktop_units.for_desktop(sale(dict(printed), **more), 26)["items"][0]
-            self.assertEqual((sent["qty"], sent["unit_price"], "price_exact" in sent), ("24", "0.68", False), more)
+            stored = sale(dict(printed), **more)
+            sent = desktop_units.for_desktop(desktop_units.for_operator(stored, ONE_UNIT, 26)[0] if more else stored, 26)["items"][0]
+            self.assertEqual((sent["qty"], sent["unit_price"], "price_exact" in sent), ("24", "0.6771", False), more)
             kept = desktop_units.for_desktop(sale(dict(printed), **more), PACK_LINES_VERSION)["items"][0]
             self.assertEqual(kept["price_exact"], "8.125")
         fresh = pack_lines.in_base(printed, "ชิ้น", "12")
@@ -78,20 +81,20 @@ class ForDesktop(unittest.TestCase):
 
     def test_a_code_the_catalog_does_not_have_yet_is_converted_without_naming_a_unit(self):
         sent = desktop_units.for_desktop(sale(line(code="NEW9")), 26)["items"][0]
-        self.assertEqual((sent["qty"], sent["unit"], sent["unit_price"]), ("24", "", "10.00"))
+        self.assertEqual((sent["qty"], sent["unit"], sent["unit_price"]), ("24", "", "10.0000"))
 
     def test_a_total_that_does_not_divide_keeps_the_total_and_rounds_the_price(self):
         sent = desktop_units.for_desktop(sale(line(qty="1", amount="100.00")), 26)["items"][0]
-        self.assertEqual((sent["qty"], sent["unit_price"], sent["amount"]), ("12", "8.33", "100.00"))
+        self.assertEqual((sent["qty"], sent["unit_price"], sent["amount"]), ("12", "8.3333", "100.00"))
 
-    def test_refunds_and_direct_purchases_stay_and_the_operator_gets_pieces_both_ways(self):
+    def test_refunds_direct_purchases_and_the_operator_are_not_converted_here(self):
         refund = sale(line(), refund={"against": "HS1"})
         self.assertEqual(desktop_units.for_desktop(refund, 26)["items"], [line()])
         bought = desktop_units.mark({"direction": "purchase", "items": [line(mode="stock_item")]}, FACTS)
         self.assertEqual(desktop_units.for_desktop(bought, 26)["items"], [line(mode="stock_item")])
         for payload in (bought, sale(line())):
-            sent = desktop_units.for_desktop({**payload, "entry_mode": "operator"}, 26)["items"][0]
-            self.assertEqual((sent["qty"], sent["unit_price"]), ("24", "10.00"))
+            # 代录的在排队前按钉住的电脑换（`for_operator`）：这里再换成库存单位，单位框带出一包 7 个，24 个会录成 168 个
+            self.assertEqual(desktop_units.for_desktop({**payload, "entry_mode": "operator"}, 26)["items"][0]["qty"], "2.00")
 
     def test_nothing_is_marked_without_the_items_own_units(self):
         payload = {"direction": "sales", "items": [line()]}
@@ -164,7 +167,7 @@ class EverySourceOfAConversion(unittest.TestCase):
         for source, payload in (("行上带来的", self.payload("โหล", "12")),
                                 ("写账规则问的", self.payload("โหล", remembered={"unit|sales|P1|โหล": "factor:12"}))):
             old, new = (desktop_units.for_desktop(payload, version)["items"][0] for version in (27, 28))
-            self.assertEqual((old["qty"], old["unit"], old["unit_price"], old["amount"], "factor" in old), ("24", "ชน", "10.00", "240.00", False), source)
+            self.assertEqual((old["qty"], old["unit"], old["unit_price"], old["amount"], "factor" in old), ("24", "ชน", "10.0000", "240.00", False), source)
             self.assertEqual((new["qty"], new["unit"], float(new["factor"]), new["unit_price"]), ("2.00", "โหล", 12.0, "120.00"), source)
 
     def test_a_small_conversion_keeps_its_decimals(self):

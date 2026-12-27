@@ -349,6 +349,16 @@ def prepare(history, connection, request_key, expected_history_version, expected
         if outcome:
             frozen["proposal"] = outcome
     if operator and disposition == "ready":
+        # 旧版电脑的代录只认单位框带出来的单位：排队前换好，换不尽的停下（同 ERP `express.push.operator_units`）；没报物料单位的判不了，照旧
+        from pearnly_core.express_rules.push import desktop_units
+
+        from pearnly_cowork.connections import pool
+
+        peer = pool.presence(loaded.doc.name).get(route_device) or {}
+        payload, unfit = desktop_units.for_operator(payload, selected['config'].get('book_facts'), peer.get('payload_version'))
+        if unfit:
+            disposition, reason = "manual", unfit
+    if operator and disposition == "ready":
         from pearnly_core.express_operator import contracts as operator_contracts
 
         # 定制菜单的子菜单多个候选（评估 2026-11-05 修法 D）：这家这本账套这种单记住的菜单文字，与按票面付款文字认的现金 / 转账

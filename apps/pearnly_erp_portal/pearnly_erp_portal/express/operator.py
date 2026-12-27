@@ -349,7 +349,7 @@ def precheck(company, doc_ids, again=()) -> dict:
             documents.append(limits.blocked(doc_id, limits.SERIAL_UNITS))
             continue
         found = write_precheck.collect_document(doctype, name)
-        row = with_menu(legacy_row(doc_id, found), write_precheck.menu_item(company, doctype, name))
+        row = with_menu(legacy_row(doc_id, found), write_precheck.menu_item(company, doctype, name))  # loop-query: 按旧版电脑判放不下的才查钉哪台，一批里极少
         # 停在 Express 中途配方外的业务选择框（CC 桌面版 1.12.23）：那一题同样列进 needed，中途那张卡照它出选项
         row = with_menu(row, write_precheck.dialog_item(company, doctype, name))  # loop-query: 代录预检逐张判（同 menu_item），一批有上限
         target = book_target(found["result"].get("book"))
@@ -1580,10 +1580,16 @@ def legacy_row(doc_id, found) -> dict:
     if hold:
         return {"doc_id": doc_id, "state": "blocked", "reason": hold, "message": _(hold)}
     if result.get("payload") and (result.get("book") or {}).get("key"):
-        # 数量换成 Express 单位框带出的单位后放不下（3 个、一包 7 个）：开始前就说，不等交单时才停
+        # 他的电脑是旧版、数量换成 Express 单位框带出的单位后放不下（3 个、一包 7 个）：开始前就说，不等交单时才停
+        from pearnly_core.cc_desktop import jobs
+
         from pearnly_erp_portal.express import pending
 
-        unfit = push.in_written_units(result["payload"], result["book"], operator=True)[1]
+        payload, book = result["payload"], result["book"]
+        unfit = push.operator_units(payload, book, "")[1]
+        if unfit:  # 按旧版判放不下才查钉哪台：一批单里极少，绝大多数不多查
+            device = jobs.pin(frappe.session.user, book["key"], version=int(payload.get("payload_version") or 1))
+            unfit = push.operator_units(payload, book, device)[1] if device is not None else ""
         if unfit:
             return {"doc_id": doc_id, "state": "blocked", "reason": unfit, "message": pending.reason_label(contracts.FAILED, unfit)}
     return {"doc_id": doc_id, "state": "ready"}
