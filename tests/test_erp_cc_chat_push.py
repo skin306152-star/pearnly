@@ -135,6 +135,7 @@ frappe.PermissionError = PermissionError_
 frappe.DoesNotExistError = DoesNotExistError
 frappe.ValidationError = ValidationError
 frappe.clear_messages = lambda: None
+frappe.whitelist = lambda *args, **kwargs: (lambda function: function)   # 代录的原因码要读共用层 feed，它在导入时登记接口
 frappe.utils = types.ModuleType("frappe.utils")
 frappe.utils.get_system_timezone = lambda: "Asia/Bangkok"
 frappe.utils.now_datetime = datetime.datetime.now
