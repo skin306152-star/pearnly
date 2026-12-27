@@ -598,6 +598,38 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.exports.many"
+title = "ERP 库存、已结束盘点、看板的「导出」超过 1000 行：走后台、做完自己下载、一行不少不重；收窄到 1000 行以内当场给（12-28）"
+module = "scripts/flows/export_dialog_many.py"
+product = "erp"
+start = "/desk/pearnly-tasks"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/exports/service.py",
+  "apps/pearnly_core/pearnly_core/public/desk/export-dialog.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/work/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/api.py",
+]
+
+[[flow]]
+id = "cowork.exports.many"
+title = "Cowork 已结束盘点、看板的「导出」超过 1000 行：走后台、做完自己下载、一行不少不重；收窄到 1000 行以内当场给（12-28）"
+module = "scripts/flows/export_dialog_many.py"
+product = "cowork"
+start = "/desk/pearnly-work"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/exports/service.py",
+  "apps/pearnly_core/pearnly_core/public/desk/export-dialog.js",
+  "apps/pearnly_cowork/pearnly_cowork/work/api.py",
+  "apps/pearnly_cowork/pearnly_cowork/stocktake/desk_api.py",
+]
+
+[[flow]]
 id = "erp.exports.narrowed"
 title = "ERP 走后台的导出（采购 / 销售 Excel、收款凭证包）打好后能看的范围变窄（取消「看全部记录」、移出公司、限定公司、收掉功能、停用）：原来那份不再给、提示重新导出，重新导出只有现在能看的；没变窄照给（D-66，12-23）"
 module = "scripts/flows/erp_exports_narrowed.py"
@@ -4116,6 +4148,20 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
   "apps/pearnly_core/pearnly_core/cc_desktop/jobs.py",
+]
+
+[[flow]]
+id = "erp.express.answer-concurrency"
+title = "接 Express 的单停在要人选、答完重写时的真实并发：两处同时答、几个人与巡检同时跑、重写等锁超时、重写成死锁牺牲者、同时作废，都只排一件写账件、不停在没有原因的「停下」上（独立进程各自连库，12-28）"
+module = "scripts/flows/erp_express_answer_concurrency.py"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
 ]
 
 [[flow]]
