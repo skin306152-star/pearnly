@@ -722,13 +722,18 @@ def send_answered(doctype, name) -> dict:
         return {"status": contracts.QUEUED}
 
 
-def requeue_failed(doctype, name, job) -> bool:
-    """写之前就停下、没有写账件（或那件已撤）的失败单放回排队中（`api.resend`，调用方提交后再 :func:`send`）。锁内重读，状态、写账件与
-    调用方看到的不一样了（连点两次、别处先交了、刚作废）不改，回 False。"""
-    row = frappe.db.get_value(doctype, name, ["status", "ledger_state", "ledger_job", "ledger_docnum"], as_dict=True, for_update=True) or {}
+def requeue_failed(doctype, name, seen, job=None) -> bool:
+    """失败、确定没写进去的单放回排队中（`api.resend`，调用方提交后再 :func:`send`）。``seen``：调用方判的时候看到的那一行；``job``：要撤掉的
+    那件转人工的写账件。锁内重读，状态、原因、写账件有一样变了（连点两次、别处先交了、交了又被撤回、刚作废）就不改，回 False。
+    先锁写账件、再锁单据（同领单、撤回的次序）；比过了才撤件——撤件会当场把「已撤」写回单据（:func:`job_changed`）。"""
+    if job:
+        frappe.db.get_value(jobs.JOB, job, "status", for_update=True)
+    row = frappe.db.get_value(doctype, name, ["status", "ledger_state", "ledger_reason", "ledger_job", "ledger_docnum"], as_dict=True, for_update=True) or {}
     if row.get("status") != ready(doctype) or row.get("ledger_docnum") or row.get("ledger_state") not in (contracts.HELD, contracts.FAILED) \
-            or (row.get("ledger_job") or None) != (job or None):
+            or any((row.get(field) or "") != (seen.get(field) or "") for field in ("ledger_state", "ledger_reason", "ledger_job")):
         return False
+    if job:
+        jobs.cancel(job, "replaced")
     _set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_job": None, "ledger_reason": "", "ledger_needed": None})
     return True
 

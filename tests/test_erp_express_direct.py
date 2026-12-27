@@ -8,6 +8,7 @@
 - ERP 侧主档落库与库存对齐的纯规则。
 """
 from decimal import Decimal
+import contextlib
 import json
 import pathlib
 import re
@@ -6572,7 +6573,7 @@ class ExpressWaiting(PushModule):
                         mock.patch.object(api.frappe.db, "get_value", lambda *a, **k: values.get("task")), mock.patch.object(api.push, "task_open", bool), \
                         mock.patch.object(api, "_party_blocked", lambda d, r, found: [1] if found and found.get("blocked") else []), \
                         mock.patch.object(api, "retry", side_effect=AssertionError("must not retry")), mock.patch.object(api.jobs, "cancel", lambda *a: None), \
-                        mock.patch.object(api.push, "requeue_failed", lambda d, n, seen: seen == row.ledger_job), \
+                        mock.patch.object(api.push, "requeue_failed", lambda d, n, seen, job=None: seen is row), \
                         mock.patch.object(api.push, "send_answered", lambda d, n: done.append("prepare")), \
                         mock.patch.object(api.mrerp_push, "send", lambda d, n, manual=False: done.append("mrerp" if manual else "bad") or {"status": "sent"}):
                     self.assertEqual((api.resend(doctype, "PUR-1"), done), (bool(wanted), [wanted] if wanted else []))
@@ -6640,14 +6641,62 @@ class ExpressWaiting(PushModule):
         self.assertEqual((left, view["needed"], view["can_answer"]), (["PUR-1"], [], False))
 
     def test_putting_a_failed_document_back_checks_it_again_under_the_lock(self):
-        for state, job, seen, wanted, more in (("failed", None, None, True, {}), ("held", "J1", "J1", True, {}), ("queued", None, None, False, {}),
-                                               ("failed", "J2", "J1", False, {}), ("written", None, None, False, {}),
-                                               ("failed", None, None, False, {"status": "void"}), ("failed", None, None, False, {"ledger_docnum": "PR1"})):
-            wrote = []
-            with mock.patch.object(self.push.frappe.db, "get_value", lambda *a, **k: Row(**{"status": "submitted", "ledger_state": state, "ledger_job": job, **more})), \
+        """点的时候看到的样子与锁内的一比，状态、原因、写账件有一样不同就不放回：读完、加锁之前别人推了又撤回，件号同样是空的
+        （12-28 独立审查）。撤旧件要在比过之后：撤件会当场把「已撤」写回单据，先撤就对不上了；锁的次序仍是先写账件、再单据。"""
+        seen = Row(ledger_state="failed", ledger_reason="x", ledger_job=None)
+        with_job = Row(ledger_state="failed", ledger_reason="x", ledger_job="J1")
+        for was, now, job, wanted in (
+                (seen, {}, None, True), (seen, {"ledger_reason": None}, None, False), (with_job, {}, "J1", True), (with_job, {"ledger_job": "J2"}, "J1", False),
+                (seen, {"ledger_state": "held", "ledger_reason": E.WITHDRAWN}, None, False), (seen, {"ledger_state": "queued", "ledger_reason": ""}, None, False),
+                (Row(ledger_state="held", ledger_reason=E.WITHDRAWN, ledger_job=None), {}, None, True),
+                (seen, {"status": "void"}, None, False), (seen, {"ledger_docnum": "PR1"}, None, False)):
+            wrote, steps = [], []
+
+            def get_value(doctype, name, fields, was=was, now=now, **k):
+                steps.append("doc" if isinstance(fields, list) else "job")
+                return Row(**{"status": "submitted", **was, **now}) if isinstance(fields, list) else "manual"
+
+            with mock.patch.object(self.push.frappe.db, "get_value", get_value), \
+                    mock.patch.object(self.push.jobs, "cancel", lambda name, reason: steps.append("cancel")), \
                     mock.patch.object(self.push, "_set", lambda d, n, values: wrote.append(values)):
-                self.assertEqual(self.push.requeue_failed("Purchase Document", "PUR-1", seen), wanted, (state, job, seen))
+                self.assertEqual(self.push.requeue_failed("Purchase Document", "PUR-1", was, job), wanted, (was, now, job))
             self.assertEqual([values["ledger_state"] for values in wrote], ["queued"] if wanted else [])
+            self.assertEqual(steps, [*(["job"] if job else []), "doc", *(["cancel"] if job and wanted else [])])
+
+    def test_what_was_written_says_which_ledger_wrote_it(self):
+        """D-170：回执与 MR.ERP 写成后各自说清是哪种账本写的，不按公司此刻接的；公司已改接别的，MR.ERP 那边的单位、物料代码也不写回来。"""
+        doctype = "Purchase Document"
+        fake.STATE.db.table(doctype)["PUR-1"] = {"name": "PUR-1", "company": "CO-1", "status": "submitted", "ledger_state": "queued", "ledger_job": "J1",
+                                                 "ledger_docnum": "", "ledger_reason": ""}
+        self.api()   # 备好 `frappe.utils` 的那几个时间函数
+        said = []
+        note = lambda what: (lambda *a: said.append((what, a[-1])))  # noqa: E731
+        with contextlib.ExitStack() as stack:
+            for name in ("link_party", "link_products"):
+                stack.enter_context(mock.patch.object(self.push, name, note(name)))
+            stack.enter_context(mock.patch.object(self.push.choices, "replace", note("replace")))
+            stack.enter_context(mock.patch.object(self.push.choices, "locked_values", lambda *a: {"s": C.NEW}))
+            stack.enter_context(mock.patch.object(self.push.choice_rules, "written_new_party", lambda *a: [("s", "V-7")]))
+            stack.enter_context(mock.patch.object(self.push, "written_line_accounts", lambda *a: None))
+            from pearnly_erp_portal.express import masters
+            for name in ("forget", "queue"):
+                stack.enter_context(mock.patch.object(masters, name, lambda *a: None))
+            fake.STATE.db.table(self.push.jobs.JOB)["J1"] = {"name": "J1", "payload": "{}"}
+            self.push.job_changed({"source_doctype": doctype, "source_name": "PUR-1", "status": "success", "job": "J1", "request_key": "erp:purchase:PUR-1@x",
+                                   "docnum": "RR1", "party_code": "V-7"})
+            self.assertEqual(said, [("link_party", "express"), ("replace", "express"), ("link_products", "express")])
+            stack.enter_context(mock.patch.object(self.push, "adopt_units", lambda *a: said.append(("units", ""))))
+            stack.enter_context(mock.patch.object(self.push, "_product_lines", lambda *a: []))
+            stack.enter_context(mock.patch.object(self.push.mrerp_push.choices, "observed", lambda *a: {}))
+            from pearnly_core.mrerp.push import known_parties
+
+            stack.enter_context(mock.patch.object(known_parties, "written_new", lambda *a: ["s"]))
+            company = fake.STATE.db.table("ERP Company")["CO-1"]
+            for express, linked in ((0, [("units", ""), ("link_products", "mrerp")]), (1, [])):
+                company.update(express_enabled=express, mrerp_enabled=1 - express)
+                said.clear()
+                self.push.link_mrerp(doctype, "PUR-1", "CO-1", {"party": "V-7", "items": []}, {"company": {}}, {})
+                self.assertEqual(said, [("link_party", "mrerp"), ("replace", "mrerp"), *linked], express)
 
     def test_every_list_entry_marks_its_page(self):
         """采购、销售、出入库 / 调拨、收银小票四个列表接口都给这一页补 ``ledger_waiting``（导出与合计不走这里）。"""
