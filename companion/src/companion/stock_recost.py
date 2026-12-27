@@ -237,8 +237,18 @@ def _explained(account_dir, cards, slot, window: List[Card], now: Optional[stock
     return chain, lots
 
 
+def _first_lot(seen: stock_replay.Seen, raw: dict) -> bool:
+    """先进先出、链空着时来的第一批：手工存的调增、盘盈记写前 0、B/F（11-24 原生 JU 实录），进货记它自己这一批——是一回事，两种都认，
+    账上记的是前一种时不改它。"""
+    return seen.own and seen.before.bal == seen.move.qty and not seen.before.marked \
+        and str(raw.get("MLOTNUM") or "").strip() in ("", stock_chain.EMPTY_HEAD) \
+        and not _dec(raw.get("MREMBAL")) and not _dec(raw.get("MREMVAL"))
+
+
 def _same(seen: stock_replay.Seen, card: Card, has_change: bool) -> bool:
     raw = card.raw
+    if _first_lot(seen, raw):
+        return True
     if seen.move.qty < 0 and not _near(abs(_dec(raw.get("XTRNVAL"))), seen.cost):
         return False
     if not (_near(_dec(raw.get("MREMBAL")), seen.before.bal) and _near(_dec(raw.get("MREMVAL")), seen.before.val)):
@@ -571,9 +581,10 @@ def _diff(card: Card, seen: stock_replay.Seen, result: Result, digits: int, has_
         elif not _near(_dec(old), value):
             swap[name] = (old, float(value))
 
-    put("MREMBAL", seen.before.bal)
-    put("MREMVAL", seen.before.val)
-    put("MLOTNUM", seen.head)
+    if not _first_lot(seen, raw):
+        put("MREMBAL", seen.before.bal)
+        put("MREMVAL", seen.before.val)
+        put("MLOTNUM", seen.head)
     loc = str(raw.get("LOCCOD") or "").strip()
     if seen.move.qty < 0:
         old_cost = abs(_dec(raw.get("XTRNVAL")))

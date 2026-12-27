@@ -207,3 +207,25 @@ def test_a_first_in_first_out_transfer_that_refilled_an_oversold_warehouse_chang
     late = _in(book, "691201", 20, 400)
     print("卖超那张", before, "→", _cost(book, short), "之后", _cost(book, after), late.notes)
     _even(book, ("01", "02"))
+
+
+def test_increases_keyed_backwards_into_an_empty_first_in_first_out_warehouse(book):   # noqa: F811
+    """先进先出、空仓：先录 12-06 调增 3 × 50（那一行记 B/F、0），12-08 出 1，再补录 12-04 调增 5 × 80。出库改取早的那一批 80，
+    12-06 那一行记前面那一批还剩 5 个 400。"""
+    from test_dbf_stock import OFFSET_ACC
+    _places(book, "F", ("01", "02"))
+
+    def increase(day, qty, price):
+        res = _write(book, _entry("JU", [_line(CODE, qty, unit_cost=str(price), loccod="02")], docdate_be=day, account=OFFSET_ACC, loccod="02"))
+        assert res.ok, res.error
+        return res
+    old = increase("691206", 3, 50)
+    out = _out(book, "691208", 1, "02")
+    late = increase("691204", 5, 80)
+    assert stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
+    assert _cost(book, out) == 80.0
+    row = _rows(book, "STCRD", DOCNUM=old.docnum)[0]
+    assert (row["MREMBAL"], row["MREMVAL"], str(row["MLOTNUM"]).strip()) == (5.0, 400.0, f"202612041{late.docnum:<12}  1")
+    place = _stloc(book, CODE, "02")
+    assert (place["LOCBAL"], place["LOCVAL"], place["MREMBAL"], place["MREMVAL"]) == (7.0, 470.0, 4.0, 320.0)
+    _even(book, ("01", "02"))
