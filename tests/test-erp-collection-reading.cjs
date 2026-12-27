@@ -32,11 +32,15 @@ function boot(answers) {
     constructor(options) {
       this.options = options; this.display = false; this.fields_dict = {};
       for (const df of options.fields) if (df.fieldname) this.fields_dict[df.fieldname] = new Control(df, this);
-      this.$wrapper = {addClass() {}};
+      const events = {}, node = {};
+      this.$wrapper = {0: node, addClass() {}, on(name, fn) { (events[name] ??= []).push(fn); return this; }};
+      this.fire = name => (events[name] || []).forEach(fn => fn({target: node}));
       dialog = this;
     }
-    show() { this.display = true; }
-    hide() { this.display = false; }
+    // 同原生：淡入完（shown）`display` 才为真；`slow` 时一直不完，看还没完就回来的发票会不会被丢掉
+    show() { if (!Dialog.slow) this.display = true; }
+    hide() { this.display = false; this.fire('hide.bs.modal'); this.fire('hidden.bs.modal'); }
+    async set_values(values) { for (const [name, value] of Object.entries(values)) this.set_value(name, value); }
     get_value(name) { return this.fields_dict[name].value; }
     // 同原生：值没变不报 change（base_control.validate_and_set_in_model）
     set_value(name, value) {
@@ -75,7 +79,7 @@ function boot(answers) {
     setTimeout: (fn, ms) => { delays.push(ms || 0); setImmediate(fn); return 0; }};
   vm.runInNewContext(fs.readFileSync(path.join(desk, 'collection-new.js'), 'utf8'), context);
   const reads = () => calls.filter(row => row.method === API + 'api_collection_open_invoices');
-  return {p, reads, delays, dialog: () => dialog};
+  return {p, reads, delays, dialog: () => dialog, slow: () => { Dialog.slow = true; }};
 }
 
 const ROW = {docnum: 'IV0000051', doc_date: '2026-12-14', available: '160.50'};
@@ -112,6 +116,17 @@ test('电脑没连、要更新：不再取', async () => {
     await settle();
     assert.equal(reads().length, 1, state);
   }
+});
+
+test('填回来的：发票比弹窗淡入先回来也要列出来，勾的、改过的金额都在', async () => {
+  const {p, reads, dialog, slow} = boot([{items: [ROW, {...ROW, docnum: 'IV0000052'}], refresh: 'ready'}]);
+  slow();
+  const draft = {hold() {}, follow() {}, away: () => () => {}, clear() {}};
+  await p.collection_new({draft, lost: {request: 'R1', company: 'CO-1', doc_date: '2026-12-14', customer: 'C1', vouchers: {}, filled: {},
+    invoices: [{docnum: 'IV0000052', amount: 50, __checked: 1}]}});
+  await settle();
+  assert.equal(reads().length, 1);
+  assert.deepEqual(dialog().fields_dict.invoices.df.data.map(row => [row.docnum, row.amount, row.__checked || 0]), [['IV0000051', 0, 0], ['IV0000052', 50, 1]]);
 });
 
 test('换了客户或关了弹窗：还在等的那一轮作废', async () => {
