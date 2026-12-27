@@ -2,6 +2,7 @@
 import importlib
 import json
 import pathlib
+import re
 import sys
 import types
 import unittest
@@ -67,6 +68,25 @@ class ClientErrors(unittest.TestCase):
         self.assertEqual(self.module.report(message="boom", route="/assistant"), {"ok": False})
         self.assertEqual(self.frappe.logged, [])
 
+    def test_guests_on_the_ticket_editor_are_heard_at_the_address_it_really_opens(self):
+        """LINE 编辑页换到票据后开的是前端包的静态页，人在那里没有登录：地址照交接页里写的那个核，不另抄（D-179）。"""
+        handoff = (ROOT / "apps/pearnly_dms/pearnly_dms/www/liff/dms-booking.html").read_text()
+        opened = re.search(r'var APP_URL = "([^"]+)"', handoff).group(1)
+        self.frappe.session.user = "Guest"
+        self.frappe.local.request_ip = "203.0.113.9"
+        self.assertEqual(self.module.report(message="render failed", route=opened)["ok"], True)
+        self.assertEqual(self.module.report(message="x", route="/assets/frappe/other.html")["ok"], False)
+        self.assertEqual(len(self.frappe.logged), 1)
+
+    def test_the_query_goes_but_the_line_numbers_of_the_stack_stay(self):
+        stack = "at f (https://x.test/a.js?v=ab12cd:526:14)\nat https://x.test/liff/p?ticket=S#k:3:1\nat https://x.test/b?t=S"
+        self.assertEqual(self.module.clean(stack, 500), "at f (https://x.test/a.js:526:14)\nat https://x.test/liff/p:3:1\nat https://x.test/b")
+
+    def test_website_pages_of_the_product_sites_load_the_reporter(self):
+        hooks = (ROOT / "apps/pearnly_core/pearnly_core/hooks.py").read_text()
+        line = next(row for row in hooks.splitlines() if row.startswith("web_include_js ="))
+        self.assertLess(line.index("desk/errors.js"), line.index("desk/keyboard.js"))
+
     def test_guests_on_the_line_pages_are_capped_per_address_and_together(self):
         self.frappe.session.user = "Guest"
         for n in range(15):
@@ -93,7 +113,10 @@ class ClientErrors(unittest.TestCase):
             tag = "versioned_asset('pearnly_core', 'desk/errors.js')"
             self.assertIn(tag, html, page)
             self.assertLess(html.index(tag), html.index("<script", html.index("<head")) + 200, page)
-        self.assertIn("pearnlyReportError", (ROOT / "frontend/src/main.ts").read_text())
+        # LINE 编辑页直接开的是前端包自己的 index.html（静态文件，不过 Jinja、挂不了 `versioned_asset`）：由包自己带，且最先跑（D-179）
+        entry = (ROOT / "frontend/src/main.ts").read_text()
+        self.assertEqual(re.findall(r'^import .*"([^"]+)";', entry, re.M)[0], "../../apps/pearnly_core/pearnly_core/public/desk/errors.js")
+        self.assertIn("pearnlyReportError", entry)
         self.assertIn("pearnlyReportError", (ROOT / "frontend/assistant/src/components/error-boundary.tsx").read_text())
 
 if __name__ == "__main__":

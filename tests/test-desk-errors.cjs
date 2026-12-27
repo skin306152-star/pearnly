@@ -33,6 +33,21 @@ spaWindow.pearnlyReportError(new Error('render failed'), 'react');
 assert.equal(spaPosts.length, 1);
 assert.equal(spaPosts[0].options.headers['X-Frappe-CSRF-Token'], 'spa');
 assert.deepEqual([spaPosts[0].body.kind, spaPosts[0].body.message, spaPosts[0].body.route], ['react', 'render failed', '/pearnly-app/dms/editor']);
+// 地址里的参数（票据、签名）不离开页面：来源页只给站点，文件与堆栈里的参数去掉
+const barePosts = [], bareOn = {};
+vm.runInNewContext(source, { window: { addEventListener: (name, fn) => { bareOn[name] = fn; } }, Error, location: { pathname: '/liff/dms-booking' },
+  fetch: (url, options) => { barePosts.push(options); return Promise.resolve({ status: 200 }); } });
+bareOn.error({ message: 'boom', filename: 'https://x.test/liff/dms-booking?ticket=SECRET', lineno: 3, error: { stack: 'Error: boom\n at f (https://x.test/liff/dms-booking?ticket=SECRET#a:3:1)\n at g (https://x.test/a.js?v=ab12cd:1:2)\n    at https://x.test/b.js?v=9f:526:14' } });
+assert.equal(barePosts[0].referrerPolicy, 'origin');
+assert.ok(!barePosts[0].body.includes('SECRET') && !barePosts[0].body.includes('ab12cd'));
+assert.equal(JSON.parse(barePosts[0].body).stack, 'Error: boom\n at f (https://x.test/liff/dms-booking:3:1)\n at g (https://x.test/a.js:1:2)\n    at https://x.test/b.js:526:14');  // 行号还在
+// 同一页挂了两次（网页壳挂一份、壳里装的前端包又带一份）：只有先到的那份管事，同一条不发两遍（D-179）
+const twicePosts = [], twiceOn = [], twice = { addEventListener: (name, fn) => { if (name === 'error') twiceOn.push(fn); } };
+const twiceContext = vm.createContext({ window: twice, Error, location: { pathname: '/pearnly-app' },
+  fetch: (url, options) => { twicePosts.push(options.body); return Promise.resolve({ status: 200 }); } });
+for (let n = 0; n < 2; n++) vm.runInContext(source, twiceContext);
+for (const fn of twiceOn) fn({ message: 'once', filename: 'a.js', lineno: 1 });
+assert.equal(twicePosts.length, 1);
 // 页面正在离开（换页、关标签）时被打断的 fetch（TypeError: Failed to fetch / Load failed / NetworkError）不回传；
 // 离开前的同一类照常回传，离开后别的报错也照常回传；离开被取消（beforeunload 后 3 秒页面还在）、从往返缓存回来后恢复（12-18）
 const leavePosts = [], leaveOn = {}, leaveTimers = [], leaveWindow = { addEventListener: (name, fn) => { leaveOn[name] = fn; }, csrf_token: 't' };
