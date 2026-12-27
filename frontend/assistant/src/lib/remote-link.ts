@@ -427,7 +427,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
         terminal(200, 4, powerCommand(what), (data) => {
           said += read.decode(data, { stream: true });
           if (said.includes(POWER_OK)) resolve();
-        }, over).catch(reject);
+        }, over).then(undefined, reject);
         setTimeout(() => reject(new RemoteFailure("")), POWER_TIMEOUT_MS);
       });
     },

@@ -332,7 +332,7 @@
 	};
 	// 浏览器给这个网址记的相机权限（`state` = granted / prompt / denied，会变，可以听它的 `change`）；问不到回 null。
 	const permission = async () => {
-		try { return await navigator.permissions.query({ name: "camera" }); } catch (_error) { return null; /* 旧浏览器没有这一项 */ }
+		try { return await navigator.permissions.query({ name: "camera" }); } catch (error) { window.PearnlyScan.report(failure("unsupported", error), "reader"); return null; } // 旧浏览器没有这一项：预期内，不上报
 	};
 	// `state`（可不给）：同是「被拒」，要人做的不一样。denied = 弹窗里点过「不允许」，浏览器只记在这个网址上，手机系统设置里看不出来，
 	// 得从地址栏左边的图标开回来，再点重试也不会弹（2026-12-27 三星 A14 实测）；prompt = 只是把弹窗关掉了，重试会再弹。
