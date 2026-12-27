@@ -623,6 +623,11 @@ def _card_of(name) -> dict:
     return {"direction": head.get("direction") or "", "target": flow.target_name(choices), "mode": flow.mode_label(choices)}
 
 
+def asking(line_user_id) -> str:
+    """这个人此刻在答哪一张的题（票名）；没有回空。只读。"""
+    return ((_session(line_user_id).get(TICKETS) or {}).get("current") or {}).get("name") or ""
+
+
 def ask_before_save(line_user_id, name, reply_token) -> bool:
     """卡片「保存」时这张还有要人选的（D-116，同 ERP D-115：原来只回「需要选择」+【编辑】，不说选什么）：照出卡前同一套接着问
     （开头那段 → 按行追问 → 写账前置判定剩下的），问完照卡片「保存」存（:func:`step` → :func:`_saved`）。
@@ -730,5 +735,5 @@ def text(line_user_id, message, reply_token) -> bool:
     return True
 
 
-__all__ = ["ITEMS", "PARTY", "PRECHECK", "READ_FALLBACK", "SAVING", "STEP", "TICKETS", "arrive", "ask_before_save", "forget_saving", "is_step",
+__all__ = ["ITEMS", "PARTY", "PRECHECK", "READ_FALLBACK", "SAVING", "STEP", "TICKETS", "arrive", "ask_before_save", "asking", "forget_saving", "is_step",
            "questions_on_save", "read_done", "reattach", "send", "step", "text", "touch", "with_question"]

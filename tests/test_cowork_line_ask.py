@@ -1085,6 +1085,47 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual(self.labels(asked[-1]), ["Cash", "Credit", "Cancel"])
         self.assertTrue(self.payload()["tickets"]["current"]["save"])
 
+    def test_a_push_that_stopped_for_a_choice_asks_it_instead_of_saying_failed(self):
+        """12-27 三星 D-138：推 MR.ERP 遇到同名客户停下，原来回「失败 · …相似客户」，再点一次「保存」才出题。应有：结果直接换成那道题，答完
+        照「保存」再推；正在答别的票先回这句、题排在后面；LINE 里问不出的、不是要人选的照旧回原因 +【编辑】。"""
+        from pearnly_cowork.push.application import card_save
+
+        failed = {"type": "text", "text": "Failed"}
+        self.arrive("H1")
+        found = {"status": "failed", "docnum": "", "reason": "x", "choice": True}
+        with mock.patch.object(card_save, "outcome", side_effect=lambda _name: dict(found)), mock.patch.object(save, "_outcome", return_value=failed), \
+                mock.patch.object(ask, "_card_of", return_value={"target": "MR.ERP"}):
+            self.assertEqual(save.resume("H1", "U1"), [failed])                # 没有题可问
+            self.backend.docs = {"H1": [PAY_OPEN]}
+            self.assertEqual(save.resume("H1"), [failed])                      # 不知道问谁
+            for told in (save.resume, save.owed):
+                asked = told("H1", "U1")
+                self.assertEqual(self.labels(asked[-1]), ["Cash", "Credit", "Cancel"], told)
+            found.pop("choice")
+            self.assertEqual(save.resume("H1", "U1"), [failed])
+        # 推送当场就停下、没有等回执的（审查 12-27）：点「保存」这一次就出题
+        found["choice"] = True
+        with mock.patch.object(card_save, "outcome", side_effect=lambda _name: dict(found)), mock.patch.object(save, "_save", return_value=({"stop": "x"}, failed)), \
+                mock.patch.object(save, "_line_user", return_value="U1"), mock.patch.object(ask, "_card_of", return_value={"target": "MR.ERP"}), \
+                mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.sent.append(messages) or True):
+            save.reply("H1", "tok")
+            self.assertEqual(self.labels(self.sent[-1][-1]), ["Cash", "Credit", "Cancel"])
+            asked = self.sent[-1]
+            save.reply("H1", "tok", ask=False)
+            self.assertEqual(self.sent[-1], [failed])
+        found.pop("choice")
+        self.pushed = []
+        self.tap_saving("Credit", asked[-1])
+        self.assertEqual(self.pushed, ["H1"])
+        self.backend.docs = {"H2": [dict(PAY_OPEN, subject="purchase|2")], "H1": [dict(PAY_OPEN, subject="purchase|3")]}
+        self.arrive("H2")
+        found["choice"] = True
+        with mock.patch.object(card_save, "outcome", side_effect=lambda _name: dict(found)), mock.patch.object(save, "_outcome", return_value=failed), \
+                mock.patch.object(ask, "_card_of", return_value={"target": "MR.ERP"}):
+            self.assertEqual(save.resume("H1", "U1"), [failed])
+        state = self.payload()["tickets"]
+        self.assertEqual((state["current"]["name"], [row["name"] for row in state["queue"]]), ("H2", ["H1"]))
+
     def test_the_card_of_a_save_question_is_worked_out_from_the_record(self):
         from pearnly_cowork.push.application import line_items
 

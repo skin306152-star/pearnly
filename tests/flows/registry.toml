@@ -4724,6 +4724,23 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.line.mrerp-held-choice"
+title = "ERP LINE 保存后推 MR.ERP 停在要选导入菜单：题直接在 LINE 里问出来，答完接着写（12-27 D-142；不连 LINE、不连 MR.ERP）"
+module = "scripts/flows/line_mrerp_held_choice.py"
+product = "erp"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_cards.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/handlers.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+]
+
+[[flow]]
 id = "erp.line.mrerp-setting"
 title = "ERP LINE 问 MR.ERP 应付科目：题问出去以后后台读回主档、不用问了，人点的照记、票接着出卡，不再反复回「已失效」（12-27 D-136；不连 LINE、不连 MR.ERP）"
 module = "scripts/flows/line_mrerp_setting.py"
@@ -4738,6 +4755,22 @@ covers = [
   "apps/pearnly_core/pearnly_core/write_precheck/line_backend.py",
   "apps/pearnly_core/pearnly_core/write_precheck/api.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+]
+
+[[flow]]
+id = "cowork.line.mrerp-held-choice"
+title = "Cowork LINE 保存后推 MR.ERP 停在要选对方：题直接在 LINE 里问出来，答完接着推（12-27 D-138；不连 LINE、不连 MR.ERP）"
+module = "scripts/flows/line_mrerp_held_choice.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/line/save.py",
+  "apps/pearnly_cowork/pearnly_cowork/line/ask.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/card_save.py",
 ]
 
 [[flow]]

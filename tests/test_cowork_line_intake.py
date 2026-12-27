@@ -1202,6 +1202,15 @@ class LineCardSaveTest(unittest.TestCase):
         self.assertEqual(unknown["text"], "Result unknown")
         self.assertEqual([item["action"]["type"] for item in unknown["quickReply"]["items"]], ["postback"])
 
+    def test_the_outcome_says_when_the_push_stopped_for_a_choice(self):
+        """D-138：推送停下是要人选的（菜单、单位、对方档，两种账本）带 ``choice``；别的失败不带。"""
+        for reason, choice in (("choice_needed:item", True), ("[UNIT_CHOICE] x", True), ("[CUSTOMER_DUP_SUSPECTED] the party needs a choice among the records already in MR.ERP", True),
+                               ("[SUPPLIER_BRANCH_AMBIGUOUS] x", True), ("[ERR_MRERP_MENU_CHOICE_REQUIRED] impaptran", True), ("ERR_MRERP_DEFAULT_CHANGED: ap_account", True),
+                               ("push.disabled", False), ("[WRITE_FAILED] x", False)):
+            self.after = {"last_push_status": "manual", "last_push_reason": reason, "last_push_record": "PR-1"}
+            with mock.patch("pearnly_cowork.push.unknown.records", return_value=frozenset()):
+                self.assertEqual(self.save.outcome("CWH-3").get("choice", False), choice, reason)
+
     def test_after_the_fallback_a_failure_is_pushed_and_a_success_is_not(self):
         """12-03 NLT #6：回了兜底「录入中」之后推送有了结论：失败、结果不明推送一次（`line_receipt.resume_owed` 调 `owed`）；成功不推，
         交回 ``{"hold": [...]}`` 进本人的待取箱（12-18）。"""

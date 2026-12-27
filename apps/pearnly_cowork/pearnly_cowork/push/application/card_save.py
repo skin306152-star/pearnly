@@ -116,7 +116,7 @@ def save(name) -> dict:
 
 def outcome(name) -> dict:
     """这张票此刻的推送结果（同录入列表，票上的推送状态）：``{"status": "" | pending | success | failed | unknown, "docnum", "reason"}``；
-    ``reason`` 是给人看的那句（同列表悬浮，`export_facts.reason_text`）。没推过 / 已删回空状态。LINE 卡片「保存」后的回执用（`line.save`）。"""
+    ``reason`` 是给人看的那句（同列表悬浮，`export_facts.reason_text`）；停在「要人选」的另带 ``choice``（:func:`_to_choose`）。没推过 / 已删回空状态。LINE 卡片「保存」后的回执用（`line.save`）。"""
     row = frappe.db.get_value(HISTORY, name, ["last_push_status", "last_push_reason", "last_push_record"], as_dict=True) or {}
     status = row.get("last_push_status") or ""
     if status == "success":
@@ -132,8 +132,22 @@ def outcome(name) -> dict:
         # （主会话 11-25：说失败会让人重录、重复入账）
         return {"status": "unknown", "docnum": "", "reason": ""}
     if status:
-        return {"status": "failed", "docnum": "", "reason": export_facts.reason_text(row.get("last_push_reason") or status)}
+        return {"status": "failed", "docnum": "", "reason": export_facts.reason_text(row.get("last_push_reason") or status),
+                **({"choice": True} if _to_choose(row.get("last_push_reason")) else {})}
     return {"status": "", "docnum": "", "reason": ""}
+
+
+def _to_choose(reason) -> bool:
+    """推送停下是因为要人选：推之前判出的（``choice_needed``）、电脑或 MR.ERP 那边停在单位、对方档的，第一次推 MR.ERP 才读到的导入菜单与主档
+    默认值（D-142 的同类）。选了就能再推。"""
+    from pearnly_core.cc_desktop.wire import ack_rules
+    from pearnly_core.express_rules.push.choices import PARTY_REFUSALS
+    from pearnly_core.mrerp import masters, menus
+
+    reason = str(reason or "")
+    if any(code in reason for code in (menus.CHOICE_REQUIRED, menus.CHANGED, masters.CHOICE_REQUIRED, masters.CHANGED)):
+        return True
+    return reason.startswith("choice_needed") or ack_rules.error_code(reason) in {ack_rules.UNIT_CHOICE, *PARTY_REFUSALS}
 
 
 # 取消不动的推送结果：推出去了（录入中 / 成功），或结果不明（账本里可能已有，同列表删除跳过它，`history.removal._pushing`）
