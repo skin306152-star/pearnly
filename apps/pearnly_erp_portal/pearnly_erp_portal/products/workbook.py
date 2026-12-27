@@ -98,6 +98,11 @@ LEGACY_ALIASES = {
     "สี": "attribute",
     "image_url": "image_url",
     "图片": "image_url",
+    # 12-27 改叫「物料图片」之前的模板表头（四语），客户手上的旧模板照样导入
+    "图片地址": "image_url",
+    "URL รูปภาพ": "image_url",
+    "Image URL": "image_url",
+    "画像 URL": "image_url",
 }
 
 

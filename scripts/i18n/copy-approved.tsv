@@ -381,3 +381,4 @@ pearnly_erp_portal:express.error.CUSTOMER_BRANCH_AMBIGUOUS	zh	账套中有多个
 pearnly_erp_portal:express.error.CUSTOMER_DUP_SUSPECTED	zh	账套中已存在相似客户，请选择该客户或确认为新客户	2026-12-27	docs/work/2026-12-27-same-code-other-party.md 改字清单 用户 12-27「那还是改统称吧，方便快捷」（经主会话）
 pearnly_erp_portal:express.error.SUPPLIER_BRANCH_AMBIGUOUS	zh	账套中有多个供应商使用此税号，请选择供应商后重新提交	2026-12-27	docs/work/2026-12-27-same-code-other-party.md 改字清单 用户 12-27「那还是改统称吧，方便快捷」（经主会话）
 pearnly_erp_portal:express.error.SUPPLIER_DUP_SUSPECTED	zh	账套中已存在相似供应商，请选择该供应商或确认为新供应商	2026-12-27	docs/work/2026-12-27-same-code-other-party.md 改字清单 用户 12-27「那还是改统称吧，方便快捷」（经主会话）
+pearnly_erp_portal:product.field.image	zh	物料图片	2026-12-27	docs/work/2026-12-27-item-photo.md「文案」 用户 12-27「可以」（经主会话）

@@ -807,7 +807,6 @@ Idempotency anchor for a whole request; a repeat submit is ignored,การส�
 Idempotency anchor: a repeat submit returns the same sale instead of charging twice,การส่งซ้ำจะได้รับใบเสร็จเดิม และจะไม่เรียกเก็บเงินซ้ำ
 Ignore Pricing Rule is enabled. Cannot apply coupon code.,"เปิดใช้ ""ไม่ใช้กฎการกำหนดราคา"" อยู่ จึงไม่สามารถใช้โค้ดคูปองได้"
 Image Fingerprint,ลายนิ้วมือภาพ
-Image URL,URL รูปภาพ
 Import a sheet,นำเข้าไฟล์ตรวจนับ
 Import from Excel,นำเข้าจาก Excel
 Import opening stock,นำเข้าสต็อกยกมา
@@ -3200,7 +3199,7 @@ product.field.codeAuto,สร้างอัตโนมัติ
 product.field.codeValue,บาร์โค้ด / คิวอาร์โค้ด
 product.field.cost,ต้นทุนอ้างอิง
 product.field.defaultLocation,ตำแหน่งเริ่มต้น
-product.field.image,URL รูปภาพ
+product.field.image,รูปภาพสินค้า
 product.field.importFile,ไฟล์ Excel
 product.field.internalCode,รหัสภายใน
 product.field.locationHint,ใช้เป็นค่าเริ่มต้นในเอกสารใหม่ แต่ละตำแหน่งแยกยอดสต็อก

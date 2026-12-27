@@ -807,7 +807,6 @@ Idempotency anchor for a whole request; a repeat submit is ignored,Idempotency a
 Idempotency anchor: a repeat submit returns the same sale instead of charging twice,Idempotency anchor: a repeat submit returns the same sale instead of charging twice
 Ignore Pricing Rule is enabled. Cannot apply coupon code.,Ignore Pricing Rule is enabled. Cannot apply coupon code.
 Image Fingerprint,Image Fingerprint
-Image URL,Image URL
 Import a sheet,Import a sheet
 Import from Excel,Import from Excel
 Import opening stock,Import opening stock
@@ -3200,7 +3199,7 @@ product.field.codeAuto,Generated automatically
 product.field.codeValue,Barcode / QR code
 product.field.cost,Reference cost
 product.field.defaultLocation,Default Location
-product.field.image,Image URL
+product.field.image,Product Image
 product.field.importFile,Excel file
 product.field.internalCode,Internal code
 product.field.locationHint,Used for new documents only. Each location keeps its own stock.

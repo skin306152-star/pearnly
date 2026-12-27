@@ -196,7 +196,7 @@
   {
    "fieldname": "image_url",
    "fieldtype": "Data",
-   "label": "Image URL",
+   "label": "Product Image",
    "length": 1000
   },
   {
@@ -288,7 +288,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-30 22:00:00.000000",
+ "modified": "2026-12-27 20:30:00.000000",
  "module": "Pearnly ERP Portal",
  "name": "ERP Product",
  "naming_rule": "Expression",

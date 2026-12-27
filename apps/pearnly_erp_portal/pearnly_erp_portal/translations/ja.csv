@@ -807,7 +807,6 @@ Idempotency anchor for a whole request; a repeat submit is ignored,リクエス�
 Idempotency anchor: a repeat submit returns the same sale instead of charging twice,冪等アンカー。再送信時は同じ売上を返し、二重に会計しません
 Ignore Pricing Rule is enabled. Cannot apply coupon code.,「価格ルールを無視」が有効なため、クーポンコードは使用できません
 Image Fingerprint,画像フィンガープリント
-Image URL,画像 URL
 Import a sheet,棚卸シートを取り込む
 Import from Excel,Excel から取込
 Import opening stock,期首在庫を取込
@@ -3200,7 +3199,7 @@ product.field.codeAuto,自動生成
 product.field.codeValue,バーコード / QRコード
 product.field.cost,参考原価
 product.field.defaultLocation,既定の保管場所
-product.field.image,画像 URL
+product.field.image,商品画像
 product.field.importFile,Excel ファイル
 product.field.internalCode,社内コード
 product.field.locationHint,新しい伝票の初期値です。各保管場所の在庫は個別に管理します。
