@@ -10,9 +10,24 @@
 （`infrastructure/production/`、`infrastructure/keycloak/themes/` 与 `scripts/production/`），逐文件比内容和可执行位，
 缺文件、内容不同、多出不属于这一版的文件都直接失败，并打印差异。
 
-用法：check-deploy-image.py <image> <deploy-root>
+旧文件（这一版没有、上一版留下的；`docker cp` 只加不删，12-26 登录页样式一改名部署就停在这里）：
+- 部署脚本与定义：同步工具时用 `--retire <目录>` 移走再核对。还被宿主机的定时任务、服务或 SSH 授权指着的不移，照旧拦下——
+  改名要先改那一处；
+- 登录主题：登录服务重启前，正在跑的旧登录页还在引用旧样式，所以这时只提示、不算不同源；基础层激活在重启它之前
+  用 `--retire-themes <目录>` 移走。
+移走的放进 <目录>/tools、<目录>/themes，各只留最近一次的（再有旧文件时整个换掉），不会越攒越多。
+
+用法：
+  check-deploy-image.py <image> <deploy-root> [--retire <目录>]
+  check-deploy-image.py <image> <deploy-root> --retire-themes <目录>    只移走登录主题的旧文件，不核对
+  check-deploy-image.py --describe <源码目录>                          打印这份部署工具的文件清单（JSON，演练用）
+  check-deploy-image.py --manifest <deploy-root>                       标准输入给清单，只读预告同步时会做什么、哪里会停
 """
+import glob
+import hashlib
+import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,7 +35,11 @@ from pathlib import Path
 
 # 登录主题：生产 compose 从部署拷贝挂给 Keycloak（2026-10-11 起随镜像带来，之前靠手工上传，pearnly-ai 一直缺）
 PAYLOAD = ("infrastructure/production", "infrastructure/keycloak/themes", "scripts/production")
+THEMES = "infrastructure/keycloak/themes/"
 CONTAINER = "pearnly-deploy-check"
+# 宿主机上按绝对路径指着部署拷贝里某个文件的地方：指着的文件不能移走
+HOST_REFERENCES = ("etc/systemd/system/*.service", "etc/cron.d/*", "etc/crontab", "var/spool/cron/crontabs/*",
+                   "root/.ssh/authorized_keys", "home/*/.ssh/authorized_keys")
 
 
 def _junk(relative: str) -> bool:
@@ -52,30 +71,121 @@ def _copy_out(image: str, target: Path) -> str:
     return ""
 
 
+def _signature(root: Path) -> dict:
+    return {relative: {path: [hashlib.sha256(content).hexdigest(), executable]
+                       for path, (content, executable) in _payload(root, relative).items()} for relative in PAYLOAD}
+
+
+def _leftovers(wanted: dict, present: dict) -> list:
+    """服务器上有、这一版没有的。清单里一整个目录是空的说明清单没读对，不能当成全都多余。"""
+    for relative in PAYLOAD:
+        if present[relative] and not wanted.get(relative):
+            raise SystemExit(f"The release carries nothing under {relative}; refusing to treat the server copy as leftovers")
+    return sorted(path for relative in PAYLOAD for path in set(present[relative]) - set(wanted[relative]))
+
+
+def _referenced(root: Path, paths: list) -> dict:
+    """{还被宿主机指着的文件: 指着它的地方}。"""
+    host, found = Path(os.environ.get("PEARNLY_HOST_ROOT", "/")), {}
+    for pattern in HOST_REFERENCES:
+        for name in glob.glob(str(host / pattern)):
+            try:
+                text = Path(name).read_text(errors="replace")
+            except OSError:
+                continue
+            for path in paths:
+                if str(root / path) in text:
+                    found.setdefault(path, name)
+    return found
+
+
+def _retire(root: Path, paths: list, keep: Path) -> None:
+    if not paths:
+        return
+    shutil.rmtree(keep, ignore_errors=True)
+    keep.mkdir(parents=True, mode=0o700)
+    for path in paths:
+        target = keep / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(root / path), str(target))
+        print(f"moved a file of an earlier release aside: {path} -> {target}")
+
+
+def _compare(wanted: dict, present: dict) -> list:
+    problems = []
+    for relative in PAYLOAD:
+        for path, (content, executable) in sorted(wanted[relative].items()):
+            if path not in present[relative]:
+                problems.append(f"missing on the server: {path}")
+                continue
+            have, have_executable = present[relative][path]
+            if have != content:
+                problems.append(f"different content: {path}")
+            elif have_executable != executable:
+                problems.append(f"different executable bit: {path}")
+    return problems
+
+
+def _tools(paths: list) -> list:
+    return [path for path in paths if not path.startswith(THEMES)]
+
+
+def preview(root: Path) -> int:
+    """演练：不改任何东西，说同步工具时会发生什么。退出码 1 = 照现在这样部署会停在同步工具。"""
+    wanted, present = json.load(sys.stdin), _signature(root)
+    leftovers = _leftovers(wanted, present)
+    names = {path for files in wanted.values() for path in files}
+    have = {path: value for files in present.values() for path, value in files.items()}
+    changed = [path for files in wanted.values() for path, value in files.items() if path in have and have[path] != value]
+    print(f"update {len(changed)}, add {len(names - set(have))}, leftovers {len(leftovers)}")
+    held = _referenced(root, _tools(leftovers))
+    for path in leftovers:
+        if path in held:
+            print(f"BLOCK {path}: {held[path]} still points at it")
+        else:
+            print(f"will move aside {'when the login service restarts' if path.startswith(THEMES) else 'before the check'}: {path}")
+    clash = sorted(path for path in names if (root / path).is_dir()
+                   or any((root / parent).is_file() for parent in Path(path).parents))
+    for path in clash:
+        print(f"BLOCK {path}: a file and a directory of the same name")
+    return 1 if held or clash else 0
+
+
 def main() -> int:
-    if len(sys.argv) != 3:
+    arguments = sys.argv[1:]
+    if len(arguments) == 2 and arguments[0] == "--describe":
+        print(json.dumps(_signature(Path(arguments[1]))))
+        return 0
+    if len(arguments) == 2 and arguments[0] == "--manifest":
+        return preview(Path(arguments[1]))
+    if len(arguments) != 2 and not (len(arguments) == 4 and arguments[2] in ("--retire", "--retire-themes")):
         print(__doc__, file=sys.stderr)
         return 2
-    image, root = sys.argv[1], Path(sys.argv[2])
+    image, root = arguments[0], Path(arguments[1])
+    retire, keep = (arguments[2], Path(arguments[3])) if len(arguments) == 4 else ("", None)
     with tempfile.TemporaryDirectory(prefix="pearnly-deploy-") as folder:
         error = _copy_out(image, Path(folder))
         if error:
             print("Could not read the tooling copy out of the image: " + error, file=sys.stderr)
             return 2
-        problems = []
-        for relative in PAYLOAD:
-            wanted, present = _payload(Path(folder), relative), _payload(root, relative)
-            for path, (content, executable) in sorted(wanted.items()):
-                if path not in present:
-                    problems.append(f"missing on the server: {path}")
-                    continue
-                have, have_executable = present[path]
-                if have != content:
-                    problems.append(f"different content: {path}")
-                elif have_executable != executable:
-                    problems.append(f"different executable bit: {path}")
-            for path in sorted(set(present) - set(wanted)):
-                problems.append(f"not part of this release: {path}")
+        wanted = {relative: _payload(Path(folder), relative) for relative in PAYLOAD}
+        present = {relative: _payload(root, relative) for relative in PAYLOAD}
+    if retire:
+        leftovers = _leftovers(wanted, present)
+        if retire == "--retire-themes":
+            _retire(root, [path for path in leftovers if path.startswith(THEMES)], keep / "themes")
+            return 0
+        held = _referenced(root, _tools(leftovers))
+        for path, where in sorted(held.items()):
+            print(f"kept {path}: {where} still points at it", file=sys.stderr)
+        _retire(root, [path for path in _tools(leftovers) if path not in held], keep / "tools")
+        present = {relative: _payload(root, relative) for relative in PAYLOAD}
+    problems = _compare(wanted, present)
+    for path in sorted(path for relative in PAYLOAD for path in set(present[relative]) - set(wanted[relative])):
+        if path.startswith(THEMES):
+            print(f"login page file of an earlier release, moved aside when the login service restarts: {path}")
+        else:
+            problems.append(f"not part of this release: {path}")
     if problems:
         print("The server deploy tooling is not the copy that ships with this image:", file=sys.stderr)
         for line in problems[:20]:

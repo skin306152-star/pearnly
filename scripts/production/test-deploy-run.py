@@ -97,6 +97,8 @@ class Runner(unittest.TestCase):
         result, trace, status, log, locked = self.run_runner()
         self.assertEqual(result.returncode, 0, log)
         self.assertEqual(status, 'ok')
+        self.assertTrue(next(l for l in trace if l.startswith('check-deploy-image')).endswith('/state/retired-tooling'),
+                        'files of an earlier release are moved aside in the same step')
         steps = [line.split()[0] if not line.startswith('docker') else ' '.join(line.split()[:2]) for line in trace]
         self.assertEqual([s for s in steps if s not in ('docker rm', 'docker inspect')], [
             'docker ps', 'docker image', 'docker create', 'docker cp', 'check-deploy-image', 'check-tenant-config',
@@ -430,7 +432,7 @@ class Driver(unittest.TestCase):
 
     def run_driver(self, *args, build='success', stage='success', remote_status='ok', candidate='success',
                    busy_server=False, attach_failures=0, flows=FLOWS_OK, base_flows='', changed='', on_main=True,
-                   with_map=False, config_rc=0, liff_rc=0, dump=True, manual='', external=False, external_rc=0,
+                   with_map=False, tooling=None, config_rc=0, liff_rc=0, dump=True, manual='', external=False, external_rc=0,
                    external_facts=True, live=(f'{IMAGE} {OLD}',) * 3, plan_rc=0, started='STARTED 4242'):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -472,6 +474,7 @@ case "$*" in
   *"diff --name-only"*) printf '%s\n' {changed!r} ;;
   *show*deploy-run.sh) cat "{repo}/scripts/production/deploy-run.sh" ;;
   *show*surfaces-plan.sh) cat "{repo}/scripts/production/surfaces-plan.sh" ;;
+  *" archive "*keycloak/themes*) {f'tar -c -C "{HERE.parents[1]}" infrastructure/production infrastructure/keycloak/themes scripts/production scripts/impact scripts/check-product-map.py' if tooling is not None else 'exit 128'} ;;
   *" archive "*external-config-collect*) {f'tar -c -C "{repo}/ext" scripts' if external else 'exit 128'} ;;
   *" archive "*) {f'tar -c -C "{repo}" scripts/impact scripts/check-product-map.py scripts/production/check-tenant-config.py scripts/production/check-liff-endpoints.py' if with_map else 'exit 128'} ;;
 esac
@@ -499,7 +502,7 @@ esac
             stub(bin_dir / 'fake-ssh', f'''printf 'ssh %s\\n' "$(printf '%s' "$*" | tr '\\n' ' ')" >> "{trace}"
 case "$*" in
   *"--map-b64"*) cat > "{root}/config-script"; echo "  tenants read: erp 2"; {('case "$*" in *external-config-collect*) echo \'__EXT {"version": 1, "sites": {}}\' ;; esac;' if external_facts else '')} {('echo "__MANUAL ' + manual + '";') if manual else ''} {''.join(f'echo "__LIVE {row}"; ' for row in live)}{('echo ' + repr(json.dumps({"erp": [{"site": "mrerp.pearnly.com", "keys": {"pearnly_line_liff_id": "1-a"}}, {"site": "gize.pearnly.com", "keys": {"pearnly_line_liff_id": None}}], "dms": {"error": "x"}})) + ' >&2;') if dump else ''} {'echo "  BLOCK erp mrerp.pearnly.com pearnly_x"; exit 1' if config_rc else 'echo "  tenant config check passed"'} ;;
-  *"bash -s"*) cat > "{root}/plan-script"; echo 'SUMMARY {{"product": "cowork", "ok": ["ccx.pearnly.com rich_menu"], "drift": ["erpcowork.pearnly.com rich_menu"], "skipped": {{"ccdemo.pearnly.com rich_menu": "no LINE channel credentials"}}, "failed": {{}}, "changes": {{"erpcowork.pearnly.com rich_menu": {{"zh:intake": {{"image": "same", "text": ["cell 1 label: a -> b"]}}}}}}}}'; {'echo "PLAN-FAILED dms: preview exited 2"; exit 1' if plan_rc else ':'} ;;
+  *"bash -s"*) cat > "{root}/plan-script"; {f'sed "/^#!/,\\$d; s|/opt/pearnly/deploy|{tooling}|" "{root}/plan-script" | bash;' if tooling else ''} echo 'SUMMARY {{"product": "cowork", "ok": ["ccx.pearnly.com rich_menu"], "drift": ["erpcowork.pearnly.com rich_menu"], "skipped": {{"ccdemo.pearnly.com rich_menu": "no LINE channel credentials"}}, "failed": {{}}, "changes": {{"erpcowork.pearnly.com rich_menu": {{"zh:intake": {{"image": "same", "text": ["cell 1 label: a -> b"]}}}}}}}}'; {'echo "PLAN-FAILED dms: preview exited 2"; exit 1' if plan_rc else ':'} ;;
   *"nohup bash"*) cat > /dev/null; {'echo "BUSY abc"' if busy_server else f'echo "{started}"'} ;;
   *"tail -n"*)
     n=$(cat "{root}/attach-count" 2>/dev/null || echo 0); echo $((n + 1)) > "{root}/attach-count"
@@ -724,6 +727,29 @@ esac
         result, calls = self.run_driver('--dry-run', with_map=True, plan_rc=1)
         self.assertEqual(result.returncode, 1)
         self.assertIn('站外 LINE 表面预览没跑成', result.stderr)
+
+    def test_dry_run_checks_the_deploy_tooling_like_the_deployment_does(self):
+        # 12-26：演练全过，正式部署停在「同步工具」——样式改名，生产机上留着上一版的
+        with tempfile.TemporaryDirectory() as folder:
+            server = Path(folder) / 'deploy'
+            for relative in ('infrastructure/production', 'infrastructure/keycloak/themes', 'scripts/production'):
+                shutil.copytree(HERE.parents[1] / relative, server / relative)
+            old = server / 'infrastructure/keycloak/themes/pearnly-ai/login/resources/css/ai.0000000000.css'
+            old.write_text('a{}')
+            result, calls = self.run_driver('--dry-run', with_map=True, tooling=server)
+            self.assertIn('will move aside when the login service restarts: ' + str(old.relative_to(server)), result.stdout, result.stderr)
+            self.assertIn('部署工具核对通过', result.stdout)
+            self.assertIn('站外 LINE 表面预览完', result.stdout)
+            self.assertTrue(old.exists(), 'the rehearsal only reads')
+            self.assertEqual(len([c for c in calls if c.startswith('ssh')]), 2, 'no extra connection to production')
+            clash = server / 'scripts/production/deploy.sh'
+            clash.unlink()
+            clash.mkdir()
+            result, _calls = self.run_driver('--dry-run', with_map=True, tooling=server)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('照现在这样部署会停在「同步工具」', result.stderr)
+        result, _calls = self.run_driver('--dry-run', with_map=True)  # 更早的标记没有这项
+        self.assertIn('还没有这项预检，跳过', result.stdout)
 
     def test_the_running_image_comes_from_production_not_from_old_github_runs(self):
         # GitHub 的放镜像 / 构建运行记录会被清掉（10-31 至 12-19 整段没了）：演练一次都不查它们
