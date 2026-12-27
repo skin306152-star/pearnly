@@ -124,13 +124,17 @@ def _unbind(row, reason):
 # ── 手机这一边 ────────────────────────────────────────────────────────────────
 
 
-def bind(ticket_value, phone, agent) -> dict:
+def redeem(ticket_value) -> str:
+    """扫到的票换成哪台电脑；票只能用一次，所以不放进会重来的那一段。"""
+    return tickets.redeem(ticket_value, site=frappe.local.site, user=_user())
+
+
+def bind(device, phone, agent) -> dict:
     """扫了电脑上的码：登录的是同一个账号才绑得上。``phone`` 是这部手机的 Cookie 值（调用方备好）。"""
     user = _user()
     digest = rules.phone_digest(frappe.local.site, phone)
     if not digest:
         raise rules.RemoteError()
-    device = tickets.redeem(ticket_value, site=frappe.local.site, user=user)
     shown = channel.current().info([device]) if device else {}
     if device not in shown:
         raise rules.RemoteError("remote.ticket_invalid")
@@ -191,10 +195,12 @@ def connect(binding, phone, key, after=None) -> dict:
     way = channel.current()
     if not (way.info([row.device]).get(row.device) or {}).get("online"):
         return {"reason": "offline"}
-    for other in _live({"device": row.device}):
-        if other.user != row.user:
-            return {"reason": "in_use"}
-        _close(other, "replaced", tell_computer=False)  # loop-query: 同一台电脑至多一两件；本人换了手机或重连：电脑收到新请求会自己换掉旧的
+    if any(other.user != row.user for other in _live({"device": row.device})):
+        return {"reason": "in_use"}
+    # 这台电脑没结束的都结束，不只还活着的：锁屏很久的那部手机醒来会以为自己还连着，自己又抢回去。电脑收到新请求会自己换掉旧的
+    for other in frappe.get_all(SESSION, filters={"device": row.device, "status": ["in", list(rules.LIVE)]}, fields=["name"],
+                                limit_page_length=200):
+        _close(other, "replaced", tell_computer=False)  # loop-query: 同一台电脑没结束的，通常至多一两件
     moment, name = clock.now(), rules.new_name()
     documents.new(SESSION, name, {"binding": row.name, "user": row.user, "device": row.device, "phone_label": row.phone_label,
                                   "status": "requested", "requested_at": moment})

@@ -91,6 +91,15 @@ def call(cmd: str, *, timeout: float = TIMEOUT, talk=None, **values) -> dict:
     return status if isinstance(status, dict) else {}
 
 
+def refused(talk=None) -> bool:
+    """组件在跑，但没给这个 Windows 用户开（这台电脑上的另一个人装的）。"""
+    try:
+        call("get_status", timeout=3.0, talk=talk)
+    except PipeError as error:
+        return str(error) == "PermissionError"
+    return False
+
+
 def running(talk=None) -> Optional[dict]:
     try:
         return call("get_status", timeout=3.0, talk=talk)

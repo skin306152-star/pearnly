@@ -81,7 +81,7 @@ class Base(unittest.TestCase):
 
     def bind(self, phone=PHONE, user="boss@x"):
         frappe.session.user = user
-        return service.bind(service.ticket(KEY)["ticket"], phone, IPHONE)["computer"]
+        return service.bind(service.redeem(service.ticket(KEY)["ticket"]), phone, IPHONE)["computer"]
 
     def lease(self, context=None):
         return requests.lease_next(context or self.context, {"version": "1.13.0", "kinds": ["remote_control"], "device": "PC"})["request"]
@@ -109,10 +109,10 @@ class Binding(Base):
         self.assertNotIn(ticket, str(self.store.values))  # 只存摘要
         frappe.session.user = "staff@x"
         with self.assertRaises(rules.RemoteError):
-            service.bind(ticket, PHONE, IPHONE)
+            service.bind(service.redeem(ticket), PHONE, IPHONE)
         frappe.session.user = "boss@x"
         with self.assertRaises(rules.RemoteError):
-            service.bind(ticket, PHONE, IPHONE)  # 别人试过一次也作废
+            service.bind(service.redeem(ticket), PHONE, IPHONE)  # 别人试过一次也作废
         self.assertEqual(service.computers(PHONE), [])
 
     def test_scanning_twice_keeps_one_row_and_lists_the_computer(self):
@@ -224,6 +224,24 @@ class Connecting(Base):
         frappe.session.user = "boss@x"
         self.assertIn("session", service.connect(binding, PHONE, PUBLIC))
         self.assertEqual(service.alive(session, PHONE), {"ok": False, "reason": "replaced"})
+
+    def test_a_phone_that_slept_does_not_take_the_computer_back(self):
+        first, session = self.connected()
+        frappe.db.set_value(documents.SESSION, session, "alive_at", devices.now() - timedelta(seconds=rules.ALIVE_SECONDS + 60))
+        second = self.bind(OTHER_PHONE)
+        self.assertNotEqual(first, second)
+        self.assertIn("session", service.connect(second, OTHER_PHONE, PUBLIC))
+        self.assertEqual(service.alive(session, PHONE), {"ok": False, "reason": "replaced"})
+
+    def test_losing_the_products_permission_stops_the_phone_too(self):
+        binding, session = self.connected()
+        service.connect(binding, PHONE, PUBLIC)
+        fake.STATE.attrs["t.allowed"] = lambda user: False
+        self.assertEqual(access.declared(), {})
+        self.assertFalse(access.enabled("boss@x"))
+        for call in (lambda: service.computers(PHONE), lambda: service.connect(binding, PHONE, PUBLIC), lambda: service.alive(session, PHONE)):
+            with self.assertRaises(frappe.PermissionError):
+                call()
 
     def test_the_computer_learns_which_connection_is_being_resumed(self):
         binding, session = self.connected()

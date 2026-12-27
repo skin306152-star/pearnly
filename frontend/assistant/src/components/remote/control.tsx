@@ -17,7 +17,7 @@ import { rc, REMOTE_KEYS, t } from "@/i18n";
 import { useBackLayer } from "@/lib/back-stack";
 import { reportCaught, withReport } from "@/lib/caught";
 import { onSiteEvent } from "@/lib/managed-agents/realtime";
-import { type Computer, ConnectError, connectTo, endSession, keepAlive, noteFile, REMOTE_EVENT } from "@/lib/remote";
+import { type Computer, ConnectError, connectTo, endSession, keepAlive, noteFile, REMOTE_EVENT, turnedAway } from "@/lib/remote";
 import { MOD, openLink, type RemoteLink } from "@/lib/remote-link";
 import { Transfers } from "@/lib/remote-transfers";
 import { touchOnly } from "@/lib/touch";
@@ -95,7 +95,10 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
     const allowed = async () => {
       if (!session.current) return true;
       const unknown = new Promise<{ ok: true }>((resolve) => setTimeout(() => resolve({ ok: true }), 5000));
-      const now = await Promise.race([keepAlive(session.current, mine?.usage()), unknown]).catch(withReport(() => ({ ok: true }), "remote"));
+      const now = await Promise.race([keepAlive(session.current, mine?.usage()), unknown]).catch((e: unknown) => {
+        reportCaught(e, "remote");
+        return turnedAway(e) ? { ok: false, reason: "removed" } : { ok: true };
+      });
       if (now.ok || abort.signal.aborted) {
         if ("relay" in now && now.relay === false) onlyDirect();
         return true;

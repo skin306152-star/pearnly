@@ -41,11 +41,15 @@ def relay_open() -> bool:
 
 def declared() -> dict:
     """产品给对话页的 `connect` 声明里带上它：中转配好了才有「远程控制」入口，没有承接的入口不开放。"""
-    return {"remote": API} if relay()["url"] else {}
+    return {"remote": API} if relay()["url"] and enabled(frappe.session.user) else {}
 
 
 def enabled(user) -> bool:
-    return bool(user) and user not in ("Guest", "Administrator") and bool(frappe.db.get_value("User", user, "enabled"))
+    """账号没停用，并且产品此刻还许他把电脑连上来（收回了录入权限的人，手机也连不上）。"""
+    from pearnly_core.remote import channel
+
+    return (bool(user) and user not in ("Guest", "Administrator") and bool(frappe.db.get_value("User", user, "enabled"))
+            and channel.current().allowed(user))
 
 
 def ready(actor, device, params, now) -> bool:

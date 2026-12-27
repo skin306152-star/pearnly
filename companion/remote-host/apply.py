@@ -32,17 +32,17 @@ CHANGES = {
         ("        EnsureProgramDataDirectories();\n\n        string userDir = !string.IsNullOrWhiteSpace(explicitUserConfigDir)",
          "        EnsureProgramDataDirectories();\n        if (string.IsNullOrWhiteSpace(explicitUserConfigDir)) return;\n\n        string userDir = !string.IsNullOrWhiteSpace(explicitUserConfigDir)"),
         ("    public static string ServiceSupervisorLogPath =>",
-         "    /// <summary>The one Windows user (besides SYSTEM and administrators) who may use the pipe; written by the installer.</summary>\n"
+         "    /// <summary>The Windows users (besides SYSTEM and administrators) who may use the pipe, one SID a line; the installer adds whoever turned it on.</summary>\n"
          "    public static string AllowedUserPath => Path.Combine(ProgramDataConfigDir, \"allowed_user.txt\");\n"
          "    public static string PreviousSasPolicyPath => Path.Combine(ProgramDataConfigDir, \"previous_sas_policy.txt\");\n\n"
-         "    public static SecurityIdentifier? AllowedUser()\n    {\n        try { return new SecurityIdentifier(File.ReadAllText(AllowedUserPath).Trim()); }\n        catch { return null; }\n    }\n\n"
+         "    public static List<SecurityIdentifier> AllowedUsers()\n    {\n        var found = new List<SecurityIdentifier>();\n        try\n        {\n            foreach (string line in File.ReadAllLines(AllowedUserPath))\n                if (line.Trim() is { Length: > 0 } sid) found.Add(new SecurityIdentifier(sid));\n        }\n        catch\n        {\n        }\n        return found;\n    }\n\n"
          "    public static string ServiceSupervisorLogPath =>"),
     ],
     # ── 管道：另放开给安装它的那个 Windows 用户，只许几条命令 ──
     APP + "Service/ServiceHostWorker.cs": [
         ("            PipeAccessRights.ReadWrite,\n            AccessControlType.Allow\n        ));\n        return sec;",
          "            PipeAccessRights.ReadWrite,\n            AccessControlType.Allow\n        ));\n"
-         "        if (OpenUUServiceConstants.AllowedUser() is { } user)\n"
+         "        foreach (var user in OpenUUServiceConstants.AllowedUsers())\n"
          "            sec.AddAccessRule(new PipeAccessRule(user, PipeAccessRights.ReadWrite, AccessControlType.Allow));\n"
          "        // Never over the network, whoever asks.\n"
          "        sec.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));\n"
@@ -58,9 +58,29 @@ CHANGES = {
          "                full = id.IsSystem || new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);\n            });\n        }\n"
          "        catch\n        {\n        }\n        return full;\n    }\n\n"
          "    private void HandlePipeClient(NamedPipeServerStream pipe, CancellationToken ct)\n    {"),
+        # 手机打的字不留：上游把它放进状态行（连着的人断线、拖到一半时按着的键在 InputInjector 里松开）
+        ("            _dispatcher.BeginInvoke(() => _lastStatusLog = L10n.F(\"input.log_prefix\", msg));\n", "            _ = msg; // Pearnly: what the phone types is never kept\n"),
+        ("    private void StopAllStreams()\n    {\n", "    private void StopAllStreams()\n    {\n        _inputInjector.ReleaseHeldButton();\n"),
+        ("        if (!_isHostRunning) return;\n        _mobileViewport.RestoreAll();\n", "        if (!_isHostRunning) return;\n        _inputInjector.ReleaseHeldButton();\n        _mobileViewport.RestoreAll();\n"),
         ("                    : _dispatcher.Invoke(() => ProcessIpcRequestOnDispatcher(req));",
          "                    : !MaySend(pipe, req.Cmd)\n                        ? new ServiceIpcResponse { Ok = false, Error = \"Not allowed.\" }\n"
          "                        : _dispatcher.Invoke(() => ProcessIpcRequestOnDispatcher(req));"),
+    ],
+    # ── 拖到一半断线：松开按着的鼠标键，不然办公室的电脑会一直拖着 ──
+    APP + "Host/InputInjector.cs": [
+        ("    public void PasteDroppedFiles(",
+         "    private uint _heldUpFlag;\n\n"
+         "    /// <summary>Pearnly: the phone left with a button down (its link dropped in the middle of a drag).</summary>\n"
+         "    public void ReleaseHeldButton()\n    {\n        if (_disposed) return;\n        _queue.TryAdd(() =>\n        {\n"
+         "            if (_heldUpFlag == 0 || !Win32Interop.GetCursorPos(out var at)) return;\n"
+         "            EnsureInputThreadSyncedToDesktop(forceNow: true);\n"
+         "            SendMouseAbsolute(at.X, at.Y, _heldUpFlag, 0);\n            _heldUpFlag = 0;\n        });\n    }\n\n"
+         "    public void PasteDroppedFiles("),
+        ("                    if (SendMouseAbsolute(px, py, downFlag, 0) == 0 && !IsCurrentProcessAdmin && !IsRunningAsSystem)\n                    {\n                        WarnUipiBlocked(Win32Interop.GetForegroundWindow(), 0);",
+         "                    _heldUpFlag = downFlag << 1; // LEFT 2/4, RIGHT 8/16, MIDDLE 32/64\n"
+         "                    if (SendMouseAbsolute(px, py, downFlag, 0) == 0 && !IsCurrentProcessAdmin && !IsRunningAsSystem)\n                    {\n                        WarnUipiBlocked(Win32Interop.GetForegroundWindow(), 0);"),
+        ("                    SendMouseAbsolute(px, py, upFlag, 0);\n                }\n                InspectAndEmitCursor();\n                break;\n            }\n            case \"scroll\":\n            {\n                var (wheelX, wheelY) = ComputeScrollWheelDeltas(\n                    MultiWindowCaptureManager.FullDesktopWindowId,",
+         "                    SendMouseAbsolute(px, py, upFlag, 0);\n                    _heldUpFlag = 0;\n                }\n                InspectAndEmitCursor();\n                break;\n            }\n            case \"scroll\":\n            {\n                var (wheelX, wheelY) = ComputeScrollWheelDeltas(\n                    MultiWindowCaptureManager.FullDesktopWindowId,"),
     ],
     # ── 只当系统服务用：没有自己的窗口、托盘、更新、社区 ──
     APP + "App/Program.cs": [
@@ -86,7 +106,7 @@ CHANGES = {
          "            if (string.Equals(args[i], \"--allow-user\", StringComparison.OrdinalIgnoreCase))\n            {\n"
          "                var sid = new SecurityIdentifier(args[i + 1]); // throws on anything that is not a SID: nothing gets installed\n"
          "                OpenUUServiceConstants.EnsureProgramDataDirectories();\n"
-         "                File.WriteAllText(OpenUUServiceConstants.AllowedUserPath, sid.Value);\n            }\n"),
+         "                if (!OpenUUServiceConstants.AllowedUsers().Contains(sid))\n                    File.AppendAllLines(OpenUUServiceConstants.AllowedUserPath, new[] { sid.Value });\n            }\n"),
     ],
     APP + "OpenUUApp.csproj": [
         ("<Company>OpenUU</Company>", "<Company>Pearnly</Company>"),
@@ -121,14 +141,21 @@ CHANGES = {
          "                    Some(pb::control_envelope::Payload::TermData(td)) => {\n                        if let Some(m) = pty_enabled_mgr.as_ref() {"),
         ("                                    let remote_path_str = path.to_string_lossy().to_string();\n",
          "                                    if is_webrtc && dl.max_bytes > 0 && dl.max_bytes <= crate::direct_files::MAX_PIECE {\n"
-         "                                        let made = tokio::task::spawn_blocking(move || crate::direct_files::give(&path, &dl.transfer_id, accepted_offset, total_size, dl.max_bytes)).await;\n"
-         "                                        if let Ok(Ok(data)) = made {\n"
-         "                                            let env = pb::ControlEnvelope { seq: 0, payload: Some(pb::control_envelope::Payload::TermData(pb::TermData { term_id: crate::direct_files::TERM, data, seq: 0 })) };\n"
-         "                                            if let Ok(framed) = encode_control(&env) {\n"
-         "                                                let _ = reply_dl.send((framed, false)).await;\n"
-         "                                            }\n                                        }\n                                        return;\n                                    }\n"
+         "                                        let made = tokio::task::spawn_blocking(move || {\n                                            crate::direct_files::give(&path, &dl.transfer_id, accepted_offset, total_size, dl.max_bytes)\n                                                .map_err(|e| crate::direct_files::failed(&dl.transfer_id, &e.to_string()))\n                                        }).await;\n"
+         "                                        let payload = match made {\n"
+         "                                            Ok(Ok(data)) => pb::control_envelope::Payload::TermData(pb::TermData { term_id: crate::direct_files::TERM, data, seq: 0 }),\n"
+         "                                            Ok(Err(why)) => pb::control_envelope::Payload::FileTransferProgress(why),\n"
+         "                                            Err(_) => return,\n                                        };\n"
+         "                                        if let Ok(framed) = encode_control(&pb::ControlEnvelope { seq: 0, payload: Some(payload) }) {\n"
+         "                                            let _ = reply_dl.send((framed, false)).await;\n                                        }\n                                        return;\n                                    }\n"
          "                                    let remote_path_str = path.to_string_lossy().to_string();\n"),
-        # 走中转的文件流：网络盘上的也按登录的那个人开
+        # 走中转的文件流：网络盘上的也按登录的那个人开；打不开就把原因告诉手机（上游丢掉不说）
+        ("                                    let _ = send_file_transfer_stream(\n", "                                    let asked = dl.transfer_id.clone();\n                                    let sent = send_file_transfer_stream(\n"),
+        ("                                        dl.max_bytes,\n                                        link_mode.to_string(),\n                                    )\n                                    .await;\n",
+         "                                        dl.max_bytes,\n                                        link_mode.to_string(),\n                                    )\n                                    .await;\n"
+         "                                    if let Err(why) = sent {\n"
+         "                                        let env = pb::ControlEnvelope { seq: 0, payload: Some(pb::control_envelope::Payload::FileTransferProgress(crate::direct_files::failed(&asked, &why.to_string()))) };\n"
+         "                                        if let Ok(framed) = encode_control(&env) {\n                                            let _ = reply_dl.send((framed, false)).await;\n                                        }\n                                    }\n"),
         ("                                        Ok(p) if p.is_file() => match std::fs::metadata(&p) {",
          "                                        Ok(p) if crate::signed_in_user::for_path(&p, || p.is_file()) => match crate::signed_in_user::for_path(&p, || std::fs::metadata(&p)) {"),
         ("\n\n    let meta = std::fs::metadata(&local_path)\n", "\n\n    let meta = crate::signed_in_user::for_path(&local_path, || std::fs::metadata(&local_path))\n"),

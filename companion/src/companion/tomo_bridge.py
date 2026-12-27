@@ -89,7 +89,7 @@ REFUSED = json.dumps({"ok": False, "refused": True})
 # mrerp_login_inline = mrerp_authorize 另收页面「连接 MR.ERP」弹窗里输的 username / password（11-23），不再弹原生小窗；没有这项的
 # 旧桌面版页面提示更新。
 # place_channels = 每个位置给哪几种成员读（11-07 共用电脑隔离）：state() 带 ``place_channels``，``place_channels`` 动作改一个位置的勾。
-# remote_control = 远程控制的被控端（ADR-030）：remote_state / remote_enable（慢，回 job）/ remote_disable（慢）/ remote_disconnect。
+# remote_control = 远程控制的被控端（ADR-030）：remote_state / remote_enable（慢，回 job）/ remote_disable（慢）/ remote_disconnect（慢）。
 FEATURES = ("company_folders", "devices", "sites", "express_places", "operator", "mrerp_login", "place_channels",
             "mrerp_login_inline", "remote_control")
 
@@ -357,7 +357,7 @@ class TomoBridge(QObject):
         if method == "remote_state":
             return panel.state()
         if method == "remote_disconnect":
-            return panel.disconnect()
+            return self._job(panel.disconnect)   # 关要等组件答话：不占界面线程
         return self._job(panel.enable if method == "remote_enable" else panel.disable)
 
     @staticmethod

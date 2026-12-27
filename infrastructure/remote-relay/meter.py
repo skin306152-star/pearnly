@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 GB = 1000 ** 3  # 云厂商按十进制 GB 计
+BLIND_READS = 3  # 连着这么多次读不到计数就停掉中转：看不见用量就不让它跑
+BLIND_WAIT = 600
 METRICS = "http://127.0.0.1:9090/metrics"
 SENT = re.compile(r"^relayserver_bytes_sent_total (\d+)", re.M)
 
@@ -95,6 +97,7 @@ def main():
             pass
 
     threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", 9180), Handler).serve_forever, daemon=True).start()
+    missed, wait_until = 0, 0.0
     every = float(os.environ.get("RELAY_METER_SECONDS", "60"))
     while True:
         relay = box["relay"]
@@ -102,7 +105,7 @@ def main():
             print("relay exited", relay.returncode, flush=True)
             box["relay"] = relay = None
             time.sleep(2)
-        if relay is None and meter.may_run():
+        if relay is None and meter.may_run() and time.monotonic() >= wait_until:
             meter.restarted()
             box["relay"] = relay = subprocess.Popen(["/iroh-relay", "--config-path", "/tmp/relay.toml", *os.environ.get("RELAY_ARGS", "").split()])
             time.sleep(1)
@@ -110,10 +113,14 @@ def main():
             try:
                 found = SENT.search(urllib.request.urlopen(METRICS, timeout=5).read().decode())
                 meter.seen(int(found.group(1)))
+                missed = 0
             except (OSError, AttributeError) as error:
-                print("metrics not read", repr(error), flush=True)
-            if not meter.may_run():
-                print("monthly limit reached, relay stopped until next month", meter.state(), flush=True)
+                missed += 1
+                print("metrics not read", missed, repr(error), flush=True)
+            if missed >= BLIND_READS or not meter.may_run():
+                print("relay stopped:", "usage cannot be read" if missed >= BLIND_READS else "monthly limit reached", meter.state(), flush=True)
+                if missed >= BLIND_READS:
+                    missed, wait_until = 0, time.monotonic() + BLIND_WAIT
                 relay.terminate()
                 relay.wait(20)
                 box["relay"] = None

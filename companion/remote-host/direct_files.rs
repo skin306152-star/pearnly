@@ -95,6 +95,22 @@ pub fn take(policy: &FsPolicy, data: &[u8]) -> Option<pb::FileTransferProgress> 
     })
 }
 
+/// A download that could not start or stopped half way: the phone says why instead of waiting.
+pub fn failed(id: &str, why: &str) -> pb::FileTransferProgress {
+    pb::FileTransferProgress {
+        transfer_id: id.to_string(),
+        direction: 1,
+        remote_path: String::new(),
+        filename: String::new(),
+        total_bytes: 0,
+        transferred_bytes: 0,
+        offset: 0,
+        state: 3,
+        error: why.to_string(),
+        link_mode: String::new(),
+    }
+}
+
 /// One piece of a file for the phone.
 pub fn give(path: &Path, id: &str, offset: u64, total: u64, max: u64) -> std::io::Result<Vec<u8>> {
     let mut file = for_path(path, || std::fs::File::open(path))?;

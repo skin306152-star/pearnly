@@ -35,8 +35,8 @@ export interface RemoteLink {
   stopTransfer: (id: string) => void;
   /** 一段多大合适：直连着是小段，文件也走直连（被控组件 companion/remote-host/direct_files.rs）；走中转用大段。 */
   pieceSize: () => number;
-  /** 电脑上这个文件多大；没有这个文件是 -1。 */
-  sizeOf: (path: string) => Promise<number>;
+  /** 电脑上这一项此刻是什么；没有是 null。 */
+  stat: (path: string) => Promise<Entry | null>;
   terminal: (cols: number, rows: number, output: (data: Uint8Array) => void, closed: (lost: boolean) => void) => Promise<TerminalPipe>;
   /** 走哪条路、各多少 KB、升到直连几次：记进这次连接的记录，界面不标。 */
   usage: () => Usage;
@@ -184,7 +184,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
         clearTimeout(found.timer);
         waiting.delete(Number(event.req_id));
         found.done(event as Reply);
-      } else if (event.type === "fs_transfer_progress") uploads.get(id)?.(event);
+      } else if (event.type === "fs_transfer_progress") (uploads.get(id) ?? (event.state === 3 ? downloads.get(id) : undefined))?.(event);
       else if (event.type === "fs_download_chunk") downloads.get(id)?.(event);
       else if (event.type === "term_data" && event.term_id === DIRECT_TERM) {
         const piece = readPiece(toBytes(String(event.data_b64 ?? "")));
@@ -355,11 +355,12 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
       await whole;
       return total;
     },
-    sizeOf: async (path) => {
+    stat: async (path) => {
       try {
-        return Number(((await ask({ op: "stat", path })).entry as Entry | undefined)?.size ?? -1);
+        return ((await ask({ op: "stat", path })).entry as Entry | undefined) ?? null;
       } catch (error) {
-        if (error instanceof RemoteFailure) return -1;
+        // 只有「找不到」算没有；没回音、没权限照实说，不当成没有而盖掉它
+        if (error instanceof RemoteFailure && /os error [23]\b/.test(error.message)) return null;
         throw error;
       }
     },

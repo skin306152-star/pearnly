@@ -137,7 +137,7 @@ export class Transfers {
   private async send(job: Job, link: RemoteLink) {
     let at = job.done;
     // 接着传之前看一眼半截文件还在不在、够不够长；不够就从头，免得中间空一段
-    if (at && (await link.sizeOf(job.path + PART)) < at) at = 0;
+    if (at && ((await link.stat(job.path + PART))?.size ?? 0) < at) at = 0;
     try {
       do {
         const piece = job.file!.slice(at, at + link.pieceSize());

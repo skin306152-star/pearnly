@@ -26,6 +26,8 @@ function sizeText(bytes: number): string {
   return `${unit && value < 10 ? value.toFixed(1) : Math.round(value)} ${UNITS[unit]}`;
 }
 
+class NameTaken extends Error {}
+
 export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
   /** 断着、正在重连时是 null：看得到原来的列表，点不了。 */
   link: RemoteLink | null; transfers: Transfers; hidden?: boolean; onClose: () => void; onChange: (action: "delete" | "overwrite", path: string) => void;
@@ -65,7 +67,6 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
 
   const here = folder?.path ?? "";
   const join = (name: string) => (here.endsWith(folder?.separator ?? "\\") ? here + name : here + (folder?.separator ?? "\\") + name);
-  const same = (name: string) => folder?.entries.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
   /** 做一件、做完重取这个文件夹；没做成回原因。 */
   const attempt = async (work: (link: RemoteLink) => Promise<unknown>): Promise<string> => {
     if (!link) return rc.reason.lost;
@@ -74,15 +75,18 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
       await open(here);
       return "";
     } catch (e) {
-      if (unexpected(e)) reportCaught(e, "remote");
-      return failureText(e);
+      if (unexpected(e) && !(e instanceof NameTaken)) reportCaught(e, "remote");
+      return e instanceof NameTaken ? rc.fileFail.exists : failureText(e);
     }
   };
   /** 起名字：同一个文件夹里已有这个名字就不做，不然 Windows 会直接盖掉原来那个文件。 */
   const named = async (name: string, before: string, work: (link: RemoteLink) => Promise<unknown>) => {
     if (/[\\/:*?"<>|]/.test(name)) return rc.fileFail.badName;
-    const taken = same(name);
-    return taken && taken.name !== before ? rc.fileFail.exists : attempt(work);
+    return attempt(async (now) => {
+      // 问电脑，不看屏幕上的列表：办公室的人可能刚存了一个同名的。只改大小写的是它自己
+      if (name.toLowerCase() !== before.toLowerCase() && (await now.stat(join(name)))) throw new NameTaken();
+      await work(now);
+    });
   };
   const send = (file: File, replace: boolean) => {
     const path = join(file.name), folderThen = here;
@@ -95,7 +99,14 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
   reloading.current = () => void open(at.current);
   const picked = async (files: File[]) => {
     for (const file of files) {
-      const there = same(file.name);
+      let there: Entry | null;
+      try {
+        if (!link) throw new LinkLost();
+        there = await link.stat(join(file.name));
+      } catch (e) {
+        if (unexpected(e)) reportCaught(e, "remote");
+        return setProblem(failureText(e));
+      }
       if (there?.is_dir) setProblem(rc.fileFail.exists);
       else if (!there) send(file, false);
       else await new Promise<void>((next) => ask({ title: rc.overwriteAsk(file.name), action: rc.replace, danger: true, run: () => (send(file, true), next()), skip: next }));

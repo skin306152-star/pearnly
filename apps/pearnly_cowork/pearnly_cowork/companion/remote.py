@@ -10,6 +10,16 @@ from pearnly_core.remote import rules
 from pearnly_cowork.companion import contracts as credential_contracts
 from pearnly_cowork.companion import credentials, devices, request_service, request_store
 from pearnly_cowork.companion.request_access import REQUEST, read
+from pearnly_cowork.connections import access as connection_access
+
+
+def allowed(user) -> bool:
+    """同「把电脑连上来」：买了录入、有录入角色（或管理员）的人。"""
+    try:
+        connection_access.require_actor(user, lock=False)
+    except frappe.PermissionError:
+        return False
+    return True
 
 
 def device_of(device_key) -> str:

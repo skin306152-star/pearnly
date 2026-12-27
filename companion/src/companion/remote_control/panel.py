@@ -12,8 +12,8 @@ log = get_logger(__name__)
 
 
 class Panel:
-    def __init__(self, *, parts=component, controller=None, alive=service_pipe.running, changed: Callable[[], None] = lambda: None) -> None:
-        self._parts, self._host, self._alive, self._changed = parts, controller or host.HOST, alive, changed
+    def __init__(self, *, parts=component, controller=None, alive=service_pipe.running, refused=service_pipe.refused, changed: Callable[[], None] = lambda: None) -> None:
+        self._parts, self._host, self._alive, self._refused, self._changed = parts, controller or host.HOST, alive, refused, changed
         self._lock = threading.Lock()
         self._stage = {"stage": "", "done": 0, "size": 0}
 
@@ -23,7 +23,8 @@ class Panel:
         if stage["stage"]:
             return {"ok": True, "status": stage["stage"], "done": stage["done"], "size": stage["size"], "active": None}
         version = self._parts.installed_version()
-        status = "off" if not version else ("on" if self._alive() is not None else "stopped")
+        # 另一个 Windows 用户装的：对这个人来说还没启用，点「启用」是把他也加进去，原来那个人不受影响
+        status = "off" if not version else "on" if self._alive() is not None else "off" if self._refused() else "stopped"
         return {"ok": True, "status": status, "version": version, "update": self._parts.waiting_version() if status == "on" else "",
                 "active": self._host.active()}
 

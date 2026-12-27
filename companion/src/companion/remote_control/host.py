@@ -32,15 +32,15 @@ class Host:
         self._session = ""
         self._phone = ""
         self._since = 0.0   # 手机真连上的时刻（time.time）；0 = 还没连上
+        self._shown: Optional[dict] = None   # 给界面看的那一份，整个换掉，不改里面
         self._refused = ""  # 电脑上的人点了「断开」的那一次：手机断线后自己接着连的不再接，本人重新点进来才接
 
     def on_change(self, hook: Callable[[Optional[dict]], None]) -> None:
         self._on_change = hook
 
     def active(self) -> Optional[dict]:
-        """此刻有手机连着：``{"phone", "since"}``；没有是 None。"""
-        with self._lock:
-            return {"phone": self._phone, "since": self._since} if self._session and self._since else None
+        """此刻有手机连着：``{"phone", "since"}``；没有是 None。界面线程随时来问，所以不等锁：开、关要等组件答话，最长二十秒。"""
+        return self._shown
 
     # ── 服务端转来的请求 ──────────────────────────────────────────────────────
 
@@ -89,6 +89,7 @@ class Host:
                 self._stop()
                 raise RequestFailed("params_invalid") from error
             self._session, self._phone, self._since = session, str(params.get("phone") or "")[:60], 0.0
+            self._shown = None
         log.info("远程控制已开，等手机连上：%s", session)
         self._changed()
         self._spawn(lambda: self._watch(session))
@@ -102,6 +103,7 @@ class Host:
             if not self._session:
                 return False
             self._session, self._phone, self._since = "", "", 0.0
+            self._shown = None
             self._stop()
         log.info("远程控制已关")
         self._changed()
@@ -145,6 +147,7 @@ class Host:
                     fresh = self._session == session and not self._since
                     if fresh:
                         self._since = time.time()
+                        self._shown = {"phone": self._phone, "since": self._since}
                 if fresh:
                     self._changed()
             elif self._clock() >= gone_at:

@@ -5,6 +5,7 @@
 
 产品的通道不是共用这条时，在 ``hooks.py`` 声明 ``pearnly_remote_channel = "<模块路径>"``，模块提供同名的几个函数：
 
+- ``allowed(user)`` → 这个人此刻能不能把自己的电脑连上本站点（产品自己的功能与角色判据）；
 - ``device_of(device_key)`` → 电脑编号，认不出回空串；
 - ``info(devices)`` → ``{电脑: {"label", "online", "last_seen", "version"}}``，已移除的不在里面；
 - ``send(device, request_key, params, actor)`` → 请求号，交不出去回空串；
@@ -14,7 +15,7 @@ import importlib
 
 import frappe
 
-from pearnly_core.cc_desktop import contracts, devices, documents, requests
+from pearnly_core.cc_desktop import contracts, devices, documents, products, requests
 from pearnly_core.remote import rules
 
 HOOK = "pearnly_remote_channel"
@@ -23,6 +24,10 @@ HOOK = "pearnly_remote_channel"
 def current():
     paths = [value for value in frappe.get_hooks(HOOK) or [] if isinstance(value, str) and value]
     return importlib.import_module(paths[-1]) if paths else importlib.import_module(__name__)
+
+
+def allowed(user) -> bool:
+    return products.allowed(user)
 
 
 def device_of(device_key) -> str:

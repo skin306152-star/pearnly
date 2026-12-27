@@ -6,7 +6,7 @@
 //   私钥解得开（companion remote_control/seal.py），私钥不出这个页面、不存。
 
 import { projectsReady, useProjects } from "@/lib/managed-agents/projects";
-import { getMethod, postMethod, shownError, transientError, withRetry } from "@/lib/frappe";
+import { getMethod, postMethod, RequestError, shownError, SiteError, transientError, withRetry } from "@/lib/frappe";
 import { rc } from "@/i18n";
 import type { Usage } from "@/lib/remote-link";
 import { type Desktop, type DesktopResult, deviceKey, isDesktopApp, loadDesktopFeatures } from "@/lib/desktop";
@@ -24,6 +24,9 @@ async function api(method: string): Promise<string> {
   return prefix + method;
 }
 const call = async <T>(method: string, args: Record<string, unknown> = {}) => postMethod<T>(await api(method), args);
+
+/** 站点明确不许（收回了权限、账号停用），不是没连上。 */
+export const turnedAway = (error: unknown) => error instanceof SiteError || (error instanceof RequestError && error.status === 403);
 
 /** 没做成时说哪一句：没连上网说网络，别的同全站。 */
 export const remoteError = (error: unknown) => (transientError(error) ? rc.reason.network : shownError(error));
@@ -75,9 +78,9 @@ export async function hostDisconnect(desk: Desktop): Promise<void> {
 }
 
 export async function hostDisable(desk: Desktop): Promise<DesktopResult & { code?: string }> {
-  const done = (await desk.call("remote_disable")) as DesktopResult & { code?: string };
-  if (done.ok) await call("disable", { device_key: await deviceKey() });
-  return done;
+  // 先删站点上的绑定再卸载：反过来的话，卸完断了网，绑过的手机还留着，下次启用又能连
+  await call("disable", { device_key: await deviceKey() });
+  return (await desk.call("remote_disable")) as DesktopResult & { code?: string };
 }
 
 // ── 控制端 ─────────────────────────────────────────────────────────────────

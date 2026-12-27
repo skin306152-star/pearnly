@@ -283,8 +283,9 @@ def test_panel_states(monkeypatch):
 
         def uninstall(self): self.version = ""
 
-    parts_, controller = Parts(), make(Component())[0]
-    shown = panel.Panel(parts=parts_, controller=controller, alive=lambda: {} if parts_.version else None)
+    parts_, controller, other = Parts(), make(Component())[0], [False]
+    shown = panel.Panel(parts=parts_, controller=controller, alive=lambda: {} if parts_.version else None,
+                        refused=lambda: other[0])
     assert shown.state()["status"] == "off"
     parts_.code = "declined"
     assert shown.enable() == {"ok": False, "code": "declined"} and shown.state()["status"] == "off"
@@ -316,3 +317,27 @@ def test_the_bar_shows_who_controls_and_never_takes_focus():
     notice.changed.emit(None)
     app.processEvents()
     assert not bar.isVisible() and len(told) == 3
+
+
+def test_a_component_installed_by_another_windows_user_reads_as_not_enabled():
+    class Parts:
+        def installed_version(self): return "1.0.0"
+
+        def waiting_version(self): return ""
+
+    for refused, status in ((True, "off"), (False, "stopped")):
+        assert panel.Panel(parts=Parts(), controller=make(Component())[0], alive=lambda: None, refused=lambda: refused).state()["status"] == status
+
+    def denied(_line):
+        raise PermissionError
+
+    assert service_pipe.refused(talk=denied) is True and service_pipe.refused(talk=lambda _line: b"") is False
+
+
+def test_the_page_can_ask_who_is_connected_while_the_component_is_slow():
+    made, *_rest = make(Component())
+    with made._lock:   # 正在开：组件还没答话
+        import threading
+        done = threading.Event()
+        threading.Thread(target=lambda: (made.active(), done.set()), daemon=True).start()
+        assert done.wait(2)

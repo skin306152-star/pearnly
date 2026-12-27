@@ -65,7 +65,8 @@ def bind(ticket=None):
     phone = _phone()
     if not rules.phone_digest(frappe.local.site, phone):
         phone = rules.new_phone()
-    result = _run(service.bind, ticket, phone, frappe.request.headers.get("User-Agent"))
+    device = service.redeem(ticket)
+    result = _run(service.bind, device, phone, frappe.request.headers.get("User-Agent"))
     _keep(phone)
     return result
 
