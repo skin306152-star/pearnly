@@ -191,12 +191,12 @@ def _saved(name, act=None):
     if result.get("needed"):
         return doc, result, [line_cards.stopped(doc, line_cards.needed_text(doc, result["needed"]))]
     message = line_cards.result(doc, result, final=bool(result.get("duplicate")))
-    # 没接 Express：提交即成功；再点一次：此刻的状态（停在「要人选」的接着问，答完了的接着写——点的是「取消」不写）。接 Express 的在排写账：None
+    # 没接 Express：提交即成功；再点一次：此刻的状态（停在「要人选」的接着问，答完了的接着写，写账失败的再交一次——点的是「取消」都不写）。接 Express 的在排写账：None
     if message is None or not result.get("duplicate"):
         return doc, result, None if message is None else [message]
     from pearnly_erp_portal.integrations import line_questions
 
-    messages = line_cards.asked_or(doc, message, getattr(frappe.local, line_out.USER, None), tapped=act is None)
+    messages = line_cards.asked_or(doc, message, getattr(frappe.local, line_out.USER, None), tapped=act is None, saving=act is None)
     line_questions.forget_awaiting()  # 接着写的由调用方照「保存」等回执
     return doc, result, messages or None
 

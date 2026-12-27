@@ -717,6 +717,16 @@ def send_answered(doctype, name) -> dict:
         return {"status": contracts.QUEUED}
 
 
+def requeue_failed(doctype, name, job) -> bool:
+    """写之前就停下、没有写账件（或那件已撤）的失败单放回排队中（`api.resend`，调用方提交后再 :func:`send`）。锁内重读，状态、写账件与
+    调用方看到的不一样了（连点两次、别处先交了）不改，回 False。"""
+    row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_job"], as_dict=True, for_update=True) or {}
+    if row.get("ledger_state") not in (contracts.HELD, contracts.FAILED) or (row.get("ledger_job") or None) != (job or None):
+        return False
+    _set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_job": None, "ledger_reason": "", "ledger_needed": None})
+    return True
+
+
 def _prepare_body(doctype, company, body):
     """按写账规则准备一张（`send` 与代录预检 `prepare_only` 同一条路）：回 ``(结论, vat_fields, 没有 Express 码的仓)``。
     结论同 ``prepare.prepare``：``{"payload", "book"}`` / ``{"hold", "needed"}`` / ``{"failed"}``。"""
