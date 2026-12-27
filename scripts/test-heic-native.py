@@ -69,7 +69,7 @@ def erp():
     from pearnly_erp_portal.products import photos
     from pearnly_erp_portal.recognition import originals
 
-    good, fake, scan = keep(f"{tag()}.heic", SAMPLE), keep(f"{tag()}.jpg", b"not a picture"), keep(f"{tag()}.tif", tiff())
+    good, fake, scan = keep(f"{tag()}.heic", SAMPLE), keep(f"{tag()}.png", b"not a picture"), keep(f"{tag()}.tif", tiff())
     line_photos.check([{"photo": good.name}])
     assert refused(line_photos.check, [{"photo": fake.name}]) and refused(line_photos.check, [{"photo": scan.name}])
     # 商品页换图：好的挂上，坏的退回
@@ -104,7 +104,7 @@ def cowork():
     from pearnly_core.desk import heic
 
     assert heic.viewable_file(keep(f"{tag()}.heic", SAMPLE).name)
-    assert not heic.viewable_file(keep(f"{tag()}.jpg", b"not a picture").name)
+    assert not heic.viewable_file(keep(f"{tag()}.png", b"not a picture").name)
     assert not heic.viewable_file(keep(f"{tag()}.tif", tiff()).name)
     assert heic.viewable_file(keep(f"{tag()}.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>").name)
 
