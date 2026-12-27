@@ -166,6 +166,17 @@ def check(row: Mapping[str, Any], unsettled: Mapping[str, str] | None = None) ->
     return {"marks": marks, "cells": cells, "blocking": blocking}
 
 
+def lacking_cells(reason: Any) -> List[str]:
+    """写不了的原因码（``low_confidence:<缺项>``、只缺日期的那个码）→ 复核卡上要补的几格；不是票面缺项、或有认不得的缺项回 []。"""
+    from pearnly_core.express_rules.push import ledger, missing
+
+    if str(reason or "") == ledger.EXPRESS_REASON[ledger.ledger_guard.DATE_MISSING]:
+        return ["date"]
+    cells = {missing.SUPPLIER: "party_name", missing.CUSTOMER: "party_name", missing.NUMBER: "doc_no", missing.DATE: "date",
+             missing.TOTAL: "total", missing.SUBTOTAL: "subtotal", missing.VAT: "vat", missing.LINES: "lines"}
+    return [cells[item] for item in missing.items(reason)]
+
+
 def blocked_text(row: Mapping[str, Any], translate, lang) -> str:
     """这一行为什么写不了（``blocking`` 的格）：没填的一次说全「缺少单号、供应商」，日期、金额填错的各一句，「 · 」隔开（用户 12-26：
     原来一律「单号、日期或金额有误」）。产品对某一格另有现成说法的（票面合计）放在 ``blocking_text``，照用。说不出的回空。"""

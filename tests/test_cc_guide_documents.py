@@ -163,7 +163,8 @@ class Base(unittest.TestCase):
         paid = {doc_id for doc_id, rows in (assume or {}).items() if any(r["kind"] == "payment" for r in rows)}
         stopped = getattr(self, "not_writable", {})   # 单 → 写不了的原因码（没有账套 / 未选账套…）
         docs = [{"doc_id": d, "state": c.NOT_WRITABLE, "reason": stopped[d], "ref": f"IV{d[-1]}",
-                 **({"fix": c.FIX_DOC_TYPE} if d in getattr(self, "retype", ()) else {})} if d in stopped
+                 **({"fix": c.FIX_DOC_TYPE} if d in getattr(self, "retype", ()) else {}),
+                 **({"fix": c.FIX_FACE, "cells": self.lacks[d]} if d in getattr(self, "lacks", ()) else {})} if d in stopped
                 else {"doc_id": d, "direction": self.directions[d], "items": [dict(i) for i in self.items[d]] + (
                     [dict(ACCOUNT)] if self.second_round and d in paid and not any(i["kind"] == "account" for i in self.items[d])
                     else [])}
@@ -667,6 +668,45 @@ class Walk(Base):
         found = run.edit(name, "I:2", "doc_type", "tax_invoice", found["version"])
         self.assertEqual(documents.state(self.docs[name])["held"], [])
         self.assertEqual([row["doc_id"] for row in found["review"]["rows"]], ["I:1", "I:2"])   # 题都答过了：两张都能写
+
+    def test_a_ticket_that_only_lacks_something_is_filled_in_on_the_card_and_goes_on(self):
+        """A10（12-28）：缺供应商的票原来只剩一行「缺少供应商」、没处补。应有：照样列在复核卡上、缺的那格标着、这一张不写；补齐之前留在复核，
+        补齐了从头判它、该问的题照出、能写。写不了又补不了的（没有账套）照旧只列原因。"""
+        self.doc_ids = ["I:1", "I:2", "I:3"]
+        self.items["I:3"], self.directions["I:3"], self.faces["I:3"], self.row_version["I:3"] = [dict(PAY)], "purchase", {"total": "1.00"}, 1
+        self.not_writable = {"I:2": "low_confidence:supplier_missing,invoice_no_missing", "I:3": "no_account_set"}
+        self.lacks = {"I:2": ["party_name", "doc_no"]}
+        name, found = self.to_review()
+        rows = {row["doc_id"]: row for row in found["review"]["rows"]}
+        self.assertEqual({doc_id: row["blocking"] for doc_id, row in rows.items()}, {"I:1": [], "I:2": ["party_name", "doc_no"]})
+        self.assertEqual((found["review"]["held"], found["review"]["ready"]), (["I:3"], True))
+        plain = ATTRS["app.edit"]
+
+        def edit(ctx, doc_id, field, value):
+            self.lacks[doc_id].remove(field)
+            if not self.lacks[doc_id]:
+                self.lacks.pop(doc_id), self.not_writable.pop(doc_id)
+            return plain(ctx, doc_id, field, value)
+
+        ATTRS["app.edit"] = edit
+        self.addCleanup(ATTRS.__setitem__, "app.edit", plain)
+        found = run.edit(name, "I:2", "party_name", "ABC", found["version"])
+        self.assertEqual(found["stage"], documents.REVIEW)
+        self.assertEqual({row["doc_id"]: row["blocking"] for row in found["review"]["rows"]}["I:2"], ["doc_no"])
+        found = run.edit(name, "I:2", "doc_no", "IV-2", found["version"])
+        if found["stage"] == documents.ASKING:   # 从头判它：没答过的题照出
+            found = self.answer_card(name, [{"key": q["key"], "value": "credit"} for q in found["card"]["questions"]])
+        self.assertEqual({row["doc_id"]: row["blocking"] for row in found["review"]["rows"]}, {"I:1": [], "I:2": []})
+        run.confirm(name, found["version"], found["review"]["seen"])
+        self.assertEqual([docs for docs, _consent in self.confirmed], [["I:1", "I:2"]])
+
+    def test_a_ticket_still_lacking_something_is_not_written_and_says_what(self):
+        self.not_writable, self.lacks = {"I:2": "low_confidence:supplier_missing"}, {"I:2": ["party_name"]}
+        name, found = self.to_review()
+        run.confirm(name, found["version"], found["review"]["seen"])
+        self.assertEqual([docs for docs, _consent in self.confirmed], [["I:1"]])
+        [left] = json.loads(self.docs[name]["result"])["held"]
+        self.assertEqual((left["doc_id"], left["reason"], bool(left.get("reason_text"))), ("I:2", documents.BLOCKING, True))
 
     def test_a_corrected_ticket_gets_its_question_even_when_another_ticket_left_the_same_one_unanswered(self):
         """两张票是同一题（同一归类键），另一张没答、跳过了：改了类型的这张照样出题，不掉进「待选择」。"""

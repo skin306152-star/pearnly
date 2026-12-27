@@ -661,8 +661,9 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], answers=None)
     # 等电脑读账套的单（科目表 / 主档还没读到，`write_precheck` 的 waiting）不算留下：读到后重判、该问的再问（12-03 录制：
     # 3 张都在等科目表时卡上写成「ข้ามแล้ว 3」、不说原因也不再取）
     waiting = [doc_id for doc_id in _fact_docs(found, card_contracts.WAITING) if doc_id in doc_ids and doc_id not in writable]
-    # 判成借项 / 贷项单的照样列进复核卡：单据类型那格标着、这一张不写，人改了类型就接着判（用户 12-22「都能改」）
-    retype = [doc_id for doc_id in _retype(found) if doc_id in doc_ids]
+    # 判成借项 / 贷项单的照样列进复核卡：单据类型那格标着、这一张不写，人改了类型就接着判（用户 12-22「都能改」）；
+    # 只是票面缺了供应商、单号、日期这类的同样列进来，缺的那格补上就接着判（12-28 A10，原来只剩一行原因、没有补的地方）
+    retype = [doc_id for doc_id in {**_retype(found), **_refill(found)} if doc_id in doc_ids]
     return {"stage": REVIEW, "uploads": uploads, "doc_ids": doc_ids, "all_ids": all_ids, "card": built, "found": found,
             "review_docs": [doc_id for doc_id in doc_ids if doc_id in {*writable, *retype}], "waiting": waiting,
             "entered": _entered_docs(own),
@@ -681,6 +682,19 @@ def _retype(found: Mapping[str, Any]) -> Dict[str, str]:
     return {str(fact.get("doc_id")): str(fact.get("reason_text") or "") or _fact_text(str(fact.get("reason") or ""))
             for fact in (found or {}).get(card_contracts.NOT_WRITABLE) or ()
             if isinstance(fact, Mapping) and fact.get("fix") == card_contracts.FIX_DOC_TYPE}
+
+
+def _refill(found: Mapping[str, Any]) -> Dict[str, List[str]]:
+    """票面补几格就能写的那几张（产品判定标了 ``fix = face``）→ 缺的那几格。"""
+    return {str(fact.get("doc_id")): list(fact.get("cells") or ()) for fact in (found or {}).get(card_contracts.NOT_WRITABLE) or ()
+            if isinstance(fact, Mapping) and fact.get("fix") == card_contracts.FIX_FACE and fact.get("cells")}
+
+
+def _marked(rows: List[Dict[str, Any]], found: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """判定说缺的那几格在复核卡上标着、这一张不写（产品的复核行没标的补上：缺的以写账判定为准）。"""
+    lacks = _refill(found)
+    return [{**row, "blocking": list(dict.fromkeys([*(row.get("blocking") or ()), *lacks[row["doc_id"]]]))}
+            if lacks.get(row.get("doc_id")) else row for row in rows]
 
 
 def route_of(business: str, found: Mapping[str, Any], doc_ids: List[str]) -> Dict[str, Any] | None:
@@ -1033,7 +1047,7 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
         # 卡上有没有账套这类写不了的：``act``（页面在事实行下给「连接」入口）由出卡那一处（:func:`card_for`）定，打字开的卡同一份
         return out
     reviewed = (_call(guide_decl["review"], ctx, now["review_docs"]) or {}) if now["review_docs"] else {}
-    rows = reviewed.get("rows") or []
+    rows = _marked(reviewed.get("rows") or [], now.get("found") or {})
     _card, versions = _judge(ctx["company"], now["review_docs"]) if not now.get("fill") else ({}, {})
     found = now.get("found") or {}
     why = _retype(found)   # 判成借项 / 贷项单的那几张：为什么不写，说在「单据类型」那一格下面
@@ -1243,6 +1257,9 @@ def edit(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], doc_id: str, f
         _save_state(doc, {**state(doc), "at": FILL})
     elif not found.get("refused") and str(field or "") == review_card.DOC_TYPE and str(doc_id) in _retype(now.get("found") or {}):
         _judge_afresh(guide_decl, doc, ctx, str(doc_id))
+    elif not found.get("refused") and not now.get("fill") and str(doc_id) in _refill(now.get("found") or {}) \
+            and str(doc_id) not in _refill(stage(guide_decl, doc, ctx).get("found") or {}):
+        _judge_afresh(guide_decl, doc, ctx, str(doc_id))   # 缺的都补齐了：从头判它，该问的题照出；还缺着的留在复核里接着填
     return found
 
 
@@ -1277,7 +1294,7 @@ def confirm(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], consent: st
     now = stage(guide_decl, doc, ctx)
     if now["stage"] != REVIEW:
         return {"outcome": "refused"}
-    rows = (_call(guide_decl["review"], ctx, now["review_docs"]) or {}).get("rows") or [] if now["review_docs"] else []
+    rows = _marked((_call(guide_decl["review"], ctx, now["review_docs"]) or {}).get("rows") or [], now.get("found") or {}) if now["review_docs"] else []
     _card, versions = _judge(ctx["company"], now["review_docs"]) if not now.get("fill") else ({}, {})
     if seen is not None and str(seen) != _fingerprint(rows, versions):
         return {"outcome": "changed"}
