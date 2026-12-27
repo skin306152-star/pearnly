@@ -144,7 +144,7 @@
 		values: form => Object.fromEntries(Object.values(form.fields_dict)
 			.filter(control => control.df.fieldname && control.get_value && !control.df.read_only && !LAYOUT.includes(control.df.fieldtype) && control.df.fieldname !== "entry_choice")
 			.map(({ df, $input }) => [df.fieldname, df.reqd && p.trade.NUMBER_FIELDS.includes(df.fieldname) && $input?.val() === ""
-				? null : form.get_value(df.fieldname) ?? ""])),
+				? null : (form.get_value(df.fieldname) ?? "")])),
 		/** `stock`：明细行上「入库 / 出库」那一格；`page`：哪一页（`new`、`line/<记录>`），放回时要对得上。 */
 		pack: (state, page, stock) => ({ page,
 			doc: { ...p.form_draft.values(state.form), attachments: state.attachments,
