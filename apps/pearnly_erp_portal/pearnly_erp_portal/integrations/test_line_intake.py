@@ -2526,6 +2526,10 @@ class AskHeld(LineItemsBase):
             self.tap("a=erp_save&n=LI-1")
         self.assertEqual(len(self.again), 2)
         self.assertIsNone(getattr(frappe.local, line_questions.AWAITING, None))
+        self.held.add("PD-1")
+        with patch.object(intake, "cancel_card", return_value={"name": "PD-1", "duplicate": True}):
+            self.tap("a=erp_cancel&n=LI-1")
+        self.assertEqual(len(self.again), 2)                         # 点「取消」绝不写账
 
     def test_a_tap_does_not_write_what_is_not_settled(self):
         """还差题的照旧出题；判定在等电脑、写不了的照旧回原因；接着写出错的回此刻的结果。"""
