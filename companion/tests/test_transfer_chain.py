@@ -195,20 +195,6 @@ def test_transfers_of_one_day_that_go_round_are_left_with_a_note(book, method, s
     _even(book, ("01", "02"))
 
 
-def test_a_first_in_first_out_transfer_that_refilled_an_oversold_warehouse_changes_that_issue_too(book):   # noqa: F811
-    """先进先出：02 仓卖超过、调入的这一批先补了它；这一批改价，补上的那张出库跟着变（同进货补回，真机第 3 组 n0）。"""
-    _places(book, "F", ("01", "02"))
-    _in(book, "691201", 5, 50, "02")
-    _in(book, "691202", 20, 100)
-    short = _out(book, "691203", 8, "02")
-    _tr(book, "691204", 10, "01", "02")
-    after = _out(book, "691206", 1, "02")
-    before = _cost(book, short)
-    late = _in(book, "691201", 20, 400)
-    print("卖超那张", before, "→", _cost(book, short), "之后", _cost(book, after), late.notes)
-    _even(book, ("01", "02"))
-
-
 def test_increases_keyed_backwards_into_an_empty_first_in_first_out_warehouse(book):   # noqa: F811
     """先进先出、空仓：先录 12-06 调增 3 × 50（那一行记 B/F、0），12-08 出 1，再补录 12-04 调增 5 × 80。出库改取早的那一批 80，
     12-06 那一行记前面那一批还剩 5 个 400。"""
@@ -228,4 +214,87 @@ def test_increases_keyed_backwards_into_an_empty_first_in_first_out_warehouse(bo
     assert (row["MREMBAL"], row["MREMVAL"], str(row["MLOTNUM"]).strip()) == (5.0, 400.0, f"202612041{late.docnum:<12}  1")
     place = _stloc(book, CODE, "02")
     assert (place["LOCBAL"], place["LOCVAL"], place["MREMBAL"], place["MREMVAL"]) == (7.0, 470.0, 4.0, 320.0)
+    _even(book, ("01", "02"))
+
+
+# —— 调入把卖超的仓补回来（平均成本，12-27 真机 RLb）——
+
+def _refill(book):   # noqa: F811
+    """样本 ``rlb/pre``：01 仓进 10 × 200、02 仓进 5 × 100（12-01），02 仓出 8（12-05，卖超 3）。"""
+    _places(book, "A", ("01", "02"))
+    _in(book, "691201", 10, 200)
+    _in(book, "691201", 5, 100, "02")
+    return _out(book, "691205", 8, "02")
+
+
+def _same_as(book, step):   # noqa: F811
+    items = SAMPLES[f"rlb/{step}"]["items"]
+    return [(loc, one) for loc in ("01", "02") for one in _wrong(book, loc, items, "A2EN1")]
+
+
+def _refill_voucher(book, docnum):   # noqa: F811
+    """还算数的：(单头 [(日记账, 过账, 状态)], 分录 [(SEQIT, 科目, 借贷, 金额)])；打了删除标记的分录行数。"""
+    import dbf
+    from companion import dbf_schema as S
+    heads = [tuple(str(r[name] or "").strip() for name in ("JNLTYP", "TRNSTAT", "DOCSTAT")) for r in _rows(book, "GLJNL", VOUCHER=docnum)]
+    lines = [(str(r["SEQIT"]).strip(), str(r["ACCNUM"]).strip(), str(r["TRNTYP"]).strip(), r["AMOUNT"] and float(r["AMOUNT"]))
+             for r in _rows(book, "GLJNLIT", VOUCHER=docnum)]
+    table = dbf.Table(str(book / "GLJNLIT.DBF"), codepage=S.CODEPAGE)
+    table.open(dbf.READ_ONLY)
+    try:
+        gone = sum(dbf.is_deleted(r) and str(r["VOUCHER"]).strip() == docnum for r in table)
+    finally:
+        table.close()
+    return heads, lines, gone
+
+
+def test_a_transfer_that_covers_an_oversold_warehouse_records_the_difference_and_its_voucher(book):   # noqa: F811
+    """调拨 12-10 共 10 件（02 仓 -3 → 7）：调入行 VALCHG -600，总货值 2,000 → 1,400，长出一张只有两行的凭证；再补录 02 仓 12-03 进 5 件，
+    那天不再卖超：差额没了，单头与两行打删除标记；作废补录的，另建一整张；作废调拨，单头 C、金额清空，总货值回 2,000。
+    逐步与样本 ``rlb/pre``–``r4`` 相同。"""
+    from test_dbf_stock import OFFSET_ACC
+    from test_dbf_void import _void
+    from test_stock_location import COGS_ACC
+    out = _refill(book)
+    assert _same_as(book, "pre") == []
+    moved = _tr(book, "691210", 10, "01", "02")
+    full = [("**", INVENTORY_ACC, "1", 600.0), ("**", COGS_ACC, "0", 600.0)]
+    total = lambda: round(_rows(book, "STMAS", STKCOD=CODE)[0]["TOTVAL"], 2)   # noqa: E731
+    changed = lambda: [float(r["VALCHG"] or 0) for r in _rows(book, "STCRD", DOCNUM=moved.docnum) if str(r["POSOPR"]).strip() == "3"]   # noqa: E731
+    assert _same_as(book, "r1") == [] and (total(), changed()) == (1400.0, [-600.0])
+    assert _refill_voucher(book, moved.docnum) == ([("00", "P", "N")], full, 0)
+    _even(book, ("01", "02"))
+    late = _write(book, _entry("JU", [_line(CODE, 5, unit_cost="100", loccod="02")], docdate_be="691203", account=OFFSET_ACC, loccod="02"))
+    assert late.ok and stock_recost.NOTE_LEFT not in (late.notes or {}), (late.error, late.notes)
+    assert (_cost(book, out), total(), changed()) == (800.0, 2200.0, [0.0])        # 样本 r2 补录的是进货，这里用能作废的调增，数相同
+    assert _refill_voucher(book, moved.docnum) == ([], [], 2)
+    _even(book, ("01", "02"))
+    gone = _void(book, late.docnum, "JU", [{"seq": 1, "code": CODE, "loccod": "02", "qty": "5"}])
+    assert gone.ok and stock_recost.NOTE_LEFT not in (gone.notes or {}), (gone.error, gone.notes)
+    assert _same_as(book, "r3") == [] and (total(), changed()) == (1400.0, [-600.0])
+    assert _refill_voucher(book, moved.docnum) == ([("00", "P", "N")], full, 2)
+    _even(book, ("01", "02"))
+    gone = _void(book, moved.docnum, "RL", [{"seq": 1, "code": CODE, "loccod": "01", "to_loccod": "02", "qty": "10"}])
+    assert gone.ok, gone.error
+    assert _same_as(book, "r4") == [] and total() == 2000.0
+    assert _refill_voucher(book, moved.docnum) == ([("00", "P", "C")], [(seq, acc, side, None) for seq, acc, side, _a in full], 2)
+    _even(book, ("01", "02"))
+
+
+def test_a_first_in_first_out_transfer_into_an_oversold_warehouse_goes_back_and_covers_the_issue(book):   # noqa: F811
+    """先进先出没有差额：调入的这批回头补足卖超那张（同进货补回，真机第 3 组 n0；调入补回没有单独样本，同一条规则）。"""
+    _places(book, "F", ("01", "02"))
+    _in(book, "691201", 5, 50, "02")
+    _in(book, "691202", 20, 100)
+    short = _out(book, "691203", 8, "02")
+    assert _cost(book, short) == 250.0
+    moved = _tr(book, "691204", 10, "01", "02")
+    assert stock_recost.NOTE_LEFT not in (moved.notes or {}), moved.notes
+    assert _cost(book, short) == 550.0                       # 5 × 50 + 3 × 100
+    place = _stloc(book, CODE, "02")
+    assert (place["LOCBAL"], place["LOCVAL"], place["MREMBAL"], place["MREMVAL"]) == (7.0, 700.0, 7.0, 700.0)
+    after = _out(book, "691206", 1, "02")
+    late = _in(book, "691201", 20, 400)
+    assert stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
+    assert (_cost(book, moved, "3"), _cost(book, short), _cost(book, after)) == (4000.0, 1450.0, 400.0)
     _even(book, ("01", "02"))

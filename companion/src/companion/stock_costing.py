@@ -370,7 +370,7 @@ class Book:
         # 卖光后永远剩着。补录的按它那天的位置算（那天不欠货就没有差额；后面的旧行交 ``finish`` 重算）。真表的货值栏是浮点，差额取到分。
         # 调增、完工收货、盘盈同样记这一笔差额（12-26 真机 B17 的 JU0000001、B23 的 PI0000001 / TK0000008，都是 VALCHG -600）；
         # 客户退货也记（B48 的 SR0000001：卖超 3 个后退回 8 个、成本 62.50，VALCHG -187.50；没补够时也记，12-27 真机 B48b：退回 2 个仍欠 1，VALCHG 同样 -187.50、货值 -62.50，下一张进货再记 -137.50，
-        # 卖光归零；凭证见 ``dbf_refund``）；调入的记法另有样本，还没接
+        # 卖光归零；凭证见 ``dbf_refund``）；调入见 ``dbf_transfer``
         change = Decimal(0)
         if str(posopr) in COST_CHANGE_POSOPR and self.methods[stkcod] == stock_chain.AVERAGE:
             placed = stock_chain.put(before, qty, value, head, method=stock_chain.AVERAGE, digits=self.digits)[0] if then else after
@@ -465,7 +465,7 @@ class Book:
             before = min(row.order for row in rows)
             back = slot in self.back or any(row.order > before for row in self.day.get(slot, ()))
             owed = method == stock_chain.FIFO and self.opened[slot].marked and \
-                any(row.qty > 0 and row.order[0] == S.STCRD_POSOPR_PURCHASE for row in rows)
+                any(row.qty > 0 for row in rows)
             solve = self._solver(slot, heads, back, owed)
             if not (back or owed):
                 solvers[slot] = solve

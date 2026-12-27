@@ -273,6 +273,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     own: list = []        # 本单按仓走的各行：(链, 行型, 行号, 带符号数量, 货值, 这一批的单价, 写前的链)
     shown_at: dict = {}   # 主档的批次栏抄的是哪个仓的链
     place_values: dict = {}
+    changes: dict = {}    # 调入补回负结存的差额：存货 → VALCHG
     total = Decimal(0)
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)  # 只取栏目；行记进记录器
     try:
@@ -344,23 +345,40 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                         priced.update({"MREMBAL": float(in_before.bal), "MREMVAL": float(in_before.val),
                                        "MLOTNUM": stock_chain.row_head(stock_chain.stored_head(in_before), in_before.bal)})
                     row.update(priced)
+                change = Decimal(0)
+                if by_wh and sign > 0 and method == stock_chain.AVERAGE and in_before.bal < 0:
+                    # 平均成本、调入把这个仓的负结存补回来：剩下的按这批单价重定，差额记在调入行（12-26 真机 B5、12-27 真机 RLb：卖超 3、
+                    # 调入 10 × 200，VALCHG -600，总货值与这个仓的货值同减），并长出一张只有两行的凭证（``stock_recost.refill_voucher``）
+                    placed, _ = stock_chain.put(in_before, abs(units.base_qty), value, lot, method=method, digits=digits)
+                    change = (placed.val - in_before.val - value).quantize(Decimal("0.01"), ROUND_HALF_UP)
+                    if change:
+                        changes[stkcod] = changes.get(stkcod, Decimal(0)) + change
+                        row["VALCHG"] = float(change)
                 if by_wh:
                     key = out_key if sign < 0 else in_key
                     own.append((key, posopr, seq, sign * abs(units.base_qty), value,
                                 stock_chain.lot_price(value, abs(units.base_qty), digits) if sign > 0 else Decimal(0),
-                                out_before if sign < 0 else in_before))
+                                out_before if sign < 0 else in_before, change))
                     if sign < 0:
                         chains[key], place_lots[key] = out_after, out_lots
                     else:
                         moved_in = {"method": method, "digits": digits}
+                        was = chains[key]
+                        if method == stock_chain.FIFO and was.marked:
+                            behind.add(stkcod)   # 先进先出、调入仓卖超过：回头补足那几张（同进货，``stock_costing.Book.finish``）
                         if key in in_state:
                             in_state[key] = stock_chain.put(in_state[key][0], abs(units.base_qty), value, lot, lots=in_state[key][1], **moved_in)
                         chains[key], place_lots[key] = stock_chain.put_behind(
                             chains[key], abs(units.base_qty), value, lot, lots=place_lots.get(key, []), late=key in in_state, **moved_in)
-                    place_values[key] = place_values.get(key, Decimal(0)) + sign * value
+                        owed = -(was.held if was.held is not None else Decimal(0))
+                        if method == stock_chain.FIFO and owed > 0 and key not in in_state and chains[key].head == lot:
+                            chains[key] = replace(chains[key], bal=max(chains[key].bal - owed, Decimal(0)))   # 旧单补不成时的保底，同 ``Book.add``
+                        elif method == stock_chain.AVERAGE and key in in_state:
+                            chains[key] = replace(chains[key], val=was.val + value + change)   # 差额按它那天算，同 ``Book.add``
+                    place_values[key] = place_values.get(key, Decimal(0)) + sign * value + change
                 rec.append("STCRD", _filtered(table, row))
                 # 分仓计价：两个仓的期桶金额随货值增减、都记最后变动日（12-24 实录 RL2300611）；不分仓计价照旧不动金额、日期栏
-                moves.append(stock_location.Move(stkcod, here, sign * units.base_qty, sign * value if loc_cost else Decimal(0),
+                moves.append(stock_location.Move(stkcod, here, sign * units.base_qty, sign * value + change if loc_cost else Decimal(0),
                                                  docdat, stock_location.KIND_TRANSFER_COSTED if loc_cost
                                                  else stock_location.KIND_TRANSFER))
             if by_wh and stkcod not in behind:
@@ -372,7 +390,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
             if by_wh:
                 shown = stock_chain.master_place(chains[out_key], chains[in_key])
                 shown_at[stkcod] = out_key if shown is chains[out_key] else in_key
-                stock_sale.move_stmas(account_dir, stkcod, 0, 0, fields={"MLOTNUM": stock_chain.stored_head(shown)},
+                stock_sale.move_stmas(account_dir, stkcod, 0, change, fields={"MLOTNUM": stock_chain.stored_head(shown)},
                                       lots=(shown.bal, shown.val), rec=rec)
             if loc_cost:  # 分仓计价的原生调拨把主档最后变动日推到单据日（12-23，语料界面录 6 件全是）；不分仓计价的主档一栏不动（10-26 实录）
                 stock_sale.mark_moved(account_dir, stkcod, docdat, rec=rec)
@@ -384,6 +402,8 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                          shown_at, rec=rec)
     if by_place and chain_out is not None:
         chain_out.update({"after": {key: chains[key] for key in place_values}, "values": place_values})
+    if changes:
+        _refill_journal(account_dir, docnum, docdat, changes, rec=rec)
     head = _open(account_dir, "STTRN", dbf.READ_ONLY)
     try:
         rec.append("STTRN", _filtered(head, {
@@ -404,14 +424,14 @@ def _recost(account_dir, docnum, docdat, own, chains, place_lots, place_values, 
     if not own:
         return []
     book = stock_costing.Book(account_dir, docnum, docdat, {row[0] for row in own}, rec=rec)
-    for key, posopr, seq, signed, value, price, before in own:
+    for key, posopr, seq, signed, value, price, before, change in own:
         if not book.kept(key):
             return []
         head = stock_costing.lot_number(docdat, posopr, docnum, seq)
         book.mine.setdefault(key, []).append(stock_chain.DayRow(key[0], key[1], stock_chain.order_of(posopr, docnum, seq), "", Decimal(0),
                                                                Decimal(0), signed, value, price))
         book.befores.setdefault(key, {})[head] = before
-        book.line_changes[head] = Decimal(0)
+        book.line_changes[head] = change
     for key in book.mine:
         book.chains[key], book.lots[key] = chains[key], list(place_lots.get(key, []))
         book.unread.pop(key, None)
@@ -425,8 +445,35 @@ def _recost(account_dir, docnum, docdat, own, chains, place_lots, place_values, 
     return settled.moves
 
 
+def _refill_journal(account_dir, docnum, docdat, changes: Dict[str, Decimal], *, rec) -> None:
+    """调入补回负结存的差额记进凭证（定期盘存的账套不记存货，没有凭证）。"""
+    from . import glbal_mark, stock_recost
+    from .dbf_stock import _perpetual
+
+    if not _perpetual(account_dir):
+        return
+    groups = stock_recost.groups(account_dir, set(changes))
+    moved: Dict[str, Decimal] = {}
+    for code, change in changes.items():
+        inventory, cost = stock_sale.stock_accounts(account_dir, groups.get(code, ""))
+        moved[inventory] = moved.get(inventory, Decimal(0)) + change
+        moved[cost] = moved.get(cost, Decimal(0)) - change
+    written = []
+    for table, row in stock_recost.refill_voucher(docnum, docdat, moved):
+        opened = _open(account_dir, table, dbf.READ_ONLY)
+        try:
+            stamp = S.journal_stamp(opened, {}) if table == "GLJNLIT" else {}
+            rec.append(table, {**_filtered(opened, row), **stamp}, native=table == "GLJNLIT")
+        finally:
+            opened.close()
+        if table == "GLJNLIT":
+            written.append({"ACCNUM": row["ACCNUM"], "DEPCOD": "", "VOUDAT": docdat})
+    rec.extend(glbal_mark.ops(account_dir, written))
+
+
 def _verify(account_dir, docnum: str, found, source: str, target: str, depcod: str = "") -> None:
-    """读回：单头一行（调出 / 调入仓、部门对）；每行明细的部门同单头；每个行号恰好一对（调出 4 在调出仓、调入 3 在调入仓、同一件品、同数量）；没有凭证。"""
+    """读回：单头一行（调出 / 调入仓、部门对）；每行明细的部门同单头；每个行号恰好一对（调出 4 在调出仓、调入 3 在调入仓、同一件品、同数量）；
+    没有凭证——调入补回负结存记了差额的例外：一张，各行借贷平、存货那一边等于差额。"""
     def fail(what, table):
         raise _WriteError(f"stock transfer {docnum}: {what}", ERR_VERIFY,
                           {"kind": "readback_verify", "table": table, "docnum": docnum})
@@ -444,10 +491,13 @@ def _verify(account_dir, docnum: str, found, source: str, target: str, depcod: s
     try:
         pairs: Dict[str, list] = {}
         kept = account_rules.has_field(table, "DEPCOD")
+        changed = account_rules.has_field(table, "VALCHG")
+        refilled = Decimal(0)
         for r in stock_location.rows_where(account_dir, table, "STCRD", "DOCNUM", {docnum}):
             if (r.DOCNUM or "").strip() == docnum:
                 if kept and account_rules._gv(r, "DEPCOD") != depcod:
                     fail(f"detail department {account_rules._gv(r, 'DEPCOD')!r}, expected {depcod!r}", "STCRD")
+                refilled += abs(_dec(r.VALCHG)) if changed else Decimal(0)
                 pairs.setdefault(str(r.SEQNUM or "").strip(), []).append(
                     ((r.POSOPR or "").strip(), (r.LOCCOD or "").strip(), (r.STKCOD or "").strip(), _dec(r.XTRNQTY)))
     finally:
@@ -463,10 +513,21 @@ def _verify(account_dir, docnum: str, found, source: str, target: str, depcod: s
             fail(f"line {seq} is not a matching transfer pair: {rows}", "STCRD")
     journal = _open(account_dir, "GLJNL", dbf.READ_ONLY)
     try:
-        if any((r.VOUCHER or "").strip() == docnum for r in stock_location.rows_where(account_dir, journal, "GLJNL", "VOUCHER", {docnum})):
-            fail("a journal voucher exists", "GLJNL")
+        heads = sum((r.VOUCHER or "").strip() == docnum for r in stock_location.rows_where(account_dir, journal, "GLJNL", "VOUCHER", {docnum}))
+        if heads > (1 if refilled else 0):
+            fail(f"{heads} journal vouchers", "GLJNL")
     finally:
         journal.close()
+    if heads:
+        entries = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
+        try:
+            net = sum((_dec(r.AMOUNT) * (1 if str(r.TRNTYP or "").strip() == S.TRNTYP_DEBIT else -1)
+                       for r in stock_location.rows_where(account_dir, entries, "GLJNLIT", "VOUCHER", {docnum}) if (r.VOUCHER or "").strip() == docnum),
+                      Decimal(0))
+        finally:
+            entries.close()
+        if abs(net) > Decimal("0.005"):
+            fail(f"voucher out of balance by {net}", "GLJNLIT")
 
 
 __all__ = ["DIRECTION", "TRANSFER", "book_row", "validate", "write_transfer"]

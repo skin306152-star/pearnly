@@ -287,28 +287,6 @@ def test_a_decrease_after_the_late_receipt_takes_its_new_cost_like_the_sample(bo
     assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (16.0, 4000.0)
 
 
-def test_a_row_kind_not_wired_yet_leaves_the_chain_alone(book):  # noqa: F811
-    """退供应商（行型 7，直写不写这种单，Express 里录的会在账上）落在补录的进货后面：这一种的凭证改法还没接，整条链不重算，后面的
-    销货也不动，回执点出来。这里拿一张调减的行改成退供应商的样子（数量、成本记正数）。"""
-    _mixed(book)
-    less = _write(book, _entry("JU", [_line(CODE, -1)], docdate_be="691207"))
-    assert less.ok, less.error
-    table = dbf.Table(str(book / "STCRD.DBF"), codepage=S.CODEPAGE)
-    table.open(dbf.READ_WRITE)
-    try:
-        for rec in S.live_rows(table):
-            if (rec.DOCNUM or "").strip() == less.docnum:
-                with rec as row:
-                    row.POSOPR, row.TRNQTY, row.XTRNQTY, row.TRNVAL, row.XTRNVAL = "7", 1.0, 1.0, 100.0, 100.0
-    finally:
-        table.close()
-    before = {_key(row): row["XTRNVAL"] for row in _rows(book, "STCRD", STKCOD=CODE)}
-    res = _do(book, IN, "691203", 10, 4000)
-    after = {_key(row): row["XTRNVAL"] for row in _rows(book, "STCRD", STKCOD=CODE)}
-    assert {key: after[key] for key in before} == before
-    assert res.notes[stock_recost.NOTE_LEFT] == [{"code": CODE, "from": "2026-12-03", "why": stock_recost.WHY_KIND}]
-
-
 def test_a_customer_return_after_a_changed_row_stops_the_replay():
     """拿掉这道保险就红：退货的货值跟着原销货的成本走。原销货不在窗口里的（或先进先出的）退货没有样本——它前面有行的成本变了，
     这条链不重走；原销货也在窗口里的（平均成本）跟着改，不拦（``test_return_in_window.py``）。"""

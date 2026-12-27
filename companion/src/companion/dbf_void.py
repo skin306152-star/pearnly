@@ -228,8 +228,15 @@ def void_stock_entry(
         with W.recording(recorder):
             chains_before = _chains_now(account_dir, docnum, transfer)
             moves, chain_rows = _void_lines(account_dir, docnum, kind, recorder)
-            if not transfer:  # 调拨不改全仓结存（STMAS 不动），也没有凭证
+            if not transfer:  # 调拨不改全仓结存（STMAS 不动），也没有凭证；调入补回负结存记过差额的，总货值退回差额（12-27 真机 RLb r4）
                 _restore_masters(account_dir, moves, recorder)
+            else:
+                refilled: Dict[str, Decimal] = {}
+                for item in moves:
+                    refilled[item.stkcod] = refilled.get(item.stkcod, Decimal(0)) + item.value
+                for code, change in refilled.items():
+                    if change:
+                        stock_sale.move_stmas(account_dir, code, 0, -change, rec=recorder)
             _void_head(account_dir, docnum, recorder)
             if remarks:
                 dbf_remarks.void(account_dir, docnum, rec=recorder)
@@ -243,10 +250,7 @@ def void_stock_entry(
             voided = {row["RECNO"] for row in chain_rows} | _line_recnos(account_dir, docnum)
             chain_expected, recosted, more = _rechain(account_dir, docnum, transfer, chain_rows, chains_before, recorder, voided)
             expected.update(more)
-            if not transfer:
-                _void_journal(account_dir, docnum, recorder, recosted)
-            elif recosted:
-                recorder.extend(glbal_mark.ops(account_dir, recosted))
+            _void_journal(account_dir, docnum, recorder, recosted)   # 调拨多半没有凭证：什么都不动
             clock.lap("plan")
     except Exception as exc:  # 记录阶段失败：一个字节没写
         clock.lap("failed_step")
@@ -320,10 +324,10 @@ def _void_lines(account_dir: Path, docnum: str, kind: str, recorder: W.Recorder)
             if kind == TRANSFER:
                 sign = -1 if _text(rec, "POSOPR") == S.STCRD_POSOPR_TRANSFER_OUT else 1
                 # 分仓计价账套的调拨带金额：作废时期桶金额一并回滚（不动日期栏，同作废其他单）
-                value = sign * _dec(row["XTRNVAL"])
+                value = sign * _dec(row["XTRNVAL"]) + _dec(row.get("VALCHG"))
                 moves.append(stock_location.Move(_text(rec, "STKCOD"), _text(rec, "LOCCOD"), sign * _dec(row["XTRNQTY"]),
                                                  value, row["DOCDAT"],
-                                                 stock_location.KIND_TRANSFER_COSTED if value else stock_location.KIND_TRANSFER))
+                                                 stock_location.KIND_TRANSFER_COSTED if _dec(row["XTRNVAL"]) else stock_location.KIND_TRANSFER))
             else:
                 moves.append(stock_location.move(row, move_kind))
                 recorder.swap("STCRD", W.recno(rec), {"NETVAL": (rec["NETVAL"], float(_dec(row["TRNVAL"])))})
