@@ -102,8 +102,9 @@ def summarize(name: str, legacy_title: str | None = None, message: str | None = 
                 lambda too_long: api.summarize(contracts.title_prompt(message, reply, too_long, target), model, spent),
                 source=message, examples=engine_base.TITLE_EXAMPLES)  # 只按用户首句判断是否照抄示例
         except Exception:
-            if _gone(name):
-                return  # 概括期间对话被删了（远端会话跟着删、读不到）：静默收手，不记错误（11-05 删对话竞争）
+            if context.gone(row.session_id):  # `_claim` 已提交，这里没有要丢的写
+                _release(row)  # 正在删的可能没删成：放回临时标题，下一轮结束再概括（已经没了的，这一句什么也不改）
+                return  # 概括期间对话被删了、或正在删（远端会话跟着删、读不到）：静默收手，不记错误（11-05 删对话竞争）
             frappe.log_error(title="Assistant title summary failed")
             frappe.db.commit()  # 日志随即提交：后面结束读快照的回滚不把它带走（11-19 回滚审计）
         finally:
@@ -144,12 +145,6 @@ def _release(row) -> None:
     frappe.db.set_value(SESSION, {"name": row.name, "title_source": SUMMARIZING}, "title_source", FROM_MESSAGE,
                         update_modified=False)
     frappe.db.commit()
-
-
-def _gone(name) -> bool:
-    """这段对话在本站已经删掉了。先结束任务的读快照（`_claim` 已提交，这里没有要丢的写），看的是此刻的表。"""
-    frappe.db.rollback()
-    return not frappe.db.exists(SESSION, name)
 
 
 def language(row) -> str:

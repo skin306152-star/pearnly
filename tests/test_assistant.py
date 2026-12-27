@@ -65,7 +65,8 @@ class _Frappe(types.ModuleType):
                 return False
 
         self.cache = types.SimpleNamespace(
-            get_value=lambda key: outer.store.get(key),
+            get_value=lambda key, expires=False: outer.store.get(key),
+            delete_value=lambda key: outer.store.pop(key, None),
             set_value=lambda key, value, expires_in_sec=None: outer.store.__setitem__(key, value),
             lock=lambda name, timeout=None, **kw: _Lock())
 
@@ -874,22 +875,23 @@ class RelayTests(unittest.TestCase):
         def missing(conversation, newest_first=False):
             raise sdk.APIStatusError("Session not found")
 
-        for exists, quiet in ((False, True), (True, False)):
-            calls = []
+        # D-128（12-26 上线后 testcowork 2 条）：引擎那边已删、本站这一行还没删的那一刻来读，同样静默
+        for exists, deleting, quiet in ((False, False, True), (True, False, False), (True, True, True)):
+            calls, session = [], "sesn_gone1" if quiet else "sesn_here1"
+            cache = {"pearnly_assistant:deleting:" + session: 1} if deleting else {}
             fake = types.SimpleNamespace(
-                set_user=lambda user: None,
+                set_user=lambda user: None, cache=types.SimpleNamespace(get_value=lambda key, expires=False: cache.get(key)),
                 db=types.SimpleNamespace(rollback=lambda: calls.append("rollback"),
                                          exists=lambda doctype, filters: calls.append(filters) or exists))
-            with mock.patch.object(webhook, "frappe", fake), \
+            with mock.patch.object(webhook, "frappe", fake), mock.patch.object(webhook.context, "frappe", fake), \
                     mock.patch.object(webhook.engine, "adapter", return_value=types.SimpleNamespace(events=missing)):
                 if quiet:
-                    self.assertIsNone(webhook.run_pending("sesn_gone1", "sesn_gone1", "owner@example.com"))
+                    self.assertIsNone(webhook.run_pending(session, session, "owner@example.com"))
                 else:
                     with self.assertRaises(sdk.APIStatusError):
-                        webhook.run_pending("sesn_here1", "sesn_here1", "owner@example.com")
+                        webhook.run_pending(session, session, "owner@example.com")
             # 先结束任务的读快照再看此刻的表；按对话编号找本站那一行
-            self.assertEqual(calls[0], "rollback")
-            self.assertEqual(calls[1], {"session_id": "sesn_gone1" if quiet else "sesn_here1"})
+            self.assertEqual(calls, ["rollback", {"session_id": session}])
 
     def test_tools_can_reach_this_conversations_attachments_and_only_those(self):
         # 引擎不让下载用户上传的文件：原件在本站留一份挂在会话上；工具执行时知道是哪个对话，只取这个对话的附件。
@@ -7846,6 +7848,7 @@ class SessionWriteRaceTests(unittest.TestCase):
                                       "engine_code": "claude", "archived": 0, "starred": 0, "title": "hi",
                                       "title_source": "summarizing", "remote_ids": "", "operator_task": None})
         self.sessions = _load("pearnly_core.assistant.sessions", CORE / "assistant/sessions.py")
+        frappe.cache.delete_value("pearnly_assistant:deleting:sesn_race1")  # 删成了的记号留到过期，别带进下一条
         self.pushed, self.remote = [], []
         self.during = lambda: None  # 引擎调用进行中别处提交的写
         files = types.ModuleType("files")
@@ -7898,6 +7901,26 @@ class SessionWriteRaceTests(unittest.TestCase):
         self.assertEqual(str(caught.exception), self.sessions.BUSY)
         self.assertIn("row1", self.db.rows)
         self.assertEqual(self.pushed, [])
+
+    def test_background_reads_know_the_conversation_is_going_while_it_is_deleted(self):
+        # D-128：引擎那边先没、本站这一行后没；中间来读的后台任务要当它已经删了
+        context, seen = sys.modules["pearnly_core.assistant.context"], []
+        self.assertFalse(context.gone("sesn_race1"))
+        self.during = lambda: seen.append((context.gone("sesn_race1"), "row1" in self.db.rows))
+        self.sessions.delete("sesn_race1")
+        self.assertEqual(seen, [(True, True)])
+
+    def test_a_delete_that_failed_leaves_the_conversation_as_it_was(self):
+        context = sys.modules["pearnly_core.assistant.context"]
+
+        def broken():
+            raise RuntimeError("engine is down")
+
+        self.during = broken
+        with self.assertRaises(RuntimeError):
+            self.sessions.delete("sesn_race1")
+        self.assertIn("row1", self.db.rows)
+        self.assertFalse(context.gone("sesn_race1"))  # 之后读引擎真出错照旧报
 
     def test_deleted_meanwhile_on_another_device_counts_as_deleted(self):
         self.during = lambda: self.db.rows.pop("row1")
@@ -7967,8 +7990,13 @@ class SessionWriteRaceTests(unittest.TestCase):
                 mock.patch.object(titles.frappe, "log_error", lambda **kw: logged.append(kw), create=True):
             titles.summarize("row1")  # 还在：照旧记一条错误、照旧收尾
             self.assertEqual((len(logged), finished), (1, [""]))
-            self.db.rows.pop("row1")
-            titles.summarize("row1")  # 已删：不记错误、不写回
+            released = []
+            with mock.patch.object(titles, "_release", released.append):
+                titles.context.deleting("sesn_race1")
+                titles.summarize("row1")  # 正在删：不记错误；没删成的话标题还能再概括，不卡在「概括中」
+                self.assertEqual((len(logged), finished, released), (1, [""], [row]))
+                self.db.rows.pop("row1")
+                titles.summarize("row1")  # 已删：不记错误、不写回
         self.assertEqual((len(logged), finished), (1, [""]))
 
 

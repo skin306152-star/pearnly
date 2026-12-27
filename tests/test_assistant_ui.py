@@ -2815,6 +2815,82 @@ assert.deepEqual(reports, []);
 process.off("unhandledRejection", onError);
 """)
 
+    def test_a_list_read_before_the_delete_does_not_bring_the_conversation_back(self):
+        # D-129（11-09、12-26 部署后自动检查，testerp）：刚建的对话马上删，侧栏那一次重拉是删之前读的、还带着它，回来时删除请求还没完。
+        # 组件库按本页那一行删，把两个编号都从映射里去掉，刚拉回来的那一行只剩数据：页面给每一行数据建组件时按编号取不到，
+        # 抛「Entry not available in the store」。删完才回来的，删掉的对话整行又冒出来
+        self.run_page(r"""
+const settled = () => {
+  const state = threads.getState();
+  for (const id of Object.keys(state.threadItems)) threads.getItemById(id);  // 组件库给每一行数据建组件时就这么取，取不到就抛
+  for (const id of state.threadIds) assert.ok(core.getItemById(id), `ghost row ${id}`);
+  return [...state.threadIds];
+};
+const old = [row("sesn_aaa001", "Old title", 1)];
+site.sessions = old;
+const { core, threads } = sidebar();
+core.__internal_load();
+await core.getLoadThreadsPromise();
+watchList(() => threads);
+const respond = g.respond;
+const held: Record<string, () => void> = {};
+let fail = false;
+g.respond = async (method: string, ...rest: any[]) => {
+  const reply = await respond(method, ...rest);  // 站点按收到请求那一刻的样子答，回复在路上
+  if (method in held) await new Promise<void>((done) => { held[method] = done; });
+  if (method === "delete" && fail) throw new TypeError("Failed to fetch");
+  return reply;
+};
+const start = async (id: string) => {
+  await core.switchToNewThread();
+  const local = core.mainThreadId;
+  site.created = id;
+  await core.initialize(local);
+  site.sessions = [row(id, "Mine", 0), ...old];
+  held.listing = held.delete = () => undefined;
+  const reading = core.reload();
+  await g.sleep(5);
+  const deleting = core.delete(local);
+  await g.sleep(5);
+  return { reading, deleting };
+};
+// 列表先回来、删除还没完
+let run = await start("sesn_mine01");
+held.listing();
+await run.reading;
+assert.deepEqual(settled(), ["sesn_aaa001"]);
+held.delete();
+await run.deleting;
+assert.deepEqual(settled(), ["sesn_aaa001"]);
+// 删除先完、列表才回来
+run = await start("sesn_mine02");
+held.delete();
+await run.deleting;
+held.listing();
+await run.reading;
+assert.deepEqual(settled(), ["sesn_aaa001"]);
+// 没删成：对话还在，补拉一次列表排回侧栏
+fail = true;
+run = await start("sesn_mine03");
+held.listing();
+await run.reading;
+held.delete();
+await assert.rejects(run.deleting);
+delete held.listing;
+delete held.delete;
+await g.sleep(1600);
+assert.deepEqual(settled(), ["sesn_mine03", "sesn_aaa001"]);
+// 别的设备删的、本页还没有这一行：路上那份旧列表同样不把它带回来
+held.listing = () => undefined;
+site.sessions = [row("sesn_far001", "Elsewhere", 0), ...old];
+const reading = core.reload();
+await g.sleep(5);
+push("deleted", "sesn_far001");
+held.listing();
+await reading;
+assert.ok(!settled().includes("sesn_far001"));
+""")
+
     def test_the_open_conversation_follows_its_titles_and_leaves_when_deleted_elsewhere(self):
         self.run_page(r"""
 site.sessions = [row("sesn_aaa001", "Old title", 5)];

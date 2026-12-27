@@ -27,7 +27,7 @@ import { onMessage, runningSessions, seenActivity } from "./activity";
 import { noticeReloader } from "./notice-reload";
 import { applyProjectChange, groupOf, refreshProjects, useProjects } from "./projects";
 import { onConnectionChange, onProjectChange, onSessionChange, type SessionChange } from "./realtime";
-import { absorb, allStarsIn, firstPage, quietly, touchedSince } from "./session-list-adapter";
+import { absorb, allStarsIn, firstPage, noteDeleted, onUndeleted, quietly, touchedSince } from "./session-list-adapter";
 import { noteListRead, noteUnpinned, starPending } from "./sidebar-order";
 import { useSidebarView } from "./sidebar-view";
 import { useListMode } from "./list-mode";
@@ -121,6 +121,7 @@ type Reloader = { note: (session: string) => void; stop: () => void };
 /** 一条推来的侧栏同步事件并进本页。 */
 export function applyChange(threads: ListThreads, change: SessionChange, reloader: Reloader) {
   const rows = rowsOf(threads, change.session);
+  if (change.change === "deleted") noteDeleted(change.session);
   if (change.change === "archived" || change.change === "deleted") return drop(threads, rows, change.change === "archived");
   if (!rows.length) return reloader.note(change.session);
   if (change.change === "titled" && change.title) retitle(threads, rows, change.title);
@@ -185,6 +186,7 @@ export function watchList(threads: () => ListThreads): () => void {
   };
   const reloader = noticeReloader(() => view, RELOAD_MS);
   const offChange = onSessionChange((change) => applyChange(threads(), change, reloader));
+  const offUndeleted = onUndeleted((session) => reloader.note(session));
   // 公司改名、删公司、对话改月份分店（删公司时回到最近）：随推随并；本页还没有这段对话就重拉
   // 推来的新消息属于本页还没加载的对话：重拉一次（每段对话只为它拉一次）
   const pulled = new Set<string>();
@@ -263,6 +265,7 @@ export function watchList(threads: () => ListThreads): () => void {
   window.addEventListener("focus", onFocus);
   return () => {
     offChange();
+    offUndeleted();
     offMessage();
     offProject();
     offKind();
