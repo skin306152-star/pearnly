@@ -180,14 +180,16 @@ def locked_values(company, kind, value) -> dict:
     return {row.subject or "": row.value or "" for row in rows}
 
 
-def replace(company, kind, subject, expected, value) -> bool:
+def replace(company, kind, subject, expected, value, ledger) -> bool:
     """这一项此刻（加锁读出）仍是 ``expected`` 才改成 ``value``（收写成回执时把记成「新建」的对方改成回执带回的码，`push.written_new_party`：
-    同时来的回执、期间有人改过都不覆盖）。回改了没有。"""
+    同时来的回执、期间有人改过都不覆盖）。回改了没有。
+    ``ledger``：写成的是哪种账本。回执可能在公司换了账本以后才到：只改那种账本名下的（没记账本的旧答案也算），记的也是它，不按公司此刻接的
+    记——不然下一张会把旧账本的编码当成新账本里的（D-170）。"""
     name = _name(company, kind, subject)
-    current = frappe.db.get_value(CHOICE, name, "value", for_update=True)
-    if current is None or str(current or "").strip() != str(expected):
+    current = frappe.db.get_value(CHOICE, name, ["value", "ledger"], as_dict=True, for_update=True)
+    if not current or str(current.value or "").strip() != str(expected) or (current.ledger or ledger) != ledger:
         return False
-    frappe.db.set_value(CHOICE, name, {"value": str(value or "")[:200], "ledger": ledger_kind(_company_ledger(company))})
+    frappe.db.set_value(CHOICE, name, {"value": str(value or "")[:200], "ledger": ledger})
     return True
 
 

@@ -1225,9 +1225,20 @@ def _choose_book(doc, value) -> None:
     push_state.retarget(doc.name, doc.push_connection, picked["key"])
 
 
+def _withdrawn(doc) -> bool:
+    """这张票最近一次推送是被人撤回的（票上已清回「没推」）：别人答完题不替他重推，要推由人再点（同 ERP，D-172）。"""
+    from pearnly_cowork.push.native import service as ledger
+
+    if doc.get("last_push_status"):
+        return False
+    last = frappe.get_all("Cowork Push Record", filters={"history": doc.name}, fields=["status", "reason"], order_by="created_at desc, name desc",
+                          limit_page_length=1)
+    return bool(last) and last[0].status == "cancelled" and last[0].reason == ledger.WITHDRAWN
+
+
 def resume(company, doc_ids) -> list:
     """待处理里停着等人定的单，记下答案后按原来的写入路径重推（同待处理页「当场选」`pending_api.answer`）；归代录的、已推出去 /
-    在途的不动。在 CC 对话里不推（B1：写入只走计划，共用层同样不调这里）。"""
+    在途的不动，答题途中被人撤回了的也不动（:func:`_withdrawn`）。在 CC 对话里不推（B1：写入只走计划，共用层同样不调这里）。"""
     from pearnly_cowork.assistant import pending_api, tools
     from pearnly_cowork.history import storage
     from pearnly_cowork.push.application import service
@@ -1238,7 +1249,7 @@ def resume(company, doc_ids) -> list:
     results = []
     for name in doc_ids:
         doc = storage.read(name)
-        if str(doc.get("last_push_status") or "") in ("success", "pending") or service.operator_owned(doc):
+        if str(doc.get("last_push_status") or "") in ("success", "pending") or service.operator_owned(doc) or _withdrawn(doc):
             continue
         result = tools._push_one(name, route_device=pending_api._reader(name, doc.push_connection))
         frappe.db.commit()

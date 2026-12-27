@@ -1265,8 +1265,10 @@ def resume(company, doc_ids) -> list:
 
 
 def held_for_choice(doctype, name) -> bool:
-    """这张已存的单停在「要人选」、答完能按原来的写入路径重排（:func:`resume` 的范围）：没交给电脑、不归代录。"""
-    row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_reason", "ledger_job"], as_dict=True) or {}
+    """这张已存的单停在「要人选」、答完能按原来的写入路径重排（:func:`resume` 的范围）：没交给电脑、不归代录、公司还接着单据的那种账本。"""
+    row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_reason", "ledger_job", "ledger_target"], as_dict=True) or {}
+    if row.get("ledger_target") == mrerp_contracts.LEDGER_MRERP and not mrerp_push.handles(push.company_of(doctype, name)):
+        return False  # 答了也写不了（D-171）；巡检会标「已断开」
     return row.get("ledger_state") == contracts.HELD and not row.get("ledger_job") \
         and str(row.get("ledger_reason") or "").startswith(contracts.CHOICE) and not push.operator_owned(doctype, name)
 

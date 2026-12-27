@@ -639,7 +639,13 @@ def poll():
                                                 "ledger_state": express_contracts.QUEUED, "status": "submitted"},
                               fields=["name", "ledger_reason", "ledger_sent_at"], order_by="modified asc",
                               limit_page_length=0)
+        held = frappe.get_all(doctype, filters={"ledger_target": contracts.LEDGER_MRERP, "ledger_state": express_contracts.HELD,  # bounded: 停在要人选的 MR.ERP 单  # loop-query: 几种单据各一次
+                                                "ledger_reason": contracts.CHOICE, "status": "submitted"}, fields=["name"], limit_page_length=0)
+        gone = {name for name in [row.name for row in [*held, *rows] if row.get("ledger_reason") != contracts.IMPORTING]
+                if left_behind(doctype, name)}  # loop-query: 还没写进 MR.ERP 的单，公司换了账本的才加锁改
         for row in rows:
+            if row.name in gone:
+                continue
             if row.ledger_reason == contracts.IMPORTING:
                 if row.ledger_sent_at and frappe.utils.get_datetime(row.ledger_sent_at) < stale:
                     _interrupted(doctype, row.name, stale)
@@ -648,6 +654,21 @@ def poll():
                 # 列出之后被转走的这一件领不到、什么都不改
                 dispatch(doctype, row.name)
         frappe.db.commit()
+
+
+def left_behind(doctype, name) -> bool:
+    """单据的账本是 MR.ERP、公司已改接 Express，还排着或停在要人选的：两种账本的巡检都不会再写它，标「已断开」（同断开 Express 时
+    `express.push.detach`，D-171），回标了没有。只是断开、还没接别的不标：重新接上同一本会接着写。正在导入的、结果不明的、写进去了的不动。"""
+    row = _row(doctype, name, ["company"])
+    if not row or not row.company or not frappe.db.get_value("ERP Company", row.company, "express_enabled"):
+        return False
+    row = _row(doctype, name, ["ledger_target", "ledger_state", "ledger_reason"], for_update=True)
+    waiting = row and row.ledger_target == contracts.LEDGER_MRERP and (
+        row.ledger_state == express_contracts.QUEUED and row.ledger_reason != contracts.IMPORTING
+        or row.ledger_state == express_contracts.HELD and row.ledger_reason == contracts.CHOICE)
+    if waiting:
+        _set(doctype, name, {"ledger_state": express_contracts.DETACHED, "ledger_reason": express_contracts.DISCONNECTED, "ledger_needed": None})
+    return bool(waiting)
 
 
 def _interrupted(doctype, name, stale):
@@ -662,4 +683,4 @@ def _interrupted(doctype, name, stale):
     return True
 
 
-__all__ = ["DIRECTIONS", "INVOICES", "STOCK", "answer", "dispatch", "handles", "new_units_of", "picked", "picked_for", "poll", "prepare", "queue", "release_kick", "run", "send", "units_of"]
+__all__ = ["DIRECTIONS", "INVOICES", "STOCK", "answer", "dispatch", "handles", "left_behind", "new_units_of", "picked", "picked_for", "poll", "prepare", "queue", "release_kick", "run", "send", "units_of"]

@@ -762,6 +762,20 @@ class ConclusionConflict(unittest.TestCase):
 
     LOST = {"status": "failed", "reason": "ERR_TECHNICAL: GET /: ConnectTimeout", "again": "retry", "menus": {}, "masters": {}}
 
+    def test_what_waits_for_mrerp_is_marked_once_the_company_is_on_express(self):
+        """D-171：公司改接 Express 以后，还排着、停在要人选的 MR.ERP 单两边都不会再写：标「已断开」；正在导入的、结果不明的、写成的不动；
+        只断开还没接别的，不标（重新接上同一本接着写）。"""
+        states = {"PUR-1": ("queued", ""), "PUR-2": ("held", contracts.CHOICE), "PUR-3": ("queued", contracts.IMPORTING), "PUR-4": ("held", contracts.UNKNOWN),
+                  "PUR-5": ("written", ""), "PUR-6": ("failed", "ERR_X")}
+        for express, changed in ((0, ()), (1, ("PUR-1", "PUR-2"))):
+            for name, (state, reason) in states.items():
+                doc(name=name, ledger_state=state, ledger_reason=reason, ledger_target="mrerp", ledger_sent_at=NOW)
+            DB.table("ERP Company")["CO-1"].update(mrerp_enabled=0, express_enabled=express)
+            push.poll()
+            for name, before in states.items():
+                row = DB.table(PURCHASE)[name]
+                self.assertEqual((row["ledger_state"], row["ledger_reason"]), ("detached", "express.disconnected") if name in changed else before, (express, name))
+
     def test_an_unreachable_mrerp_is_tried_again_by_the_poll_and_then_given_up(self):
         """12-26：连不上 → 仍排队中；没到点巡检不排、任务也领不到；到点再排再导，第 3 次才失败。每次只发一次导入，人点【重试】从头算。"""
         row = doc(ledger_state="queued", ledger_target="mrerp")
