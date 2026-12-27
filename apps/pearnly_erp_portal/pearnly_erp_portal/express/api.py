@@ -277,7 +277,7 @@ def _view(doctype, row):
     job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
     blocked = _party_blocked(doctype, row, job)
     needed = [{**item, "options": _options(item, data)} for item in (blocked or _needed(row))] \
-        if row.ledger_state == contracts.HELD else []
+        if row.ledger_state == contracts.HELD and row.get("ledger_target") != LEDGER_MRERP else []  # 到这里公司接的是 Express：MR.ERP 的旧题不再给选
     if needed:
         # 「选一次」的默认值与推荐排序同判定卡的预选（`precheck.recommended`，12-04；原来只有写账规则原样的 ``current``）
         from pearnly_erp_portal.express import precheck as write_precheck
@@ -510,6 +510,11 @@ def answer(doctype, name, answers):
             frappe.throw(_("Invalid request"))  # 只认停在单据上的那几项、这一项能选的值（记在公司上后再推一次）
         return _view(doctype, _document(doctype, name))
     _require_enabled(row)
+    if row.get("ledger_target") == LEDGER_MRERP:
+        # 停下时问的是 MR.ERP 的题，公司已改接 Express：答案不记（会记成 Express 的，下一张当真），标已断开（D-171）
+        mrerp_push.left_behind(doctype, name)
+        frappe.db.commit()
+        return _view(doctype, _document(doctype, name))
     job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
     blocked = _party_blocked(doctype, row, job)
     if row.ledger_state != contracts.HELD or (row.ledger_job and not blocked):

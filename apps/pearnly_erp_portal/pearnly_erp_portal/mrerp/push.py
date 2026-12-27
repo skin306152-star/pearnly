@@ -639,10 +639,7 @@ def poll():
                                                 "ledger_state": express_contracts.QUEUED, "status": "submitted"},
                               fields=["name", "ledger_reason", "ledger_sent_at"], order_by="modified asc",
                               limit_page_length=0)
-        held = frappe.get_all(doctype, filters={"ledger_target": contracts.LEDGER_MRERP, "ledger_state": express_contracts.HELD,  # bounded: 停在要人选的 MR.ERP 单  # loop-query: 几种单据各一次
-                                                "ledger_reason": contracts.CHOICE, "status": "submitted"}, fields=["name"], limit_page_length=0)
-        gone = {name for name in [row.name for row in [*held, *rows] if row.get("ledger_reason") != contracts.IMPORTING]
-                if left_behind(doctype, name)}  # loop-query: 还没写进 MR.ERP 的单，公司换了账本的才加锁改
+        gone = _leave_behind(doctype, rows)  # loop-query: 几种单据各一次
         for row in rows:
             if row.name in gone:
                 continue
@@ -656,8 +653,30 @@ def poll():
         frappe.db.commit()
 
 
+LEFT_REASONS = (contracts.CHOICE, *express_contracts.AUTO_RETRY_REASONS)
+
+
+def _leave_behind(doctype, rows) -> set:
+    """（每分钟，:func:`poll`）公司已改接 Express 的 MR.ERP 单标「已断开」（:func:`left_behind`），回标了哪几张。站点里没有接过 MR.ERP、现在接着
+    Express 的公司就不看。撞锁、出错的这一张下一分钟再来，不挡后面的。"""
+    if not frappe.get_all("ERP Company", filters={"express_enabled": 1, "mrerp_connection": ["is", "set"]}, fields=["name"], limit_page_length=1):
+        return set()
+    held = frappe.get_all(doctype, filters={"ledger_target": contracts.LEDGER_MRERP, "ledger_state": express_contracts.HELD,  # bounded: 停着等人的 MR.ERP 单
+                                            "ledger_reason": ["in", list(LEFT_REASONS)], "status": "submitted"}, fields=["name"], limit_page_length=0)
+    gone = set()
+    for name in [row.name for row in [*held, *rows] if row.get("ledger_reason") != contracts.IMPORTING]:
+        try:
+            if left_behind(doctype, name):  # loop-query: 只在有公司从 MR.ERP 改接 Express 的站点
+                gone.add(name)
+            frappe.db.commit()
+        except Exception:  # noqa: BLE001 — 撞锁等：下一分钟再标
+            frappe.db.rollback()
+            frappe.clear_messages()
+    return gone
+
+
 def left_behind(doctype, name) -> bool:
-    """单据的账本是 MR.ERP、公司已改接 Express，还排着或停在要人选的：两种账本的巡检都不会再写它，标「已断开」（同断开 Express 时
+    """单据的账本是 MR.ERP、公司已改接 Express，还排着、停在要人选或会自己再试的原因（没有账套……）上的：两种账本的巡检都不会再写它，标「已断开」（同断开 Express 时
     `express.push.detach`，D-171），回标了没有。只是断开、还没接别的不标：重新接上同一本会接着写。正在导入的、结果不明的、写进去了的不动。"""
     row = _row(doctype, name, ["company"])
     if not row or not row.company or not frappe.db.get_value("ERP Company", row.company, "express_enabled"):
@@ -665,7 +684,7 @@ def left_behind(doctype, name) -> bool:
     row = _row(doctype, name, ["ledger_target", "ledger_state", "ledger_reason"], for_update=True)
     waiting = row and row.ledger_target == contracts.LEDGER_MRERP and (
         row.ledger_state == express_contracts.QUEUED and row.ledger_reason != contracts.IMPORTING
-        or row.ledger_state == express_contracts.HELD and row.ledger_reason == contracts.CHOICE)
+        or row.ledger_state == express_contracts.HELD and row.ledger_reason in LEFT_REASONS)
     if waiting:
         _set(doctype, name, {"ledger_state": express_contracts.DETACHED, "ledger_reason": express_contracts.DISCONNECTED, "ledger_needed": None})
     return bool(waiting)

@@ -1191,6 +1191,9 @@ def link_mrerp(doctype, name, company, codes, prepared, book) -> None:
     told = ((prepared.get("payload") or {}).get("mappings") or {}).get(known_parties.MAPPING) or {}
     for subject in known_parties.written_new(told, prepared.get("direction"), codes.get("party")):
         choices.replace(company, "party", subject, choice_rules.NEW, codes["party"], mrerp_contracts.LEDGER_MRERP)  # loop-query: 同一家记过的几条（一般一条）
+    if _moved_on(company, mrerp_contracts.LEDGER_MRERP):
+        frappe.db.commit()  # 上面换过的答案；物料的单位、代码都不挂了
+        return
     items = codes.get("items") or []
     units = ((prepared.get("payload") or {}).get("mappings") or {}).get(new_units.MAPPING) or {}
     table = (mrerp_push.choices.observed(prepared["company"], book) or {}).get("unit") or []
@@ -1526,6 +1529,12 @@ def written_line_accounts(company, view):
             choices.remember(company, "account", subject, value, label)  # loop-query: 同上
 
 
+def _moved_on(company, wrote) -> bool:
+    """写成的是 ``wrote`` 那种账本，公司现在接着另一种（D-170）。都没接（刚断开）的不算：接回同一本时还用得着。"""
+    now = choices.ledger_kind(choices.company_ledger(company)) if wrote else ""
+    return bool(now) and now != wrote
+
+
 def link_party(doctype, name, company, code, wrote=""):
     """写进 Express 后，把单上还没挂码的对方档挂上电脑实际用的码（10-24 验收：手输新客户写进去后，同步回来又多一条）：
     这家公司已有挂这个码的档（选了现成档 / 同步先到）→ 单据改指那条，自动建的那条只这张单用过就停用；否则这条档只被这家
@@ -1533,7 +1542,7 @@ def link_party(doctype, name, company, code, wrote=""):
     ``wrote``：写成的是哪种账本。公司已换成另一种账本才到的回执不挂：那个编码不是现在这本账的（D-170）。"""
     party_doctype, field = PARTIES.get(doctype, (None, None))
     code = str(code or "").strip()
-    if wrote and wrote != ledger_of(company):
+    if _moved_on(company, wrote):
         return
     current = frappe.db.get_value(doctype, name, field) if party_doctype and code and company else None
     if not current:
@@ -1541,7 +1550,7 @@ def link_party(doctype, name, company, code, wrote=""):
     row = frappe.db.get_value(party_doctype, current, ["express_code", "express_company"], as_dict=True)
     if not row or row.express_code or (row.express_company or company) != company:
         return
-    ledger = ledger_of(company)
+    ledger = wrote or ledger_of(company)
     mapped = next((row.name for row in frappe.get_all(party_doctype, filters={"express_company": company, "express_code": code, "is_active": 1},
                                                       fields=["name", "express_code", "ledger"], limit_page_length=equal_rows.LIMIT)
                    if text_search.same(row.express_code, code)  # 库里「等于」不论泰文声调（D-118）
@@ -1598,7 +1607,7 @@ def link_products(doctype, name, company, codes, created=(), wrote=""):
     收银日汇总（P3x：库存单里新建的、收银卖的）只认领没在别家公司的仓里动过库存的本地档。这家公司已有挂这个码的档时不动（库存流水已记在本地档上，不改指）。逐行按序号对上（收银日汇总按品名）、
     品名（按 :func:`_book_name` 比）也一致才认。``created``（:func:`_created_items`）：账套里这件是照 ERP 的基本单位新建的，ERP 自己定的包装换算记下来，主档同步时留着（单位名改成了
     账套的也认得）。``wrote``：同 :func:`link_party`，换了账本以后才到的回执不挂。"""
-    if wrote and wrote != ledger_of(company):
+    if _moved_on(company, wrote):
         return
     lines = _product_lines(doctype, name) if company and isinstance(codes, list) else None
     if lines is None:

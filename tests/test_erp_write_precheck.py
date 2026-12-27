@@ -359,7 +359,7 @@ class Collect(Precheck):
                                 "stock": True}])
         held = self.write_prepare(body)
         item, = held["needed"]
-        row = types.SimpleNamespace(company="CO-1", ledger_state=E.HELD, ledger_job=None, ledger_book=key, ledger_reason=held["hold"],
+        row = types.SimpleNamespace(get=lambda key, default=None: None, company="CO-1", ledger_state=E.HELD, ledger_job=None, ledger_book=key, ledger_reason=held["hold"],
                                     ledger_needed=json.dumps(held["needed"]))
         fake.STATE.db.table(self.push.PURCHASE)["PI-1"] = {"name": "PI-1", **vars(row)}  # 答完放回排队前锁内重读的那一行
         pick = [{"kind": "item", "subject": item["subject"], "value": C.NEW}]

@@ -88,7 +88,8 @@ def ledger_kind(row) -> str:
     return "express" if row and row.get("express_enabled") else "mrerp" if row and row.get("mrerp_enabled") else ""
 
 
-def _company_ledger(company):
+def company_ledger(company):
+    """公司接账本的那几栏（:func:`ledger_kind` 读的）。"""
     return frappe.db.get_value("ERP Company", company, ["express_enabled", "express_linked_at", "mrerp_enabled", "mrerp_linked_at",
                                                         "mrerp_connection"], as_dict=True) if company else None
 
@@ -97,7 +98,7 @@ def _other_ledger(company):
     """回判断函数：这一条答案是不是换账本以前答的——答的是另一本账的编码，或「那本账里没有这一家」，换账本之后不算（12-27 D-139：选过的
     按公司记、不分账本）。按答的时候接的是哪种账本（``ledger``）比，断开再连同一本账的照旧算数（12-28 D-147，原来按接上的时刻比）。
     没记下账本的（断开着时答的、迁移时分不出的）仍按时刻：接过 MR.ERP 的公司，早于这次接上的不算。"""
-    row = _company_ledger(company)
+    row = company_ledger(company)
     now = ledger_kind(row)
     since = (row.get("express_linked_at") if now == "express" else row.get("mrerp_linked_at")) if now and row.get("mrerp_connection") else None
 
@@ -144,7 +145,7 @@ def remember(company, kind, subject, value, label=""):
     """记下一项（同一项再选就改这一行）。调用方已核过权限与值在账套里。"""
     name = _name(company, kind, subject)
     values = {"value": str(value or "")[:200], "label": str(label or "")[:200], "chosen_by": frappe.session.user,
-              "ledger": ledger_kind(_company_ledger(company))}
+              "ledger": ledger_kind(company_ledger(company))}
 
     def change(taken) -> bool:
         if taken or frappe.db.exists(CHOICE, name):
