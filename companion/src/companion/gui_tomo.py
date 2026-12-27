@@ -16,7 +16,7 @@
   快捷键 Ctrl+N 新对话、Ctrl+, 设置、Ctrl+R 重新加载、Ctrl+= / Ctrl+- / Ctrl+0 缩放。
 - 没有系统标题栏（同 Claude 桌面端，用户 2026-10-12）：对话页自己在顶上画菜单 / 侧栏 / 后退 / 前进与最小化 / 最大化 / 关闭，
   按钮经 tomo_bridge 的 window 调这里的 `window_action`。登录页等别的页面没有那一排，由这里画一条简洁标题栏（_ChromeBar）；
-  四周留几像素给系统原生的拉伸（最大化时去掉），贴边分屏照常。
+  最外几像素是盖在网页上的透明拉伸边（_Edges，最大化时去掉），贴边分屏照常。
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QFile, QIODevice, QLocale, QPoint, QRect, QSettings, QStandardPaths, Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPalette, QShortcut
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPalette, QRegion, QShortcut
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import (
     QWebEngineDownloadRequest,
@@ -223,8 +223,8 @@ def _fit_restored(window: QMainWindow) -> None:
         window.setWindowState(window.windowState() | Qt.WindowState.WindowMaximized)
 
 
-RESIZE_MARGIN = 4    # 无边框窗口四周留给系统拉伸的宽度（像素，最大化时为 0）
-# 窗口底色 / 字色跟对话页一致（frontend/assistant/src/globals.css 的 --cc-bg-app / --cc-ink，浅 / 深各一个），拉伸边、登录页标题栏
+RESIZE_MARGIN = 4    # 无边框窗口最外一圈能拉伸的宽度（像素，盖在网页上，不占网页的位置）
+# 窗口底色 / 字色跟对话页一致（frontend/assistant/src/globals.css 的 --cc-bg-app / --cc-ink，浅 / 深各一个），登录页标题栏
 # 与页面画出来之前的底色用它
 APP_BG = {"light": "#fcfcfb", "dark": "#151515"}
 APP_INK = {"light": "#0b0b0b", "dark": "#f0efec"}
@@ -262,21 +262,37 @@ _CURSORS = {
 }
 
 
-class _Frame(QWidget):
-    """窗口内容外面一圈：鼠标在边上时给拉伸光标，按下交给系统拉伸（窗口没有系统边框）。"""
+class _Edges(QWidget):
+    """盖在网页最外一圈上的透明拉伸边：鼠标在边上时给拉伸光标，按下交给系统拉伸（窗口没有系统边框）。
 
-    def __init__(self, window: "TomoWindow") -> None:
-        super().__init__(window)
+    网页铺满整个窗口、不给拉伸边让位置：让出来的那一圈网页画不到，开弹窗时遮罩盖不住它，四周留一圈亮边（用户 12-27）。
+    中间用遮罩（mask）挖空，不挡网页的点击；最大化时没有拉伸边，收起。"""
+
+    def __init__(self, window: "TomoWindow", over: QWidget) -> None:
+        super().__init__(over)
         self._window = window
         self.setMouseTracking(True)
+        over.installEventFilter(self)
+        self._cover()
+
+    def _cover(self) -> None:
+        rect = self.parentWidget().rect()
+        self.setGeometry(rect)
+        m = RESIZE_MARGIN
+        self.setMask(QRegion(rect).subtracted(QRegion(rect.adjusted(m, m, -m, -m))))
+        self.raise_()
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self.parent() and event.type() == QEvent.Type.Resize:
+            self._cover()
+        return False
 
     def mouseMoveEvent(self, event) -> None:
-        edges = Qt.Edge(0) if self._window.isMaximized() else _edges(self, event.position().toPoint())
-        self.setCursor(_CURSORS.get(edges, Qt.CursorShape.ArrowCursor))
+        self.setCursor(_CURSORS.get(_edges(self, event.position().toPoint()), Qt.CursorShape.ArrowCursor))
 
     def mousePressEvent(self, event) -> None:
         edges = _edges(self, event.position().toPoint())
-        if event.button() == Qt.MouseButton.LeftButton and edges and not self._window.isMaximized():
+        if event.button() == Qt.MouseButton.LeftButton and edges:
             self._window.windowHandle().startSystemResize(edges)
 
 
@@ -369,13 +385,15 @@ class TomoWindow(QMainWindow):
         self.page.urlChanged.connect(self._chrome_for)
         self.page.loadFinished.connect(self._loaded)
         self.loading: _Loading | None = _Loading(self.view, icon)
-        self.frame = _Frame(self)
+        self.frame = QWidget(self)
         column = QVBoxLayout(self.frame)
+        column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
         self.chrome = _ChromeBar(self, icon)
         column.addWidget(self.chrome)
         column.addWidget(self.view, 1)
         self.setCentralWidget(self.frame)
+        self.edges = _Edges(self, self.frame)
         self._fit_frame()
         if bridge is not None:
             self.channel = QWebChannel(self.page)
@@ -424,8 +442,7 @@ class TomoWindow(QMainWindow):
             self.showMaximized()
 
     def _fit_frame(self) -> None:
-        margin = 0 if self.isMaximized() or self.isFullScreen() else RESIZE_MARGIN
-        self.frame.layout().setContentsMargins(margin, margin, margin, margin)
+        self.edges.setVisible(not (self.isMaximized() or self.isFullScreen()))
         palette = self.frame.palette()
         palette.setColor(QPalette.ColorRole.Window, QColor(APP_BG[_scheme()]))
         self.frame.setAutoFillBackground(True)

@@ -717,3 +717,73 @@ def test_the_cc_window_shows_the_chat_background_not_white_before_the_page_paint
     assert light == gui_tomo.APP_BG["light"]
     assert dark == gui_tomo.APP_BG["dark"]   # 跟着系统换成深色
     assert early and set(early) == {gui_tomo.APP_BG["light"]}, early   # 页面没回来时一帧白都没有
+
+
+# 用户 12-27：开着「选择公司」时窗口四周留一圈亮边。原来网页四周让出 4 像素给拉伸，那一圈是外壳画的浅底色，网页的遮罩盖不到。
+_COVERED = r"""
+import sys, tempfile, time
+from pathlib import Path
+sys.path.insert(0, ".")
+tmp = Path(tempfile.mkdtemp())
+from src.companion.gui_font import qt_app
+app = qt_app()
+from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt
+from PySide6.QtGui import QIcon, QMouseEvent
+from src.companion import gui_tomo
+gui_tomo.APPDATA_DIR = tmp
+gui_tomo.QSettings = lambda *args: QSettings(str(tmp / "tomo.ini"), QSettings.Format.IniFormat)
+page = "data:text/html,<body style='margin:0;background:white'><div style='position:fixed;inset:0;background:rgb(100,100,100)'></div></body>"
+gui_tomo.tomo_links.resume_url = lambda saved, saved_entry=None, env=None: page
+gui_tomo.tomo_links.route = lambda url: "load"
+gui_tomo.tomo_links.is_chat = lambda url: True
+pulled = []
+
+
+class Handle:
+    def startSystemResize(self, edges):
+        pulled.append(edges)
+
+
+def pump(seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        app.processEvents(); time.sleep(0.01)
+
+
+window = gui_tomo.TomoWindow(lang="zh", icon=QIcon(), notify=lambda *a, **k: None, bridge=None)
+window.show()
+for size in ((900, 640), (760, 580)):   # 改过大小以后也要贴着边
+    window.resize(*size)
+    for _ in range(60):
+        pump(0.1)
+        image = window.grab().toImage()
+        if window.loading is None and image.pixelColor(image.width() // 2, image.height() // 2).red() == 100:
+            break
+w, h = image.width(), image.height()
+seen = {image.pixelColor(x, y).name() for x in (0, 1, w // 2, w - 2, w - 1) for y in (0, 1, h // 2, h - 2, h - 1)}
+window.windowHandle = lambda: Handle()
+for x, y in ((1, 200), (window.width() - 2, 200), (200, window.height() - 2), (1, 1), (300, 300)):
+    target = window.childAt(x, y)
+    at = QPointF(target.mapFrom(window, QPoint(x, y)))
+    if isinstance(target, type(window.edges)):
+        target.mousePressEvent(QMouseEvent(QEvent.Type.MouseButtonPress, at, Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
+                                           Qt.KeyboardModifier.NoModifier))
+    else:
+        pulled.append("page")
+window.showMaximized(); pump(0.3)
+print("RESULT", ",".join(sorted(seen)), "|".join(str(getattr(one, "value", one)) for one in pulled), window.edges.isVisible())
+window.shutdown()
+"""
+
+
+def test_the_page_reaches_every_edge_so_a_dialog_backdrop_leaves_no_light_ring():
+    pytest.importorskip("PySide6.QtWebEngineWidgets")
+    import os
+
+    out = subprocess.run([sys.executable, "-c", _COVERED], cwd=COMPANION, capture_output=True, text=True,
+                         timeout=120, env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software",
+                                           "QTWEBENGINE_CHROMIUM_FLAGS": "--disable-gpu"})   # 离屏没有显卡：不关掉画出来是白的
+    result = [line for line in out.stdout.splitlines() if line.startswith("RESULT")]
+    assert result, out.stderr[-2000:]
+    # 四边四角都是遮罩的颜色；左、右、下、左上角按下能拉伸，中间按下是网页的；最大化时没有拉伸边
+    assert result[0] == "RESULT #646464 2|4|8|3|page False"
