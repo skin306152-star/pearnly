@@ -26,6 +26,7 @@ from pearnly_core.express_operator.menu_choice import KIND as OPERATOR_FORM
 from pearnly_core.express_rules.push.choices import (DETAIL, KINDS as RULE_KINDS, UNIT, is_document_subject, several_party_taxes,
                                                      stale_party_subject)
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
+from pearnly_core.transaction import keyed
 
 # 记得住的类：写账规则那几类（`express_rules.push.choices.KINDS`）+ 代录子菜单选哪一项（``operator_form``，归类键 = 单据种类、
 # 值 = 菜单文字，评估 2026-11-05 修法 D）。``operator_form`` 不是写账规则：不进 `remembered`（推送判定、自动推指纹的输入照旧），
@@ -146,6 +147,11 @@ def latest(connection, account_sets, kind, subjects) -> dict:
 
 
 def record(connection, account_set, kind, subject, value, label="", only_if=None):
+    """:func:`_record`；两个人同一刻记同一项时后到的改成它的值，不报「已存在」（12-28，`transaction.keyed`）。"""
+    return keyed.write(lambda taken: _record(connection, account_set, kind, subject, value, label, only_if, taken))
+
+
+def _record(connection, account_set, kind, subject, value, label, only_if, taken):
     """记一个选择（同键覆盖）；返回是否有变化。``only_if``：给了就只在这一项此刻（加锁读出）仍是这个值时才改（收写成回执时把记成
     「新建」的对方改成回执带回的码：期间有人改过就不覆盖，`push.native.completion`）。"""
     if kind in KINDS and (not isinstance(subject, str) or not subject.strip()):
@@ -157,7 +163,7 @@ def record(connection, account_set, kind, subject, value, label="", only_if=None
         frappe.throw(_("connection.config_invalid"))
     account_set = normalize_express_account_key(account_set)
     name = _key(connection, account_set, kind, subject)
-    existing = frappe.db.exists(DOCTYPE, name)
+    existing = taken or frappe.db.exists(DOCTYPE, name)
     doc = frappe.get_doc(DOCTYPE, name, for_update=True) if existing else frappe.get_doc({
         "doctype": DOCTYPE, "input_key": name, "connection": connection, "account_set": account_set,
         "kind": kind, "subject": subject, "record_revision": 0})

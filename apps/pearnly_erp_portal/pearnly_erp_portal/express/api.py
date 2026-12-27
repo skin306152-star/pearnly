@@ -565,7 +565,7 @@ def _saved(doctype, name) -> dict:
     requeued = push.requeue_answered(doctype, name)
     frappe.db.commit()
     if requeued:
-        push.send(doctype, name)
+        push.send_answered(doctype, name)
     return _view(doctype, _document(doctype, name))
 
 

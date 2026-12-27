@@ -336,6 +336,7 @@ def _frappe(hooks=None, attrs=None, site="cowork.pearnly.com"):
     frappe.local = ns(site=site)
     frappe.session = ns(user="a@example.com")
     frappe.db = ns(savepoint=lambda name: None, rollback=lambda save_point=None: None)
+    frappe.local = ns(message_log=[])
     frappe.logged = logged
     utils = types.ModuleType("frappe.utils")
     utils.get_datetime = lambda value: value if isinstance(value, dt.datetime) else dt.datetime.fromisoformat(str(value))

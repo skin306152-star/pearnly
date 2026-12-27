@@ -23,6 +23,7 @@ import frappe
 
 from pearnly_core.express_operator.menu_choice import KIND as OPERATOR_FORM
 from pearnly_core.express_rules.push import choices as choice_rules
+from pearnly_core.transaction import keyed
 
 CHOICE = "ERP Express Choice"
 # 代录中途配方外的业务选择框（CC 桌面版 1.12.23）：对象 = 框指纹（16 位十六进制），值 = 人选的按钮原文；按公司记（同一家公司同一个框
@@ -144,15 +145,21 @@ def remember(company, kind, subject, value, label=""):
     name = _name(company, kind, subject)
     values = {"value": str(value or "")[:200], "label": str(label or "")[:200], "chosen_by": frappe.session.user,
               "ledger": ledger_kind(_company_ledger(company))}
-    if frappe.db.exists(CHOICE, name):
-        doc = frappe.get_doc(CHOICE, name)
-        doc.update(values)
-        doc.save(ignore_permissions=True)
+
+    def change(taken) -> bool:
+        if taken or frappe.db.exists(CHOICE, name):
+            doc = frappe.get_doc(CHOICE, name, for_update=True)
+            doc.update(values)
+            doc.save(ignore_permissions=True)
+            return False
+        doc = frappe.get_doc({"doctype": CHOICE, "name": name, "company": company, "kind": kind, "subject": subject,
+                              **values})
+        doc.flags.name_set = True
+        doc.insert(ignore_permissions=True, set_name=name)
+        return True
+
+    if not keyed.write(change):  # 两个人同一刻答同一题：后到的改成它的值，不报「已存在」（12-28）
         return
-    doc = frappe.get_doc({"doctype": CHOICE, "name": name, "company": company, "kind": kind, "subject": subject,
-                          **values})
-    doc.flags.name_set = True
-    doc.insert(ignore_permissions=True, set_name=name)
     if kind in PER_DOCUMENT:
         _prune_per_document(company, kind)
     elif kind in ("party", SLIP_VAT) and choice_rules.is_document_subject(subject):
