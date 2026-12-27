@@ -7,7 +7,7 @@
 # instead of the sum. The image is still published only when every lane passes (the publish step comes
 # after this one), and the workflow's `always()` steps remove both laboratories.
 #
-# A fourth lane, sites (server tests that need a real ERP / Cowork / billing Site, 12-24), is on trial: branch
+# A fourth lane, sites (server tests that need a real ERP / Cowork / DMS / billing Site, 12-24), is on trial: branch
 # pushes run it on a machine of its own (candidate-offline.yml), `parallel` and the production build do not, so it
 # cannot hold back a release yet. Once three GitHub runs in a row on the integration head are green, add it to
 # `parallel` and register it in scripts/release-gates.json and scripts/release-preflight.py.
@@ -150,7 +150,7 @@ sites() {
   export PEARNLY_REGRESSION_LAB_IMAGE="$IMAGE" REGRESSION_LAB_PORT="${REGRESSION_LAB_PORT:-18761}" \
     REGRESSION_LAB_PORT_COWORK="${REGRESSION_LAB_PORT_COWORK:-18762}" REGRESSION_LAB_PORT_DMS="${REGRESSION_LAB_PORT_DMS:-18763}"
   run "${SITES[@]}" up -d --wait
-  run "${SITES[@]}" exec -T bench env/bin/python /workspace/scripts/regression/lab_init.py erp.regression.localhost cowork.regression.localhost
+  run "${SITES[@]}" exec -T bench env/bin/python /workspace/scripts/regression/lab_init.py erp.regression.localhost cowork.regression.localhost dms.regression.localhost
   run "${SITES[@]}" exec -T bench env/bin/python /workspace/scripts/regression/site_tests.py regression
 }
 
