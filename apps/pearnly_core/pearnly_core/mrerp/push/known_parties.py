@@ -119,6 +119,17 @@ class Directory:
         listed = listing(self.reader.listbox(_MODULE[side]))
         return None if listed is None else {code for code, _label in listed.values()}
 
+    def tax_of(self, side, code) -> Optional[str]:
+        """这个编码此刻的税号（现读那一份资料，约 0.02 秒，不为它整份导出）；列表里没有这个编码回空串，读不到回 None。"""
+        listed = listing(self.reader.listbox(_MODULE[side]))
+        if listed is None:
+            return None
+        ident = next((ident for ident, (found, _label) in listed.items() if found == code), None)
+        if ident is None:
+            return ""
+        record = self.reader.record(_MODULE[side], ident)
+        return str(record[_TAX] or "").strip() if isinstance(record, list) and len(record) > _BRANCH else None
+
     def _read(self, side):
         listed = listing(self.reader.listbox(_MODULE[side]))
         if listed is None:
@@ -176,12 +187,13 @@ class Directory:
 # ── 这张票是哪一家 ──────────────────────────────────────────────────────────
 
 
-def frozen(fields: Mapping[str, Any], direction: str, remembered_party: Mapping[str, str], code: str = "") -> Dict[str, Any]:
-    """准备推送时冻结进载荷的：出题用的票面（只留认对方要的几栏）与记过的相关答案。``code``：产品自己的主档已定的编码。"""
+def frozen(fields: Mapping[str, Any], direction: str, remembered_party: Mapping[str, str], code: str = "", tax: str = "") -> Dict[str, Any]:
+    """准备推送时冻结进载荷的：出题用的票面（只留认对方要的几栏）与记过的相关答案。``code``：产品自己的主档已定的编码，``tax``：那一档
+    在产品主档里的税号（导入那一步核是不是还是同一家）。"""
     side = "buyer" if direction == "sales" else "seller"
-    keys = [f"{side}_{key}" for key in ("name", "tax", "branch", "branch_text")] + ["buyer_customer_no", "ticket_key", "party_code", "party_picked"]
+    keys = [f"{side}_{key}" for key in ("name", "tax", "branch", "branch_text")] + ["buyer_customer_no", "ticket_key", "party_code", "party_code_tax", "party_picked"]
     return {"fields": {key: fields[key] for key in keys if fields.get(key) not in (None, "")},
-            "answers": rules.party_answers(remembered_party, fields, direction), **({"code": code} if code else {})}
+            "answers": rules.party_answers(remembered_party, fields, direction), **({"code": code} if code else {}), **({"code_tax": tax} if code and tax else {})}
 
 
 STOP_TEXT = "the party needs a choice among the records already in MR.ERP"
@@ -203,13 +215,20 @@ def settle(history: Dict[str, Any], mappings: Mapping[str, Any], direction: str,
     现读了名录的，不论停不停都交回这张票的那一组（:func:`related`）：存回去盖掉旧的，回来出题照现在的样子。"""
     told = (mappings or {}).get(MAPPING) or {}
     if told.get("code"):
-        # 产品按自己同步来的主档已经定了（ERP）：只核这个编码此刻还在不在列表里，不为它取税号
+        # 产品按自己同步来的主档已经定了（ERP）：核这个编码此刻还在不在列表里、是不是同一家（D-139：同期接着两本账套、或主档还没跟上时，
+        # 这本里同一个编码可能是税号不同的另一家）。是另一家就不照它，往下按现读的名录再认
         codes = directory.codes(SIDES[direction])
         if codes is None:
             return masters.UNREADABLE, []
         if told["code"] in codes:
-            history[PICKED] = told["code"]
-            return "", []
+            wanted, now = rules.digits(told.get("code_tax")), ""
+            if len(wanted) == 13:  # 没有税号的比不出来，不为它多读
+                now = directory.tax_of(SIDES[direction], told["code"])
+                if now is None:
+                    return masters.UNREADABLE, []
+            if not rules.other_tax(wanted, now):
+                history[PICKED] = told["code"]
+                return "", []
     rows = directory.rows(SIDES[direction])
     if rows is None:
         return masters.UNREADABLE, []

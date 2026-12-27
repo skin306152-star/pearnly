@@ -247,6 +247,46 @@ def several_party_question(fields, direction, rows) -> Optional[Dict[str, Any]]:
             **({"mark": shown} if shown else {})}
 
 
+def other_tax(one, two) -> bool:
+    """两个税号都是 13 位、而且不同：不是同一家。有一边没有、是旧的 10 位税号、或填的是 13 个 0（散客档常这样）：比不出来，不算。"""
+    one, two = digits(one), digits(two)
+    return len(one) == 13 == len(two) and one != two and bool(one.strip("0")) and bool(two.strip("0"))
+
+
+def same_coded_party(old, new, *, same_book) -> bool:
+    """产品主档里带着这个编码的一档 ``old`` 与账本里这个编码现在的一行 ``new``（``{name, tax_id}``）是不是同一家。
+    - 同一种账本（``same_book``）：编码就是凭据，只有税号、名称都不同才是编码被别家用了；
+    - 公司换过账本：编码相同说明不了什么，税号不同就不是；税号相同，或比不出税号而名称相同，才算。"""
+    named = norm_name(old.get("name")) == norm_name(new.get("name"))
+    differ = other_tax(old.get("tax_id"), new.get("tax_id"))
+    if same_book:
+        return named or not differ
+    tax = digits(old.get("tax_id"))
+    return not differ and (named or len(tax) == 13 and bool(tax.strip("0")) and tax == digits(new.get("tax_id")))
+
+
+def picked_party(fields, direction, answers) -> bool:
+    """单上挂着的对方档是人选定的，不是系统按税号、名称自动挂的：提交前的表单里人在客户 / 供应商栏选的（``party_picked``），或已记成这张票
+    自己的答案（:func:`party_document_subject`，ERP `express.push.remember_picked_party`）。``answers``：``{归类键: 值}``。"""
+    code = str(fields.get("party_code") or "").strip()
+    return bool(code) and (fields.get("party_picked") is True
+                           or str((answers or {}).get(party_document_subject(fields, direction)) or "").strip() == code)
+
+
+def _another_party(fields, direction, rows, answers) -> Optional[Dict[str, Any]]:
+    """单上带的编码在这本账套里是税号不同的另一家时，回那一档（12-27 D-139：公司换了账本，两边都有 S001、却是两家）；同一家、比不出来回 None。
+    - 单上挂的档自己的税号（``party_code_tax``）与账套里这个编码的不同：编码指的已不是挂的那一家，人选过也不算；
+    - 票面税号与账套里的不同：系统自动挂的不算；人在单上选定的照人选的（票面税号可能读错一位）。
+    这张票出题后答的就是这个编码（:func:`picked_party`）：照答案，不再问。"""
+    code = str(fields.get("party_code") or "").strip()
+    row = next((row for row in rows or () if str(row.get("code") or "").strip() == code), None) if code else None
+    if row is None or str((answers or {}).get(party_document_subject(fields, direction)) or "").strip() == code:
+        return None
+    if other_tax(fields.get("party_code_tax"), row.get("tax_id")):
+        return row
+    return row if other_tax(_party(fields, direction)[1], row.get("tax_id")) and not picked_party(fields, direction, answers) else None
+
+
 def _several_parties(fields, direction, tax, branch, name, same_tax, remembered, chosen, used, applied, needed) -> None:
     """同税号几个对方档（`resolve` 的一段，12-14 用户：分店是主档信息，每批必选、不记忆）：只认这张票自己答过的（键带这张票，
     `party_document_subject`）；任何记住的对应、旧的总店键、写法回退、公司规则一律不用，不预选；没答就出题（一批里按
@@ -471,10 +511,24 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
     rows = _rows(config.get(side_key))
     same_tax = several_party_rows(config, direction, tax)
     subject = party_subject(direction, tax, branch, name)
+    another = _another_party(fields, direction, rows, remembered.get("party"))
+    # 编码指的就是单上挂的那一家（档的税号对得上），只是票面税号不同；或票面税号自己校验位就不对：说不准，让人定，不自动新建
+    unsure = another is not None and (_misread(tax) or bool(digits(fields.get("party_code_tax")))
+                                      and not other_tax(fields["party_code_tax"], another.get("tax_id")))
+    if another is not None:
+        fields = {**fields, "party_code": ""}  # 编码是另一家的：当单上没带编码，照票面的税号、名称认
     pinned = str(fields.get("party_code") or "").strip()
     if len(same_tax) >= 2:
         # 同税号几个档（连锁按送货分店建档，12-14 生产错配）：只认人确认过的、记在这张票上的对应
         _several_parties(fields, direction, tax, branch, name, same_tax, remembered, chosen, used, applied, needed)
+        return
+    document = party_document_subject(fields, direction)
+    own = str((remembered.get("party") or {}).get(document) or "").strip() if unsure else ""
+    if own == NEW or own in _codes(rows):
+        applied["party"] = own  # 下面「说不准」那一题答过了：只管这一张
+        if own == NEW:
+            applied["party_subject"] = document
+        used("party", document)
         return
     if direction == "sales" and not pinned and fields.get("walk_in"):
         _walk_in_customer(config, remembered, applied, needed, book, name, day=fields["walk_in"] == POS_DAY)
@@ -530,7 +584,10 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
         # 完全同名、税号却与票面不同的档：可能是别家，也可能是票面税号读错了一位（校验位只有一位，读错仍有约一成能过校验）——
         # 不自动新建，列进候选让人定（12-15 主会话：自动新建会在真账套里凭空多一个重名、税号错的档）
         candidates = same_entity_possible(similar, tax) + same_name_other_tax(similar, tax, name)
-        if candidates:
+        if unsure and not candidates:
+            needed.append({"kind": "party", "subject": document, "label": name, "similar": True,
+                           "options": _party_options([*same_tax, another]) + [{"code": NEW}], "current": ""})
+        elif candidates:
             # ``similar``：候选只是名称相近（不是同税号的档），预选不推荐（`write_precheck.preselect._party`）
             needed.append({"kind": "party", "subject": subject, "label": name, "similar": True,
                            "options": _party_options(candidates) + [{"code": NEW}], "current": value or ""})
@@ -1365,7 +1422,7 @@ def _sales_service_vat(fields, posting_kind, config, applied, needed, chosen, us
 
 def _supplier_verdict(rows, fields, applied, tax, branch) -> Optional[str]:
     """这家供应商在账套里的口径串（主档行的 ``srv``）；没有这家（新供应商）回 ""；同税号几个档还没选定回 None（先问对方档）。"""
-    code = str(fields.get("party_code") or applied.get("party") or "").strip()
+    code = str(applied.get("party") or fields.get("party_code") or "").strip()
     if code and code != NEW:
         row = next((row for row in rows if str(row["code"]).strip() == code), None)
         return service_vat.verdict(str((row or {}).get("srv") or ""))
@@ -1386,7 +1443,7 @@ def _input_vat_history(config, fields, applied, tax, branch) -> str:
     rows = [row for row in _rows(config.get("reported_suppliers")) if input_vat.KEY in row]
     if not rows:
         return ""
-    code = str(fields.get("party_code") or applied.get("party") or "").strip()
+    code = str(applied.get("party") or fields.get("party_code") or "").strip()
     if code and code != NEW:
         row = next((row for row in rows if str(row["code"]).strip() == code), None)
         return str((row or {}).get(input_vat.KEY) or "")
@@ -1547,6 +1604,13 @@ def same_entity_possible(rows, tax) -> list:
     if len(wanted) != 13 or not valid_tax_id(wanted):
         return list(rows or ())
     return [row for row in rows or () if len(digits(row.get("tax_id"))) != 13 or digits(row.get("tax_id")) == wanted]
+
+
+def _misread(tax) -> bool:
+    """13 位税号的校验位不对：多半读错了一位。"""
+    from pearnly_core.tax_documents.amounts import valid_tax_id
+
+    return len(digits(tax)) == 13 and not valid_tax_id(digits(tax))
 
 
 def _answerable(rows, value, tax, name) -> bool:

@@ -48,7 +48,7 @@ def _book_party(company, tax, options, day):
     return book_match.party("supplier", company, tax, branch, day)
 
 
-SUPPLIER_PARTY_FIELDS = ("express_code", "supplier_name", "tax_id", "branch_no")
+SUPPLIER_PARTY_FIELDS = ("express_code", "ledger", "supplier_name", "tax_id", "branch_no")
 
 
 def _supplier_key(payload, company=None, *, claim=True, pick=False):
@@ -206,11 +206,14 @@ def post(payload, *, request_id, name=None, amended_from=None, finalize=None, al
                 if existing.request_hash != fingerprint:
                     frappe.throw(_("Request ID already exists"))
                 return {"name": existing.name, "status": existing.status, "duplicate": True}
+            picked = bool(payload.get("supplier"))
             result = _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate, pick_party, ledger_voided)
+            if picked and not pick_party:
+                express_push.remember_picked_party("Purchase Document", result["name"])  # LINE / CC 里人选的对方；下面转记的逐张答案更近，以它为准
             if finalize:
                 finalize(result)
-            if pick_party:
-                # 人在栏里选的档：几个档时记成这张票的答案（写账规则不认单上挂的码，12-14）
+            if pick_party and picked:
+                # 人在栏里选的档：存下的单分不出是人选的还是系统挂的，要分得出时记成这张票的答案（12-14、12-27 D-139 / D-140）
                 express_push.remember_picked_party("Purchase Document", result["name"])
             express_push.queue("Purchase Document", result["name"])  # 接了 Express 的站点：提交后交给事务所的账本
             frappe.db.commit()

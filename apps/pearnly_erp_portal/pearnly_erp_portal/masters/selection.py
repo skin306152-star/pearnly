@@ -3,6 +3,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.desk import equal_rows, text_search
+from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_erp_portal.access import guard, rules
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.masters import access as master_access
@@ -31,14 +32,14 @@ def for_company(rows, company):
     return own or [row for row in rows if not row.get(master_access.OWNER)]
 
 
-def match_party(kind, name, *, tax_id=None, branch_type=None, branch_no=None, company=None, ambiguous="throw"):
+def match_party(kind, name, *, tax_id=None, branch_type=None, branch_no=None, company=None, ambiguous="throw", not_tax=None):
     """Resolve only an unambiguous active master; a tax identity outranks spelling.
 
     按税号认出几条（连锁按送货分店在 Express 建了几个档，同税号、分店号常都空）时不挑「名称相同 / 最近用过」的那条（12-14：
     那是猜，生产把一个分店的档套到了别的分店）：照 ``ambiguous`` 报错或回 None，挂哪个 Express 档在写账时按票面记号问、记住。
 
     ``company``：按 :func:`for_company` 只在这家公司该用的档里认。``ambiguous="none"``：认出几条时不报错、回 None
-    （识别后预选用，交给人选）。"""
+    （识别后预选用，交给人选）。``not_tax``：按名称认时票面上读到的税号，登记着另一个 13 位税号的档不认。"""
     doctype, title, _codes = KINDS[kind]
     filters = {"is_active": 1}
     if tax_id:
@@ -51,9 +52,10 @@ def match_party(kind, name, *, tax_id=None, branch_type=None, branch_no=None, co
         filters[title] = name
     else:
         return None
-    rows = frappe.get_all(doctype, filters=filters, fields=["name", master_access.OWNER, title], limit_page_length=50)
+    rows = frappe.get_all(doctype, filters=filters, fields=["name", master_access.OWNER, title, "tax_id", "express_code"], limit_page_length=50)
     if not tax_id:
         rows = [row for row in rows if text_search.same(row.get(title), name)]  # 库里「等于」不论泰文声调（D-118）
+        rows = [row for row in rows if not choice_rules.other_tax(row.get("tax_id"), not_tax)]
     rows = for_company(rows, company)
     if len(rows) > 1 and not tax_id:
         rows = _in_use(kind, rows, name, title, company)

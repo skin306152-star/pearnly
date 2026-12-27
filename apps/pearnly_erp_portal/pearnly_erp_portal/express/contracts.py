@@ -459,7 +459,10 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
             **({"ticket": str(ticket)[:60]} if ticket else {}),
             **({"unnumbered": True} if unnumbered else {}),
             "company": {"tax_id": tax13(company.get("tax_id")), "branch": branch5(company.get("branch"))},
-            "party": {"code": str(party.get("code") or "").strip()[:20], "name": str(party.get("name") or "").strip()[:200],
+            "party": {"code": str(party.get("code") or "").strip()[:20],
+                      # 挂的那份档自己的税号（票面税号可以被人改过）：账套里同一个编码是不是还是这一家，按它核（D-139）
+                      **({"code_tax": tax13(party.get("code_tax"))} if party.get("code") and tax13(party.get("code_tax")) else {}),
+                      "name": str(party.get("name") or "").strip()[:200],
                       "tax_id": tax13(party.get("tax_id")), "branch": branch5(party.get("branch")),
                       # 票面对方记号（客户编号 / 分店原文，12-14）：同税号几个 Express 档时按它问、记
                       **{key: str(party[key]).strip()[:80] for key in ("customer_no", "branch_text")
@@ -630,6 +633,7 @@ def pages(doc: dict) -> list:
         f"{them}_name": party["name"], f"{them}_tax": party["tax_id"], f"{them}_branch": party["branch"],
         f"{us}_tax": own["tax_id"], f"{us}_branch": own["branch"],
         "party_code": party["code"],
+        **({"party_code_tax": party["code_tax"]} if party.get("code_tax") else {}),
         **({"party_picked": True} if party.get("picked") is True else {}),
         **({"walk_in": party["walk_in"]} if party.get("walk_in") else {}),
         f"{them}_branch_text": party.get("branch_text") or "",

@@ -233,9 +233,31 @@ class ErpPickedAndRequeued(unittest.TestCase):
             self.assertTrue(self.run_with(self.patched(True, doc), lambda: erp_push.remember_picked_party(erp_push.SALES, "S1")))
             fields = erp_push.contracts.pages(erp_push.contracts.checked(doc))[0]["fields"]
             remember.assert_called_once_with("CO", "party", C.party_document_subject(fields, "sales"), "C-1", "Sample Mart")
-        with mock.patch.object(erp_push.choices, "remember") as remember:
+        # 只有一个档：这一家以前答过别的、或票面税号与选的档不同，存下的单看不出是人选的，也记下（12-27 D-139 / D-140）
+        other = {**doc, "party": {**doc["party"], "code_tax": "0105558000001"}}
+        for answered, face, wanted in ((C.NEW, doc, True), ("C-9", doc, True), ("C-1", doc, False), ("", other, True), ("", doc, False)):
+            with mock.patch.object(erp_push.choices, "remember") as remember, \
+                    mock.patch.object(erp_push.choices, "chosen", return_value=answered):
+                self.assertEqual(self.run_with(self.patched(False, face), lambda: erp_push.remember_picked_party(erp_push.SALES, "S1")), wanted,
+                                 (answered, wanted))
+                self.assertEqual(remember.call_count, int(wanted))
+        with mock.patch.object(erp_push.choices, "remember") as remember, mock.patch.object(erp_push.choices, "chosen", return_value=""):
             self.assertFalse(self.run_with(self.patched(False, doc), lambda: erp_push.remember_picked_party(erp_push.SALES, "S1")))
             remember.assert_not_called()
+
+    def test_a_document_submitted_before_keeps_the_party_it_carries(self):
+        """上线迁移（D-139 / D-140）：还没写成的旧单补记用挂着的那个；几个同税号档的、答过的、接过 MR.ERP 的公司不补。"""
+        doc = erp_document("C-1")
+        own = C.party_document_subject(erp_push.contracts.pages(erp_push.contracts.checked(doc))[0]["fields"], "sales")
+        for several, answered, linked, wanted in ((False, "", None, True), (True, "", None, False), (False, "C-1", None, False), (False, "", "CONN", False)):
+            patches = self.patched(several, doc)
+            real = patches[0].new.get_value.side_effect
+            patches[0].new.get_value.side_effect = lambda asked, name, fields=None, *args, **kwargs: \
+                linked if fields == "mrerp_connection" else real(asked, name, fields, *args, **kwargs)  # noqa: B023
+            chosen = lambda _company, _kind, subject: answered if subject == own else C.NEW  # noqa: B023,E731
+            with mock.patch.object(erp_push.choices, "remember") as remember, mock.patch.object(erp_push.choices, "chosen", chosen):
+                self.assertEqual(self.run_with(patches, lambda: erp_push.keep_attached_party(erp_push.SALES, "S1")), wanted, (several, answered, linked))
+                self.assertEqual([call.args[2:4] for call in remember.call_args_list], [(own, "C-1")] if wanted else [])
 
     def test_a_queued_job_of_several_records_is_cancelled_and_prepared_again(self):
         with mock.patch.object(erp_push.jobs, "cancel") as cancel, mock.patch.object(erp_push, "_set") as set_state:

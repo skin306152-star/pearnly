@@ -733,6 +733,52 @@ class MasterSync(Base):
         self.sync._parties("ERP Supplier", "CO-1", "T.9", rows, self.sync._supplier_fields)
         self.assertEqual(fake.STATE.db.table("ERP Supplier")[made]["supplier_name"], "ร้านลีฟทดสอบ 1115")
 
+    def test_a_code_of_another_ledger_never_rewrites_the_record_into_another_company(self):
+        """12-27 D-139：公司换了账本，两边都有 S001、却是两家。原来同步按编码认领，把旧档整条改写成另一家，挂着它的旧单对方跟着变。"""
+        one, two = "0105536000315", "0105558000001"
+        made = self.supplier(supplier_name="บริษัท เอ จำกัด", tax_id=one, express_code="S001", express_company="CO-1", ledger="express",
+                             branch_type="head_office")
+        table = fake.STATE.db.table("ERP Supplier")
+        for ledger, tax, name in (("mrerp", two, "บี จำกัด"), ("mrerp", "", "บี จำกัด")):
+            rows = [{"code": "S001", "name": name, "tax_id": tax, "branch": "00000"}]
+            self.sync._parties("ERP Supplier", "CO-1", "T.9", rows, self.sync._supplier_fields, ledger)
+            self.assertEqual((table[made]["supplier_name"], table[made]["tax_id"], table[made]["is_active"]), ("บริษัท เอ จำกัด", one, 0))
+            self.assertEqual(len(table), 2)  # 另建一条，再同步一次也还是这一条
+        [other] = [key for key in table if key != made]
+        self.assertEqual([table[other][field] for field in ("express_code", "ledger", "is_active")], ["S001", "mrerp", 1])
+        # 换回来：认回原来那条、重新启用，另一条停用
+        rows = [{"code": "S001", "name": "เอ จำกัด", "prename": "บริษัท", "tax_id": one, "branch": "00000"}]
+        self.sync._parties("ERP Supplier", "CO-1", "T.9", rows, self.sync._supplier_fields)
+        self.assertEqual((table[made]["is_active"], table[other]["is_active"], len(table)), (1, 0, 2))
+
+    def test_the_same_party_in_the_new_ledger_keeps_its_record(self):
+        """换账本后编码相同、又是同一家（税号相同，或比不出税号而名称相同）：照旧认回那一条。同一本账里改税号、改名也照旧更新。"""
+        one, two = "0105536000315", "0105558000001"
+        cases = ((one, "เอ", "mrerp", one, "เอ (ใหม่)"), ("", "เอ", "mrerp", one, "เอ"), (one, "เอ", "mrerp", "", "เอ"),
+                 (one, "เอ", "express", two, "เอ"), (one, "เอ", "express", one, "ซี"), ("", "เอ", "express", two, "ซี"), (None, "เอ", "", one, "เอ"))
+        for number, (old_tax, old_name, ledger, tax, name) in enumerate(cases):
+            company = f"CO-{number}"
+            made = self.supplier(supplier_name=old_name, tax_id=old_tax, express_code="S001", express_company=company, ledger="express",
+                                 branch_type="head_office")
+            rows = [{"code": "S001", "name": name, "tax_id": tax, "branch": "00000"}]
+            self.sync._parties("ERP Supplier", company, "T.9", rows, self.sync._supplier_fields, ledger or None)
+            mine = {key: row for key, row in fake.STATE.db.table("ERP Supplier").items() if row["express_company"] == company}
+            self.assertEqual((list(mine), mine[made]["supplier_name"], mine[made]["is_active"]), ([made], name, 1), (number, ledger))
+        # 同一本账里编码换给了税号、名称都不同的另一家：不改写原来那条
+        made = self.supplier(supplier_name="เอ", tax_id=one, express_code="S001", express_company="CO-9", ledger="express", branch_type="head_office")
+        self.sync._parties("ERP Supplier", "CO-9", "T.9", [{"code": "S001", "name": "ซี", "tax_id": two, "branch": "00000"}], self.sync._supplier_fields)
+        self.assertEqual(fake.STATE.db.table("ERP Supplier")[made]["supplier_name"], "เอ")
+
+    def test_a_record_claimed_before_the_write_is_not_the_other_ledgers(self):
+        """写入前按账套认领（`claim`）：同码的旧档是另一家时不重新启用它，另建一条。"""
+        one, two = "0105536000315", "0105558000001"
+        made = self.supplier(supplier_name="เอ", tax_id=one, express_code="S001", express_company="CO-1", ledger="mrerp", is_active=0,
+                             branch_type="head_office")
+        same = {"supplier_name": "เอ", "tax_id": one, "express_code": "S001", "express_company": "CO-1", "ledger": "express", "is_active": 1}
+        self.assertNotEqual(self.sync._claim_locked("ERP Supplier", "CO-1", {}, {**same, "supplier_name": "บี", "tax_id": two}, "S001"), made)
+        self.assertEqual(fake.STATE.db.table("ERP Supplier")[made]["is_active"], 0)
+        self.assertEqual(self.sync._claim_locked("ERP Supplier", "CO-1", {}, same, "S001"), made)
+
     def test_a_local_record_is_claimed_by_its_full_or_its_core_name(self):
         short = self.supplier(supplier_name="ลีฟ", branch_type="head_office")
         full = self.supplier(supplier_name="บริษัท เอ จำกัด", branch_type="head_office")
@@ -1452,6 +1498,16 @@ class CompanyMasters(Base):
         self.assertEqual(found, head)
         both = self.selection.match_party("customer", "x", tax_id="0107536000633", company="CO-00127", ambiguous="none")
         self.assertIsNone(both)  # 几条都像：不预选，交人选
+
+    def test_a_record_of_the_same_name_with_another_tax_id_is_not_taken(self):
+        """读到税号、按税号认不到时按名称认（销售）：同名却登记着另一个税号的档可能是另一家，不挂（12-27 D-139）。"""
+        self.row("ERP Customer", customer_name="สมชาย", tax_id="0105558000001", express_code="S001", express_company="CO-1")
+        ask = lambda **more: self.selection.match_party("customer", "สมชาย", company="CO-1", **more)  # noqa: E731
+        self.assertIsNone(ask(not_tax="0105536000315"))
+        self.assertTrue(ask(not_tax="0105558000001"))
+        self.assertTrue(ask(not_tax=None))
+        blank = self.row("ERP Customer", customer_name="สมชาย", tax_id=None, express_code="S002", express_company="CO-1")
+        self.assertEqual(ask(not_tax="0105536000315"), blank)
 
     def test_of_several_records_with_one_tax_id_none_is_picked(self):
         fake.STATE.controllers["ERP Supplier"] = fake.STATE.controllers["ERP Customer"]
@@ -4400,6 +4456,40 @@ class LinkParty(PushModule):
         self.docs["SD-1"] = {"name": "SD-1", "customer": "CUS-1", "company": "CO-1"}
         self.push.link_party("ERP Sales Document", "SD-1", "CO-1", "CPMMMM338")
         self.assertEqual((self.docs["SD-1"]["customer"], self.parties["CUS-1"]["is_active"]), ("CUS-9", 0))
+
+    def test_a_record_of_the_other_ledger_with_the_same_code_is_not_the_one(self):
+        """换过账本：回执带回的编码与旧账本同步来的某档相同，单据不改指它；手建的那条挂上编码并记来源（12-27 D-139）。"""
+        self.parties["CUS-1"] = {"name": "CUS-1", "customer_name": "ก", "express_company": "CO-1", "is_active": 1}
+        self.parties["CUS-9"] = {"name": "CUS-9", "customer_name": "ข", "express_company": "CO-1", "express_code": "S001", "ledger": "mrerp",
+                                 "is_active": 1}
+        self.docs["SD-1"] = {"name": "SD-1", "customer": "CUS-1", "company": "CO-1"}
+        self.push.link_party("ERP Sales Document", "SD-1", "CO-1", "S001")
+        self.assertEqual((self.docs["SD-1"]["customer"], self.parties["CUS-1"]["express_code"], self.parties["CUS-1"]["ledger"]),
+                         ("CUS-1", "S001", "express"))
+
+    def test_the_code_of_the_other_ledger_is_not_sent(self):
+        """单上挂的档是从另一种账本同步来的：编码不交，两个方向同一条；没记来源的照旧交（12-27 D-139）。"""
+        for doctype, title in ((self.push.SALES, "customer_name"), (self.push.PURCHASE, "supplier_name")):
+            for origin, now, sent in (("express", "mrerp", ""), ("mrerp", "express", ""), ("mrerp", "mrerp", "S001"), ("express", "express", "S001"),
+                                      ("", "mrerp", "S001"), (None, "express", "S001")):
+                row = {"express_code": "S001", "ledger": origin, title: "ก", "tax_id": "0105536000315"}
+                found = self.push.party_of(doctype, row, "ก", ledger=now)
+                self.assertEqual((found["code"], found.get("code_tax")), (sent, "0105536000315" if sent else None), (doctype, origin, now))
+
+    def test_answers_given_before_the_ledger_changed_do_not_count(self):
+        """「选过的对方」按公司记、不分账本：换账本以前答的不算（12-27 D-139）；换之后答的、没换过账本的照旧。"""
+        from pearnly_erp_portal.express import choices
+        table, company = fake.STATE.db.table(choices.CHOICE), fake.STATE.db.table("ERP Company")["CO-1"]
+        for subject, at in (("purchase|name:a|00000|a", "2026-09-30 00:00:00"), ("purchase|name:b|00000|b", "2026-10-02 00:00:00")):
+            name = choices._name("CO-1", "party", subject)
+            table[name] = {"name": name, "company": "CO-1", "kind": "party", "subject": subject, "value": "S001", "modified": at}
+        subjects = [row["subject"] for row in table.values()]
+        for state, kept in (({}, subjects), ({"mrerp_connection": "C1"}, subjects[1:]),
+                            ({"express_enabled": 0, "mrerp_enabled": 1, "mrerp_linked_at": "2026-10-01 00:00:00"}, subjects[1:])):
+            company.update(state)
+            self.assertEqual({key for key, value in choices.chosen_many("CO-1", "party", subjects).items() if value}, set(kept), state)
+            self.assertEqual(set(choices.remembered("CO-1").get("party") or {}), set(kept), state)
+            self.assertEqual([subject for subject in subjects if choices.chosen("CO-1", "party", subject)], list(kept), state)
 
     def test_a_local_record_other_companies_use_stays_shared(self):
         self.parties["CUS-1"] = {"name": "CUS-1", "customer_name": "เงินสด", "is_active": 1}

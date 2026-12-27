@@ -30,6 +30,7 @@ CHOICE = "ERP Express Choice"
 OPERATOR_DIALOG = "operator_dialog"
 OPERATOR_DIALOGS_MAX = 50
 ACCOUNT_SET = "account_set"
+PARTY = "party"
 STOCK_GROUP = "stock_group"
 
 
@@ -69,6 +70,9 @@ def remembered(company) -> dict:
     for row in frappe.get_all(CHOICE, filters={"company": company, "kind": ["not in", [OPERATOR_FORM, OPERATOR_DIALOG]]},
                               fields=["kind", "subject", "value"], limit_page_length=0):
         found.setdefault(row.kind, {})[row.subject or ""] = row.value or ""
+    stale = _other_ledger(company) if found.get(PARTY) else ()
+    if stale:
+        found[PARTY] = {subject: value for subject, value in found[PARTY].items() if subject not in stale}
     current = _ASSUMED.get()
     if current and current[0] == company:
         for kind, values in current[1].items():
@@ -76,7 +80,23 @@ def remembered(company) -> dict:
     return found
 
 
+def _other_ledger(company, subjects=None) -> set:
+    """这家公司换账本以前答过的对方档（归类键）：答的是另一本账的编码，或「那本账里没有这一家」，换账本之后都不算（12-27 D-139：选过的按公司
+    记、不分账本）。换过账本才看：现在接 MR.ERP 的按接上 MR.ERP 的时刻，现在接 Express、以前接过 MR.ERP 的按接上 Express 的时刻。"""
+    row = frappe.db.get_value("ERP Company", company, ["express_enabled", "express_linked_at", "mrerp_enabled", "mrerp_linked_at",
+                                                       "mrerp_connection"], as_dict=True) if company else None
+    if not row or not row.get("mrerp_connection"):
+        return set()
+    since = row.get("express_linked_at") if row.get("express_enabled") else row.get("mrerp_linked_at") if row.get("mrerp_enabled") else None
+    if not since:
+        return set()
+    return set(frappe.get_all(CHOICE, filters={"company": company, "kind": PARTY, "modified": ["<", since],  # bounded: 换账本以前答过的
+                                               **({"subject": ["in", list(subjects)]} if subjects else {})}, pluck="subject", limit_page_length=0))
+
+
 def chosen(company, kind, subject) -> str:
+    if kind == PARTY:
+        return chosen_many(company, kind, [subject]).get(str(subject or "")) or ""
     return assumed(company, kind, subject) or frappe.db.get_value(CHOICE, _name(company, kind, subject), "value") or ""
 
 
@@ -88,6 +108,8 @@ def chosen_many(company, kind, subjects) -> dict:
     found = {row.subject: row.value or "" for row in frappe.get_all(
         CHOICE, filters={"company": company, "kind": kind, "subject": ["in", wanted]},
         fields=["subject", "value"], limit_page_length=len(wanted))}
+    for subject in _other_ledger(company, wanted) if kind == PARTY and any(found.values()) else ():
+        found.pop(subject, None)
     for subject in wanted:
         found[subject] = assumed(company, kind, subject) or found.get(subject) or ""
     return found

@@ -101,7 +101,7 @@ def preview(payload):
 # ── 买方：销项的单据上就有买方块，客户主档可以有也可以没有 ──────────────────
 
 
-CUSTOMER_PARTY_FIELDS = ("express_code", "customer_name", "tax_id", "branch_no")
+CUSTOMER_PARTY_FIELDS = ("express_code", "ledger", "customer_name", "tax_id", "branch_no")
 
 
 def _buyer_identity(payload):
@@ -142,7 +142,8 @@ def _customer_key(payload, company=None, *, claim=True, pick=False):
             booked = found[1] if found else None
     if not key and not booked and not several:
         # 同税号几个档分不出时不按名称认（连锁各送货点档名常一样，12-14）：建 / 用不挂码的本地档，写账时按票面记号问挂哪个
-        key = match_party("customer", name, company=company, **({} if claim else {"ambiguous": "none"}))
+        # 读到税号的，同名却登记着另一个税号的档不挂（可能是另一家，12-27 D-139）：随单新建，写账时让人定（同采购）
+        key = match_party("customer", name, company=company, not_tax=tax, **({} if claim else {"ambiguous": "none"}))
     return key, booked
 
 
@@ -238,11 +239,14 @@ def post(payload, *, request_id, name=None, finalize=None, allow_duplicate=False
                 if existing.request_hash != fingerprint:
                     frappe.throw(_("Request ID already exists"))
                 return {"name": existing.name, "status": existing.status, "duplicate": True}
+            picked = bool(payload.get("customer"))
             result = _post(payload, request_id, fingerprint, name, allow_duplicate, pick_party)
+            if picked and not pick_party:
+                express_push.remember_picked_party(DOCTYPE, result["name"])  # LINE / CC 里人选的对方；下面转记的逐张答案更近，以它为准
             if finalize:
                 finalize(result)
-            if pick_party:
-                # 人在栏里选的档：几个档时记成这张票的答案（写账规则不认单上挂的码，12-14）
+            if pick_party and picked:
+                # 人在栏里选的档：存下的单分不出是人选的还是系统挂的，要分得出时记成这张票的答案（12-14、12-27 D-139 / D-140）
                 express_push.remember_picked_party(DOCTYPE, result["name"])
             express_push.queue(DOCTYPE, result["name"])  # 接了 Express 的站点：提交后交给事务所的账本
             frappe.db.commit()

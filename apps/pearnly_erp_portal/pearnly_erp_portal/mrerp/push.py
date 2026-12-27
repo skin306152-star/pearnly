@@ -171,6 +171,9 @@ def for_mrerp(body) -> dict:
     return contracts.mark_expensed_vat(body, {frappe._("Non-claimable VAT", lang=language) for language in VAT_LINE_LANGUAGES})
 
 
+PARTY_CODE_KEYS = ("party_code", "party_code_tax", "party_picked")  # 单上挂的档那几栏（`express.contracts.pages`）
+
+
 def party_of(row, body) -> dict:
     """这张单的对方在 MR.ERP 里是哪个档（D-104，判法与题同 Express、与 Cowork 同一份 `known_parties`）→ ``{"frozen": 冻结进载荷的, "needed": 要人选的}``。
     按这家公司从 MR.ERP 同步来的主档判；没同步过、散客与没有对方身份的不判（导入那一步现读，定不了就停下、回来再问）。"""
@@ -184,7 +187,7 @@ def party_of(row, body) -> dict:
     fields, rows = express_contracts.pages(body)[0]["fields"], _synced_parties(row.name, direction)
     if fields.get("party_code") and not any(entry["code"] == fields["party_code"] for entry in rows):
         # 单上挂的档不是从 MR.ERP 同步来的（公司原来接 Express）：那是别的账本的编码，MR.ERP 里同码的可能是另一家，不交（同物料 `_ledger_codes`）
-        fields = {key: value for key, value in fields.items() if key not in ("party_code", "party_picked")}
+        fields = {key: value for key, value in fields.items() if key not in PARTY_CODE_KEYS}
     own = rules.party_document_subject(fields, direction)
     side = "buyer" if direction == "sales" else "seller"
     family = rules.party_subject(direction, fields.get(f"{side}_tax"), fields.get(f"{side}_branch"), fields.get(f"{side}_name"))
@@ -192,8 +195,8 @@ def party_of(row, body) -> dict:
     question = known_parties.question(fields, direction, rows, remembered)
     code = rules.party_in_book(fields, direction, rows, remembered)[0] if rows and not question else ""
     # 这张票自己答过（同税号几个档）：同步来的主档可能还没跟上那几个档，不按它推的码直接挂，交导入那一步照现读的与这个答案再判
-    known = code if code != rules.NEW and any(entry["code"] == code for entry in rows) and not remembered.get(own) else ""
-    return {"frozen": known_parties.frozen(fields, direction, remembered, known),
+    entry = next((entry for entry in rows if entry["code"] == code), None) if code != rules.NEW and not remembered.get(own) else None
+    return {"frozen": known_parties.frozen(fields, direction, remembered, entry["code"] if entry else "", entry["tax_id"] if entry else ""),
             "needed": question_context.with_context([question], fields, direction) if question else []}
 
 
@@ -475,7 +478,7 @@ def party_asked(row, book, body, stopped=False) -> list:
     rows = known_parties.kept(rows, now_datetime()) if rows else []  # 与存回时（`choices.observe`）同一个钟
     fields = express_contracts.pages(body)[0]["fields"]
     # 单上的对方编码只认 `party_of` 留下的（别的账本的编码它已去掉）：从票面原样带回来，会被当成来源已给了编码、出不了题
-    judged = {**{key: value for key, value in fields.items() if key not in ("party_code", "party_picked")}, **found["frozen"]["fields"]}
+    judged = {**{key: value for key, value in fields.items() if key not in PARTY_CODE_KEYS}, **found["frozen"]["fields"]}
     question = known_parties.question(judged, body["direction"], rows, found["frozen"]["answers"])
     return question_context.with_context([question], fields, body["direction"]) if question else found["needed"]
 

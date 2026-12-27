@@ -86,3 +86,5 @@ pearnly_erp_portal.patches.v1_38_no_cloud_operator
 pearnly_erp_portal.patches.v1_39_drop_failed_tax_lookups
 # 品名里两个数字之间的 / . - 不再去掉（12-26 D-119）：记住的答案按原名换到新键，看不出原来是哪一个的删掉重问
 pearnly_erp_portal.patches.v1_40_item_symbol_keys
+# 认对方分「人选的」与「系统挂的」（12-27 D-139 / D-140）：还没写进账本的旧单补记用挂着的那个，不被更早的答案改掉
+pearnly_erp_portal.patches.v1_41_keep_attached_party

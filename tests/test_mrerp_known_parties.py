@@ -323,6 +323,59 @@ class Party(Case):
             other["fields"]["party_code"] = "EXP-7"
             self.assertEqual(self.settle(rows, other, answers)[:2], ("", None), direction)
 
+    def test_the_same_code_with_another_tax_is_another_party(self):
+        """单上带着编码，名录里这个编码却是税号不同的另一家（公司换了账本、编码被别家用了）：不认这个编码（D-139）。"""
+        for direction in ("purchase", "sales"):
+            def told(**more):
+                history = ticket(direction)
+                history["fields"].update(party_code="S001", **more)
+                return history
+            stranger = {"code": "S001", "name": "คนละเจ้า", "tax_id": OTHER, "branch": "00000"}
+            for face in ({}, {"party_code_tax": TAX}, {"party_code_tax": TAX, "party_picked": True}):
+                self.assertEqual(self.settle([stranger], told(**face))[:2], ("", None), (direction, face))          # 没有这一家：新建
+                self.assertEqual(self.settle([stranger, OLD], told(**face))[:2], ("", "V001"), (direction, face))  # 有：用同税号的那个
+            reason, picked, asked, _code = self.settle([{**stranger, "name": OLD["name"]}], told())  # 同名异税号：要人定，答过一次不再问
+            self.assertIn("DUP_SUSPECTED", reason)
+            self.assertIsNone(picked)
+            question = K.question(told()["fields"], direction, asked, {})
+            self.assertEqual(self.settle([{**stranger, "name": OLD["name"]}], told(), {question["subject"]: "S001"})[:2], ("", "S001"))
+            # 人在单上选定的就是名录里这一家（档上税号一致），只是票面税号不同：照人选的
+            self.assertEqual(self.settle([stranger], told(party_code_tax=OTHER, party_picked=True))[:2], ("", "S001"), direction)
+            # 分不出是不是人选的（编码确实指着单上挂的那一家，只是票面税号不同）：要人定，答案只管这一张
+            face = told(party_code_tax=OTHER)["fields"]
+            for rows, listed in (([stranger], {"S001"}), ([stranger, OLD], {"S001", "V001"})):
+                question = K.question(face, direction, rows, {})
+                self.assertEqual({option["code"] for option in question["options"]}, {*listed, rules.NEW})
+                self.assertEqual(question["subject"], rules.party_document_subject(face, direction))
+                for answer in listed:
+                    self.assertEqual(self.settle(rows, told(party_code_tax=OTHER), {question["subject"]: answer})[:2], ("", answer), (direction, answer))
+            self.assertEqual(self.settle([stranger], told(party_code_tax=OTHER), {question["subject"]: rules.NEW})[:2], ("", None), direction)
+            # 比不出来的照旧认编码：档上没有税号、旧的 10 位税号、票面没有税号
+            for tax in ("", "3015460150"):
+                self.assertEqual(self.settle([{**stranger, "tax_id": tax}], told())[:2], ("", "S001"), (direction, tax))
+            untaxed = ticket(direction, tax="", **({"client_id": "CL-1"} if direction == "sales" else {}))
+            untaxed["fields"]["party_code"] = "S001"
+            self.assertEqual(self.settle([stranger], untaxed)[:2], ("", "S001"), direction)
+
+    def test_a_code_settled_by_the_product_is_checked_against_the_tax_in_the_book(self):
+        """产品按同步来的主档已定了编码，这一刻要写的那本里同一个编码是另一家（同期两本账套、主档还没跟上）：不挂（D-139）。只多读那一份资料。"""
+        for direction, side in (("purchase", "suppliers"), ("sales", "customers")):
+            for tax, want in ((TAX, "S001"), (OTHER, None), ("", "S001")):
+                self.store.clear()
+                history = ticket(direction)
+                history["fields"]["party_code"] = "S001"
+                reader = Reader([{"code": "S001", "name": "คนละเจ้า", "tax_id": tax, "branch": "00000"}])
+                told = K.frozen(history["fields"], direction, {}, "S001", TAX)
+                with mock.patch.object(K.Directory, "_export", lambda me, _side, _listed: me.reader.request("POST", "/component/expdata.php", within=K.EXPORT_SECONDS,
+                                       headers={"Referer": "/login/mainmenu.php"}).content), self.lock(reader):
+                    reason, _rows = K.settle(history, {K.MAPPING: told}, direction, self.directory(reader, side), TAX)
+                self.assertEqual((reason, history.get(K.PICKED)), ("", want), (direction, tax))
+                self.assertEqual((reader.records, reader.exports), (1, 0 if want else 1), (direction, tax))
+            gone = Reader([{"code": "S001", "name": "x", "tax_id": TAX, "branch": ""}], gone=("record",))
+            history = ticket(direction)
+            self.assertEqual(K.settle(history, {K.MAPPING: K.frozen(history["fields"], direction, {}, "S001", TAX)}, direction,
+                                      self.directory(gone, side), TAX)[0], masters.UNREADABLE)
+
     def test_a_record_whose_name_carries_the_title_is_the_same_name(self):
         """人手工建的档把「บริษัท …」写进名称栏、没填税号：同一家，挂它，不另建一个（12-26 审查）。经真的名录取。"""
         for title in ("บริษัท ", "หจก.", "ร้าน"):

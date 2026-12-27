@@ -120,17 +120,37 @@ def owner(company, at):
 def remember_picked_party(doctype, name) -> bool:
     """网页表单 / LINE 编辑页提交时人在客户 / 供应商栏选的档（`masters.selection.require_pick` 多档时必选）：这个税号在这家公司有几个档时，
     按这张票自己的键（`choices.party_document_subject`，写账准备同一个票面）记成这张票的答案。写账规则在几个档时不认单上挂的码
-    （旧单可能是旧规则自动挂的，12-14），只认这张票的答案。回记了没有；没接 Express、单据不合形状、只有一个档、没挂码都不记。"""
+    （旧单可能是旧规则自动挂的，12-14），只认这张票的答案。只有一个档时，存下的单看不出是人选的还是系统自动挂的：票面税号与选的档不同、
+    或这一家以前答过别的（「新建」或另一个档）时也记下，免得推送时不照这次选的（D-139 / D-140）。其余只有一个档、没接账本、单据不合形状、
+    没挂码都不记。"""
     from pearnly_erp_portal.masters.selection import several_by_tax
 
     company, direction, fields = _face(doctype, name)
     code = str(fields.get("party_code") or "").strip()
     side, kind = ("buyer", "customer") if direction == "sales" else ("seller", "supplier")
-    if not code or not several_by_tax(kind, fields.get(f"{side}_tax"), company=company):
+    tax, name = fields.get(f"{side}_tax"), str(fields.get(f"{side}_name") or "")
+    if not code or not (several_by_tax(kind, tax, company=company) or choice_rules.other_tax(tax, fields.get("party_code_tax"))
+                        or choices.chosen(company, "party", choice_rules.party_subject(direction, tax, fields.get(f"{side}_branch"), name))
+                        not in ("", code)):
         return False
     choices.remember(company, "party", choice_rules.party_document_subject(fields, direction), code,  # overwrite-ok: 人刚在表单里选的档就是这张票的答案，以它为准
                      str(fields.get(f"{side}_name") or ""))
     return True
+
+
+def keep_attached_party(doctype, name) -> bool:
+    """上线迁移（12-27 D-139 / D-140）：以前提交、还没写成的单没有记下对方是不是人选的，照上线前那样用单上挂着的那个，不被这一家更早的答案或票面
+    税号改掉。同税号几个档的不补（12-14 起每张都要人选）；接过 MR.ERP 的公司不补（换过账本，编码可能已是另一家，要重新判）。回补记了没有。"""
+    from pearnly_erp_portal.masters.selection import several_by_tax
+
+    company, direction, fields = _face(doctype, name)
+    if not fields or frappe.db.get_value(COMPANY, company, "mrerp_connection"):
+        return False
+    side, kind = ("buyer", "customer") if direction == "sales" else ("seller", "supplier")
+    if several_by_tax(kind, fields.get(f"{side}_tax"), company=company) \
+            or choices.chosen(company, "party", choice_rules.party_document_subject(fields, direction)):
+        return False
+    return remember_picked_party(doctype, name)
 
 
 def _face(doctype, name) -> tuple:
@@ -315,13 +335,14 @@ def ref(name, creation) -> str:
 
 def _party(doctype, doc):
     if doctype == SALES:
-        row = frappe.db.get_value("ERP Customer", doc.customer, ["express_code", "customer_name", "tax_id", "branch_no", "address", "contact_phone",
-                                                                 "contact_email"],
+        row = frappe.db.get_value("ERP Customer", doc.customer, ["express_code", "ledger", "customer_name", "tax_id", "branch_no", "address",
+                                                                 "contact_phone", "contact_email"],
                                   as_dict=True) if doc.customer else None
-        return {**party_of(SALES, row, doc.buyer_name, address=getattr(doc, "address", "")), **marks_of(getattr(doc, "ocr_review", None))}
-    row = frappe.db.get_value("ERP Supplier", doc.supplier, ["express_code", "supplier_name", "tax_id", "branch_no", "address", "phone"],
+        return {**party_of(SALES, row, doc.buyer_name, address=getattr(doc, "address", ""), ledger=ledger_of(getattr(doc, "company", None))), **marks_of(getattr(doc, "ocr_review", None))}
+    row = frappe.db.get_value("ERP Supplier", doc.supplier, ["express_code", "ledger", "supplier_name", "tax_id", "branch_no", "address", "phone"],
                               as_dict=True) if doc.supplier else None
-    return {**party_of(doctype, row, doc.supplier_name, doc.supplier_tax_id, doc.supplier_branch_no, getattr(doc, "supplier_address", "")),
+    return {**party_of(doctype, row, doc.supplier_name, doc.supplier_tax_id, doc.supplier_branch_no, getattr(doc, "supplier_address", ""),
+                       ledger=ledger_of(getattr(doc, "company", None))),
             **marks_of(getattr(doc, "ocr_review", None))}
 
 
@@ -357,18 +378,32 @@ def due_of(doctype, doc) -> str:
     return amendment.due_of(doc)
 
 
-def party_of(doctype, row, name, tax_id="", branch="", address=""):
+def ledger_of(company) -> str:
+    """这家公司现在的账本（主档 ``ledger`` 栏的写法）。"""
+    return mrerp_contracts.LEDGER_MRERP if company and mrerp_push.handles(company) else contracts.LEDGER_EXPRESS
+
+
+def _code_of(row, ledger) -> dict:
+    """挂的对方档的编码与这份档自己的税号。档是从另一种账本同步来的（公司换过账本）：那是另一本账的编码，这本里同码的可能是另一家，不交
+    （12-27 D-139，Express 与 MR.ERP 两个方向同一条）。没记来源的照旧交。"""
+    code = row.get("express_code") or ""
+    if not code or ledger and row.get("ledger") and row["ledger"] != ledger:
+        return {"code": ""}
+    return {"code": code, "code_tax": row.get("tax_id") or ""}
+
+
+def party_of(doctype, row, name, tax_id="", branch="", address="", ledger=""):
     """交给写账规则的对方（码、名称、税号、分店）：挂的档 ``row`` + 单头的名称（采购还有单头的税号、分店，销售单不存）。
     推送（:func:`_party`，存下的单）与提交前的判定（:func:`form_document`，提交时会挂上的档）都从这里取，「要人选一次」的答案
     按同一个对方记、同一个对方找（12-02 散客：判定按名称记、推送按客户档税号找，答了照样停下）。"""
     if doctype == SALES:
         walk_in = not row and str(name or "").strip() in {"", "-", *_walk_in_names()}
         row = row or {}
-        return {"code": row.get("express_code") or "", "name": name or row.get("customer_name"),
+        return {**_code_of(row, ledger), "name": name or row.get("customer_name"),
                 "tax_id": row.get("tax_id") or "", "branch": row.get("branch_no") or "", **({"walk_in": True} if walk_in else {}),
                 **_contact(address or row.get("address"), row.get("contact_phone"), row.get("contact_email"))}
     row = row or {}
-    return {"code": row.get("express_code") or "", "name": name or row.get("supplier_name"),
+    return {**_code_of(row, ledger), "name": name or row.get("supplier_name"),
             "tax_id": tax_id or row.get("tax_id") or "", "branch": branch or row.get("branch_no") or "",
             **_contact(address or row.get("address"), row.get("phone"))}
 
@@ -467,7 +502,7 @@ def form_document(doctype, payload, company) -> dict:
         totals = entry.preview(payload)
         # 对方按提交时会挂上的档取（同提交的认法，只查不建），与推送同一个 :func:`party_of`
         party = {**party_of(SALES, entry.submitted_customer(payload, company), str(payload.get("buyer_name") or "").strip(),
-                            address=payload.get("address") or ""),
+                            address=payload.get("address") or "", ledger=ledger_of(company)),
                  **marks_of(payload.get("ocr_review"))}
         party["name"] = party["name"] or "-"
         if payload.get("customer"):
@@ -480,7 +515,8 @@ def form_document(doctype, payload, company) -> dict:
         totals = entry.preview(payload)
         party = {**party_of(PURCHASE, entry.submitted_supplier(payload, company),
                             str(payload.get("supplier_name") or "").strip(), payload.get("supplier_tax_id"),
-                            payload.get("supplier_branch_no"), payload.get("supplier_address") or ""), **marks_of(payload.get("ocr_review"))}
+                            payload.get("supplier_branch_no"), payload.get("supplier_address") or "",
+                            ledger=ledger_of(company)), **marks_of(payload.get("ocr_review"))}
         party["name"] = party["name"] or "-"
         if payload.get("supplier"):
             party["picked"] = True  # 供应商栏里人选的档（同上）
@@ -1383,7 +1419,7 @@ def job_changed(view):
             state, values["ledger_docnum"]) and before.company:
         from pearnly_erp_portal.express import masters
 
-        link_party(doctype, name, before.company, view.get("party_code"))
+        link_party(doctype, name, before.company, view.get("party_code"))  # overwrite-ok: 单据的公司提交后不变；对方档在里面另读，码以这张回执为准
         written_new_party(before.company, view)
         written_line_accounts(before.company, view)
         link_products(doctype, name, before.company, view.get("line_codes"), _created_items(view))
@@ -1455,9 +1491,11 @@ def link_party(doctype, name, company, code):
     row = frappe.db.get_value(party_doctype, current, ["express_code", "express_company"], as_dict=True)
     if not row or row.express_code or (row.express_company or company) != company:
         return
+    ledger = ledger_of(company)
     mapped = next((row.name for row in frappe.get_all(party_doctype, filters={"express_company": company, "express_code": code, "is_active": 1},
-                                                      fields=["name", "express_code"], limit_page_length=equal_rows.LIMIT)
-                   if text_search.same(row.express_code, code)), None)  # 库里「等于」不论泰文声调（D-118）
+                                                      fields=["name", "express_code", "ledger"], limit_page_length=equal_rows.LIMIT)
+                   if text_search.same(row.express_code, code)  # 库里「等于」不论泰文声调（D-118）
+                   and (row.ledger or ledger) == ledger), None)  # 换过账本：另一本账同码的档不是它（D-139）
     if mapped and mapped != current:
         _set(doctype, name, {field: mapped})  # overwrite-ok: mapped 读自对方主档，不是这张单的旧值；单据只改指那个档
         if not frappe.get_all(doctype, filters={field: current, "name": ["!=", name]}, limit=1):
@@ -1465,7 +1503,7 @@ def link_party(doctype, name, company, code):
         return
     if frappe.get_all(doctype, filters={field: current, "company": ["!=", company]}, limit=1):
         return
-    frappe.db.set_value(party_doctype, current, {"express_company": company, "express_code": code}, update_modified=False)
+    frappe.db.set_value(party_doctype, current, {"express_company": company, "express_code": code, "ledger": ledger}, update_modified=False)
 
 
 LINES = {SALES: "ERP Sales Document Line", PURCHASE: "Purchase Line"}

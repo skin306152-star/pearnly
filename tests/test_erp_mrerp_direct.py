@@ -986,6 +986,27 @@ class ExistingParty(unittest.TestCase):
         told = push.party_of(choices_row(), body)["frozen"]
         self.assertEqual((told["code"], told["fields"]["party_code"]), ("S001", "S001"))
 
+    def test_the_same_code_with_another_tax_in_mrerp_is_not_handed_over(self):
+        """单上的档与 MR.ERP 里同一个编码的税号都是 13 位而且不同：不是同一家，不交这个编码（12-27 D-139）；导入那一步拿着同步主档里的税号再核一次。"""
+        from pearnly_core.express_rules.push import choices as rules
+        doc(ledger_state="queued", ledger_target="mrerp")
+        for doctype, master, name in ((PURCHASE, "ERP Supplier", "PUR-1"), (SALES, "ERP Customer", "SAL-1")):
+            self.synced(master, ("S001", "0105558000001", "00000"))
+            doc(doctype, name, ledger_state="queued", ledger_target="mrerp")
+            body = document(doctype, name)
+            tax = "0105561116001"
+            face = {**body["party"], "code": "S001", "name": "คนละเจ้า", "tax_id": tax, "code_tax": tax}
+            found = push.party_of(choices_row(), {**body, "party": face})
+            self.assertEqual((found["frozen"].get("code"), found["needed"]), (None, []), doctype)  # 没有这一家：交导入新建
+            [item] = push.party_of(choices_row(), {**body, "party": {**face, "name": "บริษัท ผู้ขาย จำกัด"}})["needed"]  # 同名异税号：要人定
+            self.assertEqual({option["code"] for option in item["options"]}, {"S001", rules.NEW})
+            misread = {**face, "tax_id": self.TAX, "code_tax": self.TAX}  # 票面税号自己校验位就不对：说不准是不是它，让人定，不自动新建
+            [item] = push.party_of(choices_row(), {**body, "party": misread})["needed"]
+            self.assertEqual({option["code"] for option in item["options"]}, {"S001", rules.NEW})
+            self.synced(master, ("S001", tax, "00000"))
+            told = push.party_of(choices_row(), {**body, "party": face})["frozen"]
+            self.assertEqual((told["code"], told["code_tax"]), ("S001", tax))
+
     def test_an_express_code_does_not_settle_the_question_after_a_stop(self):
         """单上带的是 Express 编码 S001，MR.ERP 里恰好也有 S001、另有一个同名的：导入停下后照样要有题可答，不当成来源已给了编码（12-27 审查）。"""
         doc(ledger_state="queued", ledger_target="mrerp")
