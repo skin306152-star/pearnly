@@ -36,7 +36,7 @@ from datetime import datetime, timedelta, timezone
 import frappe
 from frappe import _
 
-from pearnly_core.assistant import (ask, config, context, contracts, engine, engines, ledger, local_messages, notices, prefs,
+from pearnly_core.assistant import (ask, config, context, contracts, engine, engine_files, engines, ledger, local_messages, notices, prefs,
                                     projects, relay, sidebar, stopped, timing, titles, toolrun, tools, waits, write_plan)
 from pearnly_core.assistant.guide import run as guide_run
 
@@ -788,6 +788,7 @@ def delete(session_id) -> None:
         write_plan.forget(locked.session_id)
         guide_run.forget(locked.session_id)  # 引导运行记录随对话删
         toolrun.forget(locked.session_id)  # CC 的操作记录随对话删（用户 12-26）
+        engine_files.forget(locked.session_id)  # 传到引擎文件库的附件，提交后后台删
         frappe.delete_doc(SESSION, locked.name, ignore_permissions=True)
         files.forget(locked.name)
         return True
