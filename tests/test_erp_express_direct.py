@@ -6472,7 +6472,7 @@ class ExpressWaiting(PushModule):
                         mock.patch.object(api, "_party_blocked", lambda d, r, found: [1] if found and found.get("blocked") else []), \
                         mock.patch.object(api, "retry", lambda d, n: done.append("retry")), \
                         mock.patch.object(api.push, "requeue_failed", lambda d, n, seen: seen == row.ledger_job), \
-                        mock.patch.object(api.push, "send", lambda d, n: done.append("prepare")), \
+                        mock.patch.object(api.push, "send_answered", lambda d, n: done.append("prepare")), \
                         mock.patch.object(api.mrerp_push, "send", lambda d, n, manual=False: done.append("mrerp" if manual else "bad") or {"status": "sent"}):
                     self.assertEqual((api.resend(doctype, "PUR-1"), done), (bool(wanted), [wanted] if wanted else []))
 
