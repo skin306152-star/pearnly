@@ -2,30 +2,33 @@
 
     bench --site <站点> execute pearnly_core.ai_usage.report.summary --kwargs '{"days": 30, "by": "day,purpose"}'
     bench --site all execute pearnly_core.ai_usage.report.summary --kwargs '{"days": 30}' | python3 scripts/ai-usage-total.py
+    bench --site <站点> execute pearnly_core.ai_usage.report.monthly --kwargs '{"months": 24}'
 
 ``by`` 取 ``day`` / ``purpose`` / ``product`` / ``tenant`` / ``user`` / ``model`` / ``usd_source`` 任意几项（逗号分隔）。
 回 ``{"site", "tenant", "product", "since", "until", "rows": [...], "total": {...}}``；美元按 ``THB_PER_USD`` 另给泰铢。
 数据库里按组求和（不把明细取回来再加）。
+`summary` 只看明细：满 13 个月的已并成按月汇总（`retention`），起始日早于 ``detail_since`` 就看 `monthly`。
 """
 from decimal import Decimal
 
 import frappe
 
-from pearnly_core.ai_usage import contracts
+from pearnly_core.ai_usage import contracts, retention
 
 DOCTYPE = "Pearnly AI Usage"
+MONTH_GROUPS = ("month",) + retention.KEYS
 GROUPS = ("day", "purpose", "product", "tenant", "user", "model", "usd_source")
 THB_PER_USD = Decimal(35)  # 与识别观察成本同一口径（`pearnly_cowork.ocr.engine.cost.THB_PER_USD`）
 USD_PLACES = Decimal("0.000001")
 MAX_GROUPS = 5000
 
 
-def groups_of(by) -> list[str]:
+def groups_of(by, allowed=GROUPS) -> list[str]:
     """``by`` → 合法的分组列（未知的忽略，保持给的次序、去重）。纯函数。"""
     seen = []
     for part in str(by or "").split(","):
         part = part.strip()
-        if part in GROUPS and part not in seen:
+        if part in allowed and part not in seen:
             seen.append(part)
     return seen
 
@@ -65,4 +68,26 @@ def summary(days: int = 30, by: str = "day,purpose", since: str | None = None, u
     out, total = shape(rows, groups)
     return {"site": frappe.local.site, "tenant": str(frappe.conf.get("pearnly_tenant") or frappe.local.site),
             "product": str(frappe.conf.get("pearnly_product") or ""), "since": str(since), "until": str(until),
+            "detail_since": str(retention.cutoff(today)), "by": groups, "rows": out, "total": total}
+
+
+def monthly(months: int = 24, by: str = "month,purpose") -> dict:
+    """按月汇总：还在的明细加上已经并掉的（同一个月两边都有时相加）。``months`` 含本月；``by`` 取 ``month`` 与 `retention.KEYS`。"""
+    frappe.only_for("System Manager")
+    today = frappe.utils.getdate(frappe.utils.nowdate())
+    since = frappe.utils.add_months(frappe.utils.get_first_day(today), 1 - max(int(months or 1), 1))
+    groups = groups_of(by, MONTH_GROUPS)
+    keys = ", ".join(f"coalesce(`{key}`, '') as `{key}`" for key in retention.KEYS)
+    tokens = ", ".join(f"`{k}`" for k in contracts.TOKENS)
+    sums = ", ".join(f"sum(`{k}`) as `{k}`" for k in contracts.TOKENS)
+    select = ", ".join(f"`{g}`" for g in groups)
+    query = (f"select {select + ', ' if select else ''}{sums}, sum(entries) as entries, sum(`usd`) as usd from ("
+             f"select date_format(`day`, '%%Y-%%m-01') as `month`, {keys}, 1 as entries, {tokens}, `usd` "
+             f"from `tab{DOCTYPE}` where `day` >= %(since)s union all "
+             f"select date_format(`month`, '%%Y-%%m-01'), {keys}, entries, {tokens}, `usd` "
+             f"from `tab{retention.MONTH}` where `month` >= %(since)s) u"
+             + (f" group by {select} order by {select}" if select else "") + f" limit {MAX_GROUPS}")
+    out, total = shape(frappe.db.sql(query, {"since": since}, as_dict=True), groups)
+    return {"site": frappe.local.site, "tenant": str(frappe.conf.get("pearnly_tenant") or frappe.local.site),
+            "product": str(frappe.conf.get("pearnly_product") or ""), "since": str(since), "until": str(today),
             "by": groups, "rows": out, "total": total}

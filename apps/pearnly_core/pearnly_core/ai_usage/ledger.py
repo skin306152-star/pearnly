@@ -14,7 +14,7 @@ DOCTYPE = "Pearnly AI Usage"
 JOB = "pearnly_core.ai_usage.ledger"
 QUEUE = "short"
 JOB_TIMEOUT = 120
-EARLIER_DAYS = 1000  # 一段远端会话最多跨这么多天（实际几天）
+EARLIER_DAYS = 1000  # 一段远端会话最多跨这么多天（实际几天）；对话还在时这些行不会被并掉（`retention`）
 
 
 def _who() -> str:

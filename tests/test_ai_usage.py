@@ -38,7 +38,7 @@ frappe.enqueue = lambda method, **kwargs: frappe.enqueued.append((method, kwargs
 sys.modules["frappe"] = frappe
 
 from pearnly_core.assistant import engines  # noqa: E402
-from pearnly_core.ai_usage import contracts, ledger, prices, report  # noqa: E402
+from pearnly_core.ai_usage import contracts, ledger, prices, report, retention  # noqa: E402
 from pearnly_core.express_operator import ai  # noqa: E402
 
 HAIKU, OPUS = "claude-haiku-5-5", "claude-opus-5-5"
@@ -289,6 +289,14 @@ class Reports(unittest.TestCase):
                                     {"purpose": "ocr", "output_tokens": 3, "entries": 1, "usd": None}], ["purpose"])
         self.assertEqual([(r["purpose"], r["usd"], r["thb"]) for r in rows], [("cc_chat", "1.500000", "52.50"), ("ocr", "0.000000", "0.00")])
         self.assertEqual((total["input_tokens"], total["entries"], total["usd"], total["thb"]), (10, 3, "1.500000", "52.50"))
+
+    def test_months_group_only_by_what_the_monthly_rows_keep(self):
+        self.assertEqual(report.groups_of("month,day,tenant,conversation", report.MONTH_GROUPS), ["month", "tenant"])
+        self.assertEqual(set(report.GROUPS) - {"day"}, set(retention.KEYS))
+        self.assertEqual(retention.KEEP_MONTHS, 13)
+        fields = json.loads((ROOT / "apps/pearnly_core/pearnly_core/pearnly_core/doctype/pearnly_ai_usage_month"
+                             / "pearnly_ai_usage_month.json").read_text())["field_order"]
+        self.assertEqual(fields, ["month", *retention.KEYS, "entries", *contracts.METRICS])
 
     def test_the_cross_site_total_reads_bench_output(self):
         spec = importlib.util.spec_from_file_location("ai_usage_total", ROOT / "scripts/ai-usage-total.py")

@@ -7,5 +7,6 @@
 - `prices`：价目表（纯数据，Decimal）。
 - `contracts`：用量的规整与「当天增量」的算法（纯函数，不依赖 Frappe）。
 - `ledger`：写账（只插入 / 覆盖本站的行，出错只记日志、不打断业务）。
-- `report`：按日 / 用途 / 产品 / 用户 / 模型汇总（`bench execute`，没有页面）。
+- `report`：按日 / 用途 / 产品 / 用户 / 模型汇总，按月的连同已并掉的一起算（`bench execute`，没有页面）。
+- `retention`：明细留 13 个月，更早的并成 `Pearnly AI Usage Month`、明细删掉（口径写在那里）。
 """
