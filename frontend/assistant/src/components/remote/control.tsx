@@ -66,7 +66,9 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
   const [since, setSince] = useState(0);
   const [turn, setTurn] = useState(0);
   const [transfers] = useState(() => new Transfers());
-  const [ask, question] = useConfirm();
+  /** 电脑上把键盘还给画面（RemoteScreen 里的 grab）：确认框收起以后接着打的字还是给对面。 */
+  const keys = useRef<() => boolean>(() => false);
+  const [ask, question] = useConfirm(() => keys.current());
   const session = useRef("");
   /** 上一次的编号：接着连时告诉电脑，电脑上刚点了「断开」的那一次它不接。 */
   const after = useRef("");
@@ -297,6 +299,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
         onRetry={phase.kind === "failed" && phase.reason === "idle" ? resume : restart}
         resting={resting}
         clip={clip.current}
+        keys={keys}
         onCover={(now) => {
           covered.current = now;
           if (arrived.current) pacer.current?.cover(now);
@@ -334,6 +337,7 @@ type ScreenProps = {
   since: number;
   resting: boolean;
   clip: Clip;
+  keys: React.RefObject<() => boolean>;
   /** 文件、终端把画面整块盖住了没有。 */
   onCover: (covered: boolean) => void;
   /** 终端里还在出字。 */
@@ -345,7 +349,7 @@ type ScreenProps = {
 };
 type Panel = "" | "keyboard" | "files" | "terminal";
 
-export function RemoteScreen({ name, phase, picture, link, version, rtt, since, transfers, resting, clip, onCover, onOutput, onPower, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
+export function RemoteScreen({ name, phase, picture, link, version, rtt, since, transfers, resting, clip, keys, onCover, onOutput, onPower, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
   const [panel, setPanel] = useState<Panel>(start);
   const panelNow = useRef(panel);
   panelNow.current = panel;
@@ -367,7 +371,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
   const shown = useRef(false);
   if (on) shown.current = true;
   const [guide, setGuide] = useState(false);
-  const [ask, question] = useConfirm();
+  const [ask, question] = useConfirm(() => keys.current());
   const power = (what: "sleep" | "restart" | "shutdown") =>
     ask({ title: rc.powerAsk[what](name), fact: rc.powerFact[what], action: rc.power[what], danger: true, run: () => onPower(what) });
   /** 有真鼠标的电脑：鼠标键盘直接给对面，工具栏放顶上，不出手势说明与「键盘」。 */
@@ -457,8 +461,11 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
   }, [link, ask, clip]);
   /** 电脑上键盘一直给对面：菜单、文件关了，点了别处，都把落点要回来。 */
   const grab = useCallback((clicked = false) => {
-    if (desk && (clicked || !panelNow.current)) typing.current?.focus({ preventScroll: true });
+    const mine = desk && !!typing.current && (clicked || !panelNow.current);
+    if (mine) typing.current?.focus({ preventScroll: true });
+    return mine;
   }, [desk]);
+  keys.current = grab;
   useEffect(() => {
     if (on && picture === "seen") grab();
   }, [on, picture, grab]);
@@ -550,7 +557,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
         <div role="toolbar" aria-label={rc.title} className="cc-remote-bar">
           <ToolButton label={rc.exitShort} aria-label={rc.exit} onClick={onExit}><XIcon /></ToolButton>
           {on ? <LinkQuality rtt={rtt} since={since} /> : <span className="flex-1" />}
-          {landscape.can && desk && <ToolButton label={rc.fullscreen} disabled={!on} aria-pressed={landscape.on} onClick={landscape.toggle}><MaximizeIcon /></ToolButton>}
+          {landscape.can && desk && <ToolButton label={rc.fullscreen} disabled={!on} aria-pressed={landscape.on} onClick={() => (landscape.toggle(), grab())}><MaximizeIcon /></ToolButton>}
           {landscape.can && !desk && <ToolButton label={rc.landscape} disabled={!on} aria-pressed={landscape.on} aria-label={landscape.on ? rc.exitLandscape : rc.landscape} onClick={landscape.toggle}><TurnPhoneIcon /></ToolButton>}
           {!desk && <ToolButton label={rc.keyboard} disabled={!on} aria-pressed={panel === "keyboard"} onPointerDown={(e) => e.preventDefault()} onClick={() => setPanel(panel === "keyboard" ? "" : "keyboard")}><KeyboardIcon /></ToolButton>}
           <ToolButton label={rc.files} disabled={!on} aria-busy={moving} aria-pressed={panel === "files"} onClick={() => setPanel(panel === "files" ? "" : "files")}>{moving ? <Spinner /> : <FolderIcon />}</ToolButton>

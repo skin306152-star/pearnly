@@ -7,8 +7,8 @@ import { t } from "@/i18n";
 
 export type Question = { title: string; fact?: string; action: string; danger?: boolean; /** 只是告知，没有可取消的 */ tell?: boolean; run: () => unknown; /** 选了取消 */ skip?: () => void };
 
-/** 回 [问一次, 要放进页面的确认框]。 */
-export function useConfirm(): [(question: Question) => void, ReactNode] {
+/** 回 [问一次, 要放进页面的确认框]。`closed`：框收起以后落点放哪，自己放好了回 true；不给就回到点开它的那枚按钮。 */
+export function useConfirm(closed?: () => boolean): [(question: Question) => void, ReactNode] {
   const [question, setQuestion] = useState<Question | null>(null);
   // 一直是同一个函数：有的副作用依赖它，换一个就会整个重来（打字的绑定重来会清掉正在组的词）。
   // 从菜单项里点的：等菜单收起再开，不然菜单会把焦点抢回去、框一开就关
@@ -20,7 +20,7 @@ export function useConfirm(): [(question: Question) => void, ReactNode] {
       question?.skip?.();
       setQuestion(null);
     }}>
-      <AlertDialogContent size="sm" aria-describedby={question?.fact ? undefined : ""}>
+      <AlertDialogContent size="sm" aria-describedby={question?.fact ? undefined : ""} onCloseAutoFocus={(e) => closed?.() && e.preventDefault()}>
         <AlertDialogHeader>
           <AlertDialogTitle>{question?.title}</AlertDialogTitle>
           {question?.fact && <AlertDialogDescription>{question.fact}</AlertDialogDescription>}
