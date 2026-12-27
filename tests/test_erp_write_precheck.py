@@ -882,6 +882,27 @@ class Access(Precheck):
         self.assertEqual(sent, ["PI-1"])  # 别家公司的、停在别的原因的、已交写账件的不动
         self.assertEqual((docs["PI-1"]["ledger_reason"], docs["PI-1"]["ledger_needed"]), ("", None))
 
+    def test_a_document_whose_write_broke_after_the_answer_stays_in_the_queue(self):
+        """答完重写时撞锁 / 出错：单留在「排队中」，每分钟巡检接走；不会停在没有原因的「停下」上没人再管。"""
+        self.rows()
+        docs = fake.STATE.db.table(self.push.PURCHASE)
+        docs["PI-1"].update(ledger_state=E.HELD, ledger_reason="choice_needed:party", ledger_job=None)
+
+        def broken(doctype, name, operator=None, **kw):
+            raise RuntimeError("deadlock")
+
+        with mock.patch.object(self.precheck.guard, "has", lambda capability, user=None: True), \
+                mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
+                mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]), \
+                mock.patch.object(self.push, "operator_owned", lambda doctype, name: False), \
+                mock.patch.object(self.push, "_set", lambda doctype, name, values: docs[name].update(values)), \
+                mock.patch.object(frappe.db, "commit", lambda: None, create=True), \
+                mock.patch.object(self.push, "send", broken):
+            with self.assertRaises(RuntimeError):
+                self.precheck.resume("CO-1", ["P:PI-1"])
+        self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_reason"]), (E.QUEUED, ""))
+        self.assertTrue(self.push._polled(types.SimpleNamespace(**docs["PI-1"])))
+
     def test_a_pending_row_that_waits_for_a_choice_carries_its_precheck_id(self):
         from pearnly_erp_portal.express import pending
 

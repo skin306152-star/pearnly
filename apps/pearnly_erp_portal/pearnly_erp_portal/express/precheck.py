@@ -1223,7 +1223,8 @@ def resume(company, doc_ids) -> list:
         if row.get("ledger_state") != contracts.HELD or row.get("ledger_job") \
                 or not str(row.get("ledger_reason") or "").startswith(contracts.CHOICE) or push.operator_owned(doctype, name):
             continue
-        push._set(doctype, name, {"ledger_reason": "", "ledger_needed": None})
+        # 状态一起改回排队中：接着写时撞锁、出错，巡检会接走；只清原因会停在没有原因的「停下」上，谁都不再管（12-27）
+        push._set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_reason": "", "ledger_needed": None})
         frappe.db.commit()
         result = push.send(doctype, name) or {}
         results.append({"doc_id": doc_id, "status": str(result.get("status") or ""),

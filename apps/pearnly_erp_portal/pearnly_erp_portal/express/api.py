@@ -561,8 +561,8 @@ def _beyond(needed, answers) -> bool:
 
 
 def _saved(doctype, name) -> dict:
-    """答完记下了：清掉停下的原因，照新答案再准备一次。"""
-    push._set(doctype, name, {"ledger_reason": "", "ledger_needed": None})
+    """答完记下了：放回排队中、清掉停下的原因，照新答案再准备一次；这一次没准备成，每分钟巡检接着来（同 `precheck.resume`）。"""
+    push._set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_reason": "", "ledger_needed": None})
     frappe.db.commit()
     push.send(doctype, name)
     return _view(doctype, _document(doctype, name))

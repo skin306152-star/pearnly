@@ -170,7 +170,7 @@ def _card_or_save(payload, doc) -> list:
 
 def _write_again(doc) -> list:
     """停在「要人选」的单答完了：照原来的写入路径再写（同待处理里答完 `precheck.resume`），这一步的回复等它的结果（同卡片「保存」）。
-    撞冲突、等锁整笔重来（答案前面已落库）；试了仍不行记日志，回它此刻的结果，点【查看结果】或再点「保存」接着来。"""
+    撞冲突、等锁整笔重来（答案前面已落库；单已放回排队中的由每分钟巡检接着写）；试了仍不行记日志，回它此刻的结果，点【查看结果】接着看。"""
     from pearnly_core.transaction import conflicts
     from pearnly_erp_portal.express import precheck
 
