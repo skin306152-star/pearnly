@@ -394,10 +394,10 @@ frappe.provide("frappe.pearnly");
 	/** 一张缩略图。浏览器显示不了的（还没保存、保存时才转成 JPEG 的 TIFF）换成官方文件图标加文件名，不留破图。
 	 *  登记文件的地址是一串编号（`….bin`），不当文件名给人看。 */
 	p.photo = (url, name = "") => $("<img>").attr("alt", name).on("error", event => {
-		const last = String(url).split("/").pop();
+		const last = String(url).split("/").pop(), label = name || (/\.bin$/.test(last) ? "" : last);
 		$("<span class='pearnly-photo-file text-muted'>").html(frappe.utils.icon("file", "md"))
-			.append($("<span class='ellipsis'>").text(name || (/\.bin$/.test(last) ? "" : last)))
-			.attr("title", name).replaceAll(event.target);
+			.append($("<span class='ellipsis'>").text(label))
+			.attr("title", label).replaceAll(event.target);
 	}).attr("src", url);
 
 	// ── 上传前缩照片（所有租户都开，参数由启动信息 `pearnly_shrink_photos` 给；见 `pearnly_core/desk/upload.py`）─────────────
