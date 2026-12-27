@@ -418,10 +418,15 @@ def run(name):
                          "reason": row.reason if attempt > 1 else mrerp_contracts.ACCOUNT_BUSY})
         frappe.db.commit()
         return
-    from pearnly_core.mrerp.push.receipt import execute  # 连网的共用层只在导入任务里载入（同 `mrerp.push.run`）
+    from pearnly_core.mrerp.push import recheck  # 连网的共用层只在导入任务里载入（同 `mrerp.push.run`）
+    from pearnly_core.mrerp.push.receipt import execute
+
+    mark = recheck.key(frappe.local.site, DOCTYPE, name)
+    kept = {"connection": book["connection"], "key": book["key"]}
 
     outcome = execute(prepared["payload"], {"account_set": book["key"]},
-                      {"username": lease["username"], "password": lease["password"]}, lease["system_url"])
+                      {"username": lease["username"], "password": lease["password"]}, lease["system_url"],
+                      on_sent=lambda sent: recheck.remember(mark, sent, book=kept))
     from pearnly_core.transaction import conflicts
 
     try:
@@ -433,9 +438,7 @@ def run(name):
     # 撞一次任务就失败，这笔停在「写入中」，15 分钟后被 :func:`poll` 转成结果不明，已写进 MR.ERP 的也要人工核。用尽照旧抛出。
     values = conflicts.retried(_conclude, name, settle(outcome, attempt))
     if values and str(values.get("reason") or "").startswith(mrerp_contracts.UNKNOWN):
-        from pearnly_core.mrerp.push import recheck  # 同上；系统自己先去找几次（:func:`look_again`），找不到才等人
-
-        recheck.note(recheck.key(frappe.local.site, DOCTYPE, name), outcome, book={"connection": book["connection"], "key": book["key"]})
+        recheck.note(mark, outcome, book=kept)  # 系统自己先去找几次（:func:`look_again`），找不到才等人
     if values and values.get("docnum"):
         request(doc.company, book, doc.customer)  # 写后余额：按这位客户再读一次未收发票
         frappe.db.commit()
@@ -449,6 +452,21 @@ def look_again(name):
     if not mrerp.enabled():
         return
     from pearnly_core.mrerp.push import recheck
+
+    mark = recheck.key(frappe.local.site, DOCTYPE, name)
+    entry = recheck.due(mark)
+    doc = frappe.get_doc(DOCTYPE, name) if entry else None
+    if doc is None or not unknown(doc) or not handles(doc.company):
+        return
+    state = recheck.UNREADABLE  # 中途出错的也算看过一次：不每分钟再来
+    try:
+        state = _look_once(name, doc, entry)
+    finally:
+        recheck.after(mark, entry, state)
+
+
+def _look_once(name, doc, entry) -> str:
+    from pearnly_core.mrerp.push import recheck
     from pearnly_core.mrerp.session import lock_key
     from pearnly_core.session_lock import operator_holds
     from pearnly_core.transaction import conflicts
@@ -456,23 +474,18 @@ def look_again(name):
     from pearnly_erp_portal.collection import push
     from pearnly_erp_portal.mrerp import connection as connections
 
-    mark = recheck.key(frappe.local.site, DOCTYPE, name)
-    entry = recheck.due(mark)
-    doc = frappe.get_doc(DOCTYPE, name) if entry else None
-    if doc is None or not unknown(doc) or not handles(doc.company):
-        return
     book = entry["book"]
     lease = connections.lease(book["connection"])
     frappe.db.commit()  # 对外请求期间不留着读视图
     busy = bool(lease.get("username")) and operator_holds(lock_key(lease["system_url"], lease["username"]))
     found = {"state": recheck.BUSY} if busy else recheck.look(lease, book["key"], entry["sent"])
     if found["state"] == recheck.FOUND:
-        outcome = {"status": "success", "docnum": found["docnum"], "reason": "", "meta": {"verify": found.get("verify")}}
+        outcome = {"status": "success", "docnum": found["docnum"], "reason": "", "meta": recheck.meta_of(entry["sent"], found)}
         if conflicts.retried(_conclude_found, name, settle(outcome)):
             request(doc.company, book_row(doc.company, book["key"]) or book, doc.customer)  # 写后余额：同 :func:`run`
             frappe.db.commit()
             push._tell(frappe.get_doc(DOCTYPE, name))
-    recheck.after(mark, entry, found["state"])
+    return found["state"]
 
 
 def _conclude_found(name, values):

@@ -149,7 +149,9 @@ def run(record):
     frappe.db.commit()  # 领取落定、行锁释放，之后才对外请求
 
     today = site_time.today()
-    outcome = execute(claim["payload"], target, secrets, system_url, today)
+    # 要记回这一次尝试，领取时的两样一起存；发出之前就存，进程被杀、由巡检转成不明的也找得到
+    kept = {"fence": claim["fence"], "token": claim["attempt_token"]}
+    outcome = execute(claim["payload"], target, secrets, system_url, today, on_sent=lambda sent: mrerp_recheck.remember(_mark(record), sent, **kept))
     _remember_menus(row.connection, target.get("account_set"), outcome.get("menus"), outcome.get("masters"))
     # 记结论（④ B6，11-28）：导入已经发出、结果在 ``outcome`` 里，这一段撞冲突（1213 / 保存前比对）只整笔重来这一段，不再导入。
     # 原来不在 `retried` 里：撞一次任务就抛出，记录停在「已领」，写者锁等租约过期才放、过期后按结果不明转人工，已写进 MR.ERP 的
@@ -162,8 +164,7 @@ def run(record):
         logger.error("[mrerp-push] outcome of %s not recorded after retries: status=%s docnum=%s", record,
                      outcome.get("status"), outcome.get("docnum") or "")
         return
-    # 结果不明的系统自己先去找几次（:func:`look_again`），找不到才等人；要记回这一次尝试，领取时的两样一起存
-    mrerp_recheck.note(_mark(record), outcome, fence=claim["fence"], token=claim["attempt_token"])
+    mrerp_recheck.note(_mark(record), outcome, **kept)  # 结果不明的系统自己先去找几次（:func:`look_again`），找不到才等人
     if outcome.get("again"):
         return  # 连不上 / 账号正忙：同连接的下一条这会儿也一样，不接着试，由 :func:`tick` 每分钟排
     dispatch_next(row.connection)
@@ -181,6 +182,14 @@ def look_again(record):
         "history_version", "connection", "account_key", "branch", "binding_generation", "connection_revision", "active_attempt"], as_dict=True) if entry else None
     if not row or not row.result_unknown or row.status != "manual":
         return
+    state = mrerp_recheck.UNREADABLE  # 中途出错的也算看过一次：不每分钟再来
+    try:
+        state = _look_once(record, row, entry)
+    finally:
+        mrerp_recheck.after(_mark(record), entry, state)
+
+
+def _look_once(record, row, entry) -> str:
     frappe.set_user(row.actor)
     context, adapter, target = _context(row), ledger.trusted_adapter_context(row.connection, OWNER, 0), json.loads(row.target_json or "{}")
     try:
@@ -189,7 +198,7 @@ def look_again(record):
     except (frappe.ValidationError, frappe.PermissionError):
         frappe.db.rollback()  # 撤了权、连接停了：不去看，照旧等人核
         frappe.clear_messages()
-        return mrerp_recheck.after(_mark(record), entry, mrerp_recheck.UNREADABLE)
+        return mrerp_recheck.UNREADABLE
     system_url = (loaded.endpoint.get("config") or {}).get("system_url") or ""
     frappe.db.commit()  # 放掉连接锁，之后才对外请求
     lease = {"system_url": system_url, "username": secrets.get("username") or "", "password": secrets.get("password") or ""}
@@ -199,9 +208,9 @@ def look_again(record):
                                                                            "account_key": row.account_key, "name": ["!=", record]}):
         found = {"state": mrerp_recheck.ABSENT}
     if found["state"] == mrerp_recheck.FOUND:
-        outcome = {"status": "success", "docnum": found["docnum"], "reason": "", "meta": {"verify": found.get("verify"), "codes": entry["sent"].get("codes")}}
+        outcome = {"status": "success", "docnum": found["docnum"], "reason": "", "meta": mrerp_recheck.meta_of(entry["sent"], found)}
         conflicts.retried(_conclude_found, record, context, adapter, entry["fence"], entry["token"], outcome)
-    mrerp_recheck.after(_mark(record), entry, found["state"])
+    return found["state"]
 
 
 def _conclude_found(record, context, adapter, fence, token, outcome):

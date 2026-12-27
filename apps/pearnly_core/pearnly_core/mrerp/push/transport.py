@@ -91,6 +91,7 @@ class MrErpImport:
         self._stack: Optional[ExitStack] = None
         self._last_preview_html = ""
         self.import_sent = False
+        self.on_sent = None  # 确认导入发出前叫一次（带 ``sent``）
         self.sent: Dict[str, Any] = {}  # 发出的这一张去哪里找（`recheck.sent_of`）：结果不明时系统自己按它回查
         # 这次会话读到的导入页选项（导入页 → 选项 | None），调用方存下来给选择入口用。
         self.observed_menus: Dict[str, Optional[List[Dict[str, Any]]]] = {}
@@ -156,10 +157,14 @@ class MrErpImport:
                              headers={"Referer": f"{self.login_url}/login/selectdb.php"}).text or ""
         return party_tax.fill(self._request, self.login_url, main, who, code, name, tax, until)
 
-    def note_sent(self, selmenu, number, total=None) -> None:
+    def note_sent(self, selmenu, number, total=None, **more) -> None:
+        """确认导入发出之前调：记下去哪里找这一张，交给产品先存好（发出后进程被杀也找得到）。"""
         from pearnly_core.mrerp.push import recheck
 
-        self.sent = recheck.sent_of(self.module.listing_module, selmenu, number, total)
+        self.sent = recheck.sent_of(self.module.listing_module, selmenu, number, total, doc_type=self.module.doc_type,
+                                    mrerp_menu=getattr(self, "_menu_label", ""), **more)
+        if self.on_sent is not None:
+            self.on_sent(self.sent)
 
     # ---- 主入口 -------------------------------------------------------
 
@@ -219,9 +224,9 @@ class MrErpImport:
             if hints:
                 msg += ": " + " / ".join(hints[:3])
             raise MRERPBusinessError(msg)
-        self.import_sent = True
         if len(expected) == 1:  # 产品一次只推一张
             self.note_sent(selmenu, expected[0], history_number(valid[0], "total_amount"))
+        self.import_sent = True
         raw = self._confirm_import(form_fields, row_ids)
 
         success_rows, failed_rows, unknown_rows = self._classify(valid, expected, raw, idus_form, selmenu)

@@ -41,7 +41,7 @@ DOC_TYPES = {sheet.IN: "stock_in", sheet.OUT: "stock_out"}
 ZERO = Decimal("0.00")
 
 
-def execute(entry: Dict[str, Any], target: Dict[str, Any], secrets: Dict[str, str], system_url: str) -> Dict[str, Any]:
+def execute(entry: Dict[str, Any], target: Dict[str, Any], secrets: Dict[str, str], system_url: str, on_sent=None) -> Dict[str, Any]:
     """→ ``{status: success | failed | unknown, reason, docnum, meta, menus, masters}``（同 `receipt.execute`）。永不抛。"""
     comidyear, _, seldb = str(target.get("account_set") or "").partition(":")
     importer = None
@@ -50,6 +50,7 @@ def execute(entry: Dict[str, Any], target: Dict[str, Any], secrets: Dict[str, st
         importer = MrErpImport(system_url=system_url, username=secrets.get("username") or "",
                                password=secrets.get("password") or "", comidyear=comidyear, seldb=seldb,
                                doc_type=doc_type)
+        importer.on_sent = on_sent
         with importer:
             return _run(importer, entry)
     except Exception as error:  # noqa: BLE001 — 契约：任何异常都要落到单据上，不冒到队列
@@ -139,8 +140,9 @@ def _run(importer: MrErpImport, entry: Dict[str, Any]) -> Dict[str, Any]:
         hints = preview_hints(importer._last_preview_html or "")
         raise MRERPBusinessError("preview has no importable rows (xlsx rejected server-side)"
                                  + (": " + " / ".join(hints[:3]) if hints else ""))
+    total = sum((sheet.amount(line["qty"], line["price"]) for line in values["lines"]), ZERO) if entry.get("kind") == sheet.IN else None
+    importer.note_sent(selmenu, number, total, date=values["date"])
     importer.import_sent = True
-    importer.note_sent(selmenu, number)
     raw = importer._confirm_import(form_fields, row_ids)
     already = False
     if raw != "1":
@@ -163,7 +165,6 @@ def _run(importer: MrErpImport, entry: Dict[str, Any]) -> Dict[str, Any]:
     if already:
         meta["already_pushed"] = True
     if entry.get("kind") == sheet.IN:
-        total = sum((sheet.amount(line["qty"], line["price"]) for line in values["lines"]), ZERO)
         meta["verify"] = readback.amount_check(listed.amount, str(total))  # 列表金额 = 各行金额之和（只记不拦）
     return _outcome(importer, "success", docnum=listed.docno, meta=meta)
 

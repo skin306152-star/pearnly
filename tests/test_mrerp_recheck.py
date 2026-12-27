@@ -41,8 +41,8 @@ class Store(dict):
         self.pop(name, None)
 
 
-def row(docno, amount):
-    return f"<p><span>{docno}</span><span>01/01/2569</span><span>ABC</span><span>{amount}</span></p>"
+def row(docno, amount, day="01/01/2569"):
+    return f"<p><span>{docno}</span><span>{day}</span><span>ABC</span><span>{amount}</span></p>"
 
 
 class When(unittest.TestCase):
@@ -84,8 +84,8 @@ class Look(unittest.TestCase):
         calls = []
 
         @contextlib.contextmanager
-        def use(*_a, manual, **_k):
-            self.assertFalse(manual)      # 不算人点的：有「被踢」标记时不登录去抢
+        def use(*_a, manual, login, **_k):
+            self.assertFalse(manual or login)      # 不算人点的；也不重新登录：会把正在 MR.ERP 里核的人踢下线
             if error:
                 raise error
             yield types.SimpleNamespace(base="http://mrerp", select=lambda *a, **k: None, request=lambda method, path, data=None, **_k: calls.append(
@@ -103,14 +103,24 @@ class Look(unittest.TestCase):
         for listing in (row("PGIV-9", "999.00"), row("PGIV-9", "107.00") + row("PNIV-9", "107.00"), '<p id="nodata">No Data</p>', row("PGIV-90", "107.00")):
             self.assertEqual(self.look(listing)[0], {"state": R.ABSENT}, listing)
 
-    def test_no_amount_to_compare_goes_by_our_own_number(self):
-        self.assertEqual(self.look(row("SI-7", "0.00"), sent=R.sent_of("stktranrec", 1, "7"))[0], {"state": R.FOUND, "docnum": "SI-7"})
+    def test_no_amount_to_compare_goes_by_our_own_number_and_the_date(self):
+        """两个站点接同一本账套会同号：日期也要对。"""
+        listing = row("SI-7", "0.00", "28/12/2569")
+        for day, wanted in (("2026-12-28", {"state": R.FOUND, "docnum": "SI-7"}), ("2026-12-27", {"state": R.ABSENT}), (None, {"state": R.ABSENT})):
+            self.assertEqual(self.look(listing, sent=R.sent_of("stktranrec", 1, "7", date=day))[0], wanted, day)
+
+    def test_the_receipt_of_a_found_document_says_what_a_written_one_says(self):
+        sent = {**SENT, "doc_type": "purchase", "mrerp_menu": "ซื้อเชื่อ", "codes": {"party": "V1"}}
+        self.assertEqual(R.meta_of(sent, {"verify": {"state": "ok"}}),
+                         {"doc_type": "purchase", "mrerp_menu": "ซื้อเชื่อ", "codes": {"party": "V1"}, "verify": {"state": "ok"}})
+        self.assertEqual(R.meta_of(SENT, {}), {})
 
     def test_a_list_that_cannot_be_read_is_not_an_answer(self):
         self.assertEqual(self.look("")[0], {"state": R.UNREADABLE})                           # 空页
         self.assertEqual(self.look(row("PGIV-9", "107.00"), status=502)[0], {"state": R.UNREADABLE})
         self.assertEqual(self.look(page="กรุณากำหนดการเชื่อมโยง")[0], {"state": R.UNREADABLE})
         self.assertEqual(self.look(error=SessionError("ERR_TECHNICAL", "timeout"))[0], {"state": R.UNREADABLE})
+        self.assertEqual(self.look(error=SessionError("NO_SESSION", ""))[0], {"state": R.UNREADABLE})   # 会话已不在：不登录
         self.assertEqual(self.look(error=account.Marked())[0], {"state": R.BUSY})
         self.assertEqual(self.look(error=session_lock.SessionLockUnavailable("busy"))[0], {"state": R.BUSY})
         with mock.patch.object(account, "use", side_effect=AssertionError("no login")):

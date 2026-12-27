@@ -267,7 +267,7 @@ def push(site, histories, mappings=None):
                 histories, {"_own_tax_id": OWN, "_mrerp_defaults": dict(CHOSEN), **(mappings or {})}, today=TODAY)
 
 
-def execute(site, histories):
+def execute(site, histories, on_sent=None):
     def send(session, method, url, **kwargs):
         r = site(session, method, url, **kwargs)
         for hook in session.hooks["response"]:
@@ -279,7 +279,7 @@ def execute(site, histories):
             patch.object(mrerp_account, "account_lock", lambda *a, **k: contextlib.nullcontext(True)):
         return runner.execute({"histories": histories, "mappings": {"_own_tax_id": OWN, "_mrerp_defaults": dict(CHOSEN)}},
                               {"account_set": "15:1"}, {"username": "fakeuser", "password": site.password_used},
-                              BASE, TODAY)
+                              BASE, TODAY, on_sent=on_sent)
 
 
 class Routing(unittest.TestCase):
@@ -707,7 +707,7 @@ class ConclusionConflict(unittest.TestCase):
             row if isinstance(fields, list) else row.payload_json)
         calls = {"execute": 0, "dispatch_next": []}
 
-        def execute(*args):
+        def execute(*args, on_sent=None):
             calls["execute"] += 1
             return outcome
 
@@ -1206,6 +1206,18 @@ class Outcome(unittest.TestCase):
     def test_an_error_after_the_import_was_sent_is_unknown(self):
         out = self.run_case(FakeMrErp(importpc_raises=True), [purchase()])
         self.assertEqual(out["status"], "unknown")
+
+    def test_what_to_look_for_is_handed_over_before_the_import_leaves(self):
+        """发出以后进程被杀的也要找得到（A15）：去哪个菜单、单号、金额、用到的代码、进了哪类单据，在确认导入之前就交出去。"""
+        site, kept = FakeMrErp(importpc_raises=True), []
+        site.password_used = "fakepw"
+        sending = lambda: any(path.endswith("impaptran/component/importpc.php") for _method, path in site.calls)  # noqa: E731
+        out = execute(site, [purchase()], on_sent=lambda sent: kept.append((sending(), sent)))
+        self.assertEqual((len(kept), kept[0][0], sending()), (1, False, True))
+        sent = kept[0][1]
+        self.assertEqual((sent["number"], sent["menu"], sent["doc_type"], bool(sent["mrerp_menu"]), bool(sent["total"]), "codes" in sent),
+                         (routing._gen.derive_mrerp_invoice_no(purchase()), "68", "purchase_expense", True, True, True))
+        self.assertEqual(out["recheck"], sent)
 
 
 if __name__ == "__main__":

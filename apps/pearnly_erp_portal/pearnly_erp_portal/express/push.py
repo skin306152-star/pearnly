@@ -1200,7 +1200,7 @@ def mrerp_run(doctype, name):
 
 def mrerp_look_again(doctype, name):
     """（后台任务）结果不明的单系统自己去 MR.ERP 找一次（`mrerp.push.look_again`）。"""
-    return mrerp_push.look_again(doctype, name, document, link_mrerp)
+    return mrerp_push.look_again(doctype, name, link_mrerp)
 
 
 def link_mrerp(doctype, name, company, codes, prepared, book) -> None:

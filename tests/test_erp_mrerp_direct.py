@@ -169,7 +169,7 @@ CALLS = []
 
 
 def execute_stub(outcome):
-    def run(payload, target, secrets, system_url, today):
+    def run(payload, target, secrets, system_url, today, on_sent=None):
         CALLS.append({"payload": payload, "target": target, "secrets": secrets, "url": system_url})
         return outcome
     return run
@@ -359,7 +359,7 @@ class SwitchedOn(unittest.TestCase):
             reset()
             doc(ledger_state="queued", ledger_target="mrerp")
 
-            def voided_meanwhile(*args, outcome=outcome):
+            def voided_meanwhile(*args, outcome=outcome, **_more):
                 DB.table(PURCHASE)["PUR-1"]["status"] = "void"
                 return {**outcome, "menus": {}, "masters": {}}
 
@@ -649,7 +649,7 @@ class SwitchedOn(unittest.TestCase):
                 mock.patch.object(push, "_taken", return_value=bool(others)), \
                 mock.patch.dict(sys.modules, {"pearnly_erp_portal.mrerp.masters": masters}), \
                 mock.patch.object(sys.modules["pearnly_erp_portal.mrerp"], "masters", masters, create=True):
-            push.look_again(PURCHASE, "PUR-1", document)
+            push.look_again(PURCHASE, "PUR-1")
         saved = DB.table(PURCHASE)["PUR-1"]
         return (saved["ledger_state"], saved.get("ledger_docnum") or "", saved.get("ledger_reason") or ""), after, linked
 
@@ -680,15 +680,44 @@ class SwitchedOn(unittest.TestCase):
 
         doc(ledger_state="queued", ledger_target="mrerp")
         outcome = {"status": "unknown", "reason": "x", "menus": {}, "masters": {}, "recheck": {"module": "aptran", "menu": "67", "number": "IV-1"}}
-        with _Module(outcome), mock.patch.object(recheck, "note") as note:
+        with _Module(outcome), mock.patch.object(recheck, "remember") as kept:
             push.run(PURCHASE, "PUR-1", document)
-        self.assertEqual((note.call_args.args[0], note.call_args.args[1]["recheck"]["number"], note.call_args.kwargs["book"]["key"]),
+        self.assertEqual((kept.call_args.args[0], kept.call_args.args[1]["number"], kept.call_args.kwargs["book"]["key"]),
                          (recheck.key("erp.test", PURCHASE, "PUR-1"), "IV-1", "15:1"))
+        self.assertEqual(kept.call_args.kwargs["prepared"]["direction"], "purchase")
         for due, queued in ((None, []), ({"sent": {}}, ["pearnly_erp_portal.express.push.mrerp_look_again"])):
             ENQUEUED.clear()
             with mock.patch.object(recheck, "due", return_value=due):
                 push.poll()
             self.assertEqual([method for method, _kw in ENQUEUED], queued)
+
+    def test_what_to_look_for_is_kept_before_the_import_leaves(self):
+        """发出以后进程被杀：没记上结论，由巡检转成结果不明的也要找得到。"""
+        from unittest import mock
+
+        from pearnly_core.mrerp.push import recheck
+
+        doc(ledger_state="queued", ledger_target="mrerp")
+        with _Module({}), mock.patch.object(recheck, "remember") as kept:
+            def killed(*_args, on_sent):
+                on_sent({"number": "IV-1"})
+                raise SystemExit
+            sys.modules["pearnly_core.mrerp.push.execute"].execute = killed
+            with self.assertRaises(SystemExit):
+                push.run(PURCHASE, "PUR-1", document)
+        self.assertEqual(kept.call_args.args, (recheck.key("erp.test", PURCHASE, "PUR-1"), {"number": "IV-1"}))
+
+    def test_a_look_that_breaks_counts_as_one(self):
+        from unittest import mock
+
+        doc(ledger_state="held", ledger_target="mrerp", ledger_reason=contracts.UNKNOWN)
+        after = []
+        from pearnly_core.mrerp.push import recheck
+        with _Module({}), mock.patch.object(recheck, "due", return_value={"book": {"connection": "C1", "key": "15:1"}, "sent": {}}), \
+                mock.patch.object(recheck, "look", side_effect=RuntimeError("x")), \
+                mock.patch.object(recheck, "after", side_effect=lambda _mark, _entry, state: after.append(state)), self.assertRaises(RuntimeError):
+            push.look_again(PURCHASE, "PUR-1")
+        self.assertEqual(after, ["unreadable"])
 
     def test_a_second_run_does_not_import_twice(self):
         doc(ledger_state="queued", ledger_target="mrerp", ledger_reason=contracts.IMPORTING)
@@ -751,7 +780,7 @@ class ConclusionConflict(unittest.TestCase):
 
         doc(ledger_state="queued", ledger_target="mrerp")
 
-        def voided_meanwhile(*args):
+        def voided_meanwhile(*args, **_more):
             DB.stale[(PURCHASE, "PUR-1")] = dict(DB.table(PURCHASE)["PUR-1"])  # 普通读看到的是作废前那一份
             DB.table(PURCHASE)["PUR-1"].update(status="void", ledger_state=None, ledger_reason="")
             return {"status": "success", "docnum": "PG691128-000002", "menus": {}, "masters": {}}
@@ -771,7 +800,7 @@ class ConclusionConflict(unittest.TestCase):
             reset()
             doc(ledger_state="queued", ledger_target="mrerp")
 
-            def taken(*args, outcome=outcome):
+            def taken(*args, outcome=outcome, **_more):
                 DB.table(PURCHASE)["PUR-1"].update(ledger_state="held",
                                                    ledger_reason=f"{contracts.UNKNOWN}: ERR_IMPORT_INTERRUPTED")
                 return {**outcome, "menus": {}, "masters": {}}
@@ -793,7 +822,7 @@ class ConclusionConflict(unittest.TestCase):
             reset()
             doc(ledger_state="queued", ledger_target="mrerp")
 
-            def voided(*args, outcome=outcome):
+            def voided(*args, outcome=outcome, **_more):
                 DB.table(PURCHASE)["PUR-1"].update(status="void", ledger_state=None, ledger_reason="")
                 return {**outcome, "menus": {}, "masters": {}}
 
@@ -813,7 +842,7 @@ class ConclusionConflict(unittest.TestCase):
                 doc(ledger_state="queued", ledger_target="mrerp")
                 logged = []
 
-                def moved(*args, outcome=outcome):
+                def moved(*args, outcome=outcome, **_more):
                     DB.table(PURCHASE)["PUR-1"].update(ledger_state="held", ledger_reason=contracts.CHOICE,
                                                        ledger_needed='[{"kind": "mrerp_menu", "subject": "purchase", "options": []}]')
                     return {**outcome, "menus": {}, "masters": {}}
@@ -843,7 +872,7 @@ class ConclusionConflict(unittest.TestCase):
         doc(ledger_state="queued", ledger_target="mrerp")
         answers = []
 
-        def resend_meanwhile(*args):
+        def resend_meanwhile(*args, **_more):
             DB.stale[(PURCHASE, "PUR-1")] = {**DB.table(PURCHASE)["PUR-1"], "ledger_reason": ""}  # 领取提交前的读视图
             answers.append(push.send(PURCHASE, "PUR-1"))
             return {"status": "success", "docnum": "PG691128-000009", "menus": {}, "masters": {}}
@@ -906,7 +935,7 @@ class ConclusionConflict(unittest.TestCase):
     def test_a_document_voided_while_it_was_unreachable_is_not_tried_again(self):
         doc(ledger_state="queued", ledger_target="mrerp")
 
-        def voided(*args):
+        def voided(*args, **_more):
             DB.table(PURCHASE)["PUR-1"].update(status="void", ledger_state=None, ledger_reason="")
             return dict(self.LOST)
 
@@ -921,7 +950,7 @@ class ConclusionConflict(unittest.TestCase):
 
         doc(ledger_state="queued", ledger_target="mrerp")
 
-        def voided(*args):
+        def voided(*args, **_more):
             DB.table(PURCHASE)["PUR-1"].update(status="void", ledger_state=None, ledger_reason="")
             return {"status": "success", "docnum": "PG691128-000010", "meta": {"verify": {"state": "mismatch"}},
                     "menus": {}, "masters": {}}

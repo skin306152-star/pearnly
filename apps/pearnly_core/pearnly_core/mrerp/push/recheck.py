@@ -3,13 +3,16 @@
 导入发出以后没等到回音、或受理了却读不回来，这一张记「结果不明」，原来只能等人去 MR.ERP 看。现在隔 :data:`TIMES` 各找一次（只读，找法同导入后的
 回读：发进哪个菜单就在那个菜单的列表里找）：
 
-- 找到、金额也对得上：按写成记，和当时就读回来的一样；
+- 找到、金额也对得上（没有金额可比的库存出库比日期）：按写成记，和当时就读回来的一样；
 - 列表读得了却没有、金额对不上、这个单号已记在别的单上：不下结论，照旧等人核——**从不自动重推、从不自动记「没有入账」**；
-- 列表也读不了（MR.ERP 还没好）、账号正忙：到下一次再看；看完最后一次就停。
+- 列表也读不了（MR.ERP 还没好）、没有还热着的会话、账号正忙：到下一次再看；看完最后一次就停。
+
+**只接着用刚才导入留下的会话，不为它重新登录**：同一账号只能在一处登录，这时会计多半正登录着 MR.ERP 在核这一张，重新登录会把人踢下线。
 
 后面的单照常发，不等这一张（用户 12-26）。「列表也读不了时后面的单先不发」主会话另问用户，这里只把 :data:`UNREADABLE` 单列出来，没有接。
 
-要找的那几样（:func:`sent_of`）记在不淘汰的状态 Redis 里，丢了只是少自动看几次。规则与读取在这里，记结论归各产品。
+要找的那几样（:func:`sent_of`）在导入发出之前就记进不淘汰的状态 Redis（:func:`remember`）：发出后进程被杀、记结论没记上，之后由巡检转成
+结果不明的也找得到。丢了只是少自动看几次。只有单据停在结果不明时才会用到，写成了、没发出去的记着也没人看，一小时后自己过期。规则与读取在这里，记结论归各产品。
 """
 from __future__ import annotations
 
@@ -49,9 +52,14 @@ def _keep(name, entry, now) -> None:
 
 
 def note(name, outcome: Dict[str, Any], now: Optional[float] = None, **more) -> bool:
-    """刚记成结果不明：记下要找的那几样，到点来看。不是不明、没有可找的不记。永不抛。"""
-    sent, now = outcome.get("recheck"), time.time() if now is None else now
-    if outcome.get("status") != "unknown" or not sent:
+    """刚记成结果不明：从这一刻起算几点来看。不是不明、没有可找的不记。永不抛。"""
+    return outcome.get("status") == "unknown" and remember(name, outcome.get("recheck"), now, **more)
+
+
+def remember(name, sent: Optional[Dict[str, Any]], now: Optional[float] = None, **more) -> bool:
+    """记下要找的那几样（``more``：产品记结论要用的）。没有可找的不记。永不抛。"""
+    now = time.time() if now is None else now
+    if not sent:
         return False
     try:
         _keep(name, {"sent": sent, "at": now, "step": 0, **more}, now)
@@ -87,6 +95,12 @@ def after(name, entry: Dict[str, Any], state: str, now: Optional[float] = None) 
         pass
 
 
+def meta_of(sent: Dict[str, Any], found: Dict[str, Any]) -> Dict[str, Any]:
+    """找到以后照写成的记：回执里那几样（进了哪类单据、哪个菜单、用到的代码、金额核对），同 `execute.execute` 当时写成的。"""
+    given = {"doc_type": sent.get("doc_type"), "mrerp_menu": sent.get("mrerp_menu"), "codes": sent.get("codes"), "verify": found.get("verify")}
+    return {key: value for key, value in given.items() if value}
+
+
 # ── 去看一眼 ───────────────────────────────────────────────────────────────
 
 
@@ -101,7 +115,8 @@ def look(lease: Dict[str, str], account_set: str, sent: Dict[str, Any]) -> Dict[
     from pearnly_core.session_lock import SessionLockUnavailable
 
     try:
-        with mrerp_account.use(lease["system_url"], lease["username"], lease["password"], manual=False, lock_wait=LOCK_WAIT) as session:
+        with mrerp_account.use(lease["system_url"], lease["username"], lease["password"], manual=False, lock_wait=LOCK_WAIT,
+                               login=False) as session:
             session.select(comidyear, seldb, probe="impstktranrec/formupload.php?idmenu=356")
             return _find(session, sent)
     except (mrerp_account.Marked, SessionLockUnavailable):
@@ -135,10 +150,12 @@ def _find(session, sent) -> Dict[str, Any]:
     if row is None:
         return {"state": ABSENT}
     if sent.get("total") is None:
-        return {"state": FOUND, "docnum": row.docno}
+        # 我方单号各站点各自从头发，两个站点接同一本账套就会同号：没有金额可比的至少日期要对
+        same = sent.get("date") and row.date == stock_form.be_date(sent["date"])
+        return {"state": FOUND, "docnum": row.docno} if same else {"state": ABSENT}
     verify = readback.amount_check(row.amount, sent["total"])
     # 金额对不上：可能是同号的另一张（采购票的单号是供应商的），也可能写走样了——都要人看
     return {"state": FOUND, "docnum": row.docno, "verify": verify} if verify["state"] == "ok" else {"state": ABSENT}
 
 
-__all__ = ["ABSENT", "BUSY", "FOUND", "TIMES", "UNREADABLE", "WINDOW", "after", "due", "key", "look", "note", "sent_of"]
+__all__ = ["ABSENT", "BUSY", "FOUND", "TIMES", "UNREADABLE", "WINDOW", "after", "due", "key", "look", "meta_of", "note", "remember", "sent_of"]

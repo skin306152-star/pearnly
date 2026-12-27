@@ -710,7 +710,7 @@ class _execute:
 
     def __enter__(self):
         module = types.ModuleType("pearnly_core.mrerp.push.receipt")
-        module.execute = lambda payload, target, secrets, url: self.calls.append(
+        module.execute = lambda payload, target, secrets, url, on_sent=None: self.calls.append(
             {"payload": payload, "target": target, "secrets": secrets}) or self.outcome
         self.patch = patch.dict(sys.modules, {"pearnly_core.mrerp.push.receipt": module})
         self.patch.start()
@@ -733,7 +733,7 @@ class ConclusionConflict(unittest.TestCase):
         self.sleep.stop()
 
     def run_with(self, outcome, meanwhile=None):
-        def execute(payload, target, secrets, url):
+        def execute(payload, target, secrets, url, on_sent=None):
             calls.append(target)
             if meanwhile:
                 meanwhile(DB.table("ERP Collection")["COL261116-AB12"])

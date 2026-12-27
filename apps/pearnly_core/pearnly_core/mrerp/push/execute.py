@@ -17,7 +17,7 @@ from pearnly_core.mrerp.push.xlsx.fmt import history_number
 logger = logging.getLogger(__name__)
 
 
-def execute(payload, target, secrets, system_url, today):
+def execute(payload, target, secrets, system_url, today, on_sent=None):
     """一次 MR.ERP 导入（纯网络，不碰数据库）→ {status: success|failed|unknown, reason, docnum, meta, menus}。"""
     comidyear, _, seldb = str(target.get("account_set") or "").partition(":")
     importer, histories, mappings = None, [], {}
@@ -26,6 +26,8 @@ def execute(payload, target, secrets, system_url, today):
                                password=secrets.get("password") or "", comidyear=comidyear, seldb=seldb)
         with importer:
             histories, mappings = deepcopy(payload.get("histories") or []), deepcopy(payload.get("mappings") or {})
+            if on_sent is not None:
+                importer.on_sent = lambda _sent: on_sent(_recheck(importer, histories, mappings))
             result = importer.upload_routed_batch(histories, mappings, today=today)
             filled = party_tax.after_import(importer, result.success[0].original, mappings,
                                             sales=str(result.success[0].doc_type).startswith("sales")) if result.success else ""

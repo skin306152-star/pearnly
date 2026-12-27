@@ -57,14 +57,14 @@ class _Stock:
     def __enter__(self):
         module = types.ModuleType("pearnly_core.mrerp.push.stock")
 
-        def execute(payload, target, secrets, system_url):
+        def execute(payload, target, secrets, system_url, on_sent=None):
             STOCK_CALLS.append({"payload": payload, "target": target})
             return self.outcome
 
         module.execute = execute
         form_module = types.ModuleType("pearnly_core.mrerp.push.stock_form")
 
-        def save(payload, target, secrets, system_url, today=None):
+        def save(payload, target, secrets, system_url, today=None, on_sent=None):
             FORM_CALLS.append({"payload": payload, "target": target})
             return self.outcome
 

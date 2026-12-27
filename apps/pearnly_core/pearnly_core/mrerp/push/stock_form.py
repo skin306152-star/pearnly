@@ -255,14 +255,14 @@ def _outcome(status, reason="", docnum="", meta=None, menus=None, masters=None) 
 
 
 def execute(entry: Dict[str, Any], target: Dict[str, Any], secrets: Dict[str, str], system_url: str,
-            today: Optional[date] = None) -> Dict[str, Any]:
+            today: Optional[date] = None, on_sent=None) -> Dict[str, Any]:
     """→ ``{status: success | failed | unknown, reason, docnum, meta, menus, masters}``（同 `push.stock.execute`）。永不抛。
     ``menus``：这次在主菜单页读到的这类单据菜单 ``{模块: [{idmenu, label, linked}]}``（存回连接给「问一次」用）。"""
     from pearnly_core.mrerp import account as mrerp_account
     from pearnly_core.mrerp.push import failure
 
     comidyear, _, seldb = str(target.get("account_set") or "").partition(":")
-    state: Dict[str, Any] = {"sent": False, "menus": {}, "masters": {}}
+    state: Dict[str, Any] = {"sent": False, "menus": {}, "masters": {}, "on_sent": on_sent}
     problem = check(entry) if entry.get("kind") in MODULES else "ERR_MRERP_MODULE_UNAVAILABLE"
     if problem:
         return _outcome("failed", problem)
@@ -374,8 +374,10 @@ def _run(session, entry, comidyear, seldb, state, today) -> Dict[str, Any]:
     if problem:
         return _outcome("failed", problem, menus=state["menus"], masters=state["masters"])
 
-    state["sent"] = True
     state["recheck"] = {"module": module, "menu": str(menu["idmenu"]), "number": docnum, "total": None}  # 同 `recheck.sent_of`
+    if state["on_sent"] is not None:
+        state["on_sent"](state["recheck"])  # 发出之前先存好（同 `transport.note_sent`）
+    state["sent"] = True
     page = session.request("POST", f"{module}/allsave.php", data=fields,
                            headers={"Referer": f"{base}/{module}/allform.php", "Origin": base}).text or ""
     problem = saved_problem(page)

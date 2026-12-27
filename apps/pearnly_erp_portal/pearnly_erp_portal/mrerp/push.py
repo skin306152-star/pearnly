@@ -427,16 +427,17 @@ def run(doctype, name, document, link=None):
 
     today = site_time.today()
     secrets = {"username": lease["username"], "password": lease["password"]}
+    remember = _remember(doctype, name, prepared, book)
     if prepared.get("stock"):
         from pearnly_core.mrerp.push import stock as stock_push  # 库存入库 / 出库导入（同上，只在任务里载入）
 
-        outcome = stock_push.execute(prepared["payload"], {"account_set": book["key"]}, secrets, lease["system_url"])
+        outcome = stock_push.execute(prepared["payload"], {"account_set": book["key"]}, secrets, lease["system_url"], on_sent=remember)
     elif prepared.get("form"):
         from pearnly_core.mrerp.push import stock_form  # 调拨 / 调整：网页表单原生保存（同上）
 
-        outcome = stock_form.execute(prepared["payload"], {"account_set": book["key"]}, secrets, lease["system_url"], today)
+        outcome = stock_form.execute(prepared["payload"], {"account_set": book["key"]}, secrets, lease["system_url"], today, on_sent=remember)
     else:
-        outcome = execute(prepared["payload"], {"account_set": book["key"]}, secrets, lease["system_url"], today)
+        outcome = execute(prepared["payload"], {"account_set": book["key"]}, secrets, lease["system_url"], today, on_sent=remember)
     try:
         # 只是给选择用的缓存：撞冲突整笔重来（只重来存选项这一段，不再导入），用尽 / 存不了都不影响导入结论
         conflicts.retried(_observe, book["connection"], book["key"], outcome.get("menus"), outcome.get("masters") or None)
@@ -447,12 +448,22 @@ def run(doctype, name, document, link=None):
     # 用尽照旧抛出（同修前：停在「正在导入」，由巡检转结果不明）。
     values = conflicts.retried(_conclude, doctype, name, contracts.settle(outcome, contracts.retry_of(row.ledger_reason)[0]), prepared, book, company.name)
     if values and str(values.get("ledger_reason") or "").startswith(contracts.UNKNOWN):
-        from pearnly_core.mrerp.push import recheck  # 同上，只在任务里载入
-
-        # 系统自己先去找几次（:func:`look_again`），找不到才等人
-        recheck.note(recheck.key(frappe.local.site, doctype, name), outcome, book={"connection": book["connection"], "key": book["key"]})
+        if outcome.get("recheck"):
+            remember(outcome["recheck"])  # 系统自己先去找几次（:func:`look_again`），找不到才等人；从此刻重新算几点去
         return
     _landed(doctype, name, values, outcome, prepared, book, company, link)
+
+
+def _remember(doctype, name, prepared, book):
+    """→ 导入发出之前存下「去哪里找这一张」的函数（`pearnly_core.mrerp.push.recheck.remember`）：连同找到以后挂代码要用的那几样
+    （`express.push.link_mrerp`）——那时单子可能停着、主档也变了，不重新准备。"""
+    from pearnly_core.mrerp import new_units
+    from pearnly_core.mrerp.push import known_parties, recheck  # 同 :func:`run`，只在任务里载入
+
+    mark, mappings = recheck.key(frappe.local.site, doctype, name), (prepared.get("payload") or {}).get("mappings") or {}
+    kept = {"direction": prepared.get("direction"),
+            "payload": {"mappings": {key: mappings[key] for key in (known_parties.MAPPING, new_units.MAPPING) if mappings.get(key)}}}
+    return lambda sent: recheck.remember(mark, sent, book={"connection": book["connection"], "key": book["key"]}, prepared=kept)
 
 
 def _landed(doctype, name, values, outcome, prepared, book, company, link):
@@ -471,20 +482,30 @@ def _landed(doctype, name, values, outcome, prepared, book, company, link):
         masters.after_write(company.name)
 
 
-def look_again(doctype, name, document, link=None):
+def look_again(doctype, name, link=None):
     """（后台任务，经 `express.push.mrerp_look_again`）结果不明的这一张到 MR.ERP 列表里按单号找一次（`pearnly_core.mrerp.push.recheck`）：
     找到就照写成的记；没有、对不上、这个单号已记在别的单上的不下结论，到点再看，看完几次照旧等人核。不自动重推。"""
     if not mrerp.enabled():
         return
     from pearnly_core.mrerp.push import recheck  # 同 :func:`run`
-    from pearnly_core.mrerp.session import lock_key
-    from pearnly_core.session_lock import operator_holds
 
     mark = recheck.key(frappe.local.site, doctype, name)
     entry = recheck.due(mark)
     row = _row(doctype, name, ["company", "status", "ledger_state", "ledger_reason"]) if entry else None
     if not row or not _unknown(row) or not handles(row.company):
         return
+    state = recheck.UNREADABLE  # 中途出错的也算看过一次：不每分钟再来
+    try:
+        state = _look_once(doctype, name, row, entry, link)
+    finally:
+        recheck.after(mark, entry, state)
+
+
+def _look_once(doctype, name, row, entry, link) -> str:
+    from pearnly_core.mrerp.push import recheck  # 同 :func:`run`
+    from pearnly_core.mrerp.session import lock_key
+    from pearnly_core.session_lock import operator_holds
+
     book = entry["book"]
     lease = connections.lease(book["connection"])
     frappe.db.commit()  # 对外请求期间不留着读视图
@@ -493,15 +514,13 @@ def look_again(doctype, name, document, link=None):
     if found["state"] == recheck.FOUND and _taken(found["docnum"], book["key"], doctype, name):
         found = {"state": recheck.ABSENT}
     if found["state"] == recheck.FOUND:
-        outcome = {"status": "success", "docnum": found["docnum"], "reason": "",
-                   "meta": {"codes": entry["sent"].get("codes"), **({"verify": found["verify"]} if found.get("verify") else {})}}
+        outcome = {"status": "success", "docnum": found["docnum"], "reason": "", "meta": recheck.meta_of(entry["sent"], found)}
         company = choices.company_row(row.company)
         # 人这会儿核过了的以人的为准：锁内再核一次仍是结果不明才记
         values = conflicts.retried(_conclude_found, doctype, name, contracts.settle(outcome), book, company.name)
         if values:
-            prepared = prepare(doctype, name, document) if outcome["meta"]["codes"] else {}
-            _landed(doctype, name, values, outcome, prepared, book, company, link)
-    recheck.after(mark, entry, found["state"])
+            _landed(doctype, name, values, outcome, {**(entry.get("prepared") or {}), "company": company}, book, company, link)
+    return found["state"]
 
 
 def _unknown(row) -> bool:

@@ -47,7 +47,7 @@ REFERENCE = {"cash": 2, "petty": 1, "other1": 20, "other2": 18, "other3": 5}
 ZERO = Decimal("0.00")
 
 
-def execute(receipt: Dict[str, Any], target: Dict[str, Any], secrets: Dict[str, str], system_url: str) -> Dict[str, Any]:
+def execute(receipt: Dict[str, Any], target: Dict[str, Any], secrets: Dict[str, str], system_url: str, on_sent=None) -> Dict[str, Any]:
     """→ ``{status: success | failed | unknown, reason, docnum, meta, menus, masters}``（同 `execute.execute`）。永不抛。"""
     comidyear, _, seldb = str(target.get("account_set") or "").partition(":")
     importer = None
@@ -55,6 +55,7 @@ def execute(receipt: Dict[str, Any], target: Dict[str, Any], secrets: Dict[str, 
         importer = MrErpImport(system_url=system_url, username=secrets.get("username") or "",
                                password=secrets.get("password") or "", comidyear=comidyear, seldb=seldb,
                                doc_type=DOC_TYPE)
+        importer.on_sent = on_sent
         with importer:
             return _run(importer, receipt)
     except Exception as error:  # noqa: BLE001 — 契约：任何异常都要落到收款记录，不冒到队列
@@ -148,8 +149,8 @@ def _run(importer: MrErpImport, receipt: Dict[str, Any]) -> Dict[str, Any]:
         hints = preview_hints(importer._last_preview_html or "")
         raise MRERPBusinessError("preview has no importable rows (xlsx rejected server-side)"
                                  + (": " + " / ".join(hints[:3]) if hints else ""))
-    importer.import_sent = True
     importer.note_sent(selmenu, number, sheet.net_billed(bills))
+    importer.import_sent = True
     raw = importer._confirm_import(form_fields, row_ids)
     already = False
     if raw != "1":
