@@ -758,12 +758,12 @@ def mrerp_picked(doctype, name):
     return mrerp_push.picked(doctype, name) if mrerp_push.INVOICES.get(doctype) else None
 
 
-def mrerp_needed(company, doctype, picked=None, body=None, doc_kind=None):
+def mrerp_needed(company, doctype, picked=None, body=None, doc_kind=None, stopped=False):
     """这家公司这类单导入 MR.ERP 前此刻要人选的导入菜单（``mrerp_menu`` / 单据类型）与主档默认值（``mrerp_default`` / 主档字段），
     卡片项的形状；选一次记在公司上那本账套名下，大家共用（同单据上「选一次」`mrerp.push.answer`）。``picked``：这张单选账套的结论
     （:func:`mrerp_picked`）——同期两本没选过只问选哪本（同 Express 那项、同一个记忆），选中了按那本的菜单与默认值问；没给时是公司上
     记的那本。``body``（写账单据，`push.document` / `push.form_document`）给了连物料的单位（``unit``：随单新建的、已有但换不过去的）一起问（`mrerp.push.units_of`）。
-    MR.ERP 不导的单据类型回 None。"""
+    ``stopped``：已停在对方档这一题上的单（`mrerp.push.held_on_party`）。MR.ERP 不导的单据类型回 None。"""
     direction = mrerp_push.INVOICES.get(doctype)  # 库存单在单据上停下问（`mrerp.stock.needed`），不进 CC 预选卡
     row = mrerp_choices.company_row(company) if direction else None
     if not row:
@@ -781,7 +781,7 @@ def mrerp_needed(company, doctype, picked=None, body=None, doc_kind=None):
              "options": [_option({**option, "name": _coded(option)}) for option in raw.get("options") or ()]}
             for raw in mrerp_contracts.needed(menu_view, master_view, direction)] + \
         ([{**raw, "value": "", "source": "", "direction": direction}
-          for raw in [*mrerp_push.party_asked(row, (picked or {}).get("book"), body),
+          for raw in [*mrerp_push.party_asked(row, (picked or {}).get("book"), body, stopped=stopped),
                       *mrerp_push.units_of(row, (picked or {}).get("book"), body, doc_kind)["needed"]]] if body else [])
 
 
@@ -820,7 +820,8 @@ def mrerp_view(doc_id, doctype, name) -> dict:
                           "writers": []}
     if picked and picked["reason"] == contracts.NO_BOOK:
         return {**view, "state": card.NOT_WRITABLE, "reason": NO_ACCOUNT_SET}  # 没有覆盖单据日期的年度账套（同 Express）
-    items = mrerp_needed(push.company_of(doctype, name), doctype, picked, *mrerp_body(doctype, name))
+    items = mrerp_needed(push.company_of(doctype, name), doctype, picked, *mrerp_body(doctype, name),
+                         stopped=mrerp_push.held_on_party(doctype, name))
     if items is None:
         return {**view, "state": card.NOT_WRITABLE, "reason": contracts.DISCONNECTED}
     return {**view, "state": card.CHECK, "items": items}
@@ -834,7 +835,8 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(No
     if name:
         picked, body = mrerp_picked(doctype, name), mrerp_body(doctype, name)
     book = (picked or {}).get("book")
-    asked = {(item["kind"], item["subject"]): item for item in mrerp_needed(company, doctype, picked, *body) or ()}
+    stopped = bool(name) and mrerp_push.held_on_party(doctype, name)
+    asked = {(item["kind"], item["subject"]): item for item in mrerp_needed(company, doctype, picked, *body, stopped=stopped) or ()}
     checked = []
     for answer in answers or ():
         if not isinstance(answer, dict):

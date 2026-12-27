@@ -7,6 +7,7 @@
 - 权限：别家公司、没有开单权、员工不是本人录入的单不回；记别人的单拒；待处理里要人选的行带判定单号。
 """
 import copy
+import datetime
 import json
 import sys
 import types
@@ -1489,6 +1490,29 @@ class MrErp(Precheck):
         self.assertEqual(parties(), [])
         row = self.precheck.mrerp_choices.company_row("CO-1")
         self.assertEqual(self.precheck.mrerp_push.party_of(row, self.body)["frozen"]["code"], "M-1")
+
+    def test_a_document_stopped_on_the_party_is_asked_by_what_the_import_read_not_by_the_stale_record(self):
+        """D-149：同步来的主档还认着旧税号的 M-1，导入那一步现读后停下、单上存了题：LINE、待处理与 CC 重判也要问那一题、收得下答案，
+        不回空题。没停过、停在别的题上的照旧用同步来的主档，不另问。"""
+        self.switch(True)
+        tax = self.body["party"]["tax_id"]
+        fake.STATE.db.table("ERP Supplier")["M-1"] = {"name": "M-1", "express_company": "CO-1", "ledger": "mrerp", "is_active": 1, "express_code": "M-1",
+                                                      "supplier_name": "BANGCHAK", "tax_id": tax, "branch_no": "00000"}
+        self.observed = {"parties": {"suppliers": [{"code": code, "name": "BANGCHAK", "tax_id": tax, "branch": "00000", "at": "2026-10-20T00:00:00"}
+                                                   for code in ("V1", "V2")]}}
+        document = fake.STATE.db.table(self.push.PURCHASE)["PI-1"]
+        stopped = {"ledger_state": E.HELD, "ledger_reason": self.precheck.mrerp_contracts.CHOICE, "ledger_needed": '[{"kind": "party"}]'}
+        parties = lambda: [item for item in self.precheck.check("CO-1", ["P:PI-1"])["documents"][0].get("items") or [] if item["kind"] == "party"]  # noqa: E731
+        with mock.patch.object(self.precheck.mrerp_push, "now_datetime", lambda: datetime.datetime(2026, 10, 20, 1)):
+            for other in (None, "[]", '[{"kind": "mrerp_menu"}]'):
+                document.update({**stopped, "ledger_needed": other})
+                self.assertEqual(parties(), [], other)
+            document.update(stopped)
+            asked, = parties()
+            self.assertEqual([option["code"] for option in asked["options"]], ["V1", "V2"])
+            self.assertEqual(self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "party", "subject": asked["subject"], "value": "V2"}]}), {"saved": 1})
+            with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects: {asked["record_subject"]: "V2"}):
+                self.assertEqual(parties(), [])  # 答过的不再问
 
     def test_the_party_block_takes_the_address_written_on_the_document_then_the_record(self):
         """D-112：交给写账规则的对方带地址、电话：单头写的地址优先，没有用对方档的；都没有不放。"""

@@ -466,7 +466,7 @@ def _observe(connection, account_set, menus, masters):
 
 def party_asked(row, book, body, stopped=False) -> list:
     """导入那一步因对方档停下后要人选的：同步来的主档判得出就用它的题；它还没跟上（刚在 MR.ERP 多出来的档），按停下时存回的候选出。
-    ``stopped``：导入刚停下（:func:`_conclude`）——候选是这一刻现读的，比同步来的主档新，先按它出题。不然主档还认着一个已经删掉的编码时
+    ``stopped``：导入停在这一题上（刚停下的 :func:`_conclude`，之后重判的 :func:`held_on_party`）——候选是这一刻现读的，比同步来的主档新，先按它出题。不然主档还认着一个已经删掉的编码时
     回空题：单停在「要人选」却没有可选的，重试又停。"""
     from pearnly_core.mrerp import masters as master_rules
     from pearnly_core.mrerp.push import known_parties
@@ -481,6 +481,15 @@ def party_asked(row, book, body, stopped=False) -> list:
     judged = {**{key: value for key, value in fields.items() if key not in PARTY_CODE_KEYS}, **found["frozen"]["fields"]}
     question = known_parties.question(judged, body["direction"], rows, found["frozen"]["answers"])
     return question_context.with_context([question], fields, body["direction"]) if question else found["needed"]
+
+
+def held_on_party(doctype, name) -> bool:
+    """这张此刻停在「要人选」、停下时存的题里有对方档：那次导入现读过 MR.ERP，再判（LINE 出题、待处理与 CC 的卡、收答案）按存回的候选，
+    同 :func:`_conclude`（:func:`party_asked` 的 ``stopped``）。同步来的主档可能还认着旧税号（D-149）。"""
+    row = _row(doctype, name, ["ledger_state", "ledger_reason", "ledger_needed"]) or {}
+    if row.get("ledger_state") != express_contracts.HELD or row.get("ledger_reason") != contracts.CHOICE:
+        return False
+    return any(item.get("kind") == "party" for item in json.loads(row.get("ledger_needed") or "[]"))
 
 
 def _conclude(doctype, name, values, prepared, book, company):
