@@ -513,16 +513,17 @@ def test_a_host_that_throws_the_session_of_cc_out_every_time_gets_the_fallback(t
 
     bridge, made, _later = _bridge(tmp_path)
     host, heard = made[0], [False]
-    connected, waiting = Snapshot(State.CONNECTED, None, None, "", 0, None), Snapshot(State.RETRY_WAIT, None, Outcome.DROPPED, "", 1, 0.0)
+    connected, waiting = Snapshot(State.CONNECTED, None, None, "", 0, None), Snapshot(State.RETRY_WAIT, None, Outcome.DROPPED, "", 1, 0.0, True)
+    line = Snapshot(State.RETRY_WAIT, None, Outcome.DROPPED, "", 1, 0.0)
     host.app, host.heard, host.aside = True, (lambda: heard[0]), False
     host.session = type("S", (), {"snapshot": lambda self: connected})()
 
-    def drop(epoch, lands=True):
+    def drop(epoch, lands=True, ended=waiting):
         host.epoch = epoch
         if lands:
             bridge._cloud_changed(connected)
-        bridge._cloud_changed(waiting)
-        bridge._cloud_changed(waiting)                      # 同一次断开报两遍只算一次
+        bridge._cloud_changed(ended)
+        bridge._cloud_changed(ended)                        # 同一次断开报两遍只算一次
 
     for n in range(tomo_bridge.APP_REFUSED - 1):
         drop(n)
@@ -531,6 +532,8 @@ def test_a_host_that_throws_the_session_of_cc_out_every_time_gets_the_fallback(t
     heard[0] = False
     for n in range(20):                                     # 断网：没登录上，不算
         drop(200 + n, lands=False)
+    for n in range(20):                                     # 登录上以后线路自己断的（网不稳）：不算
+        drop(250 + n, ended=line)
     for n in range(tomo_bridge.APP_REFUSED - 1):
         drop(300 + n)
     assert len(made) == 1 and _store(tmp_path).get(HOST).session_no == 0

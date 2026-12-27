@@ -749,3 +749,20 @@ def test_the_session_of_cc_itself_never_stops_for_a_host_that_is_slow_or_away():
     s.tick()
     clock.now += CONNECT_SECONDS
     assert s.connect_overdue() is True and s.state is State.HALTED and s.snapshot().halt is Outcome.LOGIN_FAILED
+
+
+def test_the_session_says_whether_the_host_ended_it_or_the_line_dropped():
+    from companion.cloud_link.session import CloudSession
+
+    s = CloudSession(lambda: None, lambda: None, Clock())
+    s.keep = True
+    s.connect()
+    s.on_login_complete()
+    s.on_disconnected(516, 0)                                # 线路断了
+    assert s.state is State.RETRY_WAIT and s.snapshot().ended_there is False
+    s.connect()
+    s.on_login_complete()
+    s.on_disconnected(3, 12)                                 # 主机那头注销了会话
+    assert s.state is State.RETRY_WAIT and s.snapshot().ended_there is True
+    s.connect()
+    assert s.snapshot().ended_there is False

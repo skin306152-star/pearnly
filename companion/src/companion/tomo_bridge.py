@@ -1380,14 +1380,16 @@ class TomoBridge(QObject):
             self._later(UNHEARD_MS, lambda: self._cloud_landed == landed and self._unheard(host))
 
     def _app_refused(self, host, snapshot) -> None:
-        """RemoteApp 会话登录上了又马上断、云端那份 CC 一声没有，连着 :data:`APP_REFUSED` 次：主机不许这种会话，退到兜底。
-        没登录上的（断网、主机关着）不算；中间有过一次动静就重新数。"""
+        """RemoteApp 会话登录上了又被主机结束、云端那份 CC 一声没有，连着 :data:`APP_REFUSED` 次：主机不许这种会话，退到兜底。
+        没登录上的（断网、主机关着）不算，登录上以后线路自己断的也不算（网不稳不能把 CC 推到会碰到会计的兜底会话）；
+        中间有过一次动静就重新数。"""
         from .cloud_link.session import State
 
         count, last = self._app_dropped
         landed = (host, getattr(host, "epoch", None))
         if getattr(host, "app", False) is not True or getattr(snapshot, "state", None) is not State.RETRY_WAIT or \
-                self._cloud_landed != landed or last == landed or not callable(getattr(host, "heard", None)):
+                self._cloud_landed != landed or last == landed or not callable(getattr(host, "heard", None)) or \
+                getattr(snapshot, "ended_there", False) is not True:
             return
         count = 0 if host.heard() else count + 1
         self._app_dropped = (count, landed)

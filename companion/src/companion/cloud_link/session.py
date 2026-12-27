@@ -56,6 +56,7 @@ class Snapshot:
     last_reason: str                 # 最近一次断开的原因名（reasons.reason_name），给日志
     attempt: int                     # 已经连续重连了几次
     retry_at: Optional[float]        # 下次重连的时刻（时钟同注入的 clock）
+    ended_there: bool = False        # 最近一次断开是主机那头结束的（注销、结束会话），不是线路断了
 
 
 class CloudSession:
@@ -67,6 +68,7 @@ class CloudSession:
         # CC 自己的 RemoteApp 会话（``own_session``）：主机注销、结束它都不是人干的，当断线照常重连，不停住等人
         self.keep = False
         self._overdue = 0             # 连着几次登录到点没结果（keep 时头一次当断线：主机正在重启、正忙）
+        self._ended_there = False     # 最近一次断开是主机那头结束的
         self._state = State.IDLE
         self._halt: Optional[Outcome] = None
         self._last_outcome: Optional[Outcome] = None
@@ -83,7 +85,8 @@ class CloudSession:
         return self._state
 
     def snapshot(self) -> Snapshot:
-        return Snapshot(self._state, self._halt, self._last_outcome, self._last_reason, self._attempt, self._retry_at)
+        return Snapshot(self._state, self._halt, self._last_outcome, self._last_reason, self._attempt, self._retry_at,
+                        self._ended_there)
 
     def seconds_until_retry(self) -> Optional[float]:
         """等重连时还差几秒（不会是负数）；不在等重连回 None。"""
@@ -163,6 +166,7 @@ class CloudSession:
             # 人已断开 / 已停住 / 本来就在等：这条是上一次连接的尾巴，不改结果
             return self._last_outcome or Outcome.USER_CLOSED
         outcome = reasons.classify_disconnect(disc_reason, extended_reason)
+        self._ended_there = outcome in (Outcome.REMOTE_ENDED, Outcome.USER_CLOSED)
         if self.keep and outcome in (Outcome.REMOTE_ENDED, Outcome.USER_CLOSED):
             outcome = Outcome.DROPPED
         if self._login_failed:
@@ -182,7 +186,7 @@ class CloudSession:
         self._state = State.CONNECTING
         self._retry_at = None
         self._connected_since = None
-        self._login_failed = False
+        self._login_failed = self._ended_there = False
         self._connect_started = self._clock()
         try:
             self._open()
