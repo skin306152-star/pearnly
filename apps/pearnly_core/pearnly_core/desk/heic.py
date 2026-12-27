@@ -157,19 +157,21 @@ def as_photo(name) -> str | None:
 
     if viewable_file(name):
         return name
+    from pearnly_core.execution.errors import Deferred
+
     doc = frappe.get_doc("File", name)
     try:
         content = registered.content(doc)
-    except OSError:
-        return None
+    except (Deferred, OSError):
+        if registered.entry(doc):  # 存放处一时连不上（甲骨文抛 Deferred，谷歌存储的网络错是 OSError）：不是坏图，请人稍后再来
+            frappe.throw(_("upload.deferred"))
+        return None  # 存本机的，盘上那份没了
     picture = photo_bytes(content)
     if not picture:
         return None
     filename, stored = jpeg_name(registered.filename(doc)), None
     if registered.entry(doc):  # 原来存在原件层的，转好的也存原件层
         import uuid
-
-        from pearnly_core.execution.errors import Deferred
 
         try:
             stored = registered.put(doc.file_name[:4] + (uuid.uuid4().hex + uuid.uuid4().hex)[:48], filename, picture)
