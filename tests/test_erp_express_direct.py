@@ -6545,6 +6545,7 @@ class ExpressWaiting(PushModule):
             ("公司已换成 Express", {"ledger_target": "mrerp", "moved": True}, None, ""),
             ("代录停止、件已撤", {"ledger_state": "held", "ledger_reason": "[OPERATOR_STOPPED]"},
              {"job": "J1", "status": "cancelled", "request_key": self.push.OPERATOR_KEY + "b1:PUR-1"}, ""),
+            ("代录停止、还没轮到就停的（没有件）", {"ledger_state": "held", "ledger_reason": "[OPERATOR_STOPPED]"}, None, ""),
             ("代录任务还开着", {"ledger_state": "held", "ledger_reason": E.PRINTED_TOTAL_MISMATCH, "task": "T1"}, None, ""),
             ("金额核对不一致", {"ledger_state": "mismatch"}, None, ""),
             ("写成了", {"ledger_state": "written"}, None, ""),

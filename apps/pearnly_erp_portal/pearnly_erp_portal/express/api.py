@@ -665,7 +665,7 @@ def resend(doctype, name) -> bool:
 
     单据页点【重试】的人看着原因、核对过；这里是随手一点，所以收得更紧，下面都不动、回假：结果不明的，写到一半没撤干净的
     （`ack_rules.undo_incomplete`），写进去了的（含写进去以后才停下的，单上记着账本单号、名下有写成的件），名下还有没撤的件的，要人选的
-    （含电脑拦下、要选对方档 / 科目组 / 单位的），归代录的（最近一件是代录交的，不论结果；任务还开着的），对话里没定账套的，还在排队或会自己
+    （含电脑拦下、要选对方档 / 科目组 / 单位的），归代录的（最近一件是代录交的，不论结果；任务还开着的；代录停止了的），对话里没定账套的，还在排队或会自己
     再试的，单据记的账本与公司现在接的不是同一种的。写之前就停下、从没交给电脑的（票面合计对不上、仓库没对上……）按此刻的内容重新准备
     一次：改好了就写，没改好照旧停下。"""
     row = _document(doctype, name, write=True)
@@ -676,7 +676,8 @@ def resend(doctype, name) -> bool:
     if doc_ledger(row) == LEDGER_MRERP:
         return _mrerp_retryable(row) and mrerp_push.send(doctype, name, manual=True).get("status") == "sent"
     if row.ledger_target == LEDGER_MRERP or not push.enabled(row.company) or reason.startswith(contracts.CHOICE) \
-            or reason in (contracts.VOIDED_AFTER_WRITE, conversation.LEDGER_NEEDED) or ack_rules.undo_incomplete(reason) \
+            or reason in (contracts.VOIDED_AFTER_WRITE, conversation.LEDGER_NEEDED) \
+            or push.taken_back(row) and reason != contracts.WITHDRAWN or ack_rules.undo_incomplete(reason) \
             or push.task_open(frappe.db.get_value(doctype, name, push.TASK_FIELD[doctype][0])):
         return False
     made = [item for item in jobs.of_source(doctype, name) if not str(item.get("request_key") or "").startswith(push.stock_entry.VOID_REQUEST)]
