@@ -336,6 +336,7 @@ class Collect(Precheck):
         item, = held["needed"]
         row = types.SimpleNamespace(company="CO-1", ledger_state=E.HELD, ledger_job=None, ledger_book=key, ledger_reason=held["hold"],
                                     ledger_needed=json.dumps(held["needed"]))
+        fake.STATE.db.table(self.push.PURCHASE)["PI-1"] = {"name": "PI-1", **vars(row)}  # 答完放回排队前锁内重读的那一行
         pick = [{"kind": "item", "subject": item["subject"], "value": C.NEW}]
         sent = []
         with mock.patch.object(self.precheck, "collect_document", lambda doctype, name, given=None: self.collect(body, given)), \
@@ -902,6 +903,16 @@ class Access(Precheck):
                 self.precheck.resume("CO-1", ["P:PI-1"])
         self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_reason"]), (E.QUEUED, ""))
         self.assertTrue(self.push._polled(types.SimpleNamespace(**docs["PI-1"])))
+
+    def test_an_answer_never_puts_a_voided_or_written_document_back_in_the_queue(self):
+        docs = fake.STATE.db.table(self.push.PURCHASE)
+        with mock.patch.object(self.push, "_set", lambda doctype, name, values: docs[name].update(values)):
+            for state, job, queued in ((E.HELD, None, True), (E.QUEUED, None, True), (None, None, False),
+                                       (E.WRITTEN, "J1", False), (E.QUEUED, "J1", False)):
+                docs["PI-1"] = {"name": "PI-1", "ledger_state": state, "ledger_job": job, "ledger_reason": "choice_needed:party"}
+                self.assertEqual(self.push.requeue_answered(self.push.PURCHASE, "PI-1"), queued, (state, job))
+                self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_reason"]),
+                                 (E.QUEUED, "") if queued else (state, "choice_needed:party"))
 
     def test_a_pending_row_that_waits_for_a_choice_carries_its_precheck_id(self):
         from pearnly_erp_portal.express import pending

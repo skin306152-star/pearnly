@@ -695,6 +695,16 @@ def _set(doctype, name, values):
     pending.line_changed(doctype, name, values)
 
 
+def requeue_answered(doctype, name) -> bool:
+    """停在「要人选」的单答完了：放回排队中、清掉停下的原因（调用方提交后再 :func:`send`；那一次没准备成，每分钟巡检接着写）。
+    锁内重读，此刻仍停着（或已放回排队）、没有写账件才改：答题途中作废了、别处已交出去或写成的，不盖回去，回 False。"""
+    row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_job"], as_dict=True, for_update=True) or {}
+    if row.get("ledger_state") not in (contracts.HELD, contracts.QUEUED) or row.get("ledger_job"):
+        return False
+    _set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_reason": "", "ledger_needed": None})
+    return True
+
+
 def _prepare_body(doctype, company, body):
     """按写账规则准备一张（`send` 与代录预检 `prepare_only` 同一条路）：回 ``(结论, vat_fields, 没有 Express 码的仓)``。
     结论同 ``prepare.prepare``：``{"payload", "book"}`` / ``{"hold", "needed"}`` / ``{"failed"}``。"""
