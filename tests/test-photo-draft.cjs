@@ -107,6 +107,19 @@ test('存着的那份跟着表单走：删了图再被回收，带回的是删�
   assert.equal(Object.keys(disk).length, 0);
 });
 
+test('别的标签页在另一家公司拍照：这边打开新建不删它的', async () => {
+  const disk = store(), locks = new Set(), page = tab(disk, locks, {company: 'CO-B'});
+  page.draft.during(uploader(), () => VALUES);
+  assert.equal(await tab(disk, locks).draft.take(), null);
+  assert.equal(Object.keys(disk).length, 1);
+});
+
+test('接上取值办法时不立刻再存：明细还没铺好', async () => {
+  const disk = store(), locks = new Set(), page = tab(disk, locks);
+  page.draft.hold(VALUES); page.draft.follow(() => ({lines: []})); page.die();
+  same(await tab(disk, locks).draft.take(), VALUES);
+});
+
 test('不是这一页的不填、也不删', async () => {
   const disk = store(), locks = new Set(), page = tab(disk, locks);
   page.draft.hold({page: 'line/A'}); page.die();

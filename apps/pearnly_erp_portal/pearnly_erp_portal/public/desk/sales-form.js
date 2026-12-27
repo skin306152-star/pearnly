@@ -310,7 +310,7 @@
 		}
 		if (editable) changes();
 		// LINE 卡片「编辑」打开、同税号几个对方档还没选（服务端 `intake.open_for_edit` 的 `party_several`）：栏留空聚焦
-		if (editable && doc.party_several) await state.party_choice.require(true, doc.buyer_tax_id);
+		if (editable && doc.party_several && !(lost && form.get_value("customer"))) await state.party_choice.require(true, doc.buyer_tax_id);  // 填回来的已选好就不再留空
 		return () => {state.disposed = true; cleanup_entry(); preview.destroy(); layout.destroy(); attachment_list?.destroy();};
 	};
 	u.payment = (doc, reload) => {

@@ -110,10 +110,7 @@
 				let_go?.(); let_go = null;
 			},
 			/** 存着的那份跟着表单走：页面退到后台（被回收之前必经）、删了附件时按此刻的值再存一次，填回来的不会是旧的。 */
-			follow(values) {
-				latest = values;
-				draft.refresh();
-			},
+			follow(values) { latest = values; },
 			refresh() {
 				const now = held && latest?.();
 				if (now) draft.hold(now);
@@ -128,10 +125,10 @@
 			async take(fits = () => true) {
 				const saved = read(key);
 				if (!saved || held) return null;
-				if (expired(saved) || saved.company !== company()) { remove(key); return null; }
-				if (!fits(saved.values)) return null;
 				const locks = await navigator.locks?.query();
-				return locks?.held?.some(lock => lock.name === key) ? null : saved.values;
+				if (locks?.held?.some(lock => lock.name === key)) return null;  // 先看有没有人占着：占着的不论哪家公司都不动
+				if (expired(saved) || saved.company !== company()) { remove(key); return null; }
+				return fits(saved.values) ? saved.values : null;
 			},
 		};
 		if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.hidden) draft.refresh(); });
