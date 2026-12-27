@@ -1340,6 +1340,8 @@ A task holds up to {0} files. Start a new task for the rest.	一个任务最多 
 No exact match. Similar names:	没有完全一致的结果，以下名称相近：	ไม่พบรายการที่ตรงกันทั้งหมด รายการที่ใกล้เคียง:	完全に一致する結果はありません。近い名称：	
 The remote control request is invalid.	远程控制请求无效。	คำขอควบคุมระยะไกลไม่ถูกต้อง	リモートコントロールのリクエストが無効です。	remote.invalid
 The QR code has expired. Refresh it on the computer and scan again.	二维码已过期，请在电脑上刷新后重新扫描。	คิวอาร์โค้ดหมดอายุแล้ว กรุณารีเฟรชบนคอมพิวเตอร์แล้วสแกนใหม่	QRコードの有効期限が切れています。パソコンで更新してから、もう一度スキャンしてください。	remote.ticket_invalid
+The code is incorrect or has expired. Check the code shown on the computer.	代码不正确或已过期，请核对电脑上显示的代码。	รหัสไม่ถูกต้องหรือหมดอายุแล้ว กรุณาตรวจสอบรหัสที่แสดงบนคอมพิวเตอร์	コードが正しくないか、有効期限が切れています。パソコンに表示されているコードを確認してください。	remote.code_invalid
+Too many incorrect codes. Try again in 5 minutes.	输入错误次数过多，请 5 分钟后重试。	ป้อนรหัสผิดหลายครั้งเกินไป กรุณาลองใหม่ใน 5 นาที	間違ったコードの入力が多すぎます。5 分後にもう一度お試しください。	remote.code_wait
 This computer is not connected to CC.	此电脑尚未连接 CC。	คอมพิวเตอร์เครื่องนี้ยังไม่ได้เชื่อมต่อกับ CC	このパソコンはCCに接続されていません。	remote.not_connected
 Linked At	绑定时间	เวลาที่ผูก	連携日時
 Linked Phone	已绑定的手机	โทรศัพท์ที่ผูกไว้	連携済みのスマートフォン

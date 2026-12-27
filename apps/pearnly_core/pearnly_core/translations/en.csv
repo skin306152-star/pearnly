@@ -954,6 +954,7 @@ The buyer is not this company. Select whether to claim input VAT or record it as
 "The camera could not start. Try again, or enter the code.","The camera could not start. Try again, or enter the code."
 The camera is being used by another app. Close that app and try again.,The camera is being used by another app. Close that app and try again.
 The chosen account {0} cannot be posted in Express. Choose another account,The chosen account {0} cannot be posted in Express. Choose another account
+The code is incorrect or has expired. Check the code shown on the computer.,The code is incorrect or has expired. Check the code shown on the computer.
 The company has changed. Export the file again.,The company has changed. Export the file again.
 The control plane is not affected,The control plane is not affected
 The current password is wrong,The current password is wrong
@@ -1062,6 +1063,7 @@ To confirm,To confirm
 To verify,To verify
 Today,Today
 Token Last 4,Token Last 4
+Too many incorrect codes. Try again in 5 minutes.,Too many incorrect codes. Try again in 5 minutes.
 Too many rows,Too many rows
 Tool,Tool
 Tool Input,Tool Input
@@ -1852,6 +1854,8 @@ purchase.saving,Saving…
 purchase.subtitle,Manage purchase orders and payment details.
 purchase.title,Purchase Records
 receivable,receivable
+remote.code_invalid,The code is incorrect or has expired. Check the code shown on the computer.
+remote.code_wait,Too many incorrect codes. Try again in 5 minutes.
 remote.invalid,The remote control request is invalid.
 remote.not_connected,This computer is not connected to CC.
 remote.ticket_invalid,The QR code has expired. Refresh it on the computer and scan again.

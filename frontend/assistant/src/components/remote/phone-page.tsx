@@ -19,7 +19,8 @@ import { reportCaught, withReport } from "@/lib/caught";
 import { transientError } from "@/lib/frappe";
 import { onConnectionChange, onSiteEvent } from "@/lib/managed-agents/realtime";
 import { useBackLayer } from "@/lib/back-stack";
-import { bind, canControl, type Computer, computers, readCode, REMOTE_EVENT, remoteError, removeComputer, renameComputer, takeTicketFromAddress } from "@/lib/remote";
+import { touchOnly } from "@/lib/touch";
+import { bind, bindByCode, canControl, type Computer, computers, readCode, REMOTE_EVENT, remoteError, removeComputer, renameComputer, takeTicketFromAddress } from "@/lib/remote";
 import { formatWhen } from "@/lib/when";
 
 export function RemotePhonePage() {
@@ -122,6 +123,12 @@ export function RemotePhonePage() {
       setError(said);
       if (!said) setPicked("");
     } });
+  const typeCode = () => {
+    setScanning(false);
+    setNaming({ title: rc.codeOnComputer, value: "", digits: 6, action: rc.add, run: (code) => change(async () => setFresh((await bindByCode(code)).computer)) });
+  };
+  /** 手机扫码；电脑没法举着扫，直接输代码。 */
+  const add = () => (touchOnly() ? setScanning(true) : typeCode());
   const chosen = rows?.find((row) => row.id === picked);
   // 手机返回键：设备页先回列表
   useBackLayer(!!chosen, () => setPicked(""));
@@ -144,7 +151,7 @@ export function RemotePhonePage() {
         ) : (<>
         <div className="cc-page-head">
           <h1 className="cc-page-title">{rc.computers}</h1>
-          {!!rows?.length && <Button size="sm" onClick={() => setScanning(true)}><PlusIcon />{rc.add}</Button>}
+          {!!rows?.length && <Button size="sm" onClick={add}><PlusIcon />{rc.add}</Button>}
         </div>
         {!able && <Alert className="mb-(--cc-space-16)"><AlertDescription>{unsupportedText()}</AlertDescription></Alert>}
         {unlinked && <Problem text={unlinked.problem} onRetry={unlinked.ticket ? () => void linkNow(unlinked.ticket) : undefined} />}
@@ -157,7 +164,7 @@ export function RemotePhonePage() {
               <EmptyMedia><MonitorIcon /></EmptyMedia>
               <EmptyTitle>{rc.none}</EmptyTitle>
             </EmptyHeader>
-            <EmptyContent><Button onClick={() => setScanning(true)}><ScanLineIcon />{rc.add}</Button></EmptyContent>
+            <EmptyContent><Button onClick={add}>{touchOnly() ? <ScanLineIcon /> : <PlusIcon />}{rc.add}</Button></EmptyContent>
           </Empty>
         ) : (
           <div className="flex flex-col gap-(--cc-space-24)">
@@ -186,7 +193,7 @@ export function RemotePhonePage() {
       </div>
       <NamingDialog naming={naming} onClose={() => setNaming(null)} />
       <p className="sr-only" aria-live="polite">{fresh && rows?.some((row) => row.id === fresh) ? rc.added(rows.find((row) => row.id === fresh)?.name ?? "") : ""}</p>
-      <Scanner open={scanning} onClose={() => setScanning(false)} onCode={scanned} />
+      <Scanner open={scanning} onClose={() => setScanning(false)} onType={typeCode} onCode={scanned} />
       {question}
     </div>
   );

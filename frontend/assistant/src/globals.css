@@ -3122,6 +3122,8 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   .cc-remote-bar { display: flex; align-items: center; gap: var(--cc-space-2); padding: var(--cc-space-4) var(--cc-space-8) max(var(--cc-space-4), env(safe-area-inset-bottom)); border-top: var(--cc-hairline) solid var(--cc-line); }
   .cc-remote-tool { flex: 1 1 auto; flex-direction: column; gap: var(--cc-space-2); width: auto; min-width: max-content; height: auto; padding: var(--cc-space-6) 0; font-size: var(--cc-text-caption); line-height: var(--cc-text-caption-lh); white-space: nowrap; }
   .cc-remote-tool svg { flex-shrink: 0; }
+  .cc-remote-code-digits { margin-inline-start: var(--cc-space-8); color: var(--cc-ink); font-size: var(--cc-text-title); font-variant-numeric: tabular-nums; }
+  .cc-remote-digits { text-align: center; font-size: var(--cc-text-title); font-variant-numeric: tabular-nums; }
   .cc-remote-turn { position: absolute; inset-inline: 0; z-index: var(--cc-z-raise); display: flex; justify-content: center; padding: var(--cc-space-24) var(--cc-space-16); pointer-events: none; }
   .cc-remote-turn > button { pointer-events: auto; }
   .cc-remote-turn > p { display: flex; align-items: center; gap: var(--cc-space-8); color: var(--cc-ink-2); font-size: var(--cc-row-font); }

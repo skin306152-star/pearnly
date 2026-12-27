@@ -78,9 +78,9 @@ export async function hostSite(): Promise<HostSite> {
 
 /** 新发一张绑定票，回二维码里的网址（本站地址；手机自带相机扫了也打开 CC 接着绑）。票放在 # 后面，不进服务器日志。
  *  openExternalBrowser：用 LINE 的扫码去扫时，请 LINE 换到手机浏览器打开；不然绑到 LINE 自己的浏览器里，手机上的 CC 看不到。 */
-export async function hostCode(): Promise<{ url: string; until: number }> {
-  const made = await call<{ ticket: string; expires_in: number }>("ticket", { device_key: await deviceKey() });
-  return { url: `${location.origin}/assistant?view=${VIEW_QUERY}&openExternalBrowser=1#bind=${made.ticket}`, until: Date.now() + made.expires_in * 1000 };
+export async function hostCode(): Promise<{ url: string; code: string; until: number }> {
+  const made = await call<{ ticket: string; code: string; expires_in: number }>("ticket", { device_key: await deviceKey() });
+  return { url: `${location.origin}/assistant?view=${VIEW_QUERY}&openExternalBrowser=1#bind=${made.ticket}`, code: made.code, until: Date.now() + made.expires_in * 1000 };
 }
 
 export async function hostUnlink(phone: string): Promise<void> {
@@ -111,6 +111,8 @@ export const canControl = () => typeof VideoDecoder === "function" && "AudioDeco
 
 export const computers = async () => (await getMethod<Computer[]>(await api("computers"))) ?? [];
 export const bind = (ticket: string) => call<{ computer: string; name: string }>("bind", { ticket });
+/** 没法扫码的：输电脑上那 6 位代码。 */
+export const bindByCode = (code: string) => call<{ computer: string; name: string }>("bind", { code });
 export const renameComputer = (computer: string, name: string) => call("rename", { computer, name });
 export const removeComputer = (computer: string) => call("remove", { computer });
 export const keepAlive = (session: string, usage?: Usage) => call<{ ok: boolean; reason?: string; relay?: boolean }>("alive", { session, ...usage });

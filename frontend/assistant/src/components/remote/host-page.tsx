@@ -190,7 +190,7 @@ function TurnOn({ state, busy, onStart }: { state: HostState; busy: boolean; onS
 
 /** 二维码：5 分钟、只能用一次。过期就停在原处等人点「刷新」；多绑了一部手机（这张用掉了）自动换一张。 */
 function LinkCode({ linked, onWait }: { linked: number; onWait: () => void }) {
-  const [code, setCode] = useState<{ url: string; until: number } | null>(null);
+  const [code, setCode] = useState<{ url: string; code: string; until: number } | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "expired" | "failed">("loading");
   const [why, setWhy] = useState("");
   const latest = useRef(0);
@@ -235,6 +235,7 @@ function LinkCode({ linked, onWait }: { linked: number; onWait: () => void }) {
         )}
       </div>
       <p className="text-body">{rc.scanWithPhone}</p>
+      {state === "ready" && code && <p className="text-body text-ink-3">{rc.orCode}<span className="cc-remote-code-digits">{`${code.code.slice(0, 3)} ${code.code.slice(3)}`}</span></p>}
     </section>
   );
 }

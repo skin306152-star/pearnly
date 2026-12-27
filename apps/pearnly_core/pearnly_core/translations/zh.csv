@@ -956,6 +956,7 @@ The buyer is not this company. Select whether to claim input VAT or record it as
 "The camera could not start. Try again, or enter the code.",相机无法启动。请重试，或手动输入编码。
 The camera is being used by another app. Close that app and try again.,相机正被其他应用占用。请关闭该应用后重试。
 The chosen account {0} cannot be posted in Express. Choose another account,所选科目 {0} 在 Express 中不能记账，请另选科目
+The code is incorrect or has expired. Check the code shown on the computer.,代码不正确或已过期，请核对电脑上显示的代码。
 The company has changed. Export the file again.,公司已切换，请重新导出。
 The control plane is not affected,控制面不受影响
 The current password is wrong,当前密码不正确
@@ -1064,6 +1065,7 @@ To confirm,待确认
 To verify,待复核
 Today,今天
 Token Last 4,密钥末 4 位
+Too many incorrect codes. Try again in 5 minutes.,输入错误次数过多，请 5 分钟后重试。
 Too many rows,超出可填行数
 Tool,工具
 Tool Input,工具输入
@@ -1854,6 +1856,8 @@ purchase.saving,提交中…
 purchase.subtitle,管理采购单据及付款明细。
 purchase.title,采购记录
 receivable,应收
+remote.code_invalid,代码不正确或已过期，请核对电脑上显示的代码。
+remote.code_wait,输入错误次数过多，请 5 分钟后重试。
 remote.invalid,远程控制请求无效。
 remote.not_connected,此电脑尚未连接 CC。
 remote.ticket_invalid,二维码已过期，请在电脑上刷新后重新扫描。

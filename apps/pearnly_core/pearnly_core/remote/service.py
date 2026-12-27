@@ -78,7 +78,7 @@ def register(device_key, name) -> dict:
 def ticket(device_key) -> dict:
     device = _here(device_key)
     value = tickets.issue(site=frappe.local.site, device=device, user=frappe.session.user)
-    return {"ticket": value, "expires_in": tickets.TTL_SECONDS}
+    return {"ticket": value, "code": tickets.issue_code(value, site=frappe.local.site, user=frappe.session.user), "expires_in": tickets.TTL_SECONDS}
 
 
 def computer(device_key) -> dict:
@@ -132,6 +132,14 @@ def _unbind(row, reason):
 def redeem(ticket_value) -> str:
     """扫到的票换成哪台电脑；票只能用一次，所以不放进会重来的那一段。"""
     return tickets.redeem(ticket_value, site=frappe.local.site, user=_user())
+
+
+def redeem_code(code) -> str:
+    """输的 6 位代码换成哪台电脑。"""
+    device = tickets.redeem_code(code, site=frappe.local.site, user=_user())
+    if not device:
+        raise rules.RemoteError("remote.code_wait" if device is None else "remote.code_invalid")
+    return device
 
 
 def bind(device, phone, agent) -> dict:

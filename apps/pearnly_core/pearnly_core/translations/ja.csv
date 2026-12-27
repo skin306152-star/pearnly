@@ -956,6 +956,7 @@ The buyer is not this company. Select whether to claim input VAT or record it as
 "The camera could not start. Try again, or enter the code.",カメラを起動できません。もう一度お試しいただくか、コードを入力してください。
 The camera is being used by another app. Close that app and try again.,カメラが他のアプリで使用中です。そのアプリを閉じてから、もう一度お試しください。
 The chosen account {0} cannot be posted in Express. Choose another account,選んだ勘定 {0} は Express で記帳できません。別の勘定を選んでください
+The code is incorrect or has expired. Check the code shown on the computer.,コードが正しくないか、有効期限が切れています。パソコンに表示されているコードを確認してください。
 The company has changed. Export the file again.,会社が変更されました。もう一度エクスポートしてください。
 The control plane is not affected,コントロールプレーンは影響を受けません
 The current password is wrong,現在のパスワードが正しくありません
@@ -1064,6 +1065,7 @@ To confirm,確認待ち
 To verify,要確認
 Today,今日
 Token Last 4,キー末尾 4 桁
+Too many incorrect codes. Try again in 5 minutes.,間違ったコードの入力が多すぎます。5 分後にもう一度お試しください。
 Too many rows,行数が上限を超えています
 Tool,ツール
 Tool Input,ツール入力
@@ -1854,6 +1856,8 @@ purchase.saving,保存中…
 purchase.subtitle,仕入伝票と支払明細を管理します。
 purchase.title,仕入記録
 receivable,売掛金
+remote.code_invalid,コードが正しくないか、有効期限が切れています。パソコンに表示されているコードを確認してください。
+remote.code_wait,間違ったコードの入力が多すぎます。5 分後にもう一度お試しください。
 remote.invalid,リモートコントロールのリクエストが無効です。
 remote.not_connected,このパソコンはCCに接続されていません。
 remote.ticket_invalid,QRコードの有効期限が切れています。パソコンで更新してから、もう一度スキャンしてください。

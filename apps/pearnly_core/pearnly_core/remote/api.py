@@ -66,11 +66,14 @@ def disable(device_key=None):
 
 
 @frappe.whitelist(methods=["POST"])
-def bind(ticket=None):
+def bind(ticket=None, code=None):
     phone = _phone()
     if not rules.phone_digest(frappe.local.site, phone):
         phone = rules.new_phone()
-    device = service.redeem(ticket)
+    try:
+        device = service.redeem(ticket) if code is None else service.redeem_code(code)
+    except rules.RemoteError as error:
+        frappe.throw(_(error.code))
     result = _run(service.bind, device, phone, frappe.request.headers.get("User-Agent"))
     _keep(phone)
     return result

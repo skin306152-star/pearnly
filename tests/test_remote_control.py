@@ -42,8 +42,11 @@ class Store:
     def make_key(self, key):
         return key
 
-    def set(self, key, value, ex=None):
+    def set(self, key, value, ex=None, nx=False):
+        if nx and key in self.values:
+            return None
         self.values[key] = value
+        return True
 
     def get(self, key):
         return self.values.get(key)
@@ -51,7 +54,10 @@ class Store:
     def smembers(self, _key):
         return set()
 
-    def eval(self, _script, _count, key):
+    def eval(self, script, _count, key):
+        if "'incr'" in script:
+            self.values[key] = self.values.get(key, 0) + 1
+            return self.values[key]
         return self.values.pop(key, None)
 
 
@@ -118,6 +124,26 @@ class Binding(Base):
         with self.assertRaises(rules.RemoteError):
             service.bind(service.redeem(ticket), PHONE, IPHONE)  # 别人试过一次也作废
         self.assertEqual(service.computers(PHONE), [])
+
+    def test_the_typed_code_is_the_same_ticket_and_guessing_stops(self):
+        made = service.ticket(KEY)
+        self.assertRegex(made["code"], r"^\d{6}$")
+        self.assertNotIn(made["code"], str(self.store.values))
+        self.assertTrue(service.bind(service.redeem_code(made["code"]), PHONE, IPHONE)["computer"])
+        for used in (lambda: service.redeem_code(made["code"]), lambda: service.bind(service.redeem(made["ticket"]), PHONE, IPHONE)):
+            with self.assertRaises(rules.RemoteError):
+                used()  # 用掉一个，另一个也作废
+        made = service.ticket(KEY)
+        frappe.session.user = "staff@x"
+        with self.assertRaises(rules.RemoteError):
+            service.redeem_code(made["code"])  # 别人的账号拿到号也没用，也不会把它弄作废
+        frappe.session.user = "boss@x"
+        said = []
+        for wrong in ("0", None, "12345a", "", "x", made["code"]):  # 前面用过的那次也算错一次：到这里已经试满
+            with self.assertRaises(rules.RemoteError) as caught:
+                service.redeem_code(wrong)
+            said.append(caught.exception.code)
+        self.assertEqual((said[0], said[-1]), ("remote.code_invalid", "remote.code_wait"))  # 试满以后对的也不收
 
     def test_scanning_twice_keeps_one_row_and_lists_the_computer(self):
         first = self.bind()

@@ -956,6 +956,7 @@ The buyer is not this company. Select whether to claim input VAT or record it as
 "The camera could not start. Try again, or enter the code.",ไม่สามารถเปิดกล้องได้ กรุณาลองอีกครั้ง หรือป้อนรหัสด้วยตนเอง
 The camera is being used by another app. Close that app and try again.,กล้องกำลังถูกใช้งานโดยแอปอื่น กรุณาปิดแอปนั้นแล้วลองอีกครั้ง
 The chosen account {0} cannot be posted in Express. Choose another account,บัญชีที่เลือก {0} บันทึกใน Express ไม่ได้ กรุณาเลือกบัญชีอื่น
+The code is incorrect or has expired. Check the code shown on the computer.,รหัสไม่ถูกต้องหรือหมดอายุแล้ว กรุณาตรวจสอบรหัสที่แสดงบนคอมพิวเตอร์
 The company has changed. Export the file again.,บริษัทมีการเปลี่ยนแปลง กรุณาส่งออกใหม่
 The control plane is not affected,คอนโทรลเพลนไม่ได้รับผลกระทบ
 The current password is wrong,รหัสผ่านปัจจุบันไม่ถูกต้อง
@@ -1064,6 +1065,7 @@ To confirm,รอยืนยัน
 To verify,รอตรวจทาน
 Today,วันนี้
 Token Last 4,4 ตัวท้ายของคีย์
+Too many incorrect codes. Try again in 5 minutes.,ป้อนรหัสผิดหลายครั้งเกินไป กรุณาลองใหม่ใน 5 นาที
 Too many rows,จำนวนแถวเกินกำหนด
 Tool,เครื่องมือ
 Tool Input,ข้อมูลที่ส่งให้เครื่องมือ
@@ -1854,6 +1856,8 @@ purchase.saving,กำลังบันทึก…
 purchase.subtitle,จัดการเอกสารซื้อและรายละเอียดการชำระเงิน
 purchase.title,บันทึกการจัดซื้อ
 receivable,ลูกหนี้
+remote.code_invalid,รหัสไม่ถูกต้องหรือหมดอายุแล้ว กรุณาตรวจสอบรหัสที่แสดงบนคอมพิวเตอร์
+remote.code_wait,ป้อนรหัสผิดหลายครั้งเกินไป กรุณาลองใหม่ใน 5 นาที
 remote.invalid,คำขอควบคุมระยะไกลไม่ถูกต้อง
 remote.not_connected,คอมพิวเตอร์เครื่องนี้ยังไม่ได้เชื่อมต่อกับ CC
 remote.ticket_invalid,คิวอาร์โค้ดหมดอายุแล้ว กรุณารีเฟรชบนคอมพิวเตอร์แล้วสแกนใหม่
