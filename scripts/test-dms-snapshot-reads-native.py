@@ -270,7 +270,8 @@ class NativeSnapshotReads(lab["SnapshotLabCase"]):
             card = json.dumps(held[0]["messages"])
             self.assertIn(nonce, card)
             self.assertNotIn("customer-editor-before", card)
-            self.assertIsNone(held[0]["until"])  # kept until taken: no web list shows this card
+            # No web list shows this card, so it waits the long term (90 days since 12-26), not the seven days of a listed one.
+            self.assertAlmostEqual(held[0]["until"], time.time() + outbox.LASTING_SECONDS, delta=120)
         self.unavailable("ERR_DMS_SNAPSHOT_PENDING", store.read, self.endpoint, "vehicles")
         self.unavailable("ERR_DMS_SNAPSHOT_PENDING", store.read, self.endpoint, "company")
         # Booking retains its wider contract; fixing customer edit cannot make
