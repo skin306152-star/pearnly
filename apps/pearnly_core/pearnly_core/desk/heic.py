@@ -184,6 +184,7 @@ def as_photo(name) -> str | None:
     now = frappe.db.get_value("File", name, ["owner", "attached_to_name"], as_dict=True, for_update=True)
     if now and now.owner == frappe.session.user and not now.attached_to_name:
         frappe.cache.set_value(TURNED + doc.file_url, stored.name, expires_in_sec=TURNED_KEPT)
+        # overwrite-ok: 删不删由上一行加锁读的结果定；前面几处提前返回看的是图片内容，不是挂没挂
         frappe.delete_doc("File", doc.name, ignore_permissions=True, delete_permanently=True)
     return stored.name
 
