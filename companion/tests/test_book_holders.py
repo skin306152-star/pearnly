@@ -168,6 +168,55 @@ def test_cloud_main_window_unqueryable_ends_as_an_unknown_screen(tmp_path):
     assert e.value.reason == "unknown_screen" and "timed out" in e.value.detail and not s.attached
 
 
+def test_a_query_that_fails_is_not_the_wrong_company(tmp_path):
+    """主窗已经有字、不算刚启动时，占用查询出错原来落到「开错公司」、整批停（12-27 整批审查 O3）：查不出来不等于开错了，接着查；
+    查得到就照常进，等满时限按认不出的画面停，带上出错原因。"""
+    desk, s, target, other = _cloud(tmp_path / "a", fail=True)
+    s._starting = lambda: False
+    with pytest.raises(NeedHuman) as e:
+        s.ensure_open()
+    assert e.value.reason == "unknown_screen" and "timed out" in e.value.detail and not s.attached and len(desk.asked) > 2
+
+    for holders, reason in (({"T": [PID], "D": []}, ""), ({"T": [], "D": [PID]}, "company_mismatch")):
+        desk, s, *_ = _cloud(tmp_path / ("b" + reason), holders=holders, fail=True)
+        s._starting = lambda: False
+        plain = desk.act
+
+        def act(actions, windows=True, desk=desk, plain=plain):
+            desk.fail = len(desk.asked) < 2                       # 前两次出错，之后查得到
+            return plain(actions, windows)
+
+        desk.act = act
+        if reason:
+            with pytest.raises(NeedHuman) as e:
+                s.ensure_open()
+            assert e.value.reason == reason and not s.attached
+        else:
+            s.ensure_open()
+            assert s.attached and s.holder_verdict == H.OK
+
+
+def test_a_query_that_keeps_failing_stops_by_the_clock(tmp_path, monkeypatch):
+    """云端查一次可能要好几秒：时限也按真钟算，不按假定的等待秒数一直查下去。"""
+    from companion.express_operator import session as session_module
+
+    now = [0.0]
+    monkeypatch.setattr(session_module.time, "monotonic", lambda: now[0])
+    desk, s, *_ = _cloud(tmp_path, fail=True)
+    s._starting = lambda: False
+    plain = desk.act
+
+    def slow(actions, windows=True):
+        if actions and actions[0].get("do") == "book_holders":
+            now[0] += 10
+        return plain(actions, windows)
+
+    desk.act = slow
+    with pytest.raises(NeedHuman) as e:
+        s.ensure_open()
+    assert e.value.reason == "unknown_screen" and now[0] <= session_module.OPEN_SECONDS + 40
+
+
 def test_a_readable_status_bar_never_falls_back_to_file_holders(tmp_path):
     # 本地 Express：状态栏是通用控件，字读不出来就是没核对上，不改用占用（只给云端那种读不到字的控件用）
     desk, s, *_ = _cloud(tmp_path, holders={"T": [PID]}, status_cls="msctls_statusbar32")

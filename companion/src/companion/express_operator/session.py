@@ -345,6 +345,7 @@ class Session:
         self._bind_existing()
         self.company_deferred = False
         idle, idle_since = 0, 0.0  # 停在主窗、占用查不到（没出错）连续等了几秒（按假等待数 / 按真钟，哪个先到算哪个：云端查一次约 6 秒）
+        failing_since = 0.0  # 占用查询从什么时候起一直出错（真钟）
         pressed = ""
         filled = ""  # 改过的工作日期（只改一次；改过仍弹「不在期间」就停）
         refused_seen = False
@@ -359,6 +360,8 @@ class Session:
                 if self.holder_verdict == "other":
                     # 状态栏读不到字、改用进程占用核：CC 起的这个 Express 开着别的账套目录 = 开错了公司，立刻停、不写
                     raise self._wrong_company(f"book files held in another account set | {self.picked}")
+                if not self.holder_error:
+                    failing_since = 0.0
                 if self.holder_verdict == "none" and not self.holder_error:
                     idle_since = idle_since or time.monotonic()
                     idle += 1
@@ -374,6 +377,15 @@ class Session:
                     waited += 1
                     continue
                 idle, idle_since = 0, 0.0
+                if self.holder_error:
+                    # 占用查询出错、超时：查不出来不等于开错公司（12-27 整批审查 O3），接着查；查一次要好几秒，时限按真钟也算，
+                    # 等满照下面报认不出的画面，带上出错原因
+                    failing_since = failing_since or time.monotonic()
+                    if time.monotonic() - failing_since >= OPEN_SECONDS:
+                        break
+                    self.sleep(1)
+                    waited += 1
+                    continue
                 if self._starting() or self._main_hung():
                     # 刚启动：主框架先出来、还没有状态栏字，登录窗约 1 秒后才弹（10-27 实机）——不是开着别的公司，接着等。
                     # Express 无响应（12-04 706：锁重试中不处理消息）时状态栏读不了，同样不下「开着别的公司」的结论：接着等，
