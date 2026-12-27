@@ -74,6 +74,8 @@ def _fake_frappe(state):
             return value in arg
         if op == "not in":
             return value not in arg
+        if op == "<":
+            return value is not None and value < arg
         if op == ">":
             return value is not None and value > arg
         raise AssertionError(f"filter {op!r} not stubbed")
@@ -180,7 +182,7 @@ class TaskTests(unittest.TestCase):
         products.computer_words = lambda company, user: ""  # 本人有能写的电脑（同真模块：能写回空串）
         products.status = lambda company, ids: [{"doc_id": i, **self.statuses.get(i, {"state": "queued"})} for i in ids]
         self.withdrawn, self.asked_back = {}, []
-        products.withdraw = lambda company, ids: self.asked_back.append(list(ids)) or dict(self.withdrawn)
+        products.withdraw = lambda company, ids, task="": self.asked_back.append(list(ids)) or dict(self.withdrawn)
         self.submitted_in = []
         products.submit = lambda company, ids, batch, computer, answers: self.submitted_in.append(self.within[0]) or self.submitted.append(
             (company, list(ids), batch, computer, answers)) or [{"doc_id": i, "status": "sent"} for i in ids]
@@ -385,10 +387,61 @@ class TaskTests(unittest.TestCase):
                                              for n in range(150)], {}, "", None)
         found = self.tasks.waiting_documents()
         self.assertEqual((len(found), len({row["task"] for row in found})), (450, 3))
+        self.assertEqual([self.tasks.running(name) for name in (found[0]["task"], "nope", "")], [True, False, False])
         self.assertEqual([self.tasks.awaits(ids) for ids in (["d0-7"], ["x", "d2-149"], ["nope"], [])], [True, True, False, False])
         next(row for row in self.state["rows"] if row["name"] == found[0]["task"])["status"] = "stopped"
         self.assertFalse(self.tasks.awaits(["d%s-7" % next(n for n in range(3) if found[0]["doc_id"].startswith(f"d{n}-"))]))
         self.assertEqual(len(self.tasks.waiting_documents()), 300)
+
+    def test_a_document_belongs_to_the_newest_task_that_has_it(self):
+        """独立审查（12-28）：甲任务里等电脑的 h3，后来又在乙任务里。停乙：h3 照撤（原来认作甲的、没撤），电脑好了甲也不再交它——不然用户停了的单
+        照样录进账套。甲里别的单照交。反过来停甲：乙里的不碰。"""
+        def waiting(ids):
+            made = self.tasks.create("CO-1", "2026-10")
+            self.tasks.attach(made["name"], [{"doc_id": i, "status": "waiting_for_cc", "reason": "reading"} for i in ids], {}, "", None)
+            self.state["now"] += datetime.timedelta(minutes=5)
+            return made["name"]
+
+        for later in (True, False):
+            self.state["rows"].clear()
+            old, new = waiting(["h2", "h3"]), waiting(["h3", "h4"])
+            self.withdrawn, self.asked_back[:] = {i: "withdrawn" for i in ("h2", "h3", "h4")}, []
+            self.tasks.push_control(new if later else old, self.tasks.STOP, [])
+            self.assertEqual(self.asked_back, [["h3", "h4"]] if later else [["h2"]])
+            stopped = next(row for row in self.state["rows"] if row["name"] == (new if later else old))
+            # 停旧任务：被乙接走的 h3 早已记成跳过，不算这次停下的
+            self.assertEqual({row["reason"] for row in stopped["documents"]}, {self.tasks.STOPPED_REASON} if later else {self.tasks.STOPPED_REASON, ""})
+            self.submitted.clear()
+            self.tasks.settle(old if later else new)
+            self.assertEqual([call[1] for call in self.submitted], [["h2"]] if later else [["h3", "h4"]])
+
+    def test_a_document_taken_over_does_not_come_back_when_the_newer_task_is_deleted(self):
+        """复审（12-28）：乙收下 h3 的那一刻，甲里的 h3 就了结（记成跳过）：停乙、再删乙，甲收尾也不把用户停了的单又交出去；甲里没有还排着的行，
+        不占着这张单。甲里别的单照旧等。"""
+        def task(ids, status="waiting_for_cc"):
+            made = self.tasks.create("CO-1", "2026-10")
+            self.tasks.attach(made["name"], [{"doc_id": i, "status": status, "reason": ""} for i in ids], {}, "", None)
+            self.state["now"] += datetime.timedelta(minutes=5)
+            return made["name"]
+
+        old, other = task(["h2", "h3"]), task(["h9"])
+        new = task(["h3", "h4"])
+        rows = {row["name"]: {r["doc_id"]: (r["state"], r["reason"]) for r in row["documents"]} for row in self.state["rows"]}
+        self.assertEqual((rows[old], rows[other]), ({"h2": ("queued", "waiting_for_cc"), "h3": ("cancelled", "")}, {"h9": ("queued", "waiting_for_cc")}))
+        self.assertNotIn(("h3", old), {(row["doc_id"], row["task"]) for row in self.tasks.waiting_documents()})
+        self.withdrawn = {i: "withdrawn" for i in ("h3", "h4")}
+        self.tasks.push_control(new, self.tasks.STOP, [])
+        self.state["rows"][:] = [row for row in self.state["rows"] if row["name"] != new]
+        self.submitted.clear()
+        self.tasks.settle(old)
+        self.assertEqual([call[1] for call in self.submitted], [["h2"]])
+        # 旧任务的后台刚把 h7 交出去、还没记回任务：新任务交时产品说已有一件，这一件是旧任务的，不接管（不然旧任务随即把它撤掉，两边都没录）
+        mine = task(["h7"])
+        task(["h7"], "already_queued")
+        self.assertEqual([(r["state"], r["reason"]) for r in next(row for row in self.state["rows"] if row["name"] == mine)["documents"]], [("queued", "waiting_for_cc")])
+        only = task(["h5"])
+        task(["h5"])                                                   # 单都被接走了的旧任务就此收尾，不一直挂着「排队」
+        self.assertEqual(next(row for row in self.state["rows"] if row["name"] == only)["status"], "stopped")
 
     def test_a_document_waiting_for_the_computer_waits_in_the_queue_and_goes_in_once_it_can(self):
         """线上 11-10（testcowork 代录 t4n5b25940）：点开始时电脑还没读到这份账套的科目表，产品回 waiting_for_cc，任务当场记

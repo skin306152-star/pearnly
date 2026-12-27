@@ -227,6 +227,16 @@ def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, targ
 OPERATOR_LIKE = '%"entry_mode"%"operator"%'
 
 
+def batch_of(payload) -> str:
+    """这份代录载荷是哪个任务交的（:func:`for_operator` 的批次号 = 任务号）；不是代录的、认不出的回空串。``payload`` 同 :func:`is_operator`。"""
+    import json
+
+    if not is_operator(payload):
+        return ""
+    found = json.loads(payload) if isinstance(payload, (str, bytes)) else payload
+    return str(((found.get("operator") or {}).get("batch") or {}).get("id") or "")
+
+
 def is_operator(payload) -> bool:
     """这份写账载荷是不是交给代录的（``entry_mode=operator``）。产品据此判一张单归代录：归代录、还没录成的单直写一律不接
     （主会话 10-27）。``payload`` 可以是 dict 或存库的 JSON 文本，认不出按不是。"""

@@ -18,12 +18,12 @@ WITHDRAWN, WRITING, SETTLED = "withdrawn", "writing", "settled"
 WITHDRAW_MAX = 20  # 对话里一次几张：逐张锁写账件与单据、逐张回结果（同 Cowork `cowork_withdraw_push`）
 
 
-def pull_back(doctype, name, reason, *, operator=False) -> str:
+def pull_back(doctype, name, reason, *, operator=False, task="") -> str:
     """撤这张单还没写进去的那一件（``operator``：代录交的；否则直写交的，另一边的不动）。回 ``withdrawn`` / ``writing``（电脑正在写，
     记下要撤）/ ``settled``（已写入、转人工含结果不明、停在别的原因、归另一边）。再撤一次回同一结果。
 
     先锁写账件、再锁单据（与领单同一个次序，两边抢同一件时后到的等先到的，再按最新状态判）；锁到单据时它刚换上另一件的，按那件再来一次。
-    调用方提交。"""
+    调用方提交。``task``（代录停止时给）：这一件是别的、此刻还在录的代录任务交的就不碰，回 ``withdrawn``——点停止的那个任务里没有东西要撤。"""
     if not operator and _hands_on(doctype, name):
         return SETTLED  # 开着的代录任务里、还没轮到交的：归代录，到那边停止；这里撤了，轮到时代录照样会录
     current = frappe.db.get_value(doctype, name, "ledger_job")
@@ -33,6 +33,8 @@ def pull_back(doctype, name, reason, *, operator=False) -> str:
         if job and job.status in jobs.OPEN:
             if str(job.request_key or "").startswith(push.OPERATOR_KEY) is not operator:
                 return SETTLED
+            if task and _others(job.request_key, task):  # loop-query: 最多两件
+                return WITHDRAWN
             if jobs.maybe_written(job):
                 if operator:
                     jobs.park_lost(current, reason)  # loop-query: 代录停止：不撤也不再录，停在结果不明，人点继续才回原电脑核
@@ -54,6 +56,15 @@ def pull_back(doctype, name, reason, *, operator=False) -> str:
             return SETTLED
     push._set(doctype, name, {"ledger_state": contracts.HELD, "ledger_job": None, "ledger_reason": reason, "ledger_needed": None})
     return WITHDRAWN
+
+
+def _others(request_key, task) -> bool:
+    """这一件是不是别的、此刻还在录的代录任务交的。原任务已收尾 / 失效、由 ``task`` 接手原样再排的（结果不明，`push.recheck_operator`），号里
+    仍是原任务，归接手的这个。"""
+    from pearnly_core.express_operator import tasks
+
+    owner = str(request_key)[len(push.OPERATOR_KEY):].split(":", 1)[0]
+    return owner != task and tasks.running(owner)
 
 
 def _is_withdrawn(row) -> bool:

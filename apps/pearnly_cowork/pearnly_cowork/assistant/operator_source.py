@@ -652,14 +652,20 @@ def status(company, doc_ids) -> list:
     return out
 
 
-def withdraw(company, doc_ids) -> dict:
+def withdraw(company, doc_ids, task="") -> dict:
     """代录任务点了停止（共用层 `express_operator.tasks._withdraw`）：这几张还在排队的推送撤回（同录入页「撤回」一条路，
-    `push.application.service.withdraw`）；电脑正在写的记「撤回中」，这一轮没写成就撤掉；还没推的没有东西要撤；已有结论、结果不明的不动。"""
+    `push.application.service.withdraw`）；电脑正在写的记「撤回中」，这一轮没写成就撤掉；还没推的没有东西要撤；已有结论、结果不明的不动。
+    一次可能是一个任务里没轮到交的几百张：从没推过的一次查出来，不逐张读票（D-176）。``task``：点停止的任务；推送是别的、此刻还在录的任务交的不碰，
+    回 withdrawn（这个任务里没有东西要撤）。"""
+    from pearnly_core.express_operator import contracts as operator_contracts, tasks
+
     from pearnly_cowork.history import storage
     from pearnly_cowork.push.application import service
 
-    out = {}
-    for name in doc_ids:
+    pushed = set(frappe.get_all("Cowork OCR History", filters={"name": ["in", list(doc_ids)], "last_push_record": ["is", "set"]},  # bounded: 一个任务的单
+                                pluck="name", limit_page_length=0)) if doc_ids else set()
+    out = {name: "withdrawn" for name in doc_ids if name not in pushed}
+    for name in [name for name in doc_ids if name in pushed]:
         try:
             doc = storage.read(name)
         except (frappe.DoesNotExistError, frappe.PermissionError):
@@ -670,6 +676,10 @@ def withdraw(company, doc_ids) -> dict:
             continue
         if doc.get("last_push_status") != "pending":
             out[name] = "settled"
+            continue
+        owner = operator_contracts.batch_of(frappe.db.get_value("Cowork Push Record", doc.get("last_push_record"), "payload_json")) if task else ""  # loop-query: 只有还在路上的代录件
+        if owner != task and tasks.running(owner):  # loop-query: 同上；原任务已收尾、由这个任务接手的照撤
+            out[name] = "withdrawn"
             continue
         try:
             found = service.withdraw(doc.get("last_push_record"))

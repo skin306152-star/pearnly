@@ -160,6 +160,23 @@ def _moment(value) -> datetime:
     return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
 
 
+def _newer(doc) -> list:
+    """同公司、比这个任务新的任务名，最新的在前。同一张单以最新的那个任务为准：旧任务里的算失效（:func:`expired`）、不再交（:func:`_taken_over`）。"""
+    if not doc.get("creation"):
+        return []
+    return [row.name for row in frappe.get_all(DOCTYPE, filters={"company": doc.get("company"), "product": doc.get("product"),
+                                                                 "creation": [">", _moment(doc.get("creation"))]},
+                                               fields=["name"], order_by="creation desc", limit_page_length=LIST_MAX)
+            if row.name != doc.get("name")]
+
+
+def _taken_over(doc, doc_ids) -> set:
+    """``doc_ids`` 里又放进了更新的任务的：由那个任务说了算（交不交、停没停），这个任务不再交。不然用户在新任务里停了的单，电脑一好旧任务照样录进去。"""
+    newer = _newer(doc) if doc_ids else []
+    return {row.doc_id for row in frappe.get_all(DOCUMENT, filters={"parenttype": DOCTYPE, "parent": ["in", newer], "doc_id": ["in", sorted(doc_ids)]},  # bounded: 一个任务的单
+                                                 fields=["doc_id"], limit_page_length=0)} if newer else set()
+
+
 def expired(doc) -> bool:
     """这个任务此刻是不是已失效（见 :data:`EXPIRE_AFTER` 上面的说明）；收尾了的（完成 / 停止）不算。只读。"""
     if doc.get("status") in FINAL:
@@ -170,12 +187,7 @@ def expired(doc) -> bool:
     moments = [_moment(doc.get(key)) for key in ("modified", "started_at", "creation") if doc.get(key)]
     if moments and now_datetime() - max(moments) > EXPIRE_AFTER:
         return True
-    if not undone or not doc.get("creation"):
-        return False
-    newer = [row.name for row in frappe.get_all(DOCTYPE, filters={"company": doc.get("company"), "product": doc.get("product"),
-                                                                   "creation": [">", _moment(doc.get("creation"))]},
-                                                fields=["name"], order_by="creation desc", limit_page_length=LIST_MAX)
-             if row.name != doc.get("name")]
+    newer = _newer(doc) if undone else []
     return bool(newer) and bool(frappe.get_all(DOCUMENT, filters={"parenttype": DOCTYPE, "parent": ["in", newer],
                                                                   "doc_id": ["in", undone]},
                                                fields=["name"], limit_page_length=1))
@@ -300,7 +312,33 @@ def attach(name, results, groups=None, computer: str = "", start_at=None) -> dic
     doc.started_at = now_datetime()
     doc.status = "queued" if any(row["state"] == "queued" for row in rows) else "attention"
     _save(doc)
+    _take_over(doc, {str(item.get("doc_id") or "") for item in results or [] if str(item.get("status") or "") not in ALREADY} - {""})
     return view(doc)
+
+
+def _let_go(doc, doc_ids) -> bool:
+    """这几张又放进了更新的任务：这个任务里还没交出去的那几行记成跳过，不再交，也不再占着单据（每分钟那一轮把代录任务里排着的单跳过）。回改了没有。"""
+    rows = [row for row in doc.get("documents") or [] if row.doc_id in doc_ids and (_waiting(row) or _handing(row))]
+    for row in rows:
+        row.state, row.reason, row.blocked_by = "cancelled", "", ""
+    return bool(rows)
+
+
+def _take_over(doc, doc_ids) -> None:
+    """任务收下这几张单的这一刻，同公司旧任务里还排着没交出去的同一张就了结（:func:`_let_go`）：不等旧任务自己收尾时再比——那时新任务可能已经停了、
+    删了，旧任务又会把用户停了的单交出去。已经交出去的（有写账件）不动，照旧由回执收尾；这次交单产品说已有一件的（``ALREADY``）不在
+    ``doc_ids`` 里：那是旧任务刚交、还没记回来的，接管了旧任务会随即把它撤掉、两边都没录。"""
+    ids = sorted(doc_ids)
+    older = frappe.get_all(DOCTYPE, filters={"company": doc.get("company"), "product": doc.get("product"), "status": ["in", ["queued", "running"]],  # bounded: 同公司开着的任务
+                                             "creation": ["<", _moment(doc.get("creation"))]}, fields=["name"], limit_page_length=0) if ids else []
+    names = [row.name for row in older if row.name != doc.name]
+    held = {row.parent for row in frappe.get_all(DOCUMENT, filters={"parenttype": DOCTYPE, "parent": ["in", names], "doc_id": ["in", ids], "state": "queued",  # bounded: 一个任务的单
+                                                                    "reason": ["in", [WAITING_FOR_CC, HANDING_IN]]}, fields=["parent"], limit_page_length=0)} if names else set()
+    for name in sorted(held):
+        old = frappe.get_doc(DOCTYPE, name, for_update=True)  # loop-query: 同公司、有同一张单还排着的旧任务，一般没有
+        if _let_go(old, set(ids)):
+            _finish(old)
+            _save(old)  # loop-query: 同上
 
 
 def _current(change):
@@ -392,20 +430,22 @@ def handing(name, doc_ids) -> set:
                                                  "state": "queued", "reason": HANDING_IN}, pluck="doc_id", limit_page_length=0))
 
 
-def _conclude(doc, sent=None) -> None:
+def _conclude(doc, sent=None, idle=None) -> None:
     """没定下来的单问产品，写回子表；都有结论了推出任务状态。等电脑的单（还没推出去，产品会说「已取消」）不问，先再交一次；排着等交单的
     （:data:`HANDING_IN`）也不问，由 :func:`hand_next` 按批交。"""
-    waiting = [row for row in doc.get("documents") or [] if _waiting(row)]
+    still = [row for row in doc.get("documents") or [] if _waiting(row) or _handing(row)]
+    _let_go(doc, _taken_over(doc, [row.doc_id for row in still]))  # 收下时已了结过（:func:`_take_over`）；这里收上线以前留下的
+    waiting = [row for row in still if _waiting(row)]
     if waiting:
         # 先交几张探路：电脑还没好就都还等着，不把几百张每分钟全准备一遍；有交上的，其余由后台按批交。头几张都不行再从后面匀着
         # 试几张：一个任务可能写几份账套，排在前面那份没准备好不挡住别的
         first, rest = waiting[:HAND_STEP], waiting[HAND_STEP:]
-        _resubmit(doc, first, by=None, more=len(rest), sent=sent)
+        _resubmit(doc, first, by=None, more=len(rest), sent=sent, idle=idle)
         if rest and all(_waiting(row) for row in first):
             step = -(-len(rest) // HAND_STEP)
             turn = int((now_datetime() - datetime(2026, 1, 1)).total_seconds() // 60) % step  # 每分钟换一组，几分钟内每张都试到
             first, rest = rest[turn::step], [row for at, row in enumerate(rest) if at % step != turn]
-            _resubmit(doc, first, by=None, more=len(rest), sent=sent)
+            _resubmit(doc, first, by=None, more=len(rest), sent=sent, idle=idle)
         if rest and not all(_waiting(row) for row in first):
             for row in rest:
                 row.reason = HANDING_IN
@@ -467,12 +507,12 @@ def close_refused(withdrawn=(), reason="") -> int:
 
 def settle(name) -> dict:
     """以站点为准收尾（主会话 10-27）：没定下来的单问产品（``status`` 钩子）现在怎样，写回子表；都有结论了推出任务状态。"""
-    sent = set()  # 交单途中产品会提交、放开任务行：撞冲突重来时，前一遍已交出去的还记着
+    sent, idle = set(), set()  # 交单途中产品会提交、放开任务行：撞冲突重来时，前一遍已交出去的、停在等电脑的还记着
 
     def change():
         doc = _own(name, for_update=True)
-        _conclude(doc, sent)
-        _reclaim(doc, sent)
+        _conclude(doc, sent, idle)
+        _reclaim(doc, sent, idle)
         _reopen(doc)
         _save(doc)
         left = sum(1 for row in doc.get("documents") or [] if _handing(row))
@@ -570,7 +610,7 @@ def push_control(name, action: str, doc_ids) -> dict:
         # 还没轮到交的、等电脑的：电脑手里没有它，记给电脑等于没说，之后照样会交进去。在这里就记成已跳过、这次不录（`left_out`，之后不随「继续」再交，用户说重做才交）
         here = {row.doc_id: row for row in doc.get("documents") or [] if row.doc_id in set(wanted) and (_handing(row) or _waiting(row))}
         # 后台那一趟中断过的，产品那边可能已经有一件：一起撤（:func:`_pulled`）
-        done = products.withdraw(doc.company, list(here)) if here else {}
+        done = products.withdraw(doc.company, list(here), doc.name) if here else {}
         _pulled(doc, list(here.values()), done, "cancelled", "")
         if here:
             entered = [row for row in here.values() if row.state == "saved"]   # 其实已经写进账本：说出来，不说成跳过了
@@ -614,14 +654,17 @@ def _pulled(doc, rows, done, state, reason) -> None:
             row.state, row.reason = state, reason
 
 
-def _reclaim(doc, sent) -> None:
+def _reclaim(doc, sent, idle=()) -> None:
     """刚交出去的这几张里，用户在交单那一刻已经说停止 / 跳过的（交单途中任务行不锁着）：撤回来，任务里照用户说的记。电脑已经在录的，
-    把停止 / 跳过交给那台电脑。"""
-    rows = [row for row in doc.get("documents") or [] if row.doc_id in sent and
-            (row.state == "cancelled" or (row.state == "not_done" and row.reason == STOPPED_REASON))]
+    把停止 / 跳过交给那台电脑。``idle``：交了、停在等电脑的（:func:`_idle`），这次交单盖掉了刚标的「已停止」，再标一遍（D-176）。"""
+    told = [row for row in doc.get("documents") or [] if row.state == "cancelled" or (row.state == "not_done" and row.reason == STOPPED_REASON)]
+    again = [row.doc_id for row in told if row.doc_id in idle and row.doc_id not in sent]
+    if again:
+        products.withdraw(doc.company, again, doc.name)
+    rows = [row for row in told if row.doc_id in sent]
     if not rows:
         return
-    done = products.withdraw(doc.company, [row.doc_id for row in rows])
+    done = products.withdraw(doc.company, [row.doc_id for row in rows], doc.name)
     _refresh(doc, [row for row in rows if done.get(row.doc_id) == "settled"])
     writing = [row for row in rows if done.get(row.doc_id, "writing") == "writing"]
     stopped = any(row.state != "cancelled" for row in writing)
@@ -639,20 +682,32 @@ def _reclaim(doc, sent) -> None:
     _finish(doc)
 
 
+def _elsewhere(doc, doc_ids) -> set:
+    """``doc_ids`` 里此刻也在更新的、开着的代录任务里还没定下来的（没轮到交的单，后来在另一个任务里先交了）。比这个任务旧的不算：同一张单以最新的
+    任务为准（:func:`_newer`）。只读。"""
+    newer = _newer(doc) if doc_ids else []
+    rows = frappe.get_all(DOCUMENT, filters={"parenttype": DOCTYPE, "parent": ["in", newer], "doc_id": ["in", list(doc_ids)],  # bounded: 一个任务的单
+                                             "state": ["in", list(OPEN_STATES)]}, fields=["parent", "doc_id"], limit_page_length=0) if newer else []
+    live = set(frappe.get_all(DOCTYPE, filters={"name": ["in", sorted({row.parent for row in rows})], "status": ["in", ["queued", "running"]]},  # bounded: 开着的代录任务
+                              limit_page_length=0, pluck="name")) if rows else set()
+    return {row.doc_id for row in rows if row.parent in live}
+
+
 def _withdraw(doc) -> bool:
     """停止当场生效（12-22 真机：等电脑时点停止，只记下等电脑来取，电脑一上线先领单、照录进账套）：没定下来的单全部撤回——还没推出去
     在等电脑的、排在写账队列里的，都记成「已停止」，之后不再交、不会被领走；电脑正在录的照原来的停止规则由它自己收。
     回还有没有在电脑手里的单。"""
     handing = [row for row in doc.get("documents") or [] if _handing(row)]
-    for row in handing[HAND_STEP:]:
-        row.state, row.reason = "not_done", STOPPED_REASON  # 还没轮到交的（:data:`HANDING_IN`）没有东西要撤，不再交
-    # 最前面那一小批不一定：后台交到一半中断了，产品那边可能已经有了、任务还没记下，一起去撤
+    # 还没轮到交的（:data:`HANDING_IN`）也全部交给产品去撤：后台交到一半中断的，产品那边可能已经有了；原来就停在「没有能写的电脑」的单，
+    # 不标下来的话电脑一好就按直写写进账套（D-176：原来第 21 张起只改任务行，单据没人管）
     rows = [row for row in doc.get("documents") or [] if row.state in OPEN_STATES]
-    done = products.withdraw(doc.company, [row.doc_id for row in rows])
+    # 没轮到交的、等电脑的（在这个任务里都没有写账件）那些里，也在别的开着的任务里的：归那个任务，不替它撤；这个任务里照样记已停止
+    theirs = _elsewhere(doc, [row.doc_id for row in rows if _handing(row) or _waiting(row)])
+    done = products.withdraw(doc.company, [row.doc_id for row in rows if row.doc_id not in theirs], doc.name)
     for row in rows:
-        if done.get(row.doc_id) == "withdrawn":
+        if done.get(row.doc_id) == "withdrawn" or row.doc_id in theirs:
             row.state, row.reason, row.blocked_by = "not_done", STOPPED_REASON, ""
-    _pulled(doc, handing[:HAND_STEP], done, "not_done", STOPPED_REASON)
+    _pulled(doc, handing, done, "not_done", STOPPED_REASON)
     _refresh(doc, [row for row in rows if done.get(row.doc_id) == "settled" and row not in handing])
     _finish(doc)
     return any(row.state in OPEN_STATES for row in doc.get("documents") or [])
@@ -734,12 +789,12 @@ def computer_of(results) -> str:
     return next((str(item["computer"]) for item in results or [] if item.get("computer")), "")
 
 
-def _resubmit(doc, rows, answers=None, again=(), by="", more=0, sent=None) -> None:
+def _resubmit(doc, rows, answers=None, again=(), by="", more=0, sent=None, idle=None) -> None:
     """把这几张按原批次号（任务号）交回产品、派给原来那台电脑；交上的转「排队」、任务回「等电脑空闲」，没交上的记原因。
     ``again``：用户说了「再录一次」的单（同一张票已写进 Express 的产品默认跳过，按 ``batch["again"]`` 放行，同 `api.start`）。
     还留着答案 / 放行没交出去的（:func:`hold`）自动带上；这次给了答案的以这次为准。
     ``by``：人点的是哪个按钮交回的（:data:`WRITE` = 引导卡 / 写入计划的「写入」；空 = 上一张卡自己的「继续」「重试」），上一张卡收成一行时照它写；
-    ``None`` = 不是人点的（等电脑的后台再交），不改。``more``：这几张之后还有几张随后接着交。``sent``：给一个集合，记下这次交出去的单。"""
+    ``None`` = 不是人点的（等电脑的后台再交），不改。``more``：这几张之后还有几张随后接着交。``sent``：给一个集合，记下这次交出去的单；``idle`` 同样，记交了、停在等电脑的。"""
     from pearnly_core.assistant import guided
 
     for row in rows if by is not None else ():
@@ -765,6 +820,8 @@ def _resubmit(doc, rows, answers=None, again=(), by="", more=0, sent=None) -> No
                                                                                          or row.doc_id in (answers or {})})}
     if sent is not None:
         sent.update(_out(results))
+    if idle is not None:
+        idle.update(_idle(results))
     doc.computer = computer_of(results.values()) or doc.computer  # 原来那台已够不到这本账时产品会改钉，跟着记
     _took(doc, rows, results)
     _keep(doc, rows, again)
@@ -773,6 +830,11 @@ def _resubmit(doc, rows, answers=None, again=(), by="", more=0, sent=None) -> No
         doc.status, doc.finished_at = "queued", None
     if later:
         hand_on(doc.name, len(later))  # 放最后：交单途中会提交，早排的那趟会读到还没记下的样子
+
+
+def _idle(results) -> set:
+    """这次交了、产品说在等电脑的：没有写账件，单据停在那儿、电脑好了会照直写写出去（:func:`_reclaim`）。"""
+    return {str(doc_id) for doc_id, result in results.items() if str(result.get("status") or "") == WAITING_FOR_CC}
 
 
 def _out(results) -> set:
@@ -872,6 +934,8 @@ def hand_next(name) -> None:
             frappe.db.commit()  # 结束读快照：读到上一趟刚写的、用户刚点的停止
             doc = _own(name)  # loop-query: 每交一批重读一次，读到刚点的停止
             queued = [row.doc_id for row in doc.get("documents") or [] if _handing(row)]
+            gone = _taken_over(doc, queued)  # loop-query: 同上
+            queued = [doc_id for doc_id in queued if doc_id not in gone]
             batch, held = queued[:HAND_STEP], _held(name)
             if not batch or doc.status not in ("queued", "running"):
                 return
@@ -923,7 +987,7 @@ def _handed_batch(name, batch, results, held) -> int:
     rows = [row for row in doc.get("documents") or [] if row.doc_id in batch and _handing(row)]
     _took(doc, rows, results)
     _keep(doc, rows, {doc_id for doc_id, entry in held.items() if entry.get("again")})
-    _reclaim(doc, _out(results))
+    _reclaim(doc, _out(results), _idle(results))
     left = sum(1 for row in doc.get("documents") or [] if _handing(row))
     _save(doc)
     return left
@@ -1113,6 +1177,14 @@ def waiting_documents() -> list:
     return [{"task": r.parent, "doc_id": r.doc_id, "reason": r.reason} for r in rows]
 
 
+def running(name) -> bool:
+    """这个代录任务此刻还在排、在录（没失效）。停止别的任务时用：写账件是它交的就不碰。已收尾、停在要人处理、失效了的回假——它留下的件（结果不明、
+    后来由别的任务接手原样再排的，号里仍是它）归接手的那个任务收，不然停止时没人撤（D-176）。只读。"""
+    if not name or frappe.db.get_value(DOCTYPE, {"name": str(name)}, "status") not in ("queued", "running"):
+        return False
+    return not expired(frappe.get_doc(DOCTYPE, str(name)))
+
+
 def awaits(doc_ids) -> bool:
     """这张单（``doc_ids``：它的几种编号）在不在开着的代录任务里等着交（同 :func:`waiting_documents` 的范围，只查这一张）。只读。"""
     rows = frappe.get_all(DOCUMENT, filters={"parenttype": DOCTYPE, "doc_id": ["in", list(doc_ids)], "state": "queued",
@@ -1158,6 +1230,6 @@ def resume(name) -> dict:
     return view(doc)
 
 
-__all__ = ["CONTROL_ACTIONS", "DOCTYPE", "EXPIRED", "NOT_IN_TASK", "REHAND_SKIP", "STOP", "EVENT", "RESUMABLE", "STATUSES", "WAITING_FOR_CC", "answer", "answer_many", "rehand", "attach", "attention", "awaits", "wake_waiting", "waiting_documents", "create", "delete", "expired", "expired_sessions", "listing",
+__all__ = ["CONTROL_ACTIONS", "DOCTYPE", "EXPIRED", "NOT_IN_TASK", "REHAND_SKIP", "STOP", "EVENT", "RESUMABLE", "STATUSES", "WAITING_FOR_CC", "answer", "answer_many", "rehand", "attach", "attention", "awaits", "running", "wake_waiting", "waiting_documents", "create", "delete", "expired", "expired_sessions", "listing",
            "mark_running", "message_sent", "push_control", "read", "resume", "settle", "site_product", "sweep", "take_controls", "thread", "thread_note",
            "update", "view"]

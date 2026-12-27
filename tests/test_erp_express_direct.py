@@ -3750,10 +3750,71 @@ class UnmappedWarehouse(PushModule):
         self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_reason"]), ("held", E.WAREHOUSE_UNMAPPED))
 
 
+class OperatorStopRest(PushModule):
+    """D-176：代录任务里没轮到交的单，原来就停在「没有能写的电脑」（电脑好了每分钟那一轮会按直写写）：停止代录要把它标成已停止。"""
+
+    def test_a_document_that_would_write_itself_later_is_marked_when_the_task_stops(self):
+        from pearnly_erp_portal.express import operator
+
+        docs = fake.STATE.db.table(self.push.PURCHASE)
+        for state, reason in (("held", E.NO_WRITER), ("queued", ""), ("held", E.NO_BOOK)):
+            docs["PI-1"] = {"name": "PI-1", "status": self.push.ready(self.push.PURCHASE), "owner": "a@x", "ledger_state": state, "ledger_job": None, "ledger_reason": reason}
+            polled = lambda: self.push._polled(types.SimpleNamespace(**docs["PI-1"]))  # noqa: E731
+            self.assertTrue(polled(), reason)
+            with mock.patch.object(operator, "_target", lambda company, doc_id: (self.push.PURCHASE, "PI-1")):
+                self.assertEqual(operator.withdraw("CO-1", ["P:PI-1"]), {"P:PI-1": "withdrawn"})
+            self.assertFalse(polled(), reason)
+            with mock.patch.object(self.push.jobs, "of_source", lambda *a: []), \
+                    mock.patch.object(self.push, "document", side_effect=AssertionError("must not prepare")):
+                self.assertEqual(self.push.send(self.push.PURCHASE, "PI-1")["status"], "held")   # 晚到的后台直写也不接
+
+
+class OperatorStopMany(PushModule):
+    """D-176 独立审查：停止时几百张一起来。会自己写的一次标下来；本来就不会自己写的（要人选、票面对不上、仓没对应……）原样留着，题目与原因不抹掉。"""
+
+    def test_only_what_would_write_itself_is_marked_and_the_rest_keeps_its_question(self):
+        from pearnly_erp_portal.express import operator, withdraw as withdrawing
+
+        docs = fake.STATE.db.table(self.push.PURCHASE)
+        ready = self.push.ready(self.push.PURCHASE)
+        before = {"NW": ("held", E.NO_WRITER), "Q": ("queued", ""), "NB": ("held", E.NO_BOOK), "ASK": ("held", "choice_needed:account"),
+                  "PRINT": ("held", E.PRINTED_TOTAL_MISMATCH), "WH": ("held", E.WAREHOUSE_UNMAPPED), "FAIL": ("failed", "x"), "DONE": ("written", "")}
+        for name, (state, reason) in before.items():
+            docs[name] = {"name": name, "status": ready, "company": "CO-1", "ledger_state": state, "ledger_reason": reason, "ledger_job": None,
+                          "ledger_needed": "[1]" if name == "ASK" else None}
+        docs["VOID"] = {**docs["NW"], "name": "VOID", "status": "void"}
+        docs["JOB"] = {**docs["Q"], "name": "JOB", "ledger_job": "J1"}
+        pulled = []
+        with mock.patch.object(operator, "_target", lambda company, doc_id: (self.push.PURCHASE, doc_id[2:])), \
+                mock.patch.object(withdrawing, "pull_back", lambda doctype, name, reason, operator=False, task="": pulled.append(name) or "writing"):
+            out = operator.withdraw("CO-1", ["P:" + name for name in docs])
+        self.assertEqual(pulled, ["JOB"])                                             # 有写账件的才逐张锁
+        # 仓没对应的也标：主档一认到同名仓就自动重排（`push.requeue_unmapped`），等于会自己写
+        self.assertEqual({name for name, row in docs.items() if row["ledger_reason"] == "[OPERATOR_STOPPED]"}, {"NW", "Q", "NB", "WH"})
+        self.assertEqual({name: (docs[name]["ledger_state"], docs[name]["ledger_reason"]) for name in ("ASK", "PRINT", "FAIL", "DONE")},
+                         {name: before[name] for name in ("ASK", "PRINT", "FAIL", "DONE")})
+        self.assertEqual((docs["ASK"]["ledger_needed"], docs["VOID"]["ledger_reason"]), ("[1]", E.NO_WRITER))
+        self.assertEqual({name: out["P:" + name] for name in docs}, {**{name: "withdrawn" for name in docs}, "JOB": "writing", "DONE": "settled", "FAIL": "settled"})
+
+
 class OperatorStop(PushModule):
     """12-22 真机（testerp RR0000657）：等电脑时点停止，电脑一上线照样录进账套。停止当场撤掉没被领走的写账件，每分钟那一轮也不再交。"""
 
-    def stop(self, doc, job=None):
+    def test_a_job_another_task_handed_in_is_left_alone(self):
+        """D-176 复审：写账件是 B 任务交的，停 A 不撤它（A 里照记已停止）；结果不明的也不转。自己交的照撤，没给任务号的照旧。"""
+        self.live = {"T-B"}
+        for reason in ("", self.push.jobs.LOST):
+            job = {"status": "queued", "request_key": self.push.OPERATOR_KEY + "T-B:PI-1", "reason": reason}
+            out, doc, asked = self.stop({"ledger_state": "queued", "ledger_job": "J1"}, job, task="T-A")
+            self.assertEqual((out, asked, doc["ledger_state"], doc["ledger_job"]), ("withdrawn", [], "queued", "J1"))
+        self.live.clear()                                # B 已收尾 / 失效，A 接手原样再排的（结果不明，号里仍是 B）：归 A，照停
+        out, _doc, asked = self.stop({"ledger_state": "queued", "ledger_job": "J1"}, job, task="T-A")
+        self.assertEqual((out, asked), ("settled", ["park J1 [OPERATOR_STOPPED]"]))
+        for task in ("T-B", ""):
+            out, _doc, asked = self.stop({"ledger_state": "queued", "ledger_job": "J1"}, {"status": "queued", "request_key": self.push.OPERATOR_KEY + "T-B:PI-1"}, task=task)
+            self.assertEqual((out, asked), ("withdrawn", ["J1"]))
+
+    def stop(self, doc, job=None, task=""):
         from pearnly_erp_portal.express import operator
         docs = fake.STATE.db.table(self.push.PURCHASE)
         docs["PI-1"] = {"name": "PI-1", "status": self.push.ready(self.push.PURCHASE), "owner": "a@x", "ledger_reason": "", **doc}
@@ -3778,8 +3839,9 @@ class OperatorStop(PushModule):
         with mock.patch.object(frappe.db, "get_value", get_value), \
                 mock.patch.object(operator.jobs, "request_cancel", cancel), \
                 mock.patch.object(operator.jobs, "park_lost", lambda name, reason: asked.append("park %s %s" % (name, reason))), \
+                mock.patch("pearnly_core.express_operator.tasks.running", lambda name: name in getattr(self, "live", ())), \
                 mock.patch.object(operator, "_target", lambda company, doc_id: (self.push.PURCHASE, "PI-1")):
-            return operator.withdraw("CO-1", ["P:PI-1"])["P:PI-1"], docs["PI-1"], asked
+            return operator.withdraw("CO-1", ["P:PI-1"], task=task)["P:PI-1"], docs["PI-1"], asked
 
     def test_a_job_no_computer_has_taken_is_withdrawn_and_nothing_sends_it_again(self):
         key = self.push.OPERATOR_KEY + "b1:PI-1"

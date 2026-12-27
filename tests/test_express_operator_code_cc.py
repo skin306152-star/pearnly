@@ -634,7 +634,7 @@ class CoworkStopTests(unittest.TestCase):
         source = _load("cowork_operator_source_stop", ROOT / "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
                        {"pearnly_cowork": types.ModuleType("pearnly_cowork"), "pearnly_cowork.access": access,
                         "pearnly_cowork.access.scope": scope})
-        docs = {"queued": ("pending", True), "writing": ("pending", True), "late": ("pending", True), "waiting": ("", False),
+        docs = {"queued": ("pending", True), "writing": ("pending", True), "late": ("pending", True), "waiting": ("", False), "other": ("pending", True), "taken": ("pending", True),
                 "direct": ("pending", False), "done": ("success", False), "held": ("manual", True)}
         called = []
 
@@ -644,18 +644,27 @@ class CoworkStopTests(unittest.TestCase):
                 raise source.frappe.ValidationError("settled")
             return {"status": "cancelled" if record == "R-queued" else "leased"}
 
-        storage = types.SimpleNamespace(read=lambda name: Row(name=name, last_push_status=docs[name][0], last_push_record="R-" + name))
+        read = []
+        storage = types.SimpleNamespace(read=lambda name: read.append(name) or Row(name=name, last_push_status=docs[name][0], last_push_record="R-" + name))
         service = types.SimpleNamespace(operator_owned=lambda doc: docs[doc["name"]][1], withdraw=withdraw)
         with mock.patch.dict(sys.modules, {"pearnly_cowork": types.ModuleType("pearnly_cowork"),
                                            "pearnly_cowork.history": types.SimpleNamespace(storage=storage),
                                            "pearnly_cowork.push": types.ModuleType("pearnly_cowork.push"),
                                            "pearnly_cowork.push.application": types.SimpleNamespace(service=service)}), \
                 mock.patch.object(source.frappe, "ValidationError", ValueError, create=True), \
+                mock.patch.object(source.frappe, "get_all", lambda doctype, filters=None, **kw: [
+                    name for name in filters["name"][1] if docs[name][0]], create=True), \
+                mock.patch.object(source.frappe, "db", types.SimpleNamespace(get_value=lambda doctype, record, field: json.dumps(
+                    {"entry_mode": "operator", "operator": {"batch": {"id": {"R-other": "T-B", "R-taken": "T-OLD"}.get(record, "T-A")}}})), create=True), \
+                mock.patch("pearnly_core.express_operator.tasks.running", lambda name: name == "T-B"), \
                 mock.patch.object(source.frappe, "clear_messages", lambda: None, create=True):
-            out = source.withdraw("CO-1", list(docs))
+            out = source.withdraw("CO-1", list(docs), task="T-A")
+        self.assertEqual(out.pop("taken"), "writing")     # 原任务已收尾、这个任务接手的：照撤
+        self.assertEqual(out.pop("other"), "withdrawn")   # 别的代录任务交的：不碰它的推送（下面 called 里没有），这个任务里照记已停止
+        self.assertNotIn("waiting", read)  # 从没推过的不逐张读（停止时没轮到的几百张都在里面，D-176）
         self.assertEqual(out, {"queued": "withdrawn", "writing": "writing", "late": "settled", "waiting": "withdrawn",
                                "direct": "settled", "done": "settled", "held": "settled"})
-        self.assertEqual(called, ["R-queued", "R-writing", "R-late"])
+        self.assertEqual(sorted(called), ["R-late", "R-queued", "R-taken", "R-writing"])
 
 
 class CoworkElsewhereTests(unittest.TestCase):
@@ -1303,7 +1312,7 @@ class HandsInByBatches(Base):
         api.hand_in("CO-1", self.task, self.ids)
         STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
         taken = []
-        STATE["attrs"]["p.withdraw"] = lambda company, ids: taken.extend(ids) or {i: "withdrawn" for i in ids}
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": taken.extend(ids) or {i: "withdrawn" for i in ids}
         submit = STATE["attrs"]["p.submit"]
 
         def skipping(company, ids, *rest):
@@ -1382,7 +1391,7 @@ class HandsInByBatches(Base):
         given = [{"kind": "payment", "value": "cash"}]
         api.hand_in("CO-1", self.task, self.ids, again=["D0400"], answers={"D0300": given})
         STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
-        STATE["attrs"]["p.withdraw"] = lambda company, ids: {i: "withdrawn" for i in ids}
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": {i: "withdrawn" for i in ids}
         tasks.push_control(self.task, tasks.STOP, [])
         self.submitted.clear()
         tasks.resume(self.task)
@@ -1413,7 +1422,7 @@ class HandsInByBatches(Base):
         api.hand_in("CO-1", self.task, self.ids[:3])
         STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
         taken, state = [], {}
-        STATE["attrs"]["p.withdraw"] = lambda company, ids: taken.extend(ids) or {i: "withdrawn" for i in ids}
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": taken.extend(ids) or {i: "withdrawn" for i in ids}
 
         def skipping(company, ids, *rest):
             if not state:
@@ -1463,7 +1472,7 @@ class HandsInByBatches(Base):
         api.hand_in("CO-1", self.task, self.ids)
         STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
         taken = []
-        STATE["attrs"]["p.withdraw"] = lambda company, ids: taken.extend(ids) or {i: "withdrawn" for i in ids}
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": taken.extend(ids) or {i: "withdrawn" for i in ids}
 
         def stopping(company, ids, *rest):
             tasks.push_control(self.task, "skip", ["D0205"])
@@ -1490,18 +1499,86 @@ class HandsInByBatches(Base):
         api.hand_in("CO-1", self.task, self.ids)
         STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
         asked, there = [], {"D0205": "withdrawn", "D0206": "writing", "D0207": "settled"}      # 后台交到一半进程没了：产品那边有，任务还记着没交
-        STATE["attrs"]["p.withdraw"] = lambda company, ids: asked.extend(ids) or {i: there.get(i, "withdrawn") for i in ids}
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": asked.extend(ids) or {i: there.get(i, "withdrawn") for i in ids}
         tasks.push_control(self.task, tasks.STOP, [])
         self.assertLessEqual({"D0205", "D0206"}, set(asked))
-        self.assertNotIn("D0300", asked)                                   # 肯定没交过的不去问
+        # D-176：没轮到交的也全部去撤——其中可能有原来就停着、等电脑好了会按直写写出去的单，只改任务行的话停止以后照样写进账套
+        self.assertEqual((set(self.ids) - set(asked), len(asked)), (set(), len(self.ids)))
         rows = self.rows_of()
         self.assertEqual((rows["D0205"].reason, rows["D0206"].state, rows["D0206"].reason), (tasks.STOPPED_REASON, "queued", ""))
         self.assertEqual((rows["D0207"].state, rows["D0207"].reason), ("queued", ""))   # 没了回执、电脑正在核：等它的结论
 
+    def test_a_batch_that_ends_waiting_for_a_computer_when_the_user_stops_is_marked_too(self):
+        """D-176 复审：后台正交着的一批，交单途中点了停止，这批随后停在「等电脑」、盖掉了刚标的已停止：也要再撤一遍，不然电脑好了照直写写出去。"""
+        api.hand_in("CO-1", self.task, self.ids)
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        asked, state = [], {}
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": (asked.extend(ids) if state else None) or {i: "withdrawn" for i in ids}
+
+        def stopping(company, ids, *rest):
+            tasks.push_control(self.task, tasks.STOP, [])
+            state["stopped"] = True
+            return [{"doc_id": i, "status": tasks.WAITING_FOR_CC} for i in ids]
+
+        STATE["attrs"]["p.submit"] = stopping
+        tasks.hand_next(self.task)
+        self.assertEqual(asked, self.ids[200:220])
+        self.assertEqual({row.reason for row in self.rows_of().values() if row.state == "not_done"}, {tasks.STOPPED_REASON})
+
+    def test_waiting_ones_tried_again_while_the_user_stops_are_marked_too(self):
+        """D-176 复审：每分钟收尾先把等电脑的再交一次，这一刻点了停止、收尾那一遍保存撞上重来：这几张同样再撤一遍。"""
+        self.off()
+        api.hand_in("CO-1", self.task, self.ids[:3])
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        asked, state = [], {}
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": (asked.extend(ids) if "stopped" in state else None) or {i: "withdrawn" for i in ids}
+
+        def stopping(company, ids, *rest):
+            if not state:
+                tasks.push_control(self.task, tasks.STOP, [])
+                state["stopped"], state["back"] = True, self.mark()
+            return [{"doc_id": i, "status": tasks.WAITING_FOR_CC} for i in ids]
+
+        STATE["attrs"]["p.submit"] = stopping
+        save = tasks._save
+
+        def collide(doc):
+            if "back" in state:
+                state.pop("back")()
+                raise frappe.TimestampMismatchError("saved meanwhile")
+            return save(doc)
+
+        with mock.patch.object(tasks, "_save", collide):
+            tasks.settle(self.task)
+        self.assertEqual((asked, {row.reason for row in self.rows_of().values()}), (self.ids[:3], {tasks.STOPPED_REASON}))
+
+    def test_stopping_leaves_alone_what_another_open_task_already_handed_in(self):
+        """D-176 独立审查：A 任务里没轮到的单，后来在 B 任务里先交了：停 A 不替 B 撤；B 已经收掉的不算。"""
+        api.hand_in("CO-1", self.task, self.ids)
+        self.rows_of()["D0002"].reason = tasks.WAITING_FOR_CC            # A 里在等电脑、B 里已经交出去的，同样不替 B 撤
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        asked = []
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": asked.extend(ids) or {i: "withdrawn" for i in ids}
+        real = frappe.get_all
+
+        def get_all(doctype, filters=None, **kw):
+            if doctype == tasks.DOCUMENT and "doc_id" in (filters or {}):
+                self.assertEqual(filters["parent"], ["in", ["B", "OLD"]])
+                return [types.SimpleNamespace(parent=parent, doc_id=doc_id) for parent, doc_id in (("B", "D0400"), ("B", "D0002"), ("OLD", "D0401"), ("B", "D0003")) if doc_id in filters["doc_id"][1]]
+            if doctype == tasks.DOCTYPE and "creation" in (filters or {}):
+                return [types.SimpleNamespace(name="B"), types.SimpleNamespace(name="OLD")]   # 比 A 新的两个任务
+            return ["B"] if doctype == tasks.DOCTYPE and "name" in (filters or {}) else real(doctype, filters=filters, **kw)
+
+        with mock.patch.object(frappe, "get_all", get_all):
+            tasks.push_control(self.task, tasks.STOP, [])
+        self.assertEqual(set(self.ids) - set(asked), {"D0400", "D0002"})   # D0003 是 A 自己交出去的：照撤
+        self.assertEqual((self.rows_of()["D0002"].state, self.rows_of()["D0400"].state), ("not_done", "not_done"))
+        self.assertEqual({row.reason for row in self.rows_of().values() if row.state == "not_done"}, {tasks.STOPPED_REASON})
+
     def test_what_an_interrupted_round_really_wrote_is_told_and_an_older_entry_is_not(self):
         api.hand_in("CO-1", self.task, self.ids, again=["D0206"])
         STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
-        STATE["attrs"]["p.withdraw"] = lambda company, ids: {i: "settled" for i in ids}
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": {i: "settled" for i in ids}
         STATE["attrs"]["p.status"] = lambda company, ids: [{"doc_id": i, "state": "saved", "docnum": "RR1"} for i in ids]
         out = tasks.push_control(self.task, "skip", ["D0205", "D0206"])
         self.assertEqual(([item["doc_id"] for item in out["queued"]], out["already_entered"]), (["D0206"], [{"doc_id": "D0205", "docnum": "RR1"}]))
@@ -1632,7 +1709,7 @@ class HandsInByBatches(Base):
         api.hand_in("CO-1", self.task, self.ids)
         state = {}
         STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
-        STATE["attrs"]["p.withdraw"] = lambda company, ids: {i: withdraw(i) if state else "withdrawn" for i in ids}
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": {i: withdraw(i) if state else "withdrawn" for i in ids}
         submit = STATE["attrs"]["p.submit"]
 
         def stopping(*args):

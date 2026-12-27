@@ -220,13 +220,14 @@ def submit(company, doc_ids, batch: dict, computer: str, answers=None) -> list:
     return list(frappe.get_attr(path)(company, list(doc_ids), batch, computer, answers or {}))
 
 
-def withdraw(company, doc_ids) -> dict:
+def withdraw(company, doc_ids, task="") -> dict:
     """人点了停止：把这几张还没被电脑领走的写账件撤掉（``withdraw`` 钩子）。回 ``{单: withdrawn / writing / settled}``：已撤、再也不会
-    被领走 / 电脑正在录（记下要撤，这一轮没写成就不再派） / 已有结论，照现状。产品没声明这一项的回空（照旧只等执行电脑来取停止）。"""
+    被领走 / 电脑正在录（记下要撤，这一轮没写成就不再派） / 已有结论，照现状。产品没声明这一项的回空（照旧只等执行电脑来取停止）。
+    ``task``：点停止的是哪个任务；写账件是别的任务交的，产品不碰它、回 withdrawn（这个任务里没有东西要撤，D-176）。"""
     path = _path("withdraw")
     if not path or not company or not doc_ids:
         return {}
-    return {str(key): str(value) for key, value in (frappe.get_attr(path)(company, list(doc_ids)) or {}).items()}
+    return {str(key): str(value) for key, value in (frappe.get_attr(path)(company, list(doc_ids), task=task) or {}).items()}
 
 
 def reason_text(reason) -> str:

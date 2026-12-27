@@ -1707,14 +1707,18 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
     return results
 
 
-def withdraw(company, doc_ids) -> dict:
+def withdraw(company, doc_ids, task="") -> dict:
     """代录任务点了停止（共用层 `express_operator.tasks._withdraw`）：这几张还没被电脑领走的写账件撤掉，单据停在「已停止」（同 CC 桌面版
     停止后没录的单），每分钟那一轮不再交它（代录、直写都不交）。电脑正在录的记下要撤：这一轮没写成就不再派，写成了照实记。
-    电脑领走后没了回执、还排着等它核的转成结果不明，不再派；已有结论的不动。撤的那一段与直写「撤回」同一份（`withdraw.pull_back`）。"""
+    电脑领走后没了回执、还排着等它核的转成结果不明，不再派；已有结论的不动。撤的那一段与直写「撤回」同一份（`withdraw.pull_back`）。
+
+    ``task``：点停止的任务；写账件是别的任务交的不撤（`withdraw.pull_back`）。
+
+    一次可能是没轮到交的几百张（D-176）：没有写账件的一次标下来（:func:`_mark_stopped`），有写账件的才逐张锁。"""
     from pearnly_core.express_operator.tasks import STOPPED_REASON
     from pearnly_erp_portal.express import withdraw as withdrawing
 
-    out = {}
+    out, targets = {}, {}
     for doc_id in doc_ids:
         if str(doc_id).startswith(INTAKE + ":"):
             row = _intake(company, doc_id)  # loop-query: 一个任务里没定下来的几张
@@ -1726,8 +1730,45 @@ def withdraw(company, doc_ids) -> dict:
             target = _target(company, doc_id)  # loop-query: 同上
         if not target:
             continue
-        # loop-query: 同上
-        out[doc_id] = withdrawing.pull_back(*target, STOPPED_REASON, operator=True)
+        targets[doc_id] = target
+    marked = _mark_stopped(company, set(targets.values()), STOPPED_REASON)
+    for doc_id, target in targets.items():
+        # loop-query: 只有写账件还在的那几张
+        out[doc_id] = marked.get(target) or withdrawing.pull_back(*target, STOPPED_REASON, operator=True, task=task)
+    return out
+
+
+def _mark_stopped(company, targets, reason) -> dict:
+    """停止代录时没有写账件的那些 → ``{(doctype, 名): withdrawn / settled}``；有写账件的、这一刻刚排上件的不在里面，由调用方逐张撤。
+
+    会自己写的（排队中、停在 `contracts.POLL_REASONS`，与仓没对应的——主档认到同名仓就自动重排，`push.requeue_unmapped`）一条语句标成已停止：
+    不标的话电脑一好每分钟那一轮就按直写写出去。本来就不会自己写的（要人选、票面合计对不上……）原样留着：题目和原因抹掉的话，单据页上就没有出口了。已作废的不标。"""
+    from pearnly_erp_portal.express import pending
+
+    out, changed = {}, False
+    for doctype in {target[0] for target in targets}:
+        rows = frappe.get_all(doctype, filters={"name": ["in", [name for kind, name in targets if kind == doctype]]},  # bounded: 一个任务的单  # loop-query: 几种单据各一次
+                              fields=["name", "status", "ledger_state", "ledger_reason", "ledger_job"], limit_page_length=0)
+        idle = [row for row in rows if not row.ledger_job]
+        waits = (*contracts.POLL_REASONS, contracts.WAREHOUSE_UNMAPPED)
+        itself = {row.name for row in idle if row.status == push.ready(doctype) and (
+            row.ledger_state == contracts.QUEUED or row.ledger_state == contracts.HELD and (row.ledger_reason or "") in waits)}
+        for state in ({"ledger_state": contracts.QUEUED}, {"ledger_state": contracts.HELD, "ledger_reason": ["in", list(waits)]}):
+            if itself:  # 条件按库里此刻的值再核一遍：刚排上件、刚被人处理、刚作废的改不到
+                frappe.db.set_value(doctype, {"name": ["in", sorted(itself)], "status": push.ready(doctype), "ledger_job": ["is", "not set"], **state},  # overwrite-ok: 语句自己带着状态、写账件、作废三个条件，不照先前读到的值写  # loop-query: 每种单据两条
+                                    {"ledger_state": contracts.HELD, "ledger_reason": reason, "ledger_needed": None}, update_modified=False)
+        done = set(frappe.get_all(doctype, filters={"name": ["in", sorted(itself)], "ledger_state": contracts.HELD, "ledger_reason": reason},  # bounded: 上面那几张  # loop-query: 同上
+                                  pluck="name", limit_page_length=0)) if itself else set()
+        for name in done:
+            pending.line_changed(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": reason})  # LINE 上有人在等这张的结果
+        changed = changed or bool(done)
+        for row in idle:
+            if row.name in done or row.name not in itself:
+                out[(doctype, row.name)] = "withdrawn" if row.ledger_state in (None, "", *contracts.OPEN_STATES) else "settled"
+    if changed:
+        from pearnly_erp_portal.masters import cc_service
+
+        cc_service.announce(company, part="pending")
     return out
 
 
