@@ -2,8 +2,8 @@
 仓库题来回跳，「提交」永远点不动）。
 
 原因：按卡上的暂答判，答了的那张就判成写不了（缺供应商），它的题从卡上撤掉；点了甲甲的题消失、点了乙甲又回来，交上去这条答案
-「对不上此刻的卡」一条不记。应有：答过的题留在卡上（只看那一下也不跳）、照记；每道题只问一次；都答完交得上，写不了的那几张在复核卡上
-按原因留下；有供应商的那张照常可写。
+「对不上此刻的卡」一条不记。应有：答过的题留在卡上（只看那一下也不跳）、照记；每道题只问一次；都答完交得上，缺供应商的那几张在复核卡上
+标着供应商那一格、当场可补，没补的这次不写（12-28 A10；原来按原因留在外面）；有供应商的那张照常可写。
 
 造数据（只用 new 数据集：那家公司有 7 个仓库，仓库不预选）：一段直写会话，三条识别完的收单记录（直接造记录，不调识别）——
 甲：没有供应商，行物料已定、仓库没定；乙：没有供应商，行物料、仓库都没定（仓库定了时 ERP 不先停下问物料，直接判写不了）；丙：有供应商，行物料已定、仓库没定。
@@ -17,7 +17,7 @@ import uuid
 
 from erp_lib import company
 
-TITLE = "ERP CC 引导采购：一张卡上几张没读到供应商的票各缺仓库、物料加仓库，答过的题不跳、不丢，都答完交得上，写不了的按原因留下（12-25 D-111）"
+TITLE = "ERP CC 引导采购：一张卡上几张没读到供应商的票各缺仓库、物料加仓库，答过的题不跳、不丢，都答完交得上，缺供应商的在复核卡上标着那一格（12-25 D-111、12-28 A10）"
 USER = "admin@erp.regression"
 
 
@@ -131,6 +131,7 @@ done = run.answer(name, {{"answers": given}}, seen["version"])
 frappe.db.commit()
 out["done"] = {{"outcome": done.get("outcome") or "", "stage": done.get("stage"), "card": [q[0] for q in card(done)],
                "review": [r.get("doc_id") for r in (done.get("review") or {{}}).get("rows") or ()],
+               "blocking": {{r.get("doc_id"): r.get("blocking") for r in (done.get("review") or {{}}).get("rows") or ()}},
                "held": (done.get("review") or {{}}).get("held"), "reasons": [[g.get("reason"), g.get("docs")]
                                                                             for g in (done.get("review") or {{}}).get("held_reasons") or ()]}}
 out["asked"] = [q[0] for q in mine]
@@ -152,9 +153,9 @@ print(json.dumps(out, ensure_ascii=False, default=str))
                                     for r in rounds)},
         {"case": "都答完一次交上：收下（不是「卡变了」），进复核，不再出题", "seen": done,
          "ok": not done.get("outcome") and done.get("stage") == "review" and not done.get("card")},
-        {"case": "复核：丙可写在复核行里；甲、乙按写不了的原因留下（不是「待选择」）", "seen": done,
-         "ok": done.get("review") == [c] and sorted(done.get("held") or []) == sorted([a, b])
-         and any(reason == "not_writable" and sorted(docs) == sorted([a, b]) for reason, docs in done.get("reasons") or [])},
+        {"case": "复核：三张都在复核行里，甲、乙只标着缺供应商那一格，丙没有挡着的格；没有留在外面的（12-28 A10）", "seen": done,
+         "ok": sorted(done.get("review") or []) == sorted(ids) and not done.get("held")
+         and done.get("blocking") == {a: ["party_name"], b: ["party_name"], c: []}},
         {"case": "答案记到了收单记录上：甲、丙的仓库都存下了", "seen": got.get("stored"),
          "ok": bool((got.get("stored") or {}).get("a")) and bool((got.get("stored") or {}).get("c"))},
         {"case": "再取一次还是复核卡，不回到出题", "seen": got.get("again"),
