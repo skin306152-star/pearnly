@@ -28,7 +28,7 @@ EXTRA = {
     # 11-09 风险 7：复用的会话存在不淘汰的状态 Redis（与账号锁同一个，键不带站点前缀，两产品共用）
     "session_cache.py": {"pearnly_core.execution"},
     "kick_mark.py": {"pearnly_core.execution", "sys"},
-    "push/party_tax.py": {"html.parser"},  # 12-28 A8：读客户编辑表单的各格原样存回，只补税号
+    "push/party_tax.py": {"html.parser", "time"},  # 12-28 A8：读客户编辑表单的各格原样存回，只补税号
     "push/failure.py": {"pearnly_core.session_lock"},  # 12-26 导入抛出的错误算哪一种：认得「等不到账号锁」
     # 2026-11-03 由 Cowork 下沉的读取（纯网络，凭据由调用方交进来）：只经会话连网，各拿账号锁
     "menu_read.py": {"pearnly_core.session_lock"},

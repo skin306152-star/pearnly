@@ -146,13 +146,13 @@ class MrErpImport:
         except SessionError as error:
             raise self._mapped(error) from None
 
-    def fill_party_tax(self, who, code: str, name: str, tax: str) -> str:
+    def fill_party_tax(self, who, code: str, name: str, tax: str, until: Optional[float] = None) -> str:
         """补这份对方档的税号（`party_tax.fill`）；在写成、回读完之后调，会换掉会话里的当前菜单。"""
         from pearnly_core.mrerp.push import party_tax
 
         main = self._request("GET", "login/mainmenu.php", params={"comidyear": self.comidyear, "seldb": self.seldb},
                              headers={"Referer": f"{self.login_url}/login/selectdb.php"}).text or ""
-        return party_tax.fill(self._request, self.login_url, main, who, code, name, tax)
+        return party_tax.fill(self._request, self.login_url, main, who, code, name, tax, until)
 
     # ---- 主入口 -------------------------------------------------------
 

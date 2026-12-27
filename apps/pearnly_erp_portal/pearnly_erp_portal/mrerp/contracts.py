@@ -20,7 +20,7 @@ from pearnly_core.cc_desktop.wire import ack_rules
 from pearnly_core.express_rules.push import credit_days, pack_lines
 from pearnly_core.express_rules.push.choices import PARTY_REFUSALS
 from pearnly_core.mrerp import item_units, new_units
-from pearnly_core.mrerp.push import again
+from pearnly_core.mrerp.push import again, party_tax
 
 LEDGER_MRERP = "mrerp"
 # 单据上的账本原因码（``ledger_reason``）：MR.ERP 这一条自己的
@@ -64,12 +64,25 @@ def _quantity(item) -> dict:
             **({item_units.TABLE: [list(row) for row in table]} if table else {})}
 
 
-def history(body: dict, *, company_name: str, doc_kind: str = "", payment_method: str = "", party_id: str = "") -> dict:
+def read_party(ocr_review) -> dict:
+    """识别标记（`recognition.checks.marks`）里票面读到的对方 → ``{name, tax}``；手工录的、没读到的回空。"""
+    try:
+        found = json.loads(ocr_review or "null")
+    except (TypeError, ValueError):
+        return {}
+    marks = found.get("party") if isinstance(found, dict) else None
+    return {"name": str(marks.get("read_name") or ""), "tax": str(marks.get("read_tax") or "")} if isinstance(marks, dict) else {}
+
+
+def history(body: dict, *, company_name: str, doc_kind: str = "", payment_method: str = "", party_id: str = "",
+            read: dict = None) -> dict:
     """ERP 单据（`express.contracts.document` 的形状）→ MR.ERP 规则读的拍平票面。
 
     11-14 TEST2019 真写补的三样（与 Cowork 票面同名的键）：``payment_method``（已收款的销售按它分现金栏 / 银行科目，原来没有，
     转账收款记进了现金栏）；``client_id`` = ERP 对方记录号（对方没有税号时 MR.ERP 按「C + 记录号」自建，原来落进「เงินสด」）；
-    对方分店与币种（自建对方的分店、外币单的防呆，同 Cowork）。"""
+    对方分店与币种（自建对方的分店、外币单的防呆，同 Cowork）。
+    ``read``：票面读到的对方 ``{name, tax}``（:func:`read_party`；手工录的单交空的），往已有的档里补税号只认它
+    （`pearnly_core.mrerp.push.party_tax`）：单据上的名称、税号是人选了哪一档之后的。"""
     direction = body["direction"]
     own = {"name": str(company_name or "").strip(), "tax": body["company"]["tax_id"], "branch": body["company"]["branch"]}
     party = {"name": body["party"]["name"], "tax": body["party"]["tax_id"], "branch": body["party"]["branch"]}
@@ -89,6 +102,8 @@ def history(body: dict, *, company_name: str, doc_kind: str = "", payment_method
             fields[field] = body["party"][key]  # 随单新建的对方档带地址、电话、邮箱（`autocreate`，D-112）
     if body["party"].get("printed_tax"):
         fields[f"{side}_tax_printed"] = body["party"]["printed_tax"]  # 只给随单新建的档填税号（`autocreate`），不拿它认对方
+    if read is not None:
+        fields[party_tax.READ] = dict(read)
     if body["paid"] and payment_method:
         fields["payment_method"] = str(payment_method)
     if body.get("due_date"):

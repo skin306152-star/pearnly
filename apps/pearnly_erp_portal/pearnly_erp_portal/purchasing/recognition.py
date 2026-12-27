@@ -245,7 +245,7 @@ def recognise(attachments, document_name=None, billing_reference=None, company=N
     result.update(source="ocr", image_sha256=files.combined_hash(hashes), review=issues,
                   ocr_model=model, additional=extras,
                   party_several=bool(company) and several_by_tax("supplier", result.get("supplier_tax_id"), company=company))
-    result.update(checks.marks(result))
+    result.update(marks(result))
     result.update(line_flow.printed_payment("purchase", result))  # 网页表单照票面填「已付 / 付款方式」
     return result
 
@@ -641,4 +641,4 @@ def review(result):
 
 def marks(result) -> dict:
     """识别结果落到单据上的票面合计与识别标记（`recognition.checks.marks`）：LINE 卡片建单、编辑页提交时用（`integrations.intake`）。"""
-    return checks.marks(result)
+    return checks.marks(result, read=(result.get("supplier_name"), result.get("supplier_tax_id")))

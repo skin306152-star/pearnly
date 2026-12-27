@@ -2708,7 +2708,7 @@ class LinkStates(PushModule):
         """D-152：账套按税号 + 分店认，改这两格会认到另一家的账套（主档被改写、没写的单写进别家的账）：同步过的公司（断开的也算）拒绝。"""
         for state in ({}, {"express_enabled": 0, "express_linked_at": None}):
             companies, locks, target, table, (mine, _theirs) = self.identity_fixture(**state)
-            for change in ({"tax_id": self.OTHER, "branch": ""}, {"tax_id": self.OTHER, "branch": "00000"}, {"branch": "00000"}, {"tax_id": ""}):
+            for change in ({"tax_id": self.OTHER, "branch": ""}, {"tax_id": self.OTHER, "branch": "00000"}, {"branch": "00000"}, {"branch": ""}, {"tax_id": ""}):
                 with self.subTest(state=state, change=change), self.assertRaises(frappe.ValidationError):
                     companies.update_company("CO-1", **change)
             self.assertEqual([item["key"] for item in target.books_of(table["CO-1"])], [mine])
@@ -2726,6 +2726,18 @@ class LinkStates(PushModule):
         companies, locks, target, table, (mine, _theirs) = self.identity_fixture(branch="")
         companies.update_company("CO-1", branch="00012")
         self.assertEqual([item["key"] for item in target.books_of(table["CO-1"])], [mine])
+
+    def test_a_company_that_left_express_can_change_its_tax_id_once_the_books_are_gone(self):
+        for enabled, free in ((0, True), (1, False)):
+            companies, locks, _target, table, _keys = self.identity_fixture(express_enabled=enabled, express_linked_at=self.LINKED if enabled else None)
+            self.computer([])
+            with self.subTest(enabled=enabled):
+                if free:
+                    companies.update_company("CO-1", tax_id=self.OTHER, branch="00000")
+                    self.assertEqual(table["CO-1"]["tax_id"], self.OTHER)
+                else:
+                    with self.assertRaises(frappe.ValidationError):
+                        companies.update_company("CO-1", tax_id=self.OTHER, branch="00000")
 
     def test_the_tax_id_stays_free_without_express_books_behind_it(self):
         """没同步过的、账本是 MR.ERP 的（按公司标识认账套，不按税号）：照旧能改。"""
@@ -6122,11 +6134,14 @@ class PrintedTotalRecognition(unittest.TestCase):
         self.assertEqual(marks["printed_total"], None)
         self.assertEqual(json.loads(marks["ocr_review"]), {"codes": ["total_missing"], "total": None})
         self.assertEqual(checks.marks({"printed": {"total": "1,070.00"}})["printed_total"], 1070.0)
+        kept = json.loads(checks.marks({}, read=("ร้าน ก", "0105546015062"))["ocr_review"])["party"]
+        self.assertEqual(kept, {"read_name": "ร้าน ก", "read_tax": "0105546015062"})
+        self.assertNotIn("party", json.loads(checks.marks({}, read=(None, ""))["ocr_review"]))
 
     def test_every_recognition_path_carries_the_marks_and_entry_accepts_them(self):
         base = ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal"
         read = lambda path: (base / path).read_text(encoding="utf-8")
-        self.assertIn("result.update(checks.marks(result))", read("purchasing/recognition.py"))
+        self.assertIn("result.update(marks(result))", read("purchasing/recognition.py"))
         self.assertIn("**marks(result)}", read("sales/recognition.py"))
         intake = read("integrations/intake.py")
         # LINE 卡片建单：采购、销售都带识别标记（CC 里手工新建的票没有文件、没识别，不带：P3 11-30）；认指纹不认原图，

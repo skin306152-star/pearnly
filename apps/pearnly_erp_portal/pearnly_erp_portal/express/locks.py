@@ -76,12 +76,15 @@ def _from_express(row) -> bool:
 
 
 def _guard_identity(before, doc):
-    """改税号 / 分店：改了以后认到的仍包含同步用的那本才放行（分店补上、Express 里更正了税号跟着改），其余拒绝——另一家从连接添加。"""
+    """改税号 / 分店：改了以后认到的仍包含同步用的那本才放行（分店补上、Express 里更正了税号跟着改），其余拒绝——另一家从连接添加。
+    分店清空也拒绝：清空后认到这个税号的全部分店，按日期选会落到别的分店。已断开 Express、那本也不再登记着的（电脑移走了）不拦。"""
     from pearnly_erp_portal.express import target
 
     if not _from_express(before) or _identity(before) == _identity(doc):
         return
-    if not _synced_books(before, target.books_of(doc)):
+    if not before.get("express_enabled") and not _synced_books(before, target.books_of(before)):
+        return
+    if not _synced_books(before, target.books_of(doc)) or (_identity(before)[1] and not _identity(doc)[1]):
         frappe.throw(_(MESSAGE))
 
 

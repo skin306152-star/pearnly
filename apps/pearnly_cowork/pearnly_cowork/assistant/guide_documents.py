@@ -216,9 +216,11 @@ def _row(doc_id, doc, business: str = "", anchors=None, expensed=None) -> dict:
     marks = card.check(face, card.unsettled_face(fields.get("unsettled"), PARTY[direction][1].split("_")[0], fields))
     # 推送一定停在缺对方上的（`service.face_stop`，与推送、LINE 出卡同一判据）：这一格标着、这一张先不写，补上才放行（12-28 A10，同 ERP；
     # 单号、日期 `card.check` 已标）。原来没标，点了写入才失败
+    from pearnly_cowork.history import storage
     from pearnly_cowork.push.application import service
 
-    if "party_name" in card.lacking_cells(service.face_stop(doc)):
+    # 判据要整张单据（去向连接、推送状态按属性取），``doc`` 是投影出来的
+    if "party_name" in card.lacking_cells(service.face_stop(storage.read(doc_id))):
         marks["blocking"].append("party_name")
     editable = [*card.EDITABLE, *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in card.LINE_FIELDS),
                 card.ADD_LINE, *(f"lines.{index}.{card.REMOVE}" for index in range(len(face["lines"])))]
