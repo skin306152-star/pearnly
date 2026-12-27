@@ -195,10 +195,20 @@ export const secondsLeft = (expires: number, now: number) => Math.max(0, Math.ce
 /** 「1:05」。 */
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-/** 跟着桥的 cloud_status：挂上取一次、桥说变了再取。 */
-export function useCloudStatus(api: Desktop): [CloudStatus | null, () => Promise<void>] {
+/** 跟着桥的 cloud_status：挂上取一次、桥说变了再取；重取回这一次拿到的状态。先问的后到就不用，不让旧状态盖掉新的。 */
+export function useCloudStatus(api: Desktop): [CloudStatus | null, () => Promise<CloudStatus | null>] {
   const [status, setStatus] = useState<CloudStatus | null>(null);
-  const reload = useCallback(() => api.call("cloud_status").then((raw) => setStatus(cloudStatus(raw))), [api]);
+  const asked = useRef(0);
+  const shown = useRef(0);
+  const reload = useCallback(async () => {
+    const turn = ++asked.current;
+    const found = cloudStatus(await api.call("cloud_status"));
+    if (turn > shown.current) {
+      shown.current = turn;
+      setStatus(found);
+    }
+    return found;
+  }, [api]);
   useEffect(() => {
     void reload();
     return api.onChanged(() => void reload());
@@ -612,9 +622,11 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
       }
     }
     // 桥回 cloud_connect 之前已经换上新连接：从这时重取的状态起才等结果，不把旧连接的「已连接」当成这次的
-    await reload();
-    setWaiting(true);
+    const now = await reload();
     setBusy(false);
+    // 人点的连接一起来就是「正在连接」；首次安装先不连，但带着在装的标记。两样都不是 = 没起来，不等
+    if (now?.state === "idle" && !now.installing && !now.step) return setError(st.linkFailed);
+    setWaiting(true);
   };
   const press = () => (agreed.current || state !== "replaced" ? void submit() : setConfirming(true));
   const agree = () => {

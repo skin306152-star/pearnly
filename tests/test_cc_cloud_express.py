@@ -129,12 +129,30 @@ class CloudExpressRow(unittest.TestCase):
         text = read(ROW)
         dialog = text.split("export const CloudExpressConnect: FC", 1)[1].split("\n};\n", 1)[0]
         submit = dialog.split("const submit = async () => {", 1)[1].split("\n  };\n", 1)[0]
-        self.assertLess(submit.index('api.call("cloud_connect"'), submit.index("await reload();"))
-        self.assertLess(submit.index("await reload();"), submit.index("setWaiting(true);"))
+        self.assertLess(submit.index('api.call("cloud_connect"'), submit.index("const now = await reload();"))
+        self.assertLess(submit.index("const now = await reload();"), submit.index("setWaiting(true);"))
         self.assertIn("if (!waiting || !status) return;", dialog)
         self.assertNotIn("before", re.sub(r"//.*", "", dialog))
         # 等的时候「连接」按钮一直不能再点：重取状态那一下也算在忙
-        self.assertLess(submit.index("await reload();"), submit.rindex("setBusy(false);"))
+        self.assertLess(submit.index("const now = await reload();"), submit.rindex("setBusy(false);"))
+
+    def test_an_answer_that_was_asked_for_earlier_never_replaces_a_later_one(self):
+        # 12-27 合并头独立审查：换连接之前问的那次 cloud_status 若比重取的那次晚到，会把旧的「已连接」写回，弹窗提前关
+        hook = read(ROW).split("export function useCloudStatus", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("const turn = ++asked.current;", hook)
+        self.assertLess(hook.index("const turn = ++asked.current;"), hook.index('api.call("cloud_status")'))
+        self.assertLess(hook.index("if (turn > shown.current) {"), hook.index("setStatus(found);"))
+        self.assertIn("shown.current = turn;", hook)
+
+    def test_a_connection_that_never_started_is_said_instead_of_waited_for(self):
+        # 同一次审查：桥起不了连接时回 ok、状态一直是「未连接」，弹窗从没见过「正在连接」就一直转圈。
+        # 人点的连接一起来就是「正在连接」；首次安装先不连、但带着在装的标记
+        dialog = read(ROW).split("export const CloudExpressConnect: FC", 1)[1].split("\n};\n", 1)[0]
+        submit = dialog.split("const submit = async () => {", 1)[1].split("\n  };\n", 1)[0]
+        stopped = submit.split("const now = await reload();", 1)[1]
+        self.assertIn('if (now?.state === "idle" && !now.installing && !now.step) return setError(st.linkFailed);', stopped)
+        self.assertLess(stopped.index("setBusy(false);"), stopped.index("return setError(st.linkFailed);"))
+        self.assertLess(stopped.index("return setError(st.linkFailed);"), stopped.index("setWaiting(true);"))
 
     def test_an_express_login_that_was_not_kept_leaves_the_dialog_open(self):
         # 12-27 整批审查 S5：代录登录没存上，原来报了错又照样等连接、连上就关窗，人以为存上了
