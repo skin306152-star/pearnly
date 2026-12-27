@@ -52,6 +52,11 @@ class BackupReport(unittest.TestCase):
         self.assertEqual(self.todo(rows), ["每日备份 2026-12-22：缺", "每日备份 2026-12-23：不完整：缺 manifest.json",
                                           "每日备份 2026-12-24：不完整：db-_a.sql.gz 是空的", "每日备份 2026-12-25：晚了（应在 03:00 前）"])
 
+    def test_a_copy_that_is_suddenly_much_smaller_is_named(self):
+        rows = [(name, 90000 if name.endswith("db-_a.sql.gz") and name.startswith("daily/") and "12-27" not in name else size, at)
+                for name, size, at in healthy()]
+        self.assertEqual(self.todo(rows), ["每日备份 2026-12-27：比前一天小 95%，主要是 db-_a.sql.gz 从 0.1 到 0.0 MB"])
+
     def test_change_records_that_stopped_in_the_middle_or_at_the_end(self):
         hole = NOW - dt.timedelta(days=2)
         rows = [row for row in healthy() if not (row[0].startswith("binlog/") and hole < row[2] < hole + dt.timedelta(minutes=40))]
