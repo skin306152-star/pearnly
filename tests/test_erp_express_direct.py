@@ -4603,6 +4603,44 @@ class LinkParty(PushModule):
             self.assertEqual(set(choices.remembered("CO-1").get("party") or {}), set(kept), state)
             self.assertEqual([subject for subject in subjects if choices.chosen("CO-1", "party", subject)], list(kept), state)
 
+    def test_reconnecting_the_same_ledger_keeps_the_answers(self):
+        """D-147：断开再连同一本账，接上时刻重记，答过的对方照旧算数（MR.ERP、Express 同一条）；真换成另一种账本的不算，换回来又算。"""
+        from pearnly_erp_portal.express import choices
+        company = fake.STATE.db.table("ERP Company")["CO-1"]
+        subject, other = "purchase|name:a|00000|a", "purchase|name:b|00000|b"
+        table = fake.STATE.db.table(choices.CHOICE)
+        off = {"express_enabled": 0, "express_linked_at": None, "mrerp_enabled": 0, "mrerp_linked_at": None, "mrerp_connection": "C1"}
+
+        def seen(key=subject):
+            return (choices.chosen("CO-1", "party", key), choices.chosen_many("CO-1", "party", [key])[key],
+                    (choices.remembered("CO-1").get("party") or {}).get(key, ""))
+
+        for now, back in (({"mrerp_enabled": 1}, "mrerp_linked_at"), ({"express_enabled": 1}, "express_linked_at")):
+            other_one = {"express_enabled": 1} if back == "mrerp_linked_at" else {"mrerp_enabled": 1}
+            table.clear()
+            company.update({**off, **now, back: "2026-10-01 00:00:00"})
+            choices.remember("CO-1", "party", subject, "S001")
+            table[choices._name("CO-1", "party", subject)]["modified"] = "2026-10-02 00:00:00"
+            company.update({**off, **now, back: "2026-10-20 00:00:00"})  # 断开、过几天又连上同一本
+            self.assertEqual(seen(), ("S001",) * 3, back)
+            company.update({**off, **other_one, "express_linked_at": "2026-10-25 00:00:00", "mrerp_linked_at": "2026-10-25 00:00:00"})
+            self.assertEqual(seen(), ("",) * 3, back)
+            choices.remember("CO-1", "party", other, "S009")
+            company.update({**off, **now, back: "2026-10-30 00:00:00"})
+            self.assertEqual((seen(), seen(other)), (("S001",) * 3, ("",) * 3), back)
+
+    def test_the_code_made_for_a_new_party_belongs_to_the_ledger_that_made_it(self):
+        """「新建」写成后换成实际编码（`choices.replace`）：记成写它的那本账的。"""
+        from pearnly_erp_portal.express import choices
+        company = fake.STATE.db.table("ERP Company")["CO-1"]
+        company.update({"express_enabled": 0, "mrerp_enabled": 1, "mrerp_connection": "C1", "mrerp_linked_at": "2026-10-01 00:00:00"})
+        subject = "purchase|name:a|00000|a"
+        name = choices._name("CO-1", "party", subject)
+        fake.STATE.db.table(choices.CHOICE)[name] = {"name": name, "company": "CO-1", "kind": "party", "subject": subject, "value": C.NEW,
+                                                     "ledger": "express", "modified": "2026-09-01 00:00:00"}
+        self.assertTrue(choices.replace("CO-1", "party", subject, C.NEW, "V-7"))
+        self.assertEqual(choices.chosen("CO-1", "party", subject), "V-7")
+
     def test_a_local_record_other_companies_use_stays_shared(self):
         self.parties["CUS-1"] = {"name": "CUS-1", "customer_name": "เงินสด", "is_active": 1}
         self.docs["SD-1"] = {"name": "SD-1", "customer": "CUS-1", "company": "CO-1"}
