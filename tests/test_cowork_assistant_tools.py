@@ -157,7 +157,7 @@ def _install():
                                                    continues_from=lambda reader, root, folder, current=None: None),
         "pearnly_cowork.history.push_state": dict(record_failure=lambda *a: None),
         "pearnly_cowork.history.storage": dict(read=lambda name: None, declare_direction=lambda names, direction: []),
-        "pearnly_cowork.push.application.service": dict(),
+        "pearnly_cowork.push.application.service": dict(last_withdrawn=lambda name: ""),  # 没有被人撤回的（D-177）
         "pearnly_cowork.push.application.api": dict(),
         # 结果不明的票原来那台电脑能不能核（另有 test_cowork_push_recheck）：默认不是这种
         "pearnly_cowork.push.recheck": dict(again=lambda name: "", outlet=lambda record: "", of_document=lambda name: "ask"),
@@ -2568,6 +2568,29 @@ class PushConflictRetryTests(unittest.TestCase):
         self.assertEqual(len(self.confirms), 2)
         self.assertEqual(self.sleeps, [0.1, 0.2, 0.1])
         self.assertEqual((self.failed, self.cancelled), ([], []))
+
+    def test_a_push_after_someone_took_it_back_is_a_new_request(self):
+        """D-177：电脑写到一半被撤回的，票上清回「没推」，请求号原来又和第一次一样，拿回那条已撤的旧记录，怎么推都停下。撤回以后是新的
+        一次；连着推两次仍是同一个号。整笔重来途中才被撤回的照第一眼的算，不当成新的一次（D-172）。"""
+        taken = {"now": ""}
+        self.enterContext(mock.patch.object(tools.application, "last_withdrawn", lambda name: taken["now"], create=True))
+        tools._push_one("H1")
+        taken["now"] = "CWP-1"
+        tools._push_one("H1")
+        tools._push_one("H1")
+        self.assertEqual((self.keys[1] == self.keys[2], self.keys[0] == self.keys[1]), (True, False))
+        self.doc.last_push_reason = "push.no_writer"          # 撤回前后同一个失败原因：也不回到撤回前那个号
+        tools._push_one("H1")
+        taken["now"] = ""
+        tools._push_one("H1")
+        self.assertEqual(len(set(self.keys)), 4)
+        self.doc.last_push_reason = ""
+        self.keys.clear()
+        taken["now"], self.submit_conflicts = "", 1
+        sleep = tools.conflicts.shared.time.sleep
+        with mock.patch.object(tools.conflicts.shared.time, "sleep", lambda seconds: taken.update(now="CWP-2") or sleep(seconds)):
+            tools._push_one("H1")
+        self.assertEqual(len(set(self.keys)), 1)
 
     def test_preparation_still_conflicting_is_a_formal_reason_on_the_document(self):
         self.submit_conflicts = 99

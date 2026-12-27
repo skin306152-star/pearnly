@@ -94,6 +94,12 @@ RESULT_UNKNOWN = "push.result_unknown"
 OPERATOR_DONE = ("success", "cancelled")
 
 
+def last_withdrawn(history) -> str:
+    """这张票最近一次被人撤回的推送记录名，没有回空串（`push.native.service.last_withdrawn`）。各入口算请求号时带上：撤回后票上什么都没
+    留下，不带的话又算出第一次那个号、拿回已撤的旧记录，怎么推都停下（D-177）。"""
+    return ledger.last_withdrawn(history)
+
+
 def operator_owned(doc) -> bool:
     """这张单交给了代录（最近一次推送的载荷带代录标记 ``entry_mode=operator``，共用层 ``express_operator``）且还没录成、
     没撤掉：归代录，直写不接。代录批次里跳过 / 撤掉（推送记录 cancelled）或录成后才回到直写。"""

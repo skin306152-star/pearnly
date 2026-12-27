@@ -977,8 +977,12 @@ class LineCardSaveTest(unittest.TestCase):
         self.idle = mock.patch.object(save, "_idle_reason", return_value="").start()  # 能写的电脑在线（各条按需改）
         self.record_rows = []  # 这张票的推送记录，最近的在前（`push.native.service.taken_back` 读第一条）
         from pearnly_cowork.push.native import service as ledger
-        mock.patch.object(ledger.frappe, "get_all", side_effect=lambda *a, **k: self.record_rows[:1], create=True).start()
+        mock.patch.object(ledger.frappe, "get_all", side_effect=self.records, create=True).start()
         self.addCleanup(mock.patch.stopall)
+
+    def records(self, doctype, filters=None, fields=None, pluck=None, **kw):
+        found = [row for row in self.record_rows if all(getattr(row, key) == value for key, value in filters.items() if key != "history")][:1]
+        return [getattr(row, pluck) for row in found] if pluck else found
 
     def get_value(self, doctype, name, fields=None, as_dict=False):
         if doctype == self.save.HISTORY:
@@ -1300,6 +1304,24 @@ class LineCardSaveTest(unittest.TestCase):
         self.assertEqual([m["text"] for m in self.resume(before="PR-1")], ["T:push.withdrawn"])
         self.assertEqual([m["text"] for m in self.resume()], ["T:push.withdrawn"])       # 上线那一刻正在等的没记下：也不替他推
         self.submit.assert_called_once()
+
+    def test_saving_again_after_it_was_taken_back_is_a_new_request(self):
+        """D-177：撤回以后人又点「保存」：请求号带上撤掉的那条，不再拿回已撤的旧记录；连点两次仍是同一个号。"""
+        key = lambda: self.submit.call_args.args[2]  # noqa: E731
+        self.save.save("CWH-3")
+        first = key()
+        self.take_back("PR-1")
+        self.save.save("CWH-3")
+        second = key()
+        self.save.save("CWH-3")
+        self.assertEqual((first == second, second == key()), (False, True))
+        self.record_rows.insert(0, mock.Mock(status="cancelled", reason="push.no_writer"))   # 新的这次确认失败、没交出去：不退回最初那个号
+        self.save.save("CWH-3")
+        self.assertEqual(second, key())
+        # 判题途中才被人撤回的：照点的那一刻的号，拿回已撤的那条、停下
+        self.save.application.choices_view.side_effect = lambda *a, **k: self.take_back("PR-9") or self.view
+        self.save.save("CWH-3")
+        self.assertEqual(second, key())
 
     def test_view_result_of_a_push_taken_back_says_so_and_does_not_push(self):
         """D-172 同类：先回了「录入中」，之后被人撤回；点【查看结果】只说已撤回（原来当成还没推，又推一次）。还没推过的照旧接着保存。"""

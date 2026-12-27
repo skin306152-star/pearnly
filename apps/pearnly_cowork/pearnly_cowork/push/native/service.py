@@ -1538,6 +1538,14 @@ def taken_back(history):
     return last[0].name if last and last[0].status == 'cancelled' and last[0].reason == WITHDRAWN else ''
 
 
+def last_withdrawn(history):
+    """这张票最近一次**被人撤回**的那条推送记录名，没有回空串；后面又准备过、没交出去就撤掉的（确认失败……）不算，照样回更早撤回的那条。
+    算请求号用（D-177）。只读。"""
+    last = frappe.get_all(RECORD, filters={'history': history, 'status': 'cancelled', 'reason': WITHDRAWN}, pluck='name',
+                          order_by='created_at desc, name desc', limit_page_length=1)
+    return last[0] if last else ''
+
+
 def withdraw_pending(name, *, context, expected_revision):
     """人撤回已放行、还在排队的推送（``pending``，还没有电脑领走；A 线 11-13 主会话定）：转 ``cancelled``（原因
     ``push.withdrawn``），票上的推送状态还指着它就清回「没推」，之后可以重推。电脑正在写的（``leased``）记「撤回中」

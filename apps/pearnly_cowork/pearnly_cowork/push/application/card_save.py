@@ -65,6 +65,8 @@ def save(name) -> dict:
     if not frappe.db.exists(HISTORY, name):
         return {"cancelled": True}  # 点过「取消」（已删）：保存什么都不做
     _uploader_only(name)
+    # 被人撤回过的算进请求号（D-177）。最先读：下面读票、判题的途中才被人撤回的，照原来的号拿回那条已撤的、停下（D-172）
+    withdrawn = application.last_withdrawn(name)
     record = storage.read(name)  # 读取范围（工作空间 / 客户）由它核
     if not (record.get("intake_target") in PUSH_TARGETS and record.get("push_connection")):
         # 「仅识别」：保存 = 完成这张票（同录入页「完成」，再点不重复写）
@@ -102,7 +104,7 @@ def save(name) -> dict:
         if stock_group_stop(view):
             return {"stop": stock_group_stop(view)}
     revision = frappe.db.get_value(connections.CONNECTION, connection, "record_revision")
-    key = _key("line-save", name, record.record_version, account_set, record.get("last_push_record") or "")
+    key = _key("line-save", name, record.record_version, account_set, record.get("last_push_record") or withdrawn)
     result = application.submit(name, connection, key, record.record_version, revision, account_set, None, None,
                                 posting_kind, manual=True)
     if result.get("status") == "failed":

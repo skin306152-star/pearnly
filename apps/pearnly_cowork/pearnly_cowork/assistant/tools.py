@@ -1038,10 +1038,11 @@ def _rechecked(name, record, target, account_set, operator, day) -> dict | None:
     return {"document": name, "status": "sent", "adapter": "express", "record": again, "cc_desktop_online": True} if again else None
 
 
-def _submit_one(name, connection, account_set_key, posting_kind, route_device, operator=None) -> dict:
+def _submit_one(name, connection, account_set_key, posting_kind, route_device, operator=None, taken="") -> dict:
     """:func:`_push_one` 的准备那一步：停下 / 推不成回给页面的结论；交出去准备好了的回 ``{"submitted": (adapter, 连接, 请求号,
     准备结果)}``。重来时从头读票（撞上冲突的那次整笔回滚了）。CC 对话里直写（非代录）只推本对话已开始计划里的单（写入只走计划，
-    下沉到推送入口：判定卡 resume、选现用账套这些绕过推送工具的路也拦住，A 线 B）；代录走自己的开始 / 交单，网页、定时任务不经这里。"""
+    下沉到推送入口：判定卡 resume、选现用账套这些绕过推送工具的路也拦住，A 线 B）；代录走自己的开始 / 交单，网页、定时任务不经这里。
+    ``taken``：开始推的那一刻，这张最近一次被人撤回的推送记录（`application.last_withdrawn`），算进请求号（D-177）。"""
     if not operator and _in_conversation():
         _allowed, refused = direct_push.permitted([name])
         if refused:
@@ -1117,7 +1118,8 @@ def _submit_one(name, connection, account_set_key, posting_kind, route_device, o
             return {"document": name, "status": "needs_choice", "reason": _reason(reason),
                     "mrerp_setup": {"connection": target, "account_set_key": going["account_set"], **setup},
                     "note": MRERP_SETUP_NOTE}
-    key = _key(name, doc.record_version, doc.last_push_record or doc.last_push_reason)
+    stamp = doc.last_push_record or doc.last_push_reason
+    key = _key(name, doc.record_version, f"{stamp or ''}|{taken}" if taken else stamp)  # 没撤回过的号不变
     mrerp_operator = bool(operator) and adapter == "mrerp" and _operator_target(operator) == "mrerp"
     if operator and adapter != "express" and not mrerp_operator:
         return {"document": name, "status": "failed", "reason": "operator_express_only"}  # 代录只录 Express
@@ -1165,8 +1167,10 @@ def _push_one(name, connection=None, account_set_key=None, posting_kind=None, ro
     票上，回 ``failed``。
 
     上次结果不明、原来那台电脑能核的：不另推，交回它去核那一件（:func:`_rechecked`，用户 12-24）。"""
+    # 在整笔重来的外面看一次：重来途中才被人撤回的，照原来的请求号拿回那条已撤的、停下，不当成新的一次（D-172）
+    taken = application.last_withdrawn(name)
     try:
-        staged = conflicts.retried(_submit_one, name, connection, account_set_key, posting_kind, route_device, operator)
+        staged = conflicts.retried(_submit_one, name, connection, account_set_key, posting_kind, route_device, operator, taken)
     except conflicts.Exhausted as error:
         reason = str(error)
         application.submission_failed(name, reason)
