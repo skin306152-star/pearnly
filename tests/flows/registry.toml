@@ -1427,7 +1427,7 @@ covers = ["apps/pearnly_core/pearnly_core/public/desk/photo.js"]
 
 [[flow]]
 id = "shared.upload.take-photo"
-title = "上传框「拍照」（电脑）：相机打不开时给相机权限第 ③ 步提示，不进 Error Log（11-05 相机被拒只提示不上报；产品地图扫码入口逐个成行）"
+title = "上传框「拍照」（电脑）：相机打不开时给相机权限第 ③ 步提示，不进 Error Log；打得开时有画面、拍出照片（11-05 相机被拒只提示不上报；产品地图扫码入口逐个成行）"
 module = "scripts/flows/upload_take_photo_desktop.py"
 start = "/desk/pearnly-products"
 user = "admin"
@@ -1709,7 +1709,7 @@ covers = [
 
 [[flow]]
 id = "dms.liff.scan-loading"
-title = "DMS 扫身份证取景页：弱网加载途中不露词条键，加载完按钮与取景提示是正式文字（11-01 真机 D1）"
+title = "DMS 扫身份证取景页：弱网加载途中不露词条键，加载完按钮与取景提示是正式文字；取景有画面、照片交给上传（11-01 真机 D1）"
 module = "scripts/flows/dms_id_scan_loading.py"
 product = "dms"
 start = "/assets/pearnly_core/pearnly-app/index.html#/dms/scan"
