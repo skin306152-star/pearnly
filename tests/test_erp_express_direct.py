@@ -3998,6 +3998,34 @@ class DirectWithdraw(PushModule):
         job = {"status": "queued", "request_key": self.KEY, "reason": self.push.jobs.LOST, "maybe_written": True}
         self.assertEqual(self.withdraw.shown(self.push.PURCHASE, before, job), {"can_withdraw": False, "withdrawing": False})
 
+    def test_a_late_send_does_not_write_what_was_stopped(self):
+        """代录停止了的，积压到这时才跑的后台直写也不接（原来只认「撤回」）；人在对话里明确再推先放回排队，撤回了的不从这里放。"""
+        doc = lambda: self.docs["PI-1"]  # noqa: E731
+        for reason in ("[OPERATOR_STOPPED]", E.WITHDRAWN):
+            self.put("held", reason=reason)
+            with mock.patch.object(self.push.jobs, "of_source", lambda *a: []), \
+                    mock.patch.object(self.push, "document", side_effect=AssertionError("must not prepare")):
+                self.assertEqual(self.push.send(self.push.PURCHASE, "PI-1"), {"status": "held", "reason": reason})
+            self.assertEqual(self.push.release_stopped(self.push.PURCHASE, "PI-1"), reason != E.WITHDRAWN)
+            self.assertEqual(doc()["ledger_state"], "held" if reason == E.WITHDRAWN else "queued")
+        self.assertFalse(self.push.release_stopped(self.push.PURCHASE, "PI-1"))
+
+    def test_a_document_waiting_its_turn_in_an_operator_task_is_stopped_there(self):
+        """代录任务里排着、还没轮到交的（单据上还没记任务号）：这里撤了，轮到时代录照样录进账套——不给撤，到任务里停止。"""
+        from pearnly_erp_portal.express import operator
+        class Row(dict):
+            __getattr__ = dict.get
+
+        for job in (None, {"status": "queued"}):
+            self.put(job=job)
+            before, seen = dict(self.docs["PI-1"]), dict(job, request_key=self.KEY) if job else None
+            with mock.patch.object(operator, "waiting_targets", lambda: {(self.push.PURCHASE, "PI-1")}):
+                self.assertEqual((self.pull(), self.asked, self.docs["PI-1"]), ("settled", [], before))
+                self.assertFalse(self.withdraw.shown(self.push.PURCHASE, Row(before), seen)["can_withdraw"])
+            with mock.patch.object(operator, "waiting_targets", lambda: {(self.push.PURCHASE, "PI-2")}):
+                self.assertTrue(self.withdraw.shown(self.push.PURCHASE, Row(before), seen)["can_withdraw"])
+                self.assertEqual(self.pull(), "withdrawn")
+
     def test_the_operator_s_documents_are_stopped_there_not_here(self):
         self.put(job={"status": "queued", "request_key": self.push.OPERATOR_KEY + "b1:PI-1"})
         self.assertEqual((self.pull(), self.asked), ("settled", []))

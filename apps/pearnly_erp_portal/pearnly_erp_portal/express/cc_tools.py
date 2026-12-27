@@ -352,6 +352,8 @@ def _route(kind, name, row) -> str:
         api.retry(kind.doctype, name)  # 单据上的「再写一次」
         return "sent"
     if row.ledger_state in contracts.OPEN_STATES and not row.ledger_job:
+        if push.taken_back(row) and not push.release_stopped(kind.doctype, name):
+            return ""  # 锁里一看已不是代录停止了的那张：照实回此刻的结论
         # 提交时排直写的同一个函数（停在会自己好的原因上时每分钟也是它）；重新准备后仍停下（还要人选…）的不算发出，直接给结论
         result = push.send(kind.doctype, name) or {}
         return "" if result.get("status") == "held" else "sent"
@@ -361,9 +363,11 @@ def _route(kind, name, row) -> str:
 def _later(kind, name) -> dict:
     """交直写时撞上等锁超时 / 冲突（12-02 取号等锁）：这次什么都没写（整笔回滚）。还停在可交的状态就标回排队中（`push.requeue`），
     每分钟巡检自己再交——对话里照「录入中」（用户认可的闭环：系统下一轮自己再交）；别的状态（再写一次、作废再排…）照实回
-    「请稍后重试」，由人再叫一次。"""
+    「请稍后重试」，由人再叫一次。同一刻被别人撤回 / 停止代录了的照实回那个原因：说「稍后重试」会让人不知情地又推出去（D-172）。"""
     if push.requeue(kind.doctype, name):
         return {"status": direct_push.QUEUED}
+    if push.taken_back(frappe.db.get_value(kind.doctype, name, ["ledger_state", "ledger_reason"], as_dict=True) or {}):
+        return _outcome(kind, name)
     return {"status": direct_push.FAILED, "reason": str(_("Please try again later"))}
 
 
