@@ -929,6 +929,28 @@ class Access(Precheck):
         self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_reason"]), (E.QUEUED, ""))
         self.assertTrue(self.push._polled(types.SimpleNamespace(**docs["PI-1"])))
 
+    def test_after_one_document_ran_out_of_retries_the_rest_only_go_back_to_the_queue(self):
+        docs, tried = fake.STATE.db.table(self.push.PURCHASE), []
+        for name in ("PI-1", "PI-2", "PI-3"):
+            docs[name] = {**docs.get("PI-1", {}), "name": name, "ledger_state": E.HELD, "ledger_reason": "choice_needed:party", "ledger_job": None}
+
+        def stuck(doctype, name):
+            tried.append(name)
+            return {"status": E.QUEUED if name == "PI-2" else "sent"}
+
+        with mock.patch.object(self.precheck, "_company_ok", lambda company: True), \
+                mock.patch.object(self.precheck, "_resumable", lambda company, doc_id: (self.push.PURCHASE, doc_id[2:])), \
+                mock.patch.object(self.precheck.mrerp_push, "handles", lambda company: False), \
+                mock.patch.object(self.push, "enabled", lambda company: True), \
+                mock.patch.object(self.push, "operator_owned", lambda doctype, name: False), \
+                mock.patch.object(self.push, "_set", lambda doctype, name, values: docs[name].update(values)), \
+                mock.patch.object(frappe.db, "commit", lambda: None, create=True), \
+                mock.patch.object(self.push, "send_answered", stuck):
+            got = self.precheck.resume("CO-1", ["P:PI-1", "P:PI-2", "P:PI-3"])
+        self.assertEqual(tried, ["PI-1", "PI-2"])
+        self.assertEqual([row["status"] for row in got], ["sent", E.QUEUED, E.QUEUED])
+        self.assertEqual({docs[name]["ledger_state"] for name in ("PI-1", "PI-2", "PI-3")}, {E.QUEUED})
+
     def test_an_answer_never_puts_a_voided_or_written_document_back_in_the_queue(self):
         docs = fake.STATE.db.table(self.push.PURCHASE)
         with mock.patch.object(self.push, "_set", lambda doctype, name, values: docs[name].update(values)):

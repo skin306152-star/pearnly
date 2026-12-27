@@ -1241,7 +1241,7 @@ def resume(company, doc_ids) -> list:
         return _resume_mrerp(company, doc_ids)
     if not push.enabled(company):
         return []
-    results = []
+    results, stuck = [], False
     for doc_id in doc_ids:
         found = _resumable(company, doc_id)
         if found is None:
@@ -1256,7 +1256,9 @@ def resume(company, doc_ids) -> list:
         frappe.db.commit()
         if not requeued:
             continue
-        result = push.send_answered(doctype, name)
+        # 前面有一张等锁等到重来用尽：其余的只放回排队中，不再一张张等满（一张最多约 25 秒，几张就把请求拖断），巡检接着写
+        result = {"status": contracts.QUEUED} if stuck else push.send_answered(doctype, name)
+        stuck = result.get("status") == contracts.QUEUED
         results.append({"doc_id": doc_id, "status": str(result.get("status") or ""),
                         "reason": str(result.get("reason") or "")[:300]})
     return results
