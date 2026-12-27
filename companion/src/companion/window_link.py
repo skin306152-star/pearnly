@@ -205,11 +205,18 @@ class _Channel(QObject):
         self.alive = False
         for _box, loop in list(self._waiting.values()):
             loop.quit()
+        # Qt 收尾时套接字与听断开的那一头可能已先被删掉，再调它们 PySide 抛 RuntimeError：这时没有可收的，不算错
+        # （桌面整套末尾那段没人接的报错就是这里，12-27 定因）；别的错照旧记
         try:
             self._on_gone()
+        except RuntimeError as gone:
+            log.debug("本地管道断开时对方已被 Qt 删掉：%s", gone)
         except Exception:
             log.exception("本地管道断开处理失败")
-        self._socket.deleteLater()   # 每开一次窗口一条连接：断了就放掉，托盘里不越攒越多
+        try:
+            self._socket.deleteLater()   # 每开一次窗口一条连接：断了就放掉，托盘里不越攒越多
+        except RuntimeError as gone:
+            log.debug("本地管道的套接字已被 Qt 删掉：%s", gone)
 
 
 def _spawn(command: list, cwd: str, env: dict):
