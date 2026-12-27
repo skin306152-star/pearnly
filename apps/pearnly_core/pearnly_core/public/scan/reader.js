@@ -270,6 +270,18 @@
 	// 相机权限三步（用户 2026-10-15，标准做法）：① 有权限直接开；② 没有就请求，由浏览器 / 系统 / LINE 弹原生授权
 	// （LINE 普通内置浏览器弹不出，页面转 LIFF）；③ 弹不出来了（以前拒绝过、App 没有相机权限）才引导去设置，
 	// 人从设置切回来页面自动重开。③ 的文案按所在环境给路径：`text_key` 把原因换成术语表里的那一条。
+	// 从地址栏左侧的图标里把相机改回「允许」时，页面一直看得见，没有「切回来」这一下（2026-12-27 三星 A14 实测），得听浏览器记的权限变没变。
+	// 不再是「不允许」就叫一次 `callback`；回一个取消用的函数。浏览器不报这一项时（旧 Safari）什么都不做，仍靠切回来那一条。
+	const on_allowed = callback => {
+		let status = null, over = false;
+		const stop = () => { over = true; status?.removeEventListener?.("change", changed); };
+		const changed = () => { if (!over && status.state !== "denied") { stop(); callback(); } };
+		void (async () => {
+			try { status = await navigator.permissions.query({ name: "camera" }); } catch (error) { window.PearnlyScan.report(failure("unsupported", error), "reader"); return; } // 旧浏览器没有这一项：预期内，不上报
+			if (!over) status.addEventListener?.("change", changed);
+		})();
+		return stop;
+	};
 	const platform = () => /iPhone|iPad|iPod/i.test(agent()) ? "ios" : /Android/i.test(agent()) ? "android" : "desktop";
 	const SETTINGS = new Set(["denied", "in_line"]);
 	const text_key = reason => {
@@ -278,6 +290,6 @@
 		if (reason === "denied") return where === "desktop" ? "denied" : `denied_${where}`;
 		return reason;
 	};
-	window.PearnlyScan = { formats: WANTED, kind: kind_of, reason, report, reader, in_line, plain_line, to_liff, text_key,
+	window.PearnlyScan = { formats: WANTED, kind: kind_of, reason, report, reader, in_line, plain_line, to_liff, text_key, on_allowed,
 		needs_settings: reason => SETTINGS.has(reason) };
 })();

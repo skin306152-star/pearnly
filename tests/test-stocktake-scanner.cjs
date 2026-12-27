@@ -9,7 +9,7 @@ const source = ['apps/pearnly_core/pearnly_core/public/scan/reader.js',
   'apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/scan.js'].map(path => fs.readFileSync(path, 'utf8')).join('\n');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (Linux; Android 13) Chrome/106', supported, capture, caps = { torch: true } } = {}) {
+function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (Linux; Android 13) Chrome/106', supported, capture, caps = { torch: true }, permission } = {}) {
   const callbacks = new Map(), result = [], details = [], errors = [], constraints = [];
   // 反馈那一层看得见的东西：震动次数与放过的音（音效/震动都归"静音"这一位管）。
   const vibrations = [], sounds = [];
@@ -30,7 +30,7 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
   const window = { BarcodeDetector: Detector, isSecureContext: true, setTimeout: schedule, clearTimeout: cancel,
     location: { href: 'https://site.invalid/desk/pearnly-stock-count/C1' } };
   vm.runInNewContext(source, { window, URL,
-    navigator: { userAgent: ua, mediaDevices: {
+    navigator: { userAgent: ua, permissions: permission && { query: permission }, mediaDevices: {
       getUserMedia: value => { requests.push(value); return acquire ? acquire(stream, value) : Promise.resolve(stream); },
       enumerateDevices: async () => devices },
       vibrate: ms => vibrations.push(ms) },
@@ -112,6 +112,17 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
   assert.equal(blocked.p.scan_failure(blocked.errors[0]), 'denied');
   assert.equal(blocked.p.scan_failure_text(blocked.errors[0]), 'common.scan.denied_android', 'settings path for an Android browser');
   assert.equal(blocked.requests.length, 1, 'A refused permission is not retried');
+  // 在地址栏的图标里改回允许：页面没离开过，听权限变化自己接着扫；还是不允许就不动，取消了就不再叫，旧浏览器不报也不出错
+  for (const [states, stop, want] of [[['denied', 'granted', 'granted'], false, 1], [['denied'], false, 0], [['granted'], true, 0], [null, false, 0]]) {
+    const heard = new Set(), status = { state: 'denied', addEventListener: (_type, fn) => heard.add(fn), removeEventListener: (_type, fn) => heard.delete(fn) };
+    const page = fixture({ permission: async () => { if (!states) throw new TypeError('camera'); return status; } });
+    let again = 0;
+    const cancel = page.window.PearnlyScan.on_allowed(() => again++);
+    await flush();
+    if (stop) cancel();
+    for (const state of states || []) { status.state = state; [...heard].forEach(fn => fn()); }
+    assert.equal(again, want);
+  }
   const line = fixture({ ua: 'Mozilla/5.0 (Linux; Android 13; wv) Line/14.1.0', acquire: () => Promise.reject(named('NotAllowedError')) });
   await line.reader.start();
   assert.equal(line.p.scan_failure(line.errors[0]), 'in_line');
