@@ -688,7 +688,7 @@ def resend(doctype, name) -> bool:
     if not push.requeue_failed(doctype, name, row.ledger_job):
         return False
     frappe.db.commit()
-    push.send(doctype, name)
+    push.send_answered(doctype, name)  # 撞锁自己重来，用尽留在排队中由巡检接着写
     return True
 
 
