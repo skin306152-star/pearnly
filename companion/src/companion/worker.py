@@ -279,6 +279,30 @@ def _ack_express_busy(qc, task, detail: str, meta=None) -> str:
     return "needs_review"
 
 
+# 直写的「结果不明」回执（A14，12-27）：``meta.maybe_written = {"docnum": 上次留的单号, "why": shared_write.UNSETTLED_WHYS 之一}``。
+# 服务端（``common.direct_maybe_written``）按结果不明收：钉回这台、不放开给别的电脑、计一次，满上限转人工问人。
+# 与代录的 ``meta.operator.maybe_written``（真布尔）是两个键，互不相干。结论与错误码用已有的「没撤干净、转人工」那一种：
+# 不认这个键的旧服务端照它转人工，不会放回排队交给别的电脑再写
+MAYBE_WRITTEN = "maybe_written"
+
+
+def _ack_maybe_written(qc, task, left, payload: dict, lang: str) -> str:
+    """这件上一次留下的写入认不清、撤不掉（``shared_write.settle_task``）：这一次一个字节没写，按「结果不明」交回、带留下的单号。"""
+    from .dbf_writer import ERR_UNDO_INCOMPLETE
+
+    _forget_waits(str(task.id))
+    log.warning(f"✗ dbf task {task.id} an earlier write of it is not settled ({left.why}, document {left.docnum or '?'}), not written again")
+    qc.ack_failure(
+        task.id,
+        f"an earlier write of this task is not settled ({left.why}); document {left.docnum or '?'} may be in the account set, not written again",
+        error_code=ERR_UNDO_INCOMPLETE,
+        outcome="needs_review",
+        meta={MAYBE_WRITTEN: {"docnum": left.docnum, "why": left.why}},
+    )
+    _note_failed(payload, ERR_UNDO_INCOMPLETE, lang)
+    return "needs_review"
+
+
 def _ack_already_written(qc: QueueClient, task, done: dict) -> None:
     """这一件写过了：照上次的回执回报，不写第二张。"""
     log.info(f"✓ dbf task {task.id} already written → {done.get('docnum')}")
@@ -465,7 +489,12 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
             # 同一件，后拿到锁的那份要看得到前一份刚写的，否则写第二张（12-22）。写成的那一刻由 ``shared_write.for_task`` 记下；
             # 它不记的（作废：没有新单头）在放锁前补一条。完整回执放锁后再换上
             done = task_journal.written(task_journal.key_of(task), strict=True)
+            left = None
             if done is None:
+                # 登记里没有，再看这件上一次留下的写入目录（A14）：写成了只是没记上的补记、照它回；写到一半的就地撤掉再写；
+                # 认不清、撤不掉的这一次不写，按「结果不明」交回。所有直写入口共用这一处
+                done, left = shared_write.settle_task(task_journal.key_of(task), st.account_dir)
+            if done is None and left is None:
                 res, glbal_unmarked = _quick_retry(write_once, task.id)
                 if res.ok and task_journal.written(task_journal.key_of(task)) is None:
                     task_journal.remember(task_journal.key_of(task), {"docnum": res.docnum, "line_modes": res.line_modes})
@@ -491,6 +520,8 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         # 重算、重建索引独占着表时连读都读不了，还没动笔就出错：是账套被占着，不是这张单有问题
         log.info(f"… dbf task {task.id} could not read the account set while it is held: {type(exc).__name__}: {exc}")
         return _ack_book_held(qc, task, held_now, payload, lang)
+    if left is not None:
+        return _ack_maybe_written(qc, task, left, payload, lang)
     if done is not None:
         return _ack_already_written(qc, task, done)
     if not res.ok and res.error_code not in HELD_KEEPS:

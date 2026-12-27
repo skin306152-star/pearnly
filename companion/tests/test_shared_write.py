@@ -131,8 +131,9 @@ class _FakeRunner:
 
 @pytest.fixture(autouse=True)
 def _temp_here(monkeypatch, tmp_path):
-    """runner 的临时目录（没撤干净时会留着给下次启动）建在本测试的目录里，不落到本机真的临时目录。"""
+    """runner 的写入目录（没撤干净时会留着给下次启动）建在本测试的目录里，不落到本机真的位置：固定位置（A14 起）与旧的临时目录都指这里。"""
     monkeypatch.setattr(W.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(W, "WRITE_ROOT", tmp_path)
 
 
 @pytest.fixture
@@ -322,7 +323,7 @@ def test_a_blank_date_compared_in_a_swap_is_eight_spaces_like_the_runners_dtos(b
 def test_a_closed_write_leaves_no_folder_and_a_leftover_is_undone_at_start(book, runner, tmp_path, monkeypatch):
     """主会话 12-04 第②条：读回无误 close() 删掉 runner 的临时目录；没走完的（目录还在、有撤销日志）在启动时按撤销日志撤回再删。"""
     monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
-    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix: str(_mk(tmp_path / f"{prefix}1")))
+    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix, dir=None: str(_mk(tmp_path / f"{prefix}1")))
     runner(_FakeRunner("appended=ARTRN:3\napplied=.T.\n"))
     applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
     applied.close()
@@ -534,7 +535,7 @@ def test_a_master_whose_undo_did_not_finish_is_never_retried_as_waiting():
 def test_a_committed_write_whose_folder_cannot_be_removed_is_never_undone_at_start(book, runner, tmp_path, monkeypatch):
     """读回无误后删撤销日志失败（文件正被杀毒 / 备份软件打开）：目录里留着提交标记，下次启动只清目录、不撤回已写成的单。"""
     monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
-    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix: str(_mk(tmp_path / f"{prefix}1")))
+    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix, dir=None: str(_mk(tmp_path / f"{prefix}1")))
     runner(_FakeRunner("appended=ARTRN:3\napplied=.T.\n"))
     applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
     real_unlink = Path.unlink
@@ -857,7 +858,7 @@ def _write_for(book, key="LOG-1"):
 def test_a_kill_right_after_the_write_does_not_forget_the_task(book, runner, tmp_path, monkeypatch, journal):
     """写成、丢掉撤销日志之后还要核对别人的凭证（等几秒）：在那里被杀，重派时认得写过了、回同一个单号。"""
     monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
-    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix: str(_mk(tmp_path / f"{prefix}1")))
+    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix, dir=None: str(_mk(tmp_path / f"{prefix}1")))
     runner(_FakeRunner("appended=ARTRN:3\napplied=.T.\n"))
     monkeypatch.setattr(W, "check_unique", lambda *a, **k: None)
     monkeypatch.setattr(W, "express_missing", lambda *a, **k: (_ for _ in ()).throw(_Killed()))
@@ -868,7 +869,7 @@ def test_a_kill_right_after_the_write_does_not_forget_the_task(book, runner, tmp
 
 def test_a_kill_between_the_mark_and_the_journal_is_settled_at_the_next_start(book, runner, tmp_path, monkeypatch, journal):
     monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
-    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix: str(_mk(tmp_path / f"{prefix}1")))
+    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix, dir=None: str(_mk(tmp_path / f"{prefix}1")))
     runner(_FakeRunner("appended=ARTRN:3\napplied=.T.\n"))
     monkeypatch.setattr(W, "check_unique", lambda *a, **k: None)
     real = W._remember_task
@@ -888,7 +889,7 @@ def test_a_kill_between_the_mark_and_the_journal_is_settled_at_the_next_start(bo
 def test_a_mark_that_cannot_be_made_drops_the_undo_log_before_the_task_is_noted(book, runner, tmp_path, monkeypatch, journal):
     """临时盘满、提交标记建不成：先丢掉撤销日志再记任务。反过来的话在中间被杀，下次启动会撤掉一张已记「写过」的单。"""
     monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
-    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix: str(_mk(tmp_path / f"{prefix}1")))
+    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix, dir=None: str(_mk(tmp_path / f"{prefix}1")))
     runner(_FakeRunner("appended=ARTRN:3\napplied=.T.\n"))
     monkeypatch.setattr(W, "check_unique", lambda *a, **k: None)
     monkeypatch.setattr(W, "_mark", lambda *a: False)

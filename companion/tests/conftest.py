@@ -148,6 +148,19 @@ def _task_journal_in_tmp(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _write_folders_in_tmp(tmp_path, monkeypatch):
+    """直写的写入目录（shared_write.write_root，正式在 %APPDATA%\\Pearnly\\apply）：测试里放进本次的临时目录，不落到本机真的位置。"""
+    import importlib
+
+    for name in ("companion.shared_write", "src.companion.shared_write"):
+        try:
+            module = importlib.import_module(name)
+        except ImportError:
+            continue
+        monkeypatch.setattr(module, "WRITE_ROOT", tmp_path / "pearnly-write-folders")
+
+
+@pytest.fixture(autouse=True)
 def _update_state_in_tmp(tmp_path, monkeypatch):
     """自动更新的本机结果（update_block）：测试里放进本次的临时目录；本进程要上报的「被拦下」每个用例从空开始。"""
     import importlib

@@ -381,7 +381,7 @@ def apply(account_dir, ops: Sequence[Op]) -> Applied:
 
 
 def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
-    folder = Path(tempfile.mkdtemp(prefix=LEFTOVER_PREFIX))
+    folder = _new_folder()
     plan, undo, out = folder / "plan.txt", folder / "undo.txt", folder / "out.log"
     plan.write_text(plan_text(account_dir, ops), encoding="ascii")
     (folder / ACCOUNT_FILE).write_text(str(account_dir), encoding="utf-8")   # 崩溃后启动恢复（recover_leftovers）认账套
@@ -440,9 +440,52 @@ UNDONE_FILE = "undone"           # 已撤干净的标记：目录没删干净时
 _MARKERS = (COMMITTED_FILE, UNDONE_FILE)
 RUNNER_PID_FILE = "runner.pid"   # 正在跑的 runner 进程号（APPLY / UNDO 各写一次，后写的盖前的）
 LEFTOVER_PREFIX = "pearnly-apply-"
+# 写入目录放哪（A14，12-27）：``%APPDATA%\\Pearnly\\apply``（同 ``task_journal`` 的登记文件一处，同一个 Windows 账号的各个会话共用）。
+# 以前放系统临时目录：会被系统清理，同一账号另一个会话的临时目录又不是同一个，留号读不到就认不出上一次写了什么。
+# 旧版留下的还在临时目录里，找遗留时两处都看（:func:`_leftovers`）。``WRITE_ROOT`` 给测试指位置，正式不设
+WRITE_DIR_NAME = "apply"
+WRITE_ROOT: Optional[Path] = None
 _recovered = threading.Lock()
 _sweeping = threading.Lock()   # 启动恢复与更新前恢复不同时跑
 _kept: set = set()   # 本进程里没撤干净、留给下次启动的目录：本进程内不再撤第二次
+
+
+def write_root() -> Path:
+    """这次写入的目录建在哪。"""
+    if WRITE_ROOT is not None:
+        return Path(WRITE_ROOT)
+    from .config import APPDATA_DIR
+
+    return APPDATA_DIR / WRITE_DIR_NAME
+
+
+def _new_folder() -> Path:
+    """建这次写入的目录；固定位置建不了（没权限、盘满）退回系统临时目录，那里的遗留照样认。"""
+    root = write_root()
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        return Path(tempfile.mkdtemp(prefix=LEFTOVER_PREFIX, dir=str(root)))
+    except OSError as error:
+        log.warning("[shared-write] no write folder in %s (%s); using the temp folder", root, error)
+        return Path(tempfile.mkdtemp(prefix=LEFTOVER_PREFIX))
+
+
+def _leftovers() -> List[Path]:
+    """现有的写入目录：固定位置的在前，旧版留在系统临时目录里的在后；两处是同一个目录时只算一次。"""
+    out, seen = [], set()
+    for root in (write_root(), Path(tempfile.gettempdir())):
+        try:
+            key = os.path.normcase(str(root.resolve()))
+        except OSError:
+            key = os.path.normcase(str(root))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            out.extend(sorted(root.glob(LEFTOVER_PREFIX + "*")))
+        except OSError:
+            log.exception("[shared-write] could not list the write folders in %s", root)
+    return out
 
 
 def _last_word(folder: Path, undo: Path) -> bool:
@@ -593,7 +636,7 @@ def unresolved_leftovers() -> List[str]:
     """还要撤、没撤掉的遗留撤销日志：每个一句「目录名 账套: 原因」。判据同启动恢复：有账套记录、有撤销日志、没有提交 / 已撤 /
     转人工标记。"""
     out = []
-    for folder in sorted(Path(tempfile.gettempdir()).glob(LEFTOVER_PREFIX + "*")):
+    for folder in _leftovers():
         try:
             if not folder.is_dir() or not (folder / ACCOUNT_FILE).is_file() or not (folder / "undo.txt").exists():
                 continue
@@ -619,9 +662,8 @@ def _recover(min_age: float) -> List[str]:
 
     out = []
     try:
-        root = Path(tempfile.gettempdir())
-        _wait_young(sorted(root.glob(LEFTOVER_PREFIX + "*")), min_age)
-        for folder in sorted(root.glob(LEFTOVER_PREFIX + "*")):
+        _wait_young(_leftovers(), min_age)
+        for folder in _leftovers():
             try:
                 # min_age=0：不看年龄（Windows 上目录修改时间可能比 time.time() 晚几毫秒，「< 0」也会把刚建的目录当太新跳过）
                 if not folder.is_dir() or (min_age > 0 and time.time() - folder.stat().st_mtime < min_age):
@@ -635,8 +677,8 @@ def _recover(min_age: float) -> List[str]:
                 if any((folder / name).exists() for name in _MARKERS):   # 写成读回无误 / 已撤干净，只是上次删目录没删掉
                     log.info("[shared-write] leftover %s was committed or already undone; folder removed, nothing undone",
                              folder.name)
-                    if (folder / COMMITTED_FILE).exists():
-                        _remember_task(_task_note(folder), folder.name)
+                    if (folder / COMMITTED_FILE).exists() and not _remember_task(_task_note(folder), folder.name):
+                        continue   # 登记还是记不上：目录留着（带提交标记，不会被撤），下次启动或同一件再来时再补
                     _remove(folder)
                     continue
                 if not account.is_file():   # 旧版本留下的，认不出账套：只记日志
@@ -697,6 +739,118 @@ def _wait_young(found: List[Path], min_age: float) -> None:
         pause = min(min_age, min_age - min(young)) + 1
         log.warning("[shared-write] a leftover is %.0fs old; waiting %.0fs before recovering it", min(young), pause)
         time.sleep(pause)
+
+
+# ── 同一件任务再来：先认清上一次留下了什么（A14，12-27） ─────────────────────────────────────────────
+
+# 认不清、撤不掉时为什么不写（随「结果不明」回执 ``meta.maybe_written.why`` 回服务端，服务端 ``common.DIRECT_MAYBE_WRITTEN_WHYS`` 同一组）
+WHY_RUNNING, WHY_NO_RUNNER, WHY_MOVED, WHY_UNDO = "runner_running", "runner_missing", "rows_moved", "undo_failed"
+UNSETTLED_WHYS = (WHY_RUNNING, WHY_NO_RUNNER, WHY_MOVED, WHY_UNDO)
+# 没记下 runner 进程号的遗留（建目录到起 runner 之间被杀，或刚起还没来得及记）不满这么久时当它还在跑：同启动恢复等的那一分钟
+YOUNG_SECONDS = 60.0
+
+
+@dataclass(frozen=True)
+class Unsettled:
+    """上一次写这件任务留下的东西认不清、撤不掉：账套里可能有 ``docnum`` 这张，这一次不写。"""
+    docnum: str
+    why: str
+
+
+def settle_task(key: str, account_dir) -> Tuple[Optional[dict], Optional[Unsettled]]:
+    """写单之前（账套写者锁已在手、本机登记里没有这件）：这件任务上一次留下的写入目录先处理掉，回（上次的回执, 认不清的原因）。
+
+    - 有提交标记：上次写成了、只是登记没记上——补记，回留下的回执，这一次不写；
+    - 没提交、能撤：就地按撤销日志撤掉（同启动恢复那一套判据），撤干净才算没写过；
+    - 上次的 runner 还在跑、runner 不在、行号已移、撤回没撤干净、读不出来：回 :class:`Unsettled`，这一次不写，由写账线按
+      「结果不明」交回（带留下的单号）。
+
+    都是 (None, None) = 没有遗留或都撤干净了，照常写。启动恢复没处理掉的（锁不到、runner 不在整段跳过、还没轮到）重发就来了时，
+    以前不看就写第二张。只认目录里 ``task.json`` 的任务键，不按单据内容在账套里找。"""
+    key = str(key or "")
+    if not key:
+        return None, None
+    done: Optional[dict] = None
+    unsettled: Optional[Unsettled] = None
+    with _sweeping:
+        for folder in _leftovers():
+            docnum = ""
+            try:
+                note = _task_note(folder) if folder.is_dir() else None
+                if not note or str(note.get("key") or "") != key:
+                    continue
+                receipt = note.get("receipt") if isinstance(note.get("receipt"), dict) else {}
+                docnum = str(receipt.get("docnum") or "")
+                if (folder / COMMITTED_FILE).exists():
+                    log.warning("[shared-write] task %s was already written as %s (%s); noted, not written again", key, docnum,
+                                folder.name)
+                    if _remember_task(note, folder.name):
+                        _remove(folder)
+                    done = done or receipt
+                    continue
+                why = _settle(folder, Path(str(account_dir)))
+            except Exception:   # 读不出、撤的时候出错：认不清就不写
+                log.exception("[shared-write] could not settle the leftover %s of task %s", folder, key)
+                why = WHY_UNDO
+            if why:
+                log.error("[shared-write] task %s: the earlier write %s in %s is not settled (%s); not written again", key,
+                          docnum, folder.name, why)
+                unsettled = unsettled or Unsettled(docnum, why)
+    return (None, unsettled) if unsettled else (done, None)
+
+
+def _settle(folder: Path, account_dir: Path) -> str:
+    """一个没提交的遗留目录：撤干净（或本来就什么都没写）回空串并删目录；否则回原因（:data:`UNSETTLED_WHYS`），目录留着。"""
+    plan, undo, account = folder / "plan.txt", folder / "undo.txt", folder / ACCOUNT_FILE
+    if (folder / UNDONE_FILE).exists():   # 已撤干净，只是目录没删掉
+        _remove(folder)
+        return ""
+    if (folder / MANUAL_FILE).exists():   # 启动恢复已转人工：行号已移的记着原因，撤回中途停下的是空文件
+        return WHY_MOVED if (folder / MANUAL_FILE).stat().st_size else WHY_UNDO
+    if str(folder) in _kept:              # 本进程里刚没撤干净的：不撤第二次
+        return WHY_UNDO
+    if _runner_alive(folder):
+        return WHY_RUNNING
+    if not (folder / RUNNER_PID_FILE).exists() and time.time() - folder.stat().st_mtime < YOUNG_SECONDS:
+        return WHY_RUNNING                # runner 可能刚起、进程号还没记下
+    if not undo.exists():                 # 一步都没开始：什么都没写
+        _remove(folder)
+        return ""
+    if _last_word(folder, undo):          # 上次的 runner 自己已撤干净
+        _mark_and_remove(folder, UNDONE_FILE)
+        return ""
+    if (folder / MANUAL_FILE).exists():
+        return WHY_UNDO
+    if not cdx_reindex.runner_available():
+        return WHY_NO_RUNNER
+    if not account.is_file() or not _same_dir(account.read_text(encoding="utf-8").strip(), account_dir):
+        return WHY_UNDO                   # 不是手上锁着的这份账套：不在别人的锁里撤
+    reason = _rows_moved(account_dir, plan, undo)
+    if reason:
+        log.error("[shared-write] leftover %s in %s not undone, rows moved since: %s", folder.name, account_dir, reason)
+        (folder / MANUAL_FILE).write_text(reason, encoding="utf-8")
+        return WHY_MOVED
+    undone = _undo_with_runner(account_dir, plan, undo, folder)
+    log.warning("[shared-write] leftover write in %s undone=%s before the same task is written again (%s)", account_dir, undone,
+                folder.name)
+    if not undone:
+        return WHY_UNDO
+    _mark_and_remove(folder, UNDONE_FILE)
+    return ""
+
+
+def committed_notes() -> List[dict]:
+    """还在的、带提交标记的写入目录里记的任务（``{"key", "receipt"}``）：登记文件坏了时 ``task_journal`` 从这里补回。"""
+    out = []
+    for folder in _leftovers():
+        try:
+            if folder.is_dir() and (folder / COMMITTED_FILE).exists():
+                note = _task_note(folder)
+                if note and note.get("key") and isinstance(note.get("receipt"), dict):
+                    out.append(note)
+        except Exception:   # noqa: BLE001 — 一个目录读不了不影响别的
+            log.exception("[shared-write] could not read %s", folder)
+    return out
 
 
 # 认追加行用的栏（按先后挑清单里有值的第一栏；都没有再取清单里第一个有值的字符栏）
@@ -801,7 +955,11 @@ def _note_task(folder: Path, ops: Sequence[Op]) -> None:
     docnum = next((str(op.values.get("DOCNUM") or "").strip() for op in ops
                    if isinstance(op, Append) and op.table.upper() in _HEAD_TABLES), "")
     if key and docnum:
-        (folder / TASK_FILE).write_text(json.dumps({"key": key, "receipt": _receipt_of(ops, docnum)}, default=str), encoding="utf-8")
+        # 刷到盘上再动账套：断电后留号读不出，就认不出账套里那张是这一件的
+        with open(folder / TASK_FILE, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"key": key, "receipt": _receipt_of(ops, docnum)}, default=str))
+            handle.flush()
+            os.fsync(handle.fileno())
 
 
 def _receipt_of(ops: Sequence[Op], docnum: str) -> dict:
@@ -837,15 +995,20 @@ def _task_note(folder: Path) -> Optional[dict]:
         return None
 
 
-def _remember_task(note: Optional[dict], name: str) -> None:
-    """写成的那件任务记进 ``task_journal``（已有完整回执的不盖）。出错只记日志，单已写成。"""
+def _remember_task(note: Optional[dict], name: str) -> bool:
+    """写成的那件任务记进 ``task_journal``（已有完整回执的不盖）。出错只记日志，单已写成。回 False = 该记而没记上（调用方据此
+    留着带提交标记的目录，之后凭它补记）；没有任务要记、已经记过都回 True。"""
     from . import task_journal
 
     try:
-        if note and task_journal.written(note["key"]) is None:
-            task_journal.remember(note["key"], note["receipt"])
+        if not note or task_journal.written(note["key"]) is not None:
+            return True
+        if task_journal.remember(note["key"], note["receipt"]):
+            return True
+        log.error("[shared-write] the written task of %s was not noted (journal not saved)", name)
     except Exception:
         log.exception("[shared-write] could not note the written task of %s", name)
+    return False
 
 
 def _commit_folder(folder: Path) -> None:
@@ -854,11 +1017,19 @@ def _commit_folder(folder: Path) -> None:
     不按撤销日志把这张已写成、已回执的单撤掉（code review 1204 第 4 条）。"""
     marked = _mark(folder, COMMITTED_FILE)
     note = _task_note(folder)
-    if not marked:   # 标不上（临时盘满）：先丢掉撤销日志再记，免得记了「写过」、下次启动又照日志撤掉
-        _remove(folder)
-    _remember_task(note, folder.name)
     if marked:
-        _remove(folder)
+        # 登记没记上（盘满等）就不删目录（A14 第 3 条）：带着提交标记留着，启动恢复不撤它，下次启动或同一件再来时凭它补记
+        if _remember_task(note, folder.name):
+            _remove(folder)
+        else:
+            log.error("[shared-write] %s is committed but its task is not noted; folder kept until it is", folder.name)
+        return
+    # 标不上（新建、改名都不行）：先丢掉撤销日志再记，免得记了「写过」、下次启动又照日志撤掉。这时登记再记不上就没有东西可凭了：
+    # 把任务与单号写进日志留痕；写账线放锁前、发回执前还会各记一次
+    _remove(folder)
+    if not _remember_task(note, folder.name) and note:
+        log.error("[shared-write] task %s (document %s) is written but neither marked nor noted on this computer",
+                  note.get("key"), (note.get("receipt") or {}).get("docnum"))
 
 
 def _mark(folder: Path, marker: str) -> bool:
@@ -866,8 +1037,16 @@ def _mark(folder: Path, marker: str) -> bool:
         (folder / marker).write_bytes(b"")
         return True
     except OSError:
-        log.warning("[shared-write] could not mark %s %s", folder.name, marker)
-        return False
+        pass
+    if marker == COMMITTED_FILE:
+        # 盘满时新建不了文件：把 runner 的输出改名成提交标记（改名不占新空间；写成之后它的内容没人再看）
+        try:
+            os.replace(folder / "out.log", folder / marker)
+            return True
+        except OSError:
+            pass
+    log.warning("[shared-write] could not mark %s %s", folder.name, marker)
+    return False
 
 
 def _mark_and_remove(folder: Path, marker: str) -> None:
