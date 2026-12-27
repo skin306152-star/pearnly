@@ -708,3 +708,34 @@ def test_stop_with_a_box_left_after_a_void_that_worked_keeps_express_open(tmp_pa
     out = host.handle("t3", rig.job(void_empty="RR0000001"), rig.st)
     assert out["reason"] == "left_open" and out["meta"]["voided"] == ["RR0000001"]
     assert runner.still_held() is True and runner.state.status == base.K.BATCH_STOPPED
+
+
+def test_a_void_express_writes_slowly_is_not_reported_as_failed():
+    """作废键按下后 Express 把单头改成作废要一会儿（账套在网络盘上、机器忙）。原来只在 2 秒里读 3 次，没读到就报「没作废成」、
+    把已作废的空单头交给人；现在多等几次（共约 10 秒）再下结论，真没作废成的照旧带单号报（12-27 整批审查 O5）。"""
+    from types import SimpleNamespace
+
+    from companion.express_operator.engine import Engine
+
+    def engine(reads_before_void):
+        seen, slept, events = [], [], []
+
+        def rows_since(_before, _tables):
+            seen.append(1)
+            status = "N" if len(seen) <= reads_before_void else "C"
+            return {"APTRN": [{"DOCNUM": "RR0000001", "DOCSTAT": status, "_del": False}]}
+
+        me = SimpleNamespace(book=SimpleNamespace(rows_since=rows_since), draft=from_payload("D1", base.job("D1", 1, 1)),
+                             rec={"voided": ["RR0000001"], "reports": [{"reason": "voided", "docnum": "RR0000001"}]},
+                             sleep=slept.append, _event=lambda name, **more: events.append(name))
+        Engine._voids_checked(me, {})
+        return me, slept, events
+
+    late, slept, events = engine(4)                            # 第 5 次才读到作废
+    assert late.rec["voided"] == ["RR0000001"] and "void_failed" not in late.rec and events == []
+    assert 4.0 <= sum(slept) <= 10.0
+    never, slept, events = engine(99)                          # 真没作废成：等满了照旧报
+    assert never.rec["voided"] == [] and never.rec["void_failed"] == ["RR0000001"] and never.rec["recheck"] is True
+    assert events == ["void_failed"] and never.rec["reports"] == [] and sum(slept) <= 12.0
+    at_once, slept, _ = engine(0)                              # 平常：一次就读到，不等
+    assert at_once.rec["voided"] == ["RR0000001"] and slept == []

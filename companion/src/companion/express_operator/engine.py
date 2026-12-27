@@ -148,6 +148,9 @@ class Blocked(Exception):
         self.reason, self.detail = reason, detail
 
 
+VOID_WAITS = (1.0, 1.0, 2.0, 3.0, 3.0)   # 作废后读回没见到作废状态时，隔这么久再读（秒）；读完最后一次才下结论
+
+
 class Crash(Exception):
     """Express 没了，或弹了网络读写错误（-70）：先别点，交给批次。"""
 
@@ -2064,16 +2067,17 @@ class Engine:
 
     def _voids_checked(self, before) -> Dict:
         """读回这张开录后的行；作废过的单号在账套里真成了作废（DOCSTAT C）才算，没成的从「已作废」里拿掉，照没作废的半截单报给人
-        （原来确认框没弹、没作废成也记成已作废，空单头就没人管了）。Express 写得慢就等一等再读，最多 3 次。"""
-        for left in (2, 1, 0):
+        （原来确认框没弹、没作废成也记成已作废，空单头就没人管了）。Express 写得慢就等一等再读：:data:`VOID_WAITS`，共约 10 秒
+        （原来 2 秒里读 3 次，账套在网络盘上、机器忙时把已作废的报成没作废成，12-27 整批审查 O5）；平常第一次就读到，不等。"""
+        for wait in (*VOID_WAITS, None):
             rows = self.book.rows_since(before, payment.tables(self.draft, B.DOC_TABLES))
             table = B.DOC_TYPES[self.draft.doc_type]["head"] if self.rec["voided"] else ""
             alive = {str(r.get("DOCNUM") or "").strip() for r in rows.get(table, [])
                      if not r.get("_del") and str(r.get("DOCSTAT") or "").strip().upper() != "C"}
             failed = [n for n in self.rec["voided"] if n in alive]
-            if not failed or not left:
+            if not failed or wait is None:
                 break
-            self.sleep(1.0)
+            self.sleep(wait)
         if failed:
             self._event("void_failed", docnums=failed)
             self.rec["voided"] = [n for n in self.rec["voided"] if n not in failed]
