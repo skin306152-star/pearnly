@@ -2672,6 +2672,70 @@ class LinkStates(PushModule):
                 companies.update_company("CO-1", express_enabled=1)  # 断开后也不能靠表单接回
             self.assertEqual((table["CO-1"]["express_enabled"], synced), (0, []))
 
+    OTHER = "0105536080112"
+
+    def identity_fixture(self, **row):
+        """两家公司的账套都报上来了；CO-1 从自己那家同步过主档。回 (自己那本, 另一家那本) 的键。"""
+        from pearnly_erp_portal.express import locks, target
+        from pearnly_erp_portal.masters import company as companies
+        self.company()
+        mine = {**book(), "label": "T9"}
+        theirs = {**book(path=r"C:\PearnlyExpress\70EXP\OTHER", uid="vsn:1/9"), "company": "อีกบริษัท", "name": "OTHER", "tax_id": self.OTHER,
+                  "branch": "00000"}
+        keys = self.computer([mine, theirs])
+        label = books.find(keys[0])["label"]
+        table = fake.STATE.db.table("ERP Company")
+        table["CO-1"].update({"company_name": mine["company"], "tax_id": OWN, "branch": "00012", "vat_registered": "yes",
+                              "express_enabled": 1, "express_linked_at": self.LINKED, "express_book": label, **row})
+
+        class Controller:
+            @staticmethod
+            def validate(doc):
+                before = fake.Doc("ERP Company", dict(table["CO-1"]), new=False)
+                object.__setattr__(doc, "get_doc_before_save", lambda: before)
+                doc.flags.express_sync = None
+                locks.guard(doc)
+
+        for patcher in (mock.patch.dict(fake.STATE.controllers, {"ERP Company": Controller}),
+                        mock.patch.object(companies.guard, "require", lambda *a: None),
+                        mock.patch.object(companies, "_rd_vat", lambda tax: "yes"),
+                        mock.patch.object(companies, "document_company", lambda name: name)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return companies, locks, target, table, keys
+
+    def test_a_synced_company_cannot_be_moved_to_another_companys_books_by_its_tax_id(self):
+        """D-152：账套按税号 + 分店认，改这两格会认到另一家的账套（主档被改写、没写的单写进别家的账）：同步过的公司（断开的也算）拒绝。"""
+        for state in ({}, {"express_enabled": 0, "express_linked_at": None}):
+            companies, locks, target, table, (mine, _theirs) = self.identity_fixture(**state)
+            for change in ({"tax_id": self.OTHER, "branch": ""}, {"tax_id": self.OTHER, "branch": "00000"}, {"branch": "00000"}, {"tax_id": ""}):
+                with self.subTest(state=state, change=change), self.assertRaises(frappe.ValidationError):
+                    companies.update_company("CO-1", **change)
+            self.assertEqual([item["key"] for item in target.books_of(table["CO-1"])], [mine])
+            self.assertTrue(locks.identity_locked(table["CO-1"]))
+            companies.update_company("CO-1", branch="12", short_name="N")  # 同一个分店换个写法、改别的格照常
+            self.assertEqual((table["CO-1"]["branch"], table["CO-1"]["short_name"]), ("12", "N"))
+
+    def test_the_tax_id_follows_when_express_itself_changed_it(self):
+        """账套自己更正了税号 / 分店：同一本现在登记在新的税号下，公司跟着改放行；分店没填的补上也放行。"""
+        companies, locks, target, table, (mine, _theirs) = self.identity_fixture()
+        self.computer([{**book(), "label": "T9", "tax_id": self.OTHER, "branch": "00000"}])
+        self.assertFalse(locks.identity_locked(table["CO-1"]))
+        companies.update_company("CO-1", tax_id=self.OTHER, branch="00000")
+        self.assertEqual([item["key"] for item in target.books_of(table["CO-1"])], [mine])
+        companies, locks, target, table, (mine, _theirs) = self.identity_fixture(branch="")
+        companies.update_company("CO-1", branch="00012")
+        self.assertEqual([item["key"] for item in target.books_of(table["CO-1"])], [mine])
+
+    def test_the_tax_id_stays_free_without_express_books_behind_it(self):
+        """没同步过的、账本是 MR.ERP 的（按公司标识认账套，不按税号）：照旧能改。"""
+        for state in ({"express_book": ""}, {"express_enabled": 0, "express_linked_at": None, "mrerp_connection": "MC-1"}):
+            with self.subTest(state=state):
+                companies, locks, _target, table, _keys = self.identity_fixture(**state)
+                self.assertFalse(locks.identity_locked(table["CO-1"]))
+                companies.update_company("CO-1", tax_id=self.OTHER, branch="00000")
+                self.assertEqual(table["CO-1"]["tax_id"], self.OTHER)
+
     def test_the_company_page_names_local_or_cloud_express_by_the_books(self):
         """公司页那一节分「本地 Express / 云端 Express」（12-16）：这家公司的账套全由云端那份报来才是云端，否则本地。"""
         table = fake.STATE.db.table("ERP Company")

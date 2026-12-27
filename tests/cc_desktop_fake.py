@@ -98,6 +98,9 @@ class Doc(dict):
         else:
             self[key] = value
 
+    def set(self, key, value):
+        self[key] = value
+
     def is_new(self):
         return self._new
 

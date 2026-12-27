@@ -146,6 +146,7 @@ def _create_company(*, company_name, warehouse_name=None, warehouses=None, termi
 
 
 _module("pearnly_erp_portal.masters.company", acting=_acting, update_company=_update_company, create_company=_create_company)
+_module("pearnly_erp_portal.express.target", books_of=lambda row: STATE.get("books", {}).get(row.get("tax_id"), []))
 _module("pearnly_erp_portal.express.push", linked=lambda company: company in STATE["express_linked"])
 _module("pearnly_erp_portal.mrerp.catalog", company_view=lambda company: {"linked": True} if company in STATE["mrerp_linked"] else None)
 
@@ -388,8 +389,17 @@ class Profile(Base):
         name, found = self.walk("company", {"action": "profile"})
         offered = [row["code"] for row in self.questions(found)["fields"]["options"]]
         self.assertFalse({"company_name", "phone", "address"} & set(offered))
-        self.assertIn("short_name", offered)
+        self.assertTrue({"short_name", "tax_id", "branch"} <= set(offered))  # 认不出同步用的那本（Express 里换了税号）：照问，保存时再核
         self.assertEqual(_codes(run.answer(name, {"fields": ["phone"]})), {"fields": "not offered"})
+        # 同步用的账套还登记在这个税号下：税号、分店也不问（D-152，改了会认到另一家的账套）
+        row = STATE["companies"]["CO-1"]
+        STATE["books"] = {row["tax_id"]: [{"key": "K1", "label": "BOOK-T", "company": row["company_name"]}]}
+        self.addCleanup(STATE.pop, "books", None)
+        row["express_enabled"] = 1
+        name, found = self.walk("company", {"action": "profile"})
+        offered = [row["code"] for row in self.questions(found)["fields"]["options"]]
+        self.assertFalse({"tax_id", "branch"} & set(offered))
+        self.assertIn("short_name", offered)
 
     def test_the_page_function_refusing_goes_back_with_its_reason(self):
         name, found = self.walk("company", {"action": "profile"}, {"fields": ["phone"]}, {"phone": "02-9"})

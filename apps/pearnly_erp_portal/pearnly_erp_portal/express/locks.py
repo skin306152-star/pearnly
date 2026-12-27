@@ -22,6 +22,9 @@ LOCKED = {
 }
 # 接了 Express 的公司（有 express_book）：抬头的名称、地址、电话以 Express 账套为准，同步时覆盖（主会话 10-26，打印抬头取自这里）
 COMPANY_LOCKED = ("company_name", "address", "phone")
+# 账套按公司的税号 + 分店认（`express.target.books_of`）：从 Express 同步过主档的公司改这两格就认到另一家的账套，主档按编码被改写成
+# 另一件、还没写的单写进别家的账（12-28 D-IDNO，同 D-143「接过的公司只能用它自己的账套」）
+IDENTITY = ("tax_id", "branch")
 MESSAGE, MRERP_MESSAGE = "Maintained in Express", "Maintained in MR.ERP"
 
 
@@ -47,6 +50,41 @@ def ledger_of(company, doctype) -> str:
     return ""
 
 
+def _identity(row) -> tuple:
+    """公司认账套用的税号与分店（写法不同、指同一家的算一样；分店没填的认这个税号的全部账套，单算一种）。"""
+    from pearnly_erp_portal.express import contracts
+
+    return contracts.tax13(row.get("tax_id")), contracts.branch5(row.get("branch")) if str(row.get("branch") or "").strip() else ""
+
+
+def _synced_books(row, every) -> set:
+    """``every`` 里这家公司最近一次同步主档读的那本（公司上只记着账套名，另核账套里的公司名：公司名称以账套为准，`masters._profile`）。"""
+    return {book["key"] for book in every if (book.get("label") or "")[:140] == row.get("express_book")
+            and (not book.get("company") or str(book["company"]).strip()[:200] == str(row.get("company_name") or "").strip())}
+
+
+def identity_locked(row) -> bool:
+    """这家公司的税号、分店此刻不能改：从 Express 同步过主档（断开的也算，同名称、地址、电话），同步用的那本仍登记在这个税号与分店下。
+    账本是 MR.ERP 的不看：它按公司标识认账套，不按这两格（`mrerp.catalog.identity`）。"""
+    from pearnly_erp_portal.express import target
+
+    return bool(_from_express(row)) and bool(_synced_books(row, target.books_of(row)))
+
+
+def _from_express(row) -> bool:
+    return bool(row.get("express_book") and (row.get("express_enabled") or not row.get("mrerp_connection")))
+
+
+def _guard_identity(before, doc):
+    """改税号 / 分店：改了以后认到的仍包含同步用的那本才放行（分店补上、Express 里更正了税号跟着改），其余拒绝——另一家从连接添加。"""
+    from pearnly_erp_portal.express import target
+
+    if not _from_express(before) or _identity(before) == _identity(doc):
+        return
+    if not _synced_books(before, target.books_of(doc)):
+        frappe.throw(_(MESSAGE))
+
+
 def _same(left, right) -> bool:
     return (left or "") == (right or "") or (str(left or "") == str(right or ""))
 
@@ -62,6 +100,7 @@ def guard(doc):
     if before is not None and doc.doctype == "ERP Company":
         if before.get("express_book") and any(not _same(before.get(f), doc.get(f)) for f in COMPANY_LOCKED):
             frappe.throw(_(MESSAGE))
+        _guard_identity(before, doc)
         return
     if before is None or not before.get("express_code"):
         return
