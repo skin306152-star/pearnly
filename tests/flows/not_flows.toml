@@ -387,3 +387,7 @@ reason = "系统通知（Notification / service worker showNotification）在无
 [[file]]
 file = "apps/pearnly_cowork/pearnly_cowork/pearnly_cowork/doctype/cowork_bank_reconciliation/cowork_bank_reconciliation.py"
 reason = "银行对账把模型识别出的行转成对账行（补年份、纠佛历）：只有扫描件 / PDF 走付费识别时才到，回归实验室不调付费识别；表格直读那条路由流程 cowork.recon.run 跑，这里由 tests/test_cowork_recon_scanned_docs.py 候选检查守住"
+
+[[file]]
+file = "apps/pearnly_core/pearnly_core/originals/frames.py"
+reason = "拆多页 TIFF 的纯函数，没有界面；充值凭证（payments/proof.py）只经 desk/heic.py 转 iPhone 照片，走不到它（D-156，12-27）。由 tests/test_multipage_tiff.py 覆盖"
