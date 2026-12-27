@@ -15,8 +15,9 @@ from companion import dbf_schema as S
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "companion"
 LAYER = "dbf_schema.py"
-# 读的不是 Express 表：用户上传 / 文件夹同步 / 云端传输的文件，updater 核自己下载的安装包的 sha256
-NOT_EXPRESS_READS = {"folder_client.py", "folder_fetch.py", "folder_plan.py", "updater.py"}
+# 读的不是 Express 表：用户上传 / 文件夹同步 / 云端传输的文件，updater 核自己下载的安装包的 sha256；
+# 远程控制（remote_control/）：component 核自己下载的组件安装包，service_pipe 开的是组件的本机管道
+NOT_EXPRESS_READS = {"folder_client.py", "folder_fetch.py", "folder_plan.py", "updater.py", "component.py", "service_pipe.py"}
 NOT_EXPRESS_DIRS = {"cloud_link"}
 # os.open 只用来锁字节（不读内容）：发号文件锁、写者锁、单实例锁、补齐前探 Express 行锁
 LOCK_ONLY = {"docno.py", "account_write_lock.py", "single_instance.py", "express_repair.py"}
