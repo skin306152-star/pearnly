@@ -5,6 +5,7 @@
 """
 import base64
 import io
+import os
 import sys
 import uuid
 from unittest.mock import patch
@@ -14,7 +15,7 @@ import frappe
 # tests/fixtures/synthetic-64x48.heic（合成纯色图）；实验栈里没有挂 tests 目录
 SAMPLE = base64.b64decode("AAAAJGZ0eXBoZWljAAAAAG1pZjFNaVBybWlhZk1pSEJoZWljAAABhm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAAADnBpdG0AAAAAAAEAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABodmMxAAAAAOZpcHJwAAAAxWlwY28AAAATY29scm5jbHgAAgACAAaAAAAADGNsbGkAywBAAAAAFGlzcGUAAAAAAAAAQAAAADAAAAAJaXJvdAAAAAAQcGl4aQAAAAADCAgIAAAAcWh2Y0MBA3AAAACwAAAAAAAe8AD8/fj4AAALA6AAAQAXQAEMAf//A3AAAAMAsAAAAwAAAwAecCShAAEAI0IBAQNwAAADALAAAAMAAAMAHqAUIEHBjE4h7kWVTcCAgYAgogABAAlEAcBhcshEU2QAAAAZaXBtYQAAAAAAAAABAAEGgQIDBYaEAAAAHmlsb2MAAAAARAAAAQABAAAAAQAAAboAAAAuAAAAAW1kYXQAAAAAAAAAPgAAACooAa+i8kaBfP/n+//93H7L40pPsNrRLIE++Qmf/ylE/p/9Pm4HCZqbVH4=")
 JPEG = b"\xff\xd8\xff"
-MADE = []
+MADE, LEFT = [], []
 
 
 def keep(name, content, **fields):
@@ -168,7 +169,8 @@ def originals():
     with patch.object(store, "put", lambda *a, **k: None):
         made = service.create(scope.default_workspace(), "photo.jpg", out.getvalue(), tag())
         source = frappe.get_doc("Cowork Source File", made["name"])
-        MADE.append(frappe.get_doc("File", source.stored_file))
+        stored = frappe.get_doc("File", source.stored_file)
+        LEFT.append(stored.get_full_path())  # 受保护，不能照别的那样删；回滚时框架自己删
         assert service.read_bytes(source) == out.getvalue()
         assert refused(service.create, scope.default_workspace(), "broken.jpg", b"not a picture", tag())
 
@@ -203,4 +205,5 @@ if __name__ == "__main__":
         frappe.db.rollback()
         for made in MADE:
             made.delete_file_from_filesystem()
+        assert not [path for path in LEFT if os.path.exists(path)], LEFT
         frappe.destroy()
