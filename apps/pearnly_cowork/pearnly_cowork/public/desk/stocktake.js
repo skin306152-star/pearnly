@@ -203,11 +203,11 @@
 					method: `${api}api_stock_count_export`, args: params => ({name, ...params}), fields: () => {
 						const any = {value: "", label: t("cowork.stock.count.filter.all")};
 						const warehouses = [...new Set(state.items.map(row => row.warehouse).filter(Boolean))].sort();
-						return [{fieldtype: "Select", fieldname: "only", label: t("cowork.stock.board.only"), default: "",
-							options: [any, {value: "uncounted", label: t("cowork.stock.count.rowUncounted")},
-								{value: "differences", label: t("cowork.stock.count.rowDifference")}]},
-						...(warehouses.length > 1 ? [{fieldtype: "Select", fieldname: "warehouse", label: t("cowork.stock.col.warehouse"),
-							default: "", options: [any, ...warehouses]}] : [])];
+						return [p.export_dialog.choice("only", t("cowork.stock.board.only"),
+							[any, {value: "uncounted", label: t("cowork.stock.count.rowUncounted")},
+								{value: "differences", label: t("cowork.stock.count.rowDifference")}]),
+						...(warehouses.length > 1 ? [p.export_dialog.choice("warehouse", t("cowork.stock.col.warehouse"),
+							[any, ...warehouses.map(value => ({value, label: value}))])] : [])];
 					}}));
 			}
 			await render_data();

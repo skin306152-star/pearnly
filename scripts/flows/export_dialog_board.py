@@ -101,7 +101,7 @@ def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     opened = by.get("看板 页头筛着时打开") or {}
     checks = [{"case": "board: nothing on the page, the dialog still opens on its defaults", "seen": opened,
-               "ok": opened.get("shown") == 0 and opened.get("values") == {"member": "", "label": "", "due": ""} and opened.get("wide") is True}]
+               "ok": opened.get("shown") == 0 and opened.get("values") == {"member": "all", "label": "all", "due": "all"} and opened.get("wide") is True}]
     for name, (_changes, keys) in CARDS.items():
         seen = by.get(f"看板 {name}") or {}
         if not seen.get("b64"):
@@ -114,7 +114,7 @@ def judge(params, results, camera_code=None):
     if params["count"]:
         opened = by.get("盘点 打开") or {}
         found = opened.get("values") or {}
-        checks.append({"case": "count: the dialog opens on everything", "seen": opened, "ok": "only" in found and not any(found.values()) and opened.get("wide") is True})
+        checks.append({"case": "count: the dialog opens on everything", "seen": opened, "ok": "only" in found and set(found.values()) == {"all"} and opened.get("wide") is True})
         for name in ONLY:
             seen, want = by.get(f"盘点 {name}") or {}, params["rows"][name]
             got = _count_rows(seen) if seen.get("b64") else seen

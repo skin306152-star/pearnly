@@ -24,11 +24,12 @@ class Choices(unittest.TestCase):
     def test_only_the_declared_boxes_and_only_filled_ones(self):
         given = {"from": "2026-12-01", "who": "X", "qty": "0", "state": ["a", "b"], "q": "typed", "conditions": "[]"}
         self.assertEqual(choices.chosen(given, self.ALLOWED), {"from": "2026-12-01", "who": "X", "qty": 0.0, "state": ["a", "b"]})
+        self.assertEqual(choices.chosen({"qty": "1,250.5"}, self.ALLOWED), {"qty": 1250.5})
         self.assertEqual(choices.chosen({"from": "", "who": None, "state": "all", "qty": ""}, self.ALLOWED), {})
         self.assertEqual((choices.chosen(None, self.ALLOWED), choices.chosen('{"state": "a"}', self.ALLOWED)), ({}, {"state": "a"}))
 
     def test_a_wrong_value_is_refused_not_dropped(self):
-        for wrong in ({"state": "c"}, {"state": ["a", "c"]}, {"state": {"a": 1}}, {"from": "someday"}, {"qty": "many"}, {"who": ["X"]},
+        for wrong in ({"state": "c"}, {"state": ["a", "c"]}, {"state": {"a": 1}}, {"from": "someday"}, {"qty": "many"}, {"qty": "nan"}, {"qty": "1e999"}, {"who": ["X"]},
                       {"who": {"like": "%"}}, ["state"]):
             with self.subTest(wrong=wrong), self.assertRaises(frappe.ValidationError), patch.object(frappe, "throw", _throw):
                 choices.chosen(wrong, self.ALLOWED)
@@ -66,6 +67,21 @@ class Boards(unittest.TestCase):
             with patch.object(service, "getdate", lambda: date(2026, 12, 27)), patch.object(frappe, "session", frappe._dict(user="me@x")):
                 kept = lambda **chosen: [card["name"] for card in service._exported(data, chosen)]  # noqa: E731, B023
                 self.assertEqual([kept(), kept(names=["A", "T"]), kept(names=None), kept(due="overdue")], [["A", "B"], ["A"], ["A", "B"], []])
+
+
+    def test_what_is_chosen_reaches_the_board(self):
+        # 接口函数这一层也要走到：它经 `_run` 转交，原来只收位置参数，选了条件就 500（12-27 流程跑出来的）
+        from pearnly_cowork.work import api as cowork
+        from pearnly_erp_portal.work import api as erp
+
+        for api in (erp, cowork):
+            seen = []
+            with patch.object(api, "_", lambda text: text), patch.object(api.conflicts, "attempt", lambda function, *args: function(*args)), \
+                    patch.object(api.service, "export_size", lambda board, **chosen: seen.append((board, chosen)) or 1), \
+                    patch.object(api.service, "export", lambda board, **chosen: seen.append((board, chosen)) or b"X"), \
+                    patch.object(frappe.utils, "today", lambda: "2026-12-27"):
+                self.assertEqual((api.export_size("B", member="__me", due="soon"), api.export_file("B", label="L")["content"]), (1, b"X"))
+            self.assertEqual(seen, [("B", {"member": "__me", "due": "soon"}), ("B", {"label": "L"})])
 
 
 class CoworkCount(unittest.TestCase):

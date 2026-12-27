@@ -47,6 +47,15 @@ test('a required box keeps a value that happens to be called all', async () => {
   assert.deepEqual(seen.calls, [['m', {name: 'N', report: 'all'}]]);
 });
 
+test('the first option of a page\'s own list is All and shows its text instead of a blank box', async () => {
+  const {p, seen} = load(async () => ({status: 'empty'}));
+  await p.export_dialog({title: 'Export', method: 'm', fields: () => [p.export_dialog.choice('due', 'Due', [{value: '', label: 'Any'}, {value: 'soon', label: 'Soon'}])]});
+  assert.deepEqual([seen.fields[0].default, plain(seen.fields[0].options[0])], ['all', {value: 'all', label: 'Any'}]);
+  await seen.action({due: 'all'});
+  await seen.action({due: 'soon'});
+  assert.deepEqual(seen.calls.map(call => call[1].params), [{}, {due: 'soon'}]);
+});
+
 test('nothing found is said in the dialog, which stays open', async () => {
   const {p, seen} = load(async () => ({status: 'empty'}));
   await open(p);

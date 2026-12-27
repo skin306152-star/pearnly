@@ -1765,9 +1765,9 @@
 						// 导出的范围只由弹窗里的几格定，不带页头的搜索与筛选（用户 12-27，共用外壳 `p.export_dialog`）；默认整块看板
 						const title = t("erp.work.table.export"), board = state.board.name;
 						void p.export_dialog({title, method: `${API}export`, args: params => ({board, ...params}), fields: () => [
-							{fieldtype: "Select", fieldname: "member", label: t("erp.work.filter.member"), options: member_choices()},
-							{fieldtype: "Select", fieldname: "label", label: t("erp.work.filter.label"), options: label_choices()},
-							{fieldtype: "Select", fieldname: "due", label: t("erp.work.filter.due"), options: due_options()},
+							p.export_dialog.choice("member", t("erp.work.filter.member"), member_choices()),
+							p.export_dialog.choice("label", t("erp.work.filter.label"), label_choices()),
+							p.export_dialog.choice("due", t("erp.work.filter.due"), due_options()),
 						]});
 					});
 				$('<div class="pearnly-work-table">').appendTo(pane);

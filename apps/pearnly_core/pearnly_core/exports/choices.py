@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import math
+
 import frappe
 from frappe import _
 
@@ -41,7 +43,10 @@ def _checked(value, kind):
         return str(value)
     try:
         if kind == NUMBER:
-            return float(value)
+            number = float(str(value).replace(",", ""))
+            if not math.isfinite(number):
+                _refuse()
+            return number
         return str(frappe.utils.getdate(value))
     except Exception:  # noqa: BLE001 - 认不出的日期、数字都是同一句
         _refuse()
