@@ -6,7 +6,7 @@
 #   scripts/production/deploy.sh --tag <标记>    部署已有的发布标记（重跑、或部署 main 上更早的提交）；标记所指提交必须在 main 上
 #   scripts/production/deploy.sh --dry-run [--tag <标记>] [--digest sha256:<64位>]
 #                                                演练：不打标记、不构建、不放镜像，用生产正在跑的镜像走到放镜像前一步；
-#                                                只读连生产一次，做部署前租户配置对比
+#                                                只读连生产两次：部署前租户配置对比；部署工具核对与 LINE 表面预览
 #   scripts/production/deploy.sh --tag <标记> --digest sha256:<64位> [--skip-stage]
 #                                                这个标记已经构建过：跳过构建（--skip-stage 再跳过放镜像）
 #   scripts/production/deploy.sh --attach [--tag <标记>]
@@ -228,11 +228,43 @@ for row in sys.argv[1].splitlines():
 PY
 }
 
-surfaces_preview() {  # surfaces_preview <镜像>：演练用，一次 SSH，生产机上跑本提交里的 surfaces-plan.sh
+# 演练：部署工具同步会怎样（12-27；12-26 正式部署停在「同步工具」，演练没跑过这道核对）。拿这个提交的文件清单与生产机上那份
+# 逐个比，只读；用的就是激活前那道核对的脚本。打印生产机上要跑的那一段（清单走标准输入，不受命令行长度限制）
+tooling_check() {
+  local tmp
+  tmp=$(mktemp -d)
+  if git -C "$REPO" archive "$sha" infrastructure/production infrastructure/keycloak/themes scripts/production scripts/impact \
+      scripts/check-product-map.py 2>/dev/null | tar -x -C "$tmp" 2>/dev/null &&
+      grep -q -- '--manifest' "$tmp/scripts/production/check-deploy-image.py" 2>/dev/null &&
+      python3 "$tmp/scripts/check-product-map.py" --export "$tmp/scripts/production/product-map.json" >/dev/null &&
+      python3 "$tmp/scripts/production/check-deploy-image.py" --describe "$tmp" > "$tmp/manifest.json"; then
+    printf "python3 -c 'import base64,sys; exec(compile(base64.b64decode(sys.argv.pop(1)), \"check-deploy-image\", \"exec\"))' %s --manifest %s <<'PEARNLY_MANIFEST' 2>&1 | sed 's/^/TOOLING /'\n" \
+      "$(base64 < "$tmp/scripts/production/check-deploy-image.py" | tr -d '\n')" /opt/pearnly/deploy
+    cat "$tmp/manifest.json"
+    printf 'PEARNLY_MANIFEST\necho "TOOLING_RC ${PIPESTATUS[0]}"\n'
+  fi
+  rm -rf "$tmp"
+}
+
+tooling_note() {  # tooling_note <生产机的输出>
+  local rc
+  rc=$(sed -n 's/^TOOLING_RC //p' <<<"$1")
+  if [[ -z "$rc" ]]; then say "部署工具核对：提交 $short 还没有这项预检，跳过"; return 0; fi
+  sed -n 's/^TOOLING /  │ /p' <<<"$1"
+  case $rc in
+    0) say "部署工具核对通过（旧文件部署时自动移走）" ;;
+    1) stop "照现在这样部署会停在「同步工具」（上面 BLOCK 行）" "生产没动" \
+         "宿主机的定时任务、服务或 SSH 授权还指着旧文件的：先把那一处改到新文件，再重跑" ;;
+    *) stop "部署工具核对没跑成（退出码 $rc）" "生产没动" "看上面的输出；恢复后重跑" ;;
+  esac
+}
+
+surfaces_preview() {  # surfaces_preview <镜像>：演练用，一次 SSH，生产机上先核部署工具，再跑本提交里的 surfaces-plan.sh
   local image=$1 plan out rc=0
   plan=$(git -C "$REPO" show "$sha:scripts/production/surfaces-plan.sh" 2>/dev/null) ||
     { say "站外 LINE 表面预览：提交 $short 还没有 surfaces-plan.sh，跳过"; return 0; }
-  out=$(printf '%s\n' "$plan" | ssh_production "bash -s '$image'" 2>&1) || rc=$?
+  out=$( { tooling_check; printf '%s\n' "$plan"; } | ssh_production "bash -s '$image'" 2>&1) || rc=$?
+  tooling_note "$out"
   surfaces_note "$out"
   [[ $rc == 0 ]] || stop "站外 LINE 表面预览没跑成（上面「没跑成」行）" "生产没动" \
     "镜像不在生产机上就先放镜像（演练可带 --digest 指定已放上去的那份）；其余看 PLAN-FAILED 行"
