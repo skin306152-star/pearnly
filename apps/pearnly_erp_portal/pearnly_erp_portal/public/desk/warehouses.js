@@ -21,13 +21,17 @@
 		const can_manage = () => Boolean(frappe.model.can_write("ERP Warehouse"));
 		// 接了账本的公司（Express / MR.ERP）：仓库跟账本一一对应，在账本里建好、公司页同步后自动出现——这里不给「新建」
 		// （服务端 `create_warehouse` 与控制器同样拒，多仓闭环 P1、12-24 D-84）
-		const can_create = () => can_manage() && !p.warehouse_ledger();
+		// 启动数据说归账本管的照它；说不归的可能是旧的（刚接上账本、没刷新过页面），重取回来之前不给，免得「新建」闪一下（D-154）
+		let known = Boolean(p.warehouse_ledger());
+		const can_create = () => can_manage() && known && !p.warehouse_ledger();
+		const refresh = () => p.refresh_company().catch(error => globalThis.pearnlyCaught?.(error, "warehouse"));
 		const ledger_first = () => (p.warehouse_ledger() === "mrerp"
 			? __("Create the warehouse in MR.ERP, then use Sync MR.ERP on the company page")
 			: __("Create the warehouse in Express, then use Sync Express on the company page"));
 		let list = null, selection = null;
 
 		async function paint() {
+			const asked = known || !can_manage() ? null : refresh().then(() => { known = true; });
 			p.clear_page(page);
 			page.set_title(__("nav.warehouses"));
 			p.breadcrumbs({label: __("nav.warehouses"), route: p.subroute("pearnly-warehouses")});
@@ -75,14 +79,15 @@
 				// 列头点一下排序：一次取全，在本地排（同 core `p.sort_rows`）。
 				sort_fields: ["warehouse_name", "display_code", "company_name", "note", "is_active"],
 				load: async ({sort_by, sort_order}) => {
-					const rows = await p.call(api + "api_company_warehouses",
-						{company_name: frappe.boot.pearnly_company, include_inactive: 1});
+					const [rows] = await Promise.all([p.call(api + "api_company_warehouses",
+						{company_name: frappe.boot.pearnly_company, include_inactive: 1}), asked]);
+					restore_new();
 					const items = p.sort_rows(rows, {sort_by, sort_order,
 						fields: ["warehouse_name", "display_code", "company_name", "note", "is_active"]});
 					return {items, total: items.length};
 				},
-				empty_action: can_create()
-					? {label: t("company.newWarehouse"), action: () => editor(null)} : null});
+				empty_action: can_manage() && !p.warehouse_ledger()
+					? {label: t("company.newWarehouse"), action: () => (can_create() ? editor(null) : frappe.msgprint(ledger_first()))} : null});
 			restore_new();
 			await list.ready;
 			// 别处的选择框指过来时（`link.js` 的 one-shot）：点「新建」开这一页自己的新建弹窗；
@@ -193,6 +198,7 @@
 		if (inline) {
 			// 别处仓库选择框点「新建」（原地弹窗）：接了账本的公司不开新建表单，直接说服务端那同一句（验收复核 P1：原来填完一张表才被拒）。
 			// 回的是原生消息框（同样是对话框，调用方等它关）
+			if (!inline.name && !p.warehouse_ledger()) await refresh();  // 启动数据可能是旧的：同部门，先问一次服务端
 			if (!inline.name && p.warehouse_ledger()) return frappe.msgprint(ledger_first());
 			const row = inline.name ? await p.call("frappe.client.get", {doctype: "ERP Warehouse", name: inline.name}) : null;
 			const dialog = editor(row);

@@ -42,13 +42,21 @@ NATIVE = ("const native=(method,args)=>fetch('/api/method/'+method,{method:'POST
           "headers:{'Content-Type':'application/json','Accept':'application/json','X-Frappe-CSRF-Token':frappe.csrf_token},"
           "body:JSON.stringify(args)}).then(r=>r.ok,()=>false);")
 # 从点开这一页到列表加载完，每一帧看一次右上角有没有「新建」（D-127：接了账本的公司先画出来、列表回来才收掉，闪一下）。
-# 先离开这一页、丢掉建好的页面，再打开就是第一次打开的样子
+# 先离开这一页、丢掉建好的页面，再打开就是第一次打开的样子。STALE：启动数据改回「没接账本」（刚接上、没刷新过页面，D-154）
 WATCH = ("frappe.set_route('pearnly-home'); await new Promise(r=>setTimeout(r,800)); await idle();"
          "$(frappe.pages['pearnly-departments']).remove(); delete frappe.pages['pearnly-departments'];"
          "let seen=0,frames=0,on=true; const look=()=>{const b=frappe.pages['pearnly-departments']?.page?.btn_primary; frames++;"
          " if(b&&b.is(':visible')) seen++; if(on) requestAnimationFrame(look);}; look();"
          "frappe.set_route('pearnly-departments'); for(let k=0;k<80&&!document.querySelector('.page-container[data-page-route=\"pearnly-departments\"] .list-row-container');k++) await new Promise(r=>setTimeout(r,250));"
          "await idle(); on=false; return {seen, frames, listed: !!document.querySelector('.page-container[data-page-route=\"pearnly-departments\"] .list-row-container')};")
+STALE = ("const row=frappe.pearnly.current_company(), was={departments_managed:row.departments_managed, warehouses_ledger:row.warehouses_ledger};"
+         "const stale=()=>Object.assign(row,{departments_managed:false, warehouses_ledger:''});")
+
+
+def watch(route) -> str:
+    return WATCH.replace("pearnly-departments", route)
+
+
 PRIMARY = "(()=>{const b=frappe.pages['pearnly-departments'].page.btn_primary;return !!(b&&b.is(':visible'));})()"
 
 
@@ -95,6 +103,14 @@ def steps(params, camera_code=None):
         return [
             {"name": "页面", "js": IDLE + CAPTURE + f"await idle(); return {{primary: {PRIMARY}, codes: {CODES}}};"},
             {"name": "从打开到加载完", "js": IDLE + WATCH},
+            {"name": "启动数据是旧的 · 部门", "js": IDLE + STALE + "stale(); " + WATCH},
+            {"name": "启动数据是旧的 · 仓库", "js": IDLE + STALE + "stale(); " + watch("pearnly-warehouses")},
+            {"name": "启动数据是旧的 · 选择框新建仓库", "js": IDLE + STALE + "stale(); const n=window.__dlgs.length;"
+             "const d=await frappe.pearnly.link_editors['ERP Warehouse']({}); await idle();"
+             "const out={message:(d&&d.$wrapper?d.$wrapper.text():'').trim().length>0, form: window.__dlgs.slice(n).some(x=>x.fields_dict.warehouse_name),"
+             " ledger: frappe.pearnly.warehouse_ledger()===was.warehouses_ledger};"
+             "await new Promise(r=>setTimeout(r,600)); d&&d.hide&&d.hide(); Object.assign(row,was);"
+             "frappe.set_route('pearnly-departments'); await new Promise(r=>setTimeout(r,800)); await idle(); return out;"},
             {"name": "打开读回的部门", "js": IDLE +
              f"const cell=[...document.querySelectorAll('.result .list-row-container [data-fieldname=\"department_code\"]')].find(e=>e.textContent.trim()==={first});"
              "if(!cell) return {error:'synced row not found'}; const n=window.__dlgs.length; (cell.querySelector('a')||cell).click();"
@@ -143,6 +159,8 @@ def steps(params, camera_code=None):
          f"const q=frappe.pages['pearnly-departments'].page.fields_dict.q; await q.set_value({code}); await new Promise(r=>setTimeout(r,600)); await idle();"
          f"const found={CODES}; await q.set_value(''); await idle(); return {{codes: found}};"},
         {"name": "接口新建", "js": IDLE + create + "return made;"},
+        {"name": "仓库页", "js": IDLE + watch("pearnly-warehouses").replace("return {seen,", "return {primary: !!frappe.pages['pearnly-warehouses'].page.btn_primary?.is(':visible'), seen,")
+         .replace("await idle(); on=false;", "await idle(); await new Promise(r=>setTimeout(r,500)); on=false;")},
         {"name": "选择框下拉", "js": IDLE + PICKER + "return {can: frappe.pearnly.link_can_create('ERP Department'),"
          f" department: await pick('ERP Department',{code})}};"},
     ]
@@ -159,6 +177,11 @@ def judge(params, results, camera_code=None):
             {"case": "the New button never shows while the page loads", "seen": by.get("从打开到加载完"),
              "ok": by.get("从打开到加载完", {}).get("listed") is True and by.get("从打开到加载完", {}).get("frames", 0) > 5
              and by.get("从打开到加载完", {}).get("seen") == 0},
+            *[{"case": f"just linked, page not reloaded: {step} never shows New", "seen": by.get("启动数据是旧的 · " + step),
+               "ok": by.get("启动数据是旧的 · " + step, {}).get("listed") is True and by.get("启动数据是旧的 · " + step, {}).get("frames", 0) > 5
+               and by.get("启动数据是旧的 · " + step, {}).get("seen") == 0} for step in ("部门", "仓库")],
+            {"case": "just linked, page not reloaded: New warehouse from a picker says where to create it", "seen": by.get("启动数据是旧的 · 选择框新建仓库"),
+             "ok": by.get("启动数据是旧的 · 选择框新建仓库") == {"message": True, "form": False, "ledger": True}},
             {"case": "synced department is read-only", "seen": opened,
              "ok": opened.get("read_only") is True and opened.get("save_disabled") is True},
             {"case": "New from a picker says where to create it, no form", "seen": by.get("选择框新建"),
@@ -186,6 +209,8 @@ def judge(params, results, camera_code=None):
         {"case": "created and listed", "seen": made, "ok": made.get("closed") is True and params["code"] in (made.get("codes") or [])},
         {"case": "found by code", "seen": found, "ok": found.get("codes") == [params["code"]]},
         {"case": "same code refused", "seen": again, "ok": again.get("ok") is False},
+        {"case": "the warehouse page still offers New", "seen": by.get("仓库页"),
+         "ok": by.get("仓库页", {}).get("listed") is True and by.get("仓库页", {}).get("primary") is True},
         {"case": "picker offers New", "seen": by.get("选择框下拉"),
          "ok": by.get("选择框下拉", {}).get("can") is True
          and (by.get("选择框下拉", {}).get("department") or {}).get("actions") == ["pearnly_create__link_option"]},
