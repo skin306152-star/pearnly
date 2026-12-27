@@ -45,6 +45,8 @@ def steps(params, camera_code=None):
     return [{"name": label, "js": HELP + f"""
 frappe.set_route('{route}'); await until(()=>pageOf('{route}'),20000); await idle(); await sleep(600); frappe.set_route('{route}','new');
 await until(()=>frappe.get_route()[1]==='new',20000); await idle(); await sleep(1200); const page=pageOf('{route}'); if(!page) return {{error:'page did not open'}};
+// 采购、销售新建先选录入方式：默认「上传识别」（实验室没配识别），改选「手动录入」才有普通附件
+const manual=all('input[type=checkbox], input[type=radio]',page)[1]; if(['pearnly-purchase','pearnly-sales'].includes('{route}')&&manual&&!manual.checked){{manual.click(); await idle(); await sleep(1000);}}
 const note=all('textarea, input[type=text]',page).filter(e=>!e.readOnly&&!e.disabled&&!e.value&&!e.closest('.awesomplete, .link-field, .grid-row, .search-bar')).pop(); if(note) setInput(note,'keep me');
 const button=await openUploader(page); if(!button) return {{error:'no attachment button opened the uploader'}};
 const seen=await tryCamera(page,button); return {{...seen, kept: note?note.value:null}};""", "shot": True} for route, label in FORMS]
