@@ -38,4 +38,5 @@
 
 ## 真机记录
 
-没在真机上做。改到了 `stocktake.js`，相机那一段没动。
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-27 | fbded304ea8fc37ca9ee2c1f36f20088f3483d68 | 无 | 没测到：只改了 `stocktake.js` 的「导出」弹窗，相机那一段没动，没上真机 | 没做
+真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-27 | fbded304ea8fc37ca9ee2c1f36f20088f3483d68 | 无 | 没测到：同上 | 没做
