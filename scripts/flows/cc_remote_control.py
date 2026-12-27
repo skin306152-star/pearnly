@@ -76,7 +76,7 @@ def steps(params, camera_code=None):
          f"const made=await site(PATHS.register,{{request_key:'flow-remote-'+Date.now(),device_key:KEY,device_name:NAME,rekey:true{express}}}); sessionStorage.flowRemote=made.token||''; "
          "await machine(PATHS.beat,{account_sets:[],companion_version:'1.13.0',max_payload_version:1,device:NAME}); return {token:!!made.token,status:made.status||''};"},
         {"name": "手机打开码里的网址", "wait_ms": 6000, "js": PHONE + head +
-         "const made=await site('pearnly_core.remote.api.ticket',{device_key:KEY}); setTimeout(()=>{location.href='/assistant?view=remote&openExternalBrowser=1#bind='+made.ticket; location.reload();},50); return {ticket:/^rcb_/.test(made.ticket)};"},
+         "const made=await site('pearnly_core.remote.api.ticket',{device_key:KEY}); setTimeout(()=>location.assign('/assistant?view=remote&openExternalBrowser=1#bind='+made.ticket),50); return {ticket:/^rcb_/.test(made.ticket)};"},
         {"name": "我的设备里有这台、改名", "js": PHONE + head +
          "const row=await until(()=>document.querySelector('[data-computer]')); if(!row) return {error:'not linked: '+document.body.innerText.slice(0,200)}; "
          "const online=row.innerText.includes('在线'), clean=!location.hash.includes('bind='); press(row); await until(()=>button('进入桌面')); "
