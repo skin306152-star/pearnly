@@ -52,10 +52,13 @@ class DeployToolingMatch(unittest.TestCase):
             fake = root / 'docker'
             fake.write_text('#!/bin/sh\ncase "$1" in\n'
                             '  cp) mkdir -p "$3" && cp -a "$FAKE_IMAGE_COPY/." "$3/" ;;\n'
+                            '  ps) [ -e "$FAKE_MOUNTS.down" ] && exit 1; [ -s "$FAKE_MOUNTS" ] && echo c1 ;;\n'
+                            '  inspect) [ -e "$FAKE_MOUNTS.gone" ] && { rm "$FAKE_MOUNTS.gone"; exit 1; }; cat "$FAKE_MOUNTS" ;;\n'
                             'esac\nexit 0\n')
             fake.chmod(0o755)
             mutate(image_copy, deploy_root)
             env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'], FAKE_IMAGE_COPY=str(image_copy),
+                       FAKE_MOUNTS=str(root / 'mounts'),
                        PEARNLY_HOST_ROOT=str(root / 'host'))
             files = lambda base: sorted(p.relative_to(base).as_posix() for p in base.rglob('*') if p.is_file())  # noqa: E731
             before = files(deploy_root)
@@ -69,7 +72,7 @@ class DeployToolingMatch(unittest.TestCase):
             result = subprocess.run(['python3', str(CHECKER), IMAGE, str(deploy_root), *arguments], env=env,
                                     text=True, capture_output=True, timeout=10)
             self.deployed = files(deploy_root)
-            self.kept = files(root / 'state/retired') if (root / 'state/retired').exists() else []
+            self.kept = [name for name in files(root / 'state/retired') if not name.endswith('.release')] if (root / 'state/retired').exists() else []
             return result
 
     def test_same_tooling_passes(self):
@@ -130,6 +133,94 @@ class DeployToolingMatch(unittest.TestCase):
         preview = self.run_checker(referenced, manifest=True)
         self.assertEqual(preview.returncode, 1, preview.stdout)
         self.assertIn('BLOCK scripts/production/old-name.sh', preview.stdout)
+
+    def test_every_place_on_the_host_that_can_point_at_the_tooling_is_read(self):
+        # D-144：服务的附加设置、证书续期钩子、每日任务原来都没查，指着的旧文件照样被移走
+        for place in ('etc/systemd/system/x.service.d/10-env.conf', 'etc/letsencrypt/renewal-hooks/deploy/reload', 'etc/cron.daily/pearnly',
+                      'etc/letsencrypt/renewal/a.example.test.conf', 'etc/nginx/conf.d/a.conf',
+                      'link:etc/letsencrypt/renewal-hooks/post/reload'):
+            def referenced(image_copy, deploy_root, place=place):
+                self.renamed(image_copy, deploy_root)
+                target = deploy_root.parent / 'host' / place.removeprefix('link:')
+                target.parent.mkdir(parents=True)
+                if place.startswith('link:'):
+                    target.symlink_to(deploy_root / 'scripts/production/old-name.sh')
+                else:
+                    target.write_text(f'run {deploy_root}/scripts/production/old-name.sh\n')
+
+            with self.subTest(place=place):
+                result = self.run_checker(referenced, '--retire', 'KEEP')
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(place.rsplit('/', 1)[1] + ' still points at it', result.stderr)
+                self.assertNotIn('docker cp', result.stderr, 'copying again cannot fix this one')
+                self.assertIn('scripts/production/old-name.sh', self.deployed)
+                self.assertEqual(self.run_checker(referenced, manifest=True).returncode, 1)
+
+    def test_a_file_a_running_container_mounts_stays_until_the_container_is_replaced(self):
+        def mounted(image_copy, deploy_root):
+            self.renamed(image_copy, deploy_root)
+            (deploy_root.parent / 'mounts').write_text(f'/erp-web-1\t/sites\t{deploy_root}/scripts/production/old-name.sh\n')
+
+        for extra in (('--retire', 'KEEP'), ()):
+            result = self.run_checker(mounted, *extra)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('scripts/production/old-name.sh', self.deployed)
+            self.assertIn('once the running container erp-web-1 is replaced', result.stdout)
+        preview = self.run_checker(mounted, manifest=True)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn('will stay until the running container erp-web-1 is replaced', preview.stdout)
+
+        def one_ended(image_copy, deploy_root):   # 两条命令之间有个一次性容器结束了：再查一遍，不停下
+            mounted(image_copy, deploy_root)
+            (deploy_root.parent / 'mounts.gone').write_text('')
+
+        result = self.run_checker(one_ended, '--retire', 'KEEP')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('scripts/production/old-name.sh', self.deployed)
+
+        def unreadable(image_copy, deploy_root):
+            self.renamed(image_copy, deploy_root)
+            (deploy_root.parent / 'mounts.down').write_text('')
+
+        result = self.run_checker(unreadable, '--retire', 'KEEP')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('scripts/production/old-name.sh', self.deployed, 'nothing moves while the containers cannot be read')
+
+    def test_a_move_that_stopped_half_way_keeps_what_it_already_moved(self):
+        def half(image_copy, deploy_root):
+            """第一次移走 older.sh 后断了：同一版再跑，前一半还在。"""
+            older = deploy_root / 'scripts/production/older.sh'
+            older.write_text('by hand')
+            first = subprocess.run(['python3', str(CHECKER), IMAGE, str(deploy_root), '--retire', str(deploy_root.parent / 'state/retired')],
+                                   env=dict(os.environ, PATH=str(deploy_root.parent) + os.pathsep + os.environ['PATH'], FAKE_IMAGE_COPY=str(image_copy),
+                                            FAKE_MOUNTS=str(deploy_root.parent / 'mounts'), PEARNLY_HOST_ROOT=str(deploy_root.parent / 'host')),
+                                   text=True, capture_output=True, timeout=10)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.renamed(image_copy, deploy_root)
+
+        self.run_checker(half, '--retire', 'KEEP')
+        self.assertEqual(self.kept, ['tools/scripts/production/old-name.sh', 'tools/scripts/production/older.sh'])
+
+    def test_nothing_moves_when_the_copy_is_of_another_release(self):
+        def other(image_copy, deploy_root):
+            self.renamed(image_copy, deploy_root)
+            (deploy_root / 'infrastructure/production/compose.yml').write_text('services: {newer: 1}\n')
+
+        result = self.run_checker(other, '--retire', 'KEEP')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('docker cp', result.stderr)
+        self.assertIn('scripts/production/old-name.sh', self.deployed)
+
+    def test_the_advice_for_leftovers_alone_is_the_command_that_removes_them(self):
+        result = self.run_checker(self.renamed)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('--retire', result.stderr)
+        self.assertNotIn('docker create', result.stderr)
+
+    def test_the_activation_scripts_move_old_files_aside_too(self):
+        for name in ('activate-product.sh', 'activate-foundation.sh'):
+            line = next(l for l in SOURCE.with_name(name).read_text().splitlines() if 'check-deploy-image.py' in l and '--retire-themes' not in l)
+            self.assertTrue(line.endswith('--retire /opt/pearnly/state/retired-tooling'), line)
 
     def test_only_the_latest_retired_files_are_kept(self):
         def again(image_copy, deploy_root):

@@ -11,11 +11,13 @@
 缺文件、内容不同、多出不属于这一版的文件都直接失败，并打印差异。
 
 旧文件（这一版没有、上一版留下的；`docker cp` 只加不删，12-26 登录页样式一改名部署就停在这里）：
-- 部署脚本与定义：同步工具时用 `--retire <目录>` 移走再核对。还被宿主机的定时任务、服务或 SSH 授权指着的不移，照旧拦下——
-  改名要先改那一处；
+- 部署脚本与定义：同步工具时与各激活脚本开头用 `--retire <目录>` 移走再核对；这一版自己的文件不齐或不同时一个都不移。
+  还被宿主机的定时任务、服务、证书续期钩子或 SSH 授权指着的不移，照旧拦下——改名要先改那一处；
+  还被正在跑的容器单独挂着的（`mariadb-client.cnf` 一类）先留着、不算不同源：容器这时重启还要它，换成新容器后的下一次核对再移走；
 - 登录主题：登录服务重启前，正在跑的旧登录页还在引用旧样式，所以这时只提示、不算不同源；基础层激活在重启它之前
   用 `--retire-themes <目录>` 移走。
-移走的放进 <目录>/tools、<目录>/themes，各只留最近一次的（再有旧文件时整个换掉），不会越攒越多。
+移走的放进 <目录>/tools、<目录>/themes，各只留最近一版的（换了一版、又有旧文件时整个换掉），不会越攒越多；
+同一版中途失败再跑、或分几次移的，接着放进同一份，前面移走的不丢。
 
 用法：
   check-deploy-image.py <image> <deploy-root> [--retire <目录>]
@@ -37,8 +39,13 @@ from pathlib import Path
 PAYLOAD = ("infrastructure/production", "infrastructure/keycloak/themes", "scripts/production")
 THEMES = "infrastructure/keycloak/themes/"
 CONTAINER = "pearnly-deploy-check"
-# 宿主机上按绝对路径指着部署拷贝里某个文件的地方：指着的文件不能移走
-HOST_REFERENCES = ("etc/systemd/system/*.service", "etc/cron.d/*", "etc/crontab", "var/spool/cron/crontabs/*",
+# 宿主机上按绝对路径（写在文件里，或本身就是链接）指着部署拷贝里某个文件的地方：指着的文件不能移走
+HOST_REFERENCES = ("etc/systemd/system/*", "etc/systemd/system/*.d/*", "usr/local/lib/systemd/system/*",
+                   "etc/cron.d/*", "etc/cron.hourly/*", "etc/cron.daily/*", "etc/cron.weekly/*", "etc/cron.monthly/*",
+                   "etc/crontab", "var/spool/cron/crontabs/*",
+                   "etc/letsencrypt/renewal/*", "etc/letsencrypt/renewal-hooks/*/*", "etc/letsencrypt/cli.ini",
+                   "etc/nginx/nginx.conf", "etc/nginx/conf.d/*", "etc/nginx/sites-enabled/*", "etc/nginx/snippets/*",
+                   "etc/logrotate.d/*", "etc/sudoers.d/*", "etc/rc.local",
                    "root/.ssh/authorized_keys", "home/*/.ssh/authorized_keys")
 
 
@@ -88,22 +95,59 @@ def _referenced(root: Path, paths: list) -> dict:
     """{还被宿主机指着的文件: 指着它的地方}。"""
     host, found = Path(os.environ.get("PEARNLY_HOST_ROOT", "/")), {}
     for pattern in HOST_REFERENCES:
-        for name in glob.glob(str(host / pattern)):
+        for name in sorted(glob.glob(str(host / pattern))):
+            text = os.readlink(name) if os.path.islink(name) else ""
             try:
-                text = Path(name).read_text(errors="replace")
-            except OSError:
-                continue
+                text += "\n" + Path(name).read_text(errors="replace")
+            except OSError:  # 目录、断了的链接
+                pass
             for path in paths:
                 if str(root / path) in text:
                     found.setdefault(path, name)
     return found
 
 
-def _retire(root: Path, paths: list, keep: Path) -> None:
+def _mounted(root: Path, paths: list) -> dict:
+    """{正在跑的容器单独挂着的文件: 容器名}。读不到就停，不能当成没有。"""
+    if not paths:
+        return {}
+    try:
+        for _attempt in range(5):  # 一次性容器可能在两条命令之间结束，查它就整体失败：重新列一遍再查
+            running = subprocess.run(["docker", "ps", "-q"], capture_output=True, text=True)
+            names = running.stdout.split()
+            shown = subprocess.run(["docker", "inspect", "--format", "{{.Name}}{{range .Mounts}}\t{{.Source}}{{end}}", *names],
+                                   capture_output=True, text=True) if names and not running.returncode else running
+            if not shown.returncode:
+                break
+    except OSError as error:
+        raise SystemExit(f"Could not read what the running containers mount: {error}")
+    if running.returncode or shown.returncode:
+        raise SystemExit("Could not read what the running containers mount: " + (running.stderr or shown.stderr).strip())
+    if not names:
+        return {}
+    sources = {}
+    for line in shown.stdout.splitlines():
+        name, *mounts = line.split("\t")
+        for source in mounts:
+            sources.setdefault(source, name.lstrip("/"))
+    return {path: sources[str(root / path)] for path in paths if str(root / path) in sources}
+
+
+def _release(wanted: dict) -> str:
+    listed = sorted((path, hashlib.sha256(content).hexdigest()) for files in wanted.values() for path, (content, _bit) in files.items())
+    return hashlib.sha256(json.dumps(listed).encode()).hexdigest()
+
+
+def _retire(root: Path, paths: list, keep: Path, release: str) -> None:
+    """`<keep>.release` 记着这份留底是哪一版移的：换了一版才清掉重来，同一版接着放。"""
     if not paths:
         return
-    shutil.rmtree(keep, ignore_errors=True)
-    keep.mkdir(parents=True, mode=0o700)
+    owner = keep.with_name(keep.name + ".release")
+    if not (owner.is_file() and owner.read_text() == release):
+        shutil.rmtree(keep, ignore_errors=True)
+        keep.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        owner.write_text(release)
+    keep.mkdir(exist_ok=True, mode=0o700)
     for path in paths:
         target = keep / path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -139,9 +183,12 @@ def preview(root: Path) -> int:
     changed = [path for files in wanted.values() for path, value in files.items() if path in have and have[path] != value]
     print(f"update {len(changed)}, add {len(names - set(have))}, leftovers {len(leftovers)}")
     held = _referenced(root, _tools(leftovers))
+    mounted = _mounted(root, _tools(leftovers))
     for path in leftovers:
         if path in held:
             print(f"BLOCK {path}: {held[path]} still points at it")
+        elif path in mounted:
+            print(f"will stay until the running container {mounted[path]} is replaced: {path}")
         else:
             print(f"will move aside {'when the login service restarts' if path.startswith(THEMES) else 'before the check'}: {path}")
     clash = sorted(path for path in names if (root / path).is_dir()
@@ -170,30 +217,39 @@ def main() -> int:
             return 2
         wanted = {relative: _payload(Path(folder), relative) for relative in PAYLOAD}
         present = {relative: _payload(root, relative) for relative in PAYLOAD}
-    if retire:
-        leftovers = _leftovers(wanted, present)
-        if retire == "--retire-themes":
-            _retire(root, [path for path in leftovers if path.startswith(THEMES)], keep / "themes")
-            return 0
-        held = _referenced(root, _tools(leftovers))
-        for path, where in sorted(held.items()):
-            print(f"kept {path}: {where} still points at it", file=sys.stderr)
-        _retire(root, [path for path in _tools(leftovers) if path not in held], keep / "tools")
-        present = {relative: _payload(root, relative) for relative in PAYLOAD}
     problems = _compare(wanted, present)
-    for path in sorted(path for relative in PAYLOAD for path in set(present[relative]) - set(wanted[relative])):
-        if path.startswith(THEMES):
+    leftovers = _leftovers(wanted, present) if retire or not problems else []
+    if retire == "--retire-themes":
+        _retire(root, [path for path in leftovers if path.startswith(THEMES)], keep / "themes", _release(wanted))
+        return 0
+    held, mounted = _referenced(root, _tools(leftovers)), _mounted(root, _tools(leftovers))
+    if retire and not problems:
+        _retire(root, [path for path in _tools(leftovers) if path not in held and path not in mounted], keep / "tools", _release(wanted))
+    left = []
+    for path in leftovers:
+        if path in held:
+            left.append(f"not part of this release: {path} ({held[path]} still points at it)")
+        elif path.startswith(THEMES):
             print(f"login page file of an earlier release, moved aside when the login service restarts: {path}")
-        else:
-            problems.append(f"not part of this release: {path}")
-    if problems:
+        elif path in mounted:
+            print(f"file of an earlier release, moved aside once the running container {mounted[path]} is replaced: {path}")
+        elif (root / path).exists():
+            left.append(f"not part of this release: {path}")
+    if problems or left:
         print("The server deploy tooling is not the copy that ships with this image:", file=sys.stderr)
-        for line in problems[:20]:
+        for line in (problems + left)[:20]:
             print("  - " + line, file=sys.stderr)
-        print("Sync it from this image first, then activate again:", file=sys.stderr)
-        print(f"  docker rm -fv {CONTAINER}; docker create --name {CONTAINER} {image}", file=sys.stderr)
-        print(f"  docker cp {CONTAINER}:/opt/pearnly/deploy-src/. {root}/", file=sys.stderr)
-        print(f"  docker rm -fv {CONTAINER}", file=sys.stderr)
+        if problems:
+            print("Sync it from this image first, then activate again:", file=sys.stderr)
+            print(f"  docker rm -fv {CONTAINER}; docker create --name {CONTAINER} {image}", file=sys.stderr)
+            print(f"  docker cp {CONTAINER}:/opt/pearnly/deploy-src/. {root}/", file=sys.stderr)
+            print(f"  docker rm -fv {CONTAINER}", file=sys.stderr)
+        elif held:
+            print("Point the place named above at the file of this release, then run this again; copying the tooling again does not help",
+                  file=sys.stderr)
+        else:
+            print("docker cp never removes files; move these aside with:", file=sys.stderr)
+            print(f"  python3 {root}/scripts/production/check-deploy-image.py {image} {root} --retire {root.parent}/state/retired-tooling", file=sys.stderr)
         return 1
     print("Deploy tooling matches this image")
     return 0

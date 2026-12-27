@@ -12,7 +12,7 @@ flock -x 9
 compose="$root/infrastructure/production/compose.yml"
 export PEARNLY_IMAGE="$image"
 # 同 activate-product.sh：基础层的部署脚本也必须和这个镜像自带的副本同源。
-python3 "$root/scripts/production/check-deploy-image.py" "$image" "$root"
+python3 "$root/scripts/production/check-deploy-image.py" "$image" "$root" --retire /opt/pearnly/state/retired-tooling
 # 按机器算的容量参数（见 activate-product.sh）：MariaDB 的内存、缓冲池、连接数没在 runtime.env 写死时跟着机器走。
 python3 "$root/infrastructure/production/sizing.py" --write /opt/pearnly/state/sizing.env >/dev/null \
   || { echo "sizing skipped; using runtime.env only" >&2; : > /opt/pearnly/state/sizing.env; }
