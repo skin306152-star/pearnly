@@ -6,7 +6,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 for app in ("pearnly_core", "pearnly_cowork"):
@@ -170,6 +170,28 @@ class Heic(unittest.TestCase):
                     self.assertEqual(str(caught.exception), "upload.deferred")
             with patch.object(registered, "content", read(FileNotFoundError())), patch.object(registered, "entry", lambda _doc: None):
                 self.assertIsNone(heic.as_photo("F1"))  # 存本机的、盘上没了：照旧按读不出
+
+    def test_a_photo_claimed_while_it_was_being_turned_is_kept(self):
+        """转码、存放要一会儿：这期间被别的单挂走的原件不删；没人挂的照旧删掉。"""
+        from PIL import Image
+
+        from pearnly_core.originals import registered
+
+        out = io.BytesIO()
+        Image.new("RGB", (4, 4), "white").save(out, "TIFF")
+        doc = SimpleNamespace(name="F1", file_name="a.tif", file_url="/private/files/a.tif", owner="a", attached_to_name=None)
+        made = SimpleNamespace(name="F2")
+        made.insert = lambda **kwargs: made
+        for claimed, deleted in (("STI-1", 0), (None, 1)):
+            db = MagicMock()
+            db.get_value.return_value = SimpleNamespace(owner="a", attached_to_name=claimed)
+            with patch.object(heic, "viewable_file", lambda name: False), patch.object(heic.frappe, "get_doc", lambda value, *a: made if isinstance(value, dict) else doc), \
+                    patch.object(registered, "content", lambda _doc: out.getvalue()), patch.object(registered, "entry", lambda _doc: None), \
+                    patch.object(heic.frappe, "db", db), patch.object(heic.frappe, "session", SimpleNamespace(user="a")), \
+                    patch.object(heic.frappe, "cache", MagicMock()), patch.object(heic.frappe, "delete_doc") as delete:
+                self.assertEqual(heic.as_photo("F1"), "F2")
+            self.assertEqual(delete.call_count, deleted)
+            self.assertTrue(db.get_value.call_args.kwargs["for_update"])
 
     def test_other_files_are_left_alone(self):
         jpeg = SimpleNamespace(content=b"\xff\xd8\xff\xe0" + b"\0" * 40, decode=False, file_name="a.heic")
