@@ -164,7 +164,7 @@
 					options: [{ value: "position", label: t("stock.view.position") }, { value: "product", label: t("stock.view.product") }] },
 				p.export_dialog.link("ERP Warehouse", "warehouse", t("stock.col.warehouse"),
 					{ get_query: () => ({ filters: { company: frappe.boot.pearnly_company || "" } }) }),
-				p.export_dialog.link("ERP Product", "product", t("trade.product")),
+				p.export_dialog.link("ERP Product", "product", __("trade.product")),
 				{ fieldtype: "Section Break" },
 				{ fieldtype: "Select", fieldname: "qty_op", label: t("stock.col.onHand"), default: "all",
 					options: [{ value: "all", label: __("All") }, ...["=", "!=", ">", "<", ">=", "<="].map(value => ({ value, label: value }))] },
