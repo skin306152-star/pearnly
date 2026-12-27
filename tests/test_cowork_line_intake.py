@@ -1298,7 +1298,23 @@ class LineCardSaveTest(unittest.TestCase):
         self.submit.assert_called_once()
         self.take_back("PR-2")                                                          # 续办推出去的那次又被撤回
         self.assertEqual([m["text"] for m in self.resume(before="PR-1")], ["T:push.withdrawn"])
+        self.assertEqual([m["text"] for m in self.resume()], ["T:push.withdrawn"])       # 上线那一刻正在等的没记下：也不替他推
         self.submit.assert_called_once()
+
+    def test_view_result_of_a_push_taken_back_says_so_and_does_not_push(self):
+        """D-172 同类：先回了「录入中」，之后被人撤回；点【查看结果】只说已撤回（原来当成还没推，又推一次）。还没推过的照旧接着保存。"""
+        self.take_back("PR-1")
+        replies = []
+        with mock.patch.object(self.line_save, "_", side_effect=lambda text, *a, **k: text), mock.patch.object(self.line_save, "reply") as again, \
+                mock.patch("pearnly_core.account.line_login.entry_url", side_effect=lambda path: "https://t" + path), \
+                mock.patch.object(self.line_save.frappe, "session", mock.Mock(user="a@x"), create=True), \
+                mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: replies.append(messages)):
+            self.line_save.show("CWH-3", "tok")
+            again.assert_not_called()
+            self.assertEqual([m["text"] for m in replies[0]], ["T:push.withdrawn"])
+            self.record_rows.clear()
+            self.line_save.show("CWH-3", "tok")
+            again.assert_called_once()
 
     def test_questions_answered_after_someone_took_the_push_back_do_not_push(self):
         """D-172 同类：在 LINE 里答着题，别人在网页答完推了又撤回；答完最后一题不替他再推。"""
