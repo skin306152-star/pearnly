@@ -322,6 +322,50 @@ class Answer(Fixture):
         backend.refuse.clear()
         self.assertEqual(self.tap(backend, out["messages"][1], 1)["status"], ask.IDLE)
 
+    def gone(self, *docs, refuse=False):
+        """出「应付科目」题以后，主档读回、这一题不再问；``docs`` 是重判后还在的题。"""
+        row = {"kind": "mrerp_default", "subject": "ap_account", "label": "应付科目",
+               "options": [{"code": f"21{n:02d}-01", "name": f"21{n:02d}-01 · เจ้าหนี้ {n}"} for n in range(14)]}
+        backend = Backend({"d1": [row, *docs]})
+        backend.settings = []
+
+        def record_setting(company, doc_ids, question, value):
+            backend.settings.append((company, list(doc_ids), question["kind"], question["subject"], value))
+            return {"refused": "产品不收"} if refuse else backend.card(company, doc_ids)
+
+        backend.record_setting = record_setting
+        self.start(backend)
+        found = self.type(backend, "เจ้าหนี้ 1")["messages"][0]
+        self.assertIn("1. 2101-01 · เจ้าหนี้ 1\n", found["text"])  # 科目号不写两遍
+        backend.docs["d1"] = list(docs)
+        return backend, found
+
+    def test_a_setting_no_longer_asked_keeps_what_the_person_picked(self):
+        """D-136（12-27 三星）：答案键不在卡上，原来一直回「已失效」+ 同一题，只能取消。"""
+        backend, found = self.gone()
+        done = self.tap(backend, found, 0)
+        self.assertEqual(backend.settings, [("C1", ["d1"], "mrerp_default", "ap_account", "2101-01")])
+        self.assertEqual((done["status"], done["messages"], done["finished"][0]["answers"][0]["value"]), (ask.IDLE, [], "2101-01"))
+
+    def test_a_setting_no_longer_asked_goes_on_to_the_next_question(self):
+        backend, found = self.gone(PAY)
+        out = self.tap(backend, found, 0)
+        self.assertEqual((out["status"], len(out["messages"])), (ask.ASKING, 1))
+        self.assertIn("付款方式", out["messages"][0]["text"])
+
+    def test_a_question_that_is_gone_is_said_once_and_never_asked_again(self):
+        for product_refuses in (False, True):
+            self.payload = {}
+            if product_refuses:
+                backend, message = self.gone(refuse=True)
+            else:
+                backend = Backend({"d1": [PAY]})
+                message = self.start(backend)["messages"][0]
+                backend.docs["d1"] = []
+            out = self.tap(backend, message, 0)
+            self.assertEqual((out["status"], len(out["messages"]), len(out["finished"])), (ask.IDLE, 1, 1))
+            self.assertEqual(out["finished"][0]["answers"], [])
+
     def test_value_not_offered_reasks(self):
         backend = Backend({"d1": [PAY]})
         message = self.start(backend)["messages"][0]

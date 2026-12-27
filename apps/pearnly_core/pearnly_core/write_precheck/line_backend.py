@@ -30,6 +30,16 @@ class FrappeBackend:
             frappe.clear_messages()
             return {"refused": str(error) or _("This option is no longer current")}
 
+    def record_setting(self, company, doc_ids, question, value) -> dict:
+        """出题之后不用问了的那项账套设置，人点的照记（``api.record_setting``）；产品不收的回原话（同 :meth:`record`）。"""
+        frappe.db.savepoint(SAVEPOINT)
+        try:
+            return api.record_setting(company, doc_ids, question, value)
+        except frappe.ValidationError as error:
+            frappe.db.rollback(save_point=SAVEPOINT)
+            frappe.clear_messages()
+            return {"refused": str(error) or _("This option is no longer current")}
+
     def search(self, company, doc_id, kind, txt, start, page_length) -> dict:
         if kind not in api.SEARCH_KINDS:
             return {"options": [], "more": False}

@@ -827,8 +827,8 @@ def mrerp_view(doc_id, doctype, name) -> dict:
 
 
 def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(None, None)) -> int:
-    """记 MR.ERP 的导入菜单 / 主档默认值：只认此刻要选的那几项、最近一次读到的可用值（不是就整批拒），记在公司上这张单那本账套名下
-    （`mrerp.choices.choose`）；同期两本选哪本记进与 Express 同一个记忆（`express.choices`）。同一项（``seen``）只记一次。
+    """记 MR.ERP 的导入菜单 / 主档默认值：只认最近一次读到的可用值（不是就整批拒），记在公司上这张单那本账套名下
+    （`mrerp.choices.choose`）；出题之后已经不用问了的菜单、默认值照收人点的（D-136），别的只认此刻要选的那几项；同期两本选哪本记进与 Express 同一个记忆（`express.choices`）。同一项（``seen``）只记一次。
     ``picked``：还没存成单据的（LINE 收单记录，`operator.remember_intake_mrerp`）按票面日期选好的那本（``body`` 是它将成为的
     写账单据，同 :func:`mrerp_body`）；给了 ``name`` 按单据选。新物料的单位记在公司的选择里（同 Express）。"""
     if name:
@@ -848,7 +848,8 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(No
         offered = {option["code"]: option.get("name") or option["code"] for option in item["options"]} if item is not None else {}
         value = code_rules.choose(answer.get("value"), list(offered))
         told = item_units.accepted(item, value) if item is not None and key[0] == choice_rules.UNIT else \
-            (value, offered[value]) if value in offered else None
+            (value, offered[value]) if value in offered else \
+            (str(answer.get("value") or ""), "") if item is None and key[0] in MRERP_KINDS else None  # 可用值由下面 `choose` 核
         if told is None:
             frappe.throw(_("Invalid request"))
         seen.add(key)
