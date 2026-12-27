@@ -15,6 +15,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import frappe
 
+from pearnly_core.originals import attached
 from pearnly_cowork.access import scope, search_rules
 from pearnly_cowork.stocktake import access, service, upload_sheet
 from pearnly_cowork.stocktake.contracts import MAX_BYTES, MAX_UNCOMPRESSED_BYTES
@@ -174,8 +175,15 @@ def delete(task_ids):
     with service.atomic():
         for task_id in task_ids:
             task = service._task(task_id)
+            photos = attached.of(ENTRY, "task", task.name)  # loop-query: 一次删的任务数有界（上面 200）
             for doctype in (OPERATION, ENTRY, ITEM):
                 frappe.db.delete(doctype, {"task": task.name, "workspace": task.workspace})
             frappe.db.delete(TASK, {"name": task.name, "workspace": task.workspace})
+            attached.hand_over(photos, TASK, task.name)
             deleted.append(task.name)
     return {"deleted": len(deleted), "ids": deleted}
+
+
+def clear_deleted_photos():
+    """每天：任务已删、照片还没删成的接着删（`originals.attached`）。"""
+    attached.sweep(TASK)

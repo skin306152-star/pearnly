@@ -24,6 +24,7 @@ from frappe.utils import flt, now
 
 from pearnly_core.account import names as person_names
 from pearnly_core.desk import list_filters, scan_codes
+from pearnly_core.originals import attached
 from pearnly_erp_portal.access import guard, listing, rules
 from pearnly_erp_portal.masters import access as company_access
 from pearnly_erp_portal.masters import document_search, link_search, search_rules
@@ -1135,10 +1136,17 @@ def delete_count(name: str) -> dict:
     doc = _get(name)
     if doc.status != "Active":
         frappe.throw(_(CLOSED))
+    photos = attached.of(ENTRY, "count", doc.name)
     frappe.db.delete(ENTRY, {"count": doc.name})
     frappe.db.delete(ITEM, {"count": doc.name})
     count_state.write_document(doc, "delete")
+    attached.hand_over(photos, COUNT, doc.name)
     return {"ok": True}
+
+
+def clear_deleted_photos() -> None:
+    """每天：任务已删、照片还没删成的接着删（`originals.attached`）。"""
+    attached.sweep(COUNT)
 
 
 # ── 盘点记录（追加式） ──────────────────────────────────────────────────────
