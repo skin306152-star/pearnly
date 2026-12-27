@@ -31,6 +31,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 import zipfile
@@ -370,22 +371,20 @@ def prune(base: Optional[Path] = None, exe=None, *, rename: Callable = os.rename
 @contextmanager
 def writing(base: Optional[Path] = None, exe=None):
     """写一张单期间在安装目录里握着一个 :data:`WRITING` 文件（名字带进程号），「移除」看到别的进程握着的就先等（:func:`uninstall`）。
-    Windows 上文件随句柄一起消失（``O_TEMPORARY``），进程崩了也不会留下。不是装在我们目录里的那份不记；记不下照常写账。"""
+    临时文件，关掉就删；Windows 上随句柄一起消失，进程崩了也不会留下。不是装在我们目录里的那份不记；记不下照常写账。"""
     base = install_base() if base is None else base
-    handle, path = None, None
+    mark = None
     try:
         if installed_dir(base, exe) is not None:
-            path = Path(base) / f"{WRITING}{os.getpid()}-{uuid.uuid4().hex[:8]}"
-            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR | getattr(os, "O_TEMPORARY", 0))
+            mark = tempfile.NamedTemporaryFile(prefix=f"{WRITING}{os.getpid()}-", dir=base)
     except OSError as exc:
         log.info("云端写单标记没记下：%s", type(exc).__name__)
     try:
         yield
     finally:
-        if handle is not None:
+        if mark is not None:
             try:
-                os.close(handle)
-                path.unlink(missing_ok=True)
+                mark.close()
             except OSError as exc:
                 log.info("云端写单标记没收掉：%s", type(exc).__name__)
 
