@@ -247,15 +247,23 @@ tooling_check() {
 }
 
 tooling_note() {  # tooling_note <生产机的输出>
-  local rc
+  local rc checker
   rc=$(sed -n 's/^TOOLING_RC //p' <<<"$1")
-  if [[ -z "$rc" ]]; then say "部署工具核对：提交 $short 还没有这项预检，跳过"; return 0; fi
+  if [[ -z "$rc" ]]; then
+    # 有这项预检却没有结果（本机清单没生成、输出断了）不能当成通过
+    checker=$(git -C "$REPO" show "$sha:scripts/production/check-deploy-image.py" 2>/dev/null) || checker=
+    [[ "$checker" != *"--manifest"* ]] ||
+      stop "部署工具核对没跑成（没有结果）" "生产没动" "多半是本机没生成出文件清单：看上面的报错，修好后重跑"
+    say "部署工具核对：提交 $short 还没有这项预检，跳过"; return 0
+  fi
   sed -n 's/^TOOLING /  │ /p' <<<"$1"
+  # 预检自己崩溃时退出码也是 1：有 BLOCK 行才算核出问题
+  if [[ "$rc" == 1 ]] && ! grep -q '^TOOLING BLOCK ' <<<"$1"; then rc="1，没有 BLOCK 行"; fi
   case $rc in
     0) say "部署工具核对通过（旧文件部署时自动移走）" ;;
     1) stop "照现在这样部署会停在「同步工具」（上面 BLOCK 行）" "生产没动" \
          "宿主机的定时任务、服务或 SSH 授权还指着旧文件的：先把那一处改到新文件，再重跑" ;;
-    *) stop "部署工具核对没跑成（退出码 $rc）" "生产没动" "看上面的输出；恢复后重跑" ;;
+    *) stop "部署工具核对没跑成（退出码 ${rc}）" "生产没动" "看上面的输出；恢复后重跑" ;;
   esac
 }
 
@@ -337,7 +345,7 @@ exit \$rc" < "$tmp/scripts/production/check-tenant-config.py" 2> "$tmp/sites.jso
     0) say "租户配置对比通过" ;;
     1) rm -rf "$tmp"; stop "正式租户的配置与测试租户对不上（上面 BLOCK 行）" "生产没动" \
          "逐项核对：改租户配置，或在 scripts/impact/product-map/config.toml 改分类（走评审）后重跑；没有绕过开关" ;;
-    *) rm -rf "$tmp"; stop "租户配置对比没跑成（退出码 $rc）" "生产没动" "网络或生产机问题；恢复后重跑" ;;
+    *) rm -rf "$tmp"; stop "租户配置对比没跑成（退出码 ${rc}）" "生产没动" "网络或生产机问题；恢复后重跑" ;;
   esac
   liff_gate "$tmp"
   external_gate "$tmp"
@@ -364,7 +372,7 @@ external_gate() {
     0) say "站外设置对比通过" ;;
     1) stop "站外设置不对（上面 BLOCK 行）" "生产没动" \
          "改 Keycloak / LINE 后台 / fatcc.com 登记 / 解析后重跑，或在 scripts/impact/product-map/config.toml 改分类（走评审）；没有绕过开关" ;;
-    *) stop "站外设置对比没跑成（退出码 $rc）" "生产没动" "本机缺文件或输入读不出；看上面输出" ;;
+    *) stop "站外设置对比没跑成（退出码 ${rc}）" "生产没动" "本机缺文件或输入读不出；看上面输出" ;;
   esac
 }
 

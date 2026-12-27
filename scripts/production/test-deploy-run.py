@@ -433,7 +433,7 @@ class Driver(unittest.TestCase):
     def run_driver(self, *args, build='success', stage='success', remote_status='ok', candidate='success',
                    busy_server=False, attach_failures=0, flows=FLOWS_OK, base_flows='', changed='', on_main=True,
                    with_map=False, tooling=None, config_rc=0, liff_rc=0, dump=True, manual='', external=False, external_rc=0,
-                   external_facts=True, live=(f'{IMAGE} {OLD}',) * 3, plan_rc=0, started='STARTED 4242'):
+                   external_facts=True, live=(f'{IMAGE} {OLD}',) * 3, plan_rc=0, started='STARTED 4242', manifest_lost=False, docker_rc=0):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             repo, bin_dir = root / 'repo', root / 'bin'
@@ -473,12 +473,14 @@ case "$*" in
   *rev-list*) {f'echo {BASE}' if base_flows else ':'} ;;
   *"diff --name-only"*) printf '%s\n' {changed!r} ;;
   *show*deploy-run.sh) cat "{repo}/scripts/production/deploy-run.sh" ;;
+  *show*check-deploy-image.py) {f'cat "{HERE}/check-deploy-image.py"' if tooling is not None or manifest_lost else 'exit 128'} ;;
   *show*surfaces-plan.sh) cat "{repo}/scripts/production/surfaces-plan.sh" ;;
   *" archive "*keycloak/themes*) {f'tar -c -C "{HERE.parents[1]}" infrastructure/production infrastructure/keycloak/themes scripts/production scripts/impact scripts/check-product-map.py' if tooling is not None else 'exit 128'} ;;
   *" archive "*external-config-collect*) {f'tar -c -C "{repo}/ext" scripts' if external else 'exit 128'} ;;
   *" archive "*) {f'tar -c -C "{repo}" scripts/impact scripts/check-product-map.py scripts/production/check-tenant-config.py scripts/production/check-liff-endpoints.py' if with_map else 'exit 128'} ;;
 esac
 ''')
+            stub(bin_dir / 'docker', f'exit {docker_rc}\n')   # 部署工具预检要看正在跑的容器挂了什么：测试里没有
             stub(bin_dir / 'gh', f'''echo "gh $*" >> "{trace}"
 case "$1 $2" in
   "api repos/{{owner}}/{{repo}}/commits/{SHA}/status") {f'echo "{flows}"' if flows else ':'} ;;
@@ -748,6 +750,17 @@ esac
             result, _calls = self.run_driver('--dry-run', with_map=True, tooling=server)
             self.assertEqual(result.returncode, 1)
             self.assertIn('照现在这样部署会停在「同步工具」', result.stderr)
+            # 预检自己崩溃（退出码也是 1）不说成「上面 BLOCK 行」
+            clash.rmdir()
+            shutil.copy(HERE / 'deploy.sh', clash)
+            (server / 'scripts/production/old-name.sh').write_text('echo old\n')
+            result, _calls = self.run_driver('--dry-run', with_map=True, tooling=server, docker_rc=1)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('部署工具核对没跑成（退出码 1，没有 BLOCK 行）', result.stderr)
+            self.assertNotIn('照现在这样部署会停在', result.stderr)
+        result, _calls = self.run_driver('--dry-run', with_map=True, manifest_lost=True)  # 有这项预检、本机清单没生成：不当成跳过
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('部署工具核对没跑成（没有结果）', result.stderr)
         result, _calls = self.run_driver('--dry-run', with_map=True)  # 更早的标记没有这项
         self.assertIn('还没有这项预检，跳过', result.stdout)
 
