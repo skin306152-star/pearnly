@@ -126,6 +126,17 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
     for (const state of states || []) { status.state = state; [...heard].forEach(fn => fn()); }
     assert.equal(again, want);
   }
+  // D-155：手机系统不给相机时，「仅允许本次」自己变状态不算改回允许；LINE 里不听这一条（没有地址栏图标）
+  for (const [from, states, ua] of [['granted', ['prompt', 'granted']], ['prompt', ['granted', 'prompt', 'granted']], ['denied', ['prompt', 'granted']],
+    ['denied', ['granted'], 'Mozilla/5.0 (Linux; Android 13; wv) Line/14.1.0 LIFF']]) {
+    const heard = new Set(), status = { state: from, addEventListener: (_type, fn) => heard.add(fn), removeEventListener: (_type, fn) => heard.delete(fn) };
+    const page = fixture({ permission: async () => status, ...(ua ? { ua } : {}) });
+    let again = 0;
+    page.window.PearnlyScan.on_allowed(() => again++);
+    await flush();
+    for (const state of states) { status.state = state; [...heard].forEach(fn => fn()); }
+    assert.equal(again, 0, `${from} → ${states}${ua ? ' in LINE' : ''}`);
+  }
   // 提示接上权限变化：改回允许就重开一次；页面还在后台时不开，切回来才开；提示已被别的内容换掉（人改用手动输入）就不开
   for (const [hidden, connected, before, after] of [[false, true, 1, 1], [true, true, 0, 1], [false, false, 0, 0]]) {
     const heard = new Set(), status = { state: 'denied', addEventListener: (_type, fn) => heard.add(fn), removeEventListener: (_type, fn) => heard.delete(fn) };
