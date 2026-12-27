@@ -116,7 +116,9 @@ class LineAskTest(unittest.TestCase):
         side = mock.Mock(rows=lambda history: self.rows.get(history, []), title=lambda history: "ABC · " + history,
                          save=lambda history, answers: self.saved.append((history, answers)), search=lambda *a: [])
         redis = mock.Mock(make_key=lambda key: key, execute_command=command)
+        self.taken = {}  # 停在「被人撤回了」的票 → 撤掉的推送记录
         patches = [
+            mock.patch.object(save, "taken_back", side_effect=lambda name: self.taken.get(name, "")),
             mock.patch("pearnly_core.line_ui.outbox._store", return_value=redis),
             mock.patch("pearnly_core.line_ui.waiting._bound", return_value="a@x"),
             mock.patch("pearnly_core.line_ui.outbox._acting", return_value="a@x"),
@@ -966,6 +968,22 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual(self.pushed, ["H1"])                # 问完就存，不再出它的卡
         self.assertEqual(self.sent[-1], [{"type": "text", "text": "Saved"}])
         self.assertEqual([row["card"] for row in self.cards_sent()], ["H1", "H2"])
+
+    def test_a_ticket_taken_back_while_its_questions_were_open_is_not_saved_at_the_end(self):
+        """D-172 同类：点「保存」后在 LINE 里答题，期间别人推了又撤回：答完不推，回已撤回；问之前就撤回的照存（人点了「保存」就是要推）。"""
+        from pearnly_cowork.push.application import card_save
+
+        for name, before, after, pushed in (("H1", "", "PR-1", False), ("H2", "PR-0", "PR-0", True), ("H3", "PR-0", "PR-1", False)):
+            self.pushed = []
+            self.taken[name] = before
+            self.backend.docs = {name: [dict(PAY_OPEN, subject="purchase|" + name)]}
+            self.save_card(name)
+            self.taken[name] = after
+            with mock.patch.object(card_save, "outcome", return_value={"status": "", "docnum": "", "reason": "taken back"}), \
+                    mock.patch.object(save, "_edit", return_value={"type": "action", "action": {"type": "uri", "label": "Edit", "uri": "x"}}):
+                self.tap_saving("Cash")
+            self.assertEqual(self.pushed, [name] if pushed else [], name)
+            self.assertEqual(self.sent[-1][0]["text"], "Saved" if pushed else "taken back", name)
 
     def test_save_tapped_again_on_the_ticket_being_asked_or_queued_does_not_queue_it_twice(self):
         self.busy_save()

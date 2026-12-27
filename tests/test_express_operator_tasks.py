@@ -385,7 +385,9 @@ class TaskTests(unittest.TestCase):
                                              for n in range(150)], {}, "", None)
         found = self.tasks.waiting_documents()
         self.assertEqual((len(found), len({row["task"] for row in found})), (450, 3))
+        self.assertEqual([self.tasks.awaits(ids) for ids in (["d0-7"], ["x", "d2-149"], ["nope"], [])], [True, True, False, False])
         next(row for row in self.state["rows"] if row["name"] == found[0]["task"])["status"] = "stopped"
+        self.assertFalse(self.tasks.awaits(["d%s-7" % next(n for n in range(3) if found[0]["doc_id"].startswith(f"d{n}-"))]))
         self.assertEqual(len(self.tasks.waiting_documents()), 300)
 
     def test_a_document_waiting_for_the_computer_waits_in_the_queue_and_goes_in_once_it_can(self):

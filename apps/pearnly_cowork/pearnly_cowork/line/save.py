@@ -132,11 +132,32 @@ def _save(name, cancel=False):
     return result, _outcome(name) or None
 
 
-def reply(name, reply_token, cancel=False, ask=True):
-    """postback 入口：推出去了先三个点、等回执回结果（见模块说明）；停下回原因 + 快捷回复「编辑」。``cancel``：卡片「取消」。"""
+def taken_back(name) -> str:
+    """这张此刻是不是停在「被人撤回了」：撤掉的那条推送记录名，不是回空串。点「保存」、开始问题时记下，之后变了就是这中间被人撤回的。"""
+    from pearnly_cowork.push.application import card_save
+
+    return card_save.outcome(name).get("taken_back") or ""
+
+
+def _taken_since(name, before):
+    """从 ``before``（:func:`taken_back` 当时的值，None = 没记）到此刻之间被人撤回了：回要说的那句（已撤回 +【编辑】）；没有回 None。"""
+    from pearnly_cowork.push.application import card_save
+
+    now = taken_back(name) if before is not None else ""
+    return _stopped(name, card_save.outcome(name)["reason"]) if now and now != before else None
+
+
+def reply(name, reply_token, cancel=False, ask=True, before=None):
+    """postback 入口：推出去了先三个点、等回执回结果（见模块说明）；停下回原因 + 快捷回复「编辑」。``cancel``：卡片「取消」。
+    ``before``：保存前接着问题的，开始问时的 :func:`taken_back`——答题途中别人推了又撤回的不替他再推（D-172，同 ERP）。"""
     from pearnly_core import line
     from pearnly_core.line_ui import receipt as line_receipt
 
+    taken = None if cancel else _taken_since(name, before)
+    if taken:
+        line.reply(reply_token, [taken])
+        return
+    before = "" if cancel else taken_back(name)
     result, message = _save(name, cancel)
     if result.get("open") and not cancel and ask and _asked(name, reply_token):
         return  # 还要人选：在 LINE 里接着问，问完照这里存（D-116）
@@ -150,7 +171,8 @@ def reply(name, reply_token, cancel=False, ask=True):
                                  resume="pearnly_cowork.line.save.resume", owed="pearnly_cowork.line.save.owed",
                                  # 在等科目表的带上等的人：读好以后判出还要人选，续办（:func:`resume`）在 LINE 里接着问
                                  # 推出去的同样带上：停在「要人选」的接着问（:func:`_asked_or`）
-                                 args={"name": name, "to": _line_user()}, topics=topics)
+                                 # 点「保存」以后被人撤回的，续办不再推（``before``）
+                                 args={"name": name, "to": _line_user(), "before": before}, topics=topics)
     if not started:
         line.reply(reply_token, fallback)
         return
@@ -180,15 +202,19 @@ def _line_user() -> str:
     return (getattr(frappe.local, "pearnly_line_batch", None) or {}).get("to") or ""
 
 
-def resume(name, to=""):
+def resume(name, to="", before=None):
     """（`line_receipt` 的短任务，按发单人的身份与语言）推送回执到了、或科目表读好了：推出去了回结果（还在录入回 None 接着等）；
     还没推（在等科目表）就接着保存，停下回原因，又在等回 None。读好以后判出还要人选（``open``）：同点「保存」，在 LINE 里接着问
-    （`line.ask.questions_on_save`，题用等着的那张回复令牌回；``to``：等的人），问不了才回原因 +【编辑】（D-116）。"""
+    （`line.ask.questions_on_save`，题用等着的那张回复令牌回；``to``：等的人），问不了才回原因 +【编辑】（D-116）。
+    点「保存」以后推出去、又被人撤回的（票上清回「没推」，和在等科目表的看着一样）：回「已撤回」，不替他再推（``before``，D-172）。"""
     now = _outcome(name)
     if now:
         return _asked_or(name, to, now)
     if now is None:
         return None
+    taken = _taken_since(name, before)
+    if taken:
+        return [taken]
     result, message = _save(name)
     if result.get("wait") or message is None:
         return None

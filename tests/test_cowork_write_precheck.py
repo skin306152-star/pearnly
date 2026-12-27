@@ -1506,21 +1506,15 @@ class TakenBackMeanwhile(unittest.TestCase):
     """D-172：答题途中这张被人撤回了（票上清回「没推」）：答完不替他重推；没推过的、停在要人选的照旧推。"""
 
     def test_what_someone_took_back_is_not_pushed_again(self):
-        import datetime
-
-        now = datetime.datetime(2026, 12, 28, 2, 0)
-        taken = {"status": "cancelled", "reason": "push.withdrawn", "completed_at": now - datetime.timedelta(minutes=2)}
-        # 撤回以后又推、推之前就停在要人选的（只记原因，不改状态、不建推送记录）；隔天才来答的：照推
-        for status, last, pushed, why in ((None, taken, False, ""), ("failed", {"status": "failed", "reason": "x", "completed_at": now}, True, "x"),
-                                          (None, None, True, ""), (None, {**taken, "reason": "replaced"}, True, ""), ("manual", taken, True, "x"),
-                                          (None, taken, True, "choice_needed:party"),
-                                          (None, {**taken, "completed_at": now - datetime.timedelta(days=1)}, True, "")):
+        # 撤回以后又推、推之前就停在要人选的（只记原因，不改状态、不建推送记录）照推；隔多久才答完都一样，不按时间分
+        for status, last, pushed, why in ((None, "PR-1", False, ""), ("failed", "", True, "x"), (None, "", True, ""), ("manual", "PR-1", True, "x"),
+                                          (None, "PR-1", True, "choice_needed:party")):
             doc, sent = document(), []
             module, _calls, patcher = load(doc)
             doc.last_push_status, doc.last_push_reason, doc.name = status, why, "h1"
             object.__setattr__(doc, "get", lambda key, default=None, doc=doc: getattr(doc, key, default))
-            modules = {"pearnly_cowork.push.native": ns(service=ns(WITHDRAWN="push.withdrawn", now_utc=lambda: now)),
-                       "pearnly_cowork.push.native.service": ns(WITHDRAWN="push.withdrawn", now_utc=lambda: now),
+            modules = {"pearnly_cowork.push.native": ns(service=ns(taken_back=lambda name: last)),
+                       "pearnly_cowork.push.native.service": ns(taken_back=lambda name: last),
                        "pearnly_cowork.assistant.pending_api": ns(_reader=lambda *a: ""),
                        "pearnly_cowork.assistant.tools": ns(_push_one=lambda name, route_device="": sent.append(name) or {"status": "sent"}),
                        "pearnly_cowork.history.storage": ns(read=lambda name: doc),
@@ -1533,7 +1527,6 @@ class TakenBackMeanwhile(unittest.TestCase):
                         stack.enter_context(mock.patch.object(sys.modules[package], name, modules[f"{package}.{name}"], create=True))
                 frappe = sys.modules["frappe"]
                 stack.enter_context(mock.patch.object(frappe, "local", ns(), create=True))
-                stack.enter_context(mock.patch.object(frappe, "get_all", lambda doctype, **k: [ns(**last)] if last else [], create=True))
                 stack.enter_context(mock.patch.object(module.scope, "require", lambda *a: None, create=True))
                 module.resume("CO1", ["h1"])
             patcher.stop()

@@ -1113,6 +1113,13 @@ def waiting_documents() -> list:
     return [{"task": r.parent, "doc_id": r.doc_id, "reason": r.reason} for r in rows]
 
 
+def awaits(doc_ids) -> bool:
+    """这张单（``doc_ids``：它的几种编号）在不在开着的代录任务里等着交（同 :func:`waiting_documents` 的范围，只查这一张）。只读。"""
+    rows = frappe.get_all(DOCUMENT, filters={"parenttype": DOCTYPE, "doc_id": ["in", list(doc_ids)], "state": "queued",
+                                             "reason": ["in", [WAITING_FOR_CC, HANDING_IN]]}, pluck="parent", limit_page_length=20) if doc_ids else []
+    return bool(rows and frappe.get_all(DOCTYPE, filters={"name": ["in", rows], "status": ["in", ["queued", "running"]]}, pluck="name", limit_page_length=1))
+
+
 def sweep() -> None:
     """每分钟（两个产品都跑）：还有排着没交的（:data:`HANDING_IN`）、后台那一趟却中断了的（撞冲突、超时、部署重启），接着交。"""
     for name, left in Counter(item["task"] for item in waiting_documents() if item["reason"] == HANDING_IN).items():
@@ -1151,6 +1158,6 @@ def resume(name) -> dict:
     return view(doc)
 
 
-__all__ = ["CONTROL_ACTIONS", "DOCTYPE", "EXPIRED", "NOT_IN_TASK", "REHAND_SKIP", "STOP", "EVENT", "RESUMABLE", "STATUSES", "WAITING_FOR_CC", "answer", "answer_many", "rehand", "attach", "attention", "wake_waiting", "waiting_documents", "create", "delete", "expired", "expired_sessions", "listing",
+__all__ = ["CONTROL_ACTIONS", "DOCTYPE", "EXPIRED", "NOT_IN_TASK", "REHAND_SKIP", "STOP", "EVENT", "RESUMABLE", "STATUSES", "WAITING_FOR_CC", "answer", "answer_many", "rehand", "attach", "attention", "awaits", "wake_waiting", "waiting_documents", "create", "delete", "expired", "expired_sessions", "listing",
            "mark_running", "message_sent", "push_control", "read", "resume", "settle", "site_product", "sweep", "take_controls", "thread", "thread_note",
            "update", "view"]
