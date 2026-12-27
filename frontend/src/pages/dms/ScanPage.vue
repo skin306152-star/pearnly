@@ -64,6 +64,7 @@ let steady = 0;
 let settled = 0;
 let busy = false;
 let unwatch = () => {};
+let left = false;
 const sampler = document.createElement("canvas");
 sampler.width = SAMPLE_WIDTH;
 sampler.height = SAMPLE_HEIGHT;
@@ -154,11 +155,15 @@ async function startCamera(): Promise<void> {
     return;
   }
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
+    const opened = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
     });
+    // 授权窗开着时人已经离开这一页：不留着开着的相机
+    if (left) return opened.getTracks().forEach((track) => track.stop());
+    stream = opened;
   } catch (err) {
+    if (left) return;
     stage.value = "nocamera";
     // 是没有权限：人改回允许、或从设置切回来，自己接着拍，不用从聊天重新进
     if (err instanceof DOMException && err.name === "NotAllowedError") unwatch = onCameraBack(() => void startCamera());
@@ -207,6 +212,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  left = true;
   unwatch();
   stopCamera();
 });

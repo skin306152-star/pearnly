@@ -203,7 +203,7 @@ reason = "浏览器存储不可用（无痕窗口、存满）时按没有存过�
 
 [[allow]]
 file = "frontend/src/pages/dms/ScanPage.vue"
-match = "stream = await navigator.mediaDevices.getUserMedia({"
+match = "const opened = await navigator.mediaDevices.getUserMedia({"
 reason = "相机 / 视频能力探测与自动播放被浏览器拦下，按能力降级，不是代码错误"
 
 [[allow]]

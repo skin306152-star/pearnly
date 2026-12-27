@@ -30,6 +30,14 @@ const flush = () => new Promise((done) => setImmediate(done));
     document.dispatchEvent(new Event("visibilitychange")); document.dispatchEvent(new Event("visibilitychange"));
     assert.equal(calls, later);
   }
+  // 权限对象没有事件方法的浏览器：切回来照样叫
+  globalThis.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { permissions: { query: async () => ({ state: "denied" }) } } });
+  let calls = 0;
+  onCameraBack(() => calls++);
+  await flush();
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(calls, 1);
   console.log("OK");
 })().catch((error) => { console.error(error); process.exitCode = 1; });
 """

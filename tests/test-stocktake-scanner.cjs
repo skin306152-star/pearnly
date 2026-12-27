@@ -248,6 +248,22 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
     allowed = true; status.state = 'granted'; [...heard].forEach(fn => fn()); await flush();
     assert.equal(shown, want); assert.equal(again.box.is_visible, false); assert.equal(again.messages.length, 1);
   }
+  // 关掉第一个上传框、在第二个里又被拒：允许后只有第二个接着拍（提示弹窗是同一个、字也一样）
+  {
+    const heard = new Set(), status = { state: 'denied', addEventListener: (_type, fn) => heard.add(fn), removeEventListener: (_type, fn) => heard.delete(fn) };
+    let allowed = false;
+    const shown = [];
+    class Camera {
+      constructor(name) { this.dialog = { show: () => shown.push(name) }; }
+      render_stream() { return allowed ? Promise.resolve() : Promise.reject(Object.assign(new Error('x'), { name: 'NotAllowedError' })); }
+      show_for_desktop() { throw new Error('native message'); }
+    }
+    const twice = fixture({ ua: 'Mozilla/5.0 (Macintosh) Chrome/141', capture: Camera, permission: async () => status });
+    await new Camera('first').show_for_desktop(); await flush(); twice.box.hide();
+    await new Camera('second').show_for_desktop(); await flush();
+    allowed = true; status.state = 'granted'; [...heard].forEach(fn => fn()); await flush();
+    assert.deepEqual(shown, ['second']);
+  }
   console.log('PASS desktop photo capture failures use the same settings hint, and allowing the camera carries on');
   console.log('PASS two-frame decode, exact QR, pause/resume, torch, stream cleanup and late permission cancellation');
   console.log('PASS decoder format propagation, numeric QR and mixed-format stability');

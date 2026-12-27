@@ -7,7 +7,7 @@ export function onCameraBack(retry: () => void): () => void {
   const stop = () => {
     over = true;
     document.removeEventListener("visibilitychange", back);
-    status?.removeEventListener("change", changed);
+    status?.removeEventListener?.("change", changed);
   };
   const back = () => {
     if (over || document.visibilityState !== "visible") return;
