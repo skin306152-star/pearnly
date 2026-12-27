@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+import functools
 import re
 from dataclasses import replace
 from decimal import ROUND_HALF_UP, Decimal
@@ -556,6 +557,7 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
     from . import stock_costing, stock_recost
     recost: Dict = {}       # 链 → 重走的结果
     plain: Dict = {}        # 链 → 不重走时照旧算出来的链（旧凭证改不了时退回它）
+    solvers: Dict = {}      # 链 → 带着别的仓连带来的调入行新货值再走一遍
     digits = price_digits.places(account_dir)
     main = account_rules.main_location(account_dir)
     by_place = stock_chain.applies(account_dir)
@@ -627,10 +629,11 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
                 elif new.bal <= 0:
                     new = replace(new, bal=Decimal(0), val=Decimal(0))  # 当前批就是本单这一批：回到之前那一批出完的样子
         if first["DOCDAT"] and _later_rows(remaining[key], first, docnum):
+            solve = functools.partial(stock_recost.replay_without, account_dir, cards, key, {row["RECNO"] + 1 for row in rows}, first["DOCDAT"],
+                                      method=methods[key[0]], digits=digits, standard=stock_costing.standard_cost(account_dir, key[0]),
+                                      now=now, cascade=True)
             try:
-                result = stock_recost.replay_without(account_dir, cards, key, {row["RECNO"] + 1 for row in rows}, first["DOCDAT"],
-                                                     method=methods[key[0]], digits=digits,
-                                                     standard=stock_costing.standard_cost(account_dir, key[0]), now=now, cascade=True)
+                result = solve()
             except stock_recost.Left as left:
                 log.warning("void %s: cost chain of %s not replayed from %s: %s", docnum, key[0], first["DOCDAT"], left)
                 stock_recost.note_left(recorder, key[0], first["DOCDAT"], left.why)
@@ -643,7 +646,7 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
                     stock_recost.note_left(recorder, key[0], first["DOCDAT"], stock_recost.WHY_PERIOD)
                     result = None
             if result is not None:
-                recost[key], plain[key] = result, new
+                recost[key], plain[key], solvers[key] = result, new, lambda values, _since, solve=solve: solve(values=values)
                 new = replace(new, head=result.end.head, bal=result.end.bal, val=result.end.val, marked=result.end.marked)
         if legacy_gain:  # 已知限制（11-28）：旧版行没记写前指针，主档批号按库存卡写入顺序推（清过卡回 B/F），结存货值不受影响
             log.info("旧版盘盈行 · 作废 %s · 存货 %s · 仓 %s · 行上批号 %r · 主档批号按写入顺序回到 %r",
@@ -687,37 +690,38 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
             master_from[key[0]] = plain[key]
         del recost[key]
 
-    # 跨仓连带（12-26 真机 6c 的反向）：退回成本时窗口里调拨的调出行变了，同一张单的调入行跟着改，调入仓那条链从调入行起重走。
-    # 调入仓本单也在动、或那条链接不上的：这件货整件照旧按差额回
-    for key in [key for key, result in recost.items() if result.transfers]:
-        subs: Dict = {}
+    # 跨仓连带（12-26 真机 6c、12-27 真机 W3 的反向）：退回成本时窗口里调拨的调出行变了，同一张单的调入行跟着改，调入仓那条链接着重走，
+    # 再调出去的继续往下带。有一处接不上：这件货带着调拨的链都照旧按差额回
+    def onward(target):
+        chain = stock_chain.read(account_dir, {target}).get(target) if target[1] else None
+        if chain is None or not chain.kept or target in before:
+            raise stock_recost.Left(stock_recost.WHY_KIND, "transfer into a warehouse that cannot be replayed")
+        plain[target] = chain
+        return lambda values, since: stock_recost.replay_changed(
+            account_dir, cards, target, values, since, method=methods[target[0]], digits=digits,
+            standard=stock_costing.standard_cost(account_dir, target[0]), now=chain)
+
+    for code in dict.fromkeys(key[0] for key, result in recost.items() if result.transfers):
+        first = {key: result for key, result in recost.items() if key[0] == code}
         try:
-            into: Dict = {}
-            for card, _old, value in recost[key].transfers:
-                into.setdefault((key[0], str(card.raw.get("PEOPLE") or "").strip()), []).append((card, value))
-            for target, moved_rows in into.items():
-                chain = stock_chain.read(account_dir, {target}).get(target) if target[1] else None
-                if chain is None or not chain.kept or target in before or target in recost or target in subs:
-                    raise stock_recost.Left(stock_recost.WHY_KIND, "transfer into a warehouse this document also moves")
-                sub = stock_recost.replay_changed(
-                    account_dir, cards, target, {(card.docnum, int(str(card.raw.get("SEQNUM") or "0").strip() or 0)): value
-                                                 for card, value in moved_rows},
-                    min(card.raw["DOCDAT"] for card, _value in moved_rows), method=methods[key[0]], digits=digits,
-                    standard=stock_costing.standard_cost(account_dir, key[0]), now=chain)
-                if any(value for _day, _loc, value in sub.worth) and stock_location._file(account_dir, stock_location.TABLE) is not None:
-                    calendar = fiscal_period.load(account_dir)
-                    if calendar is None or any(value and calendar.locate(day) is None for day, _loc, value in sub.worth):
-                        raise stock_recost.Left(stock_recost.WHY_PERIOD, key[0])
-                subs[target] = (sub, chain)
+            found = stock_recost.carry(first, {key: solvers[key] for key in first}, onward)
+            if stock_location._file(account_dir, stock_location.TABLE) is not None:
+                calendar = fiscal_period.load(account_dir)
+                if any(value and (calendar is None or calendar.locate(day) is None) for result in found.values() for day, _loc, value in result.worth):
+                    raise stock_recost.Left(stock_recost.WHY_PERIOD, code)
         except stock_recost.Left as left:
-            log.warning("void %s: cost chain of %s not replayed: %s", docnum, key[0], left)
-            give_up(key, left.why)
+            log.warning("void %s: cost chain of %s not replayed: %s", docnum, code, left)
+            for at, key in enumerate([key for key, result in first.items() if result.transfers]):
+                give_up(key, left.why, said=at > 0)
             continue
-        for target, (sub, chain) in subs.items():
-            recost[target], plain[target] = sub, chain
-            after[target] = replace(chain, head=sub.end.head, bal=sub.end.bal, val=sub.end.val, marked=sub.end.marked)
-            carried.add(target)
-            tied.add(key[0])
+        tied.add(code)
+        for key, result in found.items():
+            if key in first and result is not first[key] and _same_chain(master_from[code], after[key]):   # 主档抄的就是这条链
+                master_from[code] = replace(after[key], head=result.end.head, bal=result.end.bal, val=result.end.val, marked=result.end.marked)
+            after[key] = replace(plain[key], head=result.end.head, bal=result.end.bal, val=result.end.val, marked=result.end.marked)
+            recost[key] = result
+            if key not in first:
+                carried.add(key)
     while recost:   # 旧凭证找不到该改的行：用到那张凭证的链照旧按差额回，其余照算
         try:
             groups = stock_recost.groups(account_dir, {key[0] for key in recost})

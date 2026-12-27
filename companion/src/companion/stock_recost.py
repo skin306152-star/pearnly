@@ -23,8 +23,8 @@ Express 手工存一张单，会当场把这件存货后面的旧出库重算，
 - GLJNLIT：被改出库 / 销货那张凭证的成本借贷两行各加差额（同科目几件货合成一行，只能按差额改）；旧进货的差额变了，存货借方与
   「ปรับต้นทุนโดยโปรแกรม」那一行跟着改，差额没了那一行打删除标记。
 - STLOC 的当期货值按**每张旧单自己的会计期**加减；总货值、分仓货值、批次链由 ``stock_costing.Book`` 收尾时一并记。
-别的行型（盘亏、调出、退供应商、客户退货……）的改法还没接：窗口里有它们无妨，但重走后它们的数要变（或退货前面有行变了）时，
-这条链不重走。
+- 分仓计价：旧调拨的调出成本变了，调入行与调入仓后面的行跟着改，再调出去的接着往下带，几个仓都行（:func:`carry`）。
+还不会改的行型：窗口里有它们无妨，重走后它们的数要变时这条链不重走。
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from __future__ import annotations
 import datetime as _dt
 from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import dbf
 
@@ -56,6 +56,7 @@ BACK_LIMIT = 400  # 先进先出往回找欠货的第一张，最多看这么多
 NOTE_DONE = "cost_recalculated"       # {"count": 改了几张旧单的成本, "docs": [[单号, 原成本, 新成本], …]}（清单最多 LISTED 条）
 NOTE_LEFT = "cost_not_recalculated"   # [{"code": 存货, "from": "YYYY-MM-DD", "why": 原因码}, …]
 LISTED = 50
+CARRY_ROUNDS = 60   # 跨仓连带最多传这么多轮（一条不绕圈的调拨链有几张调拨就传几轮）
 
 WHY_UNEXPLAINED = "unexplained"   # 账上现有的数按规则走不出来
 WHY_LONG = "too_many_rows"
@@ -87,6 +88,9 @@ class Left(Exception):
     def __init__(self, why: str, detail: str = "", voucher: str = ""):
         super().__init__(f"{why}: {detail}" if detail else why)
         self.why, self.voucher = why, voucher
+
+
+Values = Dict[Tuple[str, int], Decimal]   # (调拨单号, 行号) → 调入行的新货值
 
 
 def _q2(value) -> Decimal:
@@ -249,8 +253,9 @@ def _same(seen: stock_replay.Seen, card: Card, has_change: bool) -> bool:
 
 def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, digits: int, standard: Decimal,
            mine: List[Tuple[stock_replay.Move, stock_chain.Chain]], back: bool, owed: bool,
-           now: Optional[stock_chain.Chain] = None, cascade: bool = False) -> Optional[Result]:
+           now: Optional[stock_chain.Chain] = None, cascade: bool = False, values: Optional[Values] = None) -> Optional[Result]:
     """这条链重走一遍 → 要改的旧行与走完的链；不需要重走回 None；不能重走抛 :class:`Left`。
+    ``values``：别的仓连带过来的调入行新货值（:func:`carry`）。
 
     ``mine``：本单在这条链上的各行与各自写前的链（``Book`` 已经按它的位置算好的）；``back``：本单的行后面还有行；
     ``owed``：先进先出、本单有进货、链此刻欠着货；``now``：这条链写这张单之前在账上的样子。"""
@@ -275,6 +280,7 @@ def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, 
                              lot=min(own_lots) if own_lots else "")
     window = sorted([*earlier, *old], key=lambda card: card.move.head)
     if not window:
+        _found({}, values)
         return None
     if len(window) > LIMIT:
         raise Left(WHY_LONG, f"{len(window)} rows")
@@ -294,6 +300,7 @@ def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, 
     else:   # 本单的第一行排在最前：从它写前的链起
         chain0 = next(before for move, before in mine if move.head == first_own)
         chain0, lots0 = _lots_after(account_dir, cards, slot, chain0) if method == stock_chain.FIFO else (chain0, [])
+    window, lots0 = _revalued(window, chain0, lots0, values, method, digits)
     seen, end, left = _walk(window, own_moves, chain0, lots0, method=method, digits=digits, standard=standard)
     result = Result(end, left, {})
     for one in seen:
@@ -384,7 +391,8 @@ def _not_behind_the_lot_in_use(window: List[Card], own_moves, now: Optional[stoc
 
 
 def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since, *, method: str, digits: int,
-                   standard: Decimal, now: Optional[stock_chain.Chain] = None, cascade: bool = False) -> Optional[Result]:
+                   standard: Decimal, now: Optional[stock_chain.Chain] = None, cascade: bool = False,
+                   values: Optional[Values] = None) -> Optional[Result]:
     """作废：把 ``gone``（行号，1 起）这几行拿掉，这条链从它们的第一行起重走 → 要改的旧行与走完的链；后面没有别的行回 None。
     Express 作废补录的单，后面旧单的成本与凭证全部退回（12-26 真机 a3 / s2 / k4 / f3 / f4）。同样先证明现有的数（连同要作废的行）走得出来。"""
     window = read_cards(account_dir, cards, slot, since, method=method, digits=digits)
@@ -394,6 +402,7 @@ def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since
     window = [card for card in window if card.move.head >= lost[0].move.head]
     kept = [card for card in window if card.number not in gone]
     if not kept:
+        _found({}, values)
         return None
     if len(window) > LIMIT:
         raise Left(WHY_LONG, f"{len(window)} rows")
@@ -401,7 +410,8 @@ def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since
     by_number = {card.number: card for card in window}
     chain, lots = _explained(account_dir, cards, slot, window, now, method=method, digits=digits, standard=standard)
     heads = {card.move.head for card in lost}
-    seen, end, left = _walk(kept, [], chain, [lot for lot in lots if lot.head not in heads], method=method, digits=digits, standard=standard)
+    kept, lots = _revalued(kept, chain, [lot for lot in lots if lot.head not in heads], values, method, digits)
+    seen, end, left = _walk(kept, [], chain, lots, method=method, digits=digits, standard=standard)
     result = Result(end, left, {})
     for one in seen:
         _diff(by_number[one.move.ref], one, result, digits, has_change)
@@ -411,39 +421,118 @@ def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since
     return result
 
 
-def replay_changed(account_dir, cards: stock_chain.Cards, slot, values: Dict[Tuple[str, int], Decimal], since, *, method: str, digits: int,
+def replay_changed(account_dir, cards: stock_chain.Cards, slot, values: Values, since, *, method: str, digits: int,
                    standard: Decimal, now: Optional[stock_chain.Chain] = None) -> Result:
     """跨仓连带：调出行的成本变了，调入仓这条链从调入行起重走 → 要改的旧行与走完的链。``values``：(调拨单号, 行号) → 调入行的新货值
     （= 同一张单调出行的新成本）；``since``：最早那张调拨的日期。先证明现有的数走得出来；调入行找不到抛 :class:`Left`。
-    真机 6c：补录让 01 仓调出成本 500 → 1,250（先进先出 2,000），调入行同改，02 仓后面的出库 300 → 750（1,200），凭证同改。"""
+    真机 6c：补录让 01 仓调出成本 500 → 1,250（先进先出 2,000），调入行同改，02 仓后面的出库 300 → 750（1,200），凭证同改。
+    这个仓后面再调出去的（真机 W3：01 → 02 → 03）由 :func:`carry` 接着往下带。"""
     window = read_cards(account_dir, cards, slot, since, method=method, digits=digits)
-
-    def key(card: Card) -> Tuple[str, int]:
-        return card.docnum, int(str(card.raw.get("SEQNUM") or "0").strip() or 0)
-
-    hits = [at for at, card in enumerate(window) if card.posopr == TRANSFER_IN and key(card) in values]
-    if len(hits) != len(values):
-        raise Left(WHY_UNEXPLAINED, "the line the transfer came in on is not on the card")
-    window = window[hits[0]:]
+    first = next((at for at, card in enumerate(window) if card.posopr == TRANSFER_IN and _line_key(card) in values), None)
+    if first is None:
+        _found({}, values)
+    window = window[first:]
+    if method == stock_chain.FIFO:   # 调入的这一批先补了前面卖超的出库：那几张的成本也跟着变，从欠货的第一张起
+        window = [*_owed_from(account_dir, cards, slot, window[0].raw["DOCDAT"], window[0].move.head, method=method, digits=digits), *window]
     if len(window) > LIMIT:
         raise Left(WHY_LONG, f"{len(window)} rows")
     has_change = all("VALCHG" in card.raw for card in window)
     chain, lots = _explained(account_dir, cards, slot, window, now, method=method, digits=digits, standard=standard)
-    fresh = []
-    for card in window:
-        if card.posopr == TRANSFER_IN and key(card) in values:
-            value = _q2(values[key(card)])
-            card = Card(card.number, card.raw, replace(card.move, value=value, price=stock_chain.lot_price(value, card.move.qty, digits)))
-        fresh.append(card)
+    fresh, lots = _revalued(window, chain, lots, values, method, digits)
     by_number = {card.number: card for card in fresh}
     seen, end, left = _walk(fresh, [], chain, lots, method=method, digits=digits, standard=standard)
     result = Result(end, left, {})
     for one in seen:
         _diff(by_number[one.move.ref], one, result, digits, has_change)
     _no_return_after_a_change(fresh, result, method)
-    if any(card.posopr == TRANSFER_OUT for card, _old, _new in result.transfers):
-        raise Left(WHY_KIND, "a second transfer follows the one whose cost changed")   # 再往下一个仓连带：没有样本，不走
     return result
+
+
+def _line_key(card: Card) -> Tuple[str, int]:
+    return card.docnum, int(str(card.raw.get("SEQNUM") or "0").strip() or 0)
+
+
+def _found(seen, values: Optional[Values]) -> None:
+    if set(values or {}) - set(seen):
+        raise Left(WHY_UNEXPLAINED, "the line the transfer came in on is not on the card")
+
+
+def _revalued(window: List[Card], chain: stock_chain.Chain, lots: List[stock_chain.Lot], values: Optional[Values], method: str,
+              digits: int) -> Tuple[List[Card], List[stock_chain.Lot]]:
+    """窗口里被连带的调入行换成新货值；先进先出排在后面、还没轮到的那几批（从账上读来的旧货值）一起换。"""
+    if not values:
+        return window, lots
+    out, moves = [], {}
+    for card in window:
+        key = _line_key(card)
+        if card.posopr == TRANSFER_IN and key in values:
+            value = _q2(values[key])
+            card = Card(card.number, card.raw, replace(card.move, value=value, price=stock_chain.lot_price(value, card.move.qty, digits)))
+            moves[key] = card.move
+        out.append(card)
+    _found(moves, values)
+    fresh = {move.head: move for move in moves.values()}
+    if method == stock_chain.FIFO and chain.head in fresh:   # 起点就在这一批上、已经出过几件：出过的那几件不在窗口里，跟不上
+        raise Left(WHY_UNEXPLAINED, "the lot that came in was in use before the first row")
+    return out, [lot._replace(value=fresh[lot.head].value, price=fresh[lot.head].price) if lot.head in fresh else lot for lot in lots]
+
+
+def carry(first: Dict[tuple, Result], solvers: Dict[tuple, Callable], more: Callable, own: Iterable[Tuple[Any, str, str]] = ()) -> Dict[tuple, Result]:
+    """跨仓连带，几个仓都行：一条链里调出行的成本变了，同一张单的调入行换成新货值、调入仓的链重走；那个仓后面又调出去的接着往下带，
+    直到没有新的变化（12-26 真机 6c 两个仓、12-27 真机 W3 三个仓）→ 各条链最后的结果。
+
+    ``first``：本单自己动的链各自重走的结果（同一件货）；``solvers``：链 → ``(连带来的新货值, 最早那张调拨的日期) → Result``，
+    ``more(链)`` 给出本单没动的仓的；``own``：本单自己的调拨 (日期, 调出仓, 调入仓)。
+    同一天里几张调拨绕成圈（01 → 02 又 02 → 01）时谁先谁后定不了（当天调入都排在调出前面），没有样本：抛 :class:`Left`。"""
+    results, given = dict(first), {}
+    solvers = dict(solvers)
+    for _round in range(CARRY_ROUNDS):
+        wanted: Dict[tuple, Tuple[Values, Any]] = {}
+        hops = list(own)
+        for slot, result in results.items():
+            for card, _old, new in result.transfers:
+                if card.posopr != TRANSFER_OUT:
+                    continue
+                target, day = str(card.raw.get("PEOPLE") or "").strip(), card.raw["DOCDAT"]
+                values, since = wanted.get((slot[0], target), ({}, day))
+                wanted[slot[0], target] = ({**values, _line_key(card): new}, min(since, day))
+                hops.append((day, slot[1], target))
+        _no_circle(hops)
+        stale = [slot for slot in {**wanted, **given} if wanted.get(slot, ({}, None))[0] != given.get(slot, ({}, None))[0]]
+        if not stale:
+            return {slot: result for slot, result in results.items() if slot in first or slot in given}
+        for slot in stale:
+            values, since = wanted.get(slot, ({}, None))
+            if slot not in solvers:
+                solvers[slot] = more(slot)
+            result = None
+            if values or slot in first:
+                result = solvers[slot](values, since)
+            given[slot] = (values, since)
+            if not values:
+                del given[slot]
+            if result is None:
+                results.pop(slot, None)
+            else:
+                results[slot] = result
+    raise Left(WHY_LONG, "transfers do not settle")
+
+
+def _no_circle(hops: List[Tuple[Any, str, str]]) -> None:
+    """同一天的调拨连起来不能回到出发的仓。"""
+    days: Dict[Any, Dict[str, set]] = {}
+    for day, source, target in hops:
+        days.setdefault(day, {}).setdefault(source, set()).add(target)
+    for ways in days.values():
+        for start in ways:
+            seen, ahead = set(), list(ways[start])
+            while ahead:
+                place = ahead.pop()
+                if place == start:
+                    raise Left(WHY_KIND, "transfers of one day go round in a circle")
+                if place not in seen:
+                    seen.add(place)
+                    ahead += ways.get(place, ())
 
 
 def _owed_from(account_dir, cards, slot, docdat, first_own: str, *, method: str, digits: int, lot: str = "") -> List[Card]:

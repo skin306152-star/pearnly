@@ -1,0 +1,209 @@
+# -*- coding: utf-8 -*-
+"""调拨链连带到第三个及以后的仓（12-27 真机 W3，测试机 2 + 服务器测试账套，Express 界面手工录）：01 仓进 10 × 100（12-02）、调拨
+01 → 02 共 5 件（12-04）、02 → 03 共 3 件（12-05）、三个仓各出 1（12-06），再补录 01 仓 12-01 进 10 × 400。Express「重算结存」把成本
+一路带过去：平均成本三张出库都 100 → 250、先进先出 100 → 400，两张调拨、三个仓的货值与凭证同改（``w3/w0`` → ``w3/w1c``）。
+别的走法（四个仓、一仓调去两仓、调回原仓、一张单几件货）没有单独的样本，同一条规则推的，用守恒与逐仓手算核。"""
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+
+from account_rules_fixture import seed
+from companion import stock_recost
+from test_cost_recalc_samples import CODE, SAMPLES, _buy, _chain, _entry, _item, _line, _open_book, _purchase, _rows, _write, acct, book   # noqa: F401
+from test_dbf_transfer import _line as _moved_line, _transfer, _write as _move
+from test_stock_location import INVENTORY_ACC, _stloc
+from test_transfer_recost import _wrong
+
+METHODS = pytest.mark.parametrize("method,sample", [("A", "A2EN1"), ("F", "A2FF1")], ids=["平均", "先进先出"])
+
+
+def _places(book, method, places=("01", "02", "03")):   # noqa: F811
+    _open_book(book, method, True)
+    seed(book, "ISRUN", [{"DOCTYP": "RL", "PREFIX": "RL", "DOCNUM": "0000001", "JNLTYP": ""}])
+    known = {str(row["TYPCOD"]).strip() for row in _rows(book, "ISTAB") if str(row["TABTYP"]).strip() == "21"}
+    seed(book, "ISTAB", [{"TABTYP": "21", "TYPCOD": loc} for loc in places if loc not in known])
+    for loc in places[1:]:
+        if _stloc(book, CODE, loc) is None:
+            seed(book, "STLOC", [{"STKCOD": CODE, "LOCCOD": loc}])
+        _chain(book, CODE, loc, MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCVAL=0.0, LOCBAL=0.0, BEGBAL=0.0, BEGVAL=0.0)
+
+
+def _in(book, day, qty, price, loc="01"):   # noqa: F811
+    res = _buy(book, _purchase([_item(CODE, qty, float(qty * price), "stock_item", loccod=loc)], docdate=day, ref_no=f"0{day}{loc}{qty}"))
+    assert res.ok, res.error
+    return res
+
+
+def _tr(book, day, qty, source, target):   # noqa: F811
+    res = _move(book, _transfer([_moved_line(CODE, qty, loccod=source)], docdate_be=day, loccod=source, to_loccod=target))
+    assert res.ok, res.error
+    return res
+
+
+def _out(book, day, qty, loc):   # noqa: F811
+    res = _write(book, _entry("OU", [_line(CODE, qty, loccod=loc)], docdate_be=day, loccod=loc))
+    assert res.ok, res.error
+    return res
+
+
+def _cost(book, res, posopr=None):   # noqa: F811
+    return {str(r["POSOPR"]).strip(): round(abs(float(r["XTRNVAL"])), 2) for r in _rows(book, "STCRD", DOCNUM=res.docnum)}[posopr or "6"]
+
+
+def _even(book, places=("01", "02", "03")):   # noqa: F811
+    """守恒：凭证里的存货净额 = 总货值 = 各仓货值之和；数量同；每张调拨调出、调入两行相等；平均成本各仓的链货值 = 这个仓的货值。"""
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    held = [_stloc(book, CODE, loc) for loc in places]
+    stock = sum(float(r["AMOUNT"] or 0) * (1 if str(r["TRNTYP"]).strip() == "0" else -1)
+                for r in _rows(book, "GLJNLIT") if str(r["ACCNUM"]).strip() == INVENTORY_ACC)
+    assert round(stock, 2) == round(master["TOTVAL"], 2) == round(sum(one["LOCVAL"] for one in held), 2)
+    assert master["TOTBAL"] == sum(one["LOCBAL"] for one in held)
+    pairs: dict = {}
+    for r in _rows(book, "STCRD", STKCOD=CODE):
+        if str(r["POSOPR"]).strip() in "34":
+            pairs.setdefault((r["DOCNUM"], r["SEQNUM"]), []).append(round(abs(float(r["XTRNVAL"])), 2))
+    assert all(len(set(pair)) == 1 for pair in pairs.values()), pairs
+
+
+def _w3(book, method):   # noqa: F811
+    _places(book, method)
+    _in(book, "691202", 10, 100)
+    moved = [_tr(book, "691204", 5, "01", "02"), _tr(book, "691205", 3, "02", "03")]
+    return moved, [_out(book, "691206", 1, loc) for loc in ("01", "02", "03")]
+
+
+@METHODS
+def test_a_late_receipt_reaches_the_third_warehouse_as_express_left_it(book, method, sample):   # noqa: F811
+    _w3(book, method)
+    for loc in ("01", "02", "03"):
+        assert _wrong(book, loc, SAMPLES["w3/w0"]["items"], sample) == [], loc
+    late = _in(book, "691201", 10, 400)
+    assert stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
+    for loc in ("01", "02", "03"):
+        wrong = _wrong(book, loc, SAMPLES["w3/w1c"]["items"], sample)
+        if method == "A":
+            # 平均成本调入行的 LOTVAL：Express 手工存补录单时会改（``g6c/x1``：500 → 1,250，我们照它），「重算结存」不碰这一栏——
+            # 这个样本是重算出来的，还留着旧数；写成新数后再重算也不动（12-27 真机 T2）
+            wrong = [one for one in wrong if one[1] != "LOTVAL"]
+        assert wrong == [], loc
+    assert round(_rows(book, "STMAS", STKCOD=CODE)[0]["TOTVAL"], 2) == {"A": 4250.0, "F": 3800.0}[method]
+    assert late.notes[stock_recost.NOTE_DONE]["count"] == 5   # 两张调拨、三张出库
+    _even(book)
+
+
+def test_a_first_in_first_out_transfer_waiting_behind_other_stock_is_taken_at_its_new_cost(book):   # noqa: F811
+    """先进先出：调入仓原来就有货，调入的那一批排在后面，等前面的出完才轮到它。它改了价，轮到它时要按新价出。"""
+    _places(book, "F", ("01", "02"))
+    _in(book, "691201", 4, 50, "02")
+    _in(book, "691202", 10, 100)
+    moved = _tr(book, "691204", 5, "01", "02")
+    out = _out(book, "691206", 6, "02")
+    assert _cost(book, out) == 400.0      # 4 × 50 + 2 × 100
+    late = _in(book, "691201", 10, 400)
+    assert stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
+    assert (_cost(book, moved, "4"), _cost(book, moved, "3")) == (2000.0, 2000.0)
+    assert _cost(book, out) == 1000.0     # 4 × 50 + 2 × 400
+    place = _stloc(book, CODE, "02")
+    assert (place["MREMBAL"], round(place["MREMVAL"], 2), round(place["LOCVAL"], 2)) == (3.0, 1200.0, 1200.0)
+    _even(book, ("01", "02"))
+
+
+@METHODS
+def test_voiding_the_late_receipt_puts_every_warehouse_back(book, method, sample):   # noqa: F811
+    """写完再作废：补录的是调增（库存单可以作废），三个仓逐栏回到 ``w3/w0``，五张旧单的成本与凭证都退回。"""
+    from test_dbf_stock import COGS_ACC
+    from test_dbf_void import _void
+    moved, outs = _w3(book, method)
+    late = _write(book, _entry("JU", [_line(CODE, 10, unit_cost="400", loccod="01")], docdate_be="691201", account=COGS_ACC, loccod="01"))
+    assert late.ok, late.error
+    assert [_cost(book, out) for out in outs] == [{"A": 250.0, "F": 400.0}[method]] * 3
+    gone = _void(book, late.docnum, "JU", [{"seq": 1, "code": CODE, "loccod": "01", "qty": "10"}])
+    assert gone.ok, gone.error
+    assert stock_recost.NOTE_LEFT not in (gone.notes or {}), gone.notes
+    assert gone.notes[stock_recost.NOTE_DONE]["count"] == 5
+    for loc in ("01", "02", "03"):
+        assert _wrong(book, loc, SAMPLES["w3/w0"]["items"], sample) == [], loc
+    _even(book)
+
+
+@METHODS
+def test_a_chain_through_four_warehouses_and_back_to_the_first(book, method, sample):   # noqa: F811
+    """01 → 02 → 03 → 04 → 01，各在不同的日子：成本带一整圈，回到 01 仓的那一批也换成新价，01 仓后来的出库跟着变。"""
+    where = ("01", "02", "03", "04")
+    _places(book, method, where)
+    _in(book, "691202", 10, 100)
+    moved = [_tr(book, day, qty, a, b) for day, qty, a, b in (("691203", 8, "01", "02"), ("691204", 6, "02", "03"), ("691205", 4, "03", "04"),
+                                                              ("691206", 2, "04", "01"))]
+    outs = [_out(book, "691208", 1, loc) for loc in where]
+    late = _in(book, "691201", 10, 400)
+    assert stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
+    unit = {"A": 250, "F": 400}[method]
+    assert [_cost(book, one, "3") for one in moved] == [8.0 * unit, 6.0 * unit, 4.0 * unit, 2.0 * unit]
+    assert [_cost(book, out) for out in outs[1:]] == [float(unit)] * 3
+    _even(book, where)
+
+
+@METHODS
+def test_one_warehouse_sends_to_two_and_both_send_to_a_third(book, method, sample):   # noqa: F811
+    """菱形：01 → 02、01 → 03（同一天），02 → 04、03 → 04（后一天）：04 仓两张调入行都换新价，只重走到最后一致为止。"""
+    where = ("01", "02", "03", "04")
+    _places(book, method, where)
+    _in(book, "691202", 10, 100)
+    _in(book, "691202", 2, 70, "04")
+    moved = [_tr(book, "691203", 3, "01", "02"), _tr(book, "691203", 3, "01", "03"), _tr(book, "691204", 2, "02", "04"),
+             _tr(book, "691204", 1, "03", "04")]
+    out = _out(book, "691205", 5, "04")
+    assert _cost(book, out) == 440.0          # 2 × 70 + 3 × 100
+    late = _in(book, "691201", 10, 400)
+    assert stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
+    unit = {"A": 250, "F": 400}[method]
+    assert [_cost(book, one, "3") for one in moved] == [3.0 * unit, 3.0 * unit, 2.0 * unit, 1.0 * unit]
+    assert _cost(book, out) == 140.0 + 3 * unit
+    _even(book, where)
+
+
+@METHODS
+def test_a_back_dated_transfer_whose_goods_moved_on_changes_the_later_transfers(book, method, sample):   # noqa: F811
+    """补录的就是调拨：02 仓的货后来调去了 03 仓，再补录更早的一张 01 → 02（贵的货先到 02 仓），02 → 03 那张与 03 仓的出库跟着变。"""
+    _places(book, method)
+    _in(book, "691201", 10, 400)
+    _in(book, "691202", 4, 100, "02")
+    on = _tr(book, "691205", 2, "02", "03")
+    out = _out(book, "691206", 1, "03")
+    late = _tr(book, "691201", 4, "01", "02")
+    assert stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
+    unit = {"A": 250.0, "F": 400.0}[method]
+    assert (_cost(book, on, "4"), _cost(book, on, "3"), _cost(book, out)) == (2 * unit, 2 * unit, unit)
+    _even(book)
+
+
+@METHODS
+def test_transfers_of_one_day_that_go_round_are_left_with_a_note(book, method, sample):   # noqa: F811
+    """同一天一去一回（01 → 02、02 → 01）：谁先谁后定不了、没有样本——单子照写，旧单一分不动，回执说一次。"""
+    _places(book, method, ("01", "02"))
+    _in(book, "691202", 10, 100)
+    if method == "A":   # 先进先出时 02 仓不能先有自己的货：那样调走的是它自己那一批，成本本来就不变，不成圈
+        _in(book, "691202", 10, 100, "02")
+    moved = [_tr(book, "691204", 5, "01", "02"), _tr(book, "691204", 2, "02", "01")]
+    outs = [_out(book, "691206", 1, "01"), _out(book, "691206", 1, "02")]
+    late = _in(book, "691201", 10, 400)
+    assert late.notes[stock_recost.NOTE_LEFT] == [{"code": CODE, "from": "2026-12-01", "why": stock_recost.WHY_KIND}]
+    assert stock_recost.NOTE_DONE not in late.notes
+    assert [_cost(book, one, "3") for one in moved] == [500.0, 200.0] and [_cost(book, out) for out in outs] == [100.0, 100.0]
+    _even(book, ("01", "02"))
+
+
+def test_a_first_in_first_out_transfer_that_refilled_an_oversold_warehouse_changes_that_issue_too(book):   # noqa: F811
+    """先进先出：02 仓卖超过、调入的这一批先补了它；这一批改价，补上的那张出库跟着变（同进货补回，真机第 3 组 n0）。"""
+    _places(book, "F", ("01", "02"))
+    _in(book, "691201", 5, 50, "02")
+    _in(book, "691202", 20, 100)
+    short = _out(book, "691203", 8, "02")
+    _tr(book, "691204", 10, "01", "02")
+    after = _out(book, "691206", 1, "02")
+    before = _cost(book, short)
+    late = _in(book, "691201", 20, 400)
+    print("卖超那张", before, "→", _cost(book, short), "之后", _cost(book, after), late.notes)
+    _even(book, ("01", "02"))

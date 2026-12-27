@@ -418,7 +418,7 @@ def _recost(account_dir, docnum, docdat, own, chains, place_lots, place_values, 
         book.place_values[key] = place_values.get(key, Decimal(0))
         book.master_slot[key[0]] = shown_at.get(key[0], key)
     settled = book.finish()
-    for key in book.mine:
+    for key in book.place_values:   # 本单两个仓，加上旧调拨接着带到的别的仓
         chains[key], place_lots[key], place_values[key] = book.chains[key], book.lots.get(key, []), book.place_values[key]
     if settled.entries:
         rec.extend(glbal_mark.ops(account_dir, settled.entries))   # 改到的旧凭证：科目余额对应格标待重算（调拨自己不过账）

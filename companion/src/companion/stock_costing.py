@@ -448,72 +448,65 @@ class Book:
         跟着重算（``stock_recost``：补录以前日期、排到当天已有行之前、先进先出卖超后进货），旧库存卡与旧凭证的改动记进同一个记录器，
         走完的链、总货值、分仓货值并进本单的。不需要重算的单什么都不读。重算不了的链照旧（回执记一条），不拦单。
         ``located``：调用方会把 ``moves`` 记进各仓结存（没带仓位的老载荷不记：旧行的货值变动没处落，这样的链不重算）。"""
-        from . import stock_recost, stock_replay, stock_sale
-
-        from . import fiscal_period
+        from . import stock_recost, stock_sale
 
         out = Finish()
         if self.rec is None or not self.mine:
             return out
         results: Dict[Slot, Any] = {}
         tied: set = set()   # 有跨仓连带的存货：它的几条链要么都改、要么都不改
-        calendar = None
+        first: Dict[str, Dict[Slot, Any]] = {}   # 存货 → 本单自己动的各条链重走的结果
+        solvers: Dict[Slot, Any] = {}
         for slot, rows in self.mine.items():
             code, method = slot[0], self.methods[slot[0]]
             if slot in self.declined:   # 后面有旧行，却连起点都接不上：不重算，照样说一声
                 stock_recost.note_left(self.rec, code, self.docdat, stock_recost.WHY_UNEXPLAINED)
                 continue
             heads = {lot_number(self.docdat, row.order[0], row.order[1], row.order[2]): row for row in rows}
-            first = min(row.order for row in rows)
-            back = slot in self.back or any(row.order > first for row in self.day.get(slot, ()))
+            before = min(row.order for row in rows)
+            back = slot in self.back or any(row.order > before for row in self.day.get(slot, ()))
             owed = method == stock_chain.FIFO and self.opened[slot].marked and \
                 any(row.qty > 0 and row.order[0] == S.STCRD_POSOPR_PURCHASE for row in rows)
+            solve = self._solver(slot, heads, back, owed)
             if not (back or owed):
+                solvers[slot] = solve
                 continue
-            mine = [(stock_replay.Move(head, row.qty, row.value if row.qty > 0 else Decimal(0), row.price), self.befores[slot][head])
-                    for head, row in heads.items()]
             try:
-                result = stock_recost.replay(self.account_dir, self.cards, slot, self.docdat, method=method, digits=self.digits,
-                                             standard=self.standards.get(code, Decimal(0)), mine=mine, back=back, owed=owed,
-                                             now=self.opened[slot], cascade=True)
-                if result is None:
-                    continue
-                for head, row in heads.items():   # 本单自己的行重走出来要与已经记的一样（凭证已经照它算了）
-                    seen = result.own[head]
-                    same = abs(seen.cost - row.value) <= _CENT / 2 if row.qty < 0 else abs(seen.change - self.line_changes.get(head, 0)) <= _CENT / 2
-                    if not same:
-                        raise stock_recost.Left(stock_recost.WHY_OWN, head)
-                # 旧行的货值变动要记进它自己那一期的各仓货值：记不了（日期不在会计日历里、这张单不记各仓结存）就不重算，
-                # 不让总货值与各期货值对不上
-                # 跨仓连带（12-26 真机 6c）：窗口里调拨的调出行成本变了，同一张单的调入行跟着改，调入仓那条链从调入行起重走。
-                # 调入仓本单也在动、或那条链接不上的：这件货整件不重算
-                subs: Dict[Slot, Any] = {}
-                into: Dict[Slot, list] = {}
-                for card, _old, new in result.transfers:
-                    into.setdefault((code, str(card.raw.get("PEOPLE") or "").strip()), []).append((card, new))
-                for target, rows in into.items():
-                    if not target[1] or target == slot or target in self.mine or target in results:
-                        raise stock_recost.Left(stock_recost.WHY_KIND, "transfer into a warehouse this document also moves")
-                    self.extend([target])
-                    if not self.kept(target):
-                        raise stock_recost.Left(stock_recost.WHY_KIND, "transfer into a warehouse that keeps no chain")
-                    values = {(card.docnum, int(str(card.raw.get("SEQNUM") or "0").strip() or 0)): new for card, new in rows}
-                    subs[target] = stock_recost.replay_changed(
-                        self.account_dir, self.cards, target, values, min(card.raw["DOCDAT"] for card, _new in rows), method=method,
-                        digits=self.digits, standard=self.standards.get(code, Decimal(0)), now=self.chains[target])
-                for one in (result, *subs.values()):
-                    if any(value for _day, _loc, value in one.worth) and stock_location._file(self.account_dir, stock_location.TABLE) is not None:
-                        calendar = calendar or fiscal_period.load(self.account_dir)
-                        if not located or calendar is None or any(value and calendar.locate(day) is None for day, _loc, value in one.worth):
-                            raise stock_recost.Left(stock_recost.WHY_PERIOD, code)
+                result = solve({}, None)
+                self._placed(result, located)
             except stock_recost.Left as left:
                 log.warning("cost chain of %s not replayed from %s: %s", code, self.docdat, left)
                 stock_recost.note_left(self.rec, code, self.docdat, left.why)
                 continue
-            results[slot] = result
-            results.update(subs)
-            if subs:
-                tied.add(code)
+            solvers[slot] = solve
+            if result is not None:
+                first.setdefault(code, {})[slot] = result
+
+        def more(target: Slot):
+            """连带到的仓：本单没动过它就从账上读；本单也在动、那条链却接不上的，不连带。"""
+            if not target[1] or target in self.mine:
+                raise stock_recost.Left(stock_recost.WHY_KIND, "transfer into a warehouse that cannot be replayed")
+            self.extend([target])
+            if not self.kept(target):
+                raise stock_recost.Left(stock_recost.WHY_KIND, "transfer into a warehouse that keeps no chain")
+            return lambda values, since: stock_recost.replay_changed(
+                self.account_dir, self.cards, target, values, since, method=self.methods[target[0]], digits=self.digits,
+                standard=self.standards.get(target[0], Decimal(0)), now=self.chains[target])
+
+        for code, found in first.items():
+            # 跨仓连带（12-26 真机 6c、12-27 真机 W3）：窗口里调拨的调出行成本变了，同一张单的调入行跟着改，调入仓那条链接着重走，
+            # 再调出去的继续往下带。有一处接不上：这件货带着调拨的链都不重算
+            try:
+                if any(result.transfers for result in found.values()):
+                    found = stock_recost.carry(found, {slot: solve for slot, solve in solvers.items() if slot[0] == code}, more, self._hops(code))
+                    for result in found.values():
+                        self._placed(result, located)
+                    tied.add(code)
+            except stock_recost.Left as left:
+                log.warning("cost chain of %s not replayed from %s: %s", code, self.docdat, left)
+                stock_recost.note_left(self.rec, code, self.docdat, left.why)
+                found = {slot: result for slot, result in found.items() if not result.transfers}
+            results.update(found)
         if not results:
             return out
         acccods = stock_recost.groups(self.account_dir, {slot[0] for slot in results})
@@ -558,6 +551,47 @@ class Book:
                                   fields={"MLOTNUM": stock_chain.stored_head(shown)})
         stock_recost.note_done(self.rec, results)
         return out
+
+    def _solver(self, slot: Slot, heads: Dict[str, Any], back: bool, owed: bool):
+        """本单动的这条链怎么重走：``(别的仓连带来的调入行新货值, _) → 结果``。本单自己的行重走出来要与已经记的一样（凭证已经照它算了）。"""
+        from . import stock_recost, stock_replay
+
+        code = slot[0]
+        mine = [(stock_replay.Move(head, row.qty, row.value if row.qty > 0 else Decimal(0), row.price), self.befores[slot][head])
+                for head, row in heads.items()]
+
+        def solve(values, _since):
+            result = stock_recost.replay(self.account_dir, self.cards, slot, self.docdat, method=self.methods[code], digits=self.digits,
+                                         standard=self.standards.get(code, Decimal(0)), mine=mine, back=back or bool(values), owed=owed,
+                                         now=self.opened[slot], cascade=True, values=values)
+            for head, row in heads.items() if result is not None else ():
+                seen = result.own[head]
+                same = abs(seen.cost - row.value) <= _CENT / 2 if row.qty < 0 else abs(seen.change - self.line_changes.get(head, 0)) <= _CENT / 2
+                if not same:
+                    raise stock_recost.Left(stock_recost.WHY_OWN, head)
+            return result
+        return solve
+
+    def _placed(self, result, located: bool) -> None:
+        """旧行的货值变动要记进它自己那一期的各仓货值：记不了（日期不在会计日历里、这张单不记各仓结存）就不重算，不让总货值与各期
+        货值对不上。"""
+        from . import fiscal_period, stock_recost
+
+        if result is None or not any(value for _day, _loc, value in result.worth) \
+                or stock_location._file(self.account_dir, stock_location.TABLE) is None:
+            return
+        calendar = fiscal_period.load(self.account_dir) if located else None
+        if calendar is None or any(value and calendar.locate(day) is None for day, _loc, value in result.worth):
+            raise stock_recost.Left(stock_recost.WHY_PERIOD)
+
+    def _hops(self, code: str) -> List[Tuple[Any, str, str]]:
+        """本单自己是调拨时，它这件货的各行：(日期, 调出仓, 调入仓)。"""
+        ends: Dict[int, Dict[str, str]] = {}
+        for slot, rows in self.mine.items():
+            for row in rows if slot[0] == code and slot[1] else ():
+                ends.setdefault(row.order[2], {})[row.order[0]] = slot[1]
+        return [(self.docdat, pair[S.STCRD_POSOPR_TRANSFER_OUT], pair[S.STCRD_POSOPR_TRANSFER_IN]) for pair in ends.values()
+                if {S.STCRD_POSOPR_TRANSFER_OUT, S.STCRD_POSOPR_TRANSFER_IN} <= set(pair)]
 
     def _own_rows(self, code: str, result) -> None:
         """本单已记的明细行，批次三栏换成重走出来的（先进先出卖超后进货：这一批补完旧单之后自己还剩多少）。"""

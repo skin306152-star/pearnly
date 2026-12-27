@@ -259,15 +259,16 @@ def test_when_the_other_warehouse_cannot_be_replayed_neither_chain_is_touched(bo
     assert _costs(book, moved, out) == (500.0, 500.0, 200.0, 300.0)
 
 
-def test_a_second_transfer_further_on_stops_the_whole_item(book):   # noqa: F811
-    """调入仓后面又把货调走（这里调回 01 仓 1 件；再往下连带没有样本）：整件不重算、提示，旧行不动。"""
+def test_a_second_transfer_further_on_follows_as_well(book):   # noqa: F811
+    """调入仓后面又把货调走（这里 12-07 调回 01 仓 1 件）：接着往下带（12-27 真机 W3，见 ``test_transfer_chain``）。"""
     moved, out = _moved_before(book, "A")
     on = _move(book, _transfer([_moved_line(CODE, 1, loccod="02")], docdate_be="691207", loccod="02", to_loccod="01"))
     assert on.ok, on.error
     late = _buy(book, _purchase([_item(CODE, 10, 4000.0, "stock_item", loccod="01")], docdate="691201", ref_no="0691201"))
     assert late.ok, late.error
-    assert [one["why"] for one in late.notes[stock_recost.NOTE_LEFT]] == [stock_recost.WHY_KIND]
-    assert _costs(book, moved, out) == (500.0, 500.0, 200.0, 300.0)
+    assert stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
+    assert _costs(book, moved, out) == (1250.0, 1250.0, 500.0, 750.0)
+    assert (_value(book, on.docnum, CODE, "4"), _value(book, on.docnum, CODE, "3")) == ([250.0], [250.0])
 
 
 # —— 一张调拨几件货 ——
