@@ -1454,6 +1454,23 @@ class SweepAndShared(unittest.TestCase):
                                                                                  [c[0] for c in calls].count("remember") == 1 and (_ for _ in ()).throw(Deadlock("1213")))
             api.answer("CO1", ["h1", "h2"], [{"key": key["payment"], "value": "credit"}])
             self.assertEqual([c[0] for c in calls[:5]], ["commit", "remember", "rollback", "remember", "commit"])
+            # 重来时预选那题已被别人定下：系统替他补的预选不算他答的，他自己的答案照样记下
+            shown_items, tries, kept_rows = documents[0]["items"], [], []
+            posting = {"kind": "goods_posting", "subject": "posting", "value": "stock", "source": card.RULE, "state": "proposed",
+                       "options": [{"code": "stock", "name": "Stock"}, {"code": "service", "name": "Service"}]}
+
+            def beaten(company, answers):
+                tries.append(1)
+                if len(tries) == 1:
+                    documents[0]["items"] = shown_items   # 别人选定了入账方式：这题不再上卡
+                    raise Deadlock("1213")
+                kept_rows.append(answers)
+            documents[0]["items"] = [*shown_items, posting]
+            self.assertIn("goods_posting", [item["kind"] for item in card.items_of(api.check("CO1", ["h1"]))])
+            product.remember = beaten
+            self.assertNotIn("errors", api.answer("CO1", ["h1", "h2"], [{"key": key["payment"], "value": "credit"}]))
+            self.assertEqual([[row["kind"] for row in rows] for rows in kept_rows[0].values()], [["payment"]])
+            product.remember = kept
             # LINE 出题器：产品不收的答案照旧回原话、重问（记答会提交，保存点那时早没了）
             from pearnly_core.write_precheck import line_backend
             frappe.ValidationError, frappe.clear_messages = Stop, lambda: None
