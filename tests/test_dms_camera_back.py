@@ -30,6 +30,19 @@ const flush = () => new Promise((done) => setImmediate(done));
     document.dispatchEvent(new Event("visibilitychange")); document.dispatchEvent(new Event("visibilitychange"));
     assert.equal(calls, later);
   }
+  // D-155：一次性授权自己变状态不算改回允许；LINE 里只靠切回来
+  for (const [from, states, agent] of [["prompt", ["granted", "prompt", "granted"], ""], ["denied", ["prompt", "granted"], ""], ["denied", ["granted"], "Android Line/14.1.0 LIFF"]]) {
+    const status = Object.assign(new EventTarget(), { state: from });
+    globalThis.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: agent, permissions: { query: async () => status } } });
+    let calls = 0;
+    onCameraBack(() => calls++);
+    await flush();
+    for (const state of states) { status.state = state; status.dispatchEvent(new Event("change")); }
+    assert.equal(calls, 0);
+    document.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(calls, 1);
+  }
   // 权限对象没有事件方法的浏览器：切回来照样叫
   globalThis.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { permissions: { query: async () => ({ state: "denied" }) } } });

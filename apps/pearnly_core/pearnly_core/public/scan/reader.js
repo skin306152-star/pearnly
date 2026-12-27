@@ -271,13 +271,20 @@
 	// （LINE 普通内置浏览器弹不出，页面转 LIFF）；③ 弹不出来了（以前拒绝过、App 没有相机权限）才引导去设置，
 	// 人从设置切回来页面自动重开。③ 的文案按所在环境给路径：`text_key` 把原因换成术语表里的那一条。
 	// 从地址栏左侧的图标里把相机改回「允许」时，页面一直看得见，没有「切回来」这一下（2026-12-27 三星 A14 实测），得听浏览器记的权限变没变。
-	// 不再是「不允许」就叫一次 `callback`；回一个取消用的函数。浏览器不报这一项时（旧 Safari）什么都不做，仍靠切回来那一条。
+	// 只认「原来是不允许、现在是允许」，叫一次 `callback`；回一个取消用的函数。浏览器不报这一项时（旧 Safari）什么都不做，仍靠切回来那一条。
+	// 一次性授权（「仅允许本次」）自己会变状态，不算：手机系统不给相机时，当成改回允许就会没完没了地再弹（D-155，三星 LINE 实测）。
+	// LINE 里没有地址栏图标，改权限要去手机设置，不听这一条。
 	const on_allowed = callback => {
-		let status = null, over = false;
+		let status = null, over = in_line(), refused = false;
 		const stop = () => { over = true; status?.removeEventListener?.("change", changed); };
-		const changed = () => { if (!over && status.state !== "denied") { stop(); callback(); } };
-		void (async () => {
+		const changed = () => {
+			if (over) return;
+			if (status.state === "granted" && refused) { stop(); callback(); }
+			refused = status.state === "denied";
+		};
+		if (!over) void (async () => {
 			try { status = await navigator.permissions.query({ name: "camera" }); } catch (error) { window.PearnlyScan.report(failure("unsupported", error), "reader"); return; } // 旧浏览器没有这一项：预期内，不上报
+			refused = status.state === "denied";
 			if (!over) status.addEventListener?.("change", changed);
 		})();
 		return stop;
