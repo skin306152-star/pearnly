@@ -326,7 +326,7 @@
 			for (const row of rows.filter(line => line.photo_url)) {
 				const cell = $("<div class='pearnly-count-photo'>").appendTo(strip);
 				$("<a>").attr({ href: row.photo_url, target: "_blank", rel: "noopener" })
-					.append($("<img>").attr({ src: row.photo_url, alt: row.product_name || "" })).appendTo(cell);
+					.append(p.photo(row.photo_url, row.product_name || "")).appendTo(cell);
 				$("<span class='text-muted'>").text(row.product_name || row.product).appendTo(cell);
 			}
 		}

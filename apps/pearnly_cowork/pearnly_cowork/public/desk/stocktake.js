@@ -462,7 +462,7 @@
 				for (const photo of photos) {
 					const cell = $("<div class='pearnly-count-photo'>").appendTo(strip);
 					$("<a>").attr({ href: photo.file_url, target: "_blank", rel: "noopener" })
-						.append($("<img>").attr({ src: photo.file_url, alt: photo.file_name || "" }))
+						.append(p.photo(photo.file_url, photo.file_name || ""))
 						.appendTo(cell);
 					$("<span class='text-muted'>").text([
 						`${photo.warehouse_name || ""} / ${photo.location || t("cowork.stock.count.blank")}`,

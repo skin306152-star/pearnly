@@ -605,6 +605,22 @@ body.pearnly-product-desk .pearnly-count-photo img {
 	border-radius: var(--border-radius);
 	border: 1px solid var(--border-color);
 }
+/* 显示不了的那张：同样大小的一格，文件图标加文件名（见 `p.photo`）。 */
+body.pearnly-product-desk .pearnly-photo-file {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--padding-xs);
+	width: 88px;
+	height: 88px;
+	padding: var(--padding-xs);
+	border-radius: var(--border-radius);
+	border: 1px solid var(--border-color);
+}
+body.pearnly-product-desk .pearnly-photo-file .ellipsis {
+	max-width: 100%;
+}
 /* 列头点一下就能排序（见 `p.table`）。官方只给列头右侧那颗小箭头设了手型，
    整格可点却不给提示会让人以为点不动，所以这里补一个手型。 */
 body.pearnly-product-desk .dt-cell--header {

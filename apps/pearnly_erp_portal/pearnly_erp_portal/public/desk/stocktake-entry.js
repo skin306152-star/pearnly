@@ -234,7 +234,7 @@
 			const strip = $("<div class='pearnly-count-photos'>").appendTo(host);
 			const thumb = (url, name, removable) => {
 				const cell = $("<div class='pearnly-count-photo'>").appendTo(strip);
-				$("<img>").attr({ src: url, alt: name }).appendTo(cell);
+				p.photo(url, name).appendTo(cell);
 				if (!removable) return;
 				$("<button type='button' class='btn btn-default btn-xs'>").text(w("removePhoto"))
 					.on("click", () => {

@@ -186,8 +186,25 @@ def as_photo(name) -> str | None:
     return stored.name
 
 
+def _without_exif(content, filename):
+    """框架存 .jpg 之前去 EXIF、转正的那一步（`File.save_file`）先在这里做：坏图它会抛 PIL 的错，页面上是「500 上传出错」，
+    这里换成那句「无法读取此照片」。做过的框架再看一遍没有 EXIF，不会重做。框架不打开的（别的格式、站点关了这一项）原样回。"""
+    import mimetypes
+
+    from frappe.utils.image import strip_exif_data
+
+    kind = mimetypes.guess_type(filename or "")[0]
+    if kind != "image/jpeg" or not frappe.get_system_settings("strip_exif_metadata_from_uploaded_images"):
+        return content
+    try:
+        return strip_exif_data(content, kind)
+    except Exception:  # noqa: BLE001 — 坏图、截断的图：PIL 抛的类型不一
+        frappe.clear_messages()  # 上传时先压缩过的，框架会留一句 PIL 的英文
+        unreadable()
+
+
 def convert_file(doc):
-    """File 存盘之前：带内容上传的 HEIC 转成 JPEG 再存（文件名一并改成 .jpg）。只按网址登记、不带内容的不动。"""
+    """File 存盘之前：带内容上传的 HEIC 转成 JPEG 再存（文件名一并改成 .jpg），打不开的 .jpg 当场退。只按网址登记、不带内容的不动。"""
     content = getattr(doc, "content", None)
     if not content:
         return
@@ -202,8 +219,11 @@ def convert_file(doc):
             return
     else:
         raw = bytes(content)
-    if not is_heic(raw):
-        return
-    doc.content = to_jpeg(raw)
+    if is_heic(raw):
+        doc.content, doc.file_name = to_jpeg(raw), jpeg_name(doc.file_name)
+    else:
+        picture = _without_exif(raw, doc.file_name)
+        if picture is raw:
+            return
+        doc.content = picture
     doc.decode = False
-    doc.file_name = jpeg_name(doc.file_name)
