@@ -102,7 +102,9 @@ return {closed: !(window.cur_dialog&&cur_dialog.display)};"""},
             {"name": "填好去拍凭证", "js": JS + CAPTURE_DRAFT + _fill(params, {1: 250}, 1250).replace("dialog.get_primary_btn().click();", """
 const button=dialog.fields_dict.methods_area.$wrapper.find('[data-fieldname^=voucher_] button, [data-fieldname=single_voucher] button')[0];
 if(button) button.click(); else new frappe.ui.FileUploader({allow_multiple:false});
-await until(()=>all('.modal.show').find(m=>m.querySelector('.file-uploader')),15000); await sleep(400); return {edited, ownbutton: !!button};""")},
+await until(()=>all('.modal.show').find(m=>m.querySelector('.file-uploader')),15000); await sleep(400);
+const file=[...document.querySelectorAll('.modal.show .file-uploader input[type=file]')].pop(), was=kept(); file.addEventListener('click',e=>e.preventDefault(),{once:true}); file.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true})); const tapped=[was,kept()];  // 点那一下就存下（D-183）
+return {edited, ownbutton: !!button, tapped};""")},
             {"name": "页面被回收", "wait_ms": 6000, "js": "setTimeout(()=>location.reload(),0); return true;"},
             {"name": "填回来", "js": JS + CAPTURE_DRAFT + """
 const dialog=await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.customer&&cur_dialog, 25000); if(!dialog) return {error:'not reopened', kept: kept()};
@@ -149,6 +151,8 @@ def judge(params, results, camera_code=None):
         {"case": "reclaimed while a voucher photo is taken: the dialog opens again with the customer, the ticked invoices, the typed amounts and the cash", "seen": seen.get("填回来"),
          "ok": seen.get("填回来", {}).get("rows") == [[first, 1000, True], [second, 250, True]] and seen["填回来"].get("cash") == 1250 and bool(seen["填回来"].get("customer"))
          and seen["填回来"].get("kept") == 1 and seen["填回来"].get("left") == 0},
+        {"case": "the moment the camera or the file box is tapped the dialog is already kept", "seen": seen.get("填好去拍凭证", {}).get("tapped"),
+         "ok": seen.get("填好去拍凭证", {}).get("tapped") == [0, 1]},
         {"case": "a valid submit closes the dialog", "seen": {k: made.get(k) for k in ("closed", "msg", "alerts")},
          "ok": bool(made.get("closed"))},
         {"case": "the dialog fits the screen width", "seen": made.get("wide"), "ok": made.get("wide") is True},

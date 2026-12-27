@@ -167,6 +167,32 @@ test('服务端说的原因原样给人看，说不清的才用通用那句（D-
   for (const error of [undefined, {}, {_server_messages: 'oops'}, said('')]) assert.equal(frappe.pearnly.erp_upload_failure(error), 'Could not store this document');
 });
 
+test('点「摄像头」/ 选文件那一下就存，不等退到后台：整个浏览器被杀时，切走那一刻写的来不及落盘（D-183）', async () => {
+  const run = () => { const timers = [], disk = store(), on = {}, page = {hidden: false, open: true, addEventListener: (name, fn) => { on[name] = fn; }, querySelector: () => (page.open ? {} : null)};
+    const frappe = {pearnly: {current_company: () => ({name: 'CO-1'})}, session: {user: 'a@x'}};
+    vm.runInNewContext(source, {frappe, navigator: {}, localStorage: disk, Date: {now: () => 1e12}, setTimeout: fn => { timers.push(fn); }, $: () => ({}), document: page, window: {addEventListener() {}}});
+    const input = Object.assign(new EventTarget(), {type: 'file'});
+    return {disk, page, input, later: () => timers.splice(0).forEach(fn => fn()), draft: frappe.pearnly.photo_draft('in'), click: (target = input) => on.click({target}), kept: () => Object.keys(disk).length,
+      hide: hidden => { page.hidden = hidden; on.visibilitychange(); }}; };
+  const one = run(); one.draft.away(() => VALUES);
+  one.click({type: 'button'}); assert.equal(one.kept(), 0);           // 别的按钮不算
+  one.click(); assert.equal(one.kept(), 1);                            // 还没切走就已经存下
+  same(await tab(one.disk, new Set()).draft.take(), VALUES);           // 这时整个浏览器没了：下次填得回来
+  one.hide(true); one.hide(false); one.input.dispatchEvent(new Event('change')); assert.equal(one.kept(), 0);  // 好好回来了就删
+  one.click(); one.input.dispatchEvent(new Event('cancel')); assert.equal(one.kept(), 0);  // 没切走就取消（电脑、相机没开起来）也删
+  one.click(); one.hide(true); one.hide(false); assert.equal(one.kept(), 1);  // 授权框一收、相机还没打开时页面会闪回来一下：文件框没给结果，先留着
+  one.hide(true); one.later(); assert.equal(one.kept(), 1);            // 相机开着：到时候也不删
+  one.hide(false); one.input.dispatchEvent(new Event('change')); assert.equal(one.kept(), 0);
+  one.click(); one.hide(true); one.hide(false); one.later(); assert.equal(one.kept(), 0);  // 有的浏览器取消了不说：回来过一会儿还没结果就删
+  one.click(); one.hide(true); one.hide(false); one.input.dispatchEvent(new Event('change')); one.click(); one.later();
+  assert.equal(one.kept(), 1);                                         // 上一次留下的计时不动接着又点的这一次
+  one.input.dispatchEvent(new Event('cancel')); one.page.open = false; one.click(); assert.equal(one.kept(), 0);  // 不是上传框里的
+  const two = run(); let reason = 'first';                             // 库存、采购、销售：上传框一打开就存，点的那一下按此刻的值再存
+  two.draft.hold(VALUES); two.draft.follow(() => ({...VALUES, reason})); reason = 'later';
+  two.click(); same((await tab(two.disk, new Set()).draft.take()).reason, 'later');
+  two.input.dispatchEvent(new Event('cancel')); assert.equal(two.kept(), 1);  // 上传框还开着：留到框关掉
+});
+
 test('弹窗登记的：上传框开着、退到后台才存，好好回来就删；没开上传框、弹窗已关的不存', async () => {
   const disk = store(), on = {}, page = {hidden: false, open: true, addEventListener: (name, run) => { on[name] = run; }, querySelector: () => (page.open ? {} : null)};
   const frappe = {pearnly: {current_company: () => ({name: 'CO-1'})}, session: {user: 'a@x'}};
