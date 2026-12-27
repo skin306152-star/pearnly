@@ -70,6 +70,14 @@ REFUSED_BACKOFF = 600
 # 成功一次就清零。原来没有退避：别的成员在干活时每轮都会马上再问一次，一秒问几回（10-24 测试机日志）
 ERROR_BACKOFF = (15.0, 300.0)
 
+ASIDE_SECONDS = 5.0   # 读账套期间多久问一次远程控制；几秒就读完的不会问
+
+
+def _remote_installed() -> bool:
+    from .remote_control import component
+
+    return bool(component.installed_version())
+
 
 class RequestWorker:
     def __init__(self, configs: Callable[[], Iterable], *, client_factory=RequestClient,
@@ -211,12 +219,43 @@ class RequestWorker:
             request = reply.get("request") if reply.get("ok") else None
             if not isinstance(request, dict):
                 return False
-            with self._work():
+            with self._work(), self._remote_aside(cfg, request.get("kind")):
                 self._handle(client, cfg, request)
             return True
         except BaseException:
             self._drop(_key(cfg))
             raise
+
+    @contextmanager
+    def _remote_aside(self, cfg, kind):
+        """读大账套要几分钟，这条线程腾不出手；启用过远程控制的电脑，这期间旁边另有一条只领远程控制（服务端只等一分钟），读完就收。"""
+        if kind == "remote_control" or "remote_control" not in self._handlers or not _remote_installed():
+            yield
+            return
+        done = threading.Event()
+        threading.Thread(target=self._only_remote, args=(cfg, done), name="pearnly-remote-aside", daemon=True).start()
+        try:
+            yield
+        finally:
+            done.set()
+
+    def _only_remote(self, cfg, done: threading.Event) -> None:
+        client = None
+        try:
+            while not done.wait(ASIDE_SECONDS) and not self._stop.is_set():
+                try:
+                    client = client or self._client_factory(cfg.backend_url, cfg.bearer_token)
+                    reply = client.next({"version": VERSION, "kinds": ["remote_control"], "device": _device_name()})
+                    request = reply.get("request") if reply.get("ok") else None
+                    if isinstance(request, dict):
+                        self._handle(client, cfg, request)
+                except Refused:
+                    return
+                except Exception as error:
+                    log.info("读账套期间问不到远程控制的请求，过一会儿再问：%r", error)
+        finally:
+            if client is not None:
+                client.close()
 
     # ── 客户端（每条连接一个，一直用） ──────────────────────────────────────
 

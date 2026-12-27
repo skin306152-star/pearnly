@@ -92,7 +92,6 @@ class RemoteBridge(QObject):
                                     timeout_ms=timeout)
         return result if isinstance(result, str) else FAILED
 
-
     def _open_view(self) -> str:
         if self._viewer is None:
             from .remote_control.viewer import Viewer
@@ -104,7 +103,7 @@ class RemoteBridge(QObject):
 
     def close_view(self) -> None:
         if self._viewer is not None:
-            self._viewer.close()
+            self._viewer.close(wait=2.0)
 
 
 class WindowController(QObject):

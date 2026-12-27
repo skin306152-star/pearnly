@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Callable, Iterator, Optional, Tuple
 
 from ..logger import get_logger
+from . import component
 
 log = get_logger(__name__)
 
@@ -36,7 +37,7 @@ MAX_MESSAGE = 16 * 1024 ** 2   # 一帧小包不会这么大；超过当作不�
 HURRY_SECONDS = 0.1        # 小包积着时先解不送，但最久隔这么久也送一张
 KEYFRAME_SECONDS = 0.65    # 两次请对方重发关键帧之间
 SILENT_PACKETS = 60        # 连着这么多帧没解出画面，当作解码器坏了
-SOFT_AFTER, GIVE_UP_AFTER = 3, 8   # 连着坏几次：先改用不靠显卡的解法，再不行就说解不了
+SOFT_AFTER, GIVE_UP_AFTER = 3, 8   # 一共坏 3 次：改用不靠显卡的解法；连着坏 8 次：说解不了
 
 
 class NoMedia(Exception):
@@ -61,7 +62,9 @@ class Decoder:
             raise NoMedia("not on Windows")
         try:
             dll = ctypes.CDLL(str(library()))
-        except OSError as error:   # 少了 MFPlat.dll：N 版
+        except OSError as error:
+            if component.media_ready():
+                raise   # 媒体组件在：是解码库自己不在、被杀毒拦了，不叫人去装媒体功能包
             raise NoMedia(repr(error)) from error
         handle, number = ctypes.c_void_p, ctypes.c_int32
         dll.openuu_decoder_create.restype, dll.openuu_decoder_create.argtypes = handle, [ctypes.c_uint8]
@@ -218,11 +221,13 @@ class View:
         self._stop = threading.Event()
         self._connection: Optional[socket.socket] = None
         self._decoder = None
+        self._thread = threading.Thread(target=self.run, name="pearnly-remote-view", daemon=True)
 
     def start(self) -> None:
-        threading.Thread(target=self.run, name="pearnly-remote-view", daemon=True).start()
+        self._thread.start()
 
-    def close(self) -> None:
+    def close(self, wait: float = 0.0) -> None:
+        """``wait``：进程要退时等它把解码器放掉再走，不在媒体组件还跑着时结束进程。"""
         self._stop.set()
         connection = self._connection
         if connection is not None:
@@ -230,6 +235,8 @@ class View:
                 connection.shutdown(socket.SHUT_RDWR)   # 正等着收的那条线程马上醒
             except OSError:
                 pass   # 对方先关了
+        if wait:
+            self._thread.join(wait)
 
     def _ready(self, answer: dict) -> None:
         if not self._told:   # 只回一次：地址交出去以后再出事，由通道自己告诉页面
@@ -285,29 +292,29 @@ class View:
     def _watch(self, page: Socket) -> None:
         ready, fresh, at = True, False, 0        # 页面收得下一张；有还没送的新画面；它的时间戳
         need_key, asked, sent = True, 0.0, 0.0
-        broken, silent = 0, 0
+        broken, wrong, silent = 0, 0, 0          # 连着坏几次；这一次观看里一共坏几次；连着几帧没画面
 
-        def ask() -> None:
+        def ask(*, at_once: bool = False) -> None:
             nonlocal asked
             now = self._clock()
-            if not asked or now - asked >= KEYFRAME_SECONDS:
+            if at_once or not asked or now - asked >= KEYFRAME_SECONDS:
                 asked = now
                 page.text("keyframe")
 
         def broke(error: DecodeError) -> bool:
             """解错了：换一个新解码器，从下一个关键帧接着解。回 False = 不再试了。"""
-            nonlocal broken, silent, fresh, need_key
-            broken, silent, fresh, need_key = broken + 1, 0, False, True
+            nonlocal broken, wrong, silent, fresh, need_key
+            broken, wrong, silent, fresh, need_key = broken + 1, wrong + 1, 0, False, True
             log.info("远程画面解错一次（连着第 %s 次）：%s", broken, error)
             self._decoder.close()
             try:
-                self._decoder = self._make(soft=broken >= SOFT_AFTER) if broken < GIVE_UP_AFTER else None
+                self._decoder = self._make(soft=wrong >= SOFT_AFTER) if broken < GIVE_UP_AFTER else None
             except NoMedia:
                 self._decoder = None
             if self._decoder is None:
                 page.text("failed")
                 return False
-            ask()
+            ask(at_once=True)   # 对方屏幕静止时不再来小包，这次不要就没有下次了
             return True
 
         while not self._stop.is_set():
@@ -358,7 +365,7 @@ class Viewer:
         self._view = self._make(origin, ready)
         self._view.start()
 
-    def close(self) -> None:
+    def close(self, wait: float = 0.0) -> None:
         view, self._view = self._view, None
         if view is not None:
-            view.close()
+            view.close(wait)

@@ -42,6 +42,10 @@ class Host:
         """此刻有手机连着：``{"phone", "since"}``；没有是 None。界面线程随时来问，所以不等锁：开、关要等组件答话，最长二十秒。"""
         return self._shown
 
+    def engaged(self) -> bool:
+        """有一次连接没结束（正连着、正等着连上、断了正等他回来）。"""
+        return bool(self._session)
+
     # ── 服务端转来的请求 ──────────────────────────────────────────────────────
 
     def handle(self, _cfg, params: dict) -> Result:

@@ -181,10 +181,11 @@ def test_decoding_starts_at_a_keyframe_and_again_after_an_error():
     page.read()
     page.next()
     page.frame(NEXT_FRAME + b"bad")
-    assert until(lambda: len(Fake.made) == 2) and Fake.made[0].closed
-    time.sleep(viewer.KEYFRAME_SECONDS)
+    assert page.read() == "keyframe"   # 离上次要才一会儿也马上要：对方屏幕静止就不会再来小包
+    assert len(Fake.made) == 2 and Fake.made[0].closed
     page.frame(NEXT_FRAME)
-    assert page.read() == "keyframe" and Fake.made[1].units == []
+    page.frame(KEY + b"bad")
+    assert page.read() == "keyframe" and len(Fake.made[1].units) == 1   # 不是关键帧的没拿去解
     page.frame(KEY, 9)
     assert struct.unpack("<IIQ", page.read()[:16])[2] == 9
     page.line.close()
@@ -201,6 +202,28 @@ def test_repeated_errors_drop_the_graphics_card_then_say_it_cannot():
     assert [made.soft for made in Fake.made] == [False] * viewer.SOFT_AFTER + [True] * (viewer.GIVE_UP_AFTER - viewer.SOFT_AFTER)
     assert all(made.closed for made in Fake.made)
     assert len(said) == 1   # 地址只交一次
+
+
+def test_a_graphics_card_that_fails_now_and_then_is_not_used_again():
+    _view, said = start()
+    page = Page(said[0]["url"])
+    for _ in range(viewer.SOFT_AFTER):
+        page.frame(KEY)
+        assert isinstance(page.read(), bytes)
+        page.next()
+        page.frame(NEXT_FRAME + b"bad")
+        assert page.read() == "keyframe"
+    assert [made.soft for made in Fake.made] == [False] * viewer.SOFT_AFTER + [True]
+    page.line.close()
+
+
+def test_leaving_waits_for_the_decoder_to_be_let_go():
+    view, said = start()
+    page = Page(said[0]["url"])
+    page.frame(KEY)
+    page.read()
+    view.close(wait=5.0)
+    assert Fake.made[0].closed
 
 
 def test_a_decoder_that_goes_quiet_is_replaced(monkeypatch):
@@ -248,7 +271,7 @@ def test_opening_again_replaces_the_one_before():
         def start(self):
             pass
 
-        def close(self):
+        def close(self, wait=0.0):
             self.closed = True
 
     both = viewer.Viewer(One)
@@ -277,7 +300,8 @@ def test_the_window_process_answers_itself_and_closes_the_view_with_the_window()
             self.opened.append(origin)
             threading.Thread(target=ready, args=({"ok": True, "url": "ws://127.0.0.1:1/t"},)).start()
 
-        def close(self):
+        def close(self, wait=0.0):
+            assert wait > 0   # 等解码器放掉再退进程
             Views.closed += 1
 
     controller.bridge._viewer = Views()
@@ -319,3 +343,15 @@ def test_the_package_carries_the_registered_library_and_its_licence():
     ast.parse(spec)
     assert '("native/openuu_win_media.dll", "src/companion/remote_control")' in spec and "LICENSE-OpenUU.txt" in spec
     assert viewer.library() == native / viewer.LIBRARY   # 源码运行时
+
+
+def test_a_missing_library_is_not_taken_for_missing_media(monkeypatch):
+    monkeypatch.setattr(viewer.sys, "platform", "win32")
+
+    def gone(_path):
+        raise OSError("blocked")
+
+    monkeypatch.setattr(viewer.ctypes, "CDLL", gone)
+    for there, code in ((True, "failed"), (False, "no_media")):
+        monkeypatch.setattr(component, "media_ready", lambda there=there: there)
+        assert start(viewer.Decoder)[1] == [{"ok": False, "code": code}]

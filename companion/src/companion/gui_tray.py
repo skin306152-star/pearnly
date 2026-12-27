@@ -529,7 +529,7 @@ class TrayApp(QObject):
         folders = getattr(self, "_folders", None)
         requests = getattr(self, "_requests", None)
         return (bool(folders is not None and folders.busy()) or bool(requests is not None and requests.busy())
-                or _window_open())
+                or _window_open() or _remotely_controlled())
 
     def _start_download(self, version: str, url: str) -> None:
         from .updater import DOWNLOAD_SITE, download_installer
@@ -1080,6 +1080,13 @@ class TrayApp(QObject):
     def run(self) -> int:
         _operator_startup_tidy()
         return self.app.exec()
+
+
+def _remotely_controlled() -> bool:
+    """有人正从手机或别的电脑控制这台（窗口多半关着、电脑前没人）：换版本会把他断开，等他用完。"""
+    from .remote_control.host import HOST
+
+    return HOST.engaged()
 
 
 def _operator_startup_tidy() -> None:

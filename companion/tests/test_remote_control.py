@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import threading
 import time
 
 import httpx
@@ -471,3 +472,70 @@ def test_only_an_unknown_key_counts_as_gone():
         said._client = httpx.Client(base_url="https://site.example", transport=httpx.MockTransport(lambda _request, status=status: httpx.Response(status)))
         with pytest.raises(line.Gone if gone else httpx.HTTPStatusError):
             said("next", {})
+
+
+def test_a_computer_reading_a_ledger_still_opens_for_the_phone(monkeypatch):
+    """读账套占着按需请求那条线程：旁边另有一条只领远程控制，读完就收；没启用过远程控制的电脑不多问。"""
+    from types import SimpleNamespace
+
+    from companion.request_contract import Result
+
+    monkeypatch.setattr(request_worker, "ASIDE_SECONDS", 0.02)
+    opened, clients = threading.Event(), []
+
+    class Client:
+        def __init__(self, _url, _token):
+            self.asked, self.sent, self.closed = [], [], False
+            clients.append(self)
+
+        def next(self, body):
+            self.asked.append(body["kinds"])
+            kind = "remote_control" if body["kinds"] == ["remote_control"] else "express_read"
+            return {"ok": True, "request": {"id": kind, "handle": "h", "kind": kind, "params": {}, "max_bytes": 100} if len(self.asked) == 1 else None}
+
+        def complete(self, body):
+            self.sent.append(body["request"])
+            return {"ok": True}
+
+        def close(self):
+            self.closed = True
+
+    def read(_cfg, _params):
+        opened.wait(5 if installed[0] else 0.1)
+        return Result(b"x")
+
+    def remote(_cfg, _params):
+        opened.set()
+        return Result(b"y")
+
+    installed, cfg = [True], SimpleNamespace(backend_url="https://a.example", bearer_token="t")
+    monkeypatch.setattr(component, "installed_version", lambda: "1.0.11" if installed[0] else "")
+    worker = request_worker.RequestWorker(lambda: [cfg], client_factory=Client, handlers={"express_read": read, "remote_control": remote})
+    assert worker.round(cfg) and opened.is_set()
+    until = time.monotonic() + 5
+    while not clients[1].closed and time.monotonic() < until:
+        time.sleep(0.01)
+    assert [client.sent for client in clients] == [["express_read"], ["remote_control"]] and clients[1].closed and not clients[0].closed
+    installed[0] = False
+    opened.clear()
+    worker.close_clients()
+    assert worker.round(cfg) and len(clients) == 3 and not opened.is_set()
+
+
+def test_an_update_waits_until_nobody_controls_this_computer(monkeypatch):
+    pytest.importorskip("PySide6")
+    from companion import gui_tray
+
+    made, clock, watches, _changes = make(Component())
+    monkeypatch.setattr(host, "HOST", made)
+    monkeypatch.setattr(gui_tray, "_window_open", lambda: False)
+    app = gui_tray.TrayApp.__new__(gui_tray.TrayApp)
+    app._profile_states, app._update_requested = {}, False
+    assert app._busy() is False
+    made.handle(None, params(Phone()))
+    assert app._busy() is True
+    app._update_requested = True
+    assert app._busy() is False   # 人点了「立即更新」照装
+    app._update_requested = False
+    made.close()
+    assert app._busy() is False
