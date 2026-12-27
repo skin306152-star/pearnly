@@ -297,7 +297,7 @@ export function RemoteScreen({ name, phase, link, version, rtt, since, transfers
             {phase.kind === "failed" && (
               <EmptyContent className="flex-row justify-center">
                 <Button variant="outline" onClick={onExit}>{t("close")}</Button>
-                <Button onClick={onRetry}>{t("retry")}</Button>
+                {phase.reason !== "removed" && <Button onClick={onRetry}>{t("retry")}</Button>}
               </EmptyContent>
             )}
           </Empty>

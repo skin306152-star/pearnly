@@ -198,7 +198,7 @@ const unsupportedText = () => (/iPhone|iPad|Macintosh/.test(navigator.userAgent)
 
 function ComputerStatus({ row }: { row: Computer }) {
   return (
-    <span className="cc-status-line" data-status={row.online ? "online" : undefined}>
+    <span className={row.online ? "cc-status-line" : "cc-status-line text-ink-3"} data-status={row.online ? "online" : undefined}>
       <span className="cc-status-dot" />
       {row.online ? rc.online : row.last_seen ? rc.lastSeen(formatWhen(row.last_seen)) : rc.offline}
     </span>
