@@ -46,6 +46,14 @@ def name(value: Any) -> str:
     return value
 
 
+def alias(value: Any) -> str:
+    """手机上给电脑起的名字；清空就回到电脑自己的名字。"""
+    text = " ".join(value.split()) if isinstance(value, str) else None
+    if text is None or len(text) > 60 or any(ord(ch) < 32 for ch in text):
+        raise RemoteError()
+    return text
+
+
 def new_phone() -> str:
     return secrets.token_urlsafe(32)
 

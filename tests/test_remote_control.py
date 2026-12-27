@@ -144,6 +144,19 @@ class Binding(Base):
         service.unbind_here(KEY, binding)
         self.assertEqual(service.computers(PHONE), [])
 
+    def test_a_name_given_on_the_phone_stays_on_that_phone(self):
+        binding = self.bind()
+        service.rename(binding, PHONE, "  บัญชี   ชั้น 2 ")
+        shown = service.computers(PHONE)[0]
+        self.assertEqual((shown["name"], shown["computer"]), ("บัญชี ชั้น 2", "OFFICE-PC"))
+        with self.assertRaises(frappe.PermissionError):
+            service.rename(binding, OTHER_PHONE, "x")
+        for bad in (None, "x" * 61, 5):
+            with self.assertRaises(rules.RemoteError):
+                service.rename(binding, PHONE, bad)
+        service.rename(binding, PHONE, "")
+        self.assertEqual(service.computers(PHONE)[0]["name"], "OFFICE-PC")
+
     def test_removed_computers_and_offline_ones(self):
         binding = self.bind()
         frappe.db.set_value(channel_documents.DEVICE, self.device, "last_seen_at", devices.now() - timedelta(minutes=10))

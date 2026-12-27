@@ -33,7 +33,7 @@ export interface RemoteLink {
   close: () => void;
 }
 
-export type LinkEvents = { onPicture: () => void; onSize: () => void; onRoute: (route: "direct" | "relay") => void; onLost: () => void };
+export type LinkEvents = { onPicture: () => void; onSize: () => void; /** 走直连还是中转、来回一趟多少毫秒（每 2 秒量一次）。 */ onRoute: (route: "direct" | "relay", rtt: number) => void; onLost: () => void };
 
 const DESKTOP = { bundle: "__openuu_full_desktop__", window: 0x7fffff00 } as const;
 const FS_TIMEOUT_MS = 20_000;
@@ -101,7 +101,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     onVideoFrame: (codec, flags, window, at, width, height, payload) => {
       if (window === DESKTOP.window) decoder.decodePacket(codec, flags, at, width, height, payload);
     },
-    onTelemetry: (now) => events.onRoute(now.p2pActive ? "direct" : "relay"),
+    onTelemetry: (now) => events.onRoute(now.p2pActive ? "direct" : "relay", now.rttMs),
     onTransportUpgraded: keyframe,
     onRelayFallback: keyframe,
     onDisconnected: () => {

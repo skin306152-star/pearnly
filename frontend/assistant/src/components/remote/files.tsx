@@ -3,11 +3,10 @@
 import { ArrowUpIcon, FileIcon, FolderIcon, FolderPlusIcon, HardDriveIcon, MoreHorizontalIcon, UploadIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirm } from "@/components/remote/confirm";
+import { NamingDialog } from "@/components/remote/naming";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { ItemButton, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Marquee } from "@/components/ui/marquee";
 import { Progress } from "@/components/ui/progress";
@@ -131,22 +130,7 @@ export function RemoteFiles({ link, onClose, onChange }: { link: RemoteLink; onC
           </ItemGroup>
         )}
       </div>
-      <Dialog open={!!naming} onOpenChange={(next) => !next && setNaming(null)}>
-        <DialogContent aria-describedby={undefined} className="cc-remote-naming">
-          <DialogTitle>{naming?.title}</DialogTitle>
-          <form className="contents" onSubmit={(e) => {
-            e.preventDefault();
-            const name = naming?.value.trim();
-            const run = naming?.run;
-            if (!name || !run) return;
-            setNaming(null);
-            void attempt(() => run(name)).then(reload);
-          }}>
-            <Input autoFocus aria-label={rc.copyName} value={naming?.value ?? ""} onChange={(e) => setNaming((now) => now && { ...now, value: e.target.value })} />
-            <DialogFooter><Button type="submit" disabled={!naming?.value.trim()}>{rc.save}</Button></DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <NamingDialog naming={naming && { ...naming, run: (name) => attempt(() => naming.run(name)).then(reload) }} onClose={() => setNaming(null)} />
       {question}
     </section>
   );

@@ -7,6 +7,7 @@
  "field_order": [
   "user",
   "device",
+  "alias",
   "phone_digest",
   "phone_label",
   "bound_at",
@@ -30,6 +31,13 @@
    "length": 140,
    "reqd": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "alias",
+   "fieldtype": "Data",
+   "label": "Computer Name",
+   "read_only": 1,
+   "length": 60
   },
   {
    "fieldname": "phone_digest",

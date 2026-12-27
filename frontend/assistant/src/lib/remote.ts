@@ -77,7 +77,7 @@ export async function hostDisable(desk: Desktop): Promise<DesktopResult & { code
 
 // ── 控制端 ─────────────────────────────────────────────────────────────────
 
-export type Computer = { id: string; name: string; online: boolean; last_seen: string };
+export type Computer = { id: string; name: string; computer: string; version: string; bound_at: string; online: boolean; last_seen: string };
 export type Relay = { url: string; token: string };
 export type Offer = { ticket: string; pin: string };
 
@@ -86,6 +86,7 @@ export const canControl = () => typeof VideoDecoder === "function" && "AudioDeco
 
 export const computers = async () => (await getMethod<Computer[]>(await api("computers"))) ?? [];
 export const bind = (ticket: string) => call<{ computer: string; name: string }>("bind", { ticket });
+export const renameComputer = (computer: string, name: string) => call("rename", { computer, name });
 export const removeComputer = (computer: string) => call("remove", { computer });
 export const keepAlive = (session: string, link: string) => call<{ ok: boolean }>("alive", { session, link });
 export const endSession = (session: string) => call("end", { session });

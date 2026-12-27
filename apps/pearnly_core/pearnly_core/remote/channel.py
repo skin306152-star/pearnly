@@ -6,7 +6,7 @@
 产品的通道不是共用这条时，在 ``hooks.py`` 声明 ``pearnly_remote_channel = "<模块路径>"``，模块提供同名的几个函数：
 
 - ``device_of(device_key)`` → 电脑编号，认不出回空串；
-- ``info(devices)`` → ``{电脑: {"label", "online", "last_seen"}}``，已移除的不在里面；
+- ``info(devices)`` → ``{电脑: {"label", "online", "last_seen", "version"}}``，已移除的不在里面；
 - ``send(device, request_key, params, actor)`` → 请求号，交不出去回空串；
 - ``state(request)`` → ``(状态, 失败码)``；``take(request)`` → 结果字节或 None；``drop(request)``。
 """
@@ -38,8 +38,8 @@ def info(names) -> dict:
         return {}
     moment = devices.now()
     rows = frappe.get_all(documents.DEVICE, filters={"name": ["in", names], "retired_at": ["is", "not set"]},
-                          fields=["name", "device_label", "last_seen_at", "token_digest"], limit_page_length=len(names))
-    return {row.name: {"label": row.device_label or row.name, "last_seen": row.last_seen_at,
+                          fields=["name", "device_label", "last_seen_at", "token_digest", "companion_version"], limit_page_length=len(names))
+    return {row.name: {"label": row.device_label or row.name, "last_seen": row.last_seen_at, "version": row.companion_version or "",
                        "online": bool(row.token_digest) and contracts.online(row.last_seen_at, moment)} for row in rows}
 
 

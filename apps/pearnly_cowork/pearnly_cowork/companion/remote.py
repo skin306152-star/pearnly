@@ -55,7 +55,8 @@ def info(names) -> dict:
             continue
         moments = [peer["last_seen"] for peer in seen if peer.get("last_seen")]
         found[device] = {"label": next((peer["label"] for peer in seen if peer.get("label")), device),
-                         "online": any(peer.get("online") for peer in seen), "last_seen": max(moments) if moments else None}
+                         "online": any(peer.get("online") for peer in seen), "last_seen": max(moments) if moments else None,
+                         "version": next((peer["version"] for peer in seen if peer.get("version")), "")}
     return found
 
 

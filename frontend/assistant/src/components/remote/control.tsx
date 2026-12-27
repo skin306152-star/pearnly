@@ -1,9 +1,10 @@
 // 远程控制 · 手机操作电脑的那一屏（ADR-030，控制端）：盖满整屏，画面在中间，底下一条工具栏（键盘、文件、终端、更多、退出）。
 // 手势见 gestures.ts；连接见 lib/remote.ts（请电脑开、解开连接信息）与 lib/remote-link.ts（画面与输入）。
 // 断了自己重连（手机切网络、锁屏回来）；电脑那边不许了就停下说原因。
-import { FolderIcon, KeyboardIcon, MoreHorizontalIcon, SquareTerminalIcon, XIcon } from "lucide-react";
+import { FolderIcon, KeyboardIcon, MoreHorizontalIcon, SignalHighIcon, SignalLowIcon, SignalMediumIcon, RectangleHorizontalIcon, SquareTerminalIcon, XIcon } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { RemoteFiles } from "@/components/remote/files";
+import { GestureGuide, gesturesSeen } from "@/components/remote/gesture-guide";
 import { bindGestures, clampView, FIT, fitted, type View } from "@/components/remote/gestures";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeading, DialogPortal, DialogSurface } from "@/components/ui/dialog";
@@ -17,6 +18,7 @@ import { reportCaught, withReport } from "@/lib/caught";
 import { onSiteEvent } from "@/lib/managed-agents/realtime";
 import { type Computer, ConnectError, connectTo, endSession, keepAlive, noteFile, REMOTE_EVENT } from "@/lib/remote";
 import { MOD, openLink, type RemoteLink } from "@/lib/remote-link";
+import { touchOnly } from "@/lib/touch";
 import { CODE_TO_MAC_KEYCODE as KEY, createImeInputController } from "@/vendor/openuu/keymap.js";
 
 const RemoteTerminal = lazy(() => import("@/components/remote/terminal"));
@@ -26,7 +28,8 @@ const ALIVE_MS = 30_000;
 
 type Phase = { kind: "connecting" | "reconnecting" | "on" } | { kind: "failed"; reason: string };
 
-export default function RemoteControl({ computer, onExit }: { computer: Computer; onExit: () => void }) {
+export default function RemoteControl({ computer, start, onExit }: { computer: Computer; start: Panel; onExit: () => void }) {
+  const [rtt, setRtt] = useState(0);
   const [phase, setPhase] = useState<Phase>({ kind: "connecting" });
   const [link, setLink] = useState<RemoteLink | null>(null);
   const [version, setVersion] = useState(0);
@@ -69,7 +72,10 @@ export default function RemoteControl({ computer, onExit }: { computer: Computer
             setPhase({ kind: "on" });
           },
           onSize: () => setVersion((n) => n + 1),
-          onRoute: (now) => (route = now),
+          onRoute: (now, ms) => {
+            route = now;
+            setRtt(ms);
+          },
           onLost: () => void again(),
         });
         if (abort.signal.aborted) return mine.close();
@@ -101,6 +107,8 @@ export default function RemoteControl({ computer, onExit }: { computer: Computer
       phase={phase}
       link={link}
       version={version}
+      rtt={rtt}
+      start={start}
       onExit={onExit}
       onRetry={() => {
         tries.current = 0;
@@ -113,20 +121,26 @@ export default function RemoteControl({ computer, onExit }: { computer: Computer
 }
 
 type ScreenProps = {
-  name: string; phase: Phase; link: RemoteLink | null; version: number;
+  name: string; phase: Phase; link: RemoteLink | null; version: number; rtt: number;
   onExit: () => void; onRetry: () => void; onFileChange: (action: "delete" | "overwrite", path: string) => void;
-  /** 展示页（kit）直接打开某一块。 */
+  /** 连上以后直接打开哪一块（设备页里点「文件」「终端」进来的）。 */
   start?: Panel;
 };
 type Panel = "" | "keyboard" | "files" | "terminal";
 
-export function RemoteScreen({ name, phase, link, version, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
+export function RemoteScreen({ name, phase, link, version, rtt, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
   const [panel, setPanel] = useState<Panel>(start);
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const typing = useRef<HTMLTextAreaElement>(null);
   const view = useRef<View>(FIT);
   const on = phase.kind === "on" && !!link;
+  const [guide, setGuide] = useState(false);
+  const landscape = useLandscape();
+  // 第一次看到画面（不是直接进文件、终端）：说一次手势
+  useEffect(() => {
+    if (on && !start && !gesturesSeen()) setGuide(true);
+  }, [on, start]);
 
   // 手机返回键：先关开着的那一块，再退出控制（整屏本身是组件库的弹窗，返回键由 lib/back-stack.ts 统一管）
   useBackLayer(panel !== "", () => setPanel(""));
@@ -192,6 +206,7 @@ export function RemoteScreen({ name, phase, link, version, onExit, onRetry, onFi
       onOpenAutoFocus={(e) => e.preventDefault()}
     >
       <DialogHeading className="sr-only">{`${rc.title} ${name}`}</DialogHeading>
+      <div className="cc-remote-main">
       <div ref={stage} className="cc-remote-stage">
         <canvas ref={canvas} aria-label={`${rc.screen} ${name}`} hidden={!on} />
         {!on && (
@@ -213,29 +228,74 @@ export function RemoteScreen({ name, phase, link, version, onExit, onRetry, onFi
       {/* 键盘的落点：看不见但在页面里，点「键盘」聚焦它，手机键盘就弹出来 */}
       <Textarea ref={typing} className="cc-remote-typing" aria-label={rc.keyboard} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} rows={1} onBlur={() => setPanel((now) => (now === "keyboard" ? "" : now))} />
       {on && panel === "keyboard" && <Keys link={link} />}
+      </div>
       {phase.kind !== "failed" && (
         <div role="toolbar" aria-label={rc.title} className="cc-remote-bar">
           <Button variant="ghost" size="icon" aria-label={rc.exit} title={rc.exit} onClick={onExit}><XIcon /></Button>
-          <span className="flex-1" />
+          {on ? <LinkQuality rtt={rtt} /> : <span className="flex-1" />}
+          {landscape.can && <Button variant="ghost" size="icon" disabled={!on} aria-pressed={landscape.on} aria-label={landscape.on ? rc.exitLandscape : rc.landscape} title={landscape.on ? rc.exitLandscape : rc.landscape} onClick={landscape.toggle}><RectangleHorizontalIcon /></Button>}
           <Button variant="ghost" size="icon" disabled={!on} aria-pressed={panel === "keyboard"} aria-label={rc.keyboard} title={rc.keyboard} onPointerDown={(e) => e.preventDefault()} onClick={() => setPanel(panel === "keyboard" ? "" : "keyboard")}><KeyboardIcon /></Button>
           <Button variant="ghost" size="icon" disabled={!on} aria-label={rc.files} title={rc.files} onClick={() => setPanel("files")}><FolderIcon /></Button>
           <Button variant="ghost" size="icon" disabled={!on} aria-label={rc.terminal} title={rc.terminal} onClick={() => setPanel("terminal")}><SquareTerminalIcon /></Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={!on} aria-label={t("more")}><MoreHorizontalIcon /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" className="cc-remote-menu">
+              <DropdownMenuItem onSelect={() => link?.key(KEY.KeyD, MOD.win)}>{rc.showDesktop}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => link?.key(KEY.Tab, MOD.win)}>{rc.allWindows}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.MetaLeft)}>{REMOTE_KEYS.win}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.Tab, MOD.alt)}>{REMOTE_KEYS.altTab}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.Delete, MOD.ctrl | MOD.alt)}>{REMOTE_KEYS.ctrlAltDel}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setGuide(true))}>{rc.gestures}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       )}
       {on && panel === "files" && <RemoteFiles link={link} onClose={() => setPanel("")} onChange={onFileChange} />}
       {on && panel === "terminal" && <Suspense fallback={null}><RemoteTerminal link={link} onClose={() => setPanel("")} /></Suspense>}
+      <GestureGuide open={guide} onClose={() => setGuide(false)} />
     </DialogSurface>
     </DialogPortal>
     </Dialog>
   );
+}
+
+/** 连得好不好（来回一趟的毫秒数，实测值）与连了多久。 */
+function LinkQuality({ rtt }: { rtt: number }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const from = Date.now();
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - from) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const [Icon, word] = rtt > 250 ? [SignalLowIcon, rc.link.poor] : rtt > 100 ? [SignalMediumIcon, rc.link.fair] : [SignalHighIcon, rc.link.good];
+  const two = (n: number) => String(n).padStart(2, "0");
+  const time = `${seconds >= 3600 ? `${Math.floor(seconds / 3600)}:` : ""}${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;
+  return (
+    <span className="cc-remote-quality">
+      <Icon aria-label={`${rc.link.title} ${word}`} role="img" />
+      <span>{time}</span>
+    </span>
+  );
+}
+
+/** 一键横屏：浏览器许可网页全屏并锁定方向的才出（安卓 Chrome）；iPhone 不许网页这样做，把手机横过来就行。 */
+function useLandscape() {
+  const lock = (screen.orientation as ScreenOrientation & { lock?: (to: string) => Promise<void> }).lock;
+  const can = !!document.fullscreenEnabled && typeof lock === "function" && touchOnly();
+  const [on, setOn] = useState(!!document.fullscreenElement);
+  useEffect(() => {
+    const change = () => setOn(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", change);
+    return () => {
+      document.removeEventListener("fullscreenchange", change);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(withReport(() => undefined, "remote"));
+    };
+  }, []);
+  const toggle = () => {
+    if (document.fullscreenElement) return void document.exitFullscreen().catch(withReport(() => undefined, "remote"));
+    void document.documentElement.requestFullscreen().then(() => lock?.call(screen.orientation, "landscape")).catch(withReport(() => undefined, "remote"));
+  };
+  return { can, on, toggle };
 }
 
 /** 手机键盘上没有的键。Ctrl / Alt / Shift 点一下按住，配下一个键用完松开。 */

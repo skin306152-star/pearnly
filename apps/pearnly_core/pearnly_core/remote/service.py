@@ -146,10 +146,11 @@ def computers(phone) -> list:
     user, digest = _user(), rules.phone_digest(frappe.local.site, phone)
     if not digest:
         return []
-    rows = frappe.get_all(BINDING, filters={"user": user, "phone_digest": digest}, fields=["name", "device", "bound_at"],
+    rows = frappe.get_all(BINDING, filters={"user": user, "phone_digest": digest}, fields=["name", "device", "bound_at", "alias"],
                           order_by="bound_at", limit_page_length=200)
     shown = channel.current().info([row.device for row in rows])
-    found = [{"id": row.name, "name": shown[row.device]["label"], "online": bool(shown[row.device]["online"]),
+    found = [{"id": row.name, "name": row.alias or shown[row.device]["label"], "computer": shown[row.device]["label"],
+              "version": shown[row.device].get("version") or "", "bound_at": _iso(row.bound_at), "online": bool(shown[row.device]["online"]),
               "last_seen": _iso(shown[row.device]["last_seen"])} for row in rows if row.device in shown]
     return sorted(found, key=lambda row: (not row["online"], row["name"].casefold()))
 
@@ -161,6 +162,15 @@ def _mine(binding, phone):
     if not row:
         _refuse()
     return row
+
+
+def rename(binding, phone, name) -> dict:
+    """只改这部手机上看到的名字，电脑自己的名字不动。"""
+    row = _mine(binding, phone)
+    doc = frappe.get_doc(BINDING, row.name, for_update=True)
+    doc.alias = rules.alias(name)
+    documents.persist(doc)
+    return {"ok": True}
 
 
 def remove(binding, phone) -> dict:

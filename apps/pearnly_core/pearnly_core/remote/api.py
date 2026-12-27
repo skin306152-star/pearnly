@@ -1,7 +1,7 @@
 """远程控制的网页接口（ADR-030）。都要站点会话；写操作带 CSRF。权限在 `service` 里核。
 
 电脑这一边（带本机设备密钥，只进请求体）：ticket / computer / unbind / disconnect / disable
-手机这一边（带这部手机的 Cookie，页面脚本读不到）：bind / computers / connect / offer / alive / end / note / remove
+手机这一边（带这部手机的 Cookie，页面脚本读不到）：bind / computers / connect / offer / alive / end / note / rename / remove
 """
 import frappe
 from frappe import _
@@ -100,6 +100,11 @@ def end(session=None):
 @frappe.whitelist(methods=["POST"])
 def note(session=None, action=None, path=None):
     return _run(service.note, session, _phone(), action, path)
+
+
+@frappe.whitelist(methods=["POST"])
+def rename(computer=None, name=None):
+    return _run(service.rename, computer, _phone(), name)
 
 
 @frappe.whitelist(methods=["POST"])

@@ -1598,6 +1598,9 @@ export const ui = (UI as Record<string, (typeof UI)["en"]>)[lang] ?? UI.en;
 const REMOTE = {
   en: {
     title: "Remote control",
+    openDesktop: "Open desktop", landscape: "Landscape", exitLandscape: "Exit landscape", showDesktop: "Show desktop", allWindows: "All windows", gestures: "Gestures", done: "OK",
+    info: { name: "Computer name", version: "CC version", linked: "Linked", seen: "Last online" }, link: { title: "Connection", good: "Good", fair: "Fair", poor: "Poor" },
+    gesture: { tap: ["Tap", "Click"], hold: ["Long press", "Right-click"], drag: ["Long press and drag", "Drag"], pinch: ["Pinch", "Zoom"], scroll: ["Two-finger drag", "Scroll"] },
     // 电脑（被控端）
     allow: "Allow phones to control this computer", enable: "Turn on", downloading: "Downloading", installing: "Installing", approve: "Choose “Yes” in the Windows prompt",
     scanWithPhone: "Scan with CC on your phone", expired: "QR code expired", refresh: "Refresh", phones: "Phones that can control this computer", noPhones: "No phones linked",
@@ -1622,6 +1625,9 @@ const REMOTE = {
   },
   zh: {
     title: "远程控制",
+    openDesktop: "进入桌面", landscape: "横屏", exitLandscape: "退出横屏", showDesktop: "显示桌面", allWindows: "所有窗口", gestures: "手势", done: "完成",
+    info: { name: "电脑名称", version: "CC 版本", linked: "绑定时间", seen: "最近在线" }, link: { title: "连接", good: "良好", fair: "一般", poor: "较差" },
+    gesture: { tap: ["点按", "单击"], hold: ["长按", "右键"], drag: ["长按后拖动", "拖动"], pinch: ["双指捏合", "缩放"], scroll: ["双指拖动", "滚动"] },
     allow: "允许手机控制此电脑", enable: "启用", downloading: "正在下载", installing: "正在安装", approve: "请在 Windows 提示中选择「是」",
     scanWithPhone: "用手机 CC 扫码绑定", expired: "二维码已过期", refresh: "刷新", phones: "可控制此电脑的手机", noPhones: "暂无已绑定的手机",
     linkedAt: (when: string) => `绑定于 ${when}`, controlling: (phone: string) => `${phone} 正在控制此电脑`, disconnect: "断开", unlink: "解除绑定",
@@ -1642,6 +1648,9 @@ const REMOTE = {
   },
   th: {
     title: "ควบคุมระยะไกล",
+    openDesktop: "เข้าสู่เดสก์ท็อป", landscape: "แนวนอน", exitLandscape: "ออกจากแนวนอน", showDesktop: "แสดงเดสก์ท็อป", allWindows: "หน้าต่างทั้งหมด", gestures: "ท่าทาง", done: "เสร็จสิ้น",
+    info: { name: "ชื่อคอมพิวเตอร์", version: "เวอร์ชัน CC", linked: "เวลาที่ผูก", seen: "ออนไลน์ล่าสุด" }, link: { title: "การเชื่อมต่อ", good: "ดี", fair: "ปานกลาง", poor: "อ่อน" },
+    gesture: { tap: ["แตะ", "คลิก"], hold: ["แตะค้าง", "คลิกขวา"], drag: ["แตะค้างแล้วลาก", "ลาก"], pinch: ["ใช้สองนิ้วบีบ", "ซูม"], scroll: ["ลากด้วยสองนิ้ว", "เลื่อน"] },
     allow: "อนุญาตให้โทรศัพท์ควบคุมคอมพิวเตอร์เครื่องนี้", enable: "เปิดใช้งาน", downloading: "กำลังดาวน์โหลด", installing: "กำลังติดตั้ง", approve: "กรุณาเลือก「ใช่」ในหน้าต่างของ Windows",
     scanWithPhone: "สแกนด้วย CC บนโทรศัพท์", expired: "คิวอาร์โค้ดหมดอายุแล้ว", refresh: "รีเฟรช", phones: "โทรศัพท์ที่ควบคุมคอมพิวเตอร์เครื่องนี้ได้", noPhones: "ยังไม่มีโทรศัพท์ที่ผูกไว้",
     linkedAt: (when: string) => `ผูกเมื่อ ${when}`, controlling: (phone: string) => `${phone} กำลังควบคุมคอมพิวเตอร์เครื่องนี้`, disconnect: "ตัดการเชื่อมต่อ", unlink: "ยกเลิกการผูก",
@@ -1662,6 +1671,9 @@ const REMOTE = {
   },
   ja: {
     title: "リモートコントロール",
+    openDesktop: "デスクトップを開く", landscape: "横向き", exitLandscape: "横向きを終了", showDesktop: "デスクトップを表示", allWindows: "すべてのウィンドウ", gestures: "ジェスチャー", done: "完了",
+    info: { name: "パソコン名", version: "CC のバージョン", linked: "連携日時", seen: "最終オンライン" }, link: { title: "接続", good: "良好", fair: "普通", poor: "低下" },
+    gesture: { tap: ["タップ", "クリック"], hold: ["長押し", "右クリック"], drag: ["長押ししてドラッグ", "ドラッグ"], pinch: ["ピンチ", "拡大・縮小"], scroll: ["2 本指でドラッグ", "スクロール"] },
     allow: "スマートフォンからこのパソコンを操作できるようにする", enable: "有効にする", downloading: "ダウンロードしています", installing: "インストールしています", approve: "Windows の確認画面で「はい」を選択してください",
     scanWithPhone: "スマートフォンの CC で読み取ってください", expired: "QR コードの有効期限が切れています", refresh: "更新", phones: "このパソコンを操作できるスマートフォン", noPhones: "連携済みのスマートフォンはありません",
     linkedAt: (when: string) => `連携日 ${when}`, controlling: (phone: string) => `${phone} がこのパソコンを操作しています`, disconnect: "切断", unlink: "連携を解除",

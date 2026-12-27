@@ -7,14 +7,16 @@ import type { Computer } from "@/lib/remote";
 // 画面、解码、键盘映射那一包 1 MB 以上：进了一台电脑才加载
 const RemoteControl = lazy(() => import("@/components/remote/control"));
 
-export const useControlling = create<{ computer: Computer | null }>(() => ({ computer: null }));
+/** start：连上以后直接打开哪一块（设备页里点「文件」「终端」进来的）。 */
+export const useControlling = create<{ computer: Computer | null; start: "" | "files" | "terminal" }>(() => ({ computer: null, start: "" }));
 
 export function RemoteControlHost() {
   const computer = useControlling((s) => s.computer);
+  const start = useControlling((s) => s.start);
   if (!computer) return null;
   return (
     <Suspense fallback={null}>
-      <RemoteControl computer={computer} onExit={() => useControlling.setState({ computer: null })} />
+      <RemoteControl computer={computer} start={start} onExit={() => useControlling.setState({ computer: null })} />
     </Suspense>
   );
 }
