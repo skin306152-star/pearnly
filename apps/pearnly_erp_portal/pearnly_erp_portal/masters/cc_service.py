@@ -330,7 +330,7 @@ def computers() -> list:
     out = []
     for row in rows:
         online = bool(desktop_contracts.online(row.last_seen_at, moment))
-        if not online and desktop_contracts.dead(row.last_seen_at or row.issued_at, moment, row.name in reported):
+        if not online and desktop_contracts.dead(desktop_contracts.last_heard(row), moment, row.name in reported):
             continue
         out.append({"adapter": "express", "device": row.device_label or row.name, "online": online,
                     "version": row.companion_version or "", "folders": [], "id": row.name,

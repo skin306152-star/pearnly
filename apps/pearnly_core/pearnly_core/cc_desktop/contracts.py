@@ -165,6 +165,16 @@ def dead(last_seen: Optional[datetime], now: datetime, reported: bool) -> bool:
     return (now - last_seen).total_seconds() >= DEAD_SECONDS
 
 
+def last_heard(row):
+    """判死记录用的「最后一次有它消息」：在线时的最近报到；**从没报到过**的（登记完就没了下文）按签发时刻。
+    报到过、现在正常关着 CC 的回 None（不算死）：报离线会把 ``last_seen_at`` 清空，说不出它关了多久——只做 MR.ERP 的电脑本来
+    不报账套，每晚关机后要是按签发时刻算，签发满 7 天的就会被当成死记录、令牌作废（12-27 审查）。它不在线时人仍可在「···」移除。
+    ``row`` 带 ``last_seen_at``、``issued_at``、``companion_version``（报到过就有版本号）。"""
+    if row.get("last_seen_at"):
+        return row.get("last_seen_at")
+    return None if str(row.get("companion_version") or "").strip() else row.get("issued_at")
+
+
 # ── 账套行 ────────────────────────────────────────────────────────────────────
 
 

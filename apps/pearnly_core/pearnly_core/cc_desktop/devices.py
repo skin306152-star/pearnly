@@ -106,21 +106,24 @@ AUTO_RETIRER = "Administrator"
 def dead_devices(moment) -> list:
     """站点上没退役、从没报过账本、不在线满 7 天（``contracts.dead``，从没报到过的按签发时刻算）的电脑。只读。"""
     rows = frappe.get_all(DEVICE, filters={"retired_at": ["is", "not set"]},
-                          fields=["name", "last_seen_at", "issued_at"], limit_page_length=DEAD_SCAN_MAX)
+                          fields=["name", "last_seen_at", "issued_at", "companion_version"], limit_page_length=DEAD_SCAN_MAX)
     if not rows:
         return []
     reported = set(frappe.get_all(documents.BOOK, filters={"device": ["in", [row.name for row in rows]]}, pluck="device",
                                   group_by="device", limit_page_length=DEAD_SCAN_MAX))
-    return [row.name for row in rows
-            if contracts.dead(row.last_seen_at or row.issued_at, moment, row.name in reported)]
+    return [row.name for row in rows if contracts.dead(contracts.last_heard(row), moment, row.name in reported)]
 
 
 def retire(name, actor, moment) -> bool:
     """让一台电脑退役：令牌作废、记退役时刻与谁（:data:`AUTO_RETIRER` = 死记录自动退役）。已退役的不动，回 False。它若回来，走
     ``register`` 的 ``rejoin``（人亲手点「连接」）作为新电脑。"""
+    from pearnly_core.cc_desktop import jobs
+
     doc = frappe.get_doc(DEVICE, name)
     if doc.retired_at:
         return False
+    # 钉在它上面、还在排队的代录件先转人工并写明没有能写的电脑（同它自己断开 :func:`leave`）：不然那几件一直等一台回不来的电脑
+    jobs.release_pins(name)
     doc.update({"retired_at": moment, "retired_by": actor, "token_digest": None})
     documents.persist(doc)
     return True

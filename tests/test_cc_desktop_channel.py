@@ -140,6 +140,38 @@ class Register(Base):
         self.assertEqual(self.register("boss@x", KEY_A)["status"], "removed")   # 回来要人亲手点「连接」（rejoin）
         self.assertEqual(self.register("boss@x", KEY_A, rejoin=True)["status"], "created")
 
+    def test_a_computer_that_reports_no_books_and_is_switched_off_at_night_is_not_a_dead_record(self):
+        # 只做 MR.ERP 的电脑本来不报账套；正常关 CC 报离线会清掉最后报到时刻。签发满 7 天也不能当成死记录作废它的令牌
+        # （12-27 审查：以前按签发时刻算，下一次有电脑登记它就连不上了）。从没报到过的照旧按签发时刻算
+        import datetime as dt
+
+        mrerp = self.register("boss@x", KEY_A)
+        never = self.register("boss@x", "c" * 43)
+        context = self.context(mrerp["device"], "boss@x")
+        self.report(context, rows=[])                                   # 报到过，名单是空的
+        devices.record_report(context, version="1.12.77", offline=True)   # 晚上正常关掉
+        self.assertIsNone(frappe.db.get_value(devices.DEVICE, mrerp["device"], "last_seen_at"))
+        old = devices.now() - dt.timedelta(days=8)
+        for name in (mrerp["device"], never["device"]):
+            frappe.db.set_value(devices.DEVICE, name, "issued_at", old)
+        self.assertEqual(devices.dead_devices(devices.now()), [never["device"]])
+        self.register("other@x", KEY_B)
+        self.assertIsNone(frappe.db.get_value(devices.DEVICE, mrerp["device"], "retired_at"))
+        self.assertEqual(devices.authenticate(mrerp["token"]), context)
+
+    def test_retiring_a_computer_hands_the_operator_jobs_pinned_to_it_to_a_person(self):
+        # 网页「···」移除、死记录自动退役：钉在它上面排队的代录件转人工并写明没有能写的电脑（同它自己断开），不然永远排队
+        made = self.register("boss@x", KEY_A)
+        self.report(self.context(made["device"], "boss@x"))
+        key = contracts.book_key(contracts.book_identity(PATH, "vsn:1234/5"))
+        job = jobs.enqueue(source_doctype="ERP Sales Document", source_name="SD-9", request_key="erp-op:SD-9", actor="staff@x",
+                           book_key=key, payload={"entry_mode": "operator", "operator": {}, "account_set": "X", "payload_version": 16},
+                           payload_version=16, label="SD-9", route_device=made["device"])["job"]
+        table = fake.STATE.db.table(documents.JOB)
+        self.assertTrue(devices.retire(made["device"], "boss@x", devices.now()))
+        self.assertEqual((table[job]["status"], table[job]["reason"], table[job]["route_device"]), ("manual", jobs.NO_WRITER, None))
+        self.assertFalse(devices.retire(made["device"], "boss@x", devices.now()))
+
     def test_new_computer_then_exists_then_rekey(self):
         made = self.register("boss@x", KEY_A)
         self.assertEqual(made["status"], "created")
