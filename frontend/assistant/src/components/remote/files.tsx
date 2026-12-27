@@ -134,7 +134,7 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
       {!link && <p className="cc-remote-again" role="status"><Spinner />{rc.reconnecting}</p>}
       {!!moving.length && <div className="cc-remote-transfers">{moving.map((item) => <TransferRow key={item.id} item={item} transfers={transfers} />)}</div>}
       {problem && (
-        <Alert variant="destructive" className="m-(--cc-space-12)">
+        <Alert variant="destructive" className="m-(--cc-space-12) w-auto">
           <AlertDescription className="flex items-center gap-(--cc-space-8)">
             <span className="min-w-0 flex-1">{problem}</span>
             {unread !== null && <Button variant="outline" size="sm" disabled={!link} onClick={() => void open(unread)}>{t("retry")}</Button>}

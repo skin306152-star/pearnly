@@ -77,7 +77,7 @@ export default function RemoteTerminal({ link, hidden, onClose }: { link: Remote
       </header>
       {!link && <p className="cc-remote-again" role="status"><Spinner />{rc.reconnecting}</p>}
       {problem && (
-        <Alert variant="destructive" className="m-(--cc-space-12)">
+        <Alert variant="destructive" className="m-(--cc-space-12) w-auto">
           <AlertDescription className="flex items-center gap-(--cc-space-8)">
             <span className="min-w-0 flex-1">{problem}</span>
             <Button variant="outline" size="sm" disabled={!link} onClick={() => setTurn((n) => n + 1)}>{t("retry")}</Button>
