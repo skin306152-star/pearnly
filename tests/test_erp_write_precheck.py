@@ -982,7 +982,7 @@ class Access(Precheck):
             with mock.patch.object(self.precheck, "_company_ok", lambda company: True), \
                     mock.patch.object(self.precheck, "_resumable", lambda company, doc_id: (self.push.PURCHASE, doc_id[2:])):
                 self.assertEqual(self.precheck.resume("CO-1", ["P:PI-1"]), [])
-        self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_reason"]), (E.DETACHED, E.DISCONNECTED))
+        self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_reason"]), (E.DETACHED, "mrerp.disconnected"))
 
     def test_a_pending_row_that_waits_for_a_choice_carries_its_precheck_id(self):
         from pearnly_erp_portal.express import pending

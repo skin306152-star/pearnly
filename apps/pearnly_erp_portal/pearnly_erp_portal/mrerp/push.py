@@ -686,8 +686,20 @@ def left_behind(doctype, name) -> bool:
         row.ledger_state == express_contracts.QUEUED and row.ledger_reason != contracts.IMPORTING
         or row.ledger_state == express_contracts.HELD and row.ledger_reason in LEFT_REASONS)
     if waiting:
-        _set(doctype, name, {"ledger_state": express_contracts.DETACHED, "ledger_reason": express_contracts.DISCONNECTED, "ledger_needed": None})
+        _set(doctype, name, {"ledger_state": express_contracts.DETACHED, "ledger_reason": contracts.DISCONNECTED, "ledger_needed": None})
     return bool(waiting)
+
+
+def let_go(doctype, name) -> bool:
+    """公司断开 Express 时（`express.push.detach`），名下账本是 MR.ERP、确定没写进去的这张也标「已断开」，回标了没有。结果不明的等人核对，
+    正在导入的等结果，已经写进去的（作废以后才写成）不说没写。加锁按现值判：导入的结论可能刚落下。"""
+    row = _row(doctype, name, ["ledger_target", "ledger_state", "ledger_reason"], for_update=True)
+    reason = str(row and row.ledger_reason or "")
+    if not row or row.ledger_target != contracts.LEDGER_MRERP or row.ledger_state not in express_contracts.OPEN_STATES \
+            or reason.startswith(contracts.UNKNOWN) or reason in (contracts.IMPORTING, *contracts.VOIDED):
+        return False
+    _set(doctype, name, {"ledger_state": express_contracts.DETACHED, "ledger_reason": contracts.DISCONNECTED, "ledger_needed": None})
+    return True
 
 
 def _interrupted(doctype, name, stale):
@@ -702,4 +714,4 @@ def _interrupted(doctype, name, stale):
     return True
 
 
-__all__ = ["DIRECTIONS", "INVOICES", "STOCK", "answer", "dispatch", "handles", "left_behind", "new_units_of", "picked", "picked_for", "poll", "prepare", "queue", "release_kick", "run", "send", "units_of"]
+__all__ = ["DIRECTIONS", "INVOICES", "STOCK", "answer", "dispatch", "handles", "left_behind", "let_go", "new_units_of", "picked", "picked_for", "poll", "prepare", "queue", "release_kick", "run", "send", "units_of"]

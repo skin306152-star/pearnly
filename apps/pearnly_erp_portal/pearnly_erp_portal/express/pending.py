@@ -95,6 +95,7 @@ REASONS = {
     # 断开 Express 时撤的 → 未写入（已断开）
     "cancelled": "Cancelled", "replaced": "Cancelled", "voided": "Cancelled", "express.withdrawn": "Cancelled",
     "disconnected": "express.state.detached", "express.disconnected": "express.state.detached",
+    "mrerp.disconnected": "mrerp.state.detached",  # 公司已改接 Express，单据还没写进 MR.ERP
 }
 # 电脑回报的「[错误码] 原文」里认得的码（同单据页 EXPRESS_CODES）；其余码用 `express.error.<码>`，没有译文的原样
 CODES = {"PERIOD_LOCKED": "express.reason.periodLocked", "STOCK_INSUFFICIENT": "express.reason.stockInsufficient",

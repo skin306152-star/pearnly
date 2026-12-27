@@ -211,6 +211,7 @@
 		"push.result_unknown": "express.reason.resultUnknown",
 		"cancelled": "Cancelled", "replaced": "Cancelled", "voided": "Cancelled", "express.withdrawn": "Cancelled",
 		"disconnected": "express.state.detached", "express.disconnected": "express.state.detached",
+		"mrerp.disconnected": "mrerp.state.detached",
 	};
 	const EXPRESS_KINDS = {
 		party: {sales: "Customer", purchase: "Supplier"}, item: "Item", account: "express.kind.account",
@@ -424,8 +425,8 @@
 			: info.reason && !info.reason.startsWith("choice_needed") && info.state !== "detached"
 			? [__(EXPRESS_REASONS[info.reason] || EXPRESS_CODES[code] || coded || mrerp
 				|| info.reason_label || ""), ...shortages].filter(Boolean).join("\n")
-			// 已断开：原因写「未写入 Express（已断开）」；核对不一致：原因写「核对不一致」（状态词都是「失败」）
-			: info.state === "detached" ? __("express.state.detached") : info.state === "mismatch" ? __("express.reason.mismatch") : "";
+			// 已断开：原因写「未写入 Express（已断开）」，账本是 MR.ERP 的说 MR.ERP；核对不一致：原因写「核对不一致」（状态词都是「失败」）
+			: info.state === "detached" ? __(info.reason === "mrerp.disconnected" ? "mrerp.state.detached" : "express.state.detached") : info.state === "mismatch" ? __("express.reason.mismatch") : "";
 		const form = info.needed?.length ? needed_form(info.needed, direction, async picked => (await read(picked))?.needed) : null;
 		const fields = [
 			{fieldtype: "Data", fieldname: "state", label: __("Status"), read_only: 1,

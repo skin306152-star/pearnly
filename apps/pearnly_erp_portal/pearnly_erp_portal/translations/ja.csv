@@ -1088,6 +1088,7 @@ Not saved: {0},保存されていません：{0}
 Not voided,取り消されていません
 Not written to Express (disconnected),Express 未書き込み（接続解除済み）
 Not written to Express: {0},Express に書き込めませんでした：{0}
+Not written to MR.ERP (disconnected),MR.ERP 未書き込み（接続解除済み）
 Note,備考
 Note is empty or too long,ノートが空か長すぎます
 Note not found,ノートが見つかりません
@@ -3141,6 +3142,7 @@ mrerp.reason.notConfigured,会社に MR.ERP の会計データが設定されて
 mrerp.reason.purchaseCash,MR.ERP の仕入は掛けでのみ登録できます。
 mrerp.reason.resultUnknown,結果は未確認です。再送信する前に MR.ERP で確認してください
 mrerp.reason.voidedAfterWrite,取消後に MR.ERP に書き込まれました
+mrerp.state.detached,MR.ERP 未書き込み（接続解除済み）
 mrerp.unknown.check,MR.ERP で確認済み
 mrerp.unknown.entered,記帳済み
 mrerp.unknown.not_entered,記帳されていません

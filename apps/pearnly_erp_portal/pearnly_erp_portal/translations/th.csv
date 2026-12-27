@@ -1088,6 +1088,7 @@ Not saved: {0},ยังไม่ได้บันทึก: {0}
 Not voided,ยังไม่ยกเลิก
 Not written to Express (disconnected),ไม่ได้บันทึก Express (ยกเลิกเชื่อมต่อ)
 Not written to Express: {0},ไม่ได้บันทึกลง Express: {0}
+Not written to MR.ERP (disconnected),ไม่ได้บันทึก MR.ERP (ยกเลิกเชื่อมต่อ)
 Note,หมายเหตุ
 Note is empty or too long,บันทึกว่างหรือยาวเกินไป
 Note not found,ไม่พบบันทึกนี้
@@ -3141,6 +3142,7 @@ mrerp.reason.notConfigured,บริษัทยังไม่ได้ตั�
 mrerp.reason.purchaseCash,รายการซื้อใน MR.ERP บันทึกได้เฉพาะแบบซื้อเงินเชื่อเท่านั้น
 mrerp.reason.resultUnknown,ยังไม่ยืนยันผล กรุณาตรวจสอบใน MR.ERP ก่อนตัดสินใจส่งใหม่
 mrerp.reason.voidedAfterWrite,บันทึกเข้า MR.ERP หลังยกเลิก
+mrerp.state.detached,ไม่ได้บันทึก MR.ERP (ยกเลิกเชื่อมต่อ)
 mrerp.unknown.check,ตรวจใน MR.ERP แล้ว
 mrerp.unknown.entered,บันทึกบัญชีแล้ว
 mrerp.unknown.not_entered,ยังไม่บันทึกบัญชี

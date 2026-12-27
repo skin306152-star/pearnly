@@ -1088,6 +1088,7 @@ Not saved: {0},没有记下：{0}
 Not voided,没有作废
 Not written to Express (disconnected),未写入 Express（已断开）
 Not written to Express: {0},未写入 Express：{0}
+Not written to MR.ERP (disconnected),未写入 MR.ERP（已断开）
 Note,备注
 Note is empty or too long,说明为空或过长
 Note not found,未找到该说明
@@ -3141,6 +3142,7 @@ mrerp.reason.notConfigured,公司未设置 MR.ERP 账套
 mrerp.reason.purchaseCash,MR.ERP 的进项只能按赊购录入。
 mrerp.reason.resultUnknown,结果未确认，请先在 MR.ERP 中核对，再决定是否重新推送
 mrerp.reason.voidedAfterWrite,作废后已写进 MR.ERP
+mrerp.state.detached,未写入 MR.ERP（已断开）
 mrerp.unknown.check,已在 MR.ERP 核对
 mrerp.unknown.entered,已入账
 mrerp.unknown.not_entered,没有入账

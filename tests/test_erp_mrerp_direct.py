@@ -775,7 +775,7 @@ class ConclusionConflict(unittest.TestCase):
             push.poll()
             for name, before in states.items():
                 row = DB.table(PURCHASE)[name]
-                self.assertEqual((row["ledger_state"], row["ledger_reason"]), ("detached", "express.disconnected") if name in changed else before, (express, name))
+                self.assertEqual((row["ledger_state"], row["ledger_reason"]), ("detached", "mrerp.disconnected") if name in changed else before, (express, name))
 
     def test_an_unreachable_mrerp_is_tried_again_by_the_poll_and_then_given_up(self):
         """12-26：连不上 → 仍排队中；没到点巡检不排、任务也领不到；到点再排再导，第 3 次才失败。每次只发一次导入，人点【重试】从头算。"""
