@@ -570,6 +570,18 @@ def test_an_operator_task_carries_the_credit_days_of_a_new_party_from_version_31
             assert guided.operator_due_problem({**sent, block: {"payterm": bad}})[0] == "PAYLOAD_INVALID", bad
 
 
+def test_an_operator_task_with_a_due_date_and_no_usable_document_date_is_refused_not_dropped():
+    """带了到期日、单据日却缺了或不是日期（服务端正常不会派）：照实回「载荷不合格」转人工，不能抛错——抛了这一件就没有回执，
+    一直停在「录入中」（12-27 整批审查 O7）。"""
+    from companion.guided_keys import CREDIT_DOCTYPES
+
+    base = {"payload_version": 27, "doctype": sorted(CREDIT_DOCTYPES)[0], "due_date_be": "690130"}
+    assert guided.operator_due_problem({**base, "docdate_be": "690105"}) is None
+    for docdate in ({}, {"docdate_be": None}, {"docdate_be": ""}, {"docdate_be": "69-01"}, {"docdate_be": "691340"}, {"docdate_be": 690105}):
+        found = guided.operator_due_problem({**base, **docdate})
+        assert found is not None and found[0] in ("PAYLOAD_INVALID", "INVALID_DUE_DATE"), docdate   # 哪一条拦下都行，要的是有回执
+
+
 def test_the_cost_is_asked_when_the_goods_only_come_in_after_the_sale_in_the_order_of_the_day(acct):
     """当天盘盈排在销货后面（Express 按动作排）：此刻有货、排到销货那里却没有，写出来成本是 0。写行与提问用同一个判断（12-24）。"""
     from test_dbf_stock import _entry, _line, _write as _write_stock

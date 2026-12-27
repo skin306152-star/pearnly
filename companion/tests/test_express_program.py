@@ -135,6 +135,32 @@ def test_profile_store_writes_only_the_program_path(tmp_path):
         store.set_express_exe("nobody", "x")
 
 
+def test_writing_the_program_path_back_keeps_what_another_holder_just_changed(tmp_path):
+    """写回 Express 程序路径只改这一项：手里这份是早先读的，别处（设置页、托盘）刚改过的暂停、全局设置不能被它整份盖回去
+    （12-27 整批审查 O8；同 ``set_paused`` / ``set_device_state`` 的写法）。"""
+    import base64
+
+    from companion.profile_store import ProfileStore
+
+    class _Protector:
+        def protect(self, value):
+            return "dpapi-current-user:v1:" + base64.b64encode(value[::-1].encode()).decode()
+
+        def unprotect(self, value):
+            return base64.b64decode(value.split(":", 2)[2]).decode()[::-1]
+
+    path = tmp_path / "companion.json"
+    store = ProfileStore.load(path, protector=_Protector())
+    cfg = store.new_runtime_config()
+    cfg.update(bearer_token="exp_X_y", account_dir="D:\\b", account_set="D:\\b", profile_id="p1")
+    store.save_profile(cfg)
+    stale = ProfileStore.load(path, protector=_Protector())             # 代录那边早先读的一份
+    ProfileStore.load(path, protector=_Protector()).set_paused("p1", True)   # 别处刚改
+    stale.set_express_exe("p1", "C:\\E\\ExpressI.exe")
+    again = ProfileStore.load(path, protector=_Protector()).runtime_config("p1")
+    assert again.express_exe == "C:\\E\\ExpressI.exe" and again.paused is True
+
+
 # ── 开 Express 前：程序不在了就重找；找不到是 program_missing，不是 login_missing ──────────────
 class _Desk:
     express_exe = ""

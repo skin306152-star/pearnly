@@ -90,9 +90,14 @@ def operator_due_problem(payload) -> Optional[Tuple[str, str]]:
     if "due_date_be" not in payload:
         return None
     found = shape_problem({**payload, "items": []}, str(payload.get("doctype") or ""), "")
-    if found is None and (_be_day(payload["due_date_be"]) - _be_day(payload["docdate_be"])).days > PAYTERM_MAX:
+    if found is not None:
+        return found
+    if not _be_date(payload.get("docdate_be")):
+        # 单据日缺了或不是日期（服务端正常不会派）：照实回不合格；以前在下面算天数时抛错，这一件就没有回执（12-27 整批审查 O7）
+        return ERR_PAYLOAD_INVALID, "docdate_be must be Buddhist YYMMDD when a due date is given"
+    if (_be_day(payload["due_date_be"]) - _be_day(payload["docdate_be"])).days > PAYTERM_MAX:
         return ERR_PAYLOAD_INVALID, "due_date_be is more than 999 days after the document date"
-    return found
+    return None
 
 
 def _be_day(text: str) -> date:

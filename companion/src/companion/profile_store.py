@@ -616,17 +616,19 @@ class ProfileStore:
 
     def set_express_exe(self, profile_id: str, exe: str) -> None:
         """只改一个成员的 Express 程序路径（代录找到真实程序后写回，``express_operator.host.express_program``）。"""
-        found = False
-        profiles = []
-        for item in self._profiles:
-            if item.profile_id == profile_id:
-                item = ProfileRecord(**{**asdict(item), "express_exe": str(exe or "")})
-                found = True
-            profiles.append(item)
-        if not found:
-            raise ProfileStoreError("profile not found")
-        self._write(self.global_settings, profiles)
-        self._profiles = profiles
+        with _DEVICE_LOCK:   # 在文件里此刻的成员与全局设置上改这一项，不拿手里的旧副本整份写回（同 set_paused，12-27 整批审查 O8）
+            self._reload_locked()
+            found = False
+            profiles = []
+            for item in self._profiles:
+                if item.profile_id == profile_id:
+                    item = ProfileRecord(**{**asdict(item), "express_exe": str(exe or "")})
+                    found = True
+                profiles.append(item)
+            if not found:
+                raise ProfileStoreError("profile not found")
+            self._write_locked(self.global_settings, profiles)
+            self._profiles = profiles
 
     def set_device_state(self, profile_id: str, state: str) -> None:
         with _DEVICE_LOCK:   # 在文件里此刻的成员与全局设置上改这一项，不拿手里的旧副本整份写回
