@@ -2201,15 +2201,13 @@ class WebPage(Base):
         self.assertFalse(asked.limit.called)
         qb.DocType.return_value.tax_id.like.assert_called_with("%01055%")
 
-    def test_a_collector_gets_only_their_own_rows_total_search_and_export(self):
-        from pearnly_erp_portal.collection import output
-
+    def test_a_collector_gets_only_their_own_rows_total_and_search(self):
         for user, mine in (("a@x", 2), ("b@x", 3)):
             self.as_user(user)
             page = records.page({}, limit=50)
             self.assertEqual((len(page["items"]), page["total"], page["can_create"]), (mine, mine, True))
             self.assertEqual({row["collector"] for row in page["items"]}, {user})
-            self.assertEqual((records.total({"q": "IV1"}), output.export_size({}), service.listed("CO-1")["total"]), (mine,) * 3)
+            self.assertEqual((records.total({"q": "IV1"}), service.listed("CO-1")["total"]), (mine,) * 2)
         self.as_user("all@x")
         self.assertEqual((records.total({}), service.listed("CO-1")["total"]), (5, 5))
 
@@ -2235,10 +2233,7 @@ class WebPage(Base):
         names = [row["docnum"] for row in records.rows({}, sort_by="total", sort_order="desc")]
         self.assertEqual(len(names), 5)
 
-    def test_only_people_who_view_collections_open_the_page_and_the_export(self):
-        from pearnly_erp_portal.collection import output
-
-        self.assertEqual(output.export_size({}), 4)  # 数到「当场给」的上限 + 1 就停
+    def test_only_people_who_view_collections_open_the_page(self):
         detail = records.detail(records.rows({}, limit=1)[0]["name"])
         self.assertIn(detail["collector_name"], ("A", "B"))
         for user in ("sales@x", "nobody@x"):  # 只有销售岗位、没勾收款的不再看得到（用户 11-14）
@@ -2267,7 +2262,7 @@ class WebPage(Base):
         self.assertIn('pearnly_navigation[0]["permissions"]["pearnly-collections"] = {"any_role": [_rules.COLLECTOR_ROLE, _rules.ADMIN_ROLE]}', hooks)
         self.assertNotIn("erp.nav.myCollections", hooks)
         self.assertNotIn("'pearnly-team', 'pearnly-my-collections'", hooks)
-        self.assertIn('"pearnly-collections": ["Export", "New", "erp.collection.slips.download"],', hooks)  # 11-14：「新建」；12-23：下载收款凭证（外壳白名单）
+        self.assertIn('"pearnly-collections": ["New", "erp.collection.slips.download"],', hooks)  # 11-14：「新建」；12-23：下载收款凭证（外壳白名单）；12-26 用户定删掉「导出」
         self.assertIn('"kinds": ["express_masters", "express_marks", "express_doc_check", "express_ar_open"]', hooks)
         page = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/collections.js").read_text(encoding="utf-8")
         # 11-14 用户：网页也能新建。「新建」只在服务端说能录收款时出现（`records.page` 的 can_create）

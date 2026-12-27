@@ -844,9 +844,9 @@ channel = "desk"
 ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-collections"
-where = "侧栏「销售 → 收款」（11-14 一页一个权限：有「收款」权限的人看收款、新建、改 / 撤回没写进 Express 的、失败且确定没写进去的「重试」原来那一笔（12-26）、导出、看凭证；LINE / CC 录的也在这里；收款员只有自己录的，主账号与勾了「看全部记录」的是本公司全部，用户 12-23）"
+where = "侧栏「销售 → 收款」（11-14 一页一个权限：有「收款」权限的人看收款、新建、改 / 撤回没写进 Express 的、失败且确定没写进去的「重试」原来那一笔（12-26）、下载与看凭证；LINE / CC 录的也在这里；收款员只有自己录的，主账号与勾了「看全部记录」的是本公司全部，用户 12-23）"
 cc_na = "CC 里录、查、改、撤回收款是收款工具（erp_collection_*），同一个 collection.service"
-tests = ["unit:tests/test_erp_collection.py::test_the_list_pages_on_the_server_with_a_total_and_search", "unit:tests/test_erp_collection.py::test_only_people_who_view_collections_open_the_page_and_the_export", "unit:tests/test_erp_collection.py::test_the_page_is_declared_with_the_view_roles_and_no_write_entries", "unit:tests/test_erp_collection.py::test_native_read_rights_follow_people_and_companies", "unit:tests/test_erp_collection.py::test_a_collector_gets_only_their_own_rows_total_search_and_export", "unit:tests/test_erp_collection.py::test_a_collector_neither_sees_nor_touches_a_colleagues_collection", "unit:tests/test_erp_file_scope.py::test_a_person_who_sees_only_their_own_gets_only_their_own_files", "flow:erp.page-lists", "flow:erp.collections.refused", "flow:erp.collections.own", "flow:erp.collections.retry", "unit:tests/test_erp_collection.py::test_a_failed_one_is_retried_as_the_same_record_and_can_still_be_withdrawn", "flow:erp.collection.slips"]
+tests = ["unit:tests/test_erp_collection.py::test_the_list_pages_on_the_server_with_a_total_and_search", "unit:tests/test_erp_collection.py::test_the_page_is_declared_with_the_view_roles_and_no_write_entries", "unit:tests/test_erp_collection.py::test_native_read_rights_follow_people_and_companies", "unit:tests/test_erp_collection.py::test_a_collector_neither_sees_nor_touches_a_colleagues_collection", "unit:tests/test_erp_file_scope.py::test_a_person_who_sees_only_their_own_gets_only_their_own_files", "flow:erp.page-lists", "flow:erp.collections.refused", "flow:erp.collections.own", "flow:erp.collections.retry", "unit:tests/test_erp_collection.py::test_a_failed_one_is_retried_as_the_same_record_and_can_still_be_withdrawn", "flow:erp.collection.slips", "unit:tests/test_erp_collection.py::test_only_people_who_view_collections_open_the_page", "unit:tests/test_erp_collection.py::test_a_collector_gets_only_their_own_rows_total_and_search"]
 
 [[row]]
 id = "erp.desk.pearnly-my-collections"
@@ -1194,17 +1194,6 @@ anchor = "action:erp:pearnly-clients:client.new"
 where = "pearnly-clients 页头「client.new」"
 cc = ["erp_parties"]
 tests = ["flow:erp.party.dialogs"]
-
-[[row]]
-id = "erp.desk.pearnly-collections.action.Export"
-product = "ERP"
-channel = "desk"
-ends = ["desktop", "mobile"]
-kind = "page-action"
-anchor = "action:erp:pearnly-collections:Export"
-where = "pearnly-collections 页头「Export」"
-cc_na = "导出给财务对账用的表格；CC 里查收款结果是第 4 步的收款工具（还没合入）"
-tests = ["unit:tests/test_erp_collection.py::test_only_people_who_view_collections_open_the_page_and_the_export", "unit:tests/test_erp_collection.py::test_a_collector_gets_only_their_own_rows_total_search_and_export", "flow:erp.exports", "flow:erp.collections.refused", "flow:erp.collections.own"]
 
 [[row]]
 id = "erp.desk.pearnly-company.action.Cancel"

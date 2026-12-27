@@ -1,6 +1,6 @@
-"""流程用例：ERP 走后台的导出（采购、销售、收款 Excel 与收款凭证包）打好之后，能看的范围变窄就不再给，重新导出只有现在能看的（D-66，12-23）。
+"""流程用例：ERP 走后台的导出（采购、销售 Excel 与收款凭证包）打好之后，能看的范围变窄就不再给，重新导出只有现在能看的（D-66，12-23）。
 
-一个勾了「看全部记录」的人，名下与同事各有一张采购单、销售单、收款（带凭证）。每种情形各打四份、收窄、再拿原来的任务号取：
+一个勾了「看全部记录」的人，名下与同事各有一张采购单、销售单、收款（带凭证）。每种情形各打三份、收窄、再拿原来的任务号取：
 取消「看全部记录」、移出这家公司、从不限公司改成限定别家、整个功能收掉、账号停用 —— 都取不到；
 什么都没变、只是切到另一家公司、多给一个岗位 —— 照样取得到，内容还是发起时那家公司的。
 取消「看全部记录」之后重新导出：只有自己的。
@@ -16,7 +16,7 @@ from exports_narrowed_lib import CODE
 
 TITLE = "导出打好之后权限变窄：原来那份不再给，重新导出只有现在能看的"
 PERSON, COLLEAGUE = "narrow@erp.regression", "admin@erp.regression"
-KINDS = ["purchase", "sales", "collections", "slips"]
+KINDS = ["purchase", "sales", "slips"]
 KEPT = ["nothing changed", "switched company", "one more role"]
 GONE = ["all records taken away", "taken out of the company", "limited to another company", "features taken away", "account disabled"]
 
@@ -113,7 +113,6 @@ def packs():
     params = json.dumps(DAYS)
     return {{"purchase": ask("pearnly_erp_portal.purchasing.api.api_purchase_export", params=params),
             "sales": ask("pearnly_erp_portal.sales.api.api_sales_export", params=params),
-            "collections": ask("pearnly_erp_portal.collection.api.api_collections_export", params=params),
             "slips": ask("pearnly_erp_portal.collection.api.api_collection_slips_download", params=params)}}
 ALL = [*WORK, rules.ALL_RECORDS_ROLE]
 change = {{
@@ -142,11 +141,11 @@ print(json.dumps(out, ensure_ascii=False))
     seen = lab.python(site, body)
     mine, theirs = params["words"]
     whole = {"status": 200, "said": "done", "download": 200, "has": [mine, theirs]}
-    checks = [{"case": f"{name}: the four files are still given, whole", "seen": seen.get(name), "ok": seen.get(name) == {kind: whole for kind in KINDS}}
+    checks = [{"case": f"{name}: the three files are still given, whole", "seen": seen.get(name), "ok": seen.get(name) == {kind: whole for kind in KINDS}}
               for name in KEPT]
     for name in GONE:
         got = seen.get(name) or {}
-        checks.append({"case": f"{name}: none of the four files is given any more", "seen": got,
+        checks.append({"case": f"{name}: none of the three files is given any more", "seen": got,
                        "ok": set(got) == set(KINDS) and all(isinstance(row, dict) and row["download"] in (401, 403) and row["status"] in (401, 403)
                                                             for row in got.values())})
     checks.append({"case": "the refusal says to export again", "seen": seen.get("all records taken away"),

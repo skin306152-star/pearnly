@@ -133,13 +133,6 @@ for who, sid in SIDS.items():
     seen["list"] = sorted({NAMES[row["name"]] for row in got.json()["message"]["items"] if row["name"] in NAMES}) if got.status_code == 200 else got.status_code
     seen["detail"] = [one("api_collection", {"name": DRAFT}), one("api_collection_card", {"name": DRAFT}), one("api_collection_card", {"name": QUEUED})]
     seen["slip"] = [send(sid, URL).status_code, one("api_collection_voucher_page", {"file": SLIP})]
-    got = send(sid, api + "api_collections_export", {"params": "{}"})
-    if got.status_code == 200 and got.content[:2] == b"PK":
-        from openpyxl import load_workbook
-        cells = {str(cell) for sheet in load_workbook(BytesIO(got.content)) for line in sheet.iter_rows(values_only=True) for cell in line}
-        seen["export"] = sorted({NAMES[name] for name in NAMES if name in cells})
-    else:
-        seen["export"] = got.status_code
     seen["native"] = rows(sid, "ERP Collection", ["name"], "name")
     seen["native one"] = send(sid, "/api/method/frappe.client.get", params={"doctype": "ERP Collection", "name": DRAFT}).status_code
     seen["native children"] = [rows(sid, child, ["parent"], "parent", parent="ERP Collection") for child in ("ERP Collection Invoice", "ERP Collection Payment")]
@@ -163,9 +156,9 @@ def verify(lab, manifest, params, camera_code=None):
     finally:
         for who, user in people.items():
             lab.drop(site, user, sids[who])
-    everything = {"list": ["draft", "queued"], "detail": [200, 200, 200], "export": ["draft", "queued"], "native": ["draft", "queued"],
+    everything = {"list": ["draft", "queued"], "detail": [200, 200, 200], "native": ["draft", "queued"],
                   "native one": 200, "native children": [["draft", "queued"], ["draft"]], "native files": ["draft"]}
-    nothing = {"list": [], "detail": [403, 403, 403], "slip": [403, 403], "export": [], "native": [], "native one": 403,
+    nothing = {"list": [], "detail": [403, 403, 403], "slip": [403, 403], "native": [], "native one": 403,
                "native children": [[], []], "native files": []}
     checks = [{"case": f"{who} gets nothing of the colleague's collections at any entry", "seen": seen.get("collector"),
                "ok": seen.get("collector") == nothing} for who in ("the collector",)]
@@ -175,7 +168,7 @@ def verify(lab, manifest, params, camera_code=None):
                for who in ("colleague", "sees all", "admin")]
     checks.append({"case": "see all records alone, without the collections feature, opens nothing", "seen": seen.get("no feature"),
                    "ok": seen.get("no feature", {}).get("list") == 403 and seen["no feature"]["detail"] == [403, 403, 403]
-                   and seen["no feature"]["slip"] == [403, 403] and seen["no feature"]["export"] == 403 and seen["no feature"]["native"] == []
+                   and seen["no feature"]["slip"] == [403, 403] and seen["no feature"]["native"] == []
                    and seen["no feature"]["native children"] == [[], []] and seen["no feature"]["native files"] == []})
     return checks + files + acts
 

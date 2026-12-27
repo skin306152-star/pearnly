@@ -480,7 +480,7 @@ covers = [
 
 [[flow]]
 id = "erp.exports"
-title = "ERP 导出：销售 / 采购 / 库存 / 已过账盘点 / 班次 / 首页账本 / 收款各点一次导出，走 POST、文件里有该有的单据（10-29 导出一律 POST；收款 11-11）"
+title = "ERP 导出：销售 / 采购 / 库存 / 已过账盘点 / 班次 / 首页账本各点一次导出，走 POST、文件里有该有的单据（10-29 导出一律 POST）"
 module = "scripts/flows/erp_exports.py"
 start = "/desk/pearnly-home"
 user = "admin"
@@ -499,7 +499,6 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/cashier/api.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/pos-shifts.js",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/output.py",
 ]
 
 [[flow]]
@@ -520,7 +519,7 @@ covers = [
 
 [[flow]]
 id = "erp.exports.narrowed"
-title = "ERP 走后台的导出（采购 / 销售 / 收款 Excel、收款凭证包）打好后能看的范围变窄（取消「看全部记录」、移出公司、限定公司、收掉功能、停用）：原来那份不再给、提示重新导出，重新导出只有现在能看的；没变窄照给（D-66，12-23）"
+title = "ERP 走后台的导出（采购 / 销售 Excel、收款凭证包）打好后能看的范围变窄（取消「看全部记录」、移出公司、限定公司、收掉功能、停用）：原来那份不再给、提示重新导出，重新导出只有现在能看的；没变窄照给（D-66，12-23）"
 module = "scripts/flows/erp_exports_narrowed.py"
 product = "erp"
 start = "/desk/pearnly-home"
@@ -555,7 +554,7 @@ covers = [
 
 [[flow]]
 id = "erp.exports.company"
-title = "ERP 点完走后台的导出就切到另一家公司：采购 / 销售 / 收款 / 库存 / 盘点 / 收发存 / 班次 / 任务管理，做出来的仍是点的时候那家公司的（D-67，12-23）"
+title = "ERP 点完走后台的导出就切到另一家公司：采购 / 销售 / 库存 / 盘点 / 收发存 / 班次 / 任务管理，做出来的仍是点的时候那家公司的（D-67，12-23）"
 module = "scripts/flows/erp_exports_company.py"
 product = "erp"
 start = "/desk/pearnly-home"
@@ -566,7 +565,6 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/company_export.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/api.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/sales/api.py",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/api.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/api.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/cashier/api.py",
   "apps/pearnly_core/pearnly_core/exports/service.py",
@@ -3423,7 +3421,7 @@ covers = [
 
 [[flow]]
 id = "erp.collections.own"
-title = "收款员只看、只操作自己录的收款（用户 12-23）：列表、搜索、地址打开、详情、凭证图、导出、原生接口与子表、文件列表、LINE 按钮、CC 工具、刷新通知都没有同事的；主账号与勾了「看全部记录」的看全部、能改带凭证的草稿（D-46）；余额仍算上同事收的；采购 / 销售 / 收单附件也列不出同事的（D-47）"
+title = "收款员只看、只操作自己录的收款（用户 12-23）：列表、搜索、地址打开、详情、凭证图、原生接口与子表、文件列表、LINE 按钮、CC 工具、刷新通知都没有同事的；主账号与勾了「看全部记录」的看全部、能改带凭证的草稿（D-46）；余额仍算上同事收的；采购 / 销售 / 收单附件也列不出同事的（D-47）"
 module = "scripts/flows/erp_collections_own.py"
 start = "/desk/pearnly-collections"
 user = "collector"
@@ -3438,7 +3436,6 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/records.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/api.py",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/output.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/push.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/cc_tools.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/collections.js",
