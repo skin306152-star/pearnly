@@ -247,6 +247,7 @@ def step_cloud_loop() -> None:
         from .cloud_link import cloud_self, cloud_task
 
         cloud_self.ensure_marker(cloud_self.install_base())   # 11-25 之前装的没有标记：装在我们目录里的那份补上
+        cloud_self.prune()   # 只留在跑的和它前一版：旧版本目录不在服务商主机上越堆越多
         cloud_task.ensure_later()   # 兜底的桌面会话里：停了以后重连能拉起来（D-64）；自己的会话每次连上主机都会拉起，不要它
     except Exception:
         log.exception("云端安装标记检查失败")

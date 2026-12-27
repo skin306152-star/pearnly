@@ -137,6 +137,51 @@ def test_no_upgrade_when_not_installed_or_not_newer(tmp_path):
     assert spawned == [] and not link.quit.is_set()
 
 
+def test_a_helper_that_never_swaps_does_not_keep_the_old_version_from_working_for_good(tmp_path):
+    """整批审查 C6（12-27）：换版本的小进程没做事时（11-28 真机出过），旧版每次起来都再「升级」再退出，云端一直不领单。
+    同一个版本起过 2 次小进程、起来的还是旧版，就不再升、照常领单；发了更新的版本再试。"""
+    base, exe = _layout(tmp_path)
+    spawned = []
+
+    def start(name, version="1.12.27"):                       # 每次都是一个新起来的旧版进程
+        link = _link(tmp_path / name)
+        _package(link.root, version)
+        return cloud_self.upgrade(link, running=RUNNING, base=base, exe=exe, spawn=spawned.append, pid=1), link
+
+    assert start("a")[0] == cloud_self.STAGED and start("b")[0] == cloud_self.STAGED and len(spawned) == 2
+    code, link = start("c")
+    assert code == cloud_self.NONE and len(spawned) == 2 and not link.quit.is_set()
+    assert cloud_self.upgrade(link, running=RUNNING, base=base, exe=exe, spawn=spawned.append, pid=1) == cloud_self.NONE
+    assert start("d", "1.12.28")[0] == cloud_self.STAGED and len(spawned) == 3          # 更新的版本：重新数
+    assert json.loads((base / cloud_self.TRIED).read_text(encoding="utf-8")) == {"version": "1.12.28", "times": 1}
+    (base / cloud_self.TRIED).write_text("not json", encoding="utf-8")                  # 记数读不了：当没试过
+    assert start("e", "1.12.28")[0] == cloud_self.STAGED
+
+
+def test_version_folders_older_than_the_one_before_the_running_one_are_cleared(tmp_path):
+    """整批审查 C10（12-27）：每升一版多一个目录、从不删，服务商主机上会越堆越多。起来时只留在跑的、它前一版（回退用）和比它新的
+    （刚解压、等着换的）；更旧的先改名再删——里面还有程序在跑的改不动，就留着下次再看。别的东西不碰。"""
+    base, exe = _layout(tmp_path)
+    for name in ("1.12.9", "1.12.24", "1.12.25", "1.12.27", "not-a-version"):
+        (base / name / "_internal").mkdir(parents=True)
+        (base / name / "companion.exe").write_bytes(b"x")
+    (base / "1.12.20.old-abc").mkdir()                                                  # 上次改了名没删完的
+    (base / "notes.txt").write_text("keep")
+    left = lambda: sorted(p.name for p in base.iterdir())  # noqa: E731
+    assert cloud_self.prune(base, tmp_path / "dev" / RUNNING / "companion.exe") == 0   # 不是装的那份：不动
+    assert "1.12.9" in left()
+    assert cloud_self.prune(base, exe) == 3
+    assert left() == [cloud_self.MARKER, "1.12.25", "1.12.26", "1.12.27", "not-a-version", "notes.txt"]
+
+    def held(source, target):                                                           # 另一个会话里那份还在这个目录里跑
+        raise PermissionError(13, "in use")
+
+    (base / "1.12.3").mkdir()
+    assert cloud_self.prune(base, exe, rename=held) == 0 and "1.12.3" in left()
+    (base / cloud_self.MARKER).write_text("someone else")
+    assert cloud_self.prune(base, exe) == 0 and "1.12.3" in left()                     # 标记不对：不是我们的目录，不删
+
+
 def test_a_newer_package_is_staged_then_the_helper_swaps_and_we_quit(tmp_path):
     base, exe = _layout(tmp_path)
     link = _link(tmp_path)
@@ -148,7 +193,7 @@ def test_a_newer_package_is_staged_then_the_helper_swaps_and_we_quit(tmp_path):
     new_exe = base / "1.12.27" / "companion.exe"
     assert new_exe.read_bytes() == b"new" and (base / "1.12.27" / "_internal" / "x.pyd").exists()
     assert exe.read_bytes() == b"old"                                   # 旧版本目录留着
-    assert sorted(p.name for p in base.iterdir()) == [cloud_self.MARKER, "1.12.26", "1.12.27"]   # 临时文件收干净
+    assert sorted(p.name for p in base.iterdir()) == [cloud_self.MARKER, cloud_self.TRIED, "1.12.26", "1.12.27"]   # 临时文件收干净
     assert link.quit.is_set() and link.generation == generation + 1
     [command] = spawned
     assert command[:7] == ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",

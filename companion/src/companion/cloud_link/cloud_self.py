@@ -6,7 +6,8 @@ r"""云端那份 CC 管自己的安装（段 ③ 里不依赖 V1 的两件，202
   版本比自己新、自己是装在 ``%LOCALAPPDATA%\Pearnly\CC-Cloud\<版本>\companion.exe`` 的那份，就把包拷到本机、核 sha256、
   解压到 ``CC-Cloud\<新版本>``（与在跑的不是同一个目录，不怕占用），再起一个隐藏的 PowerShell 小进程：等本进程退出 →
   启动文件夹里**指向我们目录的** ``CC.lnk`` 改指新版本 → 启动新版本 ``companion.exe --cloud``；本进程随即退出（:attr:`CloudLink.quit`）。
-  旧版本目录留着（回退用），不删。失败只记日志，同一版本不反复试（直到 ``cloud.json`` 换了版本）。
+  旧版本目录只留在跑的前一个（回退用），更旧的起来时清掉（:func:`prune`）。失败只记日志，同一版本不反复试（直到 ``cloud.json``
+  换了版本）；小进程起过 :data:`UPGRADE_TRIES` 次、起来的还是旧版，这一版也不再试（记在安装目录的 :data:`TRIED` 里）。
 - **断开连带删**（:func:`handle_uninstall`）：桥「断开」时经 ``ctl\uninstall.json``（当前会话加密，``ctl_files``）请云端删掉我们装的
   东西。只删三样，删前各自校验：
   1. 安装目录：路径**写死**为 ``%LOCALAPPDATA%\Pearnly\CC-Cloud``，且本进程的 exe 就在它下面一层的版本目录里，且目录里有我们的
@@ -48,6 +49,9 @@ MARKER = ".pearnly-cc-cloud"
 MARKER_TEXT = "pearnly-cc-cloud v1\n"
 TRACE = "cc-cloud-uninstall.txt"
 UPGRADE_TRACE = "cc-cloud-upgrade.txt"
+TRIED = ".upgrade-tried"           # 在安装目录里：换到哪个版本的小进程起过几次（只记最近一个版本，覆盖着写）
+UPGRADE_TRIES = 2                  # 同一个版本起过这么多次小进程、起来的还是旧版：不再升，照常领单
+KEEP_OLDER = 1                     # 比在跑的旧的版本目录留几个（回退用）
 _VERSION = re.compile(r"^\d{1,4}(\.\d{1,4}){2,3}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 MAX_PACKAGE = 200 * 1024 * 1024
@@ -307,6 +311,57 @@ def spawn_detached(command: list, cwd: Optional[Path] = None, *, popen=None) -> 
         popen(command, creationflags=_CREATE_NO_WINDOW | _NEW_GROUP, **options)  # noqa: S603
 
 
+def _tried(base: Path, version: str) -> int:
+    """换到 ``version`` 的小进程已经起过几次；没记过、记的是别的版本、读不了都是 0。"""
+    try:
+        data = json.loads((Path(base) / TRIED).read_text(encoding="utf-8"))
+        times = data.get("times") if isinstance(data, dict) and data.get("version") == version else 0
+        return times if isinstance(times, int) and not isinstance(times, bool) and times > 0 else 0
+    except (OSError, ValueError):
+        return 0
+
+
+def _note_try(base: Path, version: str) -> None:
+    try:
+        (Path(base) / TRIED).write_text(json.dumps({"version": version, "times": _tried(base, version) + 1}), encoding="utf-8")
+    except OSError as exc:
+        log.info("云端自升级次数没记下：%s", type(exc).__name__)
+
+
+def prune(base: Optional[Path] = None, exe=None, *, rename: Callable = os.rename) -> int:
+    r"""删掉用不着的旧版本目录，回删了几个。只在本进程是装在我们目录里的那份、标记对得上时做；只看名字是版本号的目录：留在跑的、
+    比它旧的最近 :data:`KEEP_OLDER` 个（回退用）、比它新的（刚解压等着换的）。要删的先改名成 ``<版本>.old-<随机>``——Windows 上
+    目录里还有程序在跑就改不动（别的会话里那份旧版），那就不删，下次再看；改了名的再删，没删完的下次接着删。从不抛。"""
+    base = install_base() if base is None else base
+    current = installed_dir(base, exe)
+    if current is None or not ours(base, exe):
+        return 0
+    removed = 0
+    try:
+        folders = [path for path in Path(base).iterdir() if path.is_dir()]
+        older = sorted((path for path in folders if _VERSION.match(path.name) and version_key(path.name) < version_key(current.name)),
+                       key=lambda path: version_key(path.name))
+        doomed = older[:-KEEP_OLDER] if KEEP_OLDER else older
+        for path in doomed:
+            aside = path.with_name(f"{path.name}.old-{uuid.uuid4().hex[:8]}")
+            try:
+                rename(path, aside)
+            except OSError:
+                log.info("云端旧版本目录还在用，先不删 · 版本=%s", path.name)
+                continue
+            folders.append(aside)
+        for path in folders:
+            version, mark, _token = path.name.partition(".old-")
+            if mark and _VERSION.match(version):
+                shutil.rmtree(path, ignore_errors=True)
+                if not path.exists():
+                    removed += 1
+                    log.info("云端旧版本目录已删 · 版本=%s", version)
+    except Exception as exc:  # noqa: BLE001 - 清不掉不挡领单
+        log.info("清云端旧版本目录失败：%s", type(exc).__name__)
+    return removed
+
+
 def _busy(link) -> bool:
     """写账线或按需请求此刻在做事（``CloudLink.busy``，由 ``main.step_cloud_loop`` 接上）；读不到当作不忙。"""
     try:
@@ -331,6 +386,11 @@ def upgrade(link, *, running: Optional[str] = None, base: Optional[Path] = None,
         return NONE
     if manifest["version"] in link.upgrade_failed:
         return NONE
+    if _tried(base, manifest["version"]) >= UPGRADE_TRIES:
+        # 小进程起过了、起来的还是旧版（11-28 真机出过小进程不做事）：再「升级」再退出只会让云端一直不领单
+        link.upgrade_failed.add(manifest["version"])
+        log.warning("云端自升级 · 到=%s 试过 %d 次没换成，这一版不再试，照常领单", manifest["version"], UPGRADE_TRIES)
+        return NONE
     if _busy(link):
         if getattr(link, "upgrade_deferred", None) != manifest["version"]:
             log.info("云端自升级 · 到=%s 结果=%s（正在录单或交请求，录完再升）", manifest["version"], DEFERRED)
@@ -344,6 +404,7 @@ def upgrade(link, *, running: Optional[str] = None, base: Optional[Path] = None,
             link.upgrade_deferred = manifest["version"]
             return DEFERRED
         spawn(helper_command(upgrade_script(os.getpid() if pid is None else pid, base, new_exe)))
+        _note_try(base, manifest["version"])
     except ValueError as error:
         code = str(error) if str(error) in (CHECKSUM, BAD_PACKAGE) else FAILED
         link.upgrade_failed.add(manifest["version"])
@@ -451,5 +512,5 @@ def handle_uninstall(link, *, run: Optional[Callable[[], dict]] = None) -> Optio
 
 __all__ = ["BAD_PACKAGE", "CHECKSUM", "FAILED", "MARKER", "MARKER_TEXT", "NONE", "NOT_INSTALLED", "NOT_OURS", "SCHEDULED",
            "STAGED", "ensure_marker", "forget_credentials", "handle_uninstall", "helper_command", "install_base", "installed_dir", "ours",
-           "placed_manifest", "spawn_detached", "stage", "uninstall", "uninstall_script", "upgrade", "upgrade_script",
+           "placed_manifest", "prune", "spawn_detached", "stage", "uninstall", "uninstall_script", "upgrade", "upgrade_script",
            "version_key"]
