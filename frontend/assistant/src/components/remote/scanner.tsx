@@ -112,7 +112,7 @@ export function Scanner({ open, onClose, onCode }: { open: boolean; onClose: () 
           {state !== "reading" && !problem && <Spinner />}
           {play && <Button variant="secondary" onClick={play}>{rc.tapToPlay}</Button>}
         </div>
-        <div aria-live="polite">{problem && <Alert variant="destructive"><AlertDescription>{problem}</AlertDescription></Alert>}</div>
+        <div aria-live="polite" className="empty:hidden">{problem && <Alert variant="destructive"><AlertDescription>{problem}</AlertDescription></Alert>}</div>
         {problem && state === "starting" && <Button variant="outline" onClick={() => setTurn((n) => n + 1)}>{t("retry")}</Button>}
       </DialogContent>
     </Dialog>

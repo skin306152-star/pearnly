@@ -79,6 +79,7 @@ import { AppShortcuts } from "@/components/app-shortcuts";
 import { MobileShell } from "@/components/mobile-shell";
 import { SplitHandle, sidebarSize, useStoredSize } from "@/components/split-handle";
 import { ScheduledTasks } from "@/components/scheduled-tasks";
+import { RemoteControlHost } from "@/components/remote/control-host";
 import { RemoteHostPage } from "@/components/remote/host-page";
 import { RemotePhonePage } from "@/components/remote/phone-page";
 import { remoteReady, remoteRole, type Role } from "@/lib/remote";
@@ -1282,6 +1283,8 @@ export function Assistant() {
     <ManagedAgentsRuntimeProvider>
       <Workspace />
       <DeleteChatsHost />
+      {/* 远程控制的画面：不随手机 / 电脑外壳切换重建（横屏） */}
+      <RemoteControlHost />
     </ManagedAgentsRuntimeProvider>
   );
 }

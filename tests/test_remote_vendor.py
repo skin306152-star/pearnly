@@ -32,7 +32,7 @@ class Vendor(unittest.TestCase):
         users = {str(path.relative_to(WEB)) for path in WEB.rglob("*.ts*") if "vendor" not in path.parts
                  and "@/vendor/openuu" in path.read_text(encoding="utf-8")}
         self.assertEqual(users, {"lib/remote-link.ts", "components/remote/control.tsx"})
-        self.assertIn('lazy(() => import("@/components/remote/control"))', (WEB / "components/remote/phone-page.tsx").read_text(encoding="utf-8"))
+        self.assertIn('lazy(() => import("@/components/remote/control"))', (WEB / "components/remote/control-host.tsx").read_text(encoding="utf-8"))
 
     def test_both_ends_use_the_same_sealing(self):
         page, computer = (WEB / "lib/remote.ts").read_text(encoding="utf-8"), SEAL.read_text(encoding="utf-8")

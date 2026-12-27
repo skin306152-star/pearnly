@@ -210,6 +210,10 @@ export async function probeHevcWebCodecsSupport() {
   return false;
 }
 
+// Pearnly: a device without a hardware decoder refuses "prefer-hardware" and never shows a frame. After the first
+// failure before any picture came out, let the browser choose (software decoding).
+let acceleration = "prefer-hardware";
+
 /**
  * Per-window WebCodecs VideoDecoder pipeline.
  */
@@ -279,6 +283,7 @@ export class WindowVideoDecoder {
       },
       error: (err) => {
         console.warn(`[OpenUU WebCodecs] window ${this.windowId} decode error:`, err);
+        if (!this.lastOutputAt) acceleration = "no-preference"; // Pearnly
         if (this.configuredCodec === 2) {
           this.hevcFailCount += 1;
           if (this.hevcFailCount >= 2 && this.onHevcUnsupported) {
@@ -415,7 +420,7 @@ export class WindowVideoDecoder {
           description: cfgObj.description,
           codedWidth: width || undefined,
           codedHeight: height || undefined,
-          hardwareAcceleration: "prefer-hardware",
+          hardwareAcceleration: acceleration, // Pearnly: see below
           optimizeForLatency: true,
         });
         this.configuredCodec = codec;

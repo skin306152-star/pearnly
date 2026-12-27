@@ -16,9 +16,11 @@ import { rc, t } from "@/i18n";
 import { reportCaught } from "@/lib/caught";
 import { type Desktop, desktop } from "@/lib/desktop";
 import { shownError, SiteError } from "@/lib/frappe";
-import { onConnectionChange, onSiteEvent } from "@/lib/managed-agents/realtime";
+import { isConnected, onConnectionChange, onSiteEvent } from "@/lib/managed-agents/realtime";
 import { hostCode, hostDisable, hostDisconnect, hostEnable, type HostSite, hostSite, type HostState, hostState, hostUnlink, REMOTE_EVENT } from "@/lib/remote";
 import { formatWhen } from "@/lib/when";
+
+const WAIT_MS = 4000;
 
 export function RemoteHostPage() {
   const [desk, setDesk] = useState<Desktop | null>(null);
@@ -80,10 +82,12 @@ export function RemoteHostPage() {
           <h1 className="cc-page-title">{rc.title}</h1>
           {on && (
             <>
-              <span className="cc-status-line text-body" data-status={local?.status === "on" ? "online" : "attention"}>
-                <span className="cc-status-dot" />
-                {local?.status === "on" ? rc.ready : rc.stopped}
-              </span>
+              {!active && (
+                <span className="cc-status-line text-body" data-status={local?.status === "on" ? "online" : "attention"}>
+                  <span className="cc-status-dot" />
+                  {local?.status === "on" ? rc.ready : rc.stopped}
+                </span>
+              )}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon-sm" aria-label={t("more")} disabled={busy}><MoreHorizontalIcon /></Button>
@@ -114,7 +118,7 @@ export function RemoteHostPage() {
                 </ItemActions>
               </Item>
             )}
-            {local.status === "on" && <LinkCode linked={site?.phones.length ?? 0} />}
+            {local.status === "on" && <LinkCode linked={site?.phones.length ?? 0} onWait={reload} />}
             <Phones site={site} busy={busy} onUnlink={(id, label) => ask({ title: rc.unlinkAsk(label), action: rc.unlink, danger: true, run: () => act(() => hostUnlink(id)) })} />
           </div>
         ) : (
@@ -132,7 +136,7 @@ function TurnOn({ state, busy, onStart }: { state: HostState; busy: boolean; onS
   const installing = state.status === "installing";
   const downloading = state.status === "downloading" || (busy && !installing);
   return (
-    <Empty data-slot="cc-remote-setup" data-status={state.status}>
+    <Empty className="flex-none" data-slot="cc-remote-setup" data-status={state.status}>
       <EmptyHeader>
         <EmptyMedia>{installing ? <ShieldCheckIcon /> : <MonitorSmartphoneIcon />}</EmptyMedia>
         <EmptyTitle>{installing ? rc.installing : downloading ? rc.downloading : rc.allow}</EmptyTitle>
@@ -150,7 +154,7 @@ function TurnOn({ state, busy, onStart }: { state: HostState; busy: boolean; onS
 }
 
 /** 二维码：5 分钟、只能用一次。过期就停在原处等人点「刷新」；多绑了一部手机（这张用掉了）自动换一张。 */
-function LinkCode({ linked }: { linked: number }) {
+function LinkCode({ linked, onWait }: { linked: number; onWait: () => void }) {
   const [code, setCode] = useState<{ url: string; until: number } | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "expired" | "failed">("loading");
   const [why, setWhy] = useState("");
@@ -173,8 +177,13 @@ function LinkCode({ linked }: { linked: number }) {
   useEffect(() => {
     if (state !== "ready" || !code) return;
     const timer = setTimeout(() => setState("expired"), Math.max(0, code.until - Date.now()));
-    return () => clearTimeout(timer);
-  }, [state, code]);
+    // 等人扫的这几分钟里实时推送断着，就自己隔几秒看一眼绑上没有；推送通着时不多问
+    const look = setInterval(() => !isConnected() && document.visibilityState === "visible" && onWait(), WAIT_MS);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(look);
+    };
+  }, [state, code, onWait]);
   return (
     <section className="flex flex-col items-center gap-(--cc-space-12)" data-slot="cc-remote-code" data-state={state}>
       <div className="cc-remote-qr-box">

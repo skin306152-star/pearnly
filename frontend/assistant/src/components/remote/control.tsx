@@ -14,7 +14,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { rc, REMOTE_KEYS, t } from "@/i18n";
 import { useBackLayer } from "@/lib/back-stack";
 import { reportCaught, withReport } from "@/lib/caught";
-import { type Computer, ConnectError, connectTo, endSession, keepAlive, noteFile } from "@/lib/remote";
+import { onSiteEvent } from "@/lib/managed-agents/realtime";
+import { type Computer, ConnectError, connectTo, endSession, keepAlive, noteFile, REMOTE_EVENT } from "@/lib/remote";
 import { MOD, openLink, type RemoteLink } from "@/lib/remote-link";
 import { CODE_TO_MAC_KEYCODE as KEY, createImeInputController } from "@/vendor/openuu/keymap.js";
 
@@ -40,8 +41,19 @@ export default function RemoteControl({ computer, onExit }: { computer: Computer
     let timer: ReturnType<typeof setInterval> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const gone = (reason: string) => !abort.signal.aborted && setPhase({ kind: "failed", reason });
-    const again = () => {
-      if (abort.signal.aborted) return;
+    /** 站点还让不让连（电脑上点了断开、解绑、账号停用都是不让）；问不到（断网）当还让。 */
+    const allowed = async () => {
+      if (!session.current) return true;
+      const now = await keepAlive(session.current, route).catch(withReport(() => ({ ok: true }), "remote"));
+      if (now.ok || abort.signal.aborted) return true;
+      mine?.close();
+      setLink(null);
+      gone("ended");
+      return false;
+    };
+    const again = async () => {
+      // 电脑那边主动断开的不重连，不然刚断开又连上
+      if (!(await allowed()) || abort.signal.aborted) return;
       setLink(null);
       if (++tries.current > RETRIES) return gone("lost");
       setPhase({ kind: "reconnecting" });
@@ -58,26 +70,22 @@ export default function RemoteControl({ computer, onExit }: { computer: Computer
           },
           onSize: () => setVersion((n) => n + 1),
           onRoute: (now) => (route = now),
-          onLost: again,
+          onLost: () => void again(),
         });
         if (abort.signal.aborted) return mine.close();
         setLink(mine);
-        timer = setInterval(() => {
-          void keepAlive(made.session, route).then((now) => {
-            if (now.ok || abort.signal.aborted) return;
-            mine?.close();
-            setLink(null);
-            gone("ended");
-          }).catch(withReport(() => undefined, "remote"));
-        }, ALIVE_MS);
+        timer = setInterval(() => void allowed(), ALIVE_MS);
       } catch (e) {
         if (abort.signal.aborted) return;
         if (e instanceof ConnectError) return gone(e.reason);
         reportCaught(e, "remote");
-        again();
+        void again();
       }
     })();
+    // 站点推来「这台电脑的绑定或连接变了」：马上问一次，不等下一拍
+    const off = onSiteEvent(REMOTE_EVENT, () => void (mine && allowed()));
     return () => {
+      off();
       abort.abort();
       clearInterval(timer);
       clearTimeout(retry);

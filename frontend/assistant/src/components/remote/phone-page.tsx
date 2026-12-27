@@ -1,8 +1,9 @@
 // 远程控制 · 手机（控制端，ADR-030）：我的设备（在线的在前）→ 添加设备（扫电脑上的码）→ 点一台进去操作（control.tsx）。
 // 只列「本人 + 这部手机」绑过的电脑（服务端按这部手机的 Cookie 认）。
 import { ChevronRightIcon, MonitorIcon, MoreHorizontalIcon, PlusIcon, ScanLineIcon } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirm } from "@/components/remote/confirm";
+import { useControlling } from "@/components/remote/control-host";
 import { Scanner } from "@/components/remote/scanner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -18,14 +19,11 @@ import { onConnectionChange, onSiteEvent } from "@/lib/managed-agents/realtime";
 import { bind, canControl, type Computer, computers, readCode, REMOTE_EVENT, removeComputer, takeTicketFromAddress } from "@/lib/remote";
 import { formatWhen } from "@/lib/when";
 
-// 画面、解码、键盘映射那一包 1 MB 以上：进了一台电脑才加载
-const RemoteControl = lazy(() => import("@/components/remote/control"));
-
 export function RemotePhonePage() {
   const [rows, setRows] = useState<Computer[] | null>(null);
   const [error, setError] = useState("");
   const [scanning, setScanning] = useState(false);
-  const [using, setUsing] = useState<Computer | null>(null);
+  const using = useControlling((s) => s.computer);
   const [fresh, setFresh] = useState("");
   const [ask, question] = useConfirm();
   const able = canControl();
@@ -40,7 +38,6 @@ export function RemotePhonePage() {
     }
   }, []);
   useEffect(() => {
-    void reload();
     const again = () => document.visibilityState === "visible" && void reload();
     document.addEventListener("visibilitychange", again);
     const stops = [onSiteEvent(REMOTE_EVENT, again), onConnectionChange((on) => on && again())];
@@ -52,6 +49,9 @@ export function RemotePhonePage() {
       stops.forEach((stop) => stop());
     };
   }, [reload]);
+
+  // 退出控制回来：重取一次在线状态
+  useEffect(() => void (!using && reload()), [using, reload]);
 
   const link = useCallback(async (ticket: string): Promise<string> => {
     try {
@@ -102,7 +102,7 @@ export function RemotePhonePage() {
         {!rows ? (
           <div className="flex flex-col gap-(--cc-space-8)">{[0, 1].map((i) => <Skeleton key={i} className="h-(--cc-remote-row-h)" />)}</div>
         ) : !rows.length ? (
-          <Empty>
+          <Empty className="flex-none">
             <EmptyHeader>
               <EmptyMedia><MonitorIcon /></EmptyMedia>
               <EmptyTitle>{rc.none}</EmptyTitle>
@@ -117,7 +117,7 @@ export function RemotePhonePage() {
                 <ItemGroup className="cc-remote-list">
                   {list.map((row) => (
                     <div key={row.id} role="listitem" className="cc-remote-row" data-fresh={row.id === fresh || undefined}>
-                      <ItemButton variant="outline" disabled={!row.online || !able} data-computer={row.id} onClick={() => setUsing(row)}>
+                      <ItemButton variant="outline" disabled={!row.online || !able} data-computer={row.id} onClick={() => useControlling.setState({ computer: row })}>
                           <ItemMedia variant="icon"><MonitorIcon /></ItemMedia>
                           <ItemContent>
                             <ItemTitle className="cc-remote-name"><Marquee>{row.name}</Marquee></ItemTitle>
@@ -147,11 +147,6 @@ export function RemotePhonePage() {
       <p className="sr-only" aria-live="polite">{fresh && rows?.some((row) => row.id === fresh) ? rc.added(rows.find((row) => row.id === fresh)?.name ?? "") : ""}</p>
       <Scanner open={scanning} onClose={() => setScanning(false)} onCode={scanned} />
       {question}
-      {using && (
-        <Suspense fallback={null}>
-          <RemoteControl computer={using} onExit={() => { setUsing(null); void reload(); }} />
-        </Suspense>
-      )}
     </div>
   );
 }

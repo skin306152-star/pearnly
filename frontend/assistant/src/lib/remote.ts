@@ -5,7 +5,7 @@
 // 手机是控制端：这部手机的身份是只有服务器读得到的 Cookie，页面不碰；每次连接现生成一对密钥，电脑交回的连接信息只有这一次的
 //   私钥解得开（companion remote_control/seal.py），私钥不出这个页面、不存。
 
-import { useProjects } from "@/lib/managed-agents/projects";
+import { projectsReady, useProjects } from "@/lib/managed-agents/projects";
 import { getMethod, postMethod } from "@/lib/frappe";
 import { type Desktop, type DesktopResult, deviceKey, isDesktopApp, loadDesktopFeatures } from "@/lib/desktop";
 import { touchOnly } from "@/lib/touch";
@@ -14,8 +14,14 @@ import { withReport } from "./caught";
 export const REMOTE_EVENT = "pearnly_remote";
 const VIEW_QUERY = "remote";
 
-const api = () => useProjects.getState().connect.remote ?? "";
-const call = <T>(method: string, args: Record<string, unknown> = {}) => postMethod<T>(api() + method, args);
+/** 接口前缀由站点声明（connect.remote）。直接打开 ?view=remote（扫码打开的那种）时声明可能还没取回，先等它。 */
+async function api(method: string): Promise<string> {
+  await projectsReady();
+  const prefix = useProjects.getState().connect.remote;
+  if (!prefix) throw new Error("remote control is not declared on this site");
+  return prefix + method;
+}
+const call = async <T>(method: string, args: Record<string, unknown> = {}) => postMethod<T>(await api(method), args);
 
 export type Role = "host" | "phone" | "";
 
@@ -78,7 +84,7 @@ export type Offer = { ticket: string; pin: string };
 /** 这部手机的系统能不能看画面：要网页解码视频与音频（iPhone 系统 26 起两样才齐，安卓 Chrome 早就有）。 */
 export const canControl = () => typeof VideoDecoder === "function" && "AudioDecoder" in window && !!crypto.subtle;
 
-export const computers = async () => (await getMethod<Computer[]>(api() + "computers")) ?? [];
+export const computers = async () => (await getMethod<Computer[]>(await api("computers"))) ?? [];
 export const bind = (ticket: string) => call<{ computer: string; name: string }>("bind", { ticket });
 export const removeComputer = (computer: string) => call("remove", { computer });
 export const keepAlive = (session: string, link: string) => call<{ ok: boolean }>("alive", { session, link });
