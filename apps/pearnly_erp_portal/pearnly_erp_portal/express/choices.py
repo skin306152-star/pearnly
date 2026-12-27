@@ -66,13 +66,14 @@ def _name(company, kind, subject):
 
 def remembered(company) -> dict:
     """``{kind: {subject: value}}``：这家公司选过的（代录子菜单 ``operator_form`` 不在内：不是写账规则）。"""
-    found = {}
+    found, elsewhere = {}, None
     for row in frappe.get_all(CHOICE, filters={"company": company, "kind": ["not in", [OPERATOR_FORM, OPERATOR_DIALOG]]},
-                              fields=["kind", "subject", "value"], limit_page_length=0):
+                              fields=["kind", "subject", "value", "ledger", "modified"], limit_page_length=0):
+        if row.kind == PARTY:
+            elsewhere = elsewhere or _other_ledger(company)  # loop-query: 有对方档答案时读一次公司行
+            if elsewhere(row):
+                continue
         found.setdefault(row.kind, {})[row.subject or ""] = row.value or ""
-    stale = _other_ledger(company) if found.get(PARTY) else ()
-    if stale:
-        found[PARTY] = {subject: value for subject, value in found[PARTY].items() if subject not in stale}
     current = _ASSUMED.get()
     if current and current[0] == company:
         for kind, values in current[1].items():
@@ -80,18 +81,33 @@ def remembered(company) -> dict:
     return found
 
 
-def _other_ledger(company, subjects=None) -> set:
-    """这家公司换账本以前答过的对方档（归类键）：答的是另一本账的编码，或「那本账里没有这一家」，换账本之后都不算（12-27 D-139：选过的按公司
-    记、不分账本）。换过账本才看：现在接 MR.ERP 的按接上 MR.ERP 的时刻，现在接 Express、以前接过 MR.ERP 的按接上 Express 的时刻。"""
-    row = frappe.db.get_value("ERP Company", company, ["express_enabled", "express_linked_at", "mrerp_enabled", "mrerp_linked_at",
-                                                       "mrerp_connection"], as_dict=True) if company else None
-    if not row or not row.get("mrerp_connection"):
-        return set()
-    since = row.get("express_linked_at") if row.get("express_enabled") else row.get("mrerp_linked_at") if row.get("mrerp_enabled") else None
-    if not since:
-        return set()
-    return set(frappe.get_all(CHOICE, filters={"company": company, "kind": PARTY, "modified": ["<", since],  # bounded: 换账本以前答过的
-                                               **({"subject": ["in", list(subjects)]} if subjects else {})}, pluck="subject", limit_page_length=0))
+def ledger_kind(row) -> str:
+    """公司此刻接的账本：``express`` / ``mrerp``，都没接（断开着）回空串。一家公司每种账本只会是它自己那一家：MR.ERP 只能选自己的账套
+    （`mrerp.catalog._own_sets`，D-143），Express 按税号认、同步过就不能改到别家（`locks._guard_identity`，D-152），所以种类就够分清。"""
+    return "express" if row and row.get("express_enabled") else "mrerp" if row and row.get("mrerp_enabled") else ""
+
+
+def _company_ledger(company):
+    return frappe.db.get_value("ERP Company", company, ["express_enabled", "express_linked_at", "mrerp_enabled", "mrerp_linked_at",
+                                                        "mrerp_connection"], as_dict=True) if company else None
+
+
+def _other_ledger(company):
+    """回判断函数：这一条答案是不是换账本以前答的——答的是另一本账的编码，或「那本账里没有这一家」，换账本之后不算（12-27 D-139：选过的
+    按公司记、不分账本）。按答的时候接的是哪种账本（``ledger``）比，断开再连同一本账的照旧算数（12-28 D-147，原来按接上的时刻比）。
+    没记下账本的（断开着时答的、迁移时分不出的）仍按时刻：接过 MR.ERP 的公司，早于这次接上的不算。"""
+    row = _company_ledger(company)
+    now = ledger_kind(row)
+    since = (row.get("express_linked_at") if now == "express" else row.get("mrerp_linked_at")) if now and row.get("mrerp_connection") else None
+
+    def elsewhere(answer) -> bool:
+        if not now:
+            return False
+        if answer.get("ledger"):
+            return answer["ledger"] != now
+        return bool(since) and str(answer.get("modified") or "") < str(since)
+
+    return elsewhere
 
 
 def chosen(company, kind, subject) -> str:
@@ -105,11 +121,12 @@ def chosen_many(company, kind, subjects) -> dict:
     wanted = sorted({str(subject) for subject in subjects or () if subject})
     if not wanted:
         return {}
-    found = {row.subject: row.value or "" for row in frappe.get_all(
-        CHOICE, filters={"company": company, "kind": kind, "subject": ["in", wanted]},
-        fields=["subject", "value"], limit_page_length=len(wanted))}
-    for subject in _other_ledger(company, wanted) if kind == PARTY and any(found.values()) else ():
-        found.pop(subject, None)
+    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": kind, "subject": ["in", wanted]},
+                          fields=["subject", "value", "ledger", "modified"], limit_page_length=len(wanted))
+    if kind == PARTY and rows:
+        elsewhere = _other_ledger(company)
+        rows = [row for row in rows if not elsewhere(row)]
+    found = {row.subject: row.value or "" for row in rows}
     for subject in wanted:
         found[subject] = assumed(company, kind, subject) or found.get(subject) or ""
     return found
@@ -125,7 +142,8 @@ def answered(company, kind, subject) -> tuple:
 def remember(company, kind, subject, value, label=""):
     """记下一项（同一项再选就改这一行）。调用方已核过权限与值在账套里。"""
     name = _name(company, kind, subject)
-    values = {"value": str(value or "")[:200], "label": str(label or "")[:200], "chosen_by": frappe.session.user}
+    values = {"value": str(value or "")[:200], "label": str(label or "")[:200], "chosen_by": frappe.session.user,
+              "ledger": ledger_kind(_company_ledger(company))}
     if frappe.db.exists(CHOICE, name):
         doc = frappe.get_doc(CHOICE, name)
         doc.update(values)
@@ -162,7 +180,7 @@ def replace(company, kind, subject, expected, value) -> bool:
     current = frappe.db.get_value(CHOICE, name, "value", for_update=True)
     if current is None or str(current or "").strip() != str(expected):
         return False
-    frappe.db.set_value(CHOICE, name, "value", str(value or "")[:200])
+    frappe.db.set_value(CHOICE, name, {"value": str(value or "")[:200], "ledger": ledger_kind(_company_ledger(company))})
     return True
 
 
