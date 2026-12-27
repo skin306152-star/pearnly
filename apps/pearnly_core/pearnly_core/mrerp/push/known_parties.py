@@ -114,6 +114,18 @@ class Directory:
             self._rows[side] = self._read(side)
         return self._rows[side]
 
+    def loaded(self, side) -> List[Dict[str, str]]:
+        """这次已经读过的名录；没读过回空，不为它去读。"""
+        return list(self._rows.get(side) or ())
+
+    def forget(self, side) -> None:
+        """这一边的档刚改过（`party_tax`）：存着的名录作废，下次重取。"""
+        self._rows.pop(side, None)
+        try:
+            session_cache._store().delete(self._name(side))
+        except Exception:  # noqa: BLE001 — 删不掉只是税号晚一天跟上
+            pass
+
     def codes(self, side) -> Optional[set]:
         """列表里此刻有的编码（不取税号）；读不到回 None。"""
         listed = listing(self.reader.listbox(_MODULE[side]))
