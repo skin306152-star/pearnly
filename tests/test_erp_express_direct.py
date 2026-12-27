@@ -4013,17 +4013,17 @@ class DirectWithdraw(PushModule):
 
     def test_a_document_waiting_its_turn_in_an_operator_task_is_stopped_there(self):
         """代录任务里排着、还没轮到交的（单据上还没记任务号）：这里撤了，轮到时代录照样录进账套——不给撤，到任务里停止。"""
-        from pearnly_erp_portal.express import operator
+        from pearnly_core.express_operator import tasks
         class Row(dict):
             __getattr__ = dict.get
 
         for job in (None, {"status": "queued"}):
             self.put(job=job)
             before, seen = dict(self.docs["PI-1"]), dict(job, request_key=self.KEY) if job else None
-            with mock.patch.object(operator, "waiting_targets", lambda: {(self.push.PURCHASE, "PI-1")}):
+            with mock.patch.object(tasks, "awaits", lambda ids: "P:PI-1" in ids):
                 self.assertEqual((self.pull(), self.asked, self.docs["PI-1"]), ("settled", [], before))
                 self.assertFalse(self.withdraw.shown(self.push.PURCHASE, Row(before), seen)["can_withdraw"])
-            with mock.patch.object(operator, "waiting_targets", lambda: {(self.push.PURCHASE, "PI-2")}):
+            with mock.patch.object(tasks, "awaits", lambda ids: "P:PI-2" in ids):
                 self.assertTrue(self.withdraw.shown(self.push.PURCHASE, Row(before), seen)["can_withdraw"])
                 self.assertEqual(self.pull(), "withdrawn")
 

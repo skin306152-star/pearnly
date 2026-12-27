@@ -608,7 +608,8 @@ def _saved(line_user_id, messages, reply_token):
         from pearnly_cowork.line import save
 
         # 问过的已记下：这一次保存不再接着问（还差的是 LINE 里问不出来的，照旧回原因 +【编辑】；同 ERP `handlers.saved_now`）
-        save.reply(ticket["name"], reply_token, ask=False)
+        # ``before``：开始问以后别人推了又撤回的不替他再推（D-172）；上线前问着的没记，照旧
+        save.reply(ticket["name"], reply_token, ask=False, before=ticket.get("before"))
         return
     if ticket:
         messages = [*messages, *_card(ticket)]
@@ -646,6 +647,8 @@ def questions_on_save(line_user_id, name):
     （`line.save.resume`：结果用等着的那张回复令牌回）。
 
     正在问别的票（D-124）：这张排到它后面、票上留着 ``save``，回「排队中」+ 当前这道题的按钮，轮到它再接着问；在问的就是这张，再出这道题。"""
+    from pearnly_cowork.line import save
+
     forget_saving()
     if not line_user_id or _elsewhere(line_user_id):
         return None
@@ -665,7 +668,7 @@ def questions_on_save(line_user_id, name):
         if (state.get("carry_of") or {}).get("name") == name:
             state.pop("carry", None)
             state.pop("carry_of", None)
-        ticket = {"name": name, "card": _card_of(name), "answers": [], "save": True}
+        ticket = {"name": name, "card": _card_of(name), "answers": [], "save": True, "before": save.taken_back(name)}
         if current:
             state["queue"].insert(0, ticket)
             _keep(line_user_id, payload, known)  # overwrite-ok: 本人的串行块里（line_session.serialized）读会话再写回，同 arrive / step

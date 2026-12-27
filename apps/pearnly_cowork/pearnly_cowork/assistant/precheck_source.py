@@ -19,7 +19,6 @@
 只看不写：判定里记付款方式的那一笔整笔回滚（同 `choices_view`）；只有按公司记住的分组照代录预检的做法先落到单据上。
 """
 import json
-from datetime import timedelta
 
 import frappe
 
@@ -1226,20 +1225,14 @@ def _choose_book(doc, value) -> None:
     push_state.retarget(doc.name, doc.push_connection, picked["key"])
 
 
-TAKEN_BACK_MINUTES = 60
-
-
 def _withdrawn(doc) -> bool:
-    """这张票刚被人撤回（:data:`TAKEN_BACK_MINUTES` 内；票上的状态与原因都清回空）：正在答题的人答完不替他重推，要推由人再点（同 ERP，
-    D-172）。撤回以后又推过、停在别的原因上的（票上有原因）照推；早就撤回、现在才来答题的，答就是要推。"""
+    """这张票最近一次推送被人撤回了、之后没再推过：答完题不替他重推，要推由人再点（同 ERP，D-172）。撤回时票上的原因一起清空，已不是「待选」：
+    这时还答得到题的是撤回以前打开的页面，隔多久都一样。撤回以后又推过、停在别的原因上的（票上有原因）照推。"""
     from pearnly_cowork.push.native import service as ledger
 
     if doc.get("last_push_status") or doc.get("last_push_reason"):
         return False
-    last = frappe.get_all("Cowork Push Record", filters={"history": doc.name}, fields=["status", "reason", "completed_at"], order_by="created_at desc, name desc",
-                          limit_page_length=1)
-    return bool(last) and last[0].status == "cancelled" and last[0].reason == ledger.WITHDRAWN \
-        and bool(last[0].completed_at) and last[0].completed_at > ledger.now_utc() - timedelta(minutes=TAKEN_BACK_MINUTES)
+    return bool(ledger.taken_back(doc.name))
 
 
 def resume(company, doc_ids) -> list:

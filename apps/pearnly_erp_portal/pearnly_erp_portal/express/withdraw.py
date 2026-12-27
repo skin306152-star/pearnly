@@ -69,10 +69,10 @@ def _waits(doctype, row, task=None) -> bool:
 
 
 def _hands_on(doctype, name) -> bool:
-    """这张在开着的代录任务里等着交（排着没轮到、等电脑，`operator.waiting_targets`；单据上的任务号要轮到时才记）。"""
-    from pearnly_erp_portal.express import operator
+    """这张在开着的代录任务里等着交（排着没轮到、等电脑，同 `operator.waiting_targets` 的范围；单据上的任务号要轮到时才记）。"""
+    from pearnly_core.express_operator import tasks
 
-    return (doctype, name) in operator.waiting_targets()
+    return tasks.awaits([*(f"{prefix}:{name}" for prefix in push.PLAN_PREFIXES.get(doctype, ())), *push.intake_ids(doctype, name)])
 
 
 def shown(doctype, row, job) -> dict:

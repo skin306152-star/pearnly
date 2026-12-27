@@ -975,6 +975,9 @@ class LineCardSaveTest(unittest.TestCase):
                                         return_value={"status": "prepared", "name": "PR-1", "revision": 1}).start()
         self.confirm = mock.patch.object(save.application, "confirm", return_value={"status": "pending"}).start()
         self.idle = mock.patch.object(save, "_idle_reason", return_value="").start()  # 能写的电脑在线（各条按需改）
+        self.record_rows = []  # 这张票的推送记录，最近的在前（`push.native.service.taken_back` 读第一条）
+        from pearnly_cowork.push.native import service as ledger
+        mock.patch.object(ledger.frappe, "get_all", side_effect=lambda *a, **k: self.record_rows[:1], create=True).start()
         self.addCleanup(mock.patch.stopall)
 
     def get_value(self, doctype, name, fields=None, as_dict=False):
@@ -1180,12 +1183,12 @@ class LineCardSaveTest(unittest.TestCase):
         self.settled = settle
         return start, replies
 
-    def resume(self, unknown=frozenset()):
+    def resume(self, unknown=frozenset(), **extra):
         # 推送记录标没标结果不明（`push.unknown.records` 读库，这里按参数给）
         with mock.patch.object(self.line_save, "_", side_effect=lambda text, *a, **k: text), \
                 mock.patch("pearnly_core.account.line_login.entry_url", side_effect=lambda path: "https://t" + path), \
                 mock.patch("pearnly_cowork.push.unknown.records", side_effect=lambda names: frozenset(unknown) & set(names)):
-            return self.line_save.resume("CWH-3")
+            return self.line_save.resume("CWH-3", **extra)
 
     def test_save_waits_for_the_push_receipt_and_answers_with_the_result(self):
         """用户 11-22：推出去了先三个点、不先回「录入中」；推送回执落库时回「成功 · Express 单号」/「失败 · 原因」+【编辑】，
@@ -1270,6 +1273,46 @@ class LineCardSaveTest(unittest.TestCase):
         self.view = {"needed": []}
         self.assertIsNone(self.resume())  # 读好了：接着保存，推出去了等回执
         self.submit.assert_called_once()
+
+    def take_back(self, name):
+        """推送 ``name`` 被人撤回：记录转已撤销，票上清回「没推」（`push_state.withdrawn`）。"""
+        self.record_rows.insert(0, mock.Mock(status="cancelled", reason="push.withdrawn"))
+        self.record_rows[0].name = name
+        self.after = {"last_push_status": None, "last_push_reason": "", "last_push_record": None}
+
+    def test_a_push_taken_back_while_line_waits_is_not_pushed_again(self):
+        """D-172 同类：点「保存」推出去、还在等回执时有人撤回：票上清回「没推」，和在等科目表的看着一样，原来续办又替他推了一次。
+        现在回「已撤回」；早先撤回过、人又点「保存」的照推，等科目表读好照样接着保存。"""
+        start, _replies = self._waited()
+        before = start.call_args.kwargs["args"]["before"]
+        self.submit.reset_mock()
+        self.take_back("PR-1")
+        self.assertEqual([m["text"] for m in self.resume(before=before)], ["T:push.withdrawn"])
+        self.submit.assert_not_called()
+        self.view = {"needed": [], "wait": {"state": "reading", "message": "reading"}}   # 人看到以后又点「保存」，这回在等科目表
+        start, _replies = self._waited()
+        self.assertEqual(start.call_args.kwargs["args"]["before"], "PR-1")
+        self.view = {"needed": []}
+        self.confirm.side_effect = lambda *a, **k: self.after.update(last_push_status="pending") or {"status": "pending"}
+        self.assertIsNone(self.resume(before="PR-1"))
+        self.submit.assert_called_once()
+        self.take_back("PR-2")                                                          # 续办推出去的那次又被撤回
+        self.assertEqual([m["text"] for m in self.resume(before="PR-1")], ["T:push.withdrawn"])
+        self.submit.assert_called_once()
+
+    def test_questions_answered_after_someone_took_the_push_back_do_not_push(self):
+        """D-172 同类：在 LINE 里答着题，别人在网页答完推了又撤回；答完最后一题不替他再推。"""
+        self.take_back("PR-1")
+        start, replies = self._waited(ask=False, before="")
+        start.assert_not_called()
+        self.submit.assert_not_called()
+        self.assertEqual([m["text"] for m in replies[0]], ["T:push.withdrawn"])
+        self.confirm.side_effect = lambda *a, **k: self.after.update(last_push_status="pending") or {"status": "pending"}
+        for before in ("PR-1", None):                                                   # 问之前就撤回的、上线前问着没记的：照存
+            self.submit.reset_mock()
+            self.after = {"last_push_status": None, "last_push_reason": "", "last_push_record": None}
+            self._waited(ask=False, before=before)
+            self.submit.assert_called_once()
 
     def test_view_result_answers_only_the_sender_with_the_current_state(self):
         replies = []
