@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from copy import deepcopy
 
-from pearnly_core.mrerp.push import failure, readback, used_codes
+from pearnly_core.mrerp.push import failure, party_tax, readback, used_codes
 from pearnly_core.mrerp.push.transport import MrErpImport
 from pearnly_core.mrerp.push.user_data import is_user_data_error
 from pearnly_core.mrerp.push.xlsx.fmt import history_number
@@ -27,6 +27,8 @@ def execute(payload, target, secrets, system_url, today):
         with importer:
             histories, mappings = deepcopy(payload.get("histories") or []), deepcopy(payload.get("mappings") or {})
             result = importer.upload_routed_batch(histories, mappings, today=today)
+            filled = party_tax.after_sale(importer, result.success[0].original, mappings) \
+                if result.success and str(result.success[0].doc_type).startswith("sales") else ""
     except Exception as error:  # noqa: BLE001 — 契约：任何异常都要落到账本，不冒到队列
         if not isinstance(error, failure.KNOWN):
             logger.exception("MR.ERP push raised")
@@ -44,6 +46,8 @@ def execute(payload, target, secrets, system_url, today):
             meta["already_pushed"] = True
         # 进了哪类单据、哪个导入菜单：记进推送回执，CC 说得出「记成现销，进了 ใบขายเงินสด」（`application.service._entered`）
         meta.update({key: value for key, value in (("doc_type", row.doc_type), ("mrerp_menu", row.menu)) if value})
+        if filled == "filled":
+            meta["party_tax_filled"] = True  # 顺带把票面税号补进了这份客户档（`party_tax`）
         # 这一张在 MR.ERP 里实际用的对方与物料代码（建档时注入了 mappings）：产品挂回自己随单建的档（`used_codes`，12-24 D-71）
         try:
             meta["codes"] = used_codes.of(histories[0], mappings)
