@@ -151,6 +151,26 @@ def cowork():
     assert frappe.db.exists("File", held.name)  # 挂着别处的原件不删
     assert heic.as_photo(keep(f"{tag()}.png", b"broken").name) is None
     assert heic.viewable_file(keep(f"{tag()}.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>").name)
+    originals()
+
+
+def originals():
+    """Cowork 原件（没配原件层的站点存本机）：带 EXIF、带方向的 .jpg 一个字节不改地存下、读得回；坏的说那句话（12-28 集成审查）。"""
+    from PIL import Image
+
+    from pearnly_core.originals import store
+    from pearnly_cowork.files import service
+    from pearnly_cowork.access import scope
+
+    out, exif = io.BytesIO(), Image.Exif()
+    exif[0x0112], exif[270] = 6, "Synthetic evidence"
+    Image.new("RGB", (40, 30), (10, 20, 30)).save(out, "JPEG", exif=exif)
+    with patch.object(store, "put", lambda *a, **k: None):
+        made = service.create(scope.default_workspace(), "photo.jpg", out.getvalue(), tag())
+        source = frappe.get_doc("Cowork Source File", made["name"])
+        MADE.append(frappe.get_doc("File", source.stored_file))
+        assert service.read_bytes(source) == out.getvalue()
+        assert refused(service.create, scope.default_workspace(), "broken.jpg", b"not a picture", tag())
 
 
 def dms():
