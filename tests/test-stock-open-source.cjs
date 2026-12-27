@@ -42,6 +42,7 @@ function boot({ doc = {}, can_write = true } = {}) {
       receipt_view: async (name, _t, actions) => { receipts.push({ name, actions }); },
     },
     department: { title: async () => {}, used: () => false, query: () => ({}), value: () => '', column: () => [], filter: () => [] },
+    photo_draft: () => ({ held: () => false, hold() {}, clear() {}, during() {}, take: async () => null }),
     subroute: (root, ...parts) => '/desk/' + [root, ...parts].map(encodeURIComponent).join('/'),
     express_used: () => false, ledger_word: value => value, escape: value => String(value ?? ''),
     buddhist_date: value => value, plain_number: value => String(value), amount: value => String(value),

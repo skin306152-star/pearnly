@@ -87,6 +87,7 @@ function boot({ direction = 'in', route = [], doc = null, can_write = true, sugg
     subroute: (root, ...parts) => "/desk/" + [root, ...parts].filter(Boolean).join("/"),
     routed_page: ({ render }) => async () => { await render([...route], () => true); },
     clear_page: () => {}, breadcrumbs: () => {}, edit_all: () => {},
+    photo_draft: () => ({ held: () => false, hold() {}, clear() {}, during() {}, take: async () => null }),
     redirect_up: (...parts) => { routes.push(parts); },
     layout: (_parent, fields) => {
       const by_name = {};

@@ -743,7 +743,7 @@
 		// `photo`：每行一格「物料图片」（岳父 12-27，提交后换到这一行的商品上），值是上传方向（`stock_in`…），不给就不出；按台管理的
 		// 商品是车型、机型，不出这一格
 		lines_editor(t, { cost = false, locked_price = false, adjust = false, data = [], warehouse, to_warehouse,
-			single = false, on_place, photo = "" } = {}) {
+			single = false, on_place, photo = "", on_photo_open } = {}) {
 			const price = cost ? "unit_cost" : "unit_price";
 			const host = $("<div class='pearnly-line-editor'></div>");
 			const lines = [];
@@ -908,7 +908,7 @@
 					p.item_photo(line.form.fields_dict.photo_view, photo, file => {
 						set_photo(line, { name: file.name, file_url: file.file_url, fresh: true });
 						void line.form.set_value("photo_view", file.file_url);
-					});
+					}, on_photo_open);
 				}
 				lines.push(line);
 				relabel();
