@@ -952,15 +952,23 @@ class TomoBridge(QObject):
         return {"ok": True, "token": ticket.token, "expires": ticket.expires, "drive": drive, "command": command}
 
     def _refresh_cloud_package(self, host) -> None:
-        """（界面线程，起宿主之后）``cc\\cloud.json`` 已经在才在后台看一次发布清单，版本变了才重放；没有就什么都不做。"""
+        """（界面线程，起宿主之后）``cc\\`` 里的包齐着就在后台看一次发布清单，版本变了才重放。缺了清单或包而云端那份 CC 报到过，照样
+        备一次——不然云端再也升不了级，页面上也没有补救入口（D-161，12-27 真机）；没报到过的什么都不做，首装时自己会备。"""
         root = getattr(host, "root", None)
         if root is None:
             return
         from pathlib import Path
 
-        if not (Path(root) / "cc" / "cloud.json").is_file():
-            return
+        from .cloud_link import cloud_package
+
         name = host.host
+        step = self._cloud_refresh
+        if not cloud_package.whole(Path(root)):
+            if self._link_seen(name):
+                log.info("云端安装包不齐，重新准备 · 主机=%s", name)
+                step = self._cloud_prepare
+            elif not (Path(root) / "cc" / "cloud.json").is_file():
+                return
 
         def finished(result) -> None:
             code = str((result or {}).get("code") or "")
@@ -968,7 +976,7 @@ class TomoBridge(QObject):
                 self._cloud_package_code = code
                 self.changed.emit()
 
-        self._probes.spawn("cloud_package", lambda: self._package_step(self._cloud_refresh, root, name) or {"ok": True},
+        self._probes.spawn("cloud_package", lambda: self._package_step(step, root, name) or {"ok": True},
                            finished)
 
     def _cloud_settings(self, method: str, args: dict, lang: str) -> dict:

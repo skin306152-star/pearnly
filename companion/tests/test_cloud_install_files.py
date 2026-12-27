@@ -407,6 +407,41 @@ def test_connecting_refreshes_only_when_cc_was_placed_before(tmp_path):
     bridge.shutdown()
 
 
+def test_a_cloud_that_reported_before_gets_its_package_back_when_the_folder_lost_it(tmp_path):
+    """D-161（12-27 真机）：通道目录里的包清单没了，云端就再也升不了级，页面上也没有补救入口。报到过的连接照样备一次包；
+    没报到过的（含旧版写的、读不出报没报到过）不联网、不备。清单在、包没了或残了也一样。"""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    def ran(seen, leave):
+        prepared, refreshed = [], []
+        folder = tmp_path / f"{seen}-{leave}"
+        bridge, host = _bridge(folder, lambda root, name: prepared.append((root, name)),
+                               refresh=lambda root, name: refreshed.append(root))
+        bridge._cloud_links = lambda: types.SimpleNamespace(get=lambda name: types.SimpleNamespace(cloud_seen=seen), links=())
+        cc = folder / "tunnel" / pkg.CC_DIR
+        cc.mkdir(parents=True)
+        manifest = {"version": "1.12.76", "sha256": hashlib.sha256(ZIP).hexdigest(), "size": len(ZIP), "host": HOST}
+        if "json" in leave:
+            (cc / pkg.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+        if "zip" in leave:
+            (cc / pkg.PACKAGE).write_bytes(ZIP)
+        if "half" in leave:
+            (cc / pkg.PACKAGE).write_bytes(ZIP[:-1])
+        bridge._refresh_cloud_package(host)
+        deadline = time.monotonic() + (0.3 if not seen else 5)
+        while not (prepared or refreshed) and time.monotonic() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.005)
+        bridge.shutdown()
+        return bool(prepared), bool(refreshed)
+
+    assert ran(True, "") == (True, False)                      # 真机那次：两份都没了
+    assert ran(True, "json") == (True, False) and ran(True, "json half") == (True, False) and ran(True, "zip") == (True, False)
+    assert ran(True, "json zip") == (False, True)              # 齐的：照旧只看版本变没变
+    assert ran(False, "") == (False, False) and ran(None, "") == (False, False)
+
+
 def test_an_idle_bridge_never_prepares(tmp_path):
     calls = []
     bridge, host = _bridge(tmp_path, lambda root, name: calls.append(root), refresh=lambda root, name: calls.append(root))

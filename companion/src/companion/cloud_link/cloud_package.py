@@ -354,6 +354,15 @@ def placed_version(root: Path) -> str:
     return str(meta.get("version") or "") if meta else ""
 
 
+def whole(root: Path) -> bool:
+    """``cc\\`` 里清单与包都在、大小对得上（只读清单、看一眼大小）。缺一样，云端就升不了级（D-161）。"""
+    meta = _read_json(Path(root) / CC_DIR / MANIFEST) or {}
+    try:
+        return bool(meta.get("version")) and (Path(root) / CC_DIR / PACKAGE).stat().st_size == meta.get("size")
+    except OSError:
+        return False
+
+
 def prepare(root: Path, host: str, *, site: Optional[str] = None, cache: Optional[Path] = None,
             client: Callable[[float], Any] = _client, script: Optional[Path] = None,
             fetch: Optional[Callable[[], Optional[dict]]] = None,
@@ -415,4 +424,4 @@ def install_command(drive: str, token: str, logoff: bool = False) -> str:
 
 __all__ = ["CHECKSUM", "CODES", "DOWNLOAD_FAILED", "NO_PACKAGE", "PackageError", "WRITE_FAILED", "download", "drop_others",
            "bundled", "ensure_cached", "fetch_entry", "install_command", "newest_cached", "parse_entry", "place", "placed_version",
-           "prepare", "refresh", "script_path", "tunnel_manifest"]
+           "prepare", "refresh", "script_path", "tunnel_manifest", "whole"]
