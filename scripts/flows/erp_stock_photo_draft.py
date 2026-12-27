@@ -48,6 +48,10 @@ out.while_open=kept().length; return out;"""},
         {"name": "页面被回收", "wait_ms": 6000, "js": RELOAD},
         {"name": "填回来了", "shot": True, "js": head + look + " return out;"},
         {"name": "没提交又被回收", "wait_ms": 6000, "js": RELOAD},
+        {"name": "切走就不留", "js": head + look + """
+const key=kept()[0], saved=localStorage.getItem(key); frappe.set_route('pearnly-stock-out'); await until(()=>pageOf('pearnly-stock-out'),20000); await sleep(600);
+const gone=kept().length; localStorage.setItem(key,saved); return {gone};"""},
+        {"name": "放回那份再开", "wait_ms": 6000, "js": f"setTimeout(()=>{{location.href='/desk/{ROUTE}';}},0); return true;"},
         {"name": "还在，提交", "js": head + look + """
 all('.page-head .primary-action, .page-head .btn-primary',page)[0].click(); out.submitted=!!await until(()=>frappe.get_route().length===1,30000); await idle(); out.msg=msg(); out.left=kept().length; return out;"""},
         {"name": "交了再开", "wait_ms": 6000, "js": RELOAD},
@@ -62,7 +66,7 @@ $(up).modal('hide'); await sleep(900); out.closed=kept().length; return out;"""}
 
 def judge(params, results, camera_code=None):
     by = {row.get("step"): row.get("value") or {} for row in results}
-    first, back, again, cancel, none = (by.get(name) or {} for name in ("填到一半去拍照", "填回来了", "还在，提交", "取消拍照", "不填"))
+    first, back, left, again, cancel, none = (by.get(name) or {} for name in ("填到一半去拍照", "填回来了", "切走就不留", "还在，提交", "取消拍照", "不填"))
 
     def whole(seen):
         return seen.get("qty") == [7, 4] and seen.get("products") == 2 and seen.get("photos") == [1024] and seen.get("reason") == params["tag"] + " lost"
@@ -71,6 +75,7 @@ def judge(params, results, camera_code=None):
         {"case": "附好一张图后浏览器里不留；上传框开着时存着一份", "seen": first,
          "ok": first.get("a") is True and first.get("b") is True and first.get("photo") == "1024x768" and first.get("after_photo") == 0 and first.get("while_open") == 1},
         {"case": "重载后直接打开填好的整页：两行、数量、备注、已附的图都在", "seen": back, "ok": whole(back) and back.get("kept") == 1},
+        {"case": "填回来后切到别的页面：浏览器里那份当场删掉", "seen": left, "ok": left.get("gone") == 0},
         {"case": "没提交又重载一次仍在；提交成功后删掉", "seen": again, "ok": whole(again) and again.get("submitted") is True and again.get("left") == 0},
         {"case": "交了再开停在列表；取消上传框就删", "seen": cancel,
          "ok": cancel.get("route") == 1 and cancel.get("open") == 1 and cancel.get("closed") == 0},
