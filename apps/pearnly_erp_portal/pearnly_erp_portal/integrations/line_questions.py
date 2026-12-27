@@ -218,7 +218,8 @@ def write_failed(doc) -> bool:
         return False
     try:
         frappe.db.commit()  # 只读过：结束读视图，撞上电脑领单 / 回执的锁整笔重来
-        conflicts.retried(api.resend, doctype, name, busy=True)
+        seen = frappe.db.get_value(doctype, name, list(api.SEEN), as_dict=True) or {}  # 点的这一刻：记在整笔重来的外面
+        conflicts.retried(api.resend, doctype, name, seen, busy=True)
         frappe.db.commit()
     except (frappe.PermissionError, frappe.ValidationError):
         frappe.db.rollback()

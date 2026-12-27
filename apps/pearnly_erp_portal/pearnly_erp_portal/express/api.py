@@ -660,15 +660,22 @@ def withdraw(doctype, name):
     return _view(doctype, _document(doctype, name))
 
 
-def resend(doctype, name) -> bool:
+SEEN = ("ledger_state", "ledger_reason", "ledger_job")  # 点「保存」那一刻看到的样子（:func:`resend`）
+
+
+def resend(doctype, name, seen=None) -> bool:
     """没写成、而且确定没写进去的单再交一次（LINE 上再点卡片「保存」，D-165）：同单据页【重试】，回交了没有。权限同【重试】。
 
     单据页点【重试】的人看着原因、核对过；这里是随手一点，所以收得更紧，下面都不动、回假：结果不明的，写到一半没撤干净的
     （`ack_rules.undo_incomplete`），写进去了的（含写进去以后才停下的，单上记着账本单号、名下有写成的件），名下还有没撤的件的，要人选的
     （含电脑拦下、要选对方档 / 科目组 / 单位的），归代录的（最近一件是代录交的，不论结果；任务还开着的；代录停止了的），对话里没定账套的，还在排队或会自己
     再试的，单据记的账本与公司现在接的不是同一种的。写之前就停下、从没交给电脑的（票面合计对不上、仓库没对上……）按此刻的内容重新准备
-    一次：改好了就写，没改好照旧停下。"""
+    一次：改好了就写，没改好照旧停下。
+
+    ``seen``：人点的那一刻单据的样子（:data:`SEEN`），由调用方在整笔重来的外面记下：等锁超时重来时单可能刚被人撤回，不能当成新点的一次。"""
     row = _document(doctype, name, write=True)
+    if seen is not None and any((row.get(field) or "") != (seen.get(field) or "") for field in SEEN):
+        return False
     reason = str(row.ledger_reason or "")
     if doctype not in push.TASK_FIELD or row.status != push.ready(doctype) or contracts.ledger_word(row.ledger_state, reason) != contracts.NOT_DONE \
             or row.ledger_state not in (contracts.HELD, contracts.FAILED) or row.ledger_docnum:

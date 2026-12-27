@@ -2540,14 +2540,14 @@ class AskHeld(LineItemsBase):
         self.judge.docs["I:LI-1"] = []
         sent = []
 
-        def resend(doctype, name):
+        def resend(doctype, name, _seen=None):
             sent.append((doctype, name))
             self.held.discard("PD-1")
             ledger["state"] = "queued"
             return True
 
         ledger = {"state": "failed"}
-        self.enterContext(patch.object(frappe.db, "get_value", side_effect=lambda doctype, name, field, **kw: ledger["state"]))
+        self.enterContext(patch.object(frappe.db, "get_value", side_effect=lambda doctype, name, field, **kw: ledger["state"] if isinstance(field, str) else {"ledger_state": ledger["state"]}))
         with patch.object(api, "resend", side_effect=resend) as send, patch.object(frappe, "log_error") as logged, \
                 patch.object(frappe, "get_traceback", return_value=""), \
                 patch.object(intake, "save_card", return_value={"name": "PD-1", "duplicate": True}), \
@@ -2573,6 +2573,37 @@ class AskHeld(LineItemsBase):
             replies = len(self.replies)
             self.tap("a=erp_save&n=LI-1")
             self.assertEqual((self.settled.call_count, len(self.replies)), (count + 1, replies))
+
+    def test_saving_again_that_starts_over_keeps_what_it_saw_first(self):
+        """独立审查（12-28）：第一次在锁上等超时、整笔重来，这中间单被人推了又撤回：重来时不许把「已撤回」当成新点的一次——点的时候
+        看到的样子在重来的外面记下，变了就不交。"""
+        from pearnly_erp_portal.express import api, precheck
+
+        self.enterContext(patch.object(precheck, "held_for_choice", return_value=False))
+        self.judge.docs["I:LI-1"] = []
+        row, seen = {"ledger_state": "failed", "ledger_reason": "x", "ledger_job": "J1"}, []
+        found = lambda doctype, name, field, **kw: row["ledger_state"] if isinstance(field, str) else SimpleNamespace(  # noqa: E731
+            get=dict(row).get, **row)
+
+        def resend(doctype, name, was=None):
+            seen.append((was.get("ledger_state"), was.get("ledger_reason"), was.get("ledger_job")))
+            if len(seen) == 1:
+                row.update(ledger_state="held", ledger_reason="express.withdrawn", ledger_job=None)
+                raise RuntimeError("lock")
+            return False
+
+        def retried(change, *args, busy=False):
+            try:
+                return change(*args)
+            except RuntimeError:
+                return change(*args)
+
+        with patch.object(api, "resend", side_effect=resend), patch.object(frappe.db, "get_value", side_effect=found), \
+                patch("pearnly_core.transaction.conflicts.retried", side_effect=retried), \
+                patch.object(intake, "save_card", return_value={"name": "PD-1", "duplicate": True}):
+            self.tap("a=erp_save&n=LI-1")
+        self.assertEqual(seen, [("failed", "x", "J1")] * 2)
+        self.assertEqual(self.replies[-1][0], self.FAILED)
 
     def test_a_tap_does_not_write_what_is_not_settled(self):
         """还差题的照旧出题；判定在等电脑、写不了的照旧回原因；接着写出错的回此刻的结果。"""

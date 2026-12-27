@@ -6640,6 +6640,23 @@ class ExpressWaiting(PushModule):
             view = api.answer("Purchase Document", "PUR-1", json.dumps([{"kind": "party", "subject": "purchase|x", "value": "V1"}]))
         self.assertEqual((left, view["needed"], view["can_answer"]), (["PUR-1"], [], False))
 
+    def test_saving_again_does_nothing_once_the_document_changed_since_the_tap(self):
+        """重来的那一遍重新读到的单，与点的时候不一样了（被撤回、别处交了……）：两种账本都不动。点的时候就是撤回了的：照交。"""
+        api = self.api()
+        base = {"name": "PUR-1", "company": "CO-1", "status": "submitted", "ledger_state": "failed", "ledger_reason": "x", "ledger_docnum": "",
+                "ledger_needed": None, "ledger_job": None, "ledger_book": None}
+        withdrawn = {"ledger_state": "held", "ledger_reason": E.WITHDRAWN}
+        for ledger in ("express", "mrerp"):
+            for was, now, wanted in (({}, {}, True), ({}, withdrawn, False), (withdrawn, withdrawn, True), ({"ledger_job": "J1"}, {}, False)):
+                done, row = [], Row({**base, **now, "ledger_target": ledger})
+                with mock.patch.object(api, "_document", lambda d, n, write=False: row), mock.patch.object(api.jobs, "find_by_name", lambda name: None), \
+                        mock.patch.object(api.jobs, "of_source", lambda d, n: []), mock.patch.object(api.push, "enabled", lambda company: True), \
+                        mock.patch.object(api.mrerp_push, "handles", lambda company: ledger == "mrerp"), mock.patch.object(api.push, "task_open", bool), \
+                        mock.patch.object(api.frappe.db, "get_value", lambda *a, **k: None), mock.patch.object(api.push, "requeue_failed", lambda *a: True), \
+                        mock.patch.object(api.push, "send_answered", lambda d, n: done.append("sent")), \
+                        mock.patch.object(api.mrerp_push, "send", lambda d, n, manual=False: done.append("sent") or {"status": "sent"}):
+                    self.assertEqual((api.resend("Purchase Document", "PUR-1", Row({**base, **was})), bool(done)), (wanted, wanted), (ledger, was, now))
+
     def test_putting_a_failed_document_back_checks_it_again_under_the_lock(self):
         """点的时候看到的样子与锁内的一比，状态、原因、写账件有一样不同就不放回：读完、加锁之前别人推了又撤回，件号同样是空的
         （12-28 独立审查）。撤旧件要在比过之后：撤件会当场把「已撤」写回单据，先撤就对不上了；锁的次序仍是先写账件、再单据。"""
