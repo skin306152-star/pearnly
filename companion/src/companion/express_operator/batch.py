@@ -552,7 +552,7 @@ class Runner:
                 self._set(status=K.BATCH_PAUSED, reason="")
             self.sleep(1)
         try:
-            self._prepare(d)
+            self._prepare_through_drops(d)
         except NeedHuman as e:
             if e.reason == "menu_choice":  # 探路时子菜单定不下来：只停这一张（候选带回站点），下一张同种单再探
                 self._probed.discard(d.doc_type)
@@ -583,6 +583,28 @@ class Runner:
                 raise NeedHuman(s.reason, "")  # 宿主记下原因与画面文字后同样 park
             self.park(doc_id)  # 停在半路（人点了停止、重开时要人选公司）：再交来时先读账套判断存没存
         return d
+
+    def _prepare_through_drops(self, d: DocState) -> None:
+        """:meth:`_prepare`，开 Express、探路时服务器断开（``Crash``）就同录单途中一样先等：每 ``net_poll_s`` 探一次，恢复了重开
+        Express 再来（:meth:`_recover_crash`）；这张一格都还没录，重来不会重录。等满了抛 ``NeedHuman("network_down")``（宿主头一次
+        按「等账套」放回，同途中断线），人点了停止抛 ``Stopped``；连着 :data:`PREPARE_DROPS` 次恢复了又掉的不是断线，照原样抛给
+        ``run_one`` 按没接住的意外停下。以前这里一断线就整批停、要人点继续（A12，12-27；用户口径：系统先自己重试）。
+        MR.ERP 代录的服务端准备（``pearnly_cowork.push.mrerp.operator.stage``）断线仍是一次就失败：那个入口关着（ADR-026），
+        重开时要补同样的再试。"""
+        for left in range(PREPARE_DROPS, -1, -1):
+            try:
+                self._prepare(d)
+                return
+            except Crash:
+                if not left:
+                    raise
+                d.crashes += 1
+                self._probed.discard(d.doc_type)   # 探到一半断的：恢复后这种单重新探
+                if self._recover_crash():
+                    continue
+                if self._stop.is_set():
+                    raise Stopped()
+                raise NeedHuman(self.state.reason or "network_down", "the server was lost before the document was started")
 
     def _prepare(self, d: DocState) -> None:
         """第一次先开 Express、核公司；每种单第一次先探路（菜单开表单、读标签）。异常由 ``run_one`` 收尾。"""
@@ -1005,6 +1027,9 @@ class Runner:
             return False
         self._set(status=K.BATCH_RUNNING, reason="")
         return True
+
+
+PREPARE_DROPS = 3   # 开 Express / 探路时断线后恢复、又断，最多接着试这么多次；再断按没接住的意外停下
 
 
 @contextmanager

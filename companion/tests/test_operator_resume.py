@@ -269,6 +269,41 @@ def test_a_document_stopped_halfway_is_checked_in_the_book_before_it_is_entered_
     assert {"reason": "express_restarted"} in back["meta"]["reports"]
 
 
+def test_a_server_outage_before_the_document_is_started_goes_the_same_way(tmp_path):
+    """开 Express 那一下服务器就连不上（A12，12-27）：先等；等满了第一次回「等」，同一件再派来回要人处理，不来回转；这张一格没录，
+    服务器回来后整批继续就从头录成，只有一张。恢复得快的那种直接录成、不用人点。"""
+    from companion.express_operator.engine import Crash
+
+    rig = Rig(tmp_path)
+    drops = [2]
+
+    def factory(state, store, settings, root, notify, member=None):
+        runner, parts = rig.factory(state, store, settings, root, notify, member)
+        real = runner.session.ensure_open
+
+        def ensure_open():
+            if drops[0]:
+                drops[0] -= 1
+                raise Crash("network_wait", "Express window gone")
+            return real()
+
+        runner.session.ensure_open = ensure_open
+        return runner, parts
+
+    host = Host(tmp_path, factory=factory)
+    rig.reachable = False
+    first = host.handle("w1", job("D1", 1, 1), rig.st)
+    assert (first["status"], first["reason"]) == ("waiting", "network_down") and rig.heads() == []
+    again = host.handle("w1", job("D1", 1, 1), rig.st)
+    # 不再「等」来回转：整批已停（原因「服务器无法连接」在批次上、页面出继续卡），这张还没开始，同停下的批次里别的单一样回「没写、退回」
+    assert again["status"] == "stopped" and rig.heads() == []
+    rig.reachable = True
+    assert host.handle("w1b", job("D1", 1, 1), rig.st)["status"] == "saved" and len(rig.heads()) == 1
+    drops[0] = 1                                                                   # 另一批：断一下马上恢复
+    quick = Host(tmp_path / "quick", factory=factory)
+    assert quick.handle("q1", job("D2", 1, 1, batch="b2"), rig.st)["status"] == "saved"
+
+
 def test_a_server_outage_answers_waiting_once_then_the_same_job_is_not_looped(tmp_path):
     """服务器连不上超时（整批停）：第一次照旧回「等」（站点放回队列）；同一件再派来回要人处理（原因同整批），不再「等」来回转；
     整批继续（新写账件）后先读账套，没存上才重录一次。"""

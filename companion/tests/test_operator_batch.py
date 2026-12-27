@@ -11,7 +11,7 @@ from companion.express_operator import contract as K
 from companion.express_operator import recipe as R
 from companion.express_operator.batch import BatchState, BatchStore, Runner, no_lock
 from companion.express_operator.draft import Draft, Line
-from companion.express_operator.engine import Engine, NeedHuman
+from companion.express_operator.engine import Crash, Engine, NeedHuman
 
 RECIPE = R.load()
 
@@ -315,3 +315,72 @@ def test_a_document_handed_over_on_a_lock_is_not_picked_up_again_by_the_held_che
     assert not sim.editing and session.closed == 1
     assert len([m for m in caplog.messages if m.startswith("operator wait start")]) == 1
     assert runs == [] and state.doc(d.doc_id).status == K.WAITING  # 不自己重录，等用户重试 / 服务端重派
+
+
+# ── 准备阶段（开 Express、探路）遇到服务器断开：同录单途中一样先等、恢复后重开接着做（A12，12-27）──────────
+class _DropsOnOpen(FakeSession):
+    """头 ``drops`` 次开 Express 时服务器断开（引擎抛 ``Crash``）。"""
+
+    def __init__(self, sim, drops):
+        super().__init__(sim)
+        self.drops = self.dropped = drops
+
+    def ensure_open(self):
+        if self.drops:
+            self.drops -= 1
+            raise Crash("network_wait", "Express window gone")
+        super().ensure_open()
+
+
+def _first(tmp_path, drops=0, **runner):
+    drafts = samples()[:1]
+    r, sim, _session, _store, _seen = make(tmp_path, drafts, **runner)
+    r.session = _DropsOnOpen(sim, drops)
+    return r, r.session, drafts[0].doc_id
+
+
+def test_a_server_drop_while_opening_express_is_waited_out_and_the_document_is_entered(tmp_path):
+    """以前开 Express 那一下断线当成「没接住的意外」，整批停、要人点继续；现在同录单途中：每分钟探一次，恢复了重开接着录。"""
+    checks = iter([False, False, True])
+    r, session, doc_id = _first(tmp_path, 1, reachable=lambda: next(checks))
+    done = r.run_one(doc_id)
+    assert done.status == K.SAVED and r.state.status == K.BATCH_RUNNING and r.state.reason == ""
+    assert session.opened == 1 and done.crashes == 1
+
+
+def test_a_server_that_stays_down_while_opening_stops_the_batch_as_network_down_with_nothing_entered(tmp_path):
+    r, session, doc_id = _first(tmp_path, 9, reachable=lambda: False, net_wait_s=120, net_poll_s=60)
+    with pytest.raises(NeedHuman) as stopped:
+        r.run_one(doc_id)
+    assert stopped.value.reason == "network_down" and r.state.status == K.BATCH_STOPPED and r.state.reason == "network_down"
+    assert r.state.doc(doc_id).status == K.PENDING and session.opened == 0        # 一格都没录：再交从头来，不会重录
+
+
+def test_stopping_while_waiting_for_the_server_before_entering_skips_the_document(tmp_path):
+    r, session, doc_id = _first(tmp_path, 9, reachable=lambda: False)
+    r._stop.set()                                                                  # 人点了停止：不再试
+    done = r.run_one(doc_id)
+    assert done.status == K.SKIPPED and done.reason == "stopped" and r.state.status == K.BATCH_STOPPED
+    assert session.opened == 0
+
+
+def test_a_server_drop_during_the_probe_probes_again_after_it_is_back(tmp_path):
+    probes = []
+
+    def probe(doc_type):
+        probes.append(doc_type)
+        if len(probes) == 1:
+            raise Crash("network_wait", "-70")
+        return {"ok": True}
+
+    r, session, doc_id = _first(tmp_path, 0, probe=probe)
+    done = r.run_one(doc_id)
+    assert done.status == K.SAVED and len(probes) == 2 and session.opened == 2     # 恢复后重开 Express、这种单重新探一次
+
+
+def test_express_dropping_again_and_again_before_entering_ends_as_before(tmp_path):
+    """服务器明明连得上、Express 却一开就没：不是断线，试几次就照原来的口径停下交人，不无限重开。"""
+    r, session, doc_id = _first(tmp_path, 99)
+    done = r.run_one(doc_id)
+    assert done.status == K.WAITING and done.reason == "unknown_screen" and r.state.status == K.BATCH_STOPPED
+    assert 2 <= session.dropped - session.drops <= 10
