@@ -129,15 +129,24 @@ test('不是这一页的不填、也不删', async () => {
 
 test('采购、销售整页打包：空着的格、没勾的、读不懂的数都原样带着，只读与按钮不带', () => {
   const {p} = tab(store(), new Set());
-  p.trade = {NUMBER_FIELDS: ['qty']};
+  p.trade = {NUMBER_FIELDS: ['qty', 'discount']};
   const form = fields => { const dict = Object.fromEntries(Object.entries(fields).map(([name, [value, df = {}, typed]]) => [name,
     {df: {fieldname: name, fieldtype: 'Data', ...df}, get_value: () => value, $input: {val: () => typed ?? value}}]));
     return {fields_dict: dict, get_value: name => fields[name][0]}; };
   const state = {form: form({doc_no: ['A-1'], due_date: [null], is_paid: [0, {fieldtype: 'Check'}], system_no: ['PE1', {read_only: 1}], upload: ['', {fieldtype: 'Button'}], entry_choice: ['x']}),
-    lines: [{form: form({description: ['d'], qty: [0, {fieldtype: 'Float', reqd: 1}, ''], stock_in: [0, {fieldtype: 'Check'}]})}], attachments: [{file: 'F1'}],
+    lines: [{form: form({description: ['d'], qty: [0, {fieldtype: 'Float', reqd: 1}, ''], vat_rate: [null, {fieldtype: 'Float'}, ''], wht_rate: [0, {fieldtype: 'Float'}, '0'],
+      discount: [null, {fieldtype: 'Currency'}, ''], stock_in: [0, {fieldtype: 'Check'}]})}], attachments: [{file: 'F1'}],
     request_id: 'r1', entry_mode: 'manual', busy: true, follow_department: {state: () => ({department: 'D', from: 'W'})}};
   same(p.form_draft.pack(state, 'new', 'stock_in'), {page: 'new', doc: {doc_no: 'A-1', due_date: '', is_paid: 0, attachments: [{file: 'F1'}],
-    lines: [{description: 'd', qty: null, stock_in: 0, item_type: 'service'}]}, kept: {request_id: 'r1', entry_mode: 'manual'}, followed: {department: 'D', from: 'W'}});
+    lines: [{description: 'd', qty: null, vat_rate: null, wht_rate: 0, discount: '', stock_in: 0, item_type: 'service'}]}, kept: {request_id: 'r1', entry_mode: 'manual'}, followed: {department: 'D', from: 'W'}});
+});
+
+test('放回弹窗：默认值还在校验的那一格等它落定再放，空着的数字格放 null（成本不变成 0、改过的分类不变回去）', async () => {
+  const {p} = tab(store(), new Set());
+  const set = [], fields_dict = {category: {df: {fieldtype: 'Link'}, inside_change_event: true}, default_cost: {df: {fieldtype: 'Currency'}}, note: {df: {fieldtype: 'Data'}}};
+  setTimeout(() => { set.push('校验完'); fields_dict.category.inside_change_event = false; }, 60);
+  await p.form_draft.put({fields_dict, set_value: async (key, value) => { set.push([key, value]); }}, {category: 'B', default_cost: '', note: '', gone: 1});
+  same(set, ['校验完', ['category', 'B'], ['default_cost', null], ['note', '']]);
 });
 
 test('服务端说的原因原样给人看，说不清的才用通用那句（D-164）', () => {
