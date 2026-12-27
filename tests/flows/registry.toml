@@ -5977,7 +5977,7 @@ covers = [
 
 [[flow]]
 id = "erp.line.batch-question"
-title = "ERP LINE 一次发 2 张 / 4 张要问的票：同一道题只出一次，其余回「排队中」、按钮挂在这句上；答完接着出下一道，每张都出卡（D-74，12-24）"
+title = "ERP LINE 一次发 2 张 / 4 张要问的票：同一道题只出一次，其余回「排队中」、按钮挂在这句上；答完接着出下一道，每张都出卡（D-74，12-24）；进了待取箱的「排队中」，它的题答完后不再出（D-133，12-27）"
 module = "scripts/flows/line_batch_question.py"
 start = "/desk/pearnly-home"
 user = "admin"
@@ -5992,7 +5992,7 @@ covers = [
 
 [[flow]]
 id = "cowork.line.batch-question"
-title = "Cowork LINE 一次发 2 张 / 4 张要问的票：同一道题只出一次，其余回「排队中」、按钮挂在这句上；答完接着出下一道，每张都出卡（D-74，12-24）"
+title = "Cowork LINE 一次发 2 张 / 4 张要问的票：同一道题只出一次，其余回「排队中」、按钮挂在这句上；答完接着出下一道，每张都出卡（D-74，12-24）；进了待取箱的「排队中」，它的题答完后不再出（D-133，12-27）"
 module = "scripts/flows/line_batch_question.py"
 product = "cowork"
 start = "/desk/pearnly-intake"

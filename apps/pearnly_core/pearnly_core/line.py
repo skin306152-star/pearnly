@@ -348,7 +348,7 @@ class batch:
         if not self.to:
             return self
         frappe.local.pearnly_line_batch = {"to": self.to, "token": self.token,
-                                           "origin": self.token, "used": False, "messages": []}
+                                           "origin": self.token, "used": False, "messages": [], "since": time.time()}
         self._owner = True
         return self
 
@@ -378,7 +378,7 @@ def _with_outbox(current) -> None:
         from pearnly_core.line_ui import outbox
 
         taken = []
-        extra = outbox.take(current["to"], _BATCH_LIMIT - len(own), skip=own, entries=taken)
+        extra = outbox.take(current["to"], _BATCH_LIMIT - len(own), skip=own, entries=taken, since=current.get("since"))
     except Exception:  # noqa: BLE001 —— 补不上就这次不补，箱子里的留着
         logger.warning("[line] outbox unavailable", exc_info=True)
         return

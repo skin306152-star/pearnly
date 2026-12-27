@@ -24,6 +24,8 @@ ERP、Cowork、DMS 都经 `pearnly_core.line` 的发送出口落到这里，产�
   2. 点【查看结果】（:func:`button`，``a=line_outbox``，共用层在产品之前接，`pearnly_core.line._dispatch`）：按先后翻页放出
      （`line_ui.more.fill`，一次放不下末尾「还有 N 张」+【继续】）；箱子空、还有在做的（:func:`expect` 登记的）回「录入中」+【查看结果】；
      都没有回「没有可显示的内容」。
+- **题不在问了就不出**（D-133）：放出前先看箱子里带着题按钮的（「排队中」、没赶上回复的题、【继续】），那道题已经答完、取消或会话过期的，
+  把那一条消息去掉，同一次存的卡、结论照留（:func:`_drop_answered`）。点【查看结果】时此刻在问的题接在最后。
 - **按人核对**：每条记下放进时的操作账号（产品已切成绑定的账号）；放出时这个 LINE 号此刻绑定的不是它（换绑 / 解绑）的那几条作废，
   不给别人看。
 - 慢动作开始时 :func:`expect` 登记「在做」（`line_ui.receipt.start` 的 ``expect``），结果回出或放进箱子时 :func:`done` 销掉；
@@ -197,6 +199,41 @@ def _same_queued(messages, reply) -> bool:
         and _asked(messages) == _asked(reply)
 
 
+def _drop_answered(line_user_id, reply=(), since=None) -> None:
+    """去掉箱子里已经不在问的题（按钮点了只回「该选项已失效」，还让人以为有票没办完，D-133）：只去掉挂着那道题按钮的那一条，同一次存的别的
+    消息原位留下。此刻在问的是哪道：这次回话 ``reply`` 里已带着的那道，没有就问产品（`line_ui.question.open_message`）。
+    ``since``（这次事件开始的时刻）之后才放进来的不判：后台刚存的题，这边的事务可能还读不到它的会话。查不出来就都留着。"""
+    from pearnly_core.line_ui import question
+
+    try:
+        client = _store()
+        full = client.make_key(_BOX + line_user_id)
+        held = []
+        for raw in client.execute_command("LRANGE", full, 0, -1) or ():
+            entry = _entry(raw) or {}
+            steps = [question.step(message) for message in entry.get("messages") or ()]
+            if any(steps) and (since is None or float(entry.get("at") or 0) < since):
+                held.append((raw, entry, steps))
+        if not held:
+            return
+        current = next((step for step in map(question.step, reversed(list(reply))) if step), None)
+        if current is None:
+            user = _account(line_user_id)
+            if not user:
+                return  # 换绑 / 解绑：:func:`_pop` 按账号作废
+            current = question.step(question.open_message(line_user_id, user))
+        for raw, entry, steps in held:
+            kept = [message for message, step in zip(entry["messages"], steps) if not step or step == current]
+            if len(kept) == len(steps):
+                continue
+            if kept:  # 按值原位替换：后台同时放进新的、取走别的都不影响
+                client.execute_command("LINSERT", full, "BEFORE", raw,
+                                       json.dumps({**entry, "messages": kept}, ensure_ascii=False, default=str))
+            client.execute_command("LREM", full, 1, raw)
+    except Exception:  # noqa: BLE001 —— 判不了就当都还在问，箱子里的留着
+        logger.warning("[line outbox] could not drop answered questions", exc_info=True)
+
+
 def withdraw(line_user_id, question) -> list:
     """箱子里还存着的这一道题（按钮与 ``question`` 一样的那条，本人还没看见）：取出来、回那条的全部消息；没有回空列表。
     调用方接着把它发出去或再放回来，所以同一道题在箱子里最多一份。"""
@@ -218,13 +255,15 @@ def withdraw(line_user_id, question) -> list:
     return []
 
 
-def take(line_user_id, room, skip=(), *, entries=None) -> list:
+def take(line_user_id, room, skip=(), *, entries=None, since=None) -> list:
     """本人这次反应要回话时，补在回话前面的：按先后取放得下 ``room`` 条的几整条；以按钮收尾的一条停住（留给【查看结果】）。
     ``skip``：这次回话本身；箱子里一模一样的那条（如点【查看结果】时产品回的同一句结论）当已告诉，取走不补。
-    ``entries``：给一个列表就把取出的原条（带期限、操作账号）按先后放进去——回复没发出去时 :func:`restore` 原样放回。"""
+    ``entries``：给一个列表就把取出的原条（带期限、操作账号）按先后放进去——回复没发出去时 :func:`restore` 原样放回。
+    ``since``：这次事件开始的时刻（:func:`_drop_answered`）。"""
     out = []
     if not line_user_id or room <= 0:
         return out
+    _drop_answered(line_user_id, skip, since)
     try:
         while True:
             entry = _pop(line_user_id)  # loop-query: 取到放不下为止（一次回复最多 5 条）；绑定只在第一条时查一次
@@ -306,10 +345,24 @@ def is_view(data) -> bool:
     return str(data or "").split("&", 1)[0] == "a=" + ACTION
 
 
-def view(line_user_id) -> list:
-    """点了【查看结果】（或它翻页的【继续】）：按先后翻页放出待取箱；空了还有在做的回「录入中」+【查看结果】，都没有回「没有可显示的内容」。"""
-    from pearnly_core.line_ui import more
+def _open_question(line_user_id):
+    """此刻在等答的题（没有回 None）；查不出来当没有，不挡这一页。"""
+    from pearnly_core.line_ui import question
 
+    try:
+        user = _account(line_user_id)
+        return question.open_message(line_user_id, user) if user else None
+    except Exception:  # noqa: BLE001
+        logger.warning("[line outbox] could not read the open question", exc_info=True)
+        return None
+
+
+def view(line_user_id) -> list:
+    """点了【查看结果】（或它翻页的【继续】）：按先后翻页放出待取箱，末尾接上此刻在问的题；空了还有在做的回「录入中」+【查看结果】，
+    有题在问的回那道题，都没有回「没有可显示的内容」。"""
+    from pearnly_core.line_ui import more, question
+
+    _drop_answered(line_user_id)
     shown, last = [], {}
 
     def start_next():
@@ -327,11 +380,12 @@ def view(line_user_id) -> list:
     except Exception:  # noqa: BLE001
         logger.warning("[line outbox] could not view", exc_info=True)
         page = []
-    if page:
-        return page
-    if expecting(line_user_id):
+    if not page and expecting(line_user_id):
         return waiting_messages()
-    return [{"type": "text", "text": _("Nothing to show")}]
+    if len(page) < more.LIMIT and not (page and question.asks(page[-1])):
+        asked = _open_question(line_user_id)
+        page = [*page, asked] if asked else page
+    return page or [{"type": "text", "text": _("Nothing to show")}]
 
 
 __all__ = ["ACTION", "EXPECT_SECONDS", "KEEP_SECONDS", "LASTING_SECONDS", "button", "count", "done", "expect", "expecting", "expire_existing", "hold",

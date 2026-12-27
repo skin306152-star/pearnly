@@ -5,7 +5,8 @@
 - ``two`` / ``four``：同时发 2 张 / 4 张；
 - ``later``：第一道题出来以后再发一张（按钮被那张图顶掉了）；
 - ``slow``：第一张识别超过回复令牌的时限（兜底「录入中」已回、题进了待取箱、本人没看见），再发的一张先回来；
-- ``slow_batch``：同时发 3 张，全都超过时限：都进待取箱，点【查看结果】开始答。
+- ``slow_batch``：同时发 3 张，全都超过时限：都进待取箱，点【查看结果】开始答；
+- ``answered``：第一道题在问着，第二张超过时限，它的「排队中」进了待取箱；本人没点【查看结果】、直接点那道题的按钮答完（D-133）。
 每格之后从头答到尾：点当前那道题的第一个选项，直到每张都出卡。
 """
 import time
@@ -15,7 +16,7 @@ from unittest.mock import patch
 import frappe
 
 
-SIZES = {"two": 2, "four": 4, "later": 2, "slow": 2, "slow_batch": 3}
+SIZES = {"two": 2, "four": 4, "later": 2, "slow": 2, "slow_batch": 3, "answered": 2}
 
 
 def build(lane, product, tickets):
@@ -131,13 +132,21 @@ def run(lane, product, site, user, company, tickets):
             for cell, line_user in people.items():
                 lab.ready(line_user, sizes[cell])
             for cell, line_user in people.items():
-                count = sizes[cell]
+                count, tap = sizes[cell], None
                 if cell in ("two", "four"):
                     lab.burst([line_user], count)
                 elif cell == "later":
                     lab.burst([line_user], 1)
                     lab.settle()
                     lab.burst([line_user], 1)
+                elif cell == "answered":
+                    lab.burst([line_user], 1)
+                    lab.settle()
+                    tap = lab.shown(line_user)[-1]["data"][0]
+                    with patch.object(receipt, "WAIT_SECONDS", 2):
+                        lab.delays = [6]
+                        lab.burst([line_user], 1)
+                        lab.settle()
                 elif cell == "slow_batch":
                     with patch.object(receipt, "WAIT_SECONDS", 2):
                         lab.delays = [6] * count
@@ -152,7 +161,13 @@ def run(lane, product, site, user, company, tickets):
                     lab.burst([line_user], 1)
                 lab.settle()
                 first = lab.shown(line_user)
-                results[cell] = {"first": first, "answers": lab.play(line_user, count),
+                answers = []
+                if tap:
+                    before = len(lab.outs(line_user))
+                    lab.deliver([lane.tap_event(lab, line_user, tap)])
+                    lab.settle()
+                    answers.append(lab.shown(line_user, before))
+                results[cell] = {"first": first, "answers": answers + lab.play(line_user, count),
                                  "cards": sum(row["card"] for row in lab.shown(line_user)),
                                  "pushes": sum(out["kind"] == "push" for out in lab.outs(line_user))}
             results["errors"] = [out.get("error") for out in lab.rec.out if out["kind"].endswith("error")][:3]

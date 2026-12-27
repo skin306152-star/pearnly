@@ -6,8 +6,12 @@ LINE 的快捷回复只挂在最后一条消息上：有题在等答时，后台
 ``fn(line_user_id, messages) -> messages``），没声明的产品不变。
 
 正在答一张票的题时又识别好了别的票：:func:`queued`（ERP 12-03 定的做法，12-24 起 ERP、Cowork 同一份，D-74）。
+
+题答完、票取消或会话过期之后，待取箱里还带着那道题按钮的话不再出（`line_ui.outbox`，D-133）：哪些按钮是「题」由产品声明（hooks
+``pearnly_line_question_actions``：postback 的 ``a=`` 名），:func:`step` 认出一条消息挂的是哪道题，:func:`open_message` 问产品此刻在等答哪道。
 """
 import logging
+from urllib.parse import parse_qs
 
 import frappe
 from frappe import _
@@ -15,6 +19,8 @@ from frappe import _
 logger = logging.getLogger(__name__)
 
 HOOK = "pearnly_line_open_question"
+ACTIONS_HOOK = "pearnly_line_question_actions"
+MORE = "more"  # 【继续】（``v=more``）：两个产品同名（ERP `line_items.MORE`、Cowork `line.ask.MORE`）
 ROOM = 5  # LINE 一次最多 5 条：满了就不重带
 
 
@@ -37,6 +43,47 @@ def attach(line_user_id, messages) -> list:
     return messages
 
 
+def step(message) -> tuple:
+    """这条消息挂的是哪道题的按钮（两条的一样就是同一道题）；不是题的按钮（收款的步骤、【查看结果】……）、没有按钮回空。
+    【继续】只看是不是【继续】，不看张数：还有没出的票时，哪一次发的都接得上。"""
+    items = ((message if isinstance(message, dict) else {}).get("quickReply") or {}).get("items") or ()
+    data = [action["data"] for action in ((item or {}).get("action") or {} for item in items)
+            if action.get("type") == "postback" and action.get("data")]
+    if not data:
+        return ()
+    actions = set(frappe.get_hooks(ACTIONS_HOOK) or ())
+    out = []
+    for row in data:
+        params = parse_qs(row)
+        action = (params.get("a") or [""])[0]
+        if action not in actions:
+            return ()
+        out.append((action, MORE) if params.get("v") == [MORE] else row)
+    return tuple(out)
+
+
+def open_message(line_user_id, user):
+    """产品此刻在等 ``user``（这个 LINE 号绑定的账号）答的那道题，没有题、还有没出的票是「还有 N 张」+【继续】；都没有回 None。
+    以他的身份问（待取箱在产品切换账号之外放出）。产品抛出的错照抛：调用方不能当成「没有在问的」
+    （ERP 自己记日志、按没有回：题仍在会话里，下一次回话照样重带）。"""
+    paths = frappe.get_hooks(HOOK) or ()
+    if not paths:
+        return None  # 没有题的产品（DMS）：不切换账号
+    previous = frappe.session.user
+    said = {"type": "text", "text": ""}
+    try:
+        if user != previous:
+            frappe.set_user(user)
+        for path in paths:
+            messages = frappe.get_attr(path)(line_user_id, [said])
+            if len(messages) > 1:
+                return messages[-1]
+        return None
+    finally:
+        if user != previous:
+            frappe.set_user(previous)
+
+
 def queued_text() -> str:
     """「排队中」：多产品的 LINE 用同一条词。按键取——各产品自己的「Queued」是网页上别处的词条，按英文取会随站点变。"""
     return _("line.queue.waiting")
@@ -51,4 +98,4 @@ def queued(line_user_id, question) -> list:
         {"type": "text", "text": queued_text(), "quickReply": question["quickReply"]}]
 
 
-__all__ = ["HOOK", "ROOM", "asks", "attach", "queued", "queued_text"]
+__all__ = ["ACTIONS_HOOK", "HOOK", "MORE", "ROOM", "asks", "attach", "open_message", "queued", "queued_text", "step"]

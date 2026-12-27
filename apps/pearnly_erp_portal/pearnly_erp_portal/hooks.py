@@ -345,6 +345,7 @@ app_include_css = [
 # 绑定、菜单与录单前的选择、收单据 → 识别 → 预览卡 → 入账，见 integrations/handlers.py。
 pearnly_line_handlers = ["pearnly_erp_portal.integrations.handlers.handle"]
 pearnly_line_open_question = ["pearnly_erp_portal.integrations.line_out.with_question"]  # 后台结果末尾重带等答的题（12-22）
+pearnly_line_question_actions = ["precheck", "erp_item"]  # 哪些按钮是题：答完后待取箱里带着它们的不再出（D-133）
 # 导出时记下、从 LINE 打开的下载地址上核的那家公司（D-73）
 pearnly_export_company = ["pearnly_erp_portal.masters.company_export.current"]
 # 开通时（`pearnly_core.provisioning.ensure_product_workspace`）建好默认公司：没有公司，取当前公司会报错。
