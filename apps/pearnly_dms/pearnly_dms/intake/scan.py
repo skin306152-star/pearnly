@@ -138,6 +138,7 @@ def purge_expired() -> int:
 def store_upload(line_user_id: str, content: bytes) -> dict:
     """收下扫描页的照片，登记成这位业务员当前要识别的图片。返回页面要发回聊天的那句话。"""
     from pearnly_core import line_session as store
+    from pearnly_core.desk import heic
     from pearnly_dms.intake import flow
     from pearnly_dms.ocr.ocr_service import MAX_ID_CARD_MB
 
@@ -145,6 +146,12 @@ def store_upload(line_user_id: str, content: bytes) -> dict:
         raise ScanError("dms_scan.empty")
     if len(content) > MAX_ID_CARD_MB * 1024 * 1024:
         raise ScanError("dms_scan.too_large")
+    if heic.is_heic(content):  # 电脑上选的 iPhone 照片：先转 JPEG；转不了同不是图片
+        try:
+            content = heic.to_jpeg(content)
+        except frappe.ValidationError:
+            frappe.clear_messages()
+            raise ScanError("dms_scan.not_image") from None
     if not _image_type(content):
         raise ScanError("dms_scan.not_image")
     binding = _binding(line_user_id)

@@ -207,10 +207,6 @@ doc_events = {
         "validate": "pearnly_core.desk.team_policy.check_user_permission",
         "on_trash": "pearnly_core.desk.team_policy.check_user_permission",
     },
-    # iPhone 照片（HEIC）上传时转成 JPEG 再存，三个产品的原生上传都经过这里（`desk/heic.py`）。
-    "File": {
-        "before_insert": "pearnly_core.desk.heic.convert_file",
-    },
     # CC 桌面版共用机器通道的四张表不许分享（ADR-025，`cc_desktop.documents`）
     "DocShare": {
         "before_validate": "pearnly_core.cc_desktop.documents.reject_share",

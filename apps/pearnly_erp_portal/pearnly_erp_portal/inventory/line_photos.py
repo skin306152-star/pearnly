@@ -22,6 +22,7 @@ def check(lines, entry=None) -> None:
     names = [name_of(line) for line in lines if name_of(line)]
     if not names:
         return
+    from pearnly_core.desk import heic
     from pearnly_core.originals import registered
 
     if len(set(names)) != len(names):
@@ -34,7 +35,7 @@ def check(lines, entry=None) -> None:
         same = bool(entry) and (file.attached_to_doctype, file.attached_to_name, file.attached_to_field) == (DOCTYPE, entry, FIELD)
         if not file.is_private or not (same or (file.owner == frappe.session.user and not file.attached_to_name)):
             frappe.throw(_("Not permitted"), frappe.PermissionError)
-        if file_extension(registered.filename(name)) not in EXTENSIONS:  # loop-query: 同上
+        if file_extension(registered.filename(name)) not in EXTENSIONS or not heic.viewable_file(name):  # loop-query: 同上
             frappe.throw(_("Invalid file"))
 
 

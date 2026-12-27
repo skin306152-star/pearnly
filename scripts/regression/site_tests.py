@@ -34,6 +34,7 @@ GROUPS = {
             "scripts/test-erp-work-boards-native.py",
             "scripts/test-erp-retention-native.py",
             "scripts/test-growth-cleanup-native.py",
+            "scripts/test-heic-native.py",
         ],
         "cowork.regression.localhost": [
             "pearnly_cowork.patches.test_item_symbol_keys_site",
@@ -44,8 +45,9 @@ GROUPS = {
             "scripts/test-assistant-runs-native.py",
             "scripts/test-line-outbox-native.py",
             "scripts/test-growth-cleanup-native.py",
+            "scripts/test-heic-native.py",
         ],
-        "dms.regression.localhost": ["scripts/test-growth-cleanup-native.py"],
+        "dms.regression.localhost": ["scripts/test-growth-cleanup-native.py", "scripts/test-heic-native.py"],
         "control.regression.localhost": ["pearnly_control.payments.test_history"],
     },
     "dms-snapshot": {"dms-snapshot-lab.localhost": ["pearnly_core.payments.test_history"]},
