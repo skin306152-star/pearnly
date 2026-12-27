@@ -9,6 +9,8 @@
   "user",
   "device",
   "phone_label",
+  "controller",
+  "login",
   "status",
   "request",
   "link",
@@ -54,6 +56,24 @@
    "label": "Phone",
    "read_only": 1,
    "length": 60
+  },
+  {
+   "fieldname": "controller",
+   "fieldtype": "Data",
+   "label": "Controlling Device",
+   "read_only": 1,
+   "length": 64,
+   "hidden": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "login",
+   "fieldtype": "Data",
+   "label": "Sign-in",
+   "read_only": 1,
+   "length": 64,
+   "hidden": 1,
+   "search_index": 1
   },
   {
    "fieldname": "status",

@@ -1,31 +1,39 @@
-// 远程控制 · 手机（控制端，ADR-030）：我的设备（在线的在前）→ 添加设备（扫电脑上的码）→ 点一台到它的页：
+// 远程控制 · 控制端（手机与电脑的浏览器，ADR-030）：我的设备（电脑一组，手机与平板一组）→ 添加设备（手机扫电脑上的码）→ 点一台电脑到它的页：
 // 进入桌面、文件、终端（control.tsx），重命名、移除。
-// 只列「本人 + 这部手机」绑过的电脑（服务端按这部手机的 Cookie 认）。
-import { ArrowLeftIcon, ChevronRightIcon, FolderIcon, MonitorIcon, MoreHorizontalIcon, PlusIcon, ScanLineIcon, SquareTerminalIcon } from "lucide-react";
+// 列的是这个账号添加过的电脑：哪台设备扫的都算，登录同一账号的各处看到的一样。
+import { ArrowLeftIcon, ChevronRightIcon, FolderIcon, MonitorIcon, MoreHorizontalIcon, PlusIcon, ScanLineIcon, SmartphoneIcon, SquareTerminalIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirm } from "@/components/remote/confirm";
 import { useControlling } from "@/components/remote/control-host";
 import { type Naming, NamingDialog } from "@/components/remote/naming";
 import { Scanner } from "@/components/remote/scanner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { ItemActions, ItemButton, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
+import { Item, ItemActions, ItemButton, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Marquee } from "@/components/ui/marquee";
 import { Skeleton } from "@/components/ui/skeleton";
 import { rc, t } from "@/i18n";
 import { reportCaught, withReport } from "@/lib/caught";
 import { transientError } from "@/lib/frappe";
-import { onConnectionChange, onSiteEvent } from "@/lib/managed-agents/realtime";
+import { isConnected, onConnectionChange, onSiteEvent } from "@/lib/managed-agents/realtime";
 import { useBackLayer } from "@/lib/back-stack";
-import { bind, canControl, type Computer, computers, readCode, REMOTE_EVENT, remoteError, removeComputer, renameComputer, takeTicketFromAddress } from "@/lib/remote";
+import { touchOnly } from "@/lib/touch";
+import { bind, canControl, type Computer, devices, type Handheld, readCode, REMOTE_EVENT, remoteError, removeComputer, renameComputer, takeTicketFromAddress } from "@/lib/remote";
 import { formatWhen } from "@/lib/when";
+
+const WAIT_MS = 4000;
 
 export function RemotePhonePage() {
   const [rows, setRows] = useState<Computer[] | null>(null);
   const [error, setError] = useState("");
+  const [phones, setPhones] = useState<Handheld[]>([]);
   const [scanning, setScanning] = useState(false);
+  /** 电脑没法举着扫：请人用手机扫，这里等着它出现。值是打开时已有的几台。 */
+  const [waiting, setWaiting] = useState<Set<string> | null>(null);
   const using = useControlling((s) => s.computer);
   const [fresh, setFresh] = useState("");
   const [picked, setPicked] = useState("");
@@ -35,7 +43,9 @@ export function RemotePhonePage() {
 
   const reload = useCallback(async () => {
     try {
-      setRows(await computers());
+      const found = await devices();
+      setRows(found.computers);
+      setPhones(found.phones);
       setError("");
     } catch (e) { reportCaught(e, "remote");
       setError(remoteError(e));
@@ -61,14 +71,14 @@ export function RemotePhonePage() {
   const before = useRef<{ ticket: string; ids: Set<string> } | null>(null);
   const link = useCallback(async (ticket: string): Promise<{ problem: string; again?: boolean }> => {
     try {
-      if (before.current?.ticket !== ticket) before.current = { ticket, ids: new Set((await computers()).map((row) => row.id)) };
+      if (before.current?.ticket !== ticket) before.current = { ticket, ids: new Set((await devices()).computers.map((row) => row.id)) };
       const made = await bind(ticket);
       setFresh(made.computer);
       await reload();
       return { problem: "" };
     } catch (e) { reportCaught(e, "remote");
       const known = before.current?.ticket === ticket ? before.current.ids : null;
-      const now = known && await computers().catch(withReport(() => null, "remote"));
+      const now = known && await devices().then((found) => found.computers).catch(withReport(() => null, "remote"));
       const added = now && now.find((row) => !known.has(row.id));
       if (added) {
         setRows(now);
@@ -122,11 +132,24 @@ export function RemotePhonePage() {
       setError(said);
       if (!said) setPicked("");
     } });
+  const add = () => (touchOnly() ? setScanning(true) : setWaiting(new Set(rows?.map((row) => row.id))));
+  // 等着的时候实时推送断着，就自己隔几秒看一眼；推送通着时不多问（同被控页的二维码）
+  useEffect(() => {
+    if (!waiting) return;
+    const look = setInterval(() => !isConnected() && document.visibilityState === "visible" && void reload(), WAIT_MS);
+    return () => clearInterval(look);
+  }, [waiting, reload]);
+  // 手机那边扫好了，这里就出现：窗自己收起来
+  useEffect(() => {
+    const added = waiting && rows?.find((row) => !waiting.has(row.id));
+    if (!added) return;
+    setWaiting(null);
+    setFresh(added.id);
+  }, [rows, waiting]);
   const chosen = rows?.find((row) => row.id === picked);
   // 手机返回键：设备页先回列表
   useBackLayer(!!chosen, () => setPicked(""));
 
-  const groups = [[rc.online, rows?.filter((row) => row.online) ?? []], [rc.offline, rows?.filter((row) => !row.online) ?? []]] as const;
   return (
     <div data-slot="cc-scroll" className="flex min-w-0 flex-1 flex-col overflow-y-auto">
       <div className="cc-page flex flex-1 flex-col">
@@ -144,7 +167,7 @@ export function RemotePhonePage() {
         ) : (<>
         <div className="cc-page-head">
           <h1 className="cc-page-title">{rc.computers}</h1>
-          {!!rows?.length && <Button size="sm" onClick={() => setScanning(true)}><PlusIcon />{rc.add}</Button>}
+          {!!rows?.length && <Button size="sm" onClick={add}><PlusIcon />{rc.add}</Button>}
         </div>
         {!able && <Alert className="mb-(--cc-space-16)"><AlertDescription>{unsupportedText()}</AlertDescription></Alert>}
         {unlinked && <Problem text={unlinked.problem} onRetry={unlinked.ticket ? () => void linkNow(unlinked.ticket) : undefined} />}
@@ -157,35 +180,55 @@ export function RemotePhonePage() {
               <EmptyMedia><MonitorIcon /></EmptyMedia>
               <EmptyTitle>{rc.none}</EmptyTitle>
             </EmptyHeader>
-            <EmptyContent><Button onClick={() => setScanning(true)}><ScanLineIcon />{rc.add}</Button></EmptyContent>
+            <EmptyContent><Button onClick={add}>{touchOnly() ? <ScanLineIcon /> : <PlusIcon />}{rc.add}</Button></EmptyContent>
           </Empty>
         ) : (
           <div className="flex flex-col gap-(--cc-space-24)">
-            {groups.map(([label, list]) => !!list.length && (
-              <section key={label}>
-                <h2 className="cc-section-label" data-flush="">{label} {list.length}</h2>
+            <section>
+              <h2 className="cc-section-label" data-flush="">{rc.pcs} {rows.length}</h2>
+              <ItemGroup className="cc-remote-list">
+                {rows.map((row) => (
+                  <div key={row.id} role="listitem" className="cc-remote-row" data-fresh={row.id === fresh || undefined}>
+                    <ItemButton variant="outline" data-computer={row.id} disabled={row.here} onClick={() => setPicked(row.id)}>
+                      <ItemMedia variant="icon"><MonitorIcon /></ItemMedia>
+                      <ItemContent>
+                        <ItemTitle className="cc-remote-name"><Marquee>{row.name}</Marquee>{row.here && <Badge variant="secondary">{rc.here}</Badge>}</ItemTitle>
+                        <ItemDescription><ComputerStatus row={row} /></ItemDescription>
+                      </ItemContent>
+                      {!row.here && <ItemActions><ChevronRightIcon /></ItemActions>}
+                    </ItemButton>
+                  </div>
+                ))}
+              </ItemGroup>
+            </section>
+            {!!phones.length && (
+              <section>
+                <h2 className="cc-section-label" data-flush="">{rc.handhelds} {phones.length}</h2>
                 <ItemGroup className="cc-remote-list">
-                  {list.map((row) => (
-                    <div key={row.id} role="listitem" className="cc-remote-row" data-fresh={row.id === fresh || undefined}>
-                      <ItemButton variant="outline" data-computer={row.id} onClick={() => setPicked(row.id)}>
-                        <ItemMedia variant="icon"><MonitorIcon /></ItemMedia>
-                        <ItemContent>
-                          <ItemTitle className="cc-remote-name"><Marquee>{row.name}</Marquee></ItemTitle>
-                          <ItemDescription><ComputerStatus row={row} /></ItemDescription>
-                        </ItemContent>
-                        <ItemActions><ChevronRightIcon /></ItemActions>
-                      </ItemButton>
-                    </div>
+                  {phones.map((phone, i) => (
+                    <Item key={i} role="listitem" variant="outline" data-slot="cc-remote-handheld">
+                      <ItemMedia variant="icon"><SmartphoneIcon /></ItemMedia>
+                      <ItemContent>
+                        <ItemTitle className="cc-remote-name"><Marquee>{phone.name}</Marquee>{phone.here && <Badge variant="secondary">{rc.here}</Badge>}</ItemTitle>
+                        <ItemDescription>{rc.lastSeen(formatWhen(phone.last_used))}</ItemDescription>
+                      </ItemContent>
+                    </Item>
                   ))}
                 </ItemGroup>
               </section>
-            ))}
+            )}
           </div>
         )}
         </>)}
       </div>
       <NamingDialog naming={naming} onClose={() => setNaming(null)} />
       <p className="sr-only" aria-live="polite">{fresh && rows?.some((row) => row.id === fresh) ? rc.added(rows.find((row) => row.id === fresh)?.name ?? "") : ""}</p>
+      <Dialog open={!!waiting} onOpenChange={(open) => !open && setWaiting(null)}>
+        <DialogContent aria-describedby={undefined} className="cc-remote-naming" data-slot="cc-remote-waiting">
+          <DialogTitle>{rc.scanWithPhoneAdd}</DialogTitle>
+          <p className="text-ink-3 text-body">{rc.showsHere}</p>
+        </DialogContent>
+      </Dialog>
       <Scanner open={scanning} onClose={() => setScanning(false)} onCode={scanned} />
       {question}
     </div>

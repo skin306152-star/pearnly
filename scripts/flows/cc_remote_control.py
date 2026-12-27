@@ -13,7 +13,7 @@ READY = "document.readyState === 'complete' && !!document.querySelector('textare
 KEY = "f" * 43
 NAME = "FLOW-REMOTE-PC"
 RELAY = "https://relay.invalid"
-DOCTYPES = ("Pearnly Remote Session", "Pearnly Remote Phone")
+DOCTYPES = ("Pearnly Remote Session", "Pearnly Remote Link")
 
 # 假的桌面版桥，只在电脑宽度装：远程控制没启用，点了启用就算装好
 PRELOAD = (
@@ -93,7 +93,7 @@ def steps(params, camera_code=None):
         {"name": "电脑那一页：启用后出二维码", "js": DESK + head +
          "const nav=await until(()=>document.querySelector('[data-slot=\"cc-nav-remote\"]')); if(!nav) return {error:'no entry'}; press(nav); "
          "const off=!!await until(()=>button('启用')); press(button('启用')); const code=!!await until(()=>document.querySelector('[data-slot=\"cc-remote-code\"][data-state=\"ready\"] svg')); "
-         "return {off,code,empty:text('暂无已绑定的手机')||!!document.querySelector('[data-slot=\"cc-remote-phone\"]')};"},
+         "return {off,code,empty:text('尚未添加到任何账号')||!!document.querySelector('[data-slot=\"cc-remote-account\"]')};"},
     ]
 
 

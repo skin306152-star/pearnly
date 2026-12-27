@@ -50,8 +50,9 @@ export async function remoteReady(role: Role): Promise<boolean> {
 
 export type HostStatus = "off" | "downloading" | "installing" | "on" | "stopped";
 export type HostState = { ok: boolean; status: HostStatus; version?: string; /** 新版已经下好，装上要人同意一次。 */ update?: string; done?: number; size?: number; /** 登记成只能远程控制、正在问着的站点。 */ sites?: string[]; active?: { phone: string; since: number } | null };
-export type LinkedPhone = { id: string; label: string; person: string; bound_at: string; last_used_at: string };
-export type HostSite = { device: string; /** 登记成只能远程控制的那种。 */ own?: boolean; phones: LinkedPhone[]; active: { session: string; label: string; person: string; since: string } | null };
+/** 添加过这台电脑的账号；added_by 是当时扫码的那台设备。 */
+export type LinkedAccount = { id: string; person: string; added_by: string; bound_at: string };
+export type HostSite = { device: string; /** 登记成只能远程控制的那种。 */ own?: boolean; accounts: LinkedAccount[]; active: { session: string; label: string; person: string; since: string } | null };
 
 export const hostState = (desk: Desktop) => desk.call("remote_state") as unknown as Promise<HostState>;
 export const hostEnable = (desk: Desktop) => desk.call("remote_enable") as Promise<DesktopResult & { code?: string }>;
@@ -78,13 +79,13 @@ export async function hostSite(): Promise<HostSite> {
 
 /** 新发一张绑定票，回二维码里的网址（本站地址；手机自带相机扫了也打开 CC 接着绑）。票放在 # 后面，不进服务器日志。
  *  openExternalBrowser：用 LINE 的扫码去扫时，请 LINE 换到手机浏览器打开；不然绑到 LINE 自己的浏览器里，手机上的 CC 看不到。 */
-export async function hostCode(): Promise<{ url: string; code: string; until: number }> {
-  const made = await call<{ ticket: string; code: string; expires_in: number }>("ticket", { device_key: await deviceKey() });
-  return { url: `${location.origin}/assistant?view=${VIEW_QUERY}&openExternalBrowser=1#bind=${made.ticket}`, code: made.code, until: Date.now() + made.expires_in * 1000 };
+export async function hostCode(): Promise<{ url: string; until: number }> {
+  const made = await call<{ ticket: string; expires_in: number }>("ticket", { device_key: await deviceKey() });
+  return { url: `${location.origin}/assistant?view=${VIEW_QUERY}&openExternalBrowser=1#bind=${made.ticket}`, until: Date.now() + made.expires_in * 1000 };
 }
 
-export async function hostUnlink(phone: string): Promise<void> {
-  await call("unbind", { device_key: await deviceKey(), phone });
+export async function hostUnlink(account: string): Promise<void> {
+  await call("unbind", { device_key: await deviceKey(), account });
 }
 
 /** 断开正在控制的手机：先在本机关（马上生效，断网也行），再告诉站点。 */
@@ -101,7 +102,9 @@ export async function hostDisable(desk: Desktop): Promise<DesktopResult & { code
 
 // ── 控制端 ─────────────────────────────────────────────────────────────────
 
-export type Computer = { id: string; name: string; computer: string; version: string; bound_at: string; online: boolean; last_seen: string };
+export type Computer = { id: string; name: string; computer: string; version: string; bound_at: string; online: boolean; last_seen: string; /** 就是正在看的这台（CC 桌面版里）：不能自己控制自己。 */ here: boolean; };
+export type Handheld = { name: string; last_used: string; here: boolean };
+export type Devices = { computers: Computer[]; phones: Handheld[] };
 /** open：这个月的中转额度还有没有；没有时只许直连（握手照常经中转）。 */
 export type Relay = { url: string; token: string; open?: boolean };
 export type Offer = { ticket: string; pin: string };
@@ -109,10 +112,9 @@ export type Offer = { ticket: string; pin: string };
 /** 这部手机的系统能不能看画面：要网页解码视频与音频（iPhone 系统 26 起两样才齐，安卓 Chrome 早就有）。 */
 export const canControl = () => typeof VideoDecoder === "function" && "AudioDecoder" in window && !!crypto.subtle;
 
-export const computers = async () => (await getMethod<Computer[]>(await api("computers"))) ?? [];
+/** 我的设备：这个账号添加过的电脑（本机、在线的在前），和用过的手机、平板。登录同一账号，在哪台设备上看都一样。 */
+export const devices = async (): Promise<Devices> => call<Devices>("devices", isDesktopApp() ? { device_key: await deviceKey() } : {});
 export const bind = (ticket: string) => call<{ computer: string; name: string }>("bind", { ticket });
-/** 没法扫码的：输电脑上那 6 位代码。 */
-export const bindByCode = (code: string) => call<{ computer: string; name: string }>("bind", { code });
 export const renameComputer = (computer: string, name: string) => call("rename", { computer, name });
 export const removeComputer = (computer: string) => call("remove", { computer });
 export const keepAlive = (session: string, usage?: Usage) => call<{ ok: boolean; reason?: string; relay?: boolean }>("alive", { session, ...usage });

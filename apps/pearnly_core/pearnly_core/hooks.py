@@ -20,7 +20,8 @@ website_route_rules = [
 # 会话登记：每次登录后记一条，用于展示、审计与撤权。
 on_session_creation = "pearnly_core.sessions.register_session"
 # 退出登录：这次登录认领的手机 / 浏览器推送订阅一并删掉（不经这里结束的会话，发送前核对，见 assistant/push.py）。
-on_logout = "pearnly_core.assistant.push.forget_session"
+# 他正在进行的远程控制当场断开（remote/service.py）。
+on_logout = ["pearnly_core.assistant.push.forget_session", "pearnly_core.remote.service.signed_out"]
 
 # 统一登录入口：业务站点的 `/`、`/login`、`/app`、`/desk` 对未登录访客一律
 # 送去身份服务 —— 站点上没有业务账号的密码，用 Frappe 自带登录页必然失败。
@@ -390,12 +391,12 @@ has_permission = {"User": "pearnly_core.desk.permissions.user_permission",
                   # CC 桌面版共用机器通道的四张表只经本域写，原生读写一律拒绝（ADR-025）
                   **{doctype: "pearnly_core.cc_desktop.documents.native_permission"
                      for doctype in ("Pearnly CC Device", "Pearnly CC Book", "Pearnly CC Job", "Pearnly CC Request",
-                                     "Pearnly Remote Phone", "Pearnly Remote Session", "Pearnly Remote Computer")}}
+                                     "Pearnly Remote Link", "Pearnly Remote Session", "Pearnly Remote Computer")}}
 permission_query_conditions = {"User": "pearnly_core.desk.permissions.user_query",
                                "Pearnly Export": "pearnly_core.exports.service.query_conditions",
                                **{doctype: "pearnly_core.cc_desktop.documents.native_query"
                                   for doctype in ("Pearnly CC Device", "Pearnly CC Book", "Pearnly CC Job",
-                                                  "Pearnly CC Request", "Pearnly Remote Phone",
+                                                  "Pearnly CC Request", "Pearnly Remote Link",
                                                   "Pearnly Remote Session", "Pearnly Remote Computer")}}
 
 # Native clear-cache must not discard still-active identity sessions/state.

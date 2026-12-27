@@ -8,8 +8,8 @@
   "user",
   "device",
   "alias",
-  "phone_digest",
-  "phone_label",
+  "added_by",
+  "added_digest",
   "bound_at",
   "last_used_at"
  ],
@@ -40,20 +40,19 @@
    "length": 60
   },
   {
-   "fieldname": "phone_digest",
+   "fieldname": "added_by",
    "fieldtype": "Data",
-   "label": "Phone Digest",
-   "read_only": 1,
-   "length": 64,
-   "reqd": 1,
-   "hidden": 1
-  },
-  {
-   "fieldname": "phone_label",
-   "fieldtype": "Data",
-   "label": "Phone",
+   "label": "Added By",
    "read_only": 1,
    "length": 60
+  },
+  {
+   "fieldname": "added_digest",
+   "fieldtype": "Data",
+   "label": "Added By Device",
+   "read_only": 1,
+   "length": 64,
+   "hidden": 1
   },
   {
    "fieldname": "bound_at",
@@ -73,7 +72,7 @@
  "modified": "2026-12-27 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Pearnly Core",
- "name": "Pearnly Remote Phone",
+ "name": "Pearnly Remote Link",
  "owner": "Administrator",
  "permissions": [],
  "sort_field": "creation",

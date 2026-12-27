@@ -68,4 +68,4 @@ def ready(actor, device, params, now) -> bool:
                                                                          "alive_at"], as_dict=True)
     return bool(row and row.user == actor and row.device == device and row.status == "requested"
                 and rules.live(row.status, row.requested_at, row.alive_at, now)
-                and frappe.db.get_value(documents.BINDING, row.binding, "name") and enabled(actor))
+                and frappe.db.get_value(documents.LINK, row.binding, "name") and enabled(actor))

@@ -1,6 +1,6 @@
 // 远程控制 · 电脑（被控端，ADR-030）。只在 CC 桌面版里：这台电脑让不让手机控制、二维码、谁绑了这台、此刻谁在控制。
 // 状态从本机桥来（remote_state），绑定从站点来；站点推事件（pearnly_remote）、桥的 changed 时重取，不定时查。
-import { MonitorSmartphoneIcon, MoreHorizontalIcon, ShieldCheckIcon, SmartphoneIcon } from "lucide-react";
+import { MonitorSmartphoneIcon, MoreHorizontalIcon, ShieldCheckIcon, SmartphoneIcon, UserIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ConnectButton } from "@/components/connect-button";
 import { QrCode } from "@/components/remote/qr-code";
@@ -153,8 +153,8 @@ export function RemoteHostPage() {
                 <ItemActions><Button variant="outline" size="sm" disabled={busy || !!active} onClick={() => desk && void act(() => hostEnable(desk))}>{rc.update}</Button></ItemActions>
               </Item>
             )}
-            {site && <LinkCode linked={site.phones.length} onWait={reload} />}
-            {(site || !unread) && <Phones site={site} busy={busy} onUnlink={(id, label) => ask({ title: rc.unlinkAsk(label), action: rc.unlink, danger: true, run: () => act(() => hostUnlink(id)) })} />}
+            {site && <LinkCode linked={site.accounts.length} onWait={reload} />}
+            {(site || !unread) && <Accounts site={site} busy={busy} onUnlink={(id, person) => ask({ title: rc.unlinkAsk(person), action: rc.unlink, danger: true, run: () => act(() => hostUnlink(id)) })} />}
           </div>
         ) : (
           <TurnOn state={local} busy={busy} onStart={() => desk && void act(() => hostEnable(desk))} />
@@ -188,9 +188,9 @@ function TurnOn({ state, busy, onStart }: { state: HostState; busy: boolean; onS
   );
 }
 
-/** 二维码：5 分钟、只能用一次。过期就停在原处等人点「刷新」；多绑了一部手机（这张用掉了）自动换一张。 */
+/** 二维码：5 分钟、只能用一次。过期就停在原处等人点「刷新」；又有账号添加了（这张用掉了）自动换一张。 */
 function LinkCode({ linked, onWait }: { linked: number; onWait: () => void }) {
-  const [code, setCode] = useState<{ url: string; code: string; until: number } | null>(null);
+  const [code, setCode] = useState<{ url: string; until: number } | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "expired" | "failed">("loading");
   const [why, setWhy] = useState("");
   const latest = useRef(0);
@@ -239,21 +239,21 @@ function LinkCode({ linked, onWait }: { linked: number; onWait: () => void }) {
   );
 }
 
-function Phones({ site, busy, onUnlink }: { site: HostSite | null; busy: boolean; onUnlink: (id: string, label: string) => void }) {
+function Accounts({ site, busy, onUnlink }: { site: HostSite | null; busy: boolean; onUnlink: (id: string, person: string) => void }) {
   return (
     <section>
       <h2 className="cc-section-label" data-flush="">{rc.phones}</h2>
-      {!site ? <Skeleton /> : !site.phones.length ? <p className="cc-empty-line">{rc.noPhones}</p> : (
+      {!site ? <Skeleton /> : !site.accounts.length ? <p className="cc-empty-line">{rc.noPhones}</p> : (
         <ItemGroup>
-          {site.phones.map((phone) => (
-            <Item key={phone.id} role="listitem" data-slot="cc-remote-phone">
-              <ItemMedia variant="icon"><SmartphoneIcon /></ItemMedia>
+          {site.accounts.map((account) => (
+            <Item key={account.id} role="listitem" data-slot="cc-remote-account">
+              <ItemMedia variant="icon"><UserIcon /></ItemMedia>
               <ItemContent>
-                <ItemTitle>{phone.label || rc.aPhone}</ItemTitle>
-                <ItemDescription>{[phone.person, rc.linkedAt(formatWhen(phone.bound_at))].filter(Boolean).join(" · ")}</ItemDescription>
+                <ItemTitle>{account.person}</ItemTitle>
+                <ItemDescription>{[account.added_by, rc.linkedAt(formatWhen(account.bound_at))].filter(Boolean).join(" · ")}</ItemDescription>
               </ItemContent>
               <ItemActions>
-                <Button variant="outline" size="sm" disabled={busy} onClick={() => onUnlink(phone.id, phone.label || rc.aPhone)}>{rc.unlink}</Button>
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => onUnlink(account.id, account.person)}>{rc.unlink}</Button>
               </ItemActions>
             </Item>
           ))}

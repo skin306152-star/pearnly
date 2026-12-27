@@ -5,8 +5,8 @@
 - **领不到任何读账、写账、代录的活**：密钥是另一种前缀（``prc_``），两条机器通道都不认；它只有 `remote.machine` 的三个接口，
   收得到的只有「开、关远程控制」。它也不在通道的电脑表里，所以不出现在账套与电脑选择里、不参加派活；
 - **请求走 Redis 的一格**，不进按需请求表：一台电脑同一时刻至多一件，到点自己没了（「开」``rules.CONNECT_SECONDS``，「关」``rules.CLOSE_SECONDS``）；
-- **自动转正**：能写账的人后来在这台电脑上登录 CC，电脑按产品自己的办法登记好（同一把本机设备密钥）。这边认出是同一台，把绑过的
-  手机与正在进行的连接一起搬到正式那台名下，删掉这一行，回给电脑「不用再问了」。人不用重装、不用重扫。反过来（登记人都失权了）
+- **自动转正**：能写账的人后来在这台电脑上登录 CC，电脑按产品自己的办法登记好（同一把本机设备密钥）。这边认出是同一台，把添加过它的
+  账号与正在进行的连接一起搬到正式那台名下，删掉这一行，回给电脑「不用再问了」。人不用重装、不用重扫。反过来（登记人都失权了）
   启用页会再走一次 :func:`register`，绑定搬回来。
 """
 from __future__ import annotations
@@ -82,13 +82,13 @@ def info(names) -> dict:
 
 
 def move(old, new_device) -> None:
-    """同一台电脑换了登记：绑过的手机、没结束的连接跟着走；同一个人的同一部手机两边都绑过的只留一条。"""
+    """同一台电脑换了登记：添加过它的账号、没结束的连接跟着走；同一个账号两边都有的只留一条。"""
     if not old or not new_device or old == new_device:
         return
-    for name in frappe.get_all(documents.BINDING, filters={"device": old}, pluck="name", limit_page_length=0):  # bounded: 绑在一台电脑上的手机，逐部扫码绑的
-        doc = frappe.get_doc(documents.BINDING, name, for_update=True)  # loop-query: 同上，通常几部
-        if frappe.db.get_value(documents.BINDING, {"device": new_device, "user": doc.user, "phone_digest": doc.phone_digest}, "name"):  # loop-query: 同上
-            remove(documents.BINDING, name)
+    for name in frappe.get_all(documents.LINK, filters={"device": old}, pluck="name", limit_page_length=0):  # bounded: 添加过一台电脑的账号，都是扫码加的
+        doc = frappe.get_doc(documents.LINK, name, for_update=True)  # loop-query: 同上，通常一两个
+        if frappe.db.get_value(documents.LINK, {"device": new_device, "user": doc.user}, "name"):  # loop-query: 同上
+            remove(documents.LINK, name)
         else:
             doc.device = new_device
             persist(doc)

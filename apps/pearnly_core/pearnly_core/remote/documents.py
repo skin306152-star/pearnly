@@ -2,10 +2,10 @@
 from pearnly_core.cc_desktop import devices
 from pearnly_core.cc_desktop import documents as channel_documents
 
-BINDING = "Pearnly Remote Phone"
+LINK = "Pearnly Remote Link"
 SESSION = "Pearnly Remote Session"
 COMPUTER = "Pearnly Remote Computer"
-DOCTYPES = (BINDING, SESSION, COMPUTER)
+DOCTYPES = (LINK, SESSION, COMPUTER)
 
 now = devices.now
 new = channel_documents.new

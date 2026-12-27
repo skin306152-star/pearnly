@@ -153,7 +153,7 @@ def forget_session(login_manager=None) -> None:
     全部结束，删他的全部订阅，管理员自己这次登录的订阅不动（11-01：原来按当前会话删，管理员停用别人后自己的推送被删了）。
     删不掉只记一条日志，不挡退出。"""
     user, key = frappe.session.user, session_key(frappe.session.sid)
-    target = _signed_out_user()
+    target = signed_out_user()
     if target and target != user:
         user, filters = target, {"user": target}
     elif not user or user == "Guest" or not key:
@@ -166,7 +166,7 @@ def forget_session(login_manager=None) -> None:
         frappe.log_error(title="Assistant push sign-out cleanup failed", message=type(exc).__name__)
 
 
-def _signed_out_user() -> str:
+def signed_out_user() -> str:
     """这次 `on_logout` 登出的是谁：框架的钩子只给 `login_manager`，不给 `logout(user=…)` 的那个 user，所以沿调用栈
     找到 `LoginManager.logout` 那一帧（按函数代码对象认，不按名字）读它的 `user`。本人退出时它是空的（框架在钩子之后
     才补成当前用户）；找不到这一帧（不是经框架退出）也当本人。"""
