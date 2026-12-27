@@ -40,11 +40,12 @@ class Recognition(unittest.TestCase):
 class Pages(unittest.TestCase):
     def test_both_forms_leave_the_party_empty_and_required_after_recognition_and_on_line_edit(self):
         sales, purchase = read("public/desk/sales-form.js"), read("public/desk/purchase-form.js")
+        # 拍照时被回收、重载后填回来的（`lost`）已经选好就留着；平常打开照旧留空（12-28）
         self.assertIn("await state.party_choice.require(state.party_several, result.buyer_tax_id);", sales)
-        self.assertIn("if (editable && doc.party_several) await state.party_choice.require(true, doc.buyer_tax_id);", sales)
+        self.assertIn("if (editable && doc.party_several && !(lost && form.get_value(\"customer\"))) await state.party_choice.require(true, doc.buyer_tax_id);", sales)
         self.assertIn("const several = Boolean(result.party_several);", purchase)
         self.assertIn("await state.party_choice.require(several, result.supplier_tax_id);", purchase)
-        self.assertIn("if (editable && doc.party_several) await state.party_choice.require(true, doc.supplier_tax_id);", purchase)
+        self.assertIn("if (editable && doc.party_several && !(lost && form.get_value(\"supplier\"))) await state.party_choice.require(true, doc.supplier_tax_id);", purchase)
 
 
 class LineEdit(unittest.TestCase):
