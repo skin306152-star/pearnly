@@ -307,7 +307,7 @@
 	const platform = () => /iPhone|iPad|iPod/i.test(agent()) ? "ios" : /Android/i.test(agent()) ? "android" : "desktop";
 	const SETTINGS = new Set(["denied", "in_line"]);
 	// 用手机自己的相机拍照（`<input type="file" capture>`）没开起来：系统相机权限被拒以后，点了什么都不发生，浏览器只当成取消（D-157）。
-	// 相机真的开了，页面会被它盖住一阵；几乎没被盖住就回了「取消」，就是没开起来，叫 `callback(原因)`。人在相机里自己按返回的不算。
+	// 相机真的开了，页面会被它盖住一阵；几乎没被盖住就回了「取消」，就是没开起来，叫 `callback(文案键)`（`common.scan.photo_*`：开相机应用要人自己点，不能像扫码那样说「返回后自动重试」）。人在相机里自己按返回的不算。
 	// 点开之前调。只判安卓：iPhone 的相机盖在页面上面时，页面照样算看得见，分不出来。
 	const OPENED_MS = 700;
 	const on_no_camera = (input, callback) => {
@@ -320,7 +320,7 @@
 		};
 		const cancelled = () => {
 			count(); stop();
-			if (platform() === "android" && covered < OPENED_MS) callback(in_line() ? "in_line" : "denied");
+			if (platform() === "android" && covered < OPENED_MS) callback(in_line() ? "photo_line" : "photo_denied");
 		};
 		document.addEventListener("visibilitychange", seen);
 		input.addEventListener("change", stop); input.addEventListener("cancel", cancelled);

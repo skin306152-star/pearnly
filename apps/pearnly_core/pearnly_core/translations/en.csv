@@ -120,6 +120,7 @@ Cache Write Tokens,Cache Write Tokens
 "Camera access is blocked. Allow the camera for this site in the browser settings and in the phone settings, then try again.","Camera access is blocked. Allow the camera for this site in the browser settings and in the phone settings, then try again."
 "Camera access is turned off. Click the icon at the left of the address bar, allow the camera, then try again.","Camera access is turned off. Click the icon at the left of the address bar, allow the camera, then try again."
 "Camera access is turned off. Go to iPhone Settings → Safari → Camera and choose Allow, or tap the website settings in the address bar → Camera. The page retries automatically when you return.","Camera access is turned off. Go to iPhone Settings → Safari → Camera and choose Allow, or tap the website settings in the address bar → Camera. The page retries automatically when you return."
+"Camera access is turned off. Go to the phone Settings → Apps → your browser → Permissions → Camera and choose Allow, then try again.","Camera access is turned off. Go to the phone Settings → Apps → your browser → Permissions → Camera and choose Allow, then try again."
 "Camera access is turned off. Tap the icon at the left of the address bar → Permissions → Camera → Allow; if it still does not open, go to the phone Settings → Apps → your browser → Permissions → Camera → Allow. The page retries automatically when you return.","Camera access is turned off. Tap the icon at the left of the address bar → Permissions → Camera → Allow; if it still does not open, go to the phone Settings → Apps → your browser → Permissions → Camera → Allow. The page retries automatically when you return."
 Cancel,Cancel
 Cannot be written,Cannot be written
@@ -484,6 +485,7 @@ LINE could not be reached; please try again,LINE could not be reached; please tr
 LINE does not have permission to use the camera yet.,LINE does not have permission to use the camera yet.
 LINE status,LINE status
 LINE's camera access is turned off. Go to the iPhone Settings → LINE and turn on Camera. Come back to LINE and it tries again by itself.,LINE's camera access is turned off. Go to the iPhone Settings → LINE and turn on Camera. Come back to LINE and it tries again by itself.
+"LINE's camera access is turned off. Go to the phone Settings → Apps → LINE → Permissions → Camera and choose Allow, then try again.","LINE's camera access is turned off. Go to the phone Settings → Apps → LINE → Permissions → Camera and choose Allow, then try again."
 LINE's camera access is turned off. Go to the phone Settings → Apps → LINE → Permissions → Camera and choose Allow. Come back to LINE and it tries again by itself.,LINE's camera access is turned off. Go to the phone Settings → Apps → LINE → Permissions → Camera and choose Allow. Come back to LINE and it tries again by itself.
 Language,Language
 Last Code,Last Code
@@ -1281,6 +1283,8 @@ common.scan.in_line_android,LINE's camera access is turned off. Go to the phone 
 common.scan.in_line_ios,LINE's camera access is turned off. Go to the iPhone Settings → LINE and turn on Camera. Come back to LINE and it tries again by itself.
 common.scan.missing,No camera was found on this device. Enter the code instead.
 common.scan.open_browser,Open in browser
+common.scan.photo_denied,"Camera access is turned off. Go to the phone Settings → Apps → your browser → Permissions → Camera and choose Allow, then try again."
+common.scan.photo_line,"LINE's camera access is turned off. Go to the phone Settings → Apps → LINE → Permissions → Camera and choose Allow, then try again."
 common.scan.retry,Try again
 common.scan.unsupported,"This browser cannot use the camera. Open this page in Chrome or Safari, or enter the code."
 common.yes,Yes

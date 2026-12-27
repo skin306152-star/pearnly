@@ -120,6 +120,7 @@ Cache Write Tokens,キャッシュ書き込みトークン
 "Camera access is blocked. Allow the camera for this site in the browser settings and in the phone settings, then try again.",カメラへのアクセスがブロックされています。ブラウザのサイト設定とスマートフォンの設定でカメラを許可してから、もう一度お試しください。
 "Camera access is turned off. Click the icon at the left of the address bar, allow the camera, then try again.",カメラへのアクセスがオフになっています。アドレスバー左のアイコンからカメラを「許可」にして、もう一度お試しください。
 "Camera access is turned off. Go to iPhone Settings → Safari → Camera and choose Allow, or tap the website settings in the address bar → Camera. The page retries automatically when you return.",カメラへのアクセスがオフになっています。iPhone の「設定 → Safari → カメラ」で「許可」を選ぶか、アドレスバーの Web サイト設定 → カメラ から許可してください。戻ると自動で再試行します。
+"Camera access is turned off. Go to the phone Settings → Apps → your browser → Permissions → Camera and choose Allow, then try again.",カメラへのアクセスがオフになっています。「設定 → アプリ → ブラウザ → 権限 → カメラ」で「許可」を選び、もう一度お試しください。
 "Camera access is turned off. Tap the icon at the left of the address bar → Permissions → Camera → Allow; if it still does not open, go to the phone Settings → Apps → your browser → Permissions → Camera → Allow. The page retries automatically when you return.",カメラへのアクセスがオフになっています。アドレスバー左のアイコン → 権限 → カメラ →「許可」、開かない場合は「設定 → アプリ → ブラウザ → 権限 → カメラ」で許可してください。戻ると自動で再試行します。
 Cancel,キャンセル
 Cannot be written,書き込めません
@@ -485,6 +486,7 @@ LINE could not be reached; please try again,LINE に接続できませんでし�
 LINE does not have permission to use the camera yet.,LINE にカメラの使用が許可されていません。
 LINE status,LINEステータス
 LINE's camera access is turned off. Go to the iPhone Settings → LINE and turn on Camera. Come back to LINE and it tries again by itself.,LINE のカメラへのアクセスがオフになっています。iPhone の「設定 → LINE」で「カメラ」をオンにしてください。LINE に戻ると自動で再試行します。
+"LINE's camera access is turned off. Go to the phone Settings → Apps → LINE → Permissions → Camera and choose Allow, then try again.",LINE のカメラへのアクセスがオフになっています。「設定 → アプリ → LINE → 権限 → カメラ」で「許可」を選び、もう一度お試しください。
 LINE's camera access is turned off. Go to the phone Settings → Apps → LINE → Permissions → Camera and choose Allow. Come back to LINE and it tries again by itself.,LINE のカメラへのアクセスがオフになっています。「設定 → アプリ → LINE → 権限 → カメラ」で「許可」を選んでください。LINE に戻ると自動で再試行します。
 Language,言語
 Last Code,前回のコード
@@ -1283,6 +1285,8 @@ common.scan.in_line_android,LINE のカメラへのアクセスがオフにな�
 common.scan.in_line_ios,LINE のカメラへのアクセスがオフになっています。iPhone の「設定 → LINE」で「カメラ」をオンにしてください。LINE に戻ると自動で再試行します。
 common.scan.missing,このデバイスにカメラが見つかりません。コードを入力してください。
 common.scan.open_browser,ブラウザで開く
+common.scan.photo_denied,カメラへのアクセスがオフになっています。「設定 → アプリ → ブラウザ → 権限 → カメラ」で「許可」を選び、もう一度お試しください。
+common.scan.photo_line,LINE のカメラへのアクセスがオフになっています。「設定 → アプリ → LINE → 権限 → カメラ」で「許可」を選び、もう一度お試しください。
 common.scan.retry,再試行
 common.scan.unsupported,このブラウザではカメラを使えません。Chrome または Safari で開くか、コードを入力してください。
 common.yes,はい

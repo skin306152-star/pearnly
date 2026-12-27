@@ -2,7 +2,7 @@
 
 框架手机拍照（`frappe.ui.Capture.show_for_mobile`）往页面里加一个调相机的文件框，取消时不删、又没真的藏起来，整页被它挤窄。
 照人的路径：打开入库 / 出库 / 采购 / 销售新建页，先填一格 → 点附件按钮出上传框 → 点「摄像头」→ 在相机里按返回，连着三次 → 关掉上传框：
-正文宽度与位置不变、页面里没留下东西、填的还在。再试系统权限被拒（点了马上回「取消」、页面没被相机盖住）：给 `common.scan.denied_android` 那一句。
+正文宽度与位置不变、页面里没留下东西、填的还在。再试系统权限被拒（点了马上回「取消」、页面没被相机盖住）：给 `common.scan.photo_denied` 那一句。
 系统的选文件框无头浏览器开不出来：页面里把文件框的 `click` 换成记下来，由这里替它回「取消」或「选好了」。不上传、不保存，库里核没有多出文件。
 """
 from __future__ import annotations
@@ -21,7 +21,8 @@ const cover=on=>{Object.defineProperty(document,'visibilityState',{configurable:
 const cameraButton=()=>all('.modal.show .btn-file-upload').find(b=>b.textContent.trim()===__('Camera'));
 const closeTop=async()=>{const m=[...document.querySelectorAll('.modal.show')].pop();if(m)(m.querySelector('.btn-modal-close')||m.querySelector('[data-dismiss=modal]')).click();await sleep(700);};
 // 按附件那类按钮一个个点，点出上传框的那个就是入口
-const openUploader=async(root)=>{const words=/แนบ|ไฟล์|อัปโหลด|หลักฐาน|รูป|附件|文件|上传|凭证|照片|attach|upload|file|slip|photo/i;
+const openUploader=async(root)=>{for(const tab of [null,...all('.form-tabs .nav-link, .nav-tabs .nav-link, [role=tab]',root)]){if(tab){tab.click();await sleep(500);}const found=await openHere(root);if(found)return found;}return '';};
+const openHere=async(root)=>{const words=/แนบ|ไฟล์|อัปโหลด|หลักฐาน|รูป|附件|文件|上传|凭证|照片|attach|upload|file|slip|photo/i;
   for(const b of all('button, .btn, a.btn',root).filter(b=>words.test(b.textContent+' '+(b.getAttribute('data-fieldname')||'')+' '+(b.title||'')))){const before=document.querySelectorAll('.modal.show').length;
     b.click();if(await until(cameraButton,2500))return b.textContent.trim()||b.getAttribute('data-fieldname');while(document.querySelectorAll('.modal.show').length>before)await closeTop();}return '';};
 const place=el=>{const r=el.getBoundingClientRect();return [Math.round(r.left),Math.round(r.width)];};
@@ -31,7 +32,7 @@ const tryCamera=async(page,button)=>{
     cover(true);await sleep(900);cover(false);input.dispatchEvent(new Event('cancel',{bubbles:true}));await sleep(300);rounds.push({asked:window.__picker.length-n,left:left().length,hint:all('.modal.show .msgprint').length});}
   const n=window.__picker.length;cameraButton().click();await until(()=>window.__picker.length>n,4000);const shown=left();window.__picker.at(-1).dispatchEvent(new Event('cancel',{bubbles:true}));
   const said=await until(()=>all('.modal.show .msgprint').map(e=>e.textContent.trim()).find(Boolean),4000)||'';if(said)await closeTop();
-  await closeTop();return {button,at0,at1:place(page),rounds,shown,said,want:__('common.scan.denied_android'),left:left().length};};
+  await closeTop();return {button,at0,at1:place(page),rounds,shown,said,want:__('common.scan.photo_denied'),left:left().length};};
 """
 FORMS = [("pearnly-stock-in", "入库"), ("pearnly-stock-out", "出库"), ("pearnly-purchase", "采购"), ("pearnly-sales", "销售")]
 
