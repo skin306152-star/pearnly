@@ -2,7 +2,7 @@
 // 界面（components/remote/control.tsx）只认下面的 RemoteLink，展示页（kit）用假的一条。
 import { probeHevcWebCodecsSupport, WindowVideoDecoder } from "@/vendor/openuu/media.js";
 import { OpenUUHybridClient } from "@/vendor/openuu/transport.js";
-import type { Offer, Relay } from "@/lib/remote";
+import { ConnectError, type Offer, type Relay } from "@/lib/remote";
 import { DesktopVideoDecoder, openView, VIEW_STEPS } from "@/lib/remote-view";
 import { isDesktopApp } from "@/lib/desktop";
 import { rc } from "@/i18n";
@@ -61,7 +61,7 @@ const powerCommand = (what: Power) => `cmd.exe /d /c "start "" /wait /b "%Progra
 
 export type Usage = { link: "direct" | "relay"; relay_kb: number; direct_kb: number; switches: number };
 
-export type LinkEvents = { onPicture: () => void; onSize: () => void; /** 来回一趟多少毫秒（每 2 秒量一次）。 */ onRtt: (ms: number) => void; onLost: () => void; /** 电脑上复制了一段字；复制的不是文字时是空串。 */ onClip?: (text: string) => void };
+export type LinkEvents = { onPicture: () => void; onSize: () => void; /** 来回一趟多少毫秒（每 2 秒量一次）。 */ onRtt: (ms: number) => void; onLost: () => void; /** 这一端放不出画面（CC 桌面版解不了）：连接还在，文件、终端照用。 */ onBlind?: (reason: string) => void; /** 电脑上复制了一段字；复制的不是文字时是空串。 */ onClip?: (text: string) => void };
 
 const BUTTON = { left: 0, right: 1, middle: 2 } as const;
 const DESKTOP = { bundle: "__openuu_full_desktop__", window: 0x7fffff00 } as const;
@@ -126,19 +126,26 @@ export const phoneFileChanged = (error: unknown) => error instanceof DOMExceptio
 export const unexpected = (error: unknown) => !(error instanceof RemoteFailure || error instanceof LinkLost || phoneFileChanged(error));
 
 export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): Promise<RemoteLink> {
-  const view = isDesktopApp() ? await openView() : null; // CC 桌面版自己解码，只收 H.264
+  // CC 桌面版自己解码，只收 H.264。开不了只是没有画面：文件、终端不靠它
+  const inCc = isDesktopApp();
+  let blind = "";
+  const view = inCc ? await openView().catch((error: unknown) => {
+    if (!(error instanceof ConnectError)) reportCaught(error, "remote");
+    blind = error instanceof ConnectError ? error.reason : "no_picture";
+    return null;
+  }) : null;
   let step = 0; // 在 CC 里看时降到第几档（VIEW_STEPS）；只降不升，免得来回跳
   let canvas: HTMLCanvasElement | null = null;
   let last: VideoFrame | null = null;
   let logical = { width: 0, height: 0 };
   let seen = false;
-  let hevc = !view && (await probeHevcWebCodecsSupport());
+  let hevc = !inCc && (await probeHevcWebCodecsSupport());
   let next = 1;
   let heard = Date.now();
   let direct = false;
   let again: ReturnType<typeof setTimeout> | undefined;
   let tried = 0;
-  let over = false;
+  let over = false, up = false;
   let paced: Pace = "full";
   let refuse: ((why: unknown) => void) | null = null; // 还没连成时有值：这时断了算没连上，由 openLink 抛出
   const waiting = new Map<number, { done: (reply: Reply) => void; timer: ReturnType<typeof setTimeout> }>();
@@ -170,7 +177,14 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
       events.onPicture();
     }
   };
-  const decoder = view ? new DesktopVideoDecoder(view, DESKTOP.window, show, keyframe, () => lost(), () => {
+  const cannotShow = (reason: string) => {
+    if (over) return;
+    blind = reason;
+    if (!up) return; // 还没连成：连上以后再说（见下面）
+    client.sendControl({ type: "stop_session", window_id: DESKTOP.window }); // 不看了，对方也别再送
+    events.onBlind?.(reason);
+  };
+  const decoder = inCc && !view ? null : view ? new DesktopVideoDecoder(view, DESKTOP.window, show, keyframe, () => cannotShow("no_picture"), () => {
     if (step >= VIEW_STEPS.length - 1) return;
     step++;
     quality();
@@ -183,7 +197,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
   const client = new OpenUUHybridClient({
     onVideoFrame: (codec, flags, window, at, width, height, payload) => {
       heard = Date.now();
-      if (window === DESKTOP.window) decoder.decodePacket(codec, flags, at, width, height, payload);
+      if (window === DESKTOP.window) decoder?.decodePacket(codec, flags, at, width, height, payload);
     },
     onTelemetry: (now) => {
       heard = Date.now();
@@ -241,7 +255,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     clearInterval(watch);
     clearTimeout(again);
     document.removeEventListener("visibilitychange", back);
-    decoder.close();
+    decoder?.close();
     last?.close();
     last = null;
     for (const found of waiting.values()) {
@@ -273,7 +287,9 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
   heard = Date.now();
   quality();
   const startPicture = () => client.sendControl({ type: "start_session", bundle_id: DESKTOP.bundle, window_id: DESKTOP.window, max_fps: view ? VIEW_STEPS[step].fps : 60, codec: hevc ? 2 : 1 });
-  startPicture();
+  up = true;
+  if (!blind) startPicture();
+  else setTimeout(() => cannotShow(blind)); // 等调用方拿到这条连接以后再说
 
   const mouse = (x: number, y: number, event_type: number, button = 0, click_count = 0) =>
     client.sendControl({ type: "mouse", window_id: DESKTOP.window, x, y, event_type, button, click_count, modifiers: 0 });
@@ -449,7 +465,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
       paced = next;
       if (next === "paused") return client.sendControl({ type: "stop_session", window_id: DESKTOP.window });
       quality();
-      if (before === "paused") startPicture();
+      if (before === "paused" && !blind) startPicture();
     },
     usage: () => {
       const now = client.usage ?? { relay: 0, direct: 0, switches: 0 };

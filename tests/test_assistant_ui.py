@@ -844,10 +844,63 @@ let answer: any = { ok: true, url: "ws://127.0.0.1:9/once" };
 assert.equal((await openView()).url, "ws://127.0.0.1:9/once"); assert.equal(Socket.last.binaryType, "arraybuffer");
 answer = { ok: false, code: "no_media" }; await assert.rejects(openView(), { reason: "no_media" });
 answer = { ok: false, code: "failed" }; await assert.rejects(openView(), { reason: "no_picture" });
+answer = new Promise(() => {}); await assert.rejects(openView(20), { reason: "no_picture" });      // 桌面版一直不答：到点给结论
+let late: (value: any) => void = () => {};
+answer = new Promise((resolve) => { late = resolve; }); await assert.rejects(openView(20), { reason: "no_picture" });
+late({ ok: true, url: "ws://127.0.0.1:9/late" }); await new Promise((r) => setTimeout(r, 30));
+assert.deepEqual([Socket.last.url, Socket.last.readyState], ["ws://127.0.0.1:9/late", 3]);             // 晚到的通道自己关掉
 (globalThis as any).done();
 """, {
             "@/lib/desktop": "export const desktop = async () => ({ call: (method) => globalThis.bridge(method) });",
             "@/lib/remote": "export class ConnectError extends Error { constructor(reason) { super(reason); this.reason = reason; } }",
+        })
+
+    def test_a_picture_cc_cannot_show_leaves_the_connection_for_files_and_the_terminal(self):
+        # 远程控制（ADR-030）：CC 放不出画面（没有媒体组件、解码器坏了）只说一次原因，连接不断、不重连，对方也不再送画面。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { openLink } from "@/lib/remote-link";
+
+const g = globalThis as any;
+const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+const connect = async () => {
+  const said: string[] = [];
+  g.sent = []; g.closed = 0;
+  const link = await openLink({ ticket: "t", pin: "p" }, { url: "u", token: "k" }, {
+    onPicture: () => said.push("picture"), onSize() {}, onRtt() {}, onLost: () => said.push("lost"), onBlind: (reason) => said.push(reason) });
+  assert.deepEqual(said, []);                       // 拿到连接以后才说
+  await wait();
+  return { link, said };
+};
+const kinds = () => g.sent.map((one: any) => one.type);
+
+g.view = "no_media";
+let { link, said } = await connect();
+assert.deepEqual(said, ["no_media"]); assert.ok(!kinds().includes("start_session")); assert.equal(g.closed, 0);
+link.pace("paused"); link.pace("full"); assert.ok(!kinds().includes("start_session"));
+link.close();
+
+g.view = "early";                                    // 连接还没建好，画面通道先断了
+({ link, said } = await connect()); assert.deepEqual(said, ["no_picture"]); assert.ok(!kinds().includes("start_session")); link.close();
+
+g.view = "ok";
+({ link, said } = await connect()); assert.deepEqual(said, []); assert.ok(kinds().includes("start_session"));
+g.fail(); assert.deepEqual(said, ["no_picture"]); assert.equal(kinds().at(-1), "stop_session"); assert.equal(g.closed, 0);
+link.key(1); assert.equal(kinds().at(-1), "key");    // 连接照用
+link.close();
+(globalThis as any).done();
+""", {
+            "@/lib/desktop": "export const isDesktopApp = () => true;",
+            "@/lib/remote": "export class ConnectError extends Error { constructor(reason) { super(reason); this.reason = reason; } }",
+            "@/lib/remote-view": """import { ConnectError } from "@/lib/remote";
+export const VIEW_STEPS = [{ fps: 30, edge: 0 }];
+export const openView = async () => { if (globalThis.view === "no_media") throw new ConnectError("no_media"); return {}; };
+export class DesktopVideoDecoder { constructor(_s, _w, _f, _k, failed) { globalThis.fail = failed; } decodePacket() {} close() {} }""",
+            "@/vendor/openuu/media.js": "export const probeHevcWebCodecsSupport = async () => true; export class WindowVideoDecoder {}",
+            "@/vendor/openuu/transport.js": """export class OpenUUHybridClient {
+  async connect() { if (globalThis.view === "early") globalThis.fail(); await new Promise((r) => setTimeout(r, 1)); }
+  sendControl(one) { globalThis.sent.push(one); } close() { globalThis.closed++; } retryDirect() {} }""",
         })
 
     def test_remote_typing_sends_while_the_word_is_still_being_composed(self):

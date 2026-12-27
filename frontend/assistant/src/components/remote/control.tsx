@@ -54,7 +54,7 @@ const RESTART_SITE_MS = 210_000;
 const PASSING = new Set(["offline", "no_answer", "remote_off"]);
 
 /** 画面：还没来、来过了、等太久没来。直接进文件、终端的先连上，画面后到。 */
-type Picture = "waiting" | "seen" | "missing";
+type Picture = "waiting" | "seen" | "missing" | "no_media";
 type Phase = { kind: "connecting" | "reconnecting" | "restarting" | "on" } | { kind: "failed"; reason: string };
 
 export default function RemoteControl({ computer, start, onExit }: { computer: Computer; start: Panel; onExit: () => void }) {
@@ -202,6 +202,11 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
           onSize: () => setVersion((n) => n + 1),
           onRtt: setRtt,
           onLost: () => void again("lost"),
+          onBlind: (reason) => {
+            clearTimeout(blank);
+            if (start) setPicture(reason === "no_media" ? reason : "missing");
+            else gone(reason);
+          },
           onClip: (text) => !touchOnly() && clip.current.remote(text),
         });
         if (abort.signal.aborted) return mine.close();
@@ -525,8 +530,8 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
         {on && picture !== "seen" && (
           <Empty className="cc-remote-wait" role="status">
             {picture === "waiting" && <Spinner />}
-            <EmptyHeader><EmptyTitle>{picture === "waiting" ? rc.connecting : rc.reason.no_picture}</EmptyTitle></EmptyHeader>
-            {picture === "missing" && <EmptyContent><Button onClick={onRetry}>{t("retry")}</Button></EmptyContent>}
+            <EmptyHeader><EmptyTitle>{picture === "waiting" ? rc.connecting : rc.reason[picture === "no_media" ? picture : "no_picture"]}</EmptyTitle></EmptyHeader>
+            {picture !== "waiting" && <EmptyContent><Button onClick={onRetry}>{t("retry")}</Button></EmptyContent>}
           </Empty>
         )}
         {on && touch && <span key={touch.id} aria-hidden="true" className="cc-remote-touch" data-kind={touch.kind} style={{ left: touch.x, top: touch.y }} onAnimationEnd={() => setTouch(null)} />}

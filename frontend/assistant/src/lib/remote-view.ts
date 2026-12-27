@@ -5,12 +5,31 @@ import { ConnectError } from "@/lib/remote";
 
 /** 送过去还没被收走的超过这么多：丢到下一个关键帧，不让画面越来越晚。 */
 const BEHIND = 2_000_000, CAUGHT_UP = 500_000;
+/** 本机通道这么久还没好就当没有画面：对方的电脑已经在等着连。 */
+const OPEN_MS = 10_000;
 const KEYFRAME = 1, HEAD = 16, SIZES_MAX = 96;
 
 type Shown = (window: number, frame: VideoFrame, meta: { logicalWidth: number; logicalHeight: number }) => void;
 
 /** 开通道并连上。开不了抛 ConnectError：没有解码器说 no_media，别的当没有画面。 */
-export async function openView(): Promise<WebSocket> {
+export async function openView(ms = OPEN_MS): Promise<WebSocket> {
+  let late: ReturnType<typeof setTimeout> | undefined, given = false;
+  const opening = open();
+  // 到点以后才开好的：没人用了，关掉（桌面版随即放掉解码器）
+  void opening.then((socket) => given && socket.close(), () => undefined);
+  try {
+    return await Promise.race([opening, new Promise<never>((_resolve, reject) => {
+      late = setTimeout(() => {
+        given = true;
+        reject(new ConnectError("no_picture"));
+      }, ms);
+    })]);
+  } finally {
+    clearTimeout(late);
+  }
+}
+
+async function open(): Promise<WebSocket> {
   const opened = (await (await desktop())?.call("remote_view_open")) as { ok: boolean; url?: string; code?: string } | undefined;
   if (!opened?.ok || !opened.url) throw new ConnectError(opened?.code === "no_media" ? "no_media" : "no_picture");
   const socket = new WebSocket(opened.url);
