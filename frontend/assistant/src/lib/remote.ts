@@ -110,7 +110,11 @@ export type Relay = { url: string; token: string; open?: boolean };
 export type Offer = { ticket: string; pin: string };
 
 /** 这部手机的系统能不能看画面：要网页解码视频与音频（iPhone 系统 26 起两样才齐，安卓 Chrome 早就有）。 */
-export const canControl = () => typeof VideoDecoder === "function" && "AudioDecoder" in window && !!crypto.subtle;
+const canControl = () => typeof VideoDecoder === "function" && "AudioDecoder" in window && !!crypto.subtle;
+/** 看不看得了画面：有解码接口，还要真解得了 H.264（CC 桌面版的网页内核 QtWebEngine 有接口、没这个解码器，12-27 实测）。 */
+export async function canShow(): Promise<boolean> {
+  return canControl() && !!(await VideoDecoder.isConfigSupported({ codec: "avc1.42E01E" }).catch(withReport(() => null, "remote")))?.supported;
+}
 
 /** 我的设备：这个账号添加过的电脑（本机、在线的在前），和用过的手机、平板。登录同一账号，在哪台设备上看都一样。 */
 export const devices = async (): Promise<Devices> => call<Devices>("devices", isDesktopApp() ? { device_key: await deviceKey() } : {});

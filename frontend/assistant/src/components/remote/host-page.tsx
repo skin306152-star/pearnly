@@ -1,4 +1,4 @@
-// 远程控制 · 电脑（被控端，ADR-030）。只在 CC 桌面版里：这台电脑让不让手机控制、二维码、谁绑了这台、此刻谁在控制。
+// 远程控制 · 此电脑（被控端，ADR-030）。只在 CC 桌面版里，放在「我的设备」上面：这台电脑让不让手机控制、二维码、谁绑了这台、此刻谁在控制。
 // 状态从本机桥来（remote_state），绑定从站点来；站点推事件（pearnly_remote）、桥的 changed 时重取，不定时查。
 import { MonitorSmartphoneIcon, MoreHorizontalIcon, ShieldCheckIcon, SmartphoneIcon, UserIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -23,7 +23,7 @@ import { formatWhen } from "@/lib/when";
 
 const WAIT_MS = 4000;
 
-export function RemoteHostPage() {
+export function RemoteHost() {
   const [desk, setDesk] = useState<Desktop | null>(null);
   const [local, setLocal] = useState<HostState | null>(null);
   const [site, setSite] = useState<HostSite | null>(null);
@@ -88,8 +88,7 @@ export function RemoteHostPage() {
   const on = local?.status === "on" || local?.status === "stopped";
   const active = local?.active ? { label: local.active.phone, person: site?.active?.person ?? "" } : null;
   return (
-    <div data-slot="cc-scroll" className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-      <div className="cc-page flex flex-1 flex-col">
+    <div data-slot="cc-remote-here" className="mb-(--cc-space-24)">
         <div className="cc-page-head">
           <h1 className="cc-page-title">{rc.title}</h1>
           {on && (
@@ -159,7 +158,6 @@ export function RemoteHostPage() {
         ) : (
           <TurnOn state={local} busy={busy} onStart={() => desk && void act(() => hostEnable(desk))} />
         )}
-      </div>
       {question}
     </div>
   );

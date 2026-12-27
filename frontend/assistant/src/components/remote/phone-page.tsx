@@ -2,7 +2,7 @@
 // 进入桌面、文件、终端（control.tsx），重命名、移除。
 // 列的是这个账号添加过的电脑：哪台设备扫的都算，登录同一账号的各处看到的一样。
 import { ArrowLeftIcon, ChevronRightIcon, FolderIcon, MonitorIcon, MoreHorizontalIcon, PlusIcon, ScanLineIcon, SmartphoneIcon, SquareTerminalIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useConfirm } from "@/components/remote/confirm";
 import { useControlling } from "@/components/remote/control-host";
 import { type Naming, NamingDialog } from "@/components/remote/naming";
@@ -21,13 +21,15 @@ import { reportCaught, withReport } from "@/lib/caught";
 import { transientError } from "@/lib/frappe";
 import { isConnected, onConnectionChange, onSiteEvent } from "@/lib/managed-agents/realtime";
 import { useBackLayer } from "@/lib/back-stack";
+import { isDesktopApp } from "@/lib/desktop";
 import { touchOnly } from "@/lib/touch";
-import { bind, canControl, type Computer, devices, type Handheld, readCode, REMOTE_EVENT, remoteError, removeComputer, renameComputer, takeTicketFromAddress } from "@/lib/remote";
+import { bind, canShow, type Computer, devices, type Handheld, readCode, REMOTE_EVENT, remoteError, removeComputer, renameComputer, takeTicketFromAddress } from "@/lib/remote";
 import { formatWhen } from "@/lib/when";
 
 const WAIT_MS = 4000;
 
-export function RemotePhonePage() {
+/** `top`：CC 桌面版里，「我的设备」上面还有「此电脑」那一块（host-page.tsx）；点进一台电脑时先收起。 */
+export function RemotePhonePage({ top }: { top?: ReactNode }) {
   const [rows, setRows] = useState<Computer[] | null>(null);
   const [error, setError] = useState("");
   const [phones, setPhones] = useState<Handheld[]>([]);
@@ -39,7 +41,8 @@ export function RemotePhonePage() {
   const [picked, setPicked] = useState("");
   const [naming, setNaming] = useState<Naming | null>(null);
   const [ask, question] = useConfirm();
-  const able = canControl();
+  const [able, setAble] = useState(true); // 问出来之前当看得了，免得一进来先闪一下「不支持」
+  useEffect(() => void canShow().then(setAble), []);
 
   const reload = useCallback(async () => {
     try {
@@ -153,6 +156,7 @@ export function RemotePhonePage() {
   return (
     <div data-slot="cc-scroll" className="flex min-w-0 flex-1 flex-col overflow-y-auto">
       <div className="cc-page flex flex-1 flex-col">
+        {top && <div hidden={!!chosen}>{top}</div>}
         {chosen ? (
           <ComputerPage
             row={chosen}
@@ -166,7 +170,7 @@ export function RemotePhonePage() {
           />
         ) : (<>
         <div className="cc-page-head">
-          <h1 className="cc-page-title">{rc.computers}</h1>
+          {top ? <h2 className="cc-page-title">{rc.computers}</h2> : <h1 className="cc-page-title">{rc.computers}</h1>}
           {!!rows?.length && <Button size="sm" onClick={add}><PlusIcon />{rc.add}</Button>}
         </div>
         {!able && <Alert className="mb-(--cc-space-16)"><AlertDescription>{unsupportedText()}</AlertDescription></Alert>}
@@ -248,7 +252,7 @@ function Problem({ text, onRetry }: { text: string; onRetry?: () => void }) {
   );
 }
 
-const unsupportedText = () => (/iPhone|iPad|Macintosh/.test(navigator.userAgent) ? rc.needIos : rc.needBrowser);
+const unsupportedText = () => isDesktopApp() ? rc.needCc : (/iPhone|iPad|Macintosh/.test(navigator.userAgent) ? rc.needIos : rc.needBrowser);
 
 function ComputerStatus({ row }: { row: Computer }) {
   return (

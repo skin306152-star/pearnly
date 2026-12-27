@@ -80,7 +80,7 @@ import { MobileShell } from "@/components/mobile-shell";
 import { SplitHandle, sidebarSize, useStoredSize } from "@/components/split-handle";
 import { ScheduledTasks } from "@/components/scheduled-tasks";
 import { RemoteControlHost } from "@/components/remote/control-host";
-import { RemoteHostPage } from "@/components/remote/host-page";
+import { RemoteHost } from "@/components/remote/host-page";
 import { RemotePhonePage } from "@/components/remote/phone-page";
 import { remoteReady, remoteRole, type Role } from "@/lib/remote";
 import { ManagedAgentsToolFallback, toolkit } from "@/components/tool-uis";
@@ -1208,7 +1208,7 @@ function Layout({ results, onSidebarResize }: { results: ReturnType<typeof useRe
 function RemotePage() {
   const { isMobile } = useSidebar();
   const role = remoteRole();
-  if (role) return role === "host" ? <RemoteHostPage /> : <RemotePhonePage />;
+  if (role) return <RemotePhonePage top={role === "host" && <RemoteHost />} />;
   // 扫码的网址在 LINE 里、电脑浏览器里打开的：不取票（地址里还留着），换到手机浏览器打开照样能绑
   return <div className="cc-page flex flex-1 flex-col"><p className="cc-empty-line" role="status">{rc.openOnPhone}</p></div>;
 }
