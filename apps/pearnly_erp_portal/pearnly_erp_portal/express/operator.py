@@ -1454,6 +1454,7 @@ def intake_search(company, doc_id, search, txt="", start=0, page_length=20) -> d
     「只记账」。Express 那些搜索（存货、科目、对方）按这条记录提交时会写进的账套搜（同已存的单，`precheck.search`）。"""
     from pearnly_erp_portal.express import precheck as write_precheck
     from pearnly_erp_portal.integrations import intake as chat_intake
+    from pearnly_erp_portal.masters import link_search
     from pearnly_erp_portal.products import service as products
 
     row = judged_intake(company, doc_id)
@@ -1476,7 +1477,7 @@ def intake_search(company, doc_id, search, txt="", start=0, page_length=20) -> d
         names = master_labels.party_labels([{**item, "name": "", "express_code": ""} for item in page], "customer_name")
         return {"options": fixed + [{"code": item["name"], "ref": str(item.get("express_code") or ""), "name": name or item["name"]}
                                     for item, name in zip(page, names)],
-                "more": len(rows) > size}
+                "more": len(rows) > size, "similar": link_search.similar("ERP Customer", [item["name"] for item in page], txt)}
     if search == "own_products":
         with companies.acting(company):
             rows = products.list_products(search=str(txt or "").strip() or None, is_active=1, start=start, limit=size + 1)
@@ -1484,7 +1485,8 @@ def intake_search(company, doc_id, search, txt="", start=0, page_length=20) -> d
                                                             if part)} for item in rows]
         fixed = [{"code": card_new(), "name": _new_label(row.direction)}, {"code": RECORD_ONLY, "name": _("Record only")}] \
             if not start and not str(txt or "").strip() else []
-        return {"options": fixed + options[:size], "more": len(options) > size}
+        return {"options": fixed + options[:size], "more": len(options) > size,
+                "similar": link_search.similar("ERP Product", [item["name"] for item in rows[:size]], txt)}
     doc = frappe.get_doc(chat_intake.DOCTYPE, row.name)
     return write_precheck.search_rows(intake_book(company, doc), row.direction, search, txt, start, size)
 

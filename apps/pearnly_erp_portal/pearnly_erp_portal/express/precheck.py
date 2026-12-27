@@ -30,7 +30,7 @@ from frappe import _
 from pearnly_core import site_time
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.cc_desktop.wire import unknown_rules
-from pearnly_core.desk import equal_rows
+from pearnly_core.desk import equal_rows, text_search
 from pearnly_core.express_operator import contracts as operator_contracts, menu_choice
 from pearnly_core.express_rules.contracts import codes as code_rules
 from pearnly_core.express_rules.contracts import pos as pos_contract
@@ -1163,21 +1163,20 @@ def search_rows(key, direction, search, txt="", start=0, page_length=20) -> dict
     """账套 ``key`` 里能选的值按 ``txt`` 过滤、分页（单据与代录的收单记录同一条）。"""
     data = facts.load(key) if key else None
     rows = _search_rows(search, direction, data)
-    needle = " ".join(str(txt or "").split()).casefold()
+    needle, similar = " ".join(str(txt or "").split()).casefold(), False
     if needle and search in ("parties", CUSTOMERS_ONLY):
         # 对方：同收款选账套客户（`search_rules.ledger_party_matches`：编码、名称、税号、分店号，几个词都要有；S3 12-14 原来只认编码、名称）
         from pearnly_erp_portal.masters import search_rules
 
-        rows = search_rules.ledger_parties([row for row in rows if row["code"] != choice_rules.NEW], needle)
+        hits = search_rules.ledger_party_hits([row for row in rows if row["code"] != choice_rules.NEW], needle)
+        rows, similar = [hit.row for hit in hits], text_search.similar(hits)
     elif needle:
-        from pearnly_core.desk import text_search
-
-        rows = text_search.pick([row for row in rows if row["code"] != choice_rules.NEW], needle, lambda row: (row["code"], row["name"]))
+        rows, similar = text_search.picked([row for row in rows if row["code"] != choice_rules.NEW], needle, lambda row: (row["code"], row["name"]))
     from pearnly_core.write_precheck import contracts as card_rules
 
     rows = card_rules.search_order(rows, needle)  # 编码开头的在前（同 Cowork，共用一处；12-19 LINE 打「5」先出 11-05-xx）
     options = [{"code": row["code"], "name": row["name"]} for row in rows[start:start + page_length]]
-    return {"options": options, "more": len(rows) > start + page_length}
+    return {"options": options, "more": len(rows) > start + page_length, "similar": similar}
 
 
 def _search_rows(search, direction, data) -> list:

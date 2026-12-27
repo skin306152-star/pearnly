@@ -336,16 +336,19 @@ def similar(hits) -> bool:
     return bool(hits) and hits[0].score[0] > 0
 
 
-def near(rows, text, values: Callable[[Any], Iterable[Any]]) -> bool:
-    """别处（服务端、产品的搜索）找好交来的行是不是都靠容错字才对上（:func:`similar`）：那边有零错字的就不列容错的，按看得见的几个值再比一遍
-    就知道。靠看不见的栏（税号、条码）对上的这里比不出，不算。"""
-    return similar(found(rows, text, values))
+def picked(rows, text, values: Callable[[Any], Iterable[Any]]) -> tuple:
+    """已取回的小表 → ``(搜到的行, 是不是都靠容错字)``（:func:`found`、:func:`similar`）；没打字原样回。要写「名称相近」的地方由搜的这一步
+    带出去，不拿显示的文字再猜：靠看不见的栏（分类、税号、条码）对上的会猜错（12-27 D-141）。"""
+    rows = list(rows)
+    if not words(text):
+        return rows, False
+    hits = found(rows, text, values)
+    return [hit.row for hit in hits], similar(hits)
 
 
 def pick(rows, text, values: Callable[[Any], Iterable[Any]]) -> list:
-    """已取回的小表 → 搜到的行（:func:`found`）；没打字原样回。"""
-    rows = list(rows)
-    return [hit.row for hit in found(rows, text, values)] if words(text) else rows
+    """同 :func:`picked`，只要行。"""
+    return picked(rows, text, values)[0]
 
 
 def matches(values, text) -> bool:

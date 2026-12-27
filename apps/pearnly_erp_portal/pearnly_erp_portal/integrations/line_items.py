@@ -24,7 +24,6 @@ import frappe
 from frappe import _
 
 from pearnly_core import line
-from pearnly_core.desk import text_search
 from pearnly_core.line_ui import pick
 from pearnly_core.line_ui.labels import fit_lines, typed_number
 
@@ -851,8 +850,10 @@ def search(line_user_id, user, text, reply_token) -> bool:
             return _chose_warehouse(line_user_id, payload, reply_token, doc, offered[index]) or True
     if step == "pick":
         found = _products(doc, wanted)
+        similar = bool(found) and all(row[3] for row in found)
     else:
         exact, found = line_flow.find("warehouse", {"company": doc.company}, user, wanted)
+        similar = bool(not exact and found) and line_flow.similar_to("warehouse", {"company": doc.company}, user, wanted)
         if exact:
             return _chose_warehouse(line_user_id, payload, reply_token, doc, exact) or True
     if not found:
@@ -868,7 +869,7 @@ def search(line_user_id, user, text, reply_token) -> bool:
     # 抬头写找到的总数：只多取了一件（`_products` 12 + 1）、不知道总数时写「12+」
     text = pick.results(_("Found {0}. Tap the number to choose:").format(f"{len(found)}+" if more else len(found)),
                         [row[1] for row in found], more, _("Too many matches; type a few more letters to narrow it down"),
-                        note=_(pick.SIMILAR) if text_search.near(found, wanted, lambda row: (row[1],)) else "")
+                        note=_(pick.SIMILAR) if similar else "")
     extra = {"i": asking.get("i")} if step == "pick" else {}
     question = _list(asking, text, {"pick": "o", "warehouse": "w"}[step], [row[0] for row in found],
                      [str(index) for index in range(1, len(found) + 1)], **extra)
@@ -890,7 +891,7 @@ def _product_list(doc):
 
 
 def _products(doc, text):
-    """这家公司可用的物料里按打的字找（同全部物料搜索框，`masters.search_rules`）→ ``[(物料, 名称 编码, 编码准确命中)]``。
+    """这家公司可用的物料里按打的字找（同全部物料搜索框，`masters.search_rules`）→ ``[(物料, 名称 编码, 编码准确命中, 靠容错字)]``。
     「编码准确命中」同扫码认物料（`codes.candidates`：系统编码、内部编码、Express 编码、条码、二维码、售卖单位条码完全相同）。"""
     from pearnly_erp_portal.masters.selection import api_choices
     from pearnly_erp_portal.products import codes as product_codes
@@ -903,7 +904,7 @@ def _products(doc, text):
     exact = [row for row in rows if row.name in coded]
     rows = exact if len(exact) == 1 else rows
     return [(row.name, " ".join(part for part in (row.get("code"), row.get("product_name")) if part),
-             len(exact) == 1) for row in rows][:MAX_CHOICES + 1]
+             len(exact) == 1, bool(row.get("similar"))) for row in rows][:MAX_CHOICES + 1]
 
 
 __all__ = ["ACTION", "ASKING", "adopt", "answer", "choices_of", "current", "heading", "is_step", "prepare", "refresh", "search", "start"]

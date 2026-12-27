@@ -277,10 +277,12 @@ def api_choices(kind, context, txt="", scan=False, company=None):
         # 采购单供应商框按电话搜不到——这里原来另有一份只认名称 / 编码 / 税号的匹配）
         listed = link_search.rows(doctype, company, text, limit=20, filters={"is_active": 1})
         names, plain = [row.name for row in listed], {row.name for row in listed if row.plain}
+        loose = {row.name for row in listed if row.similar}
         found = {row.name: row for row in frappe.get_all(doctype, filters={"name": ["in", names or [""]]}, fields=fields,
                                                          limit_page_length=len(names) or 1)}
-        # ``certain``：只有这一项时网页可以替人填上（回车）；靠容错字、去声调才对上的只列出来点
-        rows = [frappe._dict(found[name], certain=int(name in plain)) for name in names if name in found]
+        # ``certain``：只有这一项时网页可以替人填上（回车）；靠容错字、去声调才对上的只列出来点。``similar``：靠容错字才对上的
+        # （LINE 写「名称相近」，D-141）
+        rows = [frappe._dict(found[name], certain=int(name in plain), similar=int(name in loose)) for name in names if name in found]
     elif exact and kind == "product":
         # 回车 / 扫码：同扫码认物料（`codes.candidates`：全部码、售卖单位条码、GTIN 各种写法，完全相同），再加品名完全相同
         from pearnly_erp_portal.products import codes as product_codes

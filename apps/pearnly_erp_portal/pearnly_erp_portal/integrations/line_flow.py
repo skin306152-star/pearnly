@@ -494,6 +494,11 @@ def find(step, payload, user, text):
     return match(_searchable(step, payload, user, str(text or "").strip()), text)
 
 
+def similar_to(step, payload, user, text) -> bool:
+    """:func:`find` 列出的是不是都靠容错字才对上（:func:`similar`）。"""
+    return similar(_searchable(step, payload, user, str(text or "").strip()), text)
+
+
 def match(rows, text):
     """LINE 里按打的字找一项（选公司、供应商 / 客户、仓库、账套；收款选公司同一份，`line_collection._type_company`）。
 

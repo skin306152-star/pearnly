@@ -668,8 +668,13 @@ PARTY_SEARCH_KEYS = ("code", "name", "tax_id", "branch")
 def searched(rows, needle: str, party: bool = False) -> list:
     """大列表打字过滤（Cowork 引导卡 / LINE 与两产品网页弹窗同一份）：对方按 :data:`PARTY_SEARCH_KEYS`，科目、存货按编码与名称；
     几个词怎么算同全部搜索框（`desk.text_search`：都要有、不论先后，顺序对的在前）。空的原样回。"""
+    return searched_similar(rows, needle, party)[0]
+
+
+def searched_similar(rows, needle: str, party: bool = False) -> tuple:
+    """同 :func:`searched`，另带「是不是都靠容错字才对上」（LINE 写「名称相近」用，D-141）。"""
     keys = PARTY_SEARCH_KEYS if party else ("code", "name")
-    return text_search.pick(rows, needle, lambda row: [row.get(key) for key in keys])
+    return text_search.picked(rows, needle, lambda row: [row.get(key) for key in keys])
 
 
 def search_order(rows, needle: str) -> List[Dict[str, Any]]:
@@ -693,5 +698,5 @@ __all__ = ["REFS_SHOWN", "shown_code", "shown_label", "BOOK", "BOOK_SETTING", "C
            "PURCHASE", "PrecheckError", "REMEMBERED", "RULE", "SALES", "SERVICE", "SMALL_LIST", "SOURCES", "STATES", "STOCK",
            "STOCK_ACCOUNT_PREFIX", "SUGGESTED", "TASK_DEFAULT", "UNKNOWN", "WAITING", "asked", "WAIT_FAILED", "WAIT_MISSING", "WAIT_NO_WRITER", "WAIT_OFFLINE",
            "WAIT_READING", "WAIT_REFUND", "WAIT_UNAVAILABLE", "WAIT_UPDATE", "SELF_HEALING_WAITS", "applies", "defaults", "entry_answer", "entry_number", "expand", "group_of",
-           "held_back", "item_key", "items_of", "merge", "needs_card", "normalize_item", "preview", "PARTY_SEARCH_KEYS", "searched", "search_order", "state_of",
+           "held_back", "item_key", "items_of", "merge", "needs_card", "normalize_item", "preview", "PARTY_SEARCH_KEYS", "searched", "searched_similar", "search_order", "state_of",
            "waits_by_itself", "writable"]

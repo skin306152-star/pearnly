@@ -1413,7 +1413,7 @@ class LineItems(LineItemsBase):
         self.tap("a=erp_item&v=pick&n=LI-1&i=1")
         self.assertEqual(self.replies[-1][0]["text"].splitlines(),
                          ["Choose the item", "Type the item name, code or barcode to find it"])
-        with patch.object(self.items, "_products", return_value=[("P-9", "C9 Box", False), ("P-8", "C8 Bag", False)]):
+        with patch.object(self.items, "_products", return_value=[("P-9", "C9 Box", False, False), ("P-8", "C8 Bag", False, False)]):
             self.say("bo")
         self.assertTrue(self.replies[-1][0]["text"].startswith("Found 2."))
         frappe.db.get_value.return_value = {"express_code": "", "express_stock": 0}
@@ -1429,11 +1429,12 @@ class LineItems(LineItemsBase):
         self.begin("LI-1")
         self.tap("a=erp_item&v=each&n=LI-1")
         self.tap("a=erp_item&v=pick&n=LI-1&i=0")
-        with patch.object(self.items, "_products", return_value=[("P-9", "PP01 Copy paper", False)]):
+        with patch.object(self.items, "_products", lambda _doc, txt: [("P-9", "PP01 Copy paper", False, txt == "copypapr")]):
             self.say("copypapr")
             self.assertEqual(self.replies[-1][0]["text"].splitlines()[0], "No exact match. Similar names:")
-            self.say("paper")
-            self.assertNotIn("Similar names", self.replies[-1][0]["text"])
+            for typed in ("paper", "papers"):  # papers：按分类名零错字对上的，编码、品名里没有（12-27 D-141）
+                self.say(typed)
+                self.assertNotIn("Similar names", self.replies[-1][0]["text"])
 
     def test_pick_lists_up_to_twelve_items_and_asks_to_type_from_thirteen(self):
         """12-18「超过 12 个才让输入匹配」：点「选已有物料」先取这家公司的物料 13 件判多少，不超过 12 件直接列序号按钮（点、打序号都行），
@@ -1464,7 +1465,7 @@ class LineItems(LineItemsBase):
         self.begin("LI-1")
         self.tap("a=erp_item&v=each&n=LI-1")
         self.tap("a=erp_item&v=pick&n=LI-1&i=0")
-        found = [(f"P-{index}", f"C{index} Box", False) for index in range(13)]  # `_products` 最多取 12 + 1
+        found = [(f"P-{index}", f"C{index} Box", False, False) for index in range(13)]  # `_products` 最多取 12 + 1
         with patch.object(self.items, "_products", return_value=found):
             self.say("box")
         text = self.replies[-1][0]["text"].splitlines()
@@ -1484,7 +1485,7 @@ class LineItems(LineItemsBase):
             self.tap("a=erp_item&v=each&n=LI-1")
             self.tap("a=erp_item&v=none&n=LI-1&i=0")
             self.tap("a=erp_item&v=pick&n=LI-1&i=1")
-            found = [(f"P-{index}", f"C{index} Box", False) for index in range(13)]
+            found = [(f"P-{index}", f"C{index} Box", False, False) for index in range(13)]
             with patch.object(self.items, "_products", return_value=found):
                 self.say("box")
             self.assertEqual(len(self.sessions["U1"]["payload"][self.items.ASKING]["offered"]), 12)
@@ -1667,7 +1668,8 @@ class LineItems(LineItemsBase):
         """同一张票里换了搜索词：点上一组的序号不记成新一组的第几个；重带的题是眼前这一组，打的序号也认它。"""
         self.enterContext(patch.object(frappe.db, "get_value", return_value={}))
         self.express_book = False
-        found = {"box": [("P-1", "A-1", False), ("P-2", "A-2", False)], "cup": [("P-8", "Z-8", False), ("P-9", "Z-9", False)]}
+        found = {"box": [("P-1", "A-1", False, False), ("P-2", "A-2", False, False)],
+                 "cup": [("P-8", "Z-8", False, False), ("P-9", "Z-9", False, False)]}
         self.enterContext(patch.object(self.items, "_products", side_effect=lambda doc, text: found.get(text, [])))
         self.add("LI-1", [self.row()])
         self.press(self.begin("LI-1")[-1], 2)
@@ -1684,7 +1686,8 @@ class LineItems(LineItemsBase):
         self.say("2")
         self.assertEqual(self.lines("LI-1")[0]["product"], "P-9")
         shops = {"north": [("WH-1", "N1"), ("WH-2", "N2")], "south": [("WH-8", "S1"), ("WH-9", "S2")]}
-        with patch.object(line_flow, "find", side_effect=lambda step, payload, user, text: (None, shops[text])):
+        with patch.object(line_flow, "find", side_effect=lambda step, payload, user, text: (None, shops[text])), \
+                patch.object(line_flow, "similar_to", return_value=False):
             self.say("north")
             old = [item["action"]["data"] for item in self.replies[-1][-1]["quickReply"]["items"]]
             self.say("south")

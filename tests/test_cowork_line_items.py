@@ -183,10 +183,11 @@ class LineItemsTest(unittest.TestCase):
         self.items.start(self.payload, "H1")
         _status, row = self.tap(self.items.start(self.payload, "H1"), "each")
         self.tap(row, "pick")
-        self.find = lambda *_args: [{"code": "PP01", "name": "Copy paper"}]
+        self.find = lambda _history, txt, *_rest: [{"code": "PP01", "name": "Copy paper", **({"similar": True} if txt == "copypapr" else {})}]
         with unittest.mock.patch.object(self.items, "_side", lambda _name: self.find):
             self.assertEqual(self.items.search(self.payload, "copypapr")[-1]["text"].splitlines()[0], "No exact match. Similar names:")
             self.assertNotIn("Similar names", self.items.search(self.payload, "paper")[-1]["text"])
+            self.assertNotIn("Similar names", self.items.search(self.payload, "papers " + "x" * 80)[-1]["text"])  # 只按搜索那一步说的算（D-141）
 
     def test_a_search_left_for_new_does_not_carry_to_the_next_row(self):
         """12-18：在「选已有」搜过再改点「新建」：搜索那一步收起，问完允许负库存到下一行时打的数字不认成上一行搜到的第几件。"""

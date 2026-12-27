@@ -96,7 +96,8 @@ def save(history, items) -> None:
 
 
 def search(history, text, limit, line=None) -> list:
-    """这份账套的存货里（只列 ``line`` 这一行能选的）编码或名称包含 ``text`` 的，最多 ``limit`` 条 ``[{code, name}]``。只看不写。"""
+    """这份账套的存货里（只列 ``line`` 这一行能选的）编码或名称包含 ``text`` 的，最多 ``limit`` 条 ``[{code, name, similar?}]``
+    （``similar``：靠容错字才对上的）。只看不写。"""
     from pearnly_cowork.connections import service as connections
 
     doc = storage.read(history)
@@ -116,7 +117,8 @@ def search(history, text, limit, line=None) -> list:
                                   if (line or {}).get(choice_rules.SERVICE_ONLY) else choice_rules.ITEMS_ALL)
     matched = [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")} for row in rows_
                if isinstance(row, dict) and row.get("code")]
-    return text_search.pick(matched, text, lambda row: (row["code"], row["name"]))[:limit]
+    rows_, similar = text_search.picked(matched, text, lambda row: (row["code"], row["name"]))
+    return [{**row, "similar": True} if similar else row for row in rows_[:limit]]
 
 
 __all__ = ["card_head", "rows", "save", "search", "title"]

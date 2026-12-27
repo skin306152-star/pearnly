@@ -298,11 +298,14 @@ class Answer(Fixture):
         """服务端搜到的都是错一个字才对上的：上面写明是名称相近的，不替人选；有真对得上的不写（12-27 D-137）。"""
         backend = Backend({"d1": [PARTY]}, parties=[{"code": "S01", "name": "Bangkok Paper"}])
         self.start(backend)
-        backend.search = lambda *_args: {"options": [{"code": "S01", "name": "Bangkok Paper"}], "more": False}
+        backend.search = lambda _company, _doc, _kind, txt, *_rest: {"options": [{"code": "S01", "name": "Bangkok Paper"}], "more": False,
+                                                                     "similar": txt == "bangkck"}
         message = self.type(backend, "bangkck")["messages"][0]
         self.assertEqual(message["text"].splitlines()[0], "No exact match. Similar names:")
         self.assertEqual((labels(message)[0], backend.records), ("1", []))
         self.assertNotIn("Similar names", self.type(backend, "bangkok")["messages"][0]["text"])
+        # 靠看不见的栏（分类、简称……）零错字对上的，编码、名称里都没有这个字：不写（12-27 D-141）
+        self.assertNotIn("Similar names", self.type(backend, "papers")["messages"][0]["text"])
 
     def test_no_match_reasks_without_recording(self):
         backend = Backend({"d1": [PARTY]}, parties=[{"code": "S01", "name": "ABC"}])

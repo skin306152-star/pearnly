@@ -113,6 +113,27 @@ class LinePartyChoice(unittest.TestCase):
         self.assertEqual(line_flow.match([("CO-1", "Acme", ["0105555000001"])], "0105555000001")[0], "CO-1")
 
 
+class SimilarNames(unittest.TestCase):
+    """搜出来的几个档是不是都靠容错字（`link_search.similar`）：按可搜的全部几栏判，含分类名、售卖单位条码（12-27 D-141）。"""
+
+    def test_a_category_or_a_unit_barcode_is_a_plain_match(self):
+        from pearnly_erp_portal.masters import link_search
+
+        product = {"name": "P-1", "product_name": "Cable HDMI", "code": "P-000101", "category": "CAT-1"}
+        tables = {"ERP Product": [product], "ERP Product Category": [("CAT-1", "Cables")], "ERP Product Unit": []}
+
+        def get_all(doctype, filters=None, **_kwargs):
+            if "Unit" in doctype:
+                return [{"name": "U"}] if "885000" in str(filters) else []
+            return tables["ERP Product Category"] if "Categor" in doctype else [link_search.frappe._dict(product)]
+
+        with mock.patch.object(link_search.frappe, "get_all", get_all, create=True), \
+                mock.patch.object(link_search, "_searched_columns", return_value=["name", "product_name", "code"]):
+            found = {typed: link_search.similar("ERP Product", ["P-1"], typed) for typed in ("cables", "cable", "885000", "cablle", "", "P-000101")}
+        self.assertEqual(found, {"cables": False, "cable": False, "885000": False, "cablle": True, "": False, "P-000101": False})
+        self.assertFalse(link_search.similar("ERP Product", [], "x"))
+
+
 class DocumentPartyCell(unittest.TestCase):
     """采购 / 销售单的供应商 / 客户格：没公司时打字也走同一份字段（原来另有一份只认名称、编码、税号）。"""
 
@@ -148,6 +169,9 @@ class LedgerParties(unittest.TestCase):
             for typed, codes in (("0105536", ["S1"]), ("00012", ["S1"]), ("nbc s1", ["S1"]), ("s1 nbc", ["S1"]), ("acme", ["S2"])):
                 found = precheck.search_rows("book", "purchase", "parties", typed)
                 self.assertEqual([row["code"] for row in found["options"]], codes, typed)
+            # 是不是靠容错字才对上由搜的这一步说（LINE 写「名称相近」）：按税号零错字对上的不算，尽管名称里没有打的字（12-27 D-141）
+            self.assertEqual([precheck.search_rows("book", "purchase", "parties", typed)["similar"] for typed in ("0105536", "acme", "tradng", "")],
+                             [False, False, True, False])
             first = precheck.search_rows("book", "purchase", "parties", "")["options"]
             self.assertEqual(first[0], {"code": "S1", "name": "NBC Trading"})
             self.assertEqual(first[-1]["code"], "__new__")  # 「新建」在已有档之后（提问重做 12-16，各入口同一位置）

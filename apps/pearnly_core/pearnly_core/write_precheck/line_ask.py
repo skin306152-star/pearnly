@@ -564,8 +564,7 @@ def text(payload: Dict[str, Any], message: str, user=None, backend=None) -> Opti
         found = backend.search(batch["company"], doc_id, question["search"], wanted, 0, MAX_CHOICES)
         rows = [row for row in found.get("options") or () if row.get("code")][:MAX_CHOICES]
         if rows:
-            near = text_search.near(rows, wanted, lambda row: (row.get("code"), row.get("ref"), row.get("name")))  # D-137
-            return _outcome(state, [_results(batch, rows, bool(found.get("more")), backend, near)])
+            return _outcome(state, [_results(batch, rows, bool(found.get("more")), backend, bool(found.get("similar")))])
     miss = {"type": "text", "text": backend.text(NO_MATCH).replace("{0}", wanted[:40])}
     return _outcome(state, [miss, _render(batch, backend)])
 

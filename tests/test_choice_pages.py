@@ -116,7 +116,7 @@ class ChoicePages(unittest.TestCase):
         self.assertEqual(self.pages.options(goods, "00012 zzz")["options"], [])
         self.assertEqual(self.pages.PAGE, 20)
         guide = (ROOT / "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py").read_text(encoding="utf-8")
-        self.assertIn('in card.searched(', guide)
+        self.assertIn('card.searched_similar(', guide)
 
     def test_reopening_the_same_question_replaces_what_was_kept(self):
         token = self.one(question(rows(900)))["choice_token"]

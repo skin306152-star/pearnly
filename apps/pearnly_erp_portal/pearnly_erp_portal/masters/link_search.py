@@ -172,6 +172,27 @@ def certain(doctype, name, text) -> bool:
     return doctype == search_rules.PRODUCT and bool(frappe.db.exists(unit, {barcode: " ".join(str(text or "").split()), "parent": name}))
 
 
+def similar(doctype, names, text) -> bool:
+    """按打的字搜出来的这几个档（``names``）是不是都靠容错字才对上：列表接口只回档、不带这一项，要写「名称相近」的地方再按同样可搜的几栏
+    （含分类名、售卖单位条码、电话）核一次（12-27 D-141）。"""
+    if not names or not text_search.Query(text):
+        return False
+    product = doctype == search_rules.PRODUCT
+    columns = [column for column in _searched_columns(doctype) if column != "name"]
+    rows = frappe.get_all(doctype, filters={"name": ["in", list(names)]}, fields=["name", *columns, *(["category"] if product else [])],
+                          limit_page_length=len(names))
+    named = {}
+    if product:
+        unit, barcode = search_rules.PRODUCT_UNIT_BARCODE
+        if frappe.get_all(unit, filters={barcode: " ".join(str(text).split()), "parenttype": doctype, "parent": ["in", list(names)]}, limit_page_length=1):
+            return False
+        category, title = search_rules.PRODUCT_CATEGORY
+        named = dict(frappe.get_all(category, filters={"name": ["in", list({row.category for row in rows if row.category}) or [""]]},
+                                    fields=["name", title], as_list=True, limit_page_length=len(rows) or 1))
+    return text_search.similar(text_search.found(rows, text, lambda row: [*(row.get(column) for column in ("name", *columns)), named.get(row.get("category"))],
+                                                 also=lambda row, word: _phone_matches(doctype, row, word)))
+
+
 def _phone_matches(doctype, row, word) -> bool:
     digits = search_rules.phone_digits(word)
     return bool(digits) and any(digits in search_rules.phone_digits(row.get(column)) for column in search_rules.PHONES.get(doctype, ()))
