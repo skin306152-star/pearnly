@@ -2512,6 +2512,39 @@ class AskHeld(LineItemsBase):
         self.held.clear()                                            # 写成了：照旧回结果，不动会话
         self.assertEqual(self.resume([{"card": "LI-2"}]), [{"saved": "LI-1"}, {"card": "LI-2"}])
 
+    def test_answered_elsewhere_a_tap_writes_it_again(self):
+        """D-151：这一题在网页上（或同一家的另一张单上）答过了，这张还停着：点【查看结果】、已存过再点「保存」都接着写、等它的结果；
+        自动回结果的那几处不写（写了又停在同一处时不会来回重写）。"""
+        self.judge.memory[("mrerp_menu", "purchase")] = "454"
+        self.assertEqual((self.resume(), self.again), ([self.FAILED], []))
+        self.tap("a=erp_result&n=LI-1")
+        self.assertEqual(self.again, [("CO-1", ["P:PD-1"])])
+        self.assertEqual(self.start.call_args.args[0], "erp:doc:Purchase Document:PD-1")
+        self.assertEqual(self.settled.call_args.args[1], [{"saved": "LI-1"}])
+        self.held.add("PD-1")
+        with patch.object(intake, "save_card", return_value={"name": "PD-1", "duplicate": True}):
+            self.tap("a=erp_save&n=LI-1")
+        self.assertEqual(len(self.again), 2)
+        self.assertIsNone(getattr(frappe.local, line_questions.AWAITING, None))
+
+    def test_a_tap_does_not_write_what_is_not_settled(self):
+        """还差题的照旧出题；判定在等电脑、写不了的照旧回原因；接着写出错的回此刻的结果。"""
+        self.tap("a=erp_result&n=LI-1")
+        self.assertEqual((self.labels(self.replies[-1][-1])[-1], self.again), ("Cancel", []))
+        self.sessions.pop("U1")
+        self.judge.docs["I:LI-1"] = []
+        self.judge.facts["I:LI-1"] = {"state": precheck_card.WAITING, "reason": "masters_wait"}
+        self.tap("a=erp_result&n=LI-1")
+        self.assertEqual((self.replies[-1][0], self.again), (self.FAILED, []))
+        from pearnly_erp_portal.express import precheck
+
+        self.judge.facts.clear()
+        with patch.object(precheck, "resume", side_effect=RuntimeError("busy")), patch.object(frappe, "log_error") as logged, \
+                patch.object(frappe, "get_traceback", return_value=""):
+            self.tap("a=erp_result&n=LI-1")
+        self.assertIn("ERP LINE write after the answer failed", [call.kwargs.get("title") for call in logged.call_args_list])
+        self.assertEqual(self.replies[-1][0], self.FAILED)
+
     def test_cancel_leaves_the_document_and_says_its_result(self):
         question, = self.resume()
         self.press(question, len(self.labels(question)) - 1)

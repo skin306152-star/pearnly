@@ -1126,6 +1126,27 @@ class LineAskTest(unittest.TestCase):
         state = self.payload()["tickets"]
         self.assertEqual((state["current"]["name"], [row["name"] for row in state["queue"]]), ("H2", ["H1"]))
 
+    def test_view_result_pushes_again_once_the_question_was_answered_elsewhere(self):
+        """D-151：题在网页上答过了、票还停在「要人选」：点【查看结果】照「保存」接着推；还差题的照旧出题，在等电脑的、别的失败照旧回原因。"""
+        from pearnly_cowork.push.application import card_save
+
+        failed, found, saved = {"type": "text", "text": "Failed"}, {"status": "failed", "docnum": "", "reason": "x", "choice": True}, []
+        self.arrive("H1")
+        with mock.patch.object(card_save, "outcome", side_effect=lambda _name: dict(found)), mock.patch.object(save, "_outcome", return_value=failed), \
+                mock.patch.object(save, "reply", side_effect=lambda name, token: saved.append(name)), mock.patch.object(save, "_line_user", return_value="U1"), \
+                mock.patch.object(ask, "_card_of", return_value={"target": "MR.ERP"}), mock.patch("pearnly_core.line_ui.receipt.drop_owed"), \
+                mock.patch.object(save.frappe, "db", mock.Mock(get_value=lambda *a, **k: "u"), create=True), mock.patch.object(save.frappe, "session", mock.Mock(user="u"), create=True), \
+                mock.patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.sent.append(messages) or True):
+            self.backend.docs = {"H1": [PAY_OPEN]}
+            save.show("H1", "tok")
+            self.assertEqual((self.labels(self.sent[-1][-1]), saved), (["Cash", "Credit", "Cancel"], []))
+            self.backend.docs = {"H1": []}
+            save.show("H1", "tok")
+            self.assertEqual(saved, ["H1"])
+            found.pop("choice")
+            save.show("H1", "tok")
+            self.assertEqual((self.sent[-1], saved), ([failed], ["H1"]))
+
     def test_the_card_of_a_save_question_is_worked_out_from_the_record(self):
         from pearnly_cowork.push.application import line_items
 
