@@ -325,6 +325,17 @@ class NoSessionMenuTests(MenuFlow):
             self.assertEqual([m["text"] for m in said], ["dms.card.TXT_MENU_SEND_CARD"])   # 照卡上的编号再打：进去了
             self.assertEqual((self.store.session["state"], self.store.session["payload"]["mode"]), ("collecting", mode))
 
+    def test_words_nobody_knows_bring_the_card_again_not_a_scan_button_that_is_refused(self):
+        """停在菜单、还没选做哪件事：认不出的话再出菜单卡。原来回「请发身份证…」带「扫身份证」按钮，可上传只收正在收料的会话
+        （`intake.scan.store_upload`），点了拍完必报已过期。"""
+        prompt = self.enterContext(patch.object(sys.modules["pearnly_dms.intake.scan"], "prompt", Mock()))
+        for payload in ({}, {"phone": "0811111111"}, {"manual": "all"}):
+            self.store.session = {"state": "menu", "payload": dict(payload)}
+            self.assertEqual([m["type"] for m in self.say("abc")], ["flex"], payload)
+            self.assertEqual(self.store.session["state"], "menu")
+            self.assertEqual(self.store.session["payload"].get("phone"), payload.get("phone"))   # 已输的号留着
+        prompt.assert_not_called()
+
     def test_items_that_open_a_page_answer_with_that_item_only(self):
         """3 进入 DMS、4 修改账号密码要点了才能打开网页：回只有这一项的卡，同 ERP / Cowork；没配好打不开的不回这张卡。"""
         for number, action, other in (("3", "action=portal", "action=credentials"), ("4", "action=credentials", "action=portal")):
