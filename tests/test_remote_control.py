@@ -85,7 +85,7 @@ class Base(unittest.TestCase):
 
     def bind(self, phone=PHONE, user="boss@x"):
         frappe.session.user = user
-        return service.bind(service.redeem(service.ticket(KEY)["ticket"]), phone, IPHONE)["computer"]
+        return service.bind(service.redeem(service.ticket(KEY)["ticket"]), IPHONE)["computer"]
 
     def lease(self, context=None):
         return requests.lease_next(context or self.context, {"version": "1.13.0", "kinds": ["remote_control"], "device": "PC"})["request"]
@@ -113,16 +113,16 @@ class Binding(Base):
         self.assertNotIn(ticket, str(self.store.values))  # 只存摘要
         frappe.session.user = "staff@x"
         with self.assertRaises(rules.RemoteError):
-            service.bind(service.redeem(ticket), PHONE, IPHONE)
+            service.bind(service.redeem(ticket), IPHONE)
         frappe.session.user = "boss@x"
         with self.assertRaises(rules.RemoteError):
-            service.bind(service.redeem(ticket), PHONE, IPHONE)  # 别人试过一次也作废
-        self.assertEqual(service.devices(PHONE)["computers"], [])
+            service.bind(service.redeem(ticket), IPHONE)  # 别人试过一次也作废
+        self.assertEqual(service.devices(), [])
 
     def test_scanning_twice_keeps_one_row_and_lists_the_computer(self):
         first = self.bind()
         self.assertEqual(self.bind(), first)
-        shown = service.devices(PHONE)["computers"]
+        shown = service.devices()
         self.assertEqual([(row["id"], row["name"], row["online"]) for row in shown], [(first, "OFFICE-PC", True)])
         self.assertEqual([(row["person"], row["added_by"]) for row in service.computer(KEY)["accounts"]], [("boss@x", "iPhone")])
 
@@ -130,23 +130,21 @@ class Binding(Base):
         # 用户 12-27：绑定只有扫码一种；登录同一账号的手机、电脑看到同一份、都能直接控制，不再确认
         binding = self.bind()
         mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
-        self.assertEqual([row["id"] for row in service.devices(OTHER_PHONE)["computers"]], [binding])
+        self.assertEqual([row["id"] for row in service.devices()], [binding])
         made = service.connect(binding, OTHER_PHONE, mac, PUBLIC)
         self.assertIn("session", made)
         self.assertEqual(self.lease()["params"]["phone"], "Mac · Chrome")  # 被控电脑上写明是哪台
         self.assertEqual(service.alive(made["session"], PHONE)["ok"], False)  # 别的设备知道编号也接不走这一次
         self.assertEqual(self.bind(OTHER_PHONE), binding)  # 再扫还是那一行
-        self.assertEqual([(row["name"], row["here"]) for row in service.devices(PHONE)["phones"]], [("iPhone", True)])  # 电脑的浏览器不列进手机
-        self.assertEqual([row["here"] for row in service.devices(OTHER_PHONE)["phones"]], [False])
-        self.assertEqual([row["here"] for row in service.devices(PHONE, KEY)["computers"]], [True])  # CC 桌面版里标出本机
+        self.assertEqual([row["here"] for row in service.devices(KEY)], [True])  # CC 桌面版里标出本机
         service.remove(binding)
-        self.assertEqual(service.devices(OTHER_PHONE)["computers"], [])
+        self.assertEqual(service.devices(), [])
 
     def test_a_computer_nobody_scanned_does_not_show_up(self):
-        self.assertEqual(service.devices(PHONE), {"computers": [], "phones": []})
+        self.assertEqual(service.devices(), [])
         self.bind()
         frappe.session.user = "staff@x"
-        self.assertEqual(service.devices(PHONE)["computers"], [])
+        self.assertEqual(service.devices(), [])
 
     def test_another_person_cannot_use_a_binding(self):
         binding = self.bind()
@@ -158,14 +156,14 @@ class Binding(Base):
         binding = self.bind()
         self.computer(OTHER_KEY)
         service.unbind_here(OTHER_KEY, binding)
-        self.assertEqual(len(service.devices(PHONE)["computers"]), 1)
+        self.assertEqual(len(service.devices()), 1)
         service.unbind_here(KEY, binding)
-        self.assertEqual(service.devices(PHONE)["computers"], [])
+        self.assertEqual(service.devices(), [])
 
     def test_a_name_is_the_same_everywhere_on_the_account(self):
         binding = self.bind()
         service.rename(binding, "  บัญชี   ชั้น 2 ")
-        shown = service.devices(PHONE)["computers"][0]
+        shown = service.devices()[0]
         self.assertEqual((shown["name"], shown["computer"]), ("บัญชี ชั้น 2", "OFFICE-PC"))
         frappe.session.user = "staff@x"
         for call in (lambda: service.rename(binding, "x"), lambda: service.remove(binding)):
@@ -176,15 +174,15 @@ class Binding(Base):
             with self.assertRaises(rules.RemoteError):
                 service.rename(binding, bad)
         service.rename(binding, "")
-        self.assertEqual(service.devices(PHONE)["computers"][0]["name"], "OFFICE-PC")
+        self.assertEqual(service.devices()[0]["name"], "OFFICE-PC")
 
     def test_removed_computers_and_offline_ones(self):
         binding = self.bind()
         frappe.db.set_value(channel_documents.DEVICE, self.device, "last_seen_at", devices.now() - timedelta(minutes=10))
-        self.assertFalse(service.devices(PHONE)["computers"][0]["online"])
+        self.assertFalse(service.devices()[0]["online"])
         self.assertEqual(service.connect(binding, PHONE, IPHONE, PUBLIC), {"reason": "offline"})
         frappe.db.set_value(channel_documents.DEVICE, self.device, "retired_at", devices.now())
-        self.assertEqual(service.devices(PHONE)["computers"], [])
+        self.assertEqual(service.devices(), [])
 
     def test_an_unknown_computer_gets_no_ticket(self):
         for key in (OTHER_KEY, "short", None):
@@ -264,7 +262,7 @@ class Connecting(Base):
         fake.STATE.users["boss@x"]["enabled"] = 0
         self.assertEqual(access.declared(), {})
         self.assertFalse(access.enabled("boss@x"))
-        for call in (lambda: service.devices(PHONE)["computers"], lambda: service.connect(binding, PHONE, IPHONE, PUBLIC), lambda: service.alive(session, PHONE)):
+        for call in (lambda: service.devices(), lambda: service.connect(binding, PHONE, IPHONE, PUBLIC), lambda: service.alive(session, PHONE)):
             with self.assertRaises(frappe.PermissionError):
                 call()
 
@@ -328,14 +326,14 @@ class RemoteOnly(Base):
         return made
 
     def scan(self, key=OTHER_KEY):
-        return service.bind(service.redeem(service.ticket(key)["ticket"]), PHONE, IPHONE)["computer"]
+        return service.bind(service.redeem(service.ticket(key)["ticket"]), IPHONE)["computer"]
 
     def test_from_joining_to_the_picture(self):
         with self.assertRaises(frappe.ValidationError):
             service.ticket(OTHER_KEY)
         made = self.join()
         binding = self.scan()
-        self.assertEqual([(row["name"], row["online"]) for row in service.devices(PHONE)["computers"]], [("STOCK-PC", True)])
+        self.assertEqual([(row["name"], row["online"]) for row in service.devices()], [("STOCK-PC", True)])
         with mock.patch.object(access, "relay_open", lambda: self.assertEqual(machine._next("1.13.0"), {"request": None}) or True):
             session = service.connect(binding, PHONE, IPHONE, PUBLIC)["session"]
         self.assertEqual(machine._next("1.13.0"), {"request": None})  # 还没提交：电脑这时来取也取不到，不会取到一件查不着的
@@ -357,7 +355,7 @@ class RemoteOnly(Base):
         old = self.join()
         binding = self.scan()
         new = self.join()  # 本机的密钥丢了，页面重新登记
-        self.assertEqual((old["device"], [row["id"] for row in service.devices(PHONE)["computers"]]), (new["device"], [binding]))
+        self.assertEqual((old["device"], [row["id"] for row in service.devices()]), (new["device"], [binding]))
         self.request.headers = {machine.HEADER: old["token"]}
         with self.assertRaises(frappe.AuthenticationError):
             machine._next("1.13.0")
@@ -402,7 +400,7 @@ class RemoteOnly(Base):
         with self.assertRaises(frappe.AuthenticationError):
             machine._next("1.13.0")
         frappe.session.user = "staff@x"
-        self.assertEqual([row["id"] for row in service.devices(PHONE)["computers"]], [binding])
+        self.assertEqual([row["id"] for row in service.devices()], [binding])
 
     def test_when_the_registrant_loses_the_right_the_phones_come_back(self):
         binding = self.scan(KEY)
@@ -459,9 +457,9 @@ class Ending(Base):
     def test_a_disabled_account_loses_its_phones(self):
         self.bind()
         service.user_changed(types.SimpleNamespace(name="boss@x", enabled=1))
-        self.assertEqual(len(service.devices(PHONE)["computers"]), 1)
+        self.assertEqual(len(service.devices()), 1)
         service.user_changed(types.SimpleNamespace(name="boss@x", enabled=0))
-        self.assertEqual(service.devices(PHONE)["computers"], [])
+        self.assertEqual(service.devices(), [])
 
     def test_file_changes_are_noted_by_the_connected_phone_only(self):
         _binding, session = self.connected()

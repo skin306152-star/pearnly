@@ -1,7 +1,7 @@
-// 远程控制 · 控制端（手机与电脑的浏览器，ADR-030）：我的设备（电脑一组，手机与平板一组）→ 添加设备（手机扫电脑上的码）→ 点一台电脑到它的页：
+// 远程控制 · 控制端（手机与电脑的浏览器，ADR-030）：我的设备→ 添加设备（手机扫电脑上的码）→ 点一台电脑到它的页：
 // 进入桌面、文件、终端（control.tsx），重命名、移除。
 // 列的是这个账号添加过的电脑：哪台设备扫的都算，登录同一账号的各处看到的一样。
-import { ArrowLeftIcon, ChevronRightIcon, FolderIcon, MonitorIcon, MoreHorizontalIcon, PlusIcon, ScanLineIcon, SmartphoneIcon, SquareTerminalIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronRightIcon, FolderIcon, MonitorIcon, MoreHorizontalIcon, PlusIcon, ScanLineIcon, SquareTerminalIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useConfirm } from "@/components/remote/confirm";
 import { useControlling } from "@/components/remote/control-host";
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Item, ItemActions, ItemButton, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
+import { ItemActions, ItemButton, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Marquee } from "@/components/ui/marquee";
 import { Skeleton } from "@/components/ui/skeleton";
 import { rc, t } from "@/i18n";
@@ -23,7 +23,7 @@ import { isConnected, onConnectionChange, onSiteEvent } from "@/lib/managed-agen
 import { useBackLayer } from "@/lib/back-stack";
 import { isDesktopApp } from "@/lib/desktop";
 import { touchOnly } from "@/lib/touch";
-import { bind, canShow, type Computer, devices, type Handheld, readCode, REMOTE_EVENT, remoteError, removeComputer, renameComputer, takeTicketFromAddress } from "@/lib/remote";
+import { bind, canShow, type Computer, devices, readCode, REMOTE_EVENT, remoteError, removeComputer, renameComputer, takeTicketFromAddress } from "@/lib/remote";
 import { formatWhen } from "@/lib/when";
 
 const WAIT_MS = 4000;
@@ -32,7 +32,6 @@ const WAIT_MS = 4000;
 export function RemotePhonePage({ top }: { top?: ReactNode }) {
   const [rows, setRows] = useState<Computer[] | null>(null);
   const [error, setError] = useState("");
-  const [phones, setPhones] = useState<Handheld[]>([]);
   const [scanning, setScanning] = useState(false);
   /** 电脑没法举着扫：请人用手机扫，这里等着它出现。值是打开时已有的几台。 */
   const [waiting, setWaiting] = useState<Set<string> | null>(null);
@@ -46,9 +45,7 @@ export function RemotePhonePage({ top }: { top?: ReactNode }) {
 
   const reload = useCallback(async () => {
     try {
-      const found = await devices();
-      setRows(found.computers);
-      setPhones(found.phones);
+      setRows(await devices());
       setError("");
     } catch (e) { reportCaught(e, "remote");
       setError(remoteError(e));
@@ -74,14 +71,14 @@ export function RemotePhonePage({ top }: { top?: ReactNode }) {
   const before = useRef<{ ticket: string; ids: Set<string> } | null>(null);
   const link = useCallback(async (ticket: string): Promise<{ problem: string; again?: boolean }> => {
     try {
-      if (before.current?.ticket !== ticket) before.current = { ticket, ids: new Set((await devices()).computers.map((row) => row.id)) };
+      if (before.current?.ticket !== ticket) before.current = { ticket, ids: new Set((await devices()).map((row) => row.id)) };
       const made = await bind(ticket);
       setFresh(made.computer);
       await reload();
       return { problem: "" };
     } catch (e) { reportCaught(e, "remote");
       const known = before.current?.ticket === ticket ? before.current.ids : null;
-      const now = known && await devices().then((found) => found.computers).catch(withReport(() => null, "remote"));
+      const now = known && await devices().catch(withReport(() => null, "remote"));
       const added = now && now.find((row) => !known.has(row.id));
       if (added) {
         setRows(now);
@@ -205,22 +202,6 @@ export function RemotePhonePage({ top }: { top?: ReactNode }) {
                 ))}
               </ItemGroup>
             </section>
-            {!!phones.length && (
-              <section>
-                <h2 className="cc-section-label" data-flush="">{rc.handhelds} {phones.length}</h2>
-                <ItemGroup className="cc-remote-list">
-                  {phones.map((phone, i) => (
-                    <Item key={i} role="listitem" variant="outline" data-slot="cc-remote-handheld">
-                      <ItemMedia variant="icon"><SmartphoneIcon /></ItemMedia>
-                      <ItemContent>
-                        <ItemTitle className="cc-remote-name"><Marquee>{phone.name}</Marquee>{phone.here && <Badge variant="secondary">{rc.here}</Badge>}</ItemTitle>
-                        <ItemDescription>{rc.lastSeen(formatWhen(phone.last_used))}</ItemDescription>
-                      </ItemContent>
-                    </Item>
-                  ))}
-                </ItemGroup>
-              </section>
-            )}
           </div>
         )}
         </>)}

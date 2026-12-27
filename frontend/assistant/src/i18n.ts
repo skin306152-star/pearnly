@@ -1598,7 +1598,7 @@ export const ui = (UI as Record<string, (typeof UI)["en"]>)[lang] ?? UI.en;
 const REMOTE = {
   en: {
     title: "Remote control",
-    openDesktop: "Open desktop", landscape: "Landscape", exitShort: "Exit", pcs: "Computers", handhelds: "Phones and tablets", here: "This device", scanWithPhoneAdd: "Scan the QR code on that computer with CC on your phone", showsHere: "It appears in this list once added", clipTooLong: "The text is too long to paste", fullscreen: "Full screen", turnPhone: "Turn your phone sideways for a larger view", exitLandscape: "Exit landscape", showDesktop: "Show desktop", allWindows: "All windows", gestures: "Gestures", done: "OK",
+    openDesktop: "Open desktop", landscape: "Landscape", exitShort: "Exit", pcs: "Computers", here: "This device", scanWithPhoneAdd: "Scan the QR code on that computer with CC on your phone", showsHere: "It appears in this list once added", clipTooLong: "The text is too long to paste", fullscreen: "Full screen", turnPhone: "Turn your phone sideways for a larger view", exitLandscape: "Exit landscape", showDesktop: "Show desktop", allWindows: "All windows", gestures: "Gestures", done: "OK",
     info: { name: "Computer name", version: "CC version", linked: "Linked", seen: "Last online" }, link: { title: "Connection", good: "Good", fair: "Fair", poor: "Poor" },
     gesture: { tap: ["Tap", "Click"], hold: ["Long press", "Right-click"], drag: ["Long press and drag", "Drag"], pinch: ["Pinch", "Zoom"], scroll: ["Two-finger drag", "Scroll"] },
     // 电脑（被控端）
@@ -1632,7 +1632,7 @@ const REMOTE = {
   },
   zh: {
     title: "远程控制",
-    openDesktop: "进入桌面", landscape: "横屏", exitShort: "退出", pcs: "电脑", handhelds: "手机 / 平板", here: "本机", scanWithPhoneAdd: "请用手机 CC 扫描该电脑上的二维码", showsHere: "添加后将自动显示在此列表", clipTooLong: "内容过长，无法粘贴", fullscreen: "全屏", turnPhone: "将手机横过来，画面更大", exitLandscape: "退出横屏", showDesktop: "显示桌面", allWindows: "所有窗口", gestures: "手势", done: "完成",
+    openDesktop: "进入桌面", landscape: "横屏", exitShort: "退出", pcs: "电脑", here: "本机", scanWithPhoneAdd: "请用手机 CC 扫描该电脑上的二维码", showsHere: "添加后将自动显示在此列表", clipTooLong: "内容过长，无法粘贴", fullscreen: "全屏", turnPhone: "将手机横过来，画面更大", exitLandscape: "退出横屏", showDesktop: "显示桌面", allWindows: "所有窗口", gestures: "手势", done: "完成",
     info: { name: "电脑名称", version: "CC 版本", linked: "绑定时间", seen: "最近在线" }, link: { title: "连接", good: "良好", fair: "一般", poor: "较差" },
     gesture: { tap: ["点按", "单击"], hold: ["长按", "右键"], drag: ["长按后拖动", "拖动"], pinch: ["双指捏合", "缩放"], scroll: ["双指拖动", "滚动"] },
     allow: "允许远程控制此电脑", enable: "启用", downloading: "正在下载", installing: "正在安装", approve: "请在 Windows 提示中选择「是」",
@@ -1662,7 +1662,7 @@ const REMOTE = {
   },
   th: {
     title: "ควบคุมระยะไกล",
-    openDesktop: "เข้าสู่เดสก์ท็อป", landscape: "แนวนอน", exitShort: "ออก", pcs: "คอมพิวเตอร์", handhelds: "โทรศัพท์ / แท็บเล็ต", here: "เครื่องนี้", scanWithPhoneAdd: "ใช้ CC บนโทรศัพท์สแกนคิวอาร์โค้ดบนคอมพิวเตอร์เครื่องนั้น", showsHere: "เพิ่มแล้วจะแสดงในรายการนี้", clipTooLong: "ข้อความยาวเกินไป วางไม่ได้", fullscreen: "เต็มหน้าจอ", turnPhone: "หมุนโทรศัพท์เป็นแนวนอนเพื่อดูภาพใหญ่ขึ้น", exitLandscape: "ออกจากแนวนอน", showDesktop: "แสดงเดสก์ท็อป", allWindows: "หน้าต่างทั้งหมด", gestures: "ท่าทาง", done: "เสร็จสิ้น",
+    openDesktop: "เข้าสู่เดสก์ท็อป", landscape: "แนวนอน", exitShort: "ออก", pcs: "คอมพิวเตอร์", here: "เครื่องนี้", scanWithPhoneAdd: "ใช้ CC บนโทรศัพท์สแกนคิวอาร์โค้ดบนคอมพิวเตอร์เครื่องนั้น", showsHere: "เพิ่มแล้วจะแสดงในรายการนี้", clipTooLong: "ข้อความยาวเกินไป วางไม่ได้", fullscreen: "เต็มหน้าจอ", turnPhone: "หมุนโทรศัพท์เป็นแนวนอนเพื่อดูภาพใหญ่ขึ้น", exitLandscape: "ออกจากแนวนอน", showDesktop: "แสดงเดสก์ท็อป", allWindows: "หน้าต่างทั้งหมด", gestures: "ท่าทาง", done: "เสร็จสิ้น",
     info: { name: "ชื่อคอมพิวเตอร์", version: "เวอร์ชัน CC", linked: "เวลาที่ผูก", seen: "ออนไลน์ล่าสุด" }, link: { title: "การเชื่อมต่อ", good: "ดี", fair: "ปานกลาง", poor: "อ่อน" },
     gesture: { tap: ["แตะ", "คลิก"], hold: ["แตะค้าง", "คลิกขวา"], drag: ["แตะค้างแล้วลาก", "ลาก"], pinch: ["ใช้สองนิ้วบีบ", "ซูม"], scroll: ["ลากด้วยสองนิ้ว", "เลื่อน"] },
     allow: "อนุญาตให้ควบคุมคอมพิวเตอร์เครื่องนี้จากระยะไกล", enable: "เปิดใช้งาน", downloading: "กำลังดาวน์โหลด", installing: "กำลังติดตั้ง", approve: "กรุณาเลือก「ใช่」ในหน้าต่างของ Windows",
@@ -1692,7 +1692,7 @@ const REMOTE = {
   },
   ja: {
     title: "リモートコントロール",
-    openDesktop: "デスクトップを開く", landscape: "横向き", exitShort: "終了", pcs: "パソコン", handhelds: "スマートフォン / タブレット", here: "このデバイス", scanWithPhoneAdd: "スマートフォンの CC でそのパソコンの QR コードを読み取ってください", showsHere: "追加するとこの一覧に表示されます", clipTooLong: "長すぎるため貼り付けできません", fullscreen: "全画面", turnPhone: "スマートフォンを横にすると大きく表示されます", exitLandscape: "横向きを終了", showDesktop: "デスクトップを表示", allWindows: "すべてのウィンドウ", gestures: "ジェスチャー", done: "完了",
+    openDesktop: "デスクトップを開く", landscape: "横向き", exitShort: "終了", pcs: "パソコン", here: "このデバイス", scanWithPhoneAdd: "スマートフォンの CC でそのパソコンの QR コードを読み取ってください", showsHere: "追加するとこの一覧に表示されます", clipTooLong: "長すぎるため貼り付けできません", fullscreen: "全画面", turnPhone: "スマートフォンを横にすると大きく表示されます", exitLandscape: "横向きを終了", showDesktop: "デスクトップを表示", allWindows: "すべてのウィンドウ", gestures: "ジェスチャー", done: "完了",
     info: { name: "パソコン名", version: "CC のバージョン", linked: "連携日時", seen: "最終オンライン" }, link: { title: "接続", good: "良好", fair: "普通", poor: "低下" },
     gesture: { tap: ["タップ", "クリック"], hold: ["長押し", "右クリック"], drag: ["長押ししてドラッグ", "ドラッグ"], pinch: ["ピンチ", "拡大・縮小"], scroll: ["2 本指でドラッグ", "スクロール"] },
     allow: "このパソコンのリモート操作を許可する", enable: "有効にする", downloading: "ダウンロードしています", installing: "インストールしています", approve: "Windows の確認画面で「はい」を選択してください",

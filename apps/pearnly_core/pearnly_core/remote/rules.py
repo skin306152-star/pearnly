@@ -3,7 +3,7 @@
 - 一次连接：手机生成一对临时密钥，公钥随请求交给电脑；电脑开被控、换一次性密码，把连接信息用这把公钥加密后交回。
   服务端只经手密文，看不到连接密码。
 - 添加的电脑跟着账号走（用户 12-27 定）：任一设备扫过一次，登录同一账号的手机、电脑都看得到、连得上。每台控制端另有一个只有服务器读得到的 Cookie，
-  只用来分清是哪台设备（列表里标「本机」、一次连接只由发起的那台续命），库里只存摘要。
+  只用来分清是哪台设备（一次连接只由发起的那台续命），库里只存摘要。
 """
 from __future__ import annotations
 
@@ -132,11 +132,6 @@ def login_digest(sid: Any) -> str:
 def link_name(site: str, user: str, device: str) -> str:
     """一个账号添加的一台电脑只有一行：编号由这三样定，两台设备同时扫也不会变成两行。"""
     return hashlib.sha256(f"pearnly-remote-link\n{site}\n{user}\n{device}".encode("utf-8")).hexdigest()[:20]
-
-
-def handheld(label: Any) -> bool:
-    """:func:`phone_label` 认出来的是手机、平板（电脑的是「系统 · 浏览器」两段）。"""
-    return bool(label) and " · " not in label
 
 
 def public_key(value: Any) -> str:

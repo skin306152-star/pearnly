@@ -103,8 +103,6 @@ export async function hostDisable(desk: Desktop): Promise<DesktopResult & { code
 // ── 控制端 ─────────────────────────────────────────────────────────────────
 
 export type Computer = { id: string; name: string; computer: string; version: string; bound_at: string; online: boolean; last_seen: string; /** 就是正在看的这台（CC 桌面版里）：不能自己控制自己。 */ here: boolean; };
-export type Handheld = { name: string; last_used: string; here: boolean };
-export type Devices = { computers: Computer[]; phones: Handheld[] };
 /** open：这个月的中转额度还有没有；没有时只许直连（握手照常经中转）。 */
 export type Relay = { url: string; token: string; open?: boolean };
 export type Offer = { ticket: string; pin: string };
@@ -116,8 +114,8 @@ export async function canShow(): Promise<boolean> {
   return canControl() && !!(await VideoDecoder.isConfigSupported({ codec: "avc1.42E01E" }).catch(withReport(() => null, "remote")))?.supported;
 }
 
-/** 我的设备：这个账号添加过的电脑（本机、在线的在前），和用过的手机、平板。登录同一账号，在哪台设备上看都一样。 */
-export const devices = async (): Promise<Devices> => call<Devices>("devices", isDesktopApp() ? { device_key: await deviceKey() } : {});
+/** 我的设备：这个账号添加过的电脑，本机、在线的在前。登录同一账号，在哪台设备上看都一样。 */
+export const devices = async (): Promise<Computer[]> => call<Computer[]>("devices", isDesktopApp() ? { device_key: await deviceKey() } : {});
 export const bind = (ticket: string) => call<{ computer: string; name: string }>("bind", { ticket });
 export const renameComputer = (computer: string, name: string) => call("rename", { computer, name });
 export const removeComputer = (computer: string) => call("remove", { computer });

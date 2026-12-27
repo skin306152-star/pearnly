@@ -9,7 +9,6 @@
   "device",
   "alias",
   "added_by",
-  "added_digest",
   "bound_at",
   "last_used_at"
  ],
@@ -45,14 +44,6 @@
    "label": "Added By",
    "read_only": 1,
    "length": 60
-  },
-  {
-   "fieldname": "added_digest",
-   "fieldtype": "Data",
-   "label": "Added By Device",
-   "read_only": 1,
-   "length": 64,
-   "hidden": 1
   },
   {
    "fieldname": "bound_at",

@@ -134,42 +134,29 @@ def redeem(ticket_value) -> str:
     return tickets.redeem(ticket_value, site=frappe.local.site, user=_user())
 
 
-def bind(device, phone, agent) -> dict:
-    """扫了电脑上的码：登录的是同一个账号才加得上，加上以后这个账号的各台设备都看得到。``phone`` 是这台控制端的 Cookie 值（调用方备好）。"""
+def bind(device, agent) -> dict:
+    """扫了电脑上的码：登录的是同一个账号才加得上，加上以后这个账号在各处都看得到。"""
     user = _user()
     shown = route.info([device]) if device else {}
     if device not in shown:
         raise rules.RemoteError("remote.ticket_invalid")
     name = rules.link_name(frappe.local.site, user, device)
     if not frappe.db.exists(LINK, name):
-        documents.new(LINK, name, {"user": user, "device": device, "added_by": rules.phone_label(agent),
-                                   "added_digest": rules.phone_digest(frappe.local.site, phone), "bound_at": clock.now()})
+        documents.new(LINK, name, {"user": user, "device": device, "added_by": rules.phone_label(agent), "bound_at": clock.now()})
     _tell(device, user)
     return {"computer": name, "name": shown[device]["label"]}
 
 
-def devices(phone, device_key=None) -> dict:
-    """我的设备：电脑（在线的在前）与控制过它们的手机、平板。``device_key``：在 CC 桌面版里看时带上，标出本机那台。"""
+def devices(device_key=None) -> list:
+    """我的设备：这个账号添加过的电脑，本机、在线的在前。``device_key``：在 CC 桌面版里看时带上，标出本机那台。"""
     user, here = _user(), route.device_of(device_key) if device_key else ""
-    rows = frappe.get_all(LINK, filters={"user": user}, fields=["name", "device", "bound_at", "alias", "added_by", "added_digest"],
+    rows = frappe.get_all(LINK, filters={"user": user}, fields=["name", "device", "bound_at", "alias"],
                           order_by="bound_at", limit_page_length=200)
     shown = route.info([row.device for row in rows])
     found = [{"id": row.name, "name": row.alias or shown[row.device]["label"], "computer": shown[row.device]["label"],
               "version": shown[row.device].get("version") or "", "bound_at": _iso(row.bound_at), "online": bool(shown[row.device]["online"]),
               "last_seen": _iso(shown[row.device]["last_seen"]), "here": row.device == here} for row in rows if row.device in shown]
-    return {"computers": sorted(found, key=lambda row: (not row["here"], not row["online"], row["name"].casefold())),
-            "phones": _phones(user, rows, rules.phone_digest(frappe.local.site, phone))}
-
-
-def _phones(user, links, mine) -> list:
-    """这个账号用过的手机、平板：扫过码的、近 KEEP_DAYS 天控制过的。只列出来看，不能被控制。"""
-    used = {row.added_digest: {"name": row.added_by, "last_used": row.bound_at} for row in links if row.added_digest and rules.handheld(row.added_by)}
-    for row in frappe.get_all(SESSION, filters={"user": user, "controller": ["is", "set"]}, fields=["controller", "phone_label", "requested_at"],
-                              order_by="requested_at", limit_page_length=5000):
-        if rules.handheld(row.phone_label):
-            used[row.controller] = {"name": row.phone_label, "last_used": row.requested_at}
-    return [{"name": found["name"], "last_used": _iso(found["last_used"]), "here": digest == mine}
-            for digest, found in sorted(used.items(), key=lambda item: (item[0] != mine, item[1]["name"].casefold()))]
+    return sorted(found, key=lambda row: (not row["here"], not row["online"], row["name"].casefold()))
 
 
 def _mine(binding):

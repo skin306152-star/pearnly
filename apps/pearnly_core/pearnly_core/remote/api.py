@@ -77,19 +77,12 @@ def disable(device_key=None):
 
 @frappe.whitelist(methods=["POST"])
 def bind(ticket=None):
-    phone = _known()
-    device = service.redeem(ticket)
-    result = _run(service.bind, device, phone, _agent())
-    _keep(phone)
-    return result
+    return _run(service.bind, service.redeem(ticket), _agent())
 
 
 @frappe.whitelist(methods=["POST"])
 def devices(device_key=None):
-    phone = _known()
-    found = _run(service.devices, phone, device_key)
-    _keep(phone)
-    return found
+    return _run(service.devices, device_key)
 
 
 @frappe.whitelist(methods=["POST"])
