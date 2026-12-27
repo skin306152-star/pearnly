@@ -775,9 +775,6 @@ def delete(session_id) -> None:
                 frappe.local.pearnly_operator_deleting = None
             if not frappe.db.exists(SESSION, row.name):
                 return
-    api = engine.adapter()
-    for remote in segments(row):
-        api.delete(remote)
 
     def write(locked):
         from pearnly_core.assistant import files
@@ -793,7 +790,16 @@ def delete(session_id) -> None:
         files.forget(locked.name)
         return True
 
-    if _write(session_id, write, allow_archived=True, missing_ok=True, nested=nested):
+    api = engine.adapter()
+    context.deleting(row.session_id)  # 引擎那边先没：这时来读的后台任务当它已经删了，不记错误（D-128）
+    try:
+        for remote in segments(row):
+            api.delete(remote)
+        written = _write(session_id, write, allow_archived=True, missing_ok=True, nested=nested)
+    except Exception:
+        context.deleting(row.session_id, False)  # 没删成，对话还在
+        raise
+    if written:
         sidebar.changed(_user(), "deleted", row.session_id)
 
 
