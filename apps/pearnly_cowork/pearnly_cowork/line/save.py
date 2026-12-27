@@ -140,7 +140,8 @@ def taken_back(name) -> str:
 
 
 def _taken_since(name, before):
-    """从 ``before``（:func:`taken_back` 当时的值，None = 没记）到此刻之间被人撤回了：回要说的那句（已撤回 +【编辑】）；没有回 None。"""
+    """从 ``before``（:func:`taken_back` 当时的值；None = 人此刻点的「保存」，不比）到此刻之间被人撤回了：回要说的那句（已撤回 +【编辑】）；
+    没有回 None。"""
     from pearnly_cowork.push.application import card_save
 
     now = taken_back(name) if before is not None else ""
@@ -202,7 +203,7 @@ def _line_user() -> str:
     return (getattr(frappe.local, "pearnly_line_batch", None) or {}).get("to") or ""
 
 
-def resume(name, to="", before=None):
+def resume(name, to="", before=""):
     """（`line_receipt` 的短任务，按发单人的身份与语言）推送回执到了、或科目表读好了：推出去了回结果（还在录入回 None 接着等）；
     还没推（在等科目表）就接着保存，停下回原因，又在等回 None。读好以后判出还要人选（``open``）：同点「保存」，在 LINE 里接着问
     （`line.ask.questions_on_save`，题用等着的那张回复令牌回；``to``：等的人），问不了才回原因 +【编辑】（D-116）。
@@ -293,13 +294,18 @@ def pushed(history) -> None:
 
 
 def show(name, reply_token) -> None:
-    """【查看结果】：发单本人的这张此刻的状态（同录入列表的状态词）；还没推出去的、停在「要人选」而题已答完的（:func:`_answered`）照「保存」重试。"""
+    """【查看结果】：发单本人的这张此刻的状态（同录入列表的状态词）；还没推出去的、停在「要人选」而题已答完的（:func:`_answered`）照「保存」重试；
+    被人撤回了的只说已撤回，要推点【编辑】或卡片「保存」（D-172）。"""
     from pearnly_core import line
 
     if frappe.db.get_value(HISTORY, name, "owner") != frappe.session.user:
         line.reply(reply_token, [{"type": "text", "text": _("Not permitted")}])
         return
     now = _outcome(name)
+    taken = _taken_since(name, "") if now is False else None
+    if taken:
+        line.reply(reply_token, [taken])
+        return
     if now is False or now and _answered(name):
         return reply(name, reply_token)
     if now:

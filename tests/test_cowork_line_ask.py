@@ -984,6 +984,14 @@ class LineAskTest(unittest.TestCase):
                 self.tap_saving("Cash")
             self.assertEqual(self.pushed, [name] if pushed else [], name)
             self.assertEqual(self.sent[-1][0]["text"], "Saved" if pushed else "taken back", name)
+        # 题开着时被撤回、人看到后又点了一次「保存」：从这时算起，答完照推
+        self.pushed, self.taken["H4"] = [], ""
+        self.backend.docs = {"H4": [dict(PAY_OPEN, subject="purchase|H4")]}
+        self.save_card("H4")
+        self.taken["H4"] = "PR-1"
+        self.save_card("H4")
+        self.tap_saving("Cash")
+        self.assertEqual(self.pushed, ["H4"])
 
     def test_save_tapped_again_on_the_ticket_being_asked_or_queued_does_not_queue_it_twice(self):
         self.busy_save()

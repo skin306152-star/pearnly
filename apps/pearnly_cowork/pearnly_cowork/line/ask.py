@@ -608,8 +608,8 @@ def _saved(line_user_id, messages, reply_token):
         from pearnly_cowork.line import save
 
         # 问过的已记下：这一次保存不再接着问（还差的是 LINE 里问不出来的，照旧回原因 +【编辑】；同 ERP `handlers.saved_now`）
-        # ``before``：开始问以后别人推了又撤回的不替他再推（D-172）；上线前问着的没记，照旧
-        save.reply(ticket["name"], reply_token, ask=False, before=ticket.get("before"))
+        # ``before``：开始问以后别人推了又撤回的不替他再推（D-172）；没记的（上线前问着的）按没撤回过比：此刻停在撤回就不推，人再点「保存」才推
+        save.reply(ticket["name"], reply_token, ask=False, before=ticket.get("before") or "")
         return
     if ticket:
         messages = [*messages, *_card(ticket)]
@@ -659,6 +659,8 @@ def questions_on_save(line_user_id, name):
         if current and not current.get("prompt"):
             return None
         if current.get("name") == name:
+            current["before"] = save.taken_back(name)  # 人又点了一次「保存」：从此刻算起
+            _keep(line_user_id, payload)  # overwrite-ok: 本人的串行块里（line_session.serialized）读会话再写回，同 arrive / step
             return [current["prompt"]]
         _adopted, known = _adopt(line_user_id, payload)
         state["to"] = line_user_id
