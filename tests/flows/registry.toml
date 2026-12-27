@@ -4165,6 +4165,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.express.ledger-left-behind"
+title = "ERP 换了账本、撤回以后晚到的一下：撤回的不重写，留在 MR.ERP 的单标已断开，编码不记到另一种账本名下（12-28 D-170 / D-171 / D-172；没有页面步骤，不连电脑、不连 MR.ERP）"
+module = "scripts/flows/erp_express_ledger_left_behind.py"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/choices.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py",
+]
+
+[[flow]]
 id = "erp.express.void-while-sending"
 title = "ERP 作废与写账同时到（11-28 管钱底线）：后台正在排写账件时作废（采购、销售、采购修改作废原单），作废的单没有没撤销的写账件（两条线程各自连库）"
 module = "scripts/flows/erp_express_void_while_sending.py"
