@@ -59,6 +59,9 @@ def native():
     name = tag()
     assert refused(keep, f"{name}.heic", SAMPLE[:120]), "a damaged photo was stored"
     assert not frappe.db.exists("File", {"file_name": ["like", name + "%"]})
+    for broken in (b"not a picture", JPEG + b"\0" * 300):  # 坏的 .jpg：那句话，不是框架打开它时抛的错（页面上会是 500）
+        assert "JPEG" in refused(keep, f"{name}.jpg", broken)
+    assert not frappe.db.exists("File", {"file_name": ["like", name + "%"]})
     text = keep(f"{tag()}.txt", b"plain")
     assert on_disk(text) == b"plain"
 

@@ -103,6 +103,33 @@ class Heic(unittest.TestCase):
         File().before_insert()
         self.assertEqual(stored, [("IMG_0001.jpg", b"\xff\xd8\xff")])
 
+    def test_a_broken_jpeg_is_refused_in_words_before_the_framework_opens_it(self):
+        """D-156：框架存 .jpg 前先去 EXIF，坏图在那里抛 PIL 的错，页面上是「500 上传出错」；要在它前面用那句话退。"""
+        from PIL import Image
+
+        out, exif = io.BytesIO(), Image.Exif()
+        exif[0x0112] = 6
+        Image.effect_noise((64, 48), 60).save(out, "JPEG", exif=exif)
+        turned = out.getvalue()  # 手机竖拍：带方向，框架会转正后存
+        with patch.object(heic.frappe, "get_system_settings", lambda key: 1), patch.object(heic.frappe, "clear_messages") as cleared:
+            for content, decode in ((b"not a picture", False), (base64.b64encode(b"broken").decode(), True), (turned[:-400], False)):
+                with self.assertRaises(frappe.ValidationError) as caught:
+                    heic.convert_file(SimpleNamespace(content=content, decode=decode, file_name="IMG_1.JPG"))
+                self.assertIn("JPEG", str(caught.exception))
+            self.assertEqual(cleared.call_count, 3)  # 上传时先压缩过的，框架会留一句 PIL 的英文，不带给人看
+            good = SimpleNamespace(content=turned, decode=False, file_name="IMG_1.jpg")
+            heic.convert_file(good)
+            with Image.open(io.BytesIO(good.content)) as image:
+                self.assertEqual((image.format, image.size, dict(image.getexif())), ("JPEG", (48, 64), {}))
+            for name in ("broken.png", "note.txt"):  # 框架不打开的照旧
+                other = SimpleNamespace(content=b"not a picture", decode=False, file_name=name)
+                heic.convert_file(other)
+                self.assertEqual(other.content, b"not a picture")
+        with patch.object(heic.frappe, "get_system_settings", lambda key: 0):  # 站点关了去 EXIF：框架不打开，照旧
+            kept = SimpleNamespace(content=b"not a picture", decode=False, file_name="a.jpg")
+            heic.convert_file(kept)
+            self.assertEqual(kept.content, b"not a picture")
+
     def test_only_pictures_a_page_can_show_are_viewable(self):
         from PIL import Image
 

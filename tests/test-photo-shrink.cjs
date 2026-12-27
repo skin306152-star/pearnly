@@ -41,5 +41,23 @@ function browser({ enumeration = true, orients = true, size = [8000, 6000], brok
     const text = fs.readFileSync(file, 'utf8');
     assert.ok(text.includes('window.pearnlyShrinkPhoto(') && !text.includes('createImageBitmap('), file);
   }
+  // 缩略图（`p.photo`）：显示不了的（保存时才转的 TIFF）换成文件图标加文件名；登记文件的编号地址不当文件名
+  const product = fs.readFileSync('apps/pearnly_core/pearnly_core/public/desk/product.js', 'utf8');
+  const made = [];
+  const $ = html => { const node = { html_: html, attrs: {}, children: [] };
+    Object.assign(node, { attr(key, value) { node.attrs[key] = value; return node; }, on(name, fn) { node[name] = fn; return node; },
+      html(value) { node.icon = value; return node; }, text(value) { node.label = value; return node; },
+      append(child) { node.children.push(child); return node; }, replaceAll(target) { node.replaced = target; return node; } });
+    made.push(node); return node; };
+  const p = {};
+  vm.runInNewContext(product.slice(product.indexOf('p.photo = '), product.indexOf('// ── 上传前缩照片')), { p, $, frappe: { utils: { icon: name => `icon:${name}` } } });
+  for (const [url, name, label] of [['/private/files/scan.tif', 'scan.tif', 'scan.tif'], ['/private/files/a.tif', undefined, 'a.tif'], ['/private/files/ERO-1.bin', undefined, '']]) {
+    made.length = 0;
+    const image = p.photo(url, name);
+    assert.equal(image.attrs.src, url);
+    assert.equal(made.length, 1, 'a picture that loads stays a picture');
+    image.error({ target: 'broken' });
+    assert.deepEqual([made[1].replaced, made[1].icon, made[1].children[0].label], ['broken', 'icon:file', label]);
+  }
   console.log('photo shrink: ok');
 })();

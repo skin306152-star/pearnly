@@ -87,7 +87,7 @@
 			const url = this.value;
 			if (url && this.$value) {
 				this.$value.find(".attached-file-link").addClass("pearnly-count-photo").empty()
-					.append($("<img>").attr({src: url, alt: ""}));
+					.append(p.photo(url, this.photo_name));
 			}
 			return out;
 		};
@@ -100,7 +100,11 @@
 	p.item_photo = (control, direction, on_pick) => {
 		p.photo_thumb(control);
 		control.on_attach_click = () => {
-			const on_success = file => { if (file?.name) on_pick(file); };
+			const on_success = file => {
+				if (!file?.name) return;
+				control.photo_name = file.file_name;
+				on_pick(file);
+			};
 			const uploader = new frappe.ui.FileUploader({ allow_multiple: false, allow_web_link: false, allow_google_drive: false,
 				disable_file_browser: true, allow_take_photo: true, allow_toggle_private: false, make_attachments_public: false,
 				allow_toggle_optimize: false, on_success,

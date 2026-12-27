@@ -391,6 +391,15 @@ frappe.provide("frappe.pearnly");
 	//   error  —— 出错：`request.js` 500 / 超时 / 死锁；
 	//   email  —— 发邮件（只有收银台的发小票）；alert 官方注册了但前端没用，我们也不用。
 	// 只填进表单、还没保存（如按税号查到公司资料）官方不出声：传 `null`。默认 submit。
+	/** 一张缩略图。浏览器显示不了的（还没保存、保存时才转成 JPEG 的 TIFF）换成官方文件图标加文件名，不留破图。
+	 *  登记文件的地址是一串编号（`….bin`），不当文件名给人看。 */
+	p.photo = (url, name = "") => $("<img>").attr("alt", name).on("error", event => {
+		const last = String(url).split("/").pop();
+		$("<span class='pearnly-photo-file text-muted'>").html(frappe.utils.icon("file", "md"))
+			.append($("<span class='ellipsis'>").text(name || (/\.bin$/.test(last) ? "" : last)))
+			.attr("title", name).replaceAll(event.target);
+	}).attr("src", url);
+
 	// ── 上传前缩照片（所有租户都开，参数由启动信息 `pearnly_shrink_photos` 给；见 `pearnly_core/desk/upload.py`）─────────────
 	// 按 EXIF 转正，只缩不放大：长边大于 2400 才缩到 2400（高质量缩放），存成 JPEG 0.92；其余（长边不超过 2400、PDF、
 	// 表格、SVG / GIF、浏览器解不开的 HEIC）原样返回。录入工作台与 ERP 采购 / 销售 / 出入库 / 盘点的照片上传口用。
