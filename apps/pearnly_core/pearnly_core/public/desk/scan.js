@@ -56,7 +56,7 @@ frappe.provide("frappe.pearnly");
 		const key = typeof reason === "string" ? reason : p.scan_failure(reason);
 		const $hint = $("<p class='text-muted'>").text(text_of(key));
 		$target.empty().append($hint);
-		if (retry) wait_allowed(key, () => $hint[0]?.isConnected, retry);
+		if (retry) wait_allowed(key, () => $hint[0]?.isConnected && $hint[0].getClientRects().length, retry); // 还在页面里、也没被藏起来
 	};
 	// 在 LINE 普通内置浏览器里打不开相机：转到 LIFF 打开同一页（LINE 会弹原生相机授权）。转了返回 true。
 	// 只给没有未保存内容的页面用（盘点）；表单里的扫码转走会丢掉没保存的内容，那里只给原因。
