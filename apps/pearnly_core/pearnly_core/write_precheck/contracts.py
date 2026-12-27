@@ -283,9 +283,10 @@ _MARKER = re.compile(r"^(@[a-z_]+|__[a-z_]+__)$")  # 系统标记码（散客 @a
 
 def shown_code(option: Mapping[str, Any]) -> str:
     """一个选项写给人看的编码（CC 卡片与 LINE 同一条）：带 ``ref`` 的写它（ERP 客户交的是自己的记录号，``ref`` 是 Express 客户编码，没有就空），
-    否则写 code（Cowork 交的就是 Express 编码）；标记码（``@any``）、与名称相同的不写，回空（D-110、D-135）。"""
-    code = str((option["ref"] if "ref" in option else option.get("code")) or "").strip()
-    return "" if code == str(option.get("name") or "") or _MARKER.match(code) else code
+    否则写 code（Cowork 交的就是 Express 编码）；标记码（``@any``）、与名称相同的、名称已经以它开头的（MR.ERP 的
+    「2120-01 · 应付账款」）不写，回空（D-110、D-135、D-136）；同前端 `optionLabel`。"""
+    code, name = str((option["ref"] if "ref" in option else option.get("code")) or "").strip(), str(option.get("name") or "")
+    return "" if code == name or name.startswith(code + " ") or _MARKER.match(code) else code
 
 
 def entry_number(entry, typed) -> Optional[str]:

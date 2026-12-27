@@ -5,8 +5,8 @@
 （`menus.resolve` / `masters`），所以卡上不问的推送也不会停在要选（11-24 守门测试）。
 
 判定卡（`assistant.precheck_source.document`，推送目标是 MR.ERP 时）里的题：卡片项形状照 ERP 的 `express.precheck.mrerp_needed`
-（``{kind, subject, label, value, source, options: [{code, name}]}``，选项显示「代码 · 名称」）。作答 :func:`remember` 只收此刻问的那几项、
-值在选项里（不是就整批拒），记法走现成的 `choose_mrerp_menu / choose_mrerp_default`，记在这份账套名下、大家共用（同网页弹窗）。
+（``{kind, subject, label, value, source, options: [{code, name}]}``，选项显示「代码 · 名称」）。作答 :func:`remember` 只收这个方向会用到的那几项、
+值在可用值里（不是就整批拒），记法走现成的 `choose_mrerp_menu / choose_mrerp_default`，记在这份账套名下、大家共用（同网页弹窗）。
 不另查库、不另写规则。
 
 （11-16 原稿还有一道 Express「存货科目组」题，出题条件是「合格组两个以上、没选过就问」，与推送的判据
@@ -50,19 +50,25 @@ def items(connection, account_set_key, direction) -> dict:
 
 
 def remember(connection, account_set_key, direction, answers) -> int:
-    """记下作答（``answers``：``[{kind, subject, value}]``）：只收 :func:`items` 此刻问的那几项、值在那一项的选项里，否则整批拒
-    （`frappe.ValidationError`，什么都不记）。回记下的条数。"""
+    """记下作答（``answers``：``[{kind, subject, value}]``）：只收这个方向会用到的那几项、值在最近读到的可用值里，否则整批拒
+    （`frappe.ValidationError`，什么都不记）。出题之后已经不用问了的（后台读回了建议值）照收人点的（D-136）。回记下的条数。"""
+    from pearnly_core.mrerp import needs
     from pearnly_cowork.connections import service as connections
 
-    asked = {(item["kind"], item["subject"]): item for item in items(connection, account_set_key, direction)["items"]}
+    if connections.adapter_of(connection) != MRERP:
+        frappe.throw(_("Invalid request"))
+    view = connections.mrerp_menu(connection, account_set_key)
+    menus, fields = needs.used(direction or None)
+    known = view["defaults"].get("fields") or {}
+    offered = {**{(MENU, kind): {option["idmenu"] for option in (view["kinds"].get(kind) or {}).get("options") or ()} for kind in menus},
+               **{(DEFAULT, field): {option["code"] for option in (known.get(field) or {}).get("options") or ()} for field in fields}}
     checked = []
     for answer in answers or ():
         if not isinstance(answer, dict):
             frappe.throw(_("Invalid request"))
         key = (answer.get("kind"), str(answer.get("subject") or ""))
-        item = asked.get(key)
         value = answer.get("value")
-        if item is None or not isinstance(value, str) or value not in {option["code"] for option in item["options"]}:
+        if not isinstance(value, str) or value not in offered.get(key, ()):
             frappe.throw(_("Invalid request"))
         checked.append((key, value))
     for (kind, subject), value in checked:

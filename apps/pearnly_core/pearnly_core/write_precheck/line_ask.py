@@ -44,6 +44,8 @@ from pearnly_core.write_precheck import guide
 KEY = "precheck_ask"             # 产品 LINE 会话载荷里的键
 ACTION = "precheck"              # postback ``a=``
 MAX_CHOICES = pick.LIMIT         # 一次最多列几个（唯一定义在 ``line_ui.pick``：快捷回复 13 个，留一个给「取消」）
+# 按账套选一次、账套里的单共用的设置（MR.ERP 导入菜单、主档默认值）：出题之后这一题不用问了，人点的照记（:func:`_answer`，D-136）
+SETTING_KINDS = ("mrerp_menu", "mrerp_default")
 HEAD_KINDS = ("party", "new_party")  # ``enqueue(head=True)`` 先问的：账套组（:data:`c.BOOK`）+ 对方档与新建对方（12-14）
 CANDIDATES = "candidates"        # 搜索只在这一题自己的候选里（选项超过 12 个的题，12-14 同税号几个对方档起、12-18 推广），不走服务端
 DATA_MAX = 300                   # LINE postback data 上限（字节）
@@ -218,7 +220,7 @@ def _snapshot(question: Mapping[str, Any], item: Mapping[str, Any], backend) -> 
         # 选项超过 12 个（12-14 同税号几个对方档起；12-18 推广到所有选项题，原来 13–20 个列编号、超过 20 个截断）：不列候选，
         # 按钮只留推荐项（占名额，同 ``line_ui.pick``），打的字在这一题的全部候选里匹配（编码、名称），不跳网页、不截断
         fixed = [options[0]] if raw and raw[0].get("recommended") else []
-        return {"key": question["key"], "kind": question.get("kind") or "", "title": title,
+        return {"key": question["key"], "kind": question.get("kind") or "", "subject": str(item.get("subject") or ""), "title": title,
                 "label": "" if label == title else label, "docs": list(question.get("docs") or ()), "search": CANDIDATES,
                 "free": False, "options": fixed, "detail": _detail(question, backend), "prompt": _prompt(question, backend),
                 "titled": _titled(question),
@@ -227,11 +229,11 @@ def _snapshot(question: Mapping[str, Any], item: Mapping[str, Any], backend) -> 
     if free and not pick.listable(len(options)):
         # 可自填的题选项超过 12 个：列前 12 个（编号 + 按钮），其余不往正文堆（正文有 5000 字上限，堆满会被截掉）；打的字先在全部选项里
         # 按编码 / 名称对上（:func:`text`），对不上才原样作答——第 13 个以后照样选得到，不截断
-        return {"key": question["key"], "kind": question.get("kind") or "", "title": title,
+        return {"key": question["key"], "kind": question.get("kind") or "", "subject": str(item.get("subject") or ""), "title": title,
                 "label": "" if label == title else label, "docs": list(question.get("docs") or ()), "search": "",
                 "free": True, "options": options[:pick.LIMIT], "pool": options, "detail": _detail(question, backend),
                 "prompt": _prompt(question, backend), "titled": _titled(question)}
-    return {"key": question["key"], "kind": question.get("kind") or "", "title": title,
+    return {"key": question["key"], "kind": question.get("kind") or "", "subject": str(item.get("subject") or ""), "title": title,
             "label": "" if label == title else label, "docs": list(question.get("docs") or ()), "detail": _detail(question, backend),
             "prompt": _prompt(question, backend), "titled": _titled(question),
             "search": str(question.get("search") or ""), "free": free, "options": options}
@@ -449,13 +451,21 @@ def _take(state: Dict[str, Any], code: str, label: str, user, backend) -> Dict[s
 
 
 def _answer(state: Dict[str, Any], code: str, label: str, user, backend) -> Dict[str, Any]:
-    """交 ``record``（``code`` 是选项码、「码:数」或自己填的字）；答错回原因并重问这一题；答对接下一题，这批问完接下一批。"""
+    """交 ``record``（``code`` 是选项码、「码:数」或自己填的字）；答错回原因并重问这一题；答对接下一题，这批问完接下一批。
+
+    出题之后这一题从判定里没了（后台读回了主档、别处定了，D-136）：不再拿旧题重问——怎么答都是「已失效」。按账套选一次的设置
+    （:data:`SETTING_KINDS`）人点的照记，不让自动取的那个悄悄顶掉；其余说一句已失效，照重判后的接着问 / 问完。"""
     batch = state["current"]
     question = batch["question"]
     found = backend.record(batch["company"], batch["doc_ids"], [{"key": question["key"], "value": code}])
     if found.get("refused") or found.get("errors"):
         reason = str(found.get("refused") or "") or backend.text(STALE_TEXT)
-        return _outcome(state, [{"type": "text", "text": reason}, _render(batch, backend)])
+        fresh = found if found.get("errors") else backend.card(batch["company"], batch["doc_ids"])
+        gone = question["key"] not in {item["key"] for item in c.items_of(fresh)}
+        if gone and question["kind"] in SETTING_KINDS and question.get("subject"):
+            found = backend.record_setting(batch["company"], batch["doc_ids"], question, code)
+        if found.get("refused") or found.get("errors"):
+            return _again(state, reason, fresh, gone, user, backend)
     batch["answers"].append({"key": question["key"], "kind": question["kind"], "title": question["title"],
                              "label": question["label"], "value": code, "value_label": label})
     batch["reading"] = _reading(found)
@@ -464,6 +474,19 @@ def _answer(state: Dict[str, Any], code: str, label: str, user, backend) -> Dict
         batch["question"] = following
         return _outcome(state, [_render(batch, backend)])
     return _advance(state, user, backend, [_summary(batch)], [], [])
+
+
+def _again(state: Dict[str, Any], reason: str, fresh: Mapping[str, Any], gone: bool, user, backend) -> Dict[str, Any]:
+    """没记下：先回原因。这一题还在（``fresh`` 是重判后的卡）就照此刻的选项重问；没了（``gone``）接着问剩下的，没有剩下的就算问完。"""
+    batch = state["current"]
+    said = {"type": "text", "text": reason}
+    question = _next(fresh, batch, backend)
+    if gone and question is None:
+        batch["reading"] = _reading(fresh)
+        return _advance(state, user, backend, [_summary(batch)], [], [said])
+    if question is not None and (gone or question["key"] == batch["question"]["key"]):
+        batch["question"] = question
+    return _outcome(state, [said, _render(batch, backend)])
 
 
 def _current(state: Dict[str, Any], params: Mapping[str, str], user, backend) -> Optional[Dict[str, Any]]:

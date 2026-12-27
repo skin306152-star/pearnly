@@ -176,6 +176,16 @@ def record(company, doc_ids, answers, resume=False, guided=False, assume=None) -
     return out
 
 
+def record_setting(company, doc_ids, question, value) -> dict:
+    """LINE 问出去的一项账套设置（``question``：``{kind, subject, label, docs}``），答的时候判定里已经不问了（:func:`record` 会说「不在卡上」）：
+    照人点的记，回重判后的卡。值能不能选由产品按最近读到的核（`products.remember`）；只给 `line_ask.SETTING_KINDS` 用，调用方已过权限（D-136）。"""
+    row = {"kind": question["kind"], "subject": question["subject"], "value": value, "label": question.get("label") or "", "remember": True}
+    docs = [doc for doc in doc_ids if doc in (question.get("docs") or doc_ids)]
+    products.remember(company, {doc: [dict(row)] for doc in docs})
+    frappe.db.commit()  # 同 :func:`record`：重判会整笔回滚
+    return card(company, doc_ids)
+
+
 # B1（A 线 11-12）：CC 对话里 resume 只记答案、不推（写入一律走写入计划）；只给模型
 RESUME_PLAN_NOTE = ("The answers were saved; nothing was written (resume does not write in a conversation). To write these "
                     "documents, make the write plan (pearnly_write_plan), say it back and wait for the user's reply.")
