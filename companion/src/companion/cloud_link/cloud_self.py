@@ -418,7 +418,7 @@ def forget_credentials(*, listing: Optional[Callable[[str], list]] = None, remov
 
 def handle_uninstall(link, *, run: Optional[Callable[[], dict]] = None) -> Optional[str]:
     r"""``ctl\uninstall.json`` 在就读（读后删除）、用当前会话解开、核编号没做过，校验后起删的小进程，写回执
-    ``ctl\uninstalled.json``（同一编号、``{code, dir, link}``）；要删就请本进程退出。回结果码；没有文件回 None。"""
+    ``ctl\uninstalled.json``（同一编号、``{code, dir, link}``）；要删（或这份不是装的那份）就请本进程退出。回结果码；没有文件回 None。"""
     from . import cloud_side
     from . import cred_handoff as handoff
     from . import ctl_files
@@ -440,7 +440,9 @@ def handle_uninstall(link, *, run: Optional[Callable[[], dict]] = None) -> Optio
                              ctl_files.seal(link.session, "uninstalled", dict(result), item_id=item_id))
     except OSError as exc:
         log.warning("云端卸载回执写入失败 · 原因=%s", type(exc).__name__)
-    if result.get("code") == SCHEDULED:
+    # NOT_OURS（这份不是装在我们目录里的）：目录不是它的不删，但连接要没了，它存的凭据照删（main.step_cloud_loop 退出时
+    # forget_credentials）、照样退出——不留在服务商主机上（12-27 整批审查 C3）
+    if result.get("code") in (SCHEDULED, NOT_OURS):
         link.removed = True
         link.quit.set()
         link.bump()

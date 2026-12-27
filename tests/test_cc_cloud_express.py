@@ -414,6 +414,22 @@ class CloudInstallLogoff(unittest.TestCase):
         self.assertIn('const offerReconnect = link && (state === "replaced" || state === "idle" || silent) && !status.step && !status.installing;',
                       text)
 
+    def test_a_removal_the_cloud_did_not_carry_out_is_written_on_the_row(self):
+        # 12-27 整批审查 C3：桥回 remove_failed（云端没删成、连接留着）→ 行名下照实写一行，四语
+        text, bridge = read(ROW), read(ROOT / "companion/src/companion/tomo_bridge.py")
+        self.assertIn('result["remove_failed"] = True', bridge)
+        self.assertIn('return {"ok": False, "code": "cloud_not_removed"}', bridge)
+        self.assertIn("removeFailed: value.remove_failed === true", text)
+        self.assertIn('{link && !step && status.removeFailed && (', text)
+        self.assertIn('data-status="attention" data-slot="cc-cloud-express-unremoved"', text)
+        self.assertIn("{st.cloudStep.unremoved}", text)
+        i18n = read(I18N)
+        for words in ('unremoved: "CC on the cloud was not removed. Reconnect, then remove",',
+                      'unremoved: "云端上的 CC 未移除，重新连接后再移除",',
+                      'unremoved: "ยังไม่ได้นำ CC บนคลาวด์ออก เชื่อมต่อใหม่แล้วนำออกอีกครั้ง",',
+                      'unremoved: "クラウド上の CC は削除されていません。再接続してから削除してください",'):
+            self.assertEqual(i18n.count(words), 1, words)
+
     def test_logoff_words_have_four_languages(self):
         text = read(I18N)
         for row in ('provider: "Requires provider action", logoff: "Sign out of the cloud session first" },',

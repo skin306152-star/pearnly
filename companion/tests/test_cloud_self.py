@@ -402,14 +402,23 @@ def test_the_cloud_handles_the_sealed_request_and_answers_with_the_same_id(tmp_p
     assert cloud_self.handle_uninstall(link, run=run) is None            # 没有文件
 
 
-def test_a_request_from_another_session_or_not_ours_does_not_quit(tmp_path):
+def test_a_request_from_another_session_or_one_that_failed_does_not_quit(tmp_path):
     link = _link(tmp_path)
     (link.ctl_dir / ctl_files.UNINSTALL_FILE).write_bytes(ctl_files.seal(protocol.new_session(), "uninstall", {}))
     assert cloud_self.handle_uninstall(link, run=lambda: pytest.fail("ran")) == ctl_files.WRONG_EPOCH
     (link.ctl_dir / ctl_files.UNINSTALL_FILE).write_bytes(ctl_files.seal(link.session, "uninstall", {}))
+    assert cloud_self.handle_uninstall(link, run=lambda: {"code": cloud_self.FAILED, "dir": True, "link": None}) == cloud_self.FAILED
+    assert not link.quit.is_set() and not link.removed
+
+
+def test_a_copy_that_is_not_the_installed_one_still_drops_the_credentials_when_removed(tmp_path):
+    """整批审查 C3（12-27）：不是装在我们目录里的那份（手动跑的）收到「移除」，目录不是它的不删，但它存的 Express 登录与设备密钥
+    照样删、照样退出——连接要没了，凭据不能留在服务商主机上。"""
+    link = _link(tmp_path)
+    (link.ctl_dir / ctl_files.UNINSTALL_FILE).write_bytes(ctl_files.seal(link.session, "uninstall", {}))
     assert cloud_self.handle_uninstall(link, run=lambda: {"code": cloud_self.NOT_OURS, "dir": True, "link": None}) == \
         cloud_self.NOT_OURS
-    assert not link.quit.is_set() and not link.removed
+    assert link.quit.is_set() and link.removed
 
 
 def test_removing_forgets_the_express_login_and_the_device_key_only():
@@ -509,6 +518,73 @@ def test_remove_asks_the_cloud_to_uninstall_before_stopping_and_disconnect_does_
     _wait(bridge, bridge.call("cloud_connect", args))
     assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": True}
     assert log[-2:] == [("uninstall", HOST), ("stop", HOST)]
+    bridge.shutdown()
+
+
+def _removal(tmp_path, monkeypatch, answers):
+    log, holder = [], {}
+    monkeypatch.setattr(_FakeHost, "running", True, raising=False)
+    monkeypatch.setattr(_FakeHost, "uninstall_cloud", lambda self: log.append(("uninstall", self.host)) or answers.pop(0), raising=False)
+    bridge = _bridge(tmp_path, holder, log)
+    _wait(bridge, bridge.call("cloud_connect", json.dumps({"host": HOST, "port": 3390, "user": "CLOUDUSER-01"})))
+    return bridge, holder, log
+
+
+def test_a_removal_the_cloud_did_not_carry_out_is_said_so_and_keeps_the_connection_for_another_try(tmp_path, vault, monkeypatch):
+    """整批审查 C3 / O1（12-27）：云端没回执、回了没删成，不能照样删本机连接再报成功——那之后没有通道再请云端删，装的东西与凭据
+    就留在服务商主机上。照实说没移除，连接留着、不断开，再点一次还能请云端删。"""
+    for answer in ("timeout", "failed", "not_running", "", None):
+        bridge, holder, log = _removal(tmp_path / str(answer), monkeypatch, [answer, "scheduled"])
+        assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": False, "code": "cloud_not_removed"}, answer
+        assert ("stop", HOST) not in log and [link.host for link in holder["store"].links] == [HOST]
+        status = json.loads(bridge.call("cloud_status", "{}"))
+        assert status["remove_failed"] is True and status["link"]["host"] == HOST
+        assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": True}          # 再点：这次云端删了
+        assert log.count(("uninstall", HOST)) == 2 and log[-1] == ("stop", HOST) and not holder["store"].links
+        assert "remove_failed" not in json.loads(bridge.call("cloud_status", "{}"))
+        bridge.shutdown()
+
+
+def test_a_removal_that_throws_counts_as_not_carried_out(tmp_path, vault, monkeypatch):
+    bridge, holder, log = _removal(tmp_path, monkeypatch, [])                               # answers.pop(0) 抛 IndexError
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": False, "code": "cloud_not_removed"}
+    assert [link.host for link in holder["store"].links] == [HOST] and ("stop", HOST) not in log
+    bridge.shutdown()
+
+
+def test_a_cloud_that_holds_nothing_of_ours_counts_as_removed(tmp_path, vault, monkeypatch):
+    bridge, holder, log = _removal(tmp_path, monkeypatch, ["not_ours"])
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": True}
+    assert not holder["store"].links and log[-1] == ("stop", HOST)
+    bridge.shutdown()
+
+
+def test_a_host_that_never_answers_again_can_still_be_taken_off_this_computer(tmp_path, vault, monkeypatch):
+    """云端主机再也连不上时连接不能永远删不掉：说过一次「没移除」之后再点，云端还是没删成，就只删本机这边。"""
+    bridge, holder, log = _removal(tmp_path, monkeypatch, ["timeout", "timeout"])
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": False, "code": "cloud_not_removed"}
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": True}
+    assert log.count(("uninstall", HOST)) == 2 and not holder["store"].links
+    bridge.shutdown()
+
+
+def test_removing_while_not_connected_does_not_pass_for_removed_when_the_cloud_was_installed(tmp_path, vault, monkeypatch):
+    """没连着时没有通道请云端删：云端装过（报到过）就照实说没移除、连接留着，让人先重新连接；重新连接以后那行提示收掉。
+    云端从没装上过的连接照旧直接删。"""
+    bridge, holder, log = _removal(tmp_path, monkeypatch, ["scheduled"])
+    args = json.dumps({"host": HOST, "port": 3390, "user": "CLOUDUSER-01"})
+    assert _wait(bridge, bridge.call("cloud_disconnect", "{}")) == {"ok": True}
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": True} and not holder["store"].links   # 没装过：直接删
+    _wait(bridge, bridge.call("cloud_connect", args))
+    holder["store"].set_cloud_seen(HOST)
+    assert _wait(bridge, bridge.call("cloud_disconnect", "{}")) == {"ok": True}
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": False, "code": "cloud_not_removed"}
+    assert [link.host for link in holder["store"].links] == [HOST] and ("uninstall", HOST) not in log
+    assert json.loads(bridge.call("cloud_status", "{}"))["remove_failed"] is True
+    _wait(bridge, bridge.call("cloud_connect", args))
+    assert "remove_failed" not in json.loads(bridge.call("cloud_status", "{}"))
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": True} and not holder["store"].links
+    assert log.count(("uninstall", HOST)) == 1
     bridge.shutdown()
 
 

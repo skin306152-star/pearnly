@@ -68,6 +68,8 @@ export type CloudStatus = {
   /** 桥起过安装连接却没拿到配对回执（服务商不放行连接时启动程序等）：显示需服务商处理 */
   installBlocked: boolean;
   installLogoff: boolean;
+  /** 点过「移除」而云端上装的东西没删成（没回执 / 没连着）：连接留着，照实写没移除 */
+  removeFailed: boolean;
   /** 远程桌面连着，但云端那份 CC 超过在线时限没有动静（停了 / 不在这个会话里）：不写已连接 */
   silent: boolean;
 };
@@ -79,7 +81,7 @@ export function cloudStatus(raw: unknown): CloudStatus | null {
   const value = (raw ?? {}) as {
     ok?: boolean; state?: string; link?: CloudStatus["link"]; places?: unknown; remembered?: unknown; reason?: unknown;
     cloud?: Partial<CloudSummary> | null; forget?: unknown; installing?: unknown; install_blocked?: unknown; install_logoff?: unknown;
-    operator_remembered?: unknown; step?: unknown; silent?: unknown;
+    operator_remembered?: unknown; step?: unknown; silent?: unknown; remove_failed?: unknown;
   };
   if (!value.ok) return null;
   const states: CloudState[] = ["idle", "connecting", "connected", "login_failed", "replaced"];
@@ -102,6 +104,7 @@ export function cloudStatus(raw: unknown): CloudStatus | null {
     step: typeof value.step === "string" ? value.step : "",
     installBlocked: value.install_blocked === true,
     installLogoff: value.install_logoff === true,
+    removeFailed: value.remove_failed === true,
     silent: value.silent === true,
   };
 }
@@ -287,6 +290,11 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
                 data-slot={status.installLogoff ? "cc-cloud-express-logoff" : "cc-cloud-express-blocked"}
               >
                 {status.installLogoff ? st.cloudStep.logoff : st.cloudStep.provider}
+              </span>
+            )}
+            {link && !step && status.removeFailed && (
+              <span className="cc-status-line text-caption" data-status="attention" data-slot="cc-cloud-express-unremoved">
+                {st.cloudStep.unremoved}
               </span>
             )}
           </span>

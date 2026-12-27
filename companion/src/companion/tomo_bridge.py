@@ -110,6 +110,7 @@ BROWSE_WAIT = 20.0
 AUTO_INSTALL_CONNECT_WAIT = 90.0
 # 让开时每隔多久看一次本机的登录程序关了没有、连着几次没有才连回去（约 30 秒：她关了马上又开、程序重连的空当不抢）
 LOCAL_LOOK_MS = 10_000
+CLOUD_REMOVED = ("scheduled", "not_ours")   # 云端回执：已安排删 / 那里没有我们装的（它存的凭据照删，cloud_self.handle_uninstall）
 COLLIDE_AGAIN = 300.0   # 换了号重连后，这么久以内又撞上：主机不给单独的会话，认定共用
 APP_REFUSED = 5         # RemoteApp 会话连着这么多次登录上就断、云端没有动静：退到兜底的桌面会话
 UNHEARD_MS = 95_000   # 连上以后云端那份 CC 这么久一声没有：多半落进了别人的会话
@@ -252,6 +253,7 @@ class TomoBridge(QObject):
         self._cloud_cred_exists = _cloud_cred_exists
         # 宿主没起时点了「取消授权」的连接号：下次起宿主时请云端删
         self._cloud_forgets: set = set()
+        self._cloud_unremoved: set = set()   # 点过「移除」、云端没删成的主机（cloud_forget）：页面照实写；再点一次仍不成才只删本机
         # 隧道盘 cc\ 的云端安装文件（cloud_link/cloud_package.py）：(隧道根, 主机) → 准备 / 版本变了才重放；测试注入。
         # 两条路径同一把锁（不会同时写 cc\）；最近一次失败的状态码给 cloud_status
         self._cloud_prepare = cloud_prepare or _cloud_prepare
@@ -1006,6 +1008,8 @@ class TomoBridge(QObject):
                     str((result.get("link") or {}).get("host") or "") in self._install_logoff:
                 # 挂着需先注销时被挤（多半是人按提示用服务商登录程序进去注销）：页面仍写需先注销，不写成账号已在别处登录（12-18）
                 result["install_logoff"] = True
+            if str((result.get("link") or {}).get("host") or "") in self._cloud_unremoved:
+                result["remove_failed"] = True   # 点过「移除」，云端上装的东西没删成：连接留着，页面写没移除（12-27 整批审查 C3）
             if host is not None and host.host in self._install_blocked:
                 if getattr(host, "cloud_state", None) is not None:
                     self._install_blocked.discard(host.host)   # 有人手动装好了：云端报来状态
@@ -1018,15 +1022,30 @@ class TomoBridge(QObject):
             forget = method == "cloud_forget"
             # 段 ③「移除」：还连着时先在后台请云端删我们装的东西、等回执（最多 20 秒，cloud_host.uninstall_cloud），
             # 再回界面线程关窗即断开、停中转、撤隧道盘，最后后台删连接。「断开」只断开、云端的安装留着（11-30 主会话：以 11-28
-            # 「断开只断开」为准，11-24 的断开连带删作废）。桥没连着时没有通道请云端删，云端的安装留着（已知限制，见施工记录段 ③）
+            # 「断开只断开」为准，11-24 的断开连带删作废）。
+            # 云端没删成（没回执、回了失败、此刻没连着而云端装过）不算移除（12-27 整批审查 C3 / O1）：本机的连接一删就再没有通道请
+            # 云端删，装的东西与它存的凭据会留在服务商主机上。所以这时什么都不停、不删，回 cloud_not_removed，页面照实写，人重新
+            # 连接后再点。说过一次之后再点仍没删成（主机再也连不上）才只删本机这边，不让连接永远删不掉。
             held: dict = {}
             host = self._cloud_host
+            name = str(getattr(host, "host", "") or "") if host is not None else ""
+            if not name:
+                try:
+                    name = next((link.host for link in self._cloud_links().links), "")
+                except Exception:  # noqa: BLE001 - 读不到连接记录：按没有连接走
+                    name = ""
+            told = name in self._cloud_unremoved
 
             def stop_here() -> None:
                 self._cloud_halted = None
                 held["store"], held["session"] = None, None   # 下面任一步出错，后台照样按「没有连接」收尾而不是 KeyError
                 if self._cloud_host is not host:
                     held["replaced"] = True   # 等回执的 20 秒里人又点了「连接」：以后点的为准，新起的不停、连接不删
+                    return
+                if forget and held.get("asked") and held.get("cloud") not in CLOUD_REMOVED and not told:
+                    held["kept"] = True       # 云端没删成，头一次：留着不动
+                    self._cloud_unremoved.add(name)
+                    log.info("云端没移除成，连接留着 · 主机=%s 结果=%s", name, held.get("cloud") or "-")
                     return
                 try:
                     self._stop_cloud_host()
@@ -1036,16 +1055,28 @@ class TomoBridge(QObject):
                 if host is None:
                     self._cloud_release_stale(held["store"])   # 没连着就断开：上次强行结束留下的隧道盘也撤掉
                 if forget:
+                    self._cloud_unremoved.discard(name)
                     self._forget_install_marks(host, held["store"])
 
             def work() -> dict:
                 if held.get("replaced"):
                     return {"ok": True}
+                if held.get("kept"):
+                    return {"ok": False, "code": "cloud_not_removed"}
                 return settings_link.disconnect(held["store"], held["session"],
                                                 forget_operator=self._forget_cloud_operator if forget else None)
 
+            def ask_cloud() -> None:
+                held["asked"] = True
+                held["cloud"] = host.uninstall_cloud()
+
             if forget and host is not None and getattr(host, "running", False) and hasattr(host, "uninstall_cloud"):
-                return self._job(work, prelude=host.uninstall_cloud, between=stop_here)
+                return self._job(work, prelude=ask_cloud, between=stop_here)
+            if forget and name and not told and self._link_seen(name):
+                # 没连着、云端装过：没有通道请它删
+                self._cloud_unremoved.add(name)
+                log.info("没连着云端，云端装的东西没法移除，连接留着 · 主机=%s", name)
+                return self._job(lambda: {"ok": False, "code": "cloud_not_removed"})
             stop_here()
             return self._job(work)
         if method == "cloud_connect":
@@ -1133,6 +1164,7 @@ class TomoBridge(QObject):
         failed = settings_link.check_address(host, port)
         if failed is not None:
             return failed
+        self._cloud_unremoved.clear()   # 人重新连接：又有通道了，「云端没移除」那行收掉，之后再点「移除」照常先请云端删
         inline = args.get("inline") is True
         password = args.get("password") if inline else None
         user = str(args.get("user") or "")
