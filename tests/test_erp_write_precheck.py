@@ -1491,28 +1491,32 @@ class MrErp(Precheck):
         row = self.precheck.mrerp_choices.company_row("CO-1")
         self.assertEqual(self.precheck.mrerp_push.party_of(row, self.body)["frozen"]["code"], "M-1")
 
-    def test_a_document_stopped_on_the_party_is_asked_by_what_the_import_read_not_by_the_stale_record(self):
-        """D-149：同步来的主档还认着旧税号的 M-1，导入那一步现读后停下、单上存了题：LINE、待处理与 CC 重判也要问那一题、收得下答案，
-        不回空题。没停过、停在别的题上的照旧用同步来的主档，不另问。"""
+    def test_a_document_stopped_on_the_party_is_asked_the_question_it_stopped_on(self):
+        """D-149：同步来的主档还认着旧税号的 M-1，导入现读后停下、单上存了题：LINE、待处理与 CC 重判也问存着的那一题、收得下答案，不回空题。
+        存回的候选比它旧（别的单留下的 V8 / V9）也不拿来改题；答过的不再问，答的已不在选项里的照问。没停在这一题上的照旧按主档判。"""
         self.switch(True)
         tax = self.body["party"]["tax_id"]
         fake.STATE.db.table("ERP Supplier")["M-1"] = {"name": "M-1", "express_company": "CO-1", "ledger": "mrerp", "is_active": 1, "express_code": "M-1",
                                                       "supplier_name": "BANGCHAK", "tax_id": tax, "branch_no": "00000"}
-        self.observed = {"parties": {"suppliers": [{"code": code, "name": "BANGCHAK", "tax_id": tax, "branch": "00000", "at": "2026-10-20T00:00:00"}
-                                                   for code in ("V1", "V2")]}}
+        self.observed = {"parties": {"suppliers": [{"code": code, "name": "BANGCHAK", "tax_id": tax, "branch": "00000",
+                                                    "at": datetime.datetime.now().isoformat()} for code in ("V8", "V9")]}}
+        subject, own = f"purchase|tax|{tax}", "purchase|doc|PI-1"
+        stored = {"kind": "party", "subject": subject, "record_subject": own, "label": "BANGCHAK", "options": [{"code": code, "name": code} for code in ("V1", "V2")]}
         document = fake.STATE.db.table(self.push.PURCHASE)["PI-1"]
-        stopped = {"ledger_state": E.HELD, "ledger_reason": self.precheck.mrerp_contracts.CHOICE, "ledger_needed": '[{"kind": "party"}]'}
         parties = lambda: [item for item in self.precheck.check("CO-1", ["P:PI-1"])["documents"][0].get("items") or [] if item["kind"] == "party"]  # noqa: E731
-        with mock.patch.object(self.precheck.mrerp_push, "now_datetime", lambda: datetime.datetime(2026, 10, 20, 1)):
-            for other in (None, "[]", '[{"kind": "mrerp_menu"}]'):
-                document.update({**stopped, "ledger_needed": other})
-                self.assertEqual(parties(), [], other)
-            document.update(stopped)
-            asked, = parties()
-            self.assertEqual([option["code"] for option in asked["options"]], ["V1", "V2"])
-            self.assertEqual(self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "party", "subject": asked["subject"], "value": "V2"}]}), {"saved": 1})
-            with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects: {asked["record_subject"]: "V2"}):
-                self.assertEqual(parties(), [])  # 答过的不再问
+        for other in (None, "[]", '[{"kind": "mrerp_menu"}]'):
+            document["ledger_needed"] = other
+            self.assertEqual(parties(), [], other)
+        document["ledger_needed"] = json.dumps([stored])
+        asked, = parties()
+        self.assertEqual((asked["subject"], [option["code"] for option in asked["options"]]), (subject, ["V1", "V2"]))
+        with self.assertRaises(Exception):
+            self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "party", "subject": subject, "value": "V8"}]})
+        self.assertEqual(self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "party", "subject": subject, "value": "V2"}]}), {"saved": 1})
+        self.assertEqual(self.remembered, [("CO-1", "party", own, "V2")])
+        for told, left in (("V2", 0), ("GONE", 1)):
+            with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects: {own: told}):
+                self.assertEqual(len(parties()), left, told)
 
     def test_the_party_block_takes_the_address_written_on_the_document_then_the_record(self):
         """D-112：交给写账规则的对方带地址、电话：单头写的地址优先，没有用对方档的；都没有不放。"""

@@ -466,7 +466,7 @@ def _observe(connection, account_set, menus, masters):
 
 def party_asked(row, book, body, stopped=False) -> list:
     """导入那一步因对方档停下后要人选的：同步来的主档判得出就用它的题；它还没跟上（刚在 MR.ERP 多出来的档），按停下时存回的候选出。
-    ``stopped``：导入停在这一题上（刚停下的 :func:`_conclude`，之后重判的 :func:`held_on_party`）——候选是这一刻现读的，比同步来的主档新，先按它出题。不然主档还认着一个已经删掉的编码时
+    ``stopped``：导入刚停下（:func:`_conclude`）——候选是这一刻现读的，比同步来的主档新，先按它出题。不然主档还认着一个已经删掉的编码时
     回空题：单停在「要人选」却没有可选的，重试又停。"""
     from pearnly_core.mrerp import masters as master_rules
     from pearnly_core.mrerp.push import known_parties
@@ -483,13 +483,21 @@ def party_asked(row, book, body, stopped=False) -> list:
     return question_context.with_context([question], fields, body["direction"]) if question else found["needed"]
 
 
-def held_on_party(doctype, name) -> bool:
-    """这张此刻停在「要人选」、停下时存的题里有对方档：那次导入现读过 MR.ERP，再判（LINE 出题、待处理与 CC 的卡、收答案）按存回的候选，
-    同 :func:`_conclude`（:func:`party_asked` 的 ``stopped``）。同步来的主档可能还认着旧税号（D-149）。"""
+def held_party(doctype, name, company) -> list | None:
+    """这张此刻停在「要人选」、停下时存在单上的题里有对方档：再判（LINE 出题、待处理与 CC 的卡、收答案）就问存着的那一题，同单据页弹窗；
+    已照它的选项答过的不再问。同步来的主档可能还认着旧税号（D-149），存回的候选也可能是更早别的单留下的，都不拿来重出这一题。
+    不是停在这一题上的回 None（调用方照旧按主档判，:func:`party_asked`）。"""
+    from pearnly_erp_portal.express import choices as express_choices  # 同 :func:`prepare`
+
     row = _row(doctype, name, ["ledger_state", "ledger_reason", "ledger_needed"]) or {}
     if row.get("ledger_state") != express_contracts.HELD or row.get("ledger_reason") != contracts.CHOICE:
-        return False
-    return any(item.get("kind") == "party" for item in json.loads(row.get("ledger_needed") or "[]"))
+        return None
+    asked = [item for item in json.loads(row.get("ledger_needed") or "[]") if item.get("kind") == "party"]
+    if not asked:
+        return None
+    key = lambda item: item.get("record_subject") or item["subject"]  # noqa: E731  答案记在哪个键上，同收答案那处
+    told = express_choices.chosen_many(company, "party", [key(item) for item in asked])
+    return [item for item in asked if told.get(key(item)) not in {option["code"] for option in item.get("options") or ()}]
 
 
 def _conclude(doctype, name, values, prepared, book, company):
