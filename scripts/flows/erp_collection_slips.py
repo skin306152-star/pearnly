@@ -211,6 +211,7 @@ frappe.set_route('pearnly-collections'); await until(()=>pageOf('pearnly-collect
 await clear_filter('pearnly-collections'); await pick_filter('pearnly-collections','ERP Collection','status','!=','failed');
 await listed(()=>day(P().date_from,'2026-02-11')); await listed(()=>day(P().date_to,'2026-02-11')); await listed(()=>day(P().q,{json.dumps(number)}));
 await sleep(1000); await idle(); const rows=last();
+const head=()=>$(cur_page.page).find('.result [data-sort-by="customer_name"]').first(); await listed(()=>head().trigger('click')); window.__slip_head=head;
 const d=await open(); if(!d) return {{error:'no dialog'}};
 const words=f=>d.fields_dict[f].df.options.map(o=>o.label);
 return {{today:frappe.datetime.get_today(),sent:values(d),rows,words:[words('status'),words('source')],
@@ -218,7 +219,7 @@ return {{today:frappe.datetime.get_today(),sent:values(d),rows,words:[words('sta
         {"name": NARROWED, "js": HELP + PICK + """
 const d=window.cur_dialog; if(!d||!d.display) return {error:'no dialog'};
 const out=await pack(d); if(d.display) d.hide(); await sleep(500);
-await listed(()=>day(P().q,'')); await listed(()=>day(P().date_from,'')); await listed(()=>day(P().date_to,'')); await clear_filter('pearnly-collections'); return out;"""},
+await listed(()=>day(P().q,'')); await listed(()=>day(P().date_from,'')); await listed(()=>day(P().date_to,'')); await clear_filter('pearnly-collections'); for(let k=0;k<2;k++) await listed(()=>window.__slip_head().trigger('click')); return out;"""},
     ]
 
 

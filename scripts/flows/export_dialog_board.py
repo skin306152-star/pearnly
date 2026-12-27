@@ -2,7 +2,7 @@
 
 看板：默认看板里建 4 张卡（过期的、明天到期带标签的、没有到期日指给本人的、做完的）；页头搜着别的字再点「导出 Excel」→ 弹窗三格都是全部，
 直接导出是整块看板；成员、标签、到期各选一次，只有对得上的；都不符合的在弹窗里说。
-盘点（有已结束盘点的那套数据）：点「导出」→ 仅显示、仓库都是全部；整份、只看有差异、只看未盘点各一次，与库里逐行对。
+盘点（有已结束盘点的那套数据）：页面上只看未盘点又搜着别的字，点「导出」→ 仅显示、仓库都是全部；整份、只看有差异、只看未盘点各一次，与库里逐行对。
 """
 from __future__ import annotations
 
@@ -82,8 +82,9 @@ return {{shown:all('.pearnly-work-table .dt-row:not(.dt-row-header):not(.dt-row-
         out.append({"name": f"看板 {name}", "js": HEAD + f"{start}const d=await shown_dialog(); await sleep(400); await change(d,{js_value(changes)}); const out=await file(d); if(d.display) d.hide(); await sleep(400); return out;"})
     if params["count"]:
         out.append({"name": "盘点 打开", "shot": True, "js": HEAD + f"""
-await go({params["page"]!r},{params["count"]!r}); await sleep(800); await idle(); const d=await open('导出'); if(!d) return {{error:'no dialog'}};
-return {{values:values(d),labels:labels(d),wide:wide()}};"""})
+await go({params["page"]!r},{params["count"]!r}); await until(()=>field('only')&&field('search'),20000); await field('only').set_value('uncounted'); await field('search').set_value('no such product'); await sleep(900); await idle();
+const page=[field('only').get_value(),field('search').get_value()]; const d=await open('导出'); if(!d) return {{error:'no dialog'}};
+return {{page,values:values(d),labels:labels(d),wide:wide()}};"""})
         for name, changes in ONLY.items():
             start = "" if name == "整份" else "await open('导出'); "
             out.append({"name": f"盘点 {name}", "js": HEAD + f"{start}const d=await shown_dialog(); await change(d,{js_value(changes)}); const out=await file(d); if(d.display) d.hide(); await sleep(400); return out;"})
@@ -114,7 +115,7 @@ def judge(params, results, camera_code=None):
     if params["count"]:
         opened = by.get("盘点 打开") or {}
         found = opened.get("values") or {}
-        checks.append({"case": "count: the dialog opens on everything", "seen": opened, "ok": "only" in found and set(found.values()) == {"all"} and opened.get("wide") is True})
+        checks.append({"case": "count: the page is narrowed, the dialog still opens on everything", "seen": opened, "ok": opened.get("page") == ["uncounted", "no such product"] and "only" in found and set(found.values()) == {"all"} and opened.get("wide") is True})
         for name in ONLY:
             seen, want = by.get(f"盘点 {name}") or {}, params["rows"][name]
             got = _count_rows(seen) if seen.get("b64") else seen

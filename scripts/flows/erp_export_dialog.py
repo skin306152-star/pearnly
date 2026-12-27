@@ -90,10 +90,11 @@ frappe.db.commit()
 stores = warehouses.names_of(co)
 total = {{"purchase": frappe.db.count("Purchase Document", {{"company": co}}),
          "sales": frappe.db.count("ERP Sales Document", {{"company": co}}) + frappe.db.count("ERP Sale", {{"warehouse": ["in", stores]}})}}
+shown = [[row["code"], row["warehouse_name"]] for row in stock.stock_overview(limit=0)]
 held = frappe.db.sql("select product, warehouse, qty_on_hand from `tabERP Stock Balance` where warehouse in %s", (tuple(stores),))
 label = {{row.name: row for row in frappe.get_all("ERP Product", filters={{"name": ["in", [row[0] for row in held]]}}, fields=["name", "code"], limit_page_length=0)}}
 place = {{row.name: row.warehouse_name for row in frappe.get_all("ERP Warehouse", filters={{"name": ["in", stores]}}, fields=["name", "warehouse_name"])}}
-print(json.dumps({{"company": co, "tag": tag, "names": names, "suppliers": suppliers, "total": total,
+print(json.dumps({{"company": co, "tag": tag, "names": names, "suppliers": suppliers, "total": total, "shown": shown,
                   "held": [[product, label[product].code, store, place[store], float(qty)] for product, store, qty in held if product in label],
                   "jobs": frappe.get_all("Pearnly Export", pluck="name", limit_page_length=0)}}))
 """)
@@ -117,7 +118,13 @@ print(json.dumps({{"ok": True}}))
 
 
 HEAD = JS + DIALOG
-FIELD = "const field=n=>cur_page.page.page.fields_dict[n];"
+FIELD = """const field=n=>cur_page.page.page.fields_dict[n];
+// 点列头排序（列表会记住排序），`sorted_by` 看页面自己记的是哪一列
+const head=name=>$(cur_page.page).find(`.result [data-sort-by="${name}"]`).first();
+const sort_by=async name=>{const sent=[]; const seen=(e,x,o)=>sent.push(String(o.url)+String(o.data||'')); $(document).on('ajaxComplete',seen);
+  head(name).trigger('click'); await sleep(900); await idle(); $(document).off('ajaxComplete',seen); window.__sort=[name,sent.some(u=>u.includes('sort_by='+name))];};
+const sorted_by=()=>window.__sort;
+const unsort=async()=>{for(let k=0;k<2;k++){head(window.__sort[0]).trigger('click'); await sleep(700); await idle();}};"""
 
 
 def _filled(changes, params):
@@ -129,12 +136,13 @@ def _documents(kind, params):
     out = [
         {"name": f"{kind} 列表筛着时打开", "shot": True, "js": HEAD + FIELD + PICK + f"""
 await go({route!r}); await until(()=>field('q')&&filter_button({route!r}),20000); await clear_filter({route!r});
-await pick_filter({route!r},{doctype!r},'payment_status','=','paid'); await field('q').set_value('no such document'); await sleep(900); await idle();
+await pick_filter({route!r},{doctype!r},'payment_status','=','paid'); await sort_by('system_no');
+await field('q').set_value('no such document'); await sleep(900); await idle();
 const rows=all('.result .list-row-container').filter(e=>!e.querySelector('.list-row-head')).length;
 const d=await open('导出'); if(!d) return {{error:'no dialog'}};
 return {{rows,values:values(d),labels:labels(d),wide:wide(),kinds:words(d,'doc_kind'),sources:words(d,'source')}};"""},
         {"name": f"{kind} 直接导出", "js": HEAD + "const d=await shown_dialog(); return await file(d);"},
-        {"name": f"{kind} 撤掉列表筛选", "js": HEAD + FIELD + PICK + f"await clear_filter({route!r}); await field('q').set_value(''); await sleep(900); await idle(); return {{}};"},
+        {"name": f"{kind} 撤掉列表筛选", "js": HEAD + FIELD + PICK + f"await clear_filter({route!r}); await field('q').set_value(''); await sleep(900); await idle(); const sorted=sorted_by(); await unsort(); return {{sorted}};"},
     ]
     for name, (changes, _keys) in CHOSEN[kind].items():
         out.append({"name": f"{kind} {name}", "js": HEAD + f"const d=await open('导出'); await change(d,{js_value(_filled(changes, params))}); return await file(d);"})
@@ -166,7 +174,7 @@ def _stock_cases(params) -> dict:
 
 def _stock(params):
     out = [{"name": "库存 列表筛着时打开", "shot": True, "js": HEAD + FIELD + """
-await go('pearnly-inventory'); await until(()=>field('view'),20000); await field('view').set_value('product'); await sleep(900); await idle();
+await go('pearnly-inventory'); await until(()=>field('view'),20000); await sort_by('unit'); await field('view').set_value('product'); await sleep(900); await idle();
 await field('search').set_value('no such product'); await sleep(900); await idle();
 const rows=all('.result .list-row-container').filter(e=>!e.querySelector('.list-row-head')).length;
 const d=await open('导出'); if(!d) return {error:'no dialog'};
@@ -177,7 +185,7 @@ return {rows,values:values(d),labels:labels(d),wide:wide(),operators:words(d,'qt
     out.append({"name": "库存 只选比较符", "js": HEAD + """const d=await open('导出'); await change(d,{qty_op:'>'}); const n=window.__exports.length;
 d.get_primary_btn().click(); await sleep(1200); const out={sent:window.__exports.length-n,open:d.display}; all('.modal.show .btn-modal-close').at(-1)?.click(); await sleep(400);
 if(d.display) d.hide(); await sleep(400); return out;"""})
-    out.append({"name": "库存 列表还原", "js": HEAD + FIELD + "await field('search').set_value(''); await field('view').set_value('position'); await sleep(900); await idle(); return {};"})
+    out.append({"name": "库存 列表还原", "js": HEAD + FIELD + "await field('search').set_value(''); await field('view').set_value('position'); await sleep(900); await idle(); const sorted=sorted_by(); await unsort(); return {sorted};"})
     return out
 
 
@@ -214,6 +222,10 @@ def _document_checks(kind, params, by):
     checks.append({"case": f"{kind}: exported as opened, it is every document of the company, made in the background",
                    "seen": {"rows": len(ids), "want": params["total"][kind], **{key: whole.get(key) for key in ("status", "background", "open", "said")}},
                    "ok": len(ids) == len(set(ids)) == params["total"][kind] and set(names.values()) <= set(ids) and whole.get("background") is True and whole.get("open") is False})
+    order = ["bulk" if name not in names.values() else next(key for key, value in names.items() if value == name) for name in ids if name.startswith("EXD")]
+    order = "".join(key for key in order if key != "bulk") if order[:BULK] == ["bulk"] * BULK else order[:5]
+    checks.append({"case": f"{kind}: the newest first, not the order the list was sorted in", "seen": [order, by.get(f"{kind} 撤掉列表筛选")],
+                   "ok": order in ("dcab", "dcba") and (by.get(f"{kind} 撤掉列表筛选") or {}).get("sorted") == ["system_no", True]})
     mine = [name for name in ids if name in lines and name.startswith("EXD")]
     checks.append({"case": f"{kind}: every document has its own line", "seen": len(mine),
                    "ok": len(mine) == BULK + len(names) and all(f"line of {name}" in lines[name] and "2.5" in lines[name] for name in mine)})
@@ -238,6 +250,12 @@ def _stock_rows(seen) -> list:
     return sorted((row[1], row[5], float(row[7] or 0)) for row in lines[1:])
 
 
+def _stock_order(seen) -> list:
+    import base64
+
+    return [[row[1], row[5]] for row in csv.reader(io.StringIO(base64.b64decode(seen["b64"]).decode("utf-8-sig")))][1:]
+
+
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     checks = _document_checks("purchase", params, by) + _document_checks("sales", params, by)
@@ -251,6 +269,9 @@ def judge(params, results, camera_code=None):
         want = [tuple(row) for row in want]
         ok = got == want if want else seen.get("said") == "没有可显示的内容"
         checks.append({"case": f"stock: {name}", "seen": got if len(got) < 12 else len(got), "expect": want if len(want) < 12 else len(want), "ok": ok})
+    whole, back = by.get("库存 直接导出") or {}, by.get("库存 列表还原") or {}
+    checks.append({"case": "stock: its own order, not the one the list was sorted in", "seen": back,
+                   "ok": back.get("sorted") == ["unit", True] and bool(whole.get("b64")) and _stock_order(whole) == params["shown"]})
     half = by.get("库存 只选比较符") or {}
     checks.append({"case": "stock: a comparison without a number is not sent", "seen": half, "ok": half == {"sent": 0, "open": True}})
     card, done = by.get("收发存 页头改过日期") or {}, by.get("收发存 导出后还原") or {}
