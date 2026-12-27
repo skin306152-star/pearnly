@@ -434,7 +434,8 @@ def lease(context, body):
         # 做的选择（`operator_controls`，1.12.23 起，按连接 + 电脑记）：带下去由电脑核框后点
         version = frappe.db.get_value(devices.DOCTYPE, device, 'companion_version') if device else ''
         return _value(queue_contracts.lease_response, jobs, requested_refresh,
-                      request_wake.take("cw:" + credential.connection),
+                      any([request_wake.take("cw:" + credential.connection),  # 两个标记都要取走，不短路
+                           request_wake.take(f"cw:{credential.connection}:{device}")]),
                       operator_controls.take(f"cw:{credential.connection}:{device}", version or ''))
 
 

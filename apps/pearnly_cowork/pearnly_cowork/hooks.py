@@ -687,6 +687,9 @@ cowork_reader_device_moved = ["pearnly_cowork.folder_intake.readers.moved",
                               "pearnly_cowork.push.native.service.reroute"]
 # 一台电脑要退役（「电脑」列表移除、没人认领的旧电脑密钥用完）：冻结给它、还在排队的定时任务推送记录转人工（`push.no_writer`），
 # 不永远排着（ADR-021 第 51、53 条，10-16 审查）
+# 远程控制（ADR-030）：Cowork 的电脑走连接通道
+pearnly_remote_channel = "pearnly_cowork.companion.remote"
+
 cowork_device_retiring = ["pearnly_cowork.push.native.service.release_route"]
 # 一台电脑在一条连接上断开（CC 桌面版「断开连接」，电脑没退役）：钉给它、还在排队的代录单转人工，不永远排着（12-22）
 cowork_device_left = ["pearnly_cowork.push.native.service.release_operators"]

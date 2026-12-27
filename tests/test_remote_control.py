@@ -1,0 +1,276 @@
+"""远程控制（`pearnly_core.remote`，ADR-030）的离线检查，走真的共用机器通道（`cc_desktop` 替身）：
+
+- 绑定：票只认同站点同一个人、只用一次；绑定认到这一部手机；
+- 连接：走现有的领取通道与唤醒标记；连接信息只给一次；没绑、换了手机、停用、解绑、过时的都不给；
+- 断开：手机退出、电脑断开、解绑、停用、账号停用都会叫电脑关掉；
+- 解绑别的电脑、别人的手机都不行。
+"""
+import base64
+import hashlib
+import pathlib
+import sys
+import tempfile
+import types
+import unittest
+from datetime import timedelta
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "apps/pearnly_core")]
+
+import cc_desktop_fake as fake  # noqa: E402
+
+frappe = fake.install()
+
+from pearnly_core.cc_desktop import devices, documents as channel_documents, request_wake, requests  # noqa: E402
+from pearnly_core.execution import state as execution_state  # noqa: E402
+from pearnly_core.remote import access, documents, rules, service, tickets  # noqa: E402
+
+SITE = "testerp.localhost"
+KEY = "a" * 43
+OTHER_KEY = "b" * 43
+PHONE, OTHER_PHONE = "p" * 43, "q" * 43
+PUBLIC = base64.b64encode(b"\x04" + b"k" * 64).decode()
+IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X)"
+
+
+class Store:
+    def __init__(self):
+        self.values = {}
+
+    def make_key(self, key):
+        return key
+
+    def set(self, key, value, ex=None):
+        self.values[key] = value
+
+    def smembers(self, _key):
+        return set()
+
+    def eval(self, _script, _count, key):
+        return self.values.pop(key, None)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        fake.reset(self.tmp.name)
+        for doctype in documents.DOCTYPES:
+            fake.STATE.controllers[doctype] = fake._Controller(channel_documents)
+        fake.STATE.users = {name: {"enabled": 1, "full_name": name} for name in ("boss@x", "staff@x")}
+        fake.STATE.hooks["pearnly_cc_desktop"] = {"allowed": ["t.allowed"], "kinds": ["express_masters"]}
+        fake.STATE.attrs["t.allowed"] = lambda user: True
+        self.store = Store()
+        self.told = []
+        for patcher in (mock.patch.object(execution_state, "store", lambda: self.store),
+                        mock.patch.object(frappe, "conf", {"pearnly_remote_relay_url": "https://relay.example", "pearnly_remote_relay_token": "t"},
+                                          create=True),
+                        mock.patch.object(frappe, "publish_realtime", lambda *a, **k: self.told.append((a, k)), create=True),
+                        mock.patch.object(service, "_people", lambda users: {user: user for user in users})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        frappe.session.user = "boss@x"
+        self.device = self.computer(KEY)
+        self.context = devices.Context(SITE, self.device, "boss@x")
+
+    def computer(self, key):
+        device = devices.register("r", key, "OFFICE-PC")["device"]
+        frappe.db.set_value(channel_documents.DEVICE, device, "last_seen_at", devices.now())
+        return device
+
+    def bind(self, phone=PHONE, user="boss@x"):
+        frappe.session.user = user
+        return service.bind(service.ticket(KEY)["ticket"], phone, IPHONE)["computer"]
+
+    def lease(self, context=None):
+        return requests.lease_next(context or self.context, {"version": "1.13.0", "kinds": ["remote_control"], "device": "PC"})["request"]
+
+    def answer(self, request, content=b'{"sealed":"x"}'):
+        return requests.complete(self.context, {
+            "request": request["id"], "handle": request["handle"], "ok": True, "offset": 0, "final": True,
+            "content": base64.b64encode(content).decode(), "size": len(content), "sha256": hashlib.sha256(content).hexdigest(), "meta": {}})
+
+    def connected(self):
+        binding = self.bind()
+        session = service.connect(binding, PHONE, PUBLIC)["session"]
+        self.answer(self.lease())
+        self.assertEqual(service.offer(session, PHONE)["status"], "ready")
+        return binding, session
+
+    def closing(self, session):
+        found = self.lease()
+        self.assertEqual((found["params"]["action"], found["params"]["session"]), ("close", session))
+
+
+class Binding(Base):
+    def test_the_ticket_works_once_for_the_same_person_only(self):
+        ticket = service.ticket(KEY)["ticket"]
+        self.assertNotIn(ticket, str(self.store.values))  # 只存摘要
+        frappe.session.user = "staff@x"
+        with self.assertRaises(rules.RemoteError):
+            service.bind(ticket, PHONE, IPHONE)
+        frappe.session.user = "boss@x"
+        with self.assertRaises(rules.RemoteError):
+            service.bind(ticket, PHONE, IPHONE)  # 别人试过一次也作废
+        self.assertEqual(service.computers(PHONE), [])
+
+    def test_scanning_twice_keeps_one_row_and_lists_the_computer(self):
+        first = self.bind()
+        self.assertEqual(self.bind(), first)
+        shown = service.computers(PHONE)
+        self.assertEqual([(row["id"], row["name"], row["online"]) for row in shown], [(first, "OFFICE-PC", True)])
+        self.assertEqual([row["label"] for row in service.computer(KEY)["phones"]], ["iPhone"])
+
+    def test_the_same_account_on_another_phone_sees_nothing_and_cannot_connect(self):
+        binding = self.bind()
+        self.assertEqual(service.computers(OTHER_PHONE), [])
+        for call in (lambda: service.connect(binding, OTHER_PHONE, PUBLIC), lambda: service.remove(binding, OTHER_PHONE),
+                     lambda: service.connect(binding, "", PUBLIC)):
+            with self.assertRaises(frappe.PermissionError):
+                call()
+
+    def test_another_person_cannot_use_a_binding(self):
+        binding = self.bind()
+        frappe.session.user = "staff@x"
+        with self.assertRaises(frappe.PermissionError):
+            service.connect(binding, PHONE, PUBLIC)
+
+    def test_a_computer_only_unbinds_its_own_phones(self):
+        binding = self.bind()
+        self.computer(OTHER_KEY)
+        service.unbind_here(OTHER_KEY, binding)
+        self.assertEqual(len(service.computers(PHONE)), 1)
+        service.unbind_here(KEY, binding)
+        self.assertEqual(service.computers(PHONE), [])
+
+    def test_removed_computers_and_offline_ones(self):
+        binding = self.bind()
+        frappe.db.set_value(channel_documents.DEVICE, self.device, "last_seen_at", devices.now() - timedelta(minutes=10))
+        self.assertFalse(service.computers(PHONE)[0]["online"])
+        self.assertEqual(service.connect(binding, PHONE, PUBLIC), {"reason": "offline"})
+        frappe.db.set_value(channel_documents.DEVICE, self.device, "retired_at", devices.now())
+        self.assertEqual(service.computers(PHONE), [])
+
+    def test_an_unknown_computer_gets_no_ticket(self):
+        for key in (OTHER_KEY, "short", None):
+            with self.assertRaises(Exception):
+                service.ticket(key)
+
+
+class Connecting(Base):
+    def test_one_connection_from_tap_to_picture(self):
+        binding = self.bind()
+        made = service.connect(binding, PHONE, PUBLIC)
+        self.assertTrue(request_wake.take(self.device))  # 搭在领单回复里叫醒，不另开查询
+        self.assertEqual(service.offer(made["session"], PHONE), {"status": "waiting"})
+        request = self.lease()
+        self.assertEqual((request["params"]["action"], request["params"]["key"], request["params"]["relay"]["url"]),
+                         ("open", PUBLIC, "https://relay.example"))
+        self.answer(request)
+        self.assertEqual(service.offer(made["session"], PHONE), {"status": "ready", "offer": '{"sealed":"x"}'})
+        self.assertEqual(service.offer(made["session"], PHONE)["status"], "failed")  # 只给一次
+        self.assertEqual(frappe.get_all(channel_documents.REQUEST), [])  # 取走即删
+        self.assertEqual(service.computer(KEY)["active"]["label"], "iPhone")
+        self.assertEqual(service.alive(made["session"], PHONE, "direct"), {"ok": True})
+
+    def test_another_computer_never_gets_the_request(self):
+        binding = self.bind()
+        other = self.computer(OTHER_KEY)
+        service.connect(binding, PHONE, PUBLIC)
+        self.assertIsNone(self.lease(devices.Context(SITE, other, "boss@x")))
+
+    def test_unbound_disabled_or_stale_before_the_computer_asks(self):
+        binding = self.bind()
+        service.connect(binding, PHONE, PUBLIC)
+        documents.remove(documents.BINDING, binding)
+        self.assertIsNone(self.lease())
+        binding = self.bind()
+        session = service.connect(binding, PHONE, PUBLIC)["session"]
+        frappe.db.set_value(documents.SESSION, session, "requested_at", devices.now() - timedelta(seconds=rules.CONNECT_SECONDS + 1))
+        self.assertIsNone(self.lease())
+        self.assertEqual(service.offer(session, PHONE)["status"], "failed")
+
+    def test_the_reason_a_computer_gives_reaches_the_phone(self):
+        session = service.connect(self.bind(), PHONE, PUBLIC)["session"]
+        request = self.lease()
+        requests.complete(self.context, {"request": request["id"], "handle": request["handle"], "ok": False, "code": "remote_off"})
+        self.assertEqual(service.offer(session, PHONE), {"status": "failed", "reason": "remote_off"})
+
+    def test_someone_else_controlling_is_not_kicked_but_the_same_person_is_replaced(self):
+        binding, session = self.connected()
+        theirs = self.bind(OTHER_PHONE, "staff@x")
+        self.assertEqual(service.connect(theirs, OTHER_PHONE, PUBLIC), {"reason": "in_use"})
+        frappe.session.user = "boss@x"
+        self.assertIn("session", service.connect(binding, PHONE, PUBLIC))
+        self.assertEqual(service.alive(session, PHONE), {"ok": False})
+
+    def test_no_relay_means_no_entry_and_no_connection(self):
+        binding = self.bind()
+        self.assertEqual(access.declared(), {"remote": access.API})
+        frappe.conf.clear()
+        self.assertEqual(access.declared(), {})
+        self.assertEqual(service.connect(binding, PHONE, PUBLIC), {"reason": "unavailable"})
+
+
+class Ending(Base):
+    def test_every_way_out_tells_the_computer(self):
+        for leave in (lambda binding, session: service.end(session, PHONE),
+                      lambda binding, session: service.disconnect_here(KEY),
+                      lambda binding, session: service.unbind_here(KEY, binding),
+                      lambda binding, session: service.disable_here(KEY),
+                      lambda binding, session: service.remove(binding, PHONE),
+                      lambda binding, session: service.user_changed(types.SimpleNamespace(name="boss@x", enabled=0))):
+            binding, session = self.connected()
+            leave(binding, session)
+            self.closing(session)
+            self.assertEqual(service.alive(session, PHONE), {"ok": False})
+            for name in frappe.get_all(channel_documents.REQUEST, pluck="name"):
+                requests.drop(name)
+
+    def test_a_disabled_account_loses_its_phones(self):
+        self.bind()
+        service.user_changed(types.SimpleNamespace(name="boss@x", enabled=1))
+        self.assertEqual(len(service.computers(PHONE)), 1)
+        service.user_changed(types.SimpleNamespace(name="boss@x", enabled=0))
+        self.assertEqual(service.computers(PHONE), [])
+
+    def test_file_changes_are_noted_by_the_connected_phone_only(self):
+        _binding, session = self.connected()
+        service.note(session, PHONE, "delete", "C:\\temp\\a.txt")
+        self.assertIn("delete C:\\temp\\a.txt", frappe.db.get_value(documents.SESSION, session, "actions"))
+        with self.assertRaises(frappe.PermissionError):
+            service.note(session, OTHER_PHONE, "delete", "C:\\b")
+        with self.assertRaises(rules.RemoteError):
+            service.note(session, PHONE, "read", "C:\\b")
+
+    def test_records_are_kept_ninety_days(self):
+        _binding, session = self.connected()
+        service.sweep()
+        self.assertTrue(frappe.db.get_value(documents.SESSION, session, "name"))
+        frappe.db.set_value(documents.SESSION, session, "requested_at", devices.now() - timedelta(days=rules.KEEP_DAYS + 1))
+        service.sweep()
+        self.assertFalse(frappe.db.get_value(documents.SESSION, session, "name"))
+
+
+class Rules(unittest.TestCase):
+    def test_phone_names(self):
+        android = "Mozilla/5.0 (Linux; Android 15; SM-A146P Build/AP3A) AppleWebKit/537.36 Mobile"
+        reduced = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Mobile"
+        self.assertEqual([rules.phone_label(value) for value in (IPHONE, android, reduced, "", None)],
+                         ["iPhone", "SM-A146P", "Android", "", ""])
+
+    def test_keys_and_actions(self):
+        for bad in ("", None, "x", base64.b64encode(b"\x02" + b"k" * 64).decode()):
+            with self.assertRaises(rules.RemoteError):
+                rules.public_key(bad)
+        self.assertEqual(rules.phone_digest(SITE, "short"), "")
+        text = ""
+        for index in range(rules.MAX_ACTIONS + 5):
+            text = rules.add_action(text, "delete", f"C:\\{index}", devices.now())
+        self.assertEqual(len(text.splitlines()), rules.MAX_ACTIONS)
+        self.assertFalse(tickets.valid("rcb_short"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,75 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "user",
+  "device",
+  "phone_digest",
+  "phone_label",
+  "bound_at",
+  "last_used_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "device",
+   "fieldtype": "Data",
+   "label": "Computer",
+   "read_only": 1,
+   "length": 140,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "phone_digest",
+   "fieldtype": "Data",
+   "label": "Phone Digest",
+   "read_only": 1,
+   "length": 64,
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "phone_label",
+   "fieldtype": "Data",
+   "label": "Phone",
+   "read_only": 1,
+   "length": 60
+  },
+  {
+   "fieldname": "bound_at",
+   "fieldtype": "Datetime",
+   "label": "Linked At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_used_at",
+   "fieldtype": "Datetime",
+   "label": "Last Used At",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-27 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Pearnly Core",
+ "name": "Pearnly Remote Phone",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

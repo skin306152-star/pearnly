@@ -1,0 +1,287 @@
+"""远程控制的服务（ADR-030）：绑定手机、列出我的电脑、发起与结束一次连接、解绑、停用。
+
+谁能做什么一律在这里核，不靠页面隐藏：
+
+- 电脑这一边（CC 桌面版里的页面）：带本机设备密钥证明自己在这台电脑上，能发绑定票、看谁绑了这台、解绑、停用；
+- 手机这一边：只看得到、连得上「本人 + 这部手机」绑过的电脑。同一个账号在别的手机上登录，看不到也连不上；
+- 连接信息由电脑用手机这一次的公钥加密，取一次即删；服务端不存密码。
+"""
+from datetime import timedelta
+
+import frappe
+from frappe import _
+
+from pearnly_core.cc_desktop import devices as clock
+from pearnly_core.remote import access, channel, documents, rules, tickets
+
+BINDING, SESSION = documents.BINDING, documents.SESSION
+EVENT = "pearnly_remote"
+_SESSION_FIELDS = ["name", "binding", "user", "device", "phone_label", "status", "request", "requested_at", "connected_at", "alive_at"]
+
+
+def _refuse():
+    frappe.throw(_("Not Permitted"), frappe.PermissionError)
+
+
+def _user() -> str:
+    user = frappe.session.user
+    if not access.enabled(user):
+        _refuse()
+    return user
+
+
+def _here(device_key) -> str:
+    """电脑这一边：本机设备密钥 → 这台电脑。"""
+    _user()
+    device = channel.current().device_of(device_key)
+    if not device:
+        frappe.throw(_("remote.not_connected"))
+    return device
+
+
+def _live(filters) -> list:
+    now = clock.now()
+    rows = frappe.get_all(SESSION, filters={**filters, "status": ["in", list(rules.LIVE)]}, fields=_SESSION_FIELDS,
+                          limit_page_length=200)
+    return [row for row in rows if rules.live(row.status, row.requested_at, row.alive_at, now)]
+
+
+def _tell(device, user):
+    """告诉这个人开着的页面：这台电脑的绑定或连接变了（页面自己再取一次）。"""
+    frappe.publish_realtime(EVENT, {"device": device}, user=user, after_commit=True)
+
+
+def _close(row, reason, *, tell_computer=True):
+    doc = frappe.get_doc(SESSION, row.name, for_update=True)
+    if doc.status not in rules.LIVE:
+        return
+    request = doc.request
+    doc.update({"status": "ended", "ended_at": clock.now(), "end_reason": reason, "request": None})
+    documents.persist(doc)
+    way = channel.current()
+    if request:
+        way.drop(request)
+    if tell_computer:
+        way.send(doc.device, "remote-close:" + doc.name, {"action": rules.CLOSE, "session": doc.name}, doc.user)
+    _tell(doc.device, doc.user)
+
+
+# ── 电脑这一边 ────────────────────────────────────────────────────────────────
+
+
+def ticket(device_key) -> dict:
+    device = _here(device_key)
+    value = tickets.issue(site=frappe.local.site, device=device, user=frappe.session.user)
+    return {"ticket": value, "expires_in": tickets.TTL_SECONDS}
+
+
+def computer(device_key) -> dict:
+    """这台电脑被谁绑了、此刻有没有人在控制。"""
+    device = _here(device_key)
+    rows = frappe.get_all(BINDING, filters={"device": device}, fields=["name", "user", "phone_label", "bound_at", "last_used_at"],
+                          order_by="bound_at desc", limit_page_length=200)
+    active = next((row for row in _live({"device": device}) if row.status == "connected"), None)
+    people = _people([row.user for row in rows] + ([active.user] if active else []))
+    return {"device": device,
+            "phones": [{"id": row.name, "label": row.phone_label or "", "person": people.get(row.user) or row.user,
+                        "bound_at": _iso(row.bound_at), "last_used_at": _iso(row.last_used_at)} for row in rows],
+            "active": {"session": active.name, "label": active.phone_label or "", "person": people.get(active.user) or active.user,
+                       "since": _iso(active.connected_at)} if active else None}
+
+
+def unbind_here(device_key, binding) -> dict:
+    device = _here(device_key)
+    _unbind(frappe.db.get_value(BINDING, {"name": rules.name(binding), "device": device}, ["name", "user", "device"], as_dict=True),
+            "unbound_on_computer")
+    return {"ok": True}
+
+
+def disconnect_here(device_key) -> dict:
+    device = _here(device_key)
+    for row in _live({"device": device}):
+        _close(row, "ended_on_computer")  # loop-query: 一台电脑同时在进行的连接，通常一件
+    return {"ok": True}
+
+
+def disable_here(device_key) -> dict:
+    """停用这台电脑的远程控制：断开正在进行的，删掉全部绑定。"""
+    device = _here(device_key)
+    for row in frappe.get_all(BINDING, filters={"device": device}, fields=["name", "user", "device"], limit_page_length=0):  # bounded: 要删全部，都是逐部扫码绑出来的，通常几行
+        _unbind(row, "disabled_on_computer")  # loop-query: 绑在这一台上的手机，人手一部扫出来的，通常几部
+    return {"ok": True}
+
+
+def _unbind(row, reason):
+    if not row:
+        return  # 已经解绑过：当成做完了
+    for session in _live({"binding": row.name}):
+        _close(session, reason)  # loop-query: 一部手机同时在进行的连接，至多一件
+    documents.remove(BINDING, row.name)
+    _tell(row.device, row.user)
+
+
+# ── 手机这一边 ────────────────────────────────────────────────────────────────
+
+
+def bind(ticket_value, phone, agent) -> dict:
+    """扫了电脑上的码：登录的是同一个账号才绑得上。``phone`` 是这部手机的 Cookie 值（调用方备好）。"""
+    user = _user()
+    digest = rules.phone_digest(frappe.local.site, phone)
+    if not digest:
+        raise rules.RemoteError()
+    device = tickets.redeem(ticket_value, site=frappe.local.site, user=user)
+    shown = channel.current().info([device]) if device else {}
+    if device not in shown:
+        raise rules.RemoteError("remote.ticket_invalid")
+    key = {"user": user, "device": device, "phone_digest": digest}
+    found = frappe.db.get_value(BINDING, key, "name")
+    if not found:
+        found = rules.new_name()
+        documents.new(BINDING, found, {**key, "phone_label": rules.phone_label(agent), "bound_at": clock.now()})
+    _tell(device, user)
+    return {"computer": found, "name": shown[device]["label"]}
+
+
+def computers(phone) -> list:
+    user, digest = _user(), rules.phone_digest(frappe.local.site, phone)
+    if not digest:
+        return []
+    rows = frappe.get_all(BINDING, filters={"user": user, "phone_digest": digest}, fields=["name", "device", "bound_at"],
+                          order_by="bound_at", limit_page_length=200)
+    shown = channel.current().info([row.device for row in rows])
+    found = [{"id": row.name, "name": shown[row.device]["label"], "online": bool(shown[row.device]["online"]),
+              "last_seen": _iso(shown[row.device]["last_seen"])} for row in rows if row.device in shown]
+    return sorted(found, key=lambda row: (not row["online"], row["name"].casefold()))
+
+
+def _mine(binding, phone):
+    row = frappe.db.get_value(BINDING, {"name": rules.name(binding), "user": _user(),
+                                        "phone_digest": rules.phone_digest(frappe.local.site, phone) or "-"},
+                              ["name", "user", "device", "phone_label"], as_dict=True)
+    if not row:
+        _refuse()
+    return row
+
+
+def remove(binding, phone) -> dict:
+    _unbind(_mine(binding, phone), "removed_on_phone")
+    return {"ok": True}
+
+
+def connect(binding, phone, key) -> dict:
+    """手机点了一台电脑。回 ``{session, relay}``，或 ``{reason}``（offline / in_use / unavailable）。"""
+    row, key = _mine(binding, phone), rules.public_key(key)
+    route = access.relay()
+    if not route["url"]:
+        return {"reason": "unavailable"}
+    way = channel.current()
+    if not (way.info([row.device]).get(row.device) or {}).get("online"):
+        return {"reason": "offline"}
+    for other in _live({"device": row.device}):
+        if other.user != row.user:
+            return {"reason": "in_use"}
+        _close(other, "replaced", tell_computer=False)  # loop-query: 同一台电脑至多一两件；本人换了手机或重连：电脑收到新请求会自己换掉旧的
+    moment, name = clock.now(), rules.new_name()
+    documents.new(SESSION, name, {"binding": row.name, "user": row.user, "device": row.device, "phone_label": row.phone_label,
+                                  "status": "requested", "requested_at": moment})
+    request = way.send(row.device, "remote:" + name, {"action": rules.OPEN, "session": name, "key": key, "relay": route,
+                                                     "phone": row.phone_label or ""}, row.user)
+    if not request:
+        _close(frappe._dict(name=name), "not_sent", tell_computer=False)
+        return {"reason": "offline"}
+    doc = frappe.get_doc(SESSION, name, for_update=True)
+    doc.request = request
+    documents.persist(doc)
+    binding_doc = frappe.get_doc(BINDING, row.name, for_update=True)
+    binding_doc.last_used_at = moment
+    documents.persist(binding_doc)
+    return {"session": name, "relay": route}
+
+
+def _session(session, phone):
+    row = frappe.db.get_value(SESSION, rules.name(session), _SESSION_FIELDS, as_dict=True)
+    if not row or row.user != _user():
+        _refuse()
+    bound = frappe.db.get_value(BINDING, row.binding, ["name", "phone_digest"], as_dict=True)
+    return row, bool(bound and bound.phone_digest == rules.phone_digest(frappe.local.site, phone))
+
+
+def offer(session, phone) -> dict:
+    """手机等电脑交回连接信息：``waiting`` / ``ready``（带密文，只给这一次）/ ``failed``（带原因）。"""
+    row, bound = _session(session, phone)
+    if not bound:
+        return {"status": "failed", "reason": "removed"}
+    if row.status != "requested":
+        return {"status": "failed", "reason": "ended"}
+    way = channel.current()
+    state, code = way.state(row.request)
+    if state == "done":
+        content = way.take(row.request)
+        if content:
+            doc = frappe.get_doc(SESSION, row.name, for_update=True)
+            moment = clock.now()
+            doc.update({"status": "connected", "request": None, "connected_at": moment, "alive_at": moment})
+            documents.persist(doc)
+            _tell(row.device, row.user)
+            return {"status": "ready", "offer": content.decode("utf-8")}
+        state = "failed"
+    if state in ("requested", "leased") and rules.live(row.status, row.requested_at, None, clock.now()):
+        return {"status": "waiting"}
+    _close(row, code or "no_answer", tell_computer=state == "leased")
+    return {"status": "failed", "reason": code or "no_answer"}
+
+
+def alive(session, phone, link=None) -> dict:
+    """连着的时候手机定时报一次；回 ``ok: false`` 就是已经不许连了，手机自己退出（电脑那边另收到关闭）。"""
+    row, bound = _session(session, phone)
+    if not bound or row.status != "connected":
+        return {"ok": False}
+    frappe.db.set_value(SESSION, row.name, {"alive_at": clock.now(), **({"link": link} if link in rules.LINKS else {})},
+                        update_modified=False)
+    return {"ok": True}
+
+
+def end(session, phone) -> dict:
+    row, _bound = _session(session, phone)
+    _close(row, "ended_on_phone")
+    return {"ok": True}
+
+
+def note(session, phone, action, path) -> dict:
+    """删除、覆盖文件记进这次连接的记录（只记动作与路径）。"""
+    row, bound = _session(session, phone)
+    if not bound or row.status != "connected":
+        _refuse()
+    doc = frappe.get_doc(SESSION, row.name, for_update=True)
+    doc.actions = rules.add_action(doc.actions, action, path, clock.now())
+    documents.persist(doc)
+    return {"ok": True}
+
+
+# ── 站点里别处的变化 ──────────────────────────────────────────────────────────
+
+
+def user_changed(doc, method=None):
+    """账号停用：断开他正在进行的连接，删掉他的全部绑定（``User.on_update``）。"""
+    if doc.enabled:
+        return
+    for row in frappe.get_all(BINDING, filters={"user": doc.name}, fields=["name", "user", "device"], limit_page_length=0):  # bounded: 要删全部，都是逐部扫码绑出来的，通常几行
+        _unbind(row, "user_disabled")  # loop-query: 一个人绑的电脑，逐台扫码绑的，通常几台
+
+
+def sweep():
+    """（每天）连接记录留 KEEP_DAYS 天。"""
+    edge = clock.now() - timedelta(days=rules.KEEP_DAYS)
+    for name in frappe.get_all(SESSION, filters={"requested_at": ["<", edge]}, pluck="name", limit=5000):
+        documents.remove(SESSION, name)
+    frappe.db.commit()
+
+
+def _people(users) -> dict:
+    from pearnly_core.account import names
+
+    return names.display_names(users)
+
+
+def _iso(value):
+    return value.isoformat(timespec="seconds") + "Z" if value else ""

@@ -391,6 +391,8 @@
     "pearnly_oidc_password_check_client_id": "Keycloak 改密校验客户端",
     "pearnly_oidc_password_check_client_secret": "Keycloak 改密校验密钥",
     "pearnly_product": "租户所属产品",
+    "pearnly_remote_relay_url": "远程控制（ADR-030）：自建中转的地址，全平台一份；没配就没有远程控制入口",
+    "pearnly_remote_relay_token": "远程控制（ADR-030）：连自建中转用的令牌，全平台一份，只存站点配置、不进仓库",
     "pearnly_production_target": "控制面：生产目标",
     "pearnly_public_port": "控制面：公开端口",
     "pearnly_public_scheme": "控制面：公开协议",

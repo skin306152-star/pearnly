@@ -880,8 +880,8 @@ class PoolRequestTests(unittest.TestCase):
         self.assertEqual(local, {"account_set": "S:\\A", "account_root": "S:\\", "period": "2026-09"})
         self.assertEqual(params["account_set"], "\\\\nas\\a")  # 原件不动
         self.assertEqual(contracts.localize(params, ""), params)  # 没有写法不编
-        self.assertEqual(set(contracts.ACCOUNT_KINDS) | set(contracts.FOLDER_KINDS) | set(contracts.LOG_KINDS),
-                         set(contracts.KINDS))
+        self.assertEqual(set(contracts.ACCOUNT_KINDS) | set(contracts.FOLDER_KINDS) | set(contracts.LOG_KINDS)
+                         | set(contracts.REMOTE_KINDS), set(contracts.KINDS))
         # 取日志（NLT #9）只认电脑
         self.assertEqual(contracts.target("companion_logs", "PC1", "K"), ("PC1", ""))
 
@@ -915,6 +915,29 @@ class PoolRequestTests(unittest.TestCase):
         with self._logs_module(set()):  # 建好之后被取消管理员：电脑来领时按无权关掉
             self.assertIsNone(self.lease("CRED-2", ("companion_logs",))["request"])
             self.assertEqual(self.db.rows[later["request"]].status, "failed")
+
+    def test_remote_control_goes_only_to_the_linked_computer_while_the_phone_may_still_connect(self):
+        """远程控制（ADR-030）：只派给绑过的那台、只叫醒那台；领的时候手机已解绑就不交。发起人由 `pearnly_core.remote` 给。"""
+        allowed, asked = [True], []
+        module = types.ModuleType("pearnly_core.remote.access")
+        module.ready = lambda actor, device, params, now: asked.append((actor, device, params)) or allowed[0]
+        package = types.ModuleType("pearnly_core.remote")
+        package.access, package.__path__ = module, []
+        with mock.patch.dict(sys.modules, {"pearnly_core.remote": package, "pearnly_core.remote.access": module}), \
+                mock.patch.object(self.service.request_wake, "ring") as ring:
+            made = self.service.create("remote_control", "C1", {"action": "open"}, "remote:k1", target_device="PC2", actor="boss@x")
+            ring.assert_called_once_with(["cw:C1:PC2"])
+            kinds = ("remote_control",)
+            self.assertIsNone(self.lease("CRED-1", kinds)["request"])
+            self.assertEqual(self.lease("CRED-2", kinds)["request"]["id"], made["request"])
+            self.assertEqual(asked, [("boss@x", "PC2", {"action": "open"})])
+            later = self.service.create("remote_control", "C1", {"action": "open"}, "remote:k2", target_device="PC2", actor="boss@x")
+            allowed[0] = False
+            self.assertIsNone(self.lease("CRED-2", kinds)["request"])
+            self.assertEqual(self.db.rows[later["request"]].status, "failed")
+            for bad in ({"actor": "boss@x"}, {"target_device": "PC2"}):  # 没说是哪台、没说是谁：不建
+                with self.assertRaises(Exception):
+                    self.service.create("remote_control", "C1", {}, "remote:k3", **bad)
 
     def test_a_folder_request_goes_only_to_the_computer_holding_the_root(self):
         made = self.service.create("folder_list", "C1", {"root_id": "r"}, "folder_list:k1", target_device="PC2")

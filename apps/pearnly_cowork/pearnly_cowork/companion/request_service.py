@@ -102,7 +102,8 @@ def _same(row, actor, connection, kind) -> bool:
     return (row.connection, row.kind) == (connection, kind) and (contracts.shared(kind) or row.actor == actor)
 
 
-def create(kind, connection, params, request_key, *, target_device="", account_key="") -> dict:
+def create(kind, connection, params, request_key, *, target_device="", account_key="", actor=None) -> dict:
+    """``actor`` 只有远程控制用（由 `pearnly_core.remote` 给）；别的种类一律是当前登录的人。"""
     try:
         kind = contracts.kind(kind)
         key = contracts.request_key(request_key)
@@ -114,7 +115,12 @@ def create(kind, connection, params, request_key, *, target_device="", account_k
     if not isinstance(connection, str) or not connection or len(connection) > 140:
         _error("companion.on_demand_invalid")
     doc = frappe.get_doc(CONNECTION, connection)
-    actor = _log_actor() if kind in contracts.LOG_KINDS else connection_access.require_connection(doc)
+    if kind in contracts.REMOTE_KINDS:
+        # 远程控制：绑没绑、是不是本人那部手机由 `pearnly_core.remote.service` 先核好，领取时再核一次（`_actor_ready`）
+        if not actor or not target_device:
+            _error("companion.on_demand_invalid")
+    else:
+        actor = _log_actor() if kind in contracts.LOG_KINDS else connection_access.require_connection(doc)
     if kind not in contracts.ADAPTER_KINDS.get(doc.adapter, ()):
         _error("companion.on_demand_unsupported")
     now = _now()
@@ -151,7 +157,9 @@ def create(kind, connection, params, request_key, *, target_device="", account_k
         if not _same(first, actor, connection, kind):
             frappe.throw(_("Not Permitted"), frappe.PermissionError)
         return view(first, now)
-    request_wake.ring(["cw:" + connection])  # 领单回复带 requests_waiting，这条连接上的电脑马上来领
+    # 领单回复带 requests_waiting，这条连接上的电脑马上来领。远程控制只叫那一台：按连接叫的标记谁先领单谁取走，
+    # 同一条连接上有几台电脑时那台可能收不到，要等满一次空闲（30 秒）
+    request_wake.ring([f"cw:{connection}:{target_device}" if kind in contracts.REMOTE_KINDS else "cw:" + connection])
     return view(row, now)
 
 
@@ -478,6 +486,10 @@ def _actor_ready(row) -> bool:
         from pearnly_core.cc_desktop import log_access
 
         return log_access.is_admin(row.actor)
+    if row.kind in contracts.REMOTE_KINDS:
+        from pearnly_core.remote import access as remote_access
+
+        return remote_access.ready(row.actor, row.target_device, _json(row.params_json), _now())
     try:
         connection_access.require_connection(frappe.get_doc(CONNECTION, row.connection), actor=row.actor)
         return True

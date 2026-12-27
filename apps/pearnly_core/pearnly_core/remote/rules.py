@@ -1,0 +1,99 @@
+"""远程控制的纯约定（ADR-030）：不连库、不依赖框架、不做 IO。
+
+- 一次连接：手机生成一对临时密钥，公钥随请求交给电脑；电脑开被控、换一次性密码，把连接信息用这把公钥加密后交回。
+  服务端只经手密文，看不到连接密码。
+- 绑定认到一部手机（浏览器里只有服务器读得到的 Cookie），库里只存摘要。
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import re
+import secrets
+from datetime import datetime
+from typing import Any, Optional
+
+KIND = "remote_control"
+OPEN, CLOSE = "open", "close"
+# 手机点了设备以后，电脑这么久没交回连接信息就算没有响应；领单 3 秒一次、写账时 15 秒一次，都在里面
+CONNECT_SECONDS = 60
+# 连着的时候手机每 ALIVE_EVERY 秒报一次；这么久没报就算已经断开（只影响显示与「有人正在控制」的判断）
+ALIVE_EVERY = 30
+ALIVE_SECONDS = 90
+KEEP_DAYS = 90
+MAX_ACTIONS = 100
+LIVE = ("requested", "connected")
+LINKS = ("direct", "relay")
+ACTIONS = ("delete", "overwrite")
+_PHONE = re.compile(r"^[A-Za-z0-9_-]{43}$")
+_NAME = re.compile(r"^[0-9a-f]{20}$")
+
+
+class RemoteError(ValueError):
+    def __init__(self, code: str = "remote.invalid"):
+        self.code = code
+        super().__init__(code)
+
+
+def new_name() -> str:
+    return secrets.token_hex(10)
+
+
+def name(value: Any) -> str:
+    if not isinstance(value, str) or not _NAME.fullmatch(value):
+        raise RemoteError()
+    return value
+
+
+def new_phone() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def phone_digest(site: str, value: Any) -> str:
+    """手机 Cookie → 库里存的摘要；形状不对回空串（当没绑过）。"""
+    if not isinstance(value, str) or not _PHONE.fullmatch(value):
+        return ""
+    return hashlib.sha256(f"pearnly-remote-phone\n{site}\n{value}".encode("utf-8")).hexdigest()
+
+
+def public_key(value: Any) -> str:
+    """手机这一次的 P-256 公钥（未压缩点，65 字节，base64）。"""
+    try:
+        raw = base64.b64decode(value, validate=True) if isinstance(value, str) and len(value) <= 120 else b""
+    except (binascii.Error, ValueError):
+        raw = b""
+    if len(raw) != 65 or raw[0] != 4:
+        raise RemoteError()
+    return value
+
+
+def phone_label(agent: Any) -> str:
+    """从浏览器标识认出是哪种手机，给电脑上的「可控制此电脑的手机」显示；认不出回空串。"""
+    text = str(agent or "")[:400]
+    if "iPhone" in text:
+        return "iPhone"
+    if "iPad" in text:
+        return "iPad"
+    found = re.search(r"Android[^;)]*;\s*([^;)]{1,40}?)(?:\s+Build/[^;)]*)?[;)]", text)
+    model = found.group(1).strip() if found else ""
+    if model and model not in ("K", "wv", "Mobile"):
+        return model
+    return "Android" if "Android" in text else ""
+
+
+def live(status: Any, requested_at: Optional[datetime], alive_at: Optional[datetime], now: datetime) -> bool:
+    """这次连接此刻还算不算在（正在连、或连着）。"""
+    if status == "requested":
+        return requested_at is not None and (now - requested_at).total_seconds() <= CONNECT_SECONDS
+    if status == "connected":
+        return alive_at is not None and (now - alive_at).total_seconds() <= ALIVE_SECONDS
+    return False
+
+
+def add_action(stored: Any, action: Any, path: Any, at: datetime) -> str:
+    """连接记录里的一行「删除 / 覆盖了哪个文件」：只记动作与路径，最多留最近 MAX_ACTIONS 行。"""
+    if action not in ACTIONS or not isinstance(path, str) or not path.strip():
+        raise RemoteError()
+    line = f"{at:%Y-%m-%d %H:%M:%S} {action} " + " ".join(path.split())[:300]
+    return "\n".join([*str(stored or "").splitlines(), line][-MAX_ACTIONS:])
