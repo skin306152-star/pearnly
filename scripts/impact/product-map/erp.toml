@@ -656,7 +656,7 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-message"
 anchor = "line:erp:message:file"
-where = "LINE 里给 ERP 发 PDF 文件；识别超过 55 秒先回「录入中」+【查看结果】（a=line_outbox，共用待取箱，12-18 不推送），点了才出卡 / 题，结果也在本人下一次任何动作的回话前面补上；要等电脑读科目表 / 主档时回「正在读取…」+【继续】，读完不自己发，点了接着问"
+where = "LINE 里给 ERP 发 PDF 文件；识别超过 55 秒先回「录入中」+【查看结果】（a=line_outbox，共用待取箱，12-18 不推送），点了才出卡 / 题，结果也在本人下一次任何动作的回话前面补上，其中题已经答完、取消的不再出（D-133）；要等电脑读科目表 / 主档时回「正在读取…」+【继续】，读完不自己发，点了接着问"
 parts = ["line", "ocr"]
 tests = ["unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_each_document_in_a_file_gets_its_own_record_and_card"]
 group = "line.message.file"
@@ -668,7 +668,7 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-message"
 anchor = "line:erp:message:image"
-where = "LINE 里给 ERP 发票据照片；识别超过 55 秒先回「录入中」+【查看结果】（a=line_outbox，共用待取箱，12-18 不推送），点了才出卡 / 题，结果也在本人下一次任何动作的回话前面补上；要等电脑读科目表 / 主档时回「正在读取…」+【继续】，读完不自己发，点了接着问"
+where = "LINE 里给 ERP 发票据照片；识别超过 55 秒先回「录入中」+【查看结果】（a=line_outbox，共用待取箱，12-18 不推送），点了才出卡 / 题，结果也在本人下一次任何动作的回话前面补上，其中题已经答完、取消的不再出（D-133）；要等电脑读科目表 / 主档时回「正在读取…」+【继续】，读完不自己发，点了接着问"
 parts = ["line", "ocr"]
 tests = ["unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_ready_document_is_received_as_the_bound_user_and_guest_restored", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_the_recognition_job_fetches_the_document_once"]
 group = "line.message.image"

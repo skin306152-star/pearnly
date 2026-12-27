@@ -56,6 +56,12 @@ class Store:
                 return 0
             rows.remove(args[1])
             return 1
+        if name == "LINSERT":
+            rows = self.lists.get(key) or []
+            if args[1] not in rows:
+                return -1
+            rows.insert(rows.index(args[1]) + (args[0] == "AFTER"), args[2])
+            return len(rows)
         if name == "LLEN":
             return len(self.lists.get(key) or [])
         if name == "LRANGE":
@@ -287,6 +293,117 @@ class Sender(Base):
         self.assertEqual(outbox.view("U1"), outbox.waiting_messages())
         outbox.done("U1", "k1")
         self.assertEqual(outbox.view("U1"), [text("Nothing to show")])
+
+
+class AnsweredQuestionTest(Base):
+    """题已经不在问了（答完、票取消、会话过期），箱子里还带着它按钮的话不再出（D-133，12-27 三星真机：题早答完，十几分钟后取消另一张，
+    「已取消」下面还挂【查看结果】，点开是「排队中」+ 过期的题按钮）。ERP、Cowork 同一条路；没声明题按钮的产品（DMS）不动。"""
+
+    QUEUED = "line.queue.waiting"
+
+    def setUp(self):
+        super().setUp()
+        self.open = None  # 产品此刻在等答的题
+        self.asked_as = []
+        hooks = {"pearnly_line_question_actions": ["precheck", "erp_item"], "pearnly_line_open_question": ["product.with_question"]}
+
+        def with_question(user, messages):
+            self.asked_as.append((user, line.frappe.local.session.user))
+            if isinstance(self.open, Exception):
+                raise self.open
+            return [*messages, *([self.open] if self.open else [])]
+
+        self.enterContext(patch.object(line.frappe, "get_hooks", side_effect=lambda name=None: hooks.get(name) or []))
+        self.enterContext(patch.object(line.frappe, "get_attr", side_effect=lambda path: with_question))
+        self.enterContext(patch.object(line.frappe, "set_user", side_effect=lambda user: setattr(line.frappe.local.session, "user", user)))
+        self.hooks = hooks
+
+    @staticmethod
+    def ask(value, *data):
+        return {"type": "text", "text": value, "quickReply": {"items": [
+            {"type": "action", "action": {"type": "postback", "label": "x", "data": row}} for row in data]}}
+
+    def react(self, token, *messages):
+        with line.batch("U1", token):
+            line.reply(token, list(messages))
+        return self.replies[-1][1]
+
+    def view(self, token="v1"):
+        with patch.object(line, "user_language", return_value="th"):
+            self.assertTrue(line._outbox_view({"type": "postback", "replyToken": token, "source": {"userId": "U1"},
+                                               "postback": {"data": "a=line_outbox"}}))
+        return self.replies[-1][1]
+
+    def test_queued_of_an_answered_question_leaves_no_view_result_behind(self):
+        outbox.hold("U1", [self.ask(self.QUEUED, "a=precheck&b=t1&n=3&q=x&k=0")])
+        self.assertEqual(self.react("t1", text("Cancelled")), [text("Cancelled")])
+        self.assertEqual(self.box(), [])
+        self.assertEqual(self.asked_as, [("U1", "a@x")])
+
+    def test_queued_of_an_earlier_question_goes_when_the_next_one_is_asked(self):
+        outbox.hold("U1", [self.ask(self.QUEUED, "a=precheck&b=t1&n=3&q=x&k=0")])
+        following = self.ask("Select the unit", "a=precheck&b=t1&n=4&q=u&k=0")
+        self.assertEqual(self.react("t1", following), [following])
+        self.assertEqual((self.box(), self.asked_as), ([], []))  # 回话末尾就是在问的题：不必再问产品
+
+    def test_a_card_held_with_an_answered_question_still_comes_without_the_dead_buttons(self):
+        outbox.hold("U1", [text("first")])
+        outbox.hold("U1", [text("card"), self.ask("Select the unit", "a=erp_item&d=1&v=each")])
+        outbox.hold("U1", [text("last")])
+        self.assertEqual(self.react("t1", text("Cancelled")), [text("first"), text("card"), text("last"), text("Cancelled")])
+
+    def test_view_result_shows_the_question_being_asked_instead_of_the_answered_one(self):
+        outbox.hold("U1", [text("card"), self.ask("Old question", "a=precheck&b=t1&n=3&q=x&k=0")])
+        self.open = self.ask("Select the unit", "a=precheck&b=t1&n=4&q=u&k=0")
+        self.assertEqual(self.view(), [text("card"), self.open])
+        outbox.hold("U1", [self.ask(self.QUEUED, "a=precheck&b=t1&n=3&q=x&k=0")])
+        self.assertEqual(self.view("v2"), [self.open])
+        self.open = None
+        self.assertEqual(self.view("v3"), [text("Nothing to show")])
+
+    def test_the_open_question_and_a_continue_button_that_still_works_are_kept(self):
+        self.open = self.ask("Select the unit", "a=precheck&b=t1&n=4&q=u&k=0")
+        outbox.hold("U1", [text("card"), self.open])
+        self.assertEqual(self.react("t1", text("Saved")), [{**text("Saved"), "quickReply": outbox.button()}])
+        self.assertEqual(self.view(), [text("card"), self.open])
+        self.open = self.ask("2 more", "a=erp_item&v=more&n=2")
+        reading = self.ask("Reading", "a=erp_item&v=more&n=r")  # 等主档那句的【继续】：张数不同也照样能接着办
+        outbox.hold("U1", [reading])
+        self.assertEqual(self.view("v2"), [reading])
+
+    def test_other_buttons_are_never_dropped_and_a_failed_look_up_keeps_everything(self):
+        other = self.ask("Choose the date", "a=col&s=date")
+        outbox.hold("U1", [other])
+        self.react("t1", text("Cancelled"))
+        self.assertEqual((self.box(), self.asked_as), ([[other]], []))
+        queued = self.ask(self.QUEUED, "a=precheck&b=t1&n=3&q=x&k=0")
+        outbox.hold("U2", [queued])
+        self.open = RuntimeError("database")
+        with line.batch("U2", "t2"):
+            line.reply("t2", [text("Cancelled")])
+        self.assertEqual(self.box("U2"), [[queued]])
+        self.hooks.clear()  # DMS：没声明题按钮
+        with line.batch("U2", "t3"):
+            line.reply("t3", [text("Cancelled")])
+        self.assertEqual(self.box("U2"), [[queued]])
+
+    def test_a_question_put_in_while_this_event_is_handled_is_left_for_the_next_one(self):
+        """处理这次事件时后台刚放进来的题：本次事务可能还读不到它的会话，不拿旧会话判它过期。"""
+        queued = self.ask("Select the unit", "a=precheck&b=t2&n=1&q=u&k=0")
+        with line.batch("U1", "t1"):
+            line.reply("t1", [text("Cancelled")])
+            outbox.hold("U1", [queued])
+        self.assertEqual(self.box(), [[queued]])
+
+    def test_the_products_declare_every_question_button(self):
+        for app, actions in {"pearnly_erp_portal": ("integrations/line_items.py", ["precheck", "erp_item"]),
+                             "pearnly_cowork": ("line/items.py", ["precheck", "cowork_item"])}.items():
+            root = ROOT / "apps" / app / app
+            self.assertIn(f"pearnly_line_question_actions = {json.dumps(actions[1])}", (root / "hooks.py").read_text(encoding="utf-8"))
+            self.assertIn(f'ACTION = "{actions[1][1]}"', (root / actions[0]).read_text(encoding="utf-8"))
+        from pearnly_core.write_precheck import line_ask
+
+        self.assertEqual(line_ask.ACTION, "precheck")
 
 
 class Keeping(Base):

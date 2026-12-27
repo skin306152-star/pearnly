@@ -3,6 +3,7 @@
 ERP 与 Cowork 共用这一个模块（登记表里各一行），站点里那一段在 `line_batch_question_lib.py`：真的 webhook、按人排队、会话与出题判定，
 LINE 出站、取图、识别换替身（不发 LINE、不调模型）。规则两个产品同一条（ERP 12-03 定）：正在答别的票时又好了一张，只回一句
 「排队中」，在问的那道题的按钮挂在这句上；这道题还没到过本人眼前（在待取箱里）的，出整道题。答完一张接着出下一张的题，最后每张都出卡。
+进了待取箱的「排队中」，它挂的题答完以后不再出（D-133，``answered`` 格）。
 """
 from __future__ import annotations
 
@@ -15,8 +16,8 @@ from cowork_operator_lib import BASE, CLEANUP, LABEL, TAX  # noqa: E402
 
 TITLE = "LINE 一次发几张票：同一道题只出一次，答完接着出下一道"
 # 每格发几张，与 `line_batch_question_lib.SIZES` 同一组（那一段要在站点里跑、导入 frappe，这里不导入它）
-SIZES = {"two": 2, "four": 4, "later": 2, "slow": 2, "slow_batch": 3}
-WAITS = {"slow": 0, "slow_batch": 0}  # 这几格第一轮没有「排队中」：题还没被看见，直接出题 / 都在待取箱里
+SIZES = {"two": 2, "four": 4, "later": 2, "slow": 2, "slow_batch": 3, "answered": 2}
+WAITS = {"slow": 0, "slow_batch": 0, "answered": 0}  # 这几格第一轮没有「排队中」：题还没被看见，直接出题 / 都在待取箱里
 VIEW = "a=line_outbox"
 # 两个产品同一句（12-24 真机：Cowork 原来取到自己对账页那条，当时写「排队等待」）；四语照 ERP LINE 原有的那句
 QUEUED = {"en": "Queued", "zh": "排队中", "ja": "待機中", "th": "รอคิว"}
