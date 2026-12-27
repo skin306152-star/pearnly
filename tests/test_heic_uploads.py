@@ -124,6 +124,26 @@ class Heic(unittest.TestCase):
             self.assertRaises(Image.DecompressionBombError, Image.open, io.BytesIO(out.getvalue()))
             self.assertTrue(heic.is_viewable(out.getvalue()))
 
+    def test_a_store_that_is_away_is_not_taken_for_a_broken_photo(self):
+        from pearnly_core.execution.errors import Deferred
+        from pearnly_core.originals import registered
+
+        doc = SimpleNamespace(name="F1", file_name="ERO-x.bin", file_url="/private/files/ERO-x.bin", owner="a", attached_to_name="E")
+
+        def read(error):
+            def away(_doc):
+                raise error
+            return away
+
+        with patch.object(heic, "viewable_file", lambda name: False), patch.object(heic.frappe, "get_doc", lambda *a: doc):
+            for error in (Deferred("oracle_unreachable"), ConnectionError("google")):  # 甲骨文、谷歌存储各自的错法
+                with patch.object(registered, "content", read(error)), patch.object(registered, "entry", lambda _doc: {"ref": "r"}):
+                    with self.assertRaises(frappe.ValidationError) as caught:
+                        heic.as_photo("F1")
+                    self.assertEqual(str(caught.exception), "upload.deferred")
+            with patch.object(registered, "content", read(FileNotFoundError())), patch.object(registered, "entry", lambda _doc: None):
+                self.assertIsNone(heic.as_photo("F1"))  # 存本机的、盘上没了：照旧按读不出
+
     def test_other_files_are_left_alone(self):
         jpeg = SimpleNamespace(content=b"\xff\xd8\xff\xe0" + b"\0" * 40, decode=False, file_name="a.heic")
         heic.convert_file(jpeg)
