@@ -186,6 +186,8 @@ test('点「摄像头」/ 选文件那一下就存，不等退到后台：整个
   one.click(); one.hide(true); one.hide(false); one.later(); assert.equal(one.kept(), 0);  // 有的浏览器取消了不说：回来过一会儿还没结果就删
   one.click(); one.hide(true); one.hide(false); one.input.dispatchEvent(new Event('change')); one.click(); one.later();
   assert.equal(one.kept(), 1);                                         // 上一次留下的计时不动接着又点的这一次
+  const slow = Object.assign(new EventTarget(), {type: 'file'}); one.click(slow);  // 相机开得慢又点一次：前一个框迟到的「取消」不动后一次
+  one.input.dispatchEvent(new Event('cancel')); assert.equal(one.kept(), 1); slow.dispatchEvent(new Event('cancel')); assert.equal(one.kept(), 0); one.click();
   one.input.dispatchEvent(new Event('cancel')); one.page.open = false; one.click(); assert.equal(one.kept(), 0);  // 不是上传框里的
   const two = run(); let reason = 'first';                             // 库存、采购、销售：上传框一打开就存，点的那一下按此刻的值再存
   two.draft.hold(VALUES); two.draft.follow(() => ({...VALUES, reason})); reason = 'later';
