@@ -512,14 +512,20 @@ def answer(doctype, name, answers):
     from pearnly_core.transaction import conflicts
 
     frappe.db.commit()  # 只读过：结束读视图。几个人同时答时撞上死锁、等锁，记答案这一步整笔重来，不把数据库的话给人看（D-184）
-    if conflicts.attempt(_record, doctype, name, answers, busy=True):
+    tried = []
+
+    def keep():
+        tried.append(1)
+        return _record(doctype, name, answers, again=len(tried) > 1)
+
+    if conflicts.attempt(keep, busy=True):
         push.send_answered(doctype, name)
     return _view(doctype, _document(doctype, name))
 
 
-def _record(doctype, name, answers) -> bool:
+def _record(doctype, name, answers, again=False) -> bool:
     """:func:`answer` 记下答案、放回排队那一步，做完提交；回要不要接着写。提交以后的重写自己会重来（`push.send_answered`），不在这里面：
-    整笔重来时单已放回排队，会被当成「不用答了」。"""
+    整笔重来时单已放回排队，会被当成「不用答了」。``again``：撞锁以后重来的这一遍，单已被同时答的别人答掉了就不再记，页面照此刻的样子显示。"""
     row = _document(doctype, name, write=True)
     _require_enabled(row)
     if row.get("ledger_target") == LEDGER_MRERP:
@@ -530,6 +536,8 @@ def _record(doctype, name, answers) -> bool:
     job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
     blocked = _party_blocked(doctype, row, job)
     if row.ledger_state != contracts.HELD or (row.ledger_job and not blocked):
+        if again:
+            return False
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
     answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
     if not isinstance(answers, list) or not answers:

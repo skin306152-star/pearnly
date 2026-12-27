@@ -1454,6 +1454,13 @@ class SweepAndShared(unittest.TestCase):
                                                                                  [c[0] for c in calls].count("remember") == 1 and (_ for _ in ()).throw(Deadlock("1213")))
             api.answer("CO1", ["h1", "h2"], [{"key": key["payment"], "value": "credit"}])
             self.assertEqual([c[0] for c in calls[:5]], ["commit", "remember", "rollback", "remember", "commit"])
+            # LINE 出题器：产品不收的答案照旧回原话、重问（记答会提交，保存点那时早没了）
+            from pearnly_core.write_precheck import line_backend
+            frappe.ValidationError, frappe.clear_messages = Stop, lambda: None
+            frappe.db.rollback = lambda **how: self.assertFalse(how, "the savepoint is gone once the answer is committed") or calls.append(("rollback",))
+            product.remember = lambda company, answers: (_ for _ in ()).throw(Stop("Not saved: X"))
+            refused = line_backend.FrappeBackend().record("CO1", ["h1", "h2"], [{"key": key["payment"], "value": "credit"}])
+            self.assertEqual((refused, calls[-1]), ({"refused": "Not saved: X"}, ("rollback",)))
             product.remember = kept
             # B1（A 线 11-12）：CC 对话里 resume 只记答案、不推（推送一律走写入计划），回包告诉模型去建计划
             calls.clear()
