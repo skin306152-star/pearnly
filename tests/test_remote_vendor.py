@@ -31,8 +31,14 @@ class Vendor(unittest.TestCase):
     def test_only_the_link_and_the_screen_use_it(self):
         users = {str(path.relative_to(WEB)) for path in WEB.rglob("*.ts*") if "vendor" not in path.parts
                  and "@/vendor/openuu" in path.read_text(encoding="utf-8")}
-        self.assertEqual(users, {"lib/remote-link.ts", "components/remote/control.tsx"})
-        self.assertIn('lazy(() => import("@/components/remote/control"))', (WEB / "components/remote/control-host.tsx").read_text(encoding="utf-8"))
+        self.assertEqual(users, {"lib/remote-link.ts", "lib/remote-typing.ts", "components/remote/control.tsx"})
+        # 打字那份只有画面这一包用：首页不会因为它把上游代码一起带上
+        typing = {str(path.relative_to(WEB)) for path in WEB.rglob("*.ts*") if "@/lib/remote-typing" in path.read_text(encoding="utf-8")}
+        self.assertEqual(typing, {"components/remote/control.tsx"})
+        # 画面这一包进了一台电脑才加载：只有动态 import，没有谁静态引用它
+        self.assertIn('const loadControl = () => import("@/components/remote/control");', (WEB / "components/remote/control-host.tsx").read_text(encoding="utf-8"))
+        for path in WEB.rglob("*.ts*"):
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r'(?m)^(import|export) (?!type )[^;]*from "@/components/remote/control"', path.name)
 
     def test_both_ends_use_the_same_sealing(self):
         page, computer = (WEB / "lib/remote.ts").read_text(encoding="utf-8"), SEAL.read_text(encoding="utf-8")
