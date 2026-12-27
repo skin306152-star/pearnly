@@ -743,6 +743,43 @@ assert.equal(moved.scale, 4);
 (globalThis as any).done();
 """)
 
+    def test_remote_picture_only_flows_while_someone_is_there(self):
+        # 远程控制（ADR-030，用户 12-27）：看不见就停画面，5 分钟没人碰降到每秒 1 帧、一碰就全速，30 分钟断开；
+        # 切到后台 5 分钟断开；传着文件不断；终端出字算有人用。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { END_MS, HIDDEN_END_MS, Pacer, STILL_MS } from "@/lib/remote-pace";
+
+const make = () => {
+  const s = { now: 1_000_000, visible: true, busy: false, said: [] as string[] };
+  const p = new Pacer({ set: (pace) => s.said.push(pace), busy: () => s.busy, end: () => s.said.push("end"), visible: () => s.visible, now: () => s.now });
+  const go = (ms: number) => { s.now += ms; p.look(); };
+  return { s, p, go };
+};
+let { s, p, go } = make();
+go(STILL_MS - 1); assert.deepEqual(s.said, []);
+go(1); assert.deepEqual(s.said, ["still"]);
+p.touch(); assert.deepEqual(s.said, ["still", "full"]);
+go(STILL_MS); go(END_MS - STILL_MS - 1); assert.deepEqual(s.said.slice(2), ["still"]);
+go(1); assert.deepEqual(s.said.slice(2), ["still", "end"]); p.stop();
+
+({ s, p, go } = make());
+s.visible = false; p.look(); assert.deepEqual(s.said, ["paused"]);
+go(60_000); s.visible = true; p.look(); assert.deepEqual(s.said, ["paused", "full"]);
+s.visible = false; p.look(); go(HIDDEN_END_MS); assert.deepEqual(s.said.slice(2), ["paused", "end"]); p.stop();
+
+({ s, p, go } = make());
+s.busy = true; s.visible = false; p.look(); go(END_MS * 2); assert.deepEqual(s.said, ["paused"]);
+s.busy = false; go(HIDDEN_END_MS - 1); assert.deepEqual(s.said, ["paused"]); go(1); assert.deepEqual(s.said, ["paused", "end"]); p.stop();
+
+({ s, p, go } = make());
+p.cover(true); assert.deepEqual(s.said, ["paused"]);
+for (let i = 0; i < 9; i++) { go(STILL_MS); p.touch(); }
+assert.deepEqual(s.said, ["paused"]); p.cover(false); assert.deepEqual(s.said, ["paused", "full"]); p.stop();
+(globalThis as any).done();
+""")
+
     def test_hover_scroll_waits_measures_and_snaps_back(self):
         # 悬停约 150ms 后量：超出多少（加上原有右端渐隐）就滚多少，每秒 40px、至少 0.3s；离开立即回到开头；
         # 放得下的不滚；减少动态效果、触屏、按着键拖进来、行里开着输入框都不滚。

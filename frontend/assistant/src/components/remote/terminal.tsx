@@ -14,13 +14,15 @@ import { LinkLost, type RemoteLink, type TerminalPipe, unexpected } from "@/lib/
 import { failureText } from "@/lib/remote-transfers";
 
 // 连接断了以后屏幕上原来的字留着；连上了开一个新的终端（原来那个随连接结束了），并在屏幕上写明
-export default function RemoteTerminal({ link, hidden, onClose }: { link: RemoteLink | null; hidden?: boolean; onClose: () => void }) {
+export default function RemoteTerminal({ link, hidden, onOutput, onClose }: { link: RemoteLink | null; hidden?: boolean; onOutput: () => void; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const pipe = useRef<TerminalPipe | null>(null);
   const screen = useRef<Terminal | null>(null);
   const opened = useRef(false);
   const closing = useRef(onClose);
   closing.current = onClose;
+  const output = useRef(onOutput);
+  output.current = onOutput;
   const [problem, setProblem] = useState("");
   const [turn, setTurn] = useState(0);
 
@@ -53,7 +55,11 @@ export default function RemoteTerminal({ link, hidden, onClose }: { link: Remote
     if (!link || !term) return;
     let alive = true;
     setProblem("");
-    void link.terminal(term.cols, term.rows, (data) => alive && term.write(data), (lost) => alive && !lost && closing.current()).then((made) => {
+    void link.terminal(term.cols, term.rows, (data) => {
+      if (!alive) return;
+      output.current();
+      term.write(data);
+    }, (lost) => alive && !lost && closing.current()).then((made) => {
       if (!alive) return made.close();
       if (opened.current) term.write(`\r\n\r\n[${rc.newTerminal}]\r\n`);
       opened.current = true;

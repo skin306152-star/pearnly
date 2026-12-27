@@ -93,6 +93,27 @@ def config():
                       'access = "everyone"', ""])
 
 
+def handler(token, state):
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if urllib.parse.urlsplit(self.path).path == "/allow":  # 反向代理会把原来的 ?token= 一起带来
+                self.send_response(200 if pass_ok(token, shown_pass(self.headers)) else 401)
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            allowed = hmac.compare_digest(self.headers.get("Authorization") or "", f"Bearer {token}")
+            body = json.dumps(state()).encode() if allowed and self.path == "/usage" else b"{}"
+            self.send_response(200 if allowed and self.path == "/usage" else 401 if not allowed else 404)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    return Handler
+
+
 def main():
     token = os.environ["RELAY_TOKEN"]
     if len(token) < 24:
@@ -104,24 +125,7 @@ def main():
     pathlib.Path("/tmp/relay.toml").write_text(config())
     box = {"relay": None}
 
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            if self.path == "/allow":
-                self.send_response(200 if pass_ok(token, shown_pass(self.headers)) else 401)
-                self.send_header("Content-Length", "0")
-                return self.end_headers()
-            allowed = hmac.compare_digest(self.headers.get("Authorization") or "", f"Bearer {token}")
-            body = json.dumps(meter.state(box["relay"] is not None)).encode() if allowed and self.path == "/usage" else b"{}"
-            self.send_response(200 if allowed and self.path == "/usage" else 401 if not allowed else 404)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, *_args):
-            pass
-
-    threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", 9180), Handler).serve_forever, daemon=True).start()
+    threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", 9180), handler(token, lambda: meter.state(box["relay"] is not None))).serve_forever, daemon=True).start()
     missed, wait_until = 0, 0.0
     every = float(os.environ.get("RELAY_METER_SECONDS", "60"))
     while True:

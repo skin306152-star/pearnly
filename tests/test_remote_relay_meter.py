@@ -1,9 +1,16 @@
 """远程控制中转的计量与月度上限（infrastructure/remote-relay/meter.py）：重启不丢数、跨月归零、软硬两道线。"""
+import hashlib
+import hmac
 import importlib.util
 import pathlib
 import tempfile
+import threading
+import time
 import unittest
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
+from http.server import ThreadingHTTPServer
 
 PATH = pathlib.Path(__file__).resolve().parents[1] / "infrastructure/remote-relay/meter.py"
 spec = importlib.util.spec_from_file_location("remote_relay_meter", PATH)
@@ -71,6 +78,29 @@ class Passes(unittest.TestCase):
         self.assertEqual(meter.shown_pass({"X-Forwarded-Uri": "/relay?token=p1.a.b.c"}), "p1.a.b.c")
         self.assertEqual(meter.shown_pass({"Authorization": "Bearer p1.a.b.c"}), "p1.a.b.c")
         self.assertEqual(meter.shown_pass({}), "")
+
+    def test_the_proxy_asks_with_the_original_query_attached(self):
+        # 12-27 上线时撞见：Caddy 的 forward_auth 把 ?token= 接在 /allow 后面，按整个地址比就把对的也拒了
+        server = ThreadingHTTPServer(("127.0.0.1", 0), meter.handler("m" * 32, lambda: {}))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        until = int(time.time()) + 60
+        body = f"p1.{until}.abc"
+        good = body + "." + hmac.new(b"m" * 32, body.encode(), hashlib.sha256).hexdigest()
+
+        def ask(path, headers):
+            request = urllib.request.Request(f"http://127.0.0.1:{server.server_port}{path}", headers=headers)
+            try:
+                return urllib.request.urlopen(request, timeout=5).status
+            except urllib.error.HTTPError as error:
+                return error.code
+
+        self.assertEqual(ask(f"/allow?token={good}", {"X-Forwarded-Uri": f"/relay?token={good}"}), 200)
+        self.assertEqual(ask("/allow", {"Authorization": f"Bearer {good}"}), 200)
+        self.assertEqual(ask("/allow?token=x", {"X-Forwarded-Uri": "/relay?token=x"}), 401)
+        self.assertEqual(ask("/allow", {"Authorization": "Bearer " + "m" * 32}), 401)
+        self.assertEqual(ask("/usage", {"Authorization": "Bearer " + good}), 401)
+        self.assertEqual(ask("/usage", {"Authorization": "Bearer " + "m" * 32}), 200)
 
 
 if __name__ == "__main__":

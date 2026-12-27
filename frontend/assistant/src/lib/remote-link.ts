@@ -5,6 +5,7 @@ import { OpenUUHybridClient } from "@/vendor/openuu/transport.js";
 import type { Offer, Relay } from "@/lib/remote";
 import { rc } from "@/i18n";
 import { reportCaught } from "./caught";
+import type { Pace } from "./remote-pace";
 
 export type Entry = { name: string; path: string; is_dir: boolean; size: number; modified_ms: number };
 export type Folder = { path: string; parent: string; separator: string; entries: Entry[] };
@@ -38,6 +39,8 @@ export interface RemoteLink {
   /** 电脑上这一项此刻是什么；没有是 null。 */
   stat: (path: string) => Promise<Entry | null>;
   terminal: (cols: number, rows: number, output: (data: Uint8Array) => void, closed: (lost: boolean) => void) => Promise<TerminalPipe>;
+  /** 画面全速、每秒 1 帧、停下（连接与传着的文件不受影响）。 */
+  pace: (pace: Pace) => void;
   /** 走哪条路、各多少 KB、升到直连几次：记进这次连接的记录，界面不标。 */
   usage: () => Usage;
   close: () => void;
@@ -117,6 +120,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
   let again: ReturnType<typeof setTimeout> | undefined;
   let tried = 0;
   let over = false;
+  let paced: Pace = "full";
   let refuse: ((why: unknown) => void) | null = null; // 还没连成时有值：这时断了算没连上，由 openLink 抛出
   const waiting = new Map<number, { done: (reply: Reply) => void; timer: ReturnType<typeof setTimeout> }>();
   const uploads = new Map<string, (event: Control) => void>();
@@ -131,7 +135,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     }
     canvas.getContext("2d", { alpha: false })?.drawImage(last, 0, 0);
   };
-  const quality = () => client.sendControl({ type: "stream_quality", quality_mode: 0, max_long_edge: 0, max_fps: 0, max_bitrate_kbps: 0, prefer_hevc: hevc, hevc_unsupported: !hevc });
+  const quality = () => client.sendControl({ type: "stream_quality", quality_mode: 0, max_long_edge: 0, max_fps: paced === "still" ? 1 : 0, max_bitrate_kbps: 0, prefer_hevc: hevc, hevc_unsupported: !hevc });
   const keyframe = () => client.sendControl({ type: "request_keyframe", window_id: DESKTOP.window });
   const decoder = new WindowVideoDecoder(
     DESKTOP.window,
@@ -248,7 +252,8 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
   }
   heard = Date.now();
   quality();
-  client.sendControl({ type: "start_session", bundle_id: DESKTOP.bundle, window_id: DESKTOP.window, max_fps: 60, codec: hevc ? 2 : 1 });
+  const startPicture = () => client.sendControl({ type: "start_session", bundle_id: DESKTOP.bundle, window_id: DESKTOP.window, max_fps: 60, codec: hevc ? 2 : 1 });
+  startPicture();
 
   const mouse = (x: number, y: number, event_type: number, button = 0, click_count = 0) =>
     client.sendControl({ type: "mouse", window_id: DESKTOP.window, x, y, event_type, button, click_count, modifiers: 0 });
@@ -402,6 +407,14 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
         });
         client.sendControl({ type: "term_open", term_id, cols, rows, shell: "", cwd: "" });
       }),
+    pace: (next) => {
+      if (over || next === paced) return;
+      const before = paced;
+      paced = next;
+      if (next === "paused") return client.sendControl({ type: "stop_session", window_id: DESKTOP.window });
+      quality();
+      if (before === "paused") startPicture();
+    },
     usage: () => {
       const now = client.usage ?? { relay: 0, direct: 0, switches: 0 };
       return { link: direct ? "direct" : "relay", relay_kb: Math.round(now.relay / 1024), direct_kb: Math.round(now.direct / 1024), switches: now.switches };

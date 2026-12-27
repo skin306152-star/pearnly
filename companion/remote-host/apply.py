@@ -66,6 +66,13 @@ CHANGES = {
          "            (_, _) =>\n            {\n                if (_isHostRunning && Environment.TickCount64 - _lastAskedTickMs > 30_000)\n                {\n"
          "                    OpenUULogger.Shared.Info(\"SERVICE\", \"CC is gone; host stopped.\");\n                    StopHostInternal();\n                }\n"
          "                RefreshIdentitySnapshot();\n            },\n            _dispatcher\n"),
+        # 手机切到后台时只停画面、连接留着（传着的文件不断）：连着就算有人，CC 才不会当成走了去关
+        ("    private int _activeStreamCount;\n", "    private int _activeStreamCount;\n    private bool _phoneConnected;\n"),
+        ("                    _mobileViewport.CancelDisconnectGrace();\n", "                    _phoneConnected = true;\n                    _mobileViewport.CancelDisconnectGrace();\n"),
+        ("                    _notificationMonitor.Stop();\n                    _clipboardSync.Stop();\n                    StopAllStreams();\n",
+         "                    _phoneConnected = false;\n                    _notificationMonitor.Stop();\n                    _clipboardSync.Stop();\n                    StopAllStreams();\n"),
+        ("        _hostBridge.StopHost();\n        _sleepPreventer", "        _hostBridge.StopHost();\n        _phoneConnected = false;\n        _sleepPreventer"),
+        ("            ActiveStreamCount = _activeStreamCount,", "            ActiveStreamCount = Math.Max(_activeStreamCount, _phoneConnected ? 1 : 0),"),
         # 手机打的字不留：上游把它放进状态行（连着的人断线、拖到一半时按着的键在 InputInjector 里松开）
         ("            _dispatcher.BeginInvoke(() => _lastStatusLog = L10n.F(\"input.log_prefix\", msg));\n", "            _ = msg; // Pearnly: what the phone types is never kept\n"),
         ("    private void StopAllStreams()\n    {\n", "    private void StopAllStreams()\n    {\n        _inputInjector.ReleaseHeldButton();\n"),
@@ -89,6 +96,12 @@ CHANGES = {
          "                    if (SendMouseAbsolute(px, py, downFlag, 0) == 0 && !IsCurrentProcessAdmin && !IsRunningAsSystem)\n                    {\n                        WarnUipiBlocked(Win32Interop.GetForegroundWindow(), 0);"),
         ("                    SendMouseAbsolute(px, py, upFlag, 0);\n                }\n                InspectAndEmitCursor();\n                break;\n            }\n            case \"scroll\":\n            {\n                var (wheelX, wheelY) = ComputeScrollWheelDeltas(\n                    MultiWindowCaptureManager.FullDesktopWindowId,",
          "                    SendMouseAbsolute(px, py, upFlag, 0);\n                    _heldUpFlag = 0;\n                }\n                InspectAndEmitCursor();\n                break;\n            }\n            case \"scroll\":\n            {\n                var (wheelX, wheelY) = ComputeScrollWheelDeltas(\n                    MultiWindowCaptureManager.FullDesktopWindowId,"),
+    ],
+    # ── 手机上久没人动时把帧率压到 1 帧（上游最低 15 帧）──
+    APP + "Host/ScreenCaptureEngine.cs": [
+        ("Math.Max(q.Mode == StreamQualityModes.Locked ? 1 : 15, q.MaxFps)", "Math.Max(1, q.MaxFps)"),
+        # Windows 的编码器最低收 15 帧：编码器照 15 帧配，只把抓屏放慢
+        ("int encoderFps = locked || originalRelay ? Math.Max(15, effFps) : effFps;", "int encoderFps = Math.Max(15, effFps);"),
     ],
     # ── 只当系统服务用：没有自己的窗口、托盘、更新、社区 ──
     APP + "App/Program.cs": [

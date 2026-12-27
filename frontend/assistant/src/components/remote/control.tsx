@@ -21,6 +21,7 @@ import { reportCaught, withReport } from "@/lib/caught";
 import { onSiteEvent } from "@/lib/managed-agents/realtime";
 import { type Computer, ConnectError, connectTo, endSession, keepAlive, noteFile, REMOTE_EVENT, turnedAway } from "@/lib/remote";
 import { MOD, openLink, type RemoteLink } from "@/lib/remote-link";
+import { Pacer } from "@/lib/remote-pace";
 import { Transfers } from "@/lib/remote-transfers";
 import { touchOnly } from "@/lib/touch";
 import { CODE_TO_MAC_KEYCODE as KEY, createImeInputController } from "@/vendor/openuu/keymap.js";
@@ -58,6 +59,10 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
   const failingFrom = useRef(0);
   const had = useRef(false); // 这一次进来连上过没有
   const resuming = useRef(false);
+  /** 很久没人碰、画面已经放慢：不再拦着手机熄屏。 */
+  const [resting, setResting] = useState(false);
+  const pacer = useRef<Pacer | null>(null);
+  const covered = useRef(false);
 
   const begin = useCallback((keep: boolean) => {
     resuming.current = keep;
@@ -73,6 +78,21 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
     begin(false);
   }, [begin]);
 
+  /** 接着连，屏上留着最后一帧：没人用自己断开以后点了「继续」。 */
+  const resume = useCallback(() => {
+    tries.current = failingFrom.current = 0;
+    setPhase({ kind: "reconnecting" });
+    begin(true);
+  }, [begin]);
+
+  // 手指碰到哪里、键盘打什么都算有人在用
+  useEffect(() => {
+    const used = () => pacer.current?.touch();
+    const heard = ["pointerdown", "pointermove", "keydown", "input"] as const;
+    heard.forEach((name) => document.addEventListener(name, used, { capture: true, passive: true }));
+    return () => heard.forEach((name) => document.removeEventListener(name, used, { capture: true }));
+  }, []);
+
   useEffect(() => {
     const abort = new AbortController();
     let mine: RemoteLink | null = null;
@@ -86,6 +106,9 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
     /** 真的连稳了（有画面，或撑过一拍）才重新计时：一连上就断的线路不会没完没了地重连。 */
     const steady = () => (tries.current = failingFrom.current = 0);
     const drop = () => {
+      pacer.current?.stop();
+      pacer.current = null;
+      setResting(false);
       mine?.close();
       setLink(null);
       setRtt(0);
@@ -126,6 +149,8 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
       if (Date.now() - failingFrom.current > (had.current ? RESUME_MS : FIRST_MS)) return gone(reason);
       if (had.current) setPhase({ kind: "reconnecting" });
       waiting = true;
+      // 在后台、锁着屏时不重连：没人看着，连上只会白开电脑那边；切回来马上连
+      if (document.visibilityState !== "visible") return void (failingFrom.current = tries.current = 0);
       retry = setTimeout(() => begin(true), Math.min(WAIT_MAX_MS, 500 * 2 ** tries.current++));
     };
     void (async () => {
@@ -138,6 +163,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
             setPicture("seen");
             steady();
             setPhase({ kind: "on" });
+            pacer.current?.cover(covered.current);
           },
           onSize: () => setVersion((n) => n + 1),
           onRtt: setRtt,
@@ -148,6 +174,21 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
         had.current = true;
         setLink(mine);
         transfers.use(mine);
+        const using = mine;
+        pacer.current = new Pacer({
+          set: (pace) => {
+            using.pace(pace);
+            setResting(pace === "still");
+          },
+          busy: transfers.busy,
+          end: () => {
+            const used = using.usage();
+            gone("idle");
+            // 电脑那边马上停，不等它自己发现
+            void endSession(session.current, used).catch(withReport(() => undefined, "remote"));
+            session.current = "";
+          },
+        });
         if (made.relay.open === false) onlyDirect();
         // 直接进文件、终端的不用等画面
         if (start) setPhase({ kind: "on" });
@@ -167,7 +208,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
     const now = () => {
       if (document.visibilityState !== "visible") return;
       if (waiting) return begin(true);
-      if (away && (stopped === "lost" || stopped === "network" || PASSING.has(stopped))) {
+      if (away && (stopped === "idle" || stopped === "lost" || stopped === "network" || PASSING.has(stopped))) {
         failingFrom.current = tries.current = 0;
         if (had.current) setPhase({ kind: "reconnecting" });
         begin(true);
@@ -180,6 +221,8 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
       window.removeEventListener("online", now);
       document.removeEventListener("visibilitychange", now);
       abort.abort();
+      pacer.current?.stop();
+      pacer.current = null;
       clearInterval(timer);
       clearTimeout(retry);
       clearTimeout(blank);
@@ -205,7 +248,13 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
         start={start}
         transfers={transfers}
         onExit={() => (transfers.busy() ? ask({ title: rc.leaveAsk, action: rc.exit, danger: true, run: onExit }) : onExit())}
-        onRetry={restart}
+        onRetry={phase.kind === "failed" && phase.reason === "idle" ? resume : restart}
+        resting={resting}
+        onCover={(now) => {
+          covered.current = now;
+          if (picture === "seen") pacer.current?.cover(now);
+        }}
+        onOutput={() => pacer.current?.touch()}
         onFileChange={(action, path) => void noteFile(session.current, action, path).catch(withReport(() => undefined, "remote"))}
       />
       {question}
@@ -217,13 +266,18 @@ type ScreenProps = {
   name: string; phase: Phase; picture: Picture; link: RemoteLink | null; version: number; rtt: number; transfers: Transfers;
   /** 什么时候连上的（断线重连不重新计）。 */
   since: number;
+  resting: boolean;
+  /** 文件、终端把画面整块盖住了没有。 */
+  onCover: (covered: boolean) => void;
+  /** 终端里还在出字。 */
+  onOutput: () => void;
   onExit: () => void; onRetry: () => void; onFileChange: (action: "delete" | "overwrite", path: string) => void;
   /** 连上以后直接打开哪一块（设备页里点「文件」「终端」进来的）。 */
   start?: Panel;
 };
 type Panel = "" | "keyboard" | "files" | "terminal";
 
-export function RemoteScreen({ name, phase, picture, link, version, rtt, since, transfers, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
+export function RemoteScreen({ name, phase, picture, link, version, rtt, since, transfers, resting, onCover, onOutput, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
   const [panel, setPanel] = useState<Panel>(start);
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -248,6 +302,11 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
   useEffect(() => {
     if (on && !start && !gesturesSeen()) setGuide(true);
   }, [on, start]);
+
+  const covers = panel === "files" || panel === "terminal";
+  const cover = useRef(onCover);
+  cover.current = onCover;
+  useEffect(() => cover.current(covers), [covers, link]);
 
   // 手机返回键要多退一层：开着的那一块也算一层（怎么关见下面 onEscapeKeyDown）
   useBackLayer(panel !== "", () => setPanel(""));
@@ -305,7 +364,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
 
   // 看着画面时不熄屏
   useEffect(() => {
-    if (!on) return;
+    if (!on || resting) return;
     let lock: WakeLockSentinel | undefined;
     const hold = () => document.visibilityState === "visible" && void navigator.wakeLock?.request("screen").then((got) => (lock = got)).catch(withReport(() => undefined, "remote"));
     hold();
@@ -314,7 +373,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       document.removeEventListener("visibilitychange", hold);
       void lock?.release();
     };
-  }, [on]);
+  }, [on, resting]);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onExit()}>
@@ -346,7 +405,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
             {phase.kind === "failed" && (
               <EmptyContent className="flex-row justify-center">
                 <Button variant="outline" onClick={onExit}>{t("close")}</Button>
-                {phase.reason !== "removed" && <Button onClick={onRetry}>{t("retry")}</Button>}
+                {phase.reason !== "removed" && <Button onClick={onRetry}>{phase.reason === "idle" ? rc.goOn : t("retry")}</Button>}
               </EmptyContent>
             )}
           </Empty>
@@ -389,7 +448,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       {shown.current && panel === "files" && <RemoteFiles link={on ? link : null} transfers={transfers} hidden={failed} onClose={() => setPanel("")} onChange={onFileChange} />}
       {shown.current && panel === "terminal" && (
         <OnDemand load={loadTerminal} frame={(waiting) => <section className="cc-remote-panel" aria-label={rc.terminal}>{waiting}</section>} onClose={() => setPanel("")}>
-          {(RemoteTerminal) => <RemoteTerminal link={on ? link : null} hidden={failed} onClose={() => setPanel("")} />}
+          {(RemoteTerminal) => <RemoteTerminal link={on ? link : null} hidden={failed} onOutput={onOutput} onClose={() => setPanel("")} />}
         </OnDemand>
       )}
       <GestureGuide open={guide} onClose={() => setGuide(false)} />

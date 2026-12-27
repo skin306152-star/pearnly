@@ -127,6 +127,7 @@ INTERVAL_SITES = [
     ("components/remote/host-page.tsx", 'if (state !== "ready" || !code) return;', "电脑上的二维码等人扫的那几分钟里、实时推送断着时每 4 秒看一眼，扫完或过期即停", 4),
     ("components/remote/control.tsx", "timer = setInterval(() => (steady(), void allowed()), ALIVE_MS)", "正在控制电脑时每 30 秒向站点报一次，断开或退出即停", 0),
     ("components/remote/control.tsx", "function LinkQuality(", "正在控制电脑时每秒走一次时长，退出即卸下", 4),
+    ("lib/remote-pace.ts", "constructor(private env", "正在控制电脑时每 5 秒看一次有没有人在用，好停画面、断开；断开即停", 12),
     ("lib/remote-link.ts", "const watch = setInterval(", "正在控制电脑时每 2 秒看连接还有没有动静，断开即停", 0),
     ("lib/attention.ts", "if (look.visible && look.session)", "叫人判据（C-4）：打开着对话、页面看得见且有焦点时每 30 秒给服务端续一次；看不见、没开对话即停", 0),
 ]
