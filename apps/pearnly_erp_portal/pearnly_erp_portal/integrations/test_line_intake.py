@@ -2531,6 +2531,40 @@ class AskHeld(LineItemsBase):
             self.tap("a=erp_cancel&n=LI-1")
         self.assertEqual(len(self.again), 2)                         # 点「取消」绝不写账
 
+    def test_save_tapped_again_on_a_failed_write_sends_it_again(self):
+        """D-165：写账失败、确定没写进去的，再点卡片「保存」就再交一次、等它的结果（原来只把旧的失败再说一遍）；【查看结果】、「取消」不交，
+        不能再交的（结果不明、没有权限）与出错的照旧回此刻的结果。"""
+        from pearnly_erp_portal.express import api, precheck
+
+        self.enterContext(patch.object(precheck, "held_for_choice", return_value=False))   # 不是停在「要人选」：真失败
+        self.judge.docs["I:LI-1"] = []
+        sent = []
+
+        def resend(doctype, name):
+            sent.append((doctype, name))
+            self.held.discard("PD-1")
+            return True
+
+        with patch.object(api, "resend", side_effect=resend) as send, patch.object(frappe, "log_error") as logged, \
+                patch.object(frappe, "get_traceback", return_value=""), \
+                patch.object(intake, "save_card", return_value={"name": "PD-1", "duplicate": True}), \
+                patch.object(intake, "cancel_card", return_value={"name": "PD-1", "duplicate": True}):
+            self.tap("a=erp_result&n=LI-1")
+            self.tap("a=erp_cancel&n=LI-1")
+            self.assertEqual((sent, self.replies[-1][0]), ([], self.FAILED))
+            self.tap("a=erp_save&n=LI-1")
+            self.assertEqual(sent, [("Purchase Document", "PD-1")])
+            self.assertEqual(self.start.call_args.args[0], "erp:doc:Purchase Document:PD-1")
+            self.assertEqual(self.settled.call_args.args[1], [{"saved": "LI-1"}])
+            self.assertIsNone(getattr(frappe.local, line_questions.AWAITING, None))
+            self.held.add("PD-1")
+            for refused in ([False], frappe.PermissionError("no"), RuntimeError("busy")):
+                send.side_effect = refused
+                replies = len(self.replies)
+                self.tap("a=erp_save&n=LI-1")
+                self.assertEqual((len(self.replies), self.replies[-1][0]), (replies + 1, self.FAILED), refused)
+            self.assertEqual([call.kwargs.get("title") for call in logged.call_args_list].count("ERP LINE save again failed"), 1)   # 没有权限的不算出错
+
     def test_a_tap_does_not_write_what_is_not_settled(self):
         """还差题的照旧出题；判定在等电脑、写不了的照旧回原因；接着写出错的回此刻的结果。"""
         self.tap("a=erp_result&n=LI-1")

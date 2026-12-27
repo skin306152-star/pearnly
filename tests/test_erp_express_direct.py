@@ -6416,6 +6416,63 @@ class ExpressWaiting(PushModule):
                 api.retry("Purchase Document", "PUR-1")
             self.assertEqual(len(sent), 1)
 
+    def test_save_on_line_sends_again_only_what_certainly_was_not_written(self):
+        """D-165：LINE 上再点「保存」= 单据页【重试】，加上写之前就停下、从没交给电脑的；可能写进去了的、写成过的、要人选的、归代录的、
+        还在路上的一律不交。两种账本、采购销售同一条。"""
+        api = self.api()
+        lost = self.push.jobs.LOST
+        base = {"name": "PUR-1", "company": "CO-1", "status": "submitted", "ledger_target": "express", "ledger_state": "failed", "ledger_reason": "x",
+                "ledger_docnum": "", "ledger_needed": None, "ledger_job": None, "ledger_book": None}
+        manual = {"job": "J1", "status": "manual", "reason": "[E1] x"}
+        choice = json.dumps([{"kind": "mrerp_menu", "subject": "purchase"}])
+        cases = (
+            ("电脑写失败", {"ledger_job": "J1"}, manual, "retry"),
+            ("撤回了的", {"ledger_state": "held", "ledger_reason": E.WITHDRAWN}, None, "retry"),
+            ("没交给电脑就停下", {"ledger_state": "held", "ledger_reason": E.PRINTED_TOTAL_MISMATCH}, None, "prepare"),
+            ("准备时就失败", {}, None, "prepare"),
+            ("那件已撤", {"ledger_job": "J1"}, {"job": "J1", "status": "cancelled", "reason": "replaced"}, "prepare"),
+            ("结果不明", {"ledger_state": "held", "ledger_reason": lost, "ledger_job": "J1"}, {**manual, "reason": lost}, ""),
+            ("件上不明、单上没跟上", {"ledger_job": "J1"}, {**manual, "reason": lost}, ""),
+            ("迟到写成", {"ledger_state": "held", "ledger_reason": E.MOVED_DURING_WRITE}, None, ""),
+            ("写完才作废", {"ledger_state": "held", "ledger_reason": E.VOIDED_AFTER_WRITE}, None, ""),
+            ("记着账本单号", {"ledger_docnum": "PR1"}, None, ""),
+            ("以前写成过一件", {}, {"job": "J0", "status": "success"}, ""),
+            ("金额核对不一致", {"ledger_state": "mismatch"}, None, ""),
+            ("写成了", {"ledger_state": "written"}, None, ""),
+            ("还在排队", {"ledger_state": "queued", "ledger_reason": ""}, None, ""),
+            ("自己会再试", {"ledger_state": "held", "ledger_reason": E.NO_WRITER}, None, ""),
+            ("已断开", {"ledger_state": "detached", "ledger_reason": E.DISCONNECTED}, None, ""),
+            ("要人选", {"ledger_state": "held", "ledger_reason": "choice_needed:account"}, None, ""),
+            ("归代录", {"ledger_job": "J1"}, {**manual, "request_key": self.push.OPERATOR_KEY + "b1:PUR-1"}, ""),
+            ("单据已作废", {"status": "void"}, None, ""),
+            ("MR.ERP 失败", {"ledger_target": "mrerp", "ledger_reason": "ERR_MRERP_ACCOUNT_IN_USE"}, None, "mrerp"),
+            ("MR.ERP 核对过没有入账", {"ledger_target": "mrerp", "ledger_state": "held", "ledger_reason": "mrerp.confirmed_not_entered"}, None, "mrerp"),
+            ("MR.ERP 结果不明", {"ledger_target": "mrerp", "ledger_state": "held", "ledger_reason": "mrerp.result_unknown: ERR_TECHNICAL"}, None, ""),
+            ("MR.ERP 要人选", {"ledger_target": "mrerp", "ledger_state": "held", "ledger_reason": "choice_needed:mrerp", "ledger_needed": choice}, None, ""),
+            ("MR.ERP 写完才作废", {"ledger_target": "mrerp", "ledger_state": "held", "ledger_reason": "mrerp.voided_after_write", "ledger_docnum": "PG1"}, None, ""),
+        )
+        for doctype in ("Purchase Document", "ERP Sales Document"):
+            for title, values, job, wanted in cases:
+                done, row = [], Row({**base, **values})
+                with self.subTest(doctype=doctype, case=title), mock.patch.object(api, "_document", lambda d, n, write=False: row if write else None), \
+                        mock.patch.object(api.jobs, "find_by_name", lambda name: job), mock.patch.object(api.jobs, "of_source", lambda d, n: [job] if job else []), \
+                        mock.patch.object(api.push.jobs, "of_source", lambda d, n: [job] if job else []), \
+                        mock.patch.object(api.push, "enabled", lambda company: True), mock.patch.object(api.mrerp_push, "handles", lambda company: True), \
+                        mock.patch.object(api, "retry", lambda d, n: done.append("retry")), \
+                        mock.patch.object(api.push, "requeue_failed", lambda d, n, seen: seen == row.ledger_job), \
+                        mock.patch.object(api.push, "send", lambda d, n: done.append("prepare")), \
+                        mock.patch.object(api.mrerp_push, "send", lambda d, n, manual=False: done.append("mrerp" if manual else "bad") or {"status": "sent"}):
+                    self.assertEqual((api.resend(doctype, "PUR-1"), done), (bool(wanted), [wanted] if wanted else []))
+
+    def test_putting_a_failed_document_back_checks_it_again_under_the_lock(self):
+        for state, job, seen, wanted in (("failed", None, None, True), ("held", "J1", "J1", True), ("queued", None, None, False), ("failed", "J2", "J1", False),
+                                         ("written", None, None, False)):
+            wrote = []
+            with mock.patch.object(self.push.frappe.db, "get_value", lambda *a, **k: Row(ledger_state=state, ledger_job=job)), \
+                    mock.patch.object(self.push, "_set", lambda d, n, values: wrote.append(values)):
+                self.assertEqual(self.push.requeue_failed("Purchase Document", "PUR-1", seen), wanted, (state, job, seen))
+            self.assertEqual([values["ledger_state"] for values in wrote], ["queued"] if wanted else [])
+
     def test_every_list_entry_marks_its_page(self):
         """采购、销售、出入库 / 调拨、收银小票四个列表接口都给这一页补 ``ledger_waiting``（导出与合计不走这里）。"""
         import ast
