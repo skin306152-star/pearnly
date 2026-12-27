@@ -6,7 +6,7 @@ LINE 真会不会跳到手机浏览器要真机看，这里只核开出去的地
 """
 from __future__ import annotations
 
-from desk_list import ACTION, IDLE
+from desk_list import ACTION, CONFIRM_EXPORT, IDLE
 from erp_lib import company, ensure_documents
 
 TITLE = "从 LINE 打开的网页点导出 → 弹窗「下载」→ 手机浏览器凭签名取"
@@ -25,6 +25,7 @@ await idle(); const until=async(fn,ms)=>{for(let t=0;t<ms;t+=250){const v=fn(); 
 const opened=[]; window.open=(...a)=>{opened.push(a); return {};}; const saved=[]; const real=HTMLAnchorElement.prototype.click;
 HTMLAnchorElement.prototype.click=function(){if(this.download||/exports/.test(this.href)){saved.push(this.href);return;} return real.apply(this,arguments);};
 if(!await action('导出')) return {error:'no export'};
+""" + CONFIRM_EXPORT + """
 const box=await until(()=>[...document.querySelectorAll('.modal.show')].find(e=>/xlsx/.test(e.innerText)),60000); if(!box) return {error:'no dialog'};
 await new Promise(r=>setTimeout(r,600)); const text=box.innerText.replace(/\\s+/g,' ').trim(), alerts=[...document.querySelectorAll('.desk-alert')].map(e=>e.innerText.trim()).join('|');
 box.querySelector('.btn-modal-primary').click(); HTMLAnchorElement.prototype.click=real;
