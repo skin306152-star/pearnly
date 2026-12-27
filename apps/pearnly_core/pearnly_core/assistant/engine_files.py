@@ -72,6 +72,7 @@ def clear(conversation: str) -> None:
     """后台：这段对话已经删了，把它传到引擎的文件逐份删掉。对话还在就不动。"""
     if frappe.db.exists(SESSION, {"session_id": conversation}):
         return
+    # overwrite-ok: 写回的只有失败次数，只给人看、不拿来判断；与每天那趟撞上同一行，最多少记一次
     _delete(frappe.get_all(DOCTYPE, filters={"session_id": conversation}, fields=["name", "key_tag", "tries"],
                            order_by="modified asc", limit_page_length=BATCH))
 
