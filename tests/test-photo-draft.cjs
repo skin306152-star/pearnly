@@ -1,0 +1,98 @@
+// 拍照时页面被回收也不丢单（D-159，`p.photo_draft`）：框开着才存、关掉就删；重载后取得回；过期、换公司、换人、别的标签页占着的不取。
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.join(__dirname, '../apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/erp-originals.js'), 'utf8');
+
+function store() {
+  const values = {};
+  Object.defineProperties(values, {
+    getItem: {value: key => (key in values ? values[key] : null)},
+    setItem: {value: (key, value) => { values[key] = String(value); }},
+    removeItem: {value: key => { delete values[key]; }},
+  });
+  return values;
+}
+
+// 一个标签页：同一台手机的几页共用 `disk` 与 `locks`；`die()` = 被系统回收（锁由浏览器放开）
+function tab(disk, locks, {user = 'a@x', company = 'CO-1', clock = {now: 1e12}} = {}) {
+  const mine = [];
+  const navigator = {locks: {
+    request(name, _options, run) {
+      if (locks.has(name)) return Promise.resolve(run(null));
+      locks.add(name); mine.push(name);
+      return Promise.resolve(run({name})).then(() => { locks.delete(name); });
+    },
+    query: async () => ({held: [...locks].map(name => ({name}))}),
+  }};
+  const frappe = {pearnly: {current_company: () => ({name: company})}, session: {user}};
+  vm.runInNewContext(source, {frappe, navigator, localStorage: disk, Date: {now: () => clock.now}, setTimeout, $: () => ({})});
+  return {draft: frappe.pearnly.photo_draft('in'), die: () => mine.forEach(name => locks.delete(name))};
+}
+
+function uploader() {
+  const closed = [];
+  return {dialog: {$wrapper: {one: (event, run) => { assert.equal(event, 'hidden.bs.modal'); closed.push(run); }}}, close: () => closed.splice(0).forEach(run => run())};
+}
+
+const VALUES = {reason: 'r', lines: [{product: 'P', qty: 2, photo: 'F1'}], page_key: 'web:1'};
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+const same = (got, want) => assert.deepEqual(JSON.parse(JSON.stringify(got)), want);
+
+test('传完或取消，框一关就删', async () => {
+  const disk = store(), locks = new Set(), page = tab(disk, locks), box = uploader();
+  page.draft.during(box, () => VALUES);
+  assert.equal(Object.keys(disk).length, 1);
+  box.close(); await settle();
+  assert.equal(Object.keys(disk).length, 0);
+  assert.equal(locks.size, 0);
+  assert.equal(await page.draft.take(), null);
+});
+
+test('框开着时页面没了，重载后取得回；交了就删', async () => {
+  const disk = store(), locks = new Set(), page = tab(disk, locks);
+  page.draft.during(uploader(), () => VALUES); page.die();
+  const again = tab(disk, locks), got = await again.draft.take();
+  same(got, VALUES);
+  again.draft.hold(got); again.die();  // 填回来还没交又没了：还在
+  const third = tab(disk, locks);
+  same(await third.draft.take(), VALUES);
+  third.draft.hold(VALUES); third.draft.clear();
+  assert.equal(Object.keys(disk).length, 0);
+});
+
+test('别的标签页正在拍照：不当成丢了的单', async () => {
+  const disk = store(), locks = new Set(), page = tab(disk, locks);
+  page.draft.during(uploader(), () => VALUES);
+  const other = tab(disk, locks);
+  assert.equal(await other.draft.take(), null);
+  other.draft.clear();  // 没占着的删不掉别人的
+  assert.equal(Object.keys(disk).length, 1);
+});
+
+test('换公司、换人、过了一小时都不填，不越积越多', async () => {
+  const disk = store(), locks = new Set(), clock = {now: 1e12};
+  for (const lost of [{company: 'CO-2'}, {clock: {now: 1e12 + 3600e3}}]) {
+    const page = tab(disk, locks); page.draft.hold(VALUES); page.die();
+    assert.equal(await tab(disk, locks, lost).draft.take(), null);
+    assert.equal(Object.keys(disk).length, 0);
+  }
+  const page = tab(disk, locks); page.draft.hold(VALUES); page.die();
+  const other = tab(disk, locks, {user: 'b@x', clock});
+  assert.equal(await other.draft.take(), null);
+  clock.now += 3600e3 + 1;
+  other.draft.hold(VALUES);  // 存自己的时候顺手清掉别人过期的
+  assert.equal(Object.keys(disk).length, 1);
+});
+
+test('浏览器不让存：和没有这个功能一样', async () => {
+  const full = {getItem: () => null, removeItem() {}, setItem() { throw new Error('QuotaExceededError'); }};
+  const page = tab(full, new Set()), box = uploader();
+  page.draft.during(box, () => VALUES);
+  assert.equal(page.draft.held(), false);
+  box.close();
+  assert.equal(await page.draft.take(), null);
+});

@@ -2887,6 +2887,19 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.stock-entry.photo-draft"
+title = "ERP 库存单拍照时页面被手机回收：重载后填回整张单，提交只出一张，取消、提交后不留（D-159）"
+module = "scripts/flows/erp_stock_photo_draft.py"
+start = "/desk/pearnly-stock-in"
+user = "stock"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-entry.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/erp-originals.js",
+]
+
+[[flow]]
 id = "erp.stocktake.new"
 title = "ERP 盘点：列表新建盘点（弹窗、打开、快照行）、旧盘点的 Express 弹窗（单号与库里一致、POST、只看）（清存量基线 11-08）"
 module = "scripts/flows/erp_stocktake_new.py"

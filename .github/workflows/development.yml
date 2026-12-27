@@ -711,6 +711,8 @@ jobs:
           node tests/test-records-selection.cjs
       - name: Verify Cowork original upload (direct to Cloud Storage or through the server)
         run: node --test tests/test-upload-original.cjs
+      - name: Verify a stock document being filled in survives the phone reclaiming the page while a photo is taken
+        run: node --test tests/test-photo-draft.cjs
       - name: Verify the Cowork intake list status column
         run: node tests/test-intake-status.cjs
       - name: Verify the Cowork intake list and detail say when a push waits for Express to close

@@ -46,6 +46,12 @@
 		// 弹窗点「全屏编辑」时把已填的值带进二级页面（两边在同一个闭包里，不必写进 URL）。
 		let carry = null;
 		let list, form, lines = null, head = null, page_files = null, department_follow = null;
+		// 拍照时页面被系统回收也不丢单（`p.photo_draft`）。只管新建的：已存的草稿服务器上有
+		const draft = p.photo_draft(root);
+		let snapshot = null;
+		const keep_draft = uploader => { if (snapshot) draft.during(uploader, snapshot); };
+		const packed = (values, files, key) => ({ ...values, lines: lines ? lines.values({ check: false }) : values.lines,
+			attachments: files.carry(), followed: department_follow?.state(), page_key: key });
 
 		// 单据号的那一格：新建时把**当前要发的号**显示出来（只读预览，不占号）—— 号由系统发、
 		// 不给改，但要看得见（旧系统 mrerp 的表单也是把号填进只读输入框）。
@@ -117,7 +123,7 @@
 			department_follow = follow && !transfer ? p.department.follow(head, prefill_kind, { ...follow, warehouse: first_place }) : null;
 			const value = key => head?.fields_dict?.[key]?.get_value() || "";
 			lines = p.trade.lines_editor(t, { cost: true, locked_price: !priced, adjust, data: rows || [],
-				photo: canWrite ? `stock_${direction}` : "",
+				photo: canWrite ? `stock_${direction}` : "", on_photo_open: keep_draft,
 				single: Boolean(defaults.single), on_place: () => void department_follow?.changed(),
 				warehouse: () => (transfer ? value("warehouse") : (defaults.warehouse || "")),
 				...(transfer ? { to_warehouse: () => value("to_warehouse") } : {}) });
@@ -200,6 +206,7 @@
 					disable_file_browser: true, allow_take_photo: true, allow_toggle_private: false, make_attachments_public: false,
 					allow_toggle_optimize: false, on_success,
 					restrictions: { allowed_file_types: ["image/*", ".pdf"], max_file_size: frappe.boot.pearnly_upload_max_bytes } });
+				if (!live) keep_draft(uploader);
 				p.erp_upload_with(uploader, `stock_${direction}`, on_success, async () => {
 					for (const item of uploader.uploader.files) {
 						if (!item.file_obj || item.shrunk) continue;
@@ -397,6 +404,7 @@
 			d.$wrapper.find(".modal-dialog").addClass("modal-xl");
 			if (name && doc.status) status_pill(d, doc.status);
 			const files = attachments_area(d, { name, status: doc.status || "draft", can_attach });
+			snapshot = editable && !name ? () => packed(d.get_values(true) || {}, files, dedupe_key) : null;
 			await files.load();
 			// 明细：录入时是**逐条摊开**的（见 `mount_lines`）；只读查看是共用只读表（`p.trade.show_lines`）。
 			if (editable) mount_lines(d.fields_dict.lines.$wrapper, doc.lines || null, d, defaults,
@@ -406,7 +414,7 @@
 			if (editable) {
 				// 搬到整页去改：明细也一起带走（这里**不校验**，过去了再改）。
 				p.edit_all(d, t("trade.action.fullPage"), url(SECOND), values => {
-					carry = { ...values, lines: lines ? lines.values({ check: false }) : values.lines, attachments: files.carry(), followed: department_follow?.state() };
+					carry = packed(values, files, null);
 				});
 			}
 		}
@@ -436,7 +444,10 @@
 			page_files = attachments_area(form, { can_attach: true });
 			page_files.restore(values.attachments);
 			await page_files.load();
-			page_key = "web:" + frappe.utils.get_random(32);  // 这一次整页新建的幂等键（12-02，同弹窗）
+			// 这一次整页新建的幂等键（12-02，同弹窗）；从被回收的页面填回来的沿用原来那个：万一其实已经交成了，再交认得出是同一张
+			page_key = values.page_key || "web:" + frappe.utils.get_random(32);
+			snapshot = () => packed(form.get_values(true) || {}, page_files, page_key);
+			if (values.page_key) draft.hold(values);  // 填回来还没交、又被回收的，下次接着填；交了、离开这页就删
 			page.set_primary_action(t("trade.action.submit"), () => void submit_new());
 		}
 
@@ -455,6 +466,7 @@
 			} finally {
 				page_sending = false;
 			}
+			draft.clear();
 			await list?.reload();
 			p.success(t("trade.notice.submitted", result.doc_no || ""));
 			// 提交完回列表，不在编辑页停留。
@@ -467,7 +479,17 @@
 		let open_after = null;
 		async function render(rest, current) {
 			p.clear_page(page);
-			list = null; form = null; lines = null; head = null; page_files = null; department_follow = null;
+			list = null; form = null; lines = null; head = null; page_files = null; department_follow = null; snapshot = null;
+			draft.clear();  // 自己占着时换了页 = 不要了
+			// 上次拍照时页面被回收了：直接打开填好的整页。带单号进来的先看那张单，从弹窗转过来的（`carry`）以弹窗里的为准
+			if (canWrite && !carry && !open_after && (!rest.length || rest[0] === SECOND)) {
+				const lost = await draft.take();
+				if (!current()) return;
+				if (lost) {
+					carry = lost;
+					if (!rest.length) { frappe.set_route(url(SECOND)); return; }
+				}
+			}
 			if (!rest.length) {
 				open_list();
 				const name = open_after;

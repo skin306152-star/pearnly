@@ -79,6 +79,53 @@
 		};
 	};
 
+	// ── 拍照时整页被系统回收：先把填着的单存在这台手机的浏览器里，重载后填回（D-159，12-27 三星实测）──────────
+	// 手机拍照会切到相机应用，内存紧时浏览器退到后台就被回收，回来是一张空白页。所以上传框一打开就存一份，框关掉（传完、取消）就删；
+	// 正常情况下它只活在拍照那一会儿。一种单据只有一份、后存的盖掉先存的，超过一小时作废；换了人、换了公司不填。
+	const DRAFTS = "pearnly.photo-draft:", DRAFT_KEEP = 3600e3;
+	p.photo_draft = kind => {
+		const key = `${DRAFTS}${frappe.session.user}:${kind}`;
+		const company = () => p.current_company?.()?.name || "";
+		let held = false, let_go = null;
+		const read = name => { try { return JSON.parse(localStorage.getItem(name) || "null"); } catch (error) { globalThis.pearnlyCaught?.(error, "photo-draft"); return null; } };
+		const remove = name => { try { localStorage.removeItem(name); } catch (error) { globalThis.pearnlyCaught?.(error, "photo-draft"); } };
+		const expired = saved => !saved || !(Date.now() - saved.at < DRAFT_KEEP);
+		const draft = {
+			held: () => held,
+			/** 存一份并占着：占着时别的标签页不会把它当成丢了的单填出来；这个标签页没了，浏览器自己放开。 */
+			hold(values) {
+				try {
+					for (const name of Object.keys(localStorage)) if (name.startsWith(DRAFTS) && expired(read(name))) remove(name);
+					localStorage.setItem(key, JSON.stringify({ at: Date.now(), company: company(), values }));
+				} catch (error) { globalThis.pearnlyCaught?.(error, "photo-draft"); return; }  // 无痕窗口、存满了：和没有这个功能时一样
+				if (held) return;
+				held = true;
+				void navigator.locks?.request(key, { ifAvailable: true }, lock => (lock && held
+					? new Promise(resolve => { let_go = resolve; }) : null));
+			},
+			clear() {
+				if (!held) return;
+				held = false;
+				remove(key);
+				let_go?.(); let_go = null;
+			},
+			/** 上传框开着的这段时间存着 `values()`。 */
+			during(uploader, values) {
+				draft.hold(values());
+				uploader.dialog.$wrapper.one("hidden.bs.modal", () => draft.clear());
+			},
+			/** 上一次没来得及删的那份（页面被回收了）；没有、过期、换了公司、别的标签页正占着都回 null。 */
+			async take() {
+				const saved = read(key);
+				if (!saved || held) return null;
+				if (expired(saved) || saved.company !== company()) { remove(key); return null; }
+				const locks = await navigator.locks?.query();
+				return locks?.held?.some(lock => lock.name === key) ? null : saved.values;
+			},
+		};
+		return draft;
+	};
+
 	/** 原生图片格（Attach Image）选好后显示缩略图：登记文件的地址是一串编号（`….bin`），不拿它当文字给人看。 */
 	p.photo_thumb = control => {
 		const draw = control.set_input;
@@ -96,8 +143,9 @@
 
 	// 物料图片长边：收银台一页会同时加载几十张，比单据附件（2400，识别要用）小
 	const ITEM_PHOTO_EDGE = 1024;
-	/** 库存单明细行的「物料图片」（岳父 12-27）：原生图片格换成按原件层传（同整单附件），只收一张图，先缩小；`on_pick(File)`。 */
-	p.item_photo = (control, direction, on_pick) => {
+	/** 库存单明细行的「物料图片」（岳父 12-27）：原生图片格换成按原件层传（同整单附件），只收一张图，先缩小；`on_pick(File)`。
+	 *  `on_open(上传框)`：框打开时叫一次（`p.photo_draft` 在这时存单）。 */
+	p.item_photo = (control, direction, on_pick, on_open) => {
 		p.photo_thumb(control);
 		control.on_attach_click = () => {
 			const on_success = file => {
@@ -109,6 +157,7 @@
 				disable_file_browser: true, allow_take_photo: true, allow_toggle_private: false, make_attachments_public: false,
 				allow_toggle_optimize: false, on_success,
 				restrictions: { allowed_file_types: ["image/*"], max_file_size: frappe.boot.pearnly_upload_max_bytes } });
+			on_open?.(uploader);
 			p.erp_upload_with(uploader, direction, on_success, async () => {
 				for (const item of uploader.uploader.files) {
 					if (!item.file_obj || item.shrunk) continue;
