@@ -211,15 +211,36 @@ def test_killed_after_the_journal_and_before_the_receipt_the_same_task_reports_t
 # ---------------- a：遗留没处理掉，重发就来了 ----------------
 
 
-def test_a_leftover_whose_runner_is_still_running_is_not_written_again_and_is_reported_unknown(desk, monkeypatch):
+def test_a_leftover_whose_runner_is_still_running_waits_for_the_book_and_is_written_once_it_has_ended(desk, monkeypatch):
+    """上次的写入程序还在跑 = 账套正忙（主会话 12-27）：不问人，按「等账套」回（服务端歇一会儿再派、不计次、仍只回这台），带着
+    结果不明那一栏；它结束了，这件照常处理——这里它没写完就没了，撤掉上一张、写成，账套里只有一张。"""
     desk.killed("before_mark")
     (desk.folders()[0] / W.RUNNER_PID_FILE).write_text(str(os.getpid()), encoding="ascii")
-    monkeypatch.setattr(W, "_runner_alive", lambda folder: True)   # 上次的写入程序还活着（Windows 上按名字认，这里直接说在）
+    alive = [True]
+    monkeypatch.setattr(W, "_runner_alive", lambda folder: alive[0])   # 上次的写入程序还活着（Windows 上按名字认，这里直接说）
+    for _round in range(3):
+        said, acks = desk.push()
+        assert said == "waiting_lock" and acks[-1][1:3] == ("ACCOUNT_BUSY_LOCKED", "waiting_lock")
+        assert _unknown(acks) == {"docnum": "IV9", "why": "runner_running"}
+        assert _docs(desk.book) == ["IV1", "IV2", "IV9"] and desk.writes == ["IV9"] and len(desk.folders()) == 1
+        assert desk.runner.calls == ["APPLY"]   # 也没去撤：它自己会写完或撤回
+    alive[0] = False
+    said, acks = desk.push()
+    assert said is None and acks[-1][0] == "success"
+    assert _docs(desk.book) == ["IV1", "IV2", acks[-1][1]] and not desk.folders()
+
+
+def test_a_runner_that_never_ends_goes_to_a_person_after_the_waits_are_used_up(desk, monkeypatch):
+    """等账套有上限：同一件连着等满 ``worker.BUSY_MAX_WAITS`` 次（服务端每次歇 30 秒，约 10 分钟）还在跑，转人工、带上次的单号。"""
+    desk.killed("before_mark")
+    (desk.folders()[0] / W.RUNNER_PID_FILE).write_text(str(os.getpid()), encoding="ascii")
+    monkeypatch.setattr(W, "_runner_alive", lambda folder: True)
+    monkeypatch.setattr(worker, "BUSY_MAX_WAITS", 3)
+    assert [desk.push()[0] for _ in range(2)] == ["waiting_lock", "waiting_lock"]
     said, acks = desk.push()
     assert said == "needs_review" and acks[-1][2] == "needs_review"
     assert _unknown(acks) == {"docnum": "IV9", "why": "runner_running"}
-    assert _docs(desk.book) == ["IV1", "IV2", "IV9"] and desk.writes == ["IV9"] and len(desk.folders()) == 1
-    assert desk.runner.calls == ["APPLY"]   # 也没去撤：它自己会写完或撤回
+    assert _docs(desk.book) == ["IV1", "IV2", "IV9"] and desk.writes == ["IV9"]
 
 
 def test_a_fresh_leftover_with_no_runner_noted_is_taken_as_still_running_until_it_has_aged(desk, monkeypatch):
@@ -228,7 +249,7 @@ def test_a_fresh_leftover_with_no_runner_noted_is_taken_as_still_running_until_i
     (left,) = desk.folders()
     (left / W.RUNNER_PID_FILE).unlink()
     said, acks = desk.push()
-    assert said == "needs_review" and _unknown(acks) == {"docnum": "IV9", "why": "runner_running"} and desk.writes == ["IV9"]
+    assert said == "waiting_lock" and _unknown(acks) == {"docnum": "IV9", "why": "runner_running"} and desk.writes == ["IV9"]
     old = left.stat().st_mtime - W.YOUNG_SECONDS - 1
     os.utime(left, (old, old))
     _said, acks = desk.push()

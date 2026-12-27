@@ -287,9 +287,22 @@ MAYBE_WRITTEN = "maybe_written"
 
 
 def _ack_maybe_written(qc, task, left, payload: dict, lang: str) -> str:
-    """这件上一次留下的写入认不清、撤不掉（``shared_write.settle_task``）：这一次一个字节没写，按「结果不明」交回、带留下的单号。"""
-    from .dbf_writer import ERR_UNDO_INCOMPLETE
+    """这件上一次留下的写入认不清、撤不掉（``shared_write.settle_task``）：这一次一个字节没写，按「结果不明」交回、带留下的单号。
 
+    上次的写入程序还在跑是账套正忙，不是要人看的事（主会话 12-27：系统先自己等）：同撞上别人没写成那样按「等账套」回
+    （:func:`_ack_express_busy` 的同一个计数、同一个上限 :data:`BUSY_MAX_WAITS`，服务端每次歇半分钟再派、不计次），仍带着结果不明
+    那一栏——服务端据此只派回这台，不放开给别的电脑。它结束了这件就照常处理；连着等满上限还在跑才转人工。"""
+    from .dbf_writer import ERR_UNDO_INCOMPLETE, ERR_WAITING_LOCK
+
+    if left.why == shared_write.WHY_RUNNING:
+        count = _note_busy(str(task.id))
+        if count < BUSY_MAX_WAITS:
+            if count == 1:
+                log.warning(f"… dbf task {task.id} an earlier write of it is still running (document {left.docnum or '?'}), waiting")
+                _note_failed(payload, ERR_WAITING_LOCK, lang)
+            qc.ack_failure(task.id, "an earlier write of this task is still running, nothing written", error_code=ERR_WAITING_LOCK,
+                           outcome="waiting_lock", meta={MAYBE_WRITTEN: {"docnum": left.docnum, "why": left.why}})
+            return "waiting_lock"
     _forget_waits(str(task.id))
     log.warning(f"✗ dbf task {task.id} an earlier write of it is not settled ({left.why}, document {left.docnum or '?'}), not written again")
     qc.ack_failure(

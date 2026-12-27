@@ -1869,12 +1869,12 @@ class Ledger(unittest.TestCase):
                 self.assertEqual(result["status"], "pending")
 
     def test_a_direct_write_that_may_already_be_in_the_book_is_kept_unknown_counted_and_only_for_its_own_computer(self):
-        """A14（12-27）：直写回执说上一次留下的认不清（``meta.maybe_written`` 是对象）：结果不明、放开写者锁、只重发给原电脑，每次都计一次
-        （回等账套也不走代录那条「歇着不计次」），上次的单号留在这次尝试上。"""
+        """A14（12-27）：直写回执说上一次留下的认不清（``meta.maybe_written`` 是对象）、要人处理：结果不明、放开写者锁、只重发给原电脑，
+        每次都计一次，上次的单号留在这次尝试上。回执里的错误码就算是等账套那几个，只要结论是要人处理就照计。"""
         direct = {"maybe_written": {"docnum": "IV0000009", "why": "rows_moved", "extra": "x" * 500}}
         for outcome, error, status in (("needs_review", "[WRITE_UNDO_INCOMPLETE] not settled", "manual"),
-                                       ("waiting_lock", "[ACCOUNT_BUSY_LOCKED] open", "pending")):
-            with self.subTest(outcome=outcome):
+                                       ("needs_review", "[ACCOUNT_BUSY_LOCKED] open", "manual")):
+            with self.subTest(outcome=outcome, error=error):
                 result, row, attempt, lock = self._half(direct, outcome=outcome, error=error)
                 self.assertEqual((row.status, row.result_unknown, row.reason), ("manual", 1, self.ledger.UNKNOWN_REASON))
                 self.assertEqual((attempt.status, attempt.get("outcome"), lock.holder, self.saves), ("unknown", None, None, 1))
@@ -1891,6 +1891,19 @@ class Ledger(unittest.TestCase):
                 self.assertFalse(self.ledger.redeliverable(row, A))                # 满上限：不再发，等人核对
                 again, *_ = self._half(direct, outcome=outcome, error=error, row=row, attempt=attempt)   # 回执重发：不再动
                 self.assertEqual((queue_contracts.ack_response(again)["status"], self.saves), (status, 0))
+
+    def test_a_direct_unknown_that_is_only_waiting_for_the_book_rests_uncounted_and_stays_with_its_computer(self):
+        """上次的写入程序还在跑 = 账套正忙（主会话 12-27）：电脑按「等账套」回、带着结果不明那一栏。同代录录到一半又在等账套：结果不明、
+        只重发给原电脑，但这一次不计（记了「在等什么」与歇的起点），上次的单号照样留着。"""
+        direct = {"maybe_written": {"docnum": "IV0000009", "why": "runner_running"}}
+        result, row, attempt, lock = self._half(direct, outcome="waiting_lock", error="[ACCOUNT_BUSY_LOCKED] the earlier write is still running")
+        self.assertEqual((row.status, row.result_unknown, row.reason), ("manual", 1, self.ledger.UNKNOWN_REASON))
+        self.assertEqual((attempt.status, attempt.get("outcome"), lock.holder), ("unknown", "waiting_lock", None))
+        meta = json.loads(attempt.response_json)["meta"]
+        self.assertEqual((meta["maybe_written"], meta["waiting_for"]),
+                         ({"docnum": "IV0000009", "why": "runner_running"}, "ACCOUNT_BUSY_LOCKED"))
+        self.assertTrue(result["kept_unknown"])
+        self.assertEqual(queue_contracts.ack_response(result)["status"], "pending")
 
     def test_a_refusal_whose_note_has_another_shape_goes_on_as_before(self):
         for meta in ({"maybe_written": True}, {"maybe_written": "IV0000009"}, {}):

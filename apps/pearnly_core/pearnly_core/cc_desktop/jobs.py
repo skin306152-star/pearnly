@@ -912,11 +912,11 @@ def acknowledge(context, body) -> dict:
         raise frappe.AuthenticationError
     transition = ack_rules.acknowledgement(branch="legacy", attempt=int(doc.attempt or 0), success=success,
                                            outcome=request["outcome"], error=request["error"])
-    # 直写说「账套里可能已经有这张」（A14，12-27，``meta.maybe_written``）：同下面代录那种收法，但每次都计一次——它回什么结论都不走
-    # 「等账套、不计次」那一路，满 ``MAX_ATTEMPTS`` 转人工问人
-    direct = common.direct_maybe_written(success, request["meta"])
-    half = direct or common.operator_maybe_written(success, request["meta"])
-    if half and (direct or doc.status != "leased" or doc.cancel_requested or not ack_rules.rests(transition.reason)):
+    # 直写说「账套里可能已经有这张」（A14，12-27，``meta.maybe_written``）：同下面代录那种收法。电脑回要人处理的（撤不了、认不清）
+    # 每次计一次、满 ``MAX_ATTEMPTS`` 转人工问人；电脑按「等账套」回的（上次的写入程序还在跑 = 账套正忙）歇一会儿再派、不计次、
+    # 仍只回原电脑，等多少次由电脑数（``worker.BUSY_MAX_WAITS``），数满了它改回要人处理
+    half = common.direct_maybe_written(success, request["meta"]) or common.operator_maybe_written(success, request["meta"])
+    if half and (doc.status != "leased" or doc.cancel_requested or not ack_rules.rests(transition.reason)):
         # 代录录到一半断了（12-22）：不放开给别的电脑。已经按结果不明收过的（回执重发、人点了停止）不再动
         if doc.status == "leased":
             doc.update({"stage": transition.stage, "meta_json": _meta_json(_stored_meta(request))})

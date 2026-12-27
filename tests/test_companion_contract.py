@@ -738,6 +738,18 @@ class WriteCheck(unittest.TestCase):
             self.assertEqual(common.clean_direct_maybe_written(meta), {"docnum": "IV0000009", "why": why})
             self.assertEqual(ack_rules.acknowledgement(branch="legacy", attempt=0, success=False, outcome=body["outcome"],
                                                        error=body["error"]).status, "manual")
+        # 上次的写入程序还在跑：同一栏随「等账套」的回执回（错误码是服务端歇一会儿再派的那一类），服务端据此歇着、不计次、仍只派回这台；
+        # 等多少次由 CC 桌面版数，数满了才改回上面要人处理的那种
+        self.assertIn("error_code=ERR_WAITING_LOCK, outcome='waiting_lock', "
+                      "meta={MAYBE_WRITTEN: {'docnum': left.docnum, 'why': left.why}}", sent)
+        self.assertIn("if left.why == shared_write.WHY_RUNNING:\n        count = _note_busy(str(task.id))\n"
+                      "        if count < BUSY_MAX_WAITS:", sent)
+        waiting = module_constants(COMPANION / "dbf_writer.py")["ERR_WAITING_LOCK"]
+        self.assertEqual(module_constants(COMPANION / "shared_write.py")["UNSETTLED_WHYS"][0], "runner_running")
+        rest = ack_rules.acknowledgement(branch="legacy", attempt=0, success=False, outcome="waiting_lock",
+                                         error=f"[{waiting}] an earlier write of this task is still running, nothing written")
+        self.assertEqual((rest.status, rest.attempt), ("pending", 0))
+        self.assertTrue(ack_rules.rests(rest.reason))
         for meta in (None, {}, {"maybe_written": True}, {"maybe_written": "IV0000009"}, {"maybe_written": None},
                      {"operator": {"maybe_written": True}}):
             self.assertFalse(common.direct_maybe_written(False, meta), meta)

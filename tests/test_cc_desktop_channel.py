@@ -793,19 +793,30 @@ class Queue(Base):
         self.assertEqual(len(self.lease(self.office)["jobs"]), 1)
         self.assertEqual(self.ack(self.office, job["job"], express_docnum="IV0000009")["status"], "success")
 
-    def test_a_direct_unknown_is_counted_whatever_it_answers_never_rested_uncounted(self):
-        """直写的结果不明不走代录那条「在等账套、不计次」：回等账套（哪怕是歇一会儿再派的那几个码）也照计，不会无限放回。"""
-        self.two_computers()
+    def test_a_direct_unknown_that_is_only_waiting_for_the_book_rests_uncounted_and_stays_with_its_computer(self):
+        """上次的写入程序还在跑 = 账套正忙（主会话 12-27）：电脑按「等账套」回、带着结果不明那一栏。同代录录到一半又在等账套的那一路：
+        歇一会儿再派、不计次，但仍是结果不明、只回原电脑——放开的话别的电脑会接走再写一张。等多少次由电脑自己数，数满了它回要人
+        处理（见上一条：每次计一次、满上限转人工）。"""
+        pc2 = self.two_computers()
         for code in sorted(ack_rules.REST_CODES):
             with self.subTest(code=code):
                 job = self.enqueue(name=f"SD-D{code}")
-                for count in range(1, ack_rules.MAX_ATTEMPTS + 1):
+                for _round in range(ack_rules.MAX_ATTEMPTS + 2):                    # 等多少轮都不计次
                     self.assertEqual(len(self.lease(self.office)["jobs"]), 1)
                     self.ack(self.office, job["job"], **{**self.UNSETTLED, "outcome": "waiting_lock", "error": f"[{code}] later"},
                              meta=self.DIRECT)
-                    found = fake.STATE.db.table(documents.JOB)[job["job"]]
-                    self.assertEqual((found["reason"], found["route_device"], found["attempt"]), (jobs.LOST, self.office.device, count))
-                self.assertEqual(found["status"], "manual")
+                    self.assertEqual(self.lease(self.office)["jobs"], [])           # 歇着：马上再领也领不到
+                    row = fake.STATE.db.table(documents.JOB)[job["job"]]
+                    self.assertEqual((row["status"], row["reason"], row["route_device"], row["attempt"]),
+                                     ("queued", jobs.LOST, self.office.device, 0))
+                    row["lease_expires_at"] = devices.now() - timedelta(seconds=1)
+                    self.assertEqual(self.lease(pc2)["jobs"], [])                   # 歇够了也只有原电脑能领
+                self.assertEqual(len(self.lease(self.office)["jobs"]), 1)
+                self.ack(self.office, job["job"], **self.UNSETTLED, meta=self.DIRECT)   # 电脑数满了，回要人处理：这才计次
+                row = fake.STATE.db.table(documents.JOB)[job["job"]]
+                self.assertEqual((row["reason"], row["route_device"], row["attempt"]), (jobs.LOST, self.office.device, 1))
+                self.lease(self.office)                                             # 收尾：写入程序结束了，这次写成
+                self.assertEqual(self.ack(self.office, job["job"], express_docnum="IV0000010")["status"], "success")
 
     def test_the_same_refusal_without_the_note_or_with_another_shape_is_taken_as_before(self):
         """不带这一栏的（旧版 CC 桌面版）、形状不对的：照旧——要人处理的转人工、原因留着、不计次、不算结果不明。"""

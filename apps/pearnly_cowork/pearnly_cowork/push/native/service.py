@@ -1204,19 +1204,21 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         if row.status not in {'leased', 'manual'} or (row.status == 'manual' and not row.result_unknown):
             fail('push.native_stale_attempt')
         timestamp = now_utc(now)
-        # 直写说「账套里可能已经有这张」（A14，12-27，``meta.maybe_written``）：同代录那种收法，但每次都计一次（不走「等账套、不计次」）
+        # 直写说「账套里可能已经有这张」（A14，12-27，``meta.maybe_written``）：同代录那种收法——电脑按「等账套」回的（上次的写入程序
+        # 还在跑）歇着不计次，回要人处理的（撤不了、认不清）每次计一次；都只回原电脑
         direct = common.direct_maybe_written(success, meta)
         if direct or common.operator_maybe_written(success, meta):
             # 代录录到一半断了（12-22）：同租约过期（:func:`recover_expired`）——结果不明，只重发给原电脑
             if attempt.status == 'leased':
-                if direct:  # 留下上次的单号与原因（净化后的回执不带这一栏），人核对时查得到
-                    attempt.response_json = call(encode, {**response, 'meta': {
-                        **(response.get('meta') or {}), common.DIRECT_MAYBE_WRITTEN: common.clean_direct_maybe_written(meta)}})
-                elif ack_rules.rests(transition.reason):  # 只是在等账套：不计次数、歇够了再重发（:func:`_resting`）
+                # 直写：留下上次的单号与原因（净化后的回执不带这一栏），人核对时查得到
+                noted = {common.DIRECT_MAYBE_WRITTEN: common.clean_direct_maybe_written(meta)} if direct else {}
+                if ack_rules.rests(transition.reason):  # 只是在等账套：不计次数、歇够了再重发（:func:`_resting`）
                     attempt.outcome, attempt.completed_at = transition.stage, timestamp
                     # 在等什么、等哪张：同一本后面排着的据此说明（`express_wait.held_by`）；这条记录自己仍按结果不明显示
                     attempt.response_json = call(encode, {**response, 'meta': {
-                        **(response.get('meta') or {}), ack_rules.WAITING_FOR: transition.reason}})
+                        **(response.get('meta') or {}), **noted, ack_rules.WAITING_FOR: transition.reason}})
+                elif noted:
+                    attempt.response_json = call(encode, {**response, 'meta': {**(response.get('meta') or {}), **noted}})
                 _keep_unknown(row, attempt, locks)
                 masters = (response.get('meta') or {}).get(report_rules.NEW_MASTERS_META)
                 if masters:
