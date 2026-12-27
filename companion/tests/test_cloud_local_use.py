@@ -70,6 +70,11 @@ def test_the_connection_cc_itself_keeps_in_its_background_process_is_not_somebod
         assert child in set(seen.get("pids") or ())
         running.over = True                                  # 退干净以后不再排除（进程号会被别的程序用到）
         assert child not in screen.own_pids()
+        ended = Running()
+        screen.note_child(ended)
+        ended.over = True
+        screen._end(ended)                                   # 收尾线程等到它退了：当场忘掉，不握着它的句柄等下一次连接
+        assert ended.pid not in screen._CHILDREN
     finally:
         screen._CHILDREN.clear()
 

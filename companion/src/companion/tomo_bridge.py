@@ -1164,7 +1164,6 @@ class TomoBridge(QObject):
         failed = settings_link.check_address(host, port)
         if failed is not None:
             return failed
-        self._cloud_unremoved.clear()   # 人重新连接：又有通道了，「云端没移除」那行收掉，之后再点「移除」照常先请云端删
         inline = args.get("inline") is True
         password = args.get("password") if inline else None
         user = str(args.get("user") or "")
@@ -1212,6 +1211,8 @@ class TomoBridge(QObject):
         """（界面线程）存好了：起这条连接的宿主（先停旧的），回包的状态换成会话实况；起不来照样存着、回「未连接」。"""
         if not result.get("ok") or not result.get("host"):
             return result
+        # 重新起连接（人点的、CC 自己重连的都算）：又有通道了，「云端没移除」那行收掉，之后再点「移除」照常先请云端删、仍算头一次
+        self._cloud_unremoved.clear()
         from .cloud_link.host import HostUnavailable
 
         self._stop_cloud_host()
@@ -1405,6 +1406,7 @@ class TomoBridge(QObject):
         if getattr(snapshot, "state", None) is not State.CONNECTED or self._cloud_landed == landed:
             return
         self._cloud_landed = landed
+        self._cloud_unremoved.discard(name)   # 同一个宿主断线后自己连回来：同上
         if getattr(host, "local_before", False):
             self._later(LANDED_MS, lambda: self._cloud_landed == landed and host.took_local() and
                         (self._collided(host, "接走了本机的会计") or self._give_back(host)))

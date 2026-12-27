@@ -227,6 +227,9 @@ def _end(child: Any) -> None:
         child.wait(timeout=5)
     except Exception:  # noqa: BLE001
         _quiet(child.kill)
+    with _CHILDREN_LOCK:   # 退了（或已结束它）：当场忘掉，不握着它的进程句柄与桌面句柄等下一次连接
+        if _CHILDREN.get(getattr(child, "pid", None)) is child:
+            del _CHILDREN[child.pid]
 
 
 def _listen(key: bytes) -> Any:

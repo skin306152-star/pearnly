@@ -520,6 +520,13 @@ def test_a_session_whose_state_cannot_be_read_is_not_signed_off(tmp_path):
     assert [old.look() for _ in range(4)] == [False] * 4 and gone == []
 
 
+def test_only_a_session_that_reads_as_disconnected_counts_as_left(monkeypatch):
+    """有人连着（0）回 True，确实断开着（4）回 False；正在接上、空闲等别的状态和读不到一样，认不清。"""
+    for state, wanted in ((0, True), (4, False), (1, None), (2, None), (5, None), (None, None)):
+        monkeypatch.setattr(own_session, "_ask", lambda what, read, state=state: state)
+        assert own_session.attached() is wanted, state
+
+
 def test_a_copy_the_bridge_never_reached_in_this_session_does_not_sign_it_off(tmp_path):
     """只凭会话里的外壳认出「像是 CC 的会话」不够（C2：会计也可能用 RemoteApp 登录）：这份自己在这个会话里接过桥，才算认清。"""
     _seat(tmp_path, "0", 507)[0].take()

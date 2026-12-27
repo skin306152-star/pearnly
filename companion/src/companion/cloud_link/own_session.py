@@ -49,6 +49,7 @@ ANY = "any"
 
 _INITIAL_PROGRAM, _STATE, _CLIENT = 0, 8, 10   # WTS_INFO_CLASS
 _ACTIVE = 0            # WTSActive：有人连着
+_DISCONNECTED = 4      # WTSDisconnected：会话在、没人连着
 _THIS = 0xFFFFFFFF     # WTS_CURRENT_SESSION
 _READ_TRIES = 3
 USED_SECONDS = 20.0    # 连着这么久才算在用
@@ -200,11 +201,12 @@ def client_now() -> str:
 
 
 def attached() -> Optional[bool]:
-    """当前会话此刻有没有人连着；读不到回 None（不等于没人连着）。"""
+    """当前会话此刻有没有人连着：有（WTSActive）回 True，确实断开着（WTSDisconnected）回 False；读不到、正在接上、空闲等别的状态
+    回 None——认不清，不等于没人连着。"""
     import ctypes
 
     state = _ask(_STATE, lambda at: ctypes.c_int.from_address(at).value)
-    return None if state is None else state == _ACTIVE
+    return True if state == _ACTIVE else False if state == _DISCONNECTED else None
 
 
 # ── 云端 CC 起来时 ────────────────────────────────────────────────────────────

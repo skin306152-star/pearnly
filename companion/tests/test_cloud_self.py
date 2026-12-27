@@ -590,6 +590,19 @@ def test_a_removal_the_cloud_did_not_carry_out_is_said_so_and_keeps_the_connecti
         bridge.shutdown()
 
 
+def test_a_link_cc_brought_back_by_itself_starts_the_count_again(tmp_path, vault, monkeypatch):
+    """说过「没移除」之后 CC 自己重连上了：又有通道，那行收掉；之后再点「移除」没成，仍是头一次——不直接只删本机。"""
+    from companion.cloud_link import settings_link
+
+    bridge, holder, log = _removal(tmp_path, monkeypatch, ["timeout", "timeout"])
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": False, "code": "cloud_not_removed"}
+    bridge._after_cloud_connect(settings_link, {"ok": True, "host": HOST})
+    assert "remove_failed" not in json.loads(bridge.call("cloud_status", "{}"))
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": False, "code": "cloud_not_removed"}
+    assert [link.host for link in holder["store"].links] == [HOST]
+    bridge.shutdown()
+
+
 def test_a_removal_that_throws_counts_as_not_carried_out(tmp_path, vault, monkeypatch):
     bridge, holder, log = _removal(tmp_path, monkeypatch, [])                               # answers.pop(0) 抛 IndexError
     assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": False, "code": "cloud_not_removed"}
