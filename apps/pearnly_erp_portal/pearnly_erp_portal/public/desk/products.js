@@ -449,7 +449,9 @@
 		const plain = rows => (rows || []).map(({ name, idx, __islocal, ...row }) => row);  // 表格行去掉框架自己的记号
 		async function put_back(dialog, state, lost) {
 			state.scanned = lost.scanned;
+			const submit = dialog.get_primary_btn().prop("disabled", true);  // 没放完时不让提交：存进去的会是原来的值
 			await p.form_draft.put(dialog, lost.values);
+			submit.prop("disabled", false);
 			const opening = dialog.fields_dict.opening?.grid;
 			if (opening && lost.opening) { opening.df.data = lost.opening; opening.refresh(); }
 		}
