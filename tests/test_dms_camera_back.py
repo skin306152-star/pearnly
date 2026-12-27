@@ -31,8 +31,8 @@ const trip = () => { for (const state of ["hidden", "visible"]) { document.visib
     trip(); trip();
     assert.equal(calls, later);
   }
-  // D-155：一次性授权自己变状态不算改回允许；LINE 里只靠切回来
-  for (const [from, states, agent] of [["prompt", ["granted", "prompt", "granted"], ""], ["denied", ["prompt", "granted"], ""], ["denied", ["granted"], "Android Line/14.1.0 LIFF"]]) {
+  // 直接关掉授权框的、先重置再允许的也叫一次；LINE 里只靠切回来（D-155）
+  for (const [from, states, agent, now] of [["prompt", ["granted", "prompt", "granted"], "", 1], ["denied", ["prompt", "granted"], "", 1], ["denied", ["prompt"], "", 0], ["denied", ["granted"], "Android Line/14.1.0 LIFF", 0]]) {
     const status = Object.assign(new EventTarget(), { state: from });
     globalThis.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
     Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: agent, permissions: { query: async () => status } } });
@@ -40,8 +40,8 @@ const trip = () => { for (const state of ["hidden", "visible"]) { document.visib
     onCameraBack(() => calls++);
     await flush();
     for (const state of states) { status.state = state; status.dispatchEvent(new Event("change")); }
-    assert.equal(calls, 0);
-    document.dispatchEvent(new Event("visibilitychange")); assert.equal(calls, 0);   // 系统授权框一收：没离开过，不叫
+    assert.equal(calls, now);
+    document.dispatchEvent(new Event("visibilitychange")); assert.equal(calls, now);   // 系统授权框一收：没离开过，不叫
     trip(); assert.equal(calls, 1);
   }
   // 权限对象没有事件方法的浏览器：切回来照样叫

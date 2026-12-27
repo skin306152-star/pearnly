@@ -476,6 +476,7 @@
           // 手机相机没开起来（系统权限被拒，点了没反应）：说去哪里打开，同扫码那几句
           const photo = document.getElementById('photo');
           let forget = null;
+          photo.onchange = () => { document.getElementById('photo_error').textContent = ''; };
           photo.onclick = () => {
             const scan = window.PearnlyScan, note = document.getElementById('photo_error');
             note.textContent = '';

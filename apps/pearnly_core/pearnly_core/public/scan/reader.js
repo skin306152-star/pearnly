@@ -271,20 +271,19 @@
 	// （LINE 普通内置浏览器弹不出，页面转 LIFF）；③ 弹不出来了（以前拒绝过、App 没有相机权限）才引导去设置，
 	// 人从设置切回来页面自动重开。③ 的文案按所在环境给路径：`text_key` 把原因换成术语表里的那一条。
 	// 从地址栏左侧的图标里把相机改回「允许」时，页面一直看得见，没有「切回来」这一下（2026-12-27 三星 A14 实测），得听浏览器记的权限变没变。
-	// 只认「原来是不允许、现在是允许」，叫一次 `callback`；回一个取消用的函数。浏览器不报这一项时（旧 Safari）什么都不做，仍靠切回来那一条。
-	// 一次性授权（「仅允许本次」）自己会变状态，不算：手机系统不给相机时，当成改回允许就会没完没了地再弹（D-155，三星 LINE 实测）。
-	// LINE 里没有地址栏图标，改权限要去手机设置，不听这一条。
+	// 只认「原来没允许、现在是允许」（直接关掉授权框的、先重置再允许的也算），叫一次 `callback`；回一个取消用的函数。浏览器不报这一项时（旧 Safari）什么都不做，仍靠切回来那一条。
+	// LINE 里没有地址栏图标，改权限要去手机设置，不听这一条：那里「仅允许本次」自己会变状态，会当成人改的。
 	const on_allowed = callback => {
 		let status = null, over = in_line(), refused = false;
 		const stop = () => { over = true; status?.removeEventListener?.("change", changed); };
 		const changed = () => {
 			if (over) return;
 			if (status.state === "granted" && refused) { stop(); callback(); }
-			refused = status.state === "denied";
+			refused = status.state !== "granted";
 		};
 		if (!over) void (async () => {
 			try { status = await navigator.permissions.query({ name: "camera" }); } catch (error) { window.PearnlyScan.report(failure("unsupported", error), "reader"); return; } // 旧浏览器没有这一项：预期内，不上报
-			refused = status.state === "denied";
+			refused = status.state !== "granted";
 			if (!over) status.addEventListener?.("change", changed);
 		})();
 		return stop;
@@ -307,11 +306,12 @@
 	const platform = () => /iPhone|iPad|iPod/i.test(agent()) ? "ios" : /Android/i.test(agent()) ? "android" : "desktop";
 	const SETTINGS = new Set(["denied", "in_line"]);
 	// 用手机自己的相机拍照（`<input type="file" capture>`）没开起来：系统相机权限被拒以后，点了什么都不发生，浏览器只当成取消（D-157）。
-	// 相机真的开了，页面会被它盖住一阵；几乎没被盖住就回了「取消」，就是没开起来，叫 `callback(文案键)`（`common.scan.photo_*`：开相机应用要人自己点，不能像扫码那样说「返回后自动重试」）。人在相机里自己按返回的不算。
+	// 相机真的开了，页面会被它盖住一阵；点了很快就回「取消」、又几乎没被盖住，就是没开起来，叫 `callback(文案键)`（`common.scan.photo_*`：开相机应用要人自己点，不能像扫码那样说「返回后自动重试」）。人在相机里自己按返回的不算。
 	// 点开之前调。只判安卓：iPhone 的相机盖在页面上面时，页面照样算看得见，分不出来。
-	const OPENED_MS = 700;
+	const OPENED_MS = 700, QUICK_MS = 1500;
 	const on_no_camera = (input, callback) => {
-		let since = document.visibilityState === "visible" ? 0 : Date.now(), covered = 0;
+		const clicked = Date.now();
+		let since = document.visibilityState === "visible" ? 0 : clicked, covered = 0;
 		const count = () => { if (since) covered += Date.now() - since; since = 0; };
 		const seen = () => { if (document.visibilityState === "visible") count(); else since ||= Date.now(); };
 		const stop = () => {
@@ -320,7 +320,7 @@
 		};
 		const cancelled = () => {
 			count(); stop();
-			if (platform() === "android" && covered < OPENED_MS) callback(in_line() ? "photo_line" : "photo_denied");
+			if (platform() === "android" && covered < OPENED_MS && Date.now() - clicked < QUICK_MS) callback(in_line() ? "photo_line" : "photo_denied");
 		};
 		document.addEventListener("visibilitychange", seen);
 		input.addEventListener("change", stop); input.addEventListener("cancel", cancelled);
