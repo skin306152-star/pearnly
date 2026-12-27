@@ -72,7 +72,7 @@ def drop(task, files=True):
         _delete_files(json.loads(row.files_json or "{}"))
     frappe.flags.cowork_rerun_delete = _WRITE
     try:
-        frappe.delete_doc(DOCTYPE, task, ignore_permissions=True, force=True)
+        frappe.delete_doc(DOCTYPE, task, ignore_permissions=True, force=True, delete_permanently=True)
     finally:
         frappe.flags.cowork_rerun_delete = None
 
