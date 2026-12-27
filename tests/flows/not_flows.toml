@@ -429,6 +429,10 @@ file = "frontend/assistant/src/lib/remote-link.ts"
 reason = "远程画面的连接与解码：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验，真 Windows 与真手机另有实机清单（docs/work/2026-12-27-cc-remote-评估.md 第 17 节）"
 
 [[file]]
+file = "frontend/assistant/src/lib/remote-view.ts"
+reason = "CC 桌面版里看另一台电脑的画面：要真的桌面版与电脑上的被控组件才走得到，回归实验室两样都没有。通道的收发由 tests/test_assistant_ui.py 的 test_cc_desktop_shows_another_computer_through_its_own_decoder 离线守住，桌面一侧见 companion/tests，真 Windows 另有实机清单"
+
+[[file]]
 file = "frontend/assistant/src/lib/remote-transfers.ts"
 reason = "远程传文件：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验，真 Windows 与真手机另有实机清单（docs/work/2026-12-27-cc-remote-评估.md 第 17 节）"
 

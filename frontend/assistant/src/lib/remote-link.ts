@@ -3,6 +3,8 @@
 import { probeHevcWebCodecsSupport, WindowVideoDecoder } from "@/vendor/openuu/media.js";
 import { OpenUUHybridClient } from "@/vendor/openuu/transport.js";
 import type { Offer, Relay } from "@/lib/remote";
+import { DesktopVideoDecoder, openView } from "@/lib/remote-view";
+import { isDesktopApp } from "@/lib/desktop";
 import { rc } from "@/i18n";
 import { reportCaught } from "./caught";
 import type { Pace } from "./remote-pace";
@@ -124,11 +126,12 @@ export const phoneFileChanged = (error: unknown) => error instanceof DOMExceptio
 export const unexpected = (error: unknown) => !(error instanceof RemoteFailure || error instanceof LinkLost || phoneFileChanged(error));
 
 export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): Promise<RemoteLink> {
+  const view = isDesktopApp() ? await openView() : null; // CC 桌面版自己解码，只收 H.264
   let canvas: HTMLCanvasElement | null = null;
   let last: VideoFrame | null = null;
   let logical = { width: 0, height: 0 };
   let seen = false;
-  let hevc = await probeHevcWebCodecsSupport();
+  let hevc = !view && (await probeHevcWebCodecsSupport());
   let next = 1;
   let heard = Date.now();
   let direct = false;
@@ -152,29 +155,25 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
   };
   const quality = () => client.sendControl({ type: "stream_quality", quality_mode: 0, max_long_edge: 0, max_fps: paced === "still" ? 1 : 0, max_bitrate_kbps: 0, prefer_hevc: hevc, hevc_unsupported: !hevc });
   const keyframe = () => client.sendControl({ type: "request_keyframe", window_id: DESKTOP.window });
-  const decoder = new WindowVideoDecoder(
-    DESKTOP.window,
-    (_window, frame, meta) => {
-      last?.close();
-      last = frame;
-      const width = meta.logicalWidth || frame.displayWidth, height = meta.logicalHeight || frame.displayHeight;
-      if (width !== logical.width || height !== logical.height) {
-        logical = { width, height };
-        events.onSize();
-      }
-      paint();
-      if (!seen) {
-        seen = true;
-        events.onPicture();
-      }
-    },
-    keyframe,
-    () => {
-      if (!hevc) return;
-      hevc = false;
-      quality();
-    },
-  );
+  const show = (_window: number, frame: VideoFrame, meta: { logicalWidth: number; logicalHeight: number }) => {
+    last?.close();
+    last = frame;
+    const width = meta.logicalWidth || frame.displayWidth, height = meta.logicalHeight || frame.displayHeight;
+    if (width !== logical.width || height !== logical.height) {
+      logical = { width, height };
+      events.onSize();
+    }
+    paint();
+    if (!seen) {
+      seen = true;
+      events.onPicture();
+    }
+  };
+  const decoder = view ? new DesktopVideoDecoder(view, DESKTOP.window, show, keyframe, () => lost()) : new WindowVideoDecoder(DESKTOP.window, show, keyframe, () => {
+    if (!hevc) return;
+    hevc = false;
+    quality();
+  });
 
   const client = new OpenUUHybridClient({
     onVideoFrame: (codec, flags, window, at, width, height, payload) => {

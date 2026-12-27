@@ -333,6 +333,8 @@ export const MRERP_LOGIN = "mrerp_login";
 export const MRERP_LOGIN_INLINE = "mrerp_login_inline";
 /** 远程控制的被控端（ADR-030）：桥的 remote_state / remote_enable / remote_disable / remote_disconnect。没有这一项的桌面版不出入口。 */
 export const REMOTE_CONTROL = "remote_control";
+/** 在 CC 桌面版里看另一台电脑的画面（lib/remote-view.ts）。 */
+const REMOTE_VIEW = "remote_view";
 
 /** 这个产品的站点在桌面端里是哪种通道：ERP 走共用机器通道（core），其余是 Cowork。 */
 export function channelOf(product: string | undefined): string {
@@ -473,7 +475,7 @@ export async function authorizeMrErp(ticket: string, username: string, password:
 
 /** 在不在 CC 桌面版里；这个桌面版能不能随公司选文件夹（state().features）；这台电脑的电脑名（1.7.0，同绑定里带的 device，
  *  主档页认「本机这一行」：同一条连接上几台电脑各有一行时，连接相同还要电脑名相同）。 */
-export type DesktopFeatures = { app: boolean; companyFolders: boolean; deviceName?: string; operator?: boolean; mrerpLogin?: boolean; mrerpLoginInline?: boolean; remote?: boolean };
+export type DesktopFeatures = { app: boolean; companyFolders: boolean; deviceName?: string; operator?: boolean; mrerpLogin?: boolean; mrerpLoginInline?: boolean; remote?: boolean; remoteView?: boolean };
 
 let features: DesktopFeatures | null = null;
 let readingFeatures: Promise<DesktopFeatures> | null = null;
@@ -491,6 +493,7 @@ export function loadDesktopFeatures(): Promise<DesktopFeatures> {
       ...(state?.features?.includes(MRERP_LOGIN) ? { mrerpLogin: true } : {}),
       ...(state?.features?.includes(MRERP_LOGIN_INLINE) ? { mrerpLoginInline: true } : {}),
       ...(state?.features?.includes(REMOTE_CONTROL) ? { remote: true } : {}),
+      ...(state?.features?.includes(REMOTE_VIEW) ? { remoteView: true } : {}),
       ...(state?.features?.includes(DEVICES) ? { deviceName: String(state.device?.name ?? "") } : {}),
     }))
     .catch(withReport(() => ({ app: true, companyFolders: false }), "desktop"))

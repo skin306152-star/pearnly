@@ -780,6 +780,74 @@ assert.deepEqual(s.said, ["paused"]); p.cover(false); assert.deepEqual(s.said, [
 (globalThis as any).done();
 """)
 
+    def test_cc_desktop_shows_another_computer_through_its_own_decoder(self):
+        # 远程控制（ADR-030）：CC 桌面版的网页内核没有 H.264 解码器，压缩的画面经本机通道送给桌面版解，解好的一张张收回来。
+        # 画完一张才要下一张；送不动时丢到下一个关键帧；桌面版解不了、通道断了只报一次；没有解码器说得出原因。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { DesktopVideoDecoder, openView } from "@/lib/remote-view";
+
+const frames: any[] = [], painted: (() => void)[] = [];
+(globalThis as any).VideoFrame = class { constructor(public data: Uint8Array, public init: any) {} close() {} };
+(globalThis as any).requestAnimationFrame = (f: () => void) => painted.push(f);
+class Socket {
+  static OPEN = 1; static last: Socket;
+  readyState = 0; bufferedAmount = 0; sent: any[] = []; binaryType = "";
+  onopen?: () => void; onclose?: () => void; onmessage?: (e: any) => void;
+  constructor(public url: string) { Socket.last = this; setTimeout(() => { this.readyState = 1; this.onopen?.(); }); }
+  send(value: any) { this.sent.push(value); }
+  close() { if (this.readyState === 3) return; this.readyState = 3; this.onclose?.(); }
+}
+(globalThis as any).WebSocket = Socket;
+const picture = (width: number, height: number, at: number) => {
+  const data = new ArrayBuffer(16 + width * height * 4), head = new DataView(data);
+  head.setUint32(0, width, true); head.setUint32(4, height, true); head.setBigUint64(8, BigInt(at), true);
+  return { data };
+};
+const start = () => {
+  const socket = new Socket("ws://127.0.0.1:1/x"); socket.readyState = 1;
+  const said: string[] = [];
+  const view = new DesktopVideoDecoder(socket as any, 7, (window, frame, meta) => frames.push([window, frame, meta]), () => said.push("keyframe"), () => said.push("failed"));
+  return { socket, said, view };
+};
+const body = new Uint8Array([1, 2, 3]);
+
+let { socket, said, view } = start();
+view.decodePacket(1, 1, 40, 8, 4, body);
+view.decodePacket(1, 0, 73, 8, 4, body);
+assert.equal(new DataView(socket.sent[0].buffer).getBigUint64(0, true), 40n);
+assert.deepEqual([...socket.sent[0].subarray(8)], [1, 2, 3]);
+socket.onmessage!(picture(4, 2, 73));
+assert.equal(frames[0][0], 7);
+assert.deepEqual(frames[0][1].init, { format: "BGRX", codedWidth: 4, codedHeight: 2, timestamp: 73 });
+assert.equal(frames[0][1].data.length, 32);
+assert.deepEqual(frames[0][2], { logicalWidth: 4, logicalHeight: 2 });
+assert.equal(socket.sent.length, 2); painted.pop()!(); assert.equal(socket.sent[2], "next");
+socket.onmessage!({ data: "keyframe" }); assert.deepEqual(said, ["keyframe"]);
+
+socket.bufferedAmount = 3_000_000;                      // 送不动：丢，只要一次关键帧
+view.decodePacket(1, 0, 106, 8, 4, body); view.decodePacket(1, 0, 139, 8, 4, body); view.decodePacket(1, 1, 172, 8, 4, body);
+assert.equal(socket.sent.length, 3); assert.deepEqual(said, ["keyframe", "keyframe"]);
+socket.bufferedAmount = 0; view.decodePacket(1, 0, 205, 8, 4, body); assert.equal(socket.sent.length, 3);
+view.decodePacket(1, 1, 238, 8, 4, body); view.decodePacket(1, 0, 271, 8, 4, body); assert.equal(socket.sent.length, 5);
+
+socket.onmessage!({ data: "failed" }); socket.onclose!(); assert.deepEqual(said.slice(2), ["failed"]);
+view.decodePacket(1, 1, 300, 8, 4, body); assert.equal(socket.sent.length, 5);
+({ socket, said, view } = start()); view.close(); assert.deepEqual(said, []);   // 自己关的不算出错
+({ socket, said, view } = start()); socket.close(); assert.deepEqual(said, ["failed"]);
+
+let answer: any = { ok: true, url: "ws://127.0.0.1:9/once" };
+(globalThis as any).bridge = async (method: string) => (assert.equal(method, "remote_view_open"), answer);
+assert.equal((await openView()).url, "ws://127.0.0.1:9/once"); assert.equal(Socket.last.binaryType, "arraybuffer");
+answer = { ok: false, code: "no_media" }; await assert.rejects(openView(), { reason: "no_media" });
+answer = { ok: false, code: "failed" }; await assert.rejects(openView(), { reason: "no_picture" });
+(globalThis as any).done();
+""", {
+            "@/lib/desktop": "export const desktop = async () => ({ call: (method) => globalThis.bridge(method) });",
+            "@/lib/remote": "export class ConnectError extends Error { constructor(reason) { super(reason); this.reason = reason; } }",
+        })
+
     def test_remote_typing_sends_while_the_word_is_still_being_composed(self):
         # 远程控制（ADR-030）：三星键盘打英文时整个词停在组词里（12-27 真机），要边打边发；改词先退格；选字换掉拼音；
         # 组词里按着 Ctrl 打一个字母是组合键；空框里退格删电脑上的字。

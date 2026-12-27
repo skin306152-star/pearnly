@@ -109,8 +109,9 @@ export type Offer = { ticket: string; pin: string };
 
 /** 这部手机的系统能不能看画面：要网页解码视频与音频（iPhone 系统 26 起两样才齐，安卓 Chrome 早就有）。 */
 const canControl = () => typeof VideoDecoder === "function" && "AudioDecoder" in window && !!crypto.subtle;
-/** 看不看得了画面：有解码接口，还要真解得了 H.264（CC 桌面版的网页内核 QtWebEngine 有接口、没这个解码器，12-27 实测）。 */
+/** 看不看得了画面：有解码接口，还要真解得了 H.264。CC 桌面版的网页内核有接口、没这个解码器（12-27 实测），由桌面版自己解，看这一版会不会。 */
 export async function canShow(): Promise<boolean> {
+  if (isDesktopApp()) return !!(await loadDesktopFeatures()).remoteView;
   return canControl() && !!(await VideoDecoder.isConfigSupported({ codec: "avc1.42E01E" }).catch(withReport(() => null, "remote")))?.supported;
 }
 

@@ -1,0 +1,80 @@
+// 在 CC 桌面版里看另一台电脑的画面（ADR-030）：它的网页内核没有 H.264 解码器，由桌面版用 Windows 自带的解。
+// 经桥要一条只给这一页、只用一次的本机通道（companion remote_control/viewer.py）：压缩的画面送过去，解好的一张张送回来。
+import { desktop } from "@/lib/desktop";
+import { ConnectError } from "@/lib/remote";
+
+/** 送过去还没被收走的超过这么多：丢到下一个关键帧，不让画面越来越晚。 */
+const BEHIND = 2_000_000, CAUGHT_UP = 500_000;
+const KEYFRAME = 1, HEAD = 16, SIZES_MAX = 96;
+
+type Shown = (window: number, frame: VideoFrame, meta: { logicalWidth: number; logicalHeight: number }) => void;
+
+/** 开通道并连上。开不了抛 ConnectError：没有解码器说 no_media，别的当没有画面。 */
+export async function openView(): Promise<WebSocket> {
+  const opened = (await (await desktop())?.call("remote_view_open")) as { ok: boolean; url?: string; code?: string } | undefined;
+  if (!opened?.ok || !opened.url) throw new ConnectError(opened?.code === "no_media" ? "no_media" : "no_picture");
+  const socket = new WebSocket(opened.url);
+  socket.binaryType = "arraybuffer";
+  await new Promise<void>((resolve, reject) => {
+    socket.onopen = () => resolve();
+    socket.onclose = () => reject(new ConnectError("no_picture"));
+  });
+  return socket;
+}
+
+/** 与 vendor 的 WindowVideoDecoder 同样用法。 */
+export class DesktopVideoDecoder {
+  /** 每一帧的逻辑大小（点按坐标按它算），按时间戳对上送回来的那张。 */
+  private sizes = new Map<number, { logicalWidth: number; logicalHeight: number }>();
+  private dropping = false;
+  private closed = false;
+
+  constructor(private socket: WebSocket, private window: number, private onFrame: Shown, private needKeyframe: () => void, private onFailed: () => void) {
+    socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
+      if (this.closed) return;
+      if (typeof data !== "string") return this.show(data);
+      if (data === "keyframe") this.needKeyframe();
+      else if (data === "failed") this.fail();
+    };
+    socket.onclose = () => this.fail();
+    if (socket.readyState !== WebSocket.OPEN) queueMicrotask(() => this.fail()); // 开好到接手之间就断了
+  }
+
+  decodePacket(_codec: number, flags: number, at: number, width: number, height: number, payload: Uint8Array): void {
+    if (this.closed || this.socket.readyState !== WebSocket.OPEN) return;
+    const waiting = this.socket.bufferedAmount;
+    if (waiting > BEHIND && !this.dropping) {
+      this.dropping = true;
+      this.needKeyframe();
+    }
+    if (this.dropping && !(flags & KEYFRAME && waiting < CAUGHT_UP)) return;
+    this.dropping = false;
+    if (this.sizes.size >= SIZES_MAX) this.sizes.delete(this.sizes.keys().next().value!);
+    this.sizes.set(at, { logicalWidth: width / 2, logicalHeight: height / 2 });
+    const packet = new Uint8Array(8 + payload.length);
+    new DataView(packet.buffer).setBigUint64(0, BigInt(at), true);
+    packet.set(payload, 8);
+    this.socket.send(packet);
+  }
+
+  close(): void {
+    this.closed = true;
+    this.socket.close();
+  }
+
+  private show(data: ArrayBuffer): void {
+    const head = new DataView(data);
+    const codedWidth = head.getUint32(0, true), codedHeight = head.getUint32(4, true), timestamp = Number(head.getBigUint64(8, true));
+    const size = this.sizes.get(timestamp) ?? { logicalWidth: 0, logicalHeight: 0 };
+    for (const at of this.sizes.keys()) if (at <= timestamp) this.sizes.delete(at);
+    this.onFrame(this.window, new VideoFrame(new Uint8Array(data, HEAD), { format: "BGRX", codedWidth, codedHeight, timestamp }), size);
+    // 画完再要下一张：看得慢就少送，不在内存里堆
+    requestAnimationFrame(() => this.socket.readyState === WebSocket.OPEN && this.socket.send("next"));
+  }
+
+  private fail(): void {
+    if (this.closed) return;
+    this.close();
+    this.onFailed();
+  }
+}
