@@ -313,7 +313,7 @@
 				const sign = {"=": "", in: "", "!=": "≠ ", "not in": "≠ "}[operator] ?? `${operator} `;
 				rows.push(`${label}: ${sign}${[].concat(value).map(item => word(item) || "-").join(", ")}`);
 			}
-			return rows.map(row => p.escape(row)).join("<br>");
+			return rows.join("\n");
 		};
 
 		// 下载收款凭证（用户 12-23）：几个条件任意组合，清空就是不限，填了的同时满足；每次打开日期都是当天、收款员「全部」，不带页头的筛选。
@@ -341,7 +341,7 @@
 			};
 			let dialog = null;
 			dialog = p.dialog(t("erp.collection.slips.download"), [
-				...(narrowed ? [{fieldtype: "HTML", fieldname: "listed", options: `<div class="text-muted">${narrowed}</div>`}] : []),
+				...(narrowed ? [{fieldtype: "HTML", fieldname: "listed"}] : []),
 				{fieldtype: "Section Break", label: __("Collection Date")}, ...pair("date"),
 				{fieldtype: "Section Break", label: __("Entry Date")}, ...pair("entry"),
 				{fieldtype: "Section Break"},
@@ -358,6 +358,8 @@
 				dialog.hide();
 				void p.export_file(`${api}api_collection_slips_download`, {params});
 			});
+			// 按纯文字放进去：HTML 控件的 options 会被框架当模板执行，搜索的字不能走那条
+			if (narrowed) dialog.fields_dict.listed.$wrapper.append($("<div class=\"text-muted\">").append(narrowed.split("\n").map(row => $("<div>").text(row))));
 			dialog.no_focus = true;  // 一打开不聚焦：聚焦到收款员会把下拉展开
 		}
 		page.add_inner_button(t("erp.collection.slips.download"), () => download_slips());

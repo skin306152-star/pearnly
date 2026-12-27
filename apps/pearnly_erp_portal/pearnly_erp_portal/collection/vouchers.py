@@ -29,8 +29,6 @@ GIVE_UP_SECONDS = 15  # 一张已经等了这么久还取不到就不再试：�
 # 一条收款的凭证情况：汇总表最上面的数量与每行的「凭证说明」
 ATTACHED, PARTLY_CASH, CASH_ONLY, MISSING, NOTHING = ("Transfer, {0} slips", "Transfer, {0} slips; cash part has none", "Cash, no slip",
                                                       "Transfer without a slip", "No amount received, no slip")
-
-
 INVOICE_CHUNK = 500  # 发票明细一次取几条收款的
 MONEY = '#,##0.00;-#,##0.00;""'  # 没用到的方式留空，一眼看出是哪种
 # 另两张表（列与次序同原来的「导出」）：(字段, 列头, 宽)
@@ -44,6 +42,10 @@ def _money(value) -> Decimal:
 
 
 def _value(value):
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+
+    if isinstance(value, str):
+        value = ILLEGAL_CHARACTERS_RE.sub("", value)  # 夹了控制字符 openpyxl 就拒写，整包都出不来
     # 用户填的字不能变成 Excel 公式
     if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
         return "'" + value
