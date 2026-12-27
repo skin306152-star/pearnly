@@ -6664,6 +6664,16 @@ class ExpressWaiting(PushModule):
                     mock.patch.object(conflicts.frappe.db, "rollback", lambda: None, create=True):
                 self.assertEqual(api.answer("Purchase Document", "PUR-1", [{"kind": "party", "subject": "purchase|x", "value": "V1"}]), {"seen": 1})
             self.assertEqual((tried["remember"], sent), (2, ["PUR-1"]), broken)
+        # 重来的这一会儿别人已经答掉了：不说没有权限，照此刻的样子显示，也不再交一次
+        rows = iter([row, row, Row({**row, "ledger_state": "queued", "ledger_reason": "", "ledger_needed": None})])
+        with mock.patch.object(api, "_document", lambda d, n, write=False: next(rows, row)), mock.patch.object(api.mrerp_push, "handles", lambda company: False), \
+                mock.patch.object(api.push, "enabled", lambda company: True), mock.patch.object(api, "_party_blocked", lambda *a: []), \
+                mock.patch.object(api, "_options", lambda item, data: item["options"]), mock.patch.object(api, "_view", lambda *a: {"seen": 1}), \
+                mock.patch.object(api.choices, "remember", side_effect=Deadlock("1213")), \
+                mock.patch.object(api.push, "send_answered", side_effect=AssertionError("already on its way")), \
+                mock.patch.object(conflicts.frappe, "QueryDeadlockError", Deadlock, create=True), mock.patch.object(conflicts.time, "sleep", lambda s: None), \
+                mock.patch.object(conflicts.frappe.db, "rollback", lambda: None, create=True):
+            self.assertEqual(api.answer("Purchase Document", "PUR-1", [{"kind": "party", "subject": "purchase|x", "value": "V1"}]), {"seen": 1})
 
     def test_an_old_question_of_mrerp_is_not_answered_for_express(self):
         """D-171：停在 MR.ERP 的题、公司已改接 Express、巡检还没标的那一会儿：单据页不再给这些题，硬答也不记，标已断开。"""

@@ -539,6 +539,28 @@ class SwitchedOn(unittest.TestCase):
             push.run(PURCHASE, "PUR-1", document)
         self.assertEqual(DB.table(PURCHASE)["PUR-1"]["ledger_reason"], contracts.NO_LOGIN)
 
+    def test_an_answer_whose_import_cannot_be_queued_is_left_to_the_minute_check(self):
+        """D-184（复审）：答案记下、单放回排队以后，排导入那一步一直撞锁：不报错，单停在排队中（巡检接着排），不停在要人选。别人先答掉的不报「请求无效」。"""
+        from unittest import mock
+
+        needed = json.dumps([{"kind": "mrerp_menu", "subject": "purchase", "options": [{"code": "70", "name": "ซื้อ 2"}]}])
+        stopped = dict(ledger_state="held", ledger_target="mrerp", ledger_reason=contracts.CHOICE, ledger_needed=needed)
+        given = [{"kind": "mrerp_menu", "subject": "purchase", "value": "70"}]
+        from pearnly_core.transaction import conflicts
+        with mock.patch.object(conflicts.time, "sleep", lambda s: None), mock.patch.object(push.choices, "choose", lambda *a: True):
+            doc(**stopped)
+            with mock.patch.object(push, "send", side_effect=frappe.QueryDeadlockError("1213")):
+                self.assertTrue(push.answer(PURCHASE, "PUR-1", given))
+            self.assertEqual((DB.table(PURCHASE)["PUR-1"]["ledger_state"], DB.table(PURCHASE)["PUR-1"]["ledger_reason"]), ("queued", ""))
+            doc(**stopped)
+
+            def beaten(*_args):  # 撞死锁的这一刻，别人已经答掉、放回排队
+                DB.table(PURCHASE)["PUR-1"].update(ledger_state="queued", ledger_reason="", ledger_needed=None)
+                raise frappe.QueryDeadlockError("1213")
+
+            with mock.patch.object(push.choices, "choose", beaten), mock.patch.object(push, "send", side_effect=AssertionError("already on its way")):
+                self.assertTrue(push.answer(PURCHASE, "PUR-1", given))
+
     def test_a_menu_choice_stops_on_the_document_and_answering_queues_it_again(self):
         doc(ledger_state="queued", ledger_target="mrerp")
         observed = {"impaptran": [{"idmenu": "68", "label": "ซื้อ", "linked": True},

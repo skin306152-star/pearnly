@@ -799,7 +799,7 @@ class Entries(Fixture):
 
 
 class SiteBackend(unittest.TestCase):
-    """站点那一份（``line_backend``）：记答走 ``api.record(guided=True)``；产品拒收（``frappe.throw``）退回保存点、回原话。"""
+    """站点那一份（``line_backend``）：记答走 ``api.record(guided=True)``；产品拒收（``frappe.throw``）整笔回滚、回原话：记答会提交，保存点那时早没了（D-184）。"""
 
     def load(self, record):
         frappe = types.ModuleType("frappe")
@@ -811,8 +811,7 @@ class SiteBackend(unittest.TestCase):
         frappe.ValidationError = ValidationError
         frappe._ = lambda text: text
         frappe.session = types.SimpleNamespace(user="u@x")
-        frappe.db = types.SimpleNamespace(savepoint=lambda name: calls.append(("savepoint", name)),
-                                          rollback=lambda save_point=None: calls.append(("rollback", save_point)))
+        frappe.db = types.SimpleNamespace(commit=lambda: calls.append(("commit",)), rollback=lambda: calls.append(("rollback",)))
         frappe.clear_messages = lambda: calls.append(("clear",))
         api = types.ModuleType("pearnly_core.write_precheck.api")
         api.SEARCH_KINDS = ("parties",)
@@ -836,9 +835,9 @@ class SiteBackend(unittest.TestCase):
         backend, calls, _error = self.load(lambda company, doc_ids, answers, guided=False: seen.append(guided) or {"held": []})
         self.assertEqual(backend.record("C1", ["d1"], [{"key": "k", "value": "v"}]), {"held": []})
         self.assertEqual(seen, [True])
-        self.assertEqual(calls, [("savepoint", "pearnly_precheck_line_answer")])
+        self.assertEqual(calls, [("commit",)])  # 调用方写过的先落库
 
-    def test_refused_rolls_back_to_the_savepoint(self):
+    def test_refused_rolls_back_only_the_answer(self):
         holder = {}
 
         def record(company, doc_ids, answers, guided=False):
@@ -847,7 +846,7 @@ class SiteBackend(unittest.TestCase):
         backend, calls, error = self.load(record)
         holder["error"] = error
         self.assertEqual(backend.record("C1", ["d1"], []), {"refused": "编码已停用"})
-        self.assertIn(("rollback", "pearnly_precheck_line_answer"), calls)
+        self.assertEqual(calls, [("commit",), ("rollback",), ("clear",)])
 
     def test_search_only_known_kinds(self):
         backend, _calls, _error = self.load(lambda *a, **k: {})

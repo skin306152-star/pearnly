@@ -1263,8 +1263,8 @@ def resume(company, doc_ids) -> list:
     return results
 
 
-def _requeue(doctype, name) -> bool:
-    requeued = push.requeue_answered(doctype, name)
+def _requeue(doctype, name, ledger=push) -> bool:
+    requeued = ledger.requeue_answered(doctype, name)
     frappe.db.commit()
     return requeued
 
@@ -1300,7 +1300,9 @@ def _resume_mrerp(company, doc_ids) -> list:
         if row.get("ledger_state") != contracts.HELD or row.get("ledger_reason") != mrerp_contracts.CHOICE \
                 or push.operator_owned(doctype, name):
             continue
-        result = mrerp_push.send(doctype, name) or {}
+        if not conflicts.attempt(_requeue, doctype, name, mrerp_push, busy=True):
+            continue
+        result = mrerp_push.send_answered(doctype, name)
         results.append({"doc_id": doc_id, "status": str(result.get("status") or ""),
                         "reason": str(result.get("reason") or "")[:300]})
     return results

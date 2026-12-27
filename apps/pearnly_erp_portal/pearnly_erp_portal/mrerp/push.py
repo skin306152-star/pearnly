@@ -591,17 +591,45 @@ def answer(doctype, name, answers) -> bool:
     from pearnly_core.transaction import conflicts
 
     frappe.db.commit()  # 只读过。记答案这一步撞上死锁、等锁整笔重来（D-184）
-    if not conflicts.attempt(_record, doctype, name, answers, busy=True):
+    tried = []
+
+    def keep():
+        tried.append(1)
+        return _record(doctype, name, answers, again=len(tried) > 1)
+
+    kept = conflicts.attempt(keep, busy=True)
+    if kept:
+        send_answered(doctype, name)
+    return kept is not False
+
+
+def requeue_answered(doctype, name) -> bool:
+    """题答完了、仍停在要人选的这张放回排队中（同 `express.push.requeue_answered`，调用方提交）：之后排导入撞锁、出错，每分钟巡检接着排。
+    加锁按现值判：别人先答完、撤回了的不动，回假。"""
+    row = _row(doctype, name, ["ledger_state", "ledger_reason"], for_update=True)
+    if not row or row.ledger_state != express_contracts.HELD or row.ledger_reason != contracts.CHOICE:
         return False
-    send(doctype, name)
+    _set(doctype, name, {"ledger_state": express_contracts.QUEUED, "ledger_reason": "", "ledger_needed": None, "ledger_target": contracts.LEDGER_MRERP})
     return True
 
 
-def _record(doctype, name, answers) -> bool:
-    """:func:`answer` 记下答案那一步，认得的都记下才提交、回真。"""
+def send_answered(doctype, name) -> dict:
+    """:func:`requeue_answered` 提交之后排导入：撞锁自己重来，用尽就留在排队中由每分钟巡检接着排，不报错（同 `express.push.send_answered`）。"""
+    from pearnly_core.transaction import conflicts
+
+    try:
+        return conflicts.retried(send, doctype, name, busy=True) or {}
+    except (conflicts.Exhausted, conflicts.RollbackFailed):
+        frappe.db.rollback()
+        return {"status": express_contracts.QUEUED}
+
+
+def _record(doctype, name, answers, again=False):
+    """:func:`answer` 记下答案、放回排队那一步，做完提交。回真 = 接着排导入；假 = 不认得，一个都没记；None = 撞锁以后重来的这一遍
+    （``again``），单已被同时答的别人答掉了。"""
     row = _row(doctype, name, ["company", "ledger_state", "ledger_needed", "ledger_book"])
     if not row or row.ledger_state != express_contracts.HELD or not handles(row.company):
-        return False
+        return None if again and row else False
     try:
         needed = {(item["kind"], item["subject"]): item for item in json.loads(row.ledger_needed or "[]")}
     except (ValueError, KeyError, TypeError):
@@ -635,8 +663,9 @@ def _record(doctype, name, answers) -> bool:
             continue
         if (row.ledger_book and book is None) or choices.choose(row.company, item["kind"], item["subject"], value, book) is None:
             return False
+    requeued = requeue_answered(doctype, name)
     frappe.db.commit()
-    return True
+    return requeued or None
 
 
 def poll():
@@ -725,4 +754,4 @@ def _interrupted(doctype, name, stale):
     return True
 
 
-__all__ = ["DIRECTIONS", "INVOICES", "STOCK", "answer", "dispatch", "handles", "left_behind", "let_go", "new_units_of", "picked", "picked_for", "poll", "prepare", "queue", "release_kick", "run", "send", "units_of"]
+__all__ = ["DIRECTIONS", "INVOICES", "STOCK", "answer", "dispatch", "handles", "left_behind", "let_go", "new_units_of", "picked", "picked_for", "poll", "prepare", "queue", "release_kick", "requeue_answered", "run", "send", "send_answered", "units_of"]

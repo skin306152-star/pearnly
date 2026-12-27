@@ -155,20 +155,32 @@ def record(company, doc_ids, answers, resume=False, guided=False, assume=None) -
     answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
     if not isinstance(answers, list):
         frappe.throw(_("Invalid request"))
-    before = card(company, doc_ids, assume=assume)
-    if not guided:
-        answers = [*answers, *_kept_proposals(before, answers)]
-    expanded, errors = contracts.expand(before, answers)
+
+    def judged():
+        shown = card(company, doc_ids, assume=assume)
+        given = answers if guided else [*answers, *_kept_proposals(shown, answers)]
+        return shown, given, *contracts.expand(shown, given)
+
+    before, answers, expanded, errors = judged()
     if errors:
         return {**before, "errors": errors}
+    tried = []
 
     def keep():
+        nonlocal before, answers, expanded, errors
+        tried.append(1)
+        if len(tried) > 1:  # 重来的这一会儿别人可能已经答掉了：照此刻的卡再核一遍，不在卡上的照平时那样说
+            before, answers, expanded, errors = judged()
+            if errors:
+                return
         products.remember(company, expanded)
         # 先落库：重判是「只是看」，产品判完会整笔回滚，不提交的话刚记下的答案也跟着回滚（11-05 实验室流程查出）
         frappe.db.commit()
 
     frappe.db.commit()  # 调用方写过的先落库：下面整笔重来时不跟着丢（原来也是和答案一起提交）
     conflicts.attempt(keep, busy=True)  # 几个人同时答：撞上死锁、等锁整笔重来，不把数据库的话给人看（D-184）
+    if errors:
+        return {**before, "errors": errors}
     rules = guide if guided else contracts
     writable, held = rules.writable(before, answers), rules.held_back(before, answers)
     planned = resume and _in_conversation()
@@ -187,8 +199,13 @@ def record_setting(company, doc_ids, question, value) -> dict:
     照人点的记，回重判后的卡。值能不能选由产品按最近读到的核（`products.remember`）；只给 `line_ask.SETTING_KINDS` 用，调用方已过权限（D-136）。"""
     row = {"kind": question["kind"], "subject": question["subject"], "value": value, "label": question.get("label") or "", "remember": True}
     docs = [doc for doc in doc_ids if doc in (question.get("docs") or doc_ids)]
-    products.remember(company, {doc: [dict(row)] for doc in docs})
-    frappe.db.commit()  # 同 :func:`record`：重判会整笔回滚
+
+    def keep():
+        products.remember(company, {doc: [dict(row)] for doc in docs})
+        frappe.db.commit()  # 同 :func:`record`：重判会整笔回滚
+
+    frappe.db.commit()
+    conflicts.attempt(keep, busy=True)  # 同 :func:`record`
     return card(company, doc_ids)
 
 
