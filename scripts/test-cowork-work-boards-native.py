@@ -277,7 +277,7 @@ def run():
     matrix("search", service.search, "C-two", P, ok=(observer, cadmin), no=(outsider, stranger))
     assert card in as_user(observer, service.search, "C-two", P)
     assert card not in as_user(stranger, service.search, "C-two", default)
-    matrix("export", service.export, None, P, ok=(observer,), no=(outsider, stranger))
+    matrix("export", service.export, P, ok=(observer,), no=(outsider, stranger))
 
     # ── 原生 REST：列表查询与行权限按看板 ──
     assert card in as_user(observer, native, access.CARD, board=P)

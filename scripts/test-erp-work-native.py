@@ -292,8 +292,18 @@ def run():
     assert a["name"] in service.search("Prepare") or a["name"] in service.search("one")  # 清单项
     assert auto["name"] in service.search("auto CARD")    # 标题、不区分大小写
     assert service.search("x") == []
-    content = service.export([a["name"], auto["name"]])
-    assert content[:2] == b"PK" and len(content) > 1000, len(content)
+    # 导出：范围只由弹窗里的几格定（12-27）。不选是整块看板，选了只出对得上的
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    def exported(**chosen):
+        return sorted(row[0].value for row in load_workbook(BytesIO(service.export(**chosen))).active.iter_rows(min_row=2))
+
+    cards = service.board()["cards"]
+    assert {a["name"], auto["name"]} <= {row["name"] for row in cards}
+    assert exported() == sorted(row["title"] for row in cards), exported()
+    assert exported(due="none") == sorted(row["title"] for row in cards if not row["due_date"]), exported(due="none")
 
     # ── 列表菜单：排序、复制列表、整列移动、归档 / 恢复列表、整列归档 ──
     service.create("aaa", todo)
