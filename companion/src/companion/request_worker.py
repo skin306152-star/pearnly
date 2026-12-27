@@ -31,6 +31,7 @@ from .logger import get_logger
 from .queue_client import _device_name
 from .request_client import Refused, RequestClient
 from .request_contract import CHUNK_BYTES, MAX_BYTES, POLL_SECONDS, RequestFailed, Result
+from .remote_control import host as remote_host
 from .version import VERSION
 
 log = get_logger(__name__)
@@ -48,6 +49,8 @@ HANDLERS: dict = {
     "express_ar_open": express_receivables.read_ar_open,
     # 这台电脑的日志（管理员在网页「连接」里取，NLT #9）
     "companion_logs": log_bundle.read_logs,
+    # 远程控制（ADR-030）：绑定过的手机要看、要断开这台电脑
+    "remote_control": lambda cfg, params: remote_host.HOST.handle(cfg, params),
 }
 # 交一块失败（网络断了一下）最多重试几次；续传（服务端说已收到多少）也算在内。
 RETRIES = 3

@@ -1,0 +1,64 @@
+# -*- coding: utf-8 -*-
+"""对话页「远程控制」（被控端）要的本机状态与动作（``tomo_bridge`` 的 ``remote_*``）。"""
+from __future__ import annotations
+
+import threading
+from typing import Callable
+
+from ..logger import get_logger
+from . import component, host, service_pipe
+
+log = get_logger(__name__)
+
+
+class Panel:
+    def __init__(self, *, parts=component, controller=None, alive=service_pipe.running, changed: Callable[[], None] = lambda: None) -> None:
+        self._parts, self._host, self._alive, self._changed = parts, controller or host.HOST, alive, changed
+        self._lock = threading.Lock()
+        self._stage = {"stage": "", "done": 0, "size": 0}
+
+    def state(self) -> dict:
+        """``status``：off（没启用）/ downloading / installing / on / stopped（装着但服务没答话）。"""
+        stage = dict(self._stage)
+        if stage["stage"]:
+            return {"ok": True, "status": stage["stage"], "done": stage["done"], "size": stage["size"], "active": None}
+        version = self._parts.installed_version()
+        status = "off" if not version else ("on" if self._alive() is not None else "stopped")
+        return {"ok": True, "status": status, "version": version, "active": self._host.active()}
+
+    def enable(self) -> dict:
+        """慢（下载、等人点「是」）：由桥放后台做。"""
+        if not self._lock.acquire(blocking=False):
+            return {"ok": False, "code": "busy"}
+        shown = [-1]
+
+        def progress(stage: str, done: int, size: int) -> None:
+            self._stage = {"stage": stage, "done": done, "size": size}
+            step = done * 100 // size if size else 0
+            if step != shown[0]:   # 每 1% 才让页面重取一次
+                shown[0] = step
+                self._changed()
+
+        try:
+            return {"ok": True, "version": self._parts.install(progress)}
+        except self._parts.ComponentError as error:
+            log.info("启用远程控制没成：%s", error.code)
+            return {"ok": False, "code": error.code}
+        finally:
+            self._stage = {"stage": "", "done": 0, "size": 0}
+            self._lock.release()
+
+    def disable(self) -> dict:
+        self._host.close()
+        try:
+            self._parts.uninstall()
+        except self._parts.ComponentError as error:
+            return {"ok": False, "code": error.code}
+        except OSError:
+            log.exception("卸载远程控制组件失败")
+            return {"ok": False, "code": "failed"}
+        return {"ok": True}
+
+    def disconnect(self) -> dict:
+        self._host.close()
+        return {"ok": True}

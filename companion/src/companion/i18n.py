@@ -35,6 +35,11 @@ _M = {
         "Get it from “Connect Express” on the Pearnly website",
         "Pearnly ウェブの「Express に接続」で取得",
     ),
+    # 远程控制的提示条（gui_remote_bar.py，ADR-030）
+    "remote_controlled_by": ("{phone} 正在控制此电脑", "{phone} กำลังควบคุมคอมพิวเตอร์เครื่องนี้", "{phone} is controlling this computer",
+                             "{phone} がこのパソコンを操作しています"),
+    "remote_a_phone": ("手机", "โทรศัพท์", "A phone", "スマートフォン"),
+    "remote_disconnect": ("断开", "ตัดการเชื่อมต่อ", "Disconnect", "切断"),
     "status_scanning": ("正在查找…", "กำลังค้นหา…", "Searching…", "検索しています…"),
     # 主窗口「这台电脑」：Express 账套是全局设置（检测到的数据根全部授权，网页再选年度 / 账套）。
     "sec_machine": ("本机", "เครื่องนี้", "This computer", "このパソコン"),

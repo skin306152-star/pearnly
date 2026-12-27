@@ -1855,7 +1855,7 @@ class CompanyFolders(unittest.TestCase):
     def test_the_page_uses_the_company_folder_bridge(self):
         # 由前端包（frontend/assistant）接上：pick_folder、features 里的 company_folders、legacy_roots
         self.assertIn('FEATURES = ("company_folders", "devices", "sites", "express_places", "operator", "mrerp_login", "place_channels",\n'
-                      '            "mrerp_login_inline")', self.bridge)
+                      '            "mrerp_login_inline", "remote_control")', self.bridge)
 
     def test_the_mrerp_connect_dialog_and_the_bridge_agree_on_the_typed_login(self):
         # 11-23（用户「第一个弹窗不行吗」）：「连接 MR.ERP」弹窗里输的用户名、密码随票经桥交给 CC 本机；页面按能力 mrerp_login_inline
@@ -1864,7 +1864,7 @@ class CompanyFolders(unittest.TestCase):
         self.assertIn('api.call("mrerp_authorize", { ticket, username, password })', desktop)
         self.assertIn('MRERP_LOGIN_INLINE = "mrerp_login_inline"', desktop)
         self.assertIn('username, password = args.get("username"), args.get("password")', self.bridge)
-        self.assertIn('"mrerp_login_inline")', self.bridge)
+        self.assertIn('"mrerp_login_inline", "remote_control")', self.bridge)
         self.assertIn('"legacy_roots"', (COMPANION / "desktop_settings.py").read_text(encoding="utf-8"))
         for name in ("pick_folder", "company_folders", "legacy_roots"):
             self.assertTrue(quoted(self.page, name) or re.search(r"\b%s\b" % name, self.page), name)
@@ -2466,6 +2466,9 @@ class OneNetworkExit(unittest.TestCase):
         ("updater.py", "download_installer"): [{"timeout", "follow_redirects", "verify"}],
         # 云端 Express 桥侧代发（cloud_link/host.py）：新调用方，不跟随重定向、超时按每个请求自带
         ("host.py", "_default_forward"): [{"verify", "follow_redirects", "limits"}],
+        # 远程控制组件的清单与下载（ADR-030，remote_control/component.py）：同 updater，一次性下载、跟随重定向
+        ("component.py", "_manifest"): [{"timeout", "follow_redirects", "verify"}],
+        ("component.py", "download"): [{"timeout", "follow_redirects", "verify"}],
     }
 
     def _sources(self):
@@ -2618,7 +2621,7 @@ class IdleTraffic(unittest.TestCase):
 
     def test_every_outbound_client_keeps_idle_connections_the_shared_way(self):
         """所有出站客户端（统一经 `net.client`）都用 `http_tls.limits()`（空闲连接留 KEEPALIVE_SECONDS）；只有一次性的下载
-        （更新安装包、云端精简包）不用。云端模式下 `net.client` 装隧道 transport，httpx 不看 limits，云端那份 CC 不建直连。"""
+        （更新安装包、云端精简包、远程控制组件）不用。云端模式下 `net.client` 装隧道 transport，httpx 不看 limits，云端那份 CC 不建直连。"""
         found = []
         for path in sorted(COMPANION.rglob("*.py")):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -2626,7 +2629,7 @@ class IdleTraffic(unittest.TestCase):
                     self.assertEqual(path.name, "net.py")   # 唯一出口
                 if isinstance(node, ast.Call) and ast.unparse(node.func) == "net.client":
                     found.append(path.name)
-                    if path.name in ("updater.py", "cloud_package.py"):
+                    if path.name in ("updater.py", "cloud_package.py", "component.py"):
                         continue
                     limits = [k for k in node.keywords if k.arg == "limits"]
                     self.assertTrue(limits and ast.unparse(limits[0].value) == "http_tls.limits()", path.name)

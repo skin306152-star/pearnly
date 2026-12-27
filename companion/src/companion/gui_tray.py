@@ -121,6 +121,7 @@ REPLY_TAG = "reply:"   # 回复完成（服务端 attention.reply_done 的编号
 # 刚弹出、还没点的带点击动作的通知（对话提醒等）这么久之内，「有新版本」不另弹通知——托盘点击只记得住最后一条的动作，
 # 新版提示会把它冲掉；托盘菜单里照样有「更新到最新版」。
 NOTICE_HOLD_SECONDS = 120
+REMOTE_PREFETCH_MS = 10 * 60 * 1000  # 启动这么久以后才预先下远程控制组件，不和启动时的事抢
 
 
 def _store_updates() -> bool:
@@ -261,6 +262,15 @@ class TrayApp(QObject):
         # 按需请求（CC 对话里读账套、列 / 取已授权文件夹的文件）：又一条独立守护线程，与推送线、看门狗无关（request_worker.py）。
         self._requests = RequestWorker(lambda: self.configs)
         self._requests.start()
+        # 远程控制（ADR-030）：有手机连着时屏幕上方出提示条；状态变了让开着的对话页重取
+        from .gui_remote_bar import RemoteNotice
+        from .remote_control.host import HOST as remote_host
+
+        self._remote_notice = RemoteNotice(remote_host, lang=lambda: self.lang, on_change=self._remote_changed)
+        self._prefetch_timer = QTimer()
+        self._prefetch_timer.setSingleShot(True)
+        self._prefetch_timer.timeout.connect(self._prefetch_remote)
+        self._prefetch_timer.start(REMOTE_PREFETCH_MS)
         # CC 窗口在另一个进程里，要打开时才拉起（本进程不加载网页内核，window_link.py）；桥在这里照旧应答（第一次用到才建）。
         # 快捷输入条、全局快捷键、「再打开一次」的管道一开始就在。
         global WINDOW_HOST
@@ -289,6 +299,18 @@ class TrayApp(QObject):
         self._watchdog.start(15000)
         if open_tomo:
             QTimer.singleShot(0, self.open_tomo)
+
+    def _remote_changed(self) -> None:
+        if self._bridge is not None:
+            self._bridge.changed.emit()
+
+    def _prefetch_remote(self) -> None:
+        """CC 起来一阵以后在后台把远程控制组件下好（每次启动只试一次，不定时）：点「远程控制」时就不用等下载。"""
+        import threading
+
+        from .remote_control import component
+
+        threading.Thread(target=component.prefetch, name="pearnly-remote-prefetch", daemon=True).start()
 
     def _spawn_worker(self) -> PollWorker:
         """建 poll worker、接好信号并启动(首次启动与自愈重启共用,避免两处接线漂移)。"""

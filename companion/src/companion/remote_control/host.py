@@ -1,0 +1,152 @@
+# -*- coding: utf-8 -*-
+"""一次远程连接：开被控、换密码、把连接信息封给手机；没人连着了就停被控、作废密码。
+
+平时被控是停着的（组件的服务在，但不连任何外面的地址）；只有服务端转来绑定过的手机的请求才开。盯着的线程也只在开着时有。
+"""
+from __future__ import annotations
+
+import threading
+import time
+from typing import Callable, Optional
+
+from ..logger import get_logger
+from ..request_contract import RequestFailed, Result
+from . import seal, service_pipe
+
+log = get_logger(__name__)
+
+OPEN_SECONDS = 20.0      # 开被控到拿得出连接串最多等这么久
+JOIN_SECONDS = 60.0      # 连接信息交出去以后，手机这么久还没连上就关
+GONE_SECONDS = 45.0      # 连着的断了：手机切网络会自己重连，等这么久没回来才关
+WATCH_SECONDS = 2.0
+
+
+class Host:
+    def __init__(self, *, pipe=service_pipe.call, clock: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], None] = time.sleep, on_change: Callable[[Optional[dict]], None] = lambda _active: None,
+                 spawn: Optional[Callable] = None) -> None:
+        self._pipe, self._clock, self._sleep = pipe, clock, sleep
+        self._on_change = on_change   # 有人开始控制 / 不再控制：给托盘出、收提示条（在本模块的线程上叫）
+        self._spawn = spawn or (lambda work: threading.Thread(target=work, name="pearnly-remote-watch", daemon=True).start())
+        self._lock = threading.RLock()
+        self._session = ""
+        self._phone = ""
+        self._since = 0.0   # 手机真连上的时刻（time.time）；0 = 还没连上
+
+    def on_change(self, hook: Callable[[Optional[dict]], None]) -> None:
+        self._on_change = hook
+
+    def active(self) -> Optional[dict]:
+        """此刻有手机连着：``{"phone", "since"}``；没有是 None。"""
+        with self._lock:
+            return {"phone": self._phone, "since": self._since} if self._session and self._since else None
+
+    # ── 服务端转来的请求 ──────────────────────────────────────────────────────
+
+    def handle(self, _cfg, params: dict) -> Result:
+        """按需请求 ``remote_control`` 的处理函数（``request_worker.HANDLERS``）。"""
+        session = params.get("session")
+        if not isinstance(session, str) or not session.isalnum() or len(session) > 40:
+            raise RequestFailed("params_invalid")
+        if params.get("action") == "close":
+            self.close(session)
+            return Result(b"{}")
+        if params.get("action") != "open":
+            raise RequestFailed("params_invalid")
+        return Result(self.open(session, params))
+
+    def open(self, session: str, params: dict) -> bytes:
+        relay = params.get("relay") if isinstance(params.get("relay"), dict) else {}
+        url = str(relay.get("url") or "")
+        if not url:
+            raise RequestFailed("params_invalid")
+        with self._lock:
+            try:
+                self._pipe("stop_host")   # 上一部手机还连着：本人换了手机或重连，先断开（谁能顶替由服务端判过）
+                self._pipe("update_config", config={
+                    "auto_start_host": False, "require_pin_always": True,
+                    "wan_config": {"coord_url": "", "relay_url": url, "relay_auth_token": str(relay.get("token") or ""),
+                                   "enable_public_fallback": False}})
+                pin = str(self._pipe("regenerate_pin", strong=True).get("host_pin") or "")
+                status = self._pipe("start_host")
+                until = self._clock() + OPEN_SECONDS
+                while not (status.get("is_host_running") and status.get("host_ticket")):
+                    if self._clock() >= until:
+                        raise service_pipe.PipeError("no ticket")
+                    self._sleep(0.3)
+                    status = self._pipe("get_status")
+                if len(pin) < 8:
+                    raise service_pipe.PipeError("weak pin")
+                sealed = seal.seal({"ticket": status["host_ticket"], "pin": pin}, str(params.get("key") or ""), session)
+            except service_pipe.PipeError as error:
+                log.warning("开远程控制失败：%s", error)
+                self._stop()
+                raise RequestFailed("remote_off") from error
+            except ValueError as error:
+                self._stop()
+                raise RequestFailed("params_invalid") from error
+            self._session, self._phone, self._since = session, str(params.get("phone") or "")[:60], 0.0
+        log.info("远程控制已开，等手机连上：%s", session)
+        self._changed()
+        self._spawn(lambda: self._watch(session))
+        return sealed
+
+    def close(self, session: str = "") -> bool:
+        """关掉这一次（不给编号就是当前这次）；已经换成别的一次就不动。"""
+        with self._lock:
+            if session and self._session and session != self._session:
+                return False
+            if not self._session:
+                return False
+            self._session, self._phone, self._since = "", "", 0.0
+            self._stop()
+        log.info("远程控制已关")
+        self._changed()
+        return True
+
+    def _stop(self) -> None:
+        for step in (("stop_host", {}), ("regenerate_pin", {"strong": True})):  # 换掉密码，同时作废组件记住的手机
+            try:
+                self._pipe(step[0], **step[1])
+            except service_pipe.PipeError as error:
+                log.warning("停远程控制时组件没有回答（%s）：%s", step[0], error)
+
+    # ── 盯着这一次 ────────────────────────────────────────────────────────────
+
+    def _watch(self, session: str) -> None:
+        gone_at = self._clock() + JOIN_SECONDS
+        misses = 0
+        while True:
+            self._sleep(WATCH_SECONDS)
+            with self._lock:
+                if self._session != session:
+                    return
+            try:
+                status = self._pipe("get_status")
+                misses = 0
+            except service_pipe.PipeError:
+                misses += 1
+                if misses >= 5:   # 组件退了（被卸载、被结束）：这一次就算完了
+                    self.close(session)
+                    return
+                continue
+            if int(status.get("active_stream_count") or 0) > 0:
+                gone_at = self._clock() + GONE_SECONDS
+                with self._lock:
+                    fresh = self._session == session and not self._since
+                    if fresh:
+                        self._since = time.time()
+                if fresh:
+                    self._changed()
+            elif self._clock() >= gone_at:
+                self.close(session)
+                return
+
+    def _changed(self) -> None:
+        try:
+            self._on_change(self.active())
+        except Exception:
+            log.exception("远程控制状态变化的提示失败")
+
+
+HOST = Host()

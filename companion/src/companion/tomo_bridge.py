@@ -89,8 +89,9 @@ REFUSED = json.dumps({"ok": False, "refused": True})
 # mrerp_login_inline = mrerp_authorize 另收页面「连接 MR.ERP」弹窗里输的 username / password（11-23），不再弹原生小窗；没有这项的
 # 旧桌面版页面提示更新。
 # place_channels = 每个位置给哪几种成员读（11-07 共用电脑隔离）：state() 带 ``place_channels``，``place_channels`` 动作改一个位置的勾。
+# remote_control = 远程控制的被控端（ADR-030）：remote_state / remote_enable（慢，回 job）/ remote_disable（慢）/ remote_disconnect。
 FEATURES = ("company_folders", "devices", "sites", "express_places", "operator", "mrerp_login", "place_channels",
-            "mrerp_login_inline")
+            "mrerp_login_inline", "remote_control")
 
 
 def _local_login(parent, lang: str, title_key: str, user: str) -> Optional[Tuple[str, str]]:
@@ -132,6 +133,7 @@ class TomoBridge(QObject):
         # （WindowHost.login）。要人输账号密码的原生小窗都走它
         self._ask_login = ask_login or (lambda lang, title_key, user: _local_login(self._window(), lang, title_key, user))
         self._probes = Probes()
+        self._remote_panel = None   # 远程控制（remote_control.panel），第一次用到才建
         # 对话页报「现在开着哪段对话、看不看得见」（1.12.23 ⑨）：托盘据此判这条对话提醒要不要弹
         self._on_attention = on_attention
         # 页面收到的「回复完成」（12-04 E12）：交托盘弹（窗口最小化时网页通知弹不出）
@@ -289,6 +291,8 @@ class TomoBridge(QObject):
             return self._operator(method, args, lang)
         if method == "mrerp_authorize":
             return self._mrerp_authorize(args, lang)
+        if method in ("remote_state", "remote_enable", "remote_disable", "remote_disconnect"):
+            return self._remote(method)
         if method == "cloud_pending":
             return self._cloud_pending()
         if method == "cloud_token":
@@ -342,6 +346,19 @@ class TomoBridge(QObject):
 
             return {"ok": login_dialog.forget()}
         return {"ok": False}
+
+    def _remote(self, method: str) -> dict:
+        """远程控制的被控端（ADR-030）：这台电脑启用没启用、装到哪一步、正被谁控制。绑定与解绑由对话页找站点办。"""
+        if self._remote_panel is None:
+            from .remote_control.panel import Panel
+
+            self._remote_panel = Panel(changed=self.changed.emit)
+        panel = self._remote_panel
+        if method == "remote_state":
+            return panel.state()
+        if method == "remote_disconnect":
+            return panel.disconnect()
+        return self._job(panel.enable if method == "remote_enable" else panel.disable)
 
     @staticmethod
     def _mrerp_login_module():
