@@ -56,6 +56,19 @@ def request_identity(site, actor, purpose, key):
     return str(uuid5(NAMESPACE_URL, dumps([site, actor, purpose, key])))
 
 
+# 每条连接只记最近这么多个请求号（重放去重用：同一个号重发回同一次请求）。重发都在几秒到几分钟内，留 100 个够用；原来从不删，
+# 连接这一行越写越长（D-130）。
+KEEP_ALIASES = 100
+
+
+def with_alias(aliases, identity, request_id, request_hash, at):
+    """记上这个请求号，回要存的 JSON：只留最近 :data:`KEEP_ALIASES` 个。早先记的没有时刻，算最旧。"""
+    kept = {key: value for key, value in aliases.items() if key != identity and isinstance(value, dict)}
+    recent = sorted(kept, key=lambda key: str(kept[key].get("at") or ""), reverse=True)[:KEEP_ALIASES - 1]
+    return dumps({**{key: kept[key] for key in recent},
+                  identity: {"request_id": request_id, "request_hash": request_hash, "at": at.isoformat()}})
+
+
 def boolean(value):
     if value in (True, 1, "1"):
         return 1
