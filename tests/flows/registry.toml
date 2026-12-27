@@ -1788,6 +1788,20 @@ covers = [
 ]
 
 [[flow]]
+id = "dms.liff.scan-allowed-again"
+title = "DMS 扫身份证：相机先被拒，改回「允许」后自己开相机接着拍，不用从聊天重新进（12-27）"
+module = "scripts/flows/dms_id_scan_allowed_again.py"
+product = "dms"
+start = "/assets/pearnly_core/pearnly-app/index.html#/dms/scan"
+user = "operator"
+datasets = ["new"]
+viewports = ["mobile"]
+covers = [
+  "frontend/src/pages/dms/ScanPage.vue",
+  "frontend/src/lib/camera-back.ts",
+]
+
+[[flow]]
 id = "erp.stock.excel-units"
 title = "ERP 期初 / 盘点 Excel 按台：汽车公司一台一行、车架号认台、未知号只报不建、重传不重记（岳父 10-25）"
 module = "scripts/flows/erp_stock_excel_units.py"

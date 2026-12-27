@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""DMS 扫身份证页「改回允许就接着拍」的规矩（frontend/src/lib/camera-back.ts）：与后台扫码同一条，只叫一次、看不见时等、取消了不叫。"""
+import pathlib
+import shutil
+import subprocess
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+ESBUILD = ROOT / "frontend/node_modules/.bin/esbuild"
+CHECK = r"""
+const assert = require("node:assert/strict");
+const flush = () => new Promise((done) => setImmediate(done));
+(async () => {
+  // [权限接口有没有, 页面看得见, 变成什么, 先取消, 变化后叫几次, 切回来后共几次]
+  for (const [api, visible, state, cancel, now, later] of [
+    [true, true, "granted", false, 1, 1], [true, true, "denied", false, 0, 1], [true, false, "granted", false, 0, 1],
+    [true, true, "granted", true, 0, 0], [false, true, "granted", false, 0, 1],
+  ]) {
+    const status = Object.assign(new EventTarget(), { state: "denied" });
+    globalThis.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: api ? { permissions: { query: async () => status } } : {} });
+    let calls = 0;
+    const stop = onCameraBack(() => calls++);
+    await flush();
+    if (cancel) stop();
+    document.visibilityState = visible ? "visible" : "hidden";
+    status.state = state; status.dispatchEvent(new Event("change"));
+    assert.equal(calls, now);
+    document.visibilityState = "visible";
+    document.dispatchEvent(new Event("visibilitychange")); document.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(calls, later);
+  }
+  console.log("OK");
+})().catch((error) => { console.error(error); process.exitCode = 1; });
+"""
+
+
+@unittest.skipUnless(shutil.which("node") and ESBUILD.exists(), "要 node 与前端依赖（npm ci --prefix frontend）")
+class CameraBack(unittest.TestCase):
+    def test_it_carries_on_once_when_the_camera_is_allowed_again(self):
+        built = subprocess.run([str(ESBUILD), "--format=cjs", str(ROOT / "frontend/src/lib/camera-back.ts")], capture_output=True, text=True, check=True)
+        code = built.stdout + CHECK
+        ran = subprocess.run(["node", "-"], input=code, capture_output=True, text=True, timeout=60)
+        self.assertEqual((ran.returncode, ran.stdout.strip()), (0, "OK"), ran.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

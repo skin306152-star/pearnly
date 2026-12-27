@@ -44,22 +44,25 @@ frappe.provide("frappe.pearnly");
 	};
 	const text_of = reason => (TEXT[scan().text_key(reason)] || TEXT.failed)();
 	p.scan_failure_text = error => text_of(p.scan_failure(error));
-	// 原因那一句放进 `$target`；`reason` 可以是错误对象，也可以是读码器 `on_waiting` 给的原因字符串。
 	// 要去设置里开权限的（③）：人从设置切回来（页面重新可见）、或在地址栏的图标里改成允许，就调 `retry` 自动重开，只等这一次。
-	p.scan_hint = ($target, reason, retry) => {
-		const key = typeof reason === "string" ? reason : p.scan_failure(reason);
-		const $hint = $("<p class='text-muted'>").text(text_of(key));
-		$target.empty().append($hint);
-		if (!retry || !scan().needs_settings(key)) return;
-		// 页面还看不见时先不开，等切回来；这一句已经被别的内容换掉（人改用手动输入了）就不再开。
+	// 页面还看不见时先不开，等切回来；那一句提示已经不在眼前（`shown`：人改用手动输入、关掉了）就不再开。
+	const wait_allowed = (key, shown, retry) => {
+		if (!scan().needs_settings(key)) return;
 		const back = () => {
 			if (document.visibilityState !== "visible") return;
 			unwatch();
 			document.removeEventListener("visibilitychange", back);
-			if ($hint[0]?.isConnected) retry();
+			if (shown()) retry();
 		};
 		const unwatch = scan().on_allowed(back);
 		document.addEventListener("visibilitychange", back);
+	};
+	// 原因那一句放进 `$target`；`reason` 可以是错误对象，也可以是读码器 `on_waiting` 给的原因字符串。
+	p.scan_hint = ($target, reason, retry) => {
+		const key = typeof reason === "string" ? reason : p.scan_failure(reason);
+		const $hint = $("<p class='text-muted'>").text(text_of(key));
+		$target.empty().append($hint);
+		if (retry) wait_allowed(key, () => $hint[0]?.isConnected, retry);
 	};
 	// 在 LINE 普通内置浏览器里打不开相机：转到 LIFF 打开同一页（LINE 会弹原生相机授权）。转了返回 true。
 	// 只给没有未保存内容的页面用（盘点）；表单里的扫码转走会丢掉没保存的内容，那里只给原因。
@@ -67,11 +70,15 @@ frappe.provide("frappe.pearnly");
 	// LINE 普通内置浏览器（安卓、iPhone）：那里网页拿不到相机，要相机前就转（返回 true 表示已经转走）。LINE 链接的总入口已先转过，这里兜住别的来路。
 	p.scan_liff_first = keep_scanning => scan().plain_line() && p.scan_to_liff(keep_scanning);
 	// 上传器里的「拍照」（框架 `frappe.ui.Capture`）：手机上它调手机自己的相机应用，授权由系统 / LINE 原生处理；
-	// 电脑上它在网页里开相机，失败只弹一句笼统的话 —— 换成同一套第 ③ 步提示。其余行为与官方一致。
+	// 电脑上它在网页里开相机，失败只弹一句笼统的话 —— 换成同一套第 ③ 步提示，改回允许就收起提示、接着拍。其余行为与官方一致。
 	if (frappe.ui?.Capture?.prototype?.show_for_desktop) {
 		frappe.ui.Capture.prototype.show_for_desktop = function () {
 			return this.render_stream().then(() => this.dialog.show())
-				.catch((caughtError) => { window.PearnlyScan.report(caughtError, "scan"); frappe.msgprint({ message: p.scan_failure_text(caughtError), indicator: "orange" }); });
+				.catch((caughtError) => {
+					window.PearnlyScan.report(caughtError, "scan");
+					const text = p.scan_failure_text(caughtError), box = frappe.msgprint({ message: text, indicator: "orange" });
+					wait_allowed(p.scan_failure(caughtError), () => box.is_visible && box.msg_area.text().includes(text), () => { box.hide(); this.show_for_desktop(); });
+				});
 		};
 	}
 	p.scan_reader = ({ host, kind = "all", on_result, on_error, on_waiting, on_started }) => {

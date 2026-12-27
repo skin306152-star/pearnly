@@ -5,6 +5,7 @@
 页面里让取相机返回「没有权限」（`NotAllowedError`，同电脑上相机被拒），共用层 `public/desk/scan.js` 改写的 `show_for_desktop`
 应当弹出术语表 `common.scan.denied` 那一句，并且**不进站点 Error Log**（11-05 主会话：相机被拒是正常情况，只提示、不上报；
 run.py 每格自带的「client errors in Error Log」检查就是这条断言）。只在电脑宽度有意义（手机上「拍照」调手机自己的相机应用）。
+之后在地址栏图标里改回「允许」（页面里放一个假的权限状态，变成允许并发出变化）：提示自己收起、拍照的画面出来，不用再点（12-27）。
 第二步放回假摄像头再开一次：取景要有画面、在播，点拍照后照片进上传列表（12-27 相机入口加严；不点上传）。
 不落库：库里核的是这一遍没有多出上传文件。
 """
@@ -29,14 +30,20 @@ def steps(params, camera_code=None):
         {"name": "拍照", "js": JS + """
 frappe.set_route('pearnly-products'); await until(()=>pageOf('pearnly-products'), 20000); await idle();
 // 电脑上相机被拒：取相机直接返回 NotAllowedError（同浏览器里关了相机权限）
-navigator.mediaDevices.getUserMedia = () => Promise.reject(Object.assign(new Error('denied'), {name: 'NotAllowedError'}));
+const status = Object.assign(new EventTarget(), {state: 'denied'}), ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+navigator.permissions.query = async () => status;
+navigator.mediaDevices.getUserMedia = (...a) => status.state === 'granted' ? ask(...a) : Promise.reject(Object.assign(new Error('denied'), {name: 'NotAllowedError'}));
 new frappe.ui.FileUploader({allow_multiple: false});
 const camera=await until(()=>all('.modal.show button, .modal.show .btn').find(b=>b.textContent.trim()===__('Camera')), 15000);
 if(!camera) return {error:'no camera button in the uploader'};
 camera.click();
 const shown=await until(()=>all('.modal.show .msgprint, .modal.show .modal-body').map(e=>e.textContent.trim()).find(t=>t.includes(__('common.scan.denied'))), 15000);
 const texts=all('.modal.show .msgprint').map(e=>e.textContent.trim());
-return {hint: !!shown, texts, expected: __('common.scan.denied')};"""},
+await new Promise(r=>setTimeout(r,600));
+status.state='granted'; status.dispatchEvent(new Event('change'));
+const video=await until(()=>all('.modal.show video').find(v=>v.videoWidth>0 && v.readyState>=2), 15000);
+const left=all('.modal.show .msgprint').map(e=>e.textContent.trim()).filter(Boolean);
+return {hint: !!shown, texts, expected: __('common.scan.denied'), carried_on: !!video, left};"""},
         {"name": "打得开", "js": JS + """
 delete navigator.mediaDevices.getUserMedia;
 document.querySelectorAll('.modal.show .btn-modal-close, .modal.show [data-dismiss=modal]').forEach(b=>b.click()); await new Promise(r=>setTimeout(r,1200));
@@ -67,6 +74,7 @@ return {...live,btns,clicked:shot?shot.textContent.trim():'',imgs, mid, sent, li
 def judge(params, results, camera_code=None):
     shown = next((r.get("value") or {} for r in results if r.get("step") == "拍照"), {})
     return [{"case": "相机打不开给第 ③ 步提示（不是笼统报错）", "seen": shown, "ok": bool(shown.get("hint"))},
+            {"case": "改回允许后提示收起、相机自己打开", "seen": shown, "ok": bool(shown.get("carried_on")) and not shown.get("left")},
             *(lambda c: [{"case": "打得开时有画面、在播", "seen": c, "ok": bool(c.get("w") and c.get("shown") and c.get("playing") and (c.get("spread") or 0) > 40)},
                          {"case": "拍出一张照片", "seen": {k: c.get(k) for k in ("imgs", "mid", "sent", "listed")}, "ok": bool(c.get("clicked") and c.get("imgs") and c.get("listed"))}])(
                 next((r.get("value") or {} for r in results if r.get("step") == "打得开"), {}))]

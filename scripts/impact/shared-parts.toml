@@ -1377,7 +1377,7 @@ where = "LINE → 扫身份证（LIFF #/dms/scan）"
 steps = "DMS LINE → 扫证（真手机）"
 expect = "授权相机后出取景框，拍照上传后回到对话"
 check = "manual"
-files = ["frontend/src/pages/dms/ScanPage.vue", "frontend/src/lib/id-scan.ts", "frontend/src/lib/dms-editor.ts", "apps/pearnly_dms/pearnly_dms/www/liff/dms-booking.html", "frontend/src/router.ts", "apps/pearnly_core/pearnly_core/www/pearnly-app.html"]
+files = ["frontend/src/lib/camera-back.ts", "frontend/src/pages/dms/ScanPage.vue", "frontend/src/lib/id-scan.ts", "frontend/src/lib/dms-editor.ts", "apps/pearnly_dms/pearnly_dms/www/liff/dms-booking.html", "frontend/src/router.ts", "apps/pearnly_core/pearnly_core/www/pearnly-app.html"]
 
 [[entry]]
 id = "shared.upload.take-photo"
