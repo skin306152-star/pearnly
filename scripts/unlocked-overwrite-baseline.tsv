@@ -156,7 +156,6 @@ apps/pearnly_erp_portal/pearnly_erp_portal/masters/company.py	_attach_logo	File	
 apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/catalog.py	run	ERP MRERP Connection	借函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/choices.py	choose	ERP Company	借函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/masters.py	run	ERP Company	跨函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
-apps/pearnly_erp_portal/pearnly_erp_portal/products/service.py	_attach_image	File	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_erp_portal/pearnly_erp_portal/work/boards.py	save_members	$BOARD	借函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_erp_portal/pearnly_erp_portal/work/boards.py	update	$BOARD	借函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_erp_portal/pearnly_erp_portal/work/service.py	detach	File	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清

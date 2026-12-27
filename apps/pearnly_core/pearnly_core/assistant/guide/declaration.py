@@ -28,7 +28,8 @@ SEARCH_INPUTS = frozenset({"choice", "multi", "amounts"})            # 能带服
 # ``questions``：题目本身由 ``options(ctx, …)`` 按前面步骤的值算出（``{"questions": [子题…]}``：POS 认列、预扣税收入类型）；
 # 子题的输入只能是 :data:`SUB_INPUTS` 之一，值 = ``{子题 key: 值}``
 QUESTION_INPUTS = frozenset({"questions"})
-SUB_INPUTS = ("choice", "multi", "number", "text", "date", "month", "time")
+# ``photo`` 只作子题：一张图（对话文件编号），库存单逐行的物料图片（岳父 12-27）
+SUB_INPUTS = ("choice", "multi", "number", "text", "date", "month", "time", "photo")
 AUTO, REMEMBER, ALWAYS = "auto", "remember", "always"
 ASK = (AUTO, REMEMBER, ALWAYS)
 TIERS = ("how", "whether")                                     # 怎么办（推荐预选、点了才算）/ 做不做（不预选）

@@ -83,6 +83,7 @@ function boot({ product = null, supported = true, can_write = true } = {}) {
       return { ready: Promise.resolve(), reload: async () => {}, get_checked_items: () => [],
         clear_checked_items() {} };
     },
+    photo_thumb() {},  // 图片格的缩略图（`erp-originals.js`）
     dialog: (title, fields, label, on_save) => {
       const by_name = {};
       for (const field of fields) {

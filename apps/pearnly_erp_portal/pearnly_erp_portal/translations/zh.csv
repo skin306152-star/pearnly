@@ -1113,6 +1113,7 @@ Only a submitted document can be voided,仅可作废已提交的单据
 Only an active count can be deleted,仅可删除进行中的盘点
 Only an image or a PDF can be recognised,仅支持识别图片或 PDF
 Only board admins can do this,仅看板管理员可执行此操作
+Only images can be used,只能选择图片
 Only invoices in Thai baht can be sent to Express,仅泰铢发票可推送至 Express
 Only invoices in Thai baht can be sent to MR.ERP,仅泰铢发票可推送至 MR.ERP
 Only low or out of stock,只看低库存或缺货
@@ -1271,6 +1272,7 @@ Product Code  {0}  to  {1},物料代码  {0}  至  {1}
 Product Code must be in ascending order,“物料代码”必须从小到大
 Product Details,物料资料
 Product ID,物料标识
+Product Image,物料图片
 Product Name,物料名称
 Product Ref,物料外部标识
 Product Rows  {0},物料明细  {0}  笔
@@ -2869,6 +2871,7 @@ guide.refused.collection.date_future,收款日期不能晚于今天
 guide.refused.products_one_file,请选择一个文件
 guide.refused.stock_day_period,不在所选月份
 guide.refused.stock_files_limit,项目过多
+guide.refused.stock_photo_type,只能选择图片
 guide.refused.stock_units_limit,按台管理的物料一次最多 200 台
 guide.refused.stock_units_mismatch,台数与数量不符
 guide.review.department,部门
@@ -2958,9 +2961,11 @@ guide.step.stock_adjust.day,日期
 guide.step.stock_adjust.department,部门
 guide.step.stock_adjust.file,附件
 guide.step.stock_adjust.minus,减少
+guide.step.stock_adjust.minus_photos,物料图片
 guide.step.stock_adjust.minus_units,按台记录
 guide.step.stock_adjust.note,备注
 guide.step.stock_adjust.plus,增加
+guide.step.stock_adjust.plus_photos,物料图片
 guide.step.stock_adjust.plus_units,按台记录
 guide.step.stock_adjust.prices,单价
 guide.step.stock_adjust.warehouse,仓库
@@ -2983,6 +2988,7 @@ guide.step.stock_in.day,日期
 guide.step.stock_in.department,部门
 guide.step.stock_in.file,附件
 guide.step.stock_in.note,备注
+guide.step.stock_in.photos,物料图片
 guide.step.stock_in.prices,单价
 guide.step.stock_in.purpose,用途
 guide.step.stock_in.rows,物料
@@ -2993,6 +2999,7 @@ guide.step.stock_out.day,日期
 guide.step.stock_out.department,部门
 guide.step.stock_out.file,附件
 guide.step.stock_out.note,备注
+guide.step.stock_out.photos,物料图片
 guide.step.stock_out.purpose,用途
 guide.step.stock_out.rows,物料
 guide.step.stock_out.units,按台记录
@@ -3001,6 +3008,7 @@ guide.step.stock_transfer.book,账套
 guide.step.stock_transfer.day,日期
 guide.step.stock_transfer.file,附件
 guide.step.stock_transfer.note,备注
+guide.step.stock_transfer.photos,物料图片
 guide.step.stock_transfer.rows,物料
 guide.step.stock_transfer.to_warehouse,调入仓库
 guide.step.stock_transfer.units,按台记录
@@ -3405,6 +3413,7 @@ stock.countEntryVoid,此单由盘点生成，不能单独作废
 stock.field.docNoAuto,自动生成
 stock.field.search,搜索名称或条码
 stock.field.view,显示方式
+stock.itemPhoto,物料图片
 stock.location.code,仓位编码
 stock.location.description,说明
 stock.location.fromStock,带入有库存的仓位

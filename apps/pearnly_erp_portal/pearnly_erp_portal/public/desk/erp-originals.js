@@ -78,4 +78,41 @@
 			if (files.length && files.every(item => item.request_succeeded)) uploader.dialog.hide();
 		};
 	};
+
+	/** 原生图片格（Attach Image）选好后显示缩略图：登记文件的地址是一串编号（`….bin`），不拿它当文字给人看。 */
+	p.photo_thumb = control => {
+		const draw = control.set_input;
+		control.set_input = function (...args) {
+			const out = draw.apply(this, args);
+			const url = this.value;
+			if (url && this.$value) {
+				this.$value.find(".attached-file-link").addClass("pearnly-count-photo").empty()
+					.append($("<img>").attr({src: url, alt: ""}));
+			}
+			return out;
+		};
+		if (control.value) control.set_input(control.value);
+	};
+
+	// 物料图片长边：收银台一页会同时加载几十张，比单据附件（2400，识别要用）小
+	const ITEM_PHOTO_EDGE = 1024;
+	/** 库存单明细行的「物料图片」（岳父 12-27）：原生图片格换成按原件层传（同整单附件），只收一张图，先缩小；`on_pick(File)`。 */
+	p.item_photo = (control, direction, on_pick) => {
+		p.photo_thumb(control);
+		control.on_attach_click = () => {
+			const on_success = file => { if (file?.name) on_pick(file); };
+			const uploader = new frappe.ui.FileUploader({ allow_multiple: false, allow_web_link: false, allow_google_drive: false,
+				disable_file_browser: true, allow_take_photo: true, allow_toggle_private: false, make_attachments_public: false,
+				allow_toggle_optimize: false, on_success,
+				restrictions: { allowed_file_types: ["image/*"], max_file_size: frappe.boot.pearnly_upload_max_bytes } });
+			p.erp_upload_with(uploader, direction, on_success, async () => {
+				for (const item of uploader.uploader.files) {
+					if (!item.file_obj || item.shrunk) continue;
+					const smaller = await p.shrink_photo(item.file_obj, ITEM_PHOTO_EDGE);
+					if (smaller !== item.file_obj) Object.assign(item, { file_obj: smaller, name: smaller.name });
+					item.shrunk = true;
+				}
+			});
+		};
+	};
 })();

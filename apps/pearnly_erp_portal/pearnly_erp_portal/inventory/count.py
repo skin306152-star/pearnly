@@ -35,6 +35,7 @@ from pearnly_erp_portal.inventory import count_live, count_state, documents as s
 # 商品域只管纯规则的 contracts（不依赖框架、IO 或上层流程）：盘点要照它的口径
 # 决定"表上那一列显示条码还是二维码内容"。这是单向依赖，products 不认识 inventory。
 from pearnly_erp_portal.products import categories as product_categories
+from pearnly_erp_portal.products import photos as product_photos
 from pearnly_erp_portal.products import contracts as product_contracts
 
 COUNT = "ERP Stock Count"
@@ -520,7 +521,7 @@ def create_product_here(*, count, code, product_name, internal_code=None, track_
         "origin": "stocktake", "origin_doctype": COUNT, "origin_name": task.name,
     })
     doc.insert(ignore_permissions=True)  # 建档权限只放这一条路（`count.write`）；商品页的其余能力照旧要 `products.manage`
-    product_service._attach_image(doc.image_url, doc.name)
+    product_photos.attach(doc.name, doc.image_url)
     return {"name": doc.name, "created": True}
 
 

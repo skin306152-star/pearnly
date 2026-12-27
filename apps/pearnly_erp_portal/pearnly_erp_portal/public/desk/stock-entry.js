@@ -90,7 +90,8 @@
 						click: () => lines?.add() }]
 				: [p.trade.lines(t, { stock: true, cost: true, readonly: true, locked_price: !priced,
 					line_warehouses: !transfer && !defaults.single,
-					data: doc.lines || [] })]),
+					data: doc.lines || [] }),
+					...((doc.lines || []).some(row => row.photo_url) ? [{ fieldtype: "HTML", fieldname: "line_photos" }] : [])]),
 			// 用途（录制问题 #14）：入库是退库，出库是内部领用 / 报损；可以不填。调拨没有用途。
 			// 只读时官方 Select 显示的是原值（other / internal_use），已提交的单改用文字框显示译文
 			{ fieldtype: "Section Break" },
@@ -116,6 +117,7 @@
 			department_follow = follow && !transfer ? p.department.follow(head, prefill_kind, { ...follow, warehouse: first_place }) : null;
 			const value = key => head?.fields_dict?.[key]?.get_value() || "";
 			lines = p.trade.lines_editor(t, { cost: true, locked_price: !priced, adjust, data: rows || [],
+				photo: canWrite ? `stock_${direction}` : "",
 				single: Boolean(defaults.single), on_place: () => void department_follow?.changed(),
 				warehouse: () => (transfer ? value("warehouse") : (defaults.warehouse || "")),
 				...(transfer ? { to_warehouse: () => value("to_warehouse") } : {}) });
@@ -315,6 +317,20 @@
 			dialog.$wrapper.find(".modal-title").after(pill.addClass("ml-2 align-self-center"));
 		}
 
+		// 只读查看：各行附的物料图片排在明细下面，点开看大图（同盘点照片的排法）
+		function show_photos(dialog, rows) {
+			const host = dialog.fields_dict.line_photos?.$wrapper;
+			if (!host) return;
+			$("<label class='control-label'>").text(__("stock.itemPhoto")).appendTo(host.empty());
+			const strip = $("<div class='pearnly-count-photos'>").appendTo(host);
+			for (const row of rows.filter(line => line.photo_url)) {
+				const cell = $("<div class='pearnly-count-photo'>").appendTo(strip);
+				$("<a>").attr({ href: row.photo_url, target: "_blank", rel: "noopener" })
+					.append($("<img>").attr({ src: row.photo_url, alt: row.product_name || "" })).appendTo(cell);
+				$("<span class='text-muted'>").text(row.product_name || row.product).appendTo(cell);
+			}
+		}
+
 		async function editor(name, loaded = null) {
 			const doc = loaded || (name ? await p.call(api + "api_get_stock_entry", { name }) : {});
 			// 单头的调出 / 调入仓、行上的仓先取好显示名：只读的 Link 按标题缓存显示，没取过的显示成编号（12-12：调拨查看窗显示 WH-00066）
@@ -385,7 +401,7 @@
 			// 明细：录入时是**逐条摊开**的（见 `mount_lines`）；只读查看是共用只读表（`p.trade.show_lines`）。
 			if (editable) mount_lines(d.fields_dict.lines.$wrapper, doc.lines || null, d, defaults,
 				doc.department || (name ? "" : defaults.department), name ? null : { department: defaults.department, from: defaults.warehouse });
-			else await p.trade.show_lines(d);
+			else { show_photos(d, doc.lines || []); await p.trade.show_lines(d); }
 			// 只有新建（或还没提交的草稿）才摊成整页；已提交的单据点开就是看。
 			if (editable) {
 				// 搬到整页去改：明细也一起带走（这里**不校验**，过去了再改）。

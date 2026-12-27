@@ -471,6 +471,7 @@
 				},
 			);
 			dialog.$wrapper.find(".modal-dialog").addClass("modal-lg");
+			p.photo_thumb(dialog.fields_dict.image_url);
 			attach_scan_icon(dialog, state, null, !borrowed);
 			// 条码在第一格：码已经带进来（盘点扫到的）就把光标放到名称，不然落在条码上等扫码枪
 			if (scanned) dialog.$wrapper.one("shown.bs.modal", () => setTimeout(() => dialog.fields_dict.product_name?.$input?.trigger("focus"), 0));
@@ -796,6 +797,7 @@
 				},
 			);
 			dialog.$wrapper.find(".modal-dialog").addClass("modal-lg");
+			p.photo_thumb(dialog.fields_dict.image_url);
 			// 按台管理的商品：看这件的每一台（服务端分页）
 			if (existing.track_serial && p.unit_tracking()) dialog.add_custom_action(__("serial.units"), () => open_units(existing));
 			origin_link(dialog, existing);

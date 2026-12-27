@@ -91,7 +91,7 @@ const QuestionBody: FC<{
     case "file":
       return <FileField sessionId={sessionId} value={(value as string[]) ?? []} label={q.title} disabled={disabled} onChange={onChange} />;
     case "questions":
-      return <SubQuestionsField questions={q.questions ?? []} value={(value as Values) ?? {}} disabled={disabled} onChange={onChange} />;
+      return <SubQuestionsField sessionId={sessionId} questions={q.questions ?? []} value={(value as Values) ?? {}} disabled={disabled} onChange={onChange} />;
     default:
       return (
         <div className="cc-guide-body">

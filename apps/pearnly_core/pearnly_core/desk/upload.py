@@ -11,6 +11,30 @@ MAX_LONG_EDGE = 2400
 JPEG_QUALITY = 0.92
 
 
+def shrink_image(content: bytes, filename: str, max_long_edge: int) -> tuple:
+    """服务端拿到的照片（CC 对话里交的，没经过页面压缩）缩到长边 ``max_long_edge``：``(字节, 文件名)``。按 EXIF 转正，只缩不放大；
+    没超过的原样返回；读不出的报人话。"""
+    import io
+
+    from frappe import _
+    from PIL import Image, ImageOps
+
+    try:
+        with Image.open(io.BytesIO(content)) as image:
+            if max(image.size) <= max_long_edge:
+                return content, filename
+            picture = ImageOps.exif_transpose(image)
+            picture.thumbnail((max_long_edge, max_long_edge), Image.LANCZOS)
+            if picture.mode in ("RGBA", "LA", "P"):  # 透明的地方铺白底，不变黑
+                picture = picture.convert("RGBA")
+                picture = Image.alpha_composite(Image.new("RGBA", picture.size, "white"), picture)
+            out = io.BytesIO()
+            picture.convert("RGB").save(out, "JPEG", quality=round(JPEG_QUALITY * 100))
+    except Exception:
+        frappe.throw(_("This photo could not be read. Save it as JPEG and upload it again."))
+    return out.getvalue(), filename.rpartition(".")[0] + ".jpg" if "." in filename else filename + ".jpg"
+
+
 def boot_session(boot):
     # boot 失败会让整个 Desk 打不开：这里绝不往外抛（与站点货币那份同一口径）。
     try:

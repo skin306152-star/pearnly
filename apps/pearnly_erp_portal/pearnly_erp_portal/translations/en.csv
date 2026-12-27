@@ -1113,6 +1113,7 @@ Only a submitted document can be voided,Only a submitted document can be voided
 Only an active count can be deleted,Only an active count can be deleted
 Only an image or a PDF can be recognised,Only an image or a PDF can be recognised
 Only board admins can do this,Only board admins can do this
+Only images can be used,Only images can be used
 Only invoices in Thai baht can be sent to Express,Only invoices in Thai baht can be sent to Express
 Only invoices in Thai baht can be sent to MR.ERP,Only invoices in Thai baht can be sent to MR.ERP
 Only low or out of stock,Only low or out of stock
@@ -1271,6 +1272,7 @@ Product Code  {0}  to  {1},Product Code  {0}  to  {1}
 Product Code must be in ascending order,Product Code must be in ascending order
 Product Details,Product Details
 Product ID,Product ID
+Product Image,Product Image
 Product Name,Product Name
 Product Ref,Product Ref
 Product Rows  {0},Product Rows  {0}
@@ -2869,6 +2871,7 @@ guide.refused.collection.date_future,The collection date cannot be later than to
 guide.refused.products_one_file,Choose one file
 guide.refused.stock_day_period,Not in the selected month
 guide.refused.stock_files_limit,Too many items
+guide.refused.stock_photo_type,Only images can be used
 guide.refused.stock_units_limit,Up to 200 units at a time
 guide.refused.stock_units_mismatch,The number of units does not match the quantity
 guide.review.department,Department
@@ -2958,9 +2961,11 @@ guide.step.stock_adjust.day,Date
 guide.step.stock_adjust.department,Department
 guide.step.stock_adjust.file,Attachments
 guide.step.stock_adjust.minus,Decrease
+guide.step.stock_adjust.minus_photos,Product Image
 guide.step.stock_adjust.minus_units,Units
 guide.step.stock_adjust.note,Note
 guide.step.stock_adjust.plus,Increase
+guide.step.stock_adjust.plus_photos,Product Image
 guide.step.stock_adjust.plus_units,Units
 guide.step.stock_adjust.prices,Unit Price
 guide.step.stock_adjust.warehouse,Warehouse
@@ -2983,6 +2988,7 @@ guide.step.stock_in.day,Date
 guide.step.stock_in.department,Department
 guide.step.stock_in.file,Attachments
 guide.step.stock_in.note,Note
+guide.step.stock_in.photos,Product Image
 guide.step.stock_in.prices,Unit Price
 guide.step.stock_in.purpose,Purpose
 guide.step.stock_in.rows,Product
@@ -2993,6 +2999,7 @@ guide.step.stock_out.day,Date
 guide.step.stock_out.department,Department
 guide.step.stock_out.file,Attachments
 guide.step.stock_out.note,Note
+guide.step.stock_out.photos,Product Image
 guide.step.stock_out.purpose,Purpose
 guide.step.stock_out.rows,Product
 guide.step.stock_out.units,Units
@@ -3001,6 +3008,7 @@ guide.step.stock_transfer.book,Account Set
 guide.step.stock_transfer.day,Date
 guide.step.stock_transfer.file,Attachments
 guide.step.stock_transfer.note,Note
+guide.step.stock_transfer.photos,Product Image
 guide.step.stock_transfer.rows,Product
 guide.step.stock_transfer.to_warehouse,To Warehouse
 guide.step.stock_transfer.units,Units
@@ -3405,6 +3413,7 @@ stock.countEntryVoid,Entries from a stock count cannot be voided alone
 stock.field.docNoAuto,Generated automatically
 stock.field.search,Search name or barcode
 stock.field.view,View
+stock.itemPhoto,Product Image
 stock.location.code,Location code
 stock.location.description,Description
 stock.location.fromStock,Add locations in stock

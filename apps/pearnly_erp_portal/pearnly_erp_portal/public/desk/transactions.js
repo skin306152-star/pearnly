@@ -725,7 +725,7 @@
 				&& (String(row.product || "").trim() || String(row.description || "").trim()));
 			return kept.map(row => Object.fromEntries([
 				"product", "warehouse", "description", "qty", "unit", "unit_price",
-				"unit_cost", "unit_cost_manual", "discount", "vat_rate", "original_line", "serials",
+				"unit_cost", "unit_cost_manual", "discount", "vat_rate", "original_line", "serials", "photo",
 			].filter(key => row[key] !== undefined).map(key => [key, row[key]])));
 		},
 		// ── 明细：逐条摊开（入库/出库的录入**不用表格**）───────────────────────────
@@ -740,13 +740,16 @@
 		// `to_warehouse`：调拨单（多仓闭环 P2）——单头一出一进（同 Express 原生 RL），行上不放仓，行的仓就是单头调出仓。
 		// `adjust`：物料调整单（岳父 11-06）——数量可正可负；增加的行单价默认带这一行的仓现在的均价（人可以改，改过的记
 		// `unit_cost_manual`，写 Express 只带这种），减少的行单价那一格只读（按出货时均价出）
+		// `photo`：每行一格「物料图片」（岳父 12-27，提交后换到这一行的商品上），值是上传方向（`stock_in`…），不给就不出；按台管理的
+		// 商品是车型、机型，不出这一格
 		lines_editor(t, { cost = false, locked_price = false, adjust = false, data = [], warehouse, to_warehouse,
-			single = false, on_place } = {}) {
+			single = false, on_place, photo = "" } = {}) {
 			const price = cost ? "unit_cost" : "unit_price";
 			const host = $("<div class='pearnly-line-editor'></div>");
 			const lines = [];
 			const transfer = typeof to_warehouse === "function";
-			const field_names = ["product", "internal_code", "warehouse", "qty", price, "description", "unit", "currency"];
+			const field_names = ["product", "internal_code", "warehouse", "qty", price, "description", "unit", "currency",
+				"photo", "photo_url", "photo_view", "photo_fresh", "tracked"];
 			const any = value => String(value ?? "").trim();
 			// 表头 / 建议的那个仓（由调用方给）：调拨行的仓、按行选仓时第一行的默认。
 			const head_warehouse = () => (typeof warehouse === "function" ? warehouse() || "" : "");
@@ -768,6 +771,7 @@
 								internal_code: item.internal_code || "", unit: item.unit || item.base_unit,
 								...(adjust ? {} : { [price]: cost ? item.default_cost : (item.price_set ? item.unit_price : 0) }) }));
 							await p.trade.bind_units(line.form);
+							show_photo(line, Boolean(item.track_serial) && p.unit_tracking());
 							if (adjust) await default_cost(line);
 							// 物料格下面一行小字「分类 · 特性/颜色」（岳父 11-01：同名不同色 / 尺寸一眼分得开）
 							line.form.set_df_property("product", "description",
@@ -784,6 +788,10 @@
 						onchange: () => { if (adjust && line.ready) void default_cost(line); on_place?.(); } },
 					// 说明挪到仓库下面（11-19 去掉仓位后中栏只剩一格），三栏长度接近
 					{ fieldtype: "Data", fieldname: "description", label: t("trade.description") },
+					// 物料图片放中栏空着的那一格，不挨着整行的「删除」
+					...(photo ? [{ fieldtype: "Attach Image", fieldname: "photo_view", label: __("stock.itemPhoto"),
+						hidden: line.tracked ? 1 : 0,
+						onchange: () => { if (line.ready && line.photo && !line.form.get_value("photo_view")) set_photo(line, null); } }] : []),
 					{ fieldtype: "Column Break" },
 					{ fieldtype: "Float", fieldname: "qty", label: t("trade.qty"), reqd: 1, default: 1,
 						precision: 3, formatter: value => p.number(value), onchange: () => (adjust ? lock_price(line) : null) },
@@ -800,6 +808,21 @@
 					{ fieldtype: "Button", fieldname: "remove", label: __("Delete"),
 						click: () => drop(line) },
 				];
+			}
+			function show_photo(line, tracked) {
+				line.tracked = tracked;
+				if (tracked && photo && line.photo) { set_photo(line, null); void line.form.set_value("photo_view", ""); }
+				if (photo) line.form.set_df_property("photo_view", "hidden", tracked ? 1 : 0);
+			}
+			// 这一行的图；没有这一格的人（盘点员提交草稿）原样带回去
+			const photo_of = line => (line.tracked ? null : line.photo);
+			// 换一张 / 清掉（`next` 空）：这一页新传、还没挂单的那份当场删掉，不留没人要的文件；草稿上已挂着的由服务端存单时删
+			function set_photo(line, next) {
+				const before = line.photo;
+				line.photo = next;
+				if (before?.fresh && before.name !== next?.name) {
+					void frappe.call({ method: "frappe.client.delete", args: { doctype: "File", name: before.name }, type: "POST" });
+				}
 			}
 			// 物料调整：减少的行（数量 ≤ 0）单价那一格只读（按出货时均价出，官方 set_df_property）
 			function lock_price(line) {
@@ -831,6 +854,7 @@
 				});
 			}
 			function drop(line) {
+				set_photo(line, null);
 				line.wrapper.remove();
 				lines.splice(lines.indexOf(line), 1);
 				relabel();
@@ -874,17 +898,24 @@
 					{ fieldtype: "HTML", fieldname: "fields" },
 				]);
 				const line = { wrapper, section: outer.sections[0], ready: false, manual: values.unit_cost_manual ? 1 : 0,
+					tracked: Boolean(values.tracked), photo: values.photo ? { name: values.photo, file_url: values.photo_url, fresh: Boolean(values.photo_fresh) } : null,
 					stash: Object.fromEntries(Object.entries(values).filter(([key]) => !field_names.includes(key))) };
 				line.form = p.layout(outer.fields_dict.fields.$wrapper, line_fields(line));
 				p.trade.require_blank(line.form, values);
 				if (values.spec) line.form.set_df_property("product", "description", values.spec);
 				scan_by_code(line);
+				if (photo) {
+					p.item_photo(line.form.fields_dict.photo_view, photo, file => {
+						set_photo(line, { name: file.name, file_url: file.file_url, fresh: true });
+						void line.form.set_value("photo_view", file.file_url);
+					});
+				}
 				lines.push(line);
 				relabel();
 				// 先铺值再放开 onchange：初始化时别把"带出来的"值又算一遍。
 				// 行的仓：调拨就是单头调出仓；其余行上带着的为准，没有跟上一行，再没有用建议仓。
 				const previous = lines.length > 1 ? lines[lines.length - 2].form.get_value("warehouse") : "";
-				void priced(line, () => line.form.set_values({ qty: 1, currency: "THB", ...values,
+				void priced(line, () => line.form.set_values({ qty: 1, currency: "THB", ...values, ...(photo ? { photo_view: values.photo_url || "" } : {}),
 					warehouse: transfer ? head_warehouse() : (values.warehouse || p.place.next(previous, head_warehouse())) })).then(() => {
 					line.ready = true;
 					void p.trade.bind_units(line.form);
@@ -910,7 +941,10 @@
 						if (!any(line.form.get_value("product")) && !any(line.form.get_value("description"))) continue;
 						const row = line.form.get_values(!check, check);
 						if (!row) { line.section.collapse(false); return null; }
-						out.push({ ...line.stash, ...row, ...(adjust ? { unit_cost_manual: line.manual ? 1 : 0 } : {}) });
+						delete row.photo_view;
+						const picked = photo_of(line);
+						out.push({ ...line.stash, ...row, ...(adjust ? { unit_cost_manual: line.manual ? 1 : 0 } : {}),
+							...(line.tracked ? { tracked: true } : {}), ...(picked ? { photo: picked.name, photo_url: picked.file_url, photo_fresh: picked.fresh } : {}) });
 					}
 					return out;
 				},

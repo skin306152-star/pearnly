@@ -1001,7 +1001,7 @@ ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-in"
 where = "侧栏「pearnly-stock-in」"
-tests = ["flow:erp.stock-in.units", "flow:erp.stock-entry.scan", "flow:erp.express.new-item-stock", "impact:erp.page.stock-in", "impact:erp.detail.stock-in.submitted"]
+tests = ["flow:erp.stock-entry.item-photo", "flow:erp.stock-in.units", "flow:erp.stock-entry.scan", "flow:erp.express.new-item-stock", "impact:erp.page.stock-in", "impact:erp.detail.stock-in.submitted"]
 cc = ["erp_stock_guide"]
 
 [[row]]
@@ -1012,7 +1012,7 @@ ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-out"
 where = "侧栏「pearnly-stock-out」"
-tests = ["impact:erp.page.stock-out", "impact:erp.detail.stock-out.void"]
+tests = ["flow:erp.stock-entry.item-photo", "impact:erp.page.stock-out", "impact:erp.detail.stock-out.void"]
 cc = ["erp_stock_guide"]
 
 [[row]]
@@ -1023,7 +1023,7 @@ ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-transfer"
 where = "侧栏「pearnly-stock-transfer」（查看窗的调出 / 调入仓显示仓库名，12-12；已提交 / 已作废的单能打印，12-22）"
-tests = ["flow:erp.stock-transfer", "flow:erp.print.all", "impact:erp.page.stock-transfer", "unit:tests/test-stock-open-source.cjs"]
+tests = ["flow:erp.stock-entry.item-photo", "flow:erp.stock-transfer", "flow:erp.print.all", "impact:erp.page.stock-transfer", "unit:tests/test-stock-open-source.cjs"]
 cc = ["erp_stock_guide"]
 
 [[row]]
@@ -1034,7 +1034,7 @@ ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-adjust"
 where = "侧栏「pearnly-stock-adjust」（已提交 / 已作废的单能打印，12-22）"
-tests = ["flow:erp.stock-adjust", "flow:erp.print.all", "impact:erp.page.stock-adjust"]
+tests = ["flow:erp.stock-entry.item-photo", "flow:erp.stock-adjust", "flow:erp.print.all", "impact:erp.page.stock-adjust"]
 cc = ["erp_stock_guide"]
 
 [[row]]

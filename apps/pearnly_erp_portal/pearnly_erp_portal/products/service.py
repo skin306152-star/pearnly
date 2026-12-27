@@ -9,7 +9,7 @@ from frappe import _
 from pearnly_core import browser_text
 from pearnly_core.desk import equal_rows, list_filters
 from pearnly_erp_portal.access import guard, listing, rules
-from pearnly_erp_portal.products import categories, codes, contracts, workbook
+from pearnly_erp_portal.products import categories, codes, contracts, photos, workbook
 
 DOCTYPE = "ERP Product"
 UNIT_DOCTYPE = "ERP Product Unit"
@@ -166,29 +166,6 @@ def _get(name: str):
     return master_access.require_master(frappe.get_doc(DOCTYPE, name))
 
 
-def _attach_image(image_url, product: str):
-    """把商品图挂到这条商品上 —— 读权限因此跟着商品走。
-
-    不挂的话它是"私有且无归属"的 File：框架的 `file.has_permission` 对这种文件只认上传者
-    本人，别的员工在商品页看到的是裂图（老板传的图，店员看不着）。用 `db.set_value` 而不是
-    `file.save()`：后者会走一遍 File 的命名字段逻辑，可能把磁盘上的文件改名，落库的 URL 就
-    对不上了。外链（不是本站 URL）不碰。
-    """
-    url = str(image_url or "")
-    if not url.startswith("/"):
-        return
-    # 同一个 URL 理论上只有一条，但传过失败/重传时可能留下同名多条 —— 取最新那条。
-    name = frappe.db.get_value("File", {"file_url": url}, "name", order_by="creation desc")
-    if not name:
-        return
-    current = frappe.db.get_value("File", name, ["attached_to_doctype", "attached_to_name"],
-                                  as_dict=True) or {}
-    if current.get("attached_to_doctype") == DOCTYPE and current.get("attached_to_name") == product:
-        return
-    frappe.db.set_value("File", name,
-                        {"attached_to_doctype": DOCTYPE, "attached_to_name": product})
-
-
 CODE_COUNTER = "pearnly-product-code"  # 物料自动编码的自用计数器（`tabSeries` 一行，12-02）
 
 
@@ -299,7 +276,7 @@ def create_product(*, product_name, code=None, barcode=None, unit=None, unit_pri
         "origin": "import" if origin == "import" else "manual",
     })
     doc.insert()
-    _attach_image(doc.image_url, doc.name)
+    photos.attach(doc.name, doc.image_url)
     if opening:
         from pearnly_erp_portal.inventory import opening_batch
 
@@ -444,6 +421,7 @@ def update_product(name: str, **changes):
         doc.internal_code = internal
 
     old_unit, old_base = doc.unit or "", doc.base_unit or ""
+    previous_image = doc.image_url
     for field in ("barcode", "qr_payload", "unit", "image_url",
                   "base_unit"):
         if field in changes:
@@ -483,7 +461,7 @@ def update_product(name: str, **changes):
         doc.is_active = 1 if changes["is_active"] in (True, 1, "1", "true") else 0
     doc.save()
     if "image_url" in changes:
-        _attach_image(doc.image_url, doc.name)
+        photos.attach(doc.name, doc.image_url, previous_image)
     frappe.db.commit()
     return {"name": doc.name}
 

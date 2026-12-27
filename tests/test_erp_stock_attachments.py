@@ -49,7 +49,8 @@ class Attachments(unittest.TestCase):
         def get_all(doctype, filters=None, fields=None, **kw):
             rows = [types.SimpleNamespace(name=n, file_name=n, creation=n, **r) for n, r in self.files.items()
                     if r.get("attached_to_doctype") == filters["attached_to_doctype"]
-                    and r.get("attached_to_name") == filters["attached_to_name"]]
+                    and r.get("attached_to_name") == filters["attached_to_name"]
+                    and r.get("attached_to_field") != "photo"]   # 行图另算（`or_filters`，岳父 12-27）
             return rows
 
         self.patches = [mock.patch.object(A.documents, "_get", lambda name: self.entry),
@@ -67,7 +68,7 @@ class Attachments(unittest.TestCase):
 
     def upload(self, name, owner=USER, private=1, attached=""):
         self.files[name] = {"owner": owner, "is_private": private, "attached_to_doctype": "ERP Stock Entry" if attached else "",
-                            "attached_to_name": attached, "file_url": f"/private/files/{name}.bin"}
+                            "attached_to_name": attached, "attached_to_field": None, "file_url": f"/private/files/{name}.bin"}
 
     def test_own_uploads_attach_and_need_the_direction_capability(self):
         self.upload("F1")
@@ -101,12 +102,19 @@ class Attachments(unittest.TestCase):
             A.check(names)  # 新建时 11 个：建单前就拦
         self.assertEqual(A.check(names[:10]), names[:10])
 
+    def test_an_item_image_of_a_line_is_not_an_attachment(self):
+        self.upload("P1", attached="STE-1")
+        self.files["P1"]["attached_to_field"] = "photo"
+        self.assertEqual(A.files("STE-1"), [])
+        with self.assertRaises(Exception):
+            A.check(["P1"], self.entry)   # 行图不能再当附件挂一遍
+
     def test_submitted_entries_keep_their_attachments_and_void_ones_take_no_more(self):
         self.upload("F1", attached="STE-1")
         deleted = []
         with mock.patch.object(frappe, "delete_doc", lambda doctype, name, **k: deleted.append(name), create=True), \
                 mock.patch.object(frappe.db, "get_value", lambda doctype, name, fields, as_dict=False: types.SimpleNamespace(
-                    attached_to_doctype="ERP Stock Entry", attached_to_name="STE-1"), create=True):
+                    attached_to_doctype="ERP Stock Entry", attached_to_name="STE-1", attached_to_field=None), create=True):
             with self.assertRaises(Exception):
                 A.remove("STE-1", "F1")  # 已提交：只能加不能删
             self.entry.status = "draft"

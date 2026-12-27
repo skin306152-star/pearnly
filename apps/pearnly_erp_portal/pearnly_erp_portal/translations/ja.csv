@@ -1113,6 +1113,7 @@ Only a submitted document can be voided,確定済みの伝票のみ取消でき�
 Only an active count can be deleted,進行中の棚卸のみ削除できます
 Only an image or a PDF can be recognised,画像または PDF のみ認識できます
 Only board admins can do this,ボード管理者のみ実行できます
+Only images can be used,画像のみ選択できます
 Only invoices in Thai baht can be sent to Express,Express に送れるのはタイバーツの伝票だけです
 Only invoices in Thai baht can be sent to MR.ERP,MR.ERP に送れるのはタイバーツの伝票だけです
 Only low or out of stock,在庫少・在庫切れのみ
@@ -1271,6 +1272,7 @@ Product Code  {0}  to  {1},品目コード  {0}  ～  {1}
 Product Code must be in ascending order,「品目コード」は昇順で指定してください
 Product Details,商品情報
 Product ID,商品ID
+Product Image,商品画像
 Product Name,商品名
 Product Ref,商品の外部参照
 Product Rows  {0},品目明細  {0}  件
@@ -2869,6 +2871,7 @@ guide.refused.collection.date_future,入金日は本日以前にしてくださ�
 guide.refused.products_one_file,ファイルを1つ選択してください
 guide.refused.stock_day_period,選択した月ではありません
 guide.refused.stock_files_limit,項目が多すぎます
+guide.refused.stock_photo_type,画像のみ選択できます
 guide.refused.stock_units_limit,個体管理の品目は一度に 200 台までです
 guide.refused.stock_units_mismatch,個体数が数量と一致しません
 guide.review.department,部門
@@ -2958,9 +2961,11 @@ guide.step.stock_adjust.day,日付
 guide.step.stock_adjust.department,部門
 guide.step.stock_adjust.file,添付ファイル
 guide.step.stock_adjust.minus,減少
+guide.step.stock_adjust.minus_photos,商品画像
 guide.step.stock_adjust.minus_units,個体
 guide.step.stock_adjust.note,備考
 guide.step.stock_adjust.plus,増加
+guide.step.stock_adjust.plus_photos,商品画像
 guide.step.stock_adjust.plus_units,個体
 guide.step.stock_adjust.prices,単価
 guide.step.stock_adjust.warehouse,倉庫
@@ -2983,6 +2988,7 @@ guide.step.stock_in.day,日付
 guide.step.stock_in.department,部門
 guide.step.stock_in.file,添付ファイル
 guide.step.stock_in.note,備考
+guide.step.stock_in.photos,商品画像
 guide.step.stock_in.prices,単価
 guide.step.stock_in.purpose,用途
 guide.step.stock_in.rows,商品
@@ -2993,6 +2999,7 @@ guide.step.stock_out.day,日付
 guide.step.stock_out.department,部門
 guide.step.stock_out.file,添付ファイル
 guide.step.stock_out.note,備考
+guide.step.stock_out.photos,商品画像
 guide.step.stock_out.purpose,用途
 guide.step.stock_out.rows,商品
 guide.step.stock_out.units,個体
@@ -3001,6 +3008,7 @@ guide.step.stock_transfer.book,会計データ
 guide.step.stock_transfer.day,日付
 guide.step.stock_transfer.file,添付ファイル
 guide.step.stock_transfer.note,備考
+guide.step.stock_transfer.photos,商品画像
 guide.step.stock_transfer.rows,商品
 guide.step.stock_transfer.to_warehouse,移動先倉庫
 guide.step.stock_transfer.units,個体
@@ -3405,6 +3413,7 @@ stock.countEntryVoid,この入出庫は棚卸から作られたため、単独�
 stock.field.docNoAuto,自動生成
 stock.field.search,名前・バーコードで検索
 stock.field.view,表示
+stock.itemPhoto,商品画像
 stock.location.code,ロケーションコード
 stock.location.description,説明
 stock.location.fromStock,在庫のあるロケーションを追加

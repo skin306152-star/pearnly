@@ -233,6 +233,8 @@ def value_problem(step: Mapping[str, Any], value: Any) -> str:
         ok = isinstance(value, (list, tuple)) and 0 < len(value) <= FILES_MAX and len(set(value)) == len(value) \
             and all(isinstance(v, str) and _FILE.match(v) for v in value)
         return "" if ok else "a non-empty list of distinct file ids"
+    if kind == "photo":
+        return "" if isinstance(value, str) and _FILE.match(value) else "one file id"
     if kind == "month":
         return "" if isinstance(value, str) and _MONTH.match(value) else "a month as YYYY-MM"
     if kind == "number":

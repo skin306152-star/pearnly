@@ -14,6 +14,7 @@
 - 写账前置判定（网页提交前同一个 `express.api.preflight`）：这家公司账套里缺这种单要的簿 / 科目时问一次、按公司记住；不缺就进「已定」；
 - 附件：对话里交的文件（只认本人本对话的，`assistant.files`）在确定时存成本人私有的登记 File，随建单一起挂上（`api_create_stock_entry`
   的 ``attachments``，同网页「新建时先选附件」）；
+- 物料图片（岳父 12-27，同网页明细行那一格）：不按台管理的各行一题一张图，可不答；确定时缩到长边 1024、存成行图，提交后换到商品上；
 - 草稿只是字符串（「方向@答案摘要」）：确定之前不建 ``ERP Stock Entry``，改答案、取消、失效都不留东西；
 - 确定 = `inventory.api.api_create_stock_entry(..., submit=1)`（与网页提交同一次调用：权限、附件先核后挂、建单并过账、排队写 Express）；
   幂等按「运行 + 版本」的 ``dedupe_key``：同一键已建过就回那一张；服务拒了退回对应那一步、整笔回滚；
@@ -51,6 +52,8 @@ DAY_OUTSIDE = "stock_day_period"
 UNITS_MISMATCH = "stock_units_mismatch"
 UNITS_LIMIT = "stock_units_limit"
 FILES_LIMIT = "stock_files_limit"
+PHOTO_TYPE = "stock_photo_type"
+PHOTO_EDGE = 1024                  # 物料图片长边，同网页（`erp-originals.js` 的 ITEM_PHOTO_EDGE）
 NO_LINES = "stock_no_lines"
 REFUSED = "stock_refused"
 
@@ -67,6 +70,7 @@ _STEP_OF_ERROR = (
     ("Warehouse not found", "warehouse"),
     ("File not found", "file"),
     ("Invalid file", "file"),
+    ("This photo could not be read. Save it as JPEG and upload it again.", "photos"),
 )
 
 
@@ -547,6 +551,52 @@ def _serials(values, step_key, rows, mode) -> list:
     return out
 
 
+# ── 物料图片（子题：不按台管理的各行一张，可不答；按台的商品是车型、机型，不出，同网页）──────────────────────
+
+
+# 哪一步的行 → 哪一步的图（调整分增加 / 减少两步）
+PHOTO_STEPS = {"rows": "photos", "plus": "plus_photos", "minus": "minus_photos"}
+
+
+def _photo_rows(rows) -> list:
+    """能附图的行 ``[(子题 key, 行)]``。"""
+    plain = [row for row in rows or () if isinstance(row, dict) and str(row.get("code")).startswith(PLAIN + ":")]
+    return [(f"p{index}", row) for index, row in enumerate(plain, start=1)]
+
+
+def _photo_options(ctx, source):
+    rows = _photo_rows(_answers(ctx).get(source))
+    names = {row["code"]: row["name"] for row in _checked_codes(ctx, [row["code"] for _key, row in rows])["options"]}
+    return {"questions": [{"key": key, "input": "photo", "required": False,
+                           "title": f"{names.get(row['code']) or row['code']} · {_qty_text(row['amount'])}"} for key, row in rows]}
+
+
+def photos_options(ctx, txt="", start=0, page_length=20, codes=None):
+    """出库、调拨、入库各行的物料图片。"""
+    return _photo_options(ctx, "rows")
+
+
+def plus_photos_options(ctx, txt="", start=0, page_length=20, codes=None):
+    return _photo_options(ctx, "plus")
+
+
+def minus_photos_options(ctx, txt="", start=0, page_length=20, codes=None):
+    return _photo_options(ctx, "minus")
+
+
+def photos_check(ctx, value) -> str:
+    """只收图片（页面的选择框可以改成选别的文件）。不是本对话的文件由引擎登记时拒。"""
+    from pearnly_core.assistant import files as chat_files
+    from pearnly_core.originals.rules import file_extension
+
+    from pearnly_erp_portal.inventory import line_photos
+
+    with _conversation(ctx):
+        names = {item["file_id"]: item["filename"] for item in chat_files.attachments()}
+    return PHOTO_TYPE if any(file_id in names and file_extension(names[file_id]) not in line_photos.EXTENSIONS
+                             for file_id in (value or {}).values()) else ""
+
+
 # ── 明细（交服务的形状：行上带仓，同 ERP 界面窗口按行选仓之后的载荷）─────────────────────────────
 
 
@@ -578,6 +628,8 @@ def _lines(ctx, values) -> list:
         mode = "register" if (direction == "adjust" and sign > 0) else "pick" if direction in ("out", "transfer", "adjust") else (
             "return" if values.get("purpose") == "return" else "register")
         picked = dict(zip((row["code"] for row in tracked), _serials(values, units_key, tracked, mode)))
+        given = values.get(PHOTO_STEPS[source]) or {}
+        photos = {row["code"]: given[key] for key, row in _photo_rows(rows) if given.get(key)}
         for row in rows:
             _flag, warehouse, product = parse(row["code"])
             qty = frappe.utils.flt(row["amount"]) * sign
@@ -587,6 +639,8 @@ def _lines(ctx, values) -> list:
                             unit_cost_manual=int(row["code"] in answered and not _same_amount(answered[row["code"]], defaults.get(row["code"]))))
             if row["code"] in picked:
                 line["serials"] = picked[row["code"]]
+            if row["code"] in photos:
+                line["photo"] = photos[row["code"]]   # 对话文件编号，确定时换成登记 File（:func:`_with_photos`）
             lines.append(line)
     return lines
 
@@ -696,29 +750,40 @@ def _original_id(ctx, file_id) -> str:
 
 
 def _stored_files(ctx, file_ids) -> list:
-    """对话里交的文件 → 本人私有、没挂单的登记 File（原件层配了存原件层，没配存本机，同网页经服务器上传 `originals.upload`）。
-    同一次引导同一份文件只存一次（重来认出上次那条）。"""
+    """对话里交的附件 → 登记 File 名（:func:`_store`）。"""
+    with _conversation(ctx):
+        return [_store(ctx, file_id) for file_id in file_ids or ()]  # loop-query: 一张单最多 10 个附件
+
+
+def _with_photos(ctx, lines) -> list:
+    """各行的物料图片：对话文件编号换成登记 File 名（缩到 :data:`PHOTO_EDGE`）。同一份文件给了两行就存两条，一行一条。"""
+    with _conversation(ctx):
+        return [{**line, "photo": _store(ctx, line["photo"], row=index)} if line.get("photo") else line  # loop-query: 一张单带图的几行
+                for index, line in enumerate(lines, start=1)]
+
+
+def _store(ctx, file_id, row=None) -> str:
+    """对话里的一份文件 → 本人私有、没挂单的登记 File（原件层配了存原件层，没配存本机，同网页经服务器上传 `originals.upload`）。
+    同一次引导同一份文件（同一行）只存一次（重来认出上次那条）。"""
     from pearnly_core.assistant import files as chat_files
     from pearnly_core.originals import registered
 
-    names = []
-    with _conversation(ctx):
-        for file_id in file_ids or ():
-            original_id = _original_id(ctx, file_id)  # loop-query: 一张单最多 10 个附件，每份核一次开单能力
-            existing = frappe.db.get_value("File", {"file_name": original_id + ".bin", "owner": frappe.session.user},  # loop-query: 一张单最多 10 个附件
-                                           "name")
-            if existing:
-                names.append(existing)
-                continue
-            filename, content = chat_files.attachment(file_id)  # loop-query: 同上
-            stored = registered.put(original_id, filename, content)
-            if isinstance(stored, dict):
-                frappe.throw(_("Invalid file"))
-            if stored is None:  # 这个站点没配原件层
-                stored = frappe.get_doc({"doctype": "File", "file_name": filename, "is_private": 1,
-                                         "content": content}).insert(ignore_permissions=True)
-            names.append(stored.name)
-    return names
+    original_id = _original_id(ctx, file_id if row is None else f"{file_id}|photo{row}")
+    existing = frappe.db.get_value("File", {"file_name": original_id + ".bin", "owner": frappe.session.user}, "name")
+    if existing:
+        return existing
+    filename, content = chat_files.attachment(file_id)
+    if row is not None:
+        from pearnly_core.desk import upload
+
+        content, filename = upload.shrink_image(content, filename, PHOTO_EDGE)
+    stored = registered.put(original_id, filename, content)
+    if isinstance(stored, dict):
+        frappe.throw(_("Invalid file"))
+    if stored is None:  # 这个站点没配原件层
+        stored = frappe.get_doc({"doctype": "File", "file_name": filename, "is_private": 1,
+                                 "content": content}).insert(ignore_permissions=True)
+    return stored.name
 
 
 # ── 草稿、复核、确定、结果 ─────────────────────────────────────────────────────
@@ -897,6 +962,9 @@ def review(ctx, draft) -> dict:
         out["lines"].append(_line(ctx, "purpose", _(f"stock.purpose.{answers['purpose']}"), "purpose"))
     if answers.get("note"):
         out["lines"].append(_line(ctx, "note", answers["note"], "note"))
+    for key in PHOTO_STEPS.values():
+        if answers.get(key):
+            out["lines"].append(_line(ctx, key, str(len(answers[key])), key))
     if answers.get("file"):
         out["lines"].append(_line(ctx, "file", str(len(answers["file"])), "file"))
     serial_notes = {}
@@ -931,6 +999,8 @@ def _step_of(ctx, error) -> str:
     step = next((step for message, step in _STEP_OF_ERROR if text.startswith((message, _(message)))), "")
     if step == "units":
         return _units_step_for_error(ctx)
+    if step == "photos" and _direction(ctx) == "adjust":
+        step = "plus_photos" if _answers(ctx).get("plus_photos") else "minus_photos"
     if step == "to_warehouse" and _direction(ctx) != "transfer":
         step = "warehouse"
     return step or ("plus" if _direction(ctx) == "adjust" else "rows")
@@ -1012,7 +1082,7 @@ def confirm(ctx, values, draft, consent) -> dict:
                 **({"purpose": values["purpose"]} if values.get("purpose") else {}),
                 **({"department": "" if values["department"] == NO_DEPARTMENT else values["department"]}
                    if values.get("department") else {}),
-                reason=values.get("note") or None, lines=_lines(ctx, values), submit=1, dedupe_key=key, attachments=files)
+                reason=values.get("note") or None, lines=_with_photos(ctx, _lines(ctx, values)), submit=1, dedupe_key=key, attachments=files)
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             from pearnly_core.transaction import conflicts
 
