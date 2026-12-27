@@ -1256,7 +1256,7 @@ def resume(company, doc_ids) -> list:
         frappe.db.commit()
         if not requeued:
             continue
-        result = push.send(doctype, name) or {}
+        result = push.send_answered(doctype, name)
         results.append({"doc_id": doc_id, "status": str(result.get("status") or ""),
                         "reason": str(result.get("reason") or "")[:300]})
     return results

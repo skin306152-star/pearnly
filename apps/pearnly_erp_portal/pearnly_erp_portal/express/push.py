@@ -705,6 +705,18 @@ def requeue_answered(doctype, name) -> bool:
     return True
 
 
+def send_answered(doctype, name) -> dict:
+    """:func:`requeue_answered` 提交之后接着写（单据页「选一次」、待处理、LINE 三处同一个）。撞冲突、等锁整笔重来（:func:`send` 按名字自己读、
+    带请求号，重来只排得出一件）；重来用尽就留在「排队中」，每分钟巡检接着写，回 ``queued``，不报错——答案已经记下了（12-28 真库并发）。"""
+    from pearnly_core.transaction import conflicts
+
+    try:
+        return conflicts.retried(send, doctype, name, busy=True) or {}
+    except (conflicts.Exhausted, conflicts.RollbackFailed):
+        frappe.db.rollback()
+        return {"status": contracts.QUEUED}
+
+
 def _prepare_body(doctype, company, body):
     """按写账规则准备一张（`send` 与代录预检 `prepare_only` 同一条路）：回 ``(结论, vat_fields, 没有 Express 码的仓)``。
     结论同 ``prepare.prepare``：``{"payload", "book"}`` / ``{"hold", "needed"}`` / ``{"failed"}``。"""

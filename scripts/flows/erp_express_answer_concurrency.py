@@ -2,10 +2,10 @@
 
 每一方是一个独立进程、自己的数据库连接（`erp_express_answer_worker`），等齐了一起动手，走产品真入口：单据页「选一次」、网页待处理、LINE 答完重写、
 每分钟巡检、作废。没有页面步骤。
-1. 同一张两处同时答：只排一件写账件，不留下要问的；
+1. 同一张两处同时答：只排一件写账件，不留下要问的，后到的不报「记录已存在」；
 2. 三个人各连着答同样 8 张、巡检同时在跑：每张只有一件；
-3. 答完、重写之前被别的连接锁住（等锁超时 1205）：网页那次报错，单留在「排队中」、没有原因，巡检接着排上、只有一件；LINE 那次自己重来写成；
-4. 重写成了死锁的牺牲者（1213）：待处理那次报错，单同样留在排队中，巡检接着写；LINE 那次自己重来写成；
+3. 答完、重写之前被别的连接锁住：锁 10 秒（等锁超时 1205 一次）自己重来写成；锁到重来用尽，不报错、单留在「排队中」，巡检接着写、只有一件；
+4. 重写成了死锁的牺牲者（1213）：待处理、LINE 都自己重来写成；
 5. 答题与作废同时：作废了的单没有还能写的件。
 备数同 `erp_express_send_concurrency`：主档放种子，cleanup 先删种子、撤写账件、作废单据。
 """
@@ -122,9 +122,9 @@ out["crowd"] = [together(*[("several", {{**crowd, "seed": seed}}) for seed in ra
 for part, blocker in (("timeout", "hold_rewrite"), ("deadlock", "deadlock_rewrite")):
     for who in ("web", "line"):
         item = made[part + "_" + who][0]
-        args = {{"doc": item["doc"], **({{"seconds": 10}} if part == "timeout" else {{"request_key": request_key(item["doc"])}})}}
+        args = {{"doc": item["doc"], **({{"seconds": 45 if who == "web" else 10}} if part == "timeout" else {{"request_key": request_key(item["doc"])}})}}
         what = "line_answer" if who == "line" else "web_answer" if part == "timeout" else "pending_answer"
-        ran = together((blocker, args), (what, {{**of(item), **({{"lock_wait": 4}} if who == "web" else {{}})}}))
+        ran = together((blocker, args), (what, {{**of(item)}}))
         after = state(item["doc"])
         patrol = together(("poll", {{}}))
         out[part + "_" + who] = [ran, after, patrol, state(item["doc"])]
@@ -136,6 +136,10 @@ print(json.dumps(out, default=str))
     def written_once(seen):
         return seen["state"] == "queued" and len(seen["live"]) == 1 and seen["job"] == seen["live"][0] and not seen["needed"]
 
+    def said(rows):  # 后到的只允许听到「这张已经不用答了」（服务端照旧拒），不许是数据库的话
+        errors = [row.get("error") for row in rows] + [one[1] for row in rows if isinstance(row.get("out"), list) for one in row["out"]]
+        return [error for error in errors if error not in (None, "ok", "PermissionError")]
+
     def brief(rows):
         return [{key: row.get(key) for key in ("who", "ok", "error", "seconds", "out")} for row in rows]
 
@@ -143,18 +147,17 @@ print(json.dumps(out, default=str))
     checks = [{"case": "every document stops on a choice first (the setup is real)", "saved": [[item["state"], item["reason"], len(item["answers"]), len(item["keyed"])] for item in everything],
                "ok": all(item["state"] == "held" and str(item["reason"]).startswith("choice_needed") and item["answers"] and item["keyed"] and not item["job"] for item in everything)},
               {"case": "answered in two places at once: one write job each, nothing asked any more", "saved": [[brief(ran), seen] for ran, seen in got["twice"]],
-               "ok": all(written_once(seen) and any(row["ok"] for row in ran) for ran, seen in got["twice"])},
+               "ok": all(written_once(seen) and not said(ran) for ran, seen in got["twice"])},
               {"case": "three people answer the same documents while the minute check runs: one write job each", "saved": [brief(got["crowd"][0]), got["crowd"][1]],
-               "ok": all(written_once(seen) for seen in got["crowd"][1])}]
-    for part, code in (("timeout", "QueryTimeoutError"), ("deadlock", "QueryDeadlockError")):
-        ran, after, patrol, final = got[part + "_web"]
-        checks.append({"case": f"{part}: the rewrite after the answer broke for real, the document stays queued without a reason", "saved": [ran, after],
-                       "ok": ran[1]["ok"] is False and ran[1].get("error") == code and "_send" in (ran[1].get("where") or [])
-                       and after["state"] == "queued" and not after["reason"] and not after["job"] and not after["live"]})
-        checks.append({"case": f"{part}: the minute check writes it, once", "saved": [patrol, final], "ok": patrol[0]["ok"] and written_once(final)})
-        ran, after, _patrol, final = got[part + "_line"]
-        checks.append({"case": f"{part}: in LINE the rewrite starts over by itself and writes once", "saved": [ran, after, final],
-                       "ok": ran[1]["ok"] is True and written_once(after) and final["live"] == after["live"]})
+               "ok": all(written_once(seen) for seen in got["crowd"][1]) and not said([{"out": row["out"]} for row in got["crowd"][0]])}]
+    ran, after, patrol, final = got["timeout_web"]
+    checks.append({"case": "locked until the retries run out: no error, the document stays queued without a reason", "saved": [ran, after],
+                   "ok": ran[1]["ok"] is True and ran[1]["seconds"] > 20 and after["state"] == "queued" and not after["reason"] and not after["job"] and not after["live"]})
+    checks.append({"case": "the minute check then writes it, once", "saved": [patrol, final], "ok": patrol[0]["ok"] and written_once(final)})
+    for name in ("timeout_line", "deadlock_web", "deadlock_line"):
+        ran, after, _patrol, final = got[name]
+        checks.append({"case": f"{name}: the rewrite starts over by itself and writes once", "saved": [ran, after, final],
+                       "ok": ran[1]["ok"] is True and written_once(after) and final["live"] == after["live"] and (name != "timeout_line" or ran[1]["seconds"] > 7)})
     checks.append({"case": "the database counted the deadlocks", "saved": [got["before"], got["after"]],
                    "ok": got["after"].get("Innodb_deadlocks", 0) - got["before"].get("Innodb_deadlocks", 0) >= 2})
     checks.append({"case": "answered and voided at once: a voided document has nothing left to write, one not voided is written once", "saved": [[brief(ran), seen] for ran, seen in got["void"]],
