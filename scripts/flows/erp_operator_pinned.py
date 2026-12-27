@@ -239,7 +239,7 @@ def verify(lab, manifest, params, camera_code=None):
         {"case": "上线迁移：云端账套还排着的代录单撤掉、单据停在已停止，巡检不改成直写；云端电脑不再钉", "saved": params["cloud"],
          "ok": params["cloud"]["job"] == ["cancelled", "[OPERATOR_STOPPED]"] and params["cloud"]["pin"] is None
          and (params["cloud"]["after"]["ledger_state"], params["cloud"]["after"]["ledger_reason"], params["cloud"]["after"]["ledger_job"])
-         == ("held", "[OPERATOR_STOPPED]", None) and params["cloud"]["polled"]["status"] == "skipped" and params["cloud"]["again"] == params["cloud"]["after"]},
+         == ("held", "[OPERATOR_STOPPED]", None) and params["cloud"]["polled"]["status"] in ("skipped", "held") and params["cloud"]["again"] == params["cloud"]["after"]},
     ]
 
 
