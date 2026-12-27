@@ -171,6 +171,10 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
     page.page.visibilityState = 'hidden'; page.come_back(); page.page.visibilityState = 'visible'; page.come_back(); page.come_back();
     assert.equal(opened, 1);
   }
+  // 同是被拒，要人做的不一样：弹窗里点了「不允许」只记在这个网址上，手机系统设置里看不出来；只是关掉弹窗的，重试会再弹
+  const key = blocked.window.PearnlyScan.text_key;
+  assert.deepEqual([key('denied'), key('denied', 'denied'), key('denied', 'prompt'), key('denied', 'granted'), key('busy', 'denied')],
+    ['denied_android', 'denied_site', 'denied_ask', 'denied_android', 'busy']);
   const line = fixture({ ua: 'Mozilla/5.0 (Linux; Android 13; wv) Line/14.1.0', acquire: () => Promise.reject(named('NotAllowedError')) });
   await line.reader.start();
   assert.equal(line.p.scan_failure(line.errors[0]), 'in_line');

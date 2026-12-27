@@ -330,12 +330,23 @@
 		input.addEventListener("change", stop); input.addEventListener("cancel", cancelled);
 		return stop;
 	};
-	const text_key = reason => {
+	// 浏览器给这个网址记的相机权限（`state` = granted / prompt / denied，会变，可以听它的 `change`）；问不到回 null。
+	const permission = async () => {
+		try { return await navigator.permissions.query({ name: "camera" }); } catch (_error) { return null; /* 旧浏览器没有这一项 */ }
+	};
+	// `state`（可不给）：同是「被拒」，要人做的不一样。denied = 弹窗里点过「不允许」，浏览器只记在这个网址上，手机系统设置里看不出来，
+	// 得从地址栏左边的图标开回来，再点重试也不会弹（2026-12-27 三星 A14 实测）；prompt = 只是把弹窗关掉了，重试会再弹。
+	// iPhone 不分：Safari 拒过一次，这一页里就不再弹。装到主屏的没有地址栏，照系统设置说。
+	const text_key = (reason, state) => {
 		const where = platform();
+		if (reason === "denied" && where !== "ios") {
+			if (state === "prompt") return "denied_ask";
+			if (state === "denied" && where === "android" && !window.matchMedia?.("(display-mode: standalone)").matches) return "denied_site";
+		}
 		if (reason === "in_line") return `in_line_${where === "ios" ? "ios" : "android"}`;
 		if (reason === "denied") return where === "desktop" ? "denied" : `denied_${where}`;
 		return reason;
 	};
-	window.PearnlyScan = { formats: WANTED, kind: kind_of, reason, report, reader, in_line, plain_line, to_liff, text_key, on_allowed, on_back, on_no_camera,
+	window.PearnlyScan = { formats: WANTED, kind: kind_of, reason, report, reader, in_line, plain_line, to_liff, text_key, permission, on_allowed, on_back, on_no_camera,
 		needs_settings: reason => SETTINGS.has(reason) };
 })();
