@@ -146,3 +146,24 @@ test('服务端说的原因原样给人看，说不清的才用通用那句（D-
   assert.equal(frappe.pearnly.erp_upload_failure(said('<b>This photo</b> could not be read')), 'This photo could not be read');
   for (const error of [undefined, {}, {_server_messages: 'oops'}, said('')]) assert.equal(frappe.pearnly.erp_upload_failure(error), 'Could not store this document');
 });
+
+test('弹窗登记的：上传框开着、退到后台才存，好好回来就删；没开上传框、弹窗已关的不存', async () => {
+  const disk = store(), on = {}, page = {hidden: false, open: true, addEventListener: (name, run) => { on[name] = run; }, querySelector: () => (page.open ? {} : null)};
+  const frappe = {pearnly: {current_company: () => ({name: 'CO-1'})}, session: {user: 'a@x'}};
+  vm.runInNewContext(source, {frappe, navigator: {}, localStorage: disk, Date: {now: () => 1e12}, setTimeout, $: () => ({}), document: page, window: {addEventListener: (name, run) => { on[name] = run; }}});
+  const draft = frappe.pearnly.photo_draft('in'), kept = () => Object.keys(disk).length;
+  const hide = hidden => { page.hidden = hidden; on.visibilitychange(); };
+  draft.away(() => VALUES);
+  hide(true); assert.equal(kept(), 1); hide(false); assert.equal(kept(), 0);
+  page.open = false; hide(true); assert.equal(kept(), 0); hide(false);
+  page.open = true; on.pagehide(); assert.equal(kept(), 1); hide(false); assert.equal(kept(), 0);
+  draft.away(null); hide(true); assert.equal(kept(), 0); hide(false);
+  draft.hold(VALUES); draft.follow(() => ({...VALUES, reason: 'later'})); hide(true); hide(false);  // 填回来的：来回切不删，存的是此刻的值
+  assert.equal(kept(), 1); same((await tab(disk, new Set()).draft.take()).reason, 'later');
+});
+
+test('删附件：已经不在了当删成', async () => {
+  const calls = [], run = found => { const frappe = {pearnly: {}, session: {user: 'a'}, db: {get_value: async () => ({message: found})}, call: async args => { calls.push(args.args.name); }};
+    vm.runInNewContext(source, {frappe}); return frappe.pearnly.drop_upload('F1'); };
+  await run({}); assert.deepEqual(calls, []); await run({name: 'F1'}); assert.deepEqual(calls, ['F1']);
+});

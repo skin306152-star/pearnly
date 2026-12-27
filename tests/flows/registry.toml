@@ -3014,6 +3014,19 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.dialog.photo-draft"
+title = "ERP 物料新建、改物料、整页新建：拍物料图时页面被手机回收，重载后弹窗自己打开、填的都在，提交只有一份（D-159 按类补齐，12-28）"
+module = "scripts/flows/erp_dialog_photo_draft.py"
+start = "/desk/pearnly-products"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/products.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/erp-originals.js",
+]
+
+[[flow]]
 id = "erp.stocktake.new"
 title = "ERP 盘点：列表新建盘点（弹窗、打开、快照行）、旧盘点的 Express 弹窗（单号与库里一致、POST、只看）（清存量基线 11-08）"
 module = "scripts/flows/erp_stocktake_new.py"

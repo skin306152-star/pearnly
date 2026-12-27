@@ -23,6 +23,7 @@ function boot(card, methods = {transfers: [{prefix: 'TR', name: 'Bank', code: '1
     set_secondary_action_label() {} set_secondary_action() {}
   }
   const p = {
+    photo_draft: () => ({ away() {}, clear() {}, hold() {}, follow() {}, refresh() {}, take: async () => null }), form_draft: { values: () => ({}) },
     call: async (method, args) => {
       calls.push({method, args});
       if (method === API + 'api_collection') return {name: card.name, status: 'draft'};
@@ -45,7 +46,7 @@ function boot(card, methods = {transfers: [{prefix: 'TR', name: 'Bank', code: '1
   };
   const window = {location: {pathname: '/desk/pearnly-collections', search: '', hash: ''}, history: {},
     pearnlyReported: () => error => { throw error; }};
-  const context = {frappe, window, __: (text, args) => (args ? `${text} ${args.join(' ')}` : text), console, crypto: globalThis.crypto};
+  const context = {frappe, window, $: () => ({on() {}}), __: (text, args) => (args ? `${text} ${args.join(' ')}` : text), console, crypto: globalThis.crypto};
   vm.runInNewContext(read('collection-new.js'), context);
   vm.runInNewContext(read('collections.js'), context);
   const page = {set_title() {}, add_field: () => ({get_value: () => ''}), add_menu_item() {}, add_inner_button() {}, set_primary_action() {}};
