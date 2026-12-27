@@ -61,6 +61,8 @@ _MENU_CHOICES = {
     "5": cards.ACT_MENU_QUERY,
     "6": cards.ACT_MENU_MANUAL,
 }
+# 点了才能打开网页的项（3 进入 DMS、4 修改账号密码）：打编号回只有这一项的卡，同 ERP / Cowork（`chat_menu.card(only=…)`）
+_PAGE_ITEMS = ("3", "4")
 # 弹菜单/切模式时保留的已收料：重复进菜单不丢已拍的卡 / 已输的号。
 # `id_card_mid` 是订车逐问的身份证附件源，同样保留（落档后 `booking_qa.start` 要挂它）。
 _KEEP_KEYS = ("id_card", "id_card_mid", "phone", "endpoint_id", "mode")
@@ -113,16 +115,17 @@ _ALL_VIDEOS = "all"
 
 
 def _open_manual(binding, line_user_id, reply_token, sess, cell="") -> None:
-    """看手册。只有停在主菜单时记一笔「刚出的是手册列表」（接着打的序号认视频）；别的会话一个字不动。再开菜单、选别的项就没了。"""
+    """看手册。停在主菜单、或没有会话（点了旧卡片 / 底部菜单）时记一笔「刚出的是手册列表」（接着打的序号认视频）；别的会话一个字不动。
+    再开菜单、选别的项就没了。"""
     manual.open_manual(reply_token, lambda: menu_cards.menu_card(can_query=can_query(binding)), cell)
-    if (sess or {}).get("state") == "menu":
-        store.set_session(line_user_id, "menu", {**(sess.get("payload") or {}), "manual": cell or _ALL_VIDEOS})
+    if not sess or sess.get("state") == "menu":
+        store.set_session(line_user_id, "menu", {**((sess or {}).get("payload") or {}), "manual": cell or _ALL_VIDEOS})
 
 
 def handle_choice(
     binding: dict, line_user_id: str, reply_token: str, sess: Optional[dict], text: str
 ) -> bool:
-    """`menu` 态下的单字 '1'/'2'/'5'/'6' = 点对应菜单项，返回是否已接管。
+    """`menu` 态下的单字 '1'–'6' = 点对应菜单项（3、4 回那一项的卡，点了打开网页），返回是否已接管。
 
     只认这几个单字符：其余数字文本（如手机号）交回调用方走号码路。
     """
@@ -132,6 +135,11 @@ def handle_choice(
     shown = ((sess or {}).get("payload") or {}).get("manual")
     if shown and manual.open_number(reply_token, stripped, "" if shown == _ALL_VIDEOS else shown):
         return True  # 刚出的是使用手册那张编号列表：序号认视频，不认主菜单（12-22 真机）
+    if stripped in _PAGE_ITEMS:
+        card = menu_cards.menu_card(only=stripped)
+        if card:
+            _send(line_user_id, card, reply_token)
+        return bool(card)
     if stripped not in _MENU_CHOICES:
         return False
     action = _MENU_CHOICES[stripped]
