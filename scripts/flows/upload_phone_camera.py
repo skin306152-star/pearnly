@@ -32,7 +32,7 @@ const tryCamera=async(page,button)=>{
   const at0=place(page),rounds=[];for(let k=0;k<3;k++){const n=window.__picker.length;cameraButton().click();await until(()=>window.__picker.length>n,4000);const input=window.__picker.at(-1);
     cover(true);await sleep(k?900:150);cover(false);input.dispatchEvent(new Event('cancel',{bubbles:true}));await sleep(300);rounds.push({asked:window.__picker.length-n,left:left().length,hint:all('.modal.show .msgprint').length});}
   const n=window.__picker.length;cameraButton().click();await until(()=>window.__picker.length>n,4000);const shown=left();window.__picker.at(-1).dispatchEvent(new Event('cancel',{bubbles:true}));
-  const hint=async()=>{const text=await until(()=>all('.modal.show .msgprint').map(e=>e.textContent.trim()).find(Boolean),4000)||'';if(text)await closeTop();return text;};
+  const hint=async()=>{const text=await until(()=>all('.modal.show .msgprint').map(e=>e.textContent.trim()).find(Boolean),4000)||'';if(text){const box=[...document.querySelectorAll('.modal.show')].find(m=>m.querySelector('.msgprint'));(box.querySelector('.btn-modal-close')||box.querySelector('[data-dismiss=modal]')).click();await sleep(700);}return text;};
   const said=await hint(),m=window.__picker.length;await sleep(1100);cameraButton().click();await until(()=>window.__picker.length>m,4000);await sleep(2200);window.__picker.at(-1).dispatchEvent(new Event('cancel',{bubbles:true}));const slow=await hint();
   await closeTop();return {button,at0,at1:place(page),rounds,shown,said,slow,want:__('common.scan.photo_denied'),left:left().length};};
 """
