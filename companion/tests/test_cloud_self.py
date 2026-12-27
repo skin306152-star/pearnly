@@ -387,8 +387,8 @@ def test_after_removing_the_helper_signs_out_only_an_empty_session(tmp_path):
     leave = next(part for part in parts if part.startswith("$leave = "))
     assert leave == "$leave = $ok -and (-not $after) -and ($me -gt 0) -and ($all.Count -gt 0) -and ($open.Count -eq 0)"
     opened = next(part for part in parts if part.startswith("$open = "))
-    for name in ("ExpressI", "Express", "EXCEL", "WINWORD"):
-        assert f"'{name}'" in opened
+    assert "$work = @('excel','express','winword')" in parts            # PowerShell 的 -contains 不分大小写
+    assert "($work -contains $_.ProcessName) -or ($_.ProcessName -like 'ExpressI*')" in opened
     assert "($_.MainWindowHandle -ne 0)" in opened and "$_.SessionId -eq $me" in script
     # 删目录的回读在前、注销在最后：没删干净（$after）不注销
     assert script.index("$after = Test-Path") < script.index("$leave = ") < script.index("logoff.exe")
@@ -407,19 +407,51 @@ def test_every_logoff_names_its_session():
 @pytest.mark.skipif(sys.platform != "win32", reason="runs the real PowerShell")
 def test_the_empty_session_check_runs_on_windows_and_sees_an_open_window():
     # 只跑判断那几句，不注销：脚本写错（语法、过滤条件恒真 / 恒假）在 Windows 检查里就露出来
-    def leave(extra=""):
-        script = "; ".join(["$ok = $true", "$after = $false", *cloud_self._SESSION_SCRIPT[:2], *([extra] if extra else []),
-                            *cloud_self._SESSION_SCRIPT[2:], "'leave=' + $leave + ' open=' + $open.Count"])
+    def leave(extra="", idle=()):
+        script = "; ".join(["$ok = $true", "$after = $false", *cloud_self._session_script(idle)[:2], *([extra] if extra else []),
+                            *cloud_self._session_script(idle)[2:], "'leave=' + $leave + ' open=' + $open.Count"])
         done = subprocess.run(cloud_self.helper_command(script), capture_output=True, text=True, timeout=120)
         assert done.returncode == 0 and not done.stderr.strip(), done.stderr
         return done.stdout.strip()
 
-    fake = "([pscustomobject]@{{ProcessName='{0}';MainWindowHandle={1};MainWindowTitle='{2}'}})"
+    fake = "([pscustomobject]@{{Id=70;ProcessName='{0}';MainWindowHandle={1};MainWindowTitle='{2}'}})"
     shell = [fake.format("explorer", 5, ""), fake.format("TextInputHost", 6, "x"), fake.format("rdpclip", 0, "")]
     only = "$me = 2; $all = @(" + ",".join(shell)
     assert leave(only + ")") == "leave=True open=0"
     for busy in (("ExpressI-Cloud", 0, ""), ("EXCEL", 0, ""), ("notepad", 9, "a"), ("explorer", 5, "Documents")):
         assert leave(only + "," + fake.format(*busy) + ")") == "leave=False open=1", busy
+    # D-162：系统外壳 rdpinit 有窗口也不算；桥前面认出来的自动开的那个 Express（按进程号）不算，别的号照算
+    assert leave(only + "," + fake.format("rdpinit", 9, "x") + ")") == "leave=True open=0"
+    auto = only + "," + fake.format("ExpressI-Cloud", 9, "BIT9") + ")"
+    assert leave(auto, idle=(70,)) == "leave=True open=0" and leave(auto, idle=(71,)) == "leave=False open=1"
+
+
+def test_removal_and_the_old_session_use_one_list_of_what_does_not_count(tmp_path):
+    """两处注销前的判据是一份（D-162：原来各写一份名单，移除那边漏了 rdpinit）。"""
+    from companion.cloud_link import own_session
+
+    script = "; ".join(cloud_self._session_script())
+    shell = re.search(r"\$shell = @\(([^)]*)\)", script).group(1)
+    assert sorted(shell.replace("'", "").split(",")) == sorted(own_session._SHELL)
+    work = re.search(r"\$work = @\(([^)]*)\)", script).group(1)
+    assert sorted(work.replace("'", "").split(",")) == sorted(own_session._WORK) and "-like 'ExpressI*'" in script
+
+
+def test_removal_tells_its_helper_which_express_nobody_uses(tmp_path):
+    base, exe = _layout(tmp_path)
+    spawned = []
+    run = dict(base=base, exe=exe, spawn=spawned.append, pid=7)
+    assert cloud_self.uninstall(**run, idle=lambda: {4321})["code"] == cloud_self.SCHEDULED
+    assert "$idle = @(4321)" in spawned[0][6]
+    assert cloud_self.uninstall(**run, idle=lambda: (_ for _ in ()).throw(OSError("x")))["code"] == cloud_self.SCHEDULED
+    assert "$idle = @()" in spawned[1][6]                                  # 认不出来不挡移除，只是不注销会话
+
+    import threading
+    stuck = threading.Event()
+    now = [0.0]
+    assert cloud_self.uninstall(**run, idle=lambda: stuck.wait(30) or set(), idle_wait=0.05, clock=lambda: now[0])["code"] == cloud_self.SCHEDULED
+    assert "$idle = @()" in spawned[2][6]                                  # 查得太慢也不等：回执不能超过桥的 20 秒
+    stuck.set()
 
 
 def test_quotes_in_paths_are_escaped_for_powershell(tmp_path):

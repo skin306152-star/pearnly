@@ -32,6 +32,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 import zipfile
@@ -240,20 +241,29 @@ def upgrade_script(pid: int, base: Path, exe: Path) -> str:
 # 只算开着的文件夹，输入法宿主不算），或读不到进程列表，都不注销——绝不能注销用户的工作会话（11-30 主会话）。
 # 注销要写明会话号：移除时桥先断开，这时会话已是断开状态，不带会话号的 logoff.exe 返回 0 却什么都不做，旧会话留着，
 # 下次重连接回它、云端 CC 起不来（12-23 真机实测；带会话号在断开状态下有效）
-_SESSION_SCRIPT = (
-    "$me = (Get-Process -Id $PID).SessionId",
-    "$all = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $me })",
-    "$open = @($all | Where-Object { (@('ExpressI','Express','EXCEL','WINWORD') -contains $_.ProcessName) -or"
-    " ($_.ProcessName -like 'ExpressI*') -or"
-    " (($_.ProcessName -eq 'explorer') -and $_.MainWindowTitle) -or"
-    " (($_.MainWindowHandle -ne 0) -and (@('explorer','TextInputHost') -notcontains $_.ProcessName)) })",
-    "$leave = $ok -and (-not $after) -and ($me -gt 0) -and ($all.Count -gt 0) -and ($open.Count -eq 0)",
-)
+# 名单与旧会话注销自己用的是同一份（``own_session``，D-162：原来各写一份，这边漏了 rdpinit）；服务商随会话自动开、没人用的那个
+# Express 由本进程先认出来（``own_session.idle_express``），按进程号交进来（12-27 真机：它一直开着，移除后会话从没注销成）
+def _session_script(idle=()) -> tuple:
+    from .own_session import _SHELL, _WORK
+
+    listed = lambda names: "@(" + ",".join(_ps(name) for name in sorted(names)) + ")"  # noqa: E731
+    return (
+        "$me = (Get-Process -Id $PID).SessionId",
+        "$all = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $me })",
+        "$idle = @(" + ",".join(str(int(pid)) for pid in sorted(idle)) + ")",
+        "$work = " + listed(_WORK),
+        "$shell = " + listed(_SHELL),
+        "$open = @($all | Where-Object { ($idle -notcontains $_.Id) -and (($work -contains $_.ProcessName) -or"
+        " ($_.ProcessName -like 'ExpressI*') -or"
+        " (($_.ProcessName -eq 'explorer') -and $_.MainWindowTitle) -or"
+        " (($_.MainWindowHandle -ne 0) -and ($_.ProcessName -ne 'explorer') -and ($shell -notcontains $_.ProcessName))) })",
+        "$leave = $ok -and (-not $after) -and ($me -gt 0) -and ($all.Count -gt 0) -and ($open.Count -eq 0)",
+    )
 
 
-def uninstall_script(pid: int, base: Path) -> str:
+def uninstall_script(pid: int, base: Path, idle=()) -> str:
     """小进程：等 ``pid`` 退出 → 删重连拉起的计划任务（``cloud_task``）→ 删指向我们目录的 CC.lnk → 标记文件还对才删 ``base`` → 回读一次，结果写一行到目录外的 trace →
-    删干净了、本会话里什么都没开着就注销本会话（:data:`_SESSION_SCRIPT`）。"""
+    删干净了、本会话里什么都没开着就注销本会话（:func:`_session_script`；``idle``：不算有人在用的进程号）。"""
     from .cloud_task import removal_lines
 
     trace = Path(base).parent / TRACE
@@ -275,7 +285,7 @@ def uninstall_script(pid: int, base: Path) -> str:
         "$lnk = Test-Path -LiteralPath $p",
         "Add-Content -LiteralPath " + _ps(trace) + " -Value ((Get-Date).ToString('s') + ' marker=' + $ok + ' before=' + $before"
         " + ' after=' + $after + ' link=' + $lnk + ' task=' + $task)",
-        *_SESSION_SCRIPT,
+        *_session_script(idle),
         "Add-Content -LiteralPath " + _ps(trace) + " -Value ((Get-Date).ToString('s') + ' logoff=' + $leave + ' open='"
         " + (@($open | ForEach-Object { $_.ProcessName }) -join ','))",
         "if ($leave) { & (Join-Path $env:SystemRoot 'System32\\logoff.exe') $me }",
@@ -469,9 +479,36 @@ def _link_points_into(base: Path, read_target: Optional[Callable[[], str]]) -> O
     return bool(target) and _norm(target).startswith(_norm(base) + os.sep)
 
 
+def _idle_express() -> set:
+    from .own_session import idle_express
+
+    return idle_express()
+
+
+def _in_background(ask: Callable[[], set]) -> Callable[[float], set]:
+    """另起一条线程去问；回来的函数最多再等给定的秒数。没等到、出错都回空（按有人在用算，只是不注销会话）。"""
+    got: list = []
+
+    def run() -> None:
+        try:
+            got.append(set(ask() or ()))
+        except Exception as exc:  # noqa: BLE001
+            log.info("认不出 Express 是不是自动开的：%s", type(exc).__name__)
+
+    worker = threading.Thread(target=run, name="cloud-idle-express", daemon=True)
+    worker.start()
+
+    def result(seconds: float) -> set:
+        worker.join(seconds)
+        return got[0] if got else set()
+
+    return result
+
+
 def uninstall(*, base: Optional[Path] = None, exe=None, spawn: Callable[[list], None] = spawn_detached,
               pid: Optional[int] = None, read_link_target: Optional[Callable[[], str]] = None,
-              sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> dict:
+              sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
+              idle: Optional[Callable[[], set]] = None, idle_wait: float = 17.0) -> dict:
     """校验后起删的小进程；回 ``{code, dir, link}``（``dir`` / ``link`` 是删前回读：在不在 / 指不指向我们目录）。
 
     小进程会结束目录下别的会话里的那几份：有一份正写着一张单就先等它写完，等不到回 :data:`BUSY`、什么都不删（切断了账套里会留下写到
@@ -482,14 +519,17 @@ def uninstall(*, base: Optional[Path] = None, exe=None, spawn: Callable[[list], 
     if not ours(base, exe):
         log.info("云端卸载 · 结果=%s 目录在=%s", NOT_OURS, before["dir"])
         return {"code": NOT_OURS, **before}
-    end = clock() + WRITING_WAIT
+    began = clock()
+    unused = _in_background(idle or _idle_express)   # 查谁开着账套要几秒：和下面的等待同时做，合起来不超过桥等回执的 20 秒
+    end = began + WRITING_WAIT
     while _others_writing(base):
         if clock() >= end:
             log.info("云端卸载 · 结果=%s（另一个会话里那份正在写单）", BUSY)
             return {"code": BUSY, **before}
         sleep(0.5)
     try:
-        spawn(helper_command(uninstall_script(os.getpid() if pid is None else pid, base)))
+        spawn(helper_command(uninstall_script(os.getpid() if pid is None else pid, base,
+                                              unused(max(0.0, idle_wait - (clock() - began))))))
     except OSError as exc:
         log.warning("云端卸载失败 · 原因=%s", type(exc).__name__)
         return {"code": FAILED, **before}

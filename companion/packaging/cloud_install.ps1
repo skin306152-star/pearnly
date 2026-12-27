@@ -40,6 +40,11 @@ function Test-FreshInstallSession($Procs, [datetime]$Started) {
     $times = @($Procs | ForEach-Object { try { $_.StartTime } catch { $null } } | Where-Object { $_ })
     if ($times.Count -eq 0) { return $false }
     $oldest = ($times | Measure-Object -Minimum).Minimum
+    # 服务商在会话起来几秒内自动开的 ExpressI-Cloud 不算（12-27 真机，D-162）；晚于 60 秒开的、读不到开始时刻的算有人在用
+    $later = @($Procs | Where-Object { $_.ProcessName -like 'ExpressI*' } | Where-Object {
+        $at = try { $_.StartTime } catch { $null }
+        (-not $at) -or (($at - $oldest).TotalSeconds -gt 60) })
+    if ($later.Count -gt 0) { return $false }
     return (($Started - $oldest).TotalMinutes -le 2)
 }
 function Get-SessionProcesses {

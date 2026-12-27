@@ -466,6 +466,8 @@ def test_the_install_connection_command_logs_its_session_off():
     assert "explorer" not in script.split("function Test-FreshInstallSession", 1)[1].split("function Get-SessionProcesses", 1)[0]
     assert "$busy = @('ExpressI', 'Express', 'EXCEL', 'WINWORD')" in script
     assert "return (($Started - $oldest).TotalMinutes -le 2)" in script
+    # D-162：服务商会话一起来就自动开的 ExpressI-Cloud 不算有人在用；晚于 60 秒开的、读不到开始时刻的算
+    assert "$_.ProcessName -like 'ExpressI*'" in script and "TotalSeconds -gt 60" in script
     assert ("    if ($Logoff -and $script:freshSession) {\n        if (-not $Outcome) { $Outcome = 'logoff' }\n"
             "        Write-Done $Outcome") in script
     assert "System32\\logoff.exe') (Get-Process -Id $PID).SessionId; if ($LASTEXITCODE -ne 0) { throw 'logoff' } } catch" in script   # 12-23：断开状态下不带会话号不生效
@@ -481,6 +483,9 @@ _GUARD_CASES = [
     ("628", "19:53:59", [("csrss", None), ("winlogon", None), ("explorer", "19:32:40"), ("rdpclip", "19:53:50"),
                          ("powershell", "19:53:58")], False),
     ("express-open", "19:53:59", [("explorer", "19:53:52"), ("ExpressI", "19:53:55"), ("powershell", "19:53:58")], False),
+    ("auto-express", "19:53:59", [("explorer", "19:53:52"), ("ExpressI-Cloud", "19:53:57"), ("powershell", "19:53:58")], True),
+    ("express-opened-later", "19:54:59", [("explorer", "19:53:10"), ("ExpressI-Cloud", "19:54:30"), ("powershell", "19:54:58")], False),
+    ("express-start-unknown", "19:53:59", [("explorer", "19:53:52"), ("ExpressI-Cloud", None), ("powershell", "19:53:58")], False),
     ("nothing-readable", "19:53:59", [("csrss", None), ("winlogon", None)], False),
 ]
 

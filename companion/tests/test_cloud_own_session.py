@@ -605,6 +605,58 @@ def test_what_counts_as_somebody_using_the_session():
     assert own_session.in_use_here(lambda: table, lambda: None, me) is None
 
 
+def test_the_express_the_provider_opens_by_itself_is_not_somebody_using_the_session():
+    """D-162（12-27 真机）：服务商在每个会话起来 5–7 秒后自动开 Express。只有三样都成立才不算有人在用：在 CC 自己的隐藏会话里、
+    会话起来一分钟内开的、没开着任何账套的表文件。有一样认不清就照旧算。"""
+    table = {40: "companion.exe", 41: "rdpshell.exe", 50: "ExpressI-Cloud.exe"}
+
+    def idle(app=True, began=None, books=("D:\\X\\TEST",), holders=None):
+        began = {40: 1000.0, 41: 1000.0, 50: 1005.0} if began is None else began
+        own_session._asked = None
+        def ask(dirs):
+            if isinstance(holders, Exception):
+                raise holders
+            return {folder: list(holders or ()) for folder in dirs}
+        return own_session.idle_express(lambda: table, app=lambda: app, began=began.get, books=lambda: None if books is None else list(books),
+                                        holders=ask)
+
+    assert idle() == {50}
+    assert idle(app=False) == set()                                            # 桌面会话：会计可能正用着它
+    assert idle(began={40: 1000.0, 41: 1000.0, 50: 1061.0}) == set()           # 过了一分钟才开的：人开的
+    assert idle(began={40: 1000.0, 41: 1000.0}) == set() and idle(began={50: 1005.0}) == set()   # 读不到时刻
+    assert idle(holders=[50]) == set() and idle(holders=[77]) == {50}          # 开着账套 / 开着的是别人
+    assert idle(holders=OSError("query timed out")) == set()                   # 查不出：按开着算
+    assert idle(books=None) == set() and idle(books=()) == set()               # 不知道有哪些账套：按开着算
+    me, windows = 40, [(50, "BIT9"), (41, "x")]
+    used = lambda auto: own_session.in_use_here(lambda: table, lambda: windows, me, idle=lambda _table: auto)  # noqa: E731
+    assert used({50}) == [] and used(set()) == ["expressi-cloud"]              # 它自己的登录框也不算
+    assert own_session.in_use_here(lambda: {**table, 51: "EXCEL.EXE"}, lambda: windows, me, idle=lambda _table: {50}) == ["excel"]
+
+
+def test_who_holds_the_books_is_asked_only_now_and_then():
+    """旧会话留着不注销时每 10 秒看一次；查谁开着账套要问一遍全部表文件，同一批进程一分钟内不重复问。"""
+    asked, now = [], [0.0]
+    table = {40: "companion.exe", 50: "ExpressI-Cloud.exe"}
+
+    def look(held, pids=table):
+        def ask(dirs):
+            asked.append(now[0])
+            return {folder: held for folder in dirs}
+        return own_session.idle_express(lambda: pids, app=lambda: True, began=lambda pid: 1000.0, books=lambda: ["D:\\X\\TEST"], holders=ask,
+                                        clock=lambda: now[0])
+
+    for now[0] in range(0, 130, 10):
+        assert look([50]) == set()
+    assert asked == [0, 60, 120]
+    assert look([], {40: "companion.exe", 51: "ExpressI-Cloud.exe"}) == {51}       # 换了一个：马上问
+    assert look([], {40: "companion.exe", 51: "ExpressI-Cloud.exe"}) == {51}       # 空闲的不压着
+
+
+@pytest.fixture(autouse=True)
+def _nothing_asked_yet(monkeypatch):
+    monkeypatch.setattr(own_session, "_asked", None)
+
+
 def test_a_mark_nobody_renewed_for_days_no_longer_counts(tmp_path):
     import os
     import time

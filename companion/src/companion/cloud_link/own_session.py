@@ -365,7 +365,7 @@ def keep_window() -> None:
     threading.Thread(target=run, name="cloud-keep-window", daemon=True).start()
 
 
-# 会话里「谁在用的程序」：同「移除」后注销前的那套判据（``cloud_self._SESSION_SCRIPT``，11-30 主会话：绝不能注销用户的工作会话）
+# 会话里「谁在用的程序」：「移除」后注销前也用这一份（``cloud_self._session_script`` 从这里生成；11-30 主会话：绝不能注销用户的工作会话）
 _WORK = ("express", "excel", "winword")      # 这几样不看有没有窗口；``expressi`` 打头的（ExpressI、ExpressI-Cloud…）同
 _OURS = ("companion",)                       # 云端 CC 自己（含别的版本目录起的那份）
 # 会话自带的外壳与系统进程：它们的窗口不算有人在用
@@ -380,8 +380,86 @@ def _bare(name: str) -> str:
     return name[:-4] if name.endswith(".exe") else name
 
 
+ASK_SECONDS = 60.0    # 问过谁开着账套、没问出空闲的：隔这么久再问
+_asked: Optional[tuple] = None   # （什么时候问的，问的是哪些进程）
+AUTO_SECONDS = 60.0   # 服务商自动开的 Express 都在会话起来后 5–7 秒（12-27 真机三个会话）；晚于这么久的是人开的
+
+
+def idle_express(table: Optional[Callable[[], Optional[dict]]] = None, *, app: Optional[Callable[[], bool]] = None,
+                 began: Optional[Callable[[int], Optional[float]]] = None, books: Optional[Callable[[], Optional[list]]] = None,
+                 holders: Optional[Callable[[list], dict]] = None, clock: Callable[[], float] = time.monotonic) -> set:
+    """服务商随会话自动开、没有人在用的 Express 的进程号（D-162）。三样都成立才算：在 CC 自己的隐藏会话里（它的窗口画在本机看不见的
+    桌面上，没有人能点）；会话起来 :data:`AUTO_SECONDS` 秒内开的；没开着任何账套的表文件。有一样认不清、查不出就不算进来，从不抛。
+    最后一样要问一遍全部账套的表文件：同一批进程刚答过「开着」或没查出来，:data:`ASK_SECONDS` 秒内不再问（旧会话每 10 秒看一次）。"""
+    global _asked
+    try:
+        names = (table or _session_table)() or {}
+        found = {pid for pid, name in names.items() if _bare(name).startswith("expressi")}
+        if not found or not (app or in_app)():
+            return set()
+        times = {pid: (began or _began)(pid) for pid in names}
+        first = min((at for at in times.values() if at is not None), default=None)
+        others = any(at is not None for pid, at in times.items() if pid not in found)   # 只读得到 Express 自己：不知道会话何时起的
+        if first is None or not others:
+            return set()
+        found = {pid for pid in found if times[pid] is not None and times[pid] - first <= AUTO_SECONDS}
+        if not found or (_asked is not None and _asked[1] == found and clock() - _asked[0] < ASK_SECONDS):
+            return set()
+        _asked = (clock(), set(found))
+        folders = (books or _books)()
+        if not folders:
+            return set()
+        if holders is None:
+            from ..express_operator.book_holders import query as holders
+        idle = found - {int(pid) for pids in holders(list(folders)).values() for pid in pids}
+        if idle:
+            _asked = None
+        return idle
+    except Exception as exc:  # noqa: BLE001 - 认不清：都按有人在用
+        log.info("认不出 Express 是不是自动开的：%s", type(exc).__name__)
+        return set()
+
+
+def _books() -> Optional[list]:
+    """这台云端主机上已知的全部账套文件夹；没有数据根、一个根下多到列不全都回 None。"""
+    from .. import express_machine
+    from ..express_operator import book_holders
+    from ..profile_store import ProfileStore
+
+    found: list = []
+    for root in express_machine.machine_roots(ProfileStore.load()):
+        here = book_holders.other_books(os.path.join(root, "-"))   # 这个根下所有带表文件的文件夹
+        if len(here) >= book_holders.DIRS_MAX:
+            return None
+        found += here
+    return found or None
+
+
+def _began(pid: int) -> Optional[float]:
+    """进程什么时候起的（秒，只用来相减）；不是 Windows、读不了回 None。"""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.argtypes, kernel.OpenProcess.restype = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE
+    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE, *([ctypes.POINTER(wintypes.FILETIME)] * 4)]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        made, *rest = (wintypes.FILETIME() for _ in range(4))
+        if not kernel.GetProcessTimes(handle, ctypes.byref(made), *(ctypes.byref(item) for item in rest)):
+            return None
+        return ((made.dwHighDateTime << 32) | made.dwLowDateTime) / 1e7
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def in_use_here(table: Optional[Callable[[], Optional[dict]]] = None, windows: Optional[Callable[[], Optional[list]]] = None,
-                me: Optional[int] = None) -> Optional[list]:
+                me: Optional[int] = None, idle: Optional[Callable[[Callable[[], dict]], set]] = None) -> Optional[list]:
     """本会话里像是有人在用的程序（小写名，排好序）；空 = 没有。进程表或窗口读不到回 None——认不清，调用方按「有」办。
     只读，不碰任何进程。窗口的进程不在表里记作 ``?``。"""
     names = (table or _session_table)()
@@ -389,10 +467,12 @@ def in_use_here(table: Optional[Callable[[], Optional[dict]]] = None, windows: O
     if not names or shown is None:
         return None
     me = os.getpid() if me is None else me
-    found = {name for name in map(_bare, names.values()) if name in _WORK or name.startswith("expressi")}
+    auto = (idle or idle_express)(lambda: names)
+    found = {name for pid, name in ((pid, _bare(name)) for pid, name in names.items())
+             if pid not in auto and (name in _WORK or name.startswith("expressi"))}
     for pid, kind in shown:
         name = _bare(names.get(pid, "?")) if pid in names else "?"
-        if pid == me or name in _OURS or name in _SHELL:
+        if pid == me or pid in auto or name in _OURS or name in _SHELL:
             continue
         if name == "explorer" and str(kind or "").lower() not in _FOLDER:
             continue
@@ -464,5 +544,5 @@ def _processes_here(wanted: Callable[[str], bool]) -> list:
     return [pid for pid, name in (_session_table() or {}).items() if wanted(name.lower())]
 
 
-__all__ = ["ANY", "APP", "ENV", "MARK", "OWNER_FILE", "PROGRAM", "SEAT", "SEAT_WATCH", "Seat", "WATCH", "Watch", "attached", "client_now", "here", "in_app", "in_use_here",
+__all__ = ["ANY", "APP", "ENV", "MARK", "OWNER_FILE", "PROGRAM", "SEAT", "SEAT_WATCH", "Seat", "WATCH", "Watch", "attached", "client_now", "here", "idle_express", "in_app", "in_use_here",
            "initial_program", "keep_window", "may_take", "mine", "number_of", "program", "remote_app_here", "settle", "start_watch"]
