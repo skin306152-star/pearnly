@@ -41,6 +41,14 @@ BY_ID = ("const by_id=async(doctype,label_field)=>{const row=(await frappe.db.ge
 NATIVE = ("const native=(method,args)=>fetch('/api/method/'+method,{method:'POST',credentials:'same-origin',"
           "headers:{'Content-Type':'application/json','Accept':'application/json','X-Frappe-CSRF-Token':frappe.csrf_token},"
           "body:JSON.stringify(args)}).then(r=>r.ok,()=>false);")
+# 从点开这一页到列表加载完，每一帧看一次右上角有没有「新建」（D-127：接了账本的公司先画出来、列表回来才收掉，闪一下）。
+# 先离开这一页、丢掉建好的页面，再打开就是第一次打开的样子
+WATCH = ("frappe.set_route('pearnly-home'); await new Promise(r=>setTimeout(r,800)); await idle();"
+         "$(frappe.pages['pearnly-departments']).remove(); delete frappe.pages['pearnly-departments'];"
+         "let seen=0,frames=0,on=true; const look=()=>{const b=frappe.pages['pearnly-departments']?.page?.btn_primary; frames++;"
+         " if(b&&b.is(':visible')) seen++; if(on) requestAnimationFrame(look);}; look();"
+         "frappe.set_route('pearnly-departments'); for(let k=0;k<80&&!document.querySelector('.page-container[data-page-route=\"pearnly-departments\"] .list-row-container');k++) await new Promise(r=>setTimeout(r,250));"
+         "await idle(); on=false; return {seen, frames, listed: !!document.querySelector('.page-container[data-page-route=\"pearnly-departments\"] .list-row-container')};")
 PRIMARY = "(()=>{const b=frappe.pages['pearnly-departments'].page.btn_primary;return !!(b&&b.is(':visible'));})()"
 
 
@@ -86,6 +94,7 @@ def steps(params, camera_code=None):
         first = json.dumps(params["synced"][0])
         return [
             {"name": "页面", "js": IDLE + CAPTURE + f"await idle(); return {{primary: {PRIMARY}, codes: {CODES}}};"},
+            {"name": "从打开到加载完", "js": IDLE + WATCH},
             {"name": "打开读回的部门", "js": IDLE +
              f"const cell=[...document.querySelectorAll('.result .list-row-container [data-fieldname=\"department_code\"]')].find(e=>e.textContent.trim()==={first});"
              "if(!cell) return {error:'synced row not found'}; const n=window.__dlgs.length; (cell.querySelector('a')||cell).click();"
@@ -147,6 +156,9 @@ def judge(params, results, camera_code=None):
         return [
             {"case": "no New button, synced rows listed", "seen": page,
              "ok": page.get("primary") is False and set(params["synced"]) <= set(page.get("codes") or [])},
+            {"case": "the New button never shows while the page loads", "seen": by.get("从打开到加载完"),
+             "ok": by.get("从打开到加载完", {}).get("listed") is True and by.get("从打开到加载完", {}).get("frames", 0) > 5
+             and by.get("从打开到加载完", {}).get("seen") == 0},
             {"case": "synced department is read-only", "seen": opened,
              "ok": opened.get("read_only") is True and opened.get("save_disabled") is True},
             {"case": "New from a picker says where to create it, no form", "seen": by.get("选择框新建"),

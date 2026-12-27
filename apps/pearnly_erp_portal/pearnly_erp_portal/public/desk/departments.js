@@ -11,7 +11,8 @@
 	p.departments = async (page, t, wrapper, inline = null) => {
 		const api = "pearnly_erp_portal.masters.departments.";
 		const can_manage = () => Boolean(frappe.model.can_write("ERP Department"));
-		let list = null, managed = false, ledger = "";
+		// 归不归账本管先按启动数据，列表回来再按服务端的：先当成不归，接了账本的公司「新建」会闪一下（D-127）
+		let list = null, managed = p.department.managed(), ledger = "";
 		const can_create = () => can_manage() && !managed;
 
 		const status_options = () => [t("company.status.active"), t("company.status.inactive")].join("\n");
