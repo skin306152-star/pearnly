@@ -5,6 +5,7 @@
 		const root = "pearnly-sales", can_write = frappe.model.can_write("ERP Sales Document");
 		const go = (...parts) => frappe.set_route(root, ...parts);
 		let cleanup = () => {}, list_cleanup = () => {};
+		const draft = p.photo_draft(root);  // 拍照时页面被系统回收也不丢填着的单
 		// 收银小票查看器要 `trade.*` 那套文案（收银页的命名空间），第一次点开时取一次。
 		let trade_texts = null;
 		const title = () => __("nav.sales");
@@ -122,6 +123,7 @@
 			list_cleanup = () => {live = false; list.destroy();};
 		}
 		const show = p.routed_page({wrapper, root, render: async (rest, still_current) => {
+			draft.clear();  // 自己占着时换了页 = 不要了
 			cleanup(); list_cleanup(); cleanup = list_cleanup = () => {};
 			p.clear_page(page); page.clear_menu();
 			if (!rest.length) {await listing(still_current); return;}
@@ -142,13 +144,17 @@
 			const is_new = rest[0] === "new" || Boolean(opened);
 			if (!is_new && rest.length > 1) {await go(); return;}
 			const defaults = await u.call("api_sales_defaults");
-			const doc = opened ? opened.doc : is_new ? {} : await u.call("api_sales_document", {name: rest[0]});
+			let doc = opened ? opened.doc : is_new ? {} : await u.call("api_sales_document", {name: rest[0]});
 			if (!still_current()) return;
 			const editable = can_write && (is_new || doc.status === "draft");
 			page.set_title(is_new ? __("trade.newSale") : doc.system_no || doc.name);
 			p.breadcrumbs({label: title(), route: p.subroute(root), trail: [{label: page.title, route: ""}]});
-			cleanup = await u.editor({page, doc, defaults, editable, intake: opened?.intake, still_current, reload: () => show(), go});
+			const here = rest.join("/"), lost = editable && is_new && !doc.name ? await draft.take(values => values.page === here) : null;
+			if (!still_current()) return;
+			if (lost) doc = {...doc, ...lost.doc};
+			cleanup = await u.editor({page, doc, defaults, editable, intake: opened?.intake, still_current, reload: () => show(), go, draft, lost, here});
 		}});
+		$(wrapper).on("hide", () => draft.clear());  // 切到别的页面 = 填回来的那张不要了
 		await show();
 	};
 })();

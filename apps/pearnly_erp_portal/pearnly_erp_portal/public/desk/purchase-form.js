@@ -1,7 +1,7 @@
 /* Page-level purchase form. All controls, upload, gallery and item sections are native. */
 (() => {
 	const p = frappe.pearnly, u = p.purchase_ui;
-	u.editor = async ({page, doc, defaults, editable, amended_from, intake, still_current, reload, go}) => {
+	u.editor = async ({page, doc, defaults, editable, amended_from, intake, still_current, reload, go, draft, lost, here}) => {
 		// Historical prototypes stored WHT only on the header. Keep its cents when
 		// continuing a draft or amending it through the line-based legacy contract.
 		if (editable && doc.calculation_version === 1 && Number(doc.wht_amount) > 0 && !doc.lines?.some(row => Number(row.wht_rate))) {
@@ -81,6 +81,8 @@
 				supplier_branch_no: "", supplier_branch_name: ""})});
 		const layout = u.continuous_layout(form, page);
 		const cleanup_entry = u.entry_method(state, layout);
+		// 拍照时页面被系统回收、重载后填回的（`p.photo_draft`）：表单的值在 `doc` 里，其余照放回；请求号沿用，万一其实交成了，再交认得出
+		if (lost) Object.assign(state, lost.kept);
 		state.sync_entry();
 		// Internal provenance and automatic posting options remain in the contract,
 		// not as merchant-facing switches or framework fields.
@@ -167,7 +169,7 @@
 			// 部门：已存的单（草稿、修改原单）照单上的，新单预填建议值
 			department: doc.department ?? (doc.name || !editable ? "" : place.department),
 			outstanding: Number(doc.net_payable || 0) - Number(doc.paid_amount || 0)});
-		const due_opened = state.due_shown = form.get_value("due_date") || "";
+		const due_opened = state.due_shown = lost?.kept.due_shown ?? (form.get_value("due_date") || "");
 		await state.party_choice.show();
 		// 改成「费用」时，还没选物料的入库行一并改成只记账
 		form.fields_dict.doc_kind.df.onchange = () => {
@@ -182,11 +184,13 @@
 				label: line.form.get_value("description") || "", stock: line.form.get_value("stock_in"),
 				warehouse: line.form.get_value("warehouse"),
 				set: values => line.form.set_values({stock_in: values.stock, warehouse: values.warehouse})}))});
-		if (editable && !doc.name && doc.department === undefined) state.follow_department = p.department.follow(form, "purchase", {company: doc.company,
-			department: place.department, from: place.warehouse, warehouse: () => state.lines.find(line =>
+		if (editable && !doc.name && (lost ? lost.followed : doc.department === undefined)) state.follow_department = p.department.follow(form, "purchase", {company: doc.company,
+			department: place.department, from: place.warehouse, ...lost?.followed, warehouse: () => state.lines.find(line =>
 				Number(line.form.get_value("stock_in")) && line.form.get_value("warehouse"))?.form.get_value("warehouse")});
 		p.trade.require_blank(form, doc); // LINE 卡「编辑」打开：读不懂的数空着、必须填（主会话 11-19）
-		await p.trade.ask_payment(form, state, doc.payment_ask); // 待提交记录打开、付款还没人定过的（用户 12-23）
+		await p.trade.ask_payment(form, state, lost ? lost.kept.payment_ask : doc.payment_ask); // 待提交记录打开、付款还没人定过的（用户 12-23）
+		if (lost?.doc.payment_choice) await form.set_values({payment_choice: lost.doc.payment_choice, payment_method: lost.doc.payment_method});
+		if (lost && state.ocr_review) form.set_df_property("printed_total", "hidden", 0);
 		await state.set_lines(doc.lines?.length ? doc.lines : [{}]);
 		form.sections.filter(section => section.df.collapsed).forEach(section => section.collapse(true));
 		let attachment_list;
@@ -226,6 +230,7 @@
 						// 删掉的是附件，给的是官方那声 `delete`（不是"保存成功"那声）。
 						frappe.utils.play_sound("delete");
 						state.attachments = state.attachments.filter(item => item.file !== row.file);
+						draft?.refresh();  // 填回来还没交的那份也跟着去掉
 						await refresh_files();
 					})}],
 			});
@@ -264,6 +269,7 @@
 				const result = intake ? await p.call("pearnly_erp_portal.integrations.api.api_submit_line_intake", {name: intake, payload: values}, "POST")
 					: await u.call("api_post_purchase", {payload: values, request_id: state.request_id,
 					name: amended_from ? undefined : doc.name, amended_from, ledger_voided: ledger_voided || undefined}, true);
+				draft?.clear();
 				p.success(__("Submitted")); await go(result.name);
 			}));
 			state.recognise = () => act(async () => {
@@ -367,6 +373,11 @@
 		await refresh_files();
 		if (state.intake) p.trade.mark_unsettled(form, doc); // LINE / CC 收的票在网页打开：识别拿不准的格同样框出来
 		state.ready = true; state.sync_entry();
+		if (editable && !doc.name && !amended_from && draft) {
+			state.draft = draft;
+			state.pack = () => (state.disposed ? null : p.form_draft.pack(state, here, "stock_in"));
+			if (lost) { draft.hold(state.pack()); draft.follow(state.pack); }  // 填回来还没交、又被回收的，下次接着填
+		}
 		if (editable) changes();
 		// LINE 卡片「编辑」打开、同税号几个对方档还没选（服务端 `intake.open_for_edit` 的 `party_several`）：栏留空聚焦
 		if (editable) await state.ask_vat();

@@ -89,6 +89,7 @@
 			make_attachments_public: false, allow_toggle_optimize: false,
 			restrictions: {allowed_file_types: ["image/*", ".pdf"], max_file_size: frappe.boot.pearnly_upload_max_bytes}, on_success,
 		});
+		p.form_draft.during(state, uploader);
 		// 原件按租户路线存原件层（ADR-024，`erp-originals.js`），不走原生 upload_file 存本机。
 		p.erp_upload_with(uploader, "purchase", on_success, async () => {
 			started = true;

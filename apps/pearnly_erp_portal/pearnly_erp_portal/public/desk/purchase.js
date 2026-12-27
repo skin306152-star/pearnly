@@ -5,6 +5,7 @@
 		const root = "pearnly-purchase", can_write = frappe.model.can_write("Purchase Document");
 		const go = (...parts) => frappe.set_route(root, ...parts);
 		let cleanup = () => {}, list_cleanup = () => {};
+		const draft = p.photo_draft(root);  // 拍照时页面被系统回收也不丢填着的单
 		const title = () => __("Purchase Records");
 		async function listing(still_current) {
 			page.set_title(title());
@@ -108,6 +109,7 @@
 			list_cleanup = () => {live = false; list.destroy();};
 		}
 		const show = p.routed_page({wrapper, root, render: async (rest, still_current) => {
+			draft.clear();  // 自己占着时换了页 = 不要了
 			cleanup(); list_cleanup(); cleanup = list_cleanup = () => {};
 			p.clear_page(page); page.clear_menu();
 			if (!rest.length) {await listing(still_current); return;}
@@ -134,8 +136,12 @@
 			page.set_title(is_new ? __("New") : amended_from ? __("Amend") : doc.system_no || doc.name);
 			p.breadcrumbs({label: title(), route: p.subroute(root), trail: [{label: page.title, route: ""}]});
 			if (amended_from) doc = {...doc, system_no: defaults.system_no, attachments: doc.attachments.filter(row => row.kind === "bill")};
-			cleanup = await u.editor({page, doc, defaults, editable, amended_from, intake: opened?.intake, still_current, reload: () => show(), go});
+			const here = rest.join("/"), lost = editable && is_new && !doc.name ? await draft.take(values => values.page === here) : null;
+			if (!still_current()) return;
+			if (lost) doc = {...doc, ...lost.doc};
+			cleanup = await u.editor({page, doc, defaults, editable, amended_from, intake: opened?.intake, still_current, reload: () => show(), go, draft, lost, here});
 		}});
+		$(wrapper).on("hide", () => draft.clear());  // 切到别的页面 = 填回来的那张不要了
 		await show();
 	};
 })();

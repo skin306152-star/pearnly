@@ -1,7 +1,7 @@
 /* Page-level sales form. All controls, upload, gallery and item sections are native. */
 (() => {
 	const p = frappe.pearnly, u = p.sales_ui;
-	u.editor = async ({page, doc, defaults, editable, intake, still_current, reload, go}) => {
+	u.editor = async ({page, doc, defaults, editable, intake, still_current, reload, go, draft, lost, here}) => {
 		// `intake`：从 LINE 卡片进来、已经识别完 —— 不再问「上传识别 / 手动录入」，直接显示字段。
 		const state = {page, doc, defaults, editable, intake, can_write: frappe.model.can_write("ERP Sales Document"),
 			// 票面读出的买方税号 / 分店（LINE 卡片打开时随单据带来，网页识别时更新）：提交时服务端按它认客户
@@ -42,6 +42,8 @@
 			on_clear: () => form.set_values({party_type: "anonymous", address: ""})});
 		const layout = u.continuous_layout(form, page);
 		const cleanup_entry = u.entry_method(state, layout);
+		// 拍照时页面被系统回收、重载后填回的（`p.photo_draft`）：表单的值在 `doc` 里，其余照放回；请求号沿用，万一其实交成了，再交认得出
+		if (lost) Object.assign(state, lost.kept);
 		state.sync_entry();
 		state.values = (ignore_errors = false) => {
 			const values = form.get_values(ignore_errors, !ignore_errors); if (!values) return null;
@@ -128,11 +130,13 @@
 			department: doc.department ?? (doc.name || !editable ? "" : place.department),
 			stock_posted_at: p.datetime_text(doc.stock_posted_at)});
 		await state.party_choice.show();
-		if (editable && !doc.name && doc.department === undefined) state.follow_department = p.department.follow(form, "sales", {company: doc.company,
-			department: place.department, from: place.warehouse, warehouse: () => state.lines.find(line =>
+		if (editable && !doc.name && (lost ? lost.followed : doc.department === undefined)) state.follow_department = p.department.follow(form, "sales", {company: doc.company,
+			department: place.department, from: place.warehouse, ...lost?.followed, warehouse: () => state.lines.find(line =>
 				Number(line.form.get_value("stock_out")) && line.form.get_value("warehouse"))?.form.get_value("warehouse")});
 		p.trade.require_blank(form, doc); // LINE 卡「编辑」打开：读不懂的数空着、必须填（主会话 11-19）
-		await p.trade.ask_payment(form, state, doc.payment_ask); // 待提交记录打开、付款还没人定过的（用户 12-23）
+		await p.trade.ask_payment(form, state, lost ? lost.kept.payment_ask : doc.payment_ask); // 待提交记录打开、付款还没人定过的（用户 12-23）
+		if (lost?.doc.payment_choice) await form.set_values({payment_choice: lost.doc.payment_choice, payment_method: lost.doc.payment_method});
+		if (lost && state.ocr_review) form.set_df_property("printed_total", "hidden", 0);
 		await state.set_lines(doc.lines?.length ? doc.lines : [{}]);
 		form.sections.filter(section => section.df.collapsed).forEach(section => section.collapse(true));
 		let attachment_list;
@@ -172,6 +176,7 @@
 						// 删掉的是附件，给的是官方那声 `delete`（不是"保存成功"那声）。
 						frappe.utils.play_sound("delete");
 						state.attachments = state.attachments.filter(item => item.file !== row.file);
+						draft?.refresh();  // 填回来还没交的那份也跟着去掉
 						await refresh_files();
 					})}],
 			});
@@ -205,6 +210,7 @@
 					state.attachments[0]?.file_url))) return;
 				const result = intake ? await p.call("pearnly_erp_portal.integrations.api.api_submit_line_intake", {name: intake, payload: values}, "POST")
 					: await u.call("api_post_sale", {payload: values, request_id: state.request_id, name: doc.name || undefined}, true);
+				draft?.clear();
 				p.success(__("Submitted")); await go(result.name);
 			}));
 			state.recognise = () => act(async () => {
@@ -297,6 +303,11 @@
 		await refresh_files();
 		if (state.intake) p.trade.mark_unsettled(form, doc); // LINE / CC 收的票在网页打开：识别拿不准的格同样框出来
 		state.ready = true; state.sync_entry();
+		if (editable && !doc.name && draft) {
+			state.draft = draft;
+			state.pack = () => (state.disposed ? null : p.form_draft.pack(state, here, "stock_out"));
+			if (lost) { draft.hold(state.pack()); draft.follow(state.pack); }  // 填回来还没交、又被回收的，下次接着填
+		}
 		if (editable) changes();
 		// LINE 卡片「编辑」打开、同税号几个对方档还没选（服务端 `intake.open_for_edit` 的 `party_several`）：栏留空聚焦
 		if (editable && doc.party_several) await state.party_choice.require(true, doc.buyer_tax_id);

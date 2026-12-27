@@ -30,7 +30,7 @@ function tab(disk, locks, {user = 'a@x', company = 'CO-1', clock = {now: 1e12}} 
   }};
   const frappe = {pearnly: {current_company: () => ({name: company})}, session: {user}};
   vm.runInNewContext(source, {frappe, navigator, localStorage: disk, Date: {now: () => clock.now}, setTimeout, $: () => ({})});
-  return {draft: frappe.pearnly.photo_draft('in'), die: () => mine.forEach(name => locks.delete(name))};
+  return {draft: frappe.pearnly.photo_draft('in'), p: frappe.pearnly, die: () => mine.forEach(name => locks.delete(name))};
 }
 
 function uploader() {
@@ -95,4 +95,34 @@ test('浏览器不让存：和没有这个功能一样', async () => {
   assert.equal(page.draft.held(), false);
   box.close();
   assert.equal(await page.draft.take(), null);
+});
+
+test('存着的那份跟着表单走：删了图再被回收，带回的是删过的；关掉之后不再存', async () => {
+  const disk = store(), locks = new Set(), page = tab(disk, locks);
+  let now = {...VALUES, attachments: ['F1', 'F2']};
+  page.draft.hold(now); page.draft.follow(() => now);
+  now = {...VALUES, attachments: ['F2']}; page.draft.refresh(); page.die();
+  same((await tab(disk, locks).draft.take()).attachments, ['F2']);
+  const other = tab(disk, locks); other.draft.hold(now); other.draft.follow(() => now); other.draft.clear(); other.draft.refresh();
+  assert.equal(Object.keys(disk).length, 0);
+});
+
+test('不是这一页的不填、也不删', async () => {
+  const disk = store(), locks = new Set(), page = tab(disk, locks);
+  page.draft.hold({page: 'line/A'}); page.die();
+  assert.equal(await tab(disk, locks).draft.take(values => values.page === 'new'), null);
+  same(await tab(disk, locks).draft.take(values => values.page === 'line/A'), {page: 'line/A'});
+});
+
+test('采购、销售整页打包：空着的格、没勾的、读不懂的数都原样带着，只读与按钮不带', () => {
+  const {p} = tab(store(), new Set());
+  p.trade = {NUMBER_FIELDS: ['qty']};
+  const form = fields => { const dict = Object.fromEntries(Object.entries(fields).map(([name, [value, df = {}, typed]]) => [name,
+    {df: {fieldname: name, fieldtype: 'Data', ...df}, get_value: () => value, $input: {val: () => typed ?? value}}]));
+    return {fields_dict: dict, get_value: name => fields[name][0]}; };
+  const state = {form: form({doc_no: ['A-1'], due_date: [null], is_paid: [0, {fieldtype: 'Check'}], system_no: ['PE1', {read_only: 1}], upload: ['', {fieldtype: 'Button'}], entry_choice: ['x']}),
+    lines: [{form: form({description: ['d'], qty: [0, {fieldtype: 'Float', reqd: 1}, ''], stock_in: [0, {fieldtype: 'Check'}]})}], attachments: [{file: 'F1'}],
+    request_id: 'r1', entry_mode: 'manual', busy: true, follow_department: {state: () => ({department: 'D', from: 'W'})}};
+  same(p.form_draft.pack(state, 'new', 'stock_in'), {page: 'new', doc: {doc_no: 'A-1', due_date: '', is_paid: 0, attachments: [{file: 'F1'}],
+    lines: [{description: 'd', qty: null, stock_in: 0, item_type: 'service'}]}, kept: {request_id: 'r1', entry_mode: 'manual'}, followed: {department: 'D', from: 'W'}});
 });

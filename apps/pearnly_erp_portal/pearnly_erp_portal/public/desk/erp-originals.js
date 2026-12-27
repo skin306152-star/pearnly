@@ -86,7 +86,7 @@
 	p.photo_draft = kind => {
 		const key = `${DRAFTS}${frappe.session.user}:${kind}`;
 		const company = () => p.current_company?.()?.name || "";
-		let held = false, let_go = null;
+		let held = false, let_go = null, latest = null;
 		const read = name => { try { return JSON.parse(localStorage.getItem(name) || "null"); } catch (error) { globalThis.pearnlyCaught?.(error, "photo-draft"); return null; } };
 		const remove = name => { try { localStorage.removeItem(name); } catch (error) { globalThis.pearnlyCaught?.(error, "photo-draft"); } };
 		const expired = saved => !saved || !(Date.now() - saved.at < DRAFT_KEEP);
@@ -105,25 +105,57 @@
 			},
 			clear() {
 				if (!held) return;
-				held = false;
+				held = false; latest = null;
 				remove(key);
 				let_go?.(); let_go = null;
+			},
+			/** 存着的那份跟着表单走：页面退到后台（被回收之前必经）、删了附件时按此刻的值再存一次，填回来的不会是旧的。 */
+			follow(values) {
+				latest = values;
+				draft.refresh();
+			},
+			refresh() {
+				const now = held && latest?.();
+				if (now) draft.hold(now);
 			},
 			/** 上传框开着的这段时间存着 `values()`。 */
 			during(uploader, values) {
 				draft.hold(values());
+				draft.follow(values);
 				uploader.dialog.$wrapper.one("hidden.bs.modal", () => draft.clear());
 			},
-			/** 上一次没来得及删的那份（页面被回收了）；没有、过期、换了公司、别的标签页正占着都回 null。 */
-			async take() {
+			/** 上一次没来得及删的那份（页面被回收了）；没有、过期、换了公司、不是这一页的（`fits`）、别的标签页正占着都回 null。 */
+			async take(fits = () => true) {
 				const saved = read(key);
 				if (!saved || held) return null;
 				if (expired(saved) || saved.company !== company()) { remove(key); return null; }
+				if (!fits(saved.values)) return null;
 				const locks = await navigator.locks?.query();
 				return locks?.held?.some(lock => lock.name === key) ? null : saved.values;
 			},
 		};
+		if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.hidden) draft.refresh(); });
 		return draft;
+	};
+
+	// ── 采购、销售录入页接上面那份（12-28）：这一页的值怎么打包、怎么放回 ─────────────────────────────────
+	const LAYOUT = ["Section Break", "Column Break", "Tab Break", "HTML", "Button", "Table", "Attachment Gallery"];
+	const KEPT = ["request_id", "entry_mode", "ocr_complete", "ocr_failed", "ocr_hash", "ocr_review", "ocr_buyer", "party_several",
+		"source", "printed", "printed_tax", "slip_vat", "payment_ask", "split_lines", "due_shown"];
+	p.form_draft = {
+		/** 一张小表单此刻的值，空着的也带（`get_values` 会丢掉空的，放回来就变成默认值了）；读不懂、必须填的数是 null（`p.trade.require_blank`）。 */
+		values: form => Object.fromEntries(Object.values(form.fields_dict)
+			.filter(control => control.df.fieldname && control.get_value && !control.df.read_only && !LAYOUT.includes(control.df.fieldtype) && control.df.fieldname !== "entry_choice")
+			.map(({ df, $input }) => [df.fieldname, df.reqd && p.trade.NUMBER_FIELDS.includes(df.fieldname) && $input?.val() === ""
+				? null : form.get_value(df.fieldname) ?? ""])),
+		/** `stock`：明细行上「入库 / 出库」那一格；`page`：哪一页（`new`、`line/<记录>`），放回时要对得上。 */
+		pack: (state, page, stock) => ({ page,
+			doc: { ...p.form_draft.values(state.form), attachments: state.attachments,
+				lines: state.lines.map(line => p.form_draft.values(line.form)).map(row => ({ ...row, item_type: Number(row[stock]) ? "goods" : "service" })) },
+			kept: Object.fromEntries(KEPT.filter(key => state[key] !== undefined).map(key => [key, state[key]])),
+			followed: state.follow_department?.state() }),
+		/** 新建的才存；已存的草稿、「修改」的原单服务器上有。 */
+		during: (state, uploader) => state.pack && state.draft.during(uploader, state.pack),
 	};
 
 	/** 原生图片格（Attach Image）选好后显示缩略图：登记文件的地址是一串编号（`….bin`），不拿它当文字给人看。 */

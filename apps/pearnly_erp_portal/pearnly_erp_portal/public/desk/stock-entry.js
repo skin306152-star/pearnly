@@ -184,6 +184,7 @@
 							else {
 								await frappe.call({ method: "frappe.client.delete", args: { doctype: "File", name: row.name }, type: "POST" });
 								pending = pending.filter(item => item.name !== row.name);
+								draft.refresh();  // 填回来还没交的那份也跟着去掉，再被回收不会带回已删的
 							}
 							frappe.utils.play_sound("delete");
 							await render();
@@ -447,7 +448,10 @@
 			// 这一次整页新建的幂等键（12-02，同弹窗）；从被回收的页面填回来的沿用原来那个：万一其实已经交成了，再交认得出是同一张
 			page_key = values.page_key || "web:" + frappe.utils.get_random(32);
 			snapshot = () => packed(form.get_values(true) || {}, page_files, page_key);
-			if (values.page_key) draft.hold(values);  // 填回来还没交、又被回收的，下次接着填；交了、离开这页就删
+			if (values.page_key) {  // 填回来还没交、又被回收的，下次接着填（按那时的值）；交了、离开这页就删
+				draft.hold(values);
+				draft.follow(() => snapshot?.());
+			}
 			page.set_primary_action(t("trade.action.submit"), () => void submit_new());
 		}
 
