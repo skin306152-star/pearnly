@@ -48,15 +48,17 @@ frappe.provide("frappe.pearnly");
 	// 要去设置里开权限的（③）：人从设置切回来（页面重新可见）、或在地址栏的图标里改成允许，就调 `retry` 自动重开，只等这一次。
 	p.scan_hint = ($target, reason, retry) => {
 		const key = typeof reason === "string" ? reason : p.scan_failure(reason);
-		$target.empty().append($("<p class='text-muted'>").text(text_of(key)));
+		const $hint = $("<p class='text-muted'>").text(text_of(key));
+		$target.empty().append($hint);
 		if (!retry || !scan().needs_settings(key)) return;
-		const again = () => {
+		// 页面还看不见时先不开，等切回来；这一句已经被别的内容换掉（人改用手动输入了）就不再开。
+		const back = () => {
+			if (document.visibilityState !== "visible") return;
 			unwatch();
 			document.removeEventListener("visibilitychange", back);
-			if ($target[0]?.isConnected) retry();
+			if ($hint[0]?.isConnected) retry();
 		};
-		const back = () => { if (document.visibilityState === "visible") again(); };
-		const unwatch = scan().on_allowed(again);
+		const unwatch = scan().on_allowed(back);
 		document.addEventListener("visibilitychange", back);
 	};
 	// 在 LINE 普通内置浏览器里打不开相机：转到 LIFF 打开同一页（LINE 会弹原生相机授权）。转了返回 true。

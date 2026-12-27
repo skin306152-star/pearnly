@@ -26,7 +26,7 @@ function fixture(options = {}) {
   const video = { readyState: 2, paused: false, play: async () => {}, srcObject: null };
   function node(id = '') {
     return { id, value: '', files: [], disabled: false, textContent: '', innerHTML: '',
-      style: {}, classList: {add() {}, remove() {}}, parentNode: null,
+      style: {}, classList: {add() {}, remove() {}}, parentNode: null, get isConnected() { return Boolean(this.parentNode); },
       prepend(child) { child.parentNode = this; (this.children = this.children || []).unshift(child); },
       removeChild(child) { child.parentNode = null; },
       querySelector(selector) { return selector === 'video' ? video : element(selector); },
@@ -143,6 +143,10 @@ function fixture(options = {}) {
   assert.equal(refused.element('app').children[0].textContent, 'common.scan.in_line_android');
   refused.docEvents.visibilitychange(); await flush();
   assert.equal(refused.acquired(), 2, 'coming back from the phone settings reopens the camera');
+  // 引导那张卡已被整页重画换掉（人改用手动输入）：切回来不再自己开相机
+  refused.element('app').children[0].parentNode = null;
+  refused.docEvents.visibilitychange(); await flush();
+  assert.equal(refused.acquired(), 2, 'a replaced hint no longer reopens the camera');
   // LINE 普通内置浏览器不弹相机授权、LIFF 会弹：配了 LIFF 就把这一页换成 LIFF 打开（带标记，到了不再转）。
   const moved = fixture({acquire: () => Promise.reject(named('NotAllowedError'))});
   moved.page.setLiff('2000-abc');

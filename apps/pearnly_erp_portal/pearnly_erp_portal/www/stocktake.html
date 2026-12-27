@@ -172,7 +172,7 @@
           unwatch = scan.on_allowed(reopenCamera);
         }
         function reopenCamera() {
-          if (document.visibilityState !== 'visible' || !guide || !lastOnCode) return;
+          if (document.visibilityState !== 'visible' || !guide?.isConnected || !lastOnCode) return;
           scanMode = true;
           startCamera(lastOnCode);
         }
