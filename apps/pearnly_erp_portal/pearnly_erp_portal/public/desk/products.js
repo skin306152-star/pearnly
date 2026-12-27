@@ -36,9 +36,10 @@
 		const draft = inline ? null : p.photo_draft(root);
 		const keep = (dialog, pack, lost) => {
 			if (!draft) return;
-			const closed = draft.away(pack);
+			const now = () => (dialog.pearnly_putting ? lost : pack());  // 还没放完又被回收的，存的仍是上次那份
+			const closed = draft.away(now);
 			dialog.$wrapper.on("hidden.bs.modal", event => { if (event.target === dialog.$wrapper[0]) closed(); });
-			if (lost) { draft.hold(pack()); draft.follow(pack); }  // 填回来还没交、又被回收的，下次接着填
+			if (lost) { draft.hold(now()); draft.follow(now); }  // 填回来还没交、又被回收的，下次接着填
 		};
 		let list, form;
 
@@ -447,13 +448,19 @@
 		}
 
 		const plain = rows => (rows || []).map(({ name, idx, __islocal, ...row }) => row);  // 表格行去掉框架自己的记号
+		// 分类的默认值直接用填过的那个：先出原来的、再换，原来那个的校验晚到时会盖回来
+		const refill = (fields, lost) => fields.forEach(field => {
+			if (lost && field.fieldtype === "Link" && field.fieldname in lost.values) field.default = lost.values[field.fieldname];
+		});
 		async function put_back(dialog, state, lost) {
+			// 没放完时不让提交（存进去的会是原来的值）；回车提交不看按钮灰没灰，看 `pearnly_busy`
+			const submit = dialog.get_primary_btn().prop("disabled", true);
+			dialog.pearnly_busy = dialog.pearnly_putting = true;
 			state.scanned = lost.scanned;
-			const submit = dialog.get_primary_btn().prop("disabled", true);  // 没放完时不让提交：存进去的会是原来的值
-			await p.form_draft.put(dialog, lost.values);
-			submit.prop("disabled", false);
 			const opening = dialog.fields_dict.opening?.grid;
 			if (opening && lost.opening) { opening.df.data = lost.opening; opening.refresh(); }
+			try { await p.form_draft.put(dialog, lost.values); }
+			finally { dialog.pearnly_busy = dialog.pearnly_putting = false; submit.prop("disabled", false); }
 		}
 
 		// ── 新建弹窗（快捷）────────────────────────────────────────────────────
@@ -474,6 +481,7 @@
 			const hidden = new Set([...(manage || borrowed ? [] : ["track_serial", "serial_kind"]),
 				...(manage || frappe.boot.pearnly_cost ? [] : ["default_cost"])]);
 			const shown = fields.filter(field => !hidden.has(field.fieldname));
+			refill(shown, lost);
 			const dialog = p.dialog(
 				t("product.action.new"),
 				[...shown, ...opening],
@@ -492,9 +500,10 @@
 			dialog.$wrapper.find(".modal-dialog").addClass("modal-lg");
 			p.photo_thumb(dialog.fields_dict.image_url);
 			attach_scan_icon(dialog, state, null, !borrowed);
-			if (lost) await put_back(dialog, state, lost);
+			const placed = lost && put_back(dialog, state, lost);
 			keep(dialog, () => ({ kind: "new", values: p.form_draft.values(dialog), scanned: state.scanned,
 				opening: dialog.fields_dict.opening ? plain(dialog.get_value("opening")) : null }), lost);
+			await placed;
 			// 条码在第一格：码已经带进来（盘点扫到的）就把光标放到名称，不然落在条码上等扫码枪
 			if (scanned) dialog.$wrapper.one("shown.bs.modal", () => setTimeout(() => dialog.fields_dict.product_name?.$input?.trigger("focus"), 0));
 			// 左下角那颗"全屏编辑"（官方插槽）：要批量建、或者字段在弹窗里挤，就进二级页面。
@@ -810,6 +819,7 @@
 			const existing = await p.call(api + "api_get_product", { name: row.name });
 			const can_write = p.can_edit_master("ERP Product");
 			const { fields, state } = product_fields(existing);
+			refill(fields, lost);
 			const dialog = p.dialog(
 				existing.product_name,
 				fields,
@@ -831,8 +841,9 @@
 			if (existing.track_serial && p.unit_tracking()) dialog.add_custom_action(__("serial.units"), () => open_units(existing));
 			origin_link(dialog, existing);
 			if (can_write) {
-				if (lost) await put_back(dialog, state, lost);
+				const placed = lost && put_back(dialog, state, lost);
 				keep(dialog, () => ({ kind: "edit", name: existing.name, values: p.form_draft.values(dialog), scanned: state.scanned }), lost);
+				await placed;
 			}
 			if (!can_write) dialog.get_primary_btn().prop("disabled", true);
 			if (can_write && !existing.express_code) attach_scan_icon(dialog, state, existing.name);  // 条码只认 Express
