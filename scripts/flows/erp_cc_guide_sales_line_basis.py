@@ -89,6 +89,8 @@ def judge(params, results, camera_code=None):
 def verify(lab, manifest, params, camera_code=None):
     got = lab.python(manifest["site"], f"""
 import time
+from pearnly_core.express_rules.push import desktop_units
+from pearnly_core.express_rules.push.common import PACK_LINES_VERSION
 from pearnly_erp_portal.express import choices
 made = frappe.db.get_value("ERP LINE Intake", {params['intake']!r}, "sales_document")
 job = None
@@ -103,16 +105,18 @@ payload = json.loads((row or {{}}).get("payload") or "{{}}")
 saved = frappe.get_all(choices.CHOICE, filters={{"company": {params['company']!r}, "kind": ["in", ["unit", "cost_basis"]],
                        "subject": ["like", "%" + {params['code']!r} + "%"]}}, fields=["kind", "subject", "value"], limit_page_length=20)
 ticket = frappe.get_all("ERP Sales Document Line", filters={{"parent": made}}, fields=["qty", "line_total"], limit_page_length=1) if made else []
-print(json.dumps({{"made": made, "job": job, "ticket": ticket, "items": payload.get("items"), "version": payload.get("payload_version"), "saved": saved,
+print(json.dumps({{"made": made, "job": job, "ticket": ticket, "items": payload.get("items"),
+                  "handed": [desktop_units.for_desktop(payload, version).get("items") for version in (PACK_LINES_VERSION - 1, PACK_LINES_VERSION)], "version": payload.get("payload_version"), "saved": saved,
                   "reason": frappe.db.get_value("ERP Sales Document", made, "ledger_reason") if made else ""}}, default=str))
 """)
-    line, qty = (got.get("items") or [{}])[0], float((got.get("ticket") or [{}])[0].get("qty") or 0)
+    (line, new), qty = [(rows or [{}])[0] for rows in got.get("handed") or [[], []]], float((got.get("ticket") or [{}])[0].get("qty") or 0)
     saved = {row["kind"]: row for row in got.get("saved") or []}
     return [*lib.verify(lab, manifest, params, camera_code),
-            {"case": "写账件那一行照填的写：换算 6 换成账套单位的数量与单价、行金额不变、不带换算率，单位成本 7.5", "seen": got,
+            {"case": "那一行照填的写，单位成本 7.5：交旧版电脑的按换算 6 换成账套单位的数量与单价、行金额不变、不带换算率；交新版的是票面数量带换算 6", "seen": got,
              "ok": (line.get("unit"), line.get("factor"), line.get("cost_choice"), line.get("cost")) == ("กล", None, "given", "7.5")
              and qty > 0 and float(line.get("qty") or 0) == qty * 6 and abs(float(line["qty"]) * float(line["unit_price"]) - float(line["amount"])) < 0.01
-             and int(got.get("version") or 0) >= 21},
+             and (new.get("factor"), float(new.get("qty") or 0), new.get("amount"), new.get("cost")) == ("6", qty, line["amount"], "7.5")
+             and "base_unit" not in new and int(got.get("version") or 0) >= 21},
             {"case": "单位按物料记住；成本只记在这张收单记录上", "seen": saved,
              "ok": saved.get("unit", {}).get("value") == "factor:6" and saved.get("cost_basis", {}).get("value") == "given:7.5"
              and params["intake"] in saved.get("cost_basis", {}).get("subject", "")}]

@@ -33,7 +33,8 @@ from pearnly_core.cc_desktop import jobs
 from pearnly_erp_portal.express import choices, facts, masters, push, target
 from pearnly_erp_portal.inventory import documents as stock_documents
 from pearnly_erp_portal.masters import company as companies
-from pearnly_core.express_rules.push import pack_lines
+from pearnly_core.express_rules.push import desktop_units, pack_lines
+from pearnly_core.express_rules.push.common import PACK_LINES_VERSION
 from pearnly_core.mrerp import item_units
 from pearnly_erp_portal.mrerp import contracts as mrerp
 from pearnly_erp_portal.products import service as items
@@ -108,7 +109,7 @@ def payload(doctype, name, unit="ชน"):
 
 def lines_of(sent):
     # Express 已有的物料带换算率交、记着 base_unit，由领单的电脑换（D-45）：这里照同一个算法换好再比，说的是账上记的个数
-    rows = [pack_lines.in_base(row, "อัน", row["factor"]) if "base_unit" in row else row for row in sent.get("items") or []]
+    rows = [pack_lines.in_base(row, "อัน", row["factor"]) if "base_unit" in row and row.get("factor") else row for row in sent.get("items") or []]
     return [[row.get(field) for field in ("unit", "unit_code", "factor", "qty", "unit_price", "unit_cost", "amount")] for row in rows]
 
 def written(doctype, name, product, sent):
@@ -188,7 +189,7 @@ out["entry"] = {{"asked": asked, "sent": lines_of(sent), "stopped": sent.get("st
 again = stock_documents.create_entry(direction="in", posting_date=frappe.utils.nowdate(), warehouse=warehouse, submit=True,
     lines=[{{"product": product, "qty": 2, "unit": "กล่อง", "unit_cost": 120}}])["name"]
 documents.append([push.STOCK, again])
-out["entry_again"] = lines_of(payload(push.STOCK, again)[0])
+out["entry_again"] = lines_of(desktop_units.for_desktop(payload(push.STOCK, again)[0], PACK_LINES_VERSION - 1))  # 旧版电脑领到的
 from unittest import mock
 
 def operated(units):

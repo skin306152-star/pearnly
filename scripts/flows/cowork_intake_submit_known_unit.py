@@ -199,7 +199,7 @@ print(json.dumps({{**out, "saved": [[r.subject, r.value] for r in saved]}}, defa
         row = got[side]
         printed = lambda unit, factor=None, code=None: ["2.00", unit, factor, code, "120.00", "240.00"]  # noqa: E731
         web, line, cc, alone = row["web"], row["line_after"], row["cc"], row["alone"]
-        pieces = ["24", "ชน", None, None, "10.00", "240.00"] if side == "sales" else printed("โหล", "12")
+        pieces = ["24", "ชน", None, None, "10.0000", "240.00"] if side == "sales" else printed("โหล", "12")
         cases += [
             {"case": f"{side} 网页：写账件是票面 2 โหล 带换算 12、行金额不变；交旧版电脑是 24 ชิ้น（采购旧版本来写得对，原样），交新版是票面的",
              "seen": web, "ok": web["status"] == "prepared" and web["line"] == printed("โหล", "12") and web["old"] == pieces
