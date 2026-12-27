@@ -3,7 +3,7 @@
 // 上传在电脑上先写成旁边的半截文件，写齐才换成正式名字，所以替换原文件时不会把它写坏一半。
 import { rc, t } from "@/i18n";
 import { reportCaught } from "./caught";
-import { LinkLost, PART, RemoteFailure, type RemoteLink, unexpected } from "./remote-link";
+import { LinkLost, PART, phoneFileChanged, RemoteFailure, type RemoteLink, unexpected } from "./remote-link";
 
 export type TransferState = "waiting" | "moving" | "paused" | "failed" | "done";
 export type Transfer = { id: string; kind: "up" | "down"; name: string; path: string; size: number; done: number; state: TransferState; problem: string };
@@ -17,6 +17,7 @@ const WINDOWS_ERRORS: Record<string, keyof typeof rc.fileFail> = { 2: "gone", 3:
 /** 电脑给的原因说成一句话；认不出的只说通用一句，不把英文原文给人看。 */
 export function failureText(error: unknown): string {
   if (error instanceof LinkLost) return rc.reason.lost;
+  if (phoneFileChanged(error)) return rc.fileFail.changed;
   if (!(error instanceof RemoteFailure)) return t("somethingWrong");
   // 换掉的那个文件正开着：Windows 报的是「拒绝访问」
   if (/^rename failed.*os error 5\b/.test(error.message)) return rc.fileFail.inUse;

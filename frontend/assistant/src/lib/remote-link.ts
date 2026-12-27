@@ -113,8 +113,10 @@ function readPiece(data: Uint8Array<ArrayBuffer>): { id: string; total: number; 
 export class RemoteFailure extends Error {}
 /** 连接断了，这件没做完。 */
 export class LinkLost extends Error {}
-/** 不是电脑说的原因、也不是断线：是我们自己出错，要回传。 */
-export const unexpected = (error: unknown) => !(error instanceof RemoteFailure || error instanceof LinkLost);
+/** 选好以后手机上那个文件又变了、挪走了：浏览器不再让读。 */
+export const phoneFileChanged = (error: unknown) => error instanceof DOMException && /^Not(Readable|Found)Error$/.test(error.name);
+/** 不是电脑说的原因、也不是断线、也不是手机上的文件变了：是我们自己出错，要回传。 */
+export const unexpected = (error: unknown) => !(error instanceof RemoteFailure || error instanceof LinkLost || phoneFileChanged(error));
 
 export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): Promise<RemoteLink> {
   let canvas: HTMLCanvasElement | null = null;

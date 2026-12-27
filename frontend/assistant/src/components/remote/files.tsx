@@ -2,7 +2,7 @@
 // 删除、同名替换先问一次（永久删除，不进回收站），做成了记进这次连接的记录。
 // 传文件在 lib/remote-transfers.ts，关了这一块照样传；断线重连时停在原来的文件夹，连上自己重取。
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, FileIcon, FolderIcon, FolderPlusIcon, HardDriveIcon, MoreHorizontalIcon, UploadIcon, XIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/remote/confirm";
 import { type Naming, NamingDialog } from "@/components/remote/naming";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -42,6 +42,8 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
   const moving = useSyncExternalStore(transfers.subscribe, transfers.list);
   const latest = useRef(0);
   const at = useRef("");
+  const list = useRef<HTMLDivElement>(null);
+  const seen = useRef(new Map<string, number>()); // 每个文件夹看到哪：点进新的从头看，回到上一层停在原处
 
   const open = useCallback(async (path: string) => {
     if (!link) return;
@@ -51,6 +53,7 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
     try {
       const found = path ? await link.list(path) : await link.roots();
       if (mine !== latest.current) return;
+      if (list.current) seen.current.set(at.current, list.current.scrollTop);
       at.current = found.path;
       setFolder(found);
       setProblem("");
@@ -66,6 +69,10 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
   useEffect(() => void open(at.current), [open]);
 
   const here = folder?.path ?? "";
+  const up = folder?.parent ?? "";
+  useLayoutEffect(() => {
+    list.current?.scrollTo(0, seen.current.get(here) ?? 0);
+  }, [here]);
   const join = (name: string) => (here.endsWith(folder?.separator ?? "\\") ? here + name : here + (folder?.separator ?? "\\") + name);
   /** 做一件、做完重取这个文件夹；没做成回原因。 */
   const attempt = async (work: (link: RemoteLink) => Promise<unknown>): Promise<string> => {
@@ -124,7 +131,7 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
   return (
     <section className="cc-remote-panel" aria-label={rc.files} data-slot="cc-remote-files" hidden={hidden}>
       <header className="cc-remote-panel-head">
-        <Button variant="ghost" size="icon" disabled={!here || !link} aria-label={rc.up} title={rc.up} onClick={() => void open(folder?.parent ?? "")}><ArrowUpIcon /></Button>
+        <Button variant="ghost" size="icon" disabled={!here || !link} aria-label={rc.up} title={rc.up} onClick={() => void open(up)}><ArrowUpIcon /></Button>
         <h2 className="min-w-0 flex-1"><Marquee className="block">{here || rc.thisPc}</Marquee></h2>
         <Button variant="ghost" size="icon" disabled={!here || !link} aria-label={rc.newFolder} title={rc.newFolder} onClick={() => setNaming({ title: rc.newFolder, value: "", run: (name) => named(name, "", (now) => now.makeFolder(join(name))) })}><FolderPlusIcon /></Button>
         <Button variant="ghost" size="icon" disabled={!here || !link} aria-label={rc.upload} title={rc.upload} onClick={() => picker.current?.click()}><UploadIcon /></Button>
@@ -141,12 +148,12 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
           </AlertDescription>
         </Alert>
       )}
-      <div className="cc-remote-panel-body">
+      <div ref={list} className="cc-remote-panel-body">
         {!folder ? !problem && [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-(--cc-remote-row-h)" />) : !folder.entries.length ? <p className="cc-empty-line">{rc.folderEmpty}</p> : (
           <ItemGroup aria-busy={loading}>
             {folder.entries.map((entry) => (
               <div key={entry.path} role="listitem" className="cc-remote-row">
-                <ItemButton size="sm" disabled={!link} onClick={() => void (entry.is_dir ? open(entry.path) : fetchFile(entry))}>
+                <ItemButton size="sm" disabled={!link} onClick={() => void (entry.is_dir ? (seen.current.delete(entry.path), open(entry.path)) : fetchFile(entry))}>
                     <ItemMedia variant="icon">{!here && /^[A-Za-z]:/.test(entry.name) ? <HardDriveIcon /> : entry.is_dir ? <FolderIcon /> : <FileIcon />}</ItemMedia>
                     <ItemContent>
                       <ItemTitle className="cc-remote-name"><Marquee>{entry.name}</Marquee></ItemTitle>
