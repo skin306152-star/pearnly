@@ -1,0 +1,144 @@
+// 远程控制的数据层（ADR-030，服务端 pearnly_core.remote.api）。
+//
+// 电脑是被控端：CC 桌面版经桥（companion remote_control/panel.py）看启用没启用、装到哪一步；绑定票、谁绑了这台找站点要，
+//   带本机设备密钥（只进请求体）。
+// 手机是控制端：这部手机的身份是只有服务器读得到的 Cookie，页面不碰；每次连接现生成一对密钥，电脑交回的连接信息只有这一次的
+//   私钥解得开（companion remote_control/seal.py），私钥不出这个页面、不存。
+
+import { useProjects } from "@/lib/managed-agents/projects";
+import { getMethod, postMethod } from "@/lib/frappe";
+import { type Desktop, type DesktopResult, deviceKey, isDesktopApp, loadDesktopFeatures } from "@/lib/desktop";
+import { touchOnly } from "@/lib/touch";
+import { withReport } from "./caught";
+
+export const REMOTE_EVENT = "pearnly_remote";
+const VIEW_QUERY = "remote";
+
+const api = () => useProjects.getState().connect.remote ?? "";
+const call = <T>(method: string, args: Record<string, unknown> = {}) => postMethod<T>(api() + method, args);
+
+export type Role = "host" | "phone" | "";
+
+const inLine = () => /\bLine\//.test(navigator.userAgent);
+
+/** 这个页面在远程控制里是哪一端：CC 桌面版是被控端；手机、平板的浏览器是控制端；电脑浏览器、LINE 里都没有。 */
+export function remoteRole(mobile: boolean): Role {
+  if (isDesktopApp()) return "host";
+  return !inLine() && (mobile || touchOnly()) ? "phone" : "";
+}
+
+/** 侧栏出不出「远程控制」：站点声明了才有；被控端还要这一版桌面版会。 */
+export async function remoteReady(role: Role): Promise<boolean> {
+  if (role !== "host") return role === "phone";
+  return !!(await loadDesktopFeatures()).remote;
+}
+
+// ── 被控端 ─────────────────────────────────────────────────────────────────
+
+export type HostStatus = "off" | "downloading" | "installing" | "on" | "stopped";
+export type HostState = { ok: boolean; status: HostStatus; version?: string; done?: number; size?: number; active?: { phone: string; since: number } | null };
+export type LinkedPhone = { id: string; label: string; person: string; bound_at: string; last_used_at: string };
+export type HostSite = { device: string; phones: LinkedPhone[]; active: { session: string; label: string; person: string; since: string } | null };
+
+export const hostState = (desk: Desktop) => desk.call("remote_state") as unknown as Promise<HostState>;
+export const hostEnable = (desk: Desktop) => desk.call("remote_enable") as Promise<DesktopResult & { code?: string }>;
+
+export async function hostSite(): Promise<HostSite> {
+  return call<HostSite>("computer", { device_key: await deviceKey() });
+}
+
+/** 新发一张绑定票，回二维码里的网址（本站地址；手机自带相机扫了也打开 CC 接着绑）。票放在 # 后面，不进服务器日志。 */
+export async function hostCode(): Promise<{ url: string; until: number }> {
+  const made = await call<{ ticket: string; expires_in: number }>("ticket", { device_key: await deviceKey() });
+  return { url: `${location.origin}/assistant?view=${VIEW_QUERY}#bind=${made.ticket}`, until: Date.now() + made.expires_in * 1000 };
+}
+
+export async function hostUnlink(phone: string): Promise<void> {
+  await call("unbind", { device_key: await deviceKey(), phone });
+}
+
+/** 断开正在控制的手机：先在本机关（马上生效，断网也行），再告诉站点。 */
+export async function hostDisconnect(desk: Desktop): Promise<void> {
+  await desk.call("remote_disconnect");
+  await call("disconnect", { device_key: await deviceKey() });
+}
+
+export async function hostDisable(desk: Desktop): Promise<DesktopResult & { code?: string }> {
+  const done = (await desk.call("remote_disable")) as DesktopResult & { code?: string };
+  if (done.ok) await call("disable", { device_key: await deviceKey() });
+  return done;
+}
+
+// ── 控制端 ─────────────────────────────────────────────────────────────────
+
+export type Computer = { id: string; name: string; online: boolean; last_seen: string };
+export type Relay = { url: string; token: string };
+export type Offer = { ticket: string; pin: string };
+
+/** 这部手机的系统能不能看画面：要网页解码视频与音频（iPhone 系统 26 起两样才齐，安卓 Chrome 早就有）。 */
+export const canControl = () => typeof VideoDecoder === "function" && "AudioDecoder" in window && !!crypto.subtle;
+
+export const computers = async () => (await getMethod<Computer[]>(api() + "computers")) ?? [];
+export const bind = (ticket: string) => call<{ computer: string; name: string }>("bind", { ticket });
+export const removeComputer = (computer: string) => call("remove", { computer });
+export const keepAlive = (session: string, link: string) => call<{ ok: boolean }>("alive", { session, link });
+export const endSession = (session: string) => call("end", { session });
+export const noteFile = (session: string, action: "delete" | "overwrite", path: string) => call("note", { session, action, path });
+
+export type Scanned = { ticket: string } | { problem: "otherCode" | "otherSite" };
+
+/** 扫到的内容：本站的绑定网址才认。 */
+export function readCode(text: string): Scanned {
+  const url = URL.canParse(text) ? new URL(text) : null;
+  if (!url) return { problem: "otherCode" };
+  const ticket = new URLSearchParams(url.hash.slice(1)).get("bind") ?? "";
+  if (url.pathname !== "/assistant" || !/^rcb_[\w-]{32,64}$/.test(ticket)) return { problem: "otherCode" };
+  return url.origin === location.origin ? { ticket } : { problem: "otherSite" };
+}
+
+/** 手机自带相机扫码打开的：地址里带着票。取出来并从地址里去掉（刷新不再绑一次）。 */
+export function takeTicketFromAddress(): string {
+  const found = readCode(location.href);
+  if (!("ticket" in found)) return "";
+  history.replaceState(history.state, "", location.pathname + location.search);
+  return found.ticket;
+}
+
+export class ConnectError extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+  }
+}
+
+const bytes = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+const encoded = (value: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(value)));
+
+/** 解开电脑封给这一次的连接信息（与 companion remote_control/seal.py 同一套：P-256 ECDH、HKDF-SHA256、AES-256-GCM）。 */
+export async function unseal(sealed: string, mine: CryptoKey, session: string): Promise<Offer> {
+  const box = JSON.parse(sealed) as { v: number; key: string; nonce: string; data: string };
+  const text = new TextEncoder();
+  const theirs = await crypto.subtle.importKey("raw", bytes(box.key), { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const secret = await crypto.subtle.importKey("raw", await crypto.subtle.deriveBits({ name: "ECDH", public: theirs }, mine, 256), "HKDF", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: text.encode(session), info: text.encode("pearnly-remote-v1") }, secret, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes(box.nonce), additionalData: text.encode(session) }, key, bytes(box.data));
+  return JSON.parse(new TextDecoder().decode(plain)) as Offer;
+}
+
+const POLL_MS = 700;
+
+/** 连一台电脑：请它开被控，等它交回只有这里解得开的连接信息。不行抛 ConnectError（reason 是 rc.reason 的键）。 */
+export async function connectTo(computer: string, signal: AbortSignal): Promise<{ session: string; relay: Relay; offer: Offer }> {
+  const pair = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"])) as CryptoKeyPair;
+  const made = await call<{ session?: string; relay?: Relay; reason?: string }>("connect", { computer, key: encoded(await crypto.subtle.exportKey("raw", pair.publicKey)) });
+  if (!made.session || !made.relay) throw new ConnectError(made.reason ?? "unavailable");
+  for (;;) {
+    if (signal.aborted) {
+      void endSession(made.session).catch(withReport(() => undefined, "remote")); // 人已离开这一页；电脑那边到点也会自己关
+      throw new DOMException("aborted", "AbortError");
+    }
+    const found = await call<{ status: "waiting" | "ready" | "failed"; offer?: string; reason?: string }>("offer", { session: made.session });
+    if (found.status === "ready" && found.offer) return { session: made.session, relay: made.relay, offer: await unseal(found.offer, pair.privateKey, made.session) };
+    if (found.status !== "waiting") throw new ConnectError(found.reason ?? "no_answer");
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+  }
+}

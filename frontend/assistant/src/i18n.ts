@@ -1592,3 +1592,101 @@ const UI = {
 };
 
 export const ui = (UI as Record<string, (typeof UI)["en"]>)[lang] ?? UI.en;
+
+// 远程控制（ADR-030）：电脑是被控端（components/remote/host-page.tsx），手机是控制端（phone-page.tsx、control.tsx），两边用词不同；
+// 功能名四种语言固定，两端同名。cameraXxx 同共用读码器的原因（pearnly_core/public/scan/reader.js 的 text_key），去掉了「手动输入编码」
+const REMOTE = {
+  en: {
+    title: "Remote control",
+    // 电脑（被控端）
+    allow: "Allow phones to control this computer", enable: "Turn on", downloading: "Downloading", installing: "Installing", approve: "Choose “Yes” in the Windows prompt",
+    scanWithPhone: "Scan with CC on your phone", expired: "QR code expired", refresh: "Refresh", phones: "Phones that can control this computer", noPhones: "No phones linked",
+    linkedAt: (when: string) => `Linked ${when}`, controlling: (phone: string) => `${phone} is controlling this computer`, disconnect: "Disconnect", unlink: "Unlink",
+    unlinkAsk: (phone: string) => `Unlink ${phone}?`, turnOff: "Turn off", turnOffAsk: "Turn off remote control?", aPhone: "Phone", ready: "Ready to connect", stopped: "Not running",
+    notConnected: "This computer is not connected to CC", updateCc: "Update CC Desktop",
+    fail: { declined: "Not allowed in Windows", blocked: "Blocked by Windows or antivirus software", offline: "Download failed", no_space: "Not enough disk space", mismatch: "Download failed", busy: "Installing", failed: "Installation failed" } as Record<string, string>,
+    // 手机（控制端）
+    computers: "My computers", add: "Add computer", none: "No computers added", scanComputer: "Scan the QR code on the computer", otherCode: "Not a remote control code",
+    otherSite: "This QR code belongs to another site", added: (name: string) => `${name} added`, online: "Online", offline: "Offline", lastSeen: (when: string) => `Last online ${when}`, remove: "Remove",
+    removeAsk: (name: string) => `Remove ${name}?`, connecting: "Connecting", reconnecting: "Reconnecting", exit: "Exit remote control", keyboard: "Keyboard", files: "Files", terminal: "Terminal",
+    unsupported: "Remote control is not supported on this system version", screen: "Screen", tapToPlay: "Tap to show the camera",
+    reason: { offline: "The computer is offline", in_use: "Another person is controlling this computer", unavailable: "Remote control is unavailable", no_answer: "The computer did not respond",
+      remote_off: "Remote control is turned off on the computer", removed: "This phone is no longer linked", ended: "Connection ended", lost: "Connection lost" } as Record<string, string>,
+    camera: { unsupported: "This browser cannot use the camera", in_app: "This app’s built-in browser cannot use the camera", busy: "The camera is being used by another app", missing: "No camera was found on this device",
+      decoder: "The QR code reader could not load", failed: "The camera could not start", "denied": "Camera access is turned off. Allow the camera from the icon at the left of the address bar.",
+      denied_android: "Camera access is turned off. Go to the phone Settings → Apps → your browser → Permissions → Camera → Allow.", denied_ios: "Camera access is turned off. Go to iPhone Settings → Safari → Camera and choose Allow." } as Record<string, string>,
+    // 文件与终端
+    folderEmpty: "Folder is empty", upload: "Upload", download: "Download", newFolder: "New folder", rename: "Rename", copyName: "Name", del: "Delete", delAsk: (name: string) => `Delete ${name}?`,
+    delForever: "Permanently deleted, not moved to the Recycle Bin", overwriteAsk: (name: string) => `Replace ${name}?`, replace: "Replace", up: "Up", thisPc: "This PC", closeTerminal: "Close terminal", save: "Save",
+    
+  },
+  zh: {
+    title: "远程控制",
+    allow: "允许手机控制此电脑", enable: "启用", downloading: "正在下载", installing: "正在安装", approve: "请在 Windows 提示中选择「是」",
+    scanWithPhone: "用手机 CC 扫码绑定", expired: "二维码已过期", refresh: "刷新", phones: "可控制此电脑的手机", noPhones: "暂无已绑定的手机",
+    linkedAt: (when: string) => `绑定于 ${when}`, controlling: (phone: string) => `${phone} 正在控制此电脑`, disconnect: "断开", unlink: "解除绑定",
+    unlinkAsk: (phone: string) => `解除绑定 ${phone}？`, turnOff: "停用", turnOffAsk: "停用远程控制？", aPhone: "手机", ready: "可以连接", stopped: "未运行",
+    notConnected: "此电脑尚未连接 CC", updateCc: "请更新 CC 桌面版",
+    fail: { declined: "未在 Windows 中允许", blocked: "被 Windows 或杀毒软件拦截", offline: "下载失败", no_space: "磁盘空间不足", mismatch: "下载失败", busy: "正在安装", failed: "安装失败" } as Record<string, string>,
+    computers: "我的设备", add: "添加设备", none: "暂无设备", scanComputer: "扫描电脑上的二维码", otherCode: "非远程控制二维码",
+    otherSite: "此二维码属于其他站点", added: (name: string) => `已添加 ${name}`, online: "在线", offline: "离线", lastSeen: (when: string) => `最近在线 ${when}`, remove: "移除设备",
+    removeAsk: (name: string) => `移除 ${name}？`, connecting: "正在连接", reconnecting: "正在重新连接", exit: "退出控制", keyboard: "键盘", files: "文件", terminal: "终端",
+    unsupported: "此系统版本不支持远程控制", screen: "屏幕", tapToPlay: "点按显示相机画面",
+    reason: { offline: "电脑离线", in_use: "其他人正在控制此电脑", unavailable: "远程控制暂不可用", no_answer: "电脑没有响应", remote_off: "电脑上未启用远程控制", removed: "此手机已解除绑定", ended: "连接已结束", lost: "连接已断开" } as Record<string, string>,
+    camera: { unsupported: "此浏览器无法使用相机", in_app: "应用内置的浏览器无法使用相机", busy: "相机正被其他应用占用", missing: "此设备上没有找到相机",
+      decoder: "扫码组件加载失败", failed: "相机无法启动", "denied": "相机权限已关闭。请点击地址栏左侧的图标，将相机设为「允许」。",
+      denied_android: "相机权限已关闭。请前往手机「设置 → 应用程序 → 浏览器 → 权限 → 相机」选择「允许」。", denied_ios: "相机权限已关闭。请前往 iPhone「设置 → Safari 浏览器 → 相机」选择「允许」。" } as Record<string, string>,
+    folderEmpty: "文件夹为空", upload: "上传", download: "下载", newFolder: "新建文件夹", rename: "重命名", copyName: "名称", del: "删除", delAsk: (name: string) => `删除 ${name}？`,
+    delForever: "将永久删除，不进入回收站", overwriteAsk: (name: string) => `替换 ${name}？`, replace: "替换", up: "上一级", thisPc: "此电脑", closeTerminal: "关闭终端", save: "保存",
+    
+  },
+  th: {
+    title: "ควบคุมระยะไกล",
+    allow: "อนุญาตให้โทรศัพท์ควบคุมคอมพิวเตอร์เครื่องนี้", enable: "เปิดใช้งาน", downloading: "กำลังดาวน์โหลด", installing: "กำลังติดตั้ง", approve: "กรุณาเลือก「ใช่」ในหน้าต่างของ Windows",
+    scanWithPhone: "สแกนด้วย CC บนโทรศัพท์", expired: "คิวอาร์โค้ดหมดอายุแล้ว", refresh: "รีเฟรช", phones: "โทรศัพท์ที่ควบคุมคอมพิวเตอร์เครื่องนี้ได้", noPhones: "ยังไม่มีโทรศัพท์ที่ผูกไว้",
+    linkedAt: (when: string) => `ผูกเมื่อ ${when}`, controlling: (phone: string) => `${phone} กำลังควบคุมคอมพิวเตอร์เครื่องนี้`, disconnect: "ตัดการเชื่อมต่อ", unlink: "ยกเลิกการผูก",
+    unlinkAsk: (phone: string) => `ยกเลิกการผูก ${phone}?`, turnOff: "ปิดใช้งาน", turnOffAsk: "ปิดใช้งานการควบคุมระยะไกล?", aPhone: "โทรศัพท์", ready: "พร้อมเชื่อมต่อ", stopped: "ไม่ได้ทำงาน",
+    notConnected: "คอมพิวเตอร์เครื่องนี้ยังไม่ได้เชื่อมต่อกับ CC", updateCc: "กรุณาอัปเดต CC เดสก์ท็อป",
+    fail: { declined: "ไม่ได้รับอนุญาตใน Windows", blocked: "ถูกบล็อกโดย Windows หรือโปรแกรมป้องกันไวรัส", offline: "ดาวน์โหลดไม่สำเร็จ", no_space: "พื้นที่ดิสก์ไม่เพียงพอ", mismatch: "ดาวน์โหลดไม่สำเร็จ", busy: "กำลังติดตั้ง", failed: "ติดตั้งไม่สำเร็จ" } as Record<string, string>,
+    computers: "อุปกรณ์ของฉัน", add: "เพิ่มอุปกรณ์", none: "ยังไม่มีอุปกรณ์", scanComputer: "สแกนคิวอาร์โค้ดบนคอมพิวเตอร์", otherCode: "คิวอาร์โค้ดไม่ถูกต้อง",
+    otherSite: "คิวอาร์โค้ดนี้เป็นของไซต์อื่น", added: (name: string) => `เพิ่ม ${name} แล้ว`, online: "ออนไลน์", offline: "ออฟไลน์", lastSeen: (when: string) => `ออนไลน์ล่าสุด ${when}`, remove: "นำอุปกรณ์ออก",
+    removeAsk: (name: string) => `นำ ${name} ออก?`, connecting: "กำลังเชื่อมต่อ", reconnecting: "กำลังเชื่อมต่อใหม่", exit: "ออกจากการควบคุม", keyboard: "แป้นพิมพ์", files: "ไฟล์", terminal: "เทอร์มินัล",
+    unsupported: "ระบบเวอร์ชันนี้ไม่รองรับการควบคุมระยะไกล", screen: "หน้าจอ", tapToPlay: "แตะเพื่อแสดงภาพจากกล้อง",
+    reason: { offline: "คอมพิวเตอร์ออฟไลน์", in_use: "มีผู้อื่นกำลังควบคุมคอมพิวเตอร์เครื่องนี้", unavailable: "ไม่สามารถใช้การควบคุมระยะไกลได้ในขณะนี้", no_answer: "คอมพิวเตอร์ไม่ตอบสนอง", remote_off: "คอมพิวเตอร์ไม่ได้เปิดใช้งานการควบคุมระยะไกล", removed: "โทรศัพท์เครื่องนี้ถูกยกเลิกการผูกแล้ว", ended: "สิ้นสุดการเชื่อมต่อแล้ว", lost: "การเชื่อมต่อถูกตัด" } as Record<string, string>,
+    camera: { unsupported: "เบราว์เซอร์นี้ใช้กล้องไม่ได้", in_app: "เบราว์เซอร์ในแอปนี้ใช้กล้องไม่ได้", busy: "กล้องกำลังถูกใช้งานโดยแอปอื่น", missing: "ไม่พบกล้องในอุปกรณ์นี้",
+      decoder: "โหลดตัวอ่านคิวอาร์โค้ดไม่สำเร็จ", failed: "ไม่สามารถเปิดกล้องได้", "denied": "การเข้าถึงกล้องถูกปิดอยู่ กรุณาคลิกไอคอนทางซ้ายของแถบที่อยู่ แล้วเปลี่ยนกล้องเป็น อนุญาต",
+      denied_android: "การเข้าถึงกล้องถูกปิดอยู่ กรุณาไปที่ การตั้งค่า → แอปพลิเคชัน → เบราว์เซอร์ → การอนุญาต → กล้อง แล้วเลือก อนุญาต", denied_ios: "การเข้าถึงกล้องถูกปิดอยู่ กรุณาไปที่ การตั้งค่า → Safari → กล้อง แล้วเลือก อนุญาต" } as Record<string, string>,
+    folderEmpty: "โฟลเดอร์ว่าง", upload: "อัปโหลด", download: "ดาวน์โหลด", newFolder: "โฟลเดอร์ใหม่", rename: "เปลี่ยนชื่อ", copyName: "ชื่อ", del: "ลบ", delAsk: (name: string) => `ลบ ${name}?`,
+    delForever: "ลบถาวร ไม่ย้ายไปถังรีไซเคิล", overwriteAsk: (name: string) => `แทนที่ ${name}?`, replace: "แทนที่", up: "ขึ้นหนึ่งระดับ", thisPc: "พีซีเครื่องนี้", closeTerminal: "ปิดเทอร์มินัล", save: "บันทึก",
+    
+  },
+  ja: {
+    title: "リモートコントロール",
+    allow: "スマートフォンからこのパソコンを操作できるようにする", enable: "有効にする", downloading: "ダウンロードしています", installing: "インストールしています", approve: "Windows の確認画面で「はい」を選択してください",
+    scanWithPhone: "スマートフォンの CC で読み取ってください", expired: "QR コードの有効期限が切れています", refresh: "更新", phones: "このパソコンを操作できるスマートフォン", noPhones: "連携済みのスマートフォンはありません",
+    linkedAt: (when: string) => `連携日 ${when}`, controlling: (phone: string) => `${phone} がこのパソコンを操作しています`, disconnect: "切断", unlink: "連携を解除",
+    unlinkAsk: (phone: string) => `${phone} の連携を解除しますか？`, turnOff: "無効にする", turnOffAsk: "リモートコントロールを無効にしますか？", aPhone: "スマートフォン", ready: "接続できます", stopped: "停止中",
+    notConnected: "このパソコンは CC に接続されていません", updateCc: "CC デスクトップを更新してください",
+    fail: { declined: "Windows で許可されませんでした", blocked: "Windows またはウイルス対策ソフトによってブロックされました", offline: "ダウンロードに失敗しました", no_space: "ディスクの空き容量が不足しています", mismatch: "ダウンロードに失敗しました", busy: "インストールしています", failed: "インストールに失敗しました" } as Record<string, string>,
+    computers: "マイデバイス", add: "デバイスを追加", none: "デバイスはありません", scanComputer: "パソコンの QR コードを読み取ってください", otherCode: "対象外の QR コードです",
+    otherSite: "この QR コードは別のサイトのものです", added: (name: string) => `${name} を追加しました`, online: "オンライン", offline: "オフライン", lastSeen: (when: string) => `最終オンライン ${when}`, remove: "デバイスを削除",
+    removeAsk: (name: string) => `${name} を削除しますか？`, connecting: "接続しています", reconnecting: "再接続しています", exit: "操作を終了", keyboard: "キーボード", files: "ファイル", terminal: "ターミナル",
+    unsupported: "このシステムバージョンはリモートコントロールに対応していません", screen: "画面", tapToPlay: "タップしてカメラ映像を表示",
+    reason: { offline: "パソコンがオフラインです", in_use: "別のユーザーがこのパソコンを操作しています", unavailable: "現在リモートコントロールを利用できません", no_answer: "パソコンから応答がありません", remote_off: "パソコンでリモートコントロールが有効になっていません", removed: "このスマートフォンの連携は解除されました", ended: "接続が終了しました", lost: "接続が切断されました" } as Record<string, string>,
+    camera: { unsupported: "このブラウザではカメラを使えません", in_app: "アプリ内のブラウザではカメラを使えません", busy: "カメラが他のアプリで使用中です", missing: "このデバイスにカメラが見つかりません",
+      decoder: "QR コードリーダーを読み込めませんでした", failed: "カメラを起動できません", "denied": "カメラへのアクセスがオフになっています。アドレスバー左のアイコンからカメラを「許可」にしてください。",
+      denied_android: "カメラへのアクセスがオフになっています。「設定 → アプリ → ブラウザ → 権限 → カメラ」で「許可」を選んでください。", denied_ios: "カメラへのアクセスがオフになっています。iPhone の「設定 → Safari → カメラ」で「許可」を選んでください。" } as Record<string, string>,
+    folderEmpty: "フォルダーは空です", upload: "アップロード", download: "ダウンロード", newFolder: "新しいフォルダー", rename: "名前を変更", copyName: "名前", del: "削除", delAsk: (name: string) => `${name} を削除しますか？`,
+    delForever: "完全に削除され、ごみ箱には移動しません", overwriteAsk: (name: string) => `${name} を置き換えますか？`, replace: "置き換える", up: "上の階層へ", thisPc: "PC", closeTerminal: "ターミナルを閉じる", save: "保存",
+    
+  },
+};
+
+// 键盘上的键名，四种语言都一样：手机上发给电脑的键（不是本页的快捷键提示）。值是键码名（KeyboardEvent.code）或终端里的控制字符
+export const REMOTE_KEYS = {
+  win: "Windows", altTab: "Alt + Tab", ctrlAltDel: "Ctrl + Alt + Del", ctrl: "Ctrl", alt: "Alt", shift: "Shift",
+  screen: [["Esc", "Escape"], ["Tab", "Tab"], ["←", "ArrowLeft"], ["↑", "ArrowUp"], ["↓", "ArrowDown"], ["→", "ArrowRight"], ["Del", "Delete"], ["F2", "F2"], ["F8", "F8"], ["F9", "F9"]],
+  terminal: [["Esc", "\x1b"], ["Tab", "\t"], ["Ctrl + C", "\x03"], ["←", "\x1b[D"], ["↑", "\x1b[A"], ["↓", "\x1b[B"], ["→", "\x1b[C"]],
+} as const;
+
+export const rc = (REMOTE as Record<string, (typeof REMOTE)["en"]>)[lang] ?? REMOTE.en;

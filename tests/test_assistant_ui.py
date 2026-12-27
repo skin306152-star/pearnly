@@ -534,11 +534,17 @@ class ShortcutTests(unittest.TestCase):
                 yield path.relative_to(SRC).as_posix(), self.code(path.read_text(encoding="utf-8"))
 
     def test_every_shortcut_hint_goes_through_the_shared_component(self):
+        def remote_keys(text):
+            start = text[:text.index("export const REMOTE_KEYS = {")].count("\n") + 1
+            return range(start, start + text.split("export const REMOTE_KEYS = {", 1)[1].split("} as const;", 1)[0].count("\n") + 1)
+
         hints = []
         for name, text in self.sources():
             for number, line in enumerate(text.splitlines(), 1):
                 if not self.KEYS.search(line):
                     continue
+                if name == "i18n.ts" and number in remote_keys(text):
+                    continue  # 远程控制里发给电脑的键名（按钮上的字），不是本页的快捷键提示
                 if name == "components/shortcut.tsx":
                     # 只有苹果设备的换字表（第 7 轮：Mac 上 Ctrl 显示成 ⌘），这里不写提示
                     self.assertEqual(line, 'const APPLE: Record<string, string> = { Ctrl: "⌘", Alt: "⌥", Shift: "⇧", Enter: "↵" };', number)
@@ -3047,7 +3053,7 @@ class CompanyMasterSourceTests(unittest.TestCase):
         # 侧栏顶部导航没有「公司」（用户 11-07：选公司在对话里弹窗，公司页的操作搬到组头与公司卡的「···」）：新建、定时任务
         app = read("assistant.tsx")
         self.assertNotIn("function CompanyNav(", app)
-        self.assertIn("      {!mobile && <NewNav />}\n      <ScheduledNav onPick={onPick} />\n    </>", app.split("function SidebarNav(", 1)[1].split("\nfunction ", 1)[0])
+        self.assertIn("      {!mobile && <NewNav />}\n      <ScheduledNav onPick={onPick} />\n      <RemoteNav onPick={onPick} />\n    </>", app.split("function SidebarNav(", 1)[1].split("\nfunction ", 1)[0])
 
     def test_pin_wording_and_the_three_custom_writes_keep_other_keys(self):
         app, thread_list = read("assistant.tsx"), read("components/assistant-ui/thread-list.tsx")
@@ -3270,7 +3276,7 @@ class CompanyMasterSourceTests(unittest.TestCase):
         nav = read("lib/nav.ts")
         # operator：代录模式（评估 2026-10-26-express-operator-product-评估.md §10，左上角「对话 | 代录」）；pending 11-04 起不再是视图
         # 公司列表（companies）、公司页（company）11-07 删了，不再是视图
-        self.assertIn('export type View = "chat" | "tasks" | "operator";', nav)
+        self.assertIn('export type View = "chat" | "tasks" | "operator" | "remote";', nav)
         open_ = nav.split("    const open = async (target: Target, live: () => boolean) => {", 1)[1].split("\n    };\n", 1)[0]
         # 落不到公司、待处理时都是新对话（带上公司与月份就是在这家开新对话；产品不按月份时月份空）
         self.assertIn('setDraft(project ? { project, period: useProjects.getState().period ? month || chatMonth() : "", scope: "" } : {});\n'
@@ -3928,7 +3934,10 @@ class SidebarShellSourceTests(unittest.TestCase):
         app = read("assistant.tsx")
         nav = app.split("function SidebarNav(", 1)[1].split("\nfunction ", 1)[0]
         scheduled = app.split("function ScheduledNav(", 1)[1].split("\nfunction ", 1)[0]
-        self.assertIn('data-active={(view === "tasks" && !taskCompany) || undefined}', scheduled)
+        self.assertIn('active={view === "tasks" && !taskCompany}', scheduled)
+        # 两行同一个 NavItem（12-27 加「远程控制」）：选中与否由各行给，标在同一处
+        self.assertIn('active={view === "remote"}', app.split("function RemoteNav(", 1)[1].split("\nfunction ", 1)[0])
+        self.assertIn("data-active={active || undefined}", app.split("function NavItem(", 1)[1].split("\nfunction ", 1)[0])
         # 左侧「待处理」入口与页面没有了（用户 11-04：并进对话）：两种模式都不出
         self.assertNotIn("function PendingNav(", app)
         self.assertNotIn("cc-nav-pending", app)

@@ -26,6 +26,8 @@ import {
   CheckIcon,
   CircleHelpIcon,
   ClockIcon,
+  MonitorIcon,
+  MonitorSmartphoneIcon,
   CopyIcon,
   ExternalLinkIcon,
   FileUpIcon,
@@ -77,6 +79,9 @@ import { AppShortcuts } from "@/components/app-shortcuts";
 import { MobileShell } from "@/components/mobile-shell";
 import { SplitHandle, sidebarSize, useStoredSize } from "@/components/split-handle";
 import { ScheduledTasks } from "@/components/scheduled-tasks";
+import { RemoteHostPage } from "@/components/remote/host-page";
+import { RemotePhonePage } from "@/components/remote/phone-page";
+import { remoteReady, remoteRole, type Role } from "@/lib/remote";
 import { ManagedAgentsToolFallback, toolkit } from "@/components/tool-uis";
 import {
   Sidebar,
@@ -112,7 +117,7 @@ import { dockFits, loadPanelPrefs, setPanelDocked, setPanelOpen, setPanelOverlay
 import { cssPx } from "@/lib/css-var";
 import { syncPrefs } from "@/lib/prefs-sync";
 import { DeleteChatsHost, deleteChat } from "@/components/delete-chats";
-import { co, greeting, HELP_URL, lang, LANGUAGES, op, siteUrl, t } from "./i18n";
+import { co, greeting, HELP_URL, lang, LANGUAGES, op, rc, siteUrl, t } from "./i18n";
 import { withReport } from "./lib/caught";
 
 type Nav = ReturnType<typeof useNavHistory>;
@@ -546,6 +551,7 @@ function SidebarNav({ mobile = false, onPick }: { mobile?: boolean; onPick?: () 
     <>
       {!mobile && <NewNav />}
       <ScheduledNav onPick={onPick} />
+      <RemoteNav onPick={onPick} />
     </>
   );
   return mobile ? items : <div className="flex flex-col gap-(--cc-row-gap)">{items}</div>;
@@ -566,23 +572,65 @@ function ScheduledNav({ onPick }: { onPick?: () => void }) {
   const taskCompany = useCompanyNav((s) => s.taskCompany);
   if (!hasScheduledTasks(profile) || mode !== "chat") return null;
   return (
-    <button
-      type="button"
-      data-roving=""
-      className="cc-nav-item"
-      data-slot="cc-nav-tasks"
-      title={t("scheduledTasks")}
-      data-active={(view === "tasks" && !taskCompany) || undefined}
+    <NavItem
+      slot="cc-nav-tasks"
+      icon={<ClockIcon />}
+      label={t("scheduledTasks")}
+      active={view === "tasks" && !taskCompany}
       onClick={() => {
         useCompanyNav.setState({ taskCompany: "", taskFocus: "" });
         setView("tasks");
         onPick?.();
       }}
-    >
-      <span className="cc-nav-icon"><ClockIcon /></span>
-      <span className="cc-nav-label">{t("scheduledTasks")}</span>
+    />
+  );
+}
+
+/** 侧栏顶部导航的一行（定时任务、远程控制同一种）：键盘上与组标题、对话行同一组 roving 焦点。 */
+function NavItem({ slot, icon, label, active, onClick }: { slot: string; icon: ReactNode; label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button type="button" data-roving="" className="cc-nav-item" data-slot={slot} title={label} data-active={active || undefined} onClick={onClick}>
+      <span className="cc-nav-icon">{icon}</span>
+      <span className="cc-nav-label">{label}</span>
     </button>
   );
+}
+
+/** 侧栏「远程控制」（只对话模式，ADR-030）：CC 桌面版里是被控端（这台电脑让不让手机控制），手机上是控制端（我的设备）；
+ *  站点没配中转、电脑浏览器、LINE 里、不会这项的旧桌面版不出。 */
+function RemoteNav({ onPick }: { onPick?: () => void }) {
+  const declared = useProjects((s) => !!s.connect.remote);
+  const mode = useCurrentMode();
+  const { view, setView } = useView();
+  const role = useRemoteRole();
+  if (!declared || !role || mode !== "chat") return null;
+  return (
+    <NavItem
+      slot="cc-nav-remote"
+      icon={role === "host" ? <MonitorSmartphoneIcon /> : <MonitorIcon />}
+      label={rc.title}
+      active={view === "remote"}
+      onClick={() => {
+        setView("remote");
+        onPick?.();
+      }}
+    />
+  );
+}
+
+/** 这个页面是哪一端；被控端要等桥说这一版会不会。 */
+function useRemoteRole(): Role {
+  const { isMobile } = useSidebar();
+  const role = remoteRole(isMobile);
+  const [ready, setReady] = useState(role === "phone");
+  useEffect(() => {
+    let alive = true;
+    void remoteReady(role).then((ok) => alive && setReady(ok));
+    return () => {
+      alive = false;
+    };
+  }, [role]);
+  return ready ? role : "";
 }
 
 /** 点了某个对话：回到对话视图（从「定时任务」切回来）。电脑上 Cowork 带 Shift / ⌘ / Ctrl 是多选（不打开，thread-list.tsx）；
@@ -1117,7 +1165,7 @@ function Layout({ results, onSidebarResize }: { results: ReturnType<typeof useRe
     <>
       <MainTopBar nav={nav} window={win} chrome={chrome} tools={tools} />
       <div ref={setArea} className="relative flex min-h-0 flex-1 flex-row">
-        {view === "tasks" ? <ScheduledTasks /> : chatPage}
+        {view === "tasks" ? <ScheduledTasks /> : view === "remote" ? <RemotePage /> : chatPage}
         {view === "chat" && results.open && results.sessionId && (
           <ResultsPanel
             sessionId={results.sessionId}
@@ -1153,6 +1201,12 @@ function Layout({ results, onSidebarResize }: { results: ReturnType<typeof useRe
       <SidebarInset className="relative min-w-0 flex-col bg-app">{main}</SidebarInset>
     </div>
   );
+}
+
+/** 远程控制页：两端各一页，不共用（用户 12-27：电脑是被控端，手机是控制端）。 */
+function RemotePage() {
+  const { isMobile } = useSidebar();
+  return remoteRole(isMobile) === "host" ? <RemoteHostPage /> : <RemotePhonePage />;
 }
 
 // 侧栏收起 / 展开记在本机（设计文档 3.1）：刷新后照旧；收起时左上角只留展开按钮（MainTopBar）。手机抽屉不记

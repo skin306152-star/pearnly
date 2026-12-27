@@ -1,0 +1,35 @@
+// 远程控制里要确认一次的动作（解除绑定、停用、移除设备、删除与替换文件）：标准确认框，标题就是问话，只在有事实要说时带一行说明。
+import { type ReactNode, useState } from "react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { t } from "@/i18n";
+
+export type Question = { title: string; fact?: string; action: string; danger?: boolean; run: () => unknown; /** 选了取消 */ skip?: () => void };
+
+/** 回 [问一次, 要放进页面的确认框]。 */
+export function useConfirm(): [(question: Question) => void, ReactNode] {
+  const [question, setQuestion] = useState<Question | null>(null);
+  return [
+    // 从菜单项里点的：等菜单收起再开，不然菜单会把焦点抢回去、框一开就关
+    (next) => requestAnimationFrame(() => setQuestion(next)),
+    <AlertDialog key="confirm" open={!!question} onOpenChange={(open) => {
+      if (open) return;
+      question?.skip?.();
+      setQuestion(null);
+    }}>
+      <AlertDialogContent size="sm" aria-describedby={question?.fact ? undefined : ""}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{question?.title}</AlertDialogTitle>
+          {question?.fact && <AlertDialogDescription>{question.fact}</AlertDialogDescription>}
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+          <AlertDialogAction variant={question?.danger ? "destructive" : "default"} onClick={() => { const chosen = question; setQuestion(null); void chosen?.run(); }}>
+            {question?.action}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>,
+  ];
+}
