@@ -209,8 +209,10 @@ def _short(card: Card, lot: str = "") -> bool:
         if head not in ("", stock_chain.EMPTY_HEAD) and head > lot:
             return True
     if card.move.qty >= 0:
-        # 进货类的行：写前当前批一个不剩（它进来就被前面欠着的出库取走了一部分或全部）——欠货的那几张还在它前面，接着往回找
-        return _dec(card.raw.get("MREMBAL")) <= 0
+        # 进货类的行：写前当前批一个不剩（它进来就被前面欠着的出库取走了一部分或全部），或行上记的当前批比它自己还晚（它被取空了，
+        # 后面的批顶上来）——欠货的那几张还在它前面，接着往回找
+        ahead = stock_chain.unmark(str(card.raw.get("MLOTNUM") or ""))[0]
+        return _dec(card.raw.get("MREMBAL")) <= 0 or ahead not in ("", stock_chain.EMPTY_HEAD) and ahead > card.move.head
     marked = str(card.raw.get("MLOTNUM") or "").startswith("-")
     return marked or _dec(card.raw.get("MREMBAL")) < -card.move.qty
 
@@ -242,6 +244,13 @@ def _explained(account_dir, cards, slot, window: List[Card], now: Optional[stock
         return "" if head == stock_chain.EMPTY_HEAD else head
     if now is not None and not (_near(end.bal, now.bal) and _near(end.val, now.val) and shown(end) == shown(now)):
         raise Left(WHY_UNEXPLAINED, "the chain on the books is not where its rows end")
+    if method == stock_chain.FIFO and chain.head[:1].isdigit() and chain.head > window[0].move.head:
+        # 卖超的那张出库，行上记的是后来补上它的那一批（真机 N3 q1）。那一批还一件没动：起点当作还没有批、它在后面等着——中间补录进来
+        # 更早的批、把它拿掉、它改了价，都按次序重取
+        later = next((card.move for card in window if card.move.head == chain.head), None)
+        if later is not None and later.qty == chain.bal and not chain.marked:
+            lots = sorted([stock_chain.Lot(chain.head, chain.bal, chain.val, chain.price or later.price), *lots])
+            chain = stock_chain.Chain("", Decimal(0), Decimal(0))
     return chain, lots
 
 
@@ -418,6 +427,8 @@ def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since
     if not lost:
         return None
     window = [card for card in window if card.move.head >= lost[0].move.head]
+    if method == stock_chain.FIFO and any(card.move.qty > 0 for card in lost):   # 拿掉的这一批补过前面卖超的出库：那几张也要退回
+        window = [*_owed_from(account_dir, cards, slot, lost[0].raw["DOCDAT"], lost[0].move.head, method=method, digits=digits), *window]
     kept = [card for card in window if card.number not in gone]
     if not kept:
         _found({}, values)
@@ -428,6 +439,8 @@ def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since
     by_number = {card.number: card for card in window}
     chain, lots = _explained(account_dir, cards, slot, window, now, method=method, digits=digits, standard=standard)
     heads = {card.move.head for card in lost}
+    if method == stock_chain.FIFO and chain.head in heads:   # 起点就在拿掉的这一批上、已经出过几件：跟不上
+        raise Left(WHY_UNEXPLAINED, "the voided lot was in use before the first row")
     kept, lots = _revalued(kept, chain, [lot for lot in lots if lot.head not in heads], values, method, digits)
     seen, end, left = _walk(kept, [], chain, lots, method=method, digits=digits, standard=standard)
     result = Result(end, left, {}, method=method)

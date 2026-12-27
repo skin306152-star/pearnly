@@ -64,8 +64,8 @@ def _differ(ours, want):
                                                                       (ours[name].get(key, (9e9,) * 4 if name == "库存卡" else 9e9), want[name].get(key, (0,) * 4 if name == "库存卡" else 0)))))]
 
 
-def _documents(rng, method):
-    """期初之后每天一张；只调走、领走仓里有的货（够不够按次序数着，补录的入库只会更多）。"""
+def _documents(rng, method, short=False):
+    """期初之后每天一张；只调走、领走仓里有的货（够不够按次序数着，补录的入库只会更多）。``short``：可以卖超、调超（账套允许负库存）。"""
     held = {(code, loc): 0 for code in ITEMS for loc in WHERE}
     docs = []
     free = [day for day in range(2, 31)]
@@ -95,7 +95,7 @@ def _documents(rng, method):
             if kind == "JU":
                 to = rng.choice([OFFSET_ACC, COGS_ACC])
             for code in ITEMS:
-                have = held[code, loc]
+                have = held[code, loc] if not short else max(held[code, loc], 0) + rng.randint(0, 3)
                 if kind == "JU" and (have < 1 or rng.random() < .5):
                     lines.append((code, rng.randint(1, 4), price()))   # 一张调整单里一件增、一件减
                 elif have:
@@ -113,19 +113,42 @@ def _documents(rng, method):
     return out
 
 
-@pytest.mark.parametrize("method", ["A", "F"], ids=["平均", "先进先出"])
-@pytest.mark.parametrize("seed", range(int(os.environ.get("CHAIN_SEEDS") or 5)))
+METHODS = pytest.mark.parametrize("method", ["A", "F"], ids=["avg", "fifo"])
+SEEDS = pytest.mark.parametrize("seed", range(int(os.environ.get("CHAIN_SEEDS") or 5)))
+
+
+@METHODS
+@SEEDS
 def test_books_with_late_documents_equal_books_keyed_in_order(book, method, seed, tmp_path):   # noqa: F811
+    _keyed_late_and_in_order(book, method, random.Random(7000 + seed), tmp_path)
+
+
+@METHODS
+@SEEDS
+def test_the_same_when_warehouses_are_oversold(book, method, seed, tmp_path):   # noqa: F811
+    """允许负库存：卖超、调超之后再被进货类的单（入库、调入）补回来。"""
+    _keyed_late_and_in_order(book, method, random.Random(9000 + seed), tmp_path, short=True)
+
+
+def _balanced(book):   # noqa: F811
+    state = _state(book)
+    assert round(sum(state["凭证"].values()), 2) == pytest.approx(sum(value for _qty, value in state["总数"].values()), abs=0.03)
+    for code in ITEMS:
+        assert sum(value for (item, _loc), (_qty, value, _chain) in state["各仓"].items() if item == code) == pytest.approx(state["总数"][code][1], abs=0.03)
+
+
+def _keyed_late_and_in_order(book, method, rng, tmp_path, short=False):   # noqa: F811
     from test_dbf_void import _void
-    rng = random.Random(7000 + seed)
     _places(book, method, WHERE)
     _second_item(book)
     fresh = tmp_path / "in-order" / book.name
     shutil.copytree(book, fresh)
-    docs = _documents(rng, method)
+    docs = _documents(rng, method, short)
+    noted = 0
     for doc, late in docs:
         if not late:
-            _put(book, doc)
+            noted += stock_recost.NOTE_LEFT in (_put(book, doc).notes or {})
+    assert short or not noted
     waiting = [doc for doc, late in docs if late]
     rng.shuffle(waiting)
     done, left = 0, []
@@ -137,13 +160,21 @@ def test_books_with_late_documents_equal_books_keyed_in_order(book, method, seed
         if stock_recost.NOTE_LEFT not in (res.notes or {}) and rng.random() < .5:   # 作废再写一遍
             gone = _void(book, res.docnum, "JU", [{"seq": at, "code": code, "loccod": doc[2], "qty": str(qty)} for at, (code, qty, _p) in enumerate(doc[4], 1)])
             assert gone.ok, gone.error
-            assert stock_recost.NOTE_LEFT not in (gone.notes or {}), gone.notes
-            assert _differ(_state(book), before) == []
+            if stock_recost.NOTE_LEFT in (gone.notes or {}):
+                assert short, gone.notes
+                left.append("void")
+            elif not (noted or left):   # 前面已经有没重算的：作废时一起改对了，回不到那个不对的样子
+                assert _differ(_state(book), before) == []
             _put(book, doc)
-    print(f"CASE {method} {seed} 补录 {len(waiting)} 重算 {done} 提示 {left}")
-    if left:   # 只许这一种：一张调整单里有增有减，重算后同一科目的净额要从一边翻到另一边（没有样本，照写、提示）
-        assert set(left) == {stock_recost.WHY_VOUCHER}
+    print(f"CASE {method} 补录 {len(waiting)} 重算 {done} 提示 {noted} {left}")
+    if left or noted:
+        # 不卖超时只许这一种：一张调整单里有增有减，重算后同一科目的净额要从一边翻到另一边（没有样本，照写、提示）。
+        # 卖超时另有几种：旧调增的差额要变、两张调拨的成本互相依赖——单子照写、旧单不动、有提示，账自身要平
+        assert short or set(left) == {stock_recost.WHY_VOUCHER}
+        _balanced(book)
         return
-    for doc, _late in sorted(docs):
-        _put(fresh, doc)
+    unsure = [stock_recost.NOTE_LEFT in (_put(fresh, doc).notes or {}) for doc, _late in sorted(docs)]
+    if any(unsure):   # 卖超时按次序录也可能碰上定不了的那几种：没有可比的标准
+        assert short
+        return
     assert _differ(_state(book), _state(fresh)) == []
