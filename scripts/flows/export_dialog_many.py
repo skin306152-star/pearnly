@@ -85,7 +85,7 @@ from pearnly_core.exports import service
 frappe.set_user("Administrator")
 like = ["like", "EXM{params['tag']}%"]
 frappe.db.delete({params['word']!r} + " Work Card", {{"name": like}})
-frappe.delete_doc({params['word']!r} + " Work Card", {params['sample']!r}, ignore_permissions=True, force=True)
+frappe.db.delete({params['word']!r} + " Work Card", {{"name": {params['sample']!r}}})  # 产品只归档不删卡
 if {(params['word'] == 'ERP')!r}:
     for doctype in ("ERP Stock Count Item", "ERP Stock Count Entry"):
         frappe.db.delete(doctype, {{"count": {params['count']!r}}})
