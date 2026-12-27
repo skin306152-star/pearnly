@@ -673,10 +673,11 @@ def _conclude(doctype, name, values, prepared, book, company):
 
 def resolve_unknown(doctype, name, entered, docnum=None) -> bool:
     """结果不明的单由人在 MR.ERP 核对后记下（ERP 单据弹窗「已在 MR.ERP 核对」、CC `erp_resolve_push_result`）：已入账记已写入 + 单号、
-    排一次主档整读（同写成）；没有入账回到可再推（「重试」）。只收「账本是 MR.ERP + 停在结果不明」的单，别的回假。谁何时判了什么记在
+    排一次主档整读（同写成）；没有入账回到可再推（「重试」）。只收停在 MR.ERP 结果不明的单，别的回假；公司此刻接没接 MR.ERP 不论（后来改接
+    Express、断开了，核对结果照样要有地方记，D-182）。谁何时判了什么记在
     单据的评论里。权限由调用方核（同 :func:`answer`）。"""
     row = _row(doctype, name, ["company", "ledger_state", "ledger_reason"], for_update=True)
-    if not row or not handles(row.company) or row.ledger_state != express_contracts.HELD \
+    if not row or row.ledger_state != express_contracts.HELD \
             or not str(row.ledger_reason or "").startswith(contracts.UNKNOWN):
         return False
     values = contracts.checked(entered, docnum)

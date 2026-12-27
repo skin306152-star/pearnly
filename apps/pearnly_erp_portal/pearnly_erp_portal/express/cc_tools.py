@@ -285,10 +285,10 @@ def _outcome(kind, name) -> dict:
         if waiting:
             out["waiting"] = waiting  # 有人开着这本账套的 Express：关了自动写（11-12）
         return out
+    if state == contracts.HELD and reason.startswith(mrerp_contracts.UNKNOWN):
+        return {"status": direct_push.UNCONFIRMED, **_reason(state, reason)}  # MR.ERP 那边结果不明：公司后来改接 Express、断开了也一样（D-182）
     if state == contracts.HELD and mrerp_push.handles(row.company):
-        # 账本是 MR.ERP（功能开着才有）：结果不明不再推、要人选先选，其余如实写原因
-        if reason.startswith(mrerp_contracts.UNKNOWN):
-            return {"status": direct_push.UNCONFIRMED, **_reason(state, reason)}
+        # 账本是 MR.ERP（功能开着才有）：要人选先选，其余如实写原因
         if reason == mrerp_contracts.CHOICE:
             return {"status": direct_push.NEEDS_CHOICE, **_reason(state, reason)}
         missing = target.mrerp_no_book(row.company, row.get("day")) if reason == contracts.NO_BOOK else ""
@@ -904,7 +904,7 @@ def resolve_push_result(tool_input) -> str:
             out.update(company=row.company, company_title=_company_title(row.company))
         return direct_push.dumps(out)
     # 账本是 MR.ERP、停在结果不明（同 :func:`_outcome` 的判法；单据弹窗 `api._mrerp_unknown` 同一判据）
-    mrerp_unknown = row.ledger_state == contracts.HELD and mrerp_push.handles(row.company) \
+    mrerp_unknown = row.ledger_state == contracts.HELD \
         and str(row.ledger_reason or "").startswith(mrerp_contracts.UNKNOWN)
     job = _job(row)
     if not mrerp_unknown and not (job and jobs.unknown(job)):

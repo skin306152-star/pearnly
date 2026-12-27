@@ -417,12 +417,13 @@ class SwitchedOff(unittest.TestCase):
         self.assertEqual(DB.table("ERP Collection")["COL261116-AB12"]["status"], contracts.QUEUED)
 
     def test_every_branch_in_the_collection_service_asks_handles_first(self):
-        """Express 公司的收款一字不变：服务里每处 MR.ERP 分流都在 ``ledger.handles`` 之后（关着时它回假、不查库）。"""
+        """Express 公司的收款一字不变：服务里每处 MR.ERP 分流都在 ``ledger.handles`` 之后（关着时它回假、不查库）。
+        例外：结果停在 MR.ERP 那边的（``ledger.unknown`` 只看这一笔自己的原因、不查库，``resolve_unknown`` 跟在它后面）不论公司此刻接哪种账本都由人核对（D-182）。"""
         source = (ERP / "collection/service.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and \
-                    getattr(node.func.value, "id", "") == "ledger" and node.func.attr not in ("handles", "voided", "voided_facts"):
+                    getattr(node.func.value, "id", "") == "ledger" and node.func.attr not in ("handles", "voided", "voided_facts", "unknown", "resolve_unknown"):
                 with self.subTest(call=ast.unparse(node)):
                     fn = next(f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)
                               and f.lineno <= node.lineno <= f.end_lineno)

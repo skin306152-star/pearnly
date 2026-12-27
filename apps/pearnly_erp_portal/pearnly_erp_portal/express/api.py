@@ -81,7 +81,11 @@ LEDGER_EXPRESS, LEDGER_MRERP = "express", mrerp_contracts.LEDGER_MRERP
 def doc_ledger(row) -> str:
     """单据账本弹窗按哪本账：这家公司账本是 MR.ERP（`mrerp.push.handles`：开关开着、公司选了 MR.ERP 账套）回 ``mrerp``，其余
     ``express``。公司接入第 3 批加「账本来源」字段后只改这一处。"""
+    if _mrerp_unknown(row):
+        return LEDGER_MRERP  # 结果停在 MR.ERP 那边：公司后来改接 Express、断开了，也按 MR.ERP 问人核对、记结果（D-182）
     target = row.get("ledger_target") or ""
+    if target == LEDGER_MRERP and row.get("ledger_state") in (contracts.WRITTEN, contracts.MISMATCH):
+        return LEDGER_MRERP  # 已写进 MR.ERP 的（含写进去了、核对不一致的）：单号是 MR.ERP 的，不随公司改接改名
     if target == LEDGER_MRERP or (not target and mrerp_push.handles(row.company)):
         return LEDGER_MRERP if mrerp_push.handles(row.company) else LEDGER_EXPRESS
     return LEDGER_EXPRESS
@@ -120,7 +124,7 @@ def _mrerp_view(doctype, row):
 
 
 def _mrerp_unknown(row) -> bool:
-    return row.ledger_state == contracts.HELD and str(row.ledger_reason or "").startswith(mrerp_contracts.UNKNOWN)
+    return row.get("ledger_state") == contracts.HELD and str(row.get("ledger_reason") or "").startswith(mrerp_contracts.UNKNOWN)
 
 
 def _mrerp_retryable(row) -> bool:

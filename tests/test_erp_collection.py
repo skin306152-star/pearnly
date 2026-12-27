@@ -1308,6 +1308,19 @@ class ResultUnknown(Base):
         self.assertEqual(caught.exception.code, C.NOT_WITHDRAWABLE)
         self.assertEqual(self.jobs.rows["J-" + name]["status"], "manual")  # 撤回没动写账件
 
+    def test_a_result_unknown_in_mrerp_can_be_recorded_after_the_company_moved_to_express(self):
+        """D-182（12-28）：结果停在 MR.ERP 那边，公司后来改接 Express：照样说 MR.ERP、照样有地方记核对结果。"""
+        name = self.lost()
+        S.table("ERP Collection")[name].update(reason="mrerp.result_unknown: ERR_TECHNICAL", job=None)
+        view = service.status(name)
+        self.assertEqual((view["ledger"], view["checkable"], view["retryable"]), ("mrerp", True, False))
+        with self.assertRaises(C.CollectionError) as caught:
+            service.withdraw(name)   # 没核对以前不给撤（CC 的撤回也经这里）：撤了再录就可能重复
+        self.assertEqual(caught.exception.code, C.NOT_WITHDRAWABLE)
+        view = service.check_unknown(name, False)
+        self.assertEqual((view["status"], view["reason"], view["checkable"]), (C.FAILED, "mrerp.confirmed_not_entered", False))
+        self.assertEqual(service.withdraw(name)["status"], C.WITHDRAWN)   # 核对过没有入账：能撤回重录
+
     def test_when_that_computer_cannot_check_a_person_is_asked_and_the_answer_is_recorded(self):
         """用户 12-24：原来那台电脑核不了（关着、移除…）的问人「没有入账 / 已入账」，不给「重试」；别的电脑不代核。"""
         for entered, status, docnum in ((True, C.WRITTEN, "RE1"), (False, C.FAILED, "")):

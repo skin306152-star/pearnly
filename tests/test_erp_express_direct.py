@@ -6462,6 +6462,12 @@ class ExpressWaiting(PushModule):
             self.assertEqual(api.doc_ledger(Row(company="CO-1", ledger_target="express")), "express")
         with mock.patch.object(api.mrerp_push, "handles", lambda company: False):  # 开关关着 / 公司不是 MR.ERP 账本
             self.assertEqual(api.doc_ledger(Row(company="CO-1", ledger_target="mrerp")), "express")
+            # 结果停在 MR.ERP 那边的：公司后来改接 Express、断开了，也按 MR.ERP 问人核对（D-182）
+            self.assertEqual(api.doc_ledger(Row(company="CO-1", ledger_target="mrerp", ledger_state=E.HELD, ledger_reason="mrerp.result_unknown: X")), "mrerp")
+            for state in (E.WRITTEN, E.MISMATCH):  # 写进去了的：单号仍是 MR.ERP 的
+                self.assertEqual(api.doc_ledger(Row(company="CO-1", ledger_target="mrerp", ledger_state=state, ledger_docnum="PG1")), "mrerp")
+            view = self.view(ledger_target="mrerp", ledger_job=None, ledger_state=E.HELD, ledger_reason="mrerp.result_unknown: X")
+            self.assertEqual((view["ledger"], view["can_check"], view["can_retry"]), ("mrerp", True, False))
             self.assertEqual(api.doc_ledger(Row(company="CO-1")), "express")
 
     def mrerp_view(self, **values):

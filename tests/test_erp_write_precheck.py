@@ -865,6 +865,19 @@ class Access(Precheck):
             out = self.precheck.check("CO-1", ["P:PI-1"])
         self.assertEqual(out["documents"], [{"doc_id": "P:PI-1", "state": card.NOT_WRITABLE, "reason": E.DISCONNECTED, "reason_text": DETACHED}])
 
+    def test_a_result_left_unknown_in_mrerp_is_never_offered_for_express(self):
+        """D-182（12-28）：结果停在 MR.ERP「结果不明」，公司后来改接 Express、或断开了：判定照样说结果不明，不当成能写进 Express。"""
+        self.rows()
+        fake.STATE.db.table(self.push.PURCHASE)["PI-1"].update(ledger_state=E.HELD, ledger_job=None, ledger_target="mrerp",
+                                                               ledger_reason="mrerp.result_unknown: ERR_TECHNICAL")
+        for linked in (1, 0):
+            fake.STATE.db.table("ERP Company")["CO-1"]["express_enabled"] = linked
+            with mock.patch.object(self.precheck.guard, "has", lambda capability, user=None: True), \
+                    mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
+                    mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]):
+                found, = self.precheck.check("CO-1", ["P:PI-1"])["documents"]
+            self.assertEqual((found["state"], found["reason"]), (card.UNKNOWN, "mrerp.result_unknown"), linked)
+
     def test_document_states_for_written_queued_and_unknown(self):
         self.rows()
         docs = fake.STATE.db.table(self.push.PURCHASE)

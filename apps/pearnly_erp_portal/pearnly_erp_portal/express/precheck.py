@@ -558,6 +558,11 @@ def effect_of(found) -> dict:
     return {"effect": shown} if shown else {}
 
 
+def left_unknown(head) -> bool:
+    """单据的结果停在 MR.ERP「结果不明」（不论公司此刻接哪种账本、还接没接，D-182）。"""
+    return head["ledger_state"] == contracts.HELD and str(head.get("ledger_reason") or "").startswith(mrerp_contracts.UNKNOWN)
+
+
 def document_view(doc_id, doctype, name, found=None, stored=None, limit="") -> dict:
     """卡片的一张单（`write_precheck.contracts.merge` 的输入）。已写进去的、已在别的写账件里的不再判；上次结果不明的要人核对。
     ``limit``：代录对话里这张代录录不了的原因码（:func:`_operator_limits`）——如实说，不出题。"""
@@ -567,6 +572,8 @@ def document_view(doc_id, doctype, name, found=None, stored=None, limit="") -> d
         view["party"] = head["party"]
     if head["ledger_state"] in (contracts.WRITTEN, contracts.HANDLED):
         return {**view, "state": card.NOT_WRITABLE, "reason": WRITTEN}
+    if left_unknown(head):
+        return {**view, "state": card.UNKNOWN, "reason": mrerp_contracts.UNKNOWN}  # 可能已在 MR.ERP 里：公司后来改接 Express 也不当成能写（D-182）
     job = jobs.find_by_name(head["ledger_job"]) if head["ledger_job"] else None
     if head["ledger_state"] == contracts.HELD and head.get("ledger_reason") == contracts.MOVED_DURING_WRITE:
         # 迟到写成转人工：已写进 Express（单号在单据上），交人在 Express 里处理；不进「核对已入账 / 没入账」那一档（那个出口对它走不通）
@@ -978,7 +985,7 @@ def _check(company, doc_ids) -> dict:
                 continue
             documents.append(mrerp_view(doc_id, *found))
             continue
-        if not linked:
+        if not linked and not left_unknown(_head(*found)):  # loop-query: 公司断开了才看，一批有上限（同上收单记录）
             documents.append({"doc_id": doc_id, "state": card.NOT_WRITABLE, "reason": contracts.DISCONNECTED})
             continue
         documents.append(document_view(doc_id, *found, stored=stored, **({"limit": held[doc_id]} if doc_id in held else {})))

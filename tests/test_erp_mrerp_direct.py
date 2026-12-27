@@ -625,6 +625,10 @@ class SwitchedOn(unittest.TestCase):
             self.assertEqual((saved["ledger_state"], saved["ledger_reason"]), ("held", contracts.CONFIRMED_NOT_ENTERED))
             self.assertEqual(push.send(PURCHASE, "PUR-1"), {"status": "sent"})  # 没有入账：照常再推
             self.assertEqual(len(audits), 2)
+            with mock.patch.object(push, "handles", lambda company: False):  # 公司后来改接了 Express、或断开了：核对结果照样有地方记（D-182）
+                doc(ledger_state="held", ledger_target="mrerp", ledger_reason=contracts.UNKNOWN + ": ERR_TECHNICAL")
+                self.assertTrue(push.resolve_unknown(PURCHASE, "PUR-1", True, "PG691128-000008"))
+                self.assertEqual(DB.table(PURCHASE)["PUR-1"]["ledger_docnum"], "PG691128-000008")
             doc(ledger_state="held", ledger_target="mrerp", ledger_reason=contracts.UNKNOWN)
             with self.assertRaises(ValueError):
                 push.resolve_unknown(PURCHASE, "PUR-1", "yes")  # 只收布尔（同 Cowork）
