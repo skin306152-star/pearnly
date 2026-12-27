@@ -876,10 +876,10 @@ channel = "desk"
 ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-collections:erp.collection.slips.download"
-where = "「销售 → 收款」页头「下载收款凭证」（用户 12-23）：弹窗选收款日期、录入日期、收款员（任意组合），后台打一个压缩包：汇总表（收款、发票、付款三张表，和原来的「导出」一样全，12-27）+ 以 Express 单号命名的凭证；列表正按搜索、状态、来源筛着时照列表的条件下；与列表同一范围：收款员只有自己录的，主账号与勾了「看全部记录」的是全部"
+where = "「销售 → 收款」页头「下载收款凭证」（用户 12-23）：弹窗选收款日期、录入日期、收款员、状态、来源（任意组合），后台打一个压缩包：汇总表（收款、发票、付款三张表，和原来的「导出」一样全，12-27）+ 以 Express 单号命名的凭证；只由弹窗里选的决定，不带列表上的搜索与筛选（用户 12-27）；与列表同一范围：收款员只有自己录的，主账号与勾了「看全部记录」的是全部"
 cc_na = "只在网页做（用户 12-23 没要 CC 与 LINE；评估 2026-12-23-collections-download 第 4 节）"
 parts = ["exports"]
-tests = ["unit:tests/test_erp_collection.py::test_the_slips_download_takes_the_same_rows_as_the_list", "unit:tests/test_erp_collection_slips.py::test_every_slip_is_in_the_archive_under_the_name_the_sheet_says", "unit:tests/test_erp_collection_slips.py::test_the_list_has_every_column_the_old_export_had", "unit:tests/test_erp_collection_slips.py::test_every_invoice_and_every_method_has_its_own_line", "unit:tests/test_exports_stepped.py::test_it_gives_way_every_few_seconds_and_goes_on_where_it_stopped", "flow:erp.collection.slips"]
+tests = ["unit:tests/test_erp_collection.py::test_the_slips_download_takes_the_same_rows_as_the_list", "unit:tests/test_erp_collection_slips.py::test_every_slip_is_in_the_archive_under_the_name_the_sheet_says", "unit:tests/test_erp_collection_slips.py::test_the_list_has_every_column_the_old_export_had", "unit:tests/test_erp_collection_slips.py::test_every_invoice_and_every_method_has_its_own_line", "unit:tests/test_erp_collection_slips.py::test_only_what_the_dialog_shows_narrows_the_download", "unit:tests/test_exports_stepped.py::test_it_gives_way_every_few_seconds_and_goes_on_where_it_stopped", "flow:erp.collection.slips"]
 
 [[row]]
 id = "erp.desk.pearnly-company"

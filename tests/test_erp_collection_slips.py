@@ -128,24 +128,30 @@ class Slips(unittest.TestCase):
 
     def test_a_control_character_does_not_stop_the_archive(self):
         with patch.dict(INVOICES, {"COL1": [("IV1\x0b", None, 1, 1, "S\x001")]}):
-            sheets = self.lines({"q": "a\x0bb"})
+            sheets = self.lines()
         self.assertEqual((sheets["Invoices"][1][1], sheets["Invoices"][1][5]), ("IV1", "S1"))
-        self.assertIn(("Search", "ab"), [(line[0], line[2]) for line in sheets["Collection List"]])
 
     def test_the_amounts_add_up_to_the_cent(self):
         rows = [row(f"C{n}", cash=0.1, total=0.1) for n in range(3)]
         self.assertEqual(V._by_method(rows, {item.name: [] for item in rows}), [["Cash", 3, 0, Decimal("0.3")]])
 
-    def test_the_conditions_from_the_list_are_written_at_the_top(self):
-        self.assertEqual(V._filters({}), [])
-        self.assertEqual(V._filters({"q": "ABC", "status": "failed", "source": "line"}),
-                         [("Search", "ABC"), ("Status", "Failed"), ("Source", "erp.collection.source.line")])
-        asked = json.dumps([["status", "not in", ["failed", "withdrawn"]], ["status", "in", [contracts.RESULT_UNKNOWN_STATUS]],
-                            ["source", "!=", "cc"], ["source", "is", "set"], ["total", ">", "1"]])
-        self.assertEqual(V._filters({"conditions": asked}),
-                         [("Status", "≠ Failed, Cancelled"), ("Status", contracts.RESULT_UNKNOWN), ("Source", "≠ erp.collection.source.cc"), ("Source", "≠ -")])
-        left = {line[0]: line[2] for line in self.lines({"status": "failed"})["Collection List"][:11]}
-        self.assertEqual((left["Status"], left["Collections"]), ("Failed", 8))
+    def test_the_status_and_source_picked_are_written_at_the_top(self):
+        top = lambda params: {line[0]: line[2] for line in self.lines(params)["Collection List"][:12]}  # noqa: E731
+        self.assertEqual([top({})[key] for key in ("Collector", "Status", "Source", "Collections")], ["All", "All", "All", 8])
+        picked = top({"status": [contracts.QUEUED, contracts.WRITING], "source": "line"})
+        self.assertEqual((picked["Status"], picked["Source"]), ("Entering", "erp.collection.source.line"))  # 同一个词只写一次
+
+    def test_only_what_the_dialog_shows_narrows_the_download(self):
+        # 列表上的搜索与筛选不带进来（用户 12-27）；状态、来源只认列表筛选里有的
+        shown = {"date_from": "2026-12-22", "status": ["queued", "writing"], "source": "web"}
+        self.assertEqual(V.chosen({**shown, "collector": "", "q": "X", "conditions": '[["status","=","failed"]]', "company": "B"}), shown)
+        self.assertEqual(V.chosen(None), {})
+        for wrong in ({"status": "nope"}, {"status": ["queued", {"a": 1}]}, {"source": "pos"}):
+            with self.subTest(wrong=wrong), self.assertRaises(frappe.ValidationError):
+                V.chosen(wrong)
+        doctype = Path(V.__file__).parents[1] / "pearnly_erp_portal/doctype/erp_collection/erp_collection.json"
+        options = {field["fieldname"]: (field.get("options") or "").split("\n") for field in json.loads(doctype.read_text(encoding="utf-8"))["fields"]}
+        self.assertEqual((set(options["status"]), set(options["source"])), (set(contracts.STATUS_WORDS), set(contracts.SOURCES)))
 
     def test_what_is_said_about_each_collection(self):
         notes = {item.name: V.note(item, PAYMENTS[item.name]) for item in ROWS}
@@ -181,7 +187,7 @@ class Slips(unittest.TestCase):
         with patch.object(store, "read", lambda ref: b"x"):
             _state, pack = self.pack({"date_from": "2026-12-22", "date_to": "2026-12-22", "collector": "a@x"})
         lines = list(self.sheet(pack).iter_rows(values_only=True))
-        left = {line[0]: line[2] for line in lines[:10]}
+        left = {line[0]: line[2] for line in lines[:12]}
         self.assertEqual((left["Collection Date"], left["Entry Date"], left["Collector"], left["Downloaded By"]),
                          ("2026-12-22", "All", "a@x", "me@x"))
         self.assertEqual((left["Collections"], left["Transfer Slips"], left[V.CASH_ONLY], left[V.MISSING]), (8, 7, 1, 1))
