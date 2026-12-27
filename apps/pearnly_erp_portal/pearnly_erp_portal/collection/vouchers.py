@@ -1,5 +1,6 @@
 """下载收款凭证（网页「收款」页头按钮，用户 12-23）：按录入日期 / 收款日期 / 收款员选一批收款，打一个压缩包——全部凭证（文件名是
-Express 单号）和一张清单。清单一条收款一行，写明每条有没有凭证、没有的是现金还是缺；取数与权限同列表（`records.query`）。
+Express 单号）和一份清单。清单一条收款一行，写明每条有没有凭证、没有的是现金还是缺，另两张表是各张发票与各种收款方式（原来单独的
+「导出」有的都在这里，用户 12-27）；取数与权限同列表（`records.query`）。
 """
 import base64
 import contextvars
@@ -9,15 +10,17 @@ import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from copy import copy
+from decimal import Decimal
 from io import BytesIO
 
 import frappe
 from frappe import _
 
 from pearnly_core.account.names import display_name, display_names
+from pearnly_core.desk import list_filters
 from pearnly_core.exports import print_setup
 
-from pearnly_erp_portal.collection import contracts, records
+from pearnly_erp_portal.collection import contracts, records, texts
 from pearnly_erp_portal.masters import company as companies
 
 READERS = 4  # 同时取几张：原件在甲骨文，等的是网络
@@ -26,6 +29,18 @@ GIVE_UP_SECONDS = 15  # 一张已经等了这么久还取不到就不再试：�
 # 一条收款的凭证情况：汇总表最上面的数量与每行的「凭证说明」
 ATTACHED, PARTLY_CASH, CASH_ONLY, MISSING, NOTHING = ("Transfer, {0} slips", "Transfer, {0} slips; cash part has none", "Cash, no slip",
                                                       "Transfer without a slip", "No amount received, no slip")
+
+
+INVOICE_CHUNK = 500  # 发票明细一次取几条收款的
+MONEY = '#,##0.00;-#,##0.00;""'  # 没用到的方式留空，一眼看出是哪种
+# 另两张表（列与次序同原来的「导出」）：(字段, 列头, 宽)
+INVOICES = (("docnum", "Invoice No", 20), ("invoice_date", "Invoice Date", 12), ("remaining", "Outstanding Amount", 16), ("amount", "Amount", 14),
+            ("salesman", "Salesman", 18))
+PAYMENTS = (("prefix", "Prefix", 10), ("type_name", "Collection Method", 32), ("amount", "Amount", 14))
+
+
+def _money(value) -> Decimal:
+    return Decimal(str(value or 0))
 
 
 def _value(value):
@@ -64,6 +79,20 @@ def selected(params=None):
                                limit_page_length=0):
         payments[item.parent].append(item)
     return rows, payments
+
+
+def _invoices(rows):
+    """``(收款编号, 发票行)``，次序同清单；分批取。"""
+    for start in range(0, len(rows), INVOICE_CHUNK):
+        names = [row.name for row in rows[start:start + INVOICE_CHUNK]]
+        found = {name: [] for name in names}
+        for item in frappe.get_all("ERP Collection Invoice",  # loop-query: 一批一条查询，一批 INVOICE_CHUNK 条收款；bounded: 只取这一批收款的
+                                   filters={"parent": ["in", names]}, fields=["parent", *(key for key, _label, _width in INVOICES)],
+                                   order_by="parent, idx", limit_page_length=0):
+            found[item.parent].append(item)
+        for name in names:
+            for item in found[name]:
+                yield name, item
 
 
 def total(params=None, company=None) -> int:
@@ -114,8 +143,8 @@ def _by_method(rows, payments) -> list:
     """各收款方式的 ``[名称, 几条, 几张凭证, 金额]``：现金在前、各种转账、折扣在后。"""
     totals = {}
     for row in rows:
-        parts = [(("0", _("Cash")), 0, row.cash)] if row.cash else []
-        parts += [(("2" if item.role == contracts.DISCOUNT else "1", item.type_name or item.prefix), int(bool(item.voucher)), item.amount)
+        parts = [(("0", _("Cash")), 0, _money(row.cash))] if row.cash else []
+        parts += [(("2" if item.role == contracts.DISCOUNT else "1", item.type_name or item.prefix), int(bool(item.voucher)), _money(item.amount))
                   for item in payments[row.name]]
         for key, slips, amount in parts:
             one = totals.setdefault(key, [0, 0, 0])
@@ -123,8 +152,24 @@ def _by_method(rows, payments) -> list:
     return [[key[1], *values] for key, values in sorted(totals.items())]
 
 
-def _top(sheet, params, rows, payments, notes):
-    """最上面：左边是公司、条件、下载人与时间、四个数量；右边是各收款方式的金额小计与合计。"""
+def _filters(params) -> list:
+    """跟着列表来的条件 ``[(名称, 写法)]``：搜索、状态、来源（下载弹窗里也写着，`collections.js` 的 ``listed_text``）；没有就不占行。"""
+    status = lambda value: _(contracts.STATUS_WORDS.get(value, value))  # noqa: E731
+    source = lambda value: _(f"erp.collection.source.{value}")  # noqa: E731
+    known = {"status": (_("Status"), status), "source": (_("Source"), source), "collector": (_("Collector"), display_name)}
+    out = [(_("Search"), str(params["q"]))] if params.get("q") else []
+    picked = [[field, "=", params[field]] for field in ("status", "source") if params.get(field)]
+    for field, operator, value in picked + list_filters.conditions(params.get("conditions"), {field: field for field in known}):
+        label, word = known[field]
+        if operator == "is":  # 有没有填：没填写作「-」
+            operator, value = "!=" if value == "set" else "=", ""
+        said = ", ".join(word(item) if item else "-" for item in (value if isinstance(value, list) else [value]))
+        out.append((label, {"=": "", "in": "", "!=": "≠ ", "not in": "≠ "}.get(operator, f"{operator} ") + said))
+    return out
+
+
+def _top(sheet, params, rows, payments, notes, right_at):
+    """最上面：左边是公司、条件、下载人与时间、四个数量；右边（从第 ``right_at`` 列起）是各收款方式的金额小计与合计。"""
     from openpyxl.styles import Alignment, Font
 
     bold, alert = Font(bold=True), Font(bold=True, color="B42318")
@@ -132,7 +177,7 @@ def _top(sheet, params, rows, payments, notes):
     left = ((_("Collection Date"), _span(params.get("date_from"), params.get("date_to"))),
             (_("Entry Date"), _span(params.get("entry_from"), params.get("entry_to"))),
             (_("Collector"), display_name(params["collector"]) if params.get("collector") else _("All")),
-            (_("Downloaded By"), display_name(frappe.session.user)),
+            *_filters(params), (_("Downloaded By"), display_name(frappe.session.user)),
             (_("Download Time"), frappe.utils.format_datetime(frappe.utils.now_datetime(), "yyyy-MM-dd HH:mm")),
             (_("Collections"), len(rows)), (_("Transfer Slips"), slips),
             (_(CASH_ONLY), notes.count(CASH_ONLY)), (_(MISSING), notes.count(MISSING)))
@@ -150,21 +195,21 @@ def _top(sheet, params, rows, payments, notes):
     gone = [row for row in rows if row.status == contracts.WITHDRAWN]
     count = lambda some: sum(1 for row in some for item in payments[row.name] if item.voucher)  # noqa: E731
     right = [[_("Collection Method"), _("Collections"), _("Transfer Slips"), _("Amount")], *_by_method(live, payments),
-             [_("Total"), len(live), count(live), sum(row.total for row in live)]]
+             [_("Total"), len(live), count(live), sum(_money(row.total) for row in live)]]
     if gone:
-        right.append([_(contracts.STATUS_WORDS[contracts.WITHDRAWN]), len(gone), count(gone), sum(row.total for row in gone)])
+        right.append([_(contracts.STATUS_WORDS[contracts.WITHDRAWN]), len(gone), count(gone), sum(_money(row.total) for row in gone)])
     total = 1 + len(right) - (1 if gone else 0)
     for number, values in enumerate(right, 2):
-        for column, value in zip((6, 7, 8, 9), (values[0], values[1], values[2], values[3])):
+        for column, value in enumerate(values, right_at):
             cell = sheet.cell(number, column, _value(value))
             cell.border = _border()
             if number in (2, total):
                 cell.font = bold
             if number == 2:
                 cell.fill = _grey()
-            elif column == 9:
+            elif column == right_at + 3:
                 cell.number_format = "#,##0.00"
-            if column > 6:
+            if column > right_at:
                 cell.alignment = Alignment(horizontal="right")
     return max(line, 1 + len(right))
 
@@ -192,9 +237,10 @@ def workbook(params, rows, payments, names) -> bytes:
     alert, alert_font = PatternFill("solid", fgColor="FDE2E2"), Font(bold=True, color="B42318")
     head = (("docnum", "MR.ERP No." if records.mrerp_books() else "Express No.", 16), ("name", "ID", 18),
             ("doc_date", "Collection Date", 12), ("creation", "Entry Date", 12), ("collector_name", "Collector", 15),
-            ("customer_name", "Customer Name", 32), ("invoice_summary", "Invoices", 34), ("cash", "Cash", 13),
-            ("transfer", "Bank Transfer", 14), ("discount", "Discount", 11), ("total", "Total", 13), ("slips", "Slip Count", 9),
-            ("files", "File Name", 22), ("note", "Slips", 34), ("state", "Status", 11))
+            ("source", "Source", 9), ("customer", "Customer Code", 14), ("customer_name", "Customer Name", 32), ("invoice_summary", "Invoices", 34), ("cash", "Cash", 13),
+            ("transfer", "Bank Transfer", 14), ("discount", "Discount", 11), ("method_summary", "Collection Method", 26), ("total", "Total", 13), ("slips", "Slip Count", 9),
+            ("files", "File Name", 22), ("note", "Slips", 34), ("state", "Status", 11),
+            ("reason", "Reason", 34), ("book_label", "Account Set", 22))
     # openpyxl 每设一次样式都要整份算一遍哈希，一万条要 20 秒：每列每种样子只设一次，其余格照抄
     styles = {}
     bold, edge, grey = Font(bold=True), _border(), _grey()
@@ -203,7 +249,8 @@ def workbook(params, rows, payments, names) -> bytes:
     sheet = book.active
     sheet.title = _("Collection List")[:31]
     kinds = {row.name: note(row, payments[row.name]) for row in rows}
-    header = _top(sheet, params or {}, rows, payments, list(kinds.values())) + 2
+    header = _top(sheet, params or {}, rows, payments, list(kinds.values()),
+                  next(index for index, column in enumerate(head, 1) if column[0] == "customer_name")) + 2
     for index, (_key, label, width) in enumerate(head, 1):
         cell = sheet.cell(header, index, _(label))
         cell.font, cell.fill, cell.border = bold, grey, edge
@@ -213,7 +260,10 @@ def workbook(params, rows, payments, names) -> bytes:
     for line, row in enumerate(rows, header + 1):
         files, kind = [names[item.voucher] for item in payments[row.name] if item.voucher], kinds[row.name]
         found = {**row, "collector_name": collectors_named.get(row.collector) or row.collector, "creation": row.creation.date(),
-                 "note": _(kind).format(len(files)), "slips": len(files), "files": "\n".join(files), "state": _state(row)}
+                 "note": _(kind).format(len(files)), "slips": len(files), "files": "\n".join(files), "state": _state(row),
+                 "source": _(f"erp.collection.source.{row.source}") if row.source else "",
+                 "reason": texts.reason(row.reason),  # 同收款页弹窗：按码给四语，不写电脑回的原文（12-03 NLT）
+                 **{key: _money(row.get(key)) for key in ("cash", "transfer", "discount", "total")}}
         for index, (key, _label, _width) in enumerate(head, 1):
             cell = sheet.cell(line, index, _value(found.get(key)))
             ready = styles.get((key, kind == MISSING))
@@ -221,9 +271,9 @@ def workbook(params, rows, payments, names) -> bytes:
                 cell._style = copy(ready)
                 continue
             cell.border = edge
-            cell.alignment = wrapped if key in ("customer_name", "invoice_summary", "note", "files") else plain
+            cell.alignment = wrapped if key in ("customer_name", "invoice_summary", "method_summary", "note", "files", "reason", "book_label") else plain
             if key in ("cash", "transfer", "discount", "total"):
-                cell.number_format = '#,##0.00;-#,##0.00;""'  # 没用到的方式留空，一眼看出是哪种
+                cell.number_format = MONEY
             elif key in ("doc_date", "creation"):
                 cell.number_format = "yyyy-mm-dd"
             if kind == MISSING:
@@ -233,10 +283,37 @@ def workbook(params, rows, payments, names) -> bytes:
             styles[key, kind == MISSING] = cell._style
     sheet.auto_filter.ref = f"A{header}:{get_column_letter(len(head))}{header + len(rows)}"
     sheet.freeze_panes = f"B{header + 1}"
+    _lines(book, _("Invoices"), INVOICES, _invoices(rows))
+    _lines(book, _("Payments"), PAYMENTS, ((row.name, item) for row in rows for item in payments[row.name]))
     print_setup.fit(book)
     out = BytesIO()
     book.save(out)
     return out.getvalue()
+
+
+def _lines(book, title, columns, found):
+    """一张明细表：每行第一格是收款编号，对得回清单。"""
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+
+    sheet = book.create_sheet(title[:31])
+    for index, (label, width) in enumerate([("Collection", 18), *((label, width) for _key, label, width in columns)], 1):
+        cell = sheet.cell(1, index, _(label))
+        cell.font, cell.fill, cell.border = Font(bold=True), _grey(), _border()
+        sheet.column_dimensions[get_column_letter(index)].width = width
+    styles = {}  # 同上：每列的样子只设一次
+    for line, (name, item) in enumerate(found, 2):
+        sheet.cell(line, 1, name)
+        for index, (key, _label, _width) in enumerate(columns, 2):
+            money = key in ("remaining", "amount")
+            cell = sheet.cell(line, index, _money(item.get(key)) if money else _value(item.get(key)))
+            if index in styles:
+                cell._style = copy(styles[index])
+            elif money or key == "invoice_date":
+                cell.number_format = "#,##0.00" if money else "yyyy-mm-dd"
+                styles[index] = cell._style
+    sheet.freeze_panes = "B2"
+    sheet.auto_filter.ref = sheet.dimensions
 
 
 def _label(params) -> str:

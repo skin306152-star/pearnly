@@ -301,15 +301,33 @@
 			});
 		}
 
+		// 列表现在的搜索、状态、来源写成给人看的几行（写法同清单最上面，`collection.vouchers._filters`）；没有就是空
+		const listed_text = params => {
+			const known = {status: [__("Status"), status_label], source: [__("Source"), source_label]};
+			const rows = params.q ? [`${__("Search")}: ${params.q}`] : [];
+			const picked = ["status", "source"].filter(field => params[field]).map(field => [field, "=", params[field]]);
+			for (let [field, operator, value] of [...picked, ...JSON.parse(params.conditions || "[]")]) {
+				if (!known[field]) continue;
+				const [label, word] = known[field];
+				if (operator === "is") [operator, value] = [value === "set" ? "!=" : "=", ""];
+				const sign = {"=": "", in: "", "!=": "≠ ", "not in": "≠ "}[operator] ?? `${operator} `;
+				rows.push(`${label}: ${sign}${[].concat(value).map(item => word(item) || "-").join(", ")}`);
+			}
+			return rows.map(row => p.escape(row)).join("<br>");
+		};
+
 		// 下载收款凭证（用户 12-23）：几个条件任意组合，清空就是不限，填了的同时满足；每次打开日期都是当天、收款员「全部」，不带页头的筛选。
+		// 列表正在搜索或按状态、来源筛选时（弹窗里没有这几格）：弹窗写明这些条件，日期与收款员也照列表现在的填，下到的就是列表上这些（用户 12-27）。
 		// 一条都没有就在弹窗里说，不出空包；打包在后台做，做完自动下载（`p.export_file`）
 		function download_slips() {
 			// 改了一种日期，另一种还是打开时的当天（没动过）就清空：两种要同时满足，留着当天会一条都选不到（用户 12-23）
 			const today = frappe.datetime.get_today(), touched = new Set();
+			const listed = parameters(), narrowed = listed_text(listed);
+			const first = key => (narrowed ? listed[key] || "" : key === "collector" ? "" : today);
 			let clearing = false;
 			const picked = basis => {
 				// 框架填默认值也会叫到这里：两格都还是当天就不算人改过
-				if (clearing || !dialog || ["from", "to"].every(end => dialog.get_value(`${basis}_${end}`) === today)) return;
+				if (narrowed || clearing || !dialog || ["from", "to"].every(end => dialog.get_value(`${basis}_${end}`) === today)) return;
 				touched.add(basis);
 				const other = basis === "date" ? "entry" : "date";
 				if (touched.has(other)) return;
@@ -318,18 +336,20 @@
 				Promise.all(["from", "to"].map(end => dialog.set_value(`${other}_${end}`, ""))).finally(() => {clearing = false;});
 			};
 			const pair = basis => {
-				const [from, to] = p.trade.day_pair([`${basis}_from`, `${basis}_to`], () => ({default: today, change: () => picked(basis)}));
+				const [from, to] = p.trade.day_pair([`${basis}_from`, `${basis}_to`], name => ({default: first(name), change: () => picked(basis)}));
 				return [from, {fieldtype: "Column Break"}, to];
 			};
 			let dialog = null;
 			dialog = p.dialog(t("erp.collection.slips.download"), [
+				...(narrowed ? [{fieldtype: "HTML", fieldname: "listed", options: `<div class="text-muted">${narrowed}</div>`}] : []),
 				{fieldtype: "Section Break", label: __("Collection Date")}, ...pair("date"),
 				{fieldtype: "Section Break", label: __("Entry Date")}, ...pair("entry"),
 				{fieldtype: "Section Break"},
-				{fieldtype: "Select", fieldname: "collector", label: __("Collector"), default: "all",
+				{fieldtype: "Select", fieldname: "collector", label: __("Collector"), default: first("collector") || "all",
 					options: [{value: "all", label: __("All")}, ...staff]},
 			], t("erp.collection.slips.action"), async values => {
-				const params = {...values, collector: values.collector === "all" ? undefined : values.collector};
+				const params = {q: listed.q, status: listed.status, source: listed.source, conditions: listed.conditions,
+					...values, collector: values.collector === "all" ? undefined : values.collector};
 				dialog.clear_alert();
 				if (!(await p.call(api + "api_collections", {params, limit: 1})).total) {
 					dialog.set_alert(p.escape(__("Nothing to show")), "warning");

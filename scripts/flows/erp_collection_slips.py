@@ -3,6 +3,8 @@
 页面（收款员；电脑与手机宽度各一遍）：列表上方选收款日期 / 录入日期、填开始与结束两格——同一天只出那一天、录入日期按整天算、
 清空后恢复；页头【下载收款凭证】→ 弹窗打开时四格日期都是当天、收款员「全部」，改了收款日期，没动过的录入日期自动清空；按收款日期、
 录入日期、收款员各下一次、组合一次，收款员「全部」一次，一条都没有就在弹窗里说、不出包。每个包都解开，图名与内容、汇总表的行数逐一核对。
+清单与原来单独的「导出」一样全（用户 12-27）：三张表的列逐列核对，内容逐格核对。列表按状态筛选、按单号搜索时，弹窗写明条件，下到的就是列表上那几条。
+另有一天 1200 条（多过原来「导出」当场给的条数）：请求立刻返回、后台做完，三张表一行不少、次序一致。
 同几天里另有同事录的两笔（带凭证）：页面上的列表、收款员下拉、每个包都没有它们。
 之后按各人自己的登录会话真发请求：收款员与只勾了「团队管理」、没勾「看全部记录」的管理员只下得到自己的，点名要同事的一条都没有；主账号与勾了
 「看全部记录」的下得到全部，收款员下拉也是全部；每个人下到的与自己列表上看到的是同几条。
@@ -19,6 +21,7 @@ import sys
 import uuid
 import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collection_lib import COLLECTOR, PIXEL, restore, seed  # noqa: E402
@@ -42,6 +45,14 @@ ROWS = {
     "managers": ("2026-02-12", "2026-02-12 08:00:00", MANAGER, "RET7", 0, 1, "written"),
 }
 OWN = [key for key, row in ROWS.items() if row[2] == COLLECTOR]
+BULK_DAY, BULK = "2026-02-20", 1200
+# 三张表的列（zh）：清单含原「导出」的 16 列（其中「附件」在清单里叫「凭证张数」），另两张与原来一字不差
+COLUMNS = {
+    "收款汇总": ["Express 单号", "ID", "收款日期", "录入日期", "收款员", "来源", "客户编号", "客户名称", "发票", "现金", "银行转账", "折扣金额", "收款方式", "总计",
+              "凭证张数", "文件名", "凭证说明", "状态", "原因", "账套"],
+    "发票": ["收款", "发票号码", "发票日期", "未付金额", "金额", "销售员"],
+    "付款": ["收款", "前缀", "收款方式", "金额"],
+}
 ALL_DAYS = {"date_from": "2026-02-10", "date_to": "2026-02-13"}
 
 
@@ -74,11 +85,27 @@ for index, (key, (day, entered, who, docnum, cash, slips, status)) in enumerate(
                     "customer": {params["customer"]!r}, "customer_name": "flow slips", "status": status, "draft_version": 1,
                     "docnum": docnum.replace("T", {tag.upper()!r}), "cash": cash, "transfer": 100 * slips, "total": total,
                     "voucher_count": slips, "invoice_summary": "IVFLOW", "payments": payments,
-                    "invoices": [{{"docnum": "IVFLOW", "remaining": total, "amount": total}}]}}).insert(ignore_permissions=True, set_name=name)
+                    "method_summary": "BBL" if slips else "", "book_label": "FLOWBOOK", "reason": "[E_FLOW] raw words" if status == "failed" else "",
+                    "invoices": [{{"docnum": "IVFLOW", "invoice_date": "2026-02-01", "remaining": total + 0.5, "amount": total - 1, "salesman": "S1"}},
+                                 {{"docnum": "IVFLOW2", "remaining": 1, "amount": 1}}]}}).insert(ignore_permissions=True, set_name=name)
     frappe.db.set_value("ERP Collection", name, {{"creation": entered, "owner": who}}, update_modified=False)  # 录入人就是收款员，同正式建法
     for file in files:
         frappe.db.set_value("File", file, {{"attached_to_doctype": "ERP Collection", "attached_to_name": name}}, update_modified=False)
     out[key] = name
+# 量大的一天：直接成批写库
+stamp, rows, children = "{BULK_DAY} 10:00:00", [], {{"ERP Collection Invoice": [], "ERP Collection Payment": []}}
+for n in range({BULK}):
+    name = "COLBULK{tag}".upper() + f"{{n:04}}"
+    rows.append((name, stamp, stamp, {OWNER!r}, {OWNER!r}, {params["company"]!r}, "{BULK_DAY}", {OWNER!r}, "web", {params["customer"]!r}, "flow bulk", "written",
+                 name, 0.1, 0.2, 0.3, "IVBULK"))
+    for doctype, fields in (("ERP Collection Invoice", ("IVBULK", 0.3)), ("ERP Collection Payment", ("BBL", 0.2))):
+        children[doctype].append((name + doctype[-7:], stamp, stamp, {OWNER!r}, {OWNER!r}, name, "ERP Collection",
+                                  "invoices" if doctype.endswith("Invoice") else "payments", 1, *fields))
+base = ["name", "creation", "modified", "owner", "modified_by"]
+frappe.db.bulk_insert("ERP Collection", [*base, "company", "doc_date", "collector", "source", "customer", "customer_name", "status", "docnum", "cash",
+                                         "transfer", "total", "invoice_summary"], rows)
+for doctype, field in (("ERP Collection Invoice", "docnum"), ("ERP Collection Payment", "type_name")):
+    frappe.db.bulk_insert(doctype, [*base, "parent", "parenttype", "parentfield", "idx", field, "amount"], children[doctype])
 frappe.db.commit()
 print(json.dumps({{"names": out, "collector_name": frappe.utils.get_fullname({COLLECTOR!r}), "exports": frappe.get_all("Pearnly Export", pluck="name", limit_page_length=0)}}))
 """)
@@ -95,6 +122,8 @@ for name in {list(params["names"].values())!r}:
     for child in ("ERP Collection Payment", "ERP Collection Invoice"):
         frappe.db.delete(child, {{"parent": name}})
     frappe.db.delete("ERP Collection", {{"name": name}})
+for doctype in ("ERP Collection Payment", "ERP Collection Invoice", "ERP Collection"):
+    frappe.db.delete(doctype, {{"name" if doctype == "ERP Collection" else "parent": ["like", "COLBULK{params["tag"].upper()}%"]}})
 # 本次打的包：当作已过期，走产品自己的清理
 frappe.db.set_value("Pearnly Export", {{"build_method": "pearnly_erp_portal.collection.vouchers.step"}},
                     "expires_at", "2020-01-01 00:00:00", update_modified=False)
@@ -134,6 +163,17 @@ const pack=async(d)=>{const real=HTMLAnchorElement.prototype.click;let href='';
 """
 
 
+# 原生筛选弹层：条件与值都经它自己的控件（同 `desk_list_one_day`）
+PICK = r"""
+const root=route=>[...document.querySelectorAll('.page-container')].find(e=>e.getAttribute('data-page-route')===route);
+const button=route=>[...(root(route)?.querySelectorAll('.filter-selector .filter-button:not(.filter-toggle)')||[])].find(e=>e.offsetParent);
+const pick=async(route,doctype,field,condition,value)=>{button(route).click(); await until(()=>document.querySelector('.filter-popover .filter-edit-area, .filter-popover .filter-box'));
+  await sleep(300); const f=window.fltr.filters.at(-1); f.set_field(doctype,field); f.filter_edit_area.find('.condition').val(condition).trigger('change'); await sleep(300);
+  await f.field.set_value(value); await sleep(300); document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true})); await sleep(900); await idle();};
+const clear=async route=>{const x=[...root(route).querySelectorAll('.filter-selector .filter-x-button')].find(e=>e.offsetParent); if(x) x.click(); await sleep(900); await idle();};
+"""
+
+
 def _download(changes):
     return HELP + f"""
 const d=await open(); if(!d) return {{error:'no dialog'}};
@@ -150,6 +190,92 @@ PACKS = {
     "三样组合": ({"date_from": "2026-02-10", "date_to": "2026-02-12", "entry_from": "2026-02-10", "entry_to": "2026-02-11",
               "collector": COLLECTOR}, ["slip", "cash", "two"]),
 }
+
+
+def _from_list(condition, status, search):
+    """列表先用原生筛选按状态筛好、再搜，打开弹窗，一格不改直接下；最后都清掉。"""
+    return HELP + PICK + f"""
+frappe.set_route('pearnly-collections'); await until(()=>pageOf('pearnly-collections')&&P().q&&button('pearnly-collections'), 25000); await idle(); await sleep(800);
+await clear('pearnly-collections'); await pick('pearnly-collections','ERP Collection','status',{json.dumps(condition)},{json.dumps(status)});
+if({json.dumps(search)}) await listed(()=>day(P().q,{json.dumps(search)}));
+await sleep(1000); await idle(); const rows=last();
+const d=await open(); if(!d) return {{error:'no dialog'}};
+const sent=values(d), said=d.fields_dict.listed?d.fields_dict.listed.$wrapper[0].innerText.trim():'', wide=document.documentElement.scrollWidth<=window.innerWidth+1;
+const out=await pack(d); if(d.display) d.hide(); await sleep(500);
+if({json.dumps(search)}) await listed(()=>day(P().q,'')); await clear('pearnly-collections'); return {{sent,said,wide,rows,...out}};"""
+
+
+def _listed_steps(params):
+    """步骤名 → ((状态的条件, 状态, 搜索), 弹窗里写的, 应有的几条)。"""
+    number = ROWS["two"][3].replace("T", params["tag"].upper())
+    return {
+        "列表只看失败的": (("=", "failed", ""), ["状态: 失败"], ["unwritten"]),
+        "列表搜单号且不看失败的": (("!=", "failed", number), [f"搜索: {number}", "状态: ≠ 失败"], ["two"]),
+    }
+
+
+def _grid(content) -> dict:
+    """xlsx → ``{表名: [[格子, …], …]}``，空格是空串（只用标准库）。"""
+    tag = lambda node: node.tag.rsplit("}", 1)[-1]  # noqa: E731
+    out = {}
+    with zipfile.ZipFile(io.BytesIO(content)) as book:
+        read = lambda name: ElementTree.fromstring(book.read(name))  # noqa: E731
+        shared = ["".join(t.text or "" for t in item.iter() if tag(t) == "t") for item in read("xl/sharedStrings.xml")]
+        titles = [node.get("name") for node in read("xl/workbook.xml").iter() if tag(node) == "sheet"]
+        for number, title in enumerate(titles, 1):
+            rows = out[title] = []
+            for line in read(f"xl/worksheets/sheet{number}.xml").iter():
+                if tag(line) != "row":
+                    continue
+                cells = {}
+                for cell in line:
+                    value = next((node.text or "" for node in cell if tag(node) == "v"), "")
+                    at = 0
+                    for letter in re.match("[A-Z]+", cell.get("r")).group():
+                        at = at * 26 + ord(letter) - 64
+                    cells[at] = shared[int(value)] if cell.get("t") == "s" else value
+                rows.append([cells.get(at, "") for at in range(1, max(cells, default=0) + 1)])
+    return out
+
+
+def _sheets(content, params, keys) -> list:
+    """三张表的列与这几条的内容对不上的地方（空的就是全对）。"""
+    grid, wrong = _grid(content), []
+    if list(grid) != list(COLUMNS):
+        return [["sheets", list(grid)]]
+    pad = lambda line, title: line + [""] * (len(COLUMNS[title]) - len(line))  # noqa: E731
+    lines = {}
+    for title, columns in COLUMNS.items():
+        start = next((n for n, line in enumerate(grid[title]) if line[:len(columns)] == columns), None)
+        if start is None:
+            wrong.append([title, "columns", max(grid[title], key=len, default=[])])
+            continue
+        lines[title] = [dict(enumerate(pad(line, title))) for line in grid[title][start + 1:]]
+    if wrong:
+        return wrong
+    number = lambda text: float(text or 0)  # noqa: E731
+    for key in keys:
+        name = params["names"][key]
+        _day, _entered, _who, docnum, cash, slips, status = ROWS[key]
+        total = cash + 100 * slips
+        row = next((line for line in lines["收款汇总"] if line[1] == name), {})
+        got = {COLUMNS["收款汇总"][at]: value for at, value in row.items()}
+        want = {"Express 单号": docnum.replace("T", params["tag"].upper()), "来源": "LINE", "客户编号": params["customer"], "客户名称": "flow slips", "发票": "IVFLOW",
+                "收款方式": "BBL" if slips else "", "账套": "FLOWBOOK", "状态": "失败" if status == "failed" else "成功"}
+        wrong += [[key, column, got.get(column)] for column, value in want.items() if got.get(column) != value]
+        wrong += [[key, column, got.get(column)] for column, value in (("现金", cash), ("银行转账", 100 * slips), ("总计", total), ("凭证张数", slips))
+                  if number(got.get(column)) != value]
+        # 原因是给人看的话，不是电脑回的原文
+        if bool(got.get("原因")) != (status == "failed") or "raw" in str(got.get("原因")):
+            wrong.append([key, "原因", got.get("原因")])
+        invoices = [[line[1], bool(line[2]), number(line[3]), number(line[4]), line[5]] for line in lines["发票"] if line[0] == name]
+        if invoices != [["IVFLOW", True, total + 0.5, total - 1, "S1"], ["IVFLOW2", False, 1, 1, ""]]:
+            wrong.append([key, "发票", invoices])
+        methods = [[line[1], line[2], number(line[3])] for line in lines["付款"] if line[0] == name]
+        if methods != [["BB", "BBL", 100]] * slips:
+            wrong.append([key, "付款", methods])
+    others = {name for key, name in params["names"].items() if key not in keys}
+    return wrong + [[title, "not asked for", line[0]] for title in ("发票", "付款") for line in lines[title] if line[0] in others]
 
 
 def steps(params, camera_code=None):
@@ -179,6 +305,7 @@ const wide=document.documentElement.scrollWidth<=window.innerWidth+1; d.hide(); 
 return {today,first,moved,both,wide,staff};""", "shot": True},
         *({"name": name, "js": _download(changes)} for name, (changes, _keys) in PACKS.items()),
         {"name": "没有符合的", "js": _download({"date_from": "2020-01-01", "date_to": "2020-01-01"})},
+        *({"name": name, "js": _from_list(*chosen), "shot": True} for name, (chosen, _said, _keys) in _listed_steps(params).items()),
     ]
 
 
@@ -217,7 +344,13 @@ def judge(params, results, camera_code=None):
         {"case": "the page and the dialog fit the screen width", "seen": [listed.get("wide"), dialog.get("wide")],
          "ok": listed.get("wide") is True and dialog.get("wide") is True},
     ]
-    for step, (_changes, keys) in PACKS.items():
+    listed_steps = _listed_steps(params)
+    for step, (_chosen, said, keys) in listed_steps.items():
+        got = seen.get(step, {})
+        checks.append({"case": f"{step}: the dialog says what the list is narrowed by and starts from the same dates and collector", "seen":
+                       {k: got.get(k) for k in ("sent", "said", "wide", "rows")}, "ok": got.get("said") == "\n".join(said) and mine(got.get("rows")) == keys
+                       and got.get("sent") == ["", "", "", "", "all"] and got.get("wide") is True})
+    for step, keys in {**{step: keys for step, (_changes, keys) in PACKS.items()}, **{step: row[2] for step, row in listed_steps.items()}}.items():
         got, detail, ok = seen.get(step, {}), {}, False
         try:
             pack = zipfile.ZipFile(io.BytesIO(base64.b64decode(got.get("b64") or "")))
@@ -227,10 +360,11 @@ def judge(params, results, camera_code=None):
             want = _expected(params, keys)
             _sheets, text = workbook_text(base64.b64encode(pack.read(pack.namelist()[0])).decode())
             rows = sorted(key for key, name in names.items() if name in text)
-            detail = {"zip": got.get("name"), "inside": inside, "rows": rows}
+            wrong = _sheets(pack.read(pack.namelist()[0]), params, keys)
+            detail = {"zip": got.get("name"), "inside": inside, "rows": rows, "wrong": wrong[:6]}
             others = [name for name in pictures if re.match(rf"(RE|COLSLIP){params['tag']}", name, re.I) and name not in want]
             ok = (got.get("status") == 200 and got.get("name") == folder + ".zip" and inside[0] == "00_收款汇总.xlsx" and rows == sorted(keys)
-                  and not others and all(pictures.get(name, b"").endswith(tail.encode()) for name, tail in want.items())
+                  and not wrong and not others and all(pictures.get(name, b"").endswith(tail.encode()) for name, tail in want.items())
                   and all(name in text for name in want) and params["collector_name"] in text)  # 下载人是点的人，不是后台身份
         except Exception as error:  # noqa: BLE001 - 打不开、少东西都是不通过
             detail = {**{k: v for k, v in got.items() if k != "b64"}, "unreadable": repr(error)[:200]}
@@ -250,10 +384,12 @@ from openpyxl import load_workbook
 def send(sid, method, post=None, **params):
     head = {"Host": SITE, "Cookie": "sid=" + sid, "Accept": "application/json"}
     return requests.request("POST" if post is not None else "GET", "http://127.0.0.1:8000/api/method/" + method, data=post, params=params, headers=head, timeout=120)
-def ask(sid, params):
+def ask(sid, params, bulk=False):
+    began = time.time()
     got = send(sid, API + "api_collection_slips_download", {"params": json.dumps(params)})
     if got.status_code != 200:
         return got.status_code
+    asked = round(time.time() - began, 1)
     job, until = got.json()["message"]["export_job"], time.time() + 180
     while time.time() < until:
         state = send(sid, "pearnly_core.exports.api.status", job=job).json()["message"]
@@ -267,8 +403,15 @@ def ask(sid, params):
         return got.status_code
     pack = zipfile.ZipFile(io.BytesIO(got.content))
     names = pack.namelist()
-    cells = {str(cell) for line in load_workbook(io.BytesIO(pack.read(names[0]))).active.iter_rows(values_only=True) for cell in line}
+    book = load_workbook(io.BytesIO(pack.read(names[0])))
+    cells = {str(cell) for line in book.active.iter_rows(values_only=True) for cell in line}
+    lines = [[line[0] for line in sheet.iter_rows(min_row=2, values_only=True)] for sheet in book.worksheets[1:]]
+    if bulk:
+        every = [line for line in book.active.iter_rows(values_only=True) if str(line[1]).startswith("COLBULK")]
+        return {"asked in": asked, "list": [line[1] for line in every] == BULK, "lines": [some == BULK for some in lines],
+                "total": [line[10] for line in book.active.iter_rows(max_row=12, values_only=True) if line[7] == "总计"]}
     return {"rows": sorted(key for key, name in NAMES.items() if name in cells), "pictures": sorted(name.split("/", 1)[1] for name in names[1:]),
+            "invoices": sorted({key for key, name in NAMES.items() if name in lines[0]}), "methods": sorted({key for key, name in NAMES.items() if name in lines[1]}),
             "pack": job}
 out = {}
 for who, sid in SIDS.items():
@@ -280,6 +423,7 @@ for who, sid in SIDS.items():
                 "all": ask(sid, DAYS), "colleague": ask(sid, {**DAYS, "collector": COLLEAGUE})}
 pack = out["sees all"]["all"].get("pack") if isinstance(out["sees all"]["all"], dict) else ""
 out["others"] = {who: send(sid, "pearnly_core.exports.api.download", job=pack).status_code for who, sid in SIDS.items()}
+out["bulk"] = ask(SIDS["owner"], {"date_from": BULK_DAY, "date_to": BULK_DAY}, bulk=True)
 print(json.dumps(out))
 """
 
@@ -289,7 +433,8 @@ def _people(lab, manifest, params) -> list:
     site, users = manifest["site"], {"collector": COLLECTOR, "colleague": COLLEAGUE, "manager": MANAGER, "sees all": SEES_ALL, "owner": OWNER,
                                      "purchase": "purchase@erp.regression"}
     sids = {who: lab.session(site, user) for who, user in users.items()}
-    known = {"SITE": site, "API": "pearnly_erp_portal.collection.api.", "SIDS": sids, "NAMES": params["names"], "DAYS": ALL_DAYS, "COLLEAGUE": COLLEAGUE,
+    known = {"SITE": site, "API": "pearnly_erp_portal.collection.api.", "SIDS": sids, "NAMES": params["names"], "DAYS": ALL_DAYS, "COLLEAGUE": COLLEAGUE, "BULK_DAY": BULK_DAY,
+             "BULK": [f"COLBULK{params['tag']}".upper() + f"{n:04}" for n in range(BULK)],
              "NAMES_BACK": {name: key for key, name in params["names"].items()}}
     try:
         seen = lab.python(site, "\n".join(f"{key} = {value!r}" for key, value in known.items()) + REQUESTS)
@@ -304,7 +449,8 @@ def _people(lab, manifest, params) -> list:
             continue
         whole = who in ("sees all", "owner")
         keys = sorted(key for key, row in ROWS.items() if whole or row[2] == user)
-        pack = lambda some: {"rows": sorted(some), "pictures": sorted(_expected(params, some))}  # noqa: E731
+        pack = lambda some: {"rows": sorted(some), "pictures": sorted(_expected(params, some)),
+                             "invoices": sorted(some), "methods": sorted(key for key in some if ROWS[key][5])}  # noqa: E731
         theirs = [key for key, row in ROWS.items() if row[2] == COLLEAGUE]
         people = set(got["people"]) if isinstance(got["people"], list) else set()
         checks += [
@@ -315,7 +461,10 @@ def _people(lab, manifest, params) -> list:
             {"case": f"{who}: the collector box offers {'everyone' if whole else 'only themselves'}", "seen": got["people"],
              "ok": {COLLECTOR, COLLEAGUE, MANAGER} <= people if whole else people == {user}},
         ]
-    others = seen["others"]
+    others, bulk = seen["others"], seen["bulk"]
+    checks.append({"case": f"{BULK} collections: the request returns at once, the background job writes every line of all three sheets in order, and the total is exact",
+                   "seen": bulk, "ok": isinstance(bulk, dict) and bulk.pop("asked in", 99) < 10
+                   and bulk == {"list": True, "lines": [True, True], "total": [360]}})
     return checks + [{"case": "an archive with everyone's slips is only for the person who asked for it", "seen": others,
                       "ok": others.pop("sees all") == 200 and set(others.values()) == {403}}]
 
@@ -347,7 +496,7 @@ print(json.dumps({{"jobs": [[row.user, row.status] for row in new], "refused": r
 """)
     return _people(lab, manifest, params) + [
         {"case": "one finished job per archive, the collector's own, none for the empty choice", "seen": out["jobs"],
-         "ok": out["jobs"] == [[COLLECTOR, "done"]] * len(PACKS)},
+         "ok": out["jobs"] == [[COLLECTOR, "done"]] * (len(PACKS) + len(_listed_steps(params)))},
         {"case": "someone without collections cannot list collectors, count or download, and nobody else gets a finished archive by its number", "seen": out["refused"],
          "ok": set(out["refused"].values()) == {"refused"}},
     ]

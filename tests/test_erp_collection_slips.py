@@ -3,6 +3,7 @@
 没有符合的不出包、录入日期按整天算。在产品镜像里跑（要 Frappe 与 openpyxl）；取数与取图用替身。
 """
 from datetime import date, datetime
+from decimal import Decimal
 from io import BytesIO
 import json
 from pathlib import Path
@@ -26,8 +27,8 @@ from pearnly_erp_portal.collection import api, contracts, records, vouchers as V
 
 def row(name, docnum="", cash=0, total=0, status=contracts.WRITTEN, day="2026-12-22"):
     return frappe._dict(name=name, docnum=docnum, cash=cash, transfer=total - cash, discount=0, total=total, status=status, reason="",
-                        doc_date=date.fromisoformat(day), creation=datetime(2026, 12, 22, 23, 59, 59), collector="a@x", customer="C",
-                        customer_name="=1+1", invoice_summary="IV1 1.00")
+                        doc_date=date.fromisoformat(day), creation=datetime(2026, 12, 22, 23, 59, 59), collector="a@x", customer="C01",
+                        customer_name="=1+1", invoice_summary="IV1 1.00", source="line", method_summary="SCB", book_label="TEST2")
 
 
 def pay(amount, voucher=None, role=contracts.TRANSFER, name="SCB"):
@@ -43,6 +44,14 @@ PAYMENTS = {"COL1": [pay(100, "F1")], "COL2": [], "COL3": [pay(100, "F3")],
 NAMES = {"F1": "RE1.jpg", "F3": "RE3.jpg", "F4a": "RE4-1.jpg", "F4b": "RE4-2.jpg", "F5": "COL5.jpg", "F7": "RE1_2.jpg", "F8": "RE8.jpg"}
 
 
+INVOICES = {"COL1": [("IV1", date(2026, 12, 1), 150.1, 60.05, "S1"), ("=IV2", None, 39.95, 39.95, "")], "COL2": [("IV3", date(2026, 12, 2), 210, 210, "S2")]}
+
+
+def invoice_rows(doctype, filters=None, fields=None, **_rest):
+    assert doctype == "ERP Collection Invoice"
+    return [frappe._dict(zip(fields, (name, *line))) for name in reversed(filters["parent"][1]) for line in INVOICES.get(name, [])]
+
+
 class Slips(unittest.TestCase):
     def setUp(self):
         frappe.local.lang, frappe.local.flags, frappe.local.message_log = "en", frappe._dict(), []
@@ -50,6 +59,7 @@ class Slips(unittest.TestCase):
         for target, name, value in (
                 (V, "_", lambda text: text), (V, "selected", lambda params=None: (ROWS, PAYMENTS)),
                 (V, "display_name", lambda user: user), (V, "display_names", lambda users: {user: user for user in users}),
+                (V.frappe, "get_all", invoice_rows), (V.texts, "reason", lambda value: f"said {value}" if value else ""),
                 (V.companies, "active_company", lambda: "CO"), (V.records, "mrerp_books", lambda: False),
                 (V.frappe, "session", frappe._dict(user="me@x")), (V.frappe, "db", frappe._dict(get_value=lambda *a, **k: "ACME")),
                 (V.frappe.utils, "now_datetime", lambda: datetime(2026, 12, 23, 16, 0)),
@@ -79,9 +89,57 @@ class Slips(unittest.TestCase):
             self.assertLess(turns, 50)
         return state, zipfile.ZipFile(self.path)
 
-    def sheet(self, pack):
+    def book(self, pack):
         from openpyxl import load_workbook
-        return load_workbook(BytesIO(pack.read(pack.namelist()[0]))).active
+        return load_workbook(BytesIO(pack.read(pack.namelist()[0])))
+
+    def sheet(self, pack):
+        return self.book(pack).active
+
+    def lines(self, params=None):
+        with patch.object(store, "read", lambda ref: b"x"):
+            _state, pack = self.pack(params)
+        return {sheet.title: list(sheet.iter_rows(values_only=True)) for sheet in self.book(pack)}
+
+    def test_the_list_has_every_column_the_old_export_had(self):
+        failed = row("COL9", total=70, cash=70, status=contracts.FAILED)
+        failed.reason = "[X] raw"
+        with patch.object(V, "selected", lambda params=None: ([ROWS[0], failed], {"COL1": PAYMENTS["COL1"], "COL9": []})):
+            lines = self.lines()["Collection List"]
+        start = next(index for index, line in enumerate(lines) if line[0] == "Express No.")
+        self.assertEqual(lines[start], ("Express No.", "ID", "Collection Date", "Entry Date", "Collector", "Source", "Customer Code", "Customer Name",
+                                        "Invoices", "Cash", "Bank Transfer", "Discount", "Collection Method", "Total", "Slip Count", "File Name",
+                                        "Slips", "Status", "Reason", "Account Set"))
+        first, second = (dict(zip(lines[start], line)) for line in lines[start + 1:])
+        self.assertEqual([first[key] for key in ("Source", "Customer Code", "Collection Method", "Reason", "Account Set")],
+                         ["erp.collection.source.line", "C01", "SCB", None, "TEST2"])
+        self.assertEqual((second["Status"], second["Reason"]), ("Failed", "said [X] raw"))
+
+    def test_every_invoice_and_every_method_has_its_own_line(self):
+        with patch.object(V, "INVOICE_CHUNK", 1):  # 一批一条也不漏、次序同清单
+            sheets = self.lines()
+        self.assertEqual(list(sheets), ["Collection List", "Invoices", "Payments"])
+        self.assertEqual([tuple(str(v)[:10] if isinstance(v, datetime) else v for v in line) for line in sheets["Invoices"]],
+                         [("Collection", "Invoice No", "Invoice Date", "Outstanding Amount", "Amount", "Salesman"),
+                          ("COL1", "IV1", "2026-12-01", 150.1, 60.05, "S1"), ("COL1", "'=IV2", None, 39.95, 39.95, None),
+                          ("COL2", "IV3", "2026-12-02", 210, 210, "S2")])
+        self.assertEqual(sheets["Payments"][0], ("Collection", "Prefix", "Collection Method", "Amount"))
+        self.assertEqual(sheets["Payments"][1:], [(item.name, one.prefix, one.type_name, one.amount) for item in ROWS for one in PAYMENTS[item.name]])
+
+    def test_the_amounts_add_up_to_the_cent(self):
+        rows = [row(f"C{n}", cash=0.1, total=0.1) for n in range(3)]
+        self.assertEqual(V._by_method(rows, {item.name: [] for item in rows}), [["Cash", 3, 0, Decimal("0.3")]])
+
+    def test_the_conditions_from_the_list_are_written_at_the_top(self):
+        self.assertEqual(V._filters({}), [])
+        self.assertEqual(V._filters({"q": "ABC", "status": "failed", "source": "line"}),
+                         [("Search", "ABC"), ("Status", "Failed"), ("Source", "erp.collection.source.line")])
+        asked = json.dumps([["status", "not in", ["failed", "withdrawn"]], ["status", "in", [contracts.RESULT_UNKNOWN_STATUS]],
+                            ["source", "!=", "cc"], ["source", "is", "set"], ["total", ">", "1"]])
+        self.assertEqual(V._filters({"conditions": asked}),
+                         [("Status", "≠ Failed, Cancelled"), ("Status", contracts.RESULT_UNKNOWN), ("Source", "≠ erp.collection.source.cc"), ("Source", "≠ -")])
+        left = {line[0]: line[2] for line in self.lines({"status": "failed"})["Collection List"][:11]}
+        self.assertEqual((left["Status"], left["Collections"]), ("Failed", 8))
 
     def test_what_is_said_about_each_collection(self):
         notes = {item.name: V.note(item, PAYMENTS[item.name]) for item in ROWS}
@@ -110,8 +168,8 @@ class Slips(unittest.TestCase):
         start = next(index for index, line in enumerate(lines) if line[0] == "Express No.")
         body = lines[start + 1:]
         self.assertEqual(len(body), len(ROWS))
-        self.assertEqual(sorted(name for line in body for name in (line[12] or "").split("\n") if name), sorted(NAMES.values()))
-        self.assertEqual(body[0][5], "'=1+1")  # 客户名不能变成公式
+        self.assertEqual(sorted(name for line in body for name in (line[15] or "").split("\n") if name), sorted(NAMES.values()))
+        self.assertEqual(body[0][7], "'=1+1")  # 客户名不能变成公式
 
     def test_the_top_of_the_sheet_explains_this_download(self):
         with patch.object(store, "read", lambda ref: b"x"):
@@ -121,7 +179,7 @@ class Slips(unittest.TestCase):
         self.assertEqual((left["Collection Date"], left["Entry Date"], left["Collector"], left["Downloaded By"]),
                          ("2026-12-22", "All", "a@x", "me@x"))
         self.assertEqual((left["Collections"], left["Transfer Slips"], left[V.CASH_ONLY], left[V.MISSING]), (8, 7, 1, 1))
-        right = {line[5]: line[6:9] for line in lines[1:9] if line[5]}
+        right = {line[7]: line[8:11] for line in lines[1:9] if line[7]}
         self.assertEqual((right["Cash"], right["SCB"], right["BBL"], right["DC"]), ((2, 0, 230), (6, 5, 529), (1, 1, 90), (1, 0, 10)))
         self.assertEqual((right["Total"], right["Cancelled"]), ((7, 6, 859), (1, 1, 1000)))  # 已取消的不进合计、单列
 
