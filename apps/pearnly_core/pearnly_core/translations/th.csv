@@ -459,6 +459,7 @@ Integrations,การเชื่อมต่อ
 Invalid amount,จำนวนเงินไม่ถูกต้อง
 Invalid date,วันที่ไม่ถูกต้อง
 Invalid push channel,ช่องทางส่งไม่ถูกต้อง
+Invalid value,ค่าไม่ถูกต้อง
 Invited By,ผู้เชิญ
 Invoice No. / Count,ใบกำกับภาษี
 Invoice {0}/{1},ใบกำกับภาษี {0}/{1}

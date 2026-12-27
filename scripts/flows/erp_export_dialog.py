@@ -158,8 +158,8 @@ def _stock_cases(params) -> dict:
         "库存 直接导出": ({}, rows(lambda _item, _place, qty: qty)),
         "库存 仓库": ({"warehouse": store}, rows(lambda _item, place, qty: qty and place == store)),
         "库存 物料": ({"product": product}, rows(lambda item, _place, qty: qty and item == product)),
-        "库存 数量": ({"qty_op": "<=", "qty_value": 0}, rows(lambda _item, _place, qty: qty <= 0)),
-        "库存 按物料比合计": ({"view": "product", "qty_op": ">=", "qty_value": most},
+        "库存 数量": ({"qty_op": "<=", "qty_value": "0"}, rows(lambda _item, _place, qty: qty <= 0)),
+        "库存 按物料比合计": ({"view": "product", "qty_op": ">=", "qty_value": str(most)},
                        sorted((code, "", qty) for (_product, code), qty in totals.items() if qty >= most)),
     }
 
