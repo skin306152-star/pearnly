@@ -50,7 +50,7 @@ function fixture(options = {}) {
   };
   const docEvents = {};
   const document = {getElementById: element, createElement: () => node(), visibilityState: 'visible',
-    addEventListener: (name, handler) => { docEvents[name] = handler; },
+    addEventListener: (name, handler) => { docEvents[name] = handler; }, removeEventListener: name => { delete docEvents[name]; },
     head: {appendChild(script) {
       scripts.push(script.src);
       browser.BarcodeDetectionAPI = {BarcodeDetector: Reader, prepareZXingModule: async config => prepares.push(config)};
@@ -79,7 +79,8 @@ function fixture(options = {}) {
   const page = browser.testPage;
   page.state({csrf: 'synthetic-csrf', ticket: 'synthetic-ticket'});
   page.location = () => browser.location;
-  return {page, calls, docEvents, scripts, prepares, timers, events, element, item, video,
+  const settings = () => { for (const state of ['hidden', 'visible']) { document.visibilityState = state; docEvents.visibilitychange?.(); } };   // 去手机设置再切回来
+  return {page, calls, docEvents, settings, scripts, prepares, timers, events, element, item, video,
     stopped: () => stopped, acquired: () => acquired, decoderCalls: () => decoderCalls,
     // 读码是一帧接一帧（setTimeout 链）：取出下一帧执行。
     async tick() { const [id, callback] = timers.entries().next().value || []; assert.ok(callback); timers.delete(id); await callback(); await flush(); },
@@ -142,10 +143,12 @@ function fixture(options = {}) {
   // 没配 LIFF、弹不出授权：第 ③ 步，按环境给设置路径（安卓 LINE），留在页面上；切回来自动重开。
   assert.equal(refused.element('app').children[0].textContent, 'common.scan.in_line_android');
   refused.docEvents.visibilitychange(); await flush();
+  assert.equal(refused.acquired(), 1, 'the system permission box closing does not ask again (D-155)');
+  refused.settings(); await flush();
   assert.equal(refused.acquired(), 2, 'coming back from the phone settings reopens the camera');
   // 引导那张卡已被整页重画换掉（人改用手动输入）：切回来不再自己开相机
   refused.element('app').children[0].parentNode = null;
-  refused.docEvents.visibilitychange(); await flush();
+  refused.settings(); await flush();
   assert.equal(refused.acquired(), 2, 'a replaced hint no longer reopens the camera');
   // LINE 普通内置浏览器不弹相机授权、LIFF 会弹：配了 LIFF 就把这一页换成 LIFF 打开（带标记，到了不再转）。
   const moved = fixture({acquire: () => Promise.reject(named('NotAllowedError'))});

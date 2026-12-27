@@ -45,17 +45,10 @@ frappe.provide("frappe.pearnly");
 	const text_of = reason => (TEXT[scan().text_key(reason)] || TEXT.failed)();
 	p.scan_failure_text = error => text_of(p.scan_failure(error));
 	// 要去设置里开权限的（③）：人从设置切回来（页面重新可见）、或在地址栏的图标里改成允许，就调 `retry` 自动重开，只等这一次。
-	// 页面还看不见时先不开，等切回来；那一句提示已经不在眼前（`shown`：人改用手动输入、关掉了）就不再开。
+	// 那一句提示已经不在眼前（`shown`：人改用手动输入、关掉了）就不再开。
 	const wait_allowed = (key, shown, retry) => {
 		if (!scan().needs_settings(key)) return;
-		const back = () => {
-			if (document.visibilityState !== "visible") return;
-			unwatch();
-			document.removeEventListener("visibilitychange", back);
-			if (shown()) retry();
-		};
-		const unwatch = scan().on_allowed(back);
-		document.addEventListener("visibilitychange", back);
+		scan().on_back(() => { if (shown()) retry(); });
 	};
 	// 原因那一句放进 `$target`；`reason` 可以是错误对象，也可以是读码器 `on_waiting` 给的原因字符串。
 	p.scan_hint = ($target, reason, retry) => {
