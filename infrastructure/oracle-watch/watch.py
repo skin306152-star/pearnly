@@ -3,7 +3,7 @@
 监控必须放在被监控的机器之外：10-16 主服务器卡死约 10 分钟，没有任何告警。只读：只访问公开网址和备份存储桶（只读账号），
 不连生产数据库、不登录任何站点。
 
-    watch.py probe                 # 每分钟（pearnly-watch.timer）：网站；每 10 分钟顺带查备份是否按时
+    watch.py probe                 # 每分钟（pearnly-watch.timer；用户 2026-11-01 起停用告警邮件，默认不开）：网站；每 10 分钟顺带查备份
     watch.py fetch --dest DIR      # 恢复演练：下载最新一份每日备份和它之后的改动记录
     watch.py mail SUBJECT FILE     # 发一封信（演练报告）
 
@@ -206,7 +206,7 @@ def check_backups(state, now_utc, stamp):
 
 
 def fetch(dest):
-    """下载最新一份每日备份（数据库、校验清单、密钥包）和它开始之后的全部改动记录；打印备份日期。"""
+    """下载最新一份每日备份（数据库、文件包、校验清单、密钥包）和它开始之后的全部改动记录；打印备份日期。"""
     session, _ = _gcs()
     dest = Path(dest)
     (dest / "binlog").mkdir(parents=True, exist_ok=True)
@@ -216,7 +216,7 @@ def fetch(dest):
     day = days[-1]
     for name in gcs_list(session, f"daily/{day}/"):
         base = name.rsplit("/", 1)[-1]
-        if base.startswith(("db-", "secrets", "SHA256SUMS", "manifest")):
+        if base.startswith(("db-", "files-", "secrets", "SHA256SUMS", "manifest")):
             gcs_download(session, name, dest / base)
     # 每日备份曼谷 02:00 = 前一天 19:00 UTC 开始；从它前一小时起的改动记录都取下来，回放时按导出文件里记的位置截取。
     start = dt.datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=BANGKOK) + dt.timedelta(hours=1)
