@@ -135,7 +135,7 @@ def _install_fakes():
     for part in ("base", "anthropic_managed_agents"):
         setattr(engines, part, _load(f"pearnly_core.assistant.engines.{part}", CORE / f"assistant/engines/{part}.py"))
     for part in ("timing", "config", "tools", "definition", "engine", "context", "ask", "waits", "toolrun", "sidebar", "usage",
-                 "titles", "stopped", "local_messages", "write_plan", "relay", "ledger", "projects"):
+                 "titles", "stopped", "local_messages", "write_plan", "relay", "ledger", "projects", "engine_files"):
         module = _load(f"pearnly_core.assistant.{part}", CORE / f"assistant/{part}.py")
         setattr(sys.modules["pearnly_core.assistant"], part, module)
     return frappe, sdk
@@ -154,6 +154,12 @@ _local.feed = lambda conversation, since=None: []
 _local.forget = lambda conversation: None
 _local.uncarried = lambda conversation: []
 _local.mark_carried = lambda names, conversation="": None
+# 传到引擎文件库的附件（12-27，assistant/engine_files.py）：同上；它自己的测试在 test_assistant_engine_files.py
+_engine_files = sys.modules["pearnly_core.assistant.engine_files"]
+ENGINE_FILES = []  # 记下过的（对话编号，引擎文件编号）
+_engine_files.record = lambda conversation, engine_file: ENGINE_FILES.append((conversation, engine_file))
+_engine_files.record_later = lambda conversation, engine_file: ENGINE_FILES.append((conversation, engine_file, "later"))
+_engine_files.forget = lambda conversation: None
 # 写入计划（一句话下令，assistant/write_plan.py）：同上，会话读写的替身库不认它的表；它自己的测试用真函数
 _write_plan = sys.modules["pearnly_core.assistant.write_plan"]
 WRITE_PLAN_FEED, WRITE_PLAN_FORGET = _write_plan.feed, _write_plan.forget
@@ -966,8 +972,8 @@ class RelayTests(unittest.TestCase):
         import tempfile
 
         root = tempfile.mkdtemp()
-        rows = {"s1": types.SimpleNamespace(name="row1", operator_task="t001", get=lambda k: {"operator_task": "t001"}.get(k)),
-                "s2": types.SimpleNamespace(name="row2", operator_task="", get=lambda k: None)}
+        rows = {"s1": types.SimpleNamespace(name="row1", session_id="s1", operator_task="t001", get=lambda k: {"operator_task": "t001"}.get(k)),
+                "s2": types.SimpleNamespace(name="row2", session_id="s2", operator_task="", get=lambda k: None)}
         sessions = types.ModuleType("pearnly_core.assistant.sessions")
         sessions.SESSION = "Pearnly Assistant Session"
         sessions.owned = lambda sid, allow_archived=False: rows[sid]
@@ -1039,6 +1045,7 @@ class RelayTests(unittest.TestCase):
                 self.assertEqual((out["fileId"], out["task"], "upload" in out), ("upl_A", "t001", False))
                 self.assertEqual(out["mountPath"], "/mnt/session/uploads/upl_A/bill.pdf")
                 self.assertEqual(mounted, [("remote-row1", "file_engine_bill.pdf", "upl_A")])
+                self.assertEqual(ENGINE_FILES[-1], ("s1", "file_engine_bill.pdf"))  # 引擎的编号记在对话名下，删对话时才删得到（D-130）
                 self.assertTrue(os.path.isfile(os.path.join(root, "private", files.KEPT, "row1", "upl_A--bill.pdf")))
                 # 同一段代录会话里同时传几份按会话排队：拿锁、丢旧读视图、交任务、先提交再放锁（11-06 一次选两份第二份 500）
                 key = "t.localhost:pearnly_assistant:upload:row1"
@@ -1180,7 +1187,7 @@ class RelayTests(unittest.TestCase):
         import time
 
         root = tempfile.mkdtemp()
-        row = types.SimpleNamespace(name="row9", operator_task="t009", get=lambda k: {"operator_task": "t009"}.get(k))
+        row = types.SimpleNamespace(name="row9", session_id="s9", operator_task="t009", get=lambda k: {"operator_task": "t009"}.get(k))
         sessions = types.ModuleType("pearnly_core.assistant.sessions")
         sessions.SESSION = "Pearnly Assistant Session"
         sessions.owned = lambda sid, allow_archived=False: row
@@ -1268,6 +1275,13 @@ class RelayTests(unittest.TestCase):
                 # 串着做是 0.3 + 0.4 + 0.6 = 1.3 秒；同时做是慢的那边（0.7 秒）
                 self.assertLess(spent, 1.05, spent)
                 self.assertEqual((out["fileId"], taken, mounted), ("upl_9", ["upl_9"], [("remote-row9", "file_engine_1", "upl_9")]))
+                # 站点这边没做成（开不了会话、任务不收）：错照抛，已经传到引擎的那份交后台记下，删对话时才删得到（D-130）
+                with mock.patch.object(sessions, "segment_for_turn", side_effect=RuntimeError("no session")):
+                    sends.clear()
+                    with self.assertRaisesRegex(RuntimeError, "no session"):
+                        files.upload("s9")
+                self.assertEqual(ENGINE_FILES[-1], ("s9", "file_engine_1", "later"))
+                sends.clear()
                 # 引擎第一次没收：同一个上传编号再传一次挂上，任务只交一次，记一条错误
                 fail_first, taken[:], mounted[:], sends[:] = True, [], [], []
                 out = files.upload("s9")
@@ -1300,7 +1314,7 @@ class RelayTests(unittest.TestCase):
         root = tempfile.mkdtemp()
         sessions = types.ModuleType("pearnly_core.assistant.sessions")
         sessions.SESSION = "Pearnly Assistant Session"
-        sessions.owned = lambda sid, allow_archived=False: types.SimpleNamespace(name={"s1": "row1", "s2": "row2"}[sid])
+        sessions.owned = lambda sid, allow_archived=False: types.SimpleNamespace(name={"s1": "row1", "s2": "row2"}[sid], session_id=sid)
         sessions.current = lambda row: "remote-" + row.name
         sessions._guard = lambda fn, *a: fn(*a)
         sys.modules["pearnly_core.assistant.sessions"] = sys.modules["pearnly_core.assistant"].sessions = sessions
@@ -1318,16 +1332,20 @@ class RelayTests(unittest.TestCase):
         self.assertIn('_keep(row, stored["file_id"], name, content, origin)', added)
         attached, numbers = [], iter(["file_T1", "file_F1", "file_U1", "file_T2"])
 
-        def attach(remote, name, content, mime):
-            number = next(numbers)
-            attached.append((remote, name, content, mime))
-            return {"file_id": number, "path": f"/mnt/session/uploads/{number}/{name}"}
+        def send(name, content, mime):
+            attached.append(("remote-row1", name, content, mime))
+            return next(numbers)
+
+        def mount(remote, engine_file, upload_id, name):
+            self.assertEqual((remote, engine_file), ("remote-row1", upload_id))
+            self.assertEqual(ENGINE_FILES[-1], ("s1", engine_file))  # 挂之前已记下（D-130）
+            return {"file_id": upload_id, "path": f"/mnt/session/uploads/{upload_id}/{name}"}
 
         saved = (getattr(frappe, "get_site_path", None), getattr(frappe, "get_all", None))
         frappe.get_site_path = lambda *parts: os.path.join(root, *parts)
         frappe.get_all = lambda *a, **k: []
         try:
-            with mock.patch.object(files.engine, "adapter", return_value=types.SimpleNamespace(attach=attach)):
+            with mock.patch.object(files.engine, "adapter", return_value=types.SimpleNamespace(upload=send, mount=mount)):
                 frappe.local.pearnly_assistant = {"session_id": "s1"}
                 path = files.add_to_conversation("T9SINCER-GL-2026-05.xlsx", b"ledger", "application/xlsx")
                 self.assertEqual(path, "/mnt/session/uploads/file_T1/T9SINCER-GL-2026-05.xlsx")
@@ -3160,12 +3178,13 @@ class NoticeTests(unittest.TestCase):
                 mock.patch.object(sessions.engine, "adapter", return_value=api), \
                 mock.patch.object(sessions.notices, "detach", lambda sid, user: calls.append(("detach", sid, user))), \
                 mock.patch.object(sessions.toolrun, "forget", lambda sid: calls.append(("runs", sid))), \
+                mock.patch.object(sessions.engine_files, "forget", lambda sid: calls.append(("engine files", sid))), \
                 mock.patch.object(sessions.notices, "mark_seen", lambda sid, user: calls.append(("seen", sid, user))), \
                 mock.patch.object(sessions.frappe, "delete_doc", lambda dt, name, ignore_permissions=False:
                                   calls.append(("delete", dt, name)), create=True):
             sessions.delete("sesn_mine1")
             self.assertEqual(calls, [("remote", "sesn_mine1"), ("detach", "sesn_mine1", "a@example.com"),
-                                     ("runs", "sesn_mine1"), ("delete", "Pearnly Assistant Session", "row1"), ("forget", "row1")])
+                                     ("runs", "sesn_mine1"), ("engine files", "sesn_mine1"), ("delete", "Pearnly Assistant Session", "row1"), ("forget", "row1")])
             calls.clear()
             sessions.notices_seen("sesn_mine1")  # 归档的对话也能打开看
             self.assertEqual((calls, owned[-1]), ([("seen", "sesn_mine1", "a@example.com")], True))

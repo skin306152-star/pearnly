@@ -417,7 +417,9 @@ scheduler_events = {"cron": {"* * * * *": ["pearnly_core.execution.work.sweep", 
                     "daily": ["pearnly_core.execution.work.prune_checkpoints", "pearnly_core.line_lane.lane.prune",
                               "pearnly_core.cc_desktop.logs.sweep",
                               # 对话已删、没跟着删掉的 CC 操作记录（assistant/toolrun.py）
-                              "pearnly_core.assistant.toolrun.prune"]}
+                              "pearnly_core.assistant.toolrun.prune",
+                              # 对话已删、引擎那边还没删成的附件（assistant/engine_files.py）
+                              "pearnly_core.assistant.engine_files.sweep"]}
 
 # 导出文件的下载响应不进缓存（与 Cowork 原件下载同一做法）；所有原生下载的中文 / 泰文文件名按 RFC 5987 写进响应头。
 after_request = ["pearnly_core.exports.service.protect_response", "pearnly_core.exports.service.encode_filename",

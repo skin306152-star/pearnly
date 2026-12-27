@@ -62,6 +62,12 @@ class ReadOnly:
         raise ReadOnlyKey(f"previous assistant keys only read; refused: {name}")
 
 
+def key_tag() -> str:
+    """当前引擎与密钥的指纹（不是密钥）：传上去的文件记着是哪把密钥传的（`engine_files`）。"""
+    s = config.settings()
+    return f"{s.engine.code}:{_digest(s.api_key, 16)}"
+
+
 def gone(source, err) -> bool:
     """`source`（适配器或以前密钥的只读适配器）说这个错误是「这把密钥下没有这段会话」。"""
     check = getattr(source, "gone", None)

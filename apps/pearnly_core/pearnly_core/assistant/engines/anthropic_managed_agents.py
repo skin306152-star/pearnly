@@ -69,7 +69,7 @@ def _plain(obj) -> dict:
 
 
 def _mounted_id(mount_path: str) -> str | None:
-    """挂载位置（`{UPLOADS}/<文件编号>/<文件名>`，`attach` 定的）里的文件编号；不是这个写法回 None。"""
+    """挂载位置（`{UPLOADS}/<文件编号>/<文件名>`，`mount` 定的）里的文件编号；不是这个写法回 None。"""
     parts = mount_path[len(UPLOADS) + 1:].split("/") if mount_path.startswith(UPLOADS + "/") else []
     return parts[0] if len(parts) == 2 and parts[0] and parts[1] else None
 
@@ -242,10 +242,6 @@ class Adapter(base.Adapter):
     def post(self, conversation: str, events: list[dict]) -> None:
         self.api.beta.sessions.events.send(conversation, events=events)
 
-    def attach(self, conversation: str, filename: str, content: bytes, mime: str) -> dict:
-        engine_file = self.upload(filename, content, mime)
-        return self.mount(conversation, engine_file, engine_file, filename)
-
     def upload(self, filename: str, content, mime: str) -> str:
         """``content``：bytes，或磁盘上的一份（`local_file.LocalFile`）——交打开的文件句柄，SDK 边读边发（httpx 每次发送前
         把指针拨回开头，重试也是整份；交路径对象 SDK 会整份读进内存，所以交句柄，ADR-028 第 2 步）。"""
@@ -256,6 +252,17 @@ class Adapter(base.Adapter):
                 return self.api.files.upload(file=(filename, handle, mime)).id
         return self.api.files.upload(file=(filename, content, mime)).id
 
+    def delete_file(self, engine_file: str) -> bool:
+        # 官方文档：删会话不删传上去的文件，要另调 DELETE /v1/files/{id}；编号不存在或这把密钥看不到是 404。
+        # 不用 `_gone`：删文件回 400 是账号或加密钥匙的问题，文件还在，要留着再试
+        try:
+            self.api.files.delete(engine_file)
+            return True
+        except anthropic.APIStatusError as err:
+            if err.status_code in (404, 410):
+                return False
+            raise
+
     def mount(self, conversation: str, engine_file: str, upload_id: str, filename: str) -> dict:
         # 按上传编号分目录：同名文件不互相覆盖，最后一段保留可读的名字。会话文件列表、本站留存、消息里记的都认这个编号
         # （`_mounted_id`）；用户附件的上传编号由本站先定（`files._upload`），工具放进来的文件用引擎的文件编号。
@@ -264,7 +271,7 @@ class Adapter(base.Adapter):
         return {"file_id": upload_id, "path": path}
 
     def files(self, conversation: str) -> list[dict]:
-        """附件按挂载位置里的编号列（`attach` 返回、随消息记下、本站留存用的都是这个编号）。
+        """附件按挂载位置里的编号列（`mount` 返回、随消息记下、本站留存用的都是这个编号）。
 
         挂进会话时引擎在会话范围里另存一份（另一个编号、不可下载），会话范围的文件列表把它和智能体的结果混在一起列出；
         第 5 轮测试：刷新后附件被列成 kind = output、编号对不上消息里记的，卡片没有缩略图和页数。这些另存的一份不列成结果：

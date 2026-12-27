@@ -39,7 +39,7 @@ import frappe
 from pearnly_core.transaction import snapshot
 from frappe import _
 
-from pearnly_core.assistant import contracts, docx_preview, engine, sessions
+from pearnly_core.assistant import contracts, docx_preview, engine, engine_files, sessions
 from pearnly_core.desk import heic
 
 # 只有这些类型可以在本站内联打开。网页、SVG 一律按下载给出：它们在本站域名下打开会执行脚本；
@@ -98,11 +98,15 @@ def _upload(row) -> dict:
     steps.done("read")
     api = engine.adapter()
     sending = _Background(lambda: api.upload(name, content, mime))
-    remote = sessions.segment_for_turn(row, api)
-    steps.done("session")
-    task = _operator_take(row, upload_id, name, size)
-    steps.done("task")
-    meta = _remember_meta(upload_id, name, content)
+    try:
+        remote = sessions.segment_for_turn(row, api)
+        steps.done("session")
+        task = _operator_take(row, upload_id, name, size)
+        steps.done("task")
+        meta = _remember_meta(upload_id, name, content)
+    except Exception:  # 这一次没做成（照抛），字节可能已经传到引擎了
+        _record_sent(row, sending)
+        raise
     steps.done("keep")
     try:
         engine_file = sending.result()
@@ -110,11 +114,22 @@ def _upload(row) -> dict:
         # 引擎一时没收（断线、超时）：站点这边已记过任务、留存过，同一个上传编号再传一次，不让用户重传
         frappe.log_error(title="Assistant attachment upload retried")
         engine_file = api.upload(name, content, mime)
+    engine_files.record(row.session_id, engine_file)  # 挂进会话之前就记：挂不上时引擎那边也已经有了这份
     steps.done("engine_wait", engine=sending.seconds)
     stored = api.mount(remote, engine_file, upload_id, name)
     steps.done("mount")
     steps.log(size=len(content), pages=meta.get("pages"), operator=bool(row.get("operator_task")))
     return {"fileId": stored["file_id"], "filename": name, "mountPath": stored["path"], **meta, **task}
+
+
+def _record_sent(row, sending) -> None:
+    """这次上传没做成，字节可能已经传到引擎了：等那边传完，照样记下编号，删对话时才删得到。没传成就没有要记的。
+    这个请求要回滚，所以交后台记。"""
+    try:
+        engine_file = sending.result()
+    except Exception:  # noqa: BLE001 — 没传成；原来那个错由调用方照抛
+        return
+    engine_files.record_later(row.session_id, engine_file)
 
 
 def _new_upload_id() -> str:
@@ -286,7 +301,7 @@ def _kept_path(row, file_id):
 
 def drop(session_id, file_id) -> dict:
     """输入框（或引导卡）里移除了一份还没交出的附件：删掉本站留的这份（两种会话都是）；代录会话另删任务上那一行「待发送」（它不会
-    再被识别、不扣费）。已交出的（``commit`` 记过）不动。引擎那边挂着的只读、只属于本会话，留着无害。"""
+    再被识别、不扣费）。已交出的（``commit`` 记过）不动。引擎那边挂着的只读、只属于本会话，删对话时一起删（`engine_files`）。"""
     row = sessions.owned(session_id)
     fid = sessions._guard(contracts.file_id, file_id)
     found = _kept_path(row, fid)
@@ -445,7 +460,9 @@ def add_to_conversation(filename: str, content, mime: str, *, origin: str = "too
     if heic.needs_jpeg(local_file.head(content, 16)):  # 磁盘上的一份（文件夹取来的）先看文件头，是照片 / TIFF / BMP 才整份读出来转
         content, name, mime = heic.for_chat(local_file.as_bytes(content), name)
     api = engine.adapter()
-    stored = api.attach(sessions.current(row), name, content, mime)
+    engine_file = api.upload(name, content, mime)
+    engine_files.record(row.session_id, engine_file)
+    stored = api.mount(sessions.current(row), engine_file, engine_file, name)
     _keep(row, stored["file_id"], name, content, origin)
     return stored["path"]
 

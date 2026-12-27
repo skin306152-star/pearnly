@@ -99,11 +99,24 @@ rows = frappe.get_all("Pearnly Assistant Session", filters={{"user": {params['ad
 live = set(frappe.get_all("Pearnly Assistant Session", filters={{"user": {params['admin']!r}}}, pluck="session_id"))
 runs = frappe.get_all("Pearnly Assistant Guide Run", filters={{"owner": {params['admin']!r}}}, fields=["name", "session_id"], limit_page_length=200)
 left = [run.name for run in runs if run.session_id not in live]
-print(json.dumps({{"rows": rows, "left_runs": left}}))
+# 传到引擎文件库的那份（D-130）：删对话后由后台删掉，本站的记录随之没有；会话里另存的副本（带 scope）随远端会话走，不算
+import time
+from pearnly_core.assistant import engine
+stored = lambda: [f.id for f in engine.adapter().api.files.list(limit=1000) if f.filename == {params['file']!r} and not (getattr(f, "scope", None) or None)]
+for _wait in range(40):
+    frappe.db.rollback()
+    engine_rows = [row.name for row in frappe.get_all("Pearnly Assistant Engine File", fields=["name", "session_id"], limit_page_length=500)
+                   if not frappe.db.exists("Pearnly Assistant Session", {{"session_id": row.session_id}})]
+    engine_left = stored()
+    if not engine_rows and not engine_left: break
+    time.sleep(0.5)
+print(json.dumps({{"rows": rows, "left_runs": left, "engine_rows": engine_rows, "engine_left": engine_left}}))
 """)
     return [{"case": "the deleted conversation is gone from the books", "saved": got["rows"], "ok": got["rows"] == []},
             {"case": "the guide card the attachment opened is deleted with the conversation", "saved": got["left_runs"],
-             "ok": got["left_runs"] == []}]
+             "ok": got["left_runs"] == []},
+            {"case": "the copy of the file at the engine is deleted too, and so is its record", "saved": {k: got[k] for k in ("engine_rows", "engine_left")},
+             "ok": got["engine_rows"] == [] and got["engine_left"] == []}]
 
 
 def cleanup(lab, manifest, params):
