@@ -111,6 +111,7 @@ AUTO_INSTALL_CONNECT_WAIT = 90.0
 # 让开时每隔多久看一次本机的登录程序关了没有、连着几次没有才连回去（约 30 秒：她关了马上又开、程序重连的空当不抢）
 LOCAL_LOOK_MS = 10_000
 CLOUD_REMOVED = ("scheduled", "not_ours")   # 云端回执：已安排删 / 那里没有我们装的（它存的凭据照删，cloud_self.handle_uninstall）
+SILENT_COLLISIONS = ("没回音", "登录上就断")   # _collided 的这两种原因：云端没动静，没真碰到会计
 COLLIDE_AGAIN = 300.0   # 换了号重连后，这么久以内又撞上：主机不给单独的会话，认定共用
 APP_REFUSED = 5         # RemoteApp 会话连着这么多次登录上就断、云端没有动静：退到兜底的桌面会话
 UNHEARD_MS = 95_000   # 连上以后云端那份 CC 这么久一声没有：多半落进了别人的会话
@@ -1485,8 +1486,9 @@ class TomoBridge(QObject):
                 return False
             last, now = self._cloud_moved.get(name), time.monotonic()
             if last is not None and now - last < COLLIDE_AGAIN:
-                store.set_shared_session(name)
-                log.info("换了会话又撞上，这台云端主机按共用一个会话处理 · 主机=%s", name)
+                # 没回音、登录上就断不是碰到她的证据（云端那份没起来、正在换版本也是这样）：记成下次启动重新试的那种
+                store.set_shared_session(name, soft=why in SILENT_COLLISIONS)
+                log.info("换了会话又撞上（%s），这台云端主机按共用一个会话处理 · 主机=%s", why, name)
                 return False
             number = store.next_session(name)
             store.set_halted(name, "")

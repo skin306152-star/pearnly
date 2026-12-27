@@ -401,6 +401,39 @@ def test_after_every_reconnect_the_session_is_looked_at_again(tmp_path, vault): 
     assert len(made) == 2
 
 
+def test_a_host_taken_for_shared_only_because_the_cloud_was_silent_is_tried_afresh_on_the_next_start(tmp_path, vault):  # noqa: F811
+    """整批审查 C4（12-27）：只因为云端一时没回音（没起来、正在换版本）认定的「共用」不是证据，不能一辈子不回 CC 自己的会话——那之后
+    CC 连的是会碰到会计的桌面会话。CC 重启或人点连接时清掉、重新从 0 号试；真碰到过她（被挤、接走了她）认定的照旧留着。"""
+    _connect(tmp_path)
+    store = _store(tmp_path)
+    store.next_session(HOST)
+    store.set_shared_session(HOST, soft=True)
+    link = _store(tmp_path).get(HOST)
+    assert (link.shared_session, link.shared_soft, link.session_no) == (True, True, 1)
+    _store(tmp_path).app_session(HOST)
+    link = _store(tmp_path).get(HOST)
+    assert (link.shared_session, link.shared_soft, link.session_no) == (False, False, 0)
+    store = _store(tmp_path)
+    store.set_shared_session(HOST, soft=True)
+    store.set_shared_session(HOST)                           # 之后真碰到了她：升成实的
+    store.set_shared_session(HOST, soft=True)                # 再来一次没回音不把它降回去
+    store.app_session(HOST)
+    link = _store(tmp_path).get(HOST)
+    assert (link.shared_session, link.shared_soft) == (True, False)
+
+
+def test_which_collisions_are_evidence_of_one_session(tmp_path, vault):  # noqa: F811
+    from companion import tomo_bridge
+
+    for why, soft in (("没回音", True), ("登录上就断", True), ("被挤", False), ("接走了本机的会计", False)):
+        bridge, made, _later = _bridge(tmp_path / why)
+        host = made[0]
+        bridge._cloud_moved[HOST] = tomo_bridge.time.monotonic()      # 刚换过号又撞上
+        assert bridge._collided(host, why) is False
+        link = _store(tmp_path / why).get(HOST)
+        assert (link.shared_session, link.shared_soft) == (True, soft), why
+
+
 def test_on_a_host_with_one_session_the_copy_in_it_gets_the_tunnel_in_the_end(tmp_path, vault):  # noqa: F811
     from companion import tomo_bridge
 

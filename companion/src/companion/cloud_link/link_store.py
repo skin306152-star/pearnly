@@ -90,8 +90,10 @@ class CloudLink:
     program: str = ""
     # 云端 CC 报过它在 CC 自己的会话里（``own_session``，12-26）：之后自动连不必先看会计在不在用；旧文件没有这一项
     own_session: bool = False
-    # 这台主机上连过去会接到会计的会话（被挤过，或接走过她，12-26）：之后一直先看她在不在用；删掉连接重新绑定才清
+    # 这台主机上连过去会接到会计的会话（被挤过，或接走过她，12-26）：之后一直先看她在不在用；真碰到过的删掉连接重新绑定才清
     shared_session: bool = False
+    # 上面那一项只是因为云端没回音、登录上就断认定的（没真碰到过她，12-27）：CC 重启、人点连接时清掉重新从 0 号试；真碰到过的不带这一项
+    shared_soft: bool = False
     # CC 自己的会话现在是第几个（``own_session``）：0 = RemoteApp 类型，平常都是它；1 起 = 兜底的桌面会话，撞上了换下一个
     session_no: int = 0
     # 文件里这一版不认识的键（更新的版本写的）：改写文件时原样写回，不丢（12-19：1.12.41 写的 halted 被不认识它的 1.12.43 改写时丢了）
@@ -122,6 +124,8 @@ class CloudLink:
             raw["own_session"] = True
         if self.shared_session:
             raw["shared_session"] = True
+        if self.shared_session and self.shared_soft:
+            raw["shared_soft"] = True
         if self.session_no:
             raw["session_no"] = self.session_no
         return raw
@@ -152,13 +156,15 @@ class CloudLink:
                    halted=raw.get("halted") if raw.get("halted") in HALTED_VALUES else "",
                    cloud_seen=(raw.get("cloud_seen") is True) if "cloud_seen" in raw else None,
                    program=_program(raw.get("program")), own_session=raw.get("own_session") is True,
-                   shared_session=raw.get("shared_session") is True, session_no=_number(raw.get("session_no")),
+                   shared_session=raw.get("shared_session") is True,
+                   shared_soft=raw.get("shared_session") is True and raw.get("shared_soft") is True,
+                   session_no=_number(raw.get("session_no")),
                    extra=_unknown(raw, _LINK_KEYS))
 
 
 # 这一版认识的键（:meth:`CloudLink.to_dict` 写的）；加新键时一并加，否则清掉的值会被当成「不认识的键」写回去
 _LINK_KEYS = frozenset({"host", "port", "user", "domain", "host_name", "via", "device", "members", "tunnel_drive", "halted",
-                        "cloud_seen", "program", "own_session", "shared_session", "session_no"})
+                        "cloud_seen", "program", "own_session", "shared_session", "shared_soft", "session_no"})
 _MEMBER_KEYS = frozenset({"site", "backend_url", "token"})
 _FILE_KEYS = frozenset({"schema_version", "links"})
 
@@ -312,18 +318,28 @@ class LinkStore:
             return link.session_no + 1
 
     def app_session(self, host: str) -> None:
-        """回到 CC 自己的 RemoteApp 会话（CC 启动、人点连接时：上次退到兜底多半是一时的）；认定共用的主机不动。已是不写。"""
+        """回到 CC 自己的 RemoteApp 会话（CC 启动、人点连接时：上次退到兜底多半是一时的）。真碰到过会计才认定共用的主机不动；只因为
+        云端没回音认定的（``shared_soft``）连认定一起清掉、重新试。已是不写。"""
         with self._lock:
             link = self.get(host)
-            if link is not None and link.session_no and not link.shared_session:
+            if link is None:
+                return
+            if link.shared_session and link.shared_soft:
+                self._put(replace(link, shared_session=False, shared_soft=False, session_no=0))
+            elif link.session_no and not link.shared_session:
                 self._put(replace(link, session_no=0))
 
-    def set_shared_session(self, host: str) -> None:
-        """这台主机上 CC 与会计碰到过同一个会话：记下。已记过不写。"""
+    def set_shared_session(self, host: str, soft: bool = False) -> None:
+        """这台主机上 CC 与会计碰到过同一个会话：记下。``soft``：没真碰到，只是换了号云端仍没回音（下次启动重新试）。
+        已记过不写；记的是 soft、这次是真碰到，改成实的。"""
         with self._lock:
             link = self.get(host)
-            if link is not None and not link.shared_session:
-                self._put(replace(link, shared_session=True))
+            if link is None:
+                return
+            if not link.shared_session:
+                self._put(replace(link, shared_session=True, shared_soft=bool(soft)))
+            elif link.shared_soft and not soft:
+                self._put(replace(link, shared_soft=False))
 
     def set_halted(self, host: str, halted: str) -> None:
         """记下 / 清掉停住原因（只认 :data:`HALTED_VALUES`，其余当清掉）；没变不写。"""
