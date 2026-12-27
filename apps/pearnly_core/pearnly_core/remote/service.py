@@ -276,7 +276,7 @@ def end(session, phone, **usage) -> dict:
 
 
 def note(session, phone, action, path) -> dict:
-    """删除、覆盖文件记进这次连接的记录（只记动作与路径）。"""
+    """删除、覆盖文件与电源操作记进这次连接的记录（只记动作与对象）。"""
     row, bound = _session(session, phone)
     if not bound or row.status != "connected":
         _refuse()

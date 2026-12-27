@@ -8,7 +8,7 @@
 import { projectsReady, useProjects } from "@/lib/managed-agents/projects";
 import { getMethod, postMethod, RequestError, shownError, SiteError, transientError, withRetry } from "@/lib/frappe";
 import { rc } from "@/i18n";
-import type { Usage } from "@/lib/remote-link";
+import type { Power, Usage } from "@/lib/remote-link";
 import { type Desktop, type DesktopResult, deviceKey, isDesktopApp, loadDesktopFeatures } from "@/lib/desktop";
 import { touchOnly } from "@/lib/touch";
 import { withReport } from "./caught";
@@ -110,7 +110,8 @@ export const renameComputer = (computer: string, name: string) => call("rename",
 export const removeComputer = (computer: string) => call("remove", { computer });
 export const keepAlive = (session: string, usage?: Usage) => call<{ ok: boolean; reason?: string; relay?: boolean }>("alive", { session, ...usage });
 export const endSession = (session: string, usage?: Usage) => call("end", { session, ...usage });
-export const noteFile = (session: string, action: "delete" | "overwrite", path: string) => call("note", { session, action, path });
+/** 记进这次连接的记录：删了、盖了哪个文件，或对电脑做了什么电源操作（resumed = 重启后在登录界面接回来了）。 */
+export const note = (session: string, action: "delete" | "overwrite" | "resumed" | Power, path: string) => call("note", { session, action, path });
 
 export type Scanned = { ticket: string } | { problem: "otherCode" | "otherSite" };
 

@@ -28,7 +28,10 @@ RELAY_PASS_SECONDS = 12 * 3600
 MAX_ACTIONS = 100
 LIVE = ("requested", "connected")
 LINKS = ("direct", "relay")
-ACTIONS = ("delete", "overwrite")
+FILE_ACTIONS = ("delete", "overwrite")
+# 电源操作做之前先记（记不下就不做）；resumed = 手机点的重启之后，在登录界面用那份一次性密码接了回来
+POWER_ACTIONS = ("lock", "sleep", "restart", "shutdown", "resumed")
+ACTIONS = FILE_ACTIONS + POWER_ACTIONS
 _PHONE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 _NAME = re.compile(r"^[0-9a-f]{20}$")
 
@@ -182,7 +185,7 @@ def ended_reason(end_reason: Any) -> str:
 
 
 def add_action(stored: Any, action: Any, path: Any, at: datetime) -> str:
-    """连接记录里的一行「删除 / 覆盖了哪个文件」：只记动作与路径，最多留最近 MAX_ACTIONS 行。"""
+    """连接记录里的一行：删除 / 覆盖了哪个文件（动作与路径），或对电脑做了什么电源操作（动作与电脑名），最多留最近 MAX_ACTIONS 行。"""
     if action not in ACTIONS or not isinstance(path, str) or not path.strip():
         raise RemoteError()
     line = f"{at:%Y-%m-%d %H:%M:%S} {action} " + " ".join(path.split())[:300]

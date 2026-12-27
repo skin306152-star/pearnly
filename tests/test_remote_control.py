@@ -406,6 +406,19 @@ class Ending(Base):
         with self.assertRaises(rules.RemoteError):
             service.note(session, PHONE, "read", "C:\\b")
 
+    def test_power_and_the_return_after_a_restart_are_on_record(self):
+        _binding, session = self.connected()
+        for action in ("restart", "resumed"):
+            service.note(session, PHONE, action, "OFFICE-PC")
+        self.assertEqual([line.split(" ", 2)[2] for line in frappe.db.get_value(documents.SESSION, session, "actions").splitlines()],
+                         ["restart OFFICE-PC", "resumed OFFICE-PC"])
+        for phone, action in ((OTHER_PHONE, "restart"), (PHONE, "format")):  # 别的手机、不认的动作
+            with self.assertRaises((frappe.PermissionError, rules.RemoteError)):
+                service.note(session, phone, action, "OFFICE-PC")
+        service.unbind_here(KEY, _binding)
+        with self.assertRaises(frappe.PermissionError):  # 解绑以后记不下，手机就不会执行
+            service.note(session, PHONE, "restart", "OFFICE-PC")
+
     def test_records_are_kept_ninety_days(self):
         _binding, session = self.connected()
         service.sweep()

@@ -59,21 +59,26 @@ CHANGES = {
          "        catch\n        {\n        }\n        return full;\n    }\n\n"
          "    private void HandlePipeClient(NamedPipeServerStream pipe, CancellationToken ct)\n    {"),
         # 手机点了「重启」：开机后不等有人登录，先开着接回来（power.cs）；CC 一来问就照平时的规矩
-        ("        if (_cfg.AutoStartHost)\n", "        if (Pearnly.Power.TakeResumePin() is { } resumePin)\n        {\n            _resumeUntilTickMs = Environment.TickCount64 + Pearnly.Power.ResumeMinutes * 60_000L;\n"
-         "            _dispatcher.BeginInvoke(() => StartHostInternal(_cfg.HostPort, resumePin));\n        }\n        else if (_cfg.AutoStartHost)\n"),
+        ("        if (_cfg.AutoStartHost)\n", "        _resume = Pearnly.RestartPass.Take(OpenUUServiceConstants.ProgramDataConfigDir, DateTime.UtcNow, Environment.TickCount64);\n"
+         "        if (_resume is { } resume)\n        {\n            OpenUUServiceConstants.AppendSupervisorLog(\"Restart asked by the phone: open before sign-in for that phone, once.\");\n"
+         "            _dispatcher.BeginInvoke(() => StartHostInternal(_cfg.HostPort, resume.Pin));\n        }\n        else if (_cfg.AutoStartHost)\n"),
+        ("    private void StopHostInternal()\n    {\n", "    /// <summary>Pearnly: the way in after a restart is over; its password is worthless from here on.</summary>\n"
+         "    private void EndResume(string why)\n    {\n        if (_resume == null) return;\n        _resume = null;\n        StopHostInternal();\n"
+         "        _cfg.HostPin = _hostBridge.GenerateAccessCode(true);\n        ServiceHostConfigStore.Save(_configPath, _cfg);\n        _hostBridge.RevokeAllInboundTrust();\n"
+         "        OpenUUServiceConstants.AppendSupervisorLog($\"Restart asked by the phone: closed ({why}).\");\n    }\n\n    private void StopHostInternal()\n    {\n"),
         # CC 不在了（退出、崩溃、被结束）就自己停：CC 开着被控时每 2 秒来问一次，半分钟没人问就没人看得见、也断不开这部手机了
-        ("    private bool _isHostRunning;\n", "    private bool _isHostRunning;\n    private long _lastAskedTickMs = Environment.TickCount64;\n    private long _resumeUntilTickMs;\n"),
+        ("    private bool _isHostRunning;\n", "    private bool _isHostRunning;\n    private long _lastAskedTickMs = Environment.TickCount64;\n    private Pearnly.RestartPass? _resume;\n"),
         ("    private ServiceIpcResponse ProcessIpcRequestOnDispatcher(ServiceIpcRequest req)\n    {\n",
-         "    private ServiceIpcResponse ProcessIpcRequestOnDispatcher(ServiceIpcRequest req)\n    {\n        _lastAskedTickMs = Environment.TickCount64;\n        _resumeUntilTickMs = 0;\n"),
+         "    private ServiceIpcResponse ProcessIpcRequestOnDispatcher(ServiceIpcRequest req)\n    {\n        _lastAskedTickMs = Environment.TickCount64;\n        EndResume(\"CC is running\");\n"),
         ("            (_, _) => RefreshIdentitySnapshot(),\n            _dispatcher\n",
-         "            (_, _) =>\n            {\n                if (_isHostRunning && Environment.TickCount64 - _lastAskedTickMs > 30_000 && Environment.TickCount64 > _resumeUntilTickMs)\n                {\n"
+         "            (_, _) =>\n            {\n                if (_resume?.Over(Environment.TickCount64) is { } why) EndResume(why);\n                if (_isHostRunning && _resume == null && Environment.TickCount64 - _lastAskedTickMs > 30_000)\n                {\n"
          "                    OpenUULogger.Shared.Info(\"SERVICE\", \"CC is gone; host stopped.\");\n                    StopHostInternal();\n                }\n"
          "                RefreshIdentitySnapshot();\n            },\n            _dispatcher\n"),
         # 手机切到后台时只停画面、连接留着（传着的文件不断）：连着就算有人，CC 才不会当成走了去关
         ("    private int _activeStreamCount;\n", "    private int _activeStreamCount;\n    private bool _phoneConnected;\n"),
-        ("                    _mobileViewport.CancelDisconnectGrace();\n", "                    _phoneConnected = true;\n                    _mobileViewport.CancelDisconnectGrace();\n"),
+        ("                    _mobileViewport.CancelDisconnectGrace();\n", "                    _phoneConnected = true;\n                    if (_resume != null)\n                    {\n                        _resume.Connected();\n                        OpenUUServiceConstants.AppendSupervisorLog($\"Restart asked by the phone: {msg}\");\n                    }\n                    _mobileViewport.CancelDisconnectGrace();\n"),
         ("                    _notificationMonitor.Stop();\n                    _clipboardSync.Stop();\n                    StopAllStreams();\n",
-         "                    _phoneConnected = false;\n                    _notificationMonitor.Stop();\n                    _clipboardSync.Stop();\n                    StopAllStreams();\n"),
+         "                    _phoneConnected = false;\n                    _notificationMonitor.Stop();\n                    _clipboardSync.Stop();\n                    StopAllStreams();\n                    if (_resume?.Over(Environment.TickCount64, gone: true) is { } why) EndResume(why);\n"),
         ("        _hostBridge.StopHost();\n        _sleepPreventer", "        _hostBridge.StopHost();\n        _phoneConnected = false;\n        _sleepPreventer"),
         ("            ActiveStreamCount = _activeStreamCount,", "            ActiveStreamCount = Math.Max(_activeStreamCount, _phoneConnected ? 1 : 0),"),
         # 手机打的字不留：上游把它放进状态行（连着的人断线、拖到一半时按着的键在 InputInjector 里松开）
@@ -304,7 +309,8 @@ def main(root: pathlib.Path) -> int:
         path.write_text(text, encoding="utf-8")
     for name in ("direct_files.rs", "signed_in_user.rs"):
         shutil.copyfile(pathlib.Path(__file__).with_name(name), root / "crates/openuu-core/src" / name)
-    shutil.copyfile(pathlib.Path(__file__).with_name("power.cs"), root / APP / "Service/PearnlyPower.cs")
+    for name, target in (("power.cs", "PearnlyPower.cs"), ("restart_pass.cs", "PearnlyRestartPass.cs")):
+        shutil.copyfile(pathlib.Path(__file__).with_name(name), root / APP / "Service" / target)
     shutil.copyfile(pathlib.Path(__file__).resolve().parents[1] / "assets/cc.ico", root / APP / "Resources/AppIcon.ico")
     print(f"改好 {len(ready)} 个文件、{sum(map(len, CHANGES.values()))} 处")
     return 0

@@ -19,7 +19,8 @@ import { rc, REMOTE_KEYS, t } from "@/i18n";
 import { useBackLayer } from "@/lib/back-stack";
 import { reportCaught, withReport } from "@/lib/caught";
 import { onSiteEvent } from "@/lib/managed-agents/realtime";
-import { type Computer, ConnectError, type Offer, type Relay, connectTo, endSession, keepAlive, noteFile, REMOTE_EVENT, turnedAway } from "@/lib/remote";
+import { SiteError, transientError } from "@/lib/frappe";
+import { type Computer, ConnectError, type Offer, type Relay, connectTo, endSession, keepAlive, note, REMOTE_EVENT, remoteError, turnedAway } from "@/lib/remote";
 import { MOD, openLink, type Power, type RemoteLink, unexpected } from "@/lib/remote-link";
 import { Pacer } from "@/lib/remote-pace";
 import { Transfers } from "@/lib/remote-transfers";
@@ -175,7 +176,9 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
           onPicture: () => {
             clearTimeout(blank);
             setPicture("seen");
-            restartBy.current = 0; // 接回来了；以后再断照平时的办法
+            // 重启后接回来了：那份密码只够这一次，以后再断照平时的办法经站点连
+            if (restartBy.current && direct) void note(session.current, "resumed", computer.name).catch(withReport(() => undefined, "remote"));
+            if (direct) restartBy.current = 0;
             steady();
             setPhase({ kind: "on" });
             arrived.current = true;
@@ -280,18 +283,20 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
         onPower={async (what) => {
           const using = link;
           if (!using) return;
-          if (what === "restart") restartBy.current = Date.now() + RESTART_MS;
           try {
+            // 先留下记录再做；记不下（断网、已解绑）就不做
+            await note(session.current, what, computer.name);
+            if (what === "restart") restartBy.current = Date.now() + RESTART_MS;
             await using.power(what);
           } catch (e) {
             restartBy.current = 0;
             if (unexpected(e)) reportCaught(e, "remote");
-            return ask({ title: rc.powerFailed, action: t("close"), tell: true, run: () => undefined });
+            return ask({ title: transientError(e) || e instanceof SiteError ? remoteError(e) : rc.powerFailed, action: t("close"), tell: true, run: () => undefined });
           }
           // 关机、睡眠以后没有东西可连：直接退出，不留在「正在重新连接」上
           if (what === "sleep" || what === "shutdown") onExit();
         }}
-        onFileChange={(action, path) => void noteFile(session.current, action, path).catch(withReport(() => undefined, "remote"))}
+        onFileChange={(action, path) => void note(session.current, action, path).catch(withReport(() => undefined, "remote"))}
       />
       {question}
     </>
