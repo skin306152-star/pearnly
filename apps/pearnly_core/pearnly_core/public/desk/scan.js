@@ -72,12 +72,14 @@ frappe.provide("frappe.pearnly");
 	// 上传器里的「拍照」（框架 `frappe.ui.Capture`）：手机上它调手机自己的相机应用，授权由系统 / LINE 原生处理；
 	// 电脑上它在网页里开相机，失败只弹一句笼统的话 —— 换成同一套第 ③ 步提示，改回允许就收起提示、接着拍。其余行为与官方一致。
 	if (frappe.ui?.Capture?.prototype?.show_for_desktop) {
+		let latest = null; // 只接最近点的那一次「拍照」：提示弹窗全站共用一个，早先关掉的上传框不该抢着开
 		frappe.ui.Capture.prototype.show_for_desktop = function () {
+			latest = this;
 			return this.render_stream().then(() => this.dialog.show())
 				.catch((caughtError) => {
 					window.PearnlyScan.report(caughtError, "scan");
 					const text = p.scan_failure_text(caughtError), box = frappe.msgprint({ message: text, indicator: "orange" });
-					wait_allowed(p.scan_failure(caughtError), () => box.is_visible && box.msg_area.text().includes(text), () => { box.hide(); this.show_for_desktop(); });
+					wait_allowed(p.scan_failure(caughtError), () => latest === this && box.is_visible && box.msg_area.text().includes(text), () => { box.hide(); this.show_for_desktop(); });
 				});
 		};
 	}
