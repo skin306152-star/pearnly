@@ -319,7 +319,10 @@ class RemoteOnly(Base):
         made = self.join()
         binding = self.scan()
         self.assertEqual([(row["name"], row["online"]) for row in service.computers(PHONE)], [("STOCK-PC", True)])
-        session = service.connect(binding, PHONE, PUBLIC)["session"]
+        with mock.patch.object(access, "relay_open", lambda: self.assertEqual(machine._next("1.13.0"), {"request": None}) or True):
+            session = service.connect(binding, PHONE, PUBLIC)["session"]
+        self.assertEqual(machine._next("1.13.0"), {"request": None})  # 还没提交：电脑这时来取也取不到，不会取到一件查不着的
+        frappe.db.commit()
         self.assertEqual(service.offer(session, PHONE)["status"], "waiting")
         asked = machine._next("1.13.0")["request"]
         self.assertEqual((asked["params"]["action"], asked["params"]["session"]), ("open", session))
@@ -327,9 +330,25 @@ class RemoteOnly(Base):
         self.assertFalse(computers.complete("PRC-" + "0" * 20, asked["id"], "x"))  # 别的电脑交不了
         self.assertEqual(machine.complete(asked["id"], '{"v":1}'), {"ok": True})
         self.assertEqual(service.offer(session, PHONE), {"status": "ready", "offer": '{"v":1}'})
+        self.assertTrue(service.computer(OTHER_KEY)["own"])  # 页面据此看本机的密钥还在不在
         service.end(session, PHONE)
+        frappe.db.commit()
         self.assertEqual(machine._next("1.13.0")["request"]["params"]["action"], "close")
         self.assertNotIn(made["token"], str(self.store.values) + str(fake.STATE.rows if hasattr(fake.STATE, "rows") else ""))
+
+    def test_a_lost_key_is_made_up_for_and_the_phones_stay(self):
+        old = self.join()
+        binding = self.scan()
+        new = self.join()  # 本机的密钥丢了，页面重新登记
+        self.assertEqual((old["device"], [row["id"] for row in service.computers(PHONE)]), (new["device"], [binding]))
+        self.request.headers = {machine.HEADER: old["token"]}
+        with self.assertRaises(frappe.AuthenticationError):
+            machine._next("1.13.0")
+
+    def test_closing_waits_longer_than_a_computer_that_cannot_reach_us(self):
+        import re
+        source = (pathlib.Path(__file__).resolve().parents[1] / "companion/src/companion/remote_control/line.py").read_text(encoding="utf-8")
+        self.assertGreater(rules.CLOSE_SECONDS, 2 * float(re.search(r"^WAIT_MAX_SECONDS = ([0-9.]+)", source, re.M).group(1)))
 
     def test_it_can_never_get_any_other_work(self):
         made = self.join()
@@ -371,6 +390,7 @@ class RemoteOnly(Base):
 
     def test_a_working_or_removed_computer_is_not_registered_again(self):
         self.assertEqual(service.register(KEY, "OFFICE-PC"), {"status": "ready"})
+        self.assertFalse(service.computer(KEY)["own"])
         frappe.db.set_value(channel_documents.DEVICE, self.device, "retired_at", clock_now())
         self.assertEqual(service.register(KEY, "OFFICE-PC"), {"status": "removed"})
 

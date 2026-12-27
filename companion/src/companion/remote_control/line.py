@@ -6,7 +6,7 @@
 
 - 只有真登记过才有这条线程；3 秒问一次有没有「开 / 关远程控制」（能写账的电脑本来就 3 秒领一次单，搭在那上面，不走这里）；
 - 站点说「这台已经按正常办法登记好了」（以后有写账权限的人登录过）、或密钥不认了：删掉密钥、线程结束；
-- 密钥用当前 Windows 用户加密后存本机。
+- 密钥用当前 Windows 用户加密后存本机，一个站点一把（同一台 CC 可以连几个产品）；丢了的由对话页重新登记补上（``panel.state`` 的 ``sites``）。
 """
 from __future__ import annotations
 
@@ -40,26 +40,48 @@ def _protector():
 
 
 class Store:
-    """``remote_link.json``：站点地址 + 加密后的密钥。"""
+    """``remote_link.json``：站点地址 → 加密后的密钥。"""
 
     def __init__(self, path: Optional[Path] = None, protector: Callable = _protector) -> None:
         self.path, self._protector = path or config.APPDATA_DIR / "remote_link.json", protector
+        self._lock = threading.Lock()
 
-    def load(self) -> Optional[tuple]:
+    def _read(self) -> dict:
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            return str(data["site"]), self._protector().unprotect(data["token"])
+            found = json.loads(self.path.read_text(encoding="utf-8"))["sites"]
+            return found if isinstance(found, dict) else {}
         except FileNotFoundError:
-            return None
+            return {}
         except Exception:
             log.exception("读不出远程控制的本机登记，当没有")
-            return None
+            return {}
+
+    def _write(self, sites: dict) -> None:
+        if sites:
+            self.path.write_text(json.dumps({"sites": sites}), encoding="utf-8")
+        else:
+            self.path.unlink(missing_ok=True)
+
+    def load(self) -> dict:
+        """站点 → 密钥；解不开的（换过 Windows 用户）不算，对话页会重新登记。"""
+        found = {}
+        with self._lock:
+            sites = self._read()
+        for site, token in sites.items():
+            try:
+                found[site] = self._protector().unprotect(token)
+            except Exception:
+                log.exception("解不开远程控制的本机登记，当没有")
+        return found
 
     def save(self, site: str, token: str) -> None:
-        self.path.write_text(json.dumps({"site": site, "token": self._protector().protect(token)}), encoding="utf-8")
+        kept = self._protector().protect(token)
+        with self._lock:
+            self._write({**self._read(), site: kept})
 
-    def clear(self) -> None:
-        self.path.unlink(missing_ok=True)
+    def drop(self, site: str) -> None:
+        with self._lock:
+            self._write({known: token for known, token in self._read().items() if known != site})
 
 
 class Site:
@@ -70,8 +92,8 @@ class Site:
 
     def __call__(self, method: str, body: dict) -> dict:
         response = self._client.post(PATH + method, json=body)
-        if response.status_code in (401, 403, 404):
-            raise Gone(str(response.status_code))
+        if response.status_code == 401:   # 只有这个是「密钥不认了」；403、404 可能是部署途中、代理拦了一下，照连不上慢慢再试
+            raise Gone("401")
         response.raise_for_status()
         found = response.json().get("message")
         return found if isinstance(found, dict) else {}
@@ -84,36 +106,45 @@ class Line:
     def __init__(self, *, handle: Callable, store: Optional[Store] = None, connect: Callable = Site) -> None:
         self._handle, self._store, self._connect = handle, store or Store(), connect
         self._lock = threading.Lock()
-        self._stop: Optional[threading.Event] = None   # 正在跑的那条线程的停止标记
+        self._running: dict = {}   # 站点 → 那条线程的停止标记
 
     def start(self) -> bool:
-        """本机登记过就起线程；CC 启动时、刚登记完时叫。已经在跑的换成新的（密钥换过）。"""
+        """本机登记过的站点各起一条线程；CC 启动时叫。"""
         found = self._store.load()
+        for site, token in found.items():
+            self._run_for(site, token)
+        return bool(found)
+
+    def _run_for(self, site: str, token: str) -> None:
+        stop = threading.Event()
         with self._lock:
-            if self._stop is not None:
-                self._stop.set()
-                self._stop = None
-            if not found:
-                return False
-            self._stop = stop = threading.Event()
-        threading.Thread(target=self.run, args=(*found, stop), name="pearnly-remote-line", daemon=True).start()
-        return True
+            before, self._running[site] = self._running.get(site), stop
+        if before is not None:
+            before.set()   # 密钥换过：原来那条停下
+        threading.Thread(target=self.run, args=(site, token, stop), name="pearnly-remote-line", daemon=True).start()
+
+    def sites(self) -> list:
+        """正在替哪些站点问着。界面线程来问：不读文件。"""
+        with self._lock:
+            return sorted(self._running)
 
     def join(self, site: str, token: str) -> dict:
         """对话页刚在站点上登记好，把密钥交过来。"""
         if not token.startswith(TOKEN_PREFIX) or not site.startswith(("https://", "http://")):
             return {"ok": False}
-        self._store.save(site.rstrip("/"), token)
-        return {"ok": self.start()}
+        site = site.rstrip("/")
+        self._store.save(site, token)
+        self._run_for(site, token)
+        return {"ok": True}
 
     def leave(self) -> None:
-        """停用远程控制：告诉站点作废密钥（告诉不了也照样删本机的，那把密钥没人有了）。"""
+        """停用远程控制：告诉站点作废密钥（告诉不了也照样删本机的，那把密钥没人有了；再启用时对话页会重新登记）。"""
         found = self._store.load()
         self.stop()
-        self._store.clear()
-        if found:
+        for name, token in found.items():
+            self._store.drop(name)
             try:
-                site = self._connect(*found)
+                site = self._connect(name, token)
                 try:
                     site("leave", {})
                 finally:
@@ -123,18 +154,26 @@ class Line:
 
     def stop(self) -> None:
         with self._lock:
-            if self._stop is not None:
-                self._stop.set()
-                self._stop = None
+            running, self._running = self._running, {}
+        for stop in running.values():
+            stop.set()
+
+    def _over(self, site: str, stop: threading.Event) -> None:
+        """这把密钥不用了：删掉。已经被换成新密钥的那条线程不动新的。"""
+        with self._lock:
+            if stop.is_set() or self._running.get(site, stop) is not stop:
+                return
+            self._running.pop(site, None)
+        self._store.drop(site)
 
     def run(self, site: str, token: str, stop: threading.Event) -> None:
         said = self._connect(site, token)
         try:
-            self._loop(said, stop)
+            self._loop(site, said, stop)
         finally:
             said.close()
 
-    def _loop(self, site: Callable, stop: threading.Event) -> None:
+    def _loop(self, name: str, site: Callable, stop: threading.Event) -> None:
         failed = 0
         while not stop.is_set():
             try:
@@ -142,8 +181,7 @@ class Line:
                 failed = 0
             except Gone as gone:
                 log.info("远程控制的本机登记不用了：%s", gone)
-                if not stop.is_set():   # 被换成新密钥的那条线程不删新的
-                    self._store.clear()
+                self._over(name, stop)
                 return
             except Exception as error:
                 failed += 1

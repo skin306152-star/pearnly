@@ -38,4 +38,15 @@ Is("条里是弱密码：不开", Take() is null);
 RestartPass.Leave(dir, pin, now);
 RestartPass.Drop(dir);
 Is("重启没被 Windows 收下：条收回", Take() is null);
+
+void Age(int seconds) => File.SetLastWriteTimeUtc(RestartPass.PathIn(dir), now.AddSeconds(-seconds));
+Is("没留过条：没有东西要收", !RestartPass.DropStale(dir, now));
+RestartPass.Leave(dir, pin, now);
+Age(RestartPass.StaleSeconds);
+Is("正在关机（两分钟以内）：条留着", !RestartPass.DropStale(dir, now) && File.Exists(RestartPass.PathIn(dir)));
+Age(RestartPass.StaleSeconds + 1);
+Is("过了两分钟还没关：重启被人取消了，条收回", RestartPass.DropStale(dir, now) && Take() is null);
+RestartPass.Leave(dir, pin, now);
+Age(-60);
+Is("条的时间在以后（时钟被改过）：收回", RestartPass.DropStale(dir, now) && Take() is null);
 return failed;

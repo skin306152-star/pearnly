@@ -4,7 +4,7 @@
 
 - **领不到任何读账、写账、代录的活**：密钥是另一种前缀（``prc_``），两条机器通道都不认；它只有 `remote.machine` 的三个接口，
   收得到的只有「开、关远程控制」。它也不在通道的电脑表里，所以不出现在账套与电脑选择里、不参加派活；
-- **请求走 Redis 的一格**，不进按需请求表：一台电脑同一时刻至多一件，``rules.CONNECT_SECONDS`` 到点自己没了；
+- **请求走 Redis 的一格**，不进按需请求表：一台电脑同一时刻至多一件，到点自己没了（「开」``rules.CONNECT_SECONDS``，「关」``rules.CLOSE_SECONDS``）；
 - **自动转正**：能写账的人后来在这台电脑上登录 CC，电脑按产品自己的办法登记好（同一把本机设备密钥）。这边认出是同一台，把绑过的
   手机与正在进行的连接一起搬到正式那台名下，删掉这一行，回给电脑「不用再问了」。人不用重装、不用重扫。反过来（登记人都失权了）
   启用页会再走一次 :func:`register`，绑定搬回来。
@@ -117,10 +117,18 @@ def _take(prefix, key):
 
 
 def send(device, params, actor) -> str:
-    """放进这台电脑的那一格（新的盖掉没取走的旧的），回请求号。"""
-    request, store = rules.new_name(), _store()
-    store.set(store.make_key(_BOX + device), json.dumps({"id": request, "actor": actor, "params": params}), ex=rules.CONNECT_SECONDS)
-    store.set(store.make_key(_ANSWER + request), json.dumps({"status": "requested"}), ex=rules.CONNECT_SECONDS)
+    """放进这台电脑的那一格（新的盖掉没取走的旧的），回请求号。提交以后才放：电脑随时来取，取早了还查不到这一次连接，会当成没权限。"""
+    request = rules.new_name()
+    box = json.dumps({"id": request, "actor": actor, "params": params})
+    # 「关」多留一会儿：电脑连不上站点时最久五分钟才来问一次，早早没了它就一直开着
+    kept = rules.CLOSE_SECONDS if params.get("action") == rules.CLOSE else rules.CONNECT_SECONDS
+
+    def put():
+        store = _store()
+        store.set(store.make_key(_ANSWER + request), json.dumps({"status": "requested"}), ex=rules.CONNECT_SECONDS)
+        store.set(store.make_key(_BOX + device), box, ex=kept)
+
+    frappe.db.after_commit.add(put)
     return request
 
 

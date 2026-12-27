@@ -95,8 +95,8 @@ class Host:
         self._spawn(lambda: self._watch(session))
         return sealed
 
-    def close(self, session: str = "") -> bool:
-        """关掉这一次（不给编号就是当前这次）；已经换成别的一次就不动。"""
+    def close(self, session: str = "", *, renew: bool = True) -> bool:
+        """关掉这一次（不给编号就是当前这次）；已经换成别的一次就不动。``renew=False``：只停，不换密码（见 :meth:`shutdown`）。"""
         with self._lock:
             if session and self._session and session != self._session:
                 return False
@@ -104,7 +104,7 @@ class Host:
                 return False
             self._session, self._phone, self._since = "", "", 0.0
             self._shown = None
-            self._stop()
+            self._stop(renew)
         log.info("远程控制已关")
         self._changed()
         return True
@@ -117,10 +117,12 @@ class Host:
 
     def shutdown(self, wait: float = 5.0) -> None:
         """CC 要退出：有人连着（或正等人连）就关掉再走，不留一个电脑上看不见、也断不开的远程控制。界面线程叫，最多等 ``wait`` 秒；
-        等不到也不要紧——组件自己半分钟没人来问就停（companion/remote-host/apply.py）。"""
+        等不到也不要紧——组件自己半分钟没人来问就停（companion/remote-host/apply.py）。
+
+        这里不换密码：换密码会连手机点「重启」留下的接力一起作废，而 CC 这时退出多半正是因为那次重启。被控停了，旧密码没有用处，下次开会换。"""
         if not self._session:
             return
-        worker = threading.Thread(target=self.close, name="pearnly-remote-shutdown", daemon=True)
+        worker = threading.Thread(target=self.close, kwargs={"renew": False}, name="pearnly-remote-shutdown", daemon=True)
         worker.start()
         worker.join(wait)
 
@@ -137,8 +139,9 @@ class Host:
                 log.info("上次留下的远程控制还开着，先关掉")
                 self._stop()
 
-    def _stop(self) -> None:
-        for step in (("stop_host", {}), ("regenerate_pin", {"strong": True})):  # 换掉密码，同时作废组件记住的手机
+    def _stop(self, renew: bool = True) -> None:
+        # 换掉密码，同时作废组件记住的手机、手机留下的重启接力
+        for step in (("stop_host", {}), ("regenerate_pin", {"strong": True}))[:2 if renew else 1]:
             try:
                 self._pipe(step[0], **step[1])
             except service_pipe.PipeError as error:

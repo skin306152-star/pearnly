@@ -82,13 +82,13 @@ def ticket(device_key) -> dict:
 
 
 def computer(device_key) -> dict:
-    """这台电脑被谁绑了、此刻有没有人在控制。"""
+    """这台电脑被谁绑了、此刻有没有人在控制。``own``：登记成只能远程控制的，本机得有自己的密钥；没有就重新登记。"""
     device = _here(device_key)
     rows = frappe.get_all(BINDING, filters={"device": device}, fields=["name", "user", "phone_label", "bound_at", "last_used_at"],
                           order_by="bound_at desc", limit_page_length=200)
     active = next((row for row in _live({"device": device}) if row.status == "connected"), None)
     people = _people([row.user for row in rows] + ([active.user] if active else []))
-    return {"device": device,
+    return {"device": device, "own": remote_computers.ours(device),
             "phones": [{"id": row.name, "label": row.phone_label or "", "person": people.get(row.user) or row.user,
                         "bound_at": _iso(row.bound_at), "last_used_at": _iso(row.last_used_at)} for row in rows],
             "active": {"session": active.name, "label": active.phone_label or "", "person": people.get(active.user) or active.user,
@@ -207,7 +207,7 @@ def connect(binding, phone, key, after=None) -> dict:
     moment, name = clock.now(), rules.new_name()
     documents.new(SESSION, name, {"binding": row.name, "user": row.user, "device": row.device, "phone_label": row.phone_label,
                                   "status": "requested", "requested_at": moment})
-    relay = access.relay_pass(name, row.user, moment)
+    relay, open_ = access.relay_pass(name, row.user, moment), access.relay_open()
     request = route.send(row.device, "remote:" + name, {"action": rules.OPEN, "session": name, "key": key, "relay": relay,
                                                      "phone": row.phone_label or "", "after": after}, row.user)
     if not request:
@@ -219,7 +219,7 @@ def connect(binding, phone, key, after=None) -> dict:
     binding_doc = frappe.get_doc(BINDING, row.name, for_update=True)
     binding_doc.last_used_at = moment
     documents.persist(binding_doc)
-    return {"session": name, "relay": {**relay, "open": access.relay_open()}}
+    return {"session": name, "relay": {**relay, "open": open_}}
 
 
 def _session(session, phone, lock=False):

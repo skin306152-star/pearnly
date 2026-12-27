@@ -40,11 +40,16 @@ export function RemoteHostPage() {
       setDesk(found);
       const now = await hostState(found);
       setLocal(now);
-      if (now.status === "on") setSite(await hostSite().catch(async (e: unknown) => {
-        // 站点不认得这台电脑：登录的人没有写账权限时就是这样，登记成只能远程控制，再取一次
-        if (!(e instanceof SiteError) || !(await hostJoin(found))) throw e;
-        return hostSite();
-      }));
+      if (now.status === "on") {
+        let known = await hostSite().catch(async (e: unknown) => {
+          // 站点不认得这台电脑：登录的人没有写账权限时就是这样，登记成只能远程控制，再取一次
+          if (!(e instanceof SiteError) || !(await hostJoin(found))) throw e;
+          return hostSite();
+        });
+        // 站点记着这台、本机的密钥却丢了：手机上会一直是离线。重新登记一次，绑过的手机不受影响
+        if (known.own && !(await hostState(found)).sites?.includes(location.origin) && (await hostJoin(found))) known = await hostSite();
+        setSite(known);
+      }
       setUnread(null);
     } catch (e) { reportCaught(e, "remote");
       setUnread({ text: remoteError(e), refused: e instanceof SiteError });

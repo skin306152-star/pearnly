@@ -18,7 +18,7 @@ class Panel:
         self._stage = {"stage": "", "done": 0, "size": 0}
 
     def state(self) -> dict:
-        """``status``：off（没启用）/ downloading / installing / on / stopped（装着但服务没答话）。"""
+        """``sites``：登记成只能远程控制、正在问着的站点；对话页拿它对站点说的，本机的密钥丢了就重新登记。``status``：off（没启用）/ downloading / installing / on / stopped（装着但服务没答话）。"""
         stage = dict(self._stage)
         if stage["stage"]:
             return {"ok": True, "status": stage["stage"], "done": stage["done"], "size": stage["size"], "active": None}
@@ -26,7 +26,7 @@ class Panel:
         # 另一个 Windows 用户装的：对这个人来说还没启用，点「启用」是把他也加进去，原来那个人不受影响
         status = "off" if not version else "on" if self._alive() is not None else "off" if self._refused() else "stopped"
         return {"ok": True, "status": status, "version": version, "update": self._parts.waiting_version() if status == "on" else "",
-                "active": self._host.active()}
+                "active": self._host.active(), "sites": self._line.sites()}
 
     def enable(self) -> dict:
         """慢（下载、等人点「是」）：由桥放后台做。"""

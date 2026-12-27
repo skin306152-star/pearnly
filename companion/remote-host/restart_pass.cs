@@ -11,6 +11,7 @@ namespace Pearnly;
 internal sealed class RestartPass
 {
     internal const int Minutes = 15;
+    internal const int StaleSeconds = 120; // a shutdown that has not happened by then was called off by someone at the computer
     internal const int MinPinLength = 8; // the strong password CC sets, never the six digits upstream falls back to
 
     private sealed record Note(string Pin, DateTime UntilUtc);
@@ -27,6 +28,20 @@ internal sealed class RestartPass
     internal static void Drop(string folder)
     {
         try { File.Delete(PathIn(folder)); } catch (IOException) { }
+    }
+
+    /// <summary>
+    /// True when a note was left but Windows is still up: the restart was called off (an unsaved document, someone chose Cancel).
+    /// Without this, the next restart within the quarter of an hour, by whoever, would open the computer for that phone.
+    /// </summary>
+    internal static bool DropStale(string folder, DateTime nowUtc)
+    {
+        string path = PathIn(folder);
+        if (!File.Exists(path)) return false;
+        var age = nowUtc - File.GetLastWriteTimeUtc(path);
+        if (age >= TimeSpan.Zero && age <= TimeSpan.FromSeconds(StaleSeconds)) return false;
+        Drop(folder);
+        return true;
     }
 
     /// <summary>Null unless this is the first look after a real restart, in time. The note is gone either way.</summary>

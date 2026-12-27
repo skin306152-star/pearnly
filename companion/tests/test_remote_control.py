@@ -2,7 +2,9 @@
 import base64
 import hashlib
 import json
+import time
 
+import httpx
 import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -352,8 +354,10 @@ def test_leaving_cc_ends_the_session_and_a_leftover_is_stopped_at_the_next_start
     made.shutdown()
     assert parts.calls == []   # 没人连着：退出不碰组件
     made.open(SESSION, params(phone))
+    parts.calls = []
     made.shutdown()
     assert not parts.running and made.active() is None
+    assert parts.names() == ["stop_host"]   # 不换密码：换了会把手机点「重启」留下的接力一起作废
     parts.running, parts.calls = True, []   # 上次崩溃留下的
     fresh, *_rest = make(parts)
     fresh.tidy()
@@ -405,7 +409,7 @@ def test_the_own_line_answers_and_ends_when_the_site_says_so(tmp_path):
     made.run("https://site.example", "prc_x", Never)
     assert [method for method, _body in posts] == ["next", "complete", "next", "next"]
     assert posts[1][1] == {"request": "r1", "content": '{"v":1}', "code": ""}
-    assert made._store.load() is None   # 转成正常登记了：密钥删掉，不再问
+    assert made._store.load() == {}   # 转成正常登记了：密钥删掉，不再问
 
 
 def test_the_own_line_slows_down_offline_and_tells_why_a_request_failed(tmp_path):
@@ -437,4 +441,31 @@ def test_only_a_remote_key_is_accepted_and_turning_off_drops_it(tmp_path):
     assert made.join("https://site.example", "pcc_x") == {"ok": False} and made.start() is False
     made._store.save("https://site.example", "prc_x")
     made.leave()
-    assert posts == [("https://site.example", "prc_x", "leave", {})] and made._store.load() is None
+    assert posts == [("https://site.example", "prc_x", "leave", {})] and made._store.load() == {} and made.sites() == []
+
+
+def test_two_sites_keep_their_own_keys_and_a_passing_refusal_drops_none(tmp_path):
+    asked = []
+
+    def post(site, token, method, body):
+        asked.append((site, token))
+        raise line.Gone("401") if site == "https://b.example" else OSError("403")
+
+    made = own_line(tmp_path, post)
+    made._store.save("https://a.example", "prc_a")
+    made._store.save("https://b.example", "prc_b")
+    assert made._store.load() == {"https://a.example": "prc_a", "https://b.example": "prc_b"}
+    assert made.start() is True
+    until = time.monotonic() + 3
+    while time.monotonic() < until and (len(set(asked)) < 2 or made.sites() != ["https://a.example"]):
+        time.sleep(0.01)
+    assert made.sites() == ["https://a.example"] and made._store.load() == {"https://a.example": "prc_a"}   # 只删站点不认的那一把
+    made.stop()
+
+
+def test_only_an_unknown_key_counts_as_gone():
+    for status, gone in ((401, True), (403, False), (404, False), (502, False)):
+        said = line.Site.__new__(line.Site)
+        said._client = httpx.Client(base_url="https://site.example", transport=httpx.MockTransport(lambda _request, status=status: httpx.Response(status)))
+        with pytest.raises(line.Gone if gone else httpx.HTTPStatusError):
+            said("next", {})

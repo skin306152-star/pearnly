@@ -71,9 +71,12 @@ CHANGES = {
         ("    private ServiceIpcResponse ProcessIpcRequestOnDispatcher(ServiceIpcRequest req)\n    {\n",
          "    private ServiceIpcResponse ProcessIpcRequestOnDispatcher(ServiceIpcRequest req)\n    {\n        _lastAskedTickMs = Environment.TickCount64;\n        EndResume(\"CC is running\");\n"),
         ("            (_, _) => RefreshIdentitySnapshot(),\n            _dispatcher\n",
-         "            (_, _) =>\n            {\n                if (_resume?.Over(Environment.TickCount64) is { } why) EndResume(why);\n                if (_isHostRunning && _resume == null && Environment.TickCount64 - _lastAskedTickMs > 30_000)\n                {\n"
+         "            (_, _) =>\n            {\n                if (_resume?.Over(Environment.TickCount64) is { } why) EndResume(why);\n                if (Pearnly.RestartPass.DropStale(OpenUUServiceConstants.ProgramDataConfigDir, DateTime.UtcNow))\n                    OpenUUServiceConstants.AppendSupervisorLog(\"Restart asked by the phone: called off.\");\n                if (_isHostRunning && _resume == null && Environment.TickCount64 - _lastAskedTickMs > 30_000)\n                {\n"
          "                    OpenUULogger.Shared.Info(\"SERVICE\", \"CC is gone; host stopped.\");\n                    StopHostInternal();\n                }\n"
          "                RefreshIdentitySnapshot();\n            },\n            _dispatcher\n"),
+        # 换密码 = 这部手机的这一次到此为止（电脑上断开、解绑、停用、又开了新的一次）：它留的重启接力一起作废
+        ("                    string newPin = _hostBridge.GenerateAccessCode(req.Strong == true);\n",
+         "                    Pearnly.RestartPass.Drop(OpenUUServiceConstants.ProgramDataConfigDir);\n                    string newPin = _hostBridge.GenerateAccessCode(req.Strong == true);\n"),
         # 手机切到后台时只停画面、连接留着（传着的文件不断）：连着就算有人，CC 才不会当成走了去关
         ("    private int _activeStreamCount;\n", "    private int _activeStreamCount;\n    private bool _phoneConnected;\n"),
         ("                    _mobileViewport.CancelDisconnectGrace();\n", "                    _phoneConnected = true;\n                    if (_resume != null)\n                    {\n                        _resume.Connected();\n                        OpenUUServiceConstants.AppendSupervisorLog($\"Restart asked by the phone: {msg}\");\n                    }\n                    _mobileViewport.CancelDisconnectGrace();\n"),

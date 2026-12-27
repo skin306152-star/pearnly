@@ -19,6 +19,7 @@ KIND = "remote_control"
 OPEN, CLOSE = "open", "close"
 # 手机点了设备以后，电脑这么久没交回连接信息就算没有响应；领单 3 秒一次、写账时 15 秒一次，都在里面
 CONNECT_SECONDS = 60
+CLOSE_SECONDS = 15 * 60  # 比电脑连不上时最久隔多久来问一次（companion remote_control/line.py 的 WAIT_MAX_SECONDS）长
 # 连着的时候手机每 ALIVE_EVERY 秒报一次；这么久没报就算已经断开（只影响显示与「有人正在控制」的判断）
 ALIVE_EVERY = 30
 ALIVE_SECONDS = 90

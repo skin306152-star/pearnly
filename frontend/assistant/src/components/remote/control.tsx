@@ -39,6 +39,9 @@ const PICTURE_MS = 20_000;
 const DIRECT_ONLY_MS = 15_000;
 /** 手机点了重启：开机、到登录界面要几分钟；电脑只留 15 分钟的接力（companion/remote-host/power.cs）。 */
 const RESTART_MS = 10 * 60_000, RESTART_TRY_MS = 5000;
+/** 点了重启这么久以后，直接连不上就也经站点试：电脑前的人先登录了、或接力用过了，直接连再也连不上。
+ *  要比站点把电脑当在线的 90 秒长（remote/rules.py）：早了站点以为它还在，会换掉这一次连接、白等一分钟。 */
+const RESTART_SITE_MS = 120_000;
 /** 断线重连时碰到这些接着试：电脑刚睡醒、网络没恢复都会这样。别的原因（别人在控制、解绑、电脑上断开）马上停。 */
 const PASSING = new Set(["offline", "no_answer", "remote_off"]);
 
@@ -68,6 +71,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
   /** 这一次连接的信息；点了重启以后，电脑还没人登录、CC 没起来，就拿它直接连回登录界面。 */
   const offer = useRef<{ offer: Offer; relay: Relay } | null>(null);
   const restartBy = useRef(0);
+  const viaSite = useRef(false); // 重启后这一次轮到经站点连
   const pacer = useRef<Pacer | null>(null);
   const covered = useRef(false);
   /** 这一条连接来过画面没有：没来之前不停它，不然等不到第一帧。 */
@@ -166,9 +170,11 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
       retry = setTimeout(() => begin(true), restarting ? RESTART_TRY_MS : Math.min(WAIT_MAX_MS, 500 * 2 ** tries.current++));
     };
     void (async () => {
+      const restarting = restartBy.current > Date.now();
       try {
-        // 正在重启：站点找不到这台电脑（CC 要登录以后才起来），用原来那份直接连
-        const direct = restartBy.current > Date.now() && offer.current;
+        // 正在重启：站点找不到这台电脑（CC 要登录以后才起来），用原来那份直接连；连不上，下一次换成经站点连，两条轮着试
+        const direct = restarting && !viaSite.current && offer.current;
+        viaSite.current = !!direct && Date.now() > restartBy.current - RESTART_MS + RESTART_SITE_MS;
         const made = direct ? { ...direct, session: after.current } : await connectTo(computer.id, abort.signal, after.current);
         session.current = after.current = made.session;
         offer.current = { offer: made.offer, relay: made.relay };
@@ -177,8 +183,8 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
             clearTimeout(blank);
             setPicture("seen");
             // 重启后接回来了：那份密码只够这一次，以后再断照平时的办法经站点连
-            if (restartBy.current && direct) void note(session.current, "resumed", computer.name).catch(withReport(() => undefined, "remote"));
-            if (direct) restartBy.current = 0;
+            if (direct) void note(session.current, "resumed", computer.name).catch(withReport(() => undefined, "remote"));
+            if (restarting) restartBy.current = 0;
             steady();
             setPhase({ kind: "on" });
             arrived.current = true;
@@ -286,7 +292,10 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
           try {
             // 先留下记录再做；记不下（断网、已解绑）就不做
             await note(session.current, what, computer.name);
-            if (what === "restart") restartBy.current = Date.now() + RESTART_MS;
+            if (what === "restart") {
+              restartBy.current = Date.now() + RESTART_MS;
+              viaSite.current = false;
+            }
             await using.power(what);
           } catch (e) {
             restartBy.current = 0;

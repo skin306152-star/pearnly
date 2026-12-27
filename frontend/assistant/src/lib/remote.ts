@@ -50,16 +50,22 @@ export async function remoteReady(role: Role): Promise<boolean> {
 // ── 被控端 ─────────────────────────────────────────────────────────────────
 
 export type HostStatus = "off" | "downloading" | "installing" | "on" | "stopped";
-export type HostState = { ok: boolean; status: HostStatus; version?: string; /** 新版已经下好，装上要人同意一次。 */ update?: string; done?: number; size?: number; active?: { phone: string; since: number } | null };
+export type HostState = { ok: boolean; status: HostStatus; version?: string; /** 新版已经下好，装上要人同意一次。 */ update?: string; done?: number; size?: number; /** 登记成只能远程控制、正在问着的站点。 */ sites?: string[]; active?: { phone: string; since: number } | null };
 export type LinkedPhone = { id: string; label: string; person: string; bound_at: string; last_used_at: string };
-export type HostSite = { device: string; phones: LinkedPhone[]; active: { session: string; label: string; person: string; since: string } | null };
+export type HostSite = { device: string; /** 登记成只能远程控制的那种。 */ own?: boolean; phones: LinkedPhone[]; active: { session: string; label: string; person: string; since: string } | null };
 
 export const hostState = (desk: Desktop) => desk.call("remote_state") as unknown as Promise<HostState>;
 export const hostEnable = (desk: Desktop) => desk.call("remote_enable") as Promise<DesktopResult & { code?: string }>;
 
 /** 登录的人没有写账权限、这台电脑在产品那边登记不了：登记成只能远程控制，密钥只交给本机。回 false = 站点说它不归这样登记
  *  （已经有正常的登记、或被管理员移除过）。以后有写账权限的人在这台上登录，站点自己转成正常登记，不用重扫。 */
-export async function hostJoin(desk: Desktop): Promise<boolean> {
+export function hostJoin(desk: Desktop): Promise<boolean> {
+  joining ??= join(desk).finally(() => (joining = null)); // 同一时刻只登记一次：每次都换新密钥，两次并着跑本机会留下旧的那把
+  return joining;
+}
+let joining: Promise<boolean> | null = null;
+
+async function join(desk: Desktop): Promise<boolean> {
   const name = String((await desk.state()).device?.name ?? "");
   const made = await call<{ status: string; token?: string }>("register", { device_key: await deviceKey(), device_name: name });
   if (made.status === "ready") return true;
