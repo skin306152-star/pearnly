@@ -573,7 +573,7 @@ class ServiceTests(unittest.TestCase):
         # CC 读大账套时另有一条线程只来领远程控制：这台「会做的种类」不变，读账套不会被判成 CC 太旧
         self._lease()
         before = self.service.presence("C1", "PC1")
-        self.service.lease_next(_machine(), {"version": "1.12.77", "kinds": ["remote_control"], "device": "PC1"})
+        self.service.lease_next(_machine(), {"version": "1.12.78", "kinds": ["remote_control"], "device": "PC1"})
         self.assertEqual(self.service.presence("C1", "PC1"), before)
         self.assertEqual(self.service.waiting("C1", "folder_list"), {})
 
