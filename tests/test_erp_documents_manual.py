@@ -63,6 +63,10 @@ _module("pearnly_core.line_ui.labels", typed_number=lambda text, count: None,
 _pick = importlib.util.spec_from_file_location("pearnly_core.line_ui.pick", ROOT / "apps/pearnly_core/pearnly_core/line_ui/pick.py")
 sys.modules["pearnly_core.line_ui.pick"] = importlib.util.module_from_spec(_pick)  # 共用件「选一个」是纯函数：照真的读
 _pick.loader.exec_module(sys.modules["pearnly_core.line_ui.pick"])
+_module("pearnly_core.desk")
+_search = importlib.util.spec_from_file_location("pearnly_core.desk.text_search", ROOT / "apps/pearnly_core/pearnly_core/desk/text_search.py")
+sys.modules["pearnly_core.desk.text_search"] = sys.modules["pearnly_core.desk"].text_search = importlib.util.module_from_spec(_search)  # 同上，纯函数
+_search.loader.exec_module(sys.modules["pearnly_core.desk.text_search"])
 _module("pearnly_core.originals")
 _module("pearnly_core.originals.rules", UPLOAD_MAX_BYTES=1)
 for name in ("pearnly_erp_portal", "pearnly_erp_portal.integrations", "pearnly_erp_portal.products", "pearnly_erp_portal.purchasing",
