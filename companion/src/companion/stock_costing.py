@@ -369,13 +369,12 @@ class Book:
         # 卖超 3 个，进 10 × 200，VALCHG -600，总货值与分仓当月货值同减，凭证见 ``purchase_lines.cost_change``）。不记的话总货值比批次链多，
         # 卖光后永远剩着。补录的按它那天的位置算（那天不欠货就没有差额；后面的旧行交 ``finish`` 重算）。真表的货值栏是浮点，差额取到分。
         # 调增、完工收货、盘盈同样记这一笔差额（12-26 真机 B17 的 JU0000001、B23 的 PI0000001 / TK0000008，都是 VALCHG -600）；
-        # 客户退货也记（B48 的 SR0000001：卖超 3 个后退回 8 个、成本 62.50，VALCHG -187.50；凭证见 ``dbf_refund``）；调入的记法另有样本，还没接
+        # 客户退货也记（B48 的 SR0000001：卖超 3 个后退回 8 个、成本 62.50，VALCHG -187.50；没补够时也记，12-27 真机 B48b：退回 2 个仍欠 1，VALCHG 同样 -187.50、货值 -62.50，下一张进货再记 -137.50，
+        # 卖光归零；凭证见 ``dbf_refund``）；调入的记法另有样本，还没接
         change = Decimal(0)
         if str(posopr) in COST_CHANGE_POSOPR and self.methods[stkcod] == stock_chain.AVERAGE:
             placed = stock_chain.put(before, qty, value, head, method=stock_chain.AVERAGE, digits=self.digits)[0] if then else after
             change = _q2(placed.val - _q2(before.val if then else now.val) - value)
-            if str(posopr) == STCRD_POSOPR_RETURN and placed.bal < 0:
-                change = Decimal(0)   # 退货还没补够：链按退回的单价重定（``stock_chain.put``），这一行记不记差额没有样本，照旧不记
             if then:
                 # 此刻的链按「此刻欠不欠货」重定过，这一行的差额却是按它那天算的：链上货值照「原值 + 货值 + 这一行的差额」走，
                 # 总货值与链才是一个数。后面的旧行重算成之后（``finish``）换成走完的链

@@ -21,20 +21,20 @@ def _sold(book, day, qty):   # noqa: F811
     return res
 
 
-def _returned(book, qty=8, between=()):   # noqa: F811
+def _returned(book, qty=8, between=(), day="691210"):   # noqa: F811
     """底子同样本：进 5 × 100（12-01）、现销 8（12-05，卖超 3），再退回 ``qty`` 个（12-10）。"""
     _open_book(book, "A", False)
     glacc(book, (CASH, "เงินสด"), (REFUND_ACC, "รับคืน/ลดหนี้"), (OUTPUT_VAT, "ภาษีขาย"))
     seed(book, "ISRUN", [{"DOCTYP": "SR", "PREFIX": "SR", "DOCNUM": "0000000", "JNLTYP": "03"}])
     _do(book, IN, "691201", 5, 500)
     sale = _sold(book, "691205", 8)
-    for day, count, amount in between:
-        _do(book, IN, day, count, amount)
+    for when, count, amount in between:
+        _do(book, IN, when, count, amount)
     base = Decimal(500) * qty
     vat = (base * Decimal("0.07")).quantize(Decimal("0.01"))
     assert sale.docnum.startswith("HS"), sale.docnum
     payload = _refund(str(qty), f"{base + vat:.2f}", f"{base:.2f}", f"{vat:.2f}", against=sale.docnum, against_total="4280.00", code=CODE,
-                      docdate_be="691210", vat_period_be="691201",
+                      docdate_be=day, vat_period_be="691201",
                       customer={"code": "C001", "name": "ร้านป้าแดง", "tax_id": "", "prename": "", "customer_new": False})
     res = _sell(book, payload)
     assert res.ok, res.error
@@ -60,19 +60,23 @@ def test_the_goods_returned_and_sold_again_leave_no_value_behind(book):   # noqa
     assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (0.0, 0.0)
 
 
-def test_a_return_that_does_not_cover_the_oversell_is_written_as_before(book):   # noqa: F811
-    """还没补够（退 2 个，结存 -1）：这一行记不记差额没有 Express 样本，照旧不记，凭证成本两行就是原成本 125。"""
-    res = _returned(book, qty=2)
-    row = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
-    assert (row["XTRNVAL"], row["VALCHG"] or 0.0) == (125.0, 0.0)
-    master = _rows(book, "STMAS", STKCOD=CODE)[0]
-    assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (-1.0, 125.0)
-    cost = sorted(float(r["AMOUNT"]) for r in _rows(book, "GLJNLIT", VOUCHER=res.docnum) if str(r["SEQIT"]).strip() in ("8", "9"))
-    assert cost == [125.0, 125.0]
+def test_a_return_that_does_not_cover_the_oversell_ends_as_express_left_it_at_every_step(book):   # noqa: F811
+    """还没补够（12-27 真机 B48b）：退 2 个、仍欠 1，也记差额 -187.50，货值 -62.50，凭证成本两行换边（贷存货 / 借销货成本 62.50）；
+    再进 5 × 200 记 -137.50，剩 4 个 800；卖光后货值 0。每一步都与 Express 那一步的整本快照相同。拿掉就红：以前这一行不记差额，
+    卖光后永远剩 187.50。"""
+    res = _returned(book, qty=2, day="691208")
+    assert _compare(book, SAMPLES["b48b/s1"]["items"]["A2EN1"]) == [], res.notes
+    cost = sorted((str(r["SEQIT"]).strip(), str(r["ACCNUM"]).strip(), str(r["TRNTYP"]).strip(), float(r["AMOUNT"]))
+                  for r in _rows(book, "GLJNLIT", VOUCHER=res.docnum) if str(r["SEQIT"]).strip() in ("8", "9"))
+    assert cost == [("8", INVENTORY_ACC, "1", 62.5), ("9", COGS_ACC, "0", 62.5)]
+    _do(book, IN, "691210", 5, 1000)
+    assert _compare(book, SAMPLES["b48b/s2"]["items"]["A2EN1"]) == []
+    _sold(book, "691212", 4)
+    assert _compare(book, SAMPLES["b48b/s3"]["items"]["A2EN1"]) == []
 
 
 def test_a_difference_larger_than_the_cost_returned_turns_the_two_cost_lines_round(book):   # noqa: F811
-    """推的，没有 Express 样本（第三批 12-26 审查要的保险）：卖超 3，先进 2 × 200（还欠 1，货值 400 照加），再退回 2 个（成本 125）。
+    """换边同真机 B48b；先补过一部分的这种走法是推的（第三批 12-26 审查要的保险）：卖超 3，先进 2 × 200（还欠 1，货值 400 照加），再退回 2 个（成本 125）。
     剩 1 个按退回单价 62.50，差额 -462.50 比退回的成本还大：成本两行换边——贷存货、借销货成本 337.50——借贷平、金额是正数、
     没有 0.00 行，凭证里的存货金额等于总货值。"""
     res = _returned(book, qty=2, between=[("691208", 2, 400)])
