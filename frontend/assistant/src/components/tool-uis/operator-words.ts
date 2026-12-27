@@ -34,9 +34,9 @@ export const reasonNext = (code: string | undefined): string => op.reasonNext[St
 
 /** 停下的原因，后面带账本里留下的那张未存完的单的单号（12-23：不写是哪张，人不知道去处理哪一张）。 */
 export function reasonLine(doc: { reason?: string | undefined; reason_text?: string | undefined; docnum?: string | undefined; next?: string | undefined }): string {
-  const next = reasonNext(doc.next ?? doc.reason);
-  const said = doc.reason_text || reasonText(doc.reason);
-  return [said, doc.docnum, said.includes(next) ? "" : next].filter(Boolean).join(" · ");
+  // 服务端给的 reason_text 已带要人去做的那一句：再拼一次，换过界面语言的人会看到两种语言各说一遍
+  const next = doc.reason_text ? "" : reasonNext(doc.next ?? doc.reason);
+  return [doc.reason_text || reasonText(doc.reason), doc.docnum, next].filter(Boolean).join(" · ");
 }
 
 /** 一张单的标题：单号 · 对方（没有的不写）；都没有写 fallback，fallback 像内部编号（CWH-…、P:…、64 位哈希）就写「单据」，
