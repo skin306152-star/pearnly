@@ -60,6 +60,9 @@ const lines=()=>window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.{stock}&&f.f
 await lines()[0].set_values({{description:'line A {tag}',qty:3,unit_price:100,{stock}:0}}); form.fields_dict.add_line.$input.trigger('click'); await until(()=>lines().length===2,8000); await idle();
 await lines()[1].set_values({{description:'line B {tag}',qty:2,unit_price:50.5,{stock}:0}}); await idle(); await sleep(800);
 const out={{blank:kept()}}; button(page,'upload').click(); let up=await box(); if(!up) return {{...out,error:'no uploader'}}; await sleep(400); out.open=kept();
+const bad=new DataTransfer(); bad.items.add(new File([new Uint8Array(300).fill(7)],'broken.jpg',{{type:'image/jpeg'}})); const take=up.querySelector('input[type=file]'); take.files=bad.files; take.dispatchEvent(new Event('change',{{bubbles:true}})); await sleep(600);
+(await until(()=>[...up.querySelectorAll('.btn-primary')].find(b=>vis(b)&&!b.disabled),10000)).click(); await until(()=>/JPEG|重新发送/.test(up.innerText),20000); out.broken=up.innerText.replace(/\\s+/g,' ').trim(); $(up).modal('hide'); await sleep(900); out.cancelled=[files(page),kept()];
+button(page,'upload').click(); up=await box(); await sleep(400);
 const c=document.createElement('canvas'); c.width=c.height=64; const blob=await new Promise(done=>c.toBlob(done,'image/png')); const dt=new DataTransfer(); dt.items.add(new File([blob],'draft.png',{{type:'image/png'}}));
 const input=up.querySelector('input[type=file]'); input.files=dt.files; input.dispatchEvent(new Event('change',{{bubbles:true}})); await sleep(600);
 (await until(()=>[...up.querySelectorAll('.btn-primary')].find(b=>vis(b)&&!b.disabled),10000)).click(); await until(()=>files(page)===1,25000); await sleep(900); out.sent=[files(page),kept()];
@@ -101,6 +104,8 @@ def judge(params, results, camera_code=None):
         checks += [
             {"case": f"{kind}: 浏览器里只在上传框开着时存一份", "seen": first,
              "ok": first.get("blank") == 0 and first.get("open") == 1 and first.get("sent") == [1, 0] and first.get("again") == 1},
+            {"case": f"{kind}: 坏图说的是读不出、怎么办，不是通用那句（D-164）", "seen": first.get("broken"),
+             "ok": "无法读取此照片" in (first.get("broken") or "") and "重新发送" not in first["broken"] and first.get("cancelled") == [0, 0]},
             {"case": f"{kind}: 重载后两行、数量、单价、发票号、未付、已附的图都在", "seen": back.get("back"), "ok": whole(back.get("back") or {}, 1)},
             {"case": f"{kind}: 删掉附件后再被回收，单还在、删掉的图不带回", "seen": [back.get("dropped"), again.get("back")],
              "ok": back.get("dropped") == 0 and whole(again.get("back") or {}, 0)},

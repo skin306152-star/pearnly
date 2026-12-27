@@ -139,3 +139,10 @@ test('采购、销售整页打包：空着的格、没勾的、读不懂的数�
   same(p.form_draft.pack(state, 'new', 'stock_in'), {page: 'new', doc: {doc_no: 'A-1', due_date: '', is_paid: 0, attachments: [{file: 'F1'}],
     lines: [{description: 'd', qty: null, stock_in: 0, item_type: 'service'}]}, kept: {request_id: 'r1', entry_mode: 'manual'}, followed: {department: 'D', from: 'W'}});
 });
+
+test('服务端说的原因原样给人看，说不清的才用通用那句（D-164）', () => {
+  const frappe = {pearnly: {}, session: {user: 'a@x'}, utils: {}}, said = text => ({_server_messages: JSON.stringify([JSON.stringify({message: text})])});
+  vm.runInNewContext(source, {frappe, __: text => text, strip_html: text => text.replace(/<[^>]*>/g, '')});
+  assert.equal(frappe.pearnly.erp_upload_failure(said('<b>This photo</b> could not be read')), 'This photo could not be read');
+  for (const error of [undefined, {}, {_server_messages: 'oops'}, said('')]) assert.equal(frappe.pearnly.erp_upload_failure(error), 'Could not store this document');
+});

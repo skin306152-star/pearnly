@@ -50,7 +50,7 @@
 		try {
 			for (const item of JSON.parse(error?._server_messages || "[]")) {
 				const message = JSON.parse(item)?.message;
-				if (message) return frappe.utils.strip_html(String(message));
+				if (message) return strip_html(String(message));  // 框架的全局函数（不在 `frappe.utils` 下，D-164）
 			}
 		} catch (parse_error) {
 			// 不是标准错误体：用下面的通用说法
