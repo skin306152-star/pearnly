@@ -88,6 +88,9 @@
 			{fieldtype: "HTML", fieldname: "methods_area"},
 		], primary_action_label: __("Submit"), primary_action: values => void settle(submit(values))});
 		dialog.$wrapper.addClass("pearnly-dialog");
+		// 弹窗关了没有自己记：原生的 `display` 要等淡入完才置真，填回来时一打开就取发票，回得快会被当成「已关」丢掉，表格从此空着
+		let gone = false;
+		dialog.$wrapper.on("hide.bs.modal", event => { if (event.target === dialog.$wrapper[0]) gone = true; });
 		const extra = {};  // 方式那几格（随公司 / 账套换）：fieldname → control
 
 		const clear_methods = () => {
@@ -236,7 +239,7 @@
 			if (!company || !customer) return;
 			listed = key; loading = key;
 			const mine = ticket;
-			const still = () => mine === ticket && dialog.display;
+			const still = () => mine === ticket && !gone;
 			try {
 				for (let attempt = 0; ; attempt++) {
 					const found = await p.call("pearnly_erp_portal.collection.api.api_collection_open_invoices",
