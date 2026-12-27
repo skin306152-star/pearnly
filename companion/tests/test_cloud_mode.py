@@ -314,6 +314,34 @@ def test_the_write_loop_marks_itself_busy_while_handling_a_task():
     assert main.handling() is False
 
 
+def test_the_cloud_loop_marks_the_install_folder_only_while_writing(cloud):
+    """「移除」要结束别的会话里的那几份时看这个标记，不切断正在写的那张；本机直写不留标记。"""
+    from contextlib import contextmanager
+
+    from src.companion.cloud_link import cloud_self
+
+    seen = []
+
+    @contextmanager
+    def writing():
+        seen.append("on")
+        yield
+        seen.append("off")
+
+    cloud.setattr(cloud_self, "writing", writing)
+
+    def poll(events, configs, stop):
+        with main._handling():
+            seen.append("write")
+        cloud.setattr(main, "_STOP", True)
+
+    _cloud_loop(cloud, _Link(), [[_member("p-express")]], poll)
+    assert seen == ["on", "write", "off"]
+    with main._handling():                                              # 云端循环停了以后不再留
+        pass
+    assert seen == ["on", "write", "off"]
+
+
 def test_the_cloud_loop_reloads_when_the_members_change(cloud):
     link = _Link()
     stops = []

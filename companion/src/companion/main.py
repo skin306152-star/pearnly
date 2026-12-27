@@ -26,7 +26,7 @@ import signal
 import sys
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from . import runtime_mode
 from .config import CompanionConfig
@@ -130,6 +130,7 @@ def _register_app_user_model_id() -> None:
 # ── 步骤 ─────────────────────────────────────────────────────
 _HANDLING = [0]
 _HANDLING_LOCK = threading.Lock()
+_WRITING = [nullcontext]   # 写一张单期间另外握着什么：云端那份是安装目录里的标记（cloud_self.writing），本机没有
 
 
 @contextmanager
@@ -138,7 +139,8 @@ def _handling():
     with _HANDLING_LOCK:
         _HANDLING[0] += 1
     try:
-        yield
+        with _WRITING[0]():
+            yield
     finally:
         with _HANDLING_LOCK:
             _HANDLING[0] -= 1
@@ -276,13 +278,15 @@ def step_cloud_loop() -> None:
             requests.start()
             step_poll_loop(list(current), stop=lambda: stop() or link.generation != generation)
 
+    from .cloud_link import cloud_self
+
+    _WRITING[0] = cloud_self.writing   # 「移除」要结束别的会话里的那几份时，看得出哪份正在写
     try:
         _cloud_round(serve, stop)
     finally:
+        _WRITING[0] = nullcontext
         requests.stop()
         if link.removed:
-            from .cloud_link import cloud_self
-
             cloud_self.forget_credentials()
         tunnel.stop()
 

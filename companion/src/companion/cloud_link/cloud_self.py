@@ -33,6 +33,7 @@ import subprocess
 import sys
 import uuid
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Mapping, Optional
 
@@ -51,6 +52,8 @@ TRACE = "cc-cloud-uninstall.txt"
 UPGRADE_TRACE = "cc-cloud-upgrade.txt"
 TRIED = ".upgrade-tried"           # 在安装目录里：换到哪个版本的小进程起过几次（只记最近一个版本，覆盖着写）
 UPGRADE_TRIES = 2                  # 同一个版本起过这么多次小进程、起来的还是旧版：不再升，照常领单
+WRITING = ".writing-"              # 在安装目录里：正在写一张单的那份云端 CC 握着的文件（写完、退出、崩了都随之消失）
+WRITING_WAIT = 120                 # 「移除」结束别的会话里那几份之前，最多等它们写完这么多秒
 KEEP_OLDER = 1                     # 比在跑的旧的版本目录留几个（回退用）
 _VERSION = re.compile(r"^\d{1,4}(\.\d{1,4}){2,3}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -257,6 +260,10 @@ def uninstall_script(pid: int, base: Path) -> str:
         f"Wait-Process -Id {int(pid)} -ErrorAction SilentlyContinue",
         "$before = Test-Path -LiteralPath " + _ps(base),
         *removal_lines(),
+        # 结束之前先等正在写单的那份写完（刚换下来的旧会话里可能还有最后一张）：切断了账套里会留下写到一半的修复记录
+        "$waited = 0",
+        "while (($waited -lt " + str(WRITING_WAIT) + ") -and @(Get-ChildItem -LiteralPath " + _ps(base) + " -Filter " + _ps(WRITING + "*")
+        + " -Force -ErrorAction SilentlyContinue).Count) { Start-Sleep -Seconds 1; $waited++ }",
         # 会计那个会话里也有一份从这个目录起的（own_session：它只等着）：不结束它，目录删不掉、再绑定时安装脚本又当成「已在跑」
         "Get-Process -Name companion -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ([string]$_.Path).StartsWith("
         + _ps(str(base) + "\\") + ", [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue",
@@ -268,7 +275,7 @@ def uninstall_script(pid: int, base: Path) -> str:
         "$after = Test-Path -LiteralPath " + _ps(base),
         "$lnk = Test-Path -LiteralPath $p",
         "Add-Content -LiteralPath " + _ps(trace) + " -Value ((Get-Date).ToString('s') + ' marker=' + $ok + ' before=' + $before"
-        " + ' after=' + $after + ' link=' + $lnk + ' task=' + $task)",
+        " + ' after=' + $after + ' link=' + $lnk + ' task=' + $task + ' waited=' + $waited)",
         *_SESSION_SCRIPT,
         "Add-Content -LiteralPath " + _ps(trace) + " -Value ((Get-Date).ToString('s') + ' logoff=' + $leave + ' open='"
         " + (@($open | ForEach-Object { $_.ProcessName }) -join ','))",
@@ -360,6 +367,29 @@ def prune(base: Optional[Path] = None, exe=None, *, rename: Callable = os.rename
     except Exception as exc:  # noqa: BLE001 - 清不掉不挡领单
         log.info("清云端旧版本目录失败：%s", type(exc).__name__)
     return removed
+
+
+@contextmanager
+def writing(base: Optional[Path] = None, exe=None):
+    """写一张单期间在安装目录里握着一个 :data:`WRITING` 文件，「移除」的小进程看到它就先等（:func:`uninstall_script`）。
+    Windows 上文件随句柄一起消失（``O_TEMPORARY``），进程崩了也不会留下。不是装在我们目录里的那份不记；记不下照常写账。"""
+    base = install_base() if base is None else base
+    handle, path = None, None
+    try:
+        if installed_dir(base, exe) is not None:
+            path = Path(base) / f"{WRITING}{uuid.uuid4().hex[:8]}"
+            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR | getattr(os, "O_TEMPORARY", 0))
+    except OSError as exc:
+        log.info("云端写单标记没记下：%s", type(exc).__name__)
+    try:
+        yield
+    finally:
+        if handle is not None:
+            try:
+                os.close(handle)
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                log.info("云端写单标记没收掉：%s", type(exc).__name__)
 
 
 def _busy(link) -> bool:

@@ -693,3 +693,34 @@ def test_removal_ends_the_copy_in_the_other_session_before_deleting_the_folder(t
     ends = script.index("Stop-Process -Force")
     assert script.index("Wait-Process -Id 7") < ends < script.index("-Recurse -Force -ErrorAction SilentlyContinue }")
     assert "Get-Process -Name companion" in script and "$_.Path).StartsWith('" + str(tmp_path / "CC-Cloud") + "\\', " in script
+
+
+def test_removal_waits_for_a_copy_that_is_writing_before_ending_it(tmp_path):
+    """刚换下来的旧会话里那份还在写最后一张：先等它写完再结束，最多等两分钟（12-27 整批审查 C9）。"""
+    script = cloud_self.uninstall_script(7, tmp_path / "CC-Cloud")
+    waits = script.index("-Filter '" + cloud_self.WRITING + "*'")
+    assert script.index("Wait-Process -Id 7") < waits < script.index("Stop-Process -Force")
+    assert "$waited -lt " + str(cloud_self.WRITING_WAIT) in script and cloud_self.WRITING_WAIT == 120
+    assert " waited=" in script                                   # 等了多久写进目录外的记录
+
+
+def test_the_writing_mark_is_there_only_while_a_sheet_is_written(tmp_path):
+    base = tmp_path / "CC-Cloud"
+    exe = base / RUNNING / "companion.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"x")
+    marks = lambda: [path.name for path in base.iterdir() if path.name.startswith(cloud_self.WRITING)]  # noqa: E731
+    with cloud_self.writing(base, exe):
+        assert len(marks()) == 1
+        with cloud_self.writing(base, exe):
+            assert len(marks()) == 2
+        assert len(marks()) == 1
+    assert marks() == []
+    with pytest.raises(KeyError):
+        with cloud_self.writing(base, exe):
+            raise KeyError("write failed")
+    assert marks() == []
+    with cloud_self.writing(base, tmp_path / "companion.exe"):     # 不是装在我们目录里的那份：不留东西
+        assert marks() == []
+    with cloud_self.writing(tmp_path / "gone", tmp_path / "gone" / "1.12.70" / "companion.exe"):   # 记不下也照常写账
+        pass
