@@ -777,7 +777,7 @@ def settle_task(key: str, account_dir) -> Tuple[Optional[dict], Optional[Unsettl
             docnum = ""
             try:
                 note = _task_note(folder) if folder.is_dir() else None
-                if not note or str(note.get("key") or "") != key:
+                if not isinstance(note, dict) or str(note.get("key") or "") != key:   # 读不出、不是这件的：不归这件管
                     continue
                 receipt = note.get("receipt") if isinstance(note.get("receipt"), dict) else {}
                 docnum = str(receipt.get("docnum") or "")

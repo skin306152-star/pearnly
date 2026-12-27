@@ -442,3 +442,14 @@ def test_remembering_into_a_damaged_journal_keeps_the_new_entry_and_the_refilled
     task_journal.FILE.write_text("", encoding="utf-8")   # 断电留下的空文件
     assert task_journal.remember("LOG-2", {"docnum": "IV3"}) is True
     assert task_journal.written("LOG-1")["docnum"] == "IV9" and task_journal.written("LOG-2")["docnum"] == "IV3"
+
+
+def test_a_note_that_is_not_a_task_does_not_hold_back_another_task(desk):
+    """别的写入目录里的留号读出来不是「任务 + 回执」那种东西（旧格式、被改过）：不归这件管，这件照常写，不被挡成结果不明。"""
+    other = desk.temp / (W.LEFTOVER_PREFIX + "other")
+    other.mkdir()
+    (other / W.TASK_FILE).write_text('["LOG-1"]', encoding="utf-8")
+    (other / W.ACCOUNT_FILE).write_text(str(desk.book), encoding="utf-8")
+    said, acks = desk.push()
+    assert said is None and acks[-1][0] == "success" and _docs(desk.book) == ["IV1", "IV2", "IV9"]
+    assert other.exists()                                   # 认不出是哪件的，原样留着
