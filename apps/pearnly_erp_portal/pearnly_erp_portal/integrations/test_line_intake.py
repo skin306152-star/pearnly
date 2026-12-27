@@ -4065,6 +4065,7 @@ class Products(Base):
         self.enterContext(patch.object(frappe, "get_doc", side_effect=get_doc, create=True))
         self.enterContext(patch.object(service, "_allocate_code", return_value="P-000099"))
         self.enterContext(patch.object(service, "_assert_unique"))
+        self.enterContext(patch("pearnly_erp_portal.masters.new_master.settle"))  # 同名新件核对要另开数据库连接，单测在 tests/test_erp_one_new_item.py
         line = purchase.resolve({"description": "Cushion 01", "code": "110814SX001", "qty": 48,
                                  "unit": "pcs", "unit_price": 589, "line_total": 22617.6})
         self.assertEqual(created[0]["code"], "P-000099")
