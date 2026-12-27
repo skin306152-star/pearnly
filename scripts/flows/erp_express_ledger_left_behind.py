@@ -1,7 +1,7 @@
 """流程用例：公司换了账本、或单据被人撤回以后，晚到的那一下不许改坏（12-28 D-170、D-171、D-172）。真站点真库，走产品函数；造数据同
 `erp_express_answer_concurrency`（几张停在要人选的 Express 采购单），没有页面步骤，不连电脑、不连 MR.ERP。
 
-1. D-172：乙还没答完，甲答完排了件、丙撤回：乙这时答完，单仍是「已撤回」、没有写账件；人点【重试】才写，只有一件；
+1. D-172：乙还没答完，甲答完排了件、丙撤回：乙这时答完、或 CC 推单撞锁后标回排队，单仍是「已撤回」、没有写账件；人点【重试】才写，只有一件；
 2. D-171：公司接着 Express，单据账本是 MR.ERP、停在要人选或还排着：答完、巡检都标「已断开」，不留在「录入中」；结果不明的不动；
 3. D-170：写的时候接着 MR.ERP，回执到时公司已接 Express：「新建」换成的编码记在 MR.ERP 名下，Express 里照旧要答；对方档不挂那个编码。
 """
@@ -43,6 +43,7 @@ out["taken"] = state(back)
 out["late"] = [push.requeue_answered(push.PURCHASE, back), precheck.resume(co, ["P:" + back])]
 frappe.db.commit()
 out["still"] = state(back)
+out["requeued"] = [push.requeue(push.PURCHASE, back), *state(back)]   # CC 对话推单撞上撤回的锁、整笔回滚以后
 api.retry(push.PURCHASE, back)
 out["retried"] = state(back)
 # 2
@@ -80,6 +81,7 @@ print(json.dumps(out, ensure_ascii=False, default=str))
     return [
         {"case": "答完排了件，撤回后没有件", "saved": [got["answered"], got["taken"]], "ok": got["answered"] == ["queued", "", 1] and got["taken"] == ["held", "express.withdrawn", 0]},
         {"case": "D-172：别人这时才答完，单仍是已撤回、没有件", "saved": [got["late"], got["still"]], "ok": got["late"] == [False, []] and got["still"] == got["taken"]},
+        {"case": "D-172 同类：CC 推单撞锁后标回排队，也不盖回撤回的", "saved": got["requeued"], "ok": got["requeued"] == [False, *got["taken"]]},
         {"case": "人点【重试】才写，只有一件", "saved": got["retried"], "ok": got["retried"] == ["queued", "", 1]},
         {"case": "D-171：不再出题；硬答也不记，标已断开", "saved": [got["asks"], got["answered_left"], got["remembered"]],
          "ok": got["asks"] is False and got["answered_left"] == gone and got["remembered"] == 0},
