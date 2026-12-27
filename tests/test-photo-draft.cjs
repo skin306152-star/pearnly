@@ -146,7 +146,18 @@ test('放回弹窗：默认值还在校验的那一格等它落定再放，空�
   const set = [], fields_dict = {category: {df: {fieldtype: 'Link'}, inside_change_event: true}, default_cost: {df: {fieldtype: 'Currency'}}, note: {df: {fieldtype: 'Data'}}};
   setTimeout(() => { set.push('校验完'); fields_dict.category.inside_change_event = false; }, 60);
   await p.form_draft.put({fields_dict, set_value: async (key, value) => { set.push([key, value]); }}, {category: 'B', default_cost: '', note: '', gone: 1});
-  same(set, ['校验完', ['category', 'B'], ['default_cost', null], ['note', '']]);
+  same(set, [['default_cost', null], ['note', ''], '校验完', ['category', 'B']]);  // 别的格不陪着等
+});
+
+test('放回弹窗：分类校验失败、一直没回来的都不卡住，单价照放，分类放回人选过的', async () => {
+  for (const stuck of [true, false]) {  // 默认值的校验没回来；人选过的那个校验没回来
+    const {p} = tab(store(), new Set()), set = [], shown = [];
+    const category = {df: {fieldtype: 'Link'}, inside_change_event: stuck, set_input: value => shown.push(value)};
+    await p.form_draft.put({fields_dict: {category, unit_price: {df: {fieldtype: 'Currency'}}},
+      set_value: (key, value) => { set.push([key, value]); return key === 'category' ? new Promise(() => {}) : Promise.resolve(); }}, {category: 'B', unit_price: 99}, 60);
+    same(set, stuck ? [['unit_price', 99]] : [['category', 'B'], ['unit_price', 99]]);
+    same([category.value, category.inside_change_event, shown], ['B', false, ['B']]);
+  }
 });
 
 test('服务端说的原因原样给人看，说不清的才用通用那句（D-164）', () => {

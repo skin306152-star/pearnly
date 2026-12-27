@@ -166,16 +166,22 @@
 				const empty = NUMBERS.includes(df.fieldtype) && (value === "" || $input?.val() === "");
 				return [df.fieldname, empty && (df.reqd || !p.trade.NUMBER_FIELDS.includes(df.fieldname)) ? null : value];
 			})),
-		/** 把存着的值放回一张刚建好的弹窗：先等各格的默认值落定（Link 的默认值要服务端校验，没校验完时放回会被框架跳过、随后又被默认值盖掉，
-		 *  改过的分类就变回原来的），再放；空着的数字格用 null 才是空的。 */
-		put: async (form, values) => {
-			for (const [key, value] of Object.entries(values)) {
-				const control = form.fields_dict[key];
-				if (!control) continue;
-				for (let waited = 0; control.inside_change_event && waited < 10000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
-				await form.set_value(key, value === "" && NUMBERS.includes(control.df.fieldtype) ? null : value);
-			}
-		},
+		/** 把存着的值放回一张刚建好的弹窗；空着的数字格用 null 才是空的。各格各放各的：Link 的默认值要服务端校验，没校验完时放回会被框架跳过、
+		 *  随后又被默认值盖掉（改过的分类就变回原来的），所以等它落定再放，别的格不陪着等。校验失败或一直没回来的，框架会停在半路、不报也不放：
+		 *  到时直接放回人选过的那个，存的时候服务端照样校验。 */
+		put: (form, values, limit = 10000) => Promise.all(Object.entries(values).map(async ([key, value]) => {
+			const control = form.fields_dict[key];
+			if (!control) return;
+			const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+			for (let waited = 0; control.inside_change_event && waited < limit; waited += 50) await pause(50);
+			const kept = value === "" && NUMBERS.includes(control.df.fieldtype) ? null : value;
+			const placed = !control.inside_change_event && await Promise.race([
+				form.set_value(key, kept).then(() => true, () => false), pause(limit).then(() => false)]);
+			if (placed) return;
+			control.inside_change_event = false;
+			control.value = kept;
+			control.set_input(kept);
+		})),
 		/** `stock`：明细行上「入库 / 出库」那一格；`page`：哪一页（`new`、`line/<记录>`），放回时要对得上。 */
 		pack: (state, page, stock) => ({ page,
 			doc: { ...p.form_draft.values(state.form), attachments: state.attachments,
