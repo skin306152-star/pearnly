@@ -401,6 +401,8 @@ def ask(sid, params, bulk=False):
     got = send(sid, API + "api_collection_slips_download", {"params": json.dumps(params)})
     if got.status_code != 200:
         return got.status_code
+    if got.json()["message"].get("export_empty"):  # 一条都没有：不出包，弹窗里说（`exports.service.EMPTY`）
+        return "empty"
     asked = round(time.time() - began, 1)
     job, until = got.json()["message"]["export_job"], time.time() + 180
     while time.time() < until:
@@ -473,7 +475,7 @@ def _people(lab, manifest, params) -> list:
             {"case": f"{who}: a search or list condition sent along changes nothing, a status or source that is not offered is refused",
              "seen": [got["unseen"], unknown], "ok": got["unseen"] == pack(keys) and unknown == [417, 417]},
             {"case": f"{who}: asking for the colleague by name {'gives the colleague' if whole or user == COLLEAGUE else 'gives nothing'}",
-             "seen": got["colleague"], "ok": got["colleague"] == (pack(theirs) if whole or user == COLLEAGUE else 417)},
+             "seen": got["colleague"], "ok": got["colleague"] == (pack(theirs) if whole or user == COLLEAGUE else "empty")},
             {"case": f"{who}: the collector box offers {'everyone' if whole else 'only themselves'}", "seen": got["people"],
              "ok": {COLLECTOR, COLLEAGUE, MANAGER} <= people if whole else people == {user}},
         ]
