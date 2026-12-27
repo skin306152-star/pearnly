@@ -73,4 +73,5 @@ def content_hash(name):
 def delete(name):
     """删掉这份；原件在原件层的，File 删掉后排任务连那边一起删（``registered.RegisteredFile``）。"""
     if frappe.db.exists("File", name):
-        frappe.delete_doc("File", name, ignore_permissions=True, force=True)
+        # 直接永久删：这里只有对账用的临时原件，不再在「已删除文档」里另留一份
+        frappe.delete_doc("File", name, ignore_permissions=True, force=True, delete_permanently=True)

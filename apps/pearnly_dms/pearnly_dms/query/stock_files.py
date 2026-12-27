@@ -165,7 +165,7 @@ def purge_expired() -> int:
     names = frappe.get_all("File", filters={"file_name": ["like", _PREFIX + "%"], "is_private": 1,
                                             "creation": ["<", cutoff]}, pluck="name", limit=500)
     for name in names:
-        frappe.delete_doc("File", name, ignore_permissions=True, force=True)
+        frappe.delete_doc("File", name, ignore_permissions=True, force=True, delete_permanently=True)
     if names:
         frappe.db.commit()
     return len(names)
