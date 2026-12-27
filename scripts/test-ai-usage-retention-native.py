@@ -25,13 +25,16 @@ def details():
 
 
 def months():
-    return frappe.db.sql("select * from `tabPearnly AI Usage Month` where tenant=%s order by `month`, purpose, model", (MARK,), as_dict=True)
+    # 美元按文本取：框架把 decimal 列读成浮点，比不出最后一位
+    rows = frappe.db.sql("""select name, `month`, purpose, model, `user`, entries, cache_read_tokens, cast(usd as char) as usd
+        from `tabPearnly AI Usage Month` where tenant=%s order by `month`, purpose, model, `user`""", (MARK,), as_dict=True)
+    return [frappe._dict(row, usd=Decimal(row.usd)) for row in rows]
 
 
 def money():
     """明细与汇总合起来的 (笔数, 美元, 缓存读)：并来并去都不许变。"""
-    a = frappe.db.sql("select count(*), sum(usd), sum(cache_read_tokens) from `tabPearnly AI Usage` where tenant=%s", (MARK,))[0]
-    b = frappe.db.sql("select sum(entries), sum(usd), sum(cache_read_tokens) from `tabPearnly AI Usage Month` where tenant=%s", (MARK,))[0]
+    a = frappe.db.sql("select count(*), cast(sum(usd) as char), sum(cache_read_tokens) from `tabPearnly AI Usage` where tenant=%s", (MARK,))[0]
+    b = frappe.db.sql("select sum(entries), cast(sum(usd) as char), sum(cache_read_tokens) from `tabPearnly AI Usage Month` where tenant=%s", (MARK,))[0]
     return tuple(Decimal(x or 0) + Decimal(y or 0) for x, y in zip(a, b))
 
 
