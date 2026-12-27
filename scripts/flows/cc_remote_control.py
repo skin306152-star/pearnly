@@ -16,8 +16,9 @@ RELAY = "https://relay.invalid"
 DOCTYPES = ("Pearnly Remote Session", "Pearnly Remote Link")
 
 # 假的桌面版桥，只在电脑宽度装：远程控制没启用，点了启用就算装好
+# 按浏览器标识认手机：这段在页面刚开始时跑，那时手机的 viewport 还没生效，innerWidth 是 980（12-27 量过），会把手机也当成电脑
 PRELOAD = (
-    "if(innerWidth>=768){ let on=false; const ears={changed:[],done:[]}; const sig=n=>({connect:f=>ears[n].push(f),disconnect:f=>{ears[n]=ears[n].filter(x=>x!==f);}}); "
+    "if(!/Android|iPhone/.test(navigator.userAgent)){ let on=false; const ears={changed:[],done:[]}; const sig=n=>({connect:f=>ears[n].push(f),disconnect:f=>{ears[n]=ears[n].filter(x=>x!==f);}}); "
     "window.qt={webChannelTransport:{}}; window.tomoDesktop={changed:sig('changed'),done:sig('done'),"
     f"state:cb=>cb(JSON.stringify({{version:'1.13.0',site:location.hostname,express_roots:[],members:[],autostart:true,hotkey:true,update:{{state:'',version:''}},features:['devices','sites','remote_control'],device:{{key:{KEY!r},name:{NAME!r}}},window:{{frameless:true}}}})),"
     "call:(method,args,cb)=>{ if(method==='remote_state') return cb(JSON.stringify({ok:true,status:on?'on':'off',version:on?'1.0.0':'',update:'',active:null})); "
