@@ -134,22 +134,24 @@ class Adapter(abc.ABC):
         """发出用户一侧的统一事件（消息、批准、工具结果、打断）。"""
 
     @abc.abstractmethod
-    def attach(self, conversation: str, filename: str, content, mime: str) -> dict:  # bytes 或 `originals.local_file.LocalFile`
-        """把附件交给会话，返回 `{"file_id", "path"}`：`path` 是智能体读取它的位置，会随消息告诉智能体。"""
-
-    @abc.abstractmethod
     def upload(self, filename: str, content, mime: str) -> str:  # bytes 或 `originals.local_file.LocalFile`
         """只把字节传进引擎的文件库（还不挂进会话），返回引擎的文件编号。只做网络调用、不碰站点库，可以放在线程里
         与站点这边的活同时做（用户附件上传口，`files._upload`）。"""
 
     @abc.abstractmethod
     def mount(self, conversation: str, engine_file: str, upload_id: str, filename: str) -> dict:
-        """把 `upload` 传上的文件挂进会话，位置按本站给的上传编号定，返回 `{"file_id": upload_id, "path"}`（同 `attach`）。"""
+        """把 `upload` 传上的文件挂进会话，位置按本站给的上传编号定，返回 `{"file_id": upload_id, "path"}`：
+        `path` 是智能体读取它的位置，会随消息告诉智能体。"""
+
+    @abc.abstractmethod
+    def delete_file(self, engine_file: str) -> bool:
+        """从引擎的文件库删掉 `upload` 传上的一份（`engine_files`）。删掉了回 True；这把密钥下没有这份回 False；别的错照抛，
+        由调用方留着再试。"""
 
     @abc.abstractmethod
     def files(self, conversation: str) -> list[dict]:
         """本会话的文件：`{"id", "filename", "size_bytes", "mime_type", "downloadable", "created_at",
-        "kind": "upload" | "output"}`。附件（upload）的 `id` 是 `attach` 返回的那个编号（消息里记的、本站留存用的都是它），
+        "kind": "upload" | "output"}`。附件（upload）的 `id` 是 `mount` 返回的那个编号（消息里记的、本站留存用的都是它），
         引擎内部另存的副本不列成结果。"""
 
     @abc.abstractmethod
