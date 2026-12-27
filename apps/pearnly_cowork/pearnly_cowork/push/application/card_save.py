@@ -74,6 +74,10 @@ def save(name) -> dict:
         if record.get("last_push_status") == "pending":
             return {"sent": True}
         return {"stop": export_facts.reason_text("already_success")}
+    from pearnly_core.cc_desktop.wire import ack_rules
+
+    if ack_rules.undo_incomplete(record.get("last_push_reason")):
+        return {"stop": export_facts.reason_text(record.get("last_push_reason"))}  # 可能已写进去一部分：核对过从录入页再推（同 ERP，D-165）
     connection, account_set = record.push_connection, record.get("push_account_set") or ""
     if not account_set:
         return {"stop": _("Choose the year and account set first.")}

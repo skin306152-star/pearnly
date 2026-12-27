@@ -94,6 +94,12 @@ def error_code(error):
     return match.group(1) if match else ""
 
 
+def undo_incomplete(reason) -> bool:
+    """写到一半失败、又没撤干净的（电脑回 `[WRITE_UNDO_INCOMPLETE]`）：账本里可能留着一部分，再写可能重复。状态仍是失败，但不能当成「确定
+    没写进去」随手再交；人在账本里核对过，从单据页 / 录入页再写。"""
+    return error_code(reason) == "WRITE_UNDO_INCOMPLETE"
+
+
 class LifecycleError(ValueError):
     pass
 

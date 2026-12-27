@@ -656,31 +656,35 @@ def withdraw(doctype, name):
 
 
 def resend(doctype, name) -> bool:
-    """没写成、而且确定没写进去的单再交一次（LINE 上再点卡片「保存」，D-165）：同单据页【重试】，回交了没有。结果不明的、写进去了的（含写进去
-    以后才停下的，单据上记着账本单号）、停在「要人选」的、归代录的、还在排队或会自己再试的都不动，回假。写之前就停下、从没交给电脑的
-    （票面合计对不上、仓库没对上……）按此刻的内容重新准备一次：已经改好的就写，没改好的照旧停下。权限同【重试】。"""
+    """没写成、而且确定没写进去的单再交一次（LINE 上再点卡片「保存」，D-165）：同单据页【重试】，回交了没有。权限同【重试】。
+
+    单据页点【重试】的人看着原因、核对过；这里是随手一点，所以收得更紧，下面都不动、回假：结果不明的，写到一半没撤干净的
+    （`ack_rules.undo_incomplete`），写进去了的（含写进去以后才停下的，单上记着账本单号、名下有写成的件），名下还有没撤的件的，要人选的
+    （含电脑拦下、要选对方档 / 科目组 / 单位的），归代录的（最近一件是代录交的，不论结果；任务还开着的），对话里没定账套的，还在排队或会自己
+    再试的，单据记的账本与公司现在接的不是同一种的。写之前就停下、从没交给电脑的（票面合计对不上、仓库没对上……）按此刻的内容重新准备
+    一次：改好了就写，没改好照旧停下。"""
     row = _document(doctype, name, write=True)
     reason = str(row.ledger_reason or "")
-    if row.status != push.ready(doctype) or contracts.ledger_word(row.ledger_state, reason) != contracts.NOT_DONE \
+    if doctype not in push.TASK_FIELD or row.status != push.ready(doctype) or contracts.ledger_word(row.ledger_state, reason) != contracts.NOT_DONE \
             or row.ledger_state not in (contracts.HELD, contracts.FAILED) or row.ledger_docnum:
         return False
     if doc_ledger(row) == LEDGER_MRERP:
-        if not _mrerp_retryable(row):
-            return False
-        return mrerp_push.send(doctype, name, manual=True).get("status") == "sent"
-    if reason.startswith(contracts.CHOICE) or reason == contracts.VOIDED_AFTER_WRITE or not push.enabled(row.company) or push.operator_owned(doctype, name):
+        return _mrerp_retryable(row) and mrerp_push.send(doctype, name, manual=True).get("status") == "sent"
+    if row.ledger_target == LEDGER_MRERP or not push.enabled(row.company) or reason.startswith(contracts.CHOICE) \
+            or reason in (contracts.VOIDED_AFTER_WRITE, conversation.LEDGER_NEEDED) or ack_rules.undo_incomplete(reason) \
+            or push.task_open(frappe.db.get_value(doctype, name, push.TASK_FIELD[doctype][0])):
+        return False
+    made = [item for item in jobs.of_source(doctype, name) if not str(item.get("request_key") or "").startswith(push.stock_entry.VOID_REQUEST)]
+    if made and str(made[-1].get("request_key") or "").startswith(push.OPERATOR_KEY):
         return False
     job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
-    if job and jobs.unknown(job):
+    if any(item["status"] != "cancelled" and (not job or item["job"] != job["job"]) for item in made):
         return False
-    if withdrawing.can_retry(doctype, row, job) or job and job["status"] == "manual":
+    if job and job["status"] != "cancelled":
+        if job["status"] != "manual" or jobs.unknown(job) or ack_rules.undo_incomplete(job["reason"]) or _party_blocked(doctype, row, job):
+            return False
         retry(doctype, name)
         return True
-    if job and job["status"] != "cancelled":
-        return False
-    if any(item["status"] == "success" and not str(item.get("request_key") or "").startswith(push.stock_entry.VOID_REQUEST)
-           for item in jobs.of_source(doctype, name)):
-        return False  # 写成过一次的不再写（单据上的单号没记上也算）
     if not push.requeue_failed(doctype, name, row.ledger_job):
         return False
     frappe.db.commit()

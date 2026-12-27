@@ -781,7 +781,7 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-postback"
 anchor = "line:erp:postback:erp_save"
-where = "LINE 识别后的采购 / 销售卡片，「แก้ไข」上方的「บันทึก」（a=erp_save&n=…，用户 11-18）：不进编辑页直接提交（同编辑页的提交、同一个请求号）；先按出卡前问题的同一份写账前置判定核一遍（11-19：旧卡、LINE 里问不了的题没定就不提交），接 Express 的公司再按写账规则判一遍，要人定的项不提交、回原因 + 快捷回复「แก้ไข」；提交时的报错原样回"
+where = "LINE 识别后的采购 / 销售卡片，「แก้ไข」上方的「บันทึก」（a=erp_save&n=…，用户 11-18）：不进编辑页直接提交（同编辑页的提交、同一个请求号）；先按出卡前问题的同一份写账前置判定核一遍（11-19：旧卡、LINE 里问不了的题没定就不提交），接 Express 的公司再按写账规则判一遍，要人定的项不提交、回原因 + 快捷回复「แก้ไข」；提交时的报错原样回；已存过、写账失败且确定没写进去的再点就再交一次（12-28 D-165）"
 parts = ["line"]
 tests = ["flow:erp.line.sales-several", "flow:erp.line.missing", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_save_posts_the_card_through_the_edit_page_submit", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_save_does_not_post_when_express_needs_a_person", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_save_does_not_post_while_a_question_is_unanswered", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_save_reports_the_submit_error_with_edit", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_only_the_sender_can_save", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_a_saved_card_is_not_recorded_twice"]
 group = "line.card-save"

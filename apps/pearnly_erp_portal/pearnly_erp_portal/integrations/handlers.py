@@ -196,7 +196,8 @@ def _saved(name, act=None):
         return doc, result, None if message is None else [message]
     from pearnly_erp_portal.integrations import line_questions
 
-    messages = line_cards.asked_or(doc, message, getattr(frappe.local, line_out.USER, None), tapped=act is None, saving=act is None)
+    messages = line_cards.asked_or(doc, message, getattr(frappe.local, line_out.USER, None), tapped=act is None,
+                                   again=None if act else lambda: line_cards.result(doc, result, final=True))
     line_questions.forget_awaiting()  # 接着写的由调用方照「保存」等回执
     return doc, result, messages or None
 

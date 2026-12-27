@@ -2543,8 +2543,11 @@ class AskHeld(LineItemsBase):
         def resend(doctype, name):
             sent.append((doctype, name))
             self.held.discard("PD-1")
+            ledger["state"] = "queued"
             return True
 
+        ledger = {"state": "failed"}
+        self.enterContext(patch.object(frappe.db, "get_value", side_effect=lambda doctype, name, field, **kw: ledger["state"]))
         with patch.object(api, "resend", side_effect=resend) as send, patch.object(frappe, "log_error") as logged, \
                 patch.object(frappe, "get_traceback", return_value=""), \
                 patch.object(intake, "save_card", return_value={"name": "PD-1", "duplicate": True}), \
@@ -2558,12 +2561,18 @@ class AskHeld(LineItemsBase):
             self.assertEqual(self.settled.call_args.args[1], [{"saved": "LI-1"}])
             self.assertIsNone(getattr(frappe.local, line_questions.AWAITING, None))
             self.held.add("PD-1")
+            ledger["state"] = "failed"
             for refused in ([False], frappe.PermissionError("no"), RuntimeError("busy")):
                 send.side_effect = refused
                 replies = len(self.replies)
                 self.tap("a=erp_save&n=LI-1")
                 self.assertEqual((len(self.replies), self.replies[-1][0]), (replies + 1, self.FAILED), refused)
             self.assertEqual([call.kwargs.get("title") for call in logged.call_args_list].count("ERP LINE save again failed"), 1)   # 没有权限的不算出错
+            # 放回排队以后撞锁、或连点两次第二下没交成：单已在路上，照「保存」等结果，不回旧的「失败」
+            ledger["state"], send.side_effect, count = "queued", [False], self.settled.call_count
+            replies = len(self.replies)
+            self.tap("a=erp_save&n=LI-1")
+            self.assertEqual((self.settled.call_count, len(self.replies)), (count + 1, replies))
 
     def test_a_tap_does_not_write_what_is_not_settled(self):
         """还差题的照旧出题；判定在等电脑、写不了的照旧回原因；接着写出错的回此刻的结果。"""
