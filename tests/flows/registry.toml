@@ -526,6 +526,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.exports.dialog.mrerp"
+title = "ERP 接 MR.ERP、有部门的公司：采购 / 销售 / 库存「导出」弹窗，单选部门（含停用的）只出那几张，表里部门写编号与名称"
+module = "scripts/flows/erp_export_dialog_mrerp.py"
+start = "/desk/pearnly-home"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/export-dialog.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/output.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/sales/output.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/document_export.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/document_department.py",
+]
+
+[[flow]]
 id = "erp.exports.board"
 title = "ERP 看板表格、已过账盘点「导出」弹窗：页头搜着别的字也按默认打开，成员 / 标签 / 到期、仅显示各选一次（用户 12-27）"
 module = "scripts/flows/export_dialog_board.py"
