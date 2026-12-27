@@ -20,10 +20,11 @@ PER_USER = 30
 PER_SITE = 300
 PER_GUEST_IP = 10
 PER_GUEST_SITE = 100
-GUEST_ROUTES = ("/pearnly-app", "/liff/", "/stocktake")
+# 最后一个是票据页真正打开的地址：交接页换到票据后转到前端包的静态页（`dms-booking.html` 的 APP_URL，D-179）
+GUEST_ROUTES = ("/pearnly-app", "/liff/", "/stocktake", "/assets/pearnly_core/pearnly-app/")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 _DIGITS = re.compile(r"\d{6,}")
-_QUERY = re.compile(r"[?#][^\s)'\"]*")
+_QUERY = re.compile(r"[?#](?:(?!:\d+(?::\d+)?(?:[\s)]|$))[^\s)'\"])*")  # 末尾的「:行:列」留着：我们的脚本地址都带 ?v=指纹
 
 
 def clean(text, limit):

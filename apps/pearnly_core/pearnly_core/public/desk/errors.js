@@ -2,9 +2,11 @@
 // `pearnly_core.desk.client_errors.report`，记进本站 Error Log，部署后回读与冒烟按它查。
 // 最先加载（`hooks.app_include_js` 第一个），后面的共用组件出错也抓得到。每页最多发 10 条，同一条只发一次；
 // 只发报错原文、文件、行列、堆栈和路由路径（服务端再去个人信息、限频）。
-// 前端单页（LIFF 票据页 pearnly-app、CC 对话页 assistant、dms-booking、手机盘点 stocktake）也挂这一份（www 页面用 Jinja 的 `versioned_asset` 挂，地址带内容指纹）；
+// 前端单页（LIFF 票据页 pearnly-app、CC 对话页 assistant、dms-booking、手机盘点 stocktake）也挂这一份（www 页面用 Jinja 的 `versioned_asset` 挂，地址带内容指纹；
+// 票据页的前端包自己也带一份：从 LINE 直接开的是包里的静态页，`frontend/src/main.ts`），产品站点的网站页（改密码页）走 `web_include_js`；
 // Vue / React 自己接住、不再抛到 window 的报错由它们调 `window.pearnlyReportError(error, kind)` 交过来。
 (() => {
+	if (window.pearnlyReportError) return; // 网页壳已挂过、壳里的前端包又带一份：只留先到的，同一条不发两遍
 	const sent = new Set();
 	let budget = 10;
 	const token = () => (window.frappe && window.frappe.csrf_token) || window.csrf_token || "";
@@ -18,6 +20,7 @@
 				method: "POST",
 				credentials: "same-origin",
 				keepalive: true,
+				referrerPolicy: "origin", // 框架记错误时会存下来源页的整个地址：只给站点，不给地址里的参数
 				headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": token() },
 				body,
 			}).then((response) => {
@@ -48,7 +51,9 @@
 		if (!budget || sent.has(key)) return;
 		sent.add(key);
 		budget -= 1;
-		post(JSON.stringify({ ...payload, route: location.pathname }), true);
+		// 地址里的参数（票据、签名）在这里就去掉：服务端存的正文会清，框架另存的那份原始参数不清。末尾的「:行:列」留着，查错靠它
+		const bare = text => String(text || "").replace(/[?#](?:(?!:\d+(?::\d+)?(?:[\s)]|$))[^\s)'"])*/g, "");
+		post(JSON.stringify({ ...payload, source: bare(payload.source), stack: bare(payload.stack), route: location.pathname }), true);
 	};
 	// 页面正在离开（换页、关标签、刷新）：浏览器打断还在路上的请求，fetch 抛 TypeError（Chrome「Failed to fetch」、
 	// Safari「Load failed」、Firefox「NetworkError when attempting to fetch resource.」）。这不是页面的错，不回传（12-18：

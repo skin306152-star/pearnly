@@ -1,3 +1,5 @@
+// 页面报错回传：与 Desk 同一份，打进本包、放在最前（LINE 编辑页直接开的是本包的 index.html，静态文件，挂不了站点那个带指纹的地址）。
+import "../../apps/pearnly_core/pearnly_core/public/desk/errors.js";
 import { createApp } from "vue";
 import App from "./App.vue";
 import { router } from "./router";
@@ -15,7 +17,7 @@ import "./styles/app.css";
 import "../../apps/pearnly_core/pearnly_core/public/desk/keyboard.js";
 
 const app = createApp(App).use(router);
-// Vue 接住的组件报错不会再抛到 window：照常写控制台，并交给站点页面挂的报错回传（public/desk/errors.js）记进 Error Log。
+// Vue 接住的组件报错不会再抛到 window：照常写控制台，并交给报错回传（public/desk/errors.js）记进 Error Log。
 app.config.errorHandler = (error, _instance, info) => {
   console.error(error, info);
   (window as Window & { pearnlyReportError?: (error: unknown, kind: string) => void }).pearnlyReportError?.(error, "vue");

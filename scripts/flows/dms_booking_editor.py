@@ -20,6 +20,7 @@ from datetime import date, timedelta
 TITLE = "LINE 订车单编辑页：保存被拒时提示看得见、改对后保存"
 SENT = ("已发送，请返回聊天", "ส่งแล้ว กรุณากลับไปที่แชท", "Sent. You can go back")
 WAITING = ("请在聊天中发送任意消息", "กรุณาส่งข้อความใดก็ได้", "Send any message")
+PAGE = "/assets/pearnly_core/pearnly-app/index.html"  # LINE 里打开编辑页的地址（`dms-booking.html` 的 APP_URL）
 BAD_DATE = "01/01/2026"  # 公历当佛历：已经过去的日子（10-30 真机测的就是它）
 
 
@@ -74,6 +75,12 @@ def steps(params, camera_code=None):
     return [
         {"name": "打开编辑页", "js": wait +
          "const f=await until(()=>box(),160); return f?{opened:true,date:f.value}:{error:'editor not opened: '+document.body.innerText.slice(0,200)};"},
+        # 页面报错交得出去（D-179）：发一条假的，回传请求就地截下，不进站点 Error Log
+        {"name": "页面报错回传", "js":
+         "const sent=[],real=window.fetch; window.fetch=(url,options)=>String(url).includes('client_errors.report')"
+         "?(sent.push(JSON.parse(options.body)),Promise.resolve({status:200})):real(url,options);"
+         "try{window.dispatchEvent(new ErrorEvent('error',{message:'flow probe',filename:'probe.js',lineno:1}));}finally{window.fetch=real;}"
+         "return {sent:sent.map(b=>[b.message,b.route])};"},
         {"name": "越界日期保存被拒", "js": wait +
          f"type(box(),{json.dumps(BAD_DATE)}); window.scrollTo(0,0); await new Promise(r=>setTimeout(r,300));"
          "document.querySelector('.pn-editor-actions button[type=submit]').click();"
@@ -101,6 +108,8 @@ def judge(params, results, camera_code=None):
     params["phone"] = saved.get("phone")  # 手机与电脑送回聊天的方式不同，`verify` 按它判
     return [
         {"case": "editor opens with the draft's delivery date", "seen": by.get("打开编辑页"), "ok": (by.get("打开编辑页") or {}).get("opened") is True},
+        {"case": "an error on this page is reported once, with its address", "seen": by.get("页面报错回传"),
+         "ok": (by.get("页面报错回传") or {}).get("sent") == [["flow probe", PAGE]]},
         {"case": "refused save shows its message where it can be seen", "seen": refused,
          "ok": "ส่งมอบ" in refused.get("message", "") or "交车" in refused.get("message", "") or "delivery" in refused.get("message", "").lower()},
         {"case": "message is inside the visible screen", "seen": refused.get("message_in_view"), "ok": refused.get("message_in_view") is True},
@@ -143,7 +152,17 @@ left = outbox.count({params['line_user_id']!r})
 _c.execute_command("DEL", _full)
 store.clear_session({params['line_user_id']!r})  # 下一轮从新草稿开始
 frappe.db.commit()
-print(json.dumps({{"state": sess.get("state"), "nonce": (sess.get("payload") or {{}}).get("nonce"),
+# LINE 里打开的人没有登录：站点收下这一页的报错、记一条（D-179）；看完就删（Error Log 是 MyISAM 表，回滚不掉）。名字只用字母（连着六位数字会被换成占位）；地址每次随机，不撞每个地址每小时的上限
+from pearnly_core.desk import client_errors
+_probe, _who, _ip = "flow probe " + frappe.generate_hash(length=8).translate(str.maketrans("0123456789", "ghijklmnop")), frappe.session.user, getattr(frappe.local, "request_ip", None)
+frappe.set_user("Guest"); frappe.local.request_ip = "test-" + _probe[-8:]
+_took = client_errors.report(message=_probe, route={PAGE!r})
+frappe.set_user(_who); frappe.local.request_ip = _ip
+_rows = frappe.get_all("Error Log", filters={{"method": ["like", "%" + _probe + "%"]}}, pluck="name")
+frappe.db.delete("Error Log", {{"name": ["in", _rows or [""]]}})
+frappe.db.commit()
+reported = [_took, len(_rows)]
+print(json.dumps({{"reported": reported, "state": sess.get("state"), "nonce": (sess.get("payload") or {{}}).get("nonce"),
                   "delivery": (qa.get("answers") or {{}}).get("delivery_date_be"),
                   "mirrored_after": mirrored_after,
                   "held_after": len(held), "next_action": replies, "held_left": left,
@@ -154,6 +173,7 @@ print(json.dumps({{"state": sess.get("state"), "nonce": (sess.get("payload") or 
     return [
         {"case": "draft saved with the corrected date under a new nonce", "saved": {k: got[k] for k in ("state", "nonce", "delivery")},
          "ok": got["state"] == "booking_review" and got["nonce"] not in ("", None, params["nonce"]) and got["delivery"] == params["good"]},
+        {"case": "an error sent by someone who is not signed in is recorded", "saved": got["reported"], "ok": got["reported"] == [{"ok": True}, 1]},
         {"case": "the refused date was never stored", "saved": got["delivery"], "ok": got["delivery"] != BAD_DATE},
         {"case": "a phone's card waits in the outbox and nothing is pushed; a computer's card is pushed exactly once and nothing waits", "saved":
          {"held": [params.get("held_before"), got["held_after"]], "pushed": [params["mirrored_before"], got["mirrored_after"]]},

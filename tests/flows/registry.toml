@@ -1819,6 +1819,9 @@ covers = [
   # 编辑页背后的服务端：票据、读草稿、保存、交接页回落（待取箱）（DMS 第一条流程，这几处跟着转为拦截）
   "apps/pearnly_dms/pearnly_dms/editor/browser_api.py",
   "apps/pearnly_dms/pearnly_dms/www/liff/dms-booking.html",
+  # 这一页自己带报错回传、站点收下未登录的人发来的（D-179）
+  "frontend/src/main.ts",
+  "apps/pearnly_core/pearnly_core/desk/client_errors.py",
 ]
 
 [[flow]]
