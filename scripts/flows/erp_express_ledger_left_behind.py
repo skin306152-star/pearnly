@@ -23,6 +23,7 @@ def prepare(lab, manifest):
 
 def verify(lab, manifest, params, camera_code=None):
     back, left = params["made"]["back"][0], [item["doc"] for item in params["made"]["left"]]
+    lab.keep_fields(manifest["site"], "ERP Company", params["company"], ["mrerp_connection"])  # 下面临时改一下；中途出错也由框架还原
     got = lab.python(manifest["site"], f"""
 from pearnly_core.express_rules.push import choices as rules
 from pearnly_erp_portal.express import api, choices, precheck, push, withdraw
@@ -32,7 +33,8 @@ co, back, left = {params['company']!r}, {back['doc']!r}, {left!r}
 def state(name):
     row = frappe.db.get_value(push.PURCHASE, name, ["ledger_state", "ledger_reason", "ledger_job"], as_dict=True)
     live = frappe.get_all("Pearnly CC Job", filters={{"source_doctype": push.PURCHASE, "source_name": name, "status": ["!=", "cancelled"]}}, pluck="name")
-    return [row.ledger_state, row.ledger_reason or "", len(live)]
+    waits = push.contracts.QUEUED_PERSON_WAITS   # 站点上没有开着的电脑时，排着的单会带上「等电脑」的原因：看前面跑过哪些流程，不归这里管
+    return [row.ledger_state, "" if row.ledger_reason in waits else row.ledger_reason or "", len(live)]
 out = {{}}
 # 1
 api.answer(push.PURCHASE, back, json.dumps({back['answers']!r}))
