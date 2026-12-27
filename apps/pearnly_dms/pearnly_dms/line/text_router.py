@@ -28,7 +28,6 @@ from pearnly_dms.booking.conversation import booking_qa as booking_qa
 from pearnly_dms.intake.phone_text import extract_phone
 from pearnly_dms.line import cards as cards
 from pearnly_dms.line import commands as commands
-from pearnly_dms.menu import menu_cards as menu_cards
 from pearnly_dms.menu import menu_flow as menu_flow
 from pearnly_dms.booking.conversation import qa_cards as qa_cards
 from pearnly_dms.query import query_flow as query_flow
@@ -103,11 +102,9 @@ def route(binding: dict, line_user_id: str, reply_token: str, text: str) -> None
         return
 
     if not sess:
-        # 无会话 → 菜单卡引路（取代旧的引导文本）
-        line.reply(
-            reply_token,
-            [menu_cards.menu_card(can_query=menu_flow.can_query(binding))],
-        )
+        # 无会话 → 菜单卡引路（取代旧的引导文本）。同打「เมนู」：会话要落到 `menu` 态，只发卡的话照卡上的编号打字
+        # 永远又是一张卡（12-28 D-173）
+        menu_flow.open_menu(binding, line_user_id, reply_token, sess)
     else:
         tip = nudge(sess)
         if tip is None:

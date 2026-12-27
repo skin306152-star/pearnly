@@ -236,8 +236,7 @@ def main():
     router_replies.clear()
     router.route(binding, uid, "tok", "อะไรก็ได้")
     ck("无会话 → 弹菜单卡引路（取代旧引导文本）",
-       not calls and router_replies and router_replies[-1][0]["type"] == "flex",
-       router_replies[-1:])
+       calls == [("menu", None)] and not router_replies, (calls, router_replies[-1:]))
 
     calls.clear()
     store.set_session(uid, "booking_qa", {"qa": {"step": "pay_amount"}})

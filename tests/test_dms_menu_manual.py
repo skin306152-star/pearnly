@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import importlib
+import json
 from pathlib import Path
 import sys
 import types
@@ -230,7 +231,7 @@ class FakeStore:
         self.writes.append(("cleared", None))
 
 
-class MenuFlowTests(Isolated):
+class MenuFlow(Isolated):
     def setUp(self):
         super().setUp()
         self.store = FakeStore()
@@ -245,6 +246,8 @@ class MenuFlowTests(Isolated):
         tutorials = importlib.import_module("pearnly_core.line_ui.tutorials")
         return patch.object(tutorials, "load", return_value=cat)
 
+
+class MenuFlowTests(MenuFlow):
     def test_postbacks_open_all_videos_and_a_category_without_touching_the_session(self):
         sess = {"state": "booking_qa", "payload": {"qa": {"step": "place"}}}
         self.store.session = sess
@@ -288,6 +291,57 @@ class MenuFlowTests(Isolated):
             self.assertNotIn("manual", self.store.session["payload"])
             self.assertTrue(self.menu.handle_choice({"user_id": "u"}, "U1", "t4", self.store.session, "2"))
         chosen.assert_called_once()
+
+
+class NoSessionMenuTests(MenuFlow):
+    """D-173（12-28 三星真机）：没有进行中的登记时，照屏上卡片的编号打字，怎么打都是又出一张菜单。经文本入口 `text_router.route` 走。"""
+
+    def setUp(self):
+        super().setUp()
+        for name, attrs in (("pearnly_dms.intake.phone_text", {"extract_phone": lambda text: ""}),
+                            ("pearnly_dms.line.page_reply", {"route": lambda *a: False}),
+                            ("pearnly_dms.booking.conversation.qa_cards", {}),
+                            ("pearnly_dms.intake.ask_missing", {"asking": lambda sess: False}),
+                            ("pearnly_dms.query.query_flow", {"handle_text": lambda *a: False, "open_query": Mock()}),
+                            ("pearnly_dms.intake.scan", {"prompt": lambda text: {"type": "text", "text": text}})):
+            self.stub(name, **attrs)
+        self.liff = True
+        self.enterContext(patch.object(self.menu.menu_cards, "account_action", self.link))
+        self.router = importlib.import_module("pearnly_dms.line.text_router")
+
+    def link(self, kind, label):
+        return {"type": "uri", "label": str(label), "uri": "https://liff.line.me/x?action=" + kind} if self.liff else None
+
+    def say(self, text):
+        self.replies.clear()
+        self.router.route({"user_id": "u", "tenant_id": "t"}, "U1", "tok", text)
+        return [message for _token, messages in self.replies for message in messages]
+
+    def test_a_number_typed_after_the_card_opens_that_item(self):
+        for number, mode in (("1", "customer"), ("2", "booking")):
+            self.store.session = None
+            self.assertEqual([m["type"] for m in self.say(number)], ["flex"])              # 第一次：还没有菜单，出卡
+            said = self.say(number)
+            self.assertEqual([m["text"] for m in said], ["dms.card.TXT_MENU_SEND_CARD"])   # 照卡上的编号再打：进去了
+            self.assertEqual((self.store.session["state"], self.store.session["payload"]["mode"]), ("collecting", mode))
+
+    def test_items_that_open_a_page_answer_with_that_item_only(self):
+        """3 进入 DMS、4 修改账号密码要点了才能打开网页：回只有这一项的卡，同 ERP / Cowork；没配好打不开的不回这张卡。"""
+        for number, action, other in (("3", "action=portal", "action=credentials"), ("4", "action=credentials", "action=portal")):
+            self.store.session = {"state": "menu", "payload": {"phone": "0811111111"}}
+            card = json.dumps(self.say(number))
+            self.assertIn(action, card)
+            for gone in (other, self.cards.ACT_MENU_CUSTOMER, self.cards.ACT_MENU_MANUAL):
+                self.assertNotIn(gone, card)
+            self.assertEqual(self.store.session, {"state": "menu", "payload": {"phone": "0811111111"}})
+        self.liff = False
+        self.assertFalse(self.menu.handle_choice({"user_id": "u"}, "U1", "tok", self.store.session, "3"))
+
+    def test_the_manual_opened_from_an_old_card_takes_the_number_typed_next(self):
+        two = catalog(("customer", [("customer", YOUTUBE)]), ("booking", [("booking", "https://youtu.be/YKyLuja5Ldg")]))
+        with self.tutorials(two):
+            self.menu.handle_postback({"user_id": "u"}, "U1", "tok", self.cards.ACT_MENU_MANUAL, {}, None)
+            self.assertIn("https://youtu.be/YKyLuja5Ldg", self.say("2")[0].get("text", ""))
 
 
 class PostbackRoutingTests(Isolated):

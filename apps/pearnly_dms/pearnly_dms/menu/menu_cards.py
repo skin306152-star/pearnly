@@ -147,12 +147,13 @@ def menu_item(
 
 
 def menu_card(
-    can_query: bool = False,
-) -> Dict[str, Any]:
+    can_query: bool = False, only: str = "",
+) -> Dict[str, Any] | None:
     """入口菜单：标题区 + 整行可点的行卡（1 建档 / 2 订车 / 5 查资料 / 6 使用手册）。
 
     `can_query` → 是否显示第 5 项"搜索资料"（判据在后端，这里只管画不画）。
     第 6 项「คู่มือ」人人都有（已绑定即可看，不看购买功能），见 `menu/manual.py`。
+    `only`：只放这个编号的一项（打编号选了打开网页的项时回它，点了即开）；这一项此刻没有 → `None`。
     """
     head = {
         "type": "box",
@@ -185,9 +186,7 @@ def menu_card(
             },
         ],
     }
-    contents = [
-        head,
-        {"type": "separator", "margin": "lg", "color": "#eeeef4"},
+    rows = [
         menu_item(
             "1",
             "menu-1",
@@ -212,9 +211,9 @@ def menu_card(
         action = account_action(kind, title)  # 按钮标签用短词条（≤ 20 字），行上显示的标题读六宫格那一格
         title = rich_title(kind)
         if action:
-            contents.append(menu_item(num, "menu-" + num, theme, title, desc, action))
+            rows.append(menu_item(num, "menu-" + num, theme, title, desc, action))
     if can_query:
-        contents.append(
+        rows.append(
             menu_item(
                 "5",
                 "menu-5",
@@ -224,7 +223,7 @@ def menu_card(
                 {"type": "postback", "data": _data(ACT_MENU_QUERY)},
             )
         )
-    contents.append(
+    rows.append(
         menu_item(
             "6",
             "menu-6",
@@ -234,7 +233,14 @@ def menu_card(
             {"type": "postback", "data": _data(ACT_MENU_MANUAL)},
         )
     )
-    contents.append(
+    if only:
+        rows = [row for row in rows if row["contents"][1]["text"] == only]
+        if not rows:
+            return None
+    contents = [
+        head,
+        {"type": "separator", "margin": "lg", "color": "#eeeef4"},
+        *rows,
         {
             "type": "text",
             "text": cards.TXT_MENU_HINT,
@@ -243,8 +249,8 @@ def menu_card(
             "align": "center",
             "wrap": True,
             "margin": "lg",
-        }
-    )
+        },
+    ]
     body = {
         "type": "box",
         "layout": "vertical",
