@@ -6427,7 +6427,7 @@ class ExpressWaiting(PushModule):
         choice = json.dumps([{"kind": "mrerp_menu", "subject": "purchase"}])
         cases = (
             ("电脑写失败", {"ledger_job": "J1"}, manual, "retry"),
-            ("撤回了的", {"ledger_state": "held", "ledger_reason": E.WITHDRAWN}, None, "retry"),
+            ("撤回了的", {"ledger_state": "held", "ledger_reason": E.WITHDRAWN}, None, "prepare"),
             ("没交给电脑就停下", {"ledger_state": "held", "ledger_reason": E.PRINTED_TOTAL_MISMATCH}, None, "prepare"),
             ("准备时就失败", {}, None, "prepare"),
             ("那件已撤", {"ledger_job": "J1"}, {"job": "J1", "status": "cancelled", "reason": "replaced"}, "prepare"),
@@ -6437,6 +6437,15 @@ class ExpressWaiting(PushModule):
             ("写完才作废", {"ledger_state": "held", "ledger_reason": E.VOIDED_AFTER_WRITE}, None, ""),
             ("记着账本单号", {"ledger_docnum": "PR1"}, None, ""),
             ("以前写成过一件", {}, {"job": "J0", "status": "success"}, ""),
+            ("名下还有没撤的件", {}, {"job": "J0", "status": "queued"}, ""),
+            ("写到一半没撤干净", {"ledger_job": "J1"}, {**manual, "reason": "[WRITE_UNDO_INCOMPLETE] x"}, ""),
+            ("没撤干净、件已不在单上", {"ledger_reason": "[WRITE_UNDO_INCOMPLETE] x"}, None, ""),
+            ("电脑拦下要选对方档", {"ledger_job": "J1"}, {**manual, "blocked": True}, ""),
+            ("对话里没定账套", {"ledger_state": "held", "ledger_reason": "ledger_needed"}, None, ""),
+            ("公司已换成 Express", {"ledger_target": "mrerp", "moved": True}, None, ""),
+            ("代录停止、件已撤", {"ledger_state": "held", "ledger_reason": "[OPERATOR_STOPPED]"},
+             {"job": "J1", "status": "cancelled", "request_key": self.push.OPERATOR_KEY + "b1:PUR-1"}, ""),
+            ("代录任务还开着", {"ledger_state": "held", "ledger_reason": E.PRINTED_TOTAL_MISMATCH, "task": "T1"}, None, ""),
             ("金额核对不一致", {"ledger_state": "mismatch"}, None, ""),
             ("写成了", {"ledger_state": "written"}, None, ""),
             ("还在排队", {"ledger_state": "queued", "ledger_reason": ""}, None, ""),
@@ -6457,7 +6466,10 @@ class ExpressWaiting(PushModule):
                 with self.subTest(doctype=doctype, case=title), mock.patch.object(api, "_document", lambda d, n, write=False: row if write else None), \
                         mock.patch.object(api.jobs, "find_by_name", lambda name: job), mock.patch.object(api.jobs, "of_source", lambda d, n: [job] if job else []), \
                         mock.patch.object(api.push.jobs, "of_source", lambda d, n: [job] if job else []), \
-                        mock.patch.object(api.push, "enabled", lambda company: True), mock.patch.object(api.mrerp_push, "handles", lambda company: True), \
+                        mock.patch.object(api.push, "enabled", lambda company: True), \
+                        mock.patch.object(api.mrerp_push, "handles", lambda company: not values.get("moved")), \
+                        mock.patch.object(api.frappe.db, "get_value", lambda *a, **k: values.get("task")), mock.patch.object(api.push, "task_open", bool), \
+                        mock.patch.object(api, "_party_blocked", lambda d, r, found: [1] if found and found.get("blocked") else []), \
                         mock.patch.object(api, "retry", lambda d, n: done.append("retry")), \
                         mock.patch.object(api.push, "requeue_failed", lambda d, n, seen: seen == row.ledger_job), \
                         mock.patch.object(api.push, "send", lambda d, n: done.append("prepare")), \
@@ -6465,10 +6477,11 @@ class ExpressWaiting(PushModule):
                     self.assertEqual((api.resend(doctype, "PUR-1"), done), (bool(wanted), [wanted] if wanted else []))
 
     def test_putting_a_failed_document_back_checks_it_again_under_the_lock(self):
-        for state, job, seen, wanted in (("failed", None, None, True), ("held", "J1", "J1", True), ("queued", None, None, False), ("failed", "J2", "J1", False),
-                                         ("written", None, None, False)):
+        for state, job, seen, wanted, more in (("failed", None, None, True, {}), ("held", "J1", "J1", True, {}), ("queued", None, None, False, {}),
+                                               ("failed", "J2", "J1", False, {}), ("written", None, None, False, {}),
+                                               ("failed", None, None, False, {"status": "void"}), ("failed", None, None, False, {"ledger_docnum": "PR1"})):
             wrote = []
-            with mock.patch.object(self.push.frappe.db, "get_value", lambda *a, **k: Row(ledger_state=state, ledger_job=job)), \
+            with mock.patch.object(self.push.frappe.db, "get_value", lambda *a, **k: Row(**{"status": "submitted", "ledger_state": state, "ledger_job": job, **more})), \
                     mock.patch.object(self.push, "_set", lambda d, n, values: wrote.append(values)):
                 self.assertEqual(self.push.requeue_failed("Purchase Document", "PUR-1", seen), wanted, (state, job, seen))
             self.assertEqual([values["ledger_state"] for values in wrote], ["queued"] if wanted else [])

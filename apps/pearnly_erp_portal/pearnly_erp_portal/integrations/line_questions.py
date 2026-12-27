@@ -208,29 +208,29 @@ def write_answered(doc) -> bool:
 
 def write_failed(doc) -> bool:
     """写账失败、确定没写进去的这张，人在 LINE 上又点了卡片「保存」：同单据页【重试】再交一次（`express.api.resend`，D-165；原来只把旧的失败
-    再说一遍），回交了没有；结果由调用方照「保存」等。结果不明的、没有权限的、别处已经交了的不动，照旧回此刻的结果。"""
+    再说一遍）。回这张此刻是不是在路上：这次交的，或已经放回排队的（连点两次、放回以后撞锁由每分钟巡检接着写）——结果由调用方照「保存」等。
+    结果不明的、没有权限的不动，回假，调用方回此刻的结果。"""
     from pearnly_core.transaction import conflicts
-    from pearnly_erp_portal.express import api
+    from pearnly_erp_portal.express import api, contracts as express_contracts
 
     doctype, name = line_cards.recorded(doc)
     if doc.status != intake.CONFIRMED or not name or doc.sent_by != frappe.session.user:
         return False
     try:
         frappe.db.commit()  # 只读过：结束读视图，撞上电脑领单 / 回执的锁整笔重来
-        sent = conflicts.retried(api.resend, doctype, name, busy=True)
+        conflicts.retried(api.resend, doctype, name, busy=True)
         frappe.db.commit()
     except (frappe.PermissionError, frappe.ValidationError):
         frappe.db.rollback()
         frappe.clear_messages()
-        return False
     except Exception:
         frappe.db.rollback()
         frappe.clear_messages()
         frappe.log_error(title="ERP LINE save again failed", message=frappe.get_traceback()[-1500:])
+    if frappe.db.get_value(doctype, name, "ledger_state") != express_contracts.QUEUED:
         return False
-    if sent:
-        setattr(frappe.local, AWAITING, (doc.name, name))
-    return bool(sent)
+    setattr(frappe.local, AWAITING, (doc.name, name))
+    return True
 
 
 def ask_held(line_user_id, name):

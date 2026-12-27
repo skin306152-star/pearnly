@@ -494,14 +494,18 @@ def resume(intake, name="", then=()):
     return [*asked_or(doc, message), *then] if message else None
 
 
-def asked_or(doc, message, line_user_id="", tapped=False, saving=False) -> list:
+def asked_or(doc, message, line_user_id="", tapped=False, again=None) -> list:
     """要回的结果；写账停在「要人选」的，直接换成那道题（`line_questions.ask_held`，D-142 / D-138）；问不了照旧回原因 +【编辑】。
     ``tapped``：人点了【查看结果】或已存过再点「保存」——题已在别处答完的接着写（D-151），回空、等它的结果（`line_questions.send`）。
-    ``saving``：点的是卡片「保存」——写账失败、确定没写进去的再交一次（D-165），同样回空。"""
+    ``again``：点的是卡片「保存」（取此刻结果的函数）——写账失败、确定没写进去的再交一次（D-165），同样回空；没交的回它此刻的结果。"""
     from pearnly_erp_portal.integrations import line_questions
 
-    if tapped and line_questions.write_answered(doc) or saving and line_questions.write_failed(doc):
+    if tapped and line_questions.write_answered(doc):
         return []
+    if again is not None:
+        if line_questions.write_failed(doc):
+            return []
+        message = again()  # 再交以后又停下的、这会儿别处刚有了结论的：说此刻的，不说点之前的
     return line_questions.ask_held(line_user_id or doc.line_user_id, doc.name) or [message]
 
 

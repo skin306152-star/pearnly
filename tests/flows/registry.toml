@@ -4966,6 +4966,23 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.line.save-again"
+title = "ERP LINE 写账失败的单再点「保存」就再交一次；结果不明、写成了的不交，「取消」「查看结果」不交（12-28 D-165；不连 LINE、不连 MR.ERP）"
+module = "scripts/flows/erp_line_save_again.py"
+product = "erp"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_cards.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/handlers.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
+]
+
+[[flow]]
 id = "erp.line.mrerp-setting"
 title = "ERP LINE 问 MR.ERP 应付科目：题问出去以后后台读回主档、不用问了，人点的照记、票接着出卡，不再反复回「已失效」（12-27 D-136；不连 LINE、不连 MR.ERP）"
 module = "scripts/flows/line_mrerp_setting.py"

@@ -1061,6 +1061,15 @@ class LineCardSaveTest(unittest.TestCase):
         self.assertEqual(self.save.save("CWH-3"), {"stop": "T:push.disabled"})
         self.confirm.assert_not_called()
 
+    def test_save_again_does_not_push_what_was_not_fully_undone(self):
+        """D-165 同类：写到一半没撤干净的，Express 里可能留着一部分：随手再点「保存」不重推，回原因；普通失败照旧重推。"""
+        self.values.update(last_push_status="failed", last_push_reason="[WRITE_UNDO_INCOMPLETE] x")
+        self.assertEqual(self.save.save("CWH-3"), {"stop": "T:[WRITE_UNDO_INCOMPLETE] x"})
+        self.submit.assert_not_called()
+        self.values["last_push_reason"] = "[WRITE_FAILED] x"
+        self.assertEqual(self.save.save("CWH-3"), {"sent": True})
+        self.submit.assert_called_once()
+
     def test_recognize_only_save_completes_the_record(self):
         self.values["intake_target"] = "none"
         self.assertEqual(self.save.save("CWH-3"), {"saved": True})
