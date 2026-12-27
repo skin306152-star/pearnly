@@ -1,11 +1,13 @@
 // 真鼠标在画面上的动作 → 电脑上的鼠标（ADR-030）。和手指（gestures.ts）分开：鼠标有左中右键、有滚轮、不用按着也会移动。
 import type { RemoteLink } from "@/lib/remote-link";
-import { fitted, toScreen, type View } from "@/components/remote/gestures";
+import { toScreen, type View } from "@/components/remote/gestures";
 
 const DOUBLE_MS = 450, DOUBLE_PX = 5;
 /** 滚轮按「行」「页」报时折成像素（Firefox、少数鼠标）。 */
 const LINE_PX = 40, PAGE_PX = 600;
 const SCROLL_END_MS = 120;
+/** 电脑那边把手指走的 1 像素当 3.5 份、120 份一格；浏览器滚轮一格报 100 像素。折回来，一格还是一格。 */
+const WHEEL = 120 / 100 / 3.5;
 const BUTTONS = ["left", "middle", "right"] as const;
 export type MouseButton = (typeof BUTTONS)[number];
 
@@ -57,8 +59,7 @@ export function bindMouse(stage: HTMLElement, link: RemoteLink, get: () => View)
     e.preventDefault(); // 也拦住 Ctrl + 滚轮把整个网页放大
     const to = at(e), step = e.deltaMode === 1 ? LINE_PX : e.deltaMode === 2 ? PAGE_PX : 1;
     // 手指往上推是内容往上走，滚轮往下是内容往上走：方向相反
-    const scale = link.size().width / Math.max(1, fitted(area(), link.size()).width * get().scale);
-    link.scroll(to.x, to.y, -e.deltaX * step * scale, -e.deltaY * step * scale, scrolling ? "move" : "begin");
+    link.scroll(to.x, to.y, -e.deltaX * step * WHEEL, -e.deltaY * step * WHEEL, scrolling ? "move" : "begin");
     clearTimeout(scrolling);
     scrolling = setTimeout(() => {
       scrolling = undefined;

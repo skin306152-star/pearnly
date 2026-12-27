@@ -796,6 +796,7 @@ bindTyping(box, {
   text: (v) => { screen += v; },
   key: (c) => { keys.push(c); if (c === "Backspace") screen = [...screen].slice(0, -1).join(""); if (c === "Enter") screen += "|"; },
   combo: (letter) => { if (!ctrl) return false; ctrl = false; keys.push("Ctrl+" + letter); return true; },
+  chord: (e) => { if (e.code === "Unknown") return false; keys.push(["ctrlKey", "metaKey", "altKey", "shiftKey"].filter((n) => (e as any)[n]).join("+") + ":" + e.code); return true; },
 });
 const pad = "\u200b", tick = () => new Promise((r) => setTimeout(r, 5));
 const type = (value: string) => { box.value = pad + value; on.input(); };
@@ -813,7 +814,41 @@ keys.length = 0; ctrl = true; on.compositionstart(); type("a"); assert.deepEqual
 on.compositionend(); await tick();
 let stopped = 0; on.keydown({ key: "Enter", keyCode: 13, preventDefault: () => stopped++ }); on.keydown({ key: "a", keyCode: 65, preventDefault: () => stopped++ });
 assert.equal(stopped, 1); assert.ok(screen.endsWith("bx|"));
+// 电脑的实体键盘：组合键、功能键、Shift + 方向键整个发；单按着 Ctrl / ⌘ 不发（会弹开始菜单）；Shift + 字母、AltGr 照常走输入框
+keys.length = 0; stopped = 0;
+const press = (key: string, code: string, held: object = {}, graph = false) => on.keydown({ key, code, keyCode: 1, getModifierState: () => graph, preventDefault: () => stopped++, ...held });
+press("Meta", "MetaLeft", { metaKey: true }); press("Control", "ControlLeft", { ctrlKey: true }); press("A", "KeyA", { shiftKey: true }); press("€", "KeyE", { ctrlKey: true, altKey: true }, true);
+assert.deepEqual([keys, stopped], [[], 0]);
+press("c", "KeyC", { metaKey: true }); press("ArrowLeft", "ArrowLeft", { shiftKey: true }); press("F2", "F2"); press("x", "Unknown", { ctrlKey: true });
+assert.deepEqual([keys, stopped], [["metaKey:KeyC", "shiftKey:ArrowLeft", ":F2"], 3]);
 (globalThis as any).done();
+""")
+
+    def test_remote_mouse_buttons_drag_and_wheel(self):
+        # 电脑浏览器控制电脑（ADR-030）：左右键分开、同一处快速两下是双击、按着移动是拖、滚轮一格是一格（电脑那边乘 3.5）；手指不归这里管
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { bindMouse } from "@/components/remote/mouse";
+
+const g = globalThis as any, on: Record<string, (e: any) => void> = {}, sent: any[] = [];
+g.requestAnimationFrame = (f: any) => (f(), 0); g.cancelAnimationFrame = () => {};
+const stage: any = { clientWidth: 960, clientHeight: 540, getBoundingClientRect: () => ({ left: 0, top: 0 }), setPointerCapture() {}, addEventListener: (n: string, f: any) => (on[n] = f), removeEventListener() {} };
+const link: any = { size: () => ({ width: 1920, height: 1080 }) };
+for (const name of ["hover", "press", "drag", "release", "scroll"]) link[name] = (...a: any[]) => sent.push([name, ...a]);
+bindMouse(stage, link, () => ({ scale: 1, x: 0, y: 0 }));
+const at = (type: string, x: number, y: number, more: object = {}) => on[type]({ type, pointerType: "mouse", pointerId: 1, button: 0, clientX: x, clientY: y, timeStamp: 0, preventDefault() {}, ...more });
+const take = () => sent.splice(0);
+at("pointerdown", 100, 50, { pointerType: "touch" }); assert.deepEqual(take(), []);
+at("pointerdown", 100, 50, { timeStamp: 1000 }); at("pointerup", 100, 50); at("pointerdown", 101, 50, { timeStamp: 1200 }); at("pointerup", 101, 50);
+assert.deepEqual(take().filter(([n]) => n === "press"), [["press", 200, 100, "left", 1], ["press", 202, 100, "left", 2]]);
+at("pointerdown", 10, 10, { button: 2, timeStamp: 1300 }); at("pointerup", 10, 10, { button: 2 });
+assert.deepEqual(take().filter(([n]) => n !== "hover"), [["press", 20, 20, "right", 1], ["release", 20, 20, "right"]]);
+at("pointermove", 5, 5); assert.deepEqual(take(), [["hover", 10, 10]]);
+at("pointerdown", 0, 0, { timeStamp: 9000 }); take(); at("pointermove", 50, 0); at("pointercancel", 60, 0); assert.deepEqual(take(), [["drag", 100, 0, "left"], ["release", 120, 0, "left"]]);
+let stopped = 0; on.wheel({ clientX: 0, clientY: 0, deltaX: 0, deltaY: 100, deltaMode: 0, preventDefault: () => stopped++ });
+const [, , , , dy, phase] = take()[0]; assert.equal(Math.round(dy * 3.5), -120); assert.deepEqual([phase, stopped], ["begin", 1]);
+g.done();
 """)
 
     def test_hover_scroll_waits_measures_and_snaps_back(self):

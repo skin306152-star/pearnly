@@ -63,6 +63,7 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
   };
   const down = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229) return;
+    if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return; // 单按着还不算：配上别的键再一起发
     // 单按 Shift 打大写照常走输入框；AltGr（欧洲键盘打特殊字符）也是
     const chord = (e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState("AltGraph");
     if ((chord || (e.shiftKey && KEYS.has(e.key)) || /^F\d+$/.test(e.key)) && to.chord(e)) return e.preventDefault();
