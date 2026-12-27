@@ -84,9 +84,10 @@ def attach_photos(task_id, entry_id, file_urls):
             continue  # 同一请求重放：已经挂好了
         if row.attached_to_doctype or row.attached_to_name:
             service.fail("stocktake.photo_invalid")
-        if not heic.viewable_file(row.name):  # loop-query: 一条记录最多 PHOTO_LIMIT 张
-            service.fail("stocktake.photo_invalid")
-        fresh.append(row.name)
+        shown = heic.as_photo(row.name)  # loop-query: 一条记录最多 PHOTO_LIMIT 张
+        if not shown:
+            heic.unreadable()
+        fresh.append(shown)
     if existing + len(fresh) > PHOTO_LIMIT:
         frappe.throw(_("stocktake.photo_limit").format(PHOTO_LIMIT))
     for name in fresh:

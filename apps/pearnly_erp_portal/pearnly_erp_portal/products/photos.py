@@ -30,7 +30,7 @@ def attach(product, url, previous=None, source=None):
         if own and url == previous:
             return
         if rows and url != previous:
-            _viewable(rows[0].name)
+            url, rows = _shown(product, url, rows)
         name = own or next((row.name for row in rows if not row.attached_to_name and row.name != source), None)
         if name and not own and frappe.db.get_value("File", name, "attached_to_name", for_update=True):
             name = None  # 刚被别件商品认领走了：同别处的，复制一条
@@ -45,13 +45,22 @@ def attach(product, url, previous=None, source=None):
         _retire(product, url, previous)
 
 
-def _viewable(name):
-    """新换上的图要显示得出来，读不出的当场退回，不留一张破图。"""
-    from frappe import _
+def _shown(product, url, rows):
+    """新换上的图要显示得出来：浏览器显示不了的（TIFF）换成转好的那条、商品上的地址跟着改；真读不出的当场退回，不留一张破图。"""
     from pearnly_core.desk import heic
 
-    if not heic.viewable_file(name):
-        frappe.throw(_("This photo could not be read. Save it as JPEG and upload it again."))
+    if heic.viewable_file(rows[0].name):
+        return url, rows
+    readable = _readable(url)  # 转出来的是一份新的：本人看不到的不转（下面照旧挂不上）
+    if not readable:
+        return url, rows
+    name = heic.as_photo(readable)
+    if not name:
+        heic.unreadable()
+    file = frappe.db.get_value("File", name, ["name", "file_url", "attached_to_doctype", "attached_to_name"], as_dict=True)
+    # overwrite-ok: 商品行在同一事务里刚存过（新建）或已锁（修改）
+    frappe.db.set_value(DOCTYPE, product, FIELD, file.file_url, update_modified=False)
+    return file.file_url, [file]
 
 
 def _readable(url):

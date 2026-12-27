@@ -60,7 +60,7 @@ def to_jpeg(content: bytes) -> bytes:
         picture.save(out, "JPEG", quality=QUALITY)
         return out.getvalue()
     except Exception:
-        frappe.throw(_("This photo could not be read. Save it as JPEG and upload it again."))
+        unreadable()
 
 
 def jpeg_name(filename: str) -> str:
@@ -126,6 +126,46 @@ def viewable_file(name) -> bool:
         return file_extension(doc.file_name) == ".svg" or is_viewable(registered.content(doc))
     except OSError:  # 记录还在、盘上那份没了
         return False
+
+
+def unreadable() -> None:
+    """真读不出的坏图：三个产品同一句。"""
+    frappe.throw(_("This photo could not be read. Save it as JPEG and upload it again."))
+
+
+def photo_bytes(content: bytes) -> bytes:
+    """要放进图片格的字节：浏览器显示得了的原样；读得出、只是显示不了的（TIFF、HEIC）转 JPEG（多页的取第一页）；读不出回空。"""
+    if is_viewable(content):
+        return content
+    return to_jpeg(content) if is_heic(content) or picture_kind(content) else b""
+
+
+def as_photo(name) -> str | None:
+    """要放进图片格的一条 File 回显示得出来的那条：本来就行的是它自己；TIFF 之类转成 JPEG 另存一条（原来那条没挂过别处就删掉）；
+    真读不出回 ``None``。物料图、商品图、盘点照片（ERP、Cowork）都走这里，收哪些格式只在这一处定。"""
+    from pearnly_core.originals import registered
+
+    if viewable_file(name):
+        return name
+    doc = frappe.get_doc("File", name)
+    try:
+        content = registered.content(doc)
+    except OSError:
+        return None
+    picture = photo_bytes(content)
+    if not picture:
+        return None
+    filename, stored = jpeg_name(registered.filename(doc)), None
+    if registered.entry(doc):  # 原来存在原件层的，转好的也存原件层
+        import uuid
+
+        stored = registered.put(doc.file_name[:4] + (uuid.uuid4().hex + uuid.uuid4().hex)[:48], filename, picture)
+    if stored is None or isinstance(stored, dict):
+        stored = frappe.get_doc({"doctype": "File", "file_name": filename, "is_private": 1,
+                                 "content": picture}).insert(ignore_permissions=True)
+    if doc.owner == frappe.session.user and not doc.attached_to_name:
+        frappe.delete_doc("File", doc.name, ignore_permissions=True, delete_permanently=True)
+    return stored.name
 
 
 def convert_file(doc):
