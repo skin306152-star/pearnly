@@ -330,7 +330,7 @@
             + '<div class="row"><div style="flex:1"><label>' + esc(t('stock.count.note'))
             + '</label><input id="note"></div></div>'
             + '<div class="row"><div style="flex:1"><label>' + esc(t('stock.count.photos'))
-            + '</label><input id="photo" type="file" accept="image/*" capture="environment"></div></div>'
+            + '</label><input id="photo" type="file" accept="image/*" capture="environment"><div id="photo_error" class="error"></div></div></div>'
             + '<div class="row"><button id="save" class="primary wide">'
             + esc(t('stock.mobile.save')) + '</button></div></div>';
         }
@@ -473,6 +473,15 @@
             store.onchange = () => loadPlaces(true);
             if (store.value && store.value !== last?.warehouse) loadPlaces(false);
           }
+          // 手机相机没开起来（系统权限被拒，点了没反应）：说去哪里打开，同扫码那几句
+          const photo = document.getElementById('photo');
+          let forget = null;
+          photo.onclick = () => {
+            const scan = window.PearnlyScan, note = document.getElementById('photo_error');
+            note.textContent = '';
+            forget?.();
+            forget = scan.on_no_camera(photo, (reason) => { note.textContent = t('common.scan.' + scan.text_key(reason)); });
+          };
           document.getElementById('save').onclick = async () => {
             if (saving) return;
             const qty = document.getElementById('qty').value.trim();

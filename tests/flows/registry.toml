@@ -1503,6 +1503,19 @@ covers = [
 ]
 
 [[flow]]
+id = "shared.upload.phone-camera"
+title = "手机上传框「摄像头」：打开相机又取消不挤坏页面、填的还在；相机没开起来给去设置打开的指引（D-157、D-158）"
+module = "scripts/flows/upload_phone_camera.py"
+start = "/desk/pearnly-products"
+user = "admin"
+datasets = ["new"]
+viewports = ["mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/scan.js",
+  "apps/pearnly_core/pearnly_core/public/scan/reader.js",
+]
+
+[[flow]]
 id = "erp.cashier.camera"
 title = "ERP 收银台：商品区搜索框按码进购物车（手机宽度假摄像头点扫码按钮）、成交出库（产品地图 11-04 扫码入口逐个成行）"
 module = "scripts/flows/erp_cashier_camera_scan.py"

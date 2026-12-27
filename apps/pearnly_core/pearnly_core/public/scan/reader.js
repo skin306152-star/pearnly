@@ -306,12 +306,32 @@
 	};
 	const platform = () => /iPhone|iPad|iPod/i.test(agent()) ? "ios" : /Android/i.test(agent()) ? "android" : "desktop";
 	const SETTINGS = new Set(["denied", "in_line"]);
+	// 用手机自己的相机拍照（`<input type="file" capture>`）没开起来：系统相机权限被拒以后，点了什么都不发生，浏览器只当成取消（D-157）。
+	// 相机真的开了，页面会被它盖住一阵；几乎没被盖住就回了「取消」，就是没开起来，叫 `callback(原因)`。人在相机里自己按返回的不算。
+	// 点开之前调。只判安卓：iPhone 的相机盖在页面上面时，页面照样算看得见，分不出来。
+	const OPENED_MS = 700;
+	const on_no_camera = (input, callback) => {
+		let since = document.visibilityState === "visible" ? 0 : Date.now(), covered = 0;
+		const count = () => { if (since) covered += Date.now() - since; since = 0; };
+		const seen = () => { if (document.visibilityState === "visible") count(); else since ||= Date.now(); };
+		const stop = () => {
+			document.removeEventListener("visibilitychange", seen);
+			input.removeEventListener("change", stop); input.removeEventListener("cancel", cancelled);
+		};
+		const cancelled = () => {
+			count(); stop();
+			if (platform() === "android" && covered < OPENED_MS) callback(in_line() ? "in_line" : "denied");
+		};
+		document.addEventListener("visibilitychange", seen);
+		input.addEventListener("change", stop); input.addEventListener("cancel", cancelled);
+		return stop;
+	};
 	const text_key = reason => {
 		const where = platform();
 		if (reason === "in_line") return `in_line_${where === "ios" ? "ios" : "android"}`;
 		if (reason === "denied") return where === "desktop" ? "denied" : `denied_${where}`;
 		return reason;
 	};
-	window.PearnlyScan = { formats: WANTED, kind: kind_of, reason, report, reader, in_line, plain_line, to_liff, text_key, on_allowed, on_back,
+	window.PearnlyScan = { formats: WANTED, kind: kind_of, reason, report, reader, in_line, plain_line, to_liff, text_key, on_allowed, on_back, on_no_camera,
 		needs_settings: reason => SETTINGS.has(reason) };
 })();
