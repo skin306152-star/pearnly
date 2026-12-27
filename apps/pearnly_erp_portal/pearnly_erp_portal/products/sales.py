@@ -10,7 +10,7 @@ from frappe import _
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.products import contracts, service, ticket_units
-from pearnly_erp_portal.masters import access as master_access
+from pearnly_erp_portal.masters import access as master_access, new_master
 
 
 def resolve(line, *, create=True, company=None, created=None):
@@ -32,8 +32,10 @@ def resolve(line, *, create=True, company=None, created=None):
         name = same_new_item(made_since(company, fresh if isinstance(fresh, str) else "", created or ()), line["description"],
                              line.get("barcode"), line.get("unit"))
     if not name and (create or fresh):
+        product_name = contracts.require_name(line["description"])
+        new_master.settle("ERP Product", product_name)
         item = frappe.get_doc({"doctype": "ERP Product",
-            "product_name": contracts.require_name(line["description"]),
+            "product_name": product_name,
             "code": service._allocate_code(), "unit": line.get("unit"), "base_unit": line.get("unit"),
             "unit_price": Decimal(str(line.get("unit_price") or 0)), "price_set": 1,
             "default_cost": 0, "cost_set": 0, "vat_applicable": 1, "is_active": 1, "origin": "sales"})

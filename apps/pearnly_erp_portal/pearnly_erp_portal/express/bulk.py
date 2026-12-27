@@ -108,6 +108,15 @@ def _aside_connection():
                   user=conf.db_user or conf.db_name, password=conf.db_password, cur_db_name=conf.db_name)
 
 
+def committed(query, values=()) -> list:
+    """在独立短连接上读一列：看得到此刻别人已提交的（本次请求的读视图可能更早，`masters.new_master`）。"""
+    database = _aside_connection()
+    try:
+        return [row[0] for row in database.sql(query, values)]
+    finally:
+        database.close()
+
+
 def counter_aside(key, floor=0):
     """自用计数器 ``key``（``tabSeries`` 里自己一行，不是共用的 ''）在独立短连接上加一并提交，回加完的值；至少是 ``floor + 1``
     （第一次用时从已有的最大号接上）。两个人同时取不会拿到同一个号，也不长时间拿锁；取了没用上只留空号。取不到回 None。"""

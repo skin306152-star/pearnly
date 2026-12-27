@@ -16,7 +16,7 @@ from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import push as express_push, written
 from pearnly_erp_portal.inventory import positions, serials, stock, warehouses
 from pearnly_erp_portal.masters import company as companies
-from pearnly_erp_portal.masters import document_department
+from pearnly_erp_portal.masters import document_department, new_master
 from pearnly_erp_portal.numbering import service as numbering
 from pearnly_erp_portal.products import line_memory, ticket_units
 from pearnly_erp_portal.sales import access, contracts, files
@@ -204,6 +204,7 @@ def _buyer(payload, company=None, started=None, pick=False):
         identity = _new_identity(tax, branch, branch_type)
         # 单据开始时已接上 Express 的公司：随单建的档先归这家公司（不对全租户各家都可见），写进去后挂上 Express 码（`push.link_party`）
         owner = express_push.owner(company, started)
+        new_master.settle("ERP Customer", name, identity.get("tax_id"))
         key = frappe.get_doc({"doctype": "ERP Customer", "customer_name": name, "party_type": party,
                               "address": payload.get("address"), "is_active": 1, "express_company": owner,
                               **identity}).insert(ignore_permissions=True).name

@@ -6,7 +6,7 @@ from frappe import _
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.products import contracts, service, ticket_units
-from pearnly_erp_portal.masters import access as master_access
+from pearnly_erp_portal.masters import access as master_access, new_master
 
 
 def resolve(line, *, create=True, currency_rate=1, company=None, created=None):
@@ -40,6 +40,7 @@ def resolve(line, *, create=True, currency_rate=1, company=None, created=None):
         product_name = contracts.require_name(line["description"])
         # 编码一律由本系统续号发（用户 2026-09-26：采购与销售同一条规则）。票面上印的是供应商
         # 自己的货号，只拿来在上面匹配已有商品，不当成我们的商品编码。
+        new_master.settle("ERP Product", product_name, line.get("barcode"))
         code = service._allocate_code()
         barcode = service._text(line.get("barcode"), contracts.MAX_BARCODE)
         if barcode and service.taken("barcode", barcode):

@@ -11,7 +11,7 @@ from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import push as express_push, written
 from pearnly_erp_portal.inventory import positions, serials, stock, warehouses
 from pearnly_erp_portal.masters import company as companies
-from pearnly_erp_portal.masters import document_department
+from pearnly_erp_portal.masters import document_department, new_master
 from pearnly_erp_portal.numbering import service as numbering
 from pearnly_erp_portal.products import line_memory, ticket_units
 from pearnly_erp_portal.products import purchase as purchase_items
@@ -121,6 +121,7 @@ def _supplier(payload, company=None, started=None, pick=False):
         frappe.throw(_("Branch No is required"))
     payload["supplier_branch_type"] = branch
     if not key:
+        new_master.settle("ERP Supplier", name, payload.get("supplier_tax_id"))
         doc = frappe.get_doc({"doctype": "ERP Supplier", "supplier_name": name,
             "tax_id": payload.get("supplier_tax_id"), "branch_type": branch,
             "branch_no": payload.get("supplier_branch_no"), "branch_name": payload.get("supplier_branch_name"),

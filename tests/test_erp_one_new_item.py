@@ -17,7 +17,7 @@ import cc_desktop_fake as fake  # noqa: E402
 
 frappe = fake.install()
 
-from pearnly_erp_portal.masters import selection  # noqa: E402
+from pearnly_erp_portal.masters import new_master, selection  # noqa: E402
 from pearnly_erp_portal.products import purchase, sales  # noqa: E402
 
 
@@ -112,6 +112,8 @@ class Resolve(Base):
             return Row(name=name, is_active=1, unit="กล่อง", base_unit="กล่อง", code="P-1", barcode=None, express_company=None)
 
         self.enterContext(mock.patch.object(frappe, "get_doc", get_doc))
+        self.settled = []
+        self.enterContext(mock.patch.object(new_master, "settle", side_effect=lambda *given: self.settled.append((given, len(self.made)))))
         for module in (purchase, sales):
             self.enterContext(mock.patch.object(module.guard, "require"))
             self.enterContext(mock.patch.object(module.service, "_allocate_code", return_value="P-1"))
@@ -131,6 +133,8 @@ class Resolve(Base):
                 second = module.resolve(self.line(), company="CO-1", created=[])
                 self.assertEqual({row["product"] for row in (*first, second)}, {"PRD-1"})
                 self.assertEqual((self.made, created), (["PRD-1"], ["PRD-1"]))
+                self.assertEqual([(given[:2], made) for given, made in self.settled], [(("ERP Product", "Flow Paint"), 0)])  # 建之前排队核一遍，接着用的不核
+                self.settled.clear()
 
     def test_two_lines_of_one_document_in_different_units_stay_two_items(self):
         # 单位说不通、提交时又没有地方问：照旧各建一件，不让整张票交不上
@@ -142,6 +146,38 @@ class Resolve(Base):
     def test_a_same_name_item_from_before_still_gets_a_new_one(self):
         self.items = [item(creation=BEFORE)]
         self.assertEqual(purchase.resolve(self.line(), company="CO-1", created=[])["product"], "PRD-2")
+
+
+class Settle(unittest.TestCase):
+    """D-153：建之前先拿全站编号那把锁，再看别人刚提交的同一件；这个事务看不到的就整笔重来。真库并发在流程 `erp.one-new-item-race`。"""
+
+    def run_with(self, committed, visible, *given):
+        steps = []
+        fake_db = mock.Mock(sql=lambda query, values=(): steps.append((" ".join(query.split()), values)) or [(name,) for name in visible])
+        aside = mock.Mock(side_effect=lambda query, values: steps.append(("aside", values)) or list(committed))
+        with mock.patch.object(frappe, "db", fake_db), mock.patch("pearnly_erp_portal.express.bulk.committed", aside), \
+                mock.patch.object(frappe, "QueryDeadlockError", type("QueryDeadlockError", (Exception,), {}), create=True):
+            try:
+                new_master.settle(*given)
+                return steps, False
+            except frappe.QueryDeadlockError:
+                return steps, True
+
+    def test_one_just_made_by_someone_else_starts_the_transaction_over(self):
+        steps, again = self.run_with(["PRD-7"], [], "ERP Product", "Flow Paint", "885")
+        self.assertTrue(again)
+        self.assertIn("for update", steps[0][0])                           # 先排队，再读：反过来就又看不到
+        self.assertEqual(steps[1], ("aside", ("Flow Paint", "885")))
+
+    def test_what_this_transaction_already_sees_is_left_to_the_caller(self):
+        for committed, visible in (([], []), (["PRD-7"], ["PRD-7"]), ([], ["PRD-8"])):  # 最后一种：自己这张单前面刚建的
+            self.assertFalse(self.run_with(committed, visible, "ERP Product", "Flow Paint")[1])
+
+    def test_a_party_is_matched_by_name_or_tax_id_and_nothing_given_does_nothing(self):
+        steps, _again = self.run_with([], [], "ERP Supplier", " Flow party ", None)
+        self.assertEqual(steps[1], ("aside", ("Flow party",)))
+        self.assertIn("`supplier_name` = %s or `tax_id` = %s", self.run_with([], [], "ERP Supplier", "A", "0105561000097")[0][2][0])
+        self.assertEqual(self.run_with([], [], "ERP Customer", "", None), ([], False))
 
 
 if __name__ == "__main__":
