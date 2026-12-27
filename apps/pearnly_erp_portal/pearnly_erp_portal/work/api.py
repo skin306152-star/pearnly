@@ -280,23 +280,21 @@ def search(keyword, board=None):
     return _run(service.search, keyword, board or None)
 
 
-def export_size(names=None, board=None):
-    return _run(service.export_size, names, board)
+def export_size(board=None, **chosen):
+    return _run(service.export_size, board, **chosen)
 
 
-def export_file(names=None, board=None):
+def export_file(board=None, **chosen):
     return {"filename": f"{_('erp.nav.work')}-{frappe.utils.today()}.xlsx",
-            "content": _run(service.export, names, board)}
+            "content": _run(service.export, board, **chosen)}
 
 
 @frappe.whitelist(methods=["POST"])
-def export(names=None, board=None):
-    """下载工作簿；`names` 是逗号分隔的卡片号。小的当场回文件，大的排后台、做完推送下载（``pearnly_core.exports``）。
+def export(board=None, member=None, label=None, due=None):
+    """下载工作簿：范围只由导出弹窗里的几格定（用户 12-27）。小的当场回文件，大的排后台、做完推送下载（``pearnly_core.exports``）。"""
+    from pearnly_core.exports import cards, choices, service as exports
 
-    页面用 POST 交卡片号（2026-10-25：上千张卡拼进网址会超过网关的地址长度上限）；GET 留给旧页面。"""
-    from pearnly_core.exports import service as exports
-
-    args = {"names": [name for name in (names or "").split(",") if name] or None, "board": board or None}
+    args = {"board": board or None, **choices.chosen({"member": member, "label": label, "due": due}, cards.CHOICES)}
     # 文件名（带当天日期）由 `export_file` 给，排后台时取生成那一刻的。
-    return exports.deliver(count="pearnly_erp_portal.work.api.export_size", build="pearnly_erp_portal.work.api.export_file",
+    return exports.deliver(refuse_empty=True, count="pearnly_erp_portal.work.api.export_size", build="pearnly_erp_portal.work.api.export_file",
                            args=args, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

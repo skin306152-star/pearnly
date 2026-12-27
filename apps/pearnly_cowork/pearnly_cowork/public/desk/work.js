@@ -135,6 +135,10 @@
 		const stored_board = () => { try { return localStorage.getItem(BOARD_KEY) || ""; } catch (error) { window.pearnlyCaught?.(error, "work"); return ""; } };
 		const board_field = page.add_field({fieldname: "board", fieldtype: "Select", label: t("cowork.work.board.label"),
 			change: () => void switch_board(board_field.get_value())});
+		const due_options = () => [{value: "", label: t("cowork.work.filter.anyDue")},
+			{value: "overdue", label: t("cowork.work.filter.overdue")},
+			{value: "soon", label: t("cowork.work.filter.soon")},
+			{value: "none", label: t("cowork.work.filter.noDue")}];
 		const filters = {
 			keyword: page.add_field({fieldname: "keyword", fieldtype: "Data", label: t("cowork.work.filter.keyword"),
 				change: () => apply()}),
@@ -143,10 +147,7 @@
 			label: page.add_field({fieldname: "label", fieldtype: "Select", label: t("cowork.work.filter.label"),
 				change: () => apply()}),
 			due: page.add_field({fieldname: "due", fieldtype: "Select", label: t("cowork.work.filter.due"),
-				options: [{value: "", label: t("cowork.work.filter.anyDue")},
-					{value: "overdue", label: t("cowork.work.filter.overdue")},
-					{value: "soon", label: t("cowork.work.filter.soon")},
-					{value: "none", label: t("cowork.work.filter.noDue")}],
+				options: due_options(),
 				change: () => apply()}),
 		};
 		let searching = 0;
@@ -172,6 +173,13 @@
 			field.refresh();
 			field.set_input(options.some(option => option.value === value) ? value : "");
 		};
+		// 页头筛选与导出弹窗同一份选项
+		const member_choices = () => [{value: "", label: t("cowork.work.filter.anyMember")},
+			{value: "__me", label: t("cowork.work.filter.mine")},
+			{value: "__none", label: t("cowork.work.filter.noMember")},
+			...state.members.map(row => ({value: row.user, label: row.name}))];
+		const label_choices = () => [{value: "", label: t("cowork.work.filter.anyLabel")},
+			...state.labels.map(row => ({value: row.name, label: row.title || color_text(row.color)}))];
 		const refresh_filter_options = () => {
 			const boards = state.boards.map(row => ({value: row.name, label: row.title}));
 			if (state.board && !boards.some(row => row.value === state.board.name)) {
@@ -180,12 +188,8 @@
 			board_field.df.options = boards;
 			board_field.refresh();
 			board_field.set_input(state.board?.name || "");
-			set_options(filters.member, [{value: "", label: t("cowork.work.filter.anyMember")},
-				{value: "__me", label: t("cowork.work.filter.mine")},
-				{value: "__none", label: t("cowork.work.filter.noMember")},
-				...state.members.map(row => ({value: row.user, label: row.name}))]);
-			set_options(filters.label, [{value: "", label: t("cowork.work.filter.anyLabel")},
-				...state.labels.map(row => ({value: row.name, label: row.title || color_text(row.color)}))]);
+			set_options(filters.member, member_choices());
+			set_options(filters.label, label_choices());
 		};
 		// 关键词：两个字以上时交给服务端全文搜（标题、描述、评论、清单项、字段值），一个字只比标题。
 		const matches = card => {
@@ -1710,7 +1714,7 @@
 		};
 
 		const TABLE_PICK = {doctype: "Cowork Work Card", scope: "pearnly-work:table"};
-		// 表格（照 Trello 表格视图）：一张卡一行，原生 DataTable（列头可排序）；可导出 Excel（就是表里这些卡）。
+		// 表格（照 Trello 表格视图）：一张卡一行，原生 DataTable（列头可排序）；可导出 Excel（弹窗里选范围）。
 		let table = null;
 		const render_table = async () => {
 			const pane = view_panes.table;
@@ -1719,10 +1723,13 @@
 				$('<button type="button" class="btn btn-default btn-sm">').append(icon("download", "sm"))
 					.append($("<span>").text(t("cowork.work.table.export"))).appendTo(bar)
 					.on("click", () => {
-						// 小的当场下载，大的排后台、做完推送后下载（`p.export_file`）。
-						const names = shown_cards().map(card => card.name).join(",");
-						// 卡片号放请求体（POST）：上千张卡拼进网址会超过网关的地址长度上限
-						void p.export_file(`${API}export`, {board: state.board.name, names});
+						// 导出的范围只由弹窗里的几格定，不带页头的搜索与筛选（用户 12-27，共用外壳 `p.export_dialog`）；默认整块看板
+						const title = t("cowork.work.table.export"), board = state.board.name;
+						void p.export_dialog({title, method: `${API}export`, args: params => ({board, ...params}), fields: () => [
+							{fieldtype: "Select", fieldname: "member", label: t("cowork.work.filter.member"), options: member_choices()},
+							{fieldtype: "Select", fieldname: "label", label: t("cowork.work.filter.label"), options: label_choices()},
+							{fieldtype: "Select", fieldname: "due", label: t("cowork.work.filter.due"), options: due_options()},
+						]});
 					});
 				$('<div class="pearnly-work-table">').appendTo(pane);
 				pane.on("click", "[data-open]", event => {

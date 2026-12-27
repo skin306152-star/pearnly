@@ -88,8 +88,11 @@ def _doc_rows(params=None, *, start=0, limit=20):
     data = frappe.get_list(DOCTYPE, filters=filters, or_filters=or_filters, fields=list(FIELDS),
                            distinct=True, order_by=f"{datefield} desc, creation desc",
                            limit_start=max(0, int(start)), limit_page_length=max(0, int(limit)))
+    counts = {item.parent: item.n for item in frappe.get_all(  # bounded: 这几行单据的附件数，一次查回（同采购）
+        "ERP Sales Attachment", filters={"parent": ["in", [row.name for row in data]]},
+        fields=["parent", {"COUNT": "name", "as": "n"}], group_by="parent", order_by="")} if data else {}
     for row in data:
-        row["attachment_count"] = frappe.db.count("ERP Sales Attachment", {"parent": row.name})
+        row["attachment_count"] = int(counts.get(row.name) or 0)
     return document_department.attach_names(data)
 
 

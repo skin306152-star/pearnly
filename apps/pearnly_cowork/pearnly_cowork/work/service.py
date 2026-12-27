@@ -15,6 +15,7 @@ from frappe import _
 from frappe.utils import add_days, convert_utc_to_system_timezone, getdate, strip_html, today
 
 from pearnly_cowork.access import scope
+from pearnly_core.exports import cards
 from pearnly_cowork.work import access, boards, contracts, notify
 from pearnly_cowork.work.contracts import Invalid
 from pearnly_cowork.work.documents import persist, remove
@@ -1180,20 +1181,23 @@ def search(keyword, board=None):
     return frappe.get_all(CARD, filters={**filters, "name": ["in", list(names)]}, pluck="name", limit_page_length=0)
 
 
-def export_size(names=None, board=None):
+def _exported(data, chosen) -> list:
+    """弹窗里选的那几张卡（没选就是整板，模板不算）；看板权限在 ``board_data`` 里判过。"""
+    return [card for card in data["cards"] if not card["is_template"]
+            and cards.matches(card, me=frappe.session.user, today=getdate(), **chosen)]
+
+
+def export_size(board=None, **chosen):
     """导出的卡片数（与 ``export`` 同一份取数、同一道看板权限）：``pearnly_core.exports`` 据此决定当场给还是排后台。"""
-    data = board_data(board)
-    wanted = set(contracts.distinct(names, 5000)) if names else None
-    return sum(1 for card in data["cards"] if not card["is_template"] and (wanted is None or card["name"] in wanted))
+    return len(_exported(board_data(board), chosen))
 
 
-def export(names=None, board=None):
-    """表格视图「导出 Excel」：按页面上当前看得到的卡片（`names`，没给就是整板）出一张工作簿。"""
+def export(board=None, **chosen):
+    """表格视图「导出 Excel」：弹窗里选的范围出一张工作簿（``chosen``：成员、标签、到期，见 ``pearnly_core.exports.cards``）。"""
     from frappe.utils.xlsxutils import make_xlsx
     from pearnly_core.exports import print_setup
 
     data = board_data(board)
-    wanted = set(contracts.distinct(names, 5000)) if names else None
     list_order = {row.name: (index, row.title) for index, row in enumerate(data["lists"])}
     people = {row["user"]: row["name"] for row in data["members"]}
     tags = {row.name: row.title or _(f"cowork.work.color.{row.color}") for row in data["labels"]}
@@ -1203,9 +1207,8 @@ def export(names=None, board=None):
               _("cowork.work.field.members"), _("cowork.work.field.labels"), _("cowork.work.field.checklist"),
               *[field.title for field in custom]]
     rows = [header]
-    cards = [card for card in data["cards"] if not card["is_template"] and (wanted is None or card["name"] in wanted)]
-    cards.sort(key=lambda card: (list_order.get(card["board_list"], (999, ""))[0], card["position"]))
-    for card in cards:
+    chosen_cards = sorted(_exported(data, chosen), key=lambda card: (list_order.get(card["board_list"], (999, ""))[0], card["position"]))
+    for card in chosen_cards:
         rows.append([
             card["title"], list_order.get(card["board_list"], (0, ""))[1], _("Yes") if card["completed"] else "",
             str(card["start_date"] or ""), str(card["due_date"] or ""), (card["due_time"] or "")[:5],

@@ -55,6 +55,10 @@ CAPTURE_EXPORTS = (
     "let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));"
     "window.__exports.push({url,method:String(o&&o.method||'GET').toUpperCase(),status:r.status,type:r.headers.get('Content-Type')||'',"
     "size:b.length,b64:btoa(s)});}return r;};}")
+# 弹窗里选条件的导出（`desk/export-dialog.js`）：等弹窗开了，按默认值直接点「导出」
+CONFIRM_EXPORT = ("for(let k=0;k<40&&!(window.cur_dialog&&cur_dialog.display);k++) await new Promise(r=>setTimeout(r,250));"
+                  "if(!window.cur_dialog||!cur_dialog.display) return {error:'no export dialog'};"
+                  "await new Promise(r=>setTimeout(r,600)); cur_dialog.get_primary_btn().click();")
 # 等这次导出回来（`__exports` 多出一条），最多 20 秒；回最后一条
 AWAIT_EXPORT = ("const before=window.__exports.length;"
                 "for(let k=0;k<80&&window.__exports.length===before;k++) await new Promise(r=>setTimeout(r,250));"

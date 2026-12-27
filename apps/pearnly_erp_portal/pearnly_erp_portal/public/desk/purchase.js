@@ -91,9 +91,19 @@
 				empty_action: can_write ? {label: __("New"), action: () => go("new")} : null,
 			});
 			async function refresh() {await list.reload(); primary();}
-			// 小的当场下载，大的排后台、做完推送后下载（`p.export_file`）。
-			page.add_menu_item(__("Export"), () => void p.export_file(`${u.api}api_purchase_export`,
-				{params: parameters()}));
+			// 导出的范围只由弹窗里的几格定，不带列表上的搜索与筛选（用户 12-27，共用外壳 `p.export_dialog`）；日期空着就是全部
+			page.add_menu_item(__("Export"), () => void p.export_dialog({title: __("Export"), doctype: "Purchase Document",
+				method: `${u.api}api_purchase_export`, fields: () => {
+					const [from, to] = p.trade.day_pair(), pick = p.export_dialog.select, link = p.export_dialog.link;
+					return [{fieldtype: "Section Break", label: __("Posting Date")}, from, {fieldtype: "Column Break"}, to,
+						{fieldtype: "Section Break"},
+						pick("Purchase Document", "doc_kind", __("Type"), u.label),
+						link("ERP Supplier", "supplier", __("Supplier")),
+						pick("Purchase Document", "payment_status", __("Payment Status"), u.label),
+						pick("Purchase Document", "status", __("Status"), u.label),
+						...(p.department.used() ? [link("ERP Department", "department", __("Department"), {get_query: p.department.every})] : []),
+						...(p.express_used() ? [pick("Purchase Document", "ledger_word", __("Express Status"), value => __(value))] : [])];
+				}}));
 			primary(); await list.ready;
 			list_cleanup = () => {live = false; list.destroy();};
 		}

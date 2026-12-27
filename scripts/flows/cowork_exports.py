@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 
-from desk_list import ACTION, AWAIT_EXPORT, CAPTURE_EXPORTS, IDLE, workbook_text
+from desk_list import ACTION, AWAIT_EXPORT, CAPTURE_EXPORTS, CONFIRM_EXPORT, IDLE, workbook_text
 
 TITLE = "Cowork 导出：盘点与首页账本点导出、走 POST、文件对"
 PAGES = {
@@ -34,7 +34,7 @@ def _click(key, params):
             + f"frappe.set_route({json.dumps(route.format(count=params.get('count', '')))}); await new Promise(r=>setTimeout(r,500)); await idle();"
             "for(let k=0;k<80&&!document.querySelector('.page-head .page-title');k++) await new Promise(r=>setTimeout(r,250)); await idle();"
             f"const via=await action({json.dumps(label)}); if(!via) return {{error:'no export action'}};"
-            + AWAIT_EXPORT + "return got||{error:'no export response'};")
+            + ("" if key == "ledger" else CONFIRM_EXPORT) + AWAIT_EXPORT + "return got||{error:'no export response'};")
 
 
 def steps(params, camera_code=None):

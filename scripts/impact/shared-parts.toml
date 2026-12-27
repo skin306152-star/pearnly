@@ -146,6 +146,14 @@ entries = ["cowork.page.intake", "cowork.express.push", "erp.page.purchase", "er
 not_entries = { "apps/pearnly_core/pearnly_core/hooks.py" = "加载声明" }
 
 [[part]]
+id = "export-dialog"
+name = "导出弹窗（ERP 与 Cowork 同一份外壳：每次按默认打开、不带列表筛选、只交弹窗里的几格，用户 12-27）"
+paths = ["apps/pearnly_core/pearnly_core/public/desk/export-dialog.js", "apps/pearnly_core/pearnly_core/exports/choices.py", "apps/pearnly_core/pearnly_core/exports/cards.py"]
+markers = [".export_dialog"]
+search = ["apps/**/*.js", "apps/**/*.html"]
+entries = ["erp.page.collections", "erp.page.purchase", "erp.page.sales", "erp.page.inventory", "erp.page.stock-card", "erp.page.stock-count", "erp.page.tasks", "cowork.page.stocktake", "cowork.page.work", "erp.exports", "cowork.exports"]
+
+[[part]]
 id = "erp-entry-choice"
 name = "ERP 单据对方 / 物料选择"
 paths = ["apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/entry-choice.js"]

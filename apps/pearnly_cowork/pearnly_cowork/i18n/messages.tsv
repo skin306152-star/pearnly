@@ -765,6 +765,7 @@ Count saved	已保存	บันทึกแล้ว	保存しました	cowork.s
 Voided, not in the total	已撤销，不计入合计	ยกเลิกแล้ว ไม่รวมในยอด	取消済み（合計に含まない）	cowork.stock.count.entryVoided
 Filter	筛选	ตัวกรอง	絞り込み	cowork.stock.count.filter
 All	全部	ทั้งหมด	すべて	cowork.stock.count.filter.all
+Show only	仅显示	แสดงเฉพาะ	表示のみ	cowork.stock.board.only
 With differences	有差异	มีผลต่าง	差異あり	cowork.stock.count.filter.differences
 Not counted	未盘点	ยังไม่นับ	未棚卸	cowork.stock.count.filter.uncounted
 {0} · counted {1} / {2} · differences {3}	{0} · 已盘点 {1} / {2} · 差异 {3}	{0} · นับแล้ว {1} / {2} · ผลต่าง {3}	{0} · 棚卸済み {1} / {2} · 差異 {3}	cowork.stock.count.headline

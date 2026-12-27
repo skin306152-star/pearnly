@@ -484,24 +484,28 @@ class CoreExports(Harness):
                 service.path_of(key)
 
 
+# 采购、销售弹窗里的几格，与只有列表才有的（不收，用户 12-27）
+SHOWN = {"date_from": "2026-12-01", "date_to": "2026-12-31", "doc_kind": "receipt", "payment_status": "unpaid", "ledger_word": "Failed"}
+LIST_ONLY = {"q": "A", "conditions": '[["status","=","void"]]', "month": "2026-01", "company": "B"}
+
 # 每个导出入口：(接口, 调用参数, 计数函数, 生成函数, 计数 / 生成收到的参数, 需要换掉的访问日志模块)
 ENDPOINTS = [
-    ("pearnly_erp_portal.sales.api.api_sales_export", {"params": '{"q": "A"}'},
+    ("pearnly_erp_portal.sales.api.api_sales_export", {"params": {**SHOWN, "source": ["web", "manual"], **LIST_ONLY}},
      "pearnly_erp_portal.sales.output.export_size", "pearnly_erp_portal.sales.output.workbook",
-     {"params": {"q": "A"}}, None),
-    ("pearnly_erp_portal.purchasing.api.api_purchase_export", {"params": '{"q": "B"}'},
+     {"params": {**SHOWN, "source": ["web", "manual"]}}, None),
+    ("pearnly_erp_portal.purchasing.api.api_purchase_export", {"params": json.dumps({**SHOWN, "doc_kind": "expense", "supplier": "SUP-1", "status": "void", "department": "", **LIST_ONLY})},
      "pearnly_erp_portal.purchasing.output.export_size", "pearnly_erp_portal.purchasing.output.workbook",
-     {"params": {"q": "B"}}, None),
-    ("pearnly_erp_portal.inventory.api.api_stock_export", {"warehouse": "W1", "q": "x", "cmd": "ignored"},
+     {"params": {**SHOWN, "doc_kind": "expense", "supplier": "SUP-1", "status": "void"}}, None),
+    ("pearnly_erp_portal.inventory.api.api_stock_export", {"warehouse": "W1", "view": "product", "qty_op": "<=", "qty_value": "0", "q": "x", "include_zero": 1, "conditions": "[]", "cmd": "ignored"},
      "pearnly_erp_portal.inventory.api.stock_export_size", "pearnly_erp_portal.inventory.api.stock_export_file",
-     {"warehouse": "W1", "q": "x"}, None),
+     {"warehouse": "W1", "view": "product", "qty_op": "<=", "qty_value": 0.0}, None),
     ("pearnly_erp_portal.inventory.api.api_stock_card_export",
      {"report": "all", "format": "xlsx", "date_from": "2026-10-01", "date_to": "2026-10-31", "product_from": "", "cmd": "ignored"},
      "pearnly_erp_portal.inventory.card_export.size", "pearnly_erp_portal.inventory.card_export.build",
      {"report": "all", "format": "xlsx", "date_from": "2026-10-01", "date_to": "2026-10-31"}, None),
-    ("pearnly_erp_portal.inventory.api.api_stock_count_export", {"name": "SC-1"},
+    ("pearnly_erp_portal.inventory.api.api_stock_count_export", {"name": "SC-1", "only": "differences", "warehouse": "W1", "mode": ""},
      "pearnly_erp_portal.inventory.api.stock_count_export_size",
-     "pearnly_erp_portal.inventory.api.stock_count_export_file", {"name": "SC-1"}, None),
+     "pearnly_erp_portal.inventory.api.stock_count_export_file", {"name": "SC-1", "only": "differences", "warehouse": "W1"}, None),
     ("pearnly_erp_portal.cashier.api.api_shifts_export", {"names": '["S-1", "S-2"]'},
      "pearnly_erp_portal.cashier.output.export_size", "pearnly_erp_portal.cashier.output.workbook",
      {"names": ["S-1", "S-2"]}, None),
@@ -517,12 +521,14 @@ ENDPOINTS = [
      "pearnly_cowork.reconciliation.vat_check_service.export_size",
      "pearnly_cowork.reconciliation.vat_check_service.export", {"task_id": "CVC-1", "lang": "th"},
      "frappe.core.doctype.access_log.access_log"),
-    ("pearnly_cowork.stocktake.desk_api.api_stock_count_export", {"name": "CST-2"},
+    ("pearnly_cowork.stocktake.desk_api.api_stock_count_export", {"name": "CST-2", "only": "uncounted", "warehouse": ""},
      "pearnly_cowork.stocktake.service.export_size", "pearnly_cowork.stocktake.service.export",
-     {"task_id": "CST-2"}, "pearnly_cowork.stocktake.desk_api"),
-    ("pearnly_cowork.work.api.export", {"names": "C-1,C-2", "board": "B-1"},
+     {"task_id": "CST-2", "only": "uncounted"}, "pearnly_cowork.stocktake.desk_api"),
+    ("pearnly_cowork.work.api.export", {"board": "B-1", "member": "__me", "label": "", "due": "none"},
      "pearnly_cowork.work.api.export_size", "pearnly_cowork.work.api.export_file",
-     {"names": ["C-1", "C-2"], "board": "B-1"}, None),
+     {"board": "B-1", "member": "__me", "due": "none"}, None),
+    ("pearnly_erp_portal.work.api.export", {"board": "B-1", "due": "overdue"},
+     "pearnly_erp_portal.work.api.export_size", "pearnly_erp_portal.work.api.export_file", {"board": "B-1", "due": "overdue"}, None),
     ("pearnly_core.billing_www.export_records", {"date_from": "2026-09-01"},
      "pearnly_core.billing_www.export_records_size", "pearnly_core.billing_www.export_records_file",
      {"date_from": "2026-09-01", "date_to": ""}, None),
@@ -530,7 +536,11 @@ ENDPOINTS = [
 
 
 # ERP 按公司取数的网页导出：任务里写着点导出时的公司（`masters.company_export`，D-67）；任务管理的看板不分公司
-BY_COMPANY = tuple(row[0] for row in ENDPOINTS if row[0].startswith("pearnly_erp_portal."))
+BY_COMPANY = tuple(row[0] for row in ENDPOINTS if row[0].startswith("pearnly_erp_portal.") and ".work." not in row[0])
+# 弹窗里选条件的（`desk/export-dialog.js`）：一条都没有不出空文件
+IN_A_DIALOG = tuple(row[0] for row in ENDPOINTS if row[0].split(".")[-1] in (
+    "api_sales_export", "api_purchase_export", "api_stock_export", "api_stock_card_export", "api_stock_count_export")
+    or ".work." in row[0])
 
 
 def resolve(path):
@@ -546,6 +556,18 @@ class EveryEndpoint(Harness):
         from pearnly_erp_portal.masters import company as companies, company_export
 
         self.functions.update({company_export.HERE + "count": company_export.count, company_export.HERE + "build": company_export.build})
+        from pearnly_core.exports import choices
+
+        # 单测不连库：下拉的选项直接读 DocType 定义
+        def options(doctype, fieldname):
+            name = frappe.scrub(doctype)
+            path = Path(companies.__file__).parents[1] / f"pearnly_erp_portal/doctype/{name}/{name}.json"
+            return tuple(next(field for field in json.loads(path.read_text(encoding="utf-8"))["fields"]
+                              if field["fieldname"] == fieldname)["options"].split("\n"))
+
+        kept = patch.object(choices, "options", options)
+        kept.start()
+        self.addCleanup(kept.stop)
         self.company, self.allowed = "CO-A", ["CO-A", "CO-B"]
         # 当前公司照 `acting` 走：后台任务里按任务写着的那家
         for name, value in (("allowed_companies", lambda user=None: list(self.allowed)),
@@ -633,6 +655,30 @@ class EveryEndpoint(Harness):
                 frappe.local.response = frappe._dict()
                 service.download(job)
                 self.assertEqual(frappe.local.response.filecontent, b"FILE")
+
+    def test_nothing_chosen_makes_no_file(self):
+        self.assertEqual(len(IN_A_DIALOG), 8)
+        for endpoint, kwargs, count, build, _args, logger in ENDPOINTS:
+            if endpoint not in IN_A_DIALOG:
+                continue
+            with self.subTest(endpoint=endpoint):
+                built = []
+                self.functions[count] = lambda **kw: 0
+                self.functions[build] = lambda **kw: built.append(kw) or b"FILE"
+                frappe.local.response = frappe._dict()
+                self.assertEqual(self.run_endpoint(endpoint, kwargs, logger), {"export_empty": 1})
+                self.assertEqual((built, self.db.rows), ([], {}))
+                self.assertNotIn("filecontent", frappe.local.response)
+
+    def test_a_value_that_is_not_offered_is_refused(self):
+        for endpoint, kwargs in (("pearnly_erp_portal.sales.api.api_sales_export", {"params": {"source": "fax"}}),
+                                 ("pearnly_erp_portal.purchasing.api.api_purchase_export", {"params": {"status": ["draft", "gone"]}}),
+                                 ("pearnly_erp_portal.purchasing.api.api_purchase_export", {"params": {"date_from": "nope"}}),
+                                 ("pearnly_erp_portal.inventory.api.api_stock_export", {"qty_op": "like", "qty_value": 1}),
+                                 ("pearnly_erp_portal.inventory.api.api_stock_export", {"qty_op": ">"}),  # 只有比较符：出来的会是全部
+                                 ("pearnly_cowork.work.api.export", {"board": "B-1", "due": "soon!"})):
+            with self.subTest(endpoint=endpoint, kwargs=kwargs), self.assertRaises(frappe.ValidationError):
+                self.run_endpoint(endpoint, kwargs, None)
 
     def test_failure(self):
         for endpoint, kwargs, count, build, _args, logger in ENDPOINTS:

@@ -301,22 +301,12 @@
 			});
 		}
 
-		// 弹窗里「状态」「来源」的选项：取值同列表的筛选（DocType 的选项）。待写入与写入中都叫「录入中」，合成一项，选了两种都要
-		const codes = fieldname => frappe.meta.get_docfield("ERP Collection", fieldname).options.split("\n").filter(Boolean);
-		const same_word = status => codes("status").filter(code => status_label(code) === status_label(status));
-		const choices = (fieldname, word) => {
-			const words = new Map(codes(fieldname).reverse().map(code => [word(code), code]));  // 倒着放：同一个词留前面那个
-			return [{value: "all", label: __("All")}, ...[...words].reverse().map(([label, value]) => ({value, label}))];
-		};
-
-		// 下载收款凭证（用户 12-23）：几个条件任意组合，清空就是不限，填了的同时满足；每次打开日期都是当天、收款员「全部」，不带列表上的
-		// 搜索与筛选（12-27 再定：人不一定记得自己筛着，下到的只由弹窗里看得见的几格决定）；状态、来源在弹窗里选，选项同列表的筛选。
-		// 一条都没有就在弹窗里说，不出空包；打包在后台做，做完自动下载（`p.export_file`）
+		// 下载收款凭证（用户 12-23）：几个条件任意组合，清空就是不限，填了的同时满足；每次打开日期都是当天、其余「全部」，不带列表上的
+		// 搜索与筛选（12-27，共用外壳 `p.export_dialog`）；状态、来源的选项同列表的筛选
 		async function download_slips() {
-			await frappe.model.with_doctype("ERP Collection");
 			// 改了一种日期，另一种还是打开时的当天（没动过）就清空：两种要同时满足，留着当天会一条都选不到（用户 12-23）
 			const today = frappe.datetime.get_today(), touched = new Set();
-			let clearing = false;
+			let clearing = false, dialog = null;
 			const picked = basis => {
 				// 框架填默认值也会叫到这里：两格都还是当天就不算人改过
 				if (clearing || !dialog || ["from", "to"].every(end => dialog.get_value(`${basis}_${end}`) === today)) return;
@@ -331,27 +321,16 @@
 				const [from, to] = p.trade.day_pair([`${basis}_from`, `${basis}_to`], () => ({default: today, change: () => picked(basis)}));
 				return [from, {fieldtype: "Column Break"}, to];
 			};
-			let dialog = null;
-			dialog = p.dialog(t("erp.collection.slips.download"), [
-				{fieldtype: "Section Break", label: __("Collection Date")}, ...pair("date"),
-				{fieldtype: "Section Break", label: __("Entry Date")}, ...pair("entry"),
-				{fieldtype: "Section Break"},
-				{fieldtype: "Select", fieldname: "collector", label: __("Collector"), default: "all",
-					options: [{value: "all", label: __("All")}, ...staff]},
-				{fieldtype: "Select", fieldname: "status", label: __("Status"), default: "all", options: choices("status", status_label)},
-				{fieldtype: "Select", fieldname: "source", label: __("Source"), default: "all", options: choices("source", source_label)},
-			], t("erp.collection.slips.action"), async values => {
-				const params = Object.fromEntries(Object.entries(values).filter(([, value]) => value && value !== "all"));
-				if (params.status) params.status = same_word(params.status);
-				dialog.clear_alert();
-				if (!(await p.call(api + "api_collections", {params, limit: 1})).total) {
-					dialog.set_alert(p.escape(__("Nothing to show")), "warning");
-					return;
-				}
-				dialog.hide();
-				void p.export_file(`${api}api_collection_slips_download`, {params});
-			});
-			dialog.no_focus = true;  // 一打开不聚焦：聚焦到收款员会把下拉展开
+			dialog = await p.export_dialog({title: t("erp.collection.slips.download"), label: t("erp.collection.slips.action"),
+				doctype: "ERP Collection", method: `${api}api_collection_slips_download`, fields: () => [
+					{fieldtype: "Section Break", label: __("Collection Date")}, ...pair("date"),
+					{fieldtype: "Section Break", label: __("Entry Date")}, ...pair("entry"),
+					{fieldtype: "Section Break"},
+					{fieldtype: "Select", fieldname: "collector", label: __("Collector"), default: "all",
+						options: [{value: "all", label: __("All")}, ...staff]},
+					p.export_dialog.select("ERP Collection", "status", __("Status"), status_label),
+					p.export_dialog.select("ERP Collection", "source", __("Source"), source_label),
+				]});
 		}
 		page.add_inner_button(t("erp.collection.slips.download"), () => download_slips());
 

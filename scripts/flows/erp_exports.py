@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 
-from desk_list import ACTION, AWAIT_EXPORT, CAPTURE_EXPORTS, IDLE, workbook_text
+from desk_list import ACTION, AWAIT_EXPORT, CAPTURE_EXPORTS, CONFIRM_EXPORT, IDLE, workbook_text
 from erp_lib import company as dataset_company, ensure_documents
 
 TITLE = "ERP 导出：各页点导出、走 POST、文件里有该有的单据"
@@ -59,7 +59,7 @@ def _click(key, params):
                  "const b=[...document.querySelectorAll('.page-head button, .page-actions button')].find(e=>e.offsetParent&&e.innerText.includes(LABEL));"
                  "if(!b) return {error:'no export selected button'}; b.click();").replace("LABEL", json.dumps(label))
     else:
-        click = f"const via=await action({json.dumps(label)}); if(!via) return {{error:'no export action'}};"
+        click = f"const via=await action({json.dumps(label)}); if(!via) return {{error:'no export action'}};" + ("" if key == "ledger" else CONFIRM_EXPORT)
     return (IDLE + ACTION + CAPTURE_EXPORTS + f"frappe.set_route({json.dumps(route)}); await new Promise(r=>setTimeout(r,500)); await idle();"
             "for(let k=0;k<80&&!document.querySelector('.page-head .page-title');k++) await new Promise(r=>setTimeout(r,250)); await idle();"
             + click + AWAIT_EXPORT + "return got||{error:'no export response'};")

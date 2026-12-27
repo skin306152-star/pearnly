@@ -202,8 +202,8 @@
 				page.set_primary_action(t("stock.count.start"), () => entry_form(null, true));
 				page.add_inner_button(t("stock.count.close"), finish);
 			} else {
-				page.add_inner_button(t("stock.action.export"), () => void p.export_file(
-					`${api}api_stock_count_export`, {name}));
+				page.add_inner_button(t("stock.action.export"), () => void p.export_dialog({title: t("stock.action.export"),
+					method: `${api}api_stock_count_export`, args: params => ({name, ...params}), fields: range_fields}));
 				// 结束后差异生成物料调整单草稿，人改完提交才入账（岳父 11-06）；有了就打开那一张
 				if (state.task.adjustment)
 					page.add_inner_button(__("nav.stockAdjust"), () => frappe.set_route("pearnly-stock-adjust", state.task.adjustment));
@@ -217,17 +217,22 @@
 		}
 		// 打印 / PDF / Excel 按同一份筛选出（用户 10-29）：只看全部 / 未盘 / 有差异、仓库、库位；进行中默认点数表（盲盘），
 		// 有库存管理权的可选核对表（账面 / 实点 / 差异，服务端 `count_mode` 同样核权限）
-		function print_options(name) {
-			const values = key => [...new Set(state.items.map(row => row[key] || "").filter(Boolean))].sort();
+		// 两处同一份：结束后的「导出」弹窗、打印弹窗
+		function range_fields() {
 			const warehouses = [...new Map(state.items.map(row => [row.warehouse, row.warehouse_name || row.warehouse])).entries()];
-			const fields = [
-				...(active() && state.can_check ? [{ fieldtype: "Select", fieldname: "mode", label: __("Print Format"), default: "",
-					options: [{ value: "", label: t("stock.print.sheet") }, { value: "check", label: t("stock.print.check") }] }] : []),
+			return [
 				{ fieldtype: "Select", fieldname: "only", label: t("stock.board.only"), default: "",
 					options: [{ value: "", label: t("stock.count.filter.all") }, { value: "uncounted", label: t("stock.count.rowUncounted") },
 						{ value: "differences", label: t("stock.count.rowDifference") }] },
 				...(warehouses.length > 1 ? [{ fieldtype: "Select", fieldname: "warehouse", label: t("stock.col.warehouse"),
 					options: [{ value: "", label: t("stock.count.filter.all") }, ...warehouses.map(([value, label]) => ({ value, label }))] }] : []),
+			];
+		}
+		function print_options(name) {
+			const fields = [
+				...(active() && state.can_check ? [{ fieldtype: "Select", fieldname: "mode", label: __("Print Format"), default: "",
+					options: [{ value: "", label: t("stock.print.sheet") }, { value: "check", label: t("stock.print.check") }] }] : []),
+				...range_fields(),
 			];
 			const chosen = d => Object.fromEntries(["mode", "only", "warehouse"].map(key => [key, d.get_value(key) || ""]));
 			const d = p.dialog(__("Print"), fields, __("Print"), async values => {
@@ -235,7 +240,7 @@
 				d.hide();
 			});
 			d.add_custom_action(__("PDF"), () => p.trade.print("ERP Stock Count", name, "Pearnly Stock Count", chosen(d), { pdf: true }));
-			d.add_custom_action(t("stock.action.export"), () => void p.export_file(`${api}api_stock_count_export`, { name, ...chosen(d) }));
+			d.add_custom_action(t("stock.action.export"), () => void p.export_dialog.request(d, `${api}api_stock_count_export`, { name, ...chosen(d) }));
 		}
 		// 进度那一行：选了范围就只算这一片（数法与服务端的任务合计相同：有实盘且数量不等才算差异）。
 		function headline() {

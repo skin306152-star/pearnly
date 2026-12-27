@@ -337,6 +337,11 @@ def _csv(rows) -> bytes:
     return buffer.getvalue().encode("utf-8-sig")
 
 
+# 导出弹窗里的几格：看法（按仓库 / 按物料）、仓库、物料、在库数量
+EXPORT_CHOICES = {"view": ("position", "product"), "warehouse": "text", "product": "text",
+                  "qty_op": ("=", "!=", ">", "<", ">=", "<="), "qty_value": "number"}
+
+
 def _stock_export_rows(warehouse=None, q=None, include_zero=None, only_low=None, conditions=None,
                        qty_op=None, qty_value=None, view=None, product=None):
     return stock.stock_overview(warehouse=warehouse, q=q, include_zero=bool(include_zero),
@@ -355,16 +360,16 @@ def stock_export_file(**kwargs):
 
 @frappe.whitelist(methods=["POST"])
 def api_stock_export(**kwargs):
-    """导出在库一览：与列表同一套筛选，导的是**全部**命中行，不只是当前那一页。
+    """导出在库一览：范围只由导出弹窗里的几格定（:data:`EXPORT_CHOICES`，用户 12-27），不带列表上的搜索与筛选。
     小的当场回文件，大的排后台、做完推送下载（`pearnly_core.exports`）。"""
+    from pearnly_core.exports import choices
+
     from pearnly_erp_portal.masters import company_export
 
-    kwargs = _clean(kwargs)
-    # 与列表同一套筛选：看法（按位置 / 按商品）、数量条件、只看一件商品也带上（多仓闭环 P4 补）
-    args = {key: kwargs.get(key) for key in ("warehouse", "q", "include_zero", "only_low", "qty_op", "qty_value",
-                                             "conditions", "view", "product")
-            if kwargs.get(key) not in (None, "")}
-    return company_export.web(count="pearnly_erp_portal.inventory.api.stock_export_size",
+    args = choices.chosen(_clean(kwargs), EXPORT_CHOICES)
+    if "qty_op" in args and "qty_value" not in args:  # 只有比较符没有数，出来的会是全部
+        frappe.throw(_("Invalid value"))
+    return company_export.web(refuse_empty=True, count="pearnly_erp_portal.inventory.api.stock_export_size",
                               build="pearnly_erp_portal.inventory.api.stock_export_file", args=args,
                               filename="stock.csv", content_type="text/csv; charset=utf-8")
 
@@ -816,21 +821,34 @@ def api_stock_count_delete(**kwargs):
 COUNT_PHOTO_ROWS = 20
 
 
-def stock_count_export_size(name=None, **_filters):
+COUNT_ONLY = ("counted", "uncounted", "differences")  # 「仅显示」的几种，`contracts.count_rows`
+
+
+def _count_chosen(name, only, warehouse) -> tuple:
+    """弹窗里选的「仅显示 / 仓库」留下的行与它们的逐笔记录。"""
+    from pearnly_erp_portal.inventory import contracts as stock_contracts
+
+    items = stock_contracts.count_rows(counts.list_items(count=name, limit=0), only=only or "", warehouse=warehouse or "")
+    kept = {row["name"] for row in items}
+    return items, [row for row in counts.list_entries(count=name, limit=0) if row.get("item") in kept]
+
+
+def stock_count_export_size(name=None, only=None, warehouse=None, **_filters):
     """盘点导出的大小：汇总行（任务上记着的品项数）+ 明细记录数 + 照片折算；前两处都带盘点的读权限检查。"""
-    rows = int(counts.get_count(name).get("item_total") or 0) + int(counts.entries_total(count=name) or 0)
+    if only or warehouse:
+        items, entries = _count_chosen(name, only, warehouse)
+        if not items:
+            return 0
+        rows = len(items) + len(entries)
+    else:
+        rows = int(counts.get_count(name).get("item_total") or 0) + int(counts.entries_total(count=name) or 0)
     return rows + COUNT_PHOTO_ROWS * counts.photos_total(count=name)
 
 
 def stock_count_export_file(name=None, only=None, warehouse=None, mode=None):
     """按打印弹窗里选的「只看 / 仓库」导出（用户 10-29）；进行中默认盲盘（不出账面与差异），选核对表且有库存管理权才出。"""
-    from pearnly_erp_portal.inventory import contracts as stock_contracts
-
     task = counts.get_count(name)
-    items = stock_contracts.count_rows(counts.list_items(count=name, limit=0), only=only or "",
-                                       warehouse=warehouse or "")
-    kept = {row["name"] for row in items}
-    entries = [row for row in counts.list_entries(count=name, limit=0) if row.get("item") in kept]
+    items, entries = _count_chosen(name, only, warehouse)
     blind = task.get("status") == "Active" and not (mode == "check" and guard.has("stock.manage"))
     return {"filename": f"{name}.xlsx", "content": _count_workbook(task, items, entries, blind=blind)}
 
@@ -839,11 +857,13 @@ def stock_count_export_file(name=None, only=None, warehouse=None, mode=None):
 def api_stock_count_export(**kwargs):
     """导出盘点：汇总 + 明细两张表（明细里每条记录都带谁、何时、几张照片）。
     小的当场回文件，大的排后台、做完推送下载（`pearnly_core.exports`）。"""
+    from pearnly_core.exports import choices
+
     from pearnly_erp_portal.masters import company_export
 
-    args = {key: value for key, value in _clean(kwargs).items() if key in ("name", "only", "warehouse", "mode")}
+    args = choices.chosen(_clean(kwargs), {"name": choices.TEXT, "only": COUNT_ONLY, "warehouse": choices.TEXT, "mode": ("check",)})
     name = args.get("name")
-    return company_export.web(count="pearnly_erp_portal.inventory.api.stock_count_export_size",
+    return company_export.web(refuse_empty=True, count="pearnly_erp_portal.inventory.api.stock_count_export_size",
                               build="pearnly_erp_portal.inventory.api.stock_count_export_file", args=args,
                               filename=f"{name}.xlsx",
                               content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -870,7 +890,7 @@ def api_stock_card_export(**kwargs):
 
     kwargs = _clean(kwargs)
     args = {key: kwargs.get(key) for key in card_export.ARGS if kwargs.get(key) not in (None, "")}
-    return company_export.web(count="pearnly_erp_portal.inventory.card_export.size",
+    return company_export.web(refuse_empty=True, count="pearnly_erp_portal.inventory.card_export.size",
                               build="pearnly_erp_portal.inventory.card_export.build", args=args,
                               filename=f"stock-card.{args.get('format') or 'xlsx'}",
                               content_type=card_export.content_type(args.get("format")))
