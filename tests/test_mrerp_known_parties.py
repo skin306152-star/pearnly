@@ -451,6 +451,13 @@ class Contract(unittest.TestCase):
         self.assertEqual(kept["answers"], {own: "A", family: "B"})
         json.dumps(kept)
 
+    def test_a_new_customer_record_takes_the_tax_printed_on_the_ticket(self):
+        """所选客户没有税号、票面有（12-27）：随单新建的档填票面的税号，编码与认对方照旧。"""
+        history = ticket("sales", tax="", client_id="CL-1")
+        history["fields"]["buyer_tax_printed"] = TAX
+        self.assertEqual({key: autocreate._buyer_from_history(history)[key] for key in ("code", "tax_id")}, {"code": "CCL-1", "tax_id": TAX})
+        self.assertEqual(autocreate._buyer_from_history(ticket("sales", tax=OTHER, client_id="CL-1"))["tax_id"], OTHER)
+
     def test_the_code_made_by_new_takes_the_place_of_new(self):
         """按「新建」写成后，这一家记的「新建」改成实际用的编码；人在单上选的、只答给这一张的不改（12-27 D-140）。"""
         fields = ticket(tax="")["fields"]

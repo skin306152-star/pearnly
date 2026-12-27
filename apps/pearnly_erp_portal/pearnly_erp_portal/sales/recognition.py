@@ -107,7 +107,7 @@ def recognise(attachments, document_name=None, billing_reference=None, progress=
     several = not customer and _several(result, company)
     result = {**result, "customer": customer, "party_several": several, "source": contracts.SOURCE_OCR,
               "image_sha256": files.combined_hash(hashes), "review": issues, "ocr_model": model, "additional": extras}
-    return {**result, **line_flow.printed_payment("sales", result), **checks.marks(result)}
+    return {**result, **line_flow.printed_payment("sales", result), **marks(result)}
 
 
 def _customer(result, company):
@@ -209,4 +209,4 @@ def review(result):
 
 def marks(result) -> dict:
     """识别结果落到单据上的票面合计与识别标记（`recognition.checks.marks`）：LINE 卡片建单、编辑页提交时用（`integrations.intake`）。"""
-    return checks.marks(result)
+    return checks.marks(result, contracts.buyer_tax(result.get("buyer_tax_id")) or "")

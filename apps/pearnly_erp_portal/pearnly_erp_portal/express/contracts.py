@@ -418,6 +418,13 @@ def unit_remarks(units: list, kind: str) -> list:
 PAID_BY = {"transfer": "transfer", "bank": "transfer", "promptpay": "promptpay", "cheque": "cheque"}
 
 
+def _printed_tax(party) -> str:
+    """对方档没有税号时要保留的票面税号（`choices.kept_tax`）；散客、档上有税号的回空。"""
+    from pearnly_core.express_rules.push.choices import kept_tax
+
+    return "" if party.get("walk_in") or tax13(party.get("tax_id")) else kept_tax("", party.get("printed_tax"), party.get("name"))
+
+
 def document(*, ref: str, direction: str, doc_date: str, number: str, company: dict, party: dict, paid: bool,
              has_vat: bool, total, vat, lines: list, currency: str = "THB", slip=None, ticket="", due="", paid_by="", unnumbered=False,
              department: str = "", term_days: int = 0) -> dict:
@@ -464,6 +471,8 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
                       **({"code_tax": tax13(party.get("code_tax"))} if party.get("code") and tax13(party.get("code_tax")) else {}),
                       "name": str(party.get("name") or "").strip()[:200],
                       "tax_id": tax13(party.get("tax_id")), "branch": branch5(party.get("branch")),
+                      # 所选的档没有税号、票面读到了的（12-27）：只在写账件里补上，不参与认对方、不改答案的键
+                      **({"printed_tax": kept} if (kept := _printed_tax(party)) else {}),
                       # 票面对方记号（客户编号 / 分店原文，12-14）：同税号几个 Express 档时按它问、记
                       **{key: str(party[key]).strip()[:80] for key in ("customer_no", "branch_text")
                          if str(party.get(key) or "").strip()},

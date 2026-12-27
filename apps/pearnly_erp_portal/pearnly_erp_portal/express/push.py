@@ -348,13 +348,14 @@ def _party(doctype, doc):
 
 
 def marks_of(review) -> dict:
-    """识别标记（``ocr_review`` JSON，`recognition.checks.marks`）里的票面对方记号 → ``{customer_no?, branch_text?}``；没有回空。"""
+    """识别标记（``ocr_review`` JSON，`recognition.checks.marks`）里的票面对方记号 → ``{customer_no?, branch_text?}``，连同票面读到的
+    对方税号 ``printed_tax``（只有销售单带）；没有回空。"""
     try:
         found = json.loads(review) if isinstance(review, str) and review else review
     except ValueError:
         return {}
     marks = (found or {}).get("party") if isinstance(found, dict) else None
-    return {key: str(marks[key]) for key in ("customer_no", "branch_text")
+    return {name: str(marks[key]) for key, name in (("customer_no", "customer_no"), ("branch_text", "branch_text"), ("tax", "printed_tax"))
             if isinstance(marks, dict) and str(marks.get(key) or "").strip()}
 
 

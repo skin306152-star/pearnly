@@ -87,6 +87,8 @@ def history(body: dict, *, company_name: str, doc_kind: str = "", payment_method
                        ("email", "seller_email" if side == "seller" else "customer_email")):
         if body["party"].get(key):
             fields[field] = body["party"][key]  # 随单新建的对方档带地址、电话、邮箱（`autocreate`，D-112）
+    if body["party"].get("printed_tax"):
+        fields[f"{side}_tax_printed"] = body["party"]["printed_tax"]  # 只给随单新建的档填税号（`autocreate`），不拿它认对方
     if body["paid"] and payment_method:
         fields["payment_method"] = str(payment_method)
     if body.get("due_date"):

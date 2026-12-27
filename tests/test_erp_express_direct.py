@@ -404,6 +404,32 @@ class Prepare(Base):
         fresh = {"direction": "sales", "customer": {"code": "", "name": "ใหม่", "customer_new": True}}
         self.assertEqual(P.master_party(fresh, data), fresh)  # 新建的不动
 
+    def test_a_customer_without_a_tax_id_keeps_the_one_printed_on_the_ticket(self):
+        """12-27 三星（用户同意按缺陷修）：票上有买方税号、没有名称，人选了没登记税号的客户：写账件的买方税号原来是空的，销项税表缺税号。
+        档上没有的保留票面的；档上有的（哪怕与票面不同）用档上的；现金客户、散客不带。认对方、答案的键不受它影响。"""
+        from pearnly_erp_portal.express import contracts
+
+        printed, other = "0105561000054", "0105561116001"
+        key, = self.computer([book()])
+        self.masters(key, customers=[
+            {"code": "L003", "name": "ลูกค้า ก", "tax_id": "", "branch": "00000"}, {"code": "L004", "name": "ลูกค้า ข", "tax_id": other, "branch": "00000"},
+            {"code": "CASH", "name": "ขายสด", "tax_id": "", "branch": "00000"}])
+        for code, name, tax, wanted in (("L003", "ลูกค้า ก", "", printed), ("L004", "ลูกค้า ข", other, other), ("CASH", "ขายสด", "", "")):
+            party = {"code": code, "name": name, "tax_id": tax, "branch": "00000", "printed_tax": printed}
+            built = contracts.document(ref="S1", direction="sales", doc_date="2026-10-20", number="IV1", company={"tax_id": OWN, "branch": "00012"}, party=party,
+                                       paid=False, has_vat=True, total="107.00", vat="7.00",
+                                       lines=[{"name": "ค่าบริการ", "code": "", "unit": "", "qty": 1, "amount": "100.00", "stock": False}])
+            self.assertEqual(built["party"].get("printed_tax", ""), printed if wanted == printed else "", code)
+            self.assertEqual(contracts.pages(built)[0]["fields"]["buyer_tax"], tax, code)
+            choices.remember(COMPANY["name"], "account", choices.choice_rules.REVENUE_SUBJECT, "4100")
+            for need in self.prepare(built).get("needed") or []:  # 服务行挂不挂物料：与本题无关，先答掉
+                self.assertEqual(need["kind"], "item", need)
+                choices.remember(COMPANY["name"], "item", need["subject"], C.NEW)
+            result = self.prepare(built)
+            block = (result.get("payload") or {}).get("customer")
+            self.assertTrue(block, (code, result))
+            self.assertEqual((block["code"], block.get("tax_id") or ""), (code, wanted), code)
+
     def test_an_unfit_stock_group_is_chosen_once_and_written_with_the_choice(self):
         # 10-23 第 3 轮：电脑按账套里挂得最多的组建库存品被判据拦下 → 在 ERP 里从合格的组里选一次，再写时带上
         from pearnly_erp_portal.express import prepare as P
@@ -5999,7 +6025,7 @@ class PrintedTotalRecognition(unittest.TestCase):
         base = ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal"
         read = lambda path: (base / path).read_text(encoding="utf-8")
         self.assertIn("result.update(checks.marks(result))", read("purchasing/recognition.py"))
-        self.assertIn("**checks.marks(result)}", read("sales/recognition.py"))
+        self.assertIn("**marks(result)}", read("sales/recognition.py"))
         intake = read("integrations/intake.py")
         # LINE 卡片建单：采购、销售都带识别标记（CC 里手工新建的票没有文件、没识别，不带：P3 11-30）；认指纹不认原图，
         # 原图满 180 天清掉后照样核票面合计（12-26）

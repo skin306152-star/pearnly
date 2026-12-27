@@ -4512,6 +4512,19 @@ class CardShape(Base):
         self.assertNotIn("guide.q.department", shown)
         self.assertIn(" · P0", json.dumps(card, ensure_ascii=False))
 
+    def test_the_card_keeps_the_printed_tax_id_of_a_chosen_party_without_one(self):
+        """12-27 三星：选了没有税号的客户 / 供应商，票面税号在卡上变成「-」。档上有的用档上的。"""
+        from pearnly_erp_portal.integrations import line_cards
+
+        for direction, printed_key, name in (("sales", "buyer_tax_id", "customer_name"), ("purchase", "supplier_tax_id", "supplier_name")):
+            doc = _doc(direction=direction, party="REC-1", result=json.dumps({printed_key: "0105561000054"}))
+            for tax, wanted in (("", "0105561000054"), ("0105561116001", "0105561116001")):
+                with patch.object(frappe, "db", Mock(**{"get_value.return_value": {name: "ก", "tax_id": tax}}), create=True):
+                    self.assertEqual(line_cards._chosen_party(doc)["tax_id"], wanted, (direction, tax))
+        doc = _doc(direction="sales", party="REC-1", result=json.dumps({"buyer_tax_id": "0105561000055"}))  # 校验位不对：账上不带，卡上也不写
+        with patch.object(frappe, "db", Mock(**{"get_value.return_value": {"customer_name": "ก", "tax_id": ""}}), create=True):
+            self.assertEqual(line_cards._chosen_party(doc)["tax_id"], "")
+
     def test_a_card_that_cannot_be_written_has_no_save(self):
         from pearnly_erp_portal.integrations import line_cards
 

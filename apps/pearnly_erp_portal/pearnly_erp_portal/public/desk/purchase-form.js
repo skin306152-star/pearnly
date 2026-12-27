@@ -18,6 +18,7 @@
 		const state = {page, doc, defaults, editable, amended_from, intake, can_write: frappe.model.can_write("Purchase Document"),
 			attachments: (doc.attachments || []).map(row => ({...row})), request_id: frappe.utils.get_random(32),
 			form: null, lines: [], ready: false, busy: false, disposed: false, revision: 0};
+		state.printed_tax = intake && !doc.supplier && doc.supplier_tax_id || ""; // 票面读到的供应商税号：选的供应商没有登记税号时保留它
 		state.slip_vat = doc.slip_vat || null; // LINE / 网页拆单收的票在这里打开：还没答的「抵不抵」一并带来
 		// 小票、没读到买方的税票抵不抵（12-23）：识别后弹一次，结果落到 Tax Invoice 勾选；关掉没答的，提交时再问，不答不提交
 		state.ask_vat = () => new Promise(resolve => {
@@ -73,7 +74,7 @@
 		const form = state.form;
 		state.party_choice = p.bind_entry_choice(form, {kind: "supplier", context: "purchase", reference: "supplier", title: "supplier_name", editable,
 			company: () => doc.company || frappe.boot.pearnly_company,
-			on_select: row => form.set_values({supplier_tax_id: row.tax_id, supplier_address: row.address,
+			on_select: row => form.set_values({supplier_tax_id: row.tax_id || state.printed_tax || "", supplier_address: row.address,
 				supplier_branch_type: row.branch_type === "head" ? "head_office" : row.branch_type || "none",
 				supplier_branch_no: row.branch_no, supplier_branch_name: row.branch_name}),
 			on_clear: () => form.set_values({supplier_tax_id: "", supplier_address: "", supplier_branch_type: "none",
@@ -287,6 +288,7 @@
 					await form.set_value("supplier", "");
 					await state.party_choice.show();
 					const several = Boolean(result.party_several);
+					state.printed_tax = result.supplier_tax_id || ""; // 同上（写账那一侧的规则是 `choices.kept_tax`）
 					state.source = result.source;
 					state.ocr_hash = result.image_sha256;
 					state.ocr_review = result.ocr_review; // 识别标记随提交带上；票面合计（上面已填）此后显示

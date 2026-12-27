@@ -201,6 +201,15 @@ def master_party(payload, data):
                               **({"tax_id": tax} if len(tax) == 13 else {})}}
 
 
+def printed_party(payload, printed_tax):
+    """档上没有税号的，写账件带上票面读到的那个（`choices.kept_tax`，12-27）：税票报表、随单新建的档都照它。"""
+    side = "customer" if payload.get("direction") == "sales" else "supplier"
+    block = payload.get(side)
+    if not printed_tax or not isinstance(block, dict) or choice_rules.digits(block.get("tax_id")):
+        return payload
+    return {**payload, side: {**block, "tax_id": choice_rules.kept_tax("", printed_tax, block.get("name"))}}
+
+
 def _receipts(doc):
     """收银日汇总（B3a）里非现金的付款方式 ``[(归类键, 写法)]``：每一种要一个收款科目（共用写账规则 ``receipt``，按公司记住）。"""
     from pearnly_core.express_rules.contracts import pos as pos_contract
@@ -307,7 +316,8 @@ def prepare(doc, company_row, ensure_masters):
         payload = {**prepared.payload, "stock_acccod": group} if group else prepared.payload
         # 单据日期所在的会计期在 Express 里已关账（上一年度账套常全年锁）：CC 桌面版不写、回 PERIOD_LOCKED，单据上显示原因
         # （用户 10-23）。Cowork 的推送不带这个标记，照旧。
-        return {"payload": {**master_party(payload, data), "respect_period_lock": True}, "book": book, **decided}
+        return {"payload": {**printed_party(master_party(payload, data), doc["party"].get("printed_tax")), "respect_period_lock": True},
+                "book": book, **decided}
     if prepared.reason == stock_acc_group.REASON_ACC_GROUP_REQUIRED:
         return {"hold": contracts.CHOICE + ":" + choices.STOCK_GROUP, "needed": _needed_group(config, book),
                 "book": book}

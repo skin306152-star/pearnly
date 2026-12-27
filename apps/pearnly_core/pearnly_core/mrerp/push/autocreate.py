@@ -54,7 +54,7 @@ def _buyer_from_history(h: Dict[str, Any]) -> Dict[str, str]:
     return {
         "code": code[:20],
         "name": pick("customer_name", "buyer_name", "customer") or "-",
-        "tax_id": tax,
+        "tax_id": tax or re.sub(r"\D", "", pick("buyer_tax_printed"))[:13],  # 所选客户没有税号、票面有：新建的档填票面的，编码照旧
         "address": pick("customer_address", "buyer_address", "buyer_addr", "address"),
         "phone": pick("customer_phone", "phone"),
         "email": pick("customer_email", "email"),

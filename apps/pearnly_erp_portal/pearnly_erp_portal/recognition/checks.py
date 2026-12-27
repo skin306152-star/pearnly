@@ -136,16 +136,19 @@ PRINTED_BY_USER = "printed_by_user"
 READ_LINES = "read_lines"       # 第一次改数之前、识别读到的明细（`purchasing.recognition._finish_edited`）
 
 
-def marks(result) -> dict:
+def marks(result, party_tax="") -> dict:
     """识别结果落到单据上的两栏（2026-11-03「CC 通用疑难处理」）：``printed_total`` 票面印的合计（人可以改），``ocr_review``
     识别标记——这次识别的复核码与识别读到的合计（JSON，不给页面看）。有标记的单写账前核对票面合计（`express.contracts.printed_hold`），
     识别读到的合计留在标记里，与人改过的值分得清；``confirmed`` 是人在复核卡上改过数、确认的合计。``vat_unread``：正式税票只读到总额
-    （两个产品同一判据 `tax_documents.ledger_guard`，D-51）；按票面改判成简易税票 / 收据的（没印买方、没有卖方税号）只印总额是正常的，不算。"""
+    （两个产品同一判据 `tax_documents.ledger_guard`，D-51）；按票面改判成简易税票 / 收据的（没印买方、没有卖方税号）只印总额是正常的，不算。
+    ``party_tax``：票面读到的对方税号，单据自己没有这一栏的（销售单）才给：所选客户档没有税号时写账用它（`choices.kept_tax`，12-27）。"""
     total = money((result.get("printed") or {}).get("total"))
     printed = float(total) if total is not None else None
     review = [str(code) for code in result.get("review") or []]
     marks = result.get("party_marks") if isinstance(result.get("party_marks"), dict) else {}
     marks = {key: str(marks[key]).strip()[:80] for key in ("customer_no", "branch_text") if str(marks.get(key) or "").strip()}
+    if party_tax:
+        marks["tax"] = str(party_tax)
     # 票面的到期日 / 账期（12-22，复核卡可改）：赊账写账按它；不带就沿用对方档的账期（`express.push.due_of`）
     due = str(result.get("printed_due") or "")[:10]
     days = credit_days.number(result.get(credit_days.KEY))  # 票面写明的账期天数：写账新建对方档时带（`credit_days.marked`）
