@@ -5,7 +5,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { t } from "@/i18n";
 
-export type Question = { title: string; fact?: string; action: string; danger?: boolean; run: () => unknown; /** 选了取消 */ skip?: () => void };
+export type Question = { title: string; fact?: string; action: string; danger?: boolean; /** 只是告知，没有可取消的 */ tell?: boolean; run: () => unknown; /** 选了取消 */ skip?: () => void };
 
 /** 回 [问一次, 要放进页面的确认框]。 */
 export function useConfirm(): [(question: Question) => void, ReactNode] {
@@ -24,7 +24,7 @@ export function useConfirm(): [(question: Question) => void, ReactNode] {
           {question?.fact && <AlertDialogDescription>{question.fact}</AlertDialogDescription>}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+          {!question?.tell && <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>}
           <AlertDialogAction variant={question?.danger ? "destructive" : "default"} onClick={() => { const chosen = question; setQuestion(null); void chosen?.run(); }}>
             {question?.action}
           </AlertDialogAction>

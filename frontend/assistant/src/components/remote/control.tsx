@@ -11,7 +11,7 @@ import { OnDemand } from "@/components/remote/on-demand";
 import { bindGestures, clampView, FIT, fitted, reveal, type Touch, type View } from "@/components/remote/gestures";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeading, DialogPortal, DialogSurface } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
@@ -19,8 +19,8 @@ import { rc, REMOTE_KEYS, t } from "@/i18n";
 import { useBackLayer } from "@/lib/back-stack";
 import { reportCaught, withReport } from "@/lib/caught";
 import { onSiteEvent } from "@/lib/managed-agents/realtime";
-import { type Computer, ConnectError, connectTo, endSession, keepAlive, noteFile, REMOTE_EVENT, turnedAway } from "@/lib/remote";
-import { MOD, openLink, type RemoteLink } from "@/lib/remote-link";
+import { type Computer, ConnectError, type Offer, type Relay, connectTo, endSession, keepAlive, noteFile, REMOTE_EVENT, turnedAway } from "@/lib/remote";
+import { MOD, openLink, type Power, type RemoteLink, unexpected } from "@/lib/remote-link";
 import { Pacer } from "@/lib/remote-pace";
 import { Transfers } from "@/lib/remote-transfers";
 import { bindTyping } from "@/lib/remote-typing";
@@ -36,12 +36,14 @@ const WAIT_MAX_MS = 5000;
 /** 连上了却一直没有画面。 */
 const PICTURE_MS = 20_000;
 const DIRECT_ONLY_MS = 15_000;
+/** 手机点了重启：开机、到登录界面要几分钟；电脑只留 15 分钟的接力（companion/remote-host/power.cs）。 */
+const RESTART_MS = 10 * 60_000, RESTART_TRY_MS = 5000;
 /** 断线重连时碰到这些接着试：电脑刚睡醒、网络没恢复都会这样。别的原因（别人在控制、解绑、电脑上断开）马上停。 */
 const PASSING = new Set(["offline", "no_answer", "remote_off"]);
 
 /** 画面：还没来、来过了、等太久没来。直接进文件、终端的先连上，画面后到。 */
 type Picture = "waiting" | "seen" | "missing";
-type Phase = { kind: "connecting" | "reconnecting" | "on" } | { kind: "failed"; reason: string };
+type Phase = { kind: "connecting" | "reconnecting" | "restarting" | "on" } | { kind: "failed"; reason: string };
 
 export default function RemoteControl({ computer, start, onExit }: { computer: Computer; start: Panel; onExit: () => void }) {
   const [rtt, setRtt] = useState(0);
@@ -62,6 +64,9 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
   const resuming = useRef(false);
   /** 很久没人碰、画面已经放慢：不再拦着手机熄屏。 */
   const [resting, setResting] = useState(false);
+  /** 这一次连接的信息；点了重启以后，电脑还没人登录、CC 没起来，就拿它直接连回登录界面。 */
+  const offer = useRef<{ offer: Offer; relay: Relay } | null>(null);
+  const restartBy = useRef(0);
   const pacer = useRef<Pacer | null>(null);
   const covered = useRef(false);
   /** 这一条连接来过画面没有：没来之前不停它，不然等不到第一帧。 */
@@ -150,21 +155,27 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
       if (!(await allowed()) || abort.signal.aborted || stopped) return;
       drop();
       failingFrom.current ||= Date.now();
+      if (restartBy.current > Date.now()) failingFrom.current = Date.now(); // 正在重启：等到 restartBy 为止
       if (Date.now() - failingFrom.current > (had.current ? RESUME_MS : FIRST_MS)) return gone(reason);
-      if (had.current) setPhase({ kind: "reconnecting" });
+      const restarting = restartBy.current > Date.now();
+      if (had.current) setPhase({ kind: restarting ? "restarting" : "reconnecting" });
       waiting = true;
       // 在后台、锁着屏时不重连：没人看着，连上只会白开电脑那边；切回来马上连
       if (document.visibilityState !== "visible") return void (failingFrom.current = tries.current = 0);
-      retry = setTimeout(() => begin(true), Math.min(WAIT_MAX_MS, 500 * 2 ** tries.current++));
+      retry = setTimeout(() => begin(true), restarting ? RESTART_TRY_MS : Math.min(WAIT_MAX_MS, 500 * 2 ** tries.current++));
     };
     void (async () => {
       try {
-        const made = await connectTo(computer.id, abort.signal, after.current);
+        // 正在重启：站点找不到这台电脑（CC 要登录以后才起来），用原来那份直接连
+        const direct = restartBy.current > Date.now() && offer.current;
+        const made = direct ? { ...direct, session: after.current } : await connectTo(computer.id, abort.signal, after.current);
         session.current = after.current = made.session;
+        offer.current = { offer: made.offer, relay: made.relay };
         mine = await openLink(made.offer, made.relay, {
           onPicture: () => {
             clearTimeout(blank);
             setPicture("seen");
+            restartBy.current = 0; // 接回来了；以后再断照平时的办法
             steady();
             setPhase({ kind: "on" });
             arrived.current = true;
@@ -266,6 +277,20 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
           if (arrived.current) pacer.current?.cover(now);
         }}
         onOutput={() => pacer.current?.touch()}
+        onPower={async (what) => {
+          const using = link;
+          if (!using) return;
+          if (what === "restart") restartBy.current = Date.now() + RESTART_MS;
+          try {
+            await using.power(what);
+          } catch (e) {
+            restartBy.current = 0;
+            if (unexpected(e)) reportCaught(e, "remote");
+            return ask({ title: rc.powerFailed, action: t("close"), tell: true, run: () => undefined });
+          }
+          // 关机、睡眠以后没有东西可连：直接退出，不留在「正在重新连接」上
+          if (what === "sleep" || what === "shutdown") onExit();
+        }}
         onFileChange={(action, path) => void noteFile(session.current, action, path).catch(withReport(() => undefined, "remote"))}
       />
       {question}
@@ -282,13 +307,14 @@ type ScreenProps = {
   onCover: (covered: boolean) => void;
   /** 终端里还在出字。 */
   onOutput: () => void;
+  onPower: (what: Power) => void;
   onExit: () => void; onRetry: () => void; onFileChange: (action: "delete" | "overwrite", path: string) => void;
   /** 连上以后直接打开哪一块（设备页里点「文件」「终端」进来的）。 */
   start?: Panel;
 };
 type Panel = "" | "keyboard" | "files" | "terminal";
 
-export function RemoteScreen({ name, phase, picture, link, version, rtt, since, transfers, resting, onCover, onOutput, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
+export function RemoteScreen({ name, phase, picture, link, version, rtt, since, transfers, resting, onCover, onOutput, onPower, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
   const [panel, setPanel] = useState<Panel>(start);
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -308,6 +334,9 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
   const shown = useRef(false);
   if (on) shown.current = true;
   const [guide, setGuide] = useState(false);
+  const [ask, question] = useConfirm();
+  const power = (what: "sleep" | "restart" | "shutdown") =>
+    ask({ title: rc.powerAsk[what](name), fact: rc.powerFact[what], action: rc.power[what], danger: true, run: () => onPower(what) });
   const landscape = useLandscape();
   // 第一次看到画面（不是直接进文件、终端）：说一次手势
   useEffect(() => {
@@ -410,12 +439,12 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       <DialogHeading className="sr-only">{`${rc.title} ${name}`}</DialogHeading>
       <div className="cc-remote-main">
       <div ref={stage} className="cc-remote-stage">
-        <canvas ref={canvas} aria-label={`${rc.screen} ${name}`} hidden={!on && !(phase.kind === "reconnecting" && shown.current)} />
+        <canvas ref={canvas} aria-label={`${rc.screen} ${name}`} hidden={!on && !((phase.kind === "reconnecting" || phase.kind === "restarting") && shown.current)} />
         {!on && (
-          <Empty className="cc-remote-wait" role="status" data-over={phase.kind === "reconnecting" && shown.current ? "" : undefined}>
+          <Empty className="cc-remote-wait" role="status" data-over={(phase.kind === "reconnecting" || phase.kind === "restarting") && shown.current ? "" : undefined}>
             {!failed && <Spinner />}
             <EmptyHeader>
-              <EmptyTitle>{phase.kind === "failed" ? rc.reason[phase.reason] ?? rc.reason.no_answer : phase.kind === "reconnecting" ? rc.reconnecting : rc.connecting}</EmptyTitle>
+              <EmptyTitle>{phase.kind === "failed" ? rc.reason[phase.reason] ?? rc.reason.no_answer : phase.kind === "restarting" ? rc.restarting : phase.kind === "reconnecting" ? rc.reconnecting : rc.connecting}</EmptyTitle>
               <p className="text-ink-3 text-body">{name}</p>
             </EmptyHeader>
             {phase.kind === "failed" && (
@@ -456,6 +485,12 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
               <DropdownMenuItem onSelect={() => link?.key(KEY.MetaLeft)}>{REMOTE_KEYS.win}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.Tab, MOD.alt)}>{REMOTE_KEYS.altTab}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.Delete, MOD.ctrl | MOD.alt)}>{REMOTE_KEYS.ctrlAltDel}</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => onPower("lock")}>{rc.power.lock}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => power("sleep")}>{rc.power.sleep}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => power("restart")}>{rc.power.restart}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => power("shutdown")}>{rc.power.shutdown}</DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setGuide(true))}>{rc.gestures}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -468,6 +503,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
         </OnDemand>
       )}
       <GestureGuide open={guide} onClose={() => setGuide(false)} />
+      {question}
     </DialogSurface>
     </DialogPortal>
     </Dialog>

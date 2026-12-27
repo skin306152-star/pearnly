@@ -58,12 +58,15 @@ CHANGES = {
          "                full = id.IsSystem || new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);\n            });\n        }\n"
          "        catch\n        {\n        }\n        return full;\n    }\n\n"
          "    private void HandlePipeClient(NamedPipeServerStream pipe, CancellationToken ct)\n    {"),
+        # 手机点了「重启」：开机后不等有人登录，先开着接回来（power.cs）；CC 一来问就照平时的规矩
+        ("        if (_cfg.AutoStartHost)\n", "        if (Pearnly.Power.TakeResumePin() is { } resumePin)\n        {\n            _resumeUntilTickMs = Environment.TickCount64 + Pearnly.Power.ResumeMinutes * 60_000L;\n"
+         "            _dispatcher.BeginInvoke(() => StartHostInternal(_cfg.HostPort, resumePin));\n        }\n        else if (_cfg.AutoStartHost)\n"),
         # CC 不在了（退出、崩溃、被结束）就自己停：CC 开着被控时每 2 秒来问一次，半分钟没人问就没人看得见、也断不开这部手机了
-        ("    private bool _isHostRunning;\n", "    private bool _isHostRunning;\n    private long _lastAskedTickMs = Environment.TickCount64;\n"),
+        ("    private bool _isHostRunning;\n", "    private bool _isHostRunning;\n    private long _lastAskedTickMs = Environment.TickCount64;\n    private long _resumeUntilTickMs;\n"),
         ("    private ServiceIpcResponse ProcessIpcRequestOnDispatcher(ServiceIpcRequest req)\n    {\n",
-         "    private ServiceIpcResponse ProcessIpcRequestOnDispatcher(ServiceIpcRequest req)\n    {\n        _lastAskedTickMs = Environment.TickCount64;\n"),
+         "    private ServiceIpcResponse ProcessIpcRequestOnDispatcher(ServiceIpcRequest req)\n    {\n        _lastAskedTickMs = Environment.TickCount64;\n        _resumeUntilTickMs = 0;\n"),
         ("            (_, _) => RefreshIdentitySnapshot(),\n            _dispatcher\n",
-         "            (_, _) =>\n            {\n                if (_isHostRunning && Environment.TickCount64 - _lastAskedTickMs > 30_000)\n                {\n"
+         "            (_, _) =>\n            {\n                if (_isHostRunning && Environment.TickCount64 - _lastAskedTickMs > 30_000 && Environment.TickCount64 > _resumeUntilTickMs)\n                {\n"
          "                    OpenUULogger.Shared.Info(\"SERVICE\", \"CC is gone; host stopped.\");\n                    StopHostInternal();\n                }\n"
          "                RefreshIdentitySnapshot();\n            },\n            _dispatcher\n"),
         # 手机切到后台时只停画面、连接留着（传着的文件不断）：连着就算有人，CC 才不会当成走了去关
@@ -106,7 +109,7 @@ CHANGES = {
     # ── 只当系统服务用：没有自己的窗口、托盘、更新、社区 ──
     APP + "App/Program.cs": [
         ("        var app = new OpenUUApplication();\n        app.InitializeComponent();\n        return app.Run();",
-         "        return 0; // Pearnly: no window of its own; CC is the only entry."),
+         "        if (HasFlag(args, \"--power\"))\n            return Pearnly.Power.Run(args);\n\n        return 0; // Pearnly: no window of its own; CC is the only entry."),
     ],
     # ── 装的时候记下原来的 Ctrl+Alt+Del 策略，卸载时还原 ──
     APP + "Service/WindowsServiceManager.cs": [
@@ -301,6 +304,7 @@ def main(root: pathlib.Path) -> int:
         path.write_text(text, encoding="utf-8")
     for name in ("direct_files.rs", "signed_in_user.rs"):
         shutil.copyfile(pathlib.Path(__file__).with_name(name), root / "crates/openuu-core/src" / name)
+    shutil.copyfile(pathlib.Path(__file__).with_name("power.cs"), root / APP / "Service/PearnlyPower.cs")
     shutil.copyfile(pathlib.Path(__file__).resolve().parents[1] / "assets/cc.ico", root / APP / "Resources/AppIcon.ico")
     print(f"改好 {len(ready)} 个文件、{sum(map(len, CHANGES.values()))} 处")
     return 0

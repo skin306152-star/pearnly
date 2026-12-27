@@ -39,18 +39,26 @@ export interface RemoteLink {
   /** 电脑上这一项此刻是什么；没有是 null。 */
   stat: (path: string) => Promise<Entry | null>;
   terminal: (cols: number, rows: number, output: (data: Uint8Array) => void, closed: (lost: boolean) => void) => Promise<TerminalPipe>;
+  /** 锁定、睡眠、重启、关机。Windows 收下了才算成；程序有没保存的东西时由 Windows 自己拦。 */
+  power: (what: Power) => Promise<void>;
   /** 画面全速、每秒 1 帧、停下（连接与传着的文件不受影响）。 */
   pace: (pace: Pace) => void;
   /** 走哪条路、各多少 KB、升到直连几次：记进这次连接的记录，界面不标。 */
   usage: () => Usage;
   close: () => void;
 }
+/** 电脑的电源：锁定、睡眠、重启、关机（被控组件 companion/remote-host/power.cs）。 */
+export type Power = "lock" | "sleep" | "restart" | "shutdown";
+/** 经终端那条路跑一次组件自己的命令；做成了它才回这个字。 */
+const POWER_OK = "CC_POWER_OK";
+const powerCommand = (what: Power) => `cmd.exe /d /c "start "" /wait /b "%ProgramFiles%\\CC Remote Control\\OpenUU.exe" --power ${what} && echo ${POWER_OK}"`;
+
 export type Usage = { link: "direct" | "relay"; relay_kb: number; direct_kb: number; switches: number };
 
 export type LinkEvents = { onPicture: () => void; onSize: () => void; /** 来回一趟多少毫秒（每 2 秒量一次）。 */ onRtt: (ms: number) => void; onLost: () => void };
 
 const DESKTOP = { bundle: "__openuu_full_desktop__", window: 0x7fffff00 } as const;
-const FS_TIMEOUT_MS = 20_000;
+const FS_TIMEOUT_MS = 20_000, POWER_TIMEOUT_MS = 20_000;
 const CONNECT_TIMEOUT_MS = 20_000;
 // 传着的一段这么久没有动静就当这一段失败，人可以重试（从断的地方接着）
 const PIECE_STALL_MS = 45_000, DIRECT_STALL_MS = 12_000;
@@ -290,6 +298,41 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
       start(fail);
     });
 
+  const terminal = (cols: number, rows: number, shell: string, output: (data: Uint8Array) => void, closed: (lost: boolean) => void): Promise<TerminalPipe> =>
+    new Promise((resolve, reject) => {
+        if (over) return reject(new LinkLost());
+        const term_id = next++;
+        let open = false;
+        const late = setTimeout(() => (terminals.delete(term_id), reject(new RemoteFailure(""))), FS_TIMEOUT_MS);
+        const encoder = new TextEncoder();
+        terminals.set(term_id, (event) => {
+          clearTimeout(late);
+          if (event.type === "term_open_resp") {
+            if (!event.ok) {
+              terminals.delete(term_id);
+              return reject(new RemoteFailure(String(event.error ?? "")));
+            }
+            open = true;
+            return resolve({
+              write: (value) => client.sendControl({ type: "term_data", term_id, data_b64: toText(encoder.encode(value)) }),
+              resize: (c, r) => client.sendControl({ type: "term_resize", term_id, cols: c, rows: r }),
+              close: () => {
+                terminals.delete(term_id);
+                client.sendControl({ type: "term_close", term_id });
+              },
+            });
+          }
+          if (event.type === "term_data") {
+            const bytes = toBytes(String(event.data_b64 ?? ""));
+            output(bytes);
+            return client.sendControl({ type: "term_credit", term_id, credit_bytes: bytes.length });
+          }
+          terminals.delete(term_id);
+          if (!open) return reject(event.state === LOST ? new LinkLost() : new RemoteFailure(""));
+          closed(event.state === LOST);
+        });
+        client.sendControl({ type: "term_open", term_id, cols, rows, shell, cwd: "" });
+      });
   return {
     size: () => logical,
     attach: (target) => {
@@ -372,41 +415,20 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     stopTransfer: (id) => void ask({ op: "cancel_transfer", transfer_id: id }).catch((error: unknown) => {
       if (unexpected(error)) reportCaught(error, "remote"); // 取消只是请电脑别再传，这边已经不等它了
     }),
-    terminal: (cols, rows, output, closed) =>
-      new Promise((resolve, reject) => {
-        if (over) return reject(new LinkLost());
-        const term_id = next++;
-        let open = false;
-        const late = setTimeout(() => (terminals.delete(term_id), reject(new RemoteFailure(""))), FS_TIMEOUT_MS);
-        const encoder = new TextEncoder();
-        terminals.set(term_id, (event) => {
-          clearTimeout(late);
-          if (event.type === "term_open_resp") {
-            if (!event.ok) {
-              terminals.delete(term_id);
-              return reject(new RemoteFailure(String(event.error ?? "")));
-            }
-            open = true;
-            return resolve({
-              write: (value) => client.sendControl({ type: "term_data", term_id, data_b64: toText(encoder.encode(value)) }),
-              resize: (c, r) => client.sendControl({ type: "term_resize", term_id, cols: c, rows: r }),
-              close: () => {
-                terminals.delete(term_id);
-                client.sendControl({ type: "term_close", term_id });
-              },
-            });
-          }
-          if (event.type === "term_data") {
-            const bytes = toBytes(String(event.data_b64 ?? ""));
-            output(bytes);
-            return client.sendControl({ type: "term_credit", term_id, credit_bytes: bytes.length });
-          }
-          terminals.delete(term_id);
-          if (!open) return reject(event.state === LOST ? new LinkLost() : new RemoteFailure(""));
-          closed(event.state === LOST);
-        });
-        client.sendControl({ type: "term_open", term_id, cols, rows, shell: "", cwd: "" });
-      }),
+    terminal: (cols, rows, output, closed) => terminal(cols, rows, "", output, closed),
+    power: async (what) => {
+      let said = "";
+      const read = new TextDecoder();
+      await new Promise<void>((resolve, reject) => {
+        // 重启、关机时 Windows 收下就开始断网，回音可能到不了：断了也算收下
+        const over = (lost: boolean) => (said.includes(POWER_OK) || lost ? resolve() : reject(new RemoteFailure("")));
+        terminal(200, 4, powerCommand(what), (data) => {
+          said += read.decode(data, { stream: true });
+          if (said.includes(POWER_OK)) resolve();
+        }, over).catch(reject);
+        setTimeout(() => reject(new RemoteFailure("")), POWER_TIMEOUT_MS);
+      });
+    },
     pace: (next) => {
       if (over || next === paced) return;
       const before = paced;
