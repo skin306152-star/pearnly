@@ -34,11 +34,13 @@ def activated_services(product):
 class DeployToolingMatch(unittest.TestCase):
     """The activation gate that compares the server's deploy copy with the image's copy."""
 
-    def run_checker(self, mutate=lambda image_copy, deploy_root: None):
+    CSS = 'infrastructure/keycloak/themes/pearnly-ai/login/resources/css/'
+
+    def run_checker(self, mutate=lambda image_copy, deploy_root: None, *extra, manifest=False):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             image_copy, deploy_root = root / 'image', root / 'deploy'
-            for relative in ('infrastructure/production', 'scripts/production'):
+            for relative in ('infrastructure/production', 'scripts/production', self.CSS):
                 (image_copy / relative).mkdir(parents=True)
                 (deploy_root / relative).mkdir(parents=True)
                 for name, body, mode in (('compose.yml', 'services: {}\n', 0o644),
@@ -53,10 +55,21 @@ class DeployToolingMatch(unittest.TestCase):
                             'esac\nexit 0\n')
             fake.chmod(0o755)
             mutate(image_copy, deploy_root)
-            result = subprocess.run(['python3', str(CHECKER), IMAGE, str(deploy_root)],
-                                    env=dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
-                                             FAKE_IMAGE_COPY=str(image_copy)),
+            env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'], FAKE_IMAGE_COPY=str(image_copy),
+                       PEARNLY_HOST_ROOT=str(root / 'host'))
+            files = lambda base: sorted(p.relative_to(base).as_posix() for p in base.rglob('*') if p.is_file())  # noqa: E731
+            before = files(deploy_root)
+            if manifest:
+                described = subprocess.run(['python3', str(CHECKER), '--describe', str(image_copy)], text=True, capture_output=True, timeout=10)
+                result = subprocess.run(['python3', str(CHECKER), '--manifest', str(deploy_root)], env=env, input=described.stdout,
+                                        text=True, capture_output=True, timeout=10)
+                self.assertEqual(files(deploy_root), before, 'the preview only reads')
+                return result
+            arguments = [str(root / 'state/retired') if a == 'KEEP' else a for a in extra]
+            result = subprocess.run(['python3', str(CHECKER), IMAGE, str(deploy_root), *arguments], env=env,
                                     text=True, capture_output=True, timeout=10)
+            self.deployed = files(deploy_root)
+            self.kept = files(root / 'state/retired') if (root / 'state/retired').exists() else []
             return result
 
     def test_same_tooling_passes(self):
@@ -82,6 +95,73 @@ class DeployToolingMatch(unittest.TestCase):
                 result = self.run_checker(mutate)
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn('not the copy that ships with this image', result.stderr)
+
+    def renamed(self, image_copy, deploy_root):
+        """上一版留下的：一个改了名的脚本、一个改了名的登录页样式（12-26 部署停在这里）。"""
+        (deploy_root / 'scripts/production/old-name.sh').write_text('echo old\n')
+        (deploy_root / self.CSS / 'ai.old.css').write_text('a{}')
+
+    def test_files_of_an_earlier_release_are_moved_aside_before_the_check(self):
+        result = self.run_checker(self.renamed, '--retire', 'KEEP')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('scripts/production/old-name.sh', self.deployed)
+        self.assertEqual(self.kept, ['tools/scripts/production/old-name.sh'])
+        # 登录服务还没重启，旧登录页还在用旧样式：先留着、写明，不算不同源
+        self.assertIn(self.CSS + 'ai.old.css', self.deployed)
+        self.assertIn('ai.old.css', result.stdout)
+
+    def test_old_login_page_files_go_when_the_login_service_restarts(self):
+        result = self.run_checker(self.renamed, '--retire-themes', 'KEEP')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(self.CSS + 'ai.old.css', self.deployed)
+        self.assertEqual(self.kept, ['themes/' + self.CSS + 'ai.old.css'])
+
+    def test_a_file_the_host_still_points_at_is_kept_and_stops_the_deploy(self):
+        def referenced(image_copy, deploy_root):
+            self.renamed(image_copy, deploy_root)
+            unit = deploy_root.parent / 'host/etc/systemd/system/x.service'
+            unit.parent.mkdir(parents=True)
+            unit.write_text(f'ExecStart={deploy_root}/scripts/production/old-name.sh\n')
+
+        result = self.run_checker(referenced, '--retire', 'KEEP')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('x.service still points at it', result.stderr)
+        self.assertIn('scripts/production/old-name.sh', self.deployed)
+        preview = self.run_checker(referenced, manifest=True)
+        self.assertEqual(preview.returncode, 1, preview.stdout)
+        self.assertIn('BLOCK scripts/production/old-name.sh', preview.stdout)
+
+    def test_only_the_latest_retired_files_are_kept(self):
+        def again(image_copy, deploy_root):
+            self.renamed(image_copy, deploy_root)
+            earlier = deploy_root.parent / 'state/retired/tools/scripts/production/older.sh'
+            earlier.parent.mkdir(parents=True)
+            earlier.write_text('x')
+
+        self.run_checker(again, '--retire', 'KEEP')
+        self.assertEqual(self.kept, ['tools/scripts/production/old-name.sh'])
+
+    def test_an_image_without_a_directory_never_empties_the_server(self):
+        def lost(image_copy, deploy_root):
+            for path in (image_copy / 'scripts/production').iterdir():
+                path.unlink()
+
+        result = self.run_checker(lost, '--retire', 'KEEP')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len([p for p in self.deployed if p.startswith('scripts/production/')]), 2)
+        self.assertEqual(self.kept, [])
+
+    def test_the_preview_says_what_the_sync_will_do_without_doing_it(self):
+        def mutate(image_copy, deploy_root):
+            self.renamed(image_copy, deploy_root)
+            (image_copy / 'scripts/production/new-name.sh').write_text('echo new\n')
+            (deploy_root / 'infrastructure/production/compose.yml').write_text('old\n')
+
+        result = self.run_checker(mutate, manifest=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('update 1, add 1, leftovers 2', result.stdout)
+        self.assertIn('will move aside before the check: scripts/production/old-name.sh', result.stdout)
+        self.assertIn('will move aside when the login service restarts: ' + self.CSS + 'ai.old.css', result.stdout)
 
 
 class Activation(unittest.TestCase):

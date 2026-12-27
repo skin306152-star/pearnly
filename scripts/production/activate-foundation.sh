@@ -36,6 +36,10 @@ themes="$root/infrastructure/keycloak/themes"
 for theme in pearnly pearnly-ai; do
   test -s "$themes/$theme/login/theme.properties" || { echo "login theme $theme is missing under $themes" >&2; exit 1; }
 done
+# 上一版留下的登录页文件（样式每次改内容都改名）在这里移走：下面主题变了就会重启登录服务，之前正在跑的旧登录页还要用它们。
+# 没移成只告警：多一个没人引用的文件，不值得停在计费已停的这一步
+python3 "$root/scripts/production/check-deploy-image.py" "$image" "$root" --retire-themes /opt/pearnly/state/retired-tooling \
+  || printf 'Old login page files were not moved aside; the next activation tries again.\n' >&2
 themes_digest=$(python3 - "$themes" <<'PY'
 import hashlib, sys
 from pathlib import Path
