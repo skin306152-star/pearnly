@@ -336,7 +336,6 @@ def _frappe(hooks=None, attrs=None, site="cowork.pearnly.com"):
     frappe.local = ns(site=site)
     frappe.session = ns(user="a@example.com")
     frappe.db = ns(savepoint=lambda name: None, rollback=lambda save_point=None: None)
-    frappe.local = ns(message_log=[])
     frappe.logged = logged
     utils = types.ModuleType("frappe.utils")
     utils.get_datetime = lambda value: value if isinstance(value, dt.datetime) else dt.datetime.fromisoformat(str(value))
@@ -1921,6 +1920,8 @@ def _choice_store(existing=None, found=()):
                    delete=lambda doctype, filters: deleted.append((doctype, filters)))
     utils = types.ModuleType("frappe.utils")
     now = dt.datetime(2026, 10, 25, 9, 30)
+    frappe.local, frappe.db.savepoint = ns(message_log=[]), lambda name: None  # 记一项撞上别人先建时退回这一步（`transaction.keyed`）
+    frappe.DuplicateEntryError, frappe.UniqueValidationError = type("DuplicateEntryError", (Exception,), {}), type("UniqueValidationError", (Exception,), {})
     utils.now_datetime = lambda: now
     frappe.utils = utils
     module = _load("da_tiers_push_choices", APP / "push/choices.py", {"frappe": frappe, "frappe.utils": utils})
