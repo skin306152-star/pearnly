@@ -434,6 +434,26 @@ def test_which_collisions_are_evidence_of_one_session(tmp_path, vault):  # noqa:
         assert (link.shared_session, link.shared_soft) == (True, soft), why
 
 
+def test_a_silent_collision_right_after_a_real_one_is_still_evidence_of_one_session(tmp_path, vault):  # noqa: F811
+    """主机每人只给一个会话时就是这个次序：先被她挤下来（真碰到），换了号重连仍落进她的会话、那里的云端 CC 不应答（没回音）。
+    只看后一次会记成「下次启动重新试」，CC 每次启动都再挤她一回；这一轮里真碰到过一次就记实的（12-28 审查）。"""
+    from companion import tomo_bridge
+
+    for first, soft in (("被挤", False), ("接走了本机的会计", False), ("没回音", True), ("登录上就断", True)):
+        bridge, made, _later = _bridge(tmp_path / first)
+        assert bridge._collided(made[-1], first) is True            # 头一次：换号重连
+        assert bridge._collided(made[-1], "没回音") is False         # 刚换过又撞上，这次云端没动静
+        link = _store(tmp_path / first).get(HOST)
+        assert (link.shared_session, link.shared_soft) == (True, soft), first
+    bridge, made, _later = _bridge(tmp_path / "later")
+    assert bridge._collided(made[-1], "被挤") is True
+    bridge._cloud_moved[HOST] -= tomo_bridge.COLLIDE_AGAIN + 1       # 那次真碰到已经过去很久：新的一轮从这次的原因算起
+    assert bridge._collided(made[-1], "没回音") is True
+    assert bridge._collided(made[-1], "登录上就断") is False
+    link = _store(tmp_path / "later").get(HOST)
+    assert (link.shared_session, link.shared_soft) == (True, True)
+
+
 def test_on_a_host_with_one_session_the_copy_in_it_gets_the_tunnel_in_the_end(tmp_path, vault):  # noqa: F811
     from companion import tomo_bridge
 

@@ -626,6 +626,23 @@ def test_a_host_that_never_answers_again_can_still_be_taken_off_this_computer(tm
     bridge.shutdown()
 
 
+def test_removing_a_link_an_older_version_wrote_while_not_connected_does_not_pass_for_removed(tmp_path, vault, monkeypatch):
+    """1.12.49 及以前写的连接没有「云端报到过没有」这一项（读成 None）：说不清云端装没装过，升级后 CC 又不自动连它，人直接点
+    「移除」正是没连着。认不清不能当没装过直接删（云端装的东西与凭据就留下了）：照实说没移除，重新连接后再移除（12-28 审查）。"""
+    from dataclasses import replace
+
+    bridge, holder, log = _removal(tmp_path, monkeypatch, ["scheduled"])
+    assert _wait(bridge, bridge.call("cloud_disconnect", "{}")) == {"ok": True}
+    store = holder["store"]
+    with store._lock:
+        store._put(replace(store.get(HOST), cloud_seen=None))
+    assert store.get(HOST).cloud_seen is None
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": False, "code": "cloud_not_removed"}
+    assert [link.host for link in holder["store"].links] == [HOST] and ("uninstall", HOST) not in log
+    assert json.loads(bridge.call("cloud_status", "{}"))["remove_failed"] is True
+    bridge.shutdown()
+
+
 def test_removing_while_not_connected_does_not_pass_for_removed_when_the_cloud_was_installed(tmp_path, vault, monkeypatch):
     """没连着时没有通道请云端删：云端装过（报到过）就照实说没移除、连接留着，让人先重新连接；重新连接以后那行提示收掉。
     云端从没装上过的连接照旧直接删。"""

@@ -280,6 +280,7 @@ class TomoBridge(QObject):
         self._cloud_halted = None
         self._cloud_agreed = ""   # 人在「别处的登录将断开」之后点的连接：接到会计的会话是他要的，不还回去
         self._cloud_moved: dict = {}   # 主机 → 上次换号重连的时刻（_collided）
+        self._cloud_met: set = set()   # 上次换号是因为真碰到了会计（被挤、接走了她）的主机：刚换过又撞上时记实的认定，不记下次重试的那种
         self._app_dropped: tuple = (0, None)   # RemoteApp 会话登录上又断、云端一声没有，连着几次、数到哪一次连接（_app_refused）
         self._app_retried: set = set()   # RemoteApp 会话里没回音、已经原样再连过一次的主机（_unheard）
         self._cloud_landed = None   # 已经替它看过「有没有接走本机会计」的那个宿主
@@ -681,6 +682,16 @@ class TomoBridge(QObject):
             return False
         return bool(getattr(link, "cloud_seen", False))
 
+    def _link_may_hold_cloud(self, name: str) -> bool:
+        """这条连接的云端可能装着我们的东西（「移除」用）：报到过的算；旧版（1.12.49 及以前）写的连接没有这一项、读成 None，说不清
+        装没装过，也算（认不清不当没装过）。刚存、还没报到过的连接记的是 False，不算。别处（换会话、等回音）仍只认报到过的。"""
+        try:
+            store = self._cloud_links()
+            link = store.get(name) if store is not None else None
+        except Exception:  # noqa: BLE001
+            return False
+        return link is not None and getattr(link, "cloud_seen", False) is not False
+
     def _first_install(self, host, by_person: bool) -> bool:
         """这条连接的云端 CC 从没报过状态、这一轮会自动装：第一次连接直接走安装连接（11-30 真机：先建的平常会话装完后
         被重连回去，启动文件夹的 CC.lnk 不会在里面执行，云端 CC 起不来）。"""
@@ -1073,7 +1084,7 @@ class TomoBridge(QObject):
 
             if forget and host is not None and getattr(host, "running", False) and hasattr(host, "uninstall_cloud"):
                 return self._job(work, prelude=ask_cloud, between=stop_here)
-            if forget and name and not told and self._link_seen(name):
+            if forget and name and not told and self._link_may_hold_cloud(name):
                 # 没连着、云端装过：没有通道请它删
                 self._cloud_unremoved.add(name)
                 log.info("没连着云端，云端装的东西没法移除，连接留着 · 主机=%s", name)
@@ -1460,6 +1471,7 @@ class TomoBridge(QObject):
             if store is not None and hasattr(store, "app_session"):
                 store.app_session(name)
                 self._cloud_moved.pop(name, None)
+                self._cloud_met.discard(name)
                 self._app_retried.discard(name)
         except Exception:
             log.exception("云端会话回到编号 0 失败")
@@ -1486,8 +1498,9 @@ class TomoBridge(QObject):
                 return False
             last, now = self._cloud_moved.get(name), time.monotonic()
             if last is not None and now - last < COLLIDE_AGAIN:
-                # 没回音、登录上就断不是碰到她的证据（云端那份没起来、正在换版本也是这样）：记成下次启动重新试的那种
-                store.set_shared_session(name, soft=why in SILENT_COLLISIONS)
+                # 没回音、登录上就断不是碰到她的证据（云端那份没起来、正在换版本也是这样）：记成下次启动重新试的那种。换号前那次
+                # 是真碰到她的不算在内——主机每人只给一个会话时正是「被挤 → 换了号落进她的会话、云端不应答」这个次序
+                store.set_shared_session(name, soft=why in SILENT_COLLISIONS and name not in self._cloud_met)
                 log.info("换了会话又撞上（%s），这台云端主机按共用一个会话处理 · 主机=%s", why, name)
                 return False
             number = store.next_session(name)
@@ -1496,6 +1509,7 @@ class TomoBridge(QObject):
             log.exception("换云端会话失败")
             return False
         self._cloud_moved[name] = now
+        (self._cloud_met.discard if why in SILENT_COLLISIONS else self._cloud_met.add)(name)   # 这一轮换号是不是因为真碰到了她
         log.info("云端会话撞上了（%s），另开一个 · 主机=%s 编号=%d", why, name, number)
         from .cloud_link import settings_link
 
