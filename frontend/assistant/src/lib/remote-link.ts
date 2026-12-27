@@ -3,7 +3,7 @@
 import { probeHevcWebCodecsSupport, WindowVideoDecoder } from "@/vendor/openuu/media.js";
 import { OpenUUHybridClient } from "@/vendor/openuu/transport.js";
 import type { Offer, Relay } from "@/lib/remote";
-import { DesktopVideoDecoder, openView } from "@/lib/remote-view";
+import { DesktopVideoDecoder, openView, VIEW_STEPS } from "@/lib/remote-view";
 import { isDesktopApp } from "@/lib/desktop";
 import { rc } from "@/i18n";
 import { reportCaught } from "./caught";
@@ -127,6 +127,7 @@ export const unexpected = (error: unknown) => !(error instanceof RemoteFailure |
 
 export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): Promise<RemoteLink> {
   const view = isDesktopApp() ? await openView() : null; // CC 桌面版自己解码，只收 H.264
+  let step = 0; // 在 CC 里看时降到第几档（VIEW_STEPS）；只降不升，免得来回跳
   let canvas: HTMLCanvasElement | null = null;
   let last: VideoFrame | null = null;
   let logical = { width: 0, height: 0 };
@@ -153,7 +154,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     }
     canvas.getContext("2d", { alpha: false })?.drawImage(last, 0, 0);
   };
-  const quality = () => client.sendControl({ type: "stream_quality", quality_mode: 0, max_long_edge: 0, max_fps: paced === "still" ? 1 : 0, max_bitrate_kbps: 0, prefer_hevc: hevc, hevc_unsupported: !hevc });
+  const quality = () => client.sendControl({ type: "stream_quality", quality_mode: 0, max_long_edge: view ? VIEW_STEPS[step].edge : 0, max_fps: paced === "still" ? 1 : view ? VIEW_STEPS[step].fps : 0, max_bitrate_kbps: 0, prefer_hevc: hevc, hevc_unsupported: !hevc });
   const keyframe = () => client.sendControl({ type: "request_keyframe", window_id: DESKTOP.window });
   const show = (_window: number, frame: VideoFrame, meta: { logicalWidth: number; logicalHeight: number }) => {
     last?.close();
@@ -169,7 +170,11 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
       events.onPicture();
     }
   };
-  const decoder = view ? new DesktopVideoDecoder(view, DESKTOP.window, show, keyframe, () => lost()) : new WindowVideoDecoder(DESKTOP.window, show, keyframe, () => {
+  const decoder = view ? new DesktopVideoDecoder(view, DESKTOP.window, show, keyframe, () => lost(), () => {
+    if (step >= VIEW_STEPS.length - 1) return;
+    step++;
+    quality();
+  }) : new WindowVideoDecoder(DESKTOP.window, show, keyframe, () => {
     if (!hevc) return;
     hevc = false;
     quality();
@@ -267,7 +272,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
   }
   heard = Date.now();
   quality();
-  const startPicture = () => client.sendControl({ type: "start_session", bundle_id: DESKTOP.bundle, window_id: DESKTOP.window, max_fps: 60, codec: hevc ? 2 : 1 });
+  const startPicture = () => client.sendControl({ type: "start_session", bundle_id: DESKTOP.bundle, window_id: DESKTOP.window, max_fps: view ? VIEW_STEPS[step].fps : 60, codec: hevc ? 2 : 1 });
   startPicture();
 
   const mouse = (x: number, y: number, event_type: number, button = 0, click_count = 0) =>

@@ -786,7 +786,7 @@ assert.deepEqual(s.said, ["paused"]); p.cover(false); assert.deepEqual(s.said, [
         run_ts(r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
-import { DesktopVideoDecoder, openView } from "@/lib/remote-view";
+import { DesktopVideoDecoder, openView, VIEW_STEPS } from "@/lib/remote-view";
 
 const frames: any[] = [], painted: (() => void)[] = [];
 (globalThis as any).VideoFrame = class { constructor(public data: Uint8Array, public init: any) {} close() {} };
@@ -808,7 +808,7 @@ const picture = (width: number, height: number, at: number) => {
 const start = () => {
   const socket = new Socket("ws://127.0.0.1:1/x"); socket.readyState = 1;
   const said: string[] = [];
-  const view = new DesktopVideoDecoder(socket as any, 7, (window, frame, meta) => frames.push([window, frame, meta]), () => said.push("keyframe"), () => said.push("failed"));
+  const view = new DesktopVideoDecoder(socket as any, 7, (window, frame, meta) => frames.push([window, frame, meta]), () => said.push("keyframe"), () => said.push("failed"), () => said.push("slow"));
   return { socket, said, view };
 };
 const body = new Uint8Array([1, 2, 3]);
@@ -832,6 +832,8 @@ assert.equal(socket.sent.length, 3); assert.deepEqual(said, ["keyframe", "keyfra
 socket.bufferedAmount = 0; view.decodePacket(1, 0, 205, 8, 4, body); assert.equal(socket.sent.length, 3);
 view.decodePacket(1, 1, 238, 8, 4, body); view.decodePacket(1, 0, 271, 8, 4, body); assert.equal(socket.sent.length, 5);
 
+socket.onmessage!({ data: "slow" }); assert.deepEqual(said.splice(2), ["slow"]);      // 这台忙不过来：请连接那边降一档
+assert.deepEqual(VIEW_STEPS.map((step) => [step.fps, step.edge]), [[30, 0], [30, 1280], [15, 1280]]);
 socket.onmessage!({ data: "failed" }); socket.onclose!(); assert.deepEqual(said.slice(2), ["failed"]);
 view.decodePacket(1, 1, 300, 8, 4, body); assert.equal(socket.sent.length, 5);
 ({ socket, said, view } = start()); view.close(); assert.deepEqual(said, []);   // 自己关的不算出错

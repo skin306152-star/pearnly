@@ -22,6 +22,9 @@ export async function openView(): Promise<WebSocket> {
   return socket;
 }
 
+/** 在 CC 里看画面的几档（老办公机也要用得动）：开始每秒 30 张、不缩小；这台忙不过来就先缩到最长边 1280，再降到 15 张。 */
+export const VIEW_STEPS = [{ fps: 30, edge: 0 }, { fps: 30, edge: 1280 }, { fps: 15, edge: 1280 }] as const;
+
 /** 与 vendor 的 WindowVideoDecoder 同样用法。 */
 export class DesktopVideoDecoder {
   /** 每一帧的逻辑大小（点按坐标按它算），按时间戳对上送回来的那张。 */
@@ -29,11 +32,12 @@ export class DesktopVideoDecoder {
   private dropping = false;
   private closed = false;
 
-  constructor(private socket: WebSocket, private window: number, private onFrame: Shown, private needKeyframe: () => void, private onFailed: () => void) {
+  constructor(private socket: WebSocket, private window: number, private onFrame: Shown, private needKeyframe: () => void, private onFailed: () => void, private onSlow: () => void) {
     socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
       if (this.closed) return;
       if (typeof data !== "string") return this.show(data);
       if (data === "keyframe") this.needKeyframe();
+      else if (data === "slow") this.onSlow();
       else if (data === "failed") this.fail();
     };
     socket.onclose = () => this.fail();
