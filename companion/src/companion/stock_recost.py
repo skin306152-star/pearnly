@@ -707,7 +707,8 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
     net: Dict[Tuple[str, str, str], Decimal] = {}           # (凭证, SEQIT, 科目) → 这个科目的净额变多少（借正贷负）；见 NETTED
     supplier: Dict[Tuple[str, str, str], Decimal] = {}      # 退供应商：(凭证, 存货科目, 成本科目) → 成本变多少
     refills: Dict[str, Dict[str, Decimal]] = {}             # 调入补回负结存：调拨单 → {科目: 净额变多少（借正贷负）}
-    days: Dict[str, Any] = {}
+    before: Dict[str, Decimal] = {}                         # 同上：调拨单 → 原来记着多少差额（绝对值合计）
+    rows: Dict[str, dict] = {}
     for slot, result in results.items():
         inventory, cost = accounts[slot[0]]
         for card, old, new in result.costs:
@@ -734,7 +735,8 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
                 accounts_of = refills.setdefault(card.docnum, {})
                 for account, signed in ((inventory, new - old), (cost, old - new)):
                     accounts_of[account] = accounts_of.get(account, Decimal(0)) + signed
-                days[card.docnum] = card.raw["DOCDAT"]
+                before[card.docnum] = before.get(card.docnum, Decimal(0)) + abs(old)
+                rows[card.docnum] = card.raw
                 continue
             adjust[(card.docnum, inventory, cost)] = adjust.get((card.docnum, inventory, cost), Decimal(0)) + new - old
     books = _journal(account_dir, {key[0] for key in deltas} | {key[0] for key in adjust} | {key[0] for key in net}
@@ -758,9 +760,9 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
             raise Left(WHY_VOUCHER, f"{voucher} {seqit}/{side}", voucher)
         lines[hit[0]] = (voucher, hit[1], lines.get(hit[0], (voucher, hit[1], Decimal(0)))[2] + delta)
     planned += _new_lines(account_dir, missing, books)
-    planned += _supplier_lines(supplier, books, fallback)
+    planned += _supplier_lines(account_dir, supplier, books, fallback)
     for voucher, moved in refills.items():
-        planned += _refill_lines(account_dir, voucher, days[voucher], moved, books[voucher])
+        planned += _refill_lines(account_dir, voucher, rows[voucher], moved, books[voucher], before[voucher])
     amounts: Dict[str, Dict[int, Decimal]] = {}
     for number, (voucher, row, delta) in lines.items():
         amount = _q2(_dec(row.get("AMOUNT")) + delta)
@@ -840,7 +842,7 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
     return planned
 
 
-def _supplier_lines(supplier: Dict[Tuple[str, str, str], Decimal], books, fallback: str) -> list:
+def _supplier_lines(account_dir, supplier: Dict[Tuple[str, str, str], Decimal], books, fallback: str) -> list:
     """退供应商的凭证（见 :data:`SUPPLIER_RETURN`）：存货贷方改成新成本，与退的钱之差记在 SEQIT 2、摘要空着的那一行。"""
     from . import dbf_writer
 
@@ -864,28 +866,35 @@ def _supplier_lines(supplier: Dict[Tuple[str, str, str], Decimal], books, fallba
             out.append((gap[0][0], gap[0][1], abs(now) or None))
         elif now:
             out.append(("GLJNLIT", dbf_writer._gl_line(voucher, SUPPLIER_DIFFERENCE_SEQIT, stock[1].get("VOUDAT"), cost, "",
-                                                       S.TRNTYP_DEBIT if now > 0 else S.TRNTYP_CREDIT, abs(now), "", frozenset()), None))
+                                                       S.TRNTYP_DEBIT if now > 0 else S.TRNTYP_CREDIT, abs(now),
+                                                       next((str(row.get("DEPCOD") or "").strip() for _n, row in books[voucher]
+                                                             if str(row.get("DEPCOD") or "").strip()), ""),
+                                                       dbf_writer._department_accounts(account_dir)), None))
     return out
 
 
-def refill_voucher(voucher: str, day, moved: Dict[str, Decimal]) -> List[Tuple[str, dict]]:
-    """平均成本的调入补回负结存：Express 给这张调拨新建的凭证——单头（日记账 00）与各科目一行（贷方在前，借正贷负）。直写与重算共用。"""
+def refill_voucher(account_dir, voucher: str, day, moved: Dict[str, Decimal], depcod: str = "") -> List[Tuple[str, dict]]:
+    """平均成本的调入补回负结存：Express 给这张调拨新建的凭证——单头（日记账 00）与各科目一行（贷方在前，借正贷负）。直写与重算共用。
+    分部门的科目带单上的部门（同进货的差额行）。"""
     from . import dbf_stock, dbf_writer
 
     lines = sorted(((account, _q2(signed)) for account, signed in moved.items() if _q2(signed)), key=lambda one: one[1])
     if not lines:
         return []
     today = _dt.date.today()
+    departmental = dbf_writer._department_accounts(account_dir)
     return [("GLJNL", {"JNLTYP": dbf_stock.GENERAL_JOURNAL, "VOUDAT": day, "VOUCHER": voucher, "DESCRP": COST_CHANGE_TEXT, "TRNSTAT": "P",
                        "DOCSTAT": "N", "CREBY": S.PEARNLY_USERID, "CREDAT": today, "USERID": S.PEARNLY_USERID, "CHGDAT": today}),
             *(("GLJNLIT", dbf_writer._gl_line(voucher, TRANSFER_SEQIT, day, account, COST_CHANGE_TEXT,
-                                              S.TRNTYP_DEBIT if signed > 0 else S.TRNTYP_CREDIT, abs(signed), "", frozenset()))
+                                              S.TRNTYP_DEBIT if signed > 0 else S.TRNTYP_CREDIT, abs(signed), depcod, departmental))
               for account, signed in lines)]
 
 
-def _refill_lines(account_dir, voucher: str, day, moved: Dict[str, Decimal], lines) -> list:
+def _refill_lines(account_dir, voucher: str, raw: dict, moved: Dict[str, Decimal], lines, before: Decimal) -> list:
     """旧调拨的差额变了（12-27 真机 RLb）：没了——单头与各行都打删除标记、金额留着；又有了——另建一整张，不复用删掉的；
-    变多变少改原行的金额（推的）。"""
+    变多变少改原行的金额（推的）。``raw``：调入那一行；``before``：原来记着多少差额。定期盘存的账套没有这张凭证。"""
+    from .dbf_stock import _perpetual
+
     held: Dict[str, Tuple[int, dict, Decimal]] = {}
     for number, row in lines:
         account = str(row.get("ACCNUM") or "").strip()
@@ -894,9 +903,11 @@ def _refill_lines(account_dir, voucher: str, day, moved: Dict[str, Decimal], lin
         held[account] = (number, row, _dec(row.get("AMOUNT")) * (1 if str(row.get("TRNTYP") or "").strip() == S.TRNTYP_DEBIT else -1))
     now = {account: _q2((held[account][2] if account in held else Decimal(0)) + moved.get(account, Decimal(0))) for account in {*held, *moved}}
     if not held:
-        if _has_head(account_dir, voucher):
-            raise Left(WHY_VOUCHER, f"{voucher} has a voucher without lines", voucher)
-        return [(table, row, None) for table, row in refill_voucher(voucher, day, now)]
+        if not _perpetual(account_dir):
+            return []
+        if before or _has_head(account_dir, voucher):   # 记着差额却没有凭证（人删过）、有单头没有分录：不知道凭证该是什么样
+            raise Left(WHY_VOUCHER, f"{voucher} has no voucher for its cost change", voucher)
+        return [(table, row, None) for table, row in refill_voucher(account_dir, voucher, raw["DOCDAT"], now, str(raw.get("DEPCOD") or "").strip())]
     if not any(now.values()):
         head = _head_number(account_dir, voucher)
         if head is None:

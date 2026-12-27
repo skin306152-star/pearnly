@@ -327,7 +327,8 @@ def _void_lines(account_dir: Path, docnum: str, kind: str, recorder: W.Recorder)
                 value = sign * _dec(row["XTRNVAL"]) + _dec(row.get("VALCHG"))
                 moves.append(stock_location.Move(_text(rec, "STKCOD"), _text(rec, "LOCCOD"), sign * _dec(row["XTRNQTY"]),
                                                  value, row["DOCDAT"],
-                                                 stock_location.KIND_TRANSFER_COSTED if _dec(row["XTRNVAL"]) else stock_location.KIND_TRANSFER))
+                                                 stock_location.KIND_TRANSFER_COSTED if _dec(row["XTRNVAL"]) or _dec(row.get("VALCHG"))
+                                                 else stock_location.KIND_TRANSFER))
             else:
                 moves.append(stock_location.move(row, move_kind))
                 recorder.swap("STCRD", W.recno(rec), {"NETVAL": (rec["NETVAL"], float(_dec(row["TRNVAL"])))})

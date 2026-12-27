@@ -274,6 +274,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     shown_at: dict = {}   # 主档的批次栏抄的是哪个仓的链
     place_values: dict = {}
     changes: dict = {}    # 调入补回负结存的差额：存货 → VALCHG
+    refill_accounts: dict = {}   # 存货 → (存货科目, 成本科目)；没配 = None；定期盘存 = ()
     total = Decimal(0)
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)  # 只取栏目；行记进记录器
     try:
@@ -351,6 +352,11 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                     # 调入 10 × 200，VALCHG -600，总货值与这个仓的货值同减），并长出一张只有两行的凭证（``stock_recost.refill_voucher``）
                     placed, _ = stock_chain.put(in_before, abs(units.base_qty), value, lot, method=method, digits=digits)
                     change = (placed.val - in_before.val - value).quantize(Decimal("0.01"), ROUND_HALF_UP)
+                    if change and _refill_accounts(account_dir, stkcod, refill_accounts, rec=rec) is None:
+                        from . import stock_recost
+                        # 科目组没配存货 / 成本科目：差额没有凭证可记，照以前的写法不记，单子照写、提示
+                        stock_recost.note_left(rec, stkcod, docdat, stock_recost.WHY_VOUCHER)
+                        change = Decimal(0)
                     if change:
                         changes[stkcod] = changes.get(stkcod, Decimal(0)) + change
                         row["VALCHG"] = float(change)
@@ -403,7 +409,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     if by_place and chain_out is not None:
         chain_out.update({"after": {key: chains[key] for key in place_values}, "values": place_values})
     if changes:
-        _refill_journal(account_dir, docnum, docdat, changes, rec=rec)
+        _refill_journal(account_dir, docnum, docdat, changes, refill_accounts, depcod, rec=rec)
     head = _open(account_dir, "STTRN", dbf.READ_ONLY)
     try:
         rec.append("STTRN", _filtered(head, {
@@ -445,21 +451,33 @@ def _recost(account_dir, docnum, docdat, own, chains, place_lots, place_values, 
     return settled.moves
 
 
-def _refill_journal(account_dir, docnum, docdat, changes: Dict[str, Decimal], *, rec) -> None:
-    """调入补回负结存的差额记进凭证（定期盘存的账套不记存货，没有凭证）。"""
-    from . import glbal_mark, stock_recost
+def _refill_accounts(account_dir, stkcod: str, known: dict, *, rec):
+    """差额记到哪两个科目：(存货, 成本)；科目组没配齐回 None；定期盘存的账套不记存货、没有凭证，回空。"""
+    from . import stock_recost
     from .dbf_stock import _perpetual
 
-    if not _perpetual(account_dir):
-        return
-    groups = stock_recost.groups(account_dir, set(changes))
+    if stkcod not in known:
+        try:
+            known[stkcod] = stock_sale.stock_accounts(account_dir, stock_recost.groups(account_dir, {stkcod}).get(stkcod, "")) \
+                if _perpetual(account_dir) else ()
+        except stock_sale.StockItemNotFound:
+            known[stkcod] = None
+    return known[stkcod]
+
+
+def _refill_journal(account_dir, docnum, docdat, changes: Dict[str, Decimal], accounts: dict, depcod: str, *, rec) -> None:
+    """调入补回负结存的差额记进凭证（``stock_recost.refill_voucher``）。"""
+    from . import glbal_mark, stock_recost
+
     moved: Dict[str, Decimal] = {}
     for code, change in changes.items():
-        inventory, cost = stock_sale.stock_accounts(account_dir, groups.get(code, ""))
+        if not accounts[code]:   # 定期盘存
+            continue
+        inventory, cost = accounts[code]
         moved[inventory] = moved.get(inventory, Decimal(0)) + change
         moved[cost] = moved.get(cost, Decimal(0)) - change
     written = []
-    for table, row in stock_recost.refill_voucher(docnum, docdat, moved):
+    for table, row in stock_recost.refill_voucher(account_dir, docnum, docdat, moved, depcod):
         opened = _open(account_dir, table, dbf.READ_ONLY)
         try:
             stamp = S.journal_stamp(opened, {}) if table == "GLJNLIT" else {}
@@ -467,13 +485,15 @@ def _refill_journal(account_dir, docnum, docdat, changes: Dict[str, Decimal], *,
         finally:
             opened.close()
         if table == "GLJNLIT":
-            written.append({"ACCNUM": row["ACCNUM"], "DEPCOD": "", "VOUDAT": docdat})
+            written.append({"ACCNUM": row["ACCNUM"], "DEPCOD": row.get("DEPCOD") or "", "VOUDAT": docdat})
     rec.extend(glbal_mark.ops(account_dir, written))
 
 
 def _verify(account_dir, docnum: str, found, source: str, target: str, depcod: str = "") -> None:
     """读回：单头一行（调出 / 调入仓、部门对）；每行明细的部门同单头；每个行号恰好一对（调出 4 在调出仓、调入 3 在调入仓、同一件品、同数量）；
-    没有凭证——调入补回负结存记了差额的例外：一张，各行借贷平、存货那一边等于差额。"""
+    没有凭证——调入补回负结存记了差额的例外（永续盘存）：正好一张，借贷平、记的不少于差额。"""
+    from .dbf_stock import _perpetual
+
     def fail(what, table):
         raise _WriteError(f"stock transfer {docnum}: {what}", ERR_VERIFY,
                           {"kind": "readback_verify", "table": table, "docnum": docnum})
@@ -492,12 +512,13 @@ def _verify(account_dir, docnum: str, found, source: str, target: str, depcod: s
         pairs: Dict[str, list] = {}
         kept = account_rules.has_field(table, "DEPCOD")
         changed = account_rules.has_field(table, "VALCHG")
-        refilled = Decimal(0)
+        refilled, several = Decimal(0), 0
         for r in stock_location.rows_where(account_dir, table, "STCRD", "DOCNUM", {docnum}):
             if (r.DOCNUM or "").strip() == docnum:
                 if kept and account_rules._gv(r, "DEPCOD") != depcod:
                     fail(f"detail department {account_rules._gv(r, 'DEPCOD')!r}, expected {depcod!r}", "STCRD")
-                refilled += abs(_dec(r.VALCHG)) if changed else Decimal(0)
+                refilled += _dec(r.VALCHG) if changed else Decimal(0)
+                several += bool(changed and _dec(r.VALCHG))
                 pairs.setdefault(str(r.SEQNUM or "").strip(), []).append(
                     ((r.POSOPR or "").strip(), (r.LOCCOD or "").strip(), (r.STKCOD or "").strip(), _dec(r.XTRNQTY)))
     finally:
@@ -514,20 +535,22 @@ def _verify(account_dir, docnum: str, found, source: str, target: str, depcod: s
     journal = _open(account_dir, "GLJNL", dbf.READ_ONLY)
     try:
         heads = sum((r.VOUCHER or "").strip() == docnum for r in stock_location.rows_where(account_dir, journal, "GLJNL", "VOUCHER", {docnum}))
-        if heads > (1 if refilled else 0):
-            fail(f"{heads} journal vouchers", "GLJNL")
+        # 有差额就该正好一张；几件货的差额刚好对消时可以没有；没有差额、定期盘存的账套没有
+        due = {0} if not several or not _perpetual(account_dir) else {1} if refilled else {0, 1}
+        if heads not in due:
+            fail(f"{heads} journal vouchers for a cost change of {refilled}", "GLJNL")
     finally:
         journal.close()
     if heads:
         entries = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
         try:
-            net = sum((_dec(r.AMOUNT) * (1 if str(r.TRNTYP or "").strip() == S.TRNTYP_DEBIT else -1)
-                       for r in stock_location.rows_where(account_dir, entries, "GLJNLIT", "VOUCHER", {docnum}) if (r.VOUCHER or "").strip() == docnum),
-                      Decimal(0))
+            lines = [_dec(r.AMOUNT) * (1 if str(r.TRNTYP or "").strip() == S.TRNTYP_DEBIT else -1)
+                     for r in stock_location.rows_where(account_dir, entries, "GLJNLIT", "VOUCHER", {docnum}) if (r.VOUCHER or "").strip() == docnum]
         finally:
             entries.close()
-        if abs(net) > Decimal("0.005"):
-            fail(f"voucher out of balance by {net}", "GLJNLIT")
+        less = sum((amount for amount in lines if amount < 0), Decimal(0))
+        if abs(sum(lines, Decimal(0))) > Decimal("0.005") or less > -abs(refilled) + Decimal("0.005"):
+            fail(f"voucher lines {lines} do not carry a cost change of {refilled}", "GLJNLIT")
 
 
 __all__ = ["DIRECTION", "TRANSFER", "book_row", "validate", "write_transfer"]

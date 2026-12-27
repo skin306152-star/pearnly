@@ -464,8 +464,13 @@ class Book:
             heads = {lot_number(self.docdat, row.order[0], row.order[1], row.order[2]): row for row in rows}
             before = min(row.order for row in rows)
             back = slot in self.back or any(row.order > before for row in self.day.get(slot, ()))
-            owed = method == stock_chain.FIFO and self.opened[slot].marked and \
-                any(row.qty > 0 for row in rows)
+            # 先进先出、此刻欠着货：来的这一批回头补足卖超的那几张。客户退货不算：退回的货值就取自卖超的那张销货，补了它又要改退货，
+            # 两边互相依赖，没有样本
+            short = method == stock_chain.FIFO and self.opened[slot].marked
+            owed = short and any(row.qty > 0 and row.order[0] != STCRD_POSOPR_RETURN for row in rows)
+            if short and not owed and any(row.qty > 0 for row in rows):
+                stock_recost.note_left(self.rec, code, self.docdat, stock_recost.WHY_KIND)
+                continue
             solve = self._solver(slot, heads, back, owed)
             if not (back or owed):
                 solvers[slot] = solve
@@ -493,19 +498,20 @@ class Book:
                 standard=self.standards.get(target[0], Decimal(0)), now=self.chains[target])
 
         for code, found in first.items():
+            carried = found
             # 跨仓连带（12-26 真机 6c、12-27 真机 W3）：窗口里调拨的调出行成本变了，同一张单的调入行跟着改，调入仓那条链接着重走，
             # 再调出去的继续往下带。有一处接不上：这件货带着调拨的链都不重算
             try:
                 if any(result.transfers for result in found.values()):
-                    found = stock_recost.carry(found, {slot: solve for slot, solve in solvers.items() if slot[0] == code}, more, self._hops(code))
-                    for result in found.values():
+                    carried = stock_recost.carry(found, {slot: solve for slot, solve in solvers.items() if slot[0] == code}, more, self._hops(code))
+                    for result in carried.values():
                         self._placed(result, located)
                     tied.add(code)
             except stock_recost.Left as left:
                 log.warning("cost chain of %s not replayed from %s: %s", code, self.docdat, left)
                 stock_recost.note_left(self.rec, code, self.docdat, left.why)
-                found = {slot: result for slot, result in found.items() if not result.transfers}
-            results.update(found)
+                carried = {slot: result for slot, result in found.items() if not result.transfers}
+            results.update(carried)
         if not results:
             return out
         acccods = stock_recost.groups(self.account_dir, {slot[0] for slot in results})
