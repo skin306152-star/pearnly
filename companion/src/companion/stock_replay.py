@@ -65,7 +65,7 @@ def walk(moves: Iterable[Move], chain: Chain, lots: Iterable[Lot] = (), *, metho
         known = {lot.head for lot in lots}
         # 起点的当前批与排在它前面的批已经在链上（或出完了），不再排进来
         lots = sorted([*lots, *(Lot(m.head, m.qty, m.value, m.price or stock_chain.lot_price(m.value, m.qty, digits))
-                                for m in moves if m.qty > 0 and m.head not in known and m.head > chain.head)])
+                                for m in moves if m.qty > 0 and m.head not in known and (chain.head == stock_chain.EMPTY_HEAD or m.head > chain.head))])
     out: List[Seen] = []
     for move in moves:
         if move.qty > 0 and method == FIFO:
