@@ -336,3 +336,92 @@ def test_a_lot_dated_between_an_oversold_issue_and_the_lot_that_covered_it_cover
     place = _stloc(book, CODE, "02")
     assert (place["LOCBAL"], place["LOCVAL"], place["MREMBAL"], place["MREMVAL"]) == (8.0, 1800.0, 3.0, 300.0)
     _even(book, ("01", "02"))
+
+
+# —— 12-27 审查 ——
+
+def _edit(book, table, change, **where):   # noqa: F811
+    import dbf
+    from companion import dbf_schema as S
+    opened = dbf.Table(str(book / f"{table}.DBF"), codepage=S.CODEPAGE)
+    opened.open(dbf.READ_WRITE)
+    try:
+        for rec in list(S.live_rows(opened)):
+            if all(str(rec[name] or "").strip() == value for name, value in where.items()):
+                change(rec)
+    finally:
+        opened.close()
+
+
+def _set(**values):
+    def change(rec):
+        with rec as row:
+            for name, value in values.items():
+                setattr(row, name, value)
+    return change
+
+
+def test_a_refill_without_the_two_accounts_is_written_as_before_with_a_note(book):   # noqa: F811
+    """科目组没有成本科目：差额没处记，单子照写（以前就能写）、不记差额、提示。"""
+    _refill(book)
+    _edit(book, "ISACC", _set(ACCNUM02=""))
+    moved = _tr(book, "691210", 10, "01", "02")
+    assert [one["why"] for one in moved.notes[stock_recost.NOTE_LEFT]] == [stock_recost.WHY_VOUCHER]
+    assert [float(r["VALCHG"] or 0) for r in _rows(book, "STCRD", DOCNUM=moved.docnum)] == [0.0, 0.0]
+    assert _refill_voucher(book, moved.docnum) == ([], [], 0)
+
+
+def test_a_refill_whose_voucher_is_gone_is_left_alone(book):   # noqa: F811
+    """旧调拨记着差额、那张凭证却被人删了：不凭空建一张反方向的，整条链不重算、提示。"""
+    import dbf
+    from test_dbf_stock import OFFSET_ACC
+    out = _refill(book)
+    moved = _tr(book, "691210", 10, "01", "02")
+    for table in ("GLJNL", "GLJNLIT"):
+        _edit(book, table, dbf.delete, VOUCHER=moved.docnum)
+    late = _write(book, _entry("JU", [_line(CODE, 5, unit_cost="100", loccod="02")], docdate_be="691203", account=OFFSET_ACC, loccod="02"))
+    assert late.ok, late.error
+    assert [one["why"] for one in late.notes[stock_recost.NOTE_LEFT]] == [stock_recost.WHY_VOUCHER]
+    assert _refill_voucher(book, moved.docnum)[:2] == ([], []) and _cost(book, out) == 500.0
+
+
+def test_a_periodic_book_keeps_the_difference_without_a_voucher(book):   # noqa: F811
+    """定期盘存的账套不记存货：差额照记在库存卡上，没有凭证。"""
+    _refill(book)
+    _edit(book, "ISINFO", _set(ISPERPETUA="N"))
+    moved = _tr(book, "691210", 10, "01", "02")
+    assert sorted(float(r["VALCHG"] or 0) for r in _rows(book, "STCRD", DOCNUM=moved.docnum)) == [-600.0, 0.0]
+    assert _refill_voucher(book, moved.docnum) == ([], [], 0)
+
+
+def test_voiding_a_transfer_without_value_gives_the_difference_back_in_the_warehouse_too(book):   # noqa: F811
+    """调入的货成本是 0、02 仓结存 -1 / 货值 -62.50：调入行货值 0、差额 +62.50；作废后总货值与 02 仓的货值都退回。"""
+    from test_dbf_void import _void
+    _places(book, "A", ("01", "02"))
+    _edit(book, "STMAS", _set(TOTBAL=4.0, TOTVAL=-62.5), STKCOD=CODE)
+    _edit(book, "STLOC", _set(LOCBAL=5.0, BEGBAL=5.0), STKCOD=CODE, LOCCOD="01")
+    _edit(book, "STLOC", _set(LOCBAL=-1.0, BEGBAL=-1.0, LOCVAL=-62.5, BEGVAL=-62.5, MREMBAL=-1.0, MREMVAL=-62.5, MLOTNUM="-/F"), STKCOD=CODE, LOCCOD="02")
+    _chain(book, CODE, "01", MLOTNUM="B/F", MREMBAL=5.0, MREMVAL=0.0)
+
+    def worth():
+        return round(_rows(book, "STMAS", STKCOD=CODE)[0]["TOTVAL"], 2), round(_stloc(book, CODE, "02")["LOCVAL"], 2)
+    before = worth()
+    moved = _tr(book, "691210", 5, "01", "02")
+    assert (before, worth()) == ((-62.5, -62.5), (0.0, 0.0))
+    gone = _void(book, moved.docnum, "RL", [{"seq": 1, "code": CODE, "loccod": "01", "to_loccod": "02", "qty": "5"}])
+    assert gone.ok, gone.error
+    assert worth() == before
+
+
+def test_the_refill_voucher_carries_the_department_of_the_transfer(book):   # noqa: F811
+    """分部门的科目带单上的部门，同进货的差额行；不分部门的不带。"""
+    from test_stock_location import COGS_ACC
+    lines = stock_recost.refill_voucher(book, "RL0000009", __import__("datetime").date(2026, 12, 10),
+                                        {INVENTORY_ACC: Decimal(-600), COGS_ACC: Decimal(600)}, "01")
+    assert [row.get("DEPCOD") for _table, row in lines[1:]] == [None, None]
+    from unittest import mock
+    from companion import dbf_writer
+    with mock.patch.object(dbf_writer, "_department_accounts", return_value=frozenset({COGS_ACC})):
+        lines = stock_recost.refill_voucher(book, "RL0000009", __import__("datetime").date(2026, 12, 10),
+                                            {INVENTORY_ACC: Decimal(-600), COGS_ACC: Decimal(600)}, "01")
+    assert [(row["ACCNUM"], row.get("DEPCOD")) for _table, row in lines[1:]] == [(INVENTORY_ACC, None), (COGS_ACC, "01")]

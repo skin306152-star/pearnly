@@ -21,9 +21,9 @@ def _sold(book, day, qty):   # noqa: F811
     return res
 
 
-def _returned(book, qty=8, between=(), day="691210"):   # noqa: F811
+def _returned(book, qty=8, between=(), day="691210", method="A"):   # noqa: F811
     """底子同样本：进 5 × 100（12-01）、现销 8（12-05，卖超 3），再退回 ``qty`` 个（12-10）。"""
-    _open_book(book, "A", False)
+    _open_book(book, method, False)
     glacc(book, (CASH, "เงินสด"), (REFUND_ACC, "รับคืน/ลดหนี้"), (OUTPUT_VAT, "ภาษีขาย"))
     seed(book, "ISRUN", [{"DOCTYP": "SR", "PREFIX": "SR", "DOCNUM": "0000000", "JNLTYP": "03"}])
     _do(book, IN, "691201", 5, 500)
@@ -91,3 +91,12 @@ def test_a_difference_larger_than_the_cost_returned_turns_the_two_cost_lines_rou
     stock = round(sum(float(r["AMOUNT"]) * (1 if str(r["TRNTYP"]).strip() == "0" else -1)
                       for r in _rows(book, "GLJNLIT") if str(r["ACCNUM"]).strip() == INVENTORY_ACC), 2)
     assert (master["TOTBAL"], round(master["TOTVAL"], 2), stock) == (1.0, 62.5, 62.5)
+
+
+def test_a_first_in_first_out_return_does_not_reach_back_to_the_sale_it_came_from(book):   # noqa: F811
+    """先进先出：退回的货值取自卖超的那张销货，回头补它又要改退货，两边互相依赖、没有样本——销货不动、提示。"""
+    from companion import stock_recost
+    res = _returned(book, method="F")
+    assert [one["why"] for one in res.notes[stock_recost.NOTE_LEFT]] == [stock_recost.WHY_KIND]
+    sold = [float(r["XTRNVAL"]) for r in _rows(book, "STCRD", STKCOD=CODE) if str(r["POSOPR"]).strip() == "9"]
+    assert sold == [500.0] and _rows(book, "STCRD", DOCNUM=res.docnum)[0]["XTRNVAL"] == 500.0
