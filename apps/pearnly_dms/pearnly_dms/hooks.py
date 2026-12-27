@@ -58,7 +58,9 @@ scheduler_events = {"cron": {
     # cron 按**站点时区**求值，本站 Asia/Bangkok → 就是泰国凌晨 3 点。
     "0 3 * * *": ["pearnly_dms.adapter.nightly_refresh.run"],
     "30 4 * * *": ["pearnly_dms.adapter.nightly_refresh.retry"],
-}}
+},
+    # 菜单 5 满 7 天没再查的查询结果（snapshots/store.py）
+    "daily": ["pearnly_dms.snapshots.store.prune_queries"]}
 
 # Apps
 # ------------------

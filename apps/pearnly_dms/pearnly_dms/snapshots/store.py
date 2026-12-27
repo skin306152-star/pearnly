@@ -7,6 +7,7 @@ generic customer CRUD and sharing are not granted. All timestamps are UTC epoch.
 import copy
 import base64
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import hashlib
 import json
 import math
@@ -613,6 +614,32 @@ def request(endpoint, dataset, params, *, reader="sales"):
         _ensure(name, key, dataset, _database=database)
         database.sql(f"UPDATE `tab{DT}` SET request_json=%s, requested_at=%s, "
             "modified=UTC_TIMESTAMP(6) WHERE name=%s", (raw, time.time(), name))
+
+
+PRUNE_BATCH = 50
+PRUNE_ROUNDS = 20
+
+
+def prune_queries(now=None) -> int:
+    """（每天）菜单 5 的查询结果满 :data:`REQUEST_TTL` 没再查的整行删掉，回删了几行；一次最多 ``PRUNE_BATCH × PRUNE_ROUNDS`` 行。
+
+    :func:`request` 只在同一个人再查时把第 32 组以后的结果清空、行留着；停用的人、换过权限的人（换了读者键）留下的从来没人收。
+    结果本来一小时就不算数、再查照常现读（`query/sales_readback`），满期的删掉不影响任何人。只动 ``query.*``：客户、车型、地区那几组
+    是整站共用的一份，不设期限。``modified`` 是 UTC，每次登记、读取、落结果都会改它，所以正在读的不会被删。按名字删、不带 LIMIT：
+    数据库改动记录只记这条语句。"""
+    cutoff = datetime.fromtimestamp((now or time.time()) - REQUEST_TTL, timezone.utc).replace(tzinfo=None)
+    done = 0
+    for _round in range(PRUNE_ROUNDS):
+        names = frappe.db.sql(  # loop-query: 分批，最多 PRUNE_ROUNDS 批
+            f"SELECT name FROM `tab{DT}` WHERE dataset LIKE 'query.%%' AND modified < %s LIMIT {PRUNE_BATCH}", (cutoff,), pluck=True)
+        if names:
+            frappe.db.sql(  # loop-query: 同上。删的时候再核一次时刻：刚又查过的不删
+                f"DELETE FROM `tab{DT}` WHERE name IN %s AND modified < %s", (tuple(names), cutoff))
+            frappe.db.commit()
+            done += len(names)
+        if len(names) < PRUNE_BATCH:
+            break
+    return done
 
 
 def requested(endpoint, *, reader="sales"):
