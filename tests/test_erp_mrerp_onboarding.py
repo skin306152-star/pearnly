@@ -353,7 +353,7 @@ class CompanyIdentityTests(unittest.TestCase):
         self.company = {"name": "CO-1", "mrerp_connection": "MR-1", "mrerp_account_set": "6:1", "mrerp_company": ""}
 
         class Db:
-            def get_value(db, doctype, name, field, as_dict=False):
+            def get_value(db, doctype, name, field, as_dict=False, for_update=False):
                 if doctype == "ERP MRERP Connection":
                     return (self.connections_rows.get(name) or {}).get(field)
                 return Row(self.company) if as_dict else self.company.get(field)

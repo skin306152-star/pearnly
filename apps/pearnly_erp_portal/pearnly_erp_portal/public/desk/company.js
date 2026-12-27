@@ -316,7 +316,7 @@
 			return out;
 		};
 		// ── MR.ERP 账本（服务端 `mrerp.catalog.company_view` 给了才有：开关开着、ERP 管理员、没接 Express、站点有 MR.ERP 主连接）──
-		// 现在用的账套只读；「选择」开官方对话框（不用 "Change"：ERP 术语表里那是收银的「找零」），一颗可输入搜索的下拉（官方 Autocomplete），按输入在服务端按页搜这条连接的账套；
+		// 现在用的账套只读；「选择」开官方对话框（不用 "Change"：ERP 术语表里那是收银的「找零」），一颗可输入搜索的下拉（官方 Autocomplete），按输入在服务端按页搜，只列这家公司自己的各年度账套；
 		// 用着 MR.ERP 的给「断开」（之后提交的单不导入，已导入的不动；服务端同样只限管理员）。
 		const MRERP = "pearnly_erp_portal.mrerp.api.";
 		const choose_mrerp = (data, name) => {
@@ -336,7 +336,7 @@
 				}});
 			const fill = async text => {
 				const page = await p.call(MRERP + "account_sets",
-					{connection_name: view.connection, start: 0, page_length: 50, search: text || ""});
+					{connection_name: view.connection, company: name || data.name, start: 0, page_length: 50, search: text || ""});
 				dialog.fields_dict.account_set.set_data((page.rows || []).map(row => ({value: row.key, label: label_of(row)})));
 			};
 			dialog.fields_dict.account_set.$input.on("input", frappe.utils.debounce(

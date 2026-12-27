@@ -1651,13 +1651,15 @@ covers = [
 
 [[flow]]
 id = "erp.company.connect.mrerp"
-title = "ERP「从连接添加」MR.ERP 标签页：一家一行、已添加禁用、勾选建公司；开关关着时 MR.ERP 标签是空状态（公司接入第 3 批，11-15；三个标签一律显示 11-20）"
+title = "ERP「从连接添加」MR.ERP 标签页：一家一行、已添加禁用、勾选建公司；开关关着时 MR.ERP 标签是空状态（公司接入第 3 批，11-15；三个标签一律显示 11-20）；已接 MR.ERP 的公司只能选自己的各年度账套（D-143，12-27）"
 module = "scripts/flows/erp_company_connect_mrerp.py"
 start = "/desk/pearnly-company"
 user = "admin"
 datasets = ["new", "old"]
 viewports = ["desktop", "mobile"]
 covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/api.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company-connect.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_service.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/catalog.py",

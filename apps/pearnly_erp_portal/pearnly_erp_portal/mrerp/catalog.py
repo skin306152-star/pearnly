@@ -73,14 +73,36 @@ def _sets(name) -> list:
     return [row for row in rows if isinstance(row, dict) and row.get("source_id")]
 
 
-def account_sets(name, start=0, page_length=20, search=None) -> dict:
-    """这条连接的账套（只限管理员），服务端按页切：``{rows: [{key, label, company, period_start, period_end, tax_id}], total}``。"""
+def _own_sets(row, connection) -> list:
+    """这家公司在这条连接上能选的账套：接过 MR.ERP 的（断开的也算）只有它自己那家的各年度账套（:func:`identity`；公司标识后来变了的，
+    照现在记着的那本认），另一家要「从连接添加」另建公司——换到另一家的账本，主档会按编码把旧物料、仓库改写成另一件（D-143）。
+    从没接过的不限。"""
+    sets = _sets(connection)
+    if not row.get("mrerp_company") and not row.get("mrerp_account_set"):
+        return sets
+    known = {row.get("mrerp_company")} if row.get("mrerp_company") else set()
+    kept = site_host(row.get("mrerp_connection"))
+    known |= {identity(row.get("mrerp_connection"), item.get("attributes") or {}, kept)  # loop-query: 传了 host，不再查库
+              for item in _sets(row.get("mrerp_connection"))
+              if item["source_id"] == row.get("mrerp_account_set")}
+    host = site_host(connection)
+    return [item for item in sets
+            if identity(connection, item.get("attributes") or {}, host) in known]  # loop-query: 传了 host，不再查库
+
+
+def account_sets(name, start=0, page_length=20, search=None, company=None) -> dict:
+    """这条连接的账套（只限管理员），服务端按页切：``{rows: [{key, label, company, period_start, period_end, tax_id}], total}``。
+    ``company``：公司页给这家公司选时只列它能选的（:func:`_own_sets`）。"""
     connections.require_admin()
     from pearnly_core.desk import text_search
 
+    found = _sets(name)
+    if company:
+        linked = frappe.db.get_value(COMPANY, company, ["name", "mrerp_connection", "mrerp_account_set", "mrerp_company"], as_dict=True)
+        found = _own_sets(linked, name) if linked else []
     rows = [{"key": row["source_id"], "label": row.get("label") or row["source_id"],
              **{k: v for k, v in (row.get("attributes") or {}).items()
-                if k in ("company", "period_start", "period_end", "tax_id")}} for row in _sets(name)]
+                if k in ("company", "period_start", "period_end", "tax_id")}} for row in found]
     rows = text_search.pick(rows, search, lambda row: (row["label"], row.get("company"), row.get("tax_id"), row["key"],
                                                        row.get("period_start"), row.get("period_end")))
     start, size = max(int(start or 0), 0), min(max(int(page_length or 20), 1), PAGE_MAX)
@@ -88,14 +110,15 @@ def account_sets(name, start=0, page_length=20, search=None) -> dict:
 
 
 def choose(company, connection, account_set):
-    """这家公司的账本改成这条连接上的这份 MR.ERP 账套（只限管理员）。账套必须在目录里；公司还勾着 Express 就拒。"""
+    """这家公司的账本改成这条连接上的这份 MR.ERP 账套（只限管理员）。账套必须在目录里、是这家公司自己的
+    （:func:`_own_sets`）；公司还勾着 Express 就拒。"""
     connections.require_admin()
     row = frappe.db.get_value(COMPANY, company, ["name", "express_enabled", "mrerp_enabled", "mrerp_connection",
-                                                 "mrerp_account_set", "mrerp_company"], as_dict=True)
+                                                 "mrerp_account_set", "mrerp_company"], as_dict=True, for_update=True)
     if not row or row.express_enabled:
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
     key = str(account_set or "").strip()
-    if key not in {item["source_id"] for item in _sets(connection)}:
+    if key not in {item["source_id"] for item in _own_sets(row, connection)}:
         frappe.throw(_("Invalid request"))
     # 接的是这份账套所属的那家 MR.ERP 公司（各年度账套归一家，按单据日期选那一本：`pick`）；``mrerp_account_set`` 记人选的
     # 那本（写账一侧切到 `pick` 之前照旧读它）

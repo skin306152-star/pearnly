@@ -1355,6 +1355,36 @@ class CompanySection(_SiteFakes):
         self.assertEqual(self.catalog.company_view("CO-1"),
                          {"connection": "C1", "account_set": "15:1", "label": "DEMO-A", "linked": True})
 
+    def test_a_linked_company_can_only_pick_its_own_yearly_account_sets(self):
+        """12-27 D-143：公司页「选择」原来列出整条连接的账套，选到另一家 MR.ERP 公司也直接保存，主档按编码把旧物料改写成另一件。
+        只列、只收这家公司自己的各年度账套；断开了的也一样。公司标识后来变了（对方补登记了税号）的，照记着的那本认。"""
+        mine, other = {"company": "A", "company_name": "บริษัท เอ"}, {"company": "B", "company_name": "บริษัท บี"}
+        DB.table("ERP MRERP Connection")["C1"]["catalog_json"] = json.dumps(
+            [{"source_id": "15:1", "label": "A2025", "attributes": mine}, {"source_id": "16:1", "label": "A2026", "attributes": mine},
+             {"source_id": "20:1", "label": "B2026", "attributes": other}])
+        row = DB.table("ERP Company")["CO-1"]
+        saved = []
+        from pearnly_erp_portal.mrerp import masters
+        with patch.object(DB, "set_value", side_effect=lambda doctype, name, values, *rest, **more: saved.append(values)), \
+                patch.object(self.catalog, "pick", lambda *args, **more: {}), patch.object(masters, "queue", lambda *args, **more: None, create=True), \
+                patch.object(frappe.utils, "nowdate", lambda: "2026-12-27", create=True):
+            for ident in (self.catalog.identity("C1", mine), "", "tax:0105561000054"):
+                for enabled in (1, 0):
+                    row.update(mrerp_company=ident, mrerp_account_set="15:1", mrerp_connection="C1", mrerp_enabled=enabled)
+                    with self.subTest(ident=ident, enabled=enabled):
+                        listed = self.catalog.account_sets("C1", company="CO-1")
+                        self.assertEqual(([item["key"] for item in listed["rows"]], listed["total"]), (["15:1", "16:1"], 2))
+                        self.assertEqual(self.catalog.account_sets("C1", company="CO-1", search="B2026")["total"], 0)
+                        saved.clear()
+                        with self.assertRaises(Exception):
+                            self.catalog.choose("CO-1", "C1", "20:1")
+                        self.assertEqual(saved, [])
+                        self.catalog.choose("CO-1", "C1", "16:1")
+                        self.assertEqual(saved[0]["mrerp_account_set"], "16:1")
+            row.update(mrerp_company="", mrerp_account_set="", mrerp_connection="", mrerp_enabled=0)  # 从没接过的：从连接添加时照旧能接
+            self.assertEqual(self.catalog.choose("CO-1", "C1", "20:1")["mrerp_account_set"], "20:1")
+        self.assertEqual(self.catalog.account_sets("C1")["total"], 3)
+
     def test_an_unlinked_company_offers_the_main_connection(self):
         DB.table("ERP Company")["CO-1"]["mrerp_enabled"] = 0
         self.assertEqual(self.catalog.company_view("CO-1"),
@@ -1376,7 +1406,7 @@ class CompanySection(_SiteFakes):
     def test_the_page_section_uses_official_controls_and_the_existing_entries(self):
         page = (ERP / "public/desk/company.js").read_text(encoding="utf-8")
         section = page[page.index("const MRERP = "):page.index("// 还没写进 Express 的退货小票")]
-        for part in ('new frappe.ui.Dialog(', 'fieldtype: "Autocomplete"', 'MRERP + "account_sets"', 'search: text || ""',
+        for part in ('new frappe.ui.Dialog(', 'fieldtype: "Autocomplete"', 'MRERP + "account_sets"', "company: name || data.name, start: 0", 'search: text || ""',
                      'MRERP + "choose_ledger"', 'MRERP + "detach"', "frappe.confirm(", "frappe.utils.debounce("):
             self.assertIn(part, section)
         self.assertNotIn('__("Change")', section)  # ERP 术语表里 Change 是收银「找零」

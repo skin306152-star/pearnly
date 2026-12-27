@@ -6,6 +6,7 @@ A 有税号、两个年度账套（去年、今年）；B 没税号、一个年�
 选择窗的 MR.ERP / 本地 Express / 云端 Express 三个标签一律显示（11-20 用户定，没数据的标签是空状态）。
 `MRERP_LEDGER_ENABLED` 打开时：点 MR.ERP，一家一行（A 的两个年度归一行、第二行写各年度），
 C 的勾选框禁用、标「已添加」；勾 A 添加 → 建出一家接 MR.ERP 的公司，公司标识是 A 的税号，记下的账套是覆盖今天的那本；再开选择窗 A 也标「已添加」。
+最后打开 C 的公司页点 MR.ERP 一节的「选择」：只列 C 自己的账套；直接调接口给 C 选 A 的账套被服务端拒、C 不变（12-27 D-143）。
 开关关着（现在线上）时：MR.ERP 标签照常显示，点进去是空状态，MR.ERP 目录里的三家一家也不出现——CI 跑的是这一面；打开的那一面在开关提交前用开关已开的源码跑。
 """
 from __future__ import annotations
@@ -17,6 +18,8 @@ from desk_list import IDLE
 
 # 三个标签一律显示、顺序同 CC 选择公司（11-20 用户定）；本地 / 云端 Express 按站点语言（流程站点是中文，12-16 分开叫）
 TABS = ["MR.ERP", "本地 Express", "云端 Express"]
+CAPTURE = ("window.__fgs=window.__fgs||[];if(!frappe.ui.FieldGroup.prototype.__cap){const o=frappe.ui.FieldGroup.prototype.make;"
+           "frappe.ui.FieldGroup.prototype.make=function(){window.__fgs.push(this);return o.apply(this,arguments)};frappe.ui.FieldGroup.prototype.__cap=1;}")
 TITLE = "ERP「从连接添加」MR.ERP 标签页：一家一行、已添加禁用、勾选建公司（公司接入第 3 批）"
 
 
@@ -107,6 +110,14 @@ def steps(params, camera_code=None):
         {"name": "再开选择窗", "js": IDLE +
          "document.querySelector('.modal.show .btn-modal-close')?.click(); await new Promise(r=>setTimeout(r,400)); " + _OPEN
          + _mrerp_tab() + _rows(tag) + "document.querySelector('.modal.show .btn-modal-close')?.click(); return {mine, disabled};"},
+        *([{"name": "C 的公司页选账套", "shot": True, "js": IDLE + CAPTURE +
+            f"await new Promise(r=>setTimeout(r,500)); frappe.set_route('pearnly-company', {json.dumps(params['used'])}); "
+            "const got=n=>window.__fgs.filter(f=>f.fields_dict&&f.fields_dict[n]).pop(); "
+            "for(let k=0;k<60&&!got('mrerp_choose');k++) await new Promise(r=>setTimeout(r,250)); await idle(); "
+            "if(!got('mrerp_choose')) return {error:'no choose button'}; got('mrerp_choose').fields_dict.mrerp_choose.$input.click(); "
+            "const list=()=>((got('account_set')||{fields_dict:{}}).fields_dict.account_set?.awesomplete?._list||[]).map(o=>o.value||o); "
+            "for(let k=0;k<40&&!list().length;k++) await new Promise(r=>setTimeout(r,250)); await idle(); return {keys: list()};"}]
+          if params.get("on") else []),
     ]
 
 
@@ -131,6 +142,8 @@ def judge(params, results, camera_code=None):
          "ok": bool(added.get("closed")) and any("已新建" in text for text in added.get("alerts") or [])},
         {"case": "再开选择窗：A 也标「已添加」、禁用", "seen": again,
          "ok": len([t for t in again.get("disabled") or [] if "เอ็มอาร์" in t]) == 1},
+        {"case": "C 的公司页「选择」只列 C 自己的账套（12-27 D-143）", "seen": by.get("C 的公司页选账套"),
+         "ok": (by.get("C 的公司页选账套") or {}).get("keys") == [f"{params['tag']}C:db{params['tag']}c"]},
     ]
 
 
@@ -141,7 +154,16 @@ def verify(lab, manifest, params, camera_code=None):
 rows = frappe.get_all("ERP Company", filters={{"tax_id": {params['tax_a']!r}}},
                       fields=["name", "company_name", "mrerp_enabled", "mrerp_connection", "mrerp_account_set", "mrerp_company",
                               "express_enabled"], limit_page_length=5)
-print(json.dumps({{"rows": rows}}, default=str))
+from pearnly_erp_portal.mrerp import api
+frappe.set_user("Administrator")
+refused = ""
+try:
+    api.choose_ledger({params['used']!r}, {params['connection']!r}, "{params['tag']}26:db{params['tag']}a2")
+except frappe.ValidationError as error:
+    refused = str(error) or "refused"
+frappe.db.rollback()
+kept = frappe.db.get_value("ERP Company", {params['used']!r}, "mrerp_account_set")
+print(json.dumps({{"rows": rows, "refused": refused, "kept": kept}}, default=str))
 """)
     rows = got["rows"]
     tag = params["tag"]
@@ -150,6 +172,8 @@ print(json.dumps({{"rows": rows}}, default=str))
          "ok": len(rows) == 1 and rows[0]["mrerp_enabled"] == 1 and rows[0]["express_enabled"] == 0
          and rows[0]["mrerp_connection"] == params["connection"] and rows[0]["mrerp_company"] == f"tax:{params['tax_a']}"
          and rows[0]["mrerp_account_set"] == f"{tag}26:db{tag}a2" and rows[0]["company_name"] == f"บริษัท เอ็มอาร์ {tag} จำกัด"},
+        {"case": "给 C 选 A 的账套：服务端拒，C 还接着自己那本", "saved": {"refused": got["refused"], "kept": got["kept"]},
+         "ok": bool(got["refused"]) and got["kept"] == f"{tag}C:db{tag}c"},
     ]
 
 

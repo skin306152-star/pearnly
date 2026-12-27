@@ -55,8 +55,8 @@ def refresh_catalog(connection_name):
 
 
 @frappe.whitelist()
-def account_sets(connection_name, start=0, page_length=20, search=None):
-    return catalog.account_sets(connection_name, start, page_length, search)
+def account_sets(connection_name, start=0, page_length=20, search=None, company=None):
+    return catalog.account_sets(connection_name, start, page_length, search, company)
 
 
 @frappe.whitelist(methods=["POST"])
