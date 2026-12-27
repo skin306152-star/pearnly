@@ -225,7 +225,7 @@ def _forget(file_name):
     """删掉一份没记上的原件登记并提交；删不掉只记日志（不挡收尾）。"""
     try:
         if frappe.db.exists("File", file_name):
-            frappe.delete_doc("File", file_name, ignore_permissions=True, force=True)
+            frappe.delete_doc("File", file_name, ignore_permissions=True, force=True, delete_permanently=True)
         frappe.db.commit()
     except Exception:  # noqa: BLE001 — 收尾删不掉不改变结论；留日志查
         frappe.db.rollback()
@@ -343,7 +343,7 @@ def _drop(doc, status, reason=""):
     """识别没成：状态落定，源文件删掉（不留件）。"""
     name = _file_name(doc)
     if name and not frappe.db.get_value("File", name, "attached_to_name"):
-        frappe.delete_doc("File", name, ignore_permissions=True, force=True)
+        frappe.delete_doc("File", name, ignore_permissions=True, force=True, delete_permanently=True)
     frappe.db.set_value(DOCTYPE, doc.name, {"status": status, "decided_at": now(),
                                             "error": reason[:500] or None})
     frappe.db.commit()
