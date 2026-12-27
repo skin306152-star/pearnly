@@ -807,7 +807,6 @@ Idempotency anchor for a whole request; a repeat submit is ignored,重复提交�
 Idempotency anchor: a repeat submit returns the same sale instead of charging twice,重复提交将返回同一张小票，不会重复收款
 Ignore Pricing Rule is enabled. Cannot apply coupon code.,已启用「忽略定价规则」，无法使用优惠券
 Image Fingerprint,影像指纹
-Image URL,图片地址
 Import a sheet,导入盘点表
 Import from Excel,Excel 导入
 Import opening stock,导入期初库存
@@ -3200,7 +3199,7 @@ product.field.codeAuto,自动生成
 product.field.codeValue,条码/二维码
 product.field.cost,参考成本
 product.field.defaultLocation,默认仓位
-product.field.image,图片地址
+product.field.image,物料图片
 product.field.importFile,Excel 文件
 product.field.internalCode,内部编码
 product.field.locationHint,仅作为新单据的默认值，各仓位库存单独计算。

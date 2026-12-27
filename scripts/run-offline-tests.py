@@ -91,6 +91,7 @@ PLAIN = [
 
 IMAGE = [
     "tests/test_shrink_image.py",
+    "tests/test_erp_product_attribute.py",  # 旧导入模板文件那条要 openpyxl
     "tests/test_line_stocktake_ticket.py",
     "tests/test_erp_admin_all_features.py",
     "tests/test_erp_admin_collection.py",

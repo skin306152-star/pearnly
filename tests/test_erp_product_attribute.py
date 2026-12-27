@@ -6,6 +6,7 @@
 - 盘点表、期初表下载多「分类」「特性/颜色」两列（只给人看）；
 - 新词条四语齐全；迁移补丁登记在 patches.txt。
 """
+import importlib.util
 import json
 import pathlib
 import re
@@ -67,6 +68,32 @@ class ImportTemplate(unittest.TestCase):
             self.assertEqual(aliases[W._norm_header(header)], "category")
         for header in ("特性/颜色", "attribute", "สี", "คุณลักษณะ"):
             self.assertEqual(aliases[W._norm_header(header)], "attribute")
+
+    # 12-27 图片那一列改叫「物料图片」：之前的四语表头（客户手上的旧模板）与现在的都要读得到图片
+    IMAGE_BEFORE = ("Image URL", "图片地址", "URL รูปภาพ", "画像 URL")
+    IMAGE_NOW = ("Product Image", "物料图片", "รูปภาพสินค้า", "商品画像")
+
+    def test_old_and_new_headers_land_on_the_image(self):
+        rows = [line.split("\t") for line in (APP / "i18n/messages.tsv").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(tuple(next(row[:4] for row in rows if row[-1] == "product.field.image")), self.IMAGE_NOW)
+        aliases = W.header_aliases({text: "image_url" for text in self.IMAGE_NOW})
+        for header in self.IMAGE_BEFORE + self.IMAGE_NOW:
+            self.assertEqual(aliases.get(W._norm_header(header)), "image_url", header)
+
+    @unittest.skipUnless(importlib.util.find_spec("openpyxl"), "openpyxl: runs in the production image (run-offline-tests.py --image)")
+    def test_a_template_file_downloaded_before_the_rename_still_imports(self):
+        import io
+
+        from openpyxl import Workbook
+
+        for header in self.IMAGE_BEFORE + self.IMAGE_NOW:
+            book, out = Workbook(), io.BytesIO()
+            book.active.append(["ชื่อสินค้า", header])
+            book.active.append(["เสื้อ", "https://example.com/a.jpg"])
+            book.save(out)
+            parsed, errors = W.parse_workbook(out.getvalue(), W.header_aliases({text: "image_url" for text in self.IMAGE_NOW}))
+            self.assertEqual((errors, [(row["product_name"], row["image_url"]) for row in parsed]),
+                             ([], [("เสื้อ", "https://example.com/a.jpg")]), header)
 
     def test_a_number_typed_into_a_text_column_is_read_as_typed(self):
         record = W._record(["Shirt", 3.0, "แดง", 42], {0: "product_name", 1: "category", 2: "attribute", 3: "internal_code"})
