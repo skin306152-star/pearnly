@@ -142,8 +142,8 @@ def marks(result, party_tax="", read=None) -> dict:
     识别读到的合计留在标记里，与人改过的值分得清；``confirmed`` 是人在复核卡上改过数、确认的合计。``vat_unread``：正式税票只读到总额
     （两个产品同一判据 `tax_documents.ledger_guard`，D-51）；按票面改判成简易税票 / 收据的（没印买方、没有卖方税号）只印总额是正常的，不算。
     ``party_tax``：票面读到的对方税号，单据自己没有这一栏的（销售单）才给：所选客户档没有税号时写账用它（`choices.kept_tax`，12-27）。
-    ``read``：票面读到的对方（名称, 税号），采购、销售都给：单据上的名称会换成所选那一档的，往 MR.ERP 的档里补税号要拿票面原名去核
-    （`pearnly_core.mrerp.push.party_tax`）。"""
+    ``read``：票面读到的对方（名称, 税号），采购、销售都给：单据上的名称会换成所选那一档的，往 MR.ERP 的档里补税号那一步要拿票面原名去核
+    （A8）。"""
     total = money((result.get("printed") or {}).get("total"))
     printed = float(total) if total is not None else None
     review = [str(code) for code in result.get("review") or []]
