@@ -16,10 +16,10 @@ import { Marquee } from "@/components/ui/marquee";
 import { Skeleton } from "@/components/ui/skeleton";
 import { rc, t } from "@/i18n";
 import { reportCaught } from "@/lib/caught";
-import { shownError, transientError } from "@/lib/frappe";
+import { transientError } from "@/lib/frappe";
 import { onConnectionChange, onSiteEvent } from "@/lib/managed-agents/realtime";
 import { useBackLayer } from "@/lib/back-stack";
-import { bind, canControl, type Computer, computers, readCode, REMOTE_EVENT, removeComputer, renameComputer, takeTicketFromAddress } from "@/lib/remote";
+import { bind, canControl, type Computer, computers, readCode, REMOTE_EVENT, remoteError, removeComputer, renameComputer, takeTicketFromAddress } from "@/lib/remote";
 import { formatWhen } from "@/lib/when";
 
 export function RemotePhonePage() {
@@ -38,7 +38,7 @@ export function RemotePhonePage() {
       setRows(await computers());
       setError("");
     } catch (e) { reportCaught(e, "remote");
-      setError(shownError(e));
+      setError(remoteError(e));
     }
   }, []);
   useEffect(() => {
@@ -64,7 +64,7 @@ export function RemotePhonePage() {
       await reload();
       return { problem: "" };
     } catch (e) { reportCaught(e, "remote");
-      return { problem: shownError(e), again: transientError(e) };
+      return { problem: remoteError(e), again: transientError(e) };
     }
   }, [reload]);
   // 用手机自带相机扫的：地址里带着票，打开就绑（只取一次）；没送到的留着，点重试再送
@@ -100,7 +100,7 @@ export function RemotePhonePage() {
     try {
       await work();
     } catch (e) { reportCaught(e, "remote");
-      return shownError(e);
+      return remoteError(e);
     }
     await reload();
     return "";
@@ -198,7 +198,7 @@ const unsupportedText = () => (/iPhone|iPad|Macintosh/.test(navigator.userAgent)
 
 function ComputerStatus({ row }: { row: Computer }) {
   return (
-    <span className="cc-status-line" data-status={row.online ? "online" : "offline"}>
+    <span className="cc-status-line" data-status={row.online ? "online" : undefined}>
       <span className="cc-status-dot" />
       {row.online ? rc.online : row.last_seen ? rc.lastSeen(formatWhen(row.last_seen)) : rc.offline}
     </span>

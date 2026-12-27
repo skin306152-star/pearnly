@@ -6,7 +6,8 @@
 //   私钥解得开（companion remote_control/seal.py），私钥不出这个页面、不存。
 
 import { projectsReady, useProjects } from "@/lib/managed-agents/projects";
-import { getMethod, postMethod, withRetry } from "@/lib/frappe";
+import { getMethod, postMethod, shownError, transientError, withRetry } from "@/lib/frappe";
+import { rc } from "@/i18n";
 import { type Desktop, type DesktopResult, deviceKey, isDesktopApp, loadDesktopFeatures } from "@/lib/desktop";
 import { touchOnly } from "@/lib/touch";
 import { withReport } from "./caught";
@@ -22,6 +23,9 @@ async function api(method: string): Promise<string> {
   return prefix + method;
 }
 const call = async <T>(method: string, args: Record<string, unknown> = {}) => postMethod<T>(await api(method), args);
+
+/** 没做成时说哪一句：没连上网说网络，别的同全站。 */
+export const remoteError = (error: unknown) => (transientError(error) ? rc.reason.network : shownError(error));
 
 export type Role = "host" | "phone" | "";
 

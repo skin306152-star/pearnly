@@ -956,6 +956,7 @@
   --cc-remote-qr-ink: #000000;    /* CC 自定：二维码的码 */
   --cc-remote-progress-w: 280px;  /* CC 自定：远程控制组件下载进度条最宽 */
   --cc-remote-row-h: 60px;        /* CC 自定：设备、文件列表加载时一行占位的高 */
+  --cc-remote-transfers-h: 240px; /* CC 自定：文件里「正在传」那一块最高，再多就在里面滚 */
   --cc-remote-stage-bg: #000000;  /* CC 自定：远程画面四周的底色（同视频播放器） */
   --cc-task-skeleton-h: 80px;     /* 现有值·CC 自定：定时任务列表加载时一张占位卡的高（B4 补登） */
   /* 提示框的小箭头（components/ui/tooltip.tsx，B2 补登：组件库模板带的 10 的方块转 45° 露出一角） */
@@ -3107,6 +3108,8 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   .cc-remote-stage > canvas { position: absolute; }
   .cc-remote-stage > canvas[hidden] { display: none; }
   .cc-remote-wait { position: absolute; inset: 0; border: 0; border-radius: 0; background: var(--cc-bg-app); touch-action: auto; }
+  /* 重连时留着最后一帧，上面盖一层 */
+  .cc-remote-wait[data-over] { background: color-mix(in srgb, var(--cc-bg-app) 85%, transparent); }
   .cc-remote-typing { position: absolute; bottom: 0; inset-inline-start: 0; width: var(--cc-hairline); height: var(--cc-hairline); padding: 0; opacity: 0; resize: none; pointer-events: none; font-size: var(--cc-text-subhead); }
   .cc-remote-bar { display: flex; align-items: center; gap: var(--cc-space-4); padding: var(--cc-space-4) var(--cc-space-12) max(var(--cc-space-4), env(safe-area-inset-bottom)); border-top: var(--cc-hairline) solid var(--cc-line); }
   .cc-remote-bar .cc-icon-btn[aria-pressed="true"] { background: var(--cc-bg-selected); color: var(--cc-ink); }
@@ -3131,7 +3134,7 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   .cc-remote-panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--cc-space-8) var(--cc-space-8) max(var(--cc-space-16), env(safe-area-inset-bottom)); }
   .cc-remote-panel[hidden] { display: none; }
   .cc-remote-again { display: flex; align-items: center; gap: var(--cc-space-8); padding: var(--cc-space-8) var(--cc-space-16); border-bottom: var(--cc-hairline) solid var(--cc-line); color: var(--cc-ink-2); font-size: var(--cc-row-font); }
-  .cc-remote-transfers { flex-shrink: 0; max-height: 40%; overflow-y: auto; border-bottom: var(--cc-hairline) solid var(--cc-line); }
+  .cc-remote-transfers { flex-shrink: 0; max-height: var(--cc-remote-transfers-h); overflow-y: auto; border-bottom: var(--cc-hairline) solid var(--cc-line); }
   .cc-remote-transfer { display: flex; align-items: center; gap: var(--cc-space-12); padding: var(--cc-space-8) var(--cc-space-8) var(--cc-space-8) var(--cc-space-16); font-size: var(--cc-row-font); }
   .cc-remote-transfer > svg { flex-shrink: 0; width: var(--cc-icon-sm); height: var(--cc-icon-sm); color: var(--cc-ink-3); }
   .cc-remote-transfer-note { color: var(--cc-ink-3); font-size: var(--cc-text-footnote); font-variant-numeric: tabular-nums; }

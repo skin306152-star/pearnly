@@ -16,9 +16,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { rc, t } from "@/i18n";
 import { reportCaught } from "@/lib/caught";
 import { type Desktop, desktop } from "@/lib/desktop";
-import { shownError, SiteError } from "@/lib/frappe";
+import { SiteError } from "@/lib/frappe";
 import { isConnected, onConnectionChange, onSiteEvent } from "@/lib/managed-agents/realtime";
-import { hostCode, hostDisable, hostDisconnect, hostEnable, type HostSite, hostSite, type HostState, hostState, hostUnlink, REMOTE_EVENT } from "@/lib/remote";
+import { hostCode, hostDisable, hostDisconnect, hostEnable, type HostSite, hostSite, type HostState, hostState, hostUnlink, REMOTE_EVENT, remoteError } from "@/lib/remote";
 import { formatWhen } from "@/lib/when";
 
 const WAIT_MS = 4000;
@@ -43,7 +43,7 @@ export function RemoteHostPage() {
       if (now.status === "on") setSite(await hostSite());
       setUnread(null);
     } catch (e) { reportCaught(e, "remote");
-      setUnread({ text: shownError(e), refused: e instanceof SiteError });
+      setUnread({ text: remoteError(e), refused: e instanceof SiteError });
     }
   }, []);
   useEffect(() => {
@@ -69,7 +69,7 @@ export function RemoteHostPage() {
       const done = await work();
       if (done && !done.ok) setError(rc.fail[done.code ?? "failed"] ?? rc.fail.failed);
     } catch (e) { reportCaught(e, "remote");
-      setError(shownError(e));
+      setError(remoteError(e));
     } finally {
       setBusy(false);
       void reload();
@@ -85,7 +85,7 @@ export function RemoteHostPage() {
           <h1 className="cc-page-title">{rc.title}</h1>
           {on && (
             <>
-              {!active && (
+              {!active && !unread && (
                 <span className="cc-status-line text-body" data-status={local?.status === "on" ? "online" : "attention"}>
                   <span className="cc-status-dot" />
                   {local?.status === "on" ? rc.ready : rc.stopped}
@@ -195,7 +195,7 @@ function LinkCode({ linked, onWait }: { linked: number; onWait: () => void }) {
       setState("ready");
     } catch (e) { reportCaught(e, "remote");
       if (mine !== latest.current) return;
-      setWhy(e instanceof SiteError ? e.message : shownError(e));
+      setWhy(e instanceof SiteError ? e.message : remoteError(e));
       setState("failed");
     }
   }, []);

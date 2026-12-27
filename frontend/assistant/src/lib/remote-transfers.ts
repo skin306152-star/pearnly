@@ -3,7 +3,7 @@
 // 上传在电脑上先写成旁边的半截文件，写齐才换成正式名字，所以替换原文件时不会把它写坏一半。
 import { rc, t } from "@/i18n";
 import { reportCaught } from "./caught";
-import { LinkLost, PART, RemoteFailure, type RemoteLink } from "./remote-link";
+import { LinkLost, PART, RemoteFailure, type RemoteLink, unexpected } from "./remote-link";
 
 export type TransferState = "waiting" | "moving" | "paused" | "failed" | "done";
 export type Transfer = { id: string; kind: "up" | "down"; name: string; path: string; size: number; done: number; state: TransferState; problem: string };
@@ -18,10 +18,7 @@ const WINDOWS_ERRORS: Record<string, keyof typeof rc.fileFail> = { 2: "gone", 3:
 /** 电脑给的原因说成一句话；认不出的只说通用一句，不把英文原文给人看。 */
 export function failureText(error: unknown): string {
   if (error instanceof LinkLost) return rc.reason.lost;
-  if (!(error instanceof RemoteFailure)) {
-    reportCaught(error, "remote");
-    return t("somethingWrong");
-  }
+  if (!(error instanceof RemoteFailure)) return t("somethingWrong");
   const number = /os error (\d+)/.exec(error.message)?.[1] ?? "";
   if (WINDOWS_ERRORS[number]) return rc.fileFail[WINDOWS_ERRORS[number]];
   if (error.message) console.debug("[cc] remote computer said:", error.message);
@@ -102,7 +99,9 @@ export class Transfers {
     this.listeners.forEach((listener) => listener());
   }
   private clean(job: Job) {
-    if (job.kind === "up" && job.done) void this.link?.remove(job.path + PART, false).catch(() => undefined); // K1-ok: 半截文件可能还没建出来
+    if (job.kind === "up" && job.done) void this.link?.remove(job.path + PART, false).catch((error: unknown) => {
+      if (unexpected(error)) reportCaught(error, "remote"); // 半截文件可能还没建出来
+    });
   }
 
   private async run() {
@@ -119,6 +118,7 @@ export class Transfers {
           this.change(job.id, { state: "done", done: job.size });
           job.onDone?.();
         } catch (error) {
+          if (unexpected(error)) reportCaught(error, "remote");
           if (job.stopped) this.clean(job);
           else if (error instanceof LinkLost) {
             this.change(job.id, { state: "paused" });

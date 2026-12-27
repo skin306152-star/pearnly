@@ -67,6 +67,8 @@ const toText = (bytes: Uint8Array) => {
 export class RemoteFailure extends Error {}
 /** 连接断了，这件没做完。 */
 export class LinkLost extends Error {}
+/** 不是电脑说的原因、也不是断线：是我们自己出错，要回传。 */
+export const unexpected = (error: unknown) => !(error instanceof RemoteFailure || error instanceof LinkLost);
 
 export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): Promise<RemoteLink> {
   let canvas: HTMLCanvasElement | null = null;
@@ -285,7 +287,10 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
         total = Number(event.total_bytes ?? 0);
         data(toBytes(String(event.data_b64 ?? "")));
         if (event.done) finish();
-      }, (fail) => void ask({ op: "download", transfer_id: id, path, offset, max_bytes }).catch(fail));
+      }, (fail) => void ask({ op: "download", transfer_id: id, path, offset, max_bytes }).catch((error: unknown) => {
+        if (unexpected(error)) reportCaught(error, "remote");
+        fail(error);
+      }));
       await whole;
       return total;
     },
@@ -297,7 +302,9 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
         throw error;
       }
     },
-    stopTransfer: (id) => void ask({ op: "cancel_transfer", transfer_id: id }).catch(() => undefined), // K1-ok: 取消只是请电脑别再传，这边已经不等它了
+    stopTransfer: (id) => void ask({ op: "cancel_transfer", transfer_id: id }).catch((error: unknown) => {
+      if (unexpected(error)) reportCaught(error, "remote"); // 取消只是请电脑别再传，这边已经不等它了
+    }),
     terminal: (cols, rows, output, closed) =>
       new Promise((resolve, reject) => {
         if (over) return reject(new LinkLost());

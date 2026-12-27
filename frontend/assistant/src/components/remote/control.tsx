@@ -76,6 +76,8 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
     let waiting = false, stopped = "", away = false;
     resuming.current = false;
     if (!had.current) failingFrom.current ||= Date.now(); // 第一次进来：从点下去算起
+    /** 真的连稳了（有画面，或撑过一拍）才重新计时：一连上就断的线路不会没完没了地重连。 */
+    const steady = () => (tries.current = failingFrom.current = 0);
     const drop = () => {
       mine?.close();
       setLink(null);
@@ -114,6 +116,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
         mine = await openLink(made.offer, made.relay, {
           onPicture: () => {
             clearTimeout(picture);
+            steady();
             setPhase({ kind: "on" });
           },
           onSize: () => setVersion((n) => n + 1),
@@ -126,14 +129,12 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
         if (abort.signal.aborted) return mine.close();
         if (!had.current) setSince(Date.now());
         had.current = true;
-        tries.current = 0;
-        failingFrom.current = 0;
         setLink(mine);
         transfers.use(mine);
         // 直接进文件、终端的不用等画面
         if (start) setPhase({ kind: "on" });
         else picture = setTimeout(() => gone("no_picture"), PICTURE_MS);
-        timer = setInterval(() => void allowed(), ALIVE_MS);
+        timer = setInterval(() => (steady(), void allowed()), ALIVE_MS);
       } catch (e) {
         if (abort.signal.aborted) return;
         if (e instanceof ConnectError && !(had.current && PASSING.has(e.reason))) return gone(e.reason);
@@ -285,9 +286,9 @@ export function RemoteScreen({ name, phase, link, version, rtt, since, transfers
       <DialogHeading className="sr-only">{`${rc.title} ${name}`}</DialogHeading>
       <div className="cc-remote-main">
       <div ref={stage} className="cc-remote-stage">
-        <canvas ref={canvas} aria-label={`${rc.screen} ${name}`} hidden={!on} />
+        <canvas ref={canvas} aria-label={`${rc.screen} ${name}`} hidden={!on && !(phase.kind === "reconnecting" && shown.current)} />
         {!on && (
-          <Empty className="cc-remote-wait" role="status">
+          <Empty className="cc-remote-wait" role="status" data-over={phase.kind === "reconnecting" && shown.current ? "" : undefined}>
             {!failed && <Spinner />}
             <EmptyHeader>
               <EmptyTitle>{phase.kind === "failed" ? rc.reason[phase.reason] ?? rc.reason.no_answer : phase.kind === "reconnecting" ? rc.reconnecting : rc.connecting}</EmptyTitle>

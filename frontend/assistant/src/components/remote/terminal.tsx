@@ -8,7 +8,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { rc, REMOTE_KEYS, t } from "@/i18n";
-import { LinkLost, type RemoteLink, type TerminalPipe } from "@/lib/remote-link";
+import { reportCaught } from "@/lib/caught";
+import { LinkLost, type RemoteLink, type TerminalPipe, unexpected } from "@/lib/remote-link";
 import { failureText } from "@/lib/remote-transfers";
 
 // 连接断了以后屏幕上原来的字留着；连上了开一个新的终端（原来那个随连接结束了），并在屏幕上写明
@@ -57,7 +58,10 @@ export default function RemoteTerminal({ link, hidden, onClose }: { link: Remote
       opened.current = true;
       pipe.current = made;
       term.focus();
-    }).catch((e: unknown) => alive && !(e instanceof LinkLost) && setProblem(failureText(e)));
+    }).catch((e: unknown) => {
+      if (unexpected(e)) reportCaught(e, "remote");
+      if (alive && !(e instanceof LinkLost)) setProblem(failureText(e));
+    });
     return () => {
       alive = false;
       pipe.current?.close();

@@ -14,7 +14,8 @@ import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { rc, t } from "@/i18n";
-import { type Entry, type Folder, LinkLost, type RemoteLink } from "@/lib/remote-link";
+import { reportCaught } from "@/lib/caught";
+import { type Entry, type Folder, LinkLost, type RemoteLink, unexpected } from "@/lib/remote-link";
 import { failureText, type Transfer, type Transfers } from "@/lib/remote-transfers";
 import { formatWhen } from "@/lib/when";
 
@@ -52,6 +53,7 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
       setFolder(found);
       setProblem("");
     } catch (e) {
+      if (unexpected(e)) reportCaught(e, "remote");
       if (mine !== latest.current || e instanceof LinkLost) return;
       setProblem(failureText(e));
       setUnread(path);
@@ -72,6 +74,7 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
       await open(here);
       return "";
     } catch (e) {
+      if (unexpected(e)) reportCaught(e, "remote");
       return failureText(e);
     }
   };
@@ -163,7 +166,7 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
 /** 一件在传的：多大、传到哪、停在什么原因；失败了重试从断的地方接着。 */
 function TransferRow({ item, transfers }: { item: Transfer; transfers: Transfers }) {
   const over = item.state === "done" || item.state === "failed";
-  const said = item.state === "failed" ? item.problem : item.state === "paused" ? rc.reconnecting : item.state === "waiting" ? rc.waiting : item.state === "done" ? (item.kind === "up" ? rc.uploaded : rc.downloaded) : "";
+  const said = item.state === "failed" ? item.problem : item.state === "waiting" ? rc.waiting : item.state === "done" ? (item.kind === "up" ? rc.uploaded : rc.downloaded) : "";
   return (
     <div className="cc-remote-transfer" data-state={item.state} data-kind={item.kind}>
       {item.state === "done" ? <CheckIcon /> : item.kind === "up" ? <ArrowUpIcon /> : <ArrowDownIcon />}
