@@ -76,6 +76,22 @@ frappe.provide("frappe.pearnly");
 				});
 		};
 	}
+	// 手机那条（调手机自己的相机应用）照官方的走，只补两处官方没管的：
+	// · 它加进页面的文件框没真的藏起来（那个样式只在自动补全框里有效），取消拍照又不删，留着把整页挤坏，只能刷新、填的全丢（D-158）；
+	// · 系统相机权限被拒后点了没反应：给同一套第 ③ 步提示（D-157）。人回来以后要自己再点：没有点按，浏览器不让网页开相机应用。
+	if (frappe.ui?.Capture?.prototype?.show_for_mobile) {
+		const shoot = frappe.ui.Capture.prototype.show_for_mobile;
+		frappe.ui.Capture.prototype.show_for_mobile = function () {
+			const refused = reason => frappe.msgprint({ message: text_of(reason), indicator: "orange" });
+			this.pearnly_unwatch?.();
+			shoot.call(this);
+			const input = this.input;
+			if (!input) return;
+			input.style.display = "none";
+			this.pearnly_unwatch = scan().on_no_camera(input, refused);
+			input.addEventListener("cancel", () => { input.remove(); if (this.input === input) this.input = null; });
+		};
+	}
 	p.scan_reader = ({ host, kind = "all", on_result, on_error, on_waiting, on_started }) => {
 		const stage = () => $(host).find(".pearnly-scan-stage");
 		const reader = scan().reader({ video: $(host).find("video").get(0), kind, on_result, on_error, on_waiting, on_started,

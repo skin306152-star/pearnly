@@ -287,6 +287,29 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
     assert.deepEqual(shown, ['second']);
   }
   console.log('PASS desktop photo capture failures use the same settings hint, and allowing the camera carries on');
+  // 手机「摄像头」：官方加进页面的文件框真的藏起来、取消就删（D-158，留着会把整页挤坏）；相机没开起来给第 ③ 步提示，人在相机里按返回的不给（D-157）
+  for (const [ua, covered, said] of [['Mozilla/5.0 (Linux; Android 13) Chrome/141', 0, 'common.scan.denied_android'], ['Mozilla/5.0 (Linux; Android 13; wv) Line/26.20.0 LIFF', 0, 'common.scan.in_line_android'],
+    ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 900, ''], ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/18.7 Mobile/15E148 Safari/604.1', 0, ''], ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 'photo', '']]) {
+    const inputs = [];
+    class Phone {
+      show_for_mobile() {
+        const input = Object.assign(new EventTarget(), { style: {}, there: true, remove() { this.there = false; } });
+        inputs.push(input); this.input = input;
+      }
+    }
+    const page = fixture({ ua, capture: Phone });
+    const one = new Phone();
+    for (let round = 1; round <= 3; round++) {
+      one.show_for_mobile();
+      assert.equal(one.input.style.display, 'none');
+      if (covered === 900) { page.page.visibilityState = 'hidden'; page.come_back(); await new Promise(resolve => setTimeout(resolve, 750)); page.page.visibilityState = 'visible'; page.come_back(); }
+      one.input.dispatchEvent(new Event(covered === 'photo' ? 'change' : 'cancel'));
+      assert.deepEqual(page.messages.map(one => one.message), said ? Array(round).fill(said) : []);
+      if (covered === 'photo') break;
+      assert.equal(one.input, null); assert.equal(inputs.filter(input => input.there).length, 0, 'nothing is left in the page');
+    }
+  }
+  console.log('PASS the phone camera leaves nothing behind when it is cancelled, and says where to allow it when it did not open');
   console.log('PASS two-frame decode, exact QR, pause/resume, torch, stream cleanup and late permission cancellation');
   console.log('PASS decoder format propagation, numeric QR and mixed-format stability');
   console.log('PASS read-time feedback is silent (flash + vibrate only), mute stops the vibration, result sound is submit/error');
