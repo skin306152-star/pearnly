@@ -419,3 +419,11 @@ reason = "远程画面的连接与解码：要真的中转与电脑上的被控�
 [[file]]
 file = "frontend/assistant/src/lib/remote-transfers.ts"
 reason = "远程传文件：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验，真 Windows 与真手机另有实机清单（docs/work/2026-12-27-cc-remote-评估.md 第 17 节）"
+
+[[file]]
+file = "frontend/assistant/src/lib/remote-pace.ts"
+reason = "远程画面什么时候停、降、断开：要连上真的电脑、按几分钟到半小时计，回归实验室没有被控组件；规则由 tests/test_assistant_ui.py 的 test_remote_picture_only_flows_while_someone_is_there 离线守住，三星 + Windows 实机验过"
+
+[[file]]
+file = "frontend/assistant/src/lib/remote-typing.ts"
+reason = "远程打字怎么从手机键盘变成按键：要连上真的电脑、按几分钟到半小时计，回归实验室没有被控组件；规则由 tests/test_assistant_ui.py 的 test_remote_typing_sends_while_the_word_is_still_being_composed 离线守住，三星 + Windows 实机验过"
