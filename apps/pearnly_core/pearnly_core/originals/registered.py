@@ -215,6 +215,17 @@ class RegisteredFile:
         heic.convert_file(self)  # 官方的 before_insert 里就存盘了，要赶在它前面
         return super().before_insert()
 
+    def save_file(self, *args, **kwargs):
+        try:
+            return super().save_file(*args, **kwargs)
+        except (frappe.ValidationError, frappe.PermissionError):
+            raise  # 业务上的拒绝照原话
+        except Exception:
+            from pearnly_core.desk import heic
+
+            heic.refuse_broken(self)  # 是坏图就换成给人看的那句；不是的照原样抛
+            raise
+
     def on_trash(self):
         found = entry(self) if NAME.fullmatch(self.file_name or "") else None
         shared = found and (self.flags.get("original_deleted") or _shared(self))

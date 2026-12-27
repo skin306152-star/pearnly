@@ -103,32 +103,58 @@ class Heic(unittest.TestCase):
         File().before_insert()
         self.assertEqual(stored, [("IMG_0001.jpg", b"\xff\xd8\xff")])
 
-    def test_a_broken_jpeg_is_refused_in_words_before_the_framework_opens_it(self):
-        """D-156：框架存 .jpg 前先去 EXIF，坏图在那里抛 PIL 的错，页面上是「500 上传出错」；要在它前面用那句话退。"""
+    def test_a_broken_jpeg_is_refused_in_words_and_a_good_one_is_not_touched(self):
+        """D-156：框架存 .jpg 前先去 EXIF，坏图在那里抛 PIL 的错，页面上是「500 上传出错」；换成那句话。好图、别的错一概照旧。"""
         from PIL import Image
+
+        from frappe.utils.image import strip_exif_data
+        from pearnly_core.originals.registered import RegisteredFile
 
         out, exif = io.BytesIO(), Image.Exif()
         exif[0x0112] = 6
         Image.effect_noise((64, 48), 60).save(out, "JPEG", exif=exif)
-        turned = out.getvalue()  # 手机竖拍：带方向，框架会转正后存
-        with patch.object(heic.frappe, "get_system_settings", lambda key: 1), patch.object(heic.frappe, "clear_messages") as cleared:
-            for content, decode in ((b"not a picture", False), (base64.b64encode(b"broken").decode(), True), (turned[:-400], False)):
+        turned, kept = out.getvalue(), []  # 手机竖拍：带方向，框架会转正后存
+
+        class Native:
+            wrong = None
+
+            def __init__(self, content, file_name="IMG_1.JPG"):
+                self._content, self.file_name = content, file_name
+
+            def save_file(self, content=None, decode=False):
+                if self.wrong:
+                    raise self.wrong
+                kept.append(strip_exif_data(self._content, "image/jpeg"))
+
+        class File(RegisteredFile, Native):
+            pass
+
+        with patch.object(heic.frappe, "clear_messages") as cleared:
+            for broken in (b"not a picture", turned[:-400]):
                 with self.assertRaises(frappe.ValidationError) as caught:
-                    heic.convert_file(SimpleNamespace(content=content, decode=decode, file_name="IMG_1.JPG"))
+                    File(broken).save_file()
                 self.assertIn("JPEG", str(caught.exception))
-            self.assertEqual(cleared.call_count, 3)  # 上传时先压缩过的，框架会留一句 PIL 的英文，不带给人看
-            good = SimpleNamespace(content=turned, decode=False, file_name="IMG_1.jpg")
-            heic.convert_file(good)
-            with Image.open(io.BytesIO(good.content)) as image:
-                self.assertEqual((image.format, image.size, dict(image.getexif())), ("JPEG", (48, 64), {}))
-            for name in ("broken.png", "note.txt"):  # 框架不打开的照旧
-                other = SimpleNamespace(content=b"not a picture", decode=False, file_name=name)
-                heic.convert_file(other)
-                self.assertEqual(other.content, b"not a picture")
-        with patch.object(heic.frappe, "get_system_settings", lambda key: 0):  # 站点关了去 EXIF：框架不打开，照旧
-            kept = SimpleNamespace(content=b"not a picture", decode=False, file_name="a.jpg")
-            heic.convert_file(kept)
-            self.assertEqual(kept.content, b"not a picture")
+            self.assertEqual(cleared.call_count, 2)  # 上传时先压缩过的，框架会留一句 PIL 的英文，不带给人看
+        good = File(turned)
+        good.save_file()
+        self.assertEqual((good._content, len(kept)), (turned, 1))
+        for wrong, content, name in ((OSError("disk full"), turned, "a.jpg"), (frappe.PermissionError("no"), b"broken", "a.jpg"), (OSError("x"), b"broken", "a.png")):
+            one = File(content, name)
+            one.wrong = wrong
+            with self.assertRaises(type(wrong)) as caught:
+                one.save_file()
+            self.assertIs(caught.exception, wrong)
+
+    def test_an_original_keeps_every_byte_until_the_product_stores_it(self):
+        """Cowork 原件要连 EXIF 原样留着（`files.guard._save_original`）：共用层在它前面不碰内容（12-28 集成审查）。"""
+        from PIL import Image
+
+        out, exif = io.BytesIO(), Image.Exif()
+        exif[270] = "Synthetic evidence"
+        Image.new("RGB", (20, 20)).save(out, "JPEG", exif=exif)
+        doc = SimpleNamespace(content=out.getvalue(), decode=False, file_name="CWS-1.jpg")
+        heic.convert_file(doc)
+        self.assertEqual((doc.content, doc.file_name), (out.getvalue(), "CWS-1.jpg"))
 
     def test_only_pictures_a_page_can_show_are_viewable(self):
         from PIL import Image
