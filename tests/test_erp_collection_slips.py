@@ -126,6 +126,12 @@ class Slips(unittest.TestCase):
         self.assertEqual(sheets["Payments"][0], ("Collection", "Prefix", "Collection Method", "Amount"))
         self.assertEqual(sheets["Payments"][1:], [(item.name, one.prefix, one.type_name, one.amount) for item in ROWS for one in PAYMENTS[item.name]])
 
+    def test_a_control_character_does_not_stop_the_archive(self):
+        with patch.dict(INVOICES, {"COL1": [("IV1\x0b", None, 1, 1, "S\x001")]}):
+            sheets = self.lines({"q": "a\x0bb"})
+        self.assertEqual((sheets["Invoices"][1][1], sheets["Invoices"][1][5]), ("IV1", "S1"))
+        self.assertIn(("Search", "ab"), [(line[0], line[2]) for line in sheets["Collection List"]])
+
     def test_the_amounts_add_up_to_the_cent(self):
         rows = [row(f"C{n}", cash=0.1, total=0.1) for n in range(3)]
         self.assertEqual(V._by_method(rows, {item.name: [] for item in rows}), [["Cash", 3, 0, Decimal("0.3")]])

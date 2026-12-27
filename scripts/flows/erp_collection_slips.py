@@ -45,6 +45,7 @@ ROWS = {
     "managers": ("2026-02-12", "2026-02-12 08:00:00", MANAGER, "RET7", 0, 1, "written"),
 }
 OWN = [key for key, row in ROWS.items() if row[2] == COLLECTOR]
+TEMPLATE = "{{ 6*7 }}<b>x</b>"  # 搜索的字在弹窗里原样写出，不当模板也不当网页执行
 BULK_DAY, BULK = "2026-02-20", 1200
 # 三张表的列（zh）：清单含原「导出」的 16 列（其中「附件」在清单里叫「凭证张数」），另两张与原来一字不差
 COLUMNS = {
@@ -200,9 +201,9 @@ await clear('pearnly-collections'); await pick('pearnly-collections','ERP Collec
 if({json.dumps(search)}) await listed(()=>day(P().q,{json.dumps(search)}));
 await sleep(1000); await idle(); const rows=last();
 const d=await open(); if(!d) return {{error:'no dialog'}};
-const sent=values(d), said=d.fields_dict.listed?d.fields_dict.listed.$wrapper[0].innerText.trim():'', wide=document.documentElement.scrollWidth<=window.innerWidth+1;
+const sent=values(d), written=d.fields_dict.listed?d.fields_dict.listed.$wrapper[0].innerText.trim():'', wide=document.documentElement.scrollWidth<=window.innerWidth+1;
 const out=await pack(d); if(d.display) d.hide(); await sleep(500);
-if({json.dumps(search)}) await listed(()=>day(P().q,'')); await clear('pearnly-collections'); return {{sent,said,wide,rows,...out}};"""
+if({json.dumps(search)}) await listed(()=>day(P().q,'')); await clear('pearnly-collections'); return {{sent,written,wide,rows,...out}};"""
 
 
 def _listed_steps(params):
@@ -211,6 +212,7 @@ def _listed_steps(params):
     return {
         "列表只看失败的": (("=", "failed", ""), ["状态: 失败"], ["unwritten"]),
         "列表搜单号且不看失败的": (("!=", "failed", number), [f"搜索: {number}", "状态: ≠ 失败"], ["two"]),
+        "列表搜的字像模板": (("!=", "failed", TEMPLATE), [f"搜索: {TEMPLATE}", "状态: ≠ 失败"], []),
     }
 
 
@@ -348,9 +350,9 @@ def judge(params, results, camera_code=None):
     for step, (_chosen, said, keys) in listed_steps.items():
         got = seen.get(step, {})
         checks.append({"case": f"{step}: the dialog says what the list is narrowed by and starts from the same dates and collector", "seen":
-                       {k: got.get(k) for k in ("sent", "said", "wide", "rows")}, "ok": got.get("said") == "\n".join(said) and mine(got.get("rows")) == keys
+                       {k: got.get(k) for k in ("sent", "written", "wide", "rows")}, "ok": got.get("written") == "\n".join(said) and mine(got.get("rows")) == keys
                        and got.get("sent") == ["", "", "", "", "all"] and got.get("wide") is True})
-    for step, keys in {**{step: keys for step, (_changes, keys) in PACKS.items()}, **{step: row[2] for step, row in listed_steps.items()}}.items():
+    for step, keys in {**{step: keys for step, (_changes, keys) in PACKS.items()}, **{step: row[2] for step, row in listed_steps.items() if row[2]}}.items():
         got, detail, ok = seen.get(step, {}), {}, False
         try:
             pack = zipfile.ZipFile(io.BytesIO(base64.b64decode(got.get("b64") or "")))
@@ -496,7 +498,7 @@ print(json.dumps({{"jobs": [[row.user, row.status] for row in new], "refused": r
 """)
     return _people(lab, manifest, params) + [
         {"case": "one finished job per archive, the collector's own, none for the empty choice", "seen": out["jobs"],
-         "ok": out["jobs"] == [[COLLECTOR, "done"]] * (len(PACKS) + len(_listed_steps(params)))},
+         "ok": out["jobs"] == [[COLLECTOR, "done"]] * (len(PACKS) + sum(1 for row in _listed_steps(params).values() if row[2]))},
         {"case": "someone without collections cannot list collectors, count or download, and nobody else gets a finished archive by its number", "seen": out["refused"],
          "ok": set(out["refused"].values()) == {"refused"}},
     ]
