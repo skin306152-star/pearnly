@@ -24,6 +24,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import line
+from pearnly_core.desk import text_search
 from pearnly_core.line_ui import pick
 from pearnly_core.line_ui.labels import fit_lines, typed_number
 
@@ -866,7 +867,8 @@ def search(line_user_id, user, text, reply_token) -> bool:
     _turn(asking)
     # 抬头写找到的总数：只多取了一件（`_products` 12 + 1）、不知道总数时写「12+」
     text = pick.results(_("Found {0}. Tap the number to choose:").format(f"{len(found)}+" if more else len(found)),
-                        [row[1] for row in found], more, _("Too many matches; type a few more letters to narrow it down"))
+                        [row[1] for row in found], more, _("Too many matches; type a few more letters to narrow it down"),
+                        note=_(pick.SIMILAR) if text_search.near(found, wanted, lambda row: (row[1],)) else "")
     extra = {"i": asking.get("i")} if step == "pick" else {}
     question = _list(asking, text, {"pick": "o", "warehouse": "w"}[step], [row[0] for row in found],
                      [str(index) for index in range(1, len(found) + 1)], **extra)

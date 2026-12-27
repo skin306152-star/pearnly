@@ -420,6 +420,8 @@ def search(payload, text) -> list | None:
 
 
 def _found(asking, text) -> list:
+    from pearnly_core.desk import text_search
+
     wanted = str(text).strip()
     row = asking["rows"][asking["i"]]
     if row.get("kind") == "location":
@@ -437,7 +439,8 @@ def _found(asking, text) -> list:
     # 抬头写找到的总数：只多取了一件（12 + 1）、不知道总数时写「12+」
     # 抬头「找到 N 个物料」（用户 12-18 同意；原来借用账套搜索那条写成「个账套」）
     text = pick.results(_("Found {0} items. Tap the number to choose:").format(f"{len(options)}+" if more else len(options)),
-                        asking["offered_labels"], more, _("Too many matches; type a few more letters to narrow it down"))
+                        asking["offered_labels"], more, _("Too many matches; type a few more letters to narrow it down"),
+                        note=_(pick.SIMILAR) if text_search.near(options, wanted, lambda row: (row.get("code"), row.get("name"))) else "")
     return [_message(text, [_button(str(index), v="o", i=asking["i"], k=index - 1)
                                          for index in range(1, len(options) + 1)])]
 

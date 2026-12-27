@@ -1423,6 +1423,18 @@ class LineItems(LineItemsBase):
                          [("service", None), ("goods", "P-9")])
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
 
+    def test_items_found_only_by_forgiving_a_letter_are_said_to_be_similar(self):
+        """12-27 D-137：「选已有物料」搜到的都是错一个字才对上的，上面写明、不替人选；有真对得上的不写。"""
+        self.add("LI-1", [self.row(), self.row()], warehouse="WH-1")
+        self.begin("LI-1")
+        self.tap("a=erp_item&v=each&n=LI-1")
+        self.tap("a=erp_item&v=pick&n=LI-1&i=0")
+        with patch.object(self.items, "_products", return_value=[("P-9", "PP01 Copy paper", False)]):
+            self.say("copypapr")
+            self.assertEqual(self.replies[-1][0]["text"].splitlines()[0], "No exact match. Similar names:")
+            self.say("paper")
+            self.assertNotIn("Similar names", self.replies[-1][0]["text"])
+
     def test_pick_lists_up_to_twelve_items_and_asks_to_type_from_thirteen(self):
         """12-18「超过 12 个才让输入匹配」：点「选已有物料」先取这家公司的物料 13 件判多少，不超过 12 件直接列序号按钮（点、打序号都行），
         13 件起才请打字。"""
