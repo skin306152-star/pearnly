@@ -3,12 +3,13 @@
 租户管理员打开首页（记录明细）：
 - 页头「订阅与充值」→ 二级页：显示的余额就是计费服务里的余额；
 - 二级页「选择套餐」→ 原生弹窗选一个和当前不同的套餐 →「订阅」→ 计费服务里当前套餐是它、余额少了它的月费；
-- 二级页「充值」→ 弹窗填金额、付款人、经原生上传框交一张转账凭证 →「提交」→ 充值记录里多一条待审核、金额是填的（余额不变：要等平台审核）；
+- 二级页「充值」→ 弹窗填金额、付款人、经原生上传框交一张转账凭证（iPhone 的 HEIC，存下来是 JPEG）→「提交」→ 充值记录里多一条待审核、金额是填的（余额不变：要等平台审核）；
 - 回明细，类型切到「充值」，勾上刚提交的那条 → 页头变「删除」→ 确认 → 充值记录里没有它了。
 实验室计费是本机控制面（`scripts/regression/lab_billing.py`）；cleanup 在控制面按正式审核函数补回扣掉的月费，余额回到跑之前。
 """
 from __future__ import annotations
 
+import base64
 import json
 import sys
 import uuid
@@ -20,6 +21,7 @@ from erp_lib import JS, js_value  # noqa: E402
 
 TITLE = "首页订阅与充值：余额、选择套餐、充值申请、明细删除"
 CONTROL = "control.regression.localhost"
+HEIC = base64.b64encode((Path(__file__).resolve().parents[2] / "tests/fixtures/synthetic-64x48.heic").read_bytes()).decode()
 NOTE = "Regression flow refund of the subscription fee; no real transfer"
 
 
@@ -93,13 +95,13 @@ await billing();
 const via=await action(t('home.topup')); if(!via) return {{error:'no topup button'}};
 const d=await dlg(); if(!d) return {{error:'no topup dialog'}};
 await d.set_values({{amount_thb: {params['amount']}, payer_name: {js_value(params['payer'])}}}); await sleep(300);
-// 转账凭证（服务端必收）：点「上传转账凭证」，在框架原生上传框里放一张 1×1 的 PNG、点上传
+// 转账凭证（服务端必收）：点「上传转账凭证」，在框架原生上传框里放一张 iPhone 照片（HEIC，服务端转成 JPEG，D-156）、点上传
 d.fields_dict.upload.$input.click();
 const up=await until(()=>[...document.querySelectorAll('.modal.show')].find(m=>m.querySelector('input[type=file]')), 15000);
 if(!up) return {{error:'no slip uploader'}};
-const raw=atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+const raw=atob('{HEIC}');
 const bytes=new Uint8Array(raw.length); for(let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i);
-const box=up.querySelector('input[type=file]'); const dt=new DataTransfer(); dt.items.add(new File([bytes],'slip.png',{{type:'image/png'}}));
+const box=up.querySelector('input[type=file]'); const dt=new DataTransfer(); dt.items.add(new File([bytes],'slip.heic',{{type:'image/heic'}}));
 box.files=dt.files; box.dispatchEvent(new Event('change',{{bubbles:true}})); await sleep(600);
 const send=await until(()=>[...up.querySelectorAll('.modal-footer .btn-primary')].find(b=>b.offsetParent&&!b.disabled), 10000);
 if(!send) return {{error:'no upload button'}}; send.click();
@@ -140,9 +142,15 @@ def judge(params, results, camera_code=None):
 
 def verify(lab, manifest, params, camera_code=None):
     now = _home(lab, manifest)
+    slip = lab.python(manifest["site"], f"""
+name = frappe.get_all("File", filters={{"attached_to_doctype": "User", "attached_to_name": {_admin(manifest)!r}, "file_name": ["like", "transfer-slip%"]}}, order_by="creation desc", limit=1, pluck="name")
+doc = frappe.get_doc("File", name[0]) if name else None
+print(json.dumps([doc.file_name.rsplit(".", 1)[1], open(doc.get_full_path(), "rb").read(3).hex()] if doc else []))
+""")
     mine = [row for row in now["topups"] if abs(float(row[2]) - params["amount"]) < 0.005]
     return [
         {"case": "the chosen plan is active and its fee came off the balance", "saved": {"plan": now["plan"], "balance": now["balance"]},
          "ok": now["plan"] == params["plan"] and abs(float(now["balance"]) - (params["balance"] - params["fee"])) < 0.005},
+        {"case": "the iPhone photo of the slip is kept as a JPEG", "saved": slip, "ok": slip == ["jpg", "ffd8ff"]},
         {"case": "the deleted top-up request is gone from the records", "saved": mine, "ok": not mine},
     ]

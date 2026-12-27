@@ -259,7 +259,7 @@
 								allow_toggle_private: false,
 								make_attachments_public: false,
 								restrictions: {
-									allowed_file_types: [".jpg", ".jpeg", ".png", ".pdf"],
+									allowed_file_types: [".jpg", ".jpeg", ".png", ".pdf", ".heic", ".heif"],  // iPhone 照片服务端转成 JPEG
 									max_file_size: 10 * 1024 * 1024,
 								},
 								on_success(file) {
