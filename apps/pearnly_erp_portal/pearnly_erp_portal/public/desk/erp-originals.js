@@ -154,12 +154,28 @@
 	const LAYOUT = ["Section Break", "Column Break", "Tab Break", "HTML", "Button", "Table", "Attachment Gallery"];
 	const KEPT = ["request_id", "entry_mode", "ocr_complete", "ocr_failed", "ocr_hash", "ocr_review", "ocr_buyer", "party_several",
 		"source", "printed", "printed_tax", "slip_vat", "payment_ask", "split_lines", "due_shown"];
+	const NUMBERS = ["Currency", "Float", "Int", "Percent"];
 	p.form_draft = {
-		/** 一张小表单此刻的值，空着的也带（`get_values` 会丢掉空的，放回来就变成默认值了）；读不懂、必须填的数是 null（`p.trade.require_blank`）。 */
+		/** 一张小表单此刻的值，空着的也带（`get_values` 会丢掉空的，放回来就变成默认值了）。空着的数字格是 null：存空串的话放回时框架当 0 画出来，
+		 *  清空的税率就成了 0%。例外是 `NUMBER_FIELDS` 里不必填的（折扣、尾差……）：那几格的 null 是「读不懂、必须补填」（`p.trade.require_blank`），
+		 *  空着等于 0，照旧存空串。 */
 		values: form => Object.fromEntries(Object.values(form.fields_dict)
 			.filter(control => control.df.fieldname && control.get_value && !control.df.read_only && !LAYOUT.includes(control.df.fieldtype) && control.df.fieldname !== "entry_choice")
-			.map(({ df, $input }) => [df.fieldname, df.reqd && p.trade.NUMBER_FIELDS.includes(df.fieldname) && $input?.val() === ""
-				? null : (form.get_value(df.fieldname) ?? "")])),
+			.map(({ df, $input }) => {
+				const value = form.get_value(df.fieldname) ?? "";
+				const empty = NUMBERS.includes(df.fieldtype) && (value === "" || $input?.val() === "");
+				return [df.fieldname, empty && (df.reqd || !p.trade.NUMBER_FIELDS.includes(df.fieldname)) ? null : value];
+			})),
+		/** 把存着的值放回一张刚建好的弹窗：先等各格的默认值落定（Link 的默认值要服务端校验，没校验完时放回会被框架跳过、随后又被默认值盖掉，
+		 *  改过的分类就变回原来的），再放；空着的数字格用 null 才是空的。 */
+		put: async (form, values) => {
+			for (const [key, value] of Object.entries(values)) {
+				const control = form.fields_dict[key];
+				if (!control) continue;
+				for (let waited = 0; control.inside_change_event && waited < 10000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+				await form.set_value(key, value === "" && NUMBERS.includes(control.df.fieldtype) ? null : value);
+			}
+		},
 		/** `stock`：明细行上「入库 / 出库」那一格；`page`：哪一页（`new`、`line/<记录>`），放回时要对得上。 */
 		pack: (state, page, stock) => ({ page,
 			doc: { ...p.form_draft.values(state.form), attachments: state.attachments,

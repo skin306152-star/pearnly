@@ -949,6 +949,8 @@
 						if (!any(line.form.get_value("product")) && !any(line.form.get_value("description"))) continue;
 						const row = line.form.get_values(!check, check);
 						if (!row) { line.section.collapse(false); return null; }
+						// 搬家时必填的数空着也带上（null）：`get_values` 会丢掉空的，到了那边清空的数量又变回默认的 1
+						if (!check) for (const key of p.trade.NUMBER_FIELDS) if (line.form.fields_dict[key]?.df.reqd && !(key in row)) row[key] = null;
 						delete row.photo_view;
 						const picked = photo_of(line);
 						out.push({ ...line.stash, ...row, ...(adjust ? { unit_cost_manual: line.manual ? 1 : 0 } : {}),

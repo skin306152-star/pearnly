@@ -33,16 +33,17 @@ def prepare(lab, manifest):
     lab.set_fields(manifest["site"], "ERP Company", company, {"express_enabled": 0})
     return {**lab.python(manifest["site"], f"""
 from pearnly_erp_portal.masters import company as companies
-from pearnly_erp_portal.products import service
+from pearnly_erp_portal.products import categories, service
 frappe.set_user("admin@erp.regression")
 companies.set_active_company({company!r})
-made = service.create_product(product_name="draft edit {tag}", unit="ชิ้น", unit_price=10)["name"]
+kinds = [categories.create(f"draft {{side}} {tag}")["name"] for side in ("old", "new")]
+made = service.create_product(product_name="draft edit {tag}", unit="ชิ้น", unit_price=10, category=kinds[0])["name"]
 frappe.db.commit()
-print(json.dumps({{"edit": made}}))
+print(json.dumps({{"edit": made, "kinds": kinds}}))
 """), "tag": tag, "cases": []}
 
 
-SEEN = "({name:d.get_value('product_name'),attribute:d.get_value('attribute'),price:Number(d.get_value('unit_price')||0),cost:d.get_value('default_cost')||0,min:Number(d.get_value('min_stock')||0),vat:d.get_value('vat_applicable')?1:0,kept:kept()})"
+SEEN = "({category:d.get_value('category')||'',name:d.get_value('product_name'),attribute:d.get_value('attribute'),price:Number(d.get_value('unit_price')||0),cost:d.get_value('default_cost')||0,min:Number(d.get_value('min_stock')||0),vat:d.get_value('vat_applicable')?1:0,kept:kept()})"
 
 
 def steps(params, camera_code=None):
@@ -60,7 +61,7 @@ const row=await until(()=>all('.result .list-row-container').find(r=>r.innerText
 await pressNew('{ROOT}'); const d=await dlg('product_name'); if(!d) return {{error:'no dialog'}}; await d.set_values({{product_name:'draft new {tag}',attribute:'red',unit:'ชิ้น',unit_price:12.5,min_stock:3,vat_applicable:0}}); await idle(); {shoot} return {{before}};"""},
         {"name": "重载二", "wait_ms": 6000, "js": RELOAD},
         {"name": "新建填回", "shot": True, "js": HEAD + f"const d=await dlg('product_name'); if(!d) return {{error:'not reopened',kept:kept()}}; await idle(); await sleep(900); const out={{back:{SEEN}}}; d.get_primary_btn().click(); out.closed=!!await until(()=>!d.display,20000); await idle(); out.left=kept(); out.msg=msg(); return out;"},
-        {"name": "改物料去拍照", "js": HEAD + find + f" await d.set_values({{attribute:'blue',unit_price:99}}); await idle(); {shoot} return {{ok:1}};"},
+        {"name": "改物料去拍照", "js": HEAD + find + f" await d.set_values({{attribute:'blue',unit_price:99,category:{js_value(params['kinds'][1])}}}); await idle(); {shoot} return {{ok:1}};"},
         {"name": "重载三", "wait_ms": 6000, "js": RELOAD},
         {"name": "改物料填回", "shot": True, "js": HEAD + f"const d=await dlg('product_name'); if(!d) return {{error:'not reopened',kept:kept()}}; await idle(); await sleep(900); const out={{back:{SEEN}}}; d.get_primary_btn().click(); out.closed=!!await until(()=>!d.display,20000); await idle(); out.left=kept(); out.msg=msg(); return out;"},
         {"name": "整页填好去拍照", "js": HEAD + f"""window.__fgs.length=0; frappe.set_route('{ROOT}','new'); const f=await until(()=>window.__fgs.filter(x=>x.fields_dict&&x.fields_dict.products&&x.fields_dict.products.grid).pop(),25000); if(!f) return {{error:'no full page'}}; await idle(); await sleep(600);
@@ -80,9 +81,10 @@ def judge(params, results, camera_code=None):
     return [
         {"case": "没开上传框就重载：不存、不填", "seen": [none, new], "ok": none.get("kept") == 0 and new.get("before") == {"open": False, "kept": 0}},
         {"case": "新建物料：弹窗自己打开，填的都在", "seen": back,
-         "ok": back == {"name": f"draft new {tag}", "attribute": "red", "price": 12.5, "cost": 0, "min": 3, "vat": 0, "kept": 1}},
+         "ok": back == {"category": "", "name": f"draft new {tag}", "attribute": "red", "price": 12.5, "cost": 0, "min": 3, "vat": 0, "kept": 1}},
         {"case": "新建物料：提交成功后浏览器里不留", "seen": new_back, "ok": new_back.get("closed") is True and new_back.get("left") == 0},
-        {"case": "改物料：打开的是原来那件，改的都在", "seen": edited, "ok": edited.get("name") == f"draft edit {tag}" and edited.get("attribute") == "blue" and edited.get("price") == 99 and edited.get("kept") == 1},
+        {"case": "改物料：打开的是原来那件，改的都在", "seen": edited, "ok": edited.get("name") == f"draft edit {tag}" and edited.get("attribute") == "blue" and edited.get("price") == 99 and edited.get("kept") == 1
+         and edited.get("category") == params["kinds"][1]},  # 换过的分类不变回原来的
         {"case": "改物料：提交成功后浏览器里不留", "seen": edit_back, "ok": edit_back.get("closed") is True and edit_back.get("left") == 0},
         {"case": "整页新建：两行都在，提交后浏览器里不留", "seen": page,
          "ok": page.get("one") is True and page.get("two") is True and page.get("kept") == 1 and page.get("submitted") is True and page.get("left") == 0},
@@ -91,10 +93,10 @@ def judge(params, results, camera_code=None):
 
 def verify(lab, manifest, params, camera_code=None):
     rows = lab.python(manifest["site"], f"""
-print(json.dumps([[r.product_name, r.attribute or "", float(r.unit_price or 0), int(r.price_set or 0), int(r.cost_set or 0), int(r.vat_applicable or 0)] for r in frappe.get_all("ERP Product",
-    filters={{"product_name": ["like", "draft %{params['tag']}"]}}, fields=["product_name", "attribute", "unit_price", "price_set", "cost_set", "vat_applicable"], order_by="product_name asc")]))
+print(json.dumps([[r.product_name, r.attribute or "", float(r.unit_price or 0), int(r.price_set or 0), int(r.cost_set or 0), int(r.vat_applicable or 0), r.category or ""] for r in frappe.get_all("ERP Product",
+    filters={{"product_name": ["like", "draft %{params['tag']}"]}}, fields=["product_name", "attribute", "unit_price", "price_set", "cost_set", "vat_applicable", "category"], order_by="product_name asc")]))
 """)
     tag = params["tag"]
     return [{"case": "库里各一份，数对；没填的成本仍是「没设过」", "saved": rows,
              "ok": [row[:5] for row in rows] == [[f"draft edit {tag}", "blue", 99.0, 1, 0], [f"draft new {tag}", "red", 12.5, 1, 0],
-                                                 [f"draft p1 {tag}", "", 5.0, 1, 0], [f"draft p2 {tag}", "", 6.0, 1, 0]] and rows[1][5] == 0}]
+                                                 [f"draft p1 {tag}", "", 5.0, 1, 0], [f"draft p2 {tag}", "", 6.0, 1, 0]] and rows[1][5] == 0 and rows[0][6] == params["kinds"][1]}]

@@ -42,7 +42,7 @@ const out={qty:texts('qty').map(Number),products:texts('product').filter(Boolean
 const d=await open('{ROUTE}'); if(!d) return {{error:'no dialog'}}; const out={{}}; await d.set_value('reason','{tag} lost');
 const l=entryLines(d)[0]; out.a=await fill(l,{sa},{ja},7,{wh}); await l.set_value('unit_cost',10); out.photo=await attach(l,'#16a085','KEPT'); await sleep(600); out.after_photo=kept().length;
 d.fields_dict.add_line.$input.trigger('click'); await until(()=>entryLines(d).length===2,8000); await idle(); const m=entryLines(d)[1];
-out.b=await fill(m,{sb},{jb},4,{wh}); await m.set_value('unit_cost',5);
+out.b=await fill(m,{sb},{jb},4,{wh}); await m.set_value('unit_cost',5); await m.set_value('qty',null); await idle();  // 清空的数量填回来还是空的，不变回默认的 1
 m.fields_dict.photo_view.$wrapper.find('.btn-attach')[0].click(); await until(()=>all('.modal.show').find(x=>x.querySelector('.file-uploader')),15000); await sleep(300);
 out.while_open=kept().length; return out;"""},
         {"name": "页面被回收", "wait_ms": 6000, "js": RELOAD},
@@ -53,6 +53,7 @@ const key=kept()[0], saved=localStorage.getItem(key); frappe.set_route('pearnly-
 const gone=kept().length; localStorage.setItem(key,saved); return {gone};"""},
         {"name": "放回那份再开", "wait_ms": 6000, "js": f"setTimeout(()=>{{location.href='/desk/{ROUTE}';}},0); return true;"},
         {"name": "还在，提交", "js": head + look + """
+setInput([...page.querySelectorAll('.pearnly-line-editor [data-fieldname="qty"] input')][1],'4'); await sleep(400); await idle();
 all('.page-head .primary-action, .page-head .btn-primary',page)[0].click(); out.submitted=!!await until(()=>frappe.get_route().length===1,30000); await idle(); out.msg=msg(); out.left=kept().length; return out;"""},
         {"name": "交了再开", "wait_ms": 6000, "js": RELOAD},
         {"name": "取消拍照", "js": head + f"""
@@ -69,7 +70,7 @@ def judge(params, results, camera_code=None):
     first, back, left, again, cancel, none = (by.get(name) or {} for name in ("填到一半去拍照", "填回来了", "切走就不留", "还在，提交", "取消拍照", "不填"))
 
     def whole(seen):
-        return seen.get("qty") == [7, 4] and seen.get("products") == 2 and seen.get("photos") == [1024] and seen.get("reason") == params["tag"] + " lost"
+        return seen.get("qty") == [7, 0] and seen.get("products") == 2 and seen.get("photos") == [1024] and seen.get("reason") == params["tag"] + " lost"
 
     return [
         {"case": "附好一张图后浏览器里不留；上传框开着时存着一份", "seen": first,

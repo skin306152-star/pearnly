@@ -41,7 +41,7 @@ const button=(page,name)=>page.querySelector(`[data-fieldname="${name}"] button,
 const box=()=>until(()=>all('.modal.show').find(m=>m.querySelector('.file-uploader input[type=file]')),15000);
 const files=page=>[...page.querySelectorAll('[data-fieldname="attachment_list"] .list-row-container')].filter(r=>!r.querySelector('.list-row-head')).length;
 const rows=page=>{const lines=page.querySelector('[data-fieldname="lines"]'); const of=n=>[...lines.querySelectorAll(`[data-fieldname="${n}"] input`)].map(i=>i.value);
-  return {names:of('entry_choice'),qty:of('qty').map(Number),price:of('unit_price').map(v=>Number(String(v).replace(/,/g,'')))};};
+  return {names:of('entry_choice'),qty:of('qty').map(Number),price:of('unit_price').map(v=>Number(String(v).replace(/,/g,''))),vat:of('vat_rate')};};
 const by_hand=async()=>{const way=await until(()=>window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.entry_manual).pop(),20000); await way.set_value('entry_manual',1); await idle();};
 const seen=page=>({...rows(page),paid:page.querySelector('[data-fieldname="is_paid"] input').checked,no:page.querySelector('[data-fieldname="doc_no"] input, [data-fieldname="doc_no"] textarea')?.value,files:files(page),kept:kept(),route:frappe.get_route().join('/')});
 """
@@ -60,8 +60,8 @@ await by_hand();
 const form=window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.add_line).pop(); await form.set_values({js_value(head)}); await idle();
 const lines=()=>window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.{stock}&&f.fields_dict.qty&&document.contains(f.wrapper[0]||f.wrapper));
 await lines()[0].set_values({{description:'line A {tag}',qty:3,unit_price:100,{stock}:0}}); form.fields_dict.add_line.$input.trigger('click'); await until(()=>lines().length===2,8000); await idle();
-await lines()[1].set_values({{description:'line B {tag}',qty:2,unit_price:50.5,{stock}:0}}); await idle(); await sleep(800);
-const out={{blank:kept()}}; button(page,'upload').click(); let up=await box(); if(!up) return {{...out,error:'no uploader'}}; await sleep(400); out.open=kept();
+await lines()[1].set_values({{description:'line B {tag}',qty:2,unit_price:50.5,{stock}:0}}); await idle(); if(lines()[1].fields_dict.vat_rate) await lines()[1].set_value('vat_rate',null); await idle(); await sleep(800);
+const out={{blank:kept(),vat:rows(page).vat}}; button(page,'upload').click(); let up=await box(); if(!up) return {{...out,error:'no uploader'}}; await sleep(400); out.open=kept();
 const bad=new DataTransfer(); bad.items.add(new File([new Uint8Array(300).fill(7)],'broken.jpg',{{type:'image/jpeg'}})); const take=up.querySelector('input[type=file]'); take.files=bad.files; take.dispatchEvent(new Event('change',{{bubbles:true}})); await sleep(600);
 (await until(()=>[...up.querySelectorAll('.btn-primary')].find(b=>vis(b)&&!b.disabled),10000)).click(); await until(()=>/JPEG|重新发送/.test(up.innerText),20000); out.broken=up.innerText.replace(/\\s+/g,' ').trim(); $(up).modal('hide'); await sleep(900); out.cancelled=[files(page),kept()];
 button(page,'upload').click(); up=await box(); await sleep(400);
@@ -98,7 +98,8 @@ def judge(params, results, camera_code=None):
 
         def whole(seen, files):
             return (seen.get("names") == [f"line A {tag}", f"line B {tag}"] and seen.get("qty") == [3, 2] and seen.get("price") == [100, 50.5] and seen.get("paid") is False
-                    and (kind == "sales" or seen.get("no") == f"DR-{tag}") and seen.get("files") == files and seen.get("kept") == 1)
+                    and (kind == "sales" or seen.get("no") == f"DR-{tag}") and seen.get("files") == files and seen.get("kept") == 1
+                    and seen.get("vat") == first.get("vat") and (kind == "sales" or first["vat"][1] == ""))  # 清空的税率填回来还是空的，不变成 0
 
         def empty(seen):
             return not any(seen.get("names") or [None]) and seen.get("files") == 0 and seen.get("kept") == 0 and seen.get("paid") is True
