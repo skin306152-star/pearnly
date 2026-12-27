@@ -115,7 +115,7 @@
 				const now = held && latest?.();
 				if (now) draft.hold(now);
 			},
-			/** 弹窗（物料、新建收款）：不接上传框，表单开着时先登记取值办法；上传框开着、页面退到后台（切去相机）那一刻才存，
+			/** 弹窗（物料、新建收款）：不接上传框，表单开着时先登记取值办法；上传框开着、点了「摄像头」或选文件、页面退到后台时才存，
 			 *  好好回来了就删。回一个「这张表单关了」的函数：只清自己登记的——弹窗的关闭事件等淡出完才来，那时整页可能已登记了自己的。 */
 			away(values) {
 				aside = values;
@@ -142,9 +142,28 @@
 			const now = aside && document.querySelector(".modal.show .file-uploader") ? aside() : null;
 			if (now) { draft.hold(now); passing = held; }
 		};
+		let taps = 0, asking = 0;  // 文件框点开了、还没说选好或取消的那一次（0 = 没有）；次数只增，旧的计时认不到新的一次
 		const back = () => { if (passing) { passing = false; draft.clear(); } };
+		// 页面回到眼前。文件框还没给结果的先留着：第一次授权相机时，授权框一收页面会闪回来一下，接着相机才打开；
+		// 有的浏览器取消了不说，回来过几秒还没结果就删
+		const seen = () => {
+			const one = asking;
+			if (!one) back();
+			else setTimeout(() => { if (asking === one && !document.hidden) { asking = 0; back(); } }, 4000);
+		};
 		if (typeof document !== "undefined") {
-			document.addEventListener("visibilitychange", () => (document.hidden ? leaving() : back()));
+			document.addEventListener("visibilitychange", () => (document.hidden ? leaving() : seen()));
+			// 点「摄像头」、选文件那一下就存：整个浏览器被系统杀掉时，切走那一刻才写的来不及落盘（D-183，2026-12-28 三星实测）。
+			// 没切走就取消了（电脑上、相机没开起来）照样删；上传框打开时存的（`during`）留到框关掉
+			document.addEventListener("click", ({ target }) => {
+				if (target?.type !== "file") return;
+				leaving();
+				const one = asking = ++taps;
+				for (const done of ["cancel", "change"]) target.addEventListener(done, () => {
+					if (asking === one) asking = 0;
+					if (!document.hidden) back();
+				}, { once: true });
+			}, true);
 			window.addEventListener("pagehide", leaving);
 		}
 		return draft;
