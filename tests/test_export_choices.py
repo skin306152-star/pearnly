@@ -56,6 +56,18 @@ class Cards(unittest.TestCase):
         self.assertTrue(all(found(one) for one in (late, mine, nobody, card(done=1))))  # 没选就是整板
 
 
+class Boards(unittest.TestCase):
+    def test_a_job_queued_before_the_dialog_still_works(self):
+        from pearnly_cowork.work import service as cowork
+        from pearnly_erp_portal.work import service as erp
+
+        data = {"cards": [{"name": name, "is_template": name == "T", "assignees": [], "labels": [], "due_date": None, "completed": 0} for name in "ABT"]}
+        for service in (erp, cowork):
+            with patch.object(service, "getdate", lambda: date(2026, 12, 27)), patch.object(frappe, "session", frappe._dict(user="me@x")):
+                kept = lambda **chosen: [card["name"] for card in service._exported(data, chosen)]  # noqa: E731, B023
+                self.assertEqual([kept(), kept(names=["A", "T"]), kept(names=None), kept(due="overdue")], [["A", "B"], ["A"], ["A", "B"], []])
+
+
 class CoworkCount(unittest.TestCase):
     def test_the_rows_shown_and_their_entries(self):
         from pearnly_cowork.stocktake import service
@@ -83,6 +95,12 @@ class StockByProduct(unittest.TestCase):
             found = lambda op, value: [row["product"] for row in stock._view_rows("product", qty_op=op, qty_value=value)]  # noqa: E731
             self.assertEqual([found(">", 10), found("=", 0), found(None, None)], [["P1"], ["P2"], ["P1", "P2", "P3"]])
         self.assertEqual([query.get("include_zero") for query in asked], [True, True, None])
+        # 别的仓有货：没确立成本的零库存仓不把整件说成没确立
+        rows[:] = [{"product": "P1", "qty_on_hand": qty, "company_qty": 6, "min_stock": 0, "cost_known": known, "value": value}
+                   for qty, known, value in ((6, True, 60), (0, False, None))]
+        with patch.object(stock, "_overview_rows", lambda **query: rows), patch.object(stock.guard, "cost_visible", lambda: True):
+            found = stock._view_rows("product", qty_op=">", qty_value=3)
+        self.assertEqual([(row["qty_on_hand"], row["value"], row["unit_cost"]) for row in found], [(6.0, 60.0, 10.0)])
         self.assertTrue(all("qty_op" not in query for query in asked))
 
 

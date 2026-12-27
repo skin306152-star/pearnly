@@ -451,9 +451,14 @@ def _view_rows(view=None, **query) -> list[dict]:
         return _overview_rows(**query)
     only_low = query.pop("only_low", False)
     qty_op, qty_value = query.pop("qty_op", None), query.pop("qty_value", None)
-    if qty_op and qty_value not in (None, ""):
+    by_qty = bool(qty_op) and qty_value not in (None, "")
+    if by_qty:
         query["include_zero"] = True  # 同 `_overview_rows` 的 by_qty：给了数量条件，零库存不能先被藏掉
-    rows = [row for row in contracts.product_rows(_overview_rows(**query), cost_visible=guard.cost_visible())
+    places = _overview_rows(**query)
+    if by_qty:  # 别的仓有货的，它的零库存仓不参与合计：那几行成本常没确立，会把整件说成没确立
+        held = {row["product"] for row in places if row["qty_on_hand"]}
+        places = [row for row in places if row["qty_on_hand"] or row["product"] not in held]
+    rows = [row for row in contracts.product_rows(places, cost_visible=guard.cost_visible())
             if _qty_matches(row["qty_on_hand"], qty_op, qty_value)]
     return [row for row in rows if row["status"] != "ok"] if only_low else rows
 
