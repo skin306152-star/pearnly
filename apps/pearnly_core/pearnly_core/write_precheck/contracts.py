@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import Counter
 from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
@@ -275,6 +276,16 @@ def _context(raw) -> Optional[Dict[str, Any]]:
                        "price": _text(line.get("price"), 30), "row": int(line.get("row") or 0),
                        "same_name": int(line.get("same_name") or 0)}
     return out
+
+
+_MARKER = re.compile(r"^(@[a-z_]+|__[a-z_]+__)$")  # 系统标记码（散客 @any、新建 __new__），同前端 `isMarkerCode`
+
+
+def shown_code(option: Mapping[str, Any]) -> str:
+    """一个选项写给人看的编码（CC 卡片与 LINE 同一条）：带 ``ref`` 的写它（ERP 客户交的是自己的记录号，``ref`` 是 Express 客户编码，没有就空），
+    否则写 code（Cowork 交的就是 Express 编码）；标记码（``@any``）、与名称相同的不写，回空（D-110、D-135）。"""
+    code = str((option["ref"] if "ref" in option else option.get("code")) or "").strip()
+    return "" if code == str(option.get("name") or "") or _MARKER.match(code) else code
 
 
 def entry_number(entry, typed) -> Optional[str]:
@@ -674,7 +685,7 @@ def search_order(rows, needle: str) -> List[Dict[str, Any]]:
     return sorted(rows, key=rank)
 
 
-__all__ = ["REFS_SHOWN", "shown_label", "BOOK", "BOOK_SETTING", "CC", "CHECK", "COMPANY_RULE", "DECIDED", "DECIDED_SOURCES", "DOCUMENT", "DOCUMENT_ANSWER_KINDS", "DOC_STATES",
+__all__ = ["REFS_SHOWN", "shown_code", "shown_label", "BOOK", "BOOK_SETTING", "CC", "CHECK", "COMPANY_RULE", "DECIDED", "DECIDED_SOURCES", "DOCUMENT", "DOCUMENT_ANSWER_KINDS", "DOC_STATES",
            "ERR_DUPLICATE_KEY", "ERR_EMPTY_VALUE", "ERR_NOT_OFFERED", "ERR_NOT_PER_DOCUMENT", "ERR_TOO_MANY", "ERR_UNKNOWN_KEY",
            "EXPRESS_HISTORY", "FACE", "FREE_KINDS", "GROUPS", "HISTORY", "KINDS", "KIND_GROUPS", "MAX_ANSWERS", "MAX_DOCUMENTS",
            "KEPT_PER_DOCUMENT_KINDS", "NOT_WRITABLE", "OPEN", "PAYMENT", "PER_DOCUMENT_KINDS", "PINNED", "PROPOSED", "PROPOSED_SOURCES",

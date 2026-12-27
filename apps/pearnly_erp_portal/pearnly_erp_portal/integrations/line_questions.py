@@ -387,8 +387,8 @@ def open_question(line_user_id):
     if entry:
         return line_ask._entry_prompt(batch, {"code": entry["code"], "label": entry["label"], "entry": entry["entry"]}, backend)
     shown, codes = list(batch.get("shown") or ()), [option["code"] for option in batch["question"]["options"]]
-    if shown and shown != codes:  # 正显示打字搜到的结果（标签是「编码 名称」）
-        rows = [{"code": code, "name": label[len(code):].strip() if label.startswith(code) else label}
+    if shown and shown != codes:  # 正显示打字搜到的结果：标签已是写给人看的整句（「编码 名称」），原样再出
+        rows = [{"code": code, "ref": "", "name": label}
                 for code, label in zip(shown, batch.get("shown_labels") or ())]
         return line_ask._results(batch, rows, False, backend)
     return line_ask._render(batch, backend)

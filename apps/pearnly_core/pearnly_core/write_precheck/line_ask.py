@@ -173,32 +173,40 @@ def _entries(question: Mapping[str, Any], item: Mapping[str, Any]) -> Dict[str, 
 
 
 def _coded(option: Mapping[str, Any]) -> bool:
-    """主档选项（对方档、存货、科目）带编码：同名的几条只能靠编码分（11-19 真机：两件「น้ำแข็งหลอด」按钮一模一样）。"""
-    code, name = str(option.get("code") or ""), str(option.get("name") or "")
-    return bool(name and code and not code.startswith("__") and code != name)
+    """主档选项（对方档、存货、科目）带编码：同名的几条只能靠编码分（11-19 真机：两件「น้ำแข็งหลอด」按钮一模一样）。写哪个编码、
+    哪些不写同 CC 卡片（``contracts.shown_code``，D-135）。"""
+    return bool(option.get("name") and c.shown_code(option) and not str(option.get("code") or "").startswith("__"))
 
 
 def option_words(option: Mapping[str, Any]) -> str:
     """打字搜到的一条：「编码 名称」；编码与名称相同的（现金客户「เงินสด」、按名称认的客户）只写一次。"""
-    return f"{option['code']} {option['name']}" if _coded(option) else str(option.get("name") or option.get("code") or "")
+    return f"{c.shown_code(option)} {option['name']}" if _coded(option) else str(option.get("name") or option.get("code") or "")
+
+
+def _refs(item: Mapping[str, Any]) -> Dict[str, str]:
+    """选项码 → 写给人看的编码（``ref``）。``guide.build`` 出题时不带选项上的 ``ref``，按判定卡上同一项的选项补回（同 :func:`_entries`）。"""
+    return {str(option.get("code") or ""): str(option["ref"] or "") for option in item.get("options") or ()
+            if isinstance(option, Mapping) and "ref" in option}
 
 
 def _snapshot(question: Mapping[str, Any], item: Mapping[str, Any], backend) -> Dict[str, Any]:
     """一题存进会话的样子（按本轮语言翻好）：``{key, kind, title, label, docs, search, options: [{code, label}]}``。
     推荐项照 guide 排第一；搜索题的预选值不在选项里时补成第一个（名称取判定给的 ``value_label``）。"""
     params = question.get("title_params") or {}
-    entries = _entries(question, item)
+    entries, refs = _entries(question, item), _refs(item)
+    raw = [{**option, "ref": refs[option["code"]]} if option.get("code") in refs else option for option in question.get("options") or ()]
 
     def label_of(option: Mapping[str, Any]) -> str:
         if question.get("kind") == "party" and _coded(option):
             # 对方档照 Express 里看到的「代码 · 名称」（12-14：同税号几个档名称常一样）；放不下按钮时照下面的编号列表
-            return f"{option['code']} · {option['name']}"
+            return f"{c.shown_code(option)} · {option['name']}"
         return str(option.get("name") or _say(backend, option.get("label_key") or "") or option.get("code") or "")
 
     options = [{"code": str(option.get("code") or ""), "label": label_of(option),
-                **({"full": f"{option['code']} {option['name']}"} if _coded(option) else {}),
+                **({"full": option_words(option)} if _coded(option) else {}),
+                **({"ref": option["ref"]} if "ref" in option else {}),
                 **({"entry": entries[option.get("code")]} if option.get("code") in entries else {})}
-               for option in question.get("options") or ()]
+               for option in raw]
     preselected = str(question.get("preselected") or "")
     if preselected and question.get("search") and preselected not in {option["code"] for option in options}:
         # 名称取判定给的 ``value_label``；没有名称的（「新建」）按选项同一规则取词条，不露原码（12-02 真机按钮「__new__」）
@@ -209,7 +217,6 @@ def _snapshot(question: Mapping[str, Any], item: Mapping[str, Any], backend) -> 
     if not pick.listable(len(options)) and not question.get("search") and not question.get("free"):
         # 选项超过 12 个（12-14 同税号几个对方档起；12-18 推广到所有选项题，原来 13–20 个列编号、超过 20 个截断）：不列候选，
         # 按钮只留推荐项（占名额，同 ``line_ui.pick``），打的字在这一题的全部候选里匹配（编码、名称），不跳网页、不截断
-        raw = list(question.get("options") or ())
         fixed = [options[0]] if raw and raw[0].get("recommended") else []
         return {"key": question["key"], "kind": question.get("kind") or "", "title": title,
                 "label": "" if label == title else label, "docs": list(question.get("docs") or ()), "search": CANDIDATES,
@@ -517,15 +524,15 @@ def text(payload: Dict[str, Any], message: str, user=None, backend=None) -> Opti
         # 选项多于 12 个的可自填题：打的字先在全部选项里按编码 / 名称完全对上（不分大小写），对上就是那个选项
         folded = wanted.casefold()
         hit = [row for row in question["pool"]
-               if folded in {str(row.get(field) or "").casefold() for field in ("code", "label", "full")}]
+               if folded in {str(row.get(field) or "").casefold() for field in ("code", "ref", "label", "full")}]
         if len(hit) == 1:
             return _take(state, hit[0]["code"], hit[0]["label"], user, backend)
     if question.get("free") and wanted:  # 可自己填的题：打的字原样作答（同 CC 引导卡「其他」）
         return _answer(state, wanted[:c.VALUE_MAX], wanted[:c.VALUE_MAX], user, backend)
     if question["search"] == CANDIDATES and wanted:
-        hits = text_search.found(question.get("pool") or (), wanted, lambda row: (row.get("code"), row.get("label"), row.get("full")))
-        rows = [{"code": hit.row["code"], "name": hit.row["label"]} for hit in hits]
-        if text_search.only(hits) and (pick.sure(wanted) or wanted.casefold() == str(rows[0]["code"]).casefold()):  # 唯一对上就选上
+        hits = text_search.found(question.get("pool") or (), wanted, lambda row: (row.get("code"), row.get("ref"), row.get("label"), row.get("full")))
+        rows = [{"code": hit.row["code"], "name": hit.row["label"], **({"ref": hit.row["ref"]} if "ref" in hit.row else {})} for hit in hits]
+        if text_search.only(hits) and (pick.sure(wanted) or wanted.casefold() in (str(rows[0]["code"]).casefold(), c.shown_code(rows[0]).casefold())):  # 唯一对上就选上
             return _take(state, rows[0]["code"], rows[0]["name"], user, backend)
         if rows:  # 多于 12 个：列前 12 个、末行请多输入几个字（候选全在，打得更准就找得到，不截断）
             return _outcome(state, [_results(batch, rows[:MAX_CHOICES], len(rows) > MAX_CHOICES, backend, text_search.similar(hits))])
