@@ -165,6 +165,10 @@ const n=window.__lists.length; await day(f.date_to,''); await until(()=>window._
 out.reloaded=window.__lists.length>n; out.empty=[f.date_from.get_value()||'',f.date_to.get_value()||''];
 await listed(()=>f.date_basis.set_value('date'));
 out.wide=document.documentElement.scrollWidth<=window.innerWidth+1; return out;""", "shot": True},
+        {"name": "页头有哪些操作", "js": HELP + """
+const more=all('.page-head .menu-btn-group > button')[0]; if(more){more.click(); await sleep(400);}
+const out={actions:all('.page-head button, .page-actions button, .page-head .menu-btn-group .dropdown-item').map(e=>e.textContent.trim().replace(/\\s+/g,' ')).filter(Boolean)};
+if(more){more.click(); await sleep(300);} return out;"""},
         {"name": "弹窗默认与自动清空", "js": HELP + """
 const d=await open(); if(!d) return {error:'no dialog'};
 const today=frappe.datetime.get_today(), first=values(d);
@@ -195,7 +199,10 @@ def judge(params, results, camera_code=None):
     listed, dialog = seen.get("列表筛选", {}), seen.get("弹窗默认与自动清空", {})
     mine = lambda rows: sorted(key for key, name in names.items() if name in (rows or []))  # noqa: E731
     today = dialog.get("today")
+    actions = seen.get("页头有哪些操作", {}).get("actions") or []
     checks = [
+        {"case": "the page offers the slips download and column choice, no separate export", "seen": actions,  # 导出 12-26 用户定删掉
+         "ok": all(any(word in action for action in actions) for word in ("下载收款凭证", "选择列")) and not any("导出" in action for action in actions)},
         {"case": "one collection day lists exactly that day", "seen": listed.get("day"), "ok": mine(listed.get("day")) == ["cash", "slip"]},
         {"case": "one entry day is the whole day in site time, from midnight to the last moment", "seen": listed.get("entry"),
          "ok": mine(listed.get("entry")) == ["cash", "slip", "unwritten"]},

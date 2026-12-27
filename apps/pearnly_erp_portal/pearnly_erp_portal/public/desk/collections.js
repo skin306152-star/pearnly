@@ -3,7 +3,7 @@
  * 页头「新建」（弹窗 `collection-new.js`，提交即放行）；点一行：草稿开原生弹窗改各张本次收、现金、各方式与折扣、销售员与部门，
  * 副按钮「撤回」；待写入 / 失败的看明细并可「撤回」（同 LINE【撤回】）；写进 Express 结果不明的给「重试」，原来那台电脑核不了的给「已在 Express 核对」；已写入的只看。改与撤回只认打开时的版本，别人刚改过回原因。
  * LINE 确认卡【编辑】打开 `pearnly-collections/<记录>`（旧地址 `pearnly-my-collections/<记录>` 转到这里）：那一笔已经不是草稿时
- * 先说「此卡片已失效」。导出、看凭证照旧（共用原件查看器 `desk/viewer.js`）。
+ * 先说「此卡片已失效」。看凭证照旧（共用原件查看器 `desk/viewer.js`）。
  *
  * 列表是共用的原生列表（`desk/list.js`）：服务端分页、白名单排序、原生筛选（`collection.records`）。 */
 (() => {
@@ -389,9 +389,6 @@
 				return out;
 			},
 		});
-		// 小的当场下载，大的排后台、做完推送后下载（`p.export_file`）
-		page.add_menu_item(__("Export"), () => void p.export_file(`${api}api_collections_export`,
-			{params: parameters()}));
 		await list.ready;
 		phone_head();
 		// 写账回执改了状态（待写入 → 已写入 / 失败）：服务端推一个只带单号的事件（`collection.push._live`），在这一页就刷新列表

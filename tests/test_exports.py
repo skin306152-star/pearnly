@@ -492,9 +492,6 @@ ENDPOINTS = [
     ("pearnly_erp_portal.purchasing.api.api_purchase_export", {"params": '{"q": "B"}'},
      "pearnly_erp_portal.purchasing.output.export_size", "pearnly_erp_portal.purchasing.output.workbook",
      {"params": {"q": "B"}}, None),
-    ("pearnly_erp_portal.collection.api.api_collections_export", {"params": '{"q": "C"}'},
-     "pearnly_erp_portal.collection.output.export_size", "pearnly_erp_portal.collection.output.workbook",
-     {"params": {"q": "C"}}, None),
     ("pearnly_erp_portal.inventory.api.api_stock_export", {"warehouse": "W1", "q": "x", "cmd": "ignored"},
      "pearnly_erp_portal.inventory.api.stock_export_size", "pearnly_erp_portal.inventory.api.stock_export_file",
      {"warehouse": "W1", "q": "x"}, None),
@@ -560,7 +557,7 @@ class EveryEndpoint(Harness):
 
     def test_an_export_keeps_the_company_it_was_asked_in(self):
         """D-67：点完导出就切到另一家，后台做的还是点的时候那家；中途被移出那家的，做不成也取不到。"""
-        self.assertEqual(len(BY_COMPANY), 7)
+        self.assertEqual(len(BY_COMPANY), 6)
         for endpoint, kwargs, count, build, _args, logger in ENDPOINTS:
             if endpoint not in BY_COMPANY:
                 continue

@@ -1,4 +1,4 @@
-"""网页「销售 → 收款」页的白名单接口（列表、点开、改草稿、撤回、导出、凭证 PDF 页图、新建）。权限、规则与取数
+"""网页「销售 → 收款」页的白名单接口（列表、点开、改草稿、撤回、下载收款凭证、凭证 PDF 页图、新建）。权限、规则与取数
 都在 `records` / `service`（与 LINE、CC 同一份），这里只解析参数。
 
 网页「新建」提交即放行（`service.submit_web`）；不改已放行的、不删；写错由财务在 Express 原生作废。
@@ -21,17 +21,6 @@ def api_collections(params=None, start=0, limit=20, sort_by=None, sort_order=Non
 @frappe.whitelist()
 def api_collection(name):
     return records.detail(name)
-
-
-@frappe.whitelist(methods=["POST"])
-def api_collections_export(params=None):
-    """小的当场回文件，大的排后台、做完推送下载（`pearnly_core.exports`）。"""
-    from pearnly_erp_portal.masters import company_export
-
-    return company_export.web(count="pearnly_erp_portal.collection.output.export_size",
-                              build="pearnly_erp_portal.collection.output.workbook", args={"params": _payload(params)},
-                              filename="collections.xlsx",
-                              content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @frappe.whitelist()

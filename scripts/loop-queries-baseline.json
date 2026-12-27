@@ -137,7 +137,6 @@
  "apps/pearnly_erp_portal/pearnly_erp_portal/cashier/terminals.py": 4,
  "apps/pearnly_erp_portal/pearnly_erp_portal/cashier/vat.py": 8,
  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/cc_tools.py": 2,
- "apps/pearnly_erp_portal/pearnly_erp_portal/collection/output.py": 1,
  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/plan.py": 1,
  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/records.py": 1,
  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py": 6,

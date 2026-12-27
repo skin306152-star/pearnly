@@ -2837,7 +2837,7 @@ files = ["apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_tools.py", "apps
 id = "erp.page.collections"
 product = "ERP"
 where = "pearnly-collections"
-steps = "侧栏「销售 → 收款」：列表翻页、搜索、页头选收款 / 录入日期与起止两格、收款员、「筛选」里状态与来源、点开一笔看发票与凭证、导出；页头「下载收款凭证」弹窗（默认当天、改一种清空另一种）下载并解开；页头「新建」弹窗（公司、客户搜索、发票表格、方式）提交；点开草稿改并保存、撤回；打开 pearnly-collections/<记录> 与旧地址 pearnly-my-collections/<记录>"
+steps = "侧栏「销售 → 收款」：列表翻页、搜索、页头选收款 / 录入日期与起止两格、收款员、「筛选」里状态与来源、点开一笔看发票与凭证；页头「下载收款凭证」弹窗（默认当天、改一种清空另一种）下载并解开；页头「新建」弹窗（公司、客户搜索、发票表格、方式）提交；点开草稿改并保存、撤回；打开 pearnly-collections/<记录> 与旧地址 pearnly-my-collections/<记录>"
 expect = "收款岗位与管理员打开出内容（不是无权限页；收款员只有自己录的，主账号与勾了「看全部记录」的是全部，12-23）；下载的凭证与列表同一范围；新建提交即放行、草稿存好版本 +1、撤回后状态已撤回；只有销售岗位的是无权限页、接口 403；旧地址转到同一笔；控制台无报错"
 check = "auto"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/page/pearnly_collections/pearnly_collections.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/collections.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/collection-new.js", "apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/page/pearnly_my_collections/pearnly_my_collections.js"]
@@ -2848,11 +2848,11 @@ site = "erp"
 [[entry]]
 id = "erp.collection.server"
 product = "ERP"
-where = "收款服务端（LINE / CC 录收款 → 写账队列 → 回执；网页只读页的取数、导出、凭证页图）"
+where = "收款服务端（LINE / CC 录收款 → 写账队列 → 回执；网页只读页的取数、下载收款凭证、凭证页图）"
 steps = "离线：tests/test_erp_collection_slips.py（下载收款凭证：文件名、汇总表、取不到就不成、录入日期整天）、tests/test_erp_collection.py（收款类型只列收钱类、预留扣减、放行版本、撤回、权限、回执、快照、只读页）"
 expect = "全部通过；LINE 入口（第 3 步）与 CC 工具（第 4 步）合入时各自补实机"
 check = "offline"
-files = ["apps/pearnly_erp_portal/pearnly_erp_portal/collection/push.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/snapshot.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/api.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/records.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/output.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/vouchers.py"]
+files = ["apps/pearnly_erp_portal/pearnly_erp_portal/collection/push.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/snapshot.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/api.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/records.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/vouchers.py"]
 
 [[entry]]
 id = "erp.line.collection"

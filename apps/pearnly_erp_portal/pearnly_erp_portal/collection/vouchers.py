@@ -17,7 +17,7 @@ from frappe import _
 from pearnly_core.account.names import display_name, display_names
 from pearnly_core.exports import print_setup
 
-from pearnly_erp_portal.collection import contracts, output, records
+from pearnly_erp_portal.collection import contracts, records
 from pearnly_erp_portal.masters import company as companies
 
 READERS = 4  # 同时取几张：原件在甲骨文，等的是网络
@@ -26,6 +26,13 @@ GIVE_UP_SECONDS = 15  # 一张已经等了这么久还取不到就不再试：�
 # 一条收款的凭证情况：汇总表最上面的数量与每行的「凭证说明」
 ATTACHED, PARTLY_CASH, CASH_ONLY, MISSING, NOTHING = ("Transfer, {0} slips", "Transfer, {0} slips; cash part has none", "Cash, no slip",
                                                       "Transfer without a slip", "No amount received, no slip")
+
+
+def _value(value):
+    # 用户填的字不能变成 Excel 公式
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
 
 
 def note(row, payments) -> str:
@@ -37,7 +44,7 @@ def note(row, payments) -> str:
 
 
 def _state(row) -> str:
-    """状态词同收款列表与 LINE 回执（`contracts.status_word`），不用导出那套旧词。"""
+    """状态词同收款列表与 LINE 回执（`contracts.status_word`）。"""
     if row.status == contracts.DRAFT:
         return _("erp.collection.status.draft")
     return _(contracts.status_word(row.status, row.reason, withdrawing=row.get("withdraw_requested")))
@@ -131,10 +138,10 @@ def _top(sheet, params, rows, payments, notes):
             (_(CASH_ONLY), notes.count(CASH_ONLY)), (_(MISSING), notes.count(MISSING)))
     sheet.cell(1, 1, _("Collection List")).font = Font(bold=True, size=14)
     company = frappe.db.get_value("ERP Company", companies.active_company(), "company_name")
-    sheet.cell(1, 3, output._value(company)).font = Font(bold=True, size=14)
+    sheet.cell(1, 3, _value(company)).font = Font(bold=True, size=14)
     for line, (label, value) in enumerate(left, 2):
         sheet.cell(line, 1, label).font = bold
-        cell = sheet.cell(line, 3, output._value(value))
+        cell = sheet.cell(line, 3, _value(value))
         cell.alignment = Alignment(horizontal="left")
     if left[-1][1]:
         sheet.cell(line, 1).font = sheet.cell(line, 3).font = alert
@@ -149,7 +156,7 @@ def _top(sheet, params, rows, payments, notes):
     total = 1 + len(right) - (1 if gone else 0)
     for number, values in enumerate(right, 2):
         for column, value in zip((6, 7, 8, 9), (values[0], values[1], values[2], values[3])):
-            cell = sheet.cell(number, column, output._value(value))
+            cell = sheet.cell(number, column, _value(value))
             cell.border = _border()
             if number in (2, total):
                 cell.font = bold
@@ -208,7 +215,7 @@ def workbook(params, rows, payments, names) -> bytes:
         found = {**row, "collector_name": collectors_named.get(row.collector) or row.collector, "creation": row.creation.date(),
                  "note": _(kind).format(len(files)), "slips": len(files), "files": "\n".join(files), "state": _state(row)}
         for index, (key, _label, _width) in enumerate(head, 1):
-            cell = sheet.cell(line, index, output._value(found.get(key)))
+            cell = sheet.cell(line, index, _value(found.get(key)))
             ready = styles.get((key, kind == MISSING))
             if ready is not None:
                 cell._style = copy(ready)
