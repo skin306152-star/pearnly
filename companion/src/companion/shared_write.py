@@ -532,10 +532,34 @@ def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
 
     这种单没回执，服务端会再派、重写一张；不撤就会在账套里留半张或多一张（主会话 12-04 第②条）。持账套写者锁做（锁不到 = 别的
     电脑正写，留到下次启动），撤完删目录。读回无误的写入目录在 :meth:`Applied.close` 时已删，不会被误撤。回处理过的账套说明。"""
+    global _deferred
     if not _recovered.acquire(blocking=False):   # 一个进程只做一次（几条拉取循环同时启动时只第一条做）
         return []
     with _sweeping:
+        if _yield_to_recalc():
+            # 本机 Express 停在「重算结存」画面（D-145）：撤回要开账套文件，这时去开会把它撞崩。先不撤、放开「只做一次」，
+            # 画面关了、领到下一张单之前补做（``recover_deferred``）——没撤完之前不写新单，免得重派的那张叠在半张上
+            _deferred = True
+            _recovered.release()
+            log.warning("[shared-write] leftover recovery put off: Express is on its recalculation screen")
+            return []
+        _deferred = False
         return _recover(min_age)
+
+
+_deferred = False
+
+
+def _yield_to_recalc() -> bool:
+    """有要撤的遗留、而本机 Express 正停在重算画面。"""
+    from . import express_busy
+
+    return express_busy.showing() and bool(unresolved_leftovers())
+
+
+def recover_deferred() -> bool:
+    """启动恢复因为重算画面推后了、还没补做。写单之前问：是就先 :func:`recover_leftovers` （``min_age=0``）。"""
+    return _deferred
 
 
 def before_update() -> str:
@@ -547,7 +571,7 @@ def before_update() -> str:
     更糟；其余撤不掉的（别的电脑正写这本账套、上次的 runner 还在跑、撤回失败、runner 不在）都拦，原因写进日志，过一会儿再试。
     在托盘的更新定时器里跑：真有能撤的遗留时会等 runner 撤完（少见，断电 / 被杀之后），这几秒托盘不响应。"""
     with _sweeping:
-        if cdx_reindex.runner_available():   # 没有 runner 撤不了（被杀毒隔离等）：不白试，原因里写明
+        if cdx_reindex.runner_available() and not _yield_to_recalc():   # 没有 runner 撤不了（被杀毒隔离等）：不白试，原因里写明；重算画面开着不去开账套文件
             _recover(0.0)
         return "; ".join(unresolved_leftovers())
 

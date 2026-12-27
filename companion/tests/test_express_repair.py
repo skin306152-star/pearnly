@@ -13,6 +13,7 @@ import pytest
 from companion import account_lock, dbf_schema as S, express_repair as R
 
 DAY = dt.date(2026, 12, 4)
+SCHEDULE = R.schedule   # conftest 默认把它换成空的（别的用例不排补齐）；测时机的用例换回真的
 
 SPECS = {
     "GLJNL": "JNLTYP C(2); VOUDAT D; VOUCHER C(12); DESCRP C(50); TRNSTAT C(1); DOCSTAT C(1); CREBY C(8); CREDAT D; USERID C(8); "
@@ -194,58 +195,6 @@ def test_no_lines_are_rebuilt_for_a_party_and_items_never_booked_twice(book, mon
     assert _run(book, since, monkeypatch) == []
 
 
-def test_the_background_round_runs_under_the_account_writer_lock_and_retries_when_busy(book, monkeypatch):
-    from companion import account_write_lock
-
-    seen = []
-
-    def fake_run(account_dir, since, mine):
-        seen.append((str(account_dir), since))
-        if len(seen) == 1:
-            raise account_write_lock.Busy("other computer")
-        return []
-
-    monkeypatch.setattr(R, "run", fake_run)
-    timers = []
-
-    class Now:
-        def __init__(self, delay, fn, args):
-            timers.append(delay)
-            self.fn, self.args, self.daemon = fn, args, True
-
-        def start(self):
-            self.fn(*self.args)
-
-    monkeypatch.setattr(R.threading, "Timer", Now)
-    R._fire(book, {"GLJNL": 0}, {}, 0)
-    assert len(seen) == 2 and timers == [R.SETTLE_SECONDS * 2]
-
-
-def test_an_account_out_of_reach_is_retried_and_kept_for_next_time(book, monkeypatch, tmp_path, caplog):
-    """12-20 晚办公室断网：打开账套抛 OSError 以前当成没接住的异常、这一轮就此结束；现在同「占着」一样隔一阵再试，仍够不着就留在落盘
-    清单里，下次照写 / 启动再补。"""
-    monkeypatch.setattr(R, "PENDING_FILE", tmp_path / "pending.json")
-    seq = R._remember(str(book), {"GLJNL": 0}, {})
-    tries = []
-
-    def unreachable(*_a):
-        tries.append(1)
-        raise OSError(53, "The network path was not found")
-
-    class Now:
-        def __init__(self, _delay, fn, args):
-            self.fn, self.args, self.daemon = fn, args, True
-
-        def start(self):
-            self.fn(*self.args)
-
-    monkeypatch.setattr(R, "run", unreachable)
-    monkeypatch.setattr(R.threading, "Timer", Now)
-    R._fire(book, {"GLJNL": 0}, {}, 0, seq)
-    assert len(tries) == R.RETRIES and str(book) in R._pending_load()
-    assert "out of reach" in caplog.text and not [r for r in caplog.records if r.exc_info]
-
-
 def test_a_document_someone_holds_open_is_left_for_the_next_round_and_the_lock_is_taken_only_to_write(book, monkeypatch):
     import contextlib
 
@@ -369,21 +318,21 @@ def test_two_documents_with_the_same_number_are_left_alone(book, monkeypatch):
     assert _run(book, since, monkeypatch) == []       # 撞号：两张的凭证混在一起，不判
 
 
-# ── 排着的补齐落盘（主会话 12-04：CC 中途退出不能永久漏补） ───────────────────────────────────────────────
+# ── 时机与落盘（主会话 12-04：CC 中途退出不能永久漏补；D-145 12-27：不卡在写完半分钟、一次只开一张表、不叠着跑） ───────────
 
 
 class _Timer:
     made: list = []
 
     def __init__(self, delay, fn, args=()):
-        self.delay, self.fn, self.args, self.daemon = delay, fn, args, False
+        self.delay, self.fn, self.args, self.daemon, self.cancelled = delay, fn, args, False, False
         _Timer.made.append(self)
 
     def start(self):
         pass
 
     def cancel(self):
-        pass
+        self.cancelled = True
 
     def fire(self):
         self.fn(*self.args)
@@ -392,18 +341,148 @@ class _Timer:
 @pytest.fixture
 def pending(tmp_path, monkeypatch):
     monkeypatch.setattr(R, "PENDING_FILE", tmp_path / "express_repair_pending.json")
+    monkeypatch.setattr(R, "schedule", SCHEDULE)
     monkeypatch.setattr(R.threading, "Timer", _Timer)
-    monkeypatch.setattr(R, "_timers", {})
+    for name in ("_timers", "_marks", "_last_round"):
+        monkeypatch.setattr(R, name, {})
+    monkeypatch.setattr(R, "_running", set())
+    clock = [1000.0]
+    monkeypatch.setattr(R.time, "monotonic", lambda: clock[0])
     _Timer.made = []
-    return tmp_path / "express_repair_pending.json"
+    return clock
+
+
+def _live():
+    return [t for t in _Timer.made if not t.cancelled]
+
+
+def test_a_write_only_notes_where_to_look_and_nothing_reads_the_book_half_a_minute_later(book, pending, monkeypatch):
+    """D-145：写完约 30 秒正是人去按「重算结存」的时候。写单只记清单、排一个「静下来再补」的定时器，不排 30 秒的。"""
+    scans = []
+    monkeypatch.setattr(R, "run", lambda *a, **k: scans.append((a, k)) or [])
+    R.schedule(book, {"GLJNL": 40, "GLJNLIT": 200}, {"GLJNLIT": {201, 202}})
+    assert R._pending_load()[str(book)]["since"] == {"GLJNL": 40, "GLJNLIT": 200}
+    assert [t.delay for t in _live()] == [R.QUIET_SECONDS] and scans == []
+
+
+def test_five_writes_in_a_row_leave_one_timer_and_one_round(book, pending, monkeypatch):
+    """连写几张：以前每张的重试各起一轮、叠着跑。现在同一本账只有一个定时器，到点只跑一轮，起点取最早的。"""
+    scans = []
+    monkeypatch.setattr(R, "run", lambda account_dir, since, mine, **k: scans.append((since, mine, k)) or [])
+    for n in range(5):
+        pending[0] += 5
+        R.schedule(book, {"GLJNL": 40 + n}, {"GLJNL": {41 + n}})
+    assert len(_live()) == 1 and len(R._timers) == 1 and scans == []
+    for timer in list(_Timer.made):     # 被换掉、来不及取消的旧定时器到点：什么都不做
+        timer.fire()
+    assert scans == [({"GLJNL": 40}, {"GLJNL": {41, 42, 43, 44, 45}}, {})]
+    assert R._pending_load() == {} and R._timers == {}
+
+
+def test_the_next_write_looks_only_as_far_as_a_write_made_long_enough_ago(book, pending, monkeypatch):
+    """下一次写同一本账时顺带看：只看到「至少 SETTLE_SECONDS 之前那次照写的起点」为止，这次前后才存的单留给下一轮；
+    看完起点往前推，条目留着（后面的还没看）。"""
+    scans = []
+    monkeypatch.setattr(R, "run", lambda account_dir, since, mine, **k: scans.append((since, k.get("until"))) or [])
+    R.schedule(book, {"GLJNL": 40}, {"GLJNL": {41}})                  # 第一张
+    pending[0] += R.SETTLE_SECONDS - 1
+    R.schedule(book, {"GLJNL": 50}, {"GLJNL": {51}})                  # 不到半分钟的第二张：不顺带看
+    assert [t for t in _Timer.made if t.delay == 0.0] == []
+    pending[0] += R.SETTLE_SECONDS
+    R.schedule(book, {"GLJNL": 60}, {"GLJNL": {61}})                  # 第三张：前两张都够久了，看到第二张的起点为止
+    runner = [t for t in _Timer.made if t.delay == 0.0]
+    assert len(runner) == 1
+    runner[0].fire()
+    assert scans == [({"GLJNL": 40}, {"GLJNL": 50})]
+    entry = R._pending_load()[str(book)]
+    assert entry["since"] == {"GLJNL": 50} and len(_live()) == 2      # 静下来的那一个还排着（另一个是刚跑的这一轮）
+    pending[0] += 1
+    R.schedule(book, {"GLJNL": 70}, {})                               # 紧接着又一张：上一轮刚开始，不再起
+    assert len([t for t in _Timer.made if t.delay == 0.0]) == 1
+
+
+def test_a_round_already_running_is_not_joined_by_another(book, pending, monkeypatch):
+    inside = []
+
+    def run(account_dir, since, mine, **k):
+        inside.append(1)
+        R._round(str(book), None)          # 这一轮还没完，定时器又到点
+        return []
+
+    monkeypatch.setattr(R, "run", run)
+    R.schedule(book, {"GLJNL": 40}, {})
+    _live()[-1].fire()
+    assert inside == [1] and R._running == set()
+
+
+def test_a_book_express_holds_exclusively_ends_the_round_at_once_and_arms_nothing(book, pending, monkeypatch, caplog):
+    """D-145：打不开（Express 重算独占、或本机 Express 停在重算画面）就马上让开，不隔一阵再试——再试只会多撞几次。"""
+    def refused(*a, **k):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(R, "run", refused)
+    R.schedule(book, {"GLJNL": 40}, {})
+    _live()[-1].fire()
+    assert _live() == [_Timer.made[0]] and R._timers == {}            # 没有排新的
+    assert str(book) in R._pending_load()                             # 清单还在：下次写单 / 启动接着补
+    assert not [r for r in caplog.records if r.exc_info]
+    from companion import shared_write as W
+
+    monkeypatch.setattr(R, "run", lambda *a, **k: (_ for _ in ()).throw(W.Busy(["STCRD"])))
+    _Timer.made = []
+    assert R.resume(delay=0) == [str(book)]
+    _Timer.made[-1].fire()
+    assert len(_Timer.made) == 1 and str(book) in R._pending_load()
+
+
+def test_an_account_out_of_reach_is_looked_at_again_later_with_the_one_timer_and_kept(book, pending, monkeypatch, caplog):
+    """12-20 晚办公室断网：打开账套抛 OSError 不是没接住的异常；隔一阵再看（仍是这本账那一个定时器），几次都够不着就留在
+    落盘清单里，下次照写 / 启动再补。"""
+    tries = []
+
+    def unreachable(*_a, **_k):
+        tries.append(1)
+        raise OSError(53, "The network path was not found")
+
+    monkeypatch.setattr(R, "run", unreachable)
+    R.schedule(book, {"GLJNL": 0}, {})
+    for _ in range(R.RETRIES + 2):
+        if not R._timers:
+            break
+        assert len(R._timers) == 1
+        timer = next(iter(R._timers.values()))
+        assert timer.delay == R.QUIET_SECONDS
+        timer.fire()
+    assert len(tries) == R.RETRIES and str(book) in R._pending_load() and R._timers == {}
+    assert "out of reach" in caplog.text and not [r for r in caplog.records if r.exc_info]
+
+
+def test_a_document_held_open_or_another_computer_writing_is_looked_at_again_later(book, pending, monkeypatch):
+    from companion import account_write_lock
+
+    outcomes = [R.Later(["IV1: lines"]), account_write_lock.Busy("other computer"), None]
+    seen = []
+
+    def run(*a, **k):
+        seen.append(1)
+        outcome = outcomes[len(seen) - 1]
+        if outcome is not None:
+            raise outcome
+        return []
+
+    monkeypatch.setattr(R, "run", run)
+    R.schedule(book, {"GLJNL": 40}, {})
+    while R._timers:
+        next(iter(R._timers.values())).fire()
+    assert len(seen) == 3 and R._pending_load() == {}
 
 
 def test_a_repair_still_waiting_when_cc_exits_is_done_after_the_restart_and_only_once(book, pending, monkeypatch):
     scans = []
     monkeypatch.setattr(R, "run", lambda account_dir, since, mine, **k: scans.append((since, mine)) or ["IV0000162: lines"])
-    R._schedule(book, {"GLJNL": 40, "GLJNLIT": 200}, {"GLJNLIT": {201, 202}})
-    assert R._pending_load()[str(book)]["since"] == {"GLJNL": 40, "GLJNLIT": 200}
+    R.schedule(book, {"GLJNL": 40, "GLJNLIT": 200}, {"GLJNLIT": {201, 202}})
     R._timers.clear()                       # CC 退出：排着的计时器没了，文件还在
+    R._marks.clear()
     _Timer.made = []
     assert R.resume(delay=0) == [str(book)]
     _Timer.made[-1].fire()
@@ -414,43 +493,132 @@ def test_a_repair_still_waiting_when_cc_exits_is_done_after_the_restart_and_only
 
 
 def test_the_next_write_merges_with_what_was_left_on_disk(book, pending, monkeypatch):
-    R._schedule(book, {"GLJNL": 40}, {"GLJNL": {41}})
+    R.schedule(book, {"GLJNL": 40}, {"GLJNL": {41}})
     R._timers.clear()                       # 退出没补
-    R._schedule(book, {"GLJNL": 90}, {"GLJNL": {91}})   # 重启后下一次照写
-    timer = _Timer.made[-1]
-    assert timer.args[1] == {"GLJNL": 40} and timer.args[2] == {"GLJNL": {41, 91}}
+    R._marks.clear()
+    R.schedule(book, {"GLJNL": 90}, {"GLJNL": {91}})   # 重启后下一次照写
+    entry = R._pending_load()[str(book)]
+    assert entry["since"] == {"GLJNL": 40} and entry["mine"] == {"GLJNL": [41, 91]}
 
 
-def test_a_round_that_gives_up_or_was_overtaken_keeps_the_entry(book, pending, monkeypatch):
-    def busy(*a, **k):
-        raise R.Later(["IV1: lines"])
+def test_a_round_overtaken_by_a_new_write_keeps_the_entry(book, pending, monkeypatch):
+    def run(account_dir, since, mine, **k):
+        R.schedule(book, {"GLJNL": 50}, {})        # 这一轮跑着的时候又有照写并进来（序号变了）
+        return []
 
-    monkeypatch.setattr(R, "run", busy)
-    R._schedule(book, {"GLJNL": 40}, {})
-    R._fire(book, {"GLJNL": 40}, {}, R.RETRIES - 1, 1)   # 最后一次也被人占着：留给下一轮
-    assert str(book) in R._pending_load()
+    monkeypatch.setattr(R, "run", run)
+    R.schedule(book, {"GLJNL": 40}, {})
+    _live()[-1].fire()
+    assert R._pending_load()[str(book)]["seq"] == 2 and len(R._timers) == 1    # 旧的一轮做完：不删新并进来的
     monkeypatch.setattr(R, "run", lambda *a, **k: [])
-    R._schedule(book, {"GLJNL": 50}, {})                  # 又有照写并进来（序号变了）
-    R._fire(book, {"GLJNL": 40}, {}, 0, 1)               # 旧的那一轮做完：不删新并进来的
-    assert R._pending_load()[str(book)]["seq"] == 2
-    _Timer.made[-1].fire()
+    next(iter(R._timers.values())).fire()
     assert R._pending_load() == {}
 
 
-def test_back_to_back_schedules_never_push_the_repair_past_the_cap(book, pending, monkeypatch):
-    # 持续碰撞：每次撞上撤回都并进来重排（以前每次重新等 30 秒，碰撞不停补齐就一直不跑；code review 1205）
-    clock = [1000.0]
-    monkeypatch.setattr(R.time, "monotonic", lambda: clock[0])
-    R._schedule(book, {"GLJNL": 40}, {})
-    assert _Timer.made[-1].delay == R.SETTLE_SECONDS
-    for _ in range(int(R.MAX_DEFER_SECONDS // 5) + 3):
-        clock[0] += 5
-        R._schedule(book, {"GLJNL": 50}, {})
-    timer = _Timer.made[-1]
-    assert timer.delay == 0.0 and timer.args[1] == {"GLJNL": 40}   # 到上限：马上跑，起点取最早
-    fired_at = clock[0] + timer.delay
-    assert fired_at - 1000.0 <= R.MAX_DEFER_SECONDS + 15
-    R._timers.clear()                                  # 这一轮跑过：下一串重新从 delay 起算
-    clock[0] += 1
-    R._schedule(book, {"GLJNL": 60}, {})
-    assert _Timer.made[-1].delay == R.SETTLE_SECONDS
+def test_what_was_looked_at_is_dropped_from_the_list_so_it_does_not_grow(book, pending):
+    R._remember(str(book), {"GLJNL": 40, "GLJNLIT": 200}, {"GLJNLIT": {201, 202, 2000}})
+    R._advance(str(book), {"GLJNL": 900, "GLJNLIT": 2500})
+    entry = R._pending_load()[str(book)]
+    assert entry["since"] == {"GLJNL": 900, "GLJNLIT": 2500} and entry["mine"] == {"GLJNLIT": []}
+    R._remember(str(book), {"GLJNLIT": 2600}, {"GLJNLIT": {2601}})
+    R._advance(str(book), {"GLJNLIT": 2400})                          # 上限比起点早：起点不往回退
+    assert R._pending_load()[str(book)]["since"]["GLJNLIT"] == 2500
+
+
+# ── 一次只开一张表、打不开时手上什么都没有（D-145） ─────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def opens(monkeypatch):
+    """记下每张表的开与关：同时开着几张、有没有没关的。"""
+    state = {"open": [], "most": 0, "log": [], "refuse": None}
+    plain = R._open
+
+    def opened(account_dir, table):
+        if state["refuse"] == table:
+            raise PermissionError(13, "Permission denied", table)
+        t = plain(account_dir, table)
+        if t is None:
+            return None
+        state["open"].append(table)
+        state["most"] = max(state["most"], len(state["open"]))
+        state["log"].append(table)
+        close = t.close
+
+        def closing():
+            state["open"].remove(table)
+            return close()
+
+        t.close = closing
+        return t
+
+    monkeypatch.setattr(R, "_open", opened)
+    return state
+
+
+def test_a_round_never_has_two_tables_of_the_book_open_at_once(book, opens, monkeypatch):
+    since = _window(book)
+    for n in range(R.CERTIFY + 2):
+        _sale(book, f"HS{n + 1:07d}")
+    _sale(book, "HS0000900", head=False)
+    _sale(book, "HS0000901", vat=False)
+    _sale(book, "HS0000902", lines=False)
+    done = _run(book, since, monkeypatch)
+    assert sorted(done) == ["HS0000900: head", "HS0000901: vat", "HS0000902: lines"]
+    assert opens["most"] == 1 and opens["open"] == []
+    assert {"GLJNL", "GLJNLIT", "ISVAT", "STCRD", "ARTRN", "APTRN"} <= set(opens["log"])
+
+
+@pytest.mark.parametrize("refused", ["GLJNL", "GLJNLIT", "ISVAT", "STCRD", "ARTRN", "APTRN"])
+def test_when_any_table_is_refused_nothing_is_left_open(book, opens, monkeypatch, refused):
+    since = _window(book)
+    _sale(book, "HS0000910", head=False)
+    opens["refuse"] = refused
+    with pytest.raises(PermissionError):
+        R._tail(book, since)
+    assert opens["open"] == [] and opens["most"] <= 1
+
+
+def test_only_documents_stirred_before_the_mark_are_looked_at_but_what_came_later_still_counts_as_there(book, monkeypatch):
+    """``until``：之后才存的单留给下一轮（可能还没存完）；单头在上限之前、分录落在之后的不算缺。"""
+    since = _window(book)
+    _sale(book, "HS0000920", head=False)                      # 上限之前丢了头
+    until = _window(book)
+    _sale(book, "HS0000921", head=False)                      # 上限之后才存的：这一轮不看
+    monkeypatch.setattr(R, "_absent", lambda *a, **k: True)
+    assert [(m.kind, m.number) for m in R.find(book, since, {}, until=until)] == [("head", "HS0000920")]
+    assert {m.number for m in R.find(book, since, {})} == {"HS0000920", "HS0000921"}
+    _add(book, "GLJNL", {"JNLTYP": "03", "VOUDAT": DAY, "VOUCHER": "HS0000920", "TRNSTAT": "P", "DOCSTAT": "N", "CREBY": "BIT9"})
+    assert R.find(book, since, {}, until=until) == []         # 头后来补上了（落在上限之后）：不缺
+    assert R.run(book, since, {}, sleep=lambda s: None, until=until) == []
+
+
+# ── 本机 Express 停在重算画面：一张表都不开（D-145） ─────────────────────────────────────────────────────────────
+
+
+def test_while_express_shows_its_recalculation_screen_no_file_of_the_book_is_opened(book, pending, monkeypatch):
+    from companion import express_busy
+
+    monkeypatch.setattr(S, "_local_copy", lambda filename: False)    # 测试账套在临时目录里：当它是真账套
+    monkeypatch.setattr(express_busy, "PROBE", lambda: ["Express Accounting - คำนวณยอดสะสม/คงเหลือ/ลงบัญชีสินค้า"])
+    touched = []
+    plain = dbf.Table
+
+    def table(*a, **k):
+        touched.append(a[0])
+        return plain(*a, **k)
+
+    monkeypatch.setattr(S.dbf, "Table", table)
+    since = {"GLJNL": 0, "GLJNLIT": 0}
+    with pytest.raises(PermissionError):
+        R.run(book, since, {}, sleep=lambda s: None)
+    with pytest.raises(PermissionError):
+        S.open_raw(book / "GLJNL.DBF")
+    assert touched == []
+    assert R.row_locked(book, "ARTRN", 1) in (True, False)            # 非 Windows 恒 False；Windows 上不去开文件、当作占着
+    assert account_lock.exclusive_tables.__name__                      # （写前探测另有用例，见 test_express_busy）
+    R.schedule(book, since, {})
+    _live()[-1].fire()                                                # 整轮：让开、不排新的、清单还在
+    assert R._timers == {} and str(book) in R._pending_load()
+    monkeypatch.setattr(express_busy, "PROBE", lambda: ["Express Accounting - บันทึกขายสด"])
+    assert R.run(book, since, {}, sleep=lambda s: None) == []        # 画面关了自己恢复

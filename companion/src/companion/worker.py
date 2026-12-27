@@ -222,6 +222,25 @@ def _exclusively_held(account_dir: str, tables) -> list:
     return account_lock.exclusive_tables(account_dir, tables)
 
 
+def _yield_to_recalc(cfg, qc, task, payload: dict) -> Optional[str]:
+    """动账套之前先看本机 Express 是不是停在「重算结存」画面（D-145，``express_busy``）：是就一张表都不开（连找账套的登记表也
+    不读），按「等账套」回报，画面关了自动再写。直写、代录到 Express 都走这里。回 None = 可以接着做。
+
+    顺带两件事：这条线程上一件事里被拦过的不算在这一件头上；启动时因为重算画面推后的遗留撤回，这里补做，没撤完不写新单。"""
+    from . import express_busy
+
+    express_busy.forgive()
+    waiting = express_busy.showing()
+    if not waiting and shared_write.recover_deferred():
+        shared_write.recover_leftovers(min_age=0.0)
+        waiting = shared_write.recover_deferred()
+    if not waiting:
+        return None
+    direction = str(payload.get("direction") or "purchase").strip().lower()
+    log.info(f"… dbf task {task.id} Express is on its recalculation screen on this computer, nothing opened")
+    return _ack_book_held(qc, task, _tables_of(payload, direction), payload, cfg.ui_lang)
+
+
 def _forget_waits(task_id: str) -> None:
     for waits in (_busy_waits, _held_waits, _held_tables):
         waits.pop(task_id, None)
@@ -325,6 +344,9 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
             error_code="NO_ACCOUNT_SELECTION",
         )
         return "failed"
+    held_back = _yield_to_recalc(cfg, qc, task, payload)
+    if held_back:
+        return held_back
     # 方法无关「读设置」seam:DBF 直写只需所选账套整组(不需登录密码)。
     try:
         st = _task_settings(cfg, payload)

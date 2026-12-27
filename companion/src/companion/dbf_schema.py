@@ -151,8 +151,19 @@ def _size(filename) -> int:
         return 0
 
 
+def _yield_to_recalc(filename) -> None:
+    """本机有 Express 停在「重算结存」画面时不开账套文件（D-145，见 ``express_busy``）：抛 Express 真独占着表时的同一种错。
+    本机临时目录里的副本（按需快照）不是账套文件，照开。"""
+    if _local_copy(filename):
+        return
+    from . import express_busy
+
+    express_busy.refuse(filename)
+
+
 def open_raw(path, mode: str = "rb", buffering: int = -1):
     """按字节打开 Express 表文件（读表头、整文件、复制快照）：读取层唯一的按字节入口，读的每一次都计量（见上）。"""
+    _yield_to_recalc(path)
     handle = open(path, mode, buffering)
     if _local_copy(path):
         return handle
@@ -228,6 +239,8 @@ def range_rows(table, start: int = 0, stop: int = None, *, live_only: bool = Fal
 def Table(*args, **kwargs):
     """``dbf.Table`` 的读取层版本（参数原样）：打开后文件句柄换成计量句柄，表对象换成带直接迭代守卫的子类（见上）。
     companion 里打开 Express 表只许经过它。"""
+    if args or "filename" in kwargs:
+        _yield_to_recalc(args[0] if args else kwargs["filename"])   # 建表对象就要读表头：这一步之前先看
     table = dbf.Table(*args, **kwargs)
     if getattr(table, "_pearnly_module", None) is not None:
         return table
@@ -236,6 +249,7 @@ def Table(*args, **kwargs):
     plain_open = table.open
 
     def metered_open(mode=dbf.READ_ONLY):
+        _yield_to_recalc(table._meta.filename)
         if mode is not dbf.READ_ONLY:   # 要直接改表（开发回落）：这张单缓存的大表作废
             reuse_clear()
         result = plain_open(mode)

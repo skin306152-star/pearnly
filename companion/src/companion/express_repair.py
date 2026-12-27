@@ -17,11 +17,23 @@
 
 不补：Express 半张单（-120 / -930 只剩单头，明细已丢，Express 当场报错）、「业务单无凭证」（Express 允许不过账，判不准）。
 
-时机：每次照写 ``commit`` 之后排一次（:func:`schedule`），等 :data:`SETTLE_SECONDS` 让 Express 把手上那张存完（Procmon ec2 / ec3：
-单头先写、分录与凭证头随后、税行最后，前后可隔十几秒），锁外扫两遍（隔 :data:`STABLE_SECONDS`）都缺、且相关行没变，锁外算好要补的行；只在补写那一段持本机账套写者锁，
+时机（D-145，12-27 改）：不再卡在照写之后半分钟——那正是人写完单去按「重算结存」的时候，扫描撞上 Express 独占文件的头一秒，
+Express 会崩（见 ``express_busy``）。照写 ``commit`` 之后只把起点记进落盘清单（:func:`schedule`），真正去看有三个时候：
+
+- **下一次写同一本账时**：顺带看「至少 :data:`SETTLE_SECONDS` 之前那次照写的起点」以前的那一段（``until``）。Express 手上那张早已存完
+  （Procmon ec2 / ec3：单头先写、分录与凭证头随后、税行最后，前后可隔十几秒）；这次照写前后才存的单留给下一轮。
+- **CC 启动时**（:func:`resume`）。
+- **这本账静了 :data:`QUIET_SECONDS` 之后**（没有新的照写）。
+
+同一本账同一时刻只有一轮（:data:`_running`），排着的定时器只有一个（:data:`_timers`）。被独占、本机有 Express 在重算画面：这一轮
+立刻结束、不再排定时，条目留在清单里等上面三个时候；断网、别的电脑正写、单被人开着改：隔 :data:`QUIET_SECONDS` 再看，共
+:data:`RETRIES` 次，仍是那一个定时器。
+
+一轮里：锁外扫两遍（隔 :data:`STABLE_SECONDS`）都缺、且相关行没变，锁外算好要补的行；只在补写那一段持本机账套写者锁，
 锁内再读一遍尾部仍一样、单据与凭证头行此刻没被人锁着（Express 正打开在改）才写，锁着的下一轮再看（主会话 12-04）。
-只读水位附近的尾部（按行号，不经索引、不加任何锁）；补写走 ``shared_write.commit``（探锁、短锁、读回、撤回）。不常驻、不轮询：
-没有照写就不会排。同一张只补一次（``PEARNLY.DOCNO`` 用途 ``repaired``）。补写本身在下一次核对里是「我们的行」，不会被当别人的单。
+只读水位附近的尾部（按行号，不经索引、不加任何锁），**一张一张开**：开一张、把尾部读进内存、马上关，再开下一张——手上同时
+开着的账套文件不超过一张，任何一张打不开手上已经什么都没有。补写走 ``shared_write.commit``（探锁、短锁、读回、撤回）。
+同一张只补一次（``PEARNLY.DOCNO`` 用途 ``repaired``）。补写本身在下一次核对里是「我们的行」，不会被当别人的单。
 """
 
 from __future__ import annotations
@@ -45,16 +57,17 @@ from .logger import get_logger
 
 log = get_logger(__name__)
 
-SETTLE_SECONDS = 30.0   # 照写之后等这么久再看：Express 手上那张存完（实测一张从单头到最后一笔 12–15 秒，含 Procmon）
+SETTLE_SECONDS = 30.0   # 一次照写过了这么久，它之前存的单才去看：Express 手上那张存完（实测一张从单头到最后一笔 12–15 秒，含 Procmon）
 STABLE_SECONDS = 10.0   # 两遍之间隔这么久：两遍都缺、相关行没变才补
-MAX_DEFER_SECONDS = 120.0   # 同一账套连着并进来的照写 / 撞上撤回最多把补齐往后推这么久（持续碰撞时每次撞上都重排，以前会一直推到碰撞停）
+QUIET_SECONDS = 600.0   # 这本账没有新的照写满这么久，单独补一轮（当天最后一张也补得上）；够不着 / 被人占着时也隔这么久再看
+MARKS = 16              # 每本账记这么多次最近照写的起点（挑「够久以前」那一次当这一轮的上限）
 BACK = 300              # 水位前回看这么多行（Express 先写单头、隔几秒才写分录 / 税行，单头可能在水位之前）
 HISTORY_DOCS = 5000     # 学科目时往回看这么多张单
 HISTORY_ROWS = 60000    # 学科目时凭证头 / 库存卡往回看这么多行（按行号，不经索引）
 HISTORY_LINE_ROWS = HISTORY_ROWS * 6   # 分录往回看的行数：一张凭证约 5 行，按比例放大，免得凭证头在范围内、分录只读到一半
 CERTIFY = 20            # 放开一个前缀至少要回放对这么多张
 REMEMBER = 400          # 已补过的记这么多个
-RETRIES = 3             # 账套被独占 / 撞上时隔一阵再试几次
+RETRIES = 3             # 够不着 / 别的电脑正写 / 单被人开着时隔一阵再试几次（被独占不试：留给下次照写 / 启动 / 静下来）
 DOC_TABLES = ("ARTRN", "APTRN")
 VAT_ROLE_ACCOUNTS = ("ACCNUM06", "ACCNUM09", "ACCNUM10")   # ISINFO 的当期进项 / 销项税科目
 # 单据（表、RECTYP）→ ISINFO 里的日记账栏（ISRUN 这一本没写 JNLTYP 时用）
@@ -68,8 +81,11 @@ PURCHASE_ROLES = {("0", "0"): "NETVAL", ("3", "0"): "VATAMT", ("6", "1"): "NETAM
 CARD_FIELDS = ("DOCNUM", "STKCOD", "XTRNVAL")
 LINE_FIELDS = ("SEQIT", "ACCNUM", "DEPCOD", "JOBCOD", "PHASE", "COSCOD", "DESCRP", "TRNTYP", "AMOUNT", "VOUDAT")
 
-_timers: Dict[str, threading.Timer] = {}
+_timers: Dict[str, threading.Timer] = {}   # 账套 → 排着的那一个定时器（静下来 / 启动 / 稍后再看），同一本账只有一个
 _timers_lock = threading.Lock()
+_running: set = set()                      # 正在跑一轮的账套：同一本账同一时刻只有一轮
+_marks: Dict[str, list] = {}               # 账套 → [(时刻, 那次照写的起点)]，最近 MARKS 次
+_last_round: Dict[str, float] = {}         # 账套 → 上一轮「下次照写顺带看」开始的时刻（两轮之间至少隔 SETTLE_SECONDS）
 
 
 # ── 读 ───────────────────────────────────────────────────────────────────────────────────────
@@ -133,38 +149,45 @@ class _Book:
     line_start: int = 0
 
 
+def _read(account_dir, table: str, take):
+    """开一张、``take(表)`` 把要的读进内存、马上关（D-145：手上同时开着的账套文件不超过一张）。表不在回 None。"""
+    t = _open(account_dir, table)
+    if t is None:
+        return None
+    try:
+        return take(t)
+    finally:
+        t.close()
+
+
 def _tail(account_dir, since: Dict[str, int], back: Optional[int] = None) -> Optional[_Book]:
     back = BACK if back is None else back
     book = _Book()
-    opened = {}
-    try:
-        for name in ("GLJNL", "GLJNLIT", "ISVAT", "STCRD") + DOC_TABLES:
-            opened[name] = _open(account_dir, name)
-        if opened["GLJNL"] is None or opened["GLJNLIT"] is None:
-            return None
-        book.head_start = max(0, min(since.get("GLJNL", len(opened["GLJNL"])), len(opened["GLJNL"])) - back)
-        book.line_start = max(0, min(since.get("GLJNLIT", len(opened["GLJNLIT"])), len(opened["GLJNLIT"])) - back)
-        book.heads = _rows(opened["GLJNL"], book.head_start)
-        book.lines = _rows(opened["GLJNLIT"], book.line_start)
-        if opened["ISVAT"] is not None:
-            book.vats = _rows(opened["ISVAT"], len(opened["ISVAT"]) - back - _grown(opened["ISVAT"], since, "ISVAT"))
-        if opened["STCRD"] is not None:
-            book.cards = _rows(opened["STCRD"], len(opened["STCRD"]) - back * 4, fields=CARD_FIELDS)
-        for name in DOC_TABLES:
-            t = opened[name]
-            if t is None:
-                continue
-            for row in _rows(t, len(t) - back - _grown(t, since, name)):
-                if not row.deleted:
-                    number = _s(row.values, "DOCNUM")
-                    if number in book.docs:
-                        book.twins.add(number)
-                    book.docs[number] = (name, row)
-        return book
-    finally:
-        for t in opened.values():
-            if t is not None:
-                t.close()
+
+    def from_mark(name):
+        def take(t):
+            start = max(0, min(since.get(name, len(t)), len(t)) - back)
+            return start, _rows(t, start)
+        return take
+
+    heads = _read(account_dir, "GLJNL", from_mark("GLJNL"))
+    if heads is None:
+        return None
+    lines = _read(account_dir, "GLJNLIT", from_mark("GLJNLIT"))
+    if lines is None:
+        return None
+    book.head_start, book.heads = heads
+    book.line_start, book.lines = lines
+    book.vats = _read(account_dir, "ISVAT", lambda t: _rows(t, len(t) - back - _grown(t, since, "ISVAT"))) or []
+    book.cards = _read(account_dir, "STCRD", lambda t: _rows(t, len(t) - back * 4, fields=CARD_FIELDS)) or []
+    for name in DOC_TABLES:
+        for row in _read(account_dir, name, lambda t, name=name: _rows(t, len(t) - back - _grown(t, since, name))) or []:
+            if not row.deleted:
+                number = _s(row.values, "DOCNUM")
+                if number in book.docs:
+                    book.twins.add(number)
+                book.docs[number] = (name, row)
+    return book
 
 
 def _grown(t, since: Dict[str, int], name: str) -> int:
@@ -184,9 +207,11 @@ class Missing:
 
 
 def find(account_dir, since: Dict[str, int], mine: Dict[str, set], *, book: Optional[_Book] = None,
-         info: Optional[dict] = None, far: bool = True) -> List[Missing]:
+         info: Optional[dict] = None, far: bool = True, until: Optional[Dict[str, int]] = None) -> List[Missing]:
     """水位附近别人新存的单里，确定是 Express 丢了的（判据见模块说明）。我们本批追加的行（``mine``：表 → 行号）不看。
-    ``far=False``：不做整表查找（锁内复核用：锁外两遍已查过，之后再出现的只会在尾部），持锁时间只花在读尾部。"""
+    ``far=False``：不做整表查找（锁内复核用：锁外两遍已查过，之后再出现的只会在尾部），持锁时间只花在读尾部。
+    ``until``（表 → 行号）：只看在 ``since`` 之后、``until`` 及之前有动静的单——之后才存的留给下一轮（可能还没存完）。
+    「缺不缺」照旧看读到的全部尾部：单头在 ``until`` 之前、分录落在之后的不算缺。"""
     book = book if book is not None else _tail(account_dir, since)
     if book is None:
         return []
@@ -214,12 +239,15 @@ def find(account_dir, since: Dict[str, int], mine: Dict[str, set], *, book: Opti
     def recent(doc, *groups) -> bool:
         """这张单在写入时段内有动静（单据、凭证头或分录有一行在水位之后）：只看这些，水位前回看段只用来取全。"""
         table, row = doc
-        if row.recno > since.get(table, row.recno):
+        if within(table, row.recno):
             return True
         for name, rows in groups:
-            if any(r.recno > since.get(name, r.recno) for r in rows):
+            if any(within(name, r.recno) for r in rows):
                 return True
         return False
+
+    def within(name, recno) -> bool:
+        return recno > since.get(name, recno) and (until is None or recno <= until.get(name, recno))
 
     # 有分录无头：写入时段内有动静的单，分录在（别人的）、整张表里没有头
     for v, rows in lines.items():
@@ -455,37 +483,39 @@ class _History:
 
 
 def _history(account_dir, table: str, prefix: str) -> Optional[_History]:
-    opened = {name: _open(account_dir, name) for name in (table, "GLJNL", "GLJNLIT", "STCRD")}
-    try:
-        if any(t is None for name, t in opened.items() if name != "STCRD"):
-            return None
-        heads = {}
-        for r in _rows(opened["GLJNL"], len(opened["GLJNL"]) - HISTORY_ROWS, fields=("VOUCHER", "CREBY", "DESCRP")):
-            v = _s(r.values, "VOUCHER")
-            if not r.deleted and _prefix(v) == prefix:
-                heads[v] = {**r.values, "_recno": r.recno}
-        lines = defaultdict(list)
-        for r in _rows(opened["GLJNLIT"], len(opened["GLJNLIT"]) - HISTORY_LINE_ROWS, fields=("VOUCHER",) + LINE_FIELDS):
-            v = _s(r.values, "VOUCHER")
-            if not r.deleted and v in heads:
-                lines[v].append({**r.values, "_recno": r.recno})
-        cards = defaultdict(list)
-        if opened["STCRD"] is not None:
-            for r in _rows(opened["STCRD"], len(opened["STCRD"]) - HISTORY_ROWS, fields=CARD_FIELDS):
-                d = _s(r.values, "DOCNUM")
-                if not r.deleted and _prefix(d) == prefix:
-                    cards[d].append(r.values)
-        docs = []
-        for r in _rows(opened[table], len(opened[table]) - HISTORY_DOCS):
-            d = _s(r.values, "DOCNUM")
-            if not r.deleted and d in heads:
-                docs.append((table, r.values))
-        docs.sort(key=lambda x: heads[_s(x[1], "DOCNUM")]["_recno"])
-        return _History(docs, heads, dict(lines), dict(cards))
-    finally:
-        for t in opened.values():
-            if t is not None:
-                t.close()
+    """一张一张开（同 :func:`_tail`）：凭证头 → 分录 → 库存卡 → 单据，各读进内存就关。"""
+    head_rows = _read(account_dir, "GLJNL", lambda t: _rows(t, len(t) - HISTORY_ROWS, fields=("VOUCHER", "CREBY", "DESCRP")))
+    if head_rows is None:
+        return None
+    heads = {}
+    for r in head_rows:
+        v = _s(r.values, "VOUCHER")
+        if not r.deleted and _prefix(v) == prefix:
+            heads[v] = {**r.values, "_recno": r.recno}
+    line_rows = _read(account_dir, "GLJNLIT",
+                      lambda t: _rows(t, len(t) - HISTORY_LINE_ROWS, fields=("VOUCHER",) + LINE_FIELDS))
+    if line_rows is None:
+        return None
+    lines = defaultdict(list)
+    for r in line_rows:
+        v = _s(r.values, "VOUCHER")
+        if not r.deleted and v in heads:
+            lines[v].append({**r.values, "_recno": r.recno})
+    cards = defaultdict(list)
+    for r in _read(account_dir, "STCRD", lambda t: _rows(t, len(t) - HISTORY_ROWS, fields=CARD_FIELDS)) or []:
+        d = _s(r.values, "DOCNUM")
+        if not r.deleted and _prefix(d) == prefix:
+            cards[d].append(r.values)
+    doc_rows = _read(account_dir, table, lambda t: _rows(t, len(t) - HISTORY_DOCS))
+    if doc_rows is None:
+        return None
+    docs = []
+    for r in doc_rows:
+        d = _s(r.values, "DOCNUM")
+        if not r.deleted and d in heads:
+            docs.append((table, r.values))
+    docs.sort(key=lambda x: heads[_s(x[1], "DOCNUM")]["_recno"])
+    return _History(docs, heads, dict(lines), dict(cards))
 
 
 def _roles(table: str, doc: dict, cards: List[dict]) -> Optional[Dict[Tuple[str, str], Decimal]]:
@@ -715,6 +745,11 @@ def row_locked(account_dir, table: str, recno: int) -> bool:
         return False
     import msvcrt
 
+    from . import express_busy
+
+    if express_busy.showing():   # 本机 Express 在重算画面：不去开文件探（D-145），当作被人占着、下一轮再看
+        return True
+
     try:
         fd = os.open(str(Path(account_dir) / f"{table}.DBF"), os.O_RDWR | getattr(os, "O_BINARY", 0))
     except OSError:
@@ -763,8 +798,8 @@ def write(account_dir, plans: List[_Plan]) -> List[str]:
             W.commit(rec, verify=lambda applied, expect=expect: _verify(account_dir, applied, expect))
             done.append(f"{item.number}: {item.kind}")
             log.warning("[express-repair] repaired %s of %s (%s)", item.kind, item.number, item.table)
-        except W.Busy:
-            raise   # 账套被独占（重算 / 期末 / 重建索引）：整轮稍后再试
+        except (W.Busy, OSError):
+            raise   # 账套被独占（重算 / 期末 / 重建索引）、本机 Express 在重算画面、够不着：整轮结束，清单里的条目留着下次再补
         except Exception:
             log.exception("[express-repair] could not repair %s of %s; left as it is", item.kind, item.number)
     return done
@@ -809,22 +844,24 @@ class Later(Exception):
 
 @S.entry("repair_check")   # 后台补齐查漏（ADR-029）：写单后核尾部、确定丢了才补（补写走 shared_write.commit）
 def run(account_dir, since: Dict[str, int], mine: Dict[str, set], *, sleep: Callable[[float], None] = time.sleep,
-        stable: float = STABLE_SECONDS, lock: Optional[Callable] = None) -> List[str]:
+        stable: float = STABLE_SECONDS, lock: Optional[Callable] = None,
+        until: Optional[Dict[str, int]] = None) -> List[str]:
     """扫两遍（隔 ``stable`` 秒，锁外、只读）都缺、相关行没变的，锁外算好要补的行；然后只在补写这一段持账套写者锁
     （``lock``，缺省 ``account_write_lock.held``）：锁内再读一遍尾部仍一样、单据与凭证头行没被人锁着才写。已补过的不再补。
-    回补了的 ["单号: 类别", …]；有被人锁着而留到下一轮的，写完别的后抛 :class:`Later`。"""
+    回补了的 ["单号: 类别", …]；有被人锁着而留到下一轮的，写完别的后抛 :class:`Later`。``until``：只看到这个起点为止（见 :func:`find`）。"""
     from . import docno
     from .account_write_lock import held
 
     info = _info(account_dir)
-    first = {(m.kind, m.number): m for m in find(account_dir, since, mine, info=info)}
+    first = {(m.kind, m.number): m for m in find(account_dir, since, mine, info=info, until=until)}
     if not first:
         return []
     sleep(stable)
     book = _tail(account_dir, since)
     if book is None:
         return []
-    second = [m for m in find(account_dir, since, mine, book=book, info=info) if first.get((m.kind, m.number)) == m]
+    second = [m for m in find(account_dir, since, mine, book=book, info=info, until=until)
+              if first.get((m.kind, m.number)) == m]
     if not second:
         return []
     heads = _open(account_dir, "GLJNL")
@@ -848,7 +885,8 @@ def run(account_dir, since: Dict[str, int], mine: Dict[str, set], *, sleep: Call
     later = []
     with (lock or held)(account_dir):
         third = _tail(account_dir, since)
-        now = {(m.kind, m.number): m for m in find(account_dir, since, mine, book=third, info=info, far=False)} if third else {}
+        now = {(m.kind, m.number): m
+               for m in find(account_dir, since, mine, book=third, info=info, far=False, until=until)} if third else {}
         ready = []
         for p in plans:
             if now.get((p.item.kind, p.item.number)) != p.item:
@@ -873,37 +911,47 @@ def run(account_dir, since: Dict[str, int], mine: Dict[str, set], *, sleep: Call
     return done
 
 
-def schedule(account_dir, since: Dict[str, int], mine: Dict[str, set], *, delay: float = SETTLE_SECONDS) -> None:
-    """照写之后排一次补齐（本机后台，过 ``delay`` 秒在账套写者锁里做）。同一账套已排着的合并起点（取早的）。
-    排着的同时记进本机文件（:data:`PENDING_FILE`）：CC 中途退出，下次启动（:func:`resume`）或下一次照写再排时接着补，不漏。"""
-    _schedule(account_dir, since, mine, delay=delay)
-
-
-def _schedule(account_dir, since: Dict[str, int], mine: Dict[str, set], *, delay: float = SETTLE_SECONDS) -> None:
+def schedule(account_dir, since: Dict[str, int], mine: Dict[str, set]) -> None:
+    """照写之后：起点记进本机落盘清单（:data:`PENDING_FILE`，并入同一本账已有的），**不在这时去看账套**（D-145）。
+    顺带做两件事：这本账有「至少 :data:`SETTLE_SECONDS` 之前」的照写，就起一轮只看到那次起点为止的（同一本账已有一轮在跑、
+    或上一轮开始还不到 :data:`SETTLE_SECONDS` 就不起）；把「静下来再补」的那一个定时器重新排到 :data:`QUIET_SECONDS` 之后。
+    CC 中途退出，清单还在：下次启动（:func:`resume`）或下一次照写接着补，不漏。"""
     if not since:
         return
     key = str(Path(account_dir))
+    now = time.monotonic()
+    until = None
     with _timers_lock:
-        pending = _timers.get(key)
-        now = time.monotonic()
-        first = now
-        if pending is not None:
-            merged_since = {t: min(n, pending.since.get(t, n)) for t, n in since.items()}
-            merged_mine = {t: set(pending.mine.get(t, set())) | set(n) for t, n in mine.items()}
-            for t, n in pending.mine.items():
-                merged_mine.setdefault(t, set(n))
-            pending.cancel()
-            since, mine = merged_since, merged_mine
-            # 并进来的每次都重新等 delay，但从这一串第一次排起最多推 MAX_DEFER_SECONDS：持续碰撞（本机重试 1–3 秒一次）时补齐照样会跑
-            first = getattr(pending, "first", now)
-            delay = max(0.0, min(delay, first + MAX_DEFER_SECONDS - now))
-        seq = _remember(key, since, mine)
-        since, mine = _pending_of(key, since, mine)
-        timer = threading.Timer(delay, _fire, args=(account_dir, since, mine, 0))
-        timer.daemon = True
-        timer.since, timer.mine, timer.seq, timer.first = since, mine, seq, first
-        _timers[key] = timer
-        timer.start()
+        _remember(key, since, mine)
+        marks = _marks.setdefault(key, [])
+        chosen = None
+        for at, mark in marks:   # 最晚的那一次「够久以前」的照写：它之前存的单，Express 早存完了
+            if now - at >= SETTLE_SECONDS:
+                chosen = (at, mark)
+        if chosen is not None and key not in _running and now - _last_round.get(key, float("-inf")) >= SETTLE_SECONDS:
+            until = chosen[1]
+            _last_round[key] = now
+            marks[:] = [m for m in marks if m[0] > chosen[0]]   # 用过的起点不再用（不为同一段再开一次表）
+        marks.append((now, dict(since)))
+        del marks[:-MARKS]
+        _arm(key, QUIET_SECONDS, 0)
+    if until is not None:
+        runner = threading.Timer(0.0, _round, args=(key, until))   # 另起线程：这里还持着本机写者锁，补写那一段要等它放开
+        runner.daemon = True
+        runner.start()
+
+
+def _arm(key: str, delay: float, attempt: int) -> None:
+    """排（或重排）这本账唯一的那个定时器。调用方持 ``_timers_lock``。"""
+    pending = _timers.get(key)
+    if pending is not None:
+        pending.cancel()
+    token = object()
+    timer = threading.Timer(delay, _fire, args=(key, attempt, token))
+    timer.daemon = True
+    timer.token = token
+    _timers[key] = timer
+    timer.start()
 
 
 # ── 排着的补齐落盘（主会话 12-04：CC 退出不能永久漏补） ───────────────────────────────────────────────
@@ -959,13 +1007,22 @@ def _remember(key: str, since: Dict[str, int], mine: Dict[str, set]) -> int:
         return seq
 
 
-def _pending_of(key: str, since, mine):
-    """文件里这个账套的起点与本批行号（并过的）；读不到就用给的。"""
-    entry = _pending_load().get(key) or {}
-    if not entry.get("since"):
-        return since, mine
-    return ({t: int(n) for t, n in entry["since"].items()},
-            {t: {int(x) for x in n} for t, n in (entry.get("mine") or {}).items()})
+def _advance(key: str, until: Dict[str, int]) -> None:
+    """「看到 ``until`` 为止」的一轮做完：清单里这本账的起点推到 ``until``（之后的还没看，条目留着）；``until`` 之前回看段
+    以外的本批行号用不上了，丢掉（清单不随写单次数一直变长）。"""
+    with _pending_lock:
+        data = _pending_load()
+        entry = data.get(key)
+        if entry is None:
+            return
+        since = {t: int(n) for t, n in (entry.get("since") or {}).items()}
+        for t, n in until.items():
+            if t in since:
+                since[t] = max(since[t], int(n))
+        entry["since"] = since
+        entry["mine"] = {t: [int(x) for x in rows if int(x) > since.get(t, 0) - BACK]
+                         for t, rows in (entry.get("mine") or {}).items()}
+        _pending_save(data)
 
 
 def _forget(key: str, seq: Optional[int]) -> None:
@@ -980,45 +1037,80 @@ def _forget(key: str, seq: Optional[int]) -> None:
 
 
 def resume(*, delay: float = SETTLE_SECONDS) -> List[str]:
-    """CC 启动时：上次退出前还排着没补完的账套，照文件里的起点重新排一轮。回排上的账套。"""
+    """CC 启动时：上次退出前清单里还没补完的账套，各排一轮（``delay`` 秒后，仍是每本账那一个定时器）。回排上的账套。"""
     out = []
     for key, entry in list(_pending_load().items()):
         if time.time() - float(entry.get("at") or 0) > PENDING_DAYS * 86400:
             log.warning("[express-repair] %s: pending for over %d days, dropped", key, PENDING_DAYS)
             _forget(key, None)
             continue
-        since = {t: int(n) for t, n in (entry.get("since") or {}).items()}
-        if not since:
+        if not entry.get("since"):
             _forget(key, None)
             continue
-        _schedule(key, since, {t: {int(x) for x in n} for t, n in (entry.get("mine") or {}).items()}, delay=delay)
+        with _timers_lock:
+            _arm(key, delay, 0)
         out.append(key)
     if out:
         log.info("[express-repair] resumed pending repairs: %s", out)
     return out
 
 
-def _fire(account_dir, since, mine, attempt: int, seq: Optional[int] = None) -> None:
+def _fire(key: str, attempt: int, token: object) -> None:
+    """定时器到点。只有还登记着的那一个算数：被新的照写换掉、来不及取消的旧定时器什么都不做。"""
+    with _timers_lock:
+        current = _timers.get(key)
+        if current is None or getattr(current, "token", None) is not token:
+            return
+        _timers.pop(key, None)
+    _round(key, None, attempt)
+
+
+def _round(key: str, until: Optional[Dict[str, int]], attempt: int = 0) -> None:
+    """跑一轮（起点与本批行号取清单里此刻的）。``until`` = 下次照写顺带看的那一种；None = 定时器到点（静下来 / 启动 / 稍后再看）。
+    同一本账已有一轮在跑就不跑。"""
     from . import shared_write as W
     from .account_write_lock import Busy as WriterBusy
 
-    key = str(Path(account_dir))
+    from . import express_busy
+
     with _timers_lock:
-        current = _timers.get(key)
-        if current is not None and current.since is since:
-            seq = getattr(current, "seq", seq)
-            _timers.pop(key, None)
+        if key in _running:
+            return
+        _running.add(key)
     try:
-        done = run(account_dir, since, mine)   # 扫描在锁外，只在补写那一段持账套写者锁
+        express_busy.forgive()
+        entry = _pending_load().get(key) or {}
+        since = {t: int(n) for t, n in (entry.get("since") or {}).items()}
+        if not since:
+            return
+        mine = {t: {int(x) for x in n} for t, n in (entry.get("mine") or {}).items()}
+        seq = int(entry.get("seq") or 0)
+        if until is not None and not any(n > since.get(t, n) for t, n in until.items()):
+            return   # 那次起点之前的都看过了
+        done = run(key, since, mine, **({"until": until} if until is not None else {}))   # 扫描在锁外，只在补写那一段持账套写者锁
         if done:
             log.warning("[express-repair] %s: %s", key, done)
-        _forget(key, seq)   # 补了或判定不补：这一轮做完
-    except (WriterBusy, W.Busy, Later, OSError) as exc:
+        if until is None:
+            _forget(key, seq)   # 补了或判定不补：这一轮做完（期间又有照写并进来、序号变了的留着）
+        else:
+            _advance(key, until)
+    except (W.Busy, PermissionError) as exc:
+        # Express 独占着（重算 / 期末 / 重建索引），或本机有 Express 停在重算画面：马上让开，不排定时（D-145）。
+        # 条目还在清单里：下次照写 / CC 启动 / 这本账静下来时再补
+        log.info("[express-repair] %s: held exclusively in Express (%s), left for the next write or start", key, exc)
+    except (WriterBusy, Later, OSError) as exc:
         if isinstance(exc, OSError):   # 账套这会儿够不着（断网、服务器关机、换了网络）：落盘条目留着，不是没接住的异常
             log.warning("[express-repair] %s: out of reach (%s), repaired next time", key, exc)
+        if until is not None:
+            return   # 顺带看的那一种不另排：静下来的定时器本来就排着
         if attempt + 1 < RETRIES:
-            timer = threading.Timer(SETTLE_SECONDS * 2, _fire, args=(account_dir, since, mine, attempt + 1, seq))
-            timer.daemon = True
-            timer.start()
+            with _timers_lock:
+                if key not in _timers:   # 期间有新的照写已经排了它自己的：不叠
+                    _arm(key, QUIET_SECONDS, attempt + 1)
         else:   # 落盘条目留着：下次照写 / CC 启动再补
             log.warning("[express-repair] %s: account busy or out of reach %d times, left for the next round", key, RETRIES)
+    except Exception:
+        log.exception("[express-repair] %s: the round failed; left in the pending list", key)
+    finally:
+        with _timers_lock:
+            _running.discard(key)

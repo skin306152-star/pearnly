@@ -75,9 +75,17 @@ def exclusive_tables(account_dir: str | Path, tables) -> list:
     """这几张表里有哪些现在被别处**独占**（共享打开都不让）：逐张以共享增量写自己打开的方式（读写 + 共享读写）试开 ``.DBF`` 与
     ``.CDX``，共享 / 锁冲突算独占。Express 单据窗口是共享打开（不拦，照写）；重算、期末结账、重建索引、PACK 这类维护动作独占打开（拦）。
     文件不存在的不试；别的错误不算（交正常写盘路径如实暴露）；只探测不持有句柄；返回被独占的表名（按传入顺序去重）。
-    文件名按账套目录里实际的大小写找。各写路共享增量写用（``shared_write.commit``，12-03 照写）。"""
+    文件名按账套目录里实际的大小写找。各写路共享增量写用（``shared_write.commit``，12-03 照写）。
+    本机有 Express 停在重算画面时，传入的表全部算被独占（不开文件，见下）。"""
     if not account_dir:
         return []
+    from . import express_busy
+
+    if express_busy.showing() or express_busy.refused():
+        # 本机有 Express 停在「重算结存」画面（D-145）：它一按下就逐张独占，那一刻有人开着就崩。画面开着就当整组都被独占，
+        # 连探测也不去开文件；写路照「等账套」稍后再写，画面关了自己恢复。这件事里读表被拦过一次的同样算（画面刚关也一样）：
+        # 被拦的那次读多半已被吞成缺省值，照它写会写错科目
+        return list(dict.fromkeys(str(t).upper() for t in tables or ()))
     folder = Path(account_dir)
     try:
         present = _files(folder)
@@ -100,6 +108,10 @@ def is_account_busy(account_dir: str | Path, sentinel: str = SENTINEL_TABLE) -> 
     成功打开立即关闭句柄(只探测,不持有)。
     """
     if sys.platform != "win32" or not account_dir:
+        return False
+    from . import express_busy
+
+    if express_busy.showing():   # 本机 Express 在重算画面：不去独占试开（D-145）；探不了，按没占着回
         return False
     # 哨兵不存在 → CreateFile 返回 FILE/PATH_NOT_FOUND,busy_from_winerror 归 False,无需额外 stat。
     path = Path(account_dir) / sentinel

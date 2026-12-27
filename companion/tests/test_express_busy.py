@@ -1,0 +1,146 @@
+# -*- coding: utf-8 -*-
+"""本机 Express 停在「重算结存」画面时 CC 不开账套文件（D-145，12-27）：Express 按下后逐张独占，那一刻有人开着就崩。
+读取层（``dbf_schema.Table`` / ``open_raw``）抛真独占时的同一种错，写前探测把要写的表全报成被独占（走现有「等账套」）。"""
+from __future__ import annotations
+
+import dbf
+import pytest
+
+from companion import account_lock, dbf_schema as S, express_busy
+
+RECALC = "Express Accounting - คำนวณยอดสะสม/คงเหลือ/ลงบัญชีสินค้า"   # 12-27 测试机 2 按键日志实录
+
+
+@pytest.fixture
+def screen(monkeypatch):
+    titles = []
+    monkeypatch.setattr(express_busy, "PROBE", lambda: list(titles))
+    return titles
+
+
+@pytest.fixture
+def real_book(tmp_path, monkeypatch):
+    """临时目录里的表当真账套文件（读取层本来不拦本机临时副本）。"""
+    t = dbf.Table(str(tmp_path / "STCRD.DBF"), "DOCNUM C(12)", dbf_type="vfp", codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    t.append({"DOCNUM": "HS0000001"})
+    t.close()
+    monkeypatch.setattr(S, "_local_copy", lambda filename: False)
+    return tmp_path
+
+
+def test_the_recorded_title_is_recognised_and_other_screens_are_not(screen):
+    assert not express_busy.showing()
+    screen.append("Express Accounting - บันทึกขายสด")
+    assert not express_busy.showing()
+    screen.append(RECALC)
+    assert express_busy.showing()
+
+
+def test_a_failing_look_at_the_windows_does_not_stop_reads_and_writes(monkeypatch):
+    monkeypatch.setattr(express_busy, "PROBE", lambda: 1 / 0)
+    assert not express_busy.showing()
+
+
+def test_no_table_is_built_opened_or_read_raw_while_the_screen_is_up(screen, real_book, monkeypatch):
+    built = []
+    plain = dbf.Table
+    monkeypatch.setattr(S.dbf, "Table", lambda *a, **k: built.append(a) or plain(*a, **k))
+    table = S.Table(str(real_book / "STCRD.DBF"), codepage=S.CODEPAGE)     # 画面没开：照常
+    screen.append(RECALC)
+    with pytest.raises(PermissionError) as refused:
+        table.open(dbf.READ_ONLY)                                           # 表对象建好之后画面才开：打开时也看
+    assert refused.value.errno == 13
+    with pytest.raises(PermissionError):
+        S.Table(str(real_book / "STCRD.DBF"), codepage=S.CODEPAGE)
+    with pytest.raises(PermissionError):
+        S.open_raw(real_book / "STCRD.DBF")
+    assert len(built) == 1
+    screen.clear()
+    table.open(dbf.READ_ONLY)                                               # 画面关了自己恢复
+    assert len(table) == 1
+    table.close()
+
+
+def test_local_copies_in_the_temp_folder_are_still_read(screen, tmp_path):
+    t = dbf.Table(str(tmp_path / "COPY.DBF"), "DOCNUM C(12)", dbf_type="vfp", codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    t.close()
+    screen.append(RECALC)
+    copy = S.Table(str(tmp_path / "COPY.DBF"), codepage=S.CODEPAGE)
+    copy.open(dbf.READ_ONLY)
+    copy.close()
+    S.open_raw(tmp_path / "COPY.DBF").close()
+
+
+def test_the_probe_before_a_write_reports_every_table_held_without_touching_a_file(screen, tmp_path, monkeypatch):
+    def no_listing(folder):
+        raise OSError("the folder must not be listed")
+
+    monkeypatch.setattr(account_lock, "_files", no_listing)                 # 连目录都不列
+    assert account_lock.exclusive_tables(tmp_path, ["stcrd", "GLJNL", "STCRD"]) == []   # 没画面：列目录出错照旧不算
+    screen.append(RECALC)
+    assert account_lock.exclusive_tables(tmp_path, ["stcrd", "GLJNL", "STCRD"]) == ["STCRD", "GLJNL"]
+
+
+def test_a_write_is_told_to_wait_for_the_book(screen, tmp_path):
+    from companion import shared_write as W
+
+    screen.append(RECALC)
+    rec = W.Recorder(tmp_path)
+    rec.append("STCRD", {"DOCNUM": "HS0000002"})
+    with pytest.raises(W.Busy) as busy:
+        W.commit(rec)
+    assert busy.value.tables == ("STCRD",)
+
+
+def test_a_read_refused_once_keeps_the_write_from_landing_even_after_the_screen_closed(screen, real_book):
+    """读表出错被吞成缺省值的地方不少（科目、日记账、部门）：这件事里被拦过一次，画面刚关也不落笔，等下一次整张重来。"""
+    from companion import shared_write as W
+
+    express_busy.forgive()
+    screen.append(RECALC)
+    with pytest.raises(PermissionError):
+        S.Table(str(real_book / "STCRD.DBF"), codepage=S.CODEPAGE)
+    screen.clear()
+    assert express_busy.refused()
+    rec = W.Recorder(real_book)
+    rec.append("STCRD", {"DOCNUM": "HS0000003"})
+    with pytest.raises(W.Busy):
+        W.commit(rec)
+    express_busy.forgive()                                                  # 下一件事从头算
+    assert not express_busy.refused() and account_lock.exclusive_tables(real_book, ["STCRD"]) == []
+
+
+def test_a_task_is_put_back_to_wait_before_anything_of_the_book_is_read(screen, monkeypatch):
+    from types import SimpleNamespace
+
+    from companion import worker
+
+    acks = []
+    qc = SimpleNamespace(ack_failure=lambda task_id, detail, **k: acks.append((task_id, detail, k)))
+    monkeypatch.setattr(worker, "_note_failed", lambda *a, **k: None)
+    monkeypatch.setattr(worker, "_held_waits", {})
+    monkeypatch.setattr(worker, "_held_tables", {})
+    task = SimpleNamespace(id="t1")
+    cfg = SimpleNamespace(ui_lang="th")
+    assert worker._yield_to_recalc(cfg, qc, task, {"direction": "sales"}) is None and acks == []
+    screen.append(RECALC)
+    assert worker._yield_to_recalc(cfg, qc, task, {"direction": "sales"}) == "waiting_lock"
+    assert acks[0][2]["outcome"] == "waiting_lock" and acks[0][2]["error_code"] == "ACCOUNT_BUSY_LOCKED"
+    assert worker._held_tables["t1"] == worker._tables_of({"direction": "sales"}, "sales")
+
+
+def test_the_leftover_undo_at_start_is_put_off_while_the_screen_is_up_and_done_before_the_next_document(screen, monkeypatch):
+    from companion import shared_write as W
+
+    ran = []
+    monkeypatch.setattr(W, "_recovered", __import__("threading").Lock())
+    monkeypatch.setattr(W, "_deferred", False)
+    monkeypatch.setattr(W, "unresolved_leftovers", lambda: ["pearnly-apply-1 X: account busy"])
+    monkeypatch.setattr(W, "_recover", lambda min_age: ran.append(min_age) or ["X: undone=True"])
+    screen.append(RECALC)
+    assert W.recover_leftovers() == [] and ran == [] and W.recover_deferred()
+    assert W.before_update() != "" and ran == []                             # 更新前那一次也不去开
+    screen.clear()
+    assert W.recover_leftovers(min_age=0.0) == ["X: undone=True"] and ran == [0.0] and not W.recover_deferred()
