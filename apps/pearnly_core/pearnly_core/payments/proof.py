@@ -35,7 +35,7 @@ def upload():
         content = upload.stream.read(MAX_BYTES + 1) if upload else b""
     from pearnly_core.desk import heic
 
-    if heic.is_heic(content):
+    if len(content) <= MAX_BYTES and heic.is_heic(content):  # 超过的下面按大小退
         content = heic.to_jpeg(content)
     suffix = validate_content(content)
     doc = frappe.get_doc({"doctype": "File", "file_name": "transfer-slip" + suffix,
