@@ -114,6 +114,8 @@ def _mrerp_view(doctype, row):
             "can_retry": _mrerp_retryable(row) and not needed and writer, "can_mark_handled": False,
             # 结果不明（可能已写进 MR.ERP）：不再推，人去 MR.ERP 核对后在这里记下（:func:`resolve_unknown`）
             "can_check": _mrerp_unknown(row) and writer, "can_skip_vat": _vat_missing(doctype, row),
+            # 停在「没有账套」的能撤回：人已在 MR.ERP 手工录过的，账套补上后不再写（D-174）
+            "can_withdraw": mrerp_push.can_take_back(row) and writer, "withdrawing": False,
             "vat_whole": False, "waiting": ""}
 
 
@@ -661,15 +663,21 @@ def _resolve_express(doctype, name, row, entered, docnum) -> dict:
 @frappe.whitelist(methods=["POST"])
 def withdraw(doctype, name):
     """撤回还在等电脑写进 Express 的直写（不另确认，同 Cowork 录入页「撤回」）：没被领走的当场撤，单据停下、可【重试】；电脑正在写的
-    记「撤回中」，没写成就撤掉、写成了照实记单号。已写入、结果不明、归代录、账本是 MR.ERP 的拒。重复点回同一结果。"""
+    记「撤回中」，没写成就撤掉、写成了照实记单号。已写入、结果不明、归代录的拒；账本是 MR.ERP 的只有停在「没有账套」的能撤
+    （`mrerp.push.take_back`，D-174）。重复点回同一结果。"""
     from pearnly_core.transaction import conflicts
 
     row = _document(doctype, name, write=True)
-    if doc_ledger(row) == LEDGER_MRERP:
-        frappe.throw(_("Not permitted"), frappe.PermissionError)
-    _require_enabled(row)
+    on_mrerp = doc_ledger(row) == LEDGER_MRERP
+    if not on_mrerp:
+        _require_enabled(row)
     frappe.db.commit()  # 只读过：结束读视图，下面撞上领单的锁整笔重来
     try:
+        if on_mrerp:
+            if not conflicts.retried(mrerp_push.take_back, doctype, name, busy=True):
+                frappe.throw(_("Not permitted"), frappe.PermissionError)
+            frappe.db.commit()
+            return _view(doctype, _document(doctype, name))
         done = conflicts.retried(withdrawing.pull_back, doctype, name, contracts.WITHDRAWN, busy=True)
     except (conflicts.Exhausted, conflicts.RollbackFailed):
         frappe.throw(_("Please try again later"))

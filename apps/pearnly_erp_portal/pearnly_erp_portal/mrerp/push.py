@@ -343,6 +343,8 @@ def send(doctype, name, manual=False):
         return {"status": "already_queued"}  # 等着自动再试：不清次数，到点由每分钟那一轮排；人点的才立刻从头试
     if row.ledger_state in (express_contracts.WRITTEN, express_contracts.MISMATCH):
         return {"status": "already_queued"}
+    if row.ledger_reason == express_contracts.WITHDRAWN and not manual:
+        return {"status": "held", "reason": express_contracts.WITHDRAWN}  # 人撤回了的（:func:`take_back`）：人点【重试】、明确再推才写
     if str(row.ledger_reason or "").startswith(contracts.UNKNOWN):
         return {"status": "held", "reason": contracts.UNKNOWN}  # 结果不明：不自动重推
     _set(doctype, name, {"ledger_state": express_contracts.QUEUED, "ledger_reason": "", "ledger_needed": None,
@@ -350,6 +352,26 @@ def send(doctype, name, manual=False):
     frappe.db.commit()
     dispatch(doctype, name)
     return {"status": "sent"}
+
+
+def can_take_back(row) -> bool:
+    """这张能不能撤回：只有停在「没有账套」的。排队中的一两分钟内就导入，正在导入、结果不明、写成了的可能已在 MR.ERP 里。"""
+    return row.get("ledger_target") == contracts.LEDGER_MRERP and row.get("ledger_state") == express_contracts.HELD \
+        and row.get("ledger_reason") == express_contracts.NO_BOOK and row.get("status") == "submitted"
+
+
+def take_back(doctype, name) -> bool:
+    """撤回一张停在「没有账套」的（同 Express 的「撤回」，停在已取消、可【重试】）：人已在 MR.ERP 手工录过的，账套补上后不会再写一张
+    （D-174）。锁里按现值判；再撤一次同一结果。撤不了回假。权限由调用方核，调用方提交。"""
+    row = _row(doctype, name, ["status", "ledger_target", "ledger_state", "ledger_reason"], for_update=True)
+    if not row:
+        return False
+    if row.ledger_state == express_contracts.HELD and row.ledger_reason == express_contracts.WITHDRAWN:
+        return True
+    if not can_take_back(row):
+        return False
+    _set(doctype, name, {"ledger_reason": express_contracts.WITHDRAWN, "ledger_state": express_contracts.HELD, "ledger_needed": None})
+    return True
 
 
 def release_kick(company) -> bool:
@@ -408,6 +430,8 @@ def run(doctype, name, document, link=None):
         _set(doctype, name, {"ledger_state": express_contracts.FAILED if "failed" in prepared else express_contracts.HELD,
                              "ledger_reason": prepared.get("failed") or prepared.get("hold"),
                              "ledger_book": book.get("key") or None,
+                             # 停在没有账套的：从这版起记下，账套补上后巡检自己写（:func:`_account_set_found`）；以前停下的没有这个记号
+                             "ledger_awaits_set": int(prepared.get("hold") == express_contracts.NO_BOOK),
                              "ledger_needed": json.dumps(prepared.get("needed") or [], ensure_ascii=False)
                              if "hold" in prepared else None})
         frappe.db.commit()
@@ -782,7 +806,8 @@ def poll():
                 # 列出时的旧值只决定排不排：任务领取时在行锁里按现值再核一次（:func:`_claim`：仍排队中、不在导入、已提交），
                 # 列出之后被转走的这一件领不到、什么都不改
                 dispatch(doctype, row.name)
-        _look_again_later(doctype)  # loop-query: 几种单据各一次
+        _account_set_found(doctype)  # loop-query: 几种单据各一次
+        _look_again_later(doctype)  # loop-query: 同上
         frappe.db.commit()
 
 
@@ -835,6 +860,40 @@ def let_go(doctype, name) -> bool:
     return True
 
 
+def _account_set_found(doctype):
+    """停在「没有账套」的（列表照 `express.contracts.AUTO_RETRY_REASONS` 显示「录入中」）：账套补上了就放回排队、排一次导入，同 Express 每分钟
+    那一轮；还没有的不动（D-174：原来没有人再看，补上了也一直停着）。有没有按单据日期只读看一眼（`catalog.pick`），加锁按现值再改；逐张提交，
+    一张撞锁只放过这一张、下一分钟再看，不中断这一轮（同 `express.push._retry`）。
+
+    **只管带着记号 ``ledger_awaits_set`` 的**（这版起停下时才记，:func:`run`）。上线前就停着的一张都不自动写：可能早有人在 MR.ERP 手工录过，
+    写进去就是第二张，而且撤不回（主会话 12-28 定）；人点【重试】照旧能写。"""
+    from pearnly_core.transaction import conflicts
+    from pearnly_erp_portal.mrerp import catalog  # 同 :func:`prepare`
+
+    waiting = {"ledger_target": contracts.LEDGER_MRERP, "ledger_state": express_contracts.HELD, "ledger_reason": express_contracts.NO_BOOK,
+               "status": "submitted", "ledger_awaits_set": 1}
+    seen = {}
+    frappe.db.commit()  # 前面排上的、改过的先落库：下面撞锁回滚时不连带丢掉
+    for found in frappe.get_all(doctype, filters=waiting, fields=["name"], order_by="modified asc", limit_page_length=0):  # bounded: 停在没有账套的 MR.ERP 单
+        row = _row(doctype, found.name, ["company", "doc_date"])  # loop-query: 上面那几张；账套按公司与日期只看一次
+        key = (row.company, str(row.doc_date or "")[:10]) if row else None
+        if key and key not in seen:
+            seen[key] = handles(row.company) and catalog.pick(row.company, key[1])["reason"] != express_contracts.NO_BOOK  # loop-query: 同公司同日期只看一次
+        if not key or not seen[key]:
+            continue
+        try:
+            now = _row(doctype, found.name, list(waiting), for_update=True)  # loop-query: 账套刚补上的那几张
+            if now and all(now[field] == value for field, value in waiting.items()):
+                _set(doctype, found.name, {"ledger_state": express_contracts.QUEUED, "ledger_reason": "", "ledger_needed": None})  # loop-query: 同上，账套刚补上的那几张
+                dispatch(doctype, found.name)
+            frappe.db.commit()
+        except Exception as error:
+            if not (conflicts.is_busy(error) or conflicts.is_conflict(error)):
+                raise
+            frappe.db.rollback()
+            frappe.clear_messages()
+
+
 def _look_again_later(doctype):
     """结果不明、到点该自己去找一次的排上（:func:`look_again`）；只看刚不明的那一小时。"""
     from pearnly_core.mrerp.push import recheck
@@ -864,4 +923,4 @@ def _interrupted(doctype, name, stale):
     return True
 
 
-__all__ = ["DIRECTIONS", "INVOICES", "STOCK", "answer", "dispatch", "handles", "left_behind", "let_go", "new_units_of", "picked", "picked_for", "poll", "prepare", "queue", "release_kick", "requeue_answered", "run", "send", "send_answered", "units_of"]
+__all__ = ["DIRECTIONS", "INVOICES", "STOCK", "answer", "can_take_back", "dispatch", "handles", "left_behind", "let_go", "new_units_of", "picked", "picked_for", "poll", "prepare", "queue", "release_kick", "requeue_answered", "run", "send", "send_answered", "take_back", "units_of"]

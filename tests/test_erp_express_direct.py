@@ -6569,6 +6569,29 @@ class ExpressWaiting(PushModule):
             with self.assertRaises(api.frappe.PermissionError):
                 api.document_express(day, "PDS-1")
 
+    def test_a_document_without_an_mrerp_account_set_can_be_taken_back_in_the_dialog(self):
+        """D-174：弹窗给现有的【撤回】；撤回后停在已取消、给【重试】。别的停法照旧不给、点了也拒。"""
+        api = self.api()
+        row = Row(name="PUR-1", company="CO-1", status="submitted", ledger_target="mrerp", ledger_state="held", ledger_reason=E.NO_BOOK,
+                  ledger_docnum="", ledger_needed=None, ledger_job=None, ledger_book=None)
+
+        def take_back(doctype, name):
+            row.update(ledger_reason=E.WITHDRAWN)
+            return True
+
+        with mock.patch.object(api.mrerp_push, "handles", lambda company: True), mock.patch.object(api, "_document", lambda d, n, write=False: row), \
+                mock.patch.object(api.guard, "has", lambda capability, user=None: True), mock.patch.object(api, "_vat_missing", lambda d, r: False), \
+                mock.patch.object(api.pending, "reason_label", lambda state, reason: reason), mock.patch.object(api.frappe.db, "commit", lambda: None, create=True), \
+                mock.patch("pearnly_core.transaction.conflicts.retried", lambda f, *a, busy=False: f(*a)):
+            self.assertEqual((api._mrerp_view("Purchase Document", row)["can_withdraw"], api._mrerp_view("Purchase Document", row)["can_retry"]), (True, True))
+            with mock.patch.object(api.mrerp_push, "take_back", take_back):
+                view = api.withdraw("Purchase Document", "PUR-1")
+            self.assertEqual((view["reason"], view["can_withdraw"], view["can_retry"], view["withdrawing"]), (E.WITHDRAWN, False, True, False))
+            row.update(ledger_reason="ERR_X", ledger_state="failed")
+            self.assertFalse(api._mrerp_view("Purchase Document", row)["can_withdraw"])
+            with mock.patch.object(api.mrerp_push, "take_back", lambda d, n: False), self.assertRaises(Exception):
+                api.withdraw("Purchase Document", "PUR-1")
+
     def test_mrerp_retry_and_answer_go_to_the_mrerp_import(self):
         api = self.api()
         failed = Row(name="PUR-1", company="CO-1", ledger_target="mrerp", ledger_state="failed", ledger_reason="ERR_X",

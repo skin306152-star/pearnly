@@ -926,6 +926,108 @@ class ConclusionConflict(unittest.TestCase):
                 row = DB.table(PURCHASE)[name]
                 self.assertEqual((row["ledger_state"], row["ledger_reason"]), ("detached", "mrerp.disconnected") if name in changed else before, (express, name))
 
+
+    def test_a_document_without_an_account_set_goes_on_once_there_is_one(self):
+        """D-174：停在「没有账套」的单列表显示「录入中」，巡检却从来不看：账套补上了也不写。补上了就放回排队、写成；还没有的一直不动，
+        也不来回改状态。改停在别的原因上的、作废了的、公司没接着 MR.ERP 的不接。"""
+        from unittest import mock
+        held = {"ledger_state": "held", "ledger_reason": express_contracts.NO_BOOK, "ledger_target": "mrerp", "doc_date": "2027-02-01", "ledger_awaits_set": 1}
+        doc(**held)
+        doc(name="PUR-2", **{**held, "ledger_reason": contracts.CHOICE})
+        doc(name="PUR-3", **{**held, "status": "void"})
+        self.assertEqual(express_contracts.ledger_word("held", express_contracts.NO_BOOK), express_contracts.ENTERING)
+        with mock.patch.object(push, "_set", side_effect=AssertionError("nothing to change yet")):
+            push.poll()
+        self.assertEqual(len(ENQUEUED), 0)
+        year = lambda n: {"key": f"15:{n}", "label": str(n), "connection": "C1", "period_start": f"{n}-01-01", "period_end": f"{n}-12-31",  # noqa: E731
+                          "next_end": None, "comidyear": str(n)}
+        BOOKS["CO-1"] = [year(2026), year(2027)]
+        DB.table("ERP Company")["CO-1"]["mrerp_enabled"] = 0
+        push.poll()
+        self.assertEqual(DB.table(PURCHASE)["PUR-1"]["ledger_state"], "held")
+        DB.table("ERP Company")["CO-1"]["mrerp_enabled"] = 1
+        push.poll()
+        states = {name: (row["ledger_state"], row["ledger_reason"]) for name, row in DB.table(PURCHASE).items()}
+        self.assertEqual(states, {"PUR-1": ("queued", ""), "PUR-2": ("held", contracts.CHOICE), "PUR-3": ("held", express_contracts.NO_BOOK)})
+        self.assertEqual([job["name"] for _method, job in ENQUEUED], ["PUR-1"])
+        with _Module({"status": "success", "docnum": "PG700201-000001", "menus": {}, "masters": {}}):
+            push.run(PURCHASE, "PUR-1", document)
+        self.assertEqual((DB.table(PURCHASE)["PUR-1"]["ledger_state"], DB.table(PURCHASE)["PUR-1"]["ledger_book"]), ("written", "15:2027"))
+
+    def test_documents_stopped_before_this_version_are_never_written_by_themselves(self):
+        """D-174（主会话 12-28 定）：上线前就停着的没有记号，账套早就有了也一张都不自动写（可能已手工录过、写了撤不回）；人点【重试】才写。
+        这版起停下的带记号，账套补上自己写。三种单据同一条。"""
+        from unittest import mock
+
+        for doctype in push.DIRECTIONS:
+            for flag in ({}, {"ledger_awaits_set": 0}, {"ledger_awaits_set": None}):
+                name = f"OLD-{len(DB.table(doctype))}"
+                doc(doctype=doctype, name=name, ledger_state="held", ledger_reason=express_contracts.NO_BOOK, ledger_target="mrerp", doc_date="2026-11-03", **flag)
+        with mock.patch.object(push, "_set", side_effect=AssertionError("must stay as it is")):
+            for _round in range(3):
+                push.poll()
+        self.assertEqual(ENQUEUED, [])
+        with mock.patch.object(push, "release_kick"):
+            self.assertEqual(push.send(PURCHASE, "OLD-0", manual=True), {"status": "sent"})   # 人点的
+        self.assertEqual([job["name"] for _method, job in ENQUEUED], ["OLD-0"])
+        doc(name="NEW-1", ledger_state="queued", ledger_target="mrerp", doc_date="2027-02-01")
+        with _Module({}):
+            push.run(PURCHASE, "NEW-1", document)
+        now = DB.table(PURCHASE)["NEW-1"]
+        self.assertEqual((now["ledger_state"], now["ledger_reason"], now["ledger_awaits_set"]), ("held", express_contracts.NO_BOOK, 1))
+
+    def test_a_document_taken_back_is_not_written_when_the_account_set_comes(self):
+        """D-174（主会话 12-28 定）：停在「没有账套」的能撤回（人已在 MR.ERP 手工录过）：之后账套补上、晚到的后台都不写，人点【重试】才写。
+        别的状态撤不了。"""
+        from unittest import mock
+
+        held = {"ledger_state": "held", "ledger_reason": express_contracts.NO_BOOK, "ledger_target": "mrerp", "doc_date": "2026-11-03"}
+        for flag in (1, 0):                                                     # 新停下的、上线前就停着的都能撤
+            doc(**held, ledger_awaits_set=flag)
+            self.assertTrue(push.can_take_back(DB.table(PURCHASE)["PUR-1"]))
+            self.assertTrue(push.take_back(PURCHASE, "PUR-1"))
+            self.assertTrue(push.take_back(PURCHASE, "PUR-1"))                  # 再点一次同一结果
+            row = DB.table(PURCHASE)["PUR-1"]
+            self.assertEqual((row["ledger_state"], row["ledger_reason"]), ("held", express_contracts.WITHDRAWN))
+            push.poll()
+            self.assertEqual(push.send(PURCHASE, "PUR-1"), {"status": "held", "reason": express_contracts.WITHDRAWN})
+            self.assertEqual((DB.table(PURCHASE)["PUR-1"]["ledger_reason"], ENQUEUED), (express_contracts.WITHDRAWN, []))
+        with mock.patch.object(push, "release_kick"):
+            self.assertEqual(push.send(PURCHASE, "PUR-1", manual=True), {"status": "sent"})
+        for other in ({"ledger_state": "queued", "ledger_reason": ""}, {"ledger_state": "queued", "ledger_reason": contracts.IMPORTING},
+                      {"ledger_reason": contracts.CHOICE}, {"ledger_reason": contracts.UNKNOWN}, {"ledger_state": "written", "ledger_reason": ""},
+                      {"status": "void"}, {"ledger_target": "express"}):
+            doc(**{**held, **other})
+            before = dict(DB.table(PURCHASE)["PUR-1"])
+            self.assertFalse(push.can_take_back(before), other)
+            self.assertFalse(push.take_back(PURCHASE, "PUR-1"), other)
+            self.assertEqual(DB.table(PURCHASE)["PUR-1"], before)
+
+    def test_one_locked_document_does_not_stop_the_round(self):
+        """D-174：账套补上了，其中一张的行锁被别人占着：只放过这一张，其余照排，这一轮后面的几步照跑。"""
+        from unittest import mock
+
+        for name in ("PUR-1", "PUR-2", "PUR-3"):
+            doc(name=name, ledger_state="held", ledger_reason=express_contracts.NO_BOOK, ledger_target="mrerp", doc_date="2026-11-03", ledger_awaits_set=1)
+        real = push._row
+
+        def row(doctype, name, fields, for_update=False):
+            if for_update and name == "PUR-2":
+                raise frappe.QueryDeadlockError()
+            return real(doctype, name, fields, for_update)
+
+        with mock.patch.object(push, "_row", row), mock.patch.object(push, "_look_again_later") as later:
+            push.poll()
+        self.assertEqual([job["name"] for _method, job in ENQUEUED], ["PUR-1", "PUR-3"])
+        self.assertEqual(later.call_count, len(push.DIRECTIONS))
+
+    def test_the_account_set_step_checks_again_under_the_lock(self):
+        """D-174：列出以后、拿到锁以前别人已经处理了这张（写成、作废、改停在别处）：按锁里的现值放过。"""
+        doc(ledger_state="written", ledger_reason="", ledger_docnum="PG1", ledger_target="mrerp", doc_date="2026-11-03", ledger_awaits_set=1)
+        DB.stale[(PURCHASE, "PUR-1")] = {**DB.table(PURCHASE)["PUR-1"], "ledger_state": "held", "ledger_reason": express_contracts.NO_BOOK}
+        push.poll()
+        self.assertEqual((DB.table(PURCHASE)["PUR-1"]["ledger_state"], len(ENQUEUED)), ("written", 0))
+
     def test_an_unreachable_mrerp_is_tried_again_by_the_poll_and_then_given_up(self):
         """12-26：连不上 → 仍排队中；没到点巡检不排、任务也领不到；到点再排再导，第 3 次才失败。每次只发一次导入，人点【重试】从头算。"""
         row = doc(ledger_state="queued", ledger_target="mrerp")

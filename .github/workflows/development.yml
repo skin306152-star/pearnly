@@ -387,6 +387,8 @@ jobs:
         run: python3 scripts/production/test-count-erp-queued-no-computer.py
       - name: Verify the read-only list of same-name items made by documents saved at the same moment
         run: python3 scripts/production/test-list-erp-same-name-items.py
+      - name: Verify the read-only list of MR.ERP documents already stopped for want of an account set
+        run: python3 scripts/production/test-list-erp-mrerp-no-account-set.py
       - name: Verify the read-only count of write jobs that may be in the books but lost their reason under the old code
         run: python3 scripts/production/test-count-lost-retries.py
       - name: Verify the read-only measurement of what fills the recognition work table

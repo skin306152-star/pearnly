@@ -1463,6 +1463,7 @@ Credit	赊账	เงินเชื่อ	掛け
 Reason	原因	เหตุผล	理由
 Express Job	Express 写入	งานบันทึก Express	Express 書き込み
 Express Choices Needed	Express 待选项	รายการที่ต้องเลือกสำหรับ Express	Express の選択待ち
+Write Once Account Set Exists	有账套后自动写入	บันทึกเมื่อมีชุดบัญชี	帳簿ができたら書き込み
 Chosen By	选择人	ผู้เลือก	選択者
 Task Management	任务管理	จัดการงาน	タスク管理	erp.nav.work
 To do	待办	รอดำเนินการ	未着手	erp.work.status.todo

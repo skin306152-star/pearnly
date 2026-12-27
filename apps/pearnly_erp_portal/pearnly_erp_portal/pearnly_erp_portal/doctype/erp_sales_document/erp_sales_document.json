@@ -62,7 +62,8 @@
   "ledger_book_from",
   "ledger_task",
   "ledger_needed",
-  "ledger_target"
+  "ledger_target",
+  "ledger_awaits_set"
  ],
  "fields": [
   {
@@ -470,11 +471,20 @@
    "read_only": 1,
    "hidden": 1,
    "no_copy": 1
+  },
+  {
+   "fieldname": "ledger_awaits_set",
+   "fieldtype": "Check",
+   "default": "0",
+   "label": "Write Once Account Set Exists",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 12:00:00.000000",
+ "modified": "2026-12-28 12:00:00.000000",
  "module": "Pearnly ERP Portal",
  "name": "ERP Sales Document",
  "owner": "Administrator",

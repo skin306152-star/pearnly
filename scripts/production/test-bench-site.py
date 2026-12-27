@@ -13,7 +13,7 @@ sys.path.insert(0, str(HERE))
 import bench_site  # noqa: E402
 
 THROUGH_IT = ("cc-logs.py", "count-cowork-no-writer.py", "count-erp-queued-no-computer.py", "grant-all-records.py",
-              "list-erp-same-name-items.py",
+              "list-erp-mrerp-no-account-set.py", "list-erp-same-name-items.py",
               "purge-unused-ledger-companies.py", "requeue-erp-masters.py")
 
 
