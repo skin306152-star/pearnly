@@ -13,7 +13,8 @@
   取了超过 `KNOWN_HOURS` 小时的不认；有一个站没读全就整份不能用。
 - 密钥核对：`list` / `delete` 用的密钥必须是某站配置里「以前用过的」，且不是任何一站当前在用的，否则拒绝。脚本只调列会话、
   删会话两种接口。
-- 每段判一档：``kept`` 对话还在（留着给人看历史）；``elsewhere`` 会话上记的站点不在 known 里（别的环境建的，不归这里管）；
+- 每段判一档：``kept`` 对话还在（留着给人看历史）；``elsewhere`` 会话上记的站点不在 known 里（别的环境建的，不归这里管），
+  或是 test 开头的测试站点（同名站点会切到测试机上用，会话分不出是哪边建的，生产库里没有不等于已删）；
   ``running`` 还在跑（官方不许删）；``gone`` 其余 = 对话已经删了，只有这一档进清单。
 - 会话删了，它产出的文件跟着没；用户传的附件不跟着没，之后用同一把旧密钥跑 `assistant-files.py`。
 - 停用旧密钥之前看 ``kept``：不是 0，停用后那些对话的老历史就显示不出来（页面上那一句「此对话之前的消息无法显示」）。
@@ -117,7 +118,7 @@ def graded(client, found) -> list:
     out = []
     for session in client.beta.sessions.list(include_archived=True, limit=PAGE):
         site = (session.metadata or {}).get("pearnly_site")
-        out.append(("kept" if session.id in ids else "elsewhere" if site not in found
+        out.append(("kept" if session.id in ids else "elsewhere" if site not in found or site.startswith("test")
                     else "running" if session.status in ("running", "rescheduling") else "gone", session))
     return out
 

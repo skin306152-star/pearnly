@@ -33,7 +33,7 @@ class Missing(Exception):
 
 class Client:
     def __init__(self):
-        self.items = [session("s_live"), session("s_gone"), session("s_gone2"), session("s_lab", "lab.example"),
+        self.items = [session("s_live"), session("s_gone"), session("s_gone2"), session("s_lab", "lab.example"), session("s_testpc", "testa.example"),
                       session("s_busy", status="running"), types.SimpleNamespace(id="s_plain", metadata=None, status="idle", created_at=NOW)]
         self.deleted, self.asked = [], None
         self.beta = types.SimpleNamespace(sessions=types.SimpleNamespace(list=self.list, delete=self.deleted.append))
@@ -73,7 +73,7 @@ class OldKeySessions(unittest.TestCase):
             module.check_key("old", self.known(row(), row("b.example", current=tag("old"))))
 
     def test_only_deleted_conversations_of_known_sites_are_listed_and_deleted(self):
-        found = self.known(row())
+        found = self.known(row(), row("testa.example", ids=()))
         self.assertEqual(self.run_(module.listing, self.client, found, self.out)[0], 0)
         self.assertTrue(self.client.asked["include_archived"])
         self.assertEqual([line.split("\t")[0] for line in Path(self.out).read_text().splitlines()], ["s_gone", "s_gone2"])
