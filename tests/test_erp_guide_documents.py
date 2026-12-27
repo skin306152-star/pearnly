@@ -72,6 +72,7 @@ _module("pearnly_erp_portal.express")
 _module("pearnly_erp_portal.integrations")
 intake = _module("pearnly_erp_portal.integrations.intake", DOCTYPE="ERP LINE Intake", READY="ready", CONFIRMED="confirmed", REJECTED="rejected",
                  recognized=lambda doc: bool(doc.get("source_file_name") or doc.get("file_hash")),
+                 supplier_missing=lambda doc, result: doc.get("direction") == "purchase" and not result.get("supplier_name"),
                  FAILED="failed", SOURCE_CC="cc", DIRECTION_CAPABILITY={"purchase": "purchase.write", "sales": "sales.write"})
 for _part in ("purchasing", "recognition"):   # 票面合计的判据用真的（纯函数）；从改数到写账载荷见 test_erp_review_card_totals.py
     _module(f"pearnly_erp_portal.{_part}").__path__ = [str(ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal" / _part)]
@@ -324,8 +325,10 @@ class Review(Base):
         record = self.records["LI-1"]
         record.result = json.dumps({"doc_no": "IV-1", "doc_date": "2026-11-01", "lines": []})
         self.assertEqual(G.review(CTX, ["I:LI-1"])["rows"][0]["blocking"], ["party_name", "lines"])   # 手工新建：没有文件
-        record.source_file_name = "F-1"                                                                # 识别来的照旧
+        record.source_file_name = "F-1"   # 识别来的：没有明细照旧，缺供应商提交不了、同样标出来（D-134）
         record.result = json.dumps({**json.loads(record.result), "printed": {"total": 107}})
+        self.assertEqual(G.review(CTX, ["I:LI-1"])["rows"][0]["blocking"], ["party_name"])
+        record.result = json.dumps({**json.loads(record.result), "supplier_name": "Acme"})
         self.assertEqual(G.review(CTX, ["I:LI-1"])["rows"][0]["blocking"], [])
 
     def test_lines_can_be_added_and_removed_and_each_line_choice_follows(self):

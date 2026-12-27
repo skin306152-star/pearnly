@@ -301,11 +301,13 @@ def _row(doc_id, doc, departments=None) -> dict:
     marks = card.check(face, card.unsettled_face(result.get("unsettled"), "seller" if doc.direction == "purchase" else "buyer",
                                                     {"invoice_number": result.get("doc_no"), "buyer_tax": result.get("buyer_tax_id"),
                                                      "seller_tax": result.get("supplier_tax_id") or result.get("seller_tax_id")}))
+    if chat_intake.supplier_missing(doc, result) or (
+            doc.direction == "purchase" and not chat_intake.recognized(doc) and not face["party_name"]):
+        # 缺供应商的采购提交不了：这一张不往下走，说「缺少供应商」，填好才放行（识别的同 LINE 出卡，D-134；手工新建、修改的看票面这一格）
+        marks["blocking"].append("party_name")
     if not chat_intake.recognized(doc):
-        # 手工新建 / 修改（没有文件）：票面还没填出对方或一行有名称的明细时，网页同一个入账函数提交不了（供应商、明细必填），
+        # 手工新建 / 修改（没有文件）：票面还没填出一行有名称的明细时，网页同一个入账函数提交不了（明细必填），
         # 也判不出写账要定的项——这一张不往下走（同写不进账本的格），填好才放行
-        if doc.direction == "purchase" and not face["party_name"]:
-            marks["blocking"].append("party_name")
         if not any(line["description"] for line in face["lines"]):
             marks["blocking"].append("lines")
     from pearnly_erp_portal.recognition import checks
