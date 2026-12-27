@@ -258,3 +258,65 @@ def test_a_partial_snapshot_keeps_a_root_that_was_not_read(books, monkeypatch):
     state = {"reported_account_sets": [{"path": str(books.old / "X"), "root": str(books.old), "code": "X"}]}
     projection_refresh.apply_endpoint_snapshot(state, seen[-1], 9.0)
     assert sorted(row["code"] for row in state["reported_account_sets"]) == ["A", "B", "X"]
+
+
+class _Clock:
+    now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_three_stalls_on_one_server_never_shorten_the_list_and_it_catches_up_by_itself(tmp_path, monkeypatch):
+    """12-27 真机（D-132）：七个年度都在一台服务器上，四分钟里重扫连卡三次，每次卡在不同的年度、后面的整台跳过。1.12.49 把读到的那几份当成
+    整份报，161 份一路掉到 2 份，服务器好了也不重扫。两个站点的成员（一个多一个年度）都核：每一遍报的都是全的；服务器一好，下一眼就把
+    这期间新加的账套读进来，不等每天一次的。"""
+    clock = _Clock()
+    gate = scan_pace.HostGate(lambda path: True, clock=clock)
+    monkeypatch.setattr(scan_pace, "GATE", gate)
+    monkeypatch.setattr(scan_pace, "host_of", lambda path, **kw: "\\\\nas\\account")
+    monkeypatch.setattr(master_refresh, "_WATCH_INTERVAL_S", 0.0)
+    roots = [_data_root(tmp_path / f"{year}EXP", [f"T{year}A", f"T{year}B"]) for year in range(70, 63, -1)]
+    stall_at = {"root": ""}
+    real = scan_pace.Pace.account
+
+    def account(self, root, started):
+        if stall_at["root"] and stall_at["root"] in str(root):
+            gate.fail(root)
+            raise scan_pace.HostStalled("nas")
+        return real(self, root, started)
+
+    monkeypatch.setattr(scan_pace.Pace, "account", account)
+    members = [{"roots": roots, "state": {}}, {"roots": roots[:-1], "state": {}}]
+
+    def look(member):
+        """心跳那一拍：等这一遍看完，有新快照就换上。"""
+        first, others = member["roots"][0], [str(root) for root in member["roots"][1:]]
+        ask = lambda: master_refresh.request_master(  # noqa: E731
+            str(first), str(first / "T70A"), newer_than=member["state"].get("last_master", 0.0), authorized_roots=others)
+        ask()
+        identity = master_refresh._key(str(first), str(first / "T70A"), False, others)
+        deadline = time.time() + 20
+        while master_refresh._refreshes[identity].running and time.time() < deadline:
+            time.sleep(0.005)
+        refresh = master_refresh._refreshes[identity]
+        if refresh.payload is not None and refresh.completed_at > member["state"].get("last_master", 0.0):
+            projection_refresh.apply_endpoint_snapshot(member["state"], refresh.payload, refresh.completed_at)
+        return {row["code"] for row in member["state"]["reported_account_sets"]}
+
+    full = [{f"T{root.name[:2]}{letter}" for root in member["roots"] for letter in "AB"} for member in members]
+    assert [look(member) for member in members] == full
+
+    for year in ("65EXP", "70EXP", "66EXP"):
+        clock.now += 1000                       # 上一次的退避过了，又去读
+        stall_at["root"] = year
+        master_refresh.rescan_soon()
+        assert [look(member) for member in members] == full, year
+        stall_at["root"] = ""
+        assert [look(member) for member in members] == full, year   # 还在退避里：不读，也不当成没有
+
+    _add(roots[3], "NEW")                        # 卡着的时候 67EXP 新加了一本
+    clock.now += 1000
+    for member in members:
+        look(member)
+    assert [look(member) for member in members] == [codes | {"NEW"} for codes in full]
