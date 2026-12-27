@@ -88,7 +88,7 @@ def _invoices(rows):
     for start in range(0, len(rows), INVOICE_CHUNK):
         names = [row.name for row in rows[start:start + INVOICE_CHUNK]]
         found = {name: [] for name in names}
-        for item in frappe.get_all("ERP Collection Invoice",  # loop-query: 一批一条查询，一批 INVOICE_CHUNK 条收款；bounded: 只取这一批收款的
+        for item in frappe.get_all("ERP Collection Invoice",  # loop-query: 一批一条查询，一批 INVOICE_CHUNK 条收款  # bounded: 只取这一批收款的
                                    filters={"parent": ["in", names]}, fields=["parent", *(key for key, _label, _width in INVOICES)],
                                    order_by="parent, idx", limit_page_length=0):
             found[item.parent].append(item)
