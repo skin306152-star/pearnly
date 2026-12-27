@@ -196,12 +196,12 @@ export const secondsLeft = (expires: number, now: number) => Math.max(0, Math.ce
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 /** 跟着桥的 cloud_status：挂上取一次、桥说变了再取。 */
-export function useCloudStatus(api: Desktop): [CloudStatus | null, () => void] {
+export function useCloudStatus(api: Desktop): [CloudStatus | null, () => Promise<void>] {
   const [status, setStatus] = useState<CloudStatus | null>(null);
-  const reload = useCallback(() => void api.call("cloud_status").then((raw) => setStatus(cloudStatus(raw))), [api]);
+  const reload = useCallback(() => api.call("cloud_status").then((raw) => setStatus(cloudStatus(raw))), [api]);
   useEffect(() => {
-    reload();
-    return api.onChanged(reload);
+    void reload();
+    return api.onChanged(() => void reload());
   }, [api, reload]);
   return [status, reload];
 }
@@ -516,7 +516,7 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
   // 新桌面版（cloud_prefill 带 program，12-17 用户）：地址不手填，选服务商登录程序，地址 / 端口 / 域读它留下的 Session.rdp；
   // 旧桌面版没有这一项，照旧手填地址
   const [byProgram, setByProgram] = useState(false);
-  const [status] = useCloudStatus(api);
+  const [status, reload] = useCloudStatus(api);
   const [address, setAddress] = useState("");
   const [program, setProgram] = useState<{ name: string; rdp: boolean; domain: string }>({ name: "", rdp: false, domain: "" });
   const [user, setUser] = useState("");
@@ -526,8 +526,6 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState("");
-  // 点「连接」那一刻的状态：重新登录时它还是「已连接」，要等桥换新连接后报来的新状态，不拿旧的当结果
-  const before = useRef<CloudStatus | null>(null);
   // 点「连接」后看到过「正在连接」：之后回到「未连接」（连接窗口被关、连不上）就结束等待
   const went = useRef(false);
   const passwordInput = useRef<HTMLInputElement>(null);
@@ -570,7 +568,7 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
   // 点了「连接」之后跟着会话：连上就关；登录失败 / 被别处登录挤下就把原因写在弹窗里
   const state = status?.state;
   useEffect(() => {
-    if (!waiting || !status || status === before.current) return;
+    if (!waiting || !status) return;
     if (state === "connected") return onClose(true);
     if (state === "connecting") went.current = true;
     if (state === "idle" && went.current) {
@@ -589,13 +587,12 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
   const submit = async () => {
     setBusy(true);
     setError("");
-    before.current = status;
     went.current = false;
     const { host, port } = splitAddress(address);
     const result = inline
       ? await api.call("cloud_connect", { host, port, user: user.trim(), inline: true, ...(password ? { password } : {}) })
       : await api.call("cloud_connect", { host, port, user: user.trim() });
-    setBusy(false);
+    if (result.cancelled || !result.ok || !inline) setBusy(false);
     // 原生小窗里点了取消：留在弹窗，不报错
     if (result.cancelled) return;
     // 本机没存密码又没填：光标放到密码框（不另加文案）
@@ -607,9 +604,17 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
     if (opUser.trim() && opPassword) {
       const saved = await api.call("cloud_operator_authorize", { connection: "default", inline: true, username: opUser.trim(), password: opPassword });
       setOpPassword("");
-      if (!saved.ok && !saved.cancelled) setError(st.mrerpAuthorizeFailed);
+      // 没存上：留在弹窗让人重填，不等连上就关（远程连接那边照常在连，行上看得到）
+      if (!saved.ok && !saved.cancelled) {
+        setBusy(false);
+        setError(st.mrerpAuthorizeFailed);
+        return;
+      }
     }
+    // 桥回 cloud_connect 之前已经换上新连接：从这时重取的状态起才等结果，不把旧连接的「已连接」当成这次的
+    await reload();
     setWaiting(true);
+    setBusy(false);
   };
   const press = () => (agreed.current || state !== "replaced" ? void submit() : setConfirming(true));
   const agree = () => {

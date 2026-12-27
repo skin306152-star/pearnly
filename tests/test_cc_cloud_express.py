@@ -123,6 +123,27 @@ class CloudExpressRow(unittest.TestCase):
         self.assertIn("{st.connecting}", dialog)
         self.assertIn('placeholder={status?.remembered ? "••••••••" : undefined}', dialog)
 
+    def test_only_a_status_read_after_the_new_connection_started_counts(self):
+        # 12-27 整批审查 S4：重新登录时旧连接还是「已连接」，中途来过一次刷新就被当成这次的结果、弹窗提前关。
+        # 桥在回 cloud_connect 之前已经换好连接：回来以后重取一次状态，从那一份起才等结果
+        text = read(ROW)
+        dialog = text.split("export const CloudExpressConnect: FC", 1)[1].split("\n};\n", 1)[0]
+        submit = dialog.split("const submit = async () => {", 1)[1].split("\n  };\n", 1)[0]
+        self.assertLess(submit.index('api.call("cloud_connect"'), submit.index("await reload();"))
+        self.assertLess(submit.index("await reload();"), submit.index("setWaiting(true);"))
+        self.assertIn("if (!waiting || !status) return;", dialog)
+        self.assertNotIn("before", re.sub(r"//.*", "", dialog))
+        # 等的时候「连接」按钮一直不能再点：重取状态那一下也算在忙
+        self.assertLess(submit.index("await reload();"), submit.rindex("setBusy(false);"))
+
+    def test_an_express_login_that_was_not_kept_leaves_the_dialog_open(self):
+        # 12-27 整批审查 S5：代录登录没存上，原来报了错又照样等连接、连上就关窗，人以为存上了
+        text = read(ROW)
+        dialog = text.split("export const CloudExpressConnect: FC", 1)[1].split("\n};\n", 1)[0]
+        failed = dialog.split("if (!saved.ok && !saved.cancelled) {", 1)[1].split("}", 1)[0]
+        self.assertIn("setError(st.mrerpAuthorizeFailed);", failed)
+        self.assertIn("return;", failed)
+
     def test_prefill_is_shown_and_editable(self):
         text = read(ROW)
         dialog = text.split("export const CloudExpressConnect: FC", 1)[1]
