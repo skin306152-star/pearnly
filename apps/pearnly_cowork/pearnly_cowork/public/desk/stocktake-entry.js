@@ -233,6 +233,7 @@
 		async function match(code, product) {
 			if (busy || selected || closed || (!code && !product)) return;
 			busy = true; scanner?.pause();
+			d.fields_dict.message.$wrapper.empty();  // 上一件的提示、相机没开的提示：改用手动查了就清掉，不然切走再切回会当提示还在、又开相机（D-160，同 ERP）
 			try {
 				lookup = await p.call(api + "api_stock_count_lookup", { count, code: code || undefined, product });
 				if (closed) return;

@@ -18,7 +18,7 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
     applyConstraints: async value => constraints.push(value) };
   const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
   const video = { readyState: 2, play: async () => {} };
-  const hint = { isConnected: true }, seen = new Set();   // 提示那一句、`visibilitychange` 的监听
+  const hint = { isConnected: true, shown: true, getClientRects() { return this.shown ? [{}] : []; } }, seen = new Set();   // 提示那一句、`visibilitychange` 的监听
   const box = { is_visible: false, msg_area: { text: () => messages.at(-1)?.message || '' }, hide() { this.is_visible = false; } };   // 框架的提示弹窗
   const page = { visibilityState: 'visible', addEventListener: (_type, fn) => seen.add(fn), removeEventListener: (_type, fn) => seen.delete(fn) };
   const $ = () => ({ 0: hint, text() { return this; }, find: () => ({ get: () => video, addClass() {}, removeClass() {}, one() {} }) });
@@ -150,6 +150,15 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
     assert.equal(opened, before, 'permission allowed');
     hinted.come_back(); hinted.page.visibilityState = 'visible'; hinted.come_back(); hinted.come_back();
     assert.equal(opened, after, 'back to the page');
+  }
+  // D-160：提示那一格被藏起来了（改用手动输入、正在填数量），切走再切回不开相机
+  {
+    const page = fixture();
+    let opened = 0;
+    page.p.scan_hint({ empty() { return this; }, append() { return this; } }, 'denied', () => opened++);
+    page.hint.shown = false;
+    page.page.visibilityState = 'hidden'; page.come_back(); page.page.visibilityState = 'visible'; page.come_back();
+    assert.equal(opened, 0, 'a hint that is hidden does not reopen the camera');
   }
   // D-155：系统授权框弹着时页面算看不见，点「不允许」、框一收又看得见：不是从设置回来，不再要相机；真的去过设置再回来才要
   {
