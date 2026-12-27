@@ -136,7 +136,7 @@ class ErpMrErpDirectLab(unittest.TestCase):
         from pearnly_erp_portal.express import push
         calls = []
 
-        def fake(payload, target, secrets, system_url, today):
+        def fake(payload, target, secrets, system_url, today, on_sent=None):
             calls.append((target['account_set'], secrets['username'], len(payload['histories'])))
             return {'status': 'success', 'docnum': docnum, 'meta': {'doc_type': 'sales_cash'}}
         with patch.object(executing, 'execute', fake):

@@ -113,3 +113,9 @@ reason = "不是搜索：每日清理原图前，取出识别结果里还记着�
 places = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/retention.py::_batch_files",
 ]
+
+[[group]]
+reason = "不是搜索：每分钟巡检按固定的原因前缀取出刚记成「结果不明」的 MR.ERP 单，到点自己去回查（12-28 A15）"
+places = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py::_look_again_later",
+]

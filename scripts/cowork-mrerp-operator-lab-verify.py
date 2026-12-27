@@ -231,7 +231,7 @@ class MrErpOperatorLab(unittest.TestCase):
         from pearnly_cowork.push.mrerp import runner
         calls = []
 
-        def fake(payload, target, secrets_, system_url, today):
+        def fake(payload, target, secrets_, system_url, today, on_sent=None):
             calls.append(secrets_.get('username'))
             return {'status': 'success', 'docnum': docnum, 'meta': {}}
 

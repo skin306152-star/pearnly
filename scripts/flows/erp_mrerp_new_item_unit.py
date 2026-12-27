@@ -131,7 +131,7 @@ from pearnly_erp_portal.mrerp import connection as connections, contracts as mr_
 frappe.set_user({USER!r})
 name, tag, co = {params['doc']!r}, {params['tag']!r}, {params['company']!r}
 
-def imported(payload, target, secrets, url, today):
+def imported(payload, target, secrets, url, today, on_sent=None):
     flat, maps = payload["histories"][0], json.loads(json.dumps(payload["mappings"]))
     maps["products"] = [{{"item_name": item["name"], "erp_code": new_units.product_code(item["name"])}} for item in flat["fields"]["items"]]
     return {{"status": "success", "docnum": "PN-FLOW", "reason": "", "meta": {{"codes": used_codes.of(flat, maps)}}, "menus": None, "masters": None}}

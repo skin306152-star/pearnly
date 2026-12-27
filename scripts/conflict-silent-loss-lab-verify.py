@@ -1470,7 +1470,7 @@ def mrerp_collection_conclusion_conflict(site, rounds, results):
     ballast = [_purchase(co, supplier, "MCCB") for _ in range(8)]  # 另一路先改这几张：比本连接重，死锁时回滚本连接
     calls, state = {"count": 0}, {}
 
-    def execute(payload, target, secrets_, url):
+    def execute(payload, target, secrets_, url, on_sent=None):
         calls["count"] += 1
         return {"status": "success", "docnum": state["docnum"], "menus": {}, "masters": None}
 
@@ -2366,7 +2366,7 @@ def mrerp_ack_conflict(site, rounds, results, workspace):
         finally:
             frappe.destroy()
 
-    def execute(payload, frozen, secrets_, system_url, today):
+    def execute(payload, frozen, secrets_, system_url, today, on_sent=None):
         state["imports"] += 1
         locked = threading.Event()
         state["thread"] = threading.Thread(target=other, args=(locked, state["record"], state["history"]))
