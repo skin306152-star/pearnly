@@ -161,7 +161,7 @@
 				const one = asking = ++taps;
 				for (const done of ["cancel", "change"]) target.addEventListener(done, () => {
 					if (asking === one) asking = 0;
-					if (!document.hidden) back();
+					if (!asking && !document.hidden) back();  // 前一个框迟到的结果不动后一次
 				}, { once: true });
 			}, true);
 			window.addEventListener("pagehide", leaving);
