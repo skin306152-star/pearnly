@@ -45,11 +45,8 @@ def declared() -> dict:
 
 
 def enabled(user) -> bool:
-    """账号没停用，并且产品此刻还许他把电脑连上来（收回了录入权限的人，手机也连不上）。"""
-    from pearnly_core.remote import channel
-
-    return (bool(user) and user not in ("Guest", "Administrator") and bool(frappe.db.get_value("User", user, "enabled"))
-            and channel.current().allowed(user))
+    """有 CC 账号的人都能用（用户 12-27 定）：不看买了什么功能、什么角色。能连哪台另核：只有本人用这部手机扫过码的那台。"""
+    return bool(user) and user not in ("Guest", "Administrator") and bool(frappe.db.get_value("User", user, "enabled"))
 
 
 def ready(actor, device, params, now) -> bool:

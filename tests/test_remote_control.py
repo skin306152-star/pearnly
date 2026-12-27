@@ -233,10 +233,14 @@ class Connecting(Base):
         self.assertIn("session", service.connect(second, OTHER_PHONE, PUBLIC))
         self.assertEqual(service.alive(session, PHONE), {"ok": False, "reason": "replaced"})
 
-    def test_losing_the_products_permission_stops_the_phone_too(self):
+    def test_everyone_with_an_account_may_use_it_and_a_disabled_one_may_not(self):
         binding, session = self.connected()
         service.connect(binding, PHONE, PUBLIC)
-        fake.STATE.attrs["t.allowed"] = lambda user: False
+        fake.STATE.attrs["t.allowed"] = lambda user: False  # 不看产品的功能与角色（用户 12-27 定）
+        self.assertEqual(access.declared(), {"remote": access.API})
+        self.assertEqual(service.alive(session, PHONE)["ok"], False)  # 上面已被新的一次换下，不是因为权限
+        self.assertIn("session", service.connect(binding, PHONE, PUBLIC))
+        fake.STATE.users["boss@x"]["enabled"] = 0
         self.assertEqual(access.declared(), {})
         self.assertFalse(access.enabled("boss@x"))
         for call in (lambda: service.computers(PHONE), lambda: service.connect(binding, PHONE, PUBLIC), lambda: service.alive(session, PHONE)):
