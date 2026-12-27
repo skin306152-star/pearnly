@@ -587,13 +587,12 @@ def minus_photos_options(ctx, txt="", start=0, page_length=20, codes=None):
 def photos_check(ctx, value) -> str:
     """只收图片（页面的选择框可以改成选别的文件）。不是本对话的文件由引擎登记时拒。"""
     from pearnly_core.assistant import files as chat_files
+    from pearnly_core.desk import heic
     from pearnly_core.originals.rules import file_extension
-
-    from pearnly_erp_portal.inventory import line_photos
 
     with _conversation(ctx):
         names = {item["file_id"]: item["filename"] for item in chat_files.attachments()}
-    return PHOTO_TYPE if any(file_id in names and file_extension(names[file_id]) not in line_photos.EXTENSIONS
+    return PHOTO_TYPE if any(file_id in names and file_extension(names[file_id]) not in heic.VIEWABLE_EXTENSIONS
                              for file_id in (value or {}).values()) else ""
 
 

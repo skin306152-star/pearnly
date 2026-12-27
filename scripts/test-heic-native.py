@@ -71,12 +71,30 @@ def erp():
 
     good, fake, scan = keep(f"{tag()}.heic", SAMPLE), keep(f"{tag()}.png", b"not a picture"), keep(f"{tag()}.tif", tiff())
     line_photos.check([{"photo": good.name}])
-    assert refused(line_photos.check, [{"photo": fake.name}]) and refused(line_photos.check, [{"photo": scan.name}])
+    assert "JPEG" in refused(line_photos.check, [{"photo": fake.name}])
+    rows = [{"photo": scan.name}, {"photo": good.name}]  # TIFF 浏览器显示不了：转成 JPEG，行上换成新的那条
+    line_photos.check(rows)
+    turned = frappe.get_doc("File", rows[0]["photo"])
+    MADE.append(turned)
+    assert turned.name != scan.name and on_disk(turned)[:3] == JPEG and turned.file_name.endswith(".jpg") and not frappe.db.exists("File", scan.name)
+    assert rows[1]["photo"] == good.name
     # 商品页换图：好的挂上，坏的退回
     product = "HEIC-" + tag()
     photos.attach(product, good.file_url)
     assert frappe.db.get_value("File", good.name, "attached_to_name") == product
-    assert refused(photos.attach, product, fake.file_url, good.file_url) and refused(photos.attach, product, scan.file_url, good.file_url)
+    assert "JPEG" in refused(photos.attach, product, fake.file_url, good.file_url)
+    second = keep(f"{tag()}.tif", tiff())
+    photos.attach(product, second.file_url, good.file_url)
+    # 挂在别处、这个人打不开的私有图：不转、不给一份副本
+    theirs = keep(f"{tag()}.tif", tiff() + b"\0\0", attached_to_doctype="User", attached_to_name="Administrator")
+    before = frappe.db.count("File")
+    frappe.set_user("cashier@erp.regression")
+    photos.attach("HEIC-" + tag(), theirs.file_url)
+    frappe.set_user("Administrator")
+    assert frappe.db.count("File") == before and frappe.db.exists("File", theirs.name)
+    now = frappe.get_doc("File", frappe.db.get_value("File", {"attached_to_name": product, "file_name": ["like", "%.jpg"], "file_url": ["!=", good.file_url]}))
+    MADE.append(now)
+    assert on_disk(now)[:3] == JPEG and now.attached_to_field == "image_url"
     photos.attach(product, "https://example.com/x.jpg", good.file_url)
     # 盘点照片：已上传的地址、手机页直接给的数据
     sent = keep(f"{tag()}.heic", SAMPLE)
@@ -84,7 +102,12 @@ def erp():
     names = count._store_photos([base64.b64encode(SAMPLE).decode()])
     MADE.extend(frappe.get_doc("File", name) for name in names)
     assert registered.content(names[0])[:3] == JPEG
-    assert refused(count._store_photos, [fake.file_url]) and refused(count._store_photos, [base64.b64encode(tiff()).decode()])
+    assert refused(count._store_photos, [fake.file_url]) and refused(count._store_photos, [base64.b64encode(b"not a picture").decode()])
+    third = keep(f"{tag()}.tif", tiff())
+    for value in (third.file_url, base64.b64encode(tiff() + b"\0").decode()):
+        kept = frappe.get_doc("File", count._store_photos([value])[0])
+        MADE.append(kept)
+        assert on_disk(kept)[:3] == JPEG
     # 库存单附件、物料图片的上传口（没配原件层的站点）
     from types import SimpleNamespace
 
@@ -97,7 +120,7 @@ def erp():
     MADE.append(done)
     assert on_disk(done)[:3] == JPEG
     MADE.append(frappe.get_doc("File", upload("scan.tif", tiff())["name"]))  # 附件里的扫描件照收
-    assert refused(upload, "x.jpg", b"not a picture") and refused(upload, "x.heic", SAMPLE[:120])
+    assert "JPEG" in refused(upload, "x.jpg", b"not a picture") and "JPEG" in refused(upload, "x.heic", SAMPLE[:120])
 
 
 def cowork():
@@ -105,7 +128,14 @@ def cowork():
 
     assert heic.viewable_file(keep(f"{tag()}.heic", SAMPLE).name)
     assert not heic.viewable_file(keep(f"{tag()}.png", b"not a picture").name)
-    assert not heic.viewable_file(keep(f"{tag()}.tif", tiff()).name)
+    scan = keep(f"{tag()}.tif", tiff())
+    turned = frappe.get_doc("File", heic.as_photo(scan.name))
+    MADE.append(turned)
+    assert on_disk(turned)[:3] == JPEG and not frappe.db.exists("File", scan.name)
+    held = keep(f"{tag()}.tif", tiff() + b"\0", attached_to_doctype="User", attached_to_name="Administrator")
+    MADE.append(frappe.get_doc("File", heic.as_photo(held.name)))
+    assert frappe.db.exists("File", held.name)  # 挂着别处的原件不删
+    assert heic.as_photo(keep(f"{tag()}.png", b"broken").name) is None
     assert heic.viewable_file(keep(f"{tag()}.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>").name)
 
 

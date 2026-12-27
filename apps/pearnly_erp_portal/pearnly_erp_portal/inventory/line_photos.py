@@ -5,12 +5,9 @@
 """
 import frappe
 from frappe import _
-from pearnly_core.originals.rules import file_extension
 
 DOCTYPE = "ERP Stock Entry"
 FIELD = "photo"
-# 浏览器直接显示得了的图（TIFF 显示不了）
-EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"})
 
 
 def name_of(line) -> str:
@@ -18,12 +15,12 @@ def name_of(line) -> str:
 
 
 def check(lines, entry=None) -> None:
-    """建单、改草稿之前先核：本人刚上传、私有、没挂过别处的图片，或已经是这张单的行图；一张图只能在一行上。"""
+    """建单、改草稿之前先核：本人刚上传、私有、没挂过别处的图片，或已经是这张单的行图；一张图只能在一行上。浏览器显示不了的
+    （TIFF）换成转好的那条，行上跟着改。"""
     names = [name_of(line) for line in lines if name_of(line)]
     if not names:
         return
     from pearnly_core.desk import heic
-    from pearnly_core.originals import registered
 
     if len(set(names)) != len(names):
         frappe.throw(_("Invalid value"))
@@ -35,8 +32,11 @@ def check(lines, entry=None) -> None:
         same = bool(entry) and (file.attached_to_doctype, file.attached_to_name, file.attached_to_field) == (DOCTYPE, entry, FIELD)
         if not file.is_private or not (same or (file.owner == frappe.session.user and not file.attached_to_name)):
             frappe.throw(_("Not permitted"), frappe.PermissionError)
-        if file_extension(registered.filename(name)) not in EXTENSIONS or not heic.viewable_file(name):  # loop-query: 同上
-            frappe.throw(_("Invalid file"))
+        shown = heic.as_photo(name)  # loop-query: 同上
+        if not shown:
+            heic.unreadable()
+        if shown != name:
+            next(line for line in lines if name_of(line) == name)[FIELD] = shown
 
 
 def bind(doc) -> None:

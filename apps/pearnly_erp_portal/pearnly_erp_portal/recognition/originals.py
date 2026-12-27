@@ -91,7 +91,7 @@ def finish(direction, filename, byte_size, request_key):
     except Deferred as error:
         return {"retry": max(1, int(error.delay or 5))}
     if result["status"] != "ok":
-        frappe.throw(_("Invalid file"))
+        _refused(result.get("code"))
     meta = result["meta"]
     if (meta.get("filename"), meta.get("suffix"), meta.get("byte_size"), meta.get("kind")) != (
             filename, suffix, size, KINDS[suffix]):
@@ -121,12 +121,21 @@ def upload(direction, request_key):
         frappe.throw(_("The file could not be saved. Please try again shortly."))
     if stored is None:  # 这个站点没配原件层：原件层会把读不出的图退回来，这里同样当场退
         if KINDS.get(file_extension(filename)) == "image" and not _readable(content):
-            frappe.throw(_("Invalid file"))
+            _refused("image_unreadable")
         local = frappe.get_doc({"doctype": "File", "file_name": filename, "is_private": 1, "content": content})
         return _reply(local.insert(ignore_permissions=True))
     if isinstance(stored, dict):
-        frappe.throw(_("Invalid file"))
+        _refused(stored.get("code"))
     return _reply(stored)
+
+
+def _refused(code):
+    """原件层不收的：坏图说清楚是图读不出、怎么办，别的照旧。"""
+    from pearnly_core.desk import heic
+
+    if code == "image_unreadable":
+        heic.unreadable()
+    frappe.throw(_("Invalid file"))
 
 
 def _readable(content):

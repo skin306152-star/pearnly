@@ -39,7 +39,7 @@ class StocktakePhotos(unittest.TestCase):
             looked_up.append(filters) or ("FILE-URL" if filters["owner"] == url_owner else None)))
         with mock.patch.object(registered, "put", lambda original_id, filename, raw, **fields: put.append(
                 (filename, raw, fields)) or None), \
-                mock.patch.object(count.frappe, "db", db), mock.patch.object(heic, "viewable_file", lambda name: viewable), \
+                mock.patch.object(count.frappe, "db", db), mock.patch.object(heic, "as_photo", lambda name: name if viewable else None), \
                 mock.patch.object(count.frappe, "get_doc", lambda body: File(body)), \
                 mock.patch.object(count.frappe, "local", types.SimpleNamespace(site="t.example")), \
                 mock.patch.object(count.frappe, "session", types.SimpleNamespace(user="u@example.com")), \
@@ -67,12 +67,11 @@ class StocktakePhotos(unittest.TestCase):
         with self.assertRaises(ValueError):  # 传上来的显示不出来（D-156）：当场退，不挂一张破图
             self.store(["/private/files/photo.jpg"], viewable=False)
 
-    def test_a_picture_nobody_could_see_is_refused_and_a_phone_photo_is_kept(self):
-        for bad in (_picture("TIFF"), base64.b64encode(b"\xff\xd8\xff\xe0" + b"\x00" * 64).decode()):
-            with self.assertRaises(ValueError):
-                self.store([bad])
-        heif = base64.b64encode(b"\x00\x00\x00\x24ftypheic" + b"\x00" * 24).decode()
-        self.assertEqual(self.store([heif])[0], ["LOCAL-1"])  # 往下存的时候转 JPEG（`registered.put`、File 扩展）
+    def test_a_broken_picture_is_refused_and_one_browsers_cannot_show_is_converted(self):
+        with self.assertRaises(ValueError):
+            self.store([base64.b64encode(b"\xff\xd8\xff\xe0" + b"\x00" * 64).decode()])
+        names, put, _looked = self.store([_picture("TIFF")])  # 读得出、只是浏览器显示不了：转 JPEG，不拒
+        self.assertEqual((names, put[0][1][:3]), (["LOCAL-1"], b"\xff\xd8\xff"))
 
     def test_photos_are_stored_before_the_count_lock(self):
         import inspect
