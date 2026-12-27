@@ -1715,6 +1715,7 @@ Show,显示
 Show details,显示详情
 Show on Card,在卡片上显示
 Show on card,显示在卡片正面
+Show only,仅显示
 Signed-in User,当前登录账号
 Signed-in Users,登录过的账号
 Since (UTC),起始时间（UTC）
@@ -2888,6 +2889,7 @@ cowork.stock.action.reload,刷新
 cowork.stock.actualLocation,实际仓位
 cowork.stock.actualWarehouse,实际仓库
 cowork.stock.addPhoto,添加照片
+cowork.stock.board.only,仅显示
 cowork.stock.board.title,盘点工作台
 cowork.stock.camera,摄像头
 cowork.stock.cameraFailed,摄像头无法启动

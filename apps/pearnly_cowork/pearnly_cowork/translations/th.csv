@@ -1715,6 +1715,7 @@ Show,แสดง
 Show details,แสดงรายละเอียด
 Show on Card,แสดงบนการ์ด
 Show on card,แสดงบนการ์ด
+Show only,แสดงเฉพาะ
 Signed-in User,ผู้ใช้ที่ลงชื่อเข้าใช้อยู่
 Signed-in Users,ผู้ใช้ที่เคยลงชื่อเข้าใช้
 Since (UTC),ตั้งแต่ (UTC)
@@ -2888,6 +2889,7 @@ cowork.stock.action.reload,โหลดใหม่
 cowork.stock.actualLocation,ตำแหน่งจริง
 cowork.stock.actualWarehouse,คลังสินค้าจริง
 cowork.stock.addPhoto,เพิ่มรูปภาพ
+cowork.stock.board.only,แสดงเฉพาะ
 cowork.stock.board.title,หน้าปฏิบัติงานตรวจนับ
 cowork.stock.camera,กล้อง
 cowork.stock.cameraFailed,ไม่สามารถเปิดกล้องได้

@@ -459,6 +459,7 @@ Integrations,連携
 Invalid amount,金額が正しくありません
 Invalid date,日付が無効です
 Invalid push channel,送信チャネルが不正です
+Invalid value,値が無効です
 Invited By,招待者
 Invoice No. / Count,請求書
 Invoice {0}/{1},請求書 {0}/{1}

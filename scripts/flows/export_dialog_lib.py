@@ -9,14 +9,18 @@ from desk_list import ACTION, CAPTURE_EXPORTS
 DIALOG = ACTION + CAPTURE_EXPORTS + r"""
 const shown_dialog=()=>until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog,10000);
 const values=d=>Object.fromEntries(Object.values(d.fields_dict).filter(f=>f.df.fieldname&&f.get_value&&!/Break|HTML/.test(f.df.fieldtype)).map(f=>[f.df.fieldname,f.get_value()??'']));
-const labels=d=>d.fields.filter(f=>f.label).map(f=>f.label);
+// 标签、选项里露出词条键名（没进翻译表）就报错
+const labels=d=>{const out=d.fields.filter(f=>f.label).map(f=>f.label);
+  const said=[...out,...d.fields.flatMap(f=>(Array.isArray(f.options)?f.options:[]).map(o=>String(o.label??o)))];
+  const raw=said.filter(s=>/^[a-z_]+(\.[A-Za-z_]+)+$/.test(s)); if(raw.length) throw new Error('raw text keys: '+raw.join(', ')); return out;};
 const words=(d,f)=>(d.fields_dict[f]?.df.options||[]).map(o=>o.label??o);
 const change=async(d,wanted)=>{for(const [f,v] of Object.entries(wanted)){await d.set_value(f,v);} await sleep(500); await idle();};
 // 点「导出」：当场给的从响应里拿（`__exports`），后台做的接住页面自动点的下载地址再取回来；一条都没有时回弹窗里那句
 const file=async(d,wait=90000)=>{const real=HTMLAnchorElement.prototype.click; let href=''; const before=window.__exports.length;
   HTMLAnchorElement.prototype.click=function(){if(/exports\.api\.download/.test(this.href)){href=this.href;return;}return real.apply(this,arguments);};
   const reply=()=>window.__exports[before], made=()=>reply()&&!/json/.test(reply().type);
-  try{d.get_primary_btn().click(); await until(()=>made()||href||(reply()&&(reply().status!==200||atob(reply().b64).includes('export_empty'))),wait); await sleep(500);}
+  try{d.get_primary_btn().click(); await until(()=>reply(),20000); if(!reply()) return {open:d.display,error:'nothing was sent'};
+    await until(()=>made()||href||(reply()&&(reply().status!==200||atob(reply().b64).includes('export_empty'))),wait); await sleep(500);}
   finally{HTMLAnchorElement.prototype.click=real;}
   const out={status:reply()?.status,method:reply()?.method,url:reply()?.url,open:d.display};
   if(made()) return {...out,b64:reply().b64};

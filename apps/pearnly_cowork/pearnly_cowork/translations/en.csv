@@ -1715,6 +1715,7 @@ Show,Show
 Show details,Show details
 Show on Card,Show on Card
 Show on card,Show on card
+Show only,Show only
 Signed-in User,Signed-in User
 Signed-in Users,Signed-in Users
 Since (UTC),Since (UTC)
@@ -2888,6 +2889,7 @@ cowork.stock.action.reload,Reload
 cowork.stock.actualLocation,Actual location
 cowork.stock.actualWarehouse,Actual warehouse
 cowork.stock.addPhoto,Add photo
+cowork.stock.board.only,Show only
 cowork.stock.board.title,Stock count workbench
 cowork.stock.camera,Camera
 cowork.stock.cameraFailed,The camera could not start

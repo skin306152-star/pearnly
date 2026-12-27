@@ -1715,6 +1715,7 @@ Show,表示
 Show details,詳細を表示
 Show on Card,カードに表示
 Show on card,カードに表示
+Show only,表示のみ
 Signed-in User,サインイン中のユーザー
 Signed-in Users,サインインしたことのあるユーザー
 Since (UTC),開始日時（UTC）
@@ -2888,6 +2889,7 @@ cowork.stock.action.reload,再読み込み
 cowork.stock.actualLocation,実際の棚番
 cowork.stock.actualWarehouse,実際の倉庫
 cowork.stock.addPhoto,写真を追加
+cowork.stock.board.only,表示のみ
 cowork.stock.board.title,棚卸作業台
 cowork.stock.camera,カメラ
 cowork.stock.cameraFailed,カメラを起動できません
