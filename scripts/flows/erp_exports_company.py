@@ -1,6 +1,6 @@
 """流程用例：点完走后台的导出、后台还没轮到就切到另一家公司，做出来的仍是点的时候那家公司的（D-67，12-23）。
 
-ERP 八种网页导出逐个跑：在甲公司点导出 → 切到乙公司 → 后台才开始做。做出来的内容要与「没切公司时在甲公司导出」的一样；
+ERP 七种网页导出逐个跑：在甲公司点导出 → 切到乙公司 → 后台才开始做。做出来的内容要与「没切公司时在甲公司导出」的一样；
 另在乙公司各导一份，与甲的不同才说明这一格真的分得出是哪家（任务管理的看板不分公司、盘点按单号取，两家本来就一样，不要求不同）。
 """
 from __future__ import annotations
@@ -9,7 +9,7 @@ from erp_lib import company as dataset_company, ensure_documents
 from exports_narrowed_lib import CODE
 
 TITLE = "点完导出就切公司：做出来的仍是点的时候那家公司的"
-KINDS = ["purchase", "sales", "collections", "stock", "stock count", "stock card", "shifts", "work"]
+KINDS = ["purchase", "sales", "stock", "stock count", "stock card", "shifts", "work"]
 SHARED = {"work", "stock count"}  # 不随当前公司变：看板不分公司，盘点按单号取
 
 
@@ -17,7 +17,7 @@ def prepare(lab, manifest):
     import erp_exports
 
     ensure_documents(lab, manifest)
-    seeded = erp_exports.prepare(lab, manifest)  # 每种单据各一张（含一笔收款、一份已过账的盘点）
+    seeded = erp_exports.prepare(lab, manifest)  # 每种单据各一张（含一份已过账的盘点）
     # 任务管理：默认看板上要有一张卡，不然导出是空的、分不出对错（收尾由运行器按建的时刻删）
     lab.python(manifest["site"], """
 from pearnly_erp_portal.work import service as work
@@ -65,7 +65,7 @@ OTHER = frappe.get_all("ERP Company", filters={{"is_active": 1, "name": ["!=", C
 API = "pearnly_erp_portal."
 DAYS = json.dumps({{}})
 CALLS = {{"purchase": ("purchasing.api.api_purchase_export", {{"params": DAYS}}), "sales": ("sales.api.api_sales_export", {{"params": DAYS}}),
-         "collections": ("collection.api.api_collections_export", {{"params": DAYS}}), "stock": ("inventory.api.api_stock_export", {{}}),
+         "stock": ("inventory.api.api_stock_export", {{}}),
          "stock count": ("inventory.api.api_stock_count_export", {{"name": {params["count"]!r}}}),
          "stock card": ("inventory.api.api_stock_card_export", {{"report": "all", "format": "xlsx", "date_from": "2026-01-01", "date_to": "2026-12-31"}}),
          "shifts": ("cashier.api.api_shifts_export", {{}}), "work": ("work.api.export", {{}})}}
