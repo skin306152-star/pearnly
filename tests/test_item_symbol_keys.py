@@ -83,7 +83,7 @@ class Keys(unittest.TestCase):
         """按品名比的地方不许再用对方名称那一套；只有这几处比的是对方。"""
         allowed = {"pearnly_cowork/assistant/company_tools.py", "pearnly_core/express_rules/push/choices.py", "pearnly_erp_portal/express/prepare.py",
                    "pearnly_cowork/assistant/operator_source.py", "pearnly_cowork/readback/history_rules.py",
-                   "pearnly_core/mrerp/push/known_parties.py", "pearnly_cowork/push/mrerp/questions.py",
+                   "pearnly_core/mrerp/push/known_parties.py", "pearnly_core/mrerp/push/party_tax.py", "pearnly_cowork/push/mrerp/questions.py",
                    "pearnly_erp_portal/patches/v1_40_item_symbol_keys.py", "pearnly_cowork/patches/v0_0_37_item_symbol_keys.py"}
         found = set()
         for path in (ROOT / "apps").rglob("*.py"):
