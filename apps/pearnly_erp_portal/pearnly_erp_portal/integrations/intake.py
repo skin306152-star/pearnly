@@ -568,6 +568,53 @@ def customer_missing(doc, result=None) -> bool:
     return choice_rules.customer_missing(printed_fields(result))
 
 
+def supplier_missing(doc, result=None) -> bool:
+    """采购收单没有供应商：没选、票面没有名称、按税号也认不出，提交必报「供应商不能为空」（`purchasing.entry._supplier`），接哪个账本都一样。
+    「修改」采购单（``amends``）沿用原单的。LINE 出卡、保存与 CC 复核卡同一个判据（D-134）。"""
+    if doc.direction != "purchase" or doc.get("amends") or doc.party not in ("", None, line_flow.FROM_DOCUMENT):
+        return False
+    result = result if result is not None else json.loads(doc.result or "{}")
+    if str(result.get("supplier_name") or "").strip():
+        return False
+    if not result.get("supplier_tax_id"):
+        return True
+    from pearnly_erp_portal.purchasing import entry
+
+    keys = ("supplier_tax_id", "supplier_branch_type", "supplier_branch_no", "doc_date")
+    return not (entry.submitted_supplier({key: result.get(key) for key in keys}, doc.company) or {}).get("supplier_name")
+
+
+def lacking(doc, result=None) -> list:
+    """采购收单缺了哪几项、现在一定存不了或写不进账本（D-134，同 Cowork D-122；项名用共用的 `express_rules.push.missing`）：
+    供应商（:func:`supplier_missing`）；单号——接 Express 的含税采购票，写账一定停在
+    单号上（`ledger.needs_number`，写账那边同一个判据）。销售不在这里：没读到客户有题可选（:func:`customer_missing`），单号提交时分配。
+    「修改」采购单（``amends``）沿用原单的供应商与单号。"""
+    from pearnly_core.express_rules.push import ledger, missing
+    from pearnly_core.tax_documents import codes
+
+    if doc.direction != "purchase" or doc.get("amends"):
+        return []
+    result = result if result is not None else json.loads(doc.result or "{}")
+    found = [missing.SUPPLIER] if supplier_missing(doc, result) else []
+    # 小票 / 简易税票（``slip_vat``）的票种看「抵不抵」怎么答，答完由写账判定说（:func:`stopped_reason`）
+    kind = codes.TAX_INVOICE if result.get("has_vat") else codes.RECEIPT
+    if not str(result.get("doc_no") or "").strip() and not result.get("slip_vat") \
+            and ledger.needs_number({"document_type": kind}, "purchase"):
+        from pearnly_erp_portal.express import push
+
+        if push.linked(doc.company):
+            found.append(missing.NUMBER)
+    return found
+
+
+def lacking_text(found) -> str:
+    """「缺少供应商、单号」：同单据页、CC 复核卡那一句（`pending.known_label`）；没有缺的回空。"""
+    from pearnly_core.express_rules.push import missing
+    from pearnly_erp_portal.express import pending
+
+    return pending.known_label(missing.reason(found)) if found else ""
+
+
 def build_payload(doc, result=None) -> dict:
     """把「选好的主档 + 识别字段」拼成网页端入账函数要的入参（同一个形状）。部门只在卡上选过时带上，没动过的由提交时定。"""
     result = result if result is not None else json.loads(doc.result or "{}")
@@ -964,6 +1011,9 @@ def save_card(name) -> dict:
         return {"cancelled": True}  # 点过「取消」：保存什么都不做
     if doc.status != READY:
         frappe.throw(_("This document is no longer available"), frappe.DoesNotExistError)
+    lack = lacking_text(lacking(doc))
+    if lack:
+        frappe.throw(lack)  # 缺供应商、单号的（旧卡）：不入账，说缺什么 + 「编辑」（D-134）
     found = judged(doc)
     needed = unanswered(doc, found)
     if needed:
@@ -1010,18 +1060,25 @@ STOP_TEXTS = {"stock_acc_group_missing": "express.error.STOCK_ACC_GROUP_UNFIT"} 
 
 
 def stopped_reason(doc, found=None) -> str:
-    """这张写不进 Express、人在 LINE / 网页里也选不了的那句原因（:data:`STOP_TEXTS`）；没有回空（照常可保存）。"""
+    """这张写不进 Express、人在 LINE / 网页里也选不了的那句原因（:data:`STOP_TEXTS`，或票上缺了哪几项）；没有回空（照常可保存）。"""
+    from pearnly_core.express_rules.push import missing
+
     found = found if found is not None else judged(doc)
     for row in found.get("not_writable") or ():
         key = STOP_TEXTS.get(str(row.get("reason") or ""))
         if key:
             return _(key)
+        if missing.items(row.get("reason")):
+            return lacking_text(missing.items(row.get("reason")))
     return ""
 
 
 def card_notes(doc) -> tuple:
     """出卡前卡上要用的三样（同一份判定只判一次）：``(写不进又没得选的原因, 要人处理的等待原因, 会怎么写进 Express)``；前一句有时后一句不说，
     第三样是 `express_rules.push.effect` 的结果，判定没出写账件的是 ``None``。"""
+    lack = lacking_text(lacking(doc))
+    if lack:
+        return lack, "", None
     found = judged(doc)
     stop = stopped_reason(doc, found)
     return (stop, "" if stop else (waiting_reason(found) or writer_reason(doc)),

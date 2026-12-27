@@ -481,6 +481,8 @@ def _start_next(payload) -> list:
         _forget_save(payload, name)  # 排着的时候从卡片上取消、在网页上提交了
         return []
     payload[CARRY_OF] = doc.name  # 这一页装不下它时（:data:`CARRY`）知道是哪张
+    if intake.lacking(doc):
+        return _card_or_save(payload, doc)  # 缺供应商、单号，答什么都存不了：不问，直接出写着原因的卡（D-134，同 Cowork `line.ask`）
     line_items.adopt(doc, payload)  # 这一批刚在 LINE 里选过的仓沿用
     return _head(payload, doc) or _items(payload, doc)
 

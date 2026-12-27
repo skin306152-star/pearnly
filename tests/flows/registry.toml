@@ -4705,6 +4705,25 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.line.missing"
+title = "ERP LINE 缺供应商、单号的采购票：不问别的，卡上写缺什么、不给「保存」，旧卡点保存也只回这句 +【编辑】；没读到客户的销售票，按钮与搜索结果不露内部记号、记录号；CC 复核卡缺供应商的标成写不了（12-27 D-134、D-135；站点里照 LINE 回调的调法走，不连 LINE）"
+module = "scripts/flows/erp_line_missing.py"
+product = "erp"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_core/pearnly_core/write_precheck/products.py",
+  "apps/pearnly_core/pearnly_core/write_precheck/line_ask.py",
+  "apps/pearnly_core/pearnly_core/write_precheck/contracts.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py",
+]
+
+[[flow]]
 id = "erp.cc.guide.unwritable-answer"
 title = "ERP CC 引导采购：一张卡上几张没读到供应商的票各缺仓库 / 物料，答过的题不跳、不丢，都答完交得上，写不了的按原因留下（12-25 D-111；站点里照页面的调法走 view_of → peek → answer，不点页面、不调识别）"
 module = "scripts/flows/erp_cc_guide_unwritable_answer.py"

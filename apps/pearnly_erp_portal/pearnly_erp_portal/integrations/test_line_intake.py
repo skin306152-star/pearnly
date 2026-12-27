@@ -1248,8 +1248,55 @@ class LineItemsBase(Base):
         return sum(self.docs[name].status == "ready" for name in filters["name"][1])
 
 
+class Lacking(Base):
+    """采购收单缺供应商、单号（D-134，同 Cowork D-122）：只说提交 / 写账一定停的。"""
+
+    def lacking(self, linked=False, party="@doc", direction="purchase", known=None, amends=None, **result):
+        from pearnly_erp_portal.express import push
+
+        with patch.object(push, "linked", return_value=linked), \
+                patch("pearnly_erp_portal.purchasing.entry.submitted_supplier", return_value=known):
+            return intake.lacking(_doc(party=party, direction=direction, amends=amends, result=json.dumps({"has_vat": 1, **result})))
+
+    def test_supplier(self):
+        self.assertEqual(self.lacking(doc_no="1"), ["supplier_missing"])
+        self.assertEqual(self.lacking(doc_no="1", supplier_name=" ", supplier_tax_id="0105550000001"), ["supplier_missing"])
+        self.assertEqual(self.lacking(doc_no="1", supplier_tax_id="0105550000001", known={"supplier_name": "Acme"}), [])  # 按税号认得出
+        self.assertEqual(self.lacking(doc_no="1", supplier_name="Acme"), [])
+        for party in ("SUP-1", "@any"):
+            self.assertEqual(self.lacking(party=party, doc_no="1"), [])
+        self.assertEqual(self.lacking(direction="sales"), [])  # 销售有题可选
+        self.assertEqual(self.lacking(amends="PUR-1"), [])  # 「修改」沿用原单
+
+    def test_number_only_where_the_express_push_stops_on_it(self):
+        self.assertEqual(self.lacking(linked=True), ["supplier_missing", "invoice_no_missing"])
+        self.assertEqual(self.lacking(linked=True, supplier_name="Acme"), ["invoice_no_missing"])
+        self.assertEqual(self.lacking(supplier_name="Acme"), [])  # 没接 Express：ERP 照收
+        self.assertEqual(self.lacking(linked=True, supplier_name="Acme", has_vat=0), [])
+        self.assertEqual(self.lacking(linked=True, supplier_name="Acme", slip_vat={"vat": "7"}), [])
+
+    def test_text_and_the_reason_from_the_judgement(self):
+        said = []
+        with patch("pearnly_erp_portal.express.pending.known_label", side_effect=lambda reason: said.append(reason) or "Missing"):
+            self.assertEqual(intake.lacking_text([]), "")
+            self.assertEqual(intake.lacking_text(["supplier_missing"]), "Missing")
+            found = {"not_writable": [{"reason": "low_confidence:invoice_no_missing"}]}
+            self.assertEqual(intake.stopped_reason(None, found), "Missing")
+        self.assertEqual(said, ["low_confidence:supplier_missing", "low_confidence:invoice_no_missing"])
+        self.assertEqual(intake.stopped_reason(None, {"not_writable": [{"reason": "not_ready"}]}), "")
+
+
 class LineItems(LineItemsBase):
     """同上（:class:`LineItemsBase` 的替身）：识别后先问完再出卡的各条。"""
+
+    def test_a_ticket_without_a_supplier_gets_its_card_with_the_reason_and_no_questions(self):
+        """D-134：原来照问仓库、出带「保存」的卡。排着的下一张照常问。"""
+        self.add("LI-1", [self.row()]).result = json.dumps({"doc_no": "LI-1", "lines": [{"description": "Item 1"}]})
+        self.add("LI-2", [self.row()])
+        with patch.object(intake, "lacking_text", side_effect=",".join):
+            card, question = self.begin("LI-1", "LI-2")
+        self.assertEqual(card, {"card": "LI-1", "stop": "supplier_missing"})
+        self.assertIn("LI-2", question["text"])
 
     def test_documents_without_a_card_outlive_the_session(self):
         self.express_book = False
@@ -4110,6 +4157,18 @@ class CardSave(Web):
         reply = self.press()
         self.post.assert_not_called()
         self.assertEqual(reply["text"], "express.error.STOCK_ACC_GROUP_UNFIT")
+        self.assertEqual(reply["quickReply"]["items"][0]["action"]["label"], "Edit")
+
+    def test_save_says_what_is_missing_before_anything_is_asked(self):
+        """D-134（12-27 三星）：缺供应商的旧卡点保存，回「费用科目 · …」，没说缺供应商。"""
+        self.doc.party = "@doc"
+        self.doc.result = json.dumps({"doc_no": "INV-1", "has_vat": 1, "lines": [{"description": "Soap", "qty": 2, "unit_price": 10}]})
+        self.judged = [{**VAT, "subject": "s"}]
+        with patch.object(intake, "lacking_text", side_effect=",".join), patch.object(line_questions, "ask_before_save") as ask:
+            reply = self.press()
+        self.post.assert_not_called()
+        ask.assert_not_called()
+        self.assertEqual(reply["text"], "supplier_missing")
         self.assertEqual(reply["quickReply"]["items"][0]["action"]["label"], "Edit")
 
     def test_save_reports_the_submit_error_with_edit(self):
