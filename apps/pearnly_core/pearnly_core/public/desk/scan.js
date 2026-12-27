@@ -41,6 +41,7 @@ frappe.provide("frappe.pearnly");
 		in_line_ios: () => __("common.scan.in_line_ios"), busy: () => __("common.scan.busy"),
 		missing: () => __("common.scan.missing"), decoder: () => __("common.scan.decoder"),
 		failed: () => __("common.scan.failed"),
+		photo_denied: () => __("common.scan.photo_denied"), photo_line: () => __("common.scan.photo_line"),
 	};
 	const text_of = reason => (TEXT[scan().text_key(reason)] || TEXT.failed)();
 	p.scan_failure_text = error => text_of(p.scan_failure(error));
@@ -82,7 +83,7 @@ frappe.provide("frappe.pearnly");
 	if (frappe.ui?.Capture?.prototype?.show_for_mobile) {
 		const shoot = frappe.ui.Capture.prototype.show_for_mobile;
 		frappe.ui.Capture.prototype.show_for_mobile = function () {
-			const refused = reason => frappe.msgprint({ message: text_of(reason), indicator: "orange" });
+			const refused = key => frappe.msgprint({ message: TEXT[key](), indicator: "orange" });
 			this.pearnly_unwatch?.();
 			shoot.call(this);
 			const input = this.input;

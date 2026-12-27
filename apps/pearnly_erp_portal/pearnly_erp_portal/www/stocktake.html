@@ -480,7 +480,7 @@
             const scan = window.PearnlyScan, note = document.getElementById('photo_error');
             note.textContent = '';
             forget?.();
-            forget = scan.on_no_camera(photo, (reason) => { note.textContent = t('common.scan.' + scan.text_key(reason)); });
+            forget = scan.on_no_camera(photo, (key) => { note.textContent = t('common.scan.' + key); });
           };
           document.getElementById('save').onclick = async () => {
             if (saving) return;
