@@ -1443,11 +1443,18 @@ class SweepAndShared(unittest.TestCase):
             self.assertEqual(bad["errors"], [{"key": key["payment"], "code": card.ERR_NOT_OFFERED}])
             self.assertEqual(calls, [])  # 答错整批不记
             out = api.answer("CO1", ["h1", "h2"], [{"key": key["payment"], "value": "credit"}], resume=1)
-            self.assertEqual([c[0] for c in calls[:2]], ["remember", "commit"])  # 记下后先提交，再重判
-            self.assertEqual(calls[0][1], {"h1": [{"kind": "payment", "subject": PAYMENT["subject"], "value": "credit",
+            self.assertEqual([c[0] for c in calls[:3]], ["commit", "remember", "commit"])  # 调用方写过的先落库；记下后先提交，再重判
+            self.assertEqual(calls[1][1], {"h1": [{"kind": "payment", "subject": PAYMENT["subject"], "value": "credit",
                                                    "label": "ร้าน A", "remember": True}]})
             self.assertEqual((out["writable"], out["held"]), (["h1"], ["h2"]))  # 未定的科目没答：那张留下
-            self.assertEqual(calls[2], ("resume", ["h1"]))
+            self.assertEqual(calls[3], ("resume", ["h1"]))
+            # D-184（12-28）：几个人同时答，记答案撞上死锁：整笔重来，照样记下，人看不到数据库的话
+            calls.clear()
+            kept, product.remember = product.remember, lambda company, answers: (calls.append(("remember", answers)),
+                                                                                 [c[0] for c in calls].count("remember") == 1 and (_ for _ in ()).throw(Deadlock("1213")))
+            api.answer("CO1", ["h1", "h2"], [{"key": key["payment"], "value": "credit"}])
+            self.assertEqual([c[0] for c in calls[:5]], ["commit", "remember", "rollback", "remember", "commit"])
+            product.remember = kept
             # B1（A 线 11-12）：CC 对话里 resume 只记答案、不推（推送一律走写入计划），回包告诉模型去建计划
             calls.clear()
             frappe.local = ns(pearnly_assistant={"session_id": "sesn_1"})

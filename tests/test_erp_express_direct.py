@@ -6636,6 +6636,35 @@ class ExpressWaiting(PushModule):
                         continue
             self.assertEqual((store["ledger_state"], store["ledger_reason"], len(tried)), ("held", E.WITHDRAWN, 0 if stale else 1), stale)
 
+    def test_answering_starts_over_when_keeping_the_answer_meets_a_deadlock(self):
+        """D-184（12-28，真库三人同时答）：记答案、放回排队那一步撞上死锁，整笔重来；重写只交一次。放回以后撞的不从头来（不会被当成不用答了）。"""
+        api = self.api()
+        from pearnly_core.transaction import conflicts
+        Deadlock = type("QueryDeadlockError", (Exception,), {})
+        question = json.dumps([{"kind": "party", "subject": "purchase|x", "options": [{"code": "V1", "name": "a"}]}])
+        row = Row({"name": "PUR-1", "company": "CO-1", "ledger_state": "held", "ledger_job": None, "ledger_book": None, "ledger_docnum": "",
+                   "ledger_reason": "choice_needed:party", "ledger_needed": question, "ledger_target": "express", "status": "submitted"})
+        for broken in ("remember", "requeue"):
+            tried, sent = {"remember": 0, "requeue": 0}, []
+
+            def step(name, result=None):
+                def run(*_args, **_kwargs):
+                    tried[name] += 1
+                    if name == broken and tried[name] == 1:
+                        raise Deadlock("1213")
+                    return result
+                return run
+
+            with mock.patch.object(api, "_document", lambda d, n, write=False: row), mock.patch.object(api.mrerp_push, "handles", lambda company: False), \
+                    mock.patch.object(api.push, "enabled", lambda company: True), mock.patch.object(api, "_party_blocked", lambda *a: []), \
+                    mock.patch.object(api, "_options", lambda item, data: item["options"]), mock.patch.object(api, "_view", lambda *a: {"seen": 1}), \
+                    mock.patch.object(api.choices, "remember", step("remember")), mock.patch.object(api.push, "requeue_answered", step("requeue", True)), \
+                    mock.patch.object(api.push, "send_answered", lambda d, n: sent.append(n)), \
+                    mock.patch.object(conflicts.frappe, "QueryDeadlockError", Deadlock, create=True), mock.patch.object(conflicts.time, "sleep", lambda s: None), \
+                    mock.patch.object(conflicts.frappe.db, "rollback", lambda: None, create=True):
+                self.assertEqual(api.answer("Purchase Document", "PUR-1", [{"kind": "party", "subject": "purchase|x", "value": "V1"}]), {"seen": 1})
+            self.assertEqual((tried["remember"], sent), (2, ["PUR-1"]), broken)
+
     def test_an_old_question_of_mrerp_is_not_answered_for_express(self):
         """D-171：停在 MR.ERP 的题、公司已改接 Express、巡检还没标的那一会儿：单据页不再给这些题，硬答也不记，标已断开。"""
         api = self.api()

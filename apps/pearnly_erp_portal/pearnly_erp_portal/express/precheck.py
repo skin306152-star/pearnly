@@ -39,6 +39,7 @@ from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_core.express_rules.push import book_questions, new_item_negallow, service_vat as service_vat_rules
 from pearnly_core.mrerp import item_units
 from pearnly_core.express_rules.targets import account_match
+from pearnly_core.transaction import conflicts
 from pearnly_core.write_precheck import account_suggest
 from pearnly_core.write_precheck import contracts as card
 from pearnly_core.write_precheck import preselect
@@ -1252,9 +1253,7 @@ def resume(company, doc_ids) -> list:
                 or not str(row.get("ledger_reason") or "").startswith(contracts.CHOICE) or push.operator_owned(doctype, name):
             continue
         # 状态一起改回排队中：接着写时撞锁、出错，巡检会接走；只清原因会停在没有原因的「停下」上，谁都不再管（12-27）
-        requeued = push.requeue_answered(doctype, name)
-        frappe.db.commit()
-        if not requeued:
+        if not conflicts.attempt(_requeue, doctype, name, busy=True):  # 撞上死锁、等锁只重来这一张的这一步（D-184）
             continue
         # 前面有一张等锁等到重来用尽：其余的只放回排队中，不再一张张等满（一张最多约 25 秒，几张就把请求拖断），巡检接着写
         result = {"status": contracts.QUEUED} if stuck else push.send_answered(doctype, name)
@@ -1262,6 +1261,12 @@ def resume(company, doc_ids) -> list:
         results.append({"doc_id": doc_id, "status": str(result.get("status") or ""),
                         "reason": str(result.get("reason") or "")[:300]})
     return results
+
+
+def _requeue(doctype, name) -> bool:
+    requeued = push.requeue_answered(doctype, name)
+    frappe.db.commit()
+    return requeued
 
 
 def held_for_choice(doctype, name) -> bool:
