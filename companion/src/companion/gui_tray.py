@@ -1051,12 +1051,7 @@ class TrayApp(QObject):
             self._keep_awake.stop()   # 退出 CC 马上放开，系统按原电源设置睡眠
         if getattr(self, "_hotkey", None) is not None:
             self._hotkey.release()
-        from .remote_control.host import HOST as remote_host
-
-        from .remote_control.line import LINE as remote_line
-
-        remote_line.stop()
-        remote_host.shutdown()   # 有手机正控制着：先断开，提示条没了就不能还连着
+        _end_remote()
         if getattr(self, "_bridge", None) is not None:
             self._bridge.shutdown()
         if getattr(self, "_window", None) is not None:
@@ -1080,6 +1075,18 @@ class TrayApp(QObject):
     def run(self) -> int:
         _operator_startup_tidy()
         return self.app.exec()
+
+
+def _end_remote() -> None:
+    """退出 CC：有人正控制着就先断开，提示条没了就不能还连着。出错只记日志，后面该关的照关（组件自己半分钟没人问也会停）。"""
+    try:
+        from .remote_control.host import HOST
+        from .remote_control.line import LINE
+
+        LINE.stop()
+        HOST.shutdown()
+    except Exception:
+        log.exception("退出时断开远程控制失败")
 
 
 def _remotely_controlled() -> bool:

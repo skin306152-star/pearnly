@@ -282,6 +282,10 @@ def install(progress: Callable[[str, int, int], None] = lambda _stage, _done, _s
     until = time.monotonic() + 30
     while time.monotonic() < until:
         if service_pipe.running() is not None:
+            try:
+                path.unlink(missing_ok=True)   # 装好了，安装包不留在电脑上
+            except OSError:
+                log.info("远程控制的安装包删不掉，下次再删")
             return installed_version() or manifest["version"]
         time.sleep(0.5)
     # 装完服务却起不来：多半是文件被杀毒移走了

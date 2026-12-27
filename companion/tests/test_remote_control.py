@@ -249,6 +249,7 @@ def test_install_outcomes(parts, monkeypatch):
     run = lambda path, arguments, _timeout: ran.append(arguments) or 0
     assert component.install(run=run, sid=lambda: "S-1-5-21-1") == "1.0.1"
     assert "/ALLOWSID=S-1-5-21-1" in ran[0] and "/VERYSILENT" in ran[0]
+    assert not list(component.folder().iterdir())   # 装好了，安装包不留
     with pytest.raises(component.ComponentError) as caught:
         component.install(run=lambda *_a: 5, sid=lambda: "S-1-5")
     assert caught.value.code == "failed"
@@ -539,3 +540,16 @@ def test_an_update_waits_until_nobody_controls_this_computer(monkeypatch):
     app._update_requested = False
     made.close()
     assert app._busy() is False
+
+
+def test_leaving_cc_goes_on_when_the_remote_part_fails(monkeypatch, caplog):
+    pytest.importorskip("PySide6")
+    from companion import gui_tray
+
+    class Broken:
+        def shutdown(self):
+            raise RuntimeError("pipe")
+
+    monkeypatch.setattr(host, "HOST", Broken())
+    gui_tray._end_remote()
+    assert "退出时断开远程控制失败" in caplog.text

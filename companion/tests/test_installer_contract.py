@@ -147,6 +147,8 @@ def test_uninstall_removes_autostart_and_the_empty_local_folder_but_keeps_user_d
     # 自动更新下的安装包能重新下载，卸载时删；写账前备份只删空目录
     assert entries == ['Type: files; Name: "{localappdata}\\Pearnly\\updates\\CC-Setup_*"',
                        'Type: dirifempty; Name: "{localappdata}\\Pearnly\\updates"',
+                       'Type: files; Name: "{localappdata}\\Pearnly\\remote\\CC-Remote-Control-*"',
+                       'Type: dirifempty; Name: "{localappdata}\\Pearnly\\remote"',
                        'Type: dirifempty; Name: "{localappdata}\\Pearnly\\write-backups"',
                        'Type: dirifempty; Name: "{localappdata}\\Pearnly"']
     # 配置、日志、配对（%APPDATA%\Pearnly）与设备密钥备份（HKCU\Software\Pearnly）照旧不删

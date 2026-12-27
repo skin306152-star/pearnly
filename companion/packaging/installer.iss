@@ -117,6 +117,9 @@ Filename: "{app}\companion.exe"; Flags: nowait runasoriginaluser skipifsilent
 ; 自动更新下的安装包(src/companion/updater.py):只删我们自己下的安装包,目录空了才删
 Type: files; Name: "{localappdata}\Pearnly\updates\CC-Setup_*"
 Type: dirifempty; Name: "{localappdata}\Pearnly\updates"
+; 预先下好、还没装的「远程控制」组件(src/companion/remote_control/component.py)
+Type: files; Name: "{localappdata}\Pearnly\remote\CC-Remote-Control-*"
+Type: dirifempty; Name: "{localappdata}\Pearnly\remote"
 ; 写账套前的本机快照目录(src/companion/dbf_writer.py:写完即删);只删空目录,万一留着快照不动
 Type: dirifempty; Name: "{localappdata}\Pearnly\write-backups"
 Type: dirifempty; Name: "{localappdata}\Pearnly"
