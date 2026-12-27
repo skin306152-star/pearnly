@@ -193,6 +193,7 @@ Connect DMS to load the advisor list.,DMSを接続すると担当者一覧を読
 Connect Local Express,ローカル Express に接続
 Connect and save,接続して保存
 Connected,接続済み
+Connected At,接続日時
 Connected · {0},接続しました · {0}
 Connecting…,接続中…
 Connection,接続
@@ -313,6 +314,7 @@ Description,説明
 Device Digest,パソコンダイジェスト
 Device Key,端末キー
 Device Secret,端末シークレット
+Direct KB,直接接続データ量（KB）
 Direction,方向
 Direction must be inbound or outbound,方向は仕入または売上のみです
 Disable,無効化
@@ -353,6 +355,7 @@ Enable,有効化
 "Enable ""{0}""? A new bind code is needed to link LINE again.",「{0}」を有効化しますか。LINE連携には新しい連携コードが必要です。
 Enabled,有効
 Enabled features,有効な機能
+End Reason,終了理由
 Ended the guided entry,ガイド入力を終了しました
 Ending the guided entry,ガイド入力を終了しています
 Endpoint,接続先
@@ -401,6 +404,7 @@ Failure Reason,失敗理由
 Failure reason,失敗理由
 Failures,失敗回数
 File,ファイル
+File Changes,ファイルの変更
 File Key,ファイルキー
 File is empty,ファイルが空です
 File is larger than {0} MB,ファイルが {0} MB を超えています
@@ -517,6 +521,8 @@ Line No,行番号
 Line items,明細
 Lines,明細
 Linked,連携済み
+Linked At,連携日時
+Linked Phone,連携済みのスマートフォン
 Loading advisors…,担当者一覧を読み込み中…
 Loading…,読み込み中…
 Local Account,ローカルアカウント
@@ -777,6 +783,7 @@ Reference Name,業務伝票
 Refresh,更新
 Regenerate,再生成
 Rejected,却下済み
+Relayed KB,中継データ量（KB）
 Reload advisors,担当者一覧を再読み込み
 Remembered,記憶済み
 Remote Address,接続先アドレス
@@ -907,6 +914,7 @@ Supplier Code,仕入先コード
 Supplier Tax ID,仕入先の税番号
 Supplier name,仕入先名
 Suppliers,仕入先
+Switches To Direct,直接接続への切替回数
 System Type,システム種別
 System URL,システムURL
 System URL is not filled in,システムURLが未入力です
@@ -934,6 +942,7 @@ The FX rate must be greater than 0,為替レートは0より大きい必要が�
 The ID token has no sub,IDトークンに sub がありません
 The LINE channel is not configured for this account,このアカウントには LINE チャンネルが設定されていません
 The OCR service returned HTTP {0}: {1},OCRサービスが HTTP {0} を返しました: {1}
+The QR code has expired. Refresh it on the computer and scan again.,QRコードの有効期限が切れています。パソコンで更新してから、もう一度スキャンしてください。
 The account is disabled,アカウントは無効化されています
 The account was created but no id came back,アカウントは作成されましたがIDが返りませんでした
 The balance could not be read,残高を読み取れません
@@ -974,6 +983,7 @@ The push channel must be companion or cloud,送信チャネルは companion ま�
 The recognition queue is full. Please try again later.,読み取り待ちがいっぱいです。後でもう一度お試しください。
 The recognition result is not confirmed yet. Refresh later to check.,読み取り結果はまだ確定していません。後で更新して確認してください。
 The record changed. Reload it before saving.,レコードが変更されました。再読み込みしてから保存してください。
+The remote control request is invalid.,リモートコントロールのリクエストが無効です。
 The result of each push,各連携の結果
 The service account could not exchange its token: {0},サービスアカウントのトークン交換に失敗: {0}
 The subscription could not be activated,プランを有効化できませんでした
@@ -1003,6 +1013,7 @@ This advisor is no longer in the current DMS list. Please select again.,現在�
 This attachment is not in this conversation.,この添付ファイルはこの会話にありません。
 "This browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.",このブラウザではカメラを使えません。Chrome または Safari で開くか、コードを入力してください。
 This company’s LINE official account is not configured yet.,会社のLINE公式アカウントはまだ設定されていません。
+This computer is not connected to CC.,このパソコンはCCに接続されていません。
 This connection has no username and password yet.,この接続にはユーザー名とパスワードがまだ設定されていません。
 This conversation could not be changed; please try again,会話を変更できませんでした。もう一度お試しください
 This credit purchase has service lines. Select accrual or cash basis for service VAT.,この掛仕入にはサービス明細があります。サービスの消費税を発生主義か現金主義か選択してください。
@@ -1842,6 +1853,9 @@ purchase.saving,保存中…
 purchase.subtitle,仕入伝票と支払明細を管理します。
 purchase.title,仕入記録
 receivable,売掛金
+remote.invalid,リモートコントロールのリクエストが無効です。
+remote.not_connected,このパソコンはCCに接続されていません。
+remote.ticket_invalid,QRコードの有効期限が切れています。パソコンで更新してから、もう一度スキャンしてください。
 roster.add,オペレーターを追加
 roster.addHint,表示名と DMS アカウント・パスワードを入力し、保存後に連携コードを発行します
 roster.advisor.auto,自動照合（DMSアカウント基準）
