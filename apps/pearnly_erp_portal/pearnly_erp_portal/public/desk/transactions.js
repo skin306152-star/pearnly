@@ -135,6 +135,14 @@
 	// ERP 里不给新建仓、不录期初（服务端同样拒，多仓闭环 P1）
 	// 当前公司的仓库归哪种账本管（服务端 `inventory.warehouses.ledger_of`）：空 = 自己建；接了 Express / MR.ERP 的只从账本读回
 	p.warehouse_ledger = () => p.current_company()?.warehouses_ledger || "";
+	// 当前公司那几样（归不归账本管……）重取一次：启动数据是登录时的，刚接上账本、没刷新过页面时还是旧的（D-154）。LINE 里打开别家公司的单
+	// 用的是随单给的那一家，不动；取不到照原来的
+	p.refresh_company = async () => {
+		if (frappe.boot.pearnly_page_company) return;
+		const { companies } = await p.call("pearnly_erp_portal.masters.api.api_company_context");
+		const row = p.current_company(), fresh = (companies || []).find(item => item.is_current);
+		if (row && fresh?.name === row.name) Object.assign(row, fresh);
+	};
 	p.express_company = () => Boolean(p.current_company()?.express_linked);
 	// 当前公司接过 Express（同步落过库）：列表出 Express 列；断开后已写进 / 已断开的单照样看得见（主会话 11-01）
 	p.express_used = () => p.express_company() || Boolean(p.current_company()?.express_used);

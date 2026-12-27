@@ -2176,6 +2176,23 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.one-new-item-race"
+title = "ERP：采购、销售同时交同一个新品名，只建一件物料；同时交的同一个新供应商、新客户也只建一个（12-28 D-153）"
+module = "scripts/flows/erp_one_new_item_race.py"
+start = "/desk/pearnly-products"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/new_master.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/purchase.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/sales.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/entry.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/sales/entry.py",
+]
+
+[[flow]]
 id = "erp.one-new-item"
 title = "ERP：同一批几张票的同一个新品名都答「新建」，只建一件物料、结存对得上（12-25 D-106）"
 module = "scripts/flows/erp_one_new_item.py"
