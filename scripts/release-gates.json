@@ -180,6 +180,16 @@
       "surfaces_note": {
         "role": "helper"
       },
+      "tooling_check": {
+        "role": "helper",
+        "note": "拼出部署工具核对要带去生产机的内容，本身不判"
+      },
+      "tooling_note": {
+        "gate": [
+          "server-activation"
+        ],
+        "note": "演练（--dry-run）才跑：提前看「同步工具」会不会停；正式部署由服务器 deploy-run.sh 的 sync-tooling 步骤核"
+      },
       "surfaces_preview": {
         "gate": [
           "production-config"
