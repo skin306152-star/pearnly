@@ -12,7 +12,7 @@
 - 调拨：仓 01 → 仓 02，2 件；
 - 物料调整：仓 02 增加 1 件（单价 5）、仓 01 减少 1 件。
 库里：四张 ERP Stock Entry 都已提交（备注带本次标记），方向、行上的仓、数量、单价、用途与卡上答的一样；同意键 ``cc:guide:<运行>:<版本>``；
-入库那张挂着一个附件。cleanup 作废这四张（冲回库存）、撤掉没写的写账任务、删对话。
+入库那张挂着一个附件；入库、调整的行各选一张「物料图片」（岳父 12-27），提交后换到那件物料上。cleanup 作废这四张（冲回库存）、撤掉没写的写账任务、删对话。
 """
 from __future__ import annotations
 
@@ -54,17 +54,27 @@ def plans(params) -> dict:
     row = lambda warehouse, amount: {"code": _code(warehouse, product), "amount": amount, "find": find}  # noqa: E731
     return {
         "stock_in": {"warehouse": wh1, "purpose": "other", "rows": [row(wh1, "10")], "prices": [row(wh1, "12")],
+                     "photos": {"p1": "#c0392b"},
                      "note": f"flow {tag} in", "file": [SLIP]},
         "stock_out": {"warehouse": wh1, "purpose": "damage", "rows": [row(wh1, "1")], "note": f"flow {tag} out"},
         "stock_transfer": {"warehouse": wh1, "to_warehouse": wh2, "rows": [row(wh1, "2")], "note": f"flow {tag} transfer"},
         "stock_adjust": {"warehouse": wh2, "plus": [row(wh2, "1")], "minus": [row(wh1, "1")], "prices": [row(wh2, "5")],
+                         "plus_photos": {"p1": "#2980b9"}, "minus_photos": {"p1": "#27ae60"},
                          "note": f"flow {tag} adjust"},
     }
 
 
 # 一页一题点到卡离开问题页。单选按码点；金额多选：搜物料名 → 勾码那一行（复选框 id 以「-码」结尾）→ 填数量（不在这一页就点「显示更多」）；
 # 文字填值；交文件按文件名勾；没给的：可跳过的跳过，子题 / 单选照推荐或第一项
-PAGES = form.HELP + (
+# 物料图片那一题：逐行点「添加文件」，选一张当场画的图（1600×1200，每行一个颜色），等这一行出文件名
+PHOTOS = (
+    "const paint=color=>new Promise(done=>{const c=document.createElement('canvas'); c.width=1600; c.height=1200; const x=c.getContext('2d'); x.fillStyle=color; x.fillRect(0,0,1600,1200); c.toBlob(done,'image/png');});"
+    "const addPhotos=async(qn,w)=>{const did=[]; for(const [key,color] of Object.entries(w)){"
+    " const sub=()=>card()?.querySelector(`[data-slot=\"cc-guide-subquestion\"][data-key=\"${key}\"]`); const box=sub()?.querySelector('input[type=file]'); if(!box){ did.push('missing:'+key); continue; }"
+    " const dt=new DataTransfer(); dt.items.add(new File([await paint(color)],'item.png',{type:'image/png'})); box.files=dt.files; box.dispatchEvent(new Event('change',{bubbles:true}));"
+    " const ok=await until(()=>sub()?.querySelector('[data-slot=\"cc-guide-photo\"][data-file]'),120); did.push(ok?key+':'+sub().innerText.includes('item.png'):'missing:'+key); await sleep(300);} return did.join(',');};"
+)
+PAGES = form.HELP + PHOTOS + (
     "const fillRows=async(qn,rows)=>{const did=[]; for(const r of rows){"
     " const box=qn.querySelector('[data-slot=\"cc-guide-search\"]'); if(box&&r.find){ setVal(box,r.find); await sleep(900); }"
     " const find=()=>[...qn.querySelectorAll('[role=\"checkbox\"]')].find(b=>b.id.endsWith('-'+r.code));"
@@ -78,6 +88,7 @@ PAGES = form.HELP + (
     " const opts=()=>[...qn.querySelectorAll('[data-slot=\"cc-guide-option\"]')];"
     " if(key in WANT){ const w=WANT[key];"
     "  if(input==='amounts') did=(await fillRows(qn,w)).join(',');"
+    "  else if(/photos$/.test(key)) did=await addPhotos(qn,w);"
     "  else if(input==='file'){ await until(()=>opts().length,40); for(const n of w){ const o=opts().find(x=>x.dataset.fileName===n); if(o&&!o.hasAttribute('data-checked')) o.click(); await sleep(200);} did='file'; }"
     "  else if(input==='choice'){ let hit=opts().find(o=>o.dataset.code===w); for(let m=0;!hit&&m<5;m++){ const more=qn.querySelector('[data-slot=\"cc-guide-more\"]'); if(!more) break; more.click(); await sleep(400); hit=opts().find(o=>o.dataset.code===w);} hit?.click(); did='pick:'+(hit?.dataset.code||''); }"
     "  else { const inp=qn.querySelector('[data-slot=\"cc-guide-value\"]')||qn.querySelector('textarea,input'); if(inp) setVal(inp,String(w)); did='value'; } }"
@@ -96,14 +107,16 @@ PAGES = form.HELP + (
 def _walk(params, business):
     plan = plans(params)[business]
     want = json.dumps(plan, ensure_ascii=False)
-    priced = json.dumps({"prices": plan["prices"]} if "prices" in plan else {}, ensure_ascii=False)
+    later = json.dumps({key: plan[key] for key in plan if key == "prices" or key.endswith("photos")}, ensure_ascii=False)
     return {"name": BUSINESSES[business], "shot": True, "file": f"1-{business}", "js": JS + PAGES +
-            f"const WANT={want}; const PRICED={priced}; "
+            f"const WANT={want}; const LATER={later}; "
             "const first=await pages(WANT); const stage1=card()?.dataset.stage||''; let back=null, again=[];"
-            # 单价同网页带出、进「已定」：复核里点「单价」回那一步改成计划的价（这一下就是「可改」）；没定的这一步照上面答过了，再答一次同值
-            "if(PRICED.prices){ const b=card()?.querySelector('[data-slot=\"cc-guide-back\"][data-step=\"prices\"]'); back=!!b;"
+            # 单价同网页带出、进「已定」；物料图片可不答，物料答完直接进复核、列着空的一行：都在复核里点那一行回去答
+            # （单价改成计划的价，这一下就是「可改」的证据）。回去那张卡上连着出的一起答，答过的不再点
+            "for(const key of Object.keys(LATER)){ if([...first,...again].some(p=>p.key===key)) continue;"
+            " const b=card()?.querySelector(`[data-slot=\"cc-guide-back\"][data-step=\"${key}\"]`); if(key==='prices') back=!!b;"
             " if(b){ const before=card().innerText; b.click(); await until(()=>card()?.querySelector('[data-slot=\"cc-guide-question\"]')||card().innerText!==before,80); await sleep(700);"
-            "  again=await pages(PRICED); } }"
+            "  again=[...again,...await pages(LATER)]; } }"
             "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-confirm\"]'),160);"
             "const review=card()?.querySelector('[data-slot=\"cc-guide-review\"]'); const reviewed=review?review.innerText:'';"
             "const btn=card()?.querySelector('[data-slot=\"cc-guide-confirm\"]'); const run=card()?.dataset.run||''; const enabled=!!btn&&!btn.disabled; btn?.click();"
@@ -146,11 +159,28 @@ rows = frappe.get_all("ERP Stock Entry", filters={{"reason": ["like", "flow {par
                       fields=["name", "direction", "status", "warehouse", "to_warehouse", "purpose", "reason", "dedupe_key"],
                       order_by="creation asc", limit_page_length=10)
 for row in rows:
-    row["lines"] = frappe.get_all("ERP Stock Entry Line", filters={{"parent": row["name"]}}, fields=["product", "qty", "warehouse", "unit_cost"],
+    row["lines"] = frappe.get_all("ERP Stock Entry Line", filters={{"parent": row["name"]}}, fields=["product", "qty", "warehouse", "unit_cost", "photo"],
                                   order_by="idx asc", limit_page_length=20)
-    row["files"] = len(frappe.get_all("File", filters={{"attached_to_doctype": "ERP Stock Entry", "attached_to_name": row["name"]}},
-                                      pluck="name", limit_page_length=20))
-print(json.dumps({{"rows": rows}}, default=str))
+    row["files"] = len(frappe.get_all("File", filters={{"attached_to_doctype": "ERP Stock Entry", "attached_to_name": row["name"],
+                                      "attached_to_field": ["is", "not set"]}}, pluck="name", limit_page_length=20))
+import io, time
+from PIL import Image
+from pearnly_core.originals import registered
+for row in rows:
+    for line in row["lines"]:
+        if line["photo"]:
+            image = Image.open(io.BytesIO(registered.content(line["photo"])))
+            line["shown"] = [list(image.size), [round(c / 8) for c in image.convert("RGB").getpixel((5, 5))]]
+            line["hash"] = frappe.db.get_value("File", line["photo"], "content_hash")
+# 最后提交、带图的那张（物料调整）里同一件物料取最后一行：等后台任务换好
+want = next((line["hash"] for row in rows[::-1] if row["direction"] == "adjust" for line in row["lines"][::-1] if line["photo"]), None)
+end, now = time.time() + 20, None
+while time.time() < end and (now is None or now != want):
+    frappe.db.commit()
+    url = frappe.db.get_value("ERP Product", {params['product']!r}, "image_url")
+    now = frappe.db.get_value("File", {{"attached_to_doctype": "ERP Product", "attached_to_name": {params['product']!r}, "file_url": url or "-"}}, "content_hash")
+    time.sleep(0.5)
+print(json.dumps({{"rows": rows, "item_photo": [now, want]}}, default=str))
 """)
 
 
@@ -182,6 +212,13 @@ def verify(lab, manifest, params, camera_code=None):
          and lines("transfer") == [(product, 2.0, wh1)]},
         {"case": "物料调整：按行选仓（仓 02 增加 1 件单价 5、仓 01 减少 1 件）", "seen": entry_adjust,
          "ok": lines("adjust") == [(product, 1.0, wh2), (product, -1.0, wh1)] and cost("adjust") == 5.0},
+        {"case": "物料图片：入库一行、调整两行各带自己的图（缩到长边 1024），出库、调拨没答的不带；提交后换到这件物料上，取调整最后一行",
+         "seen": {"rows": found.get("rows"), "item_photo": found.get("item_photo")},
+         "ok": [[bool(line.get("photo")) for line in (rows.get(key) or {}).get("lines") or []] for key in ("in", "out", "transfer", "adjust")]
+         == [[True], [False], [False], [True, True]]
+         and all(line["shown"][0] == [1024, 768] for row in rows.values() for line in row["lines"] if line.get("photo"))
+         and len({line["hash"] for row in rows.values() for line in row["lines"] if line.get("photo")}) == 3
+         and bool(found["item_photo"][1]) and found["item_photo"][0] == found["item_photo"][1]},
         *_closure(lab, manifest, params, rows),
     ]
 

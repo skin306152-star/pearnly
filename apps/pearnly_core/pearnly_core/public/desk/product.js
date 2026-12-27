@@ -395,8 +395,10 @@ frappe.provide("frappe.pearnly");
 	// 按 EXIF 转正，只缩不放大：长边大于 2400 才缩到 2400（高质量缩放），存成 JPEG 0.92；其余（长边不超过 2400、PDF、
 	// 表格、SVG / GIF、浏览器解不开的 HEIC）原样返回。录入工作台与 ERP 采购 / 销售 / 出入库 / 盘点的照片上传口用。
 	// 缩图本身在 `desk/photo.js`（手机盘点页同一份）。
-	p.shrink_photo = async file => {
-		const rule = frappe.boot.pearnly_shrink_photos;
+	// `max_long_edge`：不拿去识别的照片（库存单的物料图片）可以缩得更小。
+	p.shrink_photo = async (file, max_long_edge) => {
+		const given = frappe.boot.pearnly_shrink_photos;
+		const rule = given && max_long_edge ? { ...given, max_long_edge } : given;
 		if (!rule || !(file instanceof Blob) || !/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type || "")) return file;
 		try {
 			return await window.pearnlyShrinkPhoto(file, rule);

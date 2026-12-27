@@ -155,6 +155,7 @@ Voided, not in the total	已撤销，不计入合计	ยกเลิกแล้
 Void	撤销	ยกเลิก	取消	stock.count.void
 Voided	已撤销	ยกเลิกแล้ว	取消しました	stock.count.entryVoidedNotice
 Photos	照片	รูปภาพ	写真	stock.count.photos
+Product Image	物料图片	รูปภาพสินค้า	商品画像	stock.itemPhoto
 Close count	结束盘点	ปิดการตรวจนับ	棚卸を終了	stock.count.close
 Count closed	盘点已结束	ปิดการตรวจนับแล้ว	棚卸を終了しました	stock.count.closed
 Post differences	过账差异	ลงบัญชีผลต่าง	差異を転記	stock.count.post
@@ -2234,6 +2235,7 @@ Warehouse	仓库	คลังสินค้า	倉庫	guide.step.stock_out.ware
 Department	部门	แผนก	部門	guide.step.stock_out.department
 Product	物料	สินค้า	商品	guide.step.stock_out.rows
 Units	按台记录	รายชิ้น	個体	guide.step.stock_out.units
+Product Image	物料图片	รูปภาพสินค้า	商品画像	guide.step.stock_out.photos
 Account Set	账套	ชุดบัญชี	会計データ	guide.step.stock_out.book
 Note	备注	หมายเหตุ	備考	guide.step.stock_out.note
 Attachments	附件	ไฟล์แนบ	添付ファイル	guide.step.stock_out.file
@@ -2242,6 +2244,7 @@ From Warehouse	调出仓库	คลังต้นทาง	移動元倉庫	guide
 To Warehouse	调入仓库	คลังปลายทาง	移動先倉庫	guide.step.stock_transfer.to_warehouse
 Product	物料	สินค้า	商品	guide.step.stock_transfer.rows
 Units	按台记录	รายชิ้น	個体	guide.step.stock_transfer.units
+Product Image	物料图片	รูปภาพสินค้า	商品画像	guide.step.stock_transfer.photos
 Account Set	账套	ชุดบัญชี	会計データ	guide.step.stock_transfer.book
 Note	备注	หมายเหตุ	備考	guide.step.stock_transfer.note
 Attachments	附件	ไฟล์แนบ	添付ファイル	guide.step.stock_transfer.file
@@ -2253,6 +2256,8 @@ Decrease	减少	ลด	減少	guide.step.stock_adjust.minus
 Unit Price	单价	ราคาต่อหน่วย	単価	guide.step.stock_adjust.prices
 Units	按台记录	รายชิ้น	個体	guide.step.stock_adjust.plus_units
 Units	按台记录	รายชิ้น	個体	guide.step.stock_adjust.minus_units
+Product Image	物料图片	รูปภาพสินค้า	商品画像	guide.step.stock_adjust.plus_photos
+Product Image	物料图片	รูปภาพสินค้า	商品画像	guide.step.stock_adjust.minus_photos
 Account Set	账套	ชุดบัญชี	会計データ	guide.step.stock_adjust.book
 Note	备注	หมายเหตุ	備考	guide.step.stock_adjust.note
 Attachments	附件	ไฟล์แนบ	添付ファイル	guide.step.stock_adjust.file
@@ -2263,6 +2268,7 @@ Department	部门	แผนก	部門	guide.step.stock_in.department
 Product	物料	สินค้า	商品	guide.step.stock_in.rows
 Unit Price	单价	ราคาต่อหน่วย	単価	guide.step.stock_in.prices
 Units	按台记录	รายชิ้น	個体	guide.step.stock_in.units
+Product Image	物料图片	รูปภาพสินค้า	商品画像	guide.step.stock_in.photos
 Account Set	账套	ชุดบัญชี	会計データ	guide.step.stock_in.book
 Note	备注	หมายเหตุ	備考	guide.step.stock_in.note
 Attachments	附件	ไฟล์แนบ	添付ファイル	guide.step.stock_in.file
@@ -2270,6 +2276,7 @@ Not in the selected month	不在所选月份	ไม่อยู่ในเด�
 The number of units does not match the quantity	台数与数量不符	จำนวนรายชิ้นไม่ตรงกับจำนวน	個体数が数量と一致しません	guide.refused.stock_units_mismatch
 Up to 200 units at a time	按台管理的物料一次最多 200 台	สินค้าที่ติดตามรายชิ้นทำได้ครั้งละไม่เกิน 200 ชิ้น	個体管理の品目は一度に 200 台までです	guide.refused.stock_units_limit
 Too many items	项目过多	รายการมากเกินไป	項目が多すぎます	guide.refused.stock_files_limit
+Only images can be used	只能选择图片	เลือกได้เฉพาะรูปภาพ	画像のみ選択できます	guide.refused.stock_photo_type
 Not saved: {0}	没有记下：{0}	ยังไม่ได้บันทึก: {0}	保存されていません：{0}	
 Opened the collection card	打开了收款卡片	เปิดการ์ดรับชำระแล้ว	入金カードを開きました
 Opening the collection card	正在打开收款卡片	กำลังเปิดการ์ดรับชำระ	入金カードを開いています

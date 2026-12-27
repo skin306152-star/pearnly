@@ -368,6 +368,66 @@ export const FileField: FC<{
   );
 };
 
+/** 子题里的一张图（库存单逐行的物料图片）：选图或当场拍，传进本对话，交回文件 id；换一张就是移除后再选。 */
+const PhotoField: FC<{
+  sessionId: string | null;
+  value: string;
+  label: string;
+  disabled?: boolean;
+  onChange: (id: string) => void;
+}> = ({ sessionId, value, label, disabled, onChange }) => {
+  const [name, setName] = useState("");
+  const [failure, setFailure] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pick = useRef<HTMLInputElement>(null);
+  const source = useMemo(() => guideFiles(sessionId), [sessionId]);
+  useEffect(() => {
+    // 回到这一题（刷新、点「改」）：手上只有编号，名字从本对话的文件里认
+    if (!source || !value || name) return;
+    let alive = true;
+    void source.list().then((rows) => alive && setName(rows.find((row) => row.id === value)?.filename ?? ""), withReport(undefined, "guide-files"));
+    return () => { alive = false; };
+  }, [source, value, name]);
+  const add = async (file: File | undefined) => {
+    if (!source || !file) return;
+    const refusal = refusalOf(file);
+    setFailure(refusal ?? "");
+    if (refusal) return;
+    setBusy(true);
+    try {
+      const stored = await source.upload(file);
+      setName(stored.filename);
+      onChange(stored.fileId);
+    } catch (err) {
+      reportCaught(err, "guide-upload");
+      setFailure(shownError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex min-w-0 flex-col gap-(--cc-space-8)" data-slot="cc-guide-photo" data-file={value || undefined}>
+      <Input ref={pick} type="file" accept="image/*,.heic,.heif" hidden
+        onChange={(event) => { void add(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
+      {value ? (
+        <Item size="sm">
+          <ItemContent><ItemTitle>{name || label}</ItemTitle></ItemContent>
+          <ItemActions>
+            <Button type="button" variant="secondary" size="xs" disabled={disabled} onClick={() => { setName(""); onChange(""); }}>{t("removeFile")}</Button>
+          </ItemActions>
+        </Item>
+      ) : (
+        <Button type="button" variant="secondary" size="xs" className="w-fit" disabled={disabled || busy || !source} data-slot="cc-guide-add-photo"
+          aria-label={`${t("attach")} ${label}`} onClick={() => pick.current?.click()}>
+          {busy ? <Spinner /> : <PaperclipIcon />}
+          {t("attach")}
+        </Button>
+      )}
+      {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
+    </div>
+  );
+};
+
 /** 子题里的选项（一张卡里几组）：标准 RadioGroup / Checkbox 一行一项，不用问卷部件（问卷部件一题一组）。 */
 const PlainChoices: FC<{
   options: readonly { code: string; name?: string }[];
@@ -408,14 +468,22 @@ const PlainChoices: FC<{
 
 /** 子题（N1a / N1b）：一组小题一次答，值 = {子题 key: 值}。 */
 export const SubQuestionsField: FC<{
+  /** 有图的子题才用得上 */ sessionId?: string | null;
   questions: readonly GuideSub[];
   value: Record<string, unknown>;
   disabled?: boolean;
   onChange: (value: Record<string, unknown>) => void;
-}> = ({ questions, value, disabled, onChange }) => (
+}> = ({ sessionId = null, questions, value, disabled, onChange }) => {
+  // 传图要等几秒，几行可以同时传：按最新的整组答案拼，不用点选那一刻的（后传完的会盖掉先传完的那一行）
+  const latest = useRef(value);
+  latest.current = value;
+  return (
   <div className="cc-guide-body flex min-w-0 flex-col gap-(--cc-space-12)" data-slot="cc-guide-subs">
     {questions.filter((sub) => subApplies(sub, value)).map((sub) => {
-      const set = (next: unknown) => onChange({ ...value, [sub.key]: next });
+      const set = (next: unknown) => {
+        latest.current = { ...latest.current, [sub.key]: next };
+        onChange(latest.current);
+      };
       const current = value[sub.key];
       return (
         <div key={sub.key} className="flex min-w-0 flex-col gap-(--cc-space-4)" data-slot="cc-guide-subquestion" data-key={sub.key}>
@@ -429,6 +497,8 @@ export const SubQuestionsField: FC<{
                 const list = Array.isArray(current) ? (current as string[]) : [];
                 set(list.includes(code) ? list.filter((c) => c !== code) : [...list, code]);
               }} />
+          ) : sub.input === "photo" ? (
+            <PhotoField sessionId={sessionId} label={sub.title} disabled={disabled} value={typeof current === "string" ? current : ""} onChange={set} />
           ) : (
             <ValueField kind={sub.input} label={sub.title} disabled={disabled} value={typeof current === "string" ? current : ""} onChange={set} />
           )}
@@ -436,4 +506,5 @@ export const SubQuestionsField: FC<{
       );
     })}
   </div>
-);
+  );
+};

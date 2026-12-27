@@ -9,7 +9,8 @@
   "unit",
   "unit_cost",
   "unit_cost_manual",
-  "warehouse"
+  "warehouse",
+  "photo"
  ],
  "fields": [
   {
@@ -52,11 +53,19 @@
    "fieldtype": "Link",
    "options": "ERP Warehouse",
    "label": "Warehouse"
+  },
+  {
+   "fieldname": "photo",
+   "fieldtype": "Data",
+   "label": "Product Image",
+   "hidden": 1,
+   "no_copy": 1,
+   "print_hide": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 12:00:00.000000",
+ "modified": "2026-12-27 20:00:00.000000",
  "module": "Pearnly ERP Portal",
  "name": "ERP Stock Entry Line",
  "owner": "Administrator",

@@ -7,7 +7,7 @@ from frappe.utils import now
 from pearnly_core.desk import list_filters
 from pearnly_erp_portal.access import guard, listing
 from pearnly_erp_portal.express import contracts as express_contracts
-from pearnly_erp_portal.inventory import access, contracts, positions, serials, stock, warehouses
+from pearnly_erp_portal.inventory import access, contracts, line_photos, positions, serials, stock, warehouses
 from pearnly_erp_portal.masters import document_department
 from pearnly_erp_portal.numbering import service as numbering
 
@@ -121,7 +121,8 @@ def posted_costs(doc) -> dict:
 
 def _line_row(line) -> dict:
     return {"product": line["product"], "qty": line["qty"], "unit": line.get("unit"), "unit_cost": line.get("unit_cost"),
-            "unit_cost_manual": 1 if line.get("unit_cost_manual") else 0, "warehouse": line["warehouse"]}
+            "unit_cost_manual": 1 if line.get("unit_cost_manual") else 0, "warehouse": line["warehouse"],
+            "photo": line_photos.name_of(line) or None}
 
 
 def stock_units(products) -> dict:
@@ -217,6 +218,7 @@ def create_entry(*, direction, posting_date, lines, warehouse=None, supplier=Non
                          for line in raw])
     if direction == ADJUST:
         lines = _adjust_lines(lines, raw, trusted=trusted)
+    line_photos.check(lines)
     # 单据号由系统发（入库 IR / 出库 IS / 调拨 TF / 物料调整 IA，类型码 + 佛历年 + 六位流水），不接受手输 ——
     # 收发存报表"关联单据"那一列显示的就是它，口径见 `numbering.contracts`。撞号继续往后找（MR.ERP 建单时也是先查库再加）。
     doc_no = numbering.allocate(direction=direction, on=posting_date,
@@ -242,6 +244,8 @@ def create_entry(*, direction, posting_date, lines, warehouse=None, supplier=Non
             doc.name, doc.flags.name_set = own[0], True
         doc.flags.pearnly_numbers_reserved = _reserve(_movements(lines, direction))
     access.write_entry(doc, "insert")
+    if any(line_photos.name_of(line) for line in lines):
+        line_photos.bind(doc)
     # 直接过账：与建单在同一个事务里（中途失败整笔回滚，不会剩一张草稿）。
     if _posting_now(submit):
         _post(doc)
@@ -377,6 +381,8 @@ def get_entry(name):
     labels = categories.names(item.category for item in shown.values())
     # 老单 / 修复前生成的草稿行上没存单位：显示库存单位（空单位本来就按库存单位入账）
     stock_unit = stock_units(row.product for row in doc.get("lines") or [] if not row.unit)
+    photos = line_photos.urls(doc.get("lines") or [])
+    tracked = serials.tracked(names, company) if doc.status == "draft" else set()  # 按台的行没有物料图片那一格（只有能改的单用得上）
     data["lines"] = [
         {"product": row.product, "qty": row.qty, "unit": row.unit or stock_unit.get(row.product) or None,
          "product_name": (shown.get(row.product) or {}).get("product_name") or "",
@@ -384,7 +390,8 @@ def get_entry(name):
          "spec": categories.spec(labels.get((shown.get(row.product) or {}).get("category")),
                                  (shown.get(row.product) or {}).get("attribute")),
          "unit_cost": row.unit_cost, "unit_cost_manual": bool(row.get("unit_cost_manual")),
-         "serials": units.get(row.idx, []),
+         "serials": units.get(row.idx, []), "photo": row.get("photo") or None, "photo_url": photos.get(row.get("photo")),
+         "tracked": row.product in tracked,
          **positions.public(row, doc.warehouse, company=company)}
         for row in doc.get("lines") or []
     ]
@@ -416,7 +423,7 @@ def update_entry(name, **changes):
         doc.to_warehouse = _destination(doc.warehouse, changes.get("to_warehouse", doc.to_warehouse), company)
     if transfer and "warehouse" in changes and "lines" not in changes and doc.warehouse != before:
         # 调拨换了调出仓：行跟着单头仓重铺（调拨的行不放仓）
-        changes["lines"] = [{"product": row.product, "qty": row.qty, "unit": row.unit} for row in doc.lines]
+        changes["lines"] = [{"product": row.product, "qty": row.qty, "unit": row.unit, "photo": row.photo} for row in doc.lines]
     if "lines" in changes:
         raw = _business_lines(changes["lines"])
         if transfer:
@@ -428,11 +435,14 @@ def update_entry(name, **changes):
                                                allow_inactive=bool(doc.get("stock_count"))) for line in raw])
         if doc.direction == ADJUST:
             lines = _adjust_lines(lines, raw)
+        line_photos.check(lines, doc.name)
         doc.lines = []
         for line in lines:
             doc.append("lines", {**_line_row(line), **({"unit_cost": None} if transfer else {})})
         serials.set_doc_serials(doc, lines)
     access.write_entry(doc, "save")
+    if "lines" in changes:
+        line_photos.bind(doc)
     if _posting_now(submit):
         _post(doc)
     frappe.db.commit()
@@ -534,6 +544,10 @@ def _posted(doc, result) -> dict:
     from pearnly_erp_portal.express import push as express_push
 
     express_push.queue(DOCTYPE, doc.name)
+    # 行上附的图换到各行的商品上（岳父 12-27）：提交成功后由后台做，失败不影响单据
+    from pearnly_erp_portal.products import photos
+
+    photos.queue_entry(doc)
     return result
 
 

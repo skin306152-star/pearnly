@@ -224,6 +224,14 @@ def _create(**kwargs):
 _module("pearnly_erp_portal.inventory.api", api_create_stock_entry=_create)
 
 
+def _shrink(content, filename, edge):
+    STATE["shrunk"].append((filename, edge))
+    return content, filename
+
+
+_module("pearnly_core.desk.upload", shrink_image=_shrink)
+
+
 def _attachment(file_id):
     if file_id not in STATE["chat_files"]:
         raise ValueError("This attachment is not in this conversation.")
@@ -231,7 +239,8 @@ def _attachment(file_id):
     return f"{file_id}.png", b"png"
 
 
-_module("pearnly_core.assistant.files", attachment=_attachment)
+_module("pearnly_core.assistant.files", attachment=_attachment,
+        attachments=lambda: [{"file_id": key, "filename": STATE["names"].get(key, key + ".png")} for key in STATE["chat_files"]])
 
 
 def _put(original_id, filename, content, **fields):
@@ -285,7 +294,7 @@ class Base(unittest.TestCase):
         STATE.clear()
         STATE.update(caps={"stock.out", "stock.transfer", "stock.adjust", "stock.in"}, cost_visible=True, acting=[], prefills=[],
                      last_warehouse="", rollbacks=[], created=[], preflights=[], needs_book=False, book_saved=False,
-                     chat_files={"F1", "F2"}, read_files=[], original_ids=[], ledger_kind="express_local", today="2026-11-19")
+                     chat_files={"F1", "F2"}, read_files=[], original_ids=[], shrunk=[], names={}, ledger_kind="express_local", today="2026-11-19")
         TABLES.clear()
         TABLES.update({
             "ERP Warehouse": [{"name": "WH1", "warehouse_name": "Main", "warehouse_code": "01", "express_code": "", "company": "CO-1",
@@ -814,6 +823,50 @@ class Files(Base):
         self.assertEqual(_codes(run.answer(name, {"file": ["F9"]})), {"file": "not in this conversation"})
         self.attached = {f"F{n}" for n in range(11)}
         self.assertEqual(_codes(run.answer(name, {"file": [f"F{n}" for n in range(11)]})), {"file": "stock_files_limit"})
+
+
+class Photos(Base):
+    """逐行的物料图片（岳父 12-27）：不按台管理的各行一题、可不答；确定时缩小存成行图，交给服务的行带着 File 名。"""
+
+    def test_each_plain_line_takes_its_own_photo_and_the_others_go_without(self):
+        name, found = self.walk("stock_in", {"warehouse": "WH1", "rows": [{"code": P1_WH1, "amount": "1"}, {"code": P1_WH2, "amount": "2"},
+                                                                          {"code": P2_WH1, "amount": "1"}]})
+        asked = self.questions(found)["photos"]
+        # 按台管理的那一行不出（车型、机型，一台一个样）
+        self.assertEqual([(sub["key"], sub["input"], sub["required"]) for sub in asked["questions"]], [("p1", "photo", False), ("p2", "photo", False)])
+        self.assertEqual([sub["title"] for sub in asked["questions"]], ["Apple · 01 · Main · 1", "Apple · 02 · Back · 2"])
+        self.assertFalse(asked["required"])
+
+    def test_photos_are_stored_small_on_confirm_and_sent_with_their_lines(self):
+        name, found = self.walk("stock_out", {"warehouse": "WH1", "rows": [{"code": P1_WH1, "amount": "2"}, {"code": P1_WH2, "amount": "1"}]},
+                                {"photos": {"p2": "F1"}, "file": ["F1"]})
+        self.assertEqual(found["status"], "reviewing")
+        self.assertEqual({line["key"]: line["value"] for line in found["review"]["lines"]}["photos"], "1")
+        self.assertEqual(TABLES["File"], [])
+        run.confirm(name, found["version"])
+        lines = STATE["created"][0]["lines"]
+        self.assertNotIn("photo", lines[0])
+        # 同一份文件又是附件又是物料图片：各存一条
+        self.assertEqual({lines[1]["photo"], *STATE["created"][0]["attachments"]}, {"FILE-1", "FILE-2"})
+        self.assertEqual(STATE["shrunk"], [("F1.png", stock_guide.PHOTO_EDGE)])
+
+    def test_the_same_file_on_two_lines_is_stored_once_per_line(self):
+        name, found = self.walk("stock_adjust", {"warehouse": "WH1", "plus": [{"code": P1_WH1, "amount": "2"}], "minus": [{"code": P1_WH2, "amount": "1"}]},
+                                {"plus_photos": {"p1": "F1"}, "minus_photos": {"p1": "F1"}})
+        run.confirm(name, found["version"])
+        self.assertEqual(sorted(line["photo"] for line in STATE["created"][0]["lines"]), ["FILE-1", "FILE-2"])
+
+    def test_a_file_that_is_not_an_image_or_not_here_is_refused(self):
+        STATE["names"]["F2"] = "slip.pdf"
+        name, _found = self.walk("stock_out", {"warehouse": "WH1", "rows": [{"code": P1_WH1, "amount": "2"}]})
+        self.assertEqual(_codes(run.answer(name, {"photos": {"p1": "F2"}})), {"photos": "stock_photo_type"})
+        self.assertEqual(_codes(run.answer(name, {"photos": {"p1": "F9"}})), {"photos": "not in this conversation"})
+        self.assertEqual(_codes(run.answer(name, {"photos": {"p7": "F1"}})), {"photos": "not offered"})
+
+    def test_changing_the_lines_drops_the_photos_chosen_for_them(self):
+        name, found = self.walk("stock_out", {"warehouse": "WH1", "rows": [{"code": P1_WH1, "amount": "2"}]}, {"photos": {"p1": "F1"}})
+        found = run.answer(name, {"rows": [{"code": P1_WH2, "amount": "1"}]})
+        self.assertNotIn("photos", json.loads(self.docs[name].answers))
 
 
 class Actions(Base):

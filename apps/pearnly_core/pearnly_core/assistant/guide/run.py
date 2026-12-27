@@ -818,11 +818,15 @@ def answer(name: str, given: Mapping[str, Any], version: int | None = None) -> D
     ctx = _ctx(doc, answers)
     given = _nothing_to_split(by_key, ctx, given)
     refused = steps.problems_in(guide, answers, decided, given)
+    handed: Dict[str, List[str]] = {}   # 子题里交的图（步骤 key → 文件编号），同交文件的步骤一起登记
     for key, value in given.items():
         if key not in refused and by_key[key]["input"] in d.QUESTION_INPUTS:
-            missing = _sub_problem(_subs((_call(by_key[key]["options"], ctx) or {}).get("questions")), value)
+            subs = _subs((_call(by_key[key]["options"], ctx) or {}).get("questions"))
+            missing = _sub_problem(subs, value)
             if missing:
                 refused[key] = missing
+            else:
+                handed[key] = [value[sub["key"]] for sub in subs if sub["input"] == "photo" and sub["key"] in value]
         if key not in refused:
             missing = _not_offered(by_key[key], ctx, value)
             if missing:
@@ -836,8 +840,8 @@ def answer(name: str, given: Mapping[str, Any], version: int | None = None) -> D
         return {**_shown(doc), "outcome": REFUSED, "refused": _refusal(refused)}
     # 交文件的步骤：别的题都收下了，才把这几份登记成用户交出的（唯一入口 `files.commit(via="guide")`，幂等）；
     # 不是这段对话里本人上传的，这一步不收
-    not_here = _commit_files(doc.session_id, {key: list(value) for key, value in given.items()
-                                              if by_key[key]["input"] == "file"})
+    not_here = _commit_files(doc.session_id, {**{key: list(value) for key, value in given.items() if by_key[key]["input"] == "file"},
+                                              **{key: list(dict.fromkeys(ids)) for key, ids in handed.items() if ids}})
     if not_here:
         return {**_shown(doc), "outcome": REFUSED, "refused": _refusal({not_here: NOT_HERE})}
     changed = [key for key, value in given.items() if answers.get(key) != value]

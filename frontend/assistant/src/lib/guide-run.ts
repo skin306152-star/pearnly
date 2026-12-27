@@ -8,7 +8,7 @@ import { type AmountRow, amountsProblem, rowsToSend, signedSumMinor, splitProble
 
 export type GuideOption = { code: string; name?: string; note?: string; amount?: string; max?: string; kind?: string; free?: boolean };
 /** 子题（N1a 输入 questions、N1b 结果里的追问）：输入只在 SUB_INPUTS 里；title 服务端已翻好。 */
-export type GuideSubInput = "choice" | "multi" | "number" | "text" | "date" | "month" | "time";
+export type GuideSubInput = "choice" | "multi" | "number" | "text" | "date" | "month" | "time" | "photo";
 export type GuideSub = {
   key: string; input: GuideSubInput; title: string; required: boolean;
   options?: { code: string; name: string }[]; preselected?: unknown; facts?: string[]; note?: string;
@@ -351,6 +351,7 @@ export function firstPosition(questions: readonly GuideQuestion[], returned: Gui
 const SUB_OK = (sub: GuideSub, value: unknown): boolean => {
   if (sub.input === "choice") return typeof value === "string" && !!value && (!sub.options || sub.options.some((o) => o.code === value));
   if (sub.input === "multi") return Array.isArray(value) && value.length > 0;
+  if (sub.input === "photo") return typeof value === "string" && !!value;
   return typeof value === "string" && valueOk(sub.input, value);
 };
 

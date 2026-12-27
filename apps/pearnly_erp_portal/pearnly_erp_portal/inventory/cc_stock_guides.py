@@ -10,6 +10,7 @@
   （评估 ``docs/work/2026-11-30-cc-erp-parity-stock.md`` D8，兑现 11-19 待改项）；
 - 物料按行选仓：选项的码是「仓库 + 物料」（按台管理的带 ``s:`` 前缀，按台那一题按它判出不出），``warehouse`` 只当默认仓；
   调拨照服务端口径单头一出一进（行上的仓就是调出仓）；
+- 物料图片（岳父 12-27，同网页明细行那一格）：不按台管理的各行一张、可不答，提交后换到商品上；
 - 复核后点「确定」才建单并提交（`inventory.api.api_create_stock_entry`，与网页提交同一次调用，附件一起挂上）；之前只有草稿号字符串，
   不建 ``ERP Stock Entry``。
 """
@@ -62,6 +63,8 @@ GUIDES = [
          {"key": "book", "input": "questions", "rule": "auto", "after": ["rows"],
           "options": "pearnly_erp_portal.inventory.stock_guide.book_options", "default": "pearnly_erp_portal.inventory.stock_guide.book_default",
           "apply": "pearnly_erp_portal.inventory.stock_guide.book_apply"},
+         {"key": "photos", "input": "questions", "rule": "always", "required": False, "when": {"key": "rows", "starts": "n:"},
+          "options": "pearnly_erp_portal.inventory.stock_guide.photos_options", "check": "pearnly_erp_portal.inventory.stock_guide.photos_check"},
          {"key": "note", "input": "text", "rule": "always", "required": False},
          {"key": "file", "input": "file", "rule": "always", "required": False,
           "check": "pearnly_erp_portal.inventory.stock_guide.file_check"},
@@ -87,6 +90,8 @@ GUIDES = [
          {"key": "book", "input": "questions", "rule": "auto", "after": ["rows"],
           "options": "pearnly_erp_portal.inventory.stock_guide.book_options", "default": "pearnly_erp_portal.inventory.stock_guide.book_default",
           "apply": "pearnly_erp_portal.inventory.stock_guide.book_apply"},
+         {"key": "photos", "input": "questions", "rule": "always", "required": False, "when": {"key": "rows", "starts": "n:"},
+          "options": "pearnly_erp_portal.inventory.stock_guide.photos_options", "check": "pearnly_erp_portal.inventory.stock_guide.photos_check"},
          {"key": "note", "input": "text", "rule": "always", "required": False},
          {"key": "file", "input": "file", "rule": "always", "required": False,
           "check": "pearnly_erp_portal.inventory.stock_guide.file_check"},
@@ -120,6 +125,10 @@ GUIDES = [
          {"key": "book", "input": "questions", "rule": "auto", "after": ["plus", "minus"],
           "options": "pearnly_erp_portal.inventory.stock_guide.book_options", "default": "pearnly_erp_portal.inventory.stock_guide.book_default",
           "apply": "pearnly_erp_portal.inventory.stock_guide.book_apply"},
+         {"key": "plus_photos", "input": "questions", "rule": "always", "required": False, "when": {"key": "plus", "starts": "n:"},
+          "options": "pearnly_erp_portal.inventory.stock_guide.plus_photos_options", "check": "pearnly_erp_portal.inventory.stock_guide.photos_check"},
+         {"key": "minus_photos", "input": "questions", "rule": "always", "required": False, "when": {"key": "minus", "starts": "n:"},
+          "options": "pearnly_erp_portal.inventory.stock_guide.minus_photos_options", "check": "pearnly_erp_portal.inventory.stock_guide.photos_check"},
          {"key": "note", "input": "text", "rule": "always", "required": False},
          {"key": "file", "input": "file", "rule": "always", "required": False,
           "check": "pearnly_erp_portal.inventory.stock_guide.file_check"},
@@ -151,6 +160,8 @@ GUIDES = [
          {"key": "book", "input": "questions", "rule": "auto", "after": ["rows"],
           "options": "pearnly_erp_portal.inventory.stock_guide.book_options", "default": "pearnly_erp_portal.inventory.stock_guide.book_default",
           "apply": "pearnly_erp_portal.inventory.stock_guide.book_apply"},
+         {"key": "photos", "input": "questions", "rule": "always", "required": False, "when": {"key": "rows", "starts": "n:"},
+          "options": "pearnly_erp_portal.inventory.stock_guide.photos_options", "check": "pearnly_erp_portal.inventory.stock_guide.photos_check"},
          {"key": "note", "input": "text", "rule": "always", "required": False},
          {"key": "file", "input": "file", "rule": "always", "required": False,
           "check": "pearnly_erp_portal.inventory.stock_guide.file_check"},
