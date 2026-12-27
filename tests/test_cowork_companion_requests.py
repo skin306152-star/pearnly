@@ -947,6 +947,35 @@ class PoolRequestTests(unittest.TestCase):
                 with self.assertRaises(Exception):
                     self.service.create("remote_control", "C1", {}, "remote:k3", **bad)
 
+    def test_a_remote_request_is_taken_beside_a_read_still_in_hand_and_both_are_handed_in(self):
+        """CC 读大账套时，同一把密钥另有一条线程只来领远程控制：两件同时在手，各自交回都成；读账套那件的租约与这台的在场不变。"""
+        module = types.ModuleType("pearnly_core.remote.access")
+        module.ready = lambda actor, device, params, now: True
+        package = types.ModuleType("pearnly_core.remote")
+        package.access, package.__path__ = module, []
+        self.pool.peers["C1"]["PC1"]["online"] = True
+        params = {"account_set": self.KEY, "account_root": "\\\\nas\\exp", "period": "2026-09", "docnums": []}
+        with mock.patch.dict(sys.modules, {"pearnly_core.remote": package, "pearnly_core.remote.access": module}):
+            made = self.service.create("express_read", "C1", params, "readback:k1", account_key=self.KEY.upper())
+            reading = self.lease("CRED-1")["request"]
+            self.assertEqual(reading["id"], made["request"])
+            row = self.db.rows[reading["id"]]
+            held = (row.status, row.lease_handle, row.lease_credential, row.lease_device, row.lease_expires_at)
+            seen = self.service.presence("C1", "PC1")
+            self.clock.now += timedelta(seconds=30)
+            asked = self.service.create("remote_control", "C1", {"action": "open"}, "remote:k1", target_device="PC1", actor="boss@x")
+            remote = self.lease("CRED-1", ("remote_control",))["request"]
+            self.assertEqual(remote["id"], asked["request"])
+            row = self.db.rows[reading["id"]]
+            self.assertEqual((row.status, row.lease_handle, row.lease_credential, row.lease_device, row.lease_expires_at), held)
+            self.assertEqual(self.service.presence("C1", "PC1"), seen)
+            for leased, content in ((remote, b"sealed"), (reading, b"books")):  # 后领的先交
+                reply = self.service.complete(_machine(), {
+                    "request": leased["id"], "handle": leased["handle"], "ok": True, "offset": 0, "content": _b64(content), "final": True,
+                    "size": len(content), "sha256": hashlib.sha256(content).hexdigest(), "meta": {}})
+                self.assertEqual(reply["status"], "done")
+                self.assertEqual(self.db.rows[leased["id"]].status, "done")
+
     def test_a_folder_request_goes_only_to_the_computer_holding_the_root(self):
         made = self.service.create("folder_list", "C1", {"root_id": "r"}, "folder_list:k1", target_device="PC2")
         self.assertEqual(self.db.rows[made["request"]].target_device, "PC2")

@@ -1228,6 +1228,33 @@ class Requests(Base):
         self.assertEqual(done["status"], "done")
         self.assertEqual(requests.result(item["id"])[0], content)
 
+    def test_a_remote_request_is_taken_beside_a_read_still_in_hand_and_both_are_handed_in(self):
+        """CC 读大账套时，同一把密钥另有一条线程只来领远程控制（ADR-030）：两件同时在手，各自交回都成；读账套那件的租约不变，这台照旧在线。"""
+        from pearnly_core.remote import access as remote_access
+
+        made = self.register("staff@x", KEY_A)
+        office = self.context(made["device"], "staff@x")
+        key = contracts.book_key(contracts.book_identity(PATH, "vsn:1234/5"))
+        self.report(office)
+        frappe.db.set_value(documents.DEVICE, office.device, "companion_version", "1.12.78")
+        read = requests.create("express_masters", "erp_masters:" + key, {"account_set": "X", "account_root": ""},
+                               book_key=key, actor="Administrator")
+        reading = requests.lease_next(office, {"version": "1.12.78", "kinds": ["express_masters"], "device": "PC"})["request"]
+        self.assertEqual(reading["id"], read["request"])
+        table, fields = fake.STATE.db.table(documents.REQUEST), ("status", "lease_handle", "lease_device", "lease_expires_at")
+        held = [table[reading["id"]][field] for field in fields]
+        with mock.patch.object(remote_access, "ready", lambda *a: True):
+            asked = requests.create("remote_control", "remote:k1", {"action": "open"}, actor="staff@x", target_device=office.device)
+            remote = requests.lease_next(office, {"version": "1.12.78", "kinds": ["remote_control"], "device": "PC"})["request"]
+        self.assertEqual((remote["id"], remote["kind"]), (asked["request"], "remote_control"))
+        self.assertEqual([table[reading["id"]][field] for field in fields], held)
+        self.assertTrue(devices.peers()[office.device].online)
+        for leased, content in ((remote, b"sealed"), (reading, b"books")):  # 后领的先交
+            done = requests.complete(office, {"request": leased["id"], "handle": leased["handle"], "ok": True, "offset": 0,
+                                              "content": base64.b64encode(content).decode(), "final": True, "size": len(content),
+                                              "sha256": hashlib.sha256(content).hexdigest(), "meta": {}})
+            self.assertEqual(done["status"], "done")
+
     def test_a_peek_on_the_guide_card_never_asks_a_computer_to_read(self):
         # 车 2（12-18）：CC 引导卡「只看」那一次（`write_precheck.peek`）判定途中不建读请求、不叫醒电脑；结束整笔回滚
         from pearnly_core.write_precheck import peek
