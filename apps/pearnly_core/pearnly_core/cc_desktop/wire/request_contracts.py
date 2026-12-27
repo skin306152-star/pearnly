@@ -113,7 +113,7 @@ MIN_COMPANION = "1.5.0"
 KIND_MIN_COMPANION = {"express_masters": "1.10.0", "express_marks": "1.12.0", "express_doc_check": "1.12.20",
                       "express_ar_open": "1.12.20", "companion_logs": "1.12.27",
                       # remote_control：远程控制（ADR-030；发版时与带它的那一版 VERSION 对齐）
-                      "remote_control": "1.13.0"}
+                      "remote_control": "1.12.77"}
 # 后加的参数同理：带了它的请求只派给这一版起的 CC 桌面端（旧版对不认的参数回 ``params_invalid``）。
 # express_ar_open.docnums：按单号查这几张发票在账套里的状态（已收清 / 已作废 / 账套里没有，1.12.22）
 # express_ar_open.offsets：另列抵减单（减项 RECTYP 5、定金 RECTYP 0；退货 / 减项进收款，1.12.26；发版时与带它的那一版 VERSION 对齐）

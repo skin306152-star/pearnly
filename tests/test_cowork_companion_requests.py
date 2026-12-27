@@ -569,6 +569,14 @@ class ServiceTests(unittest.TestCase):
         self.assertFalse(self.service.presence("C1", "PC1")["seen"])
         self.assertEqual(self.service.presence("M1", "PC1"), {"seen": False, "version": "", "kinds": [], "at": None})
 
+    def test_a_thread_that_only_asks_for_remote_control_does_not_narrow_what_the_computer_can_do(self):
+        # CC 读大账套时另有一条线程只来领远程控制：这台「会做的种类」不变，读账套不会被判成 CC 太旧
+        self._lease()
+        before = self.service.presence("C1", "PC1")
+        self.service.lease_next(_machine(), {"version": "1.12.77", "kinds": ["remote_control"], "device": "PC1"})
+        self.assertEqual(self.service.presence("C1", "PC1"), before)
+        self.assertEqual(self.service.waiting("C1", "folder_list"), {})
+
     def test_waiting_tells_offline_from_needs_an_update(self):
         self.assertEqual(self.service.waiting("C1", "folder_list"), {"status": "waiting_for_cc", "reason": "offline"})
         self.assertEqual(self.service.waiting("C1", "folder_list", "1.5.2"), {"status": "waiting_for_cc", "reason": "offline"})

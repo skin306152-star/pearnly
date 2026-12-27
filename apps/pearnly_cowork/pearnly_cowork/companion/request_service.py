@@ -541,7 +541,9 @@ def lease_next(context, body) -> dict:
     device = credentials.device_id(context.credential_id)
     adapter = frappe.db.get_value(CONNECTION, context.connection, "adapter") or ""
     kinds = contracts.allowed_kinds(adapter, wanted["kinds"])
-    _remember(context.connection, device, wanted["version"], kinds, now)
+    if set(kinds) != set(contracts.REMOTE_KINDS):
+        # CC 读大账套时另有一条线程只来领远程控制：记了它，这台「会做的种类」就只剩这一种，读账套会被判成 CC 太旧
+        _remember(context.connection, device, wanted["version"], kinds, now)
     _expire(context.connection, now)
     if not kinds:
         return {"request": None}

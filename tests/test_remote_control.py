@@ -534,6 +534,7 @@ class Rules(unittest.TestCase):
         mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
         self.assertEqual([rules.phone_label(value) for value in (mac, mac.replace("Macintosh; Intel Mac OS X 10_15_7", "Windows NT 10.0; Win64; x64") + " Edg/143.0.0.0", "curl/8")],
                          ["Mac · Chrome", "Windows · Edge", ""])
+        self.assertEqual(rules.phone_label("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) QtWebEngine/6.11.1 Chrome/140.0.0.0 Safari/537.36"), "Windows · CC")
         self.assertEqual([rules.phone_label(value) for value in (IPHONE, android, reduced, "", None)],
                          ["iPhone", "SM-A146P", "Android", "", ""])
 
