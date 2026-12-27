@@ -6426,7 +6426,7 @@ class ExpressWaiting(PushModule):
         manual = {"job": "J1", "status": "manual", "reason": "[E1] x"}
         choice = json.dumps([{"kind": "mrerp_menu", "subject": "purchase"}])
         cases = (
-            ("电脑写失败", {"ledger_job": "J1"}, manual, "retry"),
+            ("电脑写失败", {"ledger_job": "J1"}, manual, "prepare"),
             ("撤回了的", {"ledger_state": "held", "ledger_reason": E.WITHDRAWN}, None, "prepare"),
             ("没交给电脑就停下", {"ledger_state": "held", "ledger_reason": E.PRINTED_TOTAL_MISMATCH}, None, "prepare"),
             ("准备时就失败", {}, None, "prepare"),
@@ -6470,11 +6470,59 @@ class ExpressWaiting(PushModule):
                         mock.patch.object(api.mrerp_push, "handles", lambda company: not values.get("moved")), \
                         mock.patch.object(api.frappe.db, "get_value", lambda *a, **k: values.get("task")), mock.patch.object(api.push, "task_open", bool), \
                         mock.patch.object(api, "_party_blocked", lambda d, r, found: [1] if found and found.get("blocked") else []), \
-                        mock.patch.object(api, "retry", lambda d, n: done.append("retry")), \
+                        mock.patch.object(api, "retry", side_effect=AssertionError("must not retry")), mock.patch.object(api.jobs, "cancel", lambda *a: None), \
                         mock.patch.object(api.push, "requeue_failed", lambda d, n, seen: seen == row.ledger_job), \
                         mock.patch.object(api.push, "send_answered", lambda d, n: done.append("prepare")), \
                         mock.patch.object(api.mrerp_push, "send", lambda d, n, manual=False: done.append("mrerp" if manual else "bad") or {"status": "sent"}):
                     self.assertEqual((api.resend(doctype, "PUR-1"), done), (bool(wanted), [wanted] if wanted else []))
+
+    def test_saving_again_never_writes_what_was_taken_back_while_it_was_going_out(self):
+        """独立审查（12-28）：放回排队已提交，接着交件时撞锁；这一刻别人撤回了：外层整笔重来不许再把它放回去写。连点两次同理：
+        第二下读的是旧样子，第一下交出去的已被撤回，也不许放回。"""
+        api = self.api()
+
+        class Busy(Exception):
+            pass
+
+        for stale in (False, True):
+            store = {"name": "PUR-1", "company": "CO-1", "status": "submitted", "ledger_target": "express", "ledger_state": "failed", "ledger_reason": "[E1] x",
+                     "ledger_docnum": "", "ledger_needed": None, "ledger_job": "J1", "ledger_book": None}
+            old, job, tried = Row(dict(store)), {"job": "J1", "status": "manual", "reason": "[E1] x", "request_key": ""}, []
+
+            def take_back():
+                store.update(ledger_state="held", ledger_reason=E.WITHDRAWN, ledger_job=None)
+
+            def send(doctype, name, **_more):
+                tried.append(store["ledger_state"])
+                if len(tried) > 1:
+                    return {"status": "sent"}
+                take_back()
+                raise Busy
+
+            def send_answered(doctype, name):
+                try:
+                    return send(doctype, name)
+                except Busy:
+                    return {"status": "queued"}
+
+            with mock.patch.object(api, "_document", lambda d, n, write=False: old if stale else Row(dict(store))), mock.patch.object(api, "_view", lambda *a: {}), \
+                    mock.patch.object(api.jobs, "find_by_name", lambda name: dict(job) if name else None), \
+                    mock.patch.object(api.jobs, "of_source", lambda d, n: [dict(job)]), mock.patch.object(api.push.jobs, "of_source", lambda d, n: [dict(job)]), \
+                    mock.patch.object(api.jobs, "cancel", lambda name, reason: job.update(status="cancelled")), \
+                    mock.patch.object(api.push, "enabled", lambda company: True), mock.patch.object(api.mrerp_push, "handles", lambda company: False), \
+                    mock.patch.object(api, "_party_blocked", lambda *a: []), \
+                    mock.patch.object(api.frappe.db, "get_value", lambda doctype, name, fields, **k: Row(dict(store)) if isinstance(fields, list) else None), \
+                    mock.patch.object(api.push, "_set", lambda d, n, values: store.update(values)), \
+                    mock.patch.object(api.push, "send", send), mock.patch.object(api.push, "send_answered", send_answered):
+                if stale:
+                    take_back()
+                for _attempt in range(2):   # 同 `line_questions.write_failed`：撞锁整笔重来
+                    try:
+                        api.resend("Purchase Document", "PUR-1")
+                        break
+                    except Busy:
+                        continue
+            self.assertEqual((store["ledger_state"], store["ledger_reason"], len(tried)), ("held", E.WITHDRAWN, 0 if stale else 1), stale)
 
     def test_putting_a_failed_document_back_checks_it_again_under_the_lock(self):
         for state, job, seen, wanted, more in (("failed", None, None, True, {}), ("held", "J1", "J1", True, {}), ("queued", None, None, False, {}),
