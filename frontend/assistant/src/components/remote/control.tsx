@@ -1,10 +1,11 @@
 // 远程控制 · 手机操作电脑的那一屏（ADR-030，控制端）：盖满整屏，画面在中间，底下一条工具栏（键盘、文件、终端、更多、退出）。
 // 手势见 gestures.ts；连接见 lib/remote.ts（请电脑开、解开连接信息）与 lib/remote-link.ts（画面与输入）。
 // 断了自己重连两分钟（手机切网络、锁屏回来、电脑睡醒），打开的文件、终端都留着；电脑那边不许了就停下说原因。
-import { FolderIcon, KeyboardIcon, MoreHorizontalIcon, SignalHighIcon, SignalLowIcon, SignalMediumIcon, RectangleHorizontalIcon, SquareTerminalIcon, XIcon } from "lucide-react";
+import { FolderIcon, KeyboardIcon, MoreHorizontalIcon, SignalHighIcon, SignalLowIcon, SignalMediumIcon, SquareTerminalIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/remote/confirm";
 import { RemoteFiles } from "@/components/remote/files";
+import { ToolButton, TurnPhoneIcon } from "@/components/remote/tool-button";
 import { KeyButton } from "@/components/remote/key-button";
 import { GestureGuide, gesturesSeen } from "@/components/remote/gesture-guide";
 import { OnDemand } from "@/components/remote/on-demand";
@@ -37,6 +38,8 @@ const WAIT_MAX_MS = 5000;
 /** 连上了却一直没有画面。 */
 const PICTURE_MS = 20_000;
 const DIRECT_ONLY_MS = 15_000;
+/** 画面下面空出这么高才放「横屏」。 */
+const ROOM_PX = 140;
 /** 手机点了重启：开机、到登录界面要几分钟；电脑只留 15 分钟的接力（companion/remote-host/power.cs）。 */
 const RESTART_MS = 10 * 60_000, RESTART_TRY_MS = 5000;
 /** 点了重启这么久以后，直接连不上就也经站点试：电脑前的人先登录了、或接力用过了，直接连再也连不上。
@@ -352,6 +355,8 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
   const power = (what: "sleep" | "restart" | "shutdown") =>
     ask({ title: rc.powerAsk[what](name), fact: rc.powerFact[what], action: rc.power[what], danger: true, run: () => onPower(what) });
   const landscape = useLandscape();
+  /** 竖着拿时画面只占一条：空出来的地方从哪开始（没有大片空着、或已经放大了是 0）。 */
+  const [room, setRoom] = useState(0);
   // 第一次看到画面（不是直接进文件、终端）：说一次手势
   useEffect(() => {
     if (on && !start && !gesturesSeen()) setGuide(true);
@@ -367,6 +372,9 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
 
   const place = useCallback((next: View) => {
     view.current = next;
+    const area = stage.current, picture = canvas.current;
+    const below = area && picture ? picture.offsetTop + picture.offsetHeight : 0;
+    setRoom(area && next.scale === 1 && area.clientHeight > area.clientWidth && area.clientHeight - below > ROOM_PX ? below : 0);
     if (canvas.current) canvas.current.style.transform = `translate(${next.x}px, ${next.y}px) scale(${next.scale})`;
   }, []);
   const layout = useCallback(() => {
@@ -478,20 +486,25 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
         )}
         {on && touch && <span key={touch.id} aria-hidden="true" className="cc-remote-touch" data-kind={touch.kind} style={{ left: touch.x, top: touch.y }} onAnimationEnd={() => setTouch(null)} />}
       </div>
+      {on && picture === "seen" && room > 0 && panel === "" && (
+        <div className="cc-remote-turn" style={{ top: room }}>
+          {landscape.can ? <Button variant="outline" onClick={landscape.toggle}><TurnPhoneIcon />{rc.landscape}</Button> : <p><TurnPhoneIcon />{rc.turnPhone}</p>}
+        </div>
+      )}
       {/* 键盘的落点：看不见但在页面里，点「键盘」聚焦它，手机键盘就弹出来 */}
       <Textarea ref={typing} className="cc-remote-typing" aria-label={rc.keyboard} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} rows={1} onBlur={() => setPanel((now) => (now === "keyboard" ? "" : now))} />
       {on && panel === "keyboard" && <Keys link={link} held={held} setHeld={setHeld} />}
       </div>
       {!failed && (
         <div role="toolbar" aria-label={rc.title} className="cc-remote-bar">
-          <Button variant="ghost" size="icon" aria-label={rc.exit} title={rc.exit} onClick={onExit}><XIcon /></Button>
+          <ToolButton label={rc.exitShort} aria-label={rc.exit} onClick={onExit}><XIcon /></ToolButton>
           {on ? <LinkQuality rtt={rtt} since={since} /> : <span className="flex-1" />}
-          {landscape.can && <Button variant="ghost" size="icon" disabled={!on} aria-pressed={landscape.on} aria-label={landscape.on ? rc.exitLandscape : rc.landscape} title={landscape.on ? rc.exitLandscape : rc.landscape} onClick={landscape.toggle}><RectangleHorizontalIcon /></Button>}
-          <Button variant="ghost" size="icon" disabled={!on} aria-pressed={panel === "keyboard"} aria-label={rc.keyboard} title={rc.keyboard} onPointerDown={(e) => e.preventDefault()} onClick={() => setPanel(panel === "keyboard" ? "" : "keyboard")}><KeyboardIcon /></Button>
-          <Button variant="ghost" size="icon" disabled={!on} aria-label={rc.files} title={rc.files} aria-busy={moving} onClick={() => setPanel("files")}>{moving ? <Spinner /> : <FolderIcon />}</Button>
-          <Button variant="ghost" size="icon" disabled={!on} aria-label={rc.terminal} title={rc.terminal} onClick={() => setPanel("terminal")}><SquareTerminalIcon /></Button>
+          {landscape.can && <ToolButton label={rc.landscape} disabled={!on} aria-pressed={landscape.on} aria-label={landscape.on ? rc.exitLandscape : rc.landscape} onClick={landscape.toggle}><TurnPhoneIcon /></ToolButton>}
+          <ToolButton label={rc.keyboard} disabled={!on} aria-pressed={panel === "keyboard"} onPointerDown={(e) => e.preventDefault()} onClick={() => setPanel(panel === "keyboard" ? "" : "keyboard")}><KeyboardIcon /></ToolButton>
+          <ToolButton label={rc.files} disabled={!on} aria-busy={moving} onClick={() => setPanel("files")}>{moving ? <Spinner /> : <FolderIcon />}</ToolButton>
+          <ToolButton label={rc.terminal} disabled={!on} onClick={() => setPanel("terminal")}><SquareTerminalIcon /></ToolButton>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={!on} aria-label={t("more")}><MoreHorizontalIcon /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><ToolButton label={t("more")} disabled={!on}><MoreHorizontalIcon /></ToolButton></DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" className="cc-remote-menu">
               <DropdownMenuItem onSelect={() => link?.key(KEY.KeyD, MOD.win)}>{rc.showDesktop}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.Tab, MOD.win)}>{rc.allWindows}</DropdownMenuItem>

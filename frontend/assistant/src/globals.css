@@ -3118,16 +3118,23 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   /* 重连时留着最后一帧，上面盖一层 */
   .cc-remote-wait[data-over] { background: color-mix(in srgb, var(--cc-bg-app) 85%, transparent); }
   .cc-remote-typing { position: absolute; bottom: 0; inset-inline-start: 0; width: var(--cc-hairline); height: var(--cc-hairline); padding: 0; opacity: 0; resize: none; pointer-events: none; font-size: var(--cc-text-subhead); }
-  .cc-remote-bar { display: flex; align-items: center; gap: var(--cc-space-4); padding: var(--cc-space-4) var(--cc-space-12) max(var(--cc-space-4), env(safe-area-inset-bottom)); border-top: var(--cc-hairline) solid var(--cc-line); }
+  .cc-remote-bar { display: flex; align-items: center; gap: var(--cc-space-2); padding: var(--cc-space-4) var(--cc-space-8) max(var(--cc-space-4), env(safe-area-inset-bottom)); border-top: var(--cc-hairline) solid var(--cc-line); }
+  .cc-remote-tool { flex: 1 1 auto; flex-direction: column; gap: var(--cc-space-2); width: auto; min-width: max-content; height: auto; padding: var(--cc-space-6) 0; font-size: var(--cc-text-caption); line-height: var(--cc-text-caption-lh); white-space: nowrap; }
+  .cc-remote-tool svg { flex-shrink: 0; }
+  .cc-remote-turn { position: absolute; inset-inline: 0; z-index: var(--cc-z-raise); display: flex; justify-content: center; padding: var(--cc-space-24) var(--cc-space-16); pointer-events: none; }
+  .cc-remote-turn > button { pointer-events: auto; }
+  .cc-remote-turn > p { display: flex; align-items: center; gap: var(--cc-space-8); color: var(--cc-ink-2); font-size: var(--cc-row-font); }
+  .cc-remote-turn svg { flex-shrink: 0; width: var(--cc-icon); height: var(--cc-icon); }
   .cc-remote-bar .cc-icon-btn[aria-pressed="true"] { background: var(--cc-bg-selected); color: var(--cc-ink); }
-  .cc-remote-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-  .cc-remote-quality { display: inline-flex; flex: 1; align-items: center; gap: var(--cc-space-6); color: var(--cc-ink-3); font-size: var(--cc-text-footnote); font-variant-numeric: tabular-nums; }
-  .cc-remote-quality svg { width: var(--cc-icon-sm); height: var(--cc-icon-sm); }
+  .cc-remote-main { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+  .cc-remote-quality { display: inline-flex; flex: 1 1 auto; flex-direction: column; align-items: center; gap: var(--cc-space-2); padding: var(--cc-space-6) 0; color: var(--cc-ink-3); font-size: var(--cc-text-caption); line-height: var(--cc-text-caption-lh); font-variant-numeric: tabular-nums; }
+  .cc-remote-quality svg { width: var(--cc-icon); height: var(--cc-icon); }
   /* 手机横过来：工具条移到右边一列，画面占满高度 */
   @media (orientation: landscape) and (height < 560px) {
     .cc-remote-screen { flex-direction: row; }
     .cc-remote-bar { flex-direction: column; justify-content: center; padding: var(--cc-space-8) max(var(--cc-space-4), env(safe-area-inset-right)) var(--cc-space-8) var(--cc-space-4); border-top: 0; border-inline-start: var(--cc-hairline) solid var(--cc-line); }
-    .cc-remote-quality { flex: 0; flex-direction: column; gap: 0; }
+    .cc-remote-tool, .cc-remote-quality { flex: 0 1 auto; }
+    .cc-remote-tool { align-self: stretch; padding-inline: var(--cc-space-4); }
     .cc-remote-main { padding-inline-start: env(safe-area-inset-left); background: var(--cc-remote-stage-bg); }
     .cc-remote-keys { background: var(--cc-bg-app); }
   }
