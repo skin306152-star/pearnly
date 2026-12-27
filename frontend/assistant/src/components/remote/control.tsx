@@ -517,7 +517,8 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
             {!failed && <Spinner />}
             <EmptyHeader>
               <EmptyTitle>{phase.kind === "failed" ? rc.reason[phase.reason] ?? rc.reason.no_answer : phase.kind === "restarting" ? rc.restarting : phase.kind === "reconnecting" ? rc.reconnecting : rc.connecting}</EmptyTitle>
-              <p className="text-ink-3 text-body">{name}</p>
+              {/* 缺媒体组件的是眼前这台：下面再写对方电脑的名字，会读成对方缺 */}
+              {!(phase.kind === "failed" && phase.reason === "no_media") && <p className="text-ink-3 text-body">{name}</p>}
             </EmptyHeader>
             {phase.kind === "failed" && (
               <EmptyContent className="flex-row justify-center">
