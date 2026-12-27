@@ -336,9 +336,9 @@ def test_the_package_carries_the_registered_library_and_its_licence():
     body = (native / viewer.LIBRARY).read_bytes()
     said = (native / "README.md").read_text(encoding="utf-8").split("## openuu_win_media.dll", 1)[1]
     assert hashlib.sha256(body).hexdigest()[:16] in said and f"{len(body):,}" in said
-    for name in ("openuu_media_startup", "openuu_decoder_create", "openuu_decoder_destroy", "openuu_decoder_set_hw_mode",
+    for name in ("openuu_media_startup", "openuu_decoder_create", "openuu_decoder_destroy", viewer.CARD_SWITCH,
                  "openuu_decoder_decode_annexb", "openuu_decoder_copy_last_bgra"):
-        assert name.encode() + b"\0" in body
+        assert name.encode() + b"\0" in body, name
     spec = (COMPANION / "packaging" / "companion.spec").read_text(encoding="utf-8")
     ast.parse(spec)
     assert '("native/openuu_win_media.dll", "src/companion/remote_control")' in spec and "LICENSE-OpenUU.txt" in spec
@@ -355,3 +355,63 @@ def test_a_missing_library_is_not_taken_for_missing_media(monkeypatch):
     for there, code in ((True, "failed"), (False, "no_media")):
         monkeypatch.setattr(component, "media_ready", lambda there=there: there)
         assert start(viewer.Decoder)[1] == [{"ok": False, "code": code}]
+
+
+def test_a_busy_computer_asks_for_less_and_a_quiet_one_does_not(monkeypatch):
+    monkeypatch.setattr(viewer, "SLOW_SECONDS", 0.05)
+
+    class Slow(Fake):
+        pause = 0.04
+
+        def decode(self, unit, at):
+            time.sleep(self.pause)
+            return super().decode(unit, at)
+
+    for pause, gap, expected in ((0.04, 0.0, True), (0.0, 0.03, False)):
+        Slow.pause = pause
+        _view, said = start(Slow)
+        page, words = Page(said[0]["url"]), []
+        for at in range(6):
+            page.frame(KEY, at)
+            time.sleep(gap)
+        page.line.settimeout(0.6)
+        try:
+            while True:
+                found = page.read(0.6)
+                words.append(found) if isinstance(found, str) else page.next()
+        except TimeoutError:
+            pass
+        page.line.close()
+        assert ("slow" in words) is expected
+
+
+def test_software_decoding_is_chosen_before_the_decoder_is_made(monkeypatch):
+    seen = []
+
+    class Function:
+        def __init__(self, name):
+            self.name = name
+
+        def __call__(self, *_values):
+            if self.name == "openuu_decoder_create":
+                seen.append(os.environ.get(viewer.CARD_SWITCH))
+                return 1
+            return 0
+
+    class Library:
+        def __init__(self, _path):
+            pass
+
+        def __getattr__(self, name):
+            made = Function(name)
+            setattr(self, name, made)
+            return made
+
+    monkeypatch.setattr(viewer.sys, "platform", "win32")
+    monkeypatch.setattr(viewer.ctypes, "CDLL", Library)
+    monkeypatch.delenv(viewer.CARD_SWITCH, raising=False)
+    viewer.Decoder(soft=True)
+    viewer.Decoder()
+    monkeypatch.setenv(viewer.CARD_SWITCH, "2")
+    viewer.Decoder(soft=True)
+    assert seen == ["0", None, "0"] and os.environ[viewer.CARD_SWITCH] == "2"   # 只管那一刻，别处不受影响

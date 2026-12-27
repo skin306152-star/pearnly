@@ -7,6 +7,7 @@
 - 页面点进一台电脑才开：``127.0.0.1`` 随机端口上的一条 WebSocket，口令一次性、30 秒内要用、核对来源站点，连上一条就不再收；
 - 页面 → 这里：二进制 = 8 字节时间戳（小端，微秒）+ 一帧 H.264（Annex-B）；文字 ``next`` = 上一张画完了；
 - 这里 → 页面：二进制 = 宽、高（各 4 字节小端）+ 时间戳（8 字节小端）+ BGRX；文字 ``keyframe`` = 请对方重发关键帧、``failed`` = 解不了；
+- 这台电脑太忙（解码、送画面占去这条线程一半以上的时间）就发文字 ``slow``，页面请对方降分辨率、降帧；还忙就再发；
 - 页面没画完就不送下一张，只留最新的；没人看就没有线程、没有加载解码库。
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ import base64
 import ctypes
 import hashlib
 import hmac
+import os
 import secrets
 import select
 import socket
@@ -22,6 +24,7 @@ import struct
 import sys
 import threading
 import time
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Callable, Iterator, Optional, Tuple
 
@@ -31,11 +34,13 @@ from . import component
 log = get_logger(__name__)
 
 LIBRARY = "openuu_win_media.dll"
+CARD_SWITCH = "OPENUU_HW_DECODE"
 JOIN_SECONDS = 30.0        # 地址交给页面以后，这么久没连上就作废
 SHAKE_SECONDS = 5.0
 MAX_MESSAGE = 16 * 1024 ** 2   # 一帧小包不会这么大；超过当作不是我们的页面
 HURRY_SECONDS = 0.1        # 小包积着时先解不送，但最久隔这么久也送一张
 KEYFRAME_SECONDS = 0.65    # 两次请对方重发关键帧之间
+SLOW_SECONDS, SLOW_SHARE = 5.0, 0.5   # 每这么久算一次忙不忙；忙的时间占到这么多就请页面降一档
 SILENT_PACKETS = 60        # 连着这么多帧没解出画面，当作解码器坏了
 SOFT_AFTER, GIVE_UP_AFTER = 3, 8   # 一共坏 3 次：改用不靠显卡的解法；连着坏 8 次：说解不了
 
@@ -54,6 +59,20 @@ def library() -> Path:
     return beside if beside.exists() else Path(__file__).resolve().parents[3] / "packaging" / "native" / LIBRARY
 
 
+@contextmanager
+def _without_graphics_card():
+    """解码库只在建解码器那一刻看这个环境变量；建好以后再切（``set_hw_mode``）解不出画面（测试机 2，12-27）。"""
+    before = os.environ.get(CARD_SWITCH)
+    os.environ[CARD_SWITCH] = "0"
+    try:
+        yield
+    finally:
+        if before is None:
+            os.environ.pop(CARD_SWITCH, None)
+        else:
+            os.environ[CARD_SWITCH] = before
+
+
 class Decoder:
     """``openuu_win_media.dll`` 的解码部分。在哪条线程建就在哪条线程用。"""
 
@@ -69,17 +88,16 @@ class Decoder:
         handle, number = ctypes.c_void_p, ctypes.c_int32
         dll.openuu_decoder_create.restype, dll.openuu_decoder_create.argtypes = handle, [ctypes.c_uint8]
         dll.openuu_decoder_destroy.restype, dll.openuu_decoder_destroy.argtypes = None, [handle]
-        dll.openuu_decoder_set_hw_mode.restype, dll.openuu_decoder_set_hw_mode.argtypes = None, [handle, number]
         dll.openuu_decoder_decode_annexb.argtypes = [handle, ctypes.c_char_p, number, ctypes.c_uint64, ctypes.c_void_p, number, number,
                                                      ctypes.POINTER(number), ctypes.POINTER(number)]
         dll.openuu_decoder_copy_last_bgra.argtypes = [handle, ctypes.c_void_p, number, number]
         if dll.openuu_media_startup() != 0:
             raise NoMedia("media startup")
-        self._dll, self._handle = dll, dll.openuu_decoder_create(1)
+        self._dll, self._handle = dll, None
+        with _without_graphics_card() if soft else nullcontext():
+            self._handle = dll.openuu_decoder_create(1)
         if not self._handle:
             raise NoMedia("no H.264 decoder")
-        if soft:
-            dll.openuu_decoder_set_hw_mode(self._handle, 0)
         self._width, self._height = number(), number()
         self._buffer = None
 
@@ -294,6 +312,8 @@ class View:
         need_key, asked, sent = True, 0.0, 0.0
         broken, wrong, silent = 0, 0, 0          # 连着坏几次；这一次观看里一共坏几次；连着几帧没画面
 
+        busy, since = 0.0, self._clock()
+
         def ask(*, at_once: bool = False) -> None:
             nonlocal asked
             now = self._clock()
@@ -321,6 +341,7 @@ class View:
             messages = page.read()
             if messages is None:
                 return
+            began = self._clock()
             for is_text, body in messages:
                 if is_text:
                     ready = ready or body == b"next"
@@ -352,6 +373,12 @@ class View:
                     continue
                 page.send(2, struct.pack("<IIQ", width, height, at), picture)
                 ready, fresh, sent, broken = False, False, now, 0
+            now = self._clock()
+            busy += now - began
+            if now - since >= SLOW_SECONDS:
+                if busy >= (now - since) * SLOW_SHARE:
+                    page.text("slow")
+                busy, since = 0.0, now
 
 
 class Viewer:
