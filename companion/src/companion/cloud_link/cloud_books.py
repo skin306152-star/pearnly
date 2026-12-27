@@ -146,15 +146,16 @@ def check_place(path, *, exists: Callable[[str], bool] = os.path.isdir) -> str:
         return BAD_PATH
 
 
-def _apply(store_load, roots: List[str], link, *, sync=None) -> str:
-    """把找到的数据根用上：已有云端成员就写进成员（``apply_roots``）；没有就按最近一次下发的站点再建（``cloud_members.sync``）。"""
+def _apply(store_load, roots: List[str], link, *, sync=None, offline: Iterable[str] = ()) -> str:
+    """把找到的数据根用上：已有云端成员就写进成员（``apply_roots``）；没有就按最近一次下发的站点再建（``cloud_members.sync``）。
+    ``offline``：其中这次暂时读不到、只是照旧保留的（:func:`rescan`），不去读它们的登记表。"""
     from .. import express_machine
 
     if sync is None:
         from .cloud_members import sync
     store = store_load()
     if express_machine.express_members(store):
-        if express_machine.apply_roots(store, roots):
+        if express_machine.apply_roots(store, roots, offline):
             link.bump()   # 直写循环手里是启动时读的成员：重读，新文件夹的账套才报得上去、移除的不再报也不再写（同本地改完重启取任务线程）
         return link.members_code or "ready"
     code, changed = sync(link.last_members or [], detect=lambda _store: list(roots))
@@ -164,17 +165,24 @@ def _apply(store_load, roots: List[str], link, *, sync=None) -> str:
     return code
 
 
-def rescan(link, *, load: Optional[Callable] = None, find=detect, sync=None, clock=time.time) -> str:
-    """「重新查找」：重找数据根并用上。回查找结果码。"""
+def rescan(link, *, load: Optional[Callable] = None, find=detect, sync=None, clock=time.time, gone=None) -> str:
+    """「重新查找」：重找数据根并用上。回查找结果码。原来用着、这次没找到的年度，文件夹还在（登记表一时读不到、盘一时访问不到）
+    就照旧留着，确实没了才去掉（同本机「重新查找」，``express_machine.offline_roots``）：一次没读到不能把一个年度从授权里拿掉，
+    它之后不会自己回来（12-27 D-132 的同类）。"""
+    from .. import express_machine
+
     if load is None:
         from ..profile_store import ProfileStore
 
         load = ProfileStore.load
-    roots = list(find(load()) or [])
+    store = load()
+    roots = list(find(store) or [])
     link.scan_code, link.scanned_at = (FOUND if roots else NOT_FOUND), int(clock())
+    kept: List[str] = []
     if roots:
-        _apply(load, roots, link, sync=sync)
-    log.info("云端重新查找 · 结果=%s 数据根=%d", link.scan_code, len(roots))
+        kept = express_machine.offline_roots(roots, express_machine.machine_roots(store), gone=gone)
+        _apply(load, [*roots, *kept], link, sync=sync, offline=kept)
+    log.info("云端重新查找 · 结果=%s 数据根=%d 暂时读不到照旧留着=%d", link.scan_code, len(roots), len(kept))
     return link.scan_code
 
 

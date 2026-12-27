@@ -99,13 +99,13 @@ def test_rescan_with_members_writes_the_roots_into_them(tmp_path, monkeypatch):
     link = _link(tmp_path)
     store = SimpleNamespace(profiles=(SimpleNamespace(profile_id="cloud-x", kind="express"),))
     applied = []
-    monkeypatch.setattr(express_machine, "apply_roots", lambda s, roots: applied.append(roots) or 1)
+    monkeypatch.setattr(express_machine, "apply_roots", lambda s, roots, offline=(): applied.append(roots) or 1)
     assert cloud_books.rescan(link, load=lambda: store, find=lambda s: [ROOT], clock=lambda: 1700000000) == "found"
     assert applied == [[ROOT]] and link.scanned_at == 1700000000
     assert link.generation == 1                                        # 直写循环重读成员，新文件夹不用重启就生效
     assert cloud_books.rescan(link, load=lambda: store, find=lambda s: []) == "not_found"
     assert applied == [[ROOT]]
-    monkeypatch.setattr(express_machine, "apply_roots", lambda s, roots: 0)
+    monkeypatch.setattr(express_machine, "apply_roots", lambda s, roots, offline=(): 0)
     cloud_books.rescan(link, load=lambda: store, find=lambda s: [ROOT])
     assert link.generation == 1                                        # 没改动不重起
 
@@ -341,3 +341,33 @@ def test_browse_stops_by_size_so_the_status_file_stays_readable(tmp_path):
     used = sum(len(e["name"]) + len(e["path"]) + 32 for e in link.browse_result["entries"])
     assert used <= cloud_books.BROWSE_BYTES and link.browse_result["more"] is True
     assert len(link.browse_result["entries"]) < len(names)
+
+
+def test_rescan_keeps_a_year_whose_registry_could_not_be_read_this_once(tmp_path, monkeypatch):
+    """云端「重新查找」：某个年度的登记表一时读不到，不把它从授权里去掉（12-27 cc-b3-6 复现，D-132 的同类）；文件夹确实没了才去掉。"""
+    from types import SimpleNamespace
+
+    from companion import express_locate, express_machine
+    from test_account_index import _data_root
+
+    a, b = _data_root(tmp_path / "69EXP", ["X", "Y"]), _data_root(tmp_path / "70EXP", ["A", "B"])
+    monkeypatch.setattr(express_machine, "candidate_roots", lambda: [])
+    rec = SimpleNamespace(kind="express", profile_id="p", express_root=str(b), authorized_roots=[str(a)], account_dir=str(b / "A"))
+    store = SimpleNamespace(profiles=[rec], global_settings=None)
+    assert len(cloud_books.detect(store, extra=lambda: [])) == 2
+    real = express_machine.sccomp_company_count if hasattr(express_machine, "sccomp_company_count") else express_locate.sccomp_company_count
+    busy = lambda root: 0 if "69EXP" in str(root) else real(root)
+    for m in (express_machine, express_locate):
+        if hasattr(m, "sccomp_company_count"): monkeypatch.setattr(m, "sccomp_company_count", busy)
+    used = []
+    monkeypatch.setattr(cloud_books, "_apply", lambda load, roots, link, sync=None, offline=(): used.append((list(roots), list(offline))))
+    link = SimpleNamespace()
+    cloud_books.rescan(link, load=lambda: store, find=lambda s: cloud_books.detect(s, extra=lambda: []))
+    roots, offline = used[0]
+    assert len(roots) == 2 and [str(a)] == [str(r) for r in offline]   # 读不到的那个年度照旧留着，标成暂时读不到
+    import shutil
+
+    shutil.rmtree(a)                                        # 文件夹确实没了：去掉
+    used.clear()
+    cloud_books.rescan(link, load=lambda: store, find=lambda s: cloud_books.detect(s, extra=lambda: []))
+    assert [len(r) for r, _ in used] == [1] and used[0][1] == []
