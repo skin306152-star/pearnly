@@ -446,6 +446,17 @@ def run(doctype, name, document, link=None):
     # 原来不在 `retried` 里：撞一次任务就失败，单据停在「正在导入」，15 分钟后被 :func:`poll` 转成结果不明，已写进 MR.ERP 的也要人工核。
     # 用尽照旧抛出（同修前：停在「正在导入」，由巡检转结果不明）。
     values = conflicts.retried(_conclude, doctype, name, contracts.settle(outcome, contracts.retry_of(row.ledger_reason)[0]), prepared, book, company.name)
+    if values and str(values.get("ledger_reason") or "").startswith(contracts.UNKNOWN):
+        from pearnly_core.mrerp.push import recheck  # 同上，只在任务里载入
+
+        # 系统自己先去找几次（:func:`look_again`），找不到才等人
+        recheck.note(recheck.key(frappe.local.site, doctype, name), outcome, book={"connection": book["connection"], "key": book["key"]})
+        return
+    _landed(doctype, name, values, outcome, prepared, book, company, link)
+
+
+def _landed(doctype, name, values, outcome, prepared, book, company, link):
+    """记好结论以后、写进了 MR.ERP 的那几件：把用到的代码挂回单据、排一次主档整读。"""
     if values and values.get("ledger_state") in (express_contracts.WRITTEN, express_contracts.MISMATCH):
         if link is not None and (outcome.get("meta") or {}).get("codes"):
             try:
@@ -458,6 +469,58 @@ def run(doctype, name, document, link=None):
         from pearnly_erp_portal.mrerp import masters  # 主档整读那一侧在写账之后才用到（同上，用到时导入）
 
         masters.after_write(company.name)
+
+
+def look_again(doctype, name, document, link=None):
+    """（后台任务，经 `express.push.mrerp_look_again`）结果不明的这一张到 MR.ERP 列表里按单号找一次（`pearnly_core.mrerp.push.recheck`）：
+    找到就照写成的记；没有、对不上、这个单号已记在别的单上的不下结论，到点再看，看完几次照旧等人核。不自动重推。"""
+    if not mrerp.enabled():
+        return
+    from pearnly_core.mrerp.push import recheck  # 同 :func:`run`
+    from pearnly_core.mrerp.session import lock_key
+    from pearnly_core.session_lock import operator_holds
+
+    mark = recheck.key(frappe.local.site, doctype, name)
+    entry = recheck.due(mark)
+    row = _row(doctype, name, ["company", "status", "ledger_state", "ledger_reason"]) if entry else None
+    if not row or not _unknown(row) or not handles(row.company):
+        return
+    book = entry["book"]
+    lease = connections.lease(book["connection"])
+    frappe.db.commit()  # 对外请求期间不留着读视图
+    busy = bool(lease.get("username")) and operator_holds(lock_key(lease["system_url"], lease["username"]))
+    found = {"state": recheck.BUSY} if busy else recheck.look(lease, book["key"], entry["sent"])
+    if found["state"] == recheck.FOUND and _taken(found["docnum"], book["key"], doctype, name):
+        found = {"state": recheck.ABSENT}
+    if found["state"] == recheck.FOUND:
+        outcome = {"status": "success", "docnum": found["docnum"], "reason": "",
+                   "meta": {"codes": entry["sent"].get("codes"), **({"verify": found["verify"]} if found.get("verify") else {})}}
+        company = choices.company_row(row.company)
+        # 人这会儿核过了的以人的为准：锁内再核一次仍是结果不明才记
+        values = conflicts.retried(_conclude_found, doctype, name, contracts.settle(outcome), book, company.name)
+        if values:
+            prepared = prepare(doctype, name, document) if outcome["meta"]["codes"] else {}
+            _landed(doctype, name, values, outcome, prepared, book, company, link)
+    recheck.after(mark, entry, found["state"])
+
+
+def _unknown(row) -> bool:
+    return row.ledger_state == express_contracts.HELD and str(row.ledger_reason or "").startswith(contracts.UNKNOWN)
+
+
+def _conclude_found(doctype, name, values, book, company):
+    row = _row(doctype, name, ["ledger_state", "ledger_reason"], for_update=True)
+    if not row or not _unknown(row):
+        frappe.db.commit()
+        return None
+    return _conclude(doctype, name, values, {}, book, company)
+
+
+def _taken(docnum, account_set, doctype, name) -> bool:
+    """这个 MR.ERP 单号已经记在这本账套的另一张单上（采购票的单号是供应商的，可能同号）：不能再算成这一张的。"""
+    return any(frappe.get_all(kind, filters={"ledger_docnum": docnum, "ledger_book": account_set, "ledger_target": contracts.LEDGER_MRERP,  # loop-query: 几种单据各一次
+                                             **({"name": ["!=", name]} if kind == doctype else {})}, fields=["name"], limit_page_length=1)
+               for kind in DIRECTIONS)
 
 
 def _observe(connection, account_set, menus, masters):
@@ -690,6 +753,7 @@ def poll():
                 # 列出时的旧值只决定排不排：任务领取时在行锁里按现值再核一次（:func:`_claim`：仍排队中、不在导入、已提交），
                 # 列出之后被转走的这一件领不到、什么都不改
                 dispatch(doctype, row.name)
+        _look_again_later(doctype)  # loop-query: 几种单据各一次
         frappe.db.commit()
 
 
@@ -740,6 +804,20 @@ def let_go(doctype, name) -> bool:
         return False
     _set(doctype, name, {"ledger_state": express_contracts.DETACHED, "ledger_reason": contracts.DISCONNECTED, "ledger_needed": None})
     return True
+
+
+def _look_again_later(doctype):
+    """结果不明、到点该自己去找一次的排上（:func:`look_again`）；只看刚不明的那一小时。"""
+    from pearnly_core.mrerp.push import recheck
+    from pearnly_core.transaction import queue
+
+    for row in frappe.get_all(doctype, filters={"ledger_target": contracts.LEDGER_MRERP, "ledger_state": express_contracts.HELD,  # bounded: 一小时内导入过的不明单
+                                                 "ledger_reason": ["like", contracts.UNKNOWN + "%"],
+                                                 "ledger_sent_at": [">", now_datetime() - timedelta(seconds=recheck.WINDOW + JOB_TIMEOUT_SECONDS)]},
+                              fields=["name"], limit_page_length=0):
+        if recheck.due(recheck.key(frappe.local.site, doctype, row.name)):
+            queue.enqueue_once("pearnly_erp_portal.express.push.mrerp_look_again", queue="short", job_id=f"erp-mrerp-look::{doctype}::{row.name}",
+                               enqueue_after_commit=True, timeout=JOB_TIMEOUT_SECONDS, doctype=doctype, name=row.name)
 
 
 def _interrupted(doctype, name, stale):

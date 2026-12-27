@@ -66,12 +66,14 @@ def execute(receipt: Dict[str, Any], target: Dict[str, Any], secrets: Dict[str, 
 def _outcome(importer, status, reason="", docnum="", meta=None) -> Dict[str, Any]:
     defaults = importer.account_defaults
     return {"status": status, "reason": str(reason or "")[:500], "docnum": docnum, "meta": meta or {},
-            "menus": importer.observed_menus, "masters": defaults.observed if defaults else {}}
+            "menus": importer.observed_menus, "masters": defaults.observed if defaults else {},
+            **({"recheck": importer.sent} if status == "unknown" and importer.sent else {})}
 
 
 def _exception(importer, error) -> Dict[str, Any]:
     return failure.outcome(error, sent=bool(importer and importer.import_sent), menus=importer.observed_menus if importer else None,
-                         masters=importer.account_defaults.observed if importer and importer.account_defaults else None)
+                         masters=importer.account_defaults.observed if importer and importer.account_defaults else None,
+                         recheck=importer.sent if importer else None)
 
 
 def header(defaults: AccountDefaults, receipt: Dict[str, Any]) -> Dict[str, str]:
@@ -147,6 +149,7 @@ def _run(importer: MrErpImport, receipt: Dict[str, Any]) -> Dict[str, Any]:
         raise MRERPBusinessError("preview has no importable rows (xlsx rejected server-side)"
                                  + (": " + " / ".join(hints[:3]) if hints else ""))
     importer.import_sent = True
+    importer.note_sent(selmenu, number, sheet.net_billed(bills))
     raw = importer._confirm_import(form_fields, row_ids)
     already = False
     if raw != "1":

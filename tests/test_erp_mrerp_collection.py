@@ -595,6 +595,28 @@ class SwitchedOn(unittest.TestCase):
         ledger.poll()
         self.assertEqual(ENQUEUED, [])  # 失败的（含结果不明）不自动重排
 
+    def test_an_unknown_collection_found_in_mrerp_is_recorded_as_written(self):
+        """A15（12-28）：结果不明的系统自己先去收款列表里按单号找；找到照写成的记、再读一次未收发票、告诉录入的人；没有的照旧等人核。"""
+        from unittest import mock
+
+        from pearnly_core.mrerp.push import recheck
+        from pearnly_erp_portal.mrerp import contracts as mrerp_contracts
+
+        reason = mrerp_contracts.UNKNOWN + ": ERR_TECHNICAL"
+        entry = {"sent": {"number": "COL261116-AB12"}, "book": {"connection": "MC-1", "key": "15:1"}}
+        for found, wanted, told in (({"state": "absent"}, (contracts.FAILED, None, reason), []),
+                                    ({"state": "found", "docnum": "FR1116-COL261116-AB12", "verify": {"state": "ok"}},
+                                     (contracts.WRITTEN, "FR1116-COL261116-AB12", ""), ["COL261116-AB12"])):
+            collection(cash="100.00", status=contracts.FAILED, reason=reason)
+            TOLD.clear(), ENQUEUED.clear()
+            with _network(), mock.patch.object(recheck, "due", return_value=entry), mock.patch.object(recheck, "look", return_value=found), \
+                    mock.patch.object(recheck, "after") as after:
+                ledger.look_again("COL261116-AB12")
+            saved = DB.table("ERP Collection")["COL261116-AB12"]
+            self.assertEqual((saved["status"], saved.get("docnum") or None, saved["reason"]), wanted)
+            self.assertEqual((TOLD, after.call_args.args[2]), (told, found["state"]))
+            self.assertEqual([method for method, _kw in ENQUEUED], ["pearnly_erp_portal.collection.mrerp.run_read"] if told else [])
+
     def test_a_person_checks_an_unknown_collection_in_mrerp_and_records_it(self):
         """11-28 用户批准：结果不明的收款人去 MR.ERP 核对后记下：已入账记已写入 + 单号、按客户再读一次未收发票（不当场逐张填）；
         没有入账记失败「已核对，没有入账」（可撤回重录）。"""

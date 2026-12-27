@@ -1198,6 +1198,11 @@ def mrerp_run(doctype, name):
     return mrerp_push.run(doctype, name, document, link_mrerp)
 
 
+def mrerp_look_again(doctype, name):
+    """（后台任务）结果不明的单系统自己去 MR.ERP 找一次（`mrerp.push.look_again`）。"""
+    return mrerp_push.look_again(doctype, name, document, link_mrerp)
+
+
 def link_mrerp(doctype, name, company, codes, prepared, book) -> None:
     """写进 MR.ERP 后，把那边实际用的代码挂回这张单的对方与随单建的本地物料（:func:`link_party` / :func:`link_products`，与写 Express
     同一条规则），人选的单位写回物料与单据行（:func:`adopt_units`）。不挂的话主档同步认不出，会另建一件同名的（12-24 D-71）。"""

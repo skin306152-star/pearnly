@@ -28,8 +28,10 @@ def reason(error) -> str:
     return (text if text.startswith(code) else f"{code}: {text}")[:500]
 
 
-def outcome(error, *, sent, menus=None, masters=None) -> Dict[str, Any]:
+def outcome(error, *, sent, menus=None, masters=None, recheck=None) -> Dict[str, Any]:
     out = {"status": "unknown" if sent else "failed", "reason": reason(error), "menus": menus or {}, "masters": masters or {}}
+    if sent and recheck:
+        out["recheck"] = recheck  # 去哪里找这一张（`push.recheck`）
     if not sent:
         if isinstance(error, SessionLockUnavailable):
             out["again"] = again.WAIT

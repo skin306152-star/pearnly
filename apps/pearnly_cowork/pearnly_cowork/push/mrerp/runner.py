@@ -35,12 +35,12 @@ from pearnly_core.express_operator.contracts import is_operator
 from pearnly_core.mrerp.push.readback import AMOUNT_MISMATCH
 from pearnly_core.mrerp.session import lock_key
 from pearnly_core.session_lock import operator_holds
-from pearnly_core.transaction import conflicts
+from pearnly_core.transaction import conflicts, queue
 from pearnly_cowork.connections import service as connections
 from pearnly_core.express_rules.push import common
 # 一次导入的执行（纯网络）在共用层（2026-11-03 搬去，ERP 接 MR.ERP 导入直写同用一份）；本模块对外名 `execute` 照旧。
 from pearnly_core.mrerp.push.execute import execute  # noqa: F401
-from pearnly_core.mrerp.push import again
+from pearnly_core.mrerp.push import again, recheck as mrerp_recheck
 from pearnly_cowork.push import recheck
 from pearnly_cowork.push.native import service as ledger
 from pearnly_cowork.push.native.contracts import ReservationContext
@@ -83,6 +83,7 @@ def tick():
             JOIN `tabCowork ERP Connection` c ON c.name=r.connection
             WHERE r.status='pending' AND COALESCE(r.result_unknown,0)=0 AND c.adapter='mrerp'"""):
         dispatch_next(connection)  # loop-query: 有待发送 MR.ERP 记录的连接，一个租户几条
+    _look_again_later()
 
 
 def sweep():
@@ -161,9 +162,65 @@ def run(record):
         logger.error("[mrerp-push] outcome of %s not recorded after retries: status=%s docnum=%s", record,
                      outcome.get("status"), outcome.get("docnum") or "")
         return
+    # 结果不明的系统自己先去找几次（:func:`look_again`），找不到才等人；要记回这一次尝试，领取时的两样一起存
+    mrerp_recheck.note(_mark(record), outcome, fence=claim["fence"], token=claim["attempt_token"])
     if outcome.get("again"):
         return  # 连不上 / 账号正忙：同连接的下一条这会儿也一样，不接着试，由 :func:`tick` 每分钟排
     dispatch_next(row.connection)
+
+
+def _mark(record):
+    return mrerp_recheck.key(getattr(frappe.local, "site", ""), RECORD, record)
+
+
+def look_again(record):
+    """（后台任务）结果不明的这一条到 MR.ERP 列表里按单号找一次（`pearnly_core.mrerp.push.recheck`，同 ERP `mrerp.push.look_again`）：
+    找到就按这一次尝试的成功回执记（同迟到的回执）；没有、对不上、这个单号已记在别的推送上的不下结论，照旧等人核。不自动重推。"""
+    entry = mrerp_recheck.due(_mark(record))
+    row = frappe.db.get_value(RECORD, record, ["name", "status", "result_unknown", "target_json", "actor", "workspace", "client", "history",
+        "history_version", "connection", "account_key", "branch", "binding_generation", "connection_revision", "active_attempt"], as_dict=True) if entry else None
+    if not row or not row.result_unknown or row.status != "manual":
+        return
+    frappe.set_user(row.actor)
+    context, adapter, target = _context(row), ledger.trusted_adapter_context(row.connection, OWNER, 0), json.loads(row.target_json or "{}")
+    try:
+        loaded = connections.read_for_push(row.connection, row.workspace, row.client, actor=row.actor)
+        secrets = connections.credentials_for_use(loaded)
+    except (frappe.ValidationError, frappe.PermissionError):
+        frappe.db.rollback()  # 撤了权、连接停了：不去看，照旧等人核
+        frappe.clear_messages()
+        return mrerp_recheck.after(_mark(record), entry, mrerp_recheck.UNREADABLE)
+    system_url = (loaded.endpoint.get("config") or {}).get("system_url") or ""
+    frappe.db.commit()  # 放掉连接锁，之后才对外请求
+    lease = {"system_url": system_url, "username": secrets.get("username") or "", "password": secrets.get("password") or ""}
+    found = {"state": mrerp_recheck.BUSY} if account_busy(system_url, lease["username"]) else \
+        mrerp_recheck.look(lease, target.get("account_set"), entry["sent"])
+    if found["state"] == mrerp_recheck.FOUND and frappe.db.exists(RECORD, {"external_docnum": found["docnum"], "connection": row.connection,
+                                                                           "account_key": row.account_key, "name": ["!=", record]}):
+        found = {"state": mrerp_recheck.ABSENT}
+    if found["state"] == mrerp_recheck.FOUND:
+        outcome = {"status": "success", "docnum": found["docnum"], "reason": "", "meta": {"verify": found.get("verify"), "codes": entry["sent"].get("codes")}}
+        conflicts.retried(_conclude_found, record, context, adapter, entry["fence"], entry["token"], outcome)
+    mrerp_recheck.after(_mark(record), entry, found["state"])
+
+
+def _conclude_found(record, context, adapter, fence, token, outcome):
+    """人这会儿核过了、又推过了的以那边为准：锁内再核一次仍是结果不明才记。"""
+    row = frappe.db.get_value(RECORD, record, ["status", "result_unknown"], as_dict=True, for_update=True)
+    if not row or row.status != "manual" or not row.result_unknown:
+        frappe.db.commit()
+        return
+    _conclude(record, context, adapter, fence, token, outcome)
+
+
+def _look_again_later():
+    """结果不明、到点该自己去找一次的排上（:func:`look_again`）；只看刚不明的那一小时。"""
+    since = ledger.now_utc() - timedelta(seconds=mrerp_recheck.WINDOW + JOB_TIMEOUT_SECONDS)
+    for record in frappe.db.sql_list("""SELECT r.name FROM `tabCowork Push Record` r JOIN `tabCowork ERP Connection` c ON c.name=r.connection
+            WHERE r.status='manual' AND r.result_unknown=1 AND c.adapter='mrerp' AND COALESCE(r.route_device,'')='' AND r.updated_at>%s""", (since,)):
+        if mrerp_recheck.due(_mark(record)):
+            queue.enqueue_once("pearnly_cowork.push.mrerp.runner.look_again", queue="short", job_id=f"cowork-mrerp-look::{record}",
+                               enqueue_after_commit=True, timeout=JOB_TIMEOUT_SECONDS, record=record)
 
 
 def _conclude(record, context, adapter, fence, token, outcome):

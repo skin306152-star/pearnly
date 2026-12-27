@@ -432,12 +432,56 @@ def run(name):
     # 记结论（④ 按类同 A2 #16，11-28）：导入已经发出、结果在手里，撞冲突只整笔重来记结论这一段，不再导入。原来不在 `retried` 里：
     # 撞一次任务就失败，这笔停在「写入中」，15 分钟后被 :func:`poll` 转成结果不明，已写进 MR.ERP 的也要人工核。用尽照旧抛出。
     values = conflicts.retried(_conclude, name, settle(outcome, attempt))
+    if values and str(values.get("reason") or "").startswith(mrerp_contracts.UNKNOWN):
+        from pearnly_core.mrerp.push import recheck  # 同上；系统自己先去找几次（:func:`look_again`），找不到才等人
+
+        recheck.note(recheck.key(frappe.local.site, DOCTYPE, name), outcome, book={"connection": book["connection"], "key": book["key"]})
     if values and values.get("docnum"):
         request(doc.company, book, doc.customer)  # 写后余额：按这位客户再读一次未收发票
         frappe.db.commit()
     if values and values.get("status") == contracts.QUEUED:
         return  # 自动再试：还没有结论，不告诉录入的人
     push._tell(doc)
+
+
+def look_again(name):
+    """（后台任务）结果不明的这一笔到 MR.ERP 收款列表里按单号找一次：找到就照写成的记，其余照旧等人核（同 `mrerp.push.look_again`）。"""
+    if not mrerp.enabled():
+        return
+    from pearnly_core.mrerp.push import recheck
+    from pearnly_core.mrerp.session import lock_key
+    from pearnly_core.session_lock import operator_holds
+    from pearnly_core.transaction import conflicts
+
+    from pearnly_erp_portal.collection import push
+    from pearnly_erp_portal.mrerp import connection as connections
+
+    mark = recheck.key(frappe.local.site, DOCTYPE, name)
+    entry = recheck.due(mark)
+    doc = frappe.get_doc(DOCTYPE, name) if entry else None
+    if doc is None or not unknown(doc) or not handles(doc.company):
+        return
+    book = entry["book"]
+    lease = connections.lease(book["connection"])
+    frappe.db.commit()  # 对外请求期间不留着读视图
+    busy = bool(lease.get("username")) and operator_holds(lock_key(lease["system_url"], lease["username"]))
+    found = {"state": recheck.BUSY} if busy else recheck.look(lease, book["key"], entry["sent"])
+    if found["state"] == recheck.FOUND:
+        outcome = {"status": "success", "docnum": found["docnum"], "reason": "", "meta": {"verify": found.get("verify")}}
+        if conflicts.retried(_conclude_found, name, settle(outcome)):
+            request(doc.company, book_row(doc.company, book["key"]) or book, doc.customer)  # 写后余额：同 :func:`run`
+            frappe.db.commit()
+            push._tell(frappe.get_doc(DOCTYPE, name))
+    recheck.after(mark, entry, found["state"])
+
+
+def _conclude_found(name, values):
+    """人这会儿核过了的以人的为准：锁内再核一次仍是结果不明才记。"""
+    row = frappe.db.get_value(DOCTYPE, name, ["status", "reason"], as_dict=True, for_update=True)
+    if not row or not unknown(row):
+        frappe.db.commit()
+        return None
+    return _conclude(name, values)
 
 
 def unknown(doc) -> bool:
@@ -602,7 +646,24 @@ def poll():
                                          "reason": f"{mrerp_contracts.UNKNOWN}: ERR_IMPORT_INTERRUPTED"})
         elif _due(row):
             dispatch(row.name)
+    _look_again_later()
     frappe.db.commit()
+
+
+def _look_again_later():
+    """结果不明、到点该自己去找一次的排上（:func:`look_again`）；只看刚不明的那一小时。"""
+    from datetime import timedelta
+
+    from pearnly_core.mrerp.push import recheck
+    from pearnly_core.transaction import queue
+    from pearnly_erp_portal.mrerp import contracts as mrerp_contracts
+
+    for row in frappe.get_all(DOCTYPE, filters={"status": contracts.FAILED, "reason": ["like", mrerp_contracts.UNKNOWN + "%"],  # bounded: 一小时内的不明收款
+                                                 "modified": [">", now_datetime() - timedelta(seconds=recheck.WINDOW + JOB_TIMEOUT_SECONDS)]},
+                              fields=["name"], limit_page_length=0):
+        if recheck.due(recheck.key(frappe.local.site, DOCTYPE, row.name)):
+            queue.enqueue_once("pearnly_erp_portal.collection.mrerp.look_again", queue="short", job_id=f"erp-mrerp-look::{DOCTYPE}::{row.name}",
+                               enqueue_after_commit=True, timeout=JOB_TIMEOUT_SECONDS, name=row.name)
 
 
 __all__ = ["MENU_NEEDED", "READING_TEXT", "VOIDED_QUESTION", "VOIDED_TEXT", "choose_menu", "menu_needed", "ONE_METHOD", "READING", "book_row", "books", "catalog", "check_methods", "dispatch",

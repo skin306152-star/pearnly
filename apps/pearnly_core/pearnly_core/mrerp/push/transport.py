@@ -53,6 +53,7 @@ from pearnly_core.mrerp.push.preview_parse import TAGSTRIP_RE, parse_preview_for
 from pearnly_core.mrerp.push.report_parse import parse_master_report
 from pearnly_core.mrerp.push.report_parser import parse_import_report
 from pearnly_core.mrerp.push.xlsx import generator as _gen
+from pearnly_core.mrerp.push.xlsx.fmt import history_number
 from pearnly_core.mrerp.push.xlsx.fmt import printed_invoice_no
 from pearnly_core.mrerp import masters as master_rules
 from pearnly_core.mrerp.masters import UNREADABLE as MASTER_UNREADABLE
@@ -90,6 +91,7 @@ class MrErpImport:
         self._stack: Optional[ExitStack] = None
         self._last_preview_html = ""
         self.import_sent = False
+        self.sent: Dict[str, Any] = {}  # 发出的这一张去哪里找（`recheck.sent_of`）：结果不明时系统自己按它回查
         # 这次会话读到的导入页选项（导入页 → 选项 | None），调用方存下来给选择入口用。
         self.observed_menus: Dict[str, Optional[List[Dict[str, Any]]]] = {}
         # 这家公司的导入值（推送时按主档算，见 mrerp/push/defaults.py）；自建主档要的值定不下来时记下原因码。
@@ -154,6 +156,11 @@ class MrErpImport:
                              headers={"Referer": f"{self.login_url}/login/selectdb.php"}).text or ""
         return party_tax.fill(self._request, self.login_url, main, who, code, name, tax, until)
 
+    def note_sent(self, selmenu, number, total=None) -> None:
+        from pearnly_core.mrerp.push import recheck
+
+        self.sent = recheck.sent_of(self.module.listing_module, selmenu, number, total)
+
     # ---- 主入口 -------------------------------------------------------
 
     def upload_routed_batch(self, histories: List[Dict[str, Any]], mappings: Dict[str, Any], *,
@@ -213,6 +220,8 @@ class MrErpImport:
                 msg += ": " + " / ".join(hints[:3])
             raise MRERPBusinessError(msg)
         self.import_sent = True
+        if len(expected) == 1:  # 产品一次只推一张
+            self.note_sent(selmenu, expected[0], history_number(valid[0], "total_amount"))
         raw = self._confirm_import(form_fields, row_ids)
 
         success_rows, failed_rows, unknown_rows = self._classify(valid, expected, raw, idus_form, selmenu)

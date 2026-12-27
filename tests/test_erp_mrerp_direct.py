@@ -626,6 +626,70 @@ class SwitchedOn(unittest.TestCase):
             with self.assertRaises(ValueError):
                 push.resolve_unknown(PURCHASE, "PUR-1", "yes")  # 只收布尔（同 Cowork）
 
+    def look_again(self, found, entry=None, meanwhile=None, held=False, others=()):
+        """结果不明的那张自己去找一次（A15，12-28）；``found``：看到什么；``meanwhile``：看的时候单子被人改成了什么。"""
+        from unittest import mock
+
+        from pearnly_core.mrerp.push import recheck
+
+        linked, after = [], []
+        masters = types.ModuleType("pearnly_erp_portal.mrerp.masters")
+        masters.after_write = linked.append
+        entry = {"sent": {"module": "aptran", "menu": "67", "number": "IV-1", "total": "1.00", **(entry or {})}, "book": {"connection": "C1", "key": "15:1"}}
+
+        def look(_lease, account_set, sent):
+            self.assertEqual((account_set, sent["number"]), ("15:1", "IV-1"))
+            DB.table(PURCHASE)["PUR-1"].update(meanwhile or {})
+            return found
+
+        OPERATOR["held"] = held
+        self.addCleanup(OPERATOR.__setitem__, "held", False)
+        with _Module({"status": "success"}), mock.patch.object(recheck, "due", return_value=entry), mock.patch.object(recheck, "look", look), \
+                mock.patch.object(recheck, "after", side_effect=lambda _mark, _entry, state: after.append(state)), \
+                mock.patch.object(push, "_taken", return_value=bool(others)), \
+                mock.patch.dict(sys.modules, {"pearnly_erp_portal.mrerp.masters": masters}), \
+                mock.patch.object(sys.modules["pearnly_erp_portal.mrerp"], "masters", masters, create=True):
+            push.look_again(PURCHASE, "PUR-1", document)
+        saved = DB.table(PURCHASE)["PUR-1"]
+        return (saved["ledger_state"], saved.get("ledger_docnum") or "", saved.get("ledger_reason") or ""), after, linked
+
+    def test_an_unknown_result_found_in_mrerp_is_recorded_as_written(self):
+        reason, found = contracts.UNKNOWN + ": ERR_TECHNICAL", {"state": "found", "docnum": "PGIV-1", "verify": {"state": "ok"}}
+        unknown = lambda: doc(ledger_state="held", ledger_target="mrerp", ledger_reason=reason)  # noqa: E731
+        unknown()
+        self.assertEqual(self.look_again(found), (("written", "PGIV-1", ""), ["found"], ["CO-1"]))   # 同写成：排一次主档整读
+        self.assertEqual(CALLS, [])                                                                  # 只看，不再导入
+        for state in ("absent", "unreadable"):
+            unknown()
+            self.assertEqual(self.look_again({"state": state}), (("held", "", reason), [state], []))
+        unknown()
+        self.assertEqual(self.look_again(found, others=["PUR-2"]), (("held", "", reason), ["absent"], []))   # 这个单号已是另一张单的
+        unknown()
+        self.assertEqual(self.look_again(found, held=True), (("held", "", reason), ["busy"], []))            # 账号被代录占着：不去
+
+    def test_what_a_person_said_meanwhile_stands(self):
+        doc(ledger_state="held", ledger_target="mrerp", ledger_reason=contracts.UNKNOWN)
+        checked = {"ledger_state": "held", "ledger_reason": contracts.CONFIRMED_NOT_ENTERED}
+        self.assertEqual(self.look_again({"state": "found", "docnum": "PGIV-1"}, meanwhile=checked)[0], ("held", "", contracts.CONFIRMED_NOT_ENTERED))
+        self.assertEqual(self.look_again({"state": "found", "docnum": "PGIV-1"}), (("held", "", contracts.CONFIRMED_NOT_ENTERED), [], []))   # 已不是不明：不看
+
+    def test_an_unknown_result_is_noted_and_queued_when_it_is_time(self):
+        from unittest import mock
+
+        from pearnly_core.mrerp.push import recheck
+
+        doc(ledger_state="queued", ledger_target="mrerp")
+        outcome = {"status": "unknown", "reason": "x", "menus": {}, "masters": {}, "recheck": {"module": "aptran", "menu": "67", "number": "IV-1"}}
+        with _Module(outcome), mock.patch.object(recheck, "note") as note:
+            push.run(PURCHASE, "PUR-1", document)
+        self.assertEqual((note.call_args.args[0], note.call_args.args[1]["recheck"]["number"], note.call_args.kwargs["book"]["key"]),
+                         (recheck.key("erp.test", PURCHASE, "PUR-1"), "IV-1", "15:1"))
+        for due, queued in ((None, []), ({"sent": {}}, ["pearnly_erp_portal.express.push.mrerp_look_again"])):
+            ENQUEUED.clear()
+            with mock.patch.object(recheck, "due", return_value=due):
+                push.poll()
+            self.assertEqual([method for method, _kw in ENQUEUED], queued)
+
     def test_a_second_run_does_not_import_twice(self):
         doc(ledger_state="queued", ledger_target="mrerp", ledger_reason=contracts.IMPORTING)
         with _Module({"status": "success"}):

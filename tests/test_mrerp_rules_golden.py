@@ -278,6 +278,11 @@ class GoldenRules(unittest.TestCase):
                                 part[1] = part[1]["members"]
                     for out in (got["outcome"], expected["outcome"]):
                         (out.get("meta") or {}).pop("xlsx_size_bytes", None)
+                # 12-28 A15：结果不明的多带去哪里找这一张（`push.recheck`），样本是搬来时的，不含这一项
+                sent = got["outcome"].pop("recheck", None)
+                self.assertEqual(bool(sent), got["outcome"]["status"] == "unknown", name)
+                if sent:
+                    self.assertTrue(sent["module"] and sent["menu"] and sent["number"] and sent["total"], sent)
                 self.assertEqual(got, expected)
 
 

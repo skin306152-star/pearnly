@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 def execute(payload, target, secrets, system_url, today):
     """一次 MR.ERP 导入（纯网络，不碰数据库）→ {status: success|failed|unknown, reason, docnum, meta, menus}。"""
     comidyear, _, seldb = str(target.get("account_set") or "").partition(":")
-    importer = None
+    importer, histories, mappings = None, [], {}
     try:
         importer = MrErpImport(system_url=system_url, username=secrets.get("username") or "",
                                password=secrets.get("password") or "", comidyear=comidyear, seldb=seldb)
@@ -32,14 +32,14 @@ def execute(payload, target, secrets, system_url, today):
     except Exception as error:  # noqa: BLE001 — 契约：任何异常都要落到账本，不冒到队列
         if not isinstance(error, failure.KNOWN):
             logger.exception("MR.ERP push raised")
-        return _exception(importer, error)
+        return _exception(importer, error, histories, mappings)
     meta = {"elapsed_ms": result.elapsed_ms, "xlsx_size_bytes": result.xlsx_size_bytes}
     menus = importer.observed_menus
     masters = importer.account_defaults.observed if importer.account_defaults else {}
     if result.unknown:
         # 导入受理了、所选菜单里却查不到：可能已落库，不能当失败重推，也不能当成功。
         text = "; ".join(str(r) for r in result.unknown[0].reasons)[:500]
-        return {"status": "unknown", "reason": text, "meta": meta, "menus": menus, "masters": masters}
+        return {"status": "unknown", "reason": text, "meta": meta, "menus": menus, "masters": masters, "recheck": _recheck(importer, histories, mappings)}
     if result.success:
         row = result.success[0]
         if row.already_pushed:
@@ -64,6 +64,17 @@ def execute(payload, target, secrets, system_url, today):
             "menus": menus, "masters": masters}
 
 
-def _exception(importer, error):
+def _recheck(importer, histories, mappings):
+    """去哪里找这一张（`push.recheck`），连同它在 MR.ERP 里用的代码——找到以后照写成的办，要挂回产品自己的档。"""
+    if not getattr(importer, "sent", None):
+        return None
+    try:
+        return {**importer.sent, "codes": used_codes.of(histories[0], mappings)}
+    except Exception:  # noqa: BLE001 — 取不到代码只是不挂
+        return importer.sent
+
+
+def _exception(importer, error, histories=(), mappings=None):
     return failure.outcome(error, sent=bool(importer and importer.import_sent), menus=importer.observed_menus if importer else None,
-                         masters=importer.account_defaults.observed if importer and importer.account_defaults else None)
+                         masters=importer.account_defaults.observed if importer and importer.account_defaults else None,
+                         recheck=_recheck(importer, histories, mappings) if importer and importer.import_sent else None)

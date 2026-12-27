@@ -728,6 +728,36 @@ class ConclusionConflict(unittest.TestCase):
             runner.run("CWP-1")
         return calls, db
 
+    def look_again(self, found, now=None, taken=False):
+        """结果不明的自己去找一次（A15，12-28）→ (回执, 看完记的)。``now``：记结论那一刻记录的样子（人可能刚核过）。"""
+        import frappe
+
+        row = frappe._dict(self.RECORD, status="manual", result_unknown=1)
+        db = MagicMock()
+        db.get_value.side_effect = lambda doctype, name, fields, as_dict=False, for_update=False: frappe._dict(row, **(now or {})) if for_update else row
+        db.exists.return_value = taken
+        receipts, after = [], []
+        loaded = type("Loaded", (), {"endpoint": {"config": {"system_url": BASE}}})()
+        entry = {"sent": {"number": "IV-1"}, "fence": 3, "token": "tok-3"}
+        with patch.object(frappe, "db", db), patch.object(frappe, "set_user", MagicMock()), \
+                patch.object(runner.ledger, "trusted_adapter_context", lambda *a, **k: "adapter"), \
+                patch.object(runner.ledger, "ack", lambda name, **kw: receipts.append((name, kw["success"], kw["express_docnum"], kw["fence"], kw["attempt_token"]))), \
+                patch.object(runner.connections, "read_for_push", lambda *a, **k: loaded), \
+                patch.object(runner.connections, "credentials_for_use", lambda value: {"username": "u", "password": "p"}), \
+                patch.object(runner, "operator_holds", lambda key: False), patch.object(runner.mrerp_recheck, "due", return_value=entry), \
+                patch.object(runner.mrerp_recheck, "look", return_value=found), \
+                patch.object(runner.mrerp_recheck, "after", side_effect=lambda _mark, _entry, state: after.append(state)), \
+                patch("pearnly_core.transaction.conflicts._error_message", return_value=None):
+            runner.look_again("CWP-1")
+        return receipts, after
+
+    def test_an_unknown_push_found_in_mrerp_is_receipted_as_this_attempt_s_success(self):
+        found = {"state": "found", "docnum": "PGIV-1", "verify": {"state": "ok"}}
+        self.assertEqual(self.look_again(found), ([("CWP-1", True, "PGIV-1", 3, "tok-3")], ["found"]))
+        self.assertEqual(self.look_again({"state": "absent"}), ([], ["absent"]))
+        self.assertEqual(self.look_again(found, taken=True), ([], ["absent"]))                # 这个单号已是另一次推送的
+        self.assertEqual(self.look_again(found, now={"result_unknown": 0}), ([], ["found"]))    # 看的时候人核过了：以人的为准
+
     def flaky(self, times):
         import frappe
 

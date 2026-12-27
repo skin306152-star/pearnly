@@ -274,7 +274,7 @@ def execute(entry: Dict[str, Any], target: Dict[str, Any], secrets: Dict[str, st
     except Exception as error:  # noqa: BLE001 — 契约：任何异常都要落到单据上
         if not isinstance(error, failure.KNOWN):
             logger.exception("MR.ERP stock form save raised")
-        return {**_outcome("failed", menus=state["menus"]), **failure.outcome(error, sent=state["sent"], menus=state["menus"])}
+        return {**_outcome("failed", menus=state["menus"]), **failure.outcome(error, sent=state["sent"], menus=state["menus"], recheck=state.get("recheck"))}
 
 
 def _signed_out(text: str) -> bool:
@@ -375,16 +375,17 @@ def _run(session, entry, comidyear, seldb, state, today) -> Dict[str, Any]:
         return _outcome("failed", problem, menus=state["menus"], masters=state["masters"])
 
     state["sent"] = True
+    state["recheck"] = {"module": module, "menu": str(menu["idmenu"]), "number": docnum, "total": None}  # 同 `recheck.sent_of`
     page = session.request("POST", f"{module}/allsave.php", data=fields,
                            headers={"Referer": f"{base}/{module}/allform.php", "Origin": base}).text or ""
     problem = saved_problem(page)
     if problem:
         if _signed_out(page):
-            return _outcome("unknown", f"{problem}; signed out", meta=meta, menus=state["menus"], masters=state["masters"])
+            return {**_outcome("unknown", f"{problem}; signed out", meta=meta, menus=state["menus"], masters=state["masters"]), "recheck": state["recheck"]}
         return _outcome("failed", problem, meta=meta, menus=state["menus"], masters=state["masters"])
     found = _read_back(session, module, menu["idmenu"], docnum, home)
     if not found:
-        return _outcome("unknown", READBACK_NOT_FOUND, meta=meta, menus=state["menus"], masters=state["masters"])
+        return {**_outcome("unknown", READBACK_NOT_FOUND, meta=meta, menus=state["menus"], masters=state["masters"]), "recheck": state["recheck"]}
     return _outcome("success", docnum=docnum, meta={**meta, "mrerp_id": found}, menus=state["menus"],
                     masters=state["masters"])
 

@@ -158,6 +158,7 @@ class ErpDirectImportGolden(unittest.TestCase):
                 with self.subTest(push=name):
                     got = golden.run_push(site, histories, mappings, *password)
                     want = expected["push"][name]
+                    got["outcome"].pop("recheck", None)  # 12-28 A15 新加的，见 test_mrerp_rules_golden
                     self.assertEqual(got if same_zlib else _members_only(got), want if same_zlib else _members_only(want))
 
     def test_the_canonical_payload_is_plain_json(self):
