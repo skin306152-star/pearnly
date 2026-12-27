@@ -622,7 +622,7 @@ function RemoteNav({ onPick }: { onPick?: () => void }) {
 /** 这个页面是哪一端；被控端要等桥说这一版会不会。 */
 function useRemoteRole(): Role {
   const { isMobile } = useSidebar();
-  const role = remoteRole(isMobile);
+  const role = remoteRole();
   const [ready, setReady] = useState(role === "phone");
   useEffect(() => {
     let alive = true;
@@ -1207,7 +1207,7 @@ function Layout({ results, onSidebarResize }: { results: ReturnType<typeof useRe
 /** 远程控制页：两端各一页，不共用（用户 12-27：电脑是被控端，手机是控制端）。 */
 function RemotePage() {
   const { isMobile } = useSidebar();
-  const role = remoteRole(isMobile);
+  const role = remoteRole();
   if (role) return role === "host" ? <RemoteHostPage /> : <RemotePhonePage />;
   // 扫码的网址在 LINE 里、电脑浏览器里打开的：不取票（地址里还留着），换到手机浏览器打开照样能绑
   return <div className="cc-page flex flex-1 flex-col"><p className="cc-empty-line" role="status">{rc.openOnPhone}</p></div>;

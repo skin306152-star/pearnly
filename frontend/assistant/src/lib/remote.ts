@@ -10,7 +10,6 @@ import { getMethod, postMethod, RequestError, shownError, SiteError, transientEr
 import { rc } from "@/i18n";
 import type { Power, Usage } from "@/lib/remote-link";
 import { type Desktop, type DesktopResult, deviceKey, isDesktopApp, loadDesktopFeatures } from "@/lib/desktop";
-import { touchOnly } from "@/lib/touch";
 import { withReport } from "./caught";
 
 export const REMOTE_EVENT = "pearnly_remote";
@@ -35,10 +34,10 @@ export type Role = "host" | "phone" | "";
 
 const inLine = () => /\bLine\//.test(navigator.userAgent);
 
-/** 这个页面在远程控制里是哪一端：CC 桌面版是被控端；手机、平板的浏览器是控制端；电脑浏览器、LINE 里都没有。 */
-export function remoteRole(mobile: boolean): Role {
+/** 这个页面在远程控制里是哪一端：CC 桌面版是被控端；手机、平板、电脑的浏览器是控制端；LINE 里没有。 */
+export function remoteRole(): Role {
   if (isDesktopApp()) return "host";
-  return !inLine() && (mobile || touchOnly()) ? "phone" : "";
+  return inLine() ? "" : "phone";
 }
 
 /** 侧栏出不出「远程控制」：站点声明了才有；被控端还要这一版桌面版会。 */
