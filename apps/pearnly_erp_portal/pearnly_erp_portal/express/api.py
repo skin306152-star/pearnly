@@ -698,8 +698,7 @@ def resend(doctype, name, seen=None) -> bool:
             return False
         old = job["job"]
     if not push.requeue_failed(doctype, name, row, old):
-        frappe.db.rollback()  # 这会儿被人撤回、别处先交了：放掉锁
-        return False
+        return False  # 这会儿被人撤回、别处先交了：什么都没写，锁随调用方提交放开
     # 到这里提交以后就不许再从头来：不调 `retry`（它提交后直接 `push.send`，撞锁抛出去，外层整笔重来时单可能刚被人撤回，会又放回去写）。
     # 接着交的那一步自己重来，`push.send` 在锁里认得「已撤回」
     frappe.db.commit()

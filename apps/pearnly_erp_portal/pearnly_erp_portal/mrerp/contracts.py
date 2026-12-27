@@ -34,6 +34,8 @@ UNKNOWN = "mrerp.result_unknown"               # 导入受理了却查不到 / �
 RETRY = "mrerp.retry"
 # 结果不明由人去 MR.ERP 核对后说「没有入账」（同 Cowork 推送记录的 ``confirmed_not_entered``）：可以再推 / 撤回
 CONFIRMED_NOT_ENTERED = "mrerp.confirmed_not_entered"
+# 公司已改接 Express、这张还没写进 MR.ERP（`push.left_behind`，D-171）：同 Express 的「已断开」，说的是 MR.ERP
+DISCONNECTED = "mrerp.disconnected"
 # ERP 里作废以后才知道已经导入了（12-24 起自己的码，文案说 MR.ERP）；以前记的是 Express 那个码，两个都认
 VOIDED_AFTER_WRITE = "mrerp.voided_after_write"
 VOIDED = (VOIDED_AFTER_WRITE, "express.voided_after_write")

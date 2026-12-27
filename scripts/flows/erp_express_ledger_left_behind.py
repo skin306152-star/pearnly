@@ -79,7 +79,7 @@ frappe.delete_doc(choices.CHOICE, row, force=True, ignore_permissions=True)
 frappe.db.commit()
 print(json.dumps(out, ensure_ascii=False, default=str))
 """)
-    gone = ["detached", "express.disconnected", 0]
+    gone = ["detached", "mrerp.disconnected", 0]
     return [
         {"case": "答完排了件，撤回后没有件", "saved": [got["answered"], got["taken"]], "ok": got["answered"] == ["queued", "", 1] and got["taken"] == ["held", "express.withdrawn", 0]},
         {"case": "D-172：别人这时才答完，单仍是已撤回、没有件", "saved": [got["late"], got["still"]], "ok": got["late"] == [False, []] and got["still"] == got["taken"]},

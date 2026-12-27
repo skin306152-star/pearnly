@@ -2544,12 +2544,22 @@ class LinkStates(PushModule):
         电脑正在写的撤不了，结果回来：写成了记写入，没写成标已断开。已写进去的、别家公司的不动。"""
         self.company()
         statuses = self.detach_fixture()
+        # 原来写进 MR.ERP 的（结果不明、等账号）：确定没写进去的标 MR.ERP 自己的已断开；结果不明、正在导入的不动
+        mrerp = {"PUR-MU": "mrerp.result_unknown: ERR_TECHNICAL", "PUR-MI": "mrerp.importing", "PUR-MQ": "mrerp.account_busy", "PUR-ML": "mrerp.login_missing"}
+        for name, reason in mrerp.items():
+            fake.STATE.db.table("Purchase Document")[name] = {
+                "name": name, "status": "submitted", "company": "CO-1", "creation": self.AFTER, "ledger_target": "mrerp",
+                "ledger_state": "held" if name in ("PUR-MU", "PUR-ML") else "queued", "ledger_job": None, "ledger_reason": reason}
         cancelled, stopping = [], []
         with mock.patch.object(self.push.jobs, "find_by_name", lambda name: {"job": name, "status": statuses[name]}), \
                 mock.patch.object(self.push.jobs, "drop", lambda name, reason: cancelled.append((name, reason)) or {"status": "cancelled"}), \
                 mock.patch.object(self.push.jobs, "request_cancel", lambda name, reason: stopping.append((name, reason))):
             self.company(enabled=0, linked_at=None)
-            self.assertEqual(self.push.detach("CO-1"), 4)
+            self.assertEqual(self.push.detach("CO-1"), 6)
+        purchases = fake.STATE.db.table("Purchase Document")
+        gone = (E.DETACHED, "mrerp.disconnected")
+        self.assertEqual({name: (purchases[name]["ledger_state"], purchases[name]["ledger_reason"]) for name in mrerp},
+                         {"PUR-MU": ("held", mrerp["PUR-MU"]), "PUR-MI": ("queued", mrerp["PUR-MI"]), "PUR-MQ": gone, "PUR-ML": gone})
         self.assertEqual(stopping, [("J3", "disconnected")])  # 正在写的记「要撤」：这一轮没写进去就不再派
         self.assertEqual(sorted(cancelled), [("J1", "disconnected"), ("J2", "disconnected")])
         table = fake.STATE.db.table("ERP Stock Entry")

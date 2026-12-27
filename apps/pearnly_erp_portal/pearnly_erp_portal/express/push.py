@@ -1235,13 +1235,20 @@ def detach(company) -> int:
         mine = ({"warehouse": ["in", warehouses.names_of(company) or [""]]} if doctype in (STOCK, COUNT)
                 else {"company": company})
         filters = {"ledger_state": ["in", contracts.OPEN_STATES], **mine}
+        fields = ["ledger_job", *(["ledger_target"] if doctype in mrerp_push.DIRECTIONS else [])]
         skipped = []
         while True:
             names = frappe.get_all(doctype, filters={**filters, "name": ["not in", skipped or [""]]},  # bounded: 一批 POLL_MAX，改完不再命中
                                    pluck="name", order_by="modified asc", limit_page_length=POLL_MAX)
             for name in names:
-                job_name = frappe.db.get_value(doctype, name, "ledger_job")
-                job = jobs.find_by_name(job_name) if job_name else None
+                row = frappe.db.get_value(doctype, name, fields, as_dict=True) or {}
+                if row.get("ledger_target") == mrerp_contracts.LEDGER_MRERP:
+                    if mrerp_push.let_go(doctype, name):  # loop-query: 只有公司从 MR.ERP 改接过 Express 的单
+                        count += 1
+                    else:
+                        skipped.append(name)
+                    continue
+                job = jobs.find_by_name(row["ledger_job"]) if row.get("ledger_job") else None
                 if job and job["status"] in ("queued", "manual"):
                     # 回执记回单据（`job_changed`），随后改成已断开；结果不明的不撤，单据停在「结果不明」等核对
                     if jobs.drop(job["job"], jobs.DISCONNECTED)["status"] != "cancelled":  # loop-query: 一批 POLL_MAX

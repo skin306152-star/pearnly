@@ -1088,6 +1088,7 @@ Not saved: {0},Not saved: {0}
 Not voided,Not voided
 Not written to Express (disconnected),Not written to Express (disconnected)
 Not written to Express: {0},Not written to Express: {0}
+Not written to MR.ERP (disconnected),Not written to MR.ERP (disconnected)
 Note,Note
 Note is empty or too long,Note is empty or too long
 Note not found,Note not found
@@ -3141,6 +3142,7 @@ mrerp.reason.notConfigured,The company has no MR.ERP account set
 mrerp.reason.purchaseCash,MR.ERP purchases can only be entered on credit.
 mrerp.reason.resultUnknown,The result is not confirmed. Check in MR.ERP before sending again
 mrerp.reason.voidedAfterWrite,Written to MR.ERP after it was voided
+mrerp.state.detached,Not written to MR.ERP (disconnected)
 mrerp.unknown.check,Checked in MR.ERP
 mrerp.unknown.entered,Posted
 mrerp.unknown.not_entered,Not posted
