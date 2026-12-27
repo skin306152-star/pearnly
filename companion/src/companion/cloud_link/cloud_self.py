@@ -31,6 +31,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import uuid
 import zipfile
 from contextlib import contextmanager
@@ -53,7 +54,7 @@ UPGRADE_TRACE = "cc-cloud-upgrade.txt"
 TRIED = ".upgrade-tried"           # 在安装目录里：换到哪个版本的小进程起过几次（只记最近一个版本，覆盖着写）
 UPGRADE_TRIES = 2                  # 同一个版本起过这么多次小进程、起来的还是旧版：不再升，照常领单
 WRITING = ".writing-"              # 在安装目录里：正在写一张单的那份云端 CC 握着的文件（写完、退出、崩了都随之消失）
-WRITING_WAIT = 120                 # 「移除」结束别的会话里那几份之前，最多等它们写完这么多秒
+WRITING_WAIT = 12.0                # 「移除」回执之前，最多等别的会话里那份写完这么多秒（桥等回执 20 秒）
 KEEP_OLDER = 1                     # 比在跑的旧的版本目录留几个（回退用）
 _VERSION = re.compile(r"^\d{1,4}(\.\d{1,4}){2,3}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -68,6 +69,7 @@ CHECKSUM = "checksum"
 BAD_PACKAGE = "bad_package"
 FAILED = "failed"
 SCHEDULED = "scheduled"            # 删的小进程已起，本进程要退出
+BUSY = "busy"                      # 别的会话里那份云端 CC 正写着一张单：什么都没删，桥照「没移除」办，再点一次
 NOT_OURS = "not_ours"              # 目录 / 标记对不上，什么都没删
 
 
@@ -260,10 +262,6 @@ def uninstall_script(pid: int, base: Path) -> str:
         f"Wait-Process -Id {int(pid)} -ErrorAction SilentlyContinue",
         "$before = Test-Path -LiteralPath " + _ps(base),
         *removal_lines(),
-        # 结束之前先等正在写单的那份写完（刚换下来的旧会话里可能还有最后一张）：切断了账套里会留下写到一半的修复记录
-        "$waited = 0",
-        "while (($waited -lt " + str(WRITING_WAIT) + ") -and @(Get-ChildItem -LiteralPath " + _ps(base) + " -Filter " + _ps(WRITING + "*")
-        + " -Force -ErrorAction SilentlyContinue).Count) { Start-Sleep -Seconds 1; $waited++ }",
         # 会计那个会话里也有一份从这个目录起的（own_session：它只等着）：不结束它，目录删不掉、再绑定时安装脚本又当成「已在跑」
         "Get-Process -Name companion -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ([string]$_.Path).StartsWith("
         + _ps(str(base) + "\\") + ", [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue",
@@ -275,7 +273,7 @@ def uninstall_script(pid: int, base: Path) -> str:
         "$after = Test-Path -LiteralPath " + _ps(base),
         "$lnk = Test-Path -LiteralPath $p",
         "Add-Content -LiteralPath " + _ps(trace) + " -Value ((Get-Date).ToString('s') + ' marker=' + $ok + ' before=' + $before"
-        " + ' after=' + $after + ' link=' + $lnk + ' task=' + $task + ' waited=' + $waited)",
+        " + ' after=' + $after + ' link=' + $lnk + ' task=' + $task)",
         *_SESSION_SCRIPT,
         "Add-Content -LiteralPath " + _ps(trace) + " -Value ((Get-Date).ToString('s') + ' logoff=' + $leave + ' open='"
         " + (@($open | ForEach-Object { $_.ProcessName }) -join ','))",
@@ -371,13 +369,13 @@ def prune(base: Optional[Path] = None, exe=None, *, rename: Callable = os.rename
 
 @contextmanager
 def writing(base: Optional[Path] = None, exe=None):
-    """写一张单期间在安装目录里握着一个 :data:`WRITING` 文件，「移除」的小进程看到它就先等（:func:`uninstall_script`）。
+    """写一张单期间在安装目录里握着一个 :data:`WRITING` 文件（名字带进程号），「移除」看到别的进程握着的就先等（:func:`uninstall`）。
     Windows 上文件随句柄一起消失（``O_TEMPORARY``），进程崩了也不会留下。不是装在我们目录里的那份不记；记不下照常写账。"""
     base = install_base() if base is None else base
     handle, path = None, None
     try:
         if installed_dir(base, exe) is not None:
-            path = Path(base) / f"{WRITING}{uuid.uuid4().hex[:8]}"
+            path = Path(base) / f"{WRITING}{os.getpid()}-{uuid.uuid4().hex[:8]}"
             handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR | getattr(os, "O_TEMPORARY", 0))
     except OSError as exc:
         log.info("云端写单标记没记下：%s", type(exc).__name__)
@@ -390,6 +388,14 @@ def writing(base: Optional[Path] = None, exe=None):
                 path.unlink(missing_ok=True)
             except OSError as exc:
                 log.info("云端写单标记没收掉：%s", type(exc).__name__)
+
+
+def _others_writing(base: Path) -> bool:
+    """别的云端 CC（刚换下来的旧会话里那份）正写着一张单；本进程自己那张不算，它写完才退出。读不了当没有。"""
+    try:
+        return any(path.name.startswith(WRITING) and not path.name.startswith(f"{WRITING}{os.getpid()}-") for path in Path(base).iterdir())
+    except OSError:
+        return False
 
 
 def _busy(link) -> bool:
@@ -465,14 +471,24 @@ def _link_points_into(base: Path, read_target: Optional[Callable[[], str]]) -> O
 
 
 def uninstall(*, base: Optional[Path] = None, exe=None, spawn: Callable[[list], None] = spawn_detached,
-              pid: Optional[int] = None, read_link_target: Optional[Callable[[], str]] = None) -> dict:
-    """校验后起删的小进程；回 ``{code, dir, link}``（``dir`` / ``link`` 是删前回读：在不在 / 指不指向我们目录）。"""
+              pid: Optional[int] = None, read_link_target: Optional[Callable[[], str]] = None,
+              sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> dict:
+    """校验后起删的小进程；回 ``{code, dir, link}``（``dir`` / ``link`` 是删前回读：在不在 / 指不指向我们目录）。
+
+    小进程会结束目录下别的会话里的那几份：有一份正写着一张单就先等它写完，等不到回 :data:`BUSY`、什么都不删（切断了账套里会留下写到
+    一半的修复记录）。在回执之前等：回了「已安排删」人就可能马上重新连接，那时目录必须很快删掉（12-27 整批审查 C9）。"""
     base = install_base() if base is None else base
     before = {"dir": bool(base is not None and Path(base).is_dir()), "link": _link_points_into(base, read_link_target)
               if base is not None else None}
     if not ours(base, exe):
         log.info("云端卸载 · 结果=%s 目录在=%s", NOT_OURS, before["dir"])
         return {"code": NOT_OURS, **before}
+    end = clock() + WRITING_WAIT
+    while _others_writing(base):
+        if clock() >= end:
+            log.info("云端卸载 · 结果=%s（另一个会话里那份正在写单）", BUSY)
+            return {"code": BUSY, **before}
+        sleep(0.5)
     try:
         spawn(helper_command(uninstall_script(os.getpid() if pid is None else pid, base)))
     except OSError as exc:
@@ -540,7 +556,7 @@ def handle_uninstall(link, *, run: Optional[Callable[[], dict]] = None) -> Optio
     return str(result.get("code") or "")
 
 
-__all__ = ["BAD_PACKAGE", "CHECKSUM", "FAILED", "MARKER", "MARKER_TEXT", "NONE", "NOT_INSTALLED", "NOT_OURS", "SCHEDULED",
+__all__ = ["BAD_PACKAGE", "BUSY", "CHECKSUM", "FAILED", "MARKER", "MARKER_TEXT", "NONE", "NOT_INSTALLED", "NOT_OURS", "SCHEDULED",
            "STAGED", "ensure_marker", "forget_credentials", "handle_uninstall", "helper_command", "install_base", "installed_dir", "ours",
            "placed_manifest", "prune", "spawn_detached", "stage", "uninstall", "uninstall_script", "upgrade", "upgrade_script",
            "version_key"]

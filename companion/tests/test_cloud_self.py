@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from companion import tomo_bridge
 from companion.cloud_link import cloud_self, cloud_side, ctl_files
 from companion.cloud_link import tunnel_protocol as protocol
 from test_cloud_host import HOST, _FakeHost, _bridge, _host, _saved, _wait, vault  # noqa: F401 - vault 是夹具
@@ -695,13 +696,36 @@ def test_removal_ends_the_copy_in_the_other_session_before_deleting_the_folder(t
     assert "Get-Process -Name companion" in script and "$_.Path).StartsWith('" + str(tmp_path / "CC-Cloud") + "\\', " in script
 
 
-def test_removal_waits_for_a_copy_that_is_writing_before_ending_it(tmp_path):
-    """刚换下来的旧会话里那份还在写最后一张：先等它写完再结束，最多等两分钟（12-27 整批审查 C9）。"""
-    script = cloud_self.uninstall_script(7, tmp_path / "CC-Cloud")
-    waits = script.index("-Filter '" + cloud_self.WRITING + "*'")
-    assert script.index("Wait-Process -Id 7") < waits < script.index("Stop-Process -Force")
-    assert "$waited -lt " + str(cloud_self.WRITING_WAIT) in script and cloud_self.WRITING_WAIT == 120
-    assert " waited=" in script                                   # 等了多久写进目录外的记录
+def test_removal_waits_for_a_copy_that_is_writing_and_says_so_when_it_does_not_finish(tmp_path):
+    """刚换下来的旧会话里那份还在写最后一张：回执之前先等它写完；等不到什么都不删、也不说删了（12-27 整批审查 C9）。"""
+    base, exe = _layout(tmp_path)
+    now, spawned = [0.0], []
+    mark = base / (cloud_self.WRITING + "999999-ab")
+    run = dict(base=base, exe=exe, spawn=spawned.append, pid=7, clock=lambda: now[0])
+
+    def wait(seconds):
+        now[0] += seconds
+
+    def finishes(seconds):
+        now[0] += seconds
+        if now[0] >= 3:
+            mark.unlink(missing_ok=True)
+
+    mark.write_bytes(b"")
+    assert cloud_self.uninstall(**run, sleep=wait)["code"] == cloud_self.BUSY and spawned == []
+    assert cloud_self.WRITING_WAIT <= now[0] < 20                       # 桥等回执 20 秒，这边先回
+    now[0] = 0.0
+    assert cloud_self.uninstall(**run, sleep=finishes)["code"] == cloud_self.SCHEDULED and len(spawned) == 1
+    with cloud_self.writing(base, exe):                                  # 自己正写的那张不等：本进程写完才退出，小进程等着它
+        assert cloud_self.uninstall(**run, sleep=lambda _s: pytest.fail("waited for itself"))["code"] == cloud_self.SCHEDULED
+
+
+def test_a_removal_that_found_a_copy_writing_leaves_the_cloud_running(tmp_path):
+    link = _link(tmp_path)
+    assert cloud_self.BUSY not in tomo_bridge.CLOUD_REMOVED             # 桥照「云端未移除」办：连接留着，可再点
+    (link.ctl_dir / ctl_files.UNINSTALL_FILE).write_bytes(ctl_files.seal(link.session, "uninstall", {}))
+    assert cloud_self.handle_uninstall(link, run=lambda: {"code": cloud_self.BUSY, "dir": True, "link": True}) == cloud_self.BUSY
+    assert not link.quit.is_set() and not link.removed
 
 
 def test_the_writing_mark_is_there_only_while_a_sheet_is_written(tmp_path):
