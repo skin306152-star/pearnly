@@ -449,7 +449,9 @@
 		const plain = rows => (rows || []).map(({ name, idx, __islocal, ...row }) => row);  // 表格行去掉框架自己的记号
 		async function put_back(dialog, state, lost) {
 			state.scanned = lost.scanned;
-			await dialog.set_values(lost.values);
+			// 空着的数字格存的是空串：框架把空串当 0 画成「0.00」，交上去就成了「设过、0 元」；放回时用 null 才是空的
+			const blank = ([key, value]) => [key, value === "" && ["Currency", "Float", "Int"].includes(dialog.fields_dict[key]?.df.fieldtype) ? null : value];
+			await dialog.set_values(Object.fromEntries(Object.entries(lost.values).map(blank)));
 			const opening = dialog.fields_dict.opening?.grid;
 			if (opening && lost.opening) { opening.df.data = lost.opening; opening.refresh(); }
 		}
