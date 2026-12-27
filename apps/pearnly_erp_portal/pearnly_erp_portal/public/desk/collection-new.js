@@ -309,11 +309,14 @@
 		// 拍凭证时页面被系统回收也不丢填着的（`p.photo_draft`，12-28）：发票、收款方式按服务端此刻的重取，只放回人填的
 		const pack = () => ({request, company: dialog.get_value("company"), doc_date: dialog.get_value("doc_date") || "",
 			customer: dialog.get_value("customer") || "", vouchers: {...vouchers},
+			// 那一格只认搜出来过的名称：一起存着，填回来才显示名称、不是光一个编码
+			customer_name: (dialog.fields_dict.customer.seen_rows || []).find(row => row.value === dialog.get_value("customer"))?.label || "",
 			invoices: (dialog.fields_dict.invoices.grid.get_data() || []).filter(row => row.__checked || amount(row.amount))
 				.map(row => ({docnum: row.docnum, amount: row.amount, __checked: row.__checked ? 1 : 0})),
 			filled: Object.fromEntries(Object.entries(extra).map(([name, control]) => [name,
 				control.df.fieldtype === "Button" ? control.$input.text() : control.get_value()]))});
 		async function refill() {
+			if (lost.customer_name) dialog.fields_dict.customer.set_data([{value: lost.customer, label: lost.customer_name}]);
 			await dialog.set_values({company: lost.company, doc_date: lost.doc_date, customer: lost.customer});
 			const found = await p.call("pearnly_erp_portal.collection.api.api_collection_new_options",
 				{company: lost.company, day: lost.doc_date}, "POST");

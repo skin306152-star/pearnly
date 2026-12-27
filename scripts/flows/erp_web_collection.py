@@ -104,12 +104,12 @@ const button=dialog.fields_dict.methods_area.$wrapper.find('[data-fieldname^=vou
 if(button) button.click(); else new frappe.ui.FileUploader({allow_multiple:false});
 await until(()=>all('.modal.show').find(m=>m.querySelector('.file-uploader')),15000); await sleep(400);
 const file=[...document.querySelectorAll('.modal.show .file-uploader input[type=file]')].pop(), was=kept(); file.addEventListener('click',e=>e.preventDefault(),{once:true}); file.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true})); const tapped=[was,kept()];  // 点那一下就存下（D-183）
-return {edited, ownbutton: !!button, tapped};""")},
+return {edited, ownbutton: !!button, tapped, named: dialog.fields_dict.customer.$input.val()};""")},
             {"name": "页面被回收", "wait_ms": 6000, "js": "setTimeout(()=>location.reload(),0); return true;"},
             {"name": "填回来", "js": JS + CAPTURE_DRAFT + """
 const dialog=await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.customer&&cur_dialog, 25000); if(!dialog) return {error:'not reopened', kept: kept()};
 await until(()=>(dialog.fields_dict.invoices.grid.get_data()||[]).length===2, 60000); await idle(); await sleep(600);
-const out={customer: dialog.get_value('customer'), rows: (dialog.fields_dict.invoices.grid.get_data()||[]).map(r=>[r.docnum, Number(r.amount||0), !!r.__checked]),
+const out={customer: dialog.get_value('customer'), named: dialog.fields_dict.customer.$input.val(), rows: (dialog.fields_dict.invoices.grid.get_data()||[]).map(r=>[r.docnum, Number(r.amount||0), !!r.__checked]),
   cash: Number(String(dialog.fields_dict.methods_area.$wrapper.find('input[data-fieldname=cash]').val()).replace(/,/g,'')), kept: kept()};
 dialog.hide(); await sleep(600); out.left=kept(); return out;""", "shot": True},
             {"name": "新建并提交", "js": JS + _fill(params, {1: 300}, 1300)},
@@ -151,6 +151,8 @@ def judge(params, results, camera_code=None):
         {"case": "reclaimed while a voucher photo is taken: the dialog opens again with the customer, the ticked invoices, the typed amounts and the cash", "seen": seen.get("填回来"),
          "ok": seen.get("填回来", {}).get("rows") == [[first, 1000, True], [second, 250, True]] and seen["填回来"].get("cash") == 1250 and bool(seen["填回来"].get("customer"))
          and seen["填回来"].get("kept") == 1 and seen["填回来"].get("left") == 0},
+        {"case": "the customer box shows the same name as before, not only the code", "seen": [seen.get("填好去拍凭证", {}).get("named"), seen.get("填回来", {}).get("named")],
+         "ok": bool(seen.get("填回来", {}).get("named")) and seen["填回来"]["named"] == seen.get("填好去拍凭证", {}).get("named") != seen["填回来"].get("customer")},
         {"case": "the moment the camera or the file box is tapped the dialog is already kept", "seen": seen.get("填好去拍凭证", {}).get("tapped"),
          "ok": seen.get("填好去拍凭证", {}).get("tapped") == [0, 1]},
         {"case": "a valid submit closes the dialog", "seen": {k: made.get(k) for k in ("closed", "msg", "alerts")},
