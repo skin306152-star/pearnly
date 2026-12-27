@@ -261,10 +261,9 @@ class Slips(unittest.TestCase):
         self.assertEqual(len(pack.namelist()), 1 + len(NAMES))
 
     def test_nothing_matching_makes_no_archive(self):
-        from pearnly_core.exports import stepped
-        with patch.object(V, "total", lambda params, company: 0), patch.object(stepped, "enqueue") as queued, \
-                self.assertRaises(frappe.ValidationError):
-            api.api_collection_slips_download('{"date_from": "2025-01-01"}')
+        from pearnly_core.exports import service, stepped
+        with patch.object(V, "total", lambda params, company: 0), patch.object(stepped, "enqueue") as queued:
+            self.assertEqual(api.api_collection_slips_download('{"date_from": "2025-01-01"}'), service.EMPTY)  # 弹窗里说
         queued.assert_not_called()
 
     def test_the_job_carries_its_company_and_checks_it_again(self):

@@ -725,6 +725,8 @@ jobs:
         run: node --test tests/test-push-choice-suggest.cjs
       - name: Verify the shared choice dialog layout (description title, sections, material naming, original)
         run: node --test tests/test-choice-dialog.cjs
+      - name: Verify the shared export dialog (only what it shows is sent, nothing found is said in it)
+        run: node --test tests/test-export-dialog.cjs
       - name: Sign-in lands on the first permitted page or the requested one, never outside the site, and the provisioning watcher signs in again after its session is dropped
         run: |
           python3 scripts/production/test-login-routing.py

@@ -502,8 +502,8 @@ frappe.provide("frappe.pearnly");
 		void check();  // 当场就做好的（从 LINE 来的模板）不用等下一次
 	});
 	/** 导出：`method` 是导出接口。一律 POST：导出可能排后台任务（建一条导出记录），Frappe 不提交 GET 请求（10-29）。
-	 * 当场给的文件直接存；排了任务就等推送后下载。 */
-	p.export_file = async (method, args = {}) => {
+	 * 当场给的文件直接存；排了任务就等推送后下载。`accepted`：服务端收下（给了文件或排上任务）那一刻叫一次。 */
+	p.export_file = async (method, args = {}, { accepted = null } = {}) => {
 		const query = new URLSearchParams();
 		for (const [key, value] of Object.entries(args || {})) {
 			if (value === undefined || value === null || value === "") continue;
@@ -511,17 +511,22 @@ frappe.provide("frappe.pearnly");
 		}
 		const response = await fetch(`/api/method/${method}`, { credentials: "same-origin", method: "POST", body: query,
 			headers: { "X-Frappe-CSRF-Token": frappe.csrf_token, Accept: "application/json, */*" } });
-		return p.receive_file(response);
+		return p.receive_file(response, accepted);
 	};
 	/** 收一个发文件的接口的回应：是文件就存；是任务就等做好（从 LINE 打开时改给「下载」）；是报错就说原因。 */
-	p.receive_file = async (response) => {
+	p.receive_file = async (response, accepted = null) => {
 		const kind = response.headers.get("Content-Type") || "";
 		if (response.ok && !kind.includes("application/json")) {
+			accepted?.();
 			save_blob(await response.blob(), file_name(response));
 			return { status: "done" };
 		}
 		const body = await response.json().catch(window.pearnlyReported?.(() => null, "exports") || (() => null));
-		if (response.ok && body?.message?.export_job) return wait_export(body.message.export_job);
+		if (response.ok && body?.message?.export_empty) return { status: "empty" };  // 只有弹窗里选条件的导出会回（`desk/export-dialog.js`）
+		if (response.ok && body?.message?.export_job) {
+			accepted?.();
+			return wait_export(body.message.export_job);
+		}
 		frappe.msgprint({ message: p.escape(server_message(body, response.status)), indicator: "red" });
 		return { status: "failed" };
 	};

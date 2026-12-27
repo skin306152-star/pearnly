@@ -53,6 +53,17 @@ def _value(value):
     return value
 
 
+def chosen(params=None) -> dict:
+    """导出弹窗里的几格（用户 12-27：范围只由弹窗定，不带列表上的搜索与筛选）；选项同列表筛选。"""
+    from pearnly_core.exports import choices
+    from pearnly_erp_portal.express import contracts
+
+    return choices.chosen(params, {
+        "date_from": choices.DATE, "date_to": choices.DATE, "supplier": choices.TEXT, "department": choices.TEXT,
+        **{field: choices.options("Purchase Document", field) for field in ("doc_kind", "payment_status", "status")},
+        contracts.LEDGER_WORD_FIELD: contracts.FILTER_WORDS})
+
+
 def export_size(params=None):
     """导出要多少行（`pearnly_core.exports` 据此决定当场给还是排后台）：与导出同一份筛选、同一道权限，数到阈值 + 1 就停。"""
     from pearnly_core.exports import service as exports
@@ -68,7 +79,7 @@ def workbook(params=None):
     from openpyxl import Workbook
     from openpyxl.styles import Font
 
-    from pearnly_erp_portal.masters import document_department
+    from pearnly_erp_portal.masters import document_department, document_export
 
     selected = records.rows(params, limit=0)
     book = Workbook()
@@ -87,8 +98,9 @@ def workbook(params=None):
         sheet.freeze_panes = "B2" if child else "A2"
         sheets.append((sheet, columns, child))
     departments = document_department.labels(row.get("department") for row in selected)  # 部门一列印「编号 · 名称」，不出档名
-    for row in selected:
-        doc = frappe._dict(records.get(row.name))
+    children = {child: doctype for doctype, _title, child in specs if child}
+    for doc in document_export.documents("Purchase Document", [row.name for row in selected], children):
+        records.derive(doc)
         doc.department = departments.get(doc.get("department")) or ""
         for sheet, columns, child in sheets:
             for record in doc.get(child, []) if child else [doc]:

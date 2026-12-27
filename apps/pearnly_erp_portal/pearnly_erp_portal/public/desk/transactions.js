@@ -99,6 +99,7 @@
 			if (name && !frappe.utils.get_link_title("ERP Department", name)) await frappe.utils.fetch_link_title("ERP Department", name);
 		},
 		query: () => ({ filters: { company: frappe.boot.pearnly_company || "", is_active: 1 } }),
+		every: () => ({ filters: { company: frappe.boot.pearnly_company || "" } }),  // 查旧单用（导出）：停用的也列
 		value: values => values?.department || "",
 		// 建议的部门跟着仓走（12-24）：多仓公司打开表单时还没有仓，人选了仓再按它取一次建议（仓库可以绑部门；服务端存单也按这个仓取建议，
 		// 不跟的话人没见过的建议会被当成「清空过」）。部门那格还是上次建议的值才换，人改过、清空过的不动。`warehouse()` 回单上第一个仓。

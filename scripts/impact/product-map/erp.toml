@@ -1359,7 +1359,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-inventory:stock.action.export"
 where = "pearnly-inventory 页头「stock.action.export」"
-tests = ["flow:erp.exports"]
+tests = ["flow:erp.exports", "flow:erp.exports.dialog"]
 cc = ["erp_stock_guide"]
 
 [[row]]
@@ -1370,7 +1370,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-stock-card:trade.export.action"
 where = "pearnly-stock-card 页头「导出」（收发存报表：合并全部仓 / 分仓 / 汇总 / 汇总 · 分仓 × Excel / PDF；前三种照 MR.ERP，第四种 12-22 加）"
-tests = ["flow:erp.stock-card.export", "unit:tests/test_erp_stock_card_export.py"]
+tests = ["flow:erp.stock-card.export", "unit:tests/test_erp_stock_card_export.py", "flow:erp.exports.dialog"]
 cc = ["erp_stock_card_export"]
 
 [[row]]
@@ -1468,7 +1468,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-purchase:Export"
 where = "pearnly-purchase 页头「Export」"
 cc = ["erp_list_documents"]
-tests = ["flow:erp.exports"]
+tests = ["flow:erp.exports", "flow:erp.exports.dialog"]
 
 [[row]]
 id = "erp.desk.pearnly-purchase.action.Express"
@@ -1588,7 +1588,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-sales:Export"
 where = "pearnly-sales 页头「Export」"
 cc = ["erp_list_documents"]
-tests = ["flow:erp.exports"]
+tests = ["flow:erp.exports", "flow:erp.exports.dialog"]
 
 [[row]]
 id = "erp.desk.pearnly-sales.action.Express"
@@ -1662,7 +1662,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-stock-count:stock.action.export"
 where = "pearnly-stock-count 页头「stock.action.export」"
-tests = ["flow:erp.exports"]
+tests = ["flow:erp.exports", "flow:erp.exports.board"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-count.action.stock.count.close"

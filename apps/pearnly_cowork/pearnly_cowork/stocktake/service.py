@@ -314,18 +314,38 @@ def report(task_id):
     return snapshot
 
 
-def export_size(task_id):
+EXPORT_ONLY = ("uncounted", "differences")  # 导出弹窗「仅显示」的几种
+
+
+def _narrowed(snapshot, only=None, warehouse=None) -> dict:
+    """弹窗里选的「仅显示 / 仓库」（账面仓，同页面）留下的行与它们的逐笔记录。"""
+    if not (only or warehouse):
+        return snapshot
+    results = {"uncounted": ("not_counted",), "differences": ("over", "short")}.get(only)
+    said = {row["item_id"]: row["count_result"] for row in snapshot["summary"]}
+    items = [item for item in snapshot["items"]
+             if (not results or said[item["id"]] in results) and (not warehouse or item["warehouse"] == warehouse)]
+    kept = {item["id"] for item in items}
+    entries = [entry for entry in snapshot["entries"] if entry["item_id"] in kept]
+    return {**snapshot, "items": items, "entries": entries, "entry_total": len(entries),
+            "summary": [row for row in snapshot["summary"] if row["item_id"] in kept]}
+
+
+def export_size(task_id, only=None, warehouse=None):
     """Rows the export holds (items + entries), behind the same access and legacy checks as ``export``;
     ``pearnly_core.exports`` decides from it whether to answer now or in the background."""
     task = _task(task_id)
     if task.count_mode != "scan":
         fail("stocktake.legacy_task")
+    if only or warehouse:
+        found = _narrowed(report(task_id), only, warehouse)
+        return len(found["items"]) + len(found["entries"])
     items = frappe.db.sql("SELECT COUNT(*) FROM `tabCowork Stocktake Item` WHERE task=%s AND workspace=%s",
                           (task.name, task.workspace))[0][0]
     return int(items) + int(_entry_total(task))
 
 
-def export(task_id):
+def export(task_id, only=None, warehouse=None):
     """Use the full authorized locked snapshot, never the paginated preview.
 
     表头与标签按导出人的界面语言取（翻译包 `cowork.stocktake.export.*`）；取不到的回落泰文。"""
@@ -335,4 +355,4 @@ def export(task_id):
         value = _(msgid)
         if value and value != msgid:
             texts[key] = value
-    return contract(workbook, report(task_id), texts)
+    return contract(workbook, _narrowed(report(task_id), only, warehouse), texts)

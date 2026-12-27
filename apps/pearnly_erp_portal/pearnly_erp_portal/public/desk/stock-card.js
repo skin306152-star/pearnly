@@ -255,8 +255,7 @@
 					warehouse: picked.warehouse || undefined, product: picked.product || undefined,
 					conditions: p.filter_conditions(list, [])};
 			};
-			page.add_inner_button(t("trade.export.action"), () => void export_dialog(
-				fields.date_from.get_value(), fields.date_to.get_value()));
+			page.add_inner_button(t("trade.export.action"), () => void export_dialog());
 			// 这是报表：每行是一个"商品×仓库"的收发汇总，没有可删的东西。选中一行时给的是
 			// 对应的那一步 —— 打开这条汇总背后的明细（**二级页面**，这个视图字段多）。
 			// 沿用这一页自己的 `trade.` 词表（`t` 就是这个命名空间；写 stock.* 会露出键名）。
@@ -296,10 +295,11 @@
 
 		// 导出（照 MR.ERP「รายงานรับ-จ่ายสินค้า」三种：合并全部仓逐笔 / 按仓分开逐笔 / 汇总一物料一行；
 		// 另加「汇总 · 分仓」，用户 12-22；Excel / PDF）。
-		// 文件由服务端 `inventory.card_export` 出（CC 调同一个）；物料、仓库的「从 / 到」留空 = 不限，日期带入页面当前区间。
-		function export_dialog(date_from, date_to) {
+		// 文件由服务端 `inventory.card_export` 出（CC 调同一个）；物料、仓库的「从 / 到」留空 = 不限；每次打开都是本月 1 日到今天，
+		// 不带页面上的区间（它会跨登录记住，用户 12-27，共用外壳 `p.export_dialog`）。
+		function export_dialog() {
 			const warehouse = { filters: { company: frappe.boot.pearnly_company || "" } };
-			const d = p.dialog(t("trade.export.action"), [
+			return p.export_dialog({ title: t("trade.export.action"), method: api + "api_stock_card_export", args: params => params, fields: () => [
 				{ fieldtype: "Select", fieldname: "report", label: t("trade.export.report"), reqd: 1, default: "all",
 					options: [{ value: "all", label: t("trade.export.all") }, { value: "by_warehouse", label: t("trade.export.byWarehouse") },
 						{ value: "summary", label: t("trade.export.summary") },
@@ -308,9 +308,9 @@
 					options: [{ value: "xlsx", label: "Excel" }, { value: "pdf", label: "PDF" }] },
 				{ fieldtype: "Column Break" },
 				{ fieldtype: "Date", fieldname: "date_from", label: t("trade.from"), reqd: 1,
-					default: date_from || frappe.datetime.month_start() },
+					default: frappe.datetime.month_start() },
 				{ fieldtype: "Date", fieldname: "date_to", label: t("trade.to"), reqd: 1,
-					default: date_to || frappe.datetime.get_today() },
+					default: frappe.datetime.get_today() },
 				// 「从 / 到」一节两栏：手机上一栏排下来是 从、到（物料一节、仓库一节），不交错
 				{ fieldtype: "Section Break" },
 				{ fieldtype: "Link", fieldname: "product_from", options: "ERP Product", label: t("trade.export.productFrom") },
@@ -322,11 +322,7 @@
 				{ fieldtype: "Column Break" },
 				{ fieldtype: "Link", fieldname: "warehouse_to", options: "ERP Warehouse", label: t("trade.export.warehouseTo"),
 					get_query: () => warehouse },
-			], t("trade.export.action"), async values => {
-				const result = await p.export_file(api + "api_stock_card_export", values);
-				if (result?.status === "done") d.hide();
-			});
-			return d;
+			] });
 		}
 
 		function open_ledger(row, dates) {

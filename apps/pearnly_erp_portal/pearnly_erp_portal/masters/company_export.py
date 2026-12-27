@@ -26,12 +26,12 @@ def _args(company, count, build, args) -> dict:
     return {"company": str(company or ""), "count": count, "build": build, "args": dict(args or {})}
 
 
-def web(*, count, build, args=None, filename, content_type=None):
+def web(*, count, build, args=None, filename, content_type=None, refuse_empty=False):
     """网页导出接口：同 `exports.service.deliver`（小的当场回文件，大的排后台），公司定在点导出那一刻。"""
     from pearnly_core.exports import service as exports
 
     return exports.deliver(count=HERE + "count", build=HERE + "build", filename=filename, content_type=content_type,
-                           args=_args(companies.active_company(), count, build, args))
+                           refuse_empty=refuse_empty, args=_args(companies.active_company(), count, build, args))
 
 
 def deliver(company, *, count, build, args, filename, content_type) -> dict:

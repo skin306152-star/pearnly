@@ -49,6 +49,17 @@ def _value(value):
     return value
 
 
+def chosen(params=None) -> dict:
+    """导出弹窗里的几格（用户 12-27：范围只由弹窗定，不带列表上的搜索与筛选）；选项同列表筛选。"""
+    from pearnly_core.exports import choices
+    from pearnly_erp_portal.express import contracts
+
+    return choices.chosen(params, {
+        "date_from": choices.DATE, "date_to": choices.DATE, "department": choices.TEXT,
+        **{field: choices.options("ERP Sales Document", field) for field in ("doc_kind", "payment_status", "source")},
+        contracts.LEDGER_WORD_FIELD: contracts.FILTER_WORDS})
+
+
 def export_size(params=None):
     """导出要多少行（`pearnly_core.exports` 据此决定当场给还是排后台）：与导出同一份取数、同一道权限，数到阈值 + 1 就停。"""
     from pearnly_core.exports import service as exports
@@ -60,8 +71,7 @@ def workbook(params=None):
     from openpyxl import Workbook
     from openpyxl.styles import Font
 
-    from pearnly_erp_portal.masters import document_department
-    from pearnly_erp_portal.sales import access
+    from pearnly_erp_portal.masters import document_department, document_export
 
     selected = records.rows(params, limit=0)
     # 收银小票（来源=POS）不在 `ERP Sales Document` 里，不能按它的内部名去重读 —— 分开取数，
@@ -84,11 +94,16 @@ def workbook(params=None):
         sheet.freeze_panes = "B2" if child else "A2"
         sheets.append((sheet, columns, child))
     departments = document_department.labels(row.get("department") for row in selected)  # 部门一列印「编号 · 名称」，不出档名
+    children = {child: doctype for doctype, _title, child in specs if child}
+    stored = document_export.documents(DOCTYPE, [row.name for row in selected if row.get("source") != records.SOURCE_POS], children)
+    waiting = next(stored, None)  # 收银小票穿插在销售记录中间：两边都照列表的次序走
     for row in selected:
         if row.get("source") == records.SOURCE_POS:
             doc = frappe._dict(row)
+        elif waiting is not None and waiting.name == row.name:
+            doc, waiting = waiting, next(stored, None)
         else:
-            doc = frappe._dict(access.get_document(row.name).as_dict())
+            continue  # 取的途中没了
         doc.department = departments.get(doc.get("department")) or ""
         for sheet, columns, child in sheets:
             if child and row.get("source") == records.SOURCE_POS:

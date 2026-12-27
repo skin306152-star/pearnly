@@ -26,7 +26,7 @@ def ask(method, held=False, **args):
     try:
         found = frappe.get_attr(method)(**args)
         frappe.db.commit()
-        if found is None:  # 一行都没有：当场给了空表，不排后台
+        if found is None or found.get("export_empty"):  # 一行都没有：当场给了空表，或按弹窗里的条件一条都没有，不排后台
             return "empty"
         job = found["export_job"]
     except (frappe.ValidationError, frappe.PermissionError) as error:

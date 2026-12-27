@@ -161,13 +161,14 @@ def api_stock_count_close(name, review_token=None):
 
 
 @frappe.whitelist(methods=["POST"])
-def api_stock_count_export(name):
+def api_stock_count_export(name, only=None, warehouse=None):
     """小的当场回文件，大的排后台、做完推送下载（``pearnly_core.exports``，权限在排任务时和下载时各查一次）。"""
-    from pearnly_core.exports import service as exports
+    from pearnly_core.exports import choices, service as exports
 
     frappe.local.cowork_private_response = True
-    job = exports.deliver(count="pearnly_cowork.stocktake.service.export_size",
-        build="pearnly_cowork.stocktake.service.export", args={"task_id": name},
+    chosen = choices.chosen({"only": only, "warehouse": warehouse}, {"only": service.EXPORT_ONLY, "warehouse": choices.TEXT})
+    job = exports.deliver(refuse_empty=True, count="pearnly_cowork.stocktake.service.export_size",
+        build="pearnly_cowork.stocktake.service.export", args={"task_id": name, **chosen},
         filename="cowork-stocktake.xlsx", content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     make_access_log(doctype=TASK, document=name, file_type="stocktake_workbook")
     return job

@@ -157,9 +157,22 @@
 		}
 		await build_list();
 
-		// 工具栏：导出导的是**全部命中行**（不只是当前这一页）。
-		// 小的当场下载，大的排后台、做完推送后下载（`p.export_file`）。
-		page.add_inner_button(t("stock.action.export"), () => void p.export_file(`${api}api_stock_export`, query()));
+		// 导出的范围只由弹窗里的几格定，不带列表上的搜索与筛选（用户 12-27，共用外壳 `p.export_dialog`）；每次打开都是按仓库、全部
+		page.add_inner_button(t("stock.action.export"), () => void p.export_dialog({title: t("stock.action.export"),
+			method: `${api}api_stock_export`, args: params => params, fields: () => [
+				{ fieldtype: "Select", fieldname: "view", label: t("stock.field.view"), default: "position",
+					options: [{ value: "position", label: t("stock.view.position") }, { value: "product", label: t("stock.view.product") }] },
+				p.export_dialog.link("ERP Warehouse", "warehouse", t("stock.col.warehouse"),
+					{ get_query: () => ({ filters: { company: frappe.boot.pearnly_company || "" } }) }),
+				p.export_dialog.link("ERP Product", "product", t("trade.product")),
+				{ fieldtype: "Section Break" },
+				{ fieldtype: "Select", fieldname: "qty_op", label: t("stock.col.onHand"), default: "all",
+					options: [{ value: "all", label: __("All") }, ...["=", "!=", ">", "<", ">=", "<="].map(value => ({ value, label: value }))] },
+				{ fieldtype: "Column Break" },
+				// 选了比较符就要填数：空着不带的话出来的是全部
+				{ fieldtype: "Float", fieldname: "qty_value", label: t("stock.count.qty"), depends_on: "eval:doc.qty_op!=='all'",
+					mandatory_depends_on: "eval:doc.qty_op!=='all'" },
+			] }));
 		if (can_open()) page.add_inner_button(t("stock.opening.title"), () =>
 			frappe.set_route(root, "opening"));
 

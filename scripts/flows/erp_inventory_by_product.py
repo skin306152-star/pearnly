@@ -2,7 +2,7 @@
 
 - 准备：新建一件物料（最低库存 5），入库到这家公司的两个仓（3 + 1），公司合计 4 ≤ 5。
 - 页面：搜这件物料 → 按位置两行、两行状态都是低库存（按公司合计判，单看每个仓都不到 5 也一样）；
-  换「按物料」→ 一行、数量 4、没有仓库列、状态低库存；导出这一看法 → 文件里一行合计 4；点这一行 → 回到按位置、只看这件物料的两行。
+  换「按物料」→ 一行、数量 4、没有仓库列、状态低库存；导出弹窗里选按物料、这一件 → 文件里一行合计 4；点这一行 → 回到按位置、只看这件物料的两行。
 - 列表记忆（11-24）：新会话进页面不带上一格留下的搜索、看法、条件；点开物料后去库存卡、浏览器后退回来仍只看这件；
   去别的菜单再从菜单进库存，点开那件的条件不带（代人加的不跨次记住），搜索框与看法照旧。
 - 判断按列：页面读每格的字段名（列表格子的 `data-fieldname`）、导出按表头的列位置，不在整行文字里找字
@@ -82,9 +82,14 @@ def steps(params, camera_code=None):
          "await wait_rows(1); return {rows: rows(), options, view: field('view').get_value()};"},
         {"name": "导出按物料", "js": IDLE + ACTION + CAPTURE_EXPORTS + "await idle();"
          "const before=window.__exports.length; if(!await action('导出')) return {error:'no export button'};"
+         # 范围只由弹窗定（12-27）：列表上的看法与搜索不带进来，在弹窗里选按物料、这一件
+         "for(let k=0;k<40&&!(window.cur_dialog&&cur_dialog.display);k++) await new Promise(r=>setTimeout(r,250));"
+         "await new Promise(r=>setTimeout(r,600)); const opened=cur_dialog.get_value('view');"
+         f"await cur_dialog.set_values({{view:'product',product:{params['product']!r}}}); await new Promise(r=>setTimeout(r,500)); await idle();"
+         "cur_dialog.get_primary_btn().click();"
          "for(let k=0;k<80&&window.__exports.length===before;k++) await new Promise(r=>setTimeout(r,250));"
          "const got=window.__exports.length>before?window.__exports[window.__exports.length-1]:null;"
-         "return got?{status:got.status,b64:got.b64}:{error:'no export'};"},
+         "return got?{status:got.status,b64:got.b64,opened}:{error:'no export'};"},
         {"name": "点开看各仓", "js": IDLE + ROWS + "await idle();"
          "const row=[...document.querySelectorAll('.result .list-row-container')].find(e=>e.offsetParent&&!e.querySelector('.list-row-head'));"
          "if(!row) return {error:'no product row'}; (row.querySelector('.list-subject a, .list-row-col a')||row.querySelector('.list-row')||row).click();"
@@ -163,8 +168,8 @@ def judge(params, results, camera_code=None):
         lines = [line for line in lines if name in line.get("product_name", "")]
     except Exception as exc:  # noqa: BLE001 — 下载不是文件也算不通过
         lines = [{"error": repr(exc)}]
-    checks.append({"case": "the export follows the by product view", "seen": lines,
-                   "ok": export.get("status") == 200 and len(lines) == 1 and _number(lines[0].get("qty_on_hand")) == 4
+    checks.append({"case": "the export by product, chosen in the dialog (which opens on by warehouse)", "seen": lines,
+                   "ok": export.get("status") == 200 and export.get("opened") == "position" and len(lines) == 1 and _number(lines[0].get("qty_on_hand")) == 4
                    and not lines[0].get("warehouse_name")})
     return checks
 

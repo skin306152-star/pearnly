@@ -446,11 +446,15 @@ SORT_FIELDS = {
 
 
 def _view_rows(view=None, **query) -> list[dict]:
-    """按位置的命中行，或按商品合计（`view = product`；只看低库存时按商品的状态留）。"""
+    """按位置的命中行，或按商品合计（`view = product`；只看低库存时按商品的状态留，数量条件按合计后的数比）。"""
     if view != contracts.PRODUCT_VIEW:
         return _overview_rows(**query)
     only_low = query.pop("only_low", False)
-    rows = contracts.product_rows(_overview_rows(**query), cost_visible=guard.cost_visible())
+    qty_op, qty_value = query.pop("qty_op", None), query.pop("qty_value", None)
+    if qty_op and qty_value not in (None, ""):
+        query["include_zero"] = True  # 同 `_overview_rows` 的 by_qty：给了数量条件，零库存不能先被藏掉
+    rows = [row for row in contracts.product_rows(_overview_rows(**query), cost_visible=guard.cost_visible())
+            if _qty_matches(row["qty_on_hand"], qty_op, qty_value)]
     return [row for row in rows if row["status"] != "ok"] if only_low else rows
 
 

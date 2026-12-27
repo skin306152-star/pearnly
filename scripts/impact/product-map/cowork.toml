@@ -1667,7 +1667,7 @@ kind = "page-action"
 anchor = "action:cowork:pearnly-stocktake:cowork.stock.action.export"
 where = "pearnly-stocktake 页头「cowork.stock.action.export」"
 cc = ["cowork_stocktake_export"]
-tests = ["flow:cowork.exports"]
+tests = ["flow:cowork.exports", "flow:cowork.exports.board"]
 
 [[row]]
 id = "cowork.desk.pearnly-stocktake.action.cowork.stock.count.close"

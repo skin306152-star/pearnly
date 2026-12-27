@@ -37,6 +37,7 @@ LIFETIME = timedelta(hours=1)
 TIMEOUT_SECONDS = 25 * 60
 QUEUE = "default"
 HERE = "pearnly_core.exports.service."
+EMPTY = {"export_empty": 1}  # 按弹窗里的条件一条都没有
 
 
 def sync_rows() -> int:
@@ -98,12 +99,15 @@ def unpack(result, filename):
     return filename, result
 
 
-def deliver(*, count, build, args=None, filename="export.xlsx", content_type=None):
-    """导出入口调用：数行（含权限检查）→ 小的当场回文件（返回 None），大的排任务（返回 ``{"export_job": 名}``）。"""
+def deliver(*, count, build, args=None, filename="export.xlsx", content_type=None, refuse_empty=False):
+    """导出入口调用：数行（含权限检查）→ 小的当场回文件（返回 None），大的排任务（返回 ``{"export_job": 名}``）。
+    ``refuse_empty``：弹窗里选条件的导出（``desk/export-dialog.js``）一条都没有就回 :data:`EMPTY`，不出空文件。"""
     args = dict(args or {})
     from pearnly_core.exports import link
 
     size = int(frappe.get_attr(count)(**args) or 0)
+    if refuse_empty and not size:
+        return EMPTY
     if size <= sync_rows() and not link.from_line():  # LINE 里的网页存不下当场给的文件：一律排任务，做好了给地址
         name, content = unpack(frappe.get_attr(build)(**args), filename)
         respond(name, content, content_type)
@@ -299,6 +303,6 @@ def encode_filename(response):
     response.headers["Content-Disposition"] = disposition.header(current.split(";", 1)[0], name)
 
 
-__all__ = ["DEFAULT_SYNC_ROWS", "DOCTYPE", "DOWNLOAD_TYPES", "EVENT", "deliver", "download", "encode_filename", "enqueue",
+__all__ = ["DEFAULT_SYNC_ROWS", "DOCTYPE", "DOWNLOAD_TYPES", "EMPTY", "EVENT", "deliver", "download", "encode_filename", "enqueue",
            "failure_text", "give", "given", "own", "read", "ready",
            "respond", "run", "status", "sweep", "sync_rows", "unpack"]

@@ -17,7 +17,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.account.names import display_name, display_names
-from pearnly_core.exports import print_setup
+from pearnly_core.exports import choices, print_setup
 
 from pearnly_erp_portal.collection import contracts, records, texts
 from pearnly_erp_portal.masters import company as companies
@@ -28,7 +28,8 @@ GIVE_UP_SECONDS = 15  # 一张已经等了这么久还取不到就不再试：�
 # 一条收款的凭证情况：汇总表最上面的数量与每行的「凭证说明」
 ATTACHED, PARTLY_CASH, CASH_ONLY, MISSING, NOTHING = ("Transfer, {0} slips", "Transfer, {0} slips; cash part has none", "Cash, no slip",
                                                       "Transfer without a slip", "No amount received, no slip")
-CHOICES = ("date_from", "date_to", "entry_from", "entry_to", "collector", "status", "source")  # 下载弹窗里的几格
+CHOICES = {"date_from": choices.DATE, "date_to": choices.DATE, "entry_from": choices.DATE, "entry_to": choices.DATE,  # 下载弹窗里的几格
+           "collector": choices.TEXT, "status": tuple(contracts.STATUS_WORDS), "source": tuple(contracts.SOURCES)}
 INVOICE_CHUNK = 500  # 发票明细一次取几条收款的
 MONEY = '#,##0.00;-#,##0.00;""'  # 没用到的方式留空，一眼看出是哪种
 # 另两张表（列与次序同原来的「导出」）：(字段, 列头, 宽)
@@ -73,11 +74,7 @@ def _several(value) -> list:
 
 def chosen(params=None) -> dict:
     """弹窗交上来的条件：只认弹窗里看得见的几格（用户 12-27，列表上的搜索与筛选不带进来），状态、来源只认列表筛选里有的选项。"""
-    params = {key: value for key, value in (params or {}).items() if key in CHOICES and value}
-    for key, known in (("status", contracts.STATUS_WORDS), ("source", contracts.SOURCES)):
-        if any(str(value) not in known for value in _several(params.get(key))):
-            frappe.throw(_("Invalid value"))
-    return params
+    return choices.chosen(params, CHOICES)
 
 
 def selected(params=None):
