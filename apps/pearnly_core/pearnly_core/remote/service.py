@@ -209,7 +209,7 @@ def connect(binding, phone, key, after=None) -> dict:
     binding_doc = frappe.get_doc(BINDING, row.name, for_update=True)
     binding_doc.last_used_at = moment
     documents.persist(binding_doc)
-    return {"session": name, "relay": route}
+    return {"session": name, "relay": {**route, "open": access.relay_open()}}
 
 
 def _session(session, phone):
@@ -253,7 +253,7 @@ def alive(session, phone, **usage) -> dict:
     if not bound or row.status != "connected":
         return {"ok": False, "reason": rules.ended_reason(row.end_reason) if bound else "removed"}
     frappe.db.set_value(SESSION, row.name, {"alive_at": clock.now(), **rules.usage(**usage)}, update_modified=False)
-    return {"ok": True}
+    return {"ok": True, "relay": access.relay_open()}
 
 
 def end(session, phone, **usage) -> dict:

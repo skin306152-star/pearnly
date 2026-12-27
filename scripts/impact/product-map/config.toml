@@ -287,3 +287,6 @@ class = "same"
 [key.pearnly_remote_relay_token]
 class = "presence"
 secret = true
+[key.pearnly_remote_relay_usage_url]
+class = "presence"
+secret = true

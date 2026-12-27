@@ -185,7 +185,7 @@ class Connecting(Base):
         self.assertEqual(service.offer(made["session"], PHONE)["status"], "failed")  # 只给一次
         self.assertEqual(frappe.get_all(channel_documents.REQUEST), [])  # 取走即删
         self.assertEqual(service.computer(KEY)["active"]["label"], "iPhone")
-        self.assertEqual(service.alive(made["session"], PHONE, link="direct", relay_kb=3, direct_kb=900, switches=1), {"ok": True})
+        self.assertEqual(service.alive(made["session"], PHONE, link="direct", relay_kb=3, direct_kb=900, switches=1), {"ok": True, "relay": True})
 
     def test_which_way_the_bytes_went_is_kept_and_nonsense_is_not(self):
         _binding, session = self.connected()
@@ -231,6 +231,22 @@ class Connecting(Base):
         self.assertEqual(self.lease()["params"]["after"], session)  # 电脑上刚点了「断开」的那一次，由电脑拒接
         with self.assertRaises(rules.RemoteError):
             service.connect(binding, PHONE, PUBLIC, "../x")
+
+    def test_the_monthly_limit_reaches_the_phone_and_a_silent_meter_does_not_block(self):
+        binding = self.bind()
+        with mock.patch.object(access, "relay_open", lambda: False):
+            made = service.connect(binding, PHONE, PUBLIC)
+        self.assertEqual((made["relay"]["url"], made["relay"]["open"]), ("https://relay.example", False))
+        self.assertNotIn("open", self.lease()["params"]["relay"])
+        frappe.conf["pearnly_remote_relay_usage_url"] = "https://relay.example/usage"
+        kept = {}
+        cache = types.SimpleNamespace(get_value=kept.get, set_value=lambda key, value, expires_in_sec: kept.update({key: value}))
+        with mock.patch.object(frappe, "cache", cache, create=True), mock.patch.object(frappe, "logger", lambda *_a: types.SimpleNamespace(warning=lambda *_a: None), create=True):
+            with mock.patch.object(access, "_usage", side_effect=TimeoutError):
+                self.assertTrue(access.relay_open())
+            kept.clear()
+            with mock.patch.object(access, "_usage", return_value={"open": False}) as get:
+                self.assertEqual((access.relay_open(), access.relay_open(), get.call_count), (False, False, 1))
 
     def test_no_relay_means_no_entry_and_no_connection(self):
         binding = self.bind()

@@ -187,6 +187,11 @@ CHANGES = {
         (' "libadb",\n "mdns-sd",\n "prost",\n', ' "libadb",\n "mdns-sd",\n "portmapper",\n "prost",\n'),
     ],
     "crates/openuu-core/src/webrtc_p2p.rs": [
+        # 直连先用固定端口：路由器不支持自动映射时，管路由器的人可以手工放行 UDP 39482；被占着就随便用一个
+        ("        if let Ok(sock) = UdpSocket::bind(SocketAddr::new(IpAddr::V4(ip), 0)).await {",
+         "        let fixed = UdpSocket::bind(SocketAddr::new(IpAddr::V4(ip), 39482)).await;\n"
+         "        let bound_now = match fixed {\n            Ok(sock) => Ok(sock),\n            Err(_) => UdpSocket::bind(SocketAddr::new(IpAddr::V4(ip), 0)).await,\n        };\n"
+         "        if let Ok(sock) = bound_now {"),
         ("    let (stun_tx, stun_rx) = mpsc::channel(8);\n    let mut gathering = trickle.is_some();\n",
          "    let mapping = trickle.as_ref().and_then(|(socket, mid, index)| {\n"
          "        let base = socket.local_addr().ok()?;\n"

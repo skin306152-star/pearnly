@@ -1,15 +1,42 @@
 """远程控制开没开、谁此刻还能连（页面声明、两条机器通道领取请求时都问这一处）。只依赖 frappe 与本域的纯约定。"""
+import json
+import urllib.request
+
 import frappe
 
 from pearnly_core.remote import documents, rules
 
 
 API = "pearnly_core.remote.api."
+OPEN_KEY = "pearnly_remote_relay_open"
 
 
 def relay() -> dict:
     """中转的地址与令牌（站点配置，全平台一份，开通时写）。"""
     return {"url": str(frappe.conf.get("pearnly_remote_relay_url") or ""), "token": str(frappe.conf.get("pearnly_remote_relay_token") or "")}
+
+
+def _usage(url) -> dict:
+    asked = urllib.request.Request(url, headers={"Authorization": "Bearer " + relay()["token"]})
+    with urllib.request.urlopen(asked, timeout=2) as answer:
+        return json.loads(answer.read())
+
+
+def relay_open() -> bool:
+    """中转这个月还有没有额度（`infrastructure/remote-relay/meter.py`）。只在有人连接、连着报到时问，结果留 5 分钟；
+    问不到当还有：真到了硬上限，中转自己会停。"""
+    url = str(frappe.conf.get("pearnly_remote_relay_usage_url") or "")
+    if not url:
+        return True
+    kept = frappe.cache.get_value(OPEN_KEY)
+    if kept is None:
+        try:
+            kept = int(_usage(url).get("open") is not False)
+        except (OSError, ValueError, AttributeError):
+            frappe.logger("remote").warning("relay usage not read")  # 不用 log_error：它会把带令牌的局部变量写进错误日志
+            kept = 1
+        frappe.cache.set_value(OPEN_KEY, kept, expires_in_sec=300)
+    return bool(int(kept))
 
 
 def declared() -> dict:

@@ -83,7 +83,8 @@ export async function hostDisable(desk: Desktop): Promise<DesktopResult & { code
 // ── 控制端 ─────────────────────────────────────────────────────────────────
 
 export type Computer = { id: string; name: string; computer: string; version: string; bound_at: string; online: boolean; last_seen: string };
-export type Relay = { url: string; token: string };
+/** open：这个月的中转额度还有没有；没有时只许直连（握手照常经中转）。 */
+export type Relay = { url: string; token: string; open?: boolean };
 export type Offer = { ticket: string; pin: string };
 
 /** 这部手机的系统能不能看画面：要网页解码视频与音频（iPhone 系统 26 起两样才齐，安卓 Chrome 早就有）。 */
@@ -93,7 +94,7 @@ export const computers = async () => (await getMethod<Computer[]>(await api("com
 export const bind = (ticket: string) => call<{ computer: string; name: string }>("bind", { ticket });
 export const renameComputer = (computer: string, name: string) => call("rename", { computer, name });
 export const removeComputer = (computer: string) => call("remove", { computer });
-export const keepAlive = (session: string, usage?: Usage) => call<{ ok: boolean; reason?: string }>("alive", { session, ...usage });
+export const keepAlive = (session: string, usage?: Usage) => call<{ ok: boolean; reason?: string; relay?: boolean }>("alive", { session, ...usage });
 export const endSession = (session: string, usage?: Usage) => call("end", { session, ...usage });
 export const noteFile = (session: string, action: "delete" | "overwrite", path: string) => call("note", { session, action, path });
 

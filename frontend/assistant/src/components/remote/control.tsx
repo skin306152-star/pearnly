@@ -31,6 +31,7 @@ const RESUME_MS = 120_000, FIRST_MS = 20_000;
 const WAIT_MAX_MS = 5000;
 /** 连上了却一直没有画面。 */
 const PICTURE_MS = 20_000;
+const DIRECT_ONLY_MS = 15_000;
 /** 断线重连时碰到这些接着试：电脑刚睡醒、网络没恢复都会这样。别的原因（别人在控制、解绑、电脑上断开）马上停。 */
 const PASSING = new Set(["offline", "no_answer", "remote_off"]);
 
@@ -72,6 +73,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
     let timer: ReturnType<typeof setInterval> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let picture: ReturnType<typeof setTimeout> | undefined;
+    let narrow: ReturnType<typeof setTimeout> | undefined;
     let waiting = false, stopped = "", away = false;
     resuming.current = false;
     if (!had.current) failingFrom.current ||= Date.now(); // 第一次进来：从点下去算起
@@ -94,9 +96,17 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
       if (!session.current) return true;
       const unknown = new Promise<{ ok: true }>((resolve) => setTimeout(() => resolve({ ok: true }), 5000));
       const now = await Promise.race([keepAlive(session.current, mine?.usage()), unknown]).catch(withReport(() => ({ ok: true }), "remote"));
-      if (now.ok || abort.signal.aborted) return true;
+      if (now.ok || abort.signal.aborted) {
+        if ("relay" in now && now.relay === false) onlyDirect();
+        return true;
+      }
       gone(("reason" in now && now.reason) || "ended");
       return false;
+    };
+    /** 中转的月度额度用完了：等一会儿直连，还不行就停下，让人换个网络。直连着的不受影响。 */
+    const onlyDirect = () => {
+      clearTimeout(narrow);
+      narrow = setTimeout(() => mine && mine.usage().link !== "direct" && gone("no_direct"), DIRECT_ONLY_MS);
     };
     const again = async (reason: string) => {
       if (stopped || abort.signal.aborted) return;
@@ -127,6 +137,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
         had.current = true;
         setLink(mine);
         transfers.use(mine);
+        if (made.relay.open === false) onlyDirect();
         // 直接进文件、终端的不用等画面
         if (start) setPhase({ kind: "on" });
         else picture = setTimeout(() => gone("no_picture"), PICTURE_MS);
@@ -160,6 +171,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
       clearInterval(timer);
       clearTimeout(retry);
       clearTimeout(picture);
+      clearTimeout(narrow);
       const used = mine?.usage();
       mine?.close();
       // 接着连的不先结束：站点收到新的一次会自己换掉旧的，电脑也不用先关再开
