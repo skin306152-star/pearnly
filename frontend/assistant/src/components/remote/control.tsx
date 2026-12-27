@@ -5,8 +5,9 @@ import { FolderIcon, KeyboardIcon, MoreHorizontalIcon, SignalHighIcon, SignalLow
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/remote/confirm";
 import { RemoteFiles } from "@/components/remote/files";
+import { KeyButton } from "@/components/remote/key-button";
 import { GestureGuide, gesturesSeen } from "@/components/remote/gesture-guide";
-import { bindGestures, clampView, FIT, fitted, type View } from "@/components/remote/gestures";
+import { bindGestures, clampView, FIT, fitted, reveal, type Touch, type View } from "@/components/remote/gestures";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeading, DialogPortal, DialogSurface } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -35,12 +36,15 @@ const DIRECT_ONLY_MS = 15_000;
 /** 断线重连时碰到这些接着试：电脑刚睡醒、网络没恢复都会这样。别的原因（别人在控制、解绑、电脑上断开）马上停。 */
 const PASSING = new Set(["offline", "no_answer", "remote_off"]);
 
+/** 画面：还没来、来过了、等太久没来。直接进文件、终端的先连上，画面后到。 */
+type Picture = "waiting" | "seen" | "missing";
 type Phase = { kind: "connecting" | "reconnecting" | "on" } | { kind: "failed"; reason: string };
 
 export default function RemoteControl({ computer, start, onExit }: { computer: Computer; start: Panel; onExit: () => void }) {
   const [rtt, setRtt] = useState(0);
   const [phase, setPhase] = useState<Phase>({ kind: "connecting" });
   const [link, setLink] = useState<RemoteLink | null>(null);
+  const [picture, setPicture] = useState<Picture>("waiting");
   const [version, setVersion] = useState(0);
   const [since, setSince] = useState(0);
   const [turn, setTurn] = useState(0);
@@ -63,6 +67,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
     failingFrom.current = 0;
     after.current = "";
     had.current = false;
+    setPicture("waiting");
     setPhase({ kind: "connecting" });
     begin(false);
   }, [begin]);
@@ -72,7 +77,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
     let mine: RemoteLink | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    let picture: ReturnType<typeof setTimeout> | undefined;
+    let blank: ReturnType<typeof setTimeout> | undefined;
     let narrow: ReturnType<typeof setTimeout> | undefined;
     let waiting = false, stopped = "", away = false;
     resuming.current = false;
@@ -82,6 +87,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
     const drop = () => {
       mine?.close();
       setLink(null);
+      setRtt(0);
       transfers.use(null);
     };
     const gone = (reason: string) => {
@@ -127,7 +133,8 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
         session.current = after.current = made.session;
         mine = await openLink(made.offer, made.relay, {
           onPicture: () => {
-            clearTimeout(picture);
+            clearTimeout(blank);
+            setPicture("seen");
             steady();
             setPhase({ kind: "on" });
           },
@@ -143,7 +150,8 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
         if (made.relay.open === false) onlyDirect();
         // 直接进文件、终端的不用等画面
         if (start) setPhase({ kind: "on" });
-        else picture = setTimeout(() => gone("no_picture"), PICTURE_MS);
+        // 直接进文件、终端的，没有画面也不打断那边，回到桌面时才说
+        blank = setTimeout(() => (start ? setPicture((now) => (now === "seen" ? now : "missing")) : gone("no_picture")), PICTURE_MS);
         timer = setInterval(() => (steady(), void allowed()), ALIVE_MS);
       } catch (e) {
         if (abort.signal.aborted) return;
@@ -173,7 +181,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
       abort.abort();
       clearInterval(timer);
       clearTimeout(retry);
-      clearTimeout(picture);
+      clearTimeout(blank);
       clearTimeout(narrow);
       const used = mine?.usage();
       mine?.close();
@@ -188,6 +196,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
       <RemoteScreen
         name={computer.name}
         phase={phase}
+        picture={picture}
         link={link}
         version={version}
         rtt={rtt}
@@ -204,7 +213,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
 }
 
 type ScreenProps = {
-  name: string; phase: Phase; link: RemoteLink | null; version: number; rtt: number; transfers: Transfers;
+  name: string; phase: Phase; picture: Picture; link: RemoteLink | null; version: number; rtt: number; transfers: Transfers;
   /** 什么时候连上的（断线重连不重新计）。 */
   since: number;
   onExit: () => void; onRetry: () => void; onFileChange: (action: "delete" | "overwrite", path: string) => void;
@@ -213,12 +222,19 @@ type ScreenProps = {
 };
 type Panel = "" | "keyboard" | "files" | "terminal";
 
-export function RemoteScreen({ name, phase, link, version, rtt, since, transfers, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
+export function RemoteScreen({ name, phase, picture, link, version, rtt, since, transfers, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
   const [panel, setPanel] = useState<Panel>(start);
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const typing = useRef<HTMLTextAreaElement>(null);
   const view = useRef<View>(FIT);
+  /** 手指刚点在哪：画一圈，让人看见点到了（电脑的鼠标指针不在画面里）。 */
+  const [touch, setTouch] = useState<(Touch & { id: number }) | null>(null);
+  const touched = useRef<Touch["remote"] | null>(null);
+  /** 屏上按住的 Ctrl / Alt / Shift：配下一个键用完松开，那个键从屏上点、从手机键盘打都算。 */
+  const [held, setHeld] = useState(0);
+  const holding = useRef(0);
+  holding.current = held;
   const on = phase.kind === "on" && !!link;
   const failed = phase.kind === "failed";
   const moving = useSyncExternalStore(transfers.subscribe, transfers.busy);
@@ -244,7 +260,8 @@ export function RemoteScreen({ name, phase, link, version, rtt, since, transfers
     const area = { width: stage.current.clientWidth, height: stage.current.clientHeight };
     const box = fitted(area, link.size());
     Object.assign(canvas.current.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px`, transformOrigin: `${-box.x}px ${-box.y}px` });
-    place(clampView(view.current, area, link.size()));
+    const next = clampView(view.current, area, link.size());
+    place(touched.current && typing.current === document.activeElement ? reveal(next, area, link.size(), touched.current) : next);
   }, [link, place]);
 
   useEffect(() => {
@@ -252,7 +269,10 @@ export function RemoteScreen({ name, phase, link, version, rtt, since, transfers
     link.attach(canvas.current);
     const observer = new ResizeObserver(layout);
     observer.observe(stage.current);
-    const off = bindGestures(stage.current, link, () => view.current, place, () => undefined);
+    const off = bindGestures(stage.current, link, () => view.current, place, (at) => {
+      touched.current = at.remote;
+      setTouch((last) => ({ ...at, id: (last?.id ?? 0) + 1 }));
+    });
     return () => {
       observer.disconnect();
       off();
@@ -263,12 +283,23 @@ export function RemoteScreen({ name, phase, link, version, rtt, since, transfers
   // 打字：手机自己的键盘与输入法（泰文、中文组字）都照常，组好的字整段发过去
   useEffect(() => {
     if (!link || !typing.current) return;
-    const made = createImeInputController(typing.current, { isActive: () => true, onTextCommit: link.text, onKeyTap: (code) => link.key(code) });
+    const made = createImeInputController(typing.current, { isActive: () => true, onTextCommit: (text) => {
+      const code = holding.current && /^[a-z0-9]$/i.test(text) ? KEY[/\d/.test(text) ? `Digit${text}` : `Key${text.toUpperCase()}`] : undefined;
+      if (code === undefined) return link.text(text);
+      link.key(code, holding.current);
+      setHeld(0);
+    }, onKeyTap: (code) => {
+      link.key(code, holding.current);
+      setHeld(0);
+    } });
     return () => made.destroy?.();
   }, [link]);
   useEffect(() => {
     if (panel === "keyboard") typing.current?.focus({ preventScroll: true });
-    else typing.current?.blur();
+    else {
+      typing.current?.blur();
+      setHeld(0);
+    }
   }, [panel]);
 
   // 看着画面时不熄屏
@@ -314,10 +345,18 @@ export function RemoteScreen({ name, phase, link, version, rtt, since, transfers
             )}
           </Empty>
         )}
+        {on && picture !== "seen" && (
+          <Empty className="cc-remote-wait" role="status">
+            {picture === "waiting" && <Spinner />}
+            <EmptyHeader><EmptyTitle>{picture === "waiting" ? rc.connecting : rc.reason.no_picture}</EmptyTitle></EmptyHeader>
+            {picture === "missing" && <EmptyContent><Button onClick={onRetry}>{t("retry")}</Button></EmptyContent>}
+          </Empty>
+        )}
+        {on && touch && <span key={touch.id} aria-hidden="true" className="cc-remote-touch" data-kind={touch.kind} style={{ left: touch.x, top: touch.y }} onAnimationEnd={() => setTouch(null)} />}
       </div>
       {/* 键盘的落点：看不见但在页面里，点「键盘」聚焦它，手机键盘就弹出来 */}
       <Textarea ref={typing} className="cc-remote-typing" aria-label={rc.keyboard} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} rows={1} onBlur={() => setPanel((now) => (now === "keyboard" ? "" : now))} />
-      {on && panel === "keyboard" && <Keys link={link} />}
+      {on && panel === "keyboard" && <Keys link={link} held={held} setHeld={setHeld} />}
       </div>
       {!failed && (
         <div role="toolbar" aria-label={rc.title} className="cc-remote-bar">
@@ -362,7 +401,8 @@ function LinkQuality({ rtt, since }: { rtt: number; since: number }) {
   const time = `${seconds >= 3600 ? `${Math.floor(seconds / 3600)}:` : ""}${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;
   return (
     <span className="cc-remote-quality">
-      <Icon aria-label={`${rc.link.title} ${word}`} role="img" />
+      {/* 还没量到（刚连上）：先空着位置，不显示成良好 */}
+      <Icon aria-label={`${rc.link.title} ${word}`} role="img" className={rtt ? undefined : "invisible"} />
       <span>{time}</span>
     </span>
   );
@@ -389,8 +429,7 @@ function useLandscape() {
 }
 
 /** 手机键盘上没有的键。Ctrl / Alt / Shift 点一下按住，配下一个键用完松开。 */
-function Keys({ link }: { link: RemoteLink }) {
-  const [held, setHeld] = useState(0);
+function Keys({ link, held, setHeld }: { link: RemoteLink; held: number; setHeld: React.Dispatch<React.SetStateAction<number>> }) {
   const tap = (code: number) => {
     link.key(code, held);
     setHeld(0);
@@ -402,7 +441,7 @@ function Keys({ link }: { link: RemoteLink }) {
         <Button key={name} size="xs" variant="secondary" aria-pressed={!!(held & MOD[name])} onClick={() => setHeld((now) => now ^ MOD[name])}>{REMOTE_KEYS[name]}</Button>
       ))}
       {!!held && ["A", "C", "V", "X", "Z", "S"].map((letter) => <Button key={letter} size="xs" onClick={() => tap(KEY[`Key${letter}`])}>{letter}</Button>)}
-      {REMOTE_KEYS.screen.map(([label, code]) => KEY[code] !== undefined && <Button key={code} size="xs" variant="secondary" onClick={() => tap(KEY[code])}>{label}</Button>)}
+      {REMOTE_KEYS.screen.map(([label, code]) => KEY[code] !== undefined && <KeyButton key={code} label={label} repeat={/^Arrow|^Delete$|^Tab$/.test(code)} onPress={() => tap(KEY[code])} />)}
     </div>
   );
 }

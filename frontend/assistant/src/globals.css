@@ -957,6 +957,9 @@
   --cc-remote-progress-w: 280px;  /* CC 自定：远程控制组件下载进度条最宽 */
   --cc-remote-row-h: 60px;        /* CC 自定：设备、文件列表加载时一行占位的高 */
   --cc-remote-transfers-h: 240px; /* CC 自定：文件里「正在传」那一块最高，再多就在里面滚 */
+  --cc-remote-touch: 40px;        /* CC 自定：远程画面上点按位置那一圈的直径 */
+  --cc-remote-touch-line: 2px;    /* CC 自定：那一圈的线宽 */
+  --cc-remote-touch-time: 350ms;  /* CC 自定：那一圈散开多久 */
   --cc-remote-stage-bg: #000000;  /* CC 自定：远程画面四周的底色（同视频播放器） */
   --cc-task-skeleton-h: 80px;     /* 现有值·CC 自定：定时任务列表加载时一张占位卡的高（B4 补登） */
   /* 提示框的小箭头（components/ui/tooltip.tsx，B2 补登：组件库模板带的 10 的方块转 45° 露出一角） */
@@ -3103,10 +3106,14 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   .cc-remote-camera > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .cc-remote-camera > :not(video) { position: relative; }
   .cc-remote-camera > .cc-spinner { color: var(--cc-remote-qr-bg); }
-  .cc-remote-screen { position: fixed; inset: 0; z-index: var(--cc-z-sheet); display: flex; flex-direction: column; height: var(--cc-viewport-h); background: var(--cc-bg-app); color: var(--cc-ink); }
+  .cc-remote-screen { position: fixed; inset: var(--cc-vvtop) 0 auto; z-index: var(--cc-z-sheet); display: flex; flex-direction: column; height: var(--cc-viewport-h); background: var(--cc-bg-app); color: var(--cc-ink); }
   .cc-remote-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--cc-remote-stage-bg); touch-action: none; user-select: none; }
   .cc-remote-stage > canvas { position: absolute; }
   .cc-remote-stage > canvas[hidden] { display: none; }
+  /* 点按的位置：点一下是一圈散开，长按到了是一圈停一下 */
+  .cc-remote-touch { position: absolute; width: var(--cc-remote-touch); height: var(--cc-remote-touch); margin: calc(var(--cc-remote-touch) / -2) 0 0 calc(var(--cc-remote-touch) / -2); border: var(--cc-remote-touch-line) solid var(--cc-remote-qr-bg); border-radius: 50%; background: color-mix(in srgb, var(--cc-remote-stage-bg) 25%, transparent); pointer-events: none; animation: cc-remote-touch var(--cc-remote-touch-time) var(--cc-ease-out) both; }
+  .cc-remote-touch[data-kind="hold"] { animation-duration: calc(var(--cc-remote-touch-time) * 2); }
+  @keyframes cc-remote-touch { from { opacity: 1; transform: scale(0.4); } to { opacity: 0; transform: scale(1); } }
   .cc-remote-wait { position: absolute; inset: 0; border: 0; border-radius: 0; background: var(--cc-bg-app); touch-action: auto; }
   /* 重连时留着最后一帧，上面盖一层 */
   .cc-remote-wait[data-over] { background: color-mix(in srgb, var(--cc-bg-app) 85%, transparent); }

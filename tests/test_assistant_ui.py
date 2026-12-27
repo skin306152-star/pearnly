@@ -706,6 +706,43 @@ assert.equal(withNotices([user], [notice])[1], withNotices([user], [notice])[1])
 g.done();
 """)
 
+    def test_remote_gestures_double_tap_and_keep_the_tapped_place_visible(self):
+        # 远程控制（ADR-030）：Windows 只按两下的距离认双击，手指第二下偏一点也要点在第一下的位置；离得远的是两次单击。
+        # 放大着点了靠下的输入框，手机键盘把画面变矮时，点过的地方要还看得见。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { bindGestures, clampView, fitted, reveal } from "@/components/remote/gestures";
+
+const on: Record<string, (e: any) => void> = {};
+const stage: any = { clientWidth: 400, clientHeight: 800, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, top: 0 }),
+  addEventListener: (name: string, run: any) => { on[name] = run; }, removeEventListener() {} };
+const screen = { width: 1920, height: 1080 };
+const clicks: any[] = [], touches: any[] = [];
+const link: any = { size: () => screen, click: (x: number, y: number, button: string, count: number) => clicks.push([x, y, button, count]) };
+bindGestures(stage, link, () => ({ scale: 1, x: 0, y: 0 }), () => {}, (touch) => touches.push(touch));
+const tap = (x: number, y: number, at: number) => {
+  const e = { pointerId: 1, clientX: x, clientY: y, preventDefault() {} };
+  on.pointerdown({ ...e, type: "pointerdown", timeStamp: at });
+  on.pointerup({ ...e, type: "pointerup", timeStamp: at + 40 });
+};
+tap(200, 400, 1000); tap(212, 392, 1200);
+assert.deepEqual([clicks[1][0], clicks[1][1], clicks[1][3]], [clicks[0][0], clicks[0][1], 2]);
+assert.deepEqual(touches[1].remote, { x: clicks[0][0], y: clicks[0][1] });
+tap(100, 400, 5000); tap(300, 400, 5200);
+assert.equal(clicks[3][3], 1); assert.notEqual(clicks[3][0], clicks[2][0]);
+
+const before = { width: 400, height: 800 }, after = { width: 400, height: 350 };
+const view = clampView({ scale: 4, x: -600, y: -1200 }, before, screen);
+const point = { x: 960, y: 1000 };
+const base = fitted(after, screen), moved = reveal(clampView(view, after, screen), after, screen, point);
+const y = (base.y + (point.y / screen.height) * base.height) * moved.scale + moved.y;
+const x = (base.x + (point.x / screen.width) * base.width) * moved.scale + moved.x;
+assert.ok(y > 0 && y < after.height && x > 0 && x < after.width, `${x},${y}`);
+assert.equal(moved.scale, 4);
+(globalThis as any).done();
+""")
+
     def test_hover_scroll_waits_measures_and_snaps_back(self):
         # 悬停约 150ms 后量：超出多少（加上原有右端渐隐）就滚多少，每秒 40px、至少 0.3s；离开立即回到开头；
         # 放得下的不滚；减少动态效果、触屏、按着键拖进来、行里开着输入框都不滚。

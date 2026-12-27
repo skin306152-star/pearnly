@@ -1,0 +1,20 @@
+# 只开 443：证书走 TLS-ALPN，不需要 80
+{
+	auto_https disable_redirects
+	admin off
+}
+{$RELAY_HOST} {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	handle /usage {
+		reverse_proxy relay:9180
+	}
+	handle {
+		reverse_proxy relay:3340 {
+			flush_interval -1
+		}
+	}
+}

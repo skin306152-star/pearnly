@@ -40,14 +40,33 @@ export function toScreen(point: Point, view: View, area: Box, screen: Box): Poin
   return { x: at(point.x, view.x, base.x, base.width, screen.width), y: at(point.y, view.y, base.y, base.height, screen.height) };
 }
 
-export function bindGestures(stage: HTMLElement, link: RemoteLink, get: () => View, set: (view: View) => void, onTap: () => void): () => void {
+/** 电脑屏幕上的位置此刻在那块地方的哪里（toScreen 反过来）。 */
+function fromScreen(point: Point, view: View, area: Box, screen: Box): Point {
+  const base = fitted(area, screen);
+  return {
+    x: (base.x + (point.x / Math.max(1, screen.width)) * base.width) * view.scale + view.x,
+    y: (base.y + (point.y / Math.max(1, screen.height)) * base.height) * view.scale + view.y,
+  };
+}
+
+const EDGE_PX = 48;
+/** 把电脑上的这一点挪进看得见的地方：放大着点了输入框，手机键盘弹出来把画面变矮时，输入框不被挤出去。 */
+export function reveal(view: View, area: Box, screen: Box, point: Point): View {
+  const at = fromScreen(point, view, area, screen);
+  const into = (value: number, room: number) => Math.min(Math.max(value, Math.min(EDGE_PX, room / 2)), Math.max(room - EDGE_PX, room / 2)) - value;
+  return clampView({ ...view, x: view.x + into(at.x, area.width), y: view.y + into(at.y, area.height) }, area, screen);
+}
+
+export type Touch = { x: number; y: number; kind: "tap" | "hold"; /** 电脑屏幕上的位置 */ remote: Point };
+
+export function bindGestures(stage: HTMLElement, link: RemoteLink, get: () => View, set: (view: View) => void, onTouch: (touch: Touch) => void): () => void {
   const fingers = new Map<number, Point>();
   let mode: "idle" | "pending" | "scroll" | "pan" | "armed" | "drag" | "two" = "idle";
   let start: Point = { x: 0, y: 0 };
   let anchor: Point = { x: 0, y: 0 };
   let pinch = { gap: 0, middle: { x: 0, y: 0 }, view: FIT, kind: "" as "" | "zoom" | "scroll" };
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let tapped = { at: 0, x: 0, y: 0 };
+  let tapped = { at: 0, x: 0, y: 0, anchor };
 
   const area = (): Box => ({ width: stage.clientWidth, height: stage.clientHeight });
   const local = (e: PointerEvent): Point => {
@@ -90,6 +109,7 @@ export function bindGestures(stage: HTMLElement, link: RemoteLink, get: () => Vi
     timer = setTimeout(() => {
       if (mode !== "pending") return;
       mode = "armed";
+      onTouch({ ...start, kind: "hold", remote: anchor });
       navigator.vibrate?.(12);
     }, LONG_MS);
   };
@@ -145,9 +165,11 @@ export function bindGestures(stage: HTMLElement, link: RemoteLink, get: () => Vi
     const at = local(e);
     if (mode === "pending" && e.type === "pointerup") {
       const twice = e.timeStamp - tapped.at < DOUBLE_MS && Math.hypot(at.x - tapped.x, at.y - tapped.y) < DOUBLE_PX;
-      tapped = twice ? { at: 0, x: 0, y: 0 } : { at: e.timeStamp, x: at.x, y: at.y };
-      link.click(anchor.x, anchor.y, "left", twice ? 2 : 1);
-      onTap();
+      // Windows 只认两下落在几个像素以内的双击：手指第二下总会偏一点，按第一下的位置点
+      const to = twice ? tapped.anchor : anchor;
+      tapped = twice ? { at: 0, x: 0, y: 0, anchor } : { at: e.timeStamp, x: at.x, y: at.y, anchor };
+      link.click(to.x, to.y, "left", twice ? 2 : 1);
+      onTouch({ ...start, kind: "tap", remote: to });
     } else if (mode === "armed" && e.type === "pointerup") link.click(anchor.x, anchor.y, "right");
     else letGo();
     fingers.delete(e.pointerId);

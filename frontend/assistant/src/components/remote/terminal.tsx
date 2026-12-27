@@ -5,6 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 import { XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { KeyButton } from "@/components/remote/key-button";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { rc, REMOTE_KEYS, t } from "@/i18n";
@@ -86,7 +87,7 @@ export default function RemoteTerminal({ link, hidden, onClose }: { link: Remote
       )}
       <div ref={box} className="cc-remote-term" />
       <div className="cc-remote-keys" onPointerDown={(e) => e.preventDefault()}>
-        {REMOTE_KEYS.terminal.map(([label, code]) => <Button key={label} size="xs" variant="secondary" disabled={!link} onClick={() => pipe.current?.write(code)}>{label}</Button>)}
+        {REMOTE_KEYS.terminal.map(([label, code]) => <KeyButton key={label} label={label} repeat={/\[[A-D]$/.test(code)} disabled={!link} onPress={() => pipe.current?.write(code)} />)}
       </div>
     </section>
   );
