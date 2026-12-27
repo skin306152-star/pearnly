@@ -158,6 +158,7 @@ VK = {"ENTER": 0x0D, "RETURN": 0x0D, "TAB": 0x09, "ESC": 0x1B, "ESCAPE": 0x1B, "
       "PGDN": 0x22, "PAGE_DOWN": 0x22, "NEXT": 0x22, "SPACE": 0x20, "SHIFT": 0x10, "CTRL": 0x11, "CONTROL": 0x11,
       "ALT": 0x12}
 VK.update({f"F{i}": 0x6F + i for i in range(1, 13)})
+VK_NUMPAD0 = 0x60  # 小键盘的 0，往后到 9：哪种输入法都出数字；主键区的数字键在泰文输入法下出泰文字母（12-27 测试机 2）
 VK_CAPITAL = 0x14  # 大写锁定（只读它的开关状态，不发这个键）
 # 要带「扩展键」标记，否则 NumLock 开着时 Home 打出 7、Insert 打出 0（试点实测）
 EXTENDED = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E}
@@ -554,7 +555,7 @@ class WindowsDesk:
         """按一个数字键（按下 + 抬起），不是送一个字。"""
         if len(digit) != 1 or not digit.isascii() or not digit.isdigit():
             raise Refused(f"not a digit: {digit!r}")
-        self._tap(ord(digit))
+        self._tap(VK_NUMPAD0 + int(digit))
 
     def key_combo(self, text: str, repeat: int = 1) -> None:
         parts = [p for p in text.replace(" ", "+").split("+") if p]

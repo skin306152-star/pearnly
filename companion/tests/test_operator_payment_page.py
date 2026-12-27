@@ -83,7 +83,7 @@ def test_only_the_kinds_walked_through_in_express_are_open_in_the_shipped_recipe
     """现购、现销连同「断了按单号补完」12-26 真机都走通了才开（主会话 12-26）；别的单种没走过，不许混进来，补完也不许比录的多。"""
     page = R.load().payment_page
     assert page["forms"] == page["resume"] == frozenset({"HP", "HS"})
-    assert page["banked"] == frozenset({"HP"})   # 挂银行户头的：现销没走过，走通才许加（主会话 12-26）
+    assert page["banked"] == frozenset({"HP", "HS"})   # 挂银行户头的：现购 12-26、现销 12-27 真机走通
     assert payment.allowed("HP") and payment.allowed("HS") and not any(payment.allowed(kind) for kind in ("RR", "IV", "SR", "GR", "", None))
 
 
@@ -372,7 +372,22 @@ def test_only_one_plain_digit_can_be_pressed(digit):
     desk.press_digit("3")
     with pytest.raises(Refused):
         desk.press_digit(digit)
-    assert sent == [0x33]
+    assert sent == [0x63]
+
+
+@pytest.mark.parametrize("front", [False, True])
+def test_a_digit_key_is_a_digit_under_the_thai_keyboard_too(front):
+    """录过泰文码（客户、物料）后 Express 停在泰文输入法：主键区的 0 打出「จ」，查找框里没有序号（12-27 测试机 2）。小键盘那排哪种输入法都是数字。"""
+    from companion.express_operator.bg_desk import BackgroundDesk
+    from companion.express_operator.win32_desk import WindowsDesk
+
+    sent = []
+    kind, press = (WindowsDesk, "_tap") if front else (BackgroundDesk, "_press")
+    desk = kind.__new__(kind)
+    setattr(desk, press, sent.append)
+    for digit in "0123456789":
+        desk.press_digit(digit)
+    assert sent == list(range(0x60, 0x6A))
 
 
 def test_money_cells_need_one_clear_row():

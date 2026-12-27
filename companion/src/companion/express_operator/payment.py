@@ -129,7 +129,7 @@ def settle(account_dir, payload: Dict) -> Tuple[Dict, Optional[Tuple[str, str]]]
     seq = _sequence(account_dir, found.doctype, found.prefix)
     if not seq:
         return payload, ("OPERATOR_UNSUPPORTED", f"payment method {found.prefix!r} cannot be picked in the Express list by its sequence number")
-    if found.bank and not allowed(found.doctype, "banked"):   # 挂户头的多写一行银行流水：这种单没走通过就不开（12-26 只走通了现购）
+    if found.bank and not allowed(found.doctype, "banked"):   # 挂户头的多写一行银行流水：这种单没走通过就不开（现购 12-26、现销 12-27 走通）
         return payload, ("OPERATOR_UNSUPPORTED", f"payment method {found.prefix!r} has a bank account, not proven for {found.doctype}")
     return {**payload, PAY_METHOD_KEY: {**payload[PAY_METHOD_KEY], "account": found.account, "bank": found.bank, "seq": seq,
                                        "is_cash": found.account == account_rules.default_account(account_dir, "ACCNUM00")}}, None

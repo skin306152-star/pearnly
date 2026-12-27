@@ -25,7 +25,7 @@ from typing import Dict, List, Optional
 
 from .desk import Hung, Refused
 from .echo_keys import EchoKeys
-from .win32_desk import IS_WIN, SHOT_SIZE, TH_LAYOUT, VK, WindowsDesk, button_command, png
+from .win32_desk import IS_WIN, SHOT_SIZE, TH_LAYOUT, VK, VK_NUMPAD0, WindowsDesk, button_command, png
 
 if IS_WIN:
     from ctypes import wintypes as W
@@ -51,7 +51,8 @@ WM_NCACTIVATE = 0x0086
 WM_INPUTLANGCHANGEREQUEST, LANG_THAI = 0x0050, 0x041E
 WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK, MK_LBUTTON, SC_CLOSE = 0x0201, 0x0202, 0x0203, 0x0001, 0xF060
 EM_SETSEL, CB_SETEDITSEL = 0x00B1, 0x0142
-SCAN = {0x0D: 0x1C, 0x09: 0x0F, 0x24: 0x47, 0x23: 0x4F, 0x26: 0x48, 0x28: 0x50, 0x25: 0x4B, 0x27: 0x4D}
+SCAN = {0x0D: 0x1C, 0x09: 0x0F, 0x24: 0x47, 0x23: 0x4F, 0x26: 0x48, 0x28: 0x50, 0x25: 0x4B, 0x27: 0x4D,
+        **{0x60 + n: code for n, code in enumerate((0x52, 0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49))}}  # 小键盘 0–9
 
 
 def _lang(hkl) -> int:
@@ -209,10 +210,11 @@ class BackgroundDesk(WindowsDesk):
         time.sleep(0.05)
 
     def press_digit(self, digit: str) -> None:
-        """数字键按按键消息发（12-24 真机）：付款方式名单收到第一个 ``WM_CHAR`` 会弹查找框、又把它打两遍，「03」成了「003」。"""
+        """数字键按按键消息发（12-24 真机）：付款方式名单收到第一个 ``WM_CHAR`` 会弹查找框、又把它打两遍，「03」成了「003」。
+        发小键盘的键：录过泰文码后 Express 停在泰文输入法，主键区的 0 会打成「จ」（12-27 真机，单子停在付现金）。"""
         if len(digit) != 1 or not digit.isascii() or not digit.isdigit():
             raise Refused(f"not a digit: {digit!r}")
-        self._press(ord(digit))
+        self._press(VK_NUMPAD0 + int(digit))
 
     def _select_all(self) -> None:
         focus = self._focus()

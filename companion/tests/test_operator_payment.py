@@ -87,9 +87,15 @@ def test_the_method_is_checked_against_the_book_before_anything_is_opened(book):
     assert payment.settle(book, plain) == (plain, None) and from_payload("D1", plain).pay_prefix == ""
 
 
-def test_a_bank_account_method_of_a_kind_not_walked_through_is_refused_before_anything_is_opened(book):  # noqa: F811
-    """现销挂银行户头的方式（多写一行收款流水）真机没走过：不开 Express、不录；没挂户头的现销、挂户头的现购照录。"""
+def test_a_bank_account_method_of_a_kind_not_walked_through_is_refused_before_anything_is_opened(book, monkeypatch):  # noqa: F811
+    """挂银行户头的方式多写一行银行流水：配方 ``banked`` 里没有的单种不开 Express、不录；有的照录（现购、现销 12-27 起都开）。"""
+    from companion.express_operator import recipe as R
+
     payload = _sold(**_way("TR", BANK))
+    assert payment.settle(book, payload)[1] is None
+    page = R.load().payment_page
+    monkeypatch.setitem(page, "banked", frozenset({"HP"}))
+    monkeypatch.setattr(R, "load", lambda _page=page: type("Recipe", (), {"payment_page": _page}))
     same, refused = payment.settle(book, payload)
     assert same is payload and refused[0] == "OPERATOR_UNSUPPORTED" and "bank account" in refused[1]
     for given in (_sold(**_way("CQ", OTHER)), _bought(**_way("TN", BANK))):
