@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""备份按时没有（每周维护报告的一项；只读、不发邮件、不常驻）：近几天每日备份在不在、几点传完，改动记录有没有断过。
+"""备份按时没有（每周维护报告的一项；只读、不发邮件、不常驻）：近几天每日备份在不在、几点传完，改动记录有没有断过，
+有没有哪天突然小很多。
 
 2026-11-01 起告警邮件停了（用户定），「当天备份在不在、改动记录是否按时」原来随 `infrastructure/oracle-watch/watch.py` 的邮件一起查，
 也就没人看了。用户 2026-12-27 定：补回来，结果进每周维护报告。存储桶留 14 / 15 天，一周看一次也能把每一天都补查到。
@@ -19,6 +20,7 @@ BUCKET = "pearnly-backups-sg"
 BANGKOK = dt.timezone(dt.timedelta(hours=7))
 DAILY_DUE_HOUR = 3          # 曼谷 02:00 开始、几分钟传完；与 oracle-watch 同一口径
 BINLOG_GAP_MINUTES = 20     # 每 5 分钟传一次；与 oracle-watch 同一口径
+SHRUNK = 0.3                # 比前一份小三成以上：可能是清过数据，也可能是少备了，要有人看一眼
 NEEDED = ("manifest.json", "SHA256SUMS", "secrets.tar.gz.enc")
 READ_TIMEOUT = 180
 
@@ -64,6 +66,19 @@ def copy_row(prefix, day, rows):
     return text, "正常" if finished <= due else f"晚了（应在 {DAILY_DUE_HOUR:02d}:00 前）"
 
 
+def shrunk(day, rows):
+    """每日备份比前一天小很多时说一句，并点出小得最多的那个文件；前一天没有就不比。"""
+    def sizes(when):
+        return {name.rsplit("/", 1)[-1]: size for name, size, _at in rows if name.startswith(f"daily/{when}/")}
+
+    before, now = sizes(day - dt.timedelta(days=1)), sizes(day)
+    total = sum(before.values())
+    if not before or not now or sum(now.values()) >= total * (1 - SHRUNK):
+        return ""
+    most = max(before, key=lambda name: before[name] - now.get(name, 0))
+    return (f"比前一天小 {1 - sum(now.values()) / total:.0%}，主要是 {most} 从 {before[most] / 1048576:.1f} 到 {now.get(most, 0) / 1048576:.1f} MB")
+
+
 def gaps(rows, start, now):
     """改动记录在 [start, now] 里相邻两份隔得太久的几段（头尾也算）：[(从, 到)]。"""
     times = sorted(at for name, _size, at in rows if name.startswith("binlog/") and start <= at <= now)
@@ -79,6 +94,9 @@ def report(rows, now, days=7):
                                   ("weekly", "每周备份", [day for day in due_days(now, max(days, 7)) if day.isoweekday() == 7])):
         for day in wanted:
             text, verdict = copy_row(prefix, day, rows)
+            smaller = shrunk(day, rows) if prefix == "daily" else ""
+            if smaller:
+                verdict = smaller if verdict == "正常" else f"{verdict}；{smaller}"
             table.append((f"{title} {day}", text, verdict))
             if verdict != "正常":
                 todo.append(f"{title} {day}：{verdict}")
@@ -99,6 +117,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--from", dest="source")
     parser.add_argument("--now")
+    parser.add_argument("--save", help="把列出来的原样存一份，之后可以用 --from 再看")
     parser.add_argument("--days", type=int, default=7, choices=range(1, 14), metavar="1-13")
     args = parser.parse_args(argv)
     now = dt.datetime.fromisoformat(args.now) if args.now else dt.datetime.now(dt.timezone.utc)
@@ -109,7 +128,11 @@ def main(argv=None):
             with open(args.source, encoding="utf-8") as handle:
                 rows = objects(json.load(handle))
         else:
-            rows = objects(listed())
+            raw = listed()
+            if args.save:
+                with open(args.save, "w", encoding="utf-8") as handle:
+                    json.dump(raw, handle)
+            rows = objects(raw)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"备份：没读到（{type(error).__name__}）")
         return 2

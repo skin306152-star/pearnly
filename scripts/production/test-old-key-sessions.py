@@ -91,6 +91,25 @@ class OldKeySessions(unittest.TestCase):
         code, text = self.run_(module.known, ["x-web"], lambda *a, **k: done)
         self.assertEqual((code, json.loads(text)["error"]), (1, "container not read"))
 
+    def test_retiring_is_a_step_of_its_own_and_all_or_nothing(self):
+        def runner(rows):
+            modes = []
+
+            def run(command, **_options):
+                modes.append(command[-1])
+                found = [dict(one, result="retired") if command[-1] == "yes" and one["result"] == "would-retire" else one for one in rows]
+                return types.SimpleNamespace(returncode=0, stdout="".join("__RETIRE " + json.dumps(one) + "\n" for one in found))
+            return run, modes
+
+        ready, other = {"site": "a", "result": "would-retire"}, {"site": "b", "result": "not-listed"}
+        run, modes = runner([ready, other])
+        self.assertEqual((self.run_(module.retire, ["x"], "t", False, run)[0], modes), (0, ["no"]))
+        self.assertEqual((self.run_(module.retire, ["x"], "t", True, run)[0], modes), (0, ["no", "no", "yes"]))
+        for bad in ("failed", "in-use"):
+            run, modes = runner([ready, {"site": "c", "result": bad}])
+            self.assertEqual((self.run_(module.retire, ["x"], "t", True, run)[0], modes), (1, ["no"]))
+        compile(module.RETIRER, "retirer", "exec")
+
     def test_the_reader_writes_nothing_and_prints_no_key(self):
         compile(module.READER, "reader", "exec")
         self.assertIn("SET SESSION TRANSACTION READ ONLY", module.READER)

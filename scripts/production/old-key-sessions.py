@@ -17,7 +17,13 @@
   或是 test 开头的测试站点（同名站点会切到测试机上用，会话分不出是哪边建的，生产库里没有不等于已删）；
   ``running`` 还在跑（官方不许删）；``gone`` 其余 = 对话已经删了，只有这一档进清单。
 - 会话删了，它产出的文件跟着没；用户传的附件不跟着没，之后用同一把旧密钥跑 `assistant-files.py`。
-- 停用旧密钥之前看 ``kept``：不是 0，停用后那些对话的老历史就显示不出来（页面上那一句「此对话之前的消息无法显示」）。
+- 停用是单独一步，`list` / `delete` 都不会顺带做；停不停由主会话看过 ``kept``（`list` 按站列出）再定：不是 0，停用后那些对话的老历史就
+  显示不出来（页面上那一句「此对话之前的消息无法显示」）。生产机上：
+
+    python3 old-key-sessions.py retire --tag <list 打印的指纹>            # 演练：哪几个站会动
+    python3 old-key-sessions.py retire --tag <指纹> --yes                 # 从各站配置里拿掉这把，原配置留一份 .bak-oldkey-<时刻>
+
+  恢复：把那一站的 .bak-oldkey-* 里 `pearnly_assistant_previous_api_keys` 这一项写回去。
 费用：官方价目页写 Managed Agents 只按 token 与会话运行时长收费；删会话两样都没有，但「删除免费」这句原文没有查到（2026-12-27）。
 """
 from __future__ import annotations
@@ -129,6 +135,8 @@ def listing(client, found, out) -> int:
     for kind in ("kept", "elsewhere", "running", "gone"):
         print(f"{kind}\t{count[kind]} 段")
     print(f"合计\t{len(rows)} 段")
+    for site, number in sorted(Counter(session.metadata.get("pearnly_site") or "" for kind, session in rows if kind == "kept").items()):
+        print(f"kept\t{site}\t{number} 段")
     if out:
         with open(out, "w", encoding="utf-8") as handle:
             for kind, session in rows:
@@ -161,6 +169,68 @@ def delete(client, found, source, expect, missing, limit, yes=False, audit=None)
         "created": now[name][1].created_at.isoformat(), "site": now[name][1].metadata.get("pearnly_site")})
 
 
+RETIRER = r'''
+import hashlib, json, os, shutil, sys, time
+os.chdir("/home/frappe/frappe-bench/sites")
+import frappe
+from frappe.installer import update_site_config
+wanted, go, KEY = sys.argv[1], sys.argv[2] == "yes", "pearnly_assistant_previous_api_keys"
+tag = lambda key: hashlib.sha256(str(key).strip().encode()).hexdigest()[:16]
+for site in sorted(os.listdir(".")):
+    if not os.path.isfile(os.path.join(site, "site_config.json")):
+        continue
+    out = {"site": site, "result": "not-listed"}
+    try:
+        frappe.init(site=site, sites_path=".")
+        old = frappe.conf.get(KEY) or []
+        old = [old] if isinstance(old, str) else old
+        if tag(frappe.conf.get("pearnly_assistant_api_key") or "") == wanted:
+            out["result"] = "in-use"
+        elif any(tag(one) == wanted for one in old):
+            out["result"] = "would-retire"
+            if go:
+                path = frappe.get_site_path("site_config.json")
+                keep = path + ".bak-oldkey-" + time.strftime("%Y%m%d%H%M%S")
+                shutil.copy2(path, keep)
+                os.chmod(keep, 0o600)
+                left = [one for one in old if tag(one) != wanted]
+                update_site_config(KEY, left or "None")
+                with open(path) as handle:
+                    now = json.load(handle).get(KEY) or []
+                out["result"] = "retired" if not any(tag(one) == wanted for one in now) else "still-there"
+    except Exception as error:
+        out["result"], out["error"] = "failed", type(error).__name__
+    finally:
+        frappe.destroy()
+    print("__RETIRE " + json.dumps(out))
+'''
+
+
+def retire(containers, tag, yes=False, run=subprocess.run) -> int:
+    """从各站配置里拿掉这把旧密钥（单独一步，和删除无关）。先整个演练一遍：有一站读不成或还在用它，就一站都不动。"""
+    def everywhere(mode):
+        rows = []
+        for name in containers:
+            done = run(["docker", "exec", "-w", "/home/frappe/frappe-bench", name, "env/bin/python", "-c", RETIRER, tag, mode],
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+            found = [json.loads(line[len("__RETIRE "):]) for line in done.stdout.splitlines() if line.startswith("__RETIRE ")]
+            rows += found if found and not done.returncode else [*found, {"site": name, "result": "failed", "error": "container not read"}]
+        return rows
+
+    rows = everywhere("no")
+    blocked = [row for row in rows if row["result"] in ("failed", "in-use")]
+    ready = [row for row in rows if row["result"] == "would-retire"]
+    if yes and ready and not blocked:
+        rows = everywhere("yes")
+        blocked = [row for row in rows if row["result"] not in ("retired", "not-listed")]
+    print("\n".join(json.dumps(row, ensure_ascii=False) for row in rows))
+    if blocked:
+        print("有站点读不成、还在用这把密钥、或没拿掉，见上", file=sys.stderr)
+        return 1
+    print(f"{'拿掉了' if yes else '演练，会拿掉'} {len(ready)} 个站" + ("" if yes else "；真做加 --yes"))
+    return 0
+
+
 def main(argv=None) -> int:
     files = _files_script()
     parser = argparse.ArgumentParser(description="旧密钥名下、对话已删的远端会话（默认只读）")
@@ -177,7 +247,13 @@ def main(argv=None) -> int:
             command.add_argument("--limit", type=files.limited, default=files.LIMIT)
             command.add_argument("--yes", action="store_true", help="真删；不带就是演练")
             command.add_argument("--audit", help="逐段记录写到这个文件（只追加）")
+    command = commands.add_parser("retire")
+    command.add_argument("--tag", required=True, help="旧密钥的指纹，list 会打印")
+    command.add_argument("--yes", action="store_true", help="真停用；不带就是演练")
+    command.add_argument("containers", nargs="*")
     args = parser.parse_args(argv)
+    if args.command == "retire":
+        return retire(args.containers or [WEB.format(product) for product in PRODUCTS], args.tag, args.yes)
     if args.command == "known":
         return known(args.containers or [WEB.format(product) for product in PRODUCTS])
     try:
@@ -190,6 +266,7 @@ def main(argv=None) -> int:
 
     client = anthropic.Anthropic()  # 只从环境变量 ANTHROPIC_API_KEY 读
     if args.command == "list":
+        print("旧密钥指纹\t" + hashlib.sha256(os.environ["ANTHROPIC_API_KEY"].strip().encode()).hexdigest()[:16])
         return listing(client, found, args.out)
     return delete(client, found, args.source, args.expect, anthropic.NotFoundError, args.limit, args.yes, args.audit)
 
