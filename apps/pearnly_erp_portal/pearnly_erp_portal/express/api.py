@@ -683,15 +683,15 @@ def resend(doctype, name) -> bool:
     made = [item for item in jobs.of_source(doctype, name) if not str(item.get("request_key") or "").startswith(push.stock_entry.VOID_REQUEST)]
     if made and str(made[-1].get("request_key") or "").startswith(push.OPERATOR_KEY):
         return False
-    job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
+    job, old = jobs.find_by_name(row.ledger_job) if row.ledger_job else None, None
     if any(item["status"] != "cancelled" and (not job or item["job"] != job["job"]) for item in made):
         return False
     if job and job["status"] != "cancelled":
         if job["status"] != "manual" or jobs.unknown(job) or ack_rules.undo_incomplete(job["reason"]) or _party_blocked(doctype, row, job):
             return False
-        jobs.cancel(job["job"], "replaced")  # 先锁写账件、再锁单据（同领单、撤回的次序）
-    if not push.requeue_failed(doctype, name, row.ledger_job):
-        frappe.db.rollback()  # 这会儿被人撤回、别处先交了：上面撤件的也不算
+        old = job["job"]
+    if not push.requeue_failed(doctype, name, row, old):
+        frappe.db.rollback()  # 这会儿被人撤回、别处先交了：放掉锁
         return False
     # 到这里提交以后就不许再从头来：不调 `retry`（它提交后直接 `push.send`，撞锁抛出去，外层整笔重来时单可能刚被人撤回，会又放回去写）。
     # 接着交的那一步自己重来，`push.send` 在锁里认得「已撤回」
