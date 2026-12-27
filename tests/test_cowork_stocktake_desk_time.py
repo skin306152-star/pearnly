@@ -69,6 +69,8 @@ def _modules():
         "pearnly_core": types.ModuleType("pearnly_core"),
         # 共用层的网址码判断（纯函数，11-03）：用真的那份
         "pearnly_core.desk": types.SimpleNamespace(scan_codes=_scan_codes()),
+        # 删任务时照片一起删（12-27）：只要能导入，这里不删任务
+        "pearnly_core.originals": types.SimpleNamespace(attached=types.SimpleNamespace()),
         "pearnly_core.shell": types.SimpleNamespace(entitlements=lambda: ["stocktake"]),
         # 入口层冲突重来（B ① 11-26）：只要能导入，这里的用例不撞冲突
         "pearnly_core.transaction": types.SimpleNamespace(conflicts=types.SimpleNamespace(

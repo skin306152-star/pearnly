@@ -362,8 +362,8 @@ scheduler_events = {
                "pearnly_erp_portal.express.masters.sync_all",
                # MR.ERP 当账本的公司：服务端整读主档比对、只写变化行；长期没人用的不读（开关关着什么都不做）
                "pearnly_erp_portal.mrerp.masters.sync_all"],
-    # 没生成票的原图留 180 天
-    "daily": ["pearnly_erp_portal.integrations.retention.sweep"],
+    # 没生成票的原图留 180 天；删盘点任务没删完的照片接着删（inventory/count.py）
+    "daily": ["pearnly_erp_portal.integrations.retention.sweep", "pearnly_erp_portal.inventory.count.clear_deleted_photos"],
     # 写进 Express 的单：停下的、会自己好的再准备一次（结果由写账队列直接交回，不轮询；没有要看的就一条查询）
     "cron": {"* * * * *": ["pearnly_erp_portal.express.push.poll",
                            # 排着的 Express 主档同步：按顺序发起读取、读好了排后台任务落库（没有排着的就一条查询）

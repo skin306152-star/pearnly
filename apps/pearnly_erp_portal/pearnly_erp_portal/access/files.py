@@ -12,6 +12,8 @@ from pearnly_erp_portal.masters import company as companies
 # 产品往上挂附件的单据。新的一种在这里加；要登记了自己的列表条件（没登记等于不收窄，`tests/test_erp_file_scope.py` 逐个核）
 ATTACHED = ("Purchase Document", "ERP Sales Document", "ERP Collection", "ERP LINE Intake", "ERP Stock Entry",
             "ERP Stock Count Entry", "ERP Product",
+            # 盘点任务删了、照片等后台删的那一会儿挂在任务名下（`originals.attached`）：任务已经没有，谁也列不出
+            "ERP Stock Count",
             # 产品自己不往上挂，但「看全部记录」与只看自己的也管它们（12-24 核漏）：直接写库或以后加了附件也不漏
             "ERP Sale", "ERP Shift")
 # 列表条件里没有公司、靠原生 User Permission 按公司收窄的（框架列单据时另加，不在登记的条件里）：这里补上，否则列得出别家公司的（12-24）
