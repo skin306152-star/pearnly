@@ -627,6 +627,25 @@ def test_a_host_that_never_answers_again_can_still_be_taken_off_this_computer(tm
     bridge.shutdown()
 
 
+def test_a_cloud_that_is_busy_writing_never_counts_as_the_one_warning(tmp_path, vault, monkeypatch):
+    """云端回「另一份正在写单」（busy）是明确在线、只是这会儿不能删：连接留着、照实写未移除，但不算「说过一次」——人照提示再点，
+    它还在写，不能就此只删本机这边把云端那份留成没人管的（12-28 独立审查）。它写完了再点就删成。"""
+    bridge, holder, log = _removal(tmp_path / "busy", monkeypatch, ["busy", "busy", "busy", "scheduled"])
+    for _ in range(3):
+        assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": False, "code": "cloud_not_removed"}
+        assert [link.host for link in holder["store"].links] == [HOST] and ("stop", HOST) not in log
+        assert json.loads(bridge.call("cloud_status", "{}"))["remove_failed"] is True
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": True} and not holder["store"].links
+    bridge.shutdown()
+    # busy 之后才第一次没回音：这一次才是「说过一次」，再没回音才只删本机
+    bridge, holder, log = _removal(tmp_path / "then", monkeypatch, ["busy", "timeout", "timeout"])
+    for _ in range(2):
+        assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": False, "code": "cloud_not_removed"}
+        assert [link.host for link in holder["store"].links] == [HOST]
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": True} and not holder["store"].links
+    bridge.shutdown()
+
+
 def test_removing_a_link_an_older_version_wrote_while_not_connected_does_not_pass_for_removed(tmp_path, vault, monkeypatch):
     """1.12.49 及以前写的连接没有「云端报到过没有」这一项（读成 None）：说不清云端装没装过，升级后 CC 又不自动连它，人直接点
     「移除」正是没连着。认不清不能当没装过直接删（云端装的东西与凭据就留下了）：照实说没移除，重新连接后再移除（12-28 审查）。"""

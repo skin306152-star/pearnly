@@ -345,7 +345,26 @@ def test_a_server_drop_while_opening_express_is_waited_out_and_the_document_is_e
     r, session, doc_id = _first(tmp_path, 1, reachable=lambda: next(checks))
     done = r.run_one(doc_id)
     assert done.status == K.SAVED and r.state.status == K.BATCH_RUNNING and r.state.reason == ""
-    assert session.opened == 1 and done.crashes == 1
+    assert session.opened == 1 and done.crashes == 0   # 准备阶段的断线不算进「录单途中崩过几次」（那个数管途中重录的额度）
+
+
+def test_a_server_that_drops_again_while_express_is_reopened_is_tried_again(tmp_path):
+    """恢复后重开 Express 的那一下又断：也算一次、接着等接着试，不当成没接住的意外整批停（12-28 独立审查）。"""
+    r, session, doc_id = _first(tmp_path, 2)
+    done = r.run_one(doc_id)
+    assert done.status == K.SAVED and session.opened == 1 and done.crashes == 0
+
+
+def test_a_drop_before_entering_does_not_use_up_the_retry_of_a_drop_while_entering(tmp_path):
+    """开 Express 时断过一次，录到保存那一下又断一次：途中这一次照旧有它自己的那次重来，不因为准备阶段断过就直接交人。"""
+    checks = iter([True, True, True, True])
+    plain, *_ = make(tmp_path / "plain", samples()[2:3], inject={"crash_on_save:5001": True}, reachable=lambda: True)
+    want = plain.run().docs[0]
+    r, sim, _session, _store, _seen = make(tmp_path / "dropped", samples()[2:3], inject={"crash_on_save:5001": True},
+                                           reachable=lambda: next(checks, True))
+    r.session = _DropsOnOpen(sim, 1)
+    got = r.run_one(samples()[2].doc_id)
+    assert (got.status, got.reason, got.crashes) == (want.status, want.reason, want.crashes)
 
 
 def test_a_server_that_stays_down_while_opening_stops_the_batch_as_network_down_with_nothing_entered(tmp_path):

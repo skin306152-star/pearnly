@@ -598,9 +598,14 @@ class Runner:
             except Crash:
                 if not left:
                     raise
-                d.crashes += 1
+                # 不动 ``d.crashes``：那个数只数录单途中崩过几次，管途中重录的额度、付款方式补不补、半截单怎么报；这里的次数由 left 管
                 self._probed.discard(d.doc_type)   # 探到一半断的：恢复后这种单重新探
-                if self._recover_crash():
+                try:
+                    recovered = self._recover_crash()
+                except Crash:                      # 恢复后重开 Express 的那一下又断：也算一次，下一轮先重开再来
+                    self._reopen = True
+                    continue
+                if recovered:
                     continue
                 if self._stop.is_set():
                     raise Stopped()

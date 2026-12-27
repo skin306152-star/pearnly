@@ -110,6 +110,7 @@ BROWSE_WAIT = 20.0
 AUTO_INSTALL_CONNECT_WAIT = 90.0
 # 让开时每隔多久看一次本机的登录程序关了没有、连着几次没有才连回去（约 30 秒：她关了马上又开、程序重连的空当不抢）
 LOCAL_LOOK_MS = 10_000
+CLOUD_BUSY = "busy"   # 云端回执：另一个会话里那份正在写单，什么都没删（cloud_self.BUSY）
 CLOUD_REMOVED = ("scheduled", "not_ours")   # 云端回执：已安排删 / 那里没有我们装的（它存的凭据照删，cloud_self.handle_uninstall）
 SILENT_COLLISIONS = ("没回音", "登录上就断")   # _collided 的这两种原因：云端没动静，没真碰到会计
 COLLIDE_AGAIN = 300.0   # 换了号重连后，这么久以内又撞上：主机不给单独的会话，认定共用
@@ -254,6 +255,7 @@ class TomoBridge(QObject):
         self._cloud_cred_exists = _cloud_cred_exists
         # 宿主没起时点了「取消授权」的连接号：下次起宿主时请云端删
         self._cloud_forgets: set = set()
+        self._cloud_busy: set = set()        # 其中只因为云端回「另一份正在写单」留着的：不算「说过一次」（见 cloud_forget）
         self._cloud_unremoved: set = set()   # 点过「移除」、云端没删成的主机（cloud_forget）：页面照实写；再点一次仍不成才只删本机
         # 隧道盘 cc\ 的云端安装文件（cloud_link/cloud_package.py）：(隧道根, 主机) → 准备 / 版本变了才重放；测试注入。
         # 两条路径同一把锁（不会同时写 cc\）；最近一次失败的状态码给 cloud_status
@@ -1046,7 +1048,9 @@ class TomoBridge(QObject):
                     name = next((link.host for link in self._cloud_links().links), "")
                 except Exception:  # noqa: BLE001 - 读不到连接记录：按没有连接走
                     name = ""
-            told = name in self._cloud_unremoved
+            # 云端回 busy（另一份正在写单，``cloud_self.BUSY``）是明确在线、这会儿不能删：照实写未移除，但不算「说过一次」——
+            # 它还在写时再点多少次都不只删本机这边，写完了再点就删成
+            told = name in self._cloud_unremoved and name not in self._cloud_busy
 
             def stop_here() -> None:
                 self._cloud_halted = None
@@ -1054,8 +1058,13 @@ class TomoBridge(QObject):
                 if self._cloud_host is not host:
                     held["replaced"] = True   # 等回执的 20 秒里人又点了「连接」：以后点的为准，新起的不停、连接不删
                     return
-                if forget and held.get("asked") and held.get("cloud") not in CLOUD_REMOVED and not told:
-                    held["kept"] = True       # 云端没删成，头一次：留着不动
+                busy = held.get("cloud") == CLOUD_BUSY
+                if forget and held.get("asked") and held.get("cloud") not in CLOUD_REMOVED and (busy or not told):
+                    held["kept"] = True       # 云端没删成，头一次（或它正忙着写单）：留着不动
+                    if not busy:
+                        self._cloud_busy.discard(name)          # 真没删成：从这一次起算「说过一次」
+                    elif name not in self._cloud_unremoved:
+                        self._cloud_busy.add(name)              # 到现在只是它在忙
                     self._cloud_unremoved.add(name)
                     log.info("云端没移除成，连接留着 · 主机=%s 结果=%s", name, held.get("cloud") or "-")
                     return
@@ -1068,6 +1077,7 @@ class TomoBridge(QObject):
                     self._cloud_release_stale(held["store"])   # 没连着就断开：上次强行结束留下的隧道盘也撤掉
                 if forget:
                     self._cloud_unremoved.discard(name)
+                    self._cloud_busy.discard(name)
                     self._forget_install_marks(host, held["store"])
 
             def work() -> dict:
@@ -1225,6 +1235,7 @@ class TomoBridge(QObject):
             return result
         # 重新起连接（人点的、CC 自己重连的都算）：又有通道了，「云端没移除」那行收掉，之后再点「移除」照常先请云端删、仍算头一次
         self._cloud_unremoved.clear()
+        self._cloud_busy.clear()
         from .cloud_link.host import HostUnavailable
 
         self._stop_cloud_host()
@@ -1419,6 +1430,7 @@ class TomoBridge(QObject):
             return
         self._cloud_landed = landed
         self._cloud_unremoved.discard(name)   # 同一个宿主断线后自己连回来：同上
+        self._cloud_busy.discard(name)
         if getattr(host, "local_before", False):
             self._later(LANDED_MS, lambda: self._cloud_landed == landed and host.took_local() and
                         (self._collided(host, "接走了本机的会计") or self._give_back(host)))
