@@ -6,14 +6,21 @@ import { XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { rc, REMOTE_KEYS, t } from "@/i18n";
-import { reportCaught } from "@/lib/caught";
-import { RemoteFailure, type RemoteLink, type TerminalPipe } from "@/lib/remote-link";
+import { LinkLost, type RemoteLink, type TerminalPipe } from "@/lib/remote-link";
+import { failureText } from "@/lib/remote-transfers";
 
-export default function RemoteTerminal({ link, onClose }: { link: RemoteLink; onClose: () => void }) {
+// 连接断了以后屏幕上原来的字留着；连上了开一个新的终端（原来那个随连接结束了），并在屏幕上写明
+export default function RemoteTerminal({ link, hidden, onClose }: { link: RemoteLink | null; hidden?: boolean; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const pipe = useRef<TerminalPipe | null>(null);
+  const screen = useRef<Terminal | null>(null);
+  const opened = useRef(false);
+  const closing = useRef(onClose);
+  closing.current = onClose;
   const [problem, setProblem] = useState("");
+  const [turn, setTurn] = useState(0);
 
   useEffect(() => {
     if (!box.current) return;
@@ -27,38 +34,55 @@ export default function RemoteTerminal({ link, onClose }: { link: RemoteLink; on
     term.loadAddon(fit);
     term.open(box.current);
     fit.fit();
-    let alive = true;
-    void link.terminal(term.cols, term.rows, (data) => term.write(data), () => alive && onClose()).then((made) => {
-      if (!alive) return made.close();
-      pipe.current = made;
-      term.onData(made.write);
-      term.onResize(({ cols, rows }) => made.resize(cols, rows));
-      term.focus();
-    }).catch((e: unknown) => {
-      if (!(e instanceof RemoteFailure)) reportCaught(e, "remote");
-      if (alive) setProblem((e instanceof RemoteFailure && e.message) || t("somethingWrong"));
-    });
+    term.onData((text) => pipe.current?.write(text));
+    term.onResize(({ cols, rows }) => pipe.current?.resize(cols, rows));
+    screen.current = term;
     const observer = new ResizeObserver(() => fit.fit());
     observer.observe(box.current);
     return () => {
-      alive = false;
       observer.disconnect();
+      term.dispose();
+      screen.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const term = screen.current;
+    if (!link || !term) return;
+    let alive = true;
+    setProblem("");
+    void link.terminal(term.cols, term.rows, (data) => alive && term.write(data), (lost) => alive && !lost && closing.current()).then((made) => {
+      if (!alive) return made.close();
+      if (opened.current) term.write(`\r\n\r\n[${rc.newTerminal}]\r\n`);
+      opened.current = true;
+      pipe.current = made;
+      term.focus();
+    }).catch((e: unknown) => alive && !(e instanceof LinkLost) && setProblem(failureText(e)));
+    return () => {
+      alive = false;
       pipe.current?.close();
       pipe.current = null;
-      term.dispose();
     };
-  }, [link, onClose]);
+  }, [link, turn]);
 
   return (
-    <section className="cc-remote-panel" aria-label={rc.terminal} data-slot="cc-remote-terminal">
+    <section className="cc-remote-panel" aria-label={rc.terminal} data-slot="cc-remote-terminal" hidden={hidden}>
       <header className="cc-remote-panel-head">
         <h2 className="min-w-0 flex-1 ps-(--cc-space-12)">{rc.terminal}</h2>
         <Button variant="ghost" size="icon" aria-label={rc.closeTerminal} title={rc.closeTerminal} onClick={onClose}><XIcon /></Button>
       </header>
-      {problem && <Alert variant="destructive" className="m-(--cc-space-12)"><AlertDescription>{problem}</AlertDescription></Alert>}
+      {!link && <p className="cc-remote-again" role="status"><Spinner />{rc.reconnecting}</p>}
+      {problem && (
+        <Alert variant="destructive" className="m-(--cc-space-12)">
+          <AlertDescription className="flex items-center gap-(--cc-space-8)">
+            <span className="min-w-0 flex-1">{problem}</span>
+            <Button variant="outline" size="sm" disabled={!link} onClick={() => setTurn((n) => n + 1)}>{t("retry")}</Button>
+          </AlertDescription>
+        </Alert>
+      )}
       <div ref={box} className="cc-remote-term" />
       <div className="cc-remote-keys" onPointerDown={(e) => e.preventDefault()}>
-        {REMOTE_KEYS.terminal.map(([label, code]) => <Button key={label} size="xs" variant="secondary" onClick={() => pipe.current?.write(code)}>{label}</Button>)}
+        {REMOTE_KEYS.terminal.map(([label, code]) => <Button key={label} size="xs" variant="secondary" disabled={!link} onClick={() => pipe.current?.write(code)}>{label}</Button>)}
       </div>
     </section>
   );

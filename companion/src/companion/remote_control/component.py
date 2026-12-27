@@ -56,6 +56,15 @@ def installed_version() -> str:
         return ""
 
 
+def waiting_version() -> str:
+    """已经下好、比装着的新的那一版（装上要人同意一次）；没有回空串。"""
+    current = installed_version()
+    if not current:
+        return ""
+    found = [path.stem.removeprefix("CC-Remote-Control-") for path in folder().glob("CC-Remote-Control-*.exe")]
+    return max((value for value in found if version_tuple(value) > version_tuple(current)), key=version_tuple, default="")
+
+
 def _manifest(timeout: float = 8.0) -> dict:
     try:
         with net.client(timeout=timeout, follow_redirects=True, verify=http_tls.context()) as client:

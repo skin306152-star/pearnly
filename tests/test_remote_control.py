@@ -216,7 +216,14 @@ class Connecting(Base):
         self.assertEqual(service.connect(theirs, OTHER_PHONE, PUBLIC), {"reason": "in_use"})
         frappe.session.user = "boss@x"
         self.assertIn("session", service.connect(binding, PHONE, PUBLIC))
-        self.assertEqual(service.alive(session, PHONE), {"ok": False})
+        self.assertEqual(service.alive(session, PHONE), {"ok": False, "reason": "replaced"})
+
+    def test_the_computer_learns_which_connection_is_being_resumed(self):
+        binding, session = self.connected()
+        service.connect(binding, PHONE, PUBLIC, session)
+        self.assertEqual(self.lease()["params"]["after"], session)  # 电脑上刚点了「断开」的那一次，由电脑拒接
+        with self.assertRaises(rules.RemoteError):
+            service.connect(binding, PHONE, PUBLIC, "../x")
 
     def test_no_relay_means_no_entry_and_no_connection(self):
         binding = self.bind()
@@ -228,16 +235,16 @@ class Connecting(Base):
 
 class Ending(Base):
     def test_every_way_out_tells_the_computer(self):
-        for leave in (lambda binding, session: service.end(session, PHONE),
-                      lambda binding, session: service.disconnect_here(KEY),
-                      lambda binding, session: service.unbind_here(KEY, binding),
-                      lambda binding, session: service.disable_here(KEY),
-                      lambda binding, session: service.remove(binding, PHONE),
-                      lambda binding, session: service.user_changed(types.SimpleNamespace(name="boss@x", enabled=0))):
+        for leave, reason in ((lambda binding, session: service.end(session, PHONE), "ended"),
+                              (lambda binding, session: service.disconnect_here(KEY), "ended"),
+                              (lambda binding, session: service.unbind_here(KEY, binding), "removed"),
+                              (lambda binding, session: service.disable_here(KEY), "removed"),
+                              (lambda binding, session: service.remove(binding, PHONE), "removed"),
+                              (lambda binding, session: service.user_changed(types.SimpleNamespace(name="boss@x", enabled=0)), "removed")):
             binding, session = self.connected()
             leave(binding, session)
             self.closing(session)
-            self.assertEqual(service.alive(session, PHONE), {"ok": False})
+            self.assertEqual(service.alive(session, PHONE), {"ok": False, "reason": reason})
             for name in frappe.get_all(channel_documents.REQUEST, pluck="name"):
                 requests.drop(name)
 

@@ -6,6 +6,7 @@
 源码必须是 README 里写的那个标记。每处改动按原文找、只许对上一次，对不上就停：换新标记时逐条重看，不会悄悄漏掉一条。
 """
 import pathlib
+import shutil
 import sys
 
 TAG = "0.13.0"
@@ -102,6 +103,10 @@ CHANGES = {
         ("            relay_auth_token: default_relay_auth_token(),\n            enable_public_fallback: true,",
          "            relay_auth_token: default_relay_auth_token(),\n            enable_public_fallback: false,"),
     ],
+    # 没传完的半截文件的名字（页面 lib/remote-link.ts 的 PART 同一个）
+    "crates/openuu-core/src/transport.rs": [
+        ('os.push(".openuu.part");', 'os.push(".cc-part");'),
+    ],
     "crates/openuu-core/src/wan.rs": [
         ('const OPENUU_STUN: &str = "openuu-relay.1kb.ren:3478";', 'const OPENUU_STUN: &str = "stun.l.google.com:19302";'),
         ('        "stun.chat.bilibili.com:3478",\n        "stun.cloudflare.com:3478",\n        "stun.relay.metered.ca:80",\n        "stun.douyucdn.cn:18000",\n        "stun.sipgate.net:10000",\n        OPENUU_STUN,',
@@ -129,6 +134,7 @@ def main(root: pathlib.Path) -> int:
         return 1
     for path, text in ready.items():
         path.write_text(text, encoding="utf-8")
+    shutil.copyfile(pathlib.Path(__file__).resolve().parents[1] / "assets/cc.ico", root / APP / "Resources/AppIcon.ico")
     print(f"改好 {len(ready)} 个文件、{sum(map(len, CHANGES.values()))} 处")
     return 0
 

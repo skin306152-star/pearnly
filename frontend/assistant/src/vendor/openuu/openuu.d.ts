@@ -14,7 +14,7 @@ declare module "@/vendor/openuu/transport.js" {
     });
     connect(options: { ticket: string; pin: string; relayUrl: string; relayAuthToken: string }): Promise<{ helloAck: { os?: string } }>;
     sendControl(message: Record<string, unknown>): void;
-    sendFileTransfer(id: string, path: string, file: File, offset?: number): Promise<void>;
+    sendFileTransfer(id: string, path: string, bytes: Uint8Array, offset: number, total: number): Promise<void>;
     close(notify?: boolean): void;
   }
 }

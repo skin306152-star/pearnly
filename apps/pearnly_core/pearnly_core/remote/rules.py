@@ -99,6 +99,15 @@ def live(status: Any, requested_at: Optional[datetime], alive_at: Optional[datet
     return False
 
 
+def ended_reason(end_reason: Any) -> str:
+    """这次连接是怎么结束的，手机上说哪一句（页面 rc.reason 的键）。"""
+    if end_reason == "replaced":
+        return "replaced"
+    if end_reason in ("unbound_on_computer", "removed_on_phone", "disabled_on_computer", "user_disabled"):
+        return "removed"
+    return "ended"
+
+
 def add_action(stored: Any, action: Any, path: Any, at: datetime) -> str:
     """连接记录里的一行「删除 / 覆盖了哪个文件」：只记动作与路径，最多留最近 MAX_ACTIONS 行。"""
     if action not in ACTIONS or not isinstance(path, str) or not path.strip():

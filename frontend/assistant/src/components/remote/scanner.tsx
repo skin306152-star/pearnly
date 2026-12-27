@@ -46,13 +46,15 @@ function loadScan(): Promise<Scan> {
   return loading;
 }
 
-/** `onCode` 回空串 = 认了，关掉；回一句话 = 不行，留在相机里显示这句、接着读别的码。 */
-export function Scanner({ open, onClose, onCode }: { open: boolean; onClose: () => void; onCode: (text: string) => Promise<string> }) {
+/** `onCode` 的 problem 是空串 = 认了，关掉；是一句话 = 不行，留在相机里显示这句、接着读别的码。`again`：码没问题、只是没送到（断网），
+ *  给「重试」，不用再对着扫一次。 */
+export function Scanner({ open, onClose, onCode }: { open: boolean; onClose: () => void; onCode: (text: string) => Promise<{ problem: string; again?: boolean }> }) {
   const video = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<"starting" | "reading" | "checking">("starting");
   const [problem, setProblem] = useState("");
   const [play, setPlay] = useState<(() => void) | null>(null);
   const [turn, setTurn] = useState(0);
+  const [unsent, setUnsent] = useState("");
   const settings = useRef(false);
   const handler = useRef(onCode);
   handler.current = onCode;
@@ -63,6 +65,7 @@ export function Scanner({ open, onClose, onCode }: { open: boolean; onClose: () 
     let reader: Reader | null = null;
     setState("starting");
     setProblem("");
+    setUnsent("");
     setPlay(null);
     const failed = (key: string) => alive && setProblem(rc.camera[key] ?? rc.camera.failed);
     void loadScan().then((scan) => {
@@ -80,11 +83,13 @@ export function Scanner({ open, onClose, onCode }: { open: boolean; onClose: () 
         on_result: async (text) => {
           if (!alive) return;
           setState("checking");
+          setUnsent("");
           const said = await handler.current(text);
           if (!alive) return;
-          setProblem(said);
+          setProblem(said.problem);
+          setUnsent(said.again ? text : "");
           setState("reading");
-          if (said) reader?.resume(text);
+          if (said.problem) reader?.resume(text);
         },
       });
       void reader.start();
@@ -103,6 +108,17 @@ export function Scanner({ open, onClose, onCode }: { open: boolean; onClose: () 
     };
   }, [open, turn]);
 
+  const resend = async () => {
+    const text = unsent;
+    setState("checking");
+    setProblem("");
+    setUnsent("");
+    const said = await handler.current(text);
+    setProblem(said.problem);
+    setUnsent(said.again ? text : "");
+    setState("reading");
+  };
+
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent aria-describedby={undefined} data-slot="cc-remote-scanner" className="cc-remote-scanner">
@@ -113,7 +129,7 @@ export function Scanner({ open, onClose, onCode }: { open: boolean; onClose: () 
           {play && <Button variant="secondary" onClick={play}>{rc.tapToPlay}</Button>}
         </div>
         <div aria-live="polite" className="empty:hidden">{problem && <Alert variant="destructive"><AlertDescription>{problem}</AlertDescription></Alert>}</div>
-        {problem && state === "starting" && <Button variant="outline" onClick={() => setTurn((n) => n + 1)}>{t("retry")}</Button>}
+        {problem && (state === "starting" || unsent) && <Button variant="outline" onClick={() => (unsent ? void resend() : setTurn((n) => n + 1))}>{t("retry")}</Button>}
       </DialogContent>
     </Dialog>
   );

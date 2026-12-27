@@ -3129,7 +3129,13 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   .cc-remote-panel { position: absolute; inset: 0; z-index: var(--cc-z-raise); display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); background: var(--cc-bg-app); }
   .cc-remote-panel-head { display: flex; align-items: center; gap: var(--cc-space-4); padding: var(--cc-space-6) var(--cc-space-8); border-bottom: var(--cc-hairline) solid var(--cc-line); font-size: var(--cc-row-font); font-weight: var(--cc-weight-medium); }
   .cc-remote-panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--cc-space-8) var(--cc-space-8) max(var(--cc-space-16), env(safe-area-inset-bottom)); }
-  .cc-remote-moving { display: flex; flex-direction: column; gap: var(--cc-space-6); padding: var(--cc-space-8) var(--cc-space-16); color: var(--cc-ink-2); font-size: var(--cc-text-footnote); }
+  .cc-remote-panel[hidden] { display: none; }
+  .cc-remote-again { display: flex; align-items: center; gap: var(--cc-space-8); padding: var(--cc-space-8) var(--cc-space-16); border-bottom: var(--cc-hairline) solid var(--cc-line); color: var(--cc-ink-2); font-size: var(--cc-row-font); }
+  .cc-remote-transfers { flex-shrink: 0; max-height: 40%; overflow-y: auto; border-bottom: var(--cc-hairline) solid var(--cc-line); }
+  .cc-remote-transfer { display: flex; align-items: center; gap: var(--cc-space-12); padding: var(--cc-space-8) var(--cc-space-8) var(--cc-space-8) var(--cc-space-16); font-size: var(--cc-row-font); }
+  .cc-remote-transfer > svg { flex-shrink: 0; width: var(--cc-icon-sm); height: var(--cc-icon-sm); color: var(--cc-ink-3); }
+  .cc-remote-transfer-note { color: var(--cc-ink-3); font-size: var(--cc-text-footnote); font-variant-numeric: tabular-nums; }
+  .cc-remote-transfer[data-state="failed"] .cc-remote-transfer-note { color: var(--cc-danger); }
   .cc-remote-naming { max-width: var(--cc-dialog-w-sm); }
   .cc-remote-term { flex: 1; min-height: 0; padding: var(--cc-space-8); overflow: hidden; background: var(--cc-bg-app); color: var(--cc-ink); font-family: var(--font-mono); font-size: var(--cc-text-footnote); }
 

@@ -78,8 +78,8 @@ def computers():
 
 
 @frappe.whitelist(methods=["POST"])
-def connect(computer=None, key=None):
-    return _run(service.connect, computer, _phone(), key)
+def connect(computer=None, key=None, after=None):
+    return _run(service.connect, computer, _phone(), key, after)
 
 
 @frappe.whitelist(methods=["POST"])

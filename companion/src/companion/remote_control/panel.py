@@ -24,7 +24,8 @@ class Panel:
             return {"ok": True, "status": stage["stage"], "done": stage["done"], "size": stage["size"], "active": None}
         version = self._parts.installed_version()
         status = "off" if not version else ("on" if self._alive() is not None else "stopped")
-        return {"ok": True, "status": status, "version": version, "active": self._host.active()}
+        return {"ok": True, "status": status, "version": version, "update": self._parts.waiting_version() if status == "on" else "",
+                "active": self._host.active()}
 
     def enable(self) -> dict:
         """慢（下载、等人点「是」）：由桥放后台做。"""
@@ -60,5 +61,5 @@ class Panel:
         return {"ok": True}
 
     def disconnect(self) -> dict:
-        self._host.close()
+        self._host.refuse()
         return {"ok": True}

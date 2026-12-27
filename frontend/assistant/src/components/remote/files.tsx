@@ -1,9 +1,10 @@
 // 远程控制 · 电脑里的文件（控制端，ADR-030）：一层一层进文件夹，上传、下载、新建文件夹、重命名、删除。
 // 删除、同名替换先问一次（永久删除，不进回收站），做成了记进这次连接的记录。
-import { ArrowUpIcon, FileIcon, FolderIcon, FolderPlusIcon, HardDriveIcon, MoreHorizontalIcon, UploadIcon, XIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+// 传文件在 lib/remote-transfers.ts，关了这一块照样传；断线重连时停在原来的文件夹，连上自己重取。
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, FileIcon, FolderIcon, FolderPlusIcon, HardDriveIcon, MoreHorizontalIcon, UploadIcon, XIcon } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/remote/confirm";
-import { NamingDialog } from "@/components/remote/naming";
+import { type Naming, NamingDialog } from "@/components/remote/naming";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -11,9 +12,10 @@ import { ItemButton, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTit
 import { Marquee } from "@/components/ui/marquee";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { rc, t } from "@/i18n";
-import { type Entry, type Folder, RemoteFailure, type RemoteLink } from "@/lib/remote-link";
-import { reportCaught } from "@/lib/caught";
+import { type Entry, type Folder, LinkLost, type RemoteLink } from "@/lib/remote-link";
+import { failureText, type Transfer, type Transfers } from "@/lib/remote-transfers";
 import { formatWhen } from "@/lib/when";
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"];
@@ -23,92 +25,114 @@ function sizeText(bytes: number): string {
   return `${unit && value < 10 ? value.toFixed(1) : Math.round(value)} ${UNITS[unit]}`;
 }
 
-export function RemoteFiles({ link, onClose, onChange }: { link: RemoteLink; onClose: () => void; onChange: (action: "delete" | "overwrite", path: string) => void }) {
+export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
+  /** 断着、正在重连时是 null：看得到原来的列表，点不了。 */
+  link: RemoteLink | null; transfers: Transfers; hidden?: boolean; onClose: () => void; onChange: (action: "delete" | "overwrite", path: string) => void;
+}) {
   const [folder, setFolder] = useState<Folder | null>(null);
   const [loading, setLoading] = useState(true);
   const [problem, setProblem] = useState("");
-  const [moving, setMoving] = useState<{ name: string; fraction: number } | null>(null);
-  const [naming, setNaming] = useState<{ title: string; value: string; run: (name: string) => Promise<unknown> } | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const [naming, setNaming] = useState<Naming | null>(null);
   const [ask, question] = useConfirm();
   const picker = useRef<HTMLInputElement>(null);
+  const moving = useSyncExternalStore(transfers.subscribe, transfers.list);
+  const latest = useRef(0);
+  const at = useRef("");
 
-  const attempt = useCallback(async (work: () => Promise<unknown>) => {
-    setProblem("");
-    try {
-      await work();
-    } catch (e) {
-      // 电脑给的原因（没有权限、文件被占用）照原文说；别的只说通用一句
-      if (!(e instanceof RemoteFailure)) reportCaught(e, "remote");
-      setProblem((e instanceof RemoteFailure && e.message) || t("somethingWrong"));
-    }
-  }, []);
-  const open = useCallback((path: string) => attempt(async () => {
+  const open = useCallback(async (path: string) => {
+    if (!link) return;
+    const mine = ++latest.current; // 连点两个文件夹：只认最后点的
     setLoading(true);
+    setUnread(null);
     try {
-      setFolder(path ? await link.list(path) : await link.roots());
+      const found = path ? await link.list(path) : await link.roots();
+      if (mine !== latest.current) return;
+      at.current = found.path;
+      setFolder(found);
+      setProblem("");
+    } catch (e) {
+      if (mine !== latest.current || e instanceof LinkLost) return;
+      setProblem(failureText(e));
+      setUnread(path);
     } finally {
-      setLoading(false);
+      if (mine === latest.current) setLoading(false);
     }
-  }), [attempt, link]);
-  useEffect(() => void open(""), [open]);
+  }, [link]);
+  useEffect(() => void open(at.current), [open]);
 
   const here = folder?.path ?? "";
   const join = (name: string) => (here.endsWith(folder?.separator ?? "\\") ? here + name : here + (folder?.separator ?? "\\") + name);
-  const reload = () => open(here);
-  const send = async (file: File, replace: boolean) => {
-    await attempt(async () => {
-      setMoving({ name: file.name, fraction: 0 });
-      await link.upload(join(file.name), file, (fraction) => setMoving({ name: file.name, fraction }));
-      if (replace) onChange("overwrite", join(file.name));
-    });
-    setMoving(null);
-    await reload();
+  const same = (name: string) => folder?.entries.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
+  /** 做一件、做完重取这个文件夹；没做成回原因。 */
+  const attempt = async (work: (link: RemoteLink) => Promise<unknown>): Promise<string> => {
+    if (!link) return rc.reason.lost;
+    try {
+      await work(link);
+      await open(here);
+      return "";
+    } catch (e) {
+      return failureText(e);
+    }
   };
+  /** 起名字：同一个文件夹里已有这个名字就不做，不然 Windows 会直接盖掉原来那个文件。 */
+  const named = async (name: string, before: string, work: (link: RemoteLink) => Promise<unknown>) => {
+    if (/[\\/:*?"<>|]/.test(name)) return rc.fileFail.badName;
+    const taken = same(name);
+    return taken && taken.name !== before ? rc.fileFail.exists : attempt(work);
+  };
+  const send = (file: File, replace: boolean) => {
+    const path = join(file.name), folderThen = here;
+    transfers.upload(path, file, () => {
+      if (replace) onChange("overwrite", path);
+      if (at.current === folderThen) reloading.current();
+    });
+  };
+  const reloading = useRef(() => {});
+  reloading.current = () => void open(at.current);
   const picked = async (files: File[]) => {
     for (const file of files) {
-      const same = folder?.entries.find((entry) => entry.name.toLowerCase() === file.name.toLowerCase());
-      if (!same) await send(file, false);
-      else await new Promise<void>((next) => ask({ title: rc.overwriteAsk(file.name), action: rc.replace, danger: true, run: () => send(file, true).then(next), skip: next }));
+      const there = same(file.name);
+      if (there?.is_dir) setProblem(rc.fileFail.exists);
+      else if (!there) send(file, false);
+      else await new Promise<void>((next) => ask({ title: rc.overwriteAsk(file.name), action: rc.replace, danger: true, run: () => (send(file, true), next()), skip: next }));
     }
   };
-  const fetchFile = (entry: Entry) => attempt(async () => {
-    setMoving({ name: entry.name, fraction: 0 });
-    try {
-      const url = URL.createObjectURL(await link.download(entry.path, (fraction) => setMoving({ name: entry.name, fraction })));
-      const anchor = Object.assign(document.createElement("a"), { href: url, download: entry.name });
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } finally {
-      setMoving(null);
-    }
-  });
+  const fetchFile = (entry: Entry) => transfers.download(entry.path, entry.name, entry.size);
   const erase = (entry: Entry) =>
     ask({ title: rc.delAsk(entry.name), fact: rc.delForever, action: rc.del, danger: true, run: async () => {
-      await attempt(async () => {
-        await link.remove(entry.path, entry.is_dir);
+      setProblem(await attempt(async (now) => {
+        await now.remove(entry.path, entry.is_dir);
         onChange("delete", entry.path);
-      });
-      await reload();
+      }));
     } });
 
   return (
-    <section className="cc-remote-panel" aria-label={rc.files} data-slot="cc-remote-files">
+    <section className="cc-remote-panel" aria-label={rc.files} data-slot="cc-remote-files" hidden={hidden}>
       <header className="cc-remote-panel-head">
-        <Button variant="ghost" size="icon" disabled={!here} aria-label={rc.up} title={rc.up} onClick={() => void open(folder?.parent ?? "")}><ArrowUpIcon /></Button>
+        <Button variant="ghost" size="icon" disabled={!here || !link} aria-label={rc.up} title={rc.up} onClick={() => void open(folder?.parent ?? "")}><ArrowUpIcon /></Button>
         <h2 className="min-w-0 flex-1"><Marquee className="block">{here || rc.thisPc}</Marquee></h2>
-        <Button variant="ghost" size="icon" disabled={!here} aria-label={rc.newFolder} title={rc.newFolder} onClick={() => setNaming({ title: rc.newFolder, value: "", run: (name) => link.makeFolder(join(name)) })}><FolderPlusIcon /></Button>
-        <Button variant="ghost" size="icon" disabled={!here || !!moving} aria-label={rc.upload} title={rc.upload} onClick={() => picker.current?.click()}><UploadIcon /></Button>
+        <Button variant="ghost" size="icon" disabled={!here || !link} aria-label={rc.newFolder} title={rc.newFolder} onClick={() => setNaming({ title: rc.newFolder, value: "", run: (name) => named(name, "", (now) => now.makeFolder(join(name))) })}><FolderPlusIcon /></Button>
+        <Button variant="ghost" size="icon" disabled={!here || !link} aria-label={rc.upload} title={rc.upload} onClick={() => picker.current?.click()}><UploadIcon /></Button>
         <Button variant="ghost" size="icon" aria-label={t("close")} onClick={onClose}><XIcon /></Button>
         <input ref={picker} type="file" multiple hidden onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; void picked(files); }} />
       </header>
-      {moving && <div className="cc-remote-moving"><Marquee>{moving.name}</Marquee><Progress value={Math.floor(moving.fraction * 100)} aria-label={moving.name} /></div>}
-      {problem && <Alert variant="destructive" className="m-(--cc-space-12)"><AlertDescription>{problem}</AlertDescription></Alert>}
+      {!link && <p className="cc-remote-again" role="status"><Spinner />{rc.reconnecting}</p>}
+      {!!moving.length && <div className="cc-remote-transfers">{moving.map((item) => <TransferRow key={item.id} item={item} transfers={transfers} />)}</div>}
+      {problem && (
+        <Alert variant="destructive" className="m-(--cc-space-12)">
+          <AlertDescription className="flex items-center gap-(--cc-space-8)">
+            <span className="min-w-0 flex-1">{problem}</span>
+            {unread !== null && <Button variant="outline" size="sm" disabled={!link} onClick={() => void open(unread)}>{t("retry")}</Button>}
+          </AlertDescription>
+        </Alert>
+      )}
       <div className="cc-remote-panel-body">
-        {loading && !folder ? [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-(--cc-remote-row-h)" />) : folder && !folder.entries.length ? <p className="cc-empty-line">{rc.folderEmpty}</p> : (
+        {!folder ? !problem && [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-(--cc-remote-row-h)" />) : !folder.entries.length ? <p className="cc-empty-line">{rc.folderEmpty}</p> : (
           <ItemGroup aria-busy={loading}>
-            {folder?.entries.map((entry) => (
+            {folder.entries.map((entry) => (
               <div key={entry.path} role="listitem" className="cc-remote-row">
-                <ItemButton size="sm" onClick={() => void (entry.is_dir ? open(entry.path) : fetchFile(entry))}>
+                <ItemButton size="sm" disabled={!link} onClick={() => void (entry.is_dir ? open(entry.path) : fetchFile(entry))}>
                     <ItemMedia variant="icon">{!here ? <HardDriveIcon /> : entry.is_dir ? <FolderIcon /> : <FileIcon />}</ItemMedia>
                     <ItemContent>
                       <ItemTitle className="cc-remote-name"><Marquee>{entry.name}</Marquee></ItemTitle>
@@ -117,10 +141,10 @@ export function RemoteFiles({ link, onClose, onChange }: { link: RemoteLink; onC
                 </ItemButton>
                 {here && (
                   <DropdownMenu>
-                    <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className="cc-tap" aria-label={`${entry.name} ${t("more")}`}><MoreHorizontalIcon /></Button></DropdownMenuTrigger>
+                    <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className="cc-tap" disabled={!link} aria-label={`${entry.name} ${t("more")}`}><MoreHorizontalIcon /></Button></DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="cc-remote-menu">
-                      {!entry.is_dir && <DropdownMenuItem onSelect={() => void fetchFile(entry)}>{rc.download}</DropdownMenuItem>}
-                      <DropdownMenuItem onSelect={() => setNaming({ title: rc.rename, value: entry.name, run: (name) => link.rename(entry.path, join(name)) })}>{rc.rename}</DropdownMenuItem>
+                      {!entry.is_dir && <DropdownMenuItem onSelect={() => fetchFile(entry)}>{rc.download}</DropdownMenuItem>}
+                      <DropdownMenuItem onSelect={() => setNaming({ title: rc.rename, value: entry.name, run: (name) => named(name, entry.name, (now) => now.rename(entry.path, join(name))) })}>{rc.rename}</DropdownMenuItem>
                       <DropdownMenuItem variant="destructive" onSelect={() => erase(entry)}>{rc.del}</DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -130,8 +154,27 @@ export function RemoteFiles({ link, onClose, onChange }: { link: RemoteLink; onC
           </ItemGroup>
         )}
       </div>
-      <NamingDialog naming={naming && { ...naming, run: (name) => attempt(() => naming.run(name)).then(reload) }} onClose={() => setNaming(null)} />
+      <NamingDialog naming={naming} onClose={() => setNaming(null)} />
       {question}
     </section>
+  );
+}
+
+/** 一件在传的：多大、传到哪、停在什么原因；失败了重试从断的地方接着。 */
+function TransferRow({ item, transfers }: { item: Transfer; transfers: Transfers }) {
+  const over = item.state === "done" || item.state === "failed";
+  const said = item.state === "failed" ? item.problem : item.state === "paused" ? rc.reconnecting : item.state === "waiting" ? rc.waiting : item.state === "done" ? (item.kind === "up" ? rc.uploaded : rc.downloaded) : "";
+  return (
+    <div className="cc-remote-transfer" data-state={item.state} data-kind={item.kind}>
+      {item.state === "done" ? <CheckIcon /> : item.kind === "up" ? <ArrowUpIcon /> : <ArrowDownIcon />}
+      <div className="min-w-0 flex-1">
+        <Marquee>{item.name}</Marquee>
+        <p className="cc-remote-transfer-note" role="status">{said || `${sizeText(item.done)} / ${sizeText(item.size)}`}</p>
+        {!over && <Progress value={item.size ? Math.floor((item.done * 100) / item.size) : 0} aria-label={item.name} />}
+      </div>
+      {item.state === "failed" && <Button variant="outline" size="sm" onClick={() => transfers.retry(item.id)}>{t("retry")}</Button>}
+      {item.state === "done" && item.kind === "down" && <Button variant="outline" size="sm" onClick={() => transfers.saveAgain(item.id)}>{rc.save}</Button>}
+      <Button variant="ghost" size="icon-sm" className="cc-tap" aria-label={`${over ? t("close") : t("cancel")} ${item.name}`} onClick={() => transfers.remove(item.id)}><XIcon /></Button>
+    </div>
   );
 }

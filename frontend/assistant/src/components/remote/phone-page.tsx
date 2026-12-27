@@ -10,13 +10,13 @@ import { Scanner } from "@/components/remote/scanner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { ItemActions, ItemButton, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Marquee } from "@/components/ui/marquee";
 import { Skeleton } from "@/components/ui/skeleton";
 import { rc, t } from "@/i18n";
 import { reportCaught } from "@/lib/caught";
-import { shownError } from "@/lib/frappe";
+import { shownError, transientError } from "@/lib/frappe";
 import { onConnectionChange, onSiteEvent } from "@/lib/managed-agents/realtime";
 import { useBackLayer } from "@/lib/back-stack";
 import { bind, canControl, type Computer, computers, readCode, REMOTE_EVENT, removeComputer, renameComputer, takeTicketFromAddress } from "@/lib/remote";
@@ -39,7 +39,6 @@ export function RemotePhonePage() {
       setError("");
     } catch (e) { reportCaught(e, "remote");
       setError(shownError(e));
-      setRows((before) => before ?? []);
     }
   }, []);
   useEffect(() => {
@@ -58,42 +57,60 @@ export function RemotePhonePage() {
   // 退出控制回来：重取一次在线状态
   useEffect(() => void (!using && reload()), [using, reload]);
 
-  const link = useCallback(async (ticket: string): Promise<string> => {
+  const link = useCallback(async (ticket: string): Promise<{ problem: string; again?: boolean }> => {
     try {
       const made = await bind(ticket);
       setFresh(made.computer);
       await reload();
-      return "";
+      return { problem: "" };
     } catch (e) { reportCaught(e, "remote");
-      return shownError(e);
+      return { problem: shownError(e), again: transientError(e) };
     }
   }, [reload]);
-  // 用手机自带相机扫的：地址里带着票，打开就绑（只取一次）
+  // 用手机自带相机扫的：地址里带着票，打开就绑（只取一次）；没送到的留着，点重试再送
+  const [linking, setLinking] = useState(false);
+  const [unlinked, setUnlinked] = useState<{ problem: string; ticket: string } | null>(null);
+  const linkNow = useCallback(async (ticket: string) => {
+    setUnlinked(null);
+    setLinking(true);
+    const said = await link(ticket);
+    setLinking(false);
+    if (said.problem) setUnlinked({ problem: said.problem, ticket: said.again ? ticket : "" });
+  }, [link]);
   const taken = useRef(false);
   useEffect(() => {
     if (taken.current) return;
     taken.current = true;
     const ticket = takeTicketFromAddress();
-    if (ticket) void link(ticket).then(setError);
-  }, [link]);
+    if (ticket) void linkNow(ticket);
+  }, [linkNow]);
 
   const scanned = async (text: string) => {
     const found = readCode(text);
-    if ("problem" in found) return rc[found.problem];
+    if ("problem" in found) return { problem: rc[found.problem] };
     const said = await link(found.ticket);
-    if (!said) setScanning(false);
+    if (!said.problem) {
+      setUnlinked(null);
+      setScanning(false);
+    }
     return said;
   };
-  const change = async (work: () => Promise<unknown>) => {
+  /** 回没做成的原因；做成了是空串。 */
+  const change = async (work: () => Promise<unknown>): Promise<string> => {
     try {
       await work();
-      await reload();
     } catch (e) { reportCaught(e, "remote");
-      setError(shownError(e));
+      return shownError(e);
     }
+    await reload();
+    return "";
   };
   const remove = (row: Computer) =>
-    ask({ title: rc.removeAsk(row.name), action: rc.remove, danger: true, run: () => change(() => removeComputer(row.id)).then(() => setPicked("")) });
+    ask({ title: rc.removeAsk(row.name), action: rc.remove, danger: true, run: async () => {
+      const said = await change(() => removeComputer(row.id));
+      setError(said);
+      if (!said) setPicked("");
+    } });
   const chosen = rows?.find((row) => row.id === picked);
   // 手机返回键：设备页先回列表
   useBackLayer(!!chosen, () => setPicked(""));
@@ -107,9 +124,10 @@ export function RemotePhonePage() {
             row={chosen}
             able={able}
             error={error}
+            onReload={() => void reload()}
             onBack={() => setPicked("")}
             onOpen={(start) => useControlling.setState({ computer: chosen, start })}
-            onRename={() => setNaming({ title: rc.rename, value: chosen.name, run: (name) => change(() => renameComputer(chosen.id, name)) })}
+            onRename={() => setNaming({ title: rc.rename, value: chosen.name, max: 60, run: (name) => change(() => renameComputer(chosen.id, name)) })}
             onRemove={() => remove(chosen)}
           />
         ) : (<>
@@ -117,9 +135,10 @@ export function RemotePhonePage() {
           <h1 className="cc-page-title">{rc.computers}</h1>
           {!!rows?.length && <Button size="sm" onClick={() => setScanning(true)}><PlusIcon />{rc.add}</Button>}
         </div>
-        {!able && <Alert className="mb-(--cc-space-16)"><AlertDescription>{rc.unsupported}</AlertDescription></Alert>}
-        {error && <Alert variant="destructive" className="mb-(--cc-space-16)"><AlertDescription>{error}</AlertDescription></Alert>}
-        {!rows ? (
+        {!able && <Alert className="mb-(--cc-space-16)"><AlertDescription>{unsupportedText()}</AlertDescription></Alert>}
+        {unlinked && <Problem text={unlinked.problem} onRetry={unlinked.ticket ? () => void linkNow(unlinked.ticket) : undefined} />}
+        <Problem text={error} onRetry={() => void reload()} />
+        {!rows && error ? null : !rows || linking ? (
           <div className="flex flex-col gap-(--cc-space-8)">{[0, 1].map((i) => <Skeleton key={i} className="h-(--cc-remote-row-h)" />)}</div>
         ) : !rows.length ? (
           <Empty className="flex-none">
@@ -162,6 +181,21 @@ export function RemotePhonePage() {
   );
 }
 
+/** 出错说一句，能重来的给「重试」。 */
+function Problem({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  if (!text) return null;
+  return (
+    <Alert variant="destructive" className="mb-(--cc-space-16)">
+      <AlertDescription className="flex items-center gap-(--cc-space-8)">
+        <span className="min-w-0 flex-1">{text}</span>
+        {onRetry && <Button variant="outline" size="sm" onClick={onRetry}>{t("retry")}</Button>}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+const unsupportedText = () => (/iPhone|iPad|Macintosh/.test(navigator.userAgent) ? rc.needIos : rc.needBrowser);
+
 function ComputerStatus({ row }: { row: Computer }) {
   return (
     <span className="cc-status-line" data-status={row.online ? "online" : "offline"}>
@@ -172,8 +206,8 @@ function ComputerStatus({ row }: { row: Computer }) {
 }
 
 /** 一台电脑的页：主按钮进桌面，旁边直接进文件、终端；下面几项信息。 */
-function ComputerPage({ row, able, error, onBack, onOpen, onRename, onRemove }: {
-  row: Computer; able: boolean; error: string; onBack: () => void; onOpen: (start: "" | "files" | "terminal") => void; onRename: () => void; onRemove: () => void;
+function ComputerPage({ row, able, error, onReload, onBack, onOpen, onRename, onRemove }: {
+  row: Computer; able: boolean; error: string; onReload: () => void; onBack: () => void; onOpen: (start: "" | "files" | "terminal") => void; onRename: () => void; onRemove: () => void;
 }) {
   const facts = [[rc.info.name, row.computer], [rc.info.version, row.version], [rc.info.linked, formatWhen(row.bound_at)], [rc.info.seen, formatWhen(row.last_seen)]];
   const ready = row.online && able;
@@ -190,12 +224,13 @@ function ComputerPage({ row, able, error, onBack, onOpen, onRename, onRemove }: 
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      {error && <Alert variant="destructive" className="mb-(--cc-space-16)"><AlertDescription>{error}</AlertDescription></Alert>}
-      {!able && <Alert className="mb-(--cc-space-16)"><AlertDescription>{rc.unsupported}</AlertDescription></Alert>}
+      <Problem text={error} onRetry={onReload} />
+      {!able && <Alert className="mb-(--cc-space-16)"><AlertDescription>{unsupportedText()}</AlertDescription></Alert>}
       <Empty className="flex-none">
         <EmptyHeader>
           <EmptyMedia><MonitorIcon /></EmptyMedia>
           <ComputerStatus row={row} />
+          {!row.online && <EmptyDescription>{rc.offlineNext}</EmptyDescription>}
         </EmptyHeader>
         <EmptyContent>
           <Button disabled={!ready} onClick={() => onOpen("")}>{rc.openDesktop}</Button>

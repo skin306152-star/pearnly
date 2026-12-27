@@ -6,7 +6,7 @@
 //   私钥解得开（companion remote_control/seal.py），私钥不出这个页面、不存。
 
 import { projectsReady, useProjects } from "@/lib/managed-agents/projects";
-import { getMethod, postMethod } from "@/lib/frappe";
+import { getMethod, postMethod, withRetry } from "@/lib/frappe";
 import { type Desktop, type DesktopResult, deviceKey, isDesktopApp, loadDesktopFeatures } from "@/lib/desktop";
 import { touchOnly } from "@/lib/touch";
 import { withReport } from "./caught";
@@ -42,7 +42,7 @@ export async function remoteReady(role: Role): Promise<boolean> {
 // ── 被控端 ─────────────────────────────────────────────────────────────────
 
 export type HostStatus = "off" | "downloading" | "installing" | "on" | "stopped";
-export type HostState = { ok: boolean; status: HostStatus; version?: string; done?: number; size?: number; active?: { phone: string; since: number } | null };
+export type HostState = { ok: boolean; status: HostStatus; version?: string; /** 新版已经下好，装上要人同意一次。 */ update?: string; done?: number; size?: number; active?: { phone: string; since: number } | null };
 export type LinkedPhone = { id: string; label: string; person: string; bound_at: string; last_used_at: string };
 export type HostSite = { device: string; phones: LinkedPhone[]; active: { session: string; label: string; person: string; since: string } | null };
 
@@ -88,7 +88,7 @@ export const computers = async () => (await getMethod<Computer[]>(await api("com
 export const bind = (ticket: string) => call<{ computer: string; name: string }>("bind", { ticket });
 export const renameComputer = (computer: string, name: string) => call("rename", { computer, name });
 export const removeComputer = (computer: string) => call("remove", { computer });
-export const keepAlive = (session: string, link: string) => call<{ ok: boolean }>("alive", { session, link });
+export const keepAlive = (session: string, link: string) => call<{ ok: boolean; reason?: string }>("alive", { session, link });
 export const endSession = (session: string) => call("end", { session });
 export const noteFile = (session: string, action: "delete" | "overwrite", path: string) => call("note", { session, action, path });
 
@@ -133,17 +133,19 @@ export async function unseal(sealed: string, mine: CryptoKey, session: string): 
 
 const POLL_MS = 700;
 
-/** 连一台电脑：请它开被控，等它交回只有这里解得开的连接信息。不行抛 ConnectError（reason 是 rc.reason 的键）。 */
-export async function connectTo(computer: string, signal: AbortSignal): Promise<{ session: string; relay: Relay; offer: Offer }> {
+/** 连一台电脑：请它开被控，等它交回只有这里解得开的连接信息。不行抛 ConnectError（reason 是 rc.reason 的键）。
+ *  after：断线后接着连时带上一次的编号。 */
+export async function connectTo(computer: string, signal: AbortSignal, after = ""): Promise<{ session: string; relay: Relay; offer: Offer }> {
   const pair = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"])) as CryptoKeyPair;
-  const made = await call<{ session?: string; relay?: Relay; reason?: string }>("connect", { computer, key: encoded(await crypto.subtle.exportKey("raw", pair.publicKey)) });
+  const made = await call<{ session?: string; relay?: Relay; reason?: string }>("connect", { computer, after, key: encoded(await crypto.subtle.exportKey("raw", pair.publicKey)) });
   if (!made.session || !made.relay) throw new ConnectError(made.reason ?? "unavailable");
   for (;;) {
     if (signal.aborted) {
       void endSession(made.session).catch(withReport(() => undefined, "remote")); // 人已离开这一页；电脑那边到点也会自己关
       throw new DOMException("aborted", "AbortError");
     }
-    const found = await call<{ status: "waiting" | "ready" | "failed"; offer?: string; reason?: string }>("offer", { session: made.session });
+    // 等的时候网络抖一下不算失败
+    const found = await withRetry(() => call<{ status: "waiting" | "ready" | "failed"; offer?: string; reason?: string }>("offer", { session: made.session }));
     if (found.status === "ready" && found.offer) return { session: made.session, relay: made.relay, offer: await unseal(found.offer, pair.privateKey, made.session) };
     if (found.status !== "waiting") throw new ConnectError(found.reason ?? "no_answer");
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));

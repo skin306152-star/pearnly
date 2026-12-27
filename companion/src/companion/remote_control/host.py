@@ -32,6 +32,7 @@ class Host:
         self._session = ""
         self._phone = ""
         self._since = 0.0   # 手机真连上的时刻（time.time）；0 = 还没连上
+        self._refused = ""  # 电脑上的人点了「断开」的那一次：手机断线后自己接着连的不再接，本人重新点进来才接
 
     def on_change(self, hook: Callable[[Optional[dict]], None]) -> None:
         self._on_change = hook
@@ -61,6 +62,8 @@ class Host:
         if not url:
             raise RequestFailed("params_invalid")
         with self._lock:
+            if self._refused and params.get("after") == self._refused:
+                raise RequestFailed("ended")
             try:
                 self._pipe("stop_host")   # 上一部手机还连着：本人换了手机或重连，先断开（谁能顶替由服务端判过）
                 self._pipe("update_config", config={
@@ -103,6 +106,12 @@ class Host:
         log.info("远程控制已关")
         self._changed()
         return True
+
+    def refuse(self) -> bool:
+        """电脑上的人点了「断开」（提示条、对话页都走这里）：关掉，并且不让那部手机自己又接上。"""
+        with self._lock:
+            self._refused = self._session or self._refused
+            return self.close()
 
     def _stop(self) -> None:
         for step in (("stop_host", {}), ("regenerate_pin", {"strong": True})):  # 换掉密码，同时作废组件记住的手机

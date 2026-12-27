@@ -65,4 +65,4 @@ class RemoteNotice(QObject):
         import threading
 
         # 关要等组件答话：不占界面线程
-        threading.Thread(target=self._host.close, name="pearnly-remote-close", daemon=True).start()
+        threading.Thread(target=self._host.refuse, name="pearnly-remote-close", daemon=True).start()

@@ -16,7 +16,8 @@ from pearnly_core.remote import access, channel, documents, rules, tickets
 
 BINDING, SESSION = documents.BINDING, documents.SESSION
 EVENT = "pearnly_remote"
-_SESSION_FIELDS = ["name", "binding", "user", "device", "phone_label", "status", "request", "requested_at", "connected_at", "alive_at"]
+_SESSION_FIELDS = ["name", "binding", "user", "device", "phone_label", "status", "request", "requested_at", "connected_at", "alive_at",
+                   "end_reason"]
 
 
 def _refuse():
@@ -178,9 +179,12 @@ def remove(binding, phone) -> dict:
     return {"ok": True}
 
 
-def connect(binding, phone, key) -> dict:
-    """手机点了一台电脑。回 ``{session, relay}``，或 ``{reason}``（offline / in_use / unavailable）。"""
+def connect(binding, phone, key, after=None) -> dict:
+    """手机点了一台电脑。回 ``{session, relay}``，或 ``{reason}``（offline / in_use / unavailable）。
+
+    ``after``：断线后自己接着连时带上一次的编号。电脑上的人刚点了「断开」的那一次，电脑不再接（companion remote_control/host.py）。"""
     row, key = _mine(binding, phone), rules.public_key(key)
+    after = rules.name(after) if after else ""
     route = access.relay()
     if not route["url"]:
         return {"reason": "unavailable"}
@@ -195,7 +199,7 @@ def connect(binding, phone, key) -> dict:
     documents.new(SESSION, name, {"binding": row.name, "user": row.user, "device": row.device, "phone_label": row.phone_label,
                                   "status": "requested", "requested_at": moment})
     request = way.send(row.device, "remote:" + name, {"action": rules.OPEN, "session": name, "key": key, "relay": route,
-                                                     "phone": row.phone_label or ""}, row.user)
+                                                     "phone": row.phone_label or "", "after": after}, row.user)
     if not request:
         _close(frappe._dict(name=name), "not_sent", tell_computer=False)
         return {"reason": "offline"}
@@ -221,8 +225,10 @@ def offer(session, phone) -> dict:
     row, bound = _session(session, phone)
     if not bound:
         return {"status": "failed", "reason": "removed"}
+    if row.status == "connected":
+        return {"status": "failed", "reason": "no_answer"}  # 已经交过一次、手机没收到（网络断在半路）：手机重新来一次
     if row.status != "requested":
-        return {"status": "failed", "reason": "ended"}
+        return {"status": "failed", "reason": rules.ended_reason(row.end_reason)}
     way = channel.current()
     state, code = way.state(row.request)
     if state == "done":
@@ -242,10 +248,10 @@ def offer(session, phone) -> dict:
 
 
 def alive(session, phone, link=None) -> dict:
-    """连着的时候手机定时报一次；回 ``ok: false`` 就是已经不许连了，手机自己退出（电脑那边另收到关闭）。"""
+    """连着的时候手机定时报一次；回 ``ok: false`` 就是已经不许连了（带原因），手机自己退出（电脑那边另收到关闭）。"""
     row, bound = _session(session, phone)
     if not bound or row.status != "connected":
-        return {"ok": False}
+        return {"ok": False, "reason": rules.ended_reason(row.end_reason) if bound else "removed"}
     frappe.db.set_value(SESSION, row.name, {"alive_at": clock.now(), **({"link": link} if link in rules.LINKS else {})},
                         update_modified=False)
     return {"ok": True}

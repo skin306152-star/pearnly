@@ -1,8 +1,9 @@
 // 远程控制 · 手机操作电脑的那一屏（ADR-030，控制端）：盖满整屏，画面在中间，底下一条工具栏（键盘、文件、终端、更多、退出）。
 // 手势见 gestures.ts；连接见 lib/remote.ts（请电脑开、解开连接信息）与 lib/remote-link.ts（画面与输入）。
-// 断了自己重连（手机切网络、锁屏回来）；电脑那边不许了就停下说原因。
+// 断了自己重连两分钟（手机切网络、锁屏回来、电脑睡醒），打开的文件、终端都留着；电脑那边不许了就停下说原因。
 import { FolderIcon, KeyboardIcon, MoreHorizontalIcon, SignalHighIcon, SignalLowIcon, SignalMediumIcon, RectangleHorizontalIcon, SquareTerminalIcon, XIcon } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useConfirm } from "@/components/remote/confirm";
 import { RemoteFiles } from "@/components/remote/files";
 import { GestureGuide, gesturesSeen } from "@/components/remote/gesture-guide";
 import { bindGestures, clampView, FIT, fitted, type View } from "@/components/remote/gestures";
@@ -18,13 +19,20 @@ import { reportCaught, withReport } from "@/lib/caught";
 import { onSiteEvent } from "@/lib/managed-agents/realtime";
 import { type Computer, ConnectError, connectTo, endSession, keepAlive, noteFile, REMOTE_EVENT } from "@/lib/remote";
 import { MOD, openLink, type RemoteLink } from "@/lib/remote-link";
+import { Transfers } from "@/lib/remote-transfers";
 import { touchOnly } from "@/lib/touch";
 import { CODE_TO_MAC_KEYCODE as KEY, createImeInputController } from "@/vendor/openuu/keymap.js";
 
 const RemoteTerminal = lazy(() => import("@/components/remote/terminal"));
 
-const RETRIES = 3;
 const ALIVE_MS = 30_000;
+/** 断线后自己接着连多久；进来第一次连不上只试这么久，人在等着。 */
+const RESUME_MS = 120_000, FIRST_MS = 20_000;
+const WAIT_MAX_MS = 5000;
+/** 连上了却一直没有画面。 */
+const PICTURE_MS = 20_000;
+/** 断线重连时碰到这些接着试：电脑刚睡醒、网络没恢复都会这样。别的原因（别人在控制、解绑、电脑上断开）马上停。 */
+const PASSING = new Set(["offline", "no_answer", "remote_off"]);
 
 type Phase = { kind: "connecting" | "reconnecting" | "on" } | { kind: "failed"; reason: string };
 
@@ -33,9 +41,30 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
   const [phase, setPhase] = useState<Phase>({ kind: "connecting" });
   const [link, setLink] = useState<RemoteLink | null>(null);
   const [version, setVersion] = useState(0);
-  const session = useRef("");
-  const tries = useRef(0);
+  const [since, setSince] = useState(0);
   const [turn, setTurn] = useState(0);
+  const [transfers] = useState(() => new Transfers());
+  const [ask, question] = useConfirm();
+  const session = useRef("");
+  /** 上一次的编号：接着连时告诉电脑，电脑上刚点了「断开」的那一次它不接。 */
+  const after = useRef("");
+  const tries = useRef(0);
+  const failingFrom = useRef(0);
+  const had = useRef(false); // 这一次进来连上过没有
+  const resuming = useRef(false);
+
+  const begin = useCallback((keep: boolean) => {
+    resuming.current = keep;
+    setTurn((n) => n + 1);
+  }, []);
+  const restart = useCallback(() => {
+    tries.current = 0;
+    failingFrom.current = 0;
+    after.current = "";
+    had.current = false;
+    setPhase({ kind: "connecting" });
+    begin(false);
+  }, [begin]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -43,32 +72,48 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
     let route = "";
     let timer: ReturnType<typeof setInterval> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    const gone = (reason: string) => !abort.signal.aborted && setPhase({ kind: "failed", reason });
-    /** 站点还让不让连（电脑上点了断开、解绑、账号停用都是不让）；问不到（断网）当还让。 */
-    const allowed = async () => {
-      if (!session.current) return true;
-      const now = await keepAlive(session.current, route).catch(withReport(() => ({ ok: true }), "remote"));
-      if (now.ok || abort.signal.aborted) return true;
+    let picture: ReturnType<typeof setTimeout> | undefined;
+    let waiting = false, stopped = "", away = false;
+    resuming.current = false;
+    if (!had.current) failingFrom.current ||= Date.now(); // 第一次进来：从点下去算起
+    const drop = () => {
       mine?.close();
       setLink(null);
-      gone("ended");
+      transfers.use(null);
+    };
+    const gone = (reason: string) => {
+      if (abort.signal.aborted) return;
+      drop();
+      stopped = reason;
+      away = document.visibilityState !== "visible";
+      setPhase({ kind: "failed", reason });
+    };
+    /** 站点还让不让连（电脑上断开、另一部手机接管、解绑、账号停用都是不让）；问不到（断网）当还让。 */
+    const allowed = async () => {
+      if (!session.current) return true;
+      const unknown = new Promise<{ ok: true }>((resolve) => setTimeout(() => resolve({ ok: true }), 5000));
+      const now = await Promise.race([keepAlive(session.current, route), unknown]).catch(withReport(() => ({ ok: true }), "remote"));
+      if (now.ok || abort.signal.aborted) return true;
+      gone(("reason" in now && now.reason) || "ended");
       return false;
     };
-    const again = async () => {
-      // 电脑那边主动断开的不重连，不然刚断开又连上
-      if (!(await allowed()) || abort.signal.aborted) return;
-      setLink(null);
-      if (++tries.current > RETRIES) return gone("lost");
-      setPhase({ kind: "reconnecting" });
-      retry = setTimeout(() => setTurn((n) => n + 1), 800 * tries.current);
+    const again = async (reason: string) => {
+      if (stopped || abort.signal.aborted) return;
+      if (!(await allowed()) || abort.signal.aborted || stopped) return;
+      drop();
+      failingFrom.current ||= Date.now();
+      if (Date.now() - failingFrom.current > (had.current ? RESUME_MS : FIRST_MS)) return gone(reason);
+      if (had.current) setPhase({ kind: "reconnecting" });
+      waiting = true;
+      retry = setTimeout(() => begin(true), Math.min(WAIT_MAX_MS, 500 * 2 ** tries.current++));
     };
     void (async () => {
       try {
-        const made = await connectTo(computer.id, abort.signal);
-        session.current = made.session;
+        const made = await connectTo(computer.id, abort.signal, after.current);
+        session.current = after.current = made.session;
         mine = await openLink(made.offer, made.relay, {
           onPicture: () => {
-            tries.current = 0;
+            clearTimeout(picture);
             setPhase({ kind: "on" });
           },
           onSize: () => setVersion((n) => n + 1),
@@ -76,65 +121,97 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
             route = now;
             setRtt(ms);
           },
-          onLost: () => void again(),
+          onLost: () => void again("lost"),
         });
         if (abort.signal.aborted) return mine.close();
+        if (!had.current) setSince(Date.now());
+        had.current = true;
+        tries.current = 0;
+        failingFrom.current = 0;
         setLink(mine);
+        transfers.use(mine);
+        // 直接进文件、终端的不用等画面
+        if (start) setPhase({ kind: "on" });
+        else picture = setTimeout(() => gone("no_picture"), PICTURE_MS);
         timer = setInterval(() => void allowed(), ALIVE_MS);
       } catch (e) {
         if (abort.signal.aborted) return;
-        if (e instanceof ConnectError) return gone(e.reason);
-        reportCaught(e, "remote");
-        void again();
+        if (e instanceof ConnectError && !(had.current && PASSING.has(e.reason))) return gone(e.reason);
+        if (!(e instanceof ConnectError)) reportCaught(e, "remote");
+        void again(e instanceof ConnectError ? e.reason : had.current ? "lost" : "network");
       }
     })();
     // 站点推来「这台电脑的绑定或连接变了」：马上问一次，不等下一拍
-    const off = onSiteEvent(REMOTE_EVENT, () => void (mine && allowed()));
+    const off = onSiteEvent(REMOTE_EVENT, () => void (mine && !stopped && allowed()));
+    // 网络回来了、手机从后台回来了：等着重试的马上试；在后台时放弃了的，回来自己再连一次
+    const now = () => {
+      if (document.visibilityState !== "visible") return;
+      if (waiting) return begin(true);
+      if (away && (stopped === "lost" || stopped === "network" || PASSING.has(stopped))) {
+        failingFrom.current = tries.current = 0;
+        if (had.current) setPhase({ kind: "reconnecting" });
+        begin(true);
+      }
+    };
+    window.addEventListener("online", now);
+    document.addEventListener("visibilitychange", now);
     return () => {
       off();
+      window.removeEventListener("online", now);
+      document.removeEventListener("visibilitychange", now);
       abort.abort();
       clearInterval(timer);
       clearTimeout(retry);
+      clearTimeout(picture);
       mine?.close();
-      if (session.current) void endSession(session.current).catch(withReport(() => undefined, "remote"));
+      // 接着连的不先结束：站点收到新的一次会自己换掉旧的，电脑也不用先关再开
+      if (session.current && !resuming.current) void endSession(session.current).catch(withReport(() => undefined, "remote"));
       session.current = "";
     };
-  }, [computer.id, turn]);
+  }, [computer.id, start, turn, begin, transfers]);
 
   return (
-    <RemoteScreen
-      name={computer.name}
-      phase={phase}
-      link={link}
-      version={version}
-      rtt={rtt}
-      start={start}
-      onExit={onExit}
-      onRetry={() => {
-        tries.current = 0;
-        setPhase({ kind: "connecting" });
-        setTurn((n) => n + 1);
-      }}
-      onFileChange={(action, path) => void noteFile(session.current, action, path).catch(withReport(() => undefined, "remote"))}
-    />
+    <>
+      <RemoteScreen
+        name={computer.name}
+        phase={phase}
+        link={link}
+        version={version}
+        rtt={rtt}
+        since={since}
+        start={start}
+        transfers={transfers}
+        onExit={() => (transfers.busy() ? ask({ title: rc.leaveAsk, action: rc.exit, danger: true, run: onExit }) : onExit())}
+        onRetry={restart}
+        onFileChange={(action, path) => void noteFile(session.current, action, path).catch(withReport(() => undefined, "remote"))}
+      />
+      {question}
+    </>
   );
 }
 
 type ScreenProps = {
-  name: string; phase: Phase; link: RemoteLink | null; version: number; rtt: number;
+  name: string; phase: Phase; link: RemoteLink | null; version: number; rtt: number; transfers: Transfers;
+  /** 什么时候连上的（断线重连不重新计）。 */
+  since: number;
   onExit: () => void; onRetry: () => void; onFileChange: (action: "delete" | "overwrite", path: string) => void;
   /** 连上以后直接打开哪一块（设备页里点「文件」「终端」进来的）。 */
   start?: Panel;
 };
 type Panel = "" | "keyboard" | "files" | "terminal";
 
-export function RemoteScreen({ name, phase, link, version, rtt, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
+export function RemoteScreen({ name, phase, link, version, rtt, since, transfers, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
   const [panel, setPanel] = useState<Panel>(start);
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const typing = useRef<HTMLTextAreaElement>(null);
   const view = useRef<View>(FIT);
   const on = phase.kind === "on" && !!link;
+  const failed = phase.kind === "failed";
+  const moving = useSyncExternalStore(transfers.subscribe, transfers.busy);
+  // 连上过一次以后，打开的文件、终端就一直留着：重连、失败重试都还在原来的地方
+  const shown = useRef(false);
+  if (on) shown.current = true;
   const [guide, setGuide] = useState(false);
   const landscape = useLandscape();
   // 第一次看到画面（不是直接进文件、终端）：说一次手势
@@ -211,7 +288,7 @@ export function RemoteScreen({ name, phase, link, version, rtt, onExit, onRetry,
         <canvas ref={canvas} aria-label={`${rc.screen} ${name}`} hidden={!on} />
         {!on && (
           <Empty className="cc-remote-wait" role="status">
-            {phase.kind !== "failed" && <Spinner />}
+            {!failed && <Spinner />}
             <EmptyHeader>
               <EmptyTitle>{phase.kind === "failed" ? rc.reason[phase.reason] ?? rc.reason.no_answer : phase.kind === "reconnecting" ? rc.reconnecting : rc.connecting}</EmptyTitle>
               <p className="text-ink-3 text-body">{name}</p>
@@ -229,19 +306,20 @@ export function RemoteScreen({ name, phase, link, version, rtt, onExit, onRetry,
       <Textarea ref={typing} className="cc-remote-typing" aria-label={rc.keyboard} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} rows={1} onBlur={() => setPanel((now) => (now === "keyboard" ? "" : now))} />
       {on && panel === "keyboard" && <Keys link={link} />}
       </div>
-      {phase.kind !== "failed" && (
+      {!failed && (
         <div role="toolbar" aria-label={rc.title} className="cc-remote-bar">
           <Button variant="ghost" size="icon" aria-label={rc.exit} title={rc.exit} onClick={onExit}><XIcon /></Button>
-          {on ? <LinkQuality rtt={rtt} /> : <span className="flex-1" />}
+          {on ? <LinkQuality rtt={rtt} since={since} /> : <span className="flex-1" />}
           {landscape.can && <Button variant="ghost" size="icon" disabled={!on} aria-pressed={landscape.on} aria-label={landscape.on ? rc.exitLandscape : rc.landscape} title={landscape.on ? rc.exitLandscape : rc.landscape} onClick={landscape.toggle}><RectangleHorizontalIcon /></Button>}
           <Button variant="ghost" size="icon" disabled={!on} aria-pressed={panel === "keyboard"} aria-label={rc.keyboard} title={rc.keyboard} onPointerDown={(e) => e.preventDefault()} onClick={() => setPanel(panel === "keyboard" ? "" : "keyboard")}><KeyboardIcon /></Button>
-          <Button variant="ghost" size="icon" disabled={!on} aria-label={rc.files} title={rc.files} onClick={() => setPanel("files")}><FolderIcon /></Button>
+          <Button variant="ghost" size="icon" disabled={!on} aria-label={rc.files} title={rc.files} aria-busy={moving} onClick={() => setPanel("files")}>{moving ? <Spinner /> : <FolderIcon />}</Button>
           <Button variant="ghost" size="icon" disabled={!on} aria-label={rc.terminal} title={rc.terminal} onClick={() => setPanel("terminal")}><SquareTerminalIcon /></Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={!on} aria-label={t("more")}><MoreHorizontalIcon /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" className="cc-remote-menu">
               <DropdownMenuItem onSelect={() => link?.key(KEY.KeyD, MOD.win)}>{rc.showDesktop}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.Tab, MOD.win)}>{rc.allWindows}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => link?.key(KEY.ArrowRight, MOD.win | MOD.shift)}>{rc.nextScreen}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.MetaLeft)}>{REMOTE_KEYS.win}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.Tab, MOD.alt)}>{REMOTE_KEYS.altTab}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.Delete, MOD.ctrl | MOD.alt)}>{REMOTE_KEYS.ctrlAltDel}</DropdownMenuItem>
@@ -250,8 +328,8 @@ export function RemoteScreen({ name, phase, link, version, rtt, onExit, onRetry,
           </DropdownMenu>
         </div>
       )}
-      {on && panel === "files" && <RemoteFiles link={link} onClose={() => setPanel("")} onChange={onFileChange} />}
-      {on && panel === "terminal" && <Suspense fallback={null}><RemoteTerminal link={link} onClose={() => setPanel("")} /></Suspense>}
+      {shown.current && panel === "files" && <RemoteFiles link={on ? link : null} transfers={transfers} hidden={failed} onClose={() => setPanel("")} onChange={onFileChange} />}
+      {shown.current && panel === "terminal" && <Suspense fallback={null}><RemoteTerminal link={on ? link : null} hidden={failed} onClose={() => setPanel("")} /></Suspense>}
       <GestureGuide open={guide} onClose={() => setGuide(false)} />
     </DialogSurface>
     </DialogPortal>
@@ -260,13 +338,12 @@ export function RemoteScreen({ name, phase, link, version, rtt, onExit, onRetry,
 }
 
 /** 连得好不好（来回一趟的毫秒数，实测值）与连了多久。 */
-function LinkQuality({ rtt }: { rtt: number }) {
-  const [seconds, setSeconds] = useState(0);
+function LinkQuality({ rtt, since }: { rtt: number; since: number }) {
+  const [seconds, setSeconds] = useState(() => Math.floor((Date.now() - since) / 1000));
   useEffect(() => {
-    const from = Date.now();
-    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - from) / 1000)), 1000);
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - since) / 1000)), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [since]);
   const [Icon, word] = rtt > 250 ? [SignalLowIcon, rc.link.poor] : rtt > 100 ? [SignalMediumIcon, rc.link.fair] : [SignalHighIcon, rc.link.good];
   const two = (n: number) => String(n).padStart(2, "0");
   const time = `${seconds >= 3600 ? `${Math.floor(seconds / 3600)}:` : ""}${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;

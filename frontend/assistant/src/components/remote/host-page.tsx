@@ -2,6 +2,7 @@
 // 状态从本机桥来（remote_state），绑定从站点来；站点推事件（pearnly_remote）、桥的 changed 时重取，不定时查。
 import { MonitorSmartphoneIcon, MoreHorizontalIcon, ShieldCheckIcon, SmartphoneIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ConnectButton } from "@/components/connect-button";
 import { QrCode } from "@/components/remote/qr-code";
 import { useConfirm } from "@/components/remote/confirm";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -27,20 +28,22 @@ export function RemoteHostPage() {
   const [local, setLocal] = useState<HostState | null>(null);
   const [site, setSite] = useState<HostSite | null>(null);
   const [error, setError] = useState("");
+  /** 本机或站点的状态取不到：说原因，给「重试」。refused = 站点拒收（这台电脑还没连上），另给「连接」。 */
+  const [unread, setUnread] = useState<{ text: string; refused: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [ask, question] = useConfirm();
 
   const reload = useCallback(async () => {
-    const found = await desktop();
-    if (!found) return;
-    setDesk(found);
-    const now = await hostState(found);
-    setLocal(now);
-    if (now.status !== "on") return;
     try {
-      setSite(await hostSite());
+      const found = await desktop();
+      if (!found) return;
+      setDesk(found);
+      const now = await hostState(found);
+      setLocal(now);
+      if (now.status === "on") setSite(await hostSite());
+      setUnread(null);
     } catch (e) { reportCaught(e, "remote");
-      setError(shownError(e));
+      setUnread({ text: shownError(e), refused: e instanceof SiteError });
     }
   }, []);
   useEffect(() => {
@@ -102,8 +105,25 @@ export function RemoteHostPage() {
           )}
         </div>
         {error && <Alert variant="destructive" className="mb-(--cc-space-16)"><AlertDescription>{error}</AlertDescription></Alert>}
+        {unread && (
+          <Alert variant="destructive" className="mb-(--cc-space-16)">
+            <AlertDescription className="flex items-center gap-(--cc-space-8)">
+              <span className="min-w-0 flex-1">{unread.text}</span>
+              {unread.refused && <ConnectButton />}
+              <Button variant="outline" size="xs" onClick={() => void reload()}>{t("retry")}</Button>
+            </AlertDescription>
+          </Alert>
+        )}
         {!local ? (
-          <Skeleton className="h-(--cc-remote-qr-box)" />
+          !unread && <Skeleton className="h-(--cc-remote-qr-box)" />
+        ) : local.status === "stopped" ? (
+          <Empty className="flex-none" data-slot="cc-remote-setup" data-status="stopped">
+            <EmptyHeader>
+              <EmptyMedia><MonitorSmartphoneIcon /></EmptyMedia>
+              <EmptyTitle>{rc.stopped}</EmptyTitle>
+            </EmptyHeader>
+            <EmptyContent><Button disabled={busy} onClick={() => desk && void act(() => hostEnable(desk))}>{rc.restart}</Button></EmptyContent>
+          </Empty>
         ) : on ? (
           <div className="flex flex-col gap-(--cc-space-24)">
             {active && (
@@ -118,8 +138,14 @@ export function RemoteHostPage() {
                 </ItemActions>
               </Item>
             )}
-            {local.status === "on" && <LinkCode linked={site?.phones.length ?? 0} onWait={reload} />}
-            <Phones site={site} busy={busy} onUnlink={(id, label) => ask({ title: rc.unlinkAsk(label), action: rc.unlink, danger: true, run: () => act(() => hostUnlink(id)) })} />
+            {local.update && (
+              <Item variant="outline" data-slot="cc-remote-update">
+                <ItemContent><ItemTitle>{rc.newVersion}</ItemTitle></ItemContent>
+                <ItemActions><Button variant="outline" size="sm" disabled={busy || !!active} onClick={() => desk && void act(() => hostEnable(desk))}>{rc.update}</Button></ItemActions>
+              </Item>
+            )}
+            {site && <LinkCode linked={site.phones.length} onWait={reload} />}
+            {(site || !unread) && <Phones site={site} busy={busy} onUnlink={(id, label) => ask({ title: rc.unlinkAsk(label), action: rc.unlink, danger: true, run: () => act(() => hostUnlink(id)) })} />}
           </div>
         ) : (
           <TurnOn state={local} busy={busy} onStart={() => desk && void act(() => hostEnable(desk))} />

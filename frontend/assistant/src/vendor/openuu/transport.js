@@ -681,20 +681,13 @@ export class OpenUUHybridClient {
     return blobId;
   }
 
-  async sendFileTransfer(transferId, remotePath, file, offset = 0) {
+  // Pearnly: one piece at a time (bytes of the file from offset; the host finishes the file once offset + bytes reaches total),
+  // so a large file never sits in memory and a dropped link resumes from the last piece
+  async sendFileTransfer(transferId, remotePath, bytes, offset, total) {
     if (!this.irohSession || this.closed) {
       throw new Error("Session is not connected");
     }
-    const buf = await file.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    const slice = offset > 0 ? bytes.subarray(offset) : bytes;
-    await this.irohSession.send_file_transfer(
-      transferId,
-      remotePath,
-      BigInt(offset),
-      BigInt(bytes.length),
-      slice
-    );
+    await this.irohSession.send_file_transfer(transferId, remotePath, BigInt(offset), BigInt(total), bytes);
   }
 
   getLinkModeLabel() {

@@ -137,6 +137,21 @@ def test_a_new_session_replaces_and_a_late_close_of_the_old_one_does_nothing():
     assert not parts.running
 
 
+def test_after_disconnect_on_the_computer_the_phone_cannot_resume_but_can_start_again():
+    parts, phone = Component(), Phone()
+    made, *_rest = make(parts)
+    made.open(SESSION, params(phone))
+    assert made.refuse() and not parts.running
+    with pytest.raises(RequestFailed) as caught:
+        made.open("cd" * 10, params(phone, after=SESSION))
+    assert caught.value.code == "ended" and not parts.running
+    made.open("ef" * 10, params(phone, after=""))   # 本人重新点进来
+    assert parts.running
+    made.close()
+    made.open("ab" * 9 + "00", params(phone, after="ef" * 10))   # 网络断开等别的原因关掉的：照样接着连
+    assert parts.running
+
+
 @pytest.mark.parametrize("bad", [{"action": "run"}, {"session": "../x"}, {"session": None}, {"relay": {}}, {"key": "x"}])
 def test_bad_requests_leave_the_host_stopped(bad):
     parts = Component()
@@ -209,6 +224,13 @@ def test_prefetch_keeps_one_copy_and_skips_metered_or_full_disks(parts, monkeypa
     assert [path.name for path in component.folder().iterdir()] == ["CC-Remote-Control-1.0.2.exe"]
 
 
+def test_a_downloaded_newer_version_is_offered(parts, monkeypatch):
+    assert component.prefetch(is_metered=lambda: False) == "ready"
+    for current, offered in (("", ""), ("1.0.0", "1.0.1"), ("1.0.1", ""), ("1.0.10", "")):
+        monkeypatch.setattr(component, "installed_version", lambda: current)
+        assert component.waiting_version() == offered
+
+
 def test_a_wrong_file_is_never_kept(parts):
     made, served = parts
     for body in (b"x" * len(BODY), BODY + b"more", BODY[:-1]):
@@ -247,6 +269,8 @@ def test_panel_states(monkeypatch):
 
         def installed_version(self): return self.version
 
+        def waiting_version(self): return "1.0.2" if self.version else ""
+
         def install(self, progress):
             progress("downloading", 50, 100)
             seen.append(shown.state())
@@ -265,7 +289,7 @@ def test_panel_states(monkeypatch):
     parts_.code = "declined"
     assert shown.enable() == {"ok": False, "code": "declined"} and shown.state()["status"] == "off"
     parts_.code = ""
-    assert shown.enable()["ok"] and shown.state()["status"] == "on"
+    assert shown.enable()["ok"] and shown.state()["status"] == "on" and shown.state()["update"] == "1.0.2"
     assert [(row["status"], row["done"]) for row in seen[-2:]] == [("downloading", 50), ("installing", 0)]
     assert shown.disable() == {"ok": True} and shown.state()["status"] == "off"
 

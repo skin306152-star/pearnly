@@ -1,15 +1,33 @@
-// 起名字的小弹窗：给电脑重命名、文件重命名、新建文件夹共用。
+// 起名字的小弹窗：给电脑重命名、文件重命名、新建文件夹共用。没做成就留在弹窗里说原因，写好的名字还在。
 import { useEffect, useState } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { rc } from "@/i18n";
 
-export type Naming = { title: string; value: string; run: (name: string) => unknown };
+/** `run` 回空串 = 做成了；回一句话 = 没做成的原因。 */
+export type Naming = { title: string; value: string; max?: number; run: (name: string) => Promise<string> };
 
 export function NamingDialog({ naming, onClose }: { naming: Naming | null; onClose: () => void }) {
   const [value, setValue] = useState("");
-  useEffect(() => setValue(naming?.value ?? ""), [naming]);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    setValue(naming?.value ?? "");
+    setProblem("");
+    setBusy(false);
+  }, [naming]);
+  const save = async (name: string) => {
+    if (!naming) return;
+    if (name === naming.value) return onClose();
+    setBusy(true);
+    setProblem("");
+    const said = await naming.run(name);
+    setBusy(false);
+    if (said) setProblem(said);
+    else onClose();
+  };
   return (
     <Dialog open={!!naming} onOpenChange={(next) => !next && onClose()}>
       <DialogContent aria-describedby={undefined} className="cc-remote-naming">
@@ -17,12 +35,11 @@ export function NamingDialog({ naming, onClose }: { naming: Naming | null; onClo
         <form className="contents" onSubmit={(e) => {
           e.preventDefault();
           const name = value.trim();
-          if (!name || !naming) return;
-          onClose();
-          void naming.run(name);
+          if (name && !busy) void save(name);
         }}>
-          <Input autoFocus maxLength={200} aria-label={rc.copyName} value={value} onChange={(e) => setValue(e.target.value)} />
-          <DialogFooter><Button type="submit" disabled={!value.trim()}>{rc.save}</Button></DialogFooter>
+          <Input autoFocus maxLength={naming?.max ?? 200} aria-label={rc.copyName} aria-invalid={!!problem} value={value} onFocus={(e) => e.target.select()} onChange={(e) => setValue(e.target.value)} />
+          {problem && <Alert variant="destructive"><AlertDescription>{problem}</AlertDescription></Alert>}
+          <DialogFooter><Button type="submit" disabled={!value.trim() || busy}>{rc.save}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
