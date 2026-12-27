@@ -169,8 +169,9 @@
 				{ fieldtype: "Select", fieldname: "qty_op", label: t("stock.col.onHand"), default: "all",
 					options: [{ value: "all", label: __("All") }, ...["=", "!=", ">", "<", ">=", "<="].map(value => ({ value, label: value }))] },
 				{ fieldtype: "Column Break" },
-				// 选了比较符就要填数：空着不带的话出来的是全部
-				{ fieldtype: "Float", fieldname: "qty_value", label: t("stock.count.qty"), depends_on: "eval:doc.qty_op!=='all'",
+				// 选了比较符就要填数：空着不带的话出来的是全部。用文本格：弹窗里有联动的数字格一重画，框架把 0 当成空的清掉
+				// （`base_input.js` 的 `me.value || null`），「<= 0」就填不进去；是不是数字由服务端核
+				{ fieldtype: "Data", fieldname: "qty_value", label: t("stock.count.qty"), depends_on: "eval:doc.qty_op!=='all'",
 					mandatory_depends_on: "eval:doc.qty_op!=='all'" },
 			] }));
 		if (can_open()) page.add_inner_button(t("stock.opening.title"), () =>

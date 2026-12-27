@@ -281,12 +281,12 @@ def search(keyword, board=None):
 
 
 def export_size(board=None, **chosen):
-    return _run(service.export_size, board, **chosen)
+    return _run(lambda: service.export_size(board, **chosen))
 
 
 def export_file(board=None, **chosen):
     return {"filename": f"{_('cowork.nav.work')}-{frappe.utils.today()}.xlsx",
-            "content": _run(service.export, board, **chosen)}
+            "content": _run(lambda: service.export(board, **chosen))}
 
 
 @frappe.whitelist(methods=["POST"])

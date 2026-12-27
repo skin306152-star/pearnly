@@ -221,11 +221,10 @@
 		function range_fields() {
 			const warehouses = [...new Map(state.items.map(row => [row.warehouse, row.warehouse_name || row.warehouse])).entries()];
 			return [
-				{ fieldtype: "Select", fieldname: "only", label: t("stock.board.only"), default: "",
-					options: [{ value: "", label: t("stock.count.filter.all") }, { value: "uncounted", label: t("stock.count.rowUncounted") },
-						{ value: "differences", label: t("stock.count.rowDifference") }] },
-				...(warehouses.length > 1 ? [{ fieldtype: "Select", fieldname: "warehouse", label: t("stock.col.warehouse"),
-					options: [{ value: "", label: t("stock.count.filter.all") }, ...warehouses.map(([value, label]) => ({ value, label }))] }] : []),
+				p.export_dialog.choice("only", t("stock.board.only"), [{ value: "", label: t("stock.count.filter.all") },
+					{ value: "uncounted", label: t("stock.count.rowUncounted") }, { value: "differences", label: t("stock.count.rowDifference") }]),
+				...(warehouses.length > 1 ? [p.export_dialog.choice("warehouse", t("stock.col.warehouse"),
+					[{ value: "", label: t("stock.count.filter.all") }, ...warehouses.map(([value, label]) => ({ value, label }))])] : []),
 			];
 		}
 		function print_options(name) {
@@ -234,7 +233,8 @@
 					options: [{ value: "", label: t("stock.print.sheet") }, { value: "check", label: t("stock.print.check") }] }] : []),
 				...range_fields(),
 			];
-			const chosen = d => Object.fromEntries(["mode", "only", "warehouse"].map(key => [key, d.get_value(key) || ""]));
+			const chosen = d => Object.fromEntries(["mode", "only", "warehouse"].map(key => [key, d.get_value(key)])
+				.filter(([, value]) => value && value !== "all"));
 			const d = p.dialog(__("Print"), fields, __("Print"), async values => {
 				p.trade.print("ERP Stock Count", name, "Pearnly Stock Count", chosen(d));
 				d.hide();

@@ -19,6 +19,9 @@
 			options: [{value: ALL, label: __("All")}, ...[...words].map(([text, found]) => ({value: found[0], label: text}))],
 			export_value: value => (same.get(value)?.length > 1 ? same.get(value) : value)};
 	};
+	/** 下拉：选项由页面给，第一项是「全部」那一项（页头筛选里它的值是空的，空值在弹窗里显示成一片空白，这里换成 `all`）。 */
+	const choice = (fieldname, label, options) => ({fieldtype: "Select", fieldname, label, default: ALL,
+		options: options.map((option, at) => (at ? option : {...option, value: ALL}))});
 	/** 选一条主档：空着是全部。 */
 	const link = (doctype, fieldname, label, extra = {}) => ({fieldtype: "Link", fieldname, options: doctype, label,
 		placeholder: __("All"), only_select: true, ...extra});
@@ -56,6 +59,7 @@
 		return dialog;
 	};
 	p.export_dialog.select = select;
+	p.export_dialog.choice = choice;
 	p.export_dialog.link = link;
 	p.export_dialog.request = request;
 })();
