@@ -18,7 +18,7 @@ opaque device string handed in by Companion (`member.Member`):
 - a lease belongs to its computer (``lease_device``): another computer's report
   never fails it, only the same computer reporting with another key does.
 """
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import frappe
@@ -46,6 +46,36 @@ def version_tuple(value):
 def reads_any_account_set(version):
     """这个版本的 CC 桌面端能读它当前选的账套以外的账套。"""
     return bool(str(version or "").strip()) and version_tuple(version) >= version_tuple(ANY_ACCOUNT_SET_MIN_VERSION)
+
+
+# 结束满这么久的请求每天删（:func:`prune`）；每个范围最近的一次（连接的范围指针指着的）永远留
+KEEP_FINISHED = timedelta(days=30)
+PRUNE_BATCH = 500
+PRUNE_LIMIT = 10000
+
+
+def prune(now=None):
+    """（每天）结束满 :data:`KEEP_FINISHED` 的读取请求删掉，一次最多 :data:`PRUNE_LIMIT` 条，删不完明天接着删。
+
+    指针只会指向新建的请求，此刻没被指着的以后也不会再被指着，所以不用锁连接（不挡电脑心跳）。指针读不懂的连接一条不删。
+    时刻是 UTC：没记完成时刻的老记录按最后改动时间算，差几小时不影响。"""
+    cutoff = (now or datetime.now(timezone.utc).replace(tzinfo=None)) - KEEP_FINISHED
+    done = 0
+    for connection, heads in frappe.db.sql("SELECT name, projection_heads FROM `tabCowork ERP Connection` ORDER BY name"):
+        heads = model.parse(heads or None, {})
+        if not isinstance(heads, dict) or not all(isinstance(head, dict) for head in heads.values()):
+            continue
+        pointed = tuple(sorted({head["request_id"] for head in heads.values() if head.get("request_id")})) or ("",)
+        while done < PRUNE_LIMIT:
+            names = [row[0] for row in frappe.db.sql(  # loop-query: 分批，总数到 PRUNE_LIMIT 为止
+                f"""SELECT name FROM `tabCowork ERP Refresh` WHERE connection=%s AND status IN ('succeeded', 'failed', 'superseded')
+                AND COALESCE(completed_at, modified) < %s AND name NOT IN %s LIMIT {PRUNE_BATCH}""", (connection, cutoff, pointed))]
+            if names:
+                frappe.db.delete(state.REFRESH, {"name": ("in", names)})  # loop-query: 同上
+                frappe.db.commit()
+                done += len(names)
+            if len(names) < PRUNE_BATCH:
+                break
 
 
 def _rows(doc, statuses=("requested", "leased")):

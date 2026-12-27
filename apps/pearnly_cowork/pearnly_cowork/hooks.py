@@ -616,8 +616,8 @@ scheduler_events = {"cron": {"*/5 * * * *": ["pearnly_cowork.push.mrerp.runner.s
                     "daily": ["pearnly_cowork.recon_center.rerun.expire", "pearnly_cowork.folder_intake.logs_api.sweep",
                               # 没生成票的原件留 180 天（files/retention.py）
                               "pearnly_cowork.files.retention.sweep",
-                              # 删盘点任务没删完的照片（stocktake/upload.py）
-                              "pearnly_cowork.stocktake.upload.clear_deleted_photos"]}
+                              # 结束满 30 天的「请电脑读账套」请求（connections/refresh.py）；删盘点任务没删完的照片（stocktake/upload.py）
+                              "pearnly_cowork.connections.refresh.prune", "pearnly_cowork.stocktake.upload.clear_deleted_photos"]}
 
 # 后台 worker 父进程预先导入的模块（`pearnly_core/execution/worker.py`）：对账长任务与每分钟的定时任务。
 # 任务照旧每次 fork，只是不再每个任务重新导入；导入不能开连接、不能依赖 Site。
