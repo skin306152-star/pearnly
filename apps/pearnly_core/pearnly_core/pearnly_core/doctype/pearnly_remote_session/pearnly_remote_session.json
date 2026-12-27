@@ -12,6 +12,9 @@
   "status",
   "request",
   "link",
+  "relay_kb",
+  "direct_kb",
+  "switches",
   "requested_at",
   "connected_at",
   "alive_at",
@@ -73,6 +76,27 @@
    "label": "Connection",
    "read_only": 1,
    "options": "\ndirect\nrelay"
+  },
+  {
+   "fieldname": "relay_kb",
+   "fieldtype": "Int",
+   "label": "Relayed KB",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "direct_kb",
+   "fieldtype": "Int",
+   "label": "Direct KB",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "switches",
+   "fieldtype": "Int",
+   "label": "Switches To Direct",
+   "non_negative": 1,
+   "read_only": 1
   },
   {
    "fieldname": "requested_at",

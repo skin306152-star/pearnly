@@ -3,6 +3,8 @@
 电脑这一边（带本机设备密钥，只进请求体）：ticket / computer / unbind / disconnect / disable
 手机这一边（带这部手机的 Cookie，页面脚本读不到）：bind / computers / connect / offer / alive / end / note / rename / remove
 """
+from functools import partial
+
 import frappe
 from frappe import _
 
@@ -88,13 +90,13 @@ def offer(session=None):
 
 
 @frappe.whitelist(methods=["POST"])
-def alive(session=None, link=None):
-    return _run(service.alive, session, _phone(), link)
+def alive(session=None, link=None, relay_kb=None, direct_kb=None, switches=None):
+    return _run(partial(service.alive, link=link, relay_kb=relay_kb, direct_kb=direct_kb, switches=switches), session, _phone())
 
 
 @frappe.whitelist(methods=["POST"])
-def end(session=None):
-    return _run(service.end, session, _phone())
+def end(session=None, link=None, relay_kb=None, direct_kb=None, switches=None):
+    return _run(partial(service.end, link=link, relay_kb=relay_kb, direct_kb=direct_kb, switches=switches), session, _phone())
 
 
 @frappe.whitelist(methods=["POST"])

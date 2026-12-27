@@ -1344,5 +1344,8 @@ This computer is not connected to CC.	此电脑尚未连接 CC。	คอมพ�
 Linked At	绑定时间	เวลาที่ผูก	連携日時
 Linked Phone	已绑定的手机	โทรศัพท์ที่ผูกไว้	連携済みのスマートフォン
 Connected At	连接时间	เวลาที่เชื่อมต่อ	接続日時
+Relayed KB	中转流量（KB）	ข้อมูลผ่านตัวกลาง (KB)	中継データ量（KB）
+Direct KB	直连流量（KB）	ข้อมูลเชื่อมต่อตรง (KB)	直接接続データ量（KB）
+Switches To Direct	转为直连次数	จำนวนครั้งที่เปลี่ยนเป็นเชื่อมต่อตรง	直接接続への切替回数
 End Reason	结束原因	เหตุผลที่สิ้นสุด	終了理由
 File Changes	文件改动	การเปลี่ยนแปลงไฟล์	ファイルの変更

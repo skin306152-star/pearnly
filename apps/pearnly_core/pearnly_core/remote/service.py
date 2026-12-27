@@ -247,18 +247,20 @@ def offer(session, phone) -> dict:
     return {"status": "failed", "reason": code or "no_answer"}
 
 
-def alive(session, phone, link=None) -> dict:
+def alive(session, phone, **usage) -> dict:
     """连着的时候手机定时报一次；回 ``ok: false`` 就是已经不许连了（带原因），手机自己退出（电脑那边另收到关闭）。"""
     row, bound = _session(session, phone)
     if not bound or row.status != "connected":
         return {"ok": False, "reason": rules.ended_reason(row.end_reason) if bound else "removed"}
-    frappe.db.set_value(SESSION, row.name, {"alive_at": clock.now(), **({"link": link} if link in rules.LINKS else {})},
-                        update_modified=False)
+    frappe.db.set_value(SESSION, row.name, {"alive_at": clock.now(), **rules.usage(**usage)}, update_modified=False)
     return {"ok": True}
 
 
-def end(session, phone) -> dict:
+def end(session, phone, **usage) -> dict:
     row, _bound = _session(session, phone)
+    used = rules.usage(**usage)
+    if used and row.status == "connected":
+        frappe.db.set_value(SESSION, row.name, used, update_modified=False)
     _close(row, "ended_on_phone")
     return {"ok": True}
 

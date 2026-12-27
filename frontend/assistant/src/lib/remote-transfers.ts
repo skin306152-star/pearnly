@@ -7,9 +7,8 @@ import { LinkLost, PART, RemoteFailure, type RemoteLink, unexpected } from "./re
 
 export type TransferState = "waiting" | "moving" | "paused" | "failed" | "done";
 export type Transfer = { id: string; kind: "up" | "down"; name: string; path: string; size: number; done: number; state: TransferState; problem: string };
-type Job = Transfer & { file?: File; parts: Blob[]; restarts: number; piece: string; stopped: boolean; onDone?: () => void; saved?: Blob };
+type Job = Transfer & { file?: File; parts: Blob[]; restarts: number; /** 电脑说过真大小了 */ sized?: boolean; piece: string; stopped: boolean; onDone?: () => void; saved?: Blob };
 
-const PIECE = 4 * 1024 * 1024;
 const RESTARTS = 2;
 
 // Windows 的错误号 → 说哪一句（rc.fileFail 的键）
@@ -19,6 +18,8 @@ const WINDOWS_ERRORS: Record<string, keyof typeof rc.fileFail> = { 2: "gone", 3:
 export function failureText(error: unknown): string {
   if (error instanceof LinkLost) return rc.reason.lost;
   if (!(error instanceof RemoteFailure)) return t("somethingWrong");
+  // 换掉的那个文件正开着：Windows 报的是「拒绝访问」
+  if (/^rename failed.*os error 5\b/.test(error.message)) return rc.fileFail.inUse;
   const number = /os error (\d+)/.exec(error.message)?.[1] ?? "";
   if (WINDOWS_ERRORS[number]) return rc.fileFail[WINDOWS_ERRORS[number]];
   if (error.message) console.debug("[cc] remote computer said:", error.message);
@@ -123,6 +124,8 @@ export class Transfers {
           else if (error instanceof LinkLost) {
             this.change(job.id, { state: "paused" });
             if (this.link === link) this.link = null; // 等新的那条连上再接着
+          } else if (error instanceof RemoteFailure && !error.message && job.restarts++ < RESTARTS) {
+            this.change(job.id, { state: "paused" }); // 这一段没有回音：从断的地方再试，不马上让人来点
           } else this.change(job.id, { state: "failed", problem: failureText(error) });
         }
       }
@@ -137,7 +140,7 @@ export class Transfers {
     if (at && (await link.sizeOf(job.path + PART)) < at) at = 0;
     try {
       do {
-        const piece = job.file!.slice(at, at + PIECE);
+        const piece = job.file!.slice(at, at + link.pieceSize());
         job.piece = `up-${crypto.randomUUID()}`;
         await link.sendPiece(job.piece, job.path, piece, at, job.size, (done) => this.moved(job, done));
         at += piece.size;
@@ -156,26 +159,28 @@ export class Transfers {
       job.piece = `dl-${crypto.randomUUID()}`;
       let total: number;
       try {
-        total = await link.takePiece(job.piece, job.path, job.done, PIECE, (bytes) => {
+        total = await link.takePiece(job.piece, job.path, job.done, link.pieceSize(), (bytes) => {
           chunks.push(bytes);
           this.moved(job, job.done + bytes.length);
         });
       } finally {
         // 收到的都留着（交给浏览器放磁盘，不占内存），断了从这里接着
         if (chunks.length) job.parts.push(new Blob(chunks));
+        if (job.parts.length > 64) job.parts = [new Blob(job.parts)];
         chunks = [];
       }
       if (job.stopped) throw new RemoteFailure("cancelled");
       if (total !== job.size) {
         // 电脑上的文件变了：前面取的作废，重新取；一直在变就算了
-        const changed = job.parts.length > 1 || job.done > total;
-        job.size = total;
+        const changed = job.sized || job.done > total;
+        Object.assign(job, { size: total, sized: true });
         if (changed) {
           if (++job.restarts > RESTARTS) throw new RemoteFailure("");
           Object.assign(job, { parts: [], done: 0 });
           continue;
         }
       }
+      job.sized = true;
       if (job.done >= job.size) {
         job.saved = new Blob(job.parts);
         job.parts = [];

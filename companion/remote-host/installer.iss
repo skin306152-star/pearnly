@@ -65,8 +65,9 @@ Filename: "{app}\OpenUU.exe"; Parameters: "--uninstall-service"; RunOnceId: "Rem
 
 [UninstallDelete]
 Type: files; Name: "{app}\version.json"
-; 组件自己的身份、配置与日志；不碰上一级目录
+; 组件自己的身份、配置与日志；上一级目录空了才删
 Type: filesandordirs; Name: "{commonappdata}\Pearnly\RemoteControl"
+Type: dirifempty; Name: "{commonappdata}\Pearnly"
 
 [Code]
 const
@@ -118,6 +119,24 @@ begin
   RenameFile(Exe + '.old', Exe);
 end;
 
+procedure Firewall(const Action: String);
+var
+  Code: Integer;
+  Rule: String;
+begin
+  Rule := 'advfirewall firewall ' + Action + ' rule name="CC Remote Control" dir=in';
+  if Action = 'add' then
+    Rule := Rule + ' action=allow protocol=UDP profile=any program="' + ExpandConstant('{app}\OpenUU.exe') + '"';
+  if not Exec(ExpandConstant('{sys}\netsh.exe'), Rule, '', SW_HIDE, ewWaitUntilTerminated, Code) or ((Code <> 0) and (Action = 'add')) then
+    Log('Firewall rule not changed: ' + Action);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+    Firewall('delete');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
@@ -128,7 +147,12 @@ begin
   if Failed then
     Log('The service was not installed')
   else
+  begin
+    { 直连要电脑收得进手机的包：浏览器不说自己的内网地址，电脑没法先发，防火墙会挡掉。只放行这个程序的 UDP。 }
+    Firewall('delete');
+    Firewall('add');
     SaveStringToFile(ExpandConstant('{app}\version.json'), '{"version": "{#AppVersion}"}', False);
+  end;
 end;
 
 { 服务没装上：退出码不是 0，CC 据此说「安装失败」。 }

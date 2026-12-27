@@ -8,6 +8,7 @@
 import { projectsReady, useProjects } from "@/lib/managed-agents/projects";
 import { getMethod, postMethod, shownError, transientError, withRetry } from "@/lib/frappe";
 import { rc } from "@/i18n";
+import type { Usage } from "@/lib/remote-link";
 import { type Desktop, type DesktopResult, deviceKey, isDesktopApp, loadDesktopFeatures } from "@/lib/desktop";
 import { touchOnly } from "@/lib/touch";
 import { withReport } from "./caught";
@@ -92,8 +93,8 @@ export const computers = async () => (await getMethod<Computer[]>(await api("com
 export const bind = (ticket: string) => call<{ computer: string; name: string }>("bind", { ticket });
 export const renameComputer = (computer: string, name: string) => call("rename", { computer, name });
 export const removeComputer = (computer: string) => call("remove", { computer });
-export const keepAlive = (session: string, link: string) => call<{ ok: boolean; reason?: string }>("alive", { session, link });
-export const endSession = (session: string) => call("end", { session });
+export const keepAlive = (session: string, usage?: Usage) => call<{ ok: boolean; reason?: string }>("alive", { session, ...usage });
+export const endSession = (session: string, usage?: Usage) => call("end", { session, ...usage });
 export const noteFile = (session: string, action: "delete" | "overwrite", path: string) => call("note", { session, action, path });
 
 export type Scanned = { ticket: string } | { problem: "otherCode" | "otherSite" };

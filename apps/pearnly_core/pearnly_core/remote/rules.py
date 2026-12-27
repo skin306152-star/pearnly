@@ -99,6 +99,15 @@ def live(status: Any, requested_at: Optional[datetime], alive_at: Optional[datet
     return False
 
 
+def usage(link: Any = None, relay_kb: Any = None, direct_kb: Any = None, switches: Any = None) -> dict:
+    """手机报来的这次连接走了哪条路、各多少 KB（供排查与统计，不当收费依据）：形状不对的那一项不记。"""
+    found = {"link": link} if link in LINKS else {}
+    for key, value in (("relay_kb", relay_kb), ("direct_kb", direct_kb), ("switches", switches)):
+        if type(value) is int and 0 <= value < 2 ** 31:
+            found[key] = value
+    return found
+
+
 def ended_reason(end_reason: Any) -> str:
     """这次连接是怎么结束的，手机上说哪一句（页面 rc.reason 的键）。"""
     if end_reason == "replaced":

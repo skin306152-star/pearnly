@@ -233,8 +233,14 @@ export class OpenUUHybridClient {
       secret_key_hex: identity.secretKeyHex,
     };
 
-    const onControl = (jsonStr) => this.handleIncomingControlJson(jsonStr, "iroh");
+    // Pearnly: how much went which way, for the connection record
+    this.usage = { relay: 0, direct: 0, switches: 0 };
+    const onControl = (jsonStr) => {
+      this.usage.relay += jsonStr.length;
+      this.handleIncomingControlJson(jsonStr, "iroh");
+    };
     const onVideo = (codec, flags, windowId, timestampUs, width, height, payload) => {
+      this.usage.relay += payload.length;
       if (!this.closed) {
         this.callbacks.onVideoFrame?.(codec, flags, windowId, timestampUs, width, height, payload);
       }
@@ -333,6 +339,7 @@ export class OpenUUHybridClient {
         dcMedia.readyState === "open"
       ) {
         this.p2pActive = true;
+        this.usage.switches++;
         this.webrtcDiag.reason = "";
         if (this.fallbackTimer) {
           clearTimeout(this.fallbackTimer);
@@ -350,6 +357,7 @@ export class OpenUUHybridClient {
 
     dcCtrl.onmessage = (ev) => {
       if (this.closed || !(ev.data instanceof ArrayBuffer)) return;
+      this.usage.direct += ev.data.byteLength;
       const assembled = this.ctrlReassembler.push(new Uint8Array(ev.data));
       if (assembled && assembled.kind === DC_KIND_CONTROL) {
         try {
@@ -363,6 +371,7 @@ export class OpenUUHybridClient {
 
     dcMedia.onmessage = (ev) => {
       if (this.closed || !(ev.data instanceof ArrayBuffer)) return;
+      this.usage.direct += ev.data.byteLength;
       const assembled = this.mediaReassembler.push(new Uint8Array(ev.data));
       if (!assembled) return;
       try {
@@ -492,6 +501,19 @@ export class OpenUUHybridClient {
         this.activateRelayFallback(false, reason);
       }
     }, 2500);
+  }
+
+  // Pearnly: upstream gives up on the direct link after one try. Offer again while the relay carries the session
+  retryDirect() {
+    if (this.closed || this.p2pActive || !this.irohSession) return;
+    clearTimeout(this.fallbackTimer);
+    this.fallbackTimer = null;
+    const old = this.pc;
+    this.pc = null;
+    try {
+      old?.close();
+    } catch {}
+    this.startWebRtcUpgrade().catch(() => this.activateRelayFallback(true, "init_error"));
   }
 
   activateRelayFallback(hardTeardown = false, reason = "") {
@@ -649,6 +671,7 @@ export class OpenUUHybridClient {
         const pbBytes = this.wasm.encode_control_json(jsonStr);
         const chunks = chunkDcMessage(DC_KIND_CONTROL, this.ctrlMsgId++, pbBytes);
         for (const chunk of chunks) {
+          this.usage.direct += chunk.length;
           this.dcCtrl.send(chunk);
         }
         return;
@@ -687,6 +710,7 @@ export class OpenUUHybridClient {
     if (!this.irohSession || this.closed) {
       throw new Error("Session is not connected");
     }
+    this.usage.relay += bytes.length;
     await this.irohSession.send_file_transfer(transferId, remotePath, BigInt(offset), BigInt(total), bytes);
   }
 

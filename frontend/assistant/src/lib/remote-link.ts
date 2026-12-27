@@ -3,6 +3,7 @@
 import { probeHevcWebCodecsSupport, WindowVideoDecoder } from "@/vendor/openuu/media.js";
 import { OpenUUHybridClient } from "@/vendor/openuu/transport.js";
 import type { Offer, Relay } from "@/lib/remote";
+import { rc } from "@/i18n";
 import { reportCaught } from "./caught";
 
 export type Entry = { name: string; path: string; is_dir: boolean; size: number; modified_ms: number };
@@ -32,21 +33,31 @@ export interface RemoteLink {
   /** 从 `offset` 起取一段（最多 `max` 字节，按顺序交给 `data`），回电脑上这个文件此刻多大。 */
   takePiece: (id: string, path: string, offset: number, max: number, data: (bytes: Uint8Array<ArrayBuffer>) => void) => Promise<number>;
   stopTransfer: (id: string) => void;
+  /** 一段多大合适：直连着是小段，文件也走直连（被控组件 companion/remote-host/direct_files.rs）；走中转用大段。 */
+  pieceSize: () => number;
   /** 电脑上这个文件多大；没有这个文件是 -1。 */
   sizeOf: (path: string) => Promise<number>;
   terminal: (cols: number, rows: number, output: (data: Uint8Array) => void, closed: (lost: boolean) => void) => Promise<TerminalPipe>;
+  /** 走哪条路、各多少 KB、升到直连几次：记进这次连接的记录，界面不标。 */
+  usage: () => Usage;
   close: () => void;
 }
+export type Usage = { link: "direct" | "relay"; relay_kb: number; direct_kb: number; switches: number };
 
-export type LinkEvents = { onPicture: () => void; onSize: () => void; /** 走直连还是中转、来回一趟多少毫秒（每 2 秒量一次）。 */ onRoute: (route: "direct" | "relay", rtt: number) => void; onLost: () => void };
+export type LinkEvents = { onPicture: () => void; onSize: () => void; /** 来回一趟多少毫秒（每 2 秒量一次）。 */ onRtt: (ms: number) => void; onLost: () => void };
 
 const DESKTOP = { bundle: "__openuu_full_desktop__", window: 0x7fffff00 } as const;
 const FS_TIMEOUT_MS = 20_000;
 const CONNECT_TIMEOUT_MS = 20_000;
 // 传着的一段这么久没有动静就当这一段失败，人可以重试（从断的地方接着）
-const PIECE_STALL_MS = 45_000;
+const PIECE_STALL_MS = 45_000, DIRECT_STALL_MS = 12_000;
 // 每 2 秒问一次对方；这么久什么都没收到就是断了，不等系统报（切网络时系统要一两分钟才报）
 const SILENT_MS = 10_000;
+const RELAY_PIECE = 4 * 1024 * 1024, DIRECT_PIECE = 128 * 1024;
+/** 直连的一小段夹在终端数据里送，用这个保留的终端号。 */
+const DIRECT_TERM = 0xffffffff;
+/** 走着中转时隔多久再试直连：前几次密一些，之后一分钟一次。 */
+const DIRECT_RETRY_MS = [10_000, 20_000, 30_000, 60_000];
 /** 电脑上没传完的半截文件的名字：正式名字后面接这个。 */
 export const PART = ".cc-part";
 const FOLDER_ROOT: Folder = { path: "", parent: "", separator: "\\", entries: [] };
@@ -63,6 +74,30 @@ const toText = (bytes: Uint8Array) => {
   return btoa(out);
 };
 
+/** 直连的一小段：方向 1 字节、编号、路径（各带 2 字节长度）、从哪、总大小、这段多长（各 8 字节）、内容；大端。 */
+function writePiece(id: string, path: string, offset: number, total: number, body: Uint8Array): Uint8Array {
+  const texts = [id, path].map((text) => new TextEncoder().encode(text));
+  const out = new Uint8Array(1 + texts.reduce((sum, text) => sum + 2 + text.length, 0) + 24 + body.length);
+  const view = new DataView(out.buffer);
+  let at = 1;
+  for (const text of texts) {
+    view.setUint16(at, text.length);
+    out.set(text, at + 2);
+    at += 2 + text.length;
+  }
+  for (const number of [offset, total, body.length]) {
+    view.setBigUint64(at, BigInt(number));
+    at += 8;
+  }
+  out.set(body, at);
+  return out;
+}
+function readPiece(data: Uint8Array<ArrayBuffer>): { id: string; total: number; body: Uint8Array<ArrayBuffer> } {
+  const view = new DataView(data.buffer, data.byteOffset);
+  const idSize = view.getUint16(1), pathSize = view.getUint16(3 + idSize), at = 5 + idSize + pathSize;
+  return { id: new TextDecoder().decode(data.subarray(3, 3 + idSize)), total: Number(view.getBigUint64(at + 8)), body: data.subarray(at + 24) };
+}
+
 /** 文件或终端在电脑上没做成：message 是电脑给的原因（系统原文，英文；给人看用 lib/remote-transfers.ts 的 failureText）。 */
 export class RemoteFailure extends Error {}
 /** 连接断了，这件没做完。 */
@@ -78,6 +113,9 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
   let hevc = await probeHevcWebCodecsSupport();
   let next = 1;
   let heard = Date.now();
+  let direct = false;
+  let again: ReturnType<typeof setTimeout> | undefined;
+  let tried = 0;
   let over = false;
   let refuse: ((why: unknown) => void) | null = null; // 还没连成时有值：这时断了算没连上，由 openLink 抛出
   const waiting = new Map<number, { done: (reply: Reply) => void; timer: ReturnType<typeof setTimeout> }>();
@@ -126,7 +164,13 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     },
     onTelemetry: (now) => {
       heard = Date.now();
-      events.onRoute(now.p2pActive ? "direct" : "relay", now.rttMs);
+      if (now.p2pActive !== direct || !again) {
+        direct = now.p2pActive;
+        clearTimeout(again);
+        if (direct) tried = 0;
+        else seekDirect();
+      }
+      events.onRtt(now.rttMs);
     },
     onTransportUpgraded: keyframe,
     onRelayFallback: keyframe,
@@ -142,9 +186,20 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
         found.done(event as Reply);
       } else if (event.type === "fs_transfer_progress") uploads.get(id)?.(event);
       else if (event.type === "fs_download_chunk") downloads.get(id)?.(event);
-      else if (event.type === "term_open_resp" || event.type === "term_data" || event.type === "term_close") terminals.get(Number(event.term_id))?.(event);
+      else if (event.type === "term_data" && event.term_id === DIRECT_TERM) {
+        const piece = readPiece(toBytes(String(event.data_b64 ?? "")));
+        downloads.get(piece.id)?.({ type: "fs_download_chunk", total_bytes: piece.total, bytes: piece.body, done: true });
+      } else if (event.type === "term_open_resp" || event.type === "term_data" || event.type === "term_close") terminals.get(Number(event.term_id))?.(event);
     },
   });
+  const seekDirect = () => {
+    again = setTimeout(() => {
+      if (over || direct) return;
+      tried++;
+      if (document.visibilityState === "visible") client.retryDirect();
+      seekDirect();
+    }, DIRECT_RETRY_MS[Math.min(tried, DIRECT_RETRY_MS.length - 1)]);
+  };
   // 手机从后台回来：先给几秒确认，不把睡着的那段时间算成没有动静
   const back = () => document.visibilityState === "visible" && (heard = Date.now() - SILENT_MS / 2);
   const watch = setInterval(() => document.visibilityState === "visible" && Date.now() - heard > SILENT_MS && lost(), 2000);
@@ -160,6 +215,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     if (over) return;
     over = true;
     clearInterval(watch);
+    clearTimeout(again);
     document.removeEventListener("visibilitychange", back);
     decoder.close();
     last?.close();
@@ -219,7 +275,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
       const fail = (why: unknown) => (leave(), reject(why));
       const wait = () => {
         clearTimeout(timer);
-        timer = setTimeout(() => fail(new RemoteFailure("")), PIECE_STALL_MS);
+        timer = setTimeout(() => fail(new RemoteFailure("")), direct ? DIRECT_STALL_MS : PIECE_STALL_MS);
       };
       listeners.set(id, (event) => {
         wait();
@@ -255,8 +311,9 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     roots: async () => {
       const found = await ask({ op: "get_roots" });
       const separator = String(found.path_separator || "\\");
-      const roots = (found.roots as { label: string; path: string }[] | undefined) ?? [];
-      return { ...FOLDER_ROOT, separator, entries: roots.map((root) => ({ name: root.label, path: root.path, is_dir: true, size: 0, modified_ms: 0 })) };
+      // 「个人文件夹」不单列：桌面、文档、下载都在里面，盘里也找得到
+      const roots = ((found.roots as { label: string; path: string; kind: string }[] | undefined) ?? []).filter((root) => root.kind !== "home");
+      return { ...FOLDER_ROOT, separator, entries: roots.map((root) => ({ name: rc.places[root.kind] ?? root.label, path: root.path, is_dir: true, size: 0, modified_ms: 0 })) };
     },
     list: async (path) => {
       const found = await ask({ op: "list_dir", path, show_hidden: false });
@@ -274,18 +331,22 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
         if (event.state === 0) finish();
         else if (event.state === 1 || event.state === 2) progress(Number(event.transferred_bytes ?? offset));
         else fail(transferError(event));
-      }, (fail) => void client.sendFileTransfer(id, path, bytes, offset, total).catch((error: unknown) => {
+      }, (fail) => {
+        if (direct && bytes.length <= DIRECT_PIECE) return client.sendControl({ type: "term_data", term_id: DIRECT_TERM, data_b64: toText(writePiece(id, path, offset, total, bytes)) });
+        void client.sendFileTransfer(id, path, bytes, offset, total).catch((error: unknown) => {
         if (!over) reportCaught(error, "remote");
         fail(over ? new LinkLost() : new RemoteFailure(""));
-      }));
+      });
+      });
     },
+    pieceSize: () => (direct ? DIRECT_PIECE : RELAY_PIECE),
     takePiece: async (id, path, offset, max_bytes, data) => {
       if (over) throw new LinkLost();
       let total = 0;
       const whole = transfer(downloads, id, (event, finish, fail) => {
         if (typeof event.state === "number") return fail(transferError(event));
         total = Number(event.total_bytes ?? 0);
-        data(toBytes(String(event.data_b64 ?? "")));
+        data(event.bytes instanceof Uint8Array ? (event.bytes as Uint8Array<ArrayBuffer>) : toBytes(String(event.data_b64 ?? "")));
         if (event.done) finish();
       }, (fail) => void ask({ op: "download", transfer_id: id, path, offset, max_bytes }).catch((error: unknown) => {
         if (unexpected(error)) reportCaught(error, "remote");
@@ -340,6 +401,10 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
         });
         client.sendControl({ type: "term_open", term_id, cols, rows, shell: "", cwd: "" });
       }),
+    usage: () => {
+      const now = client.usage ?? { relay: 0, direct: 0, switches: 0 };
+      return { link: direct ? "direct" : "relay", relay_kb: Math.round(now.relay / 1024), direct_kb: Math.round(now.direct / 1024), switches: now.switches };
+    },
     close: () => {
       client.close();
       stop();

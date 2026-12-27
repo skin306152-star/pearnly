@@ -185,7 +185,14 @@ class Connecting(Base):
         self.assertEqual(service.offer(made["session"], PHONE)["status"], "failed")  # 只给一次
         self.assertEqual(frappe.get_all(channel_documents.REQUEST), [])  # 取走即删
         self.assertEqual(service.computer(KEY)["active"]["label"], "iPhone")
-        self.assertEqual(service.alive(made["session"], PHONE, "direct"), {"ok": True})
+        self.assertEqual(service.alive(made["session"], PHONE, link="direct", relay_kb=3, direct_kb=900, switches=1), {"ok": True})
+
+    def test_which_way_the_bytes_went_is_kept_and_nonsense_is_not(self):
+        _binding, session = self.connected()
+        service.alive(session, PHONE, link="relay", relay_kb=10, direct_kb=0, switches=0)
+        service.end(session, PHONE, link="direct", relay_kb=12, direct_kb="x", switches=-1)
+        row = frappe.db.get_value(documents.SESSION, session, ["link", "relay_kb", "direct_kb", "switches", "status"], as_dict=True)
+        self.assertEqual((row.link, row.relay_kb, row.direct_kb, row.switches, row.status), ("direct", 12, 0, 0, "ended"))
 
     def test_another_computer_never_gets_the_request(self):
         binding = self.bind()

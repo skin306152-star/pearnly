@@ -69,7 +69,6 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
   useEffect(() => {
     const abort = new AbortController();
     let mine: RemoteLink | null = null;
-    let route = "";
     let timer: ReturnType<typeof setInterval> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let picture: ReturnType<typeof setTimeout> | undefined;
@@ -94,7 +93,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
     const allowed = async () => {
       if (!session.current) return true;
       const unknown = new Promise<{ ok: true }>((resolve) => setTimeout(() => resolve({ ok: true }), 5000));
-      const now = await Promise.race([keepAlive(session.current, route), unknown]).catch(withReport(() => ({ ok: true }), "remote"));
+      const now = await Promise.race([keepAlive(session.current, mine?.usage()), unknown]).catch(withReport(() => ({ ok: true }), "remote"));
       if (now.ok || abort.signal.aborted) return true;
       gone(("reason" in now && now.reason) || "ended");
       return false;
@@ -120,10 +119,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
             setPhase({ kind: "on" });
           },
           onSize: () => setVersion((n) => n + 1),
-          onRoute: (now, ms) => {
-            route = now;
-            setRtt(ms);
-          },
+          onRtt: setRtt,
           onLost: () => void again("lost"),
         });
         if (abort.signal.aborted) return mine.close();
@@ -164,9 +160,10 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
       clearInterval(timer);
       clearTimeout(retry);
       clearTimeout(picture);
+      const used = mine?.usage();
       mine?.close();
       // 接着连的不先结束：站点收到新的一次会自己换掉旧的，电脑也不用先关再开
-      if (session.current && !resuming.current) void endSession(session.current).catch(withReport(() => undefined, "remote"));
+      if (session.current && !resuming.current) void endSession(session.current, used).catch(withReport(() => undefined, "remote"));
       session.current = "";
     };
   }, [computer.id, start, turn, begin, transfers]);
@@ -338,7 +335,7 @@ export function RemoteScreen({ name, phase, link, version, rtt, since, transfers
   );
 }
 
-/** 连得好不好（来回一趟的毫秒数，实测值）与连了多久。 */
+/** 连得好不好（来回一趟的毫秒数，实测值） 与连了多久。走直连还是中转不标（用户 12-27：看了做不了什么），只记进连接记录。 */
 function LinkQuality({ rtt, since }: { rtt: number; since: number }) {
   const [seconds, setSeconds] = useState(() => Math.floor((Date.now() - since) / 1000));
   useEffect(() => {

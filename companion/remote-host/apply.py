@@ -106,6 +106,118 @@ CHANGES = {
     # 没传完的半截文件的名字（页面 lib/remote-link.ts 的 PART 同一个）
     "crates/openuu-core/src/transport.rs": [
         ('os.push(".openuu.part");', 'os.push(".cc-part");'),
+        # 直连着的时候文件也走直连（上游一律走中转）：见 direct_files.rs
+        ("                    Some(pb::control_envelope::Payload::TermData(td)) => {\n                        if let Some(m) = pty_enabled_mgr.as_ref() {",
+         "                    Some(pb::control_envelope::Payload::TermData(td)) if td.term_id == crate::direct_files::TERM => {\n"
+         "                        let policy = policy_ref.read().map(|p| p.to_fs_policy()).unwrap_or_default();\n"
+         "                        let reply = reply_tx.clone();\n"
+         "                        tokio::spawn(async move {\n"
+         "                            let done = tokio::task::spawn_blocking(move || crate::direct_files::take(&policy, &td.data)).await;\n"
+         "                            if let Ok(Some(progress)) = done {\n"
+         "                                let env = pb::ControlEnvelope { seq: 0, payload: Some(pb::control_envelope::Payload::FileTransferProgress(progress)) };\n"
+         "                                if let Ok(framed) = encode_control(&env) {\n"
+         "                                    let _ = reply.send((framed, false)).await;\n"
+         "                                }\n                            }\n                        });\n                    }\n"
+         "                    Some(pb::control_envelope::Payload::TermData(td)) => {\n                        if let Some(m) = pty_enabled_mgr.as_ref() {"),
+        ("                                    let remote_path_str = path.to_string_lossy().to_string();\n",
+         "                                    if is_webrtc && dl.max_bytes > 0 && dl.max_bytes <= crate::direct_files::MAX_PIECE {\n"
+         "                                        let made = tokio::task::spawn_blocking(move || crate::direct_files::give(&path, &dl.transfer_id, accepted_offset, total_size, dl.max_bytes)).await;\n"
+         "                                        if let Ok(Ok(data)) = made {\n"
+         "                                            let env = pb::ControlEnvelope { seq: 0, payload: Some(pb::control_envelope::Payload::TermData(pb::TermData { term_id: crate::direct_files::TERM, data, seq: 0 })) };\n"
+         "                                            if let Ok(framed) = encode_control(&env) {\n"
+         "                                                let _ = reply_dl.send((framed, false)).await;\n"
+         "                                            }\n                                        }\n                                        return;\n                                    }\n"
+         "                                    let remote_path_str = path.to_string_lossy().to_string();\n"),
+        # 走中转的文件流：网络盘上的也按登录的那个人开
+        ("                                        Ok(p) if p.is_file() => match std::fs::metadata(&p) {",
+         "                                        Ok(p) if crate::signed_in_user::for_path(&p, || p.is_file()) => match crate::signed_in_user::for_path(&p, || std::fs::metadata(&p)) {"),
+        ("\n\n    let meta = std::fs::metadata(&local_path)\n", "\n\n    let meta = crate::signed_in_user::for_path(&local_path, || std::fs::metadata(&local_path))\n"),
+        ("\n\n    let mut file = std::fs::File::open(&local_path)\n", "\n\n    let mut file = crate::signed_in_user::for_path(&local_path, || std::fs::File::open(&local_path))\n"),
+        ("    let file_res = if offset > 0 && part_path.exists() {", "    let file_res = crate::signed_in_user::for_path(&part_path, || if offset > 0 && part_path.exists() {"),
+        ("    };\n\n    let mut out_file = match file_res {", "    });\n\n    let mut out_file = match file_res {"),
+        ("        let _ = std::fs::remove_file(&part_path);\n", "        let _ = crate::signed_in_user::for_path(&part_path, || std::fs::remove_file(&part_path));\n"),
+        ("        if let Err(e) = std::fs::rename(&part_path, &dest_path) {", "        if let Err(e) = crate::signed_in_user::for_path(&dest_path, || std::fs::rename(&part_path, &dest_path)) {"),
+    ],
+    "crates/openuu-core/src/lib.rs": [
+        ("pub mod fs_service;\n", "mod direct_files;\nmod signed_in_user;\npub mod fs_service;\n"),
+    ],
+    # ── 文件：从登录的那个人的桌面、文档、网络盘看起（组件是系统账号，自己没有这些）：见 signed_in_user.rs ──
+    "crates/openuu-core/src/fs_service.rs": [
+        ("pub fn resolve_safe_path(\n    policy: &FsPolicy,\n    raw_path: &str,\n    must_exist: bool,\n) -> std::result::Result<PathBuf, String> {\n",
+         "pub fn resolve_safe_path(policy: &FsPolicy, raw_path: &str, must_exist: bool) -> std::result::Result<PathBuf, String> {\n"
+         "    crate::signed_in_user::for_path(raw_path.trim(), || resolve_as_is(policy, raw_path, must_exist))\n}\n\n"
+         "fn resolve_as_is(\n    policy: &FsPolicy,\n    raw_path: &str,\n    must_exist: bool,\n) -> std::result::Result<PathBuf, String> {\n"),
+        ("        fs::canonicalize(&candidate).map_err(", "        crate::signed_in_user::canonical(&candidate).map_err("),
+        ("        return fs::canonicalize(path).map_err(", "        return crate::signed_in_user::canonical(path).map_err("),
+        ("    let mut base = fs::canonicalize(&existing).map_err(", "    let mut base = crate::signed_in_user::canonical(&existing).map_err("),
+        ("            return root.clone();\n        }\n        dirs::home_dir()\n", "            return root.clone();\n        }\n        crate::signed_in_user::home()\n"),
+        ("    if let Some(h) = dirs::home_dir() {", "    if let Some(h) = crate::signed_in_user::home() {"),
+        ("    if let Some(d) = dirs::desktop_dir() {", "    if let Some(d) = crate::signed_in_user::desktop() {"),
+        ("    if let Some(d) = dirs::download_dir() {", "    if let Some(d) = crate::signed_in_user::downloads() {"),
+        ("    if let Some(d) = dirs::document_dir() {", "    if let Some(d) = crate::signed_in_user::documents() {"),
+        ("        for letter in b'A'..=b'Z' {\n", "        let users = crate::signed_in_user::drives();\n        for letter in b'A'..=b'Z' {\n"),
+        ("            if Path::new(&drive).exists() {", "            if users & (1 << (letter - b'A')) != 0 {"),
+        ("pub fn handle_fs_request(policy: &FsPolicy, req: &pb::FsRequest) -> pb::FsResponse {\n",
+         "pub fn handle_fs_request(policy: &FsPolicy, req: &pb::FsRequest) -> pb::FsResponse {\n"
+         "    let path = match &req.op {\n"
+         "        Some(pb::fs_request::Op::ListDir(op)) => op.path.as_str(),\n"
+         "        Some(pb::fs_request::Op::Stat(op)) => op.path.as_str(),\n"
+         "        Some(pb::fs_request::Op::Mkdir(op)) => op.path.as_str(),\n"
+         "        Some(pb::fs_request::Op::Rename(op)) => op.from_path.as_str(),\n"
+         "        Some(pb::fs_request::Op::Delete(op)) => op.path.as_str(),\n"
+         "        Some(pb::fs_request::Op::Preview(op)) => op.path.as_str(),\n"
+         "        _ => \"\",\n    };\n"
+         "    crate::signed_in_user::for_path(path.trim(), || answer_fs_request(policy, req))\n}\n\n"
+         "fn answer_fs_request(policy: &FsPolicy, req: &pb::FsRequest) -> pb::FsResponse {\n"),
+    ],
+    # 终端从登录的那个人的目录开始
+    "crates/openuu-core/src/pty_service.rs": [
+        ("            return p;\n        }\n    }\n    dirs::home_dir()\n", "            return p;\n        }\n    }\n    crate::signed_in_user::home()\n"),
+    ],
+    # 一次性密码不进状态行与日志
+    "crates/openuu-core/src/ffi.rs": [
+        ('"host listening on port {local_port} | 设备码: {} (PIN: {pin})"', '"host listening on port {local_port} | 设备码: {}"'),
+    ],
+    # ── 更容易直连：给网页这条路也向路由器申请端口映射（UPnP / NAT-PMP / PCP），断开时撤掉 ──
+    "crates/openuu-core/Cargo.toml": [
+        ('mdns-sd = "0.11"\n', 'mdns-sd = "0.11"\nportmapper = "0.20"\n'),
+        ('"Win32_NetworkManagement_Ndis"]', '"Win32_NetworkManagement_Ndis", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_RemoteDesktop", "Win32_UI_Shell"]'),
+    ],
+    "Cargo.lock": [
+        (' "libadb",\n "mdns-sd",\n "prost",\n', ' "libadb",\n "mdns-sd",\n "portmapper",\n "prost",\n'),
+    ],
+    "crates/openuu-core/src/webrtc_p2p.rs": [
+        ("    let (stun_tx, stun_rx) = mpsc::channel(8);\n    let mut gathering = trickle.is_some();\n",
+         "    let mapping = trickle.as_ref().and_then(|(socket, mid, index)| {\n"
+         "        let base = socket.local_addr().ok()?;\n"
+         "        let client = portmapper::Client::default();\n"
+         "        client.update_local_port(std::num::NonZeroU16::new(base.port())?);\n"
+         "        client.procure_mapping();\n"
+         "        Some((client.watch_external_address(), client, base, mid.clone(), *index))\n"
+         "    });\n"
+         "    let (mut mapped, mapper) = match mapping {\n"
+         "        Some((seen, client, base, mid, index)) => (Some(seen), Some((client, base, mid, index))),\n"
+         "        None => (None, None),\n"
+         "    };\n"
+         "    let (stun_tx, stun_rx) = mpsc::channel(8);\n    let mut gathering = trickle.is_some();\n"),
+        ("            pkt = udp_rx.recv() => {\n",
+         "            found = async { match mapped.as_mut() { Some(seen) => seen.changed().await.is_ok(), None => std::future::pending().await } } => {\n"
+         "                let external = mapped.as_mut().and_then(|seen| *seen.borrow_and_update());\n"
+         "                if !found {\n                    mapped = None;\n                }\n"
+         "                if let (Some(external), Some((_, base, mid, index))) = (external, mapper.as_ref()) {\n"
+         "                    let external = SocketAddr::V4(external);\n"
+         "                    if !is_lan_or_private_ip(external.ip()) && !is_unusable_direct_ip(external.ip()) {\n"
+         "                        if let Some(added) = Candidate::server_reflexive(external, *base, Protocol::Udp).ok().and_then(|c| rtc.add_local_candidate(c)) {\n"
+         "                            info!(\"router port mapping ready\");\n"
+         "                            let env = pb::ControlEnvelope { seq: 0, payload: Some(pb::control_envelope::Payload::WebrtcSignal(pb::WebRtcSignal {\n"
+         "                                kind: pb::web_rtc_signal::Kind::IceCandidate as i32, sdp_or_candidate: added.to_sdp_string(), mid: mid.clone(), mline_index: *index })) };\n"
+         "                            if let Ok(framed) = encode_control(&env) {\n"
+         "                                let _ = iroh_ctrl_in_tx.try_send(framed);\n"
+         "                            }\n                        }\n                    }\n                }\n            }\n"
+         "            pkt = udp_rx.recv() => {\n"),
+        ("    if announced_ready {\n        // A frame queued on a failed SCTP association may never arrive.",
+         "    if let Some((client, ..)) = mapper {\n        client.deactivate();\n        tokio::spawn(async move {\n            tokio::time::sleep(Duration::from_secs(2)).await;\n            drop(client);\n        });\n    }\n"
+         "    if announced_ready {\n        // A frame queued on a failed SCTP association may never arrive."),
     ],
     "crates/openuu-core/src/wan.rs": [
         ('const OPENUU_STUN: &str = "openuu-relay.1kb.ren:3478";', 'const OPENUU_STUN: &str = "stun.l.google.com:19302";'),
@@ -134,6 +246,8 @@ def main(root: pathlib.Path) -> int:
         return 1
     for path, text in ready.items():
         path.write_text(text, encoding="utf-8")
+    for name in ("direct_files.rs", "signed_in_user.rs"):
+        shutil.copyfile(pathlib.Path(__file__).with_name(name), root / "crates/openuu-core/src" / name)
     shutil.copyfile(pathlib.Path(__file__).resolve().parents[1] / "assets/cc.ico", root / APP / "Resources/AppIcon.ico")
     print(f"改好 {len(ready)} 个文件、{sum(map(len, CHANGES.values()))} 处")
     return 0
