@@ -1,9 +1,11 @@
 """「用户数据错」的判定（重推还是同样的错、不该自动重试）：MR.ERP 推送执行与 Cowork 推送分类共用（多产品共用）。
 
 函数体与两张表原样来自 Cowork `push/retry.py`（2026-11-03 下沉，ERP 接 MR.ERP 导入直写要用，评估 2026-11-02 §14.6）；
-Cowork `push.retry` 从这里导入后照旧是它的对外名。纯函数，只用标准库。
+Cowork `push.retry` 从这里导入后照旧是它的对外名。纯函数。
 """
 from typing import Optional
+
+from pearnly_core.express_rules.push import missing
 
 USER_DATA_ERROR_CODES = {
     "ERR_NO_CLIENT",
@@ -62,6 +64,9 @@ def is_user_data_error(error_msg: Optional[str]) -> bool:
     if not error_msg:
         return False
     s = str(error_msg)
+    # 票上同时缺几样（`express_rules.push.ledger.mrerp_reason`）：要人补，重推一样
+    if missing.CODE + ":" in s:
+        return True
     # 任一 ERR_* code 命中
     for code in USER_DATA_ERROR_CODES:
         if code in s:

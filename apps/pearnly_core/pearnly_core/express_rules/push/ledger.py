@@ -85,6 +85,13 @@ def party_missing(flat) -> list:
     return [missing.CUSTOMER] if direction == "sales" and field_clean.buyer_unnamed(flat, fields) else []
 
 
-def mrerp_reason(flat):
+def mrerp_reason(flat, also=()):
+    """MR.ERP 停在哪：只缺一样的照旧说那一句；同时缺几样的一次说全（同 Express 的 ``missing`` 码，两个产品与网页本来就认）。
+    ``also``：各模块预检另外查出缺的项（``mrerp.push.transport``，护栏只管完整税票的单号、不管客户）。金额对不上的先说金额。"""
     found = reasons(flat)
+    if found and found[0] == ledger_guard.AMOUNTS_NOT_CLOSED:
+        return MRERP_REASON[found[0]]
+    lacking = {*also, *(item for code in found for item in MISSING[code])}
+    if len(lacking) > 1 and lacking != set(MISSING[ledger_guard.TAX_INVOICE_TOTAL_ONLY]):
+        return missing.reason(lacking)
     return MRERP_REASON[found[0]] if found else None

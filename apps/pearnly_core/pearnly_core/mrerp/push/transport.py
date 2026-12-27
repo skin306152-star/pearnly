@@ -69,6 +69,9 @@ _CODE_EXISTS = re.compile(r"รหัส(?:ลูกค้า|ผู้จำห
 # （`ack_rules.LEASE_SECONDS` 120 秒）：原来等 180 秒，等着等着被巡检当成进程没了、先判成结果不明（12-26 实测）
 LOCK_WAIT_SECONDS = 60.0
 
+# 票上缺东西停下的几种（金额对不上、客户没对上 MR.ERP 等不是缺）
+LACKING_CODES = ("ERR_NO_CLIENT", "ERR_NO_INVOICE_NO", "ERR_NO_INVOICE_DATE", "ERR_NO_TOTAL_AMOUNT", "ERR_NO_SUBTOTAL_VAT")
+
 READBACK_NOT_FOUND = "ERR_MRERP_READBACK_NOT_FOUND"
 READBACK_NOT_LINKED = "ERR_MRERP_READBACK_NOT_LINKED"
 
@@ -620,6 +623,20 @@ class MrErpImport:
 
     # ---- helpers -----------------------------------------------------
 
+    def _lacking(self, history: Dict[str, Any], mappings: Dict[str, Any]) -> List[str]:
+        """这张票上缺哪几样，判据同各模块的预检（采购没有供应商时记现金供应商，不算缺；有客户、只是没对上 MR.ERP 的不是票上缺）。"""
+        from pearnly_core.express_rules.push import missing
+        from pearnly_core.mrerp.push.xlsx.lookups import resolve_customer_code
+
+        found = [] if history.get("invoice_date") else [missing.DATE]
+        if self.module.sheet_kind == "purchase" or self.module.expense:
+            return found
+        if not history.get("client_id") and not resolve_customer_code(history, mappings):
+            found.append(missing.CUSTOMER)
+        if not (history.get("invoice_no") or history.get("invoice_number")):
+            found.append(missing.NUMBER)
+        return found
+
     def _preflight(self, histories: List[Dict[str, Any]], mappings: Dict[str, Any]
                    ) -> Tuple[List[Dict[str, Any]], List[FailedRow]]:
         valid: List[Dict[str, Any]] = []
@@ -632,12 +649,14 @@ class MrErpImport:
             from pearnly_core.mrerp.push.xlsx.purchase import validate_purchase_history as _validate
         else:
             _validate = _gen.validate_history_for_sales_credit
-        from pearnly_core.express_rules.push import ledger
+        from pearnly_core.express_rules.push import ledger, missing
 
         for h in histories:
             # 写账前的通用护栏（`tax_documents.ledger_guard`）先于各模块的预检：缺总额不再用「小计 + 税额」顶上照写
             guard = ledger.mrerp_reason(h)
             ok, err_code, _warnings = (False, guard, []) if guard else _validate(h, mappings)
+            if not ok and (err_code in LACKING_CODES or missing.items(err_code)):  # 缺东西停下的：把同时缺的几样一次说全，补一趟就能写
+                err_code = ledger.mrerp_reason(h, also=self._lacking(h, mappings)) or err_code
             if ok:
                 valid.append(h)
             else:
