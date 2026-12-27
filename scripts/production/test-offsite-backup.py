@@ -107,4 +107,44 @@ drill_oracle = (ROOT / "infrastructure/oracle-watch/drill.sh").read_text()
 check("甲骨文演练：导入后从导出文件记的位置按库回放，改动记录编号必须连续，成功失败都发信",
       "--database=$db --start-position=$pos" in drill_oracle and "改动记录断档" in drill_oracle
       and 'mail "Pearnly 恢复演练：$status"' in drill_oracle)
+check("甲骨文演练：下载文件包、核全部 SHA256、解开文件包并核库名单", '"files-"' in (ROOT / "infrastructure/oracle-watch/watch.py").read_text()
+      and 'grep -E " (db-|secrets)"' not in drill_oracle and "check_files || finish" in drill_oracle and "check_databases || finish" in drill_oracle)
+import io, tarfile, tempfile
+functions = drill_oracle[drill_oracle.index("check_files() {"):drill_oracle.index("watch() {")]
+def drilled(call, prepare):
+    with tempfile.TemporaryDirectory() as folder:
+        prepare(Path(folder))
+        done = subprocess.run(["bash", "-c", f"set -uo pipefail; work={folder}\n{functions}\n{call}"], capture_output=True, text=True)
+        return done.returncode, done.stdout, (Path(folder) / "unpacked").exists()
+def package(folder, site="a.example", cut=0):
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as tar:
+        for name in ("private/files", "private/files/ใบกำกับ 1.pdf", "public/files", "public/files/b.png"):
+            info = tarfile.TarInfo(name)
+            if name.endswith("files"):
+                info.type, info.mode = tarfile.DIRTYPE, 0o755
+                tar.addfile(info)
+            else:
+                info.size = 5000
+                tar.addfile(info, io.BytesIO(b"x" * 5000))
+    raw = data.getvalue()
+    (folder / f"files-{site}.tar.gz").write_bytes(raw[:len(raw) - cut])
+def two(folder):
+    package(folder); package(folder, "b.example")
+code, said, left = drilled("check_files", two)
+check("文件包逐个解开、核文件数，解完不留", code == 0 and "a.example 解开 2 个文件" in said and "文件包 2 个全部解开" in said and not left)
+check("文件包截断就失败，不往下说成功", drilled("check_files", lambda folder: package(folder, cut=20))[0] == 1)
+check("一个文件包都没有算失败", drilled("check_files", lambda folder: None)[0] == 1)
+def listed(names, dumped):
+    def prepare(folder):
+        (folder / "manifest.json").write_text('{"day":"2026-12-26","image_revision":"x","databases":"%s"}\n' % names)
+        for name in dumped:
+            (folder / f"db-{name}.sql.gz").write_bytes(b"x")
+    return prepare
+check("备份清单里的库都要有导出文件，少一个就失败（新开的租户自动在内）",
+      drilled("check_databases", listed("_a _b mysql", ("_a", "_b", "mysql")))[0] == 0
+      and drilled("check_databases", listed("_a _b mysql", ("_a", "mysql")))[0] == 1 and drilled("check_databases", listed("", ()))[0] == 1)
+oracle_deploy = (ROOT / "scripts/oracle-watch/deploy.sh").read_text()
+check("重跑甲骨文部署不会重新打开已停的告警邮件", "timers=pearnly-drill.timer" in oracle_deploy and "enable --now $timers" in oracle_deploy
+      and "enable --now pearnly-watch.timer" not in oracle_deploy)
 print({"passed": len(checks), "checks": checks})
