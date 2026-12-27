@@ -4650,8 +4650,55 @@ class LinkParty(PushModule):
         name = choices._name("CO-1", "party", subject)
         fake.STATE.db.table(choices.CHOICE)[name] = {"name": name, "company": "CO-1", "kind": "party", "subject": subject, "value": C.NEW,
                                                      "ledger": "express", "modified": "2026-09-01 00:00:00"}
-        self.assertTrue(choices.replace("CO-1", "party", subject, C.NEW, "V-7"))
-        self.assertEqual(choices.chosen("CO-1", "party", subject), "V-7")
+        self.assertFalse(choices.replace("CO-1", "party", subject, C.NEW, "V-7", "mrerp"))   # 另一种账本名下答的「新建」：不是它写的
+        rows = fake.STATE.db.table(choices.CHOICE)
+        for ledger in ("mrerp", None):                                                       # 没记账本的旧答案照改
+            rows[name].update(value=C.NEW, ledger=ledger)
+            self.assertTrue(choices.replace("CO-1", "party", subject, C.NEW, "V-7", "mrerp"))
+            self.assertEqual((choices.chosen("CO-1", "party", subject), rows[name]["ledger"]), ("V-7", "mrerp"))
+
+    def test_a_receipt_that_comes_after_the_company_changed_its_ledger(self):
+        """D-170：写的时候接着一种账本，写成的回执到时公司已换成另一种：「新建」换成的编码记在写成的那种名下，新账本里照旧要答；
+        随单新建的对方档不挂那个编码。两个方向。"""
+        from pearnly_erp_portal.express import choices
+        company = fake.STATE.db.table("ERP Company")["CO-1"]
+        rows, subject = fake.STATE.db.table(choices.CHOICE), "sales|name:a|00000|a"
+        name = choices._name("CO-1", "party", subject)
+        for wrote, now in (("express", "mrerp"), ("mrerp", "express")):
+            company.update({"express_enabled": int(now == "express"), "mrerp_enabled": int(now == "mrerp"), "mrerp_connection": "C1",
+                            "mrerp_linked_at": "2026-10-01 00:00:00", "express_linked_at": "2026-10-01 00:00:00"})
+            rows[name] = {"name": name, "company": "CO-1", "kind": "party", "subject": subject, "value": C.NEW, "ledger": wrote, "modified": "2026-10-20 00:00:00"}
+            self.parties["CUS-1"] = {"name": "CUS-1", "customer_name": "a", "express_company": "CO-1", "is_active": 1}
+            self.docs["SD-1"] = {"name": "SD-1", "customer": "CUS-1", "company": "CO-1"}
+            with mock.patch.object(self.push.mrerp_push, "handles", lambda _company: now == "mrerp"):
+                self.assertTrue(choices.replace("CO-1", "party", subject, C.NEW, "V-7", wrote))
+                self.push.link_party("ERP Sales Document", "SD-1", "CO-1", "V-7", wrote)
+                with mock.patch.object(self.push, "_product_lines", side_effect=AssertionError("must not link")):
+                    self.push.link_products("ERP Sales Document", "SD-1", "CO-1", [{"seq": 1, "code": "P1", "name": "x"}], (), wrote)
+            self.assertEqual((rows[name]["value"], rows[name]["ledger"], choices.chosen("CO-1", "party", subject)), ("V-7", wrote, ""), wrote)
+            self.assertFalse(self.parties["CUS-1"].get("express_code"), wrote)
+
+    def test_an_answer_that_meets_someone_elses_keeps_the_ledger_it_was_given_for(self):
+        """两人同一刻答同一题（后到的改成它的值，`transaction.keyed`）与「答案带账本种类」（D-147）、晚到的回执（D-170）合在一起：后到的那份
+        也记着答时接的账本，换账本以前那张单的回执改不动它。"""
+        from pearnly_erp_portal.express import choices
+        company = fake.STATE.db.table("ERP Company")["CO-1"]
+        company.update({"express_enabled": 0, "mrerp_enabled": 1, "mrerp_connection": "C1", "mrerp_linked_at": "2026-10-01 00:00:00"})
+        rows, subject = fake.STATE.db.table(choices.CHOICE), "purchase|name:b|00000|b"
+        name = choices._name("CO-1", "party", subject)
+
+        def beaten(change):
+            # 先到的那份（换账本以前答的）刚提交：第一次新建撞上，退回这一步按已有的改
+            rows[name] = {"name": name, "company": "CO-1", "kind": "party", "subject": subject, "value": "S-1", "ledger": "express",
+                          "modified": "2026-09-01 00:00:00"}
+            return change(True)
+
+        with mock.patch.object(choices.keyed, "write", beaten):
+            choices.remember("CO-1", "party", subject, C.NEW)
+        self.assertEqual((rows[name]["value"], rows[name]["ledger"]), (C.NEW, "mrerp"))
+        self.assertFalse(choices.replace("CO-1", "party", subject, C.NEW, "V-9", "express"))
+        self.assertEqual(choices.chosen("CO-1", "party", subject), C.NEW)
+        self.assertTrue(choices.replace("CO-1", "party", subject, C.NEW, "PG-9", "mrerp"))
 
     def test_a_local_record_other_companies_use_stays_shared(self):
         self.parties["CUS-1"] = {"name": "CUS-1", "customer_name": "เงินสด", "is_active": 1}

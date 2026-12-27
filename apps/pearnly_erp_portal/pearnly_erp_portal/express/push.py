@@ -697,9 +697,14 @@ def _set(doctype, name, values):
 
 def requeue_answered(doctype, name) -> bool:
     """停在「要人选」的单答完了：放回排队中、清掉停下的原因（调用方提交后再 :func:`send`；那一次没准备成，每分钟巡检接着写）。
-    锁内重读，此刻仍停着（或已放回排队）、没有写账件才改：答题途中作废了、别处已交出去或写成的，不盖回去，回 False。"""
-    row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_job"], as_dict=True, for_update=True) or {}
+    锁内重读，此刻仍停在要人选（或已放回排队）、没有写账件才改：答题途中作废了、被人撤回了、别处已交出去或写成的，不盖回去，回 False
+    （D-172：原来只看停着，把撤回的也放回去写了）。单据的账本是 MR.ERP、公司已改接 Express 的不排，标「已断开」（`mrerp.push.left_behind`，D-171）。"""
+    row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_job", "ledger_reason", "ledger_target"], as_dict=True, for_update=True) or {}
     if row.get("ledger_state") not in (contracts.HELD, contracts.QUEUED) or row.get("ledger_job"):
+        return False
+    if row.get("ledger_state") == contracts.HELD and not str(row.get("ledger_reason") or "").startswith(contracts.CHOICE):
+        return False
+    if row.get("ledger_target") == mrerp_contracts.LEDGER_MRERP and mrerp_push.left_behind(doctype, name):
         return False
     _set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_reason": "", "ledger_needed": None})
     return True
@@ -1179,10 +1184,10 @@ def link_mrerp(doctype, name, company, codes, prepared, book) -> None:
 
     if doctype not in LINES:
         return
-    link_party(doctype, name, company, codes.get("party"))
+    link_party(doctype, name, company, codes.get("party"), mrerp_contracts.LEDGER_MRERP)
     told = ((prepared.get("payload") or {}).get("mappings") or {}).get(known_parties.MAPPING) or {}
     for subject in known_parties.written_new(told, prepared.get("direction"), codes.get("party")):
-        choices.replace(company, "party", subject, choice_rules.NEW, codes["party"])  # loop-query: 同一家记过的几条（一般一条）
+        choices.replace(company, "party", subject, choice_rules.NEW, codes["party"], mrerp_contracts.LEDGER_MRERP)  # loop-query: 同一家记过的几条（一般一条）
     items = codes.get("items") or []
     units = ((prepared.get("payload") or {}).get("mappings") or {}).get(new_units.MAPPING) or {}
     table = (mrerp_push.choices.observed(prepared["company"], book) or {}).get("unit") or []
@@ -1190,7 +1195,7 @@ def link_mrerp(doctype, name, company, codes, prepared, book) -> None:
     names = {row["code"]: row.get("name") or row["code"] for row in table}
     adopt_units(doctype, name, {"items": told}, book, names)  # overwrite-ok: 物料在里面加锁重读，只在单位仍没人写过时写（同 Express 那处）
     link_products(doctype, name, company, [{"name": item["name"], "code": item["code"]} for item in items],
-                  {item["code"] for item in items if item.get("created")})
+                  {item["code"] for item in items if item.get("created")}, mrerp_contracts.LEDGER_MRERP)
     frappe.db.commit()
 
 
@@ -1458,10 +1463,10 @@ def job_changed(view):
             state, values["ledger_docnum"]) and before.company:
         from pearnly_erp_portal.express import masters
 
-        link_party(doctype, name, before.company, view.get("party_code"))  # overwrite-ok: 单据的公司提交后不变；对方档在里面另读，码以这张回执为准
+        link_party(doctype, name, before.company, view.get("party_code"), contracts.LEDGER_EXPRESS)  # overwrite-ok: 单据的公司提交后不变；对方档在里面另读，码以这张回执为准
         written_new_party(before.company, view)
         written_line_accounts(before.company, view)
-        link_products(doctype, name, before.company, view.get("line_codes"), _created_items(view))
+        link_products(doctype, name, before.company, view.get("line_codes"), _created_items(view), contracts.LEDGER_EXPRESS)
         masters.forget(view.get("book_key"))
         masters.queue(before.company)
     if view.get("status") == "manual" and _needs_choice(view.get("reason")):
@@ -1499,7 +1504,7 @@ def written_new_party(company, view):
     remembered = choices.locked_values(company, "party", choice_rules.NEW)
     for subject, value in choice_rules.written_new_party(remembered, payload, code):
         # 只在这一项此刻仍是「新建」时改（`choices.replace` 加锁读出再比）
-        choices.replace(company, "party", subject, choice_rules.NEW, value)  # loop-query: 同一对方记过的几条（一般一条）
+        choices.replace(company, "party", subject, choice_rules.NEW, value, contracts.LEDGER_EXPRESS)  # loop-query: 同一对方记过的几条（一般一条）
 
 
 def written_line_accounts(company, view):
@@ -1518,12 +1523,15 @@ def written_line_accounts(company, view):
             choices.remember(company, "account", subject, value, label)  # loop-query: 同上
 
 
-def link_party(doctype, name, company, code):
+def link_party(doctype, name, company, code, wrote=""):
     """写进 Express 后，把单上还没挂码的对方档挂上电脑实际用的码（10-24 验收：手输新客户写进去后，同步回来又多一条）：
     这家公司已有挂这个码的档（选了现成档 / 同步先到）→ 单据改指那条，自动建的那条只这张单用过就停用；否则这条档只被这家
-    公司的单用过 → 挂上这家公司和这个码，之后主档同步按码认它、不另建。别家公司也用过的本地档不动（各家共用）。"""
+    公司的单用过 → 挂上这家公司和这个码，之后主档同步按码认它、不另建。别家公司也用过的本地档不动（各家共用）。
+    ``wrote``：写成的是哪种账本。公司已换成另一种账本才到的回执不挂：那个编码不是现在这本账的（D-170）。"""
     party_doctype, field = PARTIES.get(doctype, (None, None))
     code = str(code or "").strip()
+    if wrote and wrote != ledger_of(company):
+        return
     current = frappe.db.get_value(doctype, name, field) if party_doctype and code and company else None
     if not current:
         return
@@ -1580,13 +1588,15 @@ def _only_line_named(lines, label):
     return same[0] if len(same) == 1 else None
 
 
-def link_products(doctype, name, company, codes, created=()):
+def link_products(doctype, name, company, codes, created=(), wrote=""):
     """写进 Express 后，把这张单随单自动建的本地商品挂上电脑实际用的存货码（同 :func:`link_party`；10-24：认不到的货物行
     提交时建本地档，电脑在 Express 里另建存货，几家公司的租户主档同步不认领本地档，会按新码再建一条同名档）。
     采购 / 销售：随单新建出来的（``created``）只要别家公司没用过就挂，对到账套原有存货的只认领只被这张单用过的本地档；出入库、盘点、
     收银日汇总（P3x：库存单里新建的、收银卖的）只认领没在别家公司的仓里动过库存的本地档。这家公司已有挂这个码的档时不动（库存流水已记在本地档上，不改指）。逐行按序号对上（收银日汇总按品名）、
     品名（按 :func:`_book_name` 比）也一致才认。``created``（:func:`_created_items`）：账套里这件是照 ERP 的基本单位新建的，ERP 自己定的包装换算记下来，主档同步时留着（单位名改成了
-    账套的也认得）。"""
+    账套的也认得）。``wrote``：同 :func:`link_party`，换了账本以后才到的回执不挂。"""
+    if wrote and wrote != ledger_of(company):
+        return
     lines = _product_lines(doctype, name) if company and isinstance(codes, list) else None
     if lines is None:
         return

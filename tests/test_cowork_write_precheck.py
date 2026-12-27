@@ -1502,6 +1502,38 @@ class SweepAndShared(unittest.TestCase):
             sys.modules.pop("pearnly_core.write_precheck.api", None)
 
 
+class TakenBackMeanwhile(unittest.TestCase):
+    """D-172：答题途中这张被人撤回了（票上清回「没推」）：答完不替他重推；没推过的、停在要人选的照旧推。"""
+
+    def test_what_someone_took_back_is_not_pushed_again(self):
+        for status, last, pushed in ((None, {"status": "cancelled", "reason": "push.withdrawn"}, False), ("failed", {"status": "failed", "reason": "x"}, True),
+                                     (None, None, True), (None, {"status": "cancelled", "reason": "replaced"}, True),
+                                     ("manual", {"status": "cancelled", "reason": "push.withdrawn"}, True)):
+            doc, sent = document(), []
+            module, _calls, patcher = load(doc)
+            doc.last_push_status, doc.name = status, "h1"
+            object.__setattr__(doc, "get", lambda key, default=None, doc=doc: getattr(doc, key, default))
+            modules = {"pearnly_cowork.push.native": ns(service=ns(WITHDRAWN="push.withdrawn")),
+                       "pearnly_cowork.push.native.service": ns(WITHDRAWN="push.withdrawn"),
+                       "pearnly_cowork.assistant.pending_api": ns(_reader=lambda *a: ""),
+                       "pearnly_cowork.assistant.tools": ns(_push_one=lambda name, route_device="": sent.append(name) or {"status": "sent"}),
+                       "pearnly_cowork.history.storage": ns(read=lambda name: doc),
+                       "pearnly_cowork.push.application.service": ns(operator_owned=lambda _doc: False)}
+            packages = {"pearnly_cowork.assistant": ("pending_api", "tools"), "pearnly_cowork.history": ("storage",), "pearnly_cowork.push.application": ("service",),
+                        "pearnly_cowork.push": ("native",)}
+            with mock.patch.dict(sys.modules, modules), contextlib.ExitStack() as stack:
+                for package, names in packages.items():
+                    for name in names:
+                        stack.enter_context(mock.patch.object(sys.modules[package], name, modules[f"{package}.{name}"], create=True))
+                frappe = sys.modules["frappe"]
+                stack.enter_context(mock.patch.object(frappe, "local", ns(), create=True))
+                stack.enter_context(mock.patch.object(frappe, "get_all", lambda doctype, **k: [ns(**last)] if last else [], create=True))
+                stack.enter_context(mock.patch.object(module.scope, "require", lambda *a: None, create=True))
+                module.resume("CO1", ["h1"])
+            patcher.stop()
+            self.assertEqual(sent, ["h1"] if pushed else [], (status, last))
+
+
 class ConversationBook(unittest.TestCase):
     """CC 对话里判定按「目标 = 本对话账套」算（A 线 11-12，主会话三条）：票上的目标不动、不写库，原来指着同公司另一本的列进
     ``retargeted``（带名称）；别家公司的去向不改投、列在不能写（原因同写入闸）；按本对话账套算的不再问「哪份账套」。"""

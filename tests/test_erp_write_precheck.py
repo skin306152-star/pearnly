@@ -961,6 +961,29 @@ class Access(Precheck):
                 self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_reason"]),
                                  (E.QUEUED, "") if queued else (state, "choice_needed:party"))
 
+    def test_an_answer_does_not_bring_back_what_someone_took_back_meanwhile(self):
+        """D-172：答题途中别人答完排了件、又有人撤回：这时答完不许把撤回的放回去写。"""
+        docs = fake.STATE.db.table(self.push.PURCHASE)
+        with mock.patch.object(self.push, "_set", lambda doctype, name, values: docs[name].update(values)):
+            for reason in (E.WITHDRAWN, E.PRINTED_TOTAL_MISMATCH, "[OPERATOR_STOPPED]", ""):
+                docs["PI-1"] = {"name": "PI-1", "ledger_state": E.HELD, "ledger_job": None, "ledger_reason": reason}
+                self.assertFalse(self.push.requeue_answered(self.push.PURCHASE, "PI-1"), reason)
+                self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_reason"]), (E.HELD, reason))
+
+    def test_a_document_of_the_ledger_the_company_left_is_not_put_in_the_queue(self):
+        """D-171：单据账本是 MR.ERP、公司已改接 Express：答完不放回排队（两边巡检都不接，一直「录入中」），标「已断开」，也不再出题。"""
+        docs = fake.STATE.db.table(self.push.PURCHASE)
+        docs["PI-1"] = {"name": "PI-1", "company": "CO-1", "status": "submitted", "ledger_state": E.HELD, "ledger_job": None,
+                        "ledger_reason": "choice_needed:mrerp", "ledger_target": "mrerp"}
+        fake.STATE.db.table("ERP Company")["CO-1"].update(express_enabled=1, mrerp_enabled=0)
+        with mock.patch.object(self.push, "operator_owned", lambda *a: False), \
+                mock.patch.object(self.push.mrerp_push, "_set", lambda doctype, name, values: docs[name].update(values)):
+            self.assertFalse(self.precheck.held_for_choice(self.push.PURCHASE, "PI-1"))
+            with mock.patch.object(self.precheck, "_company_ok", lambda company: True), \
+                    mock.patch.object(self.precheck, "_resumable", lambda company, doc_id: (self.push.PURCHASE, doc_id[2:])):
+                self.assertEqual(self.precheck.resume("CO-1", ["P:PI-1"]), [])
+        self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_reason"]), (E.DETACHED, E.DISCONNECTED))
+
     def test_a_pending_row_that_waits_for_a_choice_carries_its_precheck_id(self):
         from pearnly_erp_portal.express import pending
 
