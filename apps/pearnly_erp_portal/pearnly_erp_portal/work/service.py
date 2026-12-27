@@ -1177,8 +1177,11 @@ def search(keyword, board=None):
 
 
 def _exported(data, chosen) -> list:
-    """弹窗里选的那几张卡（没选就是整板，模板不算）；看板权限在 ``board_data`` 里判过。"""
-    return [card for card in data["cards"] if not card["is_template"]
+    """弹窗里选的那几张卡（没选就是整板，模板不算）；看板权限在 ``board_data`` 里判过。
+    ``names``：换上弹窗之前（12-27）排进后台的导出记的是卡片号，照旧做完、照旧能下载。"""
+    chosen = dict(chosen)
+    names = chosen.pop("names", None)
+    return [card for card in data["cards"] if not card["is_template"] and (not names or card["name"] in names)
             and cards.matches(card, me=frappe.session.user, today=getdate(), **chosen)]
 
 
