@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from multiprocessing.connection import Client
 
 import pytest
@@ -157,3 +158,27 @@ def test_closing_ends_the_process_and_says_nothing_more(pair):
 
 def test_the_child_needs_its_address_and_key():
     assert screen.child_main({}) == 2
+
+
+def test_a_process_that_ends_before_it_calls_back_is_reported_at_once():
+    """子进程起来就没了（被拦、启动即崩）：不在界面线程上等满 30 秒（12-27 整批审查 C8）。"""
+    child = _Process()
+    threading.Timer(0.1, child.ended.set).start()
+    host = screen.ScreenHost(0, 1280, 800, router=_Router(), post=lambda action: action(), spawn=lambda env: child)
+    began = time.monotonic()
+    with pytest.raises(screen.ScreenError, match="start"):
+        host.control.setProperty("Server", "h")
+    assert time.monotonic() - began < 5 and screen.START_SECONDS == 30.0
+    host.close()
+
+
+def test_a_process_that_only_takes_long_is_still_waited_for(monkeypatch):
+    child = _Process()
+    monkeypatch.setattr(screen, "START_SECONDS", 0.6)
+    host = screen.ScreenHost(0, 1280, 800, router=_Router(), post=lambda action: action(), spawn=lambda env: child)
+    start = time.monotonic()
+    with pytest.raises(screen.ScreenError, match="start"):
+        host.control.setProperty("Server", "h")
+    assert time.monotonic() - start >= 0.55
+    child.ended.set()
+    host.close()

@@ -22,6 +22,7 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 from collections import deque
 from typing import Any, Callable, Optional
 
@@ -34,6 +35,7 @@ ENV_PIPE, ENV_KEY, ENV_SIZE = "PEARNLY_CC_SCREEN_PIPE", "PEARNLY_CC_SCREEN_KEY",
 DESKTOP = "PearnlyCloud"
 START_SECONDS = 30.0
 CALL_SECONDS = 20.0
+ACCEPT_POLL = 0.2     # 等子进程连上来时，隔这么久看一眼它退了没有
 LOST = 2308   # 子进程没了：按控件报「连接断了」（disconnectReasonSocketClosed）的同一个码走，照常重连
 
 
@@ -52,11 +54,8 @@ def own_pids() -> set:
     """还活着的后台画面子进程的进程号（``local_use``：它们连着云端主机的那条不是「别的程序」）。退了的当场忘掉。"""
     with _CHILDREN_LOCK:
         for pid, child in list(_CHILDREN.items()):
-            try:
-                child.wait(timeout=0)
-            except Exception:  # noqa: BLE001 - 还没退（到点）；问不了的也当还在
-                continue
-            del _CHILDREN[pid]
+            if _ended(child):
+                del _CHILDREN[pid]
         return set(_CHILDREN)
 
 
@@ -141,7 +140,7 @@ class ScreenHost:
             env = {**os.environ, ENV_PIPE: str(listener.address), ENV_KEY: key, ENV_SIZE: "%dx%d" % self._size}
             self._child = self._spawn(env)
             note_child(self._child)
-            self._conn = _accept(listener, START_SECONDS)
+            self._conn = _accept(listener, START_SECONDS, self._child)
         finally:
             _quiet(listener.close)
         if self._conn is None:
@@ -238,8 +237,8 @@ def _listen(key: bytes) -> Any:
     return Listener(None, "AF_PIPE" if sys.platform == "win32" else "AF_UNIX", authkey=key)
 
 
-def _accept(listener: Any, seconds: float) -> Any:
-    """最多等 ``seconds`` 秒子进程连上来；没来回 None。"""
+def _accept(listener: Any, seconds: float, child: Any = None) -> Any:
+    """最多等 ``seconds`` 秒子进程连上来；没来回 None。``child`` 先退了（被拦、启动即崩）就不再等：这里等在界面线程上。"""
     got: "queue.Queue" = queue.Queue()
 
     def wait() -> None:
@@ -249,10 +248,25 @@ def _accept(listener: Any, seconds: float) -> Any:
             got.put(None)
 
     threading.Thread(target=wait, name="cloud-screen-accept", daemon=True).start()
+    end = time.monotonic() + seconds
+    while True:
+        ended = _ended(child)   # 先看退没退、再取：连上之后才退的，连接已经在队里
+        try:
+            return got.get(timeout=max(0.0, min(ACCEPT_POLL, end - time.monotonic())))
+        except queue.Empty:
+            if ended or time.monotonic() >= end:
+                return None
+
+
+def _ended(child: Any) -> bool:
+    """子进程确实退了；还在、问不了都回 False。"""
+    if child is None:
+        return False
     try:
-        return got.get(timeout=seconds)
-    except queue.Empty:
-        return None
+        child.wait(timeout=0)
+    except Exception:  # noqa: BLE001 - 还没退（到点）；问不了的也当还在
+        return False
+    return True
 
 
 # ── 在隐藏桌面上起子进程（Windows）───────────────────────────────────────────
