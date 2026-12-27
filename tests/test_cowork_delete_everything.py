@@ -272,7 +272,8 @@ class PushWithdraw(unittest.TestCase):
         ledger.call = lambda function, *args, **kwargs: function(*args, **kwargs)
         ledger.completion = mock.MagicMock()
         ledger._written_check = lambda row, target, response: None
-        ledger.common = mock.MagicMock(operator_maybe_written=lambda success, meta: False)  # 不是代录录到一半的
+        ledger.common = mock.MagicMock(operator_maybe_written=lambda success, meta: False,  # 不是代录录到一半的
+                                       direct_maybe_written=lambda success, meta: False)  # 也不是直写的结果不明
         return ledger.ack("CWP-1", context=object(), adapter=object(), fence=1, attempt_token="t", success=False)
 
     def test_a_withdrawn_push_that_came_back_unwritten_is_cancelled_and_not_sent_again(self):

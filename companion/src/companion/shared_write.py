@@ -744,8 +744,8 @@ def _wait_young(found: List[Path], min_age: float) -> None:
 # ── 同一件任务再来：先认清上一次留下了什么（A14，12-27） ─────────────────────────────────────────────
 
 # 认不清、撤不掉时为什么不写（随「结果不明」回执 ``meta.maybe_written.why`` 回服务端，服务端 ``common.DIRECT_MAYBE_WRITTEN_WHYS`` 同一组）
-WHY_RUNNING, WHY_NO_RUNNER, WHY_MOVED, WHY_UNDO = "runner_running", "runner_missing", "rows_moved", "undo_failed"
-UNSETTLED_WHYS = (WHY_RUNNING, WHY_NO_RUNNER, WHY_MOVED, WHY_UNDO)
+UNSETTLED_WHYS = ("runner_running", "runner_missing", "rows_moved", "undo_failed")
+WHY_RUNNING, WHY_NO_RUNNER, WHY_MOVED, WHY_UNDO = UNSETTLED_WHYS
 # 没记下 runner 进程号的遗留（建目录到起 runner 之间被杀，或刚起还没来得及记）不满这么久时当它还在跑：同启动恢复等的那一分钟
 YOUNG_SECONDS = 60.0
 

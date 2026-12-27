@@ -1868,6 +1868,37 @@ class Ledger(unittest.TestCase):
                 self.assertEqual((row.status, row.result_unknown, attempt.status, lock.holder), ("pending", 0, "finished", None))
                 self.assertEqual(result["status"], "pending")
 
+    def test_a_direct_write_that_may_already_be_in_the_book_is_kept_unknown_counted_and_only_for_its_own_computer(self):
+        """A14（12-27）：直写回执说上一次留下的认不清（``meta.maybe_written`` 是对象）：结果不明、放开写者锁、只重发给原电脑，每次都计一次
+        （回等账套也不走代录那条「歇着不计次」），上次的单号留在这次尝试上。"""
+        direct = {"maybe_written": {"docnum": "IV0000009", "why": "rows_moved", "extra": "x" * 500}}
+        for outcome, error, status in (("needs_review", "[WRITE_UNDO_INCOMPLETE] not settled", "manual"),
+                                       ("waiting_lock", "[ACCOUNT_BUSY_LOCKED] open", "pending")):
+            with self.subTest(outcome=outcome):
+                result, row, attempt, lock = self._half(direct, outcome=outcome, error=error)
+                self.assertEqual((row.status, row.result_unknown, row.reason), ("manual", 1, self.ledger.UNKNOWN_REASON))
+                self.assertEqual((attempt.status, attempt.get("outcome"), lock.holder, self.saves), ("unknown", None, None, 1))
+                self.assertEqual(json.loads(attempt.response_json)["meta"]["maybe_written"], {"docnum": "IV0000009", "why": "rows_moved"})
+                self.assertTrue(result["kept_unknown"])
+                self.assertEqual(queue_contracts.ack_response(result)["status"], status)   # 回给电脑的照这一轮本来的结论
+                self.values.update({("AT", key): attempt.get(key) for key in ("status", "outcome", "completed_at")})
+                counted = []
+                self.ledger.frappe.db.count = lambda doctype, filters: counted.append(filters) or len(counted)
+                self.assertTrue(self.ledger.redeliverable(row, A))                 # 丢过 1 次：原电脑再领
+                self.assertFalse(self.ledger.redeliverable(row, B))
+                self.assertEqual((counted[0]["status"], counted[0]["outcome"]), ("unknown", ["is", "not set"]))   # 这一次算数
+                self.ledger.frappe.db.count = lambda doctype, filters: self.ledger.MAX_REDELIVERIES
+                self.assertFalse(self.ledger.redeliverable(row, A))                # 满上限：不再发，等人核对
+                again, *_ = self._half(direct, outcome=outcome, error=error, row=row, attempt=attempt)   # 回执重发：不再动
+                self.assertEqual((queue_contracts.ack_response(again)["status"], self.saves), (status, 0))
+
+    def test_a_refusal_whose_note_has_another_shape_goes_on_as_before(self):
+        for meta in ({"maybe_written": True}, {"maybe_written": "IV0000009"}, {}):
+            with self.subTest(meta=meta):
+                result, row, attempt, lock = self._half(meta, error="[ACCOUNT_BUSY_LOCKED] open")
+                self.assertEqual((row.status, row.result_unknown, attempt.status, lock.holder), ("pending", 0, "finished", None))
+                self.assertNotIn("kept_unknown", result)
+
     def test_an_mrerp_adapter_carries_no_computer(self):
         adapter = self.ledger.trusted_adapter_context("CONN", "server:mrerp", 0)
         self.assertEqual((adapter.device, adapter.device_owner, adapter.route), ("", "", ""))

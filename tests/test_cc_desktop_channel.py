@@ -763,6 +763,62 @@ class Queue(Base):
                 self.assertEqual([j["log_id"] for j in self.lease(pc2)["jobs"]], [job["job"]])
                 self.ack(pc2, job["job"])
 
+    DIRECT = {"maybe_written": {"docnum": "IV0000009", "why": "runner_missing"}}
+    UNSETTLED = {"result": "failed", "express_docnum": None, "outcome": "needs_review",
+                 "error": "[WRITE_UNDO_INCOMPLETE] an earlier write of this task is not settled (runner_missing)"}
+
+    def test_a_direct_write_that_may_already_be_in_the_book_goes_back_only_to_its_own_computer_and_is_counted(self):
+        """A14（12-27）：直写回执说上一次留下的认不清（``meta.maybe_written`` 是对象，带上次的单号）：结果不明、钉回原电脑、别的电脑
+        领不到，每次计一次，满 3 次转人工问人；人点重试还只回那台。"""
+        pc2 = self.two_computers()
+        job = self.enqueue()
+        for count in range(1, ack_rules.MAX_ATTEMPTS + 1):
+            self.assertEqual([j["log_id"] for j in self.lease(self.office)["jobs"]], [job["job"]])
+            said = self.ack(self.office, job["job"], **self.UNSETTLED, meta=self.DIRECT)
+            self.assertEqual((said["status"], said["stage"]), ("manual", "needs_review"))   # 回给电脑的照这一轮本来的结论
+            last = count == ack_rules.MAX_ATTEMPTS
+            found = fake.STATE.db.table(documents.JOB)[job["job"]]
+            self.assertEqual((found["status"], found["reason"], found["route_device"], found["attempt"], found["writing_key"]),
+                             ("manual" if last else "queued", jobs.LOST, self.office.device, count, None))
+            self.assertEqual(jobs.find_by_name(job["job"])["maybe_written"], not last)   # 排着时停止 / 撤回不撤它
+            self.ack(self.office, job["job"], **self.UNSETTLED, meta=self.DIRECT)           # 回执重发：不多计一次
+            self.assertEqual(fake.STATE.db.table(documents.JOB)[job["job"]]["attempt"], count)
+            self.assertEqual(self.lease(pc2)["jobs"], [])
+        found = fake.STATE.db.table(documents.JOB)[job["job"]]
+        self.assertTrue(jobs.unknown(found))
+        self.assertEqual(json.loads(found["meta_json"])["maybe_written"], self.DIRECT["maybe_written"])   # 上次的单号留着
+        self.assertEqual(jobs.outlet(found), unknown_rules.ASK)
+        jobs.retry(job["job"])
+        self.assertEqual(self.lease(pc2)["jobs"], [])
+        self.assertEqual(len(self.lease(self.office)["jobs"]), 1)
+        self.assertEqual(self.ack(self.office, job["job"], express_docnum="IV0000009")["status"], "success")
+
+    def test_a_direct_unknown_is_counted_whatever_it_answers_never_rested_uncounted(self):
+        """直写的结果不明不走代录那条「在等账套、不计次」：回等账套（哪怕是歇一会儿再派的那几个码）也照计，不会无限放回。"""
+        self.two_computers()
+        for code in sorted(ack_rules.REST_CODES):
+            with self.subTest(code=code):
+                job = self.enqueue(name=f"SD-D{code}")
+                for count in range(1, ack_rules.MAX_ATTEMPTS + 1):
+                    self.assertEqual(len(self.lease(self.office)["jobs"]), 1)
+                    self.ack(self.office, job["job"], **{**self.UNSETTLED, "outcome": "waiting_lock", "error": f"[{code}] later"},
+                             meta=self.DIRECT)
+                    found = fake.STATE.db.table(documents.JOB)[job["job"]]
+                    self.assertEqual((found["reason"], found["route_device"], found["attempt"]), (jobs.LOST, self.office.device, count))
+                self.assertEqual(found["status"], "manual")
+
+    def test_the_same_refusal_without_the_note_or_with_another_shape_is_taken_as_before(self):
+        """不带这一栏的（旧版 CC 桌面版）、形状不对的：照旧——要人处理的转人工、原因留着、不计次、不算结果不明。"""
+        for number, meta in enumerate((None, {}, {"maybe_written": True}, {"maybe_written": "IV0000009"}, {"maybe_written": None})):
+            with self.subTest(meta=meta):
+                job = self.enqueue(name=f"SD-P{number}")
+                self.lease(self.office)
+                self.assertEqual(self.ack(self.office, job["job"], **self.UNSETTLED, meta=meta)["status"], "manual")
+                found = fake.STATE.db.table(documents.JOB)[job["job"]]
+                self.assertEqual((found["status"], found["attempt"], found["route_device"]), ("manual", 0, None))
+                self.assertTrue(found["reason"].startswith("[WRITE_UNDO_INCOMPLETE]"))
+                self.assertFalse(jobs.unknown(found))
+
     def test_a_job_pinned_to_a_computer_that_is_off_names_that_computer(self):
         """11-25 两台电脑实测：钉在关着的原电脑上时，同公司另一台在线，页面只写「录入中」。`waiting_computer` 说出在等哪台
         （连接页上的名称），那台在线、没钉、已移除、写成后都回空。"""

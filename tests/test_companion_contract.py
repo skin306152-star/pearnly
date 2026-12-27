@@ -708,6 +708,43 @@ class WriteCheck(unittest.TestCase):
                                                    error=body["error"]).status, "pending")
         self.assertNotIn("maybe_written", common.clean_operator_meta(body["meta"]["operator"]))
 
+    def test_a_direct_write_left_unsettled_is_reported_in_the_shape_the_server_reads(self):
+        """直写的「结果不明」回执（A14，12-27）：同一件上一次留下的写入认不清、撤不掉时，CC 桌面版回 ``meta.maybe_written =
+        {docnum, why}``（对象），两端同一个键、同一组原因；服务端只认对象，写成的不算。它与代录的 ``meta.operator.maybe_written``
+        （真布尔）互不相认。结论与错误码用已有的「没撤干净、要人核对」：不认这个键的旧服务端照它转人工，不放回排队。"""
+        from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts
+        from pearnly_core.express_rules.push import common
+
+        self.assertEqual(module_constants(COMPANION / "worker.py")["MAYBE_WRITTEN"], common.DIRECT_MAYBE_WRITTEN)
+        self.assertEqual(module_constants(COMPANION / "shared_write.py")["UNSETTLED_WHYS"], common.DIRECT_MAYBE_WRITTEN_WHYS)
+        sent = method_source_of(COMPANION / "worker.py", "_ack_maybe_written")
+        self.assertIn("error_code=ERR_UNDO_INCOMPLETE, outcome='needs_review', "
+                      "meta={MAYBE_WRITTEN: {'docnum': left.docnum, 'why': left.why}}", sent)
+        code = module_constants(COMPANION / "dbf_writer.py")["ERR_UNDO_INCOMPLETE"]
+        # 写单之前、账套写者锁在手时查，查到认不清的不写、另回这一种
+        handle = method_source_of(COMPANION / "worker.py", "_handle_dbf_task")
+        self.assertIn("done, left = shared_write.settle_task(task_journal.key_of(task), st.account_dir)", handle)
+        self.assertIn("if done is None and left is None:\n                res, glbal_unmarked = _quick_retry(write_once, task.id)", handle)
+        self.assertLess(handle.index("return _ack_maybe_written(qc, task, left, payload, lang)"),
+                        handle.index("return _ack_already_written(qc, task, done)", handle.index("except Exception as exc")))
+        for why in common.DIRECT_MAYBE_WRITTEN_WHYS:
+            body = {"log_id": "0" * 8 + "-0000-4000-8000-" + "0" * 12, "result": "failed", "express_docnum": None,
+                    "error": f"[{code}] an earlier write of this task is not settled ({why})", "agent_id": "c",
+                    "outcome": "needs_review", "meta": {"maybe_written": {"docnum": "IV0000009", "why": why}}}
+            meta = queue_contracts.ack_request(body)["meta"]
+            self.assertTrue(common.direct_maybe_written(False, meta))
+            self.assertFalse(common.direct_maybe_written(True, meta))
+            self.assertFalse(common.operator_maybe_written(False, meta))
+            self.assertEqual(common.clean_direct_maybe_written(meta), {"docnum": "IV0000009", "why": why})
+            self.assertEqual(ack_rules.acknowledgement(branch="legacy", attempt=0, success=False, outcome=body["outcome"],
+                                                       error=body["error"]).status, "manual")
+        for meta in (None, {}, {"maybe_written": True}, {"maybe_written": "IV0000009"}, {"maybe_written": None},
+                     {"operator": {"maybe_written": True}}):
+            self.assertFalse(common.direct_maybe_written(False, meta), meta)
+            self.assertEqual(common.clean_direct_maybe_written(meta), {})
+        self.assertTrue(common.direct_maybe_written(False, {"maybe_written": {"why": "something_newer"}}))   # 新版多报一种也照收
+        self.assertNotIn("maybe_written", common.sanitize_push_meta({"maybe_written": {"docnum": "IV0000009"}}))
+
     def test_the_operator_submenu_receipt_keys_are_the_ones_the_server_keeps(self):
         """代录停在定制菜单的子菜单（11-05 修法 D）：CC 宿主回执 meta 带 doc_type / menu_options，worker 放进 meta.operator；
         服务端回执净化只放行这两项（`common.clean_operator_meta`）。"""

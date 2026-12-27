@@ -651,6 +651,32 @@ def operator_maybe_written(success: Any, meta: Any) -> bool:
     return success is not True and isinstance(operator, dict) and operator.get(OPERATOR_MAYBE_WRITTEN) is True
 
 
+# 直写回执 meta 里：这件上一次留下的写入认不清、撤不掉，这一次没写（CC 桌面版 A14，2026-12-27，``worker._ack_maybe_written``）——
+# ``maybe_written = {"docnum": 上次留的单号, "why": DIRECT_MAYBE_WRITTEN_WHYS 之一}``。与代录的 ``meta.operator.maybe_written``
+# （真布尔）是两个键、两种形状，互不相干
+DIRECT_MAYBE_WRITTEN = "maybe_written"
+DIRECT_MAYBE_WRITTEN_WHYS = ("runner_running", "runner_missing", "rows_moved", "undo_failed")
+DIRECT_MAYBE_WRITTEN_DOCNUM_MAX, DIRECT_MAYBE_WRITTEN_WHY_MAX = 20, 40
+
+
+def direct_maybe_written(success: Any, meta: Any) -> bool:
+    """没写成的直写回执说「账套里可能已经有这张」（``meta.maybe_written`` 是一个对象）：同一件上一次写到一半或写成了没记下，本机认不清、
+    撤不掉，这一次一个字节没写。只有那台电脑留着上一次的撤销日志，放开给别的电脑会再写一张：两产品都按「结果不明」收——只回原电脑、
+    每次都计一次，满上限转人工问人（不像代录录到一半的在等账套时不计次）。原因认不出的也算（新版 CC 可能多报一种）。
+    旧版 CC 不带这个键，照旧。"""
+    found = meta.get(DIRECT_MAYBE_WRITTEN) if isinstance(meta, dict) else None
+    return success is not True and isinstance(found, dict)
+
+
+def clean_direct_maybe_written(meta: Any) -> Dict[str, str]:
+    """``meta.maybe_written`` → 只留 ``docnum``、``why`` 两个短字符串（给人核对时看的单号）；不是这种回执回空。"""
+    found = meta.get(DIRECT_MAYBE_WRITTEN) if isinstance(meta, dict) else None
+    if not isinstance(found, dict):
+        return {}
+    return {"docnum": str(found.get("docnum") or "").strip()[:DIRECT_MAYBE_WRITTEN_DOCNUM_MAX],
+            "why": str(found.get("why") or "").strip()[:DIRECT_MAYBE_WRITTEN_WHY_MAX]}
+
+
 def clean_operator_meta(raw: Any) -> Dict[str, Any]:
     """``meta.operator`` → 只留 ``doc_type``（短字符串）、``menu_options``（字符串列表，空白归一、去空）、``partial``
     （半截单 {docnum, missing, empty?}）、``voided``（这张作废掉的空单号）、``held``（{computer, account_set, doc}）、``masters``（随单新建的主档）与 ``dialog``（配方外业务选择框），认不出的回空。
