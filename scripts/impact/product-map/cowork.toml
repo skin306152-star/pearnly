@@ -1075,7 +1075,7 @@ parts = ["line"]
 tests = ["unit:tests/test_cowork_line_intake.py::test_push_and_recognize_only_cards_have_save_edit_cancel", "unit:tests/test_cowork_line_intake.py::test_save_stops_when_the_stock_group_is_not_chosen_the_same_rule_the_questions_use", "unit:tests/test_cowork_line_intake.py::test_save_pushes_and_confirms_like_the_intake_page", "unit:tests/test_cowork_line_intake.py::test_save_stops_when_a_choice_is_needed", "unit:tests/test_cowork_line_intake.py::test_save_stops_without_an_account_set_and_on_a_failed_push", "unit:tests/test_cowork_line_intake.py::test_a_pushed_card_is_not_pushed_twice", "unit:tests/test_cowork_line_intake.py::test_handler_routes_the_save_button", "unit:tests/test_cowork_line_intake.py::test_recognize_only_save_completes_the_record"]
 group = "line.card-save"
 device_only = "按钮在识别完的卡片上，要真 LINE 官方号收图、付费识别和 LINE App 的 postback；实验栈没有 LINE 频道"
-device = "部署后在 testcowork（Cowork-test 官方号，三星 LINE）：「发单据进 ERP」选 Express 测试账套 → 拍一张票 → 卡片「บันทึก」在「แก้ไข」上方 → 点「บันทึก」→ 回「กำลังบันทึก」，录入列表这张是录入中，测试机 CC 写进测试账套；再点一次回已推送成功；要选费用科目的一张 → 不推，回原因 + 快捷回复「แก้ไข」；选「仅识别」的卡片只有「แก้ไข」"
+device = "部署后在 testcowork（Cowork-test 官方号，三星 LINE）：「发单据进 ERP」选 Express 测试账套 → 拍一张票 → 卡片「บันทึก」在「แก้ไข」上方 → 点「บันทึก」→ 回「กำลังบันทึก」，录入列表这张是录入中，测试机 CC 写进测试账套；再点一次回已推送成功；要选费用科目的一张 → 不推，回原因 + 快捷回复「แก้ไข」；选「仅识别」的卡片同样有「บันทึก」，点了回「บันทึกแล้ว」、不推送"
 
 [[row]]
 id = "cowork.line.postback.cowork_result"
