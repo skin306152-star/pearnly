@@ -109,6 +109,10 @@ def route(binding: dict, line_user_id: str, reply_token: str, text: str) -> None
         tip = nudge(sess)
         if tip is None:
             return
+        if state == "menu" and tip in (cards.TXT_ASK_CARD, cards.TXT_NEED_BOTH):
+            # 还没选做哪件事：再出菜单卡（已收的料照带）。这里不能给「扫身份证」：上传只收正在收料的会话，点了必报已过期
+            menu_flow.open_menu(binding, line_user_id, reply_token, sess)
+            return
         if tip in (cards.TXT_ASK_CARD, cards.TXT_NEED_BOTH):
             from pearnly_dms.intake import scan as id_scan
 
