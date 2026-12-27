@@ -126,16 +126,16 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
     for (const state of states || []) { status.state = state; [...heard].forEach(fn => fn()); }
     assert.equal(again, want);
   }
-  // D-155：手机系统不给相机时，「仅允许本次」自己变状态不算改回允许；LINE 里不听这一条（没有地址栏图标）
-  for (const [from, states, ua] of [['granted', ['prompt', 'granted']], ['prompt', ['granted', 'prompt', 'granted']], ['denied', ['prompt', 'granted']],
-    ['denied', ['granted'], 'Mozilla/5.0 (Linux; Android 13; wv) Line/14.1.0 LIFF']]) {
+  // 直接关掉授权框的（询问 → 允许）、先重置再允许的也自己开，只开一次；LINE 里不听这一条（D-155：没有地址栏图标，一次性授权自己会变状态）
+  for (const [from, states, want, ua] of [['granted', ['prompt'], 0], ['prompt', ['granted', 'prompt', 'granted'], 1], ['denied', ['prompt', 'granted'], 1], ['denied', ['prompt'], 0],
+    ['denied', ['granted'], 0, 'Mozilla/5.0 (Linux; Android 13; wv) Line/14.1.0 LIFF']]) {
     const heard = new Set(), status = { state: from, addEventListener: (_type, fn) => heard.add(fn), removeEventListener: (_type, fn) => heard.delete(fn) };
     const page = fixture({ permission: async () => status, ...(ua ? { ua } : {}) });
     let again = 0;
     page.window.PearnlyScan.on_allowed(() => again++);
     await flush();
     for (const state of states) { status.state = state; [...heard].forEach(fn => fn()); }
-    assert.equal(again, 0, `${from} → ${states}${ua ? ' in LINE' : ''}`);
+    assert.equal(again, want, `${from} → ${states}${ua ? ' in LINE' : ''}`);
   }
   // 提示接上权限变化：改回允许就重开一次；页面还在后台时不开，切回来才开；提示已被别的内容换掉（人改用手动输入）就不开
   for (const [hidden, connected, before, after] of [[false, true, 1, 1], [true, true, 0, 1], [false, false, 0, 0]]) {
@@ -289,7 +289,7 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
   console.log('PASS desktop photo capture failures use the same settings hint, and allowing the camera carries on');
   // 手机「摄像头」：官方加进页面的文件框真的藏起来、取消就删（D-158，留着会把整页挤坏）；相机没开起来给第 ③ 步提示，人在相机里按返回的不给（D-157）
   for (const [ua, covered, said] of [['Mozilla/5.0 (Linux; Android 13) Chrome/141', 0, 'common.scan.photo_denied'], ['Mozilla/5.0 (Linux; Android 13; wv) Line/26.20.0 LIFF', 0, 'common.scan.photo_line'],
-    ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 900, ''], ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/18.7 Mobile/15E148 Safari/604.1', 0, ''], ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 'photo', '']]) {
+    ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 900, ''], ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 'slow', ''], ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/18.7 Mobile/15E148 Safari/604.1', 0, ''], ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 'photo', '']]) {
     const inputs = [];
     class Phone {
       show_for_mobile() {
@@ -300,12 +300,13 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
     const page = fixture({ ua, capture: Phone });
     const one = new Phone();
     for (let round = 1; round <= 3; round++) {
-      one.show_for_mobile();
+      one.show_for_mobile(); const made = inputs.length; one.show_for_mobile(); assert.equal(inputs.length, made, 'a double tap opens one camera');
       assert.equal(one.input.style.display, 'none');
       if (covered === 900) { page.page.visibilityState = 'hidden'; page.come_back(); await new Promise(resolve => setTimeout(resolve, 750)); page.page.visibilityState = 'visible'; page.come_back(); }
+      if (covered === 'slow') await new Promise(resolve => setTimeout(resolve, 1550));   // 系统问了一阵、人点的「不允许」：自己刚点的，不用再说
       one.input.dispatchEvent(new Event(covered === 'photo' ? 'change' : 'cancel'));
       assert.deepEqual(page.messages.map(one => one.message), said ? Array(round).fill(said) : []);
-      if (covered === 'photo') break;
+      if (covered === 'photo' || covered === 'slow') break;
       assert.equal(one.input, null); assert.equal(inputs.filter(input => input.there).length, 0, 'nothing is left in the page');
     }
   }

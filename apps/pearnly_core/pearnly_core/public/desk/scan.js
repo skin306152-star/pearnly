@@ -82,15 +82,19 @@ frappe.provide("frappe.pearnly");
 	// · 系统相机权限被拒后点了没反应：给同一套第 ③ 步提示（D-157）。人回来以后要自己再点：没有点按，浏览器不让网页开相机应用。
 	if (frappe.ui?.Capture?.prototype?.show_for_mobile) {
 		const shoot = frappe.ui.Capture.prototype.show_for_mobile;
+		let asked = 0; // 连点两次只开一次：有的浏览器会先把第一次当取消，再把照片交给已经删掉的文件框
 		frappe.ui.Capture.prototype.show_for_mobile = function () {
 			const refused = key => frappe.msgprint({ message: TEXT[key](), indicator: "orange" });
+			if (Date.now() - asked < 1000) return;
+			asked = Date.now();
 			this.pearnly_unwatch?.();
 			shoot.call(this);
 			const input = this.input;
 			if (!input) return;
 			input.style.display = "none";
 			this.pearnly_unwatch = scan().on_no_camera(input, refused);
-			input.addEventListener("cancel", () => { input.remove(); if (this.input === input) this.input = null; });
+			input.addEventListener("change", () => { asked = 0; });
+			input.addEventListener("cancel", () => { asked = 0; input.remove(); if (this.input === input) this.input = null; });
 		};
 	}
 	p.scan_reader = ({ host, kind = "all", on_result, on_error, on_waiting, on_started }) => {
