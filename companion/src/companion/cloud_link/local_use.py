@@ -3,8 +3,8 @@
 登录程序登进去）。有就是会计正在用：CC 不去连、不把她挤下线；她关掉以后 CC 自己连回去（``tomo_bridge``）。
 
 只读本机的 TCP 连接表（``GetExtendedTcpTable``，普通权限）：对方地址与端口是这台云端主机、不是本进程的，就算有。不认程序名字与窗口
-（服务商换版本、改名都一样认得），不读那个程序的任何内容；日志只记「有 / 没有」。CC 自己的云端连接在本进程里（内嵌控件），按进程号
-排除。别的电脑上有没有人登着，这里看不到。读不了（不是 Windows、接口出错、域名解析不出）一律当「没有」，照没有这个判断的样子走。
+（服务商换版本、改名都一样认得），不读那个程序的任何内容；日志只记「有 / 没有」。CC 自己的云端连接在本进程里（内嵌控件）或它起的
+后台画面子进程里（``screen``），按进程号排除。别的电脑上有没有人登着，这里看不到。读不了（不是 Windows、接口出错、域名解析不出）一律当「没有」，照没有这个判断的样子走。
 """
 from __future__ import annotations
 
@@ -61,11 +61,11 @@ def addresses(host: str) -> set:
 
 
 def in_use(host: str, port: int, *, table: Callable[[], Iterable] = windows_table, resolve: Callable[[str], set] = addresses,
-           pid: Optional[int] = None) -> bool:
-    """本机有别的程序正连着 ``host:port``。"""
-    mine = os.getpid() if pid is None else pid
+           pid: Optional[int] = None, pids: Iterable = ()) -> bool:
+    """本机有别的程序正连着 ``host:port``。``pids``：CC 自己另起的进程（后台画面子进程，``screen.own_pids``），同本进程一样不算。"""
+    mine = {os.getpid() if pid is None else pid, *pids}
     try:
-        busy = [row for row in table() if row[0] == ESTABLISHED and row[2] == int(port) and row[3] != mine]
+        busy = [row for row in table() if row[0] == ESTABLISHED and row[2] == int(port) and row[3] not in mine]
         return bool(busy) and bool(resolve(host) & {row[1] for row in busy})
     except Exception as exc:  # noqa: BLE001 - 看不了就当没有
         log.info("看本机有没有别的程序连着云端失败：%s", type(exc).__name__)

@@ -36,6 +36,44 @@ def test_only_another_program_connected_to_that_very_host_counts():
         assert local_use.in_use("198.51.100.7", PORT, table=table) is wanted, row
 
 
+def test_the_connection_cc_itself_keeps_in_its_background_process_is_not_somebody_else():
+    """整批审查 C5（12-27）：CC 自己的 RemoteApp 连接在后台画面子进程里，进程号不是本进程；换到兜底会话那一下它还没退干净，
+    不能被当成「会计在本机连着」（那会接着走到「接走了会计」、认定共用）。"""
+    from companion.cloud_link import host as host_module, screen
+
+    child = os.getpid() + 7
+    table = lambda: [(5, "198.51.100.7", PORT, child)]  # noqa: E731
+    assert local_use.in_use("198.51.100.7", PORT, table=table, resolve=lambda _h: {"198.51.100.7"}) is True
+    assert local_use.in_use("198.51.100.7", PORT, table=table, resolve=lambda _h: {"198.51.100.7"}, pids=[child]) is False
+
+    class Running:
+        pid = child
+
+        def __init__(self):
+            self.over = False
+
+        def wait(self, timeout):
+            if not self.over:
+                raise TimeoutError
+
+    running = Running()
+    screen.note_child(running)
+    try:
+        assert child in screen.own_pids()
+        seen = {}
+        real = local_use.in_use
+        local_use.in_use = lambda host, port, **kw: seen.update(kw) or False
+        try:
+            host_module._in_use_here("198.51.100.7", PORT)
+        finally:
+            local_use.in_use = real
+        assert child in set(seen.get("pids") or ())
+        running.over = True                                  # 退干净以后不再排除（进程号会被别的程序用到）
+        assert child not in screen.own_pids()
+    finally:
+        screen._CHILDREN.clear()
+
+
 def test_when_the_table_cannot_be_read_nothing_counts():
     def refused():
         raise OSError("no")

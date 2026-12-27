@@ -105,9 +105,9 @@ def tunnel_root(host: str, base: Optional[Path] = None) -> Path:
 
 
 def _in_use_here(host: str, port: int) -> bool:
-    from .local_use import in_use
+    from . import local_use, screen
 
-    return in_use(host, port)
+    return local_use.in_use(host, port, pids=screen.own_pids())
 
 
 def release_stale_drive(host: str, letter: str, *, drives=None, base: Optional[Path] = None) -> bool:

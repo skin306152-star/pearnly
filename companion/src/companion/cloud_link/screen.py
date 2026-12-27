@@ -37,6 +37,29 @@ CALL_SECONDS = 20.0
 LOST = 2308   # 子进程没了：按控件报「连接断了」（disconnectReasonSocketClosed）的同一个码走，照常重连
 
 
+_CHILDREN: dict = {}   # 本进程起的、还没退干净的后台画面子进程：进程号 → 进程
+_CHILDREN_LOCK = threading.Lock()
+
+
+def note_child(child: Any) -> None:
+    pid = getattr(child, "pid", None)
+    if isinstance(pid, int):
+        with _CHILDREN_LOCK:
+            _CHILDREN[pid] = child
+
+
+def own_pids() -> set:
+    """还活着的后台画面子进程的进程号（``local_use``：它们连着云端主机的那条不是「别的程序」）。退了的当场忘掉。"""
+    with _CHILDREN_LOCK:
+        for pid, child in list(_CHILDREN.items()):
+            try:
+                child.wait(timeout=0)
+            except Exception:  # noqa: BLE001 - 还没退（到点）；问不了的也当还在
+                continue
+            del _CHILDREN[pid]
+        return set(_CHILDREN)
+
+
 class ScreenError(RuntimeError):
     """后台画面进程起不来，或一次来回没有结果。文本只带步骤名。"""
 
@@ -117,6 +140,7 @@ class ScreenHost:
         try:
             env = {**os.environ, ENV_PIPE: str(listener.address), ENV_KEY: key, ENV_SIZE: "%dx%d" % self._size}
             self._child = self._spawn(env)
+            note_child(self._child)
             self._conn = _accept(listener, START_SECONDS)
         finally:
             _quiet(listener.close)
