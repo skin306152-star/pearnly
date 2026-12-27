@@ -2437,6 +2437,119 @@ class AskBeforeSave(LineItemsBase):
         self.assertEqual(self.saved, [])
 
 
+class AskHeld(LineItemsBase):
+    """保存以后写账停在「要人选」（12-27 三星，D-142：公司第一次推 MR.ERP，导入菜单那时才读得到；D-138：对方档要现读才知道）：原来只回
+    「失败 · 待选择 · …」+【编辑】，再点「保存」还是同一句。应有：在 LINE 里把题接着问出来，答完照原来的路径再写、回结果。"""
+
+    MENU = {"kind": "mrerp_menu", "subject": "purchase", "label": "purchase", "options": [{"code": "68", "name": "68 · ซื้อ"}, {"code": "454", "name": "454 · ซื้อ 2"}]}
+    FAILED = {"type": "text", "text": "Failed · Needs a choice"}
+
+    def setUp(self):
+        super().setUp()
+        from pearnly_erp_portal.express import precheck
+        from pearnly_erp_portal.integrations import line_cards
+
+        self.enterContext(patch.object(line_cards, "_", _same))
+        self.cards, self.held, self.again = line_cards, {"PD-1"}, []
+
+        def resume(company, doc_ids):
+            self.again.append((company, list(doc_ids)))
+            self.held.discard("PD-1")
+
+        self.enterContext(patch.object(precheck, "held_for_choice", side_effect=lambda _doctype, name: name in self.held))
+        self.enterContext(patch.object(precheck, "resume", side_effect=resume))
+        self.enterContext(patch.object(line_cards, "result", side_effect=lambda doc, result=None, final=False, name="":
+                                       self.FAILED if self.held else {"saved": doc.name}))
+        self.enterContext(patch.object(frappe, "get_doc", side_effect=lambda doctype, name=None, **kw: self.docs[name]))
+        self.start = self.enterContext(patch("pearnly_core.line_ui.receipt.start", return_value=True))
+        self.settled = self.enterContext(patch("pearnly_core.line_ui.receipt.settle"))
+        self.saved_doc("LI-1", "PD-1")
+        self.judge.docs["I:LI-1"] = [dict(self.MENU)]
+
+    def saved_doc(self, name, purchase):
+        doc = self.add(name, [self.row(True, product="P1")], warehouse="WH-1")
+        doc.status, doc.purchase, doc.sent_by, doc.line_user_id = intake.CONFIRMED, purchase, "buyer", "U1"
+        return doc
+
+    def resume(self, then=()):
+        frappe.session.user = "buyer"
+        try:
+            return self.cards.resume("LI-1", "PD-1", then)
+        finally:
+            frappe.session.user = "Guest"
+
+    def test_the_question_takes_the_place_of_the_failure_and_the_answer_writes_again(self):
+        question, = self.resume()
+        self.assertEqual(self.labels(question)[-1], "Cancel")
+        self.assertIn("454", question["text"] + "".join(self.labels(question)))
+        self.press(question, 1)
+        self.assertEqual(self.judge.records[-1][2], [{"key": precheck_card.item_key("mrerp_menu", "purchase"), "value": "454"}])
+        self.assertEqual(self.again, [("CO-1", ["P:PD-1"])])         # 照待处理里答完的那条路再写，不是再存一张
+        self.assertEqual(self.start.call_args.args[0], "erp:doc:Purchase Document:PD-1")  # 这一步的回复等它的结果
+        self.settled.assert_called_once()
+        self.assertEqual(self.settled.call_args.args[1], [{"saved": "LI-1"}])
+        self.assertEqual(self.cancelled, [])
+
+    def test_a_push_after_the_fallback_and_the_view_result_button_ask_it_too(self):
+        frappe.db.get_value.return_value = {"ledger_state": "held", "ledger_reason": "choice_needed:mrerp"}
+        frappe.db.get_value.return_value = frappe._dict(frappe.db.get_value.return_value) if hasattr(frappe, "_dict") else SimpleNamespace(
+            get=lambda key, default=None: {"ledger_state": "held", "ledger_reason": "choice_needed:mrerp"}.get(key, default))
+        frappe.session.user = "buyer"
+        try:
+            question, = self.cards.owed("LI-1", "PD-1")
+        finally:
+            frappe.session.user = "Guest"
+        self.assertEqual(self.labels(question)[-1], "Cancel")
+        self.sessions.pop("U1")                                      # 会话过期以后点【查看结果】：照样问
+        self.tap("a=erp_result&n=LI-1")
+        self.assertEqual(self.labels(self.replies[-1][-1]), self.labels(question))
+
+    def test_nothing_to_ask_here_keeps_the_reason_and_edit(self):
+        self.judge.docs["I:LI-1"] = []
+        before = copy.deepcopy(self.sessions)
+        self.assertEqual(self.resume(), [self.FAILED])
+        self.assertEqual((self.sessions, self.again), (before, []))
+        self.held.clear()                                            # 写成了：照旧回结果，不动会话
+        self.assertEqual(self.resume([{"card": "LI-2"}]), [{"saved": "LI-1"}, {"card": "LI-2"}])
+
+    def test_cancel_leaves_the_document_and_says_its_result(self):
+        question, = self.resume()
+        self.press(question, len(self.labels(question)) - 1)
+        self.assertEqual((self.cancelled, self.again), ([], []))     # 单已存成：不作废
+        self.assertIn(self.FAILED, self.replies[-1])
+        self.assertFalse(line_questions.line_ask.asking(self.sessions["U1"]["payload"]))
+
+    def test_while_another_ticket_is_asked_it_waits_its_turn(self):
+        self.add("LI-2", [self.row(True, product="P2")], warehouse="WH-1").sent_by = "buyer"
+        self.judge.docs["I:LI-2"] = [dict(VAT, subject="purchase|x")]
+        asked = self.begin("LI-2")[-1]
+        self.assertEqual(self.resume(), [self.FAILED])               # 先告诉结果，题排在后面
+        self.assertEqual(self.sessions["U1"]["payload"][line_questions.WAITING], ["LI-1"])
+        self.press(asked, 0)
+        self.assertEqual(self.replies[-1][0], {"card": "LI-2"})
+        self.press(self.replies[-1][-1], 0)
+        self.assertEqual(self.again, [("CO-1", ["P:PD-1"])])
+
+    def test_a_write_that_cannot_be_queued_still_answers(self):
+        """审查（12-27）：答完重新排写账时撞冲突、出错：不能一句话都没有；答案已记下，单还停着，之后照样接着来。"""
+        from pearnly_erp_portal.express import precheck
+
+        question, = self.resume()
+        with patch.object(precheck, "resume", side_effect=RuntimeError("busy")), patch.object(frappe, "log_error") as logged, \
+                patch.object(frappe, "get_traceback", return_value=""):
+            self.press(question, 1)
+        self.assertIn("ERP LINE write after the answer failed", [call.kwargs.get("title") for call in logged.call_args_list])
+        self.assertIn(self.FAILED, self.replies[-1])
+        self.assertEqual(len(self.judge.records), 1)
+
+    def test_settled_elsewhere_meanwhile_the_question_is_gone(self):
+        question, = self.resume()
+        self.held.clear()                                            # 在网页上选过、已写进去
+        self.press(question, 0)
+        self.assertEqual((self.again, self.judge.records), ([], []))
+        self.assertEqual(self.replies[-1][0]["text"], "This option is no longer current")
+
+
 class Language(Base):
     def test_replies_follow_the_phone_language_and_restore_the_site_language(self):
         from pearnly_core import line

@@ -191,8 +191,9 @@ def _saved(name, act=None):
     if result.get("needed"):
         return doc, result, [line_cards.stopped(doc, line_cards.needed_text(doc, result["needed"]))]
     message = line_cards.result(doc, result, final=bool(result.get("duplicate")))
-    # 没接 Express：提交即成功；再点一次：此刻的状态。接 Express 的在排写账：None
-    return doc, result, [message] if message is not None else None
+    # 没接 Express：提交即成功；再点一次：此刻的状态（停在「要人选」的接着问）。接 Express 的在排写账：None
+    return doc, result, None if message is None else \
+        line_cards.asked_or(doc, message, getattr(frappe.local, line_out.USER, None)) if result.get("duplicate") else [message]
 
 
 def _await(doc, reply_token, created="", then=()):
@@ -216,9 +217,10 @@ def _await(doc, reply_token, created="", then=()):
     if not started:
         line_out.reply(reply_token, fallback)
         return []
-    message = line_cards.result(doc, name=name)  # 交单到这里之间回执已经到了：当场回结果
+    message = line_cards.result(doc, name=name)  # 交单到这里之间回执已经到了：当场回结果（停在「要人选」的接着问）
     if message is not None:
-        line_receipt.settle(key, [message, *then])
+        doc.reload()  # 提交刚把单据名记到这张上
+        line_receipt.settle(key, [*line_cards.asked_or(doc, message, getattr(frappe.local, line_out.USER, None)), *then])
     return []
 
 
@@ -239,7 +241,7 @@ def _show_result(name, reply_token):
         from pearnly_erp_portal.express import pending
 
         line_receipt.drop_owed(pending.line_key(*line_cards.recorded(doc)))
-    line_out.reply(reply_token, [message])
+    line_out.reply(reply_token, line_cards.asked_or(doc, message, getattr(frappe.local, line_out.USER, None)))
 
 
 def handle(event: dict) -> bool:

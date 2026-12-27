@@ -1231,6 +1231,13 @@ def resume(company, doc_ids) -> list:
     return results
 
 
+def held_for_choice(doctype, name) -> bool:
+    """这张已存的单停在「要人选」、答完能按原来的写入路径重排（:func:`resume` 的范围）：没交给电脑、不归代录。"""
+    row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_reason", "ledger_job"], as_dict=True) or {}
+    return row.get("ledger_state") == contracts.HELD and not row.get("ledger_job") \
+        and str(row.get("ledger_reason") or "").startswith(contracts.CHOICE) and not push.operator_owned(doctype, name)
+
+
 def _resumable(company, doc_id):
     """待处理里能按原来写入路径重排的单 ``(doctype, 名)``：只有已存的单据；收单记录（代录交单时才提交）、收款不在这里重推，
     认不出的种类记日志。"""

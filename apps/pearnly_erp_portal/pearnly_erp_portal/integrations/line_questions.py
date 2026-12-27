@@ -101,11 +101,26 @@ def _doc(name):
 
 
 def _ready(name):
-    """还在等出卡的这张（识别完、没提交没取消、是本人的）；别的回 None。"""
+    """还在等出卡的这张（识别完、没提交没取消、是本人的），或保存以后写账停在「要人选」的那张（:func:`_held_for_choice`）；别的回 None。"""
+    doc = _open(name)
+    return doc if doc is not None and doc.sent_by == frappe.session.user else None
+
+
+def _open(name):
+    """同 :func:`_ready`，不看是谁的（会话是本人的，读会话那一刻不一定已切成本人）。"""
     if not name or not frappe.db.exists(intake.DOCTYPE, name):
         return None
     doc = _doc(name)
-    return doc if doc.status == intake.READY and doc.sent_by == frappe.session.user else None
+    return doc if doc.status == intake.READY or _held_for_choice(doc) else None
+
+
+def _held_for_choice(doc) -> bool:
+    """卡片「保存」以后已存成单据、写账停在「要人选」、答完能在这里照原来的路径再写的（D-142 / D-138，12-27）：MR.ERP 的导入菜单第一次推送时
+    才读得到、对方档要现读才知道是哪几个，出卡前问不出来。归代录的、已交给电脑的不在这里问（同 `precheck.resume` 的范围）。"""
+    from pearnly_erp_portal.express import precheck
+
+    doctype, name = line_cards.recorded(doc)
+    return doc.status == intake.CONFIRMED and bool(name) and precheck.held_for_choice(doctype, name)
 
 
 def _card(doc, stop="", result=None, effect=None):
@@ -140,6 +155,8 @@ def _saving(payload, doc) -> bool:
 def _card_or_save(payload, doc) -> list:
     """问完的这张：卡片「保存」时接着问的（:data:`SAVE_AFTER`）不再出卡，就在这一步照卡片「保存」同一条保存，回保存的结果
     （`handlers.saved_now`，与这一步别的消息一起发）；其余照常出卡（:func:`cards_of`）。出卡的地方都经这里，哪条路问完都一样。"""
+    if doc.status == intake.CONFIRMED:
+        return _write_again(doc)
     if not _saving(payload, doc):
         return cards_of(doc)
     _forget_save(payload, doc.name)
@@ -149,6 +166,65 @@ def _card_or_save(payload, doc) -> list:
     if waiting:
         setattr(frappe.local, AWAITING, waiting)  # 发回复那一处等回执（:func:`send`）
     return messages
+
+
+def _write_again(doc) -> list:
+    """停在「要人选」的单答完了：照原来的写入路径再写（同待处理里答完 `precheck.resume`），这一步的回复等它的结果（同卡片「保存」）。
+    撞冲突、等锁整笔重来（答案前面已落库）；试了仍不行记日志，回它此刻的结果，点【查看结果】或再点「保存」接着来。"""
+    from pearnly_core.transaction import conflicts
+    from pearnly_erp_portal.express import precheck
+
+    doctype, name = line_cards.recorded(doc)
+    frappe.db.commit()  # 刚记下的答案先落库：下面重来时不跟着回滚
+    try:
+        conflicts.retried(precheck.resume, doc.company, [precheck.doc_id_of(doctype, name)], busy=True)
+        frappe.db.commit()
+    except Exception:
+        frappe.db.rollback()
+        frappe.clear_messages()
+        frappe.log_error(title="ERP LINE write after the answer failed", message=frappe.get_traceback()[-1500:])
+        return [line_cards.result(doc, final=True)]
+    setattr(frappe.local, AWAITING, (doc.name, name))
+    return []
+
+
+def ask_held(line_user_id, name):
+    """写账停在「要人选」的这张（:func:`_held_for_choice`）：在 LINE 里接着问，回第一道题的消息，答完照原来的路径再写、回结果
+    （:func:`_write_again`）。用户「决策在对话里完成」：不用再点一次「保存」，也不用去编辑页找。
+    正在问别的票：排到它后面、轮到再问，回 None（调用方照旧回原因 +【编辑】）；会话归别的流程、问不出题、出错（记日志）也回 None。"""
+    from pearnly_core import line_session
+    from pearnly_erp_portal.express import precheck
+
+    try:
+        if not line_user_id or not _held_for_choice(_doc(name)) or _elsewhere(line_user_id):
+            return None
+        frappe.db.commit()  # 进串行块之前放掉手里的行锁
+        with line_session.serialized(line_user_id):
+            payload = _session(line_user_id)
+            doc = _ready(name)
+            if doc is None or doc.status != intake.CONFIRMED:
+                return None
+            if _busy(payload):
+                if _held(payload)[:1] == [name]:
+                    return [question] if (question := open_question(line_user_id)) else None
+                known = _adopt(line_user_id, payload, [name])
+                seen = set(payload.get(WAITING) or ())
+                payload[WAITING] = [name, *(row for row in payload.get(WAITING) or () if row != name)]
+                _keep(line_user_id, payload, seen, known=known)  # overwrite-ok: 本人串行块内加锁读，_keep 写回前重读并上别人新排的票
+                return None
+            known = _adopt(line_user_id, payload, [name])
+            seen = set(payload.get(WAITING) or ())
+            line_ask.stop(payload)
+            outcome = line_ask.enqueue(payload, doc.company, [f"{precheck.INTAKE_PREFIX}:{name}"], ref=name, heading=line_items.heading(doc))
+            if not line_ask.asking(payload):
+                return None  # 只能在编辑页定的：会话不写回
+            messages = list(outcome.get("messages") or ())
+            return _keep(line_user_id, payload, seen, messages, known)  # overwrite-ok: 本人串行块内加锁读，_keep 写回前重读并上别人新排的票
+    except Exception:
+        frappe.db.rollback()
+        frappe.clear_messages()
+        frappe.log_error(title="ERP LINE held question failed", message=frappe.get_traceback()[-1500:])
+        return None
 
 
 def _forget_save(payload, name):
@@ -252,7 +328,10 @@ def _still_reading(payload):
 
 
 def _cancel(name) -> list:
-    """「取消」：这张作废（同卡片「取消」）。已入账、已不可用的不动。"""
+    """「取消」：这张作废（同卡片「取消」）。已入账、已不可用的不动。保存以后停在「要人选」的：单据留着、只是不在这里选了，回它此刻的结果。"""
+    doc = _ready(name)
+    if doc is not None and doc.status == intake.CONFIRMED:
+        return [line_cards.result(doc, final=True)]
     try:
         intake.cancel_card(name)
     except (frappe.ValidationError, frappe.PermissionError):
@@ -266,7 +345,7 @@ def _session(line_user_id) -> dict:
     原来题还留着，点选项永远回「此选项已失效」再出同一题，后来的票也一直排在它后面。这里只改读出来的这份，由调用方照常写回。"""
     payload = line_flow.choices(line_user_id)
     asked = (payload.get(line_items.ASKING) or {}).get("intake") or ((payload.get(line_ask.KEY) or {}).get("current") or {}).get("ref")
-    if asked and not (frappe.db.exists(intake.DOCTYPE, asked) and _doc(asked).status == intake.READY):
+    if asked and _open(asked) is None:
         payload = copy.deepcopy(payload)  # 不动读出来的里层：只读的几处（重带题）也经这里
         payload.pop(line_items.ASKING, None)
         line_ask.stop(payload)
@@ -293,7 +372,7 @@ def _settle(payload, outcome) -> list:
             messages += _items(payload, doc)  # loop-query: 同上，最多一张
         elif doc is not None:
             # 主档还在读的照旧挂着等读完；卡片「保存」时接着问的不挂，就此保存（ERP 单据保存即入账，Express 那边读到后自己补写）
-            parked = row.get("waiting") and not _saving(payload, doc)
+            parked = row.get("waiting") and not _saving(payload, doc) and doc.status == intake.READY
             messages += _finished(payload, doc) if parked else _card_or_save(payload, doc)  # loop-query: 同上，最多一张
     for row in outcome.get("cancelled") or ():
         _forget_head(payload, row.get("ref"))
@@ -330,7 +409,9 @@ def _forget_head(payload, name):
 
 
 def _items(payload, doc) -> list:
-    """开头那段之后：物料与仓库，没有题再写前判定（没题出卡）。"""
+    """开头那段之后：物料与仓库，没有题再写前判定（没题出卡）。已存成单据的（停在「要人选」）行与仓早已定，只问写账要的。"""
+    if doc.status == intake.CONFIRMED:
+        return _precheck(payload, doc)
     question = line_items.start(doc, payload)
     return [question] if question else _precheck(payload, doc)
 
@@ -481,9 +562,10 @@ def _start_next(payload) -> list:
         _forget_save(payload, name)  # 排着的时候从卡片上取消、在网页上提交了
         return []
     payload[CARRY_OF] = doc.name  # 这一页装不下它时（:data:`CARRY`）知道是哪张
-    if intake.lacking(doc):
+    if doc.status == intake.READY and intake.lacking(doc):
         return _card_or_save(payload, doc)  # 缺供应商、单号，答什么都存不了：不问，直接出写着原因的卡（D-134，同 Cowork `line.ask`）
-    line_items.adopt(doc, payload)  # 这一批刚在 LINE 里选过的仓沿用
+    if doc.status == intake.READY:
+        line_items.adopt(doc, payload)  # 这一批刚在 LINE 里选过的仓沿用
     return _head(payload, doc) or _items(payload, doc)
 
 
@@ -685,4 +767,4 @@ def text(line_user_id, user, text, reply_token) -> bool:
     return True
 
 
-__all__ = ["CARRY", "HEAD", "KEPT", "PREFIX", "WAITING", "after_items", "answer", "begin", "cards_of", "is_step", "open_question", "send", "text"]
+__all__ = ["CARRY", "HEAD", "KEPT", "PREFIX", "WAITING", "after_items", "answer", "ask_held", "begin", "cards_of", "is_step", "open_question", "send", "text"]

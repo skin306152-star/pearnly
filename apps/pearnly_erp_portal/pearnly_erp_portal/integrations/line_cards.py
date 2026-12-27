@@ -481,7 +481,14 @@ def resume(intake, name="", then=()):
     ``then``：同一步里接着要发的话（卡片「保存」时接着问、问完存的那一步排着的下一张，`line_questions`），跟在结果后面一起回。"""
     doc = frappe.get_doc("ERP LINE Intake", intake)
     message = result(doc, name=name)
-    return [message, *then] if message else None
+    return [*asked_or(doc, message), *then] if message else None
+
+
+def asked_or(doc, message, line_user_id="") -> list:
+    """要回的结果；写账停在「要人选」的，直接换成那道题（`line_questions.ask_held`，D-142 / D-138）；问不了照旧回原因 +【编辑】。"""
+    from pearnly_erp_portal.integrations import line_questions
+
+    return line_questions.ask_held(line_user_id or doc.line_user_id, doc.name) or [message]
 
 
 def owed(intake, name="", then=()):
@@ -501,4 +508,4 @@ def owed(intake, name="", then=()):
     if not state or express_contracts.ledger_word(state, reason) == express_contracts.SUCCEEDED:
         # 写成（没接 Express 的提交即成功）不推（12-18）：进本人的待取箱，下次在 LINE 里有动作时告诉
         return {"hold": [message]} if message else []
-    return [message] if message else None
+    return asked_or(doc, message) if message else None
