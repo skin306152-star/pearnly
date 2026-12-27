@@ -336,6 +336,12 @@ def similar(hits) -> bool:
     return bool(hits) and hits[0].score[0] > 0
 
 
+def near(rows, text, values: Callable[[Any], Iterable[Any]]) -> bool:
+    """别处（服务端、产品的搜索）找好交来的行是不是都靠容错字才对上（:func:`similar`）：那边有零错字的就不列容错的，按看得见的几个值再比一遍
+    就知道。靠看不见的栏（税号、条码）对上的这里比不出，不算。"""
+    return similar(found(rows, text, values))
+
+
 def pick(rows, text, values: Callable[[Any], Iterable[Any]]) -> list:
     """已取回的小表 → 搜到的行（:func:`found`）；没打字原样回。"""
     rows = list(rows)

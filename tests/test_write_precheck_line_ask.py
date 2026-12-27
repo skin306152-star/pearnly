@@ -294,6 +294,16 @@ class Answer(Fixture):
         self.assertIn("结果过多", message["text"])
         self.assertEqual(len(buttons(message)), 13)
 
+    def test_names_found_only_by_forgiving_a_letter_are_said_to_be_similar(self):
+        """服务端搜到的都是错一个字才对上的：上面写明是名称相近的，不替人选；有真对得上的不写（12-27 D-137）。"""
+        backend = Backend({"d1": [PARTY]}, parties=[{"code": "S01", "name": "Bangkok Paper"}])
+        self.start(backend)
+        backend.search = lambda *_args: {"options": [{"code": "S01", "name": "Bangkok Paper"}], "more": False}
+        message = self.type(backend, "bangkck")["messages"][0]
+        self.assertEqual(message["text"].splitlines()[0], "No exact match. Similar names:")
+        self.assertEqual((labels(message)[0], backend.records), ("1", []))
+        self.assertNotIn("Similar names", self.type(backend, "bangkok")["messages"][0]["text"])
+
     def test_no_match_reasks_without_recording(self):
         backend = Backend({"d1": [PARTY]}, parties=[{"code": "S01", "name": "ABC"}])
         self.start(backend)

@@ -12,6 +12,7 @@ import json
 import sys
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -176,6 +177,16 @@ class LineItemsTest(unittest.TestCase):
         self.assertEqual((status, done), (self.items.DONE, None))
         self.assertEqual(self.items.finish(self.payload), [{"label": "Box", "value": "ICE01 Ice cube"},
                                                            {"label": "Bag", "value": "expenseLine"}])
+
+    def test_items_found_only_by_forgiving_a_letter_are_said_to_be_similar(self):
+        """12-27 D-137：「选已有物料」搜到的都是错一个字才对上的，上面写明；有真对得上的不写。"""
+        self.items.start(self.payload, "H1")
+        _status, row = self.tap(self.items.start(self.payload, "H1"), "each")
+        self.tap(row, "pick")
+        self.find = lambda *_args: [{"code": "PP01", "name": "Copy paper"}]
+        with unittest.mock.patch.object(self.items, "_side", lambda _name: self.find):
+            self.assertEqual(self.items.search(self.payload, "copypapr")[-1]["text"].splitlines()[0], "No exact match. Similar names:")
+            self.assertNotIn("Similar names", self.items.search(self.payload, "paper")[-1]["text"])
 
     def test_a_search_left_for_new_does_not_carry_to_the_next_row(self):
         """12-18：在「选已有」搜过再改点「新建」：搜索那一步收起，问完允许负库存到下一行时打的数字不认成上一行搜到的第几件。"""
