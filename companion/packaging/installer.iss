@@ -270,6 +270,18 @@ begin
     Result := Copy(Result, 1, Pos(' ', Result) - 1);
 end;
 
+{ 装过「远程控制」的组件(ADR-030,系统服务)就一起卸掉,不留一个没有入口的服务;系统会问一次「是否允许」。
+  没允许就留着,Windows「设置 → 应用」里的「CC Remote Control」照样能单独卸。 }
+procedure RemoveRemoteControl;
+var
+  Uninstaller: String;
+  ResultCode: Integer;
+begin
+  Uninstaller := ExpandConstant('{commonpf64}\CC Remote Control\unins000.exe');
+  if FileExists(Uninstaller) and not ShellExec('runas', Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Log('Remote control component kept: ' + SysErrorMessage(ResultCode));
+end;
+
 { 卸载:先关掉在跑的 CC(否则 companion.exe 删不掉);卸完删开机自启项 —— 指向本次卸掉的目录、旧目录,
   或者指向的程序已经不在了(1.9.1 及以前卸载留下的)。指向别处还在的程序不动。 }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -277,7 +289,10 @@ var
   Current, Target: String;
 begin
   if CurUninstallStep = usUninstall then
+  begin
     KillRunning;
+    RemoveRemoteControl;
+  end;
   if (CurUninstallStep = usPostUninstall) and RegQueryStringValue(HKCU, RunKey, RunValue, Current) then
   begin
     Target := AutostartTarget(Current);

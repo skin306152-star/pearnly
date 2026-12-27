@@ -189,7 +189,7 @@ def _cloud_loop(cloud, link, configs_seq, poll):
     class FakeRequests:
         """同真的 ``RequestWorker.start``：此刻没有成员就不起；起过了再调不重起。"""
 
-        def __init__(self, configs):
+        def __init__(self, configs, **_more):
             self.configs = configs
             self.started = False
 
@@ -277,8 +277,8 @@ def test_the_cloud_loop_starts_the_real_request_worker_once_members_arrive(cloud
     real = request_worker.RequestWorker
     workers = []
 
-    def make(configs):
-        workers.append(real(configs, client_factory=FakeClient, idle=60))
+    def make(configs, **more):
+        workers.append(real(configs, **more, client_factory=FakeClient, idle=60))
         return workers[-1]
 
     link = _Link()
@@ -298,7 +298,8 @@ def test_the_cloud_loop_starts_the_real_request_worker_once_members_arrive(cloud
     main.step_cloud_loop()
     assert link.waits == [0]
     assert ("client", "https://example.test") in calls
-    assert ("next", sorted(request_worker.HANDLERS)) in calls
+    # 云端主机不是用户自己的电脑：别的都领，远程控制不领（精简包里也没有那一块）
+    assert ("next", sorted(set(request_worker.HANDLERS) - {"remote_control"})) in calls
     assert "express_masters" in request_worker.HANDLERS
     workers[0]._thread.join(5)   # 循环收尾时已 stop()：线程随之退出
     assert not workers[0].running()

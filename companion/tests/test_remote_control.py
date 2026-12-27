@@ -1,0 +1,473 @@
+"""远程控制的被控端（ADR-030）：连接信息只有那部手机解得开；开、连上、断开、换人、组件没装各种情形；组件下载核对与安装失败。"""
+import base64
+import hashlib
+import json
+import time
+
+import httpx
+import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+from companion import request_worker
+from companion.remote_control import component, host, line, panel, seal, service_pipe
+from companion.request_contract import KINDS, RequestFailed
+
+SESSION = "ab" * 10
+
+
+class Phone:
+    def __init__(self):
+        self.private = ec.generate_private_key(ec.SECP256R1())
+        self.key = base64.b64encode(self.private.public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)).decode()
+
+    def open(self, sealed, session=SESSION):
+        box = json.loads(sealed)
+        theirs = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), base64.b64decode(box["key"]))
+        key = HKDF(algorithm=hashes.SHA256(), length=32, salt=session.encode(), info=seal.INFO).derive(self.private.exchange(ec.ECDH(), theirs))
+        return json.loads(AESGCM(key).decrypt(base64.b64decode(box["nonce"]), base64.b64decode(box["data"]), session.encode()))
+
+
+class Component:
+    """假的被控组件：记下收到的命令。"""
+
+    def __init__(self, *, dead=False, ticket_after=1):
+        self.calls, self.dead, self.running, self.streams, self.pins = [], dead, False, 0, 0
+        self.ticket_after = ticket_after
+
+    def __call__(self, cmd, **values):
+        if self.dead:
+            raise service_pipe.PipeError("gone")
+        self.calls.append((cmd, values))
+        if cmd == "start_host":
+            self.running = True
+        if cmd == "stop_host":
+            self.running, self.streams = False, 0
+        if cmd == "regenerate_pin":
+            self.pins += 1
+        if cmd == "get_status":
+            self.ticket_after -= 1
+        return {"is_host_running": self.running, "host_pin": f"strong-pin-{self.pins}", "active_stream_count": self.streams,
+                "host_ticket": "openuu://ticket" if self.running and self.ticket_after <= 0 else ""}
+
+    def names(self):
+        return [name for name, _values in self.calls]
+
+
+class Time:
+    def __init__(self):
+        self.now, self.hook = 0.0, lambda now: None
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+        self.hook(self.now)
+
+
+def make(parts):
+    clock, watches, changes = Time(), [], []
+    made = host.Host(pipe=parts, clock=clock, sleep=clock.sleep, on_change=changes.append, spawn=watches.append)
+    return made, clock, watches, changes
+
+
+def params(phone, **more):
+    return {"action": "open", "session": SESSION, "key": phone.key, "relay": {"url": "https://relay.example", "token": "t"},
+            "phone": "iPhone", **more}
+
+
+def test_only_that_phone_and_that_session_can_read_the_offer():
+    phone, sealed = Phone(), None
+    sealed = seal.seal({"pin": "p"}, phone.key, SESSION)
+    assert phone.open(sealed) == {"pin": "p"}
+    for other, session in ((Phone(), SESSION), (phone, "cd" * 10)):
+        with pytest.raises(Exception):
+            other.open(sealed, session)
+    with pytest.raises(ValueError):
+        seal.seal({}, base64.b64encode(b"\x04" + b"0" * 64).decode(), SESSION)
+
+
+def test_opening_uses_our_relay_only_and_a_fresh_password():
+    parts, phone = Component(ticket_after=3), Phone()
+    made, _clock, watches, _changes = make(parts)
+    offer = phone.open(made.handle(None, params(phone)).content)
+    assert offer == {"ticket": "openuu://ticket", "pin": "strong-pin-1"}
+    config = next(values["config"] for name, values in parts.calls if name == "update_config")
+    assert config["wan_config"] == {"coord_url": "", "relay_url": "https://relay.example", "relay_auth_token": "t",
+                                    "enable_public_fallback": False}
+    assert config["require_pin_always"] is True and config["auto_start_host"] is False
+    assert parts.names().index("regenerate_pin") < parts.names().index("start_host")
+    assert len(watches) == 1 and made.active() is None  # 还没连上，不算正在被控制
+
+
+def test_the_session_ends_by_itself_after_the_phone_leaves():
+    parts, phone = Component(), Phone()
+    made, clock, watches, changes = make(parts)
+    made.open(SESSION, params(phone))
+    clock.hook = lambda now: setattr(parts, "streams", 1 if 4 <= now < 100 else 0)
+    watches[0]()
+    assert [change and change["phone"] for change in changes] == [None, "iPhone", None]
+    assert 98 + host.GONE_SECONDS <= clock.now <= 100 + host.GONE_SECONDS + 3 * host.WATCH_SECONDS
+    assert not parts.running and parts.names()[-2:] == ["stop_host", "regenerate_pin"]  # 停掉，密码作废
+
+
+def test_a_phone_that_never_arrives_and_a_component_that_dies():
+    parts, phone = Component(), Phone()
+    made, clock, watches, _changes = make(parts)
+    made.open(SESSION, params(phone))
+    watches[0]()
+    assert clock.now <= host.JOIN_SECONDS + 2 * host.WATCH_SECONDS + 1 and not parts.running
+    made.open(SESSION, params(phone))
+    parts.dead = True
+    watches[1]()
+    assert made.active() is None
+
+
+def test_a_new_session_replaces_and_a_late_close_of_the_old_one_does_nothing():
+    parts, phone = Component(), Phone()
+    made, _clock, watches, _changes = make(parts)
+    made.open(SESSION, params(phone))
+    made.open("cd" * 10, params(phone))
+    assert made.close(SESSION) is False and parts.running
+    watches[0]()   # 旧的那条盯守自己退出，不关新的
+    assert parts.running
+    made.handle(None, {"action": "close", "session": "cd" * 10})
+    assert not parts.running
+
+
+def test_after_disconnect_on_the_computer_the_phone_cannot_resume_but_can_start_again():
+    parts, phone = Component(), Phone()
+    made, *_rest = make(parts)
+    made.open(SESSION, params(phone))
+    assert made.refuse() and not parts.running
+    with pytest.raises(RequestFailed) as caught:
+        made.open("cd" * 10, params(phone, after=SESSION))
+    assert caught.value.code == "ended" and not parts.running
+    made.open("ef" * 10, params(phone, after=""))   # 本人重新点进来
+    assert parts.running
+    made.close()
+    made.open("ab" * 9 + "00", params(phone, after="ef" * 10))   # 网络断开等别的原因关掉的：照样接着连
+    assert parts.running
+
+
+@pytest.mark.parametrize("bad", [{"action": "run"}, {"session": "../x"}, {"session": None}, {"relay": {}}, {"key": "x"}])
+def test_bad_requests_leave_the_host_stopped(bad):
+    parts = Component()
+    made, *_rest = make(parts)
+    with pytest.raises(RequestFailed) as caught:
+        made.handle(None, params(Phone(), **bad))
+    assert caught.value.code == "params_invalid" and not parts.running
+
+
+def test_without_the_component_the_phone_is_told_it_is_off():
+    made, *_rest = make(Component(dead=True))
+    with pytest.raises(RequestFailed) as caught:
+        made.handle(None, params(Phone()))
+    assert caught.value.code == "remote_off"
+
+
+def test_the_kind_is_registered_on_both_sides():
+    assert "remote_control" in KINDS and "remote_control" in request_worker.HANDLERS
+
+
+def test_pipe_replies():
+    ok = lambda line: json.dumps({"ok": True, "status": {"seen": json.loads(line)["cmd"]}}).encode() + b"\n"
+    assert service_pipe.call("get_status", talk=ok) == {"seen": "get_status"}
+    for bad in (lambda _line: b"", lambda _line: b"[]\n", lambda _line: b'{"ok": false, "error": "no"}\n'):
+        with pytest.raises(service_pipe.PipeError):
+            service_pipe.call("get_status", talk=bad)
+    with pytest.raises(ValueError):
+        service_pipe.call("shutdown", talk=ok)
+
+
+# ── 组件 ──────────────────────────────────────────────────────────────────────
+
+BODY = b"component" * 1000
+
+
+@pytest.fixture
+def parts(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("ProgramW6432", str(tmp_path / "program"))
+    made = {"version": "1.0.1", "url": "https://x/r.exe", "sha256": hashlib.sha256(BODY).hexdigest(), "size": len(BODY)}
+    monkeypatch.setattr(component, "_manifest", lambda: dict(made))
+    monkeypatch.setattr(component, "_free", lambda _path: 50 * 1024 ** 3)
+    served = {"body": BODY, "times": 0}
+
+    class Client:
+        def __init__(self, **_kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *_a): return False
+        def stream(self, *_a): return self
+        def raise_for_status(self): pass
+        def iter_bytes(self, chunk_size):
+            served["times"] += 1
+            yield served["body"]
+
+    monkeypatch.setattr(component.net, "client", Client)
+    monkeypatch.setattr(component.http_tls, "context", lambda: None)
+    return made, served
+
+
+def test_prefetch_keeps_one_copy_and_skips_metered_or_full_disks(parts, monkeypatch):
+    made, served = parts
+    assert component.prefetch(is_metered=lambda: True) == "skipped"
+    monkeypatch.setattr(component, "_free", lambda _path: 1024 ** 3)
+    assert component.prefetch(is_metered=lambda: False) == "skipped" and served["times"] == 0
+    monkeypatch.setattr(component, "_free", lambda _path: 50 * 1024 ** 3)
+    assert component.prefetch(is_metered=lambda: False) == "ready"
+    assert component.prefetch(is_metered=lambda: True) == "ready" and served["times"] == 1  # 有了就不再下
+    monkeypatch.setattr(component, "_manifest", lambda: {**made, "version": "1.0.2"})
+    component.prefetch(is_metered=lambda: False)
+    assert [path.name for path in component.folder().iterdir()] == ["CC-Remote-Control-1.0.2.exe"]
+
+
+def test_a_downloaded_newer_version_is_offered(parts, monkeypatch):
+    assert component.prefetch(is_metered=lambda: False) == "ready"
+    for current, offered in (("", ""), ("1.0.0", "1.0.1"), ("1.0.1", ""), ("1.0.10", "")):
+        monkeypatch.setattr(component, "installed_version", lambda: current)
+        assert component.waiting_version() == offered
+
+
+def test_a_wrong_file_is_never_kept(parts):
+    made, served = parts
+    for body in (b"x" * len(BODY), BODY + b"more", BODY[:-1]):
+        served["body"] = body
+        with pytest.raises(component.ComponentError) as caught:
+            component.download(made)
+        assert caught.value.code == "mismatch" and not list(component.folder().iterdir())
+
+
+def test_install_outcomes(parts, monkeypatch):
+    ran = []
+    monkeypatch.setattr(component.service_pipe, "running", lambda: {})
+    run = lambda path, arguments, _timeout: ran.append(arguments) or 0
+    assert component.install(run=run, sid=lambda: "S-1-5-21-1") == "1.0.1"
+    assert "/ALLOWSID=S-1-5-21-1" in ran[0] and "/VERYSILENT" in ran[0]
+    with pytest.raises(component.ComponentError) as caught:
+        component.install(run=lambda *_a: 5, sid=lambda: "S-1-5")
+    assert caught.value.code == "failed"
+
+    def blocked(*_a):
+        error = OSError("virus")
+        error.winerror = 225
+        raise error
+
+    with pytest.raises(component.ComponentError) as caught:
+        component.install(run=blocked, sid=lambda: "S-1-5")
+    assert caught.value.code == "blocked"
+
+
+def test_panel_states(monkeypatch):
+    seen = []
+
+    class Parts:
+        ComponentError = component.ComponentError
+        version, code = "", ""
+
+        def media_ready(self): return True
+
+        def installed_version(self): return self.version
+
+        def waiting_version(self): return "1.0.2" if self.version else ""
+
+        def install(self, progress):
+            progress("downloading", 50, 100)
+            seen.append(shown.state())
+            progress("installing", 0, 0)
+            seen.append(shown.state())
+            if self.code:
+                raise component.ComponentError(self.code)
+            self.version = "1.0.1"
+            return self.version
+
+        def uninstall(self): self.version = ""
+
+    parts_, controller, other = Parts(), make(Component())[0], [False]
+    shown = panel.Panel(parts=parts_, controller=controller, alive=lambda: {} if parts_.version else None,
+                        refused=lambda: other[0])
+    assert shown.state()["status"] == "off"
+    parts_.code = "declined"
+    assert shown.enable() == {"ok": False, "code": "declined"} and shown.state()["status"] == "off"
+    parts_.code = ""
+    assert shown.enable()["ok"] and shown.state()["status"] == "on" and shown.state()["update"] == "1.0.2"
+    assert [(row["status"], row["done"]) for row in seen[-2:]] == [("downloading", 50), ("installing", 0)]
+    assert shown.disable() == {"ok": True} and shown.state()["status"] == "off"
+
+
+def test_the_bar_shows_who_controls_and_never_takes_focus():
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtCore import Qt
+
+    from companion.gui_font import qt_app
+    from companion.gui_remote_bar import RemoteNotice
+
+    app, parts = qt_app(), Component()
+    made, _clock, _watches, _changes = make(parts)
+    told = []
+    notice = RemoteNotice(made, lang=lambda: "zh", on_change=lambda: told.append(1))
+    notice.changed.emit({"phone": "iPhone", "since": 1.0})
+    app.processEvents()
+    bar = notice._bar
+    assert bar.isVisible() and bar.text.text() == "iPhone 正在控制此电脑" and bar.button.text() == "断开"
+    assert bar.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus and bar.windowFlags() & Qt.WindowType.WindowStaysOnTopHint
+    notice.changed.emit({"phone": "", "since": 1.0})
+    app.processEvents()
+    assert bar.text.text() == "手机 正在控制此电脑"
+    notice.changed.emit(None)
+    app.processEvents()
+    assert not bar.isVisible() and len(told) == 3
+
+
+def test_a_component_installed_by_another_windows_user_reads_as_not_enabled():
+    class Parts:
+        def installed_version(self): return "1.0.0"
+
+        def waiting_version(self): return ""
+
+    for refused, status in ((True, "off"), (False, "stopped")):
+        assert panel.Panel(parts=Parts(), controller=make(Component())[0], alive=lambda: None, refused=lambda: refused).state()["status"] == status
+
+    def denied(_line):
+        raise PermissionError
+
+    assert service_pipe.refused(talk=denied) is True and service_pipe.refused(talk=lambda _line: b"") is False
+
+
+def test_the_page_can_ask_who_is_connected_while_the_component_is_slow():
+    made, *_rest = make(Component())
+    with made._lock:   # 正在开：组件还没答话
+        import threading
+        done = threading.Event()
+        threading.Thread(target=lambda: (made.active(), done.set()), daemon=True).start()
+        assert done.wait(2)
+
+
+# ── CC 退出与上次没好好退出 ─────────────────────────────────────────────
+
+
+def test_leaving_cc_ends_the_session_and_a_leftover_is_stopped_at_the_next_start():
+    parts, phone = Component(), Phone()
+    made, *_rest = make(parts)
+    made.shutdown()
+    assert parts.calls == []   # 没人连着：退出不碰组件
+    made.open(SESSION, params(phone))
+    parts.calls = []
+    made.shutdown()
+    assert not parts.running and made.active() is None
+    assert parts.names() == ["stop_host"]   # 不换密码：换了会把手机点「重启」留下的接力一起作废
+    parts.running, parts.calls = True, []   # 上次崩溃留下的
+    fresh, *_rest = make(parts)
+    fresh.tidy()
+    assert not parts.running and parts.names() == ["get_status", "stop_host", "regenerate_pin"]
+    fresh.open(SESSION, params(phone))
+    fresh.tidy()
+    assert parts.running   # 正有人用着：不动
+    make(Component(dead=True))[0].tidy()
+
+
+# ── 只能远程控制的电脑自己的那条线 ─────────────────────────────────────────
+
+
+class Plain:
+    protect = staticmethod(lambda value: "locked:" + value)
+    unprotect = staticmethod(lambda value: value.removeprefix("locked:"))
+
+
+def own_line(tmp_path, post, handle=lambda _cfg, params: request_worker.Result(b'{"v":1}')):
+    class Site:
+        def __init__(self, site, token):
+            self.known = site, token
+
+        def __call__(self, method, body):
+            return post(*self.known, method, body)
+
+        def close(self):
+            pass
+
+    return line.Line(handle=handle, store=line.Store(tmp_path / "remote_link.json", Plain), connect=Site)
+
+
+def test_the_own_line_answers_and_ends_when_the_site_says_so(tmp_path):
+    said = [{"request": {"id": "r1", "params": {"action": "open"}}}, {"request": None}, {"leave": True}]
+    posts = []
+
+    def post(site, token, method, body):
+        posts.append((method, body))
+        return said.pop(0) if method == "next" else {"ok": True}
+
+    made = own_line(tmp_path, post)
+    made._store.save("https://site.example", "prc_x")
+    assert "prc_x" not in (tmp_path / "remote_link.json").read_text().replace("locked:prc_x", "")
+
+    class Never:
+        is_set = staticmethod(lambda: False)
+        wait = staticmethod(lambda _seconds: None)
+
+    made.run("https://site.example", "prc_x", Never)
+    assert [method for method, _body in posts] == ["next", "complete", "next", "next"]
+    assert posts[1][1] == {"request": "r1", "content": '{"v":1}', "code": ""}
+    assert made._store.load() == {}   # 转成正常登记了：密钥删掉，不再问
+
+
+def test_the_own_line_slows_down_offline_and_tells_why_a_request_failed(tmp_path):
+    waits, posts = [], []
+
+    def refuse(_cfg, _params):
+        raise RequestFailed("remote_off")
+
+    def post(site, token, method, body):
+        posts.append((method, body))
+        if len(waits) < 9:
+            raise OSError("offline")
+        return {"request": {"id": "r1", "params": {}}} if method == "next" else {}
+
+    made = own_line(tmp_path, post, refuse)
+
+    class Stop:
+        is_set = staticmethod(lambda: any(method == "complete" for method, _body in posts))
+        wait = staticmethod(waits.append)
+
+    made.run("https://site.example", "prc_x", Stop)
+    assert waits[0] == 6.0 and waits == sorted(waits) and waits[-1] == line.WAIT_MAX_SECONDS
+    assert posts[-1] == ("complete", {"request": "r1", "content": "", "code": "remote_off"})
+
+
+def test_only_a_remote_key_is_accepted_and_turning_off_drops_it(tmp_path):
+    posts = []
+    made = own_line(tmp_path, lambda *args: posts.append(args) or {})
+    assert made.join("https://site.example", "pcc_x") == {"ok": False} and made.start() is False
+    made._store.save("https://site.example", "prc_x")
+    made.leave()
+    assert posts == [("https://site.example", "prc_x", "leave", {})] and made._store.load() == {} and made.sites() == []
+
+
+def test_two_sites_keep_their_own_keys_and_a_passing_refusal_drops_none(tmp_path):
+    asked = []
+
+    def post(site, token, method, body):
+        asked.append((site, token))
+        raise line.Gone("401") if site == "https://b.example" else OSError("403")
+
+    made = own_line(tmp_path, post)
+    made._store.save("https://a.example", "prc_a")
+    made._store.save("https://b.example", "prc_b")
+    assert made._store.load() == {"https://a.example": "prc_a", "https://b.example": "prc_b"}
+    assert made.start() is True
+    until = time.monotonic() + 3
+    while time.monotonic() < until and (len(set(asked)) < 2 or made.sites() != ["https://a.example"]):
+        time.sleep(0.01)
+    assert made.sites() == ["https://a.example"] and made._store.load() == {"https://a.example": "prc_a"}   # 只删站点不认的那一把
+    made.stop()
+
+
+def test_only_an_unknown_key_counts_as_gone():
+    for status, gone in ((401, True), (403, False), (404, False), (502, False)):
+        said = line.Site.__new__(line.Site)
+        said._client = httpx.Client(base_url="https://site.example", transport=httpx.MockTransport(lambda _request, status=status: httpx.Response(status)))
+        with pytest.raises(line.Gone if gone else httpx.HTTPStatusError):
+            said("next", {})

@@ -19,10 +19,12 @@ from __future__ import annotations
 import json
 import os
 import sys
+import uuid
 from collections import OrderedDict
 from typing import Callable, Optional
+from urllib.parse import urlsplit
 
-from PySide6.QtCore import QEvent, QEventLoop, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import QEvent, QEventLoop, QObject, Qt, QTimer, Signal, Slot
 
 from . import render_safety, tomo_links, window_link
 from .logger import get_logger
@@ -50,9 +52,12 @@ class RemoteBridge(QObject):
     changed = Signal()
     done = Signal(str, str)
     open_settings = Signal(str)
+    _viewed = Signal(str, str)   # 画面通道在自己的线程上答话：排回界面线程再发 done
 
-    def __init__(self, link, *, window: Callable[[], object], page_url: Callable[[], str]) -> None:
+    def __init__(self, link, *, window: Callable[[], object], page_url: Callable[[], str], viewer=None) -> None:
         super().__init__()
+        self._viewer = viewer   # 在 CC 里看另一台电脑的画面（remote_control.viewer），第一次用到才建
+        self._viewed.connect(self.done, Qt.ConnectionType.QueuedConnection)
         self._link = link
         self._window = window
         self._page_url = page_url
@@ -80,10 +85,26 @@ class RemoteBridge(QObject):
             window = self._window()
             result = window.window_action(str(args.get("action") or ""), args) if window is not None else {"ok": False}
             return json.dumps(result, ensure_ascii=False)
+        if method == "remote_view_open":
+            return self._open_view()   # 解码在本进程做，不放进在写账的托盘进程
         timeout = None if method in PICKER_METHODS else window_link.REQUEST_TIMEOUT_MS
         result = self._link.request("call", method=str(method), args=str(args_json or ""), url=self._page_url(),
                                     timeout_ms=timeout)
         return result if isinstance(result, str) else FAILED
+
+
+    def _open_view(self) -> str:
+        if self._viewer is None:
+            from .remote_control.viewer import Viewer
+
+            self._viewer = Viewer()
+        job, page = uuid.uuid4().hex, urlsplit(self._page_url())
+        self._viewer.open(f"{page.scheme}://{page.netloc}".lower(), lambda answer: self._viewed.emit(job, json.dumps(answer)))
+        return json.dumps({"job": job})
+
+    def close_view(self) -> None:
+        if self._viewer is not None:
+            self._viewer.close()
 
 
 class WindowController(QObject):
@@ -298,6 +319,7 @@ class WindowController(QObject):
             return
         self._finished = True
         self._stop_linger()
+        self.bridge.close_view()
         self.visibility.close()
         try:
             self.window.shutdown()

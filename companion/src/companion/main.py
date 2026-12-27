@@ -235,7 +235,7 @@ def step_cloud_loop() -> None:
     成员由桥下发（``ctl\\members.json``，D3，``cloud_side.take_members``）：没有成员时等着、不退出（它是登录时从启动文件夹起来的，
     一退出就要等到下次登录）；成员变了（新站点登记、站点被删）停下直写循环、重读成员再起。"""
     from .cloud_link import cloud_side, own_session
-    from .request_worker import RequestWorker
+    from .request_worker import CLOUD_HANDLERS, RequestWorker
 
     stop = lambda: _STOP  # noqa: E731
     # 先等隧道盘与桥交来的会话（没有隧道盘就退避等、最多 30 秒探一次；有隧道盘就盯 ctl，桥写新会话即接，不退出），装上隧道 transport：之后所有联网请求都走隧道
@@ -255,7 +255,7 @@ def step_cloud_loop() -> None:
         log.exception("云端安装标记检查失败")
     cloud_side.checked(cloud_side.check_ctl, link)   # 桥在会话之后紧跟着写的成员文件：不等监视线程，先看一眼
     current: list = []
-    requests = RequestWorker(lambda: current)
+    requests = RequestWorker(lambda: current, handlers=CLOUD_HANDLERS)
     # 录单或交请求时不自升级（cloud_self.upgrade 推迟到下一次看 ctl）
     link.busy = lambda: handling() or requests.busy()
     own_session.SEAT_WATCH.busy = link.busy

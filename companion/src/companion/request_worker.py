@@ -35,6 +35,13 @@ from .version import VERSION
 
 log = get_logger(__name__)
 
+
+def _remote_control(cfg, params):
+    from .remote_control.host import HOST
+
+    return HOST.handle(cfg, params)
+
+
 # 种类 → 处理函数 fn(cfg, params) -> Result。
 HANDLERS: dict = {
     "express_read": express_read.read_books,
@@ -48,7 +55,11 @@ HANDLERS: dict = {
     "express_ar_open": express_receivables.read_ar_open,
     # 这台电脑的日志（管理员在网页「连接」里取，NLT #9）
     "companion_logs": log_bundle.read_logs,
+    # 远程控制（ADR-030）：绑定过的手机要看、要断开这台电脑
+    "remote_control": _remote_control,
 }
+# 云端主机上那份 CC（runtime_mode）领的种类：那台主机不是用户自己的电脑，不给远程控制，精简包里也没有这一块
+CLOUD_HANDLERS: dict = {kind: handler for kind, handler in HANDLERS.items() if kind != "remote_control"}
 # 交一块失败（网络断了一下）最多重试几次；续传（服务端说已收到多少）也算在内。
 RETRIES = 3
 OFFSET_CODE = "companion.on_demand_offset"

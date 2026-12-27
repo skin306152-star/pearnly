@@ -53,6 +53,10 @@ _hidden += [f"src.companion.cloud_link.{name}" for name in (
     "host", "window", "ax_host", "nonscriptable", "session", "reasons", "tunnel_relay", "tunnel_protocol", "cloud_package")]
 # 云端那份 CC 的安装脚本：桥配对前把它连同 CC-Cloud.zip、cloud.json 放进隧道盘 cc\（cloud_link/cloud_package.py 在模块旁边找它）
 _datas_operator += [("cloud_install.ps1", "src/companion/cloud_link")]
+# 远程控制(ADR-030):CC 里看另一台电脑的画面用的解码库(remote_control/viewer.py 在模块旁边找它)与它的许可证
+_hidden += [f"src.companion.remote_control.{name}" for name in ("component", "host", "line", "panel", "seal", "service_pipe", "viewer")]
+_datas_operator += [("native/openuu_win_media.dll", "src/companion/remote_control"),
+                    ("../remote-host/LICENSE-OpenUU.txt", "src/companion/remote_control")]
 
 a = Analysis(
     ["launcher_companion.py"],

@@ -97,8 +97,11 @@ REFUSED = json.dumps({"ok": False, "refused": True})
 # 连接弹窗选服务商登录程序（12-17 用户）不进 FEATURES（没连云端的电脑 state() 要与没有云端功能的版本逐字节相同）：页面看
 # cloud_prefill 带不带 ``program`` 判断（cloud_pick_program 弹原生选文件框、启动它一次，盯本机 Session.rdp 出现 / 变了就通知页面）；
 # 旧桌面版的 cloud_prefill 没有这一项，页面照旧手填地址。
+# remote_control = 远程控制的被控端（ADR-030）：remote_state / remote_enable（慢，回 job）/ remote_disable（慢）/ remote_disconnect（慢）/
+# remote_join（慢；登录的人没有写账权限时，把「只能远程控制」的密钥交给本机）。
+# remote_view = 在 CC 里看另一台电脑的画面：remote_view_open（慢，回 job）由窗口进程自己答（window_main.RemoteBridge），不到这里。
 FEATURES = ("company_folders", "devices", "sites", "express_places", "operator", "mrerp_login", "place_channels",
-            "mrerp_login_inline", "connect_dialog")
+            "mrerp_login_inline", "connect_dialog", "remote_control", "remote_view")
 # 选了登录程序后盯 Session.rdp 多久（秒）：用户在服务商程序里登录一次要时间；每 2 秒看一次文件时刻
 PROGRAM_WATCH = 900.0
 PROGRAM_WATCH_MS = 2000
@@ -235,6 +238,7 @@ class TomoBridge(QObject):
         # （WindowHost.login）。要人输账号密码的原生小窗都走它
         self._ask_login = ask_login or (lambda lang, title_key, user: _local_login(self._window(), lang, title_key, user))
         self._probes = Probes()
+        self._remote_panel = None   # 远程控制（remote_control.panel），第一次用到才建
         # 对话页报「现在开着哪段对话、看不看得见」（1.12.23 ⑨）：托盘据此判这条对话提醒要不要弹
         self._on_attention = on_attention
         # 页面收到的「回复完成」（12-04 E12）：交托盘弹（窗口最小化时网页通知弹不出）
@@ -418,6 +422,8 @@ class TomoBridge(QObject):
             return self._operator(method, args, lang)
         if method == "mrerp_authorize":
             return self._mrerp_authorize(args, lang)
+        if method in ("remote_state", "remote_enable", "remote_disable", "remote_disconnect", "remote_join"):
+            return self._remote(method, args)
         if method == "cloud_pending":
             return self._cloud_pending()
         if method == "cloud_token":
@@ -473,6 +479,21 @@ class TomoBridge(QObject):
 
             return {"ok": login_dialog.forget()}
         return {"ok": False}
+
+    def _remote(self, method: str, args: dict) -> dict:
+        """远程控制的被控端（ADR-030）：这台电脑启用没启用、装到哪一步、正被谁控制。绑定与解绑由对话页找站点办。"""
+        if self._remote_panel is None:
+            from .remote_control.panel import Panel
+
+            self._remote_panel = Panel(changed=self.changed.emit)
+        panel = self._remote_panel
+        if method == "remote_state":
+            return panel.state()
+        if method == "remote_join":
+            return self._job(lambda: panel.join(str(args.get("site") or ""), str(args.get("token") or "")))   # 要读写本机文件
+        if method == "remote_disconnect":
+            return self._job(panel.disconnect)   # 关要等组件答话：不占界面线程
+        return self._job(panel.enable if method == "remote_enable" else panel.disable)
 
     @staticmethod
     def _mrerp_login_module():
