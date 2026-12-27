@@ -66,8 +66,10 @@ class Reader:
             codes = sorted(row["code"] for row in self.rows)
             return types.SimpleNamespace(text=json.dumps({key: [[i, code, code] for i, code in enumerate(codes, 1)]}))
         assert kw == {"within": K.EXPORT_SECONDS, "headers": {"Referer": "/login/mainmenu.php"}}, kw  # 导出有硬时限、带来源页
-        if "timeout" in self.gone or "auth" in self.gone:
-            raise MRERPTechnicalError("Timeout") if "timeout" in self.gone else MRERPAuthError("expired")
+        if "timeout" in self.gone or "refused" in self.gone or "auth" in self.gone:
+            error = MRERPAuthError("expired") if "auth" in self.gone else MRERPTechnicalError("Timeout")
+            error.temporary = "timeout" in self.gone  # 断线、超时、5xx 在出错处标成临时（`session.SessionError`）
+            raise error
         assert path.endswith("/component/expdata.php"), path
         self.exports += 1
         if "export" in self.gone:
@@ -179,9 +181,13 @@ class Directory(Case):
 
     def test_an_empty_book_is_not_the_same_as_an_unreadable_one(self):
         self.assertEqual(self.directory(Reader([])).rows("customers"), [])
-        for gone in ("list", "export", "timeout", "lock"):  # 超时、等不到别人导完，都不当成没有
+        for gone in ("list", "export", "refused"):
             self.store.clear()
             self.assertIsNone(self.directory(Reader([dict(OLD)], gone=(gone,))).rows("customers"), gone)
+        for gone, kind in (("timeout", MRERPTechnicalError), ("lock", session_lock.SessionLockUnavailable)):  # 断线、等不到别人导完：往上抛，
+            self.store.clear()                                                                                # 自动再试 / 接着排队，也不当成没有
+            with self.assertRaises(kind):
+                self.directory(Reader([dict(OLD)], gone=(gone,))).rows("customers")
         self.store.clear()
         self.directory(Reader([dict(OLD)])).rows("customers")
         self.assertIsNone(self.directory(Reader([dict(OLD), {"code": "X", "name": "X", "tax_id": "", "branch": ""}], gone=("record",))).rows("customers"))

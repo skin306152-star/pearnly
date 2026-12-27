@@ -7,9 +7,11 @@ MR.ERP 建档只查编码重不重，不查税号、不查名称；自建的编�
 
 - 列表接口（`apmas` / `armas`，建档前本来就读）带全部对方的编号、编码、名称，**没有税号**；页面搜索也搜不到税号。
 - 税号与分店：多出来、改过名的几个逐份读完整资料（`dupdata`，一份约 0.02 秒）；没有存过、变得太多、存的满一天才整份导出一次
-  （实测 3375 个客户 5.5 秒；限 60 秒，超时、失败都算读不到；同一本账套同一边同时只跑一个）。存在状态 Redis 里，键含账号密码的摘要与账套，别的租户、别的账套拿不到。
+  （实测 3375 个客户 5.5 秒；限 60 秒；同一本账套同一边同时只跑一个）。存在状态 Redis 里，键含账号密码的摘要与账套，别的租户、别的账套拿不到。
 - 只在 MR.ERP 里改了税号、没改名的，最多一天后才看得到。
 - **读不到就停下**（:data:`masters.UNREADABLE`），不当成「没有这一家」去新建。
+- 导出时断线、超时、对方 5xx，或等不到别人导完：这时单据还没发出去，错误照原样往上抛，按 `push.failure` 自动再试 / 接着排队（12-27，
+  推送自动再试与 D-104 合到一起时补的；原来一次断线就停下要人重推）。
 """
 from __future__ import annotations
 
@@ -27,7 +29,8 @@ PICKED = "_mrerp_party_code"    # 认出来的编码记在票上：取码（`_su
 SIDES = {"purchase": "suppliers", "sales": "customers"}
 _MODULE = {"suppliers": "apmas", "customers": "armas"}
 KEEP_SECONDS = 24 * 3600
-EXPORT_SECONDS = 60  # 整份导出的硬时限（含收内容）；等别人导完同一份也最多这么久
+EXPORT_SECONDS = 60  # 整份导出的硬时限（含收内容）
+LOCK_WAIT_SECONDS = 10  # 等别人导完同一份：等不到就让出来、接着排队。等久了，连同等账号锁与导出会超过 Cowork 那 120 秒的领取期限
 FEW = 20  # 变了这么多个以内逐份读，再多就整份导出
 _TAX, _BRANCH, _NAME = 23, 25, 4  # 完整资料（`dupdata.php`，供应商与客户同位）里的税号、分店码、名称
 _PREFIX = "pearnly:mrerp-parties:"
@@ -93,7 +96,7 @@ def export_lock(system_url, account_set, side):
     from pearnly_core.mrerp.session import lock_key
     from pearnly_core.session_lock import account_lock
 
-    return account_lock(lock_key(system_url, f"parties {account_set or ''} {side}"), timeout_sec=EXPORT_SECONDS)
+    return account_lock(lock_key(system_url, f"parties {account_set or ''} {side}"), timeout_sec=LOCK_WAIT_SECONDS)
 
 
 class Directory:
@@ -145,7 +148,6 @@ class Directory:
     def _export(self, side, listed) -> Optional[List[Mapping[str, Any]]]:
         from pearnly_core.mrerp import master_export
         from pearnly_core.mrerp.push.models import MRERPTechnicalError
-        from pearnly_core.session_lock import SessionLockUnavailable
 
         if not listed:
             return []
@@ -163,8 +165,12 @@ class Directory:
                 response = self._request("POST", f"{module}/component/expdata.php", data={f"{prefix}begin": codes[0], f"{prefix}end": codes[-1]},
                                          headers={"Referer": headers["Referer"]}, within=EXPORT_SECONDS)
             return master_export.parties(master_export.xlsx_rows(response.content or b""), customer=side == "customers")
-        except (master_export.ExportError, MRERPTechnicalError, SessionLockUnavailable):
-            return None  # 超时、断线、等不到锁、回的不是表：都是读不到（被踢、要重新登录的照旧往上抛）
+        except master_export.ExportError:
+            return None  # 回的不是表：读不到
+        except MRERPTechnicalError as error:
+            if error.temporary:
+                raise  # 断线、超时、5xx：自动再试（等不到锁、被踢、要重新登录的也往上抛）
+            return None
 
 
 # ── 这张票是哪一家 ──────────────────────────────────────────────────────────
