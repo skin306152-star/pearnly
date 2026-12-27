@@ -3138,6 +3138,10 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
     .cc-remote-main { padding-inline-start: env(safe-area-inset-left); background: var(--cc-remote-stage-bg); }
     .cc-remote-keys { background: var(--cc-bg-app); }
   }
+  /* 电脑浏览器：工具栏在顶上一条，图标和字并排，画面占满下面 */
+  .cc-remote-screen[data-desk] > .cc-remote-bar { order: -1; justify-content: center; gap: var(--cc-space-8); padding-block: var(--cc-space-4); border-top: 0; border-bottom: var(--cc-hairline) solid var(--cc-line); }
+  .cc-remote-screen[data-desk] .cc-remote-tool { flex: none; flex-direction: row; gap: var(--cc-space-6); padding: var(--cc-space-6) var(--cc-space-12); font-size: var(--cc-row-font); }
+  .cc-remote-screen[data-desk] .cc-remote-quality { flex: none; flex-direction: row; gap: var(--cc-space-6); padding-inline: var(--cc-space-12); }
   .cc-remote-guide { max-width: var(--cc-dialog-w-sm); max-height: calc(100% - var(--cc-dialog-gutter) * 2); overflow-y: auto; }
   .cc-remote-facts { margin-top: var(--cc-space-16); }
   .cc-remote-menu { z-index: var(--cc-z-confirm); }

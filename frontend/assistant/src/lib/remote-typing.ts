@@ -7,6 +7,8 @@ export type Typing = {
   key: (code: string) => void;
   /** 屏上按着 Ctrl / Alt / Shift 时打了一个字母或数字：当组合键发掉了回 true。 */
   combo: (letter: string) => boolean;
+  /** 实体键盘按了组合键、功能键：发掉了回 true。没接上就不拦，照浏览器自己的来。 */
+  chord: (e: KeyboardEvent) => boolean;
 };
 
 // 框里一直垫着一个看不见的字：空框里按退格，键盘不给任何动静
@@ -60,7 +62,11 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
     input();
   };
   const down = (e: KeyboardEvent) => {
-    if (e.isComposing || e.keyCode === 229 || !KEYS.has(e.key)) return;
+    if (e.isComposing || e.keyCode === 229) return;
+    // 单按 Shift 打大写照常走输入框；AltGr（欧洲键盘打特殊字符）也是
+    const chord = (e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState("AltGraph");
+    if ((chord || (e.shiftKey && KEYS.has(e.key)) || /^F\d+$/.test(e.key)) && to.chord(e)) return e.preventDefault();
+    if (chord || !KEYS.has(e.key)) return;
     e.preventDefault();
     to.key(e.key);
   };

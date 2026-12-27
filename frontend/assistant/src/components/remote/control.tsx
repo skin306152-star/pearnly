@@ -1,10 +1,11 @@
 // 远程控制 · 手机操作电脑的那一屏（ADR-030，控制端）：盖满整屏，画面在中间，底下一条工具栏（键盘、文件、终端、更多、退出）。
 // 手势见 gestures.ts；连接见 lib/remote.ts（请电脑开、解开连接信息）与 lib/remote-link.ts（画面与输入）。
 // 断了自己重连两分钟（手机切网络、锁屏回来、电脑睡醒），打开的文件、终端都留着；电脑那边不许了就停下说原因。
-import { FolderIcon, KeyboardIcon, MoreHorizontalIcon, SignalHighIcon, SignalLowIcon, SignalMediumIcon, SquareTerminalIcon, XIcon } from "lucide-react";
+import { FolderIcon, KeyboardIcon, MaximizeIcon, MoreHorizontalIcon, SignalHighIcon, SignalLowIcon, SignalMediumIcon, SquareTerminalIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/remote/confirm";
 import { RemoteFiles } from "@/components/remote/files";
+import { bindMouse } from "@/components/remote/mouse";
 import { ToolButton, TurnPhoneIcon } from "@/components/remote/tool-button";
 import { KeyButton } from "@/components/remote/key-button";
 import { GestureGuide, gesturesSeen } from "@/components/remote/gesture-guide";
@@ -333,6 +334,8 @@ type Panel = "" | "keyboard" | "files" | "terminal";
 
 export function RemoteScreen({ name, phase, picture, link, version, rtt, since, transfers, resting, onCover, onOutput, onPower, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
   const [panel, setPanel] = useState<Panel>(start);
+  const panelNow = useRef(panel);
+  panelNow.current = panel;
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const typing = useRef<HTMLTextAreaElement>(null);
@@ -354,13 +357,15 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
   const [ask, question] = useConfirm();
   const power = (what: "sleep" | "restart" | "shutdown") =>
     ask({ title: rc.powerAsk[what](name), fact: rc.powerFact[what], action: rc.power[what], danger: true, run: () => onPower(what) });
-  const landscape = useLandscape();
+  /** 有真鼠标的电脑：鼠标键盘直接给对面，工具栏放顶上，不出手势说明与「键盘」。 */
+  const [desk] = useState(() => !touchOnly());
+  const landscape = useLandscape(desk);
   /** 竖着拿时画面只占一条：空出来的地方从哪开始（没有大片空着、或已经放大了是 0）。 */
   const [room, setRoom] = useState(0);
   // 第一次看到画面（不是直接进文件、终端）：说一次手势
   useEffect(() => {
-    if (on && !start && !gesturesSeen()) setGuide(true);
-  }, [on, start]);
+    if (on && !start && !desk && !gesturesSeen()) setGuide(true);
+  }, [on, start, desk]);
 
   const covers = panel === "files" || panel === "terminal";
   const cover = useRef(onCover);
@@ -374,7 +379,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
     view.current = next;
     const area = stage.current, picture = canvas.current;
     const below = area && picture ? picture.offsetTop + picture.offsetHeight : 0;
-    setRoom(area && next.scale === 1 && area.clientHeight > area.clientWidth && area.clientHeight - below > ROOM_PX ? below : 0);
+    setRoom(area && next.scale === 1 && !desk && area.clientHeight > area.clientWidth && area.clientHeight - below > ROOM_PX ? below : 0);
     if (canvas.current) canvas.current.style.transform = `translate(${next.x}px, ${next.y}px) scale(${next.scale})`;
   }, []);
   const layout = useCallback(() => {
@@ -395,9 +400,11 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       touched.current = at.remote;
       setTouch((last) => ({ ...at, id: (last?.id ?? 0) + 1 }));
     });
+    const offMouse = bindMouse(stage.current, link, () => view.current);
     return () => {
       observer.disconnect();
       off();
+      offMouse();
     };
   }, [link, layout, place]);
   useEffect(layout, [layout, version]);
@@ -419,15 +426,29 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
         setHeld(0);
         return true;
       },
+      chord: (e) => {
+        if (KEY[e.code] === undefined) return false;
+        // 苹果键盘的 ⌘ 当 Ctrl：⌘ C 就是对面的 Ctrl + C
+        link.key(KEY[e.code], (e.ctrlKey || e.metaKey ? MOD.ctrl : 0) | (e.altKey ? MOD.alt : 0) | (e.shiftKey ? MOD.shift : 0) | holding.current);
+        setHeld(0);
+        return true;
+      },
     });
   }, [link]);
+  /** 电脑上键盘一直给对面：菜单、文件关了，点了别处，都把落点要回来。 */
+  const grab = useCallback(() => {
+    if (desk && !panelNow.current) typing.current?.focus({ preventScroll: true });
+  }, [desk]);
   useEffect(() => {
-    if (panel === "keyboard") typing.current?.focus({ preventScroll: true });
+    if (on && picture === "seen") grab();
+  }, [on, picture, grab]);
+  useEffect(() => {
+    if (panel === "keyboard" || (desk && !panel)) typing.current?.focus({ preventScroll: true });
     else {
       typing.current?.blur();
       setHeld(0);
     }
-  }, [panel]);
+  }, [panel, desk]);
 
   // 看着画面时不熄屏
   useEffect(() => {
@@ -448,6 +469,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
     <DialogSurface
       aria-describedby={undefined}
       className="cc-remote-screen"
+      data-desk={desk || undefined}
       data-phase={phase.kind}
       // 真按的 Esc 是要发给电脑的键，不当成退出。手机返回键（lib/back-stack.ts）发来的不是真按键：先关开着的那一块，再退出控制
       onEscapeKeyDown={(e) => {
@@ -460,7 +482,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
     >
       <DialogHeading className="sr-only">{`${rc.title} ${name}`}</DialogHeading>
       <div className="cc-remote-main">
-      <div ref={stage} className="cc-remote-stage">
+      <div ref={stage} className="cc-remote-stage" onPointerUp={grab}>
         <canvas ref={canvas} aria-label={`${rc.screen} ${name}`} hidden={!on && !((phase.kind === "reconnecting" || phase.kind === "restarting") && shown.current)} />
         {!on && (
           <Empty className="cc-remote-wait" role="status" data-over={(phase.kind === "reconnecting" || phase.kind === "restarting") && shown.current ? "" : undefined}>
@@ -499,13 +521,14 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
         <div role="toolbar" aria-label={rc.title} className="cc-remote-bar">
           <ToolButton label={rc.exitShort} aria-label={rc.exit} onClick={onExit}><XIcon /></ToolButton>
           {on ? <LinkQuality rtt={rtt} since={since} /> : <span className="flex-1" />}
-          {landscape.can && <ToolButton label={rc.landscape} disabled={!on} aria-pressed={landscape.on} aria-label={landscape.on ? rc.exitLandscape : rc.landscape} onClick={landscape.toggle}><TurnPhoneIcon /></ToolButton>}
-          <ToolButton label={rc.keyboard} disabled={!on} aria-pressed={panel === "keyboard"} onPointerDown={(e) => e.preventDefault()} onClick={() => setPanel(panel === "keyboard" ? "" : "keyboard")}><KeyboardIcon /></ToolButton>
+          {landscape.can && desk && <ToolButton label={rc.fullscreen} disabled={!on} aria-pressed={landscape.on} onClick={landscape.toggle}><MaximizeIcon /></ToolButton>}
+          {landscape.can && !desk && <ToolButton label={rc.landscape} disabled={!on} aria-pressed={landscape.on} aria-label={landscape.on ? rc.exitLandscape : rc.landscape} onClick={landscape.toggle}><TurnPhoneIcon /></ToolButton>}
+          {!desk && <ToolButton label={rc.keyboard} disabled={!on} aria-pressed={panel === "keyboard"} onPointerDown={(e) => e.preventDefault()} onClick={() => setPanel(panel === "keyboard" ? "" : "keyboard")}><KeyboardIcon /></ToolButton>}
           <ToolButton label={rc.files} disabled={!on} aria-busy={moving} onClick={() => setPanel("files")}>{moving ? <Spinner /> : <FolderIcon />}</ToolButton>
           <ToolButton label={rc.terminal} disabled={!on} onClick={() => setPanel("terminal")}><SquareTerminalIcon /></ToolButton>
           <DropdownMenu>
             <DropdownMenuTrigger asChild><ToolButton label={t("more")} disabled={!on}><MoreHorizontalIcon /></ToolButton></DropdownMenuTrigger>
-            <DropdownMenuContent align="end" side="top" className="cc-remote-menu">
+            <DropdownMenuContent align="end" side={desk ? "bottom" : "top"} className="cc-remote-menu" onCloseAutoFocus={(e) => desk && (e.preventDefault(), grab())}>
               <DropdownMenuItem onSelect={() => link?.key(KEY.KeyD, MOD.win)}>{rc.showDesktop}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.Tab, MOD.win)}>{rc.allWindows}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.ArrowRight, MOD.win | MOD.shift)}>{rc.nextScreen}</DropdownMenuItem>
@@ -517,8 +540,8 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
               <DropdownMenuItem onSelect={() => power("sleep")}>{rc.power.sleep}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => power("restart")}>{rc.power.restart}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => power("shutdown")}>{rc.power.shutdown}</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setGuide(true))}>{rc.gestures}</DropdownMenuItem>
+              {!desk && <DropdownMenuSeparator />}
+              {!desk && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setGuide(true))}>{rc.gestures}</DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -556,10 +579,13 @@ function LinkQuality({ rtt, since }: { rtt: number; since: number }) {
   );
 }
 
-/** 一键横屏：浏览器许可网页全屏并锁定方向的才出（安卓 Chrome）；iPhone 不许网页这样做，把手机横过来就行。 */
-function useLandscape() {
+/** 全屏时连 Esc、Alt + Tab 这些也交给页面（Chrome、Edge 才有）；没有的浏览器照常全屏。 */
+const keysToPage = () => (navigator as Navigator & { keyboard?: { lock?: () => Promise<void> } }).keyboard?.lock?.();
+
+/** 电脑上是全屏。手机上是一键横屏：浏览器许可网页全屏并锁定方向的才出（安卓 Chrome）；iPhone 不许网页这样做，把手机横过来就行。 */
+function useLandscape(desk: boolean) {
   const lock = (screen.orientation as ScreenOrientation & { lock?: (to: string) => Promise<void> }).lock;
-  const can = !!document.fullscreenEnabled && typeof lock === "function" && touchOnly();
+  const can = !!document.fullscreenEnabled && (desk || typeof lock === "function");
   const [on, setOn] = useState(!!document.fullscreenElement);
   useEffect(() => {
     const change = () => setOn(!!document.fullscreenElement);
@@ -571,7 +597,7 @@ function useLandscape() {
   }, []);
   const toggle = () => {
     if (document.fullscreenElement) return void document.exitFullscreen().catch(withReport(() => undefined, "remote"));
-    void document.documentElement.requestFullscreen().then(() => lock?.call(screen.orientation, "landscape")).catch(withReport(() => undefined, "remote"));
+    void document.documentElement.requestFullscreen().then(() => (desk ? keysToPage() : lock?.call(screen.orientation, "landscape"))).catch(withReport(() => undefined, "remote"));
   };
   return { can, on, toggle };
 }

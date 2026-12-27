@@ -18,9 +18,11 @@ export interface RemoteLink {
   size: () => { width: number; height: number };
   attach: (canvas: HTMLCanvasElement) => void;
   click: (x: number, y: number, button: "left" | "right", count?: number) => void;
-  press: (x: number, y: number) => void;
-  drag: (x: number, y: number) => void;
-  release: (x: number, y: number) => void;
+  /** 鼠标移过去，不按键。 */
+  hover: (x: number, y: number) => void;
+  press: (x: number, y: number, button?: "left" | "middle" | "right", count?: number) => void;
+  drag: (x: number, y: number, button?: "left" | "middle" | "right") => void;
+  release: (x: number, y: number, button?: "left" | "middle" | "right") => void;
   scroll: (x: number, y: number, dx: number, dy: number, phase: "begin" | "move" | "end") => void;
   text: (value: string) => void;
   key: (keyCode: number, modifiers?: number) => void;
@@ -57,6 +59,7 @@ export type Usage = { link: "direct" | "relay"; relay_kb: number; direct_kb: num
 
 export type LinkEvents = { onPicture: () => void; onSize: () => void; /** 来回一趟多少毫秒（每 2 秒量一次）。 */ onRtt: (ms: number) => void; onLost: () => void };
 
+const BUTTON = { left: 0, right: 1, middle: 2 } as const;
 const DESKTOP = { bundle: "__openuu_full_desktop__", window: 0x7fffff00 } as const;
 const FS_TIMEOUT_MS = 20_000, POWER_TIMEOUT_MS = 20_000;
 const CONNECT_TIMEOUT_MS = 20_000;
@@ -342,14 +345,15 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
       paint();
     },
     click: (x, y, button, count = 1) => {
-      const code = button === "right" ? 1 : 0;
+      const code = BUTTON[button];
       mouse(x, y, 0, code);
       mouse(x, y, 1, code, count);
       mouse(x, y, 2, code, count);
     },
-    press: (x, y) => mouse(x, y, 1, 0, 1),
-    drag: (x, y) => mouse(x, y, 3, 0, 1),
-    release: (x, y) => mouse(x, y, 2, 0, 1),
+    hover: (x, y) => mouse(x, y, 0),
+    press: (x, y, button = "left", count = 1) => mouse(x, y, 1, BUTTON[button], count),
+    drag: (x, y, button = "left") => mouse(x, y, 3, BUTTON[button], 1),
+    release: (x, y, button = "left") => mouse(x, y, 2, BUTTON[button], 1),
     scroll: (x, y, dx, dy, phase) =>
       client.sendControl({ type: "scroll", window_id: DESKTOP.window, x, y, delta_x: dx, delta_y: dy, is_continuous: true, modifiers: 0, scroll_phase: { begin: 1, move: 2, end: 4 }[phase], momentum_phase: 0 }),
     text: (value) => client.sendControl({ type: "text_commit", window_id: DESKTOP.window, text: value }),
