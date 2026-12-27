@@ -6,6 +6,10 @@
 
 真机记录 | erp.line.postback.erp_cancel | 2026-12-28 | a547e0015087cf10fc03f58f157e05f1b045a544 | 三星 SM-A146P · ERP-TEST | 通过 | LP-6912-02 失败后点「取消」→ 只回此刻的结果，没有重写；之后再点「保存」才写
 
+真机记录 | erp.line.postback.erp_save | 2026-12-28 | fdb7b804d1e80f77b61681b52cd293c4c414f10f | 三星 SM-A146P · ERP-TEST | 通过 | 最终头上再走一遍：LX-6912-01 保存时顶号失败 → 原卡片再点「保存」→ 重发写成 PG691225-135511
+
+真机记录 | erp.line.postback.erp_cancel | 2026-12-28 | fdb7b804d1e80f77b61681b52cd293c4c414f10f | 三星 SM-A146P · ERP-TEST | 通过 | 最终头上再走一遍：LX-6912-01 写成后点「取消」→ 只回「成功 · PG691225-135511」，单据不变
+
 真机记录 | cowork.line.postback.precheck | 2026-12-28 | a547e0015087cf10fc03f58f157e05f1b045a544 | 三星 SM-A146P · Cowork-test | 通过 | LS-6912-01 保存后停在题上 → LINE 里答完 → 成功 PG691225-936647；LS-6912-02 录入中从网页撤回 → 回「已撤回。」和【编辑】，没再推
 
 真机记录 | erp.line.postback.precheck | 2026-12-28 | 4d06278ca328acedbb19919f0c034736fe07904f | 三星 SM-A146P · ERP-TEST | 通过 | LJ-6912-01 销售：LINE 里答应收科目、银行收款科目、仓库 → 出卡 → 保存 → 成功 SI691225-266973
