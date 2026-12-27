@@ -182,7 +182,7 @@
 						action: () => frappe.confirm(__("Are you sure you want to delete the attachment?"), async () => {
 							if (row.kept) kept = await p.call(api + "api_remove_stock_entry_file", { name, file: row.name }, "POST");
 							else {
-								await frappe.call({ method: "frappe.client.delete", args: { doctype: "File", name: row.name }, type: "POST" });
+								await p.drop_upload(row.name);
 								pending = pending.filter(item => item.name !== row.name);
 								draft.refresh();  // 填回来还没交的那份也跟着去掉，再被回收不会带回已删的
 							}

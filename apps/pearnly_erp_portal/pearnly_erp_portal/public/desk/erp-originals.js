@@ -86,7 +86,7 @@
 	p.photo_draft = kind => {
 		const key = `${DRAFTS}${frappe.session.user}:${kind}`;
 		const company = () => p.current_company?.()?.name || "";
-		let held = false, let_go = null, latest = null;
+		let held = false, let_go = null, latest = null, aside = null, passing = false;
 		const read = name => { try { return JSON.parse(localStorage.getItem(name) || "null"); } catch (error) { globalThis.pearnlyCaught?.(error, "photo-draft"); return null; } };
 		const remove = name => { try { localStorage.removeItem(name); } catch (error) { globalThis.pearnlyCaught?.(error, "photo-draft"); } };
 		const expired = saved => !saved || !(Date.now() - saved.at < DRAFT_KEEP);
@@ -115,6 +115,9 @@
 				const now = held && latest?.();
 				if (now) draft.hold(now);
 			},
+			/** 弹窗（物料、新建收款）：不接上传框，表单开着时先登记取值办法；上传框开着、页面退到后台（切去相机）那一刻才存，
+			 *  好好回来了就删。弹窗关了传 null。 */
+			away(values) { aside = values; },
 			/** 上传框开着的这段时间存着 `values()`。 */
 			during(uploader, values) {
 				draft.hold(values());
@@ -131,7 +134,16 @@
 				return fits(saved.values) ? saved.values : null;
 			},
 		};
-		if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.hidden) draft.refresh(); });
+		const leaving = () => {
+			if (held) { draft.refresh(); return; }
+			const now = aside && document.querySelector(".modal.show .file-uploader") ? aside() : null;
+			if (now) { draft.hold(now); passing = held; }
+		};
+		const back = () => { if (passing) { passing = false; draft.clear(); } };
+		if (typeof document !== "undefined") {
+			document.addEventListener("visibilitychange", () => (document.hidden ? leaving() : back()));
+			window.addEventListener("pagehide", leaving);
+		}
 		return draft;
 	};
 
@@ -153,6 +165,12 @@
 			followed: state.follow_department?.state() }),
 		/** 新建的才存；已存的草稿、「修改」的原单服务器上有。 */
 		during: (state, uploader) => state.pack && state.draft.during(uploader, state.pack),
+	};
+
+	/** 删掉还没挂到单上的那份附件；已经不在了（填回来的旧单里带着、别处删过）就当删成。 */
+	p.drop_upload = async name => {
+		const found = await frappe.db.get_value("File", name, "name");
+		if (found?.message?.name) await frappe.call({ method: "frappe.client.delete", args: { doctype: "File", name }, type: "POST" });
 	};
 
 	/** 原生图片格（Attach Image）选好后显示缩略图：登记文件的地址是一串编号（`….bin`），不拿它当文字给人看。 */

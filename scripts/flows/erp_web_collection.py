@@ -88,6 +88,9 @@ const said=all('.msgprint').map(e=>e.textContent.trim()).join(' | ').slice(0,200
 return {{company, company_shown, picked, listed, filled, edited, wide, closed: !!closed, said, msg: msg(), alerts: alerts()}};"""
 
 
+CAPTURE_DRAFT = "const kept=()=>Object.keys(localStorage).filter(k=>k.startsWith('pearnly.photo-draft:')).length;"
+
+
 def steps(params, camera_code=None):
     # shot：设了 PEARNLY_FLOWS_SHOTS 才截（人工看手机宽度下弹窗的发票表与列表的列）
     return [{"name": "超收被拒", "js": JS + _fill(params, {0: 1200}, 1700), "shot": True},
@@ -95,6 +98,18 @@ def steps(params, camera_code=None):
 // 被拒时上面压着一层提示框（也是 Dialog）：一层层关，收款弹窗也关掉，下一步才是新开的弹窗
 for (let i=0; i<4 && window.cur_dialog && cur_dialog.display; i++) { cur_dialog.hide(); await sleep(400); }
 return {closed: !(window.cur_dialog&&cur_dialog.display)};"""},
+            # 拍凭证时页面被系统回收（D-159 按类补齐，12-28）：填好、上传框开着时重载 → 弹窗自己打开，客户、勾的发票、改过的金额、现金都在
+            {"name": "填好去拍凭证", "js": JS + CAPTURE_DRAFT + _fill(params, {1: 250}, 1250).replace("dialog.get_primary_btn().click();", """
+const button=dialog.fields_dict.methods_area.$wrapper.find('[data-fieldname^=voucher_] button, [data-fieldname=single_voucher] button')[0];
+if(button) button.click(); else new frappe.ui.FileUploader({allow_multiple:false});
+await until(()=>all('.modal.show').find(m=>m.querySelector('.file-uploader')),15000); await sleep(400); return {edited, ownbutton: !!button};""")},
+            {"name": "页面被回收", "wait_ms": 6000, "js": "setTimeout(()=>location.reload(),0); return true;"},
+            {"name": "填回来", "js": JS + CAPTURE_DRAFT + """
+const dialog=await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.customer&&cur_dialog, 25000); if(!dialog) return {error:'not reopened', kept: kept()};
+await until(()=>(dialog.fields_dict.invoices.grid.get_data()||[]).length===2, 60000); await idle(); await sleep(600);
+const out={customer: dialog.get_value('customer'), rows: (dialog.fields_dict.invoices.grid.get_data()||[]).map(r=>[r.docnum, Number(r.amount||0), !!r.__checked]),
+  cash: Number(String(dialog.fields_dict.methods_area.$wrapper.find('input[data-fieldname=cash]').val()).replace(/,/g,'')), kept: kept()};
+dialog.hide(); await sleep(600); out.left=kept(); return out;""", "shot": True},
             {"name": "新建并提交", "js": JS + _fill(params, {1: 300}, 1300)},
             {"name": "只剩一张", "js": JS + _pick(params) + """
 // 上一笔占满了第一张：这位客户只剩第二张的余额，读完就先勾上、填好（同 LINE，用户 12-22）；看完就关，不提交
@@ -131,6 +146,9 @@ def judge(params, results, camera_code=None):
          "ok": made.get("edited") == [[first, 1000, True], [second, 300, True]]},
         {"case": "the only invoice left is ticked and filled with what is still due", "seen": seen.get("只剩一张"),
          "ok": seen.get("只剩一张", {}).get("one") == [[second, 200, True]] and seen["只剩一张"].get("box") is True},
+        {"case": "reclaimed while a voucher photo is taken: the dialog opens again with the customer, the ticked invoices, the typed amounts and the cash", "seen": seen.get("填回来"),
+         "ok": seen.get("填回来", {}).get("rows") == [[first, 1000, True], [second, 250, True]] and seen["填回来"].get("cash") == 1250 and bool(seen["填回来"].get("customer"))
+         and seen["填回来"].get("kept") == 1 and seen["填回来"].get("left") == 0},
         {"case": "a valid submit closes the dialog", "seen": {k: made.get(k) for k in ("closed", "msg", "alerts")},
          "ok": bool(made.get("closed"))},
         {"case": "the dialog fits the screen width", "seen": made.get("wide"), "ok": made.get("wide") is True},

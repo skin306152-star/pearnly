@@ -31,6 +31,15 @@
 		const url = (...parts) => p.subroute(root, ...parts);
 		// 弹窗点「全屏编辑」时把已填的值带进二级页面：两边在同一个闭包里，不必写进 URL。
 		let carry = null;
+		// 拍物料图时页面被系统回收也不丢填着的（`p.photo_draft`，12-28）：新建弹窗、改物料弹窗、整页新建三处；别处借来就地新建的
+		// （单据、盘点里）不存：回来时借它的那张单已经不在了
+		const draft = inline ? null : p.photo_draft(root);
+		const keep = (dialog, pack, lost) => {
+			if (!draft) return;
+			draft.away(pack);
+			dialog.$wrapper.on("hidden.bs.modal", event => { if (event.target === dialog.$wrapper[0]) { draft.away(null); draft.clear(); } });
+			if (lost) { draft.hold(pack()); draft.follow(pack); }  // 填回来还没交、又被回收的，下次接着填
+		};
 		let list, form;
 
 		// "设过没有"要跟值一起看：Currency 列存不下 NULL，库里 0 与"从未设过"是同一个数字。
@@ -437,12 +446,20 @@
 			});
 		}
 
+		const plain = rows => (rows || []).map(({ name, idx, __islocal, ...row }) => row);  // 表格行去掉框架自己的记号
+		async function put_back(dialog, state, lost) {
+			state.scanned = lost.scanned;
+			await dialog.set_values(lost.values);
+			const opening = dialog.fields_dict.opening?.grid;
+			if (opening && lost.opening) { opening.df.data = lost.opening; opening.refresh(); }
+		}
+
 		// ── 新建弹窗（快捷）────────────────────────────────────────────────────
 
 		// 快捷新建：编码由服务端发，这里先取一个**预览**填进只读那一格（不占号）。
 		// 别处原地借这个弹窗新建（盘点扫到没有的码，用户 11-01）：`inline.code` 预填进「条码/二维码」；编码预览与保存走
 		// 它自己的接口和权限（`inline.preview` / `inline.submit(payload, values)`，按台在它的服务端建档时一并开）；期初不出（盘点自己记数）。
-		async function open_quick() {
+		async function open_quick(lost = null) {
 			const borrowed = Boolean(inline?.submit);
 			const preview_code = (await (inline?.preview ? inline.preview() : p.call(api + "api_next_product_code"))).code;
 			const scanned = String(inline?.code || "").trim();
@@ -473,6 +490,9 @@
 			dialog.$wrapper.find(".modal-dialog").addClass("modal-lg");
 			p.photo_thumb(dialog.fields_dict.image_url);
 			attach_scan_icon(dialog, state, null, !borrowed);
+			if (lost) await put_back(dialog, state, lost);
+			keep(dialog, () => ({ kind: "new", values: p.form_draft.values(dialog), scanned: state.scanned,
+				opening: dialog.fields_dict.opening ? plain(dialog.get_value("opening")) : null }), lost);
 			// 条码在第一格：码已经带进来（盘点扫到的）就把光标放到名称，不然落在条码上等扫码枪
 			if (scanned) dialog.$wrapper.one("shown.bs.modal", () => setTimeout(() => dialog.fields_dict.product_name?.$input?.trigger("focus"), 0));
 			// 左下角那颗"全屏编辑"（官方插槽）：要批量建、或者字段在弹窗里挤，就进二级页面。
@@ -581,9 +601,11 @@
 		async function open_new(current) {
 			p.breadcrumbs({ label: __("nav.products"), route: url(),
 				trail: [{ label: t("product.action.new"), route: "" }] });
+			const lost = carry ? null : await draft?.take(values => values.kind === "page");
 			const { opening: carried, ...first } = carry || {};
-			const rows = [{ ...first, __item: `item-${++item_seq}` }];
-			const openings = (carried || []).map(({ warehouse, qty, unit_cost }) => ({ item: rows[0].__item, warehouse, qty, unit_cost }));
+			if (lost) item_seq = Math.max(item_seq, ...lost.products.map(row => Number(String(row.__item).split("-")[1]) || 0));
+			const rows = lost ? lost.products : [{ ...first, __item: `item-${++item_seq}` }];
+			const openings = lost ? lost.opening : (carried || []).map(({ warehouse, qty, unit_cost }) => ({ item: rows[0].__item, warehouse, qty, unit_cost }));
 			carry = null;
 			sync_items = null;
 			// 编码由服务端在入库那一刻发；这里只是把"本次从哪个号开始"写进提示给人看。
@@ -604,6 +626,9 @@
 			const grid = form.fields_dict.products.grid;
 			const opening = form.fields_dict.opening?.grid;
 			if (opening) link_openings(grid, opening);
+			const pack = () => ({ kind: "page", products: plain(grid.df.data), opening: plain(opening?.df.data) });
+			draft?.away(pack);
+			if (lost) { draft.hold(lost); draft.follow(pack); }
 			const openings_of = row => (opening ? opening_rows((form.get_value("opening") || []).filter(line => line.item === row.__item)) : []);
 
 			// 扫码入口：Grid 的单元格是框架按行即时建的（一行一控，`make_control` 在框架
@@ -674,6 +699,8 @@
 					try {
 						saved = await p.call(api + "api_create_product", row_payload(row), "POST");
 						done += 1;
+						grid.df.data = grid.df.data.filter(line => line !== row);  // 建好一件去掉一件：半路被回收，填回来的不含已经建好的
+						draft?.refresh();
 					} catch (error) { globalThis.pearnlyCaught?.(error, "products");
 						// 服务端已经用 msgprint 说了原因；这里只把这一行留在表里让人改。
 						if (!error?._server_messages && !error?.responseJSON) console.error(error);
@@ -777,7 +804,7 @@
 			});
 		}
 
-		async function open_detail(row) {
+		async function open_detail(row, lost = null) {
 			const existing = await p.call(api + "api_get_product", { name: row.name });
 			const can_write = p.can_edit_master("ERP Product");
 			const { fields, state } = product_fields(existing);
@@ -801,6 +828,10 @@
 			// 按台管理的商品：看这件的每一台（服务端分页）
 			if (existing.track_serial && p.unit_tracking()) dialog.add_custom_action(__("serial.units"), () => open_units(existing));
 			origin_link(dialog, existing);
+			if (can_write) {
+				if (lost) await put_back(dialog, state, lost);
+				keep(dialog, () => ({ kind: "edit", name: existing.name, values: p.form_draft.values(dialog), scanned: state.scanned }), lost);
+			}
 			if (!can_write) dialog.get_primary_btn().prop("disabled", true);
 			if (can_write && !existing.express_code) attach_scan_icon(dialog, state, existing.name);  // 条码只认 Express
 			// 由 Express 同步来的档：Express 里有的栏位只认 Express（服务端 `express.locks` 同一份清单兜底）
@@ -815,7 +846,15 @@
 		async function render(rest, current) {
 			p.clear_page(page);
 			list = null; form = null;
-			if (!rest.length) { await open_list(); return; }
+			draft?.away(null); draft?.clear();  // 自己占着时换了页 = 不要了
+			if (!rest.length) {
+				await open_list();
+				const lost = can_create || p.can_edit_master("ERP Product") ? await draft?.take(values => values.kind !== "page") : null;
+				if (!lost || !current()) return;
+				if (lost.kind === "edit") await open_detail({ name: lost.name }, lost);
+				else if (can_create) await open_quick(lost);
+				return;
+			}
 			if (rest[0] !== SECOND || !can_create) { p.redirect_up(root); return; }
 			await open_new(current);
 		}
@@ -823,6 +862,7 @@
 		if (inline) return inline.name ? open_detail({name: inline.name}) : open_quick();
 
 		const show = p.routed_page({ wrapper, root, render });
+		$(wrapper).on("hide", () => { draft.away(null); draft.clear(); });
 		await show();
 	};
 	p.link_editors["ERP Product"] = async context =>

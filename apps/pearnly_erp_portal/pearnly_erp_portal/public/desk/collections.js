@@ -18,6 +18,7 @@
 	p.collections = async (page, t, wrapper) => {
 		const api = "pearnly_erp_portal.collection.api.";
 		const root = "pearnly-collections";
+		const draft = p.photo_draft(root);  // 新建弹窗里拍凭证时页面被系统回收也不丢
 		// 状态词（用户 11-22 统一成 录入中 / 成功 / 失败 / 已取消）：同 LINE 回执（`collection.contracts.STATUS_WORDS`，契约测试比对）；
 		// result_unknown 只是筛选值（不落库），筛选下拉与条件标签显示「结果不明」
 		const STATUS_WORDS = {draft: "erp.collection.status.draft", queued: "Entering", writing: "Entering", written: "Succeeded",
@@ -297,7 +298,7 @@
 			const message = [voided.text, voided.question].map(line => frappe.utils.escape_html(line)).join("<br>");
 			frappe.confirm(message, () => {
 				shown?.hide();
-				void p.collection_new({on_done: () => void list?.reload()});
+				void p.collection_new({draft, on_done: () => void list?.reload()});
 			});
 		}
 
@@ -376,7 +377,8 @@
 				// 能录收款的人（服务端判，`records.page` 的 can_create）：页头「新建」
 				if (out?.can_create && !creating) {
 					creating = true;
-					page.set_primary_action(__("New"), () => void p.collection_new({on_done: () => void list?.reload()}), "add");
+					void draft.take().then(lost => lost && p.collection_new({draft, lost, on_done: () => void list?.reload()}));
+					page.set_primary_action(__("New"), () => void p.collection_new({draft, on_done: () => void list?.reload()}), "add");
 				}
 				return out;
 			},
@@ -395,6 +397,7 @@
 			if (rest.length > 1) {p.redirect_up(root); return;}
 			if (rest.length === 1 && still_current()) await open(rest[0], true);
 		}});
+		$(wrapper).on("hide", () => draft.clear());  // 切到别的页面 = 填回来的那张不要了
 		await show();
 	};
 })();

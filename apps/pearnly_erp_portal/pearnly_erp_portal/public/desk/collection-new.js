@@ -43,14 +43,14 @@
 		};
 	}
 
-	p.collection_new = async ({on_done} = {}) => {
-		const request = new_request();  // 这一次打开的号：连点、重发只建一笔
+	p.collection_new = async ({on_done, draft, lost} = {}) => {
+		const request = lost?.request || new_request();  // 这一次打开的号：连点、重发只建一笔
 		// 取可选公司期间给原生的加载遮罩（11-15 真机：点「新建」2–3 秒没反馈）
 		frappe.dom.freeze();
 		const first = await p.call("pearnly_erp_portal.collection.api.api_collection_new_options", {}, "POST")
 			.finally(() => frappe.dom.unfreeze());
 		const companies = first.companies || [];
-		let methods = null, vouchers = {}, open = [];
+		let methods = null, vouchers = {}, open = [], restoring = Boolean(lost);
 		const narrow = frappe.is_mobile();
 		const current = companies.find(row => row.value === frappe.boot.pearnly_company)?.value
 			|| (companies.length === 1 ? companies[0].value : "");
@@ -155,6 +155,7 @@
 			dialog.set_df_property("doc_date", "description", needed?.text || "");
 		};
 		async function pick_company() {
+			if (restoring) return;  // 填回来的那几格由 `refill` 一起放
 			const company = dialog.get_value("company"), day = dialog.get_value("doc_date") || "";
 			clear_methods(); reset_customer();
 			dialog.set_value("customer", "");
@@ -226,7 +227,8 @@
 			dialog.fields_dict.invoices.grid.refresh();
 		};
 		// again：在下拉里又点了同一位客户（原生 Autocomplete 值没变不报 change，只有 awesomplete-selectcomplete）——重取
-		async function pick_customer(again = false) {
+		async function pick_customer(again = false, keep = []) {
+			if (restoring) return;
 			const company = dialog.get_value("company"), customer = dialog.get_value("customer");
 			const key = `${company}\n${customer}`;
 			if (company && customer && listed === key && (!again || loading === key)) return;
@@ -240,7 +242,7 @@
 					const found = await p.call("pearnly_erp_portal.collection.api.api_collection_open_invoices",
 						{company, customer, day: dialog.get_value("doc_date") || ""}, "POST");
 					if (!still()) return;
-					show_invoices(found.items || [], attempt ? dialog.fields_dict.invoices.grid.get_data() : [],
+					show_invoices(found.items || [], attempt ? dialog.fields_dict.invoices.grid.get_data() : keep,
 						found.refresh !== "reading");
 					if (found.refresh !== "reading" || attempt + 1 >= READ_TRIES) return;
 					await wait(read_delay(attempt));
@@ -296,11 +298,43 @@
 			}
 			frappe.utils.play_sound("submit");
 			frappe.show_alert({message: __("Entering"), indicator: "green"});  // 同列表状态词（用户 11-22）
+			draft?.clear();
 			dialog.hide();
 			on_done?.();
 		}
 
+		// 拍凭证时页面被系统回收也不丢填着的（`p.photo_draft`，12-28）：发票、收款方式按服务端此刻的重取，只放回人填的
+		const pack = () => ({request, company: dialog.get_value("company"), doc_date: dialog.get_value("doc_date") || "",
+			customer: dialog.get_value("customer") || "", vouchers: {...vouchers},
+			invoices: (dialog.fields_dict.invoices.grid.get_data() || []).filter(row => row.__checked || amount(row.amount))
+				.map(row => ({docnum: row.docnum, amount: row.amount, __checked: row.__checked ? 1 : 0})),
+			filled: Object.fromEntries(Object.entries(extra).map(([name, control]) => [name,
+				control.df.fieldtype === "Button" ? control.$input.text() : control.get_value()]))});
+		async function refill() {
+			await dialog.set_values({company: lost.company, doc_date: lost.doc_date, customer: lost.customer});
+			const found = await p.call("pearnly_erp_portal.collection.api.api_collection_new_options",
+				{company: lost.company, day: lost.doc_date}, "POST");
+			restoring = false;
+			// 日期、账套、菜单又要人定了（这会儿账套名单变了）：照平时那样问，不硬放回
+			if (found.day_needed || found.book?.options?.length || found.menu?.options?.length) return pick_company();
+			show_methods(found.methods || {});
+			vouchers = {...lost.vouchers};
+			for (const [name, value] of Object.entries(lost.filled || {})) {
+				if (!extra[name]) continue;
+				if (extra[name].df.fieldtype === "Button") extra[name].$input.text(value);
+				else await extra[name].set_value(value);
+			}
+			await pick_customer(false, lost.invoices);
+		}
 		dialog.show();
-		if (current) dialog.set_value("company", current);
+		if (draft) {
+			draft.away(() => (restoring ? null : pack()));
+			dialog.$wrapper.on("hidden.bs.modal", event => { if (event.target === dialog.$wrapper[0]) { draft.away(null); draft.clear(); } });
+		}
+		if (lost) {
+			draft.hold(lost);
+			await refill().finally(() => { restoring = false; });
+			draft.follow(pack);
+		} else if (current) dialog.set_value("company", current);
 	};
 })();
