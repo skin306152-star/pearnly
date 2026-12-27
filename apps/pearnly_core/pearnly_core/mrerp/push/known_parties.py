@@ -312,5 +312,18 @@ def question(fields: Mapping[str, Any], direction: str, rows: List[Mapping[str, 
     return decide(fields, direction, list(rows or ()), answers, tax if len(tax) == 13 else "")[1] if rows else None
 
 
+def written_new(told: Mapping[str, Any], direction: str, code: str) -> List[str]:
+    """这张按「新建」写成了（``told``：冻结进载荷的那份）→ 这一家记成「新建」的归类键，调用方改记成实际用的编码 ``code``（同写 Express 的
+    `choices.written_new_party`）：下一张直接照它，不受单上自动挂着哪个同名档影响。编码是人在这张单上选的、或只答给这一张的，不改。"""
+    fields, answers = (told or {}).get("fields") or {}, (told or {}).get("answers") or {}
+    direction = "sales" if direction == "sales" else "purchase"
+    if not code or not fields or (told or {}).get("code") or rules.picked_party(fields, direction, answers) \
+            or str(answers.get(rules.party_document_subject(fields, direction)) or "").strip() == code:
+        return []
+    name, tax, branch = rules._party(fields, direction)
+    subject = rules.party_subject(direction, tax, branch, name)
+    return [subject] if str(answers.get(subject) or "").strip() == rules.NEW else []
+
+
 __all__ = ["Directory", "FEW", "KEEP_SECONDS", "MAPPING", "PICKED", "SIDES", "asked_rows", "cache_name", "decide", "frozen", "group_key", "is_stop",
-           "kept", "listing", "question", "related", "remember_read", "settle", "stop_reason"]
+           "kept", "listing", "question", "related", "remember_read", "settle", "stop_reason", "written_new"]

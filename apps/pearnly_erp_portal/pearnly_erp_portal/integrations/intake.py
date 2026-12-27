@@ -746,7 +746,7 @@ def _build_payload(doc, result) -> dict:
             payload.update(buyer_tax_id=tax, buyer_branch_no=result.get("buyer_branch_no") or "")
             customer = sales_recognition._customer(result, doc.company)
             if customer:
-                payload["customer"] = customer
+                payload.update(customer=customer, party_matched=1)  # 自动挂的，不当成人选的（`express.push.MATCHED`）
     return payload
 
 

@@ -1509,6 +1509,28 @@ class CompanyMasters(Base):
         blank = self.row("ERP Customer", customer_name="สมชาย", tax_id=None, express_code="S002", express_company="CO-1")
         self.assertEqual(ask(not_tax="0105536000315"), blank)
 
+    def test_an_answer_given_before_beats_the_record_used_last(self):
+        """几个同名、没有税号的档：这一家以前答过「新建」或选过哪个，照答的，不自动挂最近用过的那个（12-27 D-140）。"""
+        from pearnly_erp_portal.express import choices
+        for kind, doctype, title, used_by in (("supplier", "ERP Supplier", "supplier_name", "Purchase Document"),
+                                              ("customer", "ERP Customer", "customer_name", "ERP Sales Document")):
+            fake.STATE.controllers[doctype] = fake.STATE.controllers[used_by] = fake.STATE.controllers["ERP Customer"]
+            one, two = (self.row(doctype, **{title: "ร้านเอ"}, express_code=code, express_company="CO-1") for code in ("V001", "V002"))
+            self.row(used_by, **{kind: one}, company="CO-1", status="submitted")
+            subject = f"{'sales' if kind == 'customer' else 'purchase'}|name:ร้านเอ|00000|ร้านเอ"
+            ask = lambda: self.selection.match_party(kind, "ร้านเอ", company="CO-1")  # noqa: B023,E731
+            answered = lambda value: mock.patch.object(choices, "chosen_many",  # noqa: E731
+                                                       lambda company, _kind, subjects: {key: value if key == subject else "" for key in subjects})  # noqa: B023
+            self.assertEqual(ask(), one)  # 没答过：最近用过的
+            with answered("V002"):
+                self.assertEqual(ask(), two)
+            with answered("GONE"):
+                self.assertEqual(ask(), one)
+            with answered("__new__"):
+                self.assertIsNone(ask())  # 由提交随单新建
+                made = self.row(doctype, **{title: "ร้านเอ"}, express_company="CO-1")
+                self.assertEqual(ask(), made)  # 已经随单建出、还没写成的那条接着用
+
     def test_of_several_records_with_one_tax_id_none_is_picked(self):
         fake.STATE.controllers["ERP Supplier"] = fake.STATE.controllers["ERP Customer"]
         fake.STATE.controllers["Purchase Document"] = fake.STATE.controllers["ERP Customer"]

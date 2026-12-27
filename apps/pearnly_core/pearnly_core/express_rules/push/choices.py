@@ -541,6 +541,9 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
         # 记住的值（账套记忆 / 公司规则）是税号与票面不同的档（别家，12-14 真机 P8：人在相似名题里选错一次就记住了）：当没选过。
         # 完全同名的除外：那一档是 12-15 起特意列进候选让人定的（票面税号可能读错一位），人选了它就照用，否则每次答完又问（D-104 查出）
         value = ""
+    if pinned and value and value != pinned and (value == NEW or value in _codes(rows)) and pinned in _codes(rows) \
+            and not picked_party(fields, direction, remembered.get("party")):
+        pinned = ""  # 单上的档是系统自动挂的，这一家人答过别的（「新建」或另一个档）：照人答的（12-27 D-140）
     if pinned and (not rows or pinned in _codes(rows)):
         # 来源已给出 Express 的对方档编码（ERP 前台从 Express 回读的主档里选的，ADR-025）：照码，不问、不记
         applied["party"] = pinned
@@ -1525,7 +1528,8 @@ def party_in_book(fields, direction, rows, remembered_party) -> tuple:
     core = _norm_space(_strip_prename(name))
     same_tax = [row for row in _rows(rows) if digits(tax) and digits(row.get("tax_id")) == digits(tax)]
     named = [row for row in _rows(rows) if core and _norm_space(row.get("name")) == core]
-    picked = str(fields.get("party_code") or "").strip() in _codes(_rows(rows))  # 这张单上已选定这本账套里的一个档：照它，见 `_decide_party`
+    # 人在这张单上选定了这本账套里的一个档：照它；系统自动挂的不算（D-140），见 `_decide_party`
+    picked = str(fields.get("party_code") or "").strip() in _codes(_rows(rows)) and picked_party(fields, direction, remembered_party)
     if not picked and not same_tax and len(named) > 1 \
             and str(remembered_party.get(party_subject(direction, tax, branch, name)) or "").strip() == NEW:
         return NEW, None  # 几个同名的里人选了「新建」：不挂回其中第一个；已经建出来的由调用方按自建的编码认（`known_parties.decide`）
@@ -1591,6 +1595,10 @@ def _created_since(rows, tax, branch, name) -> str:
     人刚否掉的那个同名异税号的档（D-104 审查）；没有税号的照旧按完全同名认。没有回空串。"""
     if len(digits(tax)) == 13 and not any(digits(row.get("tax_id")) == digits(tax) for row in rows or () if isinstance(row, Mapping)):
         return ""
+    if not digits(tax):
+        core = _norm_space(_strip_prename(name))
+        if sum(1 for row in _rows(rows) if core and _norm_space(row.get("name")) == core) > 1:
+            return ""  # 几个完全同名的里人选了「新建」：第一个就是人刚否掉的；建出来的由回执改记成它的码（`written_new_party`）
     return _existing_party(rows, tax, branch, name)
 
 

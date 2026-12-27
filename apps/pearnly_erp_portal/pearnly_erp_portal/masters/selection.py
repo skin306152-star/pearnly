@@ -39,7 +39,9 @@ def match_party(kind, name, *, tax_id=None, branch_type=None, branch_no=None, co
     那是猜，生产把一个分店的档套到了别的分店）：照 ``ambiguous`` 报错或回 None，挂哪个 Express 档在写账时按票面记号问、记住。
 
     ``company``：按 :func:`for_company` 只在这家公司该用的档里认。``ambiguous="none"``：认出几条时不报错、回 None
-    （识别后预选用，交给人选）。``not_tax``：按名称认时票面上读到的税号，登记着另一个 13 位税号的档不认。"""
+    （识别后预选用，交给人选）。``not_tax``：按名称认时票面上读到的税号，登记着另一个 13 位税号的档不认。
+
+    按名称认出几条、这一家以前答过写进账本时用哪个的（:func:`_answered`）：照答的，不挑最近用过的（12-27 D-140）。"""
     doctype, title, _codes = KINDS[kind]
     filters = {"is_active": 1}
     if tax_id:
@@ -58,7 +60,8 @@ def match_party(kind, name, *, tax_id=None, branch_type=None, branch_no=None, co
         rows = [row for row in rows if not choice_rules.other_tax(row.get("tax_id"), not_tax)]
     rows = for_company(rows, company)
     if len(rows) > 1 and not tax_id:
-        rows = _in_use(kind, rows, name, title, company)
+        rows = _answered(kind, rows, name, company)
+        rows = _in_use(kind, rows, name, title, company) if len(rows) > 1 else rows
     if len(rows) > 1:
         if ambiguous == "none":
             return None
@@ -101,6 +104,21 @@ def unlinked_party(kind, tax_id, *, branch_type=None, branch_no=None):
         filters["branch_type"] = ["in", ["head", "head_office", "hq"]]
     rows = frappe.get_all(doctype, filters=filters, pluck="name", order_by="creation asc", limit_page_length=1)
     return rows[0] if rows else None
+
+
+def _answered(kind, rows, name, company):
+    """同名的几条里，这家公司以前在写账时答过用哪个：答的是编码就只留那一条；答「新建」的，已在账本里的那几条就是人否掉的，只留还没挂码的
+    （随单新建、还没写成的那条；没有就回空，由提交随单新建）。没答过、答的那条不在了原样交回。"""
+    if not company:
+        return rows
+    from pearnly_erp_portal.express import choices
+
+    direction = "sales" if kind == "customer" else "purchase"
+    value = choices.chosen_many(company, "party", [choice_rules.party_subject(direction, "", "", name)])
+    value = next(iter(value.values()), "")
+    if value == choice_rules.NEW:
+        return [row for row in rows if not row.get("express_code")]
+    return [row for row in rows if value and row.get("express_code") == value] or rows
 
 
 USED_BY = {"supplier": ("Purchase Document", "supplier"), "customer": ("ERP Sales Document", "customer")}

@@ -206,7 +206,7 @@ def post(payload, *, request_id, name=None, amended_from=None, finalize=None, al
                 if existing.request_hash != fingerprint:
                     frappe.throw(_("Request ID already exists"))
                 return {"name": existing.name, "status": existing.status, "duplicate": True}
-            picked = bool(payload.get("supplier"))
+            picked = bool(payload.get("supplier")) and not payload.get(express_push.MATCHED)
             result = _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate, pick_party, ledger_voided)
             if picked and not pick_party:
                 express_push.remember_picked_party("Purchase Document", result["name"])  # LINE / CC 里人选的对方；下面转记的逐张答案更近，以它为准

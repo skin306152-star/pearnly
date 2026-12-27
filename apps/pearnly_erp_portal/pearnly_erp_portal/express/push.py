@@ -49,6 +49,7 @@ POLL_MAX = 100  # 改状态的整批重排（:func:`detach`、:func:`requeue_unm
 POLL_SECONDS = 120
 REJUDGE_SECONDS = 10  # 名单变化时当场重判（:func:`rejudge_no_book`，在报名单的那次请求里）最多做这么久，剩下的归下一分钟那一轮
 COMPANY = "ERP Company"
+MATCHED = "party_matched"  # 表单入参里的对方档是系统按票面税号自动挂的，不是人选的（`integrations.intake.build_payload`，D-140）
 
 
 def _company(name):
@@ -505,7 +506,7 @@ def form_document(doctype, payload, company) -> dict:
                             address=payload.get("address") or "", ledger=ledger_of(company)),
                  **marks_of(payload.get("ocr_review"))}
         party["name"] = party["name"] or "-"
-        if payload.get("customer"):
+        if payload.get("customer") and not payload.get(MATCHED):
             party["picked"] = True  # 客户栏里人选的档（同税号几个档时就是这张票的答案，12-14）
         paid = str(payload.get("is_paid", 1)) not in ("0", "False", "false", "")
         number, currency = payload.get("system_no") or "-", "THB"
@@ -1140,10 +1141,14 @@ def link_mrerp(doctype, name, company, codes, prepared, book) -> None:
     """写进 MR.ERP 后，把那边实际用的代码挂回这张单的对方与随单建的本地物料（:func:`link_party` / :func:`link_products`，与写 Express
     同一条规则），人选的单位写回物料与单据行（:func:`adopt_units`）。不挂的话主档同步认不出，会另建一件同名的（12-24 D-71）。"""
     from pearnly_core.mrerp import new_units
+    from pearnly_core.mrerp.push import known_parties
 
     if doctype not in LINES:
         return
     link_party(doctype, name, company, codes.get("party"))
+    told = ((prepared.get("payload") or {}).get("mappings") or {}).get(known_parties.MAPPING) or {}
+    for subject in known_parties.written_new(told, prepared.get("direction"), codes.get("party")):
+        choices.replace(company, "party", subject, choice_rules.NEW, codes["party"])  # loop-query: 同一家记过的几条（一般一条）
     items = codes.get("items") or []
     units = ((prepared.get("payload") or {}).get("mappings") or {}).get(new_units.MAPPING) or {}
     table = (mrerp_push.choices.observed(prepared["company"], book) or {}).get("unit") or []

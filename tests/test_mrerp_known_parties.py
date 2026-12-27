@@ -317,11 +317,33 @@ class Party(Case):
             answers = {asked["subject"]: rules.NEW}
             for picked in ("V001", "V002"):
                 history = ticket(direction, tax="", **more)
-                history["fields"]["party_code"] = picked
+                history["fields"].update(party_code=picked, party_picked=True)
                 self.assertEqual(self.settle(rows, history, answers)[:2], ("", picked), (direction, picked))
             other = ticket(direction, tax="", **more)  # 编码不在名录里的不算选定：照答过的新建
             other["fields"]["party_code"] = "EXP-7"
             self.assertEqual(self.settle(rows, other, answers)[:2], ("", None), direction)
+
+    def test_a_record_the_system_attached_does_not_override_an_earlier_new(self):
+        """同上，但单上的档是系统按同名自动挂的（没有人选过）：照这一家答过的「新建」，不记到自动挂的那个（D-140）。人在存下的单上选过的
+        （记成这张票自己的答案）照旧用选的。"""
+        rows = [{**OLD, "tax_id": ""}, {**OLD, "tax_id": "", "code": "V002"}]
+        for direction in ("purchase", "sales"):
+            more = {"client_id": "CL-1"} if direction == "sales" else {}
+            asked = K.question(ticket(direction, tax="", **more)["fields"], direction, rows, {})
+            answers = {asked["subject"]: rules.NEW}
+            history = ticket(direction, tax="", **more)
+            history["fields"]["party_code"] = "V001"
+            own = rules.party_document_subject(history["fields"], direction)
+            self.assertEqual(self.settle(rows, history, answers)[:2], ("", None), direction)
+            history = ticket(direction, tax="", **more)
+            history["fields"]["party_code"] = "V001"
+            self.assertEqual(self.settle(rows, history, {**answers, own: "V001"})[:2], ("", "V001"), direction)
+            history = ticket(direction, tax="", **more)
+            history["fields"]["party_code"] = "V001"
+            self.assertEqual(self.settle(rows, history)[:2], ("", "V001"), direction)  # 没答过的照旧用挂着的
+            history = ticket(direction, tax="", **more)
+            history["fields"]["party_code"] = "V001"
+            self.assertEqual(self.settle(rows, history, {asked["subject"]: "V002"})[:2], ("", "V002"), direction)  # 答过选哪个的同样
 
     def test_the_same_code_with_another_tax_is_another_party(self):
         """单上带着编码，名录里这个编码却是税号不同的另一家（公司换了账本、编码被别家用了）：不认这个编码（D-139）。"""
@@ -428,6 +450,17 @@ class Contract(unittest.TestCase):
         kept = K.frozen(fields, "purchase", {own: "A", family: "B", other: "C", "purchase|" + OTHER + "|00000|x": "D"})
         self.assertEqual(kept["answers"], {own: "A", family: "B"})
         json.dumps(kept)
+
+    def test_the_code_made_by_new_takes_the_place_of_new(self):
+        """按「新建」写成后，这一家记的「新建」改成实际用的编码；人在单上选的、只答给这一张的不改（12-27 D-140）。"""
+        fields = ticket(tax="")["fields"]
+        own, family = rules.party_document_subject(fields, "purchase"), rules.party_subject("purchase", "", "00000", fields["seller_name"])
+        told = lambda **more: {"fields": {**fields, **more.pop("face", {})}, "answers": {family: rules.NEW, **more.pop("answers", {})}, **more}  # noqa: E731
+        self.assertEqual(K.written_new(told(), "purchase", "N1"), [family])
+        self.assertEqual(K.written_new(told(face={"party_code": "V001"}), "purchase", "N1"), [family])
+        for found, code in ((told(), ""), (told(code="N1"), "N1"), (told(face={"party_code": "V001", "party_picked": True}), "V001"),
+                            (told(answers={own: "V001"}), "V001"), ({}, "N1"), (told(answers={family: "V9"}), "V9")):
+            self.assertEqual(K.written_new(found, "purchase", code), [], found)
 
     def test_the_candidates_are_kept_by_side_and_only_the_latest(self):
         raw = masters.observe(None, "1:1", {masters.PARTIES: {"suppliers": [dict(OLD)]}}, at="t")

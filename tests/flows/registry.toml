@@ -5837,6 +5837,24 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.mrerp.same-code"
+title = "ERP 公司由 Express 改接 MR.ERP：两边编码相同、却是税号不同的两家，采购单不挂过去、弹窗问；系统自动挂的档不盖掉答过的「新建」（D-139 / D-140）"
+module = "scripts/flows/erp_mrerp_same_code.py"
+product = "erp"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
+  "apps/pearnly_core/pearnly_core/mrerp/push/known_parties.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/masters.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/selection.py",
+]
+
+[[flow]]
 id = "erp.mrerp.existing-party"
 title = "ERP 采购单推 MR.ERP：供应商在 MR.ERP 里同税号有两个档，单据弹窗选一次挂哪个档，再交时带上、不新建（D-104）"
 module = "scripts/flows/erp_mrerp_existing_party.py"
