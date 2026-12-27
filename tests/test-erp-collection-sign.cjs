@@ -23,7 +23,7 @@ function boot(card, methods = {transfers: [{prefix: 'TR', name: 'Bank', code: '1
     set_secondary_action_label() {} set_secondary_action() {}
   }
   const p = {
-    photo_draft: () => ({ away() {}, clear() {}, hold() {}, follow() {}, refresh() {}, take: async () => null }), form_draft: { values: () => ({}) },
+    photo_draft: () => ({ away: () => () => {}, clear() {}, hold() {}, follow() {}, refresh() {}, take: async () => null }), form_draft: { values: () => ({}) },
     call: async (method, args) => {
       calls.push({method, args});
       if (method === API + 'api_collection') return {name: card.name, status: 'draft'};

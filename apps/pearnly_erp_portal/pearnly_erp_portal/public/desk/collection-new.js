@@ -328,8 +328,8 @@
 		}
 		dialog.show();
 		if (draft) {
-			draft.away(() => (restoring ? null : pack()));
-			dialog.$wrapper.on("hidden.bs.modal", event => { if (event.target === dialog.$wrapper[0]) { draft.away(null); draft.clear(); } });
+			const closed = draft.away(() => (restoring ? null : pack()));
+			dialog.$wrapper.on("hidden.bs.modal", event => { if (event.target === dialog.$wrapper[0]) closed(); });
 		}
 		if (lost) {
 			draft.hold(lost);
