@@ -115,6 +115,15 @@ class Heic(unittest.TestCase):
                          [True, True, True, True, True, False])
         self.assertEqual([heic.is_viewable(data) for data in (SAMPLE[:120], b"not a picture", b"")], [False] * 3)
 
+    def test_a_200_megapixel_photo_is_not_taken_for_a_broken_one(self):
+        from PIL import Image
+
+        out = io.BytesIO()
+        Image.new("L", (2000, 100), "white").save(out, "JPEG")
+        with patch.object(Image, "MAX_IMAGE_PIXELS", 90_000):  # 两倍以上 PIL 就拒绝打开；不真造两亿像素的图
+            self.assertRaises(Image.DecompressionBombError, Image.open, io.BytesIO(out.getvalue()))
+            self.assertTrue(heic.is_viewable(out.getvalue()))
+
     def test_other_files_are_left_alone(self):
         jpeg = SimpleNamespace(content=b"\xff\xd8\xff\xe0" + b"\0" * 40, decode=False, file_name="a.heic")
         heic.convert_file(jpeg)

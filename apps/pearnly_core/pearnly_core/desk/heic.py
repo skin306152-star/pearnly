@@ -92,17 +92,25 @@ def for_chat(content: bytes, filename: str) -> tuple[bytes, str, str]:
     return to_jpeg(content), name, "image/jpeg"
 
 
-def is_viewable(content) -> bool:
-    """这份内容是不是读得出、浏览器也显示得了的图片。"""
+def picture_kind(content) -> str:
+    """读得出的图片是哪种（PIL 的叫法），读不出回空串。两亿像素手机拍的超过 PIL 的防护线（约 1.79 亿），打开就抛；那时文件头已经
+    读对了，按文件头认种类，不当成坏图。"""
     from PIL import Image
 
     try:
         with Image.open(io.BytesIO(content)) as image:
-            kind = image.format
+            kind = image.format or ""
             image.verify()
-        return kind in VIEWABLE
+        return kind
+    except Image.DecompressionBombError:
+        return "JPEG" if content[:3] == b"\xff\xd8\xff" else "TIFF" if is_raster(content) and content[:2] != b"BM" else "PNG"
     except Exception:  # noqa: BLE001 — 坏图、不是图：PIL 抛的类型不一
-        return False
+        return ""
+
+
+def is_viewable(content) -> bool:
+    """这份内容是不是读得出、浏览器也显示得了的图片。"""
+    return picture_kind(content) in VIEWABLE
 
 
 def viewable_file(name) -> bool:
@@ -114,7 +122,10 @@ def viewable_file(name) -> bool:
     doc = frappe.get_doc("File", name)
     if registered.entry(doc):
         return file_extension(registered.filename(doc)) in VIEWABLE_EXTENSIONS
-    return file_extension(doc.file_name) == ".svg" or is_viewable(registered.content(doc))
+    try:
+        return file_extension(doc.file_name) == ".svg" or is_viewable(registered.content(doc))
+    except OSError:  # 记录还在、盘上那份没了
+        return False
 
 
 def convert_file(doc):

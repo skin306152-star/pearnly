@@ -131,19 +131,9 @@ def upload(direction, request_key):
 
 def _readable(content):
     """图片读得出来吗（iPhone 照片按转成 JPEG 之后算，存盘时会转；TIFF 也收，识别要用）。"""
-    import io
-
-    from PIL import Image
     from pearnly_core.desk import heic
 
-    if heic.is_heic(content):
-        return bool(heic.to_jpeg(content))  # 转不了抛出「无法读取此照片」
-    try:
-        with Image.open(io.BytesIO(content)) as image:
-            image.verify()
-        return True
-    except Exception:  # noqa: BLE001 — 坏图：PIL 抛的类型不一
-        return False
+    return bool(heic.to_jpeg(content) if heic.is_heic(content) else heic.picture_kind(content))  # iPhone 照片转不了抛出「无法读取此照片」
 
 
 # ── 识别时读原件 ─────────────────────────────────────────────────────────────
