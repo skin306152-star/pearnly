@@ -384,3 +384,9 @@ pearnly_erp_portal:express.error.SUPPLIER_DUP_SUSPECTED	zh	账套中已存在相
 pearnly_erp_portal:product.field.image	zh	物料图片	2026-12-27	docs/work/2026-12-27-item-photo.md「文案」 用户 12-27「可以」（经主会话）
 pearnly_core:common.scan.denied_android	zh	相机权限已关闭。请点击地址栏左侧的图标或「⋮ → 网站控件」→ 权限 → 相机 → 允许，仍无法打开时，请在手机「设置 → 应用程序 → 浏览器 → 权限 → 相机」中允许。返回后自动重试。	2026-12-28	docs/work/2026-12-28-agreed-copy.md 用户 12-28「8 件都照建议办」（经主会话）
 pearnly_cowork:intake.error.choice_needed	zh	请先为此发票选择账套中的对应项，再重新提交	2026-12-28	docs/work/2026-12-28-agreed-copy.md 用户 12-28「8 件都照建议办」（经主会话）
+assistant:REMOTE.aPhone	zh	设备	2026-12-27	docs/work/2026-12-27-cc-remote-评估.md §30 用户 12-27 确认
+assistant:REMOTE.allow	zh	允许远程控制此电脑	2026-12-27	docs/work/2026-12-27-cc-remote-评估.md §30 用户 12-27 确认
+assistant:REMOTE.noPhones	zh	尚未添加到任何账号	2026-12-27	docs/work/2026-12-27-cc-remote-评估.md §30 用户 12-27 确认
+assistant:REMOTE.phones	zh	已添加此电脑的账号	2026-12-27	docs/work/2026-12-27-cc-remote-评估.md §30 用户 12-27 确认
+assistant:REMOTE.reason.removed	zh	此电脑已移除	2026-12-27	docs/work/2026-12-27-cc-remote-评估.md §30 用户 12-27 确认
+assistant:REMOTE.reason.replaced	zh	已在另一台设备上继续	2026-12-27	docs/work/2026-12-27-cc-remote-评估.md §30 用户 12-27 确认
