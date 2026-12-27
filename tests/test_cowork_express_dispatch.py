@@ -753,7 +753,7 @@ class Transport(unittest.TestCase):
         line = {"name": "Tea", "code": "P1", "qty": "2.00", "unit": "โหล", "unit_price": "120.00", "amount": "240.00",
                 "item_mode": "stock_sale", "factor": "12"}
         self.extra = {"direction": "sales", "items": [{**line, "base_unit": "ชน"}]}
-        for version, qty, unit, price in ((26, "24", "ชน", "10.00"), (None, "24", "ชน", "10.00"), (28, "2.00", "โหล", "120.00")):
+        for version, qty, unit, price in ((26, "24", "ชน", "10.0000"), (None, "24", "ชน", "10.0000"), (28, "2.00", "โหล", "120.00")):
             self.peers[A]["payload_version"] = version
             self.pending = [_row("CWP-1", "s1")]
             sent = self.run_lease()["jobs"][0]["payload"]["items"][0]

@@ -225,7 +225,7 @@ class Queue(Base):
                            payload_version=7, label="SD-1")
         stored = frappe.db.get_value(documents.JOB, job["job"], "payload")
         old = self.lease(self.office)["jobs"][0]["payload"]["items"]
-        self.assertEqual(old, [{"name": "Tea", "code": "P1", "qty": "24", "unit": "ชน", "unit_price": "10.00", "amount": "240.00",
+        self.assertEqual(old, [{"name": "Tea", "code": "P1", "qty": "24", "unit": "ชน", "unit_price": "10.0000", "amount": "240.00",
                                 "item_mode": "stock_sale"}])
         self.assertEqual(self.lease(self.office)["jobs"][0]["payload"]["items"], old)  # 丢了重发的还是同一份
         self.ack(self.office, job["job"], result="failed", express_docnum=None, error="boom")
