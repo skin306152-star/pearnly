@@ -415,13 +415,15 @@ def run(name):
     if operator_holds(lock_key(lease["system_url"], lease["username"])):
         # 这个 MR.ERP 账号正被代录占着：照旧待写入，每分钟再看（不算失败）；试过的留着次数
         push._set(name, {"status": contracts.QUEUED,
-                         "reason": row.reason if attempt > 1 else mrerp_contracts.ACCOUNT_BUSY})
+                         "reason": row.reason if attempt > 1 else mrerp_contracts.ACCOUNT_BUSY,
+                         "modified": row.modified})  # 同下
         frappe.db.commit()
         return
     from pearnly_core.mrerp.push import recheck  # 连网的共用层只在导入任务里载入（同 `mrerp.push.run`）
 
     if recheck.held(lock_key(lease["system_url"], lease["username"])):  # 同 `mrerp.push.run`：先排着，每分钟再看
-        push._set(name, {"status": contracts.QUEUED, "reason": row.reason if attempt > 1 else ""})
+        push._set(name, {"status": contracts.QUEUED, "reason": row.reason if attempt > 1 else "",
+                         "modified": row.modified})  # 领取时改过的时刻放回：自动再试按它算到没到点
         frappe.db.commit()
         return
     from pearnly_core.mrerp.push.receipt import execute
@@ -443,7 +445,9 @@ def run(name):
     # 撞一次任务就失败，这笔停在「写入中」，15 分钟后被 :func:`poll` 转成结果不明，已写进 MR.ERP 的也要人工核。用尽照旧抛出。
     values = conflicts.retried(_conclude, name, settle(outcome, attempt))
     if values and str(values.get("reason") or "").startswith(mrerp_contracts.UNKNOWN):
-        recheck.note(mark, outcome, book=kept)  # 系统自己先去找几次（:func:`look_again`），找不到才等人
+        if recheck.note(mark, outcome, book=kept):
+            recheck.doubt(lock_key(lease["system_url"], lease["username"]))
+        # 系统自己先去找几次（:func:`look_again`），找不到才等人
     if values and values.get("docnum"):
         request(doc.company, book, doc.customer)  # 写后余额：按这位客户再读一次未收发票
         frappe.db.commit()
@@ -527,6 +531,9 @@ def resolve_unknown(doc, entered, docnum=None) -> None:
                     "content": f"MR.ERP check by {frappe.session.user}: "
                                + (f"entered {values['ledger_docnum']}".strip() if entered else "not entered")
                                + f" (was {before})"}).insert(ignore_permissions=True)
+    from pearnly_core.mrerp.push import recheck
+
+    recheck.settled(recheck.key(frappe.local.site, DOCTYPE, doc.name))
     if entered:
         book = book_row(doc.company, doc.book_key)
         if book:
@@ -641,6 +648,8 @@ def poll():
         return
     from datetime import timedelta
 
+    from pearnly_core.mrerp.push import recheck
+
     from pearnly_erp_portal.collection import push
     from pearnly_erp_portal.mrerp import contracts as mrerp_contracts
 
@@ -662,6 +671,7 @@ def poll():
                         and now.modified and frappe.utils.get_datetime(now.modified) < stale:
                     push._set(row.name, {"status": contracts.FAILED,  # loop-query: 进程死掉的写入中，极少
                                          "reason": f"{mrerp_contracts.UNKNOWN}: ERR_IMPORT_INTERRUPTED"})
+                    recheck.restart(recheck.key(frappe.local.site, DOCTYPE, row.name))
         elif _due(row):
             dispatch(row.name)
     _look_again_later()

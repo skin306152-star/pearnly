@@ -197,6 +197,15 @@ class NotPushedAgainBeforeItIsChecked(unittest.TestCase):
         reader = reader[reader.index("def read_to_settle("):reader.index("def preparation_for_target(")]
         self.assertIn("access.require_connection(doc, actor=actor, enabled=False)", reader)   # 角色与使用名单照旧核
 
+    def test_a_person_who_checked_lets_the_waiting_ones_go(self):
+        """A15 第 4 步：MR.ERP 连列表都读不了时后面的先排着；人核过了就放开。发出后中断、由巡检转成不明的从转的那一刻起算几点去看。"""
+        service = (APP / "push/application/service.py").read_text(encoding="utf-8")
+        settle = service[service.index("\ndef resolve_unknown("):service.index("\ndef cancel_prepared(")]
+        self.assertLess(settle.index("ledger.resolve_unknown("), settle.index("runner.settled(name)"))
+        runner = (APP / "push/mrerp/runner.py").read_text(encoding="utf-8")
+        sweep = runner[runner.index("\ndef sweep("):]
+        self.assertLess(sweep.index("ledger.recover_expired("), sweep.index("mrerp_recheck.restart(_mark(row.name))"))
+
     def test_it_is_looked_at_before_anything_that_could_replace_the_reason_on_the_ticket(self):
         source = (APP / "push/application/service.py").read_text(encoding="utf-8")
         body = source[source.index("def prepare("):]

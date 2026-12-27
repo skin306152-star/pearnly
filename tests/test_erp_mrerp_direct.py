@@ -610,7 +610,10 @@ class SwitchedOn(unittest.TestCase):
                 mock.patch.dict(sys.modules, {"pearnly_erp_portal.mrerp.masters": masters}), \
                 mock.patch.object(sys.modules["pearnly_erp_portal.mrerp"], "masters", masters, create=True):
             doc(ledger_state="held", ledger_target="mrerp", ledger_reason=contracts.UNKNOWN + ": ERR_TECHNICAL")
-            self.assertTrue(push.resolve_unknown(PURCHASE, "PUR-1", True, "  PG691128-000007 "))
+            from pearnly_core.mrerp.push import recheck
+            with mock.patch.object(recheck, "settled") as settled:
+                self.assertTrue(push.resolve_unknown(PURCHASE, "PUR-1", True, "  PG691128-000007 "))
+            settled.assert_called_once_with(recheck.key("erp.test", PURCHASE, "PUR-1"))   # 人核过了：后面排着的不用再等
             saved = DB.table(PURCHASE)["PUR-1"]
             self.assertEqual((saved["ledger_state"], saved["ledger_docnum"], saved["ledger_reason"]),
                              ("written", "PG691128-000007", ""))
@@ -680,8 +683,9 @@ class SwitchedOn(unittest.TestCase):
 
         doc(ledger_state="queued", ledger_target="mrerp")
         outcome = {"status": "unknown", "reason": "x", "menus": {}, "masters": {}, "recheck": {"module": "aptran", "menu": "67", "number": "IV-1"}}
-        with _Module(outcome), mock.patch.object(recheck, "remember") as kept:
+        with _Module(outcome), mock.patch.object(recheck, "remember") as kept, mock.patch.object(recheck, "doubt") as doubt:
             push.run(PURCHASE, "PUR-1", document)
+        self.assertEqual(doubt.call_count, 1)   # 一次交了很多张：第 1 次该看时后面的让一让
         self.assertEqual((kept.call_args.args[0], kept.call_args.args[1]["number"], kept.call_args.kwargs["book"]["key"]),
                          (recheck.key("erp.test", PURCHASE, "PUR-1"), "IV-1", "15:1"))
         self.assertEqual(kept.call_args.kwargs["prepared"]["direction"], "purchase")
@@ -990,7 +994,12 @@ class ConclusionConflict(unittest.TestCase):
         DB.table(PURCHASE)["PUR-1"].update(ledger_state="written", ledger_reason="", ledger_docnum="PG691128-000004")
         doc(name="PUR-2", ledger_state="queued", ledger_target="mrerp", ledger_reason=contracts.IMPORTING,
             ledger_sent_at=NOW - datetime.timedelta(minutes=16))
-        push.poll()
+        from unittest import mock
+
+        from pearnly_core.mrerp.push import recheck
+        with mock.patch.object(recheck, "restart") as restart:
+            push.poll()
+        restart.assert_called_once_with(recheck.key("erp.test", PURCHASE, "PUR-2"))   # 从转成不明的此刻起算几点看
         first, second = DB.table(PURCHASE)["PUR-1"], DB.table(PURCHASE)["PUR-2"]
         self.assertEqual((first["ledger_state"], first["ledger_reason"], first["ledger_docnum"]),
                          ("written", "", "PG691128-000004"))

@@ -123,8 +123,8 @@ class Look(unittest.TestCase):
         self.assertEqual(R.meta_of(SENT, {}), {})
 
     def test_a_list_that_cannot_be_read_is_not_an_answer(self):
-        self.assertEqual(self.look("")[0], {"state": R.UNREADABLE})                           # 空页
-        self.assertEqual(self.look(row("PGIV-9", "107.00"), status=502)[0], {"state": R.UNREADABLE})
+        self.assertEqual(self.look("")[0], {"state": R.DOWN})                           # 空页
+        self.assertEqual(self.look(row("PGIV-9", "107.00"), status=404)[0], {"state": R.DOWN})
         self.assertEqual(self.look(page="กรุณากำหนดการเชื่อมโยง")[0], {"state": R.UNREADABLE})
         self.assertEqual(self.look(error=SessionError("ERR_TECHNICAL", "timeout"))[0], {"state": R.UNREADABLE})
         self.assertEqual(self.look(error=SessionError("NO_SESSION", ""))[0], {"state": R.UNREADABLE})   # 会话已不在：不登录
@@ -135,42 +135,94 @@ class Look(unittest.TestCase):
 
     DOWN = SessionError("ERR_TECHNICAL", "timeout", temporary=True)
 
+    def seen(self, now, step=0, at=0, early=False, **what):
+        """这一次看到 ``what`` 以后，后面的单此刻排不排。"""
+        self.look(**what, entry={"at": at, "step": step, **({"early": True} if early else {})}, now=now)
+        return R.held(self.account, now=now)
+
     def test_a_list_mrerp_cannot_give_holds_what_comes_after_until_the_third_look(self):
         """用户 12-27 夜定（第 4 步）：列表读不了 → 同一账号后面的单排着 → 最多到第 3 次回查放开；不是锁，没人去看也自己过期。"""
-        for broken in ({"error": self.DOWN}, {"listing": ""}, {"page": "", "listing": row("PGIV-9", "107.00")}, {"listing": row("PGIV-9", "107.00"), "status": 404}):
+        form = R.sent_of("stktranmod", 5, "ST-1")
+        for broken in ({"error": self.DOWN}, {"listing": ""}, {"page": ""}, {"listing": row("PGIV-9", "107.00"), "status": 404},
+                       {"sent": form, "page": "alert('Error : x')"}, {"sent": R.sent_of("stktrant", 5, "ST-1"), "listing": ""}):
             self.store.clear()
             self.assertFalse(R.held(self.account))
-            self.look(**broken)
+            self.assertEqual(self.look(**broken)[0]["state"], R.DOWN)
             self.assertTrue(R.held(self.account), broken)
             self.assertFalse(R.held(lock_key(LEASE["system_url"], "other")))
             self.assertEqual(self.store.ttl, 1260 - 60)
             self.store.ttl = "kept"
-            self.look(**broken, entry={"at": 0, "step": 1}, now=360)
-            self.assertEqual((R.held(self.account), self.store.ttl), (True, "kept"))       # 已经排着的不延长
-            self.look(**broken, entry={"at": 0, "step": 2}, now=1260)
-            self.assertFalse(R.held(self.account), broken)
-        self.look(error=self.DOWN, now=1300)                                                    # 第一次去看就已经过了那个点：不再排
-        self.assertFalse(R.held(self.account))
+            self.assertTrue(self.seen(360, 1, **broken))
+            self.assertTrue(self.seen(900, 2, early=True, **broken))
+            self.assertFalse(self.seen(1260, 2, **broken), broken)
+        self.assertFalse(self.seen(1300, **broken))                                             # 第一次去看就已经过了那个点：不再排
+        self.assertEqual(self.look('<p id="nodata">No Data</p>', page='<p id="nodata">No Data</p>', sent=form)[0], {"state": R.ABSENT})
+
+    def test_documents_that_became_unknown_in_the_same_round_do_not_extend_it(self):
+        self.assertTrue(self.seen(60, error=self.DOWN))
+        self.assertTrue(self.seen(960, at=900, error=self.DOWN))                                # 已在途的第二张，第 15 分钟不明
+        self.assertFalse(self.seen(1260, 2, error=self.DOWN))
+        self.assertFalse(self.seen(1270, 1, at=900, error=self.DOWN))                           # 这一轮到点了：第二张再看不到也不重新排
+        self.assertTrue(self.seen(1400, at=1340, error=self.DOWN))                              # 放开以后发出去的又不明：新的一轮
 
     def test_a_list_that_reads_again_lets_them_go_at_once(self):
         for listing in ('<p id="nodata">No Data</p>', row("PGIV-9", "107.00"), row("PGIV-9", "999.00")):
-            self.look(error=self.DOWN)
-            self.assertTrue(R.held(self.account))
-            self.look(listing, entry={"at": 0, "step": 1}, now=360)
-            self.assertFalse(R.held(self.account), listing)
+            self.assertTrue(self.seen(60, error=self.DOWN))
+            self.assertFalse(self.seen(240, 1, early=True, listing=listing), listing)
 
-    def test_not_being_able_to_look_is_not_mrerp_being_down(self):
-        gone = (SessionError("ERR_NO_SESSION", ""), SessionError("ERR_AUTH", ""), SessionError("ERR_ACCOUNT_IN_USE", ""), RuntimeError("x"))
-        for error in gone:
-            self.look(error=error)
-            self.assertFalse(R.held(self.account), error)
-        self.look(page="กรุณากำหนดการเชื่อมโยง")
-        self.assertFalse(R.held(self.account))
-        self.look(error=self.DOWN)
-        self.look(error=account.Marked())                                                      # 没去看：排着的照旧
+    def test_while_they_wait_the_list_is_tried_every_three_minutes_without_using_up_a_turn(self):
+        name = R.key("s1", "Purchase Document", "P1")
+        R.note(name, {"status": "unknown", "recheck": SENT}, now=0)
+        R.after(name, R.due(name, now=60), R.DOWN, now=60)
+        self.assertIsNone(R.due(name, now=239))
+        entry = R.due(name, now=240)
+        self.assertEqual((entry["early"], entry["step"]), (True, 1))
+        R.after(name, entry, R.DOWN, now=240)
+        self.assertEqual((R.due(name, now=300), R.due(name, now=360).get("early"), R.due(name, now=360)["step"]), (None, None, 1))
+        R.after(name, R.due(name, now=420), R.ABSENT, now=420)
+        self.assertIsNone(R.due(name, now=1259))
+        self.assertEqual(R.due(name, now=1260)["step"], 2)
+
+    def test_what_comes_after_gives_way_to_the_first_look(self):
+        """一次交了很多张：去看的任务排在它们后面，不让就一张接一张都发完了。"""
+        R.doubt(self.account, now=0)
+        self.assertEqual([R.held(self.account, now=at) for at in (0, 59, 60)], [False, False, True])
+        self.assertEqual(self.store.ttl, 60 + R.YIELD)
+        self.assertFalse(self.seen(90, error=SessionError("ERR_NO_SESSION", "")))                # 看过了，说不上坏没坏：不再让
+        R.doubt(self.account, now=0)
+        self.assertTrue(self.seen(90, error=self.DOWN))
+
+    def test_a_person_who_checked_in_mrerp_lets_them_go(self):
+        name = R.key("s1", "Purchase Document", "P1")
+        R.note(name, {"status": "unknown", "recheck": SENT}, now=0)
+        entry = R.due(name, now=60)
+        with mock.patch.object(account, "use", side_effect=self.DOWN):
+            R.after(name, entry, R.look(LEASE, "15:1", entry, now=60)["state"], now=60)
         self.assertTrue(R.held(self.account))
+        self.assertNotIn("mrerp|", json.dumps(self.store))                                       # 用户名不进存着的东西
+        R.settled(name)
+        self.assertEqual((R.held(self.account), self.store), (False, {}))
+        R.settled(name)
+
+    def test_not_being_able_to_look_changes_nothing(self):
+        cannot = [{"error": error} for error in (SessionError("ERR_NO_SESSION", ""), SessionError("ERR_AUTH", ""), SessionError("ERR_ACCOUNT_IN_USE", ""),
+                                                 RuntimeError("x"), account.Marked())] + [{"page": "กรุณากำหนดการเชื่อมโยง"}]
+        for what in cannot:
+            self.assertFalse(self.seen(60, **what), what)
+        self.seen(60, error=self.DOWN)
+        for what in cannot:
+            self.assertTrue(self.seen(360, 1, **what), what)
+        self.assertFalse(self.seen(1260, 2, **cannot[0]))                                        # 到了第 3 次，看不看得成都放开
         with mock.patch.object(session_cache, "_store", side_effect=RuntimeError("no redis")):
             self.assertFalse(R.held(self.account))
+
+    def test_an_interrupted_import_counts_from_when_it_was_found_out(self):
+        name = R.key("s1", "Purchase Document", "P1")
+        R.remember(name, SENT, now=0)
+        R.restart(name, now=900)
+        self.assertEqual((R.due(name, now=959), R.due(name, now=960)["at"]), (None, 900))
+        R.restart("nothing")
+
 
 
 if __name__ == "__main__":

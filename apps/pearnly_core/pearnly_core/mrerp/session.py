@@ -31,6 +31,7 @@ _LOGIN_BOUNCE = ("checklogin", "/login/index", "/login/?", "/login.php", "/index
 # 同一账号在别处登录后，本会话再访问任何页，MR.ERP（`component/php/checkuseruse.php`）先 alert 这句再跳 logoutkick.php：
 # 认出它 = 被踢（不是会话过期）。过期 / 没登录是另一句「กรุณา Login เข้าสู่ระบบ」，那种可以重新登录。
 KICKED_TEXT = "มีผู้ Login ซ้ำ"
+DATABASE_DOWN = "Connect Database Server Error"  # MR.ERP 连不上自己的数据库：照样回 200，页面只有这一句（`connectdb/connect.php`）
 NO_SESSION = "ERR_NO_SESSION"  # 不许登录（:attr:`MrErpSession.may_login`）而缓存里没有能用的会话
 _IDUS = (re.compile(r"<input[^>]*\bname=[\"']idus[\"'][^>]*\bvalue=[\"'](\d+)[\"']", re.IGNORECASE),
          re.compile(r"<input[^>]*\bvalue=[\"'](\d+)[\"'][^>]*\bname=[\"']idus[\"']", re.IGNORECASE))
@@ -119,6 +120,8 @@ class MrErpSession:
             raise SessionError("ERR_TECHNICAL", f"{method} {path}: {type(exc).__name__}", temporary=_lost(exc)) from None
         if response.status_code >= 500:
             raise SessionError("ERR_TECHNICAL", f"{method} {path}: status {response.status_code}", temporary=True)
+        if DATABASE_DOWN in (response.text or "")[:4000]:
+            raise SessionError("ERR_TECHNICAL", f"{method} {path}: MR.ERP cannot reach its database", temporary=True)
         if KICKED_TEXT in (response.text or "")[:4000]:
             self.kicked, self._logged_in, self._selected = True, False, False
             raise SessionError("ERR_ACCOUNT_IN_USE", f"{method} {path}: signed in elsewhere")
@@ -213,6 +216,8 @@ class MrErpSession:
             raise SessionError("ERR_AUTH", "credentials rejected on mainmenu")
         probe_page = self._send("GET", probe, headers={"Referer": f"{self.base}/login/mainmenu.php"})
         idus = scrape_idus(probe_page.text, response.text)
+        if not idus and not (probe_page.text or "").strip():  # 空页是 MR.ERP 坏了，不是没登录（那会跳回登录页）
+            raise SessionError("ERR_TECHNICAL", "empty page after selecting an account set", temporary=True)
         if not idus:
             raise SessionError("ERR_AUTH", "cannot find idus after selecting an account set")
         self.idus, self._selected = idus, True

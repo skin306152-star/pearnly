@@ -456,6 +456,7 @@ def run(doctype, name, document, link=None):
     if values and str(values.get("ledger_reason") or "").startswith(contracts.UNKNOWN):
         if outcome.get("recheck"):
             remember(outcome["recheck"])  # 系统自己先去找几次（:func:`look_again`），找不到才等人；从此刻重新算几点去
+            recheck.doubt(lock_key(lease["system_url"], lease["username"]))
         return
     _landed(doctype, name, values, outcome, prepared, book, company, link)
 
@@ -658,6 +659,9 @@ def resolve_unknown(doctype, name, entered, docnum=None) -> bool:
     _set(doctype, name, {**values, "ledger_needed": None})
     _audit(doctype, name, row.ledger_reason, values)
     frappe.db.commit()
+    from pearnly_core.mrerp.push import recheck
+
+    recheck.settled(recheck.key(frappe.local.site, doctype, name))
     if entered:
         from pearnly_erp_portal.mrerp import masters  # 同 :func:`run`
 
@@ -854,6 +858,9 @@ def _interrupted(doctype, name, stale):
             or not row.ledger_sent_at or frappe.utils.get_datetime(row.ledger_sent_at) >= stale:
         return False
     _set(doctype, name, {"ledger_state": express_contracts.HELD, "ledger_reason": f"{contracts.UNKNOWN}: ERR_IMPORT_INTERRUPTED"})
+    from pearnly_core.mrerp.push import recheck
+
+    recheck.restart(recheck.key(frappe.local.site, doctype, name))
     return True
 
 

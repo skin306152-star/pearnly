@@ -96,6 +96,7 @@ def sweep():
         ledger.recover_expired(row.name, context=_context(row),
                                adapter=ledger.trusted_adapter_context(row.connection, OWNER, 0))
         frappe.db.commit()
+        mrerp_recheck.restart(_mark(row.name))
     recheck.sweep()  # 电脑领走后没了回执、又没有别的电脑来领单的 Express 票（12-24）
     for connection in frappe.db.sql_list("""SELECT DISTINCT connection FROM `tabCowork Push Record`
             WHERE status='pending' AND COALESCE(result_unknown,0)=0"""):
@@ -167,7 +168,9 @@ def run(record):
         logger.error("[mrerp-push] outcome of %s not recorded after retries: status=%s docnum=%s", record,
                      outcome.get("status"), outcome.get("docnum") or "")
         return
-    mrerp_recheck.note(_mark(record), outcome, **kept)  # 结果不明的系统自己先去找几次（:func:`look_again`），找不到才等人
+    if mrerp_recheck.note(_mark(record), outcome, **kept):
+        mrerp_recheck.doubt(lock_key(system_url, secrets.get("username") or ""))
+    # 结果不明的系统自己先去找几次（:func:`look_again`），找不到才等人
     if outcome.get("again"):
         return  # 连不上 / 账号正忙：同连接的下一条这会儿也一样，不接着试，由 :func:`tick` 每分钟排
     dispatch_next(row.connection)
@@ -280,6 +283,11 @@ def release_kick(connection, workspace, client=None):
     username = secrets.get("username") or ""
     system_url = (loaded.endpoint.get("config") or {}).get("system_url") or ""
     return bool(username) and account_kick.clear(lock_key(system_url, username))
+
+
+def settled(record):
+    """人刚在 MR.ERP 里核过这一条：因它排着的不用再等（`recheck.settled`，同 ERP）。"""
+    mrerp_recheck.settled(_mark(record))
 
 
 def account_busy(system_url, username):

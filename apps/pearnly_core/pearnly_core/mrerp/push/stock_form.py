@@ -393,6 +393,15 @@ def _run(session, entry, comidyear, seldb, state, today) -> Dict[str, Any]:
 
 
 def _read_back(session, module, idmenu, docnum, home) -> Optional[str]:
+    return listed(search_page(session, module, idmenu, docnum, home), docnum)
+
+
+def page_reads(page: str) -> bool:
+    """列表读得了：有单，或写着没有。都没有的是 MR.ERP 没给出列表（空页、只有一句报错）。"""
+    return bool(_DETAIL.search(page or "")) or 'id="nodata"' in (page or "")
+
+
+def search_page(session, module, idmenu, docnum, home) -> str:
     """按完整单号在这个菜单的列表里找：调拨走 ``showdata.php``，调整的列表页本身按 ``searchdata`` 出（不分页）。"""
     base = session.base
     page = session.request("GET", f"{module}/allview.php", params={"idmenu": idmenu}, headers=home).text or ""
@@ -404,8 +413,8 @@ def _read_back(session, module, idmenu, docnum, home) -> Optional[str]:
     else:
         page = session.request("GET", f"{module}/allview.php", params={"searchdata": docnum},
                                headers={"Referer": f"{base}/{module}/allview.php?idmenu={idmenu}"}).text or ""
-    return listed(page, docnum)
+    return page
 
 
 __all__ = ["ADJUST", "MODULES", "TRANSFER", "execute", "be_date", "check", "form_fields", "hidden_values", "ids", "listed",
-           "menus_of", "merged_lines", "period_problem", "saved_problem"]
+           "menus_of", "merged_lines", "page_reads", "period_problem", "saved_problem", "search_page"]

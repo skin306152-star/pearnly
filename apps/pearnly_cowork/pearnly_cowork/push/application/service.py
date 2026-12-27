@@ -1596,7 +1596,9 @@ def resolve_unknown(name, entered, docnum=None):
     history = storage.read(row.history, for_update=True)
     doc = frappe.get_doc("Cowork Push Record", name, for_update=True)
     context = _context(history, loaded, doc.account_key)
-    return _view(ledger.resolve_unknown(name, context=context, entered=entered, docnum=docnum))
+    done = ledger.resolve_unknown(name, context=context, entered=entered, docnum=docnum)
+    runner.settled(name)
+    return _view(done)
 
 
 def cancel_prepared(name, expected_revision):

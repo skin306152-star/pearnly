@@ -600,12 +600,13 @@ class SwitchedOn(unittest.TestCase):
 
         from pearnly_core.mrerp.push import recheck
 
-        collection(cash="100.00", status=contracts.QUEUED)
+        before = NOW - datetime.timedelta(minutes=3)
+        collection(cash="100.00", status=contracts.QUEUED, modified=before)
         with _network(), _execute({"status": "success", "docnum": "FR1", "menus": {}, "masters": {}}) as calls:
             with mock.patch.object(recheck, "held", return_value=True):
                 ledger.run("COL261116-AB12")
             saved = DB.table("ERP Collection")["COL261116-AB12"]
-            self.assertEqual((saved["status"], saved["reason"], calls), (contracts.QUEUED, "", []))
+            self.assertEqual((saved["status"], saved["reason"], saved["modified"], calls), (contracts.QUEUED, "", before, []))   # 时刻不动：自动再试按它算
             with mock.patch.object(recheck, "held", return_value=False):
                 ledger.run("COL261116-AB12")
         self.assertEqual((DB.table("ERP Collection")["COL261116-AB12"]["status"], len(calls)), (contracts.WRITTEN, 1))
@@ -647,7 +648,10 @@ class SwitchedOn(unittest.TestCase):
             doc = collection(cash="100.00", status=contracts.FAILED, reason=mrerp_contracts.UNKNOWN + ": ERR_TECHNICAL")
             self.assertTrue(ledger.unknown(doc))
             ENQUEUED.clear()
-            ledger.resolve_unknown(doc, True, "FR1128-COL1")
+            from pearnly_core.mrerp.push import recheck
+            with mock.patch.object(recheck, "settled") as settled:
+                ledger.resolve_unknown(doc, True, "FR1128-COL1")
+            self.assertTrue(settled.call_args.args[0].endswith("COL261116-AB12"))
             saved = DB.table("ERP Collection")["COL261116-AB12"]
             self.assertEqual((saved["status"], saved["docnum"], saved["reason"]), (contracts.WRITTEN, "FR1128-COL1", ""))
             self.assertEqual(ENQUEUED[-1][0], "pearnly_erp_portal.collection.mrerp.run_read")  # 写后按客户重读
@@ -845,7 +849,12 @@ class ConclusionConflict(unittest.TestCase):
         DB.stale[("ERP Collection", "COL261116-AB12")] = dict(DB.table("ERP Collection")["COL261116-AB12"])
         DB.table("ERP Collection")["COL261116-AB12"].update(status=contracts.WRITTEN, reason="", docnum="FR4")
         collection(name="COL6", status=contracts.WRITING, reason="mrerp.importing", modified=old)
-        ledger.poll()
+        from unittest import mock
+
+        from pearnly_core.mrerp.push import recheck
+        with mock.patch.object(recheck, "restart") as restart:
+            ledger.poll()
+        self.assertTrue(restart.call_args.args[0].endswith("COL6"))
         first, second = DB.table("ERP Collection")["COL261116-AB12"], DB.table("ERP Collection")["COL6"]
         self.assertEqual((first["status"], first["docnum"]), (contracts.WRITTEN, "FR4"))
         self.assertEqual((second["status"], second["reason"]), (contracts.FAILED, "mrerp.result_unknown: ERR_IMPORT_INTERRUPTED"))

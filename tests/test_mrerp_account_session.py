@@ -144,6 +144,27 @@ class WarmProbe(_StateRedis):
         self.assertEqual(len(self.logins(site)), 1)
         self.assertEqual(self.cached(), {})  # 丢掉，下次照常判
 
+    def test_mrerp_without_its_database_is_down_not_signed_out(self):
+        """MR.ERP 连不上自己的数据库时照样回 200：不当成会话过期（那会丢掉还能用的会话，下一次重新登录把会计踢下线），当连不上。"""
+        from pearnly_core.mrerp import account
+        from pearnly_core.mrerp.session import SessionError
+
+        site = self.pushed()
+        for text in ("Connect Database Server Error : Too many connections", ""):
+            def broken(session, method, url, _text=text, **kwargs):
+                r = site(session, method, url, **kwargs)
+                if "formupload" in url or (_text and "mainmenu" in url):
+                    r._content = _text.encode()
+                return r
+
+            broken.calls = site.calls
+            with self.subTest(text=text), site_calls(broken), self.assertRaises(SessionError) as caught:
+                with account.use(LEASE["system_url"], LEASE["username"], LEASE["password"], manual=False, lock_wait=1, login=False) as session:
+                    session.select("15", "1")
+            self.assertEqual((caught.exception.code, caught.exception.temporary), ("ERR_TECHNICAL", True))
+            self.assertEqual(list(self.cached().values()), ["abc"])       # 会话还留着
+        self.assertEqual(len(self.logins(site)), 1)
+
     def test_a_marked_account_is_not_probed(self):
         site = self.pushed()
         self.kick.mark(self.account())
