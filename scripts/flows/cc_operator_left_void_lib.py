@@ -135,11 +135,12 @@ found = api.precheck(frappe.db.get_value(tasks.DOCTYPE, {params["task"]!r}, "com
 """
     halted = lab.python(site, f"""
 from pearnly_core.express_operator import tasks
+from pearnly_core.transaction import conflicts
 frappe.set_user({_user(params["product"])!r})
-tasks.push_control({params["task"]!r}, "stop", [])
+conflicts.attempt(tasks.push_control, {params["task"]!r}, "stop", [])  # 同页面接口：撞上后台收尾整笔重来
 frappe.db.commit()
 rows = [[r.state, r.reason] for r in frappe.get_doc(tasks.DOCTYPE, {params["task"]!r}).documents]
-tasks.resume({params["task"]!r})
+conflicts.attempt(tasks.resume, {params["task"]!r})
 frappe.db.commit()
 print(json.dumps({{"stopped": rows}}))
 """)

@@ -828,6 +828,7 @@ def _resubmit(doc, rows, answers=None, again=(), by="", more=0, sent=None, idle=
         row.handed_by = by  # 留给后台接着交的那几张也记：是同一次点的
     held = _held(doc.name)
     given = {row.doc_id: (answers or {}).get(row.doc_id) or (held.get(row.doc_id) or {}).get("answers") or [] for row in rows}
+    given = _take_voids(doc, rows, given)  # 要在留给后台之前：留着的答案里不能混着【作废】，后台交时从行上带
     again = {*map(str, again or ()), *(row.doc_id for row in rows if (held.get(row.doc_id) or {}).get("again"))}
     rows, later = first_batch(rows)
     if later:
@@ -839,15 +840,7 @@ def _resubmit(doc, rows, answers=None, again=(), by="", more=0, sent=None, idle=
     listed = [row.doc_id for row in rows if row.doc_id in again]
     if listed:
         batch["again"] = listed
-    kept = {row.doc_id: pending for row in rows for pending in (_void_pending(row),) if pending}
-    if kept or any(isinstance(item, dict) and item.get("kind") == contracts.OPERATOR_VOID for given in (answers or {}).values() for item in given or ()):
-        from pearnly_core.express_operator import left_empty
-
-        answers, void = left_empty.take(doc.company, answers, doc.name, kept)  # 点了【作废】的：不记成选择
-        for row in rows:  # 交出去会放掉停着的那件、回执随之找不到：先记在行上，回执说清了才清（:func:`_refresh`），再交都带着
-            row.void_pending = frappe.as_json(void[row.doc_id]) if row.doc_id in void else None
-        if void:
-            batch["void"] = void
+    batch.update(_voiding(rows))
     # 重交在页面（继续 / 中途作答）或后台（收尾）里发生，不在工具调用里：进任务的对话再交，与开始卡出题、写入计划判定同一口径
     # （否则按网页口径重新准备，开始卡上答的收入科目等引导口径的答案被连接默认值顶掉）
     with guided.within(doc.session_id or ""):
@@ -871,6 +864,27 @@ def _resubmit(doc, rows, answers=None, again=(), by="", more=0, sent=None, idle=
 def _idle(results) -> set:
     """这次交了、产品说在等电脑的：没有写账件，单据停在那儿、电脑好了会照直写写出去（:func:`_reclaim`）。"""
     return {str(doc_id) for doc_id, result in results.items() if str(result.get("status") or "") == WAITING_FOR_CC}
+
+
+def _take_voids(doc, rows, given) -> dict:
+    """点了【作废】的答案从交给产品的答案里取走（产品不认这一题，留着会整批拒）、记在各自那一行上；回其余的答案。
+    交出去会放掉停着的那件、回执随之找不到：先记在行上，回执说清了才清（:func:`_refresh`），再交都带着（:func:`_voiding`）。"""
+    kept = {row.doc_id: pending for row in rows for pending in (_void_pending(row),) if pending}
+    if not kept and not any(isinstance(item, dict) and item.get("kind") == contracts.OPERATOR_VOID for listed in given.values() for item in listed or ()):
+        return given
+    from pearnly_core.express_operator import left_empty
+
+    given, void = left_empty.take(doc.company, given, doc.name, kept)
+    for row in rows:
+        row.void_pending = frappe.as_json(void[row.doc_id]) if row.doc_id in void else None
+    return given
+
+
+def _voiding(rows) -> dict:
+    """这次交的几张里要先作废空单头的：``{"void": {单: {"docnum", "computer"}}}``，没有回空。当场交的与后台接着交的都带，
+    少带一次那台电脑就会另录一张、空单还留着。"""
+    void = {row.doc_id: pending for row in rows for pending in (_void_pending(row),) if pending}
+    return {"void": void} if void else {}
 
 
 def _out(results) -> set:
@@ -997,9 +1011,10 @@ def _hand_part(doc, batch, held, before) -> dict:
 
     def submit(ids):
         again = [doc_id for doc_id in ids if (held.get(doc_id) or {}).get("again")]
+        voiding = _voiding([row for row in doc.get("documents") or [] if row.doc_id in ids])
         found = products.submit(
             doc.company, ids, {"id": doc.name, "total": len(doc.get("documents") or []), "offset": before + batch.index(ids[0]), "start_at": 0,
-                               "task": doc.name, **({"again": again} if again else {})}, doc.computer or "",
+                               "task": doc.name, **({"again": again} if again else {}), **voiding}, doc.computer or "",
             {doc_id: held[doc_id]["answers"] for doc_id in ids if (held.get(doc_id) or {}).get("answers")})
         return {str(r.get("doc_id")): r for r in found}
 

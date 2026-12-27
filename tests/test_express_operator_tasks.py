@@ -466,6 +466,7 @@ class TaskTests(unittest.TestCase):
             (company, list(ids), batch, computer, answers)) or [{"doc_id": i, **self.result} for i in ids]
         self.tasks.answer(name, "h1", [{"kind": "operator_void", "subject": "RR0000045", "value": "void", "label": ""}])
         self.assertEqual(self.submitted[-1][2]["void"], {"h1": self.LEFT})
+        self.assertEqual(self.submitted[-1][4], {"h1": []})   # 产品不认这一题：混在答案里会整批拒「没有记下」（12-27 流程 left-void）
         self.voids, self.result = {}, {"status": "sent"}
         return name
 

@@ -1661,6 +1661,24 @@ class HandsInByBatches(Base):
         self.assertEqual(sorted(i for ids, _batch, _answers in self.submitted for i in ids), self.ids)
         self.assertEqual(sum(1 for ids, _batch, answers in self.submitted for i in ids if answers.get(i)), 450)
 
+    def test_a_void_picked_on_a_document_handed_in_later_goes_with_it_and_not_among_the_answers(self):
+        # 一次答完的超过一批：留给后台交的那几张也要带着要作废的单号，否则那台电脑另录一张、空单头留在 Express 里（12-27）
+        api.hand_in("CO-1", self.task, self.ids)
+        self.finish_handing()
+        for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents:
+            row.state, row.reason = "not_done", "[OPERATOR_PARTIAL_SAVED] RR" + row.doc_id
+        STATE["hooks"]["pearnly_express_operator"]["left_empty"] = "p.left"
+        STATE["attrs"]["p.left"] = lambda company, ids: {i: {"docnum": "RR" + i, "computer": "PC-1", "batch": self.task} for i in ids}
+        self.submitted.clear()
+        account = {"kind": "account", "subject": "x", "value": "Y"}
+        api.task_answer_many(self.task, {i: [{"kind": "operator_void", "subject": "RR" + i, "value": "void"}, account] for i in self.ids})
+        self.assertEqual(len(self.waiting()), 250)
+        self.finish_handing()
+        void = {doc_id: found for _ids, batch, _answers in self.submitted for doc_id, found in (batch.get("void") or {}).items()}
+        self.assertEqual(void, {i: {"docnum": "RR" + i, "computer": "PC-1"} for i in self.ids})
+        self.assertTrue(all(set(batch["void"]) == set(ids) for ids, batch, _answers in self.submitted))
+        self.assertEqual({doc_id: rows for _ids, _batch, answers in self.submitted for doc_id, rows in answers.items()}, {i: [account] for i in self.ids})
+
     def test_a_document_deleted_while_it_waits_does_not_hold_up_the_ones_behind_it(self):
         api.hand_in("CO-1", self.task, self.ids)
         self.refusing(ValidationError_("gone"))
