@@ -24,13 +24,14 @@ def prepare(lab, manifest):
     company, tag = dataset_company(manifest), uuid.uuid4().hex[:8]
     lab.set_fields(manifest["site"], "ERP Company", company, {"express_enabled": 0})
     return {**lab.python(manifest["site"], f"""
-from pearnly_erp_portal.masters import company as companies
+from pearnly_erp_portal.masters import company as companies, customers
 from pearnly_erp_portal.purchasing import suppliers
 frappe.set_user("admin@erp.regression")
 companies.set_active_company({company!r})
 made = suppliers.create_supplier(supplier_name="flow draft {tag}")["name"]
+buyer = customers.create_customer(customer_name="flow draft {tag}")["name"]
 frappe.db.commit()
-print(json.dumps({{"supplier": made}}))
+print(json.dumps({{"supplier": made, "customer": buyer}}))
 """), "tag": tag, "company": company, "cases": []}
 
 
@@ -41,7 +42,8 @@ const box=()=>until(()=>all('.modal.show').find(m=>m.querySelector('.file-upload
 const files=page=>[...page.querySelectorAll('[data-fieldname="attachment_list"] .list-row-container')].filter(r=>!r.querySelector('.list-row-head')).length;
 const rows=page=>{const lines=page.querySelector('[data-fieldname="lines"]'); const of=n=>[...lines.querySelectorAll(`[data-fieldname="${n}"] input`)].map(i=>i.value);
   return {names:of('entry_choice'),qty:of('qty').map(Number),price:of('unit_price').map(v=>Number(String(v).replace(/,/g,'')))};};
-const seen=page=>({...rows(page),paid:page.querySelector('[data-fieldname="is_paid"] input').checked,no:page.querySelector('[data-fieldname="doc_no"] input')?.value,files:files(page),kept:kept(),route:frappe.get_route().join('/')});
+const by_hand=async()=>{const way=await until(()=>window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.entry_manual).pop(),20000); await way.set_value('entry_manual',1); await idle();};
+const seen=page=>({...rows(page),paid:page.querySelector('[data-fieldname="is_paid"] input').checked,no:page.querySelector('[data-fieldname="doc_no"] input, [data-fieldname="doc_no"] textarea')?.value,files:files(page),kept:kept(),route:frappe.get_route().join('/')});
 """
 
 
@@ -49,12 +51,12 @@ def _steps(kind, params):
     route, _doctype, _line, stock = PAGES[kind]
     tag = params["tag"]
     head = {"is_paid": 0, "doc_kind": "receipt" if kind == "sales" else "purchase_invoice",
-            **({"supplier": params["supplier"], "supplier_name": f"flow draft {tag}", "doc_no": f"DR-{tag}"} if kind == "purchase" else {"address": f"addr {tag}"})}
+            **({"supplier": params["supplier"], "supplier_name": f"flow draft {tag}", "doc_no": f"DR-{tag}"} if kind == "purchase" else {"customer": params["customer"], "buyer_name": f"flow draft {tag}", "party_type": "company"})}
     ready = f"const page=await until(()=>frappe.get_route()[1]==='new'&&pageOf('{route}')&&pageOf('{route}').querySelector('[data-fieldname=\"lines\"]')&&pageOf('{route}'),25000); if(!page) return {{error:'no form',route:frappe.get_route()}}; await idle(); await sleep(1200); await idle();"
     return [
         {"name": f"{kind} 填好附图再拍", "shot": True, "js": HEAD + f"""
 window.__fgs.length=0; frappe.set_route('{route}','new'); {ready}
-const way=await until(()=>window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.entry_manual).pop(),20000); await way.set_value('entry_manual',1); await idle();
+await by_hand();
 const form=window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.add_line).pop(); await form.set_values({js_value(head)}); await idle();
 const lines=()=>window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.{stock}&&f.fields_dict.qty&&document.contains(f.wrapper[0]||f.wrapper));
 await lines()[0].set_values({{description:'line A {tag}',qty:3,unit_price:100,{stock}:0}}); form.fields_dict.add_line.$input.trigger('click'); await until(()=>lines().length===2,8000); await idle();
@@ -77,7 +79,7 @@ drop.click(); const ask=await until(()=>all('.modal.show .btn-primary')[0],8000)
 const out={{back:seen(page)}}; all('.page-head .primary-action, .page-head .btn-primary',page)[0].click();
 out.submitted=!!await until(()=>frappe.get_route()[1]&&frappe.get_route()[1]!=='new',40000); await idle(); out.msg=msg(); out.left=kept(); out.doc=frappe.get_route()[1]; return out;"""},
         {"name": f"{kind} 再开新建，取消拍照", "js": HEAD + f"""
-frappe.set_route('{route}'); await until(()=>frappe.get_route().length===1,15000); await idle(); frappe.set_route('{route}','new'); {ready} const out={{fresh:seen(page)}};
+frappe.set_route('{route}'); await until(()=>frappe.get_route().length===1,15000); await idle(); window.__fgs.length=0; frappe.set_route('{route}','new'); {ready} const out={{fresh:seen(page)}}; await by_hand();
 button(page,'upload').click(); const up=await box(); await sleep(400); out.open=kept(); $(up).modal('hide'); await sleep(900); out.closed=kept(); return out;"""},
         {"name": f"{kind} 取消后重载", "wait_ms": 6000, "js": RELOAD},
         {"name": f"{kind} 不填", "js": HEAD + ready + "return seen(page);"},
