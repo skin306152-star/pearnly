@@ -48,9 +48,10 @@ def _module(name, **attrs):
 CALLS = {"intake": [], "push": [], "record": [], "update": []}
 for package in ("pearnly_cowork", "pearnly_cowork.assistant", "pearnly_cowork.history", "pearnly_cowork.push", "pearnly_cowork.push.application"):
     _module(package)
+STOPS = {}     # 票 → 推送前票面停在哪的原因码（`push.application.service.face_stop` 的替身）
 EXPENSED = []  # 税额并进成本的票（`push.application.service.expensed_vat_reader` 的替身）
 sys.modules["pearnly_cowork.push.application"].service = _module(
-    "pearnly_cowork.push.application.service", expensed_vat_reader=lambda: lambda doc, fields, direction: str(doc.get("name")) in EXPENSED)
+    "pearnly_cowork.push.application.service", face_stop=lambda doc, adapter="": STOPS.get(str(doc.get("name")), ""), expensed_vat_reader=lambda: lambda doc, fields, direction: str(doc.get("name")) in EXPENSED)
 # 推送结果不明的判法（同 `push.lifecycle.result_unknown`：manual + 结果不明原因）
 _module("pearnly_cowork.push.lifecycle", result_unknown=lambda status, reason: status == "manual" and "UNKNOWN" in str(reason))
 sys.modules["pearnly_cowork.push"].lifecycle = sys.modules["pearnly_cowork.push.lifecycle"]
@@ -225,6 +226,16 @@ class Walk(Base):
                          ("ISUZU", "107.00", "50"))
         self.docs["H1"]["pages"][0]["fields"]["direction"] = "sales"
         self.assertEqual(G.review(CTX, ["H1"])["rows"][0]["face"]["party_name"], "Us")
+
+    def test_a_ticket_the_push_stops_on_for_want_of_a_party_marks_that_cell(self):
+        """A10（12-28）：缺供应商的，卡上「供应商」那格标着、可填，这一张先不写；别的原因、已写明的不多标。"""
+        self.addCleanup(STOPS.clear)
+        for reason, blocked in (("low_confidence:supplier_missing", ["party_name"]), ("low_confidence:customer_missing,invoice_no_missing", ["party_name"]),
+                                ("amounts_not_consistent", []), ("", [])):
+            STOPS["H1"] = reason
+            [row] = G.review(CTX, ["H1"])["rows"]
+            self.assertEqual(row["blocking"], blocked, reason)
+            self.assertIn("party_name", row["editable"])
 
     def test_vat_that_goes_into_the_cost_is_shown_as_what_will_be_written(self):
         # 12-23：卡上税额 7.00、写进去 0；ERP 一直显示要写的数

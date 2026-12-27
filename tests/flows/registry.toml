@@ -5018,6 +5018,24 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.fill-missing"
+title = "ERP 版 CC 直写采购引导：缺供应商、单号的票在复核卡上补齐 → 接着出题 → 写入（A10，12-28）"
+module = "scripts/flows/erp_cc_guide_fill_missing.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/write_precheck/contracts.py",
+  "apps/pearnly_core/pearnly_core/write_precheck/review.py",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+]
+
+[[flow]]
 id = "erp.cc.guide.review-printed"
 title = "ERP 版 CC 直写采购引导：票面合计读错 → 复核卡标出、先不能写入 → 改对票面合计 → 写入（D-23，12-23）"
 module = "scripts/flows/erp_cc_guide_review_printed.py"
@@ -6892,6 +6910,23 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/amendment.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+]
+
+[[flow]]
+id = "cowork.cc.guide.fill-missing"
+title = "Cowork 版 CC 采购引导：缺供应商的票在复核卡上标出、先不能写入 → 补上 → 能写入（A10，12-28）"
+module = "scripts/flows/cowork_cc_guide_fill_missing.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/write_precheck/contracts.py",
+  "apps/pearnly_core/pearnly_core/write_precheck/review.py",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
 ]
 
 [[flow]]

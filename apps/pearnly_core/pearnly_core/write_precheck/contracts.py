@@ -63,6 +63,8 @@ SOURCES = DECIDED_SOURCES | PROPOSED_SOURCES
 CHECK = "check"                    # 正常：看它的项
 UNKNOWN = "unknown"                # 上次写入结果不明：要人核对已入账 / 没入账（流程锁，防重复入账）
 FIX_DOC_TYPE = "doc_type"           # 写不了是因为判成借项 / 贷项单：复核卡上改「单据类型」就能写（``review.with_type``，用户 12-22）
+FIX_FACE = "face"                   # 写不了只是因为票面缺了几项：复核卡上补了就能写（``review.lacking_cells``，12-28 A10）
+FIXES = (FIX_DOC_TYPE, FIX_FACE)
 NOT_WRITABLE = "not_writable"      # 写不了：Express 自己也拒（期间外等），卡片只列事实
 WAITING = "waiting"                # 等电脑读账套（主档、科目表还没读到），读到后重判，不问人
 DOC_STATES = (CHECK, UNKNOWN, NOT_WRITABLE, WAITING)
@@ -419,8 +421,10 @@ def _fact(doc: Mapping[str, Any], doc_id: str) -> Dict[str, Any]:
             fact[field] = _text(doc.get(field), LABEL_MAX)
     if isinstance(doc.get("record"), str) and doc.get("record"):
         fact["record"] = doc["record"]
-    if doc.get("fix") == FIX_DOC_TYPE:
-        fact["fix"] = FIX_DOC_TYPE
+    if doc.get("fix") in FIXES:
+        fact["fix"] = doc["fix"]
+    if doc.get("fix") == FIX_FACE:
+        fact["cells"] = [str(cell) for cell in doc.get("cells") or ()]
     if isinstance(doc.get("wait"), str) and doc.get("wait").strip():
         fact["wait"] = doc["wait"].strip()[:WAIT_MAX]
     return fact

@@ -964,11 +964,11 @@ def _check(company, doc_ids) -> dict:
                                       "reason": OPERATOR_MRERP if ledger_mrerp else contracts.DISCONNECTED})
                     continue
                 view = operator.intake_mrerp_view if ledger_mrerp else operator.intake_own_view
-                documents.append(view(company, doc_id, found))  # loop-query: 收单记录逐张判，一批有上限
+                documents.append(_fillable(view(company, doc_id, found), found))  # loop-query: 收单记录逐张判，一批有上限
                 continue
             view = operator.intake_view(company, doc_id)  # loop-query: 收单记录逐张判（同单据 document_view），一批有上限
             if view:
-                documents.append(view)
+                documents.append(_fillable(view, found))  # loop-query: 只在写不了、没有账套时读一次票面
             continue
         if ledger_mrerp:
             if _operator_conversation():  # loop-query: 单据逐张判，一批有上限（同上收单记录）
@@ -998,6 +998,23 @@ def _said(doc):
         return doc   # 共用原因表里有这个码（没有账套、期间不符……）：卡上照表那一句，不换说法
     text = pending.known_label(reason)
     return {**doc, "reason_text": text} if text else doc
+
+
+def _fillable(view, record):
+    """还没提交的收单记录，写不了只是因为票面缺了几项（供应商、单号、日期……）：标上补哪几格，CC 复核卡上补了就接着判（12-28 A10）。
+    没读到日期的挑不出账套，说的是「没有账套」：缺的其实是日期。已提交成单据的在卡上改不了，不标。"""
+    if not isinstance(view, dict) or view.get("state") != card.NOT_WRITABLE or record.get("purchase") or record.get("sales_document"):
+        return view
+    from pearnly_core.express_rules.push import ledger
+    from pearnly_core.tax_documents import ledger_guard
+    from pearnly_core.write_precheck import review
+
+    if view.get("reason") == NO_ACCOUNT_SET:
+        result = json.loads(frappe.db.get_value("ERP LINE Intake", record["name"], "result") or "{}")
+        if not str(result.get("doc_date") or "").strip():
+            view = {**view, "reason": ledger.EXPRESS_REASON[ledger_guard.DATE_MISSING]}
+    cells = review.lacking_cells(view.get("reason"))
+    return {**view, "fix": card.FIX_FACE, "cells": cells} if cells else view
 
 
 def given_of(answers) -> dict:
