@@ -148,8 +148,19 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
     if (hidden) hinted.page.visibilityState = 'hidden';
     status.state = 'granted'; [...heard].forEach(fn => fn());
     assert.equal(opened, before, 'permission allowed');
-    hinted.page.visibilityState = 'visible'; hinted.come_back(); hinted.come_back();
+    hinted.come_back(); hinted.page.visibilityState = 'visible'; hinted.come_back(); hinted.come_back();
     assert.equal(opened, after, 'back to the page');
+  }
+  // D-155：系统授权框弹着时页面算看不见，点「不允许」、框一收又看得见：不是从设置回来，不再要相机；真的去过设置再回来才要
+  {
+    const page = fixture({ ua: 'Mozilla/5.0 (Linux; Android 13; wv) Line/26.20.0 LIFF' });
+    let opened = 0;
+    page.page.visibilityState = 'hidden';
+    page.p.scan_hint({ empty() { return this; }, append() { return this; } }, 'in_line', () => opened++);
+    page.page.visibilityState = 'visible'; page.come_back();
+    assert.equal(opened, 0, 'the system permission box closing is not a return from the settings');
+    page.page.visibilityState = 'hidden'; page.come_back(); page.page.visibilityState = 'visible'; page.come_back(); page.come_back();
+    assert.equal(opened, 1);
   }
   const line = fixture({ ua: 'Mozilla/5.0 (Linux; Android 13; wv) Line/14.1.0', acquire: () => Promise.reject(named('NotAllowedError')) });
   await line.reader.start();

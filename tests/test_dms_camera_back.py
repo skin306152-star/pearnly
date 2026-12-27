@@ -10,6 +10,8 @@ ESBUILD = ROOT / "frontend/node_modules/.bin/esbuild"
 CHECK = r"""
 const assert = require("node:assert/strict");
 const flush = () => new Promise((done) => setImmediate(done));
+// 去手机设置再切回来
+const trip = () => { for (const state of ["hidden", "visible"]) { document.visibilityState = state; document.dispatchEvent(new Event("visibilitychange")); } };
 (async () => {
   // [权限接口有没有, 页面看得见, 变成什么, 先取消, 变化后叫几次, 切回来后共几次]
   for (const [api, visible, state, cancel, now, later] of [
@@ -26,8 +28,7 @@ const flush = () => new Promise((done) => setImmediate(done));
     document.visibilityState = visible ? "visible" : "hidden";
     status.state = state; status.dispatchEvent(new Event("change"));
     assert.equal(calls, now);
-    document.visibilityState = "visible";
-    document.dispatchEvent(new Event("visibilitychange")); document.dispatchEvent(new Event("visibilitychange"));
+    trip(); trip();
     assert.equal(calls, later);
   }
   // D-155：一次性授权自己变状态不算改回允许；LINE 里只靠切回来
@@ -40,8 +41,8 @@ const flush = () => new Promise((done) => setImmediate(done));
     await flush();
     for (const state of states) { status.state = state; status.dispatchEvent(new Event("change")); }
     assert.equal(calls, 0);
-    document.dispatchEvent(new Event("visibilitychange"));
-    assert.equal(calls, 1);
+    document.dispatchEvent(new Event("visibilitychange")); assert.equal(calls, 0);   // 系统授权框一收：没离开过，不叫
+    trip(); assert.equal(calls, 1);
   }
   // 权限对象没有事件方法的浏览器：切回来照样叫
   globalThis.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
@@ -49,8 +50,7 @@ const flush = () => new Promise((done) => setImmediate(done));
   let calls = 0;
   onCameraBack(() => calls++);
   await flush();
-  document.dispatchEvent(new Event("visibilitychange"));
-  assert.equal(calls, 1);
+  trip(); assert.equal(calls, 1);
   console.log("OK");
 })().catch((error) => { console.error(error); process.exitCode = 1; });
 """

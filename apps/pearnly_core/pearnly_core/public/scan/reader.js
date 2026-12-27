@@ -289,6 +289,21 @@
 		})();
 		return stop;
 	};
+	// 等人回来重开相机：从设置里开了权限切回来，或在地址栏的图标里改成允许，叫一次 `retry`；回一个取消用的函数。各扫码页都用这一份。
+	// 「回来」要先真的离开过：手机系统的授权框一弹页面就算看不见，人点「不允许」、框一收又算看得见，那不是从设置回来
+	// （当成回来就会马上再要一次相机，又弹授权，D-155，三星 LINE 实测）。页面还看不见时不叫，等切回来。
+	const on_back = retry => {
+		let left = false;
+		const stop = () => { unwatch(); document.removeEventListener("visibilitychange", seen); };
+		const go = () => { stop(); retry(); };
+		const seen = () => {
+			if (document.visibilityState !== "visible") left = true;
+			else if (left) go();
+		};
+		const unwatch = on_allowed(() => { if (document.visibilityState === "visible") go(); else left = true; });
+		document.addEventListener("visibilitychange", seen);
+		return stop;
+	};
 	const platform = () => /iPhone|iPad|iPod/i.test(agent()) ? "ios" : /Android/i.test(agent()) ? "android" : "desktop";
 	const SETTINGS = new Set(["denied", "in_line"]);
 	const text_key = reason => {
@@ -297,6 +312,6 @@
 		if (reason === "denied") return where === "desktop" ? "denied" : `denied_${where}`;
 		return reason;
 	};
-	window.PearnlyScan = { formats: WANTED, kind: kind_of, reason, report, reader, in_line, plain_line, to_liff, text_key, on_allowed,
+	window.PearnlyScan = { formats: WANTED, kind: kind_of, reason, report, reader, in_line, plain_line, to_liff, text_key, on_allowed, on_back,
 		needs_settings: reason => SETTINGS.has(reason) };
 })();

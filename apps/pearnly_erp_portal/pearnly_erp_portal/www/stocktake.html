@@ -169,14 +169,13 @@
           guide.textContent = text;
           app.prepend(guide);
           unwatch?.();
-          unwatch = scan.on_allowed(reopenCamera);
+          unwatch = scan.on_back(reopenCamera);
         }
         function reopenCamera() {
-          if (document.visibilityState !== 'visible' || !guide?.isConnected || !lastOnCode) return;
+          if (!guide?.isConnected || !lastOnCode) return;
           scanMode = true;
           startCamera(lastOnCode);
         }
-        document.addEventListener('visibilitychange', reopenCamera);
         function stopCamera(resetMode) {
           cameraGeneration += 1;
           if (resetMode) scanMode = false;
