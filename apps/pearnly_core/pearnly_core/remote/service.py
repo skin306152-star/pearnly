@@ -140,8 +140,10 @@ def bind(device, agent) -> dict:
     shown = route.info([device]) if device else {}
     if device not in shown:
         raise rules.RemoteError("remote.ticket_invalid")
-    name = rules.link_name(frappe.local.site, user, device)
-    if not frappe.db.exists(LINK, name):
+    # 换过登记的电脑（`computers.move`），那一行还是原来的编号：按人和电脑找，不按编号
+    name = frappe.db.get_value(LINK, {"user": user, "device": device}, "name")
+    if not name:
+        name = rules.link_name(frappe.local.site, user, device)
         documents.new(LINK, name, {"user": user, "device": device, "added_by": rules.phone_label(agent), "bound_at": clock.now()})
     _tell(device, user)
     return {"computer": name, "name": shown[device]["label"]}
@@ -297,20 +299,38 @@ def _login() -> str:
 
 
 def signed_out(login_manager=None) -> None:
-    """退出登录（``on_logout``，框架删会话之前调）：这次登录开着的远程控制当场断开。替别人登出（停用、删除账号）时断开那个人全部的。
-    断不掉只记日志，不挡退出。"""
+    """退出登录（``on_logout``，框架删会话之前调）：这次登录开着的远程控制当场断开。替别人登出（停用、删除账号）时断开那个人全部的。"""
     from pearnly_core.assistant import push
 
     user, target = frappe.session.user, push.signed_out_user()
-    filters = {"user": target} if target and target != user else {"user": user, "login": _login()}
-    if not filters["user"] or filters["user"] == "Guest" or not all(filters.values()):
-        return
+    if target and target != user:
+        _end({"user": target}, "sign_out_others")
+    elif user and user != "Guest" and _login():
+        _end({"user": user, "login": _login()})
+
+
+def logins_ended(sids, *, inside=False) -> None:
+    """不经退出登录结束的那些登录（退出其他设备、身份服务通知、换绑 LINE）：它们开着的远程控制也当场断开。
+    ``inside``：调用方的事务还没完，不在这里提交、回滚。"""
+    found = sorted({rules.login_digest(sid) for sid in sids} - {""})
+    if found:
+        _end({"login": ["in", found]}, "logins_ended" if inside else "")
+
+
+def _end(filters, savepoint="") -> None:
+    """断不掉只记日志，不挡退出。``savepoint``：在别人的事务里（正在存、删账号），只退回自己这几步；数据库已经把整笔回滚了的（死锁）照抛，
+    不然外面会接着提交半笔。"""
+    if savepoint:
+        frappe.db.savepoint(savepoint)
     try:
         for row in frappe.get_all(SESSION, filters={**filters, "status": ["in", list(rules.LIVE)]}, fields=["name"], limit_page_length=200):
             _close(row, "signed_out")  # loop-query: 一次登录同时在进行的，至多一两件
-        frappe.db.commit()
-    except Exception:
-        frappe.db.rollback()
+        if not savepoint:
+            frappe.db.commit()
+    except Exception as error:
+        if savepoint and isinstance(error, frappe.QueryDeadlockError):
+            raise
+        frappe.db.rollback(**({"save_point": savepoint} if savepoint else {}))
         frappe.log_error(title="Remote control was not ended at sign-out")
 
 

@@ -210,7 +210,9 @@ def revoke_stale_line_sessions(users) -> int:
     """作废这些账号里"登录所用 LINE 已不是其生效绑定"的会话。密码登录的会话不动。"""
     from frappe.sessions import delete_session
 
-    revoked = 0
+    from pearnly_core.remote import service as remote
+
+    revoked, ended = 0, []
     for user in {u for u in users if u}:
         keep = active_line_of(user)
         for row in frappe.get_all(SESSION, filters={"user": user, "status": "active",
@@ -222,6 +224,8 @@ def revoke_stale_line_sessions(users) -> int:
             frappe.db.set_value(SESSION, row.name, {"status": "revoked", "revoked_at": now()},
                                 update_modified=False)
             revoked += 1
+            ended.append(row.session_id)
+    remote.logins_ended(ended, inside=True)
     return revoked
 
 

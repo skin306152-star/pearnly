@@ -401,6 +401,16 @@ class RemoteOnly(Base):
             machine._next("1.13.0")
         frappe.session.user = "staff@x"
         self.assertEqual([row["id"] for row in service.devices()], [binding])
+        self.assertEqual(service.bind(proper, IPHONE)["computer"], binding)  # 换过登记以后再扫：还是那一行，不多出一台
+        self.assertEqual(len(service.devices()), 1)
+
+    def test_merging_two_rows_keeps_the_connection_going(self):
+        binding, session = self.connected()
+        proper = self.computer(OTHER_KEY)
+        kept = service.bind(proper, IPHONE)["computer"]
+        computers.move(self.device, proper)
+        self.assertEqual([row["id"] for row in service.devices()], [kept])
+        self.assertTrue(service.alive(session, PHONE)["ok"])
 
     def test_when_the_registrant_loses_the_right_the_phones_come_back(self):
         binding = self.scan(KEY)
@@ -453,6 +463,31 @@ class Ending(Base):
             frappe.session.user, frappe.session.sid, who["target"] = "admin@x", "sid-admin", "boss@x"
             service.signed_out()  # 管理员替他登出：他的全部断开
             self.assertEqual(frappe.db.get_value(documents.SESSION, session, "end_reason"), "signed_out")
+
+            frappe.session.user, frappe.session.sid = "boss@x", "sid-one"
+            session = service.connect(binding, PHONE, IPHONE, PUBLIC)["session"]
+            frappe.session.user, frappe.session.sid = "admin@x", "sid-admin"
+            for error, raised in ((RuntimeError, False), (frappe.QueryDeadlockError, True)):
+                # 正在存那个人的账号：没断成只退回这几步，不提交也不退回外面的；数据库整笔退回了的要让外面知道
+                with mock.patch.object(service, "_close", side_effect=error("x")), mock.patch.object(frappe.db, "commit") as commit, \
+                        mock.patch.object(frappe.db, "rollback") as rollback, mock.patch.object(frappe, "log_error", create=True):
+                    if raised:
+                        self.assertRaises(error, service.signed_out)
+                        rollback.assert_not_called()
+                    else:
+                        service.signed_out()
+                        rollback.assert_called_once_with(save_point="sign_out_others")
+                    commit.assert_not_called()
+
+    def test_a_sign_in_ended_elsewhere_ends_its_connection_too(self):
+        # 退出其他设备、身份服务通知、换绑 LINE：都不经退出登录
+        frappe.session.sid = "sid-lost-phone"
+        _binding, session = self.connected()
+        service.logins_ended(["sid-other", None, ""])
+        self.assertTrue(service.alive(session, PHONE)["ok"])
+        service.logins_ended(["sid-lost-phone"], inside=True)
+        self.closing(session)
+        self.assertEqual(service.alive(session, PHONE), {"ok": False, "reason": "ended"})
 
     def test_a_disabled_account_loses_its_phones(self):
         self.bind()

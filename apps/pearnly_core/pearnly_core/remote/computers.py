@@ -87,7 +87,10 @@ def move(old, new_device) -> None:
         return
     for name in frappe.get_all(documents.LINK, filters={"device": old}, pluck="name", limit_page_length=0):  # bounded: 添加过一台电脑的账号，都是扫码加的
         doc = frappe.get_doc(documents.LINK, name, for_update=True)  # loop-query: 同上，通常一两个
-        if frappe.db.get_value(documents.LINK, {"device": new_device, "user": doc.user}, "name"):  # loop-query: 同上
+        kept = frappe.db.get_value(documents.LINK, {"device": new_device, "user": doc.user}, "name")  # loop-query: 同上
+        if kept:
+            for session in frappe.get_all(documents.SESSION, filters={"binding": name, "status": ["in", list(rules.LIVE)]}, pluck="name", limit_page_length=50):  # loop-query: 同上
+                frappe.db.set_value(documents.SESSION, session, "binding", kept, update_modified=False)  # loop-query: 没结束的至多一两件；跟到留下的那一行，不然会当成已移除而断开
             remove(documents.LINK, name)
         else:
             doc.device = new_device
