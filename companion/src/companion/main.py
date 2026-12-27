@@ -303,7 +303,6 @@ def _run_dbf(store, args) -> int:
             return 0   # 会计的会话里由启动文件夹拉起的这份：CC 有自己的会话，不占她的资源
         if own_session.in_app():
             own_session.keep_window()
-            own_session.close_unused_express()
         own_session.SEAT_WATCH.start()   # CC 换到新会话以后，旧会话里的这份把自己的会话注销掉
         tidy.start()   # 临时文件夹固定了（runtime_mode.steady_temp），注销不再替我们清读账副本
         try:

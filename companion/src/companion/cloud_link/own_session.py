@@ -7,8 +7,9 @@
 - **编号 0 = RemoteApp 类型**（:data:`APP`），平常都用它。每次登录上由桥叫主机在会话里起这个程序：设上 :data:`ENV` 再打开启动文件夹里的
   ``CC.lnk``（云端 CC 自己升级时改它指向新版本；路径由云端那边的 cmd 展开）。这种会话没有桌面，占内存约是桌面会话的一半，云端 CC 退出后
   主机自己注销它，不留残余。它会把会话里的窗口画到本机，所以连接放在本机一个看不见的桌面上（``screen``）。
-- 会话里没有窗口约 30 秒就会被主机注销：云端 CC 留一个 1×1、放在屏幕外的窗口撑着（:func:`keep_window`）；服务商自动开的那个 Express
-  停在登录框、没人用，关掉（:func:`close_unused_express`）。
+- 会话里没有窗口约 30 秒就会被主机注销：云端 CC 留一个 1×1、放在屏幕外的窗口撑着（:func:`keep_window`）。
+- 会话里别的程序一律不碰、不结束：服务商的登录脚本要是在里面开了 Express，凭名字分不出它是不是谁正用着的，结束一个开着账套的
+  Express 会坏账；12-26 真机 9 轮里这个会话一次也没见到 Express 开着，所以不留「替它关」这一步。
 - 会计登录时启动文件夹也会拉起一份云端 CC：看到 :data:`MARK` 知道 CC 有自己的会话，立刻退出（:func:`settle`）。
 - 主机换给 CC 一个新会话后（注销、重启、换编号），接上的那份记下位子（:func:`take_seat`）；旧会话里的那份看到位子不是自己的、没人连着、
   手上没有单，就注销自己的会话（:class:`Seat`）。任何时候属于 CC 的会话只留一个，别人的会话从不碰。
@@ -338,56 +339,6 @@ def keep_window() -> None:
     threading.Thread(target=run, name="cloud-keep-window", daemon=True).start()
 
 
-EXPRESS_WATCH_SECONDS = 90.0   # 服务商的登录脚本开 Express 在登录后几秒到几十秒
-
-
-def close_unused_express(end: Optional[Callable[[], int]] = None, sleep: Callable[[float], None] = time.sleep,
-                         clock: Callable[[], float] = time.monotonic, fresh: Optional[Callable[[], bool]] = None) -> threading.Thread:
-    """CC 自己的 RemoteApp 会话里，服务商的登录脚本自动开的 Express 停在登录框、没人会用：关掉，不白占内存。
-    只在刚登录出来的新会话里做、只在起来后的这一阵子看、只关本会话里的；CC 直写不经 Express 程序。早就登着的会话不碰：
-    主机要是把人开着的会话接给了 CC，里面的 Express 是她的。"""
-    end = end or _end_express_here
-    fresh = fresh or just_logged_on
-
-    def run() -> None:
-        if not fresh():
-            log.info("这个云端会话不是刚登录的，里面的 Express 不动")
-            return
-        until, closed = clock() + EXPRESS_WATCH_SECONDS, 0
-        while clock() < until:
-            closed += end()
-            sleep(3.0)
-        log.info("云端会话里自动开的 Express · 关了=%d", closed)
-
-    thread = threading.Thread(target=run, name="cloud-close-express", daemon=True)
-    thread.start()
-    return thread
-
-
-FRESH_SECONDS = 180.0
-
-
-def just_logged_on() -> bool:
-    """本会话是不是刚登录出来的（:data:`FRESH_SECONDS` 内）；读不到按不是。"""
-    if sys.platform != "win32":
-        return False
-    import ctypes
-    from ctypes import wintypes
-
-    class Info(ctypes.Structure):   # WTSINFOW
-        _fields_ = [("state", ctypes.c_int), ("sid", wintypes.DWORD), ("counts", wintypes.DWORD * 6), ("station", wintypes.WCHAR * 32),
-                    ("domain", wintypes.WCHAR * 17), ("user", wintypes.WCHAR * 21), ("connect", ctypes.c_int64), ("disconnect", ctypes.c_int64),
-                    ("input", ctypes.c_int64), ("logon", ctypes.c_int64), ("now", ctypes.c_int64)]
-
-    def age(at: int) -> float:
-        info = Info.from_address(at)
-        return (info.now - info.logon) / 1e7 if info.logon > 0 else -1.0
-
-    found = _ask(24, age)   # WTSSessionInfo
-    log.info("云端会话登录了 %s 秒", "?" if found is None else int(found))
-    return found is not None and 0 <= found <= FRESH_SECONDS
-
-
 def _processes_here(wanted: Callable[[str], bool]) -> list:
     """本会话里名字合 ``wanted``（小写）的进程号；不是 Windows、读不了回空。"""
     if sys.platform != "win32":
@@ -417,21 +368,5 @@ def _processes_here(wanted: Callable[[str], bool]) -> list:
         return []
 
 
-def _end_express_here() -> int:
-    done = 0
-    for pid in _processes_here(lambda name: name.startswith("expressi")):
-        import ctypes
-        from ctypes import wintypes
-
-        kernel = ctypes.WinDLL("kernel32")
-        kernel.OpenProcess.restype, kernel.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        kernel.TerminateProcess.argtypes, kernel.CloseHandle.argtypes = [wintypes.HANDLE, wintypes.UINT], [wintypes.HANDLE]
-        handle = kernel.OpenProcess(0x0001, False, pid)   # PROCESS_TERMINATE
-        if handle:
-            done += bool(kernel.TerminateProcess(handle, 0))
-            kernel.CloseHandle(handle)
-    return done
-
-
-__all__ = ["ANY", "APP", "ENV", "MARK", "OWNER_FILE", "PROGRAM", "SEAT", "SEAT_WATCH", "Seat", "WATCH", "Watch", "client_now", "close_unused_express", "here", "in_app",
-           "initial_program", "just_logged_on", "keep_window", "may_take", "mine", "number_of", "program", "remote_app_here", "settle", "start_watch"]
+__all__ = ["ANY", "APP", "ENV", "MARK", "OWNER_FILE", "PROGRAM", "SEAT", "SEAT_WATCH", "Seat", "WATCH", "Watch", "client_now", "here", "in_app",
+           "initial_program", "keep_window", "may_take", "mine", "number_of", "program", "remote_app_here", "settle", "start_watch"]

@@ -362,14 +362,6 @@ def test_the_copy_opened_in_the_session_of_the_accountant_leaves_at_once(tmp_pat
     assert settle(own_session.program(1)) is True and settle("") is True   # 退到兜底的桌面会话：标记去掉
 
 
-def test_only_a_while_after_sign_in_the_unused_express_is_closed():
-    now, ended = [0.0], []
-    thread = own_session.close_unused_express(end=lambda: ended.append(now[0]) or (1 if len(ended) == 3 else 0),
-                                              sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0], fresh=lambda: True)
-    thread.join(5)
-    assert not thread.is_alive() and ended[0] == 0 and ended[-1] < own_session.EXPRESS_WATCH_SECONDS
-
-
 def test_the_task_is_removed_in_the_session_of_cc(tmp_path, monkeypatch):
     from companion.cloud_link import cloud_self, cloud_task
 
@@ -450,11 +442,16 @@ def test_who_is_on_this_computer_is_looked_at_before_every_connect(tmp_path):
         host.stop()
 
 
-def test_the_express_of_a_session_somebody_was_already_in_is_left_alone():
-    """主机把人开着的会话接给了 CC：里面的 Express 是她的。"""
-    ended = []
-    own_session.close_unused_express(end=lambda: ended.append(1) or 1, sleep=lambda s: None, fresh=lambda: False).join(5)
-    assert ended == []
+def test_the_cloud_cc_ends_no_program_it_did_not_start():
+    """CC 的会话里别人开的程序（服务商自动开的 Express 也算）一个都不结束：名字分不出是不是有人在用。"""
+    import inspect
+
+    from companion.cloud_link import cloud_side
+
+    for module in (own_session, cloud_side):
+        source = inspect.getsource(module)
+        assert "TerminateProcess" not in source and "taskkill" not in source.lower() and "Stop-Process" not in source
+    assert not hasattr(own_session, "close_unused_express")
 
 
 def _seat(base, number, session, connected=False, busy=False):
