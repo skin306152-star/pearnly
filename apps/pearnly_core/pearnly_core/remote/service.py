@@ -12,7 +12,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.cc_desktop import devices as clock
-from pearnly_core.remote import access, channel, documents, rules, tickets
+from pearnly_core.remote import access, computers as remote_computers, documents, route, rules, tickets
 
 BINDING, SESSION = documents.BINDING, documents.SESSION
 EVENT = "pearnly_remote"
@@ -34,7 +34,7 @@ def _user() -> str:
 def _here(device_key) -> str:
     """电脑这一边：本机设备密钥 → 这台电脑。"""
     _user()
-    device = channel.current().device_of(device_key)
+    device = route.device_of(device_key)
     if not device:
         frappe.throw(_("remote.not_connected"))
     return device
@@ -59,15 +59,20 @@ def _close(row, reason, *, tell_computer=True):
     request = doc.request
     doc.update({"status": "ended", "ended_at": clock.now(), "end_reason": reason, "request": None})
     documents.persist(doc)
-    way = channel.current()
     if request:
-        way.drop(request)
+        route.drop(doc.device, request)
     if tell_computer:
-        way.send(doc.device, "remote-close:" + doc.name, {"action": rules.CLOSE, "session": doc.name}, doc.user)
+        route.send(doc.device, "remote-close:" + doc.name, {"action": rules.CLOSE, "session": doc.name}, doc.user)
     _tell(doc.device, doc.user)
 
 
 # ── 电脑这一边 ────────────────────────────────────────────────────────────────
+
+
+def register(device_key, name) -> dict:
+    """这台电脑还没有别的登记可用：登记成只能远程控制（`remote.computers`）。``created`` 时带密钥，只给这一次。"""
+    _user()
+    return route.register(device_key, name, clock.now())
 
 
 def ticket(device_key) -> dict:
@@ -135,7 +140,7 @@ def bind(device, phone, agent) -> dict:
     digest = rules.phone_digest(frappe.local.site, phone)
     if not digest:
         raise rules.RemoteError()
-    shown = channel.current().info([device]) if device else {}
+    shown = route.info([device]) if device else {}
     if device not in shown:
         raise rules.RemoteError("remote.ticket_invalid")
     key = {"user": user, "device": device, "phone_digest": digest}
@@ -153,7 +158,7 @@ def computers(phone) -> list:
         return []
     rows = frappe.get_all(BINDING, filters={"user": user, "phone_digest": digest}, fields=["name", "device", "bound_at", "alias"],
                           order_by="bound_at", limit_page_length=200)
-    shown = channel.current().info([row.device for row in rows])
+    shown = route.info([row.device for row in rows])
     found = [{"id": row.name, "name": row.alias or shown[row.device]["label"], "computer": shown[row.device]["label"],
               "version": shown[row.device].get("version") or "", "bound_at": _iso(row.bound_at), "online": bool(shown[row.device]["online"]),
               "last_seen": _iso(shown[row.device]["last_seen"])} for row in rows if row.device in shown]
@@ -191,8 +196,7 @@ def connect(binding, phone, key, after=None) -> dict:
     after = rules.name(after) if after else ""
     if not access.relay()["url"]:
         return {"reason": "unavailable"}
-    way = channel.current()
-    if not (way.info([row.device]).get(row.device) or {}).get("online"):
+    if not (route.info([row.device]).get(row.device) or {}).get("online"):
         return {"reason": "offline"}
     if any(other.user != row.user for other in _live({"device": row.device})):
         return {"reason": "in_use"}
@@ -203,8 +207,8 @@ def connect(binding, phone, key, after=None) -> dict:
     moment, name = clock.now(), rules.new_name()
     documents.new(SESSION, name, {"binding": row.name, "user": row.user, "device": row.device, "phone_label": row.phone_label,
                                   "status": "requested", "requested_at": moment})
-    route = access.relay_pass(name, row.user, moment)
-    request = way.send(row.device, "remote:" + name, {"action": rules.OPEN, "session": name, "key": key, "relay": route,
+    relay = access.relay_pass(name, row.user, moment)
+    request = route.send(row.device, "remote:" + name, {"action": rules.OPEN, "session": name, "key": key, "relay": relay,
                                                      "phone": row.phone_label or "", "after": after}, row.user)
     if not request:
         _close(frappe._dict(name=name), "not_sent", tell_computer=False)
@@ -215,7 +219,7 @@ def connect(binding, phone, key, after=None) -> dict:
     binding_doc = frappe.get_doc(BINDING, row.name, for_update=True)
     binding_doc.last_used_at = moment
     documents.persist(binding_doc)
-    return {"session": name, "relay": {**route, "open": access.relay_open()}}
+    return {"session": name, "relay": {**relay, "open": access.relay_open()}}
 
 
 def _session(session, phone, lock=False):
@@ -236,10 +240,9 @@ def offer(session, phone) -> dict:
         return {"status": "failed", "reason": "no_answer"}  # 已经交过一次、手机没收到（网络断在半路）：手机重新来一次
     if row.status != "requested":
         return {"status": "failed", "reason": rules.ended_reason(row.end_reason)}
-    way = channel.current()
-    state, code = way.state(row.request)
+    state, code = route.state(row.device, row.request)
     if state == "done":
-        content = way.take(row.request)
+        content = route.take(row.device, row.request)
         if content:
             doc = frappe.get_doc(SESSION, row.name, for_update=True)
             moment = clock.now()
@@ -299,6 +302,10 @@ def sweep():
     edge = clock.now() - timedelta(days=rules.KEEP_DAYS)
     for name in frappe.get_all(SESSION, filters={"requested_at": ["<", edge]}, pluck="name", limit=5000):
         documents.remove(SESSION, name)
+    # 只能远程控制的电脑：这么久没来问过、也没有手机绑着的，不留
+    for row in frappe.get_all(remote_computers.DOCTYPE, fields=["name", "last_seen_at", "registered_at"], limit_page_length=5000):
+        if (row.last_seen_at or row.registered_at or edge) < edge and not frappe.db.get_value(BINDING, {"device": row.name}, "name"):  # loop-query: 每天一次，只查过期的
+            documents.remove(remote_computers.DOCTYPE, row.name)
     frappe.db.commit()
 
 

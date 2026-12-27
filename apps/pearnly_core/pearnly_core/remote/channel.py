@@ -6,6 +6,8 @@
 产品的通道不是共用这条时，在 ``hooks.py`` 声明 ``pearnly_remote_channel = "<模块路径>"``，模块提供同名的几个函数：
 
 - ``device_of(device_key)`` → 电脑编号，认不出回空串；
+- ``digest_of(device_key)`` → 产品电脑表里认这台电脑用的摘要；``by_digest(摘要)`` → 电脑编号（移除过的不算）；``retired(摘要)`` → 被移除过；
+- ``usable(device)`` → 这台此刻真连得上（密钥有效、签发的人还有权限）；用不了的改走 `remote.computers`；
 - ``info(devices)`` → ``{电脑: {"label", "online", "last_seen", "version"}}``，已移除的不在里面；
 - ``send(device, request_key, params, actor)`` → 请求号，交不出去回空串；
 - ``state(request)`` → ``(状态, 失败码)``；``take(request)`` → 结果字节或 None；``drop(request)``。
@@ -30,6 +32,32 @@ def device_of(device_key) -> str:
         return devices.by_device_key(device_key)
     except contracts.ChannelError:
         return ""
+
+
+def digest_of(device_key) -> str:
+    try:
+        return contracts.device_digest(frappe.local.site, contracts.device_key(device_key))
+    except contracts.ChannelError:
+        return ""
+
+
+def _row(digest):
+    return frappe.db.get_value(documents.DEVICE, {"device_digest": digest}, ["name", "retired_at"], as_dict=True) if digest else None
+
+
+def by_digest(digest) -> str:
+    row = _row(digest)
+    return row.name if row and not row.retired_at else ""
+
+
+def retired(digest) -> bool:
+    row = _row(digest)
+    return bool(row and row.retired_at)
+
+
+def usable(device) -> bool:
+    row = frappe.db.get_value(documents.DEVICE, device, ["token_digest", "issued_by", "retired_at"], as_dict=True)
+    return bool(row and row.token_digest and not row.retired_at and devices.issuer_valid(row.issued_by))
 
 
 def info(names) -> dict:

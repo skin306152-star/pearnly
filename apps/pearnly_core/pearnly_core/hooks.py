@@ -390,13 +390,13 @@ has_permission = {"User": "pearnly_core.desk.permissions.user_permission",
                   # CC 桌面版共用机器通道的四张表只经本域写，原生读写一律拒绝（ADR-025）
                   **{doctype: "pearnly_core.cc_desktop.documents.native_permission"
                      for doctype in ("Pearnly CC Device", "Pearnly CC Book", "Pearnly CC Job", "Pearnly CC Request",
-                                     "Pearnly Remote Phone", "Pearnly Remote Session")}}
+                                     "Pearnly Remote Phone", "Pearnly Remote Session", "Pearnly Remote Computer")}}
 permission_query_conditions = {"User": "pearnly_core.desk.permissions.user_query",
                                "Pearnly Export": "pearnly_core.exports.service.query_conditions",
                                **{doctype: "pearnly_core.cc_desktop.documents.native_query"
                                   for doctype in ("Pearnly CC Device", "Pearnly CC Book", "Pearnly CC Job",
                                                   "Pearnly CC Request", "Pearnly Remote Phone",
-                                                  "Pearnly Remote Session")}}
+                                                  "Pearnly Remote Session", "Pearnly Remote Computer")}}
 
 # Native clear-cache must not discard still-active identity sessions/state.
 persistent_cache_keys = ["pearnly_oidc_session:*", "pearnly_oidc_state:*"]

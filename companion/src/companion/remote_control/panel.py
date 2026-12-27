@@ -6,14 +6,14 @@ import threading
 from typing import Callable
 
 from ..logger import get_logger
-from . import component, host, service_pipe
+from . import component, host, line, service_pipe
 
 log = get_logger(__name__)
 
 
 class Panel:
-    def __init__(self, *, parts=component, controller=None, alive=service_pipe.running, refused=service_pipe.refused, changed: Callable[[], None] = lambda: None) -> None:
-        self._parts, self._host, self._alive, self._refused, self._changed = parts, controller or host.HOST, alive, refused, changed
+    def __init__(self, *, parts=component, controller=None, alive=service_pipe.running, refused=service_pipe.refused, own_line=line.LINE, changed: Callable[[], None] = lambda: None) -> None:
+        self._parts, self._host, self._alive, self._refused, self._line, self._changed = parts, controller or host.HOST, alive, refused, own_line, changed
         self._lock = threading.Lock()
         self._stage = {"stage": "", "done": 0, "size": 0}
 
@@ -59,7 +59,12 @@ class Panel:
         except OSError:
             log.exception("卸载远程控制组件失败")
             return {"ok": False, "code": "failed"}
+        self._line.leave()
         return {"ok": True}
+
+    def join(self, site: str, token: str) -> dict:
+        """登录的人没有写账权限：这台电脑在站点上登记成只能远程控制，密钥从对话页交过来。"""
+        return self._line.join(site, token)
 
     def disconnect(self) -> dict:
         self._host.refuse()

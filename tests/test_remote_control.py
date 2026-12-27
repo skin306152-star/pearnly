@@ -24,9 +24,10 @@ frappe = fake.install()
 
 from pearnly_core.cc_desktop import devices, documents as channel_documents, request_wake, requests  # noqa: E402
 from pearnly_core.execution import state as execution_state  # noqa: E402
-from pearnly_core.remote import access, documents, rules, service, tickets  # noqa: E402
+from pearnly_core.remote import access, computers, documents, machine, rules, service, tickets  # noqa: E402
 
 SITE = "testerp.localhost"
+clock_now = devices.now
 KEY = "a" * 43
 OTHER_KEY = "b" * 43
 PHONE, OTHER_PHONE = "p" * 43, "q" * 43
@@ -43,6 +44,9 @@ class Store:
 
     def set(self, key, value, ex=None):
         self.values[key] = value
+
+    def get(self, key):
+        return self.values.get(key)
 
     def smembers(self, _key):
         return set()
@@ -284,6 +288,91 @@ class Connecting(Base):
         frappe.conf.clear()
         self.assertEqual(access.declared(), {})
         self.assertEqual(service.connect(binding, PHONE, PUBLIC), {"reason": "unavailable"})
+
+
+class RemoteOnly(Base):
+    """没有写账权限的人：这台电脑只能远程控制（用户 12-27「有 CC 账号的人都能用」，主会话定服务端判死）。"""
+
+    def setUp(self):
+        super().setUp()
+        fake.STATE.controllers[computers.DOCTYPE] = fake._Controller(channel_documents)
+        fake.STATE.attrs["t.allowed"] = lambda user: user == "boss@x"
+        frappe.session.user = "staff@x"
+        self.request = types.SimpleNamespace(headers={}, cookies={})
+        patcher = mock.patch.object(frappe, "request", self.request, create=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def join(self, key=OTHER_KEY):
+        made = service.register(key, "STOCK-PC")
+        self.assertEqual(made["status"], "created")
+        self.request.headers = {machine.HEADER: made["token"]}
+        machine._next("1.13.0")
+        return made
+
+    def scan(self, key=OTHER_KEY):
+        return service.bind(service.redeem(service.ticket(key)["ticket"]), PHONE, IPHONE)["computer"]
+
+    def test_from_joining_to_the_picture(self):
+        with self.assertRaises(frappe.ValidationError):
+            service.ticket(OTHER_KEY)
+        made = self.join()
+        binding = self.scan()
+        self.assertEqual([(row["name"], row["online"]) for row in service.computers(PHONE)], [("STOCK-PC", True)])
+        session = service.connect(binding, PHONE, PUBLIC)["session"]
+        self.assertEqual(service.offer(session, PHONE)["status"], "waiting")
+        asked = machine._next("1.13.0")["request"]
+        self.assertEqual((asked["params"]["action"], asked["params"]["session"]), ("open", session))
+        self.assertEqual(machine._next("1.13.0"), {"request": None})  # 只给一次
+        self.assertFalse(computers.complete("PRC-" + "0" * 20, asked["id"], "x"))  # 别的电脑交不了
+        self.assertEqual(machine.complete(asked["id"], '{"v":1}'), {"ok": True})
+        self.assertEqual(service.offer(session, PHONE), {"status": "ready", "offer": '{"v":1}'})
+        service.end(session, PHONE)
+        self.assertEqual(machine._next("1.13.0")["request"]["params"]["action"], "close")
+        self.assertNotIn(made["token"], str(self.store.values) + str(fake.STATE.rows if hasattr(fake.STATE, "rows") else ""))
+
+    def test_it_can_never_get_any_other_work(self):
+        made = self.join()
+        from pearnly_core.cc_desktop import contracts as core
+        self.assertIsNone(core.parse_token(made["token"]))  # 写账那条通道连形状都不认
+        with self.assertRaises(frappe.AuthenticationError):
+            devices.authenticate(made["token"])
+        self.assertNotIn(made["device"], devices.peers())  # 派活、选电脑看的那份名单里没有
+        self.assertEqual(frappe.get_all(channel_documents.DEVICE, filters={"name": made["device"]}), [])
+        self.request.headers = {machine.HEADER: "pcc_" + "x" * 60}
+        for call in (lambda: machine._next("1"), lambda: machine.complete("0" * 20, "x"), machine.leave):
+            with self.assertRaises(frappe.AuthenticationError):
+                call()
+
+    def test_a_proper_registration_takes_over_without_scanning_again(self):
+        self.join()
+        binding = self.scan()
+        session = service.connect(binding, PHONE, PUBLIC)["session"]
+        frappe.session.user = "boss@x"
+        proper = self.computer(OTHER_KEY)  # 能写账的人在这台上登录了 CC
+        row = frappe.get_all(computers.DOCTYPE, fields=["name"])[0]
+        frappe.db.set_value(computers.DOCTYPE, row.name, "last_seen_at", None)
+        self.assertEqual(machine._next("1.13.0"), {"leave": True})
+        self.assertEqual(frappe.get_all(computers.DOCTYPE), [])
+        self.assertEqual((frappe.db.get_value(documents.BINDING, binding, "device"), frappe.db.get_value(documents.SESSION, session, "device")), (proper, proper))
+        with self.assertRaises(frappe.AuthenticationError):
+            machine._next("1.13.0")
+        frappe.session.user = "staff@x"
+        self.assertEqual([row["id"] for row in service.computers(PHONE)], [binding])
+
+    def test_when_the_registrant_loses_the_right_the_phones_come_back(self):
+        binding = self.scan(KEY)
+        fake.STATE.attrs["t.allowed"] = lambda user: False
+        with self.assertRaises(frappe.ValidationError):
+            service.computer(KEY)
+        made = service.register(KEY, "OFFICE-PC")
+        self.assertEqual(made["status"], "created")
+        self.assertEqual(frappe.db.get_value(documents.BINDING, binding, "device"), made["device"])
+
+    def test_a_working_or_removed_computer_is_not_registered_again(self):
+        self.assertEqual(service.register(KEY, "OFFICE-PC"), {"status": "ready"})
+        frappe.db.set_value(channel_documents.DEVICE, self.device, "retired_at", clock_now())
+        self.assertEqual(service.register(KEY, "OFFICE-PC"), {"status": "removed"})
 
 
 class Ending(Base):

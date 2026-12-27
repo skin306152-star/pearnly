@@ -8,6 +8,7 @@ services:
       # 甲骨文每月免费出站 10 TB，这台机器还有别的用途，留出余量
       RELAY_SOFT_GB: ${RELAY_SOFT_GB:-7000}
       RELAY_HARD_GB: ${RELAY_HARD_GB:-8500}
+      RELAY_METER_SECONDS: 10
     volumes: ["usage:/data"]
     ports: ["127.0.0.1:3340:3340", "127.0.0.1:9180:9180"]
     mem_limit: 512m

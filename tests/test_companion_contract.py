@@ -71,6 +71,40 @@ def whitelisted_post(path, function):
     return False
 
 
+class RemoteOnlyComputers(unittest.TestCase):
+    """只能远程控制的电脑（ADR-030）：自己的密钥、自己的三个接口。与正常登记的差别在这里写死：两条机器通道哪一边都不认它的密钥。"""
+
+    LINE = (COMPANION / "remote_control" / "line.py").read_text(encoding="utf-8")
+    REMOTE = ROOT / "apps/pearnly_core/pearnly_core/remote"
+
+    def test_both_sides_use_the_same_header_prefix_and_methods(self):
+        machine = (self.REMOTE / "machine.py").read_text(encoding="utf-8")
+        header = re.search(r'^HEADER = "([^"]+)"', self.LINE, re.M).group(1)
+        self.assertIn(f'HEADER = "{header}"', machine)
+        self.assertIn('PATH = "/api/method/pearnly_core.remote.machine."', self.LINE)
+        called = set(re.findall(r'\bsite\("(\w+)"', self.LINE))
+        self.assertEqual(called, {"next", "complete", "leave"})
+        served = set(re.findall(r'@frappe\.whitelist\(allow_guest=True, methods=\["POST"\]\)\ndef (\w+)', machine))
+        self.assertEqual(served, called)
+
+    def test_neither_machine_channel_knows_its_key(self):
+        channel = module_constants(COMPANION / "channel.py")
+        rules = (self.REMOTE / "rules.py").read_text(encoding="utf-8")
+        prefix = re.search(r'^TOKEN_PREFIX = "([^"]+)"', self.LINE, re.M).group(1)
+        self.assertIn(f'COMPUTER_PREFIX, TOKEN_PREFIX = "PRC-", "{prefix}"', rules)
+        self.assertNotIn(prefix, channel["PREFIXES"])
+        core = (ROOT / "apps/pearnly_core/pearnly_core/cc_desktop/contracts.py").read_text(encoding="utf-8")
+        self.assertIn('TOKEN_PREFIX = "pcc_"', core)
+        # 写账、代录、读账套的代码一处都不引用这张表
+        for path in (ROOT / "apps").rglob("*.py"):
+            if "/remote/" not in str(path) and "pearnly_remote_computer" not in str(path) and path.name != "hooks.py":
+                self.assertNotIn("Pearnly Remote Computer", path.read_text(encoding="utf-8"), str(path))
+
+    def test_the_local_record_stays_out_of_the_members(self):
+        self.assertNotIn("profile_store", re.sub(r'""".*?"""', "", self.LINE, flags=re.S))
+        self.assertIn("remote_link.json", self.LINE)
+
+
 class MachineEndpoints(unittest.TestCase):
     def test_the_helper_calls_exactly_the_paths_the_server_authenticates(self):
         helper = module_constants(COMPANION / "queue_client.py")
@@ -2466,6 +2500,8 @@ class OneNetworkExit(unittest.TestCase):
         ("updater.py", "download_installer"): [{"timeout", "follow_redirects", "verify"}],
         # 云端 Express 桥侧代发（cloud_link/host.py）：新调用方，不跟随重定向、超时按每个请求自带
         ("host.py", "_default_forward"): [{"verify", "follow_redirects", "limits"}],
+        # 只能远程控制的电脑自己的那条线（ADR-030，remote_control/line.py）
+        ("line.py", "__init__"): [{"base_url", "headers", "timeout", "verify", "limits"}],
         # 远程控制组件的清单与下载（ADR-030，remote_control/component.py）：同 updater，一次性下载、跟随重定向
         ("component.py", "_manifest"): [{"timeout", "follow_redirects", "verify"}],
         ("component.py", "download"): [{"timeout", "follow_redirects", "verify"}],

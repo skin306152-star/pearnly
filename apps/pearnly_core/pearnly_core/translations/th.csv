@@ -112,6 +112,7 @@ Bytes,จำนวนไบต์
 CC Desktop,CC เดสก์ท็อป
 CC Desktop authentication failed.,การยืนยันตัวตน CC เดสก์ท็อปไม่สำเร็จ
 CC Desktop not connected,CC เดสก์ท็อปยังไม่เชื่อมต่อ
+CC Version,เวอร์ชัน CC
 CC is not set up for this site yet.,ไซต์นี้ยังไม่ได้ตั้งค่า CC
 CC is only available on product sites.,CC ใช้ได้เฉพาะในไซต์ของผลิตภัณฑ์
 CC restarted,CC รีสตาร์ตแล้ว

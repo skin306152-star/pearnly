@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from companion import request_worker
-from companion.remote_control import component, host, panel, seal, service_pipe
+from companion.remote_control import component, host, line, panel, seal, service_pipe
 from companion.request_contract import KINDS, RequestFailed
 
 SESSION = "ab" * 10
@@ -362,3 +362,79 @@ def test_leaving_cc_ends_the_session_and_a_leftover_is_stopped_at_the_next_start
     fresh.tidy()
     assert parts.running   # 正有人用着：不动
     make(Component(dead=True))[0].tidy()
+
+
+# ── 只能远程控制的电脑自己的那条线 ─────────────────────────────────────────
+
+
+class Plain:
+    protect = staticmethod(lambda value: "locked:" + value)
+    unprotect = staticmethod(lambda value: value.removeprefix("locked:"))
+
+
+def own_line(tmp_path, post, handle=lambda _cfg, params: request_worker.Result(b'{"v":1}')):
+    class Site:
+        def __init__(self, site, token):
+            self.known = site, token
+
+        def __call__(self, method, body):
+            return post(*self.known, method, body)
+
+        def close(self):
+            pass
+
+    return line.Line(handle=handle, store=line.Store(tmp_path / "remote_link.json", Plain), connect=Site)
+
+
+def test_the_own_line_answers_and_ends_when_the_site_says_so(tmp_path):
+    said = [{"request": {"id": "r1", "params": {"action": "open"}}}, {"request": None}, {"leave": True}]
+    posts = []
+
+    def post(site, token, method, body):
+        posts.append((method, body))
+        return said.pop(0) if method == "next" else {"ok": True}
+
+    made = own_line(tmp_path, post)
+    made._store.save("https://site.example", "prc_x")
+    assert "prc_x" not in (tmp_path / "remote_link.json").read_text().replace("locked:prc_x", "")
+
+    class Never:
+        is_set = staticmethod(lambda: False)
+        wait = staticmethod(lambda _seconds: None)
+
+    made.run("https://site.example", "prc_x", Never)
+    assert [method for method, _body in posts] == ["next", "complete", "next", "next"]
+    assert posts[1][1] == {"request": "r1", "content": '{"v":1}', "code": ""}
+    assert made._store.load() is None   # 转成正常登记了：密钥删掉，不再问
+
+
+def test_the_own_line_slows_down_offline_and_tells_why_a_request_failed(tmp_path):
+    waits, posts = [], []
+
+    def refuse(_cfg, _params):
+        raise RequestFailed("remote_off")
+
+    def post(site, token, method, body):
+        posts.append((method, body))
+        if len(waits) < 9:
+            raise OSError("offline")
+        return {"request": {"id": "r1", "params": {}}} if method == "next" else {}
+
+    made = own_line(tmp_path, post, refuse)
+
+    class Stop:
+        is_set = staticmethod(lambda: any(method == "complete" for method, _body in posts))
+        wait = staticmethod(waits.append)
+
+    made.run("https://site.example", "prc_x", Stop)
+    assert waits[0] == 6.0 and waits == sorted(waits) and waits[-1] == line.WAIT_MAX_SECONDS
+    assert posts[-1] == ("complete", {"request": "r1", "content": "", "code": "remote_off"})
+
+
+def test_only_a_remote_key_is_accepted_and_turning_off_drops_it(tmp_path):
+    posts = []
+    made = own_line(tmp_path, lambda *args: posts.append(args) or {})
+    assert made.join("https://site.example", "pcc_x") == {"ok": False} and made.start() is False
+    made._store.save("https://site.example", "prc_x")
+    made.leave()
+    assert posts == [("https://site.example", "prc_x", "leave", {})] and made._store.load() is None

@@ -780,6 +780,42 @@ assert.deepEqual(s.said, ["paused"]); p.cover(false); assert.deepEqual(s.said, [
 (globalThis as any).done();
 """)
 
+    def test_remote_typing_sends_while_the_word_is_still_being_composed(self):
+        # 远程控制（ADR-030）：三星键盘打英文时整个词停在组词里（12-27 真机），要边打边发；改词先退格；选字换掉拼音；
+        # 组词里按着 Ctrl 打一个字母是组合键；空框里退格删电脑上的字。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { bindTyping } from "@/lib/remote-typing";
+
+const on: Record<string, (e?: any) => void> = {};
+const box: any = { value: "", addEventListener: (n: string, f: any) => { on[n] = f; }, removeEventListener() {}, setSelectionRange() {} };
+let screen = "", ctrl = false;
+const keys: string[] = [];
+bindTyping(box, {
+  text: (v) => { screen += v; },
+  key: (c) => { keys.push(c); if (c === "Backspace") screen = [...screen].slice(0, -1).join(""); if (c === "Enter") screen += "|"; },
+  combo: (letter) => { if (!ctrl) return false; ctrl = false; keys.push("Ctrl+" + letter); return true; },
+});
+const pad = "\u200b", tick = () => new Promise((r) => setTimeout(r, 5));
+const type = (value: string) => { box.value = pad + value; on.input(); };
+on.compositionstart(); for (const v of ["h", "he", "hel"]) type(v);
+assert.equal(screen, "hel"); // 还在组词，电脑上已经有了
+type("he"); assert.equal(screen, "he"); type("help"); box.value = pad + "help "; on.compositionend(); await tick();
+assert.equal(screen, "help "); assert.equal(box.value, pad);
+on.compositionstart(); for (const v of ["n", "ni", "nih", "nihao"]) type(v); box.value = pad + "你好"; on.compositionend(); await tick();
+assert.equal(screen, "help 你好");
+for (const c of "สวัสดี") { box.value += c; on.input(); await tick(); }
+assert.equal(screen, "help 你好สวัสดี");
+box.value = ""; on.input(); await tick(); assert.equal(screen, "help 你好สวัสด"); assert.equal(box.value, pad);
+box.value = pad + "a\nb"; on.input(); await tick(); assert.equal(screen, "help 你好สวัสดa|b");
+keys.length = 0; ctrl = true; on.compositionstart(); type("a"); assert.deepEqual(keys, ["Ctrl+a"]); type("ax"); assert.ok(screen.endsWith("bx"));
+on.compositionend(); await tick();
+let stopped = 0; on.keydown({ key: "Enter", keyCode: 13, preventDefault: () => stopped++ }); on.keydown({ key: "a", keyCode: 65, preventDefault: () => stopped++ });
+assert.equal(stopped, 1); assert.ok(screen.endsWith("bx|"));
+(globalThis as any).done();
+""")
+
     def test_hover_scroll_waits_measures_and_snaps_back(self):
         # 悬停约 150ms 后量：超出多少（加上原有右端渐隐）就滚多少，每秒 40px、至少 0.3s；离开立即回到开头；
         # 放得下的不滚；减少动态效果、触屏、按着键拖进来、行里开着输入框都不滚。

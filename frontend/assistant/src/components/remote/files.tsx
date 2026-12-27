@@ -147,7 +147,7 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
             {folder.entries.map((entry) => (
               <div key={entry.path} role="listitem" className="cc-remote-row">
                 <ItemButton size="sm" disabled={!link} onClick={() => void (entry.is_dir ? open(entry.path) : fetchFile(entry))}>
-                    <ItemMedia variant="icon">{!here ? <HardDriveIcon /> : entry.is_dir ? <FolderIcon /> : <FileIcon />}</ItemMedia>
+                    <ItemMedia variant="icon">{!here && /^[A-Za-z]:/.test(entry.name) ? <HardDriveIcon /> : entry.is_dir ? <FolderIcon /> : <FileIcon />}</ItemMedia>
                     <ItemContent>
                       <ItemTitle className="cc-remote-name"><Marquee>{entry.name}</Marquee></ItemTitle>
                       {here && <ItemDescription>{[entry.is_dir ? "" : sizeText(entry.size), entry.modified_ms ? formatWhen(new Date(entry.modified_ms).toISOString()) : ""].filter(Boolean).join(" · ")}</ItemDescription>}

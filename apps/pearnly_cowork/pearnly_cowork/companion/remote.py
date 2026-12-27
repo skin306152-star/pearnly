@@ -12,13 +12,38 @@ from pearnly_cowork.companion import credentials, devices, request_service, requ
 from pearnly_cowork.companion.request_access import REQUEST, read
 
 
-def device_of(device_key) -> str:
+def digest_of(device_key) -> str:
     try:
-        digest = credential_contracts.device_digest(frappe.local.site, device_key)
+        return credential_contracts.device_digest(frappe.local.site, device_key)
     except credential_contracts.CredentialError:
         return ""
-    found = devices.find(digest)
-    return found if found and not devices.retired(found) and _connections([found]).get(found) else ""
+
+
+def by_digest(digest) -> str:
+    found = devices.find(digest) if digest else None
+    return found if found and not devices.retired(found) else ""
+
+
+def retired(digest) -> bool:
+    found = devices.find(digest) if digest else None
+    return bool(found and devices.retired(found))
+
+
+def device_of(device_key) -> str:
+    found = by_digest(digest_of(device_key))
+    return found if found and _connections([found]).get(found) else ""
+
+
+def usable(device) -> bool:
+    """有一把密钥此刻真认得过：连接启用着、签发的人还能用这条连接（认证时也这样核）。"""
+    for row in frappe.get_all(credentials.DOCTYPE, filters={"device": device, "revoked_at": ["is", "not set"]},
+                              fields=["connection", "issuer", "active_key"], limit_page_length=20):
+        if not row.active_key:
+            continue
+        doc = frappe.get_doc(credentials.CONNECTION, row.connection)  # loop-query: 一台电脑通常一两条连接
+        if doc.enabled and credentials.issuer_valid(doc, row.issuer):  # loop-query: 同上
+            return True
+    return False
 
 
 def _connections(names) -> dict:

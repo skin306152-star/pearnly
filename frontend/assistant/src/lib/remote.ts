@@ -57,6 +57,16 @@ export type HostSite = { device: string; phones: LinkedPhone[]; active: { sessio
 export const hostState = (desk: Desktop) => desk.call("remote_state") as unknown as Promise<HostState>;
 export const hostEnable = (desk: Desktop) => desk.call("remote_enable") as Promise<DesktopResult & { code?: string }>;
 
+/** 登录的人没有写账权限、这台电脑在产品那边登记不了：登记成只能远程控制，密钥只交给本机。回 false = 站点说它不归这样登记
+ *  （已经有正常的登记、或被管理员移除过）。以后有写账权限的人在这台上登录，站点自己转成正常登记，不用重扫。 */
+export async function hostJoin(desk: Desktop): Promise<boolean> {
+  const name = String((await desk.state()).device?.name ?? "");
+  const made = await call<{ status: string; token?: string }>("register", { device_key: await deviceKey(), device_name: name });
+  if (made.status === "ready") return true;
+  if (made.status !== "created" || !made.token) return false;
+  return !!(await desk.call("remote_join", { site: location.origin, token: made.token })).ok;
+}
+
 export async function hostSite(): Promise<HostSite> {
   return call<HostSite>("computer", { device_key: await deviceKey() });
 }

@@ -1,0 +1,92 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "computer_label",
+  "device_digest",
+  "channel_digest",
+  "token_digest",
+  "registered_by",
+  "registered_at",
+  "version",
+  "last_seen_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "computer_label",
+   "fieldtype": "Data",
+   "label": "Computer Name",
+   "read_only": 1,
+   "length": 140
+  },
+  {
+   "fieldname": "device_digest",
+   "fieldtype": "Data",
+   "label": "Computer Digest",
+   "read_only": 1,
+   "length": 64,
+   "reqd": 1,
+   "hidden": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "channel_digest",
+   "fieldtype": "Data",
+   "label": "Channel Digest",
+   "read_only": 1,
+   "length": 64,
+   "hidden": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "token_digest",
+   "fieldtype": "Data",
+   "label": "Token Digest",
+   "read_only": 1,
+   "length": 64,
+   "hidden": 1
+  },
+  {
+   "fieldname": "registered_by",
+   "fieldtype": "Link",
+   "label": "User",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "registered_at",
+   "fieldtype": "Datetime",
+   "label": "Linked At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "version",
+   "fieldtype": "Data",
+   "label": "CC Version",
+   "read_only": 1,
+   "length": 40
+  },
+  {
+   "fieldname": "last_seen_at",
+   "fieldtype": "Datetime",
+   "label": "Last Seen At",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-27 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Pearnly Core",
+ "name": "Pearnly Remote Computer",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

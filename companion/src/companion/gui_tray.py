@@ -269,7 +269,13 @@ class TrayApp(QObject):
         self._remote_notice = RemoteNotice(remote_host, lang=lambda: self.lang, on_change=self._remote_changed)
         import threading
 
-        threading.Thread(target=remote_host.tidy, name="pearnly-remote-tidy", daemon=True).start()
+        def begin_remote() -> None:   # 读本机登记、问组件都可能慢，不占界面线程
+            from .remote_control.line import LINE
+
+            remote_host.tidy()
+            LINE.start()   # 只有登记成「只能远程控制」的电脑才真起线程
+
+        threading.Thread(target=begin_remote, name="pearnly-remote-tidy", daemon=True).start()
         self._prefetch_timer = QTimer()
         self._prefetch_timer.setSingleShot(True)
         self._prefetch_timer.timeout.connect(self._prefetch_remote)
@@ -1034,6 +1040,9 @@ class TrayApp(QObject):
             self._hotkey.release()
         from .remote_control.host import HOST as remote_host
 
+        from .remote_control.line import LINE as remote_line
+
+        remote_line.stop()
         remote_host.shutdown()   # 有手机正控制着：先断开，提示条没了就不能还连着
         if getattr(self, "_bridge", None) is not None:
             self._bridge.shutdown()

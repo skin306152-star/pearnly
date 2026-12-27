@@ -65,7 +65,7 @@ class Meter:
         self.last = 0
 
     def state(self, running=True):
-        return {"month": self.month(), "sent_gb": round(self.sent / GB, 3), "soft_gb": self.soft / GB, "hard_gb": self.hard / GB,
+        return {"month": self.month(), "sent_gb": round(self.sent / GB, 3), "sent_bytes": self.sent, "soft_gb": self.soft / GB, "hard_gb": self.hard / GB,
                 "open": self.sent < self.soft, "running": running, "months": {key: round(value / GB, 3) for key, value in self.months.items()}}
 
     def may_run(self):

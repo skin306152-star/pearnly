@@ -18,7 +18,7 @@ import { reportCaught } from "@/lib/caught";
 import { type Desktop, desktop } from "@/lib/desktop";
 import { SiteError } from "@/lib/frappe";
 import { isConnected, onConnectionChange, onSiteEvent } from "@/lib/managed-agents/realtime";
-import { hostCode, hostDisable, hostDisconnect, hostEnable, type HostSite, hostSite, type HostState, hostState, hostUnlink, REMOTE_EVENT, remoteError } from "@/lib/remote";
+import { hostCode, hostDisable, hostDisconnect, hostEnable, hostJoin, type HostSite, hostSite, type HostState, hostState, hostUnlink, REMOTE_EVENT, remoteError } from "@/lib/remote";
 import { formatWhen } from "@/lib/when";
 
 const WAIT_MS = 4000;
@@ -40,7 +40,11 @@ export function RemoteHostPage() {
       setDesk(found);
       const now = await hostState(found);
       setLocal(now);
-      if (now.status === "on") setSite(await hostSite());
+      if (now.status === "on") setSite(await hostSite().catch(async (e: unknown) => {
+        // 站点不认得这台电脑：登录的人没有写账权限时就是这样，登记成只能远程控制，再取一次
+        if (!(e instanceof SiteError) || !(await hostJoin(found))) throw e;
+        return hostSite();
+      }));
       setUnread(null);
     } catch (e) { reportCaught(e, "remote");
       setUnread({ text: remoteError(e), refused: e instanceof SiteError });

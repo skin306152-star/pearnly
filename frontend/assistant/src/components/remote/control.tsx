@@ -23,8 +23,9 @@ import { type Computer, ConnectError, connectTo, endSession, keepAlive, noteFile
 import { MOD, openLink, type RemoteLink } from "@/lib/remote-link";
 import { Pacer } from "@/lib/remote-pace";
 import { Transfers } from "@/lib/remote-transfers";
+import { bindTyping } from "@/lib/remote-typing";
 import { touchOnly } from "@/lib/touch";
-import { CODE_TO_MAC_KEYCODE as KEY, createImeInputController } from "@/vendor/openuu/keymap.js";
+import { CODE_TO_MAC_KEYCODE as KEY } from "@/vendor/openuu/keymap.js";
 
 const loadTerminal = () => import("@/components/remote/terminal");
 
@@ -63,6 +64,8 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
   const [resting, setResting] = useState(false);
   const pacer = useRef<Pacer | null>(null);
   const covered = useRef(false);
+  /** 这一条连接来过画面没有：没来之前不停它，不然等不到第一帧。 */
+  const arrived = useRef(false);
 
   const begin = useCallback((keep: boolean) => {
     resuming.current = keep;
@@ -102,6 +105,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
     let narrow: ReturnType<typeof setTimeout> | undefined;
     let waiting = false, stopped = "", away = false;
     resuming.current = false;
+    arrived.current = false;
     if (!had.current) failingFrom.current ||= Date.now(); // 第一次进来：从点下去算起
     /** 真的连稳了（有画面，或撑过一拍）才重新计时：一连上就断的线路不会没完没了地重连。 */
     const steady = () => (tries.current = failingFrom.current = 0);
@@ -163,6 +167,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
             setPicture("seen");
             steady();
             setPhase({ kind: "on" });
+            arrived.current = true;
             pacer.current?.cover(covered.current);
           },
           onSize: () => setVersion((n) => n + 1),
@@ -193,7 +198,13 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
         // 直接进文件、终端的不用等画面
         if (start) setPhase({ kind: "on" });
         // 直接进文件、终端的，没有画面也不打断那边，回到桌面时才说
-        blank = setTimeout(() => (start ? setPicture((now) => (now === "seen" ? now : "missing")) : gone("no_picture")), PICTURE_MS);
+        const missing = () => {
+          // 正在后台：画面本来就停着，回来再等
+          if (document.visibilityState !== "visible") blank = setTimeout(missing, PICTURE_MS);
+          else if (start) setPicture((now) => (now === "seen" ? now : "missing"));
+          else gone("no_picture");
+        };
+        blank = setTimeout(missing, PICTURE_MS);
         timer = setInterval(() => (steady(), void allowed()), ALIVE_MS);
       } catch (e) {
         if (abort.signal.aborted) return;
@@ -252,7 +263,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
         resting={resting}
         onCover={(now) => {
           covered.current = now;
-          if (picture === "seen") pacer.current?.cover(now);
+          if (arrived.current) pacer.current?.cover(now);
         }}
         onOutput={() => pacer.current?.touch()}
         onFileChange={(action, path) => void noteFile(session.current, action, path).catch(withReport(() => undefined, "remote"))}
@@ -340,19 +351,24 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
   }, [link, layout, place]);
   useEffect(layout, [layout, version]);
 
-  // 打字：手机自己的键盘与输入法（泰文、中文组字）都照常，组好的字整段发过去
+  // 打字：手机自己的键盘与输入法（泰文、中文组字）都照常，边打边发（lib/remote-typing.ts）
   useEffect(() => {
     if (!link || !typing.current) return;
-    const made = createImeInputController(typing.current, { isActive: () => true, onTextCommit: (text) => {
-      const code = holding.current && /^[a-z0-9]$/i.test(text) ? KEY[/\d/.test(text) ? `Digit${text}` : `Key${text.toUpperCase()}`] : undefined;
-      if (code === undefined) return link.text(text);
-      link.key(code, holding.current);
-      setHeld(0);
-    }, onKeyTap: (code) => {
-      link.key(code, holding.current);
-      setHeld(0);
-    } });
-    return () => made.destroy?.();
+    return bindTyping(typing.current, {
+      text: link.text,
+      key: (code) => {
+        if (KEY[code] === undefined) return;
+        link.key(KEY[code], holding.current);
+        setHeld(0);
+      },
+      combo: (letter) => {
+        const code = holding.current && /^[a-z0-9]$/i.test(letter) ? KEY[/\d/.test(letter) ? `Digit${letter}` : `Key${letter.toUpperCase()}`] : undefined;
+        if (code === undefined) return false;
+        link.key(code, holding.current);
+        setHeld(0);
+        return true;
+      },
+    });
   }, [link]);
   useEffect(() => {
     if (panel === "keyboard") typing.current?.focus({ preventScroll: true });

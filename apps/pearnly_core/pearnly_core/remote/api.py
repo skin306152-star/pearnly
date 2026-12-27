@@ -1,6 +1,6 @@
 """远程控制的网页接口（ADR-030）。都要站点会话；写操作带 CSRF。权限在 `service` 里核。
 
-电脑这一边（带本机设备密钥，只进请求体）：ticket / computer / unbind / disconnect / disable
+电脑这一边（带本机设备密钥，只进请求体）：register / ticket / computer / unbind / disconnect / disable
 手机这一边（带这部手机的 Cookie，页面脚本读不到）：bind / computers / connect / offer / alive / end / note / rename / remove
 """
 from functools import partial
@@ -33,6 +33,11 @@ def _run(operation, *args):
         frappe.throw(_(error.code))
     frappe.db.commit()
     return result
+
+
+@frappe.whitelist(methods=["POST"])
+def register(device_key=None, device_name=None):
+    return _run(service.register, device_key, device_name)
 
 
 @frappe.whitelist(methods=["POST"])

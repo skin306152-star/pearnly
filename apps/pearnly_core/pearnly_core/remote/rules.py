@@ -49,6 +49,57 @@ def name(value: Any) -> str:
     return value
 
 
+COMPUTER_PREFIX, TOKEN_PREFIX = "PRC-", "prc_"
+SEEN_WRITE_SECONDS = 30
+_COMPUTER = re.compile(r"^PRC-[0-9a-f]{20}$")
+_SECRET = re.compile(r"^[A-Za-z0-9_-]{43}$")
+_CODE = re.compile(r"^[a-z_]{1,40}$")
+MAX_ANSWER = 16 * 1024
+
+
+def is_computer(value: Any) -> bool:
+    """只能远程控制的那种电脑的编号（两条产品通道的编号都不是这个前缀）。"""
+    return isinstance(value, str) and bool(_COMPUTER.fullmatch(value))
+
+
+def new_computer() -> str:
+    return COMPUTER_PREFIX + secrets.token_hex(10)
+
+
+def computer_token(computer: str) -> str:
+    return f"{TOKEN_PREFIX}{computer}_{secrets.token_urlsafe(32)}"
+
+
+def token_digest(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def parse_computer_token(token: Any) -> Optional[tuple]:
+    """``prc_<电脑>_<随机串>`` → (电脑编号, 摘要)；形状不对回 None。"""
+    if not isinstance(token, str) or len(token) > 120 or not token.startswith(TOKEN_PREFIX):
+        return None
+    computer, _, secret = token[len(TOKEN_PREFIX):].partition("_")
+    return (computer, token_digest(token)) if is_computer(computer) and _SECRET.fullmatch(secret) else None
+
+
+def computer_online(last_seen: Optional[datetime], now: datetime) -> bool:
+    """3 秒来问一次、半分钟记一次：漏记两次就算不在。"""
+    return last_seen is not None and abs((now - last_seen).total_seconds()) <= SEEN_WRITE_SECONDS * 3
+
+
+def answer(value: Any) -> str:
+    """电脑交回的密文（JSON 文本）；太大、不是文字的不收。"""
+    if value in (None, ""):
+        return ""
+    if not isinstance(value, str) or len(value) > MAX_ANSWER or not value.isascii():
+        raise RemoteError()
+    return value
+
+
+def code(value: Any) -> str:
+    return value if isinstance(value, str) and _CODE.fullmatch(value) else ""
+
+
 def alias(value: Any) -> str:
     """手机上给电脑起的名字；清空就回到电脑自己的名字。"""
     text = " ".join(value.split()) if isinstance(value, str) else None

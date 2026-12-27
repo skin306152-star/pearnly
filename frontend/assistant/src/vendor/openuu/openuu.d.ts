@@ -37,8 +37,4 @@ declare module "@/vendor/openuu/media.js" {
 }
 declare module "@/vendor/openuu/keymap.js" {
   export const CODE_TO_MAC_KEYCODE: Record<string, number>;
-  export function createImeInputController(
-    input: HTMLTextAreaElement,
-    options: { isActive: () => boolean; onTextCommit: (text: string) => void; onKeyTap: (keyCode: number) => void },
-  ): { destroy?: () => void };
 }
