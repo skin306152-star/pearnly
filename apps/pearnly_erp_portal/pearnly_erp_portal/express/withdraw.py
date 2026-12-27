@@ -24,6 +24,8 @@ def pull_back(doctype, name, reason, *, operator=False) -> str:
 
     先锁写账件、再锁单据（与领单同一个次序，两边抢同一件时后到的等先到的，再按最新状态判）；锁到单据时它刚换上另一件的，按那件再来一次。
     调用方提交。"""
+    if not operator and _hands_on(doctype, name):
+        return SETTLED  # 开着的代录任务里、还没轮到交的：归代录，到那边停止；这里撤了，轮到时代录照样会录
     current = frappe.db.get_value(doctype, name, "ledger_job")
     for _attempt in range(2):
         job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key", "reason"],  # loop-query: 最多两件
@@ -66,18 +68,26 @@ def _waits(doctype, row, task=None) -> bool:
         (row.get("ledger_state") == contracts.HELD and row.get("ledger_reason") in contracts.POLL_REASONS)
 
 
+def _hands_on(doctype, name) -> bool:
+    """这张在开着的代录任务里等着交（排着没轮到、等电脑，`operator.waiting_targets`；单据上的任务号要轮到时才记）。"""
+    from pearnly_erp_portal.express import operator
+
+    return (doctype, name) in operator.waiting_targets()
+
+
 def shown(doctype, row, job) -> dict:
     """单据的 Express 弹窗此刻给什么：``can_withdraw``（能撤）、``withdrawing``（写着时点了撤回、还没了结）。只读；权限由调用方核。"""
     if job and job["status"] in jobs.OPEN:
         if job.get("cancel_requested"):
             return {"can_withdraw": False, "withdrawing": True}
-        return {"can_withdraw": not job.get("maybe_written") and not str(job.get("request_key") or "").startswith(push.OPERATOR_KEY),
+        return {"can_withdraw": not job.get("maybe_written") and not str(job.get("request_key") or "").startswith(push.OPERATOR_KEY)
+                and not _hands_on(doctype, row.name),
                 "withdrawing": False}
     if job:
         return {"can_withdraw": False, "withdrawing": False}
     field = push.TASK_FIELD.get(doctype)
     task = frappe.db.get_value(doctype, row.name, field[0]) if field else None
-    return {"can_withdraw": _waits(doctype, row, task), "withdrawing": False}
+    return {"can_withdraw": _waits(doctype, row, task) and not _hands_on(doctype, row.name), "withdrawing": False}
 
 
 def _released(row) -> bool:

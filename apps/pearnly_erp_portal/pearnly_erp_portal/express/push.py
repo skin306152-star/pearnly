@@ -836,24 +836,38 @@ def release_operator(doctype, name) -> bool:
     return True
 
 
+def release_stopped(doctype, name) -> bool:
+    """人在对话里明确再推一张代录停止了的单（直写）：锁里仍是停止了的才放回排队（撤回了的另走【重试】，`withdraw.release`）。调用方接着
+    :func:`send`，那边不接人撤下来的。"""
+    row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_reason", "ledger_job"], as_dict=True, for_update=True) or {}
+    if not taken_back(row) or row.get("ledger_reason") == contracts.WITHDRAWN or row.get("ledger_job"):
+        return False
+    _set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_reason": "", "ledger_needed": None})
+    return True
+
+
 # 写入计划里这张单的编号（`cc_tools` 的 ``<类>:<单号>``，与写账前置判定的单号；出入库单两边前缀不同，两种都认）
 PLAN_PREFIXES = {PURCHASE: ("P",), SALES: ("S",), STOCK: ("M", "T"), POS_DAY: ("D",), COUNT: ("C",)}
+
+
+def taken_back(row) -> bool:
+    """单据停在「人撤下来的」：直写「撤回」、代录「停止」（`withdraw.pull_back`）。人点【重试】或明确再推之前，哪条路都不许再写。"""
+    from pearnly_core.express_operator.tasks import STOPPED_REASON
+
+    return row.get("ledger_state") == contracts.HELD and row.get("ledger_reason") in (contracts.WITHDRAWN, STOPPED_REASON)
 
 
 def requeue(doctype, name) -> bool:
     """交直写撞上等锁超时 / 冲突、整笔回滚之后（CC 对话直写，12-02 取号等锁）：这张还停在可交的状态（排队中 / 停下、没有件、
     账本是 Express）就标回「排队中、还没交进队列」并提交，每分钟 :func:`poll` 自己再交（锁内按现值再判）；回标没标上。
     人撤下来的（直写「撤回」、代录「停止」）不标：撞的往往就是撤回那把锁，盖回去巡检就写进账套了（D-172 同类）。标不上（别的状态、撞锁）不抛。"""
-    from pearnly_core.express_operator.tasks import STOPPED_REASON
-
     if doctype not in DIRECTIONS:
         return False
     try:
         row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_job", "ledger_target", "ledger_reason"], as_dict=True,
                                   for_update=True) or {}
         if row.get("ledger_state") not in contracts.OPEN_STATES or row.get("ledger_job") \
-                or row.get("ledger_target") == mrerp_contracts.LEDGER_MRERP \
-                or row.get("ledger_state") == contracts.HELD and row.get("ledger_reason") in (contracts.WITHDRAWN, STOPPED_REASON):
+                or row.get("ledger_target") == mrerp_contracts.LEDGER_MRERP or taken_back(row):
             frappe.db.commit()  # 只做过加锁读：放掉行锁（调用方接着在对话里等别的单的结论）
             return False
         _set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_reason": ""})
@@ -993,8 +1007,8 @@ def _send(doctype, name, operator, poll=False):
         return mrerp_push.send(doctype, name)  # 账本是 MR.ERP 的单（「再写一次」、对话直写）：走 MR.ERP 导入直写
     if not row or row.status != ready(doctype) or row.ledger_job or row.ledger_state not in contracts.OPEN_STATES:
         return {"status": "already_queued" if row and row.ledger_job else "not_ready"}
-    if not operator and row.ledger_reason == contracts.WITHDRAWN:
-        return {"status": "held", "reason": contracts.WITHDRAWN}  # 撤回了的：晚到的后台准备不接，点【重试】先放回排队（`withdraw.release`）
+    if not operator and taken_back(row):
+        return {"status": "held", "reason": row.ledger_reason}  # 撤回、代录停止了的：晚到的后台准备不接，人点【重试】/ 明确再推先放回排队
     if poll and not _polled(row):
         # 巡检用普通读列出这张时它还该交，拿到锁时已被别的路径改了（转成要人选、被人改原因…）：按锁内的现值放弃，不准备、不排件
         # （11-28 B ③b：按旧值决定要不要写）。人工「再写一次」、答题后的 `resume` 不带 ``poll``，照原路径

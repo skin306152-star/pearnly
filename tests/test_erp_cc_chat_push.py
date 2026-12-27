@@ -235,13 +235,27 @@ def _send(doctype, name, operator=None):
 def _requeue(doctype, name):
     """同 `push.requeue`：还停在排队中 / 停下、没有件就标回排队中（巡检再交）。"""
     row = STATE.db.table(doctype)[name]
-    if row.get("ledger_state") not in ("queued", "held") or row.get("ledger_job"):
+    if row.get("ledger_state") not in ("queued", "held") or row.get("ledger_job") or _taken_back(row):
         return False
     row.update(ledger_state="queued", ledger_reason="")
     return True
 
 
-push = _module("pearnly_erp_portal.express.push", requeue=_requeue, PURCHASE=PURCHASE, SALES=SALES, STOCK=STOCK, POS_DAY=POS_DAY,
+def _taken_back(row):
+    """同 `push.taken_back`。"""
+    return row.get("ledger_state") == "held" and row.get("ledger_reason") in (E.WITHDRAWN, "[OPERATOR_STOPPED]")
+
+
+def _release_stopped(doctype, name):
+    """同 `push.release_stopped`。"""
+    row = STATE.db.table(doctype)[name]
+    if not _taken_back(row) or row.get("ledger_reason") == E.WITHDRAWN or row.get("ledger_job"):
+        return False
+    row.update(ledger_state="queued", ledger_reason="")
+    return True
+
+
+push = _module("pearnly_erp_portal.express.push", requeue=_requeue, taken_back=_taken_back, release_stopped=_release_stopped, PURCHASE=PURCHASE, SALES=SALES, STOCK=STOCK, POS_DAY=POS_DAY,
                COUNT=COUNT, ready=lambda doctype: "Posted" if doctype == COUNT else "submitted",
                enabled=lambda company: ENABLED.get(company, False), company_of=_company_of,
                other_book=lambda company, job: False, operator_owned=lambda doctype, name: name in OPERATOR, send=_send,
@@ -948,6 +962,30 @@ class PushTests(unittest.TestCase):
                          ("queued", ""))  # 巡检 `push._polled`：排队中、没有件
         self.assertEqual((by["P:PUR-4"]["status"], by["P:PUR-4"]["reason"]), ("failed", "Please try again later"))
         self.assertEqual(STATE.db.table(PURCHASE)["PUR-4"]["ledger_state"], "failed")  # 不动
+
+    def test_a_push_that_meets_someone_taking_it_back_says_that(self):
+        """D-172：推的这一刻撞锁、别人撤回（或停止代录）先落了库：照实说已撤回，不说「请稍后重试」——照那句再推就在不知情时写进去了。"""
+
+        class Timeout(Exception):
+            pass
+
+        for reason in (E.WITHDRAWN, "[OPERATOR_STOPPED]"):
+            doc(SALES, "SD-5", state="queued")
+
+            def stuck(*args, **kwargs):
+                STATE.db.table(SALES)["SD-5"].update(ledger_state="held", ledger_reason=reason)
+                raise Timeout()
+
+            with mock.patch.object(frappe, "QueryTimeoutError", Timeout, create=True), mock.patch.object(push, "send", stuck):
+                out = call(tools.push_documents, documents=["S:SD-5"])["results"][0]
+            self.assertEqual(out["status"], "failed", reason)
+            self.assertNotEqual(out.get("reason"), "Please try again later", reason)
+            self.assertEqual((STATE.db.table(SALES)["SD-5"]["ledger_state"], STATE.db.table(SALES)["SD-5"]["ledger_reason"]), ("held", reason))
+
+    def test_a_stopped_document_pushed_on_purpose_goes_out(self):
+        doc(SALES, "SD-5", state="held", reason="[OPERATOR_STOPPED]")
+        call(tools.push_documents, documents=["S:SD-5"])
+        self.assertEqual((STATE.db.table(SALES)["SD-5"]["ledger_state"], STATE.db.table(SALES)["SD-5"]["ledger_job"]), ("queued", "J-SD-5"))
 
     def test_a_queued_document_waiting_for_express_says_so(self):
         doc(PURCHASE, "PUR-2", state="queued", ledger_job="J2")   # 早已交出去的
