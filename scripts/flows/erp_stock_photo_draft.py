@@ -88,5 +88,17 @@ def verify(lab, manifest, params, camera_code=None):
 rows = frappe.get_all("ERP Stock Entry", filters={{"reason": {params['tag'] + ' lost'!r}}}, fields=["name", "status"])
 print(json.dumps({{"rows": [[r.status, [[l.product, l.qty, bool(l.photo)] for l in frappe.get_all("ERP Stock Entry Line", filters={{"parent": r.name}}, fields=["product", "qty", "photo"], order_by="idx asc")]] for r in rows]}}))
 """)
+    # 同一次提交再来一遍、还带着已经挂上的附件（回应丢了，重载后再交）：认出是那一张，不说没有权限（12-28）
+    again = lab.python(manifest["site"], f"""
+from pearnly_erp_portal.inventory import api
+frappe.set_user("stock@erp.regression")
+file = frappe.get_doc({{"doctype": "File", "file_name": "{params['tag']}-again.txt", "is_private": 1, "content": b"again {params['tag']}"}}).insert(ignore_permissions=True)
+frappe.db.commit()
+args = dict(direction="in", posting_date=frappe.utils.nowdate(), submit=1, reason="{params['tag']} again", dedupe_key="web:{params['tag']}", attachments=json.dumps([file.name]),
+            lines=json.dumps([{{"product": {params['a']['product']!r}, "qty": 1, "unit_cost": 1, "warehouse": {params['wh']!r}}}]))
+made = [api.api_create_stock_entry(**args)["name"] for _ in range(2)]
+print(json.dumps({{"made": made, "files": frappe.db.count("File", {{"attached_to_doctype": "ERP Stock Entry", "attached_to_name": made[0]}})}}))
+""")
     want = [["submitted", [[params["a"]["product"], 7, True], [params["b"]["product"], 4, False]]]]
-    return [{"case": "库里只有一张单，两行、数量、图对得上", "seen": json.dumps(found, ensure_ascii=False), "ok": found["rows"] == want}]
+    return [{"case": "库里只有一张单，两行、数量、图对得上", "seen": json.dumps(found, ensure_ascii=False), "ok": found["rows"] == want},
+            {"case": "带附件的同一次提交再来一遍：回已建的那张", "seen": again, "ok": again["made"][0] == again["made"][1] and again["files"] == 1}]
