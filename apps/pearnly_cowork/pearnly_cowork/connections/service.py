@@ -421,6 +421,8 @@ def request_refresh(name, request_key, account_set_key=None):
     signature = model.fingerprint([name, int(doc.record_revision), kind, key])
     aliases = model.parse(doc.get("refresh_request_aliases"), {})
     alias = aliases.get(identity)
+    if alias and not frappe.db.get_value(REFRESH, alias.get("request_id"), "name", for_update=True):
+        alias = None  # 那次请求已过留存期删了（`refresh.prune`）：按新的一次请求处理
     # Older rows created before aliases use their operation UUID as row name.
     # Retain that durable receipt when first replayed after the schema upgrade.
     replay_name = alias.get("request_id") if alias else frappe.db.get_value(REFRESH, identity, "name", for_update=True)
@@ -432,8 +434,7 @@ def request_refresh(name, request_key, account_set_key=None):
                 or (alias and alias.get("request_hash") != signature)):
             _error("connection.request_conflict")
         if alias is None:
-            aliases[identity] = {"request_id": refresh.name, "request_hash": signature}
-            doc.refresh_request_aliases = model.dumps(aliases)
+            doc.refresh_request_aliases = model.with_alias(aliases, identity, refresh.name, signature, _now())
             access.write(doc)
         return _refresh_dto(refresh)
     heads = _heads(doc)
@@ -448,15 +449,13 @@ def request_refresh(name, request_key, account_set_key=None):
             # work, updating requested_at instead of replacing its request ID.
             old.requested_at = _now()
             access.write(old)
-            aliases[identity] = {"request_id": old.name, "request_hash": signature}
-            doc.refresh_request_aliases = model.dumps(aliases)
+            doc.refresh_request_aliases = model.with_alias(aliases, identity, old.name, signature, _now())
             access.write(doc)
             return _refresh_dto(old)
         refresh_leases.supersede(doc, old, _now())
     refresh = refresh_leases.create(doc, kind, key, head_key, actor=actor, identity=identity, signature=signature,
                                     now=_now())
-    aliases[identity] = {"request_id": refresh.name, "request_hash": signature}
-    doc.refresh_request_aliases = model.dumps(aliases)
+    doc.refresh_request_aliases = model.with_alias(aliases, identity, refresh.name, signature, _now())
     access.write(doc)
     return _refresh_dto(refresh)
 
