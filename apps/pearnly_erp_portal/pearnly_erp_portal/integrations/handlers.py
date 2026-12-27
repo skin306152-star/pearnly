@@ -191,9 +191,14 @@ def _saved(name, act=None):
     if result.get("needed"):
         return doc, result, [line_cards.stopped(doc, line_cards.needed_text(doc, result["needed"]))]
     message = line_cards.result(doc, result, final=bool(result.get("duplicate")))
-    # 没接 Express：提交即成功；再点一次：此刻的状态（停在「要人选」的接着问）。接 Express 的在排写账：None
-    return doc, result, None if message is None else \
-        line_cards.asked_or(doc, message, getattr(frappe.local, line_out.USER, None)) if result.get("duplicate") else [message]
+    # 没接 Express：提交即成功；再点一次：此刻的状态（停在「要人选」的接着问，答完了的接着写）。接 Express 的在排写账：None
+    if message is None or not result.get("duplicate"):
+        return doc, result, None if message is None else [message]
+    from pearnly_erp_portal.integrations import line_questions
+
+    messages = line_cards.asked_or(doc, message, getattr(frappe.local, line_out.USER, None), tapped=True)
+    line_questions.forget_awaiting()  # 接着写的由调用方照「保存」等回执
+    return doc, result, messages or None
 
 
 def _await(doc, reply_token, created="", then=()):
@@ -241,7 +246,13 @@ def _show_result(name, reply_token):
         from pearnly_erp_portal.express import pending
 
         line_receipt.drop_owed(pending.line_key(*line_cards.recorded(doc)))
-    line_out.reply(reply_token, line_cards.asked_or(doc, message, getattr(frappe.local, line_out.USER, None)))
+    from pearnly_erp_portal.integrations import line_questions
+
+    line_questions.forget_awaiting()
+    messages = line_cards.asked_or(doc, message, getattr(frappe.local, line_out.USER, None), tapped=True) \
+        or line_questions.awaited([], reply_token)  # 题已在别处答完、接着写了：照「保存」等回执
+    if messages:
+        line_out.reply(reply_token, messages)
 
 
 def handle(event: dict) -> bool:

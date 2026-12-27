@@ -66,7 +66,7 @@ def is_step(data) -> bool:
 def send(line_user_id, messages, reply_token=""):
     """回给这个人（`line_out`：末尾不是题时重带在问的那道题）；出卡已按一次回复 5 条翻页，超出的兜底由共用层拆开发。
     这一步刚存下一张、要等写账回执（:data:`AWAITING`）：照卡片「保存」等回执回结果（这一步别的话跟着兜底一起回）。"""
-    messages = _awaited(messages, reply_token)
+    messages = awaited(messages, reply_token)
     if messages:
         line_out.reply_or_push(line_user_id, messages, reply_token)
 
@@ -76,7 +76,7 @@ def forget_awaiting():
     setattr(frappe.local, AWAITING, None)
 
 
-def _awaited(messages, reply_token="") -> list:
+def awaited(messages, reply_token="") -> list:
     """取走这一次处理里要等回执的那张（:data:`AWAITING`）交 `handlers._await`（这一步别的话跟在结果后面一起回）：等上了回空；
     手里没有回复令牌回要发的消息（兜底那句 + 原来的）。没有要等的原样回。"""
     waiting = getattr(frappe.local, AWAITING, None)
@@ -186,6 +186,24 @@ def _write_again(doc) -> list:
         return [line_cards.result(doc, final=True)]
     setattr(frappe.local, AWAITING, (doc.name, name))
     return []
+
+
+def write_answered(doc) -> bool:
+    """停在「要人选」的这张，题已经在别处答完了（网页、CC，或同一家的另一张单答过）：照原来的路径再写，回写了没有（D-151，原来仍回
+    「失败 · 待选择」）。写成什么样由发回复的那一处等（:data:`AWAITING`）；出错的不等，照旧回此刻的结果。只在人点了按钮时调：自动回结果
+    的几处不调，写了又停在同一处时不会自己来回重写。"""
+    from pearnly_erp_portal.express import precheck
+
+    try:
+        if doc.sent_by != frappe.session.user or not _held_for_choice(doc) \
+                or not line_ask.settled(doc.company, [f"{precheck.INTAKE_PREFIX}:{doc.name}"]):
+            return False
+    except Exception:
+        frappe.db.rollback()
+        frappe.clear_messages()
+        frappe.log_error(title="ERP LINE held question failed", message=frappe.get_traceback()[-1500:])
+        return False
+    return not _write_again(doc)
 
 
 def ask_held(line_user_id, name):
@@ -662,7 +680,7 @@ def begin(line_user_id, names):
         if not messages and _busy(payload):
             messages = _queued(line_user_id)  # 正在答别的票：这张排在后面
         # overwrite-ok: messages 是发给 LINE 的消息，不写回收单；手里没有回复令牌，刚存下要等回执的兜底那句一起交调用方发
-        return _awaited(_keep(line_user_id, payload, seen, messages, known))
+        return awaited(_keep(line_user_id, payload, seen, messages, known))
 
 
 def after_items(line_user_id, payload, reply_token, doc=None, cancelled=None):
@@ -767,4 +785,4 @@ def text(line_user_id, user, text, reply_token) -> bool:
     return True
 
 
-__all__ = ["CARRY", "HEAD", "KEPT", "PREFIX", "WAITING", "after_items", "answer", "ask_held", "begin", "cards_of", "is_step", "open_question", "send", "text"]
+__all__ = ["CARRY", "HEAD", "KEPT", "PREFIX", "WAITING", "after_items", "answer", "ask_held", "awaited", "begin", "cards_of", "is_step", "open_question", "send", "text", "write_answered"]

@@ -226,6 +226,25 @@ def _questions(name, to):
         return None
 
 
+def _answered(name) -> bool:
+    """推送停在「要人选」、题已经在别处答完了（网页、CC，或同一家的另一张票答过）：点【查看结果】照「保存」接着推（同 ERP，D-151）。
+    只在人点了按钮时看，自动回结果的几处不看：推了又停在同一处时不会自己来回重推。"""
+    from pearnly_core.write_precheck import line_ask
+    from pearnly_cowork.assistant import precheck_source
+    from pearnly_cowork.push.application import card_save
+
+    if not card_save.outcome(name).get("choice"):
+        return False
+    try:
+        found = precheck_source.line_ticket(name)
+        return not found.get("refused") and bool(found.get("company")) and line_ask.settled(found["company"], [name])
+    except Exception:
+        frappe.db.rollback()
+        frappe.clear_messages()
+        frappe.log_error(title="Cowork LINE save question failed", message=frappe.get_traceback()[-1500:])
+        return False
+
+
 def owed(name, to=""):
     """（`line_receipt.resume_owed` 的短任务，按发单人的身份与语言）回过兜底「录入中」之后推送有了结论：失败、结果不明回要推送的
     结果（12-03 NLT #6：只看到「录入中」以为已入账）；成功回 ``[]``（不推，点【查看结果】看得到）；还没结论回 None。"""
@@ -248,14 +267,14 @@ def pushed(history) -> None:
 
 
 def show(name, reply_token) -> None:
-    """【查看结果】：发单本人的这张此刻的状态（同录入列表的状态词）；还没推出去的照「保存」重试。"""
+    """【查看结果】：发单本人的这张此刻的状态（同录入列表的状态词）；还没推出去的、停在「要人选」而题已答完的（:func:`_answered`）照「保存」重试。"""
     from pearnly_core import line
 
     if frappe.db.get_value(HISTORY, name, "owner") != frappe.session.user:
         line.reply(reply_token, [{"type": "text", "text": _("Not permitted")}])
         return
     now = _outcome(name)
-    if now is False:
+    if now is False or now and _answered(name):
         return reply(name, reply_token)
     if now:
         from pearnly_core.line_ui import receipt as line_receipt

@@ -392,6 +392,15 @@ def _first(batch: Dict[str, Any], user, backend) -> Optional[Dict[str, Any]]:
     return _next(card, batch, backend)
 
 
+def settled(company, doc_ids, user=None, backend=None) -> bool:
+    """这几张票此刻一题都不剩（要人定的都定了，也不在等电脑、不是写不了）：产品据此不问、直接接着写（D-151）。不能对这家公司写账的人回假。"""
+    backend = backend or _default()
+    ids = [str(doc_id) for doc_id in doc_ids or () if doc_id]
+    if not ids or not backend.allowed(user or backend.user(), str(company or "")):
+        return False
+    return set(ids) <= set(backend.card(str(company or ""), ids).get("ready") or ())
+
+
 def _advance(state: Dict[str, Any], user, backend, finished: List, cancelled: List, messages: List) -> Dict[str, Any]:
     """当前这一批结束后：排着的下一批逐个开始，有题的出第一题，没题的直接算问完。"""
     state["current"] = None
@@ -576,4 +585,4 @@ def _default():
 
 
 __all__ = ["ACTION", "ASKING", "HEAD_KINDS", "DATA_MAX", "IDLE", "KEY", "MAX_CHOICES", "QUEUED", "STALE", "askable", "asking", "enqueue", "is_step",
-           "number", "pending", "postback", "stop", "text"]
+           "number", "pending", "postback", "settled", "stop", "text"]
