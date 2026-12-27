@@ -41,6 +41,19 @@ def test_the_session_is_read_on_windows():
     assert isinstance(own_session.initial_program(), str) and own_session.here() is False
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="reads the real session")
+def test_the_programs_and_windows_of_the_session_are_read_on_windows():
+    import os
+
+    table = own_session._session_table()
+    if own_session.session_id():                       # 服务会话（0 号）里不读，当读不到
+        assert table and os.getpid() in table and all(isinstance(name, str) for name in table.values())
+        assert isinstance(own_session._windows_here(), list) and isinstance(own_session.in_use_here(), list)
+        assert own_session.attached() in (True, False)
+    else:
+        assert table is None and own_session.in_use_here() is None
+
+
 def test_the_copy_that_is_not_meant_leaves_everything_in_the_tunnel_alone(tmp_path, monkeypatch):
     ctl = tmp_path / "ctl"
     ctl.mkdir()
@@ -454,10 +467,10 @@ def test_the_cloud_cc_ends_no_program_it_did_not_start():
     assert not hasattr(own_session, "close_unused_express")
 
 
-def _seat(base, number, session, connected=False, busy=False):
+def _seat(base, number, session, connected=False, busy=False, others=()):
     done = []
     seat = own_session.Seat(lambda: base, number=lambda: number, session=lambda: session, connected=lambda: connected,
-                            log_off=lambda: done.append(session))
+                            log_off=lambda: done.append(session), others=lambda: others if others is None else list(others))
     seat.busy = lambda: busy
     return seat, done
 
@@ -466,19 +479,70 @@ def test_the_session_cc_moved_out_of_signs_itself_off_and_nobody_elses_does(tmp_
     old, gone = _seat(tmp_path, "1", 501)
     old.take()
     assert [old.look() for _ in range(3)] == [False] * 3 and gone == []          # 位子还是自己的
+    same, left = _seat(tmp_path, "0", 504)                                       # 编号一样、会话不一样的旧会话也收
+    same.take()
     new, _ = _seat(tmp_path, "0", 507)
     new.take()
     assert (tmp_path / own_session.SEAT).read_text() == "0 507" and (tmp_path / own_session.MARK).exists()
     assert [old.look(), old.look()] == [False, True] and gone == [501]           # 连着两次才算
-    same, left = _seat(tmp_path, "0", 504)                                       # 编号一样、会话不一样的旧会话也收
     assert [same.look(), same.look()] == [False, True] and left == [504]
     for number, connected, busy in (("", False, False), (None, False, False), ("1", True, False), ("1", False, True)):
         seat, done = _seat(tmp_path, number, 500, connected, busy)               # 别人的会话、有人连着、单还没做完：都不动
-        assert [seat.look() for _ in range(4)] == [False] * 4 and done == [], (number, connected, busy)
         seat.take()
-        assert (tmp_path / own_session.SEAT).read_text() == "0 507" or number == "1"
         new.take()
+        assert [seat.look() for _ in range(4)] == [False] * 4 and done == [], (number, connected, busy)
     assert _seat(tmp_path / "none", "1", 9)[0].look() is False
+
+
+def test_a_session_with_somebodys_program_open_in_it_is_never_signed_off(tmp_path):
+    """整批审查 C1（12-27）：换下来的旧会话里有会计开着的 Express（她断开没注销）、或看不清里面有什么，都不注销；
+    她关掉以后才收。今晚真机：CC 的会话里就有一个服务商自动开的 Express。"""
+    new, _ = _seat(tmp_path, "0", 507)
+    for others in (["expressi"], ["excel", "notepad"], None):                    # None = 读不到进程或窗口
+        old, gone = _seat(tmp_path, "1", 501, others=others)
+        old.take()
+        new.take()
+        assert [old.look() for _ in range(5)] == [False] * 5 and gone == [], others
+    here = ["expressi"]
+    old, gone = _seat(tmp_path, "1", 502, others=here)
+    old.take()
+    new.take()
+    assert [old.look() for _ in range(3)] == [False] * 3 and gone == []
+    here.clear()                                                                 # 她把 Express 关了
+    assert old.look() is True and gone == [502]
+
+
+def test_a_session_whose_state_cannot_be_read_is_not_signed_off(tmp_path):
+    """读不到「有没有人连着」不等于没人连着。"""
+    old, gone = _seat(tmp_path, "1", 501, connected=None)
+    old.take()
+    _seat(tmp_path, "0", 507)[0].take()
+    assert [old.look() for _ in range(4)] == [False] * 4 and gone == []
+
+
+def test_a_copy_the_bridge_never_reached_in_this_session_does_not_sign_it_off(tmp_path):
+    """只凭会话里的外壳认出「像是 CC 的会话」不够（C2：会计也可能用 RemoteApp 登录）：这份自己在这个会话里接过桥，才算认清。"""
+    _seat(tmp_path, "0", 507)[0].take()
+    guess, gone = _seat(tmp_path, "0", 530)
+    assert [guess.look() for _ in range(4)] == [False] * 4 and gone == []
+
+
+def test_what_counts_as_somebody_using_the_session():
+    """同「移除」后注销前的那套判据（cloud_self._SESSION_SCRIPT）：Express / Excel / Word 进程不看有没有窗口；别的程序开着窗口；
+    资源管理器只算开着的文件夹；CC 自己的、系统外壳的不算；读不到 = None。"""
+    me = 40
+    table = {me: "companion.exe", 41: "rdpshell.exe", 42: "explorer.exe", 43: "csrss.exe", 44: "svchost.exe", 45: "TextInputHost.exe"}
+    used = lambda extra, windows=(): own_session.in_use_here(lambda: {**table, **extra}, lambda: list(windows), me)  # noqa: E731
+    assert used({}) == [] and used({}, [(me, "STATIC"), (42, "Progman"), (42, "Shell_TrayWnd"), (41, "x"), (45, "x")]) == []
+    assert used({50: "ExpressI.exe"}) == ["expressi"] and used({50: "ExpressI-Cloud.exe"}) == ["expressi-cloud"]
+    assert used({50: "EXCEL.EXE", 51: "WINWORD.EXE", 52: "Express.exe"}) == ["excel", "express", "winword"]
+    assert used({50: "notepad.exe"}) == [] and used({50: "notepad.exe"}, [(50, "Notepad")]) == ["notepad"]
+    assert used({}, [(42, "CabinetWClass")]) == ["explorer"]
+    assert used({}, [(99, "Gone")]) == ["?"]                                      # 窗口的进程不在表里：认不清
+    assert used({60: "companion.exe"}, [(60, "STATIC")]) == []                    # 另一份云端 CC
+    assert own_session.in_use_here(lambda: None, lambda: [], me) is None
+    assert own_session.in_use_here(lambda: {}, lambda: [], me) is None           # 连自己都没读到
+    assert own_session.in_use_here(lambda: table, lambda: None, me) is None
 
 
 def test_a_mark_nobody_renewed_for_days_no_longer_counts(tmp_path):

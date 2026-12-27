@@ -12,7 +12,9 @@
   Express 会坏账；12-26 真机 9 轮里这个会话一次也没见到 Express 开着，所以不留「替它关」这一步。
 - 会计登录时启动文件夹也会拉起一份云端 CC：看到 :data:`MARK` 知道 CC 有自己的会话，立刻退出（:func:`settle`）。
 - 主机换给 CC 一个新会话后（注销、重启、换编号），接上的那份记下位子（:func:`take_seat`）；旧会话里的那份看到位子不是自己的、没人连着、
-  手上没有单，就注销自己的会话（:class:`Seat`）。任何时候属于 CC 的会话只留一个，别人的会话从不碰。
+  手上没有单，就注销自己的会话（:class:`Seat`）。任何时候属于 CC 的会话只留一个，别人的会话从不碰。注销之前先认清（12-27 整批审查
+  C1）：这份自己在这个会话里接过桥、读得到会话确实断开着、会话里没有谁在用的程序（:func:`in_use_here`）；有一样认不清就不注销，
+  留着过 10 秒再看——会计断开没注销、Express 还开着账套的会话，注销就是强行结束它。
 
 **兜底**（主机不许 RemoteApp、连上后云端一直没回音）：编号 1 起是带启动程序的桌面会话（:func:`program`），撞上了换下一个编号
 （``tomo_bridge._collided``）；主机连这样也只给一个会话，就认定共用，让着会计。CC 每次启动先回到编号 0 再试。
@@ -197,6 +199,14 @@ def client_now() -> str:
     return str(_text(_CLIENT) or "").upper()
 
 
+def attached() -> Optional[bool]:
+    """当前会话此刻有没有人连着；读不到回 None（不等于没人连着）。"""
+    import ctypes
+
+    state = _ask(_STATE, lambda at: ctypes.c_int.from_address(at).value)
+    return None if state is None else state == _ACTIVE
+
+
 # ── 云端 CC 起来时 ────────────────────────────────────────────────────────────
 
 def settle(base: Optional[Path], read: Optional[Callable[[], Optional[str]]] = None) -> bool:
@@ -245,14 +255,19 @@ SEAT_SECONDS = 10.0
 
 class Seat:
     """CC 自己的会话只留一个：每次接上桥时 :meth:`take`；之后每 10 秒 :meth:`look` 一次，位子给了 CC 的另一个会话、这边没人连着、
-    连着两次都没有单在做，就注销自己。别人的会话里（编号空）从不注销。``busy`` 由 ``main.step_cloud_loop`` 接上。"""
+    连着两次都没有单在做、会话里没有谁在用的程序，就注销自己。别人的会话里（编号空）、这份没在这里接过桥的会话，从不注销。
+    ``busy`` 由 ``main.step_cloud_loop`` 接上。"""
 
     def __init__(self, base: Callable[[], Optional[Path]], number=None, session: Callable[[], int] = session_id,
-                 connected: Optional[Callable[[], bool]] = None, log_off: Callable[[], None] = _log_off) -> None:
+                 connected: Optional[Callable[[], Optional[bool]]] = None, log_off: Callable[[], None] = _log_off,
+                 others: Optional[Callable[[], Optional[list]]] = None) -> None:
         self._base, self._number, self._session = base, number or mine, session
-        self._connected, self._log_off = connected or (lambda: bool(client_now())), log_off
+        self._connected, self._log_off = connected or attached, log_off
+        self._others = others or (lambda: in_use_here())
         self.busy: Callable[[], bool] = lambda: False
         self._idle, self._started = 0, False
+        self._held = False            # 这份在这个会话里接过桥：只凭会话的样子认不准是不是 CC 的（会计也可能用同一类会话）
+        self._said: Optional[str] = None
 
     def _me(self) -> str:
         number, session = self._number(), self._session()
@@ -262,6 +277,7 @@ class Seat:
         me, base = self._me(), self._base()
         if not me or base is None:
             return
+        self._held = True
         try:
             (Path(base) / SEAT).write_text(me, encoding="ascii")
             if me.startswith("0 "):
@@ -273,12 +289,20 @@ class Seat:
         """该注销就注销，回注销了没有。"""
         me, base = self._me(), self._base()
         try:
-            now = (Path(base) / SEAT).read_text(encoding="ascii").strip() if me and base is not None else ""
+            now = (Path(base) / SEAT).read_text(encoding="ascii").strip() if me and base is not None and self._held else ""
         except (OSError, ValueError):
             now = ""
-        gone = bool(now) and now != me and not self._connected() and not self.busy()
+        # 读不到有没有人连着（None）不算没人连着
+        gone = bool(now) and now != me and self._connected() is False and not self.busy()
         self._idle = self._idle + 1 if gone else 0
         if self._idle < 2:
+            return False
+        others = self._others()
+        if others is None or others:
+            said = "?" if others is None else ",".join(others)
+            if said != self._said:    # 同一种情况只记一行，不是每 10 秒一行
+                self._said = said
+                log.info("CC 换了新的云端会话；旧的这个里还有程序开着或看不清，不注销 · 程序=%s", said)
             return False
         log.info("CC 换了新的云端会话，注销这个旧的")
         self._log_off()
@@ -339,10 +363,76 @@ def keep_window() -> None:
     threading.Thread(target=run, name="cloud-keep-window", daemon=True).start()
 
 
-def _processes_here(wanted: Callable[[str], bool]) -> list:
-    """本会话里名字合 ``wanted``（小写）的进程号；不是 Windows、读不了回空。"""
+# 会话里「谁在用的程序」：同「移除」后注销前的那套判据（``cloud_self._SESSION_SCRIPT``，11-30 主会话：绝不能注销用户的工作会话）
+_WORK = ("express", "excel", "winword")      # 这几样不看有没有窗口；``expressi`` 打头的（ExpressI、ExpressI-Cloud…）同
+_OURS = ("companion",)                       # 云端 CC 自己（含别的版本目录起的那份）
+# 会话自带的外壳与系统进程：它们的窗口不算有人在用
+_SHELL = frozenset({"rdpshell", "rdpinit", "rdpclip", "csrss", "winlogon", "logonui", "dwm", "sihost", "taskhostw", "ctfmon",
+                    "conhost", "fontdrvhost", "textinputhost", "shellexperiencehost", "startmenuexperiencehost", "searchhost",
+                    "searchapp", "runtimebroker", "svchost", "dllhost", "smartscreen", "securityhealthsystray"})
+_FOLDER = ("cabinetwclass", "explorewclass")  # 资源管理器只算开着的文件夹
+
+
+def _bare(name: str) -> str:
+    name = str(name or "").strip().lower()
+    return name[:-4] if name.endswith(".exe") else name
+
+
+def in_use_here(table: Optional[Callable[[], Optional[dict]]] = None, windows: Optional[Callable[[], Optional[list]]] = None,
+                me: Optional[int] = None) -> Optional[list]:
+    """本会话里像是有人在用的程序（小写名，排好序）；空 = 没有。进程表或窗口读不到回 None——认不清，调用方按「有」办。
+    只读，不碰任何进程。窗口的进程不在表里记作 ``?``。"""
+    names = (table or _session_table)()
+    shown = (windows or _windows_here)() if names else None
+    if not names or shown is None:
+        return None
+    me = os.getpid() if me is None else me
+    found = {name for name in map(_bare, names.values()) if name in _WORK or name.startswith("expressi")}
+    for pid, kind in shown:
+        name = _bare(names.get(pid, "?")) if pid in names else "?"
+        if pid == me or name in _OURS or name in _SHELL:
+            continue
+        if name == "explorer" and str(kind or "").lower() not in _FOLDER:
+            continue
+        found.add(name)
+    return sorted(found)
+
+
+def _windows_here() -> Optional[list]:
+    """本会话桌面上看得见、有标题、没有属主的顶层窗口：``[(进程号, 窗口类名)]``；不是 Windows、读不了回 None。"""
     if sys.platform != "win32":
-        return []
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    try:
+        user32 = ctypes.WinDLL("user32")
+        user32.GetWindow.argtypes, user32.GetWindow.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
+        user32.IsWindowVisible.argtypes = user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        found: list = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def each(window, _extra):
+            if user32.IsWindowVisible(window) and not user32.GetWindow(window, 4) and user32.GetWindowTextLengthW(window) > 0:
+                pid, kind = wintypes.DWORD(), ctypes.create_unicode_buffer(128)
+                user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
+                user32.GetClassNameW(window, kind, 128)
+                found.append((int(pid.value), kind.value))
+            return True
+
+        user32.EnumWindows.argtypes = [type(each), wintypes.LPARAM]
+        return found if user32.EnumWindows(each, 0) else None
+    except Exception as exc:  # noqa: BLE001
+        log.info("读云端会话里的窗口失败：%s", type(exc).__name__)
+        return None
+
+
+def _session_table() -> Optional[dict]:
+    """本会话里的进程 ``{进程号: 名字}``；不是 Windows、读不了回 None。"""
+    if sys.platform != "win32":
+        return None
     import ctypes
     from ctypes import wintypes
 
@@ -357,16 +447,20 @@ def _processes_here(wanted: Callable[[str], bool]) -> list:
         session, table, count = wintypes.DWORD(), ctypes.POINTER(Info)(), wintypes.DWORD()
         kernel.ProcessIdToSessionId(os.getpid(), ctypes.byref(session))
         if not session.value or not wts.WTSEnumerateProcessesW(None, 0, 1, ctypes.byref(table), ctypes.byref(count)):
-            return []
+            return None
         try:
-            return [table[i].pid for i in range(count.value)
-                    if table[i].sid == session.value and wanted(str(table[i].name or "").lower())]
+            return {int(table[i].pid): str(table[i].name or "") for i in range(count.value) if table[i].sid == session.value}
         finally:
             wts.WTSFreeMemory(ctypes.cast(table, ctypes.c_void_p))
     except Exception as exc:  # noqa: BLE001
         log.info("读云端会话里的进程失败：%s", type(exc).__name__)
-        return []
+        return None
 
 
-__all__ = ["ANY", "APP", "ENV", "MARK", "OWNER_FILE", "PROGRAM", "SEAT", "SEAT_WATCH", "Seat", "WATCH", "Watch", "client_now", "here", "in_app",
+def _processes_here(wanted: Callable[[str], bool]) -> list:
+    """本会话里名字合 ``wanted``（小写）的进程号；不是 Windows、读不了回空。"""
+    return [pid for pid, name in (_session_table() or {}).items() if wanted(name.lower())]
+
+
+__all__ = ["ANY", "APP", "ENV", "MARK", "OWNER_FILE", "PROGRAM", "SEAT", "SEAT_WATCH", "Seat", "WATCH", "Watch", "attached", "client_now", "here", "in_app", "in_use_here",
            "initial_program", "keep_window", "may_take", "mine", "number_of", "program", "remote_app_here", "settle", "start_watch"]
