@@ -110,6 +110,10 @@ def lot_heads(account_dir, codes, marked=None) -> Dict[str, str]:
 STCRD_POSOPR_RETURN = "2"
 COST_CHANGE_POSOPR = frozenset({S.STCRD_POSOPR_PURCHASE, S.STCRD_POSOPR_RECEIVE, S.STCRD_POSOPR_COUNT, STCRD_POSOPR_RETURN})
 _FIRST_LOT_ITSELF = frozenset({S.STCRD_POSOPR_PURCHASE, "2"})  # 进货、退货：先进先出的第一批明细记自己
+# 调增 / 完工收货（POSOPR 1）：链在主档上（不分仓计价）时同样记自己（D-146，12-27 真机 69EXP\TEST2 手录 JU0000001：10 × 400 记
+# 自己这一批、10、4,000，「重算结存」前后一样；我们以前记 B/F、0、0，Express 一重算就改成它的写法）。链按仓走的账套照旧记写前
+# 0、B/F（11-24 NLTTEST 原生 PI0000001 / JU2200001，先进先出、仓链：两行都是 B/F、0）。盘盈（POSOPR :）没有样本，照旧
+_FIRST_LOT_ITSELF_ON_MASTER = frozenset({S.STCRD_POSOPR_RECEIVE})
 
 
 def lot_number(docdat, posopr: str, docnum: str, seq: int) -> str:
@@ -411,10 +415,12 @@ class Book:
             # 先进先出、链上从没有过批的减少行，不记 B/F：销货记「-」（12-26 真机 JY s1、s2），领用等记空（N3 q0、3/z0）
             kept_head = "-" if str(posopr) == S.STCRD_POSOPR else ""
         own = lot_number(self.docdat, posopr, self.docnum, seq)
-        if increase and str(posopr) in _FIRST_LOT_ITSELF and self.methods[stkcod] == stock_chain.FIFO and leads \
+        itself = str(posopr) in _FIRST_LOT_ITSELF or (str(posopr) in _FIRST_LOT_ITSELF_ON_MASTER and not here)
+        if increase and itself and self.methods[stkcod] == stock_chain.FIFO and leads \
                 and before.head in ("", stock_chain.EMPTY_HEAD) and before.bal == 0 and not before.marked:
             # 先进先出、还没有批时的第一批：原生明细记它自己这一批的数量与货值（语料进货 2,668 行、退货 313 行，12-23 真机 RR0000113 /
-            # RR0000068）。调增、盘盈照旧记写前 0、B/F（11-24 NLTTEST 原生 JU 实录）；平均成本也是 0、B/F
+            # RR0000068；不分仓的调增 12-27 真机 JU0000001）。仓链上的调增、各种盘盈照旧记写前 0、B/F（11-24 NLTTEST 原生 JU 实录）；
+            # 平均成本也是 0、B/F
             kept_bal, kept_val, kept_head = signed, value, own
         fields: Dict[str, Any] = {
             # 批次链结存记写前（减少行照记，11-22 实录 IV0000051），指针指当前那一批，带「负」标记时照带（11-25 70EXP\\test 原生 OU0000002 /

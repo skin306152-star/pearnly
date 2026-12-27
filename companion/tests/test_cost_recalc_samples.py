@@ -490,3 +490,84 @@ def test_an_increase_whose_other_side_is_another_account_gets_a_cost_change_line
                                                               (COGS_ACC, "0", 600.0, True)])
     master = _rows(book, "STMAS", STKCOD=CODE)[0]
     assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (7.0, 1400.0)
+
+
+# ── D-146（12-27 真机 69EXP\TEST2）：先进先出、不分仓、空着的链上第一批是调增 ─────────────────────────────────────────
+# 样本 ju/j1（Express 手工存 JU0000001：12-01 调增 10 × 400）、ju/j2（再手工存 OU0000002：12-05 领用 3）；j1c / j2c 是各自按
+# 「重算结存」之后的整本快照。只有不分仓的样本：分仓的照 11-24 NLTTEST 原生调增（记写前 0、B/F），盘盈没有样本、没改。
+
+JU_STEPS = [("ju/j1", "691201", 10), ("ju/j2", "691205", -3)]
+
+
+def _ju_step(book, day, qty):  # noqa: F811
+    from test_dbf_stock import COGS_ACC
+    if qty > 0:
+        res = _write(book, _entry("JU", [_line(CODE, qty, unit_cost="400")], docdate_be=day, account=COGS_ACC))
+    else:
+        res = _write(book, _entry("OU", [_line(CODE, -qty)], docdate_be=day))
+    assert res.ok, res.error
+    return res
+
+
+def test_express_leaves_the_first_increase_as_it_saved_it_when_it_recalculates():
+    """样本自己：重算前后调增那一行、后面的领用、主档都不变——手工存的写法就是重算的写法。"""
+    for saved, recalculated in (("ju/j1", "ju/j1c"), ("ju/j2", "ju/j2c")):
+        before, after = SAMPLES[saved]["items"]["A2FF1"], SAMPLES[recalculated]["items"]["A2FF1"]
+        assert before["card"] == after["card"] and before["master"] == after["master"]
+    first = SAMPLES["ju/j1"]["items"]["A2FF1"]["card"][0]
+    assert (first["POSOPR"], first["MLOTNUM"].rstrip(), first["MREMBAL"], first["MREMVAL"]) == ("1", _lot(first), 10.0, 4000.0)
+
+
+def test_the_first_increase_on_an_empty_first_in_first_out_chain_records_its_own_lot_like_the_sample(book):  # noqa: F811
+    """直写同样两张：每一步之后库存卡（含批次三栏）、主档、凭证里的存货金额都与手录的那一步相同。以前调增那一行记 B/F、0、0。"""
+    _open_book(book, "F", False)
+    for snap, day, qty in JU_STEPS:
+        res = _ju_step(book, day, qty)
+        wrong = _compare(book, SAMPLES[snap]["items"]["A2FF1"])
+        assert not wrong, f"after {snap}: {wrong} notes={res.notes}"
+    row = next(r for r in _rows(book, "STCRD", STKCOD=CODE) if str(r["POSOPR"]).strip() == "1")
+    assert (str(row["MLOTNUM"]).rstrip(), row["MREMBAL"], row["MREMVAL"]) == (_lot(row), 10.0, 4000.0)
+
+
+def test_voiding_that_first_increase_puts_the_chain_back_to_empty(book):  # noqa: F811
+    """作废那张调增：主档链回到空的（B/F、0、0），总结存归零——行上记的是自己这一批，说不出写前的链，按差额回。"""
+    from test_void_rechain import _void
+    _open_book(book, "F", False)
+    res = _ju_step(book, "691201", 10)
+    done = _void(book, res.docnum, "JU", [{"code": CODE, "qty": "10"}])
+    assert done.ok, done.error
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (str(master["MLOTNUM"]).rstrip(), master["MREMBAL"], master["MREMVAL"], master["TOTBAL"], master["TOTVAL"]) == \
+        ("B/F", 0.0, 0.0, 0.0, 0.0)
+
+
+def test_voiding_the_issue_after_it_gives_the_lot_back_whole(book):  # noqa: F811
+    """后面那张领用作废：这一批又是整批（10 / 4,000），与只存了调增的那一步相同。"""
+    from test_void_rechain import _void
+    _open_book(book, "F", False)
+    _ju_step(book, "691201", 10)
+    out = _ju_step(book, "691205", -3)
+    done = _void(book, out.docnum, "OU", [{"code": CODE, "qty": "3"}])
+    assert done.ok, done.error
+    master, want = _rows(book, "STMAS", STKCOD=CODE)[0], SAMPLES["ju/j1"]["items"]["A2FF1"]["master"]
+    assert (master["MREMBAL"], master["MREMVAL"], master["TOTBAL"], master["TOTVAL"]) == \
+        (want["MREMBAL"], want["MREMVAL"], want["TOTBAL"], want["TOTVAL"])
+
+
+@pytest.mark.parametrize("method,by_place", [("F", True), ("A", False), ("A", True)], ids=["先进先出分仓", "平均不分仓", "平均分仓"])
+def test_the_other_cases_still_record_an_empty_chain_as_before(book, method, by_place):  # noqa: F811
+    """没有新样本的不动：仓链上的先进先出调增照 11-24 NLTTEST 原生（写前 0、B/F），平均成本也是 0、B/F。"""
+    _open_book(book, method, by_place)
+    res = _ju_step(book, "691201", 10)
+    row = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
+    assert (str(row["MLOTNUM"]).rstrip(), row["MREMBAL"], row["MREMVAL"]) == ("B/F", 0.0, 0.0)
+
+
+def test_a_second_increase_points_at_the_lot_in_use_not_at_itself(book):  # noqa: F811
+    """链上已有批时不变：第二张调增记写前的链与当前那一批。"""
+    _open_book(book, "F", False)
+    first = _ju_step(book, "691201", 10)
+    second = _ju_step(book, "691202", 10)
+    row = _rows(book, "STCRD", DOCNUM=second.docnum)[0]
+    lot = _lot(_rows(book, "STCRD", DOCNUM=first.docnum)[0])
+    assert (str(row["MLOTNUM"]).rstrip(), row["MREMBAL"], row["MREMVAL"]) == (lot, 10.0, 4000.0)

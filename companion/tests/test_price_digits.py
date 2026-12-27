@@ -110,7 +110,9 @@ def test_no_other_module_rounds_a_price_to_a_fixed_number_of_decimals():
 @pytest.mark.parametrize("method, doctype, own", [("F", "RR", True), ("F", "HP", True), ("A", "RR", False), ("F", "JU", False)])
 @pytest.mark.parametrize("by_place", [True, False])
 def test_the_first_lot_of_a_first_in_first_out_item_records_itself(book, method, doctype, own, by_place):
-    """原生 RR0000113：空链的第一批进货，明细记自己这一批的 300 / 1,000.00；平均成本与调增记 0、B/F。取价不受影响。"""
+    """原生 RR0000113：空链的第一批进货，明细记自己这一批的 300 / 1,000.00；平均成本记 0、B/F。调增：链在主档上（不分仓）时
+    同样记自己这一批（D-146，12-27 真机手录 JU0000001），链按仓走时照旧 0、B/F（11-24 NLTTEST 原生）。取价不受影响。"""
+    own = own or (doctype == "JU" and method == "F" and not by_place)
     _settings(book, "2", **({"LOC_COST": "Y"} if by_place else {}))
     cost_method(book, method)
     _set(book, "STMAS", "STKCOD", "ICE01", TOTBAL=0.0, TOTVAL=0.0, MREMBAL=0.0, MREMVAL=0.0)
@@ -121,7 +123,8 @@ def test_the_first_lot_of_a_first_in_first_out_item_records_itself(book, method,
     assert res.ok, res.error
     row = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
     if own:
-        assert (row["MREMBAL"], row["MREMVAL"]) == (300.0, 1000.0) and row["MLOTNUM"][9:21].strip() == res.docnum[:12]
+        assert (row["MREMBAL"], row["MREMVAL"]) == (300.0, 999.0 if doctype == "JU" else 1000.0) \
+            and row["MLOTNUM"][9:21].strip() == res.docnum[:12]
         # 当天再写一张：第一批那一行不当成「当天开头就有 300 个」
         first = stock_chain.day_rows(book, {("ICE01", "01")}, row["DOCDAT"])["ICE01", "01"][0]
         assert (first.head, first.bal, first.val) == ("", D(0), D(0))
