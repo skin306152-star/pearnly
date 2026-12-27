@@ -1998,7 +1998,8 @@ class CompanyFolders(unittest.TestCase):
         self.assertEqual(number_constants(COMPANION / "folder_plan.py", ("DEFAULT_MAX_ROOTS",)), {"DEFAULT_MAX_ROOTS": 20})
 
     def test_every_method_the_page_calls_is_in_the_bridge(self):
-        bridge = set(re.findall(r'method == "(\w+)"', self.bridge))
+        # 窗口按钮与看远程画面由窗口进程自己答，不转给托盘（window_main.RemoteBridge）
+        bridge = set(re.findall(r'method == "(\w+)"', self.bridge + (COMPANION / "window_main.py").read_text(encoding="utf-8")))
         # 也认 ``if method in ("a", "b"):`` 一次分派几个动作的写法（云端 Express 的几组桥动作）
         for group in re.findall(r'method in \(([^)]*)\)', self.bridge):
             bridge |= set(re.findall(r'"(\w+)"', group))
@@ -2011,6 +2012,24 @@ class CompanyFolders(unittest.TestCase):
         self.assertIn('if method == "keep_awake":\n            return self._changed(s.set_keep_awake(enabled=', self.bridge)
         self.assertIn('if method == "keep_awake_on_battery":\n            return self._changed(s.set_keep_awake(on_battery=',
                       self.bridge)
+
+    def test_the_page_and_the_window_agree_on_the_remote_picture_channel(self):
+        """在 CC 里看另一台电脑的画面（ADR-030）：本机通道两头的字节次序、几个词、失败码一字不差。"""
+        page = (ROOT / "frontend/assistant/src/lib/remote-view.ts").read_text(encoding="utf-8")
+        viewer = (COMPANION / "remote_control" / "viewer.py").read_text(encoding="utf-8")
+        self.assertIn('.call("remote_view_open")', page)
+        self.assertIn("setBigUint64(0, BigInt(at), true)", page)
+        self.assertIn('int.from_bytes(body[:8], "little")', viewer)
+        self.assertIn('struct.pack("<IIQ", width, height, at)', viewer)
+        self.assertIn("HEAD = 16", page)
+        for read in ("getUint32(0, true)", "getUint32(4, true)", "getBigUint64(8, true)", 'format: "BGRX"', 'send("next")'):
+            self.assertIn(read, page)
+        self.assertIn('body == b"next"', viewer)
+        for word in ("keyframe", "failed"):
+            self.assertIn(f'data === "{word}"', page)
+            self.assertIn(f'page.text("{word}")', viewer)
+        self.assertIn('opened?.code === "no_media"', page)
+        self.assertIn('"code": "no_media"', viewer)
 
     def test_the_page_uses_the_company_folder_bridge(self):
         # 由前端包（frontend/assistant）接上：pick_folder、features 里的 company_folders、legacy_roots
