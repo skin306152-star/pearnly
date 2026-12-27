@@ -206,8 +206,14 @@ def discard(file) -> None:
 
 
 class RegisteredFile:
-    """File 的扩展（``extend_doctype_class``）：登记的最后一条删掉时，排后台任务删存放处那份（提交后才排；删不掉照任务队列
+    """File 的扩展（``extend_doctype_class``）：iPhone 照片存盘之前先转 JPEG（`desk.heic`）；登记的最后一条删掉时，排后台任务删存放处那份（提交后才排；删不掉照任务队列
     重试 / 记失败）。要在 Frappe 删本机那份之前读出登记，所以不能用 ``on_trash`` 文档事件（那时盘上已删）。"""
+
+    def before_insert(self):
+        from pearnly_core.desk import heic
+
+        heic.convert_file(self)  # 官方的 before_insert 里就存盘了，要赶在它前面
+        return super().before_insert()
 
     def on_trash(self):
         found = entry(self) if NAME.fullmatch(self.file_name or "") else None

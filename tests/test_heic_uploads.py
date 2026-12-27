@@ -86,6 +86,35 @@ class Heic(unittest.TestCase):
         heic.convert_file(encoded)
         self.assertEqual((encoded.content[:3], encoded.file_name, encoded.decode), (b"\xff\xd8\xff", "photo.jpg", False))
 
+    @unittest.skipUnless(HAS_DECODER, "pi-heif 只在新镜像里有")
+    def test_the_bytes_that_reach_the_disk_are_already_a_jpeg(self):
+        """D-156：官方 ``File.before_insert`` 里就存盘，转换要赶在它前面。"""
+        from pearnly_core.originals.registered import RegisteredFile
+
+        stored = []
+
+        class Native:
+            def before_insert(self):
+                stored.append((self.file_name, self.content[:3]))
+
+        class File(RegisteredFile, Native):
+            content, decode, file_name = SAMPLE, False, "IMG_0001.HEIC"
+
+        File().before_insert()
+        self.assertEqual(stored, [("IMG_0001.jpg", b"\xff\xd8\xff")])
+
+    def test_only_pictures_a_page_can_show_are_viewable(self):
+        from PIL import Image
+
+        def made(kind):
+            out = io.BytesIO()
+            Image.new("RGB", (4, 4), "white").save(out, kind)
+            return out.getvalue()
+
+        self.assertEqual([heic.is_viewable(made(kind)) for kind in ("JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF")],
+                         [True, True, True, True, True, False])
+        self.assertEqual([heic.is_viewable(data) for data in (SAMPLE[:120], b"not a picture", b"")], [False] * 3)
+
     def test_other_files_are_left_alone(self):
         jpeg = SimpleNamespace(content=b"\xff\xd8\xff\xe0" + b"\0" * 40, decode=False, file_name="a.heic")
         heic.convert_file(jpeg)
@@ -99,7 +128,8 @@ class Heic(unittest.TestCase):
 
     def test_wired_into_every_product_and_the_image(self):
         hooks = (ROOT / "apps/pearnly_core/pearnly_core/hooks.py").read_text()
-        self.assertIn('"before_insert": "pearnly_core.desk.heic.convert_file"', hooks)
+        self.assertNotIn("heic.convert_file", hooks)  # 文档事件跑在存盘之后（D-156），要在扩展类里转
+        self.assertIn('extend_doctype_class = {"File": ["pearnly_core.originals.registered.RegisteredFile"]}', hooks)
         self.assertIn('"pi-heif==1.4.0"', (ROOT / "infrastructure/images/frappe.Dockerfile").read_text())
         service = (ROOT / "apps/pearnly_cowork/pearnly_cowork/files/service.py").read_text()
         self.assertIn("filename, content = _heic_as_jpeg(filename, content)", service)

@@ -1,8 +1,9 @@
 """iPhone 照片（HEIC / HEIF）在收文件那一步转成 JPEG，再进原有流程（2026-10-02，压测窗口转用户口径：「iPhone 默认就是 HEIC，
 客户把照片传到电脑再上传就会被拒，这是真实场景」）。
 
-三个产品统一处理：走 Frappe 原生上传的（ERP 附件、DMS、Cowork 工作附件……）由 ``File`` 的 ``before_insert`` 钩子
-（:func:`convert_file`）转；Cowork 原件自己的上传口在校验类型之前调 :func:`to_jpeg`。LINE 送来的照片 LINE 已经转成 JPEG，不经这里。
+三个产品统一处理：走 Frappe 原生上传的（ERP 附件、DMS、Cowork 工作附件……）由 ``File`` 的扩展类在存盘之前
+（`originals.registered.RegisteredFile.before_insert` → :func:`convert_file`）转。不能挂 ``before_insert`` 文档事件：框架先跑类自己的
+``before_insert``（里面已经存盘）再跑事件，那样只改得了名字、存下的还是 HEIC（D-156，10-02 起一直如此）。Cowork 原件自己的上传口在校验类型之前调 :func:`to_jpeg`。LINE 送来的照片 LINE 已经转成 JPEG，不经这里。
 解码用 ``pi-heif``（pillow-heif 的只解码版，BSD-3；自带的 libheif / libde265 是 LGPL，不带编码器），版本钉在镜像里。
 按文件头判断，不按扩展名：改了名的 HEIC 也认，扩展名写 .heic 的 JPEG 不动。
 """
@@ -18,6 +19,9 @@ EXTENSIONS = (".heic", ".heif")
 # （多页 TIFF 转成 PDF、一帧一页，12-22；:func:`for_chat`）。按文件头认：TIFF「II*\0」/「MM\0*」，BMP「BM」且保留字段为 0。
 RASTER_EXTENSIONS = (".tif", ".tiff", ".bmp")
 QUALITY = 92
+# 图片格里浏览器直接显示得了的（按内容认）；MPO 是部分手机拍的 JPEG
+VIEWABLE = frozenset({"JPEG", "MPO", "PNG", "WEBP", "GIF", "BMP", "AVIF"})
+VIEWABLE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif"})
 
 
 def is_heic(content) -> bool:
@@ -88,8 +92,33 @@ def for_chat(content: bytes, filename: str) -> tuple[bytes, str, str]:
     return to_jpeg(content), name, "image/jpeg"
 
 
-def convert_file(doc, method=None):
-    """``File.before_insert``：带内容上传的 HEIC 转成 JPEG 再存（文件名一并改成 .jpg）。只按网址登记、不带内容的不动。"""
+def is_viewable(content) -> bool:
+    """这份内容是不是读得出、浏览器也显示得了的图片。"""
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(content)) as image:
+            kind = image.format
+            image.verify()
+        return kind in VIEWABLE
+    except Exception:  # noqa: BLE001 — 坏图、不是图：PIL 抛的类型不一
+        return False
+
+
+def viewable_file(name) -> bool:
+    """要放进图片格的一条 File（物料图、盘点照片）显示得出来吗。原件层存的那边收的时候已经解过码，只看是哪种图；存本机的
+    按内容认（SVG 是文字，照旧收）。"""
+    from pearnly_core.originals import registered
+    from pearnly_core.originals.rules import file_extension
+
+    doc = frappe.get_doc("File", name)
+    if registered.entry(doc):
+        return file_extension(registered.filename(doc)) in VIEWABLE_EXTENSIONS
+    return file_extension(doc.file_name) == ".svg" or is_viewable(registered.content(doc))
+
+
+def convert_file(doc):
+    """File 存盘之前：带内容上传的 HEIC 转成 JPEG 再存（文件名一并改成 .jpg）。只按网址登记、不带内容的不动。"""
     content = getattr(doc, "content", None)
     if not content:
         return

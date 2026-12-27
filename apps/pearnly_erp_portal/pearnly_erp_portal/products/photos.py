@@ -29,6 +29,8 @@ def attach(product, url, previous=None, source=None):
         own = next((row.name for row in rows if (row.attached_to_doctype, row.attached_to_name) == (DOCTYPE, product)), None)
         if own and url == previous:
             return
+        if rows and url != previous:
+            _viewable(rows[0].name)
         name = own or next((row.name for row in rows if not row.attached_to_name and row.name != source), None)
         if name and not own and frappe.db.get_value("File", name, "attached_to_name", for_update=True):
             name = None  # 刚被别件商品认领走了：同别处的，复制一条
@@ -41,6 +43,15 @@ def attach(product, url, previous=None, source=None):
                                                "attached_to_field": FIELD})
     if url != previous:
         _retire(product, url, previous)
+
+
+def _viewable(name):
+    """新换上的图要显示得出来，读不出的当场退回，不留一张破图。"""
+    from frappe import _
+    from pearnly_core.desk import heic
+
+    if not heic.viewable_file(name):
+        frappe.throw(_("This photo could not be read. Save it as JPEG and upload it again."))
 
 
 def _readable(url):

@@ -119,12 +119,31 @@ def upload(direction, request_key):
         stored = registered.put(original_id, filename, content)
     except Deferred:
         frappe.throw(_("The file could not be saved. Please try again shortly."))
-    if stored is None:  # 这个站点没配原件层
+    if stored is None:  # 这个站点没配原件层：原件层会把读不出的图退回来，这里同样当场退
+        if KINDS.get(file_extension(filename)) == "image" and not _readable(content):
+            frappe.throw(_("Invalid file"))
         local = frappe.get_doc({"doctype": "File", "file_name": filename, "is_private": 1, "content": content})
         return _reply(local.insert(ignore_permissions=True))
     if isinstance(stored, dict):
         frappe.throw(_("Invalid file"))
     return _reply(stored)
+
+
+def _readable(content):
+    """图片读得出来吗（iPhone 照片按转成 JPEG 之后算，存盘时会转；TIFF 也收，识别要用）。"""
+    import io
+
+    from PIL import Image
+    from pearnly_core.desk import heic
+
+    if heic.is_heic(content):
+        return bool(heic.to_jpeg(content))  # 转不了抛出「无法读取此照片」
+    try:
+        with Image.open(io.BytesIO(content)) as image:
+            image.verify()
+        return True
+    except Exception:  # noqa: BLE001 — 坏图：PIL 抛的类型不一
+        return False
 
 
 # ── 识别时读原件 ─────────────────────────────────────────────────────────────

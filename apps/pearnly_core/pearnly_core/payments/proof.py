@@ -33,6 +33,10 @@ def upload():
     content = getattr(frappe.local, "uploaded_file", None)
     if content is None:
         content = upload.stream.read(MAX_BYTES + 1) if upload else b""
+    from pearnly_core.desk import heic
+
+    if heic.is_heic(content):
+        content = heic.to_jpeg(content)
     suffix = validate_content(content)
     doc = frappe.get_doc({"doctype": "File", "file_name": "transfer-slip" + suffix,
         "content": content, "attached_to_doctype": "User", "attached_to_name": user,

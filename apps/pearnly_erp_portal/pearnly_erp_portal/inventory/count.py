@@ -1201,6 +1201,7 @@ def _store_photos(values) -> list:
     import hashlib
     import re
 
+    from pearnly_core.desk import heic
     from pearnly_core.execution.errors import Deferred
     from pearnly_core.originals import registered
 
@@ -1213,7 +1214,7 @@ def _store_photos(values) -> list:
             if re.fullmatch(FILE_URL, text):
                 name = frappe.db.get_value("File", {"file_url": text, "owner": frappe.session.user, "is_private": 1,
                                                    "attached_to_name": ["is", "not set"]}, "name", order_by="creation desc")
-                if not name:
+                if not name or not heic.viewable_file(name):  # loop-query: 一条记录最多 PHOTO_LIMIT 张
                     frappe.throw(_("That photo could not be read"))
                 names.append(name)
                 continue
@@ -1222,6 +1223,8 @@ def _store_photos(values) -> list:
             raw = base64.b64decode(text, validate=True)
             if not raw or len(raw) > PHOTO_BYTES:
                 raise ValueError("photo too large")
+            if not heic.is_heic(raw) and not heic.is_viewable(raw):  # iPhone 照片往下存的时候转 JPEG
+                raise ValueError("photo unreadable")
             digest = hashlib.sha256(raw).hexdigest()
             filename = f"stocktake-{digest[:12]}.jpg"
             seed = f"{frappe.local.site}|{frappe.session.user}|stock_count|{digest}"

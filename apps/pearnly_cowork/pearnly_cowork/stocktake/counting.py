@@ -65,6 +65,8 @@ def lookup(task_id, code=None, item_id=None):
 
 
 def attach_photos(task_id, entry_id, file_urls):
+    from pearnly_core.desk import heic
+
     file_urls = [str(url).strip() for url in (service.parse(file_urls) or []) if str(url or "").strip()]
     if not file_urls:
         return 0
@@ -81,6 +83,8 @@ def attach_photos(task_id, entry_id, file_urls):
         if row.attached_to_doctype == ENTRY and row.attached_to_name == entry.name:
             continue  # 同一请求重放：已经挂好了
         if row.attached_to_doctype or row.attached_to_name:
+            service.fail("stocktake.photo_invalid")
+        if not heic.viewable_file(row.name):  # loop-query: 一条记录最多 PHOTO_LIMIT 张
             service.fail("stocktake.photo_invalid")
         fresh.append(row.name)
     if existing + len(fresh) > PHOTO_LIMIT:

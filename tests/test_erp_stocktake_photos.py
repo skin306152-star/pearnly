@@ -4,15 +4,27 @@
 Run with Frappe installed. No Site, Redis or network: database reads are replaced.
 """
 import base64
+import io
 import types
 import unittest
 from unittest import mock
 
-JPEG = base64.b64encode(b"\xff\xd8\xff\xe0" + b"\x00" * 64).decode()
+
+
+def _picture(kind):
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (8, 8), "white").save(out, kind)
+    return base64.b64encode(out.getvalue()).decode()
+
+
+JPEG = _picture("JPEG")
 
 
 class StocktakePhotos(unittest.TestCase):
-    def store(self, values, url_owner="u@example.com"):
+    def store(self, values, url_owner="u@example.com", viewable=True):
+        from pearnly_core.desk import heic
         from pearnly_core.originals import registered
 
         from pearnly_erp_portal.inventory import count
@@ -27,7 +39,7 @@ class StocktakePhotos(unittest.TestCase):
             looked_up.append(filters) or ("FILE-URL" if filters["owner"] == url_owner else None)))
         with mock.patch.object(registered, "put", lambda original_id, filename, raw, **fields: put.append(
                 (filename, raw, fields)) or None), \
-                mock.patch.object(count.frappe, "db", db), \
+                mock.patch.object(count.frappe, "db", db), mock.patch.object(heic, "viewable_file", lambda name: viewable), \
                 mock.patch.object(count.frappe, "get_doc", lambda body: File(body)), \
                 mock.patch.object(count.frappe, "local", types.SimpleNamespace(site="t.example")), \
                 mock.patch.object(count.frappe, "session", types.SimpleNamespace(user="u@example.com")), \
@@ -52,6 +64,15 @@ class StocktakePhotos(unittest.TestCase):
             self.store(["/private/files/photo.jpg"], url_owner="someone-else")
         with self.assertRaises(ValueError):
             self.store(["/not/base64 at all"])
+        with self.assertRaises(ValueError):  # 传上来的显示不出来（D-156）：当场退，不挂一张破图
+            self.store(["/private/files/photo.jpg"], viewable=False)
+
+    def test_a_picture_nobody_could_see_is_refused_and_a_phone_photo_is_kept(self):
+        for bad in (_picture("TIFF"), base64.b64encode(b"\xff\xd8\xff\xe0" + b"\x00" * 64).decode()):
+            with self.assertRaises(ValueError):
+                self.store([bad])
+        heif = base64.b64encode(b"\x00\x00\x00\x24ftypheic" + b"\x00" * 24).decode()
+        self.assertEqual(self.store([heif])[0], ["LOCAL-1"])  # 往下存的时候转 JPEG（`registered.put`、File 扩展）
 
     def test_photos_are_stored_before_the_count_lock(self):
         import inspect
