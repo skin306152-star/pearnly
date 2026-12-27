@@ -411,8 +411,10 @@ frappe.provide("frappe.pearnly");
 		if (!rule || !(file instanceof Blob) || !/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type || "")) return file;
 		try {
 			return await window.pearnlyShrinkPhoto(file, rule);
-		} catch (error) { globalThis.pearnlyCaught?.(error, "product");
-			return file;  // 解不开（如桌面浏览器的 HEIC）：原样上传，服务端照旧处理
+		} catch (error) {
+			// 解不开（坏图、桌面浏览器的 HEIC）：原样上传，由服务端转或说清楚，不是页面的错，不回传（D-178）；别的错照报
+			if (!["InvalidStateError", "EncodingError"].includes(error?.name)) globalThis.pearnlyCaught?.(error, "product");
+			return file;
 		}
 	};
 

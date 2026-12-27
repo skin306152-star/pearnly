@@ -41,6 +41,19 @@ function browser({ enumeration = true, orients = true, size = [8000, 6000], brok
     const text = fs.readFileSync(file, 'utf8');
     assert.ok(text.includes('window.pearnlyShrinkPhoto(') && !text.includes('createImageBitmap('), file);
   }
+  // Desk 上传口：解不开的照片（坏图、桌面浏览器的 HEIC）原样上传、不当页面报错回传；别的错照报，也照样上传（D-178）
+  const desk_js = fs.readFileSync('apps/pearnly_core/pearnly_core/public/desk/product.js', 'utf8');
+  const caught = [], desk = {}, thrown = [];
+  const scope = { p: desk, Blob, frappe: { boot: { pearnly_shrink_photos: RULE } }, window: { pearnlyShrinkPhoto: async () => { throw thrown.at(-1); } },
+    pearnlyCaught: (error, kind) => caught.push([error.name, kind]) };
+  vm.runInNewContext(desk_js.slice(desk_js.indexOf('p.shrink_photo = '), desk_js.indexOf('p.success = ')), scope);
+  const raw = new File(['raw'], 'broken.jpg', { type: 'image/jpeg' });
+  for (const [error, reported] of [[new DOMException('The source image could not be decoded.', 'InvalidStateError'), 0],
+    [new DOMException('The source image cannot be decoded.', 'EncodingError'), 0], [new TypeError('x is not a function'), 1]]) {
+    thrown.push(error); caught.length = 0;
+    assert.equal(await desk.shrink_photo(raw), raw);
+    assert.equal(caught.length, reported, error.name);
+  }
   // 缩略图（`p.photo`）：显示不了的（保存时才转的 TIFF）换成文件图标加文件名；登记文件的编号地址不当文件名
   const product = fs.readFileSync('apps/pearnly_core/pearnly_core/public/desk/product.js', 'utf8');
   const made = [];
