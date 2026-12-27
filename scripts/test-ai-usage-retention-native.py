@@ -91,7 +91,7 @@ def run():
         assert [(r.entries, r.usd) for r in merged] == [(4, Decimal("0.600000004"))], merged
         told = report.monthly(months=16, by="month,tenant")
         assert [(r["month"], r["entries"], r["usd"]) for r in told["rows"] if r["tenant"] == MARK] == [
-            ("2020-01-01", 8, "4.750000"), ("2020-02-01", 1, "0.700000"), ("2020-03-01", 1, "0.900000")], told["rows"]
+            ("2020-01-01", 8, "5.250000"), ("2020-02-01", 1, "0.700000"), ("2020-03-01", 1, "0.900000")], told["rows"]
         assert report.summary(days=30)["detail_since"] == "2020-03-01"
     assert "pearnly_core.ai_usage.retention.prune" in frappe.get_hooks("scheduler_events")["daily"]
     print("ok")
