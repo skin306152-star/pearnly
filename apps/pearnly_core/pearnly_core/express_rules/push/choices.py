@@ -1444,7 +1444,9 @@ def party_in_book(fields, direction, rows, remembered_party) -> tuple:
     core = _norm_space(_strip_prename(name))
     same_tax = [row for row in _rows(rows) if digits(tax) and digits(row.get("tax_id")) == digits(tax)]
     named = [row for row in _rows(rows) if core and _norm_space(row.get("name")) == core]
-    if not same_tax and len(named) > 1 and str(remembered_party.get(party_subject(direction, tax, branch, name)) or "").strip() == NEW:
+    picked = str(fields.get("party_code") or "").strip() in _codes(_rows(rows))  # 这张单上已选定这本账套里的一个档：照它，见 `_decide_party`
+    if not picked and not same_tax and len(named) > 1 \
+            and str(remembered_party.get(party_subject(direction, tax, branch, name)) or "").strip() == NEW:
         return NEW, None  # 几个同名的里人选了「新建」：不挂回其中第一个；已经建出来的由调用方按自建的编码认（`known_parties.decide`）
     applied: Dict[str, Any] = {}
     needed: List[Dict[str, Any]] = []

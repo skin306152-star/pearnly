@@ -462,7 +462,9 @@ def party_asked(row, book, body, stopped=False) -> list:
     rows = ((choices.observed(row, book) or {}).get(master_rules.PARTIES) or {}).get(known_parties.SIDES[body["direction"]]) or []
     rows = known_parties.kept(rows, now_datetime()) if rows else []  # 与存回时（`choices.observe`）同一个钟
     fields = express_contracts.pages(body)[0]["fields"]
-    question = known_parties.question({**fields, **found["frozen"]["fields"]}, body["direction"], rows, found["frozen"]["answers"])
+    # 单上的对方编码只认 `party_of` 留下的（别的账本的编码它已去掉）：从票面原样带回来，会被当成来源已给了编码、出不了题
+    judged = {**{key: value for key, value in fields.items() if key not in ("party_code", "party_picked")}, **found["frozen"]["fields"]}
+    question = known_parties.question(judged, body["direction"], rows, found["frozen"]["answers"])
     return question_context.with_context([question], fields, body["direction"]) if question else found["needed"]
 
 

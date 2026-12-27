@@ -943,6 +943,17 @@ class ExistingParty(unittest.TestCase):
         told = push.party_of(choices_row(), body)["frozen"]
         self.assertEqual((told["code"], told["fields"]["party_code"]), ("S001", "S001"))
 
+    def test_an_express_code_does_not_settle_the_question_after_a_stop(self):
+        """单上带的是 Express 编码 S001，MR.ERP 里恰好也有 S001、另有一个同名的：导入停下后照样要有题可答，不当成来源已给了编码（12-27 审查）。"""
+        doc(ledger_state="queued", ledger_target="mrerp")
+        two = [{"code": code, "name": "ผู้ขาย", "tax_id": "", "branch": "00000"} for code in ("S001", "V002")]
+        self.push_once(PURCHASE, "PUR-1", {"status": "failed", "menus": {}, "masters": {"parties": {"suppliers": two}},
+                                            "reason": "[SUPPLIER_DUP_SUSPECTED] the party needs a choice among the records already in MR.ERP"})
+        body = document(PURCHASE, "PUR-1")
+        body = {**body, "party": {**body["party"], "name": "ผู้ขาย", "code": "S001", "tax_id": ""}}
+        [item] = push.party_asked(choices_row(), {"key": "15:1", "connection": "C1"}, body, stopped=True)
+        self.assertEqual({option["code"] for option in item["options"]}, {"S001", "V002", "__new__"})
+
     def test_a_walk_in_or_a_party_without_identity_is_not_judged(self):
         body = {"direction": "sales", "party": {"walk_in": True, "name": "x", "tax_id": ""}}
         self.assertEqual(push.party_of(choices_row(), body), {"frozen": {}, "needed": []})

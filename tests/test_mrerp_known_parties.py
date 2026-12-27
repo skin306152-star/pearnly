@@ -301,6 +301,22 @@ class Party(Case):
                 made = {**OLD, "code": derived, "tax_id": face.get("tax", TAX)}
                 self.assertEqual(self.settle([*rows, made], ticket(direction, **face, **more), answers)[:2], ("", derived), (direction, face))
 
+    def test_a_record_picked_on_the_document_wins_over_an_earlier_new(self):
+        """几个同名、没有税号的档，这一家以前答过「新建」；这张单上人已经选定其中一个（带着它的编码）：用选定的那个，不去新建、也不挂自建的
+        那个（12-27 审查）。"""
+        rows = [{**OLD, "tax_id": ""}, {**OLD, "tax_id": "", "code": "V002"}]
+        for direction in ("purchase", "sales"):
+            more = {"client_id": "CL-1"} if direction == "sales" else {}
+            asked = K.question(ticket(direction, tax="", **more)["fields"], direction, rows, {})
+            answers = {asked["subject"]: rules.NEW}
+            for picked in ("V001", "V002"):
+                history = ticket(direction, tax="", **more)
+                history["fields"]["party_code"] = picked
+                self.assertEqual(self.settle(rows, history, answers)[:2], ("", picked), (direction, picked))
+            other = ticket(direction, tax="", **more)  # 编码不在名录里的不算选定：照答过的新建
+            other["fields"]["party_code"] = "EXP-7"
+            self.assertEqual(self.settle(rows, other, answers)[:2], ("", None), direction)
+
     def test_a_record_whose_name_carries_the_title_is_the_same_name(self):
         """人手工建的档把「บริษัท …」写进名称栏、没填税号：同一家，挂它，不另建一个（12-26 审查）。经真的名录取。"""
         for title in ("บริษัท ", "หจก.", "ร้าน"):
