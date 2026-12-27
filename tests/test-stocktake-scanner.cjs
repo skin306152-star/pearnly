@@ -19,6 +19,7 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
   const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
   const video = { readyState: 2, play: async () => {} };
   const hint = { isConnected: true }, seen = new Set();   // 提示那一句、`visibilitychange` 的监听
+  const box = { is_visible: false, msg_area: { text: () => messages.at(-1)?.message || '' }, hide() { this.is_visible = false; } };   // 框架的提示弹窗
   const page = { visibilityState: 'visible', addEventListener: (_type, fn) => seen.add(fn), removeEventListener: (_type, fn) => seen.delete(fn) };
   const $ = () => ({ 0: hint, text() { return this; }, find: () => ({ get: () => video, addClass() {}, removeClass() {}, one() {} }) });
   const p = {}, formats = ['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf','codabar','qr_code'];
@@ -40,14 +41,14 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
     frappe: { provide() {}, pearnly: p,
       utils: { play_sound: name => sounds.push(name) },
       boot: { user: { mute_sounds: muted }, pearnly_liff_id: '2000-abc' },
-      ui: capture ? { Capture: capture } : undefined, msgprint: options => messages.push(options) },
+      ui: capture ? { Capture: capture } : undefined, msgprint: options => { messages.push(options); box.is_visible = true; return box; } },
     $, setTimeout: schedule, clearTimeout: cancel,
   });
   // `p.sounds_muted` 是共享层（`pearnly_core/public/desk/product.js`）给的：这份测试只加载
   // scan.js，所以按同一份契约补一个 —— 判据就是官方那一位 `frappe.boot.user.mute_sounds`。
   p.sounds_muted = () => Boolean(muted);
   const reader = p.scan_reader({ host: {}, on_result: (code, metadata) => {result.push(code);details.push(metadata);}, on_error: error => errors.push(error) });
-  return { p, reader, window, messages, hint, page, come_back: () => [...seen].forEach(fn => fn()), pending: () => callbacks.size, result, details, errors, constraints, video, vibrations, sounds, requests, stops: () => stops,
+  return { p, reader, window, messages, hint, page, box, come_back: () => [...seen].forEach(fn => fn()), pending: () => callbacks.size, result, details, errors, constraints, video, vibrations, sounds, requests, stops: () => stops,
     async tick() { const next = callbacks.entries().next().value; assert.ok(next); callbacks.delete(next[0]); await next[1](); await flush(); } };
 }
 
@@ -232,7 +233,22 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
   const photo = fixture({ ua: 'Mozilla/5.0 (Macintosh) Chrome/141', capture: Capture });
   await new Capture().show_for_desktop(); await flush();
   assert.equal(photo.messages[0].message, 'common.scan.denied', 'desktop photo capture gets the settings hint');
-  console.log('PASS desktop photo capture failures use the same settings hint');
+  // 改回允许：提示还开着就收起它、接着拍；人已关掉提示就不再开相机
+  for (const [closed, want] of [[false, 1], [true, 0]]) {
+    const heard = new Set(), status = { state: 'denied', addEventListener: (_type, fn) => heard.add(fn), removeEventListener: (_type, fn) => heard.delete(fn) };
+    let allowed = false, shown = 0;
+    class Camera {
+      constructor() { this.dialog = { show: () => shown++ }; }
+      render_stream() { return allowed ? Promise.resolve() : Promise.reject(Object.assign(new Error('x'), { name: 'NotAllowedError' })); }
+      show_for_desktop() { throw new Error('native message'); }
+    }
+    const again = fixture({ ua: 'Mozilla/5.0 (Macintosh) Chrome/141', capture: Camera, permission: async () => status });
+    await new Camera().show_for_desktop(); await flush();
+    if (closed) again.box.hide();
+    allowed = true; status.state = 'granted'; [...heard].forEach(fn => fn()); await flush();
+    assert.equal(shown, want); assert.equal(again.box.is_visible, false); assert.equal(again.messages.length, 1);
+  }
+  console.log('PASS desktop photo capture failures use the same settings hint, and allowing the camera carries on');
   console.log('PASS two-frame decode, exact QR, pause/resume, torch, stream cleanup and late permission cancellation');
   console.log('PASS decoder format propagation, numeric QR and mixed-format stability');
   console.log('PASS read-time feedback is silent (flash + vibrate only), mute stops the vibration, result sound is submit/error');

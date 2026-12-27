@@ -26,6 +26,7 @@ import {
   type Hint,
   type Rect,
 } from "../../lib/id-scan";
+import { onCameraBack } from "../../lib/camera-back";
 import { loadLiffSdk } from "../../lib/liff";
 
 // 这一页只用 `dms.edit.*`：只取这一段（约 7KB，整个 `dms.` 约 39KB），LINE 里弱网也快些
@@ -62,6 +63,7 @@ let previous: Uint8Array | null = null;
 let steady = 0;
 let settled = 0;
 let busy = false;
+let unwatch = () => {};
 const sampler = document.createElement("canvas");
 sampler.width = SAMPLE_WIDTH;
 sampler.height = SAMPLE_HEIGHT;
@@ -146,6 +148,7 @@ async function capture(): Promise<void> {
 }
 
 async function startCamera(): Promise<void> {
+  unwatch();
   if (!navigator.mediaDevices?.getUserMedia) {
     stage.value = "nocamera";
     return;
@@ -155,8 +158,10 @@ async function startCamera(): Promise<void> {
       audio: false,
       video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
     });
-  } catch {
+  } catch (err) {
     stage.value = "nocamera";
+    // 是没有权限：人改回允许、或从设置切回来，自己接着拍，不用从聊天重新进
+    if (err instanceof DOMException && err.name === "NotAllowedError") unwatch = onCameraBack(() => void startCamera());
     return;
   }
   const el = video.value;
@@ -201,7 +206,10 @@ onMounted(async () => {
   await startCamera();
 });
 
-onBeforeUnmount(stopCamera);
+onBeforeUnmount(() => {
+  unwatch();
+  stopCamera();
+});
 
 function changeLocale(value: Locale): void {
   setLocale(value);

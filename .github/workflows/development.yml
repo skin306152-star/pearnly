@@ -660,6 +660,7 @@ jobs:
         run: |
           npm ci --prefix frontend
           bash scripts/release-static-checks.sh
+          python3 tests/test_dms_camera_back.py
       - name: Verify native Desk lifecycle
         run: node tests/test-native-desk.cjs
       - name: Verify Autocomplete fields that can be read-only use a read-only control
