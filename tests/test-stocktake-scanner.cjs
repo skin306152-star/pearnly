@@ -298,7 +298,9 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
   console.log('PASS desktop photo capture failures use the same settings hint, and allowing the camera carries on');
   // 手机「摄像头」：官方加进页面的文件框真的藏起来、取消就删（D-158，留着会把整页挤坏）；相机没开起来给第 ③ 步提示，人在相机里按返回的不给（D-157）
   for (const [ua, covered, said] of [['Mozilla/5.0 (Linux; Android 13) Chrome/141', 0, 'common.scan.photo_denied'], ['Mozilla/5.0 (Linux; Android 13; wv) Line/26.20.0 LIFF', 0, 'common.scan.photo_line'],
-    ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 900, ''], ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 'slow', ''], ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/18.7 Mobile/15E148 Safari/604.1', 0, ''], ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 'photo', '']]) {
+    ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 900, ''], ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 200, ''],  // 相机开了、马上按返回的也不给（D-180）
+    ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 'slow', 'common.scan.photo_denied'],  // 看了一会儿授权框才点「不允许」：给（D-180，页面一直看得见）
+    ['Mozilla/5.0 (Linux; Android 13; wv) Line/26.20.0 LIFF', 'slow', ''], ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/18.7 Mobile/15E148 Safari/604.1', 0, ''], ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 'photo', '']]) {
     const inputs = [];
     class Phone {
       show_for_mobile() {
@@ -311,8 +313,8 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
     for (let round = 1; round <= 3; round++) {
       one.show_for_mobile(); const made = inputs.length; one.show_for_mobile(); assert.equal(inputs.length, made, 'a double tap opens one camera');
       assert.equal(one.input.style.display, 'none');
-      if (covered === 900) { page.page.visibilityState = 'hidden'; page.come_back(); await new Promise(resolve => setTimeout(resolve, 750)); page.page.visibilityState = 'visible'; page.come_back(); }
-      if (covered === 'slow') await new Promise(resolve => setTimeout(resolve, 1550));   // 系统问了一阵、人点的「不允许」：自己刚点的，不用再说
+      if (covered > 0) { page.page.visibilityState = 'hidden'; page.come_back(); await new Promise(resolve => setTimeout(resolve, covered - 150)); page.page.visibilityState = 'visible'; page.come_back(); }
+      if (covered === 'slow') await new Promise(resolve => setTimeout(resolve, 1550));   // 系统的授权框开了一阵才点「不允许」
       one.input.dispatchEvent(new Event(covered === 'photo' ? 'change' : 'cancel'));
       assert.deepEqual(page.messages.map(one => one.message), said ? Array(round).fill(said) : []);
       if (covered === 'photo' || covered === 'slow') break;

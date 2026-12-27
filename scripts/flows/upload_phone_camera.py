@@ -2,7 +2,8 @@
 
 框架手机拍照（`frappe.ui.Capture.show_for_mobile`）往页面里加一个调相机的文件框，取消时不删、又没真的藏起来，整页被它挤窄。
 照人的路径：打开入库 / 出库 / 采购 / 销售新建页，先填一格 → 点附件按钮出上传框 → 点「摄像头」→ 在相机里按返回，连着三次 → 关掉上传框：
-正文宽度与位置不变、页面里没留下东西、填的还在。再试系统权限被拒（点了马上回「取消」、页面没被相机盖住）：给 `common.scan.photo_denied` 那一句。
+正文宽度与位置不变、页面里没留下东西、填的还在。相机开了马上按返回也算开过。再试没开起来的（页面一直看得见）：点了马上回「取消」（系统权限被永久拒绝）、
+授权框开了一阵才点「不允许」（D-180），都给 `common.scan.photo_denied` 那一句。
 系统的选文件框无头浏览器开不出来：页面里把文件框的 `click` 换成记下来，由这里替它回「取消」或「选好了」。不上传、不保存，库里核没有多出文件。
 """
 from __future__ import annotations
@@ -29,10 +30,11 @@ const place=el=>{const r=el.getBoundingClientRect();return [Math.round(r.left),M
 const left=()=>[...document.body.children].filter(e=>e.matches('input[type=file]')).map(e=>getComputedStyle(e).display);
 const tryCamera=async(page,button)=>{
   const at0=place(page),rounds=[];for(let k=0;k<3;k++){const n=window.__picker.length;cameraButton().click();await until(()=>window.__picker.length>n,4000);const input=window.__picker.at(-1);
-    cover(true);await sleep(900);cover(false);input.dispatchEvent(new Event('cancel',{bubbles:true}));await sleep(300);rounds.push({asked:window.__picker.length-n,left:left().length,hint:all('.modal.show .msgprint').length});}
+    cover(true);await sleep(k?900:150);cover(false);input.dispatchEvent(new Event('cancel',{bubbles:true}));await sleep(300);rounds.push({asked:window.__picker.length-n,left:left().length,hint:all('.modal.show .msgprint').length});}
   const n=window.__picker.length;cameraButton().click();await until(()=>window.__picker.length>n,4000);const shown=left();window.__picker.at(-1).dispatchEvent(new Event('cancel',{bubbles:true}));
-  const said=await until(()=>all('.modal.show .msgprint').map(e=>e.textContent.trim()).find(Boolean),4000)||'';if(said)await closeTop();
-  await closeTop();return {button,at0,at1:place(page),rounds,shown,said,want:__('common.scan.photo_denied'),left:left().length};};
+  const hint=async()=>{const text=await until(()=>all('.modal.show .msgprint').map(e=>e.textContent.trim()).find(Boolean),4000)||'';if(text)await closeTop();return text;};
+  const said=await hint(),m=window.__picker.length;await sleep(1100);cameraButton().click();await until(()=>window.__picker.length>m,4000);await sleep(2200);window.__picker.at(-1).dispatchEvent(new Event('cancel',{bubbles:true}));const slow=await hint();
+  await closeTop();return {button,at0,at1:place(page),rounds,shown,said,slow,want:__('common.scan.photo_denied'),left:left().length};};
 """
 FORMS = [("pearnly-stock-in", "入库"), ("pearnly-stock-out", "出库"), ("pearnly-purchase", "采购"), ("pearnly-sales", "销售")]
 
@@ -57,8 +59,8 @@ def check(name, seen):
     return [
         {"case": f"{name}：相机里取消三次，页面没被挤、没留下东西", "seen": {k: seen.get(k) for k in ("button", "at0", "at1", "rounds", "left")},
          "ok": len(rounds) == 3 and all(r["asked"] == 1 and r["left"] == 0 and not r["hint"] for r in rounds) and seen.get("at0") == seen.get("at1") and seen.get("left") == 0},
-        {"case": f"{name}：相机没开起来，说去哪里打开", "seen": {k: seen.get(k) for k in ("said", "want", "shown")},
-         "ok": bool(seen.get("want")) and seen["want"] in (seen.get("said") or "") and seen.get("shown") == ["none"]},
+        {"case": f"{name}：相机没开起来，说去哪里打开", "seen": {k: seen.get(k) for k in ("said", "slow", "want", "shown")},
+         "ok": bool(seen.get("want")) and seen["want"] in (seen.get("said") or "") and seen["want"] in (seen.get("slow") or "") and seen.get("shown") == ["none"]},
     ]
 
 

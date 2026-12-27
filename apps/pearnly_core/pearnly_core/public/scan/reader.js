@@ -306,21 +306,25 @@
 	const platform = () => /iPhone|iPad|iPod/i.test(agent()) ? "ios" : /Android/i.test(agent()) ? "android" : "desktop";
 	const SETTINGS = new Set(["denied", "in_line"]);
 	// 用手机自己的相机拍照（`<input type="file" capture>`）没开起来：系统相机权限被拒以后，点了什么都不发生，浏览器只当成取消（D-157）。
-	// 相机真的开了，页面会被它盖住一阵；点了很快就回「取消」、又几乎没被盖住，就是没开起来，叫 `callback(文案键)`（`common.scan.photo_*`：开相机应用要人自己点，不能像扫码那样说「返回后自动重试」）。人在相机里自己按返回的不算。
+	// 相机真的开了，页面会变成看不见；到回「取消」时一直看得见，就是没开起来，叫 `callback(文案键)`（`common.scan.photo_*`：开相机应用要人自己点，不能像扫码那样说「返回后自动重试」）。人在相机里自己按返回的不算。
+	// 只看有没有变过，不看多久：系统的授权框不遮住页面（只失去焦点），人看几秒才点「不允许」也一直看得见；相机开了马上按返回也变过（D-180，2026-12-28 三星 Chrome 实测 8 次）。
+	// 权限接口分不出来（三种情形都报 prompt）。LINE 里授权框也会让页面看不见（D-155 实测），那里仍按多久判：很快就回、又几乎没被盖住的才算。
 	// 点开之前调。只判安卓：iPhone 的相机盖在页面上面时，页面照样算看得见，分不出来。
 	const OPENED_MS = 700, QUICK_MS = 1500;
 	const on_no_camera = (input, callback) => {
 		const clicked = Date.now();
-		let since = document.visibilityState === "visible" ? 0 : clicked, covered = 0;
+		let since = document.visibilityState === "visible" ? 0 : clicked, covered = 0, hidden = Boolean(since);
 		const count = () => { if (since) covered += Date.now() - since; since = 0; };
-		const seen = () => { if (document.visibilityState === "visible") count(); else since ||= Date.now(); };
+		const seen = () => { if (document.visibilityState === "visible") count(); else { hidden = true; since ||= Date.now(); } };
 		const stop = () => {
 			document.removeEventListener("visibilitychange", seen);
 			input.removeEventListener("change", stop); input.removeEventListener("cancel", cancelled);
 		};
 		const cancelled = () => {
 			count(); stop();
-			if (platform() === "android" && covered < OPENED_MS && Date.now() - clicked < QUICK_MS) callback(in_line() ? "photo_line" : "photo_denied");
+			if (platform() !== "android") return;
+			if (!in_line()) { if (!hidden) callback("photo_denied"); }
+			else if (covered < OPENED_MS && Date.now() - clicked < QUICK_MS) callback("photo_line");
 		};
 		document.addEventListener("visibilitychange", seen);
 		input.addEventListener("change", stop); input.addEventListener("cancel", cancelled);
