@@ -888,6 +888,7 @@ frappe.provide("frappe.pearnly");
 	// 2026-09-22 口径：没用就删）。做法是沿用官方自己的 `display` 通道 + 关掉粘性列开关，
 	// 不改插件源码、不动排序逻辑。
 	p.table_menu = table => {
+		if (!table) return table; // 没有数据行的报表没有表格对象（带盘点单号打开旧的差异地址，D-166）
 		const items = table?.options?.headerDropdown || [];
 		const nodes = table?.dropdownContainer?.firstElementChild?.children || [];
 		items.forEach((item, index) => {

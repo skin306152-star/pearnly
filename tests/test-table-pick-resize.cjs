@@ -48,6 +48,10 @@ const p = context.frappe.pearnly;
 // 选列存取：全部显示、不冻结（只看重画）
 p.table_columns = { load: () => ({ frozen: [] }), visible: fields => fields, room: () => 300, save() {}, open() {},
   text_width: () => 120, kind: () => 'text' };
+// 没有数据行的报表没有表格对象：不抛错（D-166，带盘点单号打开旧的盘点差异地址，站点多记一条页面报错）；有表格时照样关掉冻结项
+assert.equal(p.table_menu(null), null);
+assert.equal(p.table_menu(undefined), undefined);
+assert.equal(p.table_menu({ columnmanager: {} }).columnmanager.stickDropdownIndex, -1);
 p.table_menu = table => table;
 
 (async () => {
