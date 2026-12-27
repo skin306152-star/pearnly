@@ -855,7 +855,7 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
     for (inventory_acc, cogs_acc), value in cogs.items():
         if not _q2(value):
             continue
-        back = value < 0   # 差额比退回的成本还大（推的，没有样本）：两行换边，金额记正数
+        back = value < 0   # 差额比退回的成本还大（12-27 真机 B48b 的 SR0000001：退回 125、差额 -187.50）：两行换边，金额记正数
         gl_rows.append((SEQIT_INVENTORY, inventory_acc, S.TRNTYP_CREDIT if back else S.TRNTYP_DEBIT, _q2(abs(value))))
         gl_rows.append((SEQIT_COGS, cogs_acc, S.TRNTYP_DEBIT if back else S.TRNTYP_CREDIT, _q2(abs(value))))
     descrp = _fit(f"{DESCRIPTION} {name}", 50)
