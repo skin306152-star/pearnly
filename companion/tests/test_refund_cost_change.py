@@ -100,3 +100,29 @@ def test_a_first_in_first_out_return_does_not_reach_back_to_the_sale_it_came_fro
     assert [one["why"] for one in res.notes[stock_recost.NOTE_LEFT]] == [stock_recost.WHY_KIND]
     sold = [float(r["XTRNVAL"]) for r in _rows(book, "STCRD", STKCOD=CODE) if str(r["POSOPR"]).strip() == "9"]
     assert sold == [500.0] and _rows(book, "STCRD", DOCNUM=res.docnum)[0]["XTRNVAL"] == 500.0
+
+
+def test_a_return_of_goods_sold_at_no_cost_still_books_its_cost_change_on_the_items_accounts(book):   # noqa: F811
+    """原销货那一行成本是 0（当时没货、也没有标准成本），之后这件货有了标准成本又卖超、链上货值是负的，再把那一行退回来：
+    退货成本 0，但差额不是 0。差额记在这件货的存货 / 销货成本科目上——以前只在成本不是 0 时才取科目，这种行会把两行分录
+    记到空科目号上（12-27 审查，读回拦不住）。"""
+    from test_dbf_stock import _set_row
+
+    _open_book(book, "A", False)
+    glacc(book, (CASH, "เงินสด"), (REFUND_ACC, "รับคืน/ลดหนี้"), (OUTPUT_VAT, "ภาษีขาย"))
+    seed(book, "ISRUN", [{"DOCTYP": "SR", "PREFIX": "SR", "DOCNUM": "0000000", "JNLTYP": "03"}])
+    first = _sold(book, "691205", 3)                                   # 没货、没标准成本：成本 0
+    assert _rows(book, "STCRD", DOCNUM=first.docnum)[0]["XTRNVAL"] == 0.0
+    _set_row(book, "STMAS", "STKCOD", CODE, STNPR=50.0)
+    _sold(book, "691206", 2)                                           # 按标准成本出：链上 -5 / -100
+    payload = _refund("3", "1605.00", "1500.00", "105.00", against=first.docnum, against_total="1605.00", code=CODE,
+                      docdate_be="691210", vat_period_be="691201",
+                      customer={"code": "C001", "name": "ร้านป้าแดง", "tax_id": "", "prename": "", "customer_new": False})
+    res = _sell(book, payload)
+    assert res.ok, res.error
+    row = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
+    assert row["XTRNVAL"] == 0.0 and row["VALCHG"] != 0.0
+    lines = [(str(r["SEQIT"]).strip(), str(r["ACCNUM"]).strip(), float(r["AMOUNT"])) for r in _rows(book, "GLJNLIT", VOUCHER=res.docnum)]
+    assert all(account for _seq, account, _amount in lines), lines
+    cost = sorted((seq, account, amount) for seq, account, amount in lines if seq in ("8", "9"))
+    assert cost == [("8", INVENTORY_ACC, abs(row["VALCHG"])), ("9", COGS_ACC, abs(row["VALCHG"]))]

@@ -20,6 +20,7 @@ import json
 import os
 import threading
 import time
+from dataclasses import asdict
 from pathlib import Path
 from typing import Callable, Dict, Optional
 
@@ -112,6 +113,22 @@ def _before_open(draft, payload: Dict, account_dir) -> Optional[Dict]:
         return None
 
 
+def _refit(draft, account_dir) -> bool:
+    """把草稿的单价与折扣按这本账套的小数位换好（``draft.fit_lines``，同开工前检查里的那一步）；读不到位数、账套目录不在回 False。"""
+    from .draft import fit_lines
+    from .precheck import places
+
+    try:
+        digits = places(account_dir) if Path(str(account_dir)).is_dir() else None
+        if not digits:
+            return False
+        fit_lines(draft, *digits)
+        return True
+    except Exception as error:  # noqa: BLE001
+        log.warning("operator refit failed · %s: %s", type(error).__name__, str(error)[:200])
+        return False
+
+
 def operator_root() -> Path:
     base = os.environ.get("APPDATA") or str(Path.home())
     return Path(base) / "Pearnly" / "operator"
@@ -121,7 +138,7 @@ class Host:
     def __init__(self, root: Optional[Path] = None, *, factory: Optional[Callable] = None,
                  notify: Callable[[Dict], None] = lambda _s: None, clock: Callable[[], float] = time.time,
                  alive: Callable[[int], bool] = express_alive, assemblers: Optional[Dict[str, Callable]] = None,
-                 precheck: Optional[Callable] = None):
+                 precheck: Optional[Callable] = None, refit: Optional[Callable] = None):
         self.root = Path(root or operator_root())
         self.factory = factory or default_factory
         # 每种执行目标一个装配函数；``factory`` 是 Express 的（测试注入假 Express 用它）；MR.ERP 只在开发开关打开时装（ADR-026）
@@ -129,6 +146,7 @@ class Host:
                                                 **(assemblers or {})}
         self.notify, self.clock, self.alive = notify, clock, alive
         self.precheck = precheck or _before_open  # 动 Express 之前核这张要的码都在账套里（测试的假账套没有 DBF，注入自己的）
+        self.refit = refit or _refit
         self.started_at = clock()
         self._orphans_done = False
         self._holder = ""  # 最近一次判出「留着等人」时，留着 Express 的是哪张单（站点上的单据编号，随等账套回执带回）
@@ -195,6 +213,7 @@ class Host:
             return self._busy(batch_id)
         try:
             state = runner.add(draft, task_id)
+            swapped = target == K.TARGET_EXPRESS and state.draft == asdict(draft)   # 这次交来的草稿换进了批次（停过的单再交）
             if target == K.TARGET_EXPRESS and not runner.stop_requested() and runner.starts_over(state.doc_id):
                 issue = self.precheck(draft, payload, settings.account_dir)
                 if issue:
@@ -202,6 +221,10 @@ class Host:
                     runner.refuse(draft.doc_id, issue)
                 else:
                     runner.replan(draft)  # 单价与折扣换成账套小数位录得进、正好是行金额的（``draft.fit_lines``）
+            elif swapped and state.status == K.ENTERING and self.refit(draft, settings.account_dir):
+                # 不从头录（账套里已经有这张的行：保存后出事、只差付款方式）：不再预检，但读回要拿换算过的单价与折扣去比——
+                # 上一次就是按换算后的录进去的。以前拿没换算的比，对的单报成「读回不符」（12-27 审查）
+                runner.replan(draft)
             doc = runner.run_one(draft.doc_id)
         except Held as held:
             # 这本账套的 Express 正留着等人答框（这一批前面那张保存途中停住）：这张不录、不碰 Express，按「等账套」放回

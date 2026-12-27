@@ -462,11 +462,13 @@ def plan(account_dir, entry, items: List[Dict[str, Any]], locations) -> List[_Li
         used[pick.seq] = used.get(pick.seq, Decimal(0)) + units.base_qty
         unit_cost = price_digits.rounded(pick.unit_cost, digits)  # 先舍再乘（原生退货行的货值都是成本价 × 数量）
         cost = _q2(units.base_qty * unit_cost)
+        # 成本是 0 的行也先取科目：退回来把负结存补上时差额可以不是 0（``_write_all``），那两行分录要有科目可记（12-27 审查：
+        # 以前成本 0 就不取，差额记到了空科目号上）。成本 0 而科目组没配科目的照旧放行——真有差额时在记分录那一步拦
         accounts = ("", "")
-        if cost:
-            try:
-                accounts = stock_sale.stock_accounts(account_dir, master.get("acccod") or "")
-            except stock_sale.StockItemNotFound as exc:
+        try:
+            accounts = stock_sale.stock_accounts(account_dir, master.get("acccod") or "")
+        except stock_sale.StockItemNotFound as exc:
+            if cost:
                 raise Refused(ERR_STOCK_ITEM, f"line {index + 1}: {exc}") from exc
         lines.append(_Line(len(lines) + 1, item, code, loccod, units, unit_cost, cost, grosses[index],
                            _dec(item.get("amount")), rdocnum(against, pick.seq), accounts, index + 1))
@@ -545,11 +547,13 @@ def plan_cross_year(account_dir, entry, items: List[Dict[str, Any]], locations) 
         bal, val = _dec(master["totbal"]), _dec(master["totval"])  # 总结存的均价（= Express 的 UNITPR）
         unit_cost = price_digits.rounded(val / bal if bal > 0 else _dec(stock_sale.standard_cost(account_dir, code)), digits)
         cost = _q2(units.base_qty * unit_cost)
+        # 成本是 0 的行也先取科目：退回来把负结存补上时差额可以不是 0（``_write_all``），那两行分录要有科目可记（12-27 审查：
+        # 以前成本 0 就不取，差额记到了空科目号上）。成本 0 而科目组没配科目的照旧放行——真有差额时在记分录那一步拦
         accounts = ("", "")
-        if cost:
-            try:
-                accounts = stock_sale.stock_accounts(account_dir, master.get("acccod") or "")
-            except stock_sale.StockItemNotFound as exc:
+        try:
+            accounts = stock_sale.stock_accounts(account_dir, master.get("acccod") or "")
+        except stock_sale.StockItemNotFound as exc:
+            if cost:
                 raise Refused(ERR_STOCK_ITEM, f"line {index + 1}: {exc}") from exc
         lines.append(_Line(len(lines) + 1, item, code, loccod, units, unit_cost, cost, grosses[index],
                            _dec(item.get("amount")), AVERAGE_LINK, accounts, index + 1))
@@ -821,6 +825,9 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
         # 平均成本、这张退货把负结存补回来：差额（``out.change``，带符号）并进成本两行，不另加行（12-26 真机 B48 的 SR0000001：
         # 退回 500、VALCHG -187.50，借存货 312.50 / 贷销货成本 312.50）
         if line.cost + out.change:
+            if not all(line.accounts):   # 有成本或差额要记、这件货的科目组却没配存货 / 销货成本科目：不写（一个字节没动）
+                raise _WriteError(f"line {line.number}: {line.stkcod} has a cost of {line.cost + out.change} to post but its "
+                                  f"stock group has no stock and cost accounts", ERR_STOCK_ITEM)
             cogs[line.accounts] = cogs.get(line.accounts, Decimal(0)) + line.cost + out.change
         line_modes.append(dbf_detail.line_mode(line.number, str(item.get("name") or ""), line.stkcod,
                                                mode=stock_sale.ITEM_MODE))

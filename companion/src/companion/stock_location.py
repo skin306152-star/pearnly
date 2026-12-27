@@ -217,7 +217,11 @@ def apply(account_dir, moves: Iterable[Move], *, rec) -> Tuple[Dict[tuple, dict]
         fields = {name.upper() for name in table.field_names}
         seen = set()
         rows = list(rows_where(account_dir, table, TABLE, "STKCOD", {key[0] for key in totals}))
-        stocked = {_text(row, "STKCOD") for row in rows}  # STLOC 有行（任何仓）的存货（只看本单的品）
+        # 本单前面已经记下要新建的行（同一个记录器里第二次调到这里：作废先退各仓结存、后面旧行重算再记一次货值）也算有行：
+        # 不再补一遍主档结存、不为同一品 × 仓再新建一行（12-27 审查：以前只看盘上的行，会补出两条主仓行、结存翻倍）
+        waiting = {(str(values.get("STKCOD") or "").strip(), str(values.get("LOCCOD") or "").strip()): (handle, values)
+                   for handle, values in (rec.pending_items(TABLE) if hasattr(rec, "pending_items") else ())}
+        stocked = {_text(row, "STKCOD") for row in rows} | {key[0] for key in waiting}  # STLOC 有行（任何仓）的存货（只看本单的品）
         _heal(account_dir, totals, stocked, rec)
         for row in rows:
             key = (_text(row, "STKCOD"), _text(row, "LOCCOD"))
@@ -228,6 +232,12 @@ def apply(account_dir, moves: Iterable[Move], *, rec) -> Tuple[Dict[tuple, dict]
             record_moves(rec, row, values, totals[key])
             expected[key] = values
         for key in [key for key in totals if key not in seen]:
+            if key in waiting:   # 并进本单已经记下要新建的那一行
+                handle, held = waiting[key]
+                values = _updated(held, totals[key], fields)
+                rec.update(handle, values)
+                expected[key] = values
+                continue
             values = _updated(None, totals[key], fields)
             transfer_only = totals[key]["kinds"] <= {KIND_TRANSFER, KIND_TRANSFER_COSTED}
             new_row = {"STKCOD": key[0], "LOCCOD": key[1], "STATUS": "A",

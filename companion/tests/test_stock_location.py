@@ -442,6 +442,30 @@ def test_stloc_balances_are_recorded_as_adds_and_dates_as_latest(acct):
     assert expected[("ICE01", "01")]["LOCBAL"] == 15.0
 
 
+def test_a_second_pass_in_the_same_document_joins_the_row_it_is_about_to_create(acct):
+    """一件货在各仓结存表里一行都没有、主档却有结存（很早以前的 CC 留下的）：同一张单里记两次（作废先退数量、后面旧行重算
+    再记货值）只新建一行主仓行，本单之前的主档结存只补一次。以前第二次看不到第一次要建的行，补出两条、结存翻倍。"""
+    from companion import shared_write as SW
+    from test_dbf_stock import _set_row
+
+    table = dbf.Table(str(acct / "STLOC.DBF"), codepage=S.CODEPAGE)
+    table.open(dbf.READ_WRITE)
+    try:
+        for row in table:
+            if str(row.STKCOD).strip() == "ICE01":
+                dbf.delete(row)
+    finally:
+        table.close()
+    _set_row(acct, "STMAS", "STKCOD", "ICE01", TOTBAL=7.0)
+    rec = SW.Recorder(acct)
+    day = dt.date(2026, 1, 15)
+    stock_location.apply(acct, [stock_location.Move("ICE01", "01", Decimal(-2), Decimal(-20), day, stock_location.KIND_VOID)], rec=rec)
+    stock_location.apply(acct, [stock_location.Move("ICE01", "01", Decimal(0), Decimal(5), day, stock_location.KIND_VOID)], rec=rec)
+    new = [op for op in rec.ops if op.table == "STLOC" and isinstance(op, SW.Append)]
+    assert len(new) == 1
+    assert new[0].values["LOCBAL"] == 7.0      # 主档此刻的结存（各写路先改主档、再记各仓）：本单之前 9、本单退 2
+
+
 def test_the_readback_expects_what_the_runner_wrote_under_the_lock(acct):
     """读回期间：按增量加的栏期望值取 runner 回报的锁内结果（盘上 5 = runner 写下的 5，不是本单按读到的值算的 7）；不在读回期间照旧比。"""
     from companion import shared_write as SW

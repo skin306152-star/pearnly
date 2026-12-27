@@ -235,3 +235,24 @@ def test_two_processes_do_not_drop_each_others_entries(tmp_path):
     [w.join(60) for w in workers]
     assert [w.exitcode for w in workers] == [0, 0]
     assert all(task_journal.written(f"{prefix}{n}", path) for prefix in "AB" for n in range(25))
+
+
+def test_a_temporary_file_still_held_does_not_stop_the_receipt(tmp_path, monkeypatch):
+    """记不下（改名一直被拒）时连临时文件也删不掉（杀毒软件占着）：照旧只记日志，不把异常抛给正要回「写成了」的那一步。"""
+    import os
+    from pathlib import Path
+
+    from companion import task_journal
+
+    path = tmp_path / "written_tasks.json"
+    monkeypatch.setattr(task_journal, "_patiently", lambda action: (_ for _ in ()).throw(PermissionError(13, "in use")))
+    plain = Path.unlink
+
+    def held(self, *a, **k):
+        if self.name.endswith(".part"):
+            raise PermissionError(13, "in use")
+        return plain(self, *a, **k)
+
+    monkeypatch.setattr(Path, "unlink", held)
+    task_journal.remember("t1", {"docnum": "HS0000001"}, path)
+    assert task_journal.written("t1", path) is None and os.path.exists(tmp_path)

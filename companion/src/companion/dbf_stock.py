@@ -633,7 +633,9 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
             if moves is not None:
                 moves.append(stock_location.move(row, move_kind))
             total += signed_value
-            if value and perpetual:
+            # 货值 0 的增加行（没给单价）把负结存补回来时也有差额要记（主档货值照差额动了）：不能只看货值——以前这种行一分钱
+            # 不进凭证，库存货值与总账存货科目从此差这一笔（12-27 审查；差额的记法同下，没有单独的真机样本）
+            if (value or out.change) and perpetual:
                 inventory_account, cost_account = stock_sale.stock_accounts(account_dir, match.get("acccod") or "")
                 # 平均成本、这一行把负结存补回来：存货只进「货值 + 差额」（差额为负）。对方科目就是这件货的销货成本科目时两边同减、
                 # 不另加行（12-26 真机 B17 调增、B23 盘盈：借存货 1,400 / 贷 51-01 1,400）；对方是别的科目时对方照记全额，另加一行

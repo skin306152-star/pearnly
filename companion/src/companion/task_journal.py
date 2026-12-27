@@ -151,4 +151,7 @@ def remember(task_id: str, receipt: dict, path: Optional[Path] = None) -> None:
             _patiently(lambda: os.replace(temporary, path))
         except OSError as exc:
             log.warning("written task journal not saved: %s", exc)
-            temporary.unlink(missing_ok=True)
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:   # 临时文件还被占着（杀毒软件）：留着，不让它把「写成了」的回执挡在这里（12-27 审查）
+                pass

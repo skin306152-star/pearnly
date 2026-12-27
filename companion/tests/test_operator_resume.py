@@ -380,6 +380,36 @@ def test_a_document_entered_again_from_scratch_is_prechecked_and_fitted_again(tm
     assert checked == ["D1", "D1"] and typed == ["3.34", "3.34"]
 
 
+def test_a_document_already_in_the_book_is_read_back_against_the_fitted_prices_when_handed_in_again(tmp_path):
+    """已经存进账套、之后才停下的单（付款页没走完、保存后出了框）再交：不从头录、不再预检，但读回要拿按账套小数位换算过的
+    单价与折扣去比（上一次就是照它录进去的 3.34 加单头折扣 0.02）。以前批次里换进来的是没换算的 3.3333，真账套上读回会把这张
+    对的单报成「读回不符」。"""
+    from companion.express_operator.draft import fit_lines
+    from companion.express_operator.engine import NeedHuman
+
+    rig, fitted = Rig(tmp_path), []
+
+    def stop_after_saving(_draft, _rec):
+        rig.after_run = None
+        raise NeedHuman("payment_left", "the payment page was not finished")
+
+    def refit(draft, _dir):
+        fitted.append(draft.doc_id)
+        fit_lines(draft, 2, 1)
+        return True
+
+    rig.after_run = stop_after_saving
+    host = Host(tmp_path, factory=rig.factory, precheck=lambda draft, _payload, _dir: fit_lines(draft, 2, 1) and None, refit=refit)
+    payload = job("D1", 1, 1)
+    payload["items"][0].update(qty="3", unit_price="3.3333", amount="10.00")
+    assert host.handle("w1", payload, rig.st)["status"] == "human"
+    assert len(rig.sim.book["APTRN"]) == 1 and fitted == []
+    assert host.handle("w2", payload, rig.st)["status"] == "saved"
+    kept = BatchStore(tmp_path / "batches").load("b1").doc("D1").draft
+    assert fitted == ["D1"] and (kept["lines"][0]["unit_price"], kept["head_disc"]) == ("3.34", "0.02")
+    assert len(rig.sim.book["APTRN"]) == 1                              # 没有录第二张
+
+
 # ── 录到一半 CC 没了：标记要留到下一次再交（12-22，b1-catchup / cc-operator-void 读代码查出）──────────────────
 class _Killed(BaseException):
     """CC 进程被杀：什么收尾都来不及做，批次文件停在「正在录」。"""

@@ -571,3 +571,33 @@ def test_a_second_increase_points_at_the_lot_in_use_not_at_itself(book):  # noqa
     row = _rows(book, "STCRD", DOCNUM=second.docnum)[0]
     lot = _lot(_rows(book, "STCRD", DOCNUM=first.docnum)[0])
     assert (str(row["MLOTNUM"]).rstrip(), row["MREMBAL"], row["MREMVAL"]) == (lot, 10.0, 4000.0)
+
+
+def test_an_increase_given_no_price_still_books_the_value_it_puts_back(book):  # noqa: F811
+    """没给单价的调增（货值 0）把负结存补过零：主档货值照差额动了（-100 → 0），差额要进凭证——借存货 100、贷这件货的销货成本
+    100。以前只看货值是不是 0，这种行一分钱不进凭证，库存货值与总账存货科目从此差这一笔（12-27 审查；记法同 B17，没有单独的真机样本）。"""
+    from test_dbf_stock import COGS_ACC, OFFSET_ACC, _set_row
+    from test_stock_location import _sale, _sell
+
+    def sold(day, qty):
+        res = _sell(book, _sale([_item(CODE, qty, 500.0 * qty, "stock_sale")], docdate=day, ref_no=f"HS{day}", doctype="HS"))
+        assert res.ok, res.error
+
+    _open_book(book, "A", False)
+    sold("691205", 3)                                                  # 没货、没标准成本：成本 0
+    _set_row(book, "STMAS", "STKCOD", CODE, STNPR=50.0)
+    sold("691206", 2)                                                  # 按标准成本出：-5 / -100
+    for account in (COGS_ACC, OFFSET_ACC):
+        before = _rows(book, "STMAS", STKCOD=CODE)[0]["TOTVAL"]
+        res = _write(book, _entry("JU", [_line(CODE, 6)], docdate_be="691210", account=account))
+        assert res.ok, res.error
+        row, master = _rows(book, "STCRD", DOCNUM=res.docnum)[0], _rows(book, "STMAS", STKCOD=CODE)[0]
+        lines = [(str(r["ACCNUM"]).strip(), str(r["TRNTYP"]).strip(), float(r["AMOUNT"])) for r in _rows(book, "GLJNLIT", VOUCHER=res.docnum)]
+        stock = sum(amount if side == "0" else -amount for acc, side, amount in lines if acc == INVENTORY_ACC)
+        assert round(stock, 2) == round(master["TOTVAL"] - before, 2), (lines, before, master["TOTVAL"])
+        assert round(sum(a if s == "0" else -a for _acc, s, a in lines), 2) == 0.0
+        if account == COGS_ACC:
+            assert (row["XTRNVAL"], row["VALCHG"], lines) == (0.0, 100.0, [(INVENTORY_ACC, "0", 100.0), (COGS_ACC, "1", 100.0)])
+            from test_void_rechain import _void
+            assert _void(book, res.docnum, "JU", [{"code": CODE, "qty": "6"}]).ok   # 作废退回 -5 / -100，再换一个对方科目试
+            assert _rows(book, "STMAS", STKCOD=CODE)[0]["TOTVAL"] == -100.0
