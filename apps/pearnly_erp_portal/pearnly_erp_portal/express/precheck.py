@@ -964,11 +964,11 @@ def _check(company, doc_ids) -> dict:
                                       "reason": OPERATOR_MRERP if ledger_mrerp else contracts.DISCONNECTED})
                     continue
                 view = operator.intake_mrerp_view if ledger_mrerp else operator.intake_own_view
-                documents.append(_fillable(view(company, doc_id, found), found))  # loop-query: 收单记录逐张判，一批有上限
+                documents.append(_fillable(view(company, doc_id, found), found, company))  # loop-query: 收单记录逐张判，一批有上限
                 continue
             view = operator.intake_view(company, doc_id)  # loop-query: 收单记录逐张判（同单据 document_view），一批有上限
             if view:
-                documents.append(_fillable(view, found))  # loop-query: 只在写不了、没有账套时读一次票面
+                documents.append(_fillable(view, found, company))  # loop-query: 只在写不了、没有账套时读一次票面
             continue
         if ledger_mrerp:
             if _operator_conversation():  # loop-query: 单据逐张判，一批有上限（同上收单记录）
@@ -1000,7 +1000,7 @@ def _said(doc):
     return {**doc, "reason_text": text} if text else doc
 
 
-def _fillable(view, record):
+def _fillable(view, record, company):
     """还没提交的收单记录，写不了只是因为票面缺了几项（供应商、单号、日期……）：标上补哪几格，CC 复核卡上补了就接着判（12-28 A10）。
     没读到日期的挑不出账套，说的是「没有账套」：缺的其实是日期。已提交成单据的在卡上改不了，不标。"""
     if not isinstance(view, dict) or view.get("state") != card.NOT_WRITABLE or record.get("purchase") or record.get("sales_document"):
@@ -1011,10 +1011,19 @@ def _fillable(view, record):
 
     if view.get("reason") == NO_ACCOUNT_SET:
         result = json.loads(frappe.db.get_value("ERP LINE Intake", record["name"], "result") or "{}")
-        if not str(result.get("doc_date") or "").strip():
+        if not str(result.get("doc_date") or "").strip() and _has_books(company):
             view = {**view, "reason": ledger.EXPRESS_REASON[ledger_guard.DATE_MISSING]}
     cells = review.lacking_cells(view.get("reason"))
     return {**view, "fix": card.FIX_FACE, "cells": cells} if cells else view
+
+
+def _has_books(company) -> bool:
+    """这家公司有没有账套（不看日期）：一本都没有的，补了日期也写不了。"""
+    from pearnly_erp_portal.mrerp import catalog
+
+    if mrerp_push.handles(company):
+        return bool(catalog.books_of(company))
+    return bool(target.books_of(frappe.db.get_value("ERP Company", company, ["tax_id", "branch"], as_dict=True)))
 
 
 def given_of(answers) -> dict:

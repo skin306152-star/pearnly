@@ -61,10 +61,11 @@ class Precheck(base.PushModule):
 class Fillable(Precheck):
     """A10（12-28）：写不了只是因为票面缺了几项的收单记录，标上补哪几格；补不了的、已提交成单据的不标。"""
 
-    def fill(self, reason, record=None, result=None):
+    def fill(self, reason, record=None, result=None, books=True):
         view = {"doc_id": "I:LI-1", "state": card.NOT_WRITABLE, "reason": reason}
-        with mock.patch.object(base.frappe.db, "get_value", lambda *a, **k: json.dumps(result or {})):
-            found = self.precheck._fillable(view, {"name": "LI-1", **(record or {})})
+        with mock.patch.object(base.frappe.db, "get_value", lambda *a, **k: json.dumps(result or {})), \
+                mock.patch.object(self.precheck, "_has_books", lambda company: books):
+            found = self.precheck._fillable(view, {"name": "LI-1", **(record or {})}, "CO-1")
         return found["reason"], found.get("cells")
 
     def test_which_cells_to_fill(self):
@@ -74,6 +75,7 @@ class Fillable(Precheck):
                 ("bad_or_missing_date", {}, ("bad_or_missing_date", ["date"])),
                 (none, {"result": {"doc_date": ""}}, ("bad_or_missing_date", ["date"])),       # 没日期挑不出账套：缺的是日期
                 (none, {"result": {"doc_date": "2026-01-02"}}, (none, None)),
+                (none, {"result": {"doc_date": ""}, "books": False}, (none, None)),   # 一本账套都没有：补了日期也写不了
                 ("low_confidence:vendor_missing", {}, ("low_confidence:vendor_missing", None)),  # 存量旧码分不出缺哪一项
                 ("amounts_not_consistent", {}, ("amounts_not_consistent", None)),
                 ("low_confidence:supplier_missing", {"record": {"purchase": "PUR-1"}}, ("low_confidence:supplier_missing", None))):

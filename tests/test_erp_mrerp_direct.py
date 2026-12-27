@@ -909,6 +909,16 @@ class ExistingParty(unittest.TestCase):
             self.assertEqual(told["code"], "OLD-7")
             self.assertEqual(told["fields"][("seller" if doctype == PURCHASE else "buyer") + "_tax"], self.TAX)
 
+    def test_the_party_printed_on_the_ticket_goes_with_the_document(self):
+        """往 MR.ERP 档里补税号只认票面读到的那一家（`party_tax`），不认单据上改选后的名称；手工录的单交空的。"""
+        self.synced("ERP Supplier", ("OLD-7", self.TAX, "00000"))
+        mark = json.dumps({"codes": [], "party": {"read_name": "ร้านบนบิล", "read_tax": self.TAX}})
+        for name, extra, wanted in (("PUR-1", {"ocr_review": mark}, {"name": "ร้านบนบิล", "tax": self.TAX}), ("PUR-2", {}, {}),
+                                    ("PUR-3", {"ocr_review": json.dumps({"codes": []})}, {})):
+            doc(PURCHASE, name, ledger_state="queued", ledger_target="mrerp", printed_total=107, grand_total=107, **extra)
+            self.push_once(PURCHASE, name)
+            self.assertEqual(CALLS[-1]["payload"]["histories"][0]["fields"]["party_read"], wanted, name)
+
     def test_two_synced_records_of_the_tax_ask_on_the_document_and_the_answer_goes_with_this_document_only(self):
         self.synced("ERP Supplier", ("OLD-7", self.TAX, "00000"), ("OLD-8", self.TAX, "00000"))
         doc(ledger_state="queued", ledger_target="mrerp")

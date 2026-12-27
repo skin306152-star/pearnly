@@ -51,7 +51,7 @@ for package in ("pearnly_cowork", "pearnly_cowork.assistant", "pearnly_cowork.hi
 STOPS = {}     # 票 → 推送前票面停在哪的原因码（`push.application.service.face_stop` 的替身）
 EXPENSED = []  # 税额并进成本的票（`push.application.service.expensed_vat_reader` 的替身）
 sys.modules["pearnly_cowork.push.application"].service = _module(
-    "pearnly_cowork.push.application.service", face_stop=lambda doc, adapter="": STOPS.get(str(doc.get("name")), ""), expensed_vat_reader=lambda: lambda doc, fields, direction: str(doc.get("name")) in EXPENSED)
+    "pearnly_cowork.push.application.service", face_stop=lambda doc, adapter="": STOPS.get(str(doc.name), ""), expensed_vat_reader=lambda: lambda doc, fields, direction: str(doc.get("name")) in EXPENSED)
 # 推送结果不明的判法（同 `push.lifecycle.result_unknown`：manual + 结果不明原因）
 _module("pearnly_cowork.push.lifecycle", result_unknown=lambda status, reason: status == "manual" and "UNKNOWN" in str(reason))
 sys.modules["pearnly_cowork.push"].lifecycle = sys.modules["pearnly_cowork.push.lifecycle"]
@@ -123,8 +123,8 @@ class Base(unittest.TestCase):
                         "H2": Row(name="H2", last_push_status="failed", last_push_reason="choice_needed:account", last_push_record=""),
                         "H4": Row(name="H4", last_push_status="manual", last_push_reason="ERP_CONFIRMED_PUSH_RESULT_UNKNOWN",
                                   last_push_record="PR4")}
-        storage.read = lambda name, for_update=False: self.docs[name] if name in self.docs else (_ for _ in ()).throw(LookupError())
-        storage.project = lambda doc: doc
+        storage.read = lambda name, for_update=False: (Row(self.docs[name]) if type(self.docs[name]) is dict else self.docs[name]) if name in self.docs else (_ for _ in ()).throw(LookupError())
+        storage.project = dict   # 投影是普通字典：要整张单据的（`service.face_stop`）拿它就错
         storage.update_pages = self.update_pages
         operator_source.intake = self.intake
         operator_source.uploads = lambda company, period, batches: {

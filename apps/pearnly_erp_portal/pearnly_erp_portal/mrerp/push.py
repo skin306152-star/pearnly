@@ -143,13 +143,14 @@ def prepare(doctype, name, document) -> dict:
         return stock.prepare(name, body, row, book)
     menu_view, master_view = choices.views(row, book)
     party_field = "supplier" if body["direction"] == "purchase" else "customer"
-    found = frappe.db.get_value(doctype, name, ["doc_kind", "payment_method", party_field], as_dict=True) or {}
+    found = frappe.db.get_value(doctype, name, ["doc_kind", "payment_method", party_field, "ocr_review"], as_dict=True) or {}
     settled, party = units_of(row, book, body, found.get("doc_kind")), party_of(row, body)
     needed = [*contracts.needed(menu_view, master_view, body["direction"]), *party["needed"], *settled["needed"]]  # 一次问齐
     if needed:
         return {"hold": contracts.CHOICE, "needed": needed, "book": book}
     flat = contracts.history(body, company_name=row.company_name, doc_kind=found.get("doc_kind") or "",
-                             payment_method=found.get("payment_method") or "", party_id=found.get(party_field) or "")
+                             payment_method=found.get("payment_method") or "", party_id=found.get(party_field) or "",
+                             read=contracts.read_party(found.get("ocr_review")))
     menus, defaults = choices.chosen(row, book)
     return {"payload": contracts.payload(flat, own_tax_id=body["company"]["tax_id"], menus=menus,
                                          defaults=choices.with_department(defaults, body),

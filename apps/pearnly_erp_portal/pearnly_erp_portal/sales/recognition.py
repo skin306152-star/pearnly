@@ -209,4 +209,5 @@ def review(result):
 
 def marks(result) -> dict:
     """识别结果落到单据上的票面合计与识别标记（`recognition.checks.marks`）：LINE 卡片建单、编辑页提交时用（`integrations.intake`）。"""
-    return checks.marks(result, contracts.buyer_tax(result.get("buyer_tax_id")) or "")
+    return checks.marks(result, contracts.buyer_tax(result.get("buyer_tax_id")) or "",
+                        read=(result.get("buyer_name"), result.get("buyer_tax_id")))

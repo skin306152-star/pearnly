@@ -124,6 +124,18 @@ class Fill(unittest.TestCase):
         server = Server(customer())
         self.assertEqual((self.fill(server, main="<html></html>"), server.calls), ("skipped", []))
 
+    def test_a_form_that_does_not_show_what_is_stored_is_not_saved(self):
+        """称谓存的是空：表单没有选中项，不许把第一项存进去。"""
+        for at in ("a3", "a16"):
+            server = Server(customer(**{at: None}))
+            self.assertEqual(self.fill(server), "skipped")
+            self.assertNotIn(("POST", "allupdate.php"), server.calls)
+
+    def test_a_slow_mrerp_is_not_waited_for(self):
+        server = Server(customer())
+        self.assertEqual(P.fill(server, "http://mrerp", MAIN, server.who, "C-1", "ทดสอบ & ลูก", TAX, 0.0), "skipped")
+        self.assertNotIn(("POST", "allupdate.php"), server.calls)
+
     def test_a_field_that_did_not_survive_the_save_is_reported(self):
         self.assertEqual(self.fill(Server(customer(), lose="txttel")), "unverified")
 
@@ -131,7 +143,7 @@ class Fill(unittest.TestCase):
 class AfterImport(unittest.TestCase):
     def after(self, directory=None, sales=True, record_tax="", **more):
         asked, side = [], "buyer" if sales else "seller"
-        importer = types.SimpleNamespace(_parties=directory, fill_party_tax=lambda who, *given: asked.append((who.module, *given)) or "filled")
+        importer = types.SimpleNamespace(_parties=directory, fill_party_tax=lambda who, *given: asked.append((who.module, *given[:3])) or "filled")
         history = {known_parties.PICKED: "C-1", "fields": {f"{side}_name": "ABC", f"{side}_tax": TAX}, **more}
         told = {known_parties.MAPPING: {"code": "C-1", "code_tax": record_tax}}
         return P.after_import(importer, history, told, sales=sales), asked
@@ -145,6 +157,24 @@ class AfterImport(unittest.TestCase):
                      {"fields": {"buyer_name": "ลูกค้าทั่วไป", "buyer_tax": TAX}}, {"record_tax": OTHER},   # 最后一种：那份档本来就有税号，不为它多发请求
                      {known_parties.PICKED: "C-9"}):
             self.assertEqual(self.after(**more), ("", []), more)
+
+    def test_the_name_printed_on_the_ticket_decides_when_the_product_knows_it(self):
+        """单据上改选了别家（名称已是那一档的），票面税号不许补进去；手工录的单没有票面。"""
+        face = {"buyer_name": "ABC", "buyer_tax": "", "buyer_tax_printed": TAX}
+        filled = ("filled", [("armas", "C-1", "ABC", TAX)])
+        self.assertEqual(self.after(fields={**face, P.READ: {"name": "ABC", "tax": TAX}}), filled)
+        self.assertEqual(self.after(fields={**face, P.READ: {"name": "XYZ", "tax": TAX}})[1], [("armas", "C-1", "XYZ", TAX)])   # 与档名不同：`fill` 不补
+        for read in ({}, None, {"name": "ABC", "tax": ""}, {"name": "", "tax": TAX}, {"name": "ABC", "tax": OTHER}):
+            self.assertEqual(self.after(fields={**face, P.READ: read}), ("", []), read)
+
+    def test_the_directory_is_read_before_filling_when_the_code_was_already_settled(self):
+        rows = [{"code": "C-1", "name": "ABC", "tax_id": "", "branch": ""}]
+        directory = types.SimpleNamespace(loaded=lambda side: [], rows=lambda side: rows, forget=lambda side: None)
+        self.assertEqual(self.after(directory)[0], "filled")
+        rows.append({"code": "C-2", "name": "ABC 2", "tax_id": TAX, "branch": ""})
+        self.assertEqual(self.after(directory), ("", []))
+        directory.rows = lambda side: None
+        self.assertEqual(self.after(directory), ("", []))
 
     def test_a_tax_id_someone_else_already_has_is_not_given_to_a_second_record(self):
         for sales, side in ((True, "customers"), (False, "suppliers")):

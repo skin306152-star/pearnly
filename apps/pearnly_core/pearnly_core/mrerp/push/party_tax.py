@@ -7,8 +7,9 @@
 - 只补空的（空、「-」这类没有数字字母的）：登记过别的内容一律不动；
 - 票面税号要 13 位且校验位对；散客、现金这类通用档不补；档名与票面名称不是同一个的不补（人可能特意记到别家名下）；同一本里已有别的档
   登记着这个税号的不补（补了以后每张都要人选是哪一个）；
+- 编辑表单读出来的与存着的资料（``dupdata.php``）先逐格比过，有一格对不上（称谓没有选中项、金额显示得不一样……）就不存：不拿表单的默认值盖掉它；
 - 账号在 MR.ERP 里没有这个菜单的「编辑」权限、表单上必填的格空着（网页自己也存不了）：不补；
-- 单已经写成了，这一步出任何错都不改结论，只记日志。
+- 单已经写成了：MR.ERP 慢的时候过了 :data:`PATIENCE` 秒还没走到保存那一步就不补了，不拖着这张单的结论；这一步出任何错都不改结论，只记日志。
 """
 from __future__ import annotations
 
@@ -16,7 +17,9 @@ import html
 import json
 import logging
 import re
+import time
 from html.parser import HTMLParser
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional
 
 from pearnly_core.express_rules.push import choices as rules
@@ -25,6 +28,8 @@ from pearnly_core.tax_documents.amounts import valid_tax_id
 logger = logging.getLogger(__name__)
 
 NAME, TAX = "txtname", "txttaxid"
+READ = "party_read"  # 票面读到的对方 ``{name, tax}``：单据上的名称会随人改选换掉的产品（ERP）给，给了就只认它，空的不补
+PATIENCE = 20
 _BOTH = (NAME, "txtaddr1", "txtacfile", "txtcontact", "txttopcode", "txtdiscount", "txtcreditamt", "txtrankcode", "txtcurrcode", "txtothcombrhcus",
          "id", "selprefix", "acfileval", "selprefixct", "othcombrhcusval")
 
@@ -49,6 +54,11 @@ _ROW = re.compile(r"<p\b[^>]*>(.*?)</p>", re.I | re.S)
 _FIRST = re.compile(r"<span\b[^>]*>(.*?)</span>", re.I | re.S)
 _EDIT = re.compile(r'allform\.php\?id=(\d+)&(?:amp;)?status=edt')
 _TAX_AT = 23  # 完整资料（``dupdata.php``）里的税号（同 `known_parties`）
+# 两边都有的格在完整资料里的位置：保存之前拿表单与它比
+_STORED = {"selprefix": 3, NAME: 4, "txtaddr1": 5, "txtaddr2": 6, "txtaddr3": 7, "txtaddr4": 8, "txtzipcode": 9, "txttel": 10, "txtemail": 11,
+           "txtcountry": 12, "acfileval": 13, "selprefixct": 16, "txtcontact": 17, "txttopcode": 18, "txtdiscount": 19, "txtcreditamt": 20,
+           "txtrankcode": 21, "txtcurrcode": 22, "txtdesc": 27}
+_AMOUNTS = ("txttopcode", "txtdiscount", "txtcreditamt", "txtcurrcode")
 
 
 class _Form(HTMLParser):
@@ -57,7 +67,7 @@ class _Form(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.values: Dict[str, str] = {}
-        self._inside, self._select, self._area, self._first = False, "", "", None
+        self._inside, self._select, self._area = False, "", ""
 
     def handle_starttag(self, tag, attrs):
         given = {key: value or "" for key, value in attrs}
@@ -68,11 +78,9 @@ class _Form(HTMLParser):
         if tag == "input" and given.get("name") and given.get("type", "text").lower() in ("text", "hidden"):
             self.values[given["name"]] = given.get("value", "")
         elif tag == "select":
-            self._select, self._first = given.get("name", ""), None
-        elif tag == "option" and self._select:
-            self._first = given.get("value", "") if self._first is None else self._first
-            if "selected" in given:
-                self.values[self._select] = given.get("value", "")
+            self._select = given.get("name", "")
+        elif tag == "option" and self._select and "selected" in given:  # 没有选中项的不取第一项：那是默认值，不是存着的
+            self.values[self._select] = given.get("value", "")
         elif tag == "textarea":
             self._area = given.get("name", "")
             self.values[self._area] = ""
@@ -83,7 +91,6 @@ class _Form(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag == "select" and self._select:
-            self.values.setdefault(self._select, self._first or "")
             self._select = ""
         elif tag == "textarea":
             # 网页提交时换行一律是 CRLF
@@ -120,6 +127,22 @@ def _general(name) -> bool:
         or any(word in text for word in rules._WALK_IN_HINTS)
 
 
+def _same(one: Any, two: Any, amount: bool = False) -> bool:
+    """两格是不是同一个值：换行写法、首尾空白不算；金额按数比。"""
+    left, right = (re.sub(r"\r\n|\r", "\n", str(value if value is not None else "")).strip() for value in (one, two))
+    if left != right and amount:
+        try:
+            return Decimal(left.replace(",", "") or "0") == Decimal(right.replace(",", "") or "0")
+        except InvalidOperation:
+            return False
+    return left == right
+
+
+def _shows(values: Mapping[str, str], record: List[Any]) -> bool:
+    """编辑表单各格与存着的资料一致。"""
+    return all(at < len(record) and _same(values.get(key), record[at], key in _AMOUNTS) for key, at in _STORED.items())
+
+
 def edited(who: Side, values: Mapping[str, str], ident: str, code: str, name: str, tax: str) -> Optional[Dict[str, str]]:
     """编辑表单读出的各格 → 要交回去的（只换税号）；不该补、或表单不是预期的样子回 None。"""
     if any(key not in values for key in (*who.required, *OPTIONAL, TAX)) or any(not str(values[key]).strip() for key in who.required):
@@ -131,9 +154,10 @@ def edited(who: Side, values: Mapping[str, str], ident: str, code: str, name: st
     return {**{key: values[key] for key in (*who.required, *OPTIONAL)}, TAX: tax}
 
 
-def fill(request, base: str, main: str, who: Side, code: str, name: str, tax: str) -> str:
+def fill(request, base: str, main: str, who: Side, code: str, name: str, tax: str, until: Optional[float] = None) -> str:
     """在选好账套的会话里补一份对方档。``main``：主菜单页（带着账套打开的）。回 ``filled``；不用补 / 不能补回 ``skipped``；
-    存了却读不回来、或别的格变了回 ``unverified``（调用方记日志）。会换掉会话里的当前菜单：放在导入与回读都做完之后。"""
+    存了却读不回来、或别的格变了回 ``unverified``（调用方记日志）。``until``：到了这个
+    时刻（``time.monotonic``）还没走到保存就不存。会换掉会话里的当前菜单：放在导入与回读都做完之后。"""
     home, xhr = {"Referer": f"{base}/login/mainmenu.php"}, {"X-Requested-With": "XMLHttpRequest", "Origin": base}
 
     def record(ident) -> Optional[List[Any]]:
@@ -160,13 +184,15 @@ def fill(request, base: str, main: str, who: Side, code: str, name: str, tax: st
     before = record(ident)
     form = request("GET", f"{who.module}/allform.php?id={ident}&status=edt", headers={"Referer": f"{base}/{listing}"}).text or ""
     values = edited(who, form_values(form), ident, code, name, tax)
-    if before is None or values is None or not blank(before[_TAX_AT]):
+    if before is None or values is None or not blank(before[_TAX_AT]) or not _shows(values, before):
+        return "skipped"
+    if until is not None and time.monotonic() > until:
         return "skipped"
     request("POST", f"{who.module}/allupdate.php", data=values,
             headers={"Referer": f"{base}/{who.module}/allform.php?id={ident}&status=edt", "Origin": base})
     after = record(ident)
     same = after is not None and len(after) == len(before) and all(
-        str(one or "") == str(two or "") for at, (one, two) in enumerate(zip(before, after)) if at != _TAX_AT)
+        _same(one or "", two or "") for at, (one, two) in enumerate(zip(before, after)) if at != _TAX_AT)
     return "filled" if same and rules.digits(after[_TAX_AT]) == tax else "unverified"
 
 
@@ -176,9 +202,14 @@ def after_import(importer, history: Mapping[str, Any], mappings: Mapping[str, An
 
     who = CUSTOMER if sales else SUPPLIER
     try:
+        until = time.monotonic() + PATIENCE
         code, tax = str(history.get(known_parties.PICKED) or "").strip(), printed(history, who)
         fields = history.get("fields") if isinstance(history.get("fields"), dict) else {}
         name = str(history.get(f"{who.face}_name") or fields.get(f"{who.face}_name") or "").strip()
+        if READ in fields:
+            # 人在单上改选了别家：名称已换成那一档的，税号还是票面这一家的，拿单上的名称比不出来
+            read = fields[READ] or {}
+            name = str(read.get("name") or "").strip() if rules.digits(read.get("tax")) == tax else ""
         if not code or not tax or not name or _general(name):
             return ""
         directory = getattr(importer, "_parties", None)
@@ -191,7 +222,11 @@ def after_import(importer, history: Mapping[str, Any], mappings: Mapping[str, An
             told.get("code_tax") or "" if told.get("code") == code else None
         if own is None or not blank(own):
             return ""
-        done = importer.fill_party_tax(who, code, name, tax)
+        if directory is not None and not known:  # 按同步来的主档定了编码的没读过名录：真要补之前读一次，看别的档有没有登记着它
+            every = directory.rows(who.side)
+            if every is None or any(rules.digits(row.get("tax_id")) == tax for row in every):
+                return ""
+        done = importer.fill_party_tax(who, code, name, tax, until)
         if done == "filled" and directory is not None:
             directory.forget(who.side)
         if done == "unverified":
