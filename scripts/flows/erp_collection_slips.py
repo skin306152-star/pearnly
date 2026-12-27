@@ -49,7 +49,7 @@ TEMPLATE = "{{ 6*7 }}<b>x</b>"  # 搜索的字在弹窗里原样写出，不当�
 BULK_DAY, BULK = "2026-02-20", 1200
 # 三张表的列（zh）：清单含原「导出」的 16 列（其中「附件」在清单里叫「凭证张数」），另两张与原来一字不差
 COLUMNS = {
-    "收款汇总": ["Express 单号", "ID", "收款日期", "录入日期", "收款员", "来源", "客户编号", "客户名称", "发票", "现金", "银行转账", "折扣金额", "收款方式", "总计",
+    "收款汇总": ["Express 单号", "编号", "收款日期", "录入日期", "收款员", "来源", "客户编号", "客户名称", "发票", "现金", "银行转账", "折扣金额", "收款方式", "总计",
               "凭证张数", "文件名", "凭证说明", "状态", "原因", "账套"],
     "发票": ["收款", "发票号码", "发票日期", "未付金额", "金额", "销售员"],
     "付款": ["收款", "前缀", "收款方式", "金额"],
@@ -166,12 +166,12 @@ const pack=async(d)=>{const real=HTMLAnchorElement.prototype.click;let href='';
 
 # 原生筛选弹层：条件与值都经它自己的控件（同 `desk_list_one_day`）
 PICK = r"""
-const root=route=>[...document.querySelectorAll('.page-container')].find(e=>e.getAttribute('data-page-route')===route);
-const button=route=>[...(root(route)?.querySelectorAll('.filter-selector .filter-button:not(.filter-toggle)')||[])].find(e=>e.offsetParent);
-const pick=async(route,doctype,field,condition,value)=>{button(route).click(); await until(()=>document.querySelector('.filter-popover .filter-edit-area, .filter-popover .filter-box'));
+const page_root=route=>[...document.querySelectorAll('.page-container')].find(e=>e.getAttribute('data-page-route')===route);
+const filter_button=route=>[...(page_root(route)?.querySelectorAll('.filter-selector .filter-button:not(.filter-toggle)')||[])].find(e=>e.offsetParent);
+const pick_filter=async(route,doctype,field,condition,value)=>{filter_button(route).click(); await until(()=>document.querySelector('.filter-popover .filter-edit-area, .filter-popover .filter-box'));
   await sleep(300); const f=window.fltr.filters.at(-1); f.set_field(doctype,field); f.filter_edit_area.find('.condition').val(condition).trigger('change'); await sleep(300);
   await f.field.set_value(value); await sleep(300); document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true})); await sleep(900); await idle();};
-const clear=async route=>{const x=[...root(route).querySelectorAll('.filter-selector .filter-x-button')].find(e=>e.offsetParent); if(x) x.click(); await sleep(900); await idle();};
+const clear_filter=async route=>{const x=[...page_root(route).querySelectorAll('.filter-selector .filter-x-button')].find(e=>e.offsetParent); if(x) x.click(); await sleep(900); await idle();};
 """
 
 
@@ -193,17 +193,20 @@ PACKS = {
 }
 
 
-def _from_list(condition, status, search):
-    """列表先用原生筛选按状态筛好、再搜，打开弹窗，一格不改直接下；最后都清掉。"""
+RESET = "if({search}) await listed(()=>day(P().q,'')); await clear_filter('pearnly-collections');"
+
+
+def _from_list(condition, status, search, leave=False):
+    """列表先用原生筛选按状态筛好、再搜，打开弹窗，一格不改直接下；最后都清掉。``leave``：弹窗与条件留着给截图看，下一步再收。"""
+    after = "" if leave else "if(d.display) d.hide(); await sleep(500); " + RESET.replace("{search}", json.dumps(search))
     return HELP + PICK + f"""
-frappe.set_route('pearnly-collections'); await until(()=>pageOf('pearnly-collections')&&P().q&&button('pearnly-collections'), 25000); await idle(); await sleep(800);
-await clear('pearnly-collections'); await pick('pearnly-collections','ERP Collection','status',{json.dumps(condition)},{json.dumps(status)});
+frappe.set_route('pearnly-collections'); await until(()=>pageOf('pearnly-collections')&&P().q&&filter_button('pearnly-collections'), 25000); await idle(); await sleep(800);
+await clear_filter('pearnly-collections'); await pick_filter('pearnly-collections','ERP Collection','status',{json.dumps(condition)},{json.dumps(status)});
 if({json.dumps(search)}) await listed(()=>day(P().q,{json.dumps(search)}));
 await sleep(1000); await idle(); const rows=last();
 const d=await open(); if(!d) return {{error:'no dialog'}};
-const sent=values(d), written=d.fields_dict.listed?d.fields_dict.listed.$wrapper[0].innerText.trim():'', wide=document.documentElement.scrollWidth<=window.innerWidth+1;
-const out=await pack(d); if(d.display) d.hide(); await sleep(500);
-if({json.dumps(search)}) await listed(()=>day(P().q,'')); await clear('pearnly-collections'); return {{sent,written,wide,rows,...out}};"""
+const sent=values(d), written=d.fields_dict.listed?d.fields_dict.listed.$wrapper.find('.text-muted')[0].innerText.trim():'', wide=document.documentElement.scrollWidth<=window.innerWidth+1;
+const out=await pack(d); {after} return {{sent,written,wide,rows,...out}};"""
 
 
 def _listed_steps(params):
@@ -217,12 +220,11 @@ def _listed_steps(params):
 
 
 def _grid(content) -> dict:
-    """xlsx → ``{表名: [[格子, …], …]}``，空格是空串（只用标准库）。"""
+    """xlsx → ``{表名: [[格子, …], …]}``，空格是空串（只用标准库；openpyxl 3.1.5 的文字直接写在格子里）。"""
     tag = lambda node: node.tag.rsplit("}", 1)[-1]  # noqa: E731
     out = {}
     with zipfile.ZipFile(io.BytesIO(content)) as book:
         read = lambda name: ElementTree.fromstring(book.read(name))  # noqa: E731
-        shared = ["".join(t.text or "" for t in item.iter() if tag(t) == "t") for item in read("xl/sharedStrings.xml")]
         titles = [node.get("name") for node in read("xl/workbook.xml").iter() if tag(node) == "sheet"]
         for number, title in enumerate(titles, 1):
             rows = out[title] = []
@@ -231,11 +233,11 @@ def _grid(content) -> dict:
                     continue
                 cells = {}
                 for cell in line:
-                    value = next((node.text or "" for node in cell if tag(node) == "v"), "")
+                    value = "".join(node.text or "" for node in cell.iter() if tag(node) in ("v", "t"))
                     at = 0
                     for letter in re.match("[A-Z]+", cell.get("r")).group():
                         at = at * 26 + ord(letter) - 64
-                    cells[at] = shared[int(value)] if cell.get("t") == "s" else value
+                    cells[at] = value
                 rows.append([cells.get(at, "") for at in range(1, max(cells, default=0) + 1)])
     return out
 
@@ -307,7 +309,8 @@ const wide=document.documentElement.scrollWidth<=window.innerWidth+1; d.hide(); 
 return {today,first,moved,both,wide,staff};""", "shot": True},
         *({"name": name, "js": _download(changes)} for name, (changes, _keys) in PACKS.items()),
         {"name": "没有符合的", "js": _download({"date_from": "2020-01-01", "date_to": "2020-01-01"})},
-        *({"name": name, "js": _from_list(*chosen), "shot": True} for name, (chosen, _said, _keys) in _listed_steps(params).items()),
+        *({"name": name, "js": _from_list(*chosen, leave=not keys), "shot": True} for name, (chosen, _said, keys) in _listed_steps(params).items()),
+        {"name": "收起弹窗、清掉条件", "js": HELP + PICK + "if(window.cur_dialog&&cur_dialog.display) cur_dialog.hide(); await sleep(500); " + RESET.replace("{search}", "true") + " return true;"},
     ]
 
 
@@ -360,7 +363,7 @@ def judge(params, results, camera_code=None):
             folder = pack.namelist()[0].split("/", 1)[0]
             pictures = {name: pack.read(f"{folder}/{name}") for name in inside[1:]}
             want = _expected(params, keys)
-            _sheets, text = workbook_text(base64.b64encode(pack.read(pack.namelist()[0])).decode())
+            _titles, text = workbook_text(base64.b64encode(pack.read(pack.namelist()[0])).decode())
             rows = sorted(key for key, name in names.items() if name in text)
             wrong = _sheets(pack.read(pack.namelist()[0]), params, keys)
             detail = {"zip": got.get("name"), "inside": inside, "rows": rows, "wrong": wrong[:6]}
