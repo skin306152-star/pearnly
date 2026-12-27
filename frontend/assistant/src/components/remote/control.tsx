@@ -23,6 +23,7 @@ import { reportCaught, withReport } from "@/lib/caught";
 import { onSiteEvent } from "@/lib/managed-agents/realtime";
 import { SiteError, transientError } from "@/lib/frappe";
 import { type Computer, ConnectError, type Offer, type Relay, connectTo, endSession, keepAlive, note, REMOTE_EVENT, remoteError, turnedAway } from "@/lib/remote";
+import { Clip } from "@/lib/remote-clip";
 import { MOD, openLink, type Power, type RemoteLink, unexpected } from "@/lib/remote-link";
 import { Pacer } from "@/lib/remote-pace";
 import { Transfers } from "@/lib/remote-transfers";
@@ -46,8 +47,9 @@ const ROOM_PX = 140;
 /** 手机点了重启：开机、到登录界面要几分钟；电脑只留 15 分钟的接力（companion/remote-host/power.cs）。 */
 const RESTART_MS = 10 * 60_000, RESTART_TRY_MS = 5000;
 /** 点了重启这么久以后，直接连不上就也经站点试：电脑前的人先登录了、或接力用过了，直接连再也连不上。
- *  要比站点把电脑当在线的 90 秒长（remote/rules.py）：早了站点以为它还在，会换掉这一次连接、白等一分钟。 */
-const RESTART_SITE_MS = 120_000;
+ *  要比站点把电脑当在线的时间长（能写账的电脑 180 秒，cc_desktop/contracts.py；只远程控制的 90 秒）：早了站点以为它还在，会换掉这一次连接，
+ *  直接连回登录界面的那条随后也被判成「已被接管」踢掉。 */
+const RESTART_SITE_MS = 210_000;
 /** 断线重连时碰到这些接着试：电脑刚睡醒、网络没恢复都会这样。别的原因（别人在控制、解绑、电脑上断开）马上停。 */
 const PASSING = new Set(["offline", "no_answer", "remote_off"]);
 
@@ -82,6 +84,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
   const covered = useRef(false);
   /** 这一条连接来过画面没有：没来之前不停它，不然等不到第一帧。 */
   const arrived = useRef(false);
+  const clip = useRef(new Clip());
 
   const begin = useCallback((keep: boolean) => {
     resuming.current = keep;
@@ -199,7 +202,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
           onSize: () => setVersion((n) => n + 1),
           onRtt: setRtt,
           onLost: () => void again("lost"),
-          onClip: keepClip,
+          onClip: (text) => !touchOnly() && clip.current.remote(text),
         });
         if (abort.signal.aborted) return mine.close();
         if (!had.current) setSince(Date.now());
@@ -288,6 +291,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
         onExit={() => (transfers.busy() ? ask({ title: rc.leaveAsk, action: rc.exit, danger: true, run: onExit }) : onExit())}
         onRetry={phase.kind === "failed" && phase.reason === "idle" ? resume : restart}
         resting={resting}
+        clip={clip.current}
         onCover={(now) => {
           covered.current = now;
           if (arrived.current) pacer.current?.cover(now);
@@ -324,6 +328,7 @@ type ScreenProps = {
   /** 什么时候连上的（断线重连不重新计）。 */
   since: number;
   resting: boolean;
+  clip: Clip;
   /** 文件、终端把画面整块盖住了没有。 */
   onCover: (covered: boolean) => void;
   /** 终端里还在出字。 */
@@ -335,7 +340,7 @@ type ScreenProps = {
 };
 type Panel = "" | "keyboard" | "files" | "terminal";
 
-export function RemoteScreen({ name, phase, picture, link, version, rtt, since, transfers, resting, onCover, onOutput, onPower, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
+export function RemoteScreen({ name, phase, picture, link, version, rtt, since, transfers, resting, clip, onCover, onOutput, onPower, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
   const [panel, setPanel] = useState<Panel>(start);
   const panelNow = useRef(panel);
   panelNow.current = panel;
@@ -432,18 +437,19 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       },
       paste: (text) => {
         if (new Blob([text]).size > CLIP_MAX) return ask({ title: rc.clipTooLong, action: t("close"), tell: true, run: () => undefined });
-        if (text) link.clip(text);
+        if (clip.paste(text)) link.clip(text);
         link.key(KEY.KeyV, MOD.ctrl);
       },
       chord: (e) => {
         if (KEY[e.code] === undefined) return false;
+        if ((e.ctrlKey || e.metaKey) && (e.code === "KeyC" || e.code === "KeyX")) clip.copying();
         // 苹果键盘的 ⌘ 当 Ctrl：⌘ C 就是对面的 Ctrl + C
         link.key(KEY[e.code], (e.ctrlKey || e.metaKey ? MOD.ctrl : 0) | (e.altKey ? MOD.alt : 0) | (e.shiftKey ? MOD.shift : 0) | holding.current);
         setHeld(0);
         return true;
       },
     });
-  }, [link, ask]);
+  }, [link, ask, clip]);
   /** 电脑上键盘一直给对面：菜单、文件关了，点了别处，都把落点要回来。 */
   const grab = useCallback((clicked = false) => {
     if (desk && (clicked || !panelNow.current)) typing.current?.focus({ preventScroll: true });
@@ -458,6 +464,14 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       setHeld(0);
     }
   }, [panel, desk]);
+
+  // 电脑上：离开过页面，或在文件、终端那一栏里自己复制过，本机剪贴板就可能是新的
+  useEffect(() => {
+    if (!desk) return;
+    const heard = [[window, "blur", clip.left], [document, "copy", clip.left], [document, "cut", clip.left], [document, "pointerup", clip.touched], [document, "keydown", clip.touched]] as const;
+    heard.forEach(([on, name, work]) => on.addEventListener(name, work, true));
+    return () => heard.forEach(([on, name, work]) => on.removeEventListener(name, work, true));
+  }, [desk, clip]);
 
   // 看着画面时不熄屏
   useEffect(() => {
@@ -586,24 +600,6 @@ function LinkQuality({ rtt, since }: { rtt: number; since: number }) {
       <span>{time}</span>
     </span>
   );
-}
-
-/** 电脑上复制的字放进本机剪贴板。Chrome、Edge 当场就许；Safari、Firefox 要本人动一下手才许，记着，下一次点或按键时放。只给电脑：手机的剪贴板不悄悄换掉。 */
-let unkept = "";
-async function keepClip(text: string) {
-  if (touchOnly()) return;
-  unkept = "";
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch (e) {
-    if (!(e instanceof DOMException)) return reportCaught(e, "remote");
-    if (!unkept) for (const name of ["pointerup", "keydown"]) document.addEventListener(name, keepLater, { once: true, capture: true });
-    unkept = text;
-  }
-}
-function keepLater() {
-  if (unkept) void navigator.clipboard.writeText(unkept).catch(withReport(() => undefined, "remote"));
-  unkept = "";
 }
 
 /** 全屏时连 Esc、Alt + Tab 这些也交给页面（Chrome、Edge 才有）；没有的浏览器照常全屏。 */

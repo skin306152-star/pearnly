@@ -722,7 +722,7 @@ const clicks: any[] = [], touches: any[] = [];
 const link: any = { size: () => screen, click: (x: number, y: number, button: string, count: number) => clicks.push([x, y, button, count]) };
 bindGestures(stage, link, () => ({ scale: 1, x: 0, y: 0 }), () => {}, (touch) => touches.push(touch));
 const tap = (x: number, y: number, at: number) => {
-  const e = { pointerId: 1, clientX: x, clientY: y, preventDefault() {} };
+  const e = { pointerId: 1, clientX: x, clientY: y, preventDefault() {}, target: {} };
   on.pointerdown({ ...e, type: "pointerdown", timeStamp: at });
   on.pointerup({ ...e, type: "pointerup", timeStamp: at + 40 });
 };
@@ -831,6 +831,28 @@ assert.deepEqual([keys, stopped], [["paste:发票", "paste:"], 2]);
 (globalThis as any).done();
 """)
 
+    def test_remote_paste_takes_whichever_side_copied_last(self):
+        # 判错了会贴出旧内容（填账时就是旧金额）：本机没再复制过，就粘电脑自己的
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { Clip } from "@/lib/remote-clip";
+
+let local = "", allow = true;
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: async (v: string) => { if (!allow) throw new DOMException("x", "NotAllowedError"); local = v; } } } });
+const tick = () => new Promise((r) => setTimeout(r, 1));
+let c = new Clip();
+assert.equal(c.paste("进来之前复制的"), true); assert.equal(c.paste("进来之前复制的"), false); // 对面已经有了
+c.left(); assert.equal(c.paste("进来之前复制的"), false); assert.equal((c.left(), c.paste("新复制的 1,250.00")), true);
+c.copying(); assert.equal(c.paste("新复制的 1,250.00"), false); // 刚在对面按了 Ctrl + C，还没报过来就粘
+c.remote("对面的 980.00"); await tick(); assert.equal(local, "对面的 980.00"); c.left(); assert.equal(c.paste(local), false);
+c.left(); c.remote(""); assert.equal(c.paste("对面的 980.00"), false); // 对面复制了文件：不拿本机旧文字去盖
+allow = false; c = new Clip(); c.remote("Safari 先不许"); await tick(); assert.notEqual(local, "Safari 先不许"); assert.equal(c.paste("本机旧的"), false);
+allow = true; c.touched(); await tick(); assert.equal(local, "Safari 先不许"); local = "别的"; c.touched(); await tick(); assert.equal(local, "别的");
+c = new Clip(); assert.equal(c.paste(""), false);
+(globalThis as any).done();
+""")
+
     def test_remote_mouse_buttons_drag_and_wheel(self):
         # 电脑浏览器控制电脑（ADR-030）：左右键分开、同一处快速两下是双击、按着移动是拖、滚轮一格是一格（电脑那边乘 3.5）；手指不归这里管
         run_ts(r"""
@@ -844,7 +866,7 @@ const stage: any = { clientWidth: 960, clientHeight: 540, getBoundingClientRect:
 const link: any = { size: () => ({ width: 1920, height: 1080 }) };
 for (const name of ["hover", "press", "drag", "release", "scroll"]) link[name] = (...a: any[]) => sent.push([name, ...a]);
 bindMouse(stage, link, () => ({ scale: 1, x: 0, y: 0 }));
-const at = (type: string, x: number, y: number, more: object = {}) => on[type]({ type, pointerType: "mouse", pointerId: 1, button: 0, clientX: x, clientY: y, timeStamp: 0, preventDefault() {}, ...more });
+const at = (type: string, x: number, y: number, more: object = {}) => on[type]({ type, pointerType: "mouse", pointerId: 1, button: 0, clientX: x, clientY: y, timeStamp: 0, buttons: 0, target: {}, preventDefault() {}, ...more });
 const take = () => sent.splice(0);
 at("pointerdown", 100, 50, { pointerType: "touch" }); assert.deepEqual(take(), []);
 at("pointerdown", 100, 50, { timeStamp: 1000 }); at("pointerup", 100, 50); at("pointerdown", 101, 50, { timeStamp: 1200 }); at("pointerup", 101, 50);
@@ -852,7 +874,12 @@ assert.deepEqual(take().filter(([n]) => n === "press"), [["press", 200, 100, "le
 at("pointerdown", 10, 10, { button: 2, timeStamp: 1300 }); at("pointerup", 10, 10, { button: 2 });
 assert.deepEqual(take().filter(([n]) => n !== "hover"), [["press", 20, 20, "right", 1], ["release", 20, 20, "right"]]);
 at("pointermove", 5, 5); assert.deepEqual(take(), [["hover", 10, 10]]);
-at("pointerdown", 0, 0, { timeStamp: 9000 }); take(); at("pointermove", 50, 0); at("pointercancel", 60, 0); assert.deepEqual(take(), [["drag", 100, 0, "left"], ["release", 120, 0, "left"]]);
+at("pointerdown", 0, 0, { timeStamp: 9000, buttons: 1 }); take(); at("pointermove", 50, 0, { buttons: 1 }); at("pointercancel", 60, 0); assert.deepEqual(take(), [["drag", 100, 0, "left"], ["release", 120, 0, "left"]]);
+// 按住左键再按右键、先松左键：浏览器只报成移动（buttons 里少了左键），左键也要松开
+at("pointerdown", 0, 0, { timeStamp: 20000, buttons: 1 }); take(); at("pointermove", 5, 0, { button: 2, buttons: 3 }); at("pointermove", 6, 0, { button: 0, buttons: 2 });
+assert.deepEqual(take(), [["drag", 10, 0, "left"], ["release", 12, 0, "left"]]);
+at("pointerup", 6, 0, { button: 2, buttons: 0 }); assert.deepEqual(take(), []);
+at("pointerdown", 1, 1, { timeStamp: 30000, buttons: 1, target: { closest: () => ({}) } }); assert.deepEqual(take(), []); // 画面上的「重试」
 let stopped = 0; on.wheel({ clientX: 0, clientY: 0, deltaX: 0, deltaY: 100, deltaMode: 0, preventDefault: () => stopped++ });
 const [, , , , dy, phase] = take()[0]; assert.equal(Math.round(dy * 3.5), -120); assert.deepEqual([phase, stopped], ["begin", 1]);
 g.done();

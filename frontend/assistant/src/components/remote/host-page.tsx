@@ -235,7 +235,6 @@ function LinkCode({ linked, onWait }: { linked: number; onWait: () => void }) {
         )}
       </div>
       <p className="text-body">{rc.scanWithPhone}</p>
-      {state === "ready" && code && <p className="text-body text-ink-3">{rc.orCode}<span className="cc-remote-code-digits">{`${code.code.slice(0, 3)} ${code.code.slice(3)}`}</span></p>}
     </section>
   );
 }

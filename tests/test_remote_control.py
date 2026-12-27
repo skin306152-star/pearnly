@@ -371,6 +371,14 @@ class RemoteOnly(Base):
         with self.assertRaises(frappe.AuthenticationError):
             machine._next("1.13.0")
 
+    def test_after_a_restart_the_site_is_asked_only_once_it_surely_counts_the_computer_as_gone(self):
+        import re
+        root = pathlib.Path(__file__).resolve().parents[1]
+        seconds = lambda path, pattern: int(re.search(pattern, (root / path).read_text(encoding="utf-8"), re.M).group(1).replace("_", ""))
+        wait = seconds("frontend/assistant/src/components/remote/control.tsx", r"^const RESTART_SITE_MS = ([\d_]+);") / 1000
+        online = [seconds(path, r"^ONLINE_SECONDS = (\d+)") for path in ("apps/pearnly_core/pearnly_core/cc_desktop/contracts.py", "apps/pearnly_cowork/pearnly_cowork/companion/credentials.py")]
+        self.assertGreater(wait, max(*online, rules.SEEN_WRITE_SECONDS * 3) + 15)
+
     def test_closing_waits_longer_than_a_computer_that_cannot_reach_us(self):
         import re
         source = (pathlib.Path(__file__).resolve().parents[1] / "companion/src/companion/remote_control/line.py").read_text(encoding="utf-8")

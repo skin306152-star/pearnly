@@ -3,7 +3,7 @@
 票绑住「站点 + 哪台电脑 + 哪个人」。拿到票的手机还必须登录同一站点的同一个账号才绑得上；票里没有任何连接密码。
 
 没法扫码的（电脑的浏览器）输 6 位代码：和二维码是同一张票的另一个入口，用掉一个另一个也作废。代码短，所以只在发票的那个人名下认，
-并且同一个人 `TRY_SECONDS` 内最多试 `TRIES` 次。
+并且同一个人 `TRY_SECONDS` 内最多试 `TRIES` 次，试对的也算。
 """
 from __future__ import annotations
 
@@ -72,10 +72,8 @@ def redeem_code(code, *, site: str, user: str) -> Optional[str]:
     if int(store.eval(_COUNT, 1, store.make_key(tries))) > TRIES:
         return None
     key = store.eval(_TAKE, 1, store.make_key(_CODE_PREFIX + _digest(site, user, code))) if isinstance(code, str) and _CODE.fullmatch(code) else None
-    device = _take(store, key.decode("ascii") if isinstance(key, bytes) else key, site, user) if key else ""
-    if device:
-        store.eval(_TAKE, 1, store.make_key(tries))
-    return device
+    # 对了也不清零：不然拿自己发的号插在中间兑，就能一直试别的号
+    return _take(store, key.decode("ascii") if isinstance(key, bytes) else key, site, user) if key else ""
 
 
 def _take(store, key: str, site: str, user: str) -> str:

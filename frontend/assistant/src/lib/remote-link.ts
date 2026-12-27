@@ -59,7 +59,7 @@ const powerCommand = (what: Power) => `cmd.exe /d /c "start "" /wait /b "%Progra
 
 export type Usage = { link: "direct" | "relay"; relay_kb: number; direct_kb: number; switches: number };
 
-export type LinkEvents = { onPicture: () => void; onSize: () => void; /** 来回一趟多少毫秒（每 2 秒量一次）。 */ onRtt: (ms: number) => void; onLost: () => void; /** 电脑上复制了一段字。 */ onClip?: (text: string) => void };
+export type LinkEvents = { onPicture: () => void; onSize: () => void; /** 来回一趟多少毫秒（每 2 秒量一次）。 */ onRtt: (ms: number) => void; onLost: () => void; /** 电脑上复制了一段字；复制的不是文字时是空串。 */ onClip?: (text: string) => void };
 
 const BUTTON = { left: 0, right: 1, middle: 2 } as const;
 const DESKTOP = { bundle: "__openuu_full_desktop__", window: 0x7fffff00 } as const;
@@ -197,7 +197,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     onControlEvent: (event) => {
       heard = Date.now();
       const id = String(event.transfer_id ?? "");
-      if (event.type === "clipboard_sync") return void (event.clip_kind === 0 && typeof event.text === "string" && event.text && events.onClip?.(event.text));
+      if (event.type === "clipboard_sync") return void ((event.clip_kind ?? 0) === 0 && events.onClip?.(typeof event.text === "string" ? event.text : ""));
       if (event.type === "fs_response") {
         const found = waiting.get(Number(event.req_id));
         if (!found) return;

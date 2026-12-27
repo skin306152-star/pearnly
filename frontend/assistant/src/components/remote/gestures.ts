@@ -89,7 +89,7 @@ export function bindGestures(stage: HTMLElement, link: RemoteLink, get: () => Vi
   };
 
   const down = (e: PointerEvent) => {
-    if (e.pointerType === "mouse") return; // 真鼠标另有一套（mouse.ts）
+    if (e.pointerType === "mouse" || (e.target as Element).closest?.("button")) return; // 真鼠标另有一套（mouse.ts）；画面上的「重试」留给它自己
     e.preventDefault();
     stage.setPointerCapture(e.pointerId);
     const at = local(e);

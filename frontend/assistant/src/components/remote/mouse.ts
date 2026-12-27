@@ -9,6 +9,7 @@ const SCROLL_END_MS = 120;
 /** 电脑那边把手指走的 1 像素当 3.5 份、120 份一格；浏览器滚轮一格报 100 像素。折回来，一格还是一格。 */
 const WHEEL = 120 / 100 / 3.5;
 const BUTTONS = ["left", "middle", "right"] as const;
+const HELD = { left: 1, right: 2, middle: 4 } as const; // PointerEvent.buttons 里各占哪一位
 export type MouseButton = (typeof BUTTONS)[number];
 
 export function bindMouse(stage: HTMLElement, link: RemoteLink, get: () => View): () => void {
@@ -32,11 +33,12 @@ export function bindMouse(stage: HTMLElement, link: RemoteLink, get: () => View)
   };
   const move = (e: PointerEvent) => {
     if (e.pointerType !== "mouse") return;
+    if (held && !(e.buttons & HELD[held])) return up(e); // 左右键一起按时，先松的那个只报成移动
     moved = e;
     frame ||= requestAnimationFrame(send); // 鼠标一秒能报上千次，跟着屏幕刷新发就够
   };
   const down = (e: PointerEvent) => {
-    if (e.pointerType !== "mouse" || held || !BUTTONS[e.button]) return;
+    if (e.pointerType !== "mouse" || held || !BUTTONS[e.button] || (e.target as Element).closest?.("button")) return;
     e.preventDefault();
     stage.setPointerCapture(e.pointerId);
     if (frame) (cancelAnimationFrame(frame), send());
@@ -49,7 +51,7 @@ export function bindMouse(stage: HTMLElement, link: RemoteLink, get: () => View)
   };
   const up = (e: PointerEvent) => {
     if (e.pointerType !== "mouse" || !held) return;
-    if (e.type === "pointerup" && BUTTONS[e.button] !== held) return;
+    if (e.type !== "pointercancel" && e.buttons & HELD[held]) return;
     if (frame) (cancelAnimationFrame(frame), send());
     const to = at(e);
     link.release(to.x, to.y, held);

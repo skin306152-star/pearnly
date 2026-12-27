@@ -112,12 +112,22 @@ CHANGES = {
     # 剪贴板只互通文字。上游还会把电脑上复制的文件（最大 512 MB）、图片自动整个发出去：没人要它，白烧流量，去掉。
     # Excel 复制时文字、图片都有，上游先认图片，字就到不了：有字先认字。
     # 「最近见过的不再发、不再收」也去掉：同一段字隔了别的再复制一次，对面贴出来的会是旧内容。
+    # 复制了不是文字的（文件、图片、密码、太长的）：发一个空的过去，让那头知道「电脑这边是新的」，按粘贴键时不拿它的旧文字来盖。
+    # 不留进 Windows 剪贴板历史、不进云剪贴板的（浏览器、密码软件复制密码时这样标）也当密码，不外发。
     APP + "Shared/ClipboardSyncManager.cs": [
-        ("            if (System.Windows.Forms.Clipboard.ContainsFileDropList())\n            {\n",
-         "            if (System.Windows.Forms.Clipboard.ContainsFileDropList())\n            {\n                _lastSequenceNumber = curSeq;\n                if (curSeq == _lastSequenceNumber) return false; // Pearnly: files go through the file panel only\n"),
-        ("            var imgPayload = ExtractImageFromClipboard(dataObj);\n",
-         "            if (!System.Windows.Forms.Clipboard.ContainsText()) return false; // Pearnly: text only\n"
-         "            var imgPayload = System.Windows.Forms.Clipboard.ContainsText() ? null : ExtractImageFromClipboard(dataObj);\n"),
+        ("    public void Start()\n    {\n        if (_isRunning) return;\n",
+         "    /// <summary>Pearnly: marked by the program that copied it as not to be kept anywhere (passwords).</summary>\n"
+         "    private static bool Concealed(System.Windows.Forms.IDataObject data)\n    {\n"
+         "        if (data.GetDataPresent(\"ExcludeClipboardContentFromMonitorProcessing\") || data.GetDataPresent(\"Clipboard Viewer Ignore\")) return true;\n"
+         "        foreach (string mark in new[] { \"CanIncludeInClipboardHistory\", \"CanUploadToCloudClipboard\" })\n"
+         "            if (data.GetDataPresent(mark) && data.GetData(mark) is MemoryStream { Length: > 0 } said && said.ToArray()[0] == 0) return true;\n"
+         "        return false;\n    }\n\n    public void Start()\n    {\n        if (_isRunning) return;\n"),
+        ("            // Respect Windows password manager concealed clipboard markers",
+         "            if (Concealed(dataObj) || !System.Windows.Forms.Clipboard.ContainsText() || System.Windows.Forms.Clipboard.ContainsFileDropList())\n            {\n"
+         "                _lastSequenceNumber = curSeq;\n                if (seqChanged) OnSendText?.Invoke(\"other\", \"\");\n                return false;\n            }\n\n"
+         "            // Respect Windows password manager concealed clipboard markers"),
+        ("            var imgPayload = ExtractImageFromClipboard(dataObj);\n", "            var imgPayload = System.Windows.Forms.Clipboard.ContainsText() ? null : ExtractImageFromClipboard(dataObj);\n"),
+        ("                    if (utf8.Length <= MaxTextBytes)\n", "                    if (utf8.Length > MaxTextBytes && seqChanged) OnSendText?.Invoke(\"other\", \"\");\n                    if (utf8.Length <= MaxTextBytes)\n"),
         ("                        if (seqChanged && !HasSeenAny(new[] { hash }))\n", "                        if (seqChanged)\n"),
         ("                if (HasSeenAny(textHashes))\n                {\n                    if (sourceBridge != null)\n                        RecordPeerHolds(sourceBridge, localTextHash, null);\n                    return;\n                }\n", ""),
     ],

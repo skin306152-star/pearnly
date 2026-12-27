@@ -49,7 +49,7 @@ function loadScan(): Promise<Scan> {
 
 /** `onCode` 的 problem 是空串 = 认了，关掉；是一句话 = 不行，留在相机里显示这句、接着读别的码。`again`：码没问题、只是没送到（断网），
  *  给「重试」，不用再对着扫一次。 */
-export function Scanner({ open, onClose, onType, onCode }: { open: boolean; onClose: () => void; /** 扫不了，改成输代码。 */ onType: () => void; onCode: (text: string) => Promise<{ problem: string; again?: boolean }> }) {
+export function Scanner({ open, onClose, onCode }: { open: boolean; onClose: () => void; onCode: (text: string) => Promise<{ problem: string; again?: boolean }> }) {
   const video = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<"starting" | "reading" | "checking">("starting");
   const [problem, setProblem] = useState("");
@@ -142,7 +142,6 @@ export function Scanner({ open, onClose, onType, onCode }: { open: boolean; onCl
         </div>
         <div aria-live="polite" className="empty:hidden">{problem && <Alert variant="destructive"><AlertDescription>{problem}</AlertDescription></Alert>}</div>
         {problem && !blocked && (state === "starting" || unsent) && <Button variant="outline" onClick={() => (unsent ? void resend() : setTurn((n) => n + 1))}>{t("retry")}</Button>}
-        <Button variant="ghost" onClick={onType}>{rc.typeCode}</Button>
       </DialogContent>
     </Dialog>
   );
