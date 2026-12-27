@@ -25,6 +25,8 @@ export interface RemoteLink {
   release: (x: number, y: number, button?: "left" | "middle" | "right") => void;
   scroll: (x: number, y: number, dx: number, dy: number, phase: "begin" | "move" | "end") => void;
   text: (value: string) => void;
+  /** 把这段字放进电脑的剪贴板；紧跟着发的粘贴键，电脑会等它放好。 */
+  clip: (text: string) => void;
   key: (keyCode: number, modifiers?: number) => void;
   roots: () => Promise<Folder>;
   list: (path: string) => Promise<Folder>;
@@ -57,7 +59,7 @@ const powerCommand = (what: Power) => `cmd.exe /d /c "start "" /wait /b "%Progra
 
 export type Usage = { link: "direct" | "relay"; relay_kb: number; direct_kb: number; switches: number };
 
-export type LinkEvents = { onPicture: () => void; onSize: () => void; /** 来回一趟多少毫秒（每 2 秒量一次）。 */ onRtt: (ms: number) => void; onLost: () => void };
+export type LinkEvents = { onPicture: () => void; onSize: () => void; /** 来回一趟多少毫秒（每 2 秒量一次）。 */ onRtt: (ms: number) => void; onLost: () => void; /** 电脑上复制了一段字。 */ onClip?: (text: string) => void };
 
 const BUTTON = { left: 0, right: 1, middle: 2 } as const;
 const DESKTOP = { bundle: "__openuu_full_desktop__", window: 0x7fffff00 } as const;
@@ -195,6 +197,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     onControlEvent: (event) => {
       heard = Date.now();
       const id = String(event.transfer_id ?? "");
+      if (event.type === "clipboard_sync") return void (event.clip_kind === 0 && typeof event.text === "string" && event.text && events.onClip?.(event.text));
       if (event.type === "fs_response") {
         const found = waiting.get(Number(event.req_id));
         if (!found) return;
@@ -357,6 +360,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     scroll: (x, y, dx, dy, phase) =>
       client.sendControl({ type: "scroll", window_id: DESKTOP.window, x, y, delta_x: dx, delta_y: dy, is_continuous: true, modifiers: 0, scroll_phase: { begin: 1, move: 2, end: 4 }[phase], momentum_phase: 0 }),
     text: (value) => client.sendControl({ type: "text_commit", window_id: DESKTOP.window, text: value }),
+    clip: (text) => client.sendControl({ type: "clipboard_sync", content_hash: crypto.randomUUID(), clip_kind: 0, text, mime_type: "text/plain" }),
     key: (key_code, modifiers = 0) => {
       const send = (is_down: boolean) => client.sendControl({ type: "key", window_id: DESKTOP.window, key_code, is_down, is_repeat: false, modifiers });
       send(true);

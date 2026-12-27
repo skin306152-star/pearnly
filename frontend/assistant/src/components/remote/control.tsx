@@ -39,6 +39,8 @@ const WAIT_MAX_MS = 5000;
 /** 连上了却一直没有画面。 */
 const PICTURE_MS = 20_000;
 const DIRECT_ONLY_MS = 15_000;
+/** 电脑一次最多收这么长的剪贴板文字（companion/remote-host 的 ClipboardSyncManager）。 */
+const CLIP_MAX = 2 * 1024 * 1024;
 /** 画面下面空出这么高才放「横屏」。 */
 const ROOM_PX = 140;
 /** 手机点了重启：开机、到登录界面要几分钟；电脑只留 15 分钟的接力（companion/remote-host/power.cs）。 */
@@ -197,6 +199,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
           onSize: () => setVersion((n) => n + 1),
           onRtt: setRtt,
           onLost: () => void again("lost"),
+          onClip: keepClip,
         });
         if (abort.signal.aborted) return mine.close();
         if (!had.current) setSince(Date.now());
@@ -367,7 +370,8 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
     if (on && !start && !desk && !gesturesSeen()) setGuide(true);
   }, [on, start, desk]);
 
-  const covers = panel === "files" || panel === "terminal";
+  // 宽屏上文件、终端在右边一栏，不盖画面
+  const covers = !desk && (panel === "files" || panel === "terminal");
   const cover = useRef(onCover);
   cover.current = onCover;
   useEffect(() => cover.current(covers), [covers, link]);
@@ -426,6 +430,11 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
         setHeld(0);
         return true;
       },
+      paste: (text) => {
+        if (new Blob([text]).size > CLIP_MAX) return ask({ title: rc.clipTooLong, action: t("close"), tell: true, run: () => undefined });
+        if (text) link.clip(text);
+        link.key(KEY.KeyV, MOD.ctrl);
+      },
       chord: (e) => {
         if (KEY[e.code] === undefined) return false;
         // 苹果键盘的 ⌘ 当 Ctrl：⌘ C 就是对面的 Ctrl + C
@@ -434,10 +443,10 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
         return true;
       },
     });
-  }, [link]);
+  }, [link, ask]);
   /** 电脑上键盘一直给对面：菜单、文件关了，点了别处，都把落点要回来。 */
-  const grab = useCallback(() => {
-    if (desk && !panelNow.current) typing.current?.focus({ preventScroll: true });
+  const grab = useCallback((clicked = false) => {
+    if (desk && (clicked || !panelNow.current)) typing.current?.focus({ preventScroll: true });
   }, [desk]);
   useEffect(() => {
     if (on && picture === "seen") grab();
@@ -482,7 +491,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
     >
       <DialogHeading className="sr-only">{`${rc.title} ${name}`}</DialogHeading>
       <div className="cc-remote-main">
-      <div ref={stage} className="cc-remote-stage" onPointerUp={grab}>
+      <div ref={stage} className="cc-remote-stage" onPointerUp={() => grab(true)}>
         <canvas ref={canvas} aria-label={`${rc.screen} ${name}`} hidden={!on && !((phase.kind === "reconnecting" || phase.kind === "restarting") && shown.current)} />
         {!on && (
           <Empty className="cc-remote-wait" role="status" data-over={(phase.kind === "reconnecting" || phase.kind === "restarting") && shown.current ? "" : undefined}>
@@ -524,8 +533,8 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
           {landscape.can && desk && <ToolButton label={rc.fullscreen} disabled={!on} aria-pressed={landscape.on} onClick={landscape.toggle}><MaximizeIcon /></ToolButton>}
           {landscape.can && !desk && <ToolButton label={rc.landscape} disabled={!on} aria-pressed={landscape.on} aria-label={landscape.on ? rc.exitLandscape : rc.landscape} onClick={landscape.toggle}><TurnPhoneIcon /></ToolButton>}
           {!desk && <ToolButton label={rc.keyboard} disabled={!on} aria-pressed={panel === "keyboard"} onPointerDown={(e) => e.preventDefault()} onClick={() => setPanel(panel === "keyboard" ? "" : "keyboard")}><KeyboardIcon /></ToolButton>}
-          <ToolButton label={rc.files} disabled={!on} aria-busy={moving} onClick={() => setPanel("files")}>{moving ? <Spinner /> : <FolderIcon />}</ToolButton>
-          <ToolButton label={rc.terminal} disabled={!on} onClick={() => setPanel("terminal")}><SquareTerminalIcon /></ToolButton>
+          <ToolButton label={rc.files} disabled={!on} aria-busy={moving} aria-pressed={panel === "files"} onClick={() => setPanel(panel === "files" ? "" : "files")}>{moving ? <Spinner /> : <FolderIcon />}</ToolButton>
+          <ToolButton label={rc.terminal} disabled={!on} aria-pressed={panel === "terminal"} onClick={() => setPanel(panel === "terminal" ? "" : "terminal")}><SquareTerminalIcon /></ToolButton>
           <DropdownMenu>
             <DropdownMenuTrigger asChild><ToolButton label={t("more")} disabled={!on}><MoreHorizontalIcon /></ToolButton></DropdownMenuTrigger>
             <DropdownMenuContent align="end" side={desk ? "bottom" : "top"} className="cc-remote-menu" onCloseAutoFocus={(e) => desk && (e.preventDefault(), grab())}>
@@ -577,6 +586,24 @@ function LinkQuality({ rtt, since }: { rtt: number; since: number }) {
       <span>{time}</span>
     </span>
   );
+}
+
+/** 电脑上复制的字放进本机剪贴板。Chrome、Edge 当场就许；Safari、Firefox 要本人动一下手才许，记着，下一次点或按键时放。只给电脑：手机的剪贴板不悄悄换掉。 */
+let unkept = "";
+async function keepClip(text: string) {
+  if (touchOnly()) return;
+  unkept = "";
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    if (!(e instanceof DOMException)) return reportCaught(e, "remote");
+    if (!unkept) for (const name of ["pointerup", "keydown"]) document.addEventListener(name, keepLater, { once: true, capture: true });
+    unkept = text;
+  }
+}
+function keepLater() {
+  if (unkept) void navigator.clipboard.writeText(unkept).catch(withReport(() => undefined, "remote"));
+  unkept = "";
 }
 
 /** 全屏时连 Esc、Alt + Tab 这些也交给页面（Chrome、Edge 才有）；没有的浏览器照常全屏。 */

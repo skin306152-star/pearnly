@@ -960,6 +960,7 @@
   --cc-remote-touch: 40px;        /* CC 自定：远程画面上点按位置那一圈的直径 */
   --cc-remote-touch-line: 2px;    /* CC 自定：那一圈的线宽 */
   --cc-remote-touch-time: 350ms;  /* CC 自定：那一圈散开多久 */
+  --cc-remote-side-w: clamp(320px, 34vw, 560px); /* CC 自定：电脑浏览器里文件、终端那一栏的宽 */
   --cc-remote-stage-bg: #000000;  /* CC 自定：远程画面四周的底色（同视频播放器） */
   --cc-task-skeleton-h: 80px;     /* 现有值·CC 自定：定时任务列表加载时一张占位卡的高（B4 补登） */
   /* 提示框的小箭头（components/ui/tooltip.tsx，B2 补登：组件库模板带的 10 的方块转 45° 露出一角） */
@@ -3139,7 +3140,11 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
     .cc-remote-keys { background: var(--cc-bg-app); }
   }
   /* 电脑浏览器：工具栏在顶上一条，图标和字并排，画面占满下面 */
-  .cc-remote-screen[data-desk] > .cc-remote-bar { order: -1; justify-content: center; gap: var(--cc-space-8); padding-block: var(--cc-space-4); border-top: 0; border-bottom: var(--cc-hairline) solid var(--cc-line); }
+  .cc-remote-screen[data-desk] { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
+  .cc-remote-screen[data-desk] > .cc-remote-panel { position: relative; inset: auto; grid-area: 2 / 2; width: var(--cc-remote-side-w); border-inline-start: var(--cc-hairline) solid var(--cc-line); }
+  .cc-remote-screen[data-desk] > .cc-remote-panel[hidden] { display: none; }
+  .cc-remote-screen[data-desk] > .cc-remote-main { grid-area: 2 / 1; }
+  .cc-remote-screen[data-desk] > .cc-remote-bar { grid-area: 1 / 1 / auto / -1; justify-content: center; gap: var(--cc-space-8); padding-block: var(--cc-space-4); border-top: 0; border-bottom: var(--cc-hairline) solid var(--cc-line); }
   .cc-remote-screen[data-desk] .cc-remote-tool { flex: none; flex-direction: row; gap: var(--cc-space-6); padding: var(--cc-space-6) var(--cc-space-12); font-size: var(--cc-row-font); }
   .cc-remote-screen[data-desk] .cc-remote-quality { flex: none; flex-direction: row; gap: var(--cc-space-6); padding-inline: var(--cc-space-12); }
   .cc-remote-guide { max-width: var(--cc-dialog-w-sm); max-height: calc(100% - var(--cc-dialog-gutter) * 2); overflow-y: auto; }

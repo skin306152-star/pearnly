@@ -109,6 +109,18 @@ CHANGES = {
          "                    SendMouseAbsolute(px, py, upFlag, 0);\n                    _heldUpFlag = 0;\n                }\n                InspectAndEmitCursor();\n                break;\n            }\n            case \"scroll\":\n            {\n                var (wheelX, wheelY) = ComputeScrollWheelDeltas(\n                    MultiWindowCaptureManager.FullDesktopWindowId,"),
     ],
     # ── 手机上久没人动时把帧率压到 1 帧（上游最低 15 帧）──
+    # 剪贴板只互通文字。上游还会把电脑上复制的文件（最大 512 MB）、图片自动整个发出去：没人要它，白烧流量，去掉。
+    # Excel 复制时文字、图片都有，上游先认图片，字就到不了：有字先认字。
+    # 「最近见过的不再发、不再收」也去掉：同一段字隔了别的再复制一次，对面贴出来的会是旧内容。
+    APP + "Shared/ClipboardSyncManager.cs": [
+        ("            if (System.Windows.Forms.Clipboard.ContainsFileDropList())\n            {\n",
+         "            if (System.Windows.Forms.Clipboard.ContainsFileDropList())\n            {\n                _lastSequenceNumber = curSeq;\n                if (curSeq == _lastSequenceNumber) return false; // Pearnly: files go through the file panel only\n"),
+        ("            var imgPayload = ExtractImageFromClipboard(dataObj);\n",
+         "            if (!System.Windows.Forms.Clipboard.ContainsText()) return false; // Pearnly: text only\n"
+         "            var imgPayload = System.Windows.Forms.Clipboard.ContainsText() ? null : ExtractImageFromClipboard(dataObj);\n"),
+        ("                        if (seqChanged && !HasSeenAny(new[] { hash }))\n", "                        if (seqChanged)\n"),
+        ("                if (HasSeenAny(textHashes))\n                {\n                    if (sourceBridge != null)\n                        RecordPeerHolds(sourceBridge, localTextHash, null);\n                    return;\n                }\n", ""),
+    ],
     APP + "Host/ScreenCaptureEngine.cs": [
         ("Math.Max(q.Mode == StreamQualityModes.Locked ? 1 : 15, q.MaxFps)", "Math.Max(1, q.MaxFps)"),
         # Windows 的编码器最低收 15 帧：编码器照 15 帧配，只把抓屏放慢

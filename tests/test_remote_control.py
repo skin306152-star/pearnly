@@ -452,6 +452,9 @@ class Rules(unittest.TestCase):
     def test_phone_names(self):
         android = "Mozilla/5.0 (Linux; Android 15; SM-A146P Build/AP3A) AppleWebKit/537.36 Mobile"
         reduced = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Mobile"
+        mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
+        self.assertEqual([rules.phone_label(value) for value in (mac, mac.replace("Macintosh; Intel Mac OS X 10_15_7", "Windows NT 10.0; Win64; x64") + " Edg/143.0.0.0", "curl/8")],
+                         ["Mac · Chrome", "Windows · Edge", ""])
         self.assertEqual([rules.phone_label(value) for value in (IPHONE, android, reduced, "", None)],
                          ["iPhone", "SM-A146P", "Android", "", ""])
 

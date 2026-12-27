@@ -797,6 +797,7 @@ bindTyping(box, {
   key: (c) => { keys.push(c); if (c === "Backspace") screen = [...screen].slice(0, -1).join(""); if (c === "Enter") screen += "|"; },
   combo: (letter) => { if (!ctrl) return false; ctrl = false; keys.push("Ctrl+" + letter); return true; },
   chord: (e) => { if (e.code === "Unknown") return false; keys.push(["ctrlKey", "metaKey", "altKey", "shiftKey"].filter((n) => (e as any)[n]).join("+") + ":" + e.code); return true; },
+  paste: (text) => { keys.push("paste:" + text); },
 });
 const pad = "\u200b", tick = () => new Promise((r) => setTimeout(r, 5));
 const type = (value: string) => { box.value = pad + value; on.input(); };
@@ -821,6 +822,12 @@ press("Meta", "MetaLeft", { metaKey: true }); press("Control", "ControlLeft", { 
 assert.deepEqual([keys, stopped], [[], 0]);
 press("c", "KeyC", { metaKey: true }); press("ArrowLeft", "ArrowLeft", { shiftKey: true }); press("F2", "F2"); press("x", "Unknown", { ctrlKey: true });
 assert.deepEqual([keys, stopped], [["metaKey:KeyC", "shiftKey:ArrowLeft", ":F2"], 3]);
+// 粘贴键不拦，让浏览器发 paste：读得到本机剪贴板、不用授权；没有字也照发，粘的是电脑自己的
+keys.length = 0; stopped = 0;
+press("v", "KeyV", { ctrlKey: true, metaKey: true }); assert.deepEqual([keys, stopped], [[], 0]);
+(globalThis as any).matchMedia = () => ({ matches: false });
+for (const text of ["发票", ""]) on.paste({ clipboardData: { getData: () => text }, preventDefault: () => stopped++ });
+assert.deepEqual([keys, stopped], [["paste:发票", "paste:"], 2]);
 (globalThis as any).done();
 """)
 

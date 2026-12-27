@@ -1,6 +1,9 @@
 // 手机键盘打的字 → 电脑（ADR-030）。边打边发：手机键盘常把正在打的词留在「组词」里（三星、Gboard 打英文都这样），等它组完才发，
 // 电脑上就要按了空格才看得到字（12-27 三星实测）。所以看输入框里的字和已经发出去的差在哪：多出来的发过去，改掉的先退格再发。
 // 中文、日文选字时也是同一条路：先看到拼音 / 假名，选定后换成汉字。
+import { touchOnly } from "./touch";
+import { LOCAL_IS_MAC } from "@/vendor/openuu/keymap.js";
+
 export type Typing = {
   text: (value: string) => void;
   /** 一个键，值是 KeyboardEvent.code。 */
@@ -9,6 +12,8 @@ export type Typing = {
   combo: (letter: string) => boolean;
   /** 实体键盘按了组合键、功能键：发掉了回 true。没接上就不拦，照浏览器自己的来。 */
   chord: (e: KeyboardEvent) => boolean;
+  /** 按了粘贴键：本机剪贴板里的字（没有字是空串）。 */
+  paste: (text: string) => void;
 };
 
 // 框里一直垫着一个看不见的字：空框里按退格，键盘不给任何动静
@@ -64,6 +69,8 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
   const down = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229) return;
     if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return; // 单按着还不算：配上别的键再一起发
+    // 粘贴键让浏览器照常来：只有它发的 paste 里读得到本机剪贴板，还不用授权
+    if (e.code === "KeyV" && (LOCAL_IS_MAC ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) return;
     // 单按 Shift 打大写照常走输入框；AltGr（欧洲键盘打特殊字符）也是
     const chord = (e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState("AltGraph");
     if ((chord || (e.shiftKey && KEYS.has(e.key)) || /^F\d+$/.test(e.key)) && to.chord(e)) return e.preventDefault();
@@ -71,7 +78,14 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
     e.preventDefault();
     to.key(e.key);
   };
+  const paste = (e: ClipboardEvent) => {
+    // 手机键盘上点「粘贴」也走这里：照打字发，不动电脑的剪贴板
+    if (touchOnly()) return;
+    e.preventDefault();
+    to.paste(e.clipboardData?.getData("text/plain") ?? "");
+  };
   clear();
+  box.addEventListener("paste", paste);
   box.addEventListener("input", input);
   box.addEventListener("compositionstart", start);
   box.addEventListener("compositionend", end);
@@ -79,6 +93,7 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
   box.addEventListener("focus", clear);
   return () => {
     clearTimeout(later);
+    box.removeEventListener("paste", paste);
     box.removeEventListener("input", input);
     box.removeEventListener("compositionstart", start);
     box.removeEventListener("compositionend", end);

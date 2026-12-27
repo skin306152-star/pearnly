@@ -37,4 +37,5 @@ declare module "@/vendor/openuu/media.js" {
 }
 declare module "@/vendor/openuu/keymap.js" {
   export const CODE_TO_MAC_KEYCODE: Record<string, number>;
+  export const LOCAL_IS_MAC: boolean;
 }

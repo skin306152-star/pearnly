@@ -135,7 +135,7 @@ def public_key(value: Any) -> str:
 
 
 def phone_label(agent: Any) -> str:
-    """从浏览器标识认出是哪种手机，给电脑上的「可控制此电脑的手机」显示；认不出回空串。"""
+    """从浏览器标识认出是哪种手机，或哪种电脑上的哪个浏览器（``Mac · Chrome``），给被控电脑上的提示与名单显示；认不出回空串。"""
     text = str(agent or "")[:400]
     if "iPhone" in text:
         return "iPhone"
@@ -145,7 +145,11 @@ def phone_label(agent: Any) -> str:
     model = found.group(1).strip() if found else ""
     if model and model not in ("K", "wv", "Mobile"):
         return model
-    return "Android" if "Android" in text else ""
+    if "Android" in text:
+        return "Android"
+    system = next((name for sign, name in (("Windows", "Windows"), ("Macintosh", "Mac"), ("CrOS", "ChromeOS"), ("Linux", "Linux")) if sign in text), "")
+    browser = next((name for sign, name in (("Edg/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari")) if sign in text), "")
+    return " · ".join(part for part in (system, browser) if system and part)
 
 
 def live(status: Any, requested_at: Optional[datetime], alive_at: Optional[datetime], now: datetime) -> bool:
