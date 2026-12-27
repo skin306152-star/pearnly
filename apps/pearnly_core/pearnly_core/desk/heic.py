@@ -72,6 +72,29 @@ def jpeg_name(filename: str) -> str:
     return name + ".jpg"
 
 
+# 按文件头认的几种图片 → (该用的扩展名, 算对的扩展名)。只管这四种：浏览器直接显示、文件头一眼认得准的
+_HEADS = ((lambda head: head[:3] == b"\xff\xd8\xff", ".jpg", (".jpg", ".jpeg")),
+          (lambda head: head[:8] == b"\x89PNG\r\n\x1a\n", ".png", (".png",)),
+          (lambda head: head[:6] in (b"GIF87a", b"GIF89a"), ".gif", (".gif",)),
+          (lambda head: head[:4] == b"RIFF" and head[8:12] == b"WEBP", ".webp", (".webp",)))
+
+
+def true_name(filename: str, head) -> str:
+    """名字写成一种图片、内容是另一种的，扩展名改成内容真是的那种（``capture_1.png`` 里是 JPEG → ``capture_1.jpg``），字节不动。
+    框架上传器在手机上「拍照」交来的就是这样：相机给的是 JPEG，名字写死 ``.png``（D-185）；下载、打包都照登记的名字给扩展名，
+    按扩展名认格式的软件会打不开。``head`` 给文件开头 12 字节以上。不是这四种图、名字不是图片扩展名的（PDF、表格、没有扩展名）
+    原样返回；写 ``.heic`` 的 JPEG 照旧不动（见本文件开头）。"""
+    stem, dot, suffix = (filename or "").rpartition(".")
+    current = "." + suffix.lower()
+    if not (dot and stem) or current not in VIEWABLE_EXTENSIONS and current not in RASTER_EXTENSIONS:
+        return filename
+    head = bytes(head[:12]) if isinstance(head, (bytes, bytearray)) else b""
+    for matches, proper, accepted in _HEADS:
+        if matches(head):
+            return filename if current in accepted else stem + proper
+    return filename
+
+
 def for_chat(content: bytes, filename: str) -> tuple[bytes, str, str]:
     """:func:`needs_jpeg` 认出的文件 → 收进 CC 对话的 ``(字节, 文件名, 类型)``：多页 TIFF 转成 PDF（各页都在），其余转 JPEG。"""
     from pearnly_core.originals import frames
@@ -208,7 +231,8 @@ def refuse_broken(doc):
 
 
 def convert_file(doc):
-    """File 存盘之前：带内容上传的 HEIC 转成 JPEG 再存（文件名一并改成 .jpg）。只按网址登记、不带内容的不动。"""
+    """File 存盘之前：带内容上传的 HEIC 转成 JPEG 再存（文件名一并改成 .jpg）；名字写成另一种图片的改成内容真是的那种
+    （:func:`true_name`）。只按网址登记、不带内容的不动。"""
     content = getattr(doc, "content", None)
     if not content:
         return
@@ -224,6 +248,7 @@ def convert_file(doc):
     else:
         raw = bytes(content)
     if not is_heic(raw):
+        doc.file_name = true_name(doc.file_name, raw)  # 只改名：字节、编码方式都不动
         return
     doc.content = to_jpeg(raw)
     doc.decode = False

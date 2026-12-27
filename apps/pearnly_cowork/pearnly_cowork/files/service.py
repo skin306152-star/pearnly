@@ -138,7 +138,7 @@ def _heic_as_jpeg(filename, content):
 
     if heic.is_heic(local_file.head(content, 16)):
         return heic.jpeg_name(filename), heic.to_jpeg(local_file.as_bytes(content))
-    return filename, content
+    return heic.true_name(filename, local_file.head(content, 16)), content  # 写着 .png 的 JPEG 按内容起名（D-185）
 
 
 # 浏览器直传（ADR-016 / ADR-024）：PDF、图片、表格 / Word 都直传存放处（表格识别时再读回解析，文件都小）。

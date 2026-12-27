@@ -230,6 +230,34 @@ class Heic(unittest.TestCase):
         heic.convert_file(text)
         self.assertEqual(text.content, "hello")
 
+    def test_a_picture_named_as_another_kind_gets_the_name_of_what_it_is(self):
+        """D-185：框架上传器在手机上「拍照」，交来的是 JPEG、名字却写死 ``capture_….png``；下载、打包都照登记的名字给扩展名。"""
+        jpeg, png = b"\xff\xd8\xff\xe0" + b"\0" * 40, b"\x89PNG\r\n\x1a\n" + b"\0" * 40
+        self.assertEqual(heic.true_name("capture_2026_12_28.png", jpeg), "capture_2026_12_28.jpg")
+        self.assertEqual(heic.true_name("Scan.JPG", png), "Scan.png")
+        self.assertEqual(heic.true_name("a.b.png", b"GIF89a" + b"\0" * 10), "a.b.gif")
+        self.assertEqual(heic.true_name("x.jpg", b"RIFF\x10\0\0\0WEBPVP8 "), "x.webp")
+        for kept, content in (("photo.jpeg", jpeg), ("photo.JPG", jpeg), ("shot.png", png), ("bill.pdf", jpeg), ("noext", jpeg),
+                              ("list.csv", png), ("odd.png", b"not a picture"), ("short.png", b""), ("a.heic", jpeg), (".png", jpeg)):
+            self.assertEqual(heic.true_name(kept, content), kept, kept)
+        native = SimpleNamespace(content=jpeg, decode=False, file_name="capture_1.png")
+        heic.convert_file(native)
+        self.assertEqual((native.file_name, native.content, native.decode), ("capture_1.jpg", jpeg, False))  # 只改名，字节不动
+        encoded = SimpleNamespace(content="data:image/png;base64," + base64.b64encode(jpeg).decode(), decode=True, file_name="capture_2.png")
+        heic.convert_file(encoded)
+        self.assertEqual((encoded.file_name, encoded.decode), ("capture_2.jpg", True))
+        self.assertTrue(encoded.content.startswith("data:image/png;base64,"))
+
+    def test_originals_are_registered_under_the_name_of_what_they_are(self):
+        from pearnly_core.originals import registered
+
+        jpeg = b"\xff\xd8\xff\xe0" + b"\0" * 40
+        with patch.object(registered.store, "put", return_value=None) as put:
+            self.assertIsNone(registered.put("ERO-" + "0" * 48, "capture_1.png", jpeg))
+        self.assertEqual(put.call_args.args[1:], (".jpg", "capture_1.jpg", jpeg))
+        service = (ROOT / "apps/pearnly_cowork/pearnly_cowork/files/service.py").read_text()
+        self.assertIn("heic.true_name(filename, local_file.head(content, 16))", service.split("def _heic_as_jpeg", 1)[1].split("\n\n\n", 1)[0])
+
     def test_wired_into_every_product_and_the_image(self):
         hooks = (ROOT / "apps/pearnly_core/pearnly_core/hooks.py").read_text()
         self.assertNotIn("heic.convert_file", hooks)  # 文档事件跑在存盘之后（D-156），要在扩展类里转

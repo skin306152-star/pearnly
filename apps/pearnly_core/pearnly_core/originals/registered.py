@@ -29,7 +29,8 @@ URL = re.compile(r"/private/files/(?:CWS|ERO)-[0-9a-f]{48}[0-9a-z]{0,12}\.bin")
 
 def put(original_id, filename, content, **fields):
     """生产手上已有字节的原件（LINE 收单、对账提交的文件）：交原件层存，建登记 File 返回。没配原件层回 ``None``（调用方照旧
-    存本机）；原件层的检查不收回 ``{"status": "rejected", "code"}``；存放处一时连不上抛 ``Deferred``。iPhone 照片先转 JPEG。"""
+    存本机）；原件层的检查不收回 ``{"status": "rejected", "code"}``；存放处一时连不上抛 ``Deferred``。iPhone 照片先转 JPEG；
+    名字写成另一种图片的按内容改扩展名。"""
     from pearnly_core.desk import heic
     from pearnly_core.originals.rules import file_extension
 
@@ -37,6 +38,7 @@ def put(original_id, filename, content, **fields):
 
     if heic.is_heic(local_file.head(content, 16)):  # 磁盘上的一份先看文件头，是 iPhone 照片才整份读出来转（照片小）
         content, filename = heic.to_jpeg(local_file.as_bytes(content)), heic.jpeg_name(filename)
+    filename = heic.true_name(filename, local_file.head(content, 16))  # 写着 .png 的 JPEG 按内容起名（D-185）
     stored = store.put(original_id, file_extension(filename), filename, content)
     if stored is None or stored["status"] != "ok":
         return stored
