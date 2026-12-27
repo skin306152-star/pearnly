@@ -36,8 +36,8 @@
 		const draft = inline ? null : p.photo_draft(root);
 		const keep = (dialog, pack, lost) => {
 			if (!draft) return;
-			draft.away(pack);
-			dialog.$wrapper.on("hidden.bs.modal", event => { if (event.target === dialog.$wrapper[0]) { draft.away(null); draft.clear(); } });
+			const closed = draft.away(pack);
+			dialog.$wrapper.on("hidden.bs.modal", event => { if (event.target === dialog.$wrapper[0]) closed(); });
 			if (lost) { draft.hold(pack()); draft.follow(pack); }  // 填回来还没交、又被回收的，下次接着填
 		};
 		let list, form;
@@ -851,8 +851,13 @@
 				await open_list();
 				const lost = can_create || p.can_edit_master("ERP Product") ? await draft?.take(values => values.kind !== "page") : null;
 				if (!lost || !current()) return;
-				if (lost.kind === "edit") await open_detail({ name: lost.name }, lost);
-				else if (can_create) await open_quick(lost);
+				try {
+					if (lost.kind === "edit") await open_detail({ name: lost.name }, lost);
+					else if (can_create) await open_quick(lost);
+				} catch (error) {  // 填不回来（那件已经不在、看不到了）：原因框架已经说了，存着的删掉，不每次进来都再说一遍
+					draft.hold(lost); draft.clear();
+					throw error;
+				}
 				return;
 			}
 			if (rest[0] !== SECOND || !can_create) { p.redirect_up(root); return; }

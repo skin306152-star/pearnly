@@ -116,8 +116,11 @@
 				if (now) draft.hold(now);
 			},
 			/** 弹窗（物料、新建收款）：不接上传框，表单开着时先登记取值办法；上传框开着、页面退到后台（切去相机）那一刻才存，
-			 *  好好回来了就删。弹窗关了传 null。 */
-			away(values) { aside = values; },
+			 *  好好回来了就删。回一个「这张表单关了」的函数：只清自己登记的——弹窗的关闭事件等淡出完才来，那时整页可能已登记了自己的。 */
+			away(values) {
+				aside = values;
+				return () => { if (aside === values) { aside = null; draft.clear(); } };
+			},
 			/** 上传框开着的这段时间存着 `values()`。 */
 			during(uploader, values) {
 				draft.hold(values());

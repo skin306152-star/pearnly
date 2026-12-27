@@ -157,7 +157,9 @@ test('弹窗登记的：上传框开着、退到后台才存，好好回来就�
   hide(true); assert.equal(kept(), 1); hide(false); assert.equal(kept(), 0);
   page.open = false; hide(true); assert.equal(kept(), 0); hide(false);
   page.open = true; on.pagehide(); assert.equal(kept(), 1); hide(false); assert.equal(kept(), 0);
-  draft.away(null); hide(true); assert.equal(kept(), 0); hide(false);
+  const first = draft.away(() => VALUES), second = draft.away(() => ({...VALUES, reason: 'page'}));  // 弹窗转整页：弹窗的关闭事件晚到
+  first(); hide(true); assert.equal(kept(), 1); hide(false);
+  second(); hide(true); assert.equal(kept(), 0); hide(false);
   draft.hold(VALUES); draft.follow(() => ({...VALUES, reason: 'later'})); hide(true); hide(false);  // 填回来的：来回切不删，存的是此刻的值
   assert.equal(kept(), 1); same((await tab(disk, new Set()).draft.take()).reason, 'later');
 });
