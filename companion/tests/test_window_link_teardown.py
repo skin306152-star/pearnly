@@ -42,3 +42,15 @@ def test_any_other_failure_while_the_pipe_goes_is_still_recorded(caplog):
     window_link._Channel._gone(channel)
     assert released == [1]                                 # 出了别的错，套接字照样放掉
     assert any("本地管道断开处理失败" in record.getMessage() for record in caplog.records if record.levelno >= logging.ERROR)
+
+
+def test_another_runtime_error_while_the_pipe_goes_is_still_recorded(caplog):
+    """只放过「对象已被 Qt 删掉」那一种；断开处理里别的原因抛的 RuntimeError 照旧留完整的报错（12-28 独立审查）。"""
+    def broken():
+        raise RuntimeError("the tray lost track of its window")
+
+    released = []
+    channel = _channel(broken, type("S", (), {"deleteLater": lambda self: released.append(1)})())
+    window_link._Channel._gone(channel)
+    assert released == [1]
+    assert any("本地管道断开处理失败" in record.getMessage() for record in caplog.records if record.levelno >= logging.ERROR)

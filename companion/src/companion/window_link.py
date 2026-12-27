@@ -111,6 +111,11 @@ def window_cwd(*, frozen: bool, executable: str) -> str:
     return str(Path(__file__).resolve().parents[2])   # companion/（-m src.companion.main 从这里找包）
 
 
+def _qt_deleted(error: BaseException) -> bool:
+    """PySide 对已被 Qt 删掉的对象抛的那种 RuntimeError（Signal source has been deleted / Internal C++ object … already deleted）。"""
+    return isinstance(error, RuntimeError) and "deleted" in str(error)
+
+
 class _Channel(QObject):
     """一条连接（两边共用）：发一行；收到的排队、回到事件循环逐条处理。带 ``id`` 的是请求，处理函数的返回值作 ``reply`` 回去；
     自己发出的请求在嵌套事件循环里等 ``reply``（等的时候别的消息照样处理）。"""
@@ -209,14 +214,17 @@ class _Channel(QObject):
         # （桌面整套末尾那段没人接的报错就是这里，12-27 定因）；别的错照旧记
         try:
             self._on_gone()
-        except RuntimeError as gone:
-            log.debug("本地管道断开时对方已被 Qt 删掉：%s", gone)
-        except Exception:
-            log.exception("本地管道断开处理失败")
+        except Exception as error:
+            if _qt_deleted(error):
+                log.debug("本地管道断开时对方已被 Qt 删掉：%s", error)
+            else:
+                log.exception("本地管道断开处理失败")
         try:
             self._socket.deleteLater()   # 每开一次窗口一条连接：断了就放掉，托盘里不越攒越多
-        except RuntimeError as gone:
-            log.debug("本地管道的套接字已被 Qt 删掉：%s", gone)
+        except RuntimeError as error:
+            if not _qt_deleted(error):
+                raise
+            log.debug("本地管道的套接字已被 Qt 删掉：%s", error)
 
 
 def _spawn(command: list, cwd: str, env: dict):
