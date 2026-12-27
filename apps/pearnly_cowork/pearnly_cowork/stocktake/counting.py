@@ -79,6 +79,9 @@ def attach_photos(task_id, entry_id, file_urls):
                                   ["name", "attached_to_doctype", "attached_to_name"], as_dict=True,
                                   order_by="creation desc")
         if not row:
+            turned = heic.turned_into(url)  # loop-query: 同上，平时没有
+            if turned and frappe.db.exists("File", {"name": turned, "attached_to_doctype": ENTRY, "attached_to_name": entry.name}):  # loop-query: 同上
+                continue  # 同一请求重放：那张 TIFF 上次已经转好、挂上了
             service.fail("stocktake.photo_invalid")
         if row.attached_to_doctype == ENTRY and row.attached_to_name == entry.name:
             continue  # 同一请求重放：已经挂好了

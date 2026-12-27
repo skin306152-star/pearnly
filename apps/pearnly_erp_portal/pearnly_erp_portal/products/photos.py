@@ -30,7 +30,9 @@ def attach(product, url, previous=None, source=None):
         if own and url == previous:
             return
         if rows and url != previous:
+            asked = url
             url, rows = _shown(product, url, rows)
+            own = own if url == asked else None
         name = own or next((row.name for row in rows if not row.attached_to_name and row.name != source), None)
         if name and not own and frappe.db.get_value("File", name, "attached_to_name", for_update=True):
             name = None  # 刚被别件商品认领走了：同别处的，复制一条
