@@ -39,7 +39,7 @@ def api_collection_slips_download(params=None):
     from pearnly_erp_portal.masters import company as companies
 
     # 公司写进任务：后台做的时候、同样条件再点一次时，人可能已经切到别家
-    args = {"params": _payload(params), "company": companies.active_company()}
+    args = {"params": vouchers.chosen(_payload(params)), "company": companies.active_company()}
     if not vouchers.total(**args):  # 没权限在这里就拒；一条都没有不出空包
         frappe.throw(_("Nothing to show"))
     return {"export_job": stepped.enqueue(count="pearnly_erp_portal.collection.vouchers.total",

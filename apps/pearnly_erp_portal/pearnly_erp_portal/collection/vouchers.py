@@ -17,7 +17,6 @@ import frappe
 from frappe import _
 
 from pearnly_core.account.names import display_name, display_names
-from pearnly_core.desk import list_filters
 from pearnly_core.exports import print_setup
 
 from pearnly_erp_portal.collection import contracts, records, texts
@@ -29,6 +28,7 @@ GIVE_UP_SECONDS = 15  # 一张已经等了这么久还取不到就不再试：�
 # 一条收款的凭证情况：汇总表最上面的数量与每行的「凭证说明」
 ATTACHED, PARTLY_CASH, CASH_ONLY, MISSING, NOTHING = ("Transfer, {0} slips", "Transfer, {0} slips; cash part has none", "Cash, no slip",
                                                       "Transfer without a slip", "No amount received, no slip")
+CHOICES = ("date_from", "date_to", "entry_from", "entry_to", "collector", "status", "source")  # 下载弹窗里的几格
 INVOICE_CHUNK = 500  # 发票明细一次取几条收款的
 MONEY = '#,##0.00;-#,##0.00;""'  # 没用到的方式留空，一眼看出是哪种
 # 另两张表（列与次序同原来的「导出」）：(字段, 列头, 宽)
@@ -65,6 +65,19 @@ def _state(row) -> str:
     if row.status == contracts.DRAFT:
         return _("erp.collection.status.draft")
     return _(contracts.status_word(row.status, row.reason, withdrawing=row.get("withdraw_requested")))
+
+
+def _several(value) -> list:
+    return list(value) if isinstance(value, (list, tuple)) else [value] if value else []
+
+
+def chosen(params=None) -> dict:
+    """弹窗交上来的条件：只认弹窗里看得见的几格（用户 12-27，列表上的搜索与筛选不带进来），状态、来源只认列表筛选里有的选项。"""
+    params = {key: value for key, value in (params or {}).items() if key in CHOICES and value}
+    for key, known in (("status", contracts.STATUS_WORDS), ("source", contracts.SOURCES)):
+        if any(str(value) not in known for value in _several(params.get(key))):
+            frappe.throw(_("Invalid value"))
+    return params
 
 
 def selected(params=None):
@@ -154,20 +167,11 @@ def _by_method(rows, payments) -> list:
     return [[key[1], *values] for key, values in sorted(totals.items())]
 
 
-def _filters(params) -> list:
-    """跟着列表来的条件 ``[(名称, 写法)]``：搜索、状态、来源（下载弹窗里也写着，`collections.js` 的 ``listed_text``）；没有就不占行。"""
-    status = lambda value: _(contracts.STATUS_WORDS.get(value, value))  # noqa: E731
-    source = lambda value: _(f"erp.collection.source.{value}")  # noqa: E731
-    known = {"status": (_("Status"), status), "source": (_("Source"), source), "collector": (_("Collector"), display_name)}
-    out = [(_("Search"), str(params["q"]))] if params.get("q") else []
-    picked = [[field, "=", params[field]] for field in ("status", "source") if params.get(field)]
-    for field, operator, value in picked + list_filters.conditions(params.get("conditions"), {field: field for field in known}):
-        label, word = known[field]
-        if operator == "is":  # 有没有填：没填写作「-」
-            operator, value = "!=" if value == "set" else "=", ""
-        said = ", ".join(word(item) if item else "-" for item in (value if isinstance(value, list) else [value]))
-        out.append((label, {"=": "", "in": "", "!=": "≠ ", "not in": "≠ "}.get(operator, f"{operator} ") + said))
-    return out
+def _picked(params) -> list:
+    """弹窗里选的状态、来源 ``[(名称, 写法)]``，没选写「全部」；两个码同一个词的（待写入、写入中）只写一次。"""
+    said = lambda value, word: ", ".join(dict.fromkeys(word(item) for item in _several(value))) or _("All")  # noqa: E731
+    return [(_("Status"), said(params.get("status"), lambda code: _(contracts.STATUS_WORDS.get(code, code)))),
+            (_("Source"), said(params.get("source"), lambda code: _(f"erp.collection.source.{code}")))]
 
 
 def _top(sheet, params, rows, payments, notes, right_at):
@@ -179,7 +183,7 @@ def _top(sheet, params, rows, payments, notes, right_at):
     left = ((_("Collection Date"), _span(params.get("date_from"), params.get("date_to"))),
             (_("Entry Date"), _span(params.get("entry_from"), params.get("entry_to"))),
             (_("Collector"), display_name(params["collector"]) if params.get("collector") else _("All")),
-            *_filters(params), (_("Downloaded By"), display_name(frappe.session.user)),
+            *_picked(params), (_("Downloaded By"), display_name(frappe.session.user)),
             (_("Download Time"), frappe.utils.format_datetime(frappe.utils.now_datetime(), "yyyy-MM-dd HH:mm")),
             (_("Collections"), len(rows)), (_("Transfer Slips"), slips),
             (_(CASH_ONLY), notes.count(CASH_ONLY)), (_(MISSING), notes.count(MISSING)))
