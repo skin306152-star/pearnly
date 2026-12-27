@@ -156,9 +156,11 @@ def record(company, doc_ids, answers, resume=False, guided=False, assume=None) -
     if not isinstance(answers, list):
         frappe.throw(_("Invalid request"))
 
+    asked = answers  # 人答的那几项：每次照此刻的卡重新补预选，替他补的不算他答的
+
     def judged():
         shown = card(company, doc_ids, assume=assume)
-        given = answers if guided else [*answers, *_kept_proposals(shown, answers)]
+        given = asked if guided else [*asked, *_kept_proposals(shown, asked)]
         return shown, given, *contracts.expand(shown, given)
 
     before, answers, expanded, errors = judged()
