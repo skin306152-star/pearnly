@@ -588,6 +588,17 @@ def _audit(doctype, name, before, values):
 def answer(doctype, name, answers) -> bool:
     """单据上选要人选的 MR.ERP 项（``[{kind, subject, value}]``，只认停在单据上的那几项、这一项能选的值）：记在公司上后再排。
     权限由调用方核（同 `express.api.answer`）。全部认得回真。"""
+    from pearnly_core.transaction import conflicts
+
+    frappe.db.commit()  # 只读过。记答案这一步撞上死锁、等锁整笔重来（D-184）
+    if not conflicts.attempt(_record, doctype, name, answers, busy=True):
+        return False
+    send(doctype, name)
+    return True
+
+
+def _record(doctype, name, answers) -> bool:
+    """:func:`answer` 记下答案那一步，认得的都记下才提交、回真。"""
     row = _row(doctype, name, ["company", "ledger_state", "ledger_needed", "ledger_book"])
     if not row or row.ledger_state != express_contracts.HELD or not handles(row.company):
         return False
@@ -624,7 +635,7 @@ def answer(doctype, name, answers) -> bool:
             continue
         if (row.ledger_book and book is None) or choices.choose(row.company, item["kind"], item["subject"], value, book) is None:
             return False
-    send(doctype, name)
+    frappe.db.commit()
     return True
 
 

@@ -552,7 +552,18 @@ class SwitchedOn(unittest.TestCase):
         self.assertEqual([(item["kind"], item["subject"]) for item in needed],
                          [("mrerp_menu", "purchase"), ("mrerp_menu", "purchase_expense")])
         self.assertFalse(push.answer(PURCHASE, "PUR-1", [{"kind": "mrerp_menu", "subject": "purchase", "value": "99"}]))
-        self.assertTrue(push.answer(PURCHASE, "PUR-1", [{"kind": "mrerp_menu", "subject": "purchase", "value": "70"}]))
+        from unittest import mock
+        choose, tried = push.choices.choose, []
+
+        def busy_once(*args):  # 几个人同时答，记答案撞上死锁：整笔重来，照样记下（D-184）
+            tried.append(1)
+            if len(tried) == 1:
+                raise frappe.QueryDeadlockError("1213 Deadlock found when trying to get lock")
+            return choose(*args)
+
+        with mock.patch.object(push.choices, "choose", busy_once):
+            self.assertTrue(push.answer(PURCHASE, "PUR-1", [{"kind": "mrerp_menu", "subject": "purchase", "value": "70"}]))
+        self.assertEqual(len(tried), 2)
         self.assertEqual(json.loads(DB.table("ERP Company")["CO-1"]["mrerp_menus"])["15:1"]["purchase"]["idmenu"], "70")
         self.assertEqual(DB.table(PURCHASE)["PUR-1"]["ledger_state"], "queued")
 

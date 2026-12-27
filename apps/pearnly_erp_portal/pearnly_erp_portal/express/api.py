@@ -509,12 +509,24 @@ def answer(doctype, name, answers):
         if not isinstance(answers, list) or not answers or not mrerp_push.answer(doctype, name, answers):
             frappe.throw(_("Invalid request"))  # 只认停在单据上的那几项、这一项能选的值（记在公司上后再推一次）
         return _view(doctype, _document(doctype, name))
+    from pearnly_core.transaction import conflicts
+
+    frappe.db.commit()  # 只读过：结束读视图。几个人同时答时撞上死锁、等锁，记答案这一步整笔重来，不把数据库的话给人看（D-184）
+    if conflicts.attempt(_record, doctype, name, answers, busy=True):
+        push.send_answered(doctype, name)
+    return _view(doctype, _document(doctype, name))
+
+
+def _record(doctype, name, answers) -> bool:
+    """:func:`answer` 记下答案、放回排队那一步，做完提交；回要不要接着写。提交以后的重写自己会重来（`push.send_answered`），不在这里面：
+    整笔重来时单已放回排队，会被当成「不用答了」。"""
+    row = _document(doctype, name, write=True)
     _require_enabled(row)
     if row.get("ledger_target") == LEDGER_MRERP:
         # 停下时问的是 MR.ERP 的题，公司已改接 Express：答案不记（会记成 Express 的，下一张当真），标已断开（D-171）
         mrerp_push.left_behind(doctype, name)
         frappe.db.commit()
-        return _view(doctype, _document(doctype, name))
+        return False
     job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
     blocked = _party_blocked(doctype, row, job)
     if row.ledger_state != contracts.HELD or (row.ledger_job and not blocked):
@@ -549,6 +561,7 @@ def answer(doctype, name, answers):
             companies.set_vat_registered(row.company, value)  # 公司属性，记在公司上（收银小票按它拆税额），不进 Express 选择
             continue
         # 同税号几个对方档：记在这张单自己的键上（12-14 每批必选，不进公司记忆）
+        # overwrite-ok: 人答的，几个人答同一题以后到的为准（D-169）
         choices.remember(row.company, item["kind"], item.get("record_subject") or item["subject"], value,
                          options[value] or value or item.get("label") or "")
     for subject, value, label in ticks:
@@ -565,13 +578,11 @@ def _beyond(needed, answers) -> bool:
                and (given.get("kind"), given.get("subject")) not in needed for given in answers)
 
 
-def _saved(doctype, name) -> dict:
-    """答完记下了：放回排队中、清掉停下的原因，照新答案再准备一次；这一次没准备成，每分钟巡检接着来（同 `precheck.resume`）。"""
+def _saved(doctype, name) -> bool:
+    """答完记下了：放回排队中、清掉停下的原因，回要不要照新答案再准备一次；那一次没准备成，每分钟巡检接着来（同 `precheck.resume`）。"""
     requeued = push.requeue_answered(doctype, name)
     frappe.db.commit()
-    if requeued:
-        push.send_answered(doctype, name)
-    return _view(doctype, _document(doctype, name))
+    return bool(requeued)
 
 
 def remember_party_account(doctype, row, value) -> dict:

@@ -13,6 +13,7 @@
 import frappe
 from frappe import _
 
+from pearnly_core.transaction import conflicts
 from pearnly_core.write_precheck import contracts, products
 
 BATCH_MAX = 200  # 一次判几张（代录一批的上限）：每张都跑一遍产品的写账准备
@@ -160,9 +161,14 @@ def record(company, doc_ids, answers, resume=False, guided=False, assume=None) -
     expanded, errors = contracts.expand(before, answers)
     if errors:
         return {**before, "errors": errors}
-    products.remember(company, expanded)
-    # 先落库：重判是「只是看」，产品判完会整笔回滚，不提交的话刚记下的答案也跟着回滚（11-05 实验室流程查出）
-    frappe.db.commit()
+
+    def keep():
+        products.remember(company, expanded)
+        # 先落库：重判是「只是看」，产品判完会整笔回滚，不提交的话刚记下的答案也跟着回滚（11-05 实验室流程查出）
+        frappe.db.commit()
+
+    frappe.db.commit()  # 调用方写过的先落库：下面整笔重来时不跟着丢（原来也是和答案一起提交）
+    conflicts.attempt(keep, busy=True)  # 几个人同时答：撞上死锁、等锁整笔重来，不把数据库的话给人看（D-184）
     rules = guide if guided else contracts
     writable, held = rules.writable(before, answers), rules.held_back(before, answers)
     planned = resume and _in_conversation()
