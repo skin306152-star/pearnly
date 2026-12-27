@@ -3,6 +3,7 @@ import contextlib
 import datetime
 import importlib.util
 import io
+import json
 import os
 import tempfile
 import types
@@ -70,8 +71,35 @@ class AssistantFiles(unittest.TestCase):
         self.assertEqual(self.run_(module.delete, self.client, self.out, 2, 30, Missing)[0], 2)
         self.assertEqual(self.client.deleted, [])
         self.client.resources.pop()
-        self.assertEqual(self.run_(module.delete, self.client, self.out, 2, 30, Missing)[0], 0)
+        code, text = self.run_(module.delete, self.client, self.out, 2, 30, Missing)
+        self.assertEqual((code, self.client.deleted), (0, []))  # 默认演练
+        self.assertIn("一份没删", text)
+        self.assertEqual(self.run_(module.delete, self.client, self.out, 2, 30, Missing, 200, True)[0], 2)  # 没给记录文件
+        self.assertEqual(self.client.deleted, [])
+
+    def test_a_real_run_is_capped_logged_and_resumable(self):
+        self.run_(module.listing, self.client, 30, self.out)
+        log = self.out + ".jsonl"
+        go = lambda: self.run_(module.delete, self.client, self.out, 2, 30, Missing, 1, True, log)  # noqa: E731
+        self.assertEqual(go()[0], 0)
         self.assertEqual(self.client.deleted, ["file_gone"])
+        self.client.items = [one for one in self.client.items if one.id != "file_gone"]
+        self.assertEqual(go()[0], 0)  # 同一份清单接着跑；这一份引擎说已经没有
+        self.assertEqual(self.client.deleted, ["file_gone"])
+        rows = [json.loads(line) for line in Path(log).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([(r["id"], r["result"]) for r in rows], [("file_gone", "deleting"), ("file_gone", "deleted"),
+                                                                 ("file_gone2", "deleting"), ("file_gone2", "already-gone")])
+        self.assertNotIn(".pdf", Path(log).read_text(encoding="utf-8"))
+
+    def test_it_stops_when_the_service_keeps_refusing(self):
+        tried = []
+
+        def refuse(name):
+            tried.append(name)
+            raise RuntimeError("down")
+
+        code, _text = self.run_(module.purge, list("abcdef"), refuse, Missing, self.out, lambda name: {})
+        self.assertEqual((code, tried), (1, ["a", "b", "c"]))
 
     def test_sessions_without_a_single_mounted_file_are_not_trusted(self):
         self.client.resources.clear()
