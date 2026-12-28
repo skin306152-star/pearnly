@@ -530,7 +530,7 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
   }, [view, load]);
   // 不在答题了（到了复核、办完、取消、失效）：存在本机的那份删掉
   const answering = !view || (view.status === "asking" && !!view.card);
-  useEffect(() => { if (!answering) for (const tail of ["", "+decided", bookTail(view)]) dropCard(`guide:${run.run}${tail}`); }, [answering, run.run, view]);
+  useEffect(() => { if (!answering) for (const tail of ["", "+decided", bookTail(view), `${bookTail(view)}+decided`]) dropCard(`guide:${run.run}${tail}`); }, [answering, run.run, view]);
   // 没选公司时开出来的卡（打字说收款）：随即弹「选择公司」，选好这张卡接着走（服务端补进这次引导，不算换卡）；关掉了可点下面的「公司」
   const thread = useAuiState((s) => s.threadListItem.id);
   const unfiled = latest && !!view && OPEN_STEP.has(view.status) && !view.company && companyMissing(sessionId);

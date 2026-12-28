@@ -898,6 +898,7 @@ def _answer_documents(guide: Mapping[str, Any], doc, given: Mapping[str, Any]) -
         # 这次失效落定再重开（11-25）：重开的卡要按新月份进只读判定（`check_handed`），没提交的失效与月份会让 Cowork 判定拒绝
         frappe.db.commit()
         return guide_start.start(operator.get("task") or "")
+    _fill_context(doc, _conversation(doc.session_id))  # 卡上刚答了账套题的：当场记下是哪一本，之后换了才判得出失效；只收下一部分的也记（D-201）
     if found.get("changed"):
         # 出题到作答之间卡变了（documents.answer）：不收这次的答案，加版本推事件，页面换成此刻的卡接着走（不停在「点了不动」）
         _log_not_taken({"event": "guide_answer_card_changed", "run": doc.name, "branch": str(found["changed"])[:200]})
@@ -913,7 +914,6 @@ def _answer_documents(guide: Mapping[str, Any], doc, given: Mapping[str, Any]) -
         refused.update(_refusal({key: value for key, value in dict(found["refused"]).items() if isinstance(value, str)}))
         return {**_shown(doc), "outcome": REFUSED, "refused": refused,
                 **({"errors": found["errors"]} if found.get("errors") else {})}
-    _fill_context(doc, _conversation(doc.session_id))  # 卡上刚答了账套题的：当场记下是哪一本，之后换了才判得出失效（D-201）
     _acted(doc)
     doc.version = int(doc.version or 0) + 1
     _save(doc)

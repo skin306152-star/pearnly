@@ -121,7 +121,7 @@ for (const bad of [null, "x", [], {}, { values: 1, decided: {} }]) assert.equal(
         run = read("components/tool-uis/guide-run-card.tsx")
         self.assertIn("keep={{ card: `guide:${view.run}${bookTail(view)}`, version: view.version }}", run)      # 按单据的题卡
         self.assertIn("saveCard(keepAs, view.version, pack);", run)                             # 按表单的题卡
-        self.assertIn("if (!answering) for (const tail of [\"\", \"+decided\", bookTail(view)]) dropCard(`guide:${run.run}${tail}`);", run)
+        self.assertIn("if (!answering) for (const tail of [\"\", \"+decided\", bookTail(view), `${bookTail(view)}+decided`]) dropCard(`guide:${run.run}${tail}`);", run)
         self.assertIn("saveCard(decidedAs, version, next);", read("components/tool-uis/guide-card.tsx"))
         self.assertIn("keep={part.approval ? { card: `ask:${part.approval.id}`, version: 0 } : undefined}", read("components/tool-uis/ask-card.tsx"))
         self.assertIn('keep={{ card: `pending:${company}:${[...docs].sort().join(",")}`, version: 0 }}', read("components/pending.tsx"))   # 「需要处理」
