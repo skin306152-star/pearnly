@@ -111,7 +111,9 @@ def answer(name, wanted):
 
 def one_by_one(name, wanted, then=""):
     # 同 LINE：一次只答一题，对方档在前
-    doc_id, asked, error, left, party = precheck.INTAKE_PREFIX + ":" + name, [], "", True, ""
+    doc_id, asked, error, left = precheck.INTAKE_PREFIX + ":" + name, [], "", True
+    noted = lambda: {{row.name: row.value for row in frappe.get_all(precheck.choices.CHOICE, filters={{"company": company, "kind": "party"}}, fields=["name", "value"])}}
+    before = noted()
     first = ""
     for _ in range(12):
         found = intake.judged(frappe.get_doc(intake.DOCTYPE, name))
@@ -120,7 +122,6 @@ def one_by_one(name, wanted, then=""):
         if not left or not items:
             break
         item = next((row for row in items if row["kind"] == "party"), items[0])
-        party = (item.get("record_subject") or item["subject"]) if item["kind"] == "party" else party
         first = first or (item["subject"] if item["kind"] == "party" else "")
         rest = {{"asked_with": sorted({{row["kind"] for row in items}})}} if item["kind"] == "party" else {{}}
         asked.append({{"kind": item["kind"], **rest}})
@@ -133,7 +134,7 @@ def one_by_one(name, wanted, then=""):
             frappe.clear_messages()
             error = f"{{item['kind']}}: {{type(wrong).__name__}}: {{wrong}}"[:300]
             break
-    kept = [precheck.choices.chosen(company, "party", party)] if party else []
+    kept = [value for key, value in noted().items() if key not in before]  # 这几步新记下的对方答案（记在这张票自己的键上）
     return {{"asked": asked, "first": first, "error": error, "left": left, "kept": kept, "warehouse": (json.loads(frappe.db.get_value(intake.DOCTYPE, name, "line_choices") or "{{}}")).get("warehouse")}}
 
 def job_of(doctype, name):
