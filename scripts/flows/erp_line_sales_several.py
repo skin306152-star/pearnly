@@ -10,7 +10,8 @@
 - C（采购，对照）：供应商同税号两个档，答 S-TW2 后保存 → 任务里的供应商码是 S-TW2。
 - E（销售）、F（采购）：有要进出库的物料、公司有几个仓、仓库还没定，像 LINE 那样一次只答一题、先答客户 / 供应商档（D-197，12-28 真机：
   回「请求无效」，同一题反复问）→ 每一题都记得下，接着问仓库，最后没有剩的题，选的档就是答的那个。
-- G（销售，没读到客户，其余同 E）：先问的是这张票自己的客户；选了以后，这本账套的「散客记到哪个客户档」没有被记下。
+- G（销售完整税票，没读到客户，其余同 E）、H（同 G，但只有记账的行、不用问仓库）：先问的是这张票自己的客户，这时不出、也不认
+  「散客记到哪个客户档」（答案按账套长期记住）。G 选真客户 → 记在这张票上，散客档没有被记下；H 点「散客」→ 接着问散客档，答一次就记下。
 1. 打开 B 的「编辑」：没勾「已付款」，客户栏已是 LINE 里选的那个档；改勾「已付款」时收款方式是现金、不是空的。
 cleanup 还原账套资料、作废单、停用档、删答案。
 """
@@ -79,7 +80,7 @@ def receive(which, direction, source="line", goods=None, nobody=False):
     chosen = {{"warehouse": {warehouse!r}, "payment_decided": True,
               "lines": [{{"item_type": "service", "product": None, "new": False, "decided": True}}]}}
     if nobody:  # 完整税票，没读到客户
-        result.update(buyer_name="", buyer_tax_id="", doc_kind="tax_invoice")
+        result.update(buyer_name="", buyer_tax_id="", doc_kind="tax_invoice", document_type="tax_invoice")
     if goods:  # 有要进出库的物料、仓库没定
         result["lines"][0].update(item_type="goods", description=goods[1], unit=goods[2])
         chosen.update(warehouse=None, lines=[{{"item_type": "goods", "product": goods[0], "new": False, "decided": True}}])
@@ -108,7 +109,7 @@ def answer(name, wanted):
         frappe.db.commit()
     return {{"asked": asked, "left": waiting, "state": found.get("state"), "not_writable": found.get("not_writable")}}
 
-def one_by_one(name, wanted):
+def one_by_one(name, wanted, then=""):
     # 同 LINE：一次只答一题，对方档在前
     doc_id, asked, error, left, party = precheck.INTAKE_PREFIX + ":" + name, [], "", True, ""
     first = ""
@@ -123,7 +124,7 @@ def one_by_one(name, wanted):
         first = first or (item["subject"] if item["kind"] == "party" else "")
         rest = {{"asked_with": sorted({{row["kind"] for row in items}})}} if item["kind"] == "party" else {{}}
         asked.append({{"kind": item["kind"], **rest}})
-        value = wanted if item["kind"] == "party" else item.get("value") or (item.get("options") or [{{}}])[0].get("code") or ""
+        value = (then if then and item["subject"].startswith("sales|walkin|") else wanted) if item["kind"] == "party" else item.get("value") or (item.get("options") or [{{}}])[0].get("code") or ""
         try:
             precheck.remember(company, {{doc_id: [{{"kind": item["kind"], "subject": item["subject"], "value": value, "label": item.get("label") or ""}}]}})
             frappe.db.commit()
@@ -144,6 +145,7 @@ def job_of(doctype, name):
     return {{**row, "code": side.get("code"), "branch": side.get("branch")}}
 
 out, documents = {{}}, []
+out["walk_in_before"] = [row.name for row in frappe.get_all(precheck.choices.CHOICE, filters={{"company": company, "subject": ["like", "sales|walkin|%"]}})]
 a, b, c, d = receive("a", "sales"), receive("b", "sales"), receive("c", "purchase"), receive("d", "sales", intake.SOURCE_CC)
 frappe.db.commit()
 out["a_answers"], out["b_answers"], out["c_answers"] = answer(a, "C-TW2"), answer(b, "C-TW2"), answer(c, "S-TW2")
@@ -153,9 +155,23 @@ out["houses"] = frappe.db.count("ERP Warehouse", {{"company": company, "is_activ
 e, f = receive("e", "sales", goods=goods), receive("f", "purchase", goods=goods)
 frappe.db.commit()
 out["e_answers"], out["f_answers"] = one_by_one(e, "C-TW2"), one_by_one(f, "S-TW2")
-g = receive("g", "sales", goods=goods, nobody=True)
+walk_in = f"sales|walkin|{{key}}"
+def before_customer(name):
+    # 自己的客户还没选：散客题不在卡上；拿它能选的编码硬答也不认、不记
+    kinds = [row.get("subject") for row in card.items_of(intake.judged(frappe.get_doc(intake.DOCTYPE, name))) if row["kind"] == "party"]
+    try:
+        precheck.remember(company, {{precheck.INTAKE_PREFIX + ":" + name: [{{"kind": "party", "subject": walk_in, "value": "C-TW2", "label": ""}}]}})
+        refused = False
+    except frappe.ValidationError:
+        refused = True
+    frappe.db.rollback()
+    frappe.clear_messages()
+    return {{"party_asked": kinds, "refused": refused}}
+g, h = receive("g", "sales", goods=goods, nobody=True), receive("h", "sales", nobody=True)
 frappe.db.commit()
-out["g_answers"] = {{**one_by_one(g, masters[1][1]), "party": frappe.db.get_value(intake.DOCTYPE, g, "party"), "walk_in": precheck.choices.chosen(company, "party", f"sales|walkin|{{key}}")}}
+out["g_before"], out["h_before"] = before_customer(g), before_customer(h)
+out["g_answers"] = {{**one_by_one(g, masters[1][1]), "party": frappe.db.get_value(intake.DOCTYPE, g, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
+out["h_answers"] = {{**one_by_one(h, "@any", "C-TW1"), "party": frappe.db.get_value(intake.DOCTYPE, h, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
 # 出卡之后、点「保存」之前，别的销售单先提交：预排的单号被占掉
 expected = numbering.preview("sales", on=frappe.utils.nowdate())
 other = sales_entry.post({{"company": company, "doc_kind": "receipt", "doc_date": frappe.utils.nowdate(), "buyer_name": "Flow other {tag}",
@@ -171,7 +187,7 @@ for label, name, doctype, save in (("a", a, "ERP Sales Document", intake.save_ca
     if saved.get("name"):
         documents.append([doctype, saved["name"]])
         out[label + "_job"] = job_of(doctype, saved["name"])
-print(json.dumps({{"intakes": [a, b, c, d, e, f, g], "open": b, "customer": masters[1][1], "masters": masters, "documents": documents, "company": company,
+print(json.dumps({{"intakes": [a, b, c, d, e, f, g, h], "open": b, "customer": masters[1][1], "masters": masters, "documents": documents, "company": company,
                   "path": path, "backup": backup, **out}}, default=str))
 """)
 
@@ -191,7 +207,7 @@ for name in {params.get("intakes") or []!r}:
     if frappe.db.exists(intake.DOCTYPE, name) and frappe.db.get_value(intake.DOCTYPE, name, "status") == intake.READY:
         frappe.delete_doc(intake.DOCTYPE, name, ignore_permissions=True, force=True)
 for row in frappe.get_all(choices.CHOICE, filters={{"company": {params.get("company")!r}}}, fields=["name", "subject"]):
-    if {TAX!r} in (row.subject or ""):
+    if {TAX!r} in (row.subject or "") or (row.subject or "").startswith("sales|walkin|") and row.name not in {params.get("walk_in_before") or []!r}:
         frappe.delete_doc(choices.CHOICE, row.name, ignore_permissions=True, force=True)
 for doctype, name in {params.get("masters") or []!r}:
     if frappe.db.exists(doctype, name):
@@ -237,9 +253,15 @@ def judge(params, results, camera_code=None):
            "ok": (params.get("houses") or 0) > 1 and not seen.get("error") and not seen.get("left") and seen.get("kept") == [code] and bool(seen.get("warehouse"))
            and [row["kind"] for row in seen.get("asked") or []][:1] == ["party"] and "location" in (seen["asked"][0].get("asked_with") or [])}
           for label, side, code, seen in (("E 销售", "客户", "C-TW2", params.get("e_answers") or {}), ("F 采购", "供应商", "S-TW2", params.get("f_answers") or {}))],
-        {"case": "G 没读到客户：先问这张票自己的客户，选了记在这张票上，没有记成散客档", "seen": params.get("g_answers"),
-         "ok": str((params.get("g_answers") or {}).get("first")).endswith(":customer") and not params["g_answers"].get("error") and not params["g_answers"].get("left")
+        *[{"case": f"{label} 没读到客户：只问这张票自己的客户，散客记到哪个档不出、硬答也不认", "seen": seen,
+           "ok": len(seen.get("party_asked") or []) == 1 and seen["party_asked"][0].endswith(":customer") and seen.get("refused") is True}
+          for label, seen in (("G（仓库没定）", params.get("g_before") or {}), ("H（不用问仓库）", params.get("h_before") or {}))],
+        {"case": "G 选真客户：记在这张票上，没有记成散客档", "seen": params.get("g_answers"),
+         "ok": not (params.get("g_answers") or {"error": 1}).get("error") and not params["g_answers"].get("left")
          and params["g_answers"].get("party") == params.get("customer") and params["g_answers"].get("walk_in") == ""},
+        {"case": "H 点「散客」：接着问散客记到哪个档，答一次就记下、不再问", "seen": params.get("h_answers"),
+         "ok": not (params.get("h_answers") or {"error": 1}).get("error") and not params["h_answers"].get("left") and params["h_answers"].get("party") == "@any"
+         and params["h_answers"].get("walk_in") == "C-TW1" and [row["kind"] for row in params["h_answers"]["asked"]].count("party") == 2},
         {"case": "B「编辑」打开：没勾已付款、不出收款日期", "seen": shown, "ok": shown.get("paid") == 0 and shown.get("date_shown") is False},
         {"case": "B 客户栏已是 LINE 里选的档", "seen": shown, "ok": shown.get("customer") == params.get("customer")},
         {"case": "B 改勾已付款：收款方式是现金", "seen": shown, "ok": shown.get("method_when_ticked") == "cash"},
