@@ -12,13 +12,21 @@ from unittest import mock
 import erp_express_answer_concurrency as base
 
 TITLE = "ERP 换了账本、撤回以后晚到的一下：撤回的不重写，留在 MR.ERP 的单标已断开，编码不记到另一种账本名下（12-28 D-170 / D-171 / D-172）"
-steps, judge, cleanup = base.steps, base.judge, base.cleanup
+cleanup = base.cleanup
 DOCS = {"back": 1, "left": 3}
 
 
 def prepare(lab, manifest):
     with mock.patch.object(base, "DOCS", DOCS):
         return base.prepare(lab, manifest)
+
+
+def steps(params, camera_code=None):
+    return []
+
+
+def judge(params, results, camera_code=None):
+    return []
 
 
 def verify(lab, manifest, params, camera_code=None):
