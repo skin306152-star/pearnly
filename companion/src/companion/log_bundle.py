@@ -27,8 +27,8 @@ HOURS = (6, 24, 72)
 LIMIT = MAX_BYTES["companion_logs"] - 64 * 1024
 _STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?)")
 _SECRETS = (
-    # 配对码 / 机器令牌：pcc_…（@站点 留着，看得出连的是哪个站点）
-    (re.compile(r"\bpcc_[A-Za-z0-9_\-]{6,}"), "pcc_***"),
+    # 配对码 / 机器令牌：ERP 等 pcc_…、Cowork exp_…、只远程控制的 prc_…，绑手机的票 rcb_…（@站点 留着，看得出连的是哪个站点）
+    (re.compile(r"\b(pcc|exp|prc|rcb)_[A-Za-z0-9_\-]{6,}"), r"\1_***"),
     # 模型密钥
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{10,}"), "sk-***"),
     # Authorization: Bearer xxx / token xxx

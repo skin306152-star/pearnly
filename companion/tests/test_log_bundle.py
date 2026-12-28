@@ -56,6 +56,16 @@ def test_secrets_are_wiped_on_this_computer(tmp_path):
     assert "pcc_***@erp.example.test" in text  # 看得出连的是哪个站点
 
 
+def test_every_kind_of_machine_key_is_wiped_even_without_a_name_before_it():
+    """D-204：Cowork 的 exp_、只远程控制的 prc_ 原来不在列表里，光写在句子里时会原样带出去。前缀与 `channel.PREFIXES` 对着验。"""
+    from companion.channel import PREFIXES
+    from companion.remote_control.line import TOKEN_PREFIX
+
+    for prefix in (*PREFIXES, TOKEN_PREFIX, "rcb_"):
+        assert log_bundle.redact(f"code {prefix}AbCdEf0123456789@site.example refused") == f"code {prefix}***@site.example refused"
+    assert log_bundle.redact("S:\\exp_2568\\TEST express_read") == "S:\\exp_2568\\TEST express_read"   # 账套路径不当密钥
+
+
 def test_too_much_keeps_the_most_recent_part(tmp_path):
     lines = [f"2026-12-03 17:{i // 60:02d}:{i % 60:02d},000 [INFO] x :: line {i} " + "y" * 40 for i in range(3000)]
     (tmp_path / "companion.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
