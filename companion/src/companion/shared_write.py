@@ -1980,6 +1980,22 @@ def own_and_tail(table, name: str, field: str, value: str) -> Optional[list]:
     return out
 
 
+HELD_SECONDS, HELD_POLL_SECONDS = 45.0, 1.0   # 刚写完就被 Express 独占时最多等这么久再读回（写账件的租约 120 秒，写一张十几秒）
+
+
+def _until_free(account_dir, names) -> bool:
+    """等这几张表不再被 Express 独占、重算这类画面也关了；等满 :data:`HELD_SECONDS` 还没有就回 False。"""
+    from . import account_lock, express_busy
+
+    express_busy.forgive()   # 之前被拦过的读不算数：单已经写进去，这里只看表放没放开
+    end = time.monotonic() + HELD_SECONDS
+    while time.monotonic() < end:
+        time.sleep(HELD_POLL_SECONDS)
+        if not account_lock.exclusive_tables(account_dir, names):
+            return True
+    return False
+
+
 def commit(rec: Recorder, *, verify=None) -> Applied:
     """交一次记录器：探独占（:class:`Busy`）→ ``APPLY``（:class:`Conflict` / :class:`ApplyError` / :class:`RunnerMissing`，都已撤回）
     → ``verify(applied)`` 读回（抛任何异常 = 按撤销日志撤回后原样再抛）→ 成功丢掉撤销日志，回 :class:`Applied`。
@@ -2009,14 +2025,30 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
         log.warning("[shared-write] slow: probe-to-written %.2fs (limit %.0fs), tables %s", written, SLOW_SECONDS, ",".join(tables(ops)))
     from . import express_busy
 
-    token = _verifying.set(applied)
-    try:
+    def read_back():
         with express_busy.finishing():   # 已经写进去了：读回这一段不因为重算画面让开（让开 = 撤掉写好的单，D-145 审查）
             if verify is not None:
                 verify(applied)
             check_unique(rec.account_dir, ops, applied)
+
+    token = _verifying.set(applied)
+    free = True
+    try:
+        try:
+            read_back()
+        except Exception as exc:  # noqa: BLE001
+            # 写完的那一刻人在 Express 里按下重算结存这类，表被它独占：读不到、按索引也查不到，不是没写好；这时去撤，撤到一半也被它
+            # 挡住，账套里就剩半张单（12-28 真机）。等它放开再读一遍，读回真不对的照旧撤
+            if not account_lock.exclusive_tables(rec.account_dir, tables(ops)):
+                raise
+            log.warning("[shared-write] Express holds the tables right after the write, waiting to read back: %s", exc)
+            free = _until_free(rec.account_dir, tables(ops))
+            if not free:
+                raise
+            read_back()
     except Exception as exc:
-        undone = applied.rollback()
+        # 等满了还没放开：不去撤（撤不完整），单完整留着、撤销日志留给下次启动或写下一张之前（``recover_leftovers``）
+        undone = applied.rollback() if free else False
         if not undone:
             log.error("[shared-write] readback failed and the undo did not finish")
         else:

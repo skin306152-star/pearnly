@@ -179,3 +179,53 @@ def test_reading_back_a_document_already_written_is_not_refused(screen, real_boo
     assert seen == [2] and len(applied.appended) == 1 and not express_busy.refused()
     with pytest.raises(PermissionError):                                    # 读回之外照拦
         S.Table(str(real_book / "STCRD.DBF"), codepage=S.CODEPAGE)
+
+
+def _written_then_held(screen, book, monkeypatch, *, closes_after, right=True):
+    """写一行进去，读回那一刻人在 Express 里按下重算：读不到。``closes_after`` 秒后放开；``right`` 放开后读回对不对。"""
+    from companion import shared_write as W
+
+    waited, looks = [0], []
+    monkeypatch.setattr(W.time, "sleep", lambda seconds: (waited.__setitem__(0, waited[0] + seconds), screen.clear() if waited[0] >= closes_after else None))
+    monkeypatch.setattr(W.time, "monotonic", lambda: float(waited[0]))
+
+    def verify(applied):
+        looks.append(waited[0])
+        if len(looks) == 1:
+            screen.append(RECALC)
+        if screen or not right:
+            raise ValueError("the document cannot be found by its index")
+
+    rec = W.Recorder(book)
+    rec.append("STCRD", {"DOCNUM": "HS0000004"})
+    return W, rec, verify, looks
+
+
+def _live(book):
+    table = dbf.Table(str(book / "STCRD.DBF"), codepage=S.CODEPAGE)
+    table.open(dbf.READ_ONLY)
+    try:
+        return [row.DOCNUM.strip() for row in table if not dbf.is_deleted(row)]
+    finally:
+        table.close()
+
+
+def test_a_finished_write_is_read_back_again_once_express_lets_go_instead_of_being_undone(screen, real_book, monkeypatch):
+    """12-28 真机：刚写完人就按了重算，读回查不到就去撤，撤到一半也被挡住，账套里剩半张单。拿掉就红。"""
+    W, rec, verify, looks = _written_then_held(screen, real_book, monkeypatch, closes_after=5)
+    W.commit(rec, verify=verify)
+    assert looks == [0, 5] and _live(real_book) == ["HS0000001", "HS0000004"]
+
+
+def test_a_write_that_is_wrong_is_still_undone_after_express_lets_go(screen, real_book, monkeypatch):
+    W, rec, verify, _looks = _written_then_held(screen, real_book, monkeypatch, closes_after=5, right=False)
+    with pytest.raises(ValueError) as failed:
+        W.commit(rec, verify=verify)
+    assert failed.value.undone is True and _live(real_book) == ["HS0000001"]
+
+
+def test_a_write_express_keeps_held_is_left_whole_and_not_half_undone(screen, real_book, monkeypatch):
+    W, rec, verify, looks = _written_then_held(screen, real_book, monkeypatch, closes_after=10 ** 6)
+    with pytest.raises(ValueError) as failed:
+        W.commit(rec, verify=verify)
+    assert failed.value.undone is False and looks == [0] and _live(real_book) == ["HS0000001", "HS0000004"]
