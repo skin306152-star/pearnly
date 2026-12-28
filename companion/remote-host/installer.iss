@@ -98,39 +98,47 @@ begin
     Log('ALLOWSID is missing or not a SID');
 end;
 
-{ 更新时先停服务，等程序文件放开；最多等 20 秒，还占着就停在这里，不装一半。1.0.14 及以前的主程序叫 OpenUU.exe，也要等它放开才删得掉。 }
-function Released(const Exe: String; var Waited: Integer): Boolean;
+{ 有没有程序还占着这个文件：以独占写的方式试开。正在运行的程序也能改名，所以改名试不出来（D-202 审查）。 }
+function InUse(const Name: String): Boolean;
+var
+  Stream: TFileStream;
 begin
-  Result := True;
-  if not FileExists(Exe) then
+  Result := False;
+  if not FileExists(Name) then
     Exit;
-  while not RenameFile(Exe, Exe + '.old') do
+  try
+    Stream := TFileStream.Create(Name, fmOpenReadWrite or fmShareExclusive);
+    Stream.Free;
+  except
+    Result := True;
+  end;
+end;
+
+{ 更新时先停服务，等程序文件放开；最多等 20 秒，还占着就停在这里，不装一半。1.0.14 及以前的文件名不同，也要等，放开了才删得掉。 }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code, Waited: Integer;
+  App: String;
+begin
+  Result := '';
+  App := ExpandConstant('{app}');
+  if not (FileExists(App + '\CC-Remote-Control.exe') or FileExists(App + '\OpenUU.exe')) then
+    Exit;
+  Exec(ExpandConstant('{sys}\sc.exe'), 'stop ' + ServiceName, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Waited := 0;
+  while InUse(App + '\CC-Remote-Control.exe') or InUse(App + '\cc_remote_core.dll') or
+        InUse(App + '\OpenUU.exe') or InUse(App + '\openuu_core.dll') do
   begin
     if Waited >= 20000 then
     begin
-      Result := False;
+      { 没装成：把停掉的服务开回来，原来那版照旧能用 }
+      Exec(ExpandConstant('{sys}\sc.exe'), 'start ' + ServiceName, '', SW_HIDE, ewWaitUntilTerminated, Code);
+      Result := 'CC Remote Control is still running.';
       Exit;
     end;
     Sleep(500);
     Waited := Waited + 500;
   end;
-  RenameFile(Exe + '.old', Exe);
-end;
-
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  Code, Waited: Integer;
-  Exe, Old: String;
-begin
-  Result := '';
-  Exe := ExpandConstant('{app}\CC-Remote-Control.exe');
-  Old := ExpandConstant('{app}\OpenUU.exe');
-  if not (FileExists(Exe) or FileExists(Old)) then
-    Exit;
-  Exec(ExpandConstant('{sys}\sc.exe'), 'stop ' + ServiceName, '', SW_HIDE, ewWaitUntilTerminated, Code);
-  Waited := 0;
-  if not (Released(Exe, Waited) and Released(Old, Waited)) then
-    Result := 'CC Remote Control is still running.';
 end;
 
 procedure Firewall(const Action: String);

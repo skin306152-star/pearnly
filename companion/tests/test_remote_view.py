@@ -448,6 +448,8 @@ def test_the_people_never_see_the_name_of_the_project_it_is_built_from():
     assert left == ['Type: files; Name: "{app}\\OpenUU.*"', 'Type: files; Name: "{app}\\openuu_*.dll"',
                     'Type: files; Name: "{app}\\LICENSE-OpenUU.txt"',
                     'Type: files; Name: "{commonpf64}\\CC Remote Control Data\\Logs\\openuu*.log"',
-                    "Old := ExpandConstant('{app}\\OpenUU.exe');"]
+                    "if not (FileExists(App + '\\CC-Remote-Control.exe') or FileExists(App + '\\OpenUU.exe')) then",
+                    "InUse(App + '\\OpenUU.exe') or InUse(App + '\\openuu_core.dll') do"]
+    assert "RenameFile" not in installer   # 正在运行的程序也能改名，拿改名当「放开了」会漏删旧文件
     said = (host / "THIRD-PARTY-LICENSE.txt").read_text(encoding="utf-8")
     assert "MIT License" in said and "Copyright (c) 2026 onekb" in said and "OpenUU" in said
