@@ -35,6 +35,7 @@ log = get_logger(__name__)
 
 LIBRARY = "openuu_win_media.dll"
 CARD_SWITCH = "OPENUU_HW_DECODE"
+STOP_SECONDS = 0.25        # 没有东西来时，隔这么久看一眼要不要停
 JOIN_SECONDS = 30.0        # 地址交给页面以后，这么久没连上就作废
 SHAKE_SECONDS = 5.0
 MAX_MESSAGE = 16 * 1024 ** 2   # 一帧小包不会这么大；超过当作不是我们的页面
@@ -153,9 +154,9 @@ class Socket:
     def text(self, word: str) -> None:
         self.send(1, word.encode("ascii"))
 
-    def waiting(self) -> bool:
-        """还有收到没读的。"""
-        return bool(select.select([self._connection], [], [], 0)[0])
+    def waiting(self, seconds: float = 0.0) -> bool:
+        """有收到没读的；没有就最多等这么久。"""
+        return bool(select.select([self._connection], [], [], seconds)[0])
 
     def read(self) -> Optional[list]:
         """等到有东西，回完整的几条 ``(文字?, 内容)``；对方关了回 None。"""
@@ -250,7 +251,7 @@ class View:
         connection = self._connection
         if connection is not None:
             try:
-                connection.shutdown(socket.SHUT_RDWR)   # 正等着收的那条线程马上醒
+                connection.shutdown(socket.SHUT_RDWR)   # 让页面知道断了；那条线程自己看 _stop（Windows 上这样叫不醒正在收的线程）
             except OSError:
                 pass   # 对方先关了
         if wait:
@@ -338,6 +339,8 @@ class View:
             return True
 
         while not self._stop.is_set():
+            if not page.waiting(STOP_SECONDS):
+                continue
             messages = page.read()
             if messages is None:
                 return

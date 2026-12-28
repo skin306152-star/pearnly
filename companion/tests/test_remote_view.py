@@ -10,6 +10,7 @@ import struct
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -145,6 +146,19 @@ def test_only_our_page_with_the_one_time_address_gets_in_and_only_once():
         Page(url)
     view.close()
     assert until(lambda: Fake.made[0].closed)
+
+
+def test_closing_lets_go_of_the_decoder_even_when_the_page_never_answers():
+    """Windows 上另一条线程 shutdown 叫不醒正在收的线程（测试机 2 实测 6 秒没醒，12-28）：页面不关也要自己放掉。拿掉就红。"""
+    view, said = start()
+    page = Page(said[0]["url"])
+    page.frame(KEY)
+    assert page.read() and page.quiet()   # 画面送回来了，那条线程回去等下一样东西
+    line = view._connection
+    view._connection = SimpleNamespace(shutdown=lambda _how: None, close=line.close)   # 当作 Windows：叫了没用
+    view.close(3)
+    assert Fake.made[0].closed and not view._thread.is_alive()
+    page.line.close()
 
 
 def test_an_address_nobody_uses_expires():
