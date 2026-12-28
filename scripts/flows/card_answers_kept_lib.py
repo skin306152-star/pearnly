@@ -10,7 +10,8 @@ AWAY = (
     "(row().querySelector('[data-slot=\"aui_thread-list-item-trigger\"]')||row()).click(); const back=await until(()=>!!card(),120); await sleep(1500); return {row:true, left, back}; }; "
 )
 RELOAD = "setTimeout(()=>location.reload(),0); return true;"
-KEPT = "const kept=()=>Object.keys(localStorage).filter(k=>k.startsWith('cc.card:')&&k.endsWith('guide:'+RUN)).length; "
+# 键名带着这张卡是按哪本账套画的（``guide:<运行>@<账套>``，D-201）；账套没定的不带。「已定」那份另有 ``+decided`` 尾巴，不数
+KEPT = "const kept=()=>Object.keys(localStorage).filter(k=>k.startsWith('cc.card:')&&(k.split('guide:'+RUN)[1]??'+').match(/^(@[^+]*)?$/)).length; "
 
 
 def came_back(seen) -> bool:
