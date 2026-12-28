@@ -64,7 +64,7 @@ def test_the_periodic_loop_reports_as_soon_as_the_snapshot_is_ready(monkeypatch)
 A, B = r"\\srv\d$\ACCOUNT\69EXP", r"\\srv\d$\ACCOUNT\70EXP"
 
 
-def _beats(monkeypatch, state, snapshots, errors=(), account_dir=""):
+def _beats(monkeypatch, state, snapshots, errors=(), account_dir="", saved=None):
     """依次给几份快照、每份跳一拍心跳 → 每拍报了哪些账套（``None`` = 只说「没变」）。"""
     sent, left, failed = [], list(snapshots), [*errors, *([""] * len(snapshots))]
     row = lambda root: {"root": root, "path": root + r"\TEST", "name": root[-5:], "writable": True, "uid": root}  # noqa: E731
@@ -73,7 +73,8 @@ def _beats(monkeypatch, state, snapshots, errors=(), account_dir=""):
     monkeypatch.setattr(worker, "_drop_gone_roots", lambda cfg: None)
     monkeypatch.setattr(worker, "_settle_account", lambda *a: None)
     monkeypatch.setattr(worker.projection_refresh, "load_account_sets", lambda *a, **k: None)
-    monkeypatch.setattr(worker.projection_refresh, "save_account_sets", lambda *a, **k: None)
+    monkeypatch.setattr(worker.projection_refresh, "save_account_sets", lambda state, _member: saved is not None and saved.append(
+        [item["root"] for item in state.get("reported_account_sets") or []]))
     monkeypatch.setattr(worker.projection_refresh, "collect_endpoint", lambda *a, **k: (left.pop(0), 1.0, failed.pop(0)))
     cfg = CompanionConfig(paired=True, profile_id="p", express_root=A, authorized_roots=[A, B], account_dir=account_dir, kind="express")
     qc = types.SimpleNamespace(health=lambda **report: sent.append(report) or {"ok": True})
@@ -161,3 +162,38 @@ def test_a_scan_that_fails_outright_is_still_answered(monkeypatch):
     monkeypatch.setattr(worker.projection_refresh, "command", lambda state: ("R-1", "endpoint", ""))
     _listed, sent = _beats(monkeypatch, {}, [None], errors=("ERR_X",))
     assert (sent[0]["master_refresh_request_id"], sent[0]["master_refresh_error"]) == ("R-1", "ERR_X")
+
+
+GAP = {"unread_roots": [B]}
+
+
+def test_the_first_list_waits_a_little_for_a_root_that_could_not_be_read(monkeypatch):
+    """D-205：第一遍扫完了，可有个根没读成（登记表被 Express 占着、服务器没回应），本机又没有上次的清单可补：缺着它整份报，服务端就当没有那几本，
+    同期另一本会被不问人就写进去。先只说「没变」，读成了整份报。"""
+    saved = []
+    state = {}
+    listed, _sent = _beats(monkeypatch, state, [{"roots_read": [A], **GAP}, {"roots_read": [A], **GAP}, {"roots_read": [A, B]}], saved=saved)
+    assert listed == [None, None, [A, B]]
+    assert saved == [[A, B]]   # 缺根的不存成「上次的清单」：重启后会被当成底稿
+    assert "sets_gap_at" not in state
+
+
+def test_a_root_that_stays_unread_does_not_keep_the_others_away_for_good(monkeypatch):
+    """早就关掉的旧服务器也在授权里：等满时限照报读到的，电脑不能一直没有账套。"""
+    state = {}
+    first, _sent = _beats(monkeypatch, state, [{"roots_read": [A], **GAP}])
+    state["sets_gap_at"] -= worker._FIRST_LIST_WAIT_S + 1
+    later, _sent = _beats(monkeypatch, state, [None])
+    assert (first, later) == ([None], [[A]])
+
+
+def test_someone_asking_for_the_list_gets_what_there_is(monkeypatch):
+    monkeypatch.setattr(worker.projection_refresh, "command", lambda state: ("R-1", "endpoint", ""))
+    listed, sent = _beats(monkeypatch, {}, [{"roots_read": [A], **GAP}])
+    assert (listed, sent[0]["master_refresh_request_id"]) == ([[A]], "R-1")
+
+
+def test_a_root_that_drops_out_later_stands_on_the_last_list(monkeypatch):
+    before = [{"root": root, "path": root + r"\TEST", "name": "old", "writable": True, "uid": root} for root in (A, B)]
+    listed, _sent = _beats(monkeypatch, {"reported_account_sets": before}, [{"roots_read": [A], **GAP}])
+    assert [sorted(rows) for rows in listed] == [[A, B]]

@@ -1369,6 +1369,7 @@ def _offer_update(hb, on_update_available) -> None:
 
 
 _CATALOG_INTERVAL_S = 1800  # 目录+指纹上报节流(慢于心跳 · 上万条不必每拍重扫重传)
+_FIRST_LIST_WAIT_S = 240  # 第一份名单缺着没读成的数据根时最多等多久（自己再读在第 1、3 分钟，master_refresh._UNREAD_RETRY_S）
 _FULL_REPORT_S = 1800  # 账套名单没变时也至少每 30 分钟整份上传一次（服务端万一丢了也能补上）
 
 
@@ -1531,7 +1532,17 @@ def _run_periodic(
             # 扫得慢时先交「进行中」快照（读完的数据根换成新的、其余沿用上次报的，master_refresh / with_unread）：
             # 照常上报，但不算网页「重新读取」已完成、不存本机清单、不记新年度文件夹，等完整快照。
             complete = master is not None and not master.get("partial")
+            waiting = False
             if master is not None:
+                if complete:
+                    # 扫完了，可有数据根 / 账套没读成，又没有上次的名单可补（D-205）：缺着报，服务端就当没有那几本，等着账套的单会不问人就写进
+                    # 同期的另一本。先等它自己再读；早就关掉的旧服务器也可能在授权里，等满 _FIRST_LIST_WAIT_S 照报读到的
+                    based = "sets_gap_at" not in state and bool(places_scope(cfg, state.get("reported_account_sets") or []))
+                    if not based and (master.get("unread_roots") or master.get("unread_paths")):
+                        state.setdefault("sets_gap_at", now)
+                    else:
+                        state.pop("sets_gap_at", None)
+                    waiting = now - state.get("sets_gap_at", 0.0) < _FIRST_LIST_WAIT_S
                 if complete:
                     _remember_roots(cfg, authorized, master.get("roots"))
                     _drop_gone_roots(cfg)
@@ -1550,7 +1561,8 @@ def _run_periodic(
                 )
                 if complete:
                     state["sets_known"] = not any(master.get(key) for key in ("unread_roots", "unread_paths", "away"))
-                    projection_refresh.save_account_sets(state, profile_id)
+                    if not waiting:   # 缺着的不存成「上次的清单」：重启后会被当成底稿
+                        projection_refresh.save_account_sets(state, profile_id)
                     _settle_account(cfg, places_scope(cfg, state.get("reported_account_sets") or []))
                     root = cfg.resolved_express_root()
             # 这次启动还没扫完（大数据根要几分钟）：账套先用本机存的上次清单、科目先用本机索引里上次的科目表
@@ -1562,6 +1574,8 @@ def _run_periodic(
             # 就写进它。扫完之前只说「没变」；这时来的读取请求也先不读、不答（答了要带名单，目录还会被记到所选账套名下），留到扫完那一拍；
             # 一个根都没读到、整遍扫描就失败的照旧答失败，不让网页一直等
             early = not state.get("sets_scanned") and (not known_sets or bool(state.get("sets_half")))
+            if known_sets and now - state.get("sets_gap_at", 0.0) < _FIRST_LIST_WAIT_S:
+                early = not (complete and refresh_scope == "endpoint")   # 有人点了「重新读取」：读到多少给多少
             if early and not (refresh_scope == "endpoint" and refresh_error and not state.get("sets_half")):
                 refresh_request_id = refresh_scope = refresh_account_set = refresh_error = ""
             sets = known_sets or []
