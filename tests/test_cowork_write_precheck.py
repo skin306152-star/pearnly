@@ -191,11 +191,11 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
         "pearnly_cowork.push.recheck": ns(outlet=lambda record: "ask"),
         "pearnly_cowork.push.lifecycle": ns(result_unknown=lambda status, reason: reason == "UNKNOWN"),
         "pearnly_cowork.push.application": ns(service=service, goods_posting=ns(
-            choose=lambda name, value: calls.append(("goods", name, value))), batch_department=BATCH_DEPARTMENT),
+            choose=lambda name, value, *place: calls.append(("goods", name, value, *place))), batch_department=BATCH_DEPARTMENT),
         "pearnly_cowork.push.application.batch_department": BATCH_DEPARTMENT,
         "pearnly_cowork.connections.batch_fields": BATCH_FIELDS,
         "pearnly_cowork.push.application.service": service,
-        "pearnly_cowork.push.application.goods_posting": ns(choose=lambda name, value: calls.append(("goods", name, value))),
+        "pearnly_cowork.push.application.goods_posting": ns(choose=lambda name, value, *place: calls.append(("goods", name, value, *place))),
         "pearnly_cowork.push.application.provenance": ns(original_history=lambda d: None),
         "pearnly_cowork.push.express": ns(goods_posting=goods_posting),
         "pearnly_cowork.push.express.goods_posting": goods_posting,
@@ -220,7 +220,7 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
                                                            "expense": {"direction": "purchase", "posting_kind": "service"},
                                                            "sales": {"direction": "sales"}}[group],
                                party_key=lambda fields, direction: ("party|0105555000011|0", "ร้าน A")),
-            write_scope=ns(pinned=lambda company=None, task="": None, key_of=lambda value: str(value or "").casefold()),
+            write_scope=ns(pinned=lambda company=None, task="": None, aim=lambda *args, **kwargs: None, key_of=lambda value: str(value or "").casefold()),
             pending_api=ns(_remember=lambda found: calls.append(("current_book", found["value"])))),
         "pearnly_cowork.assistant.operator_source": None, "pearnly_cowork.assistant.pending_api": None,
     }
@@ -1116,7 +1116,7 @@ class Remember(unittest.TestCase):
         self.assertEqual(json.loads(saves[0][4]), [{key: row[key] for key in ("kind", "subject", "value", "label")}
                                                    for row in rows[:2]])
         self.assertEqual([c for c in calls if c[0] in ("policy", "goods")],
-                         [("policy", "h1", "skip"), ("goods", "h1", "stock")])
+                         [("policy", "h1", "skip"), ("goods", "h1", "stock", "C1", BOOK)])
         self.assertEqual([c for c in calls if c[0] == "regroup"], [("regroup", "CO1", "h1", "expense")])
         self.assertEqual([c for c in calls if c[0] in ("current_book", "retarget")],
                          [("current_book", "K2"), ("retarget", "h1", "C1", "K2")])
@@ -1660,6 +1660,29 @@ class ConversationBook(unittest.TestCase):
         self._check(document(push_account_set="OTHER"))
         legacy = self.module.operator_check("h1")
         self.assertEqual((legacy["state"], legacy["reason"]), ("blocked", "not_this_company_book"))
+
+    def test_answers_in_a_conversation_are_kept_for_the_conversation_book_and_search_lists_it(self):
+        """独立审查 12-28：题按本对话账套出，答案却记到票上原来那本名下——这本下次照样问，编码碰巧都有时还把答案写进那本。"""
+        original = document(push_account_set="T9")
+        _found, calls = self._check(original)
+        rows = [{"kind": "account", "subject": "purchase|1", "value": "5100", "label": ""}, {"kind": "goods_posting", "subject": "CO1", "value": "stock"}]
+        del calls[:]
+        self.module.remember("CO1", {"h1": rows})
+        kept = [call for call in calls if call[0] in ("save", "goods")]
+        self.assertTrue(kept)
+        for call in kept:
+            self.assertIn("T8", call, call)
+            self.assertNotIn("T9", call, call)
+        self.assertEqual(original.push_account_set, "T9")
+        seen = []
+        service = sys.modules["pearnly_cowork.push.application"].service
+        real = service._express_context
+        with mock.patch.object(service, "_express_context", lambda doc, loaded, key: seen.append(key) or real(doc, loaded, key)):
+            self.module.search("CO1", "h1", "accounts", "", 0, 20)
+        self.assertEqual(seen, ["T8"])
+        _found, calls = self._check(document(push_account_set="OTHER"))  # 别家公司的票：不记
+        del calls[:]
+        self.assertEqual((self.module.remember("CO1", {"h1": rows}), calls), ({"saved": 0}, []))
 
     def test_a_document_already_on_the_conversation_book_or_without_one_is_not_listed(self):
         for book in ("t8", ""):

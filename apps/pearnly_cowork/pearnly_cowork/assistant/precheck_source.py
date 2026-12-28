@@ -651,7 +651,8 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
 
     scope.require("intake")
     doc = storage.read(doc_id)
-    if not doc.push_connection:
+    refused, doc.push_connection, doc.push_account_set = _landing(doc)  # 同出题：对话里搜的是本对话账套的主档（只在内存里换，D-201）
+    if refused or not doc.push_connection:
         frappe.throw(_("cowork.company.pending.no_target"))
     # 读推送目标要先锁连接（同推送准备）；只是看，取完回滚放锁
     loaded = connections.read_for_push(doc.push_connection, doc.workspace, doc.client, lock=True)
@@ -907,9 +908,19 @@ def _with_items(found, judge, answers) -> dict:
     return {**after, "items": [*items, *rest.values()]}
 
 
+def _landing(doc) -> tuple:
+    """这张单的答案记在哪 → ``(改投不了的原因或空, 连接, 账套)``：对话里是本对话账套那一处（:func:`_aimed`），不在对话里照票上的。票不改。"""
+    before = doc.push_connection, doc.push_account_set
+    refused, _moved, _pinned = _aimed(doc)
+    after = doc.push_connection, doc.push_account_set
+    doc.push_connection, doc.push_account_set = before
+    return (refused or {}).get("reason") or "", *after
+
+
 def remember(company, answers) -> dict:
     """卡片答案（``{doc_id: [{kind, subject, value, label, remember}]}``）按各类现有的记法记下；同一项影响几张单只记一次。
-    ``remember`` 为假的不记。只记、不推（待处理里重推见 :func:`resume`，代录由交单那一步录）。"""
+    ``remember`` 为假的不记。对话里记在本对话账套名下（同出题的 :func:`document`，D-201：原来记在票上原来那本名下，下次照样问，编码
+    碰巧都有时还把这本的答案写进那本）；票改投不了的（别家公司的、没选账套）按账套记的都不记。只记、不推（待处理里重推见 :func:`resume`，代录由交单那一步录）。"""
     from pearnly_cowork.connections import batch_fields
 
     from pearnly_cowork.assistant import operator_source
@@ -934,6 +945,9 @@ def remember(company, answers) -> dict:
         if not rows:
             continue
         doc = storage.read(name)
+        refused, connection, book = _landing(doc)
+        if refused:
+            continue
         choices = []
         for row in rows:
             kind, value = str(row.get("kind") or ""), str(row.get("value") or "").strip()
@@ -977,25 +991,25 @@ def remember(company, answers) -> dict:
                     choices.append({"kind": kind, "subject": own, "value": row.get("value"), "label": row.get("label")})
                 continue
             if kind in CHOICE_KINDS:
-                key = (*once, doc.push_connection, doc.push_account_set)
+                key = (*once, connection, book)
                 if key not in done:
                     done.add(key)
                     choices.append({key_: row.get(key_) for key_ in ("kind", "subject", "value", "label")})
                 continue
             if kind in MRERP_KINDS:
-                key = (*once, doc.push_connection, doc.push_account_set)
+                key = (*once, connection, book)
                 if key not in done:
                     done.add(key)
-                    setup.setdefault((doc.push_connection, doc.push_account_set, str(_fields(doc).get("direction") or "")),
+                    setup.setdefault((connection, book, str(_fields(doc).get("direction") or "")),
                                      []).append({key_: row.get(key_) for key_ in ("kind", "subject", "value")})
                 continue
             if kind == STOCK_GROUP:
-                key = (kind, doc.push_connection, doc.push_account_set)
+                key = (kind, connection, book)
                 if key not in done:
                     done.add(key)
                     from pearnly_cowork.connections import service as connections
 
-                    connections.choose_stock_acc_group(doc.push_connection, doc.push_account_set, value)  # 不是合格的组照抛
+                    connections.choose_stock_acc_group(connection, book, value)  # 不是合格的组照抛
                     saved += 1
                 continue
             if kind == DIRECTION:
@@ -1008,21 +1022,21 @@ def remember(company, answers) -> dict:
             if kind == DOCUMENT_POLICY:
                 document_policy.choose(name, value)
             elif kind == GOODS_POSTING:
-                goods_posting.choose(name, value)
+                goods_posting.choose(name, value, connection or None, book or None)
             elif kind == CURRENT_BOOK:
                 _choose_book(doc, value)
             else:
                 frappe.throw(_("connection.config_invalid"))
             saved += 1
         if choices:
-            saved += int(service.save_choices(name, doc.push_connection, doc.push_account_set or None,
+            saved += int(service.save_choices(name, connection, book or None,
                                               json.dumps(choices, ensure_ascii=False)).get("saved") or 0)
     if setup:
         # MR.ERP 的导入菜单 / 主档默认值：按这份账套记一次、大家共用（同待处理页当场选、网页推送前的弹窗）；只收此刻问的、值在选项里
         from pearnly_cowork.assistant.guided import push_setup
 
-        for (connection, account_set, direction), rows in setup.items():
-            saved += push_setup.remember(connection, account_set, direction or None, rows)  # loop-query: 一张卡涉及的账套，通常一份
+        for (place, account_set, direction), rows in setup.items():
+            saved += push_setup.remember(place, account_set, direction or None, rows)  # loop-query: 一张卡涉及的账套，通常一份
     return {"saved": saved}
 
 

@@ -386,6 +386,9 @@ const g = globalThis as any;
   const same = (paths: string[]) => writeLine({ company: "CO-1", company_title: "Acme" }, paths.map((path, i) => ({ account_set: `S${i}`, account_set_title: "Books", account_set_path: path, count: 1 })));
   assert.ok(same(["S:\\A", "S:\\B"]).includes("Books · S:\\A") && same(["S:\\A", "S:\\B"]).includes("Books · S:\\B"), same(["S:\\A", "S:\\B"]));
   assert.equal(same(["S:\\A\\TEST", "s:/a/test/"]), op.writeTo("Acme · Books"));
+  const two = (path: string) => writeLine({ company: "CO-1", company_title: "Acme" }, ["PC-1", "PC-2"].map((computer) => ({ account_set: "S", account_set_title: "Books", account_set_path: path, computer })));
+  assert.equal(two("\\\\srv\\books\\A"), op.writeTo("Acme · Books · PC-1、PC-2"));
+  assert.ok(two("C:\\X").split("C:\\X").length === 3, two("C:\\X"));  // 两台电脑各有一个 C:\X：两本
   assert.equal(writeLine({ company: "CO-1", company_title: "Acme" }, []), op.writeTo("Acme"));
   // 本地 / 云端分开叫（12-16）：全是云端那份才说云端，混着或没给按本地
   assert.equal(writeLine({ company: "CO-1", company_title: "Acme" }, [{ account_set: "S1", account_set_title: "Acme 2026", source: "cloud" }]), op.writeTo("Acme · Acme 2026", true));

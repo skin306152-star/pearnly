@@ -129,7 +129,8 @@ def entered_questions(task):
 
     doc = tasks._own(task)
     _require(doc.company)
-    return {"questions": guide_start.listed_entered(doc) if doc.status == "preparing" else []}
+    with _in_task_conversation(doc.company, doc.name):  # 同预检、写入计划：查的是要写进的那一本（D-201）
+        return {"questions": guide_start.listed_entered(doc) if doc.status == "preparing" else []}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -142,7 +143,8 @@ def answer_entered(task, answers):
     answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
     doc = tasks._own(task)
     _require(doc.company)
-    questions = guide_start.listed_entered(doc)
+    with _in_task_conversation(doc.company, doc.name):
+        questions = guide_start.listed_entered(doc)
     try:
         rows = guide_start.one_by_one(documents.check_answers({"questions": questions}, answers), questions)
     except documents.AnswerError as error:

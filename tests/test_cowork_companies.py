@@ -2286,6 +2286,26 @@ class OperatorSourceTests(unittest.TestCase):
         self.assertEqual((seen[0]["invoice_no"], seen[0]["last_push_status"], seen[0]["push_connection"]),
                          ("IV69/00753", "success", ["in", ["C1"]]))
 
+    def test_the_same_ticket_is_not_written_twice_when_its_own_book_is_another_one(self):
+        """独立审查 12-28（D-201 的后果）：同一张票已写进 B；再传一次、票上去向是 A，代录对话选的是 B——原来按 A 查不到，照写进 B 第二张，后面没有
+        别的关拦（请求号按本票算、按规定不查重）。"""
+        module, calls = self.load()
+
+        class _Rowd(dict):
+            __getattr__ = dict.get
+        mine = _Rowd(name="h2", workspace="W1", invoice_no="IV1", seller_tax="0105", buyer_tax="0107", total_amount="107",
+                     push_connection="C1", push_account_set="A")
+        written = _Rowd(name="h1", seller_tax="0105", buyer_tax="0107", total_amount="107", push_connection="C1", push_account_set="B",
+                        last_push_record="PR-1")
+        self.pin = {"key": "B", "places": [("C1", "B")]}
+        with mock.patch.object(frappe.db, "get_value", lambda doctype, *a, **k: mine if doctype == module.HISTORY else "RR1", create=True), \
+                mock.patch.object(frappe, "get_all", lambda *a, **k: [written], create=True), \
+                mock.patch.object(module, "limit_of", lambda pages: ""), mock.patch.object(module, "_settle", lambda *a, **k: None):
+            [out] = module.submit("CO1", ["h2"], {"id": "b1", "total": 1, "task": "T1"}, "CCD-1")
+            self.assertEqual((out["status"], out["reason"], [call for call in calls if call[0] == "push"]), ("written", "RR1", []))
+            module.submit("CO1", ["h2"], {"id": "b1", "total": 1, "task": "T1", "again": ["h2"]}, "CCD-1")  # 人点了「再写一次」的照交
+        self.assertEqual(len([call for call in calls if call[0] == "push"]), 1)
+
     def test_a_sale_without_a_declared_direction_is_named_and_grouped_as_a_sale(self):
         """Cowork 代录真模型场景第 6 次（11-09）：本公司开出的销售票截图没声明方向，资料区归进「采购」、对方写成卖方（本公司自己）。
         方向按推送同一套判据判（tools.judged_direction）：对方是买方，交单前落分组也按销售。"""

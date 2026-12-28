@@ -42,8 +42,10 @@ import {
 export function writeLine(input: Pick<StartInput, "company" | "company_title">, targets: readonly WriteTarget[]): string {
   // 没有名称写位置；账套编号是内部编号（ERP 是 book_key），不给人看（测试机1 11-13）
   const nameOf = (t: WriteTarget) => t.account_set_title || t.account_set_path || "";
+  // 共享位置同一路径就是同一份；盘符路径两台电脑各有一个，要连接、电脑也一样才算
+  const whereOf = (t: WriteTarget) => [placeOf(t), ...(placeOf(t).startsWith("\\\\") ? [] : [t.connection_title ?? "", t.computer ?? ""])].join("\n");
   const placeOf = (t: WriteTarget) => (t.account_set_path ?? "").replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase();
-  const books = targets.filter((t, i) => nameOf(t) && targets.findIndex((o) => nameOf(o) === nameOf(t) && placeOf(o) === placeOf(t)) === i);
+  const books = targets.filter((t, i) => nameOf(t) && targets.findIndex((o) => nameOf(o) === nameOf(t) && whereOf(o) === whereOf(t)) === i);
   const sets = books.map((t) => books.some((o) => o !== t && nameOf(o) === nameOf(t)) && t.account_set_path && t.account_set_path !== nameOf(t)
     ? `${nameOf(t)} · ${t.account_set_path}` : nameOf(t));
   const named = sets.length > 1 ? new Intl.ListFormat(lang, { type: "conjunction" }).format(sets) : sets[0];

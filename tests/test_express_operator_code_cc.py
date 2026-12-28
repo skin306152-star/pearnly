@@ -864,6 +864,21 @@ class PrecheckTargetTests(Base):
         self.assertEqual([item.get("session_id") for item in seen], ["op_t1", None])
         self.assertEqual(getattr(frappe.local, "pearnly_assistant", None), before)  # 用完还原
 
+    def test_the_already_entered_question_looks_at_the_book_the_task_writes_into(self):
+        """独立审查 12-28（D-201）：预检、写入计划、交单都按本对话账套查「已入账」，只有这题没进对话、照票上的去向查——答了「不入账」照样写。"""
+        from pearnly_core.express_operator import guide_start
+
+        if not hasattr(frappe, "local"):
+            frappe.local = types.SimpleNamespace()
+            self.addCleanup(delattr, frappe, "local")
+        seen, task = [], types.SimpleNamespace(name="t1", company="CO-1", status="preparing")
+        listed = lambda doc: seen.append((getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id")) or []  # noqa: E731
+        with mock.patch.object(api.tasks, "_own", lambda name: task, create=True), mock.patch.object(guide_start, "listed_entered", listed), \
+                mock.patch.object(api.tasks, "read", lambda name: {"company": "CO-1", "session_id": "op_" + name}):
+            self.assertEqual(api.entered_questions("t1"), {"questions": []})
+            self.assertEqual(api.answer_entered("t1", []), {"answered": 0})
+        self.assertEqual(seen, ["op_t1", "op_t1"])
+
     def test_the_start_card_answers_are_saved_in_the_same_task_conversation(self):
         # 11-17 回归（erp.cc.operator.intake.sales）：开始卡在任务对话里预检，引导口径出了收入科目题；记答案时不在那段对话里，
         # 按网页口径重判没有这一题，答案静默丢掉，写入计划仍判未定。记答案与预检同一段对话
