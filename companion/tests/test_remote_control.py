@@ -2,8 +2,10 @@
 import base64
 import hashlib
 import json
+import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -183,6 +185,35 @@ def test_pipe_replies():
             service_pipe.call("get_status", talk=bad)
     with pytest.raises(ValueError):
         service_pipe.call("shutdown", talk=ok)
+
+
+
+@pytest.mark.parametrize("owner, trusted", [("S-1-5-18", True), ("S-1-5-32-544", True), ("S-1-5-21-1-2-3-1001", False), ("", False)])
+def test_only_a_pipe_made_by_the_system_is_spoken_to(tmp_path, monkeypatch, owner, trusted):
+    """D-194：认管道的所有者，不去开组件的进程（系统账号的进程，普通权限的 CC 打不开，会一直当成没在跑）。"""
+    line, reply = b'{"cmd": "get_status"}\n', b'{"ok": true}\n'
+    pipe = tmp_path / "pipe"
+    pipe.write_bytes(b"." * len(line) + reply)
+    monkeypatch.setitem(sys.modules, "msvcrt", SimpleNamespace(get_osfhandle=lambda number: number))
+    monkeypatch.setattr(service_pipe, "PIPE", str(pipe))
+    monkeypatch.setattr(service_pipe, "_owner", lambda _handle: owner)
+    if trusted:
+        assert service_pipe._talk(line) == reply
+    else:
+        with pytest.raises(service_pipe.PipeError):
+            service_pipe._talk(line)
+        assert pipe.read_bytes().startswith(b".")   # 不认识的管道，一个字都不发
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 的管道")
+def test_the_owner_of_a_real_pipe_can_be_read():
+    import _winapi
+
+    handle = _winapi.CreateNamedPipe(r"\\.\pipe\pearnly-test-owner", 3, 0, 1, 512, 512, 0, 0)
+    try:
+        assert service_pipe._owner(handle).startswith("S-1-5-")
+    finally:
+        _winapi.CloseHandle(handle)
 
 
 # ── 组件 ──────────────────────────────────────────────────────────────────────

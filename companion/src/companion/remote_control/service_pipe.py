@@ -2,7 +2,8 @@
 """和被控组件的本机管道通话：一行 JSON 去、一行 JSON 回（组件 ``ServiceIpcRequest`` / ``ServiceIpcResponse``）。
 
 管道只许系统、管理员和安装时登录的那个 Windows 用户连，后者只能用下面 ``COMMANDS`` 里的几条（自编译包里改的）。
-连上先核对面是不是装在程序目录里的那个组件：别的程序抢先建一个同名管道，骗不到连接密码。"""
+连上先核这条管道是不是系统或管理员建的：组件以系统账号运行，普通程序建的管道所有者只能是它自己（写成别人系统不许，
+错误 1307），抢先建一个同名管道骗不到连接密码。不能去开组件的进程看程序路径：普通权限的 CC 打不开系统账号的进程（D-194）。"""
 from __future__ import annotations
 
 import json
@@ -15,6 +16,7 @@ from typing import Optional
 PIPE = r"\\.\pipe\Pearnly.RemoteHost.v1"
 COMMANDS = ("get_status", "start_host", "stop_host", "regenerate_pin", "update_config")
 TIMEOUT = 8.0
+OWNERS = ("S-1-5-18", "S-1-5-32-544")   # 系统账号、管理员组（系统账号建的东西默认归管理员组）
 
 
 class PipeError(Exception):
@@ -25,32 +27,32 @@ def program_dir() -> Path:
     return Path(os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles") or r"C:\Program Files") / "CC Remote Control"
 
 
-def _server_image(handle: int) -> str:
+def _owner(handle: int) -> str:
+    """这条管道是谁建的（所有者的 SID）；问不出来回空串。"""
     import ctypes
     from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    pid = wintypes.ULONG()
-    if not kernel32.GetNamedPipeServerProcessId(wintypes.HANDLE(handle), ctypes.byref(pid)):
-        return ""
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    process = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not process:
+    advapi32, kernel32 = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    sid, descriptor, text = ctypes.c_void_p(), ctypes.c_void_p(), wintypes.LPWSTR()
+    # SE_KERNEL_OBJECT、OWNER_SECURITY_INFORMATION
+    if advapi32.GetSecurityInfo(wintypes.HANDLE(handle), 6, 1, ctypes.byref(sid), None, None, None, ctypes.byref(descriptor)):
         return ""
     try:
-        size, buffer = wintypes.DWORD(1024), ctypes.create_unicode_buffer(1024)
-        found = kernel32.QueryFullProcessImageNameW(wintypes.HANDLE(process), 0, buffer, ctypes.byref(size))
-        return buffer.value if found else ""
+        if not advapi32.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+            return ""
+        found = text.value or ""
+        kernel32.LocalFree(ctypes.cast(text, ctypes.c_void_p))
+        return found
     finally:
-        kernel32.CloseHandle(wintypes.HANDLE(process))
+        kernel32.LocalFree(descriptor)
 
 
 def _talk(line: bytes) -> bytes:
     import msvcrt
 
     with open(PIPE, "r+b", buffering=0) as pipe:
-        image = _server_image(msvcrt.get_osfhandle(pipe.fileno()))
-        if not image or Path(image).parent != program_dir():
+        if _owner(msvcrt.get_osfhandle(pipe.fileno())) not in OWNERS:
             raise PipeError("unexpected pipe owner")
         pipe.write(line)
         found = b""
