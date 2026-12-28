@@ -214,7 +214,8 @@ def _wait_read(line_user_id, reply_token, topics, step, value, fallback, note=""
                               resume="pearnly_erp_portal.integrations.line_collection.resume_step",
                               args={"line_user_id": line_user_id, "step": step, "value": value, **({"note": note} if note else {})},
                               topics=topics):
-        _send(reply_token, messages)
+        return _send(reply_token, messages)
+    line_receipt.recheck(_read_key(line_user_id))  # 判「还在读」到登记之间可能已经读好了：接着回的那一步自己判
 
 
 def _interrupt_wait(line_user_id, payload):
@@ -1684,7 +1685,8 @@ def _await_result(line_user_id, name, reply_token):
                               resume="pearnly_erp_portal.integrations.line_collection.resume_release",
                               owed="pearnly_erp_portal.integrations.line_collection.owed_release",
                               args={"name": name, "line_user_id": line_user_id}):
-        _send(reply_token, fallback)
+        return _send(reply_token, fallback)
+    line_receipt.recheck(_receipt_key(name), lambda: resume_release(name, line_user_id))
 
 
 def _withdraw_tap(line_user_id, params, reply_token):
@@ -1714,7 +1716,8 @@ def _withdraw_reply(name, line_user_id, reply_token, view):
                               resume="pearnly_erp_portal.integrations.line_collection.resume_withdraw",
                               owed="pearnly_erp_portal.integrations.line_collection.owed_withdraw",
                               args={"name": name, "line_user_id": line_user_id}):
-        _text(reply_token, _status_text(view))
+        return _text(reply_token, _status_text(view))
+    line_receipt.recheck(_receipt_key(name), lambda: resume_withdraw(name, line_user_id))
 
 
 def resume_withdraw(name, line_user_id):

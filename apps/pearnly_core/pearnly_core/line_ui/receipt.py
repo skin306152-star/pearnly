@@ -15,6 +15,9 @@
 - 结果落库的地方常常不在发起人的身份里（电脑的回执请求、每分钟的轮询），也拼不出这个人那句话：:func:`start` 带 ``resume``（产品
   的函数路径与参数）与 ``topics``，落库处调 :func:`wake`（按键）或 :func:`wake_topic`（按主题，如共用机器通道的请求号）；有人在等
   就排一个短任务 :func:`resume`：按发起人的身份与语言调产品的函数，回了消息就 :func:`settle`，回 None（还没好）就继续等。
+- 结果可能就在登记的前后落库（12-28 D-198：保存后立刻停下的单等满 55 秒）。两头各守一条，才不会都错过：落库处**提交之后**才看有没有人在等
+  （:func:`wake`）；登记的一方 :func:`start` 之后必须接 :func:`recheck`，**登记之后**另起读视图再看一次。于是要么落库处看得到登记，要么再看的
+  这一次看得到结果。`tests/test_line_receipt.py` 守住每个登记了 ``resume`` 的 ``start`` 都接了它。
 
 为什么不用 ``frappe.enqueue`` 排一个睡等的任务、或排一个延时任务：锁定版 Frappe 的 worker 关了 RQ 的定时投递
 （``background_jobs.py`` 的 ``with_scheduler=False``），调度器最快按分钟轮询，做不了秒级的兜底；睡等又要占一个 short 进程
@@ -49,6 +52,7 @@ WATCH_SECONDS = 10 * 60  # :func:`watch` 的等待留多久（没有令牌，不
 _KEY = "pearnly:line:receipt:"
 _TOPIC = "pearnly:line:receipt-topic:"
 _OWED = "pearnly:line:receipt-owed:"
+_FELL = "pearnly:line:receipt-fell:"  # 这一轮（``mark``）回过兜底：:func:`resume` 据此分清「兜底回过了」与「别处刚回过结果」
 OWED_SECONDS = 7 * 86400  # 欠着的结果最多等多久（同收款「上次之后的结果」只看 7 天）
 # 计时器可注入（离线测试换成不睡的假计时器）：签名同 ``threading.Timer(seconds, function)``，要有 ``daemon`` 与 ``start()``
 Timer = threading.Timer
@@ -139,6 +143,10 @@ def start(key, line_user_id, reply_token, fallback_messages, wait=None, *, resum
             except Exception:  # noqa: BLE001
                 pass
             return
+        try:
+            client.set(client.make_key(_FELL + key), mark, ex=LIFE_SECONDS)
+        except Exception:  # noqa: BLE001 —— 记不下：迟到的结果不进待取箱，点【查看结果】看得到
+            logger.warning("[line receipt] could not note the fallback")
         send(messages)  # 回了兜底：欠条（上面先记的，令牌已去掉）留着，结论到了由 :func:`resume_owed` 推一次
 
     timer = Timer(wait, fire)
@@ -255,17 +263,50 @@ def forget(key) -> bool:
     return bool(key) and _take(key) is not None
 
 
-def wake(key) -> bool:
-    """结果落库处叫（同一事务里即可）：这个动作有人在等、登记了 ``resume`` 就排一个提交后的短任务 :func:`resume`；没人在等、
-    但回过兜底欠着结果（:func:`owes`）就排 :func:`resume_owed`。"""
-    found = _peek(key) if key else None
-    if not found or not found.get("resume"):
-        if key and owes(key):
-            frappe.enqueue("pearnly_core.line_ui.receipt.resume_owed", queue="short", enqueue_after_commit=True, key=key)
-            return True
+def recheck(key, look=None) -> None:
+    """:func:`start` 登记好之后必须接着调：结果可能就在登记前后落了库，那时叫醒的一方还看不到有人在等（D-198）。
+
+    先提交，结束登记之前就开着的读视图（可重复读：不结束就还是看到「排队中」）。``look``：当场再看一次的产品函数，回消息就用这张令牌回，
+    回 None / 空接着等。不给 ``look``（接着回的那一步要在本人的串行块里从头走）就排一次 :func:`resume`，由它判好没好。
+    调用方保证此刻没有不该提交的写。"""
+    frappe.db.commit()
+    if look is None:
+        _wake(key)
+        return
+    messages = look()
+    if messages:
+        settle(key, messages)
+
+
+def wake(key) -> None:
+    """结果落库处叫（同一事务里即可）：**提交之后**才看有没有人在等（提交之前看，看过之后、提交之前登记的人就两头都错过，D-198）。
+    有人在等、登记了 ``resume`` 就排短任务 :func:`resume`；没人在等、但回过兜底欠着结果（:func:`owes`）就排 :func:`resume_owed`。"""
+    if key:
+        after_commit(lambda: _wake(key))
+
+
+def _wake(key) -> None:
+    found = _peek(key)
+    if found and found.get("resume"):
+        job = "resume"
+    elif owes(key):
+        job = "resume_owed"
+    else:
+        return
+    try:
+        frappe.enqueue(f"pearnly_core.line_ui.receipt.{job}", queue="short", enqueue_after_commit=True, key=key)
+    except Exception:  # noqa: BLE001 —— 结果已经落库：叫不醒只是等到兜底，不让落库的一方报错
+        logger.warning("[line receipt] could not queue the answer", exc_info=True)
+
+
+def _fell(key, mark) -> bool:
+    """这一轮回过兜底（:data:`_FELL`）。"""
+    try:
+        client = _store()
+        raw = client.get(client.make_key(_FELL + key))
+    except Exception:  # noqa: BLE001
         return False
-    frappe.enqueue("pearnly_core.line_ui.receipt.resume", queue="short", enqueue_after_commit=True, key=key)
-    return True
+    return bool(mark) and (raw.decode() if isinstance(raw, bytes) else raw) == mark
 
 
 def _drop(client, name):
@@ -350,20 +391,21 @@ def resume_owed(key):
                 logger.warning("[line receipt] could not put the owed result back")
 
 
-def wake_topic(topic) -> int:
-    """按主题叫醒（如共用机器通道读好了一件请求）：主题下还在等的动作逐个 :func:`wake`。回叫醒了几个。"""
-    if not topic:
-        return 0
+def wake_topic(topic) -> None:
+    """按主题叫醒（如共用机器通道读好了一件请求）：提交之后主题下还在等的动作逐个叫（同 :func:`wake`）。"""
+    if topic:
+        after_commit(lambda: _wake_topic(topic))
+
+
+def _wake_topic(topic) -> None:
     try:
         client = _store()
         keys = client.smembers(_TOPIC + topic) or ()  # RedisWrapper 自己加站点前缀（同 :func:`_join`）
     except Exception:  # noqa: BLE001 —— 叫不醒只是等到兜底，不影响落库本身
         logger.warning("[line receipt] could not read the topic", exc_info=True)
-        return 0
-    woken = 0
+        return
     for key in keys:
-        woken += int(wake(key.decode() if isinstance(key, bytes) else key))
-    return woken
+        _wake(key.decode() if isinstance(key, bytes) else key)
 
 
 def resume(key):
@@ -383,8 +425,8 @@ def resume(key):
         with language.use(found.get("lang") or ""):
             messages = frappe.get_attr(found["resume"])(**(found.get("args") or {}))
             if messages:
-                late = not settle(key, messages)  # 取不到「待回」：刚回过兜底
-                if late and not owes(key):
+                late = not settle(key, messages)  # 取不到「待回」：刚回过兜底，或登记的一方再看一次时已经回了（:func:`recheck`）
+                if late and not owes(key) and _fell(key, found.get("mark")):
                     from pearnly_core.line_ui import outbox
 
                     outbox.hold(found.get("to") or "", list(messages))  # 兜底之后才好、又不欠：进待取箱，下次动作时告诉（12-18）
@@ -408,4 +450,4 @@ def after_commit(function) -> None:
 
 __all__ = ["LIFE_SECONDS", "OWED_SECONDS", "Timer", "WAIT_SECONDS", "LOADING_SECONDS", "after_commit", "claim", "deliver", "drop_owed",
            "forget", "owes",
-           "pending", "resume", "resume_owed", "retry_key", "settle", "start", "wake", "wake_topic", "watch", "WATCH_SECONDS"]
+           "pending", "recheck", "resume", "resume_owed", "retry_key", "settle", "start", "wake", "wake_topic", "watch", "WATCH_SECONDS"]

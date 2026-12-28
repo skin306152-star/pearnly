@@ -578,6 +578,8 @@ def _wait_accounts(line_user_id, payload, reply_token):
                               args={"line_user_id": line_user_id, "payload": payload},
                               topics=[f"cowork:refresh:{payload.get('connection') or ''}"]):
         line.reply(reply_token, fallback)
+        return
+    line_receipt.recheck(f"cowork:accounts:{line_user_id}")  # 判「目录还是空的」到登记之间可能已经读好了
 
 
 def resume_accounts(line_user_id, payload):

@@ -98,7 +98,26 @@ frappe.session = types.SimpleNamespace(user="a@x")
 frappe.enqueue = lambda path, **kwargs: ENQUEUED.append((path, kwargs))
 frappe.set_user = lambda user: setattr(frappe.session, "user", user)
 frappe.get_attr = lambda path: RESUMERS[path]
-frappe.db = types.SimpleNamespace(rollback=lambda: None)
+
+
+class Db:
+    """数据库的替身：提交后才跑登记的回调（同 Frappe ``CallbackManager``：跑的时候新加的接着跑），回滚就丢掉。``steps`` 记次序。"""
+
+    def __init__(self):
+        self.steps, self.queue = [], []
+        self.after_commit = types.SimpleNamespace(add=self.queue.append)
+
+    def commit(self):
+        self.steps.append("commit")
+        while self.queue:
+            self.queue.pop(0)()
+
+    def rollback(self):
+        self.steps.append("rollback")
+        self.queue.clear()
+
+
+frappe.db = Db()
 frappe.log_error = lambda **kwargs: ERRORS.append(kwargs)
 frappe._ = lambda text, *a, **k: text
 frappe.get_traceback = lambda *a, **k: "tb"
@@ -183,6 +202,8 @@ class LineReceiptTest(unittest.TestCase):
         REDIS.lives.clear()
         REDIS.broken = False
         LINE.reset()
+        frappe.db.steps.clear()
+        frappe.db.queue.clear()
         ENQUEUED.clear()
         ERRORS.clear()
         RESUMERS.clear()
@@ -280,20 +301,71 @@ class LineReceiptTest(unittest.TestCase):
         self.assertEqual(self.timers.made, [])
 
     def test_wake_queues_a_resume_only_while_someone_waits_with_a_resumer(self):
-        self.assertFalse(line_receipt.wake("k"))
+        line_receipt.wake("k")
         line_receipt.start("k", "U1", "tok-1", FALLBACK)
-        self.assertFalse(line_receipt.wake("k"))  # 没登记接着回的函数：等兜底
+        line_receipt.wake("k")  # 没登记接着回的函数：等兜底
+        frappe.db.commit()
+        self.assertEqual(ENQUEUED, [])
         line_receipt.start("k2", "U1", "tok-2", FALLBACK, resume="product.resume", args={"name": "RC-1"},
                            topics=["cc-request:erp_masters:B1"])
-        self.assertTrue(line_receipt.wake("k2"))
-        self.assertEqual(ENQUEUED, [("pearnly_core.line_ui.receipt.resume",
-                                     {"queue": "short", "enqueue_after_commit": True, "key": "k2"})])
-        self.assertEqual(line_receipt.wake_topic("cc-request:erp_masters:B1"), 1)
-        self.assertEqual(line_receipt.wake_topic("cc-request:other"), 0)
+        job = ("pearnly_core.line_ui.receipt.resume", {"queue": "short", "enqueue_after_commit": True, "key": "k2"})
+        line_receipt.wake("k2")
+        self.assertEqual(ENQUEUED, [])  # 提交之后才看有没有人在等、才排
+        frappe.db.commit()
+        self.assertEqual(ENQUEUED, [job])
+        line_receipt.wake_topic("cc-request:erp_masters:B1")
+        line_receipt.wake_topic("cc-request:other")
+        frappe.db.commit()
+        self.assertEqual(ENQUEUED, [job, job])
+        line_receipt.wake("k2")
+        frappe.db.rollback()  # 结论没落成：不叫
+        frappe.db.commit()
+        self.assertEqual(len(ENQUEUED), 2)
         # 过期落在集合本身（12-04：之前 expire 落在另一个键上，主题集合永不过期）
         topic = REDIS.make_key("pearnly:line:receipt-topic:cc-request:erp_masters:B1")
         self.assertIn(topic, REDIS.sets)
         self.assertEqual(REDIS.lives.get(topic), line_receipt.LIFE_SECONDS)
+
+    def test_a_result_that_lands_around_the_note_is_never_missed_by_both_sides(self):
+        """12-28 D-198（三星真机：保存后立刻停下的单等满 55 秒）：结论写了还没提交时登记等待——提交后叫醒看得到；登记之前已提交——
+        登记之后结束读视图再看一次就看得到。"""
+        line_receipt.wake("k")  # 落库处：结论写了，还没提交
+        line_receipt.start("k", "U1", "tok-1", FALLBACK, resume="product.resume")
+        frappe.db.commit()
+        self.assertEqual([kwargs["key"] for _path, kwargs in ENQUEUED], ["k"])
+        frappe.db.steps.clear()
+        line_receipt.start("k2", "U1", "tok-2", FALLBACK, resume="product.resume")
+        line_receipt.recheck("k2", lambda: frappe.db.steps.append("look") or RESULT)
+        self.assertEqual(frappe.db.steps, ["commit", "look"])  # 先结束登记之前的读视图，再看
+        self.assertEqual(LINE.sent, [("tok-2", RESULT)])
+        line_receipt.start("k3", "U1", "tok-3", FALLBACK, resume="product.resume")
+        line_receipt.recheck("k3", lambda: None)  # 还没好：接着等
+        self.assertTrue(line_receipt.pending("k3"))
+        ENQUEUED.clear()
+        line_receipt.recheck("k3")  # 接着回的那一步要从头走：排一次短任务，由它自己判
+        self.assertEqual([kwargs["key"] for _path, kwargs in ENQUEUED], ["k3"])
+
+    def test_an_answer_already_given_by_the_second_look_is_not_kept_for_later_again(self):
+        """登记之后、再看之前落库的：再看一次已经回了，叫醒排的短任务也跑到——不当成「兜底回过了」再放进待取箱说第二遍。"""
+        def resumer():
+            line_receipt.recheck("k", lambda: RESULT)  # 短任务算结果的这会儿，登记的一方先回了
+            return RESULT
+
+        RESUMERS["product.resume"] = resumer
+        with unittest.mock.patch("pearnly_core.line_ui.outbox.hold", return_value=True) as hold:
+            line_receipt.start("k", "U1", "tok-1", FALLBACK, resume="product.resume")
+            line_receipt.resume("k")
+            self.assertEqual((LINE.sent, hold.call_count), ([("tok-1", RESULT)], 0))
+            RESUMERS["product.resume"] = lambda: self.timers.fire() or RESULT  # 真回过兜底的照旧进待取箱
+            line_receipt.start("k", "U1", "tok-2", FALLBACK, resume="product.resume")
+            line_receipt.resume("k")
+            self.assertEqual((LINE.sent[-1], hold.call_args.args), (("tok-2", FALLBACK), ("U1", RESULT)))
+
+    def test_a_queue_that_is_down_does_not_fail_the_landing(self):
+        line_receipt.start("k", "U1", "tok-1", FALLBACK, resume="product.resume")
+        line_receipt.wake("k")
+        with unittest.mock.patch.object(frappe, "enqueue", side_effect=ConnectionError("queue down")):
+            frappe.db.commit()  # 结果已落库：只是等到兜底，不报错
 
     def test_resume_runs_as_the_sender_and_settles_only_when_there_is_an_answer(self):
         seen = []
@@ -326,7 +398,9 @@ class LineReceiptTest(unittest.TestCase):
                                            topics=["cc-request:erp_masters:B1"]))
         self.assertEqual((LINE.loading, self.timers.made), ([], []))
         frappe.session.user = "Administrator"
-        self.assertEqual(line_receipt.wake_topic("cc-request:erp_masters:B1"), 1)
+        line_receipt.wake_topic("cc-request:erp_masters:B1")
+        frappe.db.commit()
+        self.assertEqual([kwargs["key"] for _path, kwargs in ENQUEUED], ["erp:intake-read:LI-1"])
         line_receipt.resume("erp:intake-read:LI-1")
         self.assertEqual((seen, LINE.sent), ([("LI-1", "a@x")], []))
         # 同一主题上后来一个 70 秒的等待不把 10 分钟的挤短（12-03 审查）
@@ -357,7 +431,8 @@ class LineReceiptTest(unittest.TestCase):
         self.assertTrue(line_receipt.owes("k1") and line_receipt.owes("k2"))
         found = json.loads(REDIS.values["site|pearnly:line:receipt-owed:k1"])
         self.assertEqual((found["token"], found["to"]), ("", "U1"))  # 令牌不留：之后只能推送
-        self.assertTrue(line_receipt.wake("k1"))  # 没人在等、欠着：排推送的短任务
+        line_receipt.wake("k1")  # 没人在等、欠着：排推送的短任务
+        frappe.db.commit()
         self.assertEqual(ENQUEUED[-1][0], "pearnly_core.line_ui.receipt.resume_owed")
         line_receipt.resume_owed("k1")  # 还没结论：欠条留着
         self.assertEqual(LINE.pushed, [])
@@ -370,7 +445,10 @@ class LineReceiptTest(unittest.TestCase):
         line_receipt.resume_owed("k2")  # 成功：不推，销账
         self.assertEqual(len(LINE.pushed), 1)
         self.assertFalse(line_receipt.owes("k2"))
-        self.assertFalse(line_receipt.wake("k2"))
+        ENQUEUED.clear()
+        line_receipt.wake("k2")
+        frappe.db.commit()
+        self.assertEqual(ENQUEUED, [])
 
     def test_no_debt_without_an_owed_function_or_when_the_result_came_in_time(self):
         line_receipt.start("k", "U1", "tok-1", FALLBACK, resume="product.resume")
@@ -395,7 +473,9 @@ class LineReceiptTest(unittest.TestCase):
         RESUMERS["product.owed"] = lambda name: RESULT
         line_receipt.start("k", "U1", "tok-1", FALLBACK, resume="product.resume", owed="product.owed",
                            args={"name": "RC-1"})
-        self.assertTrue(line_receipt.wake("k"))
+        line_receipt.wake("k")
+        frappe.db.commit()
+        self.assertEqual(len(ENQUEUED), 1)
         self.timers.fire()
         line_receipt.resume("k")
         self.assertEqual(LINE.sent, [("tok-1", FALLBACK)])
@@ -537,6 +617,23 @@ class ProcessWordsGuard(unittest.TestCase):
             for name in names:
                 with self.subTest(file=relative, function=name):
                     self.assertTrue(found[name]["starts"], "要等结果的入口经 line_receipt.start 发三个点、记待回、起计时")
+
+    def test_every_wait_looks_again_after_it_is_noted(self):
+        """D-198：登记了 ``resume`` 的 ``line_receipt.start``（结果由别处落库叫醒），同一个函数里必须接 ``line_receipt.recheck``；只登记不再看，
+        结果落在登记前后那一刻就两头错过。没有 ``resume`` 的（识别、DMS：结果由自己排的任务直接回）不需要。"""
+        calls = lambda node, name: [call for call in ast.walk(node) if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)  # noqa: E731
+                                    and call.func.attr == name and ast.unparse(call.func.value) in ("line_receipt", "receipt", "_receipt()")]
+        seen = set()
+        for path in sorted((ROOT / "apps").glob("**/*.py")):
+            if path.name.startswith("test_") or "receipt" not in (text := path.read_text(encoding="utf-8")):
+                continue
+            for function in ast.walk(ast.parse(text)):
+                if isinstance(function, ast.FunctionDef) and any(
+                        keyword.arg == "resume" for call in calls(function, "start") for keyword in call.keywords):
+                    seen.add(function.name)
+                    with self.subTest(file=str(path.relative_to(ROOT)), function=function.name):
+                        self.assertTrue(calls(function, "recheck"), "登记等待之后要接 line_receipt.recheck")
+        self.assertLessEqual({"_await", "_await_result", "_withdraw_reply", "_wait_read", "reply", "_wait_accounts"}, seen)
 
     def test_the_guard_sees_a_process_word_replied_at_once(self):
         """守门自己的反例：webhook 里当场回「录入中」会被认出来。"""

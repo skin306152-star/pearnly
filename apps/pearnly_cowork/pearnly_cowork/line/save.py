@@ -179,10 +179,16 @@ def reply(name, reply_token, cancel=False, ask=True, before=None):
     if not started:
         line.reply(reply_token, fallback)
         return
-    if not result.get("wait"):
-        now = _outcome(name)  # 交单到这里之间回执已经到了：当场回结果
-        if now:
-            line_receipt.settle(key(name), _asked_or(name, _line_user(), now))
+    if result.get("wait"):
+        line_receipt.recheck(key(name))  # 判「在等科目表」到登记之间可能已经读好了：续办（:func:`resume`）自己判
+        return
+
+    def arrived():
+        """交单到这里之间回执已经到了：当场回结果。"""
+        now = _outcome(name)
+        return _asked_or(name, _line_user(), now) if now else None
+
+    line_receipt.recheck(key(name), arrived)
 
 
 def _asked(name, reply_token) -> bool:

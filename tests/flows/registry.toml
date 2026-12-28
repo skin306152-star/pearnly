@@ -5030,6 +5030,38 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.line.wake-race"
+title = "ERP LINE 保存后立刻有结论的单当场回结果，不干等到第 55 秒的「录入中」（12-28 D-198；真库两条连接，不连 LINE、不连 MR.ERP）"
+module = "scripts/flows/line_wake_race.py"
+product = "erp"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_core/pearnly_core/line_ui/receipt.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/handlers.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/pending.py",
+]
+
+[[flow]]
+id = "erp.line.collection-wake"
+title = "ERP LINE 收款放行、撤回、等读取：结论一到当场回，不干等到兜底（12-28 D-198 同类；真库两条连接，不连 LINE、不连账本）"
+module = "scripts/flows/erp_line_collection_wake.py"
+product = "erp"
+start = "/desk/pearnly-collections"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_core/pearnly_core/line_ui/receipt.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_collection.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/push.py",
+]
+
+[[flow]]
 id = "erp.line.mrerp-held-choice"
 title = "ERP LINE 保存后推 MR.ERP 停在要选导入菜单：题直接在 LINE 里问出来，答完接着写（12-27 D-142；不连 LINE、不连 MR.ERP）"
 module = "scripts/flows/line_mrerp_held_choice.py"
@@ -5078,6 +5110,21 @@ covers = [
   "apps/pearnly_core/pearnly_core/write_precheck/line_backend.py",
   "apps/pearnly_core/pearnly_core/write_precheck/api.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+]
+
+[[flow]]
+id = "cowork.line.wake-race"
+title = "Cowork LINE 保存后立刻有结论的单当场回结果，不干等到第 55 秒的「录入中」（12-28 D-198；真库两条连接，不连 LINE、不连 MR.ERP）"
+module = "scripts/flows/line_wake_race.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_core/pearnly_core/line_ui/receipt.py",
+  "apps/pearnly_cowork/pearnly_cowork/line/save.py",
 ]
 
 [[flow]]

@@ -223,10 +223,16 @@ def _await(doc, reply_token, created="", then=()):
     if not started:
         line_out.reply(reply_token, fallback)
         return []
-    message = line_cards.result(doc, name=name)  # 交单到这里之间回执已经到了：当场回结果（停在「要人选」的接着问）
-    if message is not None:
+
+    def arrived():
+        """交单到这里之间回执已经到了：当场回结果（停在「要人选」的接着问）。"""
+        message = line_cards.result(doc, name=name)
+        if message is None:
+            return None
         doc.reload()  # 提交刚把单据名记到这张上
-        line_receipt.settle(key, [*line_cards.asked_or(doc, message, getattr(frappe.local, line_out.USER, None)), *then])
+        return [*line_cards.asked_or(doc, message, getattr(frappe.local, line_out.USER, None)), *then]
+
+    line_receipt.recheck(key, arrived)
     return []
 
 
