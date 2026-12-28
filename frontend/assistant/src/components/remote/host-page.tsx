@@ -32,8 +32,6 @@ export function RemoteHost() {
   const [failed, setFailed] = useState("");
   /** 点了「启用」、本机还没说走到哪一步。停用时不算，免得卸载完那一下显示成正在下载。 */
   const [starting, setStarting] = useState(false);
-  /** 已经有账号添加过以后，二维码收起来，要再给别的账号扫时点开；值是点开时已有几个账号，多出一个就自己收起。 */
-  const [codeAt, setCodeAt] = useState(-1);
   /** 本机或站点的状态取不到：说原因，给「重试」。refused = 站点拒收（这台电脑还没连上），另给「连接」。 */
   const [unread, setUnread] = useState<{ text: string; refused: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,7 +54,7 @@ export function RemoteHost() {
         // 站点记着这台、本机的密钥却丢了：手机上会一直是离线。重新登记一次，绑过的手机不受影响
         if (known.own && !(await hostState(found)).sites?.includes(location.origin) && (await hostJoin(found))) known = await hostSite();
         setSite(known);
-      }
+      } else if (now.status === "off") setSite(null); // 停用时站点上的绑定都删了：再启用时不先显示原来那些账号
       setUnread(null);
     } catch (e) { reportCaught(e, "remote");
       setUnread({ text: remoteError(e), refused: e instanceof SiteError });
@@ -105,7 +103,10 @@ export function RemoteHost() {
 
   const on = local?.status === "on" || local?.status === "stopped";
   const linked = site?.accounts.length ?? 0;
-  const showCode = !linked || codeAt === linked;
+  /** 已经有账号添加过以后，二维码收起来，要再给别的账号扫时点开；账号一有增减就自己收起。 */
+  const [codeOpen, setCodeOpen] = useState(false);
+  useEffect(() => setCodeOpen(false), [linked]);
+  const showCode = !linked || codeOpen;
   const active = local?.active ? { label: local.active.phone, person: site?.active?.person ?? "" } : null;
   return (
     <div data-slot="cc-remote-here" className="mb-(--cc-space-40)">
@@ -150,7 +151,7 @@ export function RemoteHost() {
             <Card slot="cc-remote-ready" icon={linked ? <MonitorSmartphoneIcon /> : <QrCodeIcon />}
               title={linked ? <span className="cc-status-line" data-status="online"><span className="cc-status-dot" />{rc.ready}</span> : rc.scanWithPhone}
               fact={showCode && rc.scanPath}
-              action={!!linked && <Button variant="outline" aria-expanded={showCode} onClick={() => setCodeAt(showCode ? -1 : linked)}>{showCode ? rc.hideCode : rc.showCode}</Button>}>
+              action={!!linked && <Button variant="outline" aria-expanded={showCode} onClick={() => setCodeOpen(!codeOpen)}>{showCode ? rc.hideCode : rc.showCode}</Button>}>
               {showCode && <LinkCode linked={linked} onWait={reload} />}
             </Card>
           )}

@@ -82,7 +82,7 @@ def steps(params, camera_code=None):
          "const page=await until(()=>button('进入桌面')&&document.querySelector('[data-slot=\"cc-remote-computer\"]')); if(!page) return {error:'not linked: '+document.body.innerText.slice(0,200)}; "
          "const online=page.innerText.includes('在线'), clean=!location.hash.includes('bind='); "
          "press([...document.querySelectorAll('[data-slot=\"cc-remote-computer\"] button[aria-label=\"更多\"]')].find(shown)); press(await until(()=>button('重命名'))); "
-         "const field=await until(()=>document.querySelector('.cc-remote-naming input')); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'บัญชี ชั้น 2'); field.dispatchEvent(new Event('input',{bubbles:true})); "
+         "const field=await until(()=>document.querySelector('[data-slot=\"cc-remote-naming\"] input')); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'บัญชี ชั้น 2'); field.dispatchEvent(new Event('input',{bubbles:true})); "
          "press(await until(()=>{const b=button('保存'); return b&&!b.disabled&&b;})); return {online,clean,renamed:!!await until(()=>[...document.querySelectorAll('h1')].some(e=>e.innerText.includes('บัญชี ชั้น 2')))};"},
         {"name": "电脑没启用：说原因", "js": PHONE + head + COMPUTER +
          "press(button('进入桌面')); const asked=await answer(async()=>({ok:false,code:'remote_off'})); "
