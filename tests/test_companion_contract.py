@@ -758,7 +758,11 @@ class WriteCheck(unittest.TestCase):
         # 写单之前、账套写者锁在手时查，查到认不清的不写、另回这一种
         handle = method_source_of(COMPANION / "worker.py", "_handle_dbf_task")
         self.assertIn("done, left = shared_write.settle_task(task_journal.key_of(task), st.account_dir)", handle)
-        self.assertIn("if done is None and left is None:\n                res, glbal_unmarked = _quick_retry(write_once, task.id)", handle)
+        # 写只在这道门里面：查清了（没写过、没有认不清的）才写；门里先清掉线程上「没核成」的标记，写完取走它（D-193）
+        self.assertIn("if done is None and left is None:\n                shared_write.take_unread()\n"
+                      "                res, glbal_unmarked = _quick_retry(write_once, task.id)\n"
+                      "                if shared_write.take_unread() and res.ok:", handle)
+        self.assertEqual(handle.count("_quick_retry("), 1)
         self.assertLess(handle.index("return _ack_maybe_written(qc, task, left, payload, lang)"),
                         handle.index("return _ack_already_written(qc, task, done)", handle.index("except Exception as exc")))
         for why in common.DIRECT_MAYBE_WRITTEN_WHYS:
@@ -2374,7 +2378,7 @@ class ReceiptContract(unittest.TestCase):
         而且每一个都在动账套之前就定了：拒绝发生在写前探占用（``account_lock.exclusive_tables``，12-03 照写：只拦独占打开）之前的检查里，生成操作清单时（``_ops``
         里取单号）抛的拒绝走写入失败的码（``_error_code`` 只认 ``_WriteError``），不会被当成「写前就拒」。
         「写前可恢复」12-03 起由撤销日志承担（共享增量写，不再整表备份）：探占用之后才 ``W.apply``，读回不符按撤销日志
-        ``applied.rollback()``；``shared_write._apply_with_runner`` 把撤销日志文件交给 runner 的 APPLY，被打断时按同一份日志 UNDO。"""
+        撤回（``shared_write.undo``：``applied.rollback()``，被 Express 占着没撤完的等放开再撤完，与别的直写同一处）；``shared_write._apply_with_runner`` 把撤销日志文件交给 runner 的 APPLY，被打断时按同一份日志 UNDO。"""
         erp = module_constants(ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/collection/contracts.py")
         refusals = module_constants(COMPANION / "dbf_receipt.py")
         cc_codes = {refusals[name] for name in ("ERR_ALREADY_COLLECTED", "ERR_INVOICE_NOT_FOUND", "ERR_RECEIPT_TYPE",
@@ -2385,7 +2389,10 @@ class ReceiptContract(unittest.TestCase):
         write = method_source_of(COMPANION / "dbf_receipt.py", "write_receipt")
         backup = write.index("account_lock.exclusive_tables(")
         self.assertLess(backup, write.index("W.apply("))
-        self.assertIn("applied.rollback()", write[write.index("W.apply("):])
+        written = write[write.index("W.apply("):]
+        self.assertIn("W.read_back(account_dir, W.tables(ops), check)", written)
+        self.assertEqual(written.count("undone = W.undo(applied, account_dir, W.tables(ops))"), 2)   # 撞号、读回不符两处都撤
+        self.assertIn("return applied.rollback() or finish_undo(", method_source_of(COMPANION / "shared_write.py", "undo"))
         apply = method_source_of(COMPANION / "shared_write.py", "_apply_with_runner")
         self.assertIn("'APPLY'", apply)
         self.assertIn("str(undo)", apply)
