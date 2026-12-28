@@ -42,6 +42,9 @@ class Row(dict):
     def __setattr__(self, key, value):
         self[key] = value
 
+    def set(self, key, value):
+        self[key] = value
+
 
 class Throw(Exception):
     pass
@@ -1976,8 +1979,9 @@ class HandsInByBatches(Base):
         self.assertEqual(asked, self.ids[200:220])
         self.assertEqual({row.reason for row in self.rows_of().values() if row.state == "not_done"}, {tasks.STOPPED_REASON})
 
-    def stopped_while_handing_back(self, act):
-        """D-223：``act`` 交回去的途中（产品提交、放开了任务行）用户点停止，保存撞上、整笔重来。回停止之后又交给产品的单。"""
+    def stopped_while_handing_back(self, act, status=None, breaks=False):
+        """D-223：``act`` 交回去的途中（产品提交、放开了任务行）用户点停止，保存撞上、整笔重来。回停止之后又交给产品的单。
+        ``status``：点停止那一刻库里任务的状态（交完才存，库里还是交之前的）；``breaks``：产品交到一半自己撞死锁抛出。"""
         STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
         taken, state, after = [], {}, []
         STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": (taken.extend(ids) if state else None) or {i: "withdrawn" for i in ids}
@@ -1986,11 +1990,17 @@ class HandsInByBatches(Base):
             if state:
                 after.extend(ids)
             else:
-                state["on"] = True
+                state["on"], doc = True, frappe.get_doc(tasks.DOCTYPE, self.task)
+                doc.status = status or doc.status
+                doc.documents[:] = [row for row in doc.documents if row.doc_id in self.ids[:3]]   # 新交的行还没存下
                 tasks.push_control(self.task, tasks.STOP, [])
-                rows, doc = self.mark(), frappe.get_doc(tasks.DOCTYPE, self.task)
+                taken.clear()
+                rows = self.mark()
                 kept = {key: doc.get(key) for key in ("status", "stopping_at", "controls", "finished_at")}   # 停止存下的，回滚后读到的就是它
                 state["back"] = lambda: (rows(), doc.update(kept))
+                if breaks:
+                    state.pop("back")()
+                    raise frappe.QueryDeadlockError("1213")
             return [{"doc_id": i, "status": "sent"} for i in ids]
 
         STATE["attrs"]["p.submit"] = stopping
@@ -2004,8 +2014,63 @@ class HandsInByBatches(Base):
             return save(doc)
 
         with mock.patch.object(tasks, "_save", collide), mock.patch("pearnly_core.transaction.conflicts.time.sleep", lambda seconds: None):
-            act()
+            self.said = act()
         return after, taken
+
+    def choosing(self, *doc_ids):
+        api.hand_in("CO-1", self.task, self.ids[:3])
+        for doc_id in doc_ids:
+            self.rows_of()[doc_id].state, self.rows_of()[doc_id].reason = "not_done", "choice_needed:item"
+
+    def test_a_stop_is_kept_when_the_stored_task_still_waits_for_the_person(self):
+        # 独立审查：库里任务还是「需要处理」，停止被直接作罢，照样全交
+        self.choosing(*self.ids[:3])
+        after, taken = self.stopped_while_handing_back(lambda: api.hand_in("CO-1", self.task, self.ids[:3]), status="attention")
+        self.assertEqual((after, sorted(taken), self.said["results"], self.said["status"]), ([], self.ids[:3], [], api.NOTHING_HANDED_IN))
+        self.assertEqual({item["reason"] for item in self.said["skipped"]}, {"stopped"})
+        self.assertEqual(frappe.get_doc(tasks.DOCTYPE, self.task).status, "attention")
+
+    def test_what_was_handed_in_before_the_product_broke_off_is_taken_back(self):
+        # 独立审查：产品逐张提交，第二张撞死锁整个抛出，第一张已交上却没人记得
+        self.choosing("D0000", "D0001")
+        given = [{"kind": "x", "subject": "s", "value": "1"}]
+        after, taken = self.stopped_while_handing_back(lambda: api.task_answer_many(self.task, {"D0000": given, "D0001": given}), breaks=True)
+        self.assertEqual((after, set(taken) >= {"D0000", "D0001"}), ([], True))
+        self.assertEqual({self.rows_of()[i].reason for i in self.ids[:2]}, {tasks.STOPPED_REASON})
+
+    def test_continue_takes_back_the_ones_waiting_for_the_computer_too(self):
+        self.choosing()
+        first, second, third = (self.rows_of()[i] for i in self.ids[:3])
+        first.state, first.reason, first.done_at = "not_done", tasks.STOPPED_REASON, "2026-01-01 00:00:00"
+        second.state, second.reason, second.queued_at = "queued", tasks.WAITING_FOR_CC, "2026-01-02 00:00:00"
+        third.state = "saved"
+        after, taken = self.stopped_while_handing_back(lambda: api.task_resume(self.task))
+        self.assertIn("D0001", taken)
+        self.assertNotIn("D0001", after)
+
+    def test_a_document_added_and_stopped_keeps_what_the_card_shows(self):
+        self.choosing()
+        STATE["attrs"]["p.status"] = lambda company, ids: [{"doc_id": i, "state": "queued", "ref": "R-" + i} for i in ids]
+        after, _taken = self.stopped_while_handing_back(lambda: api.hand_in("CO-1", self.task, ["D0005"]))
+        row = self.rows_of()["D0005"]
+        self.assertEqual((after, row.reason, row.ref, bool(row.doc_group)), ([], tasks.STOPPED_REASON, "R-D0005", True))
+
+    def test_a_stop_during_the_first_hand_in_takes_everything_back(self):
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        taken, submit = [], STATE["attrs"]["p.submit"]
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": taken.extend(ids) or {i: "withdrawn" for i in ids}
+        STATE["attrs"]["p.submit"] = lambda *args: (tasks.push_control(self.task, tasks.STOP, []), submit(*args))[1]
+        out = api.hand_in("CO-1", self.task, self.ids)
+        self.assertEqual((out["results"], out["status"], set(taken)), ([], api.NOTHING_HANDED_IN, set(self.ids)))
+        self.assertEqual({row.reason for row in self.rows_of().values()}, {tasks.STOPPED_REASON})
+        STATE["attrs"]["p.submit"] = submit
+        self.assertTrue(api.hand_in("CO-1", self.task, self.ids[:2])["results"])   # 之后再写照交
+
+    def test_a_stop_while_preparing_does_not_hold_back_a_later_start(self):
+        tasks.push_control(self.task, tasks.STOP, [])
+        frappe.get_doc(tasks.DOCTYPE, self.task).stopping_at = "2026-01-01 00:00:00"
+        self.assertTrue(api.hand_in("CO-1", self.task, self.ids[:2])["results"])
+        self.assertFalse(frappe.get_doc(tasks.DOCTYPE, self.task).stopping_at)
 
     def test_a_stop_while_documents_are_handed_back_is_kept(self):
         given = [{"kind": "x", "subject": "s", "value": "1"}]

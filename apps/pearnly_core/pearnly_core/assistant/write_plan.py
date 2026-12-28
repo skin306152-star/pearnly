@@ -104,11 +104,11 @@ OPERATOR_START_NOTE = "Handed to the computer that enters them; progress shows i
 # 交过一次的任务再开始（`express_operator.tasks.rehand`）：有的单没交（在排 / 已入账 / 结果不明 / 不在这个任务里），原因逐张在
 # handed.skipped；一张都没交时 handed.status 是 nothing_handed_in，不是笼统的「请求无效」（11-30 云端真机循环）
 OPERATOR_SKIPPED_NOTE = ("Some documents were not handed in again (handed.skipped, with a reason each: already_queued, "
-                         "already_entered, last_write_result_unknown, skipped, cancelled, not_in_task, not_waiting): tell the "
+                         "already_entered, last_write_result_unknown, skipped, cancelled, not_in_task, not_waiting, stopped = the user stopped): tell the "
                          "user which and why in plain words.")
 OPERATOR_NOTHING_HANDED_NOTE = ("Nothing was handed in: every document was left out, with a reason each in handed.skipped "
                                 "(already_queued, already_entered, last_write_result_unknown, skipped, cancelled, not_in_task, "
-                                "not_waiting). Tell the user exactly that in plain words; do not say it failed for an unknown "
+                                "not_waiting, stopped = the user stopped). Tell the user exactly that in plain words; do not say it failed for an unknown "
                                 "reason and do not make the same plan again.")
 # 交单了但任务主人此刻没有能写的电脑（未连接 / 够不到账套 / 只有同事的在线 / 关着）：不说「已交给电脑」，照这句告诉用户（11-16 H 组）
 OPERATOR_NO_COMPUTER_NOTE = ("Queued, but no computer of the user can enter them now: {reason}. Tell the user exactly that in "

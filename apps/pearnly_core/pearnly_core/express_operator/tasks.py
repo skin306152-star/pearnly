@@ -296,8 +296,8 @@ def delete(name) -> dict:
     return {"deleted": doc.name}
 
 
-def attach(name, results, groups=None, computer: str = "", start_at=None, again=(), ledger="") -> dict:
-    """``ledger``：交的时候是哪本账套（`book_change`）。``again``：这次放行「再写一次」的单，记在任务上（:func:`_approve`）。开始交单后：记下交了哪几张（各自交单结论）、执行电脑与开始时刻，状态转「等电脑空闲」。站点当场没收的单记「未完成」带原因。"""
+def attach(name, results, groups=None, computer: str = "", start_at=None, again=(), ledger="", since=None) -> dict:
+    """``since``：这次是什么时候开始交的，之后点过停止的收回来（D-223）。``ledger``：交的时候是哪本账套（`book_change`）。``again``：这次放行「再写一次」的单，记在任务上（:func:`_approve`）。开始交单后：记下交了哪几张（各自交单结论）、执行电脑与开始时刻，状态转「等电脑空闲」。站点当场没收的单记「未完成」带原因。"""
     doc = _own(name, for_update=True)
     groups = groups or {}
     rows = []
@@ -317,6 +317,15 @@ def attach(name, results, groups=None, computer: str = "", start_at=None, again=
     doc.start_at = start_at or None
     doc.started_at = now_datetime()
     doc.status = "queued" if any(row["state"] == "queued" for row in rows) else "attention"
+    if since and doc.get("stopping_at") and _moment(doc.stopping_at) >= _moment(since):
+        for row in doc.get("documents") or []:
+            if row.state == "queued":
+                row.state, row.reason = "not_done", STOPPED_REASON
+        _reclaim(doc, _out({str(item.get("doc_id") or ""): item for item in results or []}),
+                 {str(item.get("doc_id") or "") for item in results or [] if str(item.get("status") or "") in (WAITING_FOR_CC, HANDING_IN)})
+        _finish(doc)
+    else:
+        doc.stopping_at = None  # 准备时点的停止是停那一轮对话，与这次交单无关
     _save(doc)
     _take_over(doc, {str(item.get("doc_id") or "") for item in results or [] if str(item.get("status") or "") not in ALREADY} - {""})
     return view(doc)
@@ -617,9 +626,12 @@ def push_control(name, action: str, doc_ids) -> dict:
     doc = _own(name, for_update=True)
     _require_company(doc.company)
     if action == STOP:
-        # 只有交出去还在排、在录的任务能停（停止不针对单据，记一条空单号的）
+        # 停止不针对单据，记一条空单号的。任务此刻没有在排、在录的（准备中、需要处理）：可能正在交（`_start`、:func:`rehand`、作答，交完才存），
+        # 只记下时刻，交的那一趟存的时候撞上、照它收回（D-223 独立审查：原来直接作罢，照样全交）
         if doc.status not in ("queued", "running"):
-            frappe.throw(_("Invalid request"))
+            doc.stopping_at = now_datetime()
+            _save(doc)
+            return {"queued": [], "computer": doc.computer or ""}
         wanted = [""]
         doc.controls = ""  # 之前交代的跳过 / 重做作罢：留着的重做会在电脑上线后把刚撤回的单又交出去
         doc.stopping_at = now_datetime()  # 手上这张录完才停：对话当场显示正在停止（12-23 D-27），再交、收尾就不看它了。当场就停了的也记：正在交回去的那一趟靠它认（:func:`stopped_since`）
@@ -660,8 +672,12 @@ def push_control(name, action: str, doc_ids) -> dict:
         from pearnly_core.express_operator import api
 
         frappe.db.commit()
-        if lapsed or api._fresh(redo, name, back, passed={}) is None:
+        seen = None if lapsed else api._fresh(redo, name, back, passed={})
+        if seen is None:
             added = sent   # 任务已失效：没交，不说已排上
+        else:  # 交的途中又点了停止的，不说已排上
+            halted = {row["doc_id"] for row in seen["documents"] if row["reason"] == STOPPED_REASON}
+            added = [item for item in added if item["doc_id"] not in halted]
     return {"queued": added, "computer": doc.computer or "",
             **({"already_entered": [{"doc_id": row.doc_id, "docnum": row.docnum or ""} for row in entered]} if entered else {})}
 
@@ -956,12 +972,15 @@ def _hand_over(doc, rows, fresh, book, answers, again, by, more, sent, idle) -> 
     batch.update(_mates(doc, again))
     # 重交在页面（继续 / 中途作答）或后台（收尾）里发生，不在工具调用里：进任务的对话再交，与开始卡出题、写入计划判定同一口径
     # （否则按网页口径重新准备，开始卡上答的收入科目等引导口径的答案被连接默认值顶掉）
+    before = set(sent or ())
+    if sent is not None:  # 先记下再交：产品逐张提交，中途撞冲突整个抛出时，前几张已经交上了（:func:`_reclaim` 都去撤一遍，没交上的产品回「已撤」）
+        sent.update(row.doc_id for row in rows)
     with guided.within(doc.session_id or ""):
         results = {str(r.get("doc_id")): r for r in products.submit(doc.company, [row.doc_id for row in rows], batch,
                                                                     doc.computer or "", {row.doc_id: given[row.doc_id] for row in rows if given[row.doc_id]
                                                                                          or row.doc_id in (answers or {})})}
     if sent is not None:
-        sent.update(_out(results))
+        sent.difference_update({row.doc_id for row in rows} - before - _out(results))
     if idle is not None:
         idle.update(_idle(results))
     doc.computer = computer_of(results.values()) or doc.computer  # 原来那台已够不到这本账时产品会改钉，跟着记
@@ -1273,6 +1292,8 @@ def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None, book=Non
         else:
             skipped.append(_rehand_skip(row))
     if handed:
+        if passed is not None:  # 任务外新交的几行还没存下，停下重来时要照原样补回
+            passed["rows"] = {row.doc_id: {"doc_group": row.doc_group, "handed_ledger": str(book or "")} for row in handed if row.doc_id in fresh}
         _resubmit(doc, handed, {row.doc_id: list(answers.get(row.doc_id) or []) for row in handed}, again, by=WRITE, book=book, **_through(passed))
         _name_rows(doc, [row for row in handed if row.doc_id in fresh])  # 新交进来的行：单号与对方（同首次交单）
         # 交的时候才知道已写成的：同上面的「已入账」一样转述，不说成没录成
@@ -1299,12 +1320,25 @@ def stopped_since(doc, passed) -> bool:
     if not doc.get("stopping_at") or _moment(doc.stopping_at) < _moment(passed["at"]):
         return False
     rows = {row.doc_id: row for row in doc.get("documents") or []}
-    for doc_id in sorted({*passed["sent"], *passed["idle"]}):
-        row = rows.get(doc_id) or doc.append("documents", {"doc_id": doc_id, "state": "not_done", "reason": ""})  # 第一遍新加的行没存下
-        if row.state != "saved":
+    lost = [doc.append("documents", {"doc_id": doc_id, "state": "not_done", "reason": "", **kept})
+            for doc_id, kept in (passed.get("rows") or {}).items() if doc_id not in rows]
+    _name_rows(doc, lost)
+    for doc_id in sorted({*passed["sent"], *passed["idle"], *(row.doc_id for row in lost)}):
+        row = rows.get(doc_id) or next((row for row in lost if row.doc_id == doc_id), None)
+        if row is not None and row.state != "saved":
             row.state, row.reason = "not_done", STOPPED_REASON
     _reclaim(doc, passed["sent"], passed["idle"])
     return True
+
+
+def told(seen, doc_ids) -> tuple:
+    """停下以后这几张各怎样（``seen``：:func:`view`）：``(还在电脑手里的结果行, 其余 [{doc_id, reason}])``。"""
+    rows = {row["doc_id"]: row for row in seen.get("documents") or []}
+    going = [doc_id for doc_id in doc_ids if (rows.get(doc_id) or {}).get("state") in OPEN_STATES]
+    rest = [rows.get(doc_id) or {} for doc_id in doc_ids if doc_id not in going]
+    return [{"doc_id": doc_id, "status": "queued"} for doc_id in going], [
+        {"doc_id": doc_id, "reason": "already_entered", "docnum": row.get("docnum") or ""} if row.get("state") == "saved" else {"doc_id": doc_id, "reason": "stopped"}
+        for doc_id, row in zip([doc_id for doc_id in doc_ids if doc_id not in going], rest)]
 
 
 def _through(passed) -> dict:
@@ -1492,7 +1526,7 @@ def resume(name, passed=None) -> dict:
         return _expired_view(doc)
     if stopped_since(doc, passed):
         return _closed(doc)
-    _conclude(doc)
+    _conclude(doc, **_through(passed))
     rows = [row for row in doc.get("documents") or [] if row.state == "not_done" and _batch_stopped(row.reason)]
     halted = max((str(row.done_at or "") for row in rows), default="")
     handed = halted and any(row.state in OPEN_STATES and str(row.queued_at or "") > halted for row in doc.get("documents") or [])

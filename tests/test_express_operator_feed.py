@@ -1125,10 +1125,12 @@ class LifecycleTests(unittest.TestCase):
                 self.tasks.resume(name)
         self.assertEqual([call[2] for call in self.state["calls"] if call[0] == "submit"], [["H-1"]])
 
-    def test_stop_is_kept_only_while_the_task_is_queued_or_running(self):
+    def test_stop_is_handed_to_the_computer_only_while_the_task_is_queued_or_running(self):
         name = self.tasks.create("CO-1", "2026-10")["name"]
-        with self.assertRaises(_Throw):
-            self.tasks.push_control(name, "stop", [])  # 准备中没有可停的
+        # 准备中没有可停的：不交给电脑，只记下时刻——正在交的那一趟交完才存，靠它收回（D-223）
+        self.assertEqual(self.tasks.push_control(name, "stop", [])["queued"], [])
+        self.assertEqual(self.tasks.take_controls(name), [])
+        self.tick()
         self.tasks.attach(name, [{"doc_id": "H-1", "status": "sent"}], {}, "CCD-1", None)
         out = self.tasks.push_control(name, "stop", [])
         self.assertEqual(([(c["action"], c["doc_id"]) for c in out["queued"]], out["computer"]), ([("stop", "")], "CCD-1"))

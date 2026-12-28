@@ -6412,13 +6412,13 @@ class OperatorSessionTests(unittest.TestCase):
         with mock.patch.object(self.sessions, "owned", lambda sid, allow_archived=False: row):
             self.assertEqual(self.sessions.last_stop("op_task0001"), later)
 
-    def test_stop_records_a_task_control_while_queued_or_running(self):
+    def test_stop_reaches_the_task_whatever_its_stored_status(self):
         self.sessions.interrupt("op_task0001")
         self.assertEqual(self.stops, [("task0001", "stop", [])])
         self.assertEqual(self.api.method_calls, [])  # 没开过远端会话：不打断引擎
         self.task_status = "finished"
         self.sessions.interrupt("op_task0001")
-        self.assertEqual(len(self.stops), 1)
+        self.assertEqual(len(self.stops), 2)  # 库里的状态是交之前的：正在交的那一趟靠这一下收回（D-223）；没在交的只记个时刻
 
     def test_a_stop_that_meets_the_background_saving_the_task_is_tried_again(self):
         # 12-25：后台收尾正好在存同一个任务，这一下停止撞「记录已被改过」；原来直接报错、没停下
@@ -6437,7 +6437,7 @@ class OperatorSessionTests(unittest.TestCase):
         self.assertEqual((len(tried), self.stops), (2, [("task0001", "stop", [])]))
 
     def test_a_stop_that_meets_the_task_finishing_counts_as_stopped(self):
-        # 撞上的那次保存正好是最后一张录完、任务收尾：重来时任务已不在录，不再要停、也不报「请求无效」，后面的收尾照走
+        # 撞上的那次保存正好是最后一张录完、任务收尾：重来时任务已不在录，只记个时刻、不报「请求无效」，后面的收尾照走
         from pearnly_core.express_operator import tasks
 
         tried, ended = [], []
@@ -6445,12 +6445,13 @@ class OperatorSessionTests(unittest.TestCase):
         def push_control(name, action, ids):
             tried.append(name)
             self.task_status = "finished"
-            raise frappe.QueryDeadlockError("changed since it was read")
+            if len(tried) == 1:
+                raise frappe.QueryDeadlockError("changed since it was read")
 
         with mock.patch.object(tasks, "push_control", push_control), \
                 mock.patch.object(_guide_run, "end_open", lambda sid, reason, status="expired": ended.append(sid)):
             self.sessions.interrupt("op_task0001")
-        self.assertEqual((len(tried), ended), (1, ["op_task0001"]))
+        self.assertEqual((len(tried), ended), (2, ["op_task0001"]))
 
     def test_stop_halts_the_operator_task_first_then_ends_the_open_guide(self):
         # 主会话 11-16：点停止也结束开着的引导（卡读回已失效）；代录先停住，再结束引导，顺序不能反

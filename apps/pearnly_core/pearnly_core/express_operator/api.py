@@ -438,9 +438,8 @@ def _start(company, doc_ids, computer, start_at, answers, task, groups, again, a
             # 按单分流——没录成的在任务里带着答案重交（同任务内作答 / 重试），在排 / 在录 / 已入账 / 结果不明 / 不在任务里的跳过并给原因
             # 不在任务里、此刻仍在待录清单里的（开始前说过不录、后来同意现在录的，12-03）：作为新行交进同一任务
             if tasks.stopped_since(locked, admitted.setdefault("passed", {})):  # 交到一半用户点了停止：不再交
-                tasks._closed(locked)
-                return {"batch": locked.name, "results": [], "status": NOTHING_HANDED_IN,
-                        "skipped": [{"doc_id": doc_id, "reason": "stopped"} for doc_id in doc_ids]}
+                results, skipped = tasks.told(tasks._closed(locked), doc_ids)
+                return {"batch": locked.name, "results": results, "skipped": skipped, **({} if results else {"status": NOTHING_HANDED_IN})}
             known = {row.doc_id for row in locked.get("documents") or []}
             before = admitted.get("queued")
             if before is None:
@@ -465,6 +464,7 @@ def _start(company, doc_ids, computer, start_at, answers, task, groups, again, a
                 skipped = [item for item in skipped if item not in mine]
             return {"batch": locked.name, "results": results, "skipped": skipped,
                     **({} if results else {"status": NOTHING_HANDED_IN})}
+        admitted.setdefault("since", tasks.now_datetime())  # 之后点的停止都是对这一次的（`tasks.attach`）
         # 交哪些单由服务端按这家公司这个月的完整待录清单定（第 4 项，主会话 11-10：页面只交已加载的那几页，第 51 张起漏掉）；
         # 写入计划给的单是这份清单里用户同意写的那几张（`hand_in`），清单外的不交
         wanted = list(dict.fromkeys(doc_ids))
@@ -509,9 +509,15 @@ def _start(company, doc_ids, computer, start_at, answers, task, groups, again, a
         stuck = [str(item.get("doc_id")) for item in results if item.get("status") == tasks.WAITING_FOR_CC]
         if set(stuck) & set(batch["again"]):
             tasks.hold(str(task), stuck, None, batch["again"], admitted["book"])
-        tasks.attach(task, results, groups, computer,
-                     site_time.at(start_at) if float(start_at or 0) else None, again=batch["again"], ledger=str(admitted.get("book") or ""))
-        if later:
+        seen = tasks.attach(task, results, groups, computer, site_time.at(start_at) if float(start_at or 0) else None,
+                            again=batch["again"], ledger=str(admitted.get("book") or ""), since=admitted["since"])
+        halted = {row["doc_id"] for row in seen["documents"] if row["reason"] == tasks.STOPPED_REASON}
+        if halted:  # 交的途中点了停止：收回来的照实说，不说已交
+            results = [item for item in results if str(item.get("doc_id")) not in halted]
+            left += tasks.told(seen, [doc_id for doc_id in doc_ids if doc_id in halted])[1]
+            if not results:
+                return {"batch": batch["id"], "results": [], "status": NOTHING_HANDED_IN, "skipped": left}
+        elif later:
             tasks.hand_on(str(task), len(later))
     return {"batch": batch["id"], "results": results, **({"skipped": left} if left else {})}
 
