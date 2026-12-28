@@ -345,6 +345,7 @@ Download,Download
 Download CC Desktop,Download CC Desktop
 Draft,Draft
 Due Date,Due Date
+Duplicate document,Duplicate document
 Duplicate party reference,Duplicate party reference
 Duplicate skipped,Duplicate skipped
 ERP Admin,ERP Admin
@@ -1483,6 +1484,7 @@ guide.q.operator_form,Document menu
 guide.q.operator_month,Month
 guide.q.operator_other,Dated {month} · this conversation {period}
 guide.q.operator_resolve,Result unknown
+guide.q.operator_twin,Duplicate document
 guide.q.party,Counterparty
 guide.q.payment,Payment
 guide.q.posting_kind,Service or stock
@@ -1528,6 +1530,7 @@ guide.reason.operator_mrerp,Proxy entry is not yet available for MR.ERP account 
 guide.reason.operator_pos_day,Proxy entry is not yet available for POS daily totals
 guide.reason.operator_serial_units,Proxy entry is not yet available for documents tracked by unit
 guide.reason.read_failed,Data error
+guide.reason.same_ticket,Duplicate document
 guide.reason.undecided_items,Needs a choice
 guide.reason.unknown_document,Not found
 guide.reason.unsupported,Not supported

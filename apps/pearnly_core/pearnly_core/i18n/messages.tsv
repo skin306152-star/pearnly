@@ -1106,6 +1106,7 @@ Cash account	收付款科目	บัญชีรับจ่ายเงิน	�
 Month	月份	เดือน	月	guide.q.operator_month
 This month	本月	เดือนนี้	今月	guide.option.operator_month.stay
 Posted	已入账	บันทึกบัญชีแล้ว	記帳済み	guide.q.operator_again
+Duplicate document	重复单据	เอกสารซ้ำ	重複伝票	guide.q.operator_twin
 Skip	不入账	ไม่บันทึกบัญชี	記帳しない	guide.option.operator_again.skip
 Enter again	再写一次	บันทึกอีกครั้ง	もう一度入力	guide.option.operator_again.again
 Posted	已入账	บันทึกบัญชีแล้ว	記帳済み	guide.q.operator_again_all
@@ -1133,6 +1134,7 @@ VAT	税额	ภาษีมูลค่าเพิ่ม	税額	guide_missing_va
 Lines	明细	รายการ	明細	guide_missing_lines
 Needs a choice	待选择	ต้องเลือก	選択待ち	guide.reason.held
 Posted	已入账	บันทึกบัญชีแล้ว	記帳済み	guide.reason.already_entered
+Duplicate document	重复单据	เอกสารซ้ำ	重複伝票	guide.reason.same_ticket
 Result unknown	结果不明	ไม่ทราบผล	結果不明	guide.reason.last_write_result_unknown
 Waiting	等待	รอคิว	待機中	guide.reason.waiting_for_computer
 Not permitted	没有权限	ไม่ได้รับอนุญาต	権限がありません	guide.reason.not_permitted

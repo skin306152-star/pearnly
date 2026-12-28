@@ -4,6 +4,7 @@
 - 写账规则：这一批选的经 ``fixed`` 进来，「不记部门」载荷带 ``depcod_none`` 盖 24；码不在主档当没选；
 - 部门用法上报的净化；定时任务预设收「不记部门」；钩子只在推往同一份账套时给。
 """
+import json
 import importlib.util
 import pathlib
 import sys
@@ -37,7 +38,7 @@ WRITES = []
 FRAPPE = types.SimpleNamespace(db=types.SimpleNamespace(get_value=lambda doctype, name, fields, as_dict=False: ROWS.get(name),
                                                         set_value=lambda *args, **kwargs: WRITES.append(args)))
 TICKETS = {}
-STORAGE = types.SimpleNamespace(read=lambda name, for_update=False: TICKETS[name])
+STORAGE = types.SimpleNamespace(read=lambda name, for_update=False: TICKETS[name], parse=json.loads)
 B = _load("batch_fields_test", APP / "connections/batch_fields.py", {
     "frappe": FRAPPE,
     "pearnly_cowork.connections": types.SimpleNamespace(access=None, pool=POOL),
@@ -140,10 +141,16 @@ class LineSkip(unittest.TestCase):
 class Hook(unittest.TestCase):
     def test_batch_department_only_for_the_same_connection_and_account_set(self):
         ROWS["H1"] = types.SimpleNamespace(push_connection="C1", push_account_set=r"S:\69EXP\69SINCER",
-                                           push_department="SUTI", get=lambda key, default=None: "SUTI")
+                                           push_department="SUTI", get=lambda key, default=None: "SUTI" if key == "push_department" else None)
         self.assertEqual(D.fixed_for("H1", "C1", r"s:/69exp/69sincer/"), {"department": "SUTI"})
         self.assertEqual(D.fixed_for("H1", "C1", r"S:\69EXP\OTHER"), {})
         self.assertEqual(D.fixed_for("H1", "C2", r"S:\69EXP\69SINCER"), {})
+        # D-210：对话选的是 B、票上去向还是 A，部门是按 B 选的：推往 B 才用（几条连接上的几处都算），推往票上的 A 不用
+        places = json.dumps([["C1", r"S:\69EXP\B"], ["C9", r"Z:\B"]])
+        ROWS["H3"] = types.SimpleNamespace(push_connection="C1", push_account_set=r"S:\69EXP\A", push_department="SUTI",
+                                           get=lambda key, default=None: {"push_department": "SUTI", "push_department_book": places}.get(key))
+        self.assertEqual([D.fixed_for("H3", *place) for place in (("C1", r"s:/69exp/b/"), ("C9", r"Z:\B"), ("C1", r"S:\69EXP\A"), ("C2", r"S:\69EXP\B"))],
+                         [{"department": "SUTI"}, {"department": "SUTI"}, {}, {}])
         ROWS["H2"] = None
         self.assertEqual(D.fixed_for("H2", "C1", r"S:\69EXP\69SINCER"), {})
 
@@ -170,7 +177,7 @@ class SubmitPickAccount(unittest.TestCase):
         self.assertEqual(WRITES[0][2]["push_account_set"], self.SET)
         # 记上之后推往同一连接、同一账套时钩子按它给
         ROWS["N1"] = types.SimpleNamespace(push_connection="C1", push_account_set=self.SET, push_department="SUTI",
-                                           get=lambda key, default=None: "SUTI")
+                                           get=lambda key, default=None: "SUTI" if key == "push_department" else None)
         self.assertEqual(D.fixed_for("N1", "C1", self.SET), {"department": "SUTI"})
 
     def test_no_department_is_a_valid_choice_and_values_off_the_list_are_dropped(self):

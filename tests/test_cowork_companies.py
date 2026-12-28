@@ -2254,9 +2254,9 @@ class OperatorSourceTests(unittest.TestCase):
             __getattr__ = dict.get
         mine = _Rowd(name="h1", workspace="W1", invoice_no="IV69/00753", seller_tax="0105", buyer_tax="0107",
                             total_amount="286.76", push_connection="C1", push_account_set="k1")
-        twins = [_Rowd(name="h7", seller_tax="0105", buyer_tax="0107", total_amount="286.70",
+        twins = [_Rowd(last_push_status="success", name="h7", seller_tax="0105", buyer_tax="0107", total_amount="286.70",
                               push_connection="C1", push_account_set="k1", last_push_record="PR-7"),
-                 _Rowd(name="h9", seller_tax="0105", buyer_tax="0107", total_amount="286.760",
+                 _Rowd(last_push_status="success", name="h9", seller_tax="0105", buyer_tax="0107", total_amount="286.760",
                               push_connection="C1", push_account_set="k1", last_push_record="PR-9")]
         seen = []
 
@@ -2287,7 +2287,7 @@ class OperatorSourceTests(unittest.TestCase):
             self.pin = {"key": "", "places": [], "status": "needed"}  # 对话的账套还没定：不退回票上的去向去问
             self.assertEqual(module.written_twin("h1"), {})
         self.assertEqual((seen[0]["invoice_no"], seen[0]["last_push_status"], seen[0]["push_connection"]),
-                         ("IV69/00753", "success", ["in", ["C1"]]))
+                         ("IV69/00753", ["in", ["success", "pending", "manual"]], ["in", ["C1"]]))
 
     def test_the_same_ticket_is_not_written_twice_when_its_own_book_is_another_one(self):
         """独立审查 12-28（D-201 的后果）：同一张票已写进 B；再传一次、票上去向是 A，代录对话选的是 B——原来按 A 查不到，照写进 B 第二张，后面没有
@@ -2299,7 +2299,7 @@ class OperatorSourceTests(unittest.TestCase):
         mine = _Rowd(name="h2", workspace="W1", invoice_no="IV1", seller_tax="0105", buyer_tax="0107", total_amount="107",
                      push_connection="C1", push_account_set="A")
         written = _Rowd(name="h1", seller_tax="0105", buyer_tax="0107", total_amount="107", push_connection="C1", push_account_set="B",
-                        last_push_record="PR-1")
+                        last_push_record="PR-1", last_push_status="success")
         self.pin = {"key": "B", "places": [("C1", "B")]}
         with mock.patch.object(frappe.db, "get_value", lambda doctype, *a, **k: mine if doctype == module.HISTORY else "RR1", create=True), \
                 mock.patch.object(frappe, "get_all", lambda *a, **k: [written], create=True), \
@@ -2320,6 +2320,38 @@ class OperatorSourceTests(unittest.TestCase):
                                       {"h2": [{"kind": "account", "value": "5100"}]} if book == "A" else None)
                 self.assertEqual(out["status"], status)
         self.assertFalse([call for call in calls if call[0] == "save"])  # 对 A 本答的科目没记进 B 本
+
+    def test_the_same_ticket_still_queued_or_unknown_is_not_written_a_second_time(self):
+        """D-209：前一张还在排队 / 结果不明时，原来只认已写成的，后一张直接写出第二张。"""
+        module, calls = self.load()
+
+        class _Rowd(dict):
+            __getattr__ = dict.get
+        face = dict(invoice_no="IV1", seller_tax="0105", buyer_tax="0107", push_connection="C1", push_account_set="B")
+        mine = _Rowd(name="h2", workspace="W1", total_amount="107", **face)
+        other = _Rowd(name="h1", total_amount="107.00", last_push_record="PR-1", **face)
+        self.pin = {"key": "B", "places": [("C1", "B")]}
+        listed = lambda doctype, filters=None, **k: [other] if other.last_push_status in filters["last_push_status"][1] else []  # noqa: E731
+        with mock.patch.object(frappe.db, "get_value", lambda *a, **k: mine, create=True), \
+                mock.patch.object(frappe, "get_all", listed, create=True), \
+                mock.patch.object(module, "limit_of", lambda pages: ""), mock.patch.object(module, "_settle", lambda *a, **k: None):
+            for status, reason, said in (("pending", "", "already_queued"),
+                                         ("manual", "ERP_CONFIRMED_PUSH_RESULT_UNKNOWN", "last_write_result_unknown")):
+                other.update(last_push_status=status, last_push_reason=reason)
+                [out] = module.submit("CO1", ["h2"], {"id": "b1", "total": 1, "task": "T1"}, "CCD-1")
+                self.assertEqual((out["status"], out["reason"], [call for call in calls if call[0] == "push"]), ("written", said, []))
+                self.assertEqual(module.written("CO1", ["h2"]), [{"doc_id": "h2", "ref": "IV1", "docnum": "", "reason": said}])
+            other.update(last_push_status="pending", last_push_reason="")
+            seen = []
+            with mock.patch.object(frappe, "get_all", lambda doctype, filters=None, **k: seen.append(filters["name"]) or [], create=True):
+                module.submit("CO1", ["h2"], {"id": "b1", "total": 1, "task": "T1", "mates": {"h2": ["h1"]}}, "CCD-1")
+            self.assertEqual(seen[0], ["not in", ["h2", "h1"]])   # 人同意另写的那张不算另一张，别处写成的照旧拦
+            other.update(last_push_status="manual", last_push_reason="choice_needed")   # 停下等人选的不算：人不处理就不会写
+            self.assertEqual(module.written_twin("h2"), {})
+        with mock.patch.object(frappe, "get_all", lambda *a, **k: [_Rowd({**mine, "name": "a"}), _Rowd({**mine, "name": "b", "total_amount": "107.00"}),
+                                                                   _Rowd({**mine, "name": "c", "total_amount": "108"})], create=True):
+            keys = {name: row["key"] for name, row in module.tickets("CO1", ["a", "b", "c"]).items()}
+        self.assertEqual((keys["a"] == keys["b"], keys["a"] == keys["c"]), (True, False))
 
     def test_a_sale_without_a_declared_direction_is_named_and_grouped_as_a_sale(self):
         """Cowork 代录真模型场景第 6 次（11-09）：本公司开出的销售票截图没声明方向，资料区归进「采购」、对方写成卖方（本公司自己）。

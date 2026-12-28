@@ -87,6 +87,19 @@ class R2_5ReplayTests(_Ledger):
         self.assertNotIn(out.get("reason"), (write_scope.NOT_THIS_LEDGER, write_scope.NOT_THIS_COMPANY))
         self.assertEqual(self.submitted[0][5], T8)
 
+    def test_an_account_set_that_cannot_be_read_stops_instead_of_writing_where_the_ticket_pointed(self):
+        """D-216：对话选的是 T.8，交单那一刻账套名单读出错，原来退回票上的 T.9、写进没选的那本。直写与代录都停下，不写。"""
+        vars(self.doc).update(push_connection="EXP1", push_account_set=T9)
+        self.ledger = None
+        with mock.patch.object(write_scope, "_filed", base.REAL_FILED), \
+                mock.patch.object(write_scope.frappe.db, "get_value", lambda *a, **k: "CO-T", create=True):
+            self.assertEqual(self._pushed()["reason"], write_scope.LEDGER_NEEDED)
+            self.assertEqual(write_scope.aim(None, None, "EXP1", T9, company="CO-T", task="T1")["reason"], write_scope.LEDGER_NEEDED)
+        with mock.patch.object(write_scope, "_filed", base.REAL_FILED), \
+                mock.patch.object(write_scope.frappe.db, "get_value", lambda *a, **k: None, create=True):
+            self.assertIsNone(write_scope.aim(None, None, "EXP1", T9, company="CO-T", task="T1"))   # 任务没有对话的旧单照旧
+        self.assertEqual(self.submitted, [])
+
     def test_a_document_aimed_at_another_companys_book_is_not_retargeted(self):
         vars(self.doc).update(push_connection="EXP1", push_account_set=OTHER)
         out = self._pushed()

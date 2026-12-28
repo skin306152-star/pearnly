@@ -345,6 +345,10 @@ def precheck(company, doc_ids, again=()) -> dict:
         if job and jobs.unknown(job):
             documents.append(_unknown_check(doc_id, doctype, name, job))
             continue
+        twin = _bill_twin(company, doctype, name) if doc_id not in again else {}  # loop-query: 代录预检逐张判，一批有上限
+        if twin:
+            documents.append(_twin_row(doc_id, twin))
+            continue
         if _limit(doctype, name):  # loop-query: 代录预检逐张判（同下面的 menu_item），一批有上限
             documents.append(limits.blocked(doc_id, limits.SERIAL_UNITS))
             continue
@@ -364,34 +368,122 @@ UNDECIDED_LINES_TEXT = "Some lines have no product yet"
 TWIN_SCAN = 20
 
 
-def written_twin(company, direction, result, grand_total) -> dict:
-    """这条收单记录是不是已经写进 Express 的那张票（11-08 生产 Cowork：代录等着的单，其中几张又被直写写进了真账）：这家公司里
-    另一张票号相同、供应商税号相同、金额相同、已写进 Express 的采购单 → ``{doc, docnum, ref}``；没有回空。销售单上没有对方的票号
-    与税号，不判。``grand_total``：算这条记录合计的函数（同网页表单的算法，有同票号的单才算）。只读。"""
+def _amount(value):
     from decimal import Decimal, InvalidOperation
 
+    try:
+        return Decimal(str(value if value not in (None, "") else "x")).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def written_twin(company, direction, result, grand_total, itself=()) -> dict:
+    """这条收单记录是不是已经写进 Express 的那张票（11-08 生产 Cowork：代录等着的单，其中几张又被直写写进了真账）：这家公司里
+    另一张票号相同、供应商税号相同、金额相同、已写进 Express 的采购单 → ``{doc, docnum, ref}``；没有回空。另一张还在排队（含等电脑）、
+    或结果不明的也算（D-209：原来只认写成的，两张都写进去），没有单号、多带 ``reason``（`same_ticket`）。销售单上没有对方的票号
+    与税号，不判。``itself``：不算另一张的采购单（它自己、`same_ticket.mates`）。``grand_total``：算这条记录合计的函数（同网页表单的算法，有同票号的单才算）。只读。"""
     number = str(result.get("doc_no") or "").strip()
     if direction != "purchase" or not number:
         return {}
-
-    def amount(value):
-        try:
-            return Decimal(str(value if value not in (None, "") else "x")).quantize(Decimal("0.01"))
-        except (InvalidOperation, ValueError):
-            return None
-
-    found = frappe.get_all(push.PURCHASE, filters={"company": company, "doc_no": number,
-                                                   "ledger_state": ["in", [contracts.WRITTEN, contracts.MISMATCH,
-                                                                           contracts.HANDLED]]},
-                           fields=["name", "supplier_tax_id", "grand_total", "ledger_docnum"], limit_page_length=TWIN_SCAN)
-    tax = str(result.get("supplier_tax_id") or "").strip()
-    total = amount(grand_total()) if found else None
-    if total is None:
-        return {}
-    for other in found:
-        if str(other.supplier_tax_id or "").strip() == tax and amount(other.grand_total) == total:
-            return {"doc": other.name, "docnum": str(other.ledger_docnum or ""), "ref": number}
+    tax, total = str(result.get("supplier_tax_id") or "").strip(), None
+    for state, more in (([contracts.WRITTEN, contracts.MISMATCH, contracts.HANDLED], False), ([contracts.QUEUED, contracts.HELD], True)):
+        found = frappe.get_all(push.PURCHASE, filters={"company": company, "doc_no": number, "ledger_state": ["in", state],  # 作废了的当没录过（作废前已确认账本里那张不在了）
+                                                       "status": push.ready(push.PURCHASE)},  # loop-query: 两种状态各一次
+                               fields=["name", "supplier_tax_id", "grand_total", "ledger_docnum", "ledger_state", "ledger_reason"],
+                               limit_page_length=TWIN_SCAN)
+        for other in found:
+            if other.name in itself or str(other.supplier_tax_id or "").strip() != tax:
+                continue
+            reason = _unfinished(other) if more else ""
+            if more and not reason:
+                continue
+            total = _amount(grand_total()) if total is None else total
+            if total is None:
+                return {}
+            if _amount(other.grand_total) == total:
+                return {"doc": other.name, "docnum": str(other.ledger_docnum or ""), "ref": number, **({"reason": reason} if reason else {})}
     return {}
+
+
+def _unfinished(row) -> str:
+    """还没写完的采购单此刻怎样：会自己写的（排队、等电脑、对上仓就自动重排的）、结果不明；停下等人的回空（人不处理就不会写）。"""
+    from pearnly_core.express_operator import same_ticket
+
+    if contracts.result_unknown(row.ledger_state, row.ledger_reason):
+        return same_ticket.UNKNOWN
+    return same_ticket.QUEUED if row.ledger_state == contracts.QUEUED or str(row.ledger_reason or "") in (*contracts.POLL_REASONS, contracts.WAREHOUSE_UNMAPPED) else ""
+
+
+def _bill_twin(company, doctype, name, mates=()) -> dict:
+    """已经是采购单的这张，同一张票的另一张是不是写进去了 / 还在排（同 :func:`written_twin`，不算它自己）。"""
+    if doctype != push.PURCHASE:
+        return {}
+    row = frappe.db.get_value(doctype, name, ["doc_no", "supplier_tax_id", "grand_total"], as_dict=True)
+    return written_twin(company, "purchase", row, lambda: row.grand_total, itself=(name, *_bills_of(company, mates))) if row else {}
+
+
+def _bills_of(company, doc_ids) -> list:
+    """这几张代录单各自的采购单（还没提交的没有）。"""
+    out = []
+    for doc_id in doc_ids or ():
+        row = _intake(company, doc_id) if str(doc_id).startswith(INTAKE + ":") else None  # loop-query: 同一张票的另几张，一两张
+        found = _submitted(row) if row else _target(company, doc_id) if not str(doc_id).startswith(INTAKE + ":") else None  # loop-query: 同上
+        out += [found[1]] if found and found[0] == push.PURCHASE else []
+    return out
+
+
+def _twin_row(doc_id, twin) -> dict:
+    return {"doc_id": doc_id, "ref": twin["ref"], "state": "written", "docnum": twin["docnum"], "twin": twin["doc"], **_because(twin)}
+
+
+def _because(twin) -> dict:
+    return {"reason": twin["reason"]} if twin.get("reason") else {}
+
+
+def tickets(company, doc_ids) -> dict:
+    """这几张各是哪张票（共用层 ``tickets``，判据同 :func:`written_twin`，只认采购）：``{单: {"key", "ref"}}``。还没提交的收单记录与单据都比；
+    合计要按网页表单算，只算票号与税号有重的那几条，别的不回。不按本人过滤（只拿来比）。只读。"""
+    import json
+
+    from pearnly_core.express_operator import isolate
+    from pearnly_erp_portal.integrations import intake as chat_intake
+
+    names = {prefix: [str(doc_id).partition(":")[2] for doc_id in doc_ids if str(doc_id).startswith(prefix + ":")] for prefix in (INTAKE, "P")}
+    found, documents, bills = {}, {}, {}
+    for row in frappe.get_all(INTAKE_DOCTYPE, filters={"company": company, "name": ["in", names[INTAKE]], "direction": "purchase"},  # bounded: 同上
+                              fields=["name", "result", "purchase", "status"], limit_page_length=0) if names[INTAKE] else ():
+        if row.purchase:
+            bills[f"{INTAKE}:{row.name}"] = row.purchase  # 已提交出单据的按那张单据认
+            continue
+        if row.status != chat_intake.READY:
+            continue
+        try:
+            result = json.loads(row.result or "{}")
+        except ValueError:
+            continue
+        found[f"{INTAKE}:{row.name}"] = (str(result.get("doc_no") or "").strip(), str(result.get("supplier_tax_id") or "").strip(), result)
+    for row in frappe.get_all(push.PURCHASE, filters={"company": company, "name": ["in", [*names["P"], *bills.values()]]},  # bounded: 一次代录的单
+                              fields=["name", "doc_no", "supplier_tax_id", "grand_total"], limit_page_length=0) if names["P"] or bills else ():
+        for doc_id in [*(["P:" + row.name] if row.name in names["P"] else []), *(doc for doc, bill in bills.items() if bill == row.name)]:
+            found[doc_id], documents[doc_id] = (str(row.doc_no or "").strip(), str(row.supplier_tax_id or "").strip(), row.grand_total), row.name
+    alike = {}
+    for doc_id, (number, tax, _total) in found.items():
+        if number:
+            alike.setdefault((number, tax), []).append(doc_id)
+    out = {}
+    for (number, tax), same in alike.items():
+        for doc_id in same if len(same) > 1 else ():
+            value = found[doc_id][2]
+            if isinstance(value, dict):
+                try:
+                    value = chat_intake.totals(frappe.get_doc(chat_intake.DOCTYPE, doc_id.partition(":")[2]), value).get("grand_total")  # loop-query: 只有票号重的几条
+                except (*isolate.DATA_ERRORS, frappe.ValidationError):
+                    frappe.clear_messages()
+                    continue  # 算不出合计的认不出是哪张；它写不了由预检说
+            total = _amount(value)
+            if total is not None:
+                out[doc_id] = {"key": repr((number, tax, total)), "ref": number, "doc": documents.get(doc_id, "")}
+    return out
 
 
 def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
@@ -415,6 +507,9 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
         job = jobs.find_by_name(frappe.db.get_value(*done, "ledger_job") or "")
         if job and jobs.unknown(job):
             return _unknown_check(doc_id, *done, job)
+        twin = _bill_twin(company, *done) if twins else {}
+        if twin:
+            return _twin_row(doc_id, twin)
         found = write_precheck.collect_document(*done)
         # 已提交出单据的：中途停在子菜单 / 配方外选择框时那一题同单据一样列进 needed（12-14 I：CC 放进来的销售票代录停在
         # 「选择单据菜单」，这里原样回 legacy_row、不带候选，中途卡只有「重试」、重试还是停）
@@ -429,7 +524,7 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
         if twins else {}
     if twin:
         # 同一张票已写进 Express（直写或网页）：默认不再交，开始前卡片标出它在 Express 里的单号，人可以勾回再录（同 Cowork，用户 11-09 定）
-        return {"doc_id": doc_id, "ref": twin["ref"], "state": "written", "docnum": twin["docnum"], "twin": twin["doc"]}
+        return _twin_row(doc_id, twin)
     party = result.get("supplier_name") if row.direction == "purchase" else result.get("buyer_name")
     view = {"doc_id": doc_id, "ref": result.get("doc_no") or row.name, "direction": row.direction,
             **({"party": party} if party else {})}
@@ -1741,13 +1836,14 @@ def _submit(company, doc_ids, batch, computer, answers=None) -> list:
 
     def one(index, doc_id):
         given, allowed = (answers or {}).get(doc_id), doc_id in again
+        mates = ((batch or {}).get("mates") or {}).get(doc_id) or ()
         if (given or allowed) and "book" in (batch or {}) and _moved(batch):
             given, allowed = None, False  # 交到一半换了账套：对原来那本答的不算数（同 Cowork，D-201）
         if str(doc_id).startswith(INTAKE + ":"):
-            twin = _intake_twin(company, doc_id) if not allowed else {}
+            twin = _intake_twin(company, doc_id, mates) if not allowed else {}
             if twin:
                 # 同一张票已写进 Express：默认跳过（用户 11-09），原因带那张的单号；人在开始前卡片上点了「再录一次」的照交
-                results.append({"doc_id": doc_id, "status": "written", "reason": twin["docnum"]})
+                results.append({"doc_id": doc_id, "status": "written", "reason": twin.get("reason") or twin["docnum"]})
                 return results[-1]
             target = _submit_intake(company, doc_id, given, task=(batch or {}).get("task"))
             if isinstance(target, dict):
@@ -1773,6 +1869,11 @@ def _submit(company, doc_ids, batch, computer, answers=None) -> list:
             if recheck is not None:
                 frappe.db.commit()
                 results.append({"doc_id": doc_id, "status": "queued" if not recheck else "failed", "reason": recheck})
+                return results[-1]
+            current = frappe.db.get_value(doctype, name, "ledger_job")  # 自己已有一件在排的不再比：交单照回「已有一件」
+            twin = _bill_twin(company, doctype, name, mates) if not allowed and not (current and not _operator_held(current)) else {}
+            if twin:
+                results.append({"doc_id": doc_id, "status": "written", "reason": twin.get("reason") or twin["docnum"]})
                 return results[-1]
             void = operator_contracts.void_of({**(batch or {}), "doc": doc_id})
             if void and not _reaches(doctype, name, void["computer"]):  # loop-query: 只有点了【作废】的那张
@@ -1947,7 +2048,7 @@ def waiting_targets() -> set:
     return out
 
 
-def _intake_twin(company, doc_id) -> dict:
+def _intake_twin(company, doc_id, mates=()) -> dict:
     """还没提交的收单记录在交单这一刻是不是已写进 Express 的那张票（同 :func:`written_twin`）；已提交的、认不出的回空。"""
     import json
 
@@ -1959,17 +2060,21 @@ def _intake_twin(company, doc_id) -> dict:
     raw = frappe.db.get_value(chat_intake.DOCTYPE, row.name, "result")
     result = json.loads(raw) if isinstance(raw, str) and raw else {}
     return written_twin(company, row.direction, result,
-                        lambda: chat_intake.totals(frappe.get_doc(chat_intake.DOCTYPE, row.name), result).get("grand_total"))
+                        lambda: chat_intake.totals(frappe.get_doc(chat_intake.DOCTYPE, row.name), result).get("grand_total"),
+                        itself=_bills_of(company, mates))
 
 
 def written(company, doc_ids) -> list:
     """这几张里同一张票已写进 Express 的（预检 ``written`` 那一项单独问，判据同 :func:`_intake_twin`）：``[{doc_id, ref, docnum}]``。
-    只有还没提交的收单记录会是。只读。"""
+    还没提交的收单记录与已经是采购单的都看；自己上次结果不明的不看（先问那一张写没写进去）。只读。"""
     out = []
     for doc_id in doc_ids:
-        twin = _intake_twin(company, doc_id) if str(doc_id).startswith(INTAKE + ":") else {}  # loop-query: 逐张按票号查一次，一次引导最多 200 张
+        intake = _intake(company, doc_id) if str(doc_id).startswith(INTAKE + ":") else None  # loop-query: 逐张按票号查一次，一次引导最多 200 张
+        bill = _submitted(intake) if intake else _target(company, doc_id)  # loop-query: 同上
+        job = jobs.find_by_name(frappe.db.get_value(*bill, "ledger_job") or "") if bill else None  # loop-query: 同上
+        twin = _intake_twin(company, doc_id) if intake and not bill else _bill_twin(company, *bill) if bill and not (job and jobs.unknown(job)) else {}  # loop-query: 同上
         if twin:
-            out.append({"doc_id": doc_id, "ref": twin["ref"], "docnum": twin["docnum"]})
+            out.append({"doc_id": doc_id, "ref": twin["ref"], "docnum": twin["docnum"], **_because(twin)})
     return out
 
 

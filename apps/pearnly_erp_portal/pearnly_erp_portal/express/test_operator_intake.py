@@ -16,7 +16,7 @@ from unittest.mock import Mock, patch
 
 import frappe
 
-from pearnly_erp_portal.express import choices, operator
+from pearnly_erp_portal.express import choices, contracts, operator
 from pearnly_erp_portal.integrations import intake
 
 
@@ -391,7 +391,8 @@ class Precheck(Base):
     def test_a_ticket_already_entered_in_express_is_marked_written_and_skipped_unless_entered_again(self):
         # 11-08 生产（Cowork）：代录等着的票被直写写进了真账；ERP 收单记录同样认：同票号、同供应商税号、同金额、已写进 Express
         doc = self.doc()
-        self.written = [SimpleNamespace(name="PO-3", supplier_tax_id=" 0105 ", grand_total="107.00", ledger_docnum="RR-9")]
+        self.written = [SimpleNamespace(name="PO-3", supplier_tax_id=" 0105 ", grand_total="107.00", ledger_docnum="RR-9",
+                                        ledger_state="written", ledger_reason="")]
         result = json.loads(doc.result)
         result.update(doc_no="IV1", supplier_tax_id="0105")
         doc.result = json.dumps(result)
@@ -412,6 +413,64 @@ class Precheck(Base):
             self.written[0].grand_total = "108.00"  # 金额不同：不是同一张
             self.assertEqual(operator.written_twin("CO-1", "purchase", result, lambda: 107), {})
             self.assertEqual(operator.written_twin("CO-1", "sales", result, lambda: 108), {})  # 销售单不判
+
+    def test_the_same_ticket_still_queued_or_unknown_is_asked_about_too(self):
+        # D-209：前一张还在排队（含等电脑）、结果不明时，原来只认已写成的，后一张直接写出第二张；停下等人选的不算
+        result = {"doc_no": "IV1", "supplier_tax_id": "0105"}
+        other = SimpleNamespace(name="PO-3", supplier_tax_id="0105", grand_total="107.00", ledger_docnum="", ledger_state="queued", ledger_reason="")
+        seen = []
+
+        def listed(doctype, filters=None, **kw):
+            seen.append(filters)
+            return [other] if other.ledger_state in filters["ledger_state"][1] else []
+
+        with patch.object(frappe, "get_all", side_effect=listed):
+            for state, reason, said in (("queued", "", "already_queued"), ("held", contracts.NO_WRITER, "already_queued"),
+                                        ("held", contracts.LOST, "last_write_result_unknown"), ("held", "choice_needed", None)):
+                other.ledger_state, other.ledger_reason = state, reason
+                self.assertEqual(operator.written_twin("CO-1", "purchase", result, lambda: 107).get("reason"), said)
+        self.assertEqual(seen[1]["status"], operator.push.ready(operator.push.PURCHASE))   # 作废了的不会再写，不算
+
+    def test_a_bill_already_made_is_checked_against_its_twin_too(self):
+        # 独立审查（D-209）：已经是采购单的从不查，停着的那张再交时写出第二张；它自己不算，点了再写一次的不查
+        own = SimpleNamespace(name="PO-1", supplier_tax_id="0105", grand_total="107.00", ledger_docnum="", ledger_state="queued", ledger_reason="")
+        twin = SimpleNamespace(name="PO-3", supplier_tax_id="0105", grand_total="107.00", ledger_docnum="RR-9", ledger_state="written", ledger_reason="")
+        listed = lambda doctype, filters=None, **kw: [row for row in (own, twin) if row.ledger_state in filters.get("ledger_state", ("", ()))[1]]  # noqa: E731
+        face = SimpleNamespace(doc_no="IV1", supplier_tax_id="0105", grand_total="107.00")
+        face.get = lambda key, default=None: getattr(face, key, default)
+        with patch.object(frappe, "get_all", side_effect=listed), patch.object(operator, "_target", return_value=(operator.push.PURCHASE, "PO-1")), \
+                patch.object(self.db, "get_value", side_effect=lambda doctype, name, field=None, **kw: face if isinstance(field, list) else None), \
+                patch.object(operator, "_limit", return_value=False), patch.object(operator.push, "recheck_operator", return_value=None), \
+                patch.object(operator.push, "release_operator"), patch.object(operator.push, "claim_task"), \
+                patch.object(operator.push, "send", return_value={"status": "queued"}) as send:
+            self.assertEqual(operator.written("CO-1", ["P:PO-1"]), [{"doc_id": "P:PO-1", "ref": "IV1", "docnum": "RR-9"}])
+            [out] = operator.submit("CO-1", ["P:PO-1"], {"task": "T1"}, "PC-1")
+            self.assertEqual((out["status"], out["reason"]), ("written", "RR-9"))
+            send.assert_not_called()
+            operator.submit("CO-1", ["P:PO-1"], {"task": "T1", "again": ["P:PO-1"]}, "PC-1")
+            send.assert_called_once()
+            with patch.object(operator, "_bills_of", return_value=["PO-3"]):   # 人同意另写的那张不算
+                operator.submit("CO-1", ["P:PO-1"], {"task": "T1", "mates": {"P:PO-1": ["P:PO-3"]}}, "PC-1")
+            self.assertEqual(send.call_count, 2)
+            twin.ledger_state = "detached"   # 没有另一张了：它自己排着不算
+            self.assertEqual(operator.written("CO-1", ["P:PO-1"]), [])
+
+    def test_two_records_of_the_same_ticket_are_named_alike(self):
+        # D-209：同一批里两张相同的票由共用层照这个键认；合计只算票号有重的
+        def record(name, number, purchase=None):
+            return SimpleNamespace(name=name, purchase=purchase, status="ready",
+                                   result=json.dumps({"doc_no": number, "supplier_tax_id": "0105"}))
+
+        records = [record("A", "IV1"), record("B", "IV1"), record("C", "IV2"), record("D", "IV1", "PO-9"), record("E", "IV1")]
+        bills = [SimpleNamespace(name=name, doc_no="IV1", supplier_tax_id="0105", grand_total="107.00") for name in ("PO-1", "PO-9")]
+        totals = Mock(side_effect=lambda doc, result: {"grand_total": {"A": 107, "B": 108}[doc.name]} if doc.name != "E" else (_ for _ in ()).throw(ValueError("x")))
+        with patch.object(frappe, "get_all", side_effect=lambda doctype, **kw: bills if doctype == operator.push.PURCHASE else records), \
+                patch.object(frappe, "get_doc", side_effect=lambda doctype, name: SimpleNamespace(name=name)), patch.object(intake, "totals", totals):
+            found = operator.tickets("CO-1", ["I:A", "I:B", "I:C", "I:D", "I:E", "P:PO-1", "S:SO-1"])
+        self.assertEqual(sorted(found), ["I:A", "I:B", "I:D", "P:PO-1"])   # 已提交的按那张单据认；算不出合计的认不出
+        self.assertEqual({found[key]["key"] for key in ("I:A", "I:D", "P:PO-1")}, {found["I:A"]["key"]})
+        self.assertEqual((found["I:D"]["doc"], found["P:PO-1"]["doc"]), ("PO-9", "PO-1"))
+        self.assertNotEqual(found["I:A"]["key"], found["I:B"]["key"])
 
     def test_other_peoples_records_are_not_permitted(self):
         self.assertEqual(operator._intake_precheck("CO-1", "I:LI-9")["reason"], "not_permitted")

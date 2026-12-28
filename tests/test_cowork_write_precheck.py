@@ -1674,6 +1674,16 @@ class ConversationBook(unittest.TestCase):
             self.assertIn("T8", call, call)
             self.assertNotIn("T9", call, call)
         self.assertEqual(original.push_account_set, "T9")
+        # D-210：部门写在票上，连同是按哪本选的（本对话账套在几条连接上的几处）；票的去向仍不改
+        departments = []
+        storage = sys.modules["pearnly_cowork.history.storage"]
+        with mock.patch.object(storage, "set_push_department", lambda names, value, places=(): departments.append((names, value, [tuple(place) for place in places])) or 1, create=True):
+            self.module.remember("CO1", {"h1": [{"kind": "department", "subject": "purchase", "value": "SUTI"}]})
+        [(names, value, places)] = departments
+        self.assertEqual((names, value), (["h1"], "SUTI"))
+        self.assertIn(("C1", "T8"), places)
+        self.assertNotIn("T9", {key for _connection, key in places})
+        self.assertEqual(original.push_account_set, "T9")
         seen = []
         service = sys.modules["pearnly_cowork.push.application"].service
         real = service._express_context

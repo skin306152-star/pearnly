@@ -142,7 +142,7 @@ class WritePlanTests(unittest.TestCase):
         self.waited = []
         # 待录清单那一处给每张单的单号、对方、日期、金额（`details`，写入计划按它给所有跳过的单补全）
         self.described = {}
-        operator_api.waiting = lambda company, period, again, task="", details=None: self.waited.append(task) or (
+        operator_api.waiting = lambda company, period, again, task="", details=None, among=None: self.waited.append(task) or (
             details.update(self.described) if details is not None else None) or (
             [d for d in self.docs if d not in ("D007", "D010") or d in again], {},
             [{"doc_id": "D007", "reason": "moved_to_not_entered"}]
@@ -286,7 +286,7 @@ class WritePlanTests(unittest.TestCase):
     def test_documents_left_out_this_time_stay_listed_when_the_plan_is_limited(self):
         # 12-04 真机：开始前说 11 张这次不录，建计划时模型带了 documents，复述成「没有跳过的单据」：说过不录的照列、带原因
         operator_api = sys.modules["pearnly_core.express_operator.api"]
-        operator_api.waiting = lambda company, period, again, task="", details=None: (
+        operator_api.waiting = lambda company, period, again, task="", details=None, among=None: (
             ["D001", "D003"], {}, [{"doc_id": "D002", "reason": "left_out"}, {"doc_id": "D007", "reason": "moved_to_not_entered"}])
         out = self.plan(documents=["D001"])
         self.assertEqual((out["status"], out["documents"]), ("ready", ["D001"]))

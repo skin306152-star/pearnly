@@ -206,7 +206,7 @@ def precheck(company, doc_ids, again=()) -> dict:
             twin = written_twin(name) if name not in again else {}  # 人答了「再写一次」的照没录过的判
             if twin:
                 # 同一张票已由直写（或别的识别单）写进 Express：默认不再交，开始前卡片标出已写入的单号，人可以勾回再录（用户 11-09 定）
-                out.append({"doc_id": name, "ref": twin["ref"], "state": "written", "docnum": twin["docnum"], "twin": twin["doc_id"]})
+                out.append({"doc_id": name, "ref": twin["ref"], "state": "written", "docnum": twin["docnum"], "twin": twin["doc_id"], **_because(twin)})
                 continue
             out.append({"doc_id": name, **checking.operator_check(name, posting_kind=_settle(name, memory))})
     return {"documents": out}
@@ -226,22 +226,39 @@ def limit_of(pages) -> str:
     return limits.POS_DAY if any(pos.present(page) for page in pages or ()) else ""
 
 
-def written_twin(name, company=None, task="") -> dict:
-    """这张识别单是不是已经写进 Express 的那张票（11-08 生产：同一份 PDF 的 24 张在代录里等着，岳父又逐张截图直写了其中 4 张）：
-    同一工作区、同一条连接与账套里，另一张票号相同、对方税号相同、金额相同、已推送成功的识别单 → ``{doc_id, docnum, ref}``（它在
-    Express 里的单号、票号）；没有回空。只读。对话里（交单时给 ``company``、``task``）看的是要写进的那一本——本对话账套，几条连接上的
-    几处都算——不是票上原来的去向（D-201）。"""
+def _ticket(row) -> tuple:
+    """认同一张票的判据：票号、买卖双方税号、金额；没有票号的认不出，回空。"""
     from decimal import Decimal, InvalidOperation
 
-    from pearnly_cowork.assistant import write_scope
-
-    row = frappe.db.get_value(HISTORY, name, ["name", "workspace", "invoice_no", "seller_tax", "buyer_tax", "total_amount",
-                                              "push_connection", "push_account_set"], as_dict=True)
-    if not isinstance(row, dict):
-        return {}
     number = str(row.get("invoice_no") or "").strip()
-    if not number:
+    try:
+        total = Decimal(str(row.get("total_amount") or "0")).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError):
+        total = None
+    return (number, row.get("seller_tax") or "", row.get("buyer_tax") or "", total) if number else ()
+
+
+def tickets(company, doc_ids) -> dict:
+    """这几张识别单各是哪张票（共用层 ``tickets``，判据同 :func:`written_twin`）：``{单: {"key", "ref"}}``。只读。"""
+    rows = frappe.get_all(HISTORY, filters={"name": ["in", list(doc_ids)]},  # bounded: 一次代录的单
+                          fields=["name", "workspace", *_TICKET], limit_page_length=0) if doc_ids else []
+    return {row.name: {"key": repr((row.workspace, *_ticket(row))), "ref": _ticket(row)[0]} for row in rows if _ticket(row)}
+
+
+def written_twin(name, company=None, task="", mates=()) -> dict:
+    """这张识别单是不是已经写进 Express 的那张票（11-08 生产：同一份 PDF 的 24 张在代录里等着，岳父又逐张截图直写了其中 4 张）：
+    同一工作区、同一条连接与账套里，另一张票号相同、对方税号相同、金额相同、已推送成功的识别单 → ``{doc_id, docnum, ref}``（它在
+    Express 里的单号、票号）；没有回空。``mates``：不算另一张的（`same_ticket.mates`）。另一张还在排队、或结果不明的也算（D-209：原来只认写成的，两张都写进去），没有单号、多带
+    ``reason``（`same_ticket`）。只读。对话里（交单时给 ``company``、``task``）看的是要写进的那一本——本对话账套，几条连接上的几处都算——
+    不是票上原来的去向（D-201）。"""
+    from pearnly_core.express_operator import same_ticket
+    from pearnly_cowork.assistant import write_scope
+    from pearnly_cowork.push import lifecycle
+
+    row = frappe.db.get_value(HISTORY, name, ["name", "workspace", *_TICKET, "push_connection", "push_account_set"], as_dict=True)
+    if not isinstance(row, dict) or not _ticket(row):
         return {}
+    ticket = _ticket(row)
     pin = write_scope.pinned(company, task)
     if pin and not pin.get("key"):
         return {}  # 对话的账套还没定（或断开了）：写不了，也没有「写进过那一本」可说，不退回票上的去向去问
@@ -250,39 +267,41 @@ def written_twin(name, company=None, task="") -> dict:
         return {}
     books = {(connection, write_scope.key_of(key)) for connection, key in places}
 
-    def amount(value):
-        try:
-            return Decimal(str(value or "0")).quantize(Decimal("0.01"))
-        except (InvalidOperation, ValueError):
-            return None
-
-    for other in frappe.get_all(HISTORY, filters={"workspace": row.workspace, "invoice_no": number, "name": ["!=", row.name],
-                                                  "push_connection": ["in", sorted({connection for connection, _key in books})],
-                                                  "last_push_status": "success"},
-                                fields=["name", "seller_tax", "buyer_tax", "total_amount", "push_connection", "push_account_set",
-                                        "last_push_record"],
-                                limit_page_length=TWIN_SCAN):
-        same = ((other.seller_tax or "") == (row.seller_tax or "") and (other.buyer_tax or "") == (row.buyer_tax or "")
-                and amount(other.total_amount) == amount(row.total_amount)
-                and (other.push_connection, write_scope.key_of(other.push_account_set)) in books)
-        if same:
-            docnum = frappe.db.get_value("Cowork Push Record", other.last_push_record, "external_docnum") \
-                if other.last_push_record else ""
-            return {"doc_id": other.name, "docnum": str(docnum or ""), "ref": number}
+    states = ("success", "pending", "manual")  # 已写成的排前面：有单号可说
+    found = frappe.get_all(HISTORY, filters={"workspace": row.workspace, "invoice_no": ticket[0], "name": ["not in", [row.name, *mates]],
+                                             "push_connection": ["in", sorted({connection for connection, _key in books})],
+                                             "last_push_status": ["in", list(states)]},
+                           fields=["name", *_TICKET, "push_connection", "push_account_set", "last_push_record", "last_push_status",
+                                   "last_push_reason"], limit_page_length=TWIN_SCAN)
+    for other in sorted(found, key=lambda item: states.index(item.last_push_status)):
+        if _ticket({**other, "invoice_no": ticket[0]}) != ticket or (other.push_connection, write_scope.key_of(other.push_account_set)) not in books:
+            continue
+        if other.last_push_status == "success":
+            docnum = frappe.db.get_value("Cowork Push Record", other.last_push_record, "external_docnum") if other.last_push_record else ""
+            return {"doc_id": other.name, "docnum": str(docnum or ""), "ref": ticket[0]}
+        if other.last_push_status == "pending" or lifecycle.result_unknown(other.last_push_status, other.last_push_reason):
+            return {"doc_id": other.name, "docnum": "", "ref": ticket[0],
+                    "reason": same_ticket.QUEUED if other.last_push_status == "pending" else same_ticket.UNKNOWN}
     return {}
 
 
+def _because(twin) -> dict:
+    return {"reason": twin["reason"]} if twin.get("reason") else {}
+
+
 def written(company, doc_ids) -> list:
-    """这几张里同一张票已写进 Express 的（预检 ``written`` 那一项单独问，同一个 :func:`written_twin`）：``[{doc_id, ref, docnum}]``。只读。"""
+    """这几张里同一张票已写进 Express 的（预检 ``written`` 那一项单独问，同一个 :func:`written_twin`）：``[{doc_id, ref, docnum}]``，
+    另一张还没写完的带 ``reason``。只读。"""
     from pearnly_core.express_rules.push import reuse
 
     with reuse.reading():  # 对话账套只算一次
         found = {name: written_twin(name) for name in doc_ids}  # loop-query: 逐张按票号查一次，一次引导最多 200 张
-    return [{"doc_id": name, "ref": twin["ref"], "docnum": twin["docnum"]} for name, twin in found.items() if twin]
+    return [{"doc_id": name, "ref": twin["ref"], "docnum": twin["docnum"], **_because(twin)} for name, twin in found.items() if twin]
 
 
+_TICKET = ("invoice_no", "seller_tax", "buyer_tax", "total_amount")
 HISTORY = "Cowork OCR History"
-TWIN_SCAN = 20
+TWIN_SCAN = 60
 
 
 # 资料区分组（设计稿右栏「资料」）：只用识别已有的字段，不另判
@@ -606,10 +625,11 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
 
     def one(index, name):
         kept = not (name in again or (answers or {}).get(name)) or not _moved(batch)  # 交到一半换了账套：对原来那本答的不算数
-        twin = written_twin(name, company, str((batch or {}).get("task") or "")) if name not in again or not kept else {}
+        twin = written_twin(name, company, str((batch or {}).get("task") or ""), ((batch or {}).get("mates") or {}).get(name) or ()) if name not in again or not kept else {}
         if twin:
             # 同一张票已写进 Express：默认跳过（用户 11-09），原因带那张的单号；人在开始前卡片上点了「再录一次」的照交
-            return {"doc_id": name, "status": "written", "reason": twin["docnum"]}
+            # 相同的那张还没写完的，原因是它此刻怎样
+            return {"doc_id": name, "status": "written", "reason": twin.get("reason") or twin["docnum"]}
         limit = limit_of(frappe.db.get_value(HISTORY, name, "pages"))
         if limit:
             return limits.refused(name, limit)  # 没经预检直接交来的也不录：不建推送记录，单子照旧可走直写

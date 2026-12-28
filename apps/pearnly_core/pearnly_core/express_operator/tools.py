@@ -152,7 +152,7 @@ def _leave_out(view: dict, action: str, keys) -> dict:
     for row in rows:
         if row.get("ref"):
             by_ref.setdefault(str(row["ref"]).strip(), []).append(str(row["doc_id"]))
-    known = set(_left_out(view["name"]))
+    known = {*_left_out(view["name"]), *(tasks.refused(view["name"]) if action == "retry" else ())}  # 重做：相同的票答过「不入账」的也能拿回
     wanted, unknown, several = [], [], {}
     for item in keys or []:
         key = str(item).strip()

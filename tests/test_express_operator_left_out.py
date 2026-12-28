@@ -1,6 +1,7 @@
 """代录开始前「这次不录」（12-03 拼车 O2）：用户在代录对话里说跳过的单（任务的 ``left_out``）不进写入计划、也不交单，跳过原因
 ``left_out``；票本身不动，下次的任务照常列出。``api.waiting`` 是写入计划（`assistant.write_plan.make`）与交单（`api.start`）共用的
 那份清单，ERP、Cowork 同一份（产品只给 ``sources`` / ``precheck``）。不连库。"""
+import contextlib
 import importlib.util
 import json
 import sys
@@ -55,6 +56,8 @@ class LeftOutWaitingTests(unittest.TestCase):
             "lo_isolate", ROOT / "apps/pearnly_core/pearnly_core/express_operator/isolate.py")
         package.isolate = importlib.util.module_from_spec(spec_isolate)
         spec_isolate.loader.exec_module(package.isolate)
+        package.book_change = types.SimpleNamespace()
+        package.same_ticket = types.SimpleNamespace(settled=lambda documents: set(), partners=lambda *a: [], repeats=lambda *a, **k: {}, marked=lambda documents, found: documents)
         spec_limits = importlib.util.spec_from_file_location(
             "lo_limits", ROOT / "apps/pearnly_core/pearnly_core/express_operator/limits.py")
         package.limits = importlib.util.module_from_spec(spec_limits)
@@ -68,11 +71,14 @@ class LeftOutWaitingTests(unittest.TestCase):
         errors = types.ModuleType("pearnly_core.execution.errors")
         errors.Deferred = type("Deferred", (Exception,), {})
         core = types.ModuleType("pearnly_core")
+        core.__path__ = []
+        assistant = types.ModuleType("pearnly_core.assistant")
+        assistant.ledger = types.SimpleNamespace(held=lambda task, book: contextlib.nullcontext())
         spec_time = importlib.util.spec_from_file_location("lo_site_time", ROOT / "apps/pearnly_core/pearnly_core/site_time/__init__.py")
         core.site_time = importlib.util.module_from_spec(spec_time)
         spec_time.loader.exec_module(core.site_time)
         stubs = {"frappe": frappe, "pearnly_core": core,
-                 "pearnly_core.express_operator": package, "pearnly_core.originals": originals,
+                 "pearnly_core.express_operator": package, "pearnly_core.assistant": assistant, "pearnly_core.originals": originals,
                  "pearnly_core.originals.rules": rules, "pearnly_core.execution": types.ModuleType("pearnly_core.execution"),
                  "pearnly_core.execution.errors": errors}
         self.saved = {key: sys.modules.get(key) for key in stubs}

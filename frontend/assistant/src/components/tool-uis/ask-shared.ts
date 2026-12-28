@@ -428,7 +428,7 @@ export function itemQuestion(item: AskItem, company: string, session = ""): AskQ
     ...(item.original?.url ? { original: item.original } : {}),
     multiSelect: false,
     options,
-    ...(item.kind === "operator_void" ? { noOther: true } : {}),  // 只有作废 / 重试两条路，没有别的可填
+    ...(item.kind === "operator_void" || item.kind === "operator_again" || item.subject.startsWith("@handed") ? { noOther: true } : {}),  // 只有作废 / 重试、原来那本 / 现在这本账套，没有别的可填
     ...(item.search || item.options?.length ? { pickOnly: true } : {}),
     ...(item.search ? { search: { company, doc_id: item.docs[0] ?? "", kind: item.search, ...(session ? { session } : {}) } } : {}),
     ...(item.options?.length ? { choices: item.options } : {}),

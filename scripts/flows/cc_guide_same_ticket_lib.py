@@ -6,6 +6,8 @@ ERP（`erp_cc_guide_operator_same_ticket.py` / `…_again.py`）与 Cowork（`co
 - 选「不入账」：只留下那一张，复核卡写「票号 · 待选择 · 单号」，结果行「已入账 · 已跳过 · 单号」；没录过的照常交；
 - 选「再写一次」：两张都交，录过的那张只有一件写账。
 
+另一张不是写成的，而是还在排队、或就在这次一起交的几张里（D-209，``told``）：同一道题，标题「重复单据」。
+
 录过的有几张时（``several_*``，用户 12-23「合并和逐张做成可选」）：前面先出一道总题「全部不入账 / 全部再写一次 / 逐张选择」，
 选「全部…」只点这一题，选「逐张选择」接着出每张那题、各答各的。
 只记库、不真写账本；实验栈没有电脑来领、不调识别、不经模型。
@@ -20,6 +22,8 @@ from cc_lib import JS
 SKIP, AGAIN = "不入账", "再写一次"
 ALL_SKIP, ALL_AGAIN, EACH = "全部不入账", "全部再写一次", "逐张选择"
 DOCNUM = "RR0009123"
+# 同一张票的另一张此刻怎样 → (题的标题, 题下票号后面那句, 复核卡 / 结果行上的字)：已写成、还在排队、这次一起交的（D-209）
+ENTERED, QUEUED, TWICE = ("已入账", DOCNUM, ("已入账", DOCNUM)), ("重复单据", "排队中", ("排队中",)), ("重复单据", "", ("重复单据",))
 
 
 def steps(params, pick: str, each=None) -> list:
@@ -49,16 +53,17 @@ def steps(params, pick: str, each=None) -> list:
     ]
 
 
-def judge(params, results, pick: str) -> list:
+def judge(params, results, pick: str, told=ENTERED) -> list:
+    title, detail, held = told
     by = {r.get("step"): r.get("value") or {} for r in results}
     card, done = by.get("题卡") or {}, by.get("写入") or {}
-    entered = [q for q in card.get("asked") or [] if q.get("title") == "已入账"]
+    entered = [q for q in card.get("asked") or [] if q.get("title") == title]
     rows = {r.get("doc"): r.get("status") for r in done.get("rows") or []}
     text = done.get("text") or ""
     out = [
-        {"case": "录过的每张一题「已入账」：不入账 / 再写一次，不预选，题下有票号与账本里那张的单号", "seen": card.get("asked"),
+        {"case": "录过（或另一张还没写完）的每张一题、标题照实：不入账 / 再写一次，不预选，题下有票号与那张此刻怎样", "seen": card.get("asked"),
          "ok": len(entered) == len(params["entered"]) and all(
-             q["options"] == [SKIP, AGAIN] and not q["preset"] and DOCNUM in q["text"] for q in entered)
+             q["options"] == [SKIP, AGAIN] and not q["preset"] and detail in q["text"] for q in entered)
          and all(any(number in q["text"] for q in entered) for number in params["entered"].values())},
         {"case": "题点完到复核卡，没有卡住", "seen": {"review": card.get("review"), "clicks": card.get("clicks")}, "ok": bool(card.get("review"))},
     ]
@@ -66,10 +71,10 @@ def judge(params, results, pick: str) -> list:
         out += [
             {"case": "复核卡只留下录过的，每张写「票号 · 待选择 · 单号」；没录过的照常", "seen": card,
              "ok": sorted(card.get("docs") or []) == sorted(params["plain"]) and all(
-                 any(f"{number} · 待选择 · {DOCNUM}" in line for line in card.get("held") or []) for number in params["entered"].values())},
+                 any(f"{number} · 待选择 · {held[-1]}" in line for line in card.get("held") or []) for number in params["entered"].values())},
             {"case": "结果行：录过的已入账 · 已跳过、带票号与单号；没录过的交出去了", "seen": done,
              "ok": all(rows.get(doc) == "held" and number in text for doc, number in params["entered"].items())
-             and all(word in text for word in ("已入账", "已跳过", DOCNUM))
+             and all(word in text for word in ("已跳过", *held))
              and all(rows.get(doc) not in (None, "", "held", "failed") for doc in params["plain"])},
         ]
     else:

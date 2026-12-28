@@ -345,6 +345,7 @@ Download,ダウンロード
 Download CC Desktop,CC デスクトップをダウンロード
 Draft,下書き
 Due Date,支払期日
+Duplicate document,重複伝票
 Duplicate party reference,取引先の番号が重複しています
 Duplicate skipped,重複のためスキップ
 ERP Admin,ERP 管理者
@@ -1485,6 +1486,7 @@ guide.q.operator_form,伝票メニュー
 guide.q.operator_month,月
 guide.q.operator_other,伝票 {month} · この会話 {period}
 guide.q.operator_resolve,結果不明
+guide.q.operator_twin,重複伝票
 guide.q.party,取引先
 guide.q.payment,支払方法
 guide.q.posting_kind,サービスか在庫か
@@ -1530,6 +1532,7 @@ guide.reason.operator_mrerp,MR.ERP の帳簿は代行入力に未対応
 guide.reason.operator_pos_day,POS 日次集計は代行入力に未対応
 guide.reason.operator_serial_units,個体管理の伝票は代行入力に未対応
 guide.reason.read_failed,データに誤りがあります
+guide.reason.same_ticket,重複伝票
 guide.reason.undecided_items,選択待ち
 guide.reason.unknown_document,見つかりません
 guide.reason.unsupported,対応していません

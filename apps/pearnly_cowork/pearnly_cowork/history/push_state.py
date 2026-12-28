@@ -71,7 +71,7 @@ def _announce(history):
 def mirror(row, timestamp, *, select=False):
     if row.status not in {'pending', 'success', 'manual'}:
         return
-    found = frappe.db.sql("""SELECT workspace,client,last_push_record,last_push_status,last_push_reason,push_connection,push_account_set,push_department
+    found = frappe.db.sql("""SELECT workspace,client,last_push_record,last_push_status,last_push_reason,push_connection,push_account_set,push_department,push_department_book
         FROM `tabCowork OCR History` WHERE name=%s FOR UPDATE""", (row.history,), as_dict=True)
     if not found or (found[0].workspace, found[0].client or '') != (row.workspace, row.client or ''):
         frappe.throw(_('Not Permitted'), frappe.PermissionError)
@@ -97,6 +97,11 @@ def mirror(row, timestamp, *, select=False):
     _announce(row.history)
 
 
+def _left_behind(row) -> bool:
+    """换去向时票上的部门要清掉：按原来那份账套选的。自己记着是按哪本选的（``push_department_book``，D-210）留着——推送时只在推往那本时才用。"""
+    return bool(row.get('push_department') and not row.get('push_department_book'))
+
+
 def _target(previous, row, select) -> dict:
     """这次推往哪条连接、哪份账套抄到票上（还没记、或用户这次重新选了）：CC 对话里先「仅识别」再推的票，票上的推送
     目标原本是空的，按公司 / 按账套查单就漏掉它（2026-10-15 测试机：公司对话里已推的快递票查不到）。"""
@@ -109,7 +114,7 @@ def _target(previous, row, select) -> dict:
         return {}
     # 这一批上传前选的部门是按原来那份账套的部门主档选的（12-15）：去向换了就不再带过去（票上本来没有部门就不带这一键）
     return {'push_connection': connection, 'push_account_set': account,
-            **({'push_department': ''} if previous.get('push_department') else {})}
+            **({'push_department': ''} if _left_behind(previous) else {})}
 
 
 _REVERSE = {}
@@ -156,9 +161,9 @@ def record_failure(history, reason, *, connection=None, account_set=None):
     values = {'last_push_reason': source_text(reason)[:500]}
     if connection and account_set:
         values.update(push_connection=str(connection), push_account_set=str(account_set))
-        found = frappe.db.get_value('Cowork OCR History', history, ['push_connection', 'push_account_set', 'push_department'])
+        found = frappe.db.get_value('Cowork OCR History', history, ['push_connection', 'push_account_set', 'push_department', 'push_department_book'])
         previous = tuple(str(value or '') for value in found) if isinstance(found, (list, tuple)) else ()
-        if len(previous) == 3 and previous[2] and previous[:2] != (str(connection), str(account_set)):
+        if len(previous) == 4 and previous[2] and not previous[3] and previous[:2] != (str(connection), str(account_set)):
             values['push_department'] = ''  # 部门按原账套选的（12-15），换了去向不带过去；本来没有就不带这一键
     frappe.db.set_value('Cowork OCR History', history, values, update_modified=False)
     _changed(history)
@@ -172,14 +177,14 @@ def retarget(history, connection, account_set):
     if not connection or not account_set:
         return
     # 加锁读：「一样就不写」按别人刚提交的去向判（关快照隔离后普通读是旧值，11-28 B ③）
-    found = frappe.db.get_value('Cowork OCR History', history, ['push_connection', 'push_account_set', 'push_department'],
+    found = frappe.db.get_value('Cowork OCR History', history, ['push_connection', 'push_account_set', 'push_department', 'push_department_book'],
                                 as_dict=True, for_update=True)
     if not found or ((found.push_connection or ''), (found.push_account_set or '')) == (str(connection), str(account_set)):
         return
     frappe.db.set_value('Cowork OCR History', history, {'push_connection': str(connection),
                                                          'push_account_set': str(account_set),
                                                          # 部门按原账套选的（12-15），换了账套不带过去；本来没有就不带这一键
-                                                         **({'push_department': ''} if found.get('push_department') else {})},
+                                                         **({'push_department': ''} if _left_behind(found) else {})},
                         update_modified=False)
 
 

@@ -67,6 +67,9 @@ PLAN_NOTE = ("Before writing, say back to the user in one sentence the company, 
 HELD_NOTE = ("skipped documents with reason held were already entered (docnum is the Express number) and the user has not chosen "
              "yet: the card in this conversation asks not to enter or to enter again. Name them, say they wait for that choice, and "
              "never decide for the user.")
+HELD_STARTED_NOTE = ("skipped documents with reason already_entered, already_queued or same_ticket have a duplicate that was already entered (docnum is the Express number), is queued "
+                     "or is in this same plan. No card asks this now: name them, ask the "
+                     "user whether to leave them out or enter them again, and make the plan again with again set to the ones to enter again.")
 OTHER_WAITING_NOTE = ("other_waiting_count more documents of this company are waiting this month (other_waiting lists "
                       "the first ones) but are not in this plan: they belong neither to this task nor to the files sent in "
                       "this conversation. Say so in one sentence with the count. Never add them on your own; only if the "
@@ -288,9 +291,9 @@ def make(tool_input) -> dict:
 
         # 开始前卡上答了「再写一次」的 + 用户在对话里说的
         again = list(dict.fromkeys([*operator_api.again_of(task), *(str(doc_id) for doc_id in tool_input.get("again") or () if doc_id)]))
-        doc_ids, _groups, held = operator_api.waiting(company, period, again, task=task, details=details)
         only = {str(doc_id) for doc_id in tool_input.get("documents") or () if doc_id}
         own, reading = (set(), False) if only else _own_documents(task)
+        doc_ids, _groups, held = operator_api.waiting(company, period, again, task=task, details=details, among=only or None)
         if own or reading:
             # 没点名时只写这段代录自己的单（12-14 J：交过的任务里一张卡住，对话说「继续写入」，计划带上这家整月挂着的 6 张旧单、
             # 只说「共 7 张」）：已交给任务的单，没交过就是本对话放进来的票识别出的单。整月别的待录单不写、也不列成跳过，
@@ -333,8 +336,9 @@ def make(tool_input) -> dict:
         elif other_waiting:
             out.update(other_waiting_count=other_waiting["count"], other_waiting=other_waiting["documents"],
                        note=NOTHING_NOTE + " " + OTHER_WAITING_NOTE)
-        if any(item.get("reason") == SKIP_HELD for item in skipped):
-            out["note"] += " " + HELD_NOTE
+        held_note = _held_note(mode, task, skipped, bool(tool_input.get("documents")))
+        if held_note:
+            out["note"] += " " + held_note
         if mode == "operator" and not other_waiting:
             from pearnly_core.express_operator import products
 
@@ -358,8 +362,9 @@ def make(tool_input) -> dict:
            "writing": [{"doc_id": doc_id, **known.get(doc_id, {})} for doc_id in write[:SKIPPED_SHOWN]],
            "skipped_count": len(skipped), "skipped": _shown(skipped, known)}
     notes = [PLAN_NOTE]
-    if any(item.get("reason") == SKIP_HELD for item in skipped):
-        notes.append(HELD_NOTE)
+    held_note = _held_note(mode, task, skipped, bool(tool_input.get("documents")))
+    if held_note:
+        notes.append(held_note)
     if other_waiting:
         out.update(other_waiting_count=other_waiting["count"], other_waiting=other_waiting["documents"])
         notes.append(OTHER_WAITING_NOTE)
@@ -389,6 +394,18 @@ def _own_documents(task: str) -> tuple[set, bool]:
     found = {str(doc.get("doc_id")) for row in sent for doc in row.get("documents") or []
              if isinstance(doc, dict) and doc.get("doc_id")}
     return found, bool(sent) and not found
+
+
+def _held_note(mode, task, skipped, named=False) -> str:
+    """「已入账 / 重复」的怎么请用户选：准备中的在开始前卡上选；任务开始以后没有卡出这一题，由 CC 问了再建一次计划。``named``：用户点名要写的，答过不入账也再问一次。没有这样的单回空。"""
+    reasons = {str(item.get("reason") or "") for item in skipped}
+    if SKIP_HELD in reasons:
+        return HELD_NOTE
+    if mode != "operator" or not reasons & {"already_entered", "already_queued", "same_ticket"}:
+        return ""
+    from pearnly_core.express_operator import tasks as operator_tasks
+
+    return "" if not named and operator_tasks.read(task).get("status") in (None, "", "preparing") else HELD_STARTED_NOTE
 
 
 def _replace_open(session_id: str) -> None:

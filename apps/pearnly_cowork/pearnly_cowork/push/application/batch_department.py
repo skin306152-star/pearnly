@@ -15,14 +15,16 @@ KIND = batch_fields.KIND
 
 
 def fixed_for(history: str, connection: str, account_set: str) -> Dict[str, str]:
-    """推送服务的钩子（``cowork_push_fixed_choices``）：这张票上传前这一批选的部门，只在推往票上记的同一连接、同一份账套时给。"""
-    row = frappe.db.get_value("Cowork OCR History", history, ["push_connection", "push_account_set", "push_department"],
-                              as_dict=True)
+    """推送服务的钩子（``cowork_push_fixed_choices``）：这张票选的部门，只在推往选它时的那本账套时给——对话里答的记着是哪本
+    （``push_department_book``，D-210），上传前这一批选的就是票上记的去向。"""
+    row = frappe.db.get_value("Cowork OCR History", history, ["push_connection", "push_account_set", "push_department",
+                                                              "push_department_book"], as_dict=True)
     value = str((row or {}).get("push_department") or "").strip()
-    if not value or row.push_connection != connection or (
-            normalize_express_account_key(row.push_account_set) != normalize_express_account_key(account_set)):
+    if not value:
         return {}
-    return {KIND: value}
+    places = storage.parse(row.get("push_department_book") or "[]") or [[row.push_connection, row.push_account_set]]
+    wanted = (str(connection or ""), normalize_express_account_key(account_set))
+    return {KIND: value} if wanted in {(str(place[0] or ""), normalize_express_account_key(place[1])) for place in places} else {}
 
 
 def intake_view(connection: str, account_set_key: str, direction: str) -> Dict[str, Any]:
@@ -47,7 +49,7 @@ def choose_for(histories, connection: str, account_set_key: str, direction: str,
                                      or normalize_express_account_key(doc.push_account_set) != key):
             continue
         frappe.db.set_value("Cowork OCR History", doc.name, {"push_connection": connection, "push_account_set": account_set_key,
-                                                            "push_department": value[:20]}, update_modified=False)
+                                                            "push_department": value[:20], "push_department_book": ""}, update_modified=False)
         count += 1
     return count
 

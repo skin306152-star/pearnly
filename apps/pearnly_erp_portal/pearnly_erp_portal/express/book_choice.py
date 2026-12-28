@@ -77,6 +77,16 @@ def _day_books(row, day) -> list:
     return [(item, target.option_name(item)) for item in target.candidates(row, day)]
 
 
+def as_of_now(company, day, item) -> dict:
+    """单据停下时存的「账套」那一题，选项与记法按此刻的名单重出：停下时只剩一本、选过的那本后来又连上了，照存的只能选剩下那本（D-213）。不自动
+    接着写——停着的这段时间里会计可能已在账本里手工录过，由人选。一本都没有时照存的。"""
+    row = _row(company)
+    found = _day_books(row, day) if row else []
+    if not found:
+        return item
+    return {**item, "subject": target.year_subject(day, found[0][0]), "options": [{"code": book["key"], "name": name} for book, name in found]}
+
+
 def same_period(company, day) -> dict | None:
     """这家这一天同期挂着不止一本时：``{"subject", "options": [{code, name, short}], "chosen"}``（``chosen`` 是记住的那本，
     没记住为空串）；同期只有一本、没有、没接账本回 None。LINE 选公司时认打的目录名、在公司名后写这次写进哪本都用它。"""

@@ -12,7 +12,8 @@ TITLE = "ERP 版 CC 代录对话交录过的票：出「已入账」一题，选
 PICK = same.SKIP
 
 
-def prepare(lab, manifest, entered=1, plain=1):
+def prepare(lab, manifest, entered=1, plain=1, state="written"):
+    """``state``：同一张票的另一张 written = 已写进、queued = 还在排队；batch = 没交过，就是这次一起交的 ``plain`` 里那张（D-209）。"""
     params = lib.prepare(lab, manifest, "purchase")
     made = lab.python(manifest["site"], f"""
 import base64, hashlib
@@ -38,19 +39,19 @@ for index in range(1, {entered!r}):
     name = another(f"{{base}}-E{{index}}", f"{{first.name}}-e{{index}}")
     entered["I:" + name] = f"{{base}}-E{{index}}"; copies.append(name)
 for index in range({plain!r}):
-    name = another(f"{{base}}-N{{index}}", f"{{first.name}}-n{{index}}")
+    name = another(base if {state!r} == "batch" else f"{{base}}-N{{index}}", f"{{first.name}}-n{{index}}")
     plain.append("I:" + name); copies.append(name)
 queue, push.queue = push.queue, lambda doctype, name: None  # 备数提交不排写账（只在这个进程里）
 try:
-    for index, number in enumerate(entered.values()):
+    for index, number in enumerate(entered.values() if {state!r} != "batch" else ()):
         twin = another(number, f"{{first.name}}-t{{index}}", decided=True); copies.append(twin)
         document = intake.submit_chat(twin)["name"]
-        frappe.db.set_value("Purchase Document", document, {{"ledger_state": "written", "ledger_docnum": {same.DOCNUM!r}}}, update_modified=False)
+        frappe.db.set_value("Purchase Document", document, {{"ledger_state": {state!r}, "ledger_docnum": {same.DOCNUM if state == "written" else None!r}}}, update_modified=False)
         posted.append(document)
 finally:
     push.queue = queue
 frappe.db.commit()
-found = run.start({params['session']!r}, "purchase", doc_ids=[*entered, *plain], at="asking")
+found = run.start({params['session']!r}, "purchase", doc_ids=[*plain, *entered] if {state!r} == "batch" else [*entered, *plain], at="asking")
 frappe.db.commit()
 print(json.dumps({{"entered": entered, "plain": plain, "posted": posted, "copies": copies, "run": found["run"]}}, ensure_ascii=False))
 """)

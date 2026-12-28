@@ -727,6 +727,8 @@ pearnly_express_operator = {
     "precheck": "pearnly_cowork.assistant.operator_source.precheck",
     # 同一张票已写进 Express 的（对话里交票时每次取卡都问，不做整套预检，12-23）
     "written": "pearnly_cowork.assistant.operator_source.written",
+    # 这几张各是哪张票：同一批里有两张相同、另一张还在代录任务里没交的，共用层照它认（D-209）
+    "tickets": "pearnly_cowork.assistant.operator_source.tickets",
     "intake": "pearnly_cowork.assistant.operator_source.intake",
     "uploads": "pearnly_cowork.assistant.operator_source.uploads",
     "regroup": "pearnly_cowork.assistant.operator_source.regroup",

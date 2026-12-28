@@ -642,7 +642,7 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], answers=None)
         task = guide_start.conversation_task(ctx) if ctx.get("mode") != "chat" else None
         # 已写进账本的同一张票：开始前那张卡同一道题（不入账 / 再写一次，用户 12-23 两个入口一致）
         own = [*guide_start.other_month(ctx, doc_ids, task, st.get("follow") or []),
-               *guide_start.entered_before(ctx, doc_ids, st.get("again") or [])] if task else []
+               *guide_start.entered_before(ctx, doc_ids, st.get("again") or [], task["task"])] if task else []
         own += guide_start.unknown_questions(found)  # 上次写入结果不明、那台电脑核不了的：直写、代录同一道题（12-24）
         own = translated(own)
         built["questions"][:0] = own
@@ -673,7 +673,8 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], answers=None)
 def _entered_docs(own: List[Mapping[str, Any]]) -> Dict[str, Dict[str, str]]:
     """代录自己的题里「已入账」那几张（没答再写一次的）→ ``{单: {ref, docnum}}``：留下的行说清是哪张、账本里的单号（D-24）。"""
     return {str(doc_id): {"ref": str((q.get("title_params") or {}).get("label") or ""),
-                          "docnum": str((q.get("title_params") or {}).get("docnum") or "")}
+                          "docnum": str((q.get("title_params") or {}).get("docnum") or ""),
+                          "reason": str((q.get("title_params") or {}).get("reason") or "")}
             for q in own if q.get("kind") == "operator_again" for doc_id in q.get("docs") or ()}
 
 
@@ -957,7 +958,7 @@ def _held_reasons(found: Mapping[str, Any], held: List[str], entered: Mapping[st
             seen = entered[doc_id]
             told.add(doc_id)
             groups.append({"reason": "held", "docs": [doc_id], "text": " · ".join(
-                part for part in (seen.get("ref"), reason_text("held"), seen.get("docnum")) if part)})
+                part for part in (seen.get("ref"), reason_text("held"), seen.get("docnum") or reason_text(seen.get("reason") or "")) if part)})
     rest = [doc_id for doc_id in held if doc_id not in told]
     if rest:
         groups.append({"reason": "held", "text": reason_text("held"), "docs": rest})
@@ -1317,7 +1318,7 @@ def confirm(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], consent: st
     # 缺单号…）在结果卡上也成了「待选择 · 已跳过」（12-14 拼车补验 P3）
     held += [{"doc_id": doc_id, "reason": group["reason"], **({"reason_text": group["text"]} if group.get("text") else {})}
              for group in _held_reasons(now.get("found") or {}, [d for d in now["held"] if d not in entered]) for doc_id in group["docs"]]
-    held += [{"doc_id": doc_id, "reason": "already_entered", **({"docnum": entered[doc_id]["docnum"]} if entered[doc_id]["docnum"] else {})}
+    held += [{"doc_id": doc_id, "reason": entered[doc_id].get("reason") or "already_entered", **({"docnum": entered[doc_id]["docnum"]} if entered[doc_id]["docnum"] else {})}
              for doc_id in now["held"] if doc_id in entered]
     held += [{"doc_id": doc_id, "reason": "waiting_for_computer"} for doc_id in now.get("waiting") or ()]
     if not docs:

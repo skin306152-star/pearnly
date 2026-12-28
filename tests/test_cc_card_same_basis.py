@@ -82,7 +82,7 @@ class SameBasis(unittest.TestCase):
             self.assertEqual(total, inside, f"api.{name} calls the product outside the task conversation")
 
     def test_a_task_hands_documents_in_again_inside_its_conversation(self):
-        total, inside = _calls(_function(TASKS, "_resubmit"), ("products.submit",))
+        total, inside = _calls(_function(TASKS, "_hand_over"), ("products.submit",))
         self.assertTrue(total)
         self.assertEqual(total, inside, "tasks._resubmit submits outside the task conversation")
 

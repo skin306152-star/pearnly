@@ -308,12 +308,14 @@ def set_push_targets(names, connection, account_set, intake_target):
                                             "intake_target": intake_target or ""}, update_modified=False)
 
 
-def set_push_department(names, value):
-    """CC 开始前卡片答的部门（12-15 按批预选，`connections.batch_fields`）写到这一批票上：只写这几张、不进账套记忆。
+def set_push_department(names, value, places=()):
+    """``places``：这个部门是按哪本账套的部门主档选的——那本在各条连接上的 ``(连接, 账套键)``（对话里选的可能不是票上记的去向，去向到
+    真推送才改，D-210）；没给就是票上记的那本。CC 开始前卡片答的部门（12-15 按批预选，`connections.batch_fields`）写到这一批票上：只写这几张、不进账套记忆。
     调用方已核过这些票的读取范围；回写了几张。"""
     count = 0
     for name in sorted({str(item) for item in names or () if item}):
-        frappe.db.set_value(DOCTYPE, name, "push_department", str(value or "")[:20], update_modified=False)  # loop-query: 一张卡里的票，几张到几十张
+        frappe.db.set_value(DOCTYPE, name, {"push_department": str(value or "")[:20],
+                                            "push_department_book": encode([list(place) for place in places]) if places else ""}, update_modified=False)  # loop-query: 一张卡里的票，几张到几十张
         count += 1
     return count
 

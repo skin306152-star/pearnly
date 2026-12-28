@@ -154,7 +154,8 @@ def remember_ledger(ref, period, ledger_id, user=None) -> None:
     book = next((item for item in every if item["key"] == ledger_id), None)
     if book is None:
         return
-    subject = target.year_subject(first, covering[0]) if len(covering) > 1 else FALLBACK_SUBJECT if not covering else ""
+    asks = bool(covering) and (len(covering) > 1 or target.remembered(row.name, first, covering, {item["key"] for item in every})[2])
+    subject = target.year_subject(first, covering[0]) if asks else FALLBACK_SUBJECT if not covering else ""
     if subject:
         choices.remember(row.name, choices.ACCOUNT_SET, subject, ledger_id, target.option_name(book))
 
@@ -167,11 +168,10 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict | None:
     row, every, covering, first = _covering(ref, period, mode)
     if row is None:
         return None  # 账本是 MR.ERP（`mrerp.push.handles` 要求没勾 Express）或纯 ERP 公司
-    if len(covering) > 1:
-        wanted = choices.chosen(row.name, choices.ACCOUNT_SET, target.year_subject(first, covering[0]))
-        chosen = next((item for item in covering if item["key"] == wanted), None)
-    elif covering:
-        chosen = covering[0]
+    if covering:
+        # 选过的那本不在名单里、只剩一本：不拿剩下的当默认，请人选（同写单 `target.pick`，D-213）
+        _subject, chosen, asks = target.remembered(row.name, first, covering, {item["key"] for item in every})
+        chosen = None if asks else chosen or covering[0]
     else:
         writable = [item for item in every if item.get("writable")]
         wanted = choices.chosen(row.name, choices.ACCOUNT_SET, FALLBACK_SUBJECT)

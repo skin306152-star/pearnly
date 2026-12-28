@@ -25,6 +25,9 @@ from typing import Any, Dict, List, Mapping
 import frappe
 from frappe import _
 
+from pearnly_core.assistant.guide import reasons
+from pearnly_core.express_operator import same_ticket
+
 AGAIN_PREFIX = "operator-again|"
 AGAIN_ALL_PREFIX = "operator-again-all|"
 RESOLVE_PREFIX = "operator-resolve|"
@@ -40,6 +43,7 @@ MONTHS_SHOWN = 3
 PAGE = 50
 # 总题题下先列几张（票号 · 账本单号），其余写「另有 N 张」：手机一屏放得下题下说明与三个选项；每张的都能在「逐张选择」里看到
 AGAIN_LISTED = 5
+ENTERED_TITLE, TWIN_TITLE = "guide.q.operator_again", "guide.q.operator_twin"
 
 
 def _candidates(company: str, period: str) -> List[Dict[str, Any]]:
@@ -111,7 +115,7 @@ def _whether(key: str, kind: str, docs: List[str], options: List[Dict[str, Any]]
 def questions(ctx: Mapping[str, Any], doc_ids: List[str], operator: Mapping[str, Any], again: List[str],
               follow=()) -> List[Dict[str, Any]]:
     """卡上这次代录自己的题（放在写账判定的题前面）：没有单时问月份；写过的问再录不录；结果不明的问入没入账。"""
-    from pearnly_core.express_operator import products, tasks
+    from pearnly_core.express_operator import api, products, tasks
 
     company = str(ctx.get("company") or "")
     if not doc_ids:
@@ -123,7 +127,9 @@ def questions(ctx: Mapping[str, Any], doc_ids: List[str], operator: Mapping[str,
         return [_whether(MONTH_KEY, "operator_month", [], options, {"count": sum(item["count"] for item in months)})]
     found = _precheck(company, doc_ids)
     out = [*other_month(ctx, doc_ids, operator, follow),
-           *_again_questions([doc for doc in found if doc.get("state") == "written" and str(doc.get("doc_id") or "") not in again])]
+           *_again_questions([doc for doc in same_ticket.marked(found, same_ticket.repeats(
+               company, doc_ids, again, task=str(operator.get("task") or ""), out=same_ticket.settled(found), first=lambda: api._own(operator.get("task"))))
+                              if doc.get("state") == "written" and str(doc.get("doc_id") or "") not in again])]
     for doc in found:
         doc_id = str(doc.get("doc_id") or "")
         label = str(doc.get("ref") or doc_id)
@@ -169,6 +175,8 @@ def _again_questions(docs: List[Mapping[str, Any]]) -> List[Dict[str, Any]]:
                       {"code": AGAIN, "label_key": "guide.option.operator_again_all.again"},
                       {"code": EACH, "label_key": "guide.option.operator_again_all.each"}],
                      {"label": "、".join(named)})
+    if any(question["title_key"] != ENTERED_TITLE for question in each):
+        whole["title_key"] = TWIN_TITLE
     return [whole, *({**question, "when": {"key": key, "value": EACH}} for question in each)]
 
 
@@ -194,34 +202,44 @@ def note_entered(task: Mapping[str, Any] | None, rows: List[Mapping[str, str]]) 
 
 
 def _again_question(doc: Mapping[str, Any]) -> Dict[str, Any]:
-    """同一张票已写进账本：「已入账」——不入账 / 再写一次，每张一题、不预选。题下说清是哪张：票号 · 账本里那张的单号（D-24）。"""
+    """另一张还没写完的（``reason``，`same_ticket`）标题写「重复单据」，题下写那张此刻怎样。同一张票已写进账本：「已入账」——不入账 / 再写一次，每张一题、不预选。题下说清是哪张：票号 · 账本里那张的单号（D-24）。"""
     doc_id, ref, docnum = (str(doc.get(key) or "") for key in ("doc_id", "ref", "docnum"))
     found = _whether(AGAIN_PREFIX + doc_id, "operator_again", [doc_id],
                      [{"code": SKIP, "label_key": "guide.option.operator_again.skip"},
                       {"code": AGAIN, "label_key": "guide.option.operator_again.again"}],
                      {"label": ref or doc_id, "docnum": docnum})
+    reason = str(doc.get("reason") or "")
+    if reason in same_ticket.STANDING:
+        found["title_key"], found["title_params"]["reason"] = TWIN_TITLE, reason
+        return {**found, "detail": "" if reason == same_ticket.TWICE else reasons.text(reason)}
     return {**found, "detail": docnum}  # 页面在题下写「票号 · 单号」（票号即 ``label``）
 
 
-def entered_before(ctx: Mapping[str, Any], doc_ids: List[str], again: List[str]) -> List[Dict[str, Any]]:
+def entered_before(ctx: Mapping[str, Any], doc_ids: List[str], again: List[str], task: str = "", skipped=(), first=None) -> List[Dict[str, Any]]:
     """在代录对话里交的票（不是开始前那张卡）：同一张票已写进账本的，出开始前卡那同一道题（用户 12-23：「也问一句，两个入口保持一致」）。
     ``again``：这次已答了再写一次的，不再问。只问产品「是不是已写进账本」（`products.written`），不做整套预检：取卡、作答都要经这里。"""
-    from pearnly_core.express_operator import products
+    from pearnly_core.express_operator import api, products
 
-    company, wanted = str(ctx.get("company") or ""), [doc_id for doc_id in doc_ids if doc_id not in set(again or ())]
-    return _again_questions(_each(wanted, lambda ids: products.written(company, ids), "operator.written"))
+    company, wanted = str(ctx.get("company") or ""), [doc_id for doc_id in doc_ids if doc_id not in {*(again or ()), *skipped}]
+    found = _each(wanted, lambda ids: products.written(company, ids), "operator.written")
+    known = {str(doc.get("doc_id") or "") for doc in found}
+    twice = same_ticket.repeats(company, doc_ids, again, skipped, task, out=known, first=first or (lambda: api._own(task)))  # 答过的也要在场：第三张要看得见前两张
+    order = {doc_id: at for at, doc_id in enumerate(wanted)}
+    found += [{"doc_id": doc_id, **twin} for doc_id, twin in twice.items() if doc_id in wanted and doc_id not in known]
+    return _again_questions(sorted(found, key=lambda doc: order.get(str(doc.get("doc_id") or ""), len(order))))
 
 
 def listed_entered(task: Mapping[str, Any]) -> List[Dict[str, Any]]:
     """待录清单的开始前卡（`api.entered_questions`）：这个任务这个月整份清单里已写进账本、还没答的，出对话交票那同一道题。
     用户在对话里说了这次不录的不问。题已按本轮语言翻好。"""
     from pearnly_core.assistant.guide import documents
-    from pearnly_core.express_operator import tasks
+    from pearnly_core.express_operator import api, tasks
 
     company = str(task.get("company") or "")
-    left = {*tasks.left_out(frappe._dict(left_out=task.get("left_out"))), *(tasks.entered_choices(task.get("name")) or {})}
+    left, chosen = tasks.left_out(frappe._dict(left_out=task.get("left_out"))), tasks.entered_choices(task.get("name")) or {}
     wanted = [str(row["doc_id"]) for row in _candidates(company, str(task.get("period") or "")) if str(row["doc_id"]) not in left]
-    found = entered_before({"company": company}, wanted, []) if wanted else []
+    found = entered_before({"company": company}, wanted, [d for d in wanted if chosen.get(d) == AGAIN], str(task.get("name") or ""),
+                           [d for d in wanted if chosen.get(d) == SKIP], lambda: api._own(task.get("name"))) if wanted else []
     return documents.translated(found)
 
 

@@ -260,6 +260,14 @@ class TaskTests(unittest.TestCase):
                             "pearnly_core.express_operator.feed": feed,
                             "pearnly_core.assistant": assistant, "pearnly_core.assistant.sessions": sessions,
                             "pearnly_core.assistant.guided": guided})
+        assistant.ledger = types.SimpleNamespace(of_task=lambda name: {}, same=lambda project, left, right: left == right,
+                                                 held=lambda task, book: contextlib.nullcontext())
+        change = importlib.util.spec_from_file_location("op_book_change", ROOT / "apps/pearnly_core/pearnly_core/express_operator/book_change.py")
+        package.book_change = importlib.util.module_from_spec(change)
+        change.loader.exec_module(package.book_change)
+        twins = importlib.util.spec_from_file_location("op_same_ticket", ROOT / "apps/pearnly_core/pearnly_core/express_operator/same_ticket.py")
+        package.same_ticket = importlib.util.module_from_spec(twins)
+        twins.loader.exec_module(package.same_ticket)
         spec = importlib.util.spec_from_file_location(
             "op_tasks", ROOT / "apps/pearnly_core/pearnly_core/express_operator/tasks.py")
         self.tasks = importlib.util.module_from_spec(spec)

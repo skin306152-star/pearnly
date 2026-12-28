@@ -237,7 +237,7 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
         <DocLine key={d.doc_id} slot="cc-op-handle" title={titleOf(d.doc_id)} detail={reasonText(d.reason, d.message)} />
       ))}
       {shownWritten.map((d) => (
-        <DocLine key={d.doc_id} slot="cc-op-written" title={titleOf(d.doc_id)} detail={[op.doc.saved, d.docnum].filter(Boolean).join(" · ")} />
+        <DocLine key={d.doc_id} slot="cc-op-written" title={titleOf(d.doc_id)} detail={d.reason ? d.message || reasonText(d.reason) : [op.doc.saved, d.docnum].filter(Boolean).join(" · ")} />
       ))}
       {shownGone.map((d) => (
         <DocLine key={d.doc_id} slot="cc-op-gone" title={titleOf(d.doc_id)} detail={goneLabel(d)} />

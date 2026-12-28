@@ -1246,9 +1246,13 @@ class OperatorStart(Base):
         self.extra = {}  # 资料行的其余字段（别月票带 other_month）
         tasks = _module("pearnly_core.express_operator.tasks", RESULT_UNKNOWN="push.result_unknown",
                         read=lambda name: {"company": "CO1", "period": self.now["period"], "status": "preparing", "session_id": "S1"})
+        tasks.waiting_documents = lambda: []
         self.noted = {}  # 记到代录任务上的「已入账」答案
         tasks.choose_entered = lambda name, chosen: self.noted.setdefault(name, {}).update(chosen)
+        self.tickets = {}  # {单: 键}：键相同是同一张票
         products = _module("pearnly_core.express_operator.products",
+                           names_tickets=lambda: bool(self.tickets),
+                           tickets=lambda company, ids: {d: {"key": self.tickets[d], "ref": "IV-" + self.tickets[d]} for d in ids if d in self.tickets},
                            written=lambda company, ids: [{"doc_id": d, **self.pre[d]} for d in ids if self.pre.get(d, {}).get("state") == "written"],
                            sources=lambda company, period, offset, limit: {
                                "documents": [{"doc_id": d, "kind": "purchase", **self.extra.get(d, {})} for d in self.sources]
@@ -1260,6 +1264,7 @@ class OperatorStart(Base):
                            resolve=lambda company, doc_id, entered: self.resolved.append((doc_id, entered)) or {"ok": True})
         api = sys.modules["pearnly_core.express_operator.api"]
         api.SOURCES_MAX, api.BATCH_MAX = 1000, 200
+        api._own = lambda task: set()
         api.precheck = lambda company, ids, task="": {"targets": [{"account_set_title": "T.8", "count": len(ids)}]}
         sys.modules["pearnly_core.express_operator"].tasks = tasks
         sys.modules["pearnly_core.express_operator"].products = products
@@ -1444,6 +1449,20 @@ class OperatorStart(Base):
         self.assertEqual(whole["title_params"]["label"], "IV2 · RR0002、IV3 · RR0003、IV4 · RR0004")
         self.assertEqual([(q["docs"], q["when"], q["detail"]) for q in each],
                          [([f"I:{n}"], {"key": whole["key"], "value": "each"}, f"RR000{n}") for n in (2, 3, 4)])
+
+    def test_two_of_the_same_ticket_or_one_still_queued_are_asked_in_both_entrances(self):
+        # D-209：一起交的几张里有两张相同、或另一张还在排队，原来都不问，直接写出第二张；标题照实，不说「已入账」
+        docs = self.several(2)
+        self.pre["I:2"], self.pre["I:3"] = {"state": "ready"}, {"state": "written", "docnum": "", "ref": "IV3", "reason": "already_queued"}
+        self.tickets = {"I:1": "A", "I:2": "A", "I:3": "B"}
+        asked = self.again_of(self.put_in(*docs))
+        self.assertEqual(self.again_of(self.guide_start.start("TK1")), asked)
+        self.assertEqual([(q["docs"], q["title_key"]) for q in asked],
+                         [(["I:2", "I:3"], "guide.q.operator_twin"), (["I:2"], "guide.q.operator_twin"), (["I:3"], "guide.q.operator_twin")])
+        found = self.answer_several(self.put_in(*docs), "each", {"I:2": "again", "I:3": "skip"})
+        self.assertEqual(found["review"]["held"], ["I:3"])
+        run.confirm(found["run"], found["version"], found["review"]["seen"])
+        self.assertEqual(HANDED[-1][2], ["I:1", "I:2"])
 
     def test_one_ticket_already_entered_has_no_question_for_all(self):
         asked = self.again_of(self.put_in(*self.several(1)))

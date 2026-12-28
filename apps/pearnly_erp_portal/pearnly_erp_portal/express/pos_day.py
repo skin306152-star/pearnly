@@ -255,6 +255,9 @@ def document(name, ref) -> dict:
         # （B3b 实录点 ②，S 盘 4,079 张原生 SR 如此；主会话 10-26 定不再停人工）
         # 原 HS 那本：它建单时记了本对话账套就是那本（写进去的就是它），没记按原单日期
         original_book = conversation.recorded(against)
+        original_book = original_book or getattr(against, "ledger_book", "") or ""  # 写进过哪本就是哪本，不按日期重新挑
+        if original_book and not _original_book(summary.company, against.day, original_book):
+            return {"ref": ref, "hold": contracts.NO_BOOK}  # 原单那本此刻没连接、也没有接替它的：等它连上再写（每分钟再看），不当同年写
         cross_year = _cross_year(summary.company, against.day, summary.day, recorded, original_book)
         against_book = _book_path(summary.company, against.day, original_book) if cross_year else ""
     if not _registered(summary.company):
@@ -403,7 +406,15 @@ def _original_book(company, day, original="") -> dict:
     认出不是更早年度而转人工（已知问题 #1，12-04）。"""
     from pearnly_erp_portal.express import push, target
 
-    return target.pick(push._company(company), str(day), original or None).get("book") or {}
+    row = push._company(company)
+    if not original:
+        return target.pick(row, str(day)).get("book") or {}
+    kept = target.named(row, original)
+    if kept:
+        return kept
+    # 账套搬到新电脑、新服务器后编号会变，旧的那本不再报：同一家、本年期间含原单那天的只有一本，就是接替它的
+    heirs = [book for book in target.books_of(row) if str(book.get("period_start") or "9") <= str(day)[:10] <= str(book.get("period_end") or "")]
+    return heirs[0] if len(heirs) == 1 else {}
 
 
 def _cross_year(company, original_day, refund_day, recorded="", original="") -> bool:

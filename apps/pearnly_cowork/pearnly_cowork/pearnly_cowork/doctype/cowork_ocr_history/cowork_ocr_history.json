@@ -7,7 +7,7 @@
  "owner": "Administrator",
  "modified_by": "Administrator",
  "creation": "2026-09-20 00:00:00.000000",
- "modified": "2026-12-22 23:30:00.000000",
+ "modified": "2026-12-28 16:30:00.000000",
  "sort_field": "modified",
  "sort_order": "DESC",
  "actions": [],
@@ -54,6 +54,7 @@
   "push_connection",
   "push_account_set",
   "push_department",
+  "push_department_book",
   "intake_target",
   "duplicate_check_status",
   "duplicate_level",
@@ -374,6 +375,13 @@
    "fieldtype": "Data",
    "label": "Push Department",
    "length": 20,
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "push_department_book",
+   "fieldtype": "Small Text",
+   "label": "Push Department Book",
    "read_only": 1,
    "hidden": 1
   },

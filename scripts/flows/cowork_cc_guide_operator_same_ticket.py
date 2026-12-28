@@ -9,7 +9,8 @@ TITLE = "Cowork 版 CC 代录对话交录过的票：出「已入账」一题，
 PICK = same.SKIP
 
 
-def prepare(lab, manifest, entered=1, plain=1):
+def prepare(lab, manifest, entered=1, plain=1, state="success"):
+    """``state``：同一张票的另一张 success = 已写进、pending = 还在排队；batch = 没交过，就是这次一起交的 ``plain`` 里那张（D-209）。"""
     params = lib.prepare(lab, manifest, "purchase")
     try:
         made = lab.python(manifest["site"], f"""
@@ -30,21 +31,21 @@ entered, plain = {{first.name: base}}, []
 for index in range(1, {entered!r}):
     entered[another(f"{{base}}-E{{index}}")] = f"{{base}}-E{{index}}"
 for index in range({plain!r}):
-    plain.append(another(f"{{base}}-N{{index}}"))
+    plain.append(another(base if {state!r} == "batch" else f"{{base}}-N{{index}}"))
 now = frappe.utils.now_datetime()
 fields = [f for f in frappe.get_meta(RECORD).fields if f.reqd]
-for number in entered.values():
+for number in entered.values() if {state!r} != "batch" else ():
     twin = another(number)
     record = frappe.new_doc(RECORD)
     for f in fields:
         record.set(f.fieldname, now if f.fieldtype == "Datetime" else 1 if f.fieldtype == "Int" else "{{}}" if f.fieldtype == "Long Text"
                    else (f.options or "").split("\\n")[-1] if f.fieldtype == "Select" else uuid4().hex)
     record.update({{"name": uuid4().hex, "workspace": first.workspace, "actor": {lib.USER!r}, "history": twin, "connection": first.push_connection,
-                    "status": "success", "external_docnum": {same.DOCNUM!r}, "active_key": None}})
+                    "status": {state!r}, "external_docnum": {same.DOCNUM if state == "success" else ""!r}, "active_key": None}})
     record.db_insert()
-    frappe.db.set_value(HISTORY, twin, {{"last_push_status": "success", "last_push_record": record.name}})
+    frappe.db.set_value(HISTORY, twin, {{"last_push_status": {state!r}, "last_push_record": record.name}})
 frappe.db.commit()
-found = run.start({params['session']!r}, "purchase", doc_ids=[*entered, *plain], at="asking")
+found = run.start({params['session']!r}, "purchase", doc_ids=[*plain, *entered] if {state!r} == "batch" else [*entered, *plain], at="asking")
 frappe.db.commit()
 print(json.dumps({{"entered": entered, "plain": plain, "run": found["run"]}}, ensure_ascii=False))
 """)

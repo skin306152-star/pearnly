@@ -3605,6 +3605,22 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.cc.operator.book-change"
+title = "CC 代录没交完时换了账套（Cowork）：停下问一次写进哪本，答原来那本 → 对话换回去，没有一件写向另一本（12-28 D-211）"
+module = "scripts/flows/cowork_cc_operator_book_change.py"
+product = "cowork"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/book_change.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/assistant/ledger.py",
+  "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
+]
+
+[[flow]]
 id = "erp.cc.conversation-ledger"
 title = "ERP CC 本对话账套（R2-5 端到端）：新建页选 T.8 再发第一句、右栏显示 T.8，建计划不问账套、点写入开始推进 T.8；网页按日期记成同期 T.9 的单在对话里改投 T.8；开始后右栏换 T.9 不建新计划推被拒 ledger_changed，库里没有写向 T.9 的写账件（A 线 11-12）"
 module = "scripts/flows/erp_cc_conversation_ledger.py"
@@ -5280,6 +5296,42 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.operator-same-ticket-queued"
+title = "ERP 版 CC 代录对话交票，同一张票的另一张还在排队：出「重复单据」一题，选不入账 → 只留下那张，不写出第二张"
+module = "scripts/flows/erp_cc_guide_operator_same_ticket_queued.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+]
+
+[[flow]]
+id = "erp.cc.guide.operator-same-ticket-twice"
+title = "ERP 版 CC 代录对话交票，一起交的几张里有两张相同：后一张出「重复单据」一题，选再写一次 → 两张都交，各一件写账"
+module = "scripts/flows/erp_cc_guide_operator_same_ticket_twice.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+]
+
+[[flow]]
 id = "erp.cc.guide.operator-same-ticket-all"
 title = "ERP 版 CC 代录对话交三张录过的票：先出一道总题，选全部不入账（用户 12-23 合并和逐张做成可选）"
 module = "scripts/flows/erp_cc_guide_operator_same_ticket_all.py"
@@ -5391,6 +5443,42 @@ covers = [
 id = "cowork.cc.guide.operator-same-ticket-again"
 title = "Cowork 版 CC 代录对话交录过的票：出「已入账」一题，选再写一次 → 两张都交、只有一件写账（D-24，用户 12-23 两个入口一致）"
 module = "scripts/flows/cowork_cc_guide_operator_same_ticket_again.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+]
+
+[[flow]]
+id = "cowork.cc.guide.operator-same-ticket-queued"
+title = "Cowork 版 CC 代录对话交票，同一张票的另一张还在排队：出「重复单据」一题，选不入账 → 只留下那张，不写出第二张"
+module = "scripts/flows/cowork_cc_guide_operator_same_ticket_queued.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+]
+
+[[flow]]
+id = "cowork.cc.guide.operator-same-ticket-twice"
+title = "Cowork 版 CC 代录对话交票，一起交的几张里有两张相同：后一张出「重复单据」一题，选再写一次 → 两张都交，各一件写账"
+module = "scripts/flows/cowork_cc_guide_operator_same_ticket_twice.py"
 product = "cowork"
 start = "/assistant"
 user = "admin"

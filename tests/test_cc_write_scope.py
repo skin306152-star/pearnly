@@ -36,6 +36,7 @@ def _load_scope():
 
 
 write_scope = _load_scope()
+REAL_FILED = write_scope._filed
 
 
 def _provider():
@@ -67,6 +68,8 @@ class _Conversation(unittest.TestCase):
     def setUp(self):
         patches = [mock.patch.dict(sys.modules, {"pearnly_cowork.assistant.write_scope": write_scope}),
                    mock.patch.object(sys.modules["pearnly_cowork.assistant"], "write_scope", write_scope, create=True),
+                   # 这一组只测「照公司判」：当作这段对话没有本对话账套；解析不出时停下的在 test_cc_conversation_ledger_cowork
+                   mock.patch.object(write_scope, "_filed", lambda company, task: False),
                    mock.patch.object(write_scope.projects, "of_session",
                                      lambda session: (self.filed or "", "2026-10", ""))]
         # ledger_labels：候选账套的显示名（同名带年度 / 位置，`companies.identity.ledger_labels`；这里按名称原样）

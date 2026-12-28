@@ -436,7 +436,11 @@ class SwitchedOn(unittest.TestCase):
 
         def remember(company, kind, subject, value, label=""):
             CHOSEN[(company, subject)] = value
-        with patch.object(express_choices, "remember", remember):
+        # 按此刻的名单重出那一题在 tests/test_erp_book_choice.py；这里照存的
+        now = types.ModuleType("pearnly_erp_portal.express.book_choice")
+        now.as_of_now = lambda company, day, item: item
+        with patch.object(express_choices, "remember", remember), patch.dict(sys.modules, {now.__name__: now}), \
+                patch.object(sys.modules["pearnly_erp_portal.express"], "book_choice", now, create=True):
             self.assertFalse(push.answer(PURCHASE, "PUR-1", [{"kind": "account_set", "subject": "year:2026-01-01",
                                                               "value": "99:1"}]))
             self.assertTrue(push.answer(PURCHASE, "PUR-1", [{"kind": "account_set", "subject": "year:2026-01-01",

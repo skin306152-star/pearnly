@@ -743,7 +743,7 @@ def _record(doctype, name, answers):
     if row.ledger_state != express_contracts.HELD or not handles(row.company):
         return None
     try:
-        needed = {(item["kind"], item["subject"]): item for item in json.loads(row.ledger_needed or "[]")}
+        needed = {(item["kind"], item["subject"]): item for item in _as_of_now(doctype, name, row.company, json.loads(row.ledger_needed or "[]"))}
     except (ValueError, KeyError, TypeError):
         return False
     from pearnly_erp_portal.express import choices as express_choices  # 同 :func:`prepare`
@@ -780,6 +780,20 @@ def _record(doctype, name, answers):
     requeued = requeue_answered(doctype, name)
     frappe.db.commit()
     return requeued or None
+
+
+def _as_of_now(doctype, name, company, needed) -> list:
+    """停下时存的「账套」那一题按此刻的名单出（页面显示的也是它，`express.book_choice.as_of_now`）。"""
+    from pearnly_erp_portal.express import choices as express_choices  # 同 :func:`prepare`
+
+    if not any(item["kind"] == express_choices.ACCOUNT_SET for item in needed):
+        return needed
+    from pearnly_erp_portal.express import book_choice
+
+    day = str((_row(doctype, name, ["doc_date"]) or {}).get("doc_date") or "")[:10] if doctype in DIRECTIONS else ""
+    if not day:
+        return needed
+    return [book_choice.as_of_now(company, day, item) if item["kind"] == express_choices.ACCOUNT_SET else item for item in needed]  # loop-query: 一张单至多一道账套题
 
 
 def poll():

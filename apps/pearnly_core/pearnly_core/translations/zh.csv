@@ -345,6 +345,7 @@ Download,下载
 Download CC Desktop,下载 CC 桌面版
 Draft,草稿
 Due Date,到期日
+Duplicate document,重复单据
 Duplicate party reference,对方单号重复
 Duplicate skipped,重复已跳过
 ERP Admin,ERP 管理员
@@ -1485,6 +1486,7 @@ guide.q.operator_form,单据菜单
 guide.q.operator_month,月份
 guide.q.operator_other,票面 {month} · 本对话 {period}
 guide.q.operator_resolve,结果不明
+guide.q.operator_twin,重复单据
 guide.q.party,对方
 guide.q.payment,付款方式
 guide.q.posting_kind,服务或存货
@@ -1530,6 +1532,7 @@ guide.reason.operator_mrerp,MR.ERP 账套暂不支持代录
 guide.reason.operator_pos_day,收银日汇总暂不支持代录
 guide.reason.operator_serial_units,按台管理的单据暂不支持代录
 guide.reason.read_failed,数据有误
+guide.reason.same_ticket,重复单据
 guide.reason.undecided_items,待选择
 guide.reason.unknown_document,未找到
 guide.reason.unsupported,不支持

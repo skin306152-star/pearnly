@@ -11,6 +11,7 @@
 
     python3 tests/test_express_operator_feed.py
 """
+import contextlib
 import copy
 import datetime
 import importlib.util
@@ -287,6 +288,10 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
     package.contracts = _load("pearnly_core.express_operator.contracts", CORE / "express_operator/contracts.py")
     package.choice_points = _load("pearnly_core.express_operator.choice_points", CORE / "express_operator/choice_points.py")
     package.shapes = _load("pearnly_core.express_operator.shapes", CORE / "express_operator/shapes.py")
+    assistant.ledger = types.SimpleNamespace(of_task=lambda name: {}, same=lambda project, left, right: left == right,
+                                             held=lambda task, book: contextlib.nullcontext())
+    package.book_change = _load("pearnly_core.express_operator.book_change", CORE / "express_operator/book_change.py")
+    package.same_ticket = _load("pearnly_core.express_operator.same_ticket", CORE / "express_operator/same_ticket.py")
     package.tasks = _load("pearnly_core.express_operator.tasks", tasks_path)
     transaction = types.ModuleType("pearnly_core.transaction")
     sys.modules["pearnly_core.transaction"] = transaction

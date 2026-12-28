@@ -19,7 +19,7 @@ from frappe import _
 
 from pearnly_core import site_time
 from pearnly_core.execution.errors import Deferred
-from pearnly_core.express_operator import isolate, limits, listed, products, shapes, tasks, uploads
+from pearnly_core.express_operator import book_change, isolate, limits, listed, products, same_ticket, shapes, tasks, uploads
 from pearnly_core.originals import local_file, upload_limits
 from pearnly_core.originals.rules import UPLOAD_MAX_BYTES
 
@@ -98,15 +98,24 @@ def precheck(company, doc_ids, task="", stopped=""):
     在这个任务的对话里记、再交（`tasks._resubmit`），出题也在里面：停下后换过账套的，题与答案都按此刻那一本（D-201）。"""
     _require(company)
     book = tasks._ledger_id(str(task or stopped)) if task or stopped else ""  # 先取：判的途中换了，答的时候认得出
-    again = again_of(task)
+    if stopped and not task:
+        asked = book_change.ask(tasks._own(stopped), _ids(doc_ids, SOURCES_MAX))
+        if asked:
+            return {"documents": asked, "targets": [], "target": None, "book": book}  # 换过账套：先定写进哪本，别的题按定下的那本再出
+    again = again_of(task or stopped)
     with _in_task_conversation(company, task or stopped):
         ids = _ids(doc_ids, SOURCES_MAX)
         found = products.precheck(company, ids[:BATCH_MAX], again)
         for at in range(BATCH_MAX, len(ids), BATCH_MAX):  # 同一问停下的可能不止一批：按批判、合在一起回
             more = products.precheck(company, ids[at:at + BATCH_MAX], again)  # loop-query: 一次最多 BATCH_MAX 张
             found = {**found, "documents": [*(found.get("documents") or []), *(more.get("documents") or [])]}
+        if stopped and not task:  # 在任务的对话里核：查的是要写进的那一本
+            found = {**found, "documents": same_ticket.ask(company, tasks._own(stopped), found.get("documents") or [])}
     documents = []
-    listed = found.get("documents") or []
+    chosen, listed = _chosen(task), found.get("documents") or []
+    twice = same_ticket.repeats(company, ids, again, [d for d in chosen if chosen[d] == "skip"], task, out=same_ticket.settled(listed),
+                                first=lambda: _own(task)) if task else {}
+    listed = [_said(doc) for doc in same_ticket.marked(listed, twice)]
     if stopped and not task:
         from pearnly_core.express_operator import left_empty
 
@@ -119,9 +128,29 @@ def precheck(company, doc_ids, task="", stopped=""):
             **({"book": book} if task or stopped else {})}
 
 
+def _chosen(task) -> dict:
+    return (tasks.entered_choices(task) if task else None) or {}
+
+
 def again_of(task) -> list:
-    """这个代录任务里，已写进账本、人在开始前卡上答了「再写一次」的单。"""
-    return [doc_id for doc_id, value in ((tasks.entered_choices(task) if task else None) or {}).items() if value == "again"]
+    """这个代录任务里，已写进账本（或另一张还没写完）、人在开始前卡上答了「再写一次」的单。"""
+    return [doc_id for doc_id, value in _chosen(task).items() if value == "again"]
+
+
+def _own(task):
+    """这段代录自己的单（写入计划没点名时只写它们）；没有回空。"""
+    from pearnly_core.assistant import write_plan
+
+    return write_plan._own_documents(task)[0] if task else set()
+
+
+def _said(doc):
+    """另一张还没写完的，页面那一行照原因说，不写「已入账」。"""
+    from pearnly_core.assistant.guide import reasons
+
+    if isinstance(doc, dict) and doc.get("state") == "written" and doc.get("reason") and not doc.get("message"):
+        return {**doc, "message": reasons.text(doc["reason"])}
+    return doc
 
 
 @frappe.whitelist()
@@ -277,11 +306,12 @@ def source_rows(company, period) -> list:
     return list({str(row["doc_id"]): row for row in rows}.values())
 
 
-def waiting(company, period, again, task="", details=None) -> tuple[list, dict, list]:
+def waiting(company, period, again, task="", details=None, among=None) -> tuple[list, dict, list]:
     """这家公司这个月此刻该交的全部单（按产品的资料顺序）、各自的分组、去掉的单 ``[{doc_id, reason}]``：资料分页取全，去掉人移到
     「不入账」（skip）的、用户在这段代录对话里说这次不录的（``task`` 的 ``left_out``）、结果不明还没标的、同一张票已写进 Express 的
     （``again`` 里用户说了「再录一次」的照交）。不看页面加载了几页（第 4 项）。写入计划（`assistant.write_plan`）按它定代录这次写哪几张。
     开始前卡上问过「已入账」的（`tasks.entered_choices`）：答不入账的照「已入账」跳过；还没答的不写、也不当跳过，原因 ``held``（待选择）。
+    同一张票有两张、或另一张还没写完的（`same_ticket`，D-209）同「已入账」一样问、一样判；``among``：这次真要写的只有这几张时，只在它们之间比。
     ``details``：给一个字典时填进每张单的单号、对方、日期、金额（`described`），写入计划给它自己判定跳过的单补全用。"""
     rows = source_rows(company, period)
     candidates = [str(row["doc_id"]) for row in rows if row.get("group") != "skip"]
@@ -305,9 +335,11 @@ def waiting(company, period, again, task="", details=None) -> tuple[list, dict, 
         # `tools._preparing` 记完就结束，由请求 / 工具收尾提交）。调用方（写入计划 make / 交单 start）进来时没有别的半截写：
         # 交单前写入计划已提交；make 之前至多有对话账套的记存（`ledger.current`，幂等），一起落库无妨。
         frappe.db.commit()
+    said = tasks.entered_choices(task) if task else None
     # 只有准备中的任务才出「已入账」题：开始以后换了账套、原来答的不算了的，照「已入账」说，不说「待选择」——没有题可答（D-201）
-    choices = tasks.entered_choices(task) if task and frappe.db.get_value(tasks.DOCTYPE, {"name": str(task), "owner": tasks._user()}, "status") == "preparing" else None
-    held = set()
+    choices = said if task and frappe.db.get_value(tasks.DOCTYPE, {"name": str(task), "owner": tasks._user()}, "status") == "preparing" else None
+    refused = {doc_id for doc_id, value in (said or {}).items() if value == "skip" and doc_id not in again}
+    judged, held = [], set()
     for start_at in range(0, len(candidates), BATCH_MAX):
         # 一张单数据读坏只跳过它自己（`isolate`，12-04 真机：一张数量是 abc 的旧单让整批预检失败），原因 read_failed
         found, broken = isolate.each(lambda ids: products.precheck(company, ids).get("documents") or [],
@@ -315,23 +347,29 @@ def waiting(company, period, again, task="", details=None) -> tuple[list, dict, 
         for doc_id in broken:
             held.add(doc_id)
             skipped.append({"doc_id": doc_id, "reason": isolate.READ_FAILED})
-        for doc in found:
-            if not isinstance(doc, dict):
-                continue
-            if doc.get("state") == "blocked" and doc.get("reason") in limits.CODES:
-                # 代录录不了、直写能写的（按台号码、收银日汇总）：这次不写，带着原因列进跳过，单子留在原处
-                held.add(str(doc.get("doc_id")))
-                skipped.append({"doc_id": str(doc.get("doc_id")), "reason": doc["reason"]})
-                continue
-            unknown = doc.get("state") == "blocked" and doc.get("reason") == tasks.RESULT_UNKNOWN
-            written = doc.get("state") == "written" and str(doc.get("doc_id")) not in again
-            if unknown or written:
-                held.add(str(doc.get("doc_id")))
-                skipped.append({"doc_id": str(doc.get("doc_id")),
-                                "reason": "last_write_result_unknown" if unknown
-                                else "held" if choices is not None and str(doc.get("doc_id")) not in choices else "already_entered",
-                                # 已写进账本的是哪张：带那张的单号，结果卡、写入计划照它说（D-24）
-                                **({"docnum": str(doc["docnum"])} if written and doc.get("docnum") else {})})
+        judged += [doc for doc in found if isinstance(doc, dict)]
+    twice = same_ticket.repeats(company, candidates, again, refused, task, among, {*same_ticket.settled(judged), *held}, lambda: _own(task))
+    for doc in same_ticket.marked(judged, twice):
+        if doc.get("state") == "blocked" and doc.get("reason") in limits.CODES:
+            # 代录录不了、直写能写的（按台号码、收银日汇总）：这次不写，带着原因列进跳过，单子留在原处
+            held.add(str(doc.get("doc_id")))
+            skipped.append({"doc_id": str(doc.get("doc_id")), "reason": doc["reason"]})
+            continue
+        unknown = doc.get("state") == "blocked" and doc.get("reason") == tasks.RESULT_UNKNOWN
+        written = doc.get("state") == "written" and str(doc.get("doc_id")) not in again
+        if not unknown and not written and among is None and str(doc.get("doc_id")) in refused:
+            # 答过「不入账」，相同的那张后来又不写了：照人说的不写；点名要写它的（``among``）照写
+            held.add(str(doc.get("doc_id")))
+            skipped.append({"doc_id": str(doc.get("doc_id")), "reason": LEFT_OUT})
+            continue
+        if unknown or written:
+            held.add(str(doc.get("doc_id")))
+            skipped.append({"doc_id": str(doc.get("doc_id")),
+                            "reason": "last_write_result_unknown" if unknown
+                            else "held" if choices is not None and str(doc.get("doc_id")) not in choices
+                            else str(doc.get("reason") or "") or "already_entered",
+                            # 已写进账本的是哪张：带那张的单号，结果卡、写入计划照它说（D-24）
+                            **({"docnum": str(doc["docnum"])} if written and doc.get("docnum") else {})})
     doc_ids = [doc_id for doc_id in candidates if doc_id not in held]
     groups = {str(row["doc_id"]): str(row.get("group") or row.get("kind") or "") for row in rows
               if str(row["doc_id"]) in doc_ids and (row.get("group") or row.get("kind"))}
@@ -354,6 +392,18 @@ def described(rows) -> dict:
 
 
 def start(company, doc_ids, computer="", start_at=0, answers=None, task="", groups=None, again=None, admitted=None):
+    """:func:`_start`，整段钉在一本账套上（``admitted["book"]``：写入计划复述过的那本；没给取此刻的）：判定、交单途中用户在别处换了
+    选择，这一次仍按开始时那本判、写进那本，剩下的再停下问（`book_change`）。撞冲突整笔重来也还是那本。"""
+    from pearnly_core.assistant import ledger
+
+    admitted = {} if admitted is None else admitted
+    if task and not admitted.get("book"):
+        admitted["book"] = tasks._ledger_id(task)
+    with ledger.held(task, admitted.get("book")):
+        return _start(company, doc_ids, computer, start_at, answers, task, groups, again, admitted)
+
+
+def _start(company, doc_ids, computer, start_at, answers, task, groups, again, admitted):
     """建一批（不是页面接口：用户 11-10 定代录由用户在对话里一句话下令开始，页面不能直接开始；代录任务只经写入计划
     `hand_in`，测试锁住不是 whitelist）。``answers``：预检里人定的（``{doc_id: [{kind, subject, value, label}]}``），产品先记下再交代录。
     ``task``：服务端的任务号（``tasks``，批次号就用它，CC 本机进度按它对上），交单结论写进任务、状态转等电脑空闲；``groups``：各张的
@@ -361,7 +411,6 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
     ``batch["again"]`` 放行，别的照样跳过）。有 ``task`` 时交哪些单由服务端按完整待录清单定，只交 ``doc_ids`` 里也有的。
     ``admitted``：:func:`hand_in` 撞冲突整笔重来时跨次留着的字典——产品交单逐张自己提交，重来时那几张已在写账队列、不在待录清单里了，
     认上一次放行的，不当成「不在任务里」。"""
-    admitted = {} if admitted is None else admitted
     if task:
         admitted.setdefault("book", tasks._ledger_id(str(task)))  # 答案与「再写一次」是对哪一本答的：最先取，撞冲突重来也沿用
     _require(company)
@@ -413,7 +462,7 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
         # 写入计划给的单是这份清单里用户同意写的那几张（`hand_in`），清单外的不交
         wanted = list(dict.fromkeys(doc_ids))
         if "first" not in admitted:
-            admitted["first"] = waiting(company, found["period"], [str(doc_id) for doc_id in again], task=task)
+            admitted["first"] = waiting(company, found["period"], [str(doc_id) for doc_id in again], task=task, among=set(wanted))
         doc_ids, server_groups, listed = admitted["first"]
         doc_ids = [doc_id for doc_id in doc_ids if doc_id in set(wanted)]
         admitted.setdefault("groups", {}).update({doc_id: server_groups.get(doc_id) or "" for doc_id in doc_ids})
@@ -427,10 +476,11 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
             # 一张都不在待录清单里：不建空批次
             return {"batch": str(task), "results": [], "status": NOTHING_HANDED_IN, "skipped": left}
         groups = {**server_groups, **{key: value for key, value in groups.items() if key in server_groups}}
+    mates = same_ticket.mates(company, doc_ids, again) if task else {}
     batch = {"id": str(task) if task else uuid.uuid4().hex[:12], "total": len(doc_ids), "start_at": float(start_at or 0),
              "again": [str(doc_id) for doc_id in again if str(doc_id) in doc_ids],
              # 任务号：产品按任务会话的本对话账套写（A 线 11-12）
-             "task": str(task or ""), **({"book": admitted["book"]} if task else {})}
+             "task": str(task or ""), **({"book": admitted["book"]} if task else {}), **({"mates": mates} if mates else {})}
     now, later = tasks.first_batch(doc_ids) if task else (doc_ids, [])
     if later:
         # 一次请求里只交前一批，其余记成排队、由后台接着交（`tasks.HANDING_IN`）
@@ -453,7 +503,7 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
         if set(stuck) & set(batch["again"]):
             tasks.hold(str(task), stuck, None, batch["again"], admitted["book"])
         tasks.attach(task, results, groups, computer,
-                     site_time.at(start_at) if float(start_at or 0) else None)
+                     site_time.at(start_at) if float(start_at or 0) else None, again=batch["again"], ledger=str(admitted.get("book") or ""))
         if later:
             tasks.hand_on(str(task), len(later))
     return {"batch": batch["id"], "results": results, **({"skipped": left} if left else {})}
@@ -466,9 +516,9 @@ NOT_WAITING = "not_waiting"  # 不在这家这个月的待录清单里（期间�
 def hand_in(company, task, doc_ids, again=None, answers=None, book=None) -> dict:
     """写入计划开始（`assistant.write_plan.start`）：把用户同意写的单交给这个代录任务（同 `start` 的任务路径）。``answers``：
     计划复述过、用户同意的预选值（``{doc_id: [{kind, subject, value, label, remember}]}``，`write_plan.agreed_answers`），
-    产品当作人定的记下再交（11-30：只预选、没点过的行物料 / 付款，ERP 收单记录开录时判「未定」整张不交）。
+    产品当作人定的记下再交；``ledger``：计划复述过的账套，照它写（D-211）（11-30：只预选、没点过的行物料 / 付款，ERP 收单记录开录时判「未定」整张不交）。
     产品交单途中会提交、放掉任务行锁，后台收尾（`tasks.settle`）恰好也在存同一条任务就撞冲突：同重试 / 继续 / 作答一样整笔重来
-    （:func:`_fresh`，12-23）；已交进写账队列的不会再交出第二件（产品回 already_queued），这几张照样算已交。``book``：写入计划核过的那本账套（答案与「再写一次」是对它答的），不给按此刻的。"""
+    （:func:`_fresh`，12-23）；已交进写账队列的不会再交出第二件（产品回 already_queued），这几张照样算已交。``book``：写入计划核过的那本账套（照它写，答案与「再写一次」也是对它答的，D-211），不给按此刻的。"""
     return _fresh(start, company, list(doc_ids), task=task, again=list(again or ()), answers=dict(answers or {}), admitted={} if book is None else {"book": str(book)})
 
 

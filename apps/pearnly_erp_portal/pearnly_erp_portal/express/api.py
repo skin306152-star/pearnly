@@ -15,7 +15,7 @@ from pearnly_core.express_rules.push import choices as choice_rules, new_item_ne
 from pearnly_core.write_precheck import choice_pages, remembered
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.express import choices, contracts, conversation, facts, masters, pending, pos_day, prepare, push, target, waiting, withdraw as withdrawing
+from pearnly_erp_portal.express import book_choice, choices, contracts, conversation, facts, masters, pending, pos_day, prepare, push, target, waiting, withdraw as withdrawing
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.mrerp import choices as mrerp_choices, contracts as mrerp_contracts, push as mrerp_push
 
@@ -138,7 +138,11 @@ def _needed(row):
         needed = json.loads(row.ledger_needed or "[]")
     except ValueError:
         needed = []
-    return [item for item in needed if isinstance(item, dict) and item.get("kind") and item.get("subject")]
+    return [_books_now(row, item) for item in needed if isinstance(item, dict) and item.get("kind") and item.get("subject")]  # loop-query: 一张单至多一道账套题
+
+
+def _books_now(row, item) -> dict:
+    return book_choice.as_of_now(row.company, row.day, item) if item["kind"] == choices.ACCOUNT_SET and row.get("day") else item
 
 
 # 选它还要填一个数的选项 → 名称词条（共用层术语表，同引导卡）

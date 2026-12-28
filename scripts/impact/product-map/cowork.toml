@@ -87,7 +87,18 @@ kind = "cc-operator-hook"
 anchor = "operator:cowork:written"
 group = "cc.operator.written"
 where = "代录 written（对话里交票、待录清单的开始前卡：同一张票是不是已写进账本，出「不入账 / 再写一次」，几张时可一次答全部或逐张选）"
-tests = ["flow:cowork.cc.guide.operator-same-ticket", "flow:cowork.cc.guide.operator-same-ticket-again", "flow:cowork.cc.guide.operator-same-ticket-all", "flow:cowork.cc.guide.operator-same-ticket-each", "flow:cowork.cc.operator.entered-one", "flow:cowork.cc.operator.entered-all", "flow:cowork.cc.operator.entered-each"]
+tests = ["flow:cowork.cc.guide.operator-same-ticket", "flow:cowork.cc.guide.operator-same-ticket-again", "flow:cowork.cc.guide.operator-same-ticket-queued", "flow:cowork.cc.guide.operator-same-ticket-twice", "flow:cowork.cc.guide.operator-same-ticket-all", "flow:cowork.cc.guide.operator-same-ticket-each", "flow:cowork.cc.operator.entered-one", "flow:cowork.cc.operator.entered-all", "flow:cowork.cc.operator.entered-each"]
+
+[[row]]
+id = "cowork.cc.operator.tickets"
+product = "Cowork"
+channel = "cc-operator"
+ends = ["desktop"]
+kind = "cc-operator-hook"
+anchor = "operator:cowork:tickets"
+group = "cc.operator.tickets"
+where = "代录 tickets（同上那几处卡片：一起写的几张里有两张相同、另一张还在代录任务里等着时，凭它认出是同一张票，D-209）"
+tests = ["flow:cowork.cc.guide.operator-same-ticket-twice", "unit:tests/test_express_operator_code_cc.py::test_two_of_the_same_ticket_in_one_batch_ask_before_the_second_is_written"]
 
 [[row]]
 id = "cowork.cc.operator.regroup"

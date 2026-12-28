@@ -378,6 +378,13 @@ class CompanyIdentityTests(unittest.TestCase):
         conversation.LEDGER_NEEDED = "ledger_needed"
         target = types.ModuleType("pearnly_erp_portal.express.target")
         target.year_subject = lambda day, book: f"year:{book.get('period_start') or str(day)[:4]}"
+
+        def remembered(company, day, found, listed):   # 真的那份在 tests/test_erp_book_choice.py；这里只有同期几本选没选过
+            subject = target.year_subject(day, found[0])
+            book = next((item for item in found if item["key"] == choices.chosen(company, choices.ACCOUNT_SET, subject)), None)
+            return subject, book, book is None and len(found) > 1
+
+        target.remembered = remembered
         express_pkg.contracts, express_pkg.choices, express_pkg.conversation, express_pkg.target = (
             contracts, choices, conversation, target)
         connection = types.ModuleType("pearnly_erp_portal.mrerp.connection")

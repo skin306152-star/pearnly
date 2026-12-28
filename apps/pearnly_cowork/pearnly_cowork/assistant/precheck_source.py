@@ -923,6 +923,16 @@ def _landing(doc) -> tuple:
     return (refused or {}).get("reason") or "", *after
 
 
+def _book_places(connection, book) -> list:
+    """部门是按哪本选的：对话里是本对话账套在各条连接上的几处（推送时可能换一台电脑那条连接写），不在对话里就是票上那一处。"""
+    from pearnly_cowork.assistant import write_scope
+
+    pin = write_scope.pinned() if (getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id") else None
+    if pin and write_scope.is_pin(pin, connection, book):
+        return list(pin.get("places") or [(connection, book)])
+    return [(connection, book)] if book else []
+
+
 def remember(company, answers) -> dict:
     """卡片答案（``{doc_id: [{kind, subject, value, label, remember}]}``）按各类现有的记法记下；同一项影响几张单只记一次。
     ``remember`` 为假的不记。对话里记在本对话账套名下（同出题的 :func:`document`，D-201：原来记在票上原来那本名下，下次照样问，编码
@@ -952,17 +962,19 @@ def remember(company, answers) -> dict:
             continue
         doc = storage.read(name)
         refused, connection, book = _landing(doc)
-        if refused:  # 按账套记的不记；写在票上的（方向、部门、只管这一张的付款）与停在 Express 中途的框照记
+        if refused:  # 按账套记的不记；写在票上的（方向、只管这一张的付款）与停在 Express 中途的框照记
             rows = [row for row in rows if not _kept_by_book(row)]
         choices = []
         for row in rows:
             kind, value = str(row.get("kind") or ""), str(row.get("value") or "").strip()
             once = (kind, str(row.get("subject") or ""))
+            if kind == batch_fields.KIND and refused:
+                continue  # 此刻说不出是按哪本选的（账套读不出、没选、别家公司的）：不记，之后再问——记了会当成票上那本的（D-210）
             if kind == batch_fields.KIND:
                 # 部门（12-15 按批）：写到这一批的票上（已定的改了也一样，只写这一张），不进账套记忆；码在不在主档推送时再核（`express_rules.push.choices.resolve`）
                 if value != batch_fields.NONE and (not value or len(value) > 20):
                     frappe.throw(_("cowork.choice.invalid"))
-                saved += storage.set_push_department([doc.name], value)
+                saved += storage.set_push_department([doc.name], value, _book_places(connection, book))  # loop-query: 一张卡里的票，几张到几十张
                 continue
             if row.get("document") and not (kind in CHOICE_KINDS and kind != PAYMENT and _per_document_party(row.get("subject"))):
                 # 归类键本来就只管这一张的（没读到供应商的科目、定不了抵不抵的税额）走下面照原键记；现 / 赊写在票上

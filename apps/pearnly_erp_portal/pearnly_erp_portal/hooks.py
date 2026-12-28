@@ -690,6 +690,8 @@ pearnly_express_operator = {
     "precheck": "pearnly_erp_portal.express.operator.precheck",
     # 同一张票已写进 Express 的（对话里交票时每次取卡都问，不做整套预检，12-23）
     "written": "pearnly_erp_portal.express.operator.written",
+    # 这几张各是哪张票：同一批里有两张相同、另一张还在代录任务里没交的，共用层照它认（D-209）
+    "tickets": "pearnly_erp_portal.express.operator.tickets",
     # 放文件（A 批 1，ADR-027 代录完整）：交 ERP 对话收单识别、识别状态现读；目标只有 Express
     "intake": "pearnly_erp_portal.express.operator.intake",
     "uploads": "pearnly_erp_portal.express.operator.uploads",

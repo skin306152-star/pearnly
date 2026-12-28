@@ -345,6 +345,7 @@ Download,ดาวน์โหลด
 Download CC Desktop,ดาวน์โหลด CC เดสก์ท็อป
 Draft,ฉบับร่าง
 Due Date,วันครบกำหนด
+Duplicate document,เอกสารซ้ำ
 Duplicate party reference,เลขที่อ้างอิงซ้ำ
 Duplicate skipped,ข้ามรายการซ้ำแล้ว
 ERP Admin,ผู้ดูแลระบบ ERP
@@ -1485,6 +1486,7 @@ guide.q.operator_form,เมนูเอกสาร
 guide.q.operator_month,เดือน
 guide.q.operator_other,เอกสารเดือน {month} · บทสนทนานี้ {period}
 guide.q.operator_resolve,ไม่ทราบผล
+guide.q.operator_twin,เอกสารซ้ำ
 guide.q.party,คู่ค้า
 guide.q.payment,การชำระเงิน
 guide.q.posting_kind,บริการหรือสินค้า
@@ -1530,6 +1532,7 @@ guide.reason.operator_mrerp,ชุดบัญชี MR.ERP ยังไม่�
 guide.reason.operator_pos_day,ยอดรวมรายวัน POS ยังไม่รองรับการบันทึกแทน
 guide.reason.operator_serial_units,เอกสารที่ติดตามรายชิ้นยังไม่รองรับการบันทึกแทน
 guide.reason.read_failed,ข้อมูลไม่ถูกต้อง
+guide.reason.same_ticket,เอกสารซ้ำ
 guide.reason.undecided_items,ต้องเลือก
 guide.reason.unknown_document,ไม่พบ
 guide.reason.unsupported,ไม่รองรับ

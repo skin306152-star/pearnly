@@ -5,7 +5,8 @@
 含这一天的旧账套（次年段，新年度账套还没建）。
 
 - 一份都没有：停下（``express.account_set_missing``），每分钟再看（电脑报了新年度账套就接着写）；
-- 同期两份：这家公司这个会计年度选过就用选的，没选过停下等人在 ERP 里选一次（``account_set``，记住复用）；
+- 同期两份：这家公司这个会计年度选过就用选的，没选过停下等人在 ERP 里选一次（``account_set``，记住复用）；选过的那份不在名单里、
+  只剩一份时同样停下问，不用剩下的那份（:func:`remembered`，D-213）；
 - 选出的那份没有一台电脑能写：停下（``express.no_writer``），每分钟再看。
 
 CC 对话 / 代录任务里（A 线 11-12）：调用方经 `conversation.wanted` 传 ``wanted``（本对话账套的账套键）：就用这家名单里的那一本，
@@ -34,6 +35,10 @@ def option_name(book) -> str:
     return " · ".join(part for part in (book.get("label"), book.get("path")) if part)
 
 
+def _listed(company_row) -> set:
+    return {item["key"] for item in books_of(company_row)}
+
+
 def candidates(company_row, day) -> list:
     tax = contracts.tax13(company_row.get("tax_id"))
     if not tax:
@@ -48,6 +53,31 @@ def named(company_row, wanted) -> dict | None:
     every = reuse.once(("erp_books", tax, company_row.get("branch")),
                        lambda: books.for_company(tax, company_row.get("branch"))) if tax and wanted else []
     return next((item for item in every if item["key"] == wanted), None)
+
+
+def remembered(company, day, found, listed) -> tuple:
+    """同期的几本（``found``，不空）里这家这一年记住的那本：``(记法, 那本或 None, 要不要问)``。没记过：只有一本不用问，几本要问。只剩一本、而这一天
+    选过的那本已不在名单里（``listed``：这家此刻的全部账套键；位置去掉、电脑没报上来）：也要问，不拿剩下的顶替（D-213）；那本回来了照旧用它。
+    Express 与 MR.ERP 同一条。"""
+    subject = year_subject(day, found[0])
+    wanted = choices.chosen(company, choices.ACCOUNT_SET, subject)
+    book = next((item for item in found if item["key"] == wanted), None)
+    return subject, book, book is None and (len(found) > 1 or _gone(company, day, found[0], listed))
+
+
+def _gone(company, day, left, listed) -> bool:
+    """选过、已不在名单里的账套有没有一本管着这一天。记法里只有它那个年度的起始日，与剩下那本的不一定相同（期初不同、剩下的是去年那本）：
+    这一天在它的本年里就算；在它的次年里、剩下那本也只是次年段含这一天才算（同 `account_match.for_day` 先本年后次年）。"""
+    day = str(day)[:10]
+    following = not str(left.get("period_start") or "")[:10] <= day <= (str(left.get("period_end") or "")[:10] or "9999")
+    for start, key in choices.years_chosen(company):
+        if key in listed or len(start) < 4:
+            continue
+        begins = start if len(start) == 10 else f"{start[:4]}-01-01"
+        ends = [f"{int(begins[:4]) + more}{begins[4:]}" for more in (1, 2)]
+        if begins <= day < ends[0] or following and ends[0] <= day < ends[1]:
+            return True
+    return False
 
 
 def pick(company_row, day, wanted=None) -> dict:
@@ -70,14 +100,12 @@ def pick(company_row, day, wanted=None) -> dict:
     found = candidates(company_row, day)
     if not found:
         return {"book": None, "reason": contracts.NO_BOOK, "options": []}
-    book = found[0]
-    if len(found) > 1:
-        subject = year_subject(day, found[0])
-        wanted = choices.chosen(company_row["name"], choices.ACCOUNT_SET, subject)
-        book = next((item for item in found if item["key"] == wanted), None)
-        if book is None:
+    subject, book, asks = remembered(company_row["name"], day, found, _listed(company_row))
+    if book is None:
+        if asks:
             return {"book": None, "reason": contracts.SEVERAL_BOOKS, "subject": subject,
                     "options": [{"code": item["key"], "name": option_name(item)} for item in found]}
+        book = found[0]
     if not book["writers"]:
         return {"book": book, "reason": contracts.NO_WRITER, "options": []}
     return {"book": book, "reason": "", "options": []}
@@ -93,10 +121,8 @@ def _latest(company_row) -> list:
 
 
 def _subject_options(company_row, day, found) -> dict | None:
-    subject = year_subject(day, found[0])
-    if choices.chosen(company_row["name"], choices.ACCOUNT_SET, subject) in {item["key"] for item in found}:
-        return None
-    return {"subject": subject, "options": [{"code": item["key"], "name": option_name(item)} for item in found]}
+    subject, _book, asks = remembered(company_row["name"], day, found, _listed(company_row))
+    return {"subject": subject, "options": [{"code": item["key"], "name": option_name(item)} for item in found]} if asks else None
 
 
 def masters_choice(company_row, day) -> dict | None:
@@ -104,15 +130,8 @@ def masters_choice(company_row, day) -> dict | None:
     ``{subject, options}``，与写单同一份记忆（`choices.ACCOUNT_SET`，按公司 × 会计年度）；不用选回 None。
     没有账套覆盖今天、期间最晚的有两本及以上并列时同样问一次、记住（11-30 云端：空模板 DAT 与 TEST 同为 2021，静默按名单取了 DAT）。"""
     found = candidates(company_row, day)
-    if not found:
-        latest = _latest(company_row)
-        return _subject_options(company_row, day, latest) if len(latest) > 1 else None
-    if len(found) < 2:
-        return None
-    subject = year_subject(day, found[0])
-    if choices.chosen(company_row["name"], choices.ACCOUNT_SET, subject) in {item["key"] for item in found}:
-        return None
-    return {"subject": subject, "options": [{"code": item["key"], "name": option_name(item)} for item in found]}
+    found = found or _latest(company_row)
+    return _subject_options(company_row, day, found) if found else None
 
 
 def current(company_row, day, wanted=None) -> dict:
@@ -124,16 +143,15 @@ def current(company_row, day, wanted=None) -> dict:
     found = candidates(company_row, day)
     if not found:
         latest = _latest(company_row)
-        if len(latest) > 1:
-            # 期间最晚的并列几本（:func:`masters_choice`）：按选过的；没选过回 None（主档同步停着等人选，不落库、不停用任何档）
-            wanted = choices.chosen(company_row["name"], choices.ACCOUNT_SET, year_subject(day, latest[0]))
-            return next((item for item in latest if item["key"] == wanted), None)
-        return latest[0] if latest else None
+        # 期间最晚的那本（并列几本时按选过的）；要问的回 None（:func:`masters_choice`：主档同步停着等人选，不落库、不停用任何档）
+        _subject, book, asks = remembered(company_row["name"], day, latest, _listed(company_row)) if latest else ("", None, True)
+        return None if asks else book or latest[0]
+    _subject, book, asks = remembered(company_row["name"], day, found, _listed(company_row))
+    if book:
+        return book
+    if asks and len(found) == 1:
+        return None  # 记住的那本不在名单里、只剩这一本：等人选，不当现用的
     if len(found) > 1:
-        wanted = choices.chosen(company_row["name"], choices.ACCOUNT_SET, year_subject(day, found[0]))
-        chosen = next((item for item in found if item["key"] == wanted), None)
-        if chosen:
-            return chosen
         found = [item for item in found if item["writable"]] or found
         # 没选过、同期几本：默认绝不落在 Express 自带的空白模板 DAT 上（12-16 云端真机：代录预检把 DAT 标了推荐）
         found = [item for item in found if not account_match.blank_template(item.get("path"))] or found

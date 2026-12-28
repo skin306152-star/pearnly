@@ -17,7 +17,8 @@
   "queued_at",
   "done_at",
   "handed_by",
-  "void_pending"
+  "void_pending",
+  "handed_ledger"
  ],
  "fields": [
   {
@@ -97,12 +98,20 @@
    "label": "Void Pending",
    "read_only": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "handed_ledger",
+   "length": 400,
+   "fieldtype": "Data",
+   "label": "Handed Ledger",
+   "read_only": 1,
+   "hidden": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-25 12:00:00.000000",
+ "modified": "2026-12-28 16:30:00.000000",
  "modified_by": "Administrator",
  "module": "Pearnly Core",
  "name": "Pearnly Express Operator Task Document",

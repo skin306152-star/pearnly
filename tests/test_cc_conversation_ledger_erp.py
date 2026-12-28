@@ -657,8 +657,17 @@ class RecordedBookTests(_Books):
         seen.clear()
         with mock.patch.object(target, "pick", pick):   # 原 HS 建单时记了本对话账套（同期几本里选的那本）：原单那本就是它
             self.assertTrue(pos_day._cross_year(COMPANY["name"], "2024-12-30", self.DAY, "", self.t7))
-            self.assertEqual(pos_day._book_path(COMPANY["name"], "2024-12-30", self.t7), "CONVERSATION")
-        self.assertEqual(seen, [self.t7, None, self.t7])
+            self.assertEqual(pos_day._book_path(COMPANY["name"], "2024-12-30", self.t7), T7_PATH)
+        self.assertEqual(seen, [None])   # 写进过哪本就是哪本，不按日期重新挑
+
+    def test_the_book_of_the_original_is_followed_when_it_moved_and_waited_for_when_it_is_gone(self):
+        # 代码审查（12-28）：账套搬到新服务器后编号变了，退货单一直停在「没有账套」。认接替它的那本；没有的回空，由调用方停下等
+        from pearnly_erp_portal.express import pos_day
+        heir = {"key": "NEW7", "path": T7_PATH, "period_start": "2024-01-01", "period_end": "2024-12-31"}
+        this_year = {"key": "NOW", "path": T8_PATH, "period_start": "2025-01-01", "period_end": "2025-12-31"}
+        for listed, want in (([heir, this_year], heir), ([this_year], {}), ([heir, {**heir, "key": "COPY"}], {})):
+            with mock.patch.object(target, "named", lambda row, key: None), mock.patch.object(target, "books_of", lambda row: listed):
+                self.assertEqual(pos_day._original_book(COMPANY["name"], "2024-12-30", "OLD7"), want)
 
 
     def test_a_recorded_book_that_is_not_connected_is_named_on_the_pending_list(self):

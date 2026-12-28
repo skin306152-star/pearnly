@@ -91,6 +91,10 @@ class IntakeChangedTest(unittest.TestCase):
         self.assertEqual(push_state._target(chosen, row, True),
                          {"push_connection": "CONN-1", "push_account_set": "c:\\70exp\\t9sincer", "push_department": ""})
 
+        # D-210：部门记着是按哪本选的（CC 对话里答的，去向到真推送才改）：换去向时留着
+        chosen["push_department_book"] = '[["CONN-1", "c:\\\\70exp\\\\t9sincer"]]'
+        self.assertEqual(push_state._target(chosen, row, True), {"push_connection": "CONN-1", "push_account_set": "c:\\70exp\\t9sincer"})
+
     def test_a_broken_realtime_never_breaks_the_push(self):
         db = SimpleNamespace(get_value=lambda *a: "u@x")
         with patch.object(frappe, "db", db, create=True), \

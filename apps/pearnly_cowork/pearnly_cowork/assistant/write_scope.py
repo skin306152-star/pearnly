@@ -93,7 +93,9 @@ def _pinned(company=None, task="") -> dict | None:
         session = _session()
         found = ledger.of_session(session) if session else None
     if not found:
-        return None
+        # 对话 / 代录任务挂着公司，却解析不出本对话账套（账套名单读出错）：当「未定」停下，不退回票上原来的去向写进没选的那本（同 ERP
+        # `express.conversation.pinned`，D-216）。不在对话里、对话没挂公司的照旧
+        return dict(_UNREAD) if _filed(company, task) else None
     book = _book_of(company, found["id"]) if found["status"] == ledger.SET else None
     if not book:
         # 一本可选的都没有（``none``，12-05）照原样带着：写入闸报没有账套（:func:`needed`），不报未选
@@ -102,6 +104,17 @@ def _pinned(company=None, task="") -> dict | None:
     places = _places(book)
     return {**found, "connection": places[0][0], "key": places[0][1], "identity": _identity(book), "places": places,
             "status": found["status"]}
+
+
+_UNREAD = {**dict.fromkeys(("id", "label", "connection", "key", "identity"), ""), "status": "needed", "options": [], "places": []}
+
+
+def _filed(company, task) -> bool:
+    """这次写入在一段挂着公司的对话里（给了公司的按代录任务的那段）。"""
+    if company:
+        return bool(task and frappe.db.get_value("Pearnly Assistant Session", {"operator_task": str(task)}, "project"))
+    session = _session()
+    return bool(session and projects.of_session(session)[0])
 
 
 def _places(item) -> list:

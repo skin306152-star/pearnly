@@ -134,6 +134,14 @@ def chosen_many(company, kind, subjects) -> dict:
     return found
 
 
+def years_chosen(company) -> list:
+    """这家公司各会计年度选过的账套 ``[(年度起始日, 账套键)]``（``year:`` 开头的记法，`target.year_subject`）；换过账本的，以前那种账本的不算。"""
+    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": ACCOUNT_SET, "subject": ["like", "year:%"]},  # bounded: 一家公司每个年度一行
+                          fields=["subject", "value", "ledger", "modified"], limit_page_length=0)
+    elsewhere = _other_ledger(company) if rows else None
+    return [(row.subject.partition(":")[2], row.value) for row in rows if row.value and not elsewhere(row)]
+
+
 def answered(company, kind, subject) -> tuple:
     """库里记着的这一项 ``(值, 最后一次答的时刻)``（不含判定范围里临时当作选过的）；没答过回 ``("", None)``。同一项再答同一个值
     也刷新时刻（:func:`remember` 照存一遍）：被拦后人重答一次就算新答案（`api._unanswered`）。"""

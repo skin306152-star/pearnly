@@ -21,6 +21,8 @@
 """
 import importlib
 
+from contextlib import contextmanager
+
 import frappe
 from frappe import _
 
@@ -145,7 +147,7 @@ def resolved(row) -> dict | None:
                        row.get("user") or frappe.session.user, mode=mode_of(row))
     if found is None:
         return None
-    stored = str(row.get(FIELD) or "")
+    stored = _held_for(row) or str(row.get(FIELD) or "")
     ids = {item["id"] for item in found["options"]}
     if stored and stored not in ids:
         stored = canonical(project, stored)  # 旧编号读时映射一次（`current` 存下新编号）
@@ -155,13 +157,29 @@ def resolved(row) -> dict | None:
     return _view(found, stored or found["default"])
 
 
+@contextmanager
+def held(task, ledger):
+    """这个范围里代录任务 ``task`` 的账套就是 ``ledger``：一批单交到一半，用户在别处换了选择，这一批不跟着换到另一本（D-211）。空的不钉。"""
+    before = getattr(frappe.local, "pearnly_held_ledger", None)
+    frappe.local.pearnly_held_ledger = (str(task), str(ledger)) if task and ledger else before
+    try:
+        yield
+    finally:
+        frappe.local.pearnly_held_ledger = before
+
+
+def _held_for(row) -> str:
+    task, ledger = getattr(frappe.local, "pearnly_held_ledger", None) or ("", "")
+    return ledger if task and str(row.get("operator_task") or "") == task else ""
+
+
 def current(row, store=True) -> dict | None:
     """同 :func:`resolved`；``store`` 时把补算的结果存下（不改最后活动时间）。存的那本此刻不在可选里（``missing``）不存：
     不把用户选的冲成空或别的一本，它回来就又是它。"""
     found = resolved(row)
     if found is None:
         return None
-    if store and not found.get("missing") and found["id"] != str(row.get(FIELD) or "") and row.get("name"):
+    if store and not found.get("missing") and not _held_for(row) and found["id"] != str(row.get(FIELD) or "") and row.get("name"):
         frappe.db.set_value(SESSION, row.get("name"), FIELD, found["id"], update_modified=False)
         row[FIELD] = found["id"]
     return found

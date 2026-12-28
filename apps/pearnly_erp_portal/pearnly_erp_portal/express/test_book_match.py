@@ -374,6 +374,7 @@ class LatestTie(unittest.TestCase):
         self.enterContext(patch.object(target, "candidates", return_value=[]))
         self.enterContext(patch.object(target, "books_of", side_effect=lambda row: list(self.every)))
         self.enterContext(patch.object(target.choices, "chosen", side_effect=lambda *a: self.chosen))
+        self.enterContext(patch.object(target.choices, "years_chosen", return_value=[]))
 
     def test_a_tie_is_asked_once_and_nothing_is_current_until_chosen(self):
         asked = self.target.masters_choice(self.ROW, "2026-11-30")

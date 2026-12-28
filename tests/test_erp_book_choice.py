@@ -34,6 +34,8 @@ class BookChoice(unittest.TestCase):
         self.enterContext(patch("pearnly_core.cc_desktop.books.for_company", side_effect=lambda tax, branch=None: list(self.books)))
         self.enterContext(patch.object(choices, "chosen", side_effect=lambda company, kind, subject:
                                        self.memory.get((company, kind, subject), "")))
+        self.enterContext(patch.object(choices, "years_chosen", side_effect=lambda company: [
+            (subject[5:], value) for (_company, _kind, subject), value in self.memory.items() if subject.startswith("year:")]))
         self.enterContext(patch.object(choices, "remember", side_effect=lambda company, kind, subject, value, label="":
                                        self.memory.__setitem__((company, kind, subject), value)))
         self.enterContext(patch.object(book_choice.push, "linked", return_value=True))
@@ -55,6 +57,74 @@ class BookChoice(unittest.TestCase):
         self.assertIsNone(book_choice.question("CO-1", "2026-12-18"))
         found = target.pick(frappe._dict(COMPANY), "2026-03-05")          # 识别后按票面日期挑：同一会计年度
         self.assertEqual((found["reason"], found["book"]["key"]), ("", "K2"))
+
+    def test_the_book_left_does_not_stand_in_for_the_one_chosen(self):
+        """D-213：选过 K2，它不在名单里了、同期只剩 K1：原来不问就写进 K1。停下问；K2 回来照旧用它；答了 K1 就记住。"""
+        company = frappe._dict(COMPANY)
+        self.memory[("CO-1", choices.ACCOUNT_SET, "year:2026-01-01")] = "K2"
+        self.books = [LAST_YEAR, SAME_A]
+        found = target.pick(company, "2026-03-05")
+        self.assertEqual((found["book"], found["reason"], [o["code"] for o in found["options"]]), (None, contracts.SEVERAL_BOOKS, ["K1"]))
+        self.assertIsNone(target.current(company, "2026-03-05"))   # 主档也不读剩下那本
+        self.assertEqual(target.masters_choice(company, "2026-03-05")["subject"], "year:2026-01-01")
+        self.assertEqual([row["code"] for row in book_choice.question("CO-1", "2026-03-05")["options"]], ["K1"])
+        self.assertEqual(target.pick(company, "2025-03-05")["book"]["key"], "K0")   # 别的年度没选过，照旧
+        self.books = [SAME_A, SAME_B]
+        self.assertEqual(target.pick(company, "2026-03-05")["book"]["key"], "K2")
+        self.books = [SAME_A]
+        book_choice.choose("CO-1", "K1", "2026-03-05")
+        self.assertEqual((target.pick(company, "2026-03-05")["book"]["key"], target.current(company, "2026-03-05")["key"]), ("K1", "K1"))
+
+    def test_the_chosen_book_is_missed_even_when_the_one_left_starts_on_another_day(self):
+        """独立审查：记法取剩下那本的期初，期初不同、或剩下的是去年那本，就查不到选过的，照样顶替。"""
+        company = frappe._dict(COMPANY)
+        self.memory[("CO-1", choices.ACCOUNT_SET, "year:2026-01-01")] = "K2"
+        half = book("K5", "69HALF", "2025-07-01", "2026-06-30", "2027-06-30")
+        for left, day, asked in ((half, "2026-03-05", True), (half, "2025-08-05", False),   # 选过的那本不管 2025 年 8 月
+                                 (LAST_YEAR, "2026-03-05", True), (LAST_YEAR, "2025-03-05", False)):
+            self.books = [left]
+            self.assertEqual(target.pick(company, day)["reason"], contracts.SEVERAL_BOOKS if asked else "", (left["key"], day))
+        book_choice.choose("CO-1", "K0", "2026-03-05")   # 答了剩下那本：不再问
+        self.assertEqual(target.pick(company, "2026-03-05")["book"]["key"], "K0")
+        self.memory = {("CO-1", choices.ACCOUNT_SET, "year:2026-01-01"): "K1"}   # 选过的还在名单里（只是不含这一天）：不问
+        self.books = [SAME_A, LAST_YEAR]
+        self.assertEqual(target.pick(company, "2025-03-05")["book"]["key"], "K0")
+
+    def test_a_new_conversation_does_not_default_to_the_book_left(self):
+        from pearnly_erp_portal.masters import cc_projects
+        row = frappe._dict(name="CO-1")
+        with patch.object(cc_projects, "_covering", side_effect=lambda ref, period, mode="": (row, list(self.books), list(self.books), "2026-03-01")):
+            self.memory[("CO-1", choices.ACCOUNT_SET, "year:2026-01-01")] = "K2"
+            self.books = [SAME_A]
+            self.assertEqual(cc_projects.ledgers("CO-1", "2026-03", "", "u")["default"], "")
+            cc_projects.remember_ledger("CO-1", "2026-03", "K1")   # 人选了剩下那本：记住，下次默认就是它
+            self.assertEqual(cc_projects.ledgers("CO-1", "2026-03", "", "u")["default"], "K1")
+            self.memory.clear()
+            self.assertEqual(cc_projects.ledgers("CO-1", "2026-03", "", "u")["default"], "K1")   # 没选过、只有一本：照旧
+
+    def test_when_the_chosen_book_is_back_the_question_offers_it_too(self):
+        """独立审查：只剩一本时停下的题存着那时的选项，选过的那本回来了页面仍只能选剩下的。记法也按此刻的名单：答哪本就写哪本。"""
+        from pearnly_erp_portal.express import api
+        half = book("K5", "69HALF", "2025-07-01", "2026-06-30", "2027-06-30")
+        self.memory[("CO-1", choices.ACCOUNT_SET, "year:2026-01-01")] = "K2"
+        self.books = [SAME_B, half]
+        row = frappe._dict(company="CO-1", day="2026-03-05",
+                           ledger_needed='[{"kind": "account_set", "subject": "year:2025-07-01", "options": [{"code": "K5", "name": "x"}]}]')
+        [item] = api._needed(row)
+        self.assertEqual((item["subject"], [option["code"] for option in item["options"]]), ("year:2026-01-01", ["K2", "K5"]))
+        choices.remember("CO-1", item["kind"], item["subject"], "K5")
+        self.assertEqual(target.pick(frappe._dict(COMPANY), "2026-03-05")["book"]["key"], "K5")
+        self.books = []   # 一本都没有：照存的
+        self.assertEqual([option["code"] for option in api._needed(row)[0]["options"]], ["K5"])
+
+    def test_the_mrerp_book_left_does_not_stand_in_either(self):
+        from pearnly_erp_portal.mrerp import catalog
+        rows = [{"key": key, "label": key, "period_start": "2026-01-01", "period_end": "2026-12-31", "next_end": None} for key in ("M1", "M2")]
+        self.memory[("CO-1", choices.ACCOUNT_SET, "year:2026-01-01")] = "M2"
+        for books, want in ((rows, ("M2", "")), (rows[:1], (None, contracts.SEVERAL_BOOKS))):
+            with patch.object(catalog, "books_of", return_value=books):
+                found = catalog.pick("CO-1", "2026-03-05")
+            self.assertEqual(((found["book"] or {}).get("key"), found["reason"]), want)
 
     def test_one_book_per_year_is_not_asked(self):
         self.books = [LAST_YEAR, SAME_A]                                  # 68 一本、69 一本

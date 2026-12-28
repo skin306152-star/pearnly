@@ -25,8 +25,11 @@
                                  # 载荷，经 ``contracts.for_operator`` 加代录标记，交进产品自己的写账队列，钉在一台电脑上
                                  # （``cc_desktop.wire.route_contracts.pin``，``computer`` 是任务已钉过的；回执带钉的那台）。
                                  # ``batch["target"]`` 是这家公司的执行目标（见 ``target``），产品出载荷时交给 ``for_operator(target=…)``
+                                 # ``batch["mates"]``（``{单: [相同的单]}``）：查重时这几张不算另一张（`same_ticket.mates`）
         "written": "<点路径>",   # 可选：(company, doc_ids) -> [{"doc_id", "ref", "docnum"}]：同一张票已写进账本的那几张（预检里 ``written``
-                                 # 那一项单独问，:func:`written`）
+                                 # 那一项单独问，:func:`written`）。另一张还没写完的带 "reason"（``same_ticket.QUEUED`` / ``UNKNOWN``）、没有单号
+        "tickets": "<点路径>",   # 可选：(company, doc_ids) -> {doc_id: {"key", "ref", "doc"?}}：这几张各是哪张票，键相同 = 同一张票（判据同
+                                 # ``written``）；``doc`` 相同的是同一张单的两个编号，不算两张。认不出的、肯定没有相同的可以不回。不认本人：别人排着的也要比，只拿来比、不给人看
         "target": "<点路径>",    # 可选：(company) -> "express" / "mrerp"：这家公司代录录到哪种账本（ADR-026）；没声明 = Express。
                                  # 产品要先有那个目标的准备与派单才声明（MR.ERP：Cowork 第 3 步、ERP 第 6 步）
         "unavailable": "<点路径>",  # 可选：(company, user) -> 原因码：这家公司的账本不能代录（MR.ERP、账套全在云端 Express，
@@ -123,6 +126,17 @@ def written(company, doc_ids) -> list:
     if path:
         return list(frappe.get_attr(path)(company, list(doc_ids)) or [])
     return [doc for doc in precheck(company, doc_ids).get("documents") or [] if isinstance(doc, dict) and doc.get("state") == "written"]
+
+
+def names_tickets() -> bool:
+    return bool(_path("tickets"))
+
+
+def tickets(company, doc_ids) -> dict:
+    """这几张各是哪张票（``tickets`` 钩子）：``{doc_id: {"key", "ref"}}``。一次给全：产品只对票号有重的才算合计。"""
+    path = _path("tickets")
+    found = (frappe.get_attr(path)(company, list(doc_ids)) or {}) if path and doc_ids else {}
+    return {str(doc_id): {"key": str(row["key"]), "ref": str(row.get("ref") or ""), "doc": str(row.get("doc") or "")} for doc_id, row in found.items() if row.get("key")}
 
 
 def unavailable(company, user) -> str:

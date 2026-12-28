@@ -118,7 +118,18 @@ kind = "cc-operator-hook"
 anchor = "operator:erp:written"
 group = "cc.operator.written"
 where = "代录 written（对话里交票、待录清单的开始前卡：同一张票是不是已写进账本，出「不入账 / 再写一次」，几张时可一次答全部或逐张选）"
-tests = ["flow:erp.cc.guide.operator-same-ticket", "flow:erp.cc.guide.operator-same-ticket-again", "flow:erp.cc.guide.operator-same-ticket-all", "flow:erp.cc.guide.operator-same-ticket-each", "flow:erp.cc.operator.entered-one", "flow:erp.cc.operator.entered-all", "flow:erp.cc.operator.entered-each"]
+tests = ["flow:erp.cc.guide.operator-same-ticket", "flow:erp.cc.guide.operator-same-ticket-again", "flow:erp.cc.guide.operator-same-ticket-queued", "flow:erp.cc.guide.operator-same-ticket-twice", "flow:erp.cc.guide.operator-same-ticket-all", "flow:erp.cc.guide.operator-same-ticket-each", "flow:erp.cc.operator.entered-one", "flow:erp.cc.operator.entered-all", "flow:erp.cc.operator.entered-each"]
+
+[[row]]
+id = "erp.cc.operator.tickets"
+product = "ERP"
+channel = "cc-operator"
+ends = ["desktop"]
+kind = "cc-operator-hook"
+anchor = "operator:erp:tickets"
+group = "cc.operator.tickets"
+where = "代录 tickets（同上那几处卡片：一起写的几张里有两张相同、另一张还在代录任务里等着时，凭它认出是同一张票，D-209）"
+tests = ["flow:erp.cc.guide.operator-same-ticket-twice", "unit:tests/test_express_operator_code_cc.py::test_two_of_the_same_ticket_in_one_batch_ask_before_the_second_is_written"]
 
 [[row]]
 id = "erp.cc.operator.sources"

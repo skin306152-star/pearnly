@@ -829,7 +829,8 @@ class PrecheckTargetTests(Base):
         """D-19：写入中停下的补问卡（``stopped`` = 它的任务）多一题【作废】；开始前那张带着任务，不问。"""
         left = {"h1": {"docnum": "RR0000045", "batch": "t1", "computer": "PC-1"}}
         self.product.precheck_rows = [{"doc_id": "h1", "state": "ready"}, {"doc_id": "h2", "state": "ready"}]
-        with mock.patch.object(api.products, "left_empty", lambda company, ids: {k: v for k, v in left.items() if k in ids}), \
+        with mock.patch.object(api.tasks, "_own", lambda name: types.SimpleNamespace(name=name, get=lambda key: [])), \
+                mock.patch.object(api.products, "left_empty", lambda company, ids: {k: v for k, v in left.items() if k in ids}), \
                 mock.patch.object(api, "_in_task_conversation", lambda company, task="": contextlib.nullcontext()), \
                 mock.patch.object(api, "again_of", lambda task: []):
             one, two = api.precheck("CO-1", ["h1", "h2"], stopped="t1")["documents"]
@@ -1192,6 +1193,116 @@ class StartTakesTheWholeListTests(Base):
             self.assertEqual(api.entered_questions(self.task)["book"], "B")
             self.assertTrue(api.answer_entered(self.task, row, "B")["answered"])
 
+    def same_ticket(self, *groups):
+        """D-209：``groups`` 每组几张是同一张票。"""
+        keys = {doc_id: {"key": group[0], "ref": "IV-" + group[0]} for group in groups for doc_id in group}
+        STATE["hooks"]["pearnly_express_operator"].update(tickets="p.tickets")
+        STATE["attrs"]["p.tickets"] = lambda company, ids: {doc_id: keys[doc_id] for doc_id in ids if doc_id in keys}
+
+    def asked(self):
+        return {q["docs"][0]: (q["title_key"], q["detail"]) for q in self.entered() if q["kind"] == "operator_again"}
+
+    def why(self, *doc_ids):
+        planned, _groups, skipped = api.waiting("CO-1", "2026-10", api.again_of(self.task), task=self.task)
+        reasons = {item["doc_id"]: item["reason"] for item in skipped}
+        return [("write" if doc_id in planned else reasons.get(doc_id)) for doc_id in doc_ids]
+
+    def test_two_of_the_same_ticket_in_one_batch_ask_before_the_second_is_written(self):
+        # D-209：同一批里两张相同的票，原来查重只认已写成的，两张都写进账本
+        self.same_ticket(["D001", "D080"])
+        self.assertEqual(self.asked()["D080"], ("guide.q.operator_twin", ""))
+        self.assertNotIn("D001", self.asked())
+        self.assertEqual(self.why("D001", "D080"), ["write", "held"])   # 没答之前第二张不写
+        tasks.choose_entered(self.task, {"D080": "skip"})
+        self.assertEqual(self.why("D001", "D080"), ["write", "same_ticket"])
+        tasks.leave_out(self.task, "skip", ["D001"])
+        self.assertEqual(self.why("D080"), [api.LEFT_OUT])   # 答过不入账：相同的那张不写了也不悄悄写它
+
+    def test_writing_it_again_lets_both_through_whichever_is_handed_first(self):
+        self.same_ticket(["D001", "D080"])
+        tasks.choose_entered(self.task, {"D080": "again"})
+        self.assertNotIn("D080", self.asked())
+        self.assertEqual(self.why("D001", "D080"), ["write", "write"])
+        api.hand_in("CO-1", self.task, ["D080", "D001"], again=["D080"])
+        # 先交的那张进了队列，后交的不能被当成重复跳过；没被问过的 D001 不记成「再写一次」，别处写成的同一张票照旧拦它（代码审查）
+        self.assertEqual((self.submitted[-1][2]["again"], self.submitted[-1][2]["mates"]), (["D080"], {"D001": ["D080"]}))
+        self.assertEqual(api.again_of(self.task), ["D080"])
+        row = next(r for r in frappe.get_doc(tasks.DOCTYPE, self.task).documents if r.doc_id == "D001")
+        row.state, row.reason = "not_done", "choice_needed"
+        tasks.answer(self.task, "D001", [{"kind": "x", "value": "1"}])   # 中途停下、作答再交：放行还在
+        self.assertEqual((self.submitted[-1][2].get("again"), self.submitted[-1][2]["mates"]), (None, {"D001": ["D080"]}))
+
+    def test_a_third_copy_is_asked_about_even_after_the_second_was_answered(self):
+        # D-209 独立审查：三张相同，第二张答了再写一次、第一张这次不录，第三张没人同意就写了出去
+        self.same_ticket(["D001", "D080", "D090"])
+        tasks.choose_entered(self.task, {"D080": "again"})
+        self.assertEqual(self.why("D001", "D080", "D090"), ["write", "write", "held"])
+        tasks.leave_out(self.task, "skip", ["D001"])
+        self.assertEqual(self.why("D080", "D090"), ["write", "held"])
+        self.assertIn("D090", self.asked())
+        from pearnly_core.express_operator import same_ticket
+        self.assertEqual(same_ticket.mates("CO-1", ["D001", "D080", "D090"], ["D080"]), {"D001": ["D080"], "D090": ["D080"]})
+
+    def test_a_ticket_answered_not_to_enter_can_still_be_written_when_the_user_names_it(self):
+        # 代码审查：B 答过不入账，相同的 A 后来不录了，用户点名写 B：没有题可答、也交不进去
+        self.same_ticket(["D001", "D080"])
+        tasks.choose_entered(self.task, {"D080": "skip"})
+        tasks.leave_out(self.task, "skip", ["D001"])
+        self.assertEqual(self.why("D080"), [api.LEFT_OUT])   # 没点名：照人说的不写
+        api.hand_in("CO-1", self.task, ["D080"])
+        self.assertEqual(self.submitted[-1][1], ["D080"])
+
+    def test_redoing_a_ticket_answered_not_to_enter_asks_again(self):
+        self.same_ticket(["D001", "D080"])
+        tasks.choose_entered(self.task, {"D080": "skip"})
+        self.assertEqual(tasks.refused(self.task), ["D080"])
+        tasks.leave_out(self.task, "retry", ["D080"])
+        self.assertEqual(tasks.refused(self.task), [])
+        self.assertIn("D080", self.asked())
+
+    def test_the_same_copy_is_the_unasked_one_whatever_the_order_of_the_list(self):
+        # 流程 erp.cc.guide.operator-same-ticket-twice：引导卡与待录清单次序相反，答了再写一次，没问过的那张交单时被当成要问的、没写
+        from pearnly_core.express_operator import same_ticket
+        self.same_ticket(["D001", "D080"])
+        for order in (["D001", "D080"], ["D080", "D001"]):
+            self.assertEqual(list(same_ticket.repeats("CO-1", order)), ["D080"])
+            self.assertEqual(same_ticket.repeats("CO-1", order, again=["D080"]), {})
+
+    def test_a_copy_that_cannot_be_written_or_is_already_a_copy_does_not_make_the_other_one_ask(self):
+        # D-209 独立审查：两张互相问，全选不入账就一张都不写。D060 产品已说写过，D010 结果不明写不了
+        self.same_ticket(["D060", "D070"], ["D010", "D020"])
+        self.assertEqual(self.why("D070", "D020"), ["write", "write"])
+
+    def test_this_conversations_own_document_comes_before_the_months_list(self):
+        self.same_ticket(["D001", "D080"])
+        with mock.patch.object(api, "_own", lambda task: {"D080"}):
+            self.assertEqual(self.why("D001", "D080"), ["held", "write"])
+            self.assertIn("D001", self.asked())   # 卡上问的与计划里待选择的是同一张
+
+    def test_a_plan_for_named_documents_compares_only_those(self):
+        self.same_ticket(["D001", "D080"])
+        planned, _groups, _skipped = api.waiting("CO-1", "2026-10", [], task=self.task, among={"D080"})
+        self.assertIn("D080", planned)   # 只写这一张：另一张这次不写，没有第二张可问
+
+    def test_a_ticket_waiting_in_another_open_task_is_asked_about_too(self):
+        self.same_ticket(["D001", "X1"], ["D002", "X2"])
+        with mock.patch.object(tasks, "waiting_documents", lambda: [{"task": "T9", "doc_id": "X1", "reason": "waiting_for_cc"},
+                                                                     {"task": "T8", "doc_id": "X2", "reason": "waiting_for_cc"}]), \
+                mock.patch.object(tasks, "_ledger_id", lambda name: "B" if name == "T8" else "A"), \
+                mock.patch.object(frappe, "get_all", lambda doctype, **k: ["T8", "T9"] if doctype == tasks.DOCTYPE else []):
+            from pearnly_core.express_operator import same_ticket
+            found = same_ticket.repeats("CO-1", ["D001", "D002"], task=self.task)
+        self.assertEqual(found, {"D001": {"ref": "IV-D001", "reason": "already_queued"}})   # 写另一本账套的那张不算
+
+    def test_the_question_says_how_the_other_one_stands(self):
+        STATE["hooks"]["pearnly_express_operator"].update(written="p.written")
+        STATE["attrs"]["p.written"] = lambda company, ids: [row for row in (
+            {"doc_id": "D003", "ref": "IV3", "docnum": "", "reason": "already_queued"},
+            {"doc_id": "D060", "ref": "IV60", "docnum": "RR1"}) if row["doc_id"] in ids]
+        whole = self.entered()[0]
+        self.assertEqual(whole["title_key"], "guide.q.operator_twin")   # 里面有没写完的，总题不说「已入账」
+        self.assertEqual({k: v[0] for k, v in self.asked().items()}, {"D003": "guide.q.operator_twin", "D060": "guide.q.operator_again"})
+
     def test_a_task_from_before_the_column_keeps_skipping_without_a_question_answered(self):
         # 升级前建的任务没有这一栏（NULL）：没答也照原来的自动跳过，不卡在「待选择」；答了照答的
         frappe.get_doc(tasks.DOCTYPE, self.task).entered_choices = None
@@ -1279,7 +1390,7 @@ class HandsInByBatches(Base):
                                                           status="p.status")
         STATE["attrs"].update({"p.sources": sources, "p.submit": submit,
                                "p.status": lambda company, ids: [{"doc_id": i, "state": "queued"} for i in ids],
-                               "p.precheck": lambda company, ids: {"documents": [{"doc_id": i, "state": "ready"} for i in ids]}})
+                               "p.precheck": lambda company, ids, again=(): {"documents": [{"doc_id": i, "state": "ready"} for i in ids]}})
         self.task = tasks.create("CO-1", "2026-10")["name"]
         self.locked = False
         lock = types.SimpleNamespace(acquire=lambda blocking=True: not self.locked, release=lambda: None)
@@ -1392,6 +1503,210 @@ class HandsInByBatches(Base):
             self.assertEqual(tasks._held(self.task), {})
             book["id"] = "A"
             self.assertEqual(sorted(tasks._held(self.task)), ["D0001", "D0002"])
+
+    def choosing_books(self):
+        """D-211：对话的账套此刻是 ``self.book``；记下每批交单时写的是哪本。"""
+        self.book, self.wrote = "A", []
+        submit = STATE["attrs"]["p.submit"]
+
+        def writes(company, doc_ids, batch, computer, answers):
+            for doc_id in doc_ids:
+                self.wrote.append((doc_id, (ledger._held_for({"operator_task": batch["id"]}) or self.book)))
+                if len(self.wrote) == self.switch_at:
+                    self.book = "B"   # 一批交到一半，用户在右栏换了账套
+            return submit(company, doc_ids, batch, computer, answers)
+
+        def chosen(session, wanted, by=""):
+            self.book = wanted
+            return {"status": "set", "ledger": wanted}
+
+        from pearnly_core.assistant import ledger
+        STATE["attrs"]["p.submit"], self.switch_at, self.pulled = writes, 0, []
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": self.pulled.extend(ids) or {i: "withdrawn" for i in ids}
+        STATE["attrs"]["p.status"] = lambda company, ids: [{"doc_id": i, "state": "queued" if i in dict(self.wrote) else "cancelled"} for i in ids]  # 没交出去的产品说已取消
+        for name, value in (("of_task", lambda task: {"id": ledger._held_for({"operator_task": task}) or self.book, "options": [{"id": "A", "label": "T.8"}, {"id": "B", "label": "T.9"}, {"id": "C", "label": "T.10"}]}),
+                            ("same", lambda project, left, right: left == right), ("choose", chosen)):
+            patcher = mock.patch.object(ledger, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_background(self):
+        while self.queued:
+            _job, kw = self.queued.pop()
+            self.queued.clear()
+            tasks.hand_next(kw["name"])
+
+    def stopped_for_book(self):
+        return [row.doc_id for row in frappe.get_doc(tasks.DOCTYPE, self.task).documents if str(row.reason).startswith("choice_needed:operator_ledger")]
+
+    def switched_midway(self, at=210):
+        """450 张，交到第 ``at`` 张时换成 B 本；后台跑完。"""
+        self.choosing_books()
+        self.switch_at = at
+        api.hand_in("CO-1", self.task, self.ids, answers={"D0300": [{"kind": "party", "value": "A-ONLY"}]})
+        self.run_background()
+
+    def test_changing_the_account_set_midway_stops_the_rest_and_asks_once(self):
+        # D-211：原来剩下的直接写进新选的那本；这一批交到一半换的，也仍写进开始时那本
+        self.stops_after(210, 220)
+
+    def test_changing_it_within_the_first_batch_keeps_that_batch_in_one_account_set(self):
+        self.stops_after(10, 200)
+
+    def stops_after(self, at, done):
+        self.switched_midway(at)
+        self.assertEqual({book for _doc, book in self.wrote}, {"A"})
+        self.assertEqual((len(self.wrote), len(self.stopped_for_book())), (done, 450 - done))
+        self.assertEqual(sorted(self.pulled), self.stopped_for_book())   # 产品那边也标停，不会自己按直写写出去
+        self.assertEqual(frappe.get_doc(tasks.DOCTYPE, self.task).status, "queued")   # 交出去的照录
+        rows = api.precheck("CO-1", self.stopped_for_book(), stopped=self.task)["documents"]
+        self.assertEqual(len(rows), 450 - done)
+        [need] = {json.dumps(row["needed"], ensure_ascii=False) for row in rows}   # 一题
+        need = json.loads(need)[0]
+        self.assertEqual((need["kind"], [o["name"] for o in need["options"]], need["current"]), ("account_set", ["T.8", "T.9"], ""))
+        self.assertTrue(need["label"].startswith("T.8 · "))
+
+    def answer_book(self, value):
+        stopped = self.stopped_for_book()
+        subject = api.precheck("CO-1", stopped[:1], stopped=self.task)["documents"][0]["needed"][0]["subject"]
+        self.wrote.clear(), self.submitted.clear()
+        self.switch_at = 0
+        tasks.answer_many(self.task, {doc_id: [{"kind": "account_set", "subject": subject, "value": value}] for doc_id in stopped})
+        self.run_background()
+        return stopped
+
+    def given(self):
+        return {doc_id: rows for _ids, _batch, answers in self.submitted for doc_id, rows in answers.items() if rows}
+
+    def test_answering_the_first_account_set_puts_the_conversation_back_and_goes_on(self):
+        self.switched_midway()
+        stopped = self.answer_book("A")
+        self.assertEqual((self.book, sorted(self.wrote)), ("A", [(doc_id, "A") for doc_id in stopped]))
+        self.assertEqual(self.given(), {"D0300": [{"kind": "party", "value": "A-ONLY"}]})   # 原来同意过的答案还在，账套那题不交给产品
+        self.assertEqual(self.stopped_for_book(), [])
+
+    def test_answering_the_new_account_set_writes_there_without_the_old_answers(self):
+        self.switched_midway()
+        stopped = self.answer_book("B")
+        self.assertEqual((self.book, sorted(self.wrote)), ("B", [(doc_id, "B") for doc_id in stopped]))
+        self.assertEqual(self.given(), {})   # 按 A 本答的编码不带进 B 本
+
+    def test_nothing_is_written_until_the_account_set_is_answered(self):
+        self.switched_midway()
+        stopped, self.switch_at = self.stopped_for_book(), 0
+        self.wrote.clear()
+        tasks.settle(self.task)
+        tasks.answer_many(self.task, {doc_id: [] for doc_id in stopped})   # 旧页面点【重试】、没答这一题
+        self.run_background()
+        self.assertEqual((self.wrote, self.stopped_for_book()), ([], stopped))
+        self.book = "A"   # 人自己换回来了：不用问
+        self.assertEqual(api.precheck("CO-1", stopped[:1], stopped=self.task)["documents"][0]["state"], "ready")
+        tasks.answer_many(self.task, {doc_id: [] for doc_id in stopped})
+        self.run_background()
+        self.assertEqual(sorted(self.wrote), [(doc_id, "A") for doc_id in stopped])
+
+    def test_the_answer_on_the_card_wins_over_a_change_made_while_it_was_open(self):
+        # 独立审查：题开着时右栏又换回 A，点卡上的 B，原来写进 A；换成了第三本时点 B，原来停着没有出口
+        for between in ("A", "C"):
+            with self.subTest(between=between):
+                self.setUp()
+                self.switched_midway()
+                subject = api.precheck("CO-1", self.stopped_for_book()[:1], stopped=self.task)["documents"][0]["needed"][0]["subject"]
+                stopped, self.book, self.switch_at = self.stopped_for_book(), between, 0
+                self.wrote.clear()
+                tasks.answer_many(self.task, {doc_id: [{"kind": "account_set", "subject": subject, "value": "B"}] for doc_id in stopped})
+                self.run_background()
+                self.assertEqual((self.book, {book for _doc, book in self.wrote}, len(self.wrote)), ("B", {"B"}, len(stopped)))
+
+    def test_an_account_set_that_cannot_be_chosen_any_more_is_asked_again_on_a_new_card(self):
+        self.switched_midway()
+        stopped = self.stopped_for_book()
+        from pearnly_core.assistant import ledger
+        self.wrote.clear()
+        reason = lambda: frappe.get_doc(tasks.DOCTYPE, self.task).documents[-1].reason  # noqa: E731
+        before = reason()
+        with mock.patch.object(ledger, "choose", lambda *a, **k: {"status": "refused"}):
+            tasks.answer_many(self.task, {doc_id: [{"kind": "account_set", "subject": "@handedA", "value": "A"}] for doc_id in stopped})
+        self.assertEqual((self.wrote, self.stopped_for_book()), ([], stopped))
+        self.assertNotEqual(reason(), before)   # 原因变了，记下新的时刻，页面出新卡，不停在已答的那张
+
+    def test_a_refresh_while_a_batch_is_being_handed_in_does_not_stop_what_is_already_going(self):
+        # 独立审查：后台正交一批时换了账套，同时来一次收尾：已交进 A 的被标成待选账套，没人再管
+        self.choosing_books()
+        api.hand_in("CO-1", self.task, self.ids)
+        submit = STATE["attrs"]["p.submit"]
+
+        def meanwhile(company, doc_ids, batch, computer, answers):
+            self.book = "B"
+            with mock.patch.object(frappe.local, "pearnly_held_ledger", None, create=True):   # 收尾在另一个进程里，没有这一趟钉着的账套
+                tasks.settle(self.task)
+            return submit(company, doc_ids, batch, computer, answers)
+
+        STATE["attrs"]["p.submit"] = meanwhile
+        tasks.hand_next(self.task)
+        rows = {row.doc_id: (row.state, row.reason) for row in frappe.get_doc(tasks.DOCTYPE, self.task).documents}
+        self.assertEqual({rows[doc_id] for doc_id, _book in self.wrote}, {("queued", "")})
+        self.assertEqual((len(self.wrote), len(self.stopped_for_book()), set(self.pulled) & {doc for doc, _book in self.wrote}), (220, 230, set()))
+
+    def test_documents_already_handed_in_are_pulled_back_or_followed_when_the_switch_came_meanwhile(self):
+        # 复核：等电脑的正交进 A 时换成 B，另一趟收尾把它们标成待选账套；后来交进去的没人撤，答 B 也照样写进 A
+        self.choosing_books()
+        rows = lambda: {row.doc_id: row for row in frappe.get_doc(tasks.DOCTYPE, self.task).documents}  # noqa: E731
+        api.hand_in("CO-1", self.task, self.ids[:4])
+        for row in rows().values():
+            row.state, row.reason = "not_done", "choice_needed:operator_ledger"
+        done = {"D0000": "withdrawn", "D0001": "writing", "D0002": "settled", "D0003": "withdrawn"}
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": {i: done[i] for i in ids}
+        STATE["attrs"]["p.status"] = lambda company, ids: [{"doc_id": i, "state": "saved", "docnum": "RR9"} for i in ids]
+        doc = frappe.get_doc(tasks.DOCTYPE, self.task)
+        tasks._reclaim(doc, {"D0000", "D0001", "D0002"})
+        self.assertEqual([(rows()[i].state, rows()[i].docnum or "") for i in self.ids[:4]],
+                         [("not_done", ""), ("queued", ""), ("saved", "RR9"), ("not_done", "")])
+
+    def test_a_retry_that_starts_over_does_not_ask_about_what_the_first_pass_handed_in(self):
+        # 复核：点【重试】交进 A，途中换成 B、保存撞冲突整笔重来：上一遍已交出去的照排队算，不说待选
+        self.choosing_books()
+        api.hand_in("CO-1", self.task, self.ids[:2])
+        for row in frappe.get_doc(tasks.DOCTYPE, self.task).documents:
+            row.state, row.reason = "not_done", "read_failed"
+        self.book = "B"
+        STATE["attrs"]["p.status"] = lambda company, ids: [{"doc_id": i, "state": "queued" if i == "D0000" else "cancelled"} for i in ids]
+        tasks.answer_many(self.task, {"D0000": [], "D0001": []})
+        self.assertEqual([(row.state, row.reason) for row in frappe.get_doc(tasks.DOCTYPE, self.task).documents],
+                         [("queued", ""), ("not_done", "choice_needed:operator_ledger")])
+
+    def test_the_account_set_the_plan_named_is_the_one_written_and_kept_with_the_approvals(self):
+        # 独立审查：计划复述 A、判定途中换成 B，原来 450 张全进 B；A 本答的「再写一次」记到了 B 名下
+        self.choosing_books()
+        judge = STATE["attrs"]["p.precheck"]
+        STATE["attrs"]["p.precheck"] = lambda company, ids: setattr(self, "book", "B") or judge(company, ids)
+        api.hand_in("CO-1", self.task, self.ids, again=["D0003"], book="A")
+        self.run_background()
+        self.assertEqual({book for _doc, book in self.wrote}, {"A"})
+        self.assertEqual(len(self.stopped_for_book()), 250)
+        self.assertEqual(api.again_of(self.task), [])   # 此刻是 B 本：A 本的放行不算
+        self.book = "A"
+        self.assertEqual(api.again_of(self.task), ["D0003"])
+
+    def test_documents_queued_before_the_upgrade_are_covered_from_the_next_batch(self):
+        self.choosing_books()
+        api.hand_in("CO-1", self.task, self.ids)
+        for row in frappe.get_doc(tasks.DOCTYPE, self.task).documents:
+            row.handed_ledger = ""
+        self.switch_at = 215
+        self.run_background()
+        self.assertEqual(({book for _doc, book in self.wrote}, len(self.stopped_for_book())), ({"A"}, 230))
+
+    def test_a_document_waiting_for_the_computer_is_asked_about_too(self):
+        # 同类：电脑没好的等好了自动再交，中途换了账套同样停下问
+        self.choosing_books()
+        submit = STATE["attrs"]["p.submit"]
+        STATE["attrs"]["p.submit"] = lambda company, ids, *a: [{"doc_id": i, "status": "waiting_for_cc"} for i in ids]
+        api.hand_in("CO-1", self.task, self.ids[:3])
+        STATE["attrs"]["p.submit"], self.book = submit, "B"
+        tasks.settle(self.task)
+        self.assertEqual((self.wrote, self.stopped_for_book()), ([], self.ids[:3]))
 
     def waiting_after_settle(self):
         tasks.settle(self.task)
@@ -1813,16 +2128,53 @@ class HandsInByBatches(Base):
             tasks.hand_next(self.task)
         self.assertEqual({row.state for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents}, {"queued"})
 
-    def test_a_document_already_in_the_ledger_is_skipped_with_its_number_in_a_later_round_too(self):
-        # 后台接着交的与当场交的同一套：同一张票已写进 Express，记「已跳过」带那张的单号，不是「未完成」
+    def test_a_ticket_entered_elsewhere_while_it_waited_is_asked_about_not_silently_skipped(self):
+        # D-209 独立审查：排着的这段时间里别处写成了同一张票。用户 11-10「一律问、不默认替用户定」：停下问同一题，不悄悄跳过
         api.hand_in("CO-1", self.task, self.ids)
+        self.stopped_there = []
+        sessions_now = lambda: (getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id")  # noqa: E731
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": self.stopped_there.extend(ids) or {i: "withdrawn" for i in ids}
         STATE["attrs"]["p.submit"] = lambda company, ids, *rest: [
             {"doc_id": i, "status": "written", "reason": "RR0000007"} if i == "D0205" else {"doc_id": i, "status": "sent"} for i in ids]
         while self.waiting():
             tasks.hand_next(self.task)
         rows = {row.doc_id: (row.state, row.reason) for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents}
-        self.assertEqual(rows.pop("D0205"), ("skipped", "RR0000007"))
+        self.assertEqual(rows.pop("D0205"), ("not_done", "choice_needed:operator_again"))
         self.assertEqual(set(rows.values()), {("queued", "")})
+        STATE["hooks"]["pearnly_express_operator"]["written"] = "p.written"
+        twin = [{"doc_id": "D0205", "ref": "IV5", "docnum": "RR0000007"}]
+        spoken = []
+        STATE["attrs"]["p.written"] = lambda company, ids: spoken.append(sessions_now()) or twin
+        self.assertEqual(self.stopped_there, ["D0205"])   # 问着的时候产品那边也标停：不会电脑一好就照直写写出去
+        [row] = api.precheck("CO-1", ["D0205"], stopped=self.task)["documents"]
+        [need] = row["needed"]
+        self.assertEqual((need["kind"], need["label"], [o["code"] for o in need["options"]]),
+                         ("operator_again", "IV5 · RR0000007", ["skip", "again"]))
+        batches = []
+        STATE["attrs"]["p.submit"] = lambda company, ids, batch, *rest: batches.append(batch) or [
+            {"doc_id": i, "status": "sent" if i in batch.get("again", ()) else "written", "reason": "RR0000007"} for i in ids]
+        state = lambda: next((r.state, r.reason) for r in frappe.get_doc(tasks.DOCTYPE, self.task).documents if r.doc_id == "D0205")  # noqa: E731
+        tasks.answer(self.task, "D0205", [])   # 没答这一题点了重试：接着问
+        self.assertEqual(state(), ("not_done", "choice_needed:operator_again"))
+        answer = [{"kind": "operator_again", "subject": "D0205", "value": "again"}]
+        tasks.answer(self.task, "D0205", answer)
+        self.assertEqual((state(), batches[-1]["again"]), (("queued", ""), ["D0205"]))
+        twin.clear()   # 另一张没写成了：不问，照常再交
+        frappe.get_doc(tasks.DOCTYPE, self.task).documents[205].update(state="not_done", reason="choice_needed:operator_again")
+        self.assertEqual(api.precheck("CO-1", ["D0205"], stopped=self.task)["documents"][0]["state"], "ready")
+        tasks.answer(self.task, "D0205", [{**answer[0], "value": "skip"}])
+        self.assertEqual(state()[0], "skipped")
+        self.assertEqual(tasks.entered_choices(self.task)["D0205"], "skip")   # 记着：之后说继续写入不再问一遍
+        self.assertEqual(set(spoken), {frappe.get_doc(tasks.DOCTYPE, self.task).session_id})   # 在任务的对话里核，查的是要写进的那一本
+
+    def test_the_card_judges_a_ticket_approved_again_as_not_entered(self):
+        # 复核：答过再写一次的停在选物料，补问卡没带放行，判成已写过，物料题出不来
+        api.hand_in("CO-1", self.task, self.ids[:2], again=["D0001"])
+        seen = []
+        STATE["attrs"]["p.precheck"] = lambda company, ids, again=(): seen.append(list(again)) or {"documents": []}
+        api.precheck("CO-1", ["D0001"], stopped=self.task)
+        self.assertEqual(seen, [["D0001"]])
 
     def test_the_computer_pinned_by_a_later_round_is_kept_on_the_task(self):
         api.hand_in("CO-1", self.task, self.ids)
