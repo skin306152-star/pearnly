@@ -85,8 +85,8 @@ def _seed_code() -> str:
     return ledger._mine(ledger.CLEANUP) + ledger.EXTRA_CLEANUP + SALES_CLEANUP + ledger.SEED + ledger.LEDGER_IDS + DOC
 
 
-def prepare(lab, manifest, business, undeclared=False, items=None, facts=None):
-    """``items``：票上的明细（逐行问物料的流程）；``facts``：另给这份账套的资料（盖在科目表上：物料目录、记账指纹）。"""
+def prepare(lab, manifest, business, undeclared=False, items=None, facts=None, elsewhere=False):
+    """``elsewhere``：票原来的去向是另一本（T.9），对话选的仍是 T.8。``items``：票上的明细（逐行问物料的流程）；``facts``：另给这份账套的资料（盖在科目表上：物料目录、记账指纹）。"""
     site = manifest["site"]
     lab.python(site, f'frappe.db.set_value("User", {USER!r}, "language", "zh")\nfrappe.db.commit()\nprint("{{}}")')
     tag = "gd" + uuid.uuid4().hex[:6]
@@ -99,6 +99,9 @@ if {bool(facts)!r}:
                    now=frappe.utils.now_datetime())
     frappe.db.commit()
 name = guided_doc({business!r}, {number!r}, undeclared={bool(undeclared)!r}, items={items!r})
+if {bool(elsewhere)!r}:
+    frappe.db.set_value("Cowork OCR History", name, "push_account_set", "FLOWT9")   # 票原来的去向不是这段对话选的那本
+    frappe.db.commit()
 made = sessions.create(project=company["id"], period={ledger.CHAT_MONTH!r}, ledger=ids.get({ledger.T8!r}, ""))
 sid = made["id"]
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": sid}}, "title", {tag!r})
@@ -124,7 +127,7 @@ def steps(params, camera_code=None):
     return [
         {"name": "打开对话", "wait_ms": 6000, "js": JS +
          f"setTimeout(()=>location.assign('/assistant?c='+encodeURIComponent({json.dumps(params['session'])})),0); return true;"},
-        {"name": "题卡", "js": JS + HELP + f"const PREFER={json.dumps(PREFER[business])}; " +
+        {"name": "题卡", "js": JS + HELP + f"const PREFER={json.dumps([*PREFER[business], *params.get("prefer", [])])}; " +
          "await until(()=>card()&&card().querySelector('[data-slot=\"cc-askq-option\"]'),160); await sleep(600); "
          "const head={business: card()?.dataset.business||'', status: card()?.dataset.status||'', stage: card()?.dataset.stage||''}; "
          # 题卡（第 1 期那张卡）一页一题：有推荐点推荐，没有点第一项，点主按钮（下一步 / 提交），直到这张卡不再是问题卡

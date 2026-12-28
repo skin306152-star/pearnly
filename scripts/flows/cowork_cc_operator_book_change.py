@@ -106,4 +106,13 @@ print(json.dumps({{"row": [row.state, row.reason, row.handed_ledger],
 
 
 def cleanup(lab, manifest, params):
+    """排着等电脑的代录任务不能删（`tasks.delete`）：先标停止，再删会话与数据（同 `cowork_cc_guide_operator_lib.cleanup`）。"""
+    if params.get("task"):
+        lab.python(manifest["site"], f"""
+from pearnly_core.express_operator import tasks
+if frappe.db.exists(tasks.DOCTYPE, {params['task']!r}):
+    frappe.db.set_value(tasks.DOCTYPE, {params['task']!r}, "status", "stopped", update_modified=False)
+    frappe.db.commit()
+print("{{}}")
+""")
     _cleanup(lab, manifest, params)

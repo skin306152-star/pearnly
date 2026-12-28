@@ -4690,6 +4690,29 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.cc.guide.department"
+title = "Cowork 版 CC 直写：票原来去 T.9、对话选 T.8，题卡选的部门照样写进 T.8 的写账内容（12-28 D-210）"
+module = "scripts/flows/cowork_cc_guide_department.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/push/application/batch_department.py",
+  "apps/pearnly_cowork/pearnly_cowork/history/push_state.py",
+  "scripts/flows/cowork_cc_department_lib.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guides.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/lib/guide-act.ts",
+  "frontend/assistant/src/components/tool-uis/guide-drafts.ts",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
+]
+
+[[flow]]
 id = "cowork.cc.operator.agreed"
 title = "Cowork CC 代录不点开始前卡片直接写入：计划列入、开始交进代录任务、推送在途，记住的选择不变（11-30 云端真机循环 ①，共用改动守 Cowork 行为）"
 module = "scripts/flows/cowork_cc_operator_agreed.py"
@@ -4746,6 +4769,32 @@ user = "admin"
 datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guides.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/lib/guide-act.ts",
+  "frontend/assistant/src/components/tool-uis/guide-drafts.ts",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
+  # 交单 / 写入计划按完整待录清单定、列出快照（`api.waiting` / `listed.remember`，11-25 回归：改它们时 GitHub 没选上这条）
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/listed.py",
+]
+
+[[flow]]
+id = "cowork.cc.guide.operator-department"
+title = "Cowork 版 CC 代录：票原来去 T.9、对话选 T.8，题卡选的部门照样写进 T.8 的写账内容（12-28 D-210）"
+module = "scripts/flows/cowork_cc_guide_operator_department.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/push/application/batch_department.py",
+  "apps/pearnly_cowork/pearnly_cowork/history/push_state.py",
+  "scripts/flows/cowork_cc_department_lib.py",
   "apps/pearnly_cowork/pearnly_cowork/assistant/guides.py",
   "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
