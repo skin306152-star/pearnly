@@ -19,13 +19,13 @@ class Repo(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.root = pathlib.Path(self.folder.name)
-        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "-c", "core.quotepath=off", "init", "-q"], cwd=self.root, check=True)
 
     def add(self, name, text=""):
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
-        subprocess.run(["git", "add", "-f", name], cwd=self.root, check=True)
+        subprocess.run(["git", "-c", "core.quotepath=off", "add", "-f", name], cwd=self.root, check=True)
 
     def registry(self, *rows):
         self.add(gate.REGISTRY, "".join("[[page]]\n" + "".join(f'{key} = "{value}"\n' for key, value in row.items()) for row in rows))
@@ -46,7 +46,7 @@ class Repo(unittest.TestCase):
                 self.assertEqual([line.split("（")[0] for line in gate.problems(gate.discover(self.root), [])], [name])
                 self.registry({"page": name, **GOOD})
                 self.assertEqual(gate.main(self.root), 0)
-                subprocess.run(["git", "rm", "-qf", name], cwd=self.root, check=True)
+                subprocess.run(["git", "-c", "core.quotepath=off", "rm", "-qf", name], cwd=self.root, check=True)
 
     def test_a_new_route_in_the_line_single_page_is_a_page_of_its_own(self):
         self.add(gate.ROUTER, 'routes: [{ path: "/dms/editor" }, { path: "/erp/count" }]')
