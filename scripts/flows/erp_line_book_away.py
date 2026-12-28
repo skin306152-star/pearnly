@@ -1,9 +1,9 @@
 """流程用例：账套服务器夜里关着，LINE 收的采购票停着等选过的那本账套；早上它回来了自动写进它（12-28 D-213，主会话定）。
 
 造一家自己的公司：同一税号、同一会计期间两本账套（C 盘副本、S 盘真账），人选过真账；账套资料各放一份最小的。真站点真库，不连 LINE、不连 Express：
-1. 晚上：真账那本不在名单里，只剩 C 盘副本。LINE 卡片点「保存」→ 存成采购单、停下出「账套」题，没有写账件；每分钟那一轮跑几遍，仍不写副本；
+1. 晚上：真账那本不在名单里，只剩 C 盘副本。LINE 卡片点「保存」→ 不先问、直接存成采购单，停下出「账套」题，没有写账件；每分钟那一轮跑几遍，仍不写副本；
 2. 页面：单据的 Express 弹窗列着这一题，能选；「待处理」里有这一张；
-3. 同时停着一张从没选过（另一家公司、同期两本）的：全程不自动写；
+3. 另一家公司同期两本、从没选过：LINE 点「保存」先问；网页存的那张停着，全程不自动写；
 4. 早上：电脑把真账报上来 → 名单一变就自动排上写账件，写的是真账；副本一件都没有；LINE 用户没有再答题。
 用完全部删掉。
 """
@@ -88,7 +88,15 @@ with mock.patch("pearnly_core.line.reply", side_effect=grab), mock.patch("pearnl
     for name in names:
         handlers._save_card(name, "flow-token")
         frappe.db.commit()
-docs = [frappe.db.get_value(intake.DOCTYPE, name, "purchase") for name in names]
+# 从没选过的那家：LINE 点「保存」先问（同以前），另从网页存一张停着的
+from pearnly_erp_portal.masters import company as company_api
+from pearnly_erp_portal.purchasing import entry as purchase, suppliers
+company_api.set_active_company(made[1])
+web = purchase.post({{"company": made[1], "supplier": suppliers.create_supplier(supplier_name="Flow away web " + tag)["name"], "doc_date": frappe.utils.nowdate(), "currency": "THB", "fx_rate": 1,
+                     "has_vat": 1, "price_mode": "exclusive", "doc_kind": "purchase_invoice", "update_stock": 0, "doc_no": "AWAYW-" + tag, "printed_total": 107,
+                     "lines": [{{"item_type": "service", "description": "flow away", "qty": 1, "unit_price": 100, "vat_rate": 7}}]}}, request_id="flow-away-" + tag)["name"]
+frappe.db.commit()
+docs = [frappe.db.get_value(intake.DOCTYPE, names[0], "purchase"), web]
 out = {{"tag": tag, "taxes": taxes, "companies": made, "device": device, "intakes": names, "docs": docs, "uid": uid, "said": said, "real": real, "copy": key_of(tag, 0, "copy"),
        "statuses": [frappe.db.get_value(intake.DOCTYPE, name, "status") for name in names]}}
 if all(docs):
@@ -118,9 +126,9 @@ def judge(params, results, camera_code=None):
     night = (params.get("night") or [{}, {}])
     copy = params.get("copy")
     return [
-        {"case": "晚上：两张都存成采购单、停下问账套，没有写账件", "seen": {"night": night, "said": params.get("said"), "statuses": params.get("statuses")},
+        {"case": "晚上：LINE 那张不先问、存成采购单，两张都停下问账套，没有写账件；从没选过的那家 LINE 照旧先问", "seen": {"night": night, "said": params.get("said"), "statuses": params.get("statuses")},
          "ok": [row.get("ledger_state") for row in night] == ["held", "held"] and [row.get("ledger_reason") for row in night] == ["choice_needed:account_set:away", "choice_needed:account_set"]
-         and not any(row.get("jobs") for row in night) and night[0].get("asks") == [["account_set", [copy]]]},
+         and (params.get("statuses") or [])[:2] == ["confirmed", "ready"] and not any(row.get("jobs") for row in night) and night[0].get("asks") == [["account_set", [copy]]]},
         {"case": "单据的 Express 弹窗：列着账套题、能选", "seen": seen,
          "ok": [item.get("kind") for item in seen.get("needed") or []] == ["account_set"] and bool(seen.get("can_answer"))},
     ]

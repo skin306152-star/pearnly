@@ -67,7 +67,7 @@ class BookChoice(unittest.TestCase):
         self.assertEqual((found["book"], found["reason"], [o["code"] for o in found["options"]]), (None, contracts.SEVERAL_BOOKS, ["K1"]))
         self.assertIsNone(target.current(company, "2026-03-05"))   # 主档也不读剩下那本
         self.assertEqual(target.masters_choice(company, "2026-03-05")["subject"], "year:2026-01-01")
-        self.assertEqual([row["code"] for row in book_choice.question("CO-1", "2026-03-05")["options"]], ["K1"])
+        self.assertIsNone(book_choice.question("CO-1", "2026-03-05"))   # LINE 收票前不问：票照收，存成单等它回来
         self.assertEqual(target.pick(company, "2025-03-05")["book"]["key"], "K0")   # 别的年度没选过，照旧
         self.books = [SAME_A, SAME_B]
         self.assertEqual(target.pick(company, "2026-03-05")["book"]["key"], "K2")

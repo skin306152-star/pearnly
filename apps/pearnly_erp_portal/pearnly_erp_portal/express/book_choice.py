@@ -42,8 +42,8 @@ def question(company, day) -> dict | None:
         return None
     row = _row(company)
     found = picked(row, day)
-    if found.get("reason") != contracts.SEVERAL_BOOKS:
-        return None
+    if found.get("reason") != contracts.SEVERAL_BOOKS or found.get("asks") == contracts.BOOK_GONE:
+        return None  # 后者：选过的那本暂时不在（夜里服务器关着）：不在收票前问，票照收、存成单等它回来（D-213）
     return {"subject": found["subject"], "options": with_short(row, found["options"])}
 
 

@@ -175,6 +175,8 @@ def collect(doctype, company, make_body, given=None, name="") -> dict:
                 return {"result": stop, "items": list(items.values()), "data": data}
             result, _vat_fields, unmapped = push._prepare_body(doctype, company, copy.deepcopy(body))
         hold = str(result.get("hold") or "")
+        if hold == contracts.BOOK_AWAY and not name:
+            break  # 选过的那本账套暂时不在（D-213）：还没存的不拦着问，先存下等它回来自动写；存好以后单据上、待处理里照样能改选
         if not hold.startswith(contracts.CHOICE):
             if unmapped and "failed" not in result and "hold" not in result:
                 result = {"hold": contracts.WAREHOUSE_UNMAPPED, "book": result.get("book") or {}}
@@ -198,8 +200,8 @@ def collect(doctype, company, make_body, given=None, name="") -> dict:
             if value:
                 assumed.setdefault(key[0], {})[key[1]] = value
                 progressed = True
-        if not progressed:
-            break
+        if not progressed or hold == contracts.BOOK_AWAY and not (given.get(choices.ACCOUNT_SET) or {}):
+            break  # 后者：写哪本还没定，不照剩下那本的资料往下问
     return {"result": result, "items": list(items.values()), "data": data}
 
 
@@ -777,8 +779,9 @@ def mrerp_picked(doctype, name):
     return mrerp_push.picked(doctype, name) if mrerp_push.INVOICES.get(doctype) else None
 
 
-def mrerp_needed(company, doctype, picked=None, body=None, doc_kind=None, held=None):
-    """这家公司这类单导入 MR.ERP 前此刻要人选的导入菜单（``mrerp_menu`` / 单据类型）与主档默认值（``mrerp_default`` / 主档字段），
+def mrerp_needed(company, doctype, picked=None, body=None, doc_kind=None, held=None, stored=False):
+    """``stored``：已存成单据的；还没存的遇到选过的那本账套暂时不在，不拦着问（同 :func:`collect`，D-213）。
+    这家公司这类单导入 MR.ERP 前此刻要人选的导入菜单（``mrerp_menu`` / 单据类型）与主档默认值（``mrerp_default`` / 主档字段），
     卡片项的形状；选一次记在公司上那本账套名下，大家共用（同单据上「选一次」`mrerp.push.answer`）。``picked``：这张单选账套的结论
     （:func:`mrerp_picked`）——同期两本没选过只问选哪本（同 Express 那项、同一个记忆），选中了按那本的菜单与默认值问；没给时是公司上
     记的那本。``body``（写账单据，`push.document` / `push.form_document`）给了连物料的单位（``unit``：随单新建的、已有但换不过去的）一起问（`mrerp.push.units_of`）。
@@ -788,6 +791,8 @@ def mrerp_needed(company, doctype, picked=None, body=None, doc_kind=None, held=N
     if not row:
         return None
     if picked and picked["reason"] == contracts.SEVERAL_BOOKS:
+        if not stored and picked.get("asks") == contracts.BOOK_GONE:
+            return []
         return [{"kind": choices.ACCOUNT_SET, "subject": picked["subject"], "label": row.company_name or row.name,
                  "value": "", "source": "", "options": [_option(option) for option in picked["options"]]}]
     from pearnly_erp_portal.express import api
@@ -840,7 +845,7 @@ def mrerp_view(doc_id, doctype, name) -> dict:
     if picked and picked["reason"] == contracts.NO_BOOK:
         return {**view, "state": card.NOT_WRITABLE, "reason": NO_ACCOUNT_SET}  # 没有覆盖单据日期的年度账套（同 Express）
     company = push.company_of(doctype, name)
-    items = mrerp_needed(company, doctype, picked, *mrerp_body(doctype, name), held=mrerp_push.held_party(doctype, name, company))
+    items = mrerp_needed(company, doctype, picked, *mrerp_body(doctype, name), held=mrerp_push.held_party(doctype, name, company), stored=True)
     if items is None:
         return {**view, "state": card.NOT_WRITABLE, "reason": contracts.DISCONNECTED}
     return {**view, "state": card.CHECK, "items": items}
@@ -855,7 +860,7 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(No
         picked, body = mrerp_picked(doctype, name), mrerp_body(doctype, name)
     book = (picked or {}).get("book")
     held = mrerp_push.held_party(doctype, name, company) if name else None
-    asked = {(item["kind"], item["subject"]): item for item in mrerp_needed(company, doctype, picked, *body, held=held) or ()}
+    asked = {(item["kind"], item["subject"]): item for item in mrerp_needed(company, doctype, picked, *body, held=held, stored=bool(name)) or ()}
     checked = []
     for answer in answers or ():
         if not isinstance(answer, dict):
