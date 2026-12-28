@@ -27,15 +27,17 @@ HOURS = (6, 24, 72)
 LIMIT = MAX_BYTES["companion_logs"] - 64 * 1024
 _STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?)")
 _SECRETS = (
-    # 配对码 / 机器令牌：ERP 等 pcc_…、Cowork exp_…、只远程控制的 prc_…，绑手机的票 rcb_…（@站点 留着，看得出连的是哪个站点）
-    (re.compile(r"\b(pcc|exp|prc|rcb)_[A-Za-z0-9_\-]{6,}"), r"\1_***"),
+    # 配对码 / 机器令牌：ERP 等 pcc_…、Cowork exp_…、只远程控制的 prc_…，绑手机的票 rcb_…、MR.ERP 授权的票 mrl_…（@站点 留着，看得出连的是哪个站点）
+    (re.compile(r"\b(pcc|exp|prc|rcb|mrl)_[A-Za-z0-9_\-]{6,}"), r"\1_***"),
+    # 远程控制的连接票（组件给的一整串）
+    (re.compile(r"\bopenuu://[^\s'\"]+"), "openuu://***"),
     # 模型密钥
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{10,}"), "sk-***"),
     # Authorization: Bearer xxx / token xxx
     (re.compile(r"(?i)\b(bearer|token)(\s+)[A-Za-z0-9._\-+/=:]{8,}"), r"\1\2***"),
     # 键 = 值、"键": "值"；键名带前缀的也算（device_secret、bearer_token、x_api_key、signing_key…）
-    (re.compile(r"(?i)\b(\w*?(?:password|passwd|pwd|secret|api_?key|device_key|signing_key|token|authorization|cookie)"
-                r"|sid)(\s*[=:]\s*|['\"]\s*:\s*['\"]?)([^\s,;&'\"}]+)"),
+    (re.compile(r"(?i)\b(\w*?(?:password|passwd|pwd|secret|api_?key|device_key|signing_key|token|ticket|authorization|cookie)"
+                r"|(?:host_)?pin|sid)(\s*[=:]\s*|['\"]\s*:\s*['\"]?)([^\s,;&'\"}]+)"),
      r"\1\2***"),
 )
 

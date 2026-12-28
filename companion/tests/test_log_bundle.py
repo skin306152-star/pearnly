@@ -61,9 +61,20 @@ def test_every_kind_of_machine_key_is_wiped_even_without_a_name_before_it():
     from companion.channel import PREFIXES
     from companion.remote_control.line import TOKEN_PREFIX
 
-    for prefix in (*PREFIXES, TOKEN_PREFIX, "rcb_"):
+    for prefix in (*PREFIXES, TOKEN_PREFIX, "rcb_", "mrl_"):
         assert log_bundle.redact(f"code {prefix}AbCdEf0123456789@site.example refused") == f"code {prefix}***@site.example refused"
     assert log_bundle.redact("S:\\exp_2568\\TEST express_read") == "S:\\exp_2568\\TEST express_read"   # 账套路径不当密钥
+
+
+def test_what_opens_a_remote_session_is_wiped():
+    """D-204 同类：组件回的连接票、连接密码，交给组件的中转通行证（`remote_control.host`）。现在没有地方写它们，写了也不带出去。"""
+    line = ("{'host_ticket': 'openuu://eyJhIjoxfQ', 'host_pin': 'Q7-strong-1', \"relay_auth_token\": \"r3layPass\"} pin=Q7-strong-1 "
+            "ticket=t1cketValue opened openuu://eyJhIjoxfQ now")
+    text = log_bundle.redact(line)
+    for secret in ("eyJhIjoxfQ", "Q7-strong-1", "r3layPass", "t1cketValue"):
+        assert secret not in text, text
+    kept = "mapping: 5 shipping=3 pinned: yes S:\\TICKET\\DATA"
+    assert log_bundle.redact(kept) == kept
 
 
 def test_too_much_keeps_the_most_recent_part(tmp_path):
