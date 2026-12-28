@@ -38,6 +38,7 @@ def judge(params, results, camera_code=None):
 
 
 def verify(lab, manifest, params, camera_code=None):
+    lab.keep_fields(manifest["site"], "ERP Company", params["company"], ["modified"])  # 下面借它当「读完那一步还没提交的写」
     got = lab.python(manifest["site"], RACE + f"""
 from pearnly_core import line_session
 from pearnly_erp_portal.collection import contracts, push, service, snapshot
