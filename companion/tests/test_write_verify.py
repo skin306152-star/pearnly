@@ -320,3 +320,33 @@ def test_a_chosen_record_of_several_under_one_tax_id_checks_out_whatever_branch_
     assert res.party_code == picked
     assert P._rows(datat, "ISVAT", DOCNUM=res.docnum)[0].ORGNUM == branches[picked]
     assert res.verify == {"state": "ok", "fields": [], "party": {"tax_id": tax, "branch": f"{branches[picked]:05d}"}}
+
+
+@pytest.mark.parametrize("closes_after", [3, 10 ** 6], ids=["closed soon", "left open"])
+def test_a_document_written_right_before_someone_opens_the_recalculation_screen_is_not_called_different(datat, monkeypatch, closes_after):
+    """12-28 真机：单写对了，人紧接着打开重算画面，核对读不到表就报「读回不符」。画面开着时一张表不碰，关了再核；一直不关才交给人看。"""
+    from companion import express_busy
+
+    wants, real_check = [], write_verify.check
+    monkeypatch.setattr(write_verify, "check", lambda folder, want, *a, **k: wants.append(want) or real_check(folder, want, *a, **k))
+    res = _write_purchase(datat)
+    assert res.ok and "unreadable" not in res.verify["fields"]
+    looks, opened = [0], []
+    monkeypatch.setattr(S, "_local_copy", lambda _path: False)
+    monkeypatch.setattr(express_busy, "PROBE", lambda: ["Express Accounting - คำนวณยอดสะสม"] if looks[0] < closes_after else [])
+    real = write_verify._compare
+    monkeypatch.setattr(write_verify, "_compare", lambda *a: opened.append(looks[0]) or real(*a))
+
+    def sleep(seconds):
+        looks[0] += 1
+
+    out = real_check(datat, wants[0], sleep=sleep)
+    assert out == (res.verify if closes_after == 3 else {"state": "mismatch", "fields": ["unreadable"], "party": {}})
+    assert looks[0] == (closes_after if closes_after == 3 else write_verify.HELD_SECONDS / write_verify.HELD_POLL_SECONDS)
+    assert len(opened) == 2   # 画面开着的时候没有一遍遍去试
+
+
+def test_an_error_that_is_not_express_holding_the_table_is_reported_at_once(datat, monkeypatch):
+    monkeypatch.setattr(write_verify, "_compare", lambda *_a: 1 / 0)
+    out = write_verify.check(datat, None or SimpleNamespace(docnum="X"), sleep=lambda _s: pytest.fail("must not wait"))
+    assert out["fields"] == ["unreadable"]

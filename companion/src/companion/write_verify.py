@@ -14,7 +14,8 @@
 另回实际挂到的对方档（APMAS / ARMAS）的税号与分店（``party``），服务端拿票面比（挂错对方）。
 
 只报、不回滚、不重推（「推送不查重不拦」）：回 ``{"state": "ok" | "mismatch", "fields": [...], "party": {tax_id, branch}}``，
-随回执 ``meta.verify`` 交回服务端；不带原始行。读本身出错记 ``unreadable``（宁严勿松，交给人看）。
+随回执 ``meta.verify`` 交回服务端；不带原始行。读本身出错记 ``unreadable``（宁严勿松，交给人看）；只是因为 Express 这会儿独占着、
+或本机停在重算画面而读不到的，先等它一会儿再读（12-28 真机：单写对了，人紧接着去按重算，被报成「读回不符」）。
 """
 
 from __future__ import annotations
@@ -24,13 +25,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
+import time
+
 import dbf
 
 from . import dbf_schema as S
+from . import express_busy
 from .logger import get_logger
 
 log = get_logger(__name__)
 
+HELD_SECONDS, HELD_POLL_SECONDS = 60.0, 1.0   # 被 Express 占着时最多等这么久、隔多久看一次：重算一件货一两秒，画面多半随手就关
 STATE_OK = "ok"
 STATE_MISMATCH = "mismatch"
 # 回执里 fields 的取值（服务端白名单同一组，见 apps/pearnly_cowork/.../push/express/written_check.py `COMPANION_FIELDS`，
@@ -200,10 +205,27 @@ def result(fields: Iterable[str], party: Optional[Dict[str, str]] = None) -> dic
     return {"state": STATE_MISMATCH if ordered else STATE_OK, "fields": ordered, "party": dict(party or {})}
 
 
-def check(account_dir, want: Expected, extra: Iterable[str] = ()) -> dict:
+def _once_free(account_dir: Path, want: Expected, sleep=None) -> Tuple[list, Dict[str, str]]:
+    """:func:`_compare`；被 Express 独占、或停在重算画面拦下的（``PermissionError``）等它放开再比，等满还没放开就原样抛。画面开着时
+    一张表都不碰（碰上它独占的那一下 Express 会崩，D-145）。"""
+    waited = 0.0
+    while True:
+        try:
+            return _compare(account_dir, want)
+        except PermissionError:
+            if waited >= HELD_SECONDS:
+                raise
+        while waited < HELD_SECONDS:
+            (sleep or time.sleep)(HELD_POLL_SECONDS)
+            waited += HELD_POLL_SECONDS
+            if not express_busy.showing():
+                break
+
+
+def check(account_dir, want: Expected, extra: Iterable[str] = (), *, sleep=None) -> dict:
     """比一张刚写完的单（见文件头）；``extra``：别处已比出的不符（POS 转账凭证，`pos_journal.verify`）。绝不抛。"""
     try:
-        differ, party = _compare(Path(account_dir), want)
+        differ, party = _once_free(Path(account_dir), want, sleep)
     except Exception as exc:  # noqa: BLE001 — 核对只报不挡：读不出来就交给人看
         log.warning("write verify unreadable for %s: %s", want.docnum, exc)
         return result(["unreadable", *extra])
