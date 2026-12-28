@@ -780,7 +780,8 @@ def ask_before_save(line_user_id, name, reply_token) -> bool:
 
 def _done_elsewhere(line_user_id):
     """在问的那张已存成单、题已在别处答完（网页、别人先点）：回它此刻的结果；别的回 None（D-186，原来只说「该选项已失效」）。只读。"""
-    asked = ((line_flow.choices(line_user_id).get(line_ask.KEY) or {}).get("current") or {}).get("ref")
+    payload = line_flow.choices(line_user_id)
+    asked = (payload.get(line_items.ASKING) or {}).get("intake") or ((payload.get(line_ask.KEY) or {}).get("current") or {}).get("ref")
     if not asked or not frappe.db.exists(intake.DOCTYPE, asked):
         return None
     doc = _doc(asked)
@@ -789,17 +790,28 @@ def _done_elsewhere(line_user_id):
     return line_cards.result(doc, final=True)
 
 
+def told_elsewhere(line_user_id, reply_token) -> bool:
+    """在问的那张已在别处答完：回它的结果、接着问排着的，回 True；不是回 False、什么都不做。物料与仓库那几步
+    （`line_items.answer`）、出题器的按钮都经这里；打的数字不管：它同时是菜单卡上的编号，分不开。"""
+    done = _done_elsewhere(line_user_id)
+    if not done:
+        return False
+    payload = _session(line_user_id)
+    if payload:
+        if _held(payload):  # 后面还排着票：结果不带按钮——一页以按钮收尾，排着的就出不来（`line_ui.more.fill`）
+            done = {key: value for key, value in done.items() if key != "quickReply"}
+        _after(line_user_id, payload, {"messages": [done]}, reply_token)  # overwrite-ok: 回给 LINE 的消息，不写回收单
+    else:
+        send(line_user_id, [done], reply_token)
+    return True
+
+
 def answer(line_user_id, user, data, reply_token):
     """出题器的按钮点回来（``a=precheck``）：只认在问的这一张、这一题（出题器判）；这张已在别处答完的回它的结果，排着的接着问；会话过期了
     从没出卡的那一张重新开始问（:func:`more`），一张都没有回「此选项已失效」。"""
-    done = _done_elsewhere(line_user_id)
-    payload = _session(line_user_id)
-    if done:
-        if payload:
-            _after(line_user_id, payload, {"messages": [done]}, reply_token)  # overwrite-ok: 回给 LINE 的消息，不写回收单
-        else:
-            send(line_user_id, [done], reply_token)
+    if told_elsewhere(line_user_id, reply_token):
         return None
+    payload = _session(line_user_id)
     if not payload:
         return more(line_user_id, reply_token)
     _after(line_user_id, payload, line_ask.postback(payload, data, user=user), reply_token)

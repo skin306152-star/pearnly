@@ -45,6 +45,11 @@ def is_step(data) -> bool:
     return (parse_qs(data or "").get("a") or [""])[0] == ACTION
 
 
+def ticket_of(data) -> str:
+    """按行追问的按钮带着的票名（:func:`_stamped`）；没带回空。"""
+    return (parse_qs(data or "").get("n") or [""])[0]
+
+
 def _button(label, **params):
     label = str(label)[:20]
     return {"type": "action", "action": {"type": "postback", "label": label, "displayText": label,

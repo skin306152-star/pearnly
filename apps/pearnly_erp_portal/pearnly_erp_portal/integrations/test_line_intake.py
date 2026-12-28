@@ -2663,6 +2663,32 @@ class AskHeld(LineItemsBase):
         self.press(question, 0)
         self.assertEqual(self.replies[-1][0]["text"], "This option is no longer current")
 
+    def test_a_number_typed_after_it_was_settled_elsewhere_is_left_to_the_menu(self):
+        self.resume()
+        self.held.clear()
+        before = len(self.replies)
+        frappe.session.user = "buyer"
+        try:
+            self.assertFalse(line_questions.text("U1", "buyer", "1", "tok"))   # 数字同时是菜单卡上的编号
+        finally:
+            frappe.session.user = "Guest"
+        self.assertEqual(len(self.replies), before)
+
+    def test_an_item_button_tapped_after_the_document_was_saved_on_the_web_tells_the_result(self):
+        from pearnly_erp_portal.integrations import line_items
+
+        payload = {line_items.ASKING: {"intake": "LI-1", "step": "row", "i": 0, "q": "Q1"}}
+        line_flow.keep("U1", payload)
+        self.held.clear()                                            # 网页上已存成单、写完
+        frappe.session.user = "buyer"
+        try:
+            line_items.answer("U1", "buyer", "a=erp_item&v=new&i=0&n=LI-0&q=Q0", "tok")   # 更早那张的按钮：照旧已失效
+            self.assertEqual(self.replies[-1][0]["text"], "This option is no longer current")
+            line_items.answer("U1", "buyer", "a=erp_item&v=new&i=0&n=LI-1&q=Q1", "tok")
+        finally:
+            frappe.session.user = "Guest"
+        self.assertEqual(self.replies[-1], [{"saved": "LI-1"}])
+
 
 class Language(Base):
     def test_replies_follow_the_phone_language_and_restore_the_site_language(self):

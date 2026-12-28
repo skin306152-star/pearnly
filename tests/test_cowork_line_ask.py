@@ -147,6 +147,13 @@ class LineAskTest(unittest.TestCase):
             # 出卡前提问与出卡一律用回复令牌（12-18：一次放不下的翻页，不推送）
             mock.patch.object(ask.line, "push", side_effect=AssertionError("no paid push")),
         ]
+        self.status = {}  # 票 → 推送状态（在网页上推出去的）
+        patches.append(mock.patch.object(ask.frappe, "db", mock.Mock(
+            get_value=lambda doctype, name, field, **kwargs: self.status.get(name, "")), create=True))
+        patches.append(mock.patch.object(save, "_outcome", side_effect=lambda name: {
+            "success": {"type": "text", "text": "Succeeded · RR1"}}.get(self.status.get(name))))
+        patches.append(mock.patch.object(save, "_entering", side_effect=lambda name, why="": {
+            "type": "text", "text": "Entering", "quickReply": {"items": [{"action": {"label": "View result", "data": "a=cowork_result&n=" + name}}]}}))
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -1219,6 +1226,37 @@ class LineAskTest(unittest.TestCase):
         self.arrive("H2")
         self.assertEqual(self.last()["card"], "H2")
         self.assertIsNone(self.payload()["tickets"]["current"])
+
+    def test_a_late_answer_tells_what_became_of_a_ticket_sent_from_the_web(self):
+        # 12-28 三星：网页先答完推出去，LINE 晚一步点原来的选项，说「已失效」人会以为没存（D-186 的 Cowork 一半）
+        for status, said in (("success", "Succeeded · RR1"), ("pending", "Entering")):
+            for queued in (True, False):
+                with self.subTest(status=status, queued=queued):
+                    self.store.clear(); self.settled.clear(); self.status.clear()
+                    self.backend.docs = {"H1": [PAY_OPEN]}
+                    self.arrive("H1", *(["H2"] if queued else []))   # H2 排在 H1 的题后面
+                    question = self.last()
+                    self.settled.add("H1"); self.status["H1"] = status
+                    self.assertFalse(self.type("1"))         # 打的数字同时是菜单卡上的编号：不当成答题
+                    self.tap("Cash", question)
+                    self.assertEqual(self.sent[-1][0]["text"], said)
+                    self.assertEqual([row.get("card") for row in self.sent[-1][1:]], ["H2"] if queued else [])   # 接着出排着的
+                    self.assertEqual("quickReply" in self.sent[-1][0], status == "pending" and not queued)
+                    self.assertEqual(self.backend.records, [])
+                    self.assertIsNone(self.payload()["tickets"]["current"])
+
+    def test_a_late_item_answer_tells_it_too_but_only_for_that_ticket(self):
+        self.rows["H1"] = [{"kind": "item", "subject": "s", "label": "New thing"}]
+        self.arrive("H1")
+        question = self.last()
+        self.settled.add("H1"); self.status["H1"] = "success"
+        data = question["quickReply"]["items"][0]["action"]["data"]
+        kept = json.loads(json.dumps(self.store))
+        ask.step("U1", data.replace("H1", "H0"), "tok")      # 更早那张的按钮：照旧已失效
+        self.assertEqual(self.sent[-1][0]["text"], "This option is no longer current")
+        self.store.clear(); self.store.update(kept)
+        ask.step("U1", data, "tok")
+        self.assertEqual([row["text"] for row in self.sent[-1]], ["Succeeded · RR1"])
 
     def test_the_next_ticket_comes_out_when_the_one_being_asked_was_settled_elsewhere(self):
         self.backend.docs = {"H1": [PAY_OPEN]}

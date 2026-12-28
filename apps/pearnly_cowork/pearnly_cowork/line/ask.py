@@ -202,6 +202,24 @@ def _session(line_user_id) -> dict:
     return payload
 
 
+def _asked_last(line_user_id) -> str:
+    """会话里最后在问的那张（票名），不管它此刻还等不等处理；没有回空。在 :func:`_session` 之前读。"""
+    return ((flow.choices(line_user_id).get(TICKETS) or {}).get("current") or {}).get("name") or ""
+
+
+def _sent_elsewhere(name, queued=False) -> list:
+    """原来在问的那张已在别处答完、推出去了（网页、CC）：晚到的一点回它此刻的结果（成功 · 单号 / 录入中），不说「此选项已失效」——人会以为
+    没存、再传一遍（D-186 的 Cowork 一半，12-28 三星 LINE）。没推出去的（取消、删掉了）回空，照旧说已失效。
+    只管点按钮的：打的数字同时是菜单卡上的编号，分不开。``queued``：后面还排着票，「录入中」不带【查看结果】——一页以按钮收尾，排着的就出不来
+    （`line_ui.more.fill`）。只读。"""
+    from pearnly_cowork.line import save
+
+    if (frappe.db.get_value(save.HISTORY, name, "last_push_status") or "") not in SENT:
+        return []
+    said = save._outcome(name) or save._entering(name)
+    return [{key: value for key, value in said.items() if key != "quickReply"} if queued else said]
+
+
 def _elsewhere(line_user_id) -> bool:
     """会话此刻归别的流程：不动它。"""
     state = (line_session.get_session(line_user_id) or {}).get("state")
@@ -564,6 +582,7 @@ def step(line_user_id, data, reply_token):
     """出卡前提问的按钮点回来。卡片「保存」时接着问的那张问完了（:data:`SAVING`）：不出卡，照卡片「保存」同一条存（:func:`_saved`）。"""
     forget_saving()  # 上一个事件出错留下的记号不带进这一步
     with line_session.serialized(line_user_id):
+        asked = _asked_last(line_user_id)
         payload = _session(line_user_id)
         existed = bool(payload)
         adopted, known = _adopt(line_user_id, payload)
@@ -572,8 +591,11 @@ def step(line_user_id, data, reply_token):
         state["to"] = line_user_id
         seen = _names(state)
         ticket = state.get("current")
-        messages = []
-        if adopted and not ticket:
+        messages = (_sent_elsewhere(asked, bool(_held(payload)))
+                    if asked and not ticket and (line_ask.is_step(data) or items.ticket_of(data) == asked) else [])
+        if messages:
+            pass  # 在问的那张已在别处推出去：回它的结果，下面 `_run` 接着排着的
+        elif adopted and not ticket:
             pass  # 会话过期后点的旧按钮：下面 `_run` 从没出卡的那一张重新开始
         elif line_ask.is_step(data):
             _settle(payload, line_ask.postback(payload, data), messages)

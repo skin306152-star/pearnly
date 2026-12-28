@@ -742,6 +742,11 @@ def answer(line_user_id, user, data, reply_token):
 
         return line_questions.more(line_user_id, reply_token)
     if not doc:
+        from pearnly_erp_portal.integrations import line_questions
+
+        # 在问的这张已在网页答完存成单：回它此刻的结果，不说「已失效」（D-186）
+        if params.get("n") == (payload.get(ASKING) or {}).get("intake") and line_questions.told_elsewhere(line_user_id, reply_token):
+            return None
         return _reply(reply_token, _text(_(STALE)))
     asking = payload[ASKING]
     if value == "cancel":
