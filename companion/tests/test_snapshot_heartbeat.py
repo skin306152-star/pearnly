@@ -249,6 +249,16 @@ def test_a_read_that_found_no_account_set_at_all_is_a_failure(monkeypatch, read)
     assert (sent[0]["catalog"], sent[0]["accounts"]) == (None, None)
 
 
+def test_a_book_still_being_read_is_not_answered_by_the_scan_that_ends_meanwhile(monkeypatch):
+    """单本还在读，恰好这拍整份扫完、一本都没读到：不替它答失败，请求留着等它自己读完。"""
+    read = [(None, None, 0.0, "", False), ({"products": []}, [], 2.0, "", True)]
+    monkeypatch.setattr(worker.projection_refresh, "command", lambda state: ("R-1", "account_set", "K"))
+    monkeypatch.setattr(worker.projection_refresh, "collect_account", lambda *a, **k: read.pop(0))
+    listed, sent = _beats(monkeypatch, {}, [{"roots_read": [], "unread_roots": [A, B], "away": [A, B]}, None])
+    assert listed == [None, None]
+    assert [(report["master_refresh_request_id"], report["master_refresh_error"]) for report in sent] == [(None, None), ("R-1", "ERR_ACCOUNT_SET_EMPTY")]
+
+
 def test_a_read_that_finds_there_really_is_none_reports_the_empty_list(monkeypatch):
     monkeypatch.setattr(worker.projection_refresh, "command", lambda state: ("R-1", "endpoint", ""))
     listed, sent = _beats(monkeypatch, {}, [{"roots_read": []}])

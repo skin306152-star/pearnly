@@ -1652,6 +1652,9 @@ class AnyAccountSetRead(unittest.TestCase):
 
     def test_a_failed_read_is_answered_beside_an_unchanged_list(self):
         """D-214：名单不全时电脑只答「失败」加「名单没变」，两个服务端都据此收尾、都不动原来的账套。"""
+        for app in ("pearnly_core", "pearnly_cowork"):
+            sys.path.insert(0, str(ROOT / "apps" / app))
+            self.addCleanup(sys.path.remove, str(ROOT / "apps" / app))
         from pearnly_cowork.connections.reports import plan_report
 
         client = (COMPANION / "queue_client.py").read_text(encoding="utf-8")
