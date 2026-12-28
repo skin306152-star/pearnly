@@ -7806,13 +7806,14 @@ covers = [
 
 [[flow]]
 id = "erp.cc.remote-control"
-title = "CC 远程控制：扫码绑定、改名、电脑没启用时说原因、重试连上再退出；电脑那一页启用后出二维码"
+title = "CC 远程控制：扫码绑定、改名、电脑没启用时说原因、重试连上再退出；电脑那一页启用后出二维码、控制另一台时窗口标题栏还在"
 module = "scripts/flows/cc_remote_control.py"
 start = "/assistant"
 user = "admin"
 datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
+  "frontend/assistant/src/components/window-bar.tsx",
   "frontend/assistant/src/components/toast.tsx",
   "frontend/assistant/src/components/remote/confirm.tsx",
   "frontend/assistant/src/components/remote/control-host.tsx",
@@ -7828,7 +7829,7 @@ covers = [
 
 [[flow]]
 id = "cowork.cc.remote-control"
-title = "Cowork 版 CC 远程控制：扫码绑定、改名、电脑没启用时说原因、重试连上再退出；电脑那一页启用后出二维码"
+title = "Cowork 版 CC 远程控制：扫码绑定、改名、电脑没启用时说原因、重试连上再退出；电脑那一页启用后出二维码、控制另一台时窗口标题栏还在"
 module = "scripts/flows/cc_remote_control.py"
 product = "cowork"
 start = "/assistant"
@@ -7836,6 +7837,7 @@ user = "admin"
 datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
+  "frontend/assistant/src/components/window-bar.tsx",
   "frontend/assistant/src/components/toast.tsx",
   "frontend/assistant/src/components/remote/confirm.tsx",
   "frontend/assistant/src/components/remote/control-host.tsx",

@@ -2,6 +2,7 @@
 // 里面的页面整个重建，画面要是挂在页里就跟着断开。
 import { OnDemand } from "@/components/remote/on-demand";
 import { Dialog, DialogHeading, DialogPortal, DialogSurface } from "@/components/ui/dialog";
+import { useWindowBar, WindowBar } from "@/components/window-bar";
 import { rc } from "@/i18n";
 import { create } from "zustand";
 import type { Computer } from "@/lib/remote";
@@ -17,6 +18,7 @@ const exit = () => useControlling.setState({ computer: null });
 export function RemoteControlHost() {
   const computer = useControlling((s) => s.computer);
   const start = useControlling((s) => s.start);
+  const bar = useWindowBar();
   if (!computer) return null;
   return (
     <OnDemand
@@ -25,8 +27,9 @@ export function RemoteControlHost() {
       frame={(waiting) => (
         <Dialog open onOpenChange={(open) => !open && exit()}>
           <DialogPortal>
-            <DialogSurface aria-describedby={undefined} className="cc-remote-screen">
+            <DialogSurface aria-describedby={undefined} className="cc-remote-screen" data-winbar={bar || undefined}>
               <DialogHeading className="sr-only">{`${rc.title} ${computer.name}`}</DialogHeading>
+              {bar && <WindowBar title={computer.name} />}
               {waiting}
             </DialogSurface>
           </DialogPortal>

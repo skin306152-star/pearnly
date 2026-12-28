@@ -780,6 +780,73 @@ assert.deepEqual(s.said, ["paused"]); p.cover(false); assert.deepEqual(s.said, [
 (globalThis as any).done();
 """)
 
+    def test_remote_upload_picked_while_offline_waits_for_the_link(self):
+        # D-215：手机去选文件时连接断了，回来还没接上：选好的留着，接上后先问有没有同名的再传；有同名的等人定。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { LinkLost, RemoteFailure } from "@/lib/remote-link";
+import { Transfers } from "@/lib/remote-transfers";
+
+const disk = new Map<string, string>([["C:/old.pdf", "old"]]), folders = new Set(["C:/dir"]);
+const make = () => {
+  const l: any = { over: false, mute: 0, pieceSize: () => 4, remove: async () => {}, stopTransfer: () => {},
+    stat: async (path: string) => {
+      if (l.over) throw new LinkLost();
+      if (l.mute-- > 0) throw new RemoteFailure("");
+      return folders.has(path) ? { is_dir: true } : disk.has(path) ? { is_dir: false } : null;
+    },
+    sendPiece: async (_id: string, path: string, piece: Blob, at: number) => {
+      if (l.over) throw new LinkLost();
+      disk.set(path, (at ? disk.get(path)! : "") + (await piece.text()));
+    } };
+  return l;
+};
+const file = (name: string, text: string) => new File([text], name);
+const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(ok()); };
+let q = new Transfers(); const done: [string, boolean][] = [];
+const pick = (name: string, text: string) => q.upload("C:/" + name, file(name, text), (replaced) => done.push([name, replaced]));
+const state = (name: string) => q.list().filter((j) => j.name === name).at(-1)!;
+
+// 断着时选的：留着等，退出会先问；回来那一刻连接看着还在、其实已经断了的也一样
+pick("a.jpg", "hello world"); await new Promise((r) => setTimeout(r, 20)); assert.equal(state("a.jpg").state, "held"); assert.ok(q.busy());
+const dead = make(); dead.over = true; q.use(dead); await new Promise((r) => setTimeout(r, 20)); assert.equal(state("a.jpg").state, "held");
+q.use(null); q.use(make()); await until(() => state("a.jpg").state === "done"); assert.equal(disk.get("C:/a.jpg"), "hello world"); assert.deepEqual(done, [["a.jpg", false]]);
+
+// 有同名的：没定之前一个字节都不写；定了换掉才写，取消就拿掉
+pick("old.pdf", "new"); await until(() => state("old.pdf").state === "asking"); assert.equal(disk.get("C:/old.pdf"), "old"); assert.ok(!q.busy());
+q.remove(state("old.pdf").id); assert.equal(disk.get("C:/old.pdf"), "old"); assert.equal(state("old.pdf"), undefined);
+pick("old.pdf", "new"); await until(() => state("old.pdf").state === "asking"); q.replace(state("old.pdf").id);
+await until(() => state("old.pdf").state === "done"); assert.equal(disk.get("C:/old.pdf"), "new"); assert.deepEqual(done.at(-1), ["old.pdf", true]);
+
+// 两张都叫 image.jpg：后一张等前一张传完再问，不悄悄盖掉
+pick("image.jpg", "first"); pick("image.jpg", "second"); await until(() => state("image.jpg").state === "asking"); assert.equal(disk.get("C:/image.jpg"), "first");
+// 前一张取消了，后一张不会一直等
+q.use(null); pick("p.jpg", "1"); pick("p.jpg", "2"); q.remove(q.list().find((j) => j.name === "p.jpg")!.id); q.use(make()); await until(() => state("p.jpg").state === "done"); assert.equal(disk.get("C:/p.jpg"), "2");
+const stuck = make(); stuck.sendPiece = () => new Promise(() => {}); q.use(stuck); pick("w.jpg", "1"); await until(() => state("w.jpg").state === "moving"); pick("w.jpg", "2"); await new Promise((r) => setTimeout(r, 20)); assert.equal(state("w.jpg").state, "held");
+q.remove(q.list().find((j) => j.name === "w.jpg")!.id); await until(() => state("w.jpg").state === "waiting");
+
+// 前一张失败、后一张先传成了：重试前一张要先问，不会悄悄盖掉
+q = new Transfers(); let full = true; const odd = make(), write = odd.sendPiece;
+odd.sendPiece = async (...a: any[]) => { if (full) { full = false; throw new RemoteFailure("os error 112"); } return write(...a); };
+q.use(odd); pick("r.jpg", "one"); pick("r.jpg", "two"); await until(() => disk.get("C:/r.jpg") === "two" && state("r.jpg").state === "done");
+const lost = q.list().find((j) => j.name === "r.jpg")!; assert.equal(lost.state, "failed"); q.retry(lost.id);
+await until(() => q.list().find((j) => j.id === lost.id)!.state === "asking"); assert.equal(disk.get("C:/r.jpg"), "two");
+
+// 同名的是文件夹：说原因；重试还是先问，不会直接写
+q = new Transfers(); q.use(make()); pick("dir", "x"); await until(() => state("dir").state === "failed"); assert.ok(state("dir").problem); q.retry(state("dir").id); await until(() => state("dir").state === "failed"); assert.ok(!disk.has("C:/dir"));
+
+// 问了没回音：再试两次，还不行才说失败、给重试
+const slow = make(); slow.mute = 3; q.use(slow); pick("s.txt", "s"); await until(() => state("s.txt").state === "failed"); q.retry(state("s.txt").id); await until(() => state("s.txt").state === "done");
+(globalThis as any).done();
+""", {
+            "@/lib/desktop": "export const isDesktopApp = () => false;",
+            "@/lib/remote": "export class ConnectError extends Error {}",
+            "@/lib/remote-view": "export const VIEW_STEPS = []; export const openView = async () => ({}); export class DesktopVideoDecoder {}",
+            "@/vendor/openuu/media.js": "export const probeHevcWebCodecsSupport = async () => false; export class WindowVideoDecoder {}",
+            "@/vendor/openuu/transport.js": "export class OpenUUHybridClient {}",
+        })
+
     def test_cc_desktop_shows_another_computer_through_its_own_decoder(self):
         # 远程控制（ADR-030）：CC 桌面版的网页内核没有 H.264 解码器，压缩的画面经本机通道送给桌面版解，解好的一张张收回来。
         # 画完一张才要下一张；送不动时丢到下一个关键帧；桌面版解不了、通道断了只报一次；没有解码器说得出原因。

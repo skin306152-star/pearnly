@@ -1,7 +1,7 @@
 // 远程控制 · 手机操作电脑的那一屏（ADR-030，控制端）：盖满整屏，画面在中间，底下一条工具栏（键盘、文件、终端、更多、退出）。
 // 手势见 gestures.ts；连接见 lib/remote.ts（请电脑开、解开连接信息）与 lib/remote-link.ts（画面与输入）。
 // 断了自己重连两分钟（手机切网络、锁屏回来、电脑睡醒），打开的文件、终端都留着；电脑那边不许了就停下说原因。
-import { FolderIcon, KeyboardIcon, MaximizeIcon, MoreHorizontalIcon, SignalHighIcon, SignalLowIcon, SignalMediumIcon, SquareTerminalIcon, XIcon } from "lucide-react";
+import { FolderIcon, KeyboardIcon, MaximizeIcon, MinimizeIcon, MoreHorizontalIcon, SignalHighIcon, SignalLowIcon, SignalMediumIcon, SquareTerminalIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/remote/confirm";
 import { RemoteFiles } from "@/components/remote/files";
@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeading, DialogPortal, DialogSurface } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { useWindowBar, WindowBar } from "@/components/window-bar";
 import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
 import { rc, REMOTE_KEYS, t } from "@/i18n";
@@ -383,6 +384,8 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
   /** 有真鼠标的电脑：鼠标键盘直接给对面，工具栏放顶上，不出手势说明与「键盘」。 */
   const [desk] = useState(() => !touchOnly());
   const landscape = useLandscape(desk);
+  /** CC 桌面版的窗口没有系统标题栏：这一屏盖满窗口，自己带上窗口那一条，不然拖不动、关不掉（D-212）。 */
+  const bar = useWindowBar();
   /** 竖着拿时画面只占一条：空出来的地方从哪开始（没有大片空着、或已经放大了是 0）。 */
   const [room, setRoom] = useState(0);
   // 第一次看到画面（不是直接进文件、终端）：说一次手势
@@ -511,6 +514,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       aria-describedby={undefined}
       className="cc-remote-screen"
       data-desk={desk || undefined}
+      data-winbar={bar || undefined}
       data-phase={phase.kind}
       // 真按的 Esc 是要发给电脑的键，不当成退出。手机返回键（lib/back-stack.ts）发来的不是真按键：先关开着的那一块，再退出控制
       onEscapeKeyDown={(e) => {
@@ -522,6 +526,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       onOpenAutoFocus={(e) => e.preventDefault()}
     >
       <DialogHeading className="sr-only">{`${rc.title} ${name}`}</DialogHeading>
+      {bar && <WindowBar title={name} />}
       <div className="cc-remote-main">
       <div ref={stage} className="cc-remote-stage" onPointerUp={() => grab(true)}>
         <canvas ref={canvas} aria-label={`${rc.screen} ${name}`} hidden={!on && !((phase.kind === "reconnecting" || phase.kind === "restarting") && shown.current)} />
@@ -561,9 +566,10 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       </div>
       {!failed && (
         <div role="toolbar" aria-label={rc.title} className="cc-remote-bar">
+          {bar && desk && <span className="cc-remote-bar-name" aria-hidden="true">{name}</span>}
           <ToolButton label={rc.exitShort} aria-label={rc.exit} onClick={onExit}><XIcon /></ToolButton>
           {on ? <LinkQuality rtt={rtt} since={since} /> : <span className="flex-1" />}
-          {landscape.can && desk && <ToolButton label={rc.fullscreen} disabled={!on} aria-pressed={landscape.on} onClick={() => (landscape.toggle(), grab())}><MaximizeIcon /></ToolButton>}
+          {landscape.can && desk && <ToolButton label={landscape.on ? rc.exitFullscreen : rc.fullscreen} disabled={!on && !landscape.on} onClick={() => (landscape.toggle(), grab())}>{landscape.on ? <MinimizeIcon /> : <MaximizeIcon />}</ToolButton>}
           {landscape.can && !desk && <ToolButton label={rc.landscape} disabled={!on} aria-pressed={landscape.on} aria-label={landscape.on ? rc.exitLandscape : rc.landscape} onClick={landscape.toggle}><TurnPhoneIcon /></ToolButton>}
           {!desk && <ToolButton label={rc.keyboard} disabled={!on} aria-pressed={panel === "keyboard"} onPointerDown={(e) => e.preventDefault()} onClick={() => setPanel(panel === "keyboard" ? "" : "keyboard")}><KeyboardIcon /></ToolButton>}
           <ToolButton label={rc.files} disabled={!on} aria-busy={moving} aria-pressed={panel === "files"} onClick={() => setPanel(panel === "files" ? "" : "files")}>{moving ? <Spinner /> : <FolderIcon />}</ToolButton>

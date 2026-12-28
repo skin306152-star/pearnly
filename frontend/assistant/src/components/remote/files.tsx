@@ -39,6 +39,8 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
   const [unread, setUnread] = useState<string | null>(null);
   const [naming, setNaming] = useState<Naming | null>(null);
   const [ask, question] = useConfirm();
+  /** 正在问要不要删除：替换的那一问等它答完，不在手指底下换掉按钮。 */
+  const [deciding, setDeciding] = useState(false);
   const { show: tell, node: told } = useToast();
   const picker = useRef<HTMLInputElement>(null);
   const moving = useSyncExternalStore(transfers.subscribe, transfers.list);
@@ -97,39 +99,37 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
       await work(now);
     });
   };
-  const send = (file: File, replace: boolean) => {
-    const path = join(file.name), folderThen = here;
-    transfers.upload(path, file, () => {
-      if (replace) onChange("overwrite", path);
-      if (at.current === folderThen) reloading.current();
-    });
-  };
   const reloading = useRef(() => {});
   reloading.current = () => void open(at.current);
-  const picked = async (files: File[]) => {
+  /** 选好的先收下：这时没连上（去选文件、拍照久了会断）也不用重选，接回来自己接着传。 */
+  const picked = (files: File[]) => {
+    const folderThen = here;
     for (const file of files) {
-      let there: Entry | null;
-      try {
-        if (!link) throw new LinkLost();
-        there = await link.stat(join(file.name));
-      } catch (e) {
-        if (unexpected(e)) reportCaught(e, "remote");
-        return tell(failureText(e));
-      }
-      if (there?.is_dir) tell(rc.fileFail.exists);
-      else if (!there) send(file, false);
-      else await new Promise<void>((next) => ask({ title: rc.overwriteAsk(file.name), action: rc.replace, danger: true, run: () => (send(file, true), next()), skip: next }));
+      const path = join(file.name);
+      transfers.upload(path, file, (replaced) => {
+        if (replaced) onChange("overwrite", path);
+        if (at.current === folderThen) reloading.current();
+      });
     }
   };
+  // 电脑里有同名的：一个一个问；没答就断开、收起这一块的，再打开接着问
+  const asking = moving.find((item) => item.state === "asking");
+  const askingId = hidden || deciding || naming ? undefined : asking?.id, askingName = asking?.name ?? "";
+  useEffect(() => {
+    if (askingId) ask({ title: rc.overwriteAsk(askingName), action: rc.replace, danger: true, run: () => transfers.replace(askingId), skip: () => transfers.remove(askingId) });
+  }, [askingId, askingName, ask, transfers]);
   const fetchFile = (entry: Entry) => transfers.download(entry.path, entry.name, entry.size);
-  const erase = (entry: Entry) =>
-    ask({ title: rc.delAsk(entry.name), fact: rc.delForever, action: rc.del, danger: true, run: async () => {
+  const erase = (entry: Entry) => {
+    setDeciding(true);
+    ask({ title: rc.delAsk(entry.name), fact: rc.delForever, action: rc.del, danger: true, skip: () => setDeciding(false), run: async () => {
+      setDeciding(false);
       const said = await attempt(async (now) => {
         await now.remove(entry.path, entry.is_dir);
         onChange("delete", entry.path);
       });
       if (said) tell(said);
     } });
+  };
 
   return (
     <section className="cc-remote-panel" aria-label={rc.files} data-slot="cc-remote-files" hidden={hidden}>
@@ -139,7 +139,7 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
         <Button variant="ghost" size="icon" disabled={!here || !link} aria-label={rc.newFolder} title={rc.newFolder} onClick={() => setNaming({ title: rc.newFolder, value: "", run: (name) => named(name, "", (now) => now.makeFolder(join(name))) })}><FolderPlusIcon /></Button>
         <Button variant="ghost" size="icon" disabled={!here || !link} aria-label={rc.upload} title={rc.upload} onClick={() => picker.current?.click()}><UploadIcon /></Button>
         <Button variant="ghost" size="icon" aria-label={t("close")} onClick={onClose}><XIcon /></Button>
-        <input ref={picker} type="file" multiple hidden onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; void picked(files); }} />
+        <input ref={picker} type="file" multiple hidden onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; picked(files); }} />
       </header>
       {!link && <p className="cc-remote-again" role="status"><Spinner />{rc.reconnecting}</p>}
       {!!moving.length && <div className="cc-remote-transfers">{moving.map((item) => <TransferRow key={item.id} item={item} transfers={transfers} />)}</div>}
@@ -188,7 +188,7 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
 /** 一件在传的：多大、传到哪、停在什么原因；失败了重试从断的地方接着。 */
 function TransferRow({ item, transfers }: { item: Transfer; transfers: Transfers }) {
   const over = item.state === "done" || item.state === "failed";
-  const said = item.state === "failed" ? item.problem : item.state === "waiting" ? rc.waiting : item.state === "done" ? (item.kind === "up" ? rc.uploaded : rc.downloaded) : "";
+  const said = item.state === "failed" ? item.problem : item.state === "waiting" || item.state === "held" || item.state === "asking" ? rc.waiting : item.state === "done" ? (item.kind === "up" ? rc.uploaded : rc.downloaded) : "";
   return (
     <div className="cc-remote-transfer" data-state={item.state} data-kind={item.kind}>
       {item.state === "done" ? <CheckIcon /> : item.kind === "up" ? <ArrowUpIcon /> : <ArrowDownIcon />}

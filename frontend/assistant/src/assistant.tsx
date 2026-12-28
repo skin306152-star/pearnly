@@ -28,7 +28,6 @@ import {
   ClockIcon,
   MonitorIcon,
   MonitorSmartphoneIcon,
-  CopyIcon,
   ExternalLinkIcon,
   FileUpIcon,
   FilesIcon,
@@ -38,7 +37,6 @@ import {
   LogOutIcon,
   MenuIcon,
   MessageCirclePlusIcon,
-  MinusIcon,
   MoreHorizontalIcon,
   PanelLeftIcon,
   PanelRightIcon,
@@ -46,11 +44,9 @@ import {
   PlusIcon,
   SearchIcon,
   SettingsIcon,
-  SquareIcon,
   PinIcon,
   PinOffIcon,
   TrashIcon,
-  XIcon,
 } from "lucide-react";
 import { Marquee } from "@/components/ui/marquee";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -79,6 +75,7 @@ import { AppShortcuts } from "@/components/app-shortcuts";
 import { MobileShell } from "@/components/mobile-shell";
 import { SplitHandle, sidebarSize, useStoredSize } from "@/components/split-handle";
 import { ScheduledTasks } from "@/components/scheduled-tasks";
+import { dragHandlers, useMaximized, WindowButtons } from "@/components/window-bar";
 import { RemoteControlHost } from "@/components/remote/control-host";
 import { RemoteHost } from "@/components/remote/host-page";
 import { RemotePhonePage } from "@/components/remote/phone-page";
@@ -457,33 +454,6 @@ function AppMenu() {
   );
 }
 
-/** 标题栏空白处：按住拖动窗口、双击最大化（同系统标题栏）。 */
-function dragHandlers(onToggle: () => void) {
-  return {
-    onMouseDown: (e: React.MouseEvent) => {
-      if (e.button !== 0 || e.detail > 1 || (e.target as HTMLElement).closest("button, a, input, [role=menu]")) return;
-      void windowAction("move");
-    },
-    onDoubleClick: (e: React.MouseEvent) => {
-      if ((e.target as HTMLElement).closest("button, a, input")) return;
-      onToggle();
-    },
-  };
-}
-
-function useMaximized(enabled: boolean) {
-  const [maximized, setMaximized] = useState(false);
-  useEffect(() => {
-    if (!enabled) return;
-    const sync = () => void windowAction("state").then((r) => setMaximized(Boolean(r.maximized)));
-    sync();
-    window.addEventListener("resize", sync);
-    return () => window.removeEventListener("resize", sync);
-  }, [enabled]);
-  const toggle = useCallback(() => void windowAction("maximize").then((r) => setMaximized(Boolean(r.maximized))), []);
-  return { maximized, toggle };
-}
-
 // 标题栏左半：菜单 / 侧栏开关 / 后退 / 前进（侧栏开着时在侧栏顶上，收起时在对话区左上角）
 // navToggle：放在对话区顶栏（侧栏收起时）的那一份，侧栏开关标成顶栏导航钮；侧栏标题栏里那一份标成侧栏的落点（删完对话一行不剩、
 // 侧栏展开时焦点掉了的落点，lib/sidebar-focus.ts）
@@ -500,22 +470,6 @@ function TitleBarLeft({ nav, navToggle = false }: { nav: Nav; navToggle?: boolea
       </button>
       <button type="button" className="cc-icon-btn" onClick={nav.forward} disabled={!nav.canForward} aria-label={t("forward")} title={t("forward")}>
         <ArrowRightIcon />
-      </button>
-    </div>
-  );
-}
-
-function WindowButtons({ maximized, toggle }: { maximized: boolean; toggle: () => void }) {
-  return (
-    <div className="flex items-stretch self-stretch">
-      <button type="button" className="cc-winbtn" onClick={() => void windowAction("minimize")} aria-label={t("minimize")} title={t("minimize")}>
-        <MinusIcon />
-      </button>
-      <button type="button" className="cc-winbtn" onClick={toggle} aria-label={t(maximized ? "restore" : "maximize")} title={t(maximized ? "restore" : "maximize")}>
-        {maximized ? <CopyIcon className="size-(--cc-icon-xs) scale-x-(--cc-mirror)" /> : <SquareIcon className="size-(--cc-icon-xs)" />}
-      </button>
-      <button type="button" className="cc-winbtn" data-close="" onClick={() => void windowAction("close")} aria-label={t("closeWindow")} title={t("closeWindow")}>
-        <XIcon />
       </button>
     </div>
   );

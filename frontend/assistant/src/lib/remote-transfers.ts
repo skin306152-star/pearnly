@@ -1,13 +1,15 @@
 // 远程控制里传文件（ADR-030）：一件一件传，一段一段传。文件面板关了照样传；连接断了等重连后从断的地方接着，
 // 失败了留在列表里，点重试也从断的地方接着，不用重选文件。
+// 选好的文件马上进列表：手机去选文件、拍照时连接会断，回来那一刻多半还没接上，等接回来再问电脑有没有同名的、接着传（D-215）。
 // 上传在电脑上先写成旁边的半截文件，写齐才换成正式名字，所以替换原文件时不会把它写坏一半。
 import { rc, t } from "@/i18n";
 import { reportCaught } from "./caught";
-import { LinkLost, PART, phoneFileChanged, RemoteFailure, type RemoteLink, unexpected } from "./remote-link";
+import { type Entry, LinkLost, PART, phoneFileChanged, RemoteFailure, type RemoteLink, unexpected } from "./remote-link";
 
-export type TransferState = "waiting" | "moving" | "paused" | "failed" | "done";
+/** held：刚选好，还没问过电脑有没有同名的；asking：有同名的，等人定换不换。 */
+export type TransferState = "held" | "asking" | "waiting" | "moving" | "paused" | "failed" | "done";
 export type Transfer = { id: string; kind: "up" | "down"; name: string; path: string; size: number; done: number; state: TransferState; problem: string };
-type Job = Transfer & { file?: File; parts: Blob[]; restarts: number; /** 电脑说过真大小了 */ sized?: boolean; piece: string; stopped: boolean; onDone?: () => void; saved?: Blob };
+type Job = Transfer & { file?: File; /** 问过没有同名的，或人说了换掉 */ cleared?: boolean; replacing?: boolean; parts: Blob[]; restarts: number; /** 电脑说过真大小了 */ sized?: boolean; piece: string; stopped: boolean; onDone?: (replaced: boolean) => void; saved?: Blob };
 
 const RESTARTS = 2;
 
@@ -39,6 +41,7 @@ export class Transfers {
   private shown: Transfer[] = [];
   private link: RemoteLink | null = null;
   private running = false;
+  private checking = false;
   private listeners = new Set<() => void>();
 
   subscribe = (listener: () => void) => {
@@ -47,22 +50,29 @@ export class Transfers {
   };
   list = () => this.shown;
   /** 还有没传完的（退出时要先问一次）。 */
-  busy = () => this.jobs.some((job) => job.state === "waiting" || job.state === "moving" || job.state === "paused");
+  busy = () => this.jobs.some((job) => job.state === "held" || job.state === "waiting" || job.state === "moving" || job.state === "paused");
 
   /** 连上了（或断了，给 null）。 */
   use(link: RemoteLink | null) {
     this.link = link;
-    void this.run();
+    this.go();
   }
-  upload(path: string, file: File, onDone: () => void) {
-    this.add({ kind: "up", name: file.name, path, size: file.size, file, onDone });
+  upload(path: string, file: File, onDone: (replaced: boolean) => void) {
+    this.add({ kind: "up", name: file.name, path, size: file.size, file, onDone, state: "held" });
   }
   download(path: string, name: string, size: number) {
     this.add({ kind: "down", name, path, size });
   }
   retry(id: string) {
-    this.change(id, { state: "waiting", problem: "", restarts: 0 });
-    void this.run();
+    const job = this.jobs.find((one) => one.id === id);
+    // 失败以后同名的可能已经有了（后一张先传成了）：没说过换掉的，重试也先问
+    if (job) this.change(id, { state: job.kind === "up" && !job.replacing ? "held" : "waiting", cleared: job.replacing, problem: "", restarts: 0 });
+    this.go();
+  }
+  /** 有同名的，人说换掉。 */
+  replace(id: string) {
+    this.change(id, { state: "waiting", cleared: true, replacing: true });
+    this.go();
   }
   /** 取消，或把传完、失败的从列表里去掉。上传留在电脑上的半截文件一起删。 */
   remove(id: string) {
@@ -73,6 +83,7 @@ export class Transfers {
     if (job.state === "moving") this.link?.stopTransfer(job.piece); // 正在传的那段停下以后由 run 清半截文件
     else if (job.state !== "done") this.clean(job);
     this.tell();
+    void this.check();
   }
   saveAgain(id: string) {
     const job = this.jobs.find((one) => one.id === id);
@@ -82,6 +93,10 @@ export class Transfers {
   private add(job: Pick<Job, "kind" | "name" | "path" | "size"> & Partial<Job>) {
     this.jobs.push({ id: crypto.randomUUID(), done: 0, state: "waiting", problem: "", parts: [], restarts: 0, piece: "", stopped: false, ...job });
     this.tell();
+    this.go();
+  }
+  private go() {
+    void this.check();
     void this.run();
   }
   private change(id: string, values: Partial<Job>) {
@@ -106,6 +121,39 @@ export class Transfers {
     });
   }
 
+  /** 刚选好的逐个问电脑：没有同名的排队传，有的等人定。不排在正在传的后面。 */
+  private async check() {
+    if (this.checking) return;
+    this.checking = true;
+    try {
+      for (;;) {
+        const link = this.link;
+        // 同名的两张（苹果手机拍的都叫 image.jpg）：前一张传完再问，不让后一张悄悄盖掉前一张
+        const job = this.jobs.find((one) => one.state === "held" && !this.jobs.some((other) => other.cleared && other.path.toLowerCase() === one.path.toLowerCase() && other.state !== "done" && other.state !== "failed"));
+        if (!link || !job) return;
+        let there: Entry | null;
+        try {
+          there = await link.stat(job.path);
+        } catch (error) {
+          if (unexpected(error)) reportCaught(error, "remote");
+          if (error instanceof LinkLost) {
+            if (this.link === link) this.link = null; // 还是 held：等新的那条连上再问
+          } else if (!(error instanceof RemoteFailure && !error.message && job.restarts++ < RESTARTS)) this.change(job.id, { state: "failed", problem: failureText(error) });
+          continue;
+        }
+        job.restarts = 0;
+        if (there?.is_dir) this.change(job.id, { state: "failed", problem: rc.fileFail.exists });
+        else if (there) this.change(job.id, { state: "asking" });
+        else {
+          this.change(job.id, { state: "waiting", cleared: true });
+          void this.run();
+        }
+      }
+    } finally {
+      this.checking = false;
+    }
+  }
+
   private async run() {
     if (this.running) return;
     this.running = true;
@@ -118,7 +166,7 @@ export class Transfers {
         try {
           await (job.kind === "up" ? this.send(job, link) : this.fetch(job, link));
           this.change(job.id, { state: "done", done: job.size });
-          job.onDone?.();
+          job.onDone?.(!!job.replacing);
         } catch (error) {
           if (unexpected(error)) reportCaught(error, "remote");
           if (job.stopped) this.clean(job);
@@ -129,6 +177,7 @@ export class Transfers {
             this.change(job.id, { state: "paused" }); // 这一段没有回音：从断的地方再试，不马上让人来点
           } else this.change(job.id, { state: "failed", problem: failureText(error) });
         }
+        void this.check(); // 同名的后一张在等这一件
       }
     } finally {
       this.running = false;

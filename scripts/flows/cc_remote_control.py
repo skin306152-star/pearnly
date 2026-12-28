@@ -3,6 +3,7 @@
 手机宽度：页面里另扮一台电脑，用登记拿到的机器密钥走真的机器通道（心跳、领按需请求、交回结果，不带网页会话）。
 先答「没启用」，手机上要说原因、给重试；再照电脑端的做法封一份连接信息交回，手机解得开、站点记下「连上了」；然后退出。
 电脑宽度：页面脚本之前注入假的桌面版桥，走被控端那一页：没启用 → 启用 → 出二维码；二维码的票发得出来。
+再控制另一台：盖满窗口的那一屏自己带着窗口那一条，拖动、最小化、关闭都到得了桌面端（D-212）。
 
 实验室没有中转与被控组件，画面、手势、文件、终端走不到（登记在 not_flows.toml），由本机演练与 Windows 实机验。
 """
@@ -12,6 +13,7 @@ TITLE = "CC 远程控制：绑定、连接、退出"
 READY = "document.readyState === 'complete' && !!document.querySelector('textarea[aria-label]')"
 KEY = "f" * 43
 NAME = "FLOW-REMOTE-PC"
+OTHER = "FLOW-REMOTE-B"
 RELAY = "https://relay.invalid"
 DOCTYPES = ("Pearnly Remote Session", "Pearnly Remote Link")
 
@@ -25,7 +27,7 @@ PRELOAD = (
     f"state:cb=>cb(JSON.stringify({{version:'1.13.0',site:location.hostname,express_roots:[],members:[],autostart:true,hotkey:true,update:{{state:'',version:''}},features:['devices','sites','remote_control'],device:{{key:{KEY!r},name:{NAME!r}}},window:{{frameless:true}}}})),"
     "call:(method,args,cb)=>{ if(method==='remote_state') return cb(JSON.stringify({ok:true,status:on?'on':'off',version:on?'1.0.0':'',update:'',active:null})); "
     "if(method==='remote_enable'){ cb(JSON.stringify({ok:true,job:'flow-remote'})); setTimeout(()=>{on=true; ears.done.forEach(f=>f('flow-remote',JSON.stringify({ok:true}))); ears.changed.forEach(f=>f());},300); return; } "
-    "cb(JSON.stringify({ok:true})); }}; }"
+    "if(method==='window') (window.__acts??=[]).push(JSON.parse(args).action); cb(JSON.stringify({ok:true})); }}; }"
 )
 
 LIB = (
@@ -97,13 +99,24 @@ def steps(params, camera_code=None):
          "const nav=await until(()=>document.querySelector('[data-slot=\"cc-nav-remote\"]')); if(!nav) return {error:'no entry'}; press(nav); "
          "const off=!!await until(()=>button('启用')); press(button('启用')); const code=!!await until(()=>document.querySelector('[data-slot=\"cc-remote-code\"][data-state=\"ready\"] svg')); "
          "return {off,code,empty:text('尚未添加到任何账号')||!!document.querySelector('[data-slot=\"cc-remote-account\"]')};"},
+        {"name": "电脑控制另一台：窗口那一条还在", "js": DESK + head +
+         f"const key='g'.repeat(43), other={OTHER!r}; const made=await site(PATHS.register,{{request_key:'flow-remote-b-'+Date.now(),device_key:key,device_name:other,rekey:true{express}}}); sessionStorage.flowRemote=made.token||''; "
+         "await machine(PATHS.beat,{account_sets:[],companion_version:'1.13.0',max_payload_version:1,device:other}); "
+         "await site('pearnly_core.remote.api.bind',{ticket:(await site('pearnly_core.remote.api.ticket',{device_key:key})).ticket}); document.dispatchEvent(new Event('visibilitychange')); "
+         "press(await until(()=>[...document.querySelectorAll('[data-computer]')].find(e=>e.innerText.includes(other)))); press(await until(()=>button('进入桌面'))); "
+         "const bar=await until(()=>document.querySelector('.cc-remote-screen [data-slot=\"cc-remote-window-bar\"]')); if(!bar) return {error:'no window bar: '+document.body.innerText.slice(0,200)}; "
+         "const box=bar.getBoundingClientRect(), top=box.top===0&&Math.abs(box.width-innerWidth)<1, free=document.elementFromPoint(20,20)?.closest('[data-slot=\"cc-remote-window-bar\"],.cc-remote-bar')!=null, below=(await until(()=>document.querySelector('.cc-remote-main'))).getBoundingClientRect().top>=box.height; "
+         "window.__acts=[]; const hit=[...bar.querySelectorAll('.cc-winbtn')].every(b=>{const r=b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}); "
+         "bar.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,detail:1})); bar.querySelector('.cc-winbtn').click(); bar.querySelector('.cc-winbtn[data-close]').click(); "
+         "const acts=!!await until(()=>['move','minimize','close'].every(a=>window.__acts.includes(a))); "
+         "press(await until(()=>button('退出')||button('关闭')||[...document.querySelectorAll('.cc-remote-bar button')][0])); return {top,free,below,hit,acts,left:!!await until(()=>!document.querySelector('.cc-remote-screen'))};"},
     ]
 
 
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     checks = []
-    for name in ("电脑连上站点", "手机打开码里的网址", "我的设备里有这台、改名", "电脑没启用：说原因", "重试：交回连接信息，再退出", "电脑那一页：启用后出二维码"):
+    for name in ("电脑连上站点", "手机打开码里的网址", "我的设备里有这台、改名", "电脑没启用：说原因", "重试：交回连接信息，再退出", "电脑那一页：启用后出二维码", "电脑控制另一台：窗口那一条还在"):
         seen = by.get(name) or {}
         if seen.get("skipped"):
             continue
@@ -118,8 +131,8 @@ def verify(lab, manifest, params, camera_code=None):
 print(json.dumps({{"phones": frappe.get_all({DOCTYPES[1]!r}, pluck="alias"),
                   "sessions": [[row.status, bool(row.connected_at), row.end_reason] for row in frappe.get_all({DOCTYPES[0]!r}, fields=["status", "connected_at", "end_reason"], order_by="requested_at")]}}))
 """)
-    if not rows["sessions"]:
-        return []  # 电脑那一格不连
+    if not any(rows["phones"]):
+        return []  # 电脑那一格不改名，也没有电脑来答；手机那一格改名没成在步骤里就判不过
     return [{"case": "绑定与两次连接的记录", "seen": rows, "ok": rows["phones"] == ["บัญชี ชั้น 2"] and
              rows["sessions"] == [["ended", False, "remote_off"], ["ended", True, "ended_on_phone"]]}]
 

@@ -3162,9 +3162,25 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   .cc-remote-screen[data-desk] > .cc-remote-panel { position: relative; inset: auto; grid-area: 2 / 2; width: var(--cc-remote-side-w); border-inline-start: var(--cc-hairline) solid var(--cc-line); }
   .cc-remote-screen[data-desk] > .cc-remote-panel[hidden] { display: none; }
   .cc-remote-screen[data-desk] > .cc-remote-main { grid-area: 2 / 1; }
-  .cc-remote-screen[data-desk] > .cc-remote-bar { grid-area: 1 / 1 / auto / -1; justify-content: center; gap: var(--cc-space-8); padding-block: var(--cc-space-4); border-top: 0; border-bottom: var(--cc-hairline) solid var(--cc-line); }
-  .cc-remote-screen[data-desk] .cc-remote-tool { flex: none; flex-direction: row; gap: var(--cc-space-6); padding: var(--cc-space-6) var(--cc-space-12); font-size: var(--cc-row-font); }
-  .cc-remote-screen[data-desk] .cc-remote-quality { flex: none; flex-direction: row; gap: var(--cc-space-6); padding-inline: var(--cc-space-12); }
+  .cc-remote-screen[data-desk] > .cc-remote-bar { flex-direction: row; grid-area: 1 / 1 / auto / -1; justify-content: center; gap: var(--cc-space-8); padding-block: var(--cc-space-4); border-top: 0; border-bottom: var(--cc-hairline) solid var(--cc-line); }
+  @media (width >= 768px) {
+    .cc-remote-screen[data-desk] .cc-remote-tool { flex: none; flex-direction: row; gap: var(--cc-space-6); padding: var(--cc-space-6) var(--cc-space-12); font-size: var(--cc-row-font); }
+    .cc-remote-screen[data-desk] .cc-remote-quality { flex: none; flex-direction: row; gap: var(--cc-space-6); padding-inline: var(--cc-space-12); }
+  }
+  /* CC 桌面版：顶上留窗口那一条（components/window-bar.tsx），画面、文件、终端都从它下面起；够宽时工具栏与它并成一行，不多占画面 */
+  .cc-remote-screen[data-winbar] { padding-top: var(--cc-win-titlebar-h); }
+  .cc-remote-winbar { position: absolute; inset: 0 0 auto; }
+  .cc-remote-winbar-name { flex: 1; min-width: 0; padding-inline: var(--cc-space-6); overflow: hidden; color: var(--cc-ink-2); font-size: var(--cc-row-font); text-overflow: ellipsis; white-space: nowrap; }
+  .cc-remote-screen[data-winbar]:not([data-desk]) > .cc-remote-panel { top: var(--cc-win-titlebar-h); }
+  .cc-remote-bar-name { display: none; }
+  @media (width >= 768px) {
+    .cc-remote-screen[data-winbar][data-desk] { grid-template-rows: var(--cc-win-titlebar-h) minmax(0, 1fr); padding-top: 0; }
+    .cc-remote-screen[data-winbar][data-desk] > .cc-remote-bar { z-index: var(--cc-z-raise); gap: 0; margin-inline-end: calc(var(--cc-winbtn-w) * 3); padding-block: 0; border-bottom: 0; pointer-events: none; }
+    .cc-remote-screen[data-winbar][data-desk] > .cc-remote-bar > button { pointer-events: auto; }
+    .cc-remote-screen[data-winbar][data-desk]:has(> .cc-remote-bar) .cc-remote-winbar-name { visibility: hidden; }
+    .cc-remote-screen[data-winbar][data-desk] .cc-remote-bar-name { display: block; flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--cc-ink-2); font-size: var(--cc-row-font); text-overflow: ellipsis; white-space: nowrap; }
+    .cc-remote-screen[data-winbar][data-desk] > .cc-remote-bar::after { content: ""; flex: 1 1 0; }
+  }
   .cc-remote-facts { margin-top: var(--cc-space-16); }
   .cc-remote-menu { z-index: var(--cc-z-confirm); }
   .cc-remote-keys { display: flex; gap: var(--cc-space-6); padding: var(--cc-space-6) var(--cc-space-12); overflow-x: auto; border-top: var(--cc-hairline) solid var(--cc-line); }
