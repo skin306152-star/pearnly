@@ -101,6 +101,10 @@ class RemoteBridge(QObject):
         self._viewer.open(f"{page.scheme}://{page.netloc}".lower(), lambda answer: self._viewed.emit(job, json.dumps(answer)))
         return json.dumps({"job": job})
 
+    def watching(self) -> bool:
+        """正在这个窗口里看另一台电脑的画面。"""
+        return self._viewer is not None and self._viewer.watching()
+
     def close_view(self) -> None:
         if self._viewer is not None:
             self._viewer.close(wait=2.0)

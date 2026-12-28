@@ -787,3 +787,101 @@ def test_the_page_reaches_every_edge_so_a_dialog_backdrop_leaves_no_light_ring()
     assert result, out.stderr[-2000:]
     # 四边四角都是遮罩的颜色；左、右、下、左上角按下能拉伸，中间按下是网页的；最大化时没有拉伸边
     assert result[0] == "RESULT #646464 2|4|8|3|page False"
+
+
+# D-212、D-220：在 CC 里控制另一台电脑时能全屏、退出后回到原来的大小，按键不被窗口自己的快捷键截走。
+_CONTROLLING = r"""
+import sys, tempfile, time
+from pathlib import Path
+from types import SimpleNamespace
+sys.path.insert(0, ".")
+tmp = Path(tempfile.mkdtemp())
+from src.companion.gui_font import qt_app
+app = qt_app()
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtGui import QIcon
+from PySide6.QtTest import QTest
+from src.companion import gui_tomo
+gui_tomo.APPDATA_DIR = tmp
+gui_tomo.QSettings = lambda *args: QSettings(str(tmp / "tomo.ini"), QSettings.Format.IniFormat)
+page = "data:text/html,<body style='margin:0;height:100vh'><script>window.keys=[];onkeydown=(e)=>{keys.push(e.key);e.preventDefault()};onclick=()=>document.documentElement.requestFullscreen()</script></body>"
+gui_tomo.tomo_links.resume_url = lambda saved, saved_entry=None, env=None: page
+gui_tomo.tomo_links.route = lambda url: "load"
+gui_tomo.tomo_links.is_chat = lambda url: True
+
+
+def pump(until, seconds=8.0):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not until():
+        app.processEvents(); time.sleep(0.01)
+    return bool(until())
+
+
+def js(code):
+    got = []
+    window.page.runJavaScript(code, got.append)
+    pump(lambda: got)
+    return got[0] if got else None
+
+
+from PySide6.QtCore import QObject
+
+
+class Bridge(QObject):
+    now = False
+
+    def watching(self):
+        return self.now
+
+
+bridge, loads = Bridge(), []
+window = gui_tomo.TomoWindow(lang="zh", icon=QIcon(), notify=lambda *a, **k: None, bridge=bridge)
+window.page.loadFinished.connect(lambda ok: loads.append(ok))
+window.show()
+window.activateWindow()
+pump(lambda: loads)
+print("ENABLED", js("document.fullscreenEnabled"))
+
+
+def press_full():
+    QTest.mouseClick(window.view.focusProxy(), Qt.MouseButton.LeftButton)
+    return pump(window.isFullScreen)
+
+
+for start in (window.showNormal, window.showMaximized):
+    start(); pump(lambda: False, 0.3)
+    was = window.isMaximized()
+    full = press_full()
+    js("document.exitFullscreen(), 1")
+    pump(lambda: not window.isFullScreen())
+    print("ROUND", full, window.isFullScreen(), window.isMaximized() == was)
+
+
+def ctrl_r():
+    before = len(loads)
+    QTest.keyClick(window.view.focusProxy(), Qt.Key.Key_R, Qt.KeyboardModifier.ControlModifier)
+    pump(lambda: len(loads) > before, 1.5)
+    return len(loads) - before
+
+
+bridge.now = True
+print("WATCHING", ctrl_r(), js("keys.includes('r')"))
+bridge.now = False
+print("NOT", ctrl_r())
+window.showNormal(); pump(lambda: False, 0.3)
+press_full()
+window.close()
+print("CLOSED", window.isFullScreen())
+window.shutdown()
+"""
+
+
+def test_controlling_another_computer_can_go_full_screen_and_keeps_the_keys_for_it():
+    pytest.importorskip("PySide6.QtWebEngineWidgets")
+    import os
+
+    out = subprocess.run([sys.executable, "-c", _CONTROLLING], cwd=COMPANION, capture_output=True, text=True,
+                         timeout=120, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+    lines = [line for line in out.stdout.splitlines() if line.split(" ")[0] in ("ENABLED", "ROUND", "WATCHING", "NOT", "CLOSED")]
+    assert lines == ["ENABLED True", "ROUND True False True", "ROUND True False True",
+                     "WATCHING 0 True", "NOT 1", "CLOSED False"], (lines, out.stderr[-2000:])

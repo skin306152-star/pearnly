@@ -40,6 +40,9 @@ LEVELS = (
     {ENV_CHROMIUM_FLAGS: SOFTWARE_FLAGS, "QSG_RHI_PREFER_SOFTWARE_RENDERER": "1"},
 )
 LEVEL_NAMES = ("显卡", "软件绘制")
+# 不分档位、每次都带的参数。看另一台电脑的画面时，网页内核默认把本机地址换成随机名字，为此要在 5353 端口上应答；这个端口一开，
+# Windows 就弹「是否允许 CC 访问网络」的防火墙框（D-207，两台测试机都复现）。不换名字就不开它，直连照常
+ALWAYS_FLAGS = ("--disable-features=WebRtcHideLocalIpsWithMdns",)
 RETRY_DAYS = 30                    # 软件绘制记下这么多天后回到显卡重新试一次（CC 升了 1.x 版也重新试）
 PROBES_MS = (3000, 6000, 10000)   # 页面加载成功后第几毫秒截一次；每次都是一整片同一种颜色才算画不出来
 SAMPLE = 48                        # 截图缩成 SAMPLE×SAMPLE（平滑缩放，文字、边框会让格子颜色不一样）再比
@@ -109,15 +112,20 @@ def escalate(reason: str, path: Optional[Path] = None, *, current: Optional[int]
     return level + 1
 
 
+def _merge_flags(env, flags: tuple) -> str:
+    have = str(env.get(ENV_CHROMIUM_FLAGS) or "").split()
+    env[ENV_CHROMIUM_FLAGS] = " ".join(have + [flag for flag in flags if flag not in have])
+    return env[ENV_CHROMIUM_FLAGS]
+
+
 def apply(level: int, env=None) -> dict:
-    """把这一档的设置写进环境变量（默认 ``os.environ``），返回实际写了什么。Chromium 参数并进已有的，不覆盖别人设的。"""
+    """把这一档的设置写进环境变量（默认 ``os.environ``），返回这一档实际写了什么。Chromium 参数并进已有的，不覆盖别人设的。"""
     env = os.environ if env is None else env
     changed = {}
+    _merge_flags(env, ALWAYS_FLAGS)
     for key, value in LEVELS[level if 0 <= level < len(LEVELS) else 0].items():
         if isinstance(value, tuple):
-            have = str(env.get(key) or "").split()
-            merged = " ".join(have + [flag for flag in value if flag not in have])
-            env[key] = changed[key] = merged
+            changed[key] = _merge_flags(env, value)
         else:
             env[key] = changed[key] = value
     return changed

@@ -346,6 +346,7 @@ class TomoWindow(QMainWindow):
         super().__init__()
         self.lang = lang
         self._notify = notify          # notify(title, body, on_click, tag="")
+        self._watching = bridge.watching if bridge is not None else lambda: False   # 正在看另一台电脑的画面
         self._on_close = on_close      # 窗口藏起来以后（window_main 决定窗口进程什么时候退）
         self._pending_ask: str | None = None
         self._pending_settings: str | None = None
@@ -384,6 +385,10 @@ class TomoWindow(QMainWindow):
         self.page.urlChanged.connect(self._remember)
         self.page.urlChanged.connect(self._chrome_for)
         self.page.loadFinished.connect(self._loaded)
+        # 控制另一台电脑时工具栏上的「全屏」：不开这个设置，网页里 document.fullscreenEnabled 是 false，按钮不出（D-212）
+        self.page.settings().setAttribute(QWebEngineSettings.WebAttribute.FullScreenSupportEnabled, True)
+        self.page.fullScreenRequested.connect(self._full_screen)
+        self._back_to_maximized = False   # 退出全屏后回到最大化还是普通大小
         self.loading: _Loading | None = _Loading(self.view, icon)
         self.frame = QWidget(self)
         column = QVBoxLayout(self.frame)
@@ -440,6 +445,28 @@ class TomoWindow(QMainWindow):
             self.showNormal()
         else:
             self.showMaximized()
+
+    def _full_screen(self, request) -> None:
+        request.accept()
+        if request.toggleOn():
+            self._back_to_maximized = self.isMaximized()
+            self.showFullScreen()
+        elif self.isFullScreen():
+            self._leave_full_screen()
+
+    def _leave_full_screen(self) -> None:
+        if self._back_to_maximized:
+            self.showMaximized()
+        else:
+            self.showNormal()
+
+    def event(self, event) -> bool:
+        """正在看另一台电脑时，窗口自己的快捷键（Ctrl+R 刷新、Ctrl+N 新对话……）让给网页：按键要送到那台电脑，
+        不然按 Ctrl+R 刷掉的是 CC 这一页，控制就断了。"""
+        if event.type() == QEvent.Type.ShortcutOverride and self._watching():
+            event.accept()
+            return True
+        return super().event(event)
 
     def _fit_frame(self) -> None:
         self.edges.setVisible(not (self.isMaximized() or self.isFullScreen()))
@@ -544,6 +571,8 @@ class TomoWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         """关窗口：先藏起来（托盘进程里的 Express 推送照常），再交给 window_main 决定窗口进程何时退出；第一次关时提示一次
         CC 还在后台。"""
+        if self.isFullScreen():
+            self._leave_full_screen()   # 不把全屏当成窗口大小记下，下次打开还是原来的大小
         self._settings.setValue("geometry", self.saveGeometry())
         event.ignore()
         self.hide()

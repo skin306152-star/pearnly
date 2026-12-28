@@ -80,16 +80,17 @@ def test_software_rendering_is_not_locked_in_forever(tmp_path):
     assert render_safety.load_level(path, version="1.13.0", clock=lambda: 1031 * day) == 1
 
 
-def test_software_rendering_merges_the_chromium_flags_and_the_default_sets_nothing():
+def test_software_rendering_merges_the_chromium_flags_and_the_default_only_keeps_the_firewall_quiet():
+    quiet = "--disable-features=WebRtcHideLocalIpsWithMdns"   # D-207：不开 5353 端口，Windows 就不弹防火墙框
     env = {}
-    assert render_safety.apply(0, env) == {} and env == {}
+    assert render_safety.apply(0, env) == {} and env == {"QTWEBENGINE_CHROMIUM_FLAGS": quiet}
     env = {"QTWEBENGINE_CHROMIUM_FLAGS": "--foo --disable-gpu"}
     render_safety.apply(1, env)
-    assert env["QTWEBENGINE_CHROMIUM_FLAGS"].split() == ["--foo", "--disable-gpu", "--disable-gpu-compositing"]
+    assert env["QTWEBENGINE_CHROMIUM_FLAGS"].split() == ["--foo", "--disable-gpu", quiet, "--disable-gpu-compositing"]
     assert env["QSG_RHI_PREFER_SOFTWARE_RENDERER"] == "1"
     env = {}
     render_safety.apply(5, env)   # 不认识的档位按默认
-    assert env == {}
+    assert env == {"QTWEBENGINE_CHROMIUM_FLAGS": quiet}
 
 
 def test_a_picture_of_one_colour_is_blank_and_any_text_is_not():

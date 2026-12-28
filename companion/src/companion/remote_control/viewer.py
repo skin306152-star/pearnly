@@ -264,6 +264,9 @@ class View:
     def start(self) -> None:
         self._thread.start()
 
+    def running(self) -> bool:
+        return self._thread.is_alive()
+
     def close(self, wait: float = 0.0) -> None:
         """``wait``：进程要退时等它把解码器放掉再走，不在媒体组件还跑着时结束进程。"""
         self._stop.set()
@@ -421,6 +424,9 @@ class Viewer:
         self.close()
         self._view = self._make(origin, ready)
         self._view.start()
+
+    def watching(self) -> bool:
+        return self._view is not None and self._view.running()
 
     def close(self, wait: float = 0.0) -> None:
         view, self._view = self._view, None
