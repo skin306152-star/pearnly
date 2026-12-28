@@ -86,8 +86,25 @@ class CloudExpressRow(unittest.TestCase):
         self.assertIn('{inline && <div className="text-body" data-slot="cc-cloud-express-remote-title">{st.remoteLink}</div>}', dialog)
         self.assertNotIn("operatorLogin", text)
         self.assertNotIn("operatorLogin", read(I18N))
-        self.assertIn("if (opUser.trim() && opPassword) {", dialog)   # 空着不报错、不拦
+        self.assertIn("if (operator && opUser.trim() && opPassword) {", dialog)   # 空着不报错、不拦
         self.assertIn('placeholder={status?.operatorRemembered ? "••••••••" : undefined}', dialog)
+        # 12-28 用户：这两格只给云端代录用，代录不做云端时不出；开关只有 contracts.OPERATOR_LEDGERS 一处，由站点写进页面
+        self.assertIn("const operator = inline && cloudOperator();", dialog)
+        self.assertLess(dialog.index("{operator && ("), dialog.index('data-slot="cc-cloud-express-operator-title"'))
+        self.assertEqual(dialog.count("{operator && ("), 1)
+        page = (ROOT / "apps/pearnly_core/pearnly_core/www/assistant.py").read_text(encoding="utf-8")
+        self.assertIn("context.cloud_operator = operator_contracts.operable(operator_contracts.LEDGER_CLOUD)", page)
+        self.assertIn("window.pearnly_cloud_operator = {{ cloud_operator | tojson }};", (ROOT / "apps/pearnly_core/pearnly_core/www/assistant.html").read_text(encoding="utf-8"))
+        self.assertIn("export const cloudOperator = () => window.pearnly_cloud_operator === true;", read(SPA / "lib/frappe.ts"))
+
+    def test_whole_sentences_wrap_and_the_unremoved_one_comes_with_its_button(self):
+        # D-231：整句提示放不下就换行（日文以前被「再検索」压住、窄窗口截断）；叫人重新连接的那句，还连着时行上也有这个按钮
+        text = read(ROW)
+        for slot in ('data-slot="cc-cloud-express-unremoved"', 'data-slot="cc-cloud-express-no-rdp"',
+                     'data-slot={status.installLogoff ? "cc-cloud-express-logoff" : "cc-cloud-express-blocked"}'):
+            self.assertIn('data-wrap=""', text[:text.index(slot)].rsplit("<span", 1)[1])
+        self.assertRegex(read(SPA / "globals.css"), r"\.cc-status-line\[data-wrap\] \{[^}]*white-space: normal;")
+        self.assertIn('silent || (state === "connected" && status.removeFailed))', text)
 
     def test_old_desktops_without_the_actions_get_no_row(self):
         text = read(ROW)
@@ -384,7 +401,7 @@ class CloudReconnect(unittest.TestCase):
 
     def test_reconnect_button_shows_when_pushed_out_or_not_connected(self):
         text = read(ROW)
-        self.assertIn('const offerReconnect = link && (state === "replaced" || state === "idle" || silent) && !status.step && !status.installing;', text)
+        self.assertIn('const offerReconnect = link && (state === "replaced" || state === "idle" || silent || (state === "connected" && status.removeFailed)) && !status.step && !status.installing;', text)
         self.assertIn('onClick={() => (state === "replaced" ? setConfirming(true) : reconnect())}', text)
         self.assertIn("{st.reconnect}", text)
 
@@ -450,7 +467,7 @@ class CloudInstallLogoff(unittest.TestCase):
         # 12-18 主会话：被挤时状态写需先注销，但「重新连接」照旧先弹挤掉确认（人可能还没注销完），不被吞掉
         text = read(ROW)
         self.assertIn('onClick={() => (state === "replaced" ? setConfirming(true) : reconnect())}', text)
-        self.assertIn('const offerReconnect = link && (state === "replaced" || state === "idle" || silent) && !status.step && !status.installing;',
+        self.assertIn('const offerReconnect = link && (state === "replaced" || state === "idle" || silent || (state === "connected" && status.removeFailed)) && !status.step && !status.installing;',
                       text)
 
     def test_a_removal_the_cloud_did_not_carry_out_is_written_on_the_row(self):

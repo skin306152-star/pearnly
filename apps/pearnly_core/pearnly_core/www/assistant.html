@@ -34,6 +34,7 @@
       window.pearnly_scan_reader = "{{ versioned_asset('pearnly_core', 'scan/reader.js') }}";
       window.pearnly_upload_max_bytes = {{ upload_max_bytes | int }};
       window.pearnly_upload_extensions = {{ upload_extensions | tojson }};
+      window.pearnly_cloud_operator = {{ cloud_operator | tojson }};
       (function () {
         var xhr = new XMLHttpRequest();
         xhr.open("GET", "/assets/pearnly_core/assistant/index.html?v=" + Date.now(), false);

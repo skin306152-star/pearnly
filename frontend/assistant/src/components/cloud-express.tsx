@@ -40,6 +40,7 @@ import { Marquee } from "@/components/ui/marquee";
 import { Spinner } from "@/components/ui/spinner";
 import { op, st, t } from "@/i18n";
 import { type Desktop, useDesktopFeatures } from "@/lib/desktop";
+import { cloudOperator } from "@/lib/frappe";
 import { cn } from "@/lib/utils";
 
 export type CloudState = "idle" | "connecting" | "connected" | "login_failed" | "replaced";
@@ -264,7 +265,8 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
       reload();
     });
   };
-  const offerReconnect = link && (state === "replaced" || state === "idle" || silent) && !status.step && !status.installing;
+  // 「云端没移除」那句叫人重新连接：还连着时也给这个按钮（D-231）
+  const offerReconnect = link && (state === "replaced" || state === "idle" || silent || (state === "connected" && status.removeFailed)) && !status.step && !status.installing;
   return (
     <>
       {/* 同本地 Express 一行（第二车 12-16 / 12-17 排版）：点行开合看云端报上来的数据文件夹（向右缩进一档）；行上的按钮进
@@ -296,6 +298,7 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
             {link && !step && !cloud && (state === "connected" || state === "idle") && (status.installLogoff || status.installBlocked) && (
               <span
                 className="cc-status-line text-caption"
+                data-wrap=""
                 data-status="attention"
                 data-slot={status.installLogoff ? "cc-cloud-express-logoff" : "cc-cloud-express-blocked"}
               >
@@ -303,7 +306,7 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
               </span>
             )}
             {link && !step && status.removeFailed && (
-              <span className="cc-status-line text-caption" data-status="attention" data-slot="cc-cloud-express-unremoved">
+              <span className="cc-status-line text-caption" data-wrap="" data-status="attention" data-slot="cc-cloud-express-unremoved">
                 {st.cloudStep.unremoved}
               </span>
             )}
@@ -523,6 +526,8 @@ export const CloudPairing: FC<{ api: Desktop; onDone: () => void }> = ({ api, on
  *  「连接」，结果写在弹窗里；记住了的密码不用再填（桥用存的）。旧桌面版不出密码框，桥弹原生小窗收。 */
 export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolean) => void }> = ({ api, onClose }) => {
   const inline = !!useDesktopFeatures().connectDialog;
+  // Express 登录两格只给云端代录用：代录不做云端时不出（12-28 用户），桥上已存的登录不动
+  const operator = inline && cloudOperator();
   // 新桌面版（cloud_prefill 带 program，12-17 用户）：地址不手填，选服务商登录程序，地址 / 端口 / 域读它留下的 Session.rdp；
   // 旧桌面版没有这一项，照旧手填地址
   const [byProgram, setByProgram] = useState(false);
@@ -611,7 +616,7 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
     if (!inline) return onClose(true);
     setPassword("");
     // 实操登录两格：都填了才存（空着不报错、不拦，以后点「重新登录」补）
-    if (opUser.trim() && opPassword) {
+    if (operator && opUser.trim() && opPassword) {
       const saved = await api.call("cloud_operator_authorize", { connection: "default", inline: true, username: opUser.trim(), password: opPassword });
       setOpPassword("");
       // 没存上：留在弹窗让人重填，不等连上就关（远程连接那边照常在连，行上看得到）
@@ -662,7 +667,7 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
                 {[address, program.domain].filter(Boolean).join(" · ")}
               </Marquee>
             ) : (
-              <span className="cc-status-line text-caption" data-status="attention" data-slot="cc-cloud-express-no-rdp">
+              <span className="cc-status-line text-caption" data-wrap="" data-status="attention" data-slot="cc-cloud-express-no-rdp">
                 <span className="cc-status-dot" />
                 {st.signInWithProgram}
               </span>
@@ -705,7 +710,7 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
             />
           </Field>
         )}
-        {inline && (
+        {operator && (
           <>
             <div className="text-body" data-slot="cc-cloud-express-operator-title">{op.expressLogin}</div>
             <Field>

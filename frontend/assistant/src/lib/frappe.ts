@@ -15,6 +15,8 @@ declare global {
     pearnly_upload_max_bytes?: number;
     /** 附件收哪些类型（小写扩展名，带点）：同样由服务端写进来（`assistant.contracts.UPLOAD_EXTENSIONS`）。 */
     pearnly_upload_extensions?: readonly string[];
+    /** 代录做不做云端 Express：同样由服务端写进来（`express_operator.contracts.operable`）。 */
+    pearnly_cloud_operator?: boolean;
   }
 }
 
@@ -150,6 +152,9 @@ export function uploadExtensions(): readonly string[] {
   const list = window.pearnly_upload_extensions;
   return Array.isArray(list) ? list.map((ext) => String(ext).toLowerCase()) : [];
 }
+
+/** 代录做不做云端 Express：服务端写进页面的那个值；页面没写当不做。 */
+export const cloudOperator = () => window.pearnly_cloud_operator === true;
 
 /** 超限时给人看的那句（同服务端词条 upload.tooLarge）。 */
 export function tooLargeText(): string {

@@ -9,6 +9,7 @@ import frappe
 from pearnly_core import login_redirect
 from pearnly_core.account import preferences
 from pearnly_core.assistant import contracts
+from pearnly_core.express_operator import contracts as operator_contracts
 from pearnly_core.identity import assistant_entry_url
 from pearnly_core.originals.rules import UPLOAD_MAX_BYTES
 
@@ -31,4 +32,6 @@ def get_context(context):
     context.upload_max_bytes = UPLOAD_MAX_BYTES
     # 收哪些类型：页面选中文件时先比，不收的当场拒收、不留失败卡（同服务端校验一个来源，`contracts.upload_name`）
     context.upload_extensions = sorted(contracts.UPLOAD_EXTENSIONS)
+    # 代录做不做云端 Express（全平台一处定）：不做就不在「云端 Express」连接弹窗里收代录用的 Express 登录
+    context.cloud_operator = operator_contracts.operable(operator_contracts.LEDGER_CLOUD)
     context.lang = frappe.local.lang = preferences.interface_language()
