@@ -777,7 +777,7 @@ def entered_choices(name) -> dict | None:
     return _entered_here(name, frappe.parse_json(raw))
 
 
-ENTERED_BOOK = "@ledger"  # ``entered_choices`` 里记着答的时候是哪一本账套（以前存的没有这一格，照算）
+ENTERED_BOOK = "@ledger"  # ``entered_choices`` 里记着答的时候是哪一本账套（以前存的没有这一格：不知道答的是哪一本，重新问）
 
 
 def _ledger_id(name) -> str:
@@ -790,7 +790,7 @@ def _entered_here(name, found) -> dict:
     """存着的答案里对此刻这本账套算数的：``{单: skip / again}``。"""
     if not isinstance(found, dict) or not found:
         return {}
-    if ENTERED_BOOK in found and str(found[ENTERED_BOOK]) != _ledger_id(name):
+    if str(found.get(ENTERED_BOOK)) != _ledger_id(name):
         return {}
     return {str(doc_id): str(value) for doc_id, value in found.items() if doc_id != ENTERED_BOOK}
 
@@ -844,13 +844,14 @@ def _resubmit(doc, rows, answers=None, again=(), by="", more=0, sent=None, idle=
 
     for row in rows if by is not None else ():
         row.handed_by = by  # 留给后台接着交的那几张也记：是同一次点的
+    book = _ledger_id(doc.name)
     held = _held(doc.name)
     given = {row.doc_id: (answers or {}).get(row.doc_id) or (held.get(row.doc_id) or {}).get("answers") or [] for row in rows}
     given = _take_voids(doc, rows, given)  # 要在留给后台之前：留着的答案里不能混着【作废】，后台交时从行上带
     again = {*map(str, again or ()), *(row.doc_id for row in rows if (held.get(row.doc_id) or {}).get("again"))}
     rows, later = first_batch(rows)
     if later:
-        hold(doc.name, [row.doc_id for row in later], given, again)
+        hold(doc.name, [row.doc_id for row in later], given, again, book)
         for row in later:
             row.state, row.reason = "queued", HANDING_IN
     # 张数按整次算：桌面版录到「第几张 = 总张数」就收尾、退出 Express，后面还有的不能让它以为到头了
@@ -871,7 +872,7 @@ def _resubmit(doc, rows, answers=None, again=(), by="", more=0, sent=None, idle=
         idle.update(_idle(results))
     doc.computer = computer_of(results.values()) or doc.computer  # 原来那台已够不到这本账时产品会改钉，跟着记
     _took(doc, rows, results)
-    _keep(doc, rows, again)
+    _keep(doc, rows, again, book)
     doc.stopping_at = None  # 又交出去了：先前那次停止到此为止（点停止时还排着的都已撤回，不会走到这里）
     if (later or any(row.state == "queued" for row in rows)) and doc.status in ("attention", "finished", "stopped"):
         doc.status, doc.finished_at = "queued", None
@@ -910,12 +911,12 @@ def _out(results) -> set:
     return {str(doc_id) for doc_id, result in results.items() if str(result.get("status") or "") in ("sent", "queued", *ALREADY)}
 
 
-def _keep(doc, rows, again) -> None:
+def _keep(doc, rows, again, book) -> None:
     """交过这一次之后：电脑还没准备好的留着「再写一次」（之后每次再交都要带，不然被当成同一张票跳过；答案产品已经记下），其余的清掉。"""
     waiting = [row.doc_id for row in rows if _waiting(row)]
     marked = [doc_id for doc_id in waiting if doc_id in again]
     if marked:
-        hold(doc.name, marked, None, marked)
+        hold(doc.name, marked, None, marked, book)
     release(doc.name, [row.doc_id for row in rows if row.doc_id not in set(marked)])
 
 
@@ -951,20 +952,25 @@ def _held_key(name) -> str:
 
 
 def _held(name) -> dict:
-    """``{单: {"answers": [...], "again": 真}}``：还没真正交出去的单，轮到时要随它交的。逐张存：页面与后台同时改各自那几张，互不覆盖。"""
+    """``{单: {"answers": [...], "again": 真, "book": 哪一本}}``：还没真正交出去的单，轮到时要随它交的。逐张存：页面与后台同时改各自那几张，
+    互不覆盖。留着的时候之后对话换了账套的一律不算：在 A 本答的「再写一次」会在 B 本写出第二张，A 本的科目、物料也不是 B 本的
+    （D-201 第三轮审查）——丢了放行的按已入账跳过，丢了答案的停下再问。"""
     found = frappe.cache.hgetall(_held_key(name)) or {}
-    return {key.decode() if isinstance(key, bytes) else str(key): entry for key, entry in found.items()}  # 真 Redis 取回的键是字节
+    book = _ledger_id(name) if found else ""
+    return {key.decode() if isinstance(key, bytes) else str(key): entry for key, entry in found.items()  # 真 Redis 取回的键是字节
+            if isinstance(entry, dict) and entry.get("book") == book}
 
 
-def hold(name, doc_ids, answers=None, again=()) -> None:
+def hold(name, doc_ids, answers=None, again=(), book=None) -> None:
     """还没真正交出去的这些单（留给后台交的、电脑还没准备好的），这次给的答案与「再写一次」的放行原样留着，之后不管从哪条路再交都带上
     （:func:`_resubmit`、:func:`hand_next`）。答案不能先照「记住」的记法记：用户同意的预选只用在这一次，``remember`` 为假的记不下
     （11-30 同一个坑）。缓存丢了：缺答案的照常停下问人，「再写一次」的按已入账跳过，都不会写错、写重。"""
     key, again = _held_key(name), {str(doc_id) for doc_id in again or ()}
+    book = _ledger_id(name) if book is None else book  # ``book``：这些答案、放行是对哪一本答的（调用方早先取的，中途可能换了）
     for doc_id in map(str, doc_ids):
         entry = {**({"answers": list(answers[doc_id])} if (answers or {}).get(doc_id) else {}), **({"again": True} if doc_id in again else {})}
         if entry:
-            frappe.cache.hset(key, doc_id, entry)
+            frappe.cache.hset(key, doc_id, {**entry, "book": book})
         else:
             frappe.cache.hdel(key, doc_id)
     frappe.cache.expire_key(key, ANSWERS_KEEP)
@@ -1055,7 +1061,8 @@ def _handed_batch(name, batch, results, held) -> int:
     doc.computer = computer_of(results.values()) or doc.computer  # 同 :func:`_resubmit`：产品钉的那台跟着记
     rows = [row for row in doc.get("documents") or [] if row.doc_id in batch and _handing(row)]
     _took(doc, rows, results)
-    _keep(doc, rows, {doc_id for doc_id, entry in held.items() if entry.get("again")})
+    again = {doc_id: entry["book"] for doc_id, entry in held.items() if entry.get("again")}
+    _keep(doc, rows, set(again), next(iter(again.values()), ""))
     _reclaim(doc, _out(results), _idle(results))
     left = sum(1 for row in doc.get("documents") or [] if _handing(row))
     _save(doc)

@@ -96,7 +96,9 @@ type Prep = { docs: DocRef[]; next: number | null; prechecks: PrecheckDoc[]; tar
   /** 这次列出过、已不在待录清单里的单（服务端按任务快照补，按现状；不预检、开始时跳过）。 */
   gone: DocRef[];
   /** 「已入账」题（整份清单里已写进账本、还没答的，服务端出，与对话里交票同一道，用户 12-23 两个入口一致）。 */
-  entered: GuideQuestion[] };
+  entered: GuideQuestion[];
+  /** 「已入账」题是按哪本账套出的，答的时候带回去核（D-201） */
+  enteredBook?: string | undefined };
 
 /** 第一页重取后合上已取过的「显示更多」那几页：第一页在前（新上传的落在这里），别的页里已有的照留，同一张只留一次。 */
 export function mergeDocs(first: readonly DocRef[], before: readonly DocRef[]): DocRef[] {
@@ -127,7 +129,7 @@ function usePrep(input: StartInput, on: boolean, uploads: string) {
     const gone = offset ? (before?.gone ?? []) : page.gone;
     const [checked, login, entered] = await Promise.all([operatorActions.precheck(input.company, docs.map((d) => d.doc_id), input.task), loginHere(),
       operatorActions.enteredQuestions(input.task)]);
-    const fresh = { docs, next, prechecks: checked.documents, targets: checked.targets, login, gone, entered: guideCardOf({ card: { questions: entered } }).questions };
+    const fresh = { docs, next, prechecks: checked.documents, targets: checked.targets, login, gone, entered: guideCardOf({ card: { questions: entered.questions } }).questions, enteredBook: entered.book };
     setPrep(fresh);
     return fresh;
   }, [input.company, input.period, input.task]);
@@ -186,7 +188,7 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
   const remember = (given: AskResult) =>
     void action.run(async () => {
       const chosen = guideAnswersOf(entered, { answers: given.answers.slice(0, before.length) });
-      if (chosen.length) await operatorActions.answerEntered(input.task, chosen);  // 题在答的时候变了的没记下：下面重取，照新题再问
+      if (chosen.length) await operatorActions.answerEntered(input.task, chosen, prep?.enteredBook);  // 题在答的时候变了的没记下：下面重取，照新题再问
       const answers = docAnswers(items, own, { answers: given.answers.slice(before.length) });
       if (Object.keys(answers).length) await operatorActions.remember(input.company, answers, input.task);  // 与预检同一段对话（同一口径）
       setAnswered({ asked, result: given, round: (answered?.round ?? 0) + 1 });

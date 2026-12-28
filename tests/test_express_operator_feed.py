@@ -271,6 +271,7 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
     test.addCleanup(restore)
     package = types.ModuleType("pearnly_core.express_operator")
     assistant = types.ModuleType("pearnly_core.assistant")
+    assistant.ledger = types.SimpleNamespace(of_task=lambda name: None)
     sys.modules.update({"frappe": frappe, "frappe.utils": utils, "frappe.utils.background_jobs": background, "pearnly_core": types.ModuleType("pearnly_core"),
                         "pearnly_core.express_operator": package, "pearnly_core.assistant": assistant,
                         "pearnly_core.assistant.sessions": sessions, "pearnly_core.express_operator.products": products})

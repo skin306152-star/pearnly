@@ -131,19 +131,22 @@ def entered_questions(task):
     doc = tasks._own(task)
     _require(doc.company)
     with _in_task_conversation(doc.company, doc.name):  # 同预检、写入计划：查的是要写进的那一本（D-201）
-        return {"questions": guide_start.listed_entered(doc) if doc.status == "preparing" else []}
+        return {"questions": guide_start.listed_entered(doc) if doc.status == "preparing" else [], "book": tasks._ledger_id(doc.name)}
 
 
 @frappe.whitelist(methods=["POST"])
-def answer_entered(task, answers):
+def answer_entered(task, answers, book=None):
     """记下「已入账」那题的答案（``[{key, value}]``）。按此刻重算的题核：题变了（出题后又多一张录过的）一条不记，回 ``changed``，
-    页面换新题。回 ``{answered}`` 记下几张。"""
+    页面换新题。``book``：页面上的题是按哪本账套出的（:func:`entered_questions` 带回的）；之后换了账套的同样回 ``changed``——题的键一样，
+    人看到的却是另一本里的单号（D-201 第三轮审查）。旧页面不带，照旧。回 ``{answered}`` 记下几张。"""
     from pearnly_core.assistant.guide import documents
     from pearnly_core.express_operator import guide_start
 
     answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
     doc = tasks._own(task)
     _require(doc.company)
+    if book is not None and str(book) != tasks._ledger_id(doc.name):
+        return {"answered": 0, "changed": True}
     with _in_task_conversation(doc.company, doc.name):
         questions = guide_start.listed_entered(doc)
     try:

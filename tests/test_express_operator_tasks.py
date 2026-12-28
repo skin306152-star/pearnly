@@ -223,6 +223,8 @@ class TaskTests(unittest.TestCase):
         sessions.delete = lambda sid: self.state["sessions"].__setitem__(
             slice(None), [row for row in self.state["sessions"] if row["session_id"] != sid])
         assistant = types.ModuleType("pearnly_core.assistant")
+        self.ledger = ""  # 任务对话的账套（留着的答案与放行只对答的那本算数）
+        assistant.ledger = types.SimpleNamespace(of_task=lambda name: {"id": self.ledger})
         assistant.sessions = sessions
         # 重交在任务的对话里做（`assistant.guided.within`）：记下交单时所在的对话
         self.within = [""]

@@ -875,7 +875,7 @@ class PrecheckTargetTests(Base):
         listed = lambda doc: seen.append((getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id")) or []  # noqa: E731
         with mock.patch.object(api.tasks, "_own", lambda name: task, create=True), mock.patch.object(guide_start, "listed_entered", listed), \
                 mock.patch.object(api.tasks, "read", lambda name: {"company": "CO-1", "session_id": "op_" + name}):
-            self.assertEqual(api.entered_questions("t1"), {"questions": []})
+            self.assertEqual(api.entered_questions("t1"), {"questions": [], "book": ""})
             self.assertEqual(api.answer_entered("t1", []), {"answered": 0})
         self.assertEqual(seen, ["op_t1", "op_t1"])
 
@@ -1184,8 +1184,13 @@ class StartTakesTheWholeListTests(Base):
             self.assertTrue(self.entered())  # 重新问
             tasks.choose_entered(self.task, {"D060": "skip"})  # 在 B 本答的，不带上 A 本的
             self.assertEqual(tasks.entered_choices(self.task), {"D060": "skip"})
-            frappe.get_doc(tasks.DOCTYPE, self.task).entered_choices = '{"D061": "again"}'  # 以前存的没记是哪一本：照算
-            self.assertEqual(api.again_of(self.task), ["D061"])
+            frappe.get_doc(tasks.DOCTYPE, self.task).entered_choices = '{"D061": "again"}'  # 以前存的不知道答的是哪一本：重新问
+            self.assertEqual(api.again_of(self.task), [])
+            # 页面上的题是按 A 本出的、答的时候已经换到 B 本：不收，换新题
+            row = json.dumps([{"key": self.entered()[0]["key"], "value": "again"}])
+            self.assertEqual(api.answer_entered(self.task, row, "A"), {"answered": 0, "changed": True})
+            self.assertEqual(api.entered_questions(self.task)["book"], "B")
+            self.assertTrue(api.answer_entered(self.task, row, "B")["answered"])
 
     def test_a_task_from_before_the_column_keeps_skipping_without_a_question_answered(self):
         # 升级前建的任务没有这一栏（NULL）：没答也照原来的自动跳过，不卡在「待选择」；答了照答的
@@ -1315,6 +1320,31 @@ class HandsInByBatches(Base):
         self.assertEqual(sorted(i for ids, _batch, _answers in self.submitted for i in ids), self.ids)   # 不重不漏
         self.assertEqual(self.waiting(), [])
         self.assertEqual(frappe.get_doc("Pearnly Express Operator Task", self.task).status, "queued")
+
+    def test_what_was_answered_for_one_book_is_not_handed_in_for_another(self):
+        """第三轮独立审查（D-201）：分批交到一半人换了账套，留着的「再写一次」原来照样放行，在新的那本写出第二张；答案也会按新的那本记。"""
+        book = {"id": "A"}
+        with mock.patch.object(tasks, "_ledger_id", lambda name: book["id"]):
+            api.hand_in("CO-1", self.task, self.ids, again=["D0210", "D0449"], answers={"D0300": [{"kind": "payment", "value": "cash"}]})
+            book["id"] = "B"
+            while self.waiting():
+                tasks.hand_next(self.task)
+        self.assertEqual(sorted(i for ids, _batch, _answers in self.submitted for i in ids), self.ids)  # 单照交，由产品按 B 本查有没有写过
+        self.assertFalse([batch["again"] for _ids, batch, _answers in self.submitted[1:] if batch.get("again")])
+        self.assertFalse([answers for _ids, _batch, answers in self.submitted[1:] if answers])
+
+    def test_a_release_kept_while_the_computer_gets_ready_ends_when_the_book_changes(self):
+        """同上：说了「再写一次」的停在等电脑，这时换了账套，任务收尾自动重交——不带放行。换回来的仍算数。"""
+        book = {"id": "A"}
+        with mock.patch.object(tasks, "_ledger_id", lambda name: book["id"]):
+            tasks.hold(self.task, ["D0001"], {"D0001": [{"kind": "account", "value": "5100"}]}, ["D0001"])
+            self.assertTrue(tasks._held(self.task)["D0001"]["again"])
+            book["id"] = "B"
+            self.assertEqual(tasks._held(self.task), {})
+            tasks.hold(self.task, ["D0002"], None, ["D0002"], "A")  # 早先对 A 本答的、换了以后才留：仍记 A 本
+            self.assertEqual(tasks._held(self.task), {})
+            book["id"] = "A"
+            self.assertEqual(sorted(tasks._held(self.task)), ["D0001", "D0002"])
 
     def waiting_after_settle(self):
         tasks.settle(self.task)
