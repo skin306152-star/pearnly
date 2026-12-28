@@ -932,11 +932,20 @@ PARTY_FIELDS = {CUSTOMER: ("customer_name", "tax_id", "branch_no", "branch_type"
 # 认到它就清空（从此与同步来的档一样），停用时跳过认领自别的账套的档（:func:`_retirable`，11-30 主会话定 A）
 CLAIMED_FROM = "express_claimed_from"
 SYNC_FIELDS = ("is_active", "ledger", CLAIMED_FROM)
+# 账本里空着时，ERP 里建的档留着人填的（:func:`_typed_here`）
+TYPED = {CUSTOMER: ("address", "contact_phone"), SUPPLIER: ("address", "phone")}
+
+
+def _typed_here(row) -> bool:
+    """这条是在 ERP 里建的（人填的、或随单新建），后来才认到账本的一行：``express_book`` 只在从账本新建时记，它没有。这种档账本里空着的电话、
+    地址、条码不拿去盖人填的（D-189：随单新建不把电话交给 Express，同步回来就把 ERP 的盖空了）。从账本同步来的档照旧完全照账本，账本清空了
+    这里也清空（10-22）。"""
+    return not (row or {}).get("express_book")
 
 
 def _parties(doctype, company, book, rows, fields_of, ledger=None, book_key=""):
     name_field = "customer_name" if doctype == CUSTOMER else "supplier_name"
-    _by_code, ours, free, current = _mine(doctype, company, [*PARTY_FIELDS[doctype], *SYNC_FIELDS])
+    _by_code, ours, free, current = _mine(doctype, company, [*PARTY_FIELDS[doctype], *SYNC_FIELDS, "express_book"])
     coded = _coded(ours, current)
     free_tax, free_name = {}, {}
     for row in free:
@@ -959,6 +968,8 @@ def _parties(doctype, company, book, rows, fields_of, ledger=None, book_key=""):
             row = current.get(name)
             if row is not None and same_name(row.get(name_field), values[name_field]):
                 values[name_field] = row.get(name_field)  # 只差空格：留着原来的写法（人打的、或上一版拼的），不改名
+            if row is not None and _typed_here(row):
+                values.update({key: row.get(key) for key in TYPED[doctype] if not values[key] and row.get(key)})
             if row is not None and _only_renamed(row, values, name_field):
                 renames[name] = values[name_field]
             else:
@@ -1027,7 +1038,7 @@ def _products(company, book, data, ledger=None, book_key=""):
     from pearnly_erp_portal.products import service as products
 
     units = contracts.unit_names(data)
-    by_code, ours, free, current = _mine(PRODUCT, company, PRODUCT_FIELDS)
+    by_code, ours, free, current = _mine(PRODUCT, company, [*PRODUCT_FIELDS, "express_book"])
     for row in frappe.db.sql(f"""select unit.parent, unit.unit_name, unit.factor_to_base, unit.source
             from `tabERP Product Unit` unit join `tab{PRODUCT}` product on product.name = unit.parent
             where unit.parenttype = %s and (product.express_company is null or product.express_company = ''
@@ -1059,7 +1070,8 @@ def _products(company, book, data, ledger=None, book_key=""):
             # 问库而不是在内存里比：按库的排序规则比（泰文声调符号等会被当成一样），内存逐字比会漏
             values["code"] = item["code"]
         if not item["barcode"]:
-            values["barcode"] = None
+            if not name or not _typed_here(current[name]):
+                values["barcode"] = None
         elif taken_barcodes.get(item["barcode"], name) == name:
             values["barcode"] = item["barcode"]
             taken_barcodes[item["barcode"]] = name or ("new", item["code"])

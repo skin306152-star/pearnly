@@ -824,6 +824,48 @@ class MasterSync(Base):
         self.assertEqual(fake.STATE.db.table("ERP Supplier")[made]["is_active"], 0)
         self.assertEqual(self.sync._claim_locked("ERP Supplier", "CO-1", {}, same, "S001"), made)
 
+    def test_what_a_person_typed_on_an_erp_record_is_not_wiped_by_an_empty_ledger_cell(self):
+        """D-189（12-28 真机）：ERP 里建的供应商、客户填了电话、地址，写进 Express（新档不带电话）后同步回来被空的盖掉。账本里有的照账本；
+        从 Express 同步来的档照旧完全照账本（10-22：账本清空了，这里也清空）。"""
+        for doctype, name, phone, fields in (("ERP Supplier", "supplier_name", "phone", self.sync._supplier_fields),
+                                             ("ERP Customer", "customer_name", "contact_phone", self.sync._customer_fields)):
+            table = fake.STATE.db.table(doctype)
+            for ledger in ("express", "mrerp"):
+                table.clear()
+                base = {"is_active": 1, "branch_type": "head_office" if phone == "phone" else None, "party_type": "person", "express_company": "CO-1", "ledger": ledger}
+                table["MINE"] = {**base, "name": "MINE", name: "ร้านเอ", phone: "02-111-2828", "address": "99/28", "express_code": "S1"}
+                table["SYNCED"] = {**base, "name": "SYNCED", name: "ร้านบี", phone: "02-1", "address": "1", "express_code": "S2", "express_book": "T.9"}
+                empty = [{"code": code, "name": label, "tax_id": "", "branch": "00000"} for code, label in (("S1", "ร้านเอ"), ("S2", "ร้านบี"))]
+                self.sync._parties(doctype, "CO-1", "T.9", empty, fields, ledger)
+                seen = {key: (row.get(phone) or "", row.get("address") or "") for key, row in table.items()}
+                self.assertEqual(seen, {"MINE": ("02-111-2828", "99/28"), "SYNCED": ("", "")}, (doctype, ledger))
+                self.assertEqual(self.sync._parties(doctype, "CO-1", "T.9", empty, fields, ledger), 0)  # 再同步一次不当成有改动
+                self.sync._parties(doctype, "CO-1", "T.9", [{**empty[0], "phone": "02-9", "address": "7"}, empty[1]], fields, ledger)
+                self.assertEqual((table["MINE"][phone], table["MINE"]["address"]), ("02-9", "7"))
+
+    def test_a_barcode_typed_in_erp_is_not_wiped_by_an_item_without_one(self):
+        """D-189 同类：ERP 里建的物料有条码，随单新建到 Express 时不带；同步回来留着。从 Express 同步来的物料照旧跟着清空。"""
+        import types
+        from unittest import mock
+        table = fake.STATE.db.table("ERP Product")
+        table.clear()
+        base = {"is_active": 1, "ledger": "express", "express_company": "CO-1", "base_unit": "ชิ้น", "unit": "ชิ้น", "unit_price": 0, "price_set": 0,
+                "express_stock": 1, "units": []}
+        table["MINE"] = {**base, "name": "MINE", "code": "P1", "product_name": "a", "barcode": "8850001", "express_code": "P1"}
+        table["SYNCED"] = {**base, "name": "SYNCED", "code": "P2", "product_name": "b", "barcode": "8850002", "express_code": "P2", "express_book": "T.9"}
+        rows = [{"code": "P1", "name": "a"}, {"code": "P2", "name": "b"}]
+        written = {}
+        service = types.ModuleType("pearnly_erp_portal.products.service")
+        service.taken = lambda *a, **k: True
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.products.service": service}), \
+                mock.patch.object(sys.modules.get("pearnly_erp_portal.products") or __import__("pearnly_erp_portal.products", fromlist=["x"]), "service", service, create=True), \
+                mock.patch.object(frappe.db, "sql", lambda *a, **k: [], create=True), \
+                mock.patch.object(self.sync, "_upsert", lambda doctype, name, values, current=None: written.update({name: values}) or 0):
+            self.sync._products("CO-1", "T.9", {"products": rows, "units": []})
+            self.assertEqual(("barcode" in written["MINE"], written["SYNCED"]["barcode"]), (False, None))
+            self.sync._products("CO-1", "T.9", {"products": [{**rows[0], "barcode": "777"}, rows[1]], "units": []})
+            self.assertEqual(written["MINE"]["barcode"], "777")  # 账本里有的照账本
+
     def test_a_local_record_is_claimed_by_its_full_or_its_core_name(self):
         short = self.supplier(supplier_name="ลีฟ", branch_type="head_office")
         full = self.supplier(supplier_name="บริษัท เอ จำกัด", branch_type="head_office")
