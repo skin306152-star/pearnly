@@ -7613,6 +7613,7 @@ user = "admin"
 datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
+  "frontend/assistant/src/components/toast.tsx",
   "frontend/assistant/src/components/remote/confirm.tsx",
   "frontend/assistant/src/components/remote/control-host.tsx",
   "frontend/assistant/src/components/remote/control.tsx",
@@ -7635,6 +7636,7 @@ user = "admin"
 datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
+  "frontend/assistant/src/components/toast.tsx",
   "frontend/assistant/src/components/remote/confirm.tsx",
   "frontend/assistant/src/components/remote/control-host.tsx",
   "frontend/assistant/src/components/remote/control.tsx",

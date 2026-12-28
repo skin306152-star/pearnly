@@ -15,9 +15,11 @@ NAME = "FLOW-REMOTE-PC"
 RELAY = "https://relay.invalid"
 DOCTYPES = ("Pearnly Remote Session", "Pearnly Remote Link")
 
+# 出过哪些轻提示（约 2.6 秒自己消失，等步骤去看时早没了）：页面一开始就记着。两种宽度都装
 # 假的桌面版桥，只在电脑宽度装：远程控制没启用，点了启用就算装好
 # 按浏览器标识认手机：这段在页面刚开始时跑，那时手机的 viewport 还没生效，innerWidth 是 980（12-27 量过），会把手机也当成电脑
 PRELOAD = (
+    "window.__toasts=[]; new MutationObserver(()=>{const t=document.querySelector('.cc-toast')?.innerText; if(t&&!window.__toasts.includes(t)) window.__toasts.push(t);}).observe(document,{childList:true,subtree:true}); "
     "if(!/Android|iPhone/.test(navigator.userAgent)){ let on=false; const ears={changed:[],done:[]}; const sig=n=>({connect:f=>ears[n].push(f),disconnect:f=>{ears[n]=ears[n].filter(x=>x!==f);}}); "
     "window.qt={webChannelTransport:{}}; window.tomoDesktop={changed:sig('changed'),done:sig('done'),"
     f"state:cb=>cb(JSON.stringify({{version:'1.13.0',site:location.hostname,express_roots:[],members:[],autostart:true,hotkey:true,update:{{state:'',version:''}},features:['devices','sites','remote_control'],device:{{key:{KEY!r},name:{NAME!r}}},window:{{frameless:true}}}})),"
@@ -80,10 +82,10 @@ def steps(params, camera_code=None):
          "const made=await site('pearnly_core.remote.api.ticket',{device_key:KEY}); setTimeout(()=>location.assign('/assistant?view=remote&openExternalBrowser=1#bind='+made.ticket),50); return {ticket:/^rcb_/.test(made.ticket)};"},
         {"name": "我的设备里有这台、改名", "js": PHONE + head +
          "const page=await until(()=>button('进入桌面')&&document.querySelector('[data-slot=\"cc-remote-computer\"]')); if(!page) return {error:'not linked: '+document.body.innerText.slice(0,200)}; "
-         "const online=page.innerText.includes('在线'), clean=!location.hash.includes('bind='); "
+         "const online=page.innerText.includes('在线'), clean=!location.hash.includes('bind='), told=window.__toasts.some(t=>t.startsWith('已添加')), gone=!!await until(()=>!document.querySelector('.cc-toast')); "
          "press([...document.querySelectorAll('[data-slot=\"cc-remote-computer\"] button[aria-label=\"更多\"]')].find(shown)); press(await until(()=>button('重命名'))); "
          "const field=await until(()=>document.querySelector('[data-slot=\"cc-remote-naming\"] input')); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'บัญชี ชั้น 2'); field.dispatchEvent(new Event('input',{bubbles:true})); "
-         "press(await until(()=>{const b=button('保存'); return b&&!b.disabled&&b;})); return {online,clean,renamed:!!await until(()=>[...document.querySelectorAll('h1')].some(e=>e.innerText.includes('บัญชี ชั้น 2')))};"},
+         "press(await until(()=>{const b=button('保存'); return b&&!b.disabled&&b;})); return {online,clean,told,gone,renamed:!!await until(()=>[...document.querySelectorAll('h1')].some(e=>e.innerText.includes('บัญชี ชั้น 2')))};"},
         {"name": "电脑没启用：说原因", "js": PHONE + head + COMPUTER +
          "press(button('进入桌面')); const asked=await answer(async()=>({ok:false,code:'remote_off'})); "
          "return {asked:!!asked, key_hidden:!!asked&&!JSON.stringify(asked).includes('flow-remote-master-key'), pass:!!asked&&/^p1\\./.test(asked.relay.token), said:!!await until(()=>text('电脑上未启用远程控制')), retry:!!button('重试')};"},
