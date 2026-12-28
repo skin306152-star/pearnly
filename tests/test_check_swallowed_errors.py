@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """吞错闸门自测：扫码的 `PearnlyScan.report(...)` 只在它的定义原样是「预期原因跳过、其余交 pearnlyCaught」时算上报（主会话 11-04）。
 
-- 仓库里的定义正常：扫码 5 处 catch（desk/scan.js 1 处、scan/reader.js 4 处）算上报，闸门通过。
-- 定义被改成什么都不做 / 只跳过不上报 / 换个函数导出：这 5 处不算上报，闸门失败并点名定义。
+- 仓库里的定义正常：扫码 6 处 catch（desk/scan.js 1 处、scan/reader.js 5 处）算上报，闸门通过。
+- 定义被改成什么都不做 / 只跳过不上报 / 换个函数导出：这 6 处不算上报，闸门失败并点名定义。
 """
 from __future__ import annotations
 
@@ -35,12 +35,12 @@ def run_main():
     return code, out.getvalue()
 
 
-# 1. 仓库原样：定义核对通过，5 处算上报，整个闸门通过
+# 1. 仓库原样：定义核对通过，6 处算上报，整个闸门通过
 assert gate.scan_report_ok(), "PearnlyScan.report definition in the repository should pass"
 found = scan_catches()
-assert len(found) == 5, found
+assert len(found) == 6, found
 assert all(i["kind"] == "report" for i in found), found
-assert sum(i["file"] == DESK for i in found) == 1 and sum(i["file"] == READER for i in found) == 4, found
+assert sum(i["file"] == DESK for i in found) == 1 and sum(i["file"] == READER for i in found) == 5, found
 code, out = run_main()
 assert code == 0, out
 
@@ -67,10 +67,10 @@ for case, text in broken.items():
         try:
             assert not gate.scan_report_ok(), case
             found = scan_catches()
-            assert len(found) == 5 and not any(i["kind"] == "report" for i in found), (case, found)
+            assert len(found) == 6 and not any(i["kind"] == "report" for i in found), (case, found)
             code, out = run_main()
             assert code == 1, (case, out)
-            assert "PearnlyScan.report 的定义" in out and "5 处扫码 catch 不算上报" in out, (case, out)
+            assert "PearnlyScan.report 的定义" in out and "6 处扫码 catch 不算上报" in out, (case, out)
         finally:
             gate.ROOT, gate.REGISTRY = real_root, real_registry
 
