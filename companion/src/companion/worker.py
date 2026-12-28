@@ -1369,7 +1369,9 @@ def _offer_update(hb, on_update_available) -> None:
 
 
 _CATALOG_INTERVAL_S = 1800  # 目录+指纹上报节流(慢于心跳 · 上万条不必每拍重扫重传)
-_FIRST_LIST_WAIT_S = 240  # 第一份名单缺着没读成的数据根时最多等多久（自己再读在第 1、3 分钟，master_refresh._UNREAD_RETRY_S）
+_SHORT_WAIT_S = 240  # 名单缺着没读成的、又没有整份打底时，最多等多久再报（自己再读的间隔见 master_refresh._UNREAD_RETRY_S）
+# 快照带着这些 = 名单不全：扫到一半、数据根或账套没读成、税号等几样没读成（服务端按税号认是哪家的）、位置所在的服务器不在
+_SHORT_MARKS = ("partial", "unread_roots", "unread_paths", "refill_paths", "away")
 _FULL_REPORT_S = 1800  # 账套名单没变时也至少每 30 分钟整份上传一次（服务端万一丢了也能补上）
 
 
@@ -1532,37 +1534,23 @@ def _run_periodic(
             # 扫得慢时先交「进行中」快照（读完的数据根换成新的、其余沿用上次报的，master_refresh / with_unread）：
             # 照常上报，但不算网页「重新读取」已完成、不存本机清单、不记新年度文件夹，等完整快照。
             complete = master is not None and not master.get("partial")
-            waiting = False
             if master is not None:
-                if complete:
-                    # 扫完了，可有数据根 / 账套没读成，又没有上次的名单可补（D-205）：缺着报，服务端就当没有那几本，等着账套的单会不问人就写进
-                    # 同期的另一本。先等它自己再读；早就关掉的旧服务器也可能在授权里，等满 _FIRST_LIST_WAIT_S 照报读到的
-                    based = "sets_gap_at" not in state and bool(places_scope(cfg, state.get("reported_account_sets") or []))
-                    if not based and (master.get("unread_roots") or master.get("unread_paths")):
-                        state.setdefault("sets_gap_at", now)
-                    else:
-                        state.pop("sets_gap_at", None)
-                    waiting = now - state.get("sets_gap_at", 0.0) < _FIRST_LIST_WAIT_S
                 if complete:
                     _remember_roots(cfg, authorized, master.get("roots"))
                     _drop_gone_roots(cfg)
                     root = cfg.resolved_express_root()
                     authorized = list(getattr(cfg, "authorized_roots", None) or ())
-                if complete:
                     state["sets_scanned"] = True
-                    state.pop("sets_half", None)
-                elif not places_scope(cfg, state.get("reported_account_sets") or []):
-                    # 这个成员的位置里没有整份清单打底就先来了半份：扫完之前不当整份报（下面 ``early``）。以前扫完过也算没有——
-                    # 那一遍可能是服务器不在、一个根都没读成，也可能扫的是换位置之前的地方
-                    state["sets_half"] = True
-                    state.pop("sets_scanned", None)
+                # 这个成员的位置里有没有整份名单打底：没有的话，没读成的补不出来，这份就是缺的（``sets_short``）
+                before = places_scope(cfg, state.get("reported_account_sets") or [])
+                if not before:
+                    state.pop("sets_short_at", None)   # 头一次、或换了位置：重新等
+                state["sets_short"] = bool(any(master.get(key) for key in _SHORT_MARKS) and (not before or state.get("sets_short")))
                 projection_refresh.apply_endpoint_snapshot(
                     state, master, master_version
                 )
                 if complete:
                     state["sets_known"] = not any(master.get(key) for key in ("unread_roots", "unread_paths", "away"))
-                    if not waiting:   # 缺着的不存成「上次的清单」：重启后会被当成底稿
-                        projection_refresh.save_account_sets(state, profile_id)
                     _settle_account(cfg, places_scope(cfg, state.get("reported_account_sets") or []))
                     root = cfg.resolved_express_root()
             # 这次启动还没扫完（大数据根要几分钟）：账套先用本机存的上次清单、科目先用本机索引里上次的科目表
@@ -1570,13 +1558,21 @@ def _run_periodic(
             # 2026-09-28 真机复测）。头一次启动、本机也没有清单时账套只报「没变」（下面 ``held``）。
             known_sets = places_scope(cfg, state.get("reported_account_sets") or [])
             known_accts = state.get("reported_accounts")
-            # 一遍都没扫完、又没有上次的整份清单打底（D-200）：服务端按整份收名单，半份报上去，同期两本只剩先扫到的那本，等着账套的单会不问人
-            # 就写进它。扫完之前只说「没变」；这时来的读取请求也先不读、不答（答了要带名单，目录还会被记到所选账套名下），留到扫完那一拍；
-            # 一个根都没读到、整遍扫描就失败的照旧答失败，不让网页一直等
-            early = not state.get("sets_scanned") and (not known_sets or bool(state.get("sets_half")))
-            if known_sets and now - state.get("sets_gap_at", 0.0) < _FIRST_LIST_WAIT_S:
-                early = not (complete and refresh_scope == "endpoint")   # 有人点了「重新读取」：读到多少给多少
-            if early and not (refresh_scope == "endpoint" and refresh_error and not state.get("sets_half")):
+            # 缺着的名单先不报（D-200、D-205）：服务端按整份收，同期两本只剩先读到的那本，等着账套的单会不问人就写进它。扫到一半的等扫完；
+            # 扫完了还有没读成的，等它自己再读。早就关掉的旧服务器也可能在授权里，等满 _SHORT_WAIT_S、或有人点了「重新读取」并读完，
+            # 就照报读到的，从此拿它打底
+            if known_sets and complete and state.get("sets_short"):
+                state.setdefault("sets_short_at", now)
+            if "sets_short_at" in state and (now - state["sets_short_at"] >= _SHORT_WAIT_S or complete and refresh_scope == "endpoint"):
+                state["sets_short"] = False
+            if not state.get("sets_short"):
+                if complete or state.pop("sets_short_at", None):
+                    projection_refresh.save_account_sets(state, profile_id)   # 缺着的不存：重启后会被当成整份的底稿
+                state.pop("sets_short_at", None)
+            # 等着的时候来的读取请求也先不读、不答（答了要带名单，目录还会被记到所选账套名下），留到报名单那一拍；一本都没读到、整遍扫描
+            # 就失败的照旧答失败，不让网页一直等
+            early = bool(state.get("sets_short")) if known_sets else not state.get("sets_scanned")
+            if early and not (refresh_scope == "endpoint" and refresh_error and not known_sets):
                 refresh_request_id = refresh_scope = refresh_account_set = refresh_error = ""
             sets = known_sets or []
             accts = known_accts or []

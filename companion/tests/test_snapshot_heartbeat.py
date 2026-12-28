@@ -175,16 +175,60 @@ def test_the_first_list_waits_a_little_for_a_root_that_could_not_be_read(monkeyp
     listed, _sent = _beats(monkeypatch, state, [{"roots_read": [A], **GAP}, {"roots_read": [A], **GAP}, {"roots_read": [A, B]}], saved=saved)
     assert listed == [None, None, [A, B]]
     assert saved == [[A, B]]   # 缺根的不存成「上次的清单」：重启后会被当成底稿
-    assert "sets_gap_at" not in state
+    assert "sets_short_at" not in state
 
 
 def test_a_root_that_stays_unread_does_not_keep_the_others_away_for_good(monkeypatch):
     """早就关掉的旧服务器也在授权里：等满时限照报读到的，电脑不能一直没有账套。"""
     state = {}
     first, _sent = _beats(monkeypatch, state, [{"roots_read": [A], **GAP}])
-    state["sets_gap_at"] -= worker._FIRST_LIST_WAIT_S + 1
-    later, _sent = _beats(monkeypatch, state, [None])
-    assert (first, later) == ([None], [[A]])
+    state["sets_short_at"] -= worker._SHORT_WAIT_S + 1
+    saved = []
+    later, _sent = _beats(monkeypatch, state, [None], saved=saved)
+    assert (first, later, saved) == ([None], [[A]], [[A]])   # 报了就存：每天关机的电脑下次开机不再重等
+    again, _sent = _beats(monkeypatch, state, [{"roots_read": [A], **GAP}])
+    assert again == [[A]]   # 从此拿它打底
+
+
+def test_parts_and_gaps_are_one_question(monkeypatch):
+    """先交过半份，扫完又缺着根：半份不能被当成「上次的名单」，照样等。"""
+    listed, _sent = _beats(monkeypatch, {}, [{"roots_read": [A], "partial": True}, {"roots_read": [A], **GAP}, {"roots_read": [A], "partial": True},
+                                             {"roots_read": [A, B]}])
+    assert listed == [None, None, None, [A, B]]
+
+
+def test_an_account_set_without_its_tax_number_waits_too(monkeypatch):
+    """ISINFO 被占着：那一行没有税号，服务端认不出是哪家的，和没报一样。"""
+    listed, _sent = _beats(monkeypatch, {}, [{"roots_read": [A, B], "refill_paths": [B + r"\TEST"]}, {"roots_read": [A, B]}])
+    assert listed == [None, [A, B]]
+
+
+def test_the_wait_starts_when_there_is_something_to_report(monkeypatch):
+    """接入时服务器全关着：那段时间不算在等的四分钟里；换到新位置同样重新等。"""
+    state = {}
+    _beats(monkeypatch, state, [{"roots_read": [], "unread_roots": [A, B]}])
+    assert "sets_short_at" not in state
+    assert _beats(monkeypatch, state, [{"roots_read": [A], **GAP}])[0] == [None]
+    state["sets_short_at"] -= worker._SHORT_WAIT_S + 1
+    monkeypatch.setattr(worker, "places_scope", lambda cfg, rows: [row for row in rows if row["root"] == B])
+    assert _beats(monkeypatch, state, [{"roots_read": [B], "unread_roots": [r"\\srv\d$\ACCOUNT\71EXP"]}])[0] == [None]
+
+
+def test_reads_asked_for_while_it_waits(monkeypatch):
+    """等着的时候：单本读取先不答；整份请求出错也不把缺着的名单带出去；整份请求读完就给，之后不再等。"""
+    asked = {"now": ("R-1", "account_set", "K")}
+    monkeypatch.setattr(worker.projection_refresh, "command", lambda state: asked["now"])
+    monkeypatch.setattr(worker.projection_refresh, "collect_account", lambda *a, **k: ({"products": []}, [], 2.0, "", True))
+    state = {}
+    listed, sent = _beats(monkeypatch, state, [{"roots_read": [A], **GAP}])
+    assert (listed, sent[0]["master_refresh_request_id"]) == ([None], None)
+    asked["now"] = ("R-2", "endpoint", "")
+    listed, sent = _beats(monkeypatch, state, [None], errors=("ERR_X",))
+    assert (listed, sent[0]["master_refresh_request_id"]) == ([None], None)
+    listed, sent = _beats(monkeypatch, state, [{"roots_read": [A], **GAP}])
+    assert (listed, sent[0]["master_refresh_request_id"]) == ([[A]], "R-2")
+    asked["now"] = ("R-3", "account_set", "K")
+    assert _beats(monkeypatch, state, [None])[1][0]["master_refresh_request_id"] == "R-3"
 
 
 def test_someone_asking_for_the_list_gets_what_there_is(monkeypatch):
