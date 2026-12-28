@@ -28,9 +28,9 @@ STABLE_SECONDS = 10 * 60
 KEEP_DELAYS = (5, 15, 30) + (60,) * 10
 KEEP_MAX = 5 * 60
 KEEP_STABLE = 2 * 60
-# 「正在连接」最多等多久（秒）：到点控件还没报登录完成、也没报断开 / 登录失败，就按登录失败停住、关掉这次连接、不自动重连。
+# 「正在连接」最多等多久（秒）：到点控件还没报登录完成、也没报断开 / 登录失败，就关掉这次连接。
 # 12-22 真机：密码被拒时控件弹了系统要密码的框（被连接窗口挡住），不发任何事件，页面一直「正在连接」。网络不通控件自己会报
-# 断开（走退避重连），到这里还没动静的只见过等凭据这一种；按登录失败停住也不会拿错密码反复试（防锁号）。
+# 断开（走退避重连），到这里还没动静的说不清是主机慢还是等凭据：停住还是再试见 CloudSession._unclear（防锁号，D-232）。
 CONNECT_SECONDS = 120
 # 登录没成又说不清为什么（到点没有任何结果、服务器等登录超时、联系不上验证密码的域），而这组密码以前登录成功过：多半是主机慢，
 # 不停住，隔这么久试一次（D-232）。隔得久是防锁号：密码若其实改了、控件又不报，每次都算错一次
@@ -61,6 +61,7 @@ class Snapshot:
     attempt: int                     # 已经连续重连了几次
     retry_at: Optional[float]        # 下次重连的时刻（时钟同注入的 clock）
     ended_there: bool = False        # 最近一次断开是主机那头结束的（注销、结束会话），不是线路断了
+    unclear: bool = False            # 停住是因为说不清（:meth:`CloudSession._unclear`），不是主机明确拒绝
 
 
 class CloudSession:
@@ -74,6 +75,8 @@ class CloudSession:
         # 这组密码登录成功过没有（跨 CC 重启由 ``link_store`` 记着，宿主起连接时交来）；被拒就不算了
         self.proven = False
         self._overdue = 0             # 连着几次登录没成又说不清（keep 时头一次当断线：主机正在重启、正忙）
+        self._not_before: Optional[float] = None   # 说不清、隔 UNCLEAR_SECONDS 再试时：程序自己再连（:meth:`reconnect`）不早于这一刻
+        self._halt_unclear = False    # 这次停住是说不清、不是明确被拒
         self._reached = False         # 这次连接里网络与协议通过（OnConnected）
         self._continuing = False      # 这次连接里主机的登录程序已接手（登录事件 -2）
         self._ended_there = False     # 最近一次断开是主机那头结束的
@@ -94,7 +97,7 @@ class CloudSession:
 
     def snapshot(self) -> Snapshot:
         return Snapshot(self._state, self._halt, self._last_outcome, self._last_reason, self._attempt, self._retry_at,
-                        self._ended_there)
+                        self._ended_there, self._state is State.HALTED and self._halt_unclear)
 
     def seconds_until_retry(self) -> Optional[float]:
         """等重连时还差几秒（不会是负数）；不在等重连回 None。"""
@@ -107,8 +110,19 @@ class CloudSession:
         """人点「连接」。未连接、停住、等重连时都立刻连（清停住标记、退避清零）；已在连 / 已连上不动。"""
         if self._state in (State.CONNECTING, State.CONNECTED):
             return False
-        self._halt = None
+        self._halt = self._not_before = None
         self._attempt = self._overdue = 0
+        self._start()
+        return True
+
+    def reconnect(self) -> bool:
+        """程序自己再连（安装连接前后换一次连接）：不是人点的，说不清的次数不清零；正因说不清在等的，等到原定那一刻。起了回 True。"""
+        if self._state in (State.CONNECTING, State.CONNECTED):
+            return False
+        self._halt = None
+        if self._not_before is not None and self._clock() < self._not_before:
+            self._state, self._retry_at = State.RETRY_WAIT, self._not_before
+            return False
         self._start()
         return True
 
@@ -128,13 +142,13 @@ class CloudSession:
         return False
 
     def connect_overdue(self) -> bool:
-        """「正在连接」超过 :data:`CONNECT_SECONDS` 还没结果：关掉这次连接回 True，停住还是再试见 :meth:`_unclear`；主机的登录程序
-        已接手（登录事件 -2）的是主机慢，照断线重试、不计次。别的状态、没到点不动。"""
+        """「正在连接」超过 :data:`CONNECT_SECONDS` 还没结果：关掉这次连接回 True，停住还是再试见 :meth:`_unclear`。成功过的密码、
+        主机的登录程序又已接手（登录事件 -2）：主机慢，照断线重试；没成功过的不看 -2（它等于密码已被接受只是推断）。别的状态、没到点不动。"""
         if self._state is not State.CONNECTING or self._connect_started is None:
             return False
         if self._clock() - self._connect_started < CONNECT_SECONDS:
             return False
-        if self._continuing:
+        if self._continuing and self.proven:
             self._apply(Outcome.DROPPED, "connect_timeout")
         else:
             self._unclear("connect_timeout")
@@ -158,6 +172,7 @@ class CloudSession:
         self._state = State.CONNECTED
         self.proven = True
         self._overdue = 0
+        self._not_before = None
         self._connected_since = self._clock()
         self._retry_at = None
         self._connect_started = None
@@ -221,13 +236,14 @@ class CloudSession:
         还这样就按登录失败停住，兜底的桌面会话一次就停——不拿可能错的密码反复试（防锁号）。"""
         if self.proven:
             self._apply(Outcome.DROPPED, name, wait=UNCLEAR_SECONDS)
+            self._not_before = self._retry_at
             return Outcome.DROPPED
         self._overdue += 1
         if self.keep and self._overdue < 2:
             self._apply(Outcome.DROPPED, name)
             return Outcome.DROPPED
         self._login_failed = True
-        self._enter_halt(Outcome.LOGIN_FAILED, name)
+        self._enter_halt(Outcome.LOGIN_FAILED, name, unclear=True)
         return Outcome.LOGIN_FAILED
 
     def _apply(self, outcome: Outcome, name: str, wait: Optional[float] = None) -> None:
@@ -246,7 +262,8 @@ class CloudSession:
             self._connect_started = None
             self._last_outcome, self._last_reason = outcome, name
 
-    def _enter_halt(self, outcome: Outcome, name: str) -> None:
+    def _enter_halt(self, outcome: Outcome, name: str, unclear: bool = False) -> None:
+        self._halt_unclear = unclear
         self._connect_started = None
         self._state = State.HALTED
         self._halt = outcome

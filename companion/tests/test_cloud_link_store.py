@@ -313,7 +313,7 @@ def test_every_key_we_write_is_listed_as_known():
     # 新加的键忘了登记，清掉的值会被当成不认识的键写回去
     from companion.cloud_link import link_store
 
-    link = link_store.CloudLink(host="h", port=1, user="u", domain="d", device_cipher="c", tunnel_drive="Z", halted="user",
+    link = link_store.CloudLink(host="h", port=1, user="u", domain="d", device_cipher="c", tunnel_drive="Z", halted="login", login_reason="password",
                                 cloud_seen=True, program="a.exe", own_session=True, shared_session=True, shared_soft=True, session_no=2, proven=True, members=(link_store.Member("s", "https://s", "t"),))
     raw = link.to_dict()
     assert set(raw) == link_store._LINK_KEYS and set(raw["members"][0]) == link_store._MEMBER_KEYS

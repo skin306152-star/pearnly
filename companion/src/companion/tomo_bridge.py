@@ -276,6 +276,9 @@ class TomoBridge(QObject):
         self._install_logoff: set = set()
         # 挂着需先注销时人注销了 CC 连接窗口里那个会话、桥已替人再连过一次的主机（每台只替一次，人点连接 / 移除时清）
         self._logoff_retried: set = set()
+        self._install_again: set = set()    # 已经接着装过一回的主机（:meth:`_install_later`，人点连接 / 移除时重置）
+        self._install_got_in = None         # 带安装命令的那次连接登录上过的宿主（登上后线路闪断、窗口接回的，脚本还在里面跑）
+        self._install_when_connected = ""   # 自动安装时一次都没登录上的主机：连上了接着装（:meth:`_install_now_connected`）
         self._auto_install_host = None   # 正在装的那个宿主对象（同一主机新起一轮时，上一轮的计时器不去收尾这一轮）
         self._retry_by_person: set = set()
         # 自动安装走到哪一步（⑥，11-28 用户：等待时显示在做哪一步）：preparing / installing / pairing / finding；空 = 不在装
@@ -779,6 +782,7 @@ class TomoBridge(QObject):
             if not (_host_connected(host) and getattr(host, "drive", "")):
                 if time.monotonic() < deadline:
                     return self._later(AUTO_INSTALL_TICK_MS, tick)
+                self._install_when_connected = name   # 没起过安装连接：连上了再装
                 return self._end_auto_install(host, "not_connected")
             if not reported_by:
                 reported_by.append(time.monotonic() + self._auto_install_report_wait)
@@ -802,6 +806,7 @@ class TomoBridge(QObject):
             from .cloud_link.cloud_package import install_command
             from .cloud_link.device_pairing import INSTALL_TOKEN_TTL
 
+            self._install_got_in = None
             ticket = host.begin_pairing("", ttl=INSTALL_TOKEN_TTL)
             started = host.run_install_program(install_command(str(host.drive or ""), ticket.token, logoff=True))
             ticket = None
@@ -816,6 +821,35 @@ class TomoBridge(QObject):
         self._auto_install_wait(host)
         return result
 
+    def _install_later(self, host) -> bool:
+        """安装命令没跑成是因为那次没登录上：不替它换连接（换一次就多交一次密码，D-232），已连上就接着装，没连上的照自己的次序重试、
+        连上了再装。每台主机只接一回，再不成回 False、照原来的结果写。"""
+        name = getattr(host, "host", "")
+        if name in self._install_again:
+            return False
+        self._install_again.add(name)
+        connected = _host_connected(host)
+        self._end_auto_install(host, "not_connected")
+        if connected:
+            self._later(0, lambda: self._cloud_host is host and self._start_auto_install(host, by_person=True))
+        else:
+            self._install_when_connected = name
+        return True
+
+    def _install_now_connected(self, snapshot) -> None:
+        """上一轮自动安装时一次都没登录上：现在连上了，接着装。"""
+        from .cloud_link.session import State
+
+        host = self._cloud_host
+        if host is None or getattr(snapshot, "state", None) is not State.CONNECTED:
+            return
+        if getattr(host, "install_connection", False) is True:
+            self._install_got_in = host
+        if self._install_when_connected != host.host:
+            return
+        self._install_when_connected = ""
+        self._later(0, lambda: self._cloud_host is host and self._start_auto_install(host, by_person=True))
+
     def _auto_install_wait(self, host) -> None:
         """（界面线程）安装连接起了：每 2 秒看一次配对，成了或超时都回到平常的连接；没成记 ``install_blocked``。"""
         deadline = time.monotonic() + AUTO_INSTALL_PAIR_WAIT
@@ -829,6 +863,9 @@ class TomoBridge(QObject):
             state = str((host.pairing_status() or {}).get("state") or "")
             if state != "answered" and state != "paired" and not _install_greeted(host):
                 now = time.monotonic()
+                if _host_connected(host) and getattr(host, "install_connection", True) is False and \
+                        self._install_got_in is not host and self._install_later(host):
+                    return   # 带安装命令的那次没登录上，连上的是窗口自己重试的平常连接：里面没有安装脚本，等不到握手
                 if not logged and _host_connected(host):
                     logged.append(now)
                 if logged and now - logged[0] >= AUTO_INSTALL_HELLO_WAIT:
@@ -838,6 +875,8 @@ class TomoBridge(QObject):
             if state == "paired":
                 return self._end_auto_install(host, "paired")
             if state == "failed" or time.monotonic() >= deadline:
+                if not logged and self._install_got_in is not host and not _install_greeted(host) and self._install_later(host):
+                    return   # 一次都没登录上（主机慢、断网）：不是服务商不放行
                 return self._end_auto_install(host, state or "timeout")
             self._later(AUTO_INSTALL_TICK_MS * 2, check)
 
@@ -885,8 +924,12 @@ class TomoBridge(QObject):
     def _check_cloud_started(self, host) -> None:
         """（界面线程）装好后回到平常连接 :data:`AUTO_INSTALL_START_WAIT` 秒，云端 CC 还没报状态：平常连接多半重连回了装之前就登录着的
         会话（启动文件夹的 CC.lnk 只在新登录时执行）→ 页面显示需先注销云端登录；注销后人点「重新连接」新登录一次即可。"""
-        if self._cloud_host is not host or getattr(host, "cloud_state", None) is not None or not _host_connected(host):
-            return   # 已报到 / 宿主换了 / 人断开了：不提示
+        if self._cloud_host is not host or getattr(host, "cloud_state", None) is not None:
+            return   # 已报到 / 宿主换了：不提示
+        if not _host_connected(host):   # 人断开了 / 还没连上：不提示，也不再写着「查找账套」（那样行上没有「重新连接」，D-232）
+            if self._cloud_step == "finding":
+                self._set_cloud_step("")
+            return
         name = getattr(host, "host", "")
         log.info("云端 CC 装好后没报到，提示先注销云端登录 · 主机=%s", name)
         self._install_logoff.add(name)
@@ -1143,7 +1186,7 @@ class TomoBridge(QObject):
         except Exception:  # noqa: BLE001 - 读不到连接记录就只清当前宿主那台
             pass
         for marks in (self._auto_install_tried, self._retry_by_person, self._install_blocked, self._install_logoff,
-                      self._logoff_retried):
+                      self._logoff_retried, self._install_again):
             marks.difference_update(names)
 
     def _browse_timed_out(self, result: dict) -> None:
@@ -1230,7 +1273,10 @@ class TomoBridge(QObject):
                 return {"ok": False, "cancelled": True}
             user, password = found
             found = None
-        typed = password is not None
+        typed = host if password is not None else ""
+        old = self._cloud_session()
+        if typed and old is not None and _host_key(getattr(self._cloud_host, "host", "")) == _host_key(host):
+            old.proven = False   # 旧连接换掉之前若正好重试，用的已是新密码：不能再按「成功过」算（D-232）
         store, session_rdp, via, program = self._cloud_links(), self._session_rdp(), self._device_name(), self._cloud_program
         self._cloud_agreed = _host_key(host) if self._said_other_ends(store, host) else ""
 
@@ -1252,22 +1298,39 @@ class TomoBridge(QObject):
         return getattr(link, "halted", "") == "replaced" or getattr(self._cloud_host, "aside", False) is True or \
             getattr(self._cloud_halted, "halt", None) is Outcome.REPLACED
 
-    def _person_connected(self, settings_link, result: dict, typed: bool = False) -> dict:
-        """（界面线程）人点了「连接 / 重新连接」：「注销后替人再连一次」的额度随之重置。``typed``：这次输了密码。"""
+    def _person_connected(self, settings_link, result: dict, typed: str = "") -> dict:
+        """（界面线程）人点了「连接 / 重新连接」：「注销后替人再连一次」的额度随之重置。``typed``：这次给哪台主机输了密码。"""
         self._logoff_retried.discard(str(result.get("host") or ""))
+        self._install_again.discard(str(result.get("host") or ""))
+        if typed:
+            self._after_typed(typed, bool(result.get("host")))
         if result.get("host"):
-            if typed:
-                self._forget_proven(str(result["host"]))
+            self._forget_disconnect(str(result["host"]))
             self._app_session(str(result["host"]))
         return self._after_cloud_connect(settings_link, result, by_person=True)
 
-    def _forget_proven(self, name: str) -> None:
-        """重新输了密码：存连接到这一步之间，旧连接可能又报过一次「已登录」、把「成功过」记回来，说的是旧密码——再清一次（D-232）。"""
+    def _forget_disconnect(self, name: str) -> None:
+        """人点了连接：上次点「断开」留下的标记清掉——这次连不上（主机慢）CC 又重启了，照常自动连。登录失败、被挤的标记等连上才清。"""
         try:
             store = self._cloud_links()
             link = store.get(name) if store is not None else None
-            if link is not None:
-                store.set_halted(name, link.halted, proven=False)
+            if link is not None and link.halted == "user":
+                store.set_halted(name, "")
+        except Exception:
+            log.exception("清云端断开标记失败")
+
+    def _after_typed(self, name: str, saved: bool) -> None:
+        """重新输了密码、存好了：到这一步之前旧连接可能又报过一次「已登录」、把「成功过」记回来，说的是旧密码——再清一次（D-232）。
+        没存成：旧连接照文件里的记录算（密码没换成时那里还记着）。"""
+        try:
+            store = self._cloud_links()
+            link = store.get(name) if store is not None else None
+            if link is not None and not saved:
+                old = self._cloud_session()
+                if old is not None and link.host == getattr(self._cloud_host, "host", ""):
+                    old.proven = link.proven
+            elif link is not None:
+                store.set_halted(name, link.halted, proven=False, reason=link.login_reason)
         except Exception:
             log.exception("清云端登录成功记录失败")
 
@@ -1278,6 +1341,7 @@ class TomoBridge(QObject):
         # 重新起连接（人点的、CC 自己重连的都算）：又有通道了，「云端没移除」那行收掉，之后再点「移除」照常先请云端删、仍算头一次
         self._cloud_unremoved.clear()
         self._cloud_busy.clear()
+        self._install_when_connected = ""
         from .cloud_link.host import HostUnavailable
 
         self._stop_cloud_host()
@@ -1363,6 +1427,7 @@ class TomoBridge(QObject):
     def _cloud_changed(self, snapshot=None, description: str = "") -> None:
         """（界面线程）连接窗口状态变了：对话页重取状态；被挤下线 / 被服务器断开（原因不明）/ 登录失败记下来（重启不自动连），连上了清掉。"""
         self._remember_halt(snapshot)
+        self._install_now_connected(snapshot)
         self._close_when_halted(snapshot)
         self._remember_cloud_seen()
         self._look_who_was_there(snapshot)
@@ -1633,6 +1698,7 @@ class TomoBridge(QObject):
         self.changed.emit()
 
     def _remember_halt(self, snapshot) -> None:
+        from .cloud_link import settings_link
         from .cloud_link.reasons import Outcome
         from .cloud_link.session import State
 
@@ -1646,8 +1712,12 @@ class TomoBridge(QObject):
         host = self._cloud_host
         try:
             store = self._cloud_links()
-            if store is not None and host is not None and store.get(host.host) is not None:
-                store.set_halted(host.host, halted, proven=proven)
+            link = store.get(host.host) if store is not None and host is not None else None
+            if link is not None and halted == "login" and getattr(snapshot, "unclear", False) is True:
+                # 说不清的（主机可能只是慢）不算被拒：不挡重启后自动连，只是不再当「成功过」；原来记着的停住原因不动
+                store.set_halted(host.host, link.halted, proven=False, reason=link.login_reason)
+            elif link is not None:
+                store.set_halted(host.host, halted, proven=proven, reason=settings_link.login_reason(snapshot))
         except Exception:
             log.exception("记云端停住原因失败")
 

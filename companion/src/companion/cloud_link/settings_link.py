@@ -167,6 +167,12 @@ def connect(store, *, new_store: Callable[[], object], session_rdp: Optional[Pat
     elif not isinstance(password, str) or not password:
         return _invalid("password")
     else:
+        if current is not None and current.proven:
+            try:   # 先把「登录成功过」清掉再换密码：清不成就不换，免得新密码顶着旧密码的记录（D-232）
+                store.set_halted(host, current.halted, proven=False, reason=current.login_reason)
+            except (OSError, links.LinkStoreError) as exc:
+                log.warning("存云端连接失败 · 主机=%s: %s", host, type(exc).__name__)
+                return {"ok": False, "code": "save_failed"}
         try:
             links.store_password(host, name, domain, password)
             rdp_credentials.store(host, name, domain, password)
@@ -183,8 +189,8 @@ def connect(store, *, new_store: Callable[[], object], session_rdp: Optional[Pat
         for old in [link for link in target_store.links if link.host != host]:
             target_store.remove(old.host)
         target_store.save_link(host=host, port=port, user=name, domain=domain, via=via, program=program, new_password=typed)
-    except links.LinkStoreError as exc:
-        log.warning("存云端连接失败 · 主机=%s: %s", host, exc)
+    except (OSError, links.LinkStoreError) as exc:
+        log.warning("存云端连接失败 · 主机=%s: %s", host, exc if isinstance(exc, links.LinkStoreError) else type(exc).__name__)
         if target_store.get(host) is None:
             _forget(host)
         return {"ok": False, "code": "save_failed"}
@@ -274,7 +280,7 @@ def status(store, session=None, cloud=None, halted=None) -> dict:
     result = {"ok": True, "state": state, "places": places_of(cloud), "remembered": remembered(link.host),
               "link": {"host": link.host, "port": link.port, "user": link.user, "name": link.host_name}}
     if state == LOGIN_FAILED:
-        result["reason"] = login_reason(snapshot)
+        result["reason"] = login_reason(snapshot) if snapshot is not None else link.login_reason
     summary = cloud_summary(cloud)
     if summary is not None:
         result["cloud"] = summary

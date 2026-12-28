@@ -304,6 +304,7 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self._timer.timeout.connect(self._retry_due)
         # 下一次连接时远端启动的程序（段 ③ a 安装连接，只用一次：起连接时取走；平常回到 CC 自己的会话）
         self._start_program: Optional[str] = None
+        self.install_connection = False     # 最近一次起的连接带没带安装命令（自动重试的不带）
         self._app: Optional[tuple] = None   # 这次登录上以后要在 RemoteApp 会话里起的程序
         self._reconnect = _QTimer(self)
         self._reconnect.setSingleShot(True)
@@ -367,12 +368,18 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         """过 ``delay_ms`` 再连：计时器挂在本窗口上（窗口关了、销毁了随之停，不会落到已删的对象上）。"""
         self._reconnect.start(int(delay_ms))
 
+    def _again(self) -> None:
+        """程序自己再连（``CloudSession.reconnect``）：正因说不清在等的不提前，照原定时刻等。"""
+        if not self.session.reconnect():
+            self._schedule()
+            self._notify(self.session.snapshot(), "")
+
     def _reconnect_due(self) -> None:
         if self.hidden:
-            self._attempt(self.connect_now)
+            self._attempt(self._again)
             return
         try:
-            self.connect_now()
+            self._again()
         except Exception as error:  # noqa: BLE001 - 设不进去：停在未连接，等人点「连接」
             log.info("云端 Express 再连没起来：%s", type(error).__name__)
             self._notify(self.session.snapshot(), "")
@@ -381,6 +388,7 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
     def _open(self) -> None:
         control = self._control()
         password = self._password_provider()
+        self.install_connection = self._start_program is not None
         install, self._start_program = self._start_program, None   # 安装命令只用一次：重连、下一次连接都回到 CC 自己的会话
         try:
             if self.hidden:

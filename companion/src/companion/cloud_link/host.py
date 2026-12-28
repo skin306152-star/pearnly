@@ -1006,6 +1006,11 @@ class CloudHost:
         log.info("云端安装连接已起 · 主机=%s", self.host)
         return True
 
+    @property
+    def install_connection(self) -> bool:
+        """现在这次连接带没带安装命令；安装连接没登录上、窗口自己重试的那次不带。说不清（旧窗口）当带着。"""
+        return bool(getattr(self._window, "install_connection", True))
+
     def resume_connection(self) -> None:
         """安装连接结束后回到平常的连接（远端程序跑完会话已注销；还没结束的先断开）。"""
         window = self._window

@@ -830,17 +830,28 @@ def test_a_password_never_seen_to_work_still_stops_after_the_same_number_of_trie
     assert h.opened == tries and h.s.snapshot().halt is Outcome.LOGIN_FAILED
 
 
-def test_a_timeout_after_the_host_took_over_the_login_is_not_counted_and_the_mark_is_per_connection():
-    h = _kept()
+def test_a_timeout_after_the_host_took_over_the_login_is_only_a_slow_host_for_a_password_that_worked_before():
+    h = _kept(proven=True)
     for _ in range(3):
         h.s.on_connected()
         h.s.on_logon_error(-2)
         assert _overdue(h) is State.RETRY_WAIT and h.s.seconds_until_retry() <= 30
         _again(h)
     assert "已接手=False" in h.s.progress and "已通=False" in h.s.progress   # 下一次连接从头记
-    assert _overdue(h) is State.RETRY_WAIT               # 这才算第一次
-    _again(h)
-    assert _overdue(h) is State.HALTED
+    assert _overdue(h) is State.RETRY_WAIT and h.s.seconds_until_retry() == 30 * 60
+
+
+@pytest.mark.parametrize("keep, tries", [(True, 2), (False, 1)])
+def test_a_password_never_seen_to_work_stops_just_the_same_when_the_host_took_over_the_login(keep, tries):
+    # 主会话 12-28：-2 说明密码已被接受只是推断，没成功过的正是最可能错的
+    h = _kept(keep=keep)
+    for left in range(tries, 0, -1):
+        h.s.on_connected()
+        h.s.on_logon_error(-2)
+        assert _overdue(h) is (State.HALTED if left == 1 else State.RETRY_WAIT)
+        if left > 1:
+            _again(h)
+    assert h.opened == tries
 
 
 @pytest.mark.parametrize("disc, ext", [(3, 4), (6151, 0)])

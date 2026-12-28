@@ -68,6 +68,7 @@ class Member:
 # remote = 服务器断开、原因不明（11-30：宁停不挤，重启也不自动连）
 # login = 登录失败（D-232）：重启也不拿同一个密码自动再试，等人点连接
 HALTED_VALUES = ("replaced", "user", "remote", "login")
+LOGIN_REASONS = ("password", "password_change", "account")
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,8 @@ class CloudLink:
     session_no: int = 0
     # 现在存着的这组账号密码登录成功过（D-232）：成功过的登录超时不当成密码错。被拒、改连接、重新输密码就清掉；旧文件没有这一项
     proven: bool = False
+    # ``halted=login`` 时主机为什么拒绝（``settings_link.login_reason`` 的词）：重启后页面照样说得出原因
+    login_reason: str = ""
     # 文件里这一版不认识的键（更新的版本写的）：改写文件时原样写回，不丢（12-19：1.12.41 写的 halted 被不认识它的 1.12.43 改写时丢了）
     extra: dict = field(default_factory=dict, repr=False, compare=False)
 
@@ -133,6 +136,8 @@ class CloudLink:
             raw["session_no"] = self.session_no
         if self.proven:
             raw["proven"] = True
+        if self.halted == "login" and self.login_reason:
+            raw["login_reason"] = self.login_reason
         return raw
 
     @classmethod
@@ -164,12 +169,13 @@ class CloudLink:
                    shared_session=raw.get("shared_session") is True,
                    shared_soft=raw.get("shared_session") is True and raw.get("shared_soft") is True,
                    session_no=_number(raw.get("session_no")), proven=raw.get("proven") is True,
+                   login_reason=raw.get("login_reason") if raw.get("login_reason") in LOGIN_REASONS else "",
                    extra=_unknown(raw, _LINK_KEYS))
 
 
 # 这一版认识的键（:meth:`CloudLink.to_dict` 写的）；加新键时一并加，否则清掉的值会被当成「不认识的键」写回去
 _LINK_KEYS = frozenset({"host", "port", "user", "domain", "host_name", "via", "device", "members", "tunnel_drive", "halted",
-                        "cloud_seen", "program", "own_session", "shared_session", "shared_soft", "session_no", "proven"})
+                        "cloud_seen", "program", "own_session", "shared_session", "shared_soft", "session_no", "proven", "login_reason"})
 _MEMBER_KEYS = frozenset({"site", "backend_url", "token"})
 _FILE_KEYS = frozenset({"schema_version", "links"})
 
@@ -286,7 +292,7 @@ class LinkStore:
                                host_name=_label(host_name) or current.host_name, via=_label(via) or current.via,
                                program=_program(program) or current.program)
                 if new_password or (port, user, domain) != (current.port, current.user, current.domain):
-                    link = replace(link, proven=False, halted="" if link.halted == "login" else link.halted)
+                    link = replace(link, proven=False, login_reason="", halted="" if link.halted == "login" else link.halted)
             self._put(link)
         log.info("云端连接已保存 · 主机=%s", host)
         return link
@@ -349,14 +355,16 @@ class LinkStore:
             elif link.shared_soft and not soft:
                 self._put(replace(link, shared_soft=False))
 
-    def set_halted(self, host: str, halted: str, *, proven: Optional[bool] = None) -> None:
-        """记下 / 清掉停住原因（只认 :data:`HALTED_VALUES`，其余当清掉）；``proven`` 给了就连同「登录成功过」一次写下。没变不写。"""
+    def set_halted(self, host: str, halted: str, *, proven: Optional[bool] = None, reason: str = "") -> None:
+        """记下 / 清掉停住原因（只认 :data:`HALTED_VALUES`，其余当清掉）；``proven`` 给了就连同「登录成功过」一次写下；``reason``：``login`` 时主机
+        拒绝的原因。没变不写。"""
         value = halted if halted in HALTED_VALUES else ""
         with self._lock:
             link = self.get(host)
             if link is None:
                 return
-            changed = replace(link, halted=value, proven=link.proven if proven is None else bool(proven))
+            changed = replace(link, halted=value, proven=link.proven if proven is None else bool(proven),
+                              login_reason=reason if value == "login" and reason in LOGIN_REASONS else "")
             if changed != link:
                 self._put(changed)
 
