@@ -143,24 +143,21 @@ CHANGES = {
     # 复制了不是文字的（文件、图片、密码、太长的）：发一个空的过去，让那头知道「电脑这边是新的」，按粘贴键时不拿它的旧文字来盖。
     # 不留进 Windows 剪贴板历史、不进云剪贴板的（浏览器、密码软件复制密码时这样标）也当密码，不外发。
     APP + "Shared/ClipboardSyncManager.cs": [
-        # 有的程序先放文字、关上剪贴板再补标记：隔一轮没再变才看；读的时候出错的，下一轮重来
-        ("    private bool _isRunning;\n", "    private bool _isRunning;\n    private uint _settling;\n"),
-        ("        bool inPostApplyWindow = DateTime.UtcNow < _postApplyCooldownUntilUtc;\n\n        try\n",
-         "        if (seqChanged && curSeq != _settling)\n        {\n            _settling = curSeq;\n            return false;\n        }\n\n"
-         "        bool inPostApplyWindow = DateTime.UtcNow < _postApplyCooldownUntilUtc;\n\n        try\n"),
+        # 读的时候出错的，下一轮重来（有的程序先放文字、关上剪贴板再补标记：问完要等下一轮才发，那时序号已经变了）
         ("            // Clipboard may be momentarily locked by another process; next tick or pre-paste will catch up\n",
          "            // Clipboard may be momentarily locked by another process; next tick or pre-paste will catch up\n            if (seqChanged) _lastSequenceNumber = unchecked(curSeq - 1);\n"),
         ("            // Respect Windows password manager concealed clipboard markers",
-         "            var marks = Pearnly.ClipboardMarks.Look();\n            if (marks == Pearnly.ClipboardMarks.Seen.Unsure) return false; // looked at again next time\n"
-         "            if (marks == Pearnly.ClipboardMarks.Seen.Concealed || !System.Windows.Forms.Clipboard.ContainsText() || System.Windows.Forms.Clipboard.ContainsFileDropList())\n            {\n"
+         "            bool? may = !System.Windows.Forms.Clipboard.ContainsText() || System.Windows.Forms.Clipboard.ContainsFileDropList() ? false : Pearnly.ClipboardMarks.MaySend(curSeq);\n"
+         "            if (may == null) return false; // asked; the answer is there next time\n"
+         "            if (may == false || !System.Windows.Forms.Clipboard.ContainsText() || System.Windows.Forms.Clipboard.ContainsFileDropList())\n            {\n"
          "                _lastSequenceNumber = curSeq;\n                if (seqChanged) OnSendText?.Invoke(\"other\", \"\");\n                return false;\n            }\n\n"
          "            // Respect Windows password manager concealed clipboard markers"),
         ("            var imgPayload = ExtractImageFromClipboard(dataObj);\n", "            var imgPayload = System.Windows.Forms.Clipboard.ContainsText() ? null : ExtractImageFromClipboard(dataObj);\n"),
         ("                    if (utf8.Length <= MaxTextBytes)\n", "                    if (utf8.Length > MaxTextBytes && seqChanged) OnSendText?.Invoke(\"other\", \"\");\n                    if (utf8.Length <= MaxTextBytes)\n"),
-        # 读出来的就是刚才看过的那一段：中间换了、或这会儿看不清的，不发，下一次重新看
+        # 读出来的就是问过的那一段：中间换了的不发，下一轮按新的重新问
         ("                string text = System.Windows.Forms.Clipboard.GetText();\n",
          "                string text = System.Windows.Forms.Clipboard.GetText();\n"
-         "                if (Pearnly.ClipboardMarks.Look() != Pearnly.ClipboardMarks.Seen.Clear || curSeq != Win32Interop.GetClipboardSequenceNumber())\n                {\n"
+         "                if (curSeq != Win32Interop.GetClipboardSequenceNumber())\n                {\n"
          "                    _lastSequenceNumber = unchecked(curSeq - 1);\n                    return false;\n                }\n"),
         ("                        if (seqChanged && !HasSeenAny(new[] { hash }))\n", "                        if (seqChanged)\n"),
         ("                if (HasSeenAny(textHashes))\n                {\n                    if (sourceBridge != null)\n                        RecordPeerHolds(sourceBridge, localTextHash, null);\n                    return;\n                }\n", ""),
@@ -173,7 +170,7 @@ CHANGES = {
     # ── 只当系统服务用：没有自己的窗口、托盘、更新、社区 ──
     APP + "App/Program.cs": [
         ("        var app = new OpenUUApplication();\n        app.InitializeComponent();\n        return app.Run();",
-         "        if (HasFlag(args, \"--power\"))\n            return Pearnly.Power.Run(args);\n\n        return 0; // Pearnly: no window of its own; CC is the only entry."),
+         "        if (HasFlag(args, \"--power\"))\n            return Pearnly.Power.Run(args);\n\n        if (HasFlag(args, Pearnly.ClipboardMarks.Flag))\n            return Pearnly.ClipboardMarks.Run(args);\n\n        return 0; // Pearnly: no window of its own; CC is the only entry."),
     ],
     # ── 装的时候记下原来的 Ctrl+Alt+Del 策略，卸载时还原 ──
     APP + "Service/WindowsServiceManager.cs": [
