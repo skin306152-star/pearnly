@@ -174,6 +174,8 @@ def _unknown(acks):
     """最后一条回执里直写的「结果不明」那一栏（没带回 None）。"""
     kind, _code, _outcome, meta = acks[-1]
     assert kind == "failed"
+    # 旧服务端只认代录那种标记：两个要么都带、要么都不带（带漏了会放给别的电脑写第二张）
+    assert bool(meta.get("maybe_written")) == ((meta.get("operator") or {}).get("maybe_written") is True)
     return meta.get("maybe_written")
 
 

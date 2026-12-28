@@ -281,9 +281,17 @@ def _ack_express_busy(qc, task, detail: str, meta=None) -> str:
 
 # 直写的「结果不明」回执（A14，12-27）：``meta.maybe_written = {"docnum": 上次留的单号, "why": shared_write.UNSETTLED_WHYS 之一}``。
 # 服务端（``common.direct_maybe_written``）按结果不明收：钉回这台、不放开给别的电脑、计一次，满上限转人工问人。
-# 与代录的 ``meta.operator.maybe_written``（真布尔）是两个键，互不相干。结论与错误码用已有的「没撤干净、转人工」那一种：
+# 与代录的 ``meta.operator.maybe_written``（真布尔）是两个键；直写回执两个都带（见下）。结论与错误码用已有的「没撤干净、转人工」那一种：
 # 不认这个键的旧服务端照它转人工，不会放回排队交给别的电脑再写
 MAYBE_WRITTEN = "maybe_written"
+
+
+def _maybe_written_meta(docnum: str, why: str, meta: Optional[dict] = None) -> dict:
+    """直写的「可能已写」那一栏，加在 ``meta`` 上。同时带上代录那种标记：1.12.78 之前的服务端（先发了 CC、或服务端退回旧版时）只认它，
+    不带就当普通等账套放给别的电脑，写出第二张。新服务端两种都认、走同一条路。"""
+    meta = dict(meta or {})
+    return {**meta, MAYBE_WRITTEN: {"docnum": docnum, "why": why},
+            "operator": {**(meta.get("operator") or {}), MAYBE_WRITTEN: True}}
 
 
 def _ack_maybe_written(qc, task, left, payload: dict, lang: str) -> str:
@@ -301,7 +309,7 @@ def _ack_maybe_written(qc, task, left, payload: dict, lang: str) -> str:
                 log.warning(f"… dbf task {task.id} an earlier write of it is still running (document {left.docnum or '?'}), waiting")
                 _note_failed(payload, ERR_WAITING_LOCK, lang)
             qc.ack_failure(task.id, "an earlier write of this task is still running, nothing written", error_code=ERR_WAITING_LOCK,
-                           outcome="waiting_lock", meta={MAYBE_WRITTEN: {"docnum": left.docnum, "why": left.why}})
+                           outcome="waiting_lock", meta=_maybe_written_meta(left.docnum, left.why))
             return "waiting_lock"
     _forget_waits(str(task.id))
     log.warning(f"✗ dbf task {task.id} an earlier write of it is not settled ({left.why}, document {left.docnum or '?'}), not written again")
@@ -310,7 +318,7 @@ def _ack_maybe_written(qc, task, left, payload: dict, lang: str) -> str:
         f"an earlier write of this task is not settled ({left.why}); document {left.docnum or '?'} may be in the account set, not written again",
         error_code=ERR_UNDO_INCOMPLETE,
         outcome="needs_review",
-        meta={MAYBE_WRITTEN: {"docnum": left.docnum, "why": left.why}},
+        meta=_maybe_written_meta(left.docnum, left.why),
     )
     _note_failed(payload, ERR_UNDO_INCOMPLETE, lang)
     return "needs_review"
@@ -377,8 +385,7 @@ class _UnreadAcks:
         return getattr(self._qc, name)
 
     def ack_failure(self, task_id, error, **options):
-        options["meta"] = {**(options.get("meta") or {}),
-                           MAYBE_WRITTEN: {"docnum": self._docnum, "why": shared_write.WHY_UNREAD}}
+        options["meta"] = _maybe_written_meta(self._docnum, shared_write.WHY_UNREAD, options.get("meta"))
         return self._qc.ack_failure(task_id, error, **options)
 
 
@@ -392,7 +399,7 @@ def _ack_unread(qc, task, docnum: str, state: str) -> str:
     qc.ack_failure(task.id, f"document {docnum or '?'} is in the account set but could not be read back ({state}), not written again",
                    error_code=ERR_WAITING_LOCK if waiting else ERR_UNDO_INCOMPLETE,
                    outcome="waiting_lock" if waiting else "needs_review",
-                   meta={MAYBE_WRITTEN: {"docnum": docnum, "why": shared_write.WHY_UNREAD}})
+                   meta=_maybe_written_meta(docnum, shared_write.WHY_UNREAD))
     return "waiting_lock" if waiting else "needs_review"
 
 

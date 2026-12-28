@@ -754,7 +754,7 @@ class WriteCheck(unittest.TestCase):
         self.assertEqual(module_constants(COMPANION / "shared_write.py")["UNSETTLED_WHYS"], common.DIRECT_MAYBE_WRITTEN_WHYS)
         sent = method_source_of(COMPANION / "worker.py", "_ack_maybe_written")
         self.assertIn("error_code=ERR_UNDO_INCOMPLETE, outcome='needs_review', "
-                      "meta={MAYBE_WRITTEN: {'docnum': left.docnum, 'why': left.why}}", sent)
+                      "meta=_maybe_written_meta(left.docnum, left.why)", sent)
         code = module_constants(COMPANION / "dbf_writer.py")["ERR_UNDO_INCOMPLETE"]
         from pearnly_core.cc_desktop.wire.ack_rules import MAX_ATTEMPTS
 
@@ -772,7 +772,7 @@ class WriteCheck(unittest.TestCase):
         self.assertIn("return _handle_dbf_task(cfg, _UnreadAcks(qc, docnum), task)", handle)
         self.assertLess(handle.index("return _ack_unread(qc, task, str(done.get('docnum') or ''), unread)"),
                         handle.rindex("return _ack_already_written(qc, task, done)"))
-        self.assertIn("MAYBE_WRITTEN: {'docnum': self._docnum, 'why': shared_write.WHY_UNREAD}",
+        self.assertIn("_maybe_written_meta(self._docnum, shared_write.WHY_UNREAD, options.get('meta'))",
                       (COMPANION / "worker.py").read_text(encoding="utf-8").replace('"', "'"))
         self.assertEqual(handle.count("_quick_retry("), 1)
         self.assertLess(handle.index("return _ack_maybe_written(qc, task, left, payload, lang)"),
@@ -788,10 +788,15 @@ class WriteCheck(unittest.TestCase):
             self.assertEqual(common.clean_direct_maybe_written(meta), {"docnum": "IV0000009", "why": why})
             self.assertEqual(ack_rules.acknowledgement(branch="legacy", attempt=0, success=False, outcome=body["outcome"],
                                                        error=body["error"]).status, "manual")
+        # 直写的这些回执同时带代录那种标记：旧服务端（先发了 CC、服务端退回）只认它，不带就放给别的电脑写第二张；新服务端同一条路
+        shape = method_source_of(COMPANION / "worker.py", "_maybe_written_meta")
+        self.assertIn("MAYBE_WRITTEN: {'docnum': docnum, 'why': why}", shape)
+        self.assertIn("'operator': {**(meta.get('operator') or {}), MAYBE_WRITTEN: True}", shape)
+        self.assertTrue(common.operator_maybe_written(False, {"operator": {"maybe_written": True}}))
         # 上次的写入程序还在跑：同一栏随「等账套」的回执回（错误码是服务端歇一会儿再派的那一类），服务端据此歇着、不计次、仍只派回这台；
         # 等多少次由 CC 桌面版数，数满了才改回上面要人处理的那种
         self.assertIn("error_code=ERR_WAITING_LOCK, outcome='waiting_lock', "
-                      "meta={MAYBE_WRITTEN: {'docnum': left.docnum, 'why': left.why}}", sent)
+                      "meta=_maybe_written_meta(left.docnum, left.why)", sent)
         self.assertIn("if left.why == shared_write.WHY_RUNNING:\n        count = _note_busy(str(task.id))\n"
                       "        if count < BUSY_MAX_WAITS:", sent)
         waiting = module_constants(COMPANION / "dbf_writer.py")["ERR_WAITING_LOCK"]
