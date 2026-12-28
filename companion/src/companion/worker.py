@@ -1570,10 +1570,10 @@ def _run_periodic(
                 if complete or state.pop("sets_short_at", None):
                     projection_refresh.save_account_sets(state, profile_id)   # 缺着的不存：重启后会被当成整份的底稿
                 state.pop("sets_short_at", None)
-            # 等着的时候来的读取请求也先不读、不答（答了要带名单，目录还会被记到所选账套名下），留到报名单那一拍；一本都没读到、整遍扫描
-            # 就失败的照旧答失败，不让网页一直等。扫到一半、还一本都没读到的也是等：报「一本都没有」会清掉服务端原有的名单
+            # 等着的时候来的读取请求也先不读、不答（答了要带名单，目录还会被记到所选账套名下），留到报名单那一拍；连半份都没有、整遍扫描
+            # 就失败的照旧答失败，不让网页一直等。扫到一半、还一本都没读到的也是等，出错也不答：报「一本都没有」会清掉服务端原有的名单
             early = bool(state.get("sets_short")) if known_sets else not state.get("sets_scanned") or bool(state.get("sets_half"))
-            if early and not (refresh_scope == "endpoint" and refresh_error and not known_sets):
+            if early and not (refresh_scope == "endpoint" and refresh_error and not known_sets and not state.get("sets_half")):
                 refresh_request_id = refresh_scope = refresh_account_set = refresh_error = ""
             sets = known_sets or []
             accts = known_accts or []

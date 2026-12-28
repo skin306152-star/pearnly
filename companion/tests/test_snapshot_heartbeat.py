@@ -217,6 +217,18 @@ def test_a_half_that_has_nothing_yet_is_not_an_empty_list(monkeypatch):
     assert _beats(monkeypatch, {}, [{"roots_read": []}])[0] == [[]]   # 扫完了、确实一本都没有：照报
 
 
+def test_a_read_that_fails_after_an_empty_half_does_not_send_the_empty_list(monkeypatch):
+    """半份还是空的，这时点「重新读取」又整遍出错或超时：答失败要带名单，带出去的就是空名单。留到扫完那一拍再答。"""
+    asked = {"now": ("", "", "")}
+    monkeypatch.setattr(worker.projection_refresh, "command", lambda state: asked["now"])
+    state = {}
+    assert _beats(monkeypatch, state, [{"roots_read": [], "partial": True}])[0] == [None]
+    asked["now"] = ("R-1", "endpoint", "")
+    listed, sent = _beats(monkeypatch, state, [None, {"roots_read": [A, B]}], errors=("ERR_MASTER_SCAN_FAILED",))
+    assert listed == [None, [A, B]]
+    assert [report["master_refresh_request_id"] for report in sent] == [None, "R-1"]
+
+
 def test_the_wait_starts_when_there_is_something_to_report(monkeypatch):
     """接入时服务器全关着：那段时间不算在等的四分钟里；换到新位置同样重新等。"""
     state = {}
