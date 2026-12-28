@@ -207,6 +207,19 @@ class Render(Fixture):
         self.assertEqual(backend.records[-1][2], [{"key": PARTY_KEY, "value": "CUS-0001"}])  # 交的仍是记录号
         self.assertEqual(done["finished"][0]["answers"][0]["value_label"], "ก012 Somchai")
 
+    def test_a_typed_customer_code_is_searched_not_taken_as_the_only_button(self):
+        """代码审查 12-28（D-199）：题上只有按历史推荐的那一个按钮（没编号）、请人打编码，打「001」原来选中的是推荐的那个，还按账套记住。"""
+        usual = {"code": "U-1", "name": "Usual", "hint": True}
+        rows = [{"code": "001", "name": "Somchai"}, {"code": "1", "name": "Somsri"}]
+        for name, typed in (("Usual", "001"), ("Usual", "1"), ("A name far too long for a LINE button", "001")):
+            backend = Backend({"d1": [{**PARTY, "options": [{**usual, "name": name}]}]}, parties=rows)
+            self.payload = {}
+            self.start(backend)
+            self.assertIn("Som", self.type(backend, typed)["messages"][0]["text"], (name, typed))
+            self.assertFalse(backend.records, (name, typed))
+        self.type(backend, "1")  # 搜出来的列表带编号：打 1 就是第一个
+        self.assertEqual(backend.records[-1][2][0]["value"], "001")
+
     def test_a_listed_choice_shows_its_reference_and_is_found_by_it(self):
         rows = [{"code": f"CUS-{i:04d}", "ref": f"ก{i:03d}", "name": "Somchai"} for i in range(1, 3)]
         message = self.start(Backend({"d1": [{**PARTY, "search": "", "options": rows}]}))["messages"][0]
@@ -803,8 +816,8 @@ class RecommendedByHistory(unittest.TestCase):
         """D-199：散客记到哪个客户档，按 Express 历史推荐的排第一，题下写明依据；按钮要人点。"""
         from pearnly_core.write_precheck import line_ask
 
-        question = {"kind": "party", "options": [{"code": "U-1", "name": "Usual", "hint": True}, {"code": "C-1", "name": "A"}]}
-        with mock.patch.object(line_ask, "_say", lambda backend, key, params=None: "WHY" if key == "guide.why.history" else ""):
+        question = {"kind": "party", "options": [{"code": "U-1", "name": "Usual", "hint": True, "note": "WHY"}, {"code": "C-1", "name": "A"}]}
+        with mock.patch.object(line_ask, "_say", lambda backend, key, params=None: ""):
             self.assertEqual(line_ask._detail(question, None), "U-1 Usual · WHY")
             self.assertEqual(line_ask._detail({**question, "options": question["options"][1:]}, None), "")
 

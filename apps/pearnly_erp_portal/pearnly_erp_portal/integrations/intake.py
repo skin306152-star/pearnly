@@ -457,6 +457,7 @@ def run(intake, line_user_id, reply_token="", filename=""):
         from pearnly_core.transaction import conflicts
 
         try:
+            walk_in.claim_ahead(doc, [result, *extras])
             cards = conflicts.retried(_keep_result, doc.name, result, extras, line_user_id)
         except (conflicts.Exhausted, conflicts.RollbackFailed):
             # 用尽：结果在检查点里，按队列稍后再来，重跑直接取回记上（不再识别、不再扣费）
@@ -624,6 +625,10 @@ def build_payload(doc, result=None) -> dict:
     return {**payload, "department": result[DEPARTMENT]} if DEPARTMENT in result else payload
 
 
+def _walk_in_customer(party):
+    return walk_in.cash_customer(party)  # 下面的函数里 ``walk_in`` 是局部变量
+
+
 def _build_payload(doc, result) -> dict:
     if doc.get("amends"):
         # CC 里「修改」采购单（作废重开）：原单的网页表单等价载荷，只覆盖复核卡上改过的格（`purchasing.amendment`）
@@ -731,8 +736,13 @@ def _build_payload(doc, result) -> dict:
     elif payload.get("doc_date"):
         # 定·09-25：已付的付款日期取单据日期（网页端表单默认是今天，这里预先填好）。
         payload["payment_date"] = payload["doc_date"]
+    cash = _walk_in_customer(party) if party else None
     if party:
         payload["customer"] = party
+        if cash:
+            # 选的是现金客户：同点「散客」，不用票面买方信息（代码审查 12-28：原来把票面那家公司的名称、地址写到现金客户的单上）
+            payload.pop("address", None)
+            payload.update(buyer_name=cash["customer_name"], party_type=cash["party_type"])
     elif fallback:
         # 散客：不建客户档案，不用票面买方信息。
         payload.pop("address", None)
@@ -1213,6 +1223,7 @@ def run_chat(intake):
         from pearnly_core.transaction import conflicts
 
         try:
+            walk_in.claim_ahead(doc, [result, *extras])
             records = conflicts.retried(_keep_result, doc.name, result, extras)
         except (conflicts.Exhausted, conflicts.RollbackFailed):
             raise Deferred("conflict") from None  # 结果在检查点里：重跑直接取回记上，不再识别、不再扣费

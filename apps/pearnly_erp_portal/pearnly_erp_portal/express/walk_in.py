@@ -44,7 +44,22 @@ def _placeholder() -> str:
 
 
 def _candidates(book) -> tuple:
-    """``(名称明确、要人点的那几行, 还有没有只是名称像的)``。"""
+    """``(名称明确、要人点的那几行, 还有没有只是名称像的)``。同一请求里同一份资料只算一次：LINE 一条消息要问好几遍，大账套每遍都要解开整份主档。"""
+    from pearnly_erp_portal.express import facts
+
+    stamp = facts.saved_at(book["key"]) if book and book.get("key") else None
+    if stamp is None:
+        return _worked_out(book)
+    seen = getattr(frappe.local, "erp_walk_in_seen", None)
+    if seen is None:
+        seen = frappe.local.erp_walk_in_seen = {}
+    key = (book["key"], stamp, _placeholder())
+    if key not in seen:
+        seen[key] = _worked_out(book)
+    return seen[key]
+
+
+def _worked_out(book) -> tuple:
     from pearnly_erp_portal.express import facts
 
     data = _data(book)
@@ -69,9 +84,24 @@ def options(company, book, label) -> list:
 
 
 def picked(value, book) -> str:
-    """答的是不是这本账套此刻的一个现金客户：是就回它的编码。同一批里前一张刚记住的也认（所以不看记没记过）。"""
+    """答的是不是这本账套此刻的一个现金客户（名称明确的）：是就回它的编码。同一批里前一张刚记住的也认；出卡以后账套里又多了一个、不用再挑了的
+    也认——人点的就是它。"""
+    from pearnly_erp_portal.express import facts
+
     code = str(value or "")[len(PREFIX):] if str(value or "").startswith(PREFIX) else ""
-    return code if code and any(row["code"] == code for row in _candidates(book)[0]) else ""
+    if not code or any(row["code"] == code for row in _candidates(book)[0]):
+        return code
+    data = _data(book)
+    rows = facts.reported(data).get("reported_customers") if data else None
+    return code if any(str(row.get("code") or "") == code and choice_rules.named_walk_in(row) for row in rows or ()) else ""
+
+
+def cash_customer(party) -> dict | None:
+    """这个 ERP 客户档就是账套的一个现金客户（名称明确的）→ ``{customer_name, party_type}``；是具体一家的回 None。"""
+    row = frappe.db.get_value("ERP Customer", party, ["customer_name", "party_type", "express_code"], as_dict=True) if party else None
+    if not row or not row.express_code or not choice_rules.named_walk_in({"code": row.express_code, "name": row.customer_name}):
+        return None
+    return {"customer_name": row.customer_name, "party_type": row.party_type or "person"}
 
 
 def _values(company, book, code) -> dict | None:
@@ -93,6 +123,33 @@ def assumed(company, code, book) -> tuple:
     values = _values(company, book, code)
     found = masters._claimed(masters.CUSTOMER, company, code, values) if values else None
     return (found, None) if found else (FALLBACK, values)
+
+
+def claim_ahead(doc, results) -> None:
+    """识别完、记结果之前：LINE 上传前点了现金客户的，先把要用的客户档认领好并提交。几张照片同时识别时，记结果那段一个事务里要做很多事，认领了
+    迟迟不提交，别的几张看不到，会各建一条同编码的客户（代码审查 12-28）。锁到提交以后才放，取锁后重开读视图。记不成的不在这里报，照旧由
+    :func:`settle_intake` 定。"""
+    if not str(getattr(doc, "party", "") or "").startswith(PREFIX):
+        return
+    from redis.exceptions import LockError
+
+    from pearnly_core.execution import state as pearnly_state
+    from pearnly_erp_portal.express import masters
+    from pearnly_erp_portal.integrations import line_items
+
+    store = pearnly_state.store()
+    try:
+        with store.lock(store.make_key(f"erp_walk_in_claim:{doc.company}:{doc.party}"), timeout=60, blocking_timeout=30):
+            frappe.db.commit()
+            for result in results:
+                book = line_items._book(doc, result)
+                code = picked(doc.party, book)
+                values = _values(doc.company, book, code) if code else None
+                if values:
+                    masters.claim(masters.CUSTOMER, doc.company, book, values)  # loop-query: 一个文件里几张票，一般同一本账套
+            frappe.db.commit()
+    except LockError:
+        pass
 
 
 def settle_intake(doc, result) -> None:
@@ -117,9 +174,10 @@ def settle(company, value, book) -> str:
     if not customer:
         return ""
     whole = choice_rules.walk_in_subject(book["key"])
-    if whole not in _ANSWERED.get() and not choices.chosen(company, choices.PARTY, whole):
-        choices.remember(company, choices.PARTY, whole, code)
+    if whole not in _ANSWERED.get() and any(row["code"] == code for row in _candidates(book)[0]) \
+            and not choices.chosen(company, choices.PARTY, whole):
+        choices.remember(company, choices.PARTY, whole, code, str(values.get("customer_name") or ""))
     return customer
 
 
-__all__ = ["FALLBACK", "PREFIX", "answering", "assumed", "options", "picked", "settle", "settle_intake"]
+__all__ = ["FALLBACK", "PREFIX", "answering", "assumed", "cash_customer", "claim_ahead", "options", "picked", "settle", "settle_intake"]

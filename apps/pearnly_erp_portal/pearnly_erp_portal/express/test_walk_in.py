@@ -161,6 +161,54 @@ class WalkIn(Base):
             self.assertEqual(self.doc.party, party)
         self.db.set_value.assert_not_called()
 
+    def test_the_customer_is_claimed_and_committed_before_the_results_are_kept(self):
+        """代码审查 12-28：一次传几张、几路同时识别，认领在记结果的长事务里，别的几路看不到，各建一条同编码的客户。"""
+        import contextlib
+        from types import SimpleNamespace
+
+        steps = []
+
+        @contextlib.contextmanager
+        def lock(key, **_):
+            steps.append(("lock", key))
+            yield
+            steps.append("free")
+
+        store = SimpleNamespace(make_key=lambda key: key, lock=lock)
+        self.db.commit = lambda: steps.append("commit")
+        with patch("pearnly_core.execution.state.store", return_value=store), \
+                patch.object(masters, "claim", side_effect=lambda *a: steps.append(("claim", a[3]["express_code"])) or "CUS"):
+            self.doc.party = "@any:K-2"
+            walk_in.claim_ahead(self.doc, [FACE, FACE])
+            self.assertEqual(steps, [("lock", "erp_walk_in_claim:CO-1:@any:K-2"), "commit", ("claim", "K-2"), ("claim", "K-2"), "commit", "free"])
+            self.assertEqual((self.doc.party, self.kept), ("@any:K-2", {}))  # 只认领，记哪个档仍由记结果那一步定
+            for party in ("@any", "@doc", "CUS-1"):
+                self.doc.party = party
+                walk_in.claim_ahead(self.doc, [FACE])
+        self.assertEqual(len(steps), 6)
+
+    def test_a_cash_customer_picked_drops_the_buyer_printed_on_the_ticket(self):
+        """代码审查 12-28：上传前点了现金客户，票上印着一家公司：单上原来写着那家的名称、地址，挂的却是现金客户。同点「散客」，不用票面买方。"""
+        from pearnly_erp_portal.integrations import intake
+
+        rows = {"CUS-K": frappe._dict(customer_name="ขายสด", party_type="person", express_code="K-1"),
+                "CUS-R": frappe._dict(customer_name="บริษัท เงินสดทันใจ จำกัด", party_type="company", express_code="A-1"),
+                "CUS-N": frappe._dict(customer_name="ขายสด", party_type="person", express_code=None)}
+        face = {**FACE, "buyer_name": "บริษัท ก จำกัด", "address": "1 ถนน"}
+        self.doc.result = json.dumps(face)
+        with patch.object(self.db, "get_value", side_effect=lambda doctype, name, *a, **k: rows.get(name), create=True), \
+                patch.object(intake, "_ticket_units", side_effect=lambda lines, company: lines), patch.object(intake, "_file_name", return_value=""), \
+                patch.object(intake, "_place", return_value={}), patch.object(intake.line_items, "received", return_value=None):
+            for party, buyer, address in (("CUS-K", "ขายสด", None), ("CUS-R", "บริษัท ก จำกัด", "1 ถนน"), ("CUS-N", "บริษัท ก จำกัด", "1 ถนน")):
+                self.doc.party = party
+                payload = intake._build_payload(self.doc, face)
+                self.assertEqual((payload["customer"], payload["buyer_name"], payload.get("address")), (party, buyer, address))
+
+    def test_a_tapped_cash_customer_still_counts_when_nothing_is_left_to_choose(self):
+        """代码审查 12-28：出卡以后账套里多了编码「เงินสด」、不用再挑了，原来整张卡「请求无效」。点的就是它，照记这张；散客记到哪不改。"""
+        self.customers = [*TWO, {"code": "เงินสด", "name": "เงินสด"}]
+        self.assertEqual((self.answer("@any:K-1"), self.kept), ("CUS-K-1", {}))
+
     def test_an_answer_handed_in_with_an_operator_batch_wins_too(self):
         with patch.object(operator, "_submit", side_effect=lambda *args: walk_in._ANSWERED.get()):
             self.assertEqual(operator.submit("CO-1", [], {}, "", {"I:LI-2": [{"subject": SUBJECT, "value": "K-2"}]}), {SUBJECT})

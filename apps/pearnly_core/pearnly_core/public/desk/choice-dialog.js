@@ -87,7 +87,8 @@
 			const first = item.options.filter(row => !MARKER.test(row.code));
 			const actions = item.options.filter(row => MARKER.test(row.code));
 			let token = item.choice_token;
-			const page = txt => p.call(PAGES, {token, txt}, "POST");
+			// 推荐那一项的名称后面带着依据：在它上面改几个字再找时，依据那一段不拿去搜（代码审查 12-28）
+			const page = txt => p.call(PAGES, {token, txt: String(txt || "").replace(` · ${__("guide.why.history")}`, "")}, "POST");
 			const search_rows = async txt => {
 				let found = await page(txt);
 				if (found?.expired) {
