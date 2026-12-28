@@ -3426,10 +3426,10 @@ class PageTests(unittest.TestCase):
         # 一份附件最多多大（11-10）：服务端给的数，过 int 只能渲染成数字
         self.assertEqual(re.findall(r"\{\{\s*(\w+)\s*\|\s*int\s*\}\}", html), ["upload_max_bytes"])
         # 附件收哪些类型（11-12）：服务端给的清单，过 tojson 只能渲染成 JSON
-        # 附件类型清单、CC 入口的地址（用户菜单「切换账号」，12-24）：过 tojson 只能渲染成 JSON
-        self.assertEqual(re.findall(r"\{\{\s*(\w+)\s*\|\s*tojson\s*\}\}", html), ["entry_url", "upload_extensions"])
+        # 附件类型清单、CC 入口的地址（用户菜单「切换账号」，12-24）、代录做不做云端 Express（12-28）：过 tojson 只能渲染成 JSON
+        self.assertEqual(re.findall(r"\{\{\s*(\w+)\s*\|\s*tojson\s*\}\}", html), ["entry_url", "upload_extensions", "cloud_operator"])
         # 还有两处是带指纹的脚本地址（hooks.jinja 的 versioned_asset）：报错回传（2026-10-25）、共用读码器（远程控制扫码，12-27）
-        self.assertEqual(html.count("{{"), 7)
+        self.assertEqual(html.count("{{"), 8)
         self.assertIn("{{ versioned_asset('pearnly_core', 'scan/reader.js') }}", html)
         self.assertIn("{{ versioned_asset('pearnly_core', 'desk/errors.js') }}", html)
         self.assertNotIn("{%", html)
