@@ -241,3 +241,17 @@ def test_a_root_that_drops_out_later_stands_on_the_last_list(monkeypatch):
     before = [{"root": root, "path": root + r"\TEST", "name": "old", "writable": True, "uid": root} for root in (A, B)]
     listed, _sent = _beats(monkeypatch, {"reported_account_sets": before}, [{"roots_read": [A], **GAP}])
     assert [sorted(rows) for rows in listed] == [[A, B]]
+
+
+@pytest.mark.parametrize("scope", ["endpoint", "account_set"])
+def test_a_read_answered_while_the_servers_are_off_does_not_let_the_next_half_out(monkeypatch, scope):
+    """服务器关着时来的读取请求当拍就答；服务器回来先出半份，仍只说「没变」，扫完整份报。"""
+    asked = {"now": ("R-1", scope, "K" if scope == "account_set" else "")}
+    monkeypatch.setattr(worker.projection_refresh, "command", lambda state: asked["now"])
+    monkeypatch.setattr(worker.projection_refresh, "collect_account", lambda *a, **k: (None, None, 0.0, "ERR_ACCOUNT_SET_UNAVAILABLE", False))
+    state = {}
+    _listed, sent = _beats(monkeypatch, state, [{"roots_read": [], "unread_roots": [A, B]}])
+    assert sent[0]["master_refresh_request_id"] == "R-1"
+    asked["now"] = ("", "", "")
+    listed, _sent = _beats(monkeypatch, state, [{"roots_read": [A], "partial": True}, {"roots_read": [A, B]}])
+    assert listed == [None, [A, B]]
