@@ -1370,6 +1370,34 @@ class DroppedTicket(Precheck):
             with self.assertRaises(frappe.ValidationError):
                 self.operator.remember_intake("CO-1", row, [{**answer, "value": "C1"}])   # 与记下的不同：照旧拒
 
+    def test_where_walk_in_sales_go_is_not_asked_while_the_ticket_itself_has_no_customer(self):
+        # 12-28 独立审查：没读到客户的销售票，账本那边按「空客户」推出「散客记到哪个档」，和这张自己的「选客户」同名同时出；
+        # 选了就按账套长期记成散客档，以后的散客票都写到那个客户
+        flow = types.SimpleNamespace(FROM_DOCUMENT="@doc", FALLBACK="@any")
+        own = {"kind": "party", "subject": "erp-intake:LI-1:customer", "options": [{"code": "@any"}]}
+        warehouse = {"kind": "location", "subject": "erp-intake:LI-1:warehouse", "options": [{"code": "WH-1"}]}
+        walkin = {"kind": "party", "subject": "sales|walkin|BK", "options": [{"code": "C1", "name": "A"}]}
+        account = {"kind": "account", "subject": "revenue"}
+        chat = types.SimpleNamespace(DOCTYPE="ERP LINE Intake")
+        tried = []
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.line_flow": flow, "pearnly_erp_portal.integrations.intake": chat}), \
+                mock.patch("pearnly_erp_portal.integrations.line_flow", flow, create=True), \
+                mock.patch("pearnly_erp_portal.integrations.intake", chat, create=True), \
+                mock.patch.object(self.operator, "intake_payload", lambda doc: {}), \
+                mock.patch.object(frappe, "get_doc", lambda doctype, name: types.SimpleNamespace(name=name, direction="sales", party="@doc"), create=True), \
+                mock.patch.object(self.operator, "assume_on", lambda company, doc, answers: tried.append([a["subject"] for a in answers]) or (None, set(), set())), \
+                mock.patch.object(self.precheck, "collect_form", lambda *a: {"items": [walkin, account], "result": {}}):
+            def items(party, asked):
+                doc = types.SimpleNamespace(name="LI-1", direction="sales", party=party)
+                return [item["subject"] for item in self.operator.intake_found("CO-1", doc, asked)["items"]]
+
+            self.assertEqual(items("@doc", [own, warehouse]), ["revenue"])                        # 自己的客户还没选
+            self.assertEqual(items("@any", [own, warehouse]), ["sales|walkin|BK", "revenue"])     # 人点了「散客」：这时才问
+            self.assertEqual(items("@doc", [warehouse]), ["sales|walkin|BK", "revenue"])          # 本来就不问客户的收据：照旧
+            early = self.operator.early_items("CO-1", "LI-1", [own, warehouse])
+        self.assertEqual([item["subject"] for item in early], ["revenue"])
+        self.assertEqual(tried, [["erp-intake:LI-1:warehouse"]])                                  # 不替人把客户试成「散客」
+
     def test_an_express_question_made_moot_by_an_own_answer_on_the_same_card_is_skipped(self):
         # 12-04 真机：手工新建采购的新物料行，同一张卡答「只记账」（记录自己的题）又答了这一行的 Express 物料对应——写回后
         # 那一行不再要对应，这一题跳过，不整批回「没有记下」；别的照旧交 `precheck.save` 核

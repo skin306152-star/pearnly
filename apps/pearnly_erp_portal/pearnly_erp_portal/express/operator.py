@@ -637,14 +637,29 @@ def intake_found(company, doc, asked, given=None):
     doctype = push.PURCHASE if doc.direction == "purchase" else push.SALES
     try:
         if not (given or {}).get(ticket_units.KIND):
-            return write_precheck.collect_form(doctype, intake_payload(doc), company, given)
+            return _customer_first(doc, asked, write_precheck.collect_form(doctype, intake_payload(doc), company, given))
         with choices.assuming(company, given):  # 单位的暂答决定行上写哪个单位、带不带换算：拼单据时就要当作答过
-            return write_precheck.collect_form(doctype, intake_payload(doc), company, given)
+            return _customer_first(doc, asked, write_precheck.collect_form(doctype, intake_payload(doc), company, given))
     except frappe.ValidationError:
         if not any(item.get("kind") in ("item", "location") for item in asked):
             raise
         frappe.clear_messages()
         return None
+
+
+def _own_customer_asked(item) -> bool:
+    return item.get("kind") == "party" and str(item.get("subject") or "").startswith(INTAKE_SUBJECT)
+
+
+def _customer_first(doc, asked, found) -> dict:
+    """没读到客户的票，这张自己的「选客户」还没答（卡上也没暂答）时，账本那边的对方题不出、也不认：那是按「空客户」推出来的
+    「散客记到哪个客户档」，答案按这本账套长期记住；人以为在选这张票的客户，选了就把以后的散客票都写到那个客户（12-28 独立审查）。
+    选了客户、或由人点「散客」以后再按它判。"""
+    from pearnly_erp_portal.integrations import line_flow
+
+    if not any(_own_customer_asked(item) for item in asked) or getattr(doc, "party", "") not in ("", None, line_flow.FROM_DOCUMENT):
+        return found
+    return {**found, "items": [item for item in found.get("items") or () if item.get("kind") != "party"]}
 
 
 def _whatever_is_answered(item) -> bool:
@@ -671,6 +686,8 @@ def early_found(company, name, asked, rest=()) -> dict:
     trial = frappe.get_doc(chat_intake.DOCTYPE, name)
     answers = [dict(answer) for answer in rest]
     for item in asked:
+        if _own_customer_asked(item):
+            continue  # 客户不替人试：第一个选项是「散客」，会推出「散客记到哪个档」（:func:`_customer_first`）
         value = item.get("value") or next((str(row["code"]) for row in item.get("options") or () if row.get("code")), "")
         if value:
             answers.append({"kind": item.get("kind"), "subject": item.get("subject"), "value": value})
