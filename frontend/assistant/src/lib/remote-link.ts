@@ -36,12 +36,14 @@ export interface RemoteLink {
   rename: (from: string, to: string) => Promise<void>;
   remove: (path: string, folder: boolean) => Promise<void>;
   /** 传一段给电脑：写到 `total` 电脑才改成正式名字（之前是旁边的半截文件，PART）。`progress` 是电脑已写下的位置。 */
-  sendPiece: (id: string, path: string, piece: Blob, offset: number, total: number, progress: (at: number) => void) => Promise<void>;
+  sendPiece: (id: string, path: string, piece: Blob, offset: number, total: number, progress: (at: number) => void, /** 前面还有没写完的段 */ behind?: boolean) => Promise<void>;
   /** 从 `offset` 起取一段（最多 `max` 字节，按顺序交给 `data`），回电脑上这个文件此刻多大。 */
   takePiece: (id: string, path: string, offset: number, max: number, data: (bytes: Uint8Array<ArrayBuffer>) => void) => Promise<number>;
   stopTransfer: (id: string) => void;
   /** 一段多大合适：直连着是小段，文件也走直连（被控组件 companion/remote-host/direct_files.rs）；走中转用大段。 */
-  pieceSize: () => number;
+  pieceSize: (quick?: boolean) => number;
+  /** 此刻走着直连。 */
+  direct: () => boolean;
   /** 电脑上这一项此刻是什么；没有是 null。 */
   stat: (path: string) => Promise<Entry | null>;
   terminal: (cols: number, rows: number, output: (data: Uint8Array) => void, closed: (lost: boolean) => void) => Promise<TerminalPipe>;
@@ -75,6 +77,8 @@ const PIECE_STALL_MS = 45_000, DIRECT_STALL_MS = 12_000;
 // 每 2 秒问一次对方；这么久什么都没收到就是断了，不等系统报（切网络时系统要一两分钟才报）
 const SILENT_MS = 10_000;
 const RELAY_PIECE = 4 * 1024 * 1024, DIRECT_PIECE = 128 * 1024;
+/** 线路快的时候直连一段这么大：组件一段最多收这么多（companion/remote-host/direct_files.rs 的 MAX_PIECE）。 */
+const DIRECT_BIG = 256 * 1024;
 /** 直连的一小段夹在终端数据里送，用这个保留的终端号。 */
 const DIRECT_TERM = 0xffffffff;
 /** 走着中转时隔多久再试直连：前几次密一些，之后一分钟一次。 */
@@ -123,6 +127,8 @@ function readPiece(data: Uint8Array<ArrayBuffer>): { id: string; total: number; 
 export class RemoteFailure extends Error {}
 /** 连接断了，这件没做完。 */
 export class LinkLost extends Error {}
+/** 前面还有没写完的段，这时直连断了、只剩中转：这一段先不送，等前面的写完。 */
+export class NotYet extends RemoteFailure {}
 /** 选好以后手机上那个文件又变了、挪走了：浏览器不再让读。 */
 export const phoneFileChanged = (error: unknown) => error instanceof DOMException && /^Not(Readable|Found)Error$/.test(error.name);
 /** 不是电脑说的原因、也不是断线、也不是手机上的文件变了：是我们自己出错，要回传。 */
@@ -304,6 +310,8 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
       waiting.set(id, { done, timer: setTimeout(() => (waiting.delete(id), done({ ok: false })), FS_TIMEOUT_MS) });
       client.sendControl({ type: "fs_req", req_id: id, ...payload });
     });
+  /** 小段此刻真的能走直连：通道已经在关、状态还没更新的那一下，`sendControl` 会悄悄改走中转，那里流量按量计。 */
+  const openNow = () => direct && client.directOpen();
   /** 一段的收发：按编号听电脑说到哪了，久没动静当失败。 */
   const transfer = (
     listeners: Map<string, (event: Control) => void>, id: string,
@@ -405,22 +413,26 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     makeFolder: async (path) => void (await ask({ op: "mkdir", path })),
     rename: async (from_path, to_path) => void (await ask({ op: "rename", from_path, to_path })),
     remove: async (path, recursive) => void (await ask({ op: "delete", path, recursive })),
-    sendPiece: async (id, path, piece, offset, total, progress) => {
+    sendPiece: async (id, path, piece, offset, total, progress, behind = false) => {
       const bytes = new Uint8Array(await piece.arrayBuffer());
       if (over) throw new LinkLost();
+      // 走中转的那种写法不核前面齐不齐，会在文件中间留洞：前面还有没写完的，就不许改走中转
+      const straight = openNow() && bytes.length <= DIRECT_BIG;
+      if (behind && !straight) throw new NotYet("");
       await transfer(uploads, id, (event, finish, fail) => {
         if (event.state === 0) finish();
         else if (event.state === 1 || event.state === 2) progress(Number(event.transferred_bytes ?? offset));
         else fail(transferError(event));
       }, (fail) => {
-        if (direct && bytes.length <= DIRECT_PIECE) return client.sendControl({ type: "term_data", term_id: DIRECT_TERM, data_b64: toText(writePiece(id, path, offset, total, bytes)) });
+        if (straight) return client.sendControl({ type: "term_data", term_id: DIRECT_TERM, data_b64: toText(writePiece(id, path, offset, total, bytes)) });
         void client.sendFileTransfer(id, path, bytes, offset, total).catch((error: unknown) => {
         if (!over) reportCaught(error, "remote");
         fail(over ? new LinkLost() : new RemoteFailure(""));
       });
       });
     },
-    pieceSize: () => (direct ? DIRECT_PIECE : RELAY_PIECE),
+    pieceSize: (quick = false) => (!openNow() ? RELAY_PIECE : quick ? DIRECT_BIG : DIRECT_PIECE),
+    direct: openNow,
     takePiece: async (id, path, offset, max_bytes, data) => {
       if (over) throw new LinkLost();
       let total = 0;

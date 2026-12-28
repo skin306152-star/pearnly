@@ -4,14 +4,45 @@
 // 上传在电脑上先写成旁边的半截文件，写齐才换成正式名字，所以替换原文件时不会把它写坏一半。
 import { rc, t } from "@/i18n";
 import { reportCaught } from "./caught";
-import { type Entry, LinkLost, PART, phoneFileChanged, RemoteFailure, type RemoteLink, unexpected } from "./remote-link";
+import { type Entry, LinkLost, NotYet, PART, phoneFileChanged, RemoteFailure, type RemoteLink, unexpected } from "./remote-link";
 
 /** held：刚选好，还没问过电脑有没有同名的；asking：有同名的，等人定换不换。 */
 export type TransferState = "held" | "asking" | "waiting" | "moving" | "paused" | "failed" | "done";
 export type Transfer = { id: string; kind: "up" | "down"; name: string; path: string; size: number; done: number; state: TransferState; problem: string };
-type Job = Transfer & { file?: File; /** 问过没有同名的，或人说了换掉 */ cleared?: boolean; replacing?: boolean; parts: Blob[]; restarts: number; /** 电脑说过真大小了 */ sized?: boolean; piece: string; stopped: boolean; onDone?: (replaced: boolean) => void; saved?: Blob };
+type Job = Transfer & { file?: File; /** 问过没有同名的，或人说了换掉 */ cleared?: boolean; replacing?: boolean; parts: Blob[]; restarts: number; /** 电脑说过真大小了 */ sized?: boolean; /** 最后一段送过了 */ ending?: boolean; /** 还在路上的几段的编号 */ pieces: Set<string>; stopped: boolean; onDone?: (replaced: boolean) => void; saved?: Blob };
 
 const RESTARTS = 2;
+
+/** 在路上的一段：从哪开始、多长、什么时候送的。取回来的那边另记收到的字节与电脑说的总大小。 */
+type Flight = { id: string; at: number; size: number; since: number; /** 送过第二次了 */ again: boolean; chunks: Uint8Array<ArrayBuffer>[]; got: number; total: number; /** 到没到，没到是为什么；轮到它时才看 */ landed: Promise<PromiseSettledResult<void>> };
+
+/** 直连时同时有几段在路上。鼠标、键盘和文件走同一条通道，在路上的越多，操作越迟钝：看一段来回多久，快就多放一段，慢就少放。 */
+const LANES = 4;
+class Lanes {
+  /** 一段来回不到 `fast` 毫秒就多放，超过 `slow` 就少放。 */
+  constructor(private fast: number, private slow: number) {}
+  private many = 1;
+  private most = LANES;
+  /** 线路快：一段可以大一些。 */
+  quick = false;
+  open = (link: RemoteLink, flying: number) => !flying || (flying < this.many && link.direct());
+  landed(ms: number) {
+    if (ms < this.fast) {
+      this.quick = true;
+      this.many = Math.min(this.most, this.many + 1);
+    } else if (ms > this.slow) {
+      if (this.many === 1) this.quick = false;
+      this.many = Math.max(1, this.many - 1);
+    }
+  }
+  /** 电脑写得没有送得快，后一段抢了先：这条连接上少放一段。 */
+  early() {
+    this.most = Math.max(2, this.most - 1);
+    this.many = Math.min(this.many, this.most);
+  }
+}
+/** 组件说前面的还没写到这里（companion/remote-host/direct_files.rs）：这一段没写，等前面的写完再送就行。 */
+const tooEarly = (error: unknown) => error instanceof NotYet || (error instanceof RemoteFailure && error.message === "the partial file is too short");
 
 // Windows 的错误号 → 说哪一句（rc.fileFail 的键）
 const WINDOWS_ERRORS: Record<string, keyof typeof rc.fileFail> = { 2: "gone", 3: "gone", 5: "noAccess", 32: "inUse", 33: "inUse", 39: "noSpace", 80: "exists", 112: "noSpace", 145: "notEmpty", 183: "exists" };
@@ -42,8 +73,13 @@ export class Transfers {
   private link: RemoteLink | null = null;
   private running = false;
   private checking = false;
+  private lanes = this.fresh();
   private listeners = new Set<() => void>();
 
+  /** 往电脑送的和鼠标键盘挤一个方向，放得紧一些；取回来的只和画面挤。 */
+  private fresh() {
+    return { up: new Lanes(100, 200), down: new Lanes(200, 400) };
+  }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
@@ -55,6 +91,7 @@ export class Transfers {
   /** 连上了（或断了，给 null）。 */
   use(link: RemoteLink | null) {
     this.link = link;
+    this.lanes = this.fresh(); // 换了一条线路，从头试
     this.go();
   }
   upload(path: string, file: File, onDone: (replaced: boolean) => void) {
@@ -80,7 +117,7 @@ export class Transfers {
     if (!job) return;
     job.stopped = true;
     this.jobs = this.jobs.filter((one) => one !== job);
-    if (job.state === "moving") this.link?.stopTransfer(job.piece); // 正在传的那段停下以后由 run 清半截文件
+    if (job.state === "moving") job.pieces.forEach((id) => this.link?.stopTransfer(id)); // 正在传的那段停下以后由 run 清半截文件
     else if (job.state !== "done") this.clean(job);
     this.tell();
     void this.check();
@@ -91,7 +128,7 @@ export class Transfers {
   }
 
   private add(job: Pick<Job, "kind" | "name" | "path" | "size"> & Partial<Job>) {
-    this.jobs.push({ id: crypto.randomUUID(), done: 0, state: "waiting", problem: "", parts: [], restarts: 0, piece: "", stopped: false, ...job });
+    this.jobs.push({ id: crypto.randomUUID(), done: 0, state: "waiting", problem: "", parts: [], restarts: 0, pieces: new Set(), stopped: false, ...job });
     this.tell();
     this.go();
   }
@@ -184,54 +221,119 @@ export class Transfers {
     }
   }
 
-  private async send(job: Job, link: RemoteLink) {
-    let at = job.done;
-    // 接着传之前看一眼半截文件还在不在、够不够长；不够就从头，免得中间空一段
-    if (at && ((await link.stat(job.path + PART))?.size ?? 0) < at) at = 0;
+  /** 一段一段传，直连时几段同时在路上（一次一段的话，时间大半花在等回音上，D-224）。回音按次序认：前面的齐了才算后面的。
+   *  组件收到几段各写各的，后一段先轮到会说「前面还不够长」、什么也没写：等前面的写完再送一次。
+   *  送上去的第一段、最后一段单独走，旁边不许有别的：第一段清空上次留下的半截，最后一段把半截改成正式文件。和别的段抢了先，
+   *  就会往旧的半截里写，或把没写齐的改成正式文件。
+   *  `land` 收下一段；回 false 就此打住（后面几段作废）。 */
+  private async pour(job: Job, link: RemoteLink, from: number, fly: (piece: Flight, behind: boolean) => Promise<void>, land: (piece: Flight) => boolean) {
+    const flying: Flight[] = [], lanes = this.lanes[job.kind];
+    const launch = (piece: Flight, behind: boolean) => {
+      Object.assign(piece, { id: `${job.kind === "up" ? "up" : "dl"}-${crypto.randomUUID()}`, since: performance.now() });
+      job.pieces.add(piece.id);
+      piece.landed = Promise.allSettled([fly(piece, behind)]).then(([how]) => {
+        job.pieces.delete(piece.id);
+        return how;
+      });
+    };
+    let next = from, begun = false;
     try {
-      do {
-        const piece = job.file!.slice(at, at + link.pieceSize());
-        job.piece = `up-${crypto.randomUUID()}`;
-        await link.sendPiece(job.piece, job.path, piece, at, job.size, (done) => this.moved(job, done));
-        at += piece.size;
-        this.change(job.id, { done: at });
+      for (;;) {
+        // 空文件也要送一段
+        while ((next < job.size || !begun) && lanes.open(link, flying.length)) {
+          const whole = link.pieceSize(lanes.quick), rest = job.size - next;
+          if (job.kind === "up" && flying.length && (flying[0].at === 0 || rest <= whole)) break;
+          const piece: Flight = { id: "", at: next, size: rest > 0 || job.kind === "up" ? Math.min(whole, rest) : whole, since: 0, again: false, chunks: [], got: 0, total: 0, landed: Promise.resolve({ status: "fulfilled", value: undefined }) };
+          launch(piece, flying.length > 0);
+          flying.push(piece);
+          next += piece.size;
+          begun = true;
+        }
+        const first = flying[0];
+        if (!first) return;
+        const how = await first.landed;
+        if (how.status === "rejected") {
+          if (first.again || !tooEarly(how.reason) || job.stopped) throw how.reason;
+          if (!(how.reason instanceof NotYet)) lanes.early();
+          first.again = true;
+          launch(first, false);
+          continue;
+        }
+        flying.shift();
+        if (link.direct() && !first.again) lanes.landed(performance.now() - first.since);
+        if (!land(first)) return;
         if (job.stopped) throw new RemoteFailure("cancelled");
-      } while (at < job.size);
-    } catch (error) {
-      job.done = at; // 这一段没写齐：从这一段的开头重来
-      throw error;
+      }
+    } finally {
+      // 还在路上的等它们有个结果：不留下没人管的段，接着重传时不会和它们撞上
+      await Promise.all(flying.map((piece) => piece.landed));
     }
   }
 
+  private async send(job: Job, link: RemoteLink) {
+    // 接着传之前看一眼半截文件还在不在、够不够长；不够就从头，免得中间空一段。比记得的长：断的那一下有几段写好了、回音没到，
+    // 从它写到的地方接，不再送一遍（多半已经改走中转，流量按量计）
+    if (job.done) {
+      const kept = (await link.stat(job.path + PART))?.size ?? 0;
+      // 最后一段送过、半截没了、正式文件正好这么大：其实传完了，只是回音丢了
+      if (!kept && job.ending && (await link.stat(job.path))?.size === job.size) return;
+      if (kept < job.done) job.done = 0;
+      else if (kept < job.size) job.done = kept;
+    }
+    await this.pour(job, link, job.done,
+      (piece, behind) => (job.ending = piece.at + piece.size === job.size, link.sendPiece(piece.id, job.path, job.file!.slice(piece.at, piece.at + piece.size), piece.at, job.size, (done) => behind || this.moved(job, done), behind)),
+      (piece) => {
+        this.change(job.id, { done: piece.at + piece.size }); // 没写齐的不算：断了从这里接着
+        return true;
+      });
+  }
+
   private async fetch(job: Job, link: RemoteLink) {
+    /** 收到的都留着（交给浏览器放磁盘，不占内存），断了从这里接着。 */
+    const keep = (piece: Flight) => {
+      if (piece.chunks.length) job.parts.push(new Blob(piece.chunks));
+      if (job.parts.length > 64) job.parts = [new Blob(job.parts)];
+      job.done = piece.at + piece.got;
+      piece.chunks = [];
+    };
     for (;;) {
-      let chunks: Uint8Array<ArrayBuffer>[] = [];
-      job.piece = `dl-${crypto.randomUUID()}`;
-      let total: number;
+      /** 还没认收的几段，按次序；第一段总是紧接着已经收好的。要重新排时清空：迟到的数据不再算数。 */
+      let open: Flight[] = [];
+      let changed = false;
       try {
-        total = await link.takePiece(job.piece, job.path, job.done, link.pieceSize(), (bytes) => {
-          chunks.push(bytes);
-          this.moved(job, job.done + bytes.length);
+        await this.pour(job, link, job.done, async (piece) => {
+          open.push(piece);
+          piece.total = await link.takePiece(piece.id, job.path, piece.at, piece.size, (bytes) => {
+            piece.chunks.push(bytes);
+            piece.got += bytes.length;
+            if (open[0] === piece) this.moved(job, piece.at + piece.got);
+          });
+        }, (piece) => {
+          open.shift();
+          keep(piece);
+          if (job.stopped) return true;
+          const whole = piece.total === job.size && (piece.got >= piece.size || job.done >= job.size);
+          if (!whole) open = [];
+          if (piece.total !== job.size) {
+            // 电脑上的文件变了：前面取的作废，重新取；一直在变就算了
+            changed = !!job.sized || job.done > piece.total;
+            Object.assign(job, { size: piece.total, sized: true });
+            if (changed) {
+              if (++job.restarts > RESTARTS) throw new RemoteFailure("");
+              Object.assign(job, { parts: [], done: 0 });
+            }
+            return false;
+          }
+          job.sized = true;
+          if (whole) return true;
+          if (!piece.got && ++job.restarts > RESTARTS) throw new RemoteFailure("");
+          return false; // 给得比要的少：后面几段接不上，从这里重新排
         });
-      } finally {
-        // 收到的都留着（交给浏览器放磁盘，不占内存），断了从这里接着
-        if (chunks.length) job.parts.push(new Blob(chunks));
-        if (job.parts.length > 64) job.parts = [new Blob(job.parts)];
-        chunks = [];
+      } catch (error) {
+        if (open[0]) keep(open[0]);
+        throw error;
       }
-      if (job.stopped) throw new RemoteFailure("cancelled");
-      if (total !== job.size) {
-        // 电脑上的文件变了：前面取的作废，重新取；一直在变就算了
-        const changed = job.sized || job.done > total;
-        Object.assign(job, { size: total, sized: true });
-        if (changed) {
-          if (++job.restarts > RESTARTS) throw new RemoteFailure("");
-          Object.assign(job, { parts: [], done: 0 });
-          continue;
-        }
-      }
-      job.sized = true;
-      if (job.done >= job.size) {
+      if (!changed && job.done >= job.size) {
         job.saved = new Blob(job.parts);
         job.parts = [];
         save(job.saved, job.name);

@@ -15,6 +15,8 @@ declare module "@/vendor/openuu/transport.js" {
     connect(options: { ticket: string; pin: string; relayUrl: string; relayAuthToken: string }): Promise<{ helloAck: { os?: string } }>;
     sendControl(message: Record<string, unknown>): void;
     sendFileTransfer(id: string, path: string, bytes: Uint8Array, offset: number, total: number): Promise<void>;
+    /** 此刻 `sendControl` 真的会走直连；不是的话它改走中转。 */
+    directOpen(): boolean;
     /** 走着中转时再试一次直连。 */
     retryDirect(): void;
     /** 走中转、走直连各多少字节，升到直连几次。 */

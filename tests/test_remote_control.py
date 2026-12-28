@@ -434,6 +434,20 @@ class RemoteOnly(Base):
         self.assertEqual(service.register(KEY, "OFFICE-PC"), {"status": "removed"})
 
 
+class DirectPieces(unittest.TestCase):
+    def test_the_page_and_the_computer_agree_on_one_piece(self):
+        # D-224：页面一段多大、哪句话算「前面还没写到」，两头不一致就传不上去或白白报失败
+        root = pathlib.Path(__file__).resolve().parents[1]
+        host = (root / "companion/remote-host/direct_files.rs").read_text(encoding="utf-8")
+        link = (root / "frontend/assistant/src/lib/remote-link.ts").read_text(encoding="utf-8")
+        moves = (root / "frontend/assistant/src/lib/remote-transfers.ts").read_text(encoding="utf-8")
+        self.assertIn("pub const MAX_PIECE: u64 = 256 * 1024;", host)
+        self.assertIn("const DIRECT_BIG = 256 * 1024;", link)
+        for text in (host, moves):
+            self.assertIn('"the partial file is too short"', text)
+        self.assertIn('flying[0].at === 0 || rest <= whole', moves)  # 第一段、最后一段旁边不许有别的
+
+
 class PowerCommand(unittest.TestCase):
     def test_success_is_said_only_when_the_program_ends_with_zero(self):
         # D-221：`start /wait … && echo` 不看程序的退出码，没做成手机也写成功

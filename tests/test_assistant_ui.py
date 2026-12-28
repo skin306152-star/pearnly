@@ -790,7 +790,7 @@ import { Transfers } from "@/lib/remote-transfers";
 
 const disk = new Map<string, string>([["C:/old.pdf", "old"]]), folders = new Set(["C:/dir"]);
 const make = () => {
-  const l: any = { over: false, mute: 0, pieceSize: () => 4, remove: async () => {}, stopTransfer: () => {},
+  const l: any = { over: false, mute: 0, direct: () => false, pieceSize: () => 4, remove: async () => {}, stopTransfer: () => {},
     stat: async (path: string) => {
       if (l.over) throw new LinkLost();
       if (l.mute-- > 0) throw new RemoteFailure("");
@@ -838,6 +838,99 @@ q = new Transfers(); q.use(make()); pick("dir", "x"); await until(() => state("d
 
 // 问了没回音：再试两次，还不行才说失败、给重试
 const slow = make(); slow.mute = 3; q.use(slow); pick("s.txt", "s"); await until(() => state("s.txt").state === "failed"); q.retry(state("s.txt").id); await until(() => state("s.txt").state === "done");
+(globalThis as any).done();
+""", {
+            "@/lib/desktop": "export const isDesktopApp = () => false;",
+            "@/lib/remote": "export class ConnectError extends Error {}",
+            "@/lib/remote-view": "export const VIEW_STEPS = []; export const openView = async () => ({}); export class DesktopVideoDecoder {}",
+            "@/vendor/openuu/media.js": "export const probeHevcWebCodecsSupport = async () => false; export class WindowVideoDecoder {}",
+            "@/vendor/openuu/transport.js": "export class OpenUUHybridClient {}",
+        })
+
+    def test_remote_files_keep_several_pieces_on_the_way_without_spoiling_the_file(self):
+        # D-224：直连时几段同时在路上。组件收到几段各写各的、不排队：后一段抢先会被退回；第一段清空旧的半截，最后一段改成正式文件，
+        # 这两段旁边有别的就会把坏文件当成功。走中转的写法不核前面齐不齐，只能一次一段。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { LinkLost, NotYet, RemoteFailure } from "@/lib/remote-link";
+import { Transfers } from "@/lib/remote-transfers";
+
+(globalThis as any).document = { createElement: () => ({ click() {} }) };
+const saved: Blob[] = []; URL.createObjectURL = (b: any) => (saved.push(b), "blob:x"); URL.revokeObjectURL = () => {};
+const PART = ".cc-part", rest = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+let seed = 7; const dice = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+/** 照组件的写法：核长度、写、最后一段改名；每段等的时间忽长忽短。 */
+const computer = (direct: boolean, delay = () => dice() * 8) => {
+  const disk = new Map<string, string>(), l: any = { disk, over: false, isDirect: direct, now: 0, top: 0, seen: [] as string[], early: 0, direct: () => l.isDirect, stopTransfer: () => {}, remove: async (p: string) => void disk.delete(p),
+    pieceSize: (quick?: boolean) => (!l.isDirect ? 16 : quick ? 8 : 4), stat: async (p: string) => (disk.has(p) ? { is_dir: false, size: disk.get(p)!.length } : null),
+    sendPiece: async (_id: string, path: string, blob: Blob, at: number, total: number, _p: unknown, behind = false) => {
+      if (behind && !l.isDirect) throw new NotYet("");
+      l.now++; l.top = Math.max(l.top, l.now);
+      if (l.now > 1 && (at === 0 || at + blob.size === total)) l.seen.push("首尾旁边有别的");
+      try {
+        const body = await blob.text(); await rest(delay());
+        if (l.over) throw new LinkLost();
+        const have = at ? disk.get(path + PART) : "";
+        if (have === undefined) throw new RemoteFailure("open failed: os error 2");
+        if (have.length < at) { l.early++; throw new RemoteFailure("the partial file is too short"); }
+        disk.set(path + PART, have.slice(0, at) + body + have.slice(at + body.length));
+        if (at + body.length === total) { disk.set(path, disk.get(path + PART)!); disk.delete(path + PART); }
+      } finally { l.now--; }
+    },
+    takePiece: async (_id: string, path: string, at: number, max: number, data: (b: Uint8Array) => void) => {
+      l.now++; l.top = Math.max(l.top, l.now);
+      try { await rest(delay()); if (l.over) throw new LinkLost(); const all = disk.get(path)!; data(new TextEncoder().encode(all.slice(at, at + max))); return all.length; } finally { l.now--; }
+    } };
+  return l;
+};
+const over = async (q: Transfers) => { for (let i = 0; i < 2000; i++) { const j = q.list().at(-1)!; if (j.state === "done" || j.state === "failed") return j; await rest(2); } throw new Error("没完"); };
+const text = (n: number) => Array.from({ length: n }, () => String.fromCharCode(97 + Math.floor(dice() * 26))).join("");
+
+// 各种长短，电脑上还留着比它长的旧半截：传完一字不差，取回来也一字不差
+let l = computer(true); const q = new Transfers(); q.use(l);
+for (const n of [0, 1, 4, 5, 8, 12, 13, 60, 300]) {
+  const body = text(n), path = "C:/f" + n; l.disk.set(path + PART, "旧".repeat(n + 50));
+  q.upload(path, new File([body], "f" + n), () => {}); assert.equal((await over(q)).state, "done", "长 " + n); assert.equal(l.disk.get(path), body, "长 " + n); assert.ok(!l.disk.has(path + PART));
+  q.download(path, "f" + n, n); assert.equal((await over(q)).state, "done"); assert.equal(await saved.at(-1)!.text(), body);
+}
+assert.deepEqual(l.seen, []); assert.ok(l.top > 1 && l.top <= 4, "同时 " + l.top); assert.ok(l.early > 0, "没碰到抢先的，这一条没验到");
+
+// 传到一半断了：从写齐的地方接着，内容不坏
+const long = text(400); l = computer(true); q.use(l); q.upload("C:/cut", new File([long], "cut"), () => {}); await rest(60); l.over = true;
+for (let i = 0; i < 500 && q.list().at(-1)!.state !== "paused"; i++) await rest(2); const kept = q.list().at(-1)!.done; assert.ok(kept > 0 && kept < 400, "断在 " + kept);
+const back = computer(true); l.disk.forEach((v: string, k: string) => back.disk.set(k, v)); q.use(back); assert.equal((await over(q)).state, "done"); assert.equal(back.disk.get("C:/cut"), long);
+
+// 断的那一下，几段写好了、回音没到：接着传时从写到的地方接，每个字节在新的那条上只送一次
+l = computer(true); q.use(l); q.upload("C:/ack", new File([long], "ack"), () => {}); await rest(50); const ran = l.sendPiece; l.sendPiece = async (...a: any[]) => { await ran(...a); throw new LinkLost(); }; await rest(30);
+for (let i = 0; i < 500 && q.list().at(-1)!.state !== "paused"; i++) await rest(2); assert.ok(l.disk.get("C:/ack" + PART)!.length > q.list().at(-1)!.done, "没碰到丢了回音的");
+const relay = computer(false); l.disk.forEach((v: string, k: string) => relay.disk.set(k, v)); const from = relay.disk.get("C:/ack" + PART)!.length, put = relay.sendPiece; let bytes = 0; relay.sendPiece = (...a: any[]) => { bytes += a[2].size; return put(...a); };
+q.use(relay); assert.equal((await over(q)).state, "done"); assert.equal(relay.disk.get("C:/ack"), long); assert.equal(bytes, 400 - from);
+
+// 最后一段写好、改了名，回音丢了：算传完，不整份再送
+l = computer(true); q.use(l); const all = l.sendPiece; l.sendPiece = async (...a: any[]) => { await all(...a); if (a[3] + a[2].size === a[4]) throw new LinkLost(); }; q.upload("C:/end", new File([long], "end"), () => {});
+for (let i = 0; i < 500 && q.list().at(-1)!.state !== "paused"; i++) await rest(2); const late = computer(false); l.disk.forEach((v: string, k: string) => late.disk.set(k, v)); let more = 0; late.sendPiece = async () => { more++; };
+q.use(late); assert.equal((await over(q)).state, "done"); assert.equal(more, 0); assert.equal(late.disk.get("C:/end"), long);
+
+// 直连断了、只剩中转：后面的等前面写完，不留洞
+l = computer(true); q.use(l); q.upload("C:/drop", new File([long], "drop"), () => {}); await rest(60); l.isDirect = false; assert.equal((await over(q)).state, "done"); assert.equal(l.disk.get("C:/drop"), long);
+
+// 下到一半，电脑上的文件变大了；某一段给得比要的少；某一段一直给不出来、点了重试：都不缺不重
+for (const [name, odd] of [["grown", 0], ["short", 3], ["empty", 0]] as [string, number][]) {
+  l = computer(true); q.use(l); l.disk.set("C:/warm", text(200)); q.download("C:/warm", "warm", 200); await over(q); // 先放到几段同时
+  const body = text(300); l.disk.set("C:/" + name, body); const take = l.takePiece; let times = 0;
+  l.takePiece = async (id: string, path: string, at: number, max: number, data: any) => {
+    if (name === "empty" && at === 0 && times < 4) { times++; await rest(1); return body.length; }
+    return take(id, path, at, name === "short" && at > 100 && times++ < 3 ? odd : max, data);
+  };
+  q.download("C:/" + name, name, name === "grown" ? 250 : 300); let j = await over(q);
+  if (name === "empty") { assert.equal(j.state, "failed"); q.retry(j.id); await rest(1); j = await over(q); }
+  assert.equal(j.state, "done", name); assert.equal(await saved.at(-1)!.text(), body, name);
+}
+
+// 走中转：一次一段；线路慢：直连也一次一段，鼠标键盘不被挤住
+l = computer(false); q.use(l); q.upload("C:/relay", new File([long], "relay"), () => {}); assert.equal((await over(q)).state, "done"); assert.equal(l.top, 1);
+l = computer(true, () => 210); q.use(l); q.upload("C:/slow", new File([text(20)], "slow"), () => {}); assert.equal((await over(q)).state, "done"); assert.equal(l.top, 1);
 (globalThis as any).done();
 """, {
             "@/lib/desktop": "export const isDesktopApp = () => false;",
@@ -1013,6 +1106,33 @@ link.close();
             "@/vendor/openuu/media.js": "export const probeHevcWebCodecsSupport = async () => false; export class WindowVideoDecoder { close() {} }",
             "@/vendor/openuu/transport.js": """export class OpenUUHybridClient {
   constructor(events) { globalThis.hear = events.onControlEvent; } async connect() {} sendControl(one) { globalThis.sent.push(one); } close() {} retryDirect() {} }""",
+        })
+
+    def test_remote_file_pieces_never_slip_onto_the_relay_behind_others(self):
+        # D-224：中转流量按量计。直连的通道已经在关、状态还没更新的那一下，后面几段一个字节都不送；单独的一段照中转的写法送。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { NotYet, openLink } from "@/lib/remote-link";
+
+const g = globalThis as any; g.sent = []; g.relayed = [];
+const link = await openLink({ ticket: "", pin: "" } as any, { url: "", token: "" } as any, { onPicture() {}, onSize() {}, onRtt() {}, onLost() {} });
+g.dc.readyState = "open"; g.events.onTelemetry({ p2pActive: true, rttMs: 1 }); assert.equal(link.direct(), true); assert.equal(link.pieceSize(true), 256 * 1024);
+const piece = new Blob(["abc"]), told = (id: string) => g.events.onControlEvent({ type: "fs_transfer_progress", transfer_id: id, state: 0 });
+const go = async (id: string, behind: boolean) => { g.sent.length = g.relayed.length = 0; const p = link.sendPiece(id, "C:/a", piece, 3, 9, () => {}, behind).then(() => "ok", (e) => e); await new Promise((r) => setTimeout(r, 5)); const n = [g.sent.filter((o: any) => o.type === "term_data").length, g.relayed.length]; told(id); return [await p, ...n]; };
+assert.deepEqual(await go("a", true), ["ok", 1, 0]);
+g.dc.readyState = "closing"; assert.equal(link.direct(), false); assert.equal(link.pieceSize(true), 4 * 1024 * 1024);
+const [why, small, big] = await go("b", true); assert.ok(why instanceof NotYet); assert.deepEqual([small, big], [0, 0]);
+assert.deepEqual(await go("c", false), ["ok", 0, 1]);
+link.close(); g.done();
+""", {
+            "@/lib/desktop": "export const isDesktopApp = () => false;",
+            "@/lib/remote": "export class ConnectError extends Error {}",
+            "@/lib/remote-view": "export const VIEW_STEPS = []; export const openView = async () => ({}); export class DesktopVideoDecoder {}",
+            "@/vendor/openuu/media.js": "export const probeHevcWebCodecsSupport = async () => false; export class WindowVideoDecoder { close() {} }",
+            "@/vendor/openuu/transport.js": """export class OpenUUHybridClient {
+  constructor(events) { globalThis.events = events; globalThis.dc = { readyState: "connecting" }; } directOpen() { return globalThis.dc.readyState === "open"; } async connect() {} sendControl(one) { globalThis.sent.push(one); }
+  async sendFileTransfer(id) { globalThis.relayed.push(id); } close() {} retryDirect() {} }""",
         })
 
     def test_remote_typing_sends_while_the_word_is_still_being_composed(self):

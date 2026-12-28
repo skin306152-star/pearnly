@@ -661,6 +661,12 @@ export class OpenUUHybridClient {
     this.callbacks.onControlEvent?.(evt, source);
   }
 
+  // Pearnly: true only when sendControl would really use the direct link right now (the channel may already be closing
+  // while p2pActive has not caught up; sendControl would then use the relay, whose traffic is metered)
+  directOpen() {
+    return !!(this.p2pActive && this.dcCtrl && this.dcCtrl.readyState === "open");
+  }
+
   sendControl(cmdObj) {
     if (this.closed) return;
     const jsonStr = JSON.stringify(cmdObj);
