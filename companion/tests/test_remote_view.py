@@ -43,8 +43,9 @@ class Fake:
         return 2, 2, memoryview(bytes([len(self.units)]) * 16)
 
     def planes(self):
-        """第 3 帧起大小是单数：没有 NV12 可给。"""
-        return None if len(self.units) >= 3 else (2, 2, 1, memoryview(bytes([len(self.units)]) * 6))
+        """第 5 帧起大小是单数：没有 NV12 可给；第 4 帧换成全范围。"""
+        count = len(self.units)
+        return None if count >= 5 else (2, 2, viewer.COLOURS[count == 4], memoryview(bytes([count]) * 6))
 
     def close(self):
         self.closed = True
@@ -200,20 +201,24 @@ def test_a_page_that_takes_nv12_gets_it_and_an_older_page_does_not():
     page.frame(NEXT_FRAME, 8)
     assert page.quiet()   # 说收得下 NV12 不等于要下一张
     page.next()
-    body = page.read()
-    assert struct.unpack("<IIQI", body[:20]) == (2, 2, 8, 1) and body[20:] == bytes([2]) * 6
-    page.next()
-    page.frame(NEXT_FRAME, 9)
-    body = page.read()
-    assert struct.unpack("<IIQ", body[:16]) == (2, 2, 9) and len(body) == 16 + 2 * 2 * 4
+    said = []
+    for count in range(2, 6):
+        found = page.read()
+        while isinstance(found, str):
+            said.append((count, found))
+            found = page.read()
+        assert struct.unpack("<IIQ", found[:16]) == (2, 2, 6 + count) and found[16:] == bytes([count]) * (16 if count == 5 else 6)
+        page.next()
+        page.frame(NEXT_FRAME, 7 + count)
+    assert said == [(2, "nv12:bt709"), (4, "nv12:bt709:full")]   # 第一张之前说一次，变了再说
     page.line.close()
 
 
-def test_the_nv12_buffer_and_flags_follow_the_library(monkeypatch):
+def test_the_nv12_buffer_and_colour_follow_the_library(monkeypatch):
     size, answers = viewer.Decoder.__new__(viewer.Decoder), iter([1, 2, -3])
     size._width, size._height, size._buffer, size._handle = SimpleNamespace(value=4), SimpleNamespace(value=2), None, 1
     size._dll = SimpleNamespace(cc_decoder_copy_last_nv12=lambda _handle, room, capacity: next(answers) if len(room) == capacity == 12 else -2)
-    assert [size.planes()[:3], size.planes()[:3]] == [(4, 2, 0), (4, 2, 1)] and len(size._buffer) == 12
+    assert [size.planes()[:3], size.planes()[:3]] == [(4, 2, "nv12:bt709"), (4, 2, "nv12:bt709:full")] and len(size._buffer) == 12
     with pytest.raises(viewer.DecodeError):
         size.planes()
     size._width.value = 3

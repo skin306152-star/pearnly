@@ -2099,6 +2099,8 @@ class CompanyFolders(unittest.TestCase):
         for read in ("getUint32(0, true)", "getUint32(4, true)", "getBigUint64(8, true)", 'format: "BGRX"', 'send("next")'):
             self.assertIn(read, page)
         self.assertIn('body == b"next"', viewer)
+        self.assertIn('body == b"nv12"', viewer)
+        self.assertIn('COLOURS = ("nv12:bt709", "nv12:bt709:full")', viewer)
         for word in ("keyframe", "slow", "failed"):
             self.assertIn(f'data === "{word}"', page)
             self.assertIn(f'page.text("{word}")', viewer)
