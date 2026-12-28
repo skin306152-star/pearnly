@@ -2124,8 +2124,9 @@ def take_unread() -> list:
 
 def read_unread(account_dir, checks) -> Optional[bool]:
     """补做没核成的核对。Express 还占着回 False（一张都不读）；没人独占、表却打不开回 None（写账线数着次数）；都对回 True；不对照抛——撤销日志早已丢掉，只能交人看。"""
-    from . import account_lock
+    from . import account_lock, express_busy
 
+    express_busy.forgive()   # 上次被重算画面拦过的记号不算数：这里只看表此刻放没放开（12-28 真机：放开了还按占着等满两分钟）
     for names, check in checks:
         if account_lock.exclusive_tables(account_dir, names):
             return False

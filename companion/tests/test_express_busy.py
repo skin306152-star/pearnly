@@ -343,3 +343,24 @@ def test_a_code_express_created_at_the_same_moment_is_never_taken_as_written(scr
         W.commit(rec, verify=verify)
     # 不当成「写进去了、等着核」；这里画面一直开着撤不动，如实回没撤干净（放开了就撤，见上面几条）
     assert not W.take_unread() and failed.value.undone is False
+
+
+def test_an_unread_document_is_read_as_soon_as_the_screen_is_closed(screen, real_book, monkeypatch):
+    """画面开着时读表被拦过：关了就能补核，不再按「刚被拦过」当占着等两分钟（12-28 真机）。"""
+    W, rec, _verify, _looks = _written_then_held(screen, real_book, monkeypatch, closes_after=10 ** 6)
+
+    def verify(applied):
+        if not screen and not verify.once:
+            verify.once = True
+            screen.append(RECALC)
+        if screen:
+            raise ValueError("not found")
+
+    verify.once = False
+    W.commit(rec, verify=verify)
+    checks = W.take_unread()
+    assert W.read_unread(real_book, checks) is False
+    with pytest.raises(PermissionError):   # 开着时别处读表被拦一次
+        express_busy.refuse(real_book / "STCRD.DBF")
+    screen.clear()
+    assert express_busy.refused() and W.read_unread(real_book, checks) is True
