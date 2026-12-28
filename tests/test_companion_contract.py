@@ -756,6 +756,9 @@ class WriteCheck(unittest.TestCase):
         self.assertIn("error_code=ERR_UNDO_INCOMPLETE, outcome='needs_review', "
                       "meta={MAYBE_WRITTEN: {'docnum': left.docnum, 'why': left.why}}", sent)
         code = module_constants(COMPANION / "dbf_writer.py")["ERR_UNDO_INCOMPLETE"]
+        from pearnly_core.cc_desktop.wire.ack_rules import MAX_ATTEMPTS
+
+        self.assertIn(f"\nUNREAD_MISSES = {MAX_ATTEMPTS} ", (COMPANION / "worker.py").read_text(encoding="utf-8"))
         # 写单之前、账套写者锁在手时查，查到认不清的不写、另回这一种
         handle = method_source_of(COMPANION / "worker.py", "_handle_dbf_task")
         self.assertIn("done, left = shared_write.settle_task(task_journal.key_of(task), st.account_dir)", handle)

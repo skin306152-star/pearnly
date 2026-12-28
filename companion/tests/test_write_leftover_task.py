@@ -490,6 +490,7 @@ def held(desk, monkeypatch):
     monkeypatch.setattr(W.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + max(seconds, 0.01)))
     monkeypatch.setattr(W.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(worker, "_unread_checks", {})
+    monkeypatch.setattr(worker, "_unread_misses", {})
 
     def write(payload, account_dir, **kwargs):
         desk.writes.append("IV9")
@@ -638,7 +639,8 @@ def test_a_table_that_never_opens_though_nobody_holds_it_goes_to_a_person_in_the
     assert set(said[:-1]) == {"waiting_lock"} and said[-1] == "needs_review" and desk.writes == ["IV9"]
 
 
-def test_a_void_not_read_back_keeps_its_mark_and_is_done_again_only_after_a_restart(desk, held, monkeypatch):
+@pytest.mark.parametrize("right", [True, False])
+def test_a_void_not_read_back_keeps_its_mark_and_is_done_again_only_after_a_restart(desk, held, monkeypatch, right):
     """作废没核成：再来照样带「可能已写」、放开后补核；CC 重启过才重做一遍（已作废的由 ``dbf_void`` 认出来）。"""
     from companion import dbf_void
 
@@ -654,6 +656,11 @@ def test_a_void_not_read_back_keeps_its_mark_and_is_done_again_only_after_a_rest
         said, acks = push()
         assert said == "waiting_lock" and _unknown(acks)["why"] == "not_read_back" and task_journal.written("LOG-1") is None
     assert desk.writes == ["IV9"]
-    held.taken = False
+    held.taken, held.right = False, right
+    if not right:   # 核出不对：服务端重派的每一次都照样说不对，不因为单头已作废就报成功（复审 12-28）
+        for _ in range(worker.UNREAD_MISSES):
+            said, acks = push()
+            assert said == "needs_review" and _unknown(acks)["why"] == "not_read_back" and desk.writes == ["IV9"]
+        return
     said, acks = push()
     assert said is None and acks[-1][:2] == ("success", "IV9") and desk.writes == ["IV9"]

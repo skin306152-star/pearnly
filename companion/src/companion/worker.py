@@ -319,14 +319,17 @@ def _ack_maybe_written(qc, task, left, payload: dict, lang: str) -> str:
 # 写进去了、但 Express 一直占着没读回成的单（D-193，12-28）。本机登记里带 :data:`UNREAD`，核对本身只在内存里（CC 重启就没了）
 UNREAD, UNREAD_HELD, UNREAD_FAILED = shared_write.UNREAD, "held", "failed"
 UNREAD_KEEP = 50
+UNREAD_MISSES = 3   # 核出不对满这么多次就转人工了（服务端 ``ack_rules.MAX_ATTEMPTS`` 同数）
 _unread_checks: dict = {}
+_unread_misses: dict = {}
 
 
 def _keep_unread(key: str, checks: list, done: dict) -> None:
     """``done``：核对了要照它回的回执（同登记里那份）。"""
     _unread_checks[key] = (checks, {**done, UNREAD: True})
     while len(_unread_checks) > UNREAD_KEEP:   # 挤掉的按核不了交人
-        _unread_checks.pop(next(iter(_unread_checks)))
+        oldest = next(iter(_unread_checks))
+        _unread_checks.pop(oldest), _unread_misses.pop(oldest, None)
 
 
 def _written_or_unread(key: str, done: Optional[dict]) -> Optional[dict]:
@@ -349,13 +352,16 @@ def _read_unread(key: str, done: dict, account_dir) -> Optional[str]:
         read = shared_write.read_unread(account_dir, _unread_checks[key][0])
     except Exception:  # noqa: BLE001
         log.exception(f"✗ {done.get('docnum')} read back after Express let go does not match")
-        _unread_checks.pop(key, None)
+        # 服务端先钉回这台重派，满次数才问人：这期间核对留着、每次都再核；丢早了，不进登记的作废重派时只看单头已作废就会报成功
+        _unread_misses[key] = _unread_misses.get(key, 0) + 1
+        if _unread_misses[key] >= UNREAD_MISSES:
+            _unread_misses.pop(key), _unread_checks.pop(key, None)
         return UNREAD_FAILED
     if read is None:
         return UNREAD_HELD if _note_busy(key) < BUSY_MAX_WAITS else UNREAD_FAILED
     if not read:
         return UNREAD_HELD
-    _unread_checks.pop(key, None)
+    _unread_checks.pop(key, None), _unread_misses.pop(key, None)
     task_journal.remember(key, {name: value for name, value in done.items() if name not in (UNREAD, "at")})
     return None
 
