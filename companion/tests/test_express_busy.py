@@ -37,6 +37,20 @@ def test_the_recorded_title_is_recognised_and_other_screens_are_not(screen):
     assert express_busy.showing()
 
 
+@pytest.mark.parametrize("title, held", [   # 12-28 测试机 2 实录（弹窗自己的标题，主窗口此时只叫 Express Accounting）
+    ("ระบบจัดการแฟ้มข้อมูล", True),                                        # 重排索引
+    ("ปิดประมวลผลสิ้นปี", True),                                             # 年结
+    ("นำข้อมูลสำรองมาใช้", True),                                             # 恢复备份
+    ("สำรองข้อมูล", False),                                                  # 备份：只读账套
+    ("คำนวณยอดสั่งซื้อ/สั่งขาย ใหม่", False),                                  # 重算订购 / 待售量：执行时仍是共享打开
+    ("Express Accounting - คำนวณยอดเปลี่ยนแปลง", False),                      # 总账重算变动额：同上
+    ("Express Accounting - กำหนดรอบบัญชี", False),
+])
+def test_other_screens_recorded_on_the_device_hold_the_book_or_do_not(screen, title, held):
+    screen.append(title)
+    assert express_busy.showing() is held
+
+
 def test_a_failing_look_at_the_windows_does_not_stop_reads_and_writes(monkeypatch):
     monkeypatch.setattr(express_busy, "PROBE", lambda: 1 / 0)
     assert not express_busy.showing()
