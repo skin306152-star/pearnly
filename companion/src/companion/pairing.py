@@ -270,32 +270,13 @@ def pair(
         except Exception:
             log.exception("探测 Express 账套失败")
             return _failure("pair_err_probe_fail", lang)
-    seen_sets = {
-        ntpath.normcase(ntpath.normpath(str(item.path).replace("/", "\\")))
-        for item in sets
-    }
-    current_root = ntpath.normcase(ntpath.normpath(effective_root.replace("/", "\\")))
-    unread = False
-    for root in roots:
-        normalized_root = ntpath.normcase(ntpath.normpath(root.replace("/", "\\")))
-        if normalized_root == current_root:
-            continue
-        try:
-            if not scan_pace.GATE.reachable(root):  # 服务器不在：不去碰它（每个根都会卡到系统超时）
-                raise OSError("host is out of reach")
-            discovered = probe_account_sets(root)
-        except Exception:
-            log.warning("授权数据根暂时无法读取:%s", root)
-            unread = True
-            continue
-        for item in discovered:
-            identity = ntpath.normcase(
-                ntpath.normpath(str(item.path).replace("/", "\\"))
-            )
-            if identity in seen_sets:
-                continue
-            seen_sets.add(identity)
-            sets.append(item)
+    # 别的数据根这里不读（D-200，12-28 真机）：原来逐个读完 18 个根、凑齐 593 份才第一次报到，这一分钟里电脑在网页和手机上都是「离线」、
+    # 单子排队。配对认的是电脑：先报到、说名单没变，整份名单由取任务线程的心跳报（它一启动就报到；后台扫描不挡它，扫完马上整份报，
+    # worker._run_periodic 的 ``held`` / _snapshot_waiting），服务端认这种报法（同账套读不到时的 pair_waiting，D-107）
+    def norm(path) -> str:
+        return ntpath.normcase(ntpath.normpath(str(path).replace("/", "\\")))
+
+    whole = all(norm(root) == norm(effective_root) for root in roots)
 
     row = int(getattr(chosen, "row", 0) or 0)  # grid 行号:登记表 COMPNAM 升序确定性算出
     # ★唯一键 = 账套 PATH(= 解析后 account_dir),不用 COMPCOD —— COMPCOD 是 SCCOMP 槽位、跨
@@ -314,13 +295,12 @@ def pair(
     }
     # 科目映射(配对窗全自动取值,见 pairing_flow.auto_mapping)· 随配对即时上报 + 存本地。
     _mapping = {k: str((mapping or {}).get(k) or "").strip() for k in ACCOUNT_MAP_KEYS}
-    # 换密钥的成员、又有数据根没读到：名单不全就不整份报（会把没读到的那些账套从服务端抹掉），随后的心跳用本机存的上次清单报全
-    keep_reported = unread and bool(getattr(cfg, "paired", False))
     hb, refused = _check_in(
         qc_cfg, lang,
         # 每行带上文件号与网络路径（多台电脑认同一份账套，与心跳同一套，account_probe.with_identity）
-        account_sets=None if keep_reported else with_identity([asdict(a) for a in sets]),
-        account_sets_unchanged=keep_reported,
+        # 手里只有一个根的账套而授权的不止它：不整份报，报了会把没读的那些从服务端抹掉
+        account_sets=with_identity([asdict(a) for a in sets]) if whole else None,
+        account_sets_unchanged=not whole,
         method="dbf",
         selected=selected,
         mapping=_mapping,

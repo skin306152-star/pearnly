@@ -7,6 +7,8 @@
 from unittest import mock
 from types import SimpleNamespace
 
+import pytest
+
 from src.companion import pairing
 from src.companion.account_probe import AccountSet
 from src.companion.config import CompanionConfig
@@ -278,45 +280,44 @@ def test_edit_profile_preserves_authorized_roots_when_unspecified(
     assert saved.authorized_roots == [str(root_a), str(root_b)]
 
 
-def test_pairing_reports_accounts_from_each_authorized_root(tmp_path, monkeypatch):
-    root_a = tmp_path / "year-a"
-    root_b = tmp_path / "year-b"
-    account_dir_a = root_a / "MAIN"
-    account_dir_b = root_b / "MAIN"
-    account_dir_a.mkdir(parents=True)
-    account_dir_b.mkdir(parents=True)
-    account_a = _acc(account_dir_a, name="2019")
-    account_b = _acc(account_dir_b, name="2020")
+@pytest.mark.parametrize("kind", ["first", "again", "new_key"])
+def test_pairing_reports_before_reading_the_other_roots(tmp_path, monkeypatch, kind):
+    """D-200（12-28 真机）：原来逐个读完 18 个数据根才第一次报到，电脑在网页和手机上有一分钟是「离线」。首次接入、断开后重连、换密钥都一样：
+    只报到、说名单没变，别的根一个都不碰；整份名单由取任务线程的心跳报（test_worker_heartbeat_slim 等守着）。"""
+    roots = [tmp_path / name for name in ("year-a", "year-b", "year-c")]
+    books = [root / "MAIN" for root in roots]
+    for book in books:
+        book.mkdir(parents=True)
     qc_obj = mock.MagicMock()
     qc_obj.health.return_value = {"ok": True}
     cm = mock.MagicMock()
     cm.__enter__.return_value = qc_obj
-    cfg = CompanionConfig(paired=False, profile_id="profile-a")
+    paired = {} if kind == "first" else {"bearer_token": "exp_old_s", "backend_url": "https://testcowork.pearnly.com",
+                                         "account_dir": str(books[0]), "account_set": str(books[0]), "express_root": str(roots[0]),
+                                         "authorized_roots": [str(root) for root in roots]}
+    cfg = CompanionConfig(paired=bool(paired), profile_id="profile-a", **paired)
     store = mock.Mock(profiles=())
+    touched = []
     monkeypatch.setattr(pairing, "QueueClient", lambda _cfg: cm)
-    monkeypatch.setattr(
-        pairing,
-        "probe_account_sets",
-        lambda root: [account_b] if str(root) == str(root_b) else [account_a],
-    )
+    monkeypatch.setattr(pairing, "probe_account_sets", lambda root: touched.append((str(root), qc_obj.health.called)) or [])
 
     result = pairing.pair(
-        token="exp_e_s@testcowork.pearnly.com",
-        chosen=account_a,
-        all_sets=[account_a],
-        express_root=str(root_a),
-        authorized_roots=[str(root_a), str(root_b)],
+        token="" if kind == "again" else "exp_e_s@testcowork.pearnly.com",
+        chosen=_acc(books[0], name="2019"),
+        all_sets=[_acc(books[0], name="2019")],
+        express_root=str(roots[0]),
+        authorized_roots=[str(root) for root in roots],
         enable_autostart=False,
         config=cfg,
         profile_store=store,
     )
 
-    assert result.ok and result.account_sets == 2
-    reported = qc_obj.health.call_args.kwargs["account_sets"]
-    assert [item["path"] for item in reported] == [
-        str(account_dir_a),
-        str(account_dir_b),
-    ]
+    assert result.ok and touched == []
+    report = qc_obj.health.call_args.kwargs
+    assert qc_obj.health.call_count == 1
+    assert (report["account_sets"], report["account_sets_unchanged"]) == (None, True)  # 不拿一个根的名单冒充整份
+    assert report["selected"]["account_dir"] == str(books[0])
+    assert store.save_profile.call_args or store.method_calls  # 存成了成员
 
 
 def test_same_directory_can_pair_another_profile(tmp_path, monkeypatch):
