@@ -2658,7 +2658,7 @@ class AskHeld(LineItemsBase):
         self.held.clear()                                            # 在网页上选过、已写进去
         self.press(question, 0)
         self.assertEqual((self.again, self.judge.records), ([], []))
-        self.assertEqual(self.replies[-1], [self.FAILED])            # 回这张此刻的结果（替身固定回这一条），不说「该选项已失效」（D-186）
+        self.assertEqual(self.replies[-1], [{"saved": "LI-1"}])      # 回这张此刻的结果，不说「该选项已失效」（D-186）
         self.docs["LI-1"].sent_by = "other"                          # 不是本人的：不给看
         self.press(question, 0)
         self.assertEqual(self.replies[-1][0]["text"], "This option is no longer current")
