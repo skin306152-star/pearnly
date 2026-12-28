@@ -29,6 +29,7 @@ from pearnly_core.line_ui import held_files, pick
 from pearnly_core.line_ui.labels import choice_labels, typed_number
 
 from pearnly_erp_portal.access import guard
+from pearnly_erp_portal.express import walk_in
 from pearnly_erp_portal.masters import access as master_access
 from pearnly_erp_portal.masters import company_search, labels as master_labels, search_rules
 from pearnly_erp_portal.integrations import line_out
@@ -246,7 +247,28 @@ def _take(payload, step, value, user):
         book_choice.choose(payload["company"], value, nowdate())
         payload["book"] = value
         return
+    if step == "party" and value.startswith(walk_in.PREFIX):
+        if not guard.has(payload["direction"] + ".write", user=user):
+            frappe.throw(_("This account cannot send documents"))
+        walk_in.settle(payload["company"], value, _today_book(payload))
+        value = FALLBACK
     payload[step] = value
+
+
+def _today_book(payload):
+    """上传前还没有票面日期：按今天该写的那本（同 :func:`_prepare_books`）。"""
+    from pearnly_erp_portal.express import book_match
+
+    return book_match.book_for(payload["company"], nowdate())
+
+
+def _fixed_parties(payload) -> list:
+    """「选择客户 / 供应商」最前面固定的几项：按票面、散客 / 一般供应商。账套里有几个现金客户、还没定记哪个的，直接列那几个
+    （`express.walk_in`，用户 12-28：选了散客不再问一次）。"""
+    cash = walk_in.options(payload["company"], _today_book(payload)) if payload["direction"] == "sales" else []
+    return [(FROM_DOCUMENT, _("From the document")),
+            *([(row["code"], f"{row['ref']} {row['name']}") for row in cash[:MAX_CHOICES - 2]]
+              or [(FALLBACK, _(FALLBACK_LABELS[payload["direction"]]))])]
 
 
 def _prepare_books(payload):
@@ -334,7 +356,7 @@ def _next(line_user_id, user, payload, reply_token, note="", save=True):
         texts = choice_labels([short_name(label) for _key, label in options]) if numbered else [label for _key, label in options]
     items = [_button(text, urlencode({"a": "erp", "s": step, "v": key})) for text, (key, _label) in zip(texts, options)]
     question = pick.ask(_QUESTIONS[step](payload), "", [label for _key, label in options], note=note, listed=numbered)
-    if step == "party" and _more_parties(payload, len(options) - 2):
+    if step == "party" and _more_parties(payload, sum(not key.startswith("@") for key, _label in options)):
         question += "\n" + _SEARCH_PROMPTS["party"](payload)  # 列出的只是最近用过的几个：随时可以打字找
     _ask(reply_token, question, items, payload)
 
@@ -617,9 +639,8 @@ def _options(step, payload, user):
     if step == "book":
         return list((payload.get("books") or {}).items())
     if step == "party":
-        return ([(FROM_DOCUMENT, _("From the document")),
-                 (FALLBACK, _(FALLBACK_LABELS[payload["direction"]]))]
-                + recent_parties(payload, MAX_CHOICES - 2))
+        fixed = _fixed_parties(payload)
+        return fixed + recent_parties(payload, MAX_CHOICES - len(fixed))
     if step == "paid":
         return [("1", _("Paid")), ("0", _("Unpaid"))]
     if step == "method":

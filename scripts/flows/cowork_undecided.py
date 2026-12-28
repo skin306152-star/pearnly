@@ -76,11 +76,13 @@ def prepare(lab, manifest):
     site = manifest["site"]
     out = lab.python(site, _mine(CLEANUP + BASE) + HELP + f"""
 row = frappe.get_doc("Cowork ERP Connection", conn["name"])
-pool.put_facts(row, "flowud", {{"reported_customers": [{{"code": "C-1", "name": "Flow client", "tax_id": {CLIENT!r}, "branch": "00000"}}],
-    "reported_suppliers": [], "reported_products": [], "reported_departments": [],
-    "reported_accounts": [{{"code": c, "name": c}} for c in ("A", "V", "P", "S", "O", "R", "5300")]}}, device="lab", routine=False,
-    now=frappe.utils.now_datetime())
-frappe.db.commit()
+def book(*cash):
+    pool.put_facts(row, "flowud", {{"reported_customers": [{{"code": "C-1", "name": "Flow client", "tax_id": {CLIENT!r}, "branch": "00000"}}, *cash],
+        "reported_suppliers": [], "reported_products": [], "reported_departments": [],
+        "reported_accounts": [{{"code": c, "name": c}} for c in ("A", "V", "P", "S", "O", "R", "5300")]}}, device="lab", routine=False,
+        now=frappe.utils.now_datetime())
+    frappe.db.commit()
+book()
 out = {{"connection": conn["name"]}}
 def account(n):
     application.save_choices(n, conn["name"], "FLOWUD", json.dumps([{{"kind": "account", "subject": "purchase|" + {SHOP!r}, "value": "5300", "label": ""}}])); frappe.db.commit()
@@ -133,12 +135,18 @@ say(d, "vat", "expense"); out["cards"] = [line_card(d), cc_face(d, "purchase"), 
 # 缺客户
 e = ticket("sales", {{**empty, **credit}}); out["sell_asked"] = kinds(asked(e)); out["sell_unattended"] = push(ticket("sales", {{**empty, **credit}}), fixed={{}}, unattended=True)
 say(e, "party", rules.WALK_IN_CODE); out["sell_cash_customer"] = push(e)
-# 散客：账套里没有散客档，问一次、按账套记住（两个产品一样）；没人在场停下
+# 散客：账套里没有散客档，不问、照标准新建「เงินสด」（用户 12-28，两个产品一样）；没人在场也写得下去
 w = ticket("sales", {{**empty, "document_type": "receipt"}})
-out["walk_in_asked"] = [kinds(asked(w)), [q["options"][-1]["code"] for q in asked(w)], push(ticket("sales", {{**empty, "document_type": "receipt"}}), fixed={{}}, unattended=True),
-    [r["code"] for r in precheck_source.search("", w, "parties", "เงินสด", 0, 20)["options"]]]; frappe.db.rollback()
-say(w, "party", rules.WALK_IN_CODE)
+out["walk_in_asked"] = kinds(asked(w))
 out["walk_in"] = [push(w), *[push(ticket("sales", {{**empty, "document_type": kind}}), fixed={{}}, unattended=True) for kind in ("receipt", "simplified_tax_invoice")]]
+# 有几个现金客户：没读到客户的税票上排在最前，点普通客户只管这一张；点一个现金客户就完成并按账套记住，之后的收据照它写、不问
+book({{"code": "K-1", "name": "ขายสด", "tax_id": "", "branch": ""}}, {{"code": "K-2", "name": "ลูกค้าเงินสด", "tax_id": "", "branch": ""}})
+sold, receipt = [ticket("sales", {{**empty, **credit}}) for _ in range(3)], lambda: ticket("sales", {{**empty, "document_type": "receipt"}})
+out["several"] = {{"offered": [[r["code"] for r in q["options"]][:2] for q in asked(sold[0])],
+    "searched": [r["code"] for r in precheck_source.search("", sold[0], "parties", "", 0, 20)["options"]][:2], "receipt": push(receipt(), fixed={{}}, unattended=True)}}; frappe.db.rollback()
+say(sold[0], "party", "C-1"); out["several"].update(customer=push(sold[0]), still=kinds(asked(receipt())))
+say(sold[1], "party", "K-2"); out["several"].update(cash=push(sold[1]), next=[kinds(asked(receipt())), push(receipt(), fixed={{}}, unattended=True)], again=kinds(asked(sold[2])))
+frappe.db.delete("Cowork Express Choice", {{"connection": conn["name"], "kind": "party"}}); book()
 # 付款写法：不问的直接推，问的答现金再推；卡上的付款与写进去的相同
 out["pay"] = {{}}
 for kind in ("purchase", "sales"):
@@ -280,8 +288,13 @@ def judge(params, results, camera_code=None):
          and p["cards"][1] == "0.00" and same(p["cards"][2], payment="credit", vat=0)},
         {"case": "缺客户：问且不预选；人选现金客户 → 记到它、仍是赊销", "seen": [p["sell_asked"], p["sell_cash_customer"]],
          "ok": p["sell_asked"] == [["party", ""]] and same(p["sell_cash_customer"], payment="credit", vat=7, party="เงินสด")},
-        {"case": "收据、简易税票没有客户：账套里没有散客档，问一次、没人在场停下；选了现金客户，之后都照它写现销、不再问", "seen": [p["walk_in_asked"], p["walk_in"]],
-         "ok": p["walk_in_asked"] == [[["party", ""]], ["เงินสด"], {"stop": "choice_needed:party"}, ["เงินสด"]] and len(p["walk_in"]) == 3 and all(same(row, payment="cash", party="เงินสด") for row in p["walk_in"])},
+        {"case": "收据、简易税票没有客户：账套里没有散客档，不问、没人在场也照写，记到新建的标准现金客户、现销（用户 12-28）", "seen": [p["walk_in_asked"], p["walk_in"]],
+         "ok": p["walk_in_asked"] == [] and len(p["walk_in"]) == 3 and all(same(row, payment="cash", party="เงินสด") for row in p["walk_in"])},
+        {"case": "有几个现金客户：缺客户的税票上排最前（搜索也是），没人在场的收据停下", "seen": p["several"],
+         "ok": p["several"]["offered"] == [["K-1", "K-2"]] and p["several"]["searched"] == ["K-1", "K-2"] and p["several"]["receipt"] == {"stop": "choice_needed:party"}},
+        {"case": "点普通客户只管这一张，收据照旧要问；点一个现金客户就完成并记住，之后的收据照它写、不问，没读到客户的税票照旧每张问", "seen": p["several"],
+         "ok": same(p["several"]["customer"], party="C-1") and p["several"]["still"] == [["party", ""]] and same(p["several"]["cash"], party="K-2", payment="credit")
+         and p["several"]["next"][0] == [] and same(p["several"]["next"][1], party="K-2", payment="cash") and p["several"]["again"] == [["party", ""]]},
     ]
     for key, (asked, card, got) in p["pay"].items():
         text = key.split("|", 1)[1]

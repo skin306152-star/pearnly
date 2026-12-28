@@ -21,7 +21,7 @@ from pearnly_erp_portal.access import guard
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.cc_desktop.wire import unknown_rules
 from pearnly_core.express_operator import contracts as operator_contracts, isolate, limits
-from pearnly_erp_portal.express import contracts, push
+from pearnly_erp_portal.express import contracts, push, walk_in
 from pearnly_erp_portal.masters import company as companies
 
 KINDS = {"P": (push.PURCHASE, "purchase.write"), "S": (push.SALES, "sales.write")}
@@ -507,7 +507,7 @@ def assume_on(company, doc, answers) -> tuple:
 
     from pearnly_erp_portal.express import choices
     from pearnly_erp_portal.express import precheck as write_precheck
-    from pearnly_erp_portal.integrations import line_items
+    from pearnly_erp_portal.integrations import line_flow, line_items
     from pearnly_erp_portal.inventory import warehouses
     from pearnly_erp_portal.products import ticket_units
 
@@ -563,8 +563,14 @@ def assume_on(company, doc, answers) -> tuple:
         elif kind == "location" and tail == ":warehouse" and value in warehouses.names_of(doc.company, include_inactive=False):
             chosen["warehouse"] = value
             taken.add((kind, where))
-        elif kind == "party" and tail == ":customer" and _own_customer(company, value):
-            doc.party = value
+        elif kind == "party" and tail == ":customer":
+            book = line_items._book(doc, face) if value.startswith(walk_in.PREFIX) else None
+            code = walk_in.picked(value, book)
+            if code:
+                rest.append(walk_in.answer(code, book))
+            elif not _own_customer(company, value):
+                continue
+            doc.party = line_flow.FALLBACK if code else value
             taken.add((kind, where))
     if answered and not chosen.get("warehouse"):
         line_items.place(doc, chosen)
@@ -993,10 +999,10 @@ def intake_items(company, doc, result) -> list:
     from pearnly_erp_portal.integrations import intake as chat_intake, line_flow
 
     if chat_intake.customer_missing(doc, result):
-        # 没读到客户的完整税票（12-23）：选客户，或由人点「散客」；只管这一张、不预选
+        # 没读到客户的完整税票（12-23）：选客户，或由人点「散客」；只管这一张、不预选。账套里有几个现金客户时直接列它们（12-28 D-199）
         items.insert(0, {"kind": "party", "subject": f"{subject}:customer", "label": str(result.get("doc_no") or doc.name), "value": "",
                          "direction": "sales", "search": OWN_CUSTOMERS,
-                         "options": [{"code": line_flow.FALLBACK, "ref": "", "name": _(line_flow.FALLBACK_LABELS["sales"])}],
+                         "options": _walk_in_options(company, doc, result),
                          "context": {"why": "choice.why.customer_missing", "ask": "customer", "scope": "ticket"}})
     lines = result.get("lines") or []
     open_lines = [(index, line) for index, line in enumerate(chosen.get("lines") or []) if line and not line.get("decided")]
@@ -1057,6 +1063,14 @@ def intake_items(company, doc, result) -> list:
 
 
 OWN_CUSTOMERS = "own_customers"  # 收单「客户」题的搜索类型：这家公司能用的 ERP 客户（:func:`intake_search`）
+
+
+def _walk_in_options(company, doc, result) -> list:
+    """收单「客户」题里散客那一段：平常只有「散客」；账套里有几个现金客户、还没定记哪个的，直接列那几个（`express.walk_in`）。"""
+    from pearnly_erp_portal.integrations import line_flow, line_items
+
+    return walk_in.options(company, line_items._book(doc, result)) \
+        or [{"code": line_flow.FALLBACK, "ref": "", "name": _(line_flow.FALLBACK_LABELS["sales"])}]
 
 
 def _own_customer(company, value) -> bool:
@@ -1483,7 +1497,13 @@ def apply_intake_answers(company, name, answers) -> list:
                 frappe.throw(_("Invalid request"))
             chosen["warehouse"] = value
         elif kind == "party" and tail == ":customer":
-            if not _own_customer(company, value):
+            if value.startswith(walk_in.PREFIX):
+                from pearnly_erp_portal.integrations import line_flow, line_items
+
+                if not walk_in.settle(company, value, line_items._book(doc, face)):  # loop-query: 一张收单只有这一题
+                    frappe.throw(_("Invalid request"))
+                value = line_flow.FALLBACK
+            elif not _own_customer(company, value):
                 frappe.throw(_("Invalid request"))
             values["party"] = value  # 同上传前选对方那一栏：提交时按它认客户
         else:
@@ -1523,13 +1543,12 @@ def intake_search(company, doc_id, search, txt="", start=0, page_length=20) -> d
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
     start, size = max(0, int(start or 0)), max(1, min(int(page_length or 20), write_precheck.SEARCH_MAX))
     if search == OWN_CUSTOMERS:
-        from pearnly_erp_portal.integrations import line_flow
         from pearnly_erp_portal.masters import customers
 
         with companies.acting(company):
             rows = customers.list_customers(q=str(txt or "").strip() or None, start=start, limit=size + 1)
-        fixed = [{"code": line_flow.FALLBACK, "ref": "", "name": _(line_flow.FALLBACK_LABELS["sales"])}] \
-            if not start and not str(txt or "").strip() else []
+        doc = frappe.get_doc(chat_intake.DOCTYPE, row.name)
+        fixed = [] if start or str(txt or "").strip() else _walk_in_options(company, doc, frappe.parse_json(doc.result or "{}"))
         # 交的是 ERP 客户的记录号（code）；写给人看的编号是它的 Express 客户编码（ref，没接 Express 的空着、只写名称，D-110）。
         # 同名的几条按 LINE 选客户同一份补税号、分店号（`masters.labels.party_labels`）；记录号、Express 编码不补（后者已在 ref）
         from pearnly_erp_portal.masters import labels as master_labels

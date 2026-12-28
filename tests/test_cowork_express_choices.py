@@ -865,7 +865,8 @@ class Undecided(unittest.TestCase):
         self.assertTrue(self.ask(self.sold(), "sales", config={})["needed"][0]["unread"])  # 客户表没读到：等，不当散客写
 
     def test_a_walk_in_sale_goes_to_the_account_sets_own_walk_in_customer_or_asks_once(self):
-        """主会话 12-23：Cowork 与 ERP 一套。只有一个散客档就用它；没有或有几个问一次、按账套记住；不再由程序写「เงินสด」、让电脑端新建。"""
+        """Cowork 与 ERP 一套（主会话 12-23）。只有一个散客档就用它；有几个问一次、按账套记住；一个都没有照标准新建「เงินสด」、不问
+        （用户 12-28「同意」，取代 12-23 的「没有就问一次」）。"""
         receipt = self.sold(document_type="receipt")
         for fields, walk_in in ((receipt, True), ({**receipt, "buyer_name": "เงินสด"}, True), ({**receipt, "buyer_name": "ลูกค้า"}, True),
                                 ({**receipt, "buyer_name": "Somchai"}, False), ({**receipt, "buyer_tax": "0105562132302"}, False),
@@ -876,13 +877,54 @@ class Undecided(unittest.TestCase):
             return self.ask({**receipt, "walk_in": True}, "sales", config={**CONFIG, "reported_customers": [*CUSTOMERS, *rows]}, remembered=remembered)
         one = sell(cash[:1])
         self.assertEqual((one["needed"], one["applied"]["party"]), ([], "K-1"))
-        for rows in ([], cash):
-            [item] = sell(rows)["needed"]
-            codes = [row["code"] for row in item["options"]]
-            self.assertEqual((item["kind"], C.is_document_subject(item["subject"]), C.NEW in codes), ("party", False, False))
-            self.assertEqual("เงินสด" in codes, not rows)
-            picked = sell(rows, {"party": {item["subject"]: codes[-1]}})
-            self.assertEqual((picked["needed"], picked["applied"]["party"]), ([], codes[-1]))
+        [item] = sell(cash)["needed"]
+        codes = [row["code"] for row in item["options"]]
+        self.assertEqual((item["kind"], C.is_document_subject(item["subject"]), C.NEW in codes, "เงินสด" in codes), ("party", False, False, False))
+        picked = sell(cash, {"party": {item["subject"]: codes[-1]}})
+        self.assertEqual((picked["needed"], picked["applied"]["party"]), ([], codes[-1]))
+
+    def test_an_account_set_without_a_cash_customer_gets_the_standard_one_without_asking(self):
+        fields = {**self.sold(document_type="receipt"), "walk_in": True}
+        ask = lambda config, **kw: self.ask(fields, "sales", config={**CONFIG, **config}, **kw)
+        none = ask({"reported_customers": CUSTOMERS})
+        self.assertEqual((none["needed"], none["applied"]["party"]), ([], "เงินสด"))
+        payload = {"direction": "sales", "customer": {"code": "", "name": "ลูกค้าทั่วไป", "tax_id": ""}, "lines": [{"desc": "ลูกค้าทั่วไป"}]}
+        C.apply_to_payload(payload, none["applied"], CUSTOMERS)
+        self.assertEqual((payload["customer"]["code"], payload["customer"]["name"], payload["lines"][0]["desc"]), ("เงินสด",) * 3)  # 建的是标准那一个
+        kept = ask({"reported_customers": CUSTOMERS}, remembered={"party": {C.walk_in_subject(): "พ003"}})
+        self.assertEqual((kept["needed"], kept["applied"]["party"]), ([], "พ003"))  # 以前答过的照答的
+        # 不能当成「没有」的：客户表没读回（等）、没报全（问）、只有名称像的（问）
+        self.assertTrue(self.ask(fields, "sales", config={})["needed"][0]["unread"])
+        for config in ({"reported_customers": CUSTOMERS, "reported_catalog_incomplete": ["customers"]},
+                       {"reported_customers": [*CUSTOMERS, {"code": "G-2", "name": "เงินสดหน้าร้าน"}]}):
+            found = ask(config)
+            self.assertEqual((kinds(found), "party" in found["applied"]), (["party"], False), config)
+        # 排队时客户表还没读到、写着「เงินสด」的单，电脑来领时同一个判法
+        for config, settled in (({"reported_customers": CUSTOMERS}, True), ({"reported_customers": CUSTOMERS, "reported_catalog_incomplete": ["customers"]}, False),
+                                ({"reported_customers": [{"code": "K-1", "name": "ขายสด"}]}, False), ({"reported_customers": [{"code": "เงินสด", "name": "x"}]}, True)):
+            self.assertEqual(C.walk_in_settled(config), settled, config)
+        # 没读到客户的完整税票照旧问，不自动记散客
+        self.assertEqual(kinds(self.ask(self.sold(), "sales", config={**CONFIG, "reported_customers": CUSTOMERS}))[0], "party")
+
+    def test_the_cash_customers_to_choose_from(self):
+        row = lambda code, name: {"code": code, "name": name}
+        for rows, codes in (([], []), ([row("K-1", "ขายสด")], []), ([row("เงินสด", "เงินสด"), row("K-1", "ขายสด")], []),
+                            ([row("K-1", "ขายสด"), row("K-2", "ลูกค้าเงินสด")], ["K-1", "K-2"]), ([row("G-2", "เงินสดหน้าร้าน")], ["G-2"])):
+            self.assertEqual([item["code"] for item in C.walk_in_choices({"reported_customers": [row("C-1", "Somchai"), *rows]})], codes, rows)
+        self.assertEqual(C.walk_in_choices({}), [])
+
+    def test_picking_one_of_several_cash_customers_for_a_ticket_settles_the_account_set(self):
+        """用户 12-28：没读到客户的税票，几个现金客户排最前，点一个就完成并按账套记住；点普通客户只管这一张。"""
+        cash = [{"code": "K-1", "name": "ขายสด"}, {"code": "K-2", "name": "ลูกค้าเงินสด"}]
+        config = {**CONFIG, "reported_customers": [*CUSTOMERS, *cash]}
+        [item] = [row for row in self.ask(self.sold(), "sales", config=config)["needed"] if row["kind"] == "party"]
+        self.assertEqual([row["code"] for row in item["options"]][:2], ["K-1", "K-2"])
+        pick = lambda value, fields=None, subject=item["subject"]: C.picked_walk_in(fields or self.sold(), config, subject, value)
+        self.assertTrue(pick("K-2"))
+        self.assertFalse(pick(CUSTOMERS[0]["code"]))
+        self.assertFalse(pick("K-2", self.sold(buyer_name="Somchai")))  # 票上写着客户的：不当成定散客档
+        self.assertFalse(pick("K-2", subject=C.walk_in_subject()))
+        self.assertFalse(C.picked_walk_in(self.sold(), {"reported_customers": [*CUSTOMERS, cash[0]]}, item["subject"], "K-1"))  # 唯一一个本来就定得下来
 
     def test_a_point_of_sale_day_never_creates_a_second_walk_in_customer(self):
         """D-54（12-23）：日汇总一律写「เงินสด」，账套里有别的散客档时电脑端会再建一个。唯一的用它、有几个或说不准的问一次；一个都没有照新建、不停。"""

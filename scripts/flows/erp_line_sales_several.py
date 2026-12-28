@@ -11,7 +11,8 @@
 - E（销售）、F（采购）：有要进出库的物料、公司有几个仓、仓库还没定，像 LINE 那样一次只答一题、先答客户 / 供应商档（D-197，12-28 真机：
   回「请求无效」，同一题反复问）→ 每一题都记得下，接着问仓库，最后没有剩的题，选的档就是答的那个。
 - G（销售完整税票，没读到客户，其余同 E）、H（同 G，但只有记账的行、不用问仓库）：先问的是这张票自己的客户，这时不出、也不认
-  「散客记到哪个客户档」（答案按账套长期记住）。G 选真客户 → 记在这张票上，散客档没有被记下；H 点「散客」→ 接着问散客档，答一次就记下。
+  「散客记到哪个客户档」（答案按账套长期记住）。G 选真客户 → 记在这张票上，散客档没有被记下；H 点「散客」→ 账套里没有现金客户，不再问、
+  什么都不记（用户 12-28 D-199）；I（同 H，账套里有两个现金客户）→ 题上直接列这两个，点一个就完，按账套记住。
 1. 打开 B 的「编辑」：没勾「已付款」，客户栏已是 LINE 里选的那个档；改勾「已付款」时收款方式是现金、不是空的。
 cleanup 还原账套资料、作废单、停用档、删答案。
 """
@@ -173,6 +174,13 @@ frappe.db.commit()
 out["g_before"], out["h_before"] = before_customer(g), before_customer(h)
 out["g_answers"] = {{**one_by_one(g, masters[1][1]), "party": frappe.db.get_value(intake.DOCTYPE, g, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
 out["h_answers"] = {{**one_by_one(h, "@any", "C-TW1"), "party": frappe.db.get_value(intake.DOCTYPE, h, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
+data = facts.load(key)
+facts.save(key, {{**data, "customers": [*data["customers"], {{"code": "K-1", "name": "ขายสด", "tax_id": "", "branch": ""}}, {{"code": "K-2", "name": "ลูกค้าเงินสด", "tax_id": "", "branch": ""}}]}})
+i = receive("i", "sales", nobody=True)
+frappe.db.commit()
+offered = [[row["code"] for row in item.get("options") or []] for item in card.items_of(intake.judged(frappe.get_doc(intake.DOCTYPE, i))) if item["kind"] == "party"]
+out["i_answers"] = {{**one_by_one(i, "@any:K-2"), "offered": offered, "party": frappe.db.get_value(intake.DOCTYPE, i, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
+facts.save(key, data)
 # 出卡之后、点「保存」之前，别的销售单先提交：预排的单号被占掉
 expected = numbering.preview("sales", on=frappe.utils.nowdate())
 other = sales_entry.post({{"company": company, "doc_kind": "receipt", "doc_date": frappe.utils.nowdate(), "buyer_name": "Flow other {tag}",
@@ -188,7 +196,7 @@ for label, name, doctype, save in (("a", a, "ERP Sales Document", intake.save_ca
     if saved.get("name"):
         documents.append([doctype, saved["name"]])
         out[label + "_job"] = job_of(doctype, saved["name"])
-print(json.dumps({{"intakes": [a, b, c, d, e, f, g, h], "open": b, "customer": masters[1][1], "masters": masters, "documents": documents, "company": company,
+print(json.dumps({{"intakes": [a, b, c, d, e, f, g, h, i], "open": b, "customer": masters[1][1], "masters": masters, "documents": documents, "company": company,
                   "path": path, "backup": backup, **out}}, default=str))
 """)
 
@@ -260,9 +268,13 @@ def judge(params, results, camera_code=None):
         {"case": "G 选真客户：记在这张票上，没有记成散客档", "seen": params.get("g_answers"),
          "ok": not (params.get("g_answers") or {"error": 1}).get("error") and not params["g_answers"].get("left")
          and params["g_answers"].get("party") == params.get("customer") and params["g_answers"].get("walk_in") == ""},
-        {"case": "H 点「散客」：接着问散客记到哪个档，答一次就记下、不再问", "seen": params.get("h_answers"),
+        {"case": "H 点「散客」：账套里没有现金客户，不再问第二题，也没有记下哪个档", "seen": params.get("h_answers"),
          "ok": not (params.get("h_answers") or {"error": 1}).get("error") and not params["h_answers"].get("left") and params["h_answers"].get("party") == "@any"
-         and params["h_answers"].get("walk_in") == "C-TW1" and [row["kind"] for row in params["h_answers"]["asked"]].count("party") == 2},
+         and params["h_answers"].get("walk_in") == "" and [row["kind"] for row in params["h_answers"]["asked"]].count("party") == 1},
+        {"case": "I 账套里有两个现金客户：直接列这两个，点一个就完、按账套记住", "seen": params.get("i_answers"),
+         "ok": not (params.get("i_answers") or {"error": 1}).get("error") and not params["i_answers"].get("left") and params["i_answers"].get("party") == "@any"
+         and params["i_answers"].get("offered") == [["@any:K-1", "@any:K-2"]] and params["i_answers"].get("walk_in") == "K-2"
+         and [row["kind"] for row in params["i_answers"]["asked"]].count("party") == 1},
         {"case": "B「编辑」打开：没勾已付款、不出收款日期", "seen": shown, "ok": shown.get("paid") == 0 and shown.get("date_shown") is False},
         {"case": "B 客户栏已是 LINE 里选的档", "seen": shown, "ok": shown.get("customer") == params.get("customer")},
         {"case": "B 改勾已付款：收款方式是现金", "seen": shown, "ok": shown.get("method_when_ticked") == "cash"},

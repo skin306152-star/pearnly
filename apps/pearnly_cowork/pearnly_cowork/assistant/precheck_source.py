@@ -675,6 +675,8 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
     # 「新建」「记费用」在已有档之后（提问重做 12-16，各入口同一位置）；记费用只给进项（销项服务行选非库存品，用户 12-15）
     missing = kind == "parties" and found["direction"] == "sales" and (
         choice_rules.customer_missing(found["fields"]) or bool(found["fields"].get("walk_in")))
+    if missing and not needle:
+        matched = choice_rules.walk_in_first(matched)  # 要人定的那几个现金客户在最前（同题上的选项，12-28）
     cash = {"code": choice_rules.WALK_IN_CODE, "name": choice_rules.WALK_IN_CODE}
     if missing and card.searched([cash], needle, True) and choice_rules.cash_customer_missing([row for row in rows if isinstance(row, dict)]):
         matched.append(cash)  # 没读到客户、散客：现金客户由人点；账套里已有的不另补（同题上的选项 `choices.customer_options`，12-23）

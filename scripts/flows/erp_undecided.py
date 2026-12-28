@@ -4,7 +4,8 @@
 1. 页面：CC 放进来的采购完整税票没读到买方，点「编辑」打开 → 弹「未读到买方…」、没有预选；选「抵扣」→ 勾上 Tax Invoice、去掉「不可抵扣的
    进项税」那一行；提交 → 写账件税额 7。
 2. 服务端（CC 引导、LINE 出卡前、代录开始前同一份判定）：缺买方答「记费用」→ 税 0，同一家下一张照样问；缺客户的税票没选提交不了，选「散客」
-   → 记到账套的现金客户，选客户 → 记到它；收据没有客户 → 不问、记到账套的现金客户、不新建；账套里有两个现金客户 → 问一次就记住。
+   → 记到账套的现金客户，选客户 → 记到它；收据没有客户 → 不问、记到账套的现金客户、不新建；账套里有两个现金客户 → 问一次就记住，缺客户的
+   税票直接列这两个、点一个就完；一个都没有 → 不问，写「เงินสด」（用户 12-28）。
 3. 六种付款写法（经识别转换）× 采购 / 销售：认得准的照票面，认不准的留着问，写账件单据类型与单据一致。
 4. 排队后点已付 / 撤销：写账件跟着变；电脑领走了的不变。
 cleanup 还原账套资料、作废单、删答案。不连 Express、不调模型。
@@ -141,14 +142,23 @@ if question:
     choices.remember(company, "party", question[0]["subject"], "CASH-2", ""); frappe.db.commit()
     out["two_walk_in"] += [job("sales", first["name"])]
     h = receive("sales", document_type="receipt", **NONE); say(h, payment="cash"); out["two_walk_in"].append(submit("sales", h))
-# 客户很多、又没有现金客户档：题走搜索，搜得到现金客户、没有「新建」；经真的作答接口记下，照它写
-forget(); book(*[{{"code": "B-%03d" % i, "name": "Big %d" % i, "tax_id": "", "branch": ""}} for i in range(30)])
+# 有两个现金客户，缺客户的税票：直接列这两个、没有「散客」；点一个就写得下去、不再问，之后的收据也照它；点普通客户不记
+forget(); k1, k2 = receive("sales", **NONE), receive("sales", **NONE)
+offered = lambda n: [[r["code"] for r in i.get("options") or []] for i in items(n) if i["kind"] == "party"]
+out["one_tap"] = [offered(k1)]; say(k1, party=customer, payment="credit"); out["one_tap"] += [submit("sales", k1), offered(k2)]
+say(k2, party="@any:CASH-2", payment="credit"); out["one_tap"] += [submit("sales", k2)]
+r = receive("sales", document_type="receipt", **NONE); out["one_tap"] += [submit("sales", r), offered(receive("sales", **NONE))]
+# 一个现金客户都没有：不问，写「เงินสด」（电脑端没有就建）
+forget(); book(); z = receive("sales", document_type="receipt", **NONE); out["no_cash_customer"] = [asked(z), submit("sales", z)]
+z = receive("sales", **NONE); say(z, party="@any", payment="credit"); out["no_cash_customer"] += [submit("sales", z)]
+# 客户很多、只有一个名称像现金客户的：题走搜索，排最前，搜得到标准的现金客户、没有「新建」；经真的作答接口记下，照它写
+forget(); book(*[{{"code": "B-%03d" % i, "name": "Big %d" % i, "tax_id": "", "branch": ""}} for i in range(30)], {{"code": "Z-1", "name": "เงินสดหน้าร้าน", "tax_id": "", "branch": ""}})
 w = receive("sales", document_type="receipt", **NONE); say(w, payment="cash"); wide = submit("sales", w); doc_id = precheck.doc_id_of(DT["sales"], wide["name"])
 party = next((i for i in card.items_of(card.merge(precheck.check(company, [doc_id])["documents"])) if i["kind"] == "party"), {{}})
 rows = precheck.search(company, doc_id, party.get("search") or "parties", "เงินสด", 0, 20)["options"]
 allrows = precheck.search(company, doc_id, party.get("search") or "parties", "", 0, 50)["options"]
 precheck.remember(company, {{doc_id: [{{"kind": "party", "subject": party.get("subject"), "value": "เงินสด", "label": ""}}]}}); frappe.db.commit()
-out["wide"] = [party.get("search"), [r["code"] for r in rows], "__new__" in [r["code"] for r in allrows], job("sales", wide["name"])]
+out["wide"] = [party.get("search"), sorted(r["code"] for r in rows), [r["code"] for r in allrows][:1], "__new__" in [r["code"] for r in allrows], job("sales", wide["name"])]
 forget(); book(CASH)
 # 只读到税号、没读到名字：认得出的照挂，认不出的问
 out["tax_only"] = [asked(receive("sales", buyer_name="")), asked(receive("sales", buyer_name="", buyer_tax_id="0105546015062"))]
@@ -258,8 +268,15 @@ def judge(params, results, camera_code=None):
          "ok": ["payment", "cash", "face"] in p["receipt_asked"] and not [row for row in p["receipt_asked"] if row[0] == "party"] and same(p["receipt"], payment="cash", party="CASH-1") and p["receipt"].get("new") is False},
         {"case": "账套里有两个现金客户：问一次、之后照用", "seen": p["two_walk_in"],
          "ok": len(p["two_walk_in"]) == 4 and p["two_walk_in"][1] == [["party", 3]] and all(row.get("party") == "CASH-2" for row in p["two_walk_in"][2:])},
-        {"case": "客户很多、没有现金客户档：搜得到现金客户、没有「新建」，答了照它写", "seen": p["wide"],
-         "ok": p["wide"][0] == "customers_only" and p["wide"][1] == ["เงินสด"] and p["wide"][2] is False and p["wide"][3].get("party") == "เงินสด"},
+        {"case": "有两个现金客户、税票没读到客户：直接列这两个；点普通客户只管这一张；点一个现金客户就写得下去，之后不再问记到哪个（用户 12-28）", "seen": p["one_tap"],
+         "ok": p["one_tap"][0] == p["one_tap"][2] == [["@any:CASH-1", "@any:CASH-2"]] and same(p["one_tap"][1], party="C-UD") and same(p["one_tap"][3], party="CASH-2", payment="credit")
+         and same(p["one_tap"][4], party="CASH-2", payment="cash") and p["one_tap"][5] == [["@any"]]},
+        {"case": "一个现金客户都没有：收据不问、税票点「散客」也不再问，都写标准的「เงินสด」", "seen": p["no_cash_customer"],
+         "ok": not [row for row in p["no_cash_customer"][0] if row[0] == "party"] and same(p["no_cash_customer"][1], party="เงินสด", payment="cash")
+         and same(p["no_cash_customer"][2], party="เงินสด", payment="credit")},
+        {"case": "客户很多、只有名称像的：排最前，搜得到标准的现金客户、没有「新建」，答了照它写", "seen": p["wide"],
+         "ok": p["wide"][0] == "customers_only" and p["wide"][1] == sorted(["Z-1", "เงินสด"]) and p["wide"][2] == ["Z-1"] and p["wide"][3] is False
+         and p["wide"][4].get("party") == "เงินสด"},
         {"case": "只读到客户税号：认得出的不问，认不出的问客户", "seen": p["tax_only"],
          "ok": not [r for r in p["tax_only"][0] if r[0] == "party"] and ["party", "", ""] in p["tax_only"][1]},
     ]
