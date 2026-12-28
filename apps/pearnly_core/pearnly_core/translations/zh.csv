@@ -1324,7 +1324,6 @@ common.scan.in_line_ios,LINE 的相机权限已关闭。请前往 iPhone「设�
 common.scan.missing,此设备上没有找到相机。请手动输入编码。
 common.scan.open_browser,用浏览器打开
 common.scan.photo_denied,相机权限已关闭。请前往手机「设置 → 应用程序 → 浏览器 → 权限 → 相机」选择「允许」，然后重试。
-common.scan.photo_line,LINE 的相机权限已关闭。请前往手机「设置 → 应用程序 → LINE → 权限 → 相机」选择「允许」，然后重试。
 common.scan.retry,重试
 common.scan.unsupported,此浏览器无法使用相机。请用 Chrome 或 Safari 打开本页，或手动输入编码。
 common.yes,是

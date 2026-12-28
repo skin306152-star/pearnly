@@ -1322,7 +1322,6 @@ common.scan.in_line_ios,LINE's camera access is turned off. Go to the iPhone Set
 common.scan.missing,No camera was found on this device. Enter the code instead.
 common.scan.open_browser,Open in browser
 common.scan.photo_denied,"Camera access is turned off. Go to the phone Settings → Apps → your browser → Permissions → Camera and choose Allow, then try again."
-common.scan.photo_line,"LINE's camera access is turned off. Go to the phone Settings → Apps → LINE → Permissions → Camera and choose Allow, then try again."
 common.scan.retry,Try again
 common.scan.unsupported,"This browser cannot use the camera. Open this page in Chrome or Safari, or enter the code."
 common.yes,Yes

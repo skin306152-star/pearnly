@@ -301,7 +301,7 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
   }
   console.log('PASS desktop photo capture failures use the same settings hint, and allowing the camera carries on');
   // 手机「摄像头」：官方加进页面的文件框真的藏起来、取消就删（D-158，留着会把整页挤坏）；相机没开起来给第 ③ 步提示，人在相机里按返回的不给（D-157）
-  for (const [ua, covered, said] of [['Mozilla/5.0 (Linux; Android 13) Chrome/141', 0, 'common.scan.photo_denied'], ['Mozilla/5.0 (Linux; Android 13; wv) Line/26.20.0 LIFF', 0, 'common.scan.photo_line'],
+  for (const [ua, covered, said] of [['Mozilla/5.0 (Linux; Android 13) Chrome/141', 0, 'common.scan.photo_denied'], ['Mozilla/5.0 (Linux; Android 13; wv) Line/26.20.0 LIFF', 0, ''],  // LINE 里不提示：拒绝后它自己改开相册，分不出来（D-191）
     ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 900, ''], ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 200, ''],  // 相机开了、马上按返回的也不给（D-180）
     ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 'slow', 'common.scan.photo_denied'],  // 看了一会儿授权框才点「不允许」：给（D-180，页面一直看得见）
     ['Mozilla/5.0 (Linux; Android 13; wv) Line/26.20.0 LIFF', 'slow', ''], ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/18.7 Mobile/15E148 Safari/604.1', 0, ''], ['Mozilla/5.0 (Linux; Android 13) Chrome/141', 'photo', '']]) {

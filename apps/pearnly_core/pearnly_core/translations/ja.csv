@@ -1324,7 +1324,6 @@ common.scan.in_line_ios,LINE のカメラへのアクセスがオフになって
 common.scan.missing,このデバイスにカメラが見つかりません。コードを入力してください。
 common.scan.open_browser,ブラウザで開く
 common.scan.photo_denied,カメラへのアクセスがオフになっています。「設定 → アプリ → ブラウザ → 権限 → カメラ」で「許可」を選び、もう一度お試しください。
-common.scan.photo_line,LINE のカメラへのアクセスがオフになっています。「設定 → アプリ → LINE → 権限 → カメラ」で「許可」を選び、もう一度お試しください。
 common.scan.retry,再試行
 common.scan.unsupported,このブラウザではカメラを使えません。Chrome または Safari で開くか、コードを入力してください。
 common.yes,はい
