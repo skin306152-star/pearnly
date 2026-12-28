@@ -1,6 +1,6 @@
 # CC 接上站点先报到，不等账套读完（D-200）
 
-基线 df376e061b（H4c）。只动 `companion/src/companion/pairing.py`，不碰写账、领单、接口、载荷；服务端不改。
+基线 df376e061b（H4c）。只动桌面端 `pairing.py`、`worker.py`（心跳报名单的那一个判断），不碰写账、领单、接口、载荷；服务端不改。
 
 **现象**（12-28 真机，测试机 2，18 个数据根、593 份账套）：CC 登录 Cowork 后马上能出二维码，手机绑上，却约一分钟显示「离线」，之后自己好。
 
@@ -16,9 +16,13 @@
 | --- | --- |
 | 后台扫描不挡报到 | `master_refresh.request_master` 另起线程扫，没好就回 `None`；`worker._run_periodic` 照样报到 |
 | 成员一存好就马上报到 | `desktop_settings` 回 `profiles_changed` → 重启取任务线程，`run_loop` 起步 `last_heartbeat = 0` |
-| 名单随后会报全 | 接过的连接先用本机存的上次清单（`projection_refresh.load_account_sets`，按连接存）；第一次接的没有，扫完一批报一批（「进行中」快照），全部扫完马上整份报（`_snapshot_waiting`） |
+| 名单随后会报全 | 接过的连接先用本机存的上次清单（`projection_refresh.load_account_sets`，按连接存）；第一次接的没有，扫完之前只说「没变」，全部扫完马上整份报一次（`_snapshot_waiting`） |
 | 空着时不会把服务端的名单抹掉 | `_run_periodic` 的 `held`：名单空、又没扫完，只说「没变」（D-107） |
 | 服务端认这种报法 | 账套读不到时的 `pair_waiting` 一直这么报；Cowork `connections/reports.py` 的 `unchanged`、ERP `cc_desktop/machine.py` 的 `full` |
+
+**扫到一半的名单不当整份报**（b3-day-2 审查查出）：服务端按整份收，没有「进行中」。原来配对先整份报过一次，这个空窗很短；配对不再报整份以后，
+刚接上、本机没有上次清单的电脑，会把先扫到的那几个根当整份报上去。断开再连时，停在「没有账套」的单会当场重判，同期两本只看得到一本，就不问人
+直接写进它。改成：没有上次的整份清单打底、又还没扫完过一遍的，只说「没变」；有清单打底的照旧分批报（没读到的根沿用上次的）。
 
 **看得见的变化**：第一次接入时，电脑先「在线」，账套名单晚一会儿出来（原来是一起出来，之前一直离线）。
 

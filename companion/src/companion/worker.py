@@ -1537,6 +1537,10 @@ def _run_periodic(
                     _drop_gone_roots(cfg)
                     root = cfg.resolved_express_root()
                     authorized = list(getattr(cfg, "authorized_roots", None) or ())
+                if complete:
+                    state.pop("sets_half", None)
+                elif not state.get("reported_account_sets"):
+                    state["sets_half"] = True  # 没有上次的整份清单打底就先来了半份：扫完之前不当整份报（下面 ``held``）
                 projection_refresh.apply_endpoint_snapshot(
                     state, master, master_version
                 )
@@ -1624,8 +1628,9 @@ def _run_periodic(
                 and now - float(state.get("sent_full_at", 0.0) or 0.0) < _FULL_REPORT_S
             )
             # 名单是空的、又说不准是不是真的一份都没有（还没扫完，或有数据根 / 位置所在的服务器不在）：不报空名单，报了服务端会把
-            # 这台电脑原来的账套全删掉（D-107）。网页点了「重新读取」并读完的那一拍照旧整份报（要给它结果）。
-            held = not known_sets and not state.get("sets_known") and not acknowledged_refresh
+            # 这台电脑原来的账套全删掉（D-107）。没有上次的整份清单打底、又还没扫完过一遍的，扫到一半的名单也不报（D-200）：服务端按整份收，
+            # 同期两本只报上先扫到的那本，等着账套的单会不问人就写进它。网页点了「重新读取」并读完的那一拍照旧整份报（要给它结果）。
+            held = not acknowledged_refresh and not state.get("sets_known") and (not known_sets or bool(state.get("sets_half")))
             # 盯着的账套变了哪几张表（ledger_watch）：随这一拍报，报成功才清掉，失败下一拍再带
             watcher = _ledger_watcher(cfg)
             changes = watcher.take()

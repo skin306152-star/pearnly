@@ -238,7 +238,7 @@ def test_selected_root_is_read_first_and_reported_before_the_rest(tmp_path, monk
 
 
 def test_partial_snapshot_does_not_finish_a_web_refresh(tmp_path, monkeypatch):
-    """网页「重新读取」要等完整快照才回「已完成」；进行中的快照照常上报，但不存本机清单。"""
+    """网页「重新读取」要等完整快照才回「已完成」；进行中的快照不存本机清单，有上次的清单打底才跟着报、没有就先说「没变」（D-200）。"""
     from companion import worker
     from companion.config import CompanionConfig
 
@@ -258,7 +258,10 @@ def test_partial_snapshot_does_not_finish_a_web_refresh(tmp_path, monkeypatch):
     cfg = CompanionConfig(express_root="C:/b", account_dir="C:/b/A", profile_id="p1")
     worker._run_periodic(cfg, Queue(), state)
     assert sent[0]["master_refresh_request_id"] is None
-    assert [row["path"] for row in sent[0]["account_sets"]] == ["C:/b/A"]
+    assert (sent[0]["account_sets"], sent[0]["account_sets_unchanged"]) == (None, True)
+    state = {"last_heartbeat": 0.0, "reported_account_sets": [{"path": "C:/c/B", "root": "C:/c"}]}
+    worker._run_periodic(cfg, Queue(), state)
+    assert sorted(row["path"] for row in sent[1]["account_sets"]) == ["C:/b/A", "C:/c/B"]
     assert saved == []
 
 
