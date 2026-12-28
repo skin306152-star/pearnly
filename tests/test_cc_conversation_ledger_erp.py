@@ -668,6 +668,9 @@ class RecordedBookTests(_Books):
         for listed, want in (([heir, this_year], heir), ([this_year], {}), ([heir, {**heir, "key": "COPY"}], {})):
             with mock.patch.object(target, "named", lambda row, key: None), mock.patch.object(target, "books_of", lambda row: listed):
                 self.assertEqual(pos_day._original_book(COMPANY["name"], "2024-12-30", "OLD7"), want)
+                if len(listed) == 2 and not want:   # 同一本又挂了副本：用这家这一年选过的那本
+                    with mock.patch.object(target, "pick", lambda row, day: {"book": listed[1]}):
+                        self.assertEqual(pos_day._original_book(COMPANY["name"], "2024-12-30", "OLD7"), listed[1])
 
 
     def test_a_recorded_book_that_is_not_connected_is_named_on_the_pending_list(self):

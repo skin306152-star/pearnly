@@ -108,13 +108,13 @@ def standing(doc) -> str:
     return reasons.text(reason) if reason in STANDING else " · ".join(part for part in (reasons.text("already_entered"), str(doc.get("docnum") or "")) if part)
 
 
-def ask(company: str, doc, documents: List[Any]) -> List[Any]:
+def ask(company: str, doc, documents: List[Any], mates=None) -> List[Any]:
     """「需要处理」卡的预检行：交单时撞见另一张的那几张（:data:`ASK`）加上这一题，按此刻的情形重新核；另一张没写成了的不问，照常再交。"""
     from pearnly_core.express_operator import products
 
     stopped = {row.doc_id for row in doc.get("documents") or [] if row.state == "not_done" and row.reason == ASK}
     ids = [str(item["doc_id"]) for item in documents if isinstance(item, dict) and str(item.get("doc_id")) in stopped]
-    found = {str(row["doc_id"]): row for row in products.written(company, ids)} if ids else {}
+    found = {str(row["doc_id"]): row for row in products.written(company, ids, mates)} if ids else {}
     out = []
     for item in documents:
         twin = found.get(str(item.get("doc_id"))) if isinstance(item, dict) else None

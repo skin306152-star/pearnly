@@ -451,9 +451,25 @@ class Precheck(Base):
             send.assert_called_once()
             with patch.object(operator, "_bills_of", return_value=["PO-3"]):   # 人同意另写的那张不算
                 operator.submit("CO-1", ["P:PO-1"], {"task": "T1", "mates": {"P:PO-1": ["P:PO-3"]}}, "PC-1")
+                # 补问卡出题与交单同一个判据
+                self.assertEqual(operator.written("CO-1", ["P:PO-1"], {"P:PO-1": ["P:PO-3"]}), [])
             self.assertEqual(send.call_count, 2)
             twin.ledger_state = "detached"   # 没有另一张了：它自己排着不算
             self.assertEqual(operator.written("CO-1", ["P:PO-1"]), [])
+
+    def test_answers_kept_on_the_record_survive_a_change_of_account_set(self):
+        # D-211：交到一半换了账套，对原来那本答的丢掉；付款、各行物料、仓库、小票税额写在收单记录上，与哪本账套无关，照用
+        from pearnly_erp_portal.express import choices
+
+        kept = [{"kind": "item", "subject": operator.INTAKE_SUBJECT + "LI-1:0", "value": "A"}, {"kind": "payment", "subject": operator.INTAKE_PAY + "x", "value": "cash"},
+                {"kind": choices.SLIP_VAT, "subject": "y", "value": "1"}]
+        given = [*kept, {"kind": "account", "subject": "z", "value": "5100"}, {"kind": "item", "subject": operator.INTAKE_SUBJECT + "LI-2:0", "value": "B"}]
+        seen = []
+        with patch.object(operator, "_moved", return_value=True), patch.object(operator, "_intake_twin", return_value={}), \
+                patch.object(operator, "_submit_intake", side_effect=lambda company, doc_id, answers=None, task="": seen.append(answers) or {"doc_id": doc_id, "status": "failed"}):
+            operator.submit("CO-1", [operator.INTAKE + ":LI-1"], {"task": "T1", "book": "A"}, "PC-1", {operator.INTAKE + ":LI-1": given})
+        self.assertEqual(seen, [kept])
+        self.assertEqual(operator._of_the_record("P:PO-1", given), [])
 
     def test_two_records_of_the_same_ticket_are_named_alike(self):
         # D-209：同一批里两张相同的票由共用层照这个键认；合计只算票号有重的

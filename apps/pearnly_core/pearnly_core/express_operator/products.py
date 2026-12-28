@@ -25,7 +25,8 @@
                                  # 载荷，经 ``contracts.for_operator`` 加代录标记，交进产品自己的写账队列，钉在一台电脑上
                                  # （``cc_desktop.wire.route_contracts.pin``，``computer`` 是任务已钉过的；回执带钉的那台）。
                                  # ``batch["target"]`` 是这家公司的执行目标（见 ``target``），产品出载荷时交给 ``for_operator(target=…)``
-                                 # ``batch["mates"]``（``{单: [相同的单]}``）：查重时这几张不算另一张（`same_ticket.mates`）
+                                 # ``batch["mates"]``（``{单: [相同的单]}``）：查重时这几张不算另一张（`same_ticket.mates`）；
+                                 # 声明了 tickets 的产品，precheck 与 written 也收同一份 ``mates``：出题与交单同一个判据
         "written": "<点路径>",   # 可选：(company, doc_ids) -> [{"doc_id", "ref", "docnum"}]：同一张票已写进账本的那几张（预检里 ``written``
                                  # 那一项单独问，:func:`written`）。另一张还没写完的带 "reason"（``same_ticket.QUEUED`` / ``UNKNOWN``）、没有单号
         "tickets": "<点路径>",   # 可选：(company, doc_ids) -> {doc_id: {"key", "ref", "doc"?}}：这几张各是哪张票，键相同 = 同一张票（判据同
@@ -111,21 +112,26 @@ def elsewhere(company, period) -> list:
     return sorted(out, key=lambda item: item["month"], reverse=True)[:ELSEWHERE_SHOWN]
 
 
-def precheck(company, doc_ids, again=()) -> dict:
-    """``again``：已写进账本、人答了「再写一次」的几张：不再标 ``written``，照没录过的判还缺什么。"""
+def _besides(mates, doc_ids) -> dict:
+    mine = {str(doc_id): list(mates[doc_id]) for doc_id in doc_ids if (mates or {}).get(doc_id)}
+    return {"mates": mine} if mine else {}
+
+
+def precheck(company, doc_ids, again=(), mates=None) -> dict:
+    """``mates``：查重时不算另一张的（同交单的 ``batch["mates"]``）。``again``：已写进账本、人答了「再写一次」的几张：不再标 ``written``，照没录过的判还缺什么。"""
     path = _path("precheck")
     if not path:
         return {"documents": [{"doc_id": doc_id, "state": "ready"} for doc_id in doc_ids]}
-    return frappe.get_attr(path)(company, list(doc_ids), **({"again": list(again)} if again else {}))
+    return frappe.get_attr(path)(company, list(doc_ids), **({"again": list(again)} if again else {}), **_besides(mates, doc_ids))
 
 
-def written(company, doc_ids) -> list:
+def written(company, doc_ids, mates=None) -> list:
     """这几张里同一张票已写进账本的（``written`` 钩子）：``[{doc_id, ref, docnum}]``，别的不在里面。只查这一件事，不做整套预检——
     引导卡每次取卡都要问（12-23 量过：200 张整套预检多 1.5–3.5 秒）。没声明的产品退回预检里挑。"""
     path = _path("written")
     if path:
-        return list(frappe.get_attr(path)(company, list(doc_ids)) or [])
-    return [doc for doc in precheck(company, doc_ids).get("documents") or [] if isinstance(doc, dict) and doc.get("state") == "written"]
+        return list(frappe.get_attr(path)(company, list(doc_ids), **_besides(mates, doc_ids)) or [])
+    return [doc for doc in precheck(company, doc_ids, (), mates).get("documents") or [] if isinstance(doc, dict) and doc.get("state") == "written"]
 
 
 def names_tickets() -> bool:

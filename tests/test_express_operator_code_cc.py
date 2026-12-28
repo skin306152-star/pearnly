@@ -1105,7 +1105,7 @@ class StartTakesTheWholeListTests(Base):
 
         STATE["hooks"]["pearnly_express_operator"].update(sources="p.sources", submit="p.submit", precheck="p.precheck")
         STATE["attrs"].update({"p.sources": sources, "p.submit": submit,
-                               "p.precheck": lambda company, ids: {"documents": [
+                               "p.precheck": lambda company, ids, **kw: {"documents": [
                                    {"doc_id": doc_id, **states.get(doc_id, {"state": "ready"})} for doc_id in ids]}})
         self.task = tasks.create("CO-1", "2026-10")["name"]
 
@@ -1231,6 +1231,20 @@ class StartTakesTheWholeListTests(Base):
         row.state, row.reason = "not_done", "choice_needed"
         tasks.answer(self.task, "D001", [{"kind": "x", "value": "1"}])   # 中途停下、作答再交：放行还在
         self.assertEqual((self.submitted[-1][2].get("again"), self.submitted[-1][2]["mates"]), (None, {"D001": ["D080"]}))
+
+    def test_the_card_of_the_first_copy_still_asks_what_it_lacks_after_the_second_was_written(self):
+        # 代码审查：第二张答了再写一次、先写成了，停在选物料的第一张被标成已入账，题出不来，只剩「重试」来回停
+        self.same_ticket(["D001", "D080"])
+        tasks.choose_entered(self.task, {"D080": "again"})
+        api.hand_in("CO-1", self.task, ["D080", "D001"], again=["D080"])
+        row = next(r for r in frappe.get_doc(tasks.DOCTYPE, self.task).documents if r.doc_id == "D001")
+        row.state, row.reason = "not_done", "choice_needed"
+        asked = []
+        STATE["attrs"]["p.precheck"] = lambda company, ids, again=(), mates=None: asked.append(mates) or {"documents": [
+            {"doc_id": i, "state": "choose" if (mates or {}).get(i) else "written", "docnum": "RR-1", "needed": [{"kind": "x"}]} for i in ids]}
+        [found] = api.precheck("CO-1", ["D001"], stopped=self.task)["documents"]
+        self.assertEqual((found["state"], asked[-1]), ("choose", {"D001": ["D080"]}))
+        self.assertIn("D001", api.waiting("CO-1", "2026-10", ["D080"], task=self.task)[0])
 
     def test_a_third_copy_is_asked_about_even_after_the_second_was_answered(self):
         # D-209 独立审查：三张相同，第二张答了再写一次、第一张这次不录，第三张没人同意就写了出去
@@ -1962,6 +1976,63 @@ class HandsInByBatches(Base):
         self.assertEqual(asked, self.ids[200:220])
         self.assertEqual({row.reason for row in self.rows_of().values() if row.state == "not_done"}, {tasks.STOPPED_REASON})
 
+    def stopped_while_handing_back(self, act):
+        """D-223：``act`` 交回去的途中（产品提交、放开了任务行）用户点停止，保存撞上、整笔重来。回停止之后又交给产品的单。"""
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        taken, state, after = [], {}, []
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": (taken.extend(ids) if state else None) or {i: "withdrawn" for i in ids}
+
+        def stopping(company, ids, *rest):
+            if state:
+                after.extend(ids)
+            else:
+                state["on"] = True
+                tasks.push_control(self.task, tasks.STOP, [])
+                rows, doc = self.mark(), frappe.get_doc(tasks.DOCTYPE, self.task)
+                kept = {key: doc.get(key) for key in ("status", "stopping_at", "controls", "finished_at")}   # 停止存下的，回滚后读到的就是它
+                state["back"] = lambda: (rows(), doc.update(kept))
+            return [{"doc_id": i, "status": "sent"} for i in ids]
+
+        STATE["attrs"]["p.submit"] = stopping
+        save, space = tasks._save, {}
+        exec(compile("def check_if_latest(error):\n    raise error\n", "/x/frappe/model/document.py", "exec"), space)  # 按文件与函数名认
+
+        def collide(doc):
+            if "back" in state:
+                state.pop("back")()
+                space["check_if_latest"](frappe.TimestampMismatchError("saved meanwhile"))
+            return save(doc)
+
+        with mock.patch.object(tasks, "_save", collide), mock.patch("pearnly_core.transaction.conflicts.time.sleep", lambda seconds: None):
+            act()
+        return after, taken
+
+    def test_a_stop_while_documents_are_handed_back_is_kept(self):
+        given = [{"kind": "x", "subject": "s", "value": "1"}]
+        for act in (lambda: api.task_answer(self.task, "D0001", given), lambda: api.task_answer_many(self.task, {"D0001": given}),
+                    lambda: api.hand_in("CO-1", self.task, ["D0001"]), lambda: api.task_resume(self.task)):
+            with self.subTest(act=act):
+                self.setUp()
+                api.hand_in("CO-1", self.task, self.ids[:3])
+                row = self.rows_of()["D0001"]
+                row.state, row.reason = "not_done", tasks.STOPPED_REASON if "task_resume" in act.__code__.co_names else "choice_needed:item"
+                row.done_at = "2026-01-01 00:00:00"
+                for other in self.ids[1:3]:
+                    self.rows_of()[other].queued_at = "2026-01-02 00:00:00"
+                after, taken = self.stopped_while_handing_back(act)
+                rows = self.rows_of()
+                self.assertEqual(after, [])                      # 停止以后一张都不再交
+                self.assertIn("D0001", taken)                    # 第一遍已交出去的撤回来
+                self.assertEqual({rows[i].reason for i in self.ids[:3]}, {tasks.STOPPED_REASON})
+
+    def test_a_stop_from_before_does_not_hold_back_a_later_answer(self):
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": {i: "withdrawn" for i in ids}
+        api.hand_in("CO-1", self.task, self.ids[:3])
+        tasks.push_control(self.task, tasks.STOP, [])
+        api.task_resume(self.task)                                    # 停过以后再点「继续」照样交
+        self.assertEqual({self.rows_of()[i].state for i in self.ids[:3]}, {"queued"})
+
     def test_waiting_ones_tried_again_while_the_user_stops_are_marked_too(self):
         """D-176 复审：每分钟收尾先把等电脑的再交一次，这一刻点了停止、收尾那一遍保存撞上重来：这几张同样再撤一遍。"""
         self.off()
@@ -2496,15 +2567,20 @@ class HandInAgainTests(Base):
         self.assertEqual(out["status"], api.NOTHING_HANDED_IN)  # 结果不明要人先在 Express 核对，不重交
         self.assertEqual(out["skipped"], [{"doc_id": "D2", "reason": "last_write_result_unknown"}])
 
-    def test_a_skipped_twin_is_handed_in_again_only_when_the_user_said_enter_it_again(self):
-        # 同一张票已写进 Express 的（交单回执 written，行「已跳过」）：计划里用户说了「再录一次」才重交，并放行（batch.again）
+    def test_a_skipped_twin_is_written_only_when_the_other_is_gone_or_the_user_said_enter_it_again(self):
+        # 同一张票已写进 Express 的（交单回执 written，行「已跳过」）：由产品此刻再查——还在就照旧跳过、说是哪张；
+        # 用户说了「再录一次」的放行（batch.again）。相同的那张后来不在了，点名写它要写得进去（代码审查：原来一律回「已跳过」）
         doc = frappe.get_doc("Pearnly Express Operator Task", self.task)
         next(row for row in doc.documents if row.doc_id == "D3").state = "skipped"
         doc.save()
-        out = api.hand_in("CO-1", self.task, ["D3"])
-        self.assertEqual(out["skipped"], [{"doc_id": "D3", "reason": "skipped"}])
         batches = []
         submit = STATE["attrs"]["p.submit"]
+        STATE["attrs"]["p.submit"] = lambda company, ids, *rest: [{"doc_id": i, "status": "written", "reason": "RR-9"} for i in ids]
+        out = api.hand_in("CO-1", self.task, ["D3"])
+        self.assertEqual((out["results"], out["skipped"]), ([], [{"doc_id": "D3", "reason": "already_entered", "docnum": "RR-9"}]))
+        STATE["attrs"]["p.submit"] = submit
+        self.assertEqual(api.hand_in("CO-1", self.task, ["D3"])["results"], [{"doc_id": "D3", "status": "queued"}])
+        next(row for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents if row.doc_id == "D3").state = "skipped"
         STATE["attrs"]["p.submit"] = lambda company, ids, batch, computer, answers: batches.append(dict(batch)) or submit(
             company, ids, batch, computer, answers)
         out = api.hand_in("CO-1", self.task, ["D3"], again=["D3"])

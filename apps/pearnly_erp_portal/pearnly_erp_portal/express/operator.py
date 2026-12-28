@@ -316,7 +316,7 @@ def log_unknown(company, doc_id) -> None:
     frappe.log_error(title=contracts.UNKNOWN_DOCUMENT_LOG, message=f"company={company} doc_id={str(doc_id)[:200]}")
 
 
-def precheck(company, doc_ids, again=()) -> dict:
+def precheck(company, doc_ids, again=(), mates=None) -> dict:
     """代录开录前逐张判一遍（写账前置判定 `express.precheck.collect_document`：与直写同一条准备，不写单据、不排写账件）：要人选的项
     （新商品、费用科目、对方档、账套、存货科目组、收银三项……连同可选值，商品与对方可选「新建」）一次收齐列出；准备不了的写明原因。
     回包形状不变（U1 / U2 调用方不用改），每张另带 ``precheck``（开始前确认卡片这一张的判定，共用层合成 ``card``）。"""
@@ -325,7 +325,7 @@ def precheck(company, doc_ids, again=()) -> dict:
     documents = []
     for doc_id in doc_ids:
         if str(doc_id).startswith(INTAKE + ":"):
-            documents.append(_intake_precheck(company, doc_id, twins=doc_id not in again))
+            documents.append(_intake_precheck(company, doc_id, twins=doc_id not in again, mates=(mates or {}).get(doc_id) or ()))
             continue
         if str(doc_id).partition(":")[0] not in KINDS:
             # 代录只收采购、销售与收单记录：别的种类是契约缺口（同写账判定 `precheck.UNKNOWN_DOCUMENT`），记日志，不当成没有权限
@@ -345,7 +345,7 @@ def precheck(company, doc_ids, again=()) -> dict:
         if job and jobs.unknown(job):
             documents.append(_unknown_check(doc_id, doctype, name, job))
             continue
-        twin = _bill_twin(company, doctype, name) if doc_id not in again else {}  # loop-query: 代录预检逐张判，一批有上限
+        twin = _bill_twin(company, doctype, name, (mates or {}).get(doc_id) or ()) if doc_id not in again else {}  # loop-query: 代录预检逐张判，一批有上限
         if twin:
             documents.append(_twin_row(doc_id, twin))
             continue
@@ -486,7 +486,7 @@ def tickets(company, doc_ids) -> dict:
     return out
 
 
-def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
+def _intake_precheck(company, doc_id, twins=True, judged=False, mates=()) -> dict:
     """一条待提交的收单记录：按它提交时的入参（:func:`intake_payload`，同网页表单）判写进 Express 要人选的项（`collect_form`）。
     记录自己要人定的（付款、各行物料、仓库，:func:`intake_items`）与 Express 那几项一起问；行或仓库还没定、写入那条准备先报的，
     先只问记录自己的（定了再判 Express 那几项）。已提交的按提交出的单据判。``twins``：同一张票已写进 Express 的标 ``written``
@@ -507,7 +507,7 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
         job = jobs.find_by_name(frappe.db.get_value(*done, "ledger_job") or "")
         if job and jobs.unknown(job):
             return _unknown_check(doc_id, *done, job)
-        twin = _bill_twin(company, *done) if twins else {}
+        twin = _bill_twin(company, *done, mates) if twins else {}
         if twin:
             return _twin_row(doc_id, twin)
         found = write_precheck.collect_document(*done)
@@ -520,7 +520,7 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
         return {"doc_id": doc_id, "state": "blocked", "reason": "not_ready", "message": _("This document is no longer available")}
     doc = frappe.get_doc(chat_intake.DOCTYPE, row.name)
     result = json.loads(doc.result or "{}")
-    twin = written_twin(company, row.direction, result, lambda: chat_intake.totals(doc, result).get("grand_total")) \
+    twin = written_twin(company, row.direction, result, lambda: chat_intake.totals(doc, result).get("grand_total"), itself=_bills_of(company, mates)) \
         if twins else {}
     if twin:
         # 同一张票已写进 Express（直写或网页）：默认不再交，开始前卡片标出它在 Express 里的单号，人可以勾回再录（同 Cowork，用户 11-09 定）
@@ -1825,6 +1825,17 @@ def _moved(batch) -> bool:
     return tasks.moved(batch)
 
 
+def _of_the_record(doc_id, given) -> list:
+    """收单记录自己的几项（付款、各行物料、仓库、小票税额抵不抵，:func:`apply_intake_answers`）：写在记录上，与写进哪本账套无关，换了账套照用。"""
+    from pearnly_erp_portal.express import choices
+
+    kind, _sep, name = str(doc_id).partition(":")
+    if kind != INTAKE:
+        return []
+    return [item for item in given or () if isinstance(item, dict) and (
+        item.get("kind") == choices.SLIP_VAT or str(item.get("subject") or "").startswith((INTAKE_SUBJECT + name, INTAKE_PAY)))]
+
+
 def submit(company, doc_ids, batch, computer, answers=None) -> list:
     with walk_in.answering(answers):  # 同 `precheck.remember`：这次交来的答案里有人明确答了散客记到哪个档的，以那个为准
         return _submit(company, doc_ids, batch, computer, answers)
@@ -1838,7 +1849,7 @@ def _submit(company, doc_ids, batch, computer, answers=None) -> list:
         given, allowed = (answers or {}).get(doc_id), doc_id in again
         mates = ((batch or {}).get("mates") or {}).get(doc_id) or ()
         if (given or allowed) and "book" in (batch or {}) and _moved(batch):
-            given, allowed = None, False  # 交到一半换了账套：对原来那本答的不算数（同 Cowork，D-201）
+            given, allowed = _of_the_record(doc_id, given), False  # 交到一半换了账套：对原来那本答的不算数（同 Cowork，D-201）
         if str(doc_id).startswith(INTAKE + ":"):
             twin = _intake_twin(company, doc_id, mates) if not allowed else {}
             if twin:
@@ -2064,7 +2075,7 @@ def _intake_twin(company, doc_id, mates=()) -> dict:
                         itself=_bills_of(company, mates))
 
 
-def written(company, doc_ids) -> list:
+def written(company, doc_ids, mates=None) -> list:
     """这几张里同一张票已写进 Express 的（预检 ``written`` 那一项单独问，判据同 :func:`_intake_twin`）：``[{doc_id, ref, docnum}]``。
     还没提交的收单记录与已经是采购单的都看；自己上次结果不明的不看（先问那一张写没写进去）。只读。"""
     out = []
@@ -2072,7 +2083,8 @@ def written(company, doc_ids) -> list:
         intake = _intake(company, doc_id) if str(doc_id).startswith(INTAKE + ":") else None  # loop-query: 逐张按票号查一次，一次引导最多 200 张
         bill = _submitted(intake) if intake else _target(company, doc_id)  # loop-query: 同上
         job = jobs.find_by_name(frappe.db.get_value(*bill, "ledger_job") or "") if bill else None  # loop-query: 同上
-        twin = _intake_twin(company, doc_id) if intake and not bill else _bill_twin(company, *bill) if bill and not (job and jobs.unknown(job)) else {}  # loop-query: 同上
+        besides = (mates or {}).get(doc_id) or ()
+        twin = _intake_twin(company, doc_id, besides) if intake and not bill else _bill_twin(company, *bill, besides) if bill and not (job and jobs.unknown(job)) else {}  # loop-query: 同上
         if twin:
             out.append({"doc_id": doc_id, "ref": twin["ref"], "docnum": twin["docnum"], **_because(twin)})
     return out

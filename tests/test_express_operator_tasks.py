@@ -758,8 +758,10 @@ class TaskTests(unittest.TestCase):
         self.assertFalse(doc["stopping_at"])                      # 点了继续：不再说正在停止
         self.withdrawn = {"h2": "withdrawn"}
         self.statuses = {}
-        self.tasks.push_control(name, self.tasks.STOP, [])        # 手上没有在录的：当场就停了，没有「正在停止」
-        self.assertFalse(doc["stopping_at"])
+        # 手上没有在录的：当场就停了、任务收掉，不出「正在停止」（`feed` 只在排队、在录时写）；时刻照记，正在交回去的那一趟靠它认（D-223）
+        self.tasks.push_control(name, self.tasks.STOP, [])
+        self.assertEqual(doc["status"], "attention")
+        self.assertTrue(doc["stopping_at"])
 
     def test_all_entered_finishes_and_a_cancelled_one_stops(self):
         first = self.tasks.create("CO-1", "2026-10")

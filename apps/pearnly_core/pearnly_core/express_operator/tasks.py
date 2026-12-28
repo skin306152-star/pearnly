@@ -622,12 +622,12 @@ def push_control(name, action: str, doc_ids) -> dict:
             frappe.throw(_("Invalid request"))
         wanted = [""]
         doc.controls = ""  # 之前交代的跳过 / 重做作罢：留着的重做会在电脑上线后把刚撤回的单又交出去
+        doc.stopping_at = now_datetime()  # 手上这张录完才停：对话当场显示正在停止（12-23 D-27），再交、收尾就不看它了。当场就停了的也记：正在交回去的那一趟靠它认（:func:`stopped_since`）
         if not _withdraw(doc) and doc.status not in ("queued", "running"):
             # 没有哪张还在电脑手里、任务也收掉了：当场就停了，不用等执行的那台电脑来取。任务还开着的（单还没登记上来，推不出结论）
             # 照旧把停止交给那台电脑（12-22 流程 cc.operator.stop：清了指令、任务却还在录，电脑收不到停止）
             _save(doc)
             return {"queued": [], "computer": doc.computer or ""}
-        doc.stopping_at = now_datetime()  # 手上这张录完才停：对话当场显示正在停止（12-23 D-27），再交、收尾就不看它了
     else:
         known = {row.doc_id for row in doc.get("documents") or []}
         wanted = [str(d) for d in doc_ids or [] if str(d) in known]
@@ -660,7 +660,7 @@ def push_control(name, action: str, doc_ids) -> dict:
         from pearnly_core.express_operator import api
 
         frappe.db.commit()
-        if lapsed or api._fresh(redo, name, back) is None:
+        if lapsed or api._fresh(redo, name, back, passed={}) is None:
             added = sent   # 任务已失效：没交，不说已排上
     return {"queued": added, "computer": doc.computer or "",
             **({"already_entered": [{"doc_id": row.doc_id, "docnum": row.docnum or ""} for row in entered]} if entered else {})}
@@ -1243,10 +1243,10 @@ def _rehand_skip(row, state="") -> dict:
             **({"docnum": str(docnum)} if docnum else {})}
 
 
-def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None, book=None) -> tuple:
+def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None, book=None, passed=None) -> tuple:
     """写入计划在交过一次的任务里再开始（11-30 云端真机：第一次一张没录成、补答后再点「写入」被判「请求无效」）：``doc`` 是
     调用方加锁读出的任务。这个任务里「未完成」的单带着答案在同一任务里重交（同 :func:`answer` 的路：先问产品此刻状态、按原批次号
-    交回）；在排 / 在录 / 已入账 / 结果不明 / 已跳过的不交，逐张给原因。``fresh``：不在这个任务里、此刻仍在这家这个月待录清单里的
+    交回）；在排 / 在录 / 已入账 / 结果不明的不交，逐张给原因。``fresh``：不在这个任务里、此刻仍在这家这个月待录清单里的
     （调用方按 `api.waiting` 认过，如开始前说过不录、后来又说要录的，12-03）——作为新的一行交进同一任务；其余不在任务里的照旧
     ``not_in_task``。回 ``(交了的结果行, 跳过的 [{doc_id, reason}])``。"""
     answers = answers if isinstance(answers, dict) else {}
@@ -1266,13 +1266,14 @@ def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None, book=Non
             skipped.append({"doc_id": doc_id, "reason": NOT_IN_TASK})
         elif row.state == "not_done" and row.reason == RESULT_UNKNOWN:
             skipped.append({"doc_id": doc_id, "reason": RESULT_UNKNOWN_SKIP})
-        elif row.state in ("not_done", "cancelled") or (row.state == "skipped" and doc_id in again):
-            # 「已跳过」的是同一张票已写进 Express 的（交单回执 written）：用户说了「再录一次」才重交
+        elif row.state in ("not_done", "cancelled", "skipped"):
+            # 「已跳过」的是有同一张票的（交单回执 written，或人答了不入账）：那张此刻还在不在由产品交单时查，在就照旧跳过、给出是哪张；
+            # 不在了的照写——计划复述过要写它，这里再拦就怎么说都写不进去（代码审查）
             handed.append(row)
         else:
             skipped.append(_rehand_skip(row))
     if handed:
-        _resubmit(doc, handed, {row.doc_id: list(answers.get(row.doc_id) or []) for row in handed}, again, by=WRITE, book=book)
+        _resubmit(doc, handed, {row.doc_id: list(answers.get(row.doc_id) or []) for row in handed}, again, by=WRITE, book=book, **_through(passed))
         _name_rows(doc, [row for row in handed if row.doc_id in fresh])  # 新交进来的行：单号与对方（同首次交单）
         # 交的时候才知道已写成的：同上面的「已入账」一样转述，不说成没录成
         # 同一张票已写进账本、产品跳过的（回执 written）也是
@@ -1286,7 +1287,37 @@ def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None, book=Non
     return results, skipped
 
 
-def answer(name, doc_id, answers, book=None) -> dict:
+def stopped_since(doc, passed) -> bool:
+    """交回去的途中用户点了停止（D-223）：产品交单时会提交、放开任务行，停止就在那时落了库；这边保存撞上、整笔重来，读到的单还是「未完成」，
+    原来又全交一遍、停止被冲掉。``passed``：跨重来留着的字典（`api` 的各入口给一个空的），记着第一遍从什么时候开始、已交出去哪些。
+    停过的：已交出去的撤回来、照已停止记（电脑正在录的把停止交给它，同 :func:`_reclaim`），这次不再交，回真；调用方收尾并存。"""
+    if passed is None:
+        return False
+    if "at" not in passed:
+        passed.update(at=now_datetime(), sent=set(), idle=set())
+        return False
+    if not doc.get("stopping_at") or _moment(doc.stopping_at) < _moment(passed["at"]):
+        return False
+    rows = {row.doc_id: row for row in doc.get("documents") or []}
+    for doc_id in sorted({*passed["sent"], *passed["idle"]}):
+        row = rows.get(doc_id) or doc.append("documents", {"doc_id": doc_id, "state": "not_done", "reason": ""})  # 第一遍新加的行没存下
+        if row.state != "saved":
+            row.state, row.reason = "not_done", STOPPED_REASON
+    _reclaim(doc, passed["sent"], passed["idle"])
+    return True
+
+
+def _through(passed) -> dict:
+    return {"sent": passed["sent"], "idle": passed["idle"]} if passed else {}
+
+
+def _closed(doc) -> dict:
+    _wrap_up(doc)
+    _save(doc)
+    return view(doc)
+
+
+def answer(name, doc_id, answers, book=None, passed=None) -> dict:
     """录到中途停下等人选的那一张：人在任务里点了选项，产品先记下（同开始前确认），再把这一张交回同一个任务（批次号不变，
     排在这一批最后）。单张「重试」走同一条路，``answers`` 为空（CC 本机重录不了已经回执给站点的单）。只认这个任务里「未完成」的
     单（还记着排队的先问产品一次：CC 回执了、任务还没收尾）；推送结果不明的不重交（要人先在 Express 核对）。"""
@@ -1294,6 +1325,8 @@ def answer(name, doc_id, answers, book=None) -> dict:
     _require_company(doc.company)  # 交单要过产品的权限（这个人现在还能不能对这家公司代录），同开始
     if expired(doc):
         return _expired_view(doc)  # 已失效：卡片点了也不交单
+    if stopped_since(doc, passed):
+        return _closed(doc)
     row = next((r for r in doc.get("documents") or [] if r.doc_id == str(doc_id or "")), None)
     if row is not None and _unsettled(row):
         _refresh(doc, [row])
@@ -1313,30 +1346,32 @@ def answer(name, doc_id, answers, book=None) -> dict:
         frappe.throw(_("Invalid request"))
     if row.doc_id in dropped:
         _undrop(doc, {row.doc_id})
-    _resubmit(doc, [row], {row.doc_id: list(answers or [])}, book=book if answers else None)
+    _resubmit(doc, [row], {row.doc_id: list(answers or [])}, book=book if answers else None, **_through(passed))
     if answers:
         # 同一任务里别的「要人选」的单一起交回（11-08 生产：同一客户在 24 张上各停一次、要答 24 遍）：答案刚由产品记下，
         # 那几张交回时照记下的用（不重带答案：产品只认这一张能选的值）；还缺别的项的照常再停、只问它缺的；交回的那几张的卡片自动收口
         others = [r for r in doc.get("documents") or []
                   if r is not row and r.state == "not_done" and str(r.reason or "").startswith(CHOICE_NEEDED)]
         if others:
-            _resubmit(doc, others)
+            _resubmit(doc, others, **_through(passed))
     _wrap_up(doc)
     _save(doc)
     return view(doc)
 
 
-def redo(name, doc_ids) -> dict | None:
+def redo(name, doc_ids, passed=None) -> dict | None:
     """在任务里跳过、电脑没有的那几张，用户改主意说还是录：一次交回（多的照样分批）。任务已失效的不交，回 None。"""
     doc = _own(name, for_update=True)
     _require_company(doc.company)
     if expired(doc):
         return None
+    if stopped_since(doc, passed):
+        return _closed(doc)
     dropped = left_out(doc)
     rows = [row for row in doc.get("documents") or [] if row.doc_id in set(doc_ids) and row.state == "cancelled" and row.doc_id in dropped]
     if rows:
         _undrop(doc, {row.doc_id for row in rows})
-        _resubmit(doc, rows)
+        _resubmit(doc, rows, **_through(passed))
         _wrap_up(doc)
         _save(doc)
     return view(doc)
@@ -1349,7 +1384,7 @@ def _undrop(doc, doc_ids) -> None:
                                    if not (item.get("action") == "skip" and item.get("doc_id") in doc_ids)])
 
 
-def answer_many(name, answers, book=None) -> dict:
+def answer_many(name, answers, book=None, passed=None) -> dict:
     """几张停下等人选的单一次作答（``{单据: [{kind, subject, value, label}]}``，页面把同一题合成一张卡后一次交来，11-08 生产：24 张
     同一客户的卡各查一次、各答一次）：同 :func:`answer` 的判据逐张核，一起交回同一个任务；同一任务里别的「要人选」的单也一起交回
     （照刚记下的用）。不在这个任务里的单整批拒；已不在「未完成」的（卡开着时往前走了）跳过。"""
@@ -1357,6 +1392,8 @@ def answer_many(name, answers, book=None) -> dict:
     _require_company(doc.company)
     if expired(doc):
         return _expired_view(doc)
+    if stopped_since(doc, passed):
+        return _closed(doc)
     if doc.status == "preparing" or not isinstance(answers, dict) or not answers:
         frappe.throw(_("Invalid request"))
     rows = {r.doc_id: r for r in doc.get("documents") or []}
@@ -1371,11 +1408,11 @@ def answer_many(name, answers, book=None) -> dict:
         _wrap_up(doc)
         _save(doc)
         return view(doc)
-    _resubmit(doc, picked, {r.doc_id: list(answers[r.doc_id] or []) for r in picked}, book=book if any(answers.values()) else None)
+    _resubmit(doc, picked, {r.doc_id: list(answers[r.doc_id] or []) for r in picked}, book=book if any(answers.values()) else None, **_through(passed))
     others = [r for r in doc.get("documents") or []
               if r not in picked and r.state == "not_done" and str(r.reason or "").startswith(CHOICE_NEEDED)]
     if others:
-        _resubmit(doc, others)
+        _resubmit(doc, others, **_through(passed))
     _wrap_up(doc)
     _save(doc)
     return view(doc)
@@ -1445,7 +1482,7 @@ def wake_waiting(*_args, **_kwargs) -> None:
         frappe.log_error(title="Operator waiting wake failed")
 
 
-def resume(name) -> dict:
+def resume(name, passed=None) -> dict:
     """整批停下以后的「继续」（登录类先在 CC 授权）：先以站点为准收尾一次，再把这个任务里因整批停而没录成的单（卡住的那张 + 因停止
     被跳过的）按原批次号交回原来那台电脑；别的未完成的单不动。只给本人、任务在「需要你处理 / 已停止」，或停下之后只交回了别的几张、
     它们还在录（12-23：同一张卡上先点了【重试】，剩下的照样能继续；同 `feed` 出卡的判据）。"""
@@ -1453,13 +1490,15 @@ def resume(name) -> dict:
     _require_company(doc.company)
     if expired(doc):
         return _expired_view(doc)
+    if stopped_since(doc, passed):
+        return _closed(doc)
     _conclude(doc)
     rows = [row for row in doc.get("documents") or [] if row.state == "not_done" and _batch_stopped(row.reason)]
     halted = max((str(row.done_at or "") for row in rows), default="")
     handed = halted and any(row.state in OPEN_STATES and str(row.queued_at or "") > halted for row in doc.get("documents") or [])
     if not rows or not (doc.status in ("attention", "stopped") or (doc.status in ("queued", "running") and handed)):
         frappe.throw(_("Invalid request"))
-    _resubmit(doc, rows)
+    _resubmit(doc, rows, **_through(passed))
     _wrap_up(doc)
     _save(doc)
     return view(doc)

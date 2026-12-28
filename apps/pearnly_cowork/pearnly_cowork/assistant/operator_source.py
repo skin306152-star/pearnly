@@ -191,7 +191,7 @@ def _other_month(company, first, last, seen) -> list:
     return [dict(row) for row in rows if row.get("invoice_date") and not (first <= str(row.get("invoice_date")) <= last)]
 
 
-def precheck(company, doc_ids, again=()) -> dict:
+def precheck(company, doc_ids, again=(), mates=None) -> dict:
     """开录前逐张预检（`assistant.precheck_source.operator_check`：写账前置判定同一次判断里原来的回包，不建推送记录）。按公司
     记住的分组先落到单据上（方向、入账类型，同拖动那条路），再按这张单交单时用的入账类型预检。开始前要人定的项由 CC 调
     ``write_precheck.api.check`` 取、用 ``ask_user`` 问（主会话 11-05），这里的形状不变。"""
@@ -203,7 +203,7 @@ def precheck(company, doc_ids, again=()) -> dict:
     out = []
     with reuse.reading():  # 一批单的账套名单、主档、连接只读一次（同写账前置判定 `write_precheck.products.check`）：对话账套每张都要问
         for name in doc_ids:
-            twin = written_twin(name) if name not in again else {}  # 人答了「再写一次」的照没录过的判
+            twin = written_twin(name, mates=(mates or {}).get(name) or ()) if name not in again else {}  # 人答了「再写一次」的照没录过的判
             if twin:
                 # 同一张票已由直写（或别的识别单）写进 Express：默认不再交，开始前卡片标出已写入的单号，人可以勾回再录（用户 11-09 定）
                 out.append({"doc_id": name, "ref": twin["ref"], "state": "written", "docnum": twin["docnum"], "twin": twin["doc_id"], **_because(twin)})
@@ -289,13 +289,13 @@ def _because(twin) -> dict:
     return {"reason": twin["reason"]} if twin.get("reason") else {}
 
 
-def written(company, doc_ids) -> list:
+def written(company, doc_ids, mates=None) -> list:
     """这几张里同一张票已写进 Express 的（预检 ``written`` 那一项单独问，同一个 :func:`written_twin`）：``[{doc_id, ref, docnum}]``，
     另一张还没写完的带 ``reason``。只读。"""
     from pearnly_core.express_rules.push import reuse
 
     with reuse.reading():  # 对话账套只算一次
-        found = {name: written_twin(name) for name in doc_ids}  # loop-query: 逐张按票号查一次，一次引导最多 200 张
+        found = {name: written_twin(name, mates=(mates or {}).get(name) or ()) for name in doc_ids}  # loop-query: 逐张按票号查一次，一次引导最多 200 张
     return [{"doc_id": name, "ref": twin["ref"], "docnum": twin["docnum"], **_because(twin)} for name, twin in found.items() if twin]
 
 

@@ -414,7 +414,9 @@ def _original_book(company, day, original="") -> dict:
         return kept
     # 账套搬到新电脑、新服务器后编号会变，旧的那本不再报：同一家、本年期间含原单那天的只有一本，就是接替它的
     heirs = [book for book in target.books_of(row) if str(book.get("period_start") or "9") <= str(day)[:10] <= str(book.get("period_end") or "")]
-    return heirs[0] if len(heirs) == 1 else {}
+    # 有几本的（同一本又挂了副本），用这家这一年选过的那本；没选过的认不出，停下
+    chosen = (target.pick(row, str(day)).get("book") or {}).get("key") if len(heirs) > 1 else None
+    return next((book for book in heirs if len(heirs) == 1 or book.get("key") == chosen), {})
 
 
 def _cross_year(company, original_day, refund_day, recorded="", original="") -> bool:

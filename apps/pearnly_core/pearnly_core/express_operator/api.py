@@ -103,14 +103,15 @@ def precheck(company, doc_ids, task="", stopped=""):
         if asked:
             return {"documents": asked, "targets": [], "target": None, "book": book}  # 换过账套：先定写进哪本，别的题按定下的那本再出
     again = again_of(task or stopped)
+    mates = tasks._mates(tasks._own(stopped), again).get("mates") if stopped and not task else None  # 与交单同一份：前面那张不被人同意另写的那张标成已入账，缺的项照出
     with _in_task_conversation(company, task or stopped):
         ids = _ids(doc_ids, SOURCES_MAX)
-        found = products.precheck(company, ids[:BATCH_MAX], again)
+        found = products.precheck(company, ids[:BATCH_MAX], again, mates)
         for at in range(BATCH_MAX, len(ids), BATCH_MAX):  # 同一问停下的可能不止一批：按批判、合在一起回
-            more = products.precheck(company, ids[at:at + BATCH_MAX], again)  # loop-query: 一次最多 BATCH_MAX 张
+            more = products.precheck(company, ids[at:at + BATCH_MAX], again, mates)  # loop-query: 一次最多 BATCH_MAX 张
             found = {**found, "documents": [*(found.get("documents") or []), *(more.get("documents") or [])]}
         if stopped and not task:  # 在任务的对话里核：查的是要写进的那一本
-            found = {**found, "documents": same_ticket.ask(company, tasks._own(stopped), found.get("documents") or [])}
+            found = {**found, "documents": same_ticket.ask(company, tasks._own(stopped), found.get("documents") or [], mates)}
     documents = []
     chosen, listed = _chosen(task), found.get("documents") or []
     twice = same_ticket.repeats(company, ids, again, [d for d in chosen if chosen[d] == "skip"], task, out=same_ticket.settled(listed),
@@ -340,9 +341,11 @@ def waiting(company, period, again, task="", details=None, among=None) -> tuple[
     choices = said if task and frappe.db.get_value(tasks.DOCTYPE, {"name": str(task), "owner": tasks._user()}, "status") == "preparing" else None
     refused = {doc_id for doc_id, value in (said or {}).items() if value == "skip" and doc_id not in again}
     judged, held = [], set()
+    agreed = {*map(str, again or ()), *(doc_id for doc_id, value in (said or {}).items() if value == "again")}
+    mates = same_ticket.mates(company, [*candidates, *agreed], agreed) if agreed else None  # 同交单：人同意另写的那几张不算另一张
     for start_at in range(0, len(candidates), BATCH_MAX):
         # 一张单数据读坏只跳过它自己（`isolate`，12-04 真机：一张数量是 abc 的旧单让整批预检失败），原因 read_failed
-        found, broken = isolate.each(lambda ids: products.precheck(company, ids).get("documents") or [],
+        found, broken = isolate.each(lambda ids: products.precheck(company, ids, **({"mates": mates} if mates else {})).get("documents") or [],
                                      candidates[start_at:start_at + BATCH_MAX], "operator.precheck")
         for doc_id in broken:
             held.add(doc_id)
@@ -434,6 +437,10 @@ def _start(company, doc_ids, computer, start_at, answers, task, groups, again, a
             # 交过一次的任务（11-30 云端真机：第一次有一张没录成，补答后再点「写入」一律「请求无效」、写账件建不出来）：
             # 按单分流——没录成的在任务里带着答案重交（同任务内作答 / 重试），在排 / 在录 / 已入账 / 结果不明 / 不在任务里的跳过并给原因
             # 不在任务里、此刻仍在待录清单里的（开始前说过不录、后来同意现在录的，12-03）：作为新行交进同一任务
+            if tasks.stopped_since(locked, admitted.setdefault("passed", {})):  # 交到一半用户点了停止：不再交
+                tasks._closed(locked)
+                return {"batch": locked.name, "results": [], "status": NOTHING_HANDED_IN,
+                        "skipped": [{"doc_id": doc_id, "reason": "stopped"} for doc_id in doc_ids]}
             known = {row.doc_id for row in locked.get("documents") or []}
             before = admitted.get("queued")
             if before is None:
@@ -450,7 +457,7 @@ def _start(company, doc_ids, computer, start_at, answers, task, groups, again, a
                                for doc_id in outside if doc_id in rows})
                 fresh = [doc_id for doc_id in outside if doc_id in passed]
                 fresh_groups = {doc_id: passed[doc_id] for doc_id in fresh if passed[doc_id]}
-            results, skipped = tasks.rehand(locked, doc_ids, answers, again, fresh=fresh, groups=fresh_groups, book=admitted["book"])
+            results, skipped = tasks.rehand(locked, doc_ids, answers, again, fresh=fresh, groups=fresh_groups, book=admitted["book"], passed=admitted["passed"])
             if before is not None:
                 # 重来的这一遍：第一遍已排进队列的，任务里可能已被后台收尾改成排队，被当成「早就在排」跳过——是这一次交的，算已交
                 mine = [item for item in skipped if item["reason"] == tasks.ALREADY_QUEUED and item["doc_id"] not in before]
@@ -584,7 +591,7 @@ def task_answer(name, doc_id, answers, book=None):
         frappe.throw(_("Invalid request"))
     if answers and _other_book(name, book):
         return {"changed": True}
-    return _fresh(tasks.answer, name, str(doc_id or ""), answers, book)
+    return _fresh(tasks.answer, name, str(doc_id or ""), answers, book, passed={})
 
 
 @frappe.whitelist(methods=["POST"])
@@ -595,13 +602,13 @@ def task_answer_many(name, answers, book=None):
         frappe.throw(_("Invalid request"))
     if any(answers.values()) and _other_book(name, book):
         return {"changed": True}
-    return _fresh(tasks.answer_many, name, {str(k): v for k, v in answers.items()}, book)
+    return _fresh(tasks.answer_many, name, {str(k): v for k, v in answers.items()}, book, passed={})
 
 
 @frappe.whitelist(methods=["POST"])
 def task_resume(name):
     """整批停下以后的「继续」：因整批停而没录成的单按原批次号交回原来那台电脑。"""
-    return _fresh(tasks.resume, name)
+    return _fresh(tasks.resume, name, passed={})
 
 
 @frappe.whitelist(methods=["POST"])

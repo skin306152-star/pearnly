@@ -40,12 +40,12 @@ class LeftOutWaitingTests(unittest.TestCase):
                    {"doc_id": "P:PI-9", "group": "skip"}]
         products = types.SimpleNamespace(
             sources=lambda company, period, offset, limit: {"documents": [dict(r) for r in sources], "next_offset": None},
-            precheck=lambda company, ids: {"documents": [{"doc_id": i, "state": "ready"} for i in ids]})
+            precheck=lambda company, ids, **kw: {"documents": [{"doc_id": i, "state": "ready"} for i in ids]})
         tasks = types.SimpleNamespace(DOCTYPE="Pearnly Express Operator Task", RESULT_UNKNOWN="push.result_unknown", HAND_MAX=200,
                                       first_batch=lambda ids, again=(): (list(ids), []),
                                       _user=lambda: frappe.session.user,
                                       left_out=lambda doc: [str(i) for i in json.loads(doc.get("left_out") or "[]")],
-                                      entered_choices=lambda name: {}, _ledger_id=lambda name: "")
+                                      entered_choices=lambda name: {}, stopped_since=lambda doc, passed: False, _ledger_id=lambda name: "")
         listed = types.SimpleNamespace(remember=lambda task, company, rows: {}, gone=lambda *a, **k: [],
                                        ENTERED="already_entered", LEFT="no_longer_waiting")
         package = types.ModuleType("pearnly_core.express_operator")
@@ -57,7 +57,7 @@ class LeftOutWaitingTests(unittest.TestCase):
         package.isolate = importlib.util.module_from_spec(spec_isolate)
         spec_isolate.loader.exec_module(package.isolate)
         package.book_change = types.SimpleNamespace()
-        package.same_ticket = types.SimpleNamespace(settled=lambda documents: set(), partners=lambda *a: [], repeats=lambda *a, **k: {}, marked=lambda documents, found: documents)
+        package.same_ticket = types.SimpleNamespace(settled=lambda documents: set(), partners=lambda *a: [], mates=lambda *a: {}, repeats=lambda *a, **k: {}, marked=lambda documents, found: documents)
         spec_limits = importlib.util.spec_from_file_location(
             "lo_limits", ROOT / "apps/pearnly_core/pearnly_core/express_operator/limits.py")
         package.limits = importlib.util.module_from_spec(spec_limits)
@@ -129,7 +129,7 @@ class LeftOutWaitingTests(unittest.TestCase):
         tasks.expired = lambda doc: False
         handed = {}
 
-        def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None, book=None):
+        def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None, book=None, passed=None):
             handed.update(doc_ids=list(doc_ids), fresh=list(fresh), groups=dict(groups or {}))
             return [{"doc_id": d, "status": "queued"} for d in fresh], []
 
