@@ -220,6 +220,7 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
                                                            "expense": {"direction": "purchase", "posting_kind": "service"},
                                                            "sales": {"direction": "sales"}}[group],
                                party_key=lambda fields, direction: ("party|0105555000011|0", "ร้าน A")),
+            write_scope=ns(pinned=lambda company=None, task="": None, key_of=lambda value: str(value or "").casefold()),
             pending_api=ns(_remember=lambda found: calls.append(("current_book", found["value"])))),
         "pearnly_cowork.assistant.operator_source": None, "pearnly_cowork.assistant.pending_api": None,
     }
@@ -1606,6 +1607,7 @@ class ConversationBook(unittest.TestCase):
         self.addCleanup(patcher.stop)
         sys.modules["pearnly_cowork.assistant"].operator_source.unavailable = lambda company, user: unavailable
         module._operator_session = lambda: operator
+        self.module = module
         patch = mock.patch.dict(sys.modules, {"pearnly_core.assistant.ledger": ns(operator_refusal_of=lambda session_id="", task="": cloud)})
         patch.start()
         self.addCleanup(patch.stop)
@@ -1641,6 +1643,23 @@ class ConversationBook(unittest.TestCase):
         # 建计划不写票：库里那一份的目标没变，也没有任何记下 / 改投 / 提交
         self.assertEqual((original.push_connection, original.push_account_set), ("C1", "T9"))
         self.assertFalse([call for call in calls if call[0] in ("retarget", "save", "commit", "record")])
+
+    def test_the_check_before_operator_entry_uses_the_conversation_book_as_entry_does(self):
+        """D-201（12-28 真机）：代录开始前的预检照票上原来的去向判，卡上写了两个账套名；交单一律写进本对话账套（`tools._aim`）。"""
+        for own, connection in (("T9", "C1"), ("T8B", "C2"), ("t8", "C1"), ("", "C1")):
+            original = document(push_account_set=own, push_connection=connection)
+            self._check(original)
+            seen, module = [], self.module
+            service = sys.modules["pearnly_cowork.push.application"].service
+            real = service._operator_target
+            with mock.patch.object(service, "_operator_target", lambda doc, loaded, found: seen.append((doc.push_connection, doc.push_account_set)) or real(doc, loaded, found)):
+                legacy = module.operator_check("h1")
+            self.assertEqual(seen, [("C1", "T8")], own)
+            self.assertNotIn(legacy.get("reason"), ("not_this_company_book",))
+            self.assertEqual((original.push_connection, original.push_account_set), (connection, own))
+        self._check(document(push_account_set="OTHER"))
+        legacy = self.module.operator_check("h1")
+        self.assertEqual((legacy["state"], legacy["reason"]), ("blocked", "not_this_company_book"))
 
     def test_a_document_already_on_the_conversation_book_or_without_one_is_not_listed(self):
         for book in ("t8", ""):

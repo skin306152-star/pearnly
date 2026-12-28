@@ -224,19 +224,27 @@ def limit_of(pages) -> str:
     return limits.POS_DAY if any(pos.present(page) for page in pages or ()) else ""
 
 
-def written_twin(name) -> dict:
+def written_twin(name, company=None, task="") -> dict:
     """这张识别单是不是已经写进 Express 的那张票（11-08 生产：同一份 PDF 的 24 张在代录里等着，岳父又逐张截图直写了其中 4 张）：
     同一工作区、同一条连接与账套里，另一张票号相同、对方税号相同、金额相同、已推送成功的识别单 → ``{doc_id, docnum, ref}``（它在
-    Express 里的单号、票号）；没有回空。只读。"""
+    Express 里的单号、票号）；没有回空。只读。对话里（交单时给 ``company``、``task``）看的是要写进的那一本——本对话账套，几条连接上的
+    几处都算——不是票上原来的去向（D-201）。"""
     from decimal import Decimal, InvalidOperation
+
+    from pearnly_cowork.assistant import write_scope
 
     row = frappe.db.get_value(HISTORY, name, ["name", "workspace", "invoice_no", "seller_tax", "buyer_tax", "total_amount",
                                               "push_connection", "push_account_set"], as_dict=True)
     if not isinstance(row, dict):
         return {}
     number = str(row.get("invoice_no") or "").strip()
-    if not number or not row.get("push_connection"):
+    if not number:
         return {}
+    pin = write_scope.pinned(company, task)
+    places = pin["places"] if pin and pin.get("key") else [(row.get("push_connection"), row.get("push_account_set"))]
+    if not places[0][0]:
+        return {}
+    books = {(connection, write_scope.key_of(key)) for connection, key in places}
 
     def amount(value):
         try:
@@ -245,12 +253,14 @@ def written_twin(name) -> dict:
             return None
 
     for other in frappe.get_all(HISTORY, filters={"workspace": row.workspace, "invoice_no": number, "name": ["!=", row.name],
-                                                  "push_connection": row.push_connection, "last_push_status": "success"},
-                                fields=["name", "seller_tax", "buyer_tax", "total_amount", "push_account_set", "last_push_record"],
+                                                  "push_connection": ["in", sorted({connection for connection, _key in books})],
+                                                  "last_push_status": "success"},
+                                fields=["name", "seller_tax", "buyer_tax", "total_amount", "push_connection", "push_account_set",
+                                        "last_push_record"],
                                 limit_page_length=TWIN_SCAN):
         same = ((other.seller_tax or "") == (row.seller_tax or "") and (other.buyer_tax or "") == (row.buyer_tax or "")
                 and amount(other.total_amount) == amount(row.total_amount)
-                and (other.push_account_set or "") == (row.push_account_set or ""))
+                and (other.push_connection, write_scope.key_of(other.push_account_set)) in books)
         if same:
             docnum = frappe.db.get_value("Cowork Push Record", other.last_push_record, "external_docnum") \
                 if other.last_push_record else ""
@@ -580,7 +590,7 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
     from pearnly_core.express_operator import isolate, limits
 
     def one(index, name):
-        twin = written_twin(name) if name not in again else {}
+        twin = written_twin(name, company, str((batch or {}).get("task") or "")) if name not in again else {}
         if twin:
             # 同一张票已写进 Express：默认跳过（用户 11-09），原因带那张的单号；人在开始前卡片上点了「再录一次」的照交
             return {"doc_id": name, "status": "written", "reason": twin["docnum"]}

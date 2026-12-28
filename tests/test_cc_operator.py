@@ -382,6 +382,10 @@ const g = globalThis as any;
   // 一批写进几份账套（U1 api.precheck：target 为空、targets 列出每一份，张数多的在前）：问话列出每一份，不只写公司
   const several = writeLine({ company: "CO-1", company_title: "Acme" }, [{ account_set: "S2", account_set_title: "Acme B", count: 2 }, { account_set: "S1", account_set_title: "Acme A", count: 1 }]);
   assert.ok(several.includes("Acme B") && several.includes("Acme A") && several.indexOf("Acme B") < several.indexOf("Acme A"), several);
+  // D-201：两份同名的带上位置；同一位置的两种写法是同一份、只写一次
+  const same = (paths: string[]) => writeLine({ company: "CO-1", company_title: "Acme" }, paths.map((path, i) => ({ account_set: `S${i}`, account_set_title: "Books", account_set_path: path, count: 1 })));
+  assert.ok(same(["S:\\A", "S:\\B"]).includes("Books · S:\\A") && same(["S:\\A", "S:\\B"]).includes("Books · S:\\B"), same(["S:\\A", "S:\\B"]));
+  assert.equal(same(["S:\\A\\TEST", "s:/a/test/"]), op.writeTo("Acme · Books"));
   assert.equal(writeLine({ company: "CO-1", company_title: "Acme" }, []), op.writeTo("Acme"));
   // 本地 / 云端分开叫（12-16）：全是云端那份才说云端，混着或没给按本地
   assert.equal(writeLine({ company: "CO-1", company_title: "Acme" }, [{ account_set: "S1", account_set_title: "Acme 2026", source: "cloud" }]), op.writeTo("Acme · Acme 2026", true));

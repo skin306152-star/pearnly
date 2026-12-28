@@ -2047,6 +2047,9 @@ class OperatorSourceTests(unittest.TestCase):
                                      json.dumps(rows, ensure_ascii=False))
             return {"saved": 1}
 
+        self.pin, self.asked = None, []
+        scope = types.SimpleNamespace(key_of=lambda value: str(value or "").casefold(),
+                                      pinned=lambda company=None, task="": self.asked.append((company, task)) or self.pin)
         # 代录预检与交单转调写账前置判定（`assistant.precheck_source`）：预检的原回包仍出自 `operator_check`
         checking = types.SimpleNamespace(operator_check=service.operator_check, remember=remember)
         frappe.db.commits = 0
@@ -2061,6 +2064,7 @@ class OperatorSourceTests(unittest.TestCase):
             "pearnly_cowork.history.api": history,
             "pearnly_cowork.companies": types.SimpleNamespace(rules=rules),
             "pearnly_cowork.companies.rules": rules,
+            "pearnly_cowork.assistant.write_scope": scope,
             "pearnly_cowork.assistant.tools": tools})
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -2078,6 +2082,9 @@ class OperatorSourceTests(unittest.TestCase):
         previous = getattr(package, "tools", None)
         package.tools = tools
         self.addCleanup(lambda: setattr(package, "tools", previous) if previous else delattr(package, "tools"))
+        scoped = getattr(package, "write_scope", None)
+        package.write_scope = scope
+        self.addCleanup(lambda: setattr(package, "write_scope", scoped) if scoped else delattr(package, "write_scope"))
         before = getattr(package, "precheck_source", None)
         package.precheck_source = checking
         self.addCleanup(lambda: setattr(package, "precheck_source", before) if before else delattr(package, "precheck_source"))
@@ -2248,9 +2255,9 @@ class OperatorSourceTests(unittest.TestCase):
         mine = _Rowd(name="h1", workspace="W1", invoice_no="IV69/00753", seller_tax="0105", buyer_tax="0107",
                             total_amount="286.76", push_connection="C1", push_account_set="k1")
         twins = [_Rowd(name="h7", seller_tax="0105", buyer_tax="0107", total_amount="286.70",
-                              push_account_set="k1", last_push_record="PR-7"),
+                              push_connection="C1", push_account_set="k1", last_push_record="PR-7"),
                  _Rowd(name="h9", seller_tax="0105", buyer_tax="0107", total_amount="286.760",
-                              push_account_set="k1", last_push_record="PR-9")]
+                              push_connection="C1", push_account_set="k1", last_push_record="PR-9")]
         seen = []
 
         def value(doctype, name, fields=None, *a, **k):
@@ -2267,8 +2274,17 @@ class OperatorSourceTests(unittest.TestCase):
             self.assertEqual(module.written("CO1", ["h1"]), [{"doc_id": "h1", "ref": "IV69/00753", "docnum": "IV/69/0753"}])
             [checked] = module.precheck("CO1", ["h1"])["documents"]
             self.assertEqual((checked["state"], checked["ref"], checked["docnum"]), ("written", "IV69/00753", "IV/69/0753"))
+            # D-201：票上原来指着另一本，看的是本对话账套（几条连接上的几处都算）；对话里选了别的一本，写在 k1 的不算
+            mine["push_account_set"] = "k9"
+            self.assertEqual(module.written_twin("h1"), {})
+            self.pin = {"key": "K1", "places": [("C2", "k1b"), ("C1", "K1")]}
+            self.assertEqual(module.written_twin("h1")["doc_id"], "h9")
+            [sent] = module.submit("CO1", ["h1"], {"id": "b1", "total": 1, "task": "T1"}, "CCD-1")
+            self.assertEqual((sent["status"], self.asked[-1]), ("written", ("CO1", "T1")))
+            self.pin = {"key": "k2", "places": [("C1", "k2")]}
+            self.assertEqual(module.written_twin("h1"), {})
         self.assertEqual((seen[0]["invoice_no"], seen[0]["last_push_status"], seen[0]["push_connection"]),
-                         ("IV69/00753", "success", "C1"))
+                         ("IV69/00753", "success", ["in", ["C1"]]))
 
     def test_a_sale_without_a_declared_direction_is_named_and_grouped_as_a_sale(self):
         """Cowork 代录真模型场景第 6 次（11-09）：本公司开出的销售票截图没声明方向，资料区归进「采购」、对方写成卖方（本公司自己）。

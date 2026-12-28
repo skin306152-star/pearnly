@@ -955,7 +955,7 @@ class PrecheckTargetTests(Base):
         checking = (ROOT / "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py").read_text(encoding="utf-8")
         parts = {node.name: ast.get_source_segment(checking, node) for node in ast.parse(checking).body
                  if isinstance(node, ast.FunctionDef)}
-        self.assertIn('return document(history, posting_kind, operator=True)["legacy"]', parts["operator_check"])
+        self.assertIn('return document(history, posting_kind, conversation=True, operator=True)["legacy"]', parts["operator_check"])
         check = parts["document"] + parts["_legacy"]
         self.assertIn('found = service._express_context(doc, loaded, doc.push_account_set or None)\n'
                       '        target = service._operator_target(', check)

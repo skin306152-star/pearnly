@@ -128,7 +128,7 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
     if refused:
         # 账套未定、票上是别家公司的去向：不能写（原因同写入闸），不改投
         return {**base, "state": card.NOT_WRITABLE, "reason": refused["reason"],
-                "legacy": {"state": "blocked", "message": refused["reason"]}}
+                "legacy": {"state": "blocked", "reason": refused["reason"], "message": refused["reason"]}}
     if moved:
         base["retargeted"] = moved
     from pearnly_cowork.push import recheck
@@ -419,8 +419,9 @@ def operator_check(history, posting_kind=None) -> dict:
     回 ``{"state": ready / choose / waiting / blocked, "reason"?, "message"?, "needed"?, "target"?}``；``needed`` 每项带可选值，
     商品、对方可选「在 Express 新建」（``NEW``，按直写现有建档、带查重）。``posting_kind``：交单时明传的入账类型（代录资料区的分组）。
     原在推送服务里（`push.application.service.operator_check`），11-05 随写账前置判定挪到这里：同一次判定（:func:`document`）里
-    原来那份回包，形状不变。"""
-    return document(history, posting_kind, operator=True)["legacy"]
+    原来那份回包，形状不变。在代录任务的对话里按本对话账套判（同交单 `tools._aim`；D-201：原来照票上的去向判，卡上写的账套、列出的
+    物料与部门可能是另一本的）；不在对话里照票上的。"""
+    return document(history, posting_kind, conversation=True, operator=True)["legacy"]
 
 
 def _ordered(item, rows, direction) -> list:
