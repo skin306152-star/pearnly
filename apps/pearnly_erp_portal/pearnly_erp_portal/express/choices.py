@@ -18,6 +18,7 @@
 import contextlib
 import contextvars
 import hashlib
+import json
 
 import frappe
 
@@ -146,12 +147,16 @@ def years_chosen(company) -> list:
     return [(subject.partition(":")[2], value) for subject, value in found.items()]
 
 
-def returned(picked) -> bool | None:
+def returned(picked, needed="") -> bool | None:
     """停着等选过的那本回来的单，此刻（``picked``：`target.pick` 或 `mrerp.catalog.pick` 按单据日期选的结论）：真 = 选出的正是人为这一年选过的那本（原来那本
-    回来了，或人刚改选了），写进它；假 = 选过的那条没了、或选出的不是人选过的，不能自己写；None = 还没回来。"""
+    回来了，或人刚改选了），写进它；假 = 选过的那条没了、或选出的不是人选过的，不能自己写；None = 还没回来。
+    ``needed``：停下时存的题（JSON）。上一年度选过的那本在原位置做了年结、成了今年唯一的一本，也算回来了；停下时就列在题里的是剩下的那本，不算。"""
     if picked["book"] is None:
         return False if picked.get("asks") == "unchosen" else None
-    return bool(picked.get("recalled"))
+    if picked.get("recalled"):
+        return True
+    left = {option.get("code") for item in json.loads(needed or "[]") for option in item.get("options") or ()}
+    return bool(picked.get("last_year")) and picked["book"]["key"] not in left
 
 
 def answered(company, kind, subject) -> tuple:

@@ -31,14 +31,14 @@ def book(device, key, path, tax, label):
 def state(name):
     row = frappe.db.get_value(push.PURCHASE, name, ["ledger_state", "ledger_reason", "ledger_book", "ledger_needed", "ledger_job"], as_dict=True)
     jobs = frappe.get_all("Pearnly CC Job", filters={"source_doctype": push.PURCHASE, "source_name": name, "status": ["!=", "cancelled"]}, pluck="book_key")
-    return {**row, "jobs": jobs, "asks": [[item["kind"], [o["code"] for o in item["options"]]] for item in json.loads(row.ledger_needed or "[]")]}
+    return {**row, "jobs": jobs, "asks": [[item["kind"], [o["code"] for o in item.get("options") or ()]] for item in json.loads(row.ledger_needed or "[]")]}
 """
 
 
 def prepare(lab, manifest):
     rng = random.Random()
     tag = f"{rng.randint(0, 0xFFFFFF):06x}"
-    taxes = ["01055" + "".join(str(rng.randint(0, 9)) for _ in range(8)) for _ in range(2)]
+    taxes = ["01055" + "".join(str(rng.randint(0, 9)) for _ in range(8)) for _ in range(3)]
     return lab.python(manifest["site"], f"""
 import base64, hashlib
 YEAR = frappe.utils.nowdate()[:4]
@@ -49,7 +49,7 @@ tag, taxes = {tag!r}, {taxes!r}
 device = documents.new(documents.DEVICE, "PCD-AWAY" + tag, {{"device_label": "AWAY " + tag, "token_digest": "away-" + tag, "companion_version": "1.12.30",
                                                              "max_payload_version": 99, "last_seen_at": frappe.utils.now_datetime(), "signed_in_user": {USER!r}}}).name
 made = []
-for at, tax in enumerate(taxes):
+for at, tax in enumerate(taxes[:2]):
     label = f"บริษัท กลับมา {{tag}} {{at}} จำกัด"
     company = frappe.get_doc({{"doctype": "ERP Company", "company_name": label, "tax_id": tax, "branch": "00000", "is_active": 1, "express_enabled": 1,
                               "express_linked_at": "2026-01-01 00:00:00"}}).insert(ignore_permissions=True).name
@@ -72,7 +72,7 @@ uid, names = "U-flow-away-" + tag, []
 for at, company in enumerate(made):
     file = frappe.get_doc({{"doctype": "File", "file_name": f"away-{{tag}}-{{at}}.png", "is_private": 1, "content": base64.b64decode({PIXEL!r}) + f"{{tag}}{{at}}".encode()}}).insert(ignore_permissions=True)
     result = {{"doc_date": frappe.utils.nowdate(), "has_vat": 1, "vat_rate": 7, "price_mode": "exclusive", "doc_kind": "purchase_invoice", "doc_no": f"AWAY-{{tag}}-{{at}}",
-              "supplier_name": "Flow away " + tag, "supplier_tax_id": "0105561000105", "printed_total": 107,
+              "supplier_name": "Flow away " + tag, "supplier_tax_id": taxes[2], "printed": {{"subtotal": 100, "vat": 7, "total": 107}},
               "lines": [{{"item_type": "service", "description": "flow away", "qty": 1, "unit": "", "unit_price": 100, "vat_rate": 7}}]}}
     names.append(frappe.get_doc({{"doctype": intake.DOCTYPE, "status": intake.READY, "direction": "purchase", "sent_by": {USER!r}, "line_user_id": uid, "language": "zh",
         "media_type": "image", "company": company, "party": "@doc", "source": "line", "is_paid": 0, "payment_method": "", "source_file": file.file_url, "source_file_name": file.name,
@@ -183,6 +183,7 @@ for name in {params.get("intakes") or []!r}:
 for doctype in ("ERP Express Choice", "ERP Warehouse", "ERP POS Terminal"):
     frappe.db.delete(doctype, {{"company": ["in", companies]}})
 frappe.db.delete("ERP Company", {{"name": ["in", companies]}})
+frappe.db.delete("ERP Supplier", {{"supplier_name": ["like", "Flow away%{tag}"]}})
 frappe.db.delete(documents.BOOK, {{"device": "PCD-AWAY{tag}"}})
 frappe.db.delete(documents.DEVICE, {{"name": "PCD-AWAY{tag}"}})
 for at in range(2):

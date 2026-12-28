@@ -1053,7 +1053,7 @@ def _send(doctype, name, operator, poll=False):
         frappe.db.commit()
         return {"status": "nothing_to_write"}
     if poll and row.ledger_reason == contracts.BOOK_AWAY:
-        back = choices.returned(target.pick(_company(company), body["date"]))
+        back = choices.returned(target.pick(_company(company), body["date"]), row.ledger_needed)
         if back is None:
             return {"status": "held", "reason": row.ledger_reason}
         if not back:  # 选过的已经被人删掉、名单里剩的没有一本是人选过的：不自己写，等人答

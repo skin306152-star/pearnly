@@ -130,7 +130,9 @@ def pick(company_row, day, wanted=None) -> dict:
         if asks:
             return {"book": None, "reason": contracts.SEVERAL_BOOKS, "asks": asks, "subject": subject,
                     "options": [{"code": item["key"], "name": option_name(item)} for item in found]}
-        return {"book": found[0], "reason": "" if found[0]["writers"] else contracts.NO_WRITER, "options": []}
+        before = _years(company_row["name"], str(day)[:10])[1]
+        return {"book": found[0], "reason": "" if found[0]["writers"] else contracts.NO_WRITER, "options": [],
+                "last_year": bool(before) and before[1] == found[0]["key"]}   # 上一年度选过的就是它（`choices.returned`）
     return {"book": book, "reason": "" if book["writers"] else contracts.NO_WRITER, "options": [], "recalled": True}
 
 

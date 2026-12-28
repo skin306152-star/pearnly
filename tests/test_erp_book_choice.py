@@ -3,6 +3,7 @@
 
 Run with Frappe installed (candidate image). No Site, database or network: 账套名单、记忆、公司行都是替身。
 """
+import json
 import unittest
 from unittest.mock import patch
 
@@ -179,12 +180,26 @@ class BookChoice(unittest.TestCase):
         self.books = [SAME_B, LAST_YEAR]
         self.assertTrue(choices.returned(target.pick(company, day)))
 
+    def test_the_book_chosen_last_year_is_back_after_its_year_was_closed(self):
+        """独立审查：选过的服务器那本在原位置做了年结（同一本、期间变成今年），夜里只剩 C 盘旧的那本；早上回来的就是在等的那本，自动写。"""
+        company, day = frappe._dict(COMPANY), "2026-01-10"
+        self.memory = {("CO-1", choices.ACCOUNT_SET, "year:2025-01-01"): "K2"}
+        self.books = [LAST_YEAR]
+        held = target.pick(company, day)
+        self.assertEqual(target.hold_of(held), contracts.BOOK_AWAY)
+        needed = json.dumps([{"kind": choices.ACCOUNT_SET, "options": held["options"]}])
+        self.books = [SAME_B, LAST_YEAR]
+        self.assertTrue(choices.returned(target.pick(company, day), needed))
+        self.memory = {("CO-1", choices.ACCOUNT_SET, "year:2025-01-01"): "K1"}    # 停下时就剩着的那本，去年选过它也不算
+        self.books = [SAME_A]
+        self.assertFalse(choices.returned(target.pick(company, day), json.dumps([{"kind": choices.ACCOUNT_SET, "options": [{"code": "K1"}]}])))
+
     def test_a_choice_of_another_year_does_not_let_the_book_left_be_written(self):
         """独立审查：剩下那本往年被选过，今年的选择被人删了：不自己写。"""
         self.memory = {("CO-1", choices.ACCOUNT_SET, "year:2025-01-01"): "K1"}
         self.books = [SAME_A]
         found = target.pick(frappe._dict(COMPANY), "2026-03-05")
-        self.assertEqual((found["book"]["key"], choices.returned(found)), ("K1", False))
+        self.assertEqual((found["book"]["key"], choices.returned(found, '[{"kind": "account_set", "options": [{"code": "K1"}]}]')), ("K1", False))
         self.assertIsNone(choices.returned({"book": None, "reason": contracts.NO_TAX}))   # 税号一时没有：接着等
 
     def test_the_mrerp_book_left_does_not_stand_in_either(self):
