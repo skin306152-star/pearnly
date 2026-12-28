@@ -955,7 +955,6 @@
   --cc-remote-qr-box: 252px;      /* CC 自定：二维码外框（含留白） */
   --cc-remote-qr-bg: #ffffff;     /* CC 自定：二维码底色，深色界面里也是白的，不然手机读不出 */
   --cc-remote-qr-ink: #000000;    /* CC 自定：二维码的码 */
-  --cc-remote-progress-w: 280px;  /* CC 自定：远程控制组件下载进度条最宽 */
   --cc-remote-row-h: 60px;        /* CC 自定：设备、文件列表加载时一行占位的高 */
   --cc-remote-transfers-h: 240px; /* CC 自定：文件里「正在传」那一块最高，再多就在里面滚 */
   --cc-remote-touch: 40px;        /* CC 自定：远程画面上点按位置那一圈的直径 */

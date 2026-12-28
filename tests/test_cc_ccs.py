@@ -1473,7 +1473,11 @@ class DialogsAndListsTests(unittest.TestCase):
         for rel in self.B4:
             self.assertNotRegex(self.read(rel), r"\btext-(?:xs|sm|base)\b", rel)
         tasks = self.read("components/scheduled-tasks.tsx")
-        self.assertIn('<div className="cc-toast">{message}</div>', tasks)
+        # 提示条搬到 components/toast.tsx，定时任务页与远程控制共用这一份
+        self.assertIn('<div className="cc-toast" role="status">{message}</div>', self.read("components/toast.tsx"))
+        self.assertIn('import { useToast } from "@/components/toast";', tasks)
+        self.assertIn("{toast.node}", tasks)
+        self.assertNotIn("cc-toast", tasks)
         self.assertEqual(tasks.count('className="cc-empty-line"'), 3)
 
     def test_loading_cards_breathe_like_the_skeleton(self):
