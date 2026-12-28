@@ -159,6 +159,26 @@ class BookChoice(unittest.TestCase):
         self.memory, self.books = {year(2025): "K0"}, [LAST_YEAR, book("K6", "68COPY", "2025-01-01", "2025-12-31", "2026-12-31")]
         self.assertEqual(target.pick(company, day)["book"]["key"], "K0")
 
+    def test_a_year_nobody_chose_for_is_asked_once_even_when_both_books_are_back(self):
+        """主会话 12-28 定，有意如此：去年选过服务器那本，今年只有服务器一本、从没问过；夜里只剩 C 盘那本停下，早上都回来也不自动写进「今年唯一的那本」。
+        答过一次，今年不再停。"""
+        last_real = book("K9", "68REAL", "2025-01-01", "2025-12-31", "2026-12-31")
+        company, day = frappe._dict(COMPANY), "2026-03-05"
+        self.memory = {("CO-1", choices.ACCOUNT_SET, "year:2025-01-01"): "K9"}
+        self.books = [LAST_YEAR]
+        self.assertEqual(target.hold_of(target.pick(company, day)), contracts.BOOK_AWAY)
+        self.books = [SAME_B, LAST_YEAR, last_real]
+        found = target.pick(company, day)
+        self.assertEqual((found["book"]["key"], choices.returned(found)), ("K2", False))
+        [item] = [book_choice.as_of_now("CO-1", day, {"kind": choices.ACCOUNT_SET, "subject": "year:2026-01-01", "options": []})]
+        self.assertEqual((item["subject"], [option["code"] for option in item["options"]]), ("year:2026-01-01", ["K2"]))
+        choices.remember("CO-1", choices.ACCOUNT_SET, item["subject"], "K2")
+        self.assertTrue(choices.returned(target.pick(company, day)))
+        self.books = [LAST_YEAR]                                    # 之后夜里再只剩 C 盘那本：等着，早上回来自动写
+        self.assertEqual(choices.returned(target.pick(company, day)), None)
+        self.books = [SAME_B, LAST_YEAR]
+        self.assertTrue(choices.returned(target.pick(company, day)))
+
     def test_a_choice_of_another_year_does_not_let_the_book_left_be_written(self):
         """独立审查：剩下那本往年被选过，今年的选择被人删了：不自己写。"""
         self.memory = {("CO-1", choices.ACCOUNT_SET, "year:2025-01-01"): "K1"}
