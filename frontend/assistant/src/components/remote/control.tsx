@@ -11,6 +11,7 @@ import { KeyButton } from "@/components/remote/key-button";
 import { GestureGuide, gesturesSeen } from "@/components/remote/gesture-guide";
 import { OnDemand } from "@/components/remote/on-demand";
 import { bindGestures, clampView, FIT, fitted, reveal, type Touch, type View } from "@/components/remote/gestures";
+import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeading, DialogPortal, DialogSurface } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -69,6 +70,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
   /** 电脑上把键盘还给画面（RemoteScreen 里的 grab）：确认框收起以后接着打的字还是给对面。 */
   const keys = useRef<() => boolean>(() => false);
   const [ask, question] = useConfirm(() => keys.current());
+  const toast = useToast();
   const session = useRef("");
   /** 上一次的编号：接着连时告诉电脑，电脑上刚点了「断开」的那一次它不接。 */
   const after = useRef("");
@@ -300,6 +302,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
         resting={resting}
         clip={clip.current}
         keys={keys}
+        toast={toast}
         onCover={(now) => {
           covered.current = now;
           if (arrived.current) pacer.current?.cover(now);
@@ -319,7 +322,7 @@ export default function RemoteControl({ computer, start, onExit }: { computer: C
           } catch (e) {
             restartBy.current = 0;
             if (unexpected(e)) reportCaught(e, "remote");
-            return ask({ title: transientError(e) || e instanceof SiteError ? remoteError(e) : rc.powerFailed, action: t("close"), tell: true, run: () => undefined });
+            return toast.show(transientError(e) || e instanceof SiteError ? remoteError(e) : rc.powerFailed);
           }
           // 关机、睡眠以后没有东西可连：直接退出，不留在「正在重新连接」上
           if (what === "sleep" || what === "shutdown") onExit();
@@ -338,6 +341,8 @@ type ScreenProps = {
   resting: boolean;
   clip: Clip;
   keys: React.RefObject<() => boolean>;
+  /** 只是告知的一句（电源没做成、粘贴太长）。 */
+  toast: ReturnType<typeof useToast>;
   /** 文件、终端把画面整块盖住了没有。 */
   onCover: (covered: boolean) => void;
   /** 终端里还在出字。 */
@@ -349,8 +354,9 @@ type ScreenProps = {
 };
 type Panel = "" | "keyboard" | "files" | "terminal";
 
-export function RemoteScreen({ name, phase, picture, link, version, rtt, since, transfers, resting, clip, keys, onCover, onOutput, onPower, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
+export function RemoteScreen({ name, phase, picture, link, version, rtt, since, transfers, resting, clip, keys, toast, onCover, onOutput, onPower, onExit, onRetry, onFileChange, start = "" }: ScreenProps) {
   const [panel, setPanel] = useState<Panel>(start);
+  const { show: tell } = toast;
   const panelNow = useRef(panel);
   panelNow.current = panel;
   const stage = useRef<HTMLDivElement>(null);
@@ -445,7 +451,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
         return true;
       },
       paste: (text) => {
-        if (new Blob([text]).size > CLIP_MAX) return ask({ title: rc.clipTooLong, action: t("close"), tell: true, run: () => undefined });
+        if (new Blob([text]).size > CLIP_MAX) return tell(rc.clipTooLong);
         if (clip.paste(text)) link.clip(text);
         link.key(KEY.KeyV, MOD.ctrl);
       },
@@ -458,7 +464,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
         return true;
       },
     });
-  }, [link, ask, clip]);
+  }, [link, tell, clip]);
   /** 电脑上键盘一直给对面：菜单、文件关了，点了别处，都把落点要回来。 */
   const grab = useCallback((clicked = false) => {
     const mine = desk && !!typing.current && (clicked || !panelNow.current);
@@ -590,6 +596,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       )}
       <GestureGuide open={guide} onClose={() => setGuide(false)} />
       {question}
+      {toast.node}
     </DialogSurface>
     </DialogPortal>
     </Dialog>

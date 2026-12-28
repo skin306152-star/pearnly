@@ -1,5 +1,6 @@
 // 手势说明：第一次看到电脑画面时出一次，之后从「···」里再看。看过没有记在这台手机上。
 import { HandIcon, MoveIcon, MoveVerticalIcon, PointerIcon, ZoomInIcon } from "lucide-react";
+import { SMALL_DIALOG } from "@/components/remote/confirm";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
@@ -31,8 +32,8 @@ export function GestureGuide({ open, onClose }: { open: boolean; onClose: () => 
   };
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
-      <DialogContent aria-describedby={undefined} data-slot="cc-remote-gestures" className="cc-remote-guide">
-        <DialogTitle>{rc.gestures}</DialogTitle>
+      <DialogContent aria-describedby={undefined} data-slot="cc-remote-gestures" className={SMALL_DIALOG}>
+        <DialogTitle className="cc-remote-dialog-title">{rc.gestures}</DialogTitle>
         <ItemGroup>
           {ROWS.map(([name, Icon]) => (
             <Item key={name} role="listitem" size="sm">

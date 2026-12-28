@@ -39,6 +39,7 @@ import {
   TrashIcon,
   XIcon,
 } from "lucide-react";
+import { useToast } from "@/components/toast";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { DropdownMenu, menuOffset } from "@/components/ui/menu";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -263,20 +264,6 @@ function Chip({ tone, children }: { tone: string; children: ReactNode }) {
       {children}
     </span>
   );
-}
-
-function useToast() {
-  const [message, setMessage] = useState("");
-  const timer = useRef<number>(0);
-  const show = useCallback((text: string) => {
-    setMessage(text);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setMessage(""), 2600);
-  }, []);
-  const node = message ? (
-    <div className="cc-toast">{message}</div>
-  ) : null;
-  return { show, node };
 }
 
 function Confirm({ text, label, onYes, onClose, danger }: { text: string; label: string; onYes: () => Promise<void> | void; onClose: () => void; danger?: boolean }) {

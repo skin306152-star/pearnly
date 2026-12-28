@@ -6,6 +6,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { ConnectButton } from "@/components/connect-button";
 import { QrCode } from "@/components/remote/qr-code";
 import { useConfirm } from "@/components/remote/confirm";
+import { useToast } from "@/components/toast";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -27,7 +28,6 @@ export function RemoteHost() {
   const [desk, setDesk] = useState<Desktop | null>(null);
   const [local, setLocal] = useState<HostState | null>(null);
   const [site, setSite] = useState<HostSite | null>(null);
-  const [error, setError] = useState("");
   /** 启用（重新启动）没成的原因代码：写在卡里，按钮变成「重试」。 */
   const [failed, setFailed] = useState("");
   /** 点了「启用」、本机还没说走到哪一步。停用时不算，免得卸载完那一下显示成正在下载。 */
@@ -38,6 +38,7 @@ export function RemoteHost() {
   const [unread, setUnread] = useState<{ text: string; refused: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [ask, question] = useConfirm();
+  const toast = useToast();
 
   const reload = useCallback(async () => {
     try {
@@ -79,12 +80,11 @@ export function RemoteHost() {
 
   const act = async (work: () => Promise<{ ok: boolean; code?: string } | void>) => {
     setBusy(true);
-    setError("");
     try {
       const done = await work();
-      if (done && !done.ok) setError(rc.fail[done.code ?? "failed"] ?? rc.fail.failed);
+      if (done && !done.ok) toast.show(rc.fail[done.code ?? "failed"] ?? rc.fail.failed);
     } catch (e) { reportCaught(e, "remote");
-      setError(remoteError(e));
+      toast.show(remoteError(e));
     } finally {
       setBusy(false);
       void reload();
@@ -126,7 +126,6 @@ export function RemoteHost() {
           </DropdownMenu>
         )}
       </div>
-      {error && <Alert variant="destructive" className="mb-(--cc-space-16)"><AlertDescription>{error}</AlertDescription></Alert>}
       {unread && (
         <Alert variant="destructive" className="mb-(--cc-space-16)">
           <AlertDescription className="flex items-center gap-(--cc-space-8)">
@@ -163,6 +162,7 @@ export function RemoteHost() {
         </div>
       )}
       {question}
+      {toast.node}
     </div>
   );
 }

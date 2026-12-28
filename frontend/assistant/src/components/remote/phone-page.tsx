@@ -8,6 +8,7 @@ import { useConfirm } from "@/components/remote/confirm";
 import { useControlling } from "@/components/remote/control-host";
 import { type Naming, NamingDialog } from "@/components/remote/naming";
 import { Scanner } from "@/components/remote/scanner";
+import { useToast } from "@/components/toast";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,7 @@ export function RemotePhonePage({ top }: { top?: ReactNode }) {
   const [picked, setPicked] = useState("");
   const [naming, setNaming] = useState<Naming | null>(null);
   const [ask, question] = useConfirm();
+  const toast = useToast();
   const [able, setAble] = useState(true); // 问出来之前当看得了，免得一进来先闪一下「不支持」
   useEffect(() => void canShow().then(setAble), []);
 
@@ -127,9 +129,18 @@ export function RemotePhonePage({ top }: { top?: ReactNode }) {
   const remove = (row: Computer) =>
     ask({ title: rc.removeAsk(row.name), action: rc.remove, danger: true, run: async () => {
       const said = await change(() => removeComputer(row.id));
-      setError(said);
-      if (!said) setPicked("");
+      if (said) toast.show(said);
+      else setPicked("");
     } });
+  // 新添加的那台：说一句，一台只说一次（随后改名不再说）
+  const saidFor = useRef("");
+  const freshName = rows?.find((row) => row.id === fresh)?.name ?? "";
+  const { show: tell } = toast;
+  useEffect(() => {
+    if (!freshName || saidFor.current === fresh) return;
+    saidFor.current = fresh;
+    tell(rc.added(freshName));
+  }, [fresh, freshName, tell]);
   const canScan = touchOnly();
   const add = () => setScanning(true);
   // 开着这一页时多出来的一台（手机刚扫好的）：标出来
@@ -208,9 +219,9 @@ export function RemotePhonePage({ top }: { top?: ReactNode }) {
         </>)}
       </div>
       <NamingDialog naming={naming} onClose={() => setNaming(null)} />
-      <p className="sr-only" aria-live="polite">{fresh && rows?.some((row) => row.id === fresh) ? rc.added(rows.find((row) => row.id === fresh)?.name ?? "") : ""}</p>
       <Scanner open={scanning} onClose={() => setScanning(false)} onCode={scanned} />
       {question}
+      {toast.node}
     </div>
   );
 }

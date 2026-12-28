@@ -3120,7 +3120,6 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   .cc-remote-name { display: block; width: 100%; }
   .cc-remote-name > .cc-marquee { display: block; }
   .cc-remote-name:has(> [data-slot="badge"]) { display: flex; align-items: center; gap: var(--cc-space-8); }
-  .cc-remote-scanner { max-width: var(--cc-dialog-w-sm); }
   .cc-remote-camera { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 1; overflow: hidden; border-radius: var(--cc-radius-lg); background: var(--cc-remote-stage-bg); }
   .cc-remote-camera > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .cc-remote-camera > :not(video) { position: relative; }
@@ -3165,7 +3164,6 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   .cc-remote-screen[data-desk] > .cc-remote-bar { grid-area: 1 / 1 / auto / -1; justify-content: center; gap: var(--cc-space-8); padding-block: var(--cc-space-4); border-top: 0; border-bottom: var(--cc-hairline) solid var(--cc-line); }
   .cc-remote-screen[data-desk] .cc-remote-tool { flex: none; flex-direction: row; gap: var(--cc-space-6); padding: var(--cc-space-6) var(--cc-space-12); font-size: var(--cc-row-font); }
   .cc-remote-screen[data-desk] .cc-remote-quality { flex: none; flex-direction: row; gap: var(--cc-space-6); padding-inline: var(--cc-space-12); }
-  .cc-remote-guide { max-width: var(--cc-dialog-w-sm); max-height: calc(100% - var(--cc-dialog-gutter) * 2); overflow-y: auto; }
   .cc-remote-facts { margin-top: var(--cc-space-16); }
   .cc-remote-menu { z-index: var(--cc-z-confirm); }
   .cc-remote-keys { display: flex; gap: var(--cc-space-6); padding: var(--cc-space-6) var(--cc-space-12); overflow-x: auto; border-top: var(--cc-hairline) solid var(--cc-line); }
@@ -3180,7 +3178,9 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   .cc-remote-transfer > svg { flex-shrink: 0; width: var(--cc-icon-sm); height: var(--cc-icon-sm); color: var(--cc-ink-3); }
   .cc-remote-transfer-note { color: var(--cc-ink-3); font-size: var(--cc-text-footnote); font-variant-numeric: tabular-nums; }
   .cc-remote-transfer[data-state="failed"] .cc-remote-transfer-note { color: var(--cc-danger); }
-  .cc-remote-naming { max-width: var(--cc-dialog-w-sm); }
+  /* 弹窗标题给右上角的 × 留位置，长名字换行不压在它下面；手机上底下有一条工具栏，轻提示放在它上面 */
+  .cc-remote-dialog-title { padding-inline-end: var(--cc-control); line-height: var(--cc-text-title-lh); overflow-wrap: anywhere; }
+  .cc-remote-screen:not([data-desk]) .cc-toast { bottom: calc(var(--cc-space-24) * 4); }
   .cc-remote-term { flex: 1; min-height: 0; padding: var(--cc-space-8); overflow: hidden; background: var(--cc-bg-app); color: var(--cc-ink); font-family: var(--font-mono); font-size: var(--cc-text-footnote); }
 
   /* 弹窗（dialog 的头脚说明、确认弹窗 alert-dialog） */

@@ -5,6 +5,7 @@ import { ArrowDownIcon, ArrowUpIcon, CheckIcon, FileIcon, FolderIcon, FolderPlus
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/remote/confirm";
 import { type Naming, NamingDialog } from "@/components/remote/naming";
+import { useToast } from "@/components/toast";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -38,6 +39,7 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
   const [unread, setUnread] = useState<string | null>(null);
   const [naming, setNaming] = useState<Naming | null>(null);
   const [ask, question] = useConfirm();
+  const { show: tell, node: told } = useToast();
   const picker = useRef<HTMLInputElement>(null);
   const moving = useSyncExternalStore(transfers.subscribe, transfers.list);
   const latest = useRef(0);
@@ -112,9 +114,9 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
         there = await link.stat(join(file.name));
       } catch (e) {
         if (unexpected(e)) reportCaught(e, "remote");
-        return setProblem(failureText(e));
+        return tell(failureText(e));
       }
-      if (there?.is_dir) setProblem(rc.fileFail.exists);
+      if (there?.is_dir) tell(rc.fileFail.exists);
       else if (!there) send(file, false);
       else await new Promise<void>((next) => ask({ title: rc.overwriteAsk(file.name), action: rc.replace, danger: true, run: () => (send(file, true), next()), skip: next }));
     }
@@ -122,10 +124,11 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
   const fetchFile = (entry: Entry) => transfers.download(entry.path, entry.name, entry.size);
   const erase = (entry: Entry) =>
     ask({ title: rc.delAsk(entry.name), fact: rc.delForever, action: rc.del, danger: true, run: async () => {
-      setProblem(await attempt(async (now) => {
+      const said = await attempt(async (now) => {
         await now.remove(entry.path, entry.is_dir);
         onChange("delete", entry.path);
-      }));
+      });
+      if (said) tell(said);
     } });
 
   return (
@@ -177,6 +180,7 @@ export function RemoteFiles({ link, transfers, hidden, onClose, onChange }: {
       </div>
       <NamingDialog naming={naming} onClose={() => setNaming(null)} />
       {question}
+      {told}
     </section>
   );
 }

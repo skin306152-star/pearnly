@@ -1,6 +1,7 @@
 // 扫电脑上的二维码：全屏相机。读码、相机、权限三步都用共用读码器（pearnly_core/public/scan/reader.js，浏览器自带读码优先），
 // 这里只有界面。相机打不开时按原因说一句；权限一开（地址栏左边的图标里、或系统设置里），自己接着扫，不用再点。
 import { useEffect, useRef, useState } from "react";
+import { SMALL_DIALOG } from "@/components/remote/confirm";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -133,8 +134,8 @@ export function Scanner({ open, onClose, onCode }: { open: boolean; onClose: () 
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent data-slot="cc-remote-scanner" className="cc-remote-scanner">
-        <DialogTitle>{rc.scanComputer}</DialogTitle>
+      <DialogContent data-slot="cc-remote-scanner" className={SMALL_DIALOG}>
+        <DialogTitle className="cc-remote-dialog-title">{rc.scanComputer}</DialogTitle>
         <DialogDescription>{rc.scanFirst}</DialogDescription>
         <div className="cc-remote-camera">
           <video ref={video} playsInline muted />
