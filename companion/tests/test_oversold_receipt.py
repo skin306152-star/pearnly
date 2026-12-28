@@ -104,3 +104,39 @@ def test_covering_an_oversell_exactly_moves_the_whole_receipt_to_cost_and_two_it
     assert [float(r["VALCHG"] or 0) for r in _rows(book, "STCRD", DOCNUM=res.docnum)] == [-600.0, 0.0]
     master = _rows(book, "STMAS", STKCOD="OV1")[0]
     assert (master["TOTBAL"], master["TOTVAL"], master["MREMVAL"]) == (0.0, 0.0, 0.0)
+
+
+OTHER_INVENTORY = "11-05-01-05"
+
+
+@pytest.mark.parametrize("group, inventory, stock_lines", [
+    ("SX", INVENTORY_ACC, [(INVENTORY_ACC, "0", 450.0, False)]),                                  # 12-28 真机 W2/g1：同一存货科目并成一条
+    ("SY", OTHER_INVENTORY, [(INVENTORY_ACC, "0", 150.0, True), (OTHER_INVENTORY, "0", 300.0, False)]),   # W2/h1：各记各的科目
+])
+def test_a_free_line_that_covers_an_oversell_beside_a_priced_line_books_its_difference(acct, group, inventory, stock_lines):  # noqa: F811
+    """赠品行（金额 0）补上按标准成本卖超的 3 个，同一张上另有正价货。拿掉就红：以前赠品的存货科目凭证上没有时整单不写。"""
+    book = _book(acct, "A")
+    table = dbf.Table(str(book / "STMAS.DBF"), codepage=S.CODEPAGE)
+    table.open(dbf.READ_WRITE)
+    for rec in S.live_rows(table):
+        if (rec.STKCOD or "").strip() == "OV1":
+            with rec as row:
+                row.STNPR = 50.0
+    table.close()
+    if group == "SY":
+        _append(book / "ISACC.DBF", [{"ACCTYP": "S", "ACCCOD": "SY", "METHOD": "A", "ACCNUM01": inventory, "ACCNUM02": COGS_ACC}])
+        _append(book / "GLACC.DBF", [{**{k: v for k, v in _rows(book, "GLACC", ACCNUM=INVENTORY_ACC)[0].items() if not k.startswith("_")},
+                                      "ACCNUM": inventory}])
+    _append(book / "STMAS.DBF", [{"STKCOD": "OV2", "STKDES": "OV2", "STKTYP": "0", "ACCCOD": group, "QUCOD": "ถง", "STKCLASS": "A"}])
+    _out(book, "691205", 3, "IV-1")
+    assert (_rows(book, "STMAS", STKCOD="OV1")[0]["TOTBAL"], _rows(book, "STMAS", STKCOD="OV1")[0]["TOTVAL"]) == (-3.0, -150.0)
+    res = _buy(book, _purchase([_item("OV2", 3, 300.0, "stock_item"), _item("OV1", 5, 0.0, "stock_item")], docdate="691210", ref_no="FREE"))
+    assert res.ok, res.error
+    rows = _rows(book, "GLJNLIT", VOUCHER=res.docnum)
+    got = sorted((str(r["ACCNUM"]).strip(), str(r["TRNTYP"]).strip(), float(r["AMOUNT"]), str(r["DESCRP"]).strip() == COST_CHANGE_TEXT)
+                 for r in rows if str(r["SEQIT"]).strip() == "0")
+    assert got == sorted(stock_lines)
+    assert [(str(r["ACCNUM"]).strip(), str(r["TRNTYP"]).strip(), float(r["AMOUNT"])) for r in rows if str(r["SEQIT"]).strip() == "1"] \
+        == [(COGS_ACC, "1", 150.0)]
+    assert sum(float(r["AMOUNT"]) * (1 if str(r["TRNTYP"]).strip() == "0" else -1) for r in rows) == 0
+    assert (_rows(book, "STMAS", STKCOD="OV1")[0]["TOTBAL"], _rows(book, "STMAS", STKCOD="OV1")[0]["TOTVAL"]) == (2.0, 0.0)

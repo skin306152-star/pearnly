@@ -181,15 +181,7 @@ def stock_journal(account_dir, gl_rows: List[GlRow], groups: Dict[Tuple[str, str
         amount = Decimal(str(raw))
         if amount <= 0:
             continue
-        group = str((purchases if periodic else inventory) or "").strip()
-        if group and account_rules.chart_account(account_dir, group) is False:
-            slot = "ACCNUM02" if periodic else "ACCNUM01"
-            used_by = ", ".join(account_rules.groups_using(account_dir, slot, group)) or "?"
-            raise GroupAccountMissing(f"item group {used_by} {slot} {group} not in GLACC")
-        acc = group
-        if not (group and account_rules.postable_account(account_dir, group)) and fallback \
-                and account_rules.postable_account(account_dir, fallback):
-            acc = fallback
+        acc = _stock_account(account_dir, purchases if periodic else inventory, "ACCNUM02" if periodic else "ACCNUM01", fallback)
         if acc:
             debit[acc] = debit.get(acc, Decimal("0")) + amount
     if not debit:
@@ -211,10 +203,33 @@ def stock_journal(account_dir, gl_rows: List[GlRow], groups: Dict[Tuple[str, str
     return _merged(out)
 
 
+def _stock_account(account_dir, group, slot: str, fallback: str) -> str:
+    """库存行该记的科目：科目组的；它不能记账而账套默认（``fallback``）能记就用默认；科目表里没有 → :class:`GroupAccountMissing`。"""
+    group = str(group or "").strip()
+    if group and account_rules.chart_account(account_dir, group) is False:
+        used_by = ", ".join(account_rules.groups_using(account_dir, slot, group)) or "?"
+        raise GroupAccountMissing(f"item group {used_by} {slot} {group} not in GLACC")
+    if not (group and account_rules.postable_account(account_dir, group)) and fallback \
+            and account_rules.postable_account(account_dir, fallback):
+        return fallback
+    return group
+
+
+def adjusted_accounts(before: List[GlRow], after: List[GlRow]) -> frozenset:
+    """:func:`cost_change` 另起的存货科目：前后对比，购货那一段里新出现的。"""
+    def stock(rows):
+        return {acc for seqit, acc, _side, _amt in rows if seqit == S.SEQIT["purchase"]}
+    return frozenset(stock(after) - stock(before))
+
+
 def cost_change(account_dir, gl_rows: List[GlRow], changes: Dict[Tuple[str, str], Decimal]) -> List[GlRow]:
     """平均成本卖超后进货的成本差额记进这张进货凭证（12-26 真机 RR0000123：10 × 200，存货借 1,400、销货成本借 600、应付贷 2,140）：
     存货那条借方减去差额，另加一条借物料科目组的销货成本科目（SEQIT 1，摘要 :data:`COST_CHANGE_TEXT`），紧跟在购货借方后面。
-    差额反过来（剩下的货值要加）时存货借方加、成本记贷方；这一种没有实录，按借贷对称推的。定期盘存不记存货，不调。"""
+    差额反过来（剩下的货值要加）时存货借方加、成本记贷方（12-28 真机 RR0000122：正价货 300、赠品差额 62.50 同一个存货科目 →
+    存货借 362.50、成本贷 62.50）。定期盘存不记存货，不调。
+
+    这个存货科目在凭证上一条都没有（补上负结存的只有金额 0 的赠品行，别的行记在别的存货科目）：照真机同一天的另一张，另起一条
+    「借存货 62.50 / 贷成本 62.50」（:func:`adjusted_accounts` 认得出，摘要也是 :data:`COST_CHANGE_TEXT`）。"""
     rows = list(gl_rows)
     fallback = account_rules.default_account(account_dir, "ACCNUM04")  # 科目组的存货科目不能记账时借方改记了它（:func:`stock_journal`）
     for (inventory, cost), raw in changes.items():
@@ -225,7 +240,11 @@ def cost_change(account_dir, gl_rows: List[GlRow], changes: Dict[Tuple[str, str]
         stock = {acc: i for i, (seqit, acc, _side, _amt) in enumerate(rows) if seqit == S.SEQIT["purchase"]}
         at = stock.get(inventory, stock.get(fallback))
         if at is None:
-            raise StockLineError(f"cost change {raw} has no inventory debit {inventory} to go against")
+            account = _stock_account(account_dir, inventory, "ACCNUM01", fallback)
+            if not account:
+                raise StockLineError(f"cost change {raw} has no inventory account to go to")
+            at = max((i for i, row in enumerate(rows) if row[0] in (S.SEQIT["purchase"], S.SEQIT["cost_change"])), default=-1) + 1
+            rows.insert(at, (S.SEQIT["purchase"], account, S.TRNTYP_DEBIT, Decimal("0")))
         seqit, acc, side, amt = rows[at]
         left = (Decimal(str(amt)) if side == S.TRNTYP_DEBIT else -Decimal(str(amt))) - less
         # 差额比这张的进货额还大（先补一部分仍为负、再补平的那一张）：存货那条翻到贷方，不写负数金额。这一种没有实录，按借贷对称推的

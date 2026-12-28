@@ -629,6 +629,7 @@ def _write_all(
         # 口径 2：进项税那一行改借「未到期进项税」（同原生）
         gl_rows = [(seq, deferred_vat if seq == S.SEQIT["input_vat"] else acc, side, amt) for seq, acc, side, amt in gl_rows]
     line_modes, groups, changes = [], {}, {}
+    adjusted: frozenset = frozenset()
     if write_detail:
         line_modes, groups = purchase_lines.write_detail(
             account_dir, docnum, docdat, entry, gl_rows, depcod=depcod, userid=userid,
@@ -638,7 +639,8 @@ def _write_all(
         gl_rows = purchase_lines.stock_journal(account_dir, gl_rows, groups, getattr(entry, "items_account", ""),
                                                periodic=periodic)
         if changes and not periodic:
-            gl_rows = purchase_lines.cost_change(account_dir, gl_rows, changes)
+            before, gl_rows = gl_rows, purchase_lines.cost_change(account_dir, gl_rows, changes)
+            adjusted = purchase_lines.adjusted_accounts(before, gl_rows)
     # 同一条成本链上已有的旧行跟着重算（补录、先进先出卖超后进货；``stock_costing.Book.finish``）：旧库存卡、旧凭证记进同一个记录器，
     # 各仓当期货值的增减并进本单的变动，改到的旧分录并进下面的待重算标记
     recosted = settle_costs(costing, moves)
@@ -697,8 +699,11 @@ def _write_all(
 
     departmental = _department_accounts(account_dir) if depcod else frozenset()
     gi = _writable(account_dir, "GLJNLIT", rec)
-    written = [_gl_line(docnum, seqit, docdat, accnum, purchase_lines.COST_CHANGE_TEXT if seqit == S.SEQIT["cost_change"] else descrp,
-                        trntyp, amt, depcod, departmental)
+    def text(seqit, accnum):  # 成本差额那条，和只因差额才有的存货那条，用 Express 自己记的摘要
+        own = seqit == S.SEQIT["cost_change"] or (seqit == S.SEQIT["purchase"] and accnum in adjusted)
+        return purchase_lines.COST_CHANGE_TEXT if own else descrp
+
+    written = [_gl_line(docnum, seqit, docdat, accnum, text(seqit, accnum), trntyp, amt, depcod, departmental)
                for seqit, accnum, trntyp, amt in gl_rows]
     try:
         for line in written:
