@@ -263,11 +263,12 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
   // 让给引导卡——两张卡问同一批题、各记各的，答完一张另一张又全问一遍（12-19 真机：补问卡答过付款 / 科目 / 服务税口径，开始卡再问一遍）。
   // 引导卡结束后照旧（重取预检，答过记住的不再出），同「需要处理」尾框
   if (asking && guideOpen) return null;
+  // 换了账套就是一张新卡：原来那本的选择（连同存在本机没交的）不带过来，再点一次也不会按新的那本收下（D-201）
   if (asking && questions.length && !result) {
     return (
       <div data-slot="cc-op-before-ask">
-        <AskCard key={answered?.round ?? 0} questions={questions} preselect={false} phase={sent ? "answered" : "ask"} result={sent} busy={action.busy || !prep}
-          failure={notice || action.failure} onSubmit={remember} keep={{ card: `tool:${props.toolCallId}`, version: 0 }} />
+        <AskCard key={`${answered?.round ?? 0}|${prep?.book ?? ""}`} questions={questions} preselect={false} phase={sent ? "answered" : "ask"} result={sent} busy={action.busy || !prep}
+          failure={notice || action.failure} onSubmit={remember} keep={{ card: `tool:${props.toolCallId}${prep?.book ? `:${prep.book}` : ""}`, version: 0 }} />
       </div>
     );
   }

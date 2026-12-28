@@ -1337,7 +1337,7 @@ def confirm(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], consent: st
         from pearnly_core.express_operator import api as operator_api
 
         again = [doc_id for doc_id in state(doc).get("again") or () if doc_id in write]
-        out["handed"] = operator_api.hand_in(ctx["company"], plan["operator_task"], write, again=again)
+        out["handed"] = operator_api.hand_in(ctx["company"], plan["operator_task"], write, again=again, book=plan.get("ledger"))
     else:
         out["confirmed"] = _call(guide_decl["confirm"], ctx, write, consent)
     return out

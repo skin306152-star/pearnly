@@ -448,7 +448,7 @@ def start(tool_input) -> dict:
 
         again = [item["doc_id"] for item in planned if item.get("again") and item["doc_id"] in write]
         handed = operator_api.hand_in(doc.company, doc.operator_task, write, again=again,
-                                      answers=agreed_answers(card, write))
+                                      answers=agreed_answers(card, write), book=ledger_now)
         if handed.get("status") == operator_api.NOTHING_HANDED_IN:
             return {**out, "handed": handed, "note": OPERATOR_NOTHING_HANDED_NOTE}
         from pearnly_core.express_operator import products
@@ -488,7 +488,7 @@ def from_page(session_id: str, company: str, doc_ids: list, consent: str) -> dic
     代替三道保险里「复述之后用户又说了一句」；另两道照旧由同一份代码执行——逐张重算写账判定（只写此刻可写的）、停过不放行
     （引擎点确定前已核）、本对话账套记进计划（之后推送门 `permit` 照它核）。直写：计划直接是已开始，推送工具 / 产品提交照
     `permit` 放行；代录：调用方按本次的单交 `hand_in`（不取整月待录清单）。回
-    ``{status: started, plan, mode, operator_task, documents, skipped}``；一张都写不了回 ``nothing_to_write``（不存计划）。"""
+    ``{status: started, plan, mode, operator_task, documents, skipped, ledger}``；一张都写不了回 ``nothing_to_write``（不存计划）。"""
     consent = str(consent or "")
     if not consent.startswith("guide:"):
         frappe.throw(_("Invalid request"))
@@ -502,6 +502,7 @@ def from_page(session_id: str, company: str, doc_ids: list, consent: str) -> dic
     ids = list(dict.fromkeys(str(doc_id) for doc_id in doc_ids or () if doc_id))
     if not ids or len(ids) > (OPERATOR_MAX if mode == "operator" else DIRECT_MAX):
         frappe.throw(_("Invalid request"))
+    ledger_now = _ledger(row)[0]  # 判之前取：判的途中换了账套，计划记的仍是人看到的那一本，推送门 `permit` 会拦
     card, versions = _judge(company, ids)
     write, skipped = _sorted_out(card, ids, versions)
     _replace_open(row.session_id)
@@ -509,7 +510,7 @@ def from_page(session_id: str, company: str, doc_ids: list, consent: str) -> dic
         return {"status": "nothing_to_write", "plan": "", "mode": mode, "operator_task": task, "documents": [],
                 "skipped": skipped}
     doc = frappe.get_doc({"doctype": DOCTYPE, "session_id": row.session_id, "user": frappe.session.user, "mode": mode,
-                          "company": company, "operator_task": task, "ledger": _ledger(row)[0],
+                          "company": company, "operator_task": task, "ledger": ledger_now,
                           "user_turn": _turn(row), "status": STARTED, "started_at": frappe.utils.now_datetime(),
                           "consent": consent,
                           "documents": json.dumps([{"doc_id": doc_id, "version": versions[doc_id]} for doc_id in write]),
@@ -519,7 +520,7 @@ def from_page(session_id: str, company: str, doc_ids: list, consent: str) -> dic
     frappe.db.commit()
     _announce(doc)
     return {"status": STARTED, "plan": doc.name, "mode": mode, "operator_task": task, "documents": write,
-            "skipped": skipped}
+            "skipped": skipped, "ledger": ledger_now}
 
 
 def _to_utc(moment):

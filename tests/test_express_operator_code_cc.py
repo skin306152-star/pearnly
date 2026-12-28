@@ -1367,6 +1367,18 @@ class HandsInByBatches(Base):
             api.task_answer(self.task, "D0001", rows["D0001"])         # 旧页面不带
             api.task_answer_many(self.task, rows, "B")
             self.assertEqual((one.call_count, many.call_count), (3, 1))
+            self.assertEqual((one.call_args_list[1].args[-1], many.call_args.args[-1]), ("B", "B"))  # 核过的那一本一路带到交单
+
+    def test_the_book_the_plan_was_checked_against_is_the_one_answers_count_for(self):
+        """第五轮审查：写入计划核完账套、到交单取账套之间换了，「再写一次」原来会标成新的那本；已交过的任务再交、撞冲突重来也一样。"""
+        with mock.patch.object(tasks, "_ledger_id", lambda name: "B"):
+            api.hand_in("CO-1", self.task, ["D0001"], again=["D0001"], book="A")
+            self.assertEqual(self.submitted[-1][1]["book"], "A")
+            doc = frappe.get_doc(tasks.DOCTYPE, self.task)
+            for row in doc.documents:
+                row.state, row.reason = "not_done", "choice_needed:account"
+            tasks.rehand(doc, ["D0001"], {}, ["D0001"], book="A")
+            self.assertEqual((self.submitted[-1][1]["book"], tasks.moved(self.submitted[-1][1])), ("A", True))
 
     def test_a_release_kept_while_the_computer_gets_ready_ends_when_the_book_changes(self):
         """同上：说了「再写一次」的停在等电脑，这时换了账套，任务收尾自动重交——不带放行。换回来的仍算数。"""

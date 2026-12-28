@@ -85,7 +85,7 @@ SEEN = {}   # {单据: 任务单据行此刻的结论}（`express_operator.feed.
 _module("pearnly_core.express_operator.feed", outcomes=lambda session_id, ids: {d: dict(SEEN[d]) for d in ids if d in SEEN})
 sys.modules["pearnly_core.express_operator"].feed = sys.modules["pearnly_core.express_operator.feed"]
 _module("pearnly_core.express_operator.api",
-        hand_in=lambda company, task, doc_ids, again=None: HANDED.append((company, task, list(doc_ids))) or {"handed": len(doc_ids)})
+        hand_in=lambda company, task, doc_ids, again=None, book=None: HANDED.append((company, task, list(doc_ids))) or {"handed": len(doc_ids)})
 
 import pearnly_core.assistant as _assistant  # noqa: E402
 for _name in ("files", "sessions", "ledger", "write_plan", "contracts"):
@@ -1346,7 +1346,7 @@ class OperatorStart(Base):
         handed = []
         api = sys.modules["pearnly_core.express_operator.api"]
         self.addCleanup(setattr, api, "hand_in", api.hand_in)
-        api.hand_in = lambda company, task, doc_ids, again=None: handed.append((list(doc_ids), list(again or ()))) or {"results": [
+        api.hand_in = lambda company, task, doc_ids, again=None, book=None: handed.append((list(doc_ids), list(again or ()))) or {"results": [
             {"doc_id": d, "status": "queued"} for d in doc_ids]}
         found = self.put_in("I:1", "I:2")
         rows = [{"key": q["key"], "value": value} if q["kind"] == "operator_again" else {"key": q["key"], "value": "cash"}

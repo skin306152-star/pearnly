@@ -840,17 +840,18 @@ def computer_of(results) -> str:
     return next((str(item["computer"]) for item in results or [] if item.get("computer")), "")
 
 
-def _resubmit(doc, rows, answers=None, again=(), by="", more=0, sent=None, idle=None) -> None:
+def _resubmit(doc, rows, answers=None, again=(), by="", more=0, sent=None, idle=None, book=None) -> None:
     """把这几张按原批次号（任务号）交回产品、派给原来那台电脑；交上的转「排队」、任务回「等电脑空闲」，没交上的记原因。
     ``again``：用户说了「再录一次」的单（同一张票已写进 Express 的产品默认跳过，按 ``batch["again"]`` 放行，同 `api.start`）。
     还留着答案 / 放行没交出去的（:func:`hold`）自动带上；这次给了答案的以这次为准。
     ``by``：人点的是哪个按钮交回的（:data:`WRITE` = 引导卡 / 写入计划的「写入」；空 = 上一张卡自己的「继续」「重试」），上一张卡收成一行时照它写；
-    ``None`` = 不是人点的（等电脑的后台再交），不改。``more``：这几张之后还有几张随后接着交。``sent``：给一个集合，记下这次交出去的单；``idle`` 同样，记交了、停在等电脑的。"""
+    ``None`` = 不是人点的（等电脑的后台再交），不改。``more``：这几张之后还有几张随后接着交。``sent``：给一个集合，记下这次交出去的单；``idle`` 同样，记交了、停在等电脑的。
+    ``book``：答案与放行是对哪一本账套答的（调用方早先取的）；不给按此刻的。"""
     from pearnly_core.assistant import guided
 
     for row in rows if by is not None else ():
         row.handed_by = by  # 留给后台接着交的那几张也记：是同一次点的
-    book = _ledger_id(doc.name)
+    book = _ledger_id(doc.name) if book is None else str(book)
     held = _held(doc.name)
     given = {row.doc_id: (answers or {}).get(row.doc_id) or (held.get(row.doc_id) or {}).get("answers") or [] for row in rows}
     given = _take_voids(doc, rows, given)  # 要在留给后台之前：留着的答案里不能混着【作废】，后台交时从行上带
@@ -1091,7 +1092,7 @@ def _rehand_skip(row, state="") -> dict:
             **({"docnum": str(docnum)} if docnum else {})}
 
 
-def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None) -> tuple:
+def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None, book=None) -> tuple:
     """写入计划在交过一次的任务里再开始（11-30 云端真机：第一次一张没录成、补答后再点「写入」被判「请求无效」）：``doc`` 是
     调用方加锁读出的任务。这个任务里「未完成」的单带着答案在同一任务里重交（同 :func:`answer` 的路：先问产品此刻状态、按原批次号
     交回）；在排 / 在录 / 已入账 / 结果不明 / 已跳过的不交，逐张给原因。``fresh``：不在这个任务里、此刻仍在这家这个月待录清单里的
@@ -1120,7 +1121,7 @@ def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None) -> tuple
         else:
             skipped.append(_rehand_skip(row))
     if handed:
-        _resubmit(doc, handed, {row.doc_id: list(answers.get(row.doc_id) or []) for row in handed}, again, by=WRITE)
+        _resubmit(doc, handed, {row.doc_id: list(answers.get(row.doc_id) or []) for row in handed}, again, by=WRITE, book=book)
         _name_rows(doc, [row for row in handed if row.doc_id in fresh])  # 新交进来的行：单号与对方（同首次交单）
         # 交的时候才知道已写成的：同上面的「已入账」一样转述，不说成没录成
         # 同一张票已写进账本、产品跳过的（回执 written）也是
@@ -1134,7 +1135,7 @@ def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None) -> tuple
     return results, skipped
 
 
-def answer(name, doc_id, answers) -> dict:
+def answer(name, doc_id, answers, book=None) -> dict:
     """录到中途停下等人选的那一张：人在任务里点了选项，产品先记下（同开始前确认），再把这一张交回同一个任务（批次号不变，
     排在这一批最后）。单张「重试」走同一条路，``answers`` 为空（CC 本机重录不了已经回执给站点的单）。只认这个任务里「未完成」的
     单（还记着排队的先问产品一次：CC 回执了、任务还没收尾）；推送结果不明的不重交（要人先在 Express 核对）。"""
@@ -1161,7 +1162,7 @@ def answer(name, doc_id, answers) -> dict:
         frappe.throw(_("Invalid request"))
     if row.doc_id in dropped:
         _undrop(doc, {row.doc_id})
-    _resubmit(doc, [row], {row.doc_id: list(answers or [])})
+    _resubmit(doc, [row], {row.doc_id: list(answers or [])}, book=book if answers else None)
     if answers:
         # 同一任务里别的「要人选」的单一起交回（11-08 生产：同一客户在 24 张上各停一次、要答 24 遍）：答案刚由产品记下，
         # 那几张交回时照记下的用（不重带答案：产品只认这一张能选的值）；还缺别的项的照常再停、只问它缺的；交回的那几张的卡片自动收口
@@ -1197,7 +1198,7 @@ def _undrop(doc, doc_ids) -> None:
                                    if not (item.get("action") == "skip" and item.get("doc_id") in doc_ids)])
 
 
-def answer_many(name, answers) -> dict:
+def answer_many(name, answers, book=None) -> dict:
     """几张停下等人选的单一次作答（``{单据: [{kind, subject, value, label}]}``，页面把同一题合成一张卡后一次交来，11-08 生产：24 张
     同一客户的卡各查一次、各答一次）：同 :func:`answer` 的判据逐张核，一起交回同一个任务；同一任务里别的「要人选」的单也一起交回
     （照刚记下的用）。不在这个任务里的单整批拒；已不在「未完成」的（卡开着时往前走了）跳过。"""
@@ -1219,7 +1220,7 @@ def answer_many(name, answers) -> dict:
         _wrap_up(doc)
         _save(doc)
         return view(doc)
-    _resubmit(doc, picked, {r.doc_id: list(answers[r.doc_id] or []) for r in picked})
+    _resubmit(doc, picked, {r.doc_id: list(answers[r.doc_id] or []) for r in picked}, book=book if any(answers.values()) else None)
     others = [r for r in doc.get("documents") or []
               if r not in picked and r.state == "not_done" and str(r.reason or "").startswith(CHOICE_NEEDED)]
     if others:

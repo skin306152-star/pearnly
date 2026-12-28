@@ -389,9 +389,9 @@ class SourceRules(unittest.TestCase):
         # 没定的项开始前在这张卡里用提问卡一次问完（11-08 生产事故）；11-11 一句话下令：答了只记下，卡上没有开始（开始走写入计划）
         self.assertIn("await operatorActions.remember(input.company, answers, input.task, prep?.book)", start)  # 与预检同一段对话（11-17）
         self.assertNotIn("operatorActions.start", start)
-        self.assertIn("<AskCard key={answered?.round ?? 0} questions={questions}", start)  # 交过一次换新卡，不带上一题的选中
+        self.assertIn('<AskCard key={`${answered?.round ?? 0}|${prep?.book ?? ""}`} questions={questions}', start)  # 交过一次、换了账套换新卡，不带上一题的选中
         choose = read("components/tool-uis/operator-choose.tsx")
-        self.assertIn("<AskCard questions={questions}", choose)
+        self.assertIn('<AskCard key={book ?? ""} questions={questions}', choose)
         self.assertNotIn("<select", choose)
         for rel in ("components/tool-uis/ask-card.tsx", "components/tool-uis/ask-shared.ts"):
             for gone in ("confirmTools", "runTool", "answer_question"):

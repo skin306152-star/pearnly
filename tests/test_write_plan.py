@@ -148,7 +148,8 @@ class WritePlanTests(unittest.TestCase):
             [{"doc_id": "D007", "reason": "moved_to_not_entered"}]
             + ([] if "D010" in again else [{"doc_id": "D010", "reason": "already_entered"}]))
         self.handed_answers, self.hand_in_result = [], {}
-        def hand_in(company, task, ids, again=(), answers=None):
+        def hand_in(company, task, ids, again=(), answers=None, book=None):
+            self.handed_book = book
             # 产品交单途中会回滚当前事务：交单前计划的「已开始」必须已经提交（11-11 真模型场景）
             self.committed_at_hand_in = [row["status"] for row in getattr(FAKE.db, "committed", {}).values()]
             self.handed.append((company, task, list(ids), list(again)))

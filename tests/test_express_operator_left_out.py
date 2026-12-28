@@ -123,7 +123,7 @@ class LeftOutWaitingTests(unittest.TestCase):
         tasks.expired = lambda doc: False
         handed = {}
 
-        def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None):
+        def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None, book=None):
             handed.update(doc_ids=list(doc_ids), fresh=list(fresh), groups=dict(groups or {}))
             return [{"doc_id": d, "status": "queued"} for d in fresh], []
 

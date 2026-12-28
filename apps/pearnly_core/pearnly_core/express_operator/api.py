@@ -400,7 +400,7 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
                                for doc_id in outside if doc_id in rows})
                 fresh = [doc_id for doc_id in outside if doc_id in passed]
                 fresh_groups = {doc_id: passed[doc_id] for doc_id in fresh if passed[doc_id]}
-            results, skipped = tasks.rehand(locked, doc_ids, answers, again, fresh=fresh, groups=fresh_groups)
+            results, skipped = tasks.rehand(locked, doc_ids, answers, again, fresh=fresh, groups=fresh_groups, book=admitted["book"])
             if before is not None:
                 # 重来的这一遍：第一遍已排进队列的，任务里可能已被后台收尾改成排队，被当成「早就在排」跳过——是这一次交的，算已交
                 mine = [item for item in skipped if item["reason"] == tasks.ALREADY_QUEUED and item["doc_id"] not in before]
@@ -462,13 +462,13 @@ NOTHING_HANDED_IN = "nothing_handed_in"  # 这次一张都没交出去（结构�
 NOT_WAITING = "not_waiting"  # 不在这家这个月的待录清单里（期间被移到不入账、已被别处写掉等）
 
 
-def hand_in(company, task, doc_ids, again=None, answers=None) -> dict:
+def hand_in(company, task, doc_ids, again=None, answers=None, book=None) -> dict:
     """写入计划开始（`assistant.write_plan.start`）：把用户同意写的单交给这个代录任务（同 `start` 的任务路径）。``answers``：
     计划复述过、用户同意的预选值（``{doc_id: [{kind, subject, value, label, remember}]}``，`write_plan.agreed_answers`），
     产品当作人定的记下再交（11-30：只预选、没点过的行物料 / 付款，ERP 收单记录开录时判「未定」整张不交）。
     产品交单途中会提交、放掉任务行锁，后台收尾（`tasks.settle`）恰好也在存同一条任务就撞冲突：同重试 / 继续 / 作答一样整笔重来
-    （:func:`_fresh`，12-23）；已交进写账队列的不会再交出第二件（产品回 already_queued），这几张照样算已交。"""
-    return _fresh(start, company, list(doc_ids), task=task, again=list(again or ()), answers=dict(answers or {}), admitted={})
+    （:func:`_fresh`，12-23）；已交进写账队列的不会再交出第二件（产品回 already_queued），这几张照样算已交。``book``：写入计划核过的那本账套（答案与「再写一次」是对它答的），不给按此刻的。"""
+    return _fresh(start, company, list(doc_ids), task=task, again=list(again or ()), answers=dict(answers or {}), admitted={} if book is None else {"book": str(book)})
 
 
 # ── 实操任务（服务端记录，``tasks``）：只给本人看、改 ─────────────────────────────────────────────
@@ -533,7 +533,7 @@ def task_answer(name, doc_id, answers, book=None):
         frappe.throw(_("Invalid request"))
     if answers and _other_book(name, book):
         return {"changed": True}
-    return _fresh(tasks.answer, name, str(doc_id or ""), answers)
+    return _fresh(tasks.answer, name, str(doc_id or ""), answers, book)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -544,7 +544,7 @@ def task_answer_many(name, answers, book=None):
         frappe.throw(_("Invalid request"))
     if any(answers.values()) and _other_book(name, book):
         return {"changed": True}
-    return _fresh(tasks.answer_many, name, {str(k): v for k, v in answers.items()})
+    return _fresh(tasks.answer_many, name, {str(k): v for k, v in answers.items()}, book)
 
 
 @frappe.whitelist(methods=["POST"])
