@@ -17,7 +17,7 @@ import { reportCaught } from "@/lib/caught";
 import { AskCard } from "./ask-card";
 import { type AskResult, docAnswers, itemQuestions, itemsOfNeeded, joinQuestions } from "./ask-shared";
 import { askQuestionsOf, guideAnswersOf, guideCardOf, type GuideQuestion } from "./guide-card";
-import { OperatorCard, useCardAction } from "./operator-card";
+import { OperatorCard, useCardAction, useSessionId } from "./operator-card";
 import { uploadStateOf } from "./operator-steps";
 import {
   authorizeHere,
@@ -155,6 +155,7 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
   const uploads = useAuiState((s) => uploadsDoneKey(s.thread.messages));
   const { prep, more, reload, refresh } = usePrep(input, asking, uploads);
   const [notice, setNotice] = useState("");
+  const session = useSessionId() ?? "";
   const [allRows, setAllRows] = useState(false);
   const prechecks = prep?.prechecks ?? [];
   const titleOf = (id: string) => docTitle(prep?.docs.find((d) => d.doc_id === id) ?? prep?.gone.find((d) => d.doc_id === id) ?? {}, id);
@@ -166,7 +167,7 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
   const docs = prep?.docs;
   const items = useMemo(() => itemsOfNeeded(prechecks, (id) => docs?.find((d) => d.doc_id === id)?.ref ?? ""), [prechecks, docs]);
   // 每题带自己的键：换题时按键接回答案，不按位置（刚答的「再写一次」会落到下一道付款题的第二项上）
-  const own = useMemo(() => itemQuestions(items, input.company).map((q, i) => ({ ...q, id: items[i]!.key })), [items, input.company]);
+  const own = useMemo(() => itemQuestions(items, input.company, session).map((q, i) => ({ ...q, id: items[i]!.key })), [items, input.company, session]);
   // 「已入账」题排最前（同引导卡）：1 张一题，几张先出总题、选「逐张选择」才出每张那题
   const entered = useMemo(() => ({ questions: prep?.entered ?? [], decided: [] }), [prep?.entered]);
   const before = useMemo(() => askQuestionsOf(entered, input.company), [entered, input.company]);

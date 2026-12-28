@@ -769,12 +769,30 @@ def leave_out(name, action: str, doc_ids) -> dict:
 
 def entered_choices(name) -> dict | None:
     """开始前卡上「已入账」那题的答案：``{单: skip / again}``，没答过是空字典。没有这一栏的旧任务（12-24 之前建的）回 None：
-    那时不问、直接跳过，照旧。"""
+    那时不问、直接跳过，照旧。答的是「写进过这本账套，再写一次吗」：之后对话换了账套的作废、重新问——不然在 A 本答的「再写一次」会放行，
+    在 B 本写出第二张（D-201 第二轮审查）。"""
     raw = frappe.db.get_value(DOCTYPE, {"name": str(name or ""), "owner": _user(), "product": site_product()}, "entered_choices")
     if raw in (None, ""):
         return None
-    found = frappe.parse_json(raw)
-    return {str(doc_id): str(value) for doc_id, value in found.items()} if isinstance(found, dict) else {}
+    return _entered_here(name, frappe.parse_json(raw))
+
+
+ENTERED_BOOK = "@ledger"  # ``entered_choices`` 里记着答的时候是哪一本账套（以前存的没有这一格，照算）
+
+
+def _ledger_id(name) -> str:
+    from pearnly_core.assistant import ledger
+
+    return str((ledger.of_task(name) or {}).get("id") or "")
+
+
+def _entered_here(name, found) -> dict:
+    """存着的答案里对此刻这本账套算数的：``{单: skip / again}``。"""
+    if not isinstance(found, dict) or not found:
+        return {}
+    if ENTERED_BOOK in found and str(found[ENTERED_BOOK]) != _ledger_id(name):
+        return {}
+    return {str(doc_id): str(value) for doc_id, value in found.items() if doc_id != ENTERED_BOOK}
 
 
 def choose_entered(name, chosen: dict) -> dict:
@@ -783,8 +801,8 @@ def choose_entered(name, chosen: dict) -> dict:
     _require_company(doc.company)
     if doc.status != "preparing":
         frappe.throw(_("Invalid request"))
-    kept = {**(frappe.parse_json(doc.get("entered_choices") or "{}") or {}), **chosen}
-    doc.entered_choices = frappe.as_json(kept)
+    kept = {**_entered_here(name, frappe.parse_json(doc.get("entered_choices") or "{}")), **chosen}
+    doc.entered_choices = frappe.as_json({**kept, ENTERED_BOOK: _ledger_id(name)})
     _save(doc)
     return kept
 

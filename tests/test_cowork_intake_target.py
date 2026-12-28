@@ -55,7 +55,7 @@ class Target(unittest.TestCase):
         def place(pin):
             return tuple((pin.get("places") or [(pin["connection"], pin["key"])])[0])
 
-        def work_sets(company, work_scope=""):
+        def work_sets(company, work_scope="", fill=True):
             if self.boom:
                 raise RuntimeError("catalog down")
             return list(self.sets)

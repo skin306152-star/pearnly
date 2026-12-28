@@ -109,6 +109,7 @@ const g = globalThis as any;
   assert.equal(questions[1]!.options.length, 1);                  // 未定：只有「新建」，其余去「其他」搜
   assert.ok(!isRecommended(questions[1]!.options[0]));
   assert.deepEqual(questions[1]!.search, { company: "CO-1", doc_id: "D4", kind: "accounts" });
+  assert.deepEqual(itemQuestion(items[1]!, "CO-1", "sesn_1").search, { company: "CO-1", doc_id: "D4", kind: "accounts", session: "sesn_1" });
   // 科目题按分组叫（11-17：以前显示成「其他」）：服务类进项是费用科目，销项是收入科目
   assert.ok(questions[1]!.question.startsWith(op.precheck.kind.expense!), questions[1]!.question);
   const income = itemsOfCheck({ groups: [{ group: "sales", items: [{ key: "r", kind: "account", subject: "revenue", label: "", state: "open", docs: ["D9"], options: [{ code: "41", name: "Sales" }] }] }] });
@@ -249,6 +250,9 @@ const g = globalThis as any;
   assert.deepEqual(calls.at(-1), ["post", PRECHECK_API + "answer", { company: "CO-1", doc_ids: '["D1"]', answers: '[{"key":"k1","value":"V0019"}]', resume: 1 }]);
   const page = await askActions.search({ company: "CO-1", doc_id: "D4", kind: "accounts" }, "pow", 20);
   assert.deepEqual(calls.at(-1), ["get", PRECHECK_API + "search", { company: "CO-1", doc_id: "D4", search: "accounts", txt: "pow", start: 20, page_length: SEARCH_PAGE }]);
+  // 对话里的题卡：在那段对话里搜（D-201）
+  await askActions.search({ company: "CO-1", doc_id: "D4", kind: "accounts", session: "sesn_1" }, "pow", 0);
+  assert.deepEqual(calls.at(-1), ["get", "pearnly_core.assistant.api.card_search", { company: "CO-1", doc_id: "D4", search: "accounts", txt: "pow", start: 0, page_length: SEARCH_PAGE, session_id: "sesn_1" }]);
   assert.equal(SEARCH_PAGE, 20);
   assert.deepEqual(page, { options: [{ code: "5310", name: "Power" }], more: true });
   g.done();

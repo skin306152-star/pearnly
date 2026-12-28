@@ -1683,6 +1683,10 @@ class ConversationBook(unittest.TestCase):
         _found, calls = self._check(document(push_account_set="OTHER"))  # 别家公司的票：不记
         del calls[:]
         self.assertEqual((self.module.remember("CO1", {"h1": rows}), calls), ({"saved": 0}, []))
+        # 写在票上的照记：只管这一张的付款、方向
+        self.module.remember("CO1", {"h1": [*rows, {"kind": "payment", "subject": "document:h1", "value": "cash", "document": True},
+                                            {"kind": "direction", "subject": "party|1|0", "value": "expense"}]})
+        self.assertEqual([call[0] for call in calls if call[0] != "commit"], ["doc_payment", "regroup"])
 
     def test_a_document_already_on_the_conversation_book_or_without_one_is_not_listed(self):
         for book in ("t8", ""):

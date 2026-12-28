@@ -212,7 +212,7 @@ function optionTexts(question: GuideCardData["questions"][number]): string[] {
 const longFixed = (question: GuideCardData["questions"][number]) =>
   !question.search && !question.free && (question.options ?? []).length > LONG_LIST;
 
-export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[] {
+export function askQuestionsOf(card: GuideCardData, company = "", session = ""): AskQuestion[] {
   const drawn = card.questions.map((question): AskQuestion => {
     const label = question.title_params?.label ?? "";
     const preselect = preselectOf(question);
@@ -246,7 +246,7 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
           question.detail ?? ""].filter(Boolean).join(" · ") } : {}),
       ...(question.original?.url ? { original: question.original } : {}),
       ...(question.prompt ? { prompt: question.prompt } : {}),
-      ...(question.search && company ? { search: { company, doc_id: question.docs?.[0] ?? "", kind: question.search } } : {}),
+      ...(question.search && company ? { search: { company, doc_id: question.docs?.[0] ?? "", kind: question.search, ...(session ? { session } : {}) } } : {}),
       // 已有「选它填一个数」的选项（出库成本填单位成本）时，自己填的就在那一项里，不再另出「其他」（12-22）
       ...((question.free && !options.some((o) => "entry" in o)) || (question.search && company) || long ? {} : { noOther: true }),
       // 「其他」里只认选中的那一项（服务端搜出来的、或大列表里就地找到的），只打了字不算答了（12-19 真机：打「5」不选，「提交」就亮）
@@ -299,6 +299,8 @@ export const GuideCardBody: FC<{
   card: GuideCardData;
   /** 大列表题去服务端搜要按公司（调用参数里的 company） */
   company?: string;
+  /** 在哪段对话里：大列表题搜的是本对话账套的主档，不是票上原来的去向（D-201） */
+  session?: string;
   phase: "ask" | "answered" | "cancelled" | "expired" | "ended";
   answered?: number | null;
   busy?: boolean;
@@ -316,7 +318,7 @@ export const GuideCardBody: FC<{
   onSubmit: (answers: GuideAnswer[]) => void;
   /** 答了还没交的存本机用的号（`AskCard` 的 keep） */
   keep?: { card: string; version: number };
-}> = ({ card, company, phase, answered, busy, decidedOpen, startAt, framed = true, failure = "", peek, onSubmit, keep }) => {
+}> = ({ card, company, session, phase, answered, busy, decidedOpen, startAt, framed = true, failure = "", peek, onSubmit, keep }) => {
   // 卡上此刻的题：一开始是服务端出的卡，点了源题按重判换成新的整张（同一张卡、同一个版本，答案按题的键接回，`carryStates`）
   const [live, setLive] = useState(card);
   const [rejudge, setRejudge] = useState(false);   // 人点过源题（卡上的题是按暂答重判过的）
@@ -331,7 +333,7 @@ export const GuideCardBody: FC<{
     if (peek && rejudge) setStale(stale + 1);
     else setLive(nextCard(live, card));
   }
-  const questions = useMemo(() => askQuestionsOf(live, company), [live, company]);
+  const questions = useMemo(() => askQuestionsOf(live, company, session), [live, company, session]);
   const fresh = useRef(card);
   fresh.current = card;
   useEffect(() => {
@@ -483,6 +485,7 @@ export const GuideCard: ToolCallMessagePartComponent = (props) => {
   if (result?.status === "nothing_to_ask") return result.act_reasons?.length ? <GuideConnectCard reasons={result.act_reasons} /> : null;
   return (
     <GuideCardBody
+      session={sessionId ?? ""}
       card={card}
       company={String((props.args as { company?: unknown } | undefined)?.company ?? "")}
       phase={phase ?? "ask"}

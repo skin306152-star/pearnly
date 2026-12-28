@@ -908,6 +908,12 @@ def _with_items(found, judge, answers) -> dict:
     return {**after, "items": [*items, *rest.values()]}
 
 
+def _kept_by_book(row) -> bool:
+    """这条答案按账套记（写账规则的各类、MR.ERP 菜单与默认值、存货科目组、入账方式）；只管这一张的付款写在票上，不算。"""
+    kind = str(row.get("kind") or "")
+    return kind in (*CHOICE_KINDS, *MRERP_KINDS, STOCK_GROUP, GOODS_POSTING) and not (kind == PAYMENT and row.get("document"))
+
+
 def _landing(doc) -> tuple:
     """这张单的答案记在哪 → ``(改投不了的原因或空, 连接, 账套)``：对话里是本对话账套那一处（:func:`_aimed`），不在对话里照票上的。票不改。"""
     before = doc.push_connection, doc.push_account_set
@@ -946,8 +952,8 @@ def remember(company, answers) -> dict:
             continue
         doc = storage.read(name)
         refused, connection, book = _landing(doc)
-        if refused:
-            continue
+        if refused:  # 按账套记的不记；写在票上的（方向、部门、只管这一张的付款）与停在 Express 中途的框照记
+            rows = [row for row in rows if not _kept_by_book(row)]
         choices = []
         for row in rows:
             kind, value = str(row.get("kind") or ""), str(row.get("value") or "").strip()

@@ -241,6 +241,8 @@ def written_twin(name, company=None, task="") -> dict:
     if not number:
         return {}
     pin = write_scope.pinned(company, task)
+    if pin and not pin.get("key"):
+        return {}  # 对话的账套还没定（或断开了）：写不了，也没有「写进过那一本」可说，不退回票上的去向去问
     places = pin["places"] if pin and pin.get("key") else [(row.get("push_connection"), row.get("push_account_set"))]
     if not places[0][0]:
         return {}

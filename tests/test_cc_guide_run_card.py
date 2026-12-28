@@ -8,6 +8,7 @@
 
     python3 tests/test_cc_guide_run_card.py
 """
+import sys
 import unittest
 from pathlib import Path
 
@@ -155,6 +156,29 @@ class PageEndpointTests(unittest.TestCase):
         exec(compile(helper, "api.py", "exec"), namespace)
         namespace["_keep_reads"]()
         self.assertTrue(fake.local.flags.commit)
+
+    def test_the_search_of_a_card_in_a_conversation_runs_in_that_conversation(self):
+        """D-201 第二轮独立审查：工具卡的搜索原来不带对话，列的是票上原来那本的主档，选了会按另一本记。"""
+        import contextlib
+        import types
+        from unittest import mock
+
+        seen = []
+
+        @contextlib.contextmanager
+        def within(session):
+            seen.append(("in", session))
+            yield
+            seen.append(("out", session))
+
+        package = types.SimpleNamespace(guided=types.SimpleNamespace(within=within))
+        precheck = types.SimpleNamespace(api=types.SimpleNamespace(search=lambda *args: seen.append(args) or {"options": []}))
+        body = self.body("card_search")
+        namespace = {"sessions": types.SimpleNamespace(owned=lambda session, allow_archived=False: types.SimpleNamespace(session_id=session))}
+        exec(compile(body[body.index("def card_search"):], "api.py", "exec"), namespace)
+        with mock.patch.dict(sys.modules, {"pearnly_core": types.ModuleType("pearnly_core"), "pearnly_core.assistant": package, "pearnly_core.write_precheck": precheck}):
+            namespace["card_search"]("sesn_1", "CO1", "h1", "accounts", "x", 20, 5)
+        self.assertEqual(seen, [("in", "sesn_1"), ("CO1", "h1", "accounts", "x", 20, 5), ("out", "sesn_1")])
 
     def test_every_page_call_has_its_endpoint(self):
         for name, method, args, call in (

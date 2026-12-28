@@ -94,10 +94,11 @@ def precheck(company, doc_ids, task="", stopped=""):
     各几张）；只有一份时 ``target`` 就是它，没有或不止一份时为 None。
     ``task``（开始卡带上）：在这个代录任务的对话里预检——产品按本对话账套准备（同对话里的工具），本对话账套已定就不再出「账套」
     那一题（测试机1 11-13：原来按单据日期判，还问账套、选项露内部编号）。只认本人这个任务、同一家公司。
-    ``stopped``（写入中停下的补问卡带上）：这张卡的代录任务，留下空单头的多一题【作废】（``left_empty``）；旧页面不带，照旧。"""
+    ``stopped``（写入中停下的补问卡带上）：这张卡的代录任务，留下空单头的多一题【作废】（``left_empty``）；旧页面不带，照旧。交回答案时
+    在这个任务的对话里记、再交（`tasks._resubmit`），出题也在里面：停下后换过账套的，题与答案都按此刻那一本（D-201）。"""
     _require(company)
     again = again_of(task)
-    with _in_task_conversation(company, task):
+    with _in_task_conversation(company, task or stopped):
         ids = _ids(doc_ids, SOURCES_MAX)
         found = products.precheck(company, ids[:BATCH_MAX], again)
         for at in range(BATCH_MAX, len(ids), BATCH_MAX):  # 同一问停下的可能不止一批：按批判、合在一起回

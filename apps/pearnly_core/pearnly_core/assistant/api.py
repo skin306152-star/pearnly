@@ -232,6 +232,17 @@ def guide_search(run_name, key, txt="", start=0, page_length=20):
                       frappe.utils.cint(page_length) or 20)
 
 
+# 对话里的题卡（工具卡、引导卡、代录开始卡与补问卡）大列表的搜索：同 `write_precheck.api.search`，在这段对话里搜——题按本对话账套出，搜的也是
+# 那一本的主档，不是票上原来的去向（D-201）。只认本人的对话；网页待处理不在对话里，照旧走那个接口
+@frappe.whitelist(methods=["GET"])
+def card_search(session_id, company, doc_id, search, txt="", start=0, page_length=20):
+    from pearnly_core.assistant import guided
+    from pearnly_core.write_precheck import api as precheck
+
+    with guided.within(sessions.owned(session_id, allow_archived=True).session_id):
+        return precheck.search(company, doc_id, search, txt, start, page_length)
+
+
 @frappe.whitelist(methods=["POST"])
 def business(session_id, business="", from_start=0):
     return sessions.set_business(session_id, business, from_start=frappe.utils.cint(from_start) == 1)

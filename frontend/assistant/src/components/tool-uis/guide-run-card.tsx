@@ -324,7 +324,7 @@ export const GuideClosed: FC<{ view: GuideView; busy?: boolean; act?: Act }> = (
 
 /** 按单据的题卡（documents 源的题卡段）：就是第 1 期那张卡（同一组件、同一种答案 [{key, value}]），交给这次引导。代录时卡头
  *  （写入 公司 · 账套 · 电脑）与登录 / 事实行在同一张卡的上半截，题目接在下面（一张卡，不另起一张）。 */
-const DocumentsCard: FC<{ view: GuideView; busy: boolean; failure: string; act: Act }> = ({ view, busy, failure, act }) => {
+const DocumentsCard: FC<{ view: GuideView; sessionId: string | null; busy: boolean; failure: string; act: Act }> = ({ view, sessionId, busy, failure, act }) => {
   const title = operatorTitle(view);
   // 按版本重置题卡：服务端回「卡变了」（出题到作答之间判定变了）时加了版本，换成此刻的题、不沿用上一张的选择与「已提交」状态；
   // 服务端不收的原因（已翻好的字）写在卡上（出错 / 等锁照旧在卡脚），不再「点了不动、不说原因」（12-14 erpcowork）
@@ -332,7 +332,7 @@ const DocumentsCard: FC<{ view: GuideView; busy: boolean; failure: string; act: 
   // 业务名单独一个框、题目另一个框，看着是两张卡）
   const facts = !!title || !!view.card?.facts || !!view.later;
   const body = (
-    <GuideCardBody key={`${view.run}:${view.version}`} card={guideCardOf({ card: view.card })} company={view.company} phase="ask"
+    <GuideCardBody key={`${view.run}:${view.version}`} card={guideCardOf({ card: view.card })} company={view.company} session={sessionId ?? ""} phase="ask"
       busy={busy} framed={!facts} failure={view.outcome === "refused" ? refusedText(view) : ""}
       peek={(answers) => peekGuide(view.run, answers, view.version).then((out) => {
         // 判定 / 版本变了：按正常取卡重画（同一次运行取最新的一版），这张不换
@@ -378,7 +378,7 @@ export const GuideRunView: FC<{
     </>
   ) : null;
   if (view.result) return <GuideResultCard {...props} latest={latest} head={documents ? <GuideOperatorHead view={view} busy={busy} act={act} /> : null} />;
-  if (documents && view.stage === "asking" && view.card) return <DocumentsCard view={view} busy={busy} failure={failure} act={act} />;
+  if (documents && view.stage === "asking" && view.card) return <DocumentsCard view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} />;
   if (documents && view.stage === "reading" && view.uploads) {
     return (
       <CardFrame title={operatorTitle(view) ?? businessName(view.business)} slot="cc-guide-run" attrs={runAttrs(view)} failure={failure}>

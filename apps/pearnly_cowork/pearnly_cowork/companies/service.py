@@ -273,9 +273,10 @@ def operator_refusal(row, sets=None) -> str:
     return operator_contracts.refusal(kind)
 
 
-def work_sets(company, each_place=False) -> list:
-    """CC 在这家公司的对话里看的账套（`books` 全集：各年度、各分店；12-16 起对话不再指定分店）。``each_place`` 同 `books`。"""
-    return books(_company_row(company), None, each_place)
+def work_sets(company, each_place=False, fill=True) -> list:
+    """CC 在这家公司的对话里看的账套（`books` 全集：各年度、各分店；12-16 起对话不再指定分店）。``each_place`` 同 `books`；``fill`` 为假的
+    只读、不补存税号（`listed_books`）：判定、预检这类只是看的地方用，补存一笔没提交的写会让后面的判定拒绝往下走。"""
+    return (books if fill else listed_books)(_company_row(company), None, each_place)
 
 
 _TAKEN_LOGGED: set = set()

@@ -72,7 +72,7 @@ def conversation_period() -> str:
 def _company_sets(company) -> list:
     from pearnly_cowork.companies import service
 
-    return service.work_sets(company)
+    return service.work_sets(company, fill=False)
 
 
 def pinned(company=None, task="") -> dict | None:

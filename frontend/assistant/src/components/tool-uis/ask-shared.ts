@@ -26,7 +26,7 @@ export type AskOption = { label: string; description?: string; value?: string; r
   /** 选它时下面跟一个勾选框（引导卡：存货题选「新建」时的「允许负库存」，12-17）：这里是勾选框的字，默认不勾 */
   check?: string };
 /** 「其他」接服务端搜索：搜哪类（accounts / products …）、按哪家公司哪张单定账套。 */
-export type AskSearch = { company: string; doc_id?: string; kind: string };
+export type AskSearch = { company: string; doc_id?: string; kind: string; /** 在哪段对话里搜：对话里的卡片按本对话账套；网页待处理不带 */ session?: string };
 export type AskQuestion = {
   question: string;
   header?: string;
@@ -397,7 +397,7 @@ function entryOf(item: AskItem, code: string): Partial<AskOption> {
   return found?.entry ? { entry: found.entry, ...(found.note ? { description: found.note } : {}) } : {};
 }
 
-export function itemQuestion(item: AskItem, company: string): AskQuestion {
+export function itemQuestion(item: AskItem, company: string, session = ""): AskQuestion {
   const name = (code: string) => {
     const found = item.options?.find((o) => o.code === code);
     if (found) return optionLabel(item.kind, found);
@@ -430,7 +430,7 @@ export function itemQuestion(item: AskItem, company: string): AskQuestion {
     options,
     ...(item.kind === "operator_void" ? { noOther: true } : {}),  // 只有作废 / 重试两条路，没有别的可填
     ...(item.search || item.options?.length ? { pickOnly: true } : {}),
-    ...(item.search ? { search: { company, doc_id: item.docs[0] ?? "", kind: item.search } } : {}),
+    ...(item.search ? { search: { company, doc_id: item.docs[0] ?? "", kind: item.search, ...(session ? { session } : {}) } } : {}),
     ...(item.options?.length ? { choices: item.options } : {}),
   };
 }
@@ -449,8 +449,8 @@ export function distinctLabels(labels: readonly string[], codes: readonly string
 }
 
 /** 一组项 → 一组题：带 when 的项的题带 show_if（依赖的那一项在它前面出题、选项里有那个值时；依赖的项没出题就照问）。 */
-export function itemQuestions(items: readonly AskItem[], company: string): AskQuestion[] {
-  return withConditions(items, items.map((item) => itemQuestion(item, company)));
+export function itemQuestions(items: readonly AskItem[], company: string, session = ""): AskQuestion[] {
+  return withConditions(items, items.map((item) => itemQuestion(item, company, session)));
 }
 
 /** 题已经画好了，按各项的 when 挂上条件（题与项一一对应、同序）。 */
@@ -611,6 +611,8 @@ export function itemsOfNeeded(docs: ReadonlyArray<{ doc_id: string; state: strin
 
 // ── 站点请求 ────────────────────────────────────────────────────────────────
 export const PRECHECK_API = "pearnly_core.write_precheck.api.";
+/** 对话里的题卡搜索：在那段对话里、按本对话账套（D-201）。 */
+export const CARD_SEARCH = "pearnly_core.assistant.api.card_search";
 export const SEARCH_PAGE = 20;
 export type SearchPage = { options: ChoiceOption[]; more: boolean };
 
@@ -631,8 +633,8 @@ export const askActions = {
     site.post(PRECHECK_API + "answer", { company, doc_ids: JSON.stringify(docIds), answers: JSON.stringify(answers), resume: 1 }),
   /** 「其他」里的服务端搜索：一页 SEARCH_PAGE 条，「显示更多」取下一页。 */
   search: async (search: AskSearch, txt: string, start: number): Promise<SearchPage> => {
-    const reply = await site.get<{ options?: ChoiceOption[]; more?: boolean }>(PRECHECK_API + "search", {
-      company: search.company, doc_id: search.doc_id ?? "", search: search.kind, txt, start, page_length: SEARCH_PAGE,
+    const reply = await site.get<{ options?: ChoiceOption[]; more?: boolean }>(search.session ? CARD_SEARCH : PRECHECK_API + "search", {
+      company: search.company, doc_id: search.doc_id ?? "", search: search.kind, txt, start, page_length: SEARCH_PAGE, ...(search.session ? { session_id: search.session } : {}),
     });
     const options = (reply?.options ?? []).map((o) => ({ code: String(o.code ?? ""), name: String(o.name ?? "") })).filter((o) => o.code);
     return { options, more: !!reply?.more };
@@ -641,9 +643,9 @@ export const askActions = {
 
 /** 代录中途那一张的题：前面带单据标题（单号 · 对方）；题目自己的说明就是那个对方名时不再写第二遍（欠账 B70：选项卡一行里
  *  供应商名连写两遍）。 */
-export function docItemQuestion(item: AskItem, company: string, title: string): AskQuestion {
+export function docItemQuestion(item: AskItem, company: string, title: string, session = ""): AskQuestion {
   // 前面的单据标题已带单号：题目里不再写一遍
-  const q = itemQuestion(title ? { ...item, refs: [] } : item, company);
+  const q = itemQuestion(title ? { ...item, refs: [] } : item, company, session);
   if (!title) return q;
   const repeated = !!item.label && title.split(" · ").includes(item.label);
   return { ...q, question: `${title} · ${repeated ? kindName(item) : q.question}` };

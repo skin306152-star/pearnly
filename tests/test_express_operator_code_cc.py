@@ -1172,6 +1172,21 @@ class StartTakesTheWholeListTests(Base):
         self.assertEqual(api.answer_entered(self.task, json.dumps([{"key": whole["key"], "value": "again"}])), {"answered": 0, "changed": True})
         self.assertEqual(api.again_of(self.task), [])
 
+    def test_writing_again_is_only_for_the_book_it_was_answered_for(self):
+        """第二轮独立审查（D-201）：在 A 本答的「再写一次」原来换到 B 本仍放行，不再问就在 B 本写出第二张。"""
+        with mock.patch.object(tasks, "_ledger_id", lambda name: self.book):
+            self.book = "A"
+            whole = self.entered()[0]
+            api.answer_entered(self.task, json.dumps([{"key": whole["key"], "value": "again"}]))
+            self.assertEqual(api.again_of(self.task), ["D060", "D061"])
+            self.book = "B"
+            self.assertEqual((api.again_of(self.task), tasks.entered_choices(self.task)), ([], {}))
+            self.assertTrue(self.entered())  # 重新问
+            tasks.choose_entered(self.task, {"D060": "skip"})  # 在 B 本答的，不带上 A 本的
+            self.assertEqual(tasks.entered_choices(self.task), {"D060": "skip"})
+            frappe.get_doc(tasks.DOCTYPE, self.task).entered_choices = '{"D061": "again"}'  # 以前存的没记是哪一本：照算
+            self.assertEqual(api.again_of(self.task), ["D061"])
+
     def test_a_task_from_before_the_column_keeps_skipping_without_a_question_answered(self):
         # 升级前建的任务没有这一栏（NULL）：没答也照原来的自动跳过，不卡在「待选择」；答了照答的
         frappe.get_doc(tasks.DOCTYPE, self.task).entered_choices = None

@@ -2283,6 +2283,9 @@ class OperatorSourceTests(unittest.TestCase):
             self.assertEqual((sent["status"], self.asked[-1]), ("written", ("CO1", "T1")))
             self.pin = {"key": "k2", "places": [("C1", "k2")]}
             self.assertEqual(module.written_twin("h1"), {})
+            mine["push_account_set"] = "k1"
+            self.pin = {"key": "", "places": [], "status": "needed"}  # 对话的账套还没定：不退回票上的去向去问
+            self.assertEqual(module.written_twin("h1"), {})
         self.assertEqual((seen[0]["invoice_no"], seen[0]["last_push_status"], seen[0]["push_connection"]),
                          ("IV69/00753", "success", ["in", ["C1"]]))
 

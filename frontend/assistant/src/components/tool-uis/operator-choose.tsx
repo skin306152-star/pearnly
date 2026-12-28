@@ -18,7 +18,7 @@ import { enteredDocs } from "@/lib/operator-docs";
 import { AskCard } from "./ask-card";
 import { type AskItem, type AskQuestion, type AskResult, answeredLine, docAnswers, docItemQuestion, itemsOfNeeded, withConditions } from "./ask-shared";
 import { CardLine } from "./card-frame";
-import { type CardButton, OperatorCard, useCardAction } from "./operator-card";
+import { type CardButton, OperatorCard, useCardAction, useSessionId } from "./operator-card";
 import { resumeButtons, resumeQuestion, useCanAuthorize } from "./operator-resume";
 import { cardPhase, type ChooseInput, docTitle, handedLabel, laterRound, operatorActions, reasonLine, reasonText, resultOf, RESULT_UNKNOWN, type RoundDoc, roundDocs, roundKey } from "./operator-shared";
 
@@ -77,6 +77,7 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   const phase = cardPhase(part);
   const asking = phase === "ask";
   const action = useCardAction(props.toolCallId);
+  const session = useSessionId() ?? "";
   // 卡还开着时其中一张迟到的回执补上了单号：不再问它（编号没变，服务端换不了这张卡的内容）
   const entered = useAuiState((s) => (asking ? [...enteredDocs(s.thread.messages).keys()].join(",") : ""));
   const docs = useMemo(() => roundDocs(input).filter((doc) => !entered.split(",").includes(doc.doc_id)), [input, entered]);
@@ -104,8 +105,8 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   }, [asking, input.company, input.task, othersKey]);
   const single = docs.length === 1 ? docTitle(docs[0]!, docs[0]!.doc_id) : "";
   const questions = useMemo(
-    () => [...withConditions(items ?? [], (items ?? []).map((item) => docItemQuestion(item, input.company, single))), ...unknown.map(unknownQuestion)],
-    [items, input.company, single, unknown],
+    () => [...withConditions(items ?? [], (items ?? []).map((item) => docItemQuestion(item, input.company, single, session))), ...unknown.map(unknownQuestion)],
+    [items, input.company, single, session, unknown],
   );
   const covered = new Set((items ?? []).flatMap((item) => item.docs));
   const retried = others.filter((doc) => !covered.has(doc.doc_id));
