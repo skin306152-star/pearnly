@@ -2968,8 +2968,7 @@ class StaleJobReceipt(PushModule):
                 mock.patch.object(api.jobs, "retry", side_effect=AssertionError("must not retry")):
             for call in (lambda: api.retry("Purchase Document", "PUR-1"),
                          lambda: api.answer("Purchase Document", "PUR-1", '[{"kind": "party", "subject": "x", "value": "B004"}]')):
-                with self.assertRaises(frappe.PermissionError):
-                    call()
+                self.assertTrue(call()["late"])  # 什么都没做，回此刻的样子（D-186）
             view = api._view("Purchase Document", row)
         self.assertEqual((view["state"], view["docnum"], view["can_answer"], view["can_retry"]),
                          (E.HELD, self.row["ledger_docnum"], False, False))
@@ -3176,8 +3175,7 @@ class StaleJobReceipt(PushModule):
                 mock.patch.object(api.guard, "has", lambda capability: True), \
                 mock.patch.object(api.push, "send", side_effect=AssertionError("must not send")), \
                 mock.patch.object(api.jobs, "retry", side_effect=AssertionError("must not retry")):
-            with self.assertRaises(frappe.PermissionError):
-                api.retry("ERP POS Day Summary", "PDS-1")
+            self.assertTrue(api.retry("ERP POS Day Summary", "PDS-1")["late"])
             view = api._view("ERP POS Day Summary", row)
         self.assertEqual((view["can_retry"], view["can_mark_handled"], view["docnum"]), (False, True, "HS-OLD"))
 
@@ -4553,7 +4551,8 @@ class PosDayExits(PushModule):
     """B3b 验收复核（主会话 10-26）：收银日汇总 / 退货单停住（定不了、跨年、原单是手工处理的、电脑转人工）不能永远卡着：
     「再写一次」按此刻内容重新准备，「已在 Express 手工处理」标 handled、撤掉挂着的写账件；没停住的单不给这两个出口。"""
 
-    def run_exit(self, action, row, job=None, reason="ปิดใน Express แล้ว"):
+    def run_exit(self, action, row, job=None, reason="ปิดใน Express แล้ว", now=None):
+        """``now``：加锁再读时单上的值，默认和页面看到的一样。结果里的 ``self.seen`` 是接口回的。"""
         import types
         from unittest import mock
 
@@ -4567,7 +4566,10 @@ class PosDayExits(PushModule):
         doc = types.SimpleNamespace(name="PDS-1", company="CO-1", ledger_job="J1" if job else None, ledger_void_state=None,
                                     get=lambda key: None, **row)
         with mock.patch.object(api, "_document", lambda doctype, name, write=False: doc), \
-                mock.patch.object(api, "_view", lambda doctype, row: "view"), \
+                mock.patch.object(api, "_view", lambda doctype, row: {"view": 1}), \
+                mock.patch.object(frappe.db, "get_value", lambda kind, *a, _real=frappe.db.get_value, **k: {"ledger_state": doc.ledger_state, "ledger_job": doc.ledger_job, **(now or {})}
+                                  if kind == "ERP POS Day Summary" else _real(kind, *a, **k)), \
+                mock.patch.object(frappe.db, "rollback", lambda: None, create=True), \
                 mock.patch.object(api.jobs, "find_by_name", lambda name: job), \
                 mock.patch.object(api.jobs, "cancel", lambda name, reason: cancelled.append((name, reason))), \
                 mock.patch.object(api.push, "send", lambda doctype, name: sent.append(name)), \
@@ -4576,7 +4578,7 @@ class PosDayExits(PushModule):
                 mock.patch.object(frappe, "get_doc", lambda doctype, name: types.SimpleNamespace(
                     add_comment=lambda kind, text: comments.append((kind, text))), create=True), \
                 mock.patch.object(frappe.db, "commit", lambda: None, create=True):
-            getattr(api, action)("ERP POS Day Summary", "PDS-1", **({"reason": reason} if action == "mark_handled" else {}))
+            self.seen = getattr(api, action)("ERP POS Day Summary", "PDS-1", **({"reason": reason} if action == "mark_handled" else {}))
         return writes, cancelled, sent
 
     def test_a_held_summary_can_be_retried_or_marked_handled(self):
@@ -4601,8 +4603,13 @@ class PosDayExits(PushModule):
 
     def test_a_summary_that_is_not_stuck_gets_no_exit(self):
         for row, job in (({"ledger_state": "written"}, None), ({"ledger_state": "queued"}, {"job": "J1", "status": "leased"})):
-            with self.assertRaises(Exception):
-                self.run_exit("mark_handled", row, job)
+            self.assertEqual((self.run_exit("mark_handled", row, job), self.seen), (({}, [], []), {"view": 1, "late": True}))  # D-186：回此刻的样子，什么都没动
+
+    def test_a_summary_queued_again_meanwhile_is_not_marked_handled(self):
+        """看过之后每分钟那一轮又排上一件、或写成了：不盖成「已手工处理」。"""
+        for now in ({"ledger_state": "queued", "ledger_job": "J2"}, {"ledger_state": "written", "ledger_job": "J2"}, {"ledger_state": "queued"}):
+            self.assertEqual((self.run_exit("mark_handled", {"ledger_state": "held"}, now=now), self.seen, self.comments),
+                             (({}, [], []), {"view": 1, "late": True}, []), now)
 
 
 class WriterAtClaim(PushModule):
@@ -6699,8 +6706,9 @@ class ExpressWaiting(PushModule):
             self.assertEqual((view["reason"], view["can_withdraw"], view["can_retry"], view["withdrawing"]), (E.WITHDRAWN, False, True, False))
             row.update(ledger_reason="ERR_X", ledger_state="failed")
             self.assertFalse(api._mrerp_view("Purchase Document", row)["can_withdraw"])
-            with mock.patch.object(api.mrerp_push, "take_back", lambda d, n: False), self.assertRaises(Exception):
-                api.withdraw("Purchase Document", "PUR-1")
+            with mock.patch.object(api.mrerp_push, "take_back", lambda d, n: False):
+                view = api.withdraw("Purchase Document", "PUR-1")
+            self.assertEqual((view["late"], view["state"], view["reason"]), (True, "failed", "ERR_X"))
 
     def test_mrerp_retry_and_answer_go_to_the_mrerp_import(self):
         api = self.api()
@@ -6718,9 +6726,13 @@ class ExpressWaiting(PushModule):
             api.answer("Purchase Document", "PUR-1", json.dumps([{"kind": "mrerp_menu", "subject": "purchase", "value": "68"}]))
             self.assertEqual(answered, [[{"kind": "mrerp_menu", "subject": "purchase", "value": "68"}]])
             failed["ledger_reason"] = "mrerp.result_unknown: ERR_TECHNICAL"  # 结果不明：可能已写进去，不再推
+            view = api.retry("Purchase Document", "PUR-1")
+            self.assertEqual((len(sent), view["late"], view["reason"]), (1, True, "mrerp.result_unknown: ERR_TECHNICAL"))
+            api.mrerp_push.answer = lambda d, n, a: None  # 别人先答掉（D-186）：回此刻的样子；不认得的照旧拒
+            self.assertTrue(api.answer("Purchase Document", "PUR-1", "[{}]")["late"])
+            api.mrerp_push.answer = lambda d, n, a: False
             with self.assertRaises(Exception):
-                api.retry("Purchase Document", "PUR-1")
-            self.assertEqual(len(sent), 1)
+                api.answer("Purchase Document", "PUR-1", "[{}]")
 
     def test_save_on_line_sends_again_only_what_certainly_was_not_written(self):
         """D-165：LINE 上再点「保存」= 单据页【重试】，加上写之前就停下、从没交给电脑的；可能写进去了的、写成过的、要人选的、归代录的、
@@ -6868,7 +6880,31 @@ class ExpressWaiting(PushModule):
                 mock.patch.object(api.push, "send_answered", side_effect=AssertionError("already on its way")), \
                 mock.patch.object(conflicts.frappe, "QueryDeadlockError", Deadlock, create=True), mock.patch.object(conflicts.time, "sleep", lambda s: None), \
                 mock.patch.object(conflicts.frappe.db, "rollback", lambda: None, create=True):
-            self.assertEqual(api.answer("Purchase Document", "PUR-1", [{"kind": "party", "subject": "purchase|x", "value": "V1"}]), {"seen": 1})
+            self.assertEqual(api.answer("Purchase Document", "PUR-1", [{"kind": "party", "subject": "purchase|x", "value": "V1"}]), {"seen": 1, "late": True})
+
+    def test_whoever_answers_a_moment_late_sees_the_document_not_a_refusal(self):
+        """D-186（12-28 真机 3/3）：没撞锁、单纯晚一步——单已放回排队、写成了、换了别的题：回单据此刻的样子（``late``），不记、不交。没有权限的照旧拒。"""
+        api = self.api()
+        question = json.dumps([{"kind": "party", "subject": "purchase|x", "options": [{"code": "V1", "name": "a"}]}])
+        base = {"name": "PUR-1", "company": "CO-1", "ledger_state": "held", "ledger_job": None, "ledger_book": None, "ledger_docnum": "",
+                "ledger_reason": "choice_needed:party", "ledger_needed": question, "ledger_target": "express", "status": "submitted"}
+        given = [{"kind": "party", "subject": "purchase|x", "value": "V1"}]
+        with mock.patch.object(api.mrerp_push, "handles", lambda company: False), mock.patch.object(api.push, "enabled", lambda company: True), \
+                mock.patch.object(api, "_party_blocked", lambda *a: []), mock.patch.object(api, "_options", lambda item, data: item["options"]), \
+                mock.patch.object(api, "_view", lambda d, row: {"state": row["ledger_state"]}), \
+                mock.patch.object(api.jobs, "find_by_name", lambda name: {"job": name, "status": "success"}), \
+                mock.patch.object(api.choices, "remember", side_effect=AssertionError("must not be remembered")), \
+                mock.patch.object(api.push, "send_answered", side_effect=AssertionError("already on its way")):
+            for now in ({"ledger_state": "queued", "ledger_reason": "", "ledger_needed": None}, {"ledger_state": "written", "ledger_reason": "", "ledger_job": "J1"},
+                        {"ledger_needed": question.replace("party", "account")}, {"ledger_reason": E.WAREHOUSE_UNMAPPED, "ledger_needed": None}):
+                with mock.patch.object(api, "_document", lambda d, n, write=False: Row({**base, **now})):
+                    self.assertEqual(api.answer("Purchase Document", "PUR-1", given), {"state": now.get("ledger_state", "held"), "late": True}, now)
+
+            def refused(*_args, **_kwargs):
+                raise PermissionError("Not Permitted")
+
+            with mock.patch.object(api, "_document", refused), self.assertRaises(PermissionError):
+                api.answer("Purchase Document", "PUR-1", given)
 
     def test_an_old_question_of_mrerp_is_not_answered_for_express(self):
         """D-171：停在 MR.ERP 的题、公司已改接 Express、巡检还没标的那一会儿：单据页不再给这些题，硬答也不记，标已断开。"""

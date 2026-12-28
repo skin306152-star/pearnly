@@ -44,7 +44,7 @@ class Entrances(unittest.TestCase):
         self.assertIn('"can_check": _mrerp_unknown(row) and writer', view)
         resolve = api.split("def resolve_unknown(", 1)[1].split("\n@frappe.whitelist", 1)[0]
         self.assertIn("_document(doctype, name, write=True)", resolve)  # 权限同「重试」
-        self.assertIn("    if not _mrerp_unknown(row):\n        frappe.throw", resolve)
+        self.assertIn("    if not _mrerp_unknown(row) or not mrerp_push.resolve_unknown(doctype, name, found, docnum):\n        return _late(", resolve)  # 晚一步的看此刻的样子（D-186）
         # Express 的走自己那一半（原来那台电脑核不了的，用户 12-24；`test_erp_express_direct` 与流程 erp.express.result-unknown）
         self.assertIn("return _resolve_express(", resolve)
         page = _read("public/desk/transactions.js")

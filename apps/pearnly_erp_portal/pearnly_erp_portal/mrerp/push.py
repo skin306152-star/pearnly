@@ -702,22 +702,16 @@ def _audit(doctype, name, before, values):
                                   else "not entered") + f" (was {before})"}).insert(ignore_permissions=True)
 
 
-def answer(doctype, name, answers) -> bool:
+def answer(doctype, name, answers) -> bool | None:
     """单据上选要人选的 MR.ERP 项（``[{kind, subject, value}]``，只认停在单据上的那几项、这一项能选的值）：记在公司上后再排。
-    权限由调用方核（同 `express.api.answer`）。全部认得回真。"""
+    权限由调用方核（同 `express.api.answer`）。全部认得回真，有认不得的回假；已经不用答了（别人先答掉、换了别的题、撤回了）回 None（D-186）。"""
     from pearnly_core.transaction import conflicts
 
     frappe.db.commit()  # 只读过。记答案这一步撞上死锁、等锁整笔重来（D-184）
-    tried = []
-
-    def keep():
-        tried.append(1)
-        return _record(doctype, name, answers, again=len(tried) > 1)
-
-    kept = conflicts.attempt(keep, busy=True)
+    kept = conflicts.attempt(_record, doctype, name, answers, busy=True)
     if kept:
         send_answered(doctype, name)
-    return kept is not False
+    return kept
 
 
 def requeue_answered(doctype, name) -> bool:
@@ -741,12 +735,13 @@ def send_answered(doctype, name) -> dict:
         return {"status": express_contracts.QUEUED}
 
 
-def _record(doctype, name, answers, again=False):
-    """:func:`answer` 记下答案、放回排队那一步，做完提交。回真 = 接着排导入；假 = 不认得，一个都没记；None = 撞锁以后重来的这一遍
-    （``again``），单已被同时答的别人答掉了。"""
+def _record(doctype, name, answers):
+    """:func:`answer` 记下答案、放回排队那一步，做完提交。回真 = 接着排导入；假 = 不认得，一个都没记；None = 这一题已经不用答了。"""
     row = _row(doctype, name, ["company", "ledger_state", "ledger_needed", "ledger_book"])
-    if not row or row.ledger_state != express_contracts.HELD or not handles(row.company):
-        return None if again and row else False
+    if not row:
+        return False
+    if row.ledger_state != express_contracts.HELD or not handles(row.company):
+        return None
     try:
         needed = {(item["kind"], item["subject"]): item for item in json.loads(row.ledger_needed or "[]")}
     except (ValueError, KeyError, TypeError):
@@ -754,6 +749,8 @@ def _record(doctype, name, answers, again=False):
     from pearnly_erp_portal.express import choices as express_choices  # 同 :func:`prepare`
     from pearnly_erp_portal.mrerp import catalog
 
+    if not any(isinstance(given, dict) and (given.get("kind"), given.get("subject")) in needed for given in answers or []):
+        return None  # 答的那几题一道都不在问了：别人答完、重新准备后停在别的题或别的原因上
     # 菜单 / 默认值记在停下时选中的那本名下（单据上的 ``ledger_book``）；那本已不在这家名单里就不收
     book = catalog.pick(row.company, None, row.ledger_book)["book"] if row.ledger_book else None
     for given in answers or []:

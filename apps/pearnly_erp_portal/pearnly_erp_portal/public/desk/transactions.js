@@ -428,6 +428,9 @@
 			// 已断开：原因写「未写入 Express（已断开）」，账本是 MR.ERP 的说 MR.ERP；核对不一致：原因写「核对不一致」（状态词都是「失败」）
 			: info.state === "detached" ? __(info.reason === "mrerp.disconnected" ? "mrerp.state.detached" : "express.state.detached") : info.state === "mismatch" ? __("express.reason.mismatch") : "";
 		const form = info.needed?.length ? needed_form(info.needed, direction, async picked => (await read(picked))?.needed) : null;
+		// 点晚了一步（`late`，D-186）：别人先答掉、再写、写成了，这一下没用上。写它此刻的状态，不说「已保存」「录入中」
+		const applied = (view, words, sound) => view?.late
+			? frappe.show_alert({message: p.ledger_word(view.state, view.reason), indicator: "blue"}) : p.success(words, sound);
 		const fields = [
 			{fieldtype: "Data", fieldname: "state", label: __("Status"), read_only: 1,
 				default: info.withdrawing ? __("Withdrawing") : p.ledger_word(info.state, info.reason)},
@@ -446,16 +449,14 @@
 			...(info.can_check ? p.unknown_fields(mrerp_ledger, Boolean(info.void)) : []),
 			// 停在「税务发票没有税额」：票上确实没有税的，人确认后按没有税写（D-51）
 			...(info.can_skip_vat ? [{fieldtype: "Button", fieldname: "without_vat", label: __("express.action.withoutVat"), click: async () => {
-				await p.call(api + "write_without_vat", {doctype, name}, "POST");
-				p.success(__("Entering"), "submit");
+				applied(await p.call(api + "write_without_vat", {doctype, name}, "POST"), __("Entering"), "submit");
 				cur_dialog?.hide();
 				await reload?.();
 			}}] : []),
 			// 收银日汇总 / 退货单停住时的出口：人在 Express 里手工处理好了，标一下就不再写（主会话 10-26）
 			...(info.can_mark_handled ? [{fieldtype: "Button", fieldname: "mark_handled", label: __("express.action.markHandled"),
 				click: () => frappe.prompt([{fieldtype: "Small Text", fieldname: "reason", label: __("Reason"), reqd: 1}], async values => {
-					await p.call(api + "mark_handled", {doctype, name, reason: values.reason}, "POST");
-					p.success(__("express.state.handled"), "click");
+					applied(await p.call(api + "mark_handled", {doctype, name, reason: values.reason}, "POST"), __("express.state.handled"), "click");
 					cur_dialog?.hide();
 					await reload?.();
 				}, __("express.action.markHandled"))}] : []),
@@ -470,15 +471,15 @@
 			let after = null;
 			if (info.can_answer) {
 				after = await p.call(api + "answer", {doctype, name, answers: JSON.stringify(answers_of(info.needed, values))}, "POST");
-				p.success(__("Saved"), "click");
+				applied(after, __("Saved"), "click");
 			} else if (info.can_check) {
 				const entered = values.outcome === "entered";
-				await p.call(api + "resolve_unknown", {doctype, name, entered: entered ? 1 : 0,
+				const view = await p.call(api + "resolve_unknown", {doctype, name, entered: entered ? 1 : 0,
 					docnum: entered ? values.check_docnum || "" : ""}, "POST");
-				p.success(__("Saved"), "click");
+				applied(view, __("Saved"), "click");
 			} else if (info.can_retry) {
 				after = await p.call(api + "retry", {doctype, name}, "POST");
-				if (!after?.can_check) p.success(__("Entering"), "submit");
+				if (!after?.can_check) applied(after, __("Entering"), "submit");
 			}
 			dialog.hide();
 			if (info.can_answer || info.can_check || info.can_retry) await reload?.();

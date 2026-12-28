@@ -340,6 +340,12 @@ def _asks(job) -> bool:
     return (job or {}).get("outlet") == unknown_rules.ASK
 
 
+def _late(doctype, name) -> dict:
+    """点晚了一步：弹窗开着时，这张单已被别人答掉、再写、撤回或写成了，这一下什么都没做。回单据此刻的样子（``late``），页面照它显示，不说
+    「没有权限」（D-186）。真没有权限的在 :func:`_document` 就拒了。"""
+    return {**_view(doctype, _document(doctype, name)), "late": True}
+
+
 def _pos_stuck(doctype, row, job) -> bool:
     """收银日汇总 / 退货单是不是停住了（停下、失败，或电脑转了人工）：给「再写一次」「已在 Express 手工处理」两个出口。"""
     if doctype != push.POS_DAY:
@@ -364,7 +370,7 @@ def write_without_vat(doctype, name):
 
     row = _document(doctype, name, write=True)
     if not _vat_missing(doctype, row):
-        frappe.throw(_("Not Permitted"), frappe.PermissionError)
+        return _late(doctype, name)
     printed.set_total(doctype, name, frappe.db.get_value(doctype, name, "printed_total"), without_vat=True)
     return _view(doctype, _document(doctype, name))
 
@@ -385,11 +391,15 @@ def mark_handled(doctype, name, reason=None):
         frappe.throw(_("Reason"), frappe.MandatoryError)
     job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
     if not _pos_stuck(doctype, row, job):
-        frappe.throw(_("Not Permitted"), frappe.PermissionError)
+        return _late(doctype, name)
     # 还挂着的撤掉；写成的（迟到写成转人工的，`push.job_changed`）、已撤的没有要撤的（共用通道撤不了、会拒）；电脑正在写的照旧拒
     if job and job["status"] not in ("success", "cancelled"):
         jobs.cancel(job["job"], "replaced")
-    frappe.db.set_value(doctype, name, {"ledger_state": contracts.HANDLED, "ledger_reason": "", "ledger_needed": None,
+    now = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_job"], as_dict=True, for_update=True) or {}
+    if (now.get("ledger_job") or "") not in ("", row.ledger_job or "") or now.get("ledger_state") not in (row.ledger_state, contracts.HELD, contracts.FAILED):
+        frappe.db.rollback()  # 看过之后别处又排上一件、写成了：不盖成「已手工处理」（那一件会没人认领，照写不误）
+        return _late(doctype, name)
+    frappe.db.set_value(doctype, name, {"ledger_state": contracts.HANDLED, "ledger_reason": "", "ledger_needed": None,  # overwrite-ok: 上一行加锁按现值核过，看过之后变了的不盖
                                         "ledger_job": None}, update_modified=False)
     # 审计：谁、什么时候标的、原因（单据时间线里原生的一条评论，带标记人和时间；标错了在 Express 里核对后照实处理，不另做撤销）
     frappe.get_doc(doctype, name).add_comment("Comment", f"{_('express.state.handled')}: {reason}")
@@ -513,44 +523,44 @@ def answer(doctype, name, answers):
     row = _document(doctype, name, write=True)
     if doc_ledger(row) == LEDGER_MRERP:
         answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
-        if not isinstance(answers, list) or not answers or not mrerp_push.answer(doctype, name, answers):
+        kept = mrerp_push.answer(doctype, name, answers) if isinstance(answers, list) and answers else False
+        if kept is False:
             frappe.throw(_("Invalid request"))  # 只认停在单据上的那几项、这一项能选的值（记在公司上后再推一次）
+        if kept is None:
+            return _late(doctype, name)
         return _view(doctype, _document(doctype, name))
     from pearnly_core.transaction import conflicts
 
     frappe.db.commit()  # 只读过：结束读视图。几个人同时答时撞上死锁、等锁，记答案这一步整笔重来，不把数据库的话给人看（D-184）
-    tried = []
-
-    def keep():
-        tried.append(1)
-        return _record(doctype, name, answers, again=len(tried) > 1)
-
-    if conflicts.attempt(keep, busy=True):
+    kept = conflicts.attempt(_record, doctype, name, answers, busy=True)
+    if kept is None:
+        return _late(doctype, name)
+    if kept:
         push.send_answered(doctype, name)
     return _view(doctype, _document(doctype, name))
 
 
-def _record(doctype, name, answers, again=False) -> bool:
+def _record(doctype, name, answers) -> bool | None:
     """:func:`answer` 记下答案、放回排队那一步，做完提交；回要不要接着写。提交以后的重写自己会重来（`push.send_answered`），不在这里面：
-    整笔重来时单已放回排队，会被当成「不用答了」。``again``：撞锁以后重来的这一遍，单已被同时答的别人答掉了就不再记，页面照此刻的样子显示。"""
+    整笔重来时单已放回排队，会被当成「不用答了」。回 None：这一题已经不用答了（别人先答掉、单已换了别的题、撤回了……），什么都没记（D-184、D-186）。"""
     row = _document(doctype, name, write=True)
     _require_enabled(row)
     if row.get("ledger_target") == LEDGER_MRERP:
         # 停下时问的是 MR.ERP 的题，公司已改接 Express：答案不记（会记成 Express 的，下一张当真），标已断开（D-171）
         mrerp_push.left_behind(doctype, name)
         frappe.db.commit()
-        return False
+        return None
     job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
     blocked = _party_blocked(doctype, row, job)
     if row.ledger_state != contracts.HELD or (row.ledger_job and not blocked):
-        if again:
-            return False
-        frappe.throw(_("Not Permitted"), frappe.PermissionError)
+        return None
     answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
     if not isinstance(answers, list) or not answers:
         frappe.throw(_("Invalid request"))
     data = facts.load(row.ledger_book) if row.ledger_book else None
     needed = {(item["kind"], item["subject"]): item for item in (blocked or _needed(row))}
+    if not any(isinstance(given, dict) and (given.get("kind"), given.get("subject")) in needed for given in answers):
+        return None  # 答的那几题一道都不在问了：别人答完、重新准备后停在别的题上，或停在没有题的原因上
     if not blocked and _beyond(needed, answers):
         # 弹窗里选了物料当场补出来的题（W8）一起答了：照补题那一份判定核对、记下
         from pearnly_erp_portal.express import precheck as write_precheck
@@ -593,11 +603,12 @@ def _beyond(needed, answers) -> bool:
                and (given.get("kind"), given.get("subject")) not in needed for given in answers)
 
 
-def _saved(doctype, name) -> bool:
-    """答完记下了：放回排队中、清掉停下的原因，回要不要照新答案再准备一次；那一次没准备成，每分钟巡检接着来（同 `precheck.resume`）。"""
+def _saved(doctype, name) -> bool | None:
+    """答完记下了：放回排队中、清掉停下的原因，回要照新答案再准备一次；那一次没准备成，每分钟巡检接着来（同 `precheck.resume`）。
+    锁里一看已不是停在要人选的（同一刻别人先答完、撤回了）：回 None。"""
     requeued = push.requeue_answered(doctype, name)
     frappe.db.commit()
-    return bool(requeued)
+    return True if requeued else None
 
 
 def remember_party_account(doctype, row, value) -> dict:
@@ -641,10 +652,8 @@ def resolve_unknown(doctype, name, entered, docnum=None):
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     if doc_ledger(row) != LEDGER_MRERP:
         return _resolve_express(doctype, name, row, found, docnum)
-    if not _mrerp_unknown(row):
-        frappe.throw(_("Not permitted"), frappe.PermissionError)
-    if not mrerp_push.resolve_unknown(doctype, name, found, docnum):
-        frappe.throw(_("Not permitted"), frappe.PermissionError)
+    if not _mrerp_unknown(row) or not mrerp_push.resolve_unknown(doctype, name, found, docnum):
+        return _late(doctype, name)  # 别人先核过了、系统自己找到了
     return _view(doctype, _document(doctype, name))
 
 
@@ -680,7 +689,7 @@ def withdraw(doctype, name):
     try:
         if on_mrerp:
             if not conflicts.retried(mrerp_push.take_back, doctype, name, busy=True):
-                frappe.throw(_("Not permitted"), frappe.PermissionError)
+                return _late(doctype, name)
             frappe.db.commit()
             return _view(doctype, _document(doctype, name))
         done = conflicts.retried(withdrawing.pull_back, doctype, name, contracts.WITHDRAWN, busy=True)
@@ -746,16 +755,16 @@ def retry(doctype, name):
     row = _document(doctype, name, write=True)
     if doc_ledger(row) == LEDGER_MRERP:
         if not _mrerp_retryable(row):
-            frappe.throw(_("Not permitted"), frappe.PermissionError)
+            return _late(doctype, name)
         mrerp_push.send(doctype, name, manual=True)  # 人点的：清这个账号的被踢标记、照常登录（同 CC 推送）
         return _view(doctype, _document(doctype, name))
     _require_enabled(row)
     if row.get("ledger_reason") == contracts.MOVED_DURING_WRITE and not row.get("ledger_void_state"):
-        frappe.throw(_("Not permitted"), frappe.PermissionError)  # 已写进 Express（迟到写成）：再写就是第二张
+        return _late(doctype, name)  # 已写进 Express（迟到写成）：再写就是第二张
     if row.get("ledger_void_state"):
         void_job = jobs.find_by_name(row.ledger_void_job) if row.ledger_void_job else None
         if not void_job or void_job["status"] != "manual":
-            frappe.throw(_("Not Permitted"), frappe.PermissionError)
+            return _late(doctype, name)
         if _asks(void_job):
             return _view(doctype, row)  # 原来那台核不了：页面照此刻的样子问人
         jobs.retry(void_job["job"])  # 作废载荷不随单据变：原样再排，电脑先核原单再作废
@@ -778,7 +787,7 @@ def retry(doctype, name):
         push.send(doctype, name)
         return _view(doctype, _document(doctype, name))
     if not job or job["status"] != "manual":
-        frappe.throw(_("Not Permitted"), frappe.PermissionError)
+        return _late(doctype, name)
     if _asks(job):
         return _view(doctype, row)  # 原来那台核不了（页面开着时关了机、移除了）：不排，页面照此刻的样子问人
     if not jobs.unknown(job) and str(job.get("request_key") or "").startswith(push.OPERATOR_KEY):

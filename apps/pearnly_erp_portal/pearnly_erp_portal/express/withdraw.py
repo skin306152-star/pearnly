@@ -173,6 +173,9 @@ def withdraw_push(tool_input) -> str:
             frappe.clear_messages()
             results.append({"document": document, "number": number, "status": "not_withdrawn", "reason": str(error)[:300]})
             continue
+        if view.get("late"):  # 已不能撤（正在写、写成了、别人先动过）：说它此刻的状态
+            results.append({"document": document, "number": number, "status": "not_withdrawn", "reason": _(contracts.ledger_word(view["state"], view["reason"]))})
+            continue
         results.append({"document": document, "number": number, "status": "withdrawing" if view.get("withdrawing") else "withdrawn"})
     return direct_push.dumps({"results": results + direct_push.beyond(_given(tool_input), WITHDRAW_MAX, "not_withdrawn")})
 

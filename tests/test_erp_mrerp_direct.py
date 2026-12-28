@@ -559,7 +559,15 @@ class SwitchedOn(unittest.TestCase):
                 raise frappe.QueryDeadlockError("1213")
 
             with mock.patch.object(push.choices, "choose", beaten), mock.patch.object(push, "send", side_effect=AssertionError("already on its way")):
-                self.assertTrue(push.answer(PURCHASE, "PUR-1", given))
+                self.assertIsNone(push.answer(PURCHASE, "PUR-1", given))
+            # D-186：没撞锁、单纯晚一步的一样；重新准备后停在别的题上的也是。这一题还在问、选的值不对的照旧拒
+            with mock.patch.object(push, "send", side_effect=AssertionError("must not send")), \
+                    mock.patch.object(push.choices, "choose", side_effect=AssertionError("must not be remembered")):
+                self.assertIsNone(push.answer(PURCHASE, "PUR-1", given))
+                doc(**{**stopped, "ledger_needed": needed.replace("purchase", "sales")})
+                self.assertIsNone(push.answer(PURCHASE, "PUR-1", given))
+                doc(**stopped)
+                self.assertIs(push.answer(PURCHASE, "PUR-1", [{**given[0], "value": "99"}]), False)
 
     def test_a_menu_choice_stops_on_the_document_and_answering_queues_it_again(self):
         doc(ledger_state="queued", ledger_target="mrerp")

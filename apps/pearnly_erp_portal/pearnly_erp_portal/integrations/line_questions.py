@@ -778,10 +778,28 @@ def ask_before_save(line_user_id, name, reply_token) -> bool:
         return True
 
 
+def _done_elsewhere(line_user_id):
+    """在问的那张已存成单、题已在别处答完（网页、别人先点）：回它此刻的结果；别的回 None（D-186，原来只说「该选项已失效」）。只读。"""
+    asked = ((line_flow.choices(line_user_id).get(line_ask.KEY) or {}).get("current") or {}).get("ref")
+    if not asked or not frappe.db.exists(intake.DOCTYPE, asked):
+        return None
+    doc = _doc(asked)
+    if doc.status != intake.CONFIRMED or doc.sent_by != frappe.session.user or _held_for_choice(doc):
+        return None
+    return line_cards.result(doc, final=True)
+
+
 def answer(line_user_id, user, data, reply_token):
-    """出题器的按钮点回来（``a=precheck``）：只认在问的这一张、这一题（出题器判）；会话过期了从没出卡的那一张重新开始问
-    （:func:`more`），一张都没有回「此选项已失效」。"""
+    """出题器的按钮点回来（``a=precheck``）：只认在问的这一张、这一题（出题器判）；这张已在别处答完的回它的结果，排着的接着问；会话过期了
+    从没出卡的那一张重新开始问（:func:`more`），一张都没有回「此选项已失效」。"""
+    done = _done_elsewhere(line_user_id)
     payload = _session(line_user_id)
+    if done:
+        if payload:
+            _after(line_user_id, payload, {"messages": [done]}, reply_token)  # overwrite-ok: 回给 LINE 的消息，不写回收单
+        else:
+            send(line_user_id, [done], reply_token)
+        return None
     if not payload:
         return more(line_user_id, reply_token)
     _after(line_user_id, payload, line_ask.postback(payload, data, user=user), reply_token)
