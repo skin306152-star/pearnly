@@ -110,7 +110,7 @@ class Hooks(unittest.TestCase):
         self.modules(**{"pearnly_core.express_operator.isolate": isolate, "pearnly_core.express_operator.limits": limits,
                         "pearnly_erp_portal": _package("pearnly_erp_portal"),
                         "pearnly_erp_portal.access": _package("pearnly_erp_portal.access", guard=ns()),
-                        "pearnly_erp_portal.express": _package("pearnly_erp_portal.express", contracts=ns(),
+                        "pearnly_erp_portal.express": _package("pearnly_erp_portal.express", contracts=ns(), walk_in=ns(),
                                                                push=ns(PURCHASE="P", SALES="S")),
                         "pearnly_erp_portal.masters": _package("pearnly_erp_portal.masters", company=ns(), cc_service=service),
                         "pearnly_erp_portal.masters.company": types.ModuleType("company"),

@@ -72,6 +72,7 @@ _module("pearnly_core.originals.rules", UPLOAD_MAX_BYTES=1)
 for name in ("pearnly_erp_portal", "pearnly_erp_portal.integrations", "pearnly_erp_portal.products", "pearnly_erp_portal.purchasing",
              "pearnly_erp_portal.express", "pearnly_erp_portal.masters", "pearnly_erp_portal.numbering"):
     _module(name).__path__ = []
+_module("pearnly_erp_portal.express.walk_in", settle_intake=lambda doc, result: None)
 _module("pearnly_erp_portal.access", guard=_module("pearnly_erp_portal.access.guard", require=lambda capability: STATE["required"].append(capability),
                                                      has=lambda capability: True))
 _module("pearnly_erp_portal.integrations.line_cards", _money=lambda value: f"{float(value):,.2f}",
