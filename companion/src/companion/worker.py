@@ -1543,6 +1543,7 @@ def _run_periodic(
                     state["sets_scanned"] = True
                 # 这个成员的位置里有没有整份名单打底：没有的话，没读成的补不出来，这份就是缺的（``sets_short``）
                 before = places_scope(cfg, state.get("reported_account_sets") or [])
+                state["sets_half"] = not complete
                 if not before:
                     state.pop("sets_short_at", None)   # 头一次、或换了位置：重新等
                 state["sets_short"] = bool(any(master.get(key) for key in _SHORT_MARKS) and (not before or state.get("sets_short")))
@@ -1570,8 +1571,8 @@ def _run_periodic(
                     projection_refresh.save_account_sets(state, profile_id)   # 缺着的不存：重启后会被当成整份的底稿
                 state.pop("sets_short_at", None)
             # 等着的时候来的读取请求也先不读、不答（答了要带名单，目录还会被记到所选账套名下），留到报名单那一拍；一本都没读到、整遍扫描
-            # 就失败的照旧答失败，不让网页一直等
-            early = bool(state.get("sets_short")) if known_sets else not state.get("sets_scanned")
+            # 就失败的照旧答失败，不让网页一直等。扫到一半、还一本都没读到的也是等：报「一本都没有」会清掉服务端原有的名单
+            early = bool(state.get("sets_short")) if known_sets else not state.get("sets_scanned") or bool(state.get("sets_half"))
             if early and not (refresh_scope == "endpoint" and refresh_error and not known_sets):
                 refresh_request_id = refresh_scope = refresh_account_set = refresh_error = ""
             sets = known_sets or []

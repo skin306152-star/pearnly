@@ -203,6 +203,20 @@ def test_an_account_set_without_its_tax_number_waits_too(monkeypatch):
     assert listed == [None, [A, B]]
 
 
+def test_a_server_that_is_off_makes_the_list_short_too(monkeypatch):
+    """只有「位置所在的服务器不在」这一个记号：同样等。"""
+    listed, _sent = _beats(monkeypatch, {}, [{"roots_read": [A], "away": [B]}, None, {"roots_read": [A, B]}])
+    assert listed == [None, None, [A, B]]
+
+
+def test_a_half_that_has_nothing_yet_is_not_an_empty_list(monkeypatch):
+    """扫完过、名单如今是空的（换了位置），新一遍扫到一半还一本都没读到：这一拍和扫完之前的每一拍都不报空名单。"""
+    state = {"sets_scanned": True, "sets_known": True}
+    listed, _sent = _beats(monkeypatch, state, [{"roots_read": [], "partial": True}, None, {"roots_read": [A, B]}])
+    assert listed == [None, None, [A, B]]
+    assert _beats(monkeypatch, {}, [{"roots_read": []}])[0] == [[]]   # 扫完了、确实一本都没有：照报
+
+
 def test_the_wait_starts_when_there_is_something_to_report(monkeypatch):
     """接入时服务器全关着：那段时间不算在等的四分钟里；换到新位置同样重新等。"""
     state = {}
