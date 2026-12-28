@@ -145,6 +145,9 @@ def logout_everywhere(keep_current: bool = False):
     targets = [r.name for r in rows if not (keep_current and r.session_id == current_sid)]
     _mark_revoked(targets)
     _drop_local_sessions(user, keep_current=keep_current)
+    from pearnly_core.remote import service as remote
+
+    remote.logins_ended(row.session_id for row in rows if row.name in targets)
 
     if not keep_current:
         frappe.local.login_manager.logout()

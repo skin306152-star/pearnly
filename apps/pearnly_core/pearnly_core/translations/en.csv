@@ -113,6 +113,7 @@ Bytes,Bytes
 CC Desktop,CC Desktop
 CC Desktop authentication failed.,CC Desktop authentication failed.
 CC Desktop not connected,CC Desktop not connected
+CC Version,CC Version
 CC is not set up for this site yet.,CC is not set up for this site yet.
 CC is only available on product sites.,CC is only available on product sites.
 CC restarted,CC restarted
@@ -194,6 +195,7 @@ Connect DMS to load the advisor list.,Connect DMS to load the advisor list.
 Connect Local Express,Connect Local Express
 Connect and save,Connect and save
 Connected,Connected
+Connected At,Connected At
 Connected · {0},Connected · {0}
 Connecting…,Connecting…
 Connection,Connection
@@ -316,6 +318,7 @@ Description,Description
 Device Digest,Device Digest
 Device Key,Device Key
 Device Secret,Device Secret
+Direct KB,Direct KB
 Direction,Direction
 Direction must be inbound or outbound,Direction must be inbound or outbound
 Disable,Disable
@@ -357,6 +360,7 @@ Enable,Enable
 "Enable ""{0}""? A new bind code is needed to link LINE again.","Enable ""{0}""? A new bind code is needed to link LINE again."
 Enabled,Enabled
 Enabled features,Enabled features
+End Reason,End Reason
 Ended the guided entry,Ended the guided entry
 Ending the guided entry,Ending the guided entry
 Endpoint,Endpoint
@@ -405,6 +409,7 @@ Failed to start: {0},Failed to start: {0}
 Failure Reason,Failure Reason
 Failures,Failures
 File,File
+File Changes,File Changes
 File Key,File Key
 File is empty,File is empty
 File is larger than {0} MB,File is larger than {0} MB
@@ -523,6 +528,8 @@ Line No,Line No
 Line items,Line items
 Lines,Lines
 Linked,Linked
+Linked At,Linked At
+Linked Phone,Linked Phone
 Loading advisors…,Loading advisors…
 Loading…,Loading…
 Local Account,Local Account
@@ -790,6 +797,7 @@ Reference Name,Reference Name
 Refresh,Refresh
 Regenerate,Regenerate
 Rejected,Rejected
+Relayed KB,Relayed KB
 Reload advisors,Reload advisors
 Remembered,Remembered
 Remote Address,Remote Address
@@ -922,6 +930,7 @@ Supplier Code,Supplier Code
 Supplier Tax ID,Supplier Tax ID
 Supplier name,Supplier name
 Suppliers,Suppliers
+Switches To Direct,Switches To Direct
 System Type,System Type
 System URL,System URL
 System URL is not filled in,System URL is not filled in
@@ -949,6 +958,7 @@ The FX rate must be greater than 0,The FX rate must be greater than 0
 The ID token has no sub,The ID token has no sub
 The LINE channel is not configured for this account,The LINE channel is not configured for this account
 The OCR service returned HTTP {0}: {1},The OCR service returned HTTP {0}: {1}
+The QR code has expired. Refresh it on the computer and scan again.,The QR code has expired. Refresh it on the computer and scan again.
 The account is disabled,The account is disabled
 The account of payment method {0} has changed in Express. Submit again,The account of payment method {0} has changed in Express. Submit again
 The account was created but no id came back,The account was created but no id came back
@@ -962,6 +972,7 @@ The buyer is not this company. Select whether to claim input VAT or record it as
 "The camera could not start. Try again, or enter the code.","The camera could not start. Try again, or enter the code."
 The camera is being used by another app. Close that app and try again.,The camera is being used by another app. Close that app and try again.
 The chosen account {0} cannot be posted in Express. Choose another account,The chosen account {0} cannot be posted in Express. Choose another account
+The code is incorrect or has expired. Check the code shown on the computer.,The code is incorrect or has expired. Check the code shown on the computer.
 The company has changed. Export the file again.,The company has changed. Export the file again.
 The control plane is not affected,The control plane is not affected
 The current password is wrong,The current password is wrong
@@ -990,6 +1001,7 @@ The push channel must be companion or cloud,The push channel must be companion o
 The recognition queue is full. Please try again later.,The recognition queue is full. Please try again later.
 The recognition result is not confirmed yet. Refresh later to check.,The recognition result is not confirmed yet. Refresh later to check.
 The record changed. Reload it before saving.,The record changed. Reload it before saving.
+The remote control request is invalid.,The remote control request is invalid.
 The result of each push,The result of each push
 The service account could not exchange its token: {0},The service account could not exchange its token: {0}
 The subscription could not be activated,The subscription could not be activated
@@ -1019,6 +1031,7 @@ This advisor is no longer in the current DMS list. Please select again.,This adv
 This attachment is not in this conversation.,This attachment is not in this conversation.
 "This browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.","This browser cannot use the camera. Open this page in Chrome or Safari, or enter the code."
 This company’s LINE official account is not configured yet.,This company’s LINE official account is not configured yet.
+This computer is not connected to CC.,This computer is not connected to CC.
 This connection has no username and password yet.,This connection has no username and password yet.
 This conversation could not be changed; please try again,This conversation could not be changed; please try again
 This credit purchase has service lines. Select accrual or cash basis for service VAT.,This credit purchase has service lines. Select accrual or cash basis for service VAT.
@@ -1068,6 +1081,7 @@ To confirm,To confirm
 To verify,To verify
 Today,Today
 Token Last 4,Token Last 4
+Too many incorrect codes. Try again in 5 minutes.,Too many incorrect codes. Try again in 5 minutes.
 Too many rows,Too many rows
 Tool,Tool
 Tool Input,Tool Input
@@ -1882,6 +1896,11 @@ push.cost_not_recalculated,Costs of {0} from {1} were not recalculated. Recalcul
 push.cost_recalculated,Recalculated the cost of {0} earlier documents as Express does: {1}
 push.ref_written,Document number {0} exceeds the Express field. Entered as {1}
 receivable,receivable
+remote.code_invalid,The code is incorrect or has expired. Check the code shown on the computer.
+remote.code_wait,Too many incorrect codes. Try again in 5 minutes.
+remote.invalid,The remote control request is invalid.
+remote.not_connected,This computer is not connected to CC.
+remote.ticket_invalid,The QR code has expired. Refresh it on the computer and scan again.
 roster.add,Add operator
 roster.addHint,"Enter the display name, DMS account and password. Issue bind codes after saving."
 roster.advisor.auto,Automatic (by DMS account)

@@ -4,6 +4,7 @@
 // 深链接（提醒的推送通知、桌面端托盘通知点开，2026-10-12）：
 //   /assistant?c=<对话>    → 打开那段对话；不是本人的、不存在或已删 → 有定时任务的产品开定时任务页，否则新对话
 //   /assistant?view=tasks  → 定时任务页（带 &company=<公司> 只看这家公司的任务）
+//   /assistant?view=remote#bind=<票>（电脑上的绑定二维码，手机自带相机扫了打开）→ 远程控制页，由它取票接着绑（ADR-030）
 //   /assistant?view=companies（旧链接）→ 新对话并弹选择公司窗口（用户 11-07：公司列表、公司页已删）
 //   /assistant?company=<公司>（定时任务提醒没挂对话时的地址，服务端与 CC 桌面版的格式不改，旧提醒照样能点）→ 定时任务页只看这家；
 //                             没有定时任务的产品在这家开新对话
@@ -37,7 +38,7 @@ import { reportCaught, withReport } from "./caught";
 import { isDesktopApp } from "./desktop";
 import { gatedOpen } from "./opening";
 
-export type View = "chat" | "tasks" | "operator";
+export type View = "chat" | "tasks" | "operator" | "remote";
 type Entry = { view: View; mode: Mode; thread: string };
 
 export type Mode = "chat" | "operator";
@@ -196,7 +197,7 @@ export function useNavHistory(view: View, setView: (v: View) => void) {
 export function addressFor(href: string, session: string | null, view: View): string {
   const url = new URL(href, "https://site.invalid");
   url.searchParams.delete("c");
-  if (session && view !== "tasks" && SESSION_ID.test(session)) url.searchParams.set("c", session);
+  if (session && view !== "tasks" && view !== "remote" && SESSION_ID.test(session)) url.searchParams.set("c", session);
   return url.pathname + url.search + url.hash;
 }
 
@@ -361,6 +362,10 @@ export function useDeepLinks(setView: (v: View) => void, hasTasks: () => Promise
         return;
       }
       const company = target.company ?? "";
+      if (target.view === "remote") {
+        latest.current.setView("remote");
+        return;
+      }
       if (target.view === "tasks") {
         useCompanyNav.setState({ taskCompany: company });
         await fallback(live);

@@ -43,8 +43,11 @@ def connect() -> dict:
     from pearnly_erp_portal.mrerp import connection
 
     # 浏览器里「连接」那一栏的电脑列表（只读，欠账 B50）：能看公司的人都有，按声明出、不按产品名写死
+    from pearnly_core.remote import access as remote_access
+
     # 「···」移除一台不在线的电脑（云端 Express 第二阶段 4.10；能管公司的人，服务端判）
-    found = {"computers": API + "computers", "remove_computer": API + "remove_computer"}
+    found = {"computers": API + "computers", "remove_computer": API + "remove_computer",
+             **remote_access.declared()}  # 远程控制（ADR-030）
     # 电脑那一行「···」→「取日志」（NLT #9）：只给管理员（接口在服务端同样核，`pearnly_core.cc_desktop.logs`）
     from pearnly_core.cc_desktop import log_access
 

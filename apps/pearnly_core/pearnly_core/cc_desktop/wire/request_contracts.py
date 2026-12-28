@@ -43,13 +43,17 @@ from typing import Any, Dict, List, Optional, Tuple
 
 MIB = 1024 * 1024
 KINDS = ("express_read", "folder_list", "folder_fetch", "account_history", "express_masters", "express_marks",
-         "express_doc_check", "express_ar_open", "companion_logs")
+         "express_doc_check", "express_ar_open", "companion_logs", "remote_control")
 FOLDER_KINDS = ("folder_list", "folder_fetch")
 # 这台电脑自己的 CC 桌面版日志（NLT #9，12-03）：管理员在网页「连接」里点一台电脑取，只派给那台（``target_device``），
 # 不读账套、不读文件夹；结果属于发起人，存 KEEP_SECONDS（7 天）后删
 LOG_KINDS = ("companion_logs",)
+# 远程控制（ADR-030）：手机点了自己绑过的那台电脑，请它开 / 关被控；只派给那台，结果是只有那部手机解得开的连接信息，取走即删
+REMOTE_KINDS = ("remote_control",)
+# 定向给一台电脑、发起人的权限另有判据的种类（取日志只给管理员，远程控制只给绑过的本人），不看账套与连接使用授权
+OWN_RULE_KINDS = LOG_KINDS + REMOTE_KINDS
 # 定向给一台电脑的种类（领取时只给 ``target_device`` 那台）
-DEVICE_KINDS = FOLDER_KINDS + LOG_KINDS
+DEVICE_KINDS = FOLDER_KINDS + LOG_KINDS + REMOTE_KINDS
 # 读一本账套的种类：按账套的规范键分派，参数里的位置换成领取电脑的写法
 ACCOUNT_KINDS = ("express_read", "account_history", "express_masters", "express_marks", "express_doc_check", "express_ar_open")
 # 参数里的通用位置键：账套文件夹、所在的 Express 根目录（`readback.contracts.read_params` / `history_rules.read_params`）
@@ -76,20 +80,20 @@ def busy_again(kind: str, code: str, rounds: Any) -> bool:
         done = BUSY_ROUNDS
     return kind in ACCOUNT_KINDS and code == BUSY_CODE and done < BUSY_ROUNDS
 # 哪种连接的电脑能做哪几种：Express 的电脑都能做；MR.ERP 的小助手成员只读文件夹。
-ADAPTER_KINDS = {"express": KINDS, "mrerp": FOLDER_KINDS + LOG_KINDS}
+ADAPTER_KINDS = {"express": KINDS, "mrerp": FOLDER_KINDS + LOG_KINDS + REMOTE_KINDS}
 STATUSES = ("requested", "leased", "done", "failed", "expired")
 OPEN = ("requested", "leased")
 CHUNK_BYTES = 4 * MIB
 # express_masters：gzip 后的大小（商品上万、STLOC 十几万行时实测远小于它）；超了 CC 回 too_large，不截断
 MAX_BYTES = {"express_read": 50 * MIB, "folder_list": 2 * MIB, "folder_fetch": 44 * MIB, "account_history": 5 * MIB,
              "express_masters": 16 * MIB, "express_marks": 64 * 1024, "express_doc_check": 256 * 1024,
-             "express_ar_open": 2 * MIB, "companion_logs": 8 * MIB}
+             "express_ar_open": 2 * MIB, "companion_logs": 8 * MIB, "remote_control": 16 * 1024}
 # 旧版 CC 桌面版从文件夹取一份只交得了这么多（(这一版起不受限, 之前的上限)）：``MAX_BYTES`` 是新版的数，那台电脑还没更新时按它的版本
 # 给上限、说上限（:func:`max_bytes`）。取文件的上限与对话附件同一个数（tests/test_companion_contract.py 核对），只在放宽时加一行
 OLDER_MAX_BYTES = {"folder_fetch": ("1.12.66", 40 * MIB)}
 LEASE_SECONDS = {"express_read": 900, "folder_list": 180, "folder_fetch": 600, "account_history": 900,
                  "express_masters": 900, "express_marks": 120, "express_doc_check": 120, "express_ar_open": 180,
-                 "companion_logs": 300}
+                 "companion_logs": 300, "remote_control": 45}
 # 这么久没有电脑来领就算过期（code not_claimed）；领了以后每交一块续一次租约。
 CLAIM_SECONDS = 600
 # 小助手空闲时每 POLL_SECONDS 来领一次：SEEN_SECONDS 之内来过才算此刻在线（漏一次也还在线：2 × POLL_SECONDS < SEEN_SECONDS）。
@@ -110,7 +114,9 @@ MIN_COMPANION = "1.5.0"
 # express_ar_open：未收清发票（收款单 RE，载荷 20 同一版 CC 起；发版时本值要与带它的那一版 VERSION 对齐）
 # companion_logs：取这台电脑的日志（NLT #9；发版时与带它的那一版 VERSION 对齐）
 KIND_MIN_COMPANION = {"express_masters": "1.10.0", "express_marks": "1.12.0", "express_doc_check": "1.12.20",
-                      "express_ar_open": "1.12.20", "companion_logs": "1.12.27"}
+                      "express_ar_open": "1.12.20", "companion_logs": "1.12.27",
+                      # remote_control：远程控制（ADR-030；发版时与带它的那一版 VERSION 对齐）
+                      "remote_control": "1.12.78"}
 # 后加的参数同理：带了它的请求只派给这一版起的 CC 桌面端（旧版对不认的参数回 ``params_invalid``）。
 # express_ar_open.docnums：按单号查这几张发票在账套里的状态（已收清 / 已作废 / 账套里没有，1.12.22）
 # express_ar_open.offsets：另列抵减单（减项 RECTYP 5、定金 RECTYP 0；退货 / 减项进收款，1.12.26；发版时与带它的那一版 VERSION 对齐）

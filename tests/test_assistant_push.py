@@ -831,7 +831,10 @@ class SessionTests(_Service):
 
     def test_the_sign_out_hook_and_the_session_field_are_declared(self):
         hooks = (CORE / "hooks.py").read_text(encoding="utf-8")
-        self.assertIn('\non_logout = "pearnly_core.assistant.push.forget_session"\n', hooks)
+        # 退出时要做两件：删这次登录的推送、断开它开着的远程控制
+        [declared] = [ast.literal_eval(node.value) for node in ast.parse(hooks).body
+                      if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "on_logout"]
+        self.assertEqual(declared, ["pearnly_core.assistant.push.forget_session", "pearnly_core.remote.service.signed_out"])
         meta = json.loads((CORE / "pearnly_core/doctype/pearnly_assistant_push_subscription/"
                                   "pearnly_assistant_push_subscription.json").read_text(encoding="utf-8"))
         fields = {f["fieldname"]: f for f in meta["fields"]}

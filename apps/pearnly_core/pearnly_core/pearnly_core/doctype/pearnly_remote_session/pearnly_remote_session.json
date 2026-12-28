@@ -1,0 +1,172 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "binding",
+  "user",
+  "device",
+  "phone_label",
+  "controller",
+  "login",
+  "status",
+  "request",
+  "link",
+  "relay_kb",
+  "direct_kb",
+  "switches",
+  "requested_at",
+  "connected_at",
+  "alive_at",
+  "ended_at",
+  "end_reason",
+  "actions"
+ ],
+ "fields": [
+  {
+   "fieldname": "binding",
+   "fieldtype": "Data",
+   "label": "Linked Phone",
+   "read_only": 1,
+   "length": 20,
+   "search_index": 1
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "device",
+   "fieldtype": "Data",
+   "label": "Computer",
+   "read_only": 1,
+   "length": 140,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "phone_label",
+   "fieldtype": "Data",
+   "label": "Phone",
+   "read_only": 1,
+   "length": 60
+  },
+  {
+   "fieldname": "controller",
+   "fieldtype": "Data",
+   "label": "Controlling Device",
+   "read_only": 1,
+   "length": 64,
+   "hidden": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "login",
+   "fieldtype": "Data",
+   "label": "Sign-in",
+   "read_only": 1,
+   "length": 64,
+   "hidden": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "read_only": 1,
+   "options": "\nrequested\nconnected\nended"
+  },
+  {
+   "fieldname": "request",
+   "fieldtype": "Data",
+   "label": "Request",
+   "read_only": 1,
+   "length": 64,
+   "hidden": 1
+  },
+  {
+   "fieldname": "link",
+   "fieldtype": "Select",
+   "label": "Connection",
+   "read_only": 1,
+   "options": "\ndirect\nrelay"
+  },
+  {
+   "fieldname": "relay_kb",
+   "fieldtype": "Int",
+   "label": "Relayed KB",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "direct_kb",
+   "fieldtype": "Int",
+   "label": "Direct KB",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "switches",
+   "fieldtype": "Int",
+   "label": "Switches To Direct",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "requested_at",
+   "fieldtype": "Datetime",
+   "label": "Requested At",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "connected_at",
+   "fieldtype": "Datetime",
+   "label": "Connected At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "alive_at",
+   "fieldtype": "Datetime",
+   "label": "Last Seen At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ended_at",
+   "fieldtype": "Datetime",
+   "label": "Ended At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "end_reason",
+   "fieldtype": "Data",
+   "label": "End Reason",
+   "read_only": 1,
+   "length": 80
+  },
+  {
+   "fieldname": "actions",
+   "fieldtype": "Long Text",
+   "label": "File Changes",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-27 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Pearnly Core",
+ "name": "Pearnly Remote Session",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

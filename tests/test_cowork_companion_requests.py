@@ -596,6 +596,14 @@ class ServiceTests(unittest.TestCase):
         self.assertFalse(self.service.presence("C1", "PC1")["seen"])
         self.assertEqual(self.service.presence("M1", "PC1"), {"seen": False, "version": "", "kinds": [], "at": None})
 
+    def test_a_thread_that_only_asks_for_remote_control_does_not_narrow_what_the_computer_can_do(self):
+        # CC 读大账套时另有一条线程只来领远程控制：这台「会做的种类」不变，读账套不会被判成 CC 太旧
+        self._lease()
+        before = self.service.presence("C1", "PC1")
+        self.service.lease_next(_machine(), {"version": "1.12.78", "kinds": ["remote_control"], "device": "PC1"})
+        self.assertEqual(self.service.presence("C1", "PC1"), before)
+        self.assertEqual(self.service.waiting("C1", "folder_list"), {})
+
     def test_waiting_tells_offline_from_needs_an_update(self):
         self.assertEqual(self.service.waiting("C1", "folder_list"), {"status": "waiting_for_cc", "reason": "offline"})
         self.assertEqual(self.service.waiting("C1", "folder_list", "1.5.2"), {"status": "waiting_for_cc", "reason": "offline"})
@@ -907,8 +915,8 @@ class PoolRequestTests(unittest.TestCase):
         self.assertEqual(local, {"account_set": "S:\\A", "account_root": "S:\\", "period": "2026-09"})
         self.assertEqual(params["account_set"], "\\\\nas\\a")  # 原件不动
         self.assertEqual(contracts.localize(params, ""), params)  # 没有写法不编
-        self.assertEqual(set(contracts.ACCOUNT_KINDS) | set(contracts.FOLDER_KINDS) | set(contracts.LOG_KINDS),
-                         set(contracts.KINDS))
+        self.assertEqual(set(contracts.ACCOUNT_KINDS) | set(contracts.FOLDER_KINDS) | set(contracts.LOG_KINDS)
+                         | set(contracts.REMOTE_KINDS), set(contracts.KINDS))
         # 取日志（NLT #9）只认电脑
         self.assertEqual(contracts.target("companion_logs", "PC1", "K"), ("PC1", ""))
 
@@ -942,6 +950,58 @@ class PoolRequestTests(unittest.TestCase):
         with self._logs_module(set()):  # 建好之后被取消管理员：电脑来领时按无权关掉
             self.assertIsNone(self.lease("CRED-2", ("companion_logs",))["request"])
             self.assertEqual(self.db.rows[later["request"]].status, "failed")
+
+    def test_remote_control_goes_only_to_the_linked_computer_while_the_phone_may_still_connect(self):
+        """远程控制（ADR-030）：只派给绑过的那台、只叫醒那台；领的时候手机已解绑就不交。发起人由 `pearnly_core.remote` 给。"""
+        allowed, asked = [True], []
+        module = types.ModuleType("pearnly_core.remote.access")
+        module.ready = lambda actor, device, params, now: asked.append((actor, device, params)) or allowed[0]
+        package = types.ModuleType("pearnly_core.remote")
+        package.access, package.__path__ = module, []
+        with mock.patch.dict(sys.modules, {"pearnly_core.remote": package, "pearnly_core.remote.access": module}), \
+                mock.patch.object(self.service.request_wake, "ring") as ring:
+            made = self.service.create("remote_control", "C1", {"action": "open"}, "remote:k1", target_device="PC2", actor="boss@x")
+            ring.assert_called_once_with(["cw:C1:PC2"])
+            kinds = ("remote_control",)
+            self.assertIsNone(self.lease("CRED-1", kinds)["request"])
+            self.assertEqual(self.lease("CRED-2", kinds)["request"]["id"], made["request"])
+            self.assertEqual(asked, [("boss@x", "PC2", {"action": "open"})])
+            later = self.service.create("remote_control", "C1", {"action": "open"}, "remote:k2", target_device="PC2", actor="boss@x")
+            allowed[0] = False
+            self.assertIsNone(self.lease("CRED-2", kinds)["request"])
+            self.assertEqual(self.db.rows[later["request"]].status, "failed")
+            for bad in ({"actor": "boss@x"}, {"target_device": "PC2"}):  # 没说是哪台、没说是谁：不建
+                with self.assertRaises(Exception):
+                    self.service.create("remote_control", "C1", {}, "remote:k3", **bad)
+
+    def test_a_remote_request_is_taken_beside_a_read_still_in_hand_and_both_are_handed_in(self):
+        """CC 读大账套时，同一把密钥另有一条线程只来领远程控制：两件同时在手，各自交回都成；读账套那件的租约与这台的在场不变。"""
+        module = types.ModuleType("pearnly_core.remote.access")
+        module.ready = lambda actor, device, params, now: True
+        package = types.ModuleType("pearnly_core.remote")
+        package.access, package.__path__ = module, []
+        self.pool.peers["C1"]["PC1"]["online"] = True
+        params = {"account_set": self.KEY, "account_root": "\\\\nas\\exp", "period": "2026-09", "docnums": []}
+        with mock.patch.dict(sys.modules, {"pearnly_core.remote": package, "pearnly_core.remote.access": module}):
+            made = self.service.create("express_read", "C1", params, "readback:k1", account_key=self.KEY.upper())
+            reading = self.lease("CRED-1")["request"]
+            self.assertEqual(reading["id"], made["request"])
+            row = self.db.rows[reading["id"]]
+            held = (row.status, row.lease_handle, row.lease_credential, row.lease_device, row.lease_expires_at)
+            seen = self.service.presence("C1", "PC1")
+            self.clock.now += timedelta(seconds=30)
+            asked = self.service.create("remote_control", "C1", {"action": "open"}, "remote:k1", target_device="PC1", actor="boss@x")
+            remote = self.lease("CRED-1", ("remote_control",))["request"]
+            self.assertEqual(remote["id"], asked["request"])
+            row = self.db.rows[reading["id"]]
+            self.assertEqual((row.status, row.lease_handle, row.lease_credential, row.lease_device, row.lease_expires_at), held)
+            self.assertEqual(self.service.presence("C1", "PC1"), seen)
+            for leased, content in ((remote, b"sealed"), (reading, b"books")):  # 后领的先交
+                reply = self.service.complete(_machine(), {
+                    "request": leased["id"], "handle": leased["handle"], "ok": True, "offset": 0, "content": _b64(content), "final": True,
+                    "size": len(content), "sha256": hashlib.sha256(content).hexdigest(), "meta": {}})
+                self.assertEqual(reply["status"], "done")
+                self.assertEqual(self.db.rows[leased["id"]].status, "done")
 
     def test_a_folder_request_goes_only_to_the_computer_holding_the_root(self):
         made = self.service.create("folder_list", "C1", {"root_id": "r"}, "folder_list:k1", target_device="PC2")

@@ -534,11 +534,17 @@ class ShortcutTests(unittest.TestCase):
                 yield path.relative_to(SRC).as_posix(), self.code(path.read_text(encoding="utf-8"))
 
     def test_every_shortcut_hint_goes_through_the_shared_component(self):
+        def remote_keys(text):
+            start = text[:text.index("export const REMOTE_KEYS = {")].count("\n") + 1
+            return range(start, start + text.split("export const REMOTE_KEYS = {", 1)[1].split("} as const;", 1)[0].count("\n") + 1)
+
         hints = []
         for name, text in self.sources():
             for number, line in enumerate(text.splitlines(), 1):
                 if not self.KEYS.search(line):
                     continue
+                if name == "i18n.ts" and number in remote_keys(text):
+                    continue  # 远程控制里发给电脑的键名（按钮上的字），不是本页的快捷键提示
                 if name == "components/shortcut.tsx":
                     # 只有苹果设备的换字表（第 7 轮：Mac 上 Ctrl 显示成 ⌘），这里不写提示
                     self.assertEqual(line, 'const APPLE: Record<string, string> = { Ctrl: "⌘", Alt: "⌥", Shift: "⇧", Enter: "↵" };', number)
@@ -697,6 +703,308 @@ const card: any = core.messages.find((m: any) => m.role === "system");
 assert.equal(card.metadata.custom.notice.title, "Run finished");
 assert.equal(card.content[0].text, "12 pushed");
 assert.equal(withNotices([user], [notice])[1], withNotices([user], [notice])[1]);
+g.done();
+""")
+
+    def test_remote_gestures_double_tap_and_keep_the_tapped_place_visible(self):
+        # 远程控制（ADR-030）：Windows 只按两下的距离认双击，手指第二下偏一点也要点在第一下的位置；离得远的是两次单击。
+        # 放大着点了靠下的输入框，手机键盘把画面变矮时，点过的地方要还看得见。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { bindGestures, clampView, fitted, reveal } from "@/components/remote/gestures";
+
+const on: Record<string, (e: any) => void> = {};
+const stage: any = { clientWidth: 400, clientHeight: 800, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, top: 0 }),
+  addEventListener: (name: string, run: any) => { on[name] = run; }, removeEventListener() {} };
+const screen = { width: 1920, height: 1080 };
+const clicks: any[] = [], touches: any[] = [];
+const link: any = { size: () => screen, click: (x: number, y: number, button: string, count: number) => clicks.push([x, y, button, count]) };
+bindGestures(stage, link, () => ({ scale: 1, x: 0, y: 0 }), () => {}, (touch) => touches.push(touch));
+const tap = (x: number, y: number, at: number) => {
+  const e = { pointerId: 1, clientX: x, clientY: y, preventDefault() {}, target: {} };
+  on.pointerdown({ ...e, type: "pointerdown", timeStamp: at });
+  on.pointerup({ ...e, type: "pointerup", timeStamp: at + 40 });
+};
+tap(200, 400, 1000); tap(212, 392, 1200);
+assert.deepEqual([clicks[1][0], clicks[1][1], clicks[1][3]], [clicks[0][0], clicks[0][1], 2]);
+assert.deepEqual(touches[1].remote, { x: clicks[0][0], y: clicks[0][1] });
+tap(100, 400, 5000); tap(300, 400, 5200);
+assert.equal(clicks[3][3], 1); assert.notEqual(clicks[3][0], clicks[2][0]);
+
+const before = { width: 400, height: 800 }, after = { width: 400, height: 350 };
+const view = clampView({ scale: 4, x: -600, y: -1200 }, before, screen);
+const point = { x: 960, y: 1000 };
+const base = fitted(after, screen), moved = reveal(clampView(view, after, screen), after, screen, point);
+const y = (base.y + (point.y / screen.height) * base.height) * moved.scale + moved.y;
+const x = (base.x + (point.x / screen.width) * base.width) * moved.scale + moved.x;
+assert.ok(y > 0 && y < after.height && x > 0 && x < after.width, `${x},${y}`);
+assert.equal(moved.scale, 4);
+(globalThis as any).done();
+""")
+
+    def test_remote_picture_only_flows_while_someone_is_there(self):
+        # 远程控制（ADR-030，用户 12-27）：看不见就停画面，5 分钟没人碰降到每秒 1 帧、一碰就全速，30 分钟断开；
+        # 切到后台 5 分钟断开；传着文件不断；终端出字算有人用。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { END_MS, HIDDEN_END_MS, Pacer, STILL_MS } from "@/lib/remote-pace";
+
+const make = () => {
+  const s = { now: 1_000_000, visible: true, busy: false, said: [] as string[] };
+  const p = new Pacer({ set: (pace) => s.said.push(pace), busy: () => s.busy, end: () => s.said.push("end"), visible: () => s.visible, now: () => s.now });
+  const go = (ms: number) => { s.now += ms; p.look(); };
+  return { s, p, go };
+};
+let { s, p, go } = make();
+go(STILL_MS - 1); assert.deepEqual(s.said, []);
+go(1); assert.deepEqual(s.said, ["still"]);
+p.touch(); assert.deepEqual(s.said, ["still", "full"]);
+go(STILL_MS); go(END_MS - STILL_MS - 1); assert.deepEqual(s.said.slice(2), ["still"]);
+go(1); assert.deepEqual(s.said.slice(2), ["still", "end"]); p.stop();
+
+({ s, p, go } = make());
+s.visible = false; p.look(); assert.deepEqual(s.said, ["paused"]);
+go(60_000); s.visible = true; p.look(); assert.deepEqual(s.said, ["paused", "full"]);
+s.visible = false; p.look(); go(HIDDEN_END_MS); assert.deepEqual(s.said.slice(2), ["paused", "end"]); p.stop();
+
+({ s, p, go } = make());
+s.busy = true; s.visible = false; p.look(); go(END_MS * 2); assert.deepEqual(s.said, ["paused"]);
+s.busy = false; go(HIDDEN_END_MS - 1); assert.deepEqual(s.said, ["paused"]); go(1); assert.deepEqual(s.said, ["paused", "end"]); p.stop();
+
+({ s, p, go } = make());
+p.cover(true); assert.deepEqual(s.said, ["paused"]);
+for (let i = 0; i < 9; i++) { go(STILL_MS); p.touch(); }
+assert.deepEqual(s.said, ["paused"]); p.cover(false); assert.deepEqual(s.said, ["paused", "full"]); p.stop();
+(globalThis as any).done();
+""")
+
+    def test_cc_desktop_shows_another_computer_through_its_own_decoder(self):
+        # 远程控制（ADR-030）：CC 桌面版的网页内核没有 H.264 解码器，压缩的画面经本机通道送给桌面版解，解好的一张张收回来。
+        # 画完一张才要下一张；送不动时丢到下一个关键帧；桌面版解不了、通道断了只报一次；没有解码器说得出原因。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { DesktopVideoDecoder, openView, VIEW_STEPS } from "@/lib/remote-view";
+
+const frames: any[] = [], painted: (() => void)[] = [];
+(globalThis as any).VideoFrame = class { constructor(public data: Uint8Array, public init: any) {} close() {} };
+(globalThis as any).requestAnimationFrame = (f: () => void) => painted.push(f);
+class Socket {
+  static OPEN = 1; static last: Socket;
+  readyState = 0; bufferedAmount = 0; sent: any[] = []; binaryType = "";
+  onopen?: () => void; onclose?: () => void; onmessage?: (e: any) => void;
+  constructor(public url: string) { Socket.last = this; setTimeout(() => { this.readyState = 1; this.onopen?.(); }); }
+  send(value: any) { this.sent.push(value); }
+  close() { if (this.readyState === 3) return; this.readyState = 3; this.onclose?.(); }
+}
+(globalThis as any).WebSocket = Socket;
+const picture = (width: number, height: number, at: number) => {
+  const data = new ArrayBuffer(16 + width * height * 4), head = new DataView(data);
+  head.setUint32(0, width, true); head.setUint32(4, height, true); head.setBigUint64(8, BigInt(at), true);
+  return { data };
+};
+const start = () => {
+  const socket = new Socket("ws://127.0.0.1:1/x"); socket.readyState = 1;
+  const said: string[] = [];
+  const view = new DesktopVideoDecoder(socket as any, 7, (window, frame, meta) => frames.push([window, frame, meta]), () => said.push("keyframe"), () => said.push("failed"), () => said.push("slow"));
+  return { socket, said, view };
+};
+const body = new Uint8Array([1, 2, 3]);
+
+let { socket, said, view } = start();
+view.decodePacket(1, 1, 40, 8, 4, body);
+view.decodePacket(1, 0, 73, 8, 4, body);
+assert.equal(new DataView(socket.sent[0].buffer).getBigUint64(0, true), 40n);
+assert.deepEqual([...socket.sent[0].subarray(8)], [1, 2, 3]);
+socket.onmessage!(picture(4, 2, 73));
+assert.equal(frames[0][0], 7);
+assert.deepEqual(frames[0][1].init, { format: "BGRX", codedWidth: 4, codedHeight: 2, timestamp: 73 });
+assert.equal(frames[0][1].data.length, 32);
+assert.deepEqual(frames[0][2], { logicalWidth: 4, logicalHeight: 2 });
+assert.equal(socket.sent.length, 2); painted.pop()!(); assert.equal(socket.sent[2], "next");
+socket.onmessage!({ data: "keyframe" }); assert.deepEqual(said, ["keyframe"]);
+
+socket.bufferedAmount = 3_000_000;                      // 送不动：丢，只要一次关键帧
+view.decodePacket(1, 0, 106, 8, 4, body); view.decodePacket(1, 0, 139, 8, 4, body); view.decodePacket(1, 1, 172, 8, 4, body);
+assert.equal(socket.sent.length, 3); assert.deepEqual(said, ["keyframe", "keyframe"]);
+socket.bufferedAmount = 0; view.decodePacket(1, 0, 205, 8, 4, body); assert.equal(socket.sent.length, 3);
+view.decodePacket(1, 1, 238, 8, 4, body); view.decodePacket(1, 0, 271, 8, 4, body); assert.equal(socket.sent.length, 5);
+
+socket.onmessage!({ data: "slow" }); assert.deepEqual(said.splice(2), ["slow"]);      // 这台忙不过来：请连接那边降一档
+assert.deepEqual(VIEW_STEPS.map((step) => [step.fps, step.edge]), [[30, 0], [30, 1280], [15, 1280]]);
+socket.onmessage!({ data: "failed" }); socket.onclose!(); assert.deepEqual(said.slice(2), ["failed"]);
+view.decodePacket(1, 1, 300, 8, 4, body); assert.equal(socket.sent.length, 5);
+({ socket, said, view } = start()); view.close(); assert.deepEqual(said, []);   // 自己关的不算出错
+({ socket, said, view } = start()); socket.close(); assert.deepEqual(said, ["failed"]);
+
+let answer: any = { ok: true, url: "ws://127.0.0.1:9/once" };
+(globalThis as any).bridge = async (method: string) => (assert.equal(method, "remote_view_open"), answer);
+assert.equal((await openView()).url, "ws://127.0.0.1:9/once"); assert.equal(Socket.last.binaryType, "arraybuffer");
+answer = { ok: false, code: "no_media" }; await assert.rejects(openView(), { reason: "no_media" });
+answer = { ok: false, code: "failed" }; await assert.rejects(openView(), { reason: "no_picture" });
+answer = new Promise(() => {}); await assert.rejects(openView(20), { reason: "no_picture" });      // 桌面版一直不答：到点给结论
+let late: (value: any) => void = () => {};
+answer = new Promise((resolve) => { late = resolve; }); await assert.rejects(openView(20), { reason: "no_picture" });
+late({ ok: true, url: "ws://127.0.0.1:9/late" }); await new Promise((r) => setTimeout(r, 30));
+assert.deepEqual([Socket.last.url, Socket.last.readyState], ["ws://127.0.0.1:9/late", 3]);             // 晚到的通道自己关掉
+(globalThis as any).done();
+""", {
+            "@/lib/desktop": "export const desktop = async () => ({ call: (method) => globalThis.bridge(method) });",
+            "@/lib/remote": "export class ConnectError extends Error { constructor(reason) { super(reason); this.reason = reason; } }",
+        })
+
+    def test_a_picture_cc_cannot_show_leaves_the_connection_for_files_and_the_terminal(self):
+        # 远程控制（ADR-030）：CC 放不出画面（没有媒体组件、解码器坏了）只说一次原因，连接不断、不重连，对方也不再送画面。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { openLink } from "@/lib/remote-link";
+
+const g = globalThis as any;
+const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+const connect = async () => {
+  const said: string[] = [];
+  g.sent = []; g.closed = 0;
+  const link = await openLink({ ticket: "t", pin: "p" }, { url: "u", token: "k" }, {
+    onPicture: () => said.push("picture"), onSize() {}, onRtt() {}, onLost: () => said.push("lost"), onBlind: (reason) => said.push(reason) });
+  assert.deepEqual(said, []);                       // 拿到连接以后才说
+  await wait();
+  return { link, said };
+};
+const kinds = () => g.sent.map((one: any) => one.type);
+
+g.view = "no_media";
+let { link, said } = await connect();
+assert.deepEqual(said, ["no_media"]); assert.ok(!kinds().includes("start_session")); assert.equal(g.closed, 0);
+link.pace("paused"); link.pace("full"); assert.ok(!kinds().includes("start_session"));
+link.close();
+
+g.view = "early";                                    // 连接还没建好，画面通道先断了
+({ link, said } = await connect()); assert.deepEqual(said, ["no_picture"]); assert.ok(!kinds().includes("start_session")); link.close();
+
+g.view = "ok";
+({ link, said } = await connect()); assert.deepEqual(said, []); assert.ok(kinds().includes("start_session"));
+g.fail(); assert.deepEqual(said, ["no_picture"]); assert.equal(kinds().at(-1), "stop_session"); assert.equal(g.closed, 0);
+link.key(1); assert.equal(kinds().at(-1), "key");    // 连接照用
+link.close();
+(globalThis as any).done();
+""", {
+            "@/lib/desktop": "export const isDesktopApp = () => true;",
+            "@/lib/remote": "export class ConnectError extends Error { constructor(reason) { super(reason); this.reason = reason; } }",
+            "@/lib/remote-view": """import { ConnectError } from "@/lib/remote";
+export const VIEW_STEPS = [{ fps: 30, edge: 0 }];
+export const openView = async () => { if (globalThis.view === "no_media") throw new ConnectError("no_media"); return {}; };
+export class DesktopVideoDecoder { constructor(_s, _w, _f, _k, failed) { globalThis.fail = failed; } decodePacket() {} close() {} }""",
+            "@/vendor/openuu/media.js": "export const probeHevcWebCodecsSupport = async () => true; export class WindowVideoDecoder {}",
+            "@/vendor/openuu/transport.js": """export class OpenUUHybridClient {
+  async connect() { if (globalThis.view === "early") globalThis.fail(); await new Promise((r) => setTimeout(r, 1)); }
+  sendControl(one) { globalThis.sent.push(one); } close() { globalThis.closed++; } retryDirect() {} }""",
+        })
+
+    def test_remote_typing_sends_while_the_word_is_still_being_composed(self):
+        # 远程控制（ADR-030）：三星键盘打英文时整个词停在组词里（12-27 真机），要边打边发；改词先退格；选字换掉拼音；
+        # 组词里按着 Ctrl 打一个字母是组合键；空框里退格删电脑上的字。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { bindTyping } from "@/lib/remote-typing";
+
+const on: Record<string, (e?: any) => void> = {};
+const box: any = { value: "", addEventListener: (n: string, f: any) => { on[n] = f; }, removeEventListener() {}, setSelectionRange() {} };
+let screen = "", ctrl = false;
+const keys: string[] = [];
+bindTyping(box, {
+  text: (v) => { screen += v; },
+  key: (c) => { keys.push(c); if (c === "Backspace") screen = [...screen].slice(0, -1).join(""); if (c === "Enter") screen += "|"; },
+  combo: (letter) => { if (!ctrl) return false; ctrl = false; keys.push("Ctrl+" + letter); return true; },
+  chord: (e) => { if (e.code === "Unknown") return false; keys.push(["ctrlKey", "metaKey", "altKey", "shiftKey"].filter((n) => (e as any)[n]).join("+") + ":" + e.code); return true; },
+  paste: (text) => { keys.push("paste:" + text); },
+});
+const pad = "\u200b", tick = () => new Promise((r) => setTimeout(r, 5));
+const type = (value: string) => { box.value = pad + value; on.input(); };
+on.compositionstart(); for (const v of ["h", "he", "hel"]) type(v);
+assert.equal(screen, "hel"); // 还在组词，电脑上已经有了
+type("he"); assert.equal(screen, "he"); type("help"); box.value = pad + "help "; on.compositionend(); await tick();
+assert.equal(screen, "help "); assert.equal(box.value, pad);
+on.compositionstart(); for (const v of ["n", "ni", "nih", "nihao"]) type(v); box.value = pad + "你好"; on.compositionend(); await tick();
+assert.equal(screen, "help 你好");
+for (const c of "สวัสดี") { box.value += c; on.input(); await tick(); }
+assert.equal(screen, "help 你好สวัสดี");
+box.value = ""; on.input(); await tick(); assert.equal(screen, "help 你好สวัสด"); assert.equal(box.value, pad);
+box.value = pad + "a\nb"; on.input(); await tick(); assert.equal(screen, "help 你好สวัสดa|b");
+keys.length = 0; ctrl = true; on.compositionstart(); type("a"); assert.deepEqual(keys, ["Ctrl+a"]); type("ax"); assert.ok(screen.endsWith("bx"));
+on.compositionend(); await tick();
+let stopped = 0; on.keydown({ key: "Enter", keyCode: 13, preventDefault: () => stopped++ }); on.keydown({ key: "a", keyCode: 65, preventDefault: () => stopped++ });
+assert.equal(stopped, 1); assert.ok(screen.endsWith("bx|"));
+// 电脑的实体键盘：组合键、功能键、Shift + 方向键整个发；单按着 Ctrl / ⌘ 不发（会弹开始菜单）；Shift + 字母、AltGr 照常走输入框
+keys.length = 0; stopped = 0;
+const press = (key: string, code: string, held: object = {}, graph = false) => on.keydown({ key, code, keyCode: 1, getModifierState: () => graph, preventDefault: () => stopped++, ...held });
+press("Meta", "MetaLeft", { metaKey: true }); press("Control", "ControlLeft", { ctrlKey: true }); press("A", "KeyA", { shiftKey: true }); press("€", "KeyE", { ctrlKey: true, altKey: true }, true);
+assert.deepEqual([keys, stopped], [[], 0]);
+press("c", "KeyC", { metaKey: true }); press("ArrowLeft", "ArrowLeft", { shiftKey: true }); press("F2", "F2"); press("x", "Unknown", { ctrlKey: true });
+assert.deepEqual([keys, stopped], [["metaKey:KeyC", "shiftKey:ArrowLeft", ":F2"], 3]);
+// 粘贴键不拦，让浏览器发 paste：读得到本机剪贴板、不用授权；没有字也照发，粘的是电脑自己的
+keys.length = 0; stopped = 0;
+press("v", "KeyV", { ctrlKey: true, metaKey: true }); assert.deepEqual([keys, stopped], [[], 0]);
+(globalThis as any).matchMedia = () => ({ matches: false });
+for (const text of ["发票", ""]) on.paste({ clipboardData: { getData: () => text }, preventDefault: () => stopped++ });
+assert.deepEqual([keys, stopped], [["paste:发票", "paste:"], 2]);
+(globalThis as any).done();
+""")
+
+    def test_remote_paste_takes_whichever_side_copied_last(self):
+        # 判错了会贴出旧内容（填账时就是旧金额）：本机没再复制过，就粘电脑自己的
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { Clip } from "@/lib/remote-clip";
+
+let local = "", allow = true;
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: async (v: string) => { if (!allow) throw new DOMException("x", "NotAllowedError"); local = v; } } } });
+const tick = () => new Promise((r) => setTimeout(r, 1));
+let c = new Clip();
+assert.equal(c.paste("进来之前复制的"), true); assert.equal(c.paste("进来之前复制的"), false); // 对面已经有了
+c.left(); assert.equal(c.paste("进来之前复制的"), false); assert.equal((c.left(), c.paste("新复制的 1,250.00")), true);
+c.copying(); assert.equal(c.paste("新复制的 1,250.00"), false); // 刚在对面按了 Ctrl + C，还没报过来就粘
+c.remote("对面的 980.00"); await tick(); assert.equal(local, "对面的 980.00"); c.left(); assert.equal(c.paste(local), false);
+c.left(); c.remote(""); assert.equal(c.paste("对面的 980.00"), false); // 对面复制了文件：不拿本机旧文字去盖
+allow = false; c = new Clip(); c.remote("Safari 先不许"); await tick(); assert.notEqual(local, "Safari 先不许"); assert.equal(c.paste("本机旧的"), false);
+allow = true; c.touched(); await tick(); assert.equal(local, "Safari 先不许"); local = "别的"; c.touched(); await tick(); assert.equal(local, "别的");
+c = new Clip(); assert.equal(c.paste(""), false);
+(globalThis as any).done();
+""")
+
+    def test_remote_mouse_buttons_drag_and_wheel(self):
+        # 电脑浏览器控制电脑（ADR-030）：左右键分开、同一处快速两下是双击、按着移动是拖、滚轮一格是一格（电脑那边乘 3.5）；手指不归这里管
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { bindMouse } from "@/components/remote/mouse";
+
+const g = globalThis as any, on: Record<string, (e: any) => void> = {}, sent: any[] = [];
+g.requestAnimationFrame = (f: any) => (f(), 0); g.cancelAnimationFrame = () => {};
+const stage: any = { clientWidth: 960, clientHeight: 540, getBoundingClientRect: () => ({ left: 0, top: 0 }), setPointerCapture() {}, addEventListener: (n: string, f: any) => (on[n] = f), removeEventListener() {} };
+const link: any = { size: () => ({ width: 1920, height: 1080 }) };
+for (const name of ["hover", "press", "drag", "release", "scroll"]) link[name] = (...a: any[]) => sent.push([name, ...a]);
+bindMouse(stage, link, () => ({ scale: 1, x: 0, y: 0 }));
+const at = (type: string, x: number, y: number, more: object = {}) => on[type]({ type, pointerType: "mouse", pointerId: 1, button: 0, clientX: x, clientY: y, timeStamp: 0, buttons: 0, target: {}, preventDefault() {}, ...more });
+const take = () => sent.splice(0);
+at("pointerdown", 100, 50, { pointerType: "touch" }); assert.deepEqual(take(), []);
+at("pointerdown", 100, 50, { timeStamp: 1000 }); at("pointerup", 100, 50); at("pointerdown", 101, 50, { timeStamp: 1200 }); at("pointerup", 101, 50);
+assert.deepEqual(take().filter(([n]) => n === "press"), [["press", 200, 100, "left", 1], ["press", 202, 100, "left", 2]]);
+at("pointerdown", 10, 10, { button: 2, timeStamp: 1300 }); at("pointerup", 10, 10, { button: 2 });
+assert.deepEqual(take().filter(([n]) => n !== "hover"), [["press", 20, 20, "right", 1], ["release", 20, 20, "right"]]);
+at("pointermove", 5, 5); assert.deepEqual(take(), [["hover", 10, 10]]);
+at("pointerdown", 0, 0, { timeStamp: 9000, buttons: 1 }); take(); at("pointermove", 50, 0, { buttons: 1 }); at("pointercancel", 60, 0); assert.deepEqual(take(), [["drag", 100, 0, "left"], ["release", 120, 0, "left"]]);
+// 按住左键再按右键、先松左键：浏览器只报成移动（buttons 里少了左键），左键也要松开
+at("pointerdown", 0, 0, { timeStamp: 20000, buttons: 1 }); take(); at("pointermove", 5, 0, { button: 2, buttons: 3 }); at("pointermove", 6, 0, { button: 0, buttons: 2 });
+assert.deepEqual(take(), [["drag", 10, 0, "left"], ["release", 12, 0, "left"]]);
+at("pointerup", 6, 0, { button: 2, buttons: 0 }); assert.deepEqual(take(), []);
+at("pointerdown", 1, 1, { timeStamp: 30000, buttons: 1, target: { closest: () => ({}) } }); assert.deepEqual(take(), []); // 画面上的「重试」
+let stopped = 0; on.wheel({ clientX: 0, clientY: 0, deltaX: 0, deltaY: 100, deltaMode: 0, preventDefault: () => stopped++ });
+const [, , , , dy, phase] = take()[0]; assert.equal(Math.round(dy * 3.5), -120); assert.deepEqual([phase, stopped], ["begin", 1]);
 g.done();
 """)
 
@@ -3052,7 +3360,7 @@ class CompanyMasterSourceTests(unittest.TestCase):
         # 侧栏顶部导航没有「公司」（用户 11-07：选公司在对话里弹窗，公司页的操作搬到组头与公司卡的「···」）：新建、定时任务
         app = read("assistant.tsx")
         self.assertNotIn("function CompanyNav(", app)
-        self.assertIn("      {!mobile && <NewNav />}\n      <ScheduledNav onPick={onPick} />\n    </>", app.split("function SidebarNav(", 1)[1].split("\nfunction ", 1)[0])
+        self.assertIn("      {!mobile && <NewNav />}\n      <ScheduledNav onPick={onPick} />\n      <RemoteNav onPick={onPick} />\n    </>", app.split("function SidebarNav(", 1)[1].split("\nfunction ", 1)[0])
 
     def test_pin_wording_and_the_three_custom_writes_keep_other_keys(self):
         app, thread_list = read("assistant.tsx"), read("components/assistant-ui/thread-list.tsx")
@@ -3276,7 +3584,7 @@ class CompanyMasterSourceTests(unittest.TestCase):
         nav = read("lib/nav.ts")
         # operator：代录模式（评估 2026-10-26-express-operator-product-评估.md §10，左上角「对话 | 代录」）；pending 11-04 起不再是视图
         # 公司列表（companies）、公司页（company）11-07 删了，不再是视图
-        self.assertIn('export type View = "chat" | "tasks" | "operator";', nav)
+        self.assertIn('export type View = "chat" | "tasks" | "operator" | "remote";', nav)
         open_ = nav.split("    const open = async (target: Target, live: () => boolean) => {", 1)[1].split("\n    };\n", 1)[0]
         # 落不到公司、待处理时都是新对话（带上公司与月份就是在这家开新对话；产品不按月份时月份空）
         self.assertIn('setDraft(project ? { project, period: useProjects.getState().period ? month || chatMonth() : "", scope: "" } : {});\n'
@@ -3934,7 +4242,10 @@ class SidebarShellSourceTests(unittest.TestCase):
         app = read("assistant.tsx")
         nav = app.split("function SidebarNav(", 1)[1].split("\nfunction ", 1)[0]
         scheduled = app.split("function ScheduledNav(", 1)[1].split("\nfunction ", 1)[0]
-        self.assertIn('data-active={(view === "tasks" && !taskCompany) || undefined}', scheduled)
+        self.assertIn('active={view === "tasks" && !taskCompany}', scheduled)
+        # 两行同一个 NavItem（12-27 加「远程控制」）：选中与否由各行给，标在同一处
+        self.assertIn('active={view === "remote"}', app.split("function RemoteNav(", 1)[1].split("\nfunction ", 1)[0])
+        self.assertIn("data-active={active || undefined}", app.split("function NavItem(", 1)[1].split("\nfunction ", 1)[0])
         # 左侧「待处理」入口与页面没有了（用户 11-04：并进对话）：两种模式都不出
         self.assertNotIn("function PendingNav(", app)
         self.assertNotIn("cc-nav-pending", app)

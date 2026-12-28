@@ -951,6 +951,18 @@
 
   /* 其他 */
   --cc-skeleton-h: 14px;          /* 现有值·CC 自定：骨架条高 */
+  --cc-remote-qr: 220px;          /* CC 自定：远程控制的绑定二维码边长（ADR-030） */
+  --cc-remote-qr-box: 252px;      /* CC 自定：二维码外框（含留白） */
+  --cc-remote-qr-bg: #ffffff;     /* CC 自定：二维码底色，深色界面里也是白的，不然手机读不出 */
+  --cc-remote-qr-ink: #000000;    /* CC 自定：二维码的码 */
+  --cc-remote-progress-w: 280px;  /* CC 自定：远程控制组件下载进度条最宽 */
+  --cc-remote-row-h: 60px;        /* CC 自定：设备、文件列表加载时一行占位的高 */
+  --cc-remote-transfers-h: 240px; /* CC 自定：文件里「正在传」那一块最高，再多就在里面滚 */
+  --cc-remote-touch: 40px;        /* CC 自定：远程画面上点按位置那一圈的直径 */
+  --cc-remote-touch-line: 2px;    /* CC 自定：那一圈的线宽 */
+  --cc-remote-touch-time: 350ms;  /* CC 自定：那一圈散开多久 */
+  --cc-remote-side-w: clamp(320px, 34vw, 560px); /* CC 自定：电脑浏览器里文件、终端那一栏的宽 */
+  --cc-remote-stage-bg: #000000;  /* CC 自定：远程画面四周的底色（同视频播放器） */
   --cc-task-skeleton-h: 80px;     /* 现有值·CC 自定：定时任务列表加载时一张占位卡的高（B4 补登） */
   /* 提示框的小箭头（components/ui/tooltip.tsx，B2 补登：组件库模板带的 10 的方块转 45° 露出一角） */
   --cc-tooltip-arrow: 10px;       /* 现有值·CC 自定 */
@@ -3090,6 +3102,82 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   .cc-ui-tabs-trigger { gap: var(--cc-space-6); flex: none; }
   .cc-ui-tabs-trigger:disabled { opacity: var(--cc-disabled-opacity); }
   .cc-ui-tabs-trigger svg { width: var(--cc-icon-sm); height: var(--cc-icon-sm); }
+
+  /* 远程控制（ADR-030，components/remote）：被控端的二维码；控制端的设备行、扫码、远程画面、文件与终端 */
+  .cc-remote-qr-box { position: relative; display: flex; align-items: center; justify-content: center; width: var(--cc-remote-qr-box); height: var(--cc-remote-qr-box); overflow: hidden; border: var(--cc-hairline) solid var(--cc-line); border-radius: var(--cc-radius-lg); background: var(--cc-remote-qr-bg); }
+  .cc-remote-qr { width: var(--cc-remote-qr); height: var(--cc-remote-qr); fill: var(--cc-remote-qr-ink); }
+  .cc-remote-qr-cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--cc-space-12); padding: var(--cc-space-16); background: var(--cc-bg-surface); color: var(--cc-ink-2); font-size: var(--cc-row-font); text-align: center; }
+  .cc-remote-list { gap: var(--cc-space-8); }
+  .cc-remote-row { display: flex; align-items: center; gap: var(--cc-space-4); }
+  .cc-remote-row > .cc-ui-item { flex: 1; min-width: 0; flex-wrap: nowrap; text-align: start; }
+  .cc-remote-row > .cc-ui-item:disabled { color: var(--cc-ink-3); }
+  .cc-remote-row > .cc-ui-item:disabled .cc-ui-item-title { color: var(--cc-ink-3); }
+  .cc-remote-row[data-fresh] > .cc-ui-item { border-color: var(--cc-ink-3); }
+  .cc-remote-name { display: block; width: 100%; }
+  .cc-remote-name > .cc-marquee { display: block; }
+  .cc-remote-name:has(> [data-slot="badge"]) { display: flex; align-items: center; gap: var(--cc-space-8); }
+  .cc-remote-scanner { max-width: var(--cc-dialog-w-sm); }
+  .cc-remote-camera { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 1; overflow: hidden; border-radius: var(--cc-radius-lg); background: var(--cc-remote-stage-bg); }
+  .cc-remote-camera > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .cc-remote-camera > :not(video) { position: relative; }
+  .cc-remote-camera > .cc-spinner { color: var(--cc-remote-qr-bg); }
+  .cc-remote-screen { position: fixed; inset: var(--cc-vvtop) 0 auto; z-index: var(--cc-z-sheet); display: flex; flex-direction: column; height: var(--cc-viewport-h); background: var(--cc-bg-app); color: var(--cc-ink); }
+  .cc-remote-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--cc-remote-stage-bg); touch-action: none; user-select: none; }
+  .cc-remote-stage > canvas { position: absolute; }
+  .cc-remote-stage > canvas[hidden] { display: none; }
+  /* 点按的位置：点一下是一圈散开，长按到了是一圈停一下 */
+  .cc-remote-touch { position: absolute; width: var(--cc-remote-touch); height: var(--cc-remote-touch); margin: calc(var(--cc-remote-touch) / -2) 0 0 calc(var(--cc-remote-touch) / -2); border: var(--cc-remote-touch-line) solid var(--cc-remote-qr-bg); border-radius: 50%; background: color-mix(in srgb, var(--cc-remote-stage-bg) 25%, transparent); pointer-events: none; animation: cc-remote-touch var(--cc-remote-touch-time) var(--cc-ease-out) both; }
+  .cc-remote-touch[data-kind="hold"] { animation-duration: calc(var(--cc-remote-touch-time) * 2); }
+  @keyframes cc-remote-touch { from { opacity: 1; transform: scale(0.4); } to { opacity: 0; transform: scale(1); } }
+  .cc-remote-wait { position: absolute; inset: 0; border: 0; border-radius: 0; background: var(--cc-bg-app); touch-action: auto; }
+  /* 重连时留着最后一帧，上面盖一层 */
+  .cc-remote-wait[data-over] { background: color-mix(in srgb, var(--cc-bg-app) 85%, transparent); }
+  .cc-remote-typing { position: absolute; bottom: 0; inset-inline-start: 0; width: var(--cc-hairline); height: var(--cc-hairline); padding: 0; opacity: 0; resize: none; pointer-events: none; font-size: var(--cc-text-subhead); }
+  .cc-remote-bar { display: flex; align-items: center; gap: var(--cc-space-2); padding: var(--cc-space-4) var(--cc-space-8) max(var(--cc-space-4), env(safe-area-inset-bottom)); border-top: var(--cc-hairline) solid var(--cc-line); }
+  .cc-remote-tool { flex: 1 1 auto; flex-direction: column; gap: var(--cc-space-2); width: auto; min-width: max-content; height: auto; padding: var(--cc-space-6) 0; font-size: var(--cc-text-caption); line-height: var(--cc-text-caption-lh); white-space: nowrap; }
+  .cc-remote-tool svg { flex-shrink: 0; }
+  .cc-remote-turn { position: absolute; inset-inline: 0; z-index: var(--cc-z-raise); display: flex; justify-content: center; padding: var(--cc-space-24) var(--cc-space-16); pointer-events: none; }
+  .cc-remote-turn > button { pointer-events: auto; }
+  .cc-remote-turn > p { display: flex; align-items: center; gap: var(--cc-space-8); color: var(--cc-ink-2); font-size: var(--cc-row-font); }
+  .cc-remote-turn svg { flex-shrink: 0; width: var(--cc-icon); height: var(--cc-icon); }
+  .cc-remote-bar .cc-icon-btn[aria-pressed="true"] { background: var(--cc-bg-selected); color: var(--cc-ink); }
+  .cc-remote-main { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+  .cc-remote-quality { display: inline-flex; flex: 1 1 auto; flex-direction: column; align-items: center; gap: var(--cc-space-2); padding: var(--cc-space-6) 0; color: var(--cc-ink-3); font-size: var(--cc-text-caption); line-height: var(--cc-text-caption-lh); font-variant-numeric: tabular-nums; }
+  .cc-remote-quality svg { width: var(--cc-icon); height: var(--cc-icon); }
+  /* 手机横过来：工具条移到右边一列，画面占满高度 */
+  @media (orientation: landscape) and (height < 560px) {
+    .cc-remote-screen { flex-direction: row; }
+    .cc-remote-bar { flex-direction: column; justify-content: center; padding: var(--cc-space-8) max(var(--cc-space-4), env(safe-area-inset-right)) var(--cc-space-8) var(--cc-space-4); border-top: 0; border-inline-start: var(--cc-hairline) solid var(--cc-line); }
+    .cc-remote-tool, .cc-remote-quality { flex: 0 1 auto; }
+    .cc-remote-tool { align-self: stretch; padding-inline: var(--cc-space-4); }
+    .cc-remote-main { padding-inline-start: env(safe-area-inset-left); background: var(--cc-remote-stage-bg); }
+    .cc-remote-keys { background: var(--cc-bg-app); }
+  }
+  /* 电脑浏览器：工具栏在顶上一条，图标和字并排，画面占满下面 */
+  .cc-remote-screen[data-desk] { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
+  .cc-remote-screen[data-desk] > .cc-remote-panel { position: relative; inset: auto; grid-area: 2 / 2; width: var(--cc-remote-side-w); border-inline-start: var(--cc-hairline) solid var(--cc-line); }
+  .cc-remote-screen[data-desk] > .cc-remote-panel[hidden] { display: none; }
+  .cc-remote-screen[data-desk] > .cc-remote-main { grid-area: 2 / 1; }
+  .cc-remote-screen[data-desk] > .cc-remote-bar { grid-area: 1 / 1 / auto / -1; justify-content: center; gap: var(--cc-space-8); padding-block: var(--cc-space-4); border-top: 0; border-bottom: var(--cc-hairline) solid var(--cc-line); }
+  .cc-remote-screen[data-desk] .cc-remote-tool { flex: none; flex-direction: row; gap: var(--cc-space-6); padding: var(--cc-space-6) var(--cc-space-12); font-size: var(--cc-row-font); }
+  .cc-remote-screen[data-desk] .cc-remote-quality { flex: none; flex-direction: row; gap: var(--cc-space-6); padding-inline: var(--cc-space-12); }
+  .cc-remote-guide { max-width: var(--cc-dialog-w-sm); max-height: calc(100% - var(--cc-dialog-gutter) * 2); overflow-y: auto; }
+  .cc-remote-facts { margin-top: var(--cc-space-16); }
+  .cc-remote-menu { z-index: var(--cc-z-confirm); }
+  .cc-remote-keys { display: flex; gap: var(--cc-space-6); padding: var(--cc-space-6) var(--cc-space-12); overflow-x: auto; border-top: var(--cc-hairline) solid var(--cc-line); }
+  .cc-remote-keys > * { flex-shrink: 0; }
+  .cc-remote-panel { position: absolute; inset: 0; z-index: var(--cc-z-raise); display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); background: var(--cc-bg-app); }
+  .cc-remote-panel-head { display: flex; align-items: center; gap: var(--cc-space-4); padding: var(--cc-space-6) var(--cc-space-8); border-bottom: var(--cc-hairline) solid var(--cc-line); font-size: var(--cc-row-font); font-weight: var(--cc-weight-medium); }
+  .cc-remote-panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--cc-space-8) var(--cc-space-8) max(var(--cc-space-16), env(safe-area-inset-bottom)); }
+  .cc-remote-panel[hidden] { display: none; }
+  .cc-remote-again { display: flex; align-items: center; gap: var(--cc-space-8); padding: var(--cc-space-8) var(--cc-space-16); border-bottom: var(--cc-hairline) solid var(--cc-line); color: var(--cc-ink-2); font-size: var(--cc-row-font); }
+  .cc-remote-transfers { flex-shrink: 0; max-height: var(--cc-remote-transfers-h); overflow-y: auto; border-bottom: var(--cc-hairline) solid var(--cc-line); }
+  .cc-remote-transfer { display: flex; align-items: center; gap: var(--cc-space-12); padding: var(--cc-space-8) var(--cc-space-8) var(--cc-space-8) var(--cc-space-16); font-size: var(--cc-row-font); }
+  .cc-remote-transfer > svg { flex-shrink: 0; width: var(--cc-icon-sm); height: var(--cc-icon-sm); color: var(--cc-ink-3); }
+  .cc-remote-transfer-note { color: var(--cc-ink-3); font-size: var(--cc-text-footnote); font-variant-numeric: tabular-nums; }
+  .cc-remote-transfer[data-state="failed"] .cc-remote-transfer-note { color: var(--cc-danger); }
+  .cc-remote-naming { max-width: var(--cc-dialog-w-sm); }
+  .cc-remote-term { flex: 1; min-height: 0; padding: var(--cc-space-8); overflow: hidden; background: var(--cc-bg-app); color: var(--cc-ink); font-family: var(--font-mono); font-size: var(--cc-text-footnote); }
 
   /* 弹窗（dialog 的头脚说明、确认弹窗 alert-dialog） */
   .cc-ui-dialog-header { gap: var(--cc-space-8); }

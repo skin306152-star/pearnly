@@ -416,6 +416,9 @@ def backchannel_logout(logout_token=None):
         delete_session(row.session_id, user=row.user)
         frappe.db.set_value("Pearnly Session", row.name, "status", "revoked")
     frappe.db.commit()
+    from pearnly_core.remote import service as remote
+
+    remote.logins_ended(row.session_id for row in rows)
     return {"ok": True}
 
 

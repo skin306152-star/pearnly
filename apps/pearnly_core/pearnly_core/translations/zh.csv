@@ -113,6 +113,7 @@ Bytes,字节数
 CC Desktop,CC 桌面版
 CC Desktop authentication failed.,CC 桌面版认证失败。
 CC Desktop not connected,CC 桌面版未连接
+CC Version,CC 版本
 CC is not set up for this site yet.,本站点尚未设置 CC。
 CC is only available on product sites.,CC 仅在产品站点可用。
 CC restarted,CC 桌面版已重启
@@ -194,6 +195,7 @@ Connect DMS to load the advisor list.,连接 DMS 后才能读取顾问名册。
 Connect Local Express,连接本地 Express
 Connect and save,连接并保存
 Connected,已连接
+Connected At,连接时间
 Connected · {0},已连接 · {0}
 Connecting…,连接中…
 Connection,连接
@@ -316,6 +318,7 @@ Description,说明
 Device Digest,电脑摘要
 Device Key,设备公钥
 Device Secret,设备密钥
+Direct KB,直连流量（KB）
 Direction,方向
 Direction must be inbound or outbound,方向只能是进项或销项
 Disable,停用
@@ -357,6 +360,7 @@ Enable,启用
 "Enable ""{0}""? A new bind code is needed to link LINE again.",确定要启用「{0}」吗？启用后需重新生成绑定码以连接 LINE。
 Enabled,启用
 Enabled features,已开通功能
+End Reason,结束原因
 Ended the guided entry,已结束引导录入
 Ending the guided entry,正在结束引导录入
 Endpoint,连接端点
@@ -406,6 +410,7 @@ Failure Reason,失败原因
 Failure reason,失败原因
 Failures,失败次数
 File,文件
+File Changes,文件改动
 File Key,文件键
 File is empty,文件为空
 File is larger than {0} MB,文件超过 {0} MB
@@ -524,6 +529,8 @@ Line No,行号
 Line items,明细
 Lines,明细
 Linked,已绑定
+Linked At,绑定时间
+Linked Phone,已绑定的手机
 Loading advisors…,正在读取顾问名册…
 Loading…,加载中…
 Local Account,本地账号
@@ -792,6 +799,7 @@ Reference Name,业务单据
 Refresh,刷新
 Regenerate,重新生成
 Rejected,已拒绝
+Relayed KB,中转流量（KB）
 Reload advisors,重新读取顾问名册
 Remembered,记住的
 Remote Address,对端地址
@@ -924,6 +932,7 @@ Supplier Code,供应商编号
 Supplier Tax ID,供应商税号
 Supplier name,供应商名称
 Suppliers,供应商
+Switches To Direct,转为直连次数
 System Type,系统类型
 System URL,系统地址
 System URL is not filled in,系统地址不能为空
@@ -951,6 +960,7 @@ The FX rate must be greater than 0,汇率必须大于 0
 The ID token has no sub,ID token 缺少 sub
 The LINE channel is not configured for this account,该账号未配置 LINE 通道
 The OCR service returned HTTP {0}: {1},OCR 服务返回 HTTP {0}：{1}
+The QR code has expired. Refresh it on the computer and scan again.,二维码已过期，请在电脑上刷新后重新扫描。
 The account is disabled,账号已停用
 The account of payment method {0} has changed in Express. Submit again,付款方式 {0} 在 Express 中的科目已变更，请重新提交
 The account was created but no id came back,账号已创建，但未返回 id
@@ -964,6 +974,7 @@ The buyer is not this company. Select whether to claim input VAT or record it as
 "The camera could not start. Try again, or enter the code.",相机无法启动。请重试，或手动输入编码。
 The camera is being used by another app. Close that app and try again.,相机正被其他应用占用。请关闭该应用后重试。
 The chosen account {0} cannot be posted in Express. Choose another account,所选科目 {0} 在 Express 中不能记账，请另选科目
+The code is incorrect or has expired. Check the code shown on the computer.,代码不正确或已过期，请核对电脑上显示的代码。
 The company has changed. Export the file again.,公司已切换，请重新导出。
 The control plane is not affected,控制面不受影响
 The current password is wrong,当前密码不正确
@@ -992,6 +1003,7 @@ The push channel must be companion or cloud,推送渠道只能是 companion 或 
 The recognition queue is full. Please try again later.,识别队列已满，请稍后重试。
 The recognition result is not confirmed yet. Refresh later to check.,识别结果尚未确认，请稍后刷新查看。
 The record changed. Reload it before saving.,记录已被修改，请重新加载后再保存。
+The remote control request is invalid.,远程控制请求无效。
 The result of each push,每次推送的结果
 The service account could not exchange its token: {0},服务账号换取令牌失败：{0}
 The subscription could not be activated,套餐未能开通
@@ -1021,6 +1033,7 @@ This advisor is no longer in the current DMS list. Please select again.,该顾�
 This attachment is not in this conversation.,该附件不在本对话中。
 "This browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.",此浏览器无法使用相机。请用 Chrome 或 Safari 打开本页，或手动输入编码。
 This company’s LINE official account is not configured yet.,本公司尚未配置 LINE 官方账号。
+This computer is not connected to CC.,此电脑尚未连接 CC。
 This connection has no username and password yet.,此连接未填写账号和密码。
 This conversation could not be changed; please try again,对话修改失败，请重试
 This credit purchase has service lines. Select accrual or cash basis for service VAT.,这张赊购单有服务项目，请选择服务税按权责发生制或收付实现制。
@@ -1070,6 +1083,7 @@ To confirm,待确认
 To verify,待复核
 Today,今天
 Token Last 4,密钥末 4 位
+Too many incorrect codes. Try again in 5 minutes.,输入错误次数过多，请 5 分钟后重试。
 Too many rows,超出可填行数
 Tool,工具
 Tool Input,工具输入
@@ -1884,6 +1898,11 @@ push.cost_not_recalculated,{0} 自 {1} 起的旧单成本未重算。请在 Expr
 push.cost_recalculated,已照 Express 重算 {0} 张旧单的成本：{1}
 push.ref_written,票号 {0} 超出 Express 栏位长度，写入票号：{1}
 receivable,应收
+remote.code_invalid,代码不正确或已过期，请核对电脑上显示的代码。
+remote.code_wait,输入错误次数过多，请 5 分钟后重试。
+remote.invalid,远程控制请求无效。
+remote.not_connected,此电脑尚未连接 CC。
+remote.ticket_invalid,二维码已过期，请在电脑上刷新后重新扫描。
 roster.add,新增操作员
 roster.addHint,填写显示名及该操作员的 DMS 账号和密码，保存后分别生成绑定码
 roster.advisor.auto,自动匹配（按 DMS 账号）

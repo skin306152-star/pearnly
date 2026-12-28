@@ -71,6 +71,40 @@ def whitelisted_post(path, function):
     return False
 
 
+class RemoteOnlyComputers(unittest.TestCase):
+    """只能远程控制的电脑（ADR-030）：自己的密钥、自己的三个接口。与正常登记的差别在这里写死：两条机器通道哪一边都不认它的密钥。"""
+
+    LINE = (COMPANION / "remote_control" / "line.py").read_text(encoding="utf-8")
+    REMOTE = ROOT / "apps/pearnly_core/pearnly_core/remote"
+
+    def test_both_sides_use_the_same_header_prefix_and_methods(self):
+        machine = (self.REMOTE / "machine.py").read_text(encoding="utf-8")
+        header = re.search(r'^HEADER = "([^"]+)"', self.LINE, re.M).group(1)
+        self.assertIn(f'HEADER = "{header}"', machine)
+        self.assertIn('PATH = "/api/method/pearnly_core.remote.machine."', self.LINE)
+        called = set(re.findall(r'\bsite\("(\w+)"', self.LINE))
+        self.assertEqual(called, {"next", "complete", "leave"})
+        served = set(re.findall(r'@frappe\.whitelist\(allow_guest=True, methods=\["POST"\]\)\ndef (\w+)', machine))
+        self.assertEqual(served, called)
+
+    def test_neither_machine_channel_knows_its_key(self):
+        channel = module_constants(COMPANION / "channel.py")
+        rules = (self.REMOTE / "rules.py").read_text(encoding="utf-8")
+        prefix = re.search(r'^TOKEN_PREFIX = "([^"]+)"', self.LINE, re.M).group(1)
+        self.assertIn(f'COMPUTER_PREFIX, TOKEN_PREFIX = "PRC-", "{prefix}"', rules)
+        self.assertNotIn(prefix, channel["PREFIXES"])
+        core = (ROOT / "apps/pearnly_core/pearnly_core/cc_desktop/contracts.py").read_text(encoding="utf-8")
+        self.assertIn('TOKEN_PREFIX = "pcc_"', core)
+        # 写账、代录、读账套的代码一处都不引用这张表
+        for path in (ROOT / "apps").rglob("*.py"):
+            if "/remote/" not in str(path) and "pearnly_remote_computer" not in str(path) and path.name != "hooks.py":
+                self.assertNotIn("Pearnly Remote Computer", path.read_text(encoding="utf-8"), str(path))
+
+    def test_the_local_record_stays_out_of_the_members(self):
+        self.assertNotIn("profile_store", re.sub(r'""".*?"""', "", self.LINE, flags=re.S))
+        self.assertIn("remote_link.json", self.LINE)
+
+
 class MachineEndpoints(unittest.TestCase):
     def test_the_helper_calls_exactly_the_paths_the_server_authenticates(self):
         helper = module_constants(COMPANION / "queue_client.py")
@@ -532,10 +566,10 @@ class OnDemandRequests(unittest.TestCase):
         self.assertIn("return operation in FOLDER_ONLY_ALLOWED or (operator_contracts.MRERP_OPERATOR_ENABLED and operation in METHODS)",
                       auth)
         self.assertIn("FOLDER_ONLY_ALLOWED = {**FOLDER_METHODS, **REQUEST_METHODS, **DEVICE_METHODS, **LOGIN_METHODS}", auth)
-        server = number_constants(WIRE / "request_contracts.py", ("ADAPTER_KINDS", "FOLDER_KINDS", "LOG_KINDS", "KINDS"))
+        server = number_constants(WIRE / "request_contracts.py", ("ADAPTER_KINDS", "FOLDER_KINDS", "LOG_KINDS", "REMOTE_KINDS", "KINDS"))
         # MR.ERP 的成员只读文件夹；取这台电脑的日志（NLT #9）哪种连接的电脑都能做
         self.assertEqual(server["ADAPTER_KINDS"], {"express": server["KINDS"],
-                                                   "mrerp": server["FOLDER_KINDS"] + server["LOG_KINDS"]})
+                                                   "mrerp": server["FOLDER_KINDS"] + server["LOG_KINDS"] + server["REMOTE_KINDS"]})
         self.assertNotIn("express_read", server["FOLDER_KINDS"])
         self.assertIn("contracts.allowed_kinds(adapter", (SERVER / "request_service.py").read_text(encoding="utf-8"))
 
@@ -1827,11 +1861,12 @@ class PoolRequests(unittest.TestCase):
 
     def test_the_substituted_location_keys_are_what_both_reads_send_and_the_helper_reads(self):
         server = number_constants(WIRE / "request_contracts.py", ("LOCATION_KEYS", "ACCOUNT_KINDS", "FOLDER_KINDS",
-                                                                     "LOG_KINDS", "KINDS"))
+                                                                     "LOG_KINDS", "REMOTE_KINDS", "KINDS"))
         self.assertEqual(set(server["LOCATION_KEYS"]), {"account_set", "account_root"})
         self.assertEqual(set(server["ACCOUNT_KINDS"]), {"express_read", "account_history", "express_masters", "express_marks",
                                                        "express_doc_check", "express_ar_open"})
-        self.assertEqual(set(server["ACCOUNT_KINDS"]) | set(server["FOLDER_KINDS"]) | set(server["LOG_KINDS"]),
+        self.assertEqual(set(server["ACCOUNT_KINDS"]) | set(server["FOLDER_KINDS"]) | set(server["LOG_KINDS"])
+                         | set(server["REMOTE_KINDS"]),
                          set(server["KINDS"]))
         for path, function in ((self.READBACK / "contracts.py", "read_params"),
                                (self.READBACK / "history_rules.py", "read_params")):
@@ -2034,7 +2069,7 @@ class CompanyFolders(unittest.TestCase):
     def test_the_page_uses_the_company_folder_bridge(self):
         # 由前端包（frontend/assistant）接上：pick_folder、features 里的 company_folders、legacy_roots
         self.assertIn('FEATURES = ("company_folders", "devices", "sites", "express_places", "operator", "mrerp_login", "place_channels",\n'
-                      '            "mrerp_login_inline", "connect_dialog")', self.bridge)
+                      '            "mrerp_login_inline", "connect_dialog", "remote_control", "remote_view")', self.bridge)
 
     def test_the_shared_connect_dialog_keys_on_the_bridge(self):
         # 云端 Express 第二阶段 D5：共用连接弹窗（能力 connect_dialog）带 inline: true 才交密码，键名两边一个字不能差（页面一侧
@@ -2051,7 +2086,7 @@ class CompanyFolders(unittest.TestCase):
         desktop = (ROOT / "frontend/assistant/src/lib/desktop.ts").read_text(encoding="utf-8")
         row = (ROOT / "frontend/assistant/src/components/cloud-express.tsx").read_text(encoding="utf-8")
         self.assertIn('export const CONNECT_DIALOG = "connect_dialog";', desktop)
-        self.assertIn('"connect_dialog")', self.bridge)
+        self.assertIn('"connect_dialog", "remote_control", "remote_view")', self.bridge)
         self.assertIn('api.call("cloud_connect", { host, port, user: user.trim(), inline: true, ...(password ? { password } : {}) })', row)
         self.assertIn('api.call("cloud_operator_authorize", { connection: "default", inline: true, username: opUser.trim(), password: opPassword })', row)
         self.assertIn('api.call("cloud_add_place", { path: path.trim() })', row)
@@ -2090,7 +2125,7 @@ class CompanyFolders(unittest.TestCase):
         self.assertIn('api.call("mrerp_authorize", { ticket, username, password })', desktop)
         self.assertIn('MRERP_LOGIN_INLINE = "mrerp_login_inline"', desktop)
         self.assertIn('username, password = args.get("username"), args.get("password")', self.bridge)
-        self.assertIn('"mrerp_login_inline", "connect_dialog")', self.bridge)
+        self.assertIn('"mrerp_login_inline", "connect_dialog", "remote_control", "remote_view")', self.bridge)
         self.assertIn('"legacy_roots"', (COMPANION / "desktop_settings.py").read_text(encoding="utf-8"))
         for name in ("pick_folder", "company_folders", "legacy_roots"):
             self.assertTrue(quoted(self.page, name) or re.search(r"\b%s\b" % name, self.page), name)
@@ -2792,6 +2827,11 @@ class OneNetworkExit(unittest.TestCase):
         ("updater.py", "download_installer"): [{"timeout", "follow_redirects", "verify"}],
         # 云端 Express 桥侧代发（cloud_link/host.py）：新调用方，不跟随重定向、超时按每个请求自带
         ("host.py", "_default_forward"): [{"verify", "follow_redirects", "limits"}],
+        # 只能远程控制的电脑自己的那条线（ADR-030，remote_control/line.py）
+        ("line.py", "__init__"): [{"base_url", "headers", "timeout", "verify", "limits"}],
+        # 远程控制组件的清单与下载（ADR-030，remote_control/component.py）：同 updater，一次性下载、跟随重定向
+        ("component.py", "_manifest"): [{"timeout", "follow_redirects", "verify"}],
+        ("component.py", "download"): [{"timeout", "follow_redirects", "verify"}],
     }
 
     def _sources(self):
@@ -2957,7 +2997,7 @@ class IdleTraffic(unittest.TestCase):
 
     def test_every_outbound_client_keeps_idle_connections_the_shared_way(self):
         """所有出站客户端（统一经 `net.client`）都用 `http_tls.limits()`（空闲连接留 KEEPALIVE_SECONDS）；只有一次性的下载
-        （更新安装包、云端精简包）不用。云端模式下 `net.client` 装隧道 transport，httpx 不看 limits，云端那份 CC 不建直连。"""
+        （更新安装包、云端精简包、远程控制组件）不用。云端模式下 `net.client` 装隧道 transport，httpx 不看 limits，云端那份 CC 不建直连。"""
         found = []
         for path in sorted(COMPANION.rglob("*.py")):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -2965,7 +3005,7 @@ class IdleTraffic(unittest.TestCase):
                     self.assertEqual(path.name, "net.py")   # 唯一出口
                 if isinstance(node, ast.Call) and ast.unparse(node.func) == "net.client":
                     found.append(path.name)
-                    if path.name in ("updater.py", "cloud_package.py"):
+                    if path.name in ("updater.py", "cloud_package.py", "component.py"):
                         continue
                     limits = [k for k in node.keywords if k.arg == "limits"]
                     self.assertTrue(limits and ast.unparse(limits[0].value) == "http_tls.limits()", path.name)

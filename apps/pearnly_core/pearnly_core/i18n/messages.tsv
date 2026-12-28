@@ -1358,3 +1358,15 @@ Retry	重试	ลองใหม่	再試行	operator.left_empty.retry
 This month has more than {0} documents waiting. Enter part of them from the pending list first.	该月待录单据超过 {0} 张，请先在待处理中录入一部分。	เดือนนี้มีเอกสารรอบันทึกเกิน {0} ฉบับ กรุณาบันทึกบางส่วนจากรายการรอดำเนินการก่อน	この月の未入力伝票は {0} 件を超えています。先に未処理一覧から一部を入力してください。	operator.sources_too_many
 A task holds up to {0} files. Start a new task for the rest.	一个任务最多 {0} 份文件，其余请新建任务上传。	หนึ่งงานรองรับได้สูงสุด {0} ไฟล์ กรุณาสร้างงานใหม่สำหรับไฟล์ที่เหลือ	1つのタスクに登録できるファイルは {0} 件までです。残りは新しいタスクで登録してください。	operator.uploads_too_many
 No exact match. Similar names:	没有完全一致的结果，以下名称相近：	ไม่พบรายการที่ตรงกันทั้งหมด รายการที่ใกล้เคียง:	完全に一致する結果はありません。近い名称：	
+The remote control request is invalid.	远程控制请求无效。	คำขอควบคุมระยะไกลไม่ถูกต้อง	リモートコントロールのリクエストが無効です。	remote.invalid
+The QR code has expired. Refresh it on the computer and scan again.	二维码已过期，请在电脑上刷新后重新扫描。	คิวอาร์โค้ดหมดอายุแล้ว กรุณารีเฟรชบนคอมพิวเตอร์แล้วสแกนใหม่	QRコードの有効期限が切れています。パソコンで更新してから、もう一度スキャンしてください。	remote.ticket_invalid
+This computer is not connected to CC.	此电脑尚未连接 CC。	คอมพิวเตอร์เครื่องนี้ยังไม่ได้เชื่อมต่อกับ CC	このパソコンはCCに接続されていません。	remote.not_connected
+Linked At	绑定时间	เวลาที่ผูก	連携日時
+Linked Phone	已绑定的手机	โทรศัพท์ที่ผูกไว้	連携済みのスマートフォン
+Connected At	连接时间	เวลาที่เชื่อมต่อ	接続日時
+Relayed KB	中转流量（KB）	ข้อมูลผ่านตัวกลาง (KB)	中継データ量（KB）
+Direct KB	直连流量（KB）	ข้อมูลเชื่อมต่อตรง (KB)	直接接続データ量（KB）
+Switches To Direct	转为直连次数	จำนวนครั้งที่เปลี่ยนเป็นเชื่อมต่อตรง	直接接続への切替回数
+End Reason	结束原因	เหตุผลที่สิ้นสุด	終了理由
+File Changes	文件改动	การเปลี่ยนแปลงไฟล์	ファイルの変更
+CC Version	CC 版本	เวอร์ชัน CC	CC のバージョン

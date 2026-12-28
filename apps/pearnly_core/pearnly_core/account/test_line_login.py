@@ -216,9 +216,10 @@ class TestSessionsAndSync(Base):
             SimpleNamespace(name="S3", user="owner@example.test", status="active", identity_provider=None,
                             line_user_id=None, session_id="sid-3"),
         ]
-        with patch("frappe.sessions.delete_session") as delete:
+        with patch("frappe.sessions.delete_session") as delete, patch("pearnly_core.remote.service.logins_ended") as remote:
             self.assertEqual(line_login.revoke_stale_line_sessions(["owner@example.test"]), 1)
             delete.assert_called_once_with("sid-2", user="owner@example.test", reason="LINE binding changed")
+            remote.assert_called_once_with(["sid-2"], inside=True)  # 他开着的远程控制当场断开
             self.bindings[0].status = "unbound"
             delete.reset_mock()
             self.assertEqual(line_login.revoke_stale_line_sessions(["owner@example.test"]), 2)

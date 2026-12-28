@@ -1,0 +1,30 @@
+# 远程控制的中转（ADR-030）。对外只有 443，由 proxy 收：/ → 3340（WebSocket），/usage → 9180。部署要主会话批准。
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    environment:
+      RELAY_TOKEN: ${RELAY_TOKEN:?}
+      # 甲骨文每月免费出站 10 TB，这台机器还有别的用途，留出余量
+      RELAY_SOFT_GB: ${RELAY_SOFT_GB:-7000}
+      RELAY_HARD_GB: ${RELAY_HARD_GB:-8500}
+      RELAY_METER_SECONDS: 10
+    volumes: ["usage:/data"]
+    ports: ["127.0.0.1:3340:3340", "127.0.0.1:9180:9180"]
+    mem_limit: 512m
+    cpus: 1
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+  proxy:
+    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0  # 2.11.9
+    restart: unless-stopped
+    depends_on: [relay]
+    environment:
+      RELAY_HOST: ${RELAY_HOST:?}
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "certs:/data"]
+    ports: ["443:443"]
+    mem_limit: 256m
+    cpus: 1
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+volumes:
+  usage:
+  certs:

@@ -33,7 +33,7 @@ class CompanyMenuSourceTests(unittest.TestCase):
         self.assertNotRegex(app, r"\bCompanyNav\b")
         self.assertNotIn("<CompanyPage", app)
         nav = read("lib/nav.ts")
-        self.assertIn('export type View = "chat" | "tasks" | "operator";', nav)
+        self.assertIn('export type View = "chat" | "tasks" | "operator" | "remote";', nav)
         source = "\n".join(p.read_text(encoding="utf-8") for p in SRC.rglob("*.ts*"))
         for gone in ('setView("companies")', 'setView("company")', "useOpenCompany", "usePagePeriod", "keepEmpty", "co.draftNotes"):
             self.assertNotIn(gone, source, gone)

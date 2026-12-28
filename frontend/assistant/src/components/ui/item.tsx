@@ -75,6 +75,11 @@ function Item({
   )
 }
 
+/** 整行可点的列表行（CC 自定：上游只有 asChild；业务组件里不写原生 button，闸门 K1）。 */
+function ItemButton({ className, variant = "default", size = "default", ...props }: React.ComponentProps<"button"> & VariantProps<typeof itemVariants>) {
+  return <button type="button" data-slot="item" data-variant={variant} data-size={size} className={cn(itemVariants({ variant, size, className }))} {...props} />
+}
+
 const itemMediaVariants = cva(
   "cc-ui-item-media flex shrink-0 items-center justify-center [&_svg]:pointer-events-none",
   {
@@ -183,6 +188,7 @@ function ItemFooter({ className, ...props }: React.ComponentProps<"div">) {
 
 export {
   Item,
+  ItemButton,
   ItemMedia,
   ItemContent,
   ItemActions,

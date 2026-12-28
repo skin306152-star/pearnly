@@ -7603,3 +7603,47 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/sales/entry.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-form.js",
 ]
+
+[[flow]]
+id = "erp.cc.remote-control"
+title = "CC 远程控制：扫码绑定、改名、电脑没启用时说原因、重试连上再退出；电脑那一页启用后出二维码"
+module = "scripts/flows/cc_remote_control.py"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "frontend/assistant/src/components/remote/confirm.tsx",
+  "frontend/assistant/src/components/remote/control-host.tsx",
+  "frontend/assistant/src/components/remote/control.tsx",
+  "frontend/assistant/src/components/remote/host-page.tsx",
+  "frontend/assistant/src/components/remote/naming.tsx",
+  "frontend/assistant/src/components/remote/on-demand.tsx",
+  "frontend/assistant/src/components/remote/phone-page.tsx",
+  "frontend/assistant/src/components/remote/qr-code.tsx",
+  "frontend/assistant/src/lib/remote.ts",
+  "apps/pearnly_core/pearnly_core/remote/*.py",
+]
+
+[[flow]]
+id = "cowork.cc.remote-control"
+title = "Cowork 版 CC 远程控制：扫码绑定、改名、电脑没启用时说原因、重试连上再退出；电脑那一页启用后出二维码"
+module = "scripts/flows/cc_remote_control.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "frontend/assistant/src/components/remote/confirm.tsx",
+  "frontend/assistant/src/components/remote/control-host.tsx",
+  "frontend/assistant/src/components/remote/control.tsx",
+  "frontend/assistant/src/components/remote/host-page.tsx",
+  "frontend/assistant/src/components/remote/naming.tsx",
+  "frontend/assistant/src/components/remote/on-demand.tsx",
+  "frontend/assistant/src/components/remote/phone-page.tsx",
+  "frontend/assistant/src/components/remote/qr-code.tsx",
+  "frontend/assistant/src/lib/remote.ts",
+  "apps/pearnly_core/pearnly_core/remote/*.py",
+  "apps/pearnly_cowork/pearnly_cowork/companion/remote.py",
+]

@@ -20,7 +20,8 @@ website_route_rules = [
 # 会话登记：每次登录后记一条，用于展示、审计与撤权。
 on_session_creation = "pearnly_core.sessions.register_session"
 # 退出登录：这次登录认领的手机 / 浏览器推送订阅一并删掉（不经这里结束的会话，发送前核对，见 assistant/push.py）。
-on_logout = "pearnly_core.assistant.push.forget_session"
+# 他正在进行的远程控制当场断开（remote/service.py）。
+on_logout = ["pearnly_core.assistant.push.forget_session", "pearnly_core.remote.service.signed_out"]
 
 # 统一登录入口：业务站点的 `/`、`/login`、`/app`、`/desk` 对未登录访客一律
 # 送去身份服务 —— 站点上没有业务账号的密码，用 Frappe 自带登录页必然失败。
@@ -198,7 +199,8 @@ doc_events = {
         "before_save": "pearnly_core.account.preferences.sync_profile_language",
         "onload": "pearnly_core.account.profile.load_details",
         "after_insert": "pearnly_core.workspace.apply_to_new_user",
-        "on_update": "pearnly_core.desk.permissions.sync_profile_share",
+        # 账号停用：断开他正在进行的远程控制、删掉他绑的手机（ADR-030）
+        "on_update": ["pearnly_core.desk.permissions.sync_profile_share", "pearnly_core.remote.service.user_changed"],
         # 产品站点：业务账号不许加 System Manager；本人保存个人页不能改自己的角色（`desk.permissions`）
         "validate": "pearnly_core.desk.permissions.guard_user_roles",
     },
@@ -209,7 +211,8 @@ doc_events = {
     },
     # CC 桌面版共用机器通道的四张表不许分享（ADR-025，`cc_desktop.documents`）
     "DocShare": {
-        "before_validate": "pearnly_core.cc_desktop.documents.reject_share",
+        "before_validate": ["pearnly_core.cc_desktop.documents.reject_share",
+                            "pearnly_core.remote.documents.reject_share"],
     },
 }
 # CC 桌面版共用机器通道的机器认证（ADR-025）：冒充 cmd=login 先拒；按令牌认电脑、切到签发人身份。
@@ -387,12 +390,14 @@ has_permission = {"User": "pearnly_core.desk.permissions.user_permission",
                   "Pearnly Export": "pearnly_core.exports.service.has_permission",
                   # CC 桌面版共用机器通道的四张表只经本域写，原生读写一律拒绝（ADR-025）
                   **{doctype: "pearnly_core.cc_desktop.documents.native_permission"
-                     for doctype in ("Pearnly CC Device", "Pearnly CC Book", "Pearnly CC Job", "Pearnly CC Request")}}
+                     for doctype in ("Pearnly CC Device", "Pearnly CC Book", "Pearnly CC Job", "Pearnly CC Request",
+                                     "Pearnly Remote Link", "Pearnly Remote Session", "Pearnly Remote Computer")}}
 permission_query_conditions = {"User": "pearnly_core.desk.permissions.user_query",
                                "Pearnly Export": "pearnly_core.exports.service.query_conditions",
                                **{doctype: "pearnly_core.cc_desktop.documents.native_query"
                                   for doctype in ("Pearnly CC Device", "Pearnly CC Book", "Pearnly CC Job",
-                                                  "Pearnly CC Request")}}
+                                                  "Pearnly CC Request", "Pearnly Remote Link",
+                                                  "Pearnly Remote Session", "Pearnly Remote Computer")}}
 
 # Native clear-cache must not discard still-active identity sessions/state.
 persistent_cache_keys = ["pearnly_oidc_session:*", "pearnly_oidc_state:*"]
@@ -417,7 +422,9 @@ scheduler_events = {"cron": {"* * * * *": ["pearnly_core.execution.work.sweep", 
                               # 对话已删、引擎那边还没删成的附件（assistant/engine_files.py）
                               "pearnly_core.assistant.engine_files.sweep",
                               # 用量明细满 13 个月并成按月汇总（ai_usage/retention.py，用户 12-27）
-                              "pearnly_core.ai_usage.retention.prune"]}
+                              "pearnly_core.ai_usage.retention.prune",
+                              # 远程控制的连接记录留 90 天（remote/service.py）
+                              "pearnly_core.remote.service.sweep"]}
 
 # 导出文件的下载响应不进缓存（与 Cowork 原件下载同一做法）；所有原生下载的中文 / 泰文文件名按 RFC 5987 写进响应头。
 after_request = ["pearnly_core.exports.service.protect_response", "pearnly_core.exports.service.encode_filename",

@@ -2256,3 +2256,14 @@ where = "LINE 富菜单右下第 6 格「使用手册」：Cowork 还没有教�
 parts = ["line", "line-menu-card", "line-tutorials"]
 tests = ["unit:tests/test_cowork_line_intake.py::test_the_user_manual_cell_stays_locked_until_cowork_has_videos", "unit:tests/test_cowork_line_intake.py::test_the_user_manual_opens_categories_then_videos_that_open_youtube_without_needing_intake", "unit:tests/test_cowork_line_intake.py::test_the_user_manual_without_videos_replies_the_menu_card", "unit:tests/test_line_tutorials.py", "unit:tests/test_line_menu_card.py"]
 group = "line.menu.manual"
+
+[[row]]
+id = "cowork.cc.view.remote"
+product = "Cowork"
+channel = "cc-chat"
+ends = ["desktop", "mobile"]
+kind = "cc-view"
+anchor = "ccview:cowork:remote"
+where = "CC 远程控制（ADR-030；配了中转才有入口）：电脑端启用、二维码、已绑定的手机、断开、解绑；手机端我的设备、扫码、进入桌面、文件、终端"
+tests = ["unit:tests/test_remote_control.py::test_one_connection_from_tap_to_picture", "unit:tests/test_remote_control.py::test_every_way_out_tells_the_computer"]
+group = "cc.view.remote"

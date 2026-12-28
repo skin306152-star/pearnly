@@ -2606,3 +2606,14 @@ tests = ["unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line
 group = "line.menu.manual"
 device_only = "要真 LINE 官方号的富菜单图与 LINE App 打开 YouTube；实验栈没有 LINE 频道"
 device = "在 testerp（ERP-TEST 官方号，三星 LINE，四种手机语言各看一眼）：点右下第 6 格 / 卡片第 6 行 / 打「6」→ 回一条文字「1 收款」+ 1 个快捷按钮（没有卡片）→ 点它回「1 / 2 / 3」三个视频主题 + 3 个快捷按钮 → 逐个点开核对是第 9 / 10 / 11 集；泰文标签没有半个字；收款答到一半点使用手册，两步后面都不接那一步、快捷按钮在最下面能点，打「เมนู」那一步照常重出"
+
+[[row]]
+id = "erp.cc.view.remote"
+product = "ERP"
+channel = "cc-chat"
+ends = ["desktop", "mobile"]
+kind = "cc-view"
+anchor = "ccview:erp:remote"
+where = "CC 远程控制（ADR-030；配了中转才有入口）：电脑端启用、二维码、已绑定的手机、断开、解绑；手机端我的设备、扫码、进入桌面、文件、终端"
+tests = ["unit:tests/test_remote_control.py::test_one_connection_from_tap_to_picture", "unit:tests/test_remote_control.py::test_every_way_out_tells_the_computer"]
+group = "cc.view.remote"

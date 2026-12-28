@@ -113,6 +113,7 @@ Bytes,จำนวนไบต์
 CC Desktop,CC เดสก์ท็อป
 CC Desktop authentication failed.,การยืนยันตัวตน CC เดสก์ท็อปไม่สำเร็จ
 CC Desktop not connected,CC เดสก์ท็อปยังไม่เชื่อมต่อ
+CC Version,เวอร์ชัน CC
 CC is not set up for this site yet.,ไซต์นี้ยังไม่ได้ตั้งค่า CC
 CC is only available on product sites.,CC ใช้ได้เฉพาะในไซต์ของผลิตภัณฑ์
 CC restarted,CC รีสตาร์ตแล้ว
@@ -194,6 +195,7 @@ Connect DMS to load the advisor list.,กรุณาเชื่อมต่อ
 Connect Local Express,เชื่อมต่อ Express ในเครื่อง
 Connect and save,เชื่อมต่อและบันทึก
 Connected,เชื่อมต่อแล้ว
+Connected At,เวลาที่เชื่อมต่อ
 Connected · {0},เชื่อมต่อแล้ว · {0}
 Connecting…,กำลังเชื่อมต่อ…
 Connection,การเชื่อมต่อ
@@ -316,6 +318,7 @@ Description,คำอธิบาย
 Device Digest,รหัสย่อเครื่อง
 Device Key,คีย์อุปกรณ์
 Device Secret,รหัสลับอุปกรณ์
+Direct KB,ข้อมูลเชื่อมต่อตรง (KB)
 Direction,ทิศทาง
 Direction must be inbound or outbound,ทิศทางเอกสารต้องเป็นซื้อหรือขายเท่านั้น
 Disable,ปิดใช้งาน
@@ -357,6 +360,7 @@ Enable,เปิดใช้งาน
 "Enable ""{0}""? A new bind code is needed to link LINE again.","ต้องการเปิดใช้งาน ""{0}"" ใช่หรือไม่ เมื่อเปิดใช้งานแล้ว ต้องสร้างรหัสผูกใหม่เพื่อเชื่อมต่อ LINE"
 Enabled,เปิดใช้งาน
 Enabled features,ฟังก์ชันที่เปิดใช้งาน
+End Reason,เหตุผลที่สิ้นสุด
 Ended the guided entry,จบการบันทึกแบบนำทางแล้ว
 Ending the guided entry,กำลังจบการบันทึกแบบนำทาง
 Endpoint,ปลายทางการเชื่อมต่อ
@@ -406,6 +410,7 @@ Failure Reason,สาเหตุที่ไม่สำเร็จ
 Failure reason,สาเหตุที่ล้มเหลว
 Failures,จำนวนที่ไม่สำเร็จ
 File,ไฟล์
+File Changes,การเปลี่ยนแปลงไฟล์
 File Key,คีย์ไฟล์
 File is empty,ไฟล์ว่างเปล่า
 File is larger than {0} MB,ไฟล์มีขนาดเกิน {0} MB
@@ -524,6 +529,8 @@ Line No,ลำดับบรรทัด
 Line items,รายการ
 Lines,รายการ
 Linked,ผูกแล้ว
+Linked At,เวลาที่ผูก
+Linked Phone,โทรศัพท์ที่ผูกไว้
 Loading advisors…,กำลังโหลดรายชื่อที่ปรึกษา…
 Loading…,กำลังโหลด…
 Local Account,บัญชีในเครื่อง
@@ -792,6 +799,7 @@ Reference Name,เอกสารธุรกิจ
 Refresh,รีเฟรช
 Regenerate,สร้างใหม่
 Rejected,ถูกปฏิเสธ
+Relayed KB,ข้อมูลผ่านตัวกลาง (KB)
 Reload advisors,โหลดรายชื่อที่ปรึกษาใหม่
 Remembered,ที่จำไว้
 Remote Address,ที่อยู่ปลายทาง
@@ -924,6 +932,7 @@ Supplier Code,รหัสผู้จำหน่าย
 Supplier Tax ID,เลขประจำตัวผู้เสียภาษีของผู้จำหน่าย
 Supplier name,ชื่อผู้จำหน่าย
 Suppliers,ผู้จำหน่าย
+Switches To Direct,จำนวนครั้งที่เปลี่ยนเป็นเชื่อมต่อตรง
 System Type,ประเภทระบบ
 System URL,ที่อยู่ระบบ
 System URL is not filled in,ต้องระบุที่อยู่ระบบ
@@ -951,6 +960,7 @@ The FX rate must be greater than 0,อัตราแลกเปลี่ยน
 The ID token has no sub,ID token ไม่มี sub
 The LINE channel is not configured for this account,บัญชีนี้ยังไม่ได้ตั้งค่าช่องทาง LINE
 The OCR service returned HTTP {0}: {1},บริการ OCR ตอบกลับ HTTP {0}: {1}
+The QR code has expired. Refresh it on the computer and scan again.,คิวอาร์โค้ดหมดอายุแล้ว กรุณารีเฟรชบนคอมพิวเตอร์แล้วสแกนใหม่
 The account is disabled,บัญชีถูกปิดใช้งาน
 The account of payment method {0} has changed in Express. Submit again,บัญชีของวิธีชำระเงิน {0} ใน Express มีการเปลี่ยนแปลง กรุณาส่งใหม่อีกครั้ง
 The account was created but no id came back,สร้างบัญชีแล้วแต่ไม่ได้ id กลับมา
@@ -964,6 +974,7 @@ The buyer is not this company. Select whether to claim input VAT or record it as
 "The camera could not start. Try again, or enter the code.",ไม่สามารถเปิดกล้องได้ กรุณาลองอีกครั้ง หรือป้อนรหัสด้วยตนเอง
 The camera is being used by another app. Close that app and try again.,กล้องกำลังถูกใช้งานโดยแอปอื่น กรุณาปิดแอปนั้นแล้วลองอีกครั้ง
 The chosen account {0} cannot be posted in Express. Choose another account,บัญชีที่เลือก {0} บันทึกใน Express ไม่ได้ กรุณาเลือกบัญชีอื่น
+The code is incorrect or has expired. Check the code shown on the computer.,รหัสไม่ถูกต้องหรือหมดอายุแล้ว กรุณาตรวจสอบรหัสที่แสดงบนคอมพิวเตอร์
 The company has changed. Export the file again.,บริษัทมีการเปลี่ยนแปลง กรุณาส่งออกใหม่
 The control plane is not affected,คอนโทรลเพลนไม่ได้รับผลกระทบ
 The current password is wrong,รหัสผ่านปัจจุบันไม่ถูกต้อง
@@ -992,6 +1003,7 @@ The push channel must be companion or cloud,ช่องทางส่งต้
 The recognition queue is full. Please try again later.,คิวการอ่านเต็ม กรุณาลองใหม่ภายหลัง
 The recognition result is not confirmed yet. Refresh later to check.,ยังไม่ยืนยันผลการอ่าน กรุณารีเฟรชภายหลัง
 The record changed. Reload it before saving.,รายการมีการเปลี่ยนแปลง กรุณาโหลดใหม่ก่อนบันทึก
+The remote control request is invalid.,คำขอควบคุมระยะไกลไม่ถูกต้อง
 The result of each push,ผลลัพธ์ของการส่งแต่ละครั้ง
 The service account could not exchange its token: {0},บัญชีบริการแลกโทเคนไม่สำเร็จ: {0}
 The subscription could not be activated,ไม่สามารถเปิดใช้แพ็กเกจได้
@@ -1021,6 +1033,7 @@ This advisor is no longer in the current DMS list. Please select again.,ไม�
 This attachment is not in this conversation.,ไฟล์แนบนี้ไม่ได้อยู่ในการสนทนานี้
 "This browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.",เบราว์เซอร์นี้ใช้กล้องไม่ได้ กรุณาเปิดหน้านี้ใน Chrome หรือ Safari หรือป้อนรหัสด้วยตนเอง
 This company’s LINE official account is not configured yet.,บริษัทยังไม่ได้ตั้งค่าบัญชี LINE ทางการ
+This computer is not connected to CC.,คอมพิวเตอร์เครื่องนี้ยังไม่ได้เชื่อมต่อกับ CC
 This connection has no username and password yet.,การเชื่อมต่อนี้ยังไม่มีชื่อผู้ใช้และรหัสผ่าน
 This conversation could not be changed; please try again,แก้ไขบทสนทนาไม่สำเร็จ กรุณาลองใหม่
 This credit purchase has service lines. Select accrual or cash basis for service VAT.,ใบซื้อเชื่อนี้มีรายการบริการ กรุณาเลือกภาษีบริการตามเกณฑ์สิทธิหรือเกณฑ์เงินสด
@@ -1070,6 +1083,7 @@ To confirm,รอยืนยัน
 To verify,รอตรวจทาน
 Today,วันนี้
 Token Last 4,4 ตัวท้ายของคีย์
+Too many incorrect codes. Try again in 5 minutes.,ป้อนรหัสผิดหลายครั้งเกินไป กรุณาลองใหม่ใน 5 นาที
 Too many rows,จำนวนแถวเกินกำหนด
 Tool,เครื่องมือ
 Tool Input,ข้อมูลที่ส่งให้เครื่องมือ
@@ -1884,6 +1898,11 @@ push.cost_not_recalculated,ต้นทุนของ {0} ตั้งแต่
 push.cost_recalculated,คำนวณต้นทุนเอกสารเดิม {0} ใบใหม่ตามวิธีของ Express: {1}
 push.ref_written,เลขที่เอกสาร {0} ยาวเกินช่องของ Express เลขที่ที่บันทึก: {1}
 receivable,ลูกหนี้
+remote.code_invalid,รหัสไม่ถูกต้องหรือหมดอายุแล้ว กรุณาตรวจสอบรหัสที่แสดงบนคอมพิวเตอร์
+remote.code_wait,ป้อนรหัสผิดหลายครั้งเกินไป กรุณาลองใหม่ใน 5 นาที
+remote.invalid,คำขอควบคุมระยะไกลไม่ถูกต้อง
+remote.not_connected,คอมพิวเตอร์เครื่องนี้ยังไม่ได้เชื่อมต่อกับ CC
+remote.ticket_invalid,คิวอาร์โค้ดหมดอายุแล้ว กรุณารีเฟรชบนคอมพิวเตอร์แล้วสแกนใหม่
 roster.add,เพิ่มพนักงาน
 roster.addHint,กรอกชื่อที่แสดง บัญชีและรหัสผ่าน DMS ของพนักงานรายนี้ แล้วสร้างรหัสผูกแยกแต่ละรายหลังบันทึก
 roster.advisor.auto,อัตโนมัติ (ตามบัญชี DMS)

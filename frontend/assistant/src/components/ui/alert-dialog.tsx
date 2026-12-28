@@ -53,7 +53,7 @@ function AlertDialogContent({
         data-slot="alert-dialog-content"
         data-size={size}
         className={cn(
-          "cc-dialog cc-pop cc-ui-alert-dialog-content group/alert-dialog-content fixed top-1/2 left-1/2 grid w-full -translate-x-1/2 -translate-y-1/2 outline-none",
+          "cc-dialog cc-pop cc-ui-alert-dialog-content group/alert-dialog-content fixed top-1/2 left-1/2 grid -translate-x-1/2 -translate-y-1/2 outline-none",
           className
         )}
         {...props}

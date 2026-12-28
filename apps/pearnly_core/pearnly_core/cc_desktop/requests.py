@@ -84,8 +84,8 @@ def waiting(kind, book_key, actor=None, params=None):
 
 
 def _kinds():
-    """本站点的电脑能做的种类：产品声明的，加上取日志（共用层自己的，不随产品，NLT #9）。"""
-    return [*products.kinds(), *contracts.LOG_KINDS]
+    """本站点的电脑能做的种类：产品声明的，加上共用层自己的（取日志 NLT #9、远程控制 ADR-030，不随产品）。"""
+    return [*products.kinds(), *contracts.OWN_RULE_KINDS]
 
 
 def _candidates(kind, book_key, actor, peers=None):
@@ -115,7 +115,7 @@ def create(kind, request_key, params, *, book_key="", actor, target_device="", t
     if peek.active():
         # CC 引导卡「只看」那一次（`write_precheck.peek`）：不建请求、不叫醒电脑（调用方照「在读」判，正式出卡那次照旧会请）
         return {"request": "", "status": "requested"}
-    if kind in contracts.LOG_KINDS:
+    if kind in contracts.OWN_RULE_KINDS:
         target_device, book_key = contracts.target(kind, target_device, "")
         if not target_device:
             frappe.throw(_("cc_desktop.request_invalid"))
@@ -263,10 +263,10 @@ def lease_next(context, body):
     _expire(moment)
     if not kinds:
         return {"request": None}
-    aimed = _lease_aimed(context, wanted, [kind for kind in kinds if kind in contracts.LOG_KINDS], moment)
+    aimed = _lease_aimed(context, wanted, [kind for kind in kinds if kind in contracts.OWN_RULE_KINDS], moment)
     if aimed:
         return aimed
-    kinds = [kind for kind in kinds if kind not in contracts.LOG_KINDS]
+    kinds = [kind for kind in kinds if kind not in contracts.OWN_RULE_KINDS]
     if not kinds:
         return {"request": None}
     reach = books.readable(context.device)
@@ -333,9 +333,11 @@ def _admin(user) -> bool:
 
 
 def _lease_aimed(context, wanted, kinds, moment):
-    """定向给这台电脑的请求（取日志）：不看账套、不看发起人在哪台登录过，只给 ``target_device`` 这台。"""
+    """定向给这台电脑的请求（取日志、远程控制）：不看账套、不看发起人在哪台登录过，只给 ``target_device`` 这台。"""
     if not kinds:
         return None
+    from pearnly_core.remote import access as remote_access
+
     marks = ", ".join(["%s"] * len(kinds))
     rows = frappe.db.sql(f"""SELECT name FROM `tab{REQUEST}` WHERE status = 'requested' AND kind IN ({marks})
         AND target_device = %s ORDER BY requested_at, name LIMIT {LEASE_SCAN}""", (*kinds, context.device), as_dict=True)
@@ -343,7 +345,9 @@ def _lease_aimed(context, wanted, kinds, moment):
         doc = frappe.get_doc(REQUEST, candidate.name, for_update=True)  # loop-query: 一般只有一件，最多 LEASE_SCAN
         if doc.status != "requested":
             continue
-        if not _admin(doc.actor):  # 建好之后发起人被取消管理员：不交（同 Cowork 那条通道）
+        # 建好之后发起人被取消管理员、或手机已解绑：不交（同 Cowork 那条通道）
+        if not (remote_access.ready(doc.actor, doc.target_device, _params_of(doc.params), moment)  # loop-query: 同上
+                if doc.kind in contracts.REMOTE_KINDS else _admin(doc.actor)):
             _close(doc, "failed", "actor_not_allowed", moment)
             continue
         handle, seconds = _lease(doc, context, wanted, moment)

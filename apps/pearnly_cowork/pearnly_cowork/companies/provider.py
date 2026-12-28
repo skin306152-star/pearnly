@@ -37,8 +37,10 @@ def connect() -> dict:
     """设置 → 连接最上面的 MR.ERP 一行（11-07）：Cowork 的 MR.ERP 主连接接口（`connections.api`，谁能改网址、授权由它判）；
     下面的电脑列表（`computers`，页面按声明出，欠账 B50）。"""
     from pearnly_core.cc_desktop import log_access
+    from pearnly_core.remote import access as remote_access
 
-    found = {"mrerp": "pearnly_cowork.connections.api.", "computers": "pearnly_cowork.folder_intake.api.computers"}
+    found = {"mrerp": "pearnly_cowork.connections.api.", "computers": "pearnly_cowork.folder_intake.api.computers",
+             **remote_access.declared()}  # 远程控制（ADR-030）
     # 电脑那一行「···」→「取日志」（NLT #9）：只给管理员（接口在服务端同样核）
     if log_access.is_admin():
         found["logs"] = "pearnly_cowork.folder_intake.logs_api."
