@@ -64,6 +64,7 @@ for at, tax in enumerate(taxes[:2]):
                                      "ap_acc": "21-01-01-00", "vat_input_acc": "11-06-01-00"}}, "catalog": {{"isacc_candidates": []}}}}}})
 real = key_of(tag, 0, "real")
 choices.remember(made[0], choices.ACCOUNT_SET, "year:" + YEAR + "-01-01", real, "S")   # 第一家人选过真账，第二家从没选过
+choices.remember(made[0], "account", "purchase|" + taxes[2] + "|flowaway", "51-03-00-00", "x")       # 老供应商：费用科目早选过，不因别的题停下
 # 晚上：真账那本不在名单里
 frappe.db.delete(documents.BOOK, {{"book_key": real}})
 frappe.db.commit()
