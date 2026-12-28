@@ -564,10 +564,10 @@ def assume_on(company, doc, answers) -> tuple:
             chosen["warehouse"] = value
             taken.add((kind, where))
         elif kind == "party" and tail == ":customer":
-            book = line_items._book(doc, face) if value.startswith(walk_in.PREFIX) else None
-            cash = walk_in.picked(value, book)
+            book = line_items._book(doc, face) if value.startswith(walk_in.PREFIX) else None  # loop-query: 一张收单只有一道客户题
+            cash = walk_in.picked(value, book)  # loop-query: 同上
             if cash:
-                value, doc.assumed_customer = walk_in.assumed(company, cash, book)
+                value, doc.assumed_customer = walk_in.assumed(company, cash, book)  # loop-query: 同上
             elif not _own_customer(company, value):
                 continue
             doc.party = value

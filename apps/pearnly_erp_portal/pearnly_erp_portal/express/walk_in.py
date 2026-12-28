@@ -151,11 +151,11 @@ def _claim_and_commit(doc, results) -> None:
 
     frappe.db.commit()
     for result in results:
-        book = line_items._book(doc, result)
-        code = picked(doc.party, book)
+        book = line_items._book(doc, result)  # loop-query: 一个文件里几张票，一般同一本账套
+        code = picked(doc.party, book)  # loop-query: 同上
         values = _values(doc.company, book, code) if code else None
         if values:
-            masters.claim(masters.CUSTOMER, doc.company, book, values)  # loop-query: 一个文件里几张票，一般同一本账套
+            masters.claim(masters.CUSTOMER, doc.company, book, values)  # loop-query: 同上
     frappe.db.commit()
 
 
