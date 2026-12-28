@@ -214,7 +214,8 @@ def test_a_finished_write_is_read_back_again_once_express_lets_go_instead_of_bei
     """12-28 真机：刚写完人就按了重算，读回查不到就去撤，撤到一半也被挡住，账套里剩半张单。拿掉就红。"""
     W, rec, verify, looks = _written_then_held(screen, real_book, monkeypatch, closes_after=5)
     W.commit(rec, verify=verify)
-    assert looks == [0, 5] and _live(real_book) == ["HS0000001", "HS0000004"]
+    assert looks == [0, 6] and _live(real_book) == ["HS0000001", "HS0000004"]   # 连着两次没被占才算放开
+    assert not W.take_unread()
 
 
 def test_a_write_that_is_wrong_is_still_undone_after_express_lets_go(screen, real_book, monkeypatch):
@@ -224,8 +225,92 @@ def test_a_write_that_is_wrong_is_still_undone_after_express_lets_go(screen, rea
     assert failed.value.undone is True and _live(real_book) == ["HS0000001"]
 
 
-def test_a_write_express_keeps_held_is_left_whole_and_not_half_undone(screen, real_book, monkeypatch):
+def test_a_write_express_keeps_held_stands_and_is_handed_to_a_person(screen, real_book, monkeypatch):
+    """等满还没放开：单作数、标要人核对；不留撤销日志，否则下次启动会把人已经看到的单悄悄撤掉（独立审查 12-28）。"""
     W, rec, verify, looks = _written_then_held(screen, real_book, monkeypatch, closes_after=10 ** 6)
-    with pytest.raises(ValueError) as failed:
-        W.commit(rec, verify=verify)
-    assert failed.value.undone is False and looks == [0] and _live(real_book) == ["HS0000001", "HS0000004"]
+    applied = W.commit(rec, verify=verify)
+    assert looks == [0] and _live(real_book) == ["HS0000001", "HS0000004"]
+    assert W.take_unread() and not W.take_unread() and applied._undo is None
+
+
+def test_express_taking_the_tables_a_second_time_is_waited_out_too(screen, real_book, monkeypatch):
+    W, rec, verify, looks = _written_then_held(screen, real_book, monkeypatch, closes_after=5)
+    again = []
+
+    def twice(applied):
+        verify(applied)
+        if not again:
+            again.append(1)
+            screen.append(RECALC)
+            raise ValueError("held once more")
+
+    W.commit(rec, verify=twice)
+    assert len(looks) == 3 and _live(real_book) == ["HS0000001", "HS0000004"]
+
+
+def test_a_number_taken_by_someone_else_is_not_left_standing(screen, real_book, monkeypatch):
+    W, rec, verify, _looks = _written_then_held(screen, real_book, monkeypatch, closes_after=5)
+
+    def taken(applied):
+        try:
+            verify(applied)
+        except ValueError as error:
+            raise W.Conflict(str(error)) from error
+        raise W.Conflict("the number is used twice")
+
+    with pytest.raises(W.Conflict):
+        W.commit(rec, verify=taken)
+    assert _live(real_book) == ["HS0000001"]
+
+
+def test_figures_express_recalculated_after_us_are_not_our_mistake(screen, real_book, monkeypatch):
+    """放开后结存、批次与我们写的不同：它重算过，以它的为准，不撤；没被占过的照旧算不对。"""
+    from companion import shared_write as W, stock_location as L
+
+    waited = [0]
+    monkeypatch.setattr(W.time, "sleep", lambda seconds: (waited.__setitem__(0, waited[0] + seconds), screen.clear()))
+    monkeypatch.setattr(W.time, "monotonic", lambda: float(waited[0]))
+    t = dbf.Table(str(real_book / "STLOC.DBF"), "STKCOD C(20); LOCCOD C(4); LOCBAL N(14,2)", dbf_type="vfp", codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    t.append({"STKCOD": "A", "LOCCOD": "01", "LOCBAL": 7.0})
+    t.close()
+
+    def verify(_applied, seen=[0]):
+        seen[0] += 1
+        if held and seen[0] == 1:
+            screen.append(RECALC)
+            raise ValueError("held")
+        L.verify(real_book, {("A", "01"): {"LOCBAL": 9.0}})
+
+    for held in (True, False):
+        rec = W.Recorder(real_book)
+        rec.append("STCRD", {"DOCNUM": f"HS000001{int(held)}"})
+        if held:
+            W.commit(rec, verify=verify)
+        else:
+            with pytest.raises(L.LocationVerifyError):
+                W.commit(rec, verify=lambda a: L.verify(real_book, {("A", "01"): {"LOCBAL": 9.0}}))
+    assert _live(real_book) == ["HS0000001", "HS0000011"]
+
+
+def test_a_write_cut_off_half_way_by_express_is_undone_to_the_end_once_it_lets_go(real_book, monkeypatch, tmp_path):
+    from companion import shared_write as W
+
+    settled = []
+    folder = tmp_path / "pearnly-apply-x"
+    folder.mkdir()
+
+    def cut(_dir, _ops):
+        error = W.ApplyError("STCRD is held", undone=False)
+        error.folder = folder
+        W._kept.add(str(folder))
+        raise error
+
+    monkeypatch.setattr(W, "apply", cut)
+    monkeypatch.setattr(W.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(W, "_settle", lambda where, book: settled.append((where, str(where) in W._kept)) or "")
+    rec = W.Recorder(real_book)
+    rec.append("STCRD", {"DOCNUM": "HS0000005"})
+    with pytest.raises(W.ApplyError) as failed:
+        W.commit(rec)
+    assert failed.value.undone is True and settled == [(folder, False)]

@@ -787,7 +787,7 @@ def test_a_receipt_that_collided_and_was_undone_still_schedules_a_repair(acct, m
 @pytest.mark.parametrize("closes_after, right, ok", [(5, True, True), (5, False, False), (10 ** 6, True, None)],
                          ids=["lets go", "lets go but wrong", "never lets go"])
 def test_a_receipt_express_holds_right_after_the_write_is_never_half_undone(acct, monkeypatch, closes_after, right, ok):
-    """刚写完人就按了重算（12-28 真机，采购那条路）：等 Express 放开再读回；真不对才撤干净；一直不放就整张留着、转人工。拿掉就红。"""
+    """刚写完人就按了重算（12-28 真机，采购那条路）：等 Express 放开再读回；真不对才撤干净；一直不放就单作数、标要人核对。拿掉就红。"""
     from companion import express_busy, shared_write as W
 
     before, titles, waited, looks = _live(acct), [], [0], []
@@ -807,11 +807,8 @@ def test_a_receipt_express_holds_right_after_the_write_is_never_half_undone(acct
     monkeypatch.setattr(R, "_verify", verify)
     res = _write(acct, _payload())
     if ok:
-        assert res.ok and looks == [0, 5]
+        assert res.ok and looks == [0, 6] and not W.take_unread()
     elif ok is False:
         assert res.error_code == "READBACK_VERIFY_FAILED" and _live(acct) == before
     else:
-        assert not res.ok and res.error_code == "WRITE_UNDO_INCOMPLETE" and looks == [0]
-        monkeypatch.setattr(R, "_verify", real)
-        whole = _live(acct)
-        assert whole != before and all(len(whole[name]) >= len(before[name]) for name in before)
+        assert res.ok and res.docnum and looks == [0] and W.take_unread() and _live(acct) != before

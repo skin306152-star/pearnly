@@ -16,7 +16,7 @@ from typing import Callable, Optional
 
 from .config import CompanionConfig
 from .logger import activity, get_logger
-from . import account_rules, away, cdx_reindex, device_link, glbal_mark, new_masters, projection_refresh, ref_numbers, shared_write, task_journal, writer_id
+from . import account_rules, away, cdx_reindex, device_link, glbal_mark, new_masters, projection_refresh, ref_numbers, shared_write, task_journal, write_verify, writer_id
 from .write_retry import held_tables, held_text, quick_retry as _quick_retry
 from .queue_client import QueueClient, QueueClientConfig
 
@@ -508,7 +508,11 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
                 # 认不清、撤不掉的这一次不写，按「结果不明」交回。所有直写入口共用这一处
                 done, left = shared_write.settle_task(task_journal.key_of(task), st.account_dir)
             if done is None and left is None:
+                shared_write.take_unread()
                 res, glbal_unmarked = _quick_retry(write_once, task.id)
+                if shared_write.take_unread() and res.ok:   # 写进去了，但 Express 一直占着、没核成：标「要人核对」，不说成全对
+                    seen = res.verify or {}
+                    res.verify = write_verify.result(["unreadable", *(seen.get("fields") or ())], seen.get("party"))
                 if res.ok and task_journal.written(task_journal.key_of(task)) is None:
                     task_journal.remember(task_journal.key_of(task), {"docnum": res.docnum, "line_modes": res.line_modes})
     except task_journal.Unreadable:

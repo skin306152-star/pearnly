@@ -884,6 +884,8 @@ def verify(account_dir, expected: Dict[Key, dict]) -> List[str]:
             if moved and W.moved_after_us(stock_location.TABLE, rows.get(key), name, value) \
                     and stock_location.explained_by_others(account_dir, key, name, value, have):
                 continue
+            if moved and W.express_took_over():   # 我们写完后 Express 重算过：以它算的为准（同 stock_location.verify）
+                continue
             if isinstance(value, float):
                 if abs(_dec(have) - _dec(value)) > Decimal("0.000001"):
                     problems.append(f"STLOC {key} {name} {have!r} != {value!r}")

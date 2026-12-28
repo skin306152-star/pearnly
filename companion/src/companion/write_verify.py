@@ -35,7 +35,8 @@ from .logger import get_logger
 
 log = get_logger(__name__)
 
-HELD_SECONDS, HELD_POLL_SECONDS = 60.0, 1.0   # 被 Express 占着时最多等这么久、隔多久看一次：重算一件货一两秒，画面多半随手就关
+# 被 Express 占着时最多等这么久、隔多久看一次。这时账套锁还拿着，前面读回可能已经等过 45 秒（``shared_write.HELD_SECONDS``），不能再等太久
+HELD_SECONDS, HELD_POLL_SECONDS = 20.0, 1.0
 STATE_OK = "ok"
 STATE_MISMATCH = "mismatch"
 # 回执里 fields 的取值（服务端白名单同一组，见 apps/pearnly_cowork/.../push/express/written_check.py `COMPANION_FIELDS`，

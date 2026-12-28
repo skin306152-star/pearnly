@@ -534,6 +534,7 @@ def _record_sale(account_dir, entry, payload, docdate_be, docdat, vatprd, base, 
         verify_locations(account_dir, stloc_expected)
         verify_chains(account_dir, chain_expected)
         check_remarks(account_dir, docnum, remarks)
+        pos_differ.clear()   # 读回可能跑第二遍（shared_write.read_back）：上一遍比出来的不算
         if vouchers:
             pos_differ.extend(pos_journal.verify(account_dir, vouchers, cash_acc, journal_since, docdat=docdat,
                                                  rows=written))

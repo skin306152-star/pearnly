@@ -382,6 +382,9 @@ def verify(account_dir, expected: Dict[tuple, dict]) -> None:
             if not same and got is not None and W.moved_after_us(TABLE, rows.get(key), name, want) \
                     and explained_by_others(account_dir, key, name, want, have):
                 continue
+            if not same and got is not None and W.express_took_over():   # 我们写完后 Express 重算过：以它算的为准
+                log.warning("STLOC %s@%s %s is %r after Express took over, written %r", key[0], key[1], name, have, want)
+                continue
             if not same:
                 raise LocationVerifyError(
                     f"STLOC {key[0]}@{key[1]} {name} {have!r} != {want!r}",

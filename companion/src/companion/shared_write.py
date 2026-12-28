@@ -156,6 +156,7 @@ class ApplyError(Exception):
         super().__init__(message)
         self.undone = undone
         self.timeout = timeout
+        self.folder: Optional[Path] = None   # 没撤干净的写入目录：表放开后接着撤（:func:`finish_undo`）
 
 
 @dataclass
@@ -167,6 +168,7 @@ class Applied:
     seconds: float = 0.0
     _undo: Optional[object] = None
     _cleanup: Optional[object] = None
+    folder: Optional[Path] = None   # 这次的写入目录（runner）；开发回落没有
     notes: Dict[str, List[str]] = field(default_factory=dict)   # :func:`commit` 写后核对的结果（例：``express_unbalanced``）
     swapped: Dict[Tuple[str, int], Dict[str, Value]] = field(default_factory=dict)   # 本批写过的 (表, 行号) → {栏: 写入的值}（比对后改 + 追加 + 回报）
     # runner 回报的锁内结果：按增量加 / 取较晚的栏实际写下（或留下）的值，(表, 行号) → {栏: 值}；读回的期望值取这个（:func:`reported`）
@@ -421,9 +423,11 @@ def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
 
         result._undo = rollback
         result._cleanup = lambda: _commit_folder(folder)
+        result.folder = folder
         return result
     except ApplyError as exc:
         if not exc.undone:
+            exc.folder = folder
             _keep(folder)
             done = True
         raise
@@ -1980,54 +1984,107 @@ def own_and_tail(table, name: str, field: str, value: str) -> Optional[list]:
     return out
 
 
-HELD_SECONDS, HELD_POLL_SECONDS = 45.0, 1.0   # 刚写完就被 Express 独占时最多等这么久再读回（写账件的租约 120 秒，写一张十几秒）
+HELD_SECONDS, HELD_POLL_SECONDS = 45.0, 1.0   # 刚写完就被 Express 独占时最多等这么久（写账件的租约 120 秒，写一张十几秒）
+SETTLE_SECONDS = 2.0   # 读回不对、又看不出谁占着时，隔这么久再读一次才下结论
+FREE_LOOKS = 2         # 连着这么多次都没被占才算放开：重算是逐张占的，两张之间有空档
+_took_over: contextvars.ContextVar[bool] = contextvars.ContextVar("shared_write_express_took_over", default=False)
+_unread = threading.local()
 
 
-def _until_free(account_dir, names) -> bool:
-    """等这几张表不再被 Express 独占、重算这类画面也关了；等满 :data:`HELD_SECONDS` 还没有就回 False。"""
+def _until_free(account_dir, names, end: float) -> bool:
+    """等这几张表不再被 Express 独占、重算这类画面也关了；到 ``end``（monotonic）还没有就回 False。只看给的这几张，不把整组逐张试开。"""
     from . import account_lock, express_busy
 
     express_busy.forgive()   # 之前被拦过的读不算数：单已经写进去，这里只看表放没放开
-    end = time.monotonic() + HELD_SECONDS
+    clear = 0
     while time.monotonic() < end:
         time.sleep(HELD_POLL_SECONDS)
-        if not account_lock.exclusive_tables(account_dir, names):
+        clear = 0 if account_lock.exclusive_tables(account_dir, names) else clear + 1
+        if clear >= FREE_LOOKS:
             return True
     return False
 
 
-def read_back(account_dir, names, check: Callable[[], None]) -> None:
-    """单已经落盘，跑一遍读回核对 ``check``（不对就抛）。所有直写路径（:func:`commit`、收款 ``dbf_receipt``）共用。
+def read_back(account_dir, names, check: Callable[[], None]) -> bool:
+    """单已经落盘（写入程序锁着表写完、报了成功），跑一遍读回核对 ``check``（不对就抛）。所有直写路径（:func:`commit`、收款
+    ``dbf_receipt``）共用。回 True = 核过、对；抛错 = 不对，调用方撤；回 False = 一直核不了，单作数、要人核对。
 
     写完的那一刻人在 Express 里按下重算结存这类，表被它独占：读不到、按索引也查不到，不是没写好；这时去撤，撤到一半也被它挡住，
-    账套里就剩半张单（12-28 真机 RR691203-001）。所以读回失败时先看表是不是正被占着，是就等它放开再读一遍，读回真不对的照旧抛、
-    由调用方撤。等满 :data:`HELD_SECONDS` 还没放开的，抛的错带 ``still_held``：不去撤（:func:`undo_unless_held`）。"""
+    账套里就剩半张单（12-28 真机 RR691203-001）。它重算过之后再撤，按增量减回去的货值也对不上。所以：
+
+    - 读回失败先看表是不是正被占着。没占着：隔 :data:`SETTLE_SECONDS` 再读一次（别的电脑重算是逐张占的，刚好放开那张时看不出），
+      仍不对才算不对；
+    - 占着：等它放开再读，几次加起来最多 :data:`HELD_SECONDS`。Express 重算过之后，结存与批次的数以它的为准，不当成我们写错
+      （:func:`express_took_over`）；单本身不对、撞号的照旧抛；
+    - 等满还没放开：回 False。单留着作数，不留撤销日志——留着的话下次启动会把人已经看到、可能已经在用的单悄悄撤掉。撞了号的不能
+      留，照抛。"""
     from . import account_lock, express_busy
 
-    def once():
+    def once() -> None:
         with express_busy.finishing():   # 已经写进去了：读回这一段不因为重算画面让开（让开 = 撤掉写好的单，D-145 审查）
             check()
 
+    end = time.monotonic() + HELD_SECONDS
+    settled = False
+    token = _took_over.set(False)
     try:
-        once()
-        return
-    except Exception as exc:  # noqa: BLE001
-        if not account_lock.exclusive_tables(account_dir, names):
-            raise
-        log.warning("[shared-write] Express holds the tables right after the write, waiting to read back: %s", exc)
-        if not _until_free(account_dir, names):
-            exc.still_held = True
-            raise
-    once()
+        while True:
+            try:
+                once()
+                return True
+            except Exception as exc:  # noqa: BLE001
+                taken = account_lock.exclusive_tables(account_dir, names)
+                if not taken:
+                    if settled:
+                        raise
+                    settled = True
+                    time.sleep(SETTLE_SECONDS)
+                    continue
+                log.warning("[shared-write] Express holds %s right after the write, waiting to read back: %s", ",".join(taken), exc)
+                _took_over.set(True)
+                settled = True
+                if not _until_free(account_dir, taken, end):
+                    if isinstance(exc, Conflict):
+                        raise
+                    log.error("[shared-write] Express did not let go in time; the document stands and has to be checked by a person")
+                    _unread.flag = True
+                    return False
+    finally:
+        _took_over.reset(token)
 
 
-def undo_unless_held(applied: Applied, exc: BaseException) -> bool:
-    """读回失败后撤回，回撤干净没有。表一直没放开的（:func:`read_back`）不撤：撤不完整只会留下半张；单完整留着，撤销日志留给下次
-    启动或写下一张之前（:func:`recover_leftovers`），这一次按没撤干净转人工。"""
-    if getattr(exc, "still_held", False):
-        log.error("[shared-write] Express still holds the tables, the document is left whole and its undo log is kept")
+def express_took_over() -> bool:
+    """读回期间：我们写完之后 Express 独占过这些表（重算结存这类）。它重算出来的结存、批次、成本以它的为准，与我们写的不同不算写错。"""
+    return _took_over.get()
+
+
+def take_unread() -> bool:
+    """这条线程上一次写入有没有没核成的（:func:`read_back` 回 False），取走就清掉。写账线据此在回执里标「要人核对」。"""
+    flag, _unread.flag = getattr(_unread, "flag", False), False
+    return flag
+
+
+def finish_undo(account_dir, names, folder: Optional[Path]) -> bool:
+    """没撤干净的写入（落盘或撤回途中被 Express 独占挡住）：等表放开，按收窄过的撤销日志把剩下的撤完。撤净回 True；等不到、目录不在
+    （开发回落）、认不清的回 False，照旧转人工、留给下次启动。"""
+    if folder is None or not _until_free(account_dir, names, time.monotonic() + HELD_SECONDS):
         return False
-    return applied.rollback()
+    _kept.discard(str(folder))
+    try:
+        why = _settle(Path(folder), Path(account_dir))
+    except Exception:   # noqa: BLE001
+        log.exception("[shared-write] could not finish the undo in %s", folder)
+        why = WHY_UNDO
+    if why:
+        _kept.add(str(folder))
+        return False
+    log.warning("[shared-write] the undo was finished once Express let go (%s)", Path(folder).name)
+    return True
+
+
+def undo(applied: Applied, account_dir, names) -> bool:
+    """读回不对：撤回；撤到一半被挡住的等放开再撤完。回撤干净没有。"""
+    return applied.rollback() or finish_undo(account_dir, names, applied.folder)
 
 
 def commit(rec: Recorder, *, verify=None) -> Applied:
@@ -2050,6 +2107,8 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     try:
         applied = apply(rec.account_dir, ops)
     except (Conflict, ApplyError) as exc:
+        if getattr(exc, "undone", True) is False and not exc.timeout and finish_undo(rec.account_dir, tables(ops), exc.folder):
+            exc.undone = True   # 落盘途中被独占、自己又没撤干净的：表放开后撤完了，按已撤回报
         if not isinstance(exc, RunnerMissing) and getattr(exc, "undone", True):
             repair_after_undo(rec.account_dir, repair_since)
         raise
@@ -2066,7 +2125,7 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     try:
         read_back(rec.account_dir, tables(ops), check)
     except Exception as exc:
-        undone = undo_unless_held(applied, exc)
+        undone = undo(applied, rec.account_dir, tables(ops))
         if not undone:
             log.error("[shared-write] readback failed and the undo did not finish")
         else:
