@@ -258,6 +258,28 @@ class Heic(unittest.TestCase):
         service = (ROOT / "apps/pearnly_cowork/pearnly_cowork/files/service.py").read_text()
         self.assertIn("heic.true_name(filename, local_file.head(content, 16))", service.split("def _heic_as_jpeg", 1)[1].split("\n\n\n", 1)[0])
 
+    def test_a_picture_registered_before_names_followed_the_content_is_still_the_same_one(self):
+        """改名之前登记的那条，指纹里是当时的名字；同一个请求号再来（对话附件再识别）要认它，换了内容的照旧不认。"""
+        from pearnly_cowork.files import service
+
+        jpeg = b"\xff\xd8\xff\xe0" + b"\0" * 40
+
+        def meta(name, digest="d1"):
+            return {"filename": name, "suffix": name[name.rindex("."):].lower(), "kind": "image", "sha256": digest}
+        with patch.object(service.frappe, "db", MagicMock()) as db:
+            def asked(given, stored):
+                db.get_value.return_value = service._fingerprint(None, stored)
+                return service._registered_as("CWS-1", given, jpeg, None, meta("a.jpg"))
+            new = service._fingerprint(None, meta("a.jpg"))
+            self.assertEqual(asked("a.png", meta("a.png")), service._fingerprint(None, meta("a.png")))
+            self.assertEqual(asked("C:\\x\\a.PNG", meta("a.PNG")), service._fingerprint(None, meta("a.PNG")))
+            self.assertEqual(asked("a.png", meta("a.png", "d2")), new)  # 换了内容
+            self.assertEqual(asked("a.png", meta("b.png")), new)  # 换了名字
+            self.assertEqual(asked("a.avif", meta("a.jpg")), new)  # 原名的类型不收：不再拿它去检查一遍
+            db.get_value.reset_mock()
+            self.assertEqual(asked("a.jpg", meta("a.jpg")), new)
+            db.get_value.assert_not_called()  # 没改过名的不多查一次
+
     def test_wired_into_every_product_and_the_image(self):
         hooks = (ROOT / "apps/pearnly_core/pearnly_core/hooks.py").read_text()
         self.assertNotIn("heic.convert_file", hooks)  # 文档事件跑在存盘之后（D-156），要在扩展类里转

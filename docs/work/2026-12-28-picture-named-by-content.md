@@ -41,13 +41,18 @@
 | 付款转账凭证 `payments/proof.py` | 已一致：本来就按内容起名 |
 | LINE 发来的图片 | 已一致：名字是我们起的 |
 | 下载、打包的出口（收款凭证压缩包、「下载原件」跳转） | 不改：都照登记的名字给，名字对了它们就对 |
-| Cowork 浏览器直传（`begin_direct` / `finish_direct`） | 没改：服务端手上没有字节，改名要从存放处读回文件头，名字还在幂等核对里；直传走的是 Cowork 自己的上传页，照片先经缩图改成 `.jpg`，没经缩图的原名照旧。留作后续评估 |
+| 浏览器直传：ERP 采购 / 销售 / 库存附件 / 盘点 / 物料图片（`recognition.originals.begin`），Cowork 录入（`begin_direct`） | 本次一起修（集成时补）：配了原件层的站点走这条，服务端手上没有字节，名字以页面交的为准。六处上传口都先经 `p.shrink_photo`，没超过尺寸的照片原样返回、名字也不改，漏的就是这些；改在 `public/desk/photo.js`，没缩的按文件头改扩展名，口径同 `true_name` |
+| CC 桌面版文件夹收件（`folder_intake`，自己直传） | 有意不同：文件名是用户电脑上自己起的，照原样登记；不经框架上传器，不会出现「拍照固定叫 .png」 |
+| 改名之前登记的 Cowork 原件，同一请求号再来（对话附件再识别） | 本次一起修：指纹里有文件名，改名后对不上会被当成换了内容拒掉；`files.service._registered_as` 认改名前的指纹，内容或名字真变了照旧拒 |
 | CC 对话附件（`assistant/files.py`） | 没改：这里的名字只给对话用，不进下载打包 |
 | 写着 `.heic` 的 JPEG | 有意不同：照旧不动（`heic.py` 开头的口径，已有用例守着） |
 | 已经存下的旧记录 | 不迁：登记的名字不回改，旧凭证下载出来仍是原名 |
 
 ## 验证
 
+- 集成时补：实验栈真请求逐入口（三个产品的框架上传，ERP 收款凭证、库存三种、采购、销售，Cowork 录入，LINE 收单、对账提交、对话附件），
+  配了和没配原件层各一遍，45 项过；关掉修复同一条会红。直传：`tests/test-photo-shrink.cjs` 先红后绿，流程 `shared.upload.shrink-photo`
+  在入库的物料图片、采购、销售三个上传框里真点上传。
 - 先红后绿：`tests/test_heic_uploads.py` 新加两条，修之前 1 失败 1 报错，修之后 16 条过。
 - 生产镜像里挂本分支源码逐份跑：`test_originals_registered`（24）、`test_cowork_originals_edge`（7）、`test_cowork_direct_upload`（25）、
   `test_erp_collection_slips`（23）、`test_originals_store`（5）、`test_recon_originals`（9）、`test_multipage_tiff`（21）、

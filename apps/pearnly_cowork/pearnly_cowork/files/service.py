@@ -101,13 +101,14 @@ def create(workspace, filename, content, request_key, client=None):
     scope.require("intake")
     scope.require_scope(workspace, client)
     _require_key(request_key)
+    given = filename
     filename, content = _heic_as_jpeg(filename, content)
     meta = inspect_content(filename, content)
     key = _request_key(workspace, request_key)
     name = "CWS-" + key[:48]
     fingerprint = _fingerprint(client, meta)
     if frappe.db.exists(access.SOURCE, name):
-        return project(_existing(name, fingerprint))
+        return project(_existing(name, _registered_as(name, given, content, client, meta)))
     # 生产手上已有的字节（LINE 收单、CC 对话、经服务器传的 HEIC 照片）交原件层存（ADR-024），不落本机盘；
     # 存放处一时连不上抛 Deferred（队列重试 / 页面稍后再传）。这个站点没配存放处才照旧存本机。
     stored = store.put(name, meta["suffix"], filename, content)
@@ -129,6 +130,19 @@ def create(workspace, filename, content, request_key, client=None):
     doc.save(ignore_permissions=True)
     read_bytes(doc)
     return project(doc)
+
+
+def _registered_as(name, given, content, client, meta):
+    """按内容改扩展名（D-185）之前登记的，指纹里是当时交来的名字：同一份内容、同一个名字再来（对话附件的请求号固定）认原来那条，
+    不当成换了内容。没改过名的、内容或名字不同的，原样交回新指纹去核对。"""
+    from pearnly_core.desk import heic
+
+    fingerprint = _fingerprint(client, meta)
+    if heic.true_name(given, local_file.head(content, 16)) == given:
+        return fingerprint
+    name_then = str(given).replace("\\", "/").rsplit("/", 1)[-1]  # 同 `originals.filename_of`；内容没变，其余各项照新的
+    before = _fingerprint(client, {**meta, "filename": name_then, "suffix": "." + name_then.rpartition(".")[2].lower()})
+    return before if frappe.db.get_value(access.SOURCE, name, "request_fingerprint") == before else fingerprint
 
 
 def _heic_as_jpeg(filename, content):

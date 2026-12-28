@@ -1,7 +1,8 @@
 // 上传前缩照片（public/desk/photo.js，Desk 与手机盘点页同一份）：
 // - 不认 `imageOrientation: "from-image"` 的浏览器（Chrome 111 及更早，Windows 7 / 8 停在 109；线上 12-21）改用 <img> 解码，照样缩；
 // - 那时 <img> 也不会转正的更早浏览器、解不开的文件照旧抛错，由调用方上传原图；
-// - 没超过上限的原样返回，`always` 时也转 JPEG。
+// - 没超过上限的原样返回，`always` 时也转 JPEG；
+// - 原样返回的那些，名字写成另一种图片的按文件头改扩展名（D-185：框架「拍照」把 JPEG 叫 .png，直传时服务端手上没有字节）。
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -20,7 +21,8 @@ function browser({ enumeration = true, orients = true, size = [8000, 6000], brok
     },
     document: { createElement: () => { const canvas = { getContext: () => ({ drawImage: () => drawn.push([canvas.width, canvas.height]) }),
       toBlob: (done, type) => done(new Blob(['x'], { type })) }; return canvas; } } });
-  return { shrink: (rule = RULE) => window.pearnlyShrinkPhoto(new File(['raw'], 'IMG_1.png', { type: 'image/png' }), rule), drawn, urls, closed: () => closed };
+  return { shrink: (rule = RULE) => window.pearnlyShrinkPhoto(new File(['raw'], 'IMG_1.png', { type: 'image/png' }), rule),
+    pass: (file) => window.pearnlyShrinkPhoto(file, RULE), drawn, urls, closed: () => closed, true_name: window.pearnlyTrueName };
 }
 (async () => {
   for (const enumeration of [true, false]) {
@@ -33,6 +35,18 @@ function browser({ enumeration = true, orients = true, size = [8000, 6000], brok
   await assert.rejects(browser({ enumeration: false, orients: false }).shrink(), /not a valid enum value/);
   await assert.rejects(browser({ broken: true }).shrink(), /could not be decoded/);
   assert.equal((await browser({ size: [1200, 900] }).shrink()).name, 'IMG_1.png', 'small photos are sent as they are');
+  // 直传的名字在这里就得是对的：字节不动、类型跟着改；名字本来对的、不是这四种的是同一个文件
+  const heads = { jpg: [0xff, 0xd8, 0xff, 0xe0], png: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], webp: [0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50] };
+  const named = browser({ size: [1200, 900] });
+  for (const [kind, name, want, type] of [['jpg', 'capture_1.png', 'capture_1.jpg', 'image/jpeg'], ['webp', 'a.b.jpeg', 'a.b.webp', 'image/webp'], ['png', 'c.jpg', 'c.png', 'image/png'],
+    ['jpg', 'd.JPEG', 'd.JPEG', null], ['png', 'e.png', 'e.png', null], ['jpg', 'f.heic', 'f.heic', null], ['jpg', 'photo', 'photo', null]]) {
+    const given = new File([Uint8Array.from(heads[kind]), 'rest'], name, { type: 'image/png', lastModified: 5 });
+    const back = await named.pass(given);
+    assert.equal(back.name, want, name);
+    if (!type) { assert.equal(back, given, name); continue; }
+    assert.deepEqual([back.type, back.size, back.lastModified], [type, given.size, 5]);
+    assert.deepEqual(new Uint8Array(await back.arrayBuffer()), new Uint8Array(await given.arrayBuffer()));
+  }
   const small = browser({ size: [1200, 900] });
   assert.equal((await small.shrink({ ...RULE, always: true })).type, 'image/jpeg');
   assert.deepEqual(small.drawn, [[1200, 900]]);
@@ -54,6 +68,11 @@ function browser({ enumeration = true, orients = true, size = [8000, 6000], brok
     assert.equal(await desk.shrink_photo(raw), raw);
     assert.equal(caught.length, reported, error.name);
   }
+  // 不缩的图片（名字、类型写成 BMP / TIFF 的）走同一个改名；PDF 不碰
+  const real = browser(); scope.window.pearnlyTrueName = real.true_name;
+  const bitmap = new File([Uint8Array.from(heads.jpg)], 'scan.tif', { type: 'image/tiff' }), pdf = new File(['%PDF'], 'a.pdf', { type: 'application/pdf' });
+  assert.equal((await desk.shrink_photo(bitmap)).name, 'scan.jpg');
+  assert.equal(await desk.shrink_photo(pdf), pdf);
   // 缩略图（`p.photo`）：显示不了的（保存时才转的 TIFF）换成文件图标加文件名；登记文件的编号地址不当文件名
   const product = fs.readFileSync('apps/pearnly_core/pearnly_core/public/desk/product.js', 'utf8');
   const made = [];

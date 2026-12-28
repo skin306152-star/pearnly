@@ -408,8 +408,10 @@ frappe.provide("frappe.pearnly");
 	p.shrink_photo = async (file, max_long_edge) => {
 		const given = frappe.boot.pearnly_shrink_photos;
 		const rule = given && max_long_edge ? { ...given, max_long_edge } : given;
-		if (!rule || !(file instanceof Blob) || !/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type || "")) return file;
+		if (!rule || !(file instanceof Blob)) return file;
 		try {
+			// 不缩的图片（GIF、BMP、TIFF 名字的）也按文件头核对扩展名：直传时登记的就是这个名字（D-185）
+			if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type || "")) return /^image\//i.test(file.type || "") ? await window.pearnlyTrueName(file) : file;
 			return await window.pearnlyShrinkPhoto(file, rule);
 		} catch (error) {
 			// 解不开（坏图、桌面浏览器的 HEIC）：原样上传，由服务端转或说清楚，不是页面的错，不回传（D-178）；别的错照报
