@@ -923,9 +923,12 @@ def _verify(account_dir, docnum: str, entry, line_count: int, gl_rows, appended:
         fail(f"{len(details)} detail rows, expected {line_count}", "STCRD")
     got = sorted((str(r["SEQIT"]).strip(), str(r["ACCNUM"]).strip(), str(r["TRNTYP"]).strip(), _q2(r["AMOUNT"]))
                  for r in rows("GLJNLIT") if str(r["VOUCHER"] or "").strip() == docnum)
-    # 写完后被 Express 重算过的：退回成本由它重新算，以它的为准，只核科目与借贷平
-    if sorted(row[:3] for row in got) != sorted(tuple(row[:3]) for row in gl_rows) \
-            or got != sorted(gl_rows) and not W.express_took_over():
+    if W.express_took_over():   # 写完后被 Express 重算过的：成本那一对由它重新算，不核金额；别的照核
+        def fixed(rows):
+            return sorted((seq, acc, side, None if seq in (SEQIT_INVENTORY, SEQIT_COGS) else amount) for seq, acc, side, amount in rows)
+    else:
+        fixed = sorted
+    if fixed(got) != fixed(gl_rows):
         fail(f"journal lines {got} differ from {sorted(gl_rows)}", "GLJNLIT")
     debit = sum((amount for _seq, _acc, side, amount in got if side == S.TRNTYP_DEBIT), Decimal(0))
     credit = sum((amount for _seq, _acc, side, amount in got if side != S.TRNTYP_DEBIT), Decimal(0))

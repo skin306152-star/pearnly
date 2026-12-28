@@ -750,6 +750,7 @@ def _wait_young(found: List[Path], min_age: float) -> None:
 
 # 认不清、撤不掉时为什么不写（随「结果不明」回执 ``meta.maybe_written.why`` 回服务端，服务端 ``common.DIRECT_MAYBE_WRITTEN_WHYS`` 同一组）
 UNSETTLED_WHYS = ("runner_running", "runner_missing", "rows_moved", "undo_failed", "not_read_back")
+UNREAD = "unread"   # 本机登记与写入目录的回执里：写进去了、还没读回成
 WHY_RUNNING, WHY_NO_RUNNER, WHY_MOVED, WHY_UNDO, WHY_UNREAD = UNSETTLED_WHYS
 # 没记下 runner 进程号的遗留（建目录到起 runner 之间被杀，或刚起还没来得及记）不满这么久时当它还在跑：同启动恢复等的那一分钟
 YOUNG_SECONDS = 60.0
@@ -941,7 +942,7 @@ def _not_our_row(record, op: str) -> Optional[str]:
 
 def _changed_head(record, op: str) -> Optional[str]:
     """单头还是我们写的那样没有：有人在 Express 里作废了（``DOCSTAT``）、改了金额（``NETAMT``）的，撤会把别人的改动一起撤掉。"""
-    if dbf.is_deleted(record):
+    if dbf.is_deleted(record) or not str(record["DOCNUM"] or "").strip():   # 单号还没填：被打断的追加，是我们的
         return None
     wrote = dict(pair.partition("=")[::2] for pair in (op.split("|") + ["", ""])[2].split(";"))
     names = {name.upper() for name in record._meta.fields}
@@ -1037,8 +1038,15 @@ def _commit_folder(folder: Path) -> None:
     """读回无误：先在目录里新建提交标记（新建文件不受别人正打开着撤销日志影响），再记「这件任务写过了」，再删目录。标记是写成与否的
     分界：崩在标记之前，下次启动撤回、重派重写；崩在标记之后，下次启动补记任务、不撤回。删不干净时下次启动看到标记只清目录、
     不按撤销日志把这张已写成、已回执的单撤掉（code review 1204 第 4 条）。"""
-    marked = _mark(folder, COMMITTED_FILE)
     note = _task_note(folder)
+    if note and isinstance(note.get("receipt"), dict) and getattr(_unread, "checks", None):
+        # 写进去了、还没读回成（:func:`read_back`）：标记之前就写明，之后哪一步断了，再来都先补核、不当成核过的报成功
+        note["receipt"][UNREAD] = True
+        try:
+            (folder / TASK_FILE).write_text(json.dumps(note, default=str), encoding="utf-8")
+        except OSError as exc:
+            log.warning("[shared-write] could not note in %s that the document is not read back: %s", folder.name, exc)
+    marked = _mark(folder, COMMITTED_FILE)
     if marked:
         # 登记没记上（盘满等）就不删目录（A14 第 3 条）：带着提交标记留着，启动恢复不撤它，下次启动或同一件再来时凭它补记
         if _remember_task(note, folder.name):
@@ -2069,8 +2077,8 @@ def read_back(account_dir, names, check: Callable[[], None]) -> bool:
                         exc.express_took_over = True
                         raise
                     log.error("[shared-write] Express did not let go in time; the document stands and is read back later")
-                    # 核对原样留着（连同它要的上下文：这次写入、任务、结存以 Express 的为准），放开后补做的就是这一遍
-                    _unread.checks = [*getattr(_unread, "checks", ()), (list(names), partial(contextvars.copy_context().run, once))]
+                    # 放开后补做的就是这一遍核对
+                    _unread.checks = [*getattr(_unread, "checks", ()), (list(names), partial(_later, _verifying.get(), once))]
                     return False
     finally:
         _took_over.reset(token)
@@ -2092,6 +2100,16 @@ def express_took_over() -> bool:
     return _took_over.get()
 
 
+def _later(applied: Optional[Applied], once: Callable[[], None]) -> None:
+    """过后补做一遍核对：带上那次写入、按 Express 占过算。别的上下文不带（读表缓存带着会读到旧的）。"""
+    verifying, took = _verifying.set(applied), _took_over.set(True)
+    try:
+        once()
+    finally:
+        _took_over.reset(took)
+        _verifying.reset(verifying)
+
+
 def take_unread() -> list:
     """这条线程上没核成的写入（:func:`read_back` 回 False），取走就清掉：每笔是（要读的表, 核对）。写账线据此先不报成功，等 Express
     放开后补做（:func:`read_unread`）。"""
@@ -2106,13 +2124,16 @@ def read_unread(account_dir, checks) -> bool:
     for names, check in checks:
         if account_lock.exclusive_tables(account_dir, names):
             return False
-        try:
-            check()
-        except Exception:  # noqa: BLE001 — 读到一半又被占上的，下次再来
-            if account_lock.exclusive_tables(account_dir, names):
-                return False
-            time.sleep(SETTLE_SECONDS)
-            check()
+        for again in (True, False):
+            try:
+                check()
+                break
+            except Exception as exc:  # noqa: BLE001
+                if blocked(exc) or account_lock.exclusive_tables(account_dir, names):   # 读到一半又被占上的，下次再来
+                    return False
+                if not again:
+                    raise
+                time.sleep(SETTLE_SECONDS)
     return True
 
 

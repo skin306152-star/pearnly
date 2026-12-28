@@ -317,7 +317,7 @@ def _ack_maybe_written(qc, task, left, payload: dict, lang: str) -> str:
 
 
 # 写进去了、但 Express 一直占着没读回成的单（D-193，12-28）。本机登记里带 :data:`UNREAD`，核对本身只在内存里（CC 重启就没了）
-UNREAD, UNREAD_HELD, UNREAD_FAILED = "unread", "held", "failed"
+UNREAD, UNREAD_HELD, UNREAD_FAILED = shared_write.UNREAD, "held", "failed"
 UNREAD_KEEP = 50
 _unread_checks: dict = {}
 
@@ -326,6 +326,11 @@ def _keep_unread(key: str, checks: list) -> None:
     _unread_checks[key] = checks
     while len(_unread_checks) > UNREAD_KEEP:   # 挤掉的按核不了交人
         _unread_checks.pop(next(iter(_unread_checks)))
+
+
+def _is_unread(key: str, done: dict) -> bool:
+    """这张写进去了、还没读回成：登记里标着，或（登记没存上）内存里还留着它的核对。"""
+    return bool(done.get(UNREAD)) or key in _unread_checks
 
 
 def _read_unread(key: str, done: dict, account_dir) -> Optional[str]:
@@ -423,8 +428,12 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     # 同一个任务上次已经写进去、只是回执没送到（断网 / 关机）：照上次的回执回报，不写第二张。
     # 只认任务号，会计再推一次是新任务、照写（不查重，见 task_journal）。放在找账套之前：写过的就是写过了，
     # 这会儿账套找不到、文件号对不上都不能让它回到排队交给别的电脑再写一遍。
-    done = task_journal.written(task_journal.key_of(task))
-    if done is not None and not done.get(UNREAD):
+    try:
+        done = task_journal.written(task_journal.key_of(task), strict=True)
+    except task_journal.Unreadable:   # 不知道写没写过：不写也不回执，理由同下面持锁后那次查
+        log.warning(f"✗ dbf task {task.id} cannot tell whether it was already written, not writing and not reporting")
+        return "waiting_lock"
+    if done is not None and not _is_unread(task_journal.key_of(task), done):
         return _ack_already_written(qc, task, done)
     if done is not None and not isinstance(qc, _UnreadAcks):   # 写进去了、还没核成：往下补核，不写第二张
         docnum = str(done.get("docnum") or "")
@@ -570,23 +579,26 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
             # 它不记的（作废：没有新单头）在放锁前补一条。完整回执放锁后再换上
             done = task_journal.written(task_journal.key_of(task), strict=True)
             left = unread = None
-            if done is not None and done.get(UNREAD):   # 写进去了，上次没核成：现在补核，不写第二张
-                unread = _read_unread(task_journal.key_of(task), done, st.account_dir)
+            # 作废没核成的不记「写过了」：再来时它自己重读原单，已作废就算完成（``dbf_void``），没作废成就再作废
+            voids = direction == "stock" and payload.get("action") == "void"
             if done is None:
                 # 登记里没有，再看这件上一次留下的写入目录（A14）：写成了只是没记上的补记、照它回；写到一半的就地撤掉再写；
                 # 认不清、撤不掉的这一次不写，按「结果不明」交回。所有直写入口共用这一处
                 done, left = shared_write.settle_task(task_journal.key_of(task), st.account_dir)
+            if done is not None and _is_unread(task_journal.key_of(task), done):   # 写进去了，上次没核成：现在补核，不写第二张（上面从写入目录补记回来的也算）
+                unread = _read_unread(task_journal.key_of(task), done, st.account_dir)
             if done is None and left is None:
                 shared_write.take_unread()
                 res, glbal_unmarked = _quick_retry(write_once, task.id)
                 checks = shared_write.take_unread()
                 if checks and res.ok:   # 写进去了，但 Express 一直占着、没核成：先不报成功
                     unread = UNREAD_HELD
-                    _keep_unread(task_journal.key_of(task), checks)
-                    task_journal.remember(task_journal.key_of(task), {
-                        **(task_journal.written(task_journal.key_of(task)) or {"docnum": res.docnum, "line_modes": res.line_modes}),
-                        UNREAD: True})
-                if res.ok and task_journal.written(task_journal.key_of(task)) is None:
+                    if not voids:
+                        _keep_unread(task_journal.key_of(task), checks)
+                        task_journal.remember(task_journal.key_of(task), {
+                            **(task_journal.written(task_journal.key_of(task)) or {"docnum": res.docnum, "line_modes": res.line_modes}),
+                            UNREAD: True})
+                if res.ok and not (unread and voids) and task_journal.written(task_journal.key_of(task)) is None:
                     task_journal.remember(task_journal.key_of(task), {"docnum": res.docnum, "line_modes": res.line_modes})
     except task_journal.Unreadable:
         # 登记一直读不出 = 不知道写没写过：不写，也不回执。回「等账套」会解开「只归这台」，别的电脑没有登记、会再写一张；不回执时服务端
@@ -633,6 +645,8 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         _forget_waits(str(task.id))
         _note_ref(payload, meta, cfg.ui_lang)
         log.info(f"✓ dbf task {task.id} → {res.docnum}")
+        if unread and voids:
+            return _ack_unread(qc, task, str(res.docnum or ""), unread)
         task_journal.remember(
             task_journal.key_of(task), {"docnum": res.docnum, "line_modes": res.line_modes, "meta": meta,
                                         **({UNREAD: True} if unread else {})}

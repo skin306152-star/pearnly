@@ -582,6 +582,7 @@ def test_a_document_someone_changed_meanwhile_is_not_taken_back():
             return W._changed_head(Row({"DOCNUM": "IV9", "DOCSTAT": "N", "NETAMT": 107.0, **now}), op)
 
     monkey = pytest.MonkeyPatch()
+    assert why(monkey, DOCNUM="", DOCSTAT="", NETAMT=None) is None   # 刚追加、还没填值就断了：是我们的，照撤
     assert why(monkey) is None and "DOCSTAT" in why(monkey, DOCSTAT="C") and "NETAMT" in why(monkey, NETAMT=214.0)
 
 
@@ -598,3 +599,18 @@ def test_while_it_is_not_read_back_no_other_computer_may_write_it(desk, held, mo
     monkeypatch.setattr(account_write_lock, "held", lambda _dir: (_ for _ in ()).throw(account_write_lock.Busy("x")))
     said, acks = desk.push()
     assert said == "waiting_lock" and _unknown(acks) == {"docnum": "IV9", "why": "not_read_back"} and desk.writes == ["IV9"]
+
+
+def test_killed_right_after_an_unread_write_it_is_still_not_reported_as_written(desk, held, monkeypatch):
+    """没读回成的单，提交标记之后、写账线补记之前断了：登记 / 写入目录里已写明没核成，再来不报成功（复审 12-28）。"""
+    real = W._remember_task
+    monkeypatch.setattr(W, "_remember_task", lambda *a: (_ for _ in ()).throw(_Killed()))
+    with pytest.raises(_Killed):
+        desk.push()
+    monkeypatch.setattr(W, "_remember_task", real)
+    W.take_unread()
+    held.taken = False
+    for _ in range(2):
+        said, acks = desk.push()
+        assert acks[-1][0] == "failed" and _unknown(acks) == {"docnum": "IV9", "why": "not_read_back"}
+    assert _docs(desk.book) == ["IV1", "IV2", "IV9"]

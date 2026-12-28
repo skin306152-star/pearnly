@@ -765,7 +765,7 @@ class WriteCheck(unittest.TestCase):
                       "                checks = shared_write.take_unread()\n"
                       "                if checks and res.ok:", handle)
         # 写进去了、没核成的（D-193）：拿锁前后都不当「写过了」报成功；补核期间凡没成功的回执都带「可能已写」，不放给别的电脑再写
-        self.assertIn("if done is not None and (not done.get(UNREAD)):\n        return _ack_already_written(qc, task, done)", handle)
+        self.assertIn("if done is not None and (not _is_unread(task_journal.key_of(task), done)):\n        return _ack_already_written(qc, task, done)", handle)
         self.assertIn("return _handle_dbf_task(cfg, _UnreadAcks(qc, docnum), task)", handle)
         self.assertLess(handle.index("return _ack_unread(qc, task, str(done.get('docnum') or ''), unread)"),
                         handle.rindex("return _ack_already_written(qc, task, done)"))
@@ -1845,7 +1845,7 @@ class WriteDispatch(unittest.TestCase):
         self.assertNotIn("is_account_busy", handle)
         self.assertNotIn("_abort_task", handle)
         handler = method_source_of(COMPANION / "worker.py", "_handle_dbf_task")
-        self.assertLess(handler.index("task_journal.written(task_journal.key_of(task))"), handler.index("if expected_uid and"))
+        self.assertLess(handler.index("task_journal.written(task_journal.key_of(task), strict=True)"), handler.index("if expected_uid and"))
 
     def test_the_substituted_location_covers_what_the_helper_reads(self):
         keys = set(ast.literal_eval(next(
