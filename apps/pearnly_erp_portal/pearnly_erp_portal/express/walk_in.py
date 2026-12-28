@@ -7,6 +7,8 @@
 import contextlib
 import contextvars
 
+import frappe
+
 from pearnly_core.express_rules.push import choices as choice_rules
 
 FALLBACK = "@any"  # 「散客」这一项（= `line_flow.FALLBACK`）
@@ -72,19 +74,35 @@ def picked(value, book) -> str:
 
 
 def _values(company, book, code) -> dict | None:
-    from pearnly_erp_portal.express import contracts, masters
+    from pearnly_erp_portal.express import contracts, facts, masters
 
-    raw = next((row for row in contracts.rows(_data(book).get("customers")) if str(row.get("code") or "").strip() == code), None)
+    data = _data(book)
+    # 刚由回执带回、还没重读的行只在 ``reported`` 里
+    raw = next((row for rows in (data.get("customers"), facts.reported(data).get("reported_customers")) for row in contracts.rows(rows)
+                if str(row.get("code") or "").strip() == code), None)
     return masters.party_values(masters.CUSTOMER, company, contracts.party(raw)) if raw else None
 
 
 def assumed(company, code, book) -> tuple:
-    """还没交的暂答（不写库）→ ``(收单的「对方」栏, 另要当作答过的那几项)``：ERP 里已有这个客户档就是它，没有的先按散客判、当作答了记到它。"""
+    """还没交的暂答（不写库）→ ``(收单的「对方」栏, 将要认领的那份字段)``：ERP 里已有这个客户档就是它；没有的带上字段，判定按交了以后会挂上的
+    那个档算（`integrations.intake.build_payload` 的 ``assumed_customer``、`sales.entry.submitted_customer`）——按散客判的话，按对方记的
+    那几题键对不上，交上来整批被拒（三审 12-28）。"""
     from pearnly_erp_portal.express import masters
 
     values = _values(company, book, code)
     found = masters._claimed(masters.CUSTOMER, company, code, values) if values else None
-    return (found, []) if found else (FALLBACK, [{"kind": "party", "subject": choice_rules.walk_in_subject(book["key"]), "value": code}])
+    return (found, None) if found else (FALLBACK, values)
+
+
+def settle_intake(doc, result) -> None:
+    """识别完：LINE 上传前点的现金客户（收单的「对方」栏存着 ``@any:编码``）按这张票实际写进的那本账套落成客户档；票面日期落在另一本、那本里
+    没有这个现金客户的，照「散客」（要选就在出卡前按那一本再问）。上传前按今天的账套认领，会把同一个编码拿到另一年度的账套里用（三审 12-28）。"""
+    if not str(getattr(doc, "party", "") or "").startswith(PREFIX):
+        return
+    from pearnly_erp_portal.integrations import line_items
+
+    doc.party = settle(doc.company, doc.party, line_items._book(doc, result)) or FALLBACK
+    frappe.db.set_value(doc.doctype, doc.name, "party", doc.party, update_modified=False)
 
 
 def settle(company, value, book) -> str:
@@ -103,4 +121,4 @@ def settle(company, value, book) -> str:
     return customer
 
 
-__all__ = ["FALLBACK", "PREFIX", "answering", "assumed", "options", "picked", "settle"]
+__all__ = ["FALLBACK", "PREFIX", "answering", "assumed", "options", "picked", "settle", "settle_intake"]

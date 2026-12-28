@@ -567,8 +567,7 @@ def assume_on(company, doc, answers) -> tuple:
             book = line_items._book(doc, face) if value.startswith(walk_in.PREFIX) else None
             cash = walk_in.picked(value, book)
             if cash:
-                value, told = walk_in.assumed(company, cash, book)
-                rest.extend(told)
+                value, doc.assumed_customer = walk_in.assumed(company, cash, book)
             elif not _own_customer(company, value):
                 continue
             doc.party = value
@@ -1726,6 +1725,11 @@ def _waiting() -> str:
 
 
 def submit(company, doc_ids, batch, computer, answers=None) -> list:
+    with walk_in.answering(answers):  # 同 `precheck.remember`：这次交来的答案里有人明确答了散客记到哪个档的，以那个为准
+        return _submit(company, doc_ids, batch, computer, answers)
+
+
+def _submit(company, doc_ids, batch, computer, answers=None) -> list:
     results = []
     again = set((batch or {}).get("again") or ())
 

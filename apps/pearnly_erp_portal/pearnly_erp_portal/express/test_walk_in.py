@@ -2,9 +2,8 @@
 
 在锁定的 Frappe 运行时里跑（候选离线车道）；不连库，账套资料与记住的选择换成替身。"""
 import json
-from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import frappe
 
@@ -13,6 +12,7 @@ from pearnly_erp_portal.express.test_operator_intake import Base
 from pearnly_erp_portal.integrations import line_flow
 
 BOOK = {"key": "K"}
+REAL = masters.party_values  # 字段照真的算：替身盖住过一次（要先过 `contracts.party`）
 SUBJECT = "sales|walkin|K"
 TWO = [{"code": "C-1", "name": "Somchai"}, {"code": "K-1", "name": "ขายสด"}, {"code": "K-2", "name": "ลูกค้าเงินสด"}]
 FACE = {"document_type": "tax_invoice", "doc_no": "IV-1", "doc_date": "2026-12-28", "buyer_name": "", "buyer_tax_id": ""}
@@ -32,10 +32,10 @@ class WalkIn(Base):
         self.enterContext(patch("pearnly_erp_portal.integrations.line_items._book", side_effect=lambda doc, result: BOOK))
         self.enterContext(patch("pearnly_erp_portal.integrations.intake._fallback_name", side_effect=lambda direction: self.placeholder))
         # ERP 客户档：认领按编码，同一个编码同一条
-        self.enterContext(patch.object(masters, "party_values", side_effect=lambda doctype, company, raw: {"express_code": raw["code"]}))
+        self.enterContext(patch.object(masters, "party_values", side_effect=lambda doctype, company, item: {**REAL(doctype, company, item)}))
         self.enterContext(patch.object(masters, "_claimed", side_effect=lambda doctype, company, code, values: self.made.get(code)))
         self.enterContext(patch.object(masters, "claim", side_effect=lambda doctype, company, book, values: self.made.setdefault(values["express_code"], "CUS-" + values["express_code"])))
-        self.doc = SimpleNamespace(name="LI-1", direction="sales", party="@doc", company="CO-1", is_paid=1, payment_method="cash", source="line",
+        self.doc = frappe._dict(name="LI-1", direction="sales", party="@doc", company="CO-1", is_paid=1, payment_method="cash", source="line",
                                    line_choices=json.dumps({"lines": [], "payment_decided": True}), result=json.dumps(FACE), session_id="")
 
     def offered(self):
@@ -95,13 +95,22 @@ class WalkIn(Base):
         self.assertEqual((self.kept, self.made), ({}, {}))
 
     def test_the_card_judges_with_the_tapped_cash_customer_before_it_is_handed_in(self):
+        """三审 12-28：ERP 里还没有这个档时，原来按「散客」判、交上去按认领的那个档算，按对方记的题键对不上，整批被拒。判定与提交用同一份字段。"""
+        from pearnly_erp_portal.integrations import intake
+        from pearnly_erp_portal.sales import entry
+
         ask = lambda value: operator.assume_on("CO-1", self.doc, [{"kind": "party", "subject": "erp-intake:LI-1:customer", "value": value}])  # noqa: E731
-        given, taken, _lines = ask("@any:K-2")  # ERP 里还没有这个档：先按散客、当作答了记到它，不建档
-        self.assertEqual((given, taken, self.doc.party), ({"party": {SUBJECT: "K-2"}}, {("party", "erp-intake:LI-1:customer")}, "@any"))
+        given, taken, _lines = ask("@any:K-2")
+        self.assertEqual((given, taken, self.doc.party), (None, {("party", "erp-intake:LI-1:customer")}, "@any"))
+        self.assertEqual((self.kept, self.made), ({}, {}))  # 暂答不记、不建档
+        with patch.object(intake, "_ticket_units", side_effect=lambda lines, company: lines), patch.object(intake, "_file_name", return_value=""), \
+                patch.object(intake, "_place", return_value={}), patch.object(intake.line_items, "received", return_value=None):
+            payload = intake.build_payload(self.doc)
+        row = entry.submitted_customer(payload, "CO-1")
+        self.assertEqual((payload["buyer_name"], row.express_code, row.customer_name), ("ลูกค้าเงินสด", "K-2", "ลูกค้าเงินสด"))
         self.made["K-2"] = "CUS-K-2"
         given, taken, _lines = ask("@any:K-2")
-        self.assertEqual((given, self.doc.party), (None, "CUS-K-2"))
-        self.assertEqual(self.kept, {})  # 暂答不记
+        self.assertEqual((given, self.doc.party, self.doc.assumed_customer), (None, "CUS-K-2", None))
         self.doc.party = "@doc"
         with patch.object(operator, "_own_customer", return_value=False):
             self.assertEqual((ask("@any:C-1")[1], self.doc.party), (set(), "@doc"))
@@ -109,7 +118,8 @@ class WalkIn(Base):
     def test_the_line_step_before_the_upload_offers_the_same(self):
         payload = {"company": "CO-1", "direction": "sales", "entry": "upload", "offered": {"party": ["CUS-9"], "typed": "x"}}
         with patch("pearnly_erp_portal.express.book_match.book_for", return_value=BOOK), patch.object(line_flow, "recent_parties", return_value=[]), \
-                patch.object(line_flow, "_", side_effect=lambda text: text), patch.object(line_flow, "nowdate", return_value="2026-12-28"):
+                patch.object(line_flow, "_", side_effect=lambda text: text), patch.object(line_flow, "nowdate", return_value="2026-12-28"), \
+                patch.object(line_flow, "company_line", return_value="Co"):
             offered = lambda **more: [key for key, _label in line_flow._options("party", {**payload, **more}, "u")]  # noqa: E731
             self.assertEqual(offered(), ["@doc", "@any:K-1", "@any:K-2"])
             self.assertEqual(offered(direction="purchase"), ["@doc", "@any"])
@@ -120,10 +130,39 @@ class WalkIn(Base):
             payload.pop("offered")
             with patch.object(line_flow, "choices", return_value=dict(payload)), patch.object(line_flow, "_next") as following:
                 line_flow.search("U1", "u", "3", "t")  # 打序号：下一问第一行写着选的是谁
-            self.assertEqual((following.call_args.args[2]["party"], following.call_args.kwargs["note"]), ("CUS-K-2", "K-2 ลูกค้าเงินสด"))
-            self.assertEqual((self.kept, offered()), ({("party", SUBJECT): "K-2"}, ["@doc", "@any"]))
-            with patch("pearnly_erp_portal.access.guard.has", return_value=False), self.assertRaises(frappe.ValidationError):
-                line_flow._take(payload, "party", "@any:K-1", "u")
+            chosen = following.call_args.args[2]
+            self.assertEqual((chosen["party"], following.call_args.kwargs["note"]), ("@any:K-2", "K-2 ลูกค้าเงินสด"))
+            self.assertIn("K-2 ลูกค้าเงินสด", line_flow.summary({**chosen, "is_paid": 1}))
+        self.assertEqual((self.kept, self.made), ({}, {}))  # 还没有票：什么都不记、不建档
+
+    def test_what_was_tapped_before_the_upload_is_settled_in_the_book_the_ticket_goes_to(self):
+        """三审 12-28：上传前按今天的账套认领，年初补发去年的票会把同一个编码拿到去年那本里，写给另一家客户。"""
+        self.doc.doctype = "ERP LINE Intake"
+        self.db.set_value = Mock()
+        self.doc.party = "@any:K-2"
+        walk_in.settle_intake(self.doc, FACE)
+        self.assertEqual((self.doc.party, self.kept), ("CUS-K-2", {("party", SUBJECT): "K-2"}))
+        self.kept.clear()
+        self.customers = [{"code": "K-2", "name": "บริษัท อื่น จำกัด"}, {"code": "K-7", "name": "ขายสด"}, {"code": "K-8", "name": "ขายสด"}]  # 去年那本：同码是别家
+        self.doc.party = "@any:K-2"
+        walk_in.settle_intake(self.doc, FACE)
+        self.assertEqual((self.doc.party, self.kept), ("@any", {}))
+        self.db.set_value.reset_mock()
+        for party in ("@doc", "@any", "CUS-1", ""):
+            self.doc.party = party
+            walk_in.settle_intake(self.doc, FACE)
+            self.assertEqual(self.doc.party, party)
+        self.db.set_value.assert_not_called()
+
+    def test_an_answer_handed_in_with_an_operator_batch_wins_too(self):
+        with patch.object(operator, "_submit", side_effect=lambda *args: walk_in._ANSWERED.get()):
+            self.assertEqual(operator.submit("CO-1", [], {}, "", {"I:LI-2": [{"subject": SUBJECT, "value": "K-2"}]}), {SUBJECT})
+        self.assertEqual(walk_in._ANSWERED.get(), frozenset())
+
+    def test_a_customer_only_the_last_receipt_brought_back_can_be_tapped(self):
+        new = {"code": "K-9", "name": "Cash"}
+        with patch("pearnly_erp_portal.express.facts.reported", side_effect=lambda data: {"reported_customers": [*data["customers"], new]}):
+            self.assertEqual(self.answer("@any:K-9"), "CUS-K-9")
 
     def test_the_prefix_is_the_walk_in_option(self):
         self.assertEqual((walk_in.FALLBACK, walk_in.PREFIX), (line_flow.FALLBACK, line_flow.FALLBACK + ":"))

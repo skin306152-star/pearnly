@@ -896,7 +896,9 @@ class Undecided(unittest.TestCase):
         # 不能当成「没有」的：客户表没读回（等）、没报全（问）、只有名称像的（问）
         self.assertTrue(self.ask(fields, "sales", config={})["needed"][0]["unread"])
         for config in ({"reported_customers": CUSTOMERS, "reported_catalog_incomplete": ["customers"]},
-                       {"reported_customers": [*CUSTOMERS, {"code": "G-2", "name": "เงินสดหน้าร้าน"}]}):
+                       {"reported_customers": CUSTOMERS, "reported_customers_unsure": True},
+                       *({"reported_customers": [*CUSTOMERS, {"code": "G-2", "name": name}]} for name in (
+                           "เงินสดหน้าร้าน", "ลูกค้าปลีก", "ลูกค้าจร", "ลูกค้าหน้าร้าน", "Walk-in", "Cash - counter", "ลูกค้า เงิน สด 2"))):
             found = ask(config)
             self.assertEqual((kinds(found), "party" in found["applied"]), (["party"], False), config)
         # 排队时客户表还没读到、写着「เงินสด」的单，电脑来领时同一个判法

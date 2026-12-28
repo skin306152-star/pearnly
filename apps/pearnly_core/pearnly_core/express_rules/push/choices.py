@@ -416,6 +416,9 @@ def walk_in_sale(fields) -> bool:
 CASH_CUSTOMER_NAMES = ("เงินสด", "ขายสด", "ขายเงินสด", "ลูกค้าเงินสด", "cash", "cashsale", "cashsales", "cashcustomer")
 _GENERAL_NAMES = ("ลูกค้าทั่วไป", "walk-in customer")  # 也是散客档，电脑端不认（ERP 以前替散客建的叫「ลูกค้าทั่วไป」）
 _WALK_IN_HINTS = ("เงินสด", "ขายสด", "ลูกค้าทั่วไป")  # 名称里带这些字、又不在上面两份名单里的（「เงินสดหน้าร้าน」）：说不准，要人定
+# 名称里带这些字（去空白标点、不看大小写）的，可能是账套里自己叫法的散客档（「ลูกค้าหน้าร้าน」「Cash - counter」）：只用来判「一个都没有」，
+# 有一个就不自动新建、照旧问一次；不当成散客档，也不影响原来就定得下来的（三审 12-28）
+_MAYBE_WALK_IN = ("เงินสด", "ขายสด", "ลูกค้าทั่วไป", "ลูกค้าปลีก", "ขายปลีก", "รายย่อย", "ลูกค้าจร", "ขาจร", "หน้าร้าน", "walkin", "cash")
 WALK_IN = "walkin"  # 「散客记到哪个客户档」归类键的第 2 段（``sales|walkin|账套``）
 POS_DAY = "pos_day"  # ``fields["walk_in"]`` 的值：收银日汇总（D-54）；普通散客是 True
 
@@ -451,8 +454,11 @@ def walk_in_records(config) -> Tuple[List[str], bool]:
 
 def _no_walk_in(config, found, day=False) -> bool:
     """这本账套确实一个散客档都没有：照标准新建「เงินสด」，不问人（用户 12-28，取代 12-23 的「没有就问一次」；电脑端建之前按编码、按现金客户
-    的名称再认一遍）。客户表没报全的不算——找不到不等于没有，照旧问；收银日汇总原来就不看这一条。"""
-    return not found and (day or not incomplete(config, "reported_customers"))
+    的名称再认一遍）。客户表没报全的、有名称沾边的（:data:`_MAYBE_WALK_IN`）不算——照旧问；收银日汇总原来就不看这两条。"""
+    if found or day:
+        return not found
+    return not incomplete(config, "reported_customers") and not (config or {}).get("reported_customers_unsure") and not any(
+        _plain(word) in _plain(row.get("name")) for row in _rows((config or {}).get("reported_customers")) for word in _MAYBE_WALK_IN)
 
 
 def walk_in_settled(config, day=False) -> bool:

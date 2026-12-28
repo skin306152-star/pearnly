@@ -24,6 +24,7 @@ from pearnly_core import line, line_binding
 from pearnly_core.originals.rules import UPLOAD_MAX_BYTES
 
 from pearnly_erp_portal.access import guard
+from pearnly_erp_portal.express import walk_in
 from pearnly_erp_portal.integrations import line_cards, line_flow, line_items, line_out
 
 DOCTYPE = "ERP LINE Intake"
@@ -396,6 +397,7 @@ def _keep_result(name, result, extras, line_user_id=None):
     doc.save(ignore_permissions=True)
     cards = [(doc, result)] + [(_sibling(doc, extra), extra) for extra in extras]
     for card, data in cards:
+        walk_in.settle_intake(card, data)  # loop-query: 一个文件里几张票，只有上传前点了现金客户的才查
         # 每一行预选（按收单前选的对方，`line_items.prepare`）；定不了的在出卡前问
         line_items.prepare(card, data, line_user_id)
     frappe.db.commit()
@@ -735,6 +737,9 @@ def _build_payload(doc, result) -> dict:
         # 散客：不建客户档案，不用票面买方信息。
         payload.pop("address", None)
         payload.update(buyer_name=_fallback_name("sales"), party_type="anonymous")
+        assumed = getattr(doc, "assumed_customer", None)
+        if assumed:  # CC 卡上点了现金客户、还没交：判定按交了以后会认领的那个客户档算（只在内存里的副本上有，`express.walk_in.assumed`）
+            payload.update(buyer_name=assumed["customer_name"], party_type=assumed.get("party_type") or "person", assumed_customer=dict(assumed))
     else:
         # 没读到客户、还没选的：客户名空着，提交被「请填写客户」拦下（先在题里选，或在编辑页填）
         # 票面读出的买方税号 / 分店：按它预选客户（同网页识别 `sales.recognition._customer`），提交时再按它认或记进新客户

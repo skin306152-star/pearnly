@@ -162,6 +162,9 @@ def submitted_customer(payload, company=None):
     不挂档（散客认不到、未知买方）回 None。判定与推送因此按同一个对方记、找「要人选一次」的答案（12-02 散客按名称认到档）。"""
     from pearnly_erp_portal.pearnly_erp_portal.doctype.erp_customer.erp_customer import normalize
 
+    assumed = payload.get("assumed_customer")
+    if isinstance(assumed, dict):  # CC 卡上点了、交了以后才认领的现金客户（`express.walk_in.assumed`）：只有判定看，提交不读
+        return frappe._dict({field: assumed.get(field) for field in CUSTOMER_PARTY_FIELDS})
     key, booked = _customer_key(payload, company, claim=False)
     if key:
         return frappe.db.get_value("ERP Customer", key, CUSTOMER_PARTY_FIELDS, as_dict=True)

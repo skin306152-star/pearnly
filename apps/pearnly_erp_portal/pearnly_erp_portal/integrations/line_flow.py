@@ -251,9 +251,8 @@ def _take(payload, step, value, user):
         payload["book"] = value
         return
     if step == "party" and value.startswith(walk_in.PREFIX):
-        if not guard.has(payload["direction"] + ".write", user=user):
-            frappe.throw(_("This account cannot send documents"))
-        value = walk_in.settle(payload["company"], value, _today_book(payload)) or FALLBACK  # 认领不成：按散客，识别后再问
+        # 这时还没有票：先记点的是哪一个，识别完按票实际写进的那本账套落成客户档（`walk_in.settle_intake`）
+        payload["party_label"] = next((label for key, label in _fixed_parties(payload) if key == value), "")
     payload[step] = value
 
 
@@ -693,6 +692,8 @@ def summary(payload) -> str:
     party = payload.get("party")
     if party == FALLBACK:
         parts.append(_(FALLBACK_LABELS[payload["direction"]]))
+    elif str(party or "").startswith(walk_in.PREFIX):
+        parts.append(payload.get("party_label") or _(FALLBACK_LABELS[payload["direction"]]))
     elif party and party != FROM_DOCUMENT:
         master = "ERP Supplier" if payload["direction"] == "purchase" else "ERP Customer"
         title = "supplier_name" if payload["direction"] == "purchase" else "customer_name"
