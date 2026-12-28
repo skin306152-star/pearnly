@@ -26,11 +26,15 @@ import {
   type Hint,
   type Rect,
 } from "../../lib/id-scan";
-import { onCameraBack } from "../../lib/camera-back";
+import { deniedTextKey, onCameraBack } from "../../lib/camera-back";
 import { loadLiffSdk } from "../../lib/liff";
 
 // 这一页只用 `dms.edit.*`：只取这一段（约 7KB，整个 `dms.` 约 39KB），LINE 里弱网也快些
 const { t, locale, load: loadTexts, ready: textsReady, setLocale } = createTexts([], "dms.edit.");
+// 没有相机权限时「去哪里打开」那一句：各扫码页同一份，被拒了才取
+const deniedKey = deniedTextKey();
+const { t: guide, load: loadGuide } = createTexts([deniedKey]);
+const denied = ref(false);
 
 const stage = ref<"starting" | "aiming" | "sending" | "failed" | "nocamera">("starting");
 const tip = ref<Hint>("place");
@@ -148,8 +152,17 @@ async function capture(): Promise<void> {
   }
 }
 
+/** 没有相机权限：说去哪里打开。取不到那句就只留原来的出路（回聊天发照片）。 */
+async function showGuide(): Promise<void> {
+  try {
+    if (!guide(deniedKey)) await loadGuide();
+    denied.value = stage.value === "nocamera";  // 取词的工夫里已经允许、接着拍了的不说
+  } catch (caughtError) { reportCaught(caughtError, "ScanPage"); }
+}
+
 async function startCamera(): Promise<void> {
   unwatch();
+  denied.value = false;
   if (!navigator.mediaDevices?.getUserMedia) {
     stage.value = "nocamera";
     return;
@@ -166,7 +179,10 @@ async function startCamera(): Promise<void> {
     if (left) return;
     stage.value = "nocamera";
     // 是没有权限：人改回允许、或从设置切回来，自己接着拍，不用从聊天重新进
-    if (err instanceof DOMException && err.name === "NotAllowedError") unwatch = onCameraBack(() => void startCamera());
+    if (err instanceof DOMException && err.name === "NotAllowedError") {
+      unwatch = onCameraBack(() => void startCamera());
+      void showGuide();
+    }
     return;
   }
   const el = video.value;
@@ -239,6 +255,7 @@ function changeLocale(value: Locale): void {
         <Spinner class="h-5 w-5" />
         <span>{{ stage === "sending" ? t("dms.edit.scanSending") : t("dms.edit.loading") }}</span>
       </div>
+      <p v-if="stage === 'nocamera' && denied" class="pn-scan-tip pn-scan-guide">{{ guide(deniedKey) }}</p>
       <p v-if="stage === 'nocamera'" class="pn-scan-tip">{{ t("dms.edit.scanNoCamera") }}</p>
       <ErrorMessage v-if="stage === 'failed'" :message="errorText" />
 

@@ -121,7 +121,7 @@ Cache Write Tokens,โทเค็นเขียนแคช
 "Camera access is turned off. Click the icon at the left of the address bar, allow the camera, then try again.",การเข้าถึงกล้องถูกปิดอยู่ กรุณาคลิกไอคอนทางซ้ายของแถบที่อยู่ เปลี่ยนกล้องเป็น อนุญาต แล้วลองอีกครั้ง
 "Camera access is turned off. Go to iPhone Settings → Safari → Camera and choose Allow, or tap the website settings in the address bar → Camera. The page retries automatically when you return.",การเข้าถึงกล้องถูกปิดอยู่ กรุณาไปที่ การตั้งค่า → Safari → กล้อง แล้วเลือก อนุญาต หรือแตะการตั้งค่าเว็บไซต์ในแถบที่อยู่ → กล้อง กลับมาที่หน้านี้เพื่อลองใหม่
 "Camera access is turned off. Go to the phone Settings → Apps → your browser → Permissions → Camera and choose Allow, then try again.",การเข้าถึงกล้องถูกปิดอยู่ กรุณาไปที่ การตั้งค่า → แอปพลิเคชัน → เบราว์เซอร์ → การอนุญาต → กล้อง เลือก อนุญาต แล้วลองอีกครั้ง
-"Camera access is turned off. Tap the icon at the left of the address bar → Permissions → Camera → Allow; if it still does not open, go to the phone Settings → Apps → your browser → Permissions → Camera → Allow. The page retries automatically when you return.",กล้องถูกปิด แตะไอคอนซ้ายแถบที่อยู่ → การอนุญาต → กล้อง → อนุญาต หากเปิดไม่ได้ ไปที่ การตั้งค่า → แอปพลิเคชัน → เบราว์เซอร์ → การอนุญาต → กล้อง กลับมาที่หน้านี้เพื่อลองใหม่
+"Camera access is turned off. Tap the icon at the left of the address bar or ⋮ → Site controls → Permissions → Camera → Allow; if it still does not open, go to the phone Settings → Apps → your browser → Permissions → Camera → Allow. The page retries automatically when you return.",กล้องถูกปิด แตะไอคอนซ้ายแถบที่อยู่หรือ ⋮ → ตัวควบคุมเว็บไซต์ → การอนุญาต → กล้อง → อนุญาต หรือไปที่ การตั้งค่า → แอปพลิเคชัน → เบราว์เซอร์ → การอนุญาต → กล้อง แล้วกลับมา
 Cancel,ยกเลิก
 Cannot be written,เขียนไม่ได้
 Cannot confirm while the status is {0},สถานะปัจจุบันคือ {0} ไม่สามารถยืนยันได้
@@ -1276,7 +1276,7 @@ common.scan.allow_title,อนุญาตให้ LINE ใช้กล้อ�
 common.scan.busy,กล้องกำลังถูกใช้งานโดยแอปอื่น กรุณาปิดแอปนั้นแล้วลองอีกครั้ง
 common.scan.decoder,โหลดตัวอ่านบาร์โค้ดไม่สำเร็จ กรุณารีเฟรชหน้าแล้วลองอีกครั้ง
 common.scan.denied,การเข้าถึงกล้องถูกปิดอยู่ กรุณาคลิกไอคอนทางซ้ายของแถบที่อยู่ เปลี่ยนกล้องเป็น อนุญาต แล้วลองอีกครั้ง
-common.scan.denied_android,กล้องถูกปิด แตะไอคอนซ้ายแถบที่อยู่ → การอนุญาต → กล้อง → อนุญาต หากเปิดไม่ได้ ไปที่ การตั้งค่า → แอปพลิเคชัน → เบราว์เซอร์ → การอนุญาต → กล้อง กลับมาที่หน้านี้เพื่อลองใหม่
+common.scan.denied_android,กล้องถูกปิด แตะไอคอนซ้ายแถบที่อยู่หรือ ⋮ → ตัวควบคุมเว็บไซต์ → การอนุญาต → กล้อง → อนุญาต หรือไปที่ การตั้งค่า → แอปพลิเคชัน → เบราว์เซอร์ → การอนุญาต → กล้อง แล้วกลับมา
 common.scan.denied_ios,การเข้าถึงกล้องถูกปิดอยู่ กรุณาไปที่ การตั้งค่า → Safari → กล้อง แล้วเลือก อนุญาต หรือแตะการตั้งค่าเว็บไซต์ในแถบที่อยู่ → กล้อง กลับมาที่หน้านี้เพื่อลองใหม่
 common.scan.failed,ไม่สามารถเปิดกล้องได้ กรุณาลองอีกครั้ง หรือป้อนรหัสด้วยตนเอง
 common.scan.in_app,เบราว์เซอร์ในแอปนี้ใช้กล้องไม่ได้ กรุณาเปิดหน้านี้ใน Chrome หรือ Safari หรือป้อนรหัสด้วยตนเอง

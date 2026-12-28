@@ -832,7 +832,7 @@ def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
 
 AUTOMATION_CHANGED = 'push.automation_changed'
 PARTY_UNREAD = 'party_unread'   # 同 `push.application.service.PARTY_UNREAD`（冻结目标里的键）
-CHOICE_PARTY = 'choice_needed:party'   # 同推送准备要人选对方时记的原因（网页 / LINE 显示「请先为此发票选择 Express 中的对应项」）
+CHOICE_PARTY = 'choice_needed:party'   # 同推送准备要人选对方时记的原因（网页 / LINE 显示「请先为此发票选择账套中的对应项」）
 MASTERS_WAITING = ('reading', 'offline')
 # 冻结目标里：准备时这份账套的科目表从没读到过（12-15 a，`push.application.service.prepare` 记）
 MASTERS_UNREAD = 'masters_unread'
@@ -1623,7 +1623,7 @@ def withdraw_several(connection, account_key, config) -> int:
                 _save_record(row, now_utc())  # loop-query: 同上，有界的那几条逐条存
             count += 1
         elif row.status in ('prepared', 'pending') and not row.result_unknown:
-            # 转人工、原因同准备时要人选对方（12-15 主会话：撤回后不能看起来像从没推过）：票上显示「请先为此发票选择 Express 中的
+            # 转人工、原因同准备时要人选对方（12-15 主会话：撤回后不能看起来像从没推过）：票上显示「请先为此发票选择账套中的
             # 对应项，再重新提交」，人再推时出「客户编号 / 供应商编号」题（同领单时 :func:`masters_gate`）。「已准备、没确认」的也转：
             # 它不抄到票上，网页 / LINE 再提交算出同一个请求键，会把这条带旧对方的记录原样拿回来再确认（12-15 两段式演练坐实）
             # 已准备的那条原来不抄到票上：票上还指着更早的记录时也换成它（不然再提交还是同一个请求键）；票上已是更新的推送就不动

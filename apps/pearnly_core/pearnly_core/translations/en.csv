@@ -121,7 +121,7 @@ Cache Write Tokens,Cache Write Tokens
 "Camera access is turned off. Click the icon at the left of the address bar, allow the camera, then try again.","Camera access is turned off. Click the icon at the left of the address bar, allow the camera, then try again."
 "Camera access is turned off. Go to iPhone Settings → Safari → Camera and choose Allow, or tap the website settings in the address bar → Camera. The page retries automatically when you return.","Camera access is turned off. Go to iPhone Settings → Safari → Camera and choose Allow, or tap the website settings in the address bar → Camera. The page retries automatically when you return."
 "Camera access is turned off. Go to the phone Settings → Apps → your browser → Permissions → Camera and choose Allow, then try again.","Camera access is turned off. Go to the phone Settings → Apps → your browser → Permissions → Camera and choose Allow, then try again."
-"Camera access is turned off. Tap the icon at the left of the address bar → Permissions → Camera → Allow; if it still does not open, go to the phone Settings → Apps → your browser → Permissions → Camera → Allow. The page retries automatically when you return.","Camera access is turned off. Tap the icon at the left of the address bar → Permissions → Camera → Allow; if it still does not open, go to the phone Settings → Apps → your browser → Permissions → Camera → Allow. The page retries automatically when you return."
+"Camera access is turned off. Tap the icon at the left of the address bar or ⋮ → Site controls → Permissions → Camera → Allow; if it still does not open, go to the phone Settings → Apps → your browser → Permissions → Camera → Allow. The page retries automatically when you return.","Camera access is turned off. Tap the icon at the left of the address bar or ⋮ → Site controls → Permissions → Camera → Allow; if it still does not open, go to the phone Settings → Apps → your browser → Permissions → Camera → Allow. The page retries automatically when you return."
 Cancel,Cancel
 Cannot be written,Cannot be written
 Cannot confirm while the status is {0},Cannot confirm while the status is {0}
@@ -1274,7 +1274,7 @@ common.scan.allow_title,Allow LINE to use the camera
 common.scan.busy,The camera is being used by another app. Close that app and try again.
 common.scan.decoder,The barcode reader could not load. Refresh the page and try again.
 common.scan.denied,"Camera access is turned off. Click the icon at the left of the address bar, allow the camera, then try again."
-common.scan.denied_android,"Camera access is turned off. Tap the icon at the left of the address bar → Permissions → Camera → Allow; if it still does not open, go to the phone Settings → Apps → your browser → Permissions → Camera → Allow. The page retries automatically when you return."
+common.scan.denied_android,"Camera access is turned off. Tap the icon at the left of the address bar or ⋮ → Site controls → Permissions → Camera → Allow; if it still does not open, go to the phone Settings → Apps → your browser → Permissions → Camera → Allow. The page retries automatically when you return."
 common.scan.denied_ios,"Camera access is turned off. Go to iPhone Settings → Safari → Camera and choose Allow, or tap the website settings in the address bar → Camera. The page retries automatically when you return."
 common.scan.failed,"The camera could not start. Try again, or enter the code."
 common.scan.in_app,"This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code."

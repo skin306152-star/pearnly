@@ -51,6 +51,10 @@ const trip = () => { for (const state of ["hidden", "visible"]) { document.visib
   onCameraBack(() => calls++);
   await flush();
   trip(); assert.equal(calls, 1);
+  // 没有权限时去哪里打开：LINE 里说 LINE 的设置，浏览器按手机 / 电脑（同 reader.js 的 text_key）
+  for (const [agent, key] of [["Linux; Android 15 Chrome/143", "denied_android"], ["iPhone Safari", "denied_ios"], ["Macintosh Chrome/143", "denied"],
+    ["Linux; Android 15 Line/15.2.0 LIFF", "in_line_android"], ["iPhone Line/15.2.0 LIFF", "in_line_ios"]])
+    assert.equal(deniedTextKey(agent), "common.scan." + key);
   console.log("OK");
 })().catch((error) => { console.error(error); process.exitCode = 1; });
 """

@@ -371,7 +371,6 @@ Choose both files first,先に2つのファイルを選択してください
 Choose file,ファイルを選択
 Choose purchase or sales for this invoice and submit again,この伝票が仕入か売上かを選んで再送信してください
 Choose service or stock for this invoice and submit again,この伝票がサービスか在庫かを選んで再送信してください
-"Choose the Express records for this invoice first, then submit again",先にこの伝票の Express 側の項目を選んでから再送信してください
 Choose the account set,会計データを選択
 Choose the account set and month.,会計データと月を選択してください。
 Choose the columns of this POS export once,この POS エクスポートの列を一度指定してください
@@ -380,6 +379,7 @@ Choose the destination for these documents,この書類の送信先を選択
 Choose the inventory account group for this account set first.,先にこの会計データの在庫勘定グループを選んでください。
 Choose the inventory account group for this account set. Tap the number:,この会計データの在庫勘定グループを選択してください。番号をタップ：
 Choose the item,品目を選択
+"Choose the matching records in the account set for this invoice first, then submit again",先にこの伝票の会計データ側の項目を選んでから再送信してください
 Choose the payment method,支払方法を選択
 Choose the receiving account of each payment method,支払方法ごとの入金勘定を選んでください
 Choose the reconciliation type.,照合の種別を選択してください。
@@ -3822,7 +3822,7 @@ intake.error.already_success,この伝票は送信済みです
 intake.error.amounts_not_consistent,金額が合いません。直して再送信してください
 intake.error.bad_or_missing_date,伝票日付がないか読み取れません。入力して再送信してください
 intake.error.cash_account_missing,Express に現金勘定が設定されていません
-intake.error.choice_needed,先にこの伝票の Express 側の項目を選んでから再送信してください
+intake.error.choice_needed,先にこの伝票の会計データ側の項目を選んでから再送信してください
 intake.error.confirmed_not_entered,ERP で確認済み：記帳されていません。再送信できます
 intake.error.confirmed_push_unacked,結果が確認できません。Express で確認してから再送信してください
 intake.error.credit_note,返品・値引伝票は Express で手動で処理してください

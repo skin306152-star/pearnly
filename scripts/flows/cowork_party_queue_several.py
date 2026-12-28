@@ -1,5 +1,5 @@
 """流程用例：Cowork 电脑关着时推的单照旧排队，上线读回同税号两个对方档 → 不写，转人工「要人选」（票上是现有原因「请先为此发票选择
-Express 中的对应项，再重新提交」，不是「没推」）；再推时出「供应商编号」题（12-15 主会话第 4 条之二）。造法见 `cowork_party_queue_lib.py`。"""
+账套中的对应项，再重新提交」，不是「没推」）；再推时出「供应商编号」题（12-15 主会话第 4 条之二）。造法见 `cowork_party_queue_lib.py`。"""
 from __future__ import annotations
 
 import sys

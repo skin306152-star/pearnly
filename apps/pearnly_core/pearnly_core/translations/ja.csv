@@ -121,7 +121,7 @@ Cache Write Tokens,キャッシュ書き込みトークン
 "Camera access is turned off. Click the icon at the left of the address bar, allow the camera, then try again.",カメラへのアクセスがオフになっています。アドレスバー左のアイコンからカメラを「許可」にして、もう一度お試しください。
 "Camera access is turned off. Go to iPhone Settings → Safari → Camera and choose Allow, or tap the website settings in the address bar → Camera. The page retries automatically when you return.",カメラへのアクセスがオフになっています。iPhone の「設定 → Safari → カメラ」で「許可」を選ぶか、アドレスバーの Web サイト設定 → カメラ から許可してください。戻ると自動で再試行します。
 "Camera access is turned off. Go to the phone Settings → Apps → your browser → Permissions → Camera and choose Allow, then try again.",カメラへのアクセスがオフになっています。「設定 → アプリ → ブラウザ → 権限 → カメラ」で「許可」を選び、もう一度お試しください。
-"Camera access is turned off. Tap the icon at the left of the address bar → Permissions → Camera → Allow; if it still does not open, go to the phone Settings → Apps → your browser → Permissions → Camera → Allow. The page retries automatically when you return.",カメラへのアクセスがオフになっています。アドレスバー左のアイコン → 権限 → カメラ →「許可」、開かない場合は「設定 → アプリ → ブラウザ → 権限 → カメラ」で許可してください。戻ると自動で再試行します。
+"Camera access is turned off. Tap the icon at the left of the address bar or ⋮ → Site controls → Permissions → Camera → Allow; if it still does not open, go to the phone Settings → Apps → your browser → Permissions → Camera → Allow. The page retries automatically when you return.",カメラへのアクセスがオフになっています。アドレスバー左のアイコンまたは「⋮ → サイトの設定」→ 権限 → カメラ →「許可」、開かない場合は「設定 → アプリ → ブラウザ → 権限 → カメラ」で許可してください。戻ると自動で再試行します。
 Cancel,キャンセル
 Cannot be written,書き込めません
 Cannot confirm while the status is {0},ステータス {0} では確定できません
@@ -1276,7 +1276,7 @@ common.scan.allow_title,LINE にカメラを許可
 common.scan.busy,カメラが他のアプリで使用中です。そのアプリを閉じてから、もう一度お試しください。
 common.scan.decoder,バーコードリーダーを読み込めませんでした。ページを再読み込みしてから、もう一度お試しください。
 common.scan.denied,カメラへのアクセスがオフになっています。アドレスバー左のアイコンからカメラを「許可」にして、もう一度お試しください。
-common.scan.denied_android,カメラへのアクセスがオフになっています。アドレスバー左のアイコン → 権限 → カメラ →「許可」、開かない場合は「設定 → アプリ → ブラウザ → 権限 → カメラ」で許可してください。戻ると自動で再試行します。
+common.scan.denied_android,カメラへのアクセスがオフになっています。アドレスバー左のアイコンまたは「⋮ → サイトの設定」→ 権限 → カメラ →「許可」、開かない場合は「設定 → アプリ → ブラウザ → 権限 → カメラ」で許可してください。戻ると自動で再試行します。
 common.scan.denied_ios,カメラへのアクセスがオフになっています。iPhone の「設定 → Safari → カメラ」で「許可」を選ぶか、アドレスバーの Web サイト設定 → カメラ から許可してください。戻ると自動で再試行します。
 common.scan.failed,カメラを起動できません。もう一度お試しいただくか、コードを入力してください。
 common.scan.in_app,アプリ内のブラウザではカメラを使えません。Chrome または Safari で開くか、コードを入力してください。

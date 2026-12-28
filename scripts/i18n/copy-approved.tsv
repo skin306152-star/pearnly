@@ -382,3 +382,5 @@ pearnly_erp_portal:express.error.CUSTOMER_DUP_SUSPECTED	zh	账套中已存在相
 pearnly_erp_portal:express.error.SUPPLIER_BRANCH_AMBIGUOUS	zh	账套中有多个供应商使用此税号，请选择供应商后重新提交	2026-12-27	docs/work/2026-12-27-same-code-other-party.md 改字清单 用户 12-27「那还是改统称吧，方便快捷」（经主会话）
 pearnly_erp_portal:express.error.SUPPLIER_DUP_SUSPECTED	zh	账套中已存在相似供应商，请选择该供应商或确认为新供应商	2026-12-27	docs/work/2026-12-27-same-code-other-party.md 改字清单 用户 12-27「那还是改统称吧，方便快捷」（经主会话）
 pearnly_erp_portal:product.field.image	zh	物料图片	2026-12-27	docs/work/2026-12-27-item-photo.md「文案」 用户 12-27「可以」（经主会话）
+pearnly_core:common.scan.denied_android	zh	相机权限已关闭。请点击地址栏左侧的图标或「⋮ → 网站控件」→ 权限 → 相机 → 允许，仍无法打开时，请在手机「设置 → 应用程序 → 浏览器 → 权限 → 相机」中允许。返回后自动重试。	2026-12-28	docs/work/2026-12-28-agreed-copy.md 用户 12-28「8 件都照建议办」（经主会话）
+pearnly_cowork:intake.error.choice_needed	zh	请先为此发票选择账套中的对应项，再重新提交	2026-12-28	docs/work/2026-12-28-agreed-copy.md 用户 12-28「8 件都照建议办」（经主会话）

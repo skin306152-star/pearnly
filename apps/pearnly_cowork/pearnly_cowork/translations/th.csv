@@ -371,7 +371,6 @@ Choose both files first,กรุณาเลือกไฟล์ทั้ง�
 Choose file,เลือกไฟล์
 Choose purchase or sales for this invoice and submit again,กรุณาเลือกว่าเอกสารนี้เป็นรายการซื้อหรือรายการขาย แล้วส่งใหม่
 Choose service or stock for this invoice and submit again,กรุณาเลือกว่าเอกสารนี้เป็นบริการหรือสินค้าคงเหลือ แล้วส่งใหม่
-"Choose the Express records for this invoice first, then submit again",กรุณาเลือกข้อมูลใน Express สำหรับเอกสารนี้ก่อน แล้วส่งใหม่
 Choose the account set,เลือกชุดบัญชี
 Choose the account set and month.,เลือกชุดบัญชีและเดือน
 Choose the columns of this POS export once,กรุณากำหนดคอลัมน์ของไฟล์ส่งออก POS นี้หนึ่งครั้ง
@@ -380,6 +379,7 @@ Choose the destination for these documents,เลือกปลายทาง�
 Choose the inventory account group for this account set first.,กรุณาเลือกกลุ่มบัญชีสินค้าคงเหลือสำหรับชุดบัญชีนี้ก่อน
 Choose the inventory account group for this account set. Tap the number:,กรุณาเลือกกลุ่มบัญชีสินค้าคงเหลือสำหรับชุดบัญชีนี้ (แตะหมายเลขเพื่อเลือก):
 Choose the item,เลือกสินค้า
+"Choose the matching records in the account set for this invoice first, then submit again",กรุณาเลือกข้อมูลในชุดบัญชีสำหรับเอกสารนี้ก่อน แล้วส่งใหม่
 Choose the payment method,เลือกวิธีชำระเงิน
 Choose the receiving account of each payment method,กรุณาเลือกบัญชีรับเงินของแต่ละวิธีชำระเงิน
 Choose the reconciliation type.,เลือกประเภทการกระทบยอด
@@ -3822,7 +3822,7 @@ intake.error.already_success,เอกสารนี้ส่งสำเร็
 intake.error.amounts_not_consistent,ยอดรวมไม่ตรงกัน กรุณาแก้ไขแล้วส่งใหม่
 intake.error.bad_or_missing_date,ไม่มีวันที่เอกสารหรืออ่านไม่ได้ กรุณากรอกแล้วส่งใหม่
 intake.error.cash_account_missing,ยังไม่ได้ตั้งบัญชีเงินสดใน Express
-intake.error.choice_needed,กรุณาเลือกข้อมูลใน Express สำหรับเอกสารนี้ก่อน แล้วส่งใหม่
+intake.error.choice_needed,กรุณาเลือกข้อมูลในชุดบัญชีสำหรับเอกสารนี้ก่อน แล้วส่งใหม่
 intake.error.confirmed_not_entered,ตรวจสอบใน ERP แล้ว: ยังไม่บันทึกบัญชี สามารถส่งใหม่ได้
 intake.error.confirmed_push_unacked,ยังไม่ยืนยันผลการส่ง กรุณาตรวจสอบใน Express ก่อนตัดสินใจส่งใหม่
 intake.error.credit_note,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง
