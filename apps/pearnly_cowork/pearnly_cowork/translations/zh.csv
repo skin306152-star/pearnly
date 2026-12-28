@@ -2029,6 +2029,7 @@ The request to CC Desktop is invalid.,发给 CC 桌面版的请求无效。
 The request to CC Desktop was not found.,找不到发给 CC 桌面版的请求。
 The requested page is not part of this invoice.,请求的页面不属于此发票。
 The result is not confirmed. Check in Express before sending again,结果未确认，请先在 Express 中核对，再决定是否重新推送
+The result is not confirmed. Check in the account set before sending again,结果未确认，请先在账套中核对，再决定是否重新推送
 The result sheet is not ready yet.,结果表格尚未生成。
 The return is not in the expected form,退货单数据格式不对
 The returned quantity is more than the quantity sold,退货数量超过原单销售数量
@@ -3718,7 +3719,7 @@ intake.error.CUSTOMER_NOT_IN_ARMAS,Express 中不存在此客户且无法创建�
 intake.error.DBF_WRITE_FAILED,写入 Express 失败，已撤回，将自动重试
 intake.error.DUPLICATE_CONTENT_DIFFERS,Express 中已有相同单号但内容不同，请核对；如需另记一张，请点击「仍然推送」
 intake.error.EMPTY_ITEMS,此发票没有明细，请补充后重新提交
-intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,结果未确认，请先在 Express 中核对，再决定是否重新推送
+intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,结果未确认，请先在账套中核对，再决定是否重新推送
 intake.error.ERR_ACCOUNT_NEEDS_REVIEW,所用科目不在 MR.ERP 科目表中，请检查科目设置
 intake.error.ERR_ACCOUNT_SET_UNREACHABLE,无法访问账套
 intake.error.ERR_ACCOUNT_UID_MISMATCH,此电脑上的账套与登记的不一致，等待其他电脑

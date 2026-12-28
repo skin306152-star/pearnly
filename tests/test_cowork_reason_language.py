@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "apps/pearnly_core"))  # 库存不足明细的解�
 TABLES = {
     "th": {"The document date is outside the fiscal period.": "วันที่เอกสารอยู่นอกงวดบัญชี",
            "push.disabled": "ปิดการส่งอยู่", "intake.error.entry_not_balanced": "รายการไม่สมดุล", "Failed": "ล้มเหลว"},
-    "zh": {"intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN": "结果未确认，请先在 Express 中核对，再决定是否重新推送",
+    "zh": {"intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN": "结果未确认，请先在账套中核对，再决定是否重新推送",
            "The document date is outside the fiscal period.": "单据日期不在会计期间内", "push.disabled": "推送已关闭",
            "intake.error.entry_not_balanced": "借贷不平", "intake.error.STOCK_INSUFFICIENT": "Express 库存不足",
            "intake.error.stockShort": "{0} · 仓 {1}：需要 {2}，现有 {3}", "All": "全部"},
@@ -95,7 +95,7 @@ class ReasonText(unittest.TestCase):
 
     def test_the_operator_card_shows_the_words_of_an_unknown_result_not_its_code(self):
         """代录卡片上结果不明的单（12-23 流程：卡上露出 ``push.result_unknown``）：同票上那一句「先在 Express 中核对」。"""
-        self.assertEqual(self._reason_text("zh")("push.result_unknown"), "结果未确认，请先在 Express 中核对，再决定是否重新推送")
+        self.assertEqual(self._reason_text("zh")("push.result_unknown"), "结果未确认，请先在账套中核对，再决定是否重新推送")
 
     def test_an_operator_stop_gives_its_reason_in_the_viewer_language(self):
         """12-22：代录停下的单在录入列表、结果表格、停下的卡上只写「失败」，看不出原因；录单模型的原话照样不露。"""

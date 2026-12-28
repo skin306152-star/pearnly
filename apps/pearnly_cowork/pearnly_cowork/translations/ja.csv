@@ -2029,6 +2029,7 @@ The request to CC Desktop is invalid.,CC デスクトップへのリクエスト
 The request to CC Desktop was not found.,CC デスクトップへのリクエストが見つかりません。
 The requested page is not part of this invoice.,指定したページはこの請求書に含まれていません。
 The result is not confirmed. Check in Express before sending again,結果が確認できません。Express で確認してから再送信してください
+The result is not confirmed. Check in the account set before sending again,結果が確認できません。会計データで確認してから再送信してください
 The result sheet is not ready yet.,結果表はまだ準備できていません。
 The return is not in the expected form,返品伝票のデータ形式が正しくありません
 The returned quantity is more than the quantity sold,返品数量が販売数量を超えています
@@ -3718,7 +3719,7 @@ intake.error.CUSTOMER_NOT_IN_ARMAS,Express にこの得意先がなく、作成�
 intake.error.DBF_WRITE_FAILED,Express への書き込みに失敗し、元に戻しました。自動で再試行します
 intake.error.DUPLICATE_CONTENT_DIFFERS,Express に同じ番号で内容の違う伝票があります。確認するか「このまま送信」を選んでください
 intake.error.EMPTY_ITEMS,この請求書には明細がありません。追加して再送信してください
-intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,結果が確認できません。Express で確認してから再送信してください
+intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,結果が確認できません。会計データで確認してから再送信してください
 intake.error.ERR_ACCOUNT_NEEDS_REVIEW,使用する勘定科目が MR.ERP の勘定科目表にありません。科目設定を確認してください
 intake.error.ERR_ACCOUNT_SET_UNREACHABLE,会計データにアクセスできません
 intake.error.ERR_ACCOUNT_UID_MISMATCH,このパソコンの会計データは登録されたものではありません。別のパソコンを待っています

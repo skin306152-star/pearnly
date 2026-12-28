@@ -392,3 +392,4 @@ assistant:REMOTE.noPhones	zh	尚未添加到任何账号	2026-12-27	docs/work/20
 assistant:REMOTE.phones	zh	已添加此电脑的账号	2026-12-27	docs/work/2026-12-27-cc-remote-评估.md §30 用户 12-27 确认
 assistant:REMOTE.reason.removed	zh	此电脑已移除	2026-12-27	docs/work/2026-12-27-cc-remote-评估.md §30 用户 12-27 确认
 assistant:REMOTE.reason.replaced	zh	已在另一台设备上继续	2026-12-27	docs/work/2026-12-27-cc-remote-评估.md §30 用户 12-27 确认
+pearnly_cowork:intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN	zh	结果未确认，请先在账套中核对，再决定是否重新推送	2026-12-28	docs/work/2026-12-28-tail-copy.md 用户 12-28「按统一口径」（经主会话）

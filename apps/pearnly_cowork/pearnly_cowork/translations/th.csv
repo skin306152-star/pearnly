@@ -2029,6 +2029,7 @@ The request to CC Desktop is invalid.,คำขอถึง CC เดสก์�
 The request to CC Desktop was not found.,ไม่พบคำขอถึง CC เดสก์ท็อป
 The requested page is not part of this invoice.,หน้าที่ร้องขอไม่ได้เป็นส่วนหนึ่งของใบกำกับภาษีนี้
 The result is not confirmed. Check in Express before sending again,ยังไม่ยืนยันผลการส่ง กรุณาตรวจสอบใน Express ก่อนตัดสินใจส่งใหม่
+The result is not confirmed. Check in the account set before sending again,ยังไม่ยืนยันผลการส่ง กรุณาตรวจสอบในชุดบัญชีก่อนตัดสินใจส่งใหม่
 The result sheet is not ready yet.,ตารางผลยังไม่พร้อม
 The return is not in the expected form,ข้อมูลใบรับคืนอยู่ในรูปแบบที่ไม่ถูกต้อง
 The returned quantity is more than the quantity sold,จำนวนที่รับคืนมากกว่าจำนวนที่ขาย
@@ -3718,7 +3719,7 @@ intake.error.CUSTOMER_NOT_IN_ARMAS,ไม่มีลูกค้ารายน
 intake.error.DBF_WRITE_FAILED,บันทึกลง Express ไม่สำเร็จ ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ
 intake.error.DUPLICATE_CONTENT_DIFFERS,"ใน Express มีเลขที่เอกสารนี้แล้วแต่เนื้อหาต่างกัน กรุณาตรวจสอบ หากต้องการบันทึกเป็นอีกรายการ กรุณาเลือก ""ยืนยันการส่ง"""
 intake.error.EMPTY_ITEMS,เอกสารนี้ไม่มีรายการ กรุณาเพิ่มแล้วส่งใหม่
-intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,ยังไม่ยืนยันผลการส่ง กรุณาตรวจสอบใน Express ก่อนตัดสินใจส่งใหม่
+intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,ยังไม่ยืนยันผลการส่ง กรุณาตรวจสอบในชุดบัญชีก่อนตัดสินใจส่งใหม่
 intake.error.ERR_ACCOUNT_NEEDS_REVIEW,รหัสบัญชีที่ใช้ไม่มีในผังบัญชี MR.ERP กรุณาตรวจสอบการตั้งค่าบัญชี
 intake.error.ERR_ACCOUNT_SET_UNREACHABLE,เข้าถึงชุดบัญชีไม่ได้
 intake.error.ERR_ACCOUNT_UID_MISMATCH,ชุดบัญชีบนคอมพิวเตอร์เครื่องนี้ไม่ใช่ชุดที่ลงทะเบียนไว้ กำลังรอคอมพิวเตอร์เครื่องอื่น

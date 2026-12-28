@@ -2029,6 +2029,7 @@ The request to CC Desktop is invalid.,The request to CC Desktop is invalid.
 The request to CC Desktop was not found.,The request to CC Desktop was not found.
 The requested page is not part of this invoice.,The requested page is not part of this invoice.
 The result is not confirmed. Check in Express before sending again,The result is not confirmed. Check in Express before sending again
+The result is not confirmed. Check in the account set before sending again,The result is not confirmed. Check in the account set before sending again
 The result sheet is not ready yet.,The result sheet is not ready yet.
 The return is not in the expected form,The return is not in the expected form
 The returned quantity is more than the quantity sold,The returned quantity is more than the quantity sold
@@ -3718,7 +3719,7 @@ intake.error.CUSTOMER_NOT_IN_ARMAS,This customer is not in Express and could not
 intake.error.DBF_WRITE_FAILED,Writing to Express failed and was undone. It is retried automatically
 intake.error.DUPLICATE_CONTENT_DIFFERS,"Express already has this invoice number with different content. Check it, or choose Send anyway"
 intake.error.EMPTY_ITEMS,This invoice has no lines. Add them and submit again.
-intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,The result is not confirmed. Check in Express before sending again
+intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,The result is not confirmed. Check in the account set before sending again
 intake.error.ERR_ACCOUNT_NEEDS_REVIEW,An account used is not in the MR.ERP chart of accounts. Check the account settings
 intake.error.ERR_ACCOUNT_SET_UNREACHABLE,Cannot reach the account set
 intake.error.ERR_ACCOUNT_UID_MISMATCH,The account set on this computer is not the registered one. Waiting for another computer.
