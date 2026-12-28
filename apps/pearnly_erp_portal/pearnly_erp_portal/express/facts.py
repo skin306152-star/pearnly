@@ -142,7 +142,8 @@ def _reported(data) -> dict:
         "reported_departments": report_rules.sanitize_catalog(data.get("departments") or [],
                                                               report_rules.DEPARTMENT_KEYS),
     }
-    if isinstance(data.get("bad_rows"), dict) and data["bad_rows"].get("ARMAS"):
+    bad = data[READ_META].get("bad_rows") if isinstance(data.get(READ_META), dict) else None
+    if isinstance(bad, dict) and bad.get("ARMAS"):
         out["reported_customers_unsure"] = True  # 客户表有读坏的行：找不到现金客户不等于没有（`choices._no_walk_in`）
     if isinstance(data.get("units"), list):
         out["reported_units"] = report_rules.sanitize_catalog(data["units"], report_rules.UNIT_KEYS)
