@@ -870,9 +870,18 @@ bridge.now = False
 print("NOT", ctrl_r())
 window.showNormal(); pump(lambda: False, 0.3)
 press_full()
+window.showMinimized(); pump(lambda: False, 0.3)
+window.show_front(); pump(lambda: False, 0.3)
+print("BACK", window.isFullScreen())
 window.close()
-print("CLOSED", window.isFullScreen())
+print("CLOSED", window.isFullScreen(), pump(lambda: js("!document.fullscreenElement")))
+window.show_front(); pump(lambda: False, 0.3)
+press_full()
 window.shutdown()
+again = gui_tomo.TomoWindow(lang="zh", icon=QIcon(), notify=lambda *a, **k: None, bridge=None)
+again.show()
+print("AGAIN", again.isFullScreen())
+again.shutdown()
 """
 
 
@@ -882,6 +891,6 @@ def test_controlling_another_computer_can_go_full_screen_and_keeps_the_keys_for_
 
     out = subprocess.run([sys.executable, "-c", _CONTROLLING], cwd=COMPANION, capture_output=True, text=True,
                          timeout=120, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
-    lines = [line for line in out.stdout.splitlines() if line.split(" ")[0] in ("ENABLED", "ROUND", "WATCHING", "NOT", "CLOSED")]
+    lines = [line for line in out.stdout.splitlines() if line.split(" ")[0] in ("ENABLED", "ROUND", "WATCHING", "NOT", "BACK", "CLOSED", "AGAIN")]
     assert lines == ["ENABLED True", "ROUND True False True", "ROUND True False True",
-                     "WATCHING 0 True", "NOT 1", "CLOSED False"], (lines, out.stderr[-2000:])
+                     "WATCHING 0 True", "NOT 1", "BACK True", "CLOSED False True", "AGAIN False"], (lines, out.stderr[-2000:])

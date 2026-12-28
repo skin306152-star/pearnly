@@ -510,7 +510,7 @@ class TomoWindow(QMainWindow):
     # ── 打开 / 提问 ──
     def show_front(self) -> None:
         if self.isMinimized():
-            self.showNormal()
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)   # 原来最大化、全屏的照旧
         self.show()
         self.raise_()
         self.activateWindow()
@@ -571,9 +571,7 @@ class TomoWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         """关窗口：先藏起来（托盘进程里的 Express 推送照常），再交给 window_main 决定窗口进程何时退出；第一次关时提示一次
         CC 还在后台。"""
-        if self.isFullScreen():
-            self._leave_full_screen()   # 不把全屏当成窗口大小记下，下次打开还是原来的大小
-        self._settings.setValue("geometry", self.saveGeometry())
+        self._remember_size()
         event.ignore()
         self.hide()
         if not self._settings.value("told_background", False, type=bool):
@@ -582,8 +580,14 @@ class TomoWindow(QMainWindow):
         if self._on_close is not None:
             self._on_close()
 
-    def shutdown(self) -> None:
+    def _remember_size(self) -> None:
+        if self.isFullScreen():   # 不把全屏当成窗口大小记下，下次打开还是原来的大小；页面也一起退出全屏
+            self._leave_full_screen()
+            self.page.triggerAction(QWebEnginePage.WebAction.ExitFullScreen)
         self._settings.setValue("geometry", self.saveGeometry())
+
+    def shutdown(self) -> None:
+        self._remember_size()
         self.view.setPage(None)
         self.page.deleteLater()
 
