@@ -1004,13 +1004,16 @@ def operator_units(payload, book, device) -> tuple:
 
 
 def _send(doctype, name, operator, poll=False):
-    if not operator and operator_owned(doctype, name):
+    if not poll and not operator and operator_owned(doctype, name):
         return {"status": "held", "reason": contracts.OPERATOR_OWNED}
     # 行锁（原生 SELECT … FOR UPDATE，锁到这次准备写回、提交为止）：同一张单的几次准备（提交后的后台一轮、每分钟 poll、答题后
     # `api.answer`、代录交单、收银日汇总合成后的同步交）一次只进一个，后来的在锁里读到已排的件就退出（11-16 验收：两次准备并行，
     # 晚落库的那次把答题后的账套与要问的项盖回去；按件数现算请求号时还会排出第二件、写两次账）
     row = frappe.db.get_value(doctype, name, ["name", "creation", "status", "owner", *LEDGER_SEEN, "ledger_target",
                                               "ledger_book_from", *TASK_FIELD.get(doctype, ())], as_dict=True, for_update=True)
+    # 巡检的放在拿到行锁之后：先做普通读会建读视图，锁到以后读到的记忆（选过哪本账套）还是等锁之前的，会照人刚改掉的那本写（D-213 独立审查）
+    if poll and not operator and operator_owned(doctype, name):
+        return {"status": "held", "reason": contracts.OPERATOR_OWNED}
     if row and row.ledger_target == mrerp_contracts.LEDGER_MRERP and mrerp.enabled():
         return mrerp_push.send(doctype, name)  # 账本是 MR.ERP 的单（「再写一次」、对话直写）：走 MR.ERP 导入直写
     if not row or row.status != ready(doctype) or row.ledger_job or row.ledger_state not in contracts.OPEN_STATES:
@@ -1050,7 +1053,7 @@ def _send(doctype, name, operator, poll=False):
         frappe.db.commit()
         return {"status": "nothing_to_write"}
     if poll and row.ledger_reason == contracts.BOOK_AWAY:
-        back = choices.returned(company, target.pick(_company(company), body["date"]))
+        back = choices.returned(target.pick(_company(company), body["date"]))
         if back is None:
             return {"status": "held", "reason": row.ledger_reason}
         if not back:  # 选过的已经被人删掉、名单里剩的没有一本是人选过的：不自己写，等人答

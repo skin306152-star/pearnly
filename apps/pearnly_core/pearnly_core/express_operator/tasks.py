@@ -1536,7 +1536,8 @@ def resume(name, passed=None) -> dict:
         return _closed(doc)
     _conclude(doc, **_through(passed))
     if passed:  # 先交的等电脑那几张，交的途中用户说跳过的撤回来。「已停止」的不在这里撤：正是要继续的那几张，真停了的上面已经收了
-        skipped = {row.doc_id for row in doc.get("documents") or [] if row.state == "cancelled"}
+        skipped = {row.doc_id for row in doc.get("documents") or []
+                   if row.state == "cancelled" or str(row.reason or "").startswith(book_change.REASON)}  # 后者：交的途中换了账套、停下来问的（D-211）
         _reclaim(doc, passed["sent"] & skipped, passed["idle"] & skipped)
     rows = [row for row in doc.get("documents") or [] if row.state == "not_done" and _batch_stopped(row.reason)]
     halted = max((str(row.done_at or "") for row in rows), default="")

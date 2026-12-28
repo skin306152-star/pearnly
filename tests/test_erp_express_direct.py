@@ -2549,7 +2549,6 @@ class LinkStates(PushModule):
         row = fake.STATE.db.table("Purchase Document")["PUR-1"]
         writers = {"writers": ["PC"], "label": "x", "path": "x"}
         left, chosen, made, prepared, picked = {"key": "LEFT", **writers}, {"key": "CHOSEN", **writers}, [], [], {}
-        years = [("2026-01-01", "CHOSEN")]
         away = {"book": None, "reason": E.SEVERAL_BOOKS, "asks": "away", "options": [{"code": "LEFT", "name": "x"}], "subject": "year:2026-01-01"}
 
         def prepare(*_args, **_kw):
@@ -2560,7 +2559,6 @@ class LinkStates(PushModule):
         with mock.patch.object(self.push, "document", lambda doctype, name: {"ref": "PUR-1@x", "number": "IV-1", "date": "2026-10-24"}), \
                 mock.patch.object(self.push, "_company", lambda name: COMPANY), mock.patch.object(self.push.prepare, "prepare", prepare), \
                 mock.patch.object(self.push.target, "pick", lambda *a, **k: picked["now"]), \
-                mock.patch.object(self.push.choices, "years_chosen", lambda company: list(years)), \
                 mock.patch.object(self.push, "actor_of", lambda *a: "a@x"), mock.patch.object(self.push.jobs, "of_source", lambda *a: []), \
                 mock.patch.object(self.push.jobs, "enqueue", lambda **kw: made.append(kw) or {"job": "J1"}):
             picked["now"] = away
@@ -2572,11 +2570,9 @@ class LinkStates(PushModule):
                 self.push.rejudge_no_book()
             self.assertEqual((made, len(prepared), row["ledger_needed"]), ([], 1, asked))   # 还没回来：不动，题留着给人答
             picked["now"] = {"book": left, "reason": ""}            # 选择被人删了、只剩一本：不自己写，转成等人答
-            kept = years.pop()
             self.push.poll()
             self.assertEqual((made, row["ledger_reason"], row["ledger_needed"]), ([], "choice_needed:account_set", asked))
-            years.append(kept)
-            picked["now"] = {"book": chosen, "reason": ""}
+            picked["now"] = {"book": chosen, "reason": "", "recalled": True}
             self.push.poll()
             self.assertEqual(made, [])                               # 等人答的（含从没选过的）不接
             row["ledger_reason"] = E.BOOK_AWAY

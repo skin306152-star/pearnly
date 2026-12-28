@@ -996,12 +996,11 @@ class ConclusionConflict(unittest.TestCase):
             self.assertFalse(push.can_take_back(table["PUR-3"]))
             push.poll()
             self.assertEqual(ENQUEUED, [])                          # 还没回来
-            with mock.patch("pearnly_erp_portal.express.choices.years_chosen", lambda company: [("2027-01-01", "15:2")]):
-                seen["now"] = {"book": year(1), "reason": ""}
-                push.poll()
-                self.assertEqual(ENQUEUED, [])                      # 只有剩下的那本：不写
-                seen["now"] = {"book": year(2), "reason": ""}
-                push.poll()
+            seen["now"] = {"book": year(1), "reason": ""}
+            push.poll()
+            self.assertEqual(ENQUEUED, [])                      # 只有剩下的那本：不写
+            seen["now"] = {"book": year(2), "reason": "", "recalled": True}
+            push.poll()
         self.assertEqual([job["name"] for _method, job in ENQUEUED], ["PUR-1"])
 
     def test_documents_stopped_before_this_version_are_never_written_by_themselves(self):

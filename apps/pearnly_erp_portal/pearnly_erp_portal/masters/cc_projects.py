@@ -154,8 +154,8 @@ def remember_ledger(ref, period, ledger_id, user=None) -> None:
     book = next((item for item in every if item["key"] == ledger_id), None)
     if book is None:
         return
-    asks = bool(covering) and (len(covering) > 1 or target.remembered(row.name, first, covering, {item["key"] for item in every})[2])
-    subject = target.year_subject(first, covering[0]) if asks else FALLBACK_SUBJECT if not covering else ""
+    said = target.remembered(row.name, first, covering, {item["key"] for item in every}) if covering else None
+    subject = FALLBACK_SUBJECT if said is None else said[0] if len(covering) > 1 or said[2] else ""
     if subject:
         choices.remember(row.name, choices.ACCOUNT_SET, subject, ledger_id, target.option_name(book))
 

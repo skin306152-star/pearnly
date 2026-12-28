@@ -77,6 +77,17 @@ def _day_books(row, day) -> list:
     return [(item, target.option_name(item)) for item in target.candidates(row, day)]
 
 
+def _said(row, day, found) -> tuple:
+    """这几本里记住的（`target.remembered`）：答案记在哪个年度名下、哪一本、要不要问，与写单同一份判断。"""
+    if _mrerp(row["name"]):
+        from pearnly_erp_portal.mrerp import catalog
+
+        listed = {item["key"] for item in catalog.books_of(row["name"])}
+    else:
+        listed = {item["key"] for item in target.books_of(row)}
+    return target.remembered(row["name"], day, [item for item, _name in found], listed)
+
+
 def as_of_now(company, day, item) -> dict:
     """单据停下时存的「账套」那一题，选项与记法按此刻的名单重出：停下时只剩一本、选过的那本后来又连上了，照存的只能选剩下那本（D-213；
     连上后每分钟那一轮会自己写进它，这里是那之前人先打开的）。一本都没有时照存的。"""
@@ -84,7 +95,7 @@ def as_of_now(company, day, item) -> dict:
     found = _day_books(row, day) if row else []
     if not found:
         return item
-    return {**item, "subject": target.year_subject(day, found[0][0]), "options": [{"code": book["key"], "name": name} for book, name in found]}
+    return {**item, "subject": _said(row, day, found)[0], "options": [{"code": book["key"], "name": name} for book, name in found]}
 
 
 def same_period(company, day) -> dict | None:
@@ -96,11 +107,9 @@ def same_period(company, day) -> dict | None:
     found = _day_books(row, day)
     if len(found) < 2:
         return None
-    subject = target.year_subject(day, found[0][0])
+    subject, book, _asks = _said(row, day, found)
     options = with_short(row, [{"code": item["key"], "name": name} for item, name in found])
-    chosen = choices.chosen(company, choices.ACCOUNT_SET, subject)
-    return {"subject": subject, "options": options,
-            "chosen": chosen if chosen in {option["code"] for option in options} else ""}
+    return {"subject": subject, "options": options, "chosen": book["key"] if book else ""}
 
 
 def short_of(company, day, key="") -> str:

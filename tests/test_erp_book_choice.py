@@ -134,11 +134,38 @@ class BookChoice(unittest.TestCase):
                 found = pick()
                 if hold:
                     self.assertEqual(target.hold_of(found), hold)
-                self.assertIs(choices.returned("CO-1", found), back)
+                self.assertIs(choices.returned(found), back)
         self.assertIn(contracts.BOOK_AWAY, contracts.POLL_REASONS)
         self.assertNotIn("choice_needed:account_set", contracts.POLL_REASONS)
         self.assertTrue(contracts.needs_person(contracts.HELD, contracts.BOOK_AWAY))      # 等的时候在「待处理」里看得见
         self.assertNotIn(contracts.BOOK_AWAY, contracts.AUTO_RETRY_REASONS)                 # 不算录入中
+
+    def test_last_years_book_does_not_stand_in_for_this_years(self):
+        """独立审查：2025 选过 C 盘副本（含次年段），2026 选的是服务器那本；夜里只剩 C 盘那本时，不问就把 2026 的单写进去。"""
+        year = lambda n: ("CO-1", choices.ACCOUNT_SET, f"year:{n}-01-01")  # noqa: E731
+        company, day = frappe._dict(COMPANY), "2026-03-05"
+        self.memory = {year(2025): "K0", year(2026): "K2"}
+        self.books = [LAST_YEAR]
+        found = target.pick(company, day)
+        self.assertEqual((target.hold_of(found), found["subject"], choices.returned(found)), (contracts.BOOK_AWAY, "year:2026-01-01", None))
+        self.assertEqual(target.pick(company, "2025-03-05")["book"]["key"], "K0")        # 2025 的单照 2025 选的
+        book_choice.choose("CO-1", "K0", day)                                             # 人改选：记在 2026 名下，不动 2025 的
+        self.assertEqual(self.memory, {year(2025): "K0", year(2026): "K0"})
+        self.assertEqual(target.pick(company, day)["book"]["key"], "K0")
+        # 今年从没选过、去年选的那本也不在：问，答案记在今年名下
+        self.memory, self.books = {year(2025): "K9"}, [LAST_YEAR]
+        self.assertEqual((target.pick(company, day)["asks"], target.pick(company, day)["subject"]), ("away", "year:2026-01-01"))
+        # 今年还没建账、去年选的还在：照去年选的
+        self.memory, self.books = {year(2025): "K0"}, [LAST_YEAR, book("K6", "68COPY", "2025-01-01", "2025-12-31", "2026-12-31")]
+        self.assertEqual(target.pick(company, day)["book"]["key"], "K0")
+
+    def test_a_choice_of_another_year_does_not_let_the_book_left_be_written(self):
+        """独立审查：剩下那本往年被选过，今年的选择被人删了：不自己写。"""
+        self.memory = {("CO-1", choices.ACCOUNT_SET, "year:2025-01-01"): "K1"}
+        self.books = [SAME_A]
+        found = target.pick(frappe._dict(COMPANY), "2026-03-05")
+        self.assertEqual((found["book"]["key"], choices.returned(found)), ("K1", False))
+        self.assertIsNone(choices.returned({"book": None, "reason": contracts.NO_TAX}))   # 税号一时没有：接着等
 
     def test_the_mrerp_book_left_does_not_stand_in_either(self):
         from pearnly_erp_portal.mrerp import catalog
@@ -215,9 +242,21 @@ class BookChoice(unittest.TestCase):
         self.mrerp = True
         rows = [{"key": "M1", "label": "Alpha 2026 (1)", "period_start": "2026-01-01"},
                 {"key": "M2", "label": "Alpha 2026 (2)", "period_start": "2026-01-01"}]
-        with patch("pearnly_erp_portal.mrerp.catalog.day_books", return_value=rows):
+        with patch("pearnly_erp_portal.mrerp.catalog.day_books", return_value=rows), patch("pearnly_erp_portal.mrerp.catalog.books_of", return_value=rows):
             same = book_choice.same_period("CO-1", "2026-12-18")
         self.assertEqual([(row["code"], row["name"]) for row in same["options"]], [("M1", "Alpha 2026 (1)"), ("M2", "Alpha 2026 (2)")])
+
+
+
+class TentativeChoice(unittest.TestCase):
+    def test_a_tentative_answer_counts_while_judging(self):
+        """引导卡里点了还没确定的（`choices.assuming`）：记在今年名下的也认，不再出同一题；出了这个范围就不算。"""
+        rows = [frappe._dict(subject="year:2025-01-01", value="K0", ledger="", modified=None)]
+        with patch.object(frappe, "get_all", return_value=rows), patch.object(choices, "_other_ledger", return_value=lambda row: False):
+            with choices.assuming("CO-1", {choices.ACCOUNT_SET: {"year:2026-01-01": "K1"}}):
+                self.assertEqual(choices.years_chosen("CO-1"), [("2025-01-01", "K0"), ("2026-01-01", "K1")])
+                self.assertEqual(choices.years_chosen("CO-2"), [("2025-01-01", "K0")])
+            self.assertEqual(choices.years_chosen("CO-1"), [("2025-01-01", "K0")])
 
 
 if __name__ == "__main__":

@@ -2097,6 +2097,21 @@ class HandsInByBatches(Base):
         self.assertIn("D0001", taken)
         self.assertEqual(self.rows_of()["D0001"].state, "cancelled")
 
+    def test_continue_takes_back_the_ones_stopped_for_another_account_set(self):
+        # 独立审查：交的途中换了账套、别处把等着的停下来问写进哪本，这边随后交进了原来那本：撤回来
+        from pearnly_core.express_operator import book_change
+        self.choosing()
+        first, second, third = (self.rows_of()[i] for i in self.ids[:3])
+        first.state, first.reason, first.done_at = "not_done", tasks.STOPPED_REASON, "2026-01-01 00:00:00"
+        second.state, second.reason, second.queued_at = "queued", tasks.WAITING_FOR_CC, "2026-01-02 00:00:00"
+        third.state = "saved"
+
+        def elsewhere(_name, _action, _ids):
+            second.state, second.reason = "not_done", book_change.REASON
+        with mock.patch.object(tasks, "push_control", elsewhere):
+            _after, taken = self.stopped_while_handing_back(lambda: api.task_resume(self.task))
+        self.assertIn("D0001", taken)
+
     def test_continue_that_collides_without_a_stop_takes_nothing_back(self):
         # 独立审查：没人点停止，「继续」撞冲突重来，把自己刚交上的当成要停的撤掉
         self.choosing()

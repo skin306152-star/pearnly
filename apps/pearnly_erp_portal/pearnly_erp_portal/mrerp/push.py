@@ -786,9 +786,11 @@ def _record(doctype, name, answers):
             continue
         if (row.ledger_book and book is None) or choices.choose(row.company, item["kind"], item["subject"], value, book) is None:
             return False
-    requeued = requeue_answered(doctype, name)
+    if not requeue_answered(doctype, name):
+        frappe.db.rollback()  # 巡检刚把它排上（选过的那本账套回来了，D-213）或别人先答完：这次的答案不记
+        return None
     frappe.db.commit()
-    return requeued or None
+    return True
 
 
 def _as_of_now(doctype, name, company, needed) -> list:
@@ -906,7 +908,7 @@ def _account_set_found(doctype):
             seen[key] = catalog.pick(row.company, key[1]) if handles(row.company) else None  # loop-query: 同公司同日期只看一次
         now_set = seen.get(key) if key else None
         # 等选过的那本的：只在那本（或人刚改选的那本）在了才写，绝不写剩下的那本（D-213）
-        if not now_set or (express_choices.returned(row.company, now_set) is not True if away else now_set["reason"] == express_contracts.NO_BOOK):  # loop-query: 只有等选过的那本的
+        if not now_set or (express_choices.returned(now_set) is not True if away else now_set["reason"] == express_contracts.NO_BOOK):  # loop-query: 只有等选过的那本的
             continue
         try:
             now = _row(doctype, found.name, [*waiting, "ledger_reason", "ledger_needed"], for_update=True)  # loop-query: 账套刚补上的那几张

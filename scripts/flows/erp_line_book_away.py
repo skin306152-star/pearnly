@@ -23,6 +23,8 @@ from unittest import mock
 from pearnly_core.cc_desktop import documents
 from pearnly_erp_portal.express import choices, companies, facts, pending, push, target
 from pearnly_erp_portal.integrations import handlers, intake, line_out
+import hashlib as _h
+key_of = lambda tag, at, kind: _h.sha1(f"away-{tag}-{at}-{kind}".encode()).hexdigest()   # 账套键是 40 位十六进制
 def book(device, key, path, tax, label):
     documents.new(documents.BOOK, frappe.generate_hash(length=20), {"device": device, "book_key": key, "label": label, "company": label, "tax_id": tax, "branch": "00000",
                   "path": path, "root": path.split("/")[0], "period_start": YEAR + "-01-01", "period_end": YEAR + "-12-31", "writable": 1})
@@ -53,14 +55,14 @@ for at, tax in enumerate(taxes):
                               "express_linked_at": "2026-01-01 00:00:00"}}).insert(ignore_permissions=True).name
     made.append(company)
     for kind, path in (("copy", f"C:/Copy/{{tag}}{{at}}"), ("real", f"S:/ACC/{{tag}}{{at}}")):
-        key = f"away-{{tag}}-{{at}}-{{kind}}"
+        key = key_of(tag, at, kind)
         book(device, key, path, tax, label)
         facts.save(key, {{"version": 2, "customers": [], "suppliers": [], "products": [], "warehouses": [{{"code": "01", "name": "W"}}], "settings": {{"mainloc": "01"}},
                          "stock": [], "departments": [], "facts": {{"accounts": [{{"code": code, "name": code, "type": code[0]}} for code in (
                              "11-01-01-00", "11-02-01-00", "51-03-00-00", "21-01-01-00", "11-06-01-00", "41-01-00-00", "11-03-01-00", "21-04-01-00")],
                          "mapping": {{"revenue_acc": "41-01-00-00", "ar_acc": "11-03-01-00", "vat_output_acc": "21-04-01-00", "fallback_acc": "51-03-00-00",
                                      "ap_acc": "21-01-01-00", "vat_input_acc": "11-06-01-00"}}, "catalog": {{"isacc_candidates": []}}}}}})
-real = f"away-{{tag}}-0-real"
+real = key_of(tag, 0, "real")
 choices.remember(made[0], choices.ACCOUNT_SET, "year:" + YEAR + "-01-01", real, "S")   # 第一家人选过真账，第二家从没选过
 # 晚上：真账那本不在名单里
 frappe.db.delete(documents.BOOK, {{"book_key": real}})
@@ -87,7 +89,7 @@ with mock.patch("pearnly_core.line.reply", side_effect=grab), mock.patch("pearnl
         handlers._save_card(name, "flow-token")
         frappe.db.commit()
 docs = [frappe.db.get_value(intake.DOCTYPE, name, "purchase") for name in names]
-out = {{"tag": tag, "taxes": taxes, "companies": made, "device": device, "intakes": names, "docs": docs, "uid": uid, "said": said, "real": real,
+out = {{"tag": tag, "taxes": taxes, "companies": made, "device": device, "intakes": names, "docs": docs, "uid": uid, "said": said, "real": real, "copy": key_of(tag, 0, "copy"),
        "statuses": [frappe.db.get_value(intake.DOCTYPE, name, "status") for name in names]}}
 if all(docs):
     for name in docs:
@@ -114,7 +116,7 @@ def steps(params, camera_code=None):
 def judge(params, results, camera_code=None):
     seen = next((r.get("value") or {} for r in results if r.get("step") == "单据的账套题"), {})
     night = (params.get("night") or [{}, {}])
-    copy = f"away-{params['tag']}-0-copy"
+    copy = params.get("copy")
     return [
         {"case": "晚上：两张都存成采购单、停下问账套，没有写账件", "seen": {"night": night, "said": params.get("said"), "statuses": params.get("statuses")},
          "ok": [row.get("ledger_state") for row in night] == ["held", "held"] and [row.get("ledger_reason") for row in night] == ["choice_needed:account_set:away", "choice_needed:account_set"]
@@ -157,7 +159,7 @@ print(json.dumps({{**out, "morning": [state(name) for name in docs]}}, ensure_as
 def cleanup(lab, manifest, params):
     tag = params.get("tag") or "-none-"
     lab.python(manifest["site"], f"""
-import glob, os
+import hashlib, os
 from pearnly_core import line_session
 from pearnly_core.cc_desktop import documents
 from pearnly_erp_portal.express import facts, push
@@ -173,13 +175,14 @@ for name in {params.get("intakes") or []!r}:
 for doctype in ("ERP Express Choice", "ERP Warehouse", "ERP POS Terminal"):
     frappe.db.delete(doctype, {{"company": ["in", companies]}})
 frappe.db.delete("ERP Company", {{"name": ["in", companies]}})
-frappe.db.delete(documents.BOOK, {{"book_key": ["like", "away-{tag}-%"]}})
+frappe.db.delete(documents.BOOK, {{"device": "PCD-AWAY{tag}"}})
 frappe.db.delete(documents.DEVICE, {{"name": "PCD-AWAY{tag}"}})
 for at in range(2):
     for kind in ("copy", "real"):
-        path = facts._path(f"away-{tag}-{{at}}-{{kind}}")
-        if os.path.exists(path):
-            os.remove(path)
+        path = facts._path(hashlib.sha1(f"away-{tag}-{{at}}-{{kind}}".encode()).hexdigest())
+        for file in (path, path + ".lock"):
+            if os.path.exists(file):
+                os.remove(file)
 line_session.clear_session({params.get("uid") or "-"!r})
 frappe.db.commit()
 print("{{}}")

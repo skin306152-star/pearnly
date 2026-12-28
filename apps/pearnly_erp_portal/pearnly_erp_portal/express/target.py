@@ -57,15 +57,26 @@ def named(company_row, wanted) -> dict | None:
 
 def remembered(company, day, found, listed) -> tuple:
     """同期的几本（``found``，不空）里这家这一年记住的那本：``(记法, 那本或 None, 要不要问)``；要问的是 :data:`AWAY`（选过的那本不在名单里，它回来了就用它）
-    或 :data:`UNCHOSEN`（没选过），不用问的回空串。没记过：只有一本不用问，几本要问。只剩一本、而这一天
-    选过的那本已不在名单里（``listed``：这家此刻的全部账套键；位置去掉、电脑没报上来）：也要问，不拿剩下的顶替（D-213）；那本回来了照旧用它。
-    Express 与 MR.ERP 同一条。"""
+    或 :data:`UNCHOSEN`（没选过），不用问的回空串。``记法``：答案、改选都记在它名下。只剩别的、而选过的那本不在名单里（``listed``：这家此刻的全部账套键；
+    位置去掉、电脑没报上来）：要问，不拿剩下的顶替（D-213）。Express 与 MR.ERP 同一条。
+
+    先看这一天所在年度选过的，再看剩下那本自己年度的：夜里只剩去年那本（次年段含这一天）时，去年选过它不等于今年也用它。只剩去年那几本、今年从没选过的，
+    照去年选的；去年选的那本不在了要问，答案记在今年名下，不改去年的。"""
+    day, here = str(day)[:10], {item["key"]: item for item in found}
+    own, before = _years(company, day)
+    if own and own[1] in here:
+        return "year:" + own[0], here[own[1]], ""
+    if own and own[1] not in listed:
+        return "year:" + own[0], None, AWAY
     subject = year_subject(day, found[0])
-    wanted = choices.chosen(company, choices.ACCOUNT_SET, subject)
-    book = next((item for item in found if item["key"] == wanted), None)
-    if book is not None:
-        return subject, book, ""
-    return subject, None, AWAY if _gone(company, day, found[0], listed) else UNCHOSEN if len(found) > 1 else ""
+    book = here.get(choices.chosen(company, choices.ACCOUNT_SET, subject))
+    following = not str(found[0].get("period_start") or "")[:10] <= day <= (str(found[0].get("period_end") or "")[:10] or "9999")
+    if book is None and following and before:
+        if before[1] in here:
+            return "year:" + before[0], here[before[1]], ""
+        if before[1] not in listed:
+            return "year:" + _next_year(before[0]), None, AWAY
+    return subject, book, UNCHOSEN if book is None and len(found) > 1 else ""
 
 
 AWAY, UNCHOSEN = contracts.BOOK_GONE, "unchosen"
@@ -76,19 +87,22 @@ def hold_of(picked) -> str:
     return contracts.BOOK_AWAY if picked.get("asks") == AWAY else f"{contracts.CHOICE}:{choices.ACCOUNT_SET}"
 
 
-def _gone(company, day, left, listed) -> bool:
-    """选过、已不在名单里的账套有没有一本管着这一天。记法里只有它那个年度的起始日，与剩下那本的不一定相同（期初不同、剩下的是去年那本）：
-    这一天在它的本年里就算；在它的次年里、剩下那本也只是次年段含这一天才算（同 `account_match.for_day` 先本年后次年）。"""
-    day = str(day)[:10]
-    following = not str(left.get("period_start") or "")[:10] <= day <= (str(left.get("period_end") or "")[:10] or "9999")
+def _next_year(start) -> str:
+    return f"{int(start[:4]) + 1}{start[4:]}"
+
+
+def _years(company, day) -> tuple:
+    """这一天所在年度、与上一年度选过的账套 ``((年度起始日, 账套键) 或 None, 同前)``；几条都管着的取起始最晚的。"""
+    own, before = [], []
     for start, key in choices.years_chosen(company):
-        if key in listed or len(start) < 4:
+        if len(start) < 4:
             continue
         begins = start if len(start) == 10 else f"{start[:4]}-01-01"
-        ends = [f"{int(begins[:4]) + more}{begins[4:]}" for more in (1, 2)]
-        if begins <= day < ends[0] or following and ends[0] <= day < ends[1]:
-            return True
-    return False
+        if begins <= day < _next_year(begins):
+            own.append((start, key))
+        elif _next_year(begins) <= day < _next_year(_next_year(begins)):
+            before.append((start, key))
+    return max(own, default=None), max(before, default=None)
 
 
 def pick(company_row, day, wanted=None) -> dict:
@@ -116,10 +130,8 @@ def pick(company_row, day, wanted=None) -> dict:
         if asks:
             return {"book": None, "reason": contracts.SEVERAL_BOOKS, "asks": asks, "subject": subject,
                     "options": [{"code": item["key"], "name": option_name(item)} for item in found]}
-        book = found[0]
-    if not book["writers"]:
-        return {"book": book, "reason": contracts.NO_WRITER, "options": []}
-    return {"book": book, "reason": "", "options": []}
+        return {"book": found[0], "reason": "" if found[0]["writers"] else contracts.NO_WRITER, "options": []}
+    return {"book": book, "reason": "" if book["writers"] else contracts.NO_WRITER, "options": [], "recalled": True}
 
 
 def _latest(company_row) -> list:

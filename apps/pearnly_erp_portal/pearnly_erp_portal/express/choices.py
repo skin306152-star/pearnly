@@ -139,17 +139,19 @@ def years_chosen(company) -> list:
     rows = frappe.get_all(CHOICE, filters={"company": company, "kind": ACCOUNT_SET, "subject": ["like", "year:%"]},  # bounded: 一家公司每个年度一行
                           fields=["subject", "value", "ledger", "modified"], limit_page_length=0)
     elsewhere = _other_ledger(company) if rows else None
-    return [(row.subject.partition(":")[2], row.value) for row in rows if row.value and not elsewhere(row)]
+    found = {row.subject: row.value for row in rows if row.value and not elsewhere(row)}
+    current = _ASSUMED.get()
+    if current and current[0] == company:  # 判定范围里临时当作选过的，同 :func:`chosen`
+        found.update({subject: value for subject, value in (current[1].get(ACCOUNT_SET) or {}).items() if value and str(subject).startswith("year:")})
+    return [(subject.partition(":")[2], value) for subject, value in found.items()]
 
 
-def returned(company, picked) -> bool | None:
-    """停着等选过的那本回来的单，此刻（``picked``：`target.pick` 或 `mrerp.catalog.pick` 按单据日期选的结论）：真 = 选过的那本（或人刚改选的那本）在了，
-    写进它；假 = 没有一本是人选过的，不能自己写；None = 还没回来。"""
-    from pearnly_erp_portal.express import contracts
-
+def returned(picked) -> bool | None:
+    """停着等选过的那本回来的单，此刻（``picked``：`target.pick` 或 `mrerp.catalog.pick` 按单据日期选的结论）：真 = 选出的正是人为这一年选过的那本（原来那本
+    回来了，或人刚改选了），写进它；假 = 选过的那条没了、或选出的不是人选过的，不能自己写；None = 还没回来。"""
     if picked["book"] is None:
-        return None if picked.get("asks") == contracts.BOOK_GONE or picked["reason"] == contracts.NO_BOOK else False
-    return picked["book"]["key"] in {key for _start, key in years_chosen(company)}
+        return False if picked.get("asks") == "unchosen" else None
+    return bool(picked.get("recalled"))
 
 
 def answered(company, kind, subject) -> tuple:

@@ -614,6 +614,9 @@ def _saved(doctype, name) -> bool | None:
     """答完记下了：放回排队中、清掉停下的原因，回要照新答案再准备一次；那一次没准备成，每分钟巡检接着来（同 `precheck.resume`）。
     锁里一看已不是停在要人选的（同一刻别人先答完、撤回了）：回 None。"""
     requeued = push.requeue_answered(doctype, name)
+    if not requeued and frappe.db.get_value(doctype, name, "ledger_job", for_update=True):
+        frappe.db.rollback()  # 每分钟那一轮刚把它写进选过的那本（D-213）：这次的答案不记，不然公司的选择被改掉、单却写在原来那本
+        return None
     frappe.db.commit()
     return True if requeued else None
 
