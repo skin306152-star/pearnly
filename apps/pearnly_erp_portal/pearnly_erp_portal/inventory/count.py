@@ -51,10 +51,8 @@ TITLE_REQUIRED = "A stock count needs a name"
 CLOSED = "This stock count is closed"
 POSTED = "This stock count is already posted"
 ITEM_NOT_FOUND = "That row is not part of this stock count"
-# 这句英文**必须与术语表里别处那句同义的错开**：`No product matches that code` 在术语表里
-# 有两条带 key 的词条（手机扫码那条 `stock.mobile.notFound`、盘点这条 `stock.count.problemCode`），
-# 两条译文不一致 → 生成脚本按规矩**不补"英文原文"那一行**（谁覆盖谁说不清），
-# 结果服务端这句在页面上直出英文。换成一个只属于这里的写法，译文照盘点那一条给。
+# 这句英文与术语表里同义的 `No product matches that code`（`stock.count.problemCode`）有意错开：同一句英文挂在几条译文不一致的
+# 词条上时，生成脚本不补"英文原文"那一行，服务端这句就会直出英文。译文照盘点那一条给。
 CODE_NOT_FOUND = "No product matches this code"
 QUANTITY_REQUIRED = "Enter a quantity"
 VERSION_STALE = "This entry changed underneath you; reload and try again"
@@ -423,17 +421,6 @@ def item_of_product(*, count: str, product: str) -> dict | None:
     return frappe.db.get_value(ITEM, filters, "*", as_dict=True)
 
 
-def rows_of_product(*, count: str, product: str) -> list:
-    """这个商品在这份盘点里的**所有行**（一个仓一行），手机端要拿它给员工挑。"""
-    guard.require("count.read")
-    _get(count)
-    return _with_specs(frappe.get_list(ITEM, filters={"count": count, "product": product},
-                                       fields=["name", "product", "product_name", "code", "barcode", "unit",
-                                               "warehouse", "book_qty", "counted",
-                                               "counted_qty", "difference"],
-                                       order_by="warehouse asc, name asc", limit_page_length=0))
-
-
 def _with_specs(rows, *, searchable=False):
     """盘点行补上物料主档的分类（名称）、特性/颜色和「编码一格是不是内部编码」（岳父 11-01；跟着物料走，不进盘点快照）。
     分类给名称：分类主档名称不重，名称就能当多人分区盘点的分组键；存量数字迁移成了同名分类，以前存下的分工范围照样对得上。"""
@@ -454,11 +441,11 @@ def _with_specs(rows, *, searchable=False):
         row.attribute = spec.get("attribute") or ""
         # 明细搜索框认的字：与录入框（`search_count_products`）、全部物料搜索框同一份（`search_rules`）——物料现在的名称、全部码、
         # 特性、记录号、分类名（模糊），售卖单位条码（完全相同）。行上存的名称 / 编码 / 条码是开盘点那一刻的，物料后来改了名、
-        # 补了码也要搜得到。只给明细（`list_items`）；LINE 手机页按物料取行（`rows_of_product`）用不着
+        # 补了码也要搜得到。只给明细（`list_items`）
         if searchable:
             row.search_values = [str(spec.get(key) or "") for key in search_rules.fields(PRODUCT) if spec.get(key)]
             row.unit_barcodes = units.get(row.product) or []
-        # 编码一格显示的是内部编码还是系统编码（LINE 页按它换标签，用户 11-01）
+        # 编码一格显示的是内部编码还是系统编码（用户 11-01）
         row.code_internal = bool(product_contracts.internal_code(spec))
     return rows
 
@@ -1283,9 +1270,8 @@ def search_count_products(*, count, txt="", start=0, page_len=20) -> list:
             for row in count_products(count=count, txt=txt, start=start, page_len=page_len)]
 
 
-def count_products(*, count, txt="", start=0, page_len=20, product=None) -> list:
-    """:func:`search_count_products` 的行（``name, product_name, code, internal_code, barcode, attribute``）。``product`` 给了
-    只看这一件还在不在这份盘点能录的范围里（LINE 手机盘点按名称找到后点选的那件，`line_mobile`）。"""
+def count_products(*, count, txt="", start=0, page_len=20) -> list:
+    """:func:`search_count_products` 的行（``name, product_name, code, internal_code, barcode, attribute``）。"""
     guard.require("count.read")
     task = _get(count)
     company = count_company(count)
@@ -1306,9 +1292,6 @@ def count_products(*, count, txt="", start=0, page_len=20, product=None) -> list
     matches = link_search.text_condition(PRODUCT, txt, params, prefix="`tabERP Product`.") or "1=1"
     in_order = link_search.in_order(PRODUCT, txt, prefix="`tabERP Product`.")
     in_order = in_order + ", " if in_order else ""
-    if product:
-        params["product"] = str(product)
-        matches += " and `tabERP Product`.name = %(product)s"
     return frappe.db.sql(f"""
         select `tabERP Product`.name, `tabERP Product`.product_name, `tabERP Product`.code, `tabERP Product`.internal_code,
                `tabERP Product`.barcode, `tabERP Product`.attribute

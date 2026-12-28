@@ -564,19 +564,6 @@ tests = ["flow:cc.operator", "unit:tests/test_cc_operator.py::test_events_fold_i
 group = "cc.view.operator"
 
 [[row]]
-id = "erp.line.page.stocktake"
-product = "ERP"
-channel = "line"
-ends = ["mobile"]
-kind = "liff-page"
-anchor = "liff:erp:/stocktake"
-where = "LINE 手机盘点页 /stocktake"
-parts = ["line", "line-session"]
-tests = ["flow:erp.line.stocktake", "flow:erp.line.stocktake.phone", "unit:tests/test-line-sign-in-expired.cjs", "unit:tests/test_line_stocktake_ticket.py::test_an_expired_line_sign_in_is_not_an_unbound_account"]
-group = "line.stocktake-page"
-na = { Cowork = "Cowork 的 LINE 盘点经 LIFF 打开网页端盘点页，没有单独的 /stocktake 页" }
-
-[[row]]
 id = "erp.line.event.follow"
 product = "ERP"
 channel = "line"
@@ -2281,17 +2268,6 @@ where = "pearnly-stock-count 录入弹窗：库存盘点 → 打开一份 → �
 parts = ["desk-scan-core", "erp-scan-dialog"]
 tests = ["flow:erp.stocktake.scan@mobile"]
 group = "scan.stocktake-entry"
-
-[[row]]
-id = "erp.scan.line.stocktake.camera"
-product = "ERP"
-channel = "line"
-ends = ["mobile"]
-kind = "scan"
-anchor = "scan:erp.line.stocktake.camera"
-where = "LINE 手机盘点 /stocktake：LINE → 盘点 → 扫码（真手机 LIFF）"
-parts = ["desk-scan-core", "erp-scan-dialog"]
-tests = ["flow:erp.line.stocktake.phone@mobile"]
 
 [[row]]
 id = "erp.scan.stock-in.item-scan"

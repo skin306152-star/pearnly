@@ -9,7 +9,7 @@ const source = ['apps/pearnly_core/pearnly_core/public/scan/reader.js',
   'apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/scan.js'].map(path => fs.readFileSync(path, 'utf8')).join('\n');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (Linux; Android 13) Chrome/106', supported, capture, caps = { torch: true }, permission } = {}) {
+function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (Linux; Android 13) Chrome/106', supported, capture, caps = { torch: true }, permission, native = true, bundled = false } = {}) {
   const callbacks = new Map(), result = [], details = [], errors = [], constraints = [];
   // 反馈那一层看得见的东西：震动次数与放过的音（音效/震动都归"静音"这一位管）。
   const vibrations = [], sounds = [];
@@ -27,10 +27,14 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
     static async getSupportedFormats() { if (supported) return supported(); return formats; }
     async detect() { return decode ? decode() : [{ rawValue: '  盘点 QR 001  ', format: 'qr_code' }]; }
   }
-  const requests = [], messages = [];
+  const requests = [], messages = [], scripts = [], prepares = [];
+  // 自带的识别器（浏览器没有、或认的码制不全时才载入）：载入脚本就得到同样的接口
+  if (bundled) page.createElement = () => ({});
+  if (bundled) page.head = { appendChild(script) { scripts.push(script.src);
+    window.BarcodeDetectionAPI = { BarcodeDetector: Detector, prepareZXingModule: async config => prepares.push(config) }; script.onload(); } };
   const schedule = callback => { callbacks.set(++id, callback); return id; };
   const cancel = key => callbacks.delete(key);
-  const window = { BarcodeDetector: Detector, isSecureContext: true, setTimeout: schedule, clearTimeout: cancel,
+  const window = { BarcodeDetector: native ? Detector : undefined, isSecureContext: true, setTimeout: schedule, clearTimeout: cancel,
     location: { href: 'https://site.invalid/desk/pearnly-stock-count/C1' } };
   vm.runInNewContext(source, { window, URL, document: page,
     navigator: { userAgent: ua, permissions: permission && { query: permission }, mediaDevices: {
@@ -48,7 +52,7 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
   // scan.js，所以按同一份契约补一个 —— 判据就是官方那一位 `frappe.boot.user.mute_sounds`。
   p.sounds_muted = () => Boolean(muted);
   const reader = p.scan_reader({ host: {}, on_result: (code, metadata) => {result.push(code);details.push(metadata);}, on_error: error => errors.push(error) });
-  return { p, reader, window, messages, hint, page, box, come_back: () => [...seen].forEach(fn => fn()), pending: () => callbacks.size, result, details, errors, constraints, video, vibrations, sounds, requests, stops: () => stops,
+  return { p, reader, window, messages, hint, page, box, come_back: () => [...seen].forEach(fn => fn()), pending: () => callbacks.size, result, details, errors, constraints, video, vibrations, sounds, requests, scripts, prepares, stops: () => stops,
     async tick() { const next = callbacks.entries().next().value; assert.ok(next); callbacks.delete(next[0]); await next[1](); await flush(); } };
 }
 
@@ -68,6 +72,16 @@ function fixture({ acquire, decode, muted = 0, devices = [], ua = 'Mozilla/5.0 (
   const late = fixture({ acquire: stream => new Promise(resolve => { grant = () => resolve(stream); }) });
   const pending = late.reader.start(); await flush(); late.reader.stop(); grant(); await pending;
   assert.equal(late.stops(), 1); assert.equal(late.video.srcObject, null);
+  // 浏览器没有识别器、或只认二维码：用同源自带的那份，同样连续两帧才算（原来在旧手机盘点页的单测里）
+  for (const lacking of [{ bundled: true, native: false }, { bundled: true, supported: async () => ['qr_code'] }]) {
+    const own = fixture(lacking);
+    await own.reader.start(); await flush();
+    assert.deepEqual(own.scripts, ['/assets/pearnly_core/vendor/barcode-detector/ponyfill.js']);
+    assert.equal(own.prepares[0].overrides.locateFile('reader.wasm'), '/assets/pearnly_core/vendor/barcode-detector/zxing_reader.wasm');
+    assert.equal(own.result.length, 0, 'the first frame alone is not a confirmed result');
+    await own.tick(); assert.deepEqual(own.result, ['盘点 QR 001']);
+    own.reader.stop(); assert.equal(own.stops(), 1);
+  }
   const denied = fixture({ acquire: () => Promise.reject(new Error('permission denied')) });
   await denied.reader.start(); assert.equal(denied.errors.length, 1);
   assert.equal(denied.reader.has_torch(), false);

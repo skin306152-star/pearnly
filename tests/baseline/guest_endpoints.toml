@@ -52,51 +52,6 @@ reason = "LINE 卡片与菜单的链接入口，打开时可能还没登录"
 guard = "只做跳转（LIFF / LINE 登录 / 统一登录），不返回数据"
 
 [[guest]]
-method = "pearnly_erp_portal.inventory.line_mobile.api_line_stocktake_config"
-reason = "手机盘点页开局取 LIFF id 与 csrf 令牌"
-guard = "只回公开配置"
-
-[[guest]]
-method = "pearnly_erp_portal.inventory.line_mobile.api_line_stocktake_auth"
-reason = "LIFF 身份换盘点票据"
-guard = "LINE id_token 校验，或本站已登录账号自己的绑定"
-
-[[guest]]
-method = "pearnly_erp_portal.inventory.line_mobile.api_line_stocktake_tasks"
-reason = "手机盘点：列可盘的盘点单"
-guard = "盘点票据（as_ticket_user）"
-
-[[guest]]
-method = "pearnly_erp_portal.inventory.line_mobile.api_line_stocktake_task"
-reason = "手机盘点：一份盘点的头部与最近记录"
-guard = "盘点票据（as_ticket_user）"
-
-[[guest]]
-method = "pearnly_erp_portal.inventory.line_mobile.api_line_stocktake_lookup"
-reason = "手机盘点：按码查本盘点里的行"
-guard = "盘点票据（as_ticket_user）"
-
-[[guest]]
-method = "pearnly_erp_portal.inventory.line_mobile.api_line_stocktake_add"
-reason = "手机盘点：记一笔（带 request_id 幂等）"
-guard = "盘点票据（as_ticket_user）"
-
-[[guest]]
-method = "pearnly_erp_portal.inventory.line_mobile.api_line_stocktake_create_product"
-reason = "手机盘点：扫到系统没有的码当场新建商品（同桌面端，有盘点录入权即可，盘点菜单做完整 S3）"
-guard = "盘点票据（as_ticket_user）+ count.write"
-
-[[guest]]
-method = "pearnly_erp_portal.inventory.line_mobile.api_line_stocktake_locations"
-reason = "手机盘点：换了「记在哪个仓」后取那个仓的库位清单（岳父 10-26，同电脑；只读）"
-guard = "盘点票据（as_ticket_user）+ 仓必须属于这份盘点的公司 + 库位清单的读权限（locations.api_location_options）"
-
-[[guest]]
-method = "pearnly_erp_portal.inventory.line_mobile.api_line_stocktake_undo"
-reason = "手机盘点：撤销一笔"
-guard = "盘点票据（as_ticket_user）"
-
-[[guest]]
 method = "pearnly_cowork.ocr.remote.callback.receive"
 reason = "Cloud Run 识别服务的结果回调，发件方不是登录用户"
 guard = "服务身份令牌校验（verify：回调地址 + 调用方）"

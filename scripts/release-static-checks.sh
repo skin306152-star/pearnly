@@ -17,6 +17,5 @@ run python3 scripts/test-dms-call-contracts.py
 run python3 scripts/test-dms-customer-identity.py
 run python3 scripts/test-dms-snapshot-reader.py
 run node scripts/production/test-issue-actions.cjs
-run node tests/test-line-stocktake.cjs
 run node --test tests/test_pos_lifecycle.js
 run node --test scripts/test-dms-editor-snapshot.cjs

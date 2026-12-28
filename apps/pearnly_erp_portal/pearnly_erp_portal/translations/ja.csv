@@ -356,7 +356,6 @@ Click to choose a customer,顧客を選んでください
 Client Reference,クライアント参照
 Close,閉じる
 Close Shift,シフト終了
-Close camera,カメラを閉じる
 Close count,棚卸を終了
 Close the POS,レジを閉じる
 Close the stock count?,棚卸を終了しますか？
@@ -367,7 +366,6 @@ Closing Quantity,期末数量
 Cloud Express,クラウド Express
 Code,コード
 Code expired,コードの有効期限が切れました
-Code or barcode,コード・バーコード
 Codes start at {0},{0} から採番します
 Collapse list,リストを折りたたむ
 Collect later,次回に回収
@@ -757,7 +755,6 @@ Fill in as many rows as you need; leave the code empty and the system assigns on
 Filter,絞り込み
 Filter by invoice status,伝票ステータスで絞り込み
 Filters,フィルタ
-Find,検索
 Find product,商品を検索
 Finish,完了
 Finish and apply the confirmed differences to stock? {0} counted; {1} uncounted rows stay unchanged and the task becomes read-only.,確認済みの差異を在庫に反映して終了しますか？棚卸済み {0} 件、未棚卸 {1} 件は変更せず、終了後は閲覧・出力のみです。
@@ -1063,7 +1060,6 @@ No product matches that code,そのコードの商品が見つかりません
 No product matches this code,このコードに一致する商品がありません
 No receipts in this shift,このシフトのレシートはありません
 No recent transactions found,最近の取引はありません
-No stock count in progress,進行中の棚卸はありません
 No templates yet,テンプレートはまだありません
 No terminal yet,レジはまだありません
 No units of this product are registered in this warehouse,この倉庫にこの商品の登録済み個体はありません
@@ -1131,7 +1127,6 @@ Open a shift before selling,販売前にシフトを開始してください
 Open a shift on the cashier page first.,先にレジでシフトを開始してください
 Open card,カードを開く
 Open that product,その商品を開く
-"Open this page from LINE, or sign in to the site first",このページは LINE から開くか、先にサイトへログインしてください
 Opened At,開始時刻
 Opened a stock card,在庫カードを開きました
 Opened at {0},開始 {0}
@@ -1496,7 +1491,6 @@ Select Loyalty Program,ロイヤルティプログラムを選択
 Select a Payment Method.,支払方法を選択してください
 Select a product for each stock item,各在庫明細の商品を選択してください
 Select a receipt to load its summary,レシートを選ぶと集計を表示
-Select a stock count,棚卸を選択
 Select a warehouse and opening date first,先に倉庫と期首日を選択してください
 Select an invoice to load summary data,伝票を選択すると概要が表示されます
 "Select both ""Date"" values",「日付」を両方選択してください
@@ -1811,8 +1805,6 @@ There are no lines,明細がありません
 There is nothing to save,保存する行がありません
 There were errors while sending email. Please try again.,メール送信中にエラーが発生しました。再試行してください
 This Express account set has no book for this kind of stock document. Set it up in Express,この Express 会計データにはこの種類の在庫伝票の伝票帳がありません。Express で設定してください
-This LINE account is not bound to an ERP user,この LINE アカウントは ERP ユーザーに紐付いていません
-"This LINE account is not linked to a staff account. Open the page from LINE, or sign in to the site first.",この LINE アカウントは担当者に紐づいていません。LINE から開くか、先にWebでログインしてください。
 This MR.ERP account is in a proxy entry,この MR.ERP アカウントは代行入力中です
 This MR.ERP account is in use. Send again later,この MR.ERP アカウントは使用中です。後で再送信してください
 This Month,今月
@@ -3331,7 +3323,6 @@ stock.count.addEntry,カウントを記録
 stock.count.addEntryHint,帳簿数量 {0} {1}
 stock.count.addEntryTitle,カウントを記録 — {0}
 stock.count.adjust,棚卸結果で商品を調整
-stock.count.back,戻る
 stock.count.blank,未入力
 stock.count.book,帳簿数量
 stock.count.bookShort,帳簿
@@ -3363,7 +3354,6 @@ stock.count.entryLive,合計に含む
 stock.count.entryOption,{0} · {1} · {2}
 stock.count.entrySaved,保存しました
 stock.count.entryVoided,取消済み（合計に含まない）
-stock.count.entryVoidedNotice,取消しました
 stock.count.filter,絞り込み
 stock.count.filter.all,すべて
 stock.count.filter.differences,差異あり
@@ -3430,20 +3420,7 @@ stock.location.description,説明
 stock.location.fromStock,在庫のあるロケーションを追加
 stock.location.list,ロケーション一覧
 stock.location.offList,一覧にありません
-stock.mobile.cameraOff,カメラを閉じる
-stock.mobile.codePlaceholder,コード・バーコード
-stock.mobile.find,検索
 stock.mobile.newProduct,商品を追加
-stock.mobile.noCamera,このブラウザーはカメラでスキャンできません
-stock.mobile.noTask,進行中の棚卸はありません
-stock.mobile.notBound,この LINE アカウントは担当者に紐づいていません。LINE から開くか、先にWebでログインしてください。
-stock.mobile.notFound,そのコードの商品が見つかりません
-stock.mobile.open,開く
-stock.mobile.pickTask,棚卸を選択
-stock.mobile.save,保存
-stock.mobile.saved,保存しました
-stock.mobile.scan,スキャン
-stock.mobile.title,棚卸
 stock.notice.counted,棚卸しました：差異 {0} → {1}
 stock.notice.totals,SKU {0} · 金額 {1} · 在庫少 {2} · 在庫切れ {3}
 stock.opening.add,明細を追加

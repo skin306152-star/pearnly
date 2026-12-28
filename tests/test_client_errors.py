@@ -96,19 +96,18 @@ class ClientErrors(unittest.TestCase):
         self.assertEqual(len(self.frappe.logged), self.module.PER_GUEST_IP)
         for n in range(200):
             self.frappe.local.request_ip = f"198.51.100.{n}"
-            self.module.report(message=f"ip {n}", source="/assets/a.js", line=n, route="/stocktake")
+            self.module.report(message=f"ip {n}", source="/assets/a.js", line=n, route="/liff/dms-booking")
         self.assertEqual(len(self.frappe.logged), self.module.PER_GUEST_SITE)
         self.frappe.session.user = "staff@x"
         self.module.report(message="staff still counted", route="/desk/pearnly-home")
         self.assertEqual(len(self.frappe.logged), self.module.PER_GUEST_SITE + 1)
         self.frappe.local.request_ip = ""
         self.frappe.session.user = "Guest"
-        self.assertEqual(self.module.report(message="no address", route="/stocktake")["ok"], False)
+        self.assertEqual(self.module.report(message="no address", route="/liff/dms-booking")["ok"], False)
 
     def test_the_line_pages_and_the_cc_page_load_the_reporter(self):
         for page in ("apps/pearnly_core/pearnly_core/www/pearnly-app.html", "apps/pearnly_core/pearnly_core/www/assistant.html",
-                     "apps/pearnly_dms/pearnly_dms/www/liff/dms-booking.html",
-                     "apps/pearnly_erp_portal/pearnly_erp_portal/www/stocktake.html"):
+                     "apps/pearnly_dms/pearnly_dms/www/liff/dms-booking.html"):
             html = (ROOT / page).read_text()
             tag = "versioned_asset('pearnly_core', 'desk/errors.js')"
             self.assertIn(tag, html, page)

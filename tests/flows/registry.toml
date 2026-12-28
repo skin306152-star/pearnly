@@ -257,24 +257,6 @@ covers = [
 ]
 
 [[flow]]
-id = "erp.line.stocktake"
-title = "LINE 手机盘点：当场新建商品、选库位记数（盘点菜单做完整 S3 / S5）"
-module = "scripts/flows/erp_line_stocktake.py"
-start = "/stocktake"
-user = "stock"
-datasets = ["new", "old"]
-viewports = ["mobile"]
-camera = false
-covers = [
-  "apps/pearnly_erp_portal/pearnly_erp_portal/www/stocktake.html",
-  # 实验室没有 LIFF，走的是本站登录换票那条；LINE 登录与令牌过期由 tests/test-line-sign-in-expired.cjs 守
-  "apps/pearnly_core/pearnly_core/public/line/sign-in.js",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/line_mobile.py",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/locations.py",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/products/categories.py",
-]
-
-[[flow]]
 id = "erp.line.unit-options"
 title = "ERP 明细单位格：选了物料只能选它自己的单位（入库、采购、销售；调拨、调整同一个编辑器），没选物料与只记账的行照旧手打，旧草稿原来的单位照样显示"
 module = "scripts/flows/erp_line_unit_options.py"
@@ -728,21 +710,6 @@ viewports = ["desktop", "mobile"]
 camera = false
 covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/pos/pearnly-pos-shift.js",
-]
-
-[[flow]]
-id = "erp.line.stocktake.phone"
-title = "ERP 手机盘点（LINE 里打开的 /stocktake）：查码、记数、抬头计数、撤销、查码只收 POST（10-29 空仓保存 404 事故）"
-module = "scripts/flows/erp_line_stocktake_phone.py"
-start = "/stocktake"
-user = "stock"
-datasets = ["new", "old"]
-viewports = ["desktop", "mobile"]
-camera = true
-covers = [
-  "apps/pearnly_erp_portal/pearnly_erp_portal/www/stocktake.html",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/line_mobile.py",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py",
 ]
 
 [[flow]]
@@ -2443,19 +2410,6 @@ covers = [
   "frontend/src/main.ts",
   "frontend/index.html",
   "apps/pearnly_core/pearnly_core/www/pearnly-app.html",
-]
-
-[[flow]]
-id = "erp.keyboard.line-stocktake"
-title = "ERP LINE 手机盘点页：扫到没有的码时新建商品最下面几格，键盘弹出后不被盖住"
-module = "scripts/flows/erp_keyboard_line_stocktake.py"
-start = "/stocktake"
-user = "stock"
-datasets = ["new"]
-viewports = ["mobile"]
-covers = [
-  "apps/pearnly_core/pearnly_core/public/desk/keyboard.js",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/www/stocktake.html",
 ]
 
 [[flow]]
@@ -7116,6 +7070,33 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake-entry.js",
   "scripts/flows/erp_stocktake_done_saves.py",
   "scripts/flows/stocktake_lib.py",
+]
+
+[[flow]]
+id = "erp.stocktake.undo"
+title = "ERP 盘点：记录弹窗里撤销一笔，实盘与页头「已盘点」跟着回落，两笔都留着标作废（12-28，接旧手机盘点页那条流程）"
+module = "scripts/flows/erp_stocktake_undo.py"
+start = "/desk/pearnly-stock-count/{count}"
+user = "stock"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py",
+  "scripts/flows/erp_stocktake_undo.py",
+]
+
+[[flow]]
+id = "erp.stocktake.old-address"
+title = "ERP 盘点：旧地址 /stocktake 转到盘点页，没登录的先去登录再回来；旧页的免登录接口已不在（12-28）"
+module = "scripts/flows/erp_stocktake_old_address.py"
+start = "/stocktake"
+user = "stock"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/hooks.py",
+  "scripts/flows/erp_stocktake_old_address.py",
 ]
 
 [[flow]]

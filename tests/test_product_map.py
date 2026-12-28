@@ -34,7 +34,6 @@ class Discovery(unittest.TestCase):
                              ("line:erp:link:/desk/{root}/line/{x}", "line-link"),
                              ("line:cowork:link:/desk/pearnly-intake/new/{x}", "line-link"),
                              ("line:erp:event:follow", "line-event"), ("line:cowork:message:image", "line-message"),
-                             ("liff:erp:/stocktake", "liff-page"),
                              ("tool:erp:erp_push_documents", "cc-tool"), ("tool:cowork:cowork_pending", "cc-tool"),
                              ("tool:erp:pearnly_whoami", "cc-tool"), ("operator:cowork:submit", "cc-operator-hook"),
                              ("ccview:erp:operator", "cc-view"), ("ccaction:erp:switch-account", "cc-action"),

@@ -356,7 +356,6 @@ Click to choose a customer,คลิกเพื่อเลือกลูก�
 Client Reference,ข้อมูลอ้างอิงจากไคลเอนต์
 Close,ปิด
 Close Shift,ปิดกะ
-Close camera,ปิดกล้อง
 Close count,ปิดการตรวจนับ
 Close the POS,ปิดจุดขาย
 Close the stock count?,ปิดการตรวจนับหรือไม่
@@ -367,7 +366,6 @@ Closing Quantity,จำนวนคงเหลือ
 Cloud Express,Express บนคลาวด์
 Code,รหัส
 Code expired,รหัสหมดอายุแล้ว
-Code or barcode,รหัสหรือบาร์โค้ด
 Codes start at {0},รหัสเริ่มที่ {0}
 Collapse list,ย่อรายการ
 Collect later,รับครั้งหน้า
@@ -757,7 +755,6 @@ Fill in as many rows as you need; leave the code empty and the system assigns on
 Filter,ตัวกรอง
 Filter by invoice status,กรองตามสถานะเอกสาร
 Filters,ตัวกรอง
-Find,ค้นหา
 Find product,ค้นหาสินค้า
 Finish,เสร็จสิ้น
 Finish and apply the confirmed differences to stock? {0} counted; {1} uncounted rows stay unchanged and the task becomes read-only.,ต้องการสิ้นสุดการตรวจนับและปรับสต็อกตามผลต่างที่ยืนยันแล้วใช่หรือไม่ นับแล้ว {0} รายการ อีก {1} รายการไม่เปลี่ยนแปลง หลังสิ้นสุดดูและส่งออกได้เท่านั้น
@@ -1063,7 +1060,6 @@ No product matches that code,ไม่พบสินค้าที่ตรง
 No product matches this code,ไม่พบสินค้าที่ตรงกับรหัสนี้
 No receipts in this shift,กะนี้ยังไม่มีใบเสร็จ
 No recent transactions found,ไม่พบธุรกรรมล่าสุด
-No stock count in progress,ไม่มีการตรวจนับที่กำลังดำเนินการ
 No templates yet,ยังไม่มีเทมเพลต
 No terminal yet,ยังไม่มีเครื่องขาย
 No units of this product are registered in this warehouse,คลังนี้ยังไม่มีชิ้นที่ลงทะเบียนของสินค้านี้
@@ -1131,7 +1127,6 @@ Open a shift before selling,กรุณาเปิดกะก่อน
 Open a shift on the cashier page first.,กรุณาเปิดกะที่หน้าจุดขายก่อน
 Open card,เปิดการ์ด
 Open that product,เปิดสินค้ารายการนี้
-"Open this page from LINE, or sign in to the site first",กรุณาเปิดหน้านี้จาก LINE หรือเข้าสู่ระบบก่อน
 Opened At,เวลาเปิดกะ
 Opened a stock card,เปิดการ์ดสต็อกแล้ว
 Opened at {0},เปิดกะเมื่อ {0}
@@ -1496,7 +1491,6 @@ Select Loyalty Program,เลือกโปรแกรมสะสมคะแ
 Select a Payment Method.,กรุณาเลือกวิธีชำระเงิน
 Select a product for each stock item,กรุณาเลือกสินค้าสำหรับแต่ละรายการ
 Select a receipt to load its summary,เลือกใบเสร็จเพื่อดูสรุป
-Select a stock count,เลือกการตรวจนับ
 Select a warehouse and opening date first,กรุณาเลือกคลังและวันที่ยกมาก่อน
 Select an invoice to load summary data,เลือกเอกสารเพื่อดูข้อมูลสรุป
 "Select both ""Date"" values","กรุณาเลือก ""วันที่"" ให้ครบ"
@@ -1811,8 +1805,6 @@ There are no lines,ไม่มีรายการ
 There is nothing to save,ไม่มีข้อมูลที่จะบันทึก
 There were errors while sending email. Please try again.,เกิดข้อผิดพลาดในการส่งอีเมล กรุณาลองอีกครั้ง
 This Express account set has no book for this kind of stock document. Set it up in Express,ชุดบัญชี Express นี้ไม่มีสมุดสำหรับเอกสารสินค้าประเภทนี้ กรุณาตั้งค่าใน Express
-This LINE account is not bound to an ERP user,บัญชี LINE นี้ยังไม่ได้ผูกกับผู้ใช้ ERP
-"This LINE account is not linked to a staff account. Open the page from LINE, or sign in to the site first.",บัญชี LINE นี้ยังไม่ได้ผูกกับบัญชีพนักงาน กรุณาเปิดจาก LINE หรือเข้าสู่ระบบเว็บก่อน
 This MR.ERP account is in a proxy entry,บัญชี MR.ERP นี้กำลังบันทึกแทนอยู่
 This MR.ERP account is in use. Send again later,บัญชี MR.ERP นี้กำลังใช้งานอยู่ กรุณาส่งใหม่ภายหลัง
 This Month,เดือนนี้
@@ -3331,7 +3323,6 @@ stock.count.addEntry,บันทึกการนับ
 stock.count.addEntryHint,จำนวนตามบัญชี {0} {1}
 stock.count.addEntryTitle,บันทึกการนับ — {0}
 stock.count.adjust,ปรับปรุงสินค้าตามผลการตรวจนับ
-stock.count.back,กลับ
 stock.count.blank,ยังไม่กรอก
 stock.count.book,จำนวนตามบัญชี
 stock.count.bookShort,บัญชี
@@ -3363,7 +3354,6 @@ stock.count.entryLive,รวมในยอดรวมแล้ว
 stock.count.entryOption,{0} · {1} · {2}
 stock.count.entrySaved,บันทึกแล้ว
 stock.count.entryVoided,ยกเลิกแล้ว ไม่รวมในยอด
-stock.count.entryVoidedNotice,ยกเลิกแล้ว
 stock.count.filter,ตัวกรอง
 stock.count.filter.all,ทั้งหมด
 stock.count.filter.differences,มีผลต่าง
@@ -3430,20 +3420,7 @@ stock.location.description,คำอธิบาย
 stock.location.fromStock,เพิ่มตำแหน่งที่มีสต็อก
 stock.location.list,รายการตำแหน่ง
 stock.location.offList,ไม่อยู่ในรายการ
-stock.mobile.cameraOff,ปิดกล้อง
-stock.mobile.codePlaceholder,รหัสหรือบาร์โค้ด
-stock.mobile.find,ค้นหา
 stock.mobile.newProduct,เพิ่มสินค้า
-stock.mobile.noCamera,เบราว์เซอร์นี้ไม่รองรับการสแกนด้วยกล้อง
-stock.mobile.noTask,ไม่มีการตรวจนับที่กำลังดำเนินการ
-stock.mobile.notBound,บัญชี LINE นี้ยังไม่ได้ผูกกับบัญชีพนักงาน กรุณาเปิดจาก LINE หรือเข้าสู่ระบบเว็บก่อน
-stock.mobile.notFound,ไม่พบสินค้าที่ตรงกับรหัสนี้
-stock.mobile.open,เปิด
-stock.mobile.pickTask,เลือกการตรวจนับ
-stock.mobile.save,บันทึก
-stock.mobile.saved,บันทึกแล้ว
-stock.mobile.scan,สแกน
-stock.mobile.title,ตรวจนับสต็อก
 stock.notice.counted,นับแล้ว: ผลต่าง {0} → {1}
 stock.notice.totals,SKU {0} · มูลค่า {1} · สต็อกต่ำ {2} · สินค้าหมด {3}
 stock.opening.add,เพิ่มรายการ

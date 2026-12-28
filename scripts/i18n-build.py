@@ -71,6 +71,9 @@ def write(app: str, lang: str, table: dict) -> str:
 
 
 RAW_VALUE = re.compile(r"^[a-z][a-z_]*$")
+# 只在自己那一处成立的叫法，不按英文原文再落一行：收银班次的 Open 译「开班中」，补了会盖掉框架到处用的 Open
+# （以前靠旧手机盘点页的「打开」译文不一致才没补上，那条随旧页删掉了，12-28）
+OWN_MEANING = {"trade.state.open"}
 
 
 def _aliases(items: list[dict]) -> list[dict]:
@@ -85,7 +88,7 @@ def _aliases(items: list[dict]) -> list[dict]:
     for item in items:
         # 键就是原值（`void`、`stock_in`，页面 `__(value)` 翻的数据值）的不补：英文是给这个值的叫法，按英文再落一行会盖掉框架
         # 同英文的译文（如 `Image`），等于改了别处的中泰日（主会话 12-12）
-        if item["key"] and not RAW_VALUE.match(item["key"]):
+        if item["key"] and item["key"] not in OWN_MEANING and not RAW_VALUE.match(item["key"]):
             grouped[item[EN]].append(item)
     out = []
     for en, group in grouped.items():

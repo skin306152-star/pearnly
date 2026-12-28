@@ -47,13 +47,6 @@ class DialogOrder(unittest.TestCase):
         names = re.findall(r'fieldname: "(\w+)"', block)
         self.assertEqual(names[:6], ["code_value", "product_name", "category", "attribute", "code", "internal_code"])
 
-    def test_the_line_stocktake_card_uses_the_same_order(self):
-        source = (APP / "www/stocktake.html").read_text()
-        block = source[source.index("const NEW_FIELDS = ["):source.index("];", source.index("const NEW_FIELDS = ["))]
-        names = re.findall(r"\['(\w+)'", block)
-        self.assertEqual(names[:5], ["code", "product_name", "category", "attribute", "internal_code"])
-        self.assertNotIn("numeric", block.split("'category'")[1].split("]")[0])
-
 
 class ImportTemplate(unittest.TestCase):
     def test_category_and_attribute_columns_follow_each_other(self):
@@ -122,11 +115,10 @@ class WebAddress(unittest.TestCase):
             self.assertFalse(scan_codes.web_address(value), value)
 
     def test_both_products_use_the_shared_check(self):
-        # 判断只在共用层一份（11-03）：ERP 认码、盘点、LINE 手机盘点页与 Cowork 盘点查码都走它，产品里不各写一份
+        # 判断只在共用层一份（11-03）：ERP 认码、盘点与 Cowork 盘点查码都走它，产品里不各写一份
         self.assertNotIn("def web_address", (APP / "products/contracts.py").read_text())
         cowork = ROOT / "apps/pearnly_cowork/pearnly_cowork/stocktake"
-        for path in (APP / "products/codes.py", APP / "inventory/count.py", APP / "inventory/line_mobile.py",
-                     cowork / "counting.py"):
+        for path in (APP / "products/codes.py", APP / "inventory/count.py", cowork / "counting.py"):
             self.assertIn("scan_codes.web_address(", path.read_text(), path)
         self.assertIn('if looked.get("not_product_code")', (cowork / "desk_api.py").read_text())
 

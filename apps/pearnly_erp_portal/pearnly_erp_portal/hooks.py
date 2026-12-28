@@ -58,6 +58,13 @@ app_license = "mit"
 # Home Pages
 # ----------
 
+# 旧的 LINE 手机盘点页（单独手写的一页，12-28 用户定删掉）：存过旧地址的人转到产品的盘点页。经 LINE 链接的共用入口走，
+# 没登录的在 LINE 里走 LINE 登录、在浏览器里走统一登录，登录完回到盘点页。302：不让浏览器永久记住。
+website_redirects = [
+    {"source": "/stocktake", "target": "/api/method/pearnly_core.account.line_login.enter?to=/desk/pearnly-stock-count",
+     "redirect_http_status": 302},
+]
+
 # application home page (will override Website Settings)
 # home_page = "login"
 

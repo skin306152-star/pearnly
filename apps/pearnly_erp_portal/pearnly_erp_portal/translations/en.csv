@@ -356,7 +356,6 @@ Click to choose a customer,Click to choose a customer
 Client Reference,Client Reference
 Close,Close
 Close Shift,Close Shift
-Close camera,Close camera
 Close count,Close count
 Close the POS,Close the POS
 Close the stock count?,Close the stock count?
@@ -367,7 +366,6 @@ Closing Quantity,Closing Quantity
 Cloud Express,Cloud Express
 Code,Code
 Code expired,Code expired
-Code or barcode,Code or barcode
 Codes start at {0},Codes start at {0}
 Collapse list,Collapse list
 Collect later,Collect later
@@ -757,7 +755,6 @@ Fill in as many rows as you need; leave the code empty and the system assigns on
 Filter,Filter
 Filter by invoice status,Filter by invoice status
 Filters,Filters
-Find,Find
 Find product,Find product
 Finish,Finish
 Finish and apply the confirmed differences to stock? {0} counted; {1} uncounted rows stay unchanged and the task becomes read-only.,Finish and apply the confirmed differences to stock? {0} counted; {1} uncounted rows stay unchanged and the task becomes read-only.
@@ -1063,7 +1060,6 @@ No product matches that code,No product matches that code
 No product matches this code,No product matches this code
 No receipts in this shift,No receipts in this shift
 No recent transactions found,No recent transactions found
-No stock count in progress,No stock count in progress
 No templates yet,No templates yet
 No terminal yet,No terminal yet
 No units of this product are registered in this warehouse,No units of this product are registered in this warehouse
@@ -1131,7 +1127,6 @@ Open a shift before selling,Open a shift before selling
 Open a shift on the cashier page first.,Open a shift on the cashier page first.
 Open card,Open card
 Open that product,Open that product
-"Open this page from LINE, or sign in to the site first","Open this page from LINE, or sign in to the site first"
 Opened At,Opened At
 Opened a stock card,Opened a stock card
 Opened at {0},Opened at {0}
@@ -1496,7 +1491,6 @@ Select Loyalty Program,Select Loyalty Program
 Select a Payment Method.,Select a Payment Method.
 Select a product for each stock item,Select a product for each stock item
 Select a receipt to load its summary,Select a receipt to load its summary
-Select a stock count,Select a stock count
 Select a warehouse and opening date first,Select a warehouse and opening date first
 Select an invoice to load summary data,Select an invoice to load summary data
 "Select both ""Date"" values","Select both ""Date"" values"
@@ -1811,8 +1805,6 @@ There are no lines,There are no lines
 There is nothing to save,There is nothing to save
 There were errors while sending email. Please try again.,There were errors while sending email. Please try again.
 This Express account set has no book for this kind of stock document. Set it up in Express,This Express account set has no book for this kind of stock document. Set it up in Express
-This LINE account is not bound to an ERP user,This LINE account is not bound to an ERP user
-"This LINE account is not linked to a staff account. Open the page from LINE, or sign in to the site first.","This LINE account is not linked to a staff account. Open the page from LINE, or sign in to the site first."
 This MR.ERP account is in a proxy entry,This MR.ERP account is in a proxy entry
 This MR.ERP account is in use. Send again later,This MR.ERP account is in use. Send again later
 This Month,This Month
@@ -3331,7 +3323,6 @@ stock.count.addEntry,Add a count
 stock.count.addEntryHint,Book quantity {0} {1}
 stock.count.addEntryTitle,Add a count — {0}
 stock.count.adjust,Adjust products from count results
-stock.count.back,Back
 stock.count.blank,Not set
 stock.count.book,Book quantity
 stock.count.bookShort,Book
@@ -3363,7 +3354,6 @@ stock.count.entryLive,Counted in total
 stock.count.entryOption,{0} · {1} · {2}
 stock.count.entrySaved,Count saved
 stock.count.entryVoided,"Voided, not in the total"
-stock.count.entryVoidedNotice,Voided
 stock.count.filter,Filter
 stock.count.filter.all,All
 stock.count.filter.differences,With differences
@@ -3430,20 +3420,7 @@ stock.location.description,Description
 stock.location.fromStock,Add locations in stock
 stock.location.list,Locations
 stock.location.offList,Not in the list
-stock.mobile.cameraOff,Close camera
-stock.mobile.codePlaceholder,Code or barcode
-stock.mobile.find,Find
 stock.mobile.newProduct,New product
-stock.mobile.noCamera,This browser cannot scan with the camera
-stock.mobile.noTask,No stock count in progress
-stock.mobile.notBound,"This LINE account is not linked to a staff account. Open the page from LINE, or sign in to the site first."
-stock.mobile.notFound,No product matches that code
-stock.mobile.open,Open
-stock.mobile.pickTask,Select a stock count
-stock.mobile.save,Save
-stock.mobile.saved,Saved
-stock.mobile.scan,Scan
-stock.mobile.title,Stock count
 stock.notice.counted,Counted; difference {0} → {1}
 stock.notice.totals,SKU {0} · Value {1} · Low {2} · Out {3}
 stock.opening.add,Add opening item

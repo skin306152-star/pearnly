@@ -1,0 +1,48 @@
+# 删掉旧的 LINE 手机盘点页（D-203）
+
+分支 `pearnly/stocktake-old-page-1228`，基线 H4c `8ff37193ee`。用户 12-28：「旧页直接删掉，继续推进」。
+
+## 事实
+
+- `/stocktake` 是 09-22 单独手写的一页，不走统一组件。ERP 的 LINE 菜单「盘点」从 09-26（e4e56a4129）起就进产品的盘点页 `/desk/pearnly-stock-count`，
+  全仓没有指向旧页的链接；12-26 部署回读，9 个 ERP 站的 LIFF 落点都是站点根。
+- 用户 12-28 看到它，是真机清单按共用件登记 `erp.line.stocktake.camera` 点名去测，用命令直接打开的。
+
+## 只有它在用、删掉的
+
+| 项 | 证明 |
+| --- | --- |
+| `www/stocktake.html`、`inventory/line_mobile.py`（9 个免登录接口） | 全仓调用方只有旧页、它的测试与流程、一个实验室核对脚本 |
+| `inventory/count.py` 的 `rows_of_product`、`count_products` 的 `product` 参数 | 调用方只有 `line_mobile.py`（核对脚本改用 `list_items`） |
+| 词条 `stock.mobile.*` 12 条（留 `newProduct`，CC 盘点引导在用）、`stock.count.back`、`stock.count.entryVoidedNotice`、两句「从 LINE 打开 / 未绑定」提示 | 全仓产品代码搜不到别的引用 |
+| 流程 `erp.line.stocktake`、`erp.line.stocktake.phone`、`erp.keyboard.line-stocktake`；产品地图 2 行；共用件登记 4 个入口；两份单测 | 只测旧页 |
+
+删 `stock.mobile.open` 带出一处：生成脚本会给「Open」补一行「开班中」，盖掉框架的 Open。`scripts/i18n-build.py` 加了豁免（`OWN_MEANING`），翻译包只减不增。
+
+## 旧地址
+
+`hooks.py` 的 `website_redirects`：`/stocktake` 302 到 LINE 链接共用入口，再到盘点页；没登录的先去登录再回来。
+Frappe 会缓存「这个地址不跳转」，部署时每站跑 `migrate` 会清掉。
+
+## 功能有没有少
+
+旧页有的，盘点页都有。唯一不同：只有一份进行中的盘点时，旧页直接打开，盘点页要在列表里点一下（已告知，用户仍定删；Cowork 也是这样）。
+旧流程断言过、盘点页没有流程测的「撤销一笔」，补了 `erp.stocktake.undo`；旧地址补了 `erp.stocktake.old-address`；
+旧单测里测共用读码器自带识别器的那几条，移到 `tests/test-stocktake-scanner.cjs`。
+
+## 没改的
+
+相机 / 扫码共用件（`scan/reader.js`、`desk/scan.js`）、`line/sign-in.js`、`desk/errors.js`、LINE 菜单、盘点页脚本、Cowork：一个字没动。
+因此这几个文件的注释里还提到旧页，`sign-in.js` 的 `session` 选项也没有调用方了，下次改到它们时一起清。
+
+## 同类核对
+
+| 产品 | 结论 |
+| --- | --- |
+| ERP | 旧页删除，只剩一种盘点页 |
+| Cowork | 从 LINE 进的就是网页盘点页，没有旧页 |
+| DMS | 没有盘点。LINE 独立页是有意的：使用者没有 Pearnly DMS 账户（用户 12-28） |
+
+## 验证
+
+见下（跑完补）。

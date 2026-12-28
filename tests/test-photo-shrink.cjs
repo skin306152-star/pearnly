@@ -50,11 +50,9 @@ function browser({ enumeration = true, orients = true, size = [8000, 6000], brok
   const small = browser({ size: [1200, 900] });
   assert.equal((await small.shrink({ ...RULE, always: true })).type, 'image/jpeg');
   assert.deepEqual(small.drawn, [[1200, 900]]);
-  // 两处调用方都走这一份，不再各写一份
-  for (const file of ['apps/pearnly_core/pearnly_core/public/desk/product.js', 'apps/pearnly_erp_portal/pearnly_erp_portal/www/stocktake.html']) {
-    const text = fs.readFileSync(file, 'utf8');
-    assert.ok(text.includes('window.pearnlyShrinkPhoto(') && !text.includes('createImageBitmap('), file);
-  }
+  // 调用方走这一份，不再各写一份
+  const caller = fs.readFileSync('apps/pearnly_core/pearnly_core/public/desk/product.js', 'utf8');
+  assert.ok(caller.includes('window.pearnlyShrinkPhoto(') && !caller.includes('createImageBitmap('));
   // Desk 上传口：解不开的照片（坏图、桌面浏览器的 HEIC）原样上传、不当页面报错回传；别的错照报，也照样上传（D-178）
   const desk_js = fs.readFileSync('apps/pearnly_core/pearnly_core/public/desk/product.js', 'utf8');
   const caught = [], desk = {}, thrown = [];

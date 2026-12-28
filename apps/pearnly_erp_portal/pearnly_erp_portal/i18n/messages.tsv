@@ -135,7 +135,6 @@ All	全部	ทั้งหมด	すべて	stock.count.filter.all
 Not counted	未盘点	ยังไม่นับ	未棚卸	stock.count.filter.uncounted
 With differences	有差异	มีผลต่าง	差異あり	stock.count.filter.differences
 Filter	筛选	ตัวกรอง	絞り込み	stock.count.filter
-Back	返回	กลับ	戻る	stock.count.back
 Book quantity	账面数量	จำนวนตามบัญชี	帳簿数量	stock.count.book
 Difference	差异	ผลต่าง	差異	stock.count.difference
 Not set	未填	ยังไม่กรอก	未入力	stock.count.blank
@@ -153,7 +152,6 @@ Counted at	盘点时间	เวลาที่นับ	日時	stock.count.counte
 Counted in total	计入合计	รวมในยอดรวมแล้ว	合計に含む	stock.count.entryLive
 Voided, not in the total	已撤销，不计入合计	ยกเลิกแล้ว ไม่รวมในยอด	取消済み（合計に含まない）	stock.count.entryVoided
 Void	撤销	ยกเลิก	取消	stock.count.void
-Voided	已撤销	ยกเลิกแล้ว	取消しました	stock.count.entryVoidedNotice
 Photos	照片	รูปภาพ	写真	stock.count.photos
 Product Image	物料图片	รูปภาพสินค้า	商品画像	stock.itemPhoto
 Close count	结束盘点	ปิดการตรวจนับ	棚卸を終了	stock.count.close
@@ -161,18 +159,6 @@ Count closed	盘点已结束	ปิดการตรวจนับแล้ว
 Post differences	过账差异	ลงบัญชีผลต่าง	差異を転記	stock.count.post
 Posted {0} differences	已过账 {0} 处差异	ลงบัญชีผลต่าง {0} รายการแล้ว	差異 {0} 件を転記しました	stock.count.posted
 {0} · counted {1} / {2} · differences {3}	{0} · 已盘点 {1} / {2} · 差异 {3}	{0} · นับแล้ว {1} / {2} · ผลต่าง {3}	{0} · 棚卸済み {1} / {2} · 差異 {3}	stock.count.headline
-Stock count	盘点	ตรวจนับสต็อก	棚卸	stock.mobile.title
-Select a stock count	选择盘点	เลือกการตรวจนับ	棚卸を選択	stock.mobile.pickTask
-No stock count in progress	无进行中的盘点	ไม่มีการตรวจนับที่กำลังดำเนินการ	進行中の棚卸はありません	stock.mobile.noTask
-Open	打开	เปิด	開く	stock.mobile.open
-Scan	扫码	สแกน	スキャン	stock.mobile.scan
-Code or barcode	编码或条码	รหัสหรือบาร์โค้ด	コード・バーコード	stock.mobile.codePlaceholder
-Find	查询	ค้นหา	検索	stock.mobile.find
-Save	保存	บันทึก	保存	stock.mobile.save
-Saved	已保存	บันทึกแล้ว	保存しました	stock.mobile.saved
-No product matches that code	未找到该编码对应的物料	ไม่พบสินค้าที่ตรงกับรหัสนี้	そのコードの商品が見つかりません	stock.mobile.notFound
-Close camera	关闭相机	ปิดกล้อง	カメラを閉じる	stock.mobile.cameraOff
-This LINE account is not linked to a staff account. Open the page from LINE, or sign in to the site first.	该 LINE 账号尚未绑定员工账号。请从 LINE 中打开，或先在网页登录。	บัญชี LINE นี้ยังไม่ได้ผูกกับบัญชีพนักงาน กรุณาเปิดจาก LINE หรือเข้าสู่ระบบเว็บก่อน	この LINE アカウントは担当者に紐づいていません。LINE から開くか、先にWebでログインしてください。	stock.mobile.notBound
 Stock count template	盘点表模板	เทมเพลตตรวจนับ	棚卸テンプレート	stock.count.template
 Count by	盘点方式	วิธีตรวจนับ	棚卸方法	stock.count.mode
 In-stock	盘点在库	ตรวจนับในคลัง	在庫棚卸	stock.count.modeStock
@@ -1151,12 +1137,10 @@ At most {0} photos per entry	每张单据最多 {0} 张照片	หนึ่งเ
 Company not found	公司不存在	ไม่พบบริษัทนี้	会社が見つかりません
 Following fields have missing values:	以下字段缺少值：	ฟิลด์ต่อไปนี้ยังไม่ได้กรอก:	次の項目が未入力です:
 Missing Values Required	缺少必填项	ยังไม่ได้กรอกข้อมูลที่จำเป็น	必須項目が未入力です
-Open this page from LINE, or sign in to the site first	请从 LINE 打开本页，或先登录站点	กรุณาเปิดหน้านี้จาก LINE หรือเข้าสู่ระบบก่อน	このページは LINE から開くか、先にサイトへログインしてください
 Purchase document not found	采购单不存在	ไม่พบเอกสารจัดซื้อนี้	購買伝票が見つかりません
 Setup Auto Email	设置自动邮件	ตั้งค่าอีเมลอัตโนมัติ	自動メールを設定
 Stock entry not found	出入库单不存在	ไม่พบเอกสารรับ-จ่ายสินค้านี้	入出庫伝票が見つかりません
 That submission was already used for a different entry	该提交已用于其他单据	การส่งนี้ถูกใช้กับเอกสารอื่นแล้ว	この送信は別の明細で使用済みです
-This LINE account is not bound to an ERP user	该 LINE 账号未绑定 ERP 用户	บัญชี LINE นี้ยังไม่ได้ผูกกับผู้ใช้ ERP	この LINE アカウントは ERP ユーザーに紐付いていません
 This barcode already exists	该条码已存在	บาร์โค้ดนี้มีอยู่แล้ว	このバーコードは既に存在します
 This internal code already exists	该内部编码已存在	รหัสภายในนี้มีอยู่แล้ว	この社内コードは既に存在します
 This document is already recorded: {0}	该单据已录入：{0}	เอกสารนี้บันทึกแล้ว: {0}	この伝票は登録済みです: {0}

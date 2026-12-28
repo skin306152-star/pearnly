@@ -356,7 +356,6 @@ Click to choose a customer,点击选择客户
 Client Reference,客户端引用
 Close,关闭
 Close Shift,交班
-Close camera,关闭相机
 Close count,结束盘点
 Close the POS,关闭收银台
 Close the stock count?,要结束盘点吗？
@@ -367,7 +366,6 @@ Closing Quantity,期末数量
 Cloud Express,云端 Express
 Code,编码
 Code expired,绑定码已过期
-Code or barcode,编码或条码
 Codes start at {0},编码从 {0} 开始
 Collapse list,收起列表
 Collect later,下次再收
@@ -757,7 +755,6 @@ Fill in as many rows as you need; leave the code empty and the system assigns on
 Filter,筛选
 Filter by invoice status,按单据状态筛选
 Filters,筛选条件
-Find,查询
 Find product,查找物料
 Finish,完成
 Finish and apply the confirmed differences to stock? {0} counted; {1} uncounted rows stay unchanged and the task becomes read-only.,确定要结束盘点并将已确认的差异写入库存吗？已盘点 {0} 项，未盘点 {1} 项保持不变，结束后仅可查看和导出。
@@ -1063,7 +1060,6 @@ No product matches that code,未找到该编码对应的物料
 No product matches this code,未找到与该编号匹配的物料
 No receipts in this shift,当班暂无小票
 No recent transactions found,暂无最近交易
-No stock count in progress,无进行中的盘点
 No templates yet,暂无模板
 No terminal yet,还没有收银台
 No units of this product are registered in this warehouse,此仓库未登记该商品的台
@@ -1131,7 +1127,6 @@ Open a shift before selling,请先开班
 Open a shift on the cashier page first.,请先在收银台开班（旧页面那条路）
 Open card,打开卡片
 Open that product,打开该物料
-"Open this page from LINE, or sign in to the site first",请从 LINE 打开本页，或先登录站点
 Opened At,开班时间
 Opened a stock card,打开了库存卡片
 Opened at {0},开班时间 {0}
@@ -1496,7 +1491,6 @@ Select Loyalty Program,选择忠诚度计划
 Select a Payment Method.,请选择支付方式
 Select a product for each stock item,请为每条货物明细选择物料
 Select a receipt to load its summary,选择小票以加载汇总
-Select a stock count,选择盘点
 Select a warehouse and opening date first,请先选择仓库和期初日期
 Select an invoice to load summary data,选择一张单据以查看汇总
 "Select both ""Date"" values",请选齐“日期”
@@ -1811,8 +1805,6 @@ There are no lines,缺少明细
 There is nothing to save,没有需要保存的内容
 There were errors while sending email. Please try again.,发送邮件时出错，请重试
 This Express account set has no book for this kind of stock document. Set it up in Express,此 Express 账套没有这种库存单的单据簿，请在 Express 中设置
-This LINE account is not bound to an ERP user,该 LINE 账号未绑定 ERP 用户
-"This LINE account is not linked to a staff account. Open the page from LINE, or sign in to the site first.",该 LINE 账号尚未绑定员工账号。请从 LINE 中打开，或先在网页登录。
 This MR.ERP account is in a proxy entry,此 MR.ERP 账号正在代录
 This MR.ERP account is in use. Send again later,此 MR.ERP 账号正在使用中，请稍后重新推送
 This Month,本月
@@ -3331,7 +3323,6 @@ stock.count.addEntry,新增盘点记录
 stock.count.addEntryHint,账面数量 {0} {1}
 stock.count.addEntryTitle,新增盘点记录 — {0}
 stock.count.adjust,按盘点结果调整物料
-stock.count.back,返回
 stock.count.blank,未填
 stock.count.book,账面数量
 stock.count.bookShort,账面
@@ -3363,7 +3354,6 @@ stock.count.entryLive,计入合计
 stock.count.entryOption,{0} · {1} · {2}
 stock.count.entrySaved,已保存
 stock.count.entryVoided,已撤销，不计入合计
-stock.count.entryVoidedNotice,已撤销
 stock.count.filter,筛选
 stock.count.filter.all,全部
 stock.count.filter.differences,有差异
@@ -3430,20 +3420,7 @@ stock.location.description,说明
 stock.location.fromStock,带入有库存的仓位
 stock.location.list,仓位清单
 stock.location.offList,不在清单
-stock.mobile.cameraOff,关闭相机
-stock.mobile.codePlaceholder,编码或条码
-stock.mobile.find,查询
 stock.mobile.newProduct,新建物料
-stock.mobile.noCamera,当前浏览器不支持摄像头扫码
-stock.mobile.noTask,无进行中的盘点
-stock.mobile.notBound,该 LINE 账号尚未绑定员工账号。请从 LINE 中打开，或先在网页登录。
-stock.mobile.notFound,未找到该编码对应的物料
-stock.mobile.open,打开
-stock.mobile.pickTask,选择盘点
-stock.mobile.save,保存
-stock.mobile.saved,已保存
-stock.mobile.scan,扫码
-stock.mobile.title,盘点
 stock.notice.counted,已盘点：差异 {0} → {1}
 stock.notice.totals,SKU {0} · 金额 {1} · 低库存 {2} · 缺货 {3}
 stock.opening.add,添加明细
