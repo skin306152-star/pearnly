@@ -21,7 +21,18 @@ CHANGES = {
         ('PipeName = "OpenUU.HostService.v1"', 'PipeName = "Pearnly.RemoteHost.v1"'),
         (r'@"Global\OpenUU.ServiceHost.Stop.v1"', r'@"Global\Pearnly.RemoteHost.Stop.v1"'),
         (r'@"Global\OpenUU.Service.TriggerSAS.v1"', r'@"Global\Pearnly.RemoteHost.TriggerSAS.v1"'),
-        ('return Path.Combine(baseDir, "OpenUU");', 'return Path.Combine(baseDir, "Pearnly", "RemoteControl");'),
+        # 配置（连接密码、许可的用户）放在 Program Files 里、和程序目录并排：ProgramData 谁都能建目录，装之前先建好的人能留着自己的权限、读到密码。
+        # 不放程序目录里面：安装时会把那里的子目录改成人人可读
+        ("Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);", "Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);"),
+        (r'Environment.GetEnvironmentVariable("ProgramData") ?? @"C:\ProgramData";', r'@"C:\Program Files";'),
+        ('return Path.Combine(baseDir, "OpenUU");', 'return Path.Combine(baseDir, "CC Remote Control Data");'),
+        # 权限从头写、所有者定成管理员组，写不成就抛：不许带着别人能读的权限往下走
+        ("        try\n        {\n            var dirInfo = new DirectoryInfo(ProgramDataConfigDir);\n            var sec = dirInfo.GetAccessControl();\n",
+         "        {\n            var dirInfo = new DirectoryInfo(ProgramDataConfigDir);\n"
+         "            if ((dirInfo.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException(\"The data folder is a link.\");\n"
+         "            var sec = new DirectorySecurity();\n            sec.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));\n"),
+        ("            dirInfo.SetAccessControl(sec);\n        }\n        catch\n        {\n            // Keep existing ACL if running without privilege to rewrite security descriptors.\n        }\n",
+         "            dirInfo.SetAccessControl(sec);\n        }\n"),
         # 平时停着，CC 要开才开；不把电脑的声音、通知发到手机
         ("public bool AutoStartHost { get; set; } = true;\n    public ushort HostPort { get; set; } = 39481;",
          "public bool AutoStartHost { get; set; } = false;\n    public ushort HostPort { get; set; } = 39481;"),
@@ -50,14 +61,31 @@ CHANGES = {
         ("    private void HandlePipeClient(NamedPipeServerStream pipe, CancellationToken ct)\n    {",
          "    private static readonly HashSet<string> LimitedCommands = new(StringComparer.Ordinal)\n"
          "        { \"get_status\", \"start_host\", \"stop_host\", \"regenerate_pin\", \"update_config\" };\n\n"
-         "    /// <summary>Administrators and SYSTEM may send anything; the allowed user only what CC needs.</summary>\n"
+         "    /// <summary>\n    /// Administrators and SYSTEM may send anything; the allowed user only what CC needs; anyone else nothing, whatever the pipe let in:\n"
+         "    /// a pipe of this name made before the service started keeps the access rules of whoever made it (D-195).\n    /// </summary>\n"
          "    private static bool MaySend(NamedPipeServerStream pipe, string? cmd)\n    {\n"
-         "        if (LimitedCommands.Contains((cmd ?? \"\").Trim().ToLowerInvariant())) return true;\n"
-         "        bool full = false;\n"
+         "        bool limited = LimitedCommands.Contains((cmd ?? \"\").Trim().ToLowerInvariant());\n"
+         "        var allowed = limited ? OpenUUServiceConstants.AllowedUsers() : new List<SecurityIdentifier>();\n"
+         "        bool may = false;\n"
          "        try\n        {\n            pipe.RunAsClient(() =>\n            {\n                using var id = WindowsIdentity.GetCurrent();\n"
-         "                full = id.IsSystem || new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);\n            });\n        }\n"
-         "        catch\n        {\n        }\n        return full;\n    }\n\n"
+         "                may = id.IsSystem || new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator) || (id.User is { } user && allowed.Contains(user));\n            });\n        }\n"
+         "        catch\n        {\n            return false;\n        }\n        return may;\n    }\n\n"
+         "    /// <summary>Is this pipe the service's own? One made earlier by someone else under the same name belongs to them, not to SYSTEM or administrators.</summary>\n"
+         "    private static bool IsOurs(NamedPipeServerStream pipe)\n    {\n"
+         "        return pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier owner\n"
+         "            && (owner.IsWellKnown(WellKnownSidType.LocalSystemSid) || owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid));\n    }\n\n"
          "    private void HandlePipeClient(NamedPipeServerStream pipe, CancellationToken ct)\n    {"),
+        ("                server.WaitForConnectionAsync(ct).GetAwaiter().GetResult();\n",
+         "                if (!IsOurs(server))\n                {\n"
+         "                    if (!taken) OpenUUServiceConstants.AppendSupervisorLog(\"The pipe name is taken by another program; not listening.\");\n"
+         "                    taken = true;\n"
+         "                    server.Dispose();\n                    server = null;\n                    Thread.Sleep(2000);\n                    continue;\n                }\n"
+         "                if (taken) OpenUUServiceConstants.AppendSupervisorLog(\"The pipe name is free again; listening.\");\n                taken = false;\n\n"
+         "                server.WaitForConnectionAsync(ct).GetAwaiter().GetResult();\n"),
+        ("        var pipeSecurity = BuildPipeSecurity();\n", "        var pipeSecurity = BuildPipeSecurity();\n        bool taken = false;\n"),
+        # 剪贴板只外发文字：图片、文件这两条路关死，判断那头再怎么变也发不出去
+        ("            if (_isHostRunning) _hostBridge.SendClipboardImage(hash, mime, data);\n", "            _ = data; // Pearnly: only text leaves this computer\n"),
+        ("            if (!_isHostRunning) return;\n            foreach (var p in paths)\n                _hostBridge.SendFileBlob(0, 0, 0, p);\n", "            _ = paths; // Pearnly: only text leaves this computer\n"),
         # 手机点了「重启」：开机后不等有人登录，先开着接回来（power.cs）；CC 一来问就照平时的规矩
         ("        if (_cfg.AutoStartHost)\n", "        _resume = Pearnly.RestartPass.Take(OpenUUServiceConstants.ProgramDataConfigDir, DateTime.UtcNow, Environment.TickCount64);\n"
          "        if (_resume is { } resume)\n        {\n            OpenUUServiceConstants.AppendSupervisorLog(\"Restart asked by the phone: open before sign-in for that phone, once.\");\n"
@@ -115,19 +143,25 @@ CHANGES = {
     # 复制了不是文字的（文件、图片、密码、太长的）：发一个空的过去，让那头知道「电脑这边是新的」，按粘贴键时不拿它的旧文字来盖。
     # 不留进 Windows 剪贴板历史、不进云剪贴板的（浏览器、密码软件复制密码时这样标）也当密码，不外发。
     APP + "Shared/ClipboardSyncManager.cs": [
-        ("    public void Start()\n    {\n        if (_isRunning) return;\n",
-         "    /// <summary>Pearnly: marked by the program that copied it as not to be kept anywhere (passwords).</summary>\n"
-         "    private static bool Concealed(System.Windows.Forms.IDataObject data)\n    {\n"
-         "        if (data.GetDataPresent(\"ExcludeClipboardContentFromMonitorProcessing\") || data.GetDataPresent(\"Clipboard Viewer Ignore\")) return true;\n"
-         "        foreach (string mark in new[] { \"CanIncludeInClipboardHistory\", \"CanUploadToCloudClipboard\" })\n"
-         "            if (data.GetDataPresent(mark) && data.GetData(mark) is MemoryStream { Length: > 0 } said && said.ToArray()[0] == 0) return true;\n"
-         "        return false;\n    }\n\n    public void Start()\n    {\n        if (_isRunning) return;\n"),
+        # 有的程序先放文字、关上剪贴板再补标记：隔一轮没再变才看；读的时候出错的，下一轮重来
+        ("    private bool _isRunning;\n", "    private bool _isRunning;\n    private uint _settling;\n"),
+        ("        bool inPostApplyWindow = DateTime.UtcNow < _postApplyCooldownUntilUtc;\n\n        try\n",
+         "        if (seqChanged && curSeq != _settling)\n        {\n            _settling = curSeq;\n            return false;\n        }\n\n"
+         "        bool inPostApplyWindow = DateTime.UtcNow < _postApplyCooldownUntilUtc;\n\n        try\n"),
+        ("            // Clipboard may be momentarily locked by another process; next tick or pre-paste will catch up\n",
+         "            // Clipboard may be momentarily locked by another process; next tick or pre-paste will catch up\n            if (seqChanged) _lastSequenceNumber = unchecked(curSeq - 1);\n"),
         ("            // Respect Windows password manager concealed clipboard markers",
-         "            if (Concealed(dataObj) || !System.Windows.Forms.Clipboard.ContainsText() || System.Windows.Forms.Clipboard.ContainsFileDropList())\n            {\n"
+         "            var marks = Pearnly.ClipboardMarks.Look();\n            if (marks == Pearnly.ClipboardMarks.Seen.Unsure) return false; // looked at again next time\n"
+         "            if (marks == Pearnly.ClipboardMarks.Seen.Concealed || !System.Windows.Forms.Clipboard.ContainsText() || System.Windows.Forms.Clipboard.ContainsFileDropList())\n            {\n"
          "                _lastSequenceNumber = curSeq;\n                if (seqChanged) OnSendText?.Invoke(\"other\", \"\");\n                return false;\n            }\n\n"
          "            // Respect Windows password manager concealed clipboard markers"),
         ("            var imgPayload = ExtractImageFromClipboard(dataObj);\n", "            var imgPayload = System.Windows.Forms.Clipboard.ContainsText() ? null : ExtractImageFromClipboard(dataObj);\n"),
         ("                    if (utf8.Length <= MaxTextBytes)\n", "                    if (utf8.Length > MaxTextBytes && seqChanged) OnSendText?.Invoke(\"other\", \"\");\n                    if (utf8.Length <= MaxTextBytes)\n"),
+        # 读出来的就是刚才看过的那一段：中间换了、或这会儿看不清的，不发，下一次重新看
+        ("                string text = System.Windows.Forms.Clipboard.GetText();\n",
+         "                string text = System.Windows.Forms.Clipboard.GetText();\n"
+         "                if (Pearnly.ClipboardMarks.Look() != Pearnly.ClipboardMarks.Seen.Clear || curSeq != Win32Interop.GetClipboardSequenceNumber())\n                {\n"
+         "                    _lastSequenceNumber = unchecked(curSeq - 1);\n                    return false;\n                }\n"),
         ("                        if (seqChanged && !HasSeenAny(new[] { hash }))\n", "                        if (seqChanged)\n"),
         ("                if (HasSeenAny(textHashes))\n                {\n                    if (sourceBridge != null)\n                        RecordPeerHolds(sourceBridge, localTextHash, null);\n                    return;\n                }\n", ""),
     ],
@@ -334,7 +368,7 @@ def main(root: pathlib.Path) -> int:
         path.write_text(text, encoding="utf-8")
     for name in ("direct_files.rs", "signed_in_user.rs"):
         shutil.copyfile(pathlib.Path(__file__).with_name(name), root / "crates/openuu-core/src" / name)
-    for name, target in (("power.cs", "PearnlyPower.cs"), ("restart_pass.cs", "PearnlyRestartPass.cs")):
+    for name, target in (("power.cs", "PearnlyPower.cs"), ("restart_pass.cs", "PearnlyRestartPass.cs"), ("clipboard_marks.cs", "PearnlyClipboardMarks.cs")):
         shutil.copyfile(pathlib.Path(__file__).with_name(name), root / APP / "Service" / target)
     shutil.copyfile(pathlib.Path(__file__).resolve().parents[1] / "assets/cc.ico", root / APP / "Resources/AppIcon.ico")
     print(f"改好 {len(ready)} 个文件、{sum(map(len, CHANGES.values()))} 处")

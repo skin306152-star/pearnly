@@ -18,7 +18,7 @@ AppName=CC Remote Control
 AppVersion={#AppVersion}
 AppVerName=CC Remote Control
 AppPublisher=Pearnly
-; 目录固定：CC 连管道前核对面进程在不在这个目录里（service_pipe.program_dir）
+; 目录固定：CC 按它认装没装、装的哪一版（service_pipe.program_dir）
 DefaultDirName={commonpf64}\CC Remote Control
 DisableDirPage=yes
 UsePreviousAppDir=no
@@ -65,9 +65,8 @@ Filename: "{app}\OpenUU.exe"; Parameters: "--uninstall-service"; RunOnceId: "Rem
 
 [UninstallDelete]
 Type: files; Name: "{app}\version.json"
-; 组件自己的身份、配置与日志；上一级目录空了才删
-Type: filesandordirs; Name: "{commonappdata}\Pearnly\RemoteControl"
-Type: dirifempty; Name: "{commonappdata}\Pearnly"
+; 组件自己的身份、配置与日志
+Type: filesandordirs; Name: "{commonpf64}\CC Remote Control Data"
 
 [Code]
 const
