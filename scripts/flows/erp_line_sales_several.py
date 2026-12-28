@@ -169,13 +169,21 @@ def before_customer(name):
     frappe.db.rollback()
     frappe.clear_messages()
     return {{"party_asked": kinds, "refused": refused}}
-g, h = receive("g", "sales", goods=goods, nobody=True), receive("h", "sales", nobody=True)
+g, h, j = receive("g", "sales", goods=goods, nobody=True), receive("h", "sales", nobody=True), receive("j", "sales", nobody=True)
 frappe.db.commit()
 out["g_before"], out["h_before"] = before_customer(g), before_customer(h)
 out["g_answers"] = {{**one_by_one(g, masters[1][1]), "party": frappe.db.get_value(intake.DOCTYPE, g, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
-out["h_answers"] = {{**one_by_one(h, "@any", "C-TW1"), "party": frappe.db.get_value(intake.DOCTYPE, h, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
+# 旧版电脑没报现销张数：拿不准有没有，问一次、按账套记住；验完把记下的删掉，不影响下一例
+out["j_answers"] = {{**one_by_one(j, "@any", "C-TW1"), "party": frappe.db.get_value(intake.DOCTYPE, j, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
+for row in frappe.get_all(precheck.choices.CHOICE, filters={{"company": company, "subject": walk_in}}, pluck="name"):
+    frappe.delete_doc(precheck.choices.CHOICE, row, force=True, ignore_permissions=True)
+# 报了张数、一张都没有：这本账套确实没有现金客户
 data = facts.load(key)
-facts.save(key, {{**data, "customers": [*data["customers"], {{"code": "K-1", "name": "ขายสด", "tax_id": "", "branch": ""}}, {{"code": "K-2", "name": "ลูกค้าเงินสด", "tax_id": "", "branch": ""}}]}})
+counted = [{{**row, "cash": 0}} for row in data["customers"]]
+facts.save(key, {{**data, "customers": counted}})
+frappe.db.commit()
+out["h_answers"] = {{**one_by_one(h, "@any", "C-TW1"), "party": frappe.db.get_value(intake.DOCTYPE, h, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
+facts.save(key, {{**data, "customers": [*counted, {{"code": "K-1", "name": "ขายสด", "tax_id": "", "branch": ""}}, {{"code": "K-2", "name": "ลูกค้าเงินสด", "tax_id": "", "branch": ""}}]}})
 i = receive("i", "sales", nobody=True)
 frappe.db.commit()
 offered = [[row["code"] for row in item.get("options") or []] for item in card.items_of(intake.judged(frappe.get_doc(intake.DOCTYPE, i))) if item["kind"] == "party"]
@@ -269,7 +277,10 @@ def judge(params, results, camera_code=None):
         {"case": "G 选真客户：记在这张票上，没有记成散客档", "seen": params.get("g_answers"),
          "ok": not (params.get("g_answers") or {"error": 1}).get("error") and not params["g_answers"].get("left")
          and params["g_answers"].get("party") == params.get("customer") and params["g_answers"].get("walk_in") == ""},
-        {"case": "H 点「散客」：账套里没有现金客户，不再问第二题，也没有记下哪个档", "seen": params.get("h_answers"),
+        {"case": "J 点「散客」：旧版没报现销张数、拿不准，只再问一次记到哪个档，按账套记住", "seen": params.get("j_answers"),
+         "ok": not (params.get("j_answers") or {"error": 1}).get("error") and not params["j_answers"].get("left") and params["j_answers"].get("party") == "@any"
+         and params["j_answers"].get("walk_in") == "C-TW1" and [row["kind"] for row in params["j_answers"]["asked"]].count("party") == 2},
+        {"case": "H 点「散客」：账套里确实没有现金客户，不再问第二题，也没有记下哪个档", "seen": params.get("h_answers"),
          "ok": not (params.get("h_answers") or {"error": 1}).get("error") and not params["h_answers"].get("left") and params["h_answers"].get("party") == "@any"
          and params["h_answers"].get("walk_in") == "" and [row["kind"] for row in params["h_answers"]["asked"]].count("party") == 1},
         {"case": "I 账套里有两个现金客户：直接列这两个，点一个就完、按账套记住", "seen": params.get("i_answers"),
