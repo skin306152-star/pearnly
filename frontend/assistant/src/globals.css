@@ -3107,6 +3107,10 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   .cc-remote-qr-box { position: relative; display: flex; align-items: center; justify-content: center; width: var(--cc-remote-qr-box); height: var(--cc-remote-qr-box); overflow: hidden; border: var(--cc-hairline) solid var(--cc-line); border-radius: var(--cc-radius-lg); background: var(--cc-remote-qr-bg); }
   .cc-remote-qr { width: var(--cc-remote-qr); height: var(--cc-remote-qr); fill: var(--cc-remote-qr-ink); }
   .cc-remote-qr-cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--cc-space-12); padding: var(--cc-space-16); background: var(--cc-bg-surface); color: var(--cc-ink-2); font-size: var(--cc-row-font); text-align: center; }
+  /* 远程控制页里的两块（此电脑、我的设备）：标题比页标题小一级、比组标题大一级，一眼分得开 */
+  .cc-remote-section-head { display: flex; align-items: center; gap: var(--cc-space-8); min-height: var(--cc-control); margin-bottom: var(--cc-space-8); }
+  .cc-remote-section-head > h2 { min-width: 0; flex: 1; color: var(--cc-ink); font-size: var(--cc-text-subhead); line-height: var(--cc-text-subhead-lh); font-weight: var(--cc-weight-medium); }
+  .cc-remote-card { padding: var(--cc-space-16); background: var(--cc-bg-surface); }
   .cc-remote-list { gap: var(--cc-space-8); }
   .cc-remote-row { display: flex; align-items: center; gap: var(--cc-space-4); }
   .cc-remote-row > .cc-ui-item { flex: 1; min-width: 0; flex-wrap: nowrap; text-align: start; }

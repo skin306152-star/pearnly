@@ -70,7 +70,6 @@ BUSY_SITES = [
     # 远程控制（ADR-030）：文件夹、本机状态、已绑定的手机、我的设备没取回之前
     ("components/remote/files.tsx", "<Skeleton", "{!folder ? !problem &&", 0),
     ("components/remote/host-page.tsx", "<Skeleton", "!unread && <Skeleton", 0),
-    ("components/remote/host-page.tsx", "<Skeleton", "{!site ? <Skeleton", 0),
     ("components/remote/phone-page.tsx", "<Skeleton", "!rows || linking ?", 2),
     ("components/company-cards.tsx", "<Skeleton", "export const PanelSkeleton", 3),
     ("components/company-cards.tsx", "cc-spinner", "busy ?", 0),
@@ -124,7 +123,6 @@ INTERVAL_SITES = [
     ("lib/stall-report.ts", "const maybeStart = () => {", "页面看得见、且有在忙标记时每 10 秒看转圈有没有进展（欠账 B40）；没有标记或到后台即停", 3),
     ("components/cloud-express.tsx", 'if (pair.phase !== "ready") return;', "「云端 Express」配对块显示命令时每秒走一次剩余时间，到 0、配好收起或关设置即停", 3),
     ("components/remote/phone-page.tsx", "const stops = [onSiteEvent(REMOTE_EVENT, again)", "「我的设备」开着、看得见时每 30 秒取一次在线状态，离开即停", 2),
-    ("components/remote/phone-page.tsx", "if (!waiting) return;", "电脑上点了「添加设备」、等手机扫的那几分钟里，实时推送断着时每 4 秒看一眼，出现或关窗即停", 1),
     ("components/remote/host-page.tsx", 'if (state !== "ready" || !code) return;', "电脑上的二维码等人扫的那几分钟里、实时推送断着时每 4 秒看一眼，扫完或过期即停", 4),
     ("components/remote/control.tsx", "timer = setInterval(() => (steady(), void allowed()), ALIVE_MS)", "正在控制电脑时每 30 秒向站点报一次，断开或退出即停", 0),
     ("components/remote/control.tsx", "function LinkQuality(", "正在控制电脑时每秒走一次时长，退出即卸下", 4),

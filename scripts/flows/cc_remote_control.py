@@ -79,8 +79,8 @@ def steps(params, camera_code=None):
         {"name": "手机打开码里的网址", "wait_ms": 6000, "js": PHONE + head +
          "const made=await site('pearnly_core.remote.api.ticket',{device_key:KEY}); setTimeout(()=>location.assign('/assistant?view=remote&openExternalBrowser=1#bind='+made.ticket),50); return {ticket:/^rcb_/.test(made.ticket)};"},
         {"name": "我的设备里有这台、改名", "js": PHONE + head +
-         "const row=await until(()=>document.querySelector('[data-computer]')); if(!row) return {error:'not linked: '+document.body.innerText.slice(0,200)}; "
-         "const online=row.innerText.includes('在线'), clean=!location.hash.includes('bind='); press(row); await until(()=>button('进入桌面')); "
+         "const page=await until(()=>button('进入桌面')&&document.querySelector('[data-slot=\"cc-remote-computer\"]')); if(!page) return {error:'not linked: '+document.body.innerText.slice(0,200)}; "
+         "const online=page.innerText.includes('在线'), clean=!location.hash.includes('bind='); "
          "press([...document.querySelectorAll('[data-slot=\"cc-remote-computer\"] button[aria-label=\"更多\"]')].find(shown)); press(await until(()=>button('重命名'))); "
          "const field=await until(()=>document.querySelector('.cc-remote-naming input')); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'บัญชี ชั้น 2'); field.dispatchEvent(new Event('input',{bubbles:true})); "
          "press(await until(()=>{const b=button('保存'); return b&&!b.disabled&&b;})); return {online,clean,renamed:!!await until(()=>[...document.querySelectorAll('h1')].some(e=>e.innerText.includes('บัญชี ชั้น 2')))};"},

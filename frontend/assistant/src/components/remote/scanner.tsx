@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { rc, t } from "@/i18n";
 import { withReport } from "@/lib/caught";
@@ -133,8 +133,9 @@ export function Scanner({ open, onClose, onCode }: { open: boolean; onClose: () 
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent aria-describedby={undefined} data-slot="cc-remote-scanner" className="cc-remote-scanner">
+      <DialogContent data-slot="cc-remote-scanner" className="cc-remote-scanner">
         <DialogTitle>{rc.scanComputer}</DialogTitle>
+        <DialogDescription>{rc.scanFirst}</DialogDescription>
         <div className="cc-remote-camera">
           <video ref={video} playsInline muted />
           {state !== "reading" && !problem && <Spinner />}

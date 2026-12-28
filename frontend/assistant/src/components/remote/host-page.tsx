@@ -1,15 +1,15 @@
 // 远程控制 · 此电脑（被控端，ADR-030）。只在 CC 桌面版里，放在「我的设备」上面：这台电脑让不让手机控制、二维码、谁绑了这台、此刻谁在控制。
+// 走到哪一步都是同一张卡原地变：启用 → 下载 → 安装 → 扫码 → 可以连接；没成的原因也在这张卡里，同一时刻只有一个主按钮。
 // 状态从本机桥来（remote_state），绑定从站点来；站点推事件（pearnly_remote）、桥的 changed 时重取，不定时查。
-import { MonitorSmartphoneIcon, MoreHorizontalIcon, ShieldCheckIcon, SmartphoneIcon, UserIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { MonitorSmartphoneIcon, MoreHorizontalIcon, QrCodeIcon, ShieldCheckIcon, SmartphoneIcon, TriangleAlertIcon, UserIcon } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ConnectButton } from "@/components/connect-button";
 import { QrCode } from "@/components/remote/qr-code";
 import { useConfirm } from "@/components/remote/confirm";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemFooter, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -28,6 +28,12 @@ export function RemoteHost() {
   const [local, setLocal] = useState<HostState | null>(null);
   const [site, setSite] = useState<HostSite | null>(null);
   const [error, setError] = useState("");
+  /** 启用（重新启动）没成的原因代码：写在卡里，按钮变成「重试」。 */
+  const [failed, setFailed] = useState("");
+  /** 点了「启用」、本机还没说走到哪一步。停用时不算，免得卸载完那一下显示成正在下载。 */
+  const [starting, setStarting] = useState(false);
+  /** 已经有账号添加过以后，二维码收起来，要再给别的账号扫时点开；值是点开时已有几个账号，多出一个就自己收起。 */
+  const [codeAt, setCodeAt] = useState(-1);
   /** 本机或站点的状态取不到：说原因，给「重试」。refused = 站点拒收（这台电脑还没连上），另给「连接」。 */
   const [unread, setUnread] = useState<{ text: string; refused: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -85,105 +91,116 @@ export function RemoteHost() {
     }
   };
 
+  /** 点「启用」「重新启动」：没成的原因留在卡里。 */
+  const enable = () => desk && void act(async () => {
+    setFailed("");
+    setStarting(true);
+    try {
+      const done = await hostEnable(desk);
+      if (!done.ok) setFailed(done.code ?? "failed");
+    } finally {
+      setStarting(false);
+    }
+  });
+
   const on = local?.status === "on" || local?.status === "stopped";
+  const linked = site?.accounts.length ?? 0;
+  const showCode = !linked || codeAt === linked;
   const active = local?.active ? { label: local.active.phone, person: site?.active?.person ?? "" } : null;
   return (
-    <div data-slot="cc-remote-here" className="mb-(--cc-space-24)">
-        <div className="cc-page-head">
-          <h1 className="cc-page-title">{rc.title}</h1>
-          {on && (
-            <>
-              {!active && !unread && (
-                <span className="cc-status-line text-body" data-status={local?.status === "on" ? "online" : "attention"}>
-                  <span className="cc-status-dot" />
-                  {local?.status === "on" ? rc.ready : rc.stopped}
-                </span>
-              )}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon-sm" aria-label={t("more")} disabled={busy}><MoreHorizontalIcon /></Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem variant="destructive" onSelect={() => desk && ask({ title: rc.turnOffAsk, action: rc.turnOff, danger: true, run: () => act(() => hostDisable(desk)) })}>
-                    {rc.turnOff}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
+    <div data-slot="cc-remote-here" className="mb-(--cc-space-40)">
+      <div className="cc-page-head"><h1 className="cc-page-title">{rc.title}</h1></div>
+      <div className="cc-remote-section-head">
+        <h2>{rc.thisComputer}</h2>
+        {site && !linked && local?.status === "on" && <span className="cc-status-line text-body" data-status="attention"><span className="cc-status-dot" />{rc.noPhones}</span>}
+        {on && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label={t("more")} disabled={busy}><MoreHorizontalIcon /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem variant="destructive" onSelect={() => desk && ask({ title: rc.turnOffAsk, action: rc.turnOff, danger: true, run: () => act(() => hostDisable(desk)) })}>
+                {rc.turnOff}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+      {error && <Alert variant="destructive" className="mb-(--cc-space-16)"><AlertDescription>{error}</AlertDescription></Alert>}
+      {unread && (
+        <Alert variant="destructive" className="mb-(--cc-space-16)">
+          <AlertDescription className="flex items-center gap-(--cc-space-8)">
+            <span className="min-w-0 flex-1">{unread.text}</span>
+            {unread.refused && <ConnectButton />}
+            <Button variant="outline" size="xs" onClick={() => void reload()}>{t("retry")}</Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      {!local ? (
+        !unread && <Skeleton className="h-(--cc-remote-row-h)" />
+      ) : local.status !== "on" ? (
+        <Setup state={local} starting={starting} busy={busy} failed={failed} onStart={enable} />
+      ) : (
+        <div className="flex flex-col gap-(--cc-space-16)">
+          {active ? (
+            <Card slot="cc-remote-active" icon={<SmartphoneIcon />} title={rc.controlling(active.label || rc.aPhone)} fact={active.person}
+              action={<Button variant="destructive" disabled={busy} onClick={() => desk && void act(() => hostDisconnect(desk))}>{rc.disconnect}</Button>} />
+          ) : !site ? (
+            !unread && <Skeleton className="h-(--cc-remote-row-h)" />
+          ) : (
+            <Card slot="cc-remote-ready" icon={linked ? <MonitorSmartphoneIcon /> : <QrCodeIcon />}
+              title={linked ? <span className="cc-status-line" data-status="online"><span className="cc-status-dot" />{rc.ready}</span> : rc.scanWithPhone}
+              fact={showCode && rc.scanPath}
+              action={!!linked && <Button variant="outline" aria-expanded={showCode} onClick={() => setCodeAt(showCode ? -1 : linked)}>{showCode ? rc.hideCode : rc.showCode}</Button>}>
+              {showCode && <LinkCode linked={linked} onWait={reload} />}
+            </Card>
           )}
+          {local.update && (
+            <Card slot="cc-remote-update" title={rc.newVersion}
+              action={<Button variant="outline" disabled={busy || !!active} onClick={() => desk && void act(() => hostEnable(desk))}>{rc.update}</Button>} />
+          )}
+          {!!linked && site && <Accounts site={site} busy={busy} onUnlink={(id, person) => ask({ title: rc.unlinkAsk(person), action: rc.unlink, danger: true, run: () => act(() => hostUnlink(id)) })} />}
         </div>
-        {error && <Alert variant="destructive" className="mb-(--cc-space-16)"><AlertDescription>{error}</AlertDescription></Alert>}
-        {unread && (
-          <Alert variant="destructive" className="mb-(--cc-space-16)">
-            <AlertDescription className="flex items-center gap-(--cc-space-8)">
-              <span className="min-w-0 flex-1">{unread.text}</span>
-              {unread.refused && <ConnectButton />}
-              <Button variant="outline" size="xs" onClick={() => void reload()}>{t("retry")}</Button>
-            </AlertDescription>
-          </Alert>
-        )}
-        {!local ? (
-          !unread && <Skeleton className="h-(--cc-remote-qr-box)" />
-        ) : local.status === "stopped" ? (
-          <Empty className="flex-none" data-slot="cc-remote-setup" data-status="stopped">
-            <EmptyHeader>
-              <EmptyMedia><MonitorSmartphoneIcon /></EmptyMedia>
-              <EmptyTitle>{rc.stopped}</EmptyTitle>
-            </EmptyHeader>
-            <EmptyContent><Button disabled={busy} onClick={() => desk && void act(() => hostEnable(desk))}>{rc.restart}</Button></EmptyContent>
-          </Empty>
-        ) : on ? (
-          <div className="flex flex-col gap-(--cc-space-24)">
-            {active && (
-              <Item variant="outline" data-slot="cc-remote-active">
-                <ItemMedia variant="icon"><SmartphoneIcon /></ItemMedia>
-                <ItemContent>
-                  <ItemTitle>{rc.controlling(active.label || rc.aPhone)}</ItemTitle>
-                  {active.person && <ItemDescription>{active.person}</ItemDescription>}
-                </ItemContent>
-                <ItemActions>
-                  <Button variant="destructive" disabled={busy} onClick={() => desk && void act(() => hostDisconnect(desk))}>{rc.disconnect}</Button>
-                </ItemActions>
-              </Item>
-            )}
-            {local.update && (
-              <Item variant="outline" data-slot="cc-remote-update">
-                <ItemContent><ItemTitle>{rc.newVersion}</ItemTitle></ItemContent>
-                <ItemActions><Button variant="outline" size="sm" disabled={busy || !!active} onClick={() => desk && void act(() => hostEnable(desk))}>{rc.update}</Button></ItemActions>
-              </Item>
-            )}
-            {site && <LinkCode linked={site.accounts.length} onWait={reload} />}
-            {(site || !unread) && <Accounts site={site} busy={busy} onUnlink={(id, person) => ask({ title: rc.unlinkAsk(person), action: rc.unlink, danger: true, run: () => act(() => hostUnlink(id)) })} />}
-          </div>
-        ) : (
-          <TurnOn state={local} busy={busy} onStart={() => desk && void act(() => hostEnable(desk))} />
-        )}
+      )}
       {question}
     </div>
   );
 }
 
-/** 还没启用：一句话一个按钮；点了以后原地变成下载（真实字节）、安装（等人在 Windows 提示里选「是」）。 */
-function TurnOn({ state, busy, onStart }: { state: HostState; busy: boolean; onStart: () => void }) {
-  const percent = state.size ? Math.floor(((state.done ?? 0) * 100) / state.size) : 0;
-  const installing = state.status === "installing";
-  const downloading = state.status === "downloading" || (busy && !installing);
+/** 「此电脑」的那张卡：图标、一句状态、一个按钮；进度条、二维码放在下面。 */
+function Card({ slot, status, icon, title, fact, action, children }: {
+  slot: string; status?: string; icon?: ReactNode; title: ReactNode; fact?: ReactNode; action?: ReactNode; children?: ReactNode;
+}) {
   return (
-    <Empty className="flex-none" data-slot="cc-remote-setup" data-status={state.status}>
-      <EmptyHeader>
-        <EmptyMedia>{installing ? <ShieldCheckIcon /> : <MonitorSmartphoneIcon />}</EmptyMedia>
-        <EmptyTitle>{installing ? rc.installing : downloading ? rc.downloading : rc.allow}</EmptyTitle>
-        {installing && <EmptyDescription>{rc.approve}</EmptyDescription>}
-      </EmptyHeader>
-      <EmptyContent className="max-w-(--cc-remote-progress-w)">
-        {installing || (downloading && !state.size) ? <Spinner /> : downloading ? (
-          <Progress value={percent} aria-label={rc.downloading} />
-        ) : (
-          <Button onClick={onStart}>{rc.enable}</Button>
-        )}
-      </EmptyContent>
-    </Empty>
+    <Item variant="outline" className="cc-remote-card" data-slot={slot} data-status={status}>
+      {icon && <ItemMedia variant="icon">{icon}</ItemMedia>}
+      <ItemContent aria-live="polite">
+        <ItemTitle>{title}</ItemTitle>
+        {fact && <ItemDescription>{fact}</ItemDescription>}
+      </ItemContent>
+      {action && <ItemActions>{action}</ItemActions>}
+      {children && <ItemFooter className="justify-center">{children}</ItemFooter>}
+    </Item>
   );
+}
+
+/** 还不能连：没启用、下载（真实字节）、安装（等人在 Windows 提示里选「是」）、没成（说原因，重试）、装着没运行。 */
+function Setup({ state, starting, busy, failed, onStart }: { state: HostState; starting: boolean; busy: boolean; failed: string; onStart: () => void }) {
+  const card = { slot: "cc-remote-setup", status: state.status };
+  if (state.status === "installing") return <Card {...card} icon={<ShieldCheckIcon />} title={rc.installing} fact={rc.approve} action={<Spinner />} />;
+  if (state.status === "downloading" || starting) {
+    const percent = state.size ? Math.floor(((state.done ?? 0) * 100) / state.size) : 0;
+    return (
+      <Card {...card} icon={<MonitorSmartphoneIcon />} title={rc.downloading} action={state.size ? <span className="text-ink-3 text-body tabular-nums">{percent}%</span> : <Spinner />}>
+        {!!state.size && <Progress value={percent} aria-label={rc.downloading} />}
+      </Card>
+    );
+  }
+  if (failed) {
+    return <Card {...card} icon={<TriangleAlertIcon />} title={rc.fail[failed] ?? rc.fail.failed} fact={failed === "declined" && rc.approve} action={<Button disabled={busy} onClick={onStart}>{t("retry")}</Button>} />;
+  }
+  const stopped = state.status === "stopped";
+  return <Card {...card} icon={<MonitorSmartphoneIcon />} title={stopped ? rc.stopped : rc.allow} action={<Button disabled={busy} onClick={onStart}>{stopped ? rc.restart : rc.enable}</Button>} />;
 }
 
 /** 二维码：5 分钟、只能用一次。过期就停在原处等人点「刷新」；又有账号添加了（这张用掉了）自动换一张。 */
@@ -218,7 +235,7 @@ function LinkCode({ linked, onWait }: { linked: number; onWait: () => void }) {
     };
   }, [state, code, onWait]);
   return (
-    <section className="flex flex-col items-center gap-(--cc-space-12)" data-slot="cc-remote-code" data-state={state}>
+    <section className="py-(--cc-space-8)" data-slot="cc-remote-code" data-state={state}>
       <div className="cc-remote-qr-box">
         {code && <QrCode text={code.url} label={rc.scanWithPhone} />}
         {state !== "ready" && (
@@ -232,16 +249,14 @@ function LinkCode({ linked, onWait }: { linked: number; onWait: () => void }) {
           </div>
         )}
       </div>
-      <p className="text-body">{rc.scanWithPhone}</p>
     </section>
   );
 }
 
-function Accounts({ site, busy, onUnlink }: { site: HostSite | null; busy: boolean; onUnlink: (id: string, person: string) => void }) {
+function Accounts({ site, busy, onUnlink }: { site: HostSite; busy: boolean; onUnlink: (id: string, person: string) => void }) {
   return (
     <section>
-      <h2 className="cc-section-label" data-flush="">{rc.phones}</h2>
-      {!site ? <Skeleton /> : !site.accounts.length ? <p className="cc-empty-line">{rc.noPhones}</p> : (
+      <h3 className="cc-section-label" data-flush="">{rc.phones}</h3>
         <ItemGroup>
           {site.accounts.map((account) => (
             <Item key={account.id} role="listitem" data-slot="cc-remote-account">
@@ -256,7 +271,6 @@ function Accounts({ site, busy, onUnlink }: { site: HostSite | null; busy: boole
             </Item>
           ))}
         </ItemGroup>
-      )}
     </section>
   );
 }
