@@ -206,3 +206,56 @@ def test_a_payment_table_another_program_holds_does_not_stop_other_documents(mon
     B.state_of(_paid("HP"), reader, {})
     B.state_of(_paid("HP", "TN"), reader, {})
     assert "BKTRN" not in seen[0] and {"BKTRN", "APRCPCQ"} <= seen[1]
+
+
+LEFT_BEHIND = "HP0000106"   # 12-26 真机那张的单号：代录由 Express 自己编号
+
+
+def _left(account, *, head="C", line=False, number="TNHP0000106"):
+    """直写一张挂户头的现购，单号换成 Express 编的，再改成在 Express 里作废后的样子：``line`` 方式行还在不在，``number`` 流水行的编号。"""
+    import dbf
+
+    from companion import dbf_schema as S
+    from test_stock_location import _buy
+
+    written = _buy(account, _bought(**_way("TN", BANK)))
+    assert written.ok, written.error
+    for name, key, change in (("APTRN", "DOCNUM", {"DOCSTAT": head}), ("BKTRN", "VOUCHER", {"CHQNUM": number}), ("APRCPCQ", "RCPNUM", {} if line else None)):
+        table = dbf.Table(str(account / f"{name}.DBF"), codepage=S.CODEPAGE)
+        table.open(dbf.READ_WRITE)
+        for row in S.live_rows(table):
+            if str(row[key] or "").strip() == written.docnum:
+                dbf.write(row, **{key: LEFT_BEHIND, **(change or {})})
+                if change is None:
+                    dbf.delete(row)
+        table.close()
+    return LEFT_BEHIND
+
+
+def _bank(account, docnum):
+    import dbf
+
+    from companion import dbf_schema as S
+
+    table = dbf.Table(str(account / "BKTRN.DBF"), codepage=S.CODEPAGE)
+    table.open(dbf.READ_ONLY)
+    try:
+        return [(dbf.is_deleted(row), str(row["CHQNUM"]).strip(), float(row["AMOUNT"])) for row in table if str(row["VOUCHER"] or "").strip() == docnum]
+    finally:
+        table.close()
+
+
+def test_the_bank_line_left_by_a_half_saved_document_voided_in_express_is_taken_off_as_express_does(book):  # noqa: F811
+    docnum = _left(book)
+    (gone, number, amount), = _bank(book, docnum)
+    assert not gone
+    assert payment.clear_left_bank_line(B.DbfBook(book), "HP", docnum)
+    assert _bank(book, docnum) == [(True, "*" + number[1:], amount)]          # 真机 HP0000099、HP0000105 作废后的样子
+    assert not payment.clear_left_bank_line(B.DbfBook(book), "HP", docnum)    # 再来一次没有可收的
+
+
+@pytest.mark.parametrize("left", [{"head": "N"}, {"line": True}, {"number": "TNHP9999999"}], ids=["still in effect", "method line kept", "another number"])
+def test_a_bank_line_that_is_not_surely_left_over_is_not_touched(book, left):  # noqa: F811
+    docnum = _left(book, **left)
+    before = _bank(book, docnum)
+    assert not payment.clear_left_bank_line(B.DbfBook(book), "HP", docnum) and _bank(book, docnum) == before

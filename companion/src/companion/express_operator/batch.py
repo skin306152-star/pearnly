@@ -497,6 +497,21 @@ class Runner:
             self._note_voided(d, want)
         return found
 
+    def _clear_left_bank_lines(self, d: DocState, draft) -> None:
+        """从头重录之前：上次那张半截单若已在 Express 里作废、户头上还挂着它的流水，收掉（``payment.clear_left_bank_line``）。收不了的只记
+        日志、照常录：给人看的说明本来就写着要核对银行流水。"""
+        if not hasattr(self.book, "rows_with") or not hasattr(self.book, "dir"):
+            return
+        for docnum in dict.fromkeys([*d.placeholders, str((d.partial or {}).get("docnum") or "")]):
+            if not docnum:
+                continue
+            try:
+                if payment.clear_left_bank_line(self.book, draft.doc_type, docnum):
+                    d.issues.append({"kind": "bank_line_cleared", "docnum": docnum})
+                    log.info("operator left bank line cleared · batch=%s · doc=%s · %s", self.state.id, d.doc_id, docnum)
+            except Exception as error:  # noqa: BLE001
+                log.warning("operator left bank line not cleared · %s · %s", docnum, type(error).__name__)
+
     def _still_there(self, d: DocState, draft) -> str:
         """人点了【作废】，本机却没有这张开录的记录（批次文件过期清掉了、CC 重装过）：不知道从哪一行起是它的，不能替人作废；按单号
         到账套里看，那张还有效就回单号（带单号交人，不悄悄录第二张、让人以为作废了），没有了或已作废回空串，照常从头录。"""
@@ -959,6 +974,7 @@ class Runner:
                     self._set(current="")
                     return True
             if not unpaid:
+                self._clear_left_bank_lines(d, draft)
                 d.status, d.counts_before = K.ENTERING, (self.before(draft) if self.before else self.book.counts())
             self._set(current=d.doc_id)
             try:

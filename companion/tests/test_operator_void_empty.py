@@ -756,3 +756,23 @@ def test_a_void_express_writes_slowly_is_not_reported_as_failed():
     assert events == ["void_failed"] and never.rec["reports"] == [] and sum(slept) <= 12.0
     at_once, slept, _ = engine(0)                              # 平常：一次就读到，不等
     assert at_once.rec["voided"] == ["RR0000001"] and slept == []
+
+
+def test_entering_again_after_the_half_document_was_voided_by_hand_looks_for_its_bank_line_first(tmp_path, monkeypatch):
+    """人在 Express 里作废了半截单再点重试：从头录之前先去收它留在户头上的流水（``payment.clear_left_bank_line``）；收不了照样录。"""
+    from companion.express_operator import payment
+
+    asked = []
+
+    def clear(_book, doctype, docnum):
+        asked.append((doctype, docnum, len(rig.sim.book["APTRN"])))
+        raise OSError("busy")
+
+    monkeypatch.setattr(payment, "clear_left_bank_line", clear)
+    rig = Rig(tmp_path, monkeypatch)
+    rig.book.rows_with, rig.book.dir = (lambda *_a: []), tmp_path
+    host, stopped = rig.left_empty()
+    assert stopped["reason"] == "partial_saved" and asked == []
+    rig.sim.book["APTRN"][0]["DOCSTAT"] = "C"
+    assert host.handle("t3", rig.job(), rig.st)["status"] == "saved"
+    assert asked == [("RR", "RR0000001", 1)]

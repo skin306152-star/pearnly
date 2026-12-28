@@ -90,6 +90,30 @@ def recorded_as_cash(draft, head: Dict, rows: Dict[str, List[Dict]]) -> bool:
     return not lines and (draft.pay_is_cash or not _posted(draft, docnum, rows)) and all(name not in head or _num(head.get(name)) == want for name, want in ((cash, draft.totals()["total"]), (other, 0), (passed, 0)))
 
 
+def clear_left_bank_line(book, doctype: str, docnum: str) -> bool:
+    """半截的付款页（第二次保存断在「银行流水已写、方式行还没写」的约 0.3 秒里，12-26 真机 HP0000106）在 Express 里作废后，Express 按
+    方式行找流水、找不到，户头上就还挂着一笔。重试这张时照 Express 作废正常单的样子（HP0000099、HP0000105）收掉：编号首字换成 ``*``、
+    打删除标记，金额留着。单头已作废、方式行一条都没有、流水恰好一条且编号是「前缀 + 这个单号」，差一样就不动，回 ``False``。"""
+    from .. import shared_write
+    from .book import DOC_TYPES, _text
+
+    table = METHOD_LINES.get(doctype)
+    if table is None or not docnum:
+        return False
+    heads = book.rows_with(DOC_TYPES[doctype]["head"], "DOCNUM", [docnum])
+    if len(heads) != 1 or _text(heads[0].get("DOCSTAT")).upper() != "C" or book.rows_with(table, "RCPNUM", [docnum]):
+        return False
+    lines = book.rows_with(BANK_LINES, "VOUCHER", [docnum])
+    number = _text(lines[0].get("CHQNUM")) if len(lines) == 1 else ""
+    if not number or number.startswith("*") or number not in {line_number(prefix, docnum) for prefix in (number[:1], number[:2])}:
+        return False
+    rec, at = shared_write.Recorder(book.dir), lines[0]["_row"] + 1   # 读取层从 0 数，写入层从 1 数
+    rec.swap(BANK_LINES, at, {"CHQNUM": (lines[0]["CHQNUM"], "*" + number[1:])})
+    rec.delete(BANK_LINES, at)
+    shared_write.commit(rec)
+    return True
+
+
 def cash_docnum(found: Dict) -> str:
     """:func:`book.find_saved` 认出的「只差付款方式」那张的单号；没有、或不止留着这一张，回空串。"""
     partial = found.get("partial") or []
@@ -135,4 +159,4 @@ def settle(account_dir, payload: Dict) -> Tuple[Dict, Optional[Tuple[str, str]]]
                                        "is_cash": found.account == account_rules.default_account(account_dir, "ACCNUM00")}}, None
 
 
-__all__ = ["BANK_LINES", "LEFT", "METHOD_LINES", "TABLES", "allowed", "cash_docnum", "is_payment_key", "left_reason", "line_number", "problems", "recorded_as_cash", "settle", "tables"]
+__all__ = ["BANK_LINES", "LEFT", "METHOD_LINES", "TABLES", "allowed", "cash_docnum", "clear_left_bank_line", "is_payment_key", "left_reason", "line_number", "problems", "recorded_as_cash", "settle", "tables"]
