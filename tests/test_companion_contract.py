@@ -2096,7 +2096,7 @@ class CompanyFolders(unittest.TestCase):
         self.assertIn('int.from_bytes(body[:8], "little")', viewer)
         self.assertIn('struct.pack("<IIQ", width, height, at)', viewer)
         self.assertIn("HEAD = 16", page)
-        for read in ("getUint32(0, true)", "getUint32(4, true)", "getBigUint64(8, true)", 'format: "BGRX"', 'send("next")'):
+        for read in ("getUint32(0, true)", "getUint32(4, true)", "getBigUint64(8, true)", 'whole ? "BGRX" : "NV12"', 'send("next")', 'send("nv12")', '"nv12:bt709"', '"nv12:bt709:full"'):
             self.assertIn(read, page)
         self.assertIn('body == b"next"', viewer)
         self.assertIn('body == b"nv12"', viewer)

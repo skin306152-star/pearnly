@@ -40,7 +40,7 @@ class Store:
         self.values = {}
 
     def make_key(self, key):
-        return key
+        return "site|" + key
 
     def set(self, key, value, ex=None):
         self.values[key] = value
@@ -48,8 +48,14 @@ class Store:
     def get(self, key):
         return self.values.get(key)
 
-    def smembers(self, _key):
-        return set()
+    def smembers(self, key):
+        return set(self.values.get(self.make_key(key)) or ())  # 同 RedisWrapper：集合的读写自己加前缀
+
+    def sadd(self, key, value):
+        self.values.setdefault(self.make_key(key), set()).add(value.encode())
+
+    def expire(self, key, seconds):
+        self.kept = getattr(self, "kept", {}) | {key: seconds}
 
     def eval(self, _script, _count, key):
         return self.values.pop(key, None)
@@ -426,6 +432,29 @@ class RemoteOnly(Base):
         self.assertFalse(service.computer(KEY)["own"])
         frappe.db.set_value(channel_documents.DEVICE, self.device, "retired_at", clock_now())
         self.assertEqual(service.register(KEY, "OFFICE-PC"), {"status": "removed"})
+
+
+class PowerCommand(unittest.TestCase):
+    def test_success_is_said_only_when_the_program_ends_with_zero(self):
+        # D-221：`start /wait … && echo` 不看程序的退出码，没做成手机也写成功
+        page = (pathlib.Path(__file__).resolve().parents[1] / "frontend/assistant/src/lib/remote-link.ts").read_text(encoding="utf-8")
+        line = next(line for line in page.splitlines() if line.startswith("const powerCommand"))
+        self.assertIn("--power ${what} & if not errorlevel 1 if errorlevel 0 echo ${POWER_OK}", line)
+        self.assertNotIn("&&", line)
+
+
+class Telling(Base):
+    def test_removing_tells_the_account_signed_in_on_that_computer_too(self):
+        # D-219：手机上移除的是老板的账号，那台电脑的 CC 登的是员工：两边开着的页面都要收到
+        frappe.session.user = "staff@x"
+        service.computer(KEY)
+        binding = self.bind()
+        self.told.clear()
+        service.remove(binding)
+        self.assertEqual([k["user"] for _a, k in self.told], ["boss@x", "staff@x"])
+        self.assertTrue(all(k["after_commit"] and a[1] == {"device": self.device} for a, k in self.told))
+        sets = {key for key, value in self.store.values.items() if isinstance(value, set)}
+        self.assertEqual(self.store.kept, {key: 24 * 3600 for key in sets})  # 每个都有期限：这个 Redis 不淘汰
 
 
 class Ending(Base):

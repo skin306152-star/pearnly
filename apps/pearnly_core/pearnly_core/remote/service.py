@@ -12,7 +12,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.cc_desktop import devices as clock
-from pearnly_core.remote import access, computers as remote_computers, documents, route, rules, tickets
+from pearnly_core.remote import access, computers as remote_computers, documents, route, rules, tickets, watchers
 
 LINK, SESSION = documents.LINK, documents.SESSION
 EVENT = "pearnly_remote"
@@ -48,8 +48,10 @@ def _live(filters) -> list:
 
 
 def _tell(device, user):
-    """告诉这个人开着的页面：这台电脑的绑定或连接变了（页面自己再取一次）。"""
-    frappe.publish_realtime(EVENT, {"device": device}, user=user, after_commit=True)
+    """告诉这个人开着的页面：这台电脑的绑定或连接变了（页面自己再取一次）。电脑上登录的可能是另一个账号，
+    那台电脑开着的页面也要收到（D-219）。"""
+    for one in sorted({user, *watchers.of(device)}):
+        frappe.publish_realtime(EVENT, {"device": device}, user=one, after_commit=True)
 
 
 def _close(row, reason, *, tell_computer=True):
@@ -84,6 +86,7 @@ def ticket(device_key) -> dict:
 def computer(device_key) -> dict:
     """这台电脑被谁绑了、此刻有没有人在控制。``own``：登记成只能远程控制的，本机得有自己的密钥；没有就重新登记。"""
     device = _here(device_key)
+    watchers.add(device, frappe.session.user)
     rows = frappe.get_all(LINK, filters={"device": device}, fields=["name", "user", "added_by", "bound_at"],
                           order_by="bound_at desc", limit_page_length=200)
     active = next((row for row in _live({"device": device}) if row.status == "connected"), None)

@@ -55,9 +55,12 @@ export interface RemoteLink {
 }
 /** 电脑的电源：锁定、睡眠、重启、关机（被控组件 companion/remote-host/power.cs）。 */
 export type Power = "lock" | "sleep" | "restart" | "shutdown";
-/** 经终端那条路跑一次组件自己的命令；做成了它才回这个字。 */
+/** 经终端那条路跑一次组件自己的命令；它的退出码是 0 才回这个字。`start /wait` 后面的 `&&` 不看那个退出码（D-221，真机试过），
+ *  所以明写判断；后半句挡程序崩溃时的负数。 */
 const POWER_OK = "CC_POWER_OK";
-const powerCommand = (what: Power) => `cmd.exe /d /c "start "" /wait /b "%ProgramFiles%\\CC Remote Control\\CC-Remote-Control.exe" --power ${what} && echo ${POWER_OK}"`;
+/** 终端送来的窗口标题：可能就是整条命令，里面也有那个字，不能算数。 */
+const TITLES = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\?|$)/g;
+const powerCommand = (what: Power) => `cmd.exe /d /c "start "" /wait /b "%ProgramFiles%\\CC Remote Control\\CC-Remote-Control.exe" --power ${what} & if not errorlevel 1 if errorlevel 0 echo ${POWER_OK}"`;
 
 export type Usage = { link: "direct" | "relay"; relay_kb: number; direct_kb: number; switches: number };
 
@@ -451,10 +454,11 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
       const read = new TextDecoder();
       await new Promise<void>((resolve, reject) => {
         // 重启、关机时 Windows 收下就开始断网，回音可能到不了：断了也算收下
-        const over = (lost: boolean) => (said.includes(POWER_OK) || lost ? resolve() : reject(new RemoteFailure("")));
+        const done = () => said.replace(TITLES, "").includes(POWER_OK);
+        const over = (lost: boolean) => (done() || lost ? resolve() : reject(new RemoteFailure("")));
         terminal(200, 4, powerCommand(what), (data) => {
           said += read.decode(data, { stream: true });
-          if (said.includes(POWER_OK)) resolve();
+          if (done()) resolve();
         }, over).then(undefined, reject);
         setTimeout(() => reject(new RemoteFailure("")), POWER_TIMEOUT_MS);
       });

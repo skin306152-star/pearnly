@@ -876,6 +876,7 @@ const start = () => {
   const socket = new Socket("ws://127.0.0.1:1/x"); socket.readyState = 1;
   const said: string[] = [];
   const view = new DesktopVideoDecoder(socket as any, 7, (window, frame, meta) => frames.push([window, frame, meta]), () => said.push("keyframe"), () => said.push("failed"), () => said.push("slow"));
+  assert.deepEqual(socket.sent.splice(0), ["nv12"]); // 先说收得下 NV12；老桌面版不认，照旧送 BGRX
   return { socket, said, view };
 };
 const body = new Uint8Array([1, 2, 3]);
@@ -890,7 +891,7 @@ assert.equal(frames[0][0], 7);
 assert.deepEqual(frames[0][1].init, { format: "BGRX", codedWidth: 4, codedHeight: 2, timestamp: 73 });
 assert.equal(frames[0][1].data.length, 32);
 assert.deepEqual(frames[0][2], { logicalWidth: 4, logicalHeight: 2 });
-assert.equal(socket.sent.length, 2); painted.pop()!(); assert.equal(socket.sent[2], "next");
+assert.equal(socket.sent.length, 3); assert.equal(socket.sent[2], "next"); // 收到就要下一张
 socket.onmessage!({ data: "keyframe" }); assert.deepEqual(said, ["keyframe"]);
 
 socket.bufferedAmount = 3_000_000;                      // 送不动：丢，只要一次关键帧
@@ -904,6 +905,14 @@ assert.deepEqual(VIEW_STEPS.map((step) => [step.fps, step.edge]), [[30, 0], [30,
 socket.onmessage!({ data: "failed" }); socket.onclose!(); assert.deepEqual(said.slice(2), ["failed"]);
 view.decodePacket(1, 1, 300, 8, 4, body); assert.equal(socket.sent.length, 5);
 ({ socket, said, view } = start()); view.close(); assert.deepEqual(said, []);   // 自己关的不算出错
+// NV12（D-208）：按长度认，颜色按桌面版说的那套；看得见时收到就要下一张
+({ socket, said, view } = start());
+const small = (at: number) => { const data = new ArrayBuffer(16 + 12), head = new DataView(data); head.setUint32(0, 4, true); head.setUint32(4, 2, true); head.setBigUint64(8, BigInt(at), true); return { data }; };
+socket.onmessage!(small(1)); assert.deepEqual(socket.sent, ["next"]);
+let init = frames.at(-1)[1].init; assert.deepEqual([init.format, init.colorSpace.matrix, init.colorSpace.fullRange], ["NV12", "bt709", false]);
+socket.onmessage!({ data: "nv12:bt709:full" }); socket.onmessage!(small(2)); assert.equal(frames.at(-1)[1].init.colorSpace.fullRange, true);
+const doc = (globalThis as any).document; (globalThis as any).document = { visibilityState: "hidden" }; painted.length = 0; socket.sent.length = 0; // 看不见时等看得见再要
+socket.onmessage!(small(3)); assert.deepEqual(socket.sent, []); painted.pop()!(); assert.deepEqual(socket.sent, ["next"]); (globalThis as any).document = doc; view.close();
 ({ socket, said, view } = start()); socket.close(); assert.deepEqual(said, ["failed"]);
 
 let answer: any = { ok: true, url: "ws://127.0.0.1:9/once" };
@@ -970,6 +979,42 @@ export class DesktopVideoDecoder { constructor(_s, _w, _f, _k, failed) { globalT
   sendControl(one) { globalThis.sent.push(one); } close() { globalThis.closed++; } retryDirect() {} }""",
         })
 
+    def test_remote_power_counts_only_what_the_command_printed(self):
+        # D-221：没做成不能写成功。终端会把整条命令当窗口标题送回来，里面也有那个字：分两截到也不算；真打印出来才算。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { openLink } from "@/lib/remote-link";
+
+const g = globalThis as any;
+g.sent = [];
+const link = await openLink({ ticket: "", pin: "" } as any, { url: "", token: "" } as any, { onPicture() {}, onSize() {}, onRtt() {}, onLost() {} });
+const run = async (...pieces: string[]) => {
+  g.sent.length = 0;
+  const asked = link.power("lock").then(() => "做成", () => "没做成");
+  const open = g.sent.find((one: any) => one.type === "term_open");
+  assert.match(open.shell, /--power lock & if not errorlevel 1 if errorlevel 0 echo CC_POWER_OK"$/);
+  const hear = (event: any) => g.hear({ term_id: open.term_id, ...event });
+  hear({ type: "term_open_resp", ok: true });
+  for (const piece of pieces) hear({ type: "term_data", data_b64: btoa(piece) });
+  hear({ type: "term_close", state: 0 });
+  return asked;
+};
+assert.equal(await run("\x1b[?25l", "\x1b]0;cmd.exe /d /c start & echo CC_POWER_OK", "\x07\x1b[?25h"), "没做成");
+assert.equal(await run("\x1b]0;echo CC_POWER_OK\x1b\\", "\x1b[2J"), "没做成");
+assert.equal(await run("\x1b]0;echo CC_POWER_OK\x1b", "\\\x1b[2J"), "没做成");
+assert.equal(await run("\x1b]0;echo CC_POWER_OK\x07", "\x1b[HCC_POWER", "_OK\r\n"), "做成");
+link.close();
+(globalThis as any).done();
+""", {
+            "@/lib/desktop": "export const isDesktopApp = () => false;",
+            "@/lib/remote": "export class ConnectError extends Error {}",
+            "@/lib/remote-view": "export const VIEW_STEPS = []; export const openView = async () => ({}); export class DesktopVideoDecoder {}",
+            "@/vendor/openuu/media.js": "export const probeHevcWebCodecsSupport = async () => false; export class WindowVideoDecoder { close() {} }",
+            "@/vendor/openuu/transport.js": """export class OpenUUHybridClient {
+  constructor(events) { globalThis.hear = events.onControlEvent; } async connect() {} sendControl(one) { globalThis.sent.push(one); } close() {} retryDirect() {} }""",
+        })
+
     def test_remote_typing_sends_while_the_word_is_still_being_composed(self):
         # 远程控制（ADR-030）：三星键盘打英文时整个词停在组词里（12-27 真机），要边打边发；改词先退格；选字换掉拼音；
         # 组词里按着 Ctrl 打一个字母是组合键；空框里退格删电脑上的字。
@@ -988,6 +1033,7 @@ bindTyping(box, {
   combo: (letter) => { if (!ctrl) return false; ctrl = false; keys.push("Ctrl+" + letter); return true; },
   chord: (e) => { if (e.code === "Unknown") return false; keys.push(["ctrlKey", "metaKey", "altKey", "shiftKey"].filter((n) => (e as any)[n]).join("+") + ":" + e.code); return true; },
   paste: (text) => { keys.push("paste:" + text); },
+  win: () => { keys.push("win"); },
 });
 const pad = "\u200b", tick = () => new Promise((r) => setTimeout(r, 5));
 const type = (value: string) => { box.value = pad + value; on.input(); };
@@ -1018,8 +1064,13 @@ press("v", "KeyV", { ctrlKey: true, metaKey: true }); assert.deepEqual([keys, st
 (globalThis as any).matchMedia = () => ({ matches: false });
 for (const text of ["发票", ""]) on.paste({ clipboardData: { getData: () => text }, preventDefault: () => stopped++ });
 assert.deepEqual([keys, stopped], [["paste:发票", "paste:"], 2]);
+// 单按 Windows 键（D-218）：松开才算；中间按了别的、焦点被抢走（本机开始菜单）都不算
+keys.length = 0; const up = () => on.keyup({ key: "Meta" });
+press("Meta", "MetaLeft", { metaKey: true }); assert.deepEqual(keys, []); up(); assert.deepEqual(keys, ["win"]); up();
+press("Meta", "MetaLeft", { metaKey: true }); press("d", "KeyD", { metaKey: true }); up(); press("Meta", "MetaLeft", { metaKey: true }); on.blur(); up();
+assert.deepEqual(keys, ["win", "metaKey:KeyD"]);
 (globalThis as any).done();
-""")
+""", {"@/vendor/openuu/keymap.js": "export const LOCAL_IS_MAC = false;"})
 
     def test_remote_paste_takes_whichever_side_copied_last(self):
         # 判错了会贴出旧内容（填账时就是旧金额）：本机没再复制过，就粘电脑自己的

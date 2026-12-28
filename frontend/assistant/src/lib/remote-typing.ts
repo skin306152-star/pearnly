@@ -12,6 +12,8 @@ export type Typing = {
   combo: (letter: string) => boolean;
   /** 实体键盘按了组合键、功能键：发掉了回 true。没接上就不拦，照浏览器自己的来。 */
   chord: (e: KeyboardEvent) => boolean;
+  /** 单按了一下 Windows 键（按下到松开之间没有别的键）。 */
+  win: () => void;
   /** 按了粘贴键：本机剪贴板里的字（没有字是空串）。 */
   paste: (text: string) => void;
 };
@@ -32,6 +34,7 @@ export function change(sent: string, now: string): { back: number; add: string }
 export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
   let sent = "";
   let composing = false;
+  let winAlone = false;
   let later: ReturnType<typeof setTimeout> | undefined;
 
   const clear = () => {
@@ -67,6 +70,7 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
     input();
   };
   const down = (e: KeyboardEvent) => {
+    winAlone = e.key === "Meta" && !LOCAL_IS_MAC;
     if (e.isComposing || e.keyCode === 229) return;
     if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return; // 单按着还不算：配上别的键再一起发
     // 粘贴键让浏览器照常来：只有它发的 paste 里读得到本机剪贴板，还不用授权
@@ -78,6 +82,12 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
     e.preventDefault();
     to.key(e.key);
   };
+  const up = (e: KeyboardEvent) => {
+    if (e.key === "Meta" && winAlone) to.win();
+    winAlone = false;
+  };
+  /** 本机的开始菜单、别的窗口把焦点抢走了：那一下不是给对面的。 */
+  const left = () => void (winAlone = false);
   const paste = (e: ClipboardEvent) => {
     // 手机键盘上点「粘贴」也走这里：照打字发，不动电脑的剪贴板
     if (touchOnly()) return;
@@ -90,6 +100,8 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
   box.addEventListener("compositionstart", start);
   box.addEventListener("compositionend", end);
   box.addEventListener("keydown", down);
+  box.addEventListener("keyup", up);
+  box.addEventListener("blur", left);
   box.addEventListener("focus", clear);
   return () => {
     clearTimeout(later);
@@ -98,6 +110,8 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
     box.removeEventListener("compositionstart", start);
     box.removeEventListener("compositionend", end);
     box.removeEventListener("keydown", down);
+    box.removeEventListener("keyup", up);
+    box.removeEventListener("blur", left);
     box.removeEventListener("focus", clear);
   };
 }

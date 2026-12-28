@@ -2,6 +2,8 @@
 // 对话页的标题栏（assistant.tsx）与远程控制的那一屏（components/remote/）共用。
 import { CopyIcon, MinusIcon, SquareIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Marquee } from "@/components/ui/marquee";
 import { t } from "@/i18n";
 import { useFramelessWindow, windowAction } from "@/lib/desktop";
 
@@ -35,15 +37,15 @@ export function useMaximized(enabled: boolean) {
 export function WindowButtons({ maximized, toggle }: { maximized: boolean; toggle: () => void }) {
   return (
     <div className="flex items-stretch self-stretch">
-      <button type="button" className="cc-winbtn" onClick={() => void windowAction("minimize")} aria-label={t("minimize")} title={t("minimize")}>
+      <Button variant="ghost" size="icon" className="cc-winbtn" onClick={() => void windowAction("minimize")} aria-label={t("minimize")} title={t("minimize")}>
         <MinusIcon />
-      </button>
-      <button type="button" className="cc-winbtn" onClick={toggle} aria-label={t(maximized ? "restore" : "maximize")} title={t(maximized ? "restore" : "maximize")}>
+      </Button>
+      <Button variant="ghost" size="icon" className="cc-winbtn" onClick={toggle} aria-label={t(maximized ? "restore" : "maximize")} title={t(maximized ? "restore" : "maximize")}>
         {maximized ? <CopyIcon className="size-(--cc-icon-xs) scale-x-(--cc-mirror)" /> : <SquareIcon className="size-(--cc-icon-xs)" />}
-      </button>
-      <button type="button" className="cc-winbtn" data-close="" onClick={() => void windowAction("close")} aria-label={t("closeWindow")} title={t("closeWindow")}>
+      </Button>
+      <Button variant="ghost" size="icon" className="cc-winbtn" data-close="" onClick={() => void windowAction("close")} aria-label={t("closeWindow")} title={t("closeWindow")}>
         <XIcon />
-      </button>
+      </Button>
     </div>
   );
 }
@@ -54,7 +56,7 @@ export function WindowBar({ title }: { title: string }) {
   const drag = dragHandlers(toggle);
   return (
     <div className="cc-titlebar cc-remote-winbar pe-0" data-slot="cc-remote-window-bar" onMouseDown={(e) => (e.preventDefault(), drag.onMouseDown(e))} onDoubleClick={drag.onDoubleClick}>
-      <span className="cc-remote-winbar-name">{title}</span>
+      <span className="cc-remote-winbar-name"><Marquee className="block">{title}</Marquee></span>
       <WindowButtons maximized={maximized} toggle={toggle} />
     </div>
   );

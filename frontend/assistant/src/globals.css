@@ -1797,6 +1797,8 @@
   /* 标题栏左侧四颗（菜单、侧栏、后退、前进）：同右侧 .cc-bar-btn 26、圆角 6、图标 16（Claude 网页 DOM 26，按钮排查 M3） */
   .cc-titlebar .cc-icon-btn { width: var(--cc-bar-btn); height: var(--cc-bar-btn); border-radius: var(--cc-radius-row-ctl); }
   .cc-titlebar .cc-icon-btn svg { width: var(--cc-icon-sm); height: var(--cc-icon-sm); }
+  .cc-titlebar .cc-winbtn { width: var(--cc-winbtn-w); height: var(--cc-win-titlebar-h); border-radius: 0; color: var(--cc-ink-2); }
+  .cc-titlebar .cc-winbtn[data-close]:hover { background: var(--cc-win-close); color: var(--cc-win-close-ink); }
 
   .cc-greeting { font-family: var(--cc-font-serif); color: var(--cc-ink); font-weight: var(--cc-weight-regular); letter-spacing: -0.01em; }
   .cc-logo { flex-shrink: 0; border-radius: 22%; }
@@ -3170,15 +3172,16 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   /* CC 桌面版：顶上留窗口那一条（components/window-bar.tsx），画面、文件、终端都从它下面起；够宽时工具栏与它并成一行，不多占画面 */
   .cc-remote-screen[data-winbar] { padding-top: var(--cc-win-titlebar-h); }
   .cc-remote-winbar { position: absolute; inset: 0 0 auto; }
-  .cc-remote-winbar-name { flex: 1; min-width: 0; padding-inline: var(--cc-space-6); overflow: hidden; color: var(--cc-ink-2); font-size: var(--cc-row-font); text-overflow: ellipsis; white-space: nowrap; }
+  .cc-remote-winbar-name { flex: 1; min-width: 0; padding-inline: var(--cc-space-6); color: var(--cc-ink-2); font-size: var(--cc-row-font); }
   .cc-remote-screen[data-winbar]:not([data-desk]) > .cc-remote-panel { top: var(--cc-win-titlebar-h); }
   .cc-remote-bar-name { display: none; }
   @media (width >= 768px) {
     .cc-remote-screen[data-winbar][data-desk] { grid-template-rows: var(--cc-win-titlebar-h) minmax(0, 1fr); padding-top: 0; }
     .cc-remote-screen[data-winbar][data-desk] > .cc-remote-bar { z-index: var(--cc-z-raise); gap: 0; margin-inline-end: calc(var(--cc-winbtn-w) * 3); padding-block: 0; border-bottom: 0; pointer-events: none; }
     .cc-remote-screen[data-winbar][data-desk] > .cc-remote-bar > button { pointer-events: auto; }
+    .cc-remote-screen[data-winbar][data-desk] :is(.cc-remote-tool, .cc-remote-quality) { gap: var(--cc-space-4); padding-inline: var(--cc-space-8); }
     .cc-remote-screen[data-winbar][data-desk]:has(> .cc-remote-bar) .cc-remote-winbar-name { visibility: hidden; }
-    .cc-remote-screen[data-winbar][data-desk] .cc-remote-bar-name { display: block; flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--cc-ink-2); font-size: var(--cc-row-font); text-overflow: ellipsis; white-space: nowrap; }
+    .cc-remote-screen[data-winbar][data-desk] .cc-remote-bar-name { display: block; flex: 1 1 0; min-width: 0; color: var(--cc-ink-2); font-size: var(--cc-row-font); }
     .cc-remote-screen[data-winbar][data-desk] > .cc-remote-bar::after { content: ""; flex: 1 1 0; }
   }
   .cc-remote-facts { margin-top: var(--cc-space-16); }

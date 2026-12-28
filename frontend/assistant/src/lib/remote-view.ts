@@ -8,6 +8,11 @@ const BEHIND = 2_000_000, CAUGHT_UP = 500_000;
 /** 本机通道这么久还没好就当没有画面：对方的电脑已经在等着连。 */
 const OPEN_MS = 10_000;
 const KEYFRAME = 1, HEAD = 16, SIZES_MAX = 96;
+/** NV12 的颜色按哪套换算：桌面版在第一张之前说（范围变了再说一次），没说按 16–235 的来。 */
+const COLORS: Record<string, VideoColorSpaceInit> = {
+  "nv12:bt709": { matrix: "bt709", primaries: "bt709", transfer: "bt709", fullRange: false },
+  "nv12:bt709:full": { matrix: "bt709", primaries: "bt709", transfer: "bt709", fullRange: true },
+};
 
 type Shown = (window: number, frame: VideoFrame, meta: { logicalWidth: number; logicalHeight: number }) => void;
 
@@ -50,6 +55,7 @@ export class DesktopVideoDecoder {
   private sizes = new Map<number, { logicalWidth: number; logicalHeight: number }>();
   private dropping = false;
   private closed = false;
+  private colors = COLORS["nv12:bt709"];
 
   constructor(private socket: WebSocket, private window: number, private onFrame: Shown, private needKeyframe: () => void, private onFailed: () => void, private onSlow: () => void) {
     socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
@@ -58,9 +64,12 @@ export class DesktopVideoDecoder {
       if (data === "keyframe") this.needKeyframe();
       else if (data === "slow") this.onSlow();
       else if (data === "failed") this.fail();
+      else if (COLORS[data]) this.colors = COLORS[data];
     };
     socket.onclose = () => this.fail();
-    if (socket.readyState !== WebSocket.OPEN) queueMicrotask(() => this.fail()); // 开好到接手之间就断了
+    // 说一声收得下 NV12：一张只有 BGRX 的八分之三大（D-208）。老桌面版不认这个词，照旧送 BGRX
+    if (socket.readyState === WebSocket.OPEN) socket.send("nv12");
+    else queueMicrotask(() => this.fail()); // 开好到接手之间就断了
   }
 
   decodePacket(_codec: number, flags: number, at: number, width: number, height: number, payload: Uint8Array): void {
@@ -90,10 +99,14 @@ export class DesktopVideoDecoder {
     const codedWidth = head.getUint32(0, true), codedHeight = head.getUint32(4, true), timestamp = Number(head.getBigUint64(8, true));
     const size = this.sizes.get(timestamp) ?? { logicalWidth: 0, logicalHeight: 0 };
     for (const at of this.sizes.keys()) if (at <= timestamp) this.sizes.delete(at);
-    this.onFrame(this.window, new VideoFrame(new Uint8Array(data, HEAD), { format: "BGRX", codedWidth, codedHeight, timestamp }), size);
-    // 画完再要下一张：看得慢就少送，不在内存里堆
-    requestAnimationFrame(() => this.socket.readyState === WebSocket.OPEN && this.socket.send("next"));
+    // 收到就要下一张，路上的那段时间不白等；这里一张一张收，画得慢时最多多压一张。看不见时等看得见再要
+    if (document.visibilityState === "visible") this.next();
+    else requestAnimationFrame(this.next);
+    const pixels = new Uint8Array(data, HEAD), whole = pixels.length === codedWidth * codedHeight * 4;
+    this.onFrame(this.window, new VideoFrame(pixels, { format: whole ? "BGRX" : "NV12", codedWidth, codedHeight, timestamp, ...(whole ? {} : { colorSpace: this.colors }) }), size);
   }
+
+  private next = () => void (this.socket.readyState === WebSocket.OPEN && this.socket.send("next"));
 
   private fail(): void {
     if (this.closed) return;

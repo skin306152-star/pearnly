@@ -1,6 +1,6 @@
 // 远程控制 · 此电脑（被控端，ADR-030）。只在 CC 桌面版里，放在「我的设备」上面：这台电脑让不让手机控制、二维码、谁绑了这台、此刻谁在控制。
 // 走到哪一步都是同一张卡原地变：启用 → 下载 → 安装 → 扫码 → 可以连接；没成的原因也在这张卡里，同一时刻只有一个主按钮。
-// 状态从本机桥来（remote_state），绑定从站点来；站点推事件（pearnly_remote）、桥的 changed 时重取，不定时查。
+// 状态从本机桥来（remote_state），绑定从站点来；站点推事件（pearnly_remote）、桥的 changed 时重取，看得见时另外每 30 秒取一次。
 import { MonitorSmartphoneIcon, MoreHorizontalIcon, QrCodeIcon, ShieldCheckIcon, SmartphoneIcon, TriangleAlertIcon, UserIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ConnectButton } from "@/components/connect-button";
@@ -68,7 +68,11 @@ export function RemoteHost() {
     void desktop().then((found) => {
       if (found && alive) off = found.onChanged(again);
     });
-    const stops = [onSiteEvent(REMOTE_EVENT, again), onConnectionChange((on) => on && again())];
+    // 同下面的「我的设备」（phone-page.tsx）：看得见时每 30 秒取一次，切回来也取；推送漏了，两块也一起对
+    const back = () => document.visibilityState === "visible" && again();
+    const look = setInterval(back, 30_000);
+    document.addEventListener("visibilitychange", back);
+    const stops = [onSiteEvent(REMOTE_EVENT, again), onConnectionChange((on) => on && again()), () => clearInterval(look), () => document.removeEventListener("visibilitychange", back)];
     return () => {
       alive = false;
       off();

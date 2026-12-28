@@ -1,7 +1,7 @@
 // 远程控制 · 手机操作电脑的那一屏（ADR-030，控制端）：盖满整屏，画面在中间，底下一条工具栏（键盘、文件、终端、更多、退出）。
 // 手势见 gestures.ts；连接见 lib/remote.ts（请电脑开、解开连接信息）与 lib/remote-link.ts（画面与输入）。
 // 断了自己重连两分钟（手机切网络、锁屏回来、电脑睡醒），打开的文件、终端都留着；电脑那边不许了就停下说原因。
-import { FolderIcon, KeyboardIcon, MaximizeIcon, MinimizeIcon, MoreHorizontalIcon, SignalHighIcon, SignalLowIcon, SignalMediumIcon, SquareTerminalIcon, XIcon } from "lucide-react";
+import { FolderIcon, Grid2x2Icon, KeyboardIcon, MaximizeIcon, MinimizeIcon, MoreHorizontalIcon, SignalHighIcon, SignalLowIcon, SignalMediumIcon, SquareTerminalIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/remote/confirm";
 import { RemoteFiles } from "@/components/remote/files";
@@ -17,11 +17,13 @@ import { Dialog, DialogHeading, DialogPortal, DialogSurface } from "@/components
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { useWindowBar, WindowBar } from "@/components/window-bar";
+import { Marquee } from "@/components/ui/marquee";
 import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
 import { rc, REMOTE_KEYS, t } from "@/i18n";
 import { useBackLayer } from "@/lib/back-stack";
 import { reportCaught, withReport } from "@/lib/caught";
+import { isDesktopApp } from "@/lib/desktop";
 import { onSiteEvent } from "@/lib/managed-agents/realtime";
 import { SiteError, transientError } from "@/lib/frappe";
 import { type Computer, ConnectError, type Offer, type Relay, connectTo, endSession, keepAlive, note, REMOTE_EVENT, remoteError, turnedAway } from "@/lib/remote";
@@ -31,7 +33,7 @@ import { Pacer } from "@/lib/remote-pace";
 import { Transfers } from "@/lib/remote-transfers";
 import { bindTyping } from "@/lib/remote-typing";
 import { touchOnly } from "@/lib/touch";
-import { CODE_TO_MAC_KEYCODE as KEY } from "@/vendor/openuu/keymap.js";
+import { CODE_TO_MAC_KEYCODE as KEY, LOCAL_IS_MAC } from "@/vendor/openuu/keymap.js";
 
 const loadTerminal = () => import("@/components/remote/terminal");
 
@@ -453,6 +455,8 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
         setHeld(0);
         return true;
       },
+      // 只有全屏、浏览器答应把系统键也交给页面时才发：不然本机的开始菜单也会开
+      win: () => keysOurs && link.key(KEY.MetaLeft),
       paste: (text) => {
         if (new Blob([text]).size > CLIP_MAX) return tell(rc.clipTooLong);
         if (clip.paste(text)) link.clip(text);
@@ -460,9 +464,10 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       },
       chord: (e) => {
         if (KEY[e.code] === undefined) return false;
-        if ((e.ctrlKey || e.metaKey) && (e.code === "KeyC" || e.code === "KeyX")) clip.copying();
-        // 苹果键盘的 ⌘ 当 Ctrl：⌘ C 就是对面的 Ctrl + C
-        link.key(KEY[e.code], (e.ctrlKey || e.metaKey ? MOD.ctrl : 0) | (e.altKey ? MOD.alt : 0) | (e.shiftKey ? MOD.shift : 0) | holding.current);
+        // 苹果键盘的 ⌘ 当 Ctrl：⌘ C 就是对面的 Ctrl + C；Windows 键就是 Windows 键
+        const ctrl = e.ctrlKey || (e.metaKey && LOCAL_IS_MAC);
+        if (ctrl && (e.code === "KeyC" || e.code === "KeyX")) clip.copying();
+        link.key(KEY[e.code], (ctrl ? MOD.ctrl : 0) | (e.metaKey && !LOCAL_IS_MAC ? MOD.win : 0) | (e.altKey ? MOD.alt : 0) | (e.shiftKey ? MOD.shift : 0) | holding.current);
         setHeld(0);
         return true;
       },
@@ -566,10 +571,11 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       </div>
       {!failed && (
         <div role="toolbar" aria-label={rc.title} className="cc-remote-bar">
-          {bar && desk && <span className="cc-remote-bar-name" aria-hidden="true">{name}</span>}
+          {bar && desk && <span className="cc-remote-bar-name" aria-hidden="true"><Marquee className="block">{name}</Marquee></span>}
           <ToolButton label={rc.exitShort} aria-label={rc.exit} onClick={onExit}><XIcon /></ToolButton>
           {on ? <LinkQuality rtt={rtt} since={since} /> : <span className="flex-1" />}
           {landscape.can && desk && <ToolButton label={landscape.on ? rc.exitFullscreen : rc.fullscreen} disabled={!on && !landscape.on} onClick={() => (landscape.toggle(), grab())}>{landscape.on ? <MinimizeIcon /> : <MaximizeIcon />}</ToolButton>}
+          {desk && <ToolButton label={rc.start} aria-label={rc.startMenu} disabled={!on} onClick={() => (link?.key(KEY.MetaLeft), grab())}><Grid2x2Icon /></ToolButton>}
           {landscape.can && !desk && <ToolButton label={rc.landscape} disabled={!on} aria-pressed={landscape.on} aria-label={landscape.on ? rc.exitLandscape : rc.landscape} onClick={landscape.toggle}><TurnPhoneIcon /></ToolButton>}
           {!desk && <ToolButton label={rc.keyboard} disabled={!on} aria-pressed={panel === "keyboard"} onPointerDown={(e) => e.preventDefault()} onClick={() => setPanel(panel === "keyboard" ? "" : "keyboard")}><KeyboardIcon /></ToolButton>}
           <ToolButton label={rc.files} disabled={!on} aria-busy={moving} aria-pressed={panel === "files"} onClick={() => setPanel(panel === "files" ? "" : "files")}>{moving ? <Spinner /> : <FolderIcon />}</ToolButton>
@@ -580,7 +586,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
               <DropdownMenuItem onSelect={() => link?.key(KEY.KeyD, MOD.win)}>{rc.showDesktop}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.Tab, MOD.win)}>{rc.allWindows}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.ArrowRight, MOD.win | MOD.shift)}>{rc.nextScreen}</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => link?.key(KEY.MetaLeft)}>{REMOTE_KEYS.win}</DropdownMenuItem>
+              {!desk && <DropdownMenuItem onSelect={() => link?.key(KEY.MetaLeft)}>{REMOTE_KEYS.win}</DropdownMenuItem>}
               <DropdownMenuItem onSelect={() => link?.key(KEY.Tab, MOD.alt)}>{REMOTE_KEYS.altTab}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => link?.key(KEY.Delete, MOD.ctrl | MOD.alt)}>{REMOTE_KEYS.ctrlAltDel}</DropdownMenuItem>
               <DropdownMenuSeparator />
@@ -628,8 +634,15 @@ function LinkQuality({ rtt, since }: { rtt: number; since: number }) {
   );
 }
 
-/** 全屏时连 Esc、Alt + Tab 这些也交给页面（Chrome、Edge 才有）；没有的浏览器照常全屏。 */
-const keysToPage = () => (navigator as Navigator & { keyboard?: { lock?: () => Promise<void> } }).keyboard?.lock?.();
+/** 全屏时连 Esc、Alt + Tab、Windows 键这些也交给页面（Chrome、Edge 才有）；没有的浏览器照常全屏。
+ *  CC 桌面版里也会答应，但 Windows 键拦不拦得住没有把握，按拦不住算：那边用工具栏的「开始」。 */
+const keysToPage = async () => {
+  const lock = (navigator as Navigator & { keyboard?: { lock?: () => Promise<void> } }).keyboard;
+  if (!lock?.lock) return;
+  await lock.lock();
+  keysOurs = !!document.fullscreenElement && !isDesktopApp();
+};
+let keysOurs = false;
 
 /** 电脑上是全屏。手机上是一键横屏：浏览器许可网页全屏并锁定方向的才出（安卓 Chrome）；iPhone 不许网页这样做，把手机横过来就行。 */
 function useLandscape(desk: boolean) {
@@ -637,7 +650,10 @@ function useLandscape(desk: boolean) {
   const can = !!document.fullscreenEnabled && (desk || typeof lock === "function");
   const [on, setOn] = useState(!!document.fullscreenElement);
   useEffect(() => {
-    const change = () => setOn(!!document.fullscreenElement);
+    const change = () => {
+      setOn(!!document.fullscreenElement);
+      if (!document.fullscreenElement) keysOurs = false;
+    };
     document.addEventListener("fullscreenchange", change);
     return () => {
       document.removeEventListener("fullscreenchange", change);

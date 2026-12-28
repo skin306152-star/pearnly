@@ -24,7 +24,7 @@ PRELOAD = (
     "window.__toasts=[]; new MutationObserver(()=>{const t=document.querySelector('.cc-toast')?.innerText; if(t&&!window.__toasts.includes(t)) window.__toasts.push(t);}).observe(document,{childList:true,subtree:true}); "
     "if(!/Android|iPhone/.test(navigator.userAgent)){ let on=false; const ears={changed:[],done:[]}; const sig=n=>({connect:f=>ears[n].push(f),disconnect:f=>{ears[n]=ears[n].filter(x=>x!==f);}}); "
     "window.qt={webChannelTransport:{}}; window.tomoDesktop={changed:sig('changed'),done:sig('done'),"
-    f"state:cb=>cb(JSON.stringify({{version:'1.13.0',site:location.hostname,express_roots:[],members:[],autostart:true,hotkey:true,update:{{state:'',version:''}},features:['devices','sites','remote_control'],device:{{key:{KEY!r},name:{NAME!r}}},window:{{frameless:true}}}})),"
+    f"state:cb=>cb(JSON.stringify({{version:'1.13.0',site:location.hostname,express_roots:[],members:[],autostart:true,hotkey:true,update:{{state:'',version:''}},features:['devices','sites','remote_control','remote_view'],device:{{key:{KEY!r},name:{NAME!r}}},window:{{frameless:true}}}})),"
     "call:(method,args,cb)=>{ if(method==='remote_state') return cb(JSON.stringify({ok:true,status:on?'on':'off',version:on?'1.0.0':'',update:'',active:null})); "
     "if(method==='remote_enable'){ cb(JSON.stringify({ok:true,job:'flow-remote'})); setTimeout(()=>{on=true; ears.done.forEach(f=>f('flow-remote',JSON.stringify({ok:true}))); ears.changed.forEach(f=>f());},300); return; } "
     "if(method==='window') (window.__acts??=[]).push(JSON.parse(args).action); cb(JSON.stringify({ok:true})); }}; }"
@@ -98,7 +98,10 @@ def steps(params, camera_code=None):
         {"name": "电脑那一页：启用后出二维码", "js": DESK + head +
          "const nav=await until(()=>document.querySelector('[data-slot=\"cc-nav-remote\"]')); if(!nav) return {error:'no entry'}; press(nav); "
          "const off=!!await until(()=>button('启用')); press(button('启用')); const code=!!await until(()=>document.querySelector('[data-slot=\"cc-remote-code\"][data-state=\"ready\"] svg')); "
-         "return {off,code,empty:text('尚未添加到任何账号')||!!document.querySelector('[data-slot=\"cc-remote-account\"]')};"},
+         "const empty=text('尚未添加到任何账号')||!!document.querySelector('[data-slot=\"cc-remote-account\"]'); "
+         # 别处添加、移除：这一页开着不动也要跟着变（D-219）；实验室没有实时推送时靠 30 秒一次的补取，等 40 秒
+         "const linked=await site('pearnly_core.remote.api.bind',{ticket:(await site('pearnly_core.remote.api.ticket',{device_key:KEY})).ticket}); const listed=!!await until(()=>text('可以连接')&&!text('尚未添加到任何账号')); "
+         "await site('pearnly_core.remote.api.remove',{computer:linked.computer}); return {off,code,empty,listed,removed:!!await until(()=>text('尚未添加到任何账号'),160)};"},
         {"name": "电脑控制另一台：窗口那一条还在", "js": DESK + head +
          f"const key='g'.repeat(43), other={OTHER!r}; const made=await site(PATHS.register,{{request_key:'flow-remote-b-'+Date.now(),device_key:key,device_name:other,rekey:true{express}}}); sessionStorage.flowRemote=made.token||''; "
          "await machine(PATHS.beat,{account_sets:[],companion_version:'1.13.0',max_payload_version:1,device:other}); "
