@@ -1,0 +1,118 @@
+# 不在 Desk 里、自己出整页的，一张一条（scripts/check-standalone-pages.py 核对；没登记的拦下）。
+# page：文件；前端单页的路由写 `文件#路由`。how：用什么做法。agreed：谁哪天同意的，或哪份 ADR；存量没单独看过的照实写。
+# 新加一张之前先给负责人看样子（docs/DESIGN.md 总则 1）；删了页就删这条。
+
+[[page]]
+page = "apps/pearnly_control/pearnly_control/www/ai.html"
+how = "智能体入口 fatcc.com 的登录页，自有样式"
+agreed = "ADR-019"
+
+[[page]]
+page = "apps/pearnly_control/pearnly_control/www/pearnly-issue.html"
+how = "控制面发号页，只在本机，官方网站模板加自有样式"
+agreed = "用户 2026-10-19 定：不改、不列待办"
+
+[[page]]
+page = "apps/pearnly_core/pearnly_core/www/assistant.html"
+how = "CC 对话页的壳，React 组件库"
+agreed = "ADR-019"
+
+[[page]]
+page = "apps/pearnly_core/pearnly_core/www/pearnly-app.html"
+how = "LINE 票据页的壳，内容是 Frappe UI 单页"
+agreed = "ADR-005；有意：使用者没有 Pearnly DMS 账户（用户 2026-12-28 定）"
+
+[[page]]
+page = "apps/pearnly_core/pearnly_core/www/pearnly-download.html"
+how = "导出下载，官方 Desk 样式表，一个按钮"
+agreed = "存量：2026-12-28 清查列出，主会话 2026-12-28 定作清单初值；没有单独给负责人看过样子"
+
+[[page]]
+page = "apps/pearnly_core/pearnly_core/www/pearnly-password.html"
+how = "改密码，官方网站模板；只在没接统一登录的本机样例站出现"
+agreed = "存量：2026-12-28 清查列出，主会话 2026-12-28 定作清单初值；没有单独给负责人看过样子"
+
+[[page]]
+page = "apps/pearnly_dms/pearnly_dms/www/liff/dms-booking.html"
+how = "从 LINE 进票据页的交接一屏，自有样式（转圈、一句话、一个按钮）"
+agreed = "有意：使用者没有 Pearnly DMS 账户（用户 2026-12-28 定）"
+
+[[page]]
+page = "frontend/index.html"
+how = "LINE 票据页单页，Frappe UI"
+agreed = "ADR-005；有意：使用者没有 Pearnly DMS 账户（用户 2026-12-28 定）"
+
+[[page]]
+page = "frontend/src/router.ts#/dms/account"
+how = "本人 DMS 账号，Frappe UI"
+agreed = "ADR-005；有意：使用者没有 Pearnly DMS 账户（用户 2026-12-28 定）"
+
+[[page]]
+page = "frontend/src/router.ts#/dms/scan"
+how = "扫身份证，Frappe UI 加取景框"
+agreed = "有意：使用者没有 Pearnly DMS 账户（用户 2026-12-28 定）"
+
+[[page]]
+page = "frontend/src/router.ts#/dms/editor"
+how = "订车单、客户资料、差异改单，Frappe UI"
+agreed = "ADR-005；有意：使用者没有 Pearnly DMS 账户（用户 2026-12-28 定）"
+
+[[page]]
+page = "frontend/assistant/index.html"
+how = "CC 对话页单页，React 组件库"
+agreed = "ADR-019"
+
+[[page]]
+page = "frontend/assistant/kit.html"
+how = "CC 标准组件库展示页，只在开发时用，不进生产"
+agreed = "ADR-019"
+
+[[page]]
+page = "apps/pearnly_dms/pearnly_dms/account/portal.py"
+how = "跳去外部 DMS 的交接一屏，最小原生表单加一个按钮"
+agreed = "ADR-005；有意：使用者没有 Pearnly DMS 账户（用户 2026-12-28 定）"
+
+[[page]]
+page = "apps/pearnly_dms/pearnly_dms/account/api.py"
+how = "把上面那一屏发出去，自己不画"
+agreed = "ADR-005；有意：使用者没有 Pearnly DMS 账户（用户 2026-12-28 定）"
+
+[[page]]
+page = "apps/pearnly_dms/pearnly_dms/query/stock_page.py"
+how = "库存停放报表下载页，官方网站样式表、原生勾选框"
+agreed = "用户 2026-11-27 定的样子；有意：使用者没有 Pearnly DMS 账户（用户 2026-12-28 定）"
+
+[[page]]
+page = "apps/pearnly_dms/pearnly_dms/query/stock_files.py"
+how = "把上面那一页发出去，自己不画"
+agreed = "用户 2026-11-27；有意：使用者没有 Pearnly DMS 账户（用户 2026-12-28 定）"
+
+[[page]]
+page = "apps/pearnly_dms/pearnly_dms/query/stock_render.py"
+how = "库存停放报表的文件（出 PDF / 图片），不是页面"
+agreed = "不是界面，2026-12-28 登记"
+
+[[page]]
+page = "apps/pearnly_core/pearnly_core/assistant/api.py"
+how = "CC 断网时的一屏"
+agreed = "ADR-019"
+
+[[page]]
+page = "apps/pearnly_erp_portal/pearnly_erp_portal/printing/pdf.py"
+how = "单据打印件，不是页面"
+agreed = "不是界面，2026-12-28 登记"
+
+[[page]]
+page = "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/card_export.py"
+how = "收发存报表的导出件，不是页面"
+agreed = "不是界面，2026-12-28 登记"
+
+[[page]]
+page = "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/voucher.html"
+how = "采购凭证打印件，不是页面"
+agreed = "不是界面，2026-12-28 登记"
+
+[[page]]
+page = "apps/pearnly_control/pearnly_control/templates/emails/pearnly_welcome.html"
+how = "开户邮件，不是页面"
+agreed = "ADR-007"

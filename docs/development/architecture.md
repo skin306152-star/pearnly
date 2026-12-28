@@ -290,7 +290,7 @@ Cowork 3.8 视觉复核 `OCR_LAYER3_ENABLED` 仍默认关。识别前都用 `ocr
 
 所有迁移与新功能遵循 ADR-005/007：产品 Web 与管理后台复用同一版本原生 Frappe Desk，页面/表单/列表/弹窗/提示/音效使用原生 API。品牌色仅用于强调，保留官方白底、深色正文与布局。业务 API、角色、购买功能和鉴权边界保持服务端约束，不授予客户平台超管。
 
-只有 LINE 票据编辑器保留独立 Vue + Frappe UI，因为它使用一次性票据而非 Desk 登录。Keycloak 与邮件分别保留自己的原生认证主题、邮件兼容模板。此例外不得扩展成第二套产品 Web 壳。
+只有 LINE 票据编辑器保留独立 Vue + Frappe UI，因为它使用一次性票据而非 Desk 登录。Keycloak 与邮件分别保留自己的原生认证主题、邮件兼容模板。此例外不得扩展成第二套产品 Web 壳。不在 Desk 里、自己出整页的每一张都登记在 `scripts/standalone-pages.toml`（做法、谁哪天同意），没登记的由 `scripts/check-standalone-pages.py` 拦下。
 
 智能体对话页 `/assistant` 是第二个限定例外（[ADR-019](../adr/0019-assistant-foundation.md)）：React + assistant-ui，只在 `frontend/assistant/`，只服务这一个入口。它的样式只走 [ccs](ccs.md)，通用控件只从 `frontend/assistant/src/components/ui` 这一套标准组件库（shadcn/ui 搬入，[标准组件库](cc-ui-kit.md)）取，`scripts/check-frontend-kit.py` 拦新的手写控件，存量只许减少。
 
