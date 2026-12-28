@@ -218,6 +218,7 @@ def answer(line_user_id, user, data, reply_token):
     offered = set((payload.get("offered") or {}).get(step) or [])  # 打字找出来点的
     if value not in options and value not in offered:
         if step == "party":  # 现金客户那几项会变（别人刚定了、账套资料变了）：照此刻的选项再问一次，不留人在没有按钮的地方
+            payload.pop("offered", None)  # 上次打字找出来的那份名单不再算序号
             return _next(line_user_id, user, payload, reply_token, note=_("This option is no longer current"))
         return _text(reply_token, _("This option is no longer current"))
     typed = (payload.pop("offered", None) or {}).get("typed") if value in offered else ""
@@ -252,8 +253,7 @@ def _take(payload, step, value, user):
     if step == "party" and value.startswith(walk_in.PREFIX):
         if not guard.has(payload["direction"] + ".write", user=user):
             frappe.throw(_("This account cannot send documents"))
-        walk_in.settle(payload["company"], value, _today_book(payload))
-        value = FALLBACK
+        value = walk_in.settle(payload["company"], value, _today_book(payload)) or FALLBACK  # 认领不成：按散客，识别后再问
     payload[step] = value
 
 
@@ -266,9 +266,9 @@ def _today_book(payload):
 
 def _fixed_parties(payload) -> list:
     """「选择客户 / 供应商」最前面固定的几项：按票面、散客 / 一般供应商。账套里有几个现金客户、还没定记哪个的，直接列那几个
-    （`express.walk_in`，用户 12-28：选了散客不再问一次）；这时还没有票，只列名称明确的。"""
+    （`express.walk_in`，用户 12-28：选了散客不再问一次）。"""
     label = _(FALLBACK_LABELS[payload["direction"]])
-    cash = walk_in.options(payload["company"], _today_book(payload), label, named=True) if payload["direction"] == "sales" else []
+    cash = walk_in.options(payload["company"], _today_book(payload), label) if payload["direction"] == "sales" else []
     return [(FROM_DOCUMENT, _("From the document")),
             *([(row["code"], f"{row['ref']} {row['name']}".strip()) for row in cash] or [(FALLBACK, label)])]
 

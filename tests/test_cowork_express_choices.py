@@ -909,7 +909,7 @@ class Undecided(unittest.TestCase):
     def test_the_cash_customers_to_choose_from(self):
         row = lambda code, name: {"code": code, "name": name}
         for rows, codes in (([], []), ([row("K-1", "ขายสด")], []), ([row("เงินสด", "เงินสด"), row("K-1", "ขายสด")], []),
-                            ([row("K-1", "ขายสด"), row("K-2", "ลูกค้าเงินสด")], ["K-1", "K-2"]), ([row("G-2", "เงินสดหน้าร้าน")], ["G-2"])):
+                            ([row("K-1", "ขายสด"), row("K-2", "ลูกค้าเงินสด")], ["K-1", "K-2"]), ([row("G-2", "เงินสดหน้าร้าน")], [])):
             self.assertEqual([item["code"] for item in C.walk_in_choices({"reported_customers": [row("C-1", "Somchai"), *rows]})], codes, rows)
         self.assertEqual(C.walk_in_choices({}), [])
 
@@ -927,21 +927,23 @@ class Undecided(unittest.TestCase):
         self.assertFalse(C.picked_walk_in(self.sold(), {"reported_customers": [*CUSTOMERS, cash[0]]}, item["subject"], "K-1"))  # 唯一一个本来就定得下来
 
     def test_a_real_company_with_cash_in_its_name_is_never_settled_as_the_walk_in_customer(self):
-        """独立审查 12-28：「บริษัท เงินสดทันใจ จำกัด」是一家真客户，票上选了它只管这一张；不许以后的散客票都写给它。"""
-        rows = [*CUSTOMERS, {"code": "A-1", "name": "บริษัท เงินสดทันใจ จำกัด"}, {"code": "G-9", "name": "ลูกค้าทั่วไป"}]
-        config = {**CONFIG, "reported_customers": rows}
+        """独立审查 12-28：「บริษัท เงินสดทันใจ จำกัด」是一家真客户，票上选了它只管这一张；不许以后的散客票都写给它，也不排到最前。"""
+        real = {"code": "A-1", "name": "บริษัท เงินสดทันใจ จำกัด"}
+        config = {**CONFIG, "reported_customers": [*CUSTOMERS, real, {"code": "G-9", "name": "ลูกค้าทั่วไป"}]}
         [item] = [row for row in self.ask(self.sold(), "sales", config=config)["needed"] if row["kind"] == "party"]
-        self.assertEqual([row["code"] for row in item["options"]][:2], ["G-9", "A-1"])  # 名称明确的在前
+        self.assertEqual(item["options"][0]["code"], "G-9")
         self.assertEqual([C.picked_walk_in(self.sold(), config, item["subject"], code) for code in ("A-1", "G-9")], [False, True])
+        self.assertEqual([row["code"] for row in C.walk_in_choices(config)], ["G-9"])
+        # 只有它：收据照旧问，有标准的「เงินสด」可选，它不排到前面
+        rows = [{"code": "0-1", "name": "Aaa"}, real]
+        [asked] = self.ask({**self.sold(document_type="receipt"), "walk_in": True}, "sales", config={**CONFIG, "reported_customers": rows})["needed"][:1]
+        self.assertEqual(([row["code"] for row in asked["options"]], C.walk_in_choices({"reported_customers": rows})), (["0-1", "A-1", "เงินสด"], []))
 
-    def test_what_a_ticket_picked_itself_comes_before_what_the_account_set_remembers(self):
-        cash = [{"code": "K-1", "name": "ขายสด"}, {"code": "K-2", "name": "ลูกค้าเงินสด"}]
-        config = {**CONFIG, "reported_customers": [*CUSTOMERS, *cash]}
-        kept = {"party": {C.walk_in_subject(): "K-1", C.walk_in_ticket_subject("t-2"): "K-2"}}
-        for ticket, party in (("T-1", "K-1"), ("T-2", "K-2"), ("", "K-1")):
-            got = self.ask({**self.sold(document_type="receipt"), "walk_in": True}, "sales", config=config, remembered=kept, ticket=ticket)
-            self.assertEqual((got["needed"], got["applied"]["party"]), ([], party), ticket)
-        self.assertTrue(C.is_document_subject(C.walk_in_ticket_subject("T-1")))  # 「记住的选择」页不列、按天清
+    def test_the_general_customer_the_document_names_leaves_nothing_to_choose(self):
+        """复审 12-28：单上写的散客名就是账套里的「ลูกค้าทั่วไป」时，散客本来就记到它：不列现金客户给人点，免得点了改掉。"""
+        rows = [{"code": "G-9", "name": "ลูกค้าทั่วไป"}, {"code": "K-1", "name": "ขายสด"}, {"code": "K-2", "name": "ลูกค้าเงินสด"}]
+        codes = lambda name: [row["code"] for row in C.walk_in_choices({"reported_customers": rows}, name)]  # noqa: E731
+        self.assertEqual((codes("ลูกค้าทั่วไป"), codes("散客"), codes("")), ([], ["K-1", "K-2"], ["K-1", "K-2"]))
 
     def test_a_point_of_sale_day_never_creates_a_second_walk_in_customer(self):
         """D-54（12-23）：日汇总一律写「เงินสด」，账套里有别的散客档时电脑端会再建一个。唯一的用它、有几个或说不准的问一次；一个都没有照新建、不停。"""

@@ -507,7 +507,7 @@ def assume_on(company, doc, answers) -> tuple:
 
     from pearnly_erp_portal.express import choices
     from pearnly_erp_portal.express import precheck as write_precheck
-    from pearnly_erp_portal.integrations import line_flow, line_items
+    from pearnly_erp_portal.integrations import line_items
     from pearnly_erp_portal.inventory import warehouses
     from pearnly_erp_portal.products import ticket_units
 
@@ -567,10 +567,11 @@ def assume_on(company, doc, answers) -> tuple:
             book = line_items._book(doc, face) if value.startswith(walk_in.PREFIX) else None
             cash = walk_in.picked(value, book)
             if cash:
-                rest.append(walk_in.answer(cash, doc.name))
+                value, told = walk_in.assumed(company, cash, book)
+                rest.extend(told)
             elif not _own_customer(company, value):
                 continue
-            doc.party = line_flow.FALLBACK if cash else value
+            doc.party = value
             taken.add((kind, where))
     if answered and not chosen.get("warehouse"):
         line_items.place(doc, chosen)
@@ -1497,11 +1498,11 @@ def apply_intake_answers(company, name, answers) -> list:
             chosen["warehouse"] = value
         elif kind == "party" and tail == ":customer":
             if value.startswith(walk_in.PREFIX):
-                from pearnly_erp_portal.integrations import line_flow, line_items
+                from pearnly_erp_portal.integrations import line_items
 
-                if not walk_in.settle(company, value, line_items._book(doc, face), doc.name):  # loop-query: 一张收单只有这一题
+                value = walk_in.settle(company, value, line_items._book(doc, face))  # loop-query: 一张收单只有这一题
+                if not value:
                     frappe.throw(_("Invalid request"))
-                value = line_flow.FALLBACK
             elif not _own_customer(company, value):
                 frappe.throw(_("Invalid request"))
             values["party"] = value  # 同上传前选对方那一栏：提交时按它认客户

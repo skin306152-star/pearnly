@@ -45,7 +45,7 @@ from pearnly_core.write_precheck import contracts as card
 from pearnly_core.write_precheck import preselect
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.express import choices, contracts, conversation, facts, pending, pos_day, printed, push, stock_entry, target
+from pearnly_erp_portal.express import choices, contracts, conversation, facts, pending, pos_day, printed, push, stock_entry, target, walk_in
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.mrerp import choices as mrerp_choices, contracts as mrerp_contracts, push as mrerp_push
 
@@ -1120,6 +1120,11 @@ def remember(company, answers) -> dict:
     （``contracts.expand`` 的结果）。逐张核权限，按这张单（带着人答的值）重新收齐后核值、记下（:func:`save`）。"""
     if not _company_ok(company) or not isinstance(answers, dict):
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
+    with walk_in.answering(answers):
+        return {"saved": _remember_each(company, answers)}
+
+
+def _remember_each(company, answers) -> int:
     seen, saved, ledger_mrerp = set(), 0, mrerp_push.handles(company)
     for doc_id, given in answers.items():
         kind, found = target_of(company, doc_id)
@@ -1143,7 +1148,7 @@ def remember(company, answers) -> dict:
             saved += save_mrerp(company, doctype, given, seen, name)
             continue
         saved += save_answers(company, doctype, name, given, seen)  # loop-query: 一张开始卡上答到的几张单，逐张记（同一项 seen 去重）
-    return {"saved": saved}
+    return saved
 
 
 DATES = {push.PURCHASE: "doc_date", push.SALES: "doc_date", push.POS_DAY: "day", push.STOCK: "posting_date",

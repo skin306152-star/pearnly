@@ -153,6 +153,25 @@ forget(); m1, m2 = receive("sales", **NONE), receive("sales", **NONE)
 rows = lambda n, code: [{{"kind": i["kind"], "subject": i["subject"], "value": code if i["kind"] == "party" else "credit", "label": ""}} for i in items(n)]
 precheck.remember(company, {{precheck.INTAKE_PREFIX + ":" + m1: rows(m1, "@any:CASH-1"), precheck.INTAKE_PREFIX + ":" + m2: rows(m2, "@any:CASH-2")}}); frappe.db.commit()
 r = receive("sales", document_type="receipt", **NONE); out["two_on_a_card"] = [submit("sales", n) for n in (m1, m2, r)]
+# 记住的是 CASH-1；另一张点 CASH-2 后从网页编辑页提交（客户没动）：写 CASH-2，编辑页客户栏里就是它
+k3 = receive("sales", **NONE); forget(); choices.remember(company, "party", f"sales|walkin|{{key}}", "CASH-1", ""); frappe.db.commit()
+say(k3, party="@any", payment="credit"); k4 = receive("sales", **NONE); forget()
+say(k4, party="@any:CASH-2", payment="credit"); choices.remember(company, "party", f"sales|walkin|{{key}}", "CASH-1", ""); frappe.db.commit()
+page = intake.build_payload(frappe.get_doc(intake.DOCTYPE, k4)); made = intake.submit(k4, page, pick_party=True); frappe.db.commit()
+documents.append([DT["sales"], made["name"]]); out["edit_page"] = [submit("sales", k3), frappe.db.get_value("ERP Customer", page.get("customer"), "express_code"), job("sales", made["name"])]
+# 同一张卡上：税票点 CASH-1，收据明确答「散客记到」CASH-2：两样都收得下，按账套记住的是明确答的
+forget(); q1, q2 = receive("sales", **NONE), receive("sales", document_type="receipt", **NONE)
+rows = lambda n, code: [{{"kind": i["kind"], "subject": i["subject"], "value": code if i["kind"] == "party" else "credit", "label": ""}} for i in items(n) if i["kind"] in ("party", "payment") and not i.get("value")]
+try:
+    precheck.remember(company, {{precheck.INTAKE_PREFIX + ":" + q1: rows(q1, "@any:CASH-1"), precheck.INTAKE_PREFIX + ":" + q2: rows(q2, "CASH-2")}}); frappe.db.commit()
+    out["mixed_card"] = [submit("sales", q1), submit("sales", q2), choices.chosen(company, "party", f"sales|walkin|{{key}}")]
+except Exception as e: frappe.db.rollback(); frappe.clear_messages(); out["mixed_card"] = [str(e)[:300]]
+# 散客单上写的名字就是账套里的一个客户（泰文站的「ลูกค้าทั่วไป」）：散客本来就记到它，不列现金客户；ERP 里也有这个客户档
+general = intake._fallback_name("sales"); forget(); book(CASH, {{**CASH, "code": "CASH-2", "name": "ขายสด"}}, {{**CASH, "code": "GEN-9", "name": general}})
+twin = frappe.get_doc({{"doctype": "ERP Customer", "customer_name": general, "party_type": "person", "is_active": 1, "express_company": company, "express_code": "GEN-9"}}).insert(ignore_permissions=True).name
+x1 = receive("sales", **NONE); codes = offered(x1); say(x1, party=codes[0][-1], payment="credit"); out["general"] = [general, codes, submit("sales", x1)]
+frappe.delete_doc("ERP Customer", twin, ignore_permissions=True, force=True) if not frappe.db.exists(DT["sales"], {{"customer": twin}}) else frappe.db.set_value("ERP Customer", twin, {{"is_active": 0, "express_code": None}})
+frappe.db.commit()
 # 一个现金客户都没有：不问，写「เงินสด」（电脑端没有就建）
 forget(); book(); z = receive("sales", document_type="receipt", **NONE); out["no_cash_customer"] = [asked(z), submit("sales", z)]
 z = receive("sales", **NONE); say(z, party="@any", payment="credit"); out["no_cash_customer"] += [submit("sales", z)]
@@ -188,7 +207,8 @@ for direction, m in (("purchase", buy), ("sales", sell)):
     frappe.db.set_value(jobs.JOB, frappe.db.get_value(DT[direction], name, "ledger_job"), "status", "queued"); m.payment(name, paid=0); frappe.db.commit()
     out["paid_later"][direction] = [first, after, back, taken]
 forget()
-print(json.dumps({{"intakes": intakes, "documents": documents, "masters": [["ERP Customer", customer], ["ERP Supplier", supplier]], "company": company,
+claimed = frappe.get_all("ERP Customer", filters={{"express_company": company, "express_code": ["in", ["CASH-1", "CASH-2"]]}}, pluck="name")  # 点现金客户时认领出来的
+print(json.dumps({{"intakes": intakes, "documents": documents, "masters": [["ERP Customer", customer], ["ERP Supplier", supplier], *[["ERP Customer", name] for name in claimed]], "company": company,
                   "path": path, "backup": backup, **out}}, default=str))
 """)
 
@@ -278,11 +298,17 @@ def judge(params, results, camera_code=None):
          and same(p["one_tap"][4], party="CASH-2", payment="cash") and p["one_tap"][5] == [["@any"]]},
         {"case": "同一张卡上两张票点了不同的现金客户：各写各的，之后的收据照先点的", "seen": p["two_on_a_card"],
          "ok": [row.get("party") for row in p["two_on_a_card"]] == ["CASH-1", "CASH-2", "CASH-1"]},
+        {"case": "点了 CASH-2 再从网页编辑页提交：编辑页客户栏就是它，写的也是它，不按账套记住的 CASH-1；点「散客」的照记住的", "seen": p["edit_page"],
+         "ok": p["edit_page"][0].get("party") == "CASH-1" and p["edit_page"][1] == "CASH-2" and p["edit_page"][2].get("party") == "CASH-2"},
+        {"case": "同一张卡上税票点 CASH-1、收据明确答 CASH-2：都收得下，各写各的，按账套记住明确答的", "seen": p["mixed_card"],
+         "ok": len(p["mixed_card"]) == 3 and [p["mixed_card"][0].get("party"), p["mixed_card"][1].get("party"), p["mixed_card"][2]] == ["CASH-1", "CASH-2", "CASH-2"]},
+        {"case": "散客单上写的名字就是账套里的一个客户：只列「散客」，写到那个客户", "seen": p["general"],
+         "ok": p["general"][1] == [["@any"]] and p["general"][2].get("party") == "GEN-9"},
         {"case": "一个现金客户都没有：收据不问、税票点「散客」也不再问，都写标准的「เงินสด」", "seen": p["no_cash_customer"],
          "ok": not [row for row in p["no_cash_customer"][0] if row[0] == "party"] and same(p["no_cash_customer"][1], party="เงินสด", payment="cash")
          and same(p["no_cash_customer"][2], party="เงินสด", payment="credit")},
-        {"case": "客户很多、只有名称像的：排最前，搜得到标准的现金客户、没有「新建」，答了照它写", "seen": p["wide"],
-         "ok": p["wide"][0] == "customers_only" and p["wide"][1] == sorted(["Z-1", "เงินสด"]) and p["wide"][2] == ["Z-1"] and p["wide"][3] is False
+        {"case": "客户很多、只有名称像的：不排最前，搜得到标准的现金客户、没有「新建」，答了照它写", "seen": p["wide"],
+         "ok": p["wide"][0] == "customers_only" and p["wide"][1] == sorted(["Z-1", "เงินสด"]) and p["wide"][2] == ["B-000"] and p["wide"][3] is False
          and p["wide"][4].get("party") == "เงินสด"},
         {"case": "只读到客户税号：认得出的不问，认不出的问客户", "seen": p["tax_only"],
          "ok": not [r for r in p["tax_only"][0] if r[0] == "party"] and ["party", "", ""] in p["tax_only"][1]},

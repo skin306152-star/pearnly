@@ -26,7 +26,7 @@ from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import book_questions, choices as choice_rules, credit_days, desktop_units, line_basis, pack_lines
 
-from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry, walk_in
+from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry
 from pearnly_erp_portal.masters import company as companies, document_department
 from pearnly_erp_portal import mrerp
 from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
@@ -174,8 +174,6 @@ def carry_party_answer(intake, doctype, name) -> bool:
     company, direction, fields = _face(doctype, name)
     if not fields:
         return False
-    if fields.get("walk_in"):
-        walk_in.carry(company, intake, str(fields.get("ticket_key") or ""))
     value = choices.chosen(company, "party", choice_rules.party_document_subject({**fields, "ticket_key": intake}, direction))
     if not value:
         return False

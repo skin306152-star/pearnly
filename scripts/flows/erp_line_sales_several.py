@@ -12,7 +12,7 @@
   回「请求无效」，同一题反复问）→ 每一题都记得下，接着问仓库，最后没有剩的题，选的档就是答的那个。
 - G（销售完整税票，没读到客户，其余同 E）、H（同 G，但只有记账的行、不用问仓库）：先问的是这张票自己的客户，这时不出、也不认
   「散客记到哪个客户档」（答案按账套长期记住）。G 选真客户 → 记在这张票上，散客档没有被记下；H 点「散客」→ 账套里没有现金客户，不再问、
-  什么都不记（用户 12-28 D-199）；I（同 H，账套里有两个现金客户）→ 题上直接列这两个，点一个就完，按账套记住。
+  什么都不记（用户 12-28 D-199）；I（同 H，账套里有两个现金客户）→ 题上直接列这两个，点一个就完：这张选的就是那个客户档，按账套记住。
 1. 打开 B 的「编辑」：没勾「已付款」，客户栏已是 LINE 里选的那个档；改勾「已付款」时收款方式是现金、不是空的。
 cleanup 还原账套资料、作废单、停用档、删答案。
 """
@@ -179,8 +179,9 @@ facts.save(key, {{**data, "customers": [*data["customers"], {{"code": "K-1", "na
 i = receive("i", "sales", nobody=True)
 frappe.db.commit()
 offered = [[row["code"] for row in item.get("options") or []] for item in card.items_of(intake.judged(frappe.get_doc(intake.DOCTYPE, i))) if item["kind"] == "party"]
-out["i_answers"] = {{**one_by_one(i, "@any:K-2"), "offered": offered, "party": frappe.db.get_value(intake.DOCTYPE, i, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
+out["i_answers"] = {{**one_by_one(i, "@any:K-2"), "offered": offered, "party": frappe.db.get_value("ERP Customer", frappe.db.get_value(intake.DOCTYPE, i, "party"), "express_code"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
 facts.save(key, data)
+masters.extend(["ERP Customer", name] for name in frappe.get_all("ERP Customer", filters={{"express_company": company, "express_code": ["in", ["K-1", "K-2"]]}}, pluck="name"))
 # 出卡之后、点「保存」之前，别的销售单先提交：预排的单号被占掉
 expected = numbering.preview("sales", on=frappe.utils.nowdate())
 other = sales_entry.post({{"company": company, "doc_kind": "receipt", "doc_date": frappe.utils.nowdate(), "buyer_name": "Flow other {tag}",
@@ -272,7 +273,7 @@ def judge(params, results, camera_code=None):
          "ok": not (params.get("h_answers") or {"error": 1}).get("error") and not params["h_answers"].get("left") and params["h_answers"].get("party") == "@any"
          and params["h_answers"].get("walk_in") == "" and [row["kind"] for row in params["h_answers"]["asked"]].count("party") == 1},
         {"case": "I 账套里有两个现金客户：直接列这两个，点一个就完、按账套记住", "seen": params.get("i_answers"),
-         "ok": not (params.get("i_answers") or {"error": 1}).get("error") and not params["i_answers"].get("left") and params["i_answers"].get("party") == "@any"
+         "ok": not (params.get("i_answers") or {"error": 1}).get("error") and not params["i_answers"].get("left") and params["i_answers"].get("party") == "K-2"
          and params["i_answers"].get("offered") == [["@any:K-1", "@any:K-2"]] and params["i_answers"].get("walk_in") == "K-2"
          and [row["kind"] for row in params["i_answers"]["asked"]].count("party") == 1},
         {"case": "B「编辑」打开：没勾已付款、不出收款日期", "seen": shown, "ok": shown.get("paid") == 0 and shown.get("date_shown") is False},
