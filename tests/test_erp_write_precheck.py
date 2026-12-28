@@ -1325,6 +1325,51 @@ class DroppedTicket(Precheck):
         self.assertEqual(saved, [(self.push.PURCHASE, "PI-7", express)])
 
 
+    def test_a_question_asked_before_the_warehouse_is_chosen_can_be_answered_before_it(self):
+        # 12-28 三星 LINE：客户两个档、公司两个仓。先问客户，仓库还没定就记答，回「请求无效」，同一题反复问
+        row = types.SimpleNamespace(name="LI-1", direction="sales", purchase=None, sales_document=None)
+        warehouse = {"kind": "location", "subject": "erp-intake:LI-1:warehouse", "options": [{"code": "WH-1"}, {"code": "WH-2"}]}
+        party = {"kind": "party", "subject": "sales|0105550000001", "label": "ABC", "options": [{"code": "C1", "name": "A"}, {"code": "C2", "name": "B"}]}
+        account = {"kind": "account", "subject": "sales|x", "options": [{"code": "41-01", "name": "S"}]}
+        intake = types.SimpleNamespace(DOCTYPE="ERP LINE Intake")
+        trials, kept, settled = [], [], {}
+
+        def found(company, doc, asked, given=None):
+            if not getattr(doc, "assumed", False):
+                return None                                      # 真的那份：仓库没定，整张判不出
+            trials.append(given)
+            return {"items": [item for item in (party, account) if item["subject"] not in settled], "data": {"x": 1}, "result": {"book": {"key": "BK"}, "decided": {"account": {"subject": "s", "value": "v"}}}}
+
+        def assume(company, doc, answers):
+            doc.assumed = True
+            return {"party": {a["subject"]: a["value"] for a in answers if a["kind"] == "party"}}, set(), set()
+
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.intake": intake}), \
+                mock.patch("pearnly_erp_portal.integrations.intake", intake, create=True), \
+                mock.patch.object(self.operator, "apply_intake_answers", lambda company, name, answers: list(answers)), \
+                mock.patch.object(frappe, "get_doc", lambda doctype, name: types.SimpleNamespace(
+                    name=name, direction="sales", result="{}"), create=True), \
+                mock.patch.object(frappe, "clear_messages", lambda: None, create=True), \
+                mock.patch.object(self.operator, "intake_items", lambda company, doc, result: [warehouse]), \
+                mock.patch.object(self.operator, "assume_on", assume), \
+                mock.patch.object(self.operator, "intake_found", found), \
+                mock.patch.object(self.precheck.choices, "remember", lambda company, kind, subject, value, label="": kept.append((kind, subject, value))), \
+                mock.patch.object(self.precheck.choices, "chosen", lambda company, kind, subject: settled.get(subject, ""), create=True), \
+                mock.patch.object(self.precheck, "full_options", lambda item, data: item["options"]):
+            answer = {"kind": "party", "subject": party["subject"], "value": "C2"}
+            self.assertEqual(self.operator.remember_intake("CO-1", row, [answer]), 1)
+            self.assertEqual((kept, trials), ([("party", party["subject"], "C2")], [{"party": {party["subject"]: "C2"}}]))
+            for wrong in ({**answer, "value": "C9"},                                                     # 不在选项里
+                          {"kind": "account", "subject": "sales|x", "value": "41-01"}):                  # 要等仓库定了才问的
+                kept.clear()
+                with self.assertRaises(frappe.ValidationError):
+                    self.operator.remember_intake("CO-1", row, [wrong])
+                self.assertEqual(kept, [])
+            settled[party["subject"]] = "C2"                 # 一个答案管两张票：前一张刚记下，这一张不再问，不当成出错
+            self.assertEqual(self.operator.remember_intake("CO-1", row, [answer]), 0)
+            with self.assertRaises(frappe.ValidationError):
+                self.operator.remember_intake("CO-1", row, [{**answer, "value": "C1"}])   # 与记下的不同：照旧拒
+
     def test_an_express_question_made_moot_by_an_own_answer_on_the_same_card_is_skipped(self):
         # 12-04 真机：手工新建采购的新物料行，同一张卡答「只记账」（记录自己的题）又答了这一行的 Express 物料对应——写回后
         # 那一行不再要对应，这一题跳过，不整批回「没有记下」；别的照旧交 `precheck.save` 核

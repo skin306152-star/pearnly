@@ -659,10 +659,17 @@ def _whatever_is_answered(item) -> bool:
 def early_items(company, name, asked) -> list:
     """记录自己的题（行、仓、付款）还没答时，Express 那侧与它们无关的几题（:func:`_whatever_is_answered`）：在另取的一份记录上临时按
     各题的第一个可选值往下判一遍（不写库、不当预选给人看，同 `precheck._probe`），只取这几题。判不出就回空，照旧答完再出。"""
+    return early_found(company, name, asked)["items"]
+
+
+def early_found(company, name, asked, rest=()) -> dict:
+    """:func:`early_items` 那几题连同核答案要的账套资料（`precheck.save` 用）：先问出来的就要能先答——LINE 一题一答，仓库排在对方档后面，
+    记答时仓库还没定（12-28 真机：选了客户回「请求无效」，同一题反复问）。``rest``：人刚答的 Express 那几项。临时取的仓、行推出的
+    「已定」项不带出去，免得当成这张单真的已定。"""
     from pearnly_erp_portal.integrations import intake as chat_intake
 
     trial = frappe.get_doc(chat_intake.DOCTYPE, name)
-    answers = []
+    answers = [dict(answer) for answer in rest]
     for item in asked:
         value = item.get("value") or next((str(row["code"]) for row in item.get("options") or () if row.get("code")), "")
         if value:
@@ -672,8 +679,10 @@ def early_items(company, name, asked) -> list:
         found = intake_found(company, trial, asked, given)
     except frappe.ValidationError:
         frappe.clear_messages()
-        return []
-    return [item for item in (found or {}).get("items") or () if _whatever_is_answered(item)]
+        found = None
+    found = found or {}
+    return {"items": [item for item in found.get("items") or () if _whatever_is_answered(item)], "data": found.get("data"),
+            "result": {"book": (found.get("result") or {}).get("book") or {}}}
 
 
 def intake_view(company, doc_id) -> dict | None:
@@ -874,7 +883,9 @@ def remember_intake(company, row, answers, seen=None) -> int:
     asked = intake_items(company, doc, json.loads(doc.result or "{}"))
     found = intake_found(company, doc, asked, write_precheck.given_of(rest))
     if found is None:
-        frappe.throw(_("Invalid request"))  # 记录自己的还没定齐时卡片不问 Express 那几项
+        # 记录自己的还没定齐：卡片这时只问与它们无关的几题，也只认这几题的答案；核值、同一批前一张刚记下的、不认的整批拒，都照旧由
+        # `precheck.save` 定
+        found, before = early_found(company, row.name, asked, rest), set()
     if before:
         now = {(item["kind"], item["subject"]) for item in found["items"]}
         rest = [answer for answer in rest if (answer.get("kind"), answer.get("subject")) in now
