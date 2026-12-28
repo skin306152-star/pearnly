@@ -437,7 +437,7 @@ def _start(company, doc_ids, computer, start_at, answers, task, groups, again, a
             # 交过一次的任务（11-30 云端真机：第一次有一张没录成，补答后再点「写入」一律「请求无效」、写账件建不出来）：
             # 按单分流——没录成的在任务里带着答案重交（同任务内作答 / 重试），在排 / 在录 / 已入账 / 结果不明 / 不在任务里的跳过并给原因
             # 不在任务里、此刻仍在待录清单里的（开始前说过不录、后来同意现在录的，12-03）：作为新行交进同一任务
-            if tasks.stopped_since(locked, admitted.setdefault("passed", {})):  # 交到一半用户点了停止：不再交
+            if tasks.stopped_since(locked, admitted.setdefault("passed", {"at": admitted["since"], "sent": set(), "idle": set()} if admitted.get("since") else {})):  # 交到一半用户点了停止：不再交
                 results, skipped = tasks.told(tasks._closed(locked), doc_ids)
                 return {"batch": locked.name, "results": results, "skipped": skipped, **({} if results else {"status": NOTHING_HANDED_IN})}
             known = {row.doc_id for row in locked.get("documents") or []}
@@ -495,6 +495,9 @@ def _start(company, doc_ids, computer, start_at, answers, task, groups, again, a
     resumed = bool(admitted.get("submitting"))
     admitted["submitting"] = True
     results = admitted.get("results")
+    if results is None and task and tasks.stopped_after(task, admitted["since"]):
+        # 还没交、或上一遍交到一半撞冲突时已经点了停止：不再交；上一遍交上的由 `tasks.attach` 一起撤
+        results = admitted["results"] = [{"doc_id": doc_id, "status": "queued"} for doc_id in now]
     if results is None:
         results = products.submit(company, now, batch, str(computer or ""), answers)
         if resumed:
@@ -526,13 +529,14 @@ NOTHING_HANDED_IN = "nothing_handed_in"  # 这次一张都没交出去（结构�
 NOT_WAITING = "not_waiting"  # 不在这家这个月的待录清单里（期间被移到不入账、已被别处写掉等）
 
 
-def hand_in(company, task, doc_ids, again=None, answers=None, book=None) -> dict:
-    """写入计划开始（`assistant.write_plan.start`）：把用户同意写的单交给这个代录任务（同 `start` 的任务路径）。``answers``：
+def hand_in(company, task, doc_ids, again=None, answers=None, book=None, since=None) -> dict:
+    """``since``：用户点「写入」、开始核对的时刻，之后点的停止都算（不给按进来的时刻）。
+    写入计划开始（`assistant.write_plan.start`）：把用户同意写的单交给这个代录任务（同 `start` 的任务路径）。``answers``：
     计划复述过、用户同意的预选值（``{doc_id: [{kind, subject, value, label, remember}]}``，`write_plan.agreed_answers`），
     产品当作人定的记下再交；``ledger``：计划复述过的账套，照它写（D-211）（11-30：只预选、没点过的行物料 / 付款，ERP 收单记录开录时判「未定」整张不交）。
     产品交单途中会提交、放掉任务行锁，后台收尾（`tasks.settle`）恰好也在存同一条任务就撞冲突：同重试 / 继续 / 作答一样整笔重来
     （:func:`_fresh`，12-23）；已交进写账队列的不会再交出第二件（产品回 already_queued），这几张照样算已交。``book``：写入计划核过的那本账套（照它写，答案与「再写一次」也是对它答的，D-211），不给按此刻的。"""
-    return _fresh(start, company, list(doc_ids), task=task, again=list(again or ()), answers=dict(answers or {}), admitted={} if book is None else {"book": str(book)})
+    return _fresh(start, company, list(doc_ids), task=task, again=list(again or ()), answers=dict(answers or {}), admitted={**({} if book is None else {"book": str(book)}), **({"since": since} if since else {})})
 
 
 # ── 实操任务（服务端记录，``tasks``）：只给本人看、改 ─────────────────────────────────────────────

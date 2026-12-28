@@ -624,14 +624,15 @@ def push_control(name, action: str, doc_ids) -> dict:
     if action not in CONTROL_ACTIONS + (STOP,):
         frappe.throw(_("Invalid request"))
     doc = _own(name, for_update=True)
-    _require_company(doc.company)
     if action == STOP:
         # 停止不针对单据，记一条空单号的。任务此刻没有在排、在录的（准备中、需要处理）：可能正在交（`_start`、:func:`rehand`、作答，交完才存），
         # 只记下时刻，交的那一趟存的时候撞上、照它收回（D-223 独立审查：原来直接作罢，照样全交）
         if doc.status not in ("queued", "running"):
-            doc.stopping_at = now_datetime()
-            _save(doc)
+            if not expired(doc):  # 已失效的交不出去；存一下反而又算动过、旧卡片能点了
+                doc.stopping_at = now_datetime()
+                _save(doc)
             return {"queued": [], "computer": doc.computer or ""}
+        _require_company(doc.company)
         wanted = [""]
         doc.controls = ""  # 之前交代的跳过 / 重做作罢：留着的重做会在电脑上线后把刚撤回的单又交出去
         doc.stopping_at = now_datetime()  # 手上这张录完才停：对话当场显示正在停止（12-23 D-27），再交、收尾就不看它了。当场就停了的也记：正在交回去的那一趟靠它认（:func:`stopped_since`）
@@ -641,6 +642,7 @@ def push_control(name, action: str, doc_ids) -> dict:
             _save(doc)
             return {"queued": [], "computer": doc.computer or ""}
     else:
+        _require_company(doc.company)
         known = {row.doc_id for row in doc.get("documents") or []}
         wanted = [str(d) for d in doc_ids or [] if str(d) in known]
         if not wanted or doc.status == "preparing":
@@ -1331,13 +1333,19 @@ def stopped_since(doc, passed) -> bool:
     return True
 
 
+def stopped_after(name, since) -> bool:
+    at = frappe.db.get_value(DOCTYPE, {"name": str(name)}, "stopping_at")
+    return bool(at and since and _moment(at) >= _moment(since))
+
+
 def told(seen, doc_ids) -> tuple:
     """停下以后这几张各怎样（``seen``：:func:`view`）：``(还在电脑手里的结果行, 其余 [{doc_id, reason}])``。"""
     rows = {row["doc_id"]: row for row in seen.get("documents") or []}
     going = [doc_id for doc_id in doc_ids if (rows.get(doc_id) or {}).get("state") in OPEN_STATES]
     rest = [rows.get(doc_id) or {} for doc_id in doc_ids if doc_id not in going]
     return [{"doc_id": doc_id, "status": "queued"} for doc_id in going], [
-        {"doc_id": doc_id, "reason": "already_entered", "docnum": row.get("docnum") or ""} if row.get("state") == "saved" else {"doc_id": doc_id, "reason": "stopped"}
+        {"doc_id": doc_id, "reason": "already_entered", "docnum": row.get("docnum") or ""} if row.get("state") == "saved"
+        else {"doc_id": doc_id, "reason": RESULT_UNKNOWN_SKIP if row.get("reason") in UNKNOWN_REASONS else "stopped" if row.get("reason") in (None, "", STOPPED_REASON) else row["reason"]}
         for doc_id, row in zip([doc_id for doc_id in doc_ids if doc_id not in going], rest)]
 
 
@@ -1527,6 +1535,8 @@ def resume(name, passed=None) -> dict:
     if stopped_since(doc, passed):
         return _closed(doc)
     _conclude(doc, **_through(passed))
+    if passed:  # 同 :func:`settle`：先交的等电脑那几张，交的途中用户说跳过的撤回来
+        _reclaim(doc, passed["sent"], passed["idle"])
     rows = [row for row in doc.get("documents") or [] if row.state == "not_done" and _batch_stopped(row.reason)]
     halted = max((str(row.done_at or "") for row in rows), default="")
     handed = halted and any(row.state in OPEN_STATES and str(row.queued_at or "") > halted for row in doc.get("documents") or [])

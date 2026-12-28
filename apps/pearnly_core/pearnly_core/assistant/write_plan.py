@@ -425,6 +425,7 @@ def _own_plan(name, row) -> "frappe.model.document.Document":
 def start(tool_input) -> dict:
     """按计划开始（见文件头三道保险）。"""
     tool_input = tool_input or {}
+    since = frappe.utils.now_datetime()  # 查停止之前取：下面逐张核对要几秒，这段时间里点的停止也是对这一次的（D-223）
     row = _conversation()
     doc = _own_plan(tool_input.get("plan"), row)
     if doc.status != AWAITING:
@@ -465,7 +466,7 @@ def start(tool_input) -> dict:
 
         again = [item["doc_id"] for item in planned if item.get("again") and item["doc_id"] in write]
         handed = operator_api.hand_in(doc.company, doc.operator_task, write, again=again,
-                                      answers=agreed_answers(card, write), book=ledger_now)
+                                      answers=agreed_answers(card, write), book=ledger_now, since=since)
         if handed.get("status") == operator_api.NOTHING_HANDED_IN:
             return {**out, "handed": handed, "note": OPERATOR_NOTHING_HANDED_NOTE}
         from pearnly_core.express_operator import products

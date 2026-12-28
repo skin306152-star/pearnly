@@ -1292,6 +1292,7 @@ def confirm(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], consent: st
     回存进运行记录的结果：``{status, docs, write, held: [{doc_id, reason}], plan, mode}``。"""
     from pearnly_core.assistant import write_plan
 
+    since = frappe.utils.now_datetime()  # 下面逐张核对要几秒，这段时间里点的停止也是对这一次的（D-223）
     now = stage(guide_decl, doc, ctx)
     if now["stage"] != REVIEW:
         return {"outcome": "refused"}
@@ -1338,7 +1339,7 @@ def confirm(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], consent: st
         from pearnly_core.express_operator import api as operator_api
 
         again = [doc_id for doc_id in state(doc).get("again") or () if doc_id in write]
-        out["handed"] = operator_api.hand_in(ctx["company"], plan["operator_task"], write, again=again, book=plan.get("ledger"))
+        out["handed"] = operator_api.hand_in(ctx["company"], plan["operator_task"], write, again=again, book=plan.get("ledger"), since=since)
     else:
         out["confirmed"] = _call(guide_decl["confirm"], ctx, write, consent)
     return out

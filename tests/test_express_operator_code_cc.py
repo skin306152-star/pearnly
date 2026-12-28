@@ -2066,6 +2066,44 @@ class HandsInByBatches(Base):
         STATE["attrs"]["p.submit"] = submit
         self.assertTrue(api.hand_in("CO-1", self.task, self.ids[:2])["results"])   # 之后再写照交
 
+    def test_a_stop_while_the_documents_are_still_checked_hands_in_nothing(self):
+        # 独立审查：点了「写入」、还在逐张核对时停止，比 hand_in 早，原来当成以前的停止
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": {i: "withdrawn" for i in ids}
+        for started in (False, True):
+            with self.subTest(started=started):
+                since = STATE["now"]
+                self.addCleanup(STATE.update, now=since)
+                if started:
+                    self.setUp()
+                    STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+                    self.choosing(*self.ids[:3])
+                    frappe.get_doc(tasks.DOCTYPE, self.task).status = "attention"
+                tasks.push_control(self.task, tasks.STOP, [])
+                handed = len(self.submitted)
+                STATE["now"] = since + datetime.timedelta(seconds=5)
+                out = api.hand_in("CO-1", self.task, self.ids[:3], since=since)
+                self.assertEqual((out["results"], out["status"], len(self.submitted)), ([], api.NOTHING_HANDED_IN, handed))
+
+    def test_skipping_one_waiting_for_the_computer_during_continue_takes_it_back(self):
+        self.choosing()
+        first, second, third = (self.rows_of()[i] for i in self.ids[:3])
+        first.state, first.reason, first.done_at = "not_done", tasks.STOPPED_REASON, "2026-01-01 00:00:00"
+        second.state, second.reason, second.queued_at = "queued", tasks.WAITING_FOR_CC, "2026-01-02 00:00:00"
+        third.state = "saved"
+        control = tasks.push_control
+        with mock.patch.object(tasks, "push_control", lambda name, _action, _ids: control(name, "skip", ["D0001"])):
+            _after, taken = self.stopped_while_handing_back(lambda: api.task_resume(self.task))
+        self.assertIn("D0001", taken)
+        self.assertEqual(self.rows_of()["D0001"].state, "cancelled")
+
+    def test_after_a_stop_each_document_is_told_as_it_is(self):
+        seen = {"documents": [{"doc_id": "A", "state": "queued"}, {"doc_id": "B", "state": "saved", "docnum": "RR1"}, {"doc_id": "C", "state": "not_done", "reason": tasks.RESULT_UNKNOWN},
+                              {"doc_id": "D", "state": "not_done", "reason": tasks.STOPPED_REASON}, {"doc_id": "E", "state": "not_done", "reason": "choice_needed:item"}]}
+        going, rest = tasks.told(seen, ["A", "B", "C", "D", "E", "F"])
+        self.assertEqual([item["doc_id"] for item in going], ["A"])
+        self.assertEqual([item["reason"] for item in rest], ["already_entered", "last_write_result_unknown", "stopped", "choice_needed:item", "stopped"])
+
     def test_a_stop_while_preparing_does_not_hold_back_a_later_start(self):
         tasks.push_control(self.task, tasks.STOP, [])
         frappe.get_doc(tasks.DOCTYPE, self.task).stopping_at = "2026-01-01 00:00:00"
