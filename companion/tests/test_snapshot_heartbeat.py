@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import types
 
+import pytest
+
 from src.companion import master_refresh, worker
 from src.companion.config import CompanionConfig
 
@@ -61,9 +63,9 @@ def test_the_periodic_loop_reports_as_soon_as_the_snapshot_is_ready(monkeypatch)
 A, B = r"\\srv\d$\ACCOUNT\69EXP", r"\\srv\d$\ACCOUNT\70EXP"
 
 
-def _beats(monkeypatch, state, snapshots, request=""):
+def _beats(monkeypatch, state, snapshots, errors=()):
     """依次给几份快照、每份跳一拍心跳 → 每拍报了哪些账套（``None`` = 只说「没变」）。"""
-    sent, left = [], list(snapshots)
+    sent, left, failed = [], list(snapshots), [*errors, *([""] * len(snapshots))]
     row = lambda root: {"root": root, "path": root + r"\TEST", "name": root[-5:], "writable": True, "uid": root}  # noqa: E731
     monkeypatch.setattr(worker, "_adopt_machine_roots", lambda cfg: None)
     monkeypatch.setattr(worker, "_remember_roots", lambda *a: None)
@@ -71,7 +73,7 @@ def _beats(monkeypatch, state, snapshots, request=""):
     monkeypatch.setattr(worker, "_settle_account", lambda *a: None)
     monkeypatch.setattr(worker.projection_refresh, "load_account_sets", lambda *a, **k: None)
     monkeypatch.setattr(worker.projection_refresh, "save_account_sets", lambda *a, **k: None)
-    monkeypatch.setattr(worker.projection_refresh, "collect_endpoint", lambda *a, **k: (left.pop(0), 1.0, ""))
+    monkeypatch.setattr(worker.projection_refresh, "collect_endpoint", lambda *a, **k: (left.pop(0), 1.0, failed.pop(0)))
     cfg = CompanionConfig(paired=True, profile_id="p", express_root=A, authorized_roots=[A, B], account_dir="", kind="express")
     qc = types.SimpleNamespace(health=lambda **report: sent.append(report) or {"ok": True})
     for snapshot in snapshots:
@@ -99,10 +101,33 @@ def test_with_the_last_whole_list_to_stand_on_each_part_is_reported_as_before(mo
     assert [sorted(rows) for rows in listed] == [[A, B], [A, B]]  # 没读到的根沿用上次的，名单不缩水
 
 
-def test_a_reread_asked_on_the_web_is_not_done_while_the_scan_is_half_way(monkeypatch):
-    acks = []
-    real = worker.projection_refresh.heartbeat_ack
+@pytest.mark.parametrize("scope, outcome", [("endpoint", "ready"), ("endpoint", "error"), ("account_set", "ready"), ("account_set", "error")])
+def test_a_read_asked_for_while_the_first_scan_is_half_way_is_answered_when_it_is_whole(monkeypatch, scope, outcome):
+    """D-200 复审（b3-day-2）：扫到一半时应答读取请求（读完某一本、读出错、超时都算应答），半份名单会跟着当整份报出去。先不读、不答，请求留着，
+    扫完那一拍照常答、名单整份报。"""
+    asked, read = {"request_id": "R-1"}, []
+    monkeypatch.setattr(worker.projection_refresh, "command", lambda state: (asked["request_id"], scope, "K" if scope == "account_set" else ""))
+    monkeypatch.setattr(worker.projection_refresh, "clear", lambda state: asked.update(request_id=""))
+    error = "ERR_X" if outcome == "error" else ""
+
+    def account(*_args, **_kwargs):
+        read.append(1)
+        return {"products": []}, [{"code": "1"}], 2.0, error, not error
+
+    monkeypatch.setattr(worker.projection_refresh, "collect_account", account)
+    # 半份之后那一拍没有新快照、整遍扫描报超时（endpoint 的错误只会这样来）
+    listed, sent = _beats(monkeypatch, {}, [{"roots_read": [A], "partial": True}, None, {"roots_read": [A, B]}],
+                          errors=("", error if scope == "endpoint" else ""))
+    assert listed == [None, None, [A, B]]
+    for report in sent[:2]:
+        assert (report["catalog"], report["accounts"], report["account_sets_unchanged"]) == (None, None, True)
+        assert report["master_refresh_request_id"] is None and not report.get("master_refresh_error")
+    assert sent[2]["master_refresh_request_id"] == "R-1" and (sent[2].get("master_refresh_error") or "") == (error if scope == "account_set" else "")
+    assert (len(read), asked["request_id"]) == (1 if scope == "account_set" else 0, "")
+
+
+def test_a_scan_that_fails_outright_is_still_answered(monkeypatch):
+    """一个根都没读到、整遍扫描就失败：照旧答失败，网页不一直等（test_worker_payload_gate 也守着）。"""
     monkeypatch.setattr(worker.projection_refresh, "command", lambda state: ("R-1", "endpoint", ""))
-    monkeypatch.setattr(worker.projection_refresh, "heartbeat_ack", lambda *a, **k: acks.append(k["endpoint_ready"]) or real(*a, **k))
-    listed, _sent = _beats(monkeypatch, {}, [{"roots_read": [A], "partial": True}, {"roots_read": [A, B]}])
-    assert (acks, listed) == ([False, True], [None, [A, B]])
+    _listed, sent = _beats(monkeypatch, {}, [None], errors=("ERR_X",))
+    assert (sent[0]["master_refresh_request_id"], sent[0]["master_refresh_error"]) == ("R-1", "ERR_X")

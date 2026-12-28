@@ -1538,9 +1538,10 @@ def _run_periodic(
                     root = cfg.resolved_express_root()
                     authorized = list(getattr(cfg, "authorized_roots", None) or ())
                 if complete:
+                    state["sets_scanned"] = True
                     state.pop("sets_half", None)
                 elif not state.get("reported_account_sets"):
-                    state["sets_half"] = True  # 没有上次的整份清单打底就先来了半份：扫完之前不当整份报（下面 ``held``）
+                    state["sets_half"] = True  # 没有上次的整份清单打底就先来了半份：扫完之前不当整份报（下面 ``early``）
                 projection_refresh.apply_endpoint_snapshot(
                     state, master, master_version
                 )
@@ -1554,6 +1555,12 @@ def _run_periodic(
             # 2026-09-28 真机复测）。头一次启动、本机也没有清单时账套只报「没变」（下面 ``held``）。
             known_sets = places_scope(cfg, state.get("reported_account_sets") or [])
             known_accts = state.get("reported_accounts")
+            # 一遍都没扫完、又没有上次的整份清单打底（D-200）：服务端按整份收名单，半份报上去，同期两本只剩先扫到的那本，等着账套的单会不问人
+            # 就写进它。扫完之前只说「没变」；这时来的读取请求也先不读、不答（答了要带名单，目录还会被记到所选账套名下），留到扫完那一拍；
+            # 一个根都没读到、整遍扫描就失败的照旧答失败，不让网页一直等
+            early = not state.get("sets_scanned") and (not known_sets or bool(state.get("sets_half")))
+            if early and not (refresh_scope == "endpoint" and refresh_error and not state.get("sets_half")):
+                refresh_request_id = refresh_scope = refresh_account_set = refresh_error = ""
             sets = known_sets or []
             accts = known_accts or []
             # 随心跳上报客户所选账套整组(顶层 4 键·对齐云端契约)。account_set 唯一键 = 账套 PATH。
@@ -1628,9 +1635,8 @@ def _run_periodic(
                 and now - float(state.get("sent_full_at", 0.0) or 0.0) < _FULL_REPORT_S
             )
             # 名单是空的、又说不准是不是真的一份都没有（还没扫完，或有数据根 / 位置所在的服务器不在）：不报空名单，报了服务端会把
-            # 这台电脑原来的账套全删掉（D-107）。没有上次的整份清单打底、又还没扫完过一遍的，扫到一半的名单也不报（D-200）：服务端按整份收，
-            # 同期两本只报上先扫到的那本，等着账套的单会不问人就写进它。网页点了「重新读取」并读完的那一拍照旧整份报（要给它结果）。
-            held = not acknowledged_refresh and not state.get("sets_known") and (not known_sets or bool(state.get("sets_half")))
+            # 这台电脑原来的账套全删掉（D-107）。网页点了「重新读取」并读完的那一拍照旧整份报（要给它结果）。
+            held = not acknowledged_refresh and (early or not known_sets and not state.get("sets_known"))
             # 盯着的账套变了哪几张表（ledger_watch）：随这一拍报，报成功才清掉，失败下一拍再带
             watcher = _ledger_watcher(cfg)
             changes = watcher.take()

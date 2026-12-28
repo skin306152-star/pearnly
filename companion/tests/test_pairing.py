@@ -283,7 +283,7 @@ def test_edit_profile_preserves_authorized_roots_when_unspecified(
 @pytest.mark.parametrize("kind", ["first", "again", "new_key"])
 def test_pairing_reports_before_reading_the_other_roots(tmp_path, monkeypatch, kind):
     """D-200（12-28 真机）：原来逐个读完 18 个数据根才第一次报到，电脑在网页和手机上有一分钟是「离线」。首次接入、断开后重连、换密钥都一样：
-    只报到、说名单没变，别的根一个都不碰；整份名单由取任务线程的心跳报（test_worker_heartbeat_slim 等守着）。"""
+    只报到、说名单没变，别的根一个都不碰；整份名单由取任务线程的心跳报（test_snapshot_heartbeat、test_worker_payload_gate 守着）。"""
     roots = [tmp_path / name for name in ("year-a", "year-b", "year-c")]
     books = [root / "MAIN" for root in roots]
     for book in books:
