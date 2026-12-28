@@ -795,12 +795,19 @@ def _settle(guide: Mapping[str, Any], doc, answers: Dict[str, Any]) -> None:
     _announce(doc)
 
 
-def answer(name: str, given: Mapping[str, Any], version: int | None = None) -> Dict[str, Any]:
-    doc, guide, _now = _checked(name)
+def answer(name: str, given: Mapping[str, Any], version: int | None = None, ledger: str | None = None) -> Dict[str, Any]:
+    """``ledger``：页面看到的那张卡是按哪本账套画的（回包里的 ``ledger``）；卡出来以后对话换了账套的不收，换成此刻的卡（D-201）——开卡时
+    账套还没定的，:func:`_checked` 会补成此刻那一本，单靠失效判不出来。"""
+    doc, guide, now = _checked(name)
     _forget_busy(doc)  # 改了答案：等锁超时时留着的同意键作废（对应的是改之前那一版）
     if doc.status not in OPEN:
         return {**_shown(doc), "outcome": REFUSED}
     if version is not None and int(version) != int(doc.version or 0):
+        return {**_shown(doc), "outcome": CHANGED}
+    if ledger and "ledger" in (guide.get("expires") or ()) and str(ledger) != str(now.get("ledger") or ""):
+        doc.version = int(doc.version or 0) + 1
+        _save(doc)
+        _announce(doc)
         return {**_shown(doc), "outcome": CHANGED}
     if not isinstance(given, Mapping) or (not given and _documents(guide)):
         frappe.throw(_("Invalid request"))
@@ -906,6 +913,7 @@ def _answer_documents(guide: Mapping[str, Any], doc, given: Mapping[str, Any]) -
         refused.update(_refusal({key: value for key, value in dict(found["refused"]).items() if isinstance(value, str)}))
         return {**_shown(doc), "outcome": REFUSED, "refused": refused,
                 **({"errors": found["errors"]} if found.get("errors") else {})}
+    _fill_context(doc, _conversation(doc.session_id))  # 卡上刚答了账套题的：当场记下是哪一本，之后换了才判得出失效（D-201）
     _acted(doc)
     doc.version = int(doc.version or 0) + 1
     _save(doc)

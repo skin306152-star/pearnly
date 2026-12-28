@@ -267,8 +267,8 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
   if (asking && questions.length && !result) {
     return (
       <div data-slot="cc-op-before-ask">
-        <AskCard key={`${answered?.round ?? 0}|${prep?.book ?? ""}`} questions={questions} preselect={false} phase={sent ? "answered" : "ask"} result={sent} busy={action.busy || !prep}
-          failure={notice || action.failure} onSubmit={remember} keep={{ card: `tool:${props.toolCallId}${prep?.book ? `:${prep.book}` : ""}`, version: 0 }} />
+        <AskCard key={`${answered?.round ?? 0}|${prep?.book ?? ""}|${prep?.enteredBook ?? ""}`} questions={questions} preselect={false} phase={sent ? "answered" : "ask"} result={sent} busy={action.busy || !prep}
+          failure={notice || action.failure} onSubmit={remember} keep={{ card: `tool:${props.toolCallId}${prep?.book ? `:${prep.book}|${prep.enteredBook ?? ""}` : ""}`, version: 0 }} />
       </div>
     );
   }

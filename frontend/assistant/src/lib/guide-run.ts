@@ -166,7 +166,7 @@ export type GuideTransport = {
   /** docIds：已有单据交进按单据的引导、从判定卡接着走（对话末尾「需要处理」框里停在未选账套的单，12-05） */
   start: (sessionId: string, business: string, docIds?: readonly string[]) => Promise<GuideView>;
   view: (run: string) => Promise<GuideView>;
-  answer: (run: string, answers: Record<string, unknown>, version?: number) => Promise<GuideView>;
+  answer: (run: string, answers: Record<string, unknown>, version?: number, ledger?: string) => Promise<GuideView>;
   confirm: (run: string, version: number, seen?: string) => Promise<GuideView>;
   /** documents 复核就地改一格（guided-erp 加 guide_edit；回整份 view，改不了带 outcome refused） */
   edit: (run: string, docId: string, field: string, value: string, version: number) => Promise<GuideView>;
@@ -198,8 +198,8 @@ const real: GuideTransport = {
   start: (sessionId, business, docIds) =>
     post<GuideView>("guide_start", { session_id: sessionId, business, ...(docIds?.length ? { doc_ids: JSON.stringify(docIds) } : {}) }),
   view: (run) => get<GuideView>("guide_view", { run_name: run }),
-  answer: (run, answers, version) =>
-    post<GuideView>("guide_answer", { run_name: run, answers: JSON.stringify(answers), ...(version === undefined ? {} : { version }) }),
+  answer: (run, answers, version, ledger) =>
+    post<GuideView>("guide_answer", { run_name: run, answers: JSON.stringify(answers), ...(version === undefined ? {} : { version }), ...(ledger ? { ledger } : {}) }),
   confirm: (run, version, seen) => post<GuideView>("guide_confirm", { run_name: run, version, ...(seen === undefined ? {} : { seen }) }),
   edit: (run, docId, field, value, version) => post<GuideView>("guide_edit", { run_name: run, doc_id: docId, field, value, version }),
   reopen: (run, step, version) => post<GuideView>("guide_reopen", { run_name: run, step, version }),
@@ -223,7 +223,8 @@ export const setGuideTransport = (next: GuideTransport) => { transport = next; }
 
 export const startGuide = (sessionId: string, business: string, docIds?: readonly string[]) => transport.start(sessionId, business, docIds);
 export const viewGuide = (run: string) => transport.view(run);
-export const answerGuide = (run: string, answers: Record<string, unknown>, version?: number) => transport.answer(run, answers, version);
+/** ``ledger``：这张卡是按哪本账套画的；之后换了的服务端不收、回此刻的卡（D-201）。 */
+export const answerGuide = (run: string, answers: Record<string, unknown>, version?: number, ledger?: string) => transport.answer(run, answers, version, ledger);
 export const confirmGuide = (run: string, version: number, seen?: string) => transport.confirm(run, version, seen);
 export const editGuide = (run: string, docId: string, field: string, value: string, version: number) => transport.edit(run, docId, field, value, version);
 export const reopenGuide = (run: string, step: string, version: number) => transport.reopen(run, step, version);

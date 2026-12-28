@@ -242,6 +242,40 @@ class Base(unittest.TestCase):
         return name, self.answer_card(name, [{"key": pay["key"], "value": "credit"}])
 
 
+class BookChangedOnTheWay(Base):
+    """第六轮独立审查（D-201）：开卡时账套还没定的引导，之后换了账套判不出失效，A 本的选择会按 B 本收下。"""
+
+    def opened(self):
+        self.now["ledger"] = ""
+        name = run.start("S1", "purchase")["run"]
+        run.answer(name, {"documents": ["F1"]})
+        self.reading = False
+        return name
+
+    def test_a_card_seen_for_one_book_is_not_taken_for_another(self):
+        name = self.opened()
+        self.now["ledger"] = "A"  # 右栏选了 A：卡按 A 画，记录里还没有
+        self.docs[name].ledger = "A"
+        found = run.view(self.docs[name])   # `view_of` 只在回包里补、不存
+        self.assertEqual(found["ledger"], "A")
+        self.docs[name].ledger = ""
+        self.now["ledger"] = "B"
+        answers = {"answers": [{"key": found["card"]["questions"][0]["key"], "value": "credit"}]}
+        out = run.answer(name, answers, found["version"], found["ledger"])
+        self.assertEqual((out["outcome"], out["ledger"], out["version"]), ("changed", "B", found["version"] + 1))
+        self.assertNotEqual(run.answer(name, answers, out["version"], out["ledger"]).get("outcome"), "changed")  # 按 B 重答：收
+
+    def test_the_book_in_force_when_an_answer_is_taken_is_noted_so_a_later_change_ends_the_run(self):
+        name = self.opened()
+        self.docs[name].ledger = ""
+        self.now["ledger"] = "A"
+        found = run.view(self.docs[name])
+        run.answer(name, {"answers": [{"key": found["card"]["questions"][0]["key"], "value": "credit"}]}, found["version"])
+        self.assertEqual(self.docs[name].ledger, "A")
+        self.now["ledger"] = "B"
+        self.assertEqual(run._stale(run._guide(self.docs[name]), self.docs[name], self.now), "ledger")
+
+
 class Walk(Base):
     def test_failed_reading_comes_to_cc_with_the_reason_the_card_shows(self):
         """12-03 拼车：空白页 PDF 识别失败，卡上有原因、模型看不到，用户问「这个文件怎么了」时只能叫人看卡片或凭文件名猜。

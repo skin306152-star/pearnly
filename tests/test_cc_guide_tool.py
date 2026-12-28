@@ -106,6 +106,28 @@ class Prepare(Fakes):
         self.assertNotIn("pearnly_write_plan) next", result["instruction"])
 
 
+class LedgerMoved(Fakes):
+    def test_answers_to_a_card_drawn_for_another_book_are_not_recorded(self):
+        """第六轮独立审查（D-201）：卡按 A 本出题，换到 B 本再提交，A 本的科目会记进 B 本、照着写。"""
+        given = guide_tool.prepare({"company": "C1", "doc_ids": ["d1"]})["input"]
+        self.assertEqual(given["ledger"], "B1")
+        rows = guide_tool.check(given, [{"key": given["card"]["questions"][0]["key"], "value": "cash"}])
+        LEDGER["view"] = {"current": "B2", "options": []}
+        refused = json.loads(guide_tool.result(given, rows))
+        self.assertEqual((refused["status"], refused["errors"], self.recorded), ("refused", ["ledger_changed"], []))
+        LEDGER["view"] = {"current": "B1", "options": []}
+        self.assertEqual(json.loads(guide_tool.result(given, rows))["status"], "answered")
+        self.assertEqual(len(self.recorded), 1)
+
+    def test_a_card_drawn_before_the_book_was_chosen_is_not_compared(self):
+        LEDGER["view"] = {"current": "", "options": []}
+        given = guide_tool.prepare({"company": "C1", "doc_ids": ["d1"]})["input"]
+        self.assertNotIn("ledger", given)
+        LEDGER["view"] = {"current": "B1", "options": []}
+        rows = guide_tool.check(given, [{"key": given["card"]["questions"][0]["key"], "value": "cash"}])
+        self.assertEqual(json.loads(guide_tool.result(given, rows))["status"], "answered")
+
+
 class ConnectEntry(Fakes):
     """12-05：打字开的卡（pearnly_guide）遇到「没有账套」也带「连接」入口，与引导运行的卡同一处定（`documents.card_for`）。"""
 

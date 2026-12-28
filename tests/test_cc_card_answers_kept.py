@@ -119,14 +119,14 @@ for (const bad of [null, "x", [], {}, { values: 1, decided: {} }]) assert.equal(
     def test_every_card_that_waits_for_answers_is_wired(self):
         read = lambda path: (SRC / path).read_text(encoding="utf-8")  # noqa: E731
         run = read("components/tool-uis/guide-run-card.tsx")
-        self.assertIn("keep={{ card: `guide:${view.run}`, version: view.version }}", run)      # 按单据的题卡
+        self.assertIn("keep={{ card: `guide:${view.run}${bookTail(view)}`, version: view.version }}", run)      # 按单据的题卡
         self.assertIn("saveCard(keepAs, view.version, pack);", run)                             # 按表单的题卡
-        self.assertIn("if (!answering) for (const tail of [\"\", \"+decided\"]) dropCard(`guide:${run.run}${tail}`);", run)
+        self.assertIn("if (!answering) for (const tail of [\"\", \"+decided\", bookTail(view)]) dropCard(`guide:${run.run}${tail}`);", run)
         self.assertIn("saveCard(decidedAs, version, next);", read("components/tool-uis/guide-card.tsx"))
         self.assertIn("keep={part.approval ? { card: `ask:${part.approval.id}`, version: 0 } : undefined}", read("components/tool-uis/ask-card.tsx"))
         self.assertIn('keep={{ card: `pending:${company}:${[...docs].sort().join(",")}`, version: 0 }}', read("components/pending.tsx"))   # 「需要处理」
         # 换了账套是一张新卡：存在本机没交的也接不回来（D-201 第五轮审查：原来再点一次就把 A 本的选择按 B 本收下）
-        self.assertIn('keep={{ card: `tool:${props.toolCallId}${prep?.book ? `:${prep.book}` : ""}`, version: 0 }}', read("components/tool-uis/operator-start.tsx"))
+        self.assertIn('keep={{ card: `tool:${props.toolCallId}${prep?.book ? `:${prep.book}|${prep.enteredBook ?? ""}` : ""}`, version: 0 }}', read("components/tool-uis/operator-start.tsx"))
         self.assertIn('keep={{ card: `tool:${roundKey(props.toolCallId)}${book ? `:${book}` : ""}`, version: 0 }}', read("components/tool-uis/operator-choose.tsx"))
         for path in ("guide-card", "operator-choose", "operator-start"):
             self.assertIn("card: `tool:${", read(f"components/tool-uis/{path}.tsx"), path)

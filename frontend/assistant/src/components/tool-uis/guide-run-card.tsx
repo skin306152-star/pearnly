@@ -207,7 +207,7 @@ const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; fai
       if (!isEmpty(changed) && changed !== item.value) given[item.key] = changed;
     }
     act(async (now) => {
-      const next = await answerGuide(now.run, given, now.version);
+      const next = await answerGuide(now.run, given, now.version, view.ledger);
       if (sessionId && given.period && next.period === given.period) notePeriod(sessionId, next.period);
       return next;
     });
@@ -322,6 +322,9 @@ export const GuideClosed: FC<{ view: GuideView; busy?: boolean; act?: Act }> = (
   );
 };
 
+/** 题卡是按哪本账套画的：换了账套就是一张空的新卡，存在本机没交的也不接回来（开卡时账套没定的，换了不会失效、版本也不变，D-201）。 */
+const bookTail = (view: GuideView | null) => (view?.ledger ? `@${view.ledger}` : "");
+
 /** 按单据的题卡（documents 源的题卡段）：就是第 1 期那张卡（同一组件、同一种答案 [{key, value}]），交给这次引导。代录时卡头
  *  （写入 公司 · 账套 · 电脑）与登录 / 事实行在同一张卡的上半截，题目接在下面（一张卡，不另起一张）。 */
 const DocumentsCard: FC<{ view: GuideView; sessionId: string | null; busy: boolean; failure: string; act: Act }> = ({ view, sessionId, busy, failure, act }) => {
@@ -332,15 +335,15 @@ const DocumentsCard: FC<{ view: GuideView; sessionId: string | null; busy: boole
   // 业务名单独一个框、题目另一个框，看着是两张卡）
   const facts = !!title || !!view.card?.facts || !!view.later;
   const body = (
-    <GuideCardBody key={`${view.run}:${view.version}`} card={guideCardOf({ card: view.card })} company={view.company} session={sessionId ?? ""} phase="ask"
+    <GuideCardBody key={`${view.run}:${view.version}:${view.ledger ?? ""}`} card={guideCardOf({ card: view.card })} company={view.company} session={sessionId ?? ""} phase="ask"
       busy={busy} framed={!facts} failure={view.outcome === "refused" ? refusedText(view) : ""}
       peek={(answers) => peekGuide(view.run, answers, view.version).then((out) => {
         // 判定 / 版本变了：按正常取卡重画（同一次运行取最新的一版），这张不换
         if (out.changed) act((now) => viewGuide(now.run), { quiet: true });
         return out.card?.questions ? guideCardOf({ card: out.card }) : null;
       })}
-      keep={{ card: `guide:${view.run}`, version: view.version }}
-      onSubmit={(answers) => act((now) => answerGuide(now.run, { answers }, now.version))} />
+      keep={{ card: `guide:${view.run}${bookTail(view)}`, version: view.version }}
+      onSubmit={(answers) => act((now) => answerGuide(now.run, { answers }, now.version, view.ledger))} />
   );
   if (facts) {
     // 卡头（代录「写入 公司 · 账套 · 电脑」，直写是业务名）与事实行在同一张卡的上半截，题目接在下面；12-17：原来直写有事实行时
@@ -527,7 +530,7 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
   }, [view, load]);
   // 不在答题了（到了复核、办完、取消、失效）：存在本机的那份删掉
   const answering = !view || (view.status === "asking" && !!view.card);
-  useEffect(() => { if (!answering) for (const tail of ["", "+decided"]) dropCard(`guide:${run.run}${tail}`); }, [answering, run.run]);
+  useEffect(() => { if (!answering) for (const tail of ["", "+decided", bookTail(view)]) dropCard(`guide:${run.run}${tail}`); }, [answering, run.run, view]);
   // 没选公司时开出来的卡（打字说收款）：随即弹「选择公司」，选好这张卡接着走（服务端补进这次引导，不算换卡）；关掉了可点下面的「公司」
   const thread = useAuiState((s) => s.threadListItem.id);
   const unfiled = latest && !!view && OPEN_STEP.has(view.status) && !view.company && companyMissing(sessionId);

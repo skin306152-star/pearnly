@@ -34,6 +34,9 @@ NOTHING_WRITABLE = ("Nothing to ask the user, and none of these documents can be
                     "why. Tell the user that in plain words and do not make a write plan for them.")
 ASK_REFUSED = ("Questions about writing documents (accounts, items, parties, payment, account sets, whether to enter "
                "a document) are asked by the server: call pearnly_guide with the documents instead of ask_user.")
+LEDGER_MOVED = "ledger_changed"
+LEDGER_MOVED_INSTRUCTION = ("The user switched the account set after this card was drawn, so the answers were for another account set and nothing "
+                            "was saved. Call pearnly_guide again for these documents.")
 REFUSED_INSTRUCTION = ("Some answers no longer match Express (a chosen code was removed or changed) and nothing was saved. "
                        "Tell the user briefly and call pearnly_guide again for these documents.")
 GUIDE_WAITING = ("A guide card is waiting for the user. Do not ask anything else now; wait for their answer or their "
@@ -57,6 +60,17 @@ FILES_REFUSED = ("The guide card could not take these files (reason). Tell the u
                  "business is already open with other files, so ask the user to finish or cancel it first.")
 
 
+def _ledger() -> str:
+    """本对话此刻的账套编号；没定、产品没有本对话账套、不在对话里回空串。"""
+    from pearnly_core.assistant import ledger
+
+    session = str((getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id") or "")
+    try:
+        return str((ledger.view(session) or {}).get("current") or "") if session else ""
+    except frappe.DoesNotExistError:
+        return ""
+
+
 def prepare(tool_input) -> Dict[str, Any]:
     """出卡前：模型给的 ``{company, doc_ids, hint?}`` → 要问 ``{"input": 卡}`` / 不用问 ``{"result": 文本}``。
     给 ``files``（对话里用户上传的文件，编号 / 路径 / 文件名，带 ``business``）：开这项业务的单据引导并把文件当场交进去识别
@@ -72,6 +86,7 @@ def prepare(tool_input) -> Dict[str, Any]:
     over = precheck_api.too_many(doc_ids)
     if over:
         return {"result": over}
+    drawn_for = _ledger()  # 出题之前取：途中换了，作答时也判得出
     found, card = documents.card_for(company, doc_ids, session, guided.business_of(session),
                                      str((tool_input or {}).get("hint") or ""))
     if not documents.needs_card(card):
@@ -86,7 +101,7 @@ def prepare(tool_input) -> Dict[str, Any]:
                                       "instruction": NOTHING_TO_ASK if writable else NOTHING_WRITABLE},
                                      ensure_ascii=False, default=str)}
     return {"input": {"company": company, "company_title": found.get("company_title") or "", "doc_ids": doc_ids,
-                      "card": card}}
+                      "card": card, **({"ledger": drawn_for} if drawn_for else {})}}
 
 
 def _check_answers(card: Dict[str, Any], answers) -> List[Dict[str, str]]:
@@ -104,7 +119,10 @@ def check(tool_input, answers) -> List[Dict[str, str]]:
 
 def result(tool_input, rows) -> str:
     """作答（已核过的 ``rows``）：记下（引导口径，`guide.documents.record`），回给模型 ``{status, answered, writable, held}``。
-    产品那边不收（选过的值在 Express 里刚被删 / 改了）：不记，回 ``refused`` 与原因码，模型照实告诉用户、再调 pearnly_guide 重出卡。"""
+    产品那边不收（选过的值在 Express 里刚被删 / 改了）：不记，回 ``refused`` 与原因码，模型照实告诉用户、再调 pearnly_guide 重出卡。
+    出卡以后对话换了账套的同样不记（答案会记进新的那本、照着写，D-201）；出卡时账套还没定的（卡上就有选账套那题）不比。"""
+    if tool_input.get("ledger") and str(tool_input["ledger"]) != _ledger():
+        return json.dumps({"status": "refused", "errors": [LEDGER_MOVED], "instruction": LEDGER_MOVED_INSTRUCTION}, ensure_ascii=False)
     company, doc_ids = str(tool_input.get("company") or ""), list(tool_input.get("doc_ids") or ())
     found = documents.record((tool_input or {}).get("card") or {}, company, doc_ids, rows)
     if found["status"] == "refused":

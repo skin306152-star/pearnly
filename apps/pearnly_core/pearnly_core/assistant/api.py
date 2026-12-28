@@ -140,11 +140,11 @@ def guide_view(run_name):
 
 
 @frappe.whitelist(methods=["POST"])
-def guide_answer(run_name, answers, version=None):
+def guide_answer(run_name, answers, version=None, ledger=None):
     from pearnly_core.assistant.guide import run
 
     given = json.loads(answers) if isinstance(answers, str) else answers
-    return run.answer(str(run_name or ""), given or {}, None if version in (None, "") else frappe.utils.cint(version))
+    return run.answer(str(run_name or ""), given or {}, None if version in (None, "") else frappe.utils.cint(version), str(ledger or "") or None)
 
 
 @frappe.whitelist(methods=["POST"])
