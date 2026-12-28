@@ -289,7 +289,7 @@ def install(progress: Callable[[str, int, int], None] = lambda _stage, _done, _s
             return installed_version() or manifest["version"]
         time.sleep(0.5)
     # 装完服务却起不来：多半是文件被杀毒移走了
-    raise ComponentError("blocked" if not (service_pipe.program_dir() / "OpenUU.exe").exists() else "failed")
+    raise ComponentError("blocked" if not (service_pipe.program_dir() / service_pipe.PROGRAM).exists() else "failed")
 
 
 def uninstall(*, run=_elevated) -> None:

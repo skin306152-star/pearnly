@@ -34,7 +34,7 @@ MinVersion=10.0.19041
 OutputDir={#OutputDir}
 OutputBaseFilename=CC-Remote-Control-{#AppVersion}
 SetupIconFile=..\assets\cc.ico
-UninstallDisplayIcon={app}\OpenUU.exe
+UninstallDisplayIcon={app}\CC-Remote-Control.exe
 UninstallDisplayName=CC Remote Control
 VersionInfoProductName=CC Remote Control
 VersionInfoDescription=CC Remote Control
@@ -55,13 +55,18 @@ Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
 [InstallDelete]
 ; 没装成的不留「已装」的记号；装成了最后一步才写
 Type: files; Name: "{app}\version.json"
+; 1.0.14 及以前的旧文件名（D-202）
+Type: files; Name: "{app}\OpenUU.*"
+Type: files; Name: "{app}\openuu_*.dll"
+Type: files; Name: "{app}\LICENSE-OpenUU.txt"
+Type: files; Name: "{commonpf64}\CC Remote Control Data\Logs\openuu*.log"
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "LICENSE-OpenUU.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "THIRD-PARTY-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [UninstallRun]
-Filename: "{app}\OpenUU.exe"; Parameters: "--uninstall-service"; RunOnceId: "RemoveService"; Flags: runhidden waituntilterminated
+Filename: "{app}\CC-Remote-Control.exe"; Parameters: "--uninstall-service"; RunOnceId: "RemoveService"; Flags: runhidden waituntilterminated
 
 [UninstallDelete]
 Type: files; Name: "{app}\version.json"
@@ -93,29 +98,39 @@ begin
     Log('ALLOWSID is missing or not a SID');
 end;
 
-{ 更新时先停服务，等程序文件放开；最多等 20 秒，还占着就停在这里，不装一半。 }
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  Code, Waited: Integer;
-  Exe: String;
+{ 更新时先停服务，等程序文件放开；最多等 20 秒，还占着就停在这里，不装一半。1.0.14 及以前的主程序叫 OpenUU.exe，也要等它放开才删得掉。 }
+function Released(const Exe: String; var Waited: Integer): Boolean;
 begin
-  Result := '';
-  Exe := ExpandConstant('{app}\OpenUU.exe');
+  Result := True;
   if not FileExists(Exe) then
     Exit;
-  Exec(ExpandConstant('{sys}\sc.exe'), 'stop ' + ServiceName, '', SW_HIDE, ewWaitUntilTerminated, Code);
-  Waited := 0;
   while not RenameFile(Exe, Exe + '.old') do
   begin
     if Waited >= 20000 then
     begin
-      Result := 'CC Remote Control is still running.';
+      Result := False;
       Exit;
     end;
     Sleep(500);
     Waited := Waited + 500;
   end;
   RenameFile(Exe + '.old', Exe);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code, Waited: Integer;
+  Exe, Old: String;
+begin
+  Result := '';
+  Exe := ExpandConstant('{app}\CC-Remote-Control.exe');
+  Old := ExpandConstant('{app}\OpenUU.exe');
+  if not (FileExists(Exe) or FileExists(Old)) then
+    Exit;
+  Exec(ExpandConstant('{sys}\sc.exe'), 'stop ' + ServiceName, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Waited := 0;
+  if not (Released(Exe, Waited) and Released(Old, Waited)) then
+    Result := 'CC Remote Control is still running.';
 end;
 
 procedure Firewall(const Action: String);
@@ -125,7 +140,7 @@ var
 begin
   Rule := 'advfirewall firewall ' + Action + ' rule name="CC Remote Control" dir=in';
   if Action = 'add' then
-    Rule := Rule + ' action=allow protocol=UDP profile=any program="' + ExpandConstant('{app}\OpenUU.exe') + '"';
+    Rule := Rule + ' action=allow protocol=UDP profile=any program="' + ExpandConstant('{app}\CC-Remote-Control.exe') + '"';
   if not Exec(ExpandConstant('{sys}\netsh.exe'), Rule, '', SW_HIDE, ewWaitUntilTerminated, Code) or ((Code <> 0) and (Action = 'add')) then
     Log('Firewall rule not changed: ' + Action);
 end;
@@ -142,7 +157,7 @@ var
 begin
   if CurStep <> ssPostInstall then
     Exit;
-  Failed := not Exec(ExpandConstant('{app}\OpenUU.exe'), '--install-service --allow-user ' + AllowedSid, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0);
+  Failed := not Exec(ExpandConstant('{app}\CC-Remote-Control.exe'), '--install-service --allow-user ' + AllowedSid, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0);
   if Failed then
     Log('The service was not installed')
   else

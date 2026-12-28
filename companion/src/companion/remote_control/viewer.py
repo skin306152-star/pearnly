@@ -33,7 +33,7 @@ from . import component
 
 log = get_logger(__name__)
 
-LIBRARY = "openuu_win_media.dll"
+LIBRARY = "cc_remote_media.dll"
 CARD_SWITCH = "OPENUU_HW_DECODE"
 STOP_SECONDS = 0.25        # 没有东西来时，隔这么久看一眼要不要停
 JOIN_SECONDS = 30.0        # 地址交给页面以后，这么久没连上就作废
@@ -75,7 +75,7 @@ def _without_graphics_card():
 
 
 class Decoder:
-    """``openuu_win_media.dll`` 的解码部分。在哪条线程建就在哪条线程用。"""
+    """``cc_remote_media.dll`` 的解码部分。在哪条线程建就在哪条线程用。"""
 
     def __init__(self, *, soft: bool = False) -> None:
         if sys.platform != "win32":

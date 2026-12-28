@@ -55,8 +55,8 @@ _hidden += [f"src.companion.cloud_link.{name}" for name in (
 _datas_operator += [("cloud_install.ps1", "src/companion/cloud_link")]
 # 远程控制(ADR-030):CC 里看另一台电脑的画面用的解码库(remote_control/viewer.py 在模块旁边找它)与它的许可证
 _hidden += [f"src.companion.remote_control.{name}" for name in ("component", "host", "line", "panel", "seal", "service_pipe", "viewer")]
-_datas_operator += [("native/openuu_win_media.dll", "src/companion/remote_control"),
-                    ("../remote-host/LICENSE-OpenUU.txt", "src/companion/remote_control")]
+_datas_operator += [("native/cc_remote_media.dll", "src/companion/remote_control"),
+                    ("../remote-host/THIRD-PARTY-LICENSE.txt", "src/companion/remote_control")]
 
 a = Analysis(
     ["launcher_companion.py"],

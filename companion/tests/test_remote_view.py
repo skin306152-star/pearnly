@@ -348,14 +348,14 @@ def test_windows_without_media_is_told_before_anything_is_installed():
 def test_the_package_carries_the_registered_library_and_its_licence():
     native = COMPANION / "packaging" / "native"
     body = (native / viewer.LIBRARY).read_bytes()
-    said = (native / "README.md").read_text(encoding="utf-8").split("## openuu_win_media.dll", 1)[1]
+    said = (native / "README.md").read_text(encoding="utf-8").split("## cc_remote_media.dll", 1)[1]
     assert hashlib.sha256(body).hexdigest()[:16] in said and f"{len(body):,}" in said
     for name in ("openuu_media_startup", "openuu_decoder_create", "openuu_decoder_destroy", viewer.CARD_SWITCH,
                  "openuu_decoder_decode_annexb", "openuu_decoder_copy_last_bgra"):
         assert name.encode() + b"\0" in body, name
     spec = (COMPANION / "packaging" / "companion.spec").read_text(encoding="utf-8")
     ast.parse(spec)
-    assert '("native/openuu_win_media.dll", "src/companion/remote_control")' in spec and "LICENSE-OpenUU.txt" in spec
+    assert '("native/cc_remote_media.dll", "src/companion/remote_control")' in spec and "THIRD-PARTY-LICENSE.txt" in spec
     assert viewer.library() == native / viewer.LIBRARY   # 源码运行时
 
 
@@ -429,3 +429,25 @@ def test_software_decoding_is_chosen_before_the_decoder_is_made(monkeypatch):
     monkeypatch.setenv(viewer.CARD_SWITCH, "2")
     viewer.Decoder(soft=True)
     assert seen == ["0", None, "0"] and os.environ[viewer.CARD_SWITCH] == "2"   # 只管那一刻，别处不受影响
+
+
+def test_the_people_never_see_the_name_of_the_project_it_is_built_from():
+    """D-202：组件在电脑上的文件名、安装条目都是自己的名字；主程序的名字几处写的是同一个。"""
+    from src.companion.remote_control import service_pipe
+
+    host = COMPANION / "remote-host"
+    installer = (host / "installer.iss").read_text(encoding="utf-8")
+    changes = (host / "apply.py").read_text(encoding="utf-8")
+    page = (COMPANION.parent / "frontend/assistant/src/lib/remote-link.ts").read_text(encoding="utf-8")
+    name = service_pipe.PROGRAM
+    assert "openuu" not in name.lower() and "openuu" not in viewer.LIBRARY.lower()
+    assert f"<AssemblyName>{name.removesuffix('.exe')}</AssemblyName>" in changes
+    assert f"CC Remote Control\\\\{name}" in page and "OpenUU.exe" not in page
+    # 安装包里只剩清掉旧文件名、等旧主程序放开这几行
+    left = [line.strip() for line in installer.splitlines() if "openuu" in line.lower() and not line.lstrip().startswith((";", "{"))]
+    assert left == ['Type: files; Name: "{app}\\OpenUU.*"', 'Type: files; Name: "{app}\\openuu_*.dll"',
+                    'Type: files; Name: "{app}\\LICENSE-OpenUU.txt"',
+                    'Type: files; Name: "{commonpf64}\\CC Remote Control Data\\Logs\\openuu*.log"',
+                    "Old := ExpandConstant('{app}\\OpenUU.exe');"]
+    said = (host / "THIRD-PARTY-LICENSE.txt").read_text(encoding="utf-8")
+    assert "MIT License" in said and "Copyright (c) 2026 onekb" in said and "OpenUU" in said

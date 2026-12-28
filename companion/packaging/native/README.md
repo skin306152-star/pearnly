@@ -45,10 +45,10 @@ cdx_reindex_runner.exe <APPLY|UNDO> <账套目录> <清单文件> <撤销日志>
 - 上一版(12-04 晚 A层接手5,撞号修复):测试机2 `C:\PearnlyStress\_a5rn` 用同一份 prg(sha256 前缀 `2ebeda8fae52e224`)编译,1,290,156 字节,sha256 前缀 `8a571ccdf568ef49`。新增 `U|表|取号时行数|字段=号`(本单号唯一):⓪预检与②最终持锁段核取号之后别人新追加的行(不含本批追加的),同号(含软删)或这一栏空白(别人正在存)就 conflict=,不写任何东西。
 - 上一版:测试机2 用同一份 prg(sha256 前缀 `6492cac61dfd3373`)编译,1,283,639 字节,sha256 前缀 `ab315c0352e612ae`(12-04 夜两台实测:APPLY 分三段——⓪追加前先按②的锁法试锁并比对一遍(立刻放开;锁不到 / 对不上什么都不写、回 conflict=,不白用单号——实测 Express 卡在报错框时 CC 重试用掉 46 个号);①再追加本单新行(每行在 dbAppend 里锁表头→追加→放,不持任何已有行的锁;以前整批持行锁,跨网络一笔进货持锁 3.4 秒);②最后按「表名+行号」固定顺序逐行试锁本批所有要改的已有行(比对后改 / 增量 / 删除标记),不等待,任一行锁不到就全部放开、退避后整批重试,锁全后逐栏比对,全对上才写、写完即放(短临界区;锁不到 / 撞上撤回①的行、回 conflict= 由 CC 稍后重写),输出持行锁时长 held_us=(②临界区:第一把锁拿到 → 最后一把放开,微秒,QueryPerformanceCounter)、试锁失败重试次数 lock_retries=、①追加段 append_us=、半张单可见时长 half_us=(第一行新行写下 → ②写完放锁)、各追加表表头 / 索引锁占用 hdr=表:行数:追加最长us:追加合计us:提交最长us:提交合计us(表头锁只在每行 dbAppend 里,逐行锁放);撤回时某栏在我们写之后又被别人改过:数量、金额、余额只减回我们那一份,派生栏(清单里栏名带 ~,例 STMAS.UNITPR)与文字 / 日期栏留对方的值(undo_kept=)。此前 12-04 晚:比对后改 / 撤回时数字栏的值为空就按字节写空白;APPLY 加 X 打删除标记 / 撤销取消删除;ROWS 认 FOR .NOT.DELETED() 的标签)。 环境变量 PEARNLY_RUNNER_PAUSE_MS(①②之间停顿)/ PEARNLY_RUNNER_HOLD_MS(②锁全后持锁停顿,制造与 Express 的必然碰撞)只给两台实测用,产品不设。
 
-## openuu_win_media.dll
+## cc_remote_media.dll
 
 CC 里看另一台电脑的画面时解 H.264 用(`src/companion/remote_control/viewer.py`,ADR-030),解码器是 Windows 自带的。与被控组件里的是同一份:
-OpenUU v0.13.0 的 `apps/windows/native/openuu_win_media.cpp`,我们没改,MIT,许可证 `companion/remote-host/LICENSE-OpenUU.txt` 随包带。
+OpenUU v0.13.0 的 `apps/windows/native/openuu_win_media.cpp`,我们没改(只换了文件名),MIT,许可证 `companion/remote-host/THIRD-PARTY-LICENSE.txt` 随包带。
 重编:`companion/remote-host/build.sh <源码> <放哪> media`。
 
 - 当前随包:1,050,624 字节,sha256 前缀 `9ba409304a7851a1`。

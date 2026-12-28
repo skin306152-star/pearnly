@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Optional
 
 PIPE = r"\\.\pipe\Pearnly.RemoteHost.v1"
+PROGRAM = "CC-Remote-Control.exe"   # 组件的主程序（remote-host/apply.py 定；手机页面 lib/remote-link.ts 的锁定、重启也用它）
 COMMANDS = ("get_status", "start_host", "stop_host", "regenerate_pin", "update_config")
 TIMEOUT = 8.0
 OWNERS = ("S-1-5-18", "S-1-5-32-544")   # 系统账号、管理员组（系统账号建的东西默认归管理员组）

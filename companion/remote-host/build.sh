@@ -32,10 +32,10 @@ for step in "$@"; do
       rust 'export CARGO_HOME=/out/.cache/cargo CARGO_TARGET_DIR=/out/.cache/target CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang CC_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang AR_x86_64_pc_windows_gnullvm=llvm-ar
         rustup target add x86_64-pc-windows-gnullvm; cd /src
         cargo rustc --locked -p openuu-core --release --lib --crate-type cdylib --target x86_64-pc-windows-gnullvm
-        cp $CARGO_TARGET_DIR/x86_64-pc-windows-gnullvm/release/openuu_core.dll /out/' ;;
+        cp $CARGO_TARGET_DIR/x86_64-pc-windows-gnullvm/release/openuu_core.dll /out/cc_remote_core.dll' ;;
     media)
       toolchain
-      rust 'x86_64-w64-mingw32-clang++ -O3 -std=c++17 -shared -DUNICODE -D_UNICODE /src/apps/windows/native/openuu_win_media.cpp -o /out/openuu_win_media.dll \
+      rust 'x86_64-w64-mingw32-clang++ -O3 -std=c++17 -shared -DUNICODE -D_UNICODE /src/apps/windows/native/openuu_win_media.cpp -o /out/cc_remote_media.dll \
         -lmfplat -lmf -lmfuuid -ld3d11 -ldxgi -ldwmapi -lgdi32 -luser32 -lole32 -loleaut32 -lstrmiids -lwinmm -luuid -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic' ;;
     marks)
       toolchain
@@ -47,7 +47,7 @@ for step in "$@"; do
       docker run --rm --cpus 3 -m 4g -v "$src":/src -v "$out":/out -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e NUGET_PACKAGES=/out/.cache/nuget "$DOTNET" bash -euc '
         cd /src/apps/windows/OpenUUApp; dotnet publish OpenUUApp.csproj -c Release -r win-x64 --self-contained true -p:EnableWindowsTargeting=true -p:DebugType=none -o /out/app' </dev/null ;;
     package)
-      cp "$out/openuu_core.dll" "$out/openuu_win_media.dll" "$out/clipboard_marks.exe" "$out/app/"
+      cp "$out/cc_remote_core.dll" "$out/cc_remote_media.dll" "$out/clipboard_marks.exe" "$out/app/"
       docker run --rm --platform linux/amd64 --cpus 4 -m 6g -v "$here/..":/work/companion:ro -v "$out":/out "$INNO" /DPublishDir=Z:/out/app /DOutputDir=Z:/out /work/companion/remote-host/installer.iss </dev/null
       python3 - "$out/CC-Remote-Control-$version.exe" "$version" "$out/remote.json" <<'PY'
 import hashlib, json, pathlib, sys

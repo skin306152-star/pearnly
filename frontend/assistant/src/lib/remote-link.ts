@@ -57,7 +57,7 @@ export interface RemoteLink {
 export type Power = "lock" | "sleep" | "restart" | "shutdown";
 /** 经终端那条路跑一次组件自己的命令；做成了它才回这个字。 */
 const POWER_OK = "CC_POWER_OK";
-const powerCommand = (what: Power) => `cmd.exe /d /c "start "" /wait /b "%ProgramFiles%\\CC Remote Control\\OpenUU.exe" --power ${what} && echo ${POWER_OK}"`;
+const powerCommand = (what: Power) => `cmd.exe /d /c "start "" /wait /b "%ProgramFiles%\\CC Remote Control\\CC-Remote-Control.exe" --power ${what} && echo ${POWER_OK}"`;
 
 export type Usage = { link: "direct" | "relay"; relay_kb: number; direct_kb: number; switches: number };
 

@@ -1,7 +1,7 @@
 // Pearnly: is what is on the clipboard marked by the program that copied it as not to be kept anywhere (a password)?
 //   clipboard_marks.exe <clipboard sequence number>   answers with its exit code: 10 no marks, 11 marked, 12 cannot tell
 // A program of its own, started by the remote control service as the signed-in user: Windows does not show a SYSTEM process the
-// formats programs name themselves, and OpenUU.exe asks for administrator rights, so it cannot be started for this (D-196).
+// formats programs name themselves, and CC-Remote-Control.exe asks for administrator rights, so it cannot be started for this (D-196).
 #include <windows.h>
 #include <wchar.h>
 

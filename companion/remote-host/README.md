@@ -1,6 +1,6 @@
 # 远程控制的被控组件
 
-CC 桌面版「远程控制」在电脑上装的那个系统服务（[ADR-030](../../docs/adr/0030-cc-remote-control.md)）。用 OpenUU（<https://github.com/onekb/OpenUU>，MIT，许可证见 [LICENSE-OpenUU.txt](LICENSE-OpenUU.txt)）的 **v0.13.0**（`fa94bb86709c`）加我们的改动自己编译，不用上游现成的安装包，也不连上游作者的任何服务器。
+CC 桌面版「远程控制」在电脑上装的那个系统服务（[ADR-030](../../docs/adr/0030-cc-remote-control.md)）。用 OpenUU（<https://github.com/onekb/OpenUU>，MIT，许可证见 [THIRD-PARTY-LICENSE.txt](THIRD-PARTY-LICENSE.txt)）的 **v0.13.0**（`fa94bb86709c`）加我们的改动自己编译，不用上游现成的安装包，也不连上游作者的任何服务器。
 
 | 文件 | 做什么 |
 | --- | --- |
@@ -23,7 +23,7 @@ companion/remote-host/build.sh <源码> <放哪>
 
 ## 改了哪些
 
-- 服务、管道、数据目录用自己的名字，和用户自己装的 OpenUU 互不相干；没有窗口、托盘、自动更新；
+- 服务、管道、数据目录用自己的名字，和用户自己装的 OpenUU 互不相干；用户看得到的文件名、属性、日志、局域网里的名字都是 CC Remote Control，只有随包的许可证文件里写明来自 OpenUU（MIT 要求保留版权与许可声明）；没有窗口、托盘、自动更新；
 - 平时停着，CC 要开才开；电脑的声音、通知不发到手机；
 - 管道只放开给系统、管理员和安装它的那个用户，这个用户只能发 5 条命令，拒绝从网络来的；每条命令都核是谁发的，名字被别的程序先占了就不听；
 - 配置（连接密码、许可的用户）放在 `Program Files\CC Remote Control Data`，只有系统和管理员读得到，权限设不成就不装；

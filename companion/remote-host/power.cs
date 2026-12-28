@@ -7,7 +7,7 @@ namespace Pearnly;
 
 /// <summary>
 /// Pearnly: lock, sleep, restart and shut down, asked for by the linked phone through its SYSTEM terminal
-/// (<c>OpenUU.exe --power lock|sleep|restart|shutdown</c>). Nothing is forced: Windows asks about unsaved work as usual.
+/// (<c>CC-Remote-Control.exe --power lock|sleep|restart|shutdown</c>). Nothing is forced: Windows asks about unsaved work as usual.
 ///
 /// A restart leaves a <see cref="RestartPass"/>: CC only starts after sign-in, and without it the phone could never type the
 /// Windows password. The folder is writable by SYSTEM and administrators only, so nobody else can leave one.

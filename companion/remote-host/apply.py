@@ -167,6 +167,44 @@ CHANGES = {
         # Windows 的编码器最低收 15 帧：编码器照 15 帧配，只把抓屏放慢
         ("int encoderFps = locked || originalRelay ? Math.Max(15, effFps) : effFps;", "int encoderFps = Math.Max(15, effFps);"),
     ],
+    # ── 用户看得到的名字（D-202）：文件、日志、数据文件夹、局域网里的名字 ──
+    APP + "app.manifest": [('name="ren.onekb.openuu.windows"', 'name="Pearnly.CC.RemoteControl"')],
+    APP + "Shared/OpenUUNativeMethods.cs": [
+        ('CoreDll = "openuu_core"', 'CoreDll = "cc_remote_core"'),
+        ('MediaDll = "openuu_win_media"', 'MediaDll = "cc_remote_media"'),
+    ],
+    APP + "Shared/OpenUUBridge.cs": [
+        ('            name = "OpenUU-PC";', '            name = "CC-PC";'),
+        ('"Failed to create OpenUURuntime (openuu_core.dll)."', '"Failed to start the remote control core (cc_remote_core.dll)."'),
+    ],
+    APP + "Shared/OpenUULogger.cs": [
+        ('"OpenUU", "Logs")', '"CC Remote Control", "Logs")'),
+        ('Path.Combine(baseDir, "openuu.log")', 'Path.Combine(baseDir, "remote-control.log")'),
+        ('Path.Combine(LogDirectoryPath, "openuu.prev.log")', 'Path.Combine(LogDirectoryPath, "remote-control.prev.log")'),
+    ],
+    APP + "Host/MobileViewportCoordinator.cs": [
+        ('dir = Path.Combine(localAppData, "OpenUU");', 'dir = Path.Combine(localAppData, "CC Remote Control");'),
+        ('? Path.Combine(envLocal, "OpenUU")', '? Path.Combine(envLocal, "CC Remote Control")'),
+    ],
+    APP + "Service/OpenUUWindowsService.cs": [
+        ('"Starting OpenUUService SCM dispatcher (Session 0)..."', '"Starting the CC Remote Control service..."'),
+        ('"OpenUUService entered RUNNING state."', '"CC Remote Control service is running."'),
+        ('"OpenUUService stopped cleanly."', '"CC Remote Control service stopped cleanly."'),
+        ('Path.Combine(AppContext.BaseDirectory, "OpenUU.exe")', 'Path.Combine(AppContext.BaseDirectory, "CC-Remote-Control.exe")'),
+    ],
+    # 编译时的版本信息（文件属性）
+    "crates/openuu-core/build.rs": [
+        (r'VALUE "CompanyName", "OpenUU\0"', r'VALUE "CompanyName", "Pearnly\0"'),
+        (r'VALUE "FileDescription", "OpenUU Core Transport Library\0"', r'VALUE "FileDescription", "CC Remote Control\0"'),
+        (r'VALUE "InternalName", "openuu_core.dll\0"', r'VALUE "InternalName", "cc_remote_core.dll\0"'),
+        (r'VALUE "OriginalFilename", "openuu_core.dll\0"', r'VALUE "OriginalFilename", "cc_remote_core.dll\0"'),
+        (r'VALUE "ProductName", "OpenUU\0"', r'VALUE "ProductName", "CC Remote Control\0"'),
+    ],
+    # 开着的时候在局域网里报的名字：网络工具里看得到。只有上游自己的客户端按它找电脑，CC 的网页不用
+    "crates/openuu-core/src/discovery.rs": [
+        ('SERVICE_TYPE: &str = "_openuu._udp.local."', 'SERVICE_TYPE: &str = "_cc-remote._udp.local."'),
+        ('format!("openuu-{}", &device_id', 'format!("cc-remote-{}", &device_id'),
+    ],
     # ── 只当系统服务用：没有自己的窗口、托盘、更新、社区 ──
     APP + "App/Program.cs": [
         ("        var app = new OpenUUApplication();\n        app.InitializeComponent();\n        return app.Run();",
@@ -174,6 +212,11 @@ CHANGES = {
     ],
     # ── 装的时候记下原来的 Ctrl+Alt+Del 策略，卸载时还原 ──
     APP + "Service/WindowsServiceManager.cs": [
+        # 这两样和上游同名时，装我们的会叫用户自己装的 OpenUU 退出、删掉它的开机启动
+        ('StandaloneStartupTaskName = "OpenUUAutoStart"', 'StandaloneStartupTaskName = "CCRemoteControlAutoStart"'),
+        ('UserRunValueName = "OpenUU"', 'UserRunValueName = "CC Remote Control"'),
+        (r'@"Local\OpenUU.TakeoverExit.v1"', r'@"Local\Pearnly.RemoteHost.TakeoverExit.v1"'),
+        ('"Timed out waiting for OpenUUService to enter RUNNING state."', '"Timed out waiting for the CC Remote Control service to run."'),
         ("            int desired = current | 1;\n",
          "            int desired = current | 1;\n"
          "            if (!File.Exists(OpenUUServiceConstants.PreviousSasPolicyPath))\n"
@@ -194,6 +237,7 @@ CHANGES = {
          "                if (!OpenUUServiceConstants.AllowedUsers().Contains(sid))\n                    File.AppendAllLines(OpenUUServiceConstants.AllowedUserPath, new[] { sid.Value });\n            }\n"),
     ],
     APP + "OpenUUApp.csproj": [
+        ("<AssemblyName>OpenUU</AssemblyName>", "<AssemblyName>CC-Remote-Control</AssemblyName>"),
         ("<Company>OpenUU</Company>", "<Company>Pearnly</Company>"),
         ("<Product>OpenUU</Product>", "<Product>CC Remote Control</Product>"),
         ("<Description>OpenUU - 免费开源远程控制与独家单应用无缝窗口工具 (Windows 控制端 &amp; 被控端)</Description>",
