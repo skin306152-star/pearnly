@@ -890,7 +890,7 @@ class PrecheckTargetTests(Base):
         stubs = {name: types.ModuleType(name) for name in (
             "pearnly_erp_portal", "pearnly_erp_portal.access", "pearnly_erp_portal.access.guard",
             "pearnly_erp_portal.express", "pearnly_erp_portal.express.contracts", "pearnly_erp_portal.express.push",
-            "pearnly_erp_portal.express.api", "pearnly_erp_portal.express.facts", "pearnly_erp_portal.express.precheck",
+            "pearnly_erp_portal.express.api", "pearnly_erp_portal.express.facts", "pearnly_erp_portal.express.precheck", "pearnly_erp_portal.express.walk_in",
             "pearnly_erp_portal.masters",
             "pearnly_erp_portal.masters.company", "pearnly_core.cc_desktop", "pearnly_core.cc_desktop.jobs")}
         stubs["pearnly_core.cc_desktop"].__path__ = [str(ROOT / "apps/pearnly_core/pearnly_core/cc_desktop")]  # 纯规则用真的
