@@ -205,18 +205,22 @@ def test_an_undo_after_someone_else_changed_the_row_takes_back_only_our_part(boo
     rec = W.Recorder(book)
     rec.swap("ARTRN", 1, {"AMOUNT": (100.0, 110.0), "NAME": ("ร้าน", "X")})
 
+    reads = []
+
     def express_saves_then_readback_fails(applied):
-        t = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)
-        t.open(dbf.READ_WRITE)
-        with t[0] as fields:
-            fields.AMOUNT = fields.AMOUNT + 7   # Express 在我们写完之后叠加
-        t.close()
+        reads.append(applied)
+        if len(reads) == 1:   # 读回不对会再读一次（shared_write.read_back），Express 只叠加了一次
+            t = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)
+            t.open(dbf.READ_WRITE)
+            with t[0] as fields:
+                fields.AMOUNT = fields.AMOUNT + 7   # Express 在我们写完之后叠加
+            t.close()
         raise ValueError("readback")
 
     with pytest.raises(ValueError):
         W.commit(rec, verify=express_saves_then_readback_fails)
     row = _rows(book)[0][1]
-    assert row["AMOUNT"] == 107.0 and row["NAME"].strip() == "ร้าน"
+    assert len(reads) == 2 and row["AMOUNT"] == 107.0 and row["NAME"].strip() == "ร้าน"
 
 
 def _second_table(book):
