@@ -270,9 +270,13 @@ def full_options(raw, data) -> list:
     """一项能选的全部值（同单据页「选一次」的范围，`api._options`）。走搜索的物料题带着的只是固定的「新建」（:func:`_item`），不当全部。"""
     from pearnly_erp_portal.express import api
 
-    if raw.get("kind") == "item" and raw.get("search"):
+    hinted = set()
+    if raw.get("search") and (raw.get("kind") == "item" or raw.get("missing")):
+        # 走搜索的客户题带着的只是按历史推荐的那一个，也不当全部（D-199）
+        hinted = {row["code"] for row in raw.get("options") or () if row.get("hint")}
         raw = {key: value for key, value in raw.items() if key != "options"}
-    return api._options(raw, data)
+    rows = api._options(raw, data)
+    return [{**row, "hint": True} for row in rows if row["code"] in hinted] + [row for row in rows if row["code"] not in hinted] if hinted else rows
 
 
 def _option(row, note="") -> dict:
@@ -300,6 +304,8 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
             "direction": _direction(doctype, body, raw),
             # 同税号几个对方档（12-14 每批必选）：答案记在这张票自己的键上
             **({"record_subject": raw["record_subject"]} if raw.get("record_subject") else {}),
+            # 没读到客户、散客记到哪：只能选已有的，记答案与弹窗按它不给「新建」（原来小账套会混进「新建」，选了记不成、反复问）
+            **({"existing_only": True} if raw.get("existing_only") else {}),
             # 存货题能选哪些物料（`choices.item_range`）：记答案（:func:`save`）按题上的标记取，漏带就只认库存品（12-23）
             **{mark: True for mark in ("non_stock", choice_rules.SERVICE_ONLY) if kind == "item" and raw.get(mark)},
             **({"context": raw["context"]} if raw.get("context") else {}),  # 哪张票、哪一行、问什么、管多久（提问重做 12-16）

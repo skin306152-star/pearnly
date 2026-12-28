@@ -798,6 +798,17 @@ class Entries(Fixture):
         self.assertIsNone(ask.number({"input": "number", "min": "1"}, "0.5"))
 
 
+class RecommendedByHistory(unittest.TestCase):
+    def test_the_customer_recommended_by_history_is_named_under_the_question_and_not_chosen(self):
+        """D-199：散客记到哪个客户档，按 Express 历史推荐的排第一，题下写明依据；按钮要人点。"""
+        from pearnly_core.write_precheck import line_ask
+
+        question = {"kind": "party", "options": [{"code": "U-1", "name": "Usual", "hint": True}, {"code": "C-1", "name": "A"}]}
+        with mock.patch.object(line_ask, "_say", lambda backend, key, params=None: "WHY" if key == "guide.why.history" else ""):
+            self.assertEqual(line_ask._detail(question, None), "U-1 Usual · WHY")
+            self.assertEqual(line_ask._detail({**question, "options": question["options"][1:]}, None), "")
+
+
 class SiteBackend(unittest.TestCase):
     """站点那一份（``line_backend``）：记答走 ``api.record(guided=True)``；产品拒收（``frappe.throw``）整笔回滚、回原话：记答会提交，保存点那时早没了（D-184）。"""
 

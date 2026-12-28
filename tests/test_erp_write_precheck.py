@@ -437,6 +437,14 @@ class Collect(Precheck):
             self.assertEqual((item["search"], "options" in item), ("customers_only", False))
             codes = [row["code"] for row in self.precheck.full_options(item, data)]
         self.assertEqual((len(codes), codes[-1], C.NEW in codes), (31, "เงินสด", False))
+        # 按历史推荐了一个（D-199）：题上只列它，别的客户照样答得进去（独立审查 12-28：原来只收推荐的那个，等于替人选了）
+        with mock.patch.object(self.precheck.facts, "reported", lambda found: {"reported_customers": rows}):
+            item = self.precheck._item({**raw, "options": C.customer_options(rows, "B-007")}, data, {}, {"direction": "sales"}, self.push.SALES)
+            self.assertEqual(([(row["code"], row["hint"]) for row in item["options"]], item["value"]), ([("B-007", True)], ""))
+            full = self.precheck.full_options(item, data)
+            self.assertEqual((len(full), full[0]["code"], full[0].get("hint"), C.NEW in [row["code"] for row in full]), (31, "B-007", True, False))
+            few = self.precheck._item({**raw, "options": C.customer_options(rows[:3], "B-001")}, data, {}, {"direction": "sales"}, self.push.SALES)
+            self.assertEqual([row["code"] for row in self.precheck.full_options(few, data)], ["B-001", "B-000", "B-002", "เงินสด"])  # 小账套也不混进「新建」
 
     def test_a_service_item_question_searches_service_items_too(self):
         """销售服务行的存货题（12-18「非库存行对不上改出题」，题上带 ``non_stock``）：搜索类型是 ``products_all``，库存品与非库存品

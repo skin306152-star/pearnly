@@ -248,7 +248,10 @@ def _detail(question: Mapping[str, Any], backend) -> str:
     """题下一行（提问重做 12-16）：对方 · 这一行「数量 × 单价」· 管多久，同各入口（`question_context.detail`）。"""
     from pearnly_core.express_rules.push.question_context import detail
 
-    return detail(question.get("context"), str(question.get("kind") or ""), lambda key: _say(backend, key))
+    shown = detail(question.get("context"), str(question.get("kind") or ""), lambda key: _say(backend, key))
+    # 按 Express 历史推荐、不替人选的那一项（``hint``）：按钮上放不下依据，写在题下（D-199）
+    hinted = [" · ".join(filter(None, (option_words(option), _say(backend, "guide.why.history")))) for option in question.get("options") or () if option.get("hint")]
+    return "\n".join(line for line in (shown, *hinted[:1]) if line)
 
 
 def _prompt(question: Mapping[str, Any], backend) -> str:

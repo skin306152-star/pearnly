@@ -32,10 +32,13 @@ _ACCOUNT_FIELDS = frozenset(("acc", "items_account", "stock_acccod"))
 # - ``srv``（对方在本账的服务品税口径历史）：只定准备时要不要问、销项带哪一种，定下的冻结在载荷里。进项没带的：直写由写入端写那一刻
 #   按账本历史自己定，代录按默认钮（权责发生），都不看这里这份
 # - ``ivt``（供应商小票税额抵不抵的历史）：只定准备时要不要问「抵不抵」，答案已算进冻结的分录与税额；对方改名、换税号、换分店照旧停
+# 客户在本账的现销张数（:data:`CASH_SALES`，1.12.78 起报，D-199）：只定准备时散客那一题要不要问、推荐谁，答案已写进载荷；每录一张现销都会变，
+# 桌面版一更新还会多出这一栏。同下，永远不取
 # 物料的单位与换算（12-23 起心跳目录也报，`cc_desktop.wire.report_rules.PRODUCT_UNIT_KEYS`）：只在准备时拿来问「按哪个单位记」，答案已写进
 # 载荷，写入时电脑按当时的主档核。永远不取：取了的话，桌面版一更新、目录多出这几栏，正排着的单就全被判「推送目标已变更」
 UNIT_COLUMNS = frozenset(("unit", "sale_unit", "sale_factor", "purchase_unit", "purchase_factor", "count_unit", "count_factor"))
 COUNTED = {"stock_acc_groups": ("used_by",), "warehouses": ("used",), "supplier": ("srv", "ivt"), "customer": ("srv",)}
+CASH_SALES = "cash"
 
 
 def _text(value) -> str:
@@ -94,6 +97,7 @@ def used_masters(payload: Mapping[str, Any], masters: Mapping[str, Any], *, watc
     for side, key in (("supplier", "reported_suppliers"), ("customer", "reported_customers")):
         block = payload.get(side)
         result[side] = _party(block, _rows(masters, key), watch_new) if isinstance(block, Mapping) else []
+    result["customer"] = [{key: value for key, value in row.items() if key != CASH_SALES} for row in result["customer"]]
     # 存货只按代码（没有代码的按名字找、找不到才新建，写入端挡重复，同对方档）；旧版来领（watch_new）照旧按名字盯
     codes = {_text(item.get("code")) for item in payload.get("items") or []
              if isinstance(item, Mapping) and _text(item.get("code"))}

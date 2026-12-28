@@ -215,11 +215,10 @@ def probe_products(account_dir) -> Tuple[List[Dict[str, str]], int]:
 def probe_customers(account_dir) -> List[Dict[str, str]]:
     """ARMAS → [{code,name,tax_id,branch}]。branch=ORGNUM 归一 5 位(0/空=总店 00000)。
     每家另带 ``srv``:这家在本账套赊销单上的服务品销项税口径串(同 probe_suppliers,11-12 晚);ARTRN 读不了就不带；
-    ``cash``:这家在本账套的现销单张数(12-28 D-199,`service_vat.cash_sales`,同一趟读),没读全就不带。"""
+    ``cash``:这家在本账套的现销单张数(12-28 D-199,`service_vat.cash_column`,同一趟读),没读全就不带。"""
     from . import service_vat
 
     known, read = service_vat.customer_report(account_dir)
-    cash = service_vat.cash_sales(account_dir)
     out: List[Dict[str, str]] = []
     for r in _iter_records(account_dir, "ARMAS"):
         code = _gv(r, "CUSCOD")
@@ -233,10 +232,10 @@ def probe_customers(account_dir) -> List[Dict[str, str]]:
                 "tax_id": _gv(r, "TAXID"),
                 "branch": S.orgnum_to_branch5(_gv(r, "ORGNUM")),
                 **({"srv": known.get(code) or service_vat.NO_HISTORY} if read else {}),
-                **({service_vat.CASH_KEY: str(cash.get(code, 0))} if cash is not None else {}),
             }
         )
-    return out
+    cash = service_vat.cash_column(account_dir, [row["code"] for row in out])
+    return [{**row, service_vat.CASH_KEY: cash[row["code"]]} for row in out] if cash else out
 
 
 def probe_suppliers(account_dir) -> List[Dict[str, str]]:

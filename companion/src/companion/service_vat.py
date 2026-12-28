@@ -80,6 +80,7 @@ _CREDIT = "3"  # 赊购单 / 赊销单（APTRN / ARTRN 的 RECTYP 同为 3）
 _CASH_SALE = "1"  # 现销单（ARTRN，`dbf_schema.SALES_RECTYP`）
 # 随客户主档上报的键：这家在本账套的现销单张数（12-28 D-199，服务端按它推荐「散客记到哪个客户档」）；没有这个键 = 旧版没读，或没读全
 CASH_KEY = "cash"
+CC_SOLD = "\0cc"  # 计数里 CC 自己写的那些归在这一格：不拿来推荐，但说明这本账套有过现销
 PURCHASE = ("APTRN", "SUPCOD")  # 进项：按供应商
 SALES = ("ARTRN", "CUSCOD")  # 销项：按客户（11-12 晚，同一套规则）
 _lock = threading.Lock()
@@ -151,8 +152,8 @@ def _scan(f, start: int, count: int, hlen: int, rlen: int, fields: dict, found: 
                 return rec[off:off + size].decode("cp874", "replace").strip() if size else ""
 
             if cash is not None and get("RECTYP") == _CASH_SALE:
-                if get("DOCSTAT") != "C" and get("USERID").upper() != PEARNLY_USERID:
-                    sold.append((get("DOCNUM"), get(party)))
+                if get("DOCSTAT") != "C":
+                    sold.append((get("DOCNUM"), CC_SOLD if get("USERID").upper() == PEARNLY_USERID else get(party)))
                 continue
             value = get("SRV_VATTYP") if basis_known else ""
             if (value not in VALUES or get("RECTYP") != _CREDIT or get("FLGVAT") not in ("1", "2")
@@ -165,8 +166,8 @@ def _scan(f, start: int, count: int, hlen: int, rlen: int, fields: dict, found: 
         if docnum not in cc:
             found.setdefault(code, set()).add(value)
     for docnum, code in sold:
-        if docnum not in cc:
-            cash[code] = cash.get(code, 0) + 1
+        code = CC_SOLD if docnum in cc else code
+        cash[code] = cash.get(code, 0) + 1
     return seen
 
 
@@ -222,13 +223,23 @@ def customer_report(account_dir) -> Tuple[Dict[str, str], bool]:
 
 @S.purpose("history")
 def cash_sales(account_dir) -> Optional[Dict[str, int]]:
-    """随客户主档上报：``{客户代码: 现销单张数}``（没作废、不是 CC 写的）；ARTRN 不在、没读全回 None（不报，服务端不当成没有现销）。
-    与 :func:`customer_report` 同一趟读、同一份缓存。"""
+    """``{客户代码: 现销单张数}``（没作废；CC 写的归在 :data:`CC_SOLD`）；ARTRN 不在、没读全回 None。与 :func:`customer_report` 同一趟读、
+    同一份缓存。"""
     try:
         _found, cash, whole = _read(account_dir, SALES)
     except Exception:  # noqa: BLE001 — 读坏了就不报这一项
         return None
     return cash if whole else None
+
+
+def cash_column(account_dir, codes: Iterable[str]) -> Dict[str, str]:
+    """随客户主档上报的那一栏：``{客户代码: 现销单张数}``，``codes`` 每家一格；不报时回空表。全是 0 = 这本账套从来没有现销——没读全的、
+    有现销却挂不到这些客户上的（客户码空着、客户档删了、只有 CC 写的）都不报：服务端见到全是 0 会当成确实没有散客档、自动建（D-199）。"""
+    cash = cash_sales(account_dir)
+    if cash is None:
+        return {}
+    column = {code: cash.get(code, 0) for code in codes}
+    return {} if any(cash.values()) and not any(column.values()) else {code: str(count) for code, count in column.items()}
 
 
 def for_purchase(account_dir, *, has_vat: bool, cash: bool, service: bool, supplier_code: str,

@@ -348,6 +348,15 @@ class Referenced(unittest.TestCase):
         renamed = {**after, "reported_products": [{**after["reported_products"][0], "name": "Coffee"}]}
         self.assertNotEqual(used_masters(payload, renamed), used_masters(payload, before))
 
+    def test_a_customer_whose_cash_sales_are_counted_does_not_stop_queued_documents(self):
+        """独立审查 12-28（D-199）：桌面版更新后客户行多出现销张数、之后每录一张现销都会变，正排着的销售单（含旧指纹）照常领；改名照旧停。"""
+        now = self._after("reported_customers", cash="3")
+        for counted in (False, True):
+            for after in (now, self._after("reported_customers", cash="4")):
+                self.assertEqual(used_masters(self.SALE, after, counted=counted), used_masters(self.SALE, self.COUNTS, counted=counted))
+        self.assertTrue(used_masters(self.SALE, now)["customer"])
+        self.assertNotEqual(used_masters(self.SALE, self._after("reported_customers", cash="3", name="Other")), used_masters(self.SALE, self.COUNTS))
+
     def test_a_group_warehouse_or_party_that_really_changed_still_changes_the_basis(self):
         """真该停的照旧停：科目组不合格了 / 改名 / 没了，仓库改名 / 没了，对方改名 / 换税号 / 换分店 / 没了。（账套上报里没有单独的「税口径
         设置」一栏，``srv`` / ``ivt`` 都是历史；人选的口径冻结在载荷里。）"""
