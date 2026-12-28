@@ -10,6 +10,7 @@ CUSTOMERS = [{"code": "BIG C", "name": "บิ๊กซี ซูเปอร์
              {"code": "BIG C -001", "name": "บิ๊กซี (สาขา-พลับพลาไชย)", "tax_id": BIGC, "branch": "00000"},
              {"code": "BIG C -002", "name": "บิ๊กซี (สาขา-ซอยประชุม)", "tax_id": BIGC, "branch": "00000"},
              {"code": "พ003", "name": "พาวเวอร์วัน", "tax_id": "0105562132302", "branch": "00000"}]
+UNSOLD = [{**row, "cash": "0"} for row in CUSTOMERS]  # 电脑报过现销张数、一张都没有（D-199）
 SUPPLIERS = [{"code": "B004", "name": "BANGCHAK GREENNET CO.,LTD.", "tax_id": SUPPLIER, "branch": "00000"}]
 PRODUCTS = [{"code": "น้ำแข็งแพ็ค", "name": "น้ำแข็งแพ็ค", "kind": "stock"},
             {"code": "DM-R22", "name": "DM-น้ำยา R22", "kind": "stock"}]
@@ -886,27 +887,60 @@ class Undecided(unittest.TestCase):
     def test_an_account_set_without_a_cash_customer_gets_the_standard_one_without_asking(self):
         fields = {**self.sold(document_type="receipt"), "walk_in": True}
         ask = lambda config, **kw: self.ask(fields, "sales", config={**CONFIG, **config}, **kw)
-        none = ask({"reported_customers": CUSTOMERS})
+        none = ask({"reported_customers": UNSOLD})
         self.assertEqual((none["needed"], none["applied"]["party"]), ([], "เงินสด"))
         payload = {"direction": "sales", "customer": {"code": "", "name": "ลูกค้าทั่วไป", "tax_id": ""}, "lines": [{"desc": "ลูกค้าทั่วไป"}]}
-        C.apply_to_payload(payload, none["applied"], CUSTOMERS)
+        C.apply_to_payload(payload, none["applied"], UNSOLD)
         self.assertEqual((payload["customer"]["code"], payload["customer"]["name"], payload["lines"][0]["desc"]), ("เงินสด",) * 3)  # 建的是标准那一个
-        kept = ask({"reported_customers": CUSTOMERS}, remembered={"party": {C.walk_in_subject(): "พ003"}})
+        kept = ask({"reported_customers": UNSOLD}, remembered={"party": {C.walk_in_subject(): "พ003"}})
         self.assertEqual((kept["needed"], kept["applied"]["party"]), ([], "พ003"))  # 以前答过的照答的
         # 不能当成「没有」的：客户表没读回（等）、没报全（问）、只有名称像的（问）
         self.assertTrue(self.ask(fields, "sales", config={})["needed"][0]["unread"])
-        for config in ({"reported_customers": CUSTOMERS, "reported_catalog_incomplete": ["customers"]},
-                       {"reported_customers": CUSTOMERS, "reported_customers_unsure": True},
-                       *({"reported_customers": [*CUSTOMERS, {"code": "G-2", "name": name}]} for name in (
+        for config in ({"reported_customers": UNSOLD, "reported_catalog_incomplete": ["customers"]},
+                       {"reported_customers": UNSOLD, "reported_customers_unsure": True},
+                       *({"reported_customers": [*UNSOLD, {"code": "G-2", "name": name}]} for name in (
                            "เงินสดหน้าร้าน", "ลูกค้าปลีก", "ลูกค้าจร", "ลูกค้าหน้าร้าน", "Walk-in", "Cash - counter", "ลูกค้า เงิน สด 2"))):
             found = ask(config)
             self.assertEqual((kinds(found), "party" in found["applied"]), (["party"], False), config)
         # 排队时客户表还没读到、写着「เงินสด」的单，电脑来领时同一个判法
-        for config, settled in (({"reported_customers": CUSTOMERS}, True), ({"reported_customers": CUSTOMERS, "reported_catalog_incomplete": ["customers"]}, False),
+        for config, settled in (({"reported_customers": UNSOLD}, True), ({"reported_customers": UNSOLD, "reported_catalog_incomplete": ["customers"]}, False),
                                 ({"reported_customers": [{"code": "K-1", "name": "ขายสด"}]}, False), ({"reported_customers": [{"code": "เงินสด", "name": "x"}]}, True)):
             self.assertEqual(C.walk_in_settled(config), settled, config)
         # 没读到客户的完整税票照旧问，不自动记散客
-        self.assertEqual(kinds(self.ask(self.sold(), "sales", config={**CONFIG, "reported_customers": CUSTOMERS}))[0], "party")
+        self.assertEqual(kinds(self.ask(self.sold(), "sales", config={**CONFIG, "reported_customers": UNSOLD}))[0], "party")
+
+    def test_no_walk_in_customer_is_only_certain_when_everything_says_so(self):
+        """用户 12-28「拿不准就问一次，按历史推荐」：五条缺一条就问；旧版 CC 没报现销张数也问、不推荐。"""
+        receipt = {**self.sold(document_type="receipt"), "walk_in": True}
+        row = lambda code, cash="0", name="", tax="": {"code": code, "name": name or "Somchai " + code, "tax_id": tax, **({} if cash is None else {"cash": cash})}  # noqa: E731
+        ask = lambda rows, **more: self.ask(receipt, "sales", config={**CONFIG, "reported_customers": rows, **more})  # noqa: E731
+        party = lambda found: next((item for item in found["needed"] if item["kind"] == "party"), None)  # noqa: E731
+        few = [row("C-1"), row("C-2"), {"code": "C-3", "name": "刚由回执带回"}]
+        self.assertEqual((party(ask(few)), ask(few)["applied"]["party"]), (None, "เงินสด"))
+        many = [row(f"C-{index:02d}") for index in range(C.FEW_CUSTOMERS + 1)]
+        self.assertIsNone(party(ask(many[:-1])))
+        for rows, more in ((many, {}), ([row("C-1", None)], {}), ([], {}), (few, {"reported_catalog_incomplete": ["customers"]}),
+                           (few, {"reported_customers_unsure": True}), ([*few, row("G-2", name="ลูกค้าหน้าร้าน")], {})):
+            asked = party(ask(rows, **more))
+            self.assertIsNotNone(asked, (rows[:2], more))
+            self.assertFalse([option for option in asked["options"] if option.get("hint")])
+            self.assertFalse(C.walk_in_settled({"reported_customers": rows, **more}))
+        # 有人记过现销：问，记得最多的那个排第一、只标推荐，题上没有默认值
+        asked = party(ask([row("C-1", "3"), row("C-2", "40"), row("C-3", "900", tax="0105546015062"), row("C-4")]))
+        self.assertEqual([(option["code"], option.get("hint")) for option in asked["options"]],
+                         [("C-2", True), ("C-1", None), ("C-3", None), ("C-4", None), ("เงินสด", None)])
+        self.assertEqual(asked["current"], "")
+        for rows in ([row("C-1", "3"), row("C-2", "3")], [row("C-3", "9", tax="0105546015062")], [row("C-1", "x")], []):
+            self.assertEqual(C.usual_walk_in(rows), "", rows)
+        # 几个名称明确的：推荐现销最多的那个；收银日汇总照旧（D-54）：一个都没有就建、不看这几条，要问的不推荐
+        two = [row("K-1", "2", "ขายสด"), row("K-2", "8", "ลูกค้าเงินสด")]
+        self.assertEqual([option["code"] for option in party(ask(two))["options"]][:2], ["K-2", "K-1"])
+        day = {"document_type": "simplified_tax_invoice", "posting_payment_manual": "cash", "walk_in": C.POS_DAY}
+        asked = party(self.ask(day, "sales", config={**CONFIG, "reported_customers": two}))
+        self.assertFalse([option for option in asked["options"] if option.get("hint")])
+        # 完整税票没读到客户：问的是这张票的客户，不推荐
+        asked = party(self.ask(self.sold(), "sales", config={**CONFIG, "reported_customers": [row("C-1", "5")]}))
+        self.assertFalse([option for option in asked["options"] if option.get("hint")])
 
     def test_the_cash_customers_to_choose_from(self):
         row = lambda code, name: {"code": code, "name": name}

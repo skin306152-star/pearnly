@@ -219,7 +219,7 @@ def _snapshot(question: Mapping[str, Any], item: Mapping[str, Any], backend) -> 
     if not pick.listable(len(options)) and not question.get("search") and not question.get("free"):
         # 选项超过 12 个（12-14 同税号几个对方档起；12-18 推广到所有选项题，原来 13–20 个列编号、超过 20 个截断）：不列候选，
         # 按钮只留推荐项（占名额，同 ``line_ui.pick``），打的字在这一题的全部候选里匹配（编码、名称），不跳网页、不截断
-        fixed = [options[0]] if raw and raw[0].get("recommended") else []
+        fixed = [options[0]] if raw and (raw[0].get("recommended") or raw[0].get("hint")) else []
         return {"key": question["key"], "kind": question.get("kind") or "", "subject": str(item.get("subject") or ""), "title": title,
                 "label": "" if label == title else label, "docs": list(question.get("docs") or ()), "search": CANDIDATES,
                 "free": False, "options": fixed, "detail": _detail(question, backend), "prompt": _prompt(question, backend),

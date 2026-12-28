@@ -94,7 +94,8 @@ NEW_MASTER_PRODUCT_KEYS = PRODUCT_KEYS + ("negallow",) + PRODUCT_UNIT_KEYS
 
 # srv：这家客户在本账套赊销单上的服务品销项税口径串（CC 桌面版 11-12 起随客户档报，`companion/service_vat.customer_report`；
 # "0" = 读过、没有历史）。12-18 前这里漏了它，销项口径判定（`express_rules.push.choices._sales_service_vat`）一直拿不到历史
-CUSTOMER_KEYS = ("code", "name", "tax_id", "kind", "branch", "srv")
+# cash：这家在本账套的现销单张数（1.12.78 起报，12-28 D-199）：散客记到哪个客户档按它推荐（`express_rules.push.choices`）；没这个键 = 旧版没读或没读全
+CUSTOMER_KEYS = ("code", "name", "tax_id", "kind", "branch", "srv", "cash")
 
 # 供应商档（APMAS）与部门（ISTAB 50）：复核时让会计选一次（2026-09-28 Express 压测，小助手 1.3 起上报）。
 # srv：这家供应商在本账套赊购单上的服务品进项税口径串（CC 桌面版 1.13 起报，`express_rules.push.service_vat`）；

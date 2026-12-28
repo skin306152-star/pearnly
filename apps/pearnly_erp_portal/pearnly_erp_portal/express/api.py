@@ -160,7 +160,8 @@ def _options(item, data):
                  "name": str(row.get("name") or (_(ENTRY_NAMES[row["code"]]) if row.get("entry") else "")),
                  **({"branch": row["branch"]} if row.get("branch") else {}),
                  **({"entry": row["entry"]} if row.get("entry") else {}),
-                 **({"note": row["note"]} if row.get("note") else {})} for row in options]
+                 **({"note": row["note"]} if row.get("note") else {}),
+                 **({"hint": True} if row.get("hint") else {})} for row in options]
         if item["kind"] == "party" and not item.get("existing_only"):
             rows.append({"code": choice_rules.NEW, "name": ""})
         return rows

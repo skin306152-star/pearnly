@@ -2267,6 +2267,11 @@ class ServiceVatBasis(unittest.TestCase):
         self.assertIn("customer_report", (COMPANION / "catalog_probe.py").read_text(encoding="utf-8"))
         self.assertIn("customer_report", (COMPANION / "express_masters.py").read_text(encoding="utf-8"))
         self.assertIn("srv", module_constants(WIRE / "report_rules.py")["CUSTOMER_KEYS"])
+        # 现销单张数（12-28 D-199）：两处上报都带、净化时留下，共用规则读的是同一个键；旧版不带照收
+        self.assertIn(copy["CASH_KEY"], module_constants(WIRE / "report_rules.py")["CUSTOMER_KEYS"])
+        self.assertEqual(copy["CASH_KEY"], module_constants(RULES / "choices.py")["CASH_SALES_KEY"])
+        for path in ("catalog_probe.py", "express_masters.py"):
+            self.assertIn("service_vat.CASH_KEY", (COMPANION / path).read_text(encoding="utf-8"))
 
 
 

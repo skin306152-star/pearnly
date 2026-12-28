@@ -77,11 +77,14 @@ def basis(*, has_vat: bool, cash: bool, service: bool, supplier: str = "", book:
 # ── 读历史 ──────────────────────────────────────────────────────────────────
 _FIELDS = ("RECTYP", "SUPCOD", "CUSCOD", "FLGVAT", "SRV_VATTYP", "DOCSTAT", "USERID", "DOCNUM")
 _CREDIT = "3"  # 赊购单 / 赊销单（APTRN / ARTRN 的 RECTYP 同为 3）
+_CASH_SALE = "1"  # 现销单（ARTRN，`dbf_schema.SALES_RECTYP`）
+# 随客户主档上报的键：这家在本账套的现销单张数（12-28 D-199，服务端按它推荐「散客记到哪个客户档」）；没有这个键 = 旧版没读，或没读全
+CASH_KEY = "cash"
 PURCHASE = ("APTRN", "SUPCOD")  # 进项：按供应商
 SALES = ("ARTRN", "CUSCOD")  # 销项：按客户（11-12 晚，同一套规则）
 _lock = threading.Lock()
-# 表的路径 → (表头签名, 已读行数, {对方: {口径}})
-_cache: Dict[str, Tuple[tuple, int, Dict[str, set]]] = {}
+# 表的路径 → (表头签名, 已读行数, {对方: {口径}}, {客户: 现销单张数})；进项那张表的末项恒空
+_cache: Dict[str, Tuple[tuple, int, Dict[str, set], Dict[str, int]]] = {}
 
 
 def _table(account_dir, name: str = "APTRN") -> Optional[Path]:
@@ -129,12 +132,15 @@ def blocks(f, start: int, count: int, hlen: int, rlen: int):
 
 
 def _scan(f, start: int, count: int, hlen: int, rlen: int, fields: dict, found: Dict[str, set], ours=lambda _docnums: set(),
-          party: str = "SUPCOD") -> None:
-    """把 ``start`` 之后的历史行并进 ``found``。``ours(单号集合)``：其中 CC 写的（11-07 起看凭证头的机器标记），只对读到的候选单问一次。"""
-    if "SRV_VATTYP" not in fields or party not in fields:
-        return
-    pending = []
+          party: str = "SUPCOD", cash: Optional[Dict[str, int]] = None) -> int:
+    """把 ``start`` 之后的历史行并进 ``found``，回读到了几行。``ours(单号集合)``：其中 CC 写的（11-07 起看凭证头的机器标记），只对读到的
+    候选单问一次。``cash``（销项）：同一趟数每家的现销单张数。"""
+    basis_known = "SRV_VATTYP" in fields
+    if party not in fields or not (basis_known or cash is not None):
+        return count - start
+    pending, sold, seen = [], [], 0
     for data in blocks(f, start, count, hlen, rlen):
+        seen += len(data) // rlen
         for base in range(0, len(data) - rlen + 1, rlen):
             rec = data[base:base + rlen]
             if rec[:1] == b"*":
@@ -144,43 +150,58 @@ def _scan(f, start: int, count: int, hlen: int, rlen: int, fields: dict, found: 
                 off, size = fields.get(name, (0, 0))
                 return rec[off:off + size].decode("cp874", "replace").strip() if size else ""
 
-            value = get("SRV_VATTYP")
+            if cash is not None and get("RECTYP") == _CASH_SALE:
+                if get("DOCSTAT") != "C" and get("USERID").upper() != PEARNLY_USERID:
+                    sold.append((get("DOCNUM"), get(party)))
+                continue
+            value = get("SRV_VATTYP") if basis_known else ""
             if (value not in VALUES or get("RECTYP") != _CREDIT or get("FLGVAT") not in ("1", "2")
                     or get("DOCSTAT") == "C" or get("USERID").upper() == PEARNLY_USERID):
                 continue
             pending.append((get("DOCNUM"), get(party), value))
-    cc = ours({docnum for docnum, _code, _value in pending}) if pending else set()
+    asked = {docnum for docnum, _code, _value in pending} | {docnum for docnum, _code in sold}
+    cc = ours(asked) if asked else set()
     for docnum, code, value in pending:
         if docnum not in cc:
             found.setdefault(code, set()).add(value)
+    for docnum, code in sold:
+        if docnum not in cc:
+            cash[code] = cash.get(code, 0) + 1
+    return seen
 
 
 @S.purpose("history")   # 历史口径：首次整读、之后只读新增行（ADR-029 登记用途）
 def history(account_dir, side: Tuple[str, str] = PURCHASE) -> Dict[str, str]:
     """{对方代码: 口径串}（只含有历史的）。``side``：:data:`PURCHASE`（APTRN 赊购单，按供应商）或 :data:`SALES`（ARTRN 赊销单，
     按客户）。表不在、读不了回 {}（当作整本没有历史）。"""
+    try:
+        return {code: verdict(values) for code, values in _read(account_dir, side)[0].items()}
+    except (OSError, struct.error, IndexError):
+        return {}
+
+
+def _read(account_dir, side: Tuple[str, str]) -> Tuple[Dict[str, set], Dict[str, int], bool]:
+    """→ ``({对方: {口径}}, {客户: 现销单张数}, 现销读全了没有)``；读不了照抛。"""
     table, party = side
     path = _table(account_dir, table)
     if path is None:
-        return {}
+        return {}, {}, False
     key = str(path)
-    try:
-        with S.open_raw(path) as f:
-            head = f.read(32)
-            signature, count, hlen, rlen, fields = _layout(head, f)
-            with _lock:
-                cached = _cache.get(key)
-            if cached and cached[0] == signature and cached[1] <= count:
-                start, found = cached[1], {code: set(values) for code, values in cached[2].items()}
-            else:
-                start, found = 0, {}
-            # CC 写的单不算历史：旧版单头录入人记 PEARNLY，11-07 起看凭证头的机器标记（只问新读到的候选单，``writer_id.cc_written``）
-            _scan(f, start, count, hlen, rlen, fields, found, lambda docnums: writer_id.cc_written(account_dir, docnums), party)
-    except (OSError, struct.error, IndexError):
-        return {}
+    with S.open_raw(path) as f:
+        head = f.read(32)
+        signature, count, hlen, rlen, fields = _layout(head, f)
+        with _lock:
+            cached = _cache.get(key)
+        if cached and cached[0] == signature and cached[1] <= count:
+            start, found, cash = cached[1], {code: set(values) for code, values in cached[2].items()}, dict(cached[3])
+        else:
+            start, found, cash = 0, {}, {}
+        # CC 写的单不算历史：旧版单头录入人记 PEARNLY，11-07 起看凭证头的机器标记（只问新读到的候选单，``writer_id.cc_written``）
+        seen = _scan(f, start, count, hlen, rlen, fields, found, lambda docnums: writer_id.cc_written(account_dir, docnums), party,
+                     cash if side == SALES else None)
     with _lock:
-        _cache[key] = (signature, count, found)
-    return {code: verdict(values) for code, values in found.items()}
+        _cache[key] = (signature, start + seen, found, cash)  # 没读满的下次接着读
+    return found, cash, start + seen == count and {"RECTYP", party} <= set(fields)
 
 
 def supplier_report(account_dir, side: Tuple[str, str] = PURCHASE) -> Tuple[Dict[str, str], bool]:
@@ -197,6 +218,17 @@ def supplier_report(account_dir, side: Tuple[str, str] = PURCHASE) -> Tuple[Dict
 def customer_report(account_dir) -> Tuple[Dict[str, str], bool]:
     """随客户主档上报：这家在本账套赊销单上的服务品销项税口径串（ARTRN.SRV_VATTYP 出现过的 1 / 2 并集；"0" = 没有历史）。"""
     return supplier_report(account_dir, SALES)
+
+
+@S.purpose("history")
+def cash_sales(account_dir) -> Optional[Dict[str, int]]:
+    """随客户主档上报：``{客户代码: 现销单张数}``（没作废、不是 CC 写的）；ARTRN 不在、没读全回 None（不报，服务端不当成没有现销）。
+    与 :func:`customer_report` 同一趟读、同一份缓存。"""
+    try:
+        _found, cash, whole = _read(account_dir, SALES)
+    except Exception:  # noqa: BLE001 — 读坏了就不报这一项
+        return None
+    return cash if whole else None
 
 
 def for_purchase(account_dir, *, has_vat: bool, cash: bool, service: bool, supplier_code: str,

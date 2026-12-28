@@ -51,7 +51,7 @@ path = facts._path(key); backup = path + ".flow-{tag}"
 if os.path.exists(path): os.replace(path, backup)
 CASH = {{"code": "CASH-1", "name": "เงินสด", "tax_id": "", "branch": ""}}
 def book(*extra):
-    facts.save(key, {{"version": 2, "customers": [{{"code": "C-UD", "name": "Flow undecided", "tax_id": {TAX!r}, "branch": "00000"}}, *extra],
+    facts.save(key, {{"version": 2, "customers": [{{"code": "C-UD", "name": "Flow undecided", "tax_id": {TAX!r}, "branch": "00000", "cash": "0"}}, *extra],
         "suppliers": [{{"code": "S-UD", "name": "Flow undecided", "tax_id": {TAX!r}, "branch": "00000"}}], "departments": [], "products": [],
         "facts": {{"accounts": [{{"code": c, "name": c, "type": c[0]}} for c in ("11-01-01-00", "11-02-01-00", "11-04-01-00", "41-01-00-00",
                        "11-03-01-00", "21-04-01-00", "51-03-00-00", "21-01-01-00", "11-06-01-00")],
@@ -175,14 +175,25 @@ frappe.db.commit()
 # 一个现金客户都没有：不问，写「เงินสด」（电脑端没有就建）
 forget(); book(); z = receive("sales", document_type="receipt", **NONE); out["no_cash_customer"] = [asked(z), submit("sales", z)]
 z = receive("sales", **NONE); say(z, party="@any", payment="credit"); out["no_cash_customer"] += [submit("sales", z)]
+# 拿不准有没有（用户 12-28）：以前的现销记在一个普通客户上 → 问一次，它排第一、只标推荐；旧版 CC 没报现销张数 → 问、不推荐
+hinted = lambda i: [i.get("value") or "", [[r["code"], bool(r.get("hint")), bool(r.get("note"))] for r in i.get("options") or []][:1]]
+out["unsure"] = []
+for extra in ({{"cash": "12"}}, {{}}):
+    forget(); book({{"code": "U-1", "name": "Usual", "tax_id": "", "branch": "", **extra}})
+    if not extra: facts.save(key, {{**facts.load(key), "customers": [{{k: v for k, v in row.items() if k != "cash"}} for row in facts.load(key)["customers"]]}})
+    n = receive("sales", document_type="receipt", **NONE); say(n, payment="cash"); made = submit("sales", n); doc_id = precheck.doc_id_of(DT["sales"], made["name"])
+    found = [i for i in card.items_of(card.merge(precheck.check(company, [doc_id])["documents"])) if i["kind"] == "party"]
+    out["unsure"].append([made.get("party"), [hinted(i) for i in found]])
+    precheck.remember(company, {{doc_id: [{{"kind": "party", "subject": found[0]["subject"], "value": "U-1", "label": ""}}]}}); frappe.db.commit()
+    out["unsure"][-1].append(job("sales", made["name"]).get("party"))
 # 客户很多、只有一个名称像现金客户的：题走搜索，排最前，搜得到标准的现金客户、没有「新建」；经真的作答接口记下，照它写
-forget(); book(*[{{"code": "B-%03d" % i, "name": "Big %d" % i, "tax_id": "", "branch": ""}} for i in range(30)], {{"code": "Z-1", "name": "เงินสดหน้าร้าน", "tax_id": "", "branch": ""}})
+forget(); book(*[{{"code": "B-%03d" % i, "name": "Big %d" % i, "tax_id": "", "branch": "", "cash": "5" if i == 7 else "0"}} for i in range(30)], {{"code": "Z-1", "name": "เงินสดหน้าร้าน", "tax_id": "", "branch": ""}})
 w = receive("sales", document_type="receipt", **NONE); say(w, payment="cash"); wide = submit("sales", w); doc_id = precheck.doc_id_of(DT["sales"], wide["name"])
 party = next((i for i in card.items_of(card.merge(precheck.check(company, [doc_id])["documents"])) if i["kind"] == "party"), {{}})
 rows = precheck.search(company, doc_id, party.get("search") or "parties", "เงินสด", 0, 20)["options"]
 allrows = precheck.search(company, doc_id, party.get("search") or "parties", "", 0, 50)["options"]
 precheck.remember(company, {{doc_id: [{{"kind": "party", "subject": party.get("subject"), "value": "เงินสด", "label": ""}}]}}); frappe.db.commit()
-out["wide"] = [party.get("search"), sorted(r["code"] for r in rows), [r["code"] for r in allrows][:1], "__new__" in [r["code"] for r in allrows], job("sales", wide["name"])]
+out["wide"] = [party.get("search"), sorted(r["code"] for r in rows), [r["code"] for r in allrows][:1], "__new__" in [r["code"] for r in allrows], job("sales", wide["name"]), hinted(party)]
 forget(); book(CASH)
 # 只读到税号、没读到名字：认得出的照挂，认不出的问
 out["tax_only"] = [asked(receive("sales", buyer_name="")), asked(receive("sales", buyer_name="", buyer_tax_id="0105546015062"))]
@@ -309,7 +320,9 @@ def judge(params, results, camera_code=None):
          and same(p["no_cash_customer"][2], party="เงินสด", payment="credit")},
         {"case": "客户很多、只有名称像的：不排最前，搜得到标准的现金客户、没有「新建」，答了照它写", "seen": p["wide"],
          "ok": p["wide"][0] == "customers_only" and p["wide"][1] == sorted(["Z-1", "เงินสด"]) and p["wide"][2] == ["B-000"] and p["wide"][3] is False
-         and p["wide"][4].get("party") == "เงินสด"},
+         and p["wide"][4].get("party") == "เงินสด" and p["wide"][5] == ["", [["B-007", True, True]]]},
+        {"case": "拿不准有没有现金客户：问一次，现销最多的排第一、只标推荐不选中；没有历史只问；答了照写", "seen": p["unsure"],
+         "ok": [row[1:] for row in p["unsure"]] == [[[["", [["U-1", True, True]]]], "U-1"], [[["", [["C-UD", False, False]]]], "U-1"]]},
         {"case": "只读到客户税号：认得出的不问，认不出的问客户", "seen": p["tax_only"],
          "ok": not [r for r in p["tax_only"][0] if r[0] == "party"] and ["party", "", ""] in p["tax_only"][1]},
     ]

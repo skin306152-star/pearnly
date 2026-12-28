@@ -176,7 +176,7 @@ const ChoiceRows: FC<{
         data-slot="cc-guide-option" data-code={option.code} data-file-name={files ? option.name : undefined} onChange={() => onToggle(option.code)}>
         <span className="flex flex-wrap items-center gap-(--cc-space-8)">
           <span className="cc-askq-label">{optionName(option)}</span>
-          {!multi && recommended === option.code && <Badge variant="secondary">{guide.recommended}</Badge>}
+          {!multi && (recommended === option.code || option.hint) && <Badge variant="secondary">{guide.recommended}</Badge>}
         </span>
         {option.note && <QuestionnaireChoiceDescription className="cc-askq-desc">{option.note}</QuestionnaireChoiceDescription>}
       </QuestionnaireChoice>
@@ -184,7 +184,7 @@ const ChoiceRows: FC<{
   </QuestionnaireChoices>
 );
 
-export type ChoiceItem = { code: string; name?: string; note?: string; amount?: string; max?: string };
+export type ChoiceItem = { code: string; name?: string; note?: string; amount?: string; max?: string; hint?: boolean };
 export type SearchFn = (txt: string, start: number) => Promise<{ options: ChoiceItem[]; more: boolean }>;
 
 /** 选项来源：题目自带的一页；带 search 的打字后去服务端搜（一页一页取，「显示更多」接着取）。选中过的记住名字（搜别的字时仍显示在最上面）。

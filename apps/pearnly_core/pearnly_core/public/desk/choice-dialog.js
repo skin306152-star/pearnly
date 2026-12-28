@@ -76,6 +76,8 @@
 			const values = waits_for(needed, item).map(value_at);
 			return !values.length || (values.every(Boolean) && (!item.when.value || values.includes(item.when.value)));
 		},
+		/** 按 Express 历史推荐的那一项（``hint``，不预选）：名称后面写明依据，沿用引导卡那一句。 */
+		why: row => (row.hint ? __("guide.why.history") : ""),
 		/** 选项多的题（服务端只给了 ``choice_token``，`write_precheck/choice_pages.py`）：原生 Autocomplete，打字到服务端按页取。
 		 * ``label(row)``：产品给一项的说法；``renew()``：重新取一次要选的题（令牌过期、缓存被清时自己接着搜，人看不到）。
 		 * 没有令牌的回 null，照旧用产品自己的字段。 */

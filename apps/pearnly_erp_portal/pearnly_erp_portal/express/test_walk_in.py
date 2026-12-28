@@ -61,7 +61,7 @@ class WalkIn(Base):
     def test_a_customer_table_with_unreadable_rows_is_not_taken_as_having_no_cash_customer(self):
         """读回资料的真形状（`masters._land` 把 meta 存在 read_meta 里）：有读坏的行时不自动用 เงินสด。"""
         for meta, sure in (({}, True), ({"bad_rows": {"STMAS": 3}}, True), ({"bad_rows": {"ARMAS": 1}}, False)):
-            config = facts._reported({"customers": [{"code": "C-1", "name": "Somchai"}], facts.READ_META: meta})
+            config = facts._reported({"customers": [{"code": "C-1", "name": "Somchai", "cash": "0"}], facts.READ_META: meta})
             self.assertEqual(rules._no_walk_in(config, []), sure, meta)
 
     def test_walk_in_stays_when_something_else_could_be_meant_or_there_are_too_many(self):

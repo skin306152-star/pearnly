@@ -283,7 +283,9 @@ def _service_vat_customers(customers: list, folder: Path) -> list:
     known, read = service_vat.customer_report(folder)
     if not read:
         return customers
-    return [{**row, "srv": known.get(row["code"]) or service_vat.NO_HISTORY} for row in customers]
+    cash = service_vat.cash_sales(folder)  # 现销单张数（D-199），同一趟读
+    return [{**row, "srv": known.get(row["code"]) or service_vat.NO_HISTORY,
+             **({service_vat.CASH_KEY: str(cash.get(row["code"], 0))} if cash is not None else {})} for row in customers]
 
 
 def _service_vat(suppliers: list, folder: Path) -> list:

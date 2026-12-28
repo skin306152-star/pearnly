@@ -56,6 +56,7 @@ def paged(needed, scope, guard) -> list:
             saved.add(token)
         frappe.cache.set_value(slot, token, expires_in_sec=TTL)
         first = [item.get("current"), (item.get("preselect") or {}).get("value"),
+                 *(row.get("code") for row in rows if row.get("hint")),  # 按 Express 历史推荐、不预选的（散客记到哪个客户档，D-199）
                  *(row.get("code") for row in item.get("suggested") or () if isinstance(row, dict))]
         by_code = {str(row.get("code") or ""): row for row in body}
         shown = [by_code[code] for code in dict.fromkeys(str(code) for code in first if code) if code in by_code]

@@ -278,6 +278,7 @@
     真删了的照样消失（`account_probe.Unread`、`projection_refresh.with_unread`）。
   - 接上站点先报到、不等账套读完：原来配对时把全部数据根逐个读一遍才第一次报到，账套多的电脑约一分钟在网页和手机上是「离线」；账套名单由随后的
     心跳报（`docs/work/2026-12-28-pair-first-report.md`，D-200）。
+  - 客户表每家带现销单张数 `cash`（没作废、不是 CC 写的；没读全不带）：服务端按它推荐散客记到哪个客户档（`docs/work/2026-12-28-walk-in-one-step.md`）。
   - 目录上报读全：商品、客户、供应商、科目、仓库、部门不再有行数上限，另带 `catalog.truncated`、`accounts_truncated`；三张主档合计 24 MB 为止。
     在用的仓与记账方式改看库存卡最近 10 万行。
   - 新建供应商 / 客户：邮编写进 `ZIPCOD`，地址按真表栏宽分三栏（供应商第三栏 20）；放不下的在回执 `notes.address_cut` 说明，两产品显示在写成结果里。

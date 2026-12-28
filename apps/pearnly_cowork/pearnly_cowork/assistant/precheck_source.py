@@ -474,7 +474,9 @@ def _options(item, shared) -> list:
                                       shared.get("accounts") if kind in ("account", "receipt") else []) or []
     # ``entry``：选它还要填一个数（单位题「填换算」，12-24 D-80）：引导卡出一格数字，LINE 请人打数字
     return [{"code": str(row.get("code") or ""), "name": str(row.get("name") or ""),
-             **({"entry": dict(row["entry"])} if isinstance(row.get("entry"), dict) else {})} for row in options if isinstance(row, dict)]
+             **({"entry": dict(row["entry"])} if isinstance(row.get("entry"), dict) else {}),
+             # 按 Express 历史推荐：只标「推荐」、不选中（散客记到哪个客户档，D-199）
+             **({"hint": True, "note": str(_(preselect.NOTE_HISTORY))} if row.get("hint") else {})} for row in options if isinstance(row, dict)]
 
 
 def _policy_item(kind) -> dict:
@@ -618,6 +620,8 @@ def choice_items(view, fields, direction) -> list:
             # 大列表（科目表、存货）：只给预选值与名称，其余经 `search` 服务端分页取
             entry["search"] = choice_rules.item_range(item) if item["kind"] == "item" else SEARCH_OF[item["kind"]]
             entry["value_label"] = next((row["name"] for row in rows if row["code"] == value), "") or _special_label(value)
+            if item["kind"] == "party" and any(row.get("hint") for row in rows):
+                entry["options"] = [row for row in rows if row.get("hint")]  # 走搜索的也直接列出推荐的那一个
             if item["kind"] == "item":
                 # 「新建存货」「记费用」是固定可点的选项（同 LINE 按行追问的按钮，12-04）：大存货表也直接列出，「选已有」走搜索
                 fixed = list({row["code"]: row for row in rows if row["code"] in (NEW, EXPENSE)}.values())

@@ -6,7 +6,7 @@ import { get, post } from "@/lib/frappe";
 import { listSessionFiles, uploadFile } from "@/lib/managed-agents/api";
 import { type AmountRow, amountsProblem, rowsToSend, signedSumMinor, splitProblem, fromMinor, valueOk } from "@/lib/guide-inputs";
 
-export type GuideOption = { code: string; name?: string; note?: string; amount?: string; max?: string; kind?: string; free?: boolean };
+export type GuideOption = { code: string; name?: string; note?: string; amount?: string; max?: string; kind?: string; free?: boolean; /** 历史推荐：只标「推荐」、不选中 */ hint?: boolean };
 /** 子题（N1a 输入 questions、N1b 结果里的追问）：输入只在 SUB_INPUTS 里；title 服务端已翻好。 */
 export type GuideSubInput = "choice" | "multi" | "number" | "text" | "date" | "month" | "time" | "photo";
 export type GuideSub = {

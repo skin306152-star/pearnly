@@ -283,6 +283,8 @@ def _option(row, note="") -> dict:
         out["entry"] = dict(row["entry"])
     if row.get("note"):
         out["note"] = str(row["note"])  # 题里自带的说明（单位成本是每什么单位的），不翻译
+    if row.get("hint"):
+        out.update(hint=True, note=_(preselect.NOTE_HISTORY))  # 按 Express 历史推荐：只标「推荐」、不选中（散客记到哪个客户档，D-199）
     if note:
         out["note"] = _(note)
     return out
@@ -313,7 +315,10 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
         # 同税号几个对方档的那一题只在这几个候选里选（不走整张对方表搜索，12-14）；存货题按能选的范围搜
         item["search"] = choice_rules.item_range(raw) if kind == "item" else CUSTOMERS_ONLY if raw.get("missing") else SEARCH[kind]
         if raw.get("missing"):
-            item["missing"] = True  # 记答时按整份客户表核（`api._options`）：题上不带选项
+            item["missing"] = True  # 记答时按整份客户表核（`api._options`）：题上只带按历史推荐的那一个
+            hinted = [_option(row) for row in rows if row.get("hint")]
+            if hinted:
+                item["options"] = hinted
         if kind == "item":
             # 「新建」固定列出、已有的走搜索（同 Cowork `precheck_source.choice_items`）：题面写着「或新建」，LINE 打字搜不到它（12-23）
             item["options"] = [_option(row) for row in rows if row["code"] == choice_rules.NEW]

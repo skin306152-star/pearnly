@@ -59,3 +59,32 @@ def test_purchases_and_sales_histories_do_not_mix(acct):
     _sales(acct, ("S001", "2"))
     assert service_vat.history(acct) == {}  # 进项历史只读 APTRN
     assert service_vat.customer_report(acct)[0] == {"S001": "2"}
+
+
+def test_each_customer_carries_how_many_cash_sales_people_booked_on_it(acct):
+    """12-28 D-199：散客记到哪个客户档，服务端按这本账套的现销单张数推荐。赊销、作废的、CC 写的不算；两处上报带同一个数。"""
+    from companion import express_masters
+
+    _customers(acct, "C1", "C2", "C7")
+    _sales(acct, ("C1", "1", "1", "2", "ACC", "N"), ("C1", "-", "1", "0", "ACC", "N"), ("C2", "1"),
+           ("C2", "1", "1", "2", "ACC", "C"), ("C2", "1", "1", "2", S.PEARNLY_USERID, "N"))
+    assert service_vat.cash_sales(acct) == {"C1": 2}
+    assert {row["code"]: row["cash"] for row in catalog_probe.probe_customers(acct)} == {"C1": "2", "C2": "0", "C7": "0"}
+    rows = express_masters._service_vat_customers([{"code": "C1"}, {"code": "C2"}], acct)
+    assert [row["cash"] for row in rows] == ["2", "0"]
+    _sales(acct, ("C7", "1", "1", "2", "ACC", "N"))  # 新录的只读新增那几行，张数接着加
+    assert service_vat.cash_sales(acct) == {"C1": 2, "C7": 1}
+    assert service_vat.customer_report(acct)[0] == {"C2": "1"}  # 口径串不受影响
+
+
+def test_cash_sales_that_could_not_be_read_whole_are_not_reported_as_none(acct, monkeypatch):
+    _customers(acct, "C1")
+    _sales(acct, ("C1", "1", "1", "2", "ACC", "N"), ("C1", "1", "1", "2", "ACC", "N"))
+    whole = service_vat.blocks
+    monkeypatch.setattr(service_vat, "blocks", lambda f, start, count, hlen, rlen: whole(f, start, min(count, start + 1), hlen, rlen))
+    assert service_vat.cash_sales(acct) is None  # 网络盘短读：少一截不报
+    monkeypatch.undo()
+    assert service_vat.cash_sales(acct) == {"C1": 2}  # 下次接着读，不重复数
+    service_vat._cache.clear()
+    (acct / "ARTRN.DBF").rename(acct / "ARTRN.OLD")
+    assert service_vat.cash_sales(acct) is None

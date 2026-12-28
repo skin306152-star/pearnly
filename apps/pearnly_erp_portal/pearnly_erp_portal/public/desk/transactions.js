@@ -258,7 +258,7 @@
 		const kind = EXPRESS_KINDS[item.kind];
 		const label = option => option.entry ? option.name : EXPRESS_OPTIONS[option.code] ? __(EXPRESS_OPTIONS[option.code])
 			: item.kind === "account_set" ? option.name || option.code  // 账套的编码是内部键，只显示名称与位置（名称空时才露编码）
-			: [option.code, option.name === option.code ? "" : option.name, option.branch].filter(Boolean).join(" · ");
+			: [option.code, option.name === option.code ? "" : option.name, option.branch, p.choice_dialog.why(option)].filter(Boolean).join(" · ");
 		// 选项多（科目表、整张对方档表、物料）到服务端按页搜，少的用普通下拉
 		return [{fieldname: `pick_${index}`, reqd: 1,
 			// MR.ERP 的导入菜单 / 主档默认值：同类几项一起问时，标题用这一项自己的名字（ซื้อ (สินค้า)、บัญชีเจ้าหนี้…），

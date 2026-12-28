@@ -419,6 +419,8 @@ _WALK_IN_HINTS = ("เงินสด", "ขายสด", "ลูกค้า�
 # 名称里带这些字（去空白标点、不看大小写）的，可能是账套里自己叫法的散客档（「ลูกค้าหน้าร้าน」「Cash - counter」）：只用来判「一个都没有」，
 # 有一个就不自动新建、照旧问一次；不当成散客档，也不影响原来就定得下来的（三审 12-28）
 _MAYBE_WALK_IN = ("เงินสด", "ขายสด", "ลูกค้าทั่วไป", "ลูกค้าปลีก", "ขายปลีก", "รายย่อย", "ลูกค้าจร", "ขาจร", "หน้าร้าน", "walkin", "cash")
+CASH_SALES_KEY = "cash"  # 客户表每行带的现销单张数（CC 桌面版 `service_vat.CASH_KEY`，12-28 D-199）；没有这个键 = 没读过
+FEW_CUSTOMERS = 20  # 客户多过这么多还一个散客档都认不出：多半是叫法认不出来，不算确实没有（= 卡片一次列得完的条数 `write_precheck.contracts.SMALL_LIST`）
 WALK_IN = "walkin"  # 「散客记到哪个客户档」归类键的第 2 段（``sales|walkin|账套``）
 POS_DAY = "pos_day"  # ``fields["walk_in"]`` 的值：收银日汇总（D-54）；普通散客是 True
 
@@ -453,12 +455,28 @@ def walk_in_records(config) -> Tuple[List[str], bool]:
 
 
 def _no_walk_in(config, found, day=False) -> bool:
-    """这本账套确实一个散客档都没有：照标准新建「เงินสด」，不问人（用户 12-28，取代 12-23 的「没有就问一次」；电脑端建之前按编码、按现金客户
-    的名称再认一遍）。客户表没报全的、有名称沾边的（:data:`_MAYBE_WALK_IN`）不算——照旧问；收银日汇总原来就不看这两条。"""
+    """这本账套确实一个散客档都没有：照标准新建「เงินสด」，不问人（电脑端建之前按编码、按现金客户的名称再认一遍）。用户 12-28「拿不准就问一次」：
+    要全都满足才算——客户表读全、不空、没有读坏的行；电脑报了现销张数，而且没有任何客户记过现销（记过，就是以前记在某个档上）；没有名称
+    沾边的（:data:`_MAYBE_WALK_IN`）；客户不多（:data:`FEW_CUSTOMERS`）。收银日汇总照旧，一个都没有就建（D-54）。"""
     if found or day:
         return not found
-    return not incomplete(config, "reported_customers") and not (config or {}).get("reported_customers_unsure") and not any(
-        _plain(word) in _plain(row.get("name")) for row in _rows((config or {}).get("reported_customers")) for word in _MAYBE_WALK_IN)
+    rows = _rows((config or {}).get("reported_customers"))
+    if not rows or len(rows) > FEW_CUSTOMERS or incomplete(config, "reported_customers") or (config or {}).get("reported_customers_unsure"):
+        return False
+    return any(CASH_SALES_KEY in row for row in rows) and not any(_cash_sales(row) for row in rows) and not any(
+        _plain(word) in _plain(row.get("name")) for row in rows for word in _MAYBE_WALK_IN)
+
+
+def _cash_sales(row) -> int:
+    value = str(row.get(CASH_SALES_KEY) or "")
+    return int(value) if value.isdecimal() else 0
+
+
+def usual_walk_in(rows) -> str:
+    """散客以往记到哪个客户档：现销单最多、档上没有登记税号的那一个（用户 12-28「按历史推荐」）。登记了税号的是具体一家，现销再多也不推荐；
+    并列、没有现销、旧版没报张数的回空——只问不推荐。只用来排在前面标「推荐」，不替人选。"""
+    sold = sorted(((_cash_sales(row), str(row["code"])) for row in rows if not digits(row.get("tax_id")).strip("0")), reverse=True)
+    return sold[0][1] if sold and sold[0][0] and (len(sold) == 1 or sold[1][0] < sold[0][0]) else ""
 
 
 def walk_in_settled(config, day=False) -> bool:
@@ -508,12 +526,14 @@ def cash_customer_missing(rows) -> bool:
     return not any(str(row.get("code") or "").strip() == WALK_IN_CODE or _plain(row.get("name")) in cash for row in rows)
 
 
-def customer_options(rows) -> List[Dict[str, Any]]:
+def customer_options(rows, usual="") -> List[Dict[str, Any]]:
     """整份客户表作选项；账套里没有现金客户这一档时末尾补上它（选了由 CC 桌面版认账套自己的现金客户，没有就建）。要人定的那几个名称明确的现金
-    客户排最前（用户 12-28）；只是名称像的留在原来的位置（复审：排最前容易把一家真公司点成散客）。"""
+    客户排最前（用户 12-28）；只是名称像的留在原来的位置（复审：排最前容易把一家真公司点成散客）。``usual``：按历史推荐的那个
+    （:func:`usual_walk_in`）排第一，``hint`` = 只标「推荐」、不选中。"""
     first = {row["code"] for row in walk_in_choices({"reported_customers": rows})}
     options = [{"code": row["code"], "name": row.get("name") or "", "branch": branch5(row.get("branch"))}
                for row in sorted(rows, key=lambda row: (row.get("code") not in first, str(row.get("code") or "")))]
+    options = [{**row, "hint": True} for row in options if row["code"] == usual] + [row for row in options if row["code"] != usual]
     if cash_customer_missing(rows):
         options.append({"code": WALK_IN_CODE, "name": WALK_IN_CODE, "branch": "00000"})
     return options
@@ -521,7 +541,7 @@ def customer_options(rows) -> List[Dict[str, Any]]:
 
 def _walk_in_customer(config, remembered, applied, needed, book, name="", day=False) -> None:
     """散客记到这本账套的哪个客户档（两个产品一样，主会话 12-23；``fields["walk_in"]`` 由产品标）：怎么认见 :func:`walk_in_records`；有几个、说不准的问一次、按这本账套记住。
-    一个都没有：照标准新建「เงินสด」（:func:`_no_walk_in`，用户 12-28）；别的占位客户（原来 ERP 写的「Unknown buyer」「ลูกค้าทั่วไป」）照旧不建。
+    确实一个都没有：照标准新建「เงินสด」（:func:`_no_walk_in`，用户 12-28）；要问的按历史推荐一个（:func:`usual_walk_in`）；别的占位客户（原来 ERP 写的「Unknown buyer」「ลูกค้าทั่วไป」）照旧不建。
     ``day`` = 收银日汇总（D-54）：定下来的编码由服务端给，电脑端照用、不再自己猜。"""
     subject = walk_in_subject(book)
     raw = config.get("reported_customers")
@@ -537,7 +557,7 @@ def _walk_in_customer(config, remembered, applied, needed, book, name="", day=Fa
         return
     if day and raw is not None and not known:
         return
-    needed.append({"kind": "party", "subject": subject, "label": "", "options": [] if raw is None else customer_options(rows),
+    needed.append({"kind": "party", "subject": subject, "label": "", "options": [] if raw is None else customer_options(rows, "" if day else usual_walk_in(rows)),
                    "current": "", "missing": True, "existing_only": True, **({"unread": True} if raw is None else {}), **({"day": True} if day else {})})
 
 
@@ -2198,7 +2218,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["conditional", "DEPARTMENT_NONE", "WALK_IN_CODE", "cash_customer_missing", "customer_missing", "customer_options", "named_walk_in", "picked_walk_in", "walk_in_choices", "walk_in_sale", "walk_in_settled", "walk_in_subject", "walk_in_records", "WALK_IN", "CASH_CUSTOMER_NAMES", "POS_DAY", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "current_subject", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "kept_tax", "same_entity_possible", "several_party_question",
+__all__ = ["conditional", "DEPARTMENT_NONE", "WALK_IN_CODE", "cash_customer_missing", "customer_missing", "customer_options", "named_walk_in", "picked_walk_in", "walk_in_choices", "usual_walk_in", "walk_in_sale", "walk_in_settled", "walk_in_subject", "walk_in_records", "WALK_IN", "CASH_CUSTOMER_NAMES", "POS_DAY", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "current_subject", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "kept_tax", "same_entity_possible", "several_party_question",
            "EXPENSE", "ITEMS_ALL", "ITEMS_SERVICE", "ITEMS_STOCK", "KINDS", "SERVICE_ONLY", "item_norm", "item_range", "items_in", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "UNIT", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "answer_subject", "party_subject", "party_unread", "resolve", "service_vat_subject", "task_fixed", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

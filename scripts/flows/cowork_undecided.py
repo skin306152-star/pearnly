@@ -77,7 +77,7 @@ def prepare(lab, manifest):
     out = lab.python(site, _mine(CLEANUP + BASE) + HELP + f"""
 row = frappe.get_doc("Cowork ERP Connection", conn["name"])
 def book(*cash):
-    pool.put_facts(row, "flowud", {{"reported_customers": [{{"code": "C-1", "name": "Flow client", "tax_id": {CLIENT!r}, "branch": "00000"}}, *cash],
+    pool.put_facts(row, "flowud", {{"reported_customers": [{{"code": "C-1", "name": "Flow client", "tax_id": {CLIENT!r}, "branch": "00000", "cash": "0"}}, *cash],
         "reported_suppliers": [], "reported_products": [], "reported_departments": [],
         "reported_accounts": [{{"code": c, "name": c}} for c in ("A", "V", "P", "S", "O", "R", "5300")]}}, device="lab", routine=False,
         now=frappe.utils.now_datetime())
@@ -139,6 +139,12 @@ say(e, "party", rules.WALK_IN_CODE); out["sell_cash_customer"] = push(e)
 w = ticket("sales", {{**empty, "document_type": "receipt"}})
 out["walk_in_asked"] = kinds(asked(w))
 out["walk_in"] = [push(w), *[push(ticket("sales", {{**empty, "document_type": kind}}), fixed={{}}, unattended=True) for kind in ("receipt", "simplified_tax_invoice")]]
+# 拿不准有没有（用户 12-28）：以前的现销记在一个普通客户上 → 问一次，它排第一、只标推荐，没人在场不替人写；答了照写
+book({{"code": "U-1", "name": "Usual", "tax_id": "", "branch": "", "cash": "12"}})
+u = ticket("sales", {{**empty, "document_type": "receipt"}}); q = [item for item in asked(u) if item["kind"] == "party"]
+out["unsure"] = [[[r["code"], bool(r.get("hint"))] for r in q[0]["options"]] if q else [], (q[0].get("preselect") or {{}}).get("value", "") if q else None,
+    push(ticket("sales", {{**empty, "document_type": "receipt"}}), fixed={{}}, unattended=True)]
+say(u, "party", "U-1"); out["unsure"].append(push(u)); frappe.db.delete("Cowork Express Choice", {{"connection": conn["name"], "kind": "party"}})
 # 有几个现金客户：没读到客户的税票上排在最前，点普通客户只管这一张；点一个现金客户就完成并按账套记住，之后的收据照它写、不问
 book({{"code": "K-1", "name": "ขายสด", "tax_id": "", "branch": ""}}, {{"code": "K-2", "name": "ลูกค้าเงินสด", "tax_id": "", "branch": ""}})
 sold, receipt = [ticket("sales", {{**empty, **credit}}) for _ in range(3)], lambda: ticket("sales", {{**empty, "document_type": "receipt"}})
@@ -293,6 +299,8 @@ def judge(params, results, camera_code=None):
          "ok": p["walk_in_asked"] == [] and len(p["walk_in"]) == 3 and all(same(row, payment="cash", party="เงินสด") for row in p["walk_in"])},
         {"case": "有几个现金客户：缺客户的税票上排最前（搜索也是），没人在场的收据停下", "seen": p["several"],
          "ok": p["several"]["offered"] == [["K-1", "K-2"]] and p["several"]["searched"] == ["K-1", "K-2"] and p["several"]["receipt"] == {"stop": "choice_needed:party"}},
+        {"case": "拿不准有没有现金客户：问一次，现销最多的排第一、只标推荐不选中；没人在场不替人写；答了照写", "seen": p["unsure"],
+         "ok": p["unsure"][:2] == [[["U-1", True], ["C-1", False], ["เงินสด", False]], ""] and p["unsure"][2] == {"stop": "choice_needed:party"} and same(p["unsure"][3], party="U-1", payment="cash")},
         {"case": "点普通客户只管这一张，收据照旧要问；点一个现金客户就完成并记住，之后的收据照它写、不问，没读到客户的税票照旧每张问", "seen": p["several"],
          "ok": same(p["several"]["customer"], party="C-1") and p["several"]["still"] == [["party", ""]] and same(p["several"]["cash"], party="K-2", payment="credit")
          and p["several"]["next"][0] == [] and same(p["several"]["next"][1], party="K-2", payment="cash") and p["several"]["again"] == [["party", ""]]},
