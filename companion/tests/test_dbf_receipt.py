@@ -782,3 +782,36 @@ def test_a_receipt_that_collided_and_was_undone_still_schedules_a_repair(acct, m
     res = _write(acct, _payload())
     assert not res.ok and res.error_code == R.ERR_WAITING_LOCK
     assert calls == [(acct, {"GLJNLIT": 7}, {})]
+
+
+@pytest.mark.parametrize("closes_after, right, ok", [(5, True, True), (5, False, False), (10 ** 6, True, None)],
+                         ids=["lets go", "lets go but wrong", "never lets go"])
+def test_a_receipt_express_holds_right_after_the_write_is_never_half_undone(acct, monkeypatch, closes_after, right, ok):
+    """刚写完人就按了重算（12-28 真机，采购那条路）：等 Express 放开再读回；真不对才撤干净；一直不放就整张留着、转人工。拿掉就红。"""
+    from companion import express_busy, shared_write as W
+
+    before, titles, waited, looks = _live(acct), [], [0], []
+    monkeypatch.setattr(express_busy, "PROBE", lambda: list(titles))
+    monkeypatch.setattr(W.time, "sleep", lambda seconds: (waited.__setitem__(0, waited[0] + seconds), titles.clear() if waited[0] >= closes_after else None))
+    monkeypatch.setattr(W.time, "monotonic", lambda: float(waited[0]))
+    real = R._verify
+
+    def verify(*args, **kw):
+        looks.append(waited[0])
+        if len(looks) == 1:
+            titles.append("Express Accounting - คำนวณยอดสะสม")
+        if titles or not right:
+            raise R._WriteError("the receipt cannot be found by its index", "READBACK_VERIFY_FAILED")
+        return real(*args, **kw)
+
+    monkeypatch.setattr(R, "_verify", verify)
+    res = _write(acct, _payload())
+    if ok:
+        assert res.ok and looks == [0, 5]
+    elif ok is False:
+        assert res.error_code == "READBACK_VERIFY_FAILED" and _live(acct) == before
+    else:
+        assert not res.ok and res.error_code == "WRITE_UNDO_INCOMPLETE" and looks == [0]
+        monkeypatch.setattr(R, "_verify", real)
+        whole = _live(acct)
+        assert whole != before and all(len(whole[name]) >= len(before[name]) for name in before)

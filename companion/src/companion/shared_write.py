@@ -1996,6 +1996,40 @@ def _until_free(account_dir, names) -> bool:
     return False
 
 
+def read_back(account_dir, names, check: Callable[[], None]) -> None:
+    """单已经落盘，跑一遍读回核对 ``check``（不对就抛）。所有直写路径（:func:`commit`、收款 ``dbf_receipt``）共用。
+
+    写完的那一刻人在 Express 里按下重算结存这类，表被它独占：读不到、按索引也查不到，不是没写好；这时去撤，撤到一半也被它挡住，
+    账套里就剩半张单（12-28 真机 RR691203-001）。所以读回失败时先看表是不是正被占着，是就等它放开再读一遍，读回真不对的照旧抛、
+    由调用方撤。等满 :data:`HELD_SECONDS` 还没放开的，抛的错带 ``still_held``：不去撤（:func:`undo_unless_held`）。"""
+    from . import account_lock, express_busy
+
+    def once():
+        with express_busy.finishing():   # 已经写进去了：读回这一段不因为重算画面让开（让开 = 撤掉写好的单，D-145 审查）
+            check()
+
+    try:
+        once()
+        return
+    except Exception as exc:  # noqa: BLE001
+        if not account_lock.exclusive_tables(account_dir, names):
+            raise
+        log.warning("[shared-write] Express holds the tables right after the write, waiting to read back: %s", exc)
+        if not _until_free(account_dir, names):
+            exc.still_held = True
+            raise
+    once()
+
+
+def undo_unless_held(applied: Applied, exc: BaseException) -> bool:
+    """读回失败后撤回，回撤干净没有。表一直没放开的（:func:`read_back`）不撤：撤不完整只会留下半张；单完整留着，撤销日志留给下次
+    启动或写下一张之前（:func:`recover_leftovers`），这一次按没撤干净转人工。"""
+    if getattr(exc, "still_held", False):
+        log.error("[shared-write] Express still holds the tables, the document is left whole and its undo log is kept")
+        return False
+    return applied.rollback()
+
+
 def commit(rec: Recorder, *, verify=None) -> Applied:
     """交一次记录器：探独占（:class:`Busy`）→ ``APPLY``（:class:`Conflict` / :class:`ApplyError` / :class:`RunnerMissing`，都已撤回）
     → ``verify(applied)`` 读回（抛任何异常 = 按撤销日志撤回后原样再抛）→ 成功丢掉撤销日志，回 :class:`Applied`。
@@ -2023,32 +2057,16 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     written = time.monotonic() - started
     if written > SLOW_SECONDS:
         log.warning("[shared-write] slow: probe-to-written %.2fs (limit %.0fs), tables %s", written, SLOW_SECONDS, ",".join(tables(ops)))
-    from . import express_busy
-
-    def read_back():
-        with express_busy.finishing():   # 已经写进去了：读回这一段不因为重算画面让开（让开 = 撤掉写好的单，D-145 审查）
-            if verify is not None:
-                verify(applied)
-            check_unique(rec.account_dir, ops, applied)
+    def check():
+        if verify is not None:
+            verify(applied)
+        check_unique(rec.account_dir, ops, applied)
 
     token = _verifying.set(applied)
-    free = True
     try:
-        try:
-            read_back()
-        except Exception as exc:  # noqa: BLE001
-            # 写完的那一刻人在 Express 里按下重算结存这类，表被它独占：读不到、按索引也查不到，不是没写好；这时去撤，撤到一半也被它
-            # 挡住，账套里就剩半张单（12-28 真机）。等它放开再读一遍，读回真不对的照旧撤
-            if not account_lock.exclusive_tables(rec.account_dir, tables(ops)):
-                raise
-            log.warning("[shared-write] Express holds the tables right after the write, waiting to read back: %s", exc)
-            free = _until_free(rec.account_dir, tables(ops))
-            if not free:
-                raise
-            read_back()
+        read_back(rec.account_dir, tables(ops), check)
     except Exception as exc:
-        # 等满了还没放开：不去撤（撤不完整），单完整留着、撤销日志留给下次启动或写下一张之前（``recover_leftovers``）
-        undone = applied.rollback() if free else False
+        undone = undo_unless_held(applied, exc)
         if not undone:
             log.error("[shared-write] readback failed and the undo did not finish")
         else:

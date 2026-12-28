@@ -664,14 +664,17 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
     clock.lap("write")
     if written > W.SLOW_SECONDS:
         log.warning("[shared-write] slow: receipt %s probe-to-written %.2fs (limit %.0fs)", docnum, written, W.SLOW_SECONDS)
-    try:
+    def check() -> None:
         _verify(account_dir, docnum, plan, gl_rows, since, _by_table(applied.appended))
         clock.lap("verify")
         _verify_index(account_dir, cdx_reindex.TAG_AR_DOCNUM, docnum, shared=True)
         clock.lap("index_check")
         W.check_unique(account_dir, ops, applied)
+
+    try:
+        W.read_back(account_dir, W.tables(ops), check)   # 刚写完就被 Express 占着的，等它放开再读，不撤一半（同别的直写路径）
     except W.NumberTaken as exc:   # 写的同时别人用了同一个单号：撤回，稍后重写时重新取号
-        undone = applied.rollback()
+        undone = W.undo_unless_held(applied, exc)
         clock.log(docnum, "number_taken" if undone else "undo_incomplete")
         if not undone:
             log.error("receipt %s: number taken meanwhile and the undo did not finish", docnum)
@@ -681,7 +684,7 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
                               error=f"the receipt number was used by another writer meanwhile ({exc}), nothing kept")
     except Exception as exc:  # 读回不符 / 索引查不到：按撤销日志撤回（不整表覆盖）
         clock.lap("failed_step")
-        undone = applied.rollback()
+        undone = W.undo_unless_held(applied, exc)
         clock.log(docnum, "rolled_back" if undone else "undo_incomplete")
         log.exception("receipt readback failed, %s", "undone" if undone else "UNDO INCOMPLETE")
         if undone:
