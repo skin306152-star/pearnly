@@ -480,7 +480,7 @@ def test_an_mrerp_job_skips_the_account_set_lock_and_masters_and_is_answered_uns
     monkeypatch.setattr(account_write_lock, "held", lambda *_a: (_ for _ in ()).throw(AssertionError("no lock")))
     monkeypatch.setattr(masters, "prepare", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("no masters")))
     monkeypatch.setattr(host_module, "_HOST", Host(tmp_path, factory=lambda *_a: (_ for _ in ()).throw(AssertionError())))
-    monkeypatch.setattr(worker.task_journal, "written", lambda *_a: None)
+    monkeypatch.setattr(worker.task_journal, "written", lambda *_a, **_: None)
     qc = Queue()
     task = SimpleNamespace(id="t9", payload=mrerp_payload(), invoice_no="", key=None)
     assert worker._handle_dbf_task(SimpleNamespace(ui_lang="zh", default_depcod=""), qc, task) == "needs_review"
