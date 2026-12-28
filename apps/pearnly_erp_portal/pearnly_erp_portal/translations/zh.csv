@@ -734,7 +734,9 @@ Express Void,Express 作废
 Express Void Job,Express 作废任务
 Express Void Reason,Express 作废原因
 Express code,Express 编码
+"Express could not index the invoice, so it was undone",Express 索引重建失败，已撤回
 "Express could not index the invoice, so it was undone. It is retried automatically",Express 索引重建失败，已撤回，将自动重试
+"Express did not read back what was written, so it was undone",写入后校验不一致，已撤回
 "Express did not read back what was written, so it was undone. It is retried automatically",写入后校验不一致，已撤回，将自动重试
 Express has this account set open. It is sent automatically once Express is closed,Express 正在使用此账套，关闭后将自动推送
 Express has this account set open. It is written automatically once Express is closed,Express 正在使用此账套，关闭后将自动写入
@@ -2115,6 +2117,7 @@ Withholding Tax Rate,预扣税率
 Withholding Tax must be greater than zero,预扣税额必须大于零
 Write Once Account Set Exists,有账套后自动写入
 Writing,写入中
+Writing to Express failed and was undone,写入 Express 失败，已撤回
 Writing to Express failed and was undone. It is retried automatically,写入 Express 失败，已撤回，将自动重试
 Written,已写入
 Written to Express after it was voided,作废后已写进 Express
@@ -2654,12 +2657,12 @@ express.error.AMOUNTS_NOT_CONSISTENT,金额合计不一致，请更正后重新�
 express.error.BAD_DOCTYPE,此单据类型无法写入 Express，请核对后重新提交
 express.error.BAD_SALES_DOCTYPE,此单据类型无法写入 Express，请核对后重新提交
 express.error.CASH_ACCOUNT_CHOICE,现金科目未定
-express.error.CDX_REINDEX_FAILED,Express 索引重建失败，已撤回，将自动重试
+express.error.CDX_REINDEX_FAILED,Express 索引重建失败，已撤回
 express.error.COST_BASIS_CHOICE,出库成本未定
 express.error.CUSTOMER_BRANCH_AMBIGUOUS,账套中有多个客户使用此税号，请选择客户后重新提交
 express.error.CUSTOMER_DUP_SUSPECTED,账套中已存在相似客户，请选择该客户或确认为新客户
 express.error.CUSTOMER_NOT_IN_ARMAS,Express 中不存在此客户且无法创建，请核对客户名称和税号
-express.error.DBF_WRITE_FAILED,写入 Express 失败，已撤回，将自动重试
+express.error.DBF_WRITE_FAILED,写入 Express 失败，已撤回
 express.error.EMPTY_ITEMS,此发票没有明细，请补充后重新提交
 express.error.ENTRY_NOT_BALANCED,分录借贷不平，请核对金额
 express.error.ERR_ACCOUNT_SET_UNREACHABLE,无法访问账套
@@ -2691,7 +2694,7 @@ express.error.PARTY_TYPE_NOT_FOUND,Express 中没有此类型
 express.error.PAYLOAD_INVALID,CC 桌面版无法读取此发票，请核对字段后重新提交
 express.error.POS_INVALID,POS 日汇总的数据格式不对，请重新导入 POS 导出
 express.error.QTY_DECIMALS,数量小数位超过账套设置
-express.error.READBACK_VERIFY_FAILED,写入后校验不一致，已撤回，将自动重试
+express.error.READBACK_VERIFY_FAILED,写入后校验不一致，已撤回
 express.error.REFUND_CUSTOMER_NOT_COPIED,原年度账套的现金客户档没能复制过来
 express.error.REFUND_EXCEEDS_ORIGINAL,退货数量超过原单销售数量
 express.error.REFUND_INVALID,退货单数据格式不对

@@ -734,7 +734,9 @@ Express Void,ยกเลิกใน Express
 Express Void Job,งานยกเลิกใน Express
 Express Void Reason,เหตุผลการยกเลิกใน Express
 Express code,รหัส Express
+"Express could not index the invoice, so it was undone",Express สร้างดัชนีไม่สำเร็จ จึงยกเลิกแล้ว
 "Express could not index the invoice, so it was undone. It is retried automatically",Express สร้างดัชนีไม่สำเร็จ จึงยกเลิกแล้ว ระบบจะลองใหม่อัตโนมัติ
+"Express did not read back what was written, so it was undone",ข้อมูลที่ตรวจสอบหลังบันทึกไม่ตรงกัน ระบบยกเลิกรายการแล้ว
 "Express did not read back what was written, so it was undone. It is retried automatically",ข้อมูลที่ตรวจสอบหลังบันทึกไม่ตรงกัน ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ
 Express has this account set open. It is sent automatically once Express is closed,Express กำลังเปิดชุดบัญชีนี้อยู่ ระบบจะส่งให้อัตโนมัติเมื่อปิด Express
 Express has this account set open. It is written automatically once Express is closed,Express กำลังเปิดชุดบัญชีนี้อยู่ ระบบจะบันทึกให้อัตโนมัติเมื่อปิด Express
@@ -2115,6 +2117,7 @@ Withholding Tax Rate,อัตราภาษีหัก ณ ที่จ่า
 Withholding Tax must be greater than zero,ยอดภาษีหัก ณ ที่จ่ายต้องมากกว่าศูนย์
 Write Once Account Set Exists,บันทึกเมื่อมีชุดบัญชี
 Writing,กำลังบันทึก
+Writing to Express failed and was undone,บันทึกลง Express ไม่สำเร็จ ระบบยกเลิกรายการแล้ว
 Writing to Express failed and was undone. It is retried automatically,บันทึกลง Express ไม่สำเร็จ ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ
 Written,บันทึกแล้ว
 Written to Express after it was voided,บันทึกเข้า Express หลังยกเลิก
@@ -2654,12 +2657,12 @@ express.error.AMOUNTS_NOT_CONSISTENT,ยอดรวมไม่ตรงกั�
 express.error.BAD_DOCTYPE,ประเภทเอกสารนี้บันทึกลง Express ไม่ได้ กรุณาตรวจสอบแล้วส่งใหม่
 express.error.BAD_SALES_DOCTYPE,ประเภทเอกสารนี้บันทึกลง Express ไม่ได้ กรุณาตรวจสอบแล้วส่งใหม่
 express.error.CASH_ACCOUNT_CHOICE,ยังไม่ได้กำหนดบัญชีเงินสด
-express.error.CDX_REINDEX_FAILED,Express สร้างดัชนีไม่สำเร็จ จึงยกเลิกแล้ว ระบบจะลองใหม่อัตโนมัติ
+express.error.CDX_REINDEX_FAILED,Express สร้างดัชนีไม่สำเร็จ จึงยกเลิกแล้ว
 express.error.COST_BASIS_CHOICE,ยังไม่ได้กำหนดต้นทุนขาย
 express.error.CUSTOMER_BRANCH_AMBIGUOUS,มีลูกค้าหลายรายในชุดบัญชีใช้เลขประจำตัวผู้เสียภาษีนี้ กรุณาเลือกลูกค้าแล้วส่งใหม่
 express.error.CUSTOMER_DUP_SUSPECTED,มีลูกค้าที่คล้ายกันอยู่ในชุดบัญชีแล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นลูกค้าใหม่
 express.error.CUSTOMER_NOT_IN_ARMAS,ไม่มีลูกค้ารายนี้ใน Express และไม่สามารถสร้างได้ กรุณาตรวจสอบชื่อลูกค้าและเลขประจำตัวผู้เสียภาษี
-express.error.DBF_WRITE_FAILED,บันทึกลง Express ไม่สำเร็จ ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ
+express.error.DBF_WRITE_FAILED,บันทึกลง Express ไม่สำเร็จ ระบบยกเลิกรายการแล้ว
 express.error.EMPTY_ITEMS,เอกสารนี้ไม่มีรายการ กรุณาเพิ่มแล้วส่งใหม่
 express.error.ENTRY_NOT_BALANCED,ยอดเดบิตและเครดิตไม่เท่ากัน กรุณาตรวจสอบยอดเงิน
 express.error.ERR_ACCOUNT_SET_UNREACHABLE,เข้าถึงชุดบัญชีไม่ได้
@@ -2691,7 +2694,7 @@ express.error.PARTY_TYPE_NOT_FOUND,ไม่พบประเภทนี้ใ
 express.error.PAYLOAD_INVALID,CC เดสก์ท็อปไม่สามารถอ่านเอกสารนี้ได้ กรุณาตรวจสอบข้อมูลแล้วส่งใหม่
 express.error.POS_INVALID,ข้อมูลยอดรวมรายวัน POS อยู่ในรูปแบบที่ไม่ถูกต้อง กรุณานำเข้าไฟล์ส่งออก POS ใหม่
 express.error.QTY_DECIMALS,จำนวนมีทศนิยมเกินที่ชุดบัญชีกำหนด
-express.error.READBACK_VERIFY_FAILED,ข้อมูลที่ตรวจสอบหลังบันทึกไม่ตรงกัน ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ
+express.error.READBACK_VERIFY_FAILED,ข้อมูลที่ตรวจสอบหลังบันทึกไม่ตรงกัน ระบบยกเลิกรายการแล้ว
 express.error.REFUND_CUSTOMER_NOT_COPIED,คัดลอกลูกค้าเงินสดจากชุดบัญชีปีเดิมไม่ได้
 express.error.REFUND_EXCEEDS_ORIGINAL,จำนวนที่รับคืนมากกว่าจำนวนที่ขาย
 express.error.REFUND_INVALID,ข้อมูลใบรับคืนอยู่ในรูปแบบที่ไม่ถูกต้อง

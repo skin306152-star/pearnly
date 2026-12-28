@@ -81,10 +81,10 @@ REASONS = {
         '現金勘定が未設定です',
     ),
     "CDX_REINDEX_FAILED": (
-        'Express 索引重建失败，已撤回，将自动重试',
-        'Express สร้างดัชนีไม่สำเร็จ จึงยกเลิกแล้ว ระบบจะลองใหม่อัตโนมัติ',
-        'Express could not index the invoice, so it was undone. It is retried automatically',
-        'Express の索引を作れず元に戻しました。自動で再試行します',
+        'Express 索引重建失败，已撤回',
+        'Express สร้างดัชนีไม่สำเร็จ จึงยกเลิกแล้ว',
+        'Express could not index the invoice, so it was undone',
+        'Express の索引を作れず元に戻しました',
     ),
     "COST_BASIS_CHOICE": (
         '出库成本未定',
@@ -111,10 +111,10 @@ REASONS = {
         'Express にこの得意先がなく、作成もできませんでした。名称と納税者番号を確認してください',
     ),
     "DBF_WRITE_FAILED": (
-        '写入 Express 失败，已撤回，将自动重试',
-        'บันทึกลง Express ไม่สำเร็จ ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ',
-        'Writing to Express failed and was undone. It is retried automatically',
-        'Express への書き込みに失敗し、元に戻しました。自動で再試行します',
+        '写入 Express 失败，已撤回',
+        'บันทึกลง Express ไม่สำเร็จ ระบบยกเลิกรายการแล้ว',
+        'Writing to Express failed and was undone',
+        'Express への書き込みに失敗し、元に戻しました',
     ),
     "EMPTY_ITEMS": (
         '此发票没有明细，请补充后重新提交',
@@ -303,10 +303,10 @@ REASONS = {
         '数量の小数桁数が会計データの設定を超えています',
     ),
     "READBACK_VERIFY_FAILED": (
-        '写入后校验不一致，已撤回，将自动重试',
-        'ข้อมูลที่ตรวจสอบหลังบันทึกไม่ตรงกัน ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ',
-        'Express did not read back what was written, so it was undone. It is retried automatically',
-        '書き込み後の確認が合わず元に戻しました。自動で再試行します',
+        '写入后校验不一致，已撤回',
+        'ข้อมูลที่ตรวจสอบหลังบันทึกไม่ตรงกัน ระบบยกเลิกรายการแล้ว',
+        'Express did not read back what was written, so it was undone',
+        '書き込み後の確認が合わず元に戻しました',
     ),
     "REFUND_CUSTOMER_NOT_COPIED": (
         '原年度账套的现金客户档没能复制过来',

@@ -262,6 +262,7 @@ CC Desktop Request,CC Desktop Request
 CC Desktop Version,CC Desktop Version
 CC Desktop authentication failed.,CC Desktop authentication failed.
 CC Desktop could not read this invoice. Check the fields and submit again,CC Desktop could not read this invoice. Check the fields and submit again
+CC Desktop could not write this invoice,CC Desktop could not write this invoice
 CC Desktop could not write this invoice. It is retried automatically,CC Desktop could not write this invoice. It is retried automatically
 CC Desktop does not enter MR.ERP cash purchases.,CC Desktop does not enter MR.ERP cash purchases.
 CC Desktop has not been given this account set. Check the account sets in CC Desktop,CC Desktop has not been given this account set. Check the account sets in CC Desktop
@@ -820,7 +821,9 @@ Express PC,Express PC
 Express Root,Express Root
 Express Root Key,Express Root Key
 "Express already has this invoice number with different content. Check it, or choose Send anyway","Express already has this invoice number with different content. Check it, or choose Send anyway"
+"Express could not index the invoice, so it was undone","Express could not index the invoice, so it was undone"
 "Express could not index the invoice, so it was undone. It is retried automatically","Express could not index the invoice, so it was undone. It is retried automatically"
+"Express did not read back what was written, so it was undone","Express did not read back what was written, so it was undone"
 "Express did not read back what was written, so it was undone. It is retried automatically","Express did not read back what was written, so it was undone. It is retried automatically"
 Express document,Express document
 Express has this account set open. It is sent automatically once Express is closed,Express has this account set open. It is sent automatically once Express is closed
@@ -2375,6 +2378,7 @@ Write Check Detail,Write Check Detail
 Write Route,Write Route
 Writer,Writer
 Writing now. Cannot withdraw.,Writing now. Cannot withdraw.
+Writing to Express failed and was undone,Writing to Express failed and was undone
 Writing to Express failed and was undone. It is retried automatically,Writing to Express failed and was undone. It is retried automatically
 Written By Computer,Written By Computer
 Year/Month/Day,Year/Month/Day
@@ -3711,12 +3715,12 @@ intake.error.ACCOUNT_WRITER_BUSY,Another computer is writing to this account set
 intake.error.BAD_DOCTYPE,This document type cannot be written to Express. Check it and submit again.
 intake.error.BAD_SALES_DOCTYPE,This document type cannot be written to Express. Check it and submit again.
 intake.error.CASH_ACCOUNT_CHOICE,Cash account not set
-intake.error.CDX_REINDEX_FAILED,"Express could not index the invoice, so it was undone. It is retried automatically"
+intake.error.CDX_REINDEX_FAILED,"Express could not index the invoice, so it was undone"
 intake.error.COST_BASIS_CHOICE,Cost of goods sold not set
 intake.error.CUSTOMER_BRANCH_AMBIGUOUS,Several customers in the account set have this tax ID. Choose the customer and submit again
 intake.error.CUSTOMER_DUP_SUSPECTED,"A similar customer already exists in the account set. Choose it, or confirm this is a new customer"
 intake.error.CUSTOMER_NOT_IN_ARMAS,This customer is not in Express and could not be created. Check the customer name and tax ID
-intake.error.DBF_WRITE_FAILED,Writing to Express failed and was undone. It is retried automatically
+intake.error.DBF_WRITE_FAILED,Writing to Express failed and was undone
 intake.error.DUPLICATE_CONTENT_DIFFERS,"Express already has this invoice number with different content. Check it, or choose Send anyway"
 intake.error.EMPTY_ITEMS,This invoice has no lines. Add them and submit again.
 intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,The result is not confirmed. Check in the account set before sending again
@@ -3795,7 +3799,7 @@ intake.error.PERIOD_LOCKED,The accounting period is closed in Express
 intake.error.POS_INVALID,The POS daily total is not in the expected form. Import the POS export again
 intake.error.PRIOR_DOC_STILL_IN_ERP,"The earlier version of this invoice is still in Express. Delete it in Express, or choose Send anyway"
 intake.error.QTY_DECIMALS,Quantity has more decimal places than the account set allows
-intake.error.READBACK_VERIFY_FAILED,"Express did not read back what was written, so it was undone. It is retried automatically"
+intake.error.READBACK_VERIFY_FAILED,"Express did not read back what was written, so it was undone"
 intake.error.REFUND_CUSTOMER_NOT_COPIED,The cash customer could not be copied from the original year
 intake.error.REFUND_EXCEEDS_ORIGINAL,The returned quantity is more than the quantity sold
 intake.error.REFUND_INVALID,The return is not in the expected form
@@ -3820,7 +3824,7 @@ intake.error.VOID_DOCUMENT_NOT_FOUND,This document is not in Express
 intake.error.WRITE_UNDO_INCOMPLETE,The write failed and could not be fully undone
 intake.error.account_not_in_chart,An account used for this invoice is not in the Express chart of accounts. Check the account settings
 intake.error.account_set_not_allowed,CC Desktop has not been given this account set. Check the account sets in CC Desktop
-intake.error.agent_failed,CC Desktop could not write this invoice. It is retried automatically
+intake.error.agent_failed,CC Desktop could not write this invoice
 intake.error.already_collected,The invoice balance is less than the amount received
 intake.error.already_success,This invoice was already sent successfully
 intake.error.amounts_not_consistent,The amounts do not add up. Correct them and submit again

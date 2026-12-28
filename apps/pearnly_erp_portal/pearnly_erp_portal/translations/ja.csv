@@ -734,7 +734,9 @@ Express Void,Express 取消
 Express Void Job,Express 取消ジョブ
 Express Void Reason,Express 取消の理由
 Express code,Express コード
+"Express could not index the invoice, so it was undone",Express の索引を作れず元に戻しました
 "Express could not index the invoice, so it was undone. It is retried automatically",Express の索引を作れず元に戻しました。自動で再試行します
+"Express did not read back what was written, so it was undone",書き込み後の確認が合わず元に戻しました
 "Express did not read back what was written, so it was undone. It is retried automatically",書き込み後の確認が合わず元に戻しました。自動で再試行します
 Express has this account set open. It is sent automatically once Express is closed,Express でこの会計データが開かれています。Express を閉じると自動で送信されます
 Express has this account set open. It is written automatically once Express is closed,Express でこの会計データが開かれています。Express を閉じると自動で書き込まれます
@@ -2115,6 +2117,7 @@ Withholding Tax Rate,源泉徴収税率
 Withholding Tax must be greater than zero,源泉徴収税額はゼロより大きい値にしてください
 Write Once Account Set Exists,帳簿ができたら書き込み
 Writing,書き込み中
+Writing to Express failed and was undone,Express への書き込みに失敗し、元に戻しました
 Writing to Express failed and was undone. It is retried automatically,Express への書き込みに失敗し、元に戻しました。自動で再試行します
 Written,書き込み済み
 Written to Express after it was voided,取消後に Express に書き込まれました
@@ -2654,12 +2657,12 @@ express.error.AMOUNTS_NOT_CONSISTENT,金額が合いません。直して再送�
 express.error.BAD_DOCTYPE,この書類の種類は Express に書き込めません。確認して再送信してください
 express.error.BAD_SALES_DOCTYPE,この書類の種類は Express に書き込めません。確認して再送信してください
 express.error.CASH_ACCOUNT_CHOICE,現金勘定が未設定です
-express.error.CDX_REINDEX_FAILED,Express の索引を作れず元に戻しました。自動で再試行します
+express.error.CDX_REINDEX_FAILED,Express の索引を作れず元に戻しました
 express.error.COST_BASIS_CHOICE,売上原価が未設定です
 express.error.CUSTOMER_BRANCH_AMBIGUOUS,会計データにこの納税者番号の得意先が複数あります。得意先を選んで再送信してください
 express.error.CUSTOMER_DUP_SUSPECTED,会計データに似た得意先があります。それを選ぶか、新しい得意先であることを確認してください
 express.error.CUSTOMER_NOT_IN_ARMAS,Express にこの得意先がなく、作成もできませんでした。名称と納税者番号を確認してください
-express.error.DBF_WRITE_FAILED,Express への書き込みに失敗し、元に戻しました。自動で再試行します
+express.error.DBF_WRITE_FAILED,Express への書き込みに失敗し、元に戻しました
 express.error.EMPTY_ITEMS,この請求書には明細がありません。追加して再送信してください
 express.error.ENTRY_NOT_BALANCED,仕訳の貸借が合いません。金額を確認してください
 express.error.ERR_ACCOUNT_SET_UNREACHABLE,会計データにアクセスできません
@@ -2691,7 +2694,7 @@ express.error.PARTY_TYPE_NOT_FOUND,Express にこの種別がありません
 express.error.PAYLOAD_INVALID,CC デスクトップがこの伝票を読み取れません。項目を確認して再送信してください
 express.error.POS_INVALID,POS 日計のデータ形式が正しくありません。POS エクスポートを取り込み直してください
 express.error.QTY_DECIMALS,数量の小数桁数が会計データの設定を超えています
-express.error.READBACK_VERIFY_FAILED,書き込み後の確認が合わず元に戻しました。自動で再試行します
+express.error.READBACK_VERIFY_FAILED,書き込み後の確認が合わず元に戻しました
 express.error.REFUND_CUSTOMER_NOT_COPIED,前年度の会計データから現金顧客を複製できません
 express.error.REFUND_EXCEEDS_ORIGINAL,返品数量が販売数量を超えています
 express.error.REFUND_INVALID,返品伝票のデータ形式が正しくありません

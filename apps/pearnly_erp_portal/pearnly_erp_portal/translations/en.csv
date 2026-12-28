@@ -734,7 +734,9 @@ Express Void,Express Void
 Express Void Job,Express Void Job
 Express Void Reason,Express Void Reason
 Express code,Express code
+"Express could not index the invoice, so it was undone","Express could not index the invoice, so it was undone"
 "Express could not index the invoice, so it was undone. It is retried automatically","Express could not index the invoice, so it was undone. It is retried automatically"
+"Express did not read back what was written, so it was undone","Express did not read back what was written, so it was undone"
 "Express did not read back what was written, so it was undone. It is retried automatically","Express did not read back what was written, so it was undone. It is retried automatically"
 Express has this account set open. It is sent automatically once Express is closed,Express has this account set open. It is sent automatically once Express is closed
 Express has this account set open. It is written automatically once Express is closed,Express has this account set open. It is written automatically once Express is closed
@@ -2115,6 +2117,7 @@ Withholding Tax Rate,Withholding Tax Rate
 Withholding Tax must be greater than zero,Withholding Tax must be greater than zero
 Write Once Account Set Exists,Write Once Account Set Exists
 Writing,Writing
+Writing to Express failed and was undone,Writing to Express failed and was undone
 Writing to Express failed and was undone. It is retried automatically,Writing to Express failed and was undone. It is retried automatically
 Written,Written
 Written to Express after it was voided,Written to Express after it was voided
@@ -2654,12 +2657,12 @@ express.error.AMOUNTS_NOT_CONSISTENT,The amounts do not add up. Correct them and
 express.error.BAD_DOCTYPE,This document type cannot be written to Express. Check it and submit again.
 express.error.BAD_SALES_DOCTYPE,This document type cannot be written to Express. Check it and submit again.
 express.error.CASH_ACCOUNT_CHOICE,Cash account not set
-express.error.CDX_REINDEX_FAILED,"Express could not index the invoice, so it was undone. It is retried automatically"
+express.error.CDX_REINDEX_FAILED,"Express could not index the invoice, so it was undone"
 express.error.COST_BASIS_CHOICE,Cost of goods sold not set
 express.error.CUSTOMER_BRANCH_AMBIGUOUS,Several customers in the account set have this tax ID. Choose the customer and submit again
 express.error.CUSTOMER_DUP_SUSPECTED,"A similar customer already exists in the account set. Choose it, or confirm this is a new customer"
 express.error.CUSTOMER_NOT_IN_ARMAS,This customer is not in Express and could not be created. Check the customer name and tax ID
-express.error.DBF_WRITE_FAILED,Writing to Express failed and was undone. It is retried automatically
+express.error.DBF_WRITE_FAILED,Writing to Express failed and was undone
 express.error.EMPTY_ITEMS,This invoice has no lines. Add them and submit again.
 express.error.ENTRY_NOT_BALANCED,The entry does not balance. Check the amounts
 express.error.ERR_ACCOUNT_SET_UNREACHABLE,Cannot reach the account set
@@ -2691,7 +2694,7 @@ express.error.PARTY_TYPE_NOT_FOUND,Type not found in Express
 express.error.PAYLOAD_INVALID,CC Desktop could not read this invoice. Check the fields and submit again
 express.error.POS_INVALID,The POS daily total is not in the expected form. Import the POS export again
 express.error.QTY_DECIMALS,Quantity has more decimal places than the account set allows
-express.error.READBACK_VERIFY_FAILED,"Express did not read back what was written, so it was undone. It is retried automatically"
+express.error.READBACK_VERIFY_FAILED,"Express did not read back what was written, so it was undone"
 express.error.REFUND_CUSTOMER_NOT_COPIED,The cash customer could not be copied from the original year
 express.error.REFUND_EXCEEDS_ORIGINAL,The returned quantity is more than the quantity sold
 express.error.REFUND_INVALID,The return is not in the expected form

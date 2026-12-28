@@ -262,6 +262,7 @@ CC Desktop Request,คำขอถึง CC เดสก์ท็อป
 CC Desktop Version,เวอร์ชัน CC เดสก์ท็อป
 CC Desktop authentication failed.,การยืนยันตัวตน CC เดสก์ท็อปไม่สำเร็จ
 CC Desktop could not read this invoice. Check the fields and submit again,CC เดสก์ท็อปไม่สามารถอ่านเอกสารนี้ได้ กรุณาตรวจสอบข้อมูลแล้วส่งใหม่
+CC Desktop could not write this invoice,CC เดสก์ท็อปไม่สามารถบันทึกเอกสารนี้ได้
 CC Desktop could not write this invoice. It is retried automatically,CC เดสก์ท็อปไม่สามารถบันทึกเอกสารนี้ได้ ระบบจะลองใหม่อัตโนมัติ
 CC Desktop does not enter MR.ERP cash purchases.,CC เดสก์ท็อปไม่บันทึกการซื้อเงินสดใน MR.ERP
 CC Desktop has not been given this account set. Check the account sets in CC Desktop,CC เดสก์ท็อปยังไม่ได้รับสิทธิ์ชุดบัญชีนี้ กรุณาตรวจสอบชุดบัญชีใน CC เดสก์ท็อป
@@ -820,7 +821,9 @@ Express PC,เครื่อง Express
 Express Root,โฟลเดอร์โปรแกรม Express
 Express Root Key,คีย์โฟลเดอร์โปรแกรม Express
 "Express already has this invoice number with different content. Check it, or choose Send anyway","ใน Express มีเลขที่เอกสารนี้แล้วแต่เนื้อหาต่างกัน กรุณาตรวจสอบ หากต้องการบันทึกเป็นอีกรายการ กรุณาเลือก ""ยืนยันการส่ง"""
+"Express could not index the invoice, so it was undone",Express สร้างดัชนีไม่สำเร็จ จึงยกเลิกแล้ว
 "Express could not index the invoice, so it was undone. It is retried automatically",Express สร้างดัชนีไม่สำเร็จ จึงยกเลิกแล้ว ระบบจะลองใหม่อัตโนมัติ
+"Express did not read back what was written, so it was undone",ข้อมูลที่ตรวจสอบหลังบันทึกไม่ตรงกัน ระบบยกเลิกรายการแล้ว
 "Express did not read back what was written, so it was undone. It is retried automatically",ข้อมูลที่ตรวจสอบหลังบันทึกไม่ตรงกัน ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ
 Express document,เลขที่เอกสาร Express
 Express has this account set open. It is sent automatically once Express is closed,Express กำลังเปิดชุดบัญชีนี้อยู่ ระบบจะส่งให้อัตโนมัติเมื่อปิด Express
@@ -2375,6 +2378,7 @@ Write Check Detail,รายละเอียดการตรวจการ�
 Write Route,การมอบหมายการเขียน
 Writer,ผู้บันทึกเข้าบัญชี
 Writing now. Cannot withdraw.,กำลังบันทึก ถอนไม่ได้
+Writing to Express failed and was undone,บันทึกลง Express ไม่สำเร็จ ระบบยกเลิกรายการแล้ว
 Writing to Express failed and was undone. It is retried automatically,บันทึกลง Express ไม่สำเร็จ ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ
 Written By Computer,คอมพิวเตอร์ที่เขียน
 Year/Month/Day,ปี/เดือน/วัน
@@ -3711,12 +3715,12 @@ intake.error.ACCOUNT_WRITER_BUSY,เครื่องอื่นกำลั�
 intake.error.BAD_DOCTYPE,ประเภทเอกสารนี้บันทึกลง Express ไม่ได้ กรุณาตรวจสอบแล้วส่งใหม่
 intake.error.BAD_SALES_DOCTYPE,ประเภทเอกสารนี้บันทึกลง Express ไม่ได้ กรุณาตรวจสอบแล้วส่งใหม่
 intake.error.CASH_ACCOUNT_CHOICE,ยังไม่ได้กำหนดบัญชีเงินสด
-intake.error.CDX_REINDEX_FAILED,Express สร้างดัชนีไม่สำเร็จ จึงยกเลิกแล้ว ระบบจะลองใหม่อัตโนมัติ
+intake.error.CDX_REINDEX_FAILED,Express สร้างดัชนีไม่สำเร็จ จึงยกเลิกแล้ว
 intake.error.COST_BASIS_CHOICE,ยังไม่ได้กำหนดต้นทุนขาย
 intake.error.CUSTOMER_BRANCH_AMBIGUOUS,มีลูกค้าหลายรายในชุดบัญชีใช้เลขประจำตัวผู้เสียภาษีนี้ กรุณาเลือกลูกค้าแล้วส่งใหม่
 intake.error.CUSTOMER_DUP_SUSPECTED,มีลูกค้าที่คล้ายกันอยู่ในชุดบัญชีแล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นลูกค้าใหม่
 intake.error.CUSTOMER_NOT_IN_ARMAS,ไม่มีลูกค้ารายนี้ใน Express และไม่สามารถสร้างได้ กรุณาตรวจสอบชื่อลูกค้าและเลขประจำตัวผู้เสียภาษี
-intake.error.DBF_WRITE_FAILED,บันทึกลง Express ไม่สำเร็จ ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ
+intake.error.DBF_WRITE_FAILED,บันทึกลง Express ไม่สำเร็จ ระบบยกเลิกรายการแล้ว
 intake.error.DUPLICATE_CONTENT_DIFFERS,"ใน Express มีเลขที่เอกสารนี้แล้วแต่เนื้อหาต่างกัน กรุณาตรวจสอบ หากต้องการบันทึกเป็นอีกรายการ กรุณาเลือก ""ยืนยันการส่ง"""
 intake.error.EMPTY_ITEMS,เอกสารนี้ไม่มีรายการ กรุณาเพิ่มแล้วส่งใหม่
 intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,ยังไม่ยืนยันผลการส่ง กรุณาตรวจสอบในชุดบัญชีก่อนตัดสินใจส่งใหม่
@@ -3795,7 +3799,7 @@ intake.error.PERIOD_LOCKED,งวดบัญชีนี้ปิดแล้�
 intake.error.POS_INVALID,ข้อมูลยอดรวมรายวัน POS อยู่ในรูปแบบที่ไม่ถูกต้อง กรุณานำเข้าไฟล์ส่งออก POS ใหม่
 intake.error.PRIOR_DOC_STILL_IN_ERP,"เอกสารฉบับก่อนหน้ายังอยู่ใน Express กรุณาลบใน Express ก่อน หรือเลือก ""ยืนยันการส่ง"""
 intake.error.QTY_DECIMALS,จำนวนมีทศนิยมเกินที่ชุดบัญชีกำหนด
-intake.error.READBACK_VERIFY_FAILED,ข้อมูลที่ตรวจสอบหลังบันทึกไม่ตรงกัน ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ
+intake.error.READBACK_VERIFY_FAILED,ข้อมูลที่ตรวจสอบหลังบันทึกไม่ตรงกัน ระบบยกเลิกรายการแล้ว
 intake.error.REFUND_CUSTOMER_NOT_COPIED,คัดลอกลูกค้าเงินสดจากชุดบัญชีปีเดิมไม่ได้
 intake.error.REFUND_EXCEEDS_ORIGINAL,จำนวนที่รับคืนมากกว่าจำนวนที่ขาย
 intake.error.REFUND_INVALID,ข้อมูลใบรับคืนอยู่ในรูปแบบที่ไม่ถูกต้อง
@@ -3820,7 +3824,7 @@ intake.error.VOID_DOCUMENT_NOT_FOUND,ไม่พบเอกสารนี้�
 intake.error.WRITE_UNDO_INCOMPLETE,บันทึกไม่สำเร็จและยกเลิกได้ไม่ครบ
 intake.error.account_not_in_chart,มีรหัสบัญชีที่ไม่อยู่ในผังบัญชีของ Express กรุณาตรวจการตั้งค่าบัญชี
 intake.error.account_set_not_allowed,CC เดสก์ท็อปยังไม่ได้รับสิทธิ์ชุดบัญชีนี้ กรุณาตรวจสอบชุดบัญชีใน CC เดสก์ท็อป
-intake.error.agent_failed,CC เดสก์ท็อปไม่สามารถบันทึกเอกสารนี้ได้ ระบบจะลองใหม่อัตโนมัติ
+intake.error.agent_failed,CC เดสก์ท็อปไม่สามารถบันทึกเอกสารนี้ได้
 intake.error.already_collected,ยอดคงค้างของใบกำกับน้อยกว่ายอดรับชำระ
 intake.error.already_success,เอกสารนี้ส่งสำเร็จแล้ว
 intake.error.amounts_not_consistent,ยอดรวมไม่ตรงกัน กรุณาแก้ไขแล้วส่งใหม่

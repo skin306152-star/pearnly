@@ -262,6 +262,7 @@ CC Desktop Request,CC 桌面版请求
 CC Desktop Version,CC 桌面版版本
 CC Desktop authentication failed.,CC 桌面版认证失败。
 CC Desktop could not read this invoice. Check the fields and submit again,CC 桌面版无法读取此发票，请核对字段后重新提交
+CC Desktop could not write this invoice,CC 桌面版写入失败
 CC Desktop could not write this invoice. It is retried automatically,CC 桌面版写入失败，将自动重试
 CC Desktop does not enter MR.ERP cash purchases.,CC 桌面版不代录 MR.ERP 现购。
 CC Desktop has not been given this account set. Check the account sets in CC Desktop,CC 桌面版未获授权使用此账套，请检查 CC 桌面版的账套设置
@@ -820,7 +821,9 @@ Express PC,Express 电脑
 Express Root,Express 程序目录
 Express Root Key,Express 程序目录键
 "Express already has this invoice number with different content. Check it, or choose Send anyway",Express 中已有相同单号但内容不同，请核对；如需另记一张，请点击「仍然推送」
+"Express could not index the invoice, so it was undone",Express 索引重建失败，已撤回
 "Express could not index the invoice, so it was undone. It is retried automatically",Express 索引重建失败，已撤回，将自动重试
+"Express did not read back what was written, so it was undone",写入后校验不一致，已撤回
 "Express did not read back what was written, so it was undone. It is retried automatically",写入后校验不一致，已撤回，将自动重试
 Express document,Express 单号
 Express has this account set open. It is sent automatically once Express is closed,Express 正在使用此账套，关闭后将自动推送
@@ -2375,6 +2378,7 @@ Write Check Detail,写入核对明细
 Write Route,写入分派
 Writer,写账人
 Writing now. Cannot withdraw.,正在写入，无法撤回。
+Writing to Express failed and was undone,写入 Express 失败，已撤回
 Writing to Express failed and was undone. It is retried automatically,写入 Express 失败，已撤回，将自动重试
 Written By Computer,写入的电脑
 Year/Month/Day,年/月/日
@@ -3711,12 +3715,12 @@ intake.error.ACCOUNT_WRITER_BUSY,另一台电脑正在写入此账套，完成�
 intake.error.BAD_DOCTYPE,此单据类型无法写入 Express，请核对后重新提交
 intake.error.BAD_SALES_DOCTYPE,此单据类型无法写入 Express，请核对后重新提交
 intake.error.CASH_ACCOUNT_CHOICE,现金科目未定
-intake.error.CDX_REINDEX_FAILED,Express 索引重建失败，已撤回，将自动重试
+intake.error.CDX_REINDEX_FAILED,Express 索引重建失败，已撤回
 intake.error.COST_BASIS_CHOICE,出库成本未定
 intake.error.CUSTOMER_BRANCH_AMBIGUOUS,账套中有多个客户使用此税号，请选择客户后重新提交
 intake.error.CUSTOMER_DUP_SUSPECTED,账套中已存在相似客户，请选择该客户或确认为新客户
 intake.error.CUSTOMER_NOT_IN_ARMAS,Express 中不存在此客户且无法创建，请核对客户名称和税号
-intake.error.DBF_WRITE_FAILED,写入 Express 失败，已撤回，将自动重试
+intake.error.DBF_WRITE_FAILED,写入 Express 失败，已撤回
 intake.error.DUPLICATE_CONTENT_DIFFERS,Express 中已有相同单号但内容不同，请核对；如需另记一张，请点击「仍然推送」
 intake.error.EMPTY_ITEMS,此发票没有明细，请补充后重新提交
 intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,结果未确认，请先在账套中核对，再决定是否重新推送
@@ -3795,7 +3799,7 @@ intake.error.PERIOD_LOCKED,会计期间已在 Express 关账
 intake.error.POS_INVALID,POS 日汇总的数据格式不对，请重新导入 POS 导出
 intake.error.PRIOR_DOC_STILL_IN_ERP,此发票的上一版本仍在 Express 中，请先在 Express 中删除，或点击「仍然推送」
 intake.error.QTY_DECIMALS,数量小数位超过账套设置
-intake.error.READBACK_VERIFY_FAILED,写入后校验不一致，已撤回，将自动重试
+intake.error.READBACK_VERIFY_FAILED,写入后校验不一致，已撤回
 intake.error.REFUND_CUSTOMER_NOT_COPIED,原年度账套的现金客户档没能复制过来
 intake.error.REFUND_EXCEEDS_ORIGINAL,退货数量超过原单销售数量
 intake.error.REFUND_INVALID,退货单数据格式不对
@@ -3820,7 +3824,7 @@ intake.error.VOID_DOCUMENT_NOT_FOUND,Express 中找不到此单
 intake.error.WRITE_UNDO_INCOMPLETE,写入失败，未能完全撤回
 intake.error.account_not_in_chart,所用科目不在 Express 科目表中，请检查科目设置
 intake.error.account_set_not_allowed,CC 桌面版未获授权使用此账套，请检查 CC 桌面版的账套设置
-intake.error.agent_failed,CC 桌面版写入失败，将自动重试
+intake.error.agent_failed,CC 桌面版写入失败
 intake.error.already_collected,发票余额少于本次收款
 intake.error.already_success,此发票已推送成功
 intake.error.amounts_not_consistent,金额合计不一致，请更正后重新提交
