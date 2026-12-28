@@ -471,7 +471,8 @@ CALLERS = {"entering": {"result", "_await"},  # result：只在 final（再点�
                                 "owed_withdraw"},
            # _outcome：推出去在等电脑、能写的电脑都关着时当场回「录入中 · 电脑离线」——这是要人处理的结论，不是过程（12-03 B 下半截，
            # 同 ERP result 对要人处理的等待当场回）
-           "_entering": {"reply", "show", "_outcome"}, "_wait_accounts": {"_ask_account"},
+           # _sent_elsewhere：点旧按钮时那张已在别处推出去，答它此刻的状态（D-186）
+           "_entering": {"reply", "show", "_outcome", "_sent_elsewhere"}, "_wait_accounts": {"_ask_account"},
            "_wait_read": {"_pick_customer", "_answer_invoices_done"},
            # old_read_text：等不到时列的是上次读到的发票，卡上写明还在读、上次几点读的（D-123，12-26）
            "reading_text": {"_pick_customer", "old_read_text"}}
