@@ -117,6 +117,29 @@ class BookChoice(unittest.TestCase):
         self.books = []   # 一本都没有：照存的
         self.assertEqual([option["code"] for option in api._needed(row)[0]["options"]], ["K5"])
 
+    def test_only_a_book_a_person_chose_is_written_by_itself(self):
+        """D-213（主会话 12-28）：选过的那本回来了自己写进它；绝不自动写剩下那本；从没选过的不自动写。"""
+        company, chosen = frappe._dict(COMPANY), ("CO-1", choices.ACCOUNT_SET, "year:2026-01-01")
+        pick = lambda: target.pick(company, "2026-03-05")  # noqa: E731
+        for memory, books, hold, back in (
+                ({chosen: "K2"}, [SAME_A], contracts.BOOK_AWAY, None),                       # 只剩另一本：等
+                ({chosen: "K2"}, [SAME_A, book("K3", "69C", "2026-01-01", "2026-12-31", None)], contracts.BOOK_AWAY, None),   # 剩两本也是等
+                ({chosen: "K2"}, [], None, None),                                          # 一本都没有：照旧「没有账套」，接着等
+                ({chosen: "K2"}, [SAME_A, SAME_B], None, True),                            # 回来了
+                ({chosen: "K1"}, [SAME_A], None, True),                                    # 人改选了剩下那本
+                ({}, [SAME_A], None, False),                                               # 选择被人删了：只剩一本也不自己写
+                ({}, [SAME_A, SAME_B], "choice_needed:account_set", False)):               # 从没选过
+            with self.subTest(memory=memory, books=[item["key"] for item in books]):
+                self.memory, self.books = dict(memory), books
+                found = pick()
+                if hold:
+                    self.assertEqual(target.hold_of(found), hold)
+                self.assertIs(choices.returned("CO-1", found), back)
+        self.assertIn(contracts.BOOK_AWAY, contracts.POLL_REASONS)
+        self.assertNotIn("choice_needed:account_set", contracts.POLL_REASONS)
+        self.assertTrue(contracts.needs_person(contracts.HELD, contracts.BOOK_AWAY))      # 等的时候在「待处理」里看得见
+        self.assertNotIn(contracts.BOOK_AWAY, contracts.AUTO_RETRY_REASONS)                 # 不算录入中
+
     def test_the_mrerp_book_left_does_not_stand_in_either(self):
         from pearnly_erp_portal.mrerp import catalog
         rows = [{"key": key, "label": key, "period_start": "2026-01-01", "period_end": "2026-12-31", "next_end": None} for key in ("M1", "M2")]

@@ -2541,6 +2541,48 @@ class LinkStates(PushModule):
             self.push.poll()
         self.assertEqual((len(made), row["ledger_job"]), (1, "J1"))
 
+    def test_a_document_waiting_for_the_chosen_book_is_written_into_it_alone(self):
+        """D-213（主会话 12-28）：账套服务器夜里关着，LINE 进来的单停着等选过的那本；早上它回来了自动写进它。剩下的那本、从没选过的绝不自动写。"""
+        self.company()
+        self.documents(self.AFTER)
+        self.push.queue("Purchase Document", "PUR-1")
+        row = fake.STATE.db.table("Purchase Document")["PUR-1"]
+        writers = {"writers": ["PC"], "label": "x", "path": "x"}
+        left, chosen, made, prepared, picked = {"key": "LEFT", **writers}, {"key": "CHOSEN", **writers}, [], [], {}
+        years = [("2026-01-01", "CHOSEN")]
+        away = {"book": None, "reason": E.SEVERAL_BOOKS, "asks": "away", "options": [{"code": "LEFT", "name": "x"}], "subject": "year:2026-01-01"}
+
+        def prepare(*_args, **_kw):
+            prepared.append(picked["now"]["reason"])
+            return {"hold": self.push.target.hold_of(picked["now"]), "needed": [{"kind": "account_set"}]} if picked["now"]["book"] is None \
+                else {"payload": {"payload_version": 4}, "book": picked["now"]["book"]}
+
+        with mock.patch.object(self.push, "document", lambda doctype, name: {"ref": "PUR-1@x", "number": "IV-1", "date": "2026-10-24"}), \
+                mock.patch.object(self.push, "_company", lambda name: COMPANY), mock.patch.object(self.push.prepare, "prepare", prepare), \
+                mock.patch.object(self.push.target, "pick", lambda *a, **k: picked["now"]), \
+                mock.patch.object(self.push.choices, "years_chosen", lambda company: list(years)), \
+                mock.patch.object(self.push, "actor_of", lambda *a: "a@x"), mock.patch.object(self.push.jobs, "of_source", lambda *a: []), \
+                mock.patch.object(self.push.jobs, "enqueue", lambda **kw: made.append(kw) or {"job": "J1"}):
+            picked["now"] = away
+            self.push.send("Purchase Document", "PUR-1")
+            self.assertEqual((row["ledger_state"], row["ledger_reason"]), ("held", E.BOOK_AWAY))
+            asked = row["ledger_needed"]
+            for _minute in range(3):
+                self.push.poll()
+                self.push.rejudge_no_book()
+            self.assertEqual((made, len(prepared), row["ledger_needed"]), ([], 1, asked))   # 还没回来：不动，题留着给人答
+            picked["now"] = {"book": left, "reason": ""}            # 选择被人删了、只剩一本：不自己写，转成等人答
+            kept = years.pop()
+            self.push.poll()
+            self.assertEqual((made, row["ledger_reason"], row["ledger_needed"]), ([], "choice_needed:account_set", asked))
+            years.append(kept)
+            picked["now"] = {"book": chosen, "reason": ""}
+            self.push.poll()
+            self.assertEqual(made, [])                               # 等人答的（含从没选过的）不接
+            row["ledger_reason"] = E.BOOK_AWAY
+            self.push.rejudge_no_book()                              # 名单一报上来就写，不等下一分钟
+        self.assertEqual((len(made), row["ledger_job"], row["ledger_book"]), (1, "J1", "CHOSEN"))
+
     def test_two_preparations_of_one_document_never_queue_a_second_job_or_write_back_a_stale_stop(self):
         """11-16 管钱缺陷（验收首跑 PDS-2026-00798）：同一张单的两次准备交错——后台那次在答题前算出「停下、要问」、晚落库，
         把答题后那次写下的账套盖空、要问的项写回；按此刻件数现算请求号时还排出第二件（#2）、写两次账。现在：开头行锁读

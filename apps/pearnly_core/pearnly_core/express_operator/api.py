@@ -495,6 +495,8 @@ def _start(company, doc_ids, computer, start_at, answers, task, groups, again, a
     resumed = bool(admitted.get("submitting"))
     admitted["submitting"] = True
     results = admitted.get("results")
+    if results is None and task:
+        frappe.db.commit()  # 上面逐张预检建了读快照：结束它，才读得到这几秒里点的停止
     if results is None and task and tasks.stopped_after(task, admitted["since"]):
         # 还没交、或上一遍交到一半撞冲突时已经点了停止：不再交；上一遍交上的由 `tasks.attach` 一起撤
         results = admitted["results"] = [{"doc_id": doc_id, "status": "queued"} for doc_id in now]
@@ -514,10 +516,9 @@ def _start(company, doc_ids, computer, start_at, answers, task, groups, again, a
             tasks.hold(str(task), stuck, None, batch["again"], admitted["book"])
         seen = tasks.attach(task, results, groups, computer, site_time.at(start_at) if float(start_at or 0) else None,
                             again=batch["again"], ledger=str(admitted.get("book") or ""), since=admitted["since"])
-        halted = {row["doc_id"] for row in seen["documents"] if row["reason"] == tasks.STOPPED_REASON}
-        if halted:  # 交的途中点了停止：收回来的照实说，不说已交
-            results = [item for item in results if str(item.get("doc_id")) not in halted]
-            left += tasks.told(seen, [doc_id for doc_id in doc_ids if doc_id in halted])[1]
+        if tasks.stopped_after(task, admitted["since"]):  # 交的途中点了停止：逐张照任务里此刻的样子说，不说已交
+            results, rest = tasks.told(seen, doc_ids)
+            left += rest
             if not results:
                 return {"batch": batch["id"], "results": [], "status": NOTHING_HANDED_IN, "skipped": left}
         elif later:

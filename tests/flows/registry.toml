@@ -4784,7 +4784,7 @@ covers = [
 
 [[flow]]
 id = "cowork.cc.guide.operator-department"
-title = "Cowork 版 CC 代录：票原来去 T.9、对话选 T.8，题卡选的部门照样写进 T.8 的写账内容（12-28 D-210）"
+title = "Cowork 版 CC 代录：票原来去 T.9、对话选 T.8，题卡选的「不记部门」照样写进 T.8 的写账内容（12-28 D-210）"
 module = "scripts/flows/cowork_cc_guide_operator_department.py"
 product = "cowork"
 start = "/assistant"
@@ -5073,6 +5073,22 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/handlers.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py",
+]
+
+[[flow]]
+id = "erp.line.book-away"
+title = "ERP LINE 晚上进来的票等选过的那本账套，早上回来自动写进它；剩下的副本、从没选过的都不自动写（12-28 D-213；站点里照 LINE 回调的调法走，不连 LINE）"
+module = "scripts/flows/erp_line_book_away.py"
+product = "erp"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/target.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/choices.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py",
 ]
 
 [[flow]]

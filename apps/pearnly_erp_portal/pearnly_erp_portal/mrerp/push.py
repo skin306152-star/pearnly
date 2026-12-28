@@ -135,7 +135,7 @@ def prepare(doctype, name, document) -> dict:
     if picked["reason"] == express_contracts.SEVERAL_BOOKS:
         return {"hold": contracts.CHOICE, "needed": [{
             "kind": express_choices.ACCOUNT_SET, "subject": picked["subject"], "label": row.company_name or row.name,
-            "options": picked["options"], "current": ""}]}
+            "options": picked["options"], "current": ""}], "awaits_set": picked.get("asks") == express_contracts.BOOK_GONE}
     if picked["reason"]:
         return {"hold": picked["reason"]}
     book = picked["book"]
@@ -355,15 +355,24 @@ def send(doctype, name, manual=False):
 
 
 def can_take_back(row) -> bool:
-    """这张能不能撤回：只有停在「没有账套」的。排队中的一两分钟内就导入，正在导入、结果不明、写成了的可能已在 MR.ERP 里。"""
+    """这张能不能撤回：只有停在「没有账套」、等选过的那本回来的。排队中的一两分钟内就导入，正在导入、结果不明、写成了的可能已在 MR.ERP 里。"""
     return row.get("ledger_target") == contracts.LEDGER_MRERP and row.get("ledger_state") == express_contracts.HELD \
-        and row.get("ledger_reason") == express_contracts.NO_BOOK and row.get("status") == "submitted"
+        and (row.get("ledger_reason") == express_contracts.NO_BOOK or awaits_chosen(row)) and row.get("status") == "submitted"
+
+
+def awaits_chosen(row) -> bool:
+    """停着等选过的那本账套回来的（同 Express 的 `contracts.BOOK_AWAY`）：记号之外再看停着的题是不是账套那一道——记号留着、之后又停在别的题上的不算。"""
+    from pearnly_erp_portal.express import choices as express_choices  # 同 :func:`prepare`
+
+    if row.get("ledger_reason") != contracts.CHOICE or not row.get("ledger_awaits_set"):
+        return False
+    return [item.get("kind") for item in json.loads(row.get("ledger_needed") or "[]")] == [express_choices.ACCOUNT_SET]
 
 
 def take_back(doctype, name) -> bool:
     """撤回一张停在「没有账套」的（同 Express 的「撤回」，停在已取消、可【重试】）：人已在 MR.ERP 手工录过的，账套补上后不会再写一张
     （D-174）。锁里按现值判；再撤一次同一结果。撤不了回假。权限由调用方核，调用方提交。"""
-    row = _row(doctype, name, ["status", "ledger_target", "ledger_state", "ledger_reason"], for_update=True)
+    row = _row(doctype, name, ["status", "ledger_target", "ledger_state", "ledger_reason", "ledger_awaits_set", "ledger_needed"], for_update=True)
     if not row:
         return False
     if row.ledger_state == express_contracts.HELD and row.ledger_reason == express_contracts.WITHDRAWN:
@@ -430,8 +439,8 @@ def run(doctype, name, document, link=None):
         _set(doctype, name, {"ledger_state": express_contracts.FAILED if "failed" in prepared else express_contracts.HELD,
                              "ledger_reason": prepared.get("failed") or prepared.get("hold"),
                              "ledger_book": book.get("key") or None,
-                             # 停在没有账套的：从这版起记下，账套补上后巡检自己写（:func:`_account_set_found`）；以前停下的没有这个记号
-                             "ledger_awaits_set": int(prepared.get("hold") == express_contracts.NO_BOOK),
+                             # 停在没有账套、或等选过的那本回来的（D-213）：从这版起记下，账套补上后巡检自己写（:func:`_account_set_found`）；以前停下的没有这个记号
+                             "ledger_awaits_set": int(bool(prepared.get("awaits_set") or prepared.get("hold") == express_contracts.NO_BOOK)),
                              "ledger_needed": json.dumps(prepared.get("needed") or [], ensure_ascii=False)
                              if "hold" in prepared else None})
         frappe.db.commit()
@@ -873,29 +882,35 @@ def let_go(doctype, name) -> bool:
 
 
 def _account_set_found(doctype):
-    """停在「没有账套」的（列表照 `express.contracts.AUTO_RETRY_REASONS` 显示「录入中」）：账套补上了就放回排队、排一次导入，同 Express 每分钟
+    """停在「没有账套」、等选过的那本回来的（列表照 `express.contracts.AUTO_RETRY_REASONS` 显示「录入中」）：账套补上了就放回排队、排一次导入，同 Express 每分钟
     那一轮；还没有的不动（D-174：原来没有人再看，补上了也一直停着）。有没有按单据日期只读看一眼（`catalog.pick`），加锁按现值再改；逐张提交，
     一张撞锁只放过这一张、下一分钟再看，不中断这一轮（同 `express.push._retry`）。
 
     **只管带着记号 ``ledger_awaits_set`` 的**（这版起停下时才记，:func:`run`）。上线前就停着的一张都不自动写：可能早有人在 MR.ERP 手工录过，
     写进去就是第二张，而且撤不回（主会话 12-28 定）；人点【重试】照旧能写。"""
     from pearnly_core.transaction import conflicts
-    from pearnly_erp_portal.mrerp import catalog  # 同 :func:`prepare`
+    from pearnly_erp_portal.express import choices as express_choices  # 同 :func:`prepare`
+    from pearnly_erp_portal.mrerp import catalog
 
-    waiting = {"ledger_target": contracts.LEDGER_MRERP, "ledger_state": express_contracts.HELD, "ledger_reason": express_contracts.NO_BOOK,
-               "status": "submitted", "ledger_awaits_set": 1}
+    waiting = {"ledger_target": contracts.LEDGER_MRERP, "ledger_state": express_contracts.HELD, "status": "submitted", "ledger_awaits_set": 1}
+    reasons = (express_contracts.NO_BOOK, contracts.CHOICE)  # 后者只有等选过的那本回来的（:func:`awaits_chosen`）
     seen = {}
     frappe.db.commit()  # 前面排上的、改过的先落库：下面撞锁回滚时不连带丢掉
-    for found in frappe.get_all(doctype, filters=waiting, fields=["name"], order_by="modified asc", limit_page_length=0):  # bounded: 停在没有账套的 MR.ERP 单
+    for found in frappe.get_all(doctype, filters={**waiting, "ledger_reason": ["in", list(reasons)]}, fields=["name", "ledger_reason", "ledger_awaits_set", "ledger_needed"], order_by="modified asc", limit_page_length=0):  # bounded: 停在没有账套的 MR.ERP 单
+        away = found.ledger_reason != express_contracts.NO_BOOK
+        if away and not awaits_chosen(found):
+            continue
         row = _row(doctype, found.name, ["company", "doc_date"])  # loop-query: 上面那几张；账套按公司与日期只看一次
         key = (row.company, str(row.doc_date or "")[:10]) if row else None
         if key and key not in seen:
-            seen[key] = handles(row.company) and catalog.pick(row.company, key[1])["reason"] != express_contracts.NO_BOOK  # loop-query: 同公司同日期只看一次
-        if not key or not seen[key]:
+            seen[key] = catalog.pick(row.company, key[1]) if handles(row.company) else None  # loop-query: 同公司同日期只看一次
+        now_set = seen.get(key) if key else None
+        # 等选过的那本的：只在那本（或人刚改选的那本）在了才写，绝不写剩下的那本（D-213）
+        if not now_set or (express_choices.returned(row.company, now_set) is not True if away else now_set["reason"] == express_contracts.NO_BOOK):  # loop-query: 只有等选过的那本的
             continue
         try:
-            now = _row(doctype, found.name, list(waiting), for_update=True)  # loop-query: 账套刚补上的那几张
-            if now and all(now[field] == value for field, value in waiting.items()):
+            now = _row(doctype, found.name, [*waiting, "ledger_reason", "ledger_needed"], for_update=True)  # loop-query: 账套刚补上的那几张
+            if now and all(now[field] == value for field, value in waiting.items()) and (awaits_chosen(now) if away else now.ledger_reason == express_contracts.NO_BOOK):
                 _set(doctype, found.name, {"ledger_state": express_contracts.QUEUED, "ledger_reason": "", "ledger_needed": None})  # loop-query: 同上，账套刚补上的那几张
                 dispatch(doctype, found.name)
             frappe.db.commit()

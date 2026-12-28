@@ -56,13 +56,24 @@ def named(company_row, wanted) -> dict | None:
 
 
 def remembered(company, day, found, listed) -> tuple:
-    """同期的几本（``found``，不空）里这家这一年记住的那本：``(记法, 那本或 None, 要不要问)``。没记过：只有一本不用问，几本要问。只剩一本、而这一天
+    """同期的几本（``found``，不空）里这家这一年记住的那本：``(记法, 那本或 None, 要不要问)``；要问的是 :data:`AWAY`（选过的那本不在名单里，它回来了就用它）
+    或 :data:`UNCHOSEN`（没选过），不用问的回空串。没记过：只有一本不用问，几本要问。只剩一本、而这一天
     选过的那本已不在名单里（``listed``：这家此刻的全部账套键；位置去掉、电脑没报上来）：也要问，不拿剩下的顶替（D-213）；那本回来了照旧用它。
     Express 与 MR.ERP 同一条。"""
     subject = year_subject(day, found[0])
     wanted = choices.chosen(company, choices.ACCOUNT_SET, subject)
     book = next((item for item in found if item["key"] == wanted), None)
-    return subject, book, book is None and (len(found) > 1 or _gone(company, day, found[0], listed))
+    if book is not None:
+        return subject, book, ""
+    return subject, None, AWAY if _gone(company, day, found[0], listed) else UNCHOSEN if len(found) > 1 else ""
+
+
+AWAY, UNCHOSEN = contracts.BOOK_GONE, "unchosen"
+
+
+def hold_of(picked) -> str:
+    """要人选账套的停下原因：选过的那本不见了的另记（:data:`contracts.BOOK_AWAY`，它回来了自己接着写）。"""
+    return contracts.BOOK_AWAY if picked.get("asks") == AWAY else f"{contracts.CHOICE}:{choices.ACCOUNT_SET}"
 
 
 def _gone(company, day, left, listed) -> bool:
@@ -103,7 +114,7 @@ def pick(company_row, day, wanted=None) -> dict:
     subject, book, asks = remembered(company_row["name"], day, found, _listed(company_row))
     if book is None:
         if asks:
-            return {"book": None, "reason": contracts.SEVERAL_BOOKS, "subject": subject,
+            return {"book": None, "reason": contracts.SEVERAL_BOOKS, "asks": asks, "subject": subject,
                     "options": [{"code": item["key"], "name": option_name(item)} for item in found]}
         book = found[0]
     if not book["writers"]:

@@ -142,6 +142,16 @@ def years_chosen(company) -> list:
     return [(row.subject.partition(":")[2], row.value) for row in rows if row.value and not elsewhere(row)]
 
 
+def returned(company, picked) -> bool | None:
+    """停着等选过的那本回来的单，此刻（``picked``：`target.pick` 或 `mrerp.catalog.pick` 按单据日期选的结论）：真 = 选过的那本（或人刚改选的那本）在了，
+    写进它；假 = 没有一本是人选过的，不能自己写；None = 还没回来。"""
+    from pearnly_erp_portal.express import contracts
+
+    if picked["book"] is None:
+        return None if picked.get("asks") == contracts.BOOK_GONE or picked["reason"] == contracts.NO_BOOK else False
+    return picked["book"]["key"] in {key for _start, key in years_chosen(company)}
+
+
 def answered(company, kind, subject) -> tuple:
     """库里记着的这一项 ``(值, 最后一次答的时刻)``（不含判定范围里临时当作选过的）；没答过回 ``("", None)``。同一项再答同一个值
     也刷新时刻（:func:`remember` 照存一遍）：被拦后人重答一次就算新答案（`api._unanswered`）。"""

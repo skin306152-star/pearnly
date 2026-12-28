@@ -121,6 +121,10 @@ CHOICE = "choice_needed"
 # 要人选的、单据本身不对的不自动重试
 # 会自己好的（电脑在读、退货原单还没写成）与要人处理的（开电脑、更新 CC 桌面版、读失败、没有能写的电脑）分开（12-03 B 下半截）：
 # 判定都报「等待」并带 :data:`WAIT_CODES` 的状态码；只有要人处理的进「待处理」（:func:`needs_person`）
+# 这家选过的那本账套不在名单里（账套服务器关了、那台电脑没报上来），停下等它（D-213）：题照样出（``choice_needed`` 开头，进「待处理」），人可以改写
+# 别的一本；那本回来了，每分钟那一轮自己写进它。绝不自动写剩下的那本（`choices.returned`）
+BOOK_AWAY = CHOICE + ":account_set:away"
+BOOK_GONE = "away"  # 选账套的结论（`target.pick`、`mrerp.catalog.pick` 的 ``asks``）里同一件事
 SELF_HEALING = (READING, REFUND_WAITING)
 NEEDS_PERSON_WAIT = (NO_WRITER, MASTERS_OFFLINE, MASTERS_UPDATE, MASTERS_FAILED)
 RETRY_REASONS = (*SELF_HEALING, *NEEDS_PERSON_WAIT)
@@ -129,7 +133,7 @@ WAIT_CODES = {READING: "reading", REFUND_WAITING: "refund_waiting", NO_WRITER: "
               MASTERS_UPDATE: "update_needed", MASTERS_FAILED: "failed"}
 # 每分钟那一轮（`push.poll`）再准备的：上面几种，加「没有账套」——网页 / LINE 按单据日期选账套的单，电脑报了新年度账套就接着写。
 # 「没有账套」不算等电脑（A 线 11-12 A9：判定、计划、待处理、代录如实报「没有账套」，不再永远等电脑）
-POLL_REASONS = (NO_BOOK, *RETRY_REASONS)
+POLL_REASONS = (NO_BOOK, *RETRY_REASONS, BOOK_AWAY)
 # 要人处理的单（ERP 版 CC 的「待处理」，2026-11-02）：停下等人（要人选一次、单据本身不对、电脑转了人工、电脑没开 / 要更新 /
 # 读失败 / 没有能写的电脑…；不含会自己好的 `SELF_HEALING`，12-03 起与 Cowork 一致）、失败、写进去了但核对不上。只看单据上的状态与原因（`needs_person`）
 ATTENTION_STATES = (HELD, FAILED, MISMATCH)
@@ -179,8 +183,9 @@ LEDGER_WORDS = {QUEUED: ENTERING, WRITTEN: SUCCEEDED, HANDLED: SUCCEEDED, HELD: 
 RESULT_UNKNOWN = "Result unknown"
 UNKNOWN_REASONS = ("cc_desktop.result_unknown", "mrerp.result_unknown")
 MISMATCH_REASON = "express.reason.mismatch"
-# 每分钟自己再试的停下原因（= :data:`POLL_REASONS`：没有账套、没有能写的电脑、主档在读、退货单的原 HS 还没写成）：算录入中
-AUTO_RETRY_REASONS = POLL_REASONS
+# 每分钟自己再试的停下原因（没有账套、没有能写的电脑、主档在读、退货单的原 HS 还没写成）：算录入中。等选过的那本回来的（:data:`BOOK_AWAY`）
+# 有题等人答，不算录入中
+AUTO_RETRY_REASONS = (NO_BOOK, *RETRY_REASONS)
 
 
 def result_unknown(state, reason="") -> bool:
@@ -685,7 +690,7 @@ def pages(doc: dict) -> list:
     return [page]
 
 
-__all__ = ["ATTENTION_STATES", "CONVERSATION_BOOK", "AUTO_RETRY_REASONS", "LOST", "MOVED_DURING_WRITE", "CHOICE", "ENTERING", "LEDGER_WORDS", "MISMATCH_REASON", "NOT_DONE", "RESULT_UNKNOWN", "SUCCEEDED", "UNKNOWN_REASONS", "FILTER_WORDS", "LEDGER_WORD_FIELD", "ledger_settled", "waiting_on_person", "ledger_word", "ledger_word_filter", "with_ledger_words", "result_unknown", "shown_unknown", "DocumentError", "FAILED", "HELD", "MISMATCH", "NOT_CONNECTED", "NO_BOOK", "NO_TAX", "NO_WRITER", "PERIOD_OUTSIDE",
+__all__ = ["ATTENTION_STATES", "CONVERSATION_BOOK", "AUTO_RETRY_REASONS", "BOOK_AWAY", "BOOK_GONE", "LOST", "MOVED_DURING_WRITE", "CHOICE", "ENTERING", "LEDGER_WORDS", "MISMATCH_REASON", "NOT_DONE", "RESULT_UNKNOWN", "SUCCEEDED", "UNKNOWN_REASONS", "FILTER_WORDS", "LEDGER_WORD_FIELD", "ledger_settled", "waiting_on_person", "ledger_word", "ledger_word_filter", "with_ledger_words", "result_unknown", "shown_unknown", "DocumentError", "FAILED", "HELD", "MISMATCH", "NOT_CONNECTED", "NO_BOOK", "NO_TAX", "NO_WRITER", "PERIOD_OUTSIDE",
            "OFFLINE", "WAITING_COMPUTER", "waiting_computer", "waiting_computer_of", "OPEN_STATES", "VOIDED_AFTER_WRITE", "PRINTED_TOTAL_MISMATCH", "PRINTED_TOTAL_MISSING", "PRINTED_VAT_MISSING", "printed_hold", "WAREHOUSE_UNMAPPED", "ITEM_UNMAPPED", "unmapped", "POLL_REASONS", "PURCHASE_KINDS", "QUEUED", "READING", "MASTERS_OFFLINE", "MASTERS_UPDATE", "MASTERS_FAILED", "MASTERS_WAITS",
            "SELF_HEALING", "NEEDS_PERSON_WAIT", "WAIT_CODES", "RETRY_REASONS", "SALES_KINDS", "needs_person",
            "SEVERAL_BOOKS", "STATES", "VERSION", "WRITTEN", "branch5", "checked", "d", "document", "money", "pages",

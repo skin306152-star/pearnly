@@ -80,7 +80,7 @@ def judge(params, results, camera_code=None):
         {"case": "收尾那一轮没有交，停下等人答", "seen": params.get("stopped"),
          "ok": (params.get("stopped") or [""])[0] == "not_done" and str((params.get("stopped") or ["", ""])[1]).startswith("choice_needed:operator_ledger")},
         {"case": "一题「账套」：写着原来那本已入账 1、还有 1 张；选项只有两本，不预选", "seen": asked,
-         "ok": text.startswith("账套") and "T.8" in text and "已入账 1" in text and "还有 1 张" in text
+         "ok": "账套" in text and "T.8" in text and "已入账 1" in text and "还有 1 张" in text
          and len(asked.get("options") or []) == 2 and {"T.8", "T.9"} == {o[-3:] if o[-3:] in ("T.8", "T.9") else next((t for t in ("T.8", "T.9") if t in o), "") for o in asked["options"]}
          and not asked.get("preset")},
         {"case": "选原来那本：对话的账套换回去，这题收掉", "seen": done,

@@ -26,7 +26,7 @@ from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import book_questions, choices as choice_rules, credit_days, desktop_units, line_basis, pack_lines
 
-from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry
+from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry, target
 from pearnly_erp_portal.masters import company as companies, document_department
 from pearnly_erp_portal import mrerp
 from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
@@ -1049,6 +1049,14 @@ def _send(doctype, name, operator, poll=False):
         _set(doctype, name, {"ledger_state": None, "ledger_reason": "", "ledger_needed": None})
         frappe.db.commit()
         return {"status": "nothing_to_write"}
+    if poll and row.ledger_reason == contracts.BOOK_AWAY:
+        back = choices.returned(company, target.pick(_company(company), body["date"]))
+        if back is None:
+            return {"status": "held", "reason": row.ledger_reason}
+        if not back:  # 选过的已经被人删掉、名单里剩的没有一本是人选过的：不自己写，等人答
+            _set(doctype, name, {"ledger_reason": f"{contracts.CHOICE}:{choices.ACCOUNT_SET}"})
+            frappe.db.commit()
+            return {"status": "held", "reason": f"{contracts.CHOICE}:{choices.ACCOUNT_SET}"}
     lost = _conversation_lost(company, operator)
     if lost:
         _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": lost, "ledger_needed": None})
@@ -1886,7 +1894,7 @@ def poll():
 
 
 def rejudge_no_book():
-    """账套名单有变化（电脑新报上 / 改了账套，`companies.announce`）：停在「没有账套」的单当场按此刻的名单再准备一次，不等每分钟那
+    """账套名单有变化（电脑新报上 / 改了账套，`companies.announce`）：停在「没有账套」、等选过的那本回来的单当场按此刻的名单再准备一次，不等每分钟那
     一轮（12-04 testerp：准备时这家一本账套都没连，之后账套报上来了，单子却一直停着，待处理那句按此刻名单列期间、读起来自相矛盾；
     测试环境调度停着时一直不好）。同每分钟那一轮：交给代录的不动、MR.ERP 的不看、最多做 :data:`REJUDGE_SECONDS`、一张撞等锁只回滚这一张。"""
     from pearnly_erp_portal.express import operator
@@ -1896,7 +1904,7 @@ def rejudge_no_book():
     until = time.monotonic() + REJUDGE_SECONDS
     try:
         for doctype in DIRECTIONS:
-            _retry(doctype, {"ledger_state": ["in", contracts.OPEN_STATES], "ledger_reason": contracts.NO_BOOK,
+            _retry(doctype, {"ledger_state": ["in", contracts.OPEN_STATES], "ledger_reason": ["in", [contracts.NO_BOOK, contracts.BOOK_AWAY]],
                              "status": ready(doctype)}, hands_on, until)
     finally:
         setattr(frappe.local, TASK_CACHE, None)

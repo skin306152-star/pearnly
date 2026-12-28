@@ -105,6 +105,8 @@ def _mrerp_view(doctype, row):
               if item["kind"] in (mrerp_choices.MENU, mrerp_choices.DEFAULT) else item
               for item in _needed(row)] if row.ledger_state == contracts.HELD and reason == mrerp_contracts.CHOICE else []
     writer = guard.has(CAPABILITIES[doctype][1])
+    # 是不是在等选过的那本账套回来（`mrerp.push.awaits_chosen`）
+    waits = {"ledger_awaits_set": frappe.db.get_value(doctype, row.name, "ledger_awaits_set")} if reason == mrerp_contracts.CHOICE else {}
     from pearnly_erp_portal.mrerp import catalog  # 公司接入一侧：用到时导入（同 `mrerp.push`）
 
     return {"ledger": LEDGER_MRERP, "state": row.ledger_state or "", "docnum": row.ledger_docnum or "", "reason": reason,
@@ -117,8 +119,8 @@ def _mrerp_view(doctype, row):
             "can_retry": _mrerp_retryable(row) and not needed and writer, "can_mark_handled": False,
             # 结果不明（可能已写进 MR.ERP）：不再推，人去 MR.ERP 核对后在这里记下（:func:`resolve_unknown`）
             "can_check": _mrerp_unknown(row) and writer, "can_skip_vat": _vat_missing(doctype, row),
-            # 停在「没有账套」的能撤回：人已在 MR.ERP 手工录过的，账套补上后不再写（D-174）
-            "can_withdraw": mrerp_push.can_take_back(row) and writer, "withdrawing": False,
+            # 停在「没有账套」、等选过的那本回来的能撤回：人已在 MR.ERP 手工录过的，账套补上后不再写（D-174）
+            "can_withdraw": mrerp_push.can_take_back({**row, **waits}) and writer, "withdrawing": False,
             "vat_whole": False, "waiting": ""}
 
 

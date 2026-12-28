@@ -264,7 +264,7 @@ def pick(company, day, wanted=None) -> dict:
     subject, book, asks = target.remembered(name, day, found, {item["key"] for item in every})
     if book is not None or not asks:
         return {"book": book or found[0], "reason": "", "options": [], "subject": subject if len(found) > 1 else ""}
-    return {"book": None, "reason": express_contracts.SEVERAL_BOOKS, "subject": subject,
+    return {"book": None, "reason": express_contracts.SEVERAL_BOOKS, "asks": asks, "subject": subject,
             "options": [{"code": item["key"], "name": item["label"]} for item in found]}
 
 

@@ -2097,6 +2097,31 @@ class HandsInByBatches(Base):
         self.assertIn("D0001", taken)
         self.assertEqual(self.rows_of()["D0001"].state, "cancelled")
 
+    def test_continue_that_collides_without_a_stop_takes_nothing_back(self):
+        # 独立审查：没人点停止，「继续」撞冲突重来，把自己刚交上的当成要停的撤掉
+        self.choosing()
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        taken, state, save, space = [], {}, tasks._save, {}
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": taken.extend(ids) or {i: "writing" for i in ids}
+        exec(compile("def check_if_latest(error):\n    raise error\n", "/x/frappe/model/document.py", "exec"), space)
+        for doc_id in self.ids[:3]:
+            row = self.rows_of()[doc_id]
+            row.state, row.reason, row.done_at = "not_done", tasks.STOPPED_REASON, "2026-01-01 00:00:00"
+        frappe.get_doc(tasks.DOCTYPE, self.task).status = "attention"
+        rows = self.mark()
+
+        def collide(doc):
+            if not state:
+                state["on"] = True
+                rows()
+                doc.status = "attention"
+                space["check_if_latest"](frappe.TimestampMismatchError("saved meanwhile"))
+            return save(doc)
+
+        with mock.patch.object(tasks, "_save", collide), mock.patch("pearnly_core.transaction.conflicts.time.sleep", lambda seconds: None):
+            api.task_resume(self.task)
+        self.assertEqual((taken, {self.rows_of()[i].state for i in self.ids[:3]}), ([], {"queued"}))
+
     def test_after_a_stop_each_document_is_told_as_it_is(self):
         seen = {"documents": [{"doc_id": "A", "state": "queued"}, {"doc_id": "B", "state": "saved", "docnum": "RR1"}, {"doc_id": "C", "state": "not_done", "reason": tasks.RESULT_UNKNOWN},
                               {"doc_id": "D", "state": "not_done", "reason": tasks.STOPPED_REASON}, {"doc_id": "E", "state": "not_done", "reason": "choice_needed:item"}]}

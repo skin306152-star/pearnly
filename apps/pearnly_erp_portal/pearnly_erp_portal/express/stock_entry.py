@@ -405,7 +405,7 @@ def prepare(body, company_row, ensure_masters) -> dict:
     picked = target.pick(company_row, body["date"], conversation.wanted_for(company_row, body.get(contracts.CONVERSATION_BOOK)))
     company_name = company_row.get("company_name") or company_row["name"]
     if picked["reason"] == contracts.SEVERAL_BOOKS:
-        return {"hold": contracts.CHOICE + ":" + choices.ACCOUNT_SET, "needed": invoices._needed_book(picked, company_name)}
+        return {"hold": target.hold_of(picked), "needed": invoices._needed_book(picked, company_name)}
     if picked["reason"]:
         return {"hold": picked["reason"], "book": picked.get("book"), **({"missing": True} if picked.get("missing") else {})}
     book = picked["book"]

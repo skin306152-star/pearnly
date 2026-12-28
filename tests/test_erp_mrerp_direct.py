@@ -970,6 +970,40 @@ class ConclusionConflict(unittest.TestCase):
             push.run(PURCHASE, "PUR-1", document)
         self.assertEqual((DB.table(PURCHASE)["PUR-1"]["ledger_state"], DB.table(PURCHASE)["PUR-1"]["ledger_book"]), ("written", "15:2027"))
 
+    def test_a_document_waiting_for_the_chosen_account_set_goes_on_when_it_is_back(self):
+        """D-213（主会话 12-28）：同 Express——选过的那本回来了自动写进它；剩下的、从没选过的、停在别的题上的不自动写。"""
+        from unittest import mock
+        from pearnly_erp_portal.mrerp import catalog
+
+        year = lambda n: {"key": f"15:{n}", "label": str(n), "connection": "C1", "period_start": "2027-01-01", "period_end": "2027-12-31",  # noqa: E731
+                          "next_end": None, "comidyear": str(n)}
+        asks = {"book": None, "reason": express_contracts.SEVERAL_BOOKS, "options": [{"code": "15:1", "name": "1"}], "subject": "year:2027-01-01"}
+        gone, seen = {**asks, "asks": "away"}, {}
+        with mock.patch.object(catalog, "pick", lambda *a: seen["now"]):
+            seen["now"] = gone
+            doc(ledger_state="queued", ledger_target="mrerp", doc_date="2027-02-01")
+            seen["now"] = {**asks, "asks": "unchosen"}
+            doc(name="PUR-2", ledger_state="queued", ledger_target="mrerp", doc_date="2027-02-01")
+            with _Module({}):
+                push.run(PURCHASE, "PUR-2", document)
+                seen["now"] = gone
+                push.run(PURCHASE, "PUR-1", document)
+            table = DB.table(PURCHASE)
+            self.assertEqual([(table[n]["ledger_reason"], table[n]["ledger_awaits_set"]) for n in ("PUR-1", "PUR-2")], [(contracts.CHOICE, 1), (contracts.CHOICE, 0)])
+            doc(name="PUR-3", ledger_state="held", ledger_reason=contracts.CHOICE, ledger_awaits_set=1, ledger_target="mrerp", doc_date="2027-02-01",
+                ledger_needed='[{"kind": "menu"}]')                 # 记号留着、之后停在别的题上
+            self.assertTrue(push.can_take_back(table["PUR-1"]))
+            self.assertFalse(push.can_take_back(table["PUR-3"]))
+            push.poll()
+            self.assertEqual(ENQUEUED, [])                          # 还没回来
+            with mock.patch("pearnly_erp_portal.express.choices.years_chosen", lambda company: [("2027-01-01", "15:2")]):
+                seen["now"] = {"book": year(1), "reason": ""}
+                push.poll()
+                self.assertEqual(ENQUEUED, [])                      # 只有剩下的那本：不写
+                seen["now"] = {"book": year(2), "reason": ""}
+                push.poll()
+        self.assertEqual([job["name"] for _method, job in ENQUEUED], ["PUR-1"])
+
     def test_documents_stopped_before_this_version_are_never_written_by_themselves(self):
         """D-174（主会话 12-28 定）：上线前就停着的没有记号，账套早就有了也一张都不自动写（可能已手工录过、写了撤不回）；人点【重试】才写。
         这版起停下的带记号，账套补上自己写。三种单据同一条。"""
