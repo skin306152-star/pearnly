@@ -61,7 +61,8 @@ def h():
     (4615, 0, Outcome.LOGIN_FAILED),
     (5639, 0, Outcome.LOGIN_FAILED),
     (5895, 0, Outcome.LOGIN_FAILED),
-    (6151, 0, Outcome.LOGIN_FAILED),
+    (6151, 0, Outcome.DROPPED),               # 联系不上验证密码的域：说不清，session 看这组密码成功过没有（D-232）
+    (6151, 7, Outcome.LOGIN_FAILED),
     (8455, 0, Outcome.LOGIN_FAILED),
     (3, 7, Outcome.LOGIN_FAILED),
     (3, 8, Outcome.LOGIN_FAILED),
@@ -766,3 +767,96 @@ def test_the_session_says_whether_the_host_ended_it_or_the_line_dropped():
     assert s.state is State.RETRY_WAIT and s.snapshot().ended_there is True
     s.connect()
     assert s.snapshot().ended_there is False
+
+
+# ---------------- 登录没成、说不清是主机慢还是密码不对（D-232） ----------------
+
+def _kept(proven=False, keep=True):
+    h = Harness()
+    h.s.keep, h.s.proven = keep, proven
+    h.s.connect()
+    return h
+
+
+def _overdue(h):
+    h.clock.now += session.CONNECT_SECONDS
+    assert h.s.connect_overdue() is True
+    return h.s.state
+
+
+def _again(h):
+    h.clock.now += h.s.seconds_until_retry()
+    assert h.s.tick() is True
+
+
+@pytest.mark.parametrize("keep", [True, False])
+def test_a_password_that_worked_before_is_tried_every_half_hour_and_never_stops_for_a_slow_host(keep):
+    h = _kept(proven=True, keep=keep)
+    for _ in range(5):
+        assert _overdue(h) is State.RETRY_WAIT and h.s.seconds_until_retry() == 30 * 60
+        h.clock.now += 30 * 60 - 1
+        assert h.s.tick() is False                       # 不提前试
+        _again(h)
+    assert (h.opened, h.closed) == (6, 5)
+    h.s.on_disconnected(2055, 0)                         # 真改了密码：当场停，之后也不算成功过
+    assert h.s.state is State.HALTED and h.s.snapshot().halt is Outcome.LOGIN_FAILED and h.s.proven is False
+    h.s.connect()
+    _overdue(h)
+    if keep:
+        _again(h)
+        _overdue(h)
+    assert h.s.state is State.HALTED
+
+
+def test_a_login_makes_the_password_a_known_one_and_other_drops_leave_it():
+    h = _kept()
+    assert _overdue(h) is State.RETRY_WAIT and h.s.seconds_until_retry() == 5
+    _again(h)
+    h.login()
+    assert h.s.proven is True
+    h.s.on_disconnected(516, 0)
+    assert h.s.proven is True and h.s.seconds_until_retry() < 60   # 线路断了：照常很快重连
+    _again(h)
+    assert _overdue(h) is State.RETRY_WAIT and h.s.seconds_until_retry() == 30 * 60
+
+
+@pytest.mark.parametrize("keep, tries", [(True, 2), (False, 1)])
+def test_a_password_never_seen_to_work_still_stops_after_the_same_number_of_tries(keep, tries):
+    h = _kept(keep=keep)
+    for left in range(tries, 0, -1):
+        assert _overdue(h) is (State.HALTED if left == 1 else State.RETRY_WAIT)
+        if left > 1:
+            _again(h)
+    assert h.opened == tries and h.s.snapshot().halt is Outcome.LOGIN_FAILED
+
+
+def test_a_timeout_after_the_host_took_over_the_login_is_not_counted_and_the_mark_is_per_connection():
+    h = _kept()
+    for _ in range(3):
+        h.s.on_connected()
+        h.s.on_logon_error(-2)
+        assert _overdue(h) is State.RETRY_WAIT and h.s.seconds_until_retry() <= 30
+        _again(h)
+    assert "已接手=False" in h.s.progress and "已通=False" in h.s.progress   # 下一次连接从头记
+    assert _overdue(h) is State.RETRY_WAIT               # 这才算第一次
+    _again(h)
+    assert _overdue(h) is State.HALTED
+
+
+@pytest.mark.parametrize("disc, ext", [(3, 4), (6151, 0)])
+def test_the_two_unclear_codes_follow_whether_the_password_worked_before(disc, ext):
+    h = _kept(proven=True)
+    assert h.s.on_disconnected(disc, ext) is Outcome.DROPPED and h.s.seconds_until_retry() == 30 * 60
+    h = _kept()
+    h.s.on_logon_error(-2)                               # 主机自己说等登录等到超时：接手过也照样计次
+    assert h.s.on_disconnected(disc, ext) is Outcome.DROPPED and h.s.seconds_until_retry() == 5
+    _again(h)
+    assert h.s.on_disconnected(disc, ext) is Outcome.LOGIN_FAILED and h.s.state is State.HALTED
+    h = _kept()
+    h.login()
+    assert h.s.on_disconnected(disc, ext) is Outcome.DROPPED and h.s.seconds_until_retry() == 5   # 登录之后断的不是密码的事
+
+
+def test_codes_that_say_the_login_was_refused_still_win():
+    assert not reasons.is_unclear(2055, 4) and not reasons.is_unclear(6151, 5) and not reasons.is_unclear(516, 0)
+    assert reasons.reason_name(6151) == "SSL_ERR_NO_AUTHENTICATING_AUTHORITY"

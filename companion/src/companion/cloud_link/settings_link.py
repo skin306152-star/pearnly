@@ -158,7 +158,8 @@ def connect(store, *, new_store: Callable[[], object], session_rdp: Optional[Pat
         name, domain = rdp.split_account(str(user or ""), default_domain)
     except rdp.RdpValueError:
         return _invalid("user")
-    if password is None:
+    typed = password is not None
+    if not typed:
         same = current is not None and (current.user, current.domain) == (name, domain or current.domain)
         if not (same and remembered(host, has=has)):
             return {"ok": False, "code": "password_required"}
@@ -181,7 +182,7 @@ def connect(store, *, new_store: Callable[[], object], session_rdp: Optional[Pat
     try:
         for old in [link for link in target_store.links if link.host != host]:
             target_store.remove(old.host)
-        target_store.save_link(host=host, port=port, user=name, domain=domain, via=via, program=program)
+        target_store.save_link(host=host, port=port, user=name, domain=domain, via=via, program=program, new_password=typed)
     except links.LinkStoreError as exc:
         log.warning("存云端连接失败 · 主机=%s: %s", host, exc)
         if target_store.get(host) is None:
@@ -268,6 +269,8 @@ def status(store, session=None, cloud=None, halted=None) -> dict:
     state = status_of(snapshot)
     if snapshot is None and link.halted == "replaced":
         state = REPLACED   # CC 重启后没自动连：上次被别处登录挤下线，照样显示
+    elif snapshot is None and link.halted == "login":
+        state = LOGIN_FAILED   # 同上：上次登录失败，没再拿同一个密码试（D-232）
     result = {"ok": True, "state": state, "places": places_of(cloud), "remembered": remembered(link.host),
               "link": {"host": link.host, "port": link.port, "user": link.user, "name": link.host_name}}
     if state == LOGIN_FAILED:

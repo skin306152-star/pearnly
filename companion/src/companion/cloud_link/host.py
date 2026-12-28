@@ -371,6 +371,9 @@ class CloudHost:
                 self._window = self._window_factory(params, password_provider=self._provide(provider),
                                                     nonscriptable=self._nonscriptable(), on_change=self._changed,
                                                     on_closed=self._closed, **({"hidden": True} if self.app else {}))
+                session = getattr(self._window, "session", None)
+                if session is not None:
+                    session.proven = link.proven   # 这组密码以前登录成功过没有（D-232）
                 if hasattr(self._window, "hold"):
                     self._window.hold = self.must_wait
                     self._window.own_program = lambda: own_session.program(self._session_no())

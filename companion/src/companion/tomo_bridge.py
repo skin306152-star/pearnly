@@ -1230,6 +1230,7 @@ class TomoBridge(QObject):
                 return {"ok": False, "cancelled": True}
             user, password = found
             found = None
+        typed = password is not None
         store, session_rdp, via, program = self._cloud_links(), self._session_rdp(), self._device_name(), self._cloud_program
         self._cloud_agreed = _host_key(host) if self._said_other_ends(store, host) else ""
 
@@ -1241,7 +1242,7 @@ class TomoBridge(QObject):
             finally:
                 password = ""
 
-        return self._job(work, after=lambda result: self._person_connected(settings_link, result))
+        return self._job(work, after=lambda result: self._person_connected(settings_link, result, typed))
 
     def _said_other_ends(self, store, name: str) -> bool:
         """页面这一刻写的是不是「账号已在别处登录」：是的话点连接前已经说过别处的登录将断开。"""
@@ -1251,12 +1252,24 @@ class TomoBridge(QObject):
         return getattr(link, "halted", "") == "replaced" or getattr(self._cloud_host, "aside", False) is True or \
             getattr(self._cloud_halted, "halt", None) is Outcome.REPLACED
 
-    def _person_connected(self, settings_link, result: dict) -> dict:
-        """（界面线程）人点了「连接 / 重新连接」：「注销后替人再连一次」的额度随之重置。"""
+    def _person_connected(self, settings_link, result: dict, typed: bool = False) -> dict:
+        """（界面线程）人点了「连接 / 重新连接」：「注销后替人再连一次」的额度随之重置。``typed``：这次输了密码。"""
         self._logoff_retried.discard(str(result.get("host") or ""))
         if result.get("host"):
+            if typed:
+                self._forget_proven(str(result["host"]))
             self._app_session(str(result["host"]))
         return self._after_cloud_connect(settings_link, result, by_person=True)
+
+    def _forget_proven(self, name: str) -> None:
+        """重新输了密码：存连接到这一步之间，旧连接可能又报过一次「已登录」、把「成功过」记回来，说的是旧密码——再清一次（D-232）。"""
+        try:
+            store = self._cloud_links()
+            link = store.get(name) if store is not None else None
+            if link is not None:
+                store.set_halted(name, link.halted, proven=False)
+        except Exception:
+            log.exception("清云端登录成功记录失败")
 
     def _after_cloud_connect(self, settings_link, result: dict, by_person: bool = False, yielding: bool = False) -> dict:
         """（界面线程）存好了：起这条连接的宿主（先停旧的），回包的状态换成会话实况；起不来照样存着、回「未连接」。"""
@@ -1322,6 +1335,10 @@ class TomoBridge(QObject):
             log.info("云端上次被服务器断开（原因不明），启动时不自动连（等人点重新连接）")
             self._cloud_release_stale(store)
             return False
+        if link.halted == "login":
+            log.info("云端上次登录失败，启动时不拿同一个密码再试（等人点连接）")
+            self._cloud_release_stale(store)
+            return False
         if link.halted == "user":
             log.info("云端上次是人点了断开，启动时不自动连（等人点连接）")
             self._cloud_release_stale(store)
@@ -1344,7 +1361,7 @@ class TomoBridge(QObject):
         return host.session if host is not None else None
 
     def _cloud_changed(self, snapshot=None, description: str = "") -> None:
-        """（界面线程）连接窗口状态变了：对话页重取状态；被挤下线 / 被服务器断开（原因不明）记下来（重启不自动连），连上了清掉。"""
+        """（界面线程）连接窗口状态变了：对话页重取状态；被挤下线 / 被服务器断开（原因不明）/ 登录失败记下来（重启不自动连），连上了清掉。"""
         self._remember_halt(snapshot)
         self._close_when_halted(snapshot)
         self._remember_cloud_seen()
@@ -1623,12 +1640,14 @@ class TomoBridge(QObject):
         if state not in (State.HALTED, State.CONNECTED):
             return
         halt = getattr(snapshot, "halt", None) if state is State.HALTED else None
-        halted = {Outcome.REPLACED: "replaced", Outcome.REMOTE_ENDED: "remote"}.get(halt, "")
+        halted = {Outcome.REPLACED: "replaced", Outcome.REMOTE_ENDED: "remote", Outcome.LOGIN_FAILED: "login"}.get(halt, "")
+        # 登录成功记「这组密码成功过」，登录失败清掉；被挤、被服务器断开说的不是密码，不动它（D-232）
+        proven = True if state is State.CONNECTED else False if halt is Outcome.LOGIN_FAILED else None
         host = self._cloud_host
         try:
             store = self._cloud_links()
             if store is not None and host is not None and store.get(host.host) is not None:
-                store.set_halted(host.host, halted)
+                store.set_halted(host.host, halted, proven=proven)
         except Exception:
             log.exception("记云端停住原因失败")
 

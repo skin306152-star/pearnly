@@ -52,9 +52,10 @@ LOGIN_DISC_REASONS = {
     4615: "SSL_ERR_PASSWORD_MUST_CHANGE",
     5639: "SSL_ERR_DELEGATION_POLICY",
     5895: "SSL_ERR_POLICY_NTLM_ONLY",
-    6151: "SSL_ERR_NO_AUTHENTICATING_AUTHORITY",
     8455: "SSL_ERR_FRESH_CRED_REQUIRED_BY_SERVER",
 }
+# 说不清是主机的事还是密码的事：联系不上验证密码的域。和「服务器等登录超时」一起由 session 看这组密码以前登录成功过没有再定（D-232）
+UNCLEAR_DISC_REASONS = {6151: "SSL_ERR_NO_AUTHENTICATING_AUTHORITY"}
 
 # ---- ExtendedDisconnectReason ----
 EXT_NO_INFO = 0
@@ -80,6 +81,7 @@ RETRY_SERVER_EXT_REASONS = {EXT_IDLE_TIMEOUT, EXT_LOGON_TIMEOUT}
 # ---- OnLogonError 的 lError ----
 # 这些是登录真失败；其余（-2 继续登录、-3 静默结束、-4 重连框、-5 会话争用框、-6 无权限框、-7 拒绝断开框、3 提示框）
 # 只是 Winlogon 在显示什么，不改状态——框由控件照常弹给人看，随后的 OnDisconnected 再定结果。
+LOGON_CONTINUING = -2   # ARBITRATION_CODE_CONTINUE_LOGON：主机的登录程序已接手、正在继续登录
 LOGIN_LOGON_ERRORS = {
     -1: "ERROR_CODE_ACCESS_DENIED",
     0: "LOGON_FAILED_BAD_PASSWORD",
@@ -119,6 +121,12 @@ def classify_disconnect(disc_reason: int, extended_reason: Optional[int] = None,
     return Outcome.DROPPED
 
 
+def is_unclear(disc_reason: int, extended_reason: Optional[int] = None) -> bool:
+    """登录没成，但说不清是主机慢还是密码不对：服务器等登录超时（扩展 4）、联系不上验证密码的域（6151）。"""
+    return classify_disconnect(disc_reason, extended_reason) is Outcome.DROPPED and (
+        int(extended_reason or 0) == EXT_LOGON_TIMEOUT or int(disc_reason or 0) in UNCLEAR_DISC_REASONS)
+
+
 def logon_error_is_failure(code: int) -> bool:
     """``OnLogonError(lError)`` 是不是登录真失败（其余只是 Winlogon 在显示什么）。"""
     return signed32(code) in LOGIN_LOGON_ERRORS
@@ -136,7 +144,7 @@ def reason_name(disc_reason: int, extended_reason: Optional[int] = None) -> str:
     """给日志用的原因名（只有代码与名称，不含主机、账号）。"""
     disc = int(disc_reason or 0)
     ext = int(extended_reason or 0)
-    parts = [LOGIN_DISC_REASONS.get(disc) or {0: "disconnectReasonNoInfo", 1: "disconnectReasonLocalNotError",
+    parts = [LOGIN_DISC_REASONS.get(disc) or UNCLEAR_DISC_REASONS.get(disc) or {0: "disconnectReasonNoInfo", 1: "disconnectReasonLocalNotError",
                                               2: "disconnectReasonRemoteByUser", 3: "disconnectReasonByServer"}
              .get(disc, f"disc_{disc}")]
     if ext:

@@ -566,3 +566,66 @@ def test_a_link_whose_cloud_cc_reported_before_is_never_reinstalled_automaticall
     assert json.loads(bridge.call("cloud_status", "{}")).get("install_logoff") is True
     assert host.programs == []
     bridge.shutdown()
+
+
+# ── 登录失败要落盘、这组密码成功过没有（D-232） ─────────────────────────────────────────────
+
+def test_a_refused_login_is_not_tried_again_by_a_restart_until_a_person_connects(tmp_path, vault):
+    _connect(tmp_path)
+    bridge, made = _auto_bridge(tmp_path, {"store": _store(tmp_path)})
+    bridge.cloud_autoconnect()
+    bridge._cloud_changed(Snapshot(State.CONNECTED, None, None, "", 0, None))
+    assert _store(tmp_path).get(HOST).proven is True
+    bridge._cloud_changed(_halted(Outcome.REPLACED))
+    assert _store(tmp_path).get(HOST).proven is True      # 被挤说的不是密码
+    bridge._cloud_changed(_halted(Outcome.LOGIN_FAILED))
+    link = _store(tmp_path).get(HOST)
+    assert (link.halted, link.proven) == ("login", False)
+
+    again, made = _auto_bridge(tmp_path, {"store": _store(tmp_path)})   # CC 重启
+    assert again.cloud_autoconnect() is False and made == []
+    assert json.loads(again.call("cloud_status", "{}"))["state"] == "login_failed"
+    args = {"host": HOST, "port": 3390, "user": "CLOUDUSER-01", "inline": True}
+    assert _wait(again, again.call("cloud_connect", json.dumps(args)))["ok"] is True and len(made) == 1
+    assert _store(tmp_path).get(HOST).halted == "login"   # 人点了、还没登录上：这时重启仍不自动试
+    again._cloud_changed(Snapshot(State.CONNECTED, None, None, "", 0, None))
+    link = _store(tmp_path).get(HOST)
+    assert (link.halted, link.proven) == ("", True)
+
+
+def test_a_new_password_or_account_starts_as_never_seen_to_work(tmp_path, vault):
+    _connect(tmp_path)
+
+    def mark(halted=""):
+        _store(tmp_path).set_halted(HOST, halted, proven=True)
+
+    mark()
+    port = _store(tmp_path).get(HOST).port
+    _connect(tmp_path, _store(tmp_path), password=None, port=port)      # 用存着的重新连：不动
+    assert _store(tmp_path).get(HOST).proven is True
+    _connect(tmp_path, _store(tmp_path), password=None, port=port + 1)  # 换了端口
+    assert _store(tmp_path).get(HOST).proven is False
+    mark("login")
+    _connect(tmp_path, _store(tmp_path), port=port + 1)                 # 重新输了密码：旧密码的记录都不算
+    link = _store(tmp_path).get(HOST)
+    assert (link.halted, link.proven) == ("", False)
+    mark("replaced")
+    _connect(tmp_path, _store(tmp_path), port=port + 1)
+    assert _store(tmp_path).get(HOST).halted == "replaced"              # 被挤不是密码的事
+
+
+def test_the_old_connection_cannot_vouch_for_a_password_typed_since(tmp_path, vault):
+    _connect(tmp_path)
+    bridge, made = _auto_bridge(tmp_path, {"store": _store(tmp_path)})
+    bridge.cloud_autoconnect()
+    store = bridge._cloud_links()
+    bridge._cloud_changed(Snapshot(State.CONNECTED, None, None, "", 0, None))   # 存好新密码之后旧连接又报了一次已连接
+    assert store.get(HOST).proven is True
+    result = bridge._person_connected(settings_link, {"ok": True, "state": "idle", "host": HOST}, typed=True)
+    assert result["ok"] is True and store.get(HOST).proven is False and len(made) == 2
+
+
+def test_old_files_read_as_never_seen_to_work(tmp_path, vault):
+    _connect(tmp_path)
+    assert "proven" not in (tmp_path / "cloud_link.json").read_text(encoding="utf-8")
+    assert _store(tmp_path).get(HOST).proven is False

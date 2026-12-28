@@ -396,10 +396,12 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self._deadline.start(int(CONNECT_SECONDS * 1000) + 500)
 
     def _connect_due(self) -> None:
-        """连接总超时到点：还在「正在连接」就按登录失败停住（session 关掉这次连接），通知上层。"""
+        """连接总超时到点：还在「正在连接」就关掉这次连接（停住还是再试由 session 定），通知上层。"""
+        progress = self.session.progress
         if self.session.connect_overdue():
             snapshot = self.session.snapshot()
-            log.info("云端 Express 连接超时（%d 秒没有登录完成也没有断开）→ %s", CONNECT_SECONDS, snapshot.state.value)
+            log.info("云端 Express 连接超时（%d 秒没有登录完成也没有断开）· %s → %s 再试=%s 秒", CONNECT_SECONDS, progress,
+                     snapshot.state.value, int(self.session.seconds_until_retry() or 0) or "-")
             self._on_change(snapshot, "")
 
     def _close(self) -> None:

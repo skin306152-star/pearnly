@@ -5,6 +5,7 @@
 规则（用户 11-16）：
 - 未连接 → 正在连接（人点「连接」或到了重连时间）→ 已连接（``OnLoginComplete``；``OnConnected`` 只是网络通了）；
 - 登录失败、被挤：停住、记下标记，**不自动重连**，等人再点「连接」（点了清标记）；
+- 登录没成又说不清为什么（到点没结果……）：这组密码以前成功过就隔 30 分钟再试、不停住，没成功过的按登录失败停住（D-232）；
 - 普通断线：退避重连 1、2、4、8 分钟，之后每 15 分钟；连上并稳定 10 分钟后才把退避清零（防止连上就掉反复每分钟重连）；
 - 人关窗 / 点「断开」：断开，不重连；之后控件再报的断开事件不改结果。
 
@@ -31,6 +32,9 @@ KEEP_STABLE = 2 * 60
 # 12-22 真机：密码被拒时控件弹了系统要密码的框（被连接窗口挡住），不发任何事件，页面一直「正在连接」。网络不通控件自己会报
 # 断开（走退避重连），到这里还没动静的只见过等凭据这一种；按登录失败停住也不会拿错密码反复试（防锁号）。
 CONNECT_SECONDS = 120
+# 登录没成又说不清为什么（到点没有任何结果、服务器等登录超时、联系不上验证密码的域），而这组密码以前登录成功过：多半是主机慢，
+# 不停住，隔这么久试一次（D-232）。隔得久是防锁号：密码若其实改了、控件又不报，每次都算错一次
+UNCLEAR_SECONDS = 30 * 60
 
 
 class State(str, Enum):
@@ -67,7 +71,11 @@ class CloudSession:
         self._clock = clock
         # CC 自己的 RemoteApp 会话（``own_session``）：主机注销、结束它都不是人干的，当断线照常重连，不停住等人
         self.keep = False
-        self._overdue = 0             # 连着几次登录到点没结果（keep 时头一次当断线：主机正在重启、正忙）
+        # 这组密码登录成功过没有（跨 CC 重启由 ``link_store`` 记着，宿主起连接时交来）；被拒就不算了
+        self.proven = False
+        self._overdue = 0             # 连着几次登录没成又说不清（keep 时头一次当断线：主机正在重启、正忙）
+        self._reached = False         # 这次连接里网络与协议通过（OnConnected）
+        self._continuing = False      # 这次连接里主机的登录程序已接手（登录事件 -2）
         self._ended_there = False     # 最近一次断开是主机那头结束的
         self._state = State.IDLE
         self._halt: Optional[Outcome] = None
@@ -120,30 +128,35 @@ class CloudSession:
         return False
 
     def connect_overdue(self) -> bool:
-        """「正在连接」超过 :data:`CONNECT_SECONDS` 还没结果：按登录失败停住并关掉这次连接；停了回 True。别的状态、没到点不动。"""
+        """「正在连接」超过 :data:`CONNECT_SECONDS` 还没结果：关掉这次连接回 True，停住还是再试见 :meth:`_unclear`；主机的登录程序
+        已接手（登录事件 -2）的是主机慢，照断线重试、不计次。别的状态、没到点不动。"""
         if self._state is not State.CONNECTING or self._connect_started is None:
             return False
         if self._clock() - self._connect_started < CONNECT_SECONDS:
             return False
-        self._overdue += 1
-        if self.keep and self._overdue < 2:   # 再试一次还这样才按登录失败停住，不拿错密码反复试
+        if self._continuing:
             self._apply(Outcome.DROPPED, "connect_timeout")
-            self._close()
-            return True
-        self._login_failed = True
-        self._enter_halt(Outcome.LOGIN_FAILED, "connect_timeout")
+        else:
+            self._unclear("connect_timeout")
         self._close()
         return True
+
+    @property
+    def progress(self) -> str:
+        """这次连接走到哪几步，给超时那行日志。"""
+        return f"已通={self._reached} 登录程序已接手={self._continuing} 以前登录成功过={self.proven}"
 
     # ---- 控件事件 ----
     def on_connected(self) -> None:
         """``OnConnected``：网络与协议通了，还没登录完，状态不变。"""
+        self._reached = True
 
     def on_login_complete(self) -> None:
         """``OnLoginComplete``：已连接。"""
         if self._state is not State.CONNECTING or self._login_failed:
             return
         self._state = State.CONNECTED
+        self.proven = True
         self._overdue = 0
         self._connected_since = self._clock()
         self._retry_at = None
@@ -154,6 +167,7 @@ class CloudSession:
         if self._state not in (State.CONNECTING, State.CONNECTED):
             return
         if not reasons.logon_error_is_failure(code):
+            self._continuing = self._continuing or reasons.signed32(code) == reasons.LOGON_CONTINUING
             return
         self._login_failed = True
         self._enter_halt(Outcome.LOGIN_FAILED, f"logon_error_{reasons.signed32(code)}")
@@ -171,6 +185,8 @@ class CloudSession:
             outcome = Outcome.DROPPED
         if self._login_failed:
             outcome = Outcome.LOGIN_FAILED
+        if outcome is Outcome.DROPPED and self._state is State.CONNECTING and reasons.is_unclear(disc_reason, extended_reason):
+            return self._unclear(name)
         self._apply(outcome, name)
         return outcome
 
@@ -186,7 +202,7 @@ class CloudSession:
         self._state = State.CONNECTING
         self._retry_at = None
         self._connected_since = None
-        self._login_failed = self._ended_there = False
+        self._login_failed = self._ended_there = self._reached = self._continuing = False
         self._connect_started = self._clock()
         try:
             self._open()
@@ -200,7 +216,21 @@ class CloudSession:
                 self._enter_idle(None, name)
             raise
 
-    def _apply(self, outcome: Outcome, name: str) -> None:
+    def _unclear(self, name: str) -> Outcome:
+        """登录没成、说不清是主机慢还是密码不对。这组密码成功过：不停住，隔 :data:`UNCLEAR_SECONDS` 再试；从没成功过：keep 的再试一次
+        还这样就按登录失败停住，兜底的桌面会话一次就停——不拿可能错的密码反复试（防锁号）。"""
+        if self.proven:
+            self._apply(Outcome.DROPPED, name, wait=UNCLEAR_SECONDS)
+            return Outcome.DROPPED
+        self._overdue += 1
+        if self.keep and self._overdue < 2:
+            self._apply(Outcome.DROPPED, name)
+            return Outcome.DROPPED
+        self._login_failed = True
+        self._enter_halt(Outcome.LOGIN_FAILED, name)
+        return Outcome.LOGIN_FAILED
+
+    def _apply(self, outcome: Outcome, name: str, wait: Optional[float] = None) -> None:
         if outcome in (Outcome.LOGIN_FAILED, Outcome.REPLACED, Outcome.REMOTE_ENDED):
             self._enter_halt(outcome, name)
         elif outcome is Outcome.USER_CLOSED:
@@ -209,7 +239,7 @@ class CloudSession:
             now = self._clock()
             if self._connected_since is not None and now - self._connected_since >= (KEEP_STABLE if self.keep else STABLE_SECONDS):
                 self._attempt = 0
-            self._retry_at = now + retry_delay(self._attempt, self.keep)
+            self._retry_at = now + (retry_delay(self._attempt, self.keep) if wait is None else wait)
             self._attempt += 1
             self._state = State.RETRY_WAIT
             self._connected_since = None
@@ -220,6 +250,8 @@ class CloudSession:
         self._connect_started = None
         self._state = State.HALTED
         self._halt = outcome
+        if outcome is Outcome.LOGIN_FAILED:
+            self.proven = False
         self._retry_at = None
         self._connected_since = None
         self._last_outcome, self._last_reason = outcome, name

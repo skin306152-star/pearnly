@@ -153,6 +153,18 @@ def _host(tmp_path, *, drives=None, available=True, events=None, site=None, wind
 
 # ── 盘符 ─────────────────────────────────────────────────────────────────────
 
+def test_the_session_is_told_whether_this_password_worked_before(tmp_path):
+    for proven in (False, True):
+        root = tmp_path / str(proven)
+        root.mkdir()
+        _saved(root)
+        _load(root).set_halted(HOST, "", proven=proven)
+        host, _drives, windows, *_ = _host(root)
+        host.start()
+        assert windows[0].session.proven is proven
+        host.stop()
+
+
 def test_candidates_prefer_the_remembered_letter_then_z_down_to_d():
     assert host_mod.candidates("", {"C"})[:3] == ["Z", "Y", "X"]
     assert host_mod.candidates("P", {"C"})[:2] == ["P", "Z"]

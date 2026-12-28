@@ -66,7 +66,8 @@ class Member:
 
 # 停住的原因：replaced = 被别处登录挤下线；user = 人点了「断开」（11-28：断开不删密码，启动也不自动连，等人点连接）
 # remote = 服务器断开、原因不明（11-30：宁停不挤，重启也不自动连）
-HALTED_VALUES = ("replaced", "user", "remote")
+# login = 登录失败（D-232）：重启也不拿同一个密码自动再试，等人点连接
+HALTED_VALUES = ("replaced", "user", "remote", "login")
 
 
 @dataclass(frozen=True)
@@ -96,6 +97,8 @@ class CloudLink:
     shared_soft: bool = False
     # CC 自己的会话现在是第几个（``own_session``）：0 = RemoteApp 类型，平常都是它；1 起 = 兜底的桌面会话，撞上了换下一个
     session_no: int = 0
+    # 现在存着的这组账号密码登录成功过（D-232）：成功过的登录超时不当成密码错。被拒、改连接、重新输密码就清掉；旧文件没有这一项
+    proven: bool = False
     # 文件里这一版不认识的键（更新的版本写的）：改写文件时原样写回，不丢（12-19：1.12.41 写的 halted 被不认识它的 1.12.43 改写时丢了）
     extra: dict = field(default_factory=dict, repr=False, compare=False)
 
@@ -128,6 +131,8 @@ class CloudLink:
             raw["shared_soft"] = True
         if self.session_no:
             raw["session_no"] = self.session_no
+        if self.proven:
+            raw["proven"] = True
         return raw
 
     @classmethod
@@ -158,13 +163,13 @@ class CloudLink:
                    program=_program(raw.get("program")), own_session=raw.get("own_session") is True,
                    shared_session=raw.get("shared_session") is True,
                    shared_soft=raw.get("shared_session") is True and raw.get("shared_soft") is True,
-                   session_no=_number(raw.get("session_no")),
+                   session_no=_number(raw.get("session_no")), proven=raw.get("proven") is True,
                    extra=_unknown(raw, _LINK_KEYS))
 
 
 # 这一版认识的键（:meth:`CloudLink.to_dict` 写的）；加新键时一并加，否则清掉的值会被当成「不认识的键」写回去
 _LINK_KEYS = frozenset({"host", "port", "user", "domain", "host_name", "via", "device", "members", "tunnel_drive", "halted",
-                        "cloud_seen", "program", "own_session", "shared_session", "shared_soft", "session_no"})
+                        "cloud_seen", "program", "own_session", "shared_session", "shared_soft", "session_no", "proven"})
 _MEMBER_KEYS = frozenset({"site", "backend_url", "token"})
 _FILE_KEYS = frozenset({"schema_version", "links"})
 
@@ -257,9 +262,10 @@ class LinkStore:
     # ── 连接本身 ────────────────────────────────────────────────────────────────
 
     def save_link(self, *, host: str, port, user: str, domain: str = "", host_name: str = "", via: str = "",
-                  program: str = "") -> CloudLink:
+                  program: str = "", new_password: bool = False) -> CloudLink:
         """新建或改一条云端连接（主机、端口、用户名、域、云端主机名、经哪台电脑）。新建时为云端那台电脑生成一把设备密钥；
-        改的时候设备密钥与已登记的令牌照旧。已有另一台主机的连接时抛 :class:`LinkStoreError`（一个桥最多一条）。"""
+        改的时候设备密钥与已登记的令牌照旧。已有另一台主机的连接时抛 :class:`LinkStoreError`（一个桥最多一条）。
+        端口、账号变了或 ``new_password``（这次重新输了密码）：「登录成功过」「登录失败停住」说的是旧的那组，一并清掉（D-232）。"""
         try:
             host, port = rdp.host(host), rdp.port(port)
             user, domain = rdp.split_account(_account(user, domain))
@@ -279,6 +285,8 @@ class LinkStore:
                 link = replace(current, port=port, user=user, domain=domain,
                                host_name=_label(host_name) or current.host_name, via=_label(via) or current.via,
                                program=_program(program) or current.program)
+                if new_password or (port, user, domain) != (current.port, current.user, current.domain):
+                    link = replace(link, proven=False, halted="" if link.halted == "login" else link.halted)
             self._put(link)
         log.info("云端连接已保存 · 主机=%s", host)
         return link
@@ -341,13 +349,16 @@ class LinkStore:
             elif link.shared_soft and not soft:
                 self._put(replace(link, shared_soft=False))
 
-    def set_halted(self, host: str, halted: str) -> None:
-        """记下 / 清掉停住原因（只认 :data:`HALTED_VALUES`，其余当清掉）；没变不写。"""
+    def set_halted(self, host: str, halted: str, *, proven: Optional[bool] = None) -> None:
+        """记下 / 清掉停住原因（只认 :data:`HALTED_VALUES`，其余当清掉）；``proven`` 给了就连同「登录成功过」一次写下。没变不写。"""
         value = halted if halted in HALTED_VALUES else ""
         with self._lock:
             link = self.get(host)
-            if link is not None and link.halted != value:
-                self._put(replace(link, halted=value))
+            if link is None:
+                return
+            changed = replace(link, halted=value, proven=link.proven if proven is None else bool(proven))
+            if changed != link:
+                self._put(changed)
 
     def device_key(self, host: str) -> str:
         """云端那台电脑的设备密钥明文（只交给本站自己的对话页登记用，同 ``device_link.identity``）。"""
