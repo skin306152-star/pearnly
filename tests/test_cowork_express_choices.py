@@ -926,6 +926,23 @@ class Undecided(unittest.TestCase):
         self.assertFalse(pick("K-2", subject=C.walk_in_subject()))
         self.assertFalse(C.picked_walk_in(self.sold(), {"reported_customers": [*CUSTOMERS, cash[0]]}, item["subject"], "K-1"))  # 唯一一个本来就定得下来
 
+    def test_a_real_company_with_cash_in_its_name_is_never_settled_as_the_walk_in_customer(self):
+        """独立审查 12-28：「บริษัท เงินสดทันใจ จำกัด」是一家真客户，票上选了它只管这一张；不许以后的散客票都写给它。"""
+        rows = [*CUSTOMERS, {"code": "A-1", "name": "บริษัท เงินสดทันใจ จำกัด"}, {"code": "G-9", "name": "ลูกค้าทั่วไป"}]
+        config = {**CONFIG, "reported_customers": rows}
+        [item] = [row for row in self.ask(self.sold(), "sales", config=config)["needed"] if row["kind"] == "party"]
+        self.assertEqual([row["code"] for row in item["options"]][:2], ["G-9", "A-1"])  # 名称明确的在前
+        self.assertEqual([C.picked_walk_in(self.sold(), config, item["subject"], code) for code in ("A-1", "G-9")], [False, True])
+
+    def test_what_a_ticket_picked_itself_comes_before_what_the_account_set_remembers(self):
+        cash = [{"code": "K-1", "name": "ขายสด"}, {"code": "K-2", "name": "ลูกค้าเงินสด"}]
+        config = {**CONFIG, "reported_customers": [*CUSTOMERS, *cash]}
+        kept = {"party": {C.walk_in_subject(): "K-1", C.walk_in_ticket_subject("t-2"): "K-2"}}
+        for ticket, party in (("T-1", "K-1"), ("T-2", "K-2"), ("", "K-1")):
+            got = self.ask({**self.sold(document_type="receipt"), "walk_in": True}, "sales", config=config, remembered=kept, ticket=ticket)
+            self.assertEqual((got["needed"], got["applied"]["party"]), ([], party), ticket)
+        self.assertTrue(C.is_document_subject(C.walk_in_ticket_subject("T-1")))  # 「记住的选择」页不列、按天清
+
     def test_a_point_of_sale_day_never_creates_a_second_walk_in_customer(self):
         """D-54（12-23）：日汇总一律写「เงินสด」，账套里有别的散客档时电脑端会再建一个。唯一的用它、有几个或说不准的问一次；一个都没有照新建、不停。"""
         day = {"document_type": "simplified_tax_invoice", "posting_payment_manual": "cash", "walk_in": C.POS_DAY}

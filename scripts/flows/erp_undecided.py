@@ -148,6 +148,11 @@ offered = lambda n: [[r["code"] for r in i.get("options") or []] for i in items(
 out["one_tap"] = [offered(k1)]; say(k1, party=customer, payment="credit"); out["one_tap"] += [submit("sales", k1), offered(k2)]
 say(k2, party="@any:CASH-2", payment="credit"); out["one_tap"] += [submit("sales", k2)]
 r = receive("sales", document_type="receipt", **NONE); out["one_tap"] += [submit("sales", r), offered(receive("sales", **NONE))]
+# 同一张卡上两张票点了不同的现金客户：各写各的，按账套记住的是先点的
+forget(); m1, m2 = receive("sales", **NONE), receive("sales", **NONE)
+rows = lambda n, code: [{{"kind": i["kind"], "subject": i["subject"], "value": code if i["kind"] == "party" else "credit", "label": ""}} for i in items(n)]
+precheck.remember(company, {{precheck.INTAKE_PREFIX + ":" + m1: rows(m1, "@any:CASH-1"), precheck.INTAKE_PREFIX + ":" + m2: rows(m2, "@any:CASH-2")}}); frappe.db.commit()
+r = receive("sales", document_type="receipt", **NONE); out["two_on_a_card"] = [submit("sales", n) for n in (m1, m2, r)]
 # 一个现金客户都没有：不问，写「เงินสด」（电脑端没有就建）
 forget(); book(); z = receive("sales", document_type="receipt", **NONE); out["no_cash_customer"] = [asked(z), submit("sales", z)]
 z = receive("sales", **NONE); say(z, party="@any", payment="credit"); out["no_cash_customer"] += [submit("sales", z)]
@@ -271,6 +276,8 @@ def judge(params, results, camera_code=None):
         {"case": "有两个现金客户、税票没读到客户：直接列这两个；点普通客户只管这一张；点一个现金客户就写得下去，之后不再问记到哪个（用户 12-28）", "seen": p["one_tap"],
          "ok": p["one_tap"][0] == p["one_tap"][2] == [["@any:CASH-1", "@any:CASH-2"]] and same(p["one_tap"][1], party="C-UD") and same(p["one_tap"][3], party="CASH-2", payment="credit")
          and same(p["one_tap"][4], party="CASH-2", payment="cash") and p["one_tap"][5] == [["@any"]]},
+        {"case": "同一张卡上两张票点了不同的现金客户：各写各的，之后的收据照先点的", "seen": p["two_on_a_card"],
+         "ok": [row.get("party") for row in p["two_on_a_card"]] == ["CASH-1", "CASH-2", "CASH-1"]},
         {"case": "一个现金客户都没有：收据不问、税票点「散客」也不再问，都写标准的「เงินสด」", "seen": p["no_cash_customer"],
          "ok": not [row for row in p["no_cash_customer"][0] if row[0] == "party"] and same(p["no_cash_customer"][1], party="เงินสด", payment="cash")
          and same(p["no_cash_customer"][2], party="เงินสด", payment="credit")},

@@ -468,21 +468,33 @@ def walk_in_choices(config) -> List[Dict[str, Any]]:
     return [] if settled else [row for row in _rows((config or {}).get("reported_customers")) if row["code"] in found]
 
 
+def named_walk_in(row) -> bool:
+    """名称就是现金客户 / 散客的（两份名单）。只是带这几个字的不算：可能是一家真客户（「บริษัท เงินสดทันใจ จำกัด」），选了只管这一张票，
+    绝不能因为选过一次就把以后的散客票都写给它。"""
+    return str(row.get("code") or "") == WALK_IN_CODE or _plain(row.get("name")) in {_plain(name) for name in (*CASH_CUSTOMER_NAMES, *_GENERAL_NAMES)}
+
+
 def walk_in_first(rows) -> List[Dict[str, Any]]:
-    """要人定的那几个散客档（:func:`walk_in_choices`）排到最前，其余次序不动。"""
+    """要人定的那几个散客档（:func:`walk_in_choices`）排到最前（名称明确的在只是像的前面），其余次序不动。"""
     first = {row["code"] for row in walk_in_choices({"reported_customers": rows})}
-    return sorted(rows, key=lambda row: row.get("code") not in first)
+    return sorted(rows, key=lambda row: 2 if row.get("code") not in first else 0 if named_walk_in(row) else 1)
 
 
 def picked_walk_in(fields, config, subject, value) -> bool:
-    """没读到客户的销售票（:func:`customer_missing`）这一张选的就是一个要人定的散客档：同时等于定了散客记到哪个档，按账套记住
-    （用户 12-28：选一次就完）。选的是普通客户、改的是别的题都不算。"""
-    return is_document_subject(subject) and customer_missing(fields) and any(row["code"] == value for row in walk_in_choices(config))
+    """没读到客户的销售票（:func:`customer_missing`）这一张选的就是一个要人定的、名称明确的散客档：同时等于定了散客记到哪个档，还没定过的
+    按账套记住（用户 12-28：选一次就完；定过没有由调用方看）。普通客户、只是名称像的、改的是别的题都不算，只管这一张。"""
+    return is_document_subject(subject) and customer_missing(fields) \
+        and any(row["code"] == value and named_walk_in(row) for row in walk_in_choices(config))
 
 
 def walk_in_subject(book="") -> str:
     """「散客记到哪个客户档」的归类键。"""
     return f"sales|{WALK_IN}|{book}"[:1000]
+
+
+def walk_in_ticket_subject(ticket) -> str:
+    """这一张散客票自己选的那个客户档（ERP「选择客户」里直接点的，12-28）：只管这一张，先于账套记住的。"""
+    return f"sales|{WALK_IN}|{MARK_DOC}{customer_ref(ticket)}"[:1000]
 
 
 def cash_customer_missing(rows) -> bool:
@@ -501,7 +513,7 @@ def customer_options(rows) -> List[Dict[str, Any]]:
     return options
 
 
-def _walk_in_customer(config, remembered, applied, needed, book, name="", day=False) -> None:
+def _walk_in_customer(config, remembered, applied, needed, book, name="", day=False, ticket="") -> None:
     """散客记到这本账套的哪个客户档（两个产品一样，主会话 12-23；``fields["walk_in"]`` 由产品标）：怎么认见 :func:`walk_in_records`；有几个、说不准的问一次、按这本账套记住。
     一个都没有：照标准新建「เงินสด」（:func:`_no_walk_in`，用户 12-28）；别的占位客户（原来 ERP 写的「Unknown buyer」「ลูกค้าทั่วไป」）照旧不建。
     ``day`` = 收银日汇总（D-54）：定下来的编码由服务端给，电脑端照用、不再自己猜。"""
@@ -513,7 +525,8 @@ def _walk_in_customer(config, remembered, applied, needed, book, name="", day=Fa
     own = [row["code"] for row in rows if _plain(name) in general and _plain(row.get("name")) == _plain(name)]
     if len(own) == 1:
         known, settled = own, True  # 单上写的就是「ลูกค้าทั่วไป」（ERP 的「散客」）、账套里正好有这个档：原来电脑端按名称就写到它
-    value = str(((remembered.get("party") or {}).get(subject)) or "").strip()
+    kept = remembered.get("party") or {}
+    value = str((ticket and kept.get(walk_in_ticket_subject(ticket))) or kept.get(subject) or "").strip()
     if settled and not value:
         value = known[0]  # 答过的照答的，不因为账套里后来多了、少了一个散客档而变
     elif not value and raw is not None and not day and _no_walk_in(config, known):
@@ -571,7 +584,7 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
         used("party", document)
         return
     if direction == "sales" and not pinned and fields.get("walk_in"):
-        _walk_in_customer(config, remembered, applied, needed, book, name, day=fields["walk_in"] == POS_DAY)
+        _walk_in_customer(config, remembered, applied, needed, book, name, day=fields["walk_in"] == POS_DAY, ticket=str(fields.get("ticket_key") or ""))
         return
     if direction == "sales" and not pinned and customer_missing(fields):
         _missing_customer(fields, config, remembered, applied, needed)
@@ -2184,7 +2197,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["conditional", "DEPARTMENT_NONE", "WALK_IN_CODE", "cash_customer_missing", "customer_missing", "customer_options", "picked_walk_in", "walk_in_choices", "walk_in_first", "walk_in_sale", "walk_in_settled", "walk_in_subject", "walk_in_records", "WALK_IN", "CASH_CUSTOMER_NAMES", "POS_DAY", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "current_subject", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "kept_tax", "same_entity_possible", "several_party_question",
+__all__ = ["conditional", "DEPARTMENT_NONE", "WALK_IN_CODE", "cash_customer_missing", "customer_missing", "customer_options", "named_walk_in", "picked_walk_in", "walk_in_choices", "walk_in_first", "walk_in_sale", "walk_in_settled", "walk_in_subject", "walk_in_ticket_subject", "walk_in_records", "WALK_IN", "CASH_CUSTOMER_NAMES", "POS_DAY", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "current_subject", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "kept_tax", "same_entity_possible", "several_party_question",
            "EXPENSE", "ITEMS_ALL", "ITEMS_SERVICE", "ITEMS_STOCK", "KINDS", "SERVICE_ONLY", "item_norm", "item_range", "items_in", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "UNIT", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "answer_subject", "party_subject", "party_unread", "resolve", "service_vat_subject", "task_fixed", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

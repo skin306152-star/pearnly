@@ -1269,7 +1269,9 @@ def save_choices(history, connection, account_set_key, items):
             frappe.throw(_("cowork.choice.subject_missing"))
         subject = choice_rules.current_subject(kind, subject, item.get("label"))
         saved += int(choice_store.record(loaded.doc.name, target.account_set, kind, subject, value, item.get("label")))
-        if kind == "party" and direction == "sales" and choice_rules.picked_walk_in(fields, config, subject, value):
+        if kind == "party" and direction == "sales" and choice_rules.picked_walk_in(fields, config, subject, value) \
+                and not choice_store.remembered(loaded.doc.name, target.account_set).get("party", {}).get(choice_rules.walk_in_subject()):  # loop-query: 一张票只有这一题
+            # 已经定过的不改：这一张另选一个只管这一张
             choice_store.record(loaded.doc.name, target.account_set, kind, choice_rules.walk_in_subject(), value, "")  # loop-query: 一张票只有这一题
     return {"saved": saved}
 

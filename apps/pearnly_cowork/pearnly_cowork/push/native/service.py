@@ -879,8 +879,7 @@ def masters_gate(row, target, context, now=None, *, unread=(), payload=None, wat
     if parties_read or not pending:
         several = any(len(choice_rules.several_party_rows(config, item.get('direction'), item.get('tax'))) >= 2
                       for item in pending or () if isinstance(item, dict))
-        # 散客（12-23）：账套里只有一个散客档就照写；没有或有几个，转人工选一次，不让电脑端悄悄新建
-        # 收银日汇总没有散客档的照新建（D-54）
+        # 散客：账套里的散客档就是「เงินสด」、或一个都没有（照标准新建，用户 12-28）就照写；有几个、编码不同、客户表没报全的转人工选一次
         walk_in = [item for item in pending or () if isinstance(item, dict) and item.get('tax') == choice_rules.WALK_IN]
         if several or any(not choice_rules.walk_in_settled(config, day=bool(item.get('day'))) for item in walk_in):
             return _party_manual(row, CHOICE_PARTY, now)

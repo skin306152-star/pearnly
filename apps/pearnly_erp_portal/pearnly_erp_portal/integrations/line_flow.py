@@ -217,6 +217,8 @@ def answer(line_user_id, user, data, reply_token):
     options = {key for key, _label in _options(step, payload, user)}
     offered = set((payload.get("offered") or {}).get(step) or [])  # 打字找出来点的
     if value not in options and value not in offered:
+        if step == "party":  # 现金客户那几项会变（别人刚定了、账套资料变了）：照此刻的选项再问一次，不留人在没有按钮的地方
+            return _next(line_user_id, user, payload, reply_token, note=_("This option is no longer current"))
         return _text(reply_token, _("This option is no longer current"))
     typed = (payload.pop("offered", None) or {}).get("typed") if value in offered else ""
     if step == "entry":
@@ -264,11 +266,11 @@ def _today_book(payload):
 
 def _fixed_parties(payload) -> list:
     """「选择客户 / 供应商」最前面固定的几项：按票面、散客 / 一般供应商。账套里有几个现金客户、还没定记哪个的，直接列那几个
-    （`express.walk_in`，用户 12-28：选了散客不再问一次）。"""
-    cash = walk_in.options(payload["company"], _today_book(payload)) if payload["direction"] == "sales" else []
+    （`express.walk_in`，用户 12-28：选了散客不再问一次）；这时还没有票，只列名称明确的。"""
+    label = _(FALLBACK_LABELS[payload["direction"]])
+    cash = walk_in.options(payload["company"], _today_book(payload), label, named=True) if payload["direction"] == "sales" else []
     return [(FROM_DOCUMENT, _("From the document")),
-            *([(row["code"], f"{row['ref']} {row['name']}") for row in cash[:MAX_CHOICES - 2]]
-              or [(FALLBACK, _(FALLBACK_LABELS[payload["direction"]]))])]
+            *([(row["code"], f"{row['ref']} {row['name']}".strip()) for row in cash] or [(FALLBACK, label)])]
 
 
 def _prepare_books(payload):
@@ -418,11 +420,12 @@ def search(line_user_id, user, text, reply_token) -> bool:
     index = typed_number(text, len(listed))  # 列着序号时打数字＝点第几个（共用 `line_ui.labels.typed_number`）
     if index is not None:
         # 打序号＝点第几个按钮：同点按钮一样选上（`answer`），下一问的第一行是选中的那家
+        named = {key: label for key, label in _options(step, payload, user)} if step == "party" else {}  # 选了现金客户，这几项就不再列
         _take(payload, step, listed[index], user)
         offered = payload.pop("offered", None) or {}
         if step == "company" and offered.get("typed") and listed[index] in (offered.get(step) or ()):
             _named_book(payload, offered["typed"], user)  # 打账套名找出几家、再打序号选了其中一家（真机 12-18 第 5 步）
-        label = (offered.get("names") or {}).get(listed[index]) or next(
+        label = (offered.get("names") or {}).get(listed[index]) or named.get(listed[index]) or next(
             (label for key, label in _options(step, payload, user) if key == listed[index]), "")
         if not label and step == "company":
             label = frappe.db.get_value("ERP Company", listed[index], "company_name") or ""

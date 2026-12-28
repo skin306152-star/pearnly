@@ -146,6 +146,7 @@ out["several"] = {{"offered": [[r["code"] for r in q["options"]][:2] for q in as
     "searched": [r["code"] for r in precheck_source.search("", sold[0], "parties", "", 0, 20)["options"]][:2], "receipt": push(receipt(), fixed={{}}, unattended=True)}}; frappe.db.rollback()
 say(sold[0], "party", "C-1"); out["several"].update(customer=push(sold[0]), still=kinds(asked(receipt())))
 say(sold[1], "party", "K-2"); out["several"].update(cash=push(sold[1]), next=[kinds(asked(receipt())), push(receipt(), fixed={{}}, unattended=True)], again=kinds(asked(sold[2])))
+say(sold[2], "party", "K-1"); out["several"].update(other=push(sold[2]), kept=push(receipt(), fixed={{}}, unattended=True))
 frappe.db.delete("Cowork Express Choice", {{"connection": conn["name"], "kind": "party"}}); book()
 # 付款写法：不问的直接推，问的答现金再推；卡上的付款与写进去的相同
 out["pay"] = {{}}
@@ -295,6 +296,8 @@ def judge(params, results, camera_code=None):
         {"case": "点普通客户只管这一张，收据照旧要问；点一个现金客户就完成并记住，之后的收据照它写、不问，没读到客户的税票照旧每张问", "seen": p["several"],
          "ok": same(p["several"]["customer"], party="C-1") and p["several"]["still"] == [["party", ""]] and same(p["several"]["cash"], party="K-2", payment="credit")
          and p["several"]["next"][0] == [] and same(p["several"]["next"][1], party="K-2", payment="cash") and p["several"]["again"] == [["party", ""]]},
+        {"case": "已经记住 K-2 以后，另一张税票点 K-1：只管那一张，记住的不变", "seen": p["several"],
+         "ok": same(p["several"]["other"], party="K-1") and same(p["several"]["kept"], party="K-2")},
     ]
     for key, (asked, card, got) in p["pay"].items():
         text = key.split("|", 1)[1]
