@@ -22,6 +22,10 @@ ONLY = [("@any", "")]
 LOOKS = {"code": "A-1", "name": "บริษัท เงินสดทันใจ จำกัด"}  # 一家真客户，名称里有「เงินสด」
 
 
+class Deadlock(Exception):
+    """1213：不借 ``frappe`` 的那个，几个模块一起跑时它可能被别的用例换掉。"""
+
+
 class WalkIn(Base):
     def setUp(self):
         super().setUp()
@@ -169,8 +173,8 @@ class WalkIn(Base):
 
         from pearnly_core.transaction import conflicts
 
-        fake = SimpleNamespace(local=SimpleNamespace(message_log=[], flags=SimpleNamespace()), db=frappe.db, QueryDeadlockError=frappe.QueryDeadlockError,
-                               QueryTimeoutError=frappe.QueryTimeoutError, TimestampMismatchError=frappe.TimestampMismatchError)
+        fake = SimpleNamespace(local=SimpleNamespace(message_log=[], flags=SimpleNamespace()), db=frappe.db, QueryDeadlockError=Deadlock,
+                               QueryTimeoutError=type("Timeout", (Exception,), {}), TimestampMismatchError=type("Stale", (Exception,), {}))
         return patch.multiple(conflicts, frappe=fake, _LockWait=lambda seconds: contextlib.nullcontext(), _error_message=lambda: None, _drop_messages=lambda *a: None)
 
     def test_the_customer_is_claimed_and_committed_before_the_results_are_kept(self):
@@ -210,14 +214,14 @@ class WalkIn(Base):
         self.db.commit, self.db.rollback = Mock(), Mock()
         self.doc.party = "@any:K-2"
         with patch("pearnly_core.execution.state.store", return_value=store), patch("time.sleep"), self.no_site():
-            for side, calls in (([frappe.QueryDeadlockError("1213"), "CUS"], 2), (frappe.QueryDeadlockError("1213"), None)):
+            for side, calls in (([Deadlock("1213"), "CUS"], 2), (Deadlock("1213"), None)):
                 with patch.object(masters, "claim", side_effect=side) as claim:
                     walk_in.claim_ahead(self.doc, [FACE])  # 不抛
                 self.assertTrue(claim.call_count == calls if calls else claim.call_count > 1)
         self.assertTrue(self.db.rollback.called)
         self.db.rollback.side_effect = RuntimeError("gone")
         with patch("pearnly_core.execution.state.store", return_value=store), patch("time.sleep"), self.no_site(), \
-                patch.object(masters, "claim", side_effect=frappe.QueryDeadlockError("1213")), self.assertRaises(conflicts.RollbackFailed):
+                patch.object(masters, "claim", side_effect=Deadlock("1213")), self.assertRaises(conflicts.RollbackFailed):
             walk_in.claim_ahead(self.doc, [FACE])  # 连接坏了：交给收单那边稍后再来
 
     def test_a_cash_customer_picked_drops_the_buyer_printed_on_the_ticket(self):
