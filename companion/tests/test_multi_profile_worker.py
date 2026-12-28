@@ -320,6 +320,17 @@ def test_close_signals_and_closes_every_started_profile_even_if_one_fails():
         worker.run_round()
 
 
+def test_close_does_not_report_the_profiles_that_start_again_at_once():
+    # D-230：云端「重新查找」后重读成员，每次重起都先报离线，页面会写一下「连接中断」
+    made = {}
+    worker = MultiProfileWorker([_cfg("A"), _cfg("B")], queue_factory=_factory({}, made), periodic_runner=_no_periodic,
+                                task_handler=lambda *args: None)
+    worker.run_round()
+    worker.close(signal_offline=True, staying={"A"})
+    assert not made["A"].health_calls and made["B"].health_calls == [{"offline": True}]
+    assert made["A"].closed is True and made["B"].closed is True
+
+
 def test_duplicate_profile_ids_fail_closed():
     with pytest.raises(ValueError, match="duplicate Companion profile_id"):
         MultiProfileWorker([_cfg("A"), _cfg("A")])

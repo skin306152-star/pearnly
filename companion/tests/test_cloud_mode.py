@@ -183,7 +183,7 @@ class _Link:
         self.generation += 1   # 等的时候桥下发了成员
 
 
-def _cloud_loop(cloud, link, configs_seq, poll):
+def _cloud_loop(cloud, link, configs_seq, poll, wants_staying=False):
     events = []
 
     class FakeRequests:
@@ -215,7 +215,7 @@ def _cloud_loop(cloud, link, configs_seq, poll):
     cloud.setattr(cloud_side, "check_ctl", lambda got: events.append(("ctl",)))
     seq = iter(configs_seq)
     cloud.setattr(main, "_cloud_configs", lambda: next(seq))
-    cloud.setattr(main, "step_poll_loop", lambda configs, stop=None: poll(events, configs, stop))
+    cloud.setattr(main, "step_poll_loop", lambda configs, stop=None, staying=None: poll(events, configs, stop, staying) if wants_staying else poll(events, configs, stop))
     cloud.setattr(main, "_STOP", False)
     main.step_cloud_loop()
     return events
@@ -233,6 +233,25 @@ def test_the_cloud_loop_waits_for_members_then_runs_the_write_loop(cloud):
     assert link.busy() is False                                         # 不录单、不交请求：可以自升级
     assert events == [("tunnel",), ("ctl",), ("requests",), ("poll", ["p-express"]), ("requests-stopped",),
                       ("tunnel-stopped",)]
+
+
+def test_reloading_the_members_keeps_the_ones_that_stay_online_and_leaving_does_not(cloud):
+    # D-230：「重新查找」、成员变了只是重读，还在的不报离线；去掉的、真退出（自升级、移除、停）的照报
+    link, told = _Link(), []
+
+    def poll(events, configs, stop, staying):
+        if not told:
+            link.generation += 1                       # 云端换了数据根：重读成员
+            assert stop()
+            told.append(staying())
+            return
+        link.quit.set()
+        assert stop()
+        told.append(staying())
+
+    both, one = [_member("p-express"), _member("p-other")], [_member("p-express")]
+    _cloud_loop(cloud, link, [both, one, one], poll, wants_staying=True)
+    assert told == [frozenset({"p-express"}), frozenset()]
 
 
 def test_the_cloud_loop_forgets_the_credentials_only_after_a_removal_and_after_the_writes_stop(cloud):
@@ -284,7 +303,7 @@ def test_the_cloud_loop_starts_the_real_request_worker_once_members_arrive(cloud
     link = _Link()
     member = _member("p-express", backend_url="https://example.test", bearer_token="pcd_x", paired=True)
 
-    def poll(configs, stop=None):
+    def poll(configs, stop=None, staying=None):
         assert asked.wait(5), "按需请求线程没起来"
         cloud.setattr(main, "_STOP", True)
 
@@ -367,7 +386,7 @@ def test_the_cloud_loop_stopped_while_waiting_for_the_tunnel_starts_nothing(clou
 
     cloud.setattr(cloud_side, "start", lambda stop: None)
     cloud.setattr(request_worker, "RequestWorker", lambda *_a: pytest.fail("requests started without a tunnel"))
-    cloud.setattr(main, "step_poll_loop", lambda configs, stop=None: pytest.fail("poll started without a tunnel"))
+    cloud.setattr(main, "step_poll_loop", lambda configs, stop=None, staying=None: pytest.fail("poll started without a tunnel"))
     main.step_cloud_loop()
 
 

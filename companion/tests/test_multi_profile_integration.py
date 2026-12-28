@@ -128,8 +128,9 @@ def test_headless_entry_uses_one_scheduler_and_offlines_every_client(monkeypatch
         def run_forever(self, should_stop):
             assert callable(should_stop)
 
-        def close(self, *, signal_offline=False):
+        def close(self, *, signal_offline=False, staying=()):
             self.closed = signal_offline
+            self.staying = set(staying)
 
     import src.companion.multi_profile_worker as runtime
 
@@ -140,7 +141,18 @@ def test_headless_entry_uses_one_scheduler_and_offlines_every_client(monkeypatch
 
     assert len(created) == 1
     assert created[0].configs == configs
-    assert created[0].closed is True
+    assert created[0].closed is True and created[0].staying == set()
+
+    main.step_poll_loop(configs, staying=lambda: frozenset({"A"}))      # 云端重读成员：还在的不报离线（D-230）
+    assert created[1].closed is True and created[1].staying == {"A"}
+
+    def broken(self, should_stop):
+        raise RuntimeError("poll")
+
+    monkeypatch.setattr(FakeScheduler, "run_forever", broken)           # 出错隔一会儿才重来：照旧都报
+    with pytest.raises(RuntimeError):
+        main.step_poll_loop(configs, staying=lambda: frozenset({"A"}))
+    assert created[2].closed is True and created[2].staying == set()
 
 
 def test_health_check_reports_each_active_profile_independently(monkeypatch):

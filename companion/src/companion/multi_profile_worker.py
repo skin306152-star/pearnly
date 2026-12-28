@@ -402,8 +402,10 @@ class MultiProfileWorker:
             ]
             self._sleep((min(intervals) if intervals else 3000) / 1000.0)
 
-    def close(self, *, signal_offline: bool = False) -> None:
-        """Flush batches and close every client; one failure never hides the rest."""
+    def close(self, *, signal_offline: bool = False, staying: Iterable[str] = ()) -> None:
+        """Flush batches and close every client; one failure never hides the rest.
+
+        ``staying``: profiles that start again at once; they are not reported offline."""
         if self._closed:
             return
         for state in self._states:
@@ -411,7 +413,7 @@ class MultiProfileWorker:
             client = state.client
             if client is None:
                 continue
-            if signal_offline:
+            if signal_offline and state.profile_id not in staying:
                 try:
                     client.health(offline=True)
                 except Exception:

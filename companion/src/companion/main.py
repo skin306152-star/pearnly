@@ -150,8 +150,9 @@ def handling() -> bool:
     return _HANDLING[0] > 0
 
 
-def step_poll_loop(configs, stop=None) -> None:
-    """console 直写循环(headless / 测试):拉任务 → DBF 直写 → ack。``stop``：要停时回真（默认看 SIGTERM / Ctrl+C）。"""
+def step_poll_loop(configs, stop=None, staying=None) -> None:
+    """console 直写循环(headless / 测试):拉任务 → DBF 直写 → ack。``stop``：要停时回真（默认看 SIGTERM / Ctrl+C）。
+    ``staying``：停下来后哪些成员马上又起（回 profile_id 的集合），这几个不向站点报离线；没给 = 都报（真退出）。"""
     from .multi_profile_worker import MultiProfileWorker
 
     if isinstance(configs, CompanionConfig):
@@ -191,10 +192,12 @@ def step_poll_loop(configs, stop=None) -> None:
         ),
     )
     log.info("multi-profile poll loop started · profiles=%d", len(configs))
+    again = frozenset()   # 出错抛出来的（隔一会儿才重来）照旧都报离线
     try:
         worker.run_forever(stop or (lambda: _STOP))
+        again = staying() if staying is not None else again
     finally:
-        worker.close(signal_offline=True)
+        worker.close(signal_offline=True, staying=again)
 
 
 def _cloud_configs() -> list:
@@ -261,6 +264,11 @@ def step_cloud_loop() -> None:
     own_session.SEAT_WATCH.busy = link.busy
     said = None
 
+    def staying() -> frozenset:
+        """直写循环停下是为了重读成员（重新查找、成员变了）时，还在的成员接着在线：报了离线，页面会写一下「连接中断」（D-230）。
+        要退出、或成员已去掉的照报。"""
+        return frozenset() if stop() else frozenset(str(cfg.profile_id) for cfg in _cloud_configs() if not cfg.paused)
+
     def serve() -> None:
         nonlocal said
         while not stop():
@@ -276,7 +284,7 @@ def step_cloud_loop() -> None:
             log.info("云端成员就绪 · profiles=%d", len(current))
             # 按需请求线程只在有已配对成员时才起（RequestWorker.start）：开头那次成员还没下发、没起来，成员到了再起（重复调不重起）
             requests.start()
-            step_poll_loop(list(current), stop=lambda: stop() or link.generation != generation)
+            step_poll_loop(list(current), stop=lambda: stop() or link.generation != generation, staying=staying)
 
     from .cloud_link import cloud_self
 
