@@ -865,6 +865,9 @@ class MasterSync(Base):
             self.assertEqual(("barcode" in written["MINE"], written["SYNCED"]["barcode"]), (False, None))
             self.sync._products("CO-1", "T.9", {"products": [{**rows[0], "barcode": "777"}, rows[1]], "units": []})
             self.assertEqual(written["MINE"]["barcode"], "777")  # 账本里有的照账本
+            # 账本里这个条码挂在另一件上：不留，让给它（留着的话那一件永远拿不到，扫出来是错的物料）
+            self.sync._products("CO-1", "T.9", {"products": [rows[0], {**rows[1], "barcode": "8850001"}], "units": []})
+            self.assertEqual(written["MINE"]["barcode"], None)
 
     def test_a_local_record_is_claimed_by_its_full_or_its_core_name(self):
         short = self.supplier(supplier_name="ลีฟ", branch_type="head_office")

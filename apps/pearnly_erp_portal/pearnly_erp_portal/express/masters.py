@@ -1055,6 +1055,7 @@ def _products(company, book, data, ledger=None, book_key=""):
     # 条码在这家公司看得到的范围里（本公司的档 + 本地档）不能重（`products.service.taken`）；同一本账套里两件同条码的
     # （Express 允许）后一件不写条码，写过的随写随记
     taken_barcodes = {row.barcode: row.name for row in current.values() if row.barcode}
+    in_book = {contracts.product(raw, units)["barcode"] for raw in contracts.rows(data.get("products"))}
     changed, claimed, seen, fresh = 0, set(), set(), []
     for raw in contracts.rows(data.get("products")):
         item = contracts.product(raw, units)
@@ -1070,7 +1071,8 @@ def _products(company, book, data, ledger=None, book_key=""):
             # 问库而不是在内存里比：按库的排序规则比（泰文声调符号等会被当成一样），内存逐字比会漏
             values["code"] = item["code"]
         if not item["barcode"]:
-            if not name or not _typed_here(current[name]):
+            # 人填的条码在账本里挂在另一件上的不留：留着就一直占着，那一件拿不到，扫出来是错的物料
+            if not name or not _typed_here(current[name]) or current[name].get("barcode") in in_book:
                 values["barcode"] = None
         elif taken_barcodes.get(item["barcode"], name) == name:
             values["barcode"] = item["barcode"]
