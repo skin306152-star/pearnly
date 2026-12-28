@@ -42,6 +42,10 @@ class Fake:
         self.pictures += 1
         return 2, 2, memoryview(bytes([len(self.units)]) * 16)
 
+    def planes(self):
+        """第 3 帧起大小是单数：没有 NV12 可给。"""
+        return None if len(self.units) >= 3 else (2, 2, 1, memoryview(bytes([len(self.units)]) * 6))
+
     def close(self):
         self.closed = True
 
@@ -184,6 +188,36 @@ def test_a_slow_page_only_gets_the_newest_picture_and_every_frame_is_still_decod
     page.next()
     assert page.quiet()   # 没有新的就不重送
     page.line.close()
+
+
+def test_a_page_that_takes_nv12_gets_it_and_an_older_page_does_not():
+    """D-208：新页面连上就说 ``nv12``，一张小到 3/8；不说的旧页面照旧。两种按长度分得出；大小是单数的仍给 BGRX。"""
+    _view, said = start()
+    page = Page(said[0]["url"])
+    page.frame(KEY, 7)
+    assert len(page.read()) == 16 + 2 * 2 * 4
+    page.send(b"nv12", 1)
+    page.frame(NEXT_FRAME, 8)
+    assert page.quiet()   # 说收得下 NV12 不等于要下一张
+    page.next()
+    body = page.read()
+    assert struct.unpack("<IIQI", body[:20]) == (2, 2, 8, 1) and body[20:] == bytes([2]) * 6
+    page.next()
+    page.frame(NEXT_FRAME, 9)
+    body = page.read()
+    assert struct.unpack("<IIQ", body[:16]) == (2, 2, 9) and len(body) == 16 + 2 * 2 * 4
+    page.line.close()
+
+
+def test_the_nv12_buffer_and_flags_follow_the_library(monkeypatch):
+    size, answers = viewer.Decoder.__new__(viewer.Decoder), iter([1, 2, -3])
+    size._width, size._height, size._buffer, size._handle = SimpleNamespace(value=4), SimpleNamespace(value=2), None, 1
+    size._dll = SimpleNamespace(cc_decoder_copy_last_nv12=lambda _handle, room, capacity: next(answers) if len(room) == capacity == 12 else -2)
+    assert [size.planes()[:3], size.planes()[:3]] == [(4, 2, 0), (4, 2, 1)] and len(size._buffer) == 12
+    with pytest.raises(viewer.DecodeError):
+        size.planes()
+    size._width.value = 3
+    assert size.planes() is None
 
 
 def test_decoding_starts_at_a_keyframe_and_again_after_an_error():
@@ -351,7 +385,7 @@ def test_the_package_carries_the_registered_library_and_its_licence():
     said = (native / "README.md").read_text(encoding="utf-8").split("## cc_remote_media.dll", 1)[1]
     assert hashlib.sha256(body).hexdigest()[:16] in said and f"{len(body):,}" in said
     for name in ("openuu_media_startup", "openuu_decoder_create", "openuu_decoder_destroy", viewer.CARD_SWITCH,
-                 "openuu_decoder_decode_annexb", "openuu_decoder_copy_last_bgra"):
+                 "openuu_decoder_decode_annexb", "openuu_decoder_copy_last_bgra", "cc_decoder_copy_last_nv12"):
         assert name.encode() + b"\0" in body, name
     spec = (COMPANION / "packaging" / "companion.spec").read_text(encoding="utf-8")
     ast.parse(spec)

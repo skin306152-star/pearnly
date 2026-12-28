@@ -1,6 +1,7 @@
 #!/bin/bash
 # 编译被控组件：核心库（Rust）、抓屏库（C++）、看剪贴板标记的小程序（C++）、主程序（C#）、安装包（Inno Setup）。都在 Docker 里交叉编译，不要 Windows。
 #   build.sh <套过 apply.py 的源码> <放哪> [core|media|marks|app|package …]   不写步骤就全做
+#   build.sh <源码> <放哪> viewer   CC 自带的解码库（不进组件）：放在 <放哪>/viewer/，再拷到 companion/packaging/native
 # 中间产物、下载的依赖放在 <放哪>/.cache，再编只编改过的。
 set -euo pipefail
 src=$(cd "$1" && pwd); mkdir -p "$2/.cache"; out=$(cd "$2" && pwd); shift 2
@@ -36,6 +37,11 @@ for step in "$@"; do
     media)
       toolchain
       rust 'x86_64-w64-mingw32-clang++ -O3 -std=c++17 -shared -DUNICODE -D_UNICODE /src/apps/windows/native/openuu_win_media.cpp -o /out/cc_remote_media.dll \
+        -lmfplat -lmf -lmfuuid -ld3d11 -ldxgi -ldwmapi -lgdi32 -luser32 -lole32 -loleaut32 -lstrmiids -lwinmm -luuid -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic' ;;
+    viewer)
+      toolchain
+      mkdir -p "$out/viewer"; cp "$here/viewer_nv12.cpp" "$out/.cache/"
+      rust 'x86_64-w64-mingw32-clang++ -O3 -std=c++17 -shared -DUNICODE -D_UNICODE -I/src/apps/windows/native /out/.cache/viewer_nv12.cpp -o /out/viewer/cc_remote_media.dll \
         -lmfplat -lmf -lmfuuid -ld3d11 -ldxgi -ldwmapi -lgdi32 -luser32 -lole32 -loleaut32 -lstrmiids -lwinmm -luuid -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic' ;;
     marks)
       toolchain

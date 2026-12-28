@@ -47,8 +47,9 @@ cdx_reindex_runner.exe <APPLY|UNDO> <账套目录> <清单文件> <撤销日志>
 
 ## cc_remote_media.dll
 
-CC 里看另一台电脑的画面时解 H.264 用(`src/companion/remote_control/viewer.py`,ADR-030),解码器是 Windows 自带的。与被控组件里的是同一份:
-OpenUU v0.13.0 的 `apps/windows/native/openuu_win_media.cpp`,我们没改(只换了文件名),MIT,许可证 `companion/remote-host/THIRD-PARTY-LICENSE.txt` 随包带。
-重编:`companion/remote-host/build.sh <源码> <放哪> media`。
+CC 里看另一台电脑的画面时解 H.264 用(`src/companion/remote_control/viewer.py`,ADR-030),解码器是 Windows 自带的。
+OpenUU v0.13.0 的 `apps/windows/native/openuu_win_media.cpp` 原样编进来,另加一个把画面按 NV12 取走的函数(`companion/remote-host/viewer_nv12.cpp`,D-208;
+被控组件里那份没有它,两份内容不同),MIT,许可证 `companion/remote-host/THIRD-PARTY-LICENSE.txt` 随包带。
+重编:`companion/remote-host/build.sh <源码> <放哪> viewer`,从 `<放哪>/viewer/` 拷来。
 
-- 当前随包:1,050,624 字节,sha256 前缀 `9ba409304a7851a1`。
+- 当前随包:1,051,648 字节,sha256 前缀 `7aeea5183e7cb998`。

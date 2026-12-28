@@ -5,10 +5,11 @@
 
 - 只在 CC 窗口进程里跑（``window_main.RemoteBridge``），托盘进程在写账，解码库出错不连累它；关窗口就全释放；
 - 页面点进一台电脑才开：``127.0.0.1`` 随机端口上的一条 WebSocket，口令一次性、30 秒内要用、核对来源站点，连上一条就不再收；
-- 页面 → 这里：二进制 = 8 字节时间戳（小端，微秒）+ 一帧 H.264（Annex-B）；文字 ``next`` = 上一张画完了；
-- 这里 → 页面：二进制 = 宽、高（各 4 字节小端）+ 时间戳（8 字节小端）+ BGRX；文字 ``keyframe`` = 请对方重发关键帧、``failed`` = 解不了；
+- 页面 → 这里：二进制 = 8 字节时间戳（小端，微秒）+ 一帧 H.264（Annex-B）；文字 ``next`` = 收得下一张了、``nv12`` = 收得下 NV12；
+- 这里 → 页面：二进制 = 宽、高（各 4 字节小端）+ 时间戳（8 字节小端）+ BGRX；页面说过 ``nv12`` 的改送：同样的头 + 4 字节标志（1 = 全范围）+ NV12
+  （先亮度后色度，每行正好一个宽），一张小到 3/8（D-208）。旧页面不说，照旧 BGRX；页面按长度分得出是哪种。文字 ``keyframe`` = 请对方重发关键帧、``failed`` = 解不了；
 - 这台电脑太忙（解码、送画面占去这条线程一半以上的时间）就发文字 ``slow``，页面请对方降分辨率、降帧；还忙就再发；
-- 页面没画完就不送下一张，只留最新的；没人看就没有线程、没有加载解码库。
+- 页面没要就不送下一张，只留最新的；没人看就没有线程、没有加载解码库。
 """
 from __future__ import annotations
 
@@ -92,6 +93,7 @@ class Decoder:
         dll.openuu_decoder_decode_annexb.argtypes = [handle, ctypes.c_char_p, number, ctypes.c_uint64, ctypes.c_void_p, number, number,
                                                      ctypes.POINTER(number), ctypes.POINTER(number)]
         dll.openuu_decoder_copy_last_bgra.argtypes = [handle, ctypes.c_void_p, number, number]
+        dll.cc_decoder_copy_last_nv12.argtypes = [handle, ctypes.c_void_p, number]
         if dll.openuu_media_startup() != 0:
             raise NoMedia("media startup")
         self._dll, self._handle = dll, None
@@ -110,11 +112,26 @@ class Decoder:
             raise DecodeError(str(code))
         return code != 0
 
+    def _room(self, size: int):
+        if self._buffer is None or len(self._buffer) != size:
+            self._buffer = (ctypes.c_uint8 * size)()
+        return self._buffer
+
+    def planes(self) -> Optional[Tuple[int, int, int, memoryview]]:
+        """NV12：宽、高、标志（1 = 全范围）、内容。宽或高是单数的回 None，改用 :meth:`picture`。"""
+        width, height = self._width.value, self._height.value
+        if (width | height) & 1:
+            return None
+        size = width * height * 3 // 2
+        code = self._dll.cc_decoder_copy_last_nv12(self._handle, self._room(size), size)
+        if code < 0:
+            raise DecodeError(str(code))
+        return width, height, int(code == 2), memoryview(self._buffer).cast("B")
+
     def picture(self) -> Tuple[int, int, memoryview]:
         width, height = self._width.value, self._height.value
         size = width * height * 4
-        if self._buffer is None or len(self._buffer) != size:
-            self._buffer = (ctypes.c_uint8 * size)()
+        self._room(size)
         code = self._dll.openuu_decoder_copy_last_bgra(self._handle, self._buffer, width * 4, size)
         if code < 0:
             raise DecodeError(str(code))
@@ -310,6 +327,7 @@ class View:
 
     def _watch(self, page: Socket) -> None:
         ready, fresh, at = True, False, 0        # 页面收得下一张；有还没送的新画面；它的时间戳
+        compact = False                          # 页面收得下 NV12
         need_key, asked, sent = True, 0.0, 0.0
         broken, wrong, silent = 0, 0, 0          # 连着坏几次；这一次观看里一共坏几次；连着几帧没画面
 
@@ -347,7 +365,7 @@ class View:
             began = self._clock()
             for is_text, body in messages:
                 if is_text:
-                    ready = ready or body == b"next"
+                    ready, compact = ready or body == b"next", compact or body == b"nv12"
                     continue
                 unit = body[8:]
                 if not unit:
@@ -369,12 +387,18 @@ class View:
             now = self._clock()
             if ready and fresh and (now - sent >= HURRY_SECONDS or not page.waiting()):
                 try:
-                    width, height, picture = self._decoder.picture()
+                    planes = self._decoder.planes() if compact else None
+                    if planes is not None:
+                        width, height, flags, picture = planes
+                        head = struct.pack("<IIQI", width, height, at, flags)
+                    else:
+                        width, height, picture = self._decoder.picture()
+                        head = struct.pack("<IIQ", width, height, at)
                 except DecodeError as error:
                     if not broke(error):
                         return
                     continue
-                page.send(2, struct.pack("<IIQ", width, height, at), picture)
+                page.send(2, head, picture)
                 ready, fresh, sent, broken = False, False, now, 0
             now = self._clock()
             busy += now - began
