@@ -35,6 +35,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
@@ -748,8 +749,8 @@ def _wait_young(found: List[Path], min_age: float) -> None:
 # ── 同一件任务再来：先认清上一次留下了什么（A14，12-27） ─────────────────────────────────────────────
 
 # 认不清、撤不掉时为什么不写（随「结果不明」回执 ``meta.maybe_written.why`` 回服务端，服务端 ``common.DIRECT_MAYBE_WRITTEN_WHYS`` 同一组）
-UNSETTLED_WHYS = ("runner_running", "runner_missing", "rows_moved", "undo_failed")
-WHY_RUNNING, WHY_NO_RUNNER, WHY_MOVED, WHY_UNDO = UNSETTLED_WHYS
+UNSETTLED_WHYS = ("runner_running", "runner_missing", "rows_moved", "undo_failed", "not_read_back")
+WHY_RUNNING, WHY_NO_RUNNER, WHY_MOVED, WHY_UNDO, WHY_UNREAD = UNSETTLED_WHYS
 # 没记下 runner 进程号的遗留（建目录到起 runner 之间被杀，或刚起还没来得及记）不满这么久时当它还在跑：同启动恢复等的那一分钟
 YOUNG_SECONDS = 60.0
 
@@ -895,7 +896,8 @@ def _rows_moved(account_dir: Path, plan: Path, undo: Path) -> Optional[str]:
             for number, index in appended.get(table, ()):
                 if not 1 <= index <= len(ops):
                     return f"{table}:{number} has no step {index} in the plan"
-                why = _not_our_row(t[number - 1], ops[index - 1])
+                why = _not_our_row(t[number - 1], ops[index - 1]) or (_changed_head(t[number - 1], ops[index - 1])
+                                                                     if table in _HEAD_TABLES else None)
                 if why:
                     return f"{table}:{number} {why}"
         finally:
@@ -935,6 +937,22 @@ def _not_our_row(record, op: str) -> Optional[str]:
         want = bytes.fromhex(values[name])[:fielddef[LENGTH]].ljust(fielddef[LENGTH], b" ")
         return None if have == want else f"{name} is {have.decode(S.CODEPAGE, errors='replace').strip()!r}, not ours"
     return "has values and no field to recognise it by"
+
+
+def _changed_head(record, op: str) -> Optional[str]:
+    """单头还是我们写的那样没有：有人在 Express 里作废了（``DOCSTAT``）、改了金额（``NETAMT``）的，撤会把别人的改动一起撤掉。"""
+    if dbf.is_deleted(record):
+        return None
+    wrote = dict(pair.partition("=")[::2] for pair in (op.split("|") + ["", ""])[2].split(";"))
+    names = {name.upper() for name in record._meta.fields}
+    have = {name: record[name] for name in ("DOCSTAT", "NETAMT") if name in names and wrote.get(name)}
+    status = bytes.fromhex(wrote["DOCSTAT"]).decode("ascii", "replace").strip() if "DOCSTAT" in have else ""
+    if "DOCSTAT" in have and str(have["DOCSTAT"] or "").strip() != status:
+        return f"DOCSTAT is {str(have['DOCSTAT']).strip()!r}, someone changed the document"
+    if "NETAMT" in have \
+            and abs(Decimal(str(have["NETAMT"] or 0)) - Decimal(bytes.fromhex(wrote["NETAMT"]).decode("ascii").strip() or "0")) > Decimal("0.005"):
+        return f"NETAMT is {have['NETAMT']}, someone changed the document"
+    return None
 
 
 _task: "contextvars.ContextVar[str]" = contextvars.ContextVar("shared_write_task", default="")
@@ -1992,7 +2010,8 @@ _unread = threading.local()
 
 
 def _until_free(account_dir, names, end: float) -> bool:
-    """等这几张表不再被 Express 独占、重算这类画面也关了；到 ``end``（monotonic）还没有就回 False。只看给的这几张，不把整组逐张试开。"""
+    """等这几张表不再被 Express 独占、重算这类画面也关了；到 ``end``（monotonic）还没有就回 False。逐张占的（别的电脑重算）
+    要等这次写的表都空出来，不只看刚才撞上的那张。"""
     from . import account_lock, express_busy
 
     express_busy.forgive()   # 之前被拦过的读不算数：单已经写进去，这里只看表放没放开
@@ -2007,7 +2026,8 @@ def _until_free(account_dir, names, end: float) -> bool:
 
 def read_back(account_dir, names, check: Callable[[], None]) -> bool:
     """单已经落盘（写入程序锁着表写完、报了成功），跑一遍读回核对 ``check``（不对就抛）。所有直写路径（:func:`commit`、收款
-    ``dbf_receipt``）共用。回 True = 核过、对；抛错 = 不对，调用方撤；回 False = 一直核不了，单作数、要人核对。
+    ``dbf_receipt``）共用。回 True = 核过、对；抛错 = 不对，调用方撤；回 False = 一直核不了：单已写进去，但没法证实，
+    这一遍核对留给写账线放开后补做（:func:`take_unread`）。
 
     写完的那一刻人在 Express 里按下重算结存这类，表被它独占：读不到、按索引也查不到，不是没写好；这时去撤，撤到一半也被它挡住，
     账套里就剩半张单（12-28 真机 RR691203-001）。它重算过之后再撤，按增量减回去的货值也对不上。所以：
@@ -2016,9 +2036,9 @@ def read_back(account_dir, names, check: Callable[[], None]) -> bool:
       仍不对才算不对；
     - 占着：等它放开再读，几次加起来最多 :data:`HELD_SECONDS`。Express 重算过之后，结存与批次的数以它的为准，不当成我们写错
       （:func:`express_took_over`）；单本身不对、撞号的照旧抛；
-    - 等满还没放开：回 False。单留着作数，不留撤销日志——留着的话下次启动会把人已经看到、可能已经在用的单悄悄撤掉。撞了号的不能
-      留，照抛。"""
-    from . import account_lock, express_busy
+    - 等满还没放开：回 False。单留着，不留撤销日志——留着的话下次启动会把人已经看到、可能已经在用的单悄悄撤掉。撞了单号、
+      撞了新建主档码的不能留，照抛。"""
+    from . import account_lock, express_busy, master_create
 
     def once() -> None:
         with express_busy.finishing():   # 已经写进去了：读回这一段不因为重算画面让开（让开 = 撤掉写好的单，D-145 审查）
@@ -2034,23 +2054,37 @@ def read_back(account_dir, names, check: Callable[[], None]) -> bool:
                 return True
             except Exception as exc:  # noqa: BLE001
                 taken = account_lock.exclusive_tables(account_dir, names)
-                if not taken:
-                    if settled:
-                        raise
-                    settled = True
-                    time.sleep(SETTLE_SECONDS)
-                    continue
-                log.warning("[shared-write] Express holds %s right after the write, waiting to read back: %s", ",".join(taken), exc)
+                if not taken and not blocked(exc):
+                    if not settled:
+                        settled = True
+                        time.sleep(SETTLE_SECONDS)
+                        continue
+                    exc.express_took_over = _took_over.get()   # 被占过再撤的先核行（:func:`undo`）
+                    raise
+                log.warning("[shared-write] Express holds %s right after the write, waiting to read back: %s", ",".join(taken) or "a table", exc)
                 _took_over.set(True)
-                settled = True
-                if not _until_free(account_dir, taken, end):
-                    if isinstance(exc, Conflict):
+                settled = False   # 放开后读回不对，照样隔一会儿再读一次才下结论
+                if not _until_free(account_dir, names, end):
+                    if isinstance(exc, (Conflict, master_create.CodeTakenMeanwhile)):
+                        exc.express_took_over = True
                         raise
-                    log.error("[shared-write] Express did not let go in time; the document stands and has to be checked by a person")
-                    _unread.flag = True
+                    log.error("[shared-write] Express did not let go in time; the document stands and is read back later")
+                    # 核对原样留着（连同它要的上下文：这次写入、任务、结存以 Express 的为准），放开后补做的就是这一遍
+                    _unread.checks = [*getattr(_unread, "checks", ()), (list(names), partial(contextvars.copy_context().run, once))]
                     return False
     finally:
         _took_over.reset(token)
+
+
+def blocked(exc: Optional[BaseException]) -> bool:
+    """这个错是不是表打不开（被独占、或停在重算画面拦下）。``dbf`` 库把系统的错包成自己的，连着起因一起看。"""
+    for _step in range(8):
+        if exc is None:
+            return False
+        if isinstance(exc, PermissionError) or isinstance(exc, dbf.DbfError) and "Errno 13]" in str(exc):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
 
 
 def express_took_over() -> bool:
@@ -2058,10 +2092,28 @@ def express_took_over() -> bool:
     return _took_over.get()
 
 
-def take_unread() -> bool:
-    """这条线程上一次写入有没有没核成的（:func:`read_back` 回 False），取走就清掉。写账线据此在回执里标「要人核对」。"""
-    flag, _unread.flag = getattr(_unread, "flag", False), False
-    return flag
+def take_unread() -> list:
+    """这条线程上没核成的写入（:func:`read_back` 回 False），取走就清掉：每笔是（要读的表, 核对）。写账线据此先不报成功，等 Express
+    放开后补做（:func:`read_unread`）。"""
+    checks, _unread.checks = list(getattr(_unread, "checks", ())), []
+    return checks
+
+
+def read_unread(account_dir, checks) -> bool:
+    """补做没核成的核对。Express 还占着回 False（一张都不读）；都对回 True；不对照抛——撤销日志早已丢掉，只能交人看。"""
+    from . import account_lock
+
+    for names, check in checks:
+        if account_lock.exclusive_tables(account_dir, names):
+            return False
+        try:
+            check()
+        except Exception:  # noqa: BLE001 — 读到一半又被占上的，下次再来
+            if account_lock.exclusive_tables(account_dir, names):
+                return False
+            time.sleep(SETTLE_SECONDS)
+            check()
+    return True
 
 
 def finish_undo(account_dir, names, folder: Optional[Path]) -> bool:
@@ -2082,8 +2134,11 @@ def finish_undo(account_dir, names, folder: Optional[Path]) -> bool:
     return True
 
 
-def undo(applied: Applied, account_dir, names) -> bool:
-    """读回不对：撤回；撤到一半被挡住的等放开再撤完。回撤干净没有。"""
+def undo(applied: Applied, account_dir, names, exc: Optional[BaseException] = None) -> bool:
+    """读回不对：撤回；撤到一半被挡住的等放开再撤完。回撤干净没有。写完后被 Express 独占过的（``exc`` 上记着）：那段时间里可能压缩过
+    表、行号已是别人的，也可能有人改过、作废了这张——先按撤销日志核行（:func:`_rows_moved`），对不上一行不动、转人工。"""
+    if getattr(exc, "express_took_over", False) and applied.folder is not None:
+        return finish_undo(account_dir, names, applied.folder)
     return applied.rollback() or finish_undo(account_dir, names, applied.folder)
 
 
@@ -2125,7 +2180,7 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     try:
         read_back(rec.account_dir, tables(ops), check)
     except Exception as exc:
-        undone = undo(applied, rec.account_dir, tables(ops))
+        undone = undo(applied, rec.account_dir, tables(ops), exc)
         if not undone:
             log.error("[shared-write] readback failed and the undo did not finish")
         else:

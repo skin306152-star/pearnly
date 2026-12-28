@@ -30,7 +30,7 @@ import time
 import dbf
 
 from . import dbf_schema as S
-from . import express_busy
+from . import express_busy, shared_write
 from .logger import get_logger
 
 log = get_logger(__name__)
@@ -213,7 +213,9 @@ def _once_free(account_dir: Path, want: Expected, sleep=None) -> Tuple[list, Dic
     while True:
         try:
             return _compare(account_dir, want)
-        except PermissionError:
+        except Exception as exc:  # noqa: BLE001
+            if not shared_write.blocked(exc):
+                raise
             if waited >= HELD_SECONDS:
                 raise
         while waited < HELD_SECONDS:
@@ -223,13 +225,18 @@ def _once_free(account_dir: Path, want: Expected, sleep=None) -> Tuple[list, Dic
                 break
 
 
-def check(account_dir, want: Expected, extra: Iterable[str] = (), *, sleep=None) -> dict:
+def check(account_dir, want: Expected, extra: Iterable[str] = (), *, sleep=None) -> Optional[dict]:
     """比一张刚写完的单（见文件头）；``extra``：别处已比出的不符（POS 转账凭证，`pos_journal.verify`）。绝不抛。"""
     try:
         differ, party = _once_free(Path(account_dir), want, sleep)
     except Exception as exc:  # noqa: BLE001 — 核对只报不挡：读不出来就交给人看
-        log.warning("write verify unreadable for %s: %s", want.docnum, exc)
-        return result(["unreadable", *extra])
+        if not shared_write.blocked(exc):
+            log.warning("write verify unreadable for %s: %s", want.docnum, exc)
+            return result(["unreadable", *extra])
+        # Express 一直占着、没读成：单本身写路已经读回核过，这里不算「读回不符」（那只留给读到了、确实不一致的），回执不带核对结论，
+        # 由定时读回覆盖
+        log.warning("write verify not done for %s, Express holds the account set: %s", want.docnum, exc)
+        return result(extra) if tuple(extra) else None
     return result([*differ, *extra], party)
 
 

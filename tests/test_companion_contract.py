@@ -704,7 +704,8 @@ class WriteCheck(unittest.TestCase):
         self.assertIn("m['verify'] = dict(res.verify)", meta)
         # task_journal 存的就是整份 meta：重发（duplicate_skipped）照样带回 verify
         handle = method_source_of(COMPANION / "worker.py", "_handle_dbf_task")
-        self.assertIn("task_journal.remember(task_journal.key_of(task), {'docnum': res.docnum, 'line_modes': res.line_modes, 'meta': meta})",
+        self.assertIn("task_journal.remember(task_journal.key_of(task), {'docnum': res.docnum, 'line_modes': res.line_modes, 'meta': meta, "
+                      "**({UNREAD: True} if unread else {})})",
                       handle)
         again = method_source_of(COMPANION / "worker.py", "_ack_already_written")
         self.assertIn("meta={**(done.get('meta') or {}), 'written': False, 'duplicate_skipped': True}", again)
@@ -761,7 +762,15 @@ class WriteCheck(unittest.TestCase):
         # 写只在这道门里面：查清了（没写过、没有认不清的）才写；门里先清掉线程上「没核成」的标记，写完取走它（D-193）
         self.assertIn("if done is None and left is None:\n                shared_write.take_unread()\n"
                       "                res, glbal_unmarked = _quick_retry(write_once, task.id)\n"
-                      "                if shared_write.take_unread() and res.ok:", handle)
+                      "                checks = shared_write.take_unread()\n"
+                      "                if checks and res.ok:", handle)
+        # 写进去了、没核成的（D-193）：拿锁前后都不当「写过了」报成功；补核期间凡没成功的回执都带「可能已写」，不放给别的电脑再写
+        self.assertIn("if done is not None and (not done.get(UNREAD)):\n        return _ack_already_written(qc, task, done)", handle)
+        self.assertIn("return _handle_dbf_task(cfg, _UnreadAcks(qc, docnum), task)", handle)
+        self.assertLess(handle.index("return _ack_unread(qc, task, str(done.get('docnum') or ''), unread)"),
+                        handle.rindex("return _ack_already_written(qc, task, done)"))
+        self.assertIn("MAYBE_WRITTEN: {'docnum': self._docnum, 'why': shared_write.WHY_UNREAD}",
+                      (COMPANION / "worker.py").read_text(encoding="utf-8").replace('"', "'"))
         self.assertEqual(handle.count("_quick_retry("), 1)
         self.assertLess(handle.index("return _ack_maybe_written(qc, task, left, payload, lang)"),
                         handle.index("return _ack_already_written(qc, task, done)", handle.index("except Exception as exc")))
@@ -2391,7 +2400,7 @@ class ReceiptContract(unittest.TestCase):
         self.assertLess(backup, write.index("W.apply("))
         written = write[write.index("W.apply("):]
         self.assertIn("W.read_back(account_dir, W.tables(ops), check)", written)
-        self.assertEqual(written.count("undone = W.undo(applied, account_dir, W.tables(ops))"), 2)   # 撞号、读回不符两处都撤
+        self.assertEqual(written.count("undone = W.undo(applied, account_dir, W.tables(ops), exc)"), 2)   # 撞号、读回不符两处都撤
         self.assertIn("return applied.rollback() or finish_undo(", method_source_of(COMPANION / "shared_write.py", "undo"))
         apply = method_source_of(COMPANION / "shared_write.py", "_apply_with_runner")
         self.assertIn("'APPLY'", apply)

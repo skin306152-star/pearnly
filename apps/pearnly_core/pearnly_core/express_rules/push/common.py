@@ -655,7 +655,7 @@ def operator_maybe_written(success: Any, meta: Any) -> bool:
 # ``maybe_written = {"docnum": 上次留的单号, "why": DIRECT_MAYBE_WRITTEN_WHYS 之一}``。与代录的 ``meta.operator.maybe_written``
 # （真布尔）是两个键、两种形状，互不相干
 DIRECT_MAYBE_WRITTEN = "maybe_written"
-DIRECT_MAYBE_WRITTEN_WHYS = ("runner_running", "runner_missing", "rows_moved", "undo_failed")
+DIRECT_MAYBE_WRITTEN_WHYS = ("runner_running", "runner_missing", "rows_moved", "undo_failed", "not_read_back")
 DIRECT_MAYBE_WRITTEN_DOCNUM_MAX, DIRECT_MAYBE_WRITTEN_WHY_MAX = 20, 40
 
 
@@ -663,6 +663,7 @@ def direct_maybe_written(success: Any, meta: Any) -> bool:
     """没写成的直写回执说「账套里可能已经有这张」（``meta.maybe_written`` 是一个对象）：同一件上一次写到一半或写成了没记下，本机认不清、
     撤不掉，这一次一个字节没写。只有那台电脑留着上一次的撤销日志，放开给别的电脑会再写一张：两产品都按「结果不明」收——只回原电脑、
     每次都计一次，满上限转人工问人（不像代录录到一半的在等账套时不计次）。原因认不出的也算（新版 CC 可能多报一种）。
+    ``not_read_back``（12-28）：这一次写进去了，但 Express 一直占着、没读回成；放开后电脑补核，对了照常报成功。
     旧版 CC 不带这个键，照旧。"""
     found = meta.get(DIRECT_MAYBE_WRITTEN) if isinstance(meta, dict) else None
     return success is not True and isinstance(found, dict)

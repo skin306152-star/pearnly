@@ -766,7 +766,7 @@ def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: L
     on_lines = "" if account_rules._gv(heads[0], "POSOPR") == S.STCRD_POSOPR_COUNT else depcod  # 盘点只有单头带部门
     if departments - {on_lines}:
         fail(f"detail departments {sorted(departments)}, expected {on_lines!r}", "STCRD")
-    if len(rows) != line_count or _q2(signed) != _q2(total):
+    if len(rows) != line_count or _q2(signed) != _q2(total) and not W.express_took_over():
         fail(f"{len(rows)} detail rows worth {signed}, expected {line_count} worth {total}", "STCRD")
     entries = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
     try:
@@ -777,7 +777,8 @@ def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: L
                      if (r.VOUCHER or "").strip() == docnum)
     finally:
         entries.close()
-    if got != sorted(posted):
+    # 写完后被 Express 重算过的：成本由它重新算，明细成本与分录金额以它的为准，只核科目与借贷平
+    if sorted(row[:2] for row in got) != sorted(tuple(row[:2]) for row in posted) or got != sorted(posted) and not W.express_took_over():
         fail(f"journal lines {got} differ from {sorted(posted)}", "GLJNLIT")
     debit = sum((amount for side, _acc, amount in got if side == S.TRNTYP_DEBIT), Decimal(0))
     credit = sum((amount for side, _acc, amount in got if side != S.TRNTYP_DEBIT), Decimal(0))

@@ -474,3 +474,127 @@ def test_a_note_that_is_not_a_task_does_not_hold_back_another_task(desk):
     said, acks = desk.push()
     assert said is None and acks[-1][0] == "success" and _docs(desk.book) == ["IV1", "IV2", "IV9"]
     assert other.exists()                                   # 认不出是哪件的，原样留着
+
+
+# ---------------- 写进去了、Express 一直占着没读回成（D-193） ----------------
+
+
+@pytest.fixture
+def held(desk, monkeypatch):
+    """写完那一刻 Express 占住表；``held.free()`` 放开，``held.right`` 改成 False = 放开后读回也不对。"""
+    from companion import account_lock
+
+    state = SimpleNamespace(taken=False, right=True, reads=0)
+    clock = [0.0]
+    monkeypatch.setattr(account_lock, "exclusive_tables", lambda _dir, names: list(names) if state.taken else [])
+    monkeypatch.setattr(W.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + max(seconds, 0.01)))
+    monkeypatch.setattr(W.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(worker, "_unread_checks", {})
+
+    def write(payload, account_dir, **kwargs):
+        desk.writes.append("IV9")
+        rec = W.Recorder(account_dir)
+        rec.append("ARTRN", {"DOCNUM": "IV9"})
+
+        def verify(applied):
+            state.reads += 1
+            if state.reads == 1:
+                state.taken = True
+            if state.taken or not state.right:
+                raise ValueError("not found by its index")
+
+        W.commit(rec, verify=verify)
+        return DbfWriteResult(True, docnum="IV9")
+
+    monkeypatch.setattr(dbf_writer, "write_purchase", write)
+    return state
+
+
+def test_a_document_that_could_not_be_read_back_is_only_reported_written_once_it_has_been(desk, held):
+    """占着：按「结果不明」等，不写第二张、不报成功；放开后补核对了才报成功，单号同一张。"""
+    for _ in range(2):
+        said, acks = desk.push()
+        assert said == "waiting_lock" and acks[-1][2] == "waiting_lock" and _unknown(acks) == {"docnum": "IV9", "why": "not_read_back"}
+    reads = held.reads
+    held.taken = False
+    said, acks = desk.push()
+    assert said is None and acks[-1][:2] == ("success", "IV9") and held.reads == reads + 1
+    said, acks = desk.push()   # 又来一次：普通的「写过了」
+    assert acks[-1][:2] == ("success", "IV9") and held.reads == reads + 1
+    assert desk.writes == ["IV9"] and _docs(desk.book) == ["IV1", "IV2", "IV9"]
+
+
+@pytest.mark.parametrize("why", ["wrong", "restarted"])
+def test_a_document_that_does_not_match_or_can_no_longer_be_checked_goes_to_a_person(desk, held, why):
+    desk.push()
+    held.taken = False
+    if why == "wrong":
+        held.right = False
+    else:
+        worker._unread_checks.clear()   # CC 重启过：核对只在内存里
+    for _ in range(2):
+        said, acks = desk.push()
+        assert said == "needs_review" and _unknown(acks) == {"docnum": "IV9", "why": "not_read_back"}
+    assert desk.writes == ["IV9"] and _docs(desk.book) == ["IV1", "IV2", "IV9"]
+
+
+def _wrong_after_express(desk, held, monkeypatch, meanwhile):
+    """写完被占、放开后读回不对；``meanwhile`` = 占着那段时间里账套发生了什么。"""
+    from companion import account_lock
+
+    looks = []
+
+    def tables(_dir, names):
+        if held.taken:
+            looks.append(1)
+            if len(looks) == 3:
+                held.taken, held.right = False, False
+                meanwhile()
+        return list(names) if held.taken else []
+
+    monkeypatch.setattr(account_lock, "exclusive_tables", tables)
+    with pytest.raises(ValueError) as failed:
+        dbf_writer.write_purchase({}, desk.book)
+    return failed.value.undone
+
+
+def test_a_wrong_document_is_undone_after_express_let_go_when_the_rows_are_still_ours(desk, held, monkeypatch):
+    assert _wrong_after_express(desk, held, monkeypatch, lambda: None) is True
+    assert _docs(desk.book) == ["IV1", "IV2"]
+
+
+def test_rows_that_moved_while_express_held_the_tables_are_not_undone(desk, held, monkeypatch):
+    """占着的时候压缩过表：那个行号已是别人的单，撤会删掉别人的（独立复审 12-28）。"""
+    assert _wrong_after_express(desk, held, monkeypatch, lambda: _retitle(desk.book, 3, "HP5")) is False
+    assert _docs(desk.book) == ["IV1", "IV2", "HP5"]
+
+
+def test_a_document_someone_changed_meanwhile_is_not_taken_back():
+    meta = SimpleNamespace(fields=["DOCNUM", "DOCSTAT", "NETAMT"])
+    op = "A|ARTRN|DOCNUM=495639;DOCSTAT=4E;NETAMT=" + b"    107.00".hex().upper()
+
+    class Row(dict):
+        _meta = meta
+
+    def why(monkey, **now):
+        with monkey.context() as patch:
+            patch.setattr(W.dbf, "is_deleted", lambda _r: False)
+            return W._changed_head(Row({"DOCNUM": "IV9", "DOCSTAT": "N", "NETAMT": 107.0, **now}), op)
+
+    monkey = pytest.MonkeyPatch()
+    assert why(monkey) is None and "DOCSTAT" in why(monkey, DOCSTAT="C") and "NETAMT" in why(monkey, NETAMT=214.0)
+
+
+def test_while_it_is_not_read_back_no_other_computer_may_write_it(desk, held, monkeypatch):
+    """补核之前账套找不到、出了意外：回执也带「可能已写」，服务端只派回这台。"""
+    desk.push()
+    monkeypatch.setattr(worker, "_task_settings", lambda cfg, payload: (_ for _ in ()).throw(RuntimeError("boom")))
+    said, acks = desk.push()
+    assert _unknown(acks) == {"docnum": "IV9", "why": "not_read_back"} and desk.writes == ["IV9"]
+    from companion import account_write_lock
+
+    monkeypatch.setattr(worker, "_task_settings", lambda cfg, payload: SimpleNamespace(
+        account_dir=str(desk.book), account_set="A", account_company="", has_selection=lambda: True))
+    monkeypatch.setattr(account_write_lock, "held", lambda _dir: (_ for _ in ()).throw(account_write_lock.Busy("x")))
+    said, acks = desk.push()
+    assert said == "waiting_lock" and _unknown(acks) == {"docnum": "IV9", "why": "not_read_back"} and desk.writes == ["IV9"]

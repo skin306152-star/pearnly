@@ -676,7 +676,7 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
     try:
         W.read_back(account_dir, W.tables(ops), check)   # 刚写完就被 Express 占着的，等它放开再读，不撤一半（同别的直写路径）
     except W.NumberTaken as exc:   # 写的同时别人用了同一个单号：撤回，稍后重写时重新取号
-        undone = W.undo(applied, account_dir, W.tables(ops))
+        undone = W.undo(applied, account_dir, W.tables(ops), exc)
         clock.log(docnum, "number_taken" if undone else "undo_incomplete")
         if not undone:
             log.error("receipt %s: number taken meanwhile and the undo did not finish", docnum)
@@ -686,7 +686,7 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
                               error=f"the receipt number was used by another writer meanwhile ({exc}), nothing kept")
     except Exception as exc:  # 读回不符 / 索引查不到：按撤销日志撤回（不整表覆盖）
         clock.lap("failed_step")
-        undone = W.undo(applied, account_dir, W.tables(ops))
+        undone = W.undo(applied, account_dir, W.tables(ops), exc)
         clock.log(docnum, "rolled_back" if undone else "undo_incomplete")
         log.exception("receipt readback failed, %s", "undone" if undone else "UNDO INCOMPLETE")
         if undone:

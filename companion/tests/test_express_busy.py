@@ -226,7 +226,7 @@ def test_a_write_that_is_wrong_is_still_undone_after_express_lets_go(screen, rea
 
 
 def test_a_write_express_keeps_held_stands_and_is_handed_to_a_person(screen, real_book, monkeypatch):
-    """等满还没放开：单作数、标要人核对；不留撤销日志，否则下次启动会把人已经看到的单悄悄撤掉（独立审查 12-28）。"""
+    """等满还没放开：单作数、核对留着放开后补做；不留撤销日志，否则下次启动会把人已经看到的单悄悄撤掉（独立审查 12-28）。"""
     W, rec, verify, looks = _written_then_held(screen, real_book, monkeypatch, closes_after=10 ** 6)
     applied = W.commit(rec, verify=verify)
     assert looks == [0] and _live(real_book) == ["HS0000001", "HS0000004"]
@@ -314,3 +314,32 @@ def test_a_write_cut_off_half_way_by_express_is_undone_to_the_end_once_it_lets_g
     with pytest.raises(W.ApplyError) as failed:
         W.commit(rec)
     assert failed.value.undone is True and settled == [(folder, False)]
+
+
+def test_a_table_let_go_just_before_the_probe_is_still_waited_out(screen, real_book, monkeypatch):
+    """别的电脑逐张重算：读回撞上那张、探的时候刚放开。打不开表的错不当成读回不对去撤（独立复审 12-28）。"""
+    W, rec, _verify, _looks = _written_then_held(screen, real_book, monkeypatch, closes_after=5)
+    reads = []
+
+    def verify(applied):
+        reads.append(1)
+        if len(reads) <= 3:
+            raise dbf.DbfError("unable to open: [Errno 13] Permission denied: 'STCRD.DBF'")
+
+    W.commit(rec, verify=verify)
+    assert len(reads) == 4 and not W.take_unread() and _live(real_book) == ["HS0000001", "HS0000004"]
+
+
+def test_a_code_express_created_at_the_same_moment_is_never_taken_as_written(screen, real_book, monkeypatch):
+    from companion.master_create import CodeTakenMeanwhile
+
+    W, rec, _verify, _looks = _written_then_held(screen, real_book, monkeypatch, closes_after=10 ** 6)
+
+    def verify(applied):
+        screen.append(RECALC)
+        raise CodeTakenMeanwhile("ARMAS", "C001", [1, 2])
+
+    with pytest.raises(CodeTakenMeanwhile) as failed:
+        W.commit(rec, verify=verify)
+    # 不当成「写进去了、等着核」；这里画面一直开着撤不动，如实回没撤干净（放开了就撤，见上面几条）
+    assert not W.take_unread() and failed.value.undone is False
