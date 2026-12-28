@@ -442,6 +442,7 @@ def test_the_people_never_see_the_name_of_the_project_it_is_built_from():
     name = service_pipe.PROGRAM
     assert "openuu" not in name.lower() and "openuu" not in viewer.LIBRARY.lower()
     assert f"<AssemblyName>{name.removesuffix('.exe')}</AssemblyName>" in changes
+    assert "<AssemblyTitle>CC Remote Control</AssemblyTitle>" in changes   # 不写就取程序名，任务管理器里显示带横线的
     assert f"CC Remote Control\\\\{name}" in page and "OpenUU.exe" not in page
     # 安装包里只剩清掉旧文件名、等旧主程序放开这几行
     left = [line.strip() for line in installer.splitlines() if "openuu" in line.lower() and not line.lstrip().startswith((";", "{"))]

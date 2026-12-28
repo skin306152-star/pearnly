@@ -237,7 +237,7 @@ CHANGES = {
          "                if (!OpenUUServiceConstants.AllowedUsers().Contains(sid))\n                    File.AppendAllLines(OpenUUServiceConstants.AllowedUserPath, new[] { sid.Value });\n            }\n"),
     ],
     APP + "OpenUUApp.csproj": [
-        ("<AssemblyName>OpenUU</AssemblyName>", "<AssemblyName>CC-Remote-Control</AssemblyName>"),
+        ("<AssemblyName>OpenUU</AssemblyName>", "<AssemblyName>CC-Remote-Control</AssemblyName>\n    <AssemblyTitle>CC Remote Control</AssemblyTitle>"),   # 文件说明：任务管理器、系统弹框显示的是它
         ("<Company>OpenUU</Company>", "<Company>Pearnly</Company>"),
         ("<Product>OpenUU</Product>", "<Product>CC Remote Control</Product>"),
         ("<Description>OpenUU - 免费开源远程控制与独家单应用无缝窗口工具 (Windows 控制端 &amp; 被控端)</Description>",
