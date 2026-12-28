@@ -99,8 +99,8 @@ def test_customers(acct):
             "name": "บริษัท เอบีซี",
             "tax_id": "0105546015062",
             "branch": "00000",
-            "srv": "0",
-            "cash": "0",  # 没有赊销历史（service_vat，11-12 晚）
+            "srv": "0",  # 没有赊销历史（service_vat，11-12 晚）
+            "cash": "0",
         },
         {
             "code": "C002",
