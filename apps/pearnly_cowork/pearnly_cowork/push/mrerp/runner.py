@@ -132,13 +132,11 @@ def run(record):
         loaded = connections.read_for_push(row.connection, row.workspace, row.client, actor=row.actor)
         secrets = connections.credentials_for_use(loaded)
         system_url = (loaded.endpoint.get("config") or {}).get("system_url") or ""
-        if account_busy(system_url, secrets.get("username") or ""):
+        # 账号被代录占着，或前面有一条结果不明、MR.ERP 连列表都读不了（同 ERP）：不领，照旧待发送
+        if account_busy(system_url, secrets.get("username") or "") or mrerp_recheck.held(lock_key(system_url, secrets.get("username") or "")):
             # 同账号互斥（ADR-026 第 8 条）：这个 MR.ERP 账号正被代录批次占着 → 不领，记录照旧待发送（同写者锁「等锁」），
             # 定时巡检 / 代录放开账号后再排；这一次领取整笔撤回
             frappe.db.rollback()
-            return
-        if mrerp_recheck.held(lock_key(system_url, secrets.get("username") or "")):
-            frappe.db.rollback()  # 前面有一条结果不明、MR.ERP 连列表都读不了：不领，照旧待发送，由 :func:`tick` 每分钟再排（同 ERP）
             return
     except ledger.LeaseUnavailable:
         frappe.db.rollback()

@@ -3493,7 +3493,7 @@ class LedgerFields(unittest.TestCase):
     def test_exports_leave_out_the_ledger_target(self):
         for path in ("purchasing/output.py", "sales/output.py"):
             source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal" / path).read_text(encoding="utf-8")
-            self.assertIn('"ledger_target")]]', source, path)
+            self.assertIn('"ledger_target", "ledger_awaits_set")]]', source, path)  # 两个都是内部标记（后者 D-174）
 
     def test_queueing_records_the_express_ledger(self):
         source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py").read_text(encoding="utf-8")

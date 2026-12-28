@@ -53,7 +53,7 @@ class Entrances(unittest.TestCase):
 
     def test_the_collections_page_offers_check_instead_of_withdraw(self):
         service = _read("collection/service.py")
-        self.assertIn("or (ledger.handles(doc.company) and ledger.unknown(doc))", service)
+        self.assertIn("== unknown_rules.ASK or ledger.unknown(doc),", service)  # 公司后来改接了别的也给（D-182）
         check = service.split("def check_unknown(", 1)[1].split("\ndef ", 1)[0]
         self.assertIn("_own(name, for_update=True)", check)  # 权限同撤回
         page = _read("public/desk/collections.js")
