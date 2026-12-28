@@ -346,20 +346,39 @@ class LineReceiptTest(unittest.TestCase):
         self.assertEqual([kwargs["key"] for _path, kwargs in ENQUEUED], ["k3"])
 
     def test_an_answer_already_given_by_the_second_look_is_not_kept_for_later_again(self):
-        """登记之后、再看之前落库的：再看一次已经回了，叫醒排的短任务也跑到——不当成「兜底回过了」再放进待取箱说第二遍。"""
+        """登记之后、再看之前落库的：再看一次、叫醒的短任务都会来算。同一时刻只让一边算（收款退回的卡两边各出一张，回出去的那张可能已被
+        另一张作废）；一边回了，另一边不再算、也不当成「兜底回过了」放进待取箱说第二遍。"""
+        looked = []
+
         def resumer():
-            line_receipt.recheck("k", lambda: RESULT)  # 短任务算结果的这会儿，登记的一方先回了
+            line_receipt.recheck("k", lambda: looked.append(1) or RESULT)  # 短任务正在算：登记的一方不等、不另算
             return RESULT
 
         RESUMERS["product.resume"] = resumer
         with unittest.mock.patch("pearnly_core.line_ui.outbox.hold", return_value=True) as hold:
             line_receipt.start("k", "U1", "tok-1", FALLBACK, resume="product.resume")
             line_receipt.resume("k")
-            self.assertEqual((LINE.sent, hold.call_count), ([("tok-1", RESULT)], 0))
+            self.assertEqual((LINE.sent, hold.call_count, looked), ([("tok-1", RESULT)], 0, []))
+            RESUMERS["product.resume"] = lambda: looked.append(2) or RESULT
+            line_receipt.start("k", "U1", "tok-3", FALLBACK, resume="product.resume")
+            line_receipt.recheck("k", lambda: RESULT)
+            line_receipt.resume("k")  # 反过来：登记的一方已经回了，短任务不再算
+            self.assertEqual((LINE.sent[-1], hold.call_count, looked), (("tok-3", RESULT), 0, []))
+            LINE.used.add("tok-4")  # LINE 拒了这张令牌：结果进待取箱，不丢
+            RESUMERS["product.resume"] = lambda: RESULT
+            line_receipt.start("k", "U1", "tok-4", FALLBACK, resume="product.resume")
+            line_receipt.resume("k")
+            self.assertEqual(hold.call_args.args, ("U1", RESULT))
+            self.assertFalse([key for key in REDIS.values if "receipt-turn" in key])  # 算完就放开
             RESUMERS["product.resume"] = lambda: self.timers.fire() or RESULT  # 真回过兜底的照旧进待取箱
             line_receipt.start("k", "U1", "tok-2", FALLBACK, resume="product.resume")
             line_receipt.resume("k")
             self.assertEqual((LINE.sent[-1], hold.call_args.args), (("tok-2", FALLBACK), ("U1", RESULT)))
+
+    def test_an_error_in_the_second_look_leaves_the_wait(self):
+        line_receipt.start("k", "U1", "tok-1", FALLBACK, resume="product.resume")
+        line_receipt.recheck("k", lambda: 1 / 0)
+        self.assertEqual((len(ERRORS), line_receipt.pending("k"), LINE.sent), (1, True, []))
 
     def test_a_queue_that_is_down_does_not_fail_the_landing(self):
         line_receipt.start("k", "U1", "tok-1", FALLBACK, resume="product.resume")

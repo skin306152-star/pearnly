@@ -2462,6 +2462,7 @@ class AskHeld(LineItemsBase):
                                        self.FAILED if self.held else {"saved": doc.name}))
         self.enterContext(patch.object(frappe, "get_doc", side_effect=lambda doctype, name=None, **kw: self.docs[name]))
         self.start = self.enterContext(patch("pearnly_core.line_ui.receipt.start", return_value=True))
+        self.enterContext(patch("pearnly_core.line_ui.receipt.pending", return_value=True))  # 登记是替身：当还在等
         self.settled = self.enterContext(patch("pearnly_core.line_ui.receipt.settle"))
         self.saved_doc("LI-1", "PD-1")
         self.judge.docs["I:LI-1"] = [dict(self.MENU)]
