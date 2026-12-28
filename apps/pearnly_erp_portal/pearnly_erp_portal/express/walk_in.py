@@ -127,29 +127,35 @@ def assumed(company, code, book) -> tuple:
 
 def claim_ahead(doc, results) -> None:
     """识别完、记结果之前：LINE 上传前点了现金客户的，先把要用的客户档认领好并提交。几张照片同时识别时，记结果那段一个事务里要做很多事，认领了
-    迟迟不提交，别的几张看不到，会各建一条同编码的客户（代码审查 12-28）。锁到提交以后才放，取锁后重开读视图。记不成的不在这里报，照旧由
-    :func:`settle_intake` 定。"""
+    迟迟不提交，别的几张看不到，会各建一条同编码的客户（代码审查 12-28）。锁到提交以后才放，取锁后重开读视图。撞冲突、等锁超时在这里重来；
+    仍记不成的不报——识别已经扣了费，不能因为这一步作废，照旧由记结果那段的 :func:`settle_intake` 再认一次。"""
     if not str(getattr(doc, "party", "") or "").startswith(PREFIX):
         return
     from redis.exceptions import LockError
 
     from pearnly_core.execution import state as pearnly_state
-    from pearnly_erp_portal.express import masters
-    from pearnly_erp_portal.integrations import line_items
+    from pearnly_core.transaction import conflicts
 
     store = pearnly_state.store()
     try:
         with store.lock(store.make_key(f"erp_walk_in_claim:{doc.company}:{doc.party}"), timeout=60, blocking_timeout=30):
-            frappe.db.commit()
-            for result in results:
-                book = line_items._book(doc, result)
-                code = picked(doc.party, book)
-                values = _values(doc.company, book, code) if code else None
-                if values:
-                    masters.claim(masters.CUSTOMER, doc.company, book, values)  # loop-query: 一个文件里几张票，一般同一本账套
-            frappe.db.commit()
-    except LockError:
+            conflicts.retried(_claim_and_commit, doc, results, busy=True)
+    except (LockError, conflicts.Exhausted, conflicts.RollbackFailed):
         pass
+
+
+def _claim_and_commit(doc, results) -> None:
+    from pearnly_erp_portal.express import masters
+    from pearnly_erp_portal.integrations import line_items
+
+    frappe.db.commit()
+    for result in results:
+        book = line_items._book(doc, result)
+        code = picked(doc.party, book)
+        values = _values(doc.company, book, code) if code else None
+        if values:
+            masters.claim(masters.CUSTOMER, doc.company, book, values)  # loop-query: 一个文件里几张票，一般同一本账套
+    frappe.db.commit()
 
 
 def settle_intake(doc, result) -> None:

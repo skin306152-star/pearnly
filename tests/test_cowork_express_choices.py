@@ -942,6 +942,13 @@ class Undecided(unittest.TestCase):
         asked = party(self.ask(self.sold(), "sales", config={**CONFIG, "reported_customers": [row("C-1", "5")]}))
         self.assertFalse([option for option in asked["options"] if option.get("hint")])
 
+    def test_a_general_customer_does_not_carry_the_tax_id_printed_on_the_ticket(self):
+        """独立审查 12-28：选了「ลูกค้าทั่วไป」，单上名称换了、税号仍是票面那家公司的，税票报表出现「散客名 + 别家税号」。"""
+        for name in ("ขายสด", "ลูกค้าทั่วไป", "Walk-in customer"):
+            self.assertEqual(C.kept_tax("", BIGC, name), "", name)
+        for name in ("Somchai", "บริษัท เงินสดทันใจ จำกัด", ""):
+            self.assertEqual(C.kept_tax("", BIGC, name), BIGC, name)
+
     def test_the_cash_customers_to_choose_from(self):
         row = lambda code, name: {"code": code, "name": name}
         for rows, codes in (([], []), ([row("K-1", "ขายสด")], []), ([row("เงินสด", "เงินสด"), row("K-1", "ขายสด")], []),

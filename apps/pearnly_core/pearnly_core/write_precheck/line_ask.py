@@ -553,8 +553,10 @@ def text(payload: Dict[str, Any], message: str, user=None, backend=None) -> Opti
             return _outcome(state, [_entry_prompt(batch, option, backend)])
         return _answer(state, f"{entry['code']}:{found}", f"{entry['label']} {found}", user, backend)
     shown = batch.get("shown") or []
-    # 按钮没带编号、又请人打编码的搜索题（对方档，按历史推荐的那一个是按钮）：打的数字是编码，不当序号；带编号的，「001」这种也不是序号
-    coded = question.get("search") and question.get("kind") == "party" and not batch.get("found") and (not batch.get("numbered") or wanted.startswith("0"))
+    # 按钮没带编号、又请人打编码的搜索题（对方档，按历史推荐的那一个是按钮）：打的数字是编码，不当序号；「001」这种，带编号的、搜出来的列表里
+    # 也不是序号
+    coded = question.get("search") and question.get("kind") == "party" and (
+        wanted.startswith("0") or not batch.get("found") and not batch.get("numbered"))
     if (wanted.isdigit() and 1 <= int(wanted) <= len(shown) and not batch.get("typing") and not coded
             and (batch.get("numbered") or not question.get("free"))):
         return _choose(state, int(wanted) - 1, user, backend)

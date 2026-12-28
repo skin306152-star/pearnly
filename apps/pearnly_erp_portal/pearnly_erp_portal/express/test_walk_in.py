@@ -161,6 +161,18 @@ class WalkIn(Base):
             self.assertEqual(self.doc.party, party)
         self.db.set_value.assert_not_called()
 
+    @staticmethod
+    def no_site():
+        """冲突重试（`transaction.conflicts`）在站外跑：它读的站点消息、锁等待换成空的。"""
+        import contextlib
+        from types import SimpleNamespace
+
+        from pearnly_core.transaction import conflicts
+
+        fake = SimpleNamespace(local=SimpleNamespace(message_log=[], flags=SimpleNamespace()), db=frappe.db, QueryDeadlockError=frappe.QueryDeadlockError,
+                               QueryTimeoutError=frappe.QueryTimeoutError, TimestampMismatchError=frappe.TimestampMismatchError)
+        return patch.multiple(conflicts, frappe=fake, _LockWait=lambda seconds: contextlib.nullcontext(), _error_message=lambda: None, _drop_messages=lambda *a: None)
+
     def test_the_customer_is_claimed_and_committed_before_the_results_are_kept(self):
         """代码审查 12-28：一次传几张、几路同时识别，认领在记结果的长事务里，别的几路看不到，各建一条同编码的客户。"""
         import contextlib
@@ -176,7 +188,7 @@ class WalkIn(Base):
 
         store = SimpleNamespace(make_key=lambda key: key, lock=lock)
         self.db.commit = lambda: steps.append("commit")
-        with patch("pearnly_core.execution.state.store", return_value=store), \
+        with patch("pearnly_core.execution.state.store", return_value=store), self.no_site(), \
                 patch.object(masters, "claim", side_effect=lambda *a: steps.append(("claim", a[3]["express_code"])) or "CUS"):
             self.doc.party = "@any:K-2"
             walk_in.claim_ahead(self.doc, [FACE, FACE])
@@ -186,6 +198,21 @@ class WalkIn(Base):
                 self.doc.party = party
                 walk_in.claim_ahead(self.doc, [FACE])
         self.assertEqual(len(steps), 6)
+
+    def test_a_collision_while_claiming_ahead_does_not_void_the_paid_recognition(self):
+        """独立审查 12-28：提前认领原来在冲突重试外面，撞上死锁整张收单判失败、要用户重发重扣费。撞上就重来，用尽交给记结果那段再认。"""
+        import contextlib
+        from types import SimpleNamespace
+
+        store = SimpleNamespace(make_key=lambda key: key, lock=lambda key, **_: contextlib.nullcontext())
+        self.db.commit, self.db.rollback = Mock(), Mock()
+        self.doc.party = "@any:K-2"
+        with patch("pearnly_core.execution.state.store", return_value=store), patch("time.sleep"), self.no_site():
+            for side, calls in (([frappe.QueryDeadlockError("1213"), "CUS"], 2), (frappe.QueryDeadlockError("1213"), None)):
+                with patch.object(masters, "claim", side_effect=side) as claim:
+                    walk_in.claim_ahead(self.doc, [FACE])  # 不抛
+                self.assertTrue(claim.call_count == calls if calls else claim.call_count > 1)
+        self.assertTrue(self.db.rollback.called)
 
     def test_a_cash_customer_picked_drops_the_buyer_printed_on_the_ticket(self):
         """代码审查 12-28：上传前点了现金客户，票上印着一家公司：单上原来写着那家的名称、地址，挂的却是现金客户。同点「散客」，不用票面买方。"""

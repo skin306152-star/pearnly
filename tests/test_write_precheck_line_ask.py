@@ -217,7 +217,9 @@ class Render(Fixture):
             self.start(backend)
             self.assertIn("Som", self.type(backend, typed)["messages"][0]["text"], (name, typed))
             self.assertFalse(backend.records, (name, typed))
-        self.type(backend, "1")  # 搜出来的列表带编号：打 1 就是第一个
+        self.assertIn("Som", self.type(backend, "001")["messages"][0]["text"])  # 搜出来的列表里再打编码，也不当序号
+        self.assertFalse(backend.records)
+        self.type(backend, "1")  # 列表带编号：打 1 就是第一个
         self.assertEqual(backend.records[-1][2][0]["value"], "001")
 
     def test_a_listed_choice_shows_its_reference_and_is_found_by_it(self):
