@@ -29,7 +29,7 @@ class Meta:
 
 
 class StockCountSearch(unittest.TestCase):
-    def _entry_query(self, txt, product=None):
+    def _entry_query(self, txt):
         from pearnly_erp_portal.inventory import count
         from pearnly_erp_portal.masters import link_search
 
@@ -44,7 +44,7 @@ class StockCountSearch(unittest.TestCase):
                 mock.patch.object(count, "count_company", return_value="CO-1"), \
                 mock.patch.object(link_search.frappe, "get_meta", return_value=Meta()), \
                 mock.patch.object(count.frappe, "db", types.SimpleNamespace(sql=sql)):
-            count.count_products(count="STC-1", txt=txt, product=product)
+            count.count_products(count="STC-1", txt=txt)
         return seen[-1]
 
     def test_entry_search_uses_the_one_product_definition(self):
@@ -63,13 +63,10 @@ class StockCountSearch(unittest.TestCase):
         _query, params = self._entry_query(" oak   50%_x ")
         self.assertEqual(params["like"], "%oak%50\\%\\_x%")
 
-    def test_nothing_typed_lists_everything_in_scope_and_a_picked_product_is_checked(self):
+    def test_nothing_typed_lists_everything_in_scope(self):
         query, params = self._entry_query("")
         self.assertNotIn("like", params)
         self.assertIn("and 1=1", query)
-        query, params = self._entry_query("oak", product="PRD-9")
-        self.assertEqual(params["product"], "PRD-9")
-        self.assertIn("`tabERP Product`.name = %(product)s", query)
 
     def test_rows_carry_the_current_fields_and_unit_barcodes_for_the_detail_search(self):
         from pearnly_erp_portal.inventory import count

@@ -12,8 +12,8 @@ from erp_stocktake_done_saves import prepare as prepare_count
 TITLE = "ERP 盘点：记录弹窗里撤销一笔，实盘与已盘点跟着回落"
 WAIT = ("const until=async(f)=>{for(let k=0;k<80;k++){try{const v=f();if(v)return v;}catch(e){} await new Promise(r=>setTimeout(r,250));}return null;};"
         "const idle=async()=>{let q=0;for(let k=0;k<80&&q<2;k++){await new Promise(r=>setTimeout(r,250));q=($.active===0)?q+1:0;}};"
-        # 页头进度（「进行中 · 已盘点 x / y · 差异 z」）取 x
-        "const head=()=>{const m=($('.page-head:visible .indicator-pill').text()||'').match(/(\\d+)\\s*\\/\\s*(\\d+)/);return m?Number(m[1]):null;};")
+        # 页头进度（「进行中 · 已盘点 x / y · 差异 z」）取 x；手机上框架把它收成一个圆点，字在提示里
+        "const head=()=>{const e=[...document.querySelectorAll('.page-head .indicator-pill')].find(x=>x.offsetParent);const m=[e&&e.textContent,e&&e.getAttribute('title'),e&&e.dataset.originalTitle].join(' ').match(/(\\d+)\\s*\\/\\s*(\\d+)/);return m?Number(m[1]):null;};")
 
 
 def prepare(lab, manifest):
@@ -65,4 +65,4 @@ item = frappe.db.get_value("ERP Stock Count Item", {params['item']!r}, ["counted
 print(json.dumps({{"rows": [[float(r.qty), int(r.voided)] for r in rows], "counted": int(item.counted or 0), "qty": float(item.counted_qty or 0)}}))
 """)
     return [{"case": "both entries are kept and marked undone, the line is uncounted again", "saved": got,
-             "ok": got == {"rows": [[3.0, 1], [4.0, 1]], "counted": 0, "qty": 0.0}]}]
+             "ok": got == {"rows": [[3.0, 1], [4.0, 1]], "counted": 0, "qty": 0.0}}]
