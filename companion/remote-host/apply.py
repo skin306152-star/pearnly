@@ -170,7 +170,7 @@ CHANGES = {
     # ── 只当系统服务用：没有自己的窗口、托盘、更新、社区 ──
     APP + "App/Program.cs": [
         ("        var app = new OpenUUApplication();\n        app.InitializeComponent();\n        return app.Run();",
-         "        if (HasFlag(args, \"--power\"))\n            return Pearnly.Power.Run(args);\n\n        if (HasFlag(args, Pearnly.ClipboardMarks.Flag))\n            return Pearnly.ClipboardMarks.Run(args);\n\n        return 0; // Pearnly: no window of its own; CC is the only entry."),
+         "        if (HasFlag(args, \"--power\"))\n            return Pearnly.Power.Run(args);\n\n        return 0; // Pearnly: no window of its own; CC is the only entry."),
     ],
     # ── 装的时候记下原来的 Ctrl+Alt+Del 策略，卸载时还原 ──
     APP + "Service/WindowsServiceManager.cs": [

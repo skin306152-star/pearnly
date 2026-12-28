@@ -11,16 +11,13 @@ namespace Pearnly;
 /// <summary>
 /// Is what is on the clipboard marked by the program that copied it as not to be kept anywhere (a password)?
 /// The host runs as SYSTEM, and Windows does not show a SYSTEM process the formats programs name themselves, without saying so (D-196):
-/// the question goes to a short-lived process of the signed-in user, which looks and answers with its exit code.
+/// the question goes to clipboard_marks.exe, started as the signed-in user, which looks and answers with its exit code.
 /// Only a plain "no marks" lets text out; not started, too slow or anything else counts as not to be sent.
 /// </summary>
 internal static class ClipboardMarks
 {
-    internal const string Flag = "--clipboard-marks";
-    private const int Clear = 10, Concealed = 11, Unsure = 12;
+    private const int Clear = 10, Concealed = 11, Unsure = 12; // the same as in clipboard_marks.cpp
     private const uint AnswerWithinMs = 3000;
-
-    // ── asked by the host ──
 
     private static readonly object Gate = new();
     private static uint _asked;
@@ -77,24 +74,27 @@ internal static class ClipboardMarks
 
     private static int Ask(uint sequence)
     {
-        string exe = Environment.ProcessPath ?? "";
-        if (exe.Length == 0 || !WTSQueryUserToken((uint)Process.GetCurrentProcess().SessionId, out IntPtr token)) return Unsure;
+        string exe = Path.Combine(AppContext.BaseDirectory, "clipboard_marks.exe");
+        if (!WTSQueryUserToken((uint)Process.GetCurrentProcess().SessionId, out IntPtr token)) return CouldNotAsk("no signed-in user");
         IntPtr environment = IntPtr.Zero;
         try
         {
-            if (!CreateEnvironmentBlock(out environment, token, false)) return Unsure;
+            if (!CreateEnvironmentBlock(out environment, token, false)) return CouldNotAsk("no environment");
             var start = new StartupInfo { Size = Marshal.SizeOf<StartupInfo>(), Desktop = @"winsta0\default", Flags = 0x80 /* no busy cursor */ };
-            var line = new StringBuilder($"\"{exe}\" {Flag} {sequence.ToString(CultureInfo.InvariantCulture)}");
+            var line = new StringBuilder($"\"{exe}\" {sequence.ToString(CultureInfo.InvariantCulture)}");
             if (!CreateProcessAsUser(token, exe, line, IntPtr.Zero, IntPtr.Zero, false, CreateNoWindow | CreateUnicodeEnvironment,
-                    environment, Path.GetDirectoryName(exe), ref start, out var made)) return Unsure;
+                    environment, Path.GetDirectoryName(exe), ref start, out var made)) return CouldNotAsk("not started");
             try
             {
                 if (WaitForSingleObject(made.Process, AnswerWithinMs) != 0)
                 {
                     TerminateProcess(made.Process, Unsure);
-                    return Unsure;
+                    return CouldNotAsk("too slow", withError: false);
                 }
-                return GetExitCodeProcess(made.Process, out uint code) ? (int)code : Unsure;
+                if (!GetExitCodeProcess(made.Process, out uint code)) return CouldNotAsk("no answer");
+                if (code is Clear or Concealed) _said = "";
+                else if (GetClipboardSequenceNumber() == sequence) return CouldNotAsk($"answered 0x{code:X}", withError: false); // it crashed, or could not tell; copied over meanwhile is nothing to note
+                return (int)code;
             }
             finally
             {
@@ -109,79 +109,15 @@ internal static class ClipboardMarks
         }
     }
 
-    // ── the short-lived process ──
+    private static string _said = "";
 
-    internal static int Run(string[] args)
+    /// <summary>Written down once, not at every copy: while this lasts, no text leaves the computer.</summary>
+    private static int CouldNotAsk(string why, bool withError = true)
     {
-        try
-        {
-            int at = Array.IndexOf(args, Flag);
-            if (at < 0 || at + 1 >= args.Length || !uint.TryParse(args[at + 1], NumberStyles.None, CultureInfo.InvariantCulture, out uint sequence)) return Unsure;
-            int found = GetClipboardSequenceNumber() == sequence ? Look() : Unsure;
-            return GetClipboardSequenceNumber() == sequence ? found : Unsure;
-        }
-        catch
-        {
-            return Unsure;
-        }
-    }
-
-    private static int Look()
-    {
-        for (int tries = 0; !OpenClipboard(IntPtr.Zero); tries++)
-        {
-            if (tries >= 20) return Unsure;
-            Thread.Sleep(25);
-        }
-        try
-        {
-            uint format = 0;
-            int seen = 0, all = CountClipboardFormats();
-            bool text = false;
-            var name = new StringBuilder(256);
-            while (true)
-            {
-                format = EnumClipboardFormats(format);
-                // Windows can end the list early without an error: "no marks" only when everything there was seen, the text included.
-                if (format == 0) return Marshal.GetLastWin32Error() == 0 && text && seen >= all ? Clear : Unsure;
-                seen++;
-                if (format is 1 or 13) text = true; // CF_TEXT, CF_UNICODETEXT
-                if (format < 0xC000) continue; // a standard format, without a name
-                name.Clear();
-                if (GetClipboardFormatName(format, name, name.Capacity) == 0) return Unsure;
-                switch (name.ToString().ToLowerInvariant())
-                {
-                    case "excludeclipboardcontentfrommonitorprocessing":
-                    case "clipboard viewer ignore":
-                        return Concealed;
-                    case "canincludeinclipboardhistory":
-                    case "canuploadtocloudclipboard":
-                        if (!SaysYes(GetClipboardData(format))) return Concealed;
-                        break;
-                }
-            }
-        }
-        finally
-        {
-            CloseClipboard();
-        }
-    }
-
-    /// <summary>These two hold a number: 0 means no. One that cannot be read counts as no.</summary>
-    private static bool SaysYes(IntPtr held)
-    {
-        if (held == IntPtr.Zero) return false;
-        ulong size = GlobalSize(held).ToUInt64();
-        IntPtr at = size == 0 ? IntPtr.Zero : GlobalLock(held);
-        if (at == IntPtr.Zero) return false;
-        try
-        {
-            return size >= 4 ? Marshal.ReadInt32(at) != 0 : Marshal.ReadByte(at) != 0;
-        }
-        finally
-        {
-            GlobalUnlock(held);
-        }
+        if (withError) why += $" (Win32={Marshal.GetLastWin32Error()})";
+        if (_said != why) OpenUU.Service.OpenUUServiceConstants.AppendSupervisorLog($"What was copied is not sent, its marks could not be looked at: {why}.");
+        _said = why;
+        return Unsure;
     }
 
     private const uint CreateNoWindow = 0x08000000, CreateUnicodeEnvironment = 0x00000400;
@@ -205,6 +141,7 @@ internal static class ClipboardMarks
         public uint ProcessId, ThreadId;
     }
 
+    [DllImport("user32.dll")] private static extern uint GetClipboardSequenceNumber();
     [DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSQueryUserToken(uint session, out IntPtr token);
     [DllImport("userenv.dll", SetLastError = true)] private static extern bool CreateEnvironmentBlock(out IntPtr environment, IntPtr token, bool inherit);
     [DllImport("userenv.dll")] private static extern bool DestroyEnvironmentBlock(IntPtr environment);
@@ -215,14 +152,4 @@ internal static class ClipboardMarks
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetExitCodeProcess(IntPtr process, out uint code);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool TerminateProcess(IntPtr process, uint code);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool CloseHandle(IntPtr handle);
-    [DllImport("user32.dll")] private static extern uint GetClipboardSequenceNumber();
-    [DllImport("user32.dll", SetLastError = true)] private static extern bool OpenClipboard(IntPtr owner);
-    [DllImport("user32.dll")] private static extern bool CloseClipboard();
-    [DllImport("user32.dll")] private static extern int CountClipboardFormats();
-    [DllImport("user32.dll", SetLastError = true)] private static extern uint EnumClipboardFormats(uint format);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClipboardFormatNameW")] private static extern int GetClipboardFormatName(uint format, StringBuilder name, int size);
-    [DllImport("user32.dll")] private static extern IntPtr GetClipboardData(uint format);
-    [DllImport("kernel32.dll")] private static extern UIntPtr GlobalSize(IntPtr held);
-    [DllImport("kernel32.dll")] private static extern IntPtr GlobalLock(IntPtr held);
-    [DllImport("kernel32.dll")] private static extern bool GlobalUnlock(IntPtr held);
 }

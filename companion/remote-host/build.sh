@@ -1,12 +1,12 @@
 #!/bin/bash
-# 编译被控组件：核心库（Rust）、抓屏库（C++）、主程序（C#）、安装包（Inno Setup）。都在 Docker 里交叉编译，不要 Windows。
-#   build.sh <套过 apply.py 的源码> <放哪> [core|media|app|package …]   不写步骤就全做
+# 编译被控组件：核心库（Rust）、抓屏库（C++）、看剪贴板标记的小程序（C++）、主程序（C#）、安装包（Inno Setup）。都在 Docker 里交叉编译，不要 Windows。
+#   build.sh <套过 apply.py 的源码> <放哪> [core|media|marks|app|package …]   不写步骤就全做
 # 中间产物、下载的依赖放在 <放哪>/.cache，再编只编改过的。
 set -euo pipefail
 src=$(cd "$1" && pwd); mkdir -p "$2/.cache"; out=$(cd "$2" && pwd); shift 2
 here=$(cd "$(dirname "$0")" && pwd)
 version=$(tr -d '[:space:]' < "$here/VERSION")
-[ $# -gt 0 ] || set -- core media app package
+[ $# -gt 0 ] || set -- core media marks app package
 
 RUST=rust@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d
 DOTNET=mcr.microsoft.com/dotnet/sdk@sha256:1b955f179b02df4f0eb5fadedaa898cbe44d620a64aab52eec72c8e91d1355b5
@@ -37,12 +37,17 @@ for step in "$@"; do
       toolchain
       rust 'x86_64-w64-mingw32-clang++ -O3 -std=c++17 -shared -DUNICODE -D_UNICODE /src/apps/windows/native/openuu_win_media.cpp -o /out/openuu_win_media.dll \
         -lmfplat -lmf -lmfuuid -ld3d11 -ldxgi -ldwmapi -lgdi32 -luser32 -lole32 -loleaut32 -lstrmiids -lwinmm -luuid -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic' ;;
+    marks)
+      toolchain
+      cp "$here/clipboard_marks.cpp" "$out/.cache/"
+      rust 'x86_64-w64-mingw32-clang++ -O2 -std=c++17 -municode -mwindows -DUNICODE -D_UNICODE /out/.cache/clipboard_marks.cpp -o /out/clipboard_marks.exe \
+        -luser32 -static -s' ;;
     app)
       rm -rf "$out/app"
       docker run --rm --cpus 3 -m 4g -v "$src":/src -v "$out":/out -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e NUGET_PACKAGES=/out/.cache/nuget "$DOTNET" bash -euc '
         cd /src/apps/windows/OpenUUApp; dotnet publish OpenUUApp.csproj -c Release -r win-x64 --self-contained true -p:EnableWindowsTargeting=true -p:DebugType=none -o /out/app' </dev/null ;;
     package)
-      cp "$out/openuu_core.dll" "$out/openuu_win_media.dll" "$out/app/"
+      cp "$out/openuu_core.dll" "$out/openuu_win_media.dll" "$out/clipboard_marks.exe" "$out/app/"
       docker run --rm --platform linux/amd64 --cpus 4 -m 6g -v "$here/..":/work/companion:ro -v "$out":/out "$INNO" /DPublishDir=Z:/out/app /DOutputDir=Z:/out /work/companion/remote-host/installer.iss </dev/null
       python3 - "$out/CC-Remote-Control-$version.exe" "$version" "$out/remote.json" <<'PY'
 import hashlib, json, pathlib, sys
