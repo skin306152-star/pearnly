@@ -1846,6 +1846,7 @@ class WriteDispatch(unittest.TestCase):
         self.assertNotIn("_abort_task", handle)
         handler = method_source_of(COMPANION / "worker.py", "_handle_dbf_task")
         self.assertLess(handler.index("task_journal.written(task_journal.key_of(task), strict=True)"), handler.index("if expected_uid and"))
+        self.assertLess(handler.index("task_journal.written(task_journal.key_of(task), strict=True)"), handler.index("if version_err"))
 
     def test_the_substituted_location_covers_what_the_helper_reads(self):
         keys = set(ast.literal_eval(next(

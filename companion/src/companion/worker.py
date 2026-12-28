@@ -322,10 +322,17 @@ UNREAD_KEEP = 50
 _unread_checks: dict = {}
 
 
-def _keep_unread(key: str, checks: list) -> None:
-    _unread_checks[key] = checks
+def _keep_unread(key: str, checks: list, done: dict) -> None:
+    """``done``：核对了要照它回的回执（同登记里那份）。"""
+    _unread_checks[key] = (checks, {**done, UNREAD: True})
     while len(_unread_checks) > UNREAD_KEEP:   # 挤掉的按核不了交人
         _unread_checks.pop(next(iter(_unread_checks)))
+
+
+def _written_or_unread(key: str, done: Optional[dict]) -> Optional[dict]:
+    """登记里没有（没存上、作废的不登记），内存里却还留着这件的核对：写进去了、还没读回成。"""
+    kept = _unread_checks.get(key)
+    return kept[1] if kept and (done is None or done.get(UNREAD)) else done
 
 
 def _is_unread(key: str, done: dict) -> bool:
@@ -334,18 +341,20 @@ def _is_unread(key: str, done: dict) -> bool:
 
 
 def _read_unread(key: str, done: dict, account_dir) -> Optional[str]:
-    """账套锁已在手：上次没核成的这张现在补核。核对了把登记改成普通的「写过了」、回 None；Express 还占着回 :data:`UNREAD_HELD`；
-    不对、或核对已经不在（CC 重启过）回 :data:`UNREAD_FAILED`。"""
-    checks = _unread_checks.get(key)
-    if not checks:
+    """账套锁已在手：上次没核成的这张现在补核。核对了记成普通的「写过了」、回 None；Express 还占着回 :data:`UNREAD_HELD`（不数
+    次数）；没人占着却一直打不开的，数满 :data:`BUSY_MAX_WAITS` 次、不对、或核对已经不在（CC 重启过）回 :data:`UNREAD_FAILED`。"""
+    if key not in _unread_checks:
         return UNREAD_FAILED
     try:
-        if not shared_write.read_unread(account_dir, checks):
-            return UNREAD_HELD
+        read = shared_write.read_unread(account_dir, _unread_checks[key][0])
     except Exception:  # noqa: BLE001
         log.exception(f"✗ {done.get('docnum')} read back after Express let go does not match")
         _unread_checks.pop(key, None)
         return UNREAD_FAILED
+    if read is None:
+        return UNREAD_HELD if _note_busy(key) < BUSY_MAX_WAITS else UNREAD_FAILED
+    if not read:
+        return UNREAD_HELD
     _unread_checks.pop(key, None)
     task_journal.remember(key, {name: value for name, value in done.items() if name not in (UNREAD, "at")})
     return None
@@ -406,6 +415,23 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     from .payload_contract import SUPPORTED_PAYLOAD_VERSIONS, check_payload_version
 
     payload = task.payload or {}
+    # 同一个任务上次已经写进去、只是回执没送到（断网 / 关机）：照上次的回执回报，不写第二张。
+    # 只认任务号，会计再推一次是新任务、照写（不查重，见 task_journal）。放在核载荷版本（CC 降级过）、找账套之前：写过的就是写过了，
+    # 这会儿账套找不到、文件号对不上都不能让它回到排队交给别的电脑再写一遍。
+    try:
+        done = _written_or_unread(task_journal.key_of(task), task_journal.written(task_journal.key_of(task), strict=True))
+    except task_journal.Unreadable:   # 不知道写没写过：不写也不回执，理由同下面持锁后那次查
+        log.warning(f"✗ dbf task {task.id} cannot tell whether it was already written, not writing and not reporting")
+        return "waiting_lock"
+    if done is not None and not _is_unread(task_journal.key_of(task), done):
+        return _ack_already_written(qc, task, done)
+    if done is not None and not isinstance(qc, _UnreadAcks):   # 写进去了、还没核成：往下补核，不写第二张
+        docnum = str(done.get("docnum") or "")
+        try:
+            return _handle_dbf_task(cfg, _UnreadAcks(qc, docnum), task)
+        except Exception:  # noqa: BLE001 — 抛出去会按普通失败回、放给别的电脑再写一张
+            log.exception(f"✗ dbf task {task.id} document {docnum} could not be checked again")
+            return _ack_unread(qc, task, docnum, UNREAD_FAILED)
     version_err = check_payload_version(payload)
     if version_err:
         got = payload.get("payload_version", 1)
@@ -425,23 +451,6 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         )
         return "failed"
 
-    # 同一个任务上次已经写进去、只是回执没送到（断网 / 关机）：照上次的回执回报，不写第二张。
-    # 只认任务号，会计再推一次是新任务、照写（不查重，见 task_journal）。放在找账套之前：写过的就是写过了，
-    # 这会儿账套找不到、文件号对不上都不能让它回到排队交给别的电脑再写一遍。
-    try:
-        done = task_journal.written(task_journal.key_of(task), strict=True)
-    except task_journal.Unreadable:   # 不知道写没写过：不写也不回执，理由同下面持锁后那次查
-        log.warning(f"✗ dbf task {task.id} cannot tell whether it was already written, not writing and not reporting")
-        return "waiting_lock"
-    if done is not None and not _is_unread(task_journal.key_of(task), done):
-        return _ack_already_written(qc, task, done)
-    if done is not None and not isinstance(qc, _UnreadAcks):   # 写进去了、还没核成：往下补核，不写第二张
-        docnum = str(done.get("docnum") or "")
-        try:
-            return _handle_dbf_task(cfg, _UnreadAcks(qc, docnum), task)
-        except Exception:  # noqa: BLE001 — 抛出去会按普通失败回、放给别的电脑再写一张
-            log.exception(f"✗ dbf task {task.id} document {docnum} could not be checked again")
-            return _ack_unread(qc, task, docnum, UNREAD_FAILED)
     # 代录到 Express 以外的目标（载荷 18 起 operator.target，ADR-026）：不找 Express 账套，直接交给代录（按目标分路）
     from .payload_contract import ENTRY_OPERATOR
 
@@ -577,9 +586,9 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
             # 持着账套锁再查一次：同一个 Windows 账号的两个会话各跑一份 CC（云端主机每次登录都会起一份，单实例锁只管本会话）会领到
             # 同一件，后拿到锁的那份要看得到前一份刚写的，否则写第二张（12-22）。写成的那一刻由 ``shared_write.for_task`` 记下；
             # 它不记的（作废：没有新单头）在放锁前补一条。完整回执放锁后再换上
-            done = task_journal.written(task_journal.key_of(task), strict=True)
+            done = _written_or_unread(task_journal.key_of(task), task_journal.written(task_journal.key_of(task), strict=True))
             left = unread = None
-            # 作废没核成的不记「写过了」：再来时它自己重读原单，已作废就算完成（``dbf_void``），没作废成就再作废
+            # 作废没核成的只留在内存里、不记「写过了」：CC 重启过再来时它自己重读原单，已作废就算完成（``dbf_void``），没作废成就再作废
             voids = direction == "stock" and payload.get("action") == "void"
             if done is None:
                 # 登记里没有，再看这件上一次留下的写入目录（A14）：写成了只是没记上的补记、照它回；写到一半的就地撤掉再写；
@@ -593,11 +602,10 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
                 checks = shared_write.take_unread()
                 if checks and res.ok:   # 写进去了，但 Express 一直占着、没核成：先不报成功
                     unread = UNREAD_HELD
+                    noted = task_journal.written(task_journal.key_of(task)) or {"docnum": res.docnum, "line_modes": res.line_modes}
+                    _keep_unread(task_journal.key_of(task), checks, noted)
                     if not voids:
-                        _keep_unread(task_journal.key_of(task), checks)
-                        task_journal.remember(task_journal.key_of(task), {
-                            **(task_journal.written(task_journal.key_of(task)) or {"docnum": res.docnum, "line_modes": res.line_modes}),
-                            UNREAD: True})
+                        task_journal.remember(task_journal.key_of(task), {**noted, UNREAD: True})
                 if res.ok and not (unread and voids) and task_journal.written(task_journal.key_of(task)) is None:
                     task_journal.remember(task_journal.key_of(task), {"docnum": res.docnum, "line_modes": res.line_modes})
     except task_journal.Unreadable:
@@ -645,6 +653,8 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         _forget_waits(str(task.id))
         _note_ref(payload, meta, cfg.ui_lang)
         log.info(f"✓ dbf task {task.id} → {res.docnum}")
+        if unread and task_journal.key_of(task) in _unread_checks:
+            _keep_unread(task_journal.key_of(task), checks, {"docnum": res.docnum, "line_modes": res.line_modes, "meta": meta})
         if unread and voids:
             return _ack_unread(qc, task, str(res.docnum or ""), unread)
         task_journal.remember(

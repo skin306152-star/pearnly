@@ -614,3 +614,46 @@ def test_killed_right_after_an_unread_write_it_is_still_not_reported_as_written(
         said, acks = desk.push()
         assert acks[-1][0] == "failed" and _unknown(acks) == {"docnum": "IV9", "why": "not_read_back"}
     assert _docs(desk.book) == ["IV1", "IV2", "IV9"]
+
+
+def test_an_unread_document_nothing_on_disk_remembers_is_still_not_written_twice(desk, held, monkeypatch):
+    """登记与写入目录都没存上（盘满）：内存里还留着核对，照样补核、不写第二张（复审 12-28）。"""
+    with monkeypatch.context() as full:
+        full.setattr(task_journal, "remember", lambda *a, **k: False)
+        desk.push()
+        for folder in desk.folders():
+            W._remove(folder)
+        said, acks = desk.push()
+        assert said == "waiting_lock" and desk.writes == ["IV9"]
+    held.taken = False
+    said, acks = desk.push()
+    assert said is None and acks[-1][:2] == ("success", "IV9") and _docs(desk.book) == ["IV1", "IV2", "IV9"]
+
+
+def test_a_table_that_never_opens_though_nobody_holds_it_goes_to_a_person_in_the_end(desk, held, monkeypatch):
+    desk.push()
+    held.taken = False
+    monkeypatch.setattr(W, "read_unread", lambda *_a: None)
+    said = [desk.push()[0] for _ in range(worker.BUSY_MAX_WAITS)]
+    assert set(said[:-1]) == {"waiting_lock"} and said[-1] == "needs_review" and desk.writes == ["IV9"]
+
+
+def test_a_void_not_read_back_keeps_its_mark_and_is_done_again_only_after_a_restart(desk, held, monkeypatch):
+    """作废没核成：再来照样带「可能已写」、放开后补核；CC 重启过才重做一遍（已作废的由 ``dbf_void`` 认出来）。"""
+    from companion import dbf_void
+
+    monkeypatch.setattr(dbf_void, "void_stock_entry", dbf_writer.write_purchase)
+    monkeypatch.setattr(W, "_note_task", lambda *a: None)   # 作废不追加单头，写入目录里没有任务
+    task = SimpleNamespace(id="LOG-1", payload={"direction": "stock", "action": "void", "account_set": "A", "payload_version": 8}, invoice_no="X")
+
+    def push():
+        queue = _Queue()
+        return worker._handle_dbf_task(SimpleNamespace(default_depcod="", ui_lang="en"), queue, task), queue.acks
+
+    for _ in range(2):
+        said, acks = push()
+        assert said == "waiting_lock" and _unknown(acks)["why"] == "not_read_back" and task_journal.written("LOG-1") is None
+    assert desk.writes == ["IV9"]
+    held.taken = False
+    said, acks = push()
+    assert said is None and acks[-1][:2] == ("success", "IV9") and desk.writes == ["IV9"]

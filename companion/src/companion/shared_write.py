@@ -1043,7 +1043,12 @@ def _commit_folder(folder: Path) -> None:
         # 写进去了、还没读回成（:func:`read_back`）：标记之前就写明，之后哪一步断了，再来都先补核、不当成核过的报成功
         note["receipt"][UNREAD] = True
         try:
-            (folder / TASK_FILE).write_text(json.dumps(note, default=str), encoding="utf-8")
+            draft = folder / (TASK_FILE + ".new")   # 先写好、刷到盘上再换名：断在一半也认得出这是哪一件
+            with open(draft, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(note, default=str))
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(draft, folder / TASK_FILE)
         except OSError as exc:
             log.warning("[shared-write] could not note in %s that the document is not read back: %s", folder.name, exc)
     marked = _mark(folder, COMMITTED_FILE)
@@ -2117,8 +2122,8 @@ def take_unread() -> list:
     return checks
 
 
-def read_unread(account_dir, checks) -> bool:
-    """补做没核成的核对。Express 还占着回 False（一张都不读）；都对回 True；不对照抛——撤销日志早已丢掉，只能交人看。"""
+def read_unread(account_dir, checks) -> Optional[bool]:
+    """补做没核成的核对。Express 还占着回 False（一张都不读）；没人独占、表却打不开回 None（写账线数着次数）；都对回 True；不对照抛——撤销日志早已丢掉，只能交人看。"""
     from . import account_lock
 
     for names, check in checks:
@@ -2129,8 +2134,10 @@ def read_unread(account_dir, checks) -> bool:
                 check()
                 break
             except Exception as exc:  # noqa: BLE001
-                if blocked(exc) or account_lock.exclusive_tables(account_dir, names):   # 读到一半又被占上的，下次再来
+                if account_lock.exclusive_tables(account_dir, names):   # 读到一半又被占上的，下次再来
                     return False
+                if blocked(exc):
+                    return None
                 if not again:
                     raise
                 time.sleep(SETTLE_SECONDS)
