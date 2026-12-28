@@ -355,3 +355,23 @@ def test_a_scan_asked_for_by_a_person_is_still_told_that_it_failed(monkeypatch):
     master_refresh.request_master(r"C:\69EXP", "", force=True, **asked)
     run()
     assert master_refresh.refresh_error(r"C:\69EXP", "", newer_than=0.0, **asked) == "ERR_MASTER_SCAN_FAILED"
+
+
+def test_a_failed_reread_does_not_hold_back_the_list_the_usual_scan_has_ready(monkeypatch):
+    """D-214 审查：平时那遍 100 秒时扫好、还没交；人点的「重新读取」200 秒时出错。下一拍照样交出扫好的那份；再点一次不拿旧错误当结果。"""
+    from src.companion import projection_refresh
+
+    ready, asked = {False: ({"account_sets": []}, 100.0), True: (None, 200.0)}, []
+
+    def request(*_args, newer_than, force, **_kwargs):
+        asked.append((force, newer_than))
+        payload, at = ready[force]
+        return (payload, at) if at > newer_than else (None, 0.0)
+
+    monkeypatch.setattr(master_refresh, "request_master", request)
+    monkeypatch.setattr(master_refresh, "refresh_error", lambda *_a, newer_than, **_k: "ERR_MASTER_SCAN_FAILED" if newer_than < 200.0 else "")
+    state = {"last_master": 50.0, "master_refresh_received_at": 1e12}
+    assert projection_refresh.collect_endpoint(state, "R", "", 1e12, True)[2] == "ERR_MASTER_SCAN_FAILED"
+    assert projection_refresh.collect_endpoint(state, "R", "", 1e12, False) == ({"account_sets": []}, 100.0, "")
+    assert projection_refresh.collect_endpoint(state, "R", "", 1e12, True) == (None, 0.0, "")
+    assert asked == [(True, 50.0), (False, 50.0), (True, 200.0)]

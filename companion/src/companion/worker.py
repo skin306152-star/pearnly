@@ -1638,7 +1638,7 @@ def _run_periodic(
             if refreshed_accounts is not None:
                 accts = known_accts = refreshed_accounts
             if held and refresh_request_id and not refresh_error and (complete if refresh_scope == "endpoint" else refresh_ready):
-                # 读完了却一本都没读到（服务器不在）：答失败。单本读到的目录服务端对不上名单、会记到别的账套名下，也不带
+                # 读完了却一本都没读到（服务器不在）：答失败。名单「没变」时服务端不给单本读成的收尾，也按失败答、不带目录
                 refresh_error, refresh_ready, catalog, accts, known_accts = "ERR_ACCOUNT_SET_EMPTY", False, None, reported_accts or [], reported_accts
             refresh_fields, acknowledged_refresh = projection_refresh.heartbeat_ack(
                 refresh_request_id,

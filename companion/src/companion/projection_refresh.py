@@ -202,7 +202,11 @@ def collect_endpoint(
 ) -> tuple[Optional[dict], float, str]:
     from .master_refresh import refresh_error, request_master
 
+    # 整份重读出错的时刻只管重读自己（再点时不拿这次的旧错误当结果）：不能算进 ``last_master``，不然平时那遍已经扫好、还没交的名单
+    # 会被当成旧的，一直交不出去（D-214）
     newer_than = float(state.get("last_master", 0.0) or 0.0)
+    if force:
+        newer_than = max(newer_than, float(state.get("last_failed_refresh", 0.0) or 0.0))
     master, version = request_master(
         express_root,
         account_dir,
@@ -223,7 +227,7 @@ def collect_endpoint(
         discover=discover,
     )
     if error and version:
-        state["last_master"] = version
+        state["last_failed_refresh"] = version
     if not error and _timed_out(state, now):
         error = "ERR_MASTER_REFRESH_TIMEOUT"
     return None, version, error
