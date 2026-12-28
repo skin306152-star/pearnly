@@ -1540,8 +1540,11 @@ def _run_periodic(
                 if complete:
                     state["sets_scanned"] = True
                     state.pop("sets_half", None)
-                elif not state.get("reported_account_sets"):
-                    state["sets_half"] = True  # 没有上次的整份清单打底就先来了半份：扫完之前不当整份报（下面 ``early``）
+                elif not places_scope(cfg, state.get("reported_account_sets") or []):
+                    # 这个成员的位置里没有整份清单打底就先来了半份：扫完之前不当整份报（下面 ``early``）。以前扫完过也算没有——
+                    # 那一遍可能是服务器不在、一个根都没读成，也可能扫的是换位置之前的地方
+                    state["sets_half"] = True
+                    state.pop("sets_scanned", None)
                 projection_refresh.apply_endpoint_snapshot(
                     state, master, master_version
                 )
@@ -1614,6 +1617,10 @@ def _run_periodic(
                     newer_than=float(state.get("last_catalog", 0.0) or 0.0),
                 )
                 routine_catalog = True
+                if early or not known_sets and not state.get("sets_known"):
+                    # 服务端还没有这台的名单，单独报去的目录它认不出是哪本、会丢掉，这边却记成已报、30 分钟内不再带（D-200）：
+                    # 后台照读，读好的等名单报的那一拍再带
+                    catalog, catalog_version = None, 0.0
             if refreshed_accounts is not None:
                 accts = known_accts = refreshed_accounts
             refresh_fields, acknowledged_refresh = projection_refresh.heartbeat_ack(

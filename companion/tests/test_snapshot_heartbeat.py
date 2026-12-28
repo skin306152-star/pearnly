@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import importlib
 import types
 
 import pytest
@@ -63,7 +64,7 @@ def test_the_periodic_loop_reports_as_soon_as_the_snapshot_is_ready(monkeypatch)
 A, B = r"\\srv\d$\ACCOUNT\69EXP", r"\\srv\d$\ACCOUNT\70EXP"
 
 
-def _beats(monkeypatch, state, snapshots, errors=()):
+def _beats(monkeypatch, state, snapshots, errors=(), account_dir=""):
     """依次给几份快照、每份跳一拍心跳 → 每拍报了哪些账套（``None`` = 只说「没变」）。"""
     sent, left, failed = [], list(snapshots), [*errors, *([""] * len(snapshots))]
     row = lambda root: {"root": root, "path": root + r"\TEST", "name": root[-5:], "writable": True, "uid": root}  # noqa: E731
@@ -74,7 +75,7 @@ def _beats(monkeypatch, state, snapshots, errors=()):
     monkeypatch.setattr(worker.projection_refresh, "load_account_sets", lambda *a, **k: None)
     monkeypatch.setattr(worker.projection_refresh, "save_account_sets", lambda *a, **k: None)
     monkeypatch.setattr(worker.projection_refresh, "collect_endpoint", lambda *a, **k: (left.pop(0), 1.0, failed.pop(0)))
-    cfg = CompanionConfig(paired=True, profile_id="p", express_root=A, authorized_roots=[A, B], account_dir="", kind="express")
+    cfg = CompanionConfig(paired=True, profile_id="p", express_root=A, authorized_roots=[A, B], account_dir=account_dir, kind="express")
     qc = types.SimpleNamespace(health=lambda **report: sent.append(report) or {"ok": True})
     for snapshot in snapshots:
         roots = (snapshot or {}).get("roots_read")
@@ -93,6 +94,35 @@ def test_a_scan_that_is_half_way_is_not_reported_as_the_whole_list(monkeypatch):
     listed, sent = _beats(monkeypatch, {}, [None, half, whole])
     assert listed == [None, None, [A, B]]
     assert [report["account_sets_unchanged"] for report in sent] == [True, True, False]
+
+
+def test_a_first_pass_that_read_nothing_does_not_make_the_next_half_a_whole_list(monkeypatch):
+    """第三次独立审查 A：接上时服务器关着，第一遍一个根都没读成；开机后再扫，扫到一半仍不当整份报。"""
+    away = {"roots_read": [], "unread_roots": [A, B], "away": [A, B]}
+    listed, sent = _beats(monkeypatch, {}, [away, {"roots_read": [A], "partial": True}, {"roots_read": [A, B]}])
+    assert listed == [None, None, [A, B]]
+    assert [report["account_sets_unchanged"] for report in sent] == [True, True, False]
+
+
+@pytest.mark.parametrize("scanned", [False, True])
+def test_a_list_from_places_no_longer_given_is_nothing_to_stand_on(monkeypatch, scanned):
+    """同上 B：有旧清单，但都不在这个成员现在的位置里（换过位置）；换位置之前扫完过也一样。"""
+    old = [{"root": r"\\srv\d$\OLD", "path": r"\\srv\d$\OLD\TEST", "name": "old", "writable": True, "uid": "old"}]
+    monkeypatch.setattr(worker, "places_scope", lambda cfg, rows: [row for row in rows if row["root"] in (A, B)])
+    state = {"reported_account_sets": old, **({"sets_scanned": True, "sets_known": True} if scanned else {})}
+    listed, _sent = _beats(monkeypatch, state, [{"roots_read": [A], "partial": True}, {"roots_read": [A, B]}])
+    assert listed == [None, [A, B]]
+
+
+def test_the_routine_catalogue_waits_until_the_list_has_been_reported(monkeypatch):
+    """服务端还没有名单时收到的目录认不出是哪本、会丢掉：这边不先记成已报，名单整份报的那一拍带上。"""
+    catalog_refresh = importlib.import_module(worker.__package__ + ".catalog_refresh")
+    monkeypatch.setattr(worker, "_in_member_places", lambda *a: True)
+    monkeypatch.setattr(catalog_refresh, "request_catalog", lambda *a, **k: ({"products": []}, 5.0))
+    state = {}
+    _listed, sent = _beats(monkeypatch, state, [None, {"roots_read": [A], "partial": True}, {"roots_read": [A, B]}], account_dir=A + r"\TEST")
+    assert [report["catalog"] is not None for report in sent] == [False, False, True]
+    assert state["last_catalog"] == 5.0
 
 
 def test_with_the_last_whole_list_to_stand_on_each_part_is_reported_as_before(monkeypatch):
