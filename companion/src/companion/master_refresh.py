@@ -306,14 +306,14 @@ def _scan(
         refresh.payload = payload
         refresh.completed_at = max(time.time(), refresh.completed_at + 1e-6)
         refresh.error = error
-        if payload is None:
-            refresh.running = False
-            return
-        if unread.retry:
+        if payload is None or unread.retry:   # 整遍出错的同样隔一阵自己再读（D-206）
             wait = _UNREAD_RETRY_S[min(refresh.unread_passes, len(_UNREAD_RETRY_S) - 1)]
             refresh.unread_passes, refresh.retry_at = refresh.unread_passes + 1, time.time() + wait
         else:
             refresh.unread_passes, refresh.retry_at = 0, 0.0
+        if payload is None:
+            refresh.running = False
+            return
     if signature is None:
         try:
             signature = _signature(roots, account_dir, not account_sets_only)
@@ -356,7 +356,9 @@ def request_master(
         # rescan_soon() 之后（设置里「重新查找」、写前核文件号对不上）之前扫的结果不再交出去：取任务线程重启后头一拍
         # 拿到的也是新扫的，不把上一遍里已经不在的账套再报一次（2026-10-20 测试机：目录改回原名后仍报旧行到重启 CC）
         stale = refresh.generation < _rescan_generation
-        if refresh.completed_at > newer_than and not stale:
+        # 整遍出错的那次没有名单可交，时刻却比上次用过的新：到了再读的时候不能再拿它搪塞，不然永远不会重扫（D-206）
+        again = refresh.payload is None and bool(refresh.retry_at) and now >= refresh.retry_at
+        if refresh.completed_at > newer_than and not stale and not again:
             return refresh.payload, refresh.completed_at
         if refresh.running:
             return None, 0.0

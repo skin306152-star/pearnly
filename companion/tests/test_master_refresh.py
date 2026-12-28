@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import threading
 import time
+import types
+from unittest import mock
 
 from src.companion import account_probe, express_locate, master_refresh
 
@@ -303,3 +305,53 @@ def test_a_year_folder_copied_from_another_is_found(monkeypatch, tmp_path):
     first, copy = (master_refresh._sccomp_stamp(str(tmp_path / name)) for name in ("71EXP", "72EXP"))
     assert first[:2] == copy[:2] and first != copy
     assert master_refresh._sccomp_stamp(str(tmp_path / "71EXP")) == first
+
+
+def _in_turn(monkeypatch):
+    """扫描不另起线程：``request_master`` 是在锁里起线程的，先记下，出来以后用回的那个函数跑。"""
+    waiting = []
+    monkeypatch.setattr(master_refresh, "threading", types.SimpleNamespace(
+        Thread=lambda target, args, name, daemon: types.SimpleNamespace(start=lambda: waiting.append((target, args)))))
+
+    def run():
+        while waiting:
+            target, args = waiting.pop(0)
+            target(*args)
+
+    return run
+
+
+def test_a_scan_that_failed_is_tried_again_by_itself(monkeypatch):
+    """D-206：整遍扫描出错一次后，每次心跳拿到的都是那次空结果，再也不扫；要等人点「重新读取」或重启 CC。现在隔一阵自己再扫。"""
+    clock, passes, run = [1_000_000.0], [], _in_turn(monkeypatch)
+    monkeypatch.setattr(master_refresh, "time", types.SimpleNamespace(time=lambda: clock[0], monotonic=time.monotonic))
+    monkeypatch.setattr(master_refresh, "_signature", lambda *a: ())
+
+    def payload(root, **_kwargs):
+        passes.append(clock[0])
+        if len(passes) <= 2:
+            raise RuntimeError("scan broke")
+        return [{"path": root + r"\TEST", "root": root}]
+
+    monkeypatch.setattr(account_probe, "account_sets_payload", payload)
+
+    def beat(after):
+        clock[0] += after
+        found = master_refresh.request_master(r"C:\69EXP", "", authorized_roots=[r"C:\69EXP"])[0]
+        run()
+        return found
+
+    assert beat(0) is None and beat(3) is None and len(passes) == 1   # 刚失败：不每拍都重扫
+    assert beat(60) is None and len(passes) == 2                      # 第二遍又失败：隔得更久
+    assert beat(61) is None and len(passes) == 2
+    assert beat(60) is None and len(passes) == 3
+    assert [row["root"] for row in beat(1)["account_sets"]] == [r"C:\69EXP"]
+
+
+def test_a_scan_asked_for_by_a_person_is_still_told_that_it_failed(monkeypatch):
+    run = _in_turn(monkeypatch)
+    monkeypatch.setattr(account_probe, "account_sets_payload", mock.Mock(side_effect=RuntimeError("scan broke")))
+    asked = dict(account_sets_only=True, authorized_roots=[r"C:\69EXP"])
+    master_refresh.request_master(r"C:\69EXP", "", force=True, **asked)
+    run()
+    assert master_refresh.refresh_error(r"C:\69EXP", "", newer_than=0.0, **asked) == "ERR_MASTER_SCAN_FAILED"
