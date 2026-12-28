@@ -2579,6 +2579,19 @@ class LinkStates(PushModule):
             self.push.rejudge_no_book()                              # 名单一报上来就写，不等下一分钟
         self.assertEqual((len(made), row["ledger_job"], row["ledger_book"]), (1, "J1", "CHOSEN"))
 
+    def test_a_document_waiting_for_the_chosen_book_is_not_asked_about_in_line(self):
+        """独立审查：存完马上又问账套、占着 LINE 会话，后面发来的票出不了卡。等着的不问；别的要人选的照旧接着问。"""
+        from pearnly_erp_portal.express import pending, precheck
+        rows = fake.STATE.db.table("Purchase Document")
+        away = json.dumps([{"kind": "account_set"}])
+        for reason, more, asked in ((E.BOOK_AWAY, {}, False), ("choice_needed:account_set", {}, True), ("choice_needed:mrerp", {"ledger_awaits_set": 1}, False),
+                                    ("choice_needed:mrerp", {"ledger_awaits_set": 0}, True)):
+            rows["PUR-W"] = {"name": "PUR-W", "company": "CO-1", "ledger_state": "held", "ledger_reason": reason, "ledger_needed": away, "ledger_job": None, **more}
+            with self.subTest(reason=reason, more=more), mock.patch.object(precheck.push, "operator_owned", lambda *a: False):
+                self.assertIs(precheck.held_for_choice("Purchase Document", "PUR-W"), asked)
+        self.assertEqual(E.ledger_word("held", E.BOOK_AWAY), "Entering")
+        self.assertEqual(pending.reason_code("held", E.BOOK_AWAY), "choice_needed")      # 待处理里照样能改选
+
     def test_two_preparations_of_one_document_never_queue_a_second_job_or_write_back_a_stale_stop(self):
         """11-16 管钱缺陷（验收首跑 PDS-2026-00798）：同一张单的两次准备交错——后台那次在答题前算出「停下、要问」、晚落库，
         把答题后那次写下的账套盖空、要问的项写回；按此刻件数现算请求号时还排出第二件（#2）、写两次账。现在：开头行锁读

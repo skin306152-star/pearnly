@@ -168,6 +168,8 @@ def reason_label(state, reason) -> str:
     if computer is not None:
         # 排队中钉在一台不在线的电脑上（单据页同一句）；取不到名称只写「等待电脑」
         return " · ".join(part for part in (_("Waiting for computer"), computer) if part)
+    if reason == contracts.BOOK_AWAY:
+        return _("Choose the account set")  # 等选过的那本账套回来：自己会接着写，也可以改选（D-213）
     if not reason or reason.startswith(contracts.CHOICE):
         return _(STATES.get(state, "Pending"))
     known = known_label(reason)

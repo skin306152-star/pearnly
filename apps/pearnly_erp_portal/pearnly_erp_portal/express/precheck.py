@@ -1300,7 +1300,9 @@ def _requeue(doctype, name, ledger=push) -> bool:
 
 def held_for_choice(doctype, name) -> bool:
     """这张已存的单停在「要人选」、答完能按原来的写入路径重排（:func:`resume` 的范围）：没交给电脑、不归代录、公司还接着单据的那种账本。"""
-    row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_reason", "ledger_job", "ledger_target"], as_dict=True) or {}
+    row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_reason", "ledger_job", "ledger_target", "ledger_needed", *(("ledger_awaits_set",) if doctype in mrerp_push.INVOICES else ())], as_dict=True) or {}
+    if row.get("ledger_reason") == contracts.BOOK_AWAY or mrerp_push.awaits_chosen(row):
+        return False  # 等选过的那本账套回来的（D-213）：LINE 上不占着会话问，后面的票才出得了卡；要改选在单据上、待处理里
     if row.get("ledger_target") == mrerp_contracts.LEDGER_MRERP and not mrerp_push.handles(push.company_of(doctype, name)):
         return False  # 答了也写不了（D-171）；巡检会标「已断开」
     return row.get("ledger_state") == contracts.HELD and not row.get("ledger_job") \

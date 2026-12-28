@@ -86,9 +86,21 @@ said = []
 grab = lambda *args, **kw: said.append([m.get("text") or m.get("altText") or m.get("type") for m in (args[1] if len(args) > 1 else []) if isinstance(m, dict)]) or True
 with mock.patch("pearnly_core.line.reply", side_effect=grab), mock.patch("pearnly_core.line.reply_or_push", side_effect=lambda to, messages, token="", **kw: grab(to, messages)), \\
         mock.patch("pearnly_core.line.push", side_effect=lambda to, messages, **kw: grab(to, messages)), mock.patch("pearnly_core.line.start_loading", return_value=True):
-    for name in names:
-        handlers._save_card(name, "flow-token")
-        frappe.db.commit()
+    from pearnly_erp_portal.integrations import line_questions
+    from pearnly_core import line_session
+    from pearnly_erp_portal.integrations import line_flow
+    line_session.set_session(uid, line_flow.STATE, {{"direction": "purchase", "entry": "upload", "company": made[0], "party": "@doc", "is_paid": 0, "payment_method": ""}}, ttl_minutes=30)
+    handlers._save_card(names[0], "flow-token")
+    frappe.db.commit()
+    first = frappe.db.get_value(intake.DOCTYPE, names[0], "purchase")
+    push.send(push.PURCHASE, first)
+    frappe.db.commit()
+    from pearnly_erp_portal.integrations import line_cards
+    row = frappe.get_doc(intake.DOCTYPE, names[0])
+    after = [m.get("text") or "" for m in line_cards.asked_or(row, line_cards.result(row, final=True), uid)]
+    waiting = line_questions.open_question(uid)       # 存完停着的那张没占着会话
+    handlers._save_card(names[1], "flow-token")
+    frappe.db.commit()
 # 从没选过的那家：LINE 点「保存」先问（同以前），另从网页存一张停着的
 from pearnly_erp_portal.masters import company as company_api
 from pearnly_erp_portal.purchasing import entry as purchase, suppliers
@@ -99,7 +111,7 @@ web = purchase.post({{"company": made[1], "supplier": suppliers.create_supplier(
 frappe.db.commit()
 docs = [frappe.db.get_value(intake.DOCTYPE, names[0], "purchase"), web]
 out = {{"tag": tag, "taxes": taxes, "companies": made, "device": device, "intakes": names, "docs": docs, "uid": uid, "said": said, "real": real, "copy": key_of(tag, 0, "copy"),
-       "statuses": [frappe.db.get_value(intake.DOCTYPE, name, "status") for name in names]}}
+       "after": after, "asking_after_first": bool(waiting), "statuses": [frappe.db.get_value(intake.DOCTYPE, name, "status") for name in names]}}
 if all(docs):
     for name in docs:
         push.send(push.PURCHASE, name)
@@ -130,6 +142,8 @@ def judge(params, results, camera_code=None):
         {"case": "晚上：LINE 那张不先问、存成采购单，两张都停下问账套，没有写账件；从没选过的那家 LINE 照旧先问", "seen": {"night": night, "said": params.get("said"), "statuses": params.get("statuses")},
          "ok": [row.get("ledger_state") for row in night] == ["held", "held"] and [row.get("ledger_reason") for row in night] == ["choice_needed:account_set:away", "choice_needed:account_set"]
          and (params.get("statuses") or [])[:2] == ["confirmed", "ready"] and not any(row.get("jobs") for row in night) and night[0].get("asks") == [["account_set", [copy]]]},
+        {"case": "存完那张只回「录入中 · 选择账套」，不在 LINE 里接着问，会话空着，后面的票照常出卡", "seen": {"after": params.get("after"), "asking": params.get("asking_after_first")},
+         "ok": len(params.get("after") or []) == 1 and not params.get("asking_after_first") and "1." not in params["after"][0]},
         {"case": "单据的 Express 弹窗：列着账套题、能选", "seen": seen,
          "ok": [item.get("kind") for item in seen.get("needed") or []] == ["account_set"] and bool(seen.get("can_answer"))},
     ]
@@ -141,7 +155,8 @@ YEAR = frappe.utils.nowdate()[:4]
 {SHARED}
 frappe.set_user({USER!r})
 docs, tag = {params['docs']!r}, {params['tag']!r}
-listed = [item.get("name") or item.get("doc_id") for item in frappe.get_all(push.PURCHASE, filters={{"name": ["in", docs], "ledger_state": "held", "ledger_reason": ["not in", list(pending.contracts.AUTO_RETRY_REASONS)]}}, fields=["name"])]
+listed = [item.name for item in frappe.get_all(push.PURCHASE, filters={{"name": ["in", docs]}}, fields=["name", "ledger_state", "ledger_reason"])
+          if pending.contracts.needs_person(item.ledger_state, item.ledger_reason)]
 out = {{"needs_person": sorted(listed) == sorted(docs)}}
 # 早上：电脑把真账报上来，名单一变就重看一遍（`companies.announce`）
 frappe.set_user("Administrator")
@@ -156,7 +171,7 @@ print(json.dumps({{**out, "morning": [state(name) for name in docs]}}, ensure_as
 """)
     back, never = got["morning"]
     return [
-        {"case": "等的时候算要人处理的（在「待处理」里看得见，不算录入中）", "saved": got, "ok": got["needs_person"]},
+        {"case": "等的时候算要人处理的（在「待处理」里看得见）", "saved": got, "ok": got["needs_person"]},
         {"case": "早上真账回来：自动写进真账，副本一件都没有", "saved": back,
          "ok": (back["ledger_state"], back["ledger_book"]) == ("queued", params["real"]) and set(back["jobs"]) <= {params["real"]}
          and (back["jobs"] == [params["real"]] or back["ledger_reason"] in ("", "express.no_writer"))},

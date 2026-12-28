@@ -183,9 +183,8 @@ LEDGER_WORDS = {QUEUED: ENTERING, WRITTEN: SUCCEEDED, HANDLED: SUCCEEDED, HELD: 
 RESULT_UNKNOWN = "Result unknown"
 UNKNOWN_REASONS = ("cc_desktop.result_unknown", "mrerp.result_unknown")
 MISMATCH_REASON = "express.reason.mismatch"
-# 每分钟自己再试的停下原因（没有账套、没有能写的电脑、主档在读、退货单的原 HS 还没写成）：算录入中。等选过的那本回来的（:data:`BOOK_AWAY`）
-# 有题等人答，不算录入中
-AUTO_RETRY_REASONS = (NO_BOOK, *RETRY_REASONS)
+# 每分钟自己再试的停下原因（= :data:`POLL_REASONS`：没有账套、没有能写的电脑、主档在读、退货单的原 HS 还没写成、等选过的那本账套回来）：算录入中
+AUTO_RETRY_REASONS = POLL_REASONS
 
 
 def result_unknown(state, reason="") -> bool:
@@ -311,13 +310,13 @@ QUEUED_PERSON_WAITS = (OFFLINE, NOT_CONNECTED, NO_WRITER)  # 排队中、此刻�
 
 
 def waiting_on_person(state, reason) -> bool:
-    """停在要人处理的等待上（电脑没开 / 要更新 / 读失败 / 没有能写的电脑，:data:`NEEDS_PERSON_WAIT`；或排队中而能写的电脑都关着、
+    """停在要人处理的等待上（电脑没开 / 要更新 / 读失败 / 没有能写的电脑，:data:`NEEDS_PERSON_WAIT`；等选过的那本账套回来的；或排队中而能写的电脑都关着、
     没连 CC、够不到账套、钉着的那台不在线）：状态词仍是「录入中」（好了自己接着写），但 LINE 上等结果的人当场就该知道要做什么，
     不干等到兜底（12-03 B 下半截）。"""
     reason = str(reason or "")
     if state == QUEUED:
         return reason in QUEUED_PERSON_WAITS or waiting_computer_of(reason) is not None
-    return state == HELD and reason in NEEDS_PERSON_WAIT
+    return state == HELD and reason in (*NEEDS_PERSON_WAIT, BOOK_AWAY)
 
 
 def needs_person(state, reason) -> bool:

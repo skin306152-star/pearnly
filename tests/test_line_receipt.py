@@ -698,7 +698,8 @@ class StatusWordTables(unittest.TestCase):
         self.assertEqual(set(queued), set(contracts.QUEUED_PERSON_WAITS))
         self.assertEqual(set(contracts.AUTO_RETRY_REASONS), {contracts.NO_BOOK, contracts.NO_WRITER, contracts.READING,
                                                              contracts.REFUND_WAITING, contracts.MASTERS_OFFLINE,
-                                                             contracts.MASTERS_UPDATE, contracts.MASTERS_FAILED})
+                                                             contracts.MASTERS_UPDATE, contracts.MASTERS_FAILED, contracts.BOOK_AWAY})
+        self.assertTrue(contracts.waiting_on_person("held", contracts.BOOK_AWAY))  # LINE 上当场回「录入中 · 选择账套」，不当成失败（D-213）
         for reason in contracts.AUTO_RETRY_REASONS:
             with self.subTest(reason=reason):
                 self.assertEqual(contracts.ledger_word("held", reason), "Entering")

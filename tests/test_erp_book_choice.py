@@ -139,7 +139,7 @@ class BookChoice(unittest.TestCase):
         self.assertIn(contracts.BOOK_AWAY, contracts.POLL_REASONS)
         self.assertNotIn("choice_needed:account_set", contracts.POLL_REASONS)
         self.assertTrue(contracts.needs_person(contracts.HELD, contracts.BOOK_AWAY))      # 等的时候在「待处理」里看得见
-        self.assertNotIn(contracts.BOOK_AWAY, contracts.AUTO_RETRY_REASONS)                 # 不算录入中
+        self.assertEqual(contracts.ledger_word(contracts.HELD, contracts.BOOK_AWAY), contracts.ENTERING)   # 自己会接着写：同「没有能写的电脑」
 
     def test_last_years_book_does_not_stand_in_for_this_years(self):
         """独立审查：2025 选过 C 盘副本（含次年段），2026 选的是服务器那本；夜里只剩 C 盘那本时，不问就把 2026 的单写进去。"""
