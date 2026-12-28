@@ -497,6 +497,15 @@ class Runner:
             self._note_voided(d, want)
         return found
 
+    def _still_there(self, d: DocState, draft) -> str:
+        """人点了【作废】，本机却没有这张开录的记录（批次文件过期清掉了、CC 重装过）：不知道从哪一行起是它的，不能替人作废；按单号
+        到账套里看，那张还有效就回单号（带单号交人，不悄悄录第二张、让人以为作废了），没有了或已作废回空串，照常从头录。"""
+        want = getattr(draft, "void_empty", "")
+        if not want or want in d.voided or d.status == K.ENTERING or not hasattr(self.book, "rows_with"):
+            return ""
+        return want if any(str(r.get("DOCSTAT") or "").strip().upper() != "C"
+                           for r in self.book.rows_with(B.DOC_TYPES[draft.doc_type]["head"], "DOCNUM", [want])) else ""
+
     def _cancelled(self, draft, docnum: str, since: Dict[str, int]) -> bool:
         """这个单号在账套里是不是已成作废（DOCSTAT C）。"""
         table = B.DOC_TYPES[draft.doc_type]["head"]
@@ -895,6 +904,10 @@ class Runner:
         """录一张（含崩溃后的重开续录）。回 False 表示整批要停。"""
         draft = self.draft_type(**d.draft)
         void_tries = 0   # 这一次交来作废途中断了几回（不落盘：人再点一次就重新算）
+        there = self._still_there(d, draft)
+        if there:
+            self._left(d, {"docnum": "", "placeholders": [there], "partial": [{"docnum": there, "missing": []}]})
+            return True
         while True:
             unpaid = ""
             if d.status == K.ENTERING:

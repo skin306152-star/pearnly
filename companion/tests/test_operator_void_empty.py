@@ -97,6 +97,23 @@ def test_anything_short_of_an_empty_document_gets_no_offer_and_is_never_voided(t
     assert again["reason"] == "partial_saved" and not any("void" in line for line in rig.sim.log)
 
 
+@pytest.mark.parametrize("state, second", [("N", False), ("C", True), (None, True)], ids=["still there", "voided by hand", "gone"])
+def test_a_void_asked_for_a_document_this_computer_has_no_record_of(tmp_path, monkeypatch, state, second):
+    """12-28 真机：批次里没有这张的开录记录时，以前直接录第二张、空单头还留着，看着像作废了。拿掉就红。"""
+    rig = Rig(tmp_path, monkeypatch)
+    rig.before_run = None
+    if state:
+        rig.sim.book["APTRN"].append({"_row": len(rig.sim.book["APTRN"]), "_del": False, "DOCNUM": "RR0000777", "DOCSTAT": state,
+                                      "DOCDAT": "2026-10-20", "NETAMT": 0.0, "USERID": "BIT9", "SUPCOD": "P001", "REFNUM": "R-D1"})
+    rig.book.rows_with = lambda table, column, values: [r for r in rig.sim.book[table] if not r["_del"] and str(r.get(column) or "") in values]
+    out = rig.host().handle("t1", rig.job(void_empty="RR0000777"), rig.st)
+    if second:
+        assert out["status"] == "saved" and out["docnum"] != "RR0000777"
+    else:
+        assert (out["status"], out["reason"], out["meta"]["partial"]["docnum"]) == ("human", "partial_saved", "RR0000777")
+        assert "empty" not in out["meta"]["partial"] and len(rig.sim.book["APTRN"]) == 1
+
+
 def test_without_a_known_sign_in_no_document_counts_as_empty(tmp_path, monkeypatch):
     _host, stopped = Rig(tmp_path, monkeypatch, user="").left_empty()
     assert "empty" not in stopped["meta"]["partial"]
