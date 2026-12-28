@@ -128,7 +128,8 @@ def assumed(company, code, book) -> tuple:
 def claim_ahead(doc, results) -> None:
     """识别完、记结果之前：LINE 上传前点了现金客户的，先把要用的客户档认领好并提交。几张照片同时识别时，记结果那段一个事务里要做很多事，认领了
     迟迟不提交，别的几张看不到，会各建一条同编码的客户（代码审查 12-28）。锁到提交以后才放，取锁后重开读视图。撞冲突、等锁超时在这里重来；
-    仍记不成的不报——识别已经扣了费，不能因为这一步作废，照旧由记结果那段的 :func:`settle_intake` 再认一次。"""
+    仍记不成的不报——识别已经扣了费，不能因为这一步作废，照旧由记结果那段的 :func:`settle_intake` 再认一次。
+    回滚本身失败的照抛：这条连接已经坏了，由收单那边稍后再来。"""
     if not str(getattr(doc, "party", "") or "").startswith(PREFIX):
         return
     from redis.exceptions import LockError
@@ -140,7 +141,7 @@ def claim_ahead(doc, results) -> None:
     try:
         with store.lock(store.make_key(f"erp_walk_in_claim:{doc.company}:{doc.party}"), timeout=60, blocking_timeout=30):
             conflicts.retried(_claim_and_commit, doc, results, busy=True)
-    except (LockError, conflicts.Exhausted, conflicts.RollbackFailed):
+    except (LockError, conflicts.Exhausted):
         pass
 
 

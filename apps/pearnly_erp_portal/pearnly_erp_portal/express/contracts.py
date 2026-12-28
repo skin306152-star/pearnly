@@ -422,7 +422,7 @@ def _printed_tax(party) -> str:
     """对方档没有税号时要保留的票面税号（`choices.kept_tax`）；散客、档上有税号的回空。"""
     from pearnly_core.express_rules.push.choices import kept_tax
 
-    return "" if party.get("walk_in") or tax13(party.get("tax_id")) else kept_tax("", party.get("printed_tax"), party.get("name"))
+    return "" if party.get("walk_in") or tax13(party.get("tax_id")) else kept_tax("", party.get("printed_tax"), party.get("name"), party.get("code"))
 
 
 def document(*, ref: str, direction: str, doc_date: str, number: str, company: dict, party: dict, paid: bool,

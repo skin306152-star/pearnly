@@ -204,6 +204,8 @@ class WalkIn(Base):
         import contextlib
         from types import SimpleNamespace
 
+        from pearnly_core.transaction import conflicts
+
         store = SimpleNamespace(make_key=lambda key: key, lock=lambda key, **_: contextlib.nullcontext())
         self.db.commit, self.db.rollback = Mock(), Mock()
         self.doc.party = "@any:K-2"
@@ -213,6 +215,10 @@ class WalkIn(Base):
                     walk_in.claim_ahead(self.doc, [FACE])  # 不抛
                 self.assertTrue(claim.call_count == calls if calls else claim.call_count > 1)
         self.assertTrue(self.db.rollback.called)
+        self.db.rollback.side_effect = RuntimeError("gone")
+        with patch("pearnly_core.execution.state.store", return_value=store), patch("time.sleep"), self.no_site(), \
+                patch.object(masters, "claim", side_effect=frappe.QueryDeadlockError("1213")), self.assertRaises(conflicts.RollbackFailed):
+            walk_in.claim_ahead(self.doc, [FACE])  # 连接坏了：交给收单那边稍后再来
 
     def test_a_cash_customer_picked_drops_the_buyer_printed_on_the_ticket(self):
         """代码审查 12-28：上传前点了现金客户，票上印着一家公司：单上原来写着那家的名称、地址，挂的却是现金客户。同点「散客」，不用票面买方。"""

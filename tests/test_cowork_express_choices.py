@@ -948,6 +948,8 @@ class Undecided(unittest.TestCase):
             self.assertEqual(C.kept_tax("", BIGC, name), "", name)
         for name in ("Somchai", "บริษัท เงินสดทันใจ จำกัด", ""):
             self.assertEqual(C.kept_tax("", BIGC, name), BIGC, name)
+        self.assertEqual(C.kept_tax("", BIGC, "หน้าร้าน", C.WALK_IN_CODE), "")  # 名称是别的叫法，编码就是现金客户
+        self.assertEqual(C.kept_tax("", BIGC, "หน้าร้าน", "A001"), BIGC)
 
     def test_the_cash_customers_to_choose_from(self):
         row = lambda code, name: {"code": code, "name": name}

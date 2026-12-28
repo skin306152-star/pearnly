@@ -215,7 +215,7 @@ def printed_party(payload, printed_tax):
     block = payload.get(side)
     if not printed_tax or not isinstance(block, dict) or choice_rules.digits(block.get("tax_id")):
         return payload
-    return {**payload, side: {**block, "tax_id": choice_rules.kept_tax("", printed_tax, block.get("name"))}}
+    return {**payload, side: {**block, "tax_id": choice_rules.kept_tax("", printed_tax, block.get("name"), block.get("code"))}}
 
 
 def _receipts(doc):

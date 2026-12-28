@@ -104,12 +104,12 @@ def _chosen_party(doc):
         return {"name": _(line_flow.FALLBACK_LABELS[doc.direction])}
     if doc.party and doc.party != line_flow.FROM_DOCUMENT:
         if doc.direction == "purchase":
-            row = frappe.db.get_value("ERP Supplier", doc.party, ["supplier_name", "tax_id", "branch_type",
+            row = frappe.db.get_value("ERP Supplier", doc.party, ["supplier_name", "express_code", "tax_id", "branch_type",
                                       "branch_no", "branch_name", "address"], as_dict=True) or {}
             return {"name": row.get("supplier_name") or doc.party, "tax_id": _kept_tax(doc, row, "supplier"),
                     "branch": _branch(row.get("branch_type"), row.get("branch_no"), row.get("branch_name")),
                     "address": row.get("address")}
-        row = frappe.db.get_value("ERP Customer", doc.party, ["customer_name", "tax_id", "address"],
+        row = frappe.db.get_value("ERP Customer", doc.party, ["customer_name", "express_code", "tax_id", "address"],
                                   as_dict=True) or {}
         return {"name": row.get("customer_name") or doc.party, "tax_id": _kept_tax(doc, row, "customer"),
                 "address": row.get("address")}
@@ -123,7 +123,7 @@ def _kept_tax(doc, row, kind) -> str:
 
     result = json.loads(getattr(doc, "result", "") or "{}")
     printed = contracts.buyer_tax(result.get("buyer_tax_id")) if kind == "customer" else result.get("supplier_tax_id")
-    return row.get("tax_id") or kept_tax("", printed, row.get(f"{kind}_name"))
+    return row.get("tax_id") or kept_tax("", printed, row.get(f"{kind}_name"), row.get("express_code"))
 
 
 def _parties(doc, result):

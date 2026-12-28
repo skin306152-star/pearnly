@@ -425,13 +425,13 @@ WALK_IN = "walkin"  # 「散客记到哪个客户档」归类键的第 2 段（`
 POS_DAY = "pos_day"  # ``fields["walk_in"]`` 的值：收银日汇总（D-54）；普通散客是 True
 
 
-def kept_tax(record_tax, printed_tax, name="") -> str:
+def kept_tax(record_tax, printed_tax, name="", code="") -> str:
     """单上挂现成的对方档时，写进单据与税表的税号（用户 12-27，客户、供应商同一条；写账那一端 12-15 起就这样，CC 桌面版 `master_create.party_face`）：
     档上登记了税号的用档上的（哪怕与票面不同）；档上没有的保留票面读到的 13 位税号；现金客户、散客档（:func:`named_walk_in`）不是具体哪一家，不带。"""
     if digits(record_tax):
         return digits(record_tax)
     printed = digits(printed_tax)
-    return printed if len(printed) == 13 and printed.strip("0") and not named_walk_in({"name": name}) else ""
+    return printed if len(printed) == 13 and printed.strip("0") and not named_walk_in({"name": name, "code": code}) else ""
 
 
 def _plain(name) -> str:
