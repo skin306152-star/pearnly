@@ -132,8 +132,9 @@ def entered_questions(task):
 
     doc = tasks._own(task)
     _require(doc.company)
+    book = tasks._ledger_id(doc.name)  # 先取：出题途中换了，答的时候认得出（同 :func:`precheck`）
     with _in_task_conversation(doc.company, doc.name):  # 同预检、写入计划：查的是要写进的那一本（D-201）
-        return {"questions": guide_start.listed_entered(doc) if doc.status == "preparing" else [], "book": tasks._ledger_id(doc.name)}
+        return {"questions": guide_start.listed_entered(doc) if doc.status == "preparing" else [], "book": book}
 
 
 @frappe.whitelist(methods=["POST"])

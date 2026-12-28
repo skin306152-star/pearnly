@@ -164,6 +164,9 @@ const Decided: FC<{
   );
 };
 
+/** 题卡是按哪本账套画的：换了账套就是一张空的新卡，存在本机没交的也不接回来（开卡时账套没定的，换了不会失效、版本也不变，D-201）。 */
+const bookTail = (view: GuideView | null) => (view?.ledger ? `@${view.ledger}` : "");
+
 /** 在问的这一轮。 */
 const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; failure: string; act: Act; decidedOpen?: boolean; polling?: boolean }> = ({
   view, sessionId, busy, failure, act, decidedOpen, polling,
@@ -171,7 +174,7 @@ const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; fai
   const card = view.card!;
   const questions = card.questions;
   // 上次离开时答了没交的（存本机，同一次引导的同一版才接）：接回答案、回到离开时那一题；有被退回的题时停在退回的那题
-  const keepAs = `guide:${view.run}`;
+  const keepAs = `guide:${view.run}${bookTail(view)}`;
   const [kept] = useState<KeptForm | null>(() => keptForm(loadCard(keepAs, view.version), questions, card.decided));
   const [pos, setPos] = useState(() => {
     const left = kept && !Object.keys(card.returned ?? {}).length ? questions.findIndex((question) => question.key === kept.at) : -1;
@@ -322,9 +325,6 @@ export const GuideClosed: FC<{ view: GuideView; busy?: boolean; act?: Act }> = (
   );
 };
 
-/** 题卡是按哪本账套画的：换了账套就是一张空的新卡，存在本机没交的也不接回来（开卡时账套没定的，换了不会失效、版本也不变，D-201）。 */
-const bookTail = (view: GuideView | null) => (view?.ledger ? `@${view.ledger}` : "");
-
 /** 按单据的题卡（documents 源的题卡段）：就是第 1 期那张卡（同一组件、同一种答案 [{key, value}]），交给这次引导。代录时卡头
  *  （写入 公司 · 账套 · 电脑）与登录 / 事实行在同一张卡的上半截，题目接在下面（一张卡，不另起一张）。 */
 const DocumentsCard: FC<{ view: GuideView; sessionId: string | null; busy: boolean; failure: string; act: Act }> = ({ view, sessionId, busy, failure, act }) => {
@@ -400,7 +400,7 @@ export const GuideRunView: FC<{
       <Frame view={view} head={title} headBody={title ? <GuideOperatorHead view={view} busy={busy} act={act} /> : null}>
         {/* 交过的都没识别成、回到交文件（服务端 stage files 带 uploads）：每份的原因照旧列着，下面换一份再交 */}
         {documents && view.uploads ? <GuideUploadsLine uploads={view.uploads} /> : null}
-        <Asking key={`${view.run}:${view.version}`} view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} decidedOpen={decidedOpen} polling={polling} />
+        <Asking key={`${view.run}:${view.version}:${view.ledger ?? ""}`} view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} decidedOpen={decidedOpen} polling={polling} />
       </Frame>
     );
   }

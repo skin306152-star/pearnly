@@ -174,7 +174,8 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
   const entered = useMemo(() => ({ questions: prep?.entered ?? [], decided: [] }), [prep?.entered]);
   const before = useMemo(() => askQuestionsOf(entered, input.company), [entered, input.company]);
   const questions = useMemo(() => joinQuestions(before, own), [before, own]);
-  const asked = JSON.stringify([entered.questions.map((q) => q.key), items.map((item) => [item.key, item.docs])]);
+  // 带上出题的账套：换了账套，题键一样也是另一道题，不把原来那本的「已答」安上去（D-201）
+  const asked = JSON.stringify([prep?.book ?? "", prep?.enteredBook ?? "", entered.questions.map((q) => q.key), items.map((item) => [item.key, item.docs])]);
   const [answered, setAnswered] = useState<{ asked: string; result: AskResult; round: number } | null>(null);
   // 答过又判出新题（选了「再写一次」的那几张还要定付款、科目……）：新题照常问，不停在「已答」
   const sent = answered?.asked === asked ? answered.result : null;
