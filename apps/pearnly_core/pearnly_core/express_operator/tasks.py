@@ -1017,7 +1017,7 @@ def hand_next(name) -> None:
             queued = [row.doc_id for row in doc.get("documents") or [] if _handing(row)]
             gone = _taken_over(doc, queued)  # loop-query: 同上
             queued = [doc_id for doc_id in queued if doc_id not in gone]
-            batch, held = queued[:HAND_STEP], _held(name)
+            batch, held = queued[:HAND_STEP], _held(name)  # loop-query: 每批核一次对话此刻的账套，中途可能换
             if not batch or doc.status not in ("queued", "running"):
                 return
             with guided.within(doc.session_id or ""):
