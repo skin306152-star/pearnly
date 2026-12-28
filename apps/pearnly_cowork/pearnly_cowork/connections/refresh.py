@@ -408,7 +408,8 @@ def lease(doc, member, selected, credential_id, token_generation, now):
         found.append((2, row))
     if not found:
         return None
-    found.sort(key=lambda item: (item[0], item[1].requested_at, item[1].name))
+    # 账套名单最先；再是有人等着的（记了发起人），系统自动排的（账套盯守，发起人为空）在后（D-190，同 `request_contracts.LEASE_ORDER`）
+    found.sort(key=lambda item: (item[0] != 0, not item[1].actor, item[0], item[1].requested_at, item[1].name))
     rank, row = found[0]
     if row.scope_kind == 'endpoint':
         child = _child(doc, row, member, credential_id, token_generation, now)
@@ -417,6 +418,21 @@ def lease(doc, member, selected, credential_id, token_generation, now):
     # 交给电脑的是它自己的写法（同一份账套在各台电脑上的路径可能不同）；旧版的规范键就是它的路径
     wire_key = normalize_express_account_key(mine.get(row.account_set_key)) or row.account_set_key
     return {'request_id': row.lease_handle, 'account_set_key': wire_key, 'scope_kind': row.scope_kind}
+
+
+def wanted(doc, head_key, actor) -> bool:
+    """有人（``actor``）要用这一份、排着的那件却是系统自动排的、还没有电脑领：记上他，提到前面读（D-190）。调用方持有连接锁。
+    回记了没有。"""
+    head = state.heads(doc).get(head_key) or {}
+    if not actor or not head.get('request_id'):
+        return False
+    found = frappe.db.get_value(state.REFRESH, head['request_id'], ['connection', 'status', 'actor'], as_dict=True)
+    if not found or found.connection != doc.name or found.status != 'requested' or found.actor:
+        return False
+    row = state.read(state.REFRESH, head['request_id'])
+    row.actor = actor
+    access.write(row)
+    return True
 
 
 def create(doc, kind, key, head_key, *, actor, identity, signature, now):

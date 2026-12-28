@@ -266,6 +266,6 @@ def _refresh(doc):
     try:
         book = service._book_row(frappe.get_doc(DOCTYPE, doc.name))
         if book.get("path"):
-            snapshot.request(doc.company, book, doc.customer)
+            snapshot.request(doc.company, book, doc.customer, waited=False)
     except Exception:  # noqa: BLE001  刷新只是顺手，出错只记日志
         frappe.log_error(title="ERP receivable snapshot refresh failed")

@@ -558,7 +558,7 @@ def lease_next(context, body) -> dict:
     rows = frappe.db.sql(f"""SELECT name, kind, actor, account_key, requested_at, tried_devices, params_json FROM `tab{REQUEST}`
         WHERE connection = %s AND status = 'requested' AND kind IN ({marks}) AND IFNULL(target_device, '') IN (%s, '')
         AND (IFNULL(account_key, '') = '' {books})
-        ORDER BY requested_at, name LIMIT {LEASE_SCAN}""", (context.connection, *kinds, device, *reach), as_dict=True)
+        ORDER BY {contracts.LEASE_ORDER} LIMIT {LEASE_SCAN}""", (context.connection, *kinds, device, *reach), as_dict=True)
     accounts = [row for row in rows if row.account_key]
     turns = _turns(context.connection, device, accounts) if accounts else {}
     for candidate in rows:

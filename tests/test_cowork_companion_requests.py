@@ -214,7 +214,10 @@ class FakeDB:
             reach = set(values[2 + count:])
             assert "IFNULL(account_key, '') = ''" in query and (not reach or "OR account_key IN" in query)
             limit = int(query.rsplit("LIMIT ", 1)[1])
-            return [row for row in self._ordered(self.rows.values()) if row.connection == connection
+            # 有人等着的先领（`request_contracts.LEASE_ORDER`，D-190）
+            assert "ORDER BY (kind = 'account_history' OR IFNULL(actor, '') = ''), requested_at, name" in query
+            waited = sorted(self._ordered(self.rows.values()), key=lambda row: row.kind == "account_history" or not row.actor)
+            return [row for row in waited if row.connection == connection
                     and row.status == "requested" and row.kind in kinds and (row.target_device or "") in (device, "")
                     and (not row.account_key or row.account_key in reach)][:limit]
         raise AssertionError(query)
@@ -603,6 +606,16 @@ class ServiceTests(unittest.TestCase):
         self.service.lease_next(_machine(), {"version": "1.12.78", "kinds": ["remote_control"], "device": "PC1"})
         self.assertEqual(self.service.presence("C1", "PC1"), before)
         self.assertEqual(self.service.waiting("C1", "folder_list"), {})
+
+    def test_the_history_nobody_waits_for_is_read_after_what_somebody_asked(self):
+        """D-190：科目历史只供建议，先排上也让有人等着的先读。"""
+        rows = self.db.rows
+        made = self.service.create("folder_list", "C1", {"p": 1}, "folder_list:first")["request"]
+        rows[made].update(kind="account_history")
+        self.clock.now += timedelta(seconds=5)
+        asked = self.service.create("folder_list", "C1", {"p": 2}, "folder_list:asked")["request"]
+        found = self._lease(kinds=("folder_list", "account_history"))
+        self.assertEqual(found["request"]["id"], asked)
 
     def test_waiting_tells_offline_from_needs_an_update(self):
         self.assertEqual(self.service.waiting("C1", "folder_list"), {"status": "waiting_for_cc", "reason": "offline"})

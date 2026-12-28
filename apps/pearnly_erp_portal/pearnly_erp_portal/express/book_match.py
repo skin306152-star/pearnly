@@ -98,6 +98,7 @@ def settle(company, book, unresolved=False) -> str:
         masters.ensure(company, book)  # 存成资料（现用账套另排落库）
         made = requests.find(masters.KIND, key)
     if made is not None:
+        requests.wanted(made)  # 自动排着的那件：有人等着录这张了，提到前面读（D-190）
         return WAITING
     last = requests.latest(masters.KIND, key)
     stamp = facts.saved_at(book["key"])

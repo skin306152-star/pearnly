@@ -62,6 +62,10 @@ LOCATION_KEYS = ("account_set", "account_root")
 # 电脑上登录过 CC，非共享种类不会有电脑领）
 # express_ar_open：一本账套全部未收清的发票（收款单 RE 的快照，ERP 后台发起）
 SHARED_KINDS = ("account_history", "express_masters", "express_marks", "express_ar_open")
+# 电脑一次只读一件：排着的里「有人等着的」先领，再按发起先后（D-190：账套服务器重连后几十本主档的自动重读排在前面，LINE 收款
+# 选客户等了约 4 分钟）。没人等的两类：没记发起人的（系统自动排的读，建的时候 ``actor`` 给空）、科目历史（只供科目建议，读不到
+# 照常录）。两条通道（`request_service.lease_next`、`cc_desktop.requests.lease_next`）共用；只定先后，领取的请求与回复不变。
+LEASE_ORDER = "(kind = 'account_history' OR IFNULL(actor, '') = ''), requested_at, name"
 # 电脑报的这几种失败换哪台都一样（参数、大小、位置本身不对），不换台重读（用户 12-14 的「失败换台」只对跟电脑有关的失败）
 SAME_EVERYWHERE = ("params_invalid", "too_large", "path_invalid", "type_not_allowed", "outside_root")
 # 读账套时账套被独占（Express 整理 / 压缩账套；电脑端已隔 3 / 10 / 20 秒试过，`companion express_read.COPY_WAITS`）：是等得来的，

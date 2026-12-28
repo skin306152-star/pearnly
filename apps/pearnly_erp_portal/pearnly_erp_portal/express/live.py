@@ -122,7 +122,7 @@ def _receivables(company, book) -> None:
     from pearnly_erp_portal.collection import snapshot
 
     if snapshot.in_use(book["key"]):
-        snapshot.request(company, book)
+        snapshot.request(company, book, waited=False)
 
 
 def touch(company) -> None:

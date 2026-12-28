@@ -37,7 +37,7 @@ def _view(row):
     status, code = contracts.effective(row.status, row.code, row.requested_at, row.lease_expires_at, _now())
     return {"request": row.name, "kind": row.kind, "status": status, "code": code, "book_key": row.book_key,
             "requested_at": row.requested_at, "completed_at": row.completed_at, "device": row.lease_device or "",
-            "tried": sorted(route_contracts.tried_of(row.tried_devices))}
+            "waited": bool(row.actor), "tried": sorted(route_contracts.tried_of(row.tried_devices))}
 
 
 def find(kind, request_key):
@@ -106,7 +106,8 @@ def untried(kind, book_key, actor, tried, peers=None) -> bool:
 def create(kind, request_key, params, *, book_key="", actor, target_device="", tried=()):
     """建一件（同一请求号已经有了结的旧行就换掉）。回 ``{request, status}``。调用方先 :func:`find`、:func:`waiting`。
     定向给一台电脑的种类（``DEVICE_KINDS``，取日志）带 ``target_device``、不带账套键，只派给那台。``tried``：这几台交回的结果
-    不能用（产品判，如科目表读回空），这一件不再给它们（用户 12-14）。"""
+    不能用（产品判，如科目表读回空），这一件不再给它们（用户 12-14）。``actor`` 给空 = 系统自动排的、没有人在等：排在有人等的后面
+    （`request_contracts.LEASE_ORDER`）；之后有人要用同一件就 :func:`wanted`。"""
     kind = contracts.kind(kind)
     if kind not in _kinds():
         frappe.throw(_("cc_desktop.request_invalid"))
@@ -139,6 +140,17 @@ def create(kind, request_key, params, *, book_key="", actor, target_device="", t
     else:
         request_wake.ring((books.reachers([book_key], writable_only=False) or {}).get(book_key) or ())
     return {"request": name, "status": "requested"}
+
+
+def wanted(made, actor=None) -> None:
+    """有人要用这件（:func:`find` 回的）、它却是系统自动排的、还没有电脑领：记上他（``actor``，默认当前用户），
+    提到前面读（D-190）。"""
+    from pearnly_core.write_precheck import peek
+
+    if made["status"] != "requested" or made["waited"] or peek.active():
+        return
+    frappe.db.sql(f"""UPDATE `tab{REQUEST}` SET actor = %s WHERE name = %s AND status = 'requested'
+        AND IFNULL(actor, '') = ''""", (actor or frappe.session.user, made["request"]))
 
 
 def _clean():
@@ -276,7 +288,7 @@ def lease_next(context, body):
     marks, keys = ", ".join(["%s"] * len(kinds)), sorted(reach)
     rows = frappe.db.sql(f"""SELECT name, kind, actor, book_key, params, requested_at, tried_devices FROM `tab{REQUEST}`
         WHERE status = 'requested' AND kind IN ({marks}) AND book_key IN ({', '.join(['%s'] * len(keys))})
-        ORDER BY requested_at, name LIMIT {LEASE_SCAN}""", (*kinds, *keys), as_dict=True)
+        ORDER BY {contracts.LEASE_ORDER} LIMIT {LEASE_SCAN}""", (*kinds, *keys), as_dict=True)
     peers = None
     for candidate in rows:
         if not contracts.shared(candidate.kind) and not route_contracts.serves(users, candidate.actor):

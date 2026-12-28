@@ -689,8 +689,13 @@ class FakeRequests:
         return None
 
     def create(self, kind, key, params, *, book_key, actor):
-        self.made[key] = {"request": "R-" + key, "status": "requested", "params": params}
+        self.made[key] = {"request": "R-" + key, "status": "requested", "params": params, "actor": actor}
         return self.made[key]
+
+    def wanted(self, made, actor=None):
+        for row in self.made.values():
+            if row["request"] == made["request"] and row["status"] == "requested" and not row.get("actor"):
+                row["actor"] = actor or "staff@example.com"
 
     def result(self, name):
         return self.results.pop(name, b"{}"), {}
@@ -1871,6 +1876,17 @@ class Snapshot(Base):
             self.assertEqual(snapshot.request_key(BOOK["key"], code), key)  # 同一位客户同一个号
         self.assertNotEqual(snapshot.request_key(BOOK["key"], "DT-จ004"), snapshot.request_key(BOOK["key"], "DT-จ005"))
         self.assertEqual(snapshot.request_key(BOOK["key"]), "erp_ar_open:" + BOOK["key"])  # 整本读不变
+
+    def test_an_automatic_read_has_nobody_waiting_until_somebody_opens_the_customer(self):
+        """D-190：写单后、账套变了的自动重读排在有人等的后面；收款选到同一位客户时记上人，提到前面。"""
+        self.requests.made.clear()
+        key = snapshot.request_key(BOOK["key"], "C-190")
+        self.assertEqual(snapshot.request("CO-1", BOOK, "C-190", waited=False), snapshot.READING)
+        self.assertEqual(self.requests.made[key]["actor"], "")
+        self.assertEqual(snapshot.request("CO-1", BOOK, "C-190", waited=False), snapshot.READING)
+        self.assertEqual(self.requests.made[key]["actor"], "")
+        self.assertEqual(snapshot.request("CO-1", BOOK, "C-190"), snapshot.READING)
+        self.assertTrue(self.requests.made[key]["actor"])
 
     def test_an_unknown_request_kind_reads_as_cc_update_needed(self):
         # 共用通道的契约还不认 ``express_ar_open``（拆批时共用层没上）：要更新，不建请求

@@ -1951,6 +1951,25 @@ class DeviceRouting(Base):
             devices.now() - timedelta(seconds=route_contracts.PREFER_SECONDS + 1)
         self.assertEqual(self.take(self.colleague)["id"], made)
 
+    def test_a_read_somebody_waits_for_goes_before_the_ones_the_system_queued(self):
+        """D-190：重连后几十本主档的自动重读先排上，人后要的那件照样先读；人要的正是排着的那件时，把它提到前面。"""
+        key = contracts.book_key(contracts.book_identity(PATH, "vsn:1234/5"))
+        place = {"account_set": "X", "account_root": ""}
+        queued = [requests.create("express_masters", f"erp_masters:auto{n}", place, book_key=key, actor="")["request"]
+                  for n in range(3)]
+        for n, name in enumerate(queued):
+            fake.STATE.db.table(documents.REQUEST)[name]["requested_at"] = devices.now() - timedelta(seconds=200 - n)
+        _key, asked = self.masters()
+        self.assertEqual(self.take(self.here)["id"], asked)
+        last = requests.find("express_masters", "erp_masters:auto2")
+        self.assertFalse(last["waited"])
+        requests.wanted(last, "staff@x")
+        self.assertTrue(requests.find("express_masters", "erp_masters:auto2")["waited"])
+        self.assertEqual(self.take(self.here)["id"], queued[2])
+        self.assertEqual([self.take(self.here)["id"] for _ in range(2)], queued[:2])   # 没人等的照先后读完
+        requests.wanted(requests.find("express_masters", "erp_masters:auto0"), "staff@x")   # 已经在读：不动
+        self.assertEqual(fake.STATE.db.table(documents.REQUEST)[queued[0]]["actor"], "")
+
     def test_a_failed_read_moves_to_an_untried_computer_and_stops_only_when_all_failed(self):
         _key, made = self.masters()
         item = self.take(self.here)

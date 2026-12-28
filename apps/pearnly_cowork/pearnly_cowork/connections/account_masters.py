@@ -182,7 +182,7 @@ def wants_read(doc, account, result, *, force=False) -> bool:
 def ensure(doc, account, actor, now=None, *, force=False):
     """要用这份账套的主档：缺的、读过很久的请电脑读一次（已经在读就不再排，也不打断它）；回 :func:`view`。
 
-    ``doc`` 是已加锁的连接行；建了请求时 ``result["requested"]`` 为真（调用方据此提交）。``force``：读到过的也立刻再读一次
+    ``doc`` 是已加锁的连接行；建了请求（或把自动排的那件提到前面，`refresh.wanted`）时 ``result["requested"]`` 为真（调用方据此提交）。``force``：读到过的也立刻再读一次
     （:func:`wants_read`）。"""
     now = now or _now()
     result = view(doc, account, now)
@@ -193,6 +193,9 @@ def ensure(doc, account, actor, now=None, *, force=False):
         frappe.cache.set_value(_manual_key(doc.name, result["account_set"]), 1, expires_in_sec=MANUAL_TTL)
     if peek.active() or not wants_read(doc, account, result, force=force):
         # CC 引导卡「只看」那一次（`write_precheck.peek`）不请电脑读：照此刻的状况判，正式出卡那次照旧会请
+        if (doc.adapter == "express" and not peek.active()
+                and refresh.wanted(doc, state.scope(result["account_set"], doc.adapter)[2], actor)):
+            result["requested"] = True
         result.pop("request", None)
         return result
     result.pop("request", None)

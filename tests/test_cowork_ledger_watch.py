@@ -66,6 +66,44 @@ class LedgerWatch(unittest.TestCase):
         self.assertEqual(ledger_watch.settle(self.doc, self.pc.device, later), [KEYS["DEMO02"]])   # 读完再读一次
         self.assertEqual(ledger_watch.settle(self.doc, self.pc.device, later + timedelta(seconds=60)), [])  # 不会每拍都读
 
+    def test_a_set_somebody_waits_for_is_read_before_the_ones_the_watch_queued(self):
+        # D-190：盯守先排了 DEMO02，人后要 DEMO03：先读 DEMO03；人要的正是排着的 DEMO02 时，把它提到前面
+        def queue(name, actor, seconds):
+            return account_masters.ensure(self.doc, KEYS[name], actor, self.now + timedelta(seconds=seconds))
+
+        self.assertTrue(queue("DEMO02", "", 0).get("requested"))
+        self.assertTrue(queue("DEMO03", "owner@example.com", 5).get("requested"))
+        actors = lambda: {row.account_set_key: row.actor for row in self.refreshes("requested")}
+        self.assertEqual(actors(), {KEYS["DEMO02"]: "", KEYS["DEMO03"]: "owner@example.com"})
+        leased = self.lease(SETS["DEMO01"], self.now + timedelta(seconds=30))
+        self.assertEqual(leased["account_set_key"], KEYS["DEMO03"])
+        self.assertTrue(queue("DEMO02", "owner@example.com", 31).get("requested"))   # 提到前面：调用方照样提交
+        self.assertEqual(actors(), {KEYS["DEMO02"]: "owner@example.com"})
+        self.assertNotIn("requested", queue("DEMO02", "owner@example.com", 32))      # 已经记了人：不再动
+
+    def test_pressing_refresh_on_a_set_the_watch_queued_moves_it_forward(self):
+        # D-190：人点「重新读取」并到自动排着的那件上：记上他，不是只把时刻改新、反而排到最后
+        import types
+        from unittest import mock
+
+        with mock.patch.dict(sys.modules, {"frappe.utils.password": types.SimpleNamespace(
+                get_decrypted_password=None)}), mock.patch.object(sys.modules["frappe"], "whitelist", lambda *a, **k: (lambda fn: fn), create=True):
+            from pearnly_cowork.connections import service
+
+        account_masters.ensure(self.doc, KEYS["DEMO02"], "", self.now)
+        with mock.patch.object(service.access, "require_connection", lambda doc, **kw: "owner@example.com"), \
+                mock.patch.object(service, "_collector_available", lambda doc: True):
+            service.request_refresh("CONN", "k-1", KEYS["DEMO02"])
+        self.assertEqual([row.actor for row in self.refreshes("requested")], ["owner@example.com"])
+
+    def test_a_scope_whose_last_read_is_gone_can_still_be_used(self):
+        account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
+        self.read_demo02()
+        DB.docs["Cowork ERP Refresh"].clear()   # 那次读的行不在了：当没排着，不报错
+        found = account_masters.ensure(self.doc, KEYS["DEMO01"], "owner@example.com", self.now)
+        self.assertEqual(found["state"], "ready")
+        account_masters.refresh.wanted(self.doc, account_masters.state.scope(KEYS["DEMO02"], "express")[2], "owner@example.com")
+
     def test_a_failed_read_after_the_change_does_not_loop(self):
         self.changes(KEYS["DEMO01"], "ISTAB", now=self.now + timedelta(seconds=5))
         leased = self.lease(SETS["DEMO01"], self.now + timedelta(seconds=6))

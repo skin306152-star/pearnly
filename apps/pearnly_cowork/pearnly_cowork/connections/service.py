@@ -454,6 +454,7 @@ def request_refresh(name, request_key, account_set_key=None):
             # Fixed source target_refresh.request_refresh coalesces requested
             # work, updating requested_at instead of replacing its request ID.
             old.requested_at = _now()
+            old.actor = old.actor or actor  # 系统自动排的那件：有人在等了，排到自动读的前面（D-190）
             access.write(old)
             doc.refresh_request_aliases = model.with_alias(aliases, identity, old.name, signature, _now())
             access.write(doc)

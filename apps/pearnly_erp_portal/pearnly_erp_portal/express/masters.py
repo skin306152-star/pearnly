@@ -187,6 +187,12 @@ def enqueue(company, notify=None, wait=JOB_WAIT):
                    wait=wait)
 
 
+def _waiting_user(company) -> str:
+    """点了「同步 Express」、还在等这家公司结果的人（:data:`NOTIFY_KEY`）；自动同步没有人在等，回空串（排在有人等的后面，D-190）。"""
+    users = sorted(user.decode() if isinstance(user, bytes) else user for user in frappe.cache.hkeys(NOTIFY_KEY + company) or [])
+    return users[0] if users else ""
+
+
 def _notify(company, result, extra=None):
     """手动发起过同步的人：推这次的结果（`company.js` 收到就提示并重画）。"""
     users = set(frappe.cache.hkeys(NOTIFY_KEY + company) or []) | ({extra} if extra else set())
@@ -234,7 +240,7 @@ def _check_one(row, ask=True) -> bool:
         if seen and (seen != last.get("express_mark") or (last.get("express_book") or "") != book["label"][:140]):
             queue(row.name)
     if ask and requests.waiting(MARK_KIND, book["key"]) is None:
-        requests.create(MARK_KIND, key, _params(book), book_key=book["key"], actor=frappe.session.user)
+        requests.create(MARK_KIND, key, _params(book), book_key=book["key"], actor="")  # 没有人在等
         return True
     return False
 
@@ -321,7 +327,7 @@ def start(company):
     """管理员在公司页点「同步 Express」：请求里只看能不能读、发起读取，不等电脑、不落库；读好、落库交后台任务（做完推给
     本人）。读回来读到什么落什么：账套里真把某类主档删光了也认（:data:`MANUAL_KEY`）。
     回 ``{"state": reading | offline | outdated | <原因码>}``。"""
-    result = _request(company, fresh=True)
+    result = _request(company, fresh=True, actor=frappe.session.user)
     if result.get("state") in (READING, OFFLINE) and result.get("book"):
         made = result.get("made") or {}
         # 点之前就被电脑领走 / 读好的那件不是这次请的：它照自动读的落（不占用这一次），落完再读一轮，那一轮才算数
@@ -437,7 +443,9 @@ def ensure(company, book):
     made = requests.find(KIND, _request_key(book))
     if made is not None and made["status"] == "done":
         _land(company, book, made, inline=False)
-    elif made is None and requests.waiting(KIND, book["key"]) is None:
+    elif made is not None:
+        requests.wanted(made)  # 自动同步排着的那件：有人等着写账了，提到前面
+    elif requests.waiting(KIND, book["key"]) is None:
         requests.create(KIND, _request_key(book), _params(book), book_key=book["key"], actor=frappe.session.user)
 
 
@@ -547,7 +555,7 @@ def refresh(book_key) -> str:
         requests.drop(made["request"])
     if requests.waiting(KIND, book_key):
         return OFFLINE
-    requests.create(KIND, _request_key(book), _params(book), book_key=book_key, actor=frappe.session.user)
+    requests.create(KIND, _request_key(book), _params(book), book_key=book_key, actor="")  # 自动重读，没有人在等
     return READING
 
 
@@ -636,9 +644,9 @@ def _requeue_if_stale(company, result) -> None:
         queue(company)
 
 
-def _request(company, fresh=False):
+def _request(company, fresh=False, actor=""):
     """这家公司现用的那份账套读到哪一步了：没有请求就发起（够得到的电脑都不在线 / 太旧则不建）。上一件电脑读失败了：``fresh``
-    （新一轮同步）就重发，否则回失败原因码（不每分钟重发、不占着在读的名额）。回
+    （新一轮同步）就重发（``actor``：点了同步、在等的人），否则回失败原因码（不每分钟重发、不占着在读的名额）。回
     ``{"state": reading | done | offline | outdated | <原因码>, "book", "made"}``。"""
     row = frappe.db.get_value(COMPANY, company, ["name", "tax_id", "branch"], as_dict=True)
     if not row or not contracts.tax13(row.tax_id):
@@ -649,6 +657,9 @@ def _request(company, fresh=False):
     if book is None:
         return {"state": "account_set_missing"}
     made = requests.find(KIND, _request_key(book))
+    actor = actor or _waiting_user(company)
+    if made is not None and actor:
+        requests.wanted(made, actor)
     if made is None and not fresh:
         last = requests.latest(KIND, _request_key(book))
         if last is not None and last["status"] == "failed":
@@ -657,8 +668,7 @@ def _request(company, fresh=False):
         waiting = requests.waiting(KIND, book["key"])
         if waiting:  # 够得到这份账套的电脑都不在线，或 CC 桌面版太旧不认这种请求：不建，过一会儿再来
             return {"state": "outdated" if waiting.get("reason") == "update_needed" else "offline", "book": book}
-        made = requests.create(KIND, _request_key(book), _params(book), book_key=book["key"],
-                               actor=frappe.session.user)
+        made = requests.create(KIND, _request_key(book), _params(book), book_key=book["key"], actor=actor)
     return {"state": READING, "book": book, "made": made}
 
 
@@ -670,19 +680,19 @@ def _sync_once(company):
         return {"state": READING}
     result = _land(company, found["book"], found["made"])
     if result.get("state") == "masters_invalid":
-        if _read_again(found["book"], found["made"]):
+        if _read_again(company, found["book"], found["made"]):
             return {"state": READING}
         return {**result, "computers": _computers(found["made"])}
     return result
 
 
-def _read_again(book, made) -> bool:
+def _read_again(company, book, made) -> bool:
     """这台交回的整读不能用（读不出、科目表是空的）：还有没试过、在线、够得到的电脑就换一台再读（用户 12-14：一台读坏了不让整家
     公司停在失败上），回 True；都试过了回 False（照旧记失败原因）。"""
     tried = {item for item in (*(made.get("tried") or ()), made.get("device") or "") if item}
     if not made.get("device") or not requests.untried(KIND, book["key"], frappe.session.user, tried):
         return False
-    requests.create(KIND, _request_key(book), _params(book), book_key=book["key"], actor=frappe.session.user,
+    requests.create(KIND, _request_key(book), _params(book), book_key=book["key"], actor=_waiting_user(company),
                     tried=sorted(tried))
     return True
 

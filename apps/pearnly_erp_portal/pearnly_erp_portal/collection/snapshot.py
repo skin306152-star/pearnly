@@ -84,10 +84,11 @@ def _params(book, customer="", docnums=(), offsets=True):
     return params
 
 
-def request(company, book, customer="", docnums=()):
+def request(company, book, customer="", docnums=(), waited=True):
     """请电脑读一次（同一请求号在读的不重发；读好了没落的就地落）。回 ``ready`` / ``reading`` / ``offline`` / ``outdated``。
     CC 桌面版还不认这种请求（服务端或电脑太旧）回 ``outdated``，不抛。``docnums``：同时按单号查这几张在账套里的状态
-    （CC 桌面版 1.12.22 起；读好后 :func:`looked_up`）；够得到的电脑都还旧时回 ``outdated``，调用方改发不带单号的那种。"""
+    （CC 桌面版 1.12.22 起；读好后 :func:`looked_up`）；够得到的电脑都还旧时回 ``outdated``，调用方改发不带单号的那种。
+    ``waited``：有人在等（收款选客户、刷新）；写单后、账套变了的自动重读给假，排在有人等的后面（D-190）。"""
     if not _channel_knows():
         return OUTDATED  # 共用通道还不认 ``express_ar_open``（另一批的改动没上）：当成要更新，不让收款流程报错
     key = request_key(book["key"], customer, docnums)
@@ -98,6 +99,8 @@ def request(company, book, customer="", docnums=()):
             # 别的一路（每分钟的 :func:`advance`）刚取走落库：它落的行这笔事务的普通读看不到，回「正在读取」，下一次问时读好
             return READY if land(company, book["key"], made, customer, key) is not None else READING
         if made is not None:
+            if waited:
+                requests.wanted(made)
             _remember(key, company, book["key"], customer)
             return READING
         if frappe.cache.get_value(LANDED + key):
@@ -114,7 +117,7 @@ def request(company, book, customer="", docnums=()):
                 params, waiting = plain, None
         if waiting:
             return OUTDATED if waiting.get("reason") == "update_needed" else OFFLINE
-        requests.create(KIND, key, params, book_key=book["key"], actor=frappe.session.user)
+        requests.create(KIND, key, params, book_key=book["key"], actor=frappe.session.user if waited else "")
     except Busy:
         return READING  # 另一路正落这本账套、一直没提交：这次不落，下一次问时再取（请求行与文件都还在）
     except Exception as error:  # noqa: BLE001  不是版本原因：记下来，不说「需更新」（11-30 主会话）
@@ -504,7 +507,7 @@ def marks_seen(company, book, data):
     frappe.cache.set_value(key, mark)
     if last == mark or not in_use(book["key"]):
         return False
-    request(company, book)
+    request(company, book, waited=False)
     return True
 
 

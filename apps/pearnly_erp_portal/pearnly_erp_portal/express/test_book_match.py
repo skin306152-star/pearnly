@@ -53,6 +53,7 @@ class Base(unittest.TestCase):
         self.enterContext(patch("pearnly_core.cc_desktop.requests.latest", side_effect=lambda kind, key: self.last))
         self.enterContext(patch("pearnly_core.cc_desktop.requests.waiting",
                                 side_effect=lambda kind, key: None if self.reachable else {"reason": "offline"}))
+        self.wanted = self.enterContext(patch("pearnly_core.cc_desktop.requests.wanted"))
         self.ensure = self.enterContext(patch.object(masters, "ensure"))
 
 
@@ -118,6 +119,7 @@ class Settle(Base):
     def test_a_read_in_flight_waits(self):
         self.made = {"status": "leased", "request": "R1"}
         self.assertEqual(book_match.settle("CO-1", BOOK), book_match.WAITING)
+        self.wanted.assert_called_once_with(self.made)  # 自动排着的那件提到前面（D-190）
 
     def test_a_failed_read_is_not_an_empty_book(self):
         """11-30 云端：读成 0 条。新版桌面版缺表回失败码：不可信，等重读，不当「账套里没有」。"""

@@ -343,8 +343,16 @@ class _DBApi:
         elif "status = 'requested' AND kind IN" in text:
             kinds_count = text.count("%s", text.index("kind IN"), text.index(") AND book_key"))
             kinds, keys = values[:kinds_count], values[kinds_count:]
+            # 有人等着的先领（`request_contracts.LEASE_ORDER`，D-190）
+            assert "ORDER BY (kind = 'account_history' OR IFNULL(actor, '') = ''), requested_at, name" in text
             found = [row for row in rows if row.get("status") == "requested" and row.get("kind") in kinds
                      and row.get("book_key") in keys]
+            found.sort(key=lambda row: (row["kind"] == "account_history" or not row.get("actor"), row["requested_at"], row["name"]))
+        elif text.startswith("UPDATE `tabPearnly CC Request` SET actor = %s WHERE name = %s AND status = 'requested'"):
+            for row in rows:
+                if row.get("name") == values[1] and row.get("status") == "requested" and not row.get("actor"):
+                    row["actor"] = values[0]
+            return []
         elif text.startswith("SELECT subject, value FROM `tabERP Express Choice` WHERE company = %s AND kind = %s AND value = %s"):
             # 记成某个值的选择，加锁读出（`express.choices.locked_values`）
             company, kind, value = values
