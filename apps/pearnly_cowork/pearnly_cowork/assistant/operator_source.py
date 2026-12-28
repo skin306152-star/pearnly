@@ -576,6 +576,14 @@ def _release_kick(doc_ids):
             runner.release_kick(*place)
 
 
+def _moved(batch) -> bool:
+    if "book" not in (batch or {}):
+        return False
+    from pearnly_core.express_operator import tasks
+
+    return tasks.moved(batch)
+
+
 def submit(company, doc_ids, batch, computer, answers=None) -> list:
     """``answers``：预检里人定的（``{doc_id: [{kind, subject, value, label}]}``），先按写账前置判定同一套记法记下
     （`assistant.precheck_source.remember`：写账规则的项走复核页同一条路，值须在账套主档里或「新建」），再交代录；不经待处理、
@@ -592,14 +600,15 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
     from pearnly_core.express_operator import isolate, limits
 
     def one(index, name):
-        twin = written_twin(name, company, str((batch or {}).get("task") or "")) if name not in again else {}
+        kept = not (name in again or (answers or {}).get(name)) or not _moved(batch)  # 交到一半换了账套：对原来那本答的不算数
+        twin = written_twin(name, company, str((batch or {}).get("task") or "")) if name not in again or not kept else {}
         if twin:
             # 同一张票已写进 Express：默认跳过（用户 11-09），原因带那张的单号；人在开始前卡片上点了「再录一次」的照交
             return {"doc_id": name, "status": "written", "reason": twin["docnum"]}
         limit = limit_of(frappe.db.get_value(HISTORY, name, "pages"))
         if limit:
             return limits.refused(name, limit)  # 没经预检直接交来的也不录：不建推送记录，单子照旧可走直写
-        given = (answers or {}).get(name)
+        given = (answers or {}).get(name) if kept else None
         if given:
             checking.remember(company, {name: given})
             frappe.db.commit()

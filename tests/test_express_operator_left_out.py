@@ -44,7 +44,7 @@ class LeftOutWaitingTests(unittest.TestCase):
                                       first_batch=lambda ids, again=(): (list(ids), []),
                                       _user=lambda: frappe.session.user,
                                       left_out=lambda doc: [str(i) for i in json.loads(doc.get("left_out") or "[]")],
-                                      entered_choices=lambda name: {})
+                                      entered_choices=lambda name: {}, _ledger_id=lambda name: "")
         listed = types.SimpleNamespace(remember=lambda task, company, rows: {}, gone=lambda *a, **k: [],
                                        ENTERED="already_entered", LEFT="no_longer_waiting")
         package = types.ModuleType("pearnly_core.express_operator")

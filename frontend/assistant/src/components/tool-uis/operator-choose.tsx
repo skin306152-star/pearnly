@@ -86,6 +86,8 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   const unknown = useMemo(() => docs.filter(isUnknown), [docs]);
   const others = useMemo(() => docs.filter((doc) => !isUnknown(doc)), [docs]);
   const [items, setItems] = useState<AskItem[] | null>(null);
+  const book = useRef<string | undefined>(undefined);  // 题是按哪本账套出的
+  const [again, setAgain] = useState(0);  // 答的时候已经换了账套：重新出题
   const [sent, setSent] = useState<AskResult | null>(null);
   const othersKey = others.map((doc) => doc.doc_id).join(",");
   // 单号只给题目补字用：放进 ref，预检只随这几张单变（不随每次画出来的新数组再预检一遍）
@@ -96,13 +98,13 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
     let alive = true;
     const refOf = (id: string) => refs.current.find((doc) => doc.doc_id === id)?.ref ?? "";
     void operatorActions.precheck(input.company, othersKey.split(","), "", String(input.task ?? "")).then(
-      (reply) => alive && setItems(itemsOfNeeded(reply.documents ?? [], refOf)),
+      (reply) => { if (alive) { book.current = reply.book; setItems(itemsOfNeeded(reply.documents ?? [], refOf)); } },
       (caughtError: unknown) => { reportCaught(caughtError, "operator-choose"); if (alive) setItems([]); },
     );
     return () => {
       alive = false;
     };
-  }, [asking, input.company, input.task, othersKey]);
+  }, [asking, input.company, input.task, othersKey, again]);
   const single = docs.length === 1 ? docTitle(docs[0]!, docs[0]!.doc_id) : "";
   const questions = useMemo(
     () => [...withConditions(items ?? [], (items ?? []).map((item) => docItemQuestion(item, input.company, single, session))), ...unknown.map(unknownQuestion)],
@@ -128,10 +130,12 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   }
 
   const handBack = async (answers: Record<string, Array<{ kind: string; subject: string; value: string; label: string }>>) => {
-    if (!others.length) return;
+    if (!others.length) return false;
     const all = Object.fromEntries(others.map((doc) => [doc.doc_id, answers[doc.doc_id] ?? []]));
-    if (others.length === 1) await operatorActions.answer(input.task, others[0]!.doc_id, all);
-    else await operatorActions.answerMany(input.task, all);
+    const reply = others.length === 1 ? await operatorActions.answer(input.task, others[0]!.doc_id, all, book.current)
+      : await operatorActions.answerMany(input.task, all, book.current);
+    if (reply?.changed) setAgain((n) => n + 1);
+    return !!reply?.changed;
   };
 
   if (questions.length) {
@@ -142,9 +146,10 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
           const picked = result.answers[count + i]?.labels[0];
           if (picked) await operatorActions.resolve(input.company, doc.doc_id, picked === op.entered);
         }
-        await handBack(docAnswers(items ?? [], questions.slice(0, count), result));
+        if (await handBack(docAnswers(items ?? [], questions.slice(0, count), result))) return false;
         await operatorActions.settle(input.task);
         setSent(result);
+        return true;
       });
     return (
       <AskCard questions={questions} preselect={false} phase={sent ? "answered" : phase} result={sent} busy={action.busy}

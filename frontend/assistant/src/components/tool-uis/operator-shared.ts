@@ -316,12 +316,12 @@ export const operatorActions = {
   /** task：开始卡的代录任务（服务端在它的对话里预检：按本对话账套准备，已定就不问账套）；中途选那些不给。
    *  stopped：写入中停下的补问卡的任务（留下空单头的多一题【作废】，服务端 `left_empty.ask`）。 */
   precheck: async (company: string, docIds: readonly string[], task = "", stopped = "") => {
-    if (!docIds.length) return { documents: [] as PrecheckDoc[], targets: [] as WriteTarget[], card: undefined as unknown };
+    if (!docIds.length) return { documents: [] as PrecheckDoc[], targets: [] as WriteTarget[], card: undefined as unknown, book: undefined as string | undefined };
     // 一批写进几份账套时服务端 target 为空、targets 列出每一份（张数多的在前，api.precheck）；旧服务端只给 target。
     // card：共用写账前置判定合成的「开始前确认」卡片（write_precheck，形状见 precheck-shared.ts）；旧服务端没有，页面按 documents 合成
-    const reply = await site.post<{ documents?: PrecheckDoc[]; target?: WriteTarget | null; targets?: WriteTarget[]; card?: unknown }>(API + "precheck", { company, doc_ids: JSON.stringify(docIds), ...(task ? { task } : {}), ...(stopped ? { stopped } : {}) });
+    const reply = await site.post<{ documents?: PrecheckDoc[]; target?: WriteTarget | null; targets?: WriteTarget[]; card?: unknown; book?: string }>(API + "precheck", { company, doc_ids: JSON.stringify(docIds), ...(task ? { task } : {}), ...(stopped ? { stopped } : {}) });
     const targets = reply?.targets?.length ? reply.targets : reply?.target ? [reply.target] : [];
-    return { documents: (reply?.documents ?? []).map((d) => ({ ...d, doc_id: String(d.doc_id) })), targets, card: reply?.card };
+    return { documents: (reply?.documents ?? []).map((d) => ({ ...d, doc_id: String(d.doc_id) })), targets, card: reply?.card, book: reply?.book };
   },
   /** 开始前卡的「已入账」题（整份待录清单，服务端出好、翻好，形状同引导卡的题；12-24）与它的答案。changed：出题后又变了，重取再问。 */
   enteredQuestions: async (task: string) => {
@@ -333,12 +333,13 @@ export const operatorActions = {
     site.post<{ answered: number; changed?: boolean }>(API + "answer_entered", { task, answers: JSON.stringify(answers), ...(book === undefined ? {} : { book }) }),
   /** 开始卡里答的题只记下（{单据: [{kind, subject, value, label}]}，同写账前置判定的记法），不开始写：开始只由用户在对话里一句话下令
    *  （写入计划，用户 11-10；页面没有开始接口）。 */
-  remember: (company: string, answers: Answers, task = "") =>
-    site.post(API + "remember", { company, answers: JSON.stringify(answers), ...(task ? { task } : {}) }),
-  answer: (task: string, docId: string, answers: Answers) =>
-    site.post(API + "task_answer", { name: task, doc_id: docId, answers: JSON.stringify(answers[docId] ?? []) }),
+  remember: (company: string, answers: Answers, task = "", book?: string) =>
+    site.post<{ changed?: boolean } | null>(API + "remember", { company, answers: JSON.stringify(answers), ...(task ? { task } : {}), ...(book === undefined ? {} : { book }) }),
+  answer: (task: string, docId: string, answers: Answers, book?: string) =>
+    site.post<{ changed?: boolean } | null>(API + "task_answer", { name: task, doc_id: docId, answers: JSON.stringify(answers[docId] ?? []), ...(book === undefined ? {} : { book }) }),
   /** 几张合成一张卡后的一次作答（{单据: [{kind, subject, value, label}]}）。 */
-  answerMany: (task: string, answers: Answers) => site.post(API + "task_answer_many", { name: task, answers: JSON.stringify(answers) }),
+  answerMany: (task: string, answers: Answers, book?: string) =>
+    site.post<{ changed?: boolean } | null>(API + "task_answer_many", { name: task, answers: JSON.stringify(answers), ...(book === undefined ? {} : { book }) }),
   resume: (task: string) => site.post(API + "task_resume", { name: task }),
   settle: (task: string) => site.post(API + "task_settle", { name: task }),
   resolve: async (company: string, docId: string, entered: boolean) => {

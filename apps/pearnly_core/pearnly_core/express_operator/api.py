@@ -97,6 +97,7 @@ def precheck(company, doc_ids, task="", stopped=""):
     ``stopped``（写入中停下的补问卡带上）：这张卡的代录任务，留下空单头的多一题【作废】（``left_empty``）；旧页面不带，照旧。交回答案时
     在这个任务的对话里记、再交（`tasks._resubmit`），出题也在里面：停下后换过账套的，题与答案都按此刻那一本（D-201）。"""
     _require(company)
+    book = tasks._ledger_id(str(task or stopped)) if task or stopped else ""  # 先取：判的途中换了，答的时候认得出
     again = again_of(task)
     with _in_task_conversation(company, task or stopped):
         ids = _ids(doc_ids, SOURCES_MAX)
@@ -114,7 +115,8 @@ def precheck(company, doc_ids, task="", stopped=""):
         target = shapes.target_view(doc.get("target")) if isinstance(doc, dict) else None
         documents.append({**doc, "target": target} if isinstance(doc, dict) and "target" in doc else doc)
     targets = shapes.precheck_targets(documents)
-    return {**found, "documents": documents, "targets": targets, "target": targets[0] if len(targets) == 1 else None}
+    return {**found, "documents": documents, "targets": targets, "target": targets[0] if len(targets) == 1 else None,
+            **({"book": book} if task or stopped else {})}
 
 
 def again_of(task) -> list:
@@ -145,7 +147,7 @@ def answer_entered(task, answers, book=None):
     answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
     doc = tasks._own(task)
     _require(doc.company)
-    if book is not None and str(book) != tasks._ledger_id(doc.name):
+    if _other_book(doc.name, book):
         return {"answered": 0, "changed": True}
     with _in_task_conversation(doc.company, doc.name):
         questions = guide_start.listed_entered(doc)
@@ -228,11 +230,19 @@ SOURCES_MAX = 1000
 SOURCES_TOO_MANY = "operator.sources_too_many"
 
 
+def _other_book(task, book) -> bool:
+    """页面上的题是按 ``book`` 那本账套出的，任务的对话此刻换了别的一本。旧页面不带 ``book``，照旧算没换。"""
+    return book is not None and str(book) != tasks._ledger_id(str(task or ""))
+
+
 @frappe.whitelist(methods=["POST"])
-def remember(company, answers, task=""):
+def remember(company, answers, task="", book=None):
     """开始卡里答的题只记下（``{doc_id: [{kind, subject, value, label}]}``，写账前置判定同一套记法，`write_precheck.products.remember`），
-    不开始写：开始只由用户在对话里一句话下令（写入计划）。``task``：同 :func:`precheck`，在这个任务的对话里记（与出题同一口径）。"""
+    不开始写：开始只由用户在对话里一句话下令（写入计划）。``task``：同 :func:`precheck`，在这个任务的对话里记（与出题同一口径）。``book`` 同 :func:`task_answer`：
+    换了账套的一条不记，回 ``changed``。"""
     _require(company)
+    if task and _other_book(task, book):
+        return {"saved": 0, "changed": True}
     answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
     if not isinstance(answers, dict) or not all(isinstance(rows, list) for rows in answers.values()):
         frappe.throw(_("Invalid request"))
@@ -294,7 +304,8 @@ def waiting(company, period, again, task="", details=None) -> tuple[list, dict, 
         # `tools._preparing` 记完就结束，由请求 / 工具收尾提交）。调用方（写入计划 make / 交单 start）进来时没有别的半截写：
         # 交单前写入计划已提交；make 之前至多有对话账套的记存（`ledger.current`，幂等），一起落库无妨。
         frappe.db.commit()
-    choices = tasks.entered_choices(task) if task else None
+    # 只有准备中的任务才出「已入账」题：开始以后换了账套、原来答的不算了的，照「已入账」说，不说「待选择」——没有题可答（D-201）
+    choices = tasks.entered_choices(task) if task and frappe.db.get_value(tasks.DOCTYPE, {"name": str(task), "owner": tasks._user()}, "status") == "preparing" else None
     held = set()
     for start_at in range(0, len(candidates), BATCH_MAX):
         # 一张单数据读坏只跳过它自己（`isolate`，12-04 真机：一张数量是 abc 的旧单让整批预检失败），原因 read_failed
@@ -350,6 +361,8 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
     ``admitted``：:func:`hand_in` 撞冲突整笔重来时跨次留着的字典——产品交单逐张自己提交，重来时那几张已在写账队列、不在待录清单里了，
     认上一次放行的，不当成「不在任务里」。"""
     admitted = {} if admitted is None else admitted
+    if task:
+        admitted.setdefault("book", tasks._ledger_id(str(task)))  # 答案与「再写一次」是对哪一本答的：最先取，撞冲突重来也沿用
     _require(company)
     doc_ids = _ids(doc_ids, SOURCES_MAX)
     answers = frappe.parse_json(answers) if isinstance(answers, str) else (answers or {})
@@ -416,11 +429,11 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
     batch = {"id": str(task) if task else uuid.uuid4().hex[:12], "total": len(doc_ids), "start_at": float(start_at or 0),
              "again": [str(doc_id) for doc_id in again if str(doc_id) in doc_ids],
              # 任务号：产品按任务会话的本对话账套写（A 线 11-12）
-             "task": str(task or "")}
+             "task": str(task or ""), **({"book": admitted["book"]} if task else {})}
     now, later = tasks.first_batch(doc_ids) if task else (doc_ids, [])
     if later:
         # 一次请求里只交前一批，其余记成排队、由后台接着交（`tasks.HANDING_IN`）
-        tasks.hold(str(task), later, answers, batch["again"])
+        tasks.hold(str(task), later, answers, batch["again"], admitted["book"])
     resumed = bool(admitted.get("submitting"))
     admitted["submitting"] = True
     results = admitted.get("results")
@@ -437,7 +450,7 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
     if task:
         stuck = [str(item.get("doc_id")) for item in results if item.get("status") == tasks.WAITING_FOR_CC]
         if set(stuck) & set(batch["again"]):
-            tasks.hold(str(task), stuck, None, batch["again"])
+            tasks.hold(str(task), stuck, None, batch["again"], admitted["book"])
         tasks.attach(task, results, groups, computer,
                      site_time.at(start_at) if float(start_at or 0) else None)
         if later:
@@ -511,21 +524,26 @@ def task_thread(name):
 
 
 @frappe.whitelist(methods=["POST"])
-def task_answer(name, doc_id, answers):
+def task_answer(name, doc_id, answers, book=None):
     """录到中途停下等人选的那一张：点了选项（``[{kind, subject, value, label}]``），产品记下后交回这个任务接着录。不调模型。
-    单张「重试」走同一条路，``answers`` 为空列表。"""
+    单张「重试」走同一条路，``answers`` 为空列表。``book``：题是按哪本账套出的（:func:`precheck` 带回的），之后换了的不收、回 ``changed``，
+    页面按此刻那一本重新出题（D-201）；旧页面不带，照旧。"""
     answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
     if not isinstance(answers, list):
         frappe.throw(_("Invalid request"))
+    if answers and _other_book(name, book):
+        return {"changed": True}
     return _fresh(tasks.answer, name, str(doc_id or ""), answers)
 
 
 @frappe.whitelist(methods=["POST"])
-def task_answer_many(name, answers):
-    """同一题合成一张卡后的一次作答：``{单据: [{kind, subject, value, label}]}``，几张一起交回这个任务。不调模型。"""
+def task_answer_many(name, answers, book=None):
+    """同一题合成一张卡后的一次作答：``{单据: [{kind, subject, value, label}]}``，几张一起交回这个任务。不调模型。``book`` 同 :func:`task_answer`。"""
     answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
     if not isinstance(answers, dict) or len(answers) > SOURCES_MAX or any(not isinstance(v, list) for v in answers.values()):
         frappe.throw(_("Invalid request"))
+    if any(answers.values()) and _other_book(name, book):
+        return {"changed": True}
     return _fresh(tasks.answer_many, name, {str(k): v for k, v in answers.items()})
 
 

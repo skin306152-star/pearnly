@@ -1724,6 +1724,12 @@ def _waiting() -> str:
     return WAITING_FOR_CC
 
 
+def _moved(batch) -> bool:
+    from pearnly_core.express_operator import tasks
+
+    return tasks.moved(batch)
+
+
 def submit(company, doc_ids, batch, computer, answers=None) -> list:
     with walk_in.answering(answers):  # 同 `precheck.remember`：这次交来的答案里有人明确答了散客记到哪个档的，以那个为准
         return _submit(company, doc_ids, batch, computer, answers)
@@ -1734,9 +1740,11 @@ def _submit(company, doc_ids, batch, computer, answers=None) -> list:
     again = set((batch or {}).get("again") or ())
 
     def one(index, doc_id):
-        given = (answers or {}).get(doc_id)
+        given, allowed = (answers or {}).get(doc_id), doc_id in again
+        if (given or allowed) and "book" in (batch or {}) and _moved(batch):
+            given, allowed = None, False  # 交到一半换了账套：对原来那本答的不算数（同 Cowork，D-201）
         if str(doc_id).startswith(INTAKE + ":"):
-            twin = _intake_twin(company, doc_id) if doc_id not in again else {}
+            twin = _intake_twin(company, doc_id) if not allowed else {}
             if twin:
                 # 同一张票已写进 Express：默认跳过（用户 11-09），原因带那张的单号；人在开始前卡片上点了「再录一次」的照交
                 results.append({"doc_id": doc_id, "status": "written", "reason": twin["docnum"]})

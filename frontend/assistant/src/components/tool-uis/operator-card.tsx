@@ -24,8 +24,8 @@ export function useAction(done?: () => void) {
     setBusy(true);
     setFailure("");
     try {
-      await action();
-      if (settle) done?.();
+      const out = await action();
+      if (settle && out !== false) done?.();  // 回 false：这次没办成、卡还要接着答（出题后换了账套，D-201）
     } catch (caughtError) {
       reportCaught(caughtError, "operator-card");
       setFailure(shownError(caughtError));

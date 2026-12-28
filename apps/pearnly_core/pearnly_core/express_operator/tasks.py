@@ -786,6 +786,12 @@ def _ledger_id(name) -> str:
     return str((ledger.of_task(name) or {}).get("id") or "")
 
 
+def moved(batch) -> bool:
+    """这一批的答案与「再写一次」是对 ``batch["book"]`` 那本答的，任务的对话此刻换了别的一本：都不算数（产品逐张交单时用到哪张问哪张，交到
+    一半换了也认得出，D-201 第四轮审查）。没带 ``book`` 的照旧。"""
+    return "book" in (batch or {}) and str(batch["book"] or "") != _ledger_id(batch.get("task"))
+
+
 def _entered_here(name, found) -> dict:
     """存着的答案里对此刻这本账套算数的：``{单: skip / again}``。"""
     if not isinstance(found, dict) or not found:
@@ -855,7 +861,7 @@ def _resubmit(doc, rows, answers=None, again=(), by="", more=0, sent=None, idle=
         for row in later:
             row.state, row.reason = "queued", HANDING_IN
     # 张数按整次算：桌面版录到「第几张 = 总张数」就收尾、退出 Express，后面还有的不能让它以为到头了
-    batch = {"id": doc.name, "total": len(rows) + len(later) + more, "start_at": 0, "task": doc.name}
+    batch = {"id": doc.name, "total": len(rows) + len(later) + more, "start_at": 0, "task": doc.name, "book": book}
     listed = [row.doc_id for row in rows if row.doc_id in again]
     if listed:
         batch["again"] = listed
@@ -1035,10 +1041,11 @@ def _hand_part(doc, batch, held, before) -> dict:
 
     def submit(ids):
         again = [doc_id for doc_id in ids if (held.get(doc_id) or {}).get("again")]
+        book = {"book": next(iter(held.values()))["book"]} if held else {}  # 留着的都是对同一本答的（:func:`_held`）
         voiding = _voiding([row for row in doc.get("documents") or [] if row.doc_id in ids])
         found = products.submit(
             doc.company, ids, {"id": doc.name, "total": len(doc.get("documents") or []), "offset": before + batch.index(ids[0]), "start_at": 0,
-                               "task": doc.name, **({"again": again} if again else {}), **voiding}, doc.computer or "",
+                               "task": doc.name, **({"again": again} if again else {}), **book, **voiding}, doc.computer or "",
             {doc_id: held[doc_id]["answers"] for doc_id in ids if (held.get(doc_id) or {}).get("answers")})
         return {str(r.get("doc_id")): r for r in found}
 

@@ -1333,6 +1333,41 @@ class HandsInByBatches(Base):
         self.assertFalse([batch["again"] for _ids, batch, _answers in self.submitted[1:] if batch.get("again")])
         self.assertFalse([answers for _ids, _batch, answers in self.submitted[1:] if answers])
 
+    def test_the_book_the_user_agreed_on_goes_with_the_batch_and_is_kept_when_it_changes_on_the_way(self):
+        """第四轮审查：当场交的那批途中换了账套，停在等电脑的那张原来把放行记成新账套的，之后带着它在新的那本写第二张。"""
+        book, submit = {"id": "A"}, STATE["attrs"]["p.submit"]
+
+        def switching(company, ids, batch, computer, answers):
+            self.assertFalse(tasks.moved(batch))
+            book["id"] = "B"
+            self.assertTrue(tasks.moved(batch))
+            return [{**row, "status": "waiting_for_cc"} if row["doc_id"] == "D0001" else row for row in submit(company, ids, batch, computer, answers)]
+
+        STATE["attrs"]["p.submit"] = switching
+        with mock.patch.object(tasks, "_ledger_id", lambda name: book["id"]):
+            api.hand_in("CO-1", self.task, ["D0001", "D0002"], again=["D0001"])
+            self.assertEqual(self.submitted[0][1]["book"], "A")
+            self.assertEqual(tasks._held(self.task), {})      # B 本不认
+            book["id"] = "A"
+            self.assertTrue(tasks._held(self.task)["D0001"]["again"])
+        self.assertFalse(tasks.moved({"task": self.task}))    # 没带的照旧
+
+    def test_answers_on_a_card_drawn_for_another_book_are_not_recorded(self):
+        """第四轮审查：开着的卡按 A 本出题，换到 B 本以后再答，A 本的科目、物料会记进 B 本。"""
+        rows = {"D0001": [{"kind": "account", "subject": "x", "value": "5100"}]}
+        with mock.patch.object(tasks, "_ledger_id", lambda name: "B"), mock.patch.object(tasks, "answer") as one, mock.patch.object(tasks, "answer_many") as many:
+            self.assertEqual(api.precheck("CO-1", ["D0001"], stopped=self.task)["book"], "B")
+            self.assertNotIn("book", api.precheck("CO-1", ["D0001"]))
+            self.assertEqual(api.remember("CO-1", rows, self.task, "A"), {"saved": 0, "changed": True})
+            self.assertEqual(api.task_answer(self.task, "D0001", rows["D0001"], "A"), {"changed": True})
+            self.assertEqual(api.task_answer_many(self.task, rows, "A"), {"changed": True})
+            one.assert_not_called(), many.assert_not_called()
+            api.task_answer(self.task, "D0001", [], "A")               # 「重试」没有答案：照交
+            api.task_answer(self.task, "D0001", rows["D0001"], "B")
+            api.task_answer(self.task, "D0001", rows["D0001"])         # 旧页面不带
+            api.task_answer_many(self.task, rows, "B")
+            self.assertEqual((one.call_count, many.call_count), (3, 1))
+
     def test_a_release_kept_while_the_computer_gets_ready_ends_when_the_book_changes(self):
         """同上：说了「再写一次」的停在等电脑，这时换了账套，任务收尾自动重交——不带放行。换回来的仍算数。"""
         book = {"id": "A"}

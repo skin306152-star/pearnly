@@ -2308,6 +2308,18 @@ class OperatorSourceTests(unittest.TestCase):
             self.assertEqual((out["status"], out["reason"], [call for call in calls if call[0] == "push"]), ("written", "RR1", []))
             module.submit("CO1", ["h2"], {"id": "b1", "total": 1, "task": "T1", "again": ["h2"]}, "CCD-1")  # 人点了「再写一次」的照交
         self.assertEqual(len([call for call in calls if call[0] == "push"]), 1)
+        # 第四轮审查：放行、答案是对另一本答的（交到一半换了账套）——不算数，照查同票
+        moved = types.SimpleNamespace(moved=lambda batch: batch["book"] != "B")
+        with mock.patch.dict(sys.modules, {"pearnly_core.express_operator.tasks": moved}), \
+                mock.patch.object(sys.modules["pearnly_core.express_operator"], "tasks", moved, create=True), \
+                mock.patch.object(frappe.db, "get_value", lambda doctype, *a, **k: mine if doctype == module.HISTORY else "RR1", create=True), \
+                mock.patch.object(frappe, "get_all", lambda *a, **k: [written], create=True), \
+                mock.patch.object(module, "limit_of", lambda pages: ""), mock.patch.object(module, "_settle", lambda *a, **k: None):
+            for book, status in (("A", "written"), ("B", "sent")):
+                [out] = module.submit("CO1", ["h2"], {"id": "b1", "total": 1, "task": "T1", "again": ["h2"], "book": book}, "CCD-1",
+                                      {"h2": [{"kind": "account", "value": "5100"}]} if book == "A" else None)
+                self.assertEqual(out["status"], status)
+        self.assertFalse([call for call in calls if call[0] == "save"])  # 对 A 本答的科目没记进 B 本
 
     def test_a_sale_without_a_declared_direction_is_named_and_grouped_as_a_sale(self):
         """Cowork 代录真模型场景第 6 次（11-09）：本公司开出的销售票截图没声明方向，资料区归进「采购」、对方写成卖方（本公司自己）。
