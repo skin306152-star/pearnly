@@ -1558,7 +1558,7 @@ def _run_periodic(
             # （load_account_sets）；本机没有科目表时不报（报「0 个」服务端会盖掉上一份，这期间要人选的科目没有选项，
             # 2026-09-28 真机复测）。头一次启动、本机也没有清单时账套只报「没变」（下面 ``held``）。
             known_sets = places_scope(cfg, state.get("reported_account_sets") or [])
-            known_accts = state.get("reported_accounts")
+            known_accts = reported_accts = state.get("reported_accounts")
             # 缺着的名单先不报（D-200、D-205）：服务端按整份收，同期两本只剩先读到的那本，等着账套的单会不问人就写进它。扫到一半的等扫完；
             # 扫完了还有没读成的，等它自己再读。早就关掉的旧服务器也可能在授权里，等满 _SHORT_WAIT_S、或有人点了「重新读取」并读完，
             # 就照报读到的，从此拿它打底
@@ -1570,10 +1570,13 @@ def _run_periodic(
                 if complete or state.pop("sets_short_at", None):
                     projection_refresh.save_account_sets(state, profile_id)   # 缺着的不存：重启后会被当成整份的底稿
                 state.pop("sets_short_at", None)
-            # 等着的时候来的读取请求也先不读、不答（答了要带名单，目录还会被记到所选账套名下），留到报名单那一拍；连半份都没有、整遍扫描
-            # 就失败的照旧答失败，不让网页一直等。扫到一半、还一本都没读到的也是等，出错也不答：报「一本都没有」会清掉服务端原有的名单
+            # 等着的时候来的读取请求也先不读、不答（目录会被记到所选账套名下），留到报名单那一拍；整份重读出错或超时的当拍答失败，不让网页
+            # 一直等，名单仍只说「没变」（D-214）。扫到一半、还一本都没读到的也是等
             early = bool(state.get("sets_short")) if known_sets else not state.get("sets_scanned") or bool(state.get("sets_half"))
-            if early and not (refresh_scope == "endpoint" and refresh_error and not known_sets and not state.get("sets_half")):
+            # 名单不能当整份报：还在等，或名单是空的、又说不准是不是真的一份都没有（有数据根 / 位置所在的服务器不在）。空名单报上去，
+            # 服务端会把这台电脑原来的账套全删掉（D-107）；有人点了「重新读取」也一样，那时答失败、不带名单（D-214）
+            held = early or not known_sets and not state.get("sets_known")
+            if early and not (refresh_scope == "endpoint" and refresh_error):
                 refresh_request_id = refresh_scope = refresh_account_set = refresh_error = ""
             sets = known_sets or []
             accts = known_accts or []
@@ -1628,12 +1631,15 @@ def _run_periodic(
                     newer_than=float(state.get("last_catalog", 0.0) or 0.0),
                 )
                 routine_catalog = True
-                if early or not known_sets and not state.get("sets_known"):
+                if held:
                     # 服务端还没有这台的名单，单独报去的目录它认不出是哪本、会丢掉，这边却记成已报、30 分钟内不再带（D-200）：
                     # 后台照读，读好的等名单报的那一拍再带
                     catalog, catalog_version = None, 0.0
             if refreshed_accounts is not None:
                 accts = known_accts = refreshed_accounts
+            if held and refresh_request_id and not refresh_error and (complete or refresh_ready):
+                # 读完了却一本都没读到（服务器不在）：答失败。单本读到的目录服务端对不上名单、会记到别的账套名下，也不带
+                refresh_error, refresh_ready, catalog, accts, known_accts = "ERR_ACCOUNT_SET_EMPTY", False, None, reported_accts or [], reported_accts
             refresh_fields, acknowledged_refresh = projection_refresh.heartbeat_ack(
                 refresh_request_id,
                 refresh_scope,
@@ -1652,9 +1658,6 @@ def _run_periodic(
                 and digest == state.get("sent_digest")
                 and now - float(state.get("sent_full_at", 0.0) or 0.0) < _FULL_REPORT_S
             )
-            # 名单是空的、又说不准是不是真的一份都没有（还没扫完，或有数据根 / 位置所在的服务器不在）：不报空名单，报了服务端会把
-            # 这台电脑原来的账套全删掉（D-107）。网页点了「重新读取」并读完的那一拍照旧整份报（要给它结果）。
-            held = not acknowledged_refresh and (early or not known_sets and not state.get("sets_known"))
             # 盯着的账套变了哪几张表（ledger_watch）：随这一拍报，报成功才清掉，失败下一拍再带
             watcher = _ledger_watcher(cfg)
             changes = watcher.take()

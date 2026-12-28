@@ -20,6 +20,7 @@ import importlib.util
 import re
 import sys
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -1648,6 +1649,19 @@ class AnyAccountSetRead(unittest.TestCase):
         self.assertTrue(quoted(server, "companion_version"))
         # 能不能交别的账套看来领的这台电脑报的版本（第 2 批起每台各自一份，`companion.devices.member`）
         self.assertIn("reads_any_account_set(member.version)", (self.CONNECTIONS / "refresh.py").read_text(encoding="utf-8"))
+
+    def test_a_failed_read_is_answered_beside_an_unchanged_list(self):
+        """D-214：名单不全时电脑只答「失败」加「名单没变」，两个服务端都据此收尾、都不动原来的账套。"""
+        from pearnly_cowork.connections.reports import plan_report
+
+        client = (COMPANION / "queue_client.py").read_text(encoding="utf-8")
+        machine = method_source_of(WIRE.parent / "machine.py", "_heartbeat")
+        for key in ("account_sets_unchanged", "master_refresh_error"):
+            self.assertIn(f'body["{key}"]', client)
+            self.assertIn(f"body.get('{key}')", machine)
+        plan = plan_report({"account_sets_unchanged": True, "master_refresh_request_id": "R-1", "master_refresh_scope": "endpoint",
+                            "master_refresh_error": "ERR_MASTER_SCAN_FAILED"}, {}, datetime.now(timezone.utc))
+        self.assertEqual((plan.completion["error_code"], plan.account_sets), ("ERR_MASTER_SCAN_FAILED", None))
 
     def test_reading_follows_the_write_rules_and_never_changes_the_selection(self):
         source = method_source_of(COMPANION / "projection_refresh.py", "collect_account")

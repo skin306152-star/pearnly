@@ -425,7 +425,8 @@ def plan_report(body: Mapping, previous: Mapping, observed_at: datetime) -> Repo
                             "account_set": projection_key if scope == "account_set" else None, "error_code": error}
         if request_id and scope in {"endpoint", "account_set"}:
             completion = {"request_id": request_id, "scope": scope, "account_set": projection_key, "error_code": error}
-    elif account_sets or (isinstance(catalog, Mapping) and selected_key):
+    elif account_sets or (isinstance(catalog, Mapping) and selected_key) or (unchanged and error):
+        # 「没变」也可以带着读取失败的答复（D-214）：电脑名单不全时不交名单，只说这次没读成
         if request_id and error and scope in {"endpoint", "account_set"}:
             completion = {"request_id": request_id, "scope": scope, "account_set": projection_key, "error_code": error}
         if account_sets:

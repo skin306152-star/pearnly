@@ -135,7 +135,7 @@ def test_with_the_last_whole_list_to_stand_on_each_part_is_reported_as_before(mo
 @pytest.mark.parametrize("scope, outcome", [("endpoint", "ready"), ("endpoint", "error"), ("account_set", "ready"), ("account_set", "error")])
 def test_a_read_asked_for_while_the_first_scan_is_half_way_is_answered_when_it_is_whole(monkeypatch, scope, outcome):
     """D-200 复审（b3-day-2）：扫到一半时应答读取请求（读完某一本、读出错、超时都算应答），半份名单会跟着当整份报出去。先不读、不答，请求留着，
-    扫完那一拍照常答、名单整份报。"""
+    扫完那一拍照常答、名单整份报；只有整份重读出错的当拍答失败。"""
     asked, read = {"request_id": "R-1"}, []
     monkeypatch.setattr(worker.projection_refresh, "command", lambda state: (asked["request_id"], scope, "K" if scope == "account_set" else ""))
     monkeypatch.setattr(worker.projection_refresh, "clear", lambda state: asked.update(request_id=""))
@@ -152,7 +152,11 @@ def test_a_read_asked_for_while_the_first_scan_is_half_way_is_answered_when_it_i
     assert listed == [None, None, [A, B]]
     for report in sent[:2]:
         assert (report["catalog"], report["accounts"], report["account_sets_unchanged"]) == (None, None, True)
-        assert report["master_refresh_request_id"] is None and not report.get("master_refresh_error")
+    assert sent[0]["master_refresh_request_id"] is None
+    if (scope, outcome) == ("endpoint", "error"):   # 整份重读出错：当拍答失败、不带名单（D-214），整份名单照常随下一次扫完报
+        assert (sent[1]["master_refresh_request_id"], sent[1]["master_refresh_error"], sent[2]["master_refresh_request_id"] or None) == ("R-1", "ERR_X", None)
+        return
+    assert sent[1]["master_refresh_request_id"] is None and not sent[1].get("master_refresh_error")
     assert sent[2]["master_refresh_request_id"] == "R-1" and (sent[2].get("master_refresh_error") or "") == (error if scope == "account_set" else "")
     assert (len(read), asked["request_id"]) == (1 if scope == "account_set" else 0, "")
 
@@ -217,16 +221,38 @@ def test_a_half_that_has_nothing_yet_is_not_an_empty_list(monkeypatch):
     assert _beats(monkeypatch, {}, [{"roots_read": []}])[0] == [[]]   # 扫完了、确实一本都没有：照报
 
 
-def test_a_read_that_fails_after_an_empty_half_does_not_send_the_empty_list(monkeypatch):
-    """半份还是空的，这时点「重新读取」又整遍出错或超时：答失败要带名单，带出去的就是空名单。留到扫完那一拍再答。"""
+@pytest.mark.parametrize("before", [[], [{"roots_read": [], "partial": True}], [{"roots_read": [A], "partial": True}],
+                                    [{"roots_read": [A], **GAP}], [{"roots_read": [], "unread_roots": [A, B], "away": [A, B]}]])
+def test_a_read_that_fails_is_answered_without_a_list(monkeypatch, before):
+    """D-214：名单不全或一本都没有时点「重新读取」，整遍出错或超时：当拍答失败，名单只说「没变」；报空的会清掉服务端原有的账套。"""
     asked = {"now": ("", "", "")}
     monkeypatch.setattr(worker.projection_refresh, "command", lambda state: asked["now"])
     state = {}
-    assert _beats(monkeypatch, state, [{"roots_read": [], "partial": True}])[0] == [None]
+    assert _beats(monkeypatch, state, before)[0] == [None] * len(before)
     asked["now"] = ("R-1", "endpoint", "")
-    listed, sent = _beats(monkeypatch, state, [None, {"roots_read": [A, B]}], errors=("ERR_MASTER_SCAN_FAILED",))
-    assert listed == [None, [A, B]]
-    assert [report["master_refresh_request_id"] for report in sent] == [None, "R-1"]
+    listed, sent = _beats(monkeypatch, state, [None], errors=("ERR_MASTER_SCAN_FAILED",))
+    assert (listed, sent[0]["account_sets_unchanged"]) == ([None], True)
+    assert (sent[0]["master_refresh_request_id"], sent[0]["master_refresh_error"]) == ("R-1", "ERR_MASTER_SCAN_FAILED")
+    asked["now"] = ("", "", "")
+    assert _beats(monkeypatch, state, [{"roots_read": [A, B]}])[0] == [[A, B]]
+
+
+@pytest.mark.parametrize("read", [(None, None, 0.0, "ERR_ACCOUNT_SET_UNAVAILABLE", False), ({"products": []}, [{"code": "9"}], 2.0, "", True), None])
+def test_a_read_that_found_no_account_set_at_all_is_a_failure(monkeypatch, read):
+    """D-214：扫完了，但服务器不在、一本都没读到。点整份（``None``）或单本：答失败、不带名单，单本读到的目录和科目也不带。"""
+    asked = ("R-1", "account_set", "K") if read else ("R-1", "endpoint", "")
+    monkeypatch.setattr(worker.projection_refresh, "command", lambda state: asked)
+    monkeypatch.setattr(worker.projection_refresh, "collect_account", lambda *a, **k: read)
+    listed, sent = _beats(monkeypatch, {}, [{"roots_read": [], "unread_roots": [A, B], "away": [A, B]}])
+    assert (listed, sent[0]["account_sets_unchanged"], sent[0]["master_refresh_request_id"]) == ([None], True, "R-1")
+    assert sent[0]["master_refresh_error"] == (read and read[3] or "ERR_ACCOUNT_SET_EMPTY")
+    assert (sent[0]["catalog"], sent[0]["accounts"]) == (None, None)
+
+
+def test_a_read_that_finds_there_really_is_none_reports_the_empty_list(monkeypatch):
+    monkeypatch.setattr(worker.projection_refresh, "command", lambda state: ("R-1", "endpoint", ""))
+    listed, sent = _beats(monkeypatch, {}, [{"roots_read": []}])
+    assert (listed, sent[0]["master_refresh_request_id"], sent[0]["master_refresh_error"]) == ([[]], "R-1", None)
 
 
 def test_the_wait_starts_when_there_is_something_to_report(monkeypatch):
@@ -250,7 +276,7 @@ def test_reads_asked_for_while_it_waits(monkeypatch):
     assert (listed, sent[0]["master_refresh_request_id"]) == ([None], None)
     asked["now"] = ("R-2", "endpoint", "")
     listed, sent = _beats(monkeypatch, state, [None], errors=("ERR_X",))
-    assert (listed, sent[0]["master_refresh_request_id"]) == ([None], None)
+    assert (listed, sent[0]["master_refresh_request_id"], sent[0]["master_refresh_error"]) == ([None], "R-2", "ERR_X")   # 答失败，不带名单
     listed, sent = _beats(monkeypatch, state, [{"roots_read": [A], **GAP}])
     assert (listed, sent[0]["master_refresh_request_id"]) == ([[A]], "R-2")
     asked["now"] = ("R-3", "account_set", "K")

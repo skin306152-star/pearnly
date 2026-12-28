@@ -1306,6 +1306,24 @@ class OperatorTargets(Base):
         self.assertEqual(rescan.pending([self.office.device]), [])
         self.assertNotIn("master_refresh", jobs.lease(self.office, {"max": 1, "agent_id": "c", "index_pending": []}))
 
+    def test_a_rescan_that_failed_ends_without_touching_the_books(self):
+        # D-214：电脑没扫成时答「失败」加「名单没变」：页面不再等，这台原来的账套一本不少；报空名单会全删掉
+        from pearnly_core.cc_desktop import books, machine, rescan
+
+        machine._heartbeat(self.office, {"companion_version": "1.12.78", "account_sets": [book_row()]})
+        kept = books.readable(self.office.device)
+        self.assertEqual(len(kept), 1)
+        asked = rescan.request([self.office.device])[self.office.device]
+        answer = {"companion_version": "1.12.78", "account_sets_unchanged": True, "master_refresh_scope": "endpoint",
+                  "master_refresh_request_id": asked, "master_refresh_error": "ERR_MASTER_SCAN_FAILED"}
+        for other in ({"master_refresh_request_id": "other"}, {"master_refresh_error": None}, {"account_sets_unchanged": None},
+                      {"offline": True}):
+            machine._heartbeat(self.office, {**answer, **other})
+            self.assertEqual(rescan.pending([self.office.device]), [self.office.device], other)   # 这几样都不算答复
+        machine._heartbeat(self.office, answer)
+        self.assertEqual(rescan.pending([self.office.device]), [])
+        self.assertEqual(books.readable(self.office.device), kept)
+
     def test_a_computer_that_never_takes_the_rescan_counts_as_gone(self):
         # 主会话 11-15 真机：CC 刚退出的几分钟内电脑还算在线，刷新干等满 60 秒。下发后 TAKE_WITHIN 秒还没来领就当不在线；
         # 领走了的（在扫）照旧等

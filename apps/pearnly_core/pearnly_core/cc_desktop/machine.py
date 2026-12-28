@@ -86,6 +86,8 @@ def _heartbeat(context, body):
         books.replace(context.device, body["account_sets"], devices.now())
         rescan.acknowledge(context.device, body)  # 网页要的整份重扫已随这份名单报上来
         forget_watch(context.device)
+    elif not offline and body.get("account_sets_unchanged") is True and body.get("master_refresh_error"):
+        rescan.acknowledge(context.device, body)  # 整份重扫没扫成：名单照旧留着，只告诉页面不用再等（D-214）
     if not offline:
         _changes(context, body)
     version = body.get("companion_version")

@@ -42,6 +42,19 @@ class CompanionReportTests(unittest.TestCase):
         # 只认明确的 true，别的值照旧行为
         self.assertEqual(len(plan_report({"account_set": BOOK, "account_sets_unchanged": "yes"}, {}, NOW).observations), 1)
 
+    def test_a_failed_read_can_be_answered_without_a_list(self):
+        # D-214：电脑名单不全时答「失败」加「名单没变」：请求照失败收尾，这台原来的账套不动
+        for scope, account in (("endpoint", KEY), ("account_set", r"e:\data\other")):
+            answer = {"account_set": BOOK, "account_dir": BOOK, "account_sets_unchanged": True, "master_refresh_scope": scope,
+                      "master_refresh_request_id": "R-1", "master_refresh_error": "ERR_MASTER_SCAN_FAILED",
+                      "master_refresh_account_set": r"E:\DATA\OTHER" if scope == "account_set" else None}
+            plan = plan_report(answer, {}, NOW)
+            self.assertEqual(plan.completion, {"request_id": "R-1", "scope": scope, "account_set": account,
+                                               "error_code": "ERR_MASTER_SCAN_FAILED"})
+            self.assertIsNone(plan.account_sets)   # 不动这台的可达行（空名单会清掉）
+            self.assertEqual((plan.observations, plan.projection_error), ([], None))
+            self.assertIsNone(plan_report({**answer, "master_refresh_error": None}, {}, NOW).completion)
+
     def test_offline_short_circuits_all_report_components(self):
         plan = plan_report(body(offline="false", mapping=["malformed"], catalog={}), {}, NOW)
         self.assertTrue(plan.offline)  # Source truthiness is intentionally retained.
