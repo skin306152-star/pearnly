@@ -804,7 +804,11 @@ def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
             held = _catalog_gate(row, target, context, payload, getattr(adapter, 'version', ''))
             previous = _current(ATTEMPT, row.active_attempt)
             if held == CATALOG_WAIT or held == CATALOG_FAILED and now_utc(now) - previous.started_at < CATALOG_RETRY:
-                return {'leased': False, 'reason': CATALOG_WAIT, 'record': project(row)}  # 一时读不到：过一阵再读，读到了照常重发
+                # 一时读不到的过一阵再读，读到了照常重发。等着时不占写者锁，后面的单照常写（用户 12-26）
+                if row.status == 'leased':
+                    _keep_unknown(row, previous, locks)
+                    _save_record(row, now_utc(now))
+                return {'leased': False, 'reason': CATALOG_WAIT, 'record': project(row)}
             if held:  # 上一次可能已写进去，不能改成要人选单位再推一次：不重发，改问人写没写进去（D-228、D-235）
                 raise DispatchRejected('push.native_target_changed')
             if previous.status == 'leased':
