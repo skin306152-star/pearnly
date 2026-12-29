@@ -844,6 +844,10 @@ class Runner:
         """正常退出 Express——代录里**唯一**关 Express 的地方（批次收尾、闲置退出、建主档前退出、断网恢复后重开都经这里；
         ``tests/test_operator_clean_exit.py`` 守着别处不直接关）。关之前单据窗口不许停在编辑中：还在编辑就先按放弃收；
         收不干净（认不出的框挡着、取消不掉）就不关，Express 原样留给人（``held``），关了就是一张半截单（11-24 测试机2 RR0000309）。"""
+        if getattr(self.session, "hands_off", False):   # 有人把它换到别的公司在用（D-252）：不看编辑没编辑、不按取消、不退出，只放手
+            self.engine.form_open = None
+            self.session.close()
+            return
         if self.state.held:  # 存档停在人要答的框上：退出 Express 就把单断在半截（11-13 IV0000045），留给人
             self.engine.form_open = None
             return

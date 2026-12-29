@@ -125,8 +125,12 @@ def test_cloud_main_window_holding_no_book_defers_the_check_to_the_document_wind
     s.confirm_company()
     assert not s.company_deferred and s.holder_verdict == H.OK
     asked = len(desk.asked)
-    s.confirm_company()                                # 没推迟过：不再查
-    assert len(desk.asked) == asked
+    s.confirm_company()                                # 每一张点新增之前都再查一次（D-252）：开着以后可能被人换到别的公司
+    assert len(desk.asked) == asked + 1
+    desk.holders = {target: [], other: [PID]}
+    with pytest.raises(NeedHuman) as e:
+        s.confirm_company()
+    assert e.value.reason == "company_mismatch" and s.hands_off
 
     desk, s, target, other = _cloud(tmp_path / "b", holders={"T": [], "D": []})
     s.ensure_open()

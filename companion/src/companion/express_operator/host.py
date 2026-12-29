@@ -32,6 +32,7 @@ log = get_logger(__name__)
 
 IDLE_CLOSE_S = 120
 HELD_CHECK_S = 60  # 留着等人的 Express：空闲时隔多久看一次框答没答完（只读）
+CHANGING_S = 600     # 换账套中途出了意外、一直没建起录单台的，过这么久就不再护着
 RECENT_SHOWN = 50  # CC 窗口里列出的最近任务数
 # 本机记下「代录开 / 接管的 Express」：进程号 → 批次、账套、程序，正常退出后删掉（主会话 10-27）
 EXPRESS_MARKS = "express.json"
@@ -161,6 +162,7 @@ class Host:
         self.started_at = clock()
         self._orphans_done = False
         self._stopped_while_leaving = False
+        self._changing: tuple = ("", 0.0)   # 正在换账套、还没建好录单台的那一批：这会儿不删、不收尾它的记录
         self._holder = ""  # 最近一次判出「留着等人」时，留着 Express 的是哪张单（站点上的单据编号，随等账套回执带回）
         self.runners: Dict[str, object] = {}
         self.parts: Dict[str, Dict] = {}  # 批次号 → 这一批的 desk / evidence / presence（实时画面、证据用）
@@ -228,6 +230,7 @@ class Host:
             return stopped
         with self.lock:
             runner = self.runners.get(batch_id) or self._start(batch_id, info, settings, factory, member)
+        self._changing = ("", 0.0)
         if not self._bound(runner, target, settings):
             # 最后一道：录单台、开 Express 的会话、读回用的账套，有一样不是载荷指定的这本就一个字都不写
             log.error("operator book mismatch · batch=%s · doc=%s · wanted %s", batch_id, draft.doc_id, settings.account_dir)
@@ -321,6 +324,9 @@ class Host:
         batch_id = str(info.get("id") or f"single-{task_id}")
         doc_id = str(info.get("doc") or task_id)
         state, store = self._state_of(batch_id)
+        if state is None and store.path(batch_id).exists():   # 记录在、却读不出：不知道哪张写过，不能当没写过
+            log.warning("operator batch record unread · batch=%s · doc=%s", batch_id, doc_id)
+            return self._other_book(batch_id, doc_id, "the record of this batch cannot be read", unsure=True)
         if state is not None and not self._same_book(target, state, settings):
             if not self._leave_book(batch_id, state):
                 return self._busy(batch_id)
@@ -329,13 +335,20 @@ class Host:
             state, store = self._state_of(batch_id)
             if state is None or state.held:
                 return self._busy(batch_id)
+            self._changing = (batch_id, self.clock())
             log.info("operator book changed · batch=%s · doc=%s · %s -> %s", batch_id, doc_id, state.account_dir, settings.account_dir)
-            self._switch_book(store, state, target, settings)
+            self._switch_book(store, state, target, settings, info)
             state, store = self._state_of(batch_id)
-        if state is not None and state.doc(doc_id) is not None:
-            return None   # 这本账套里已经有这张的记录：照原来的规矩接着
+        mine = state.doc(doc_id) if state is not None else None
         try:
             others = [(one, one.doc(doc_id)) for one in store.aside(batch_id)]
+            if mine is not None and self._touched(mine):
+                # 这本里已经录过、录到一半：照原来的规矩接着。没动过账套的（没录成、跳过的）往下看别的账套里有没有；换过账套的，
+                # 这本里存的那张后来作废了，也往下看——它可能已经录进另一本，不能拿作废了的单号报成功
+                if not others or mine.status != K.SAVED or self._left_in(target, state, mine):
+                    return None
+                mine.status, mine.docnum, mine.counts_before = K.SKIPPED, "", {}
+                store.save(state)
         except (OSError, ValueError, KeyError, TypeError) as error:
             log.warning("operator earlier books unread · batch=%s · %s", batch_id, type(error).__name__)
             return self._other_book(batch_id, doc_id, "the records of this batch in another account set cannot be read", unsure=True)
@@ -374,28 +387,39 @@ class Host:
             self.parts.pop(batch_id, None)
         return True
 
-    def _switch_book(self, store, state, target: str, settings) -> None:
-        """原来那本的记录挪到一边；这本以前录过就把它的换回来，没录过就空着（``_start`` 建新的）。先存好挪开的那份再动正在用的，
-        中途断了下次照样从头来一遍。"""
+    def _switch_book(self, store, state, target: str, settings, info: Dict) -> None:
+        """原来那本的记录挪到一边，正在用的换成这本的：以前录过就换回它的，没录过就先存一份空的。正在用的那份从不空着——空着时再换回
+        原来那本，会当成没录过、把存好的重录一遍（12-29 审查）。先存好挪开的那份再动正在用的，中途断了下次照样从头来一遍。"""
         batch_id = state.id
         back = next((one for one in store.aside(batch_id) if self._same_book(target, one, settings)), None)
         state.id = store.aside_id(batch_id, f"{state.account_dir}|{state.company}|{state.account_set}")
         store.save(state)
         if back is None:
-            store.path(batch_id).unlink(missing_ok=True)
+            store.save(self._empty_state(batch_id, settings, info, site=state.site))
             return
         gone = store.path(back.id)
         back.id = batch_id
+        if back.status in (K.BATCH_STOPPED, K.BATCH_FINISHED):   # 人让它接着录这本了：以前停下、录完的都不算
+            back.status, back.reason, back.detail, back.current, back.finished = K.BATCH_READY, "", "", "", 0.0
         store.save(back)
         gone.unlink(missing_ok=True)
 
+    @staticmethod
+    def _empty_state(batch_id: str, settings, info: Dict, *, site: str = ""):
+        from .batch import BatchState
+
+        return BatchState(batch_id, str(getattr(settings, "account_company", "") or ""), str(getattr(settings, "account_set", "") or ""),
+                          str(settings.account_dir), [], start_at=float(info.get("start_at") or 0), site=str(info.get("company") or "") or site)
+
+    @staticmethod
+    def _touched(doc) -> bool:
+        """这张在它那本账套里存过、或可能存过。没轮到的、等人的、跳过的，都是一格没存就停下的，不算。"""
+        return bool(doc.status in (K.SAVED, K.ENTERING) or doc.recheck or doc.placeholders or doc.partial or doc.docnum or doc.held)
+
     def _left_in(self, target: str, state, doc) -> str:
         """这张在原来那本账套（``state``）里留下了什么；空串 = 没写过，可以在新的这本从头录。读不了、认不清的一律不当没写过。"""
-        if doc.status == K.PENDING:
+        if not self._touched(doc):
             return ""
-        touched = doc.status in (K.SAVED, K.ENTERING) or doc.recheck or doc.placeholders or doc.partial or doc.docnum or doc.held
-        if not touched:
-            return ""   # 等人的、跳过的，都是一格没存就停下的
         if target != K.TARGET_EXPRESS:
             return f"already entered as {doc.docnum}" if doc.docnum else "unsure whether it was entered"
         from . import book as B
@@ -638,11 +662,9 @@ class Host:
         return done
 
     def _start(self, batch_id: str, info: Dict, settings, factory: Optional[Callable] = None, member=None):
-        from .batch import BatchState, BatchStore
+        from .batch import BatchStore
 
-        state = BatchState(batch_id, str(getattr(settings, "account_company", "") or ""),
-                           str(getattr(settings, "account_set", "") or ""), str(settings.account_dir), [],
-                           start_at=float(info.get("start_at") or 0), site=str(info.get("company") or ""))
+        state = self._empty_state(batch_id, settings, info)
         store = BatchStore(self.root / "batches")
         try:
             state = store.load(batch_id)  # CC 重启后同一批接着来：续用批次文件（断点续录不重录）
@@ -667,6 +689,10 @@ class Host:
                 if echo is not None and echo.eaten:
                     log.info("operator echo keys · batch=%s · %d kept from other windows", batch_id, echo.eaten)
                 self.notify(runner.snapshot())
+                if getattr(getattr(runner, "session", None), "hands_off", False):   # 那个 Express 归人了：录单台不留，再录时另起一个
+                    with self.lock:
+                        self.runners.pop(batch_id, None)
+                        self.parts.pop(batch_id, None)
 
     def _result(self, batch_id: str, doc) -> Dict:
         meta = {"batch": batch_id, "doc": getattr(doc, "doc_id", ""), "docnum": doc.docnum, "voided": doc.voided, "placeholders": doc.placeholders,
@@ -695,7 +721,7 @@ class Host:
         if doc.status == K.SAVED:
             read = getattr(getattr(self.runners.get(batch_id), "book", None), "dir", None)
             if read is not None:
-                meta["account_dir"] = str(read)   # 单号是在哪本账套里读回来的：站点据此再核一道（D-252）
+                meta["account_dir"] = str(read)   # 单号是在哪本账套里读回来的：站点收下，认出不是要写的那本就记结果不明（D-252）
             return {"status": "saved", "docnum": doc.docnum, "meta": meta}
         if doc.status == K.SKIPPED:
             return {"status": "stopped" if doc.reason == "stopped" else "skipped", "reason": doc.reason or "skipped",
@@ -760,7 +786,7 @@ class Host:
         没有单再等时整批收尾：有撤回的记「已停止」，否则「已完成」。录单中的任务不碰。"""
         from .batch import BatchStore
 
-        if not batch_id or batch_id in self.runners:
+        if not batch_id or batch_id in self.runners or self._is_changing(batch_id):
             return False
         store = BatchStore(self.root / "batches")
         try:
@@ -775,7 +801,9 @@ class Host:
             kind = found.get("state")
             if kind in ("not_done", "cancelled") and d.status == K.ENTERING:
                 d.recheck = True  # 录到一半 CC 没了：账套里可能已有这张，再交来先读账套，不从头录（12-22）
-            if kind == "saved":
+            if kind == "saved" and not self._saved_here(store, state, d, str(found.get("docnum") or "")):
+                d.status, d.reason = K.SKIPPED, ""   # 站点说存了，存的是换过去的那本：这本里没有它，不能记成这本的（D-252）
+            elif kind == "saved":
                 d.status, d.reason = K.SAVED, ""
                 d.docnum = str(found.get("docnum") or d.docnum or "")
             elif kind == "not_done":
@@ -790,6 +818,25 @@ class Host:
         store.save(state)
         return True
 
+    def _is_changing(self, batch_id: str) -> bool:
+        return self._changing[0] == batch_id and self.clock() - self._changing[1] < CHANGING_S
+
+    @staticmethod
+    def _saved_here(store, state, d, docnum: str) -> bool:
+        """站点说这张存好了：是不是存在 ``state`` 这本里。一直只录一本的不用问；换过账套的，到这本里找这个单号，找不到、读不了都不算。"""
+        try:
+            if not store.aside(state.id):
+                return True
+            from . import book as B
+
+            head = (B.DOC_TYPES.get(d.doc_type) or {}).get("head", "")
+            if any(one.doc(d.doc_id) is not None and one.doc(d.doc_id).docnum == docnum for one in store.aside(state.id)):
+                return False   # 两本恰好同号时，记着它的是那一本
+            return bool(docnum and B.DbfBook(state.account_dir).rows_with(head, "DOCNUM", [docnum]))
+        except Exception as error:  # noqa: BLE001
+            log.info("operator settle · book unread · %s", type(error).__name__)
+            return False
+
     def delete(self, batch_id: str) -> bool:
         """删掉一个已结束的任务：只删本机的批次记录与存档截图，不动账套里任何东西；录单中的不能删。"""
         import shutil
@@ -797,7 +844,7 @@ class Host:
         from .batch import BatchStore
         from .evidence import _safe
 
-        if not batch_id or batch_id in self.runners:
+        if not batch_id or batch_id in self.runners or self._is_changing(batch_id):
             return False
         BatchStore(self.root / "batches").delete(batch_id)
         shutil.rmtree(self.root / "evidence" / _safe(batch_id), ignore_errors=True)

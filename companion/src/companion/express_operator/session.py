@@ -51,6 +51,7 @@ OPEN_SECONDS = 90  # 开到这家公司的总时限（启动、登录、选公�
 # （``Session.confirm_company``）。12-22 真机：云端这版 Express 停在主窗时一个表文件都不开（本机那版进公司约 10 秒后开着 23 个），
 # 主窗上按占用核永远是 none。启动时主框架先于登录窗出来约 1 秒，不会被当成这种情况。
 DEFER_SECONDS = 12
+GLANCE_SECONDS = 4    # 本地状态栏一时读不到字，等它变回来的时限
 CONFIRM_SECONDS = 20  # 单据窗口打开后等占用出现的时限（云端查一次约 6 秒）
 # 读不到字的状态栏控件类名前缀（云端 Express 主窗，12-01 真机）：遇到它核公司改用进程占用（``Session.company_ok``）
 UNREADABLE_STATUS = "BCGPStatusBar"
@@ -132,6 +133,7 @@ class Session:
         self.leave_open = False  # 停在公司列表请人选：收尾不退出 Express
         self.pid: Optional[int] = None
         self.attached = False  # 开录前核对过公司、接管了 Express：录完才由我们退出
+        self.hands_off = False  # 有人把它换到了别的公司：整个不碰（:meth:`_someone_changed_it`）
         # 宿主在本机记下「代录开 / 接管的 Express」（进程号），正常退出后删掉；CC 重启后据此认出上次留下的（host.recover_orphans）
         self.on_claim, self.on_gone = on_claim, on_gone
         # CC 自己启动过的 Express 进程号（宿主本机记下的）：只认这些，人自己开的 Express 一律不碰（主会话 10-30）
@@ -322,7 +324,7 @@ class Session:
         for w in free:
             text = " ".join([w.get("title", "")] + w.get("texts", [])).replace("\xa0", " ").upper()
             shown = [m.group(2).strip() for m in (_STATUS.match(_plain(x)) for x in w.get("texts", [])[:1]) if m]
-            if (folder and folder in text.replace("/", "\\")) or any(self.same_place(p, self.account_dir) for p in shown):
+            if (folder and re.search(re.escape(folder) + r"(?![^\s()\[\]\"'])", text.replace("/", "\\"))) or any(self.same_place(p, self.account_dir) for p in shown):
                 self._claim(w["pid"])
                 return
 
@@ -441,38 +443,58 @@ class Session:
                                               f"press: {pressed}" if pressed else "", held) if part)
         raise NeedHuman("unknown_screen", detail[:600])
 
+    def _open_book(self, *, ask_holders: bool = True) -> str:
+        """Express 此刻开着的是哪本：``ok`` 就是这本 / ``other`` 看得出是别的 / 空串说不准。状态栏读得到就按它；读不到、或两边写法对不上又取
+        不到文件号（断网时映射盘换不成网络路径）的，再看进程占用（``ask_holders``，云端查一次约 6 秒）。"""
+        self.holder_verdict = self.holder_error = ""
+        found = _STATUS.match(_plain(self.status_line()))
+        if found:
+            path = found.group(2).strip()
+            if self.same_place(path, self.account_dir):
+                return "ok"
+            if PureWindowsPath(_norm_path(path)).name.casefold() != PureWindowsPath(_norm_path(self.account_dir)).name.casefold():
+                return "other"
+        if not ask_holders:
+            return ""
+        self.holder_verdict = self._held_by_me()
+        return self.holder_verdict if self.holder_verdict in ("ok", "other") else ""
+
+    def still_here(self) -> None:
+        """每一张动手之前先看一眼状态栏（D-252）：开着以后被人换到别的公司的，菜单都不点。看不出的留给 :meth:`confirm_company`。"""
+        if self._open_book(ask_holders=False) == "other":
+            raise self._someone_changed_it(self.status_line())
+
     def confirm_company(self) -> None:
-        """核公司推迟过（``company_deferred``）时，单据窗口打开之后、点新增 / 动任何格子之前调：这时 Express 开着这本账套的表文件
-        才算对。开着别的账套目录 → company_mismatch；等满时限还是查不到 / 查询出错 → unknown_screen。都不写。没推迟过什么都不做。"""
-        if not self.company_deferred:
-            return
-        waited = 0
+        """每一张点新增、动任何格子之前调（单据窗口已开、在浏览态）：Express 此刻开着的必须是这本账套。看得出是别的那本 → company_mismatch，
+        一个字都不写。状态栏本来就读不到字的（云端）只认进程占用：等满时限还查不到、查询出错 → unknown_screen。本地的状态栏一时读不到
+        （临时显示别的字）等几秒，仍读不到、占用也查不出时照录——开的时候逐字核过，录完还要在这本账套里读回才算成。"""
+        blind, waited = self.company_deferred or self._status_unreadable(), 0
+        limit = CONFIRM_SECONDS if blind else GLANCE_SECONDS
         while True:
-            self.holder_verdict = self.holder_error = ""
-            self.holder_verdict = self._held_by_me()
-            if self.holder_verdict == "ok":
+            seen = self._open_book()
+            if seen == "ok":
                 self.company_deferred = False
                 return
-            if self.holder_verdict == "other":
-                raise self._wrong_company(f"book files held in another account set (document window open) | {self.picked}")
-            if waited >= CONFIRM_SECONDS:
+            if seen == "other":
+                raise self._someone_changed_it(self.status_line() or "book files held in another account set (document window open)")
+            if waited >= limit:
                 break
             self.sleep(2)
             waited += 2
         held = f"book holders: {self.holder_verdict}{' ' + self.holder_error if self.holder_error else ''}"
+        if not blind:
+            log.warning("operator company not readable before entry, checked when it was opened · %s", held)
+            return
         raise NeedHuman("unknown_screen", f"document window open | {held}"[:600])
 
-    def still_here(self) -> None:
-        """每一张录之前：Express 此刻开着的还是不是这本账套（D-252）。看得出是别的那本就整批停、一个键都不按；状态栏这会儿读不到字
-        的不在这里下结论（开的时候核过，录完还要在这本账套里读回才算成）。"""
-        found = _STATUS.match(_plain(self.status_line()))
-        if found:
-            if not self.same_place(found.group(2).strip(), self.account_dir):
-                self.attached = False   # 是人在里面换的公司：他在用，收尾时不替他关；再录另起一个
-                raise self._wrong_company(f"{self.status_line()} | wanted {self.account_dir}")
-        elif not self.company_deferred and self._status_unreadable() and self._held_by_me() == "other":
-            self.attached = False
-            raise self._wrong_company(f"book files held in another account set | wanted {self.account_dir}")
+    def _someone_changed_it(self, seen: str) -> NeedHuman:
+        """CC 开的这个 Express 里现在是别的公司：有人在用它。从此不碰——不退出、不按取消，记号也删掉（以后不当成 CC 留下的收拾）；
+        再录时另起一个。"""
+        self.hands_off = self.leave_open = True
+        self.attached = False
+        if self.pid is not None:
+            self.on_gone(self.pid)
+        return self._wrong_company(f"{seen} | {self.picked} | wanted {self.account_dir}")
 
     def _wrong_company(self, detail: str) -> NeedHuman:
         """进的不是这家公司：整批停。"""

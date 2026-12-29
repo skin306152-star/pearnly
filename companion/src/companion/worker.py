@@ -414,7 +414,9 @@ def _written_elsewhere(done: dict, payload: dict) -> str:
         return ""
     if ntpath.basename(norm(was)).casefold() != ntpath.basename(norm(wanted)).casefold():
         return was
-    return was if _file_uid(was) and _file_uid(wanted) else ""   # 文件夹同名：两边文件号都取得到、又不同，才断定是另一本
+    if ntpath.splitdrive(norm(was))[0] == ntpath.splitdrive(norm(wanted))[0]:
+        return was   # 同一个盘、同一个共享下的两个目录（P:\\69EXP\\TEST 与 P:\\70EXP\\TEST）
+    return was if _file_uid(was) and _file_uid(wanted) else ""   # 盘符与共享名混着写：两边文件号都取得到、又不同，才断定是另一本
 
 
 def _ack_already_written(qc: QueueClient, task, done: dict) -> Optional[str]:
