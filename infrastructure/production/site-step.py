@@ -24,7 +24,7 @@ LIFF_PATHS = {"dms": "/liff/dms-booking"}
 
 
 class StepHint(Exception):
-    """要人去 LINE 后台改的配置。消息是写给开户的人看的，不含任何凭据。"""
+    """要人改的配置（LINE 后台、服务器 runtime.env）。消息是写给开户的人看的，不含任何凭据。"""
 # ERP / Cowork 的按权限富菜单（DMS 走自己的 `rich_menu`）。发布后站点配置里才有菜单表，
 # 没发布过绑定的人就只看到空白官方号（mrerp / erpcowork 开户后都没有，2026-09-30）。
 LINE_MENUS = {"erp": "pearnly_erp_portal.integrations.line_menu", "cowork": "pearnly_cowork.line.menu"}
@@ -230,6 +230,25 @@ def document_ai_regions(runtime):
     return value
 
 
+REMOTE_RELAY = {"pearnly_remote_relay_url": "PEARNLY_REMOTE_RELAY_URL",
+                "pearnly_remote_relay_usage_url": "PEARNLY_REMOTE_RELAY_USAGE_URL",
+                "pearnly_remote_relay_token": "PEARNLY_REMOTE_RELAY_TOKEN"}
+
+
+def remote_relay(runtime):
+    """远程控制的中转三项（ADR-030，全平台一份）：runtime.env 三项都有才写进新站点；都没有就是还没启用，不写。
+
+    只有一部分、地址不是 https、令牌太短都停下：写半份的站点没有远程控制，下次部署的租户配置对比还会拦。提示里不带值。"""
+    values = {key: (runtime.get(name) or "").strip() for key, name in REMOTE_RELAY.items()}
+    if not any(values.values()):
+        return {}
+    wrong = [REMOTE_RELAY[key] for key, value in values.items()
+             if not (len(value) >= 32 if key.endswith("_token") else value.startswith("https://"))]
+    if wrong:
+        raise StepHint("服务器 runtime.env 里远程控制的中转配置不完整或不对：" + "、".join(wrong) + "。补齐后重试这一步")
+    return values
+
+
 GCS_API = "https://storage.googleapis.com/storage/v1/b/"
 
 
@@ -352,6 +371,7 @@ def main():
         assert not path.exists()
         print("SITE_STEP_OK")
         return
+    relay = remote_relay(runtime) if action == "new_site" else {}  # 建库之前先核，配置不对不留下半个站点
     if action == "new_site" and not Path(site, "site_config.json").exists():
         marker.write_text(json.dumps(owner))
         marker.chmod(0o600)
@@ -390,7 +410,7 @@ def main():
 
             config(encryption_key=Fernet.generate_key().decode())
         config(host_name="https://" + site, developer_mode=0, maintenance_mode=0,
-               pause_scheduler=0, enable_scheduler=True)
+               pause_scheduler=0, enable_scheduler=True, **relay)
     elif action == "install_app":
         # 只装该产品自己的 App。这里曾经在安装 pearnly_erp_portal 之前自动插入
         # erpnext，是更早「原生 ERPNext 打底、Pearnly 套壳」方向的遗留：产品合同

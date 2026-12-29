@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""No network: provisioning writes the shared OCR budget and Document AI regions from runtime.env."""
+"""No network: provisioning writes the shared OCR budget, Document AI regions and the remote-control relay from runtime.env."""
+import ast
 import importlib.util
 import json
 from pathlib import Path
@@ -72,6 +73,44 @@ class DocumentAiRegions(unittest.TestCase):
         for value in bad:
             with self.assertRaises(AssertionError, msg=value):
                 step.document_ai_regions({"PEARNLY_DOCUMENT_AI_REGIONS": json.dumps(value)})
+
+
+RELAY = {"PEARNLY_REMOTE_RELAY_URL": "https://relay.example", "PEARNLY_REMOTE_RELAY_USAGE_URL": "https://relay.example/usage",
+         "PEARNLY_REMOTE_RELAY_TOKEN": "t" * 32}
+
+
+class RemoteRelay(unittest.TestCase):
+    """新开的站点自带远程控制的中转三项（12-29）：以前开户不写，新租户没有入口，下次部署的租户配置对比还会拦。"""
+
+    def test_without_runtime_values_writes_nothing(self):
+        self.assertEqual(step.remote_relay({}), {})
+        self.assertEqual(step.remote_relay({name: " " for name in RELAY}), {})
+
+    def test_the_three_values_go_to_the_keys_the_product_reads(self):
+        self.assertEqual(step.remote_relay({**RELAY, "OTHER": "x"}), {
+            "pearnly_remote_relay_url": "https://relay.example", "pearnly_remote_relay_usage_url": "https://relay.example/usage",
+            "pearnly_remote_relay_token": "t" * 32})
+        source = (path.parents[2] / "apps/pearnly_core/pearnly_core/remote/access.py").read_text(encoding="utf-8")
+        for key in step.REMOTE_RELAY:
+            self.assertIn(f'"{key}"', source)
+
+    def test_an_incomplete_or_wrong_set_stops_and_never_shows_a_value(self):
+        cases = [(name, {**RELAY, name: ""}) for name in RELAY]
+        cases += [("PEARNLY_REMOTE_RELAY_URL", {**RELAY, "PEARNLY_REMOTE_RELAY_URL": "http://relay.example"}),
+                  ("PEARNLY_REMOTE_RELAY_TOKEN", {**RELAY, "PEARNLY_REMOTE_RELAY_TOKEN": "short-secret"})]
+        for name, runtime in cases:
+            with self.assertRaises(step.StepHint) as stopped:
+                step.remote_relay(runtime)
+            self.assertIn(name, str(stopped.exception))
+            for value in filter(None, runtime.values()):
+                self.assertNotIn(value, str(stopped.exception))
+
+    def test_only_opening_a_site_reads_it_and_before_the_database_is_created(self):
+        main = next(node for node in ast.parse(path.read_text(encoding="utf-8")).body if getattr(node, "name", "") == "main")
+        text = ast.unparse(main)
+        self.assertIn("relay = remote_relay(runtime) if action == 'new_site' else {}", text)
+        self.assertLess(text.index("remote_relay(runtime)"), text.index("_new_site(db_name"))
+        self.assertIn("enable_scheduler=True, **relay)", text)
 
 
 if __name__ == "__main__":

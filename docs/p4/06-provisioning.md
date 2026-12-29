@@ -77,6 +77,14 @@ new_site → install_core → install_product → set_oidc → restart_web → f
 已经开出来的站点用 `scripts/sample-backfill-realm-credentials.sh <组> <站点...>` 补
 （凭据从开户目标读，和开通流程同一份；顺手重跑一次 `finalize_site`）。
 
+### 远程控制的中转三项由建站这一步写（2026-12-29 补）
+
+服务器 `runtime.env` 里有 `PEARNLY_REMOTE_RELAY_URL`、`PEARNLY_REMOTE_RELAY_USAGE_URL`、`PEARNLY_REMOTE_RELAY_TOKEN` 三项时，
+`site-step.py` 的 `new_site` 写进新站点的 `pearnly_remote_relay_url`、`pearnly_remote_relay_usage_url`、`pearnly_remote_relay_token`（ADR-030，全平台一份）。
+三项都没有就是没启用，不写；只有一部分或格式不对，在建库之前停下并说明缺哪一项，补齐后重试。
+
+启用、换令牌、撤掉中转时，已有站点与 `runtime.env` 要一起改，否则新开的站点与已有的不一致。
+
 ## 本机身份服务的前置条件（都在 `scripts/sample-keycloak-local.sh`）
 
 1. **`sslRequired=none`（仅本机）**：本机跑 http，而 realm 默认 `external`，
