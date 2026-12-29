@@ -15,8 +15,8 @@ TABLES, READBACK, write = _BASE.TABLES, _BASE.READBACK, _BASE.write
 def plan(acct: Path):
     if not _V.perpetual(acct):
         return None, "periodic stock book: a count posts nothing"
-    items = _V.costed(acct, 2)
-    if len(items) < 2:
-        return None, "fewer than two stock items with a cost and their accounts"
+    items, why = _V.costed_or_seed(acct, 2)
+    if not items:
+        return None, why
     c = _V.load("_stock_common")
     return c.entry(acct, "TK", [c.line(items[0], "1"), c.line(items[1], f"-{items[1]['take']}")])

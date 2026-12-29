@@ -65,6 +65,37 @@ def costed(acct: Path, count: int, skip=(), loccod: str = ""):
     return out
 
 
+def costed_or_seed(acct: Path, count: int):
+    """:func:`costed`；不够就用产品写法先给科目组配齐、没有明细的存货各调增 10 件（单价 10），数都能手算 → (存货, 原因)。"""
+    from companion import stock_recost, stock_sale
+
+    items = costed(acct, count)
+    if len(items) >= count:
+        return items, ""
+    c = load("_stock_common")
+    moved = {c.text(r.get("STKCOD")) for r in c.rows(acct, "STCRD")}
+    fresh = []
+    for item in c.any_stock_items(acct, 100000):
+        if item["code"] in moved or item["code"] in {one["code"] for one in items}:
+            continue
+        try:
+            stock_sale.stock_accounts(acct, stock_recost.groups(acct, {item["code"]}).get(item["code"], ""))
+        except stock_sale.StockItemNotFound:
+            continue
+        fresh.append(item)
+        if len(items) + len(fresh) >= count:
+            break
+    if len(items) + len(fresh) < count:
+        return [], "not enough stock items with a cost, or without movements, whose accounts are set"
+    entry, why = c.entry(acct, "JU", [c.line(item, "10", unit_cost="10") for item in fresh])
+    if entry is None:
+        return [], why
+    made = c.seed(acct, c.write_entry, entry)
+    if not made.ok:
+        return [], f"seed JU failed: {made.error_code} {str(made.error)[:120]}"
+    return [*items, *({**item, "take": "1"} for item in fresh)], ""
+
+
 def open_invoice(acct: Path, customers=None):
     """会计年度内、没收清的赊销发票里最新的一张 → 单头；没有回 None。"""
     from companion import dbf_receipt as R

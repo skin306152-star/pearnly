@@ -18,9 +18,9 @@ def plan(acct: Path):
         return None, why
     if not _V.perpetual(acct):
         return None, "periodic stock book"
-    items = _V.costed(acct, 1)
+    items, why = _V.costed_or_seed(acct, 1)
     if not items:
-        return None, "no stock item with a cost and its accounts that can be sold"
+        return None, why
     s = _BASE._S
     got, why = s.basics(acct)
     if got is None:

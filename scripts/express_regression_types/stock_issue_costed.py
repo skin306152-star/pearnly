@@ -15,8 +15,8 @@ TABLES, READBACK, write = _BASE.TABLES, _BASE.READBACK, _BASE.write
 def plan(acct: Path):
     if not _V.perpetual(acct):
         return None, "periodic stock book: an issue posts nothing"
-    items = _V.costed(acct, 2)
+    items, why = _V.costed_or_seed(acct, 2)
     if not items:
-        return None, "no stock item with a cost and its accounts that can be issued"
+        return None, why
     c = _V.load("_stock_common")
     return c.entry(acct, "OU", [c.line(item, item["take"]) for item in items])
