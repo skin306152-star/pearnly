@@ -69,6 +69,7 @@ places = [
   "apps/pearnly_core/pearnly_core/assistant/webhook.py::_local",
   "apps/pearnly_core/pearnly_core/cc_desktop/jobs.py::_heads",
   "apps/pearnly_core/pearnly_core/cc_desktop/jobs.py::_first_book",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/masters.py::_apart_already",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/masters.py::_given_way",
   "apps/pearnly_cowork/pearnly_cowork/assistant/pending_api.py::_continue_group",
   "apps/pearnly_cowork/pearnly_cowork/companion/queue_heads.py::",

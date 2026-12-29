@@ -28,8 +28,25 @@ KEPT = 5
 GONE = "names_gone"    # 同一个样子：编码从这本里消失以前用的名称。之后编码给了另一件，这些名称不算「改过名」，只说明编码曾是它的
 GONE_CODES = 5000      # 每张表最多记这么多个消失的编码，超出删最早的
 TABLES = ("products", "customers", "suppliers", "warehouses", "departments", "stock_units")
-AWAY = "away:"         # 换本时停用的（让出编码的、这本里没有的）在 ``express_claimed_from`` 上记 ``away:<原来那本的账套键>``：同写入前认领来的分得开
+AWAY = "away:"         # 换本时停用的（让出编码的、这本里没有的）在 ``express_claimed_from`` 上记 ``away:<原来那本的账套键>``：同写入前认领来的分得开。让出编码的
+                       # 后面再带原来的编码（``|<编码>``，:func:`gave_away`）：换回去照它认回，同名的几件也分得开
 UNKNOWN = "-"          # 说不清是哪本（那本已不在名单里）
+
+
+def with_code(book_key, code) -> str:
+    """没挂编码的物料记它在哪一本、那本里是什么编码（:func:`left_with` 读）。"""
+    return f"{book_key}|{code}"[:140] if book_key and code else str(book_key or "")
+
+
+def gave_away(book_key, code) -> str:
+    return AWAY + with_code(book_key, code)
+
+
+def left_with(claimed_from) -> tuple:
+    """``express_claimed_from`` → ``(哪一本, 那本里的编码)``：换本留下的（:data:`AWAY`）与写入前认领来的都认，没记编码的第二个是空。"""
+    text = str(claimed_from or "")
+    book_key, _sep, code = (text[len(AWAY):] if text.startswith(AWAY) else text).partition("|")
+    return book_key, code
 
 
 def _names(data, table) -> dict:
@@ -140,7 +157,7 @@ class Landing:
     def foreign(self, table, code, name, raw, claimed_from="") -> bool:
         """名称对不上时：编码是别的那本的，不能当凭据。"""
         away = self._away(claimed_from)
-        if not self.active and not away or claimed_from and claimed_from in (self.book_key, AWAY + self.book_key) or self._called(self.data, table, code, name):
+        if not self.active and not away or self.book_key and self.book_key in (claimed_from, left_with(claimed_from)[0]) or self._called(self.data, table, code, name):
             return False
         here = contracts.display_name((raw or {}).get("prename"), (raw or {}).get("name"))
         source = next((found for _key, found in self.others() if self._explains(found, table, code, name)), None)
@@ -194,6 +211,18 @@ class Landing:
             return {}
         return {"express_claimed_from": AWAY + self.source(table, str(row.get("express_code") or ""), name)}
 
+    def returning(self, rows, code, name, barcode="", unit="") -> str | None:
+        """这本里的这一行，是不是记着在这本里就是这个编码的那件（以前从这本让出编码的、写进这本时认领的；``rows``：``{(原编码): [(档名, 名称, 条码, 库存单位)]}``，旧的在前）：编码、名称（或这本以前叫过的
+        名称）、库存单位都对得上才是。"""
+        raw = {"name": name, "barcode": barcode}
+        return next((key for key, title, scanned, base in rows.get(code) or ()
+                     if (book_codes.same_item(title, scanned, raw) or self._called(self.data, "products", code, title)) and Pool._same_unit(base, unit)), None)
+
+    def left_here(self, claimed_from) -> str:
+        """没挂编码的这条记着在这本里（或说不清是哪本）的编码；没有回空。"""
+        book_key, code = left_with(claimed_from)
+        return code if book_key in (self.book_key, UNKNOWN) else ""
+
     def both_main(self, code, name) -> bool:
         return book_codes.both_main([found for _key, found in self.others()], self.data, code, name)
 
@@ -223,4 +252,4 @@ class Pool:
         return not one or not other or book_questions.same_unit(one, other)
 
 
-__all__ = ["AWAY", "GONE", "GONE_CODES", "KEPT", "Landing", "Pool", "UNKNOWN", "WAS", "last_landed", "note_landed", "note_other_ledger", "note_renames"]
+__all__ = ["AWAY", "GONE", "GONE_CODES", "KEPT", "Landing", "Pool", "UNKNOWN", "WAS", "gave_away", "last_landed", "left_with", "note_landed", "note_other_ledger", "note_renames", "with_code"]

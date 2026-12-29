@@ -104,7 +104,7 @@ class Switch(base.MasterSync):
                 self.read(self.new, [item("PN00090", WRENCH), *rows])
                 self.land(self.new)
                 kept = [row for row in self.table.values() if row["product_name"] == FILE and row.get("express_claimed_from")]
-                self.assertEqual([(row["express_code"], row["express_claimed_from"], row["is_active"]) for row in kept], [(None, "away:" + self.old, 0)])
+                self.assertEqual([(row["express_code"], row["express_claimed_from"], row["is_active"]) for row in kept], [(None, f"away:{self.old}|PN00090", 0)])
         self.table.clear()
         before = self.first()
         self.read(self.new, [item("PN00090", WRENCH), item("PN00095", "ตะไบ (ใหม่)", barcode="885001")])
@@ -217,7 +217,7 @@ class Switch(base.MasterSync):
         values = {"product_name": FILE, "express_code": "PN00090", "express_company": CO, "ledger": "express", "is_active": 1}
         self.assertEqual(self.sync._claim_locked("ERP Product", CO, {"key": self.old, "label": "T9"}, values, "PN00090"), before[FILE]["name"])
         kept = self.table[before[FILE]["name"]]
-        self.assertEqual((kept["is_active"], kept["express_claimed_from"], len(self.table)), (1, self.old, 3))
+        self.assertEqual((kept["is_active"], kept["express_claimed_from"], len(self.table)), (1, f"{self.old}|PN00090", 3))
 
     def test_a_code_met_only_after_the_old_book_left_the_list_is_still_told_apart(self):
         """审查：换本时锯子（PN00091）在新本里没有，停用、编码还留着；旧本随后从名单撤掉，新本才新增 PN00091，是另一件。不改写锯子。"""
@@ -303,7 +303,7 @@ class Switch(base.MasterSync):
         self.read(self.new, [item("PN00090", WRENCH)])
         self.land(self.new)
         now = self.by_name()
-        self.assertEqual((now[FILE]["name"], now[FILE]["express_claimed_from"], now[WRENCH]["express_code"]), (before[FILE]["name"], "away:" + self.old, "PN00090"))
+        self.assertEqual((now[FILE]["name"], now[FILE]["express_claimed_from"], now[WRENCH]["express_code"]), (before[FILE]["name"], f"away:{self.old}|PN00090", "PN00090"))
         self.table["MINE"] = {"name": "MINE", "product_name": "ลวดเชื่อม ERP", "express_code": "PN00200", "express_company": CO, "is_active": 1, "ledger": "express"}
         self.read(self.new, [item("PN00090", WRENCH), item("PN00200", "ลวดเชื่อม 2.6")])
         self.land(self.new, "ชื่อเล่มใหม่")
@@ -399,6 +399,58 @@ class Switch(base.MasterSync):
         self.assertEqual([landing.left_behind({"is_active": active, "express_book": label}) for active, label in ((1, "อื่น"), (0, "อื่น"), (0, "T9"), (0, None))],
                          ["", "away:-", "", ""])
 
+    def test_items_of_the_same_name_do_not_pile_up_going_back_and_forth(self):
+        """integ 退版演练带出：一本里两件同名、编码又都和另一本撞上的，换回来照原来的编码各认各的，不一次次另建。几家公司的站点、只有一家的都一样；
+        人改过的 ERP 物料编号不动。退版再上来留下两条一样的，认最早那条。"""
+        for others in ((), ("CO-2",)):
+            with self.subTest(others=others):
+                self.setUp()
+                for name in (CO, *others):
+                    fake.STATE.db.table("ERP Company").setdefault(name, {"name": name})["is_active"] = 1
+                self.read(self.old, [item("P1", FILE), item("P2", FILE)])
+                self.read(self.new, [item("P1", WRENCH), item("P2", SAW)])
+                self.land(self.old)
+                before = {row["express_code"]: name for name, row in self.table.items()}
+                self.table[before["P2"]]["code"] = "คนตั้งเอง"
+                for _round in range(3):
+                    self.land(self.new)
+                    self.assertEqual({self.table[name]["express_claimed_from"] for name in before.values()}, {f"away:{self.old}|P1", f"away:{self.old}|P2"})
+                    self.land(self.old)
+                    self.assertEqual({row["express_code"]: name for name, row in self.table.items() if row["is_active"]}, before)
+                    self.assertEqual((len(self.table), self.table[before["P1"]]["code"], self.table[before["P2"]]["code"]), (4, "P1", "คนตั้งเอง"))
+                self.land(self.new)
+                self.table["ZZ"] = {**self.table[before["P1"]], "name": "ZZ", "creation": self.table[before["P2"]]["creation"].replace(year=2030)}
+                values = {"product_name": FILE, "express_code": "P2", "express_company": CO, "ledger": "express", "is_active": 1}
+                self.assertEqual(self.sync._claim_locked("ERP Product", CO, {"key": self.old, "label": "T9"}, values, "P2"), before["P2"])   # 同名的认编码对的那件
+                self.land(self.old)
+                self.assertEqual((self.table[before["P1"]]["express_code"], self.table["ZZ"]["is_active"], len(self.table)), ("P1", 0, 5))
+
+    def test_warehouses_and_departments_of_the_same_name_do_not_pile_up(self):
+        rows = lambda *names: [{"code": f"0{n}", "name": name} for n, name in enumerate(names, start=1)]  # noqa: E731
+        self.read(self.old, warehouses=rows("ก", "ก"), departments=rows("ก", "ก"))
+        self.read(self.new, warehouses=rows("ข", "ค"), departments=rows("ข", "ค"))
+        for _round in range(3):
+            self.land(self.old)
+            for doctype in ("ERP Warehouse", "ERP Department"):
+                self.assertEqual(sorted(row["express_code"] for row in fake.STATE.db.table(doctype).values() if row["is_active"]), ["01", "02"])
+            self.land(self.new)
+        self.assertEqual([len(fake.STATE.db.table(doctype)) for doctype in ("ERP Warehouse", "ERP Department")], [4, 4])
+
+    def test_an_item_renamed_in_its_own_book_while_away_is_still_recognised(self):
+        """TK01 让出编码以后，旧本里改了名：换回去照编码与以前的名称认回，名称跟着改；编码在旧本里给了另一件的不认。"""
+        fake.STATE.db.table("ERP Company")["CO-2"] = {"name": "CO-2", "is_active": 1}
+        fake.STATE.db.table("ERP Company")[CO]["is_active"] = 1
+        self.read(self.old, [item("PN00090", FILE), item("PN00091", SAW)])
+        self.land(self.old)
+        file, saw = (self.by_name()[name]["name"] for name in (FILE, SAW))
+        self.read(self.new, [item("PN00090", WRENCH), item("PN00091", "อื่น")])
+        self.land(self.new)
+        self.read(self.old, [item("PN00090", "ตะไบ ใหม่")])
+        self.read(self.old, [item("PN00090", "ตะไบ ใหม่"), item("PN00091", "ของคนละชิ้น")])
+        self.land(self.old)
+        now = self.by_name()
+        self.assertEqual((now["ตะไบ ใหม่"]["name"], now[SAW]["name"], now[SAW]["is_active"], now["ของคนละชิ้น"]["name"] == saw), (file, saw, 0, False))
+
     def test_the_names_of_deleted_codes_do_not_grow_without_end(self):
         from pearnly_erp_portal.express import book_switch
 
@@ -458,7 +510,7 @@ class Switch(base.MasterSync):
         self.read(self.new, [item("PN00090", WRENCH)])
         self.land(self.new, "T9-70")
         now = self.by_name()
-        self.assertEqual((now[FILE]["name"], now[FILE]["express_code"], now[FILE]["express_claimed_from"]), (before[FILE]["name"], None, "away:-"))
+        self.assertEqual((now[FILE]["name"], now[FILE]["express_code"], now[FILE]["express_claimed_from"]), (before[FILE]["name"], None, "away:-|PN00090"))
 
     def test_parties_without_a_tax_id_warehouses_and_departments_follow_the_same_rule(self):
         tax = base.SUPPLIER

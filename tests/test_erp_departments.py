@@ -117,7 +117,8 @@ class SyncTests(unittest.TestCase):
                           "_retire": lambda doctype, names, current=None: sum(
                               upsert(doctype, name, {"is_active": 0}, (current or {}).get(name)) for name in names)}
         self.namespace["WAREHOUSE"] = "ERP Warehouse"
-        function(ERP / "express/masters.py", "_give_way", self.namespace)   # 换现用账套让出编码那一步（D-260），没换过的什么都不做
+        for step in ("_give_way", "_add_named", "_next_named"):
+            function(ERP / "express/masters.py", step, self.namespace)   # 换现用账套让出编码那一步（D-260），没换过的什么都不做
         self.sync = function(ERP / "express/masters.py", "_departments", self.namespace)
 
     def row(self, name):
