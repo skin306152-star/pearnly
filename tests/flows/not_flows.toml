@@ -417,6 +417,10 @@ file = "frontend/assistant/src/components/remote/mouse.ts"
 reason = "电脑上用鼠标控制远程画面：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验（docs/work/2026-12-27-cc-remote-评估.md 第 29 节）"
 
 [[file]]
+file = "frontend/assistant/src/components/remote/edge-bar.ts"
+reason = "全屏看远程画面时顶边的工具栏什么时候出来、收起（时机另由 tests/test_assistant_ui.py 离线守住）：要真的中转与电脑上的被控组件、再进全屏才走得到，回归实验室没有。真 Windows 另有实机清单（docs/work/2026-12-29-remote-full-screen-bar.md）"
+
+[[file]]
 file = "frontend/assistant/src/components/remote/tool-button.tsx"
 reason = "远程画面工具栏的按钮：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验（docs/work/2026-12-27-cc-remote-评估.md 第 29 节）"
 
