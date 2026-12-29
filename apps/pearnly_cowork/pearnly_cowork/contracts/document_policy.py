@@ -161,9 +161,9 @@ def current_book_year_value(group_key: Any, book: Any) -> str:
     return f"{f'{parts[1]}:{parts[2]}' if len(parts) == 3 else ''}|{str(book or '').strip()}"
 
 
-def current_book_years(policy: Mapping[str, str], company: Any, branch: Any, connection: Any) -> list:
+def current_book_years(policy: Mapping[str, str], company: Any, branch: Any, connection: Any, day: str) -> list:
     """这家公司、这个分店在这条连接上（``connection`` 给 None 是各条连接）各年度选过的账套 ``[(年度起始日, 规范账套键)]``。有一边没报分店号的也算（旧年度的账套常没有）；
-    同一条连接、同一年另有这个分店自己的，用自己的。"""
+    同一条连接上另有这个分店自己的、管着 ``day``（或上一年这一天），没有分店号的那条就不看。"""
     prefix, branch, found = f"{CURRENT_BOOK_YEAR}|{str(company or '').strip()}|", str(branch or "").strip(), []
     for key, value in (policy or {}).items():
         parts = key[len(prefix):].split("|") if company and isinstance(key, str) and key.startswith(prefix) else ()
@@ -171,23 +171,24 @@ def current_book_years(policy: Mapping[str, str], company: Any, branch: Any, con
             found.append((*parts, value.partition("|")[2]))
     mine = [(at, year) for number, at, year, _book in found if branch and number]
     return [(year, book) for number, at, year, book in found
-            if number or not any(at == there and _overlap(year, start) for there, start in mine)]
+            if number or not any(at == there and _covers(year, on) and _covers(start, on) for there, start in mine
+                                 for on in (str(day)[:10], f"{int(str(day)[:4]) - 1}{str(day)[4:10]}"))]
 
 
-def _overlap(one: str, other: str) -> bool:
-    """两个年度起始日的那一年有没有重叠。"""
-    early, late = sorted((one, other))
-    return late < f"{int(early[:4]) + 1}{early[4:]}"
+def _covers(start: str, day: str) -> bool:
+    """从 ``start`` 起的那一年管不管 ``day``。"""
+    return start <= day < f"{int(start[:4]) + 1}{start[4:]}"
 
 
-def current_book_year_rivals(policy: Mapping[str, str], company: Any, branch: Any, connection: Any, day: str) -> list:
+def current_book_year_rivals(policy: Mapping[str, str], company: Any, branch: Any, connection: Any, day: str, books: Iterable[Any]) -> list:
     """这家公司、这个分店在这条连接上管着 ``day`` 的年度键（起始日不同的都算；这次没有分店号的，各分店的都算）：重新选过时它们都作废，
-    只留新答的那一项。原来那项没有分店号、这次有的不作废：它可能说的是别的分店，这个分店有自己的就不看它（:func:`current_book_years`）。"""
-    prefix, branch, found = f"{CURRENT_BOOK_YEAR}|{str(company or '').strip()}|", str(branch or "").strip(), []
-    for key in policy or {}:
+    只留新答的那一项。原来那项没有分店号、这次有的：选的就在这次的候选 ``books`` 里，说的是同一个分店，作废；
+    不在的留着，它可能说的是别的分店，这个分店有自己的就不看它（:func:`current_book_years`）。"""
+    prefix, branch, found, here = f"{CURRENT_BOOK_YEAR}|{str(company or '').strip()}|", str(branch or "").strip(), [], set(books or ())
+    for key, value in (policy or {}).items():
         parts = key[len(prefix):].split("|") if isinstance(key, str) and key.startswith(prefix) else ()
-        if (len(parts) == 3 and parts[1] == str(connection or "") and (not branch or parts[0] == branch)
-                and parts[2] <= str(day)[:10] < f"{int(parts[2][:4]) + 1}{parts[2][4:]}"):
+        if (len(parts) == 3 and parts[1] == str(connection or "") and _covers(parts[2], str(day)[:10])
+                and (not branch or parts[0] == branch or not parts[0] and value.partition("|")[2] in here)):
             found.append(key)
     return found
 

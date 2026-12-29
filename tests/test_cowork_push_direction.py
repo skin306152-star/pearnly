@@ -6,6 +6,7 @@
 票面本方税号、本方分店与所选账套不同不再拦（用户 2026-11-04：Express 不按它们拦，直写与代录同步）。
 """
 from pathlib import Path
+import ast
 import copy
 import dataclasses
 import pathlib
@@ -25,6 +26,8 @@ CORE = {"pearnly_core": types.ModuleType("pearnly_core"),
         "pearnly_core.tax_documents.amounts": amounts}
 push_contract = _load("push_contract_direction", Path(__file__).resolve().parents[1] / "apps/pearnly_core/pearnly_core/express_rules/contracts/push.py", CORE)
 account_match = _load("account_match_direction", Path(__file__).resolve().parents[1] / "apps/pearnly_core/pearnly_core/express_rules/targets/account_match.py", CORE)
+
+request_contracts = _load("request_contracts_direction", ROOT / "apps/pearnly_core/pearnly_core/cc_desktop/wire/request_contracts.py", {})
 
 BOOK = r"c:\pearnlyexpress\70exp\t9sincer"
 BOOK_TAX, FIRM, OTHER = "0105551234567", "0107536000188", "0105559999996"  # 账套 / 事务所工作空间 / 别家（校验位都对）
@@ -356,11 +359,13 @@ class FrozenTarget(unittest.TestCase):
     v2 的 ``basis_hash``、写者锁 v2 并存；「仍然推送」写进载荷在算 ``basis_hash`` 之前；``decided_by`` 不进载荷。10-17 再并入
     外壳：用上的公司规则 ``company_rules`` 同样只进这一份冻结目标。"""
 
-    def prepare(self, decided_by=None, confirm_duplicate=False, company_rules=None, reported_config=None, replays=None, catalog=None, items=None, **more):
+    def prepare(self, decided_by=None, confirm_duplicate=False, company_rules=None, reported_config=None, replays=None, catalog=None, items=None, saved=None, **more):
         service, _seen, _ = wired(courier(buyer_name="ซินเซียร์ไอซ์", buyer_tax=BOOK_TAX, **({"items": items} if items else {})))
         if catalog is not None:
             service.connections.catalog_full = lambda *a: catalog == "full"
-            service.connections.ensure_account_masters = lambda *a, **k: {"state": "ready", **({"catalog_state": catalog} if catalog else {})}
+            service.resolve_posting_kind = lambda kind, value: kind
+            service.frappe.db.commit = lambda: saved.append("commit") if saved is not None else None
+            service.connections.ensure_account_masters = lambda *a, **k: {"state": "ready", "requested": True, **({"catalog_state": catalog} if catalog else {})}
         reserved, hashed = [], []
         decision = {"needed": [], "applied": {}, **({"decided_by": decided_by} if decided_by else {}),
                     **({"company_rules": company_rules} if company_rules else {})}
@@ -417,6 +422,11 @@ class FrozenTarget(unittest.TestCase):
             with self.assertRaises(Exception) as raised:
                 self.prepare(catalog="reading", items=counted, unattended=unattended)
             self.assertIn("cowork.masters.reading", str(raised.exception))
+        saved = []
+        whole = [{key: value for key, value in counted[0].items() if key != "posting_kind"}]
+        with self.assertRaises(Exception):   # 整批按库存的也等；读取的请求先提交，不随抛错回滚
+            self.prepare(catalog="reading", items=whole, posting_kind="stock", saved=saved)
+        self.assertEqual(saved, ["commit"])
         with self.assertRaises(Exception) as raised:
             self.prepare(catalog="failed", items=counted)
         self.assertIn("cowork.masters.failed", str(raised.exception))
@@ -426,6 +436,15 @@ class FrozenTarget(unittest.TestCase):
             with self.subTest(catalog=catalog):
                 self.assertEqual(self.prepare(catalog=catalog)[0]["frozen_target"].get("catalog_judged"), judged)
         self.assertTrue(self.prepare(catalog="offline", unattended=True)[0]["frozen_target"]["catalog_judged"])   # 没人在场：照写不停，不再核
+
+    def test_the_list_counts_as_complete_only_by_the_version_that_read_it(self):
+        path = ROOT / "apps/pearnly_cowork/pearnly_cowork/connections/service.py"
+        node = next(item for item in ast.parse(path.read_text(encoding="utf-8")).body if getattr(item, "name", "") == "catalog_full")
+        for version, full in (("1.12.78", True), ("1.13.0", True), ("1.12.49", False), ("partial:1.12.78", False), ("", False)):
+            space = {"refresh_leases": request_contracts, "normalize_express_account_key": lambda key: key,
+                     "pool": types.SimpleNamespace(facts=lambda *a, _v=version: {"_catalog_version": _v})}
+            exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), "exec"), space)
+            self.assertIs(bool(space["catalog_full"]("C1", BOOK)), full, version)
 
     def test_only_a_ticket_with_printed_units_waits_when_the_list_cannot_be_read(self):
         service, _seen, _ = wired(courier(buyer_name="ซินเซียร์ไอซ์", buyer_tax=BOOK_TAX))

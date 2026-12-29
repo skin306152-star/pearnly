@@ -1515,6 +1515,9 @@ class Ledger(unittest.TestCase):
         self.assertEqual(gate({**new, "_catalog_version": "partial:1.12.78"}, state={"catalog_state": "failed"})[0], {"manual": "cowork.masters.failed"})
         for state in ("reading", "offline"):                                                      # 主档从没读到过
             self.assertEqual(gate({}, state={"present": False, "state": state})[0]["reason"], "waiting_masters")
+        created = {"code": "", "name": "Brand new", "qty": "1.00", "unit": "ถัง", "item_mode": "stock_item"}
+        self.assertEqual(gate(new, payload={"direction": "purchase", "items": [created]}), (None, []))    # 新物料的单位题不在领单时拦
+        self.assertEqual(gate(old, payload={**payload, "items": [{**line, "unit_code": "ชน"}]}), (None, []))  # 人选过单位的不用核
         for more in ({"version": "1.12.49"}, {"version": ""}, {"target": {**express, "catalog_judged": True}},
                      {"target": {**express, "automation": {"class": "A"}}}, {"target": {"adapter": "mrerp"}},
                      {"payload": {**payload, "items": [{**line, "factor": "0.0833"}]}}, {"payload": {**payload, "items": [{**line, "unit": ""}]}},
@@ -1859,7 +1862,7 @@ class Ledger(unittest.TestCase):
         adapter = self.ledger.trusted_adapter_context("CONN", "companion:x", 0, device=A, version=version)
         with mock.patch.multiple(self.ledger, _dispatch_context=mock.Mock(return_value=self.loaded), _dispatch_target=mock.Mock(return_value=()),
                                  _locks=mock.Mock(return_value=[lock]), _record=mock.Mock(return_value=row), _dispatch_record=mock.Mock(),
-                                 redeliverable=mock.Mock(return_value=True), _current=mock.Mock(return_value=Record(status="unknown")),
+                                 redeliverable=mock.Mock(return_value=True), _current=mock.Mock(return_value=Record(status="unknown", started_at=getattr(self, "started", None))),
                                  _new=lambda doctype, name, **v: Record(name=name, **v), project=lambda r: dict(r), _save_record=mock.Mock()):
             return self.ledger.lease("CWP-1", context=self.context, adapter=adapter, redeliver=redeliver)
 
@@ -1883,15 +1886,18 @@ class Ledger(unittest.TestCase):
 
     def test_an_unknown_write_sent_back_or_a_new_one_asks_for_the_units_with_the_version_of_the_computer(self):
         """D-235：重发的也核票面单位。要等目录就等着，仍是结果不明；认不出单位的不重发、改问人写没写进去，不当成没写过的让人再推。"""
-        for held, status in (("waiting_masters", "manual"), ("waiting_masters", "leased"), ("choice_needed:unit", "manual"), ("cowork.masters.failed", "leased")):
-            with self.subTest(held=held, status=status):
+        for held, status, minutes, waits in (("waiting_masters", "manual", 90, True), ("waiting_masters", "leased", 90, True),
+                                             ("choice_needed:unit", "manual", 5, False), ("cowork.masters.failed", "manual", 5, True),
+                                             ("cowork.masters.failed", "leased", 31, False)):   # 读不到的最多等半小时
+            with self.subTest(held=held, status=status, minutes=minutes):
+                self.started = self.ledger.now_utc() - timedelta(minutes=minutes)
                 row, lock = self._unknown("CWP-1", status=status)
                 lock.holder_fence = 1
                 gate = mock.Mock(return_value=held)
                 with mock.patch.object(self.ledger, "_catalog_gate", gate):
-                    if held == "waiting_masters":
+                    if waits:
                         got = self._again(row, lock, version="1.12.78")
-                        self.assertEqual((got["leased"], got["reason"]), (False, held))
+                        self.assertEqual((got["leased"], got["reason"]), (False, "waiting_masters"))
                     else:
                         with self.assertRaises(self.ledger.DispatchRejected):
                             self._again(row, lock, version="1.12.78")

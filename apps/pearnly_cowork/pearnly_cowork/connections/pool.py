@@ -1119,6 +1119,9 @@ def add_new_masters(connection, account_key, new, root=None):
             body["reported_" + side] = merged
     if not added:
         return {"state": "unchanged"}
+    if any(row.get("kind") == "stock" and not row.get("unit") for row in body["reported_products"][-added.get("products", 0):] if added.get("products")):
+        # 旧版的回执不带新物料的单位：这份目录又判不了单位了，用到时请新版重读（12-29 D-235）
+        body[NOTES] = {key: value for key, value in (body.get(NOTES) or {}).items() if key != CATALOG_VERSION}
     record.body = model.dumps(body)
     record.body_bytes = len(record.body.encode())
     access.write(record)

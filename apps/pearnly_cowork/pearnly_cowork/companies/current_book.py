@@ -197,7 +197,7 @@ def chosen_for(workspace, company_identity, day, books, listed) -> tuple:
         return "", "", False
     stored, following = policy(workspace), _part(books[0], day) == account_match.NEXT
     # 先看这条连接上选的，没有再看别的连接上的（选的人用不了这条连接时只记得到他那边）；这一年的都没有，才看上一年的
-    found = [policy_rules.current_book_years(stored, company_identity, _branch_of(books), connection)
+    found = [policy_rules.current_book_years(stored, company_identity, _branch_of(books), connection, day)
              for connection in (books[0].get("connection"), None)]
     around = [account_match.years_around(years, day) for years in found]
     for years in [years for years, (own, _before) in zip(found, around) if own] + [
@@ -229,7 +229,7 @@ def answer(workspace, company_identity, day, books, key, listed, every=()) -> di
                                                                  for name, at, found in _groups(company_identity, every) if name == group]
         years = [year for year in dict.fromkeys(years) if year]
         drop = {rival for connection in {year.rsplit("|", 2)[1] for year in years}   # 只作废这次一起记的那几条连接上的旧项
-                for rival in policy_rules.current_book_year_rivals(stored, company_identity, _branch_of(books), connection, day)}
+                for rival in policy_rules.current_book_year_rivals(stored, company_identity, _branch_of(books), connection, day, keys_of(books))}
         return {"workspace": workspace, "key": group, "value": key, "seen": seen_of(books), "years": years, "drop": sorted(drop - set(years))}
     if len(books) != 1:
         return None
@@ -239,7 +239,7 @@ def answer(workspace, company_identity, day, books, key, listed, every=()) -> di
     value = policy_rules.current_book_year_value("", key)
     if not year or not gone and stored.get(year) != value:
         return None
-    drop = policy_rules.current_book_year_rivals(stored, company_identity, _branch_of(books), connection, day)
+    drop = policy_rules.current_book_year_rivals(stored, company_identity, _branch_of(books), connection, day, keys_of(books))
     return {"workspace": workspace, "key": year, "value": key, "seen": "", "stored": value, "drop": [rival for rival in drop if rival != year]}
 
 

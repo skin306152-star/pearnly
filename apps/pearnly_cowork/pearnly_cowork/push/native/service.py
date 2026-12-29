@@ -802,11 +802,11 @@ def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
             elif any(lock.holder and lock.holder != row.name for lock in locks) or _older_writer(row, target):
                 return {'leased': False, 'reason': 'waiting_lock', 'record': project(row)}
             held = _catalog_gate(row, target, context, payload, getattr(adapter, 'version', ''))
-            if held == CATALOG_WAIT:
-                return {'leased': False, 'reason': held, 'record': project(row)}
+            previous = _current(ATTEMPT, row.active_attempt)
+            if held == CATALOG_WAIT or held == CATALOG_FAILED and now_utc(now) - previous.started_at < CATALOG_RETRY:
+                return {'leased': False, 'reason': CATALOG_WAIT, 'record': project(row)}  # 一时读不到：过一阵再读，读到了照常重发
             if held:  # 上一次可能已写进去，不能改成要人选单位再推一次：不重发，改问人写没写进去（D-228、D-235）
                 raise DispatchRejected('push.native_target_changed')
-            previous = _current(ATTEMPT, row.active_attempt)
             if previous.status == 'leased':
                 previous.status = 'unknown'
                 persist(previous)
@@ -861,6 +861,8 @@ MASTERS_UNREAD = 'masters_unread'
 CATALOG_JUDGED = 'catalog_judged'   # 冻结目标里：准备时物料目录是带全的那几版 CC 报的，单位题判过了（12-29 D-235）
 CHOICE_UNIT = 'choice_needed:unit'
 CATALOG_WAIT = 'waiting_masters'
+CATALOG_FAILED = 'cowork.masters.failed'
+CATALOG_RETRY = timedelta(minutes=30)   # 结果不明的重发时目录读不到，从上次领单起最多等这么久，再改问人
 
 
 def _catalog_gate(row, target, context, payload, version) -> str:
@@ -879,7 +881,7 @@ def _catalog_gate(row, target, context, payload, version) -> str:
     if not request_contracts.full_catalog(found.get('_catalog_version')):
         masters = _read_masters(row, context)
         state = masters.get('catalog_state') or (masters.get('state') if masters.get('present') is False else '')
-        return CATALOG_WAIT if state in MASTERS_WAITING else 'cowork.masters.failed' if state == 'failed' else ''
+        return CATALOG_WAIT if state in MASTERS_WAITING else CATALOG_FAILED if state == 'failed' else ''
     facts = book_questions.facts_of_catalog(account_pool.masters(found))
     asked = book_questions.unit_questions(facts, lines, payload.get('direction')) if facts else ()
     return CHOICE_UNIT if any(not question['new'] for question in asked) else ''
