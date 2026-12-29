@@ -456,6 +456,8 @@ def acknowledge(context, body):
             line_modes=request['line_modes'], meta=request['meta'])
         if not result.get('replayed') and not result.get('kept_unknown'):  # 结果不明的还没有结论：同租约过期，不收尾
             _after_ack(row, delivery, request, result)
+        elif result.get('kept_unknown'):
+            _other_folder(row, delivery, request)
         return _value(queue_contracts.ack_response, result)
 
 
@@ -495,7 +497,14 @@ def _after_ack(row, delivery, request, result):
     key = normalize_express_account_key(row.account_key)
     if result.get('status') == 'success':
         account_pool.note_written(row.connection, key, device, ledger.now_utc())
-    elif (result.get('status') == 'pending'
-          and error_code(request.get('error')) == queue_contracts.ERR_ACCOUNT_UID_MISMATCH):
-        if account_pool.mark_stale(row.connection, device, key):
-            credentials.request_full_report(delivery.credential_id)
+    elif result.get('status') == 'pending':
+        _other_folder(row, delivery, request)
+
+
+def _other_folder(row, delivery, request):
+    """写前核文件号对不上：这台电脑对这份账套的可达行标 stale、要它整份重报（结果不明仍归它的也标，不然一直重发给它，D-228）。"""
+    if error_code(request.get('error')) != queue_contracts.ERR_ACCOUNT_UID_MISMATCH:
+        return
+    device = credentials.device_of(delivery.credential_id) or delivery.credential_id
+    if account_pool.mark_stale(row.connection, device, normalize_express_account_key(row.account_key)):
+        credentials.request_full_report(delivery.credential_id)

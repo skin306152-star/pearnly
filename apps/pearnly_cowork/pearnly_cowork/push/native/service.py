@@ -821,7 +821,7 @@ def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
         timestamp = now_utc(now)
         token = secrets.token_urlsafe(32)
         fence = int(row.fence or 0) + 1
-        attempt_name = 'CWPA-' + digest([row.name, fence])[:48]
+        attempt_name = _attempt_name(row.name, fence)
         attempt = _new(ATTEMPT, attempt_name, push_record=row.name, workspace=row.workspace,
             client=row.client or '', connection=row.connection, fence=fence, owner_id=adapter.owner,
             token_digest=hashlib.sha256(token.encode()).hexdigest(), binding_generation=row.binding_generation,
@@ -1206,7 +1206,8 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         # 直写说「账套里可能已经有这张」（A14，12-27，``meta.maybe_written``）：同代录那种收法——电脑按「等账套」回的（上次的写入程序
         # 还在跑）歇着不计次，回要人处理的（撤不了、认不清）每次计一次；都只回原电脑
         direct = common.direct_maybe_written(success, meta)
-        if direct or common.operator_maybe_written(success, meta):
+        if direct or common.operator_maybe_written(success, meta) or (
+                ack_rules.unchecked(success, transition.stage, error) and _sent_back(row, attempt)):
             # 代录录到一半断了（12-22）：同租约过期（:func:`recover_expired`）——结果不明，只重发给原电脑
             if attempt.status == 'leased':
                 # 直写：留下上次的单号与原因（净化后的回执不带这一栏），人核对时查得到
@@ -1264,6 +1265,16 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         if checked == written_check.MISMATCH and isinstance(target.get('automation'), dict):
             _automation_mismatch(row, target)
         return {**_wire(row), 'replayed': False}
+
+
+def _sent_back(row, attempt) -> bool:
+    """这一次是结果不明重发给原电脑的（上一次领单至今没有结论）：它没核就回的（`ack_rules.unchecked`）不当没写进去（D-228）。"""
+    fence = int(attempt.fence or 0)
+    return fence > 1 and frappe.db.get_value(ATTEMPT, _attempt_name(row.name, fence - 1), 'status') == 'unknown'
+
+
+def _attempt_name(record, fence) -> str:
+    return 'CWPA-' + digest([record, fence])[:48]
 
 
 def _wire(row):

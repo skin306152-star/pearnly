@@ -44,6 +44,7 @@ OUTDATED = "payload_version_outdated"
 NOT_ENTERED = "express.confirmed_not_entered"  # 结果不明、人核对后说没有入账（:func:`resolve`）：这件了结，不再派给任何电脑
 ASKED = NOT_ENTERED  # 改问人了（:func:`ask_person`）时记的「要撤」：不再交给电脑；它迟到的回执说没写进去就照「没有入账」了结，不排回去
 ANSWERED = "answered"  # ``stage``：结论是人核对后记下的（:func:`resolve`）
+AGAIN = "again"        # ``stage``：结果不明重派回原电脑的那一次又丢了（:func:`_pin_lost`）
 ASKING = "asking"      # ``stage``：还排着等原电脑核、那台此刻核不了，已经告诉产品改成问人（:func:`sweep`）
 
 
@@ -482,7 +483,7 @@ def _pin_lost(doc):
     :func:`acknowledge`，同一套）。"""
     attempt = int(doc.attempt or 0) + 1
     values = {"lease_device": None, "lease_expires_at": None, "writing_key": None, "attempt": attempt,
-              "route_device": doc.lease_device, "reason": LOST, "stage": ""}
+              "route_device": doc.lease_device, "reason": LOST, "stage": AGAIN if doc.reason == LOST else ""}
     # 写着时要撤的（:func:`request_cancel`）不再派：结果不明转人工（可能已写进去，不能当撤了，也不再写一次）
     values["status"] = "manual" if attempt >= ack_rules.MAX_ATTEMPTS or doc.cancel_requested else "queued"
     doc.update(values)
@@ -580,7 +581,8 @@ def _redeliver(context, moment):
             documents.persist(doc)
             products.job_changed(view(doc.as_dict()))  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
             continue
-        doc.update({"attempt": attempt, "fence": int(doc.fence or 0) + 1,
+        # 上一次写没写进去不知道：原因同收回的一样记结果不明，这一次它没核就回的（`ack_rules.unchecked`）不当没写进去（D-228）
+        doc.update({"attempt": attempt, "fence": int(doc.fence or 0) + 1, "reason": LOST,
                     "lease_expires_at": moment + timedelta(seconds=ack_rules.LEASE_SECONDS)})
         documents.persist(doc)
         products.job_changed(view(doc.as_dict()))  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
@@ -873,6 +875,12 @@ def _meta_json(meta) -> str:
     return text[:META_JSON_LIMIT]
 
 
+def _lost_once(doc) -> bool:
+    """已收回、总共只丢过一次的：迟到的回执说的就是丢的那一次，它说没写进去就是没写进去。领着的（重派回来的）、丢过不止一次的、交回去
+    重试过的、已经改问人的都不算——分不出它说的是哪一次。"""
+    return doc.status != "leased" and int(doc.attempt or 0) == 1 and not doc.stage
+
+
 def _late_partial(doc, request, success) -> bool:
     """代录 held（11-14）：这件按「未完成 + 半截单号」收过回执，人在 Express 里答完框、单存完后，同一台电脑用同一件补报「已写入
     + 那个单号」。只收这一种（``common.late_partial_success``）。"""
@@ -915,7 +923,9 @@ def acknowledge(context, body) -> dict:
     # 直写说「账套里可能已经有这张」（A14，12-27，``meta.maybe_written``）：同下面代录那种收法。电脑回要人处理的（撤不了、认不清）
     # 每次计一次、满 ``MAX_ATTEMPTS`` 转人工问人；电脑按「等账套」回的（上次的写入程序还在跑 = 账套正忙）歇一会儿再派、不计次、
     # 仍只回原电脑，等多少次由电脑数（``worker.BUSY_MAX_WAITS``），数满了它改回要人处理
-    half = common.direct_maybe_written(success, request["meta"]) or common.operator_maybe_written(success, request["meta"])
+    # 上一次就结果不明、重派回来它还没核就回的（D-228），同一种收法
+    half = (common.direct_maybe_written(success, request["meta"]) or common.operator_maybe_written(success, request["meta"])
+            or (doc.reason == LOST and not _lost_once(doc) and ack_rules.unchecked(success, transition.stage, request["error"])))
     if half and (doc.status != "leased" or doc.cancel_requested or not ack_rules.rests(transition.reason)):
         # 代录录到一半断了（12-22）：不放开给别的电脑。已经按结果不明收过的（回执重发、人点了停止）不再动
         if doc.status == "leased":

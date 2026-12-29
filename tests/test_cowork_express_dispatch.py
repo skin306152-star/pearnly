@@ -1763,7 +1763,7 @@ class Ledger(unittest.TestCase):
         row = row or Record(name="CWP-1", status="leased", wire_attempt=1, branch="legacy", failure_count=0, fence=1, result_unknown=0,
                             written_by_device=A, active_attempt="AT", reason="")
         attempt = attempt or Record(status="leased", fence=1)
-        lock = Record(name="LOCK", holder="CWP-1", holder_fence=1)
+        lock = Record(name="LOCK", holder="CWP-1", holder_fence=int(row.fence))
         self.values[("CWP-1", "target_json")] = json.dumps(self.target(lock_scheme=LOCK_SCHEME))
         adapter = self.ledger.trusted_adapter_context("CONN", "companion:x", 0)
         with mock.patch.object(self.ledger, "_receipt_scope"), \
@@ -1772,7 +1772,7 @@ class Ledger(unittest.TestCase):
                 mock.patch.object(self.ledger, "_attempt", return_value=attempt), \
                 mock.patch.object(self.ledger, "project", side_effect=lambda r: dict(r)), \
                 mock.patch.object(self.ledger, "_save_record") as saved:
-            result = self.ledger.ack("CWP-1", context=self.context, adapter=adapter, fence=1, attempt_token="t", success=False,
+            result = self.ledger.ack("CWP-1", context=self.context, adapter=adapter, fence=int(row.fence), attempt_token="t", success=False,
                                      outcome=outcome, error=error, meta=meta)
         self.saves = saved.call_count
         return result, row, attempt, lock
@@ -1919,6 +1919,34 @@ class Ledger(unittest.TestCase):
             with self.subTest(meta=meta):
                 result, row, attempt, lock = self._half(meta, error="[ACCOUNT_BUSY_LOCKED] open")
                 self.assertEqual((row.status, row.result_unknown, attempt.status, lock.holder), ("pending", 0, "finished", None))
+                self.assertNotIn("kept_unknown", result)
+
+    def test_a_lost_write_sent_back_stays_unknown_until_its_computer_has_looked(self):
+        """D-228：上一次结果不明、重发回原电脑的这一次，它还没去核就回「等账套」等：仍是结果不明、只重发给它，不回排队交给别的电脑。"""
+        before = "CWPA-" + self.ledger.digest(["CWP-1", 1])[:48]
+        self.values[(before, "status")] = "unknown"
+        for outcome, error, rests in (("waiting_lock", "[ACCOUNT_SET_UNREACHABLE] later", True), ("waiting_lock", "[ACCOUNT_WRITER_BUSY] busy", True),
+                                      ("waiting_lock", "[ERR_ACCOUNT_UID_MISMATCH] other folder", False),
+                                      (None, "[NO_ACCOUNT_SELECTION] not registered", False), (None, "[ERR_PAYLOAD_VERSION] 31", False)):
+            with self.subTest(error=error):
+                row = Record(name="CWP-1", status="leased", wire_attempt=1, branch="legacy", failure_count=0, fence=2, result_unknown=0,
+                             written_by_device=A, active_attempt="AT", reason="")
+                result, row, attempt, lock = self._half(None, outcome=outcome, error=error, row=row, attempt=Record(status="leased", fence=2))
+                self.assertEqual((row.status, row.result_unknown, row.reason), ("manual", 1, self.ledger.UNKNOWN_REASON))
+                self.assertEqual((attempt.status, attempt.get("outcome"), lock.holder), ("unknown", "waiting_lock" if rests else None, None))
+                self.assertTrue(result["kept_unknown"])
+
+    def test_a_lost_write_its_computer_has_looked_at_or_a_settled_one_goes_on_as_before(self):
+        name = "CWPA-" + self.ledger.digest(["CWP-1", 1])[:48]
+        for before, error, status in (("unknown", "[DBF_WRITE_FAILED] rolled back", "pending"), ("unknown", "[PERIOD_LOCKED] closed", "manual"), ("unknown", "boom", "pending"),
+                                      ("finished", "[NO_ACCOUNT_SELECTION] not registered", "manual"), ("finished", "boom", "pending")):
+            with self.subTest(before=before, error=error):
+                self.values[(name, "status")] = before
+                row = Record(name="CWP-1", status="leased", wire_attempt=1, branch="legacy", failure_count=0, fence=2, result_unknown=0,
+                             written_by_device=A, active_attempt="AT", reason="")
+                with mock.patch.object(self.ledger, "_written_earlier"):
+                    result, row, attempt, _lock = self._half(None, outcome=None, error=error, row=row, attempt=Record(status="leased", fence=2))
+                self.assertEqual((row.status, row.result_unknown, attempt.status), (status, 0, "finished"))
                 self.assertNotIn("kept_unknown", result)
 
     def test_an_mrerp_adapter_carries_no_computer(self):
