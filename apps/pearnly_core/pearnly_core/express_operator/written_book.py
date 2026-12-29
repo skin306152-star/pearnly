@@ -103,11 +103,12 @@ def elsewhere(meta: Any, docnum: Any) -> dict:
     return {"book": str(there.get(META) or operator.get(META) or ""), "docnum": str(there.get("docnum") or docnum or "")[:40]}
 
 
-def noted(meta: Any, docnum: Any, book: str, canonical: Callable[[str], str]) -> dict:
-    """录错本的那张要存下的：:func:`elsewhere`，加 ``absent``：确实认得出是另一本，要写的那本（``book``）里就没有它。写法认不出的可能正是那本，不说没有。"""
+def noted(meta: Any, docnum: Any, book: str, canonical: Callable[[str], str], reported: Callable[[], bool]) -> dict:
+    """录错本的那张要存下的：:func:`elsewhere`，加 ``absent``：确实认得出是另一本，要写的那本（``book``）里就没有它。写法认不出的可能正是那本，不说没有；
+    那台电脑此刻报的账套里已没有要写的那本（``reported`` 为假：领单后文件号变了、键跟着换），认出的「另一本」可能就是它，也不说。"""
     where = elsewhere(meta, docnum)
     seen = str(canonical(where["book"]) or "") if where["book"] else ""
-    return {**where, "absent": bool(seen) and seen != str(book)}
+    return {**where, "absent": bool(seen) and seen != str(book) and bool(reported())}
 
 
 def kept_out(meta: Any, payload: Any) -> bool:

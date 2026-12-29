@@ -592,11 +592,11 @@ class Transport(unittest.TestCase):
         """D-252：1.12.49 换了账套仍录进第一本：不派，请人更新；会换的那一版、没换过的、直写的照派。"""
         operator = json.dumps({"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}})
         for version, first, payload, given in (("1.12.49", "s2", operator, False), ("1.12.49", "s1", operator, True), ("1.12.49", "", operator, True),
-                                               ("1.12.79", "s2", operator, True), ("1.12.78", "s2", operator, False), ("1.12.90", "s2", operator, False), ("1.12.49", "s2", "{}", True)):
+                                               ("1.12.79", "s2", operator, True), ("1.12.78", "s2", operator, False), ("1.12.90", "s2", operator, False), ("1.12.80", "s2", operator, False), ("1.12.49", "s2", "{}", True)):
             with self.subTest(version=version, first=first, payload=payload):
                 self.setUp()
                 self.version, noted = version, []
-                self.peers[A]["payload_version"] = 31 if version in ("1.12.78", "1.12.79") else 26   # 1.12.90 = 退回包：旧代码、更大的版本号
+                self.peers[A]["payload_version"] = {"1.12.78": 31, "1.12.79": 31, "1.12.80": None}.get(version, 26)   # 1.12.90 = 退回包：旧代码、更大的版本号；没报过载荷版本的照旧版算
                 cache = types.SimpleNamespace(get=lambda key: None, set=lambda key, value, **how: noted.append((key.split(":")[1:], value)))
                 self.first = first
                 self.pending = [_row("CWP-1", "s1")]
@@ -629,10 +629,11 @@ class Transport(unittest.TestCase):
     def test_a_lost_document_is_not_sent_again_to_an_older_cc_that_would_enter_it_into_the_first_account_set(self):
         """D-252 审查：部署前派给 1.12.49 的那张丢了，重发给它会录进第一本：不重发，问人。没换过的照重发。"""
         operator = json.dumps({"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}})
-        for first, again in (("s2", False), ("s1", True)):
-            with self.subTest(first=first):
+        for version, first, again in (("1.12.49", "s2", False), ("1.12.49", "s1", True), ("1.12.90", "s2", False)):   # 1.12.90 = 退回包
+            with self.subTest(version=version, first=first):
                 self.setUp()
-                self.version, self.first = "1.12.49", first
+                self.version, self.first = version, first
+                self.peers[A]["payload_version"] = 26
                 self.mine = [Record(name="CWP-9", account_key="s1", owner_id="companion:owner")]
                 self.records = {"CWP-9": dict(status="leased", written_by_device=A, write_route=rc.OWN, payload_json=operator, writer="", entered_by=ME, route_device="", created_at=0)}
                 book = self.transport.written_book
@@ -867,6 +868,13 @@ class Transport(unittest.TestCase):
         self.pending = [_row("CWP-9", "s1", version=2)]
         self.run_lease()
         self.assertFalse([call for call in self.calls if call[0] == "quarantine"])
+
+    def test_a_head_that_needs_a_newer_cc_does_not_wait_for_the_lock(self):
+        """等不来的排头，锁被占着也照样转人工，不跟着等。"""
+        self.peers[A]["payload_version"] = 1
+        self.pending, self.locks_taken = [_row("CWP-9", "s1", version=2)], {"CWP-9"}
+        self.run_lease()
+        self.assertIn(("quarantine", "CWP-9", "payload_version_outdated"), self.calls)
 
     def test_heads_and_pool_rows_are_read_in_batches_and_a_busy_lock_skips_the_full_lease(self):
         # 第 3 批审查：连接行锁着时不逐份账套查；锁被占的排头不做整份重核（`ledger.lock_busy` 不加锁先看一眼）
@@ -1904,6 +1912,7 @@ class Ledger(unittest.TestCase):
                                  _checked_by_person=mock.Mock(return_value=checked), _written_check=mock.Mock(return_value=None),
                                  completion=mock.Mock()) as made, \
                 mock.patch.object(self.ledger.account_pool, "canonical", lambda connection, device, path: paths.get(path, ""), create=True), \
+                mock.patch.object(self.ledger.account_pool, "writable_reach", lambda connection, device: dict.fromkeys(getattr(self, "reported", ("k1", "k2"))), create=True), \
                 mock.patch.object(self.ledger.written_book.frappe, "cache", cache, create=True), \
                 mock.patch.object(self.ledger.written_book.frappe, "local", types.SimpleNamespace(site="s"), create=True), \
                 mock.patch.object(self.ledger.frappe, "log_error", mock.Mock(), create=True):
@@ -1960,7 +1969,8 @@ class Ledger(unittest.TestCase):
                 row = Record(name="CWP-1", status="leased", wire_attempt=1, branch="legacy", failure_count=0, fence=1, result_unknown=0, history="H-1", connection="CONN",
                              account_key="k2", written_by_device=A, active_attempt="AT", reason="", payload_json=payload)
                 with mock.patch.object(self.ledger.frappe, "log_error", mock.Mock(), create=True), mock.patch.object(self.ledger, "_written_earlier"), \
-                        mock.patch.object(self.ledger.account_pool, "canonical", lambda connection, device, path: {r"S:\A": "k1"}.get(path, ""), create=True):
+                        mock.patch.object(self.ledger.account_pool, "canonical", lambda connection, device, path: {r"S:\A": "k1"}.get(path, ""), create=True), \
+                        mock.patch.object(self.ledger.account_pool, "writable_reach", lambda connection, device: {"k1": 1, "k2": 1}, create=True):
                     result, row, _attempt, _lock = self._half({"operator": {"batch": "T1", **({"written_in": there} if there else {})}}, outcome="needs_review", row=row,
                                                               error="[OPERATOR_COMPANY_MISMATCH] already entered")
                 self.assertEqual((row.status, row.reason == self.ledger.WROTE_ELSEWHERE), ("manual", asked))
@@ -1978,6 +1988,9 @@ class Ledger(unittest.TestCase):
             self.assertEqual(told(found), {})
         _result, row, _attempt, _lock = self._wrote(r"S:\B")
         self.assertEqual(told(json.loads(row.response_json)["meta"]), {"docnum": "HP0000334", "book": r"S:\B", "absent": True})   # 票上那条记录就取得到
+        self.reported = ("k2",)   # 领单后文件号变了，要写的那个键电脑已不报：认出的「另一本」可能就是它，不说没有
+        _result, row, _attempt, _lock = self._wrote(r"S:\B")
+        self.assertFalse(told(json.loads(row.response_json)["meta"])["absent"])
 
     def test_the_way_the_account_set_was_written_when_it_was_handed_over_still_counts(self):
         """领单以后心跳报上文件号、规范键变了：回执说的正是派单时发给它的那个写法，就是要写的那本。"""

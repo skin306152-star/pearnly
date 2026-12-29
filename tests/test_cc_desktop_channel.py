@@ -835,6 +835,17 @@ class Queue(Base):
         self.ack(self.office, job, meta={"operator": {"batch": "T1", "account_dir": PATH}})
         self.assertEqual(jobs.find_by_name(job)["status"], "success")
 
+    def test_the_chosen_account_set_whose_key_changed_is_not_said_to_be_without_the_document(self):
+        """领单后文件号变了、缓存又清空过：单其实录在所选的那本，认成了另一本。电脑此刻已不报要写的那个键，不写「所选账套中没有此单」。"""
+        self.two_books("1.12.79")
+        _key, job = self.operate("PI-1", PATH, "vsn:1234/5")
+        self.lease(self.office)
+        self.report(self.office, rows=[book_row(uid="vsn:new/1"), book_row(path=PATH_B, uid="vsn:9999/9")], version="1.12.79", payload_version=31)
+        self.forget_books()
+        self.ack(self.office, job, meta={"operator": {"batch": "T1", "account_dir": PATH}})
+        kept = json.loads(fake.STATE.db.table(documents.JOB)[job]["meta_json"])["wrote_elsewhere"]
+        self.assertEqual((kept["book"], kept["absent"]), (PATH, False))
+
     def two_computers(self):
         other = self.register("staff@x", KEY_B)
         pc2 = self.context(other["device"], "staff@x")

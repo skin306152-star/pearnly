@@ -1337,7 +1337,8 @@ def first_book(connection, device):
 def _misplaced(row, attempt, target, locks, response, docnum, transition, checked, now) -> dict:
     """代录报写成了、录进的却是另一本（`express_operator.written_book`，D-252；同 ERP `cc_desktop.jobs._misplaced`）：不记成功，结果不明、直接问人，
     不再交给电脑。人已经核对过的、这次已有结论的不动。实际录进哪本与单号留在这次尝试的回执里，另记一条错误日志，那张要人去作废。"""
-    where = written_book.noted(response.get('meta'), docnum, row.account_key, lambda path: account_pool.canonical(row.connection, row.written_by_device or '', path))
+    where = written_book.noted(response.get('meta'), docnum, row.account_key, lambda path: account_pool.canonical(row.connection, row.written_by_device or '', path),
+                               lambda: row.account_key in account_pool.writable_reach(row.connection, row.written_by_device or ''))
     frappe.log_error(title='Express operator document written into another account set',
                      message=f"{row.name} {row.history} wanted {row.account_key} wrote {where['book'] or '?'} docnum {docnum or '-'}")
     if checked or attempt.status == 'finished':
