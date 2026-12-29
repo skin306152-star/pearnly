@@ -929,12 +929,15 @@ class ChosenBookAwayTests(Base):
     def test_two_different_answers_for_the_same_year_ask_instead_of_taking_one(self):
         """第六轮复审（12-29）：C8 选了 T8、C9 选了 T9，C1 没选过、只剩 T9：问人；答过以后认 C1 自己的。"""
         table = frappe.db.tables["Cowork Workspace"]["WS1"]
-        table["document_policy"] = json.dumps({f"current_book_year|tax:{TAX}|00000|C8|2025-01-01": "|" + _key(T8),
-                                               f"current_book_year|tax:{TAX}|00000|C9|2025-01-01": "|" + _key(T9)})
-        self.catalog(T9)
-        self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30))), self.WAIT)
-        self.choose(T9, paths=(T9,))
-        self.assertEqual(self.send(self.rule(), self.ticket("H3", date(2025, 6, 30)))["account_set"], _key(T9))
+        for number, (one, other) in enumerate((("2025-01-01", "2025-01-01"), ("2025-01-01", "2025-04-01"), ("2025-04-01", "2025-01-01"))):
+            for day in (date(2025, 6, 30), date(2026, 5, 8)):   # 次年段看上一年选的
+                with self.subTest(one=one, other=other, day=day):
+                    table["document_policy"] = json.dumps({f"current_book_year|tax:{TAX}|00000|C8|{one}": "|" + _key(T8),
+                                                           f"current_book_year|tax:{TAX}|00000|C9|{other}": "|" + _key(T9)})
+                    self.catalog(T9)
+                    self.assertEqual(self.send(self.rule(), self.ticket(f"H2-{number}-{day}", day)), self.WAIT)
+                    self.choose(T9, day=str(day), paths=(T9,))
+                    self.assertEqual(self.send(self.rule(), self.ticket(f"H3-{number}-{day}", day))["account_set"], _key(T9))
 
     def test_a_tax_id_filled_in_without_a_new_identity_changes_nothing_else(self):
         """第四轮复审（12-29）：MR.ERP 只补税号、不换身份。"""
