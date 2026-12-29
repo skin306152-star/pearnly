@@ -23,7 +23,7 @@ import frappe
 
 from pearnly_core.cc_desktop import books
 from pearnly_core.express_rules.push import choices as choice_rules
-from pearnly_core.express_rules.push import book_questions, common, pack_lines, reuse
+from pearnly_core.express_rules.push import book_questions, common, pack_lines, question_context, reuse
 
 from pearnly_erp_portal.express import choices, contracts, facts
 from pearnly_erp_portal.masters import access as master_access
@@ -271,7 +271,8 @@ def _settle_codes(company_row, book, rows, names, codes, kind, same) -> tuple:
 
 
 def _question(kind, subject, label, rows) -> dict:
-    return {"kind": kind, "subject": subject, "label": label, "current": "",
+    return {"kind": kind, "subject": subject, "label": label, "current": "", "match": True,
+            "context": {"ask": kind, "scope": question_context.BOOK, "why": question_context.MATCH_WHY[kind]},
             "options": [{"code": one, "name": str(row.get("name") or "")} for one, row in rows.items()]}
 
 

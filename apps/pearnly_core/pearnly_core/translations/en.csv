@@ -864,6 +864,8 @@ Select item,Select item
 Select payment method,Select payment method
 Select receiving account,Select receiving account
 Select supplier,Select supplier
+Select the department in this account set that matches the ERP department.,Select the department in this account set that matches the ERP department.
+Select the warehouse in this account set that matches the ERP warehouse.,Select the warehouse in this account set that matches the ERP warehouse.
 Select unit,Select unit
 Select warehouse,Select warehouse
 Seller,Seller
@@ -1269,6 +1271,7 @@ choice.why.customer_branch,The customer records with this tax ID have a differen
 choice.why.customer_missing,Customer not read. Select a customer.
 choice.why.customer_several,This tax ID has several customer records. Select the one for this document.
 choice.why.customer_similar,"A customer with a similar name exists. Confirm it is the same one, or create a new one."
+choice.why.department_match,Select the department in this account set that matches the ERP department.
 choice.why.detail,"The lines on the document do not add up to the total. Select record the amount only, or do not record."
 choice.why.erp_intake,"No item in ERP matches the name on the document. Select an item, create one, or record the amount only."
 choice.why.erp_item,No item in this account set matches the name on the document. Select an item or create one.
@@ -1292,6 +1295,7 @@ choice.why.unit_existing,The unit on the document is not a unit of this item. Se
 choice.why.vat,This receipt shows VAT. Select whether to claim input VAT or record it as an expense.
 choice.why.vat_buyer,Buyer not read. Select whether to claim input VAT or record it as an expense.
 choice.why.vat_other_buyer,The buyer is not this company. Select whether to claim input VAT or record it as an expense.
+choice.why.warehouse_match,Select the warehouse in this account set that matches the ERP warehouse.
 common.backHome,Back to home
 common.cancel,Cancel
 common.col.date,Date

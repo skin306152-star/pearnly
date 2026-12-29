@@ -866,6 +866,8 @@ Select item,品目を選択
 Select payment method,支払方法を選択
 Select receiving account,入金勘定を選択
 Select supplier,仕入先を選択
+Select the department in this account set that matches the ERP department.,この会計データで ERP の部門に対応する部門を選択してください。
+Select the warehouse in this account set that matches the ERP warehouse.,この会計データで ERP の倉庫に対応する倉庫を選択してください。
 Select unit,単位を選択
 Select warehouse,倉庫を選択
 Seller,売り手
@@ -1271,6 +1273,7 @@ choice.why.customer_branch,この税番号の顧客の支店番号が伝票と�
 choice.why.customer_missing,顧客を読み取れませんでした。顧客を選択してください。
 choice.why.customer_several,この税番号には顧客が複数あります。この伝票の取引先を選択してください。
 choice.why.customer_similar,名前の似た顧客があります。同じ取引先か確認するか、新規作成してください。
+choice.why.department_match,この会計データで ERP の部門に対応する部門を選択してください。
 choice.why.detail,明細が合計と一致しません。金額のみ記帳するか、記帳しないかを選択してください。
 choice.why.erp_intake,伝票の品名に一致する品目が ERP にありません。品目を選択、新規作成、または記帳のみを選んでください。
 choice.why.erp_item,伝票の品名に一致する品目がありません。品目を選択するか新規作成してください。
@@ -1294,6 +1297,7 @@ choice.why.unit_existing,証憑の単位はこの品目の単位ではありま�
 choice.why.vat,このレシートには税額が記載されています。仕入税額控除するか経費にするかを選択してください。
 choice.why.vat_buyer,買い手を読み取れませんでした。仕入税額控除するか経費にするかを選択してください。
 choice.why.vat_other_buyer,買い手がこの会社ではありません。仕入税額控除するか経費にするかを選択してください。
+choice.why.warehouse_match,この会計データで ERP の倉庫に対応する倉庫を選択してください。
 common.backHome,ホームに戻る
 common.cancel,キャンセル
 common.col.date,日付

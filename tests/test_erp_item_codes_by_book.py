@@ -159,6 +159,7 @@ class Documents(Books, base.Base):
         self.assertEqual((asked["hold"], asked["needed"][0]["label"], [row["code"] for row in asked["needed"][0]["options"]]),
                          (E.CHOICE + ":location", "สาขา", ["01", "02"]))
         question = asked["needed"][0]
+        self.assertEqual((question["context"]["why"], question["context"]["scope"], question["context"]["ask"]), ("choice.why.warehouse_match", "book", "location"))
         with choices.assuming(COMPANY["name"], {question["kind"]: {question["subject"]: "02"}}):   # 开始前判定里刚答的
             self.assertEqual(self.into(self.there, self.ticket(loccod="02"))["payload"]["items"][0]["loccod"], "02")
         choices.remember(COMPANY["name"], question["kind"], question["subject"], "01", "สำนักงาน")
@@ -180,7 +181,8 @@ class Documents(Books, base.Base):
                 if code or not rows:
                     self.assertEqual(result["payload"].get("depcod"), code)
                 else:
-                    self.assertEqual((result["hold"], result["needed"][0]["label"]), (E.CHOICE + ":department", "ขาย"))
+                    self.assertEqual((result["hold"], result["needed"][0]["label"], result["needed"][0]["context"]["why"]),
+                                     (E.CHOICE + ":department", "ขาย", "choice.why.department_match"))
 
     def test_the_printed_name_never_picks_another_item_than_the_one_attached(self):
         """审查：人选了 TK01，乙本没有它、却有一件就叫票面写法的「file TK」：出题，不写成那一件。没挂编码的 ERP 物料同样按它自己的名称核。"""
@@ -372,7 +374,8 @@ class Stock(Books, base.StockEntries):
         question = f"{self.there}|location|02"
         choices.remember(COMPANY["name"], "location", question, "01", "")
         asked = self.stock.prepare(body, COMPANY, lambda *a: None)
-        self.assertEqual([(need["subject"], [row["code"] for row in need["options"]]) for need in asked["needed"]], [(question, ["02"])])
+        self.assertEqual([(need["subject"], [row["code"] for row in need["options"]], need["context"]["why"]) for need in asked["needed"]],
+                         [(question, ["02"], "choice.why.warehouse_match")])
         choices.remember(COMPANY["name"], "location", question, "02", "")
         body["lines"][0].update(code="PN00090", loccod="01")
         body.update({"loccod": "01", "to_loccod": "02"})

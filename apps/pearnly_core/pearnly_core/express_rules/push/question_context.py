@@ -100,6 +100,10 @@ _WHY_FIXED = {"payment": "payment", "vat": "vat", "service_vat": "service_vat", 
               "pay_method": "pay_method"}  # 部门不在这类（用户 12-17：上传前按批一个原生选择框，不加说明）
 
 
+# ERP 单上的仓库 / 部门在要写的这本账套里没有同名的，问对应哪一个（12-29 D-257，题上带 ``match``）
+MATCH_WHY = {LOCATION: "choice.why.warehouse_match", "department": "choice.why.department_match"}
+
+
 def why_key(item: Mapping[str, Any], fields: Optional[Mapping[str, Any]], direction: str) -> str:
     """这道题的描述句词条键（为什么问 + 请做什么，一句）。出题原因按 `choices.resolve` 出题时带的标记认：对方档
     ``record_subject``（同税号几个档）/ ``similar``（名称相近，含写入时疑似重复）/ 其余（同税号的档分店对不上或记过的档已不在）；
@@ -121,6 +125,8 @@ def why_key(item: Mapping[str, Any], fields: Optional[Mapping[str, Any]], direct
         return "choice.why.account_line" if _line(item, fields or {}, direction) else "choice.why.account_party"
     if kind == "service_vat" and direction == "sales":
         return "choice.why.service_vat_sales"  # 进项那句说的是赊购单（12-18 起销项各入口都问）
+    if item.get("match") and kind in (LOCATION, "department"):
+        return MATCH_WHY[kind]
     if kind == UNIT and item.get("existing"):
         return "choice.why.unit_existing"  # 已有物料、票面单位不是它的单位（12-22）
     if kind == "vat" and item.get("undecided") == REVIEW_TAX_INVOICE_WITHOUT_BUYER:

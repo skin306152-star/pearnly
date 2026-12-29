@@ -29,4 +29,4 @@
 
 **换现用账套**时主档同步改写旧物料的那一半见 [D-260](2026-12-29-erp-current-book-switch.md)，同一头。
 
-没有新文案，没有迁移，没动 `companion/src`。用例：`tests/test_erp_item_codes_by_book.py`，另在 `tests/test_erp_express_direct.py` 补认领、落库、挂码。真机没测。
+新文案两句（四语，只用在这种问法，原来那句不动；主会话 12-29 定）：「请选择 ERP 仓库在此账套中对应的仓库。」「请选择 ERP 部门在此账套中对应的部门。」，仓库、部门的名称在题名里。没有迁移，没动 `companion/src`。用例：`tests/test_erp_item_codes_by_book.py`，另在 `tests/test_erp_express_direct.py` 补认领、落库、挂码。真机没测。

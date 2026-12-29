@@ -866,6 +866,8 @@ Select item,เลือกสินค้า
 Select payment method,เลือกวิธีชำระเงิน
 Select receiving account,เลือกบัญชีรับเงิน
 Select supplier,เลือกผู้จำหน่าย
+Select the department in this account set that matches the ERP department.,กรุณาเลือกแผนกในชุดบัญชีนี้ที่ตรงกับแผนกใน ERP
+Select the warehouse in this account set that matches the ERP warehouse.,กรุณาเลือกคลังในชุดบัญชีนี้ที่ตรงกับคลังใน ERP
 Select unit,เลือกหน่วยนับ
 Select warehouse,เลือกคลังสินค้า
 Seller,ผู้ขาย
@@ -1271,6 +1273,7 @@ choice.why.customer_branch,สาขาของลูกค้าที่ม�
 choice.why.customer_missing,ไม่พบข้อมูลลูกค้า กรุณาเลือกลูกค้า
 choice.why.customer_several,เลขผู้เสียภาษีนี้มีข้อมูลลูกค้าหลายรายการ กรุณาเลือกรายการของเอกสารนี้
 choice.why.customer_similar,มีข้อมูลลูกค้าชื่อใกล้เคียงกัน กรุณายืนยันว่าเป็นรายเดียวกันหรือสร้างใหม่
+choice.why.department_match,กรุณาเลือกแผนกในชุดบัญชีนี้ที่ตรงกับแผนกใน ERP
 choice.why.detail,รายการในเอกสารไม่ตรงกับยอดรวม กรุณาเลือกบันทึกเฉพาะยอดเงินหรือไม่บันทึก
 choice.why.erp_intake,ไม่พบสินค้าใน ERP ที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกบัญชีอย่างเดียว
 choice.why.erp_item,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้าหรือสร้างใหม่
@@ -1294,6 +1297,7 @@ choice.why.unit_existing,หน่วยนับในเอกสารไม�
 choice.why.vat,ใบเสร็จนี้มีภาษีซื้อ กรุณาเลือกขอคืนภาษีซื้อหรือบันทึกเป็นค่าใช้จ่าย
 choice.why.vat_buyer,ไม่พบข้อมูลผู้ซื้อ กรุณาเลือกขอคืนภาษีซื้อหรือบันทึกเป็นค่าใช้จ่าย
 choice.why.vat_other_buyer,ผู้ซื้อในเอกสารไม่ใช่บริษัทนี้ กรุณาเลือกขอคืนภาษีซื้อหรือบันทึกเป็นค่าใช้จ่าย
+choice.why.warehouse_match,กรุณาเลือกคลังในชุดบัญชีนี้ที่ตรงกับคลังใน ERP
 common.backHome,กลับหน้าหลัก
 common.cancel,ยกเลิก
 common.col.date,วันที่

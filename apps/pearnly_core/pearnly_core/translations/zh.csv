@@ -866,6 +866,8 @@ Select item,选择物料
 Select payment method,选择付款方式
 Select receiving account,选择收款科目
 Select supplier,选择供应商
+Select the department in this account set that matches the ERP department.,请选择 ERP 部门在此账套中对应的部门。
+Select the warehouse in this account set that matches the ERP warehouse.,请选择 ERP 仓库在此账套中对应的仓库。
 Select unit,选择单位
 Select warehouse,选择仓库
 Seller,卖方
@@ -1271,6 +1273,7 @@ choice.why.customer_branch,此税号的客户档案分店号与票面不同，�
 choice.why.customer_missing,未读到客户，请选择客户。
 choice.why.customer_several,此税号在账套里有多个客户档案，请选择这张票对应的档案。
 choice.why.customer_similar,账套里有名称相近的客户档案，请确认是否同一家，或新建。
+choice.why.department_match,请选择 ERP 部门在此账套中对应的部门。
 choice.why.detail,票面明细与合计对不上，请选择只记金额或不入账。
 choice.why.erp_intake,ERP 里没有与票面品名对应的物料，请选择对应物料、新建或只记账。
 choice.why.erp_item,账套里没有与票面品名对应的物料，请选择对应物料或新建。
@@ -1294,6 +1297,7 @@ choice.why.unit_existing,票面单位不是该物料的单位，请选择单位�
 choice.why.vat,这张小票印有税额，请选择抵扣进项税或记入费用。
 choice.why.vat_buyer,未读到买方，请选择抵扣进项税或记入费用。
 choice.why.vat_other_buyer,买方不是本公司，请选择抵扣进项税或记入费用。
+choice.why.warehouse_match,请选择 ERP 仓库在此账套中对应的仓库。
 common.backHome,回到首页
 common.cancel,取消
 common.col.date,日期
