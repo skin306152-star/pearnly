@@ -600,6 +600,8 @@ POS_VOUCHERS = "pos_vouchers"
 # 子菜单（原因 menu_choice）时带这张单的单据种类与子菜单里的候选命令文字，站点据此问一次走哪个、记住（评估 2026-11-05 修法 D）。
 # 只放行这两项，其余 operator 键照旧丢掉；可选：不带时净化结果与以前逐字节相同，超长 / 超条数截掉不报错。
 OPERATOR_META = "operator"
+OPERATOR_WROTE_BOOK = "account_dir"  # 单号是在哪本账套里读回来的（那台电脑的本机写法，CC 桌面版 1.12.78 起，`express_operator.written_book`，12-29）
+OPERATOR_PATH_MAX = 500
 OPERATOR_ID_MAX = 140  # 批次号、站点上的单据编号
 # 销货单实际记的收入贷方（CC 桌面版 1.12.18 起，``companion dbf_sales.revenue_entries``）：收入照物料科目组记，科目可能与载荷不同；
 # 读回比分录按它（`push.express.pushed`）。[{acc, amount}]，科目 ≤ 15 字、金额两位小数、≤ 40 条；有一条认不出就整项不留（照载荷比）。
@@ -680,7 +682,7 @@ def clean_direct_maybe_written(meta: Any) -> Dict[str, str]:
 
 def clean_operator_meta(raw: Any) -> Dict[str, Any]:
     """``meta.operator`` → 只留 ``doc_type``（短字符串）、``menu_options``（字符串列表，空白归一、去空）、``partial``
-    （半截单 {docnum, missing, empty?}）、``voided``（这张作废掉的空单号）、``held``（{computer, account_set, doc}）、``masters``（随单新建的主档）与 ``dialog``（配方外业务选择框），认不出的回空。
+    （半截单 {docnum, missing, empty?}）、``voided``（这张作废掉的空单号）、``held``（{computer, account_set, doc}）、``masters``（随单新建的主档）、``account_dir``（实际录进了哪本）与 ``dialog``（配方外业务选择框），认不出的回空。
     有这些的另留 ``batch``、``doc``（哪一批的哪张单）：Cowork 只存净化后的回执，少了它们就认不出留下的空单头、业务选择框是谁的（D-19）。"""
     if not isinstance(raw, dict):
         return {}
@@ -731,6 +733,9 @@ def clean_operator_meta(raw: Any) -> Dict[str, Any]:
                              "title": _short(dialog.get("title"), OPERATOR_DIALOG_TITLE),
                              "text": _short(dialog.get("text"), OPERATOR_DIALOG_TEXT),
                              "doc_type": _short(dialog.get("doc_type"), OPERATOR_DOC_TYPE_MAX)}
+    wrote = raw.get(OPERATOR_WROTE_BOOK)
+    if isinstance(wrote, str) and wrote.strip():
+        out[OPERATOR_WROTE_BOOK] = wrote.strip()[:OPERATOR_PATH_MAX]
     if out:
         out.update({key: raw[key].strip()[:OPERATOR_ID_MAX] for key in ("batch", "doc") if isinstance(raw.get(key), str) and raw[key].strip()})
     return out

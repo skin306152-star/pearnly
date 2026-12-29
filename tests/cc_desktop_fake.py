@@ -89,6 +89,15 @@ class _Cache:
     def set_value(self, key, value, expires_in_sec=None):
         STATE.cache[key] = value
 
+    def get(self, key):
+        """不经封装的 Redis 读写（取回的是字节）。"""
+        found = STATE.cache.get(key)
+        return str(found).encode() if found is not None else None
+
+    def set(self, key, value, nx=False, ex=None):
+        if not (nx and key in STATE.cache):
+            STATE.cache[key] = value
+
     def delete_value(self, key):
         STATE.cache.pop(key, None)
 

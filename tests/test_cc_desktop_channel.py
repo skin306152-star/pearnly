@@ -682,6 +682,71 @@ class Queue(Base):
     HALF = {"operator": {"batch": "b1", "maybe_written": True}}
     NETWORK = {"result": "failed", "express_docnum": None, "outcome": "waiting_lock", "error": "[OPERATOR_NETWORK_DOWN] network_down"}
 
+    # ── 代录录进了另一本（12-29 D-252）──
+
+    def operate(self, name, path, uid):
+        """同一个代录任务（批次号 T1）里交给 ``path`` 那本的一张。"""
+        key = contracts.book_key(contracts.book_identity(path, uid))
+        return key, jobs.enqueue(source_doctype="ERP Purchase Document", source_name=name, request_key="erp:" + name, actor="staff@x", book_key=key,
+                                 payload={"entry_mode": "operator", "account_set": "X", "payload_version": 16,
+                                          "operator": {"batch": {"id": "T1", "index": 1, "total": 3, "doc": name}}},
+                                 payload_version=16, label=name)["job"]
+
+    def two_books(self, version):
+        self.logged = []
+        patcher = mock.patch.object(frappe, "log_error", lambda **how: self.logged.append(how["title"]), create=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.report(self.office, rows=[book_row(), book_row(path=PATH_B, uid="vsn:9999/9")], version=version, payload_version=30)
+
+    def test_a_document_operated_into_the_other_account_set_is_not_a_success(self):
+        """真机：停止、换账套、继续，后两张录进了第一本，两端都报成功。"""
+        self.two_books("1.12.78")
+        _key, first = self.operate("PI-1", PATH, "vsn:1234/5")
+        self.assertEqual(len(self.lease(self.office)["jobs"]), 1)
+        self.assertEqual(self.ack(self.office, first, meta={"operator": {"batch": "T1", "account_dir": PATH}})["status"], "success")
+        self.assertEqual(jobs.find_by_name(first)["status"], "success")
+        # 换到第二本：录对的照记成功；录进第一本的、说不出录进哪本的、写法认不出的，都不记
+        for name, wrote, status in (("PI-2", PATH_B, "success"), ("PI-3", PATH, "manual"), ("PI-4", None, "manual"), ("PI-5", r"Q:\elsewhere", "manual")):
+            with self.subTest(name=name):
+                _key, job = self.operate(name, PATH_B, "vsn:9999/9")
+                self.assertEqual([j["log_id"] for j in self.lease(self.office)["jobs"]], [job])
+                meta = {"operator": {"batch": "T1", **({"account_dir": wrote} if wrote else {})}}
+                self.assertEqual(self.ack(self.office, job, express_docnum="HP0000334", meta=meta)["status"], "success")   # 电脑那边照常收尾，不重录
+                found = jobs.find_by_name(job)
+                self.assertEqual(found["status"], status)
+                if status == "manual":
+                    self.assertEqual((found["reason"], found["docnum"], found["outlet"]), (jobs.LOST, "", unknown_rules.ASK))   # 问人，不再交给电脑
+                    self.ack(self.office, job, express_docnum="HP0000334", meta=meta)                                          # 回执重发：还是它
+                    self.assertEqual(jobs.find_by_name(job)["status"], "manual")
+                    self.assertEqual(self.lease(self.office)["jobs"], [])
+                    kept = json.loads(fake.STATE.db.table(documents.JOB)[job]["meta_json"])
+                    self.assertEqual(kept["wrote_elsewhere"], {"book": wrote or "", "docnum": "HP0000334"})
+
+    def test_a_person_who_said_it_was_not_entered_is_not_overruled_by_the_other_account_set(self):
+        self.two_books("1.12.78")
+        _key, job = self.operate("PI-3", PATH_B, "vsn:9999/9")
+        self.lease(self.office)
+        meta = {"operator": {"batch": "T1", "account_dir": PATH}}
+        self.ack(self.office, job, meta=meta)
+        jobs.resolve(job, False)
+        before = jobs.find_by_name(job)["status"]
+        self.ack(self.office, job, meta=meta)
+        self.assertEqual((jobs.find_by_name(job)["status"], jobs.find_by_name(job)["docnum"]), (before, ""))
+
+    def test_an_older_cc_that_stays_on_the_first_account_set_is_not_given_the_next_one(self):
+        """1.12.49 按批次号沿用第一本的 Express：换到第二本的不派给它，请人更新；没换过的、直写的照派。"""
+        self.two_books("1.12.49")
+        for number, (name, path, uid, given) in enumerate((("PI-1", PATH, "vsn:1234/5", True), ("PI-2", PATH, "vsn:1234/5", True), ("PI-3", PATH_B, "vsn:9999/9", False))):
+            with self.subTest(name=name):
+                _key, job = self.operate(name, path, uid)
+                self.assertEqual(len(self.lease(self.office)["jobs"]), int(given))
+                if given:
+                    self.assertEqual(self.ack(self.office, job, meta={"operator": {"batch": "T1"}})["status"], "success")
+                    self.assertEqual(jobs.find_by_name(job)["status"], "success")
+                else:
+                    self.assertEqual((jobs.find_by_name(job)["status"], jobs.find_by_name(job)["reason"]), ("manual", jobs.OUTDATED))
+
     def two_computers(self):
         other = self.register("staff@x", KEY_B)
         pc2 = self.context(other["device"], "staff@x")

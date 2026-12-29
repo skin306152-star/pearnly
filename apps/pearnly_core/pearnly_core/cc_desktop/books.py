@@ -12,6 +12,7 @@ import frappe
 from pearnly_core.cc_desktop import contracts, documents
 from pearnly_core.cc_desktop.wire import link_contracts
 from pearnly_core.express_rules.targets import account_match
+from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
 BOOK = documents.BOOK
 # 列给产品挑的名单里藏起「作废的旧本」（12-18，:func:`_superseded`）：报它的电脑全都这么久没心跳。与 Cowork 池目录同一个 7 天
@@ -196,6 +197,13 @@ def for_day(books, day) -> list:
     覆盖这一天的；没有就用期间含这一天的旧账套（次年段）。两份同期都回（调用方按「问一次、记住」处理）。"""
     return account_match.for_day(list(books), str(day or "")[:10],
                                  lambda item: (item.get("period_start"), item.get("period_end"), item.get("next_end")))
+
+
+def canonical(device, path) -> str:
+    """这台电脑的本机写法 → 账套的规范键；它没报过这个写法的回空串（同 Cowork `connections.pool.canonical`）。"""
+    wanted = normalize_express_account_key(path)
+    rows = frappe.get_all(BOOK, filters={"device": device}, fields=["book_key", "path"], limit_page_length=0) if wanted else []  # bounded: 一台电脑报的账套
+    return next((row.book_key for row in rows if normalize_express_account_key(row.path) == wanted), "")
 
 
 def spelling(device, key):

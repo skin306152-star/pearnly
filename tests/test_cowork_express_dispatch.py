@@ -586,6 +586,24 @@ class Transport(unittest.TestCase):
         self.credential = types.SimpleNamespace(connection="CONN", workspace="WS", client="", credential_id="KEY-A",
                                                 token_generation=1, issuer=ME)
 
+    def test_an_older_cc_that_stays_on_the_first_account_set_is_not_given_the_next_one(self):
+        """D-252：1.12.49 换了账套仍录进第一本：不派，请人更新；会换的那一版、没换过的、直写的照派。"""
+        operator = json.dumps({"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}})
+        for version, first, payload, given in (("1.12.49", "s2", operator, False), ("1.12.49", "s1", operator, True), ("1.12.49", "", operator, True),
+                                               ("1.12.78", "s2", operator, True), ("1.12.49", "s2", "{}", True)):
+            with self.subTest(version=version, first=first, payload=payload):
+                self.setUp()
+                self.version, noted = version, []
+                cache = types.SimpleNamespace(get=lambda key: first.encode() if first else None, set=lambda key, value, **how: noted.append((key.rsplit(":", 2)[-2:], value, how.get("nx"))))
+                self.pending = [_row("CWP-1", "s1")]
+                self.records = {"CWP-1": {"payload_json": payload}}
+                book = self.transport.written_book
+                with mock.patch.object(book.frappe, "cache", cache, create=True), mock.patch.object(book.frappe, "local", types.SimpleNamespace(site="s"), create=True):
+                    jobs_out = self.run_lease()["jobs"]
+                self.assertEqual(len(jobs_out), int(given))
+                self.assertEqual(("quarantine", "CWP-1", "payload_version_outdated") in self.calls, not given)
+                self.assertEqual(noted, [(["T1", A], "s1", True)] if given and payload == operator else [])
+
     def key_of(self, name):
         return next((row.account_key for row in [*self.pending, *self.mine] if row.name == name), "")
 
@@ -1827,6 +1845,55 @@ class Ledger(unittest.TestCase):
                     self.assertFalse(self.ledger.redeliverable(row, B))
                 again, *_ = self._half(half, outcome=outcome, row=row, attempt=attempt)   # 回执重发：不再动
                 self.assertEqual((queue_contracts.ack_response(again)["status"], self.saves), (status, 0))
+
+    def _wrote(self, wrote, *, row=None, attempt=None, first="k1", checked=False):
+        """代录报写成了（``wrote``：回执说录进了哪本的本机写法）：真 ``ack``，这张要写的是 k1。``first``：这个任务在这台第一次录的是哪本。"""
+        payload = {"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}}
+        row = row or Record(name="CWP-1", status="leased", wire_attempt=1, branch="legacy", failure_count=0, fence=1, result_unknown=0, history="H-1",
+                            written_by_device=A, active_attempt="AT", reason="", connection="CONN", account_key="k1", payload_json=json.dumps(payload))
+        attempt = attempt or Record(name="AT", status="leased", fence=1)
+        lock = Record(name="LOCK", holder="CWP-1", holder_fence=1)
+        self.values[("CWP-1", "target_json")] = json.dumps(self.target(lock_scheme=LOCK_SCHEME))
+        paths = {r"S:\A": "k1", r"S:\B": "k2"}
+        cache = types.SimpleNamespace(get=lambda key: first.encode() if first else None)
+        with mock.patch.multiple(self.ledger, _receipt_scope=mock.Mock(), _locks=mock.Mock(return_value=[lock]), _record=mock.Mock(return_value=row),
+                                 _attempt=mock.Mock(return_value=attempt), project=lambda r: dict(r), _save_record=mock.DEFAULT, _merge_new_masters=mock.Mock(),
+                                 _checked_by_person=mock.Mock(return_value=checked), _written_check=mock.Mock(return_value=None),
+                                 completion=mock.Mock()) as made, \
+                mock.patch.object(self.ledger.account_pool, "canonical", lambda connection, device, path: paths.get(path, ""), create=True), \
+                mock.patch.object(self.ledger.written_book.frappe, "cache", cache, create=True), \
+                mock.patch.object(self.ledger.written_book.frappe, "local", types.SimpleNamespace(site="s"), create=True), \
+                mock.patch.object(self.ledger.frappe, "log_error", mock.Mock(), create=True):
+            result = self.ledger.ack("CWP-1", context=self.context, adapter=self.ledger.trusted_adapter_context("CONN", "companion:x", 0), fence=1,
+                                     attempt_token="t", success=True, express_docnum="HP0000334",
+                                     meta={"operator": {"batch": "T1", **({"account_dir": wrote} if wrote else {})}})
+        self.saves = made["_save_record"].call_count
+        return result, row, attempt, lock
+
+    def test_a_document_operated_into_the_other_account_set_is_not_a_success(self):
+        """D-252（12-29 真机）：停止、换账套、继续，后两张录进了第一本，两端都报成功。同 ERP `test_cc_desktop_channel`。"""
+        for wrote, first, good in ((r"S:\A", "k2", True), (None, "k1", True), (None, "", True), (r"Q:\?", "k1", True),
+                                   (r"S:\B", "k1", False), (r"S:\B", "", False), (None, "k2", False), (r"Q:\?", "k2", False)):
+            with self.subTest(wrote=wrote, first=first):
+                result, row, attempt, lock = self._wrote(wrote, first=first)
+                if good:
+                    self.assertEqual((row.status, row.external_docnum), ("success", "HP0000334"))
+                    continue
+                self.assertEqual((row.status, row.result_unknown, row.reason, attempt.status, lock.holder), ("manual", 1, self.ledger.WROTE_ELSEWHERE, "unknown", None))
+                self.assertFalse(getattr(row, "external_docnum", None))
+                self.assertEqual(json.loads(attempt.response_json)["meta"]["wrote_elsewhere"], {"book": wrote or "", "docnum": "HP0000334"})
+                self.assertTrue(result["kept_unknown"])
+                self.assertEqual(queue_contracts.ack_response(result)["status"], "success")   # 电脑那边照常收尾，不重录
+                with mock.patch.object(self.ledger, "lost_attempts", return_value=1):
+                    self.assertFalse(self.ledger.redeliverable(row, A))                        # 直接问人，不再交给电脑
+                self._wrote(wrote, first=first, row=row, attempt=attempt)                      # 回执重发：不再动
+                self.assertEqual((row.status, self.saves), ("manual", 0))
+
+    def test_a_person_who_checked_is_not_overruled_by_a_document_in_the_other_account_set(self):
+        row = Record(name="CWP-1", status="manual", result_unknown=0, reason="", fence=1, wire_attempt=1, branch="legacy", failure_count=0, history="H-1", connection="CONN",
+                     account_key="k1", written_by_device=A, active_attempt="AT", payload_json=json.dumps({"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}}))
+        self._wrote(r"S:\B", row=row, attempt=Record(name="AT", status="finished", fence=1), checked=True)
+        self.assertEqual((row.status, self.saves), ("manual", 0))
 
     def test_a_half_document_waiting_for_the_book_rests_and_is_not_counted_as_lost(self):
         """录到一半的再派回原电脑时账套被占着 / 够不到：不占锁，歇够了才重发、不计次数（同别的等账套）。"""

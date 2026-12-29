@@ -29,6 +29,7 @@ from pearnly_cowork.connections import preparation as preparation_sources
 from pearnly_core.express_rules.contracts.push import PushContractError, require_external_history
 from pearnly_core.express_rules.push import book_questions, common
 from pearnly_core.cc_desktop.wire import request_contracts
+from pearnly_core.express_operator import written_book
 from pearnly_core.express_rules.push import new_item_negallow, written_check
 from pearnly_core.cc_desktop.wire.ack_rules import acknowledgement, LEASE_SECONDS, MAX_ATTEMPTS, NEEDS_PERSON_CODES, UNIT_CHOICE
 from pearnly_core.cc_desktop.wire.ack_rules import error_code as _error_code
@@ -713,6 +714,7 @@ def activate(name, *, context, adapter):
 
 
 UNKNOWN_REASON = 'ERP_CONFIRMED_PUSH_RESULT_UNKNOWN'
+WROTE_ELSEWHERE = UNKNOWN_REASON + ': wrote_other_book'   # 录进了另一本（D-252）：结果不明，不再重发，直接问人
 # 一张单丢在电脑手里（CC 被结束、重启、看门狗重启写账线）后重发给原电脑的次数上限：同 ERP 通道（`ack_rules.MAX_ATTEMPTS`），
 # 到了就转人工 + 结果不明、不再重发（ADR-021 11-02 修订）
 MAX_REDELIVERIES = MAX_ATTEMPTS
@@ -1237,6 +1239,9 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         response = _response(row.branch, transition.stage, docnum, line_modes, meta, target.get('adapter') or 'express')
         response_json = call(encode, response)
         ack_digest = call(digest, [transition.stage, success, docnum, error, line_modes, meta])
+        if success and written_book.misplaced(response.get('meta'), row.payload_json, row.written_by_device or '', row.account_key,
+                                              lambda path: account_pool.canonical(row.connection, row.written_by_device or '', path)):
+            return _misplaced(row, attempt, target, locks, response, docnum, transition, checked_by_person, now)
         if checked_by_person:
             attempt.ack_digest = ack_digest  # 同一份回执再来认得出（下面各路都保存这次尝试）
             if row.status == 'success':
@@ -1316,6 +1321,29 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         if checked == written_check.MISMATCH and isinstance(target.get('automation'), dict):
             _automation_mismatch(row, target)
         return {**_wire(row), 'replayed': False}
+
+
+def _misplaced(row, attempt, target, locks, response, docnum, transition, checked, now) -> dict:
+    """代录报写成了、录进的却是另一本（`express_operator.written_book`，D-252；同 ERP `cc_desktop.jobs._misplaced`）：不记成功，结果不明、直接问人，
+    不再交给电脑。人已经核对过的、这次已有结论的不动。实际录进哪本与单号留在这次尝试的回执里，另记一条错误日志，那张要人去作废。"""
+    where = written_book.elsewhere(response.get('meta'), docnum)
+    frappe.log_error(title='Express operator document written into another account set',
+                     message=f"{row.name} {row.history} wanted {row.account_key} wrote {where['book'] or '?'} docnum {docnum or '-'}")
+    if checked or attempt.status == 'finished':
+        return {**_wire(row), 'replayed': True}
+    if row.status not in {'leased', 'manual'} or (row.status == 'manual' and not row.result_unknown):
+        fail('push.native_stale_attempt')
+    kept = {'status': transition.status, 'result_unknown': False, 'response_body': response, 'kept_unknown': True, 'replayed': False}
+    if row.reason == WROTE_ELSEWHERE:
+        return {**project(row), **kept}   # 同一份回执再来：记过了
+    timestamp = now_utc(now)
+    attempt.response_json = call(encode, {**response, 'meta': {**(response.get('meta') or {}), written_book.ELSEWHERE: where}})
+    _keep_unknown(row, attempt, locks if row.status == 'leased' else _own(row, locks), WROTE_ELSEWHERE)
+    masters = (response.get('meta') or {}).get(report_rules.NEW_MASTERS_META)
+    if masters:
+        _merge_new_masters(row, target, masters)   # 主档是建在要写的那本里的
+    _save_record(row, timestamp)
+    return {**project(row), **kept}
 
 
 def _sent_back(row, attempt) -> bool:

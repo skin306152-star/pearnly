@@ -25,7 +25,7 @@ from frappe import _
 
 from pearnly_core.cc_desktop import books, contracts, devices, documents, products, writer_rule
 from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts, report_rules, route_contracts, unknown_rules
-from pearnly_core.express_operator import contracts as operator_contracts
+from pearnly_core.express_operator import contracts as operator_contracts, written_book
 from pearnly_core.express_rules.push import common, desktop_units, new_item_negallow, wire_location
 
 JOB = documents.JOB
@@ -720,8 +720,9 @@ def _claim(context, request, moment):
             return []
         if doc.status != "queued":
             continue
-        if not decision.take:
-            # 归这张单、够得到它的电脑没有一台支持这个载荷版本：等不来，转人工（与 Cowork 同一个原因码）
+        if not decision.take or written_book.stays_on_first(doc.payload, context.device, doc.book_key, devices.version_of(context.device)):  # loop-query: 只对要领的这一件
+            # 归这张单、够得到它的电脑没有一台支持这个载荷版本：等不来，转人工（与 Cowork 同一个原因码）。代录任务换了账套、这一版 CC 却仍会
+            # 录进第一本的（D-252）同样请人更新
             _refuse(doc, OUTDATED)  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
             continue
         # 提交人此刻还能交单（签发有效）；替写的由替写人签（产品已核他有权限），提交人只要账号没停用（收银日汇总由系统建、
@@ -752,6 +753,7 @@ def _claim(context, request, moment):
             frappe.db.rollback(save_point=point)
             continue
         products.job_changed(view(doc.as_dict()))  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
+        written_book.handed(doc.payload, context.device, doc.book_key)
         return [_job(doc, reach[doc.book_key], job, peers.get(context.device))]
     return []
 
@@ -906,6 +908,21 @@ def _late_partial(doc, request, success) -> bool:
     return late_partial_success(success, doc.status, stored, request["express_docnum"])
 
 
+def _misplaced(doc, request, answered) -> dict:
+    """代录报写成了、录进的却是另一本（`express_operator.written_book`，D-252）：要写的那本里没有它。不记成功：结果不明、直接问人，不再交给电脑
+    （它会照本机记的再报一次成功）。人已经核对过的照人说的。实际录进哪本、单号留在回执里，另记一条错误日志，那张要人去作废。"""
+    where = written_book.elsewhere(request["meta"], request["express_docnum"])
+    frappe.log_error(title="Express operator document written into another account set",
+                     message=f"{doc.name} {doc.source_doctype}:{doc.source_name} wanted {doc.book_key} wrote {where['book'] or '?'} docnum {where['docnum'] or '-'}")
+    if not answered:
+        doc.update({"status": "manual", "reason": LOST, "stage": "", "attempt": ack_rules.MAX_ATTEMPTS, "route_device": doc.lease_device or doc.route_device,
+                    "lease_device": None, "lease_expires_at": None, "writing_key": None,
+                    "meta_json": _meta_json({**_stored_meta(request), written_book.ELSEWHERE: where})})
+        documents.persist(doc)
+        products.job_changed(view(doc.as_dict()))
+    return _reply(doc, "success", wire="success")   # 电脑照它这一轮的结论收尾：不重录、不再报
+
+
 def acknowledge(context, body) -> dict:
     request = queue_contracts.ack_request(body)
     context = devices.revalidate(context)
@@ -931,6 +948,9 @@ def acknowledge(context, body) -> dict:
     if not mine:
         # 不是这台电脑领的、已经交给别人的：这次回执不算（电脑丢掉它）
         raise frappe.AuthenticationError
+    if success and written_book.misplaced(request["meta"], doc.payload, context.device, doc.book_key,
+                                          lambda path: books.canonical(context.device, path)):
+        return _misplaced(doc, request, answered)
     transition = ack_rules.acknowledgement(branch="legacy", attempt=int(doc.attempt or 0), success=success,
                                            outcome=request["outcome"], error=request["error"])
     # 直写说「账套里可能已经有这张」（A14，12-27，``meta.maybe_written``）：同下面代录那种收法。电脑回要人处理的（撤不了、认不清）

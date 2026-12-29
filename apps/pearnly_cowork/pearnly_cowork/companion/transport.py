@@ -37,7 +37,7 @@ from pearnly_core.express_rules.targets.identity import normalize_express_accoun
 from pearnly_core.cc_desktop import operator_controls, request_wake, writer_rule
 from pearnly_core.transaction import conflicts
 from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts, request_contracts, route_contracts
-from pearnly_core.express_operator import contracts as operator_target
+from pearnly_core.express_operator import contracts as operator_target, written_book
 from . import credentials, delivery_store, devices, mrerp_jobs, queue_heads, receipt_auth, request_service
 
 @contextmanager
@@ -336,7 +336,8 @@ def _claim(credential, device, request, now):
         reservation = _context(row, credential)
         adapter = _adapter(credential.connection, delivery_store.owner(credential), device=device,
                            device_owner=owner or '', route=decision.route, version=version)
-        if not decision.take:
+        if not decision.take or written_book.stays_on_first(row.payload_json, device, key, version):
+            # 代录任务换了账套、这一版 CC 却仍会录进第一本的（D-252）：同下，请人更新
             # 归这张单、够得到它的电脑没有一台支持这张单的载荷版本：等不来，转人工（与以前准备时就拦下同一个原因与词条），
             # 这份账套后面的单照常写。旧版不报最高版本的不算（`route_contracts.supports`）
             ledger.quarantine_pending(row.name, context=reservation, adapter=adapter, reason='payload_version_outdated')
@@ -357,6 +358,7 @@ def _claim(credential, device, request, now):
             continue
         if not claim['leased']:
             continue  # 等账套锁：看别的账套，不再整条连接停下
+        written_book.handed(row.payload_json, device, key)
         return [_deliver(credential, claim, reach[key], account.uid, job, peers.get(device))]
     return []
 
