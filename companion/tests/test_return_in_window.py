@@ -129,6 +129,26 @@ def test_a_first_in_first_out_return_that_was_sold_again_carries_its_new_cost_on
     assert (_cost(book, sale.docnum)[0], _cost(book, back.docnum)[0], _cost(book, last.docnum)[0]) == (300.0, 300.0, 900.0)   # 只剩 2 个 300 加退回的 300
 
 
+def test_a_return_goes_back_to_its_old_cost_when_its_sale_does(book):   # noqa: F811
+    """前一轮别的退货还是旧货值时，第二张销货算出来变过、它的退货跟着改了；下一轮销货又回到原数，退货也要回去（12-29 独立审查查出：
+    退货停在 150，按次序录是 100）。"""
+    _open_book(book, "F", False)
+    glacc(book, (CASH, "เงินสด"), (REFUND_ACC, "รับคืน/ลดหนี้"), (OUTPUT_VAT, "ภาษีขาย"))
+    seed(book, "ISRUN", [{"DOCTYP": "SR", "PREFIX": "SR", "DOCNUM": "0000000", "JNLTYP": "03"}])
+    _do(book, IN, "691201", 1, 200)
+    _do(book, IN, "691202", 2, 200)
+    first = _sold(book, "691204", 1)
+    _back(book, first, "691205", 1)
+    second = _sold(book, "691206", 2)
+    back = _back(book, second, "691207", 2)
+    _do(book, IN, "691210", 4, 1200)
+    late = _write(book, _entry("OU", [_line(CODE, 1)], docdate_be="691203"))
+    assert late.ok and stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
+    assert (_cost(book, second.docnum)[0], _cost(book, back.docnum)[0]) == (200.0, 100.0)
+    assert _stock_lines(book, back.docnum) == [("8", INVENTORY_ACC, "0", 100.0), ("9", COGS_ACC, "1", 100.0)]
+    assert round(_rows(book, "STMAS", STKCOD=CODE)[0]["TOTVAL"], 2) == 1300.0
+
+
 def _random_documents(rng):
     """每天一张：进、销、退（退前面某张销货的一部分），都够卖；另挑几张销货、领用当补录。"""
     docs, held, sold = [("691101", IN, 6, 600), ("691102", IN, 7, 1085)], 13, []

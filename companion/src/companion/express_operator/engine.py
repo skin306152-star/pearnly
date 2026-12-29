@@ -2156,11 +2156,12 @@ class Engine:
 
     def left_editing(self) -> bool:
         """收拾上次留下的 Express、那一批又没有正在录的单时问：前台的单据窗口停在编辑中吗。读不到就抛，调用方不关。"""
+        self.begin(None)
         return self.recipe.commands["save"] in self.toolbar_on()
 
     def not_ours(self, draft: Draft) -> str:
         """收拾上次留下的 Express（CC 重启后）时，画面上编辑中的那张是不是 ``draft``：不是就回原因，不取消、不关，留给人。CC 记下「正在录」到
-        按下「新建」之间也会被结束，这时编辑中的可能是人自己的。认的是：前台是别的单种、对方格已填着别的对方、单号格是一张不是这次新出的旧单。
+        按下「新建」之间也会被结束，这时编辑中的可能是人自己的。认的是：前台是别的单种、对方格或对方单号格已填着别的、单号格是一张不是这次新出的旧单。
         对方格还空着的认不出，照这张收（什么都还没录进去）。"""
         fg = str((self.act([{"do": "wait", "ms": 0}]).get("fg") or {}).get("title", ""))
         if self._other_form(self.form, fg):
@@ -2168,10 +2169,11 @@ class Engine:
         if not self.in_edit():
             return ""
         fields = list(self.field_map().values())
-        party = next((label for label, key in self.form.values.items() if key == "party"), "")
-        typed = next((str(f.get("text") or "").strip() for f in fields if f["label"] == party), "")
-        if typed and draft.party_code and not draft.party_code.startswith(typed):   # 打到一半被结束的只有前几个字，也是这张
-            return "another party is on the open document"
+        for kind, want in (("party", draft.party_code), ("ref", draft.ref_no)):
+            label = next((label for label, key in self.form.values.items() if key == kind), "")
+            typed = next((_norm(f.get("text")) for f in fields if f["label"] == label), "")
+            if typed and _norm(want) and not _norm(want).startswith(typed):   # 打到一半被结束的只有前几个字，也是这张
+                return f"another {kind} is on the open document"
         docnum = self.docnum_text()
         if re.search(r"\d", docnum) and "NEW" not in docnum.upper() and docnum != draft.docnum and not self._ours(docnum):
             return "a document already in the books is being edited"

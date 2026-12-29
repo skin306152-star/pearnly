@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from _fake_express import FakeBook, FakeExpress, express_settings
 
 from companion import worker
@@ -414,6 +415,29 @@ def test_a_booked_document_the_user_is_editing_is_not_cancelled_either(tmp_path)
 def test_our_own_half_typed_party_is_still_ours(tmp_path):
     sim, doc = _left_behind(tmp_path, "entering", _open_document(**{"ผู้จำหน่าย": "P0"}))
     assert not sim.alive and doc.reason == "cc_restarted"
+
+
+def test_the_open_document_with_another_number_of_the_same_party_is_not_cancelled(tmp_path):
+    sim, doc = _left_behind(tmp_path, "entering", _open_document(**{"ผู้จำหน่าย": "P001", "เลขที่บิล": "USER-9"}))
+    assert sim.alive and sim.editing and doc.reason == "left_open"
+
+
+def test_our_own_document_with_its_party_and_number_is_still_ours(tmp_path):
+    sim, doc = _left_behind(tmp_path, "entering", _open_document(**{"ผู้จำหน่าย": "P•001", "เลขที่บิล": "INV-77"}))   # 不换行空格显示成「•」
+    assert not sim.alive and doc.reason == "cc_restarted"
+
+
+@pytest.mark.parametrize("status,batch", [("entering", "running"), ("saved", "finished")])
+def test_an_express_that_does_not_answer_is_left_for_a_person_and_the_document_is_not_left_hanging(tmp_path, status, batch):
+    """收拾时 Express 一直无响应：读不出是谁的单。不关，正在录的那张停下等人、账套标占着；原来抛出去，那张一直停在「正在录」。"""
+    def hung(sim, draft):
+        _open_document()(sim, draft)
+        sim.hung_left = 10_000
+
+    sim, doc = _left_behind(tmp_path, status, hung, batch=batch)
+    assert sim.alive and sim.editing
+    if status == "entering":
+        assert (doc.status, doc.reason, doc.held, doc.recheck) == ("waiting", "left_open", True, True)
 
 
 def test_the_kept_form_is_remembered_with_the_express_it_is_in(tmp_path):
