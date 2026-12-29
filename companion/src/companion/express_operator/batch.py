@@ -782,12 +782,12 @@ class Runner:
             self.session.desk.act([{"do": "dialog_button", "text": "ตกลง"}], windows=False)
             self.sleep(2)
         d = next((d for d in s.docs if d.status == K.ENTERING), None)
+        self.session.attached = True   # 上次留下的：开着别的公司时说不准是人换的还是 CC 开错的，当人在用
         if self._given_up():
             if d is not None:
                 d.status, d.reason, d.recheck = K.WAITING, "cc_restarted", True
                 self._set(current="")
             return
-        self.session.attached = True
         if d is not None:
             draft = Draft(**d.draft)
             self.engine.begin(draft)

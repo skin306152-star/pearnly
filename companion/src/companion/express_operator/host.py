@@ -163,7 +163,7 @@ class Host:
         self.started_at = clock()
         self._orphans_done = False
         self._stops: Dict[str, float] = {}   # 批次号 → 人最近一次点停止的时刻：换账套那会儿没有录单台，停止照样要算数
-        self._arrived: tuple = ("", 0.0)     # 写账线正在办的这一件与领到它的时刻：比它晚的停止才是冲着它来的
+        self._arrived: tuple = ("", 0.0)     # 写账线正在办的这一件与领到它的时刻：不比它早的停止才是冲着它来的
         self._changing: tuple = ("", 0.0)   # 正在换账套、还没建好录单台的那一批：这会儿不删、不收尾它的记录
         self._holder = ""  # 最近一次判出「留着等人」时，留着 Express 的是哪张单（站点上的单据编号，随等账套回执带回）
         self.runners: Dict[str, object] = {}
@@ -319,7 +319,7 @@ class Host:
 
     def _stopped_since(self, batch_id: str, task_id: str) -> bool:
         """领到这一件以后，人点过停止（以前点的、又让它接着录的不算）。"""
-        return self._arrived[0] == task_id and self._stops.get(batch_id, 0.0) > self._arrived[1]
+        return self._arrived[0] == task_id and self._stops.get(batch_id, -1.0) >= self._arrived[1]
 
     def settle_book(self, task_id: str, payload: Dict, settings, since: Optional[float] = None) -> Optional[Dict]:
         """这一批的录单台绑到这张单要写的那本账套（写账线建主档之前先调，``_enter`` 里再过一遍）。已经是这本：什么都不做。不是：正常退出
@@ -385,18 +385,32 @@ class Host:
         for other, doc in others:
             left, docnum = self._left_in(target, other, doc) if doc is not None else ("", "")
             if self._same_book(target, other, settings):
-                # 就是这本自己挪开的旧份（换回来那一下断了，或断网时把同一本认成了两本）：里头这张还在账套里，就照它接着，不重录
-                if docnum and state is not None:
-                    doc.status, doc.docnum, doc.reason = K.SAVED, docnum, ""
+                # 就是这本自己挪开的旧份（换回来那一下断了，或断网时把同一本认成了两本）：里头这张存好了、账套里核得到，就照它接着；
+                # 留着东西却核不实的不当没录过，按结果不明交人。这一份里也录到一半的，照它自己的规矩读账套
+                if left and docnum and doc.status == K.SAVED and state is not None and self._stored_as(other, doc) == docnum:
                     state.docs = [one for one in state.docs if one.doc_id != doc_id] + [doc]
                     store.save(state)
                     return None
+                if left and not (mine is not None and self._touched(mine)):
+                    return self._other_book(batch_id, doc_id, f"{left} | an earlier record of the same account set", unsure=True)
                 continue
             if left:
                 log.warning("operator doc kept out · batch=%s · doc=%s · %s in %s", batch_id, doc_id, left, other.account_dir)
                 return self._other_book(batch_id, doc_id, f"{left} | {other.account_dir} | wanted {settings.account_dir}", unsure=not docnum,
                                         written_in={"account_dir": other.account_dir, "docnum": docnum} if docnum else None)
         return None
+
+    @staticmethod
+    def _stored_as(state, doc) -> str:
+        """按草稿（对方、日期、票号）到账套里认出来的这张，几号；认不出、读不了回空。"""
+        from . import book as B
+        from .draft import Draft
+
+        try:
+            return str(B.state_of(Draft(**doc.draft), B.DbfBook(state.account_dir), doc.counts_before)["docnum"] or "") if doc.counts_before else ""
+        except Exception as error:  # noqa: BLE001 — 读不了就是认不出
+            log.info("operator stored doc unread · %s", type(error).__name__)
+            return ""
 
     def _leave_book(self, batch_id: str, state) -> bool:
         """原来那本的 Express 正常退出（收尾同批次录完）。留着等人答框、收不干净的不退出，回否。"""
@@ -879,7 +893,8 @@ class Host:
             head = (B.DOC_TYPES.get(d.doc_type) or {}).get("head", "")
             if any(one.doc(d.doc_id) is not None and one.doc(d.doc_id).docnum == docnum for one in store.aside(state.id)):
                 return False   # 两本恰好同号时，记着它的是那一本
-            return bool(docnum and B.DbfBook(state.account_dir).rows_with(head, "DOCNUM", [docnum]))
+            rows = B.DbfBook(state.account_dir).rows_with(head, "DOCNUM", [docnum]) if docnum else []
+            return any(str(r.get("DOCSTAT") or "").strip().upper() != "C" for r in rows)   # 作废了的不算还在
         except Exception as error:  # noqa: BLE001
             log.info("operator settle · book unread · %s", type(error).__name__)
             return False

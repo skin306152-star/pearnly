@@ -616,7 +616,7 @@ def test_the_same_folder_name_in_another_year_is_another_book(claimed):
                               (r"\\srv\d$\70EXP\TEST", None, lambda p: "2" if "70" in p else "1")):
         for check in ("still_here", "confirm_company"):
             one, _desk, _gone = session(f"ACME ({shown}) by BIT", TEST)
-            one.share, one._read_uid = share or (lambda _p: ""), uid or (lambda _p: "")
+            one.attached, one.share, one._read_uid = True, share or (lambda _p: ""), uid or (lambda _p: "")
             with pytest.raises(NeedHuman) as stopped:
                 getattr(one, check)()
             assert stopped.value.reason == "company_mismatch" and one.hands_off, (shown, check)
@@ -747,6 +747,32 @@ def test_the_same_book_once_taken_for_two_is_not_written_twice(books, monkeypatc
     assert (out["status"], out["docnum"]) == ("saved", first["docnum"]) and [one[1] for one in books.docs(books.a)] == ["R1", "R2"]
 
 
+@pytest.mark.parametrize("left", ["readback", "half", "number of another"])
+def test_what_an_earlier_record_of_the_same_book_cannot_prove_goes_to_a_person(books, monkeypatch, left):
+    """审查 12-29：旧份里是读回不符、录到一半的，或单号已经是别的单的：不改成已存，也不在这本再录一张。"""
+    share, real = books.a.replace("TEST", "share"), session_module.same_book
+    books.sims[share] = books.sim(books.a)
+    online = [True]
+    monkeypatch.setattr(session_module, "same_book", lambda a, b, **k: real(a, b) or online[0] and {str(a), str(b)} == {books.a, share})
+    books.enter(books.a, "R1", 1, total=9)
+    online[0] = False
+    books.enter(share, "R2", 2, total=9)
+    store = BatchStore(books.root / "op" / "batches")
+    [old] = store.aside("task-1")
+    doc = old.doc("R1")
+    if left == "readback":
+        doc.status, doc.reason = K.WAITING, "readback_mismatch"
+    elif left == "half":
+        doc.status, doc.docnum, doc.counts_before = K.ENTERING, "", {}
+    else:
+        books.sim(books.a).book["APTRN"][0].update(REFNUM="ZZ", SUPCOD="OTHER")
+    store.save(old)
+    online[0] = True
+    out = books.enter(share, "R1", 1, key="k3", total=9)
+    assert out["status"] == "human" and out["meta"][K.MAYBE_WRITTEN] and "written_in" not in out["meta"]
+    assert len(books.docs(books.a)) == 2
+
+
 @pytest.mark.parametrize("way", ["idle", "stop", "other book", "server back", "restart", "masters"])
 def test_an_express_a_person_took_over_after_the_last_document_is_left_alone(books, monkeypatch, way):
     """审查 12-29：一张录完、Express 还开着，人把它换到别的公司在录。收尾、断线恢复、重启收拾以前不核公司，会按「取消」（有明细时就是存档）再退出。"""
@@ -802,6 +828,7 @@ def test_the_real_check_tells_the_engine_to_keep_its_hands_off(claimed):
     for check in ("still_here", "confirm_company"):
         one, _desk, _gone = session("ACME (P:\\69EXP\\TEST) by BIT", TEST2)
         one._claim(7)
+        one.attached = True
         with pytest.raises(NeedHuman) as stopped:
             getattr(one, check)()
         assert stopped.value.hands_off
@@ -829,3 +856,47 @@ def test_whatever_step_finds_the_other_company_says_so_and_holds_nothing(books):
     out = books.enter(books.a, "R2", 2, total=9)
     assert (out["status"], out["reason"]) == ("human", "company_mismatch") and "held" not in out["meta"] and "task-1" not in books.host.runners
     assert BatchStore(books.root / "op" / "batches").load("task-1").doc("R2").recheck
+
+
+@pytest.mark.parametrize("deferred", [False, True])
+def test_an_express_cc_itself_opened_in_the_wrong_book_is_still_closed(claimed, deferred):
+    """审查 12-29：开的时候就进错了账套（或占用查不到、留到开了单据窗口才核出来），不是有人换的：照旧退出，不留在那里占授权名额。"""
+    one, desk, gone = session("ACME (P:\\69EXP\\TEST) by BIT", TEST2)
+    one._claim(7)
+    one.opened_by_us, one.attached, one.company_deferred = True, deferred, deferred
+    with pytest.raises(NeedHuman) as stopped:
+        one.confirm_company()
+    assert stopped.value.reason == "company_mismatch" and not stopped.value.hands_off and not one.taken_over()
+    one._wait = lambda *_a: True
+    one.close()
+    assert "close_express" in desk.acts and not one.hands_off
+
+
+def test_an_express_opened_again_has_to_be_checked_again(claimed):
+    one, _desk, _gone = session("ACME (P:\\69EXP\\TEST) by BIT", TEST2)
+    one._claim(7)
+    one.attached = True
+    one.release()
+    one._claim(7)   # 重开的这个还没核过：开错了照旧退出
+    assert not one.taken_over() and not one.hands_off
+
+
+def test_a_stop_pressed_while_the_account_set_is_being_looked_for_is_kept(books, monkeypatch):
+    """合成审查 12-29：领到以后先读设置、找账套（网络盘慢时要一会儿），这期间点的停止也是冲着这张来的。同一刻点的也算。"""
+    books.enter(books.a, "R1", 1, total=9)
+    seen, st = [], express_settings(books.b, exe=r"P:\ExpressI.exe")
+
+    def settings(_cfg, _payload):
+        books.host._stops["task-1"] = seen[0]   # 与领到同一刻
+        return st
+
+    real = worker.time.time
+    monkeypatch.setattr(worker.time, "time", lambda: (seen.append(real()), seen[-1])[1] if not seen else real())
+    monkeypatch.setattr(worker, "_task_settings", settings)
+    monkeypatch.setattr(worker, "_yield_to_recalc", lambda *_a: None)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(host_module, "host", lambda: books.host)
+    qc = Queue()
+    payload = {**job("R2", 2, 9), "account_set": books.b, "payload_version": 1, "entry_mode": "operator", "direction": "purchase"}
+    worker._handle_dbf_task(SimpleNamespace(ui_lang="zh"), qc, SimpleNamespace(id="t9", key="t9", payload=payload, invoice_no=""))
+    assert "STOPPED" in str(qc.__dict__).upper() and books.docs(books.b) == []

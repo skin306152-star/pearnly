@@ -355,6 +355,7 @@ class Session:
         self.on_claim(self.pid)
 
     def release(self) -> None:
+        self.attached = False   # 放手以后再开的是另一个，要重新核过才算
         if self.pid is not None:
             with _CLAIM_LOCK:
                 _CLAIMED.discard(self.pid)
@@ -482,7 +483,7 @@ class Session:
     def still_here(self) -> None:
         """每一张动手之前先看一眼状态栏（D-252）：开着以后被人换到别的公司的，菜单都不点。看不出的留给 :meth:`confirm_company`。"""
         if self._open_book(ask_holders=False) == "other":
-            raise self._someone_changed_it(self.status_line())
+            raise self._not_this_book(self.status_line())
 
     def confirm_company(self) -> None:
         """每一张点新增、动任何格子之前调（单据窗口已开、在浏览态）：Express 此刻开着的必须是这本账套。看得出是别的那本 → company_mismatch，
@@ -496,7 +497,7 @@ class Session:
                 self.company_deferred = False
                 return
             if seen == "other":
-                raise self._someone_changed_it(self.status_line() or "book files held in another account set (document window open)")
+                raise self._not_this_book(self.status_line() or "book files held in another account set (document window open)")
             if waited >= limit:
                 break
             self.sleep(2)
@@ -509,9 +510,16 @@ class Session:
             return
         raise NeedHuman("unknown_screen", f"document window open | {held}"[:600])
 
+    def _was_ours(self) -> bool:
+        """这个 Express 核对通过过是这本账套。没核过就开着别的 = CC 自己开错了，照旧退出（留着就一直占着授权名额）；核过以后才变的 = 人换的。"""
+        return self.attached and not self.company_deferred
+
+    def _not_this_book(self, seen: str) -> NeedHuman:
+        return self._someone_changed_it(seen) if self._was_ours() else self._wrong_company(f"{seen} | {self.picked} | wanted {self.account_dir}")
+
     def taken_over(self) -> bool:
-        """收尾、收拾之前看一眼（D-252）：开着的已经是别的公司 = 有人在用它，从此不碰。看不出的照原来的收。"""
-        if not self.hands_off:
+        """收尾、收拾之前看一眼（D-252）：核对通过过、现在开着的却是别的公司 = 有人在用它，从此不碰。看不出的、CC 自己开错的照原来的收。"""
+        if not self.hands_off and self._was_ours():
             try:
                 changed = self.pid is not None and self._open_book() == "other"
             except Exception as error:  # noqa: BLE001 — Express 没了、读不到：不是有人在用
