@@ -96,6 +96,28 @@ def sccomp_company_count(root: str | Path) -> int:
         return 0
 
 
+def registry_shut(root: str | Path) -> bool:
+    """登记表在、这会儿打不开（Express 正独占着，或读的途中断开）：这是一个数据根，只是还没读成。读得开而内容不是登记表的不算。"""
+    path = sccomp_path(root)
+    try:
+        if not path.is_file():
+            return False
+        with open(path, "rb") as file:
+            while file.read(1 << 20):
+                pass
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+    return False
+
+
+def is_year_folder(root: str | Path) -> bool:
+    """是不是一个年度文件夹（数据根）：登记表里有账套，或登记表在、这会儿打不开。:func:`sccomp_company_count` 两种读不出都答 0，拿它认
+    位置会把正被占着的整个丢掉：不进授权、也不算没读成，剩下的就被当成整份名单报（D-242）。"""
+    return sccomp_company_count(root) > 0 or registry_shut(root)
+
+
 def _windows_shortcut_dirs(environ: Optional[Mapping[str, str]] = None) -> List[str]:
     """Windows 用户/公用桌面与开始菜单目录(去重保序)。"""
     env = environ if environ is not None else os.environ
