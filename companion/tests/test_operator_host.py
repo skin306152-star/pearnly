@@ -440,6 +440,16 @@ def test_an_express_that_does_not_answer_is_left_for_a_person_and_the_document_i
         assert (doc.status, doc.reason, doc.held, doc.recheck) == ("waiting", "left_open", True, True)
 
 
+def test_a_broken_express_with_nothing_being_entered_is_closed_even_in_the_middle_of_a_form(tmp_path):
+    """服务器读写错（-70）的框弹着：Express 已经坏了，照原来的路关掉，不留着占授权名额。"""
+    def broken(sim, draft):
+        _open_document()(sim, draft)
+        sim.dialog("70", "Message#. -70", "Read error -70", buttons=("ตกลง",))
+
+    sim, _doc = _left_behind(tmp_path, "saved", broken, batch="finished")
+    assert not sim.alive
+
+
 def test_the_kept_form_is_remembered_with_the_express_it_is_in(tmp_path):
     from companion.express_operator import host as host_module
 
