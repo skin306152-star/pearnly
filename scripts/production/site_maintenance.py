@@ -1,9 +1,9 @@
 """逐站开关维护并回读（部署激活与退版共用的唯一一份，D-251）。
 
 ``bench --site all set-maintenance-mode`` 只作用于按名字排第一的站点（Frappe 取 ``context.sites[0]``），所以逐站写。
-在产品容器的 ``sites`` 目录里跑，内容从宿主机经标准输入送进去：关站那一刻跑着的是旧镜像、退版时起的也是旧镜像，镜像里都没有这个文件。
+在产品容器里跑，自己先进 ``sites``（框架按当前目录找 ``../logs``；同 bench_site.py，这份走标准输入，导入不了它），内容从宿主机经标准输入送进去：关站那一刻跑着的是旧镜像、退版时起的也是旧镜像，镜像里都没有这个文件。
 
-    … exec -T <产品>-web sh -c 'cd /home/frappe/frappe-bench/sites && ../env/bin/python - on|off [站点 …]' < site_maintenance.py
+    … exec -T <产品>-web /home/frappe/frappe-bench/env/bin/python - on|off [站点 …] < site_maintenance.py
 
 关站（on）给了站点名单就先核目录里正好是这些站，多一个少一个都不动手、退出 2（读清单之后有人开户或删站）。开站（off）只动名单里的站：
 多出来的说一声、不碰，少了的算没开成——不能为了一个变了的站让别的站一直停着。一站写不成不影响别的站，全部写完再从文件逐站回读：``site <名字> on|off``，末行 ``ok <数>`` 或 ``wrong <名字 …>``（退出 1）。
@@ -11,6 +11,12 @@
 import json
 import os
 import sys
+
+SITES = "/home/frappe/frappe-bench/sites"
+
+
+def enter(folder):
+    os.chdir(folder)
 
 
 def found(folder="."):
@@ -33,9 +39,14 @@ def write(site, want):
         frappe.destroy()
 
 
-def main(argv, write=write):
+def main(argv, write=write, folder=SITES):
     if not argv or argv[0] not in ("on", "off"):
         print("usage: site_maintenance.py on|off [site ...]", file=sys.stderr)
+        return 2
+    try:
+        enter(folder)
+    except OSError as error:
+        print(f"cannot enter {folder} ({type(error).__name__}) | nothing was changed", file=sys.stderr)
         return 2
     want, here = int(argv[0] == "on"), found()
     sites = sorted(set(argv[1:])) or here

@@ -339,7 +339,6 @@ if 'env/bin/python - ' in joined:
     if ('close' if ' - on' in joined else 'reopen') in os.environ.get('FAIL_AT', '').split():
         sys.exit(1)
     code, words = sys.stdin.read(), args[-1].split(' - ')[1].split()
-    os.chdir(sites_dir)
     scope = {'__name__': 'site_maintenance'}
     exec(compile(code, 'site_maintenance', 'exec'), scope)
     def write(site, want):
@@ -348,7 +347,7 @@ if 'env/bin/python - ' in joined:
             raise OSError('locked')
         if change not in os.environ['FAKE_MODE_IGNORED'].split():
             json.dump({'maintenance_mode': want}, open(site + '/site_config.json', 'w'))
-    sys.exit(scope['main'](words, write=write))
+    sys.exit(scope['main'](words, write=write, folder=sites_dir))
 if 'maintenance_mode' in joined:
     if os.environ.get('FAKE_STATE_UNREAD') == 'one':   # 退出 0，但少印了一个站
         print('state', args[-1], 'off')
@@ -935,7 +934,9 @@ class SiteMaintenance(unittest.TestCase):
                 for site in sites:
                     Path(site).mkdir()
                     (Path(site) / 'site_config.json').write_text('{' if site in broken else '{}')
-                code = scope['main'](list(words), write=write)
+                os.chdir('/')   # 从别的目录起也行：它自己进站点目录
+                code = scope['main'](list(words), write=write, folder=folder)
+                os.chdir(folder)
                 self.written = {s: (Path(s) / 'site_config.json').read_text() for s in sites}
             finally:
                 os.chdir(before)
@@ -953,6 +954,13 @@ class SiteMaintenance(unittest.TestCase):
         code, out = self.run_tool('off', broken=('b.example.test',))
         self.assertEqual((code, out.splitlines()[-1]), (1, 'wrong b.example.test'))
         self.assertIn('site b.example.test unreadable', out)
+
+    def test_without_the_sites_directory_nothing_is_changed(self):
+        scope = {'__name__': 'site_maintenance'}
+        exec(compile(SOURCE.with_name('site_maintenance.py').read_text(), 'site_maintenance', 'exec'), scope)
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(scope['main'](['on'], write=self.fail, folder='/no/such/sites'), 2)
+        self.assertIn('nothing was changed', said.getvalue())
 
     def test_reopening_only_touches_the_listed_sites_and_is_not_held_by_one_that_changed(self):
         code, out = self.run_tool('off', 'a.example.test')   # 目录里多一个：不碰它，照开
