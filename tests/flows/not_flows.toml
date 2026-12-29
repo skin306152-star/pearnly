@@ -429,6 +429,10 @@ file = "frontend/assistant/src/lib/remote-clip.ts"
 reason = "远程控制里两边的剪贴板文字：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验（docs/work/2026-12-27-cc-remote-评估.md 第 29 节）"
 
 [[file]]
+file = "frontend/assistant/src/lib/remote-road.ts"
+reason = "远程控制换线路（中转与直连）时按键、鼠标、打字的次序（规矩另由 tests/test_assistant_ui.py 用假对方离线守住，含随机换路）：要真的中转、直连与电脑上的被控组件，按着键时正好换路才走得到，回归实验室没有。真 Windows 另有实机清单（docs/work/2026-12-29-remote-road-change.md）"
+
+[[file]]
 file = "frontend/assistant/src/lib/remote-link.ts"
 reason = "远程画面的连接与解码：要真的中转与电脑上的被控组件才走得到，回归实验室两样都没有。由本机演练（真站点、真中转、上游的模拟被控端）逐项验，真 Windows 与真手机另有实机清单（docs/work/2026-12-27-cc-remote-评估.md 第 17 节）"
 
