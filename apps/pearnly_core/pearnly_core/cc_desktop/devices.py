@@ -280,6 +280,11 @@ def version_of(device) -> str:
     return frappe.db.get_value(DEVICE, device, "companion_version") or ""
 
 
+def reported_of(device) -> tuple:
+    """这台报的（版本号, 最高载荷版本）；没报的回空串、0。"""
+    return tuple(frappe.db.get_value(DEVICE, device, ["companion_version", "max_payload_version"]) or ("", 0))
+
+
 def versions_of(names) -> dict:
     """``{电脑: CC 桌面端版本}``：几台一次取回（不在循环里逐台查）。"""
     names = sorted({name for name in names or () if name})

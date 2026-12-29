@@ -848,7 +848,12 @@ class WriteCheck(unittest.TestCase):
         self.assertEqual(kept(written_in={**there, "other": 1})["written_in"], there)
         for broken in ({"account_dir": "S:\\A"}, {"docnum": "HP1"}, "S:\\A", {**there, "docnum": 5}):
             self.assertNotIn("written_in", kept(written_in=broken), broken)
-        self.assertIn("SWITCHES_FROM = (1, 12, 79)", (ROOT / "apps/pearnly_core/pearnly_core/express_operator/written_book.py").read_text(encoding="utf-8"))
+        gate = (ROOT / "apps/pearnly_core/pearnly_core/express_operator/written_book.py").read_text(encoding="utf-8")
+        self.assertIn("SWITCHES_FROM = (1, 12, 79)", gate)
+        # 退回包是旧代码改个更大的版本号：还要看它报的最高载荷版本，这一版得报得到
+        self.assertIn("SWITCHES_PAYLOAD = 31", gate)
+        listed = re.search(r"^SUPPORTED_PAYLOAD_VERSIONS = frozenset\(\{([\d, ]+)\}\)", (COMPANION / "payload_contract.py").read_text(encoding="utf-8"), re.M).group(1)
+        self.assertGreaterEqual(max(int(number) for number in listed.split(",")), 31)
 
     def test_the_half_document_receipt_keys_are_the_ones_the_server_keeps(self):
         """代录保存途中停住（11-14，接缝见 docs/work/2026-11-14-cc-operator-half-doc.md）：服务端净化放行 meta.operator 的 partial

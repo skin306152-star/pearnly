@@ -21,6 +21,8 @@ from pearnly_core.express_rules.targets.identity import normalize_express_accoun
 
 ELSEWHERE = "wrote_elsewhere"   # 服务端存下的：``{"book", "docnum"}``，那张录进了哪本、几号。不叫 ``maybe_written``：那是给人核对要写的那本用的单号
 SWITCHES_FROM = (1, 12, 79)    # 从这一版起，换了账套会重开 Express、按新的那本录。1.12.78 只有测试包，不带这次修复，照旧版算
+# 光看版本号不够：退回包是旧代码改个更大的版本号（历来编 1.12.90）。它报的最高载荷版本还是旧的（1.12.49 = 26），两样都够才算
+SWITCHES_PAYLOAD = 31
 KEEP_SECONDS = 30 * 24 * 3600  # 记多久；查以前的写账记录也只看这么久（任务 7 天没动静就失效）
 EARLIER_MAX = 50
 
@@ -80,16 +82,16 @@ def _moved(payload: Any, device: str, book: str, earliest: Callable[[str], str])
     return bool(first) and first != str(book)
 
 
-def _switches(version: Any) -> bool:
+def _switches(version: Any, payload_version: Any) -> bool:
     try:
-        return tuple(int(part) for part in str(version or "").strip().split(".")) >= SWITCHES_FROM
+        return tuple(int(part) for part in str(version or "").strip().split(".")) >= SWITCHES_FROM and int(payload_version or 0) >= SWITCHES_PAYLOAD
     except ValueError:
         return False
 
 
-def stays_on_first(payload: Any, device: str, book: str, version: Any, earliest: Callable[[str], str]) -> bool:
-    """派给这台会不会录进第一本：任务在这台录过另一本，CC 又没更新到会换的那一版。"""
-    return not _switches(version) and bool(_express(payload)) and _moved(payload, device, book, earliest)
+def stays_on_first(payload: Any, device: str, book: str, cc: tuple, earliest: Callable[[str], str]) -> bool:
+    """派给这台会不会录进第一本：任务在这台录过另一本，CC 又没更新到会换的那一版。``cc``：这台报的（版本号, 最高载荷版本）。"""
+    return not _switches(*cc) and bool(_express(payload)) and _moved(payload, device, book, earliest)
 
 
 def elsewhere(meta: Any, docnum: Any) -> dict:

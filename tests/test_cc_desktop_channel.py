@@ -696,12 +696,12 @@ class Queue(Base):
         fake.STATE.db.table(documents.JOB)[made]["creation"] = devices.now() - timedelta(minutes=60 - self.made)   # 替身不记建立时间
         return key, made
 
-    def two_books(self, version):
+    def two_books(self, version, payload=31):
         self.logged = []
         patcher = mock.patch.object(frappe, "log_error", lambda **how: self.logged.append(how["title"]), create=True)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.report(self.office, rows=[book_row(), book_row(path=PATH_B, uid="vsn:9999/9")], version=version, payload_version=30)
+        self.report(self.office, rows=[book_row(), book_row(path=PATH_B, uid="vsn:9999/9")], version=version, payload_version=payload)
 
     def test_a_document_operated_into_the_other_account_set_is_not_a_success(self):
         """真机：停止、换账套、继续，后两张录进了第一本，两端都报成功。"""
@@ -740,18 +740,19 @@ class Queue(Base):
 
     def test_an_older_cc_that_stays_on_the_first_account_set_is_not_given_the_next_one(self):
         """1.12.49 按批次号沿用第一本的 Express：换到第二本的不派给它，请人更新；没换过的、直写的照派。更新后同一张再交就录。"""
-        for flushed in (False, True):   # 真：每次派单前缓存都清空过（部署），部署前录的也没记过：查写账件
-            with self.subTest(flushed=flushed):
+        # 退回包：旧代码、更大的版本号（历来编 1.12.90），认得出靠它报的最高载荷版本
+        for flushed, version, payload in ((False, "1.12.49", 26), (True, "1.12.78", 31), (False, "1.12.90", 26)):   # 真：每次派单前缓存都清空过（部署），部署前录的也没记过：查写账件
+            with self.subTest(version=version):
                 self.tearDown()
                 self.setUp()
-                self.older_cc(flushed, "1.12.78" if flushed else "1.12.49")   # 1.12.78 只有不带修复的测试包，同旧版
+                self.older_cc(flushed, version, payload)   # 1.12.78 只有不带修复的测试包，同旧版
 
     def forget_books(self):
         for key in [key for key in fake.STATE.cache if "pearnly_operator_" in key]:
             fake.STATE.cache.pop(key)
 
-    def older_cc(self, flushed, old):
-        self.two_books(old)
+    def older_cc(self, flushed, old, payload):
+        self.two_books(old, payload)
         for number, (name, path, uid, given) in enumerate((("PI-1", PATH, "vsn:1234/5", True), ("PI-2", PATH, "vsn:1234/5", True), ("PI-3", PATH_B, "vsn:9999/9", False))):
             with self.subTest(name=name):
                 _key, job = self.operate(name, path, uid)
@@ -764,7 +765,7 @@ class Queue(Base):
                 else:
                     self.assertEqual((jobs.find_by_name(job)["status"], jobs.find_by_name(job)["reason"]), ("manual", jobs.OUTDATED))
         # 用户更新了 CC、点原来的【重试】（`push.release_operator` 撤掉旧件、同一张另交一件）：照录进第二本，不用重新传票
-        self.report(self.office, rows=[book_row(), book_row(path=PATH_B, uid="vsn:9999/9")], version="1.12.79", payload_version=30)
+        self.report(self.office, rows=[book_row(), book_row(path=PATH_B, uid="vsn:9999/9")], version="1.12.79", payload_version=31)
         jobs.cancel(job, "replaced")
         _key, again = self.operate("PI-3", PATH_B, "vsn:9999/9", key="again")
         self.assertEqual([j["log_id"] for j in self.lease(self.office)["jobs"]], [again])
@@ -807,6 +808,23 @@ class Queue(Base):
         found = jobs.find_by_name(job)
         self.assertEqual((found["status"], found["reason"], found["outlet"]), ("manual", jobs.LOST, unknown_rules.ASK))
         self.assertEqual(json.loads(fake.STATE.db.table(documents.JOB)[job]["meta_json"])["wrote_elsewhere"], {"book": PATH, "docnum": "HP0000334"})
+
+    def test_only_an_operator_receipt_that_says_where_and_which_number_is_asked_about(self):
+        """说不全在哪本、几号的，和直写的，照原来的收：不记成「录进了另一本」。"""
+        whole = {"account_dir": PATH, "docnum": "HP0000334"}
+        for name, there, operated in (("PI-6", {"account_dir": PATH}, True), ("PI-7", "S:", True), ("PI-8", whole, False)):
+            with self.subTest(name=name):
+                self.tearDown()
+                self.setUp()
+                self.two_books("1.12.79")
+                _key, job = self.operate(name, PATH_B, "vsn:9999/9")
+                if not operated:
+                    fake.STATE.db.table(documents.JOB)[job]["payload"] = json.dumps({"account_set": "X", "payload_version": 16})
+                self.lease(self.office)
+                self.ack(self.office, job, result="failed", express_docnum=None, outcome="needs_review", error="[OPERATOR_COMPANY_MISMATCH] already entered",
+                         meta={"operator": {"batch": "T1", "written_in": there}})
+                self.assertNotEqual(jobs.find_by_name(job)["reason"], jobs.LOST)
+                self.assertNotIn("wrote_elsewhere", str(fake.STATE.db.table(documents.JOB)[job].get("meta_json")))
 
     def test_the_account_set_key_changing_after_it_was_handed_over_is_not_another_account_set(self):
         """领单以后心跳才报上文件号，同一路径的键变了：回执说的正是派单时的写法，照记成功。"""

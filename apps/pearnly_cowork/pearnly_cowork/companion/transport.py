@@ -137,7 +137,9 @@ def _redeliver(credential, device, request, now):
           AND (r.status='leased' OR (r.status='manual' AND r.result_unknown=1 AND r.reason=%s))
         ORDER BY r.status='leased' DESC, r.created_at, r.name''',
         (credential.connection, device, ledger.UNKNOWN_REASON), as_dict=True)
-    own = _operator_channel(credential)
+    if not rows:
+        return []
+    own, peer = _operator_channel(credential), _peers(credential.connection, device, request, now)[device]
     for item in rows:
         row = frappe.get_doc(ledger.RECORD, item.name)
         lost = _adapter(row.connection, item.owner_id)
@@ -154,7 +156,7 @@ def _redeliver(credential, device, request, now):
             if not mrerp:
                 raise
             continue
-        stays = not mrerp and written_book.stays_on_first(row.payload_json, device, key, version, first)  # loop-query: 这台手上丢了的几条，旧版 CC 才查
+        stays = not mrerp and written_book.stays_on_first(row.payload_json, device, key, (version, peer.payload_version), first)  # loop-query: 这台手上丢了的几条，旧版 CC 才查
         refused = stays   # 换过账套、这一版 CC 会录进第一本：不重发，问人写没写进去（D-252）
         if ledger.redeliverable(row, device) and not stays:
             try:
@@ -176,7 +178,6 @@ def _redeliver(credential, device, request, now):
                 ledger.refuse_redelivery(row.name)  # 再等也不会有结论：改问人；loop-query: 只有重发被拒的那条
             continue
         job = route_contracts.Job(row.name, key, row.writer or row.entered_by or row.actor, 1, row.route_device or '')
-        peer = _peers(credential.connection, device, request, now).get(device)
         if mrerp:
             return [_deliver(credential, claim, None, '', job._replace(target=operator_target.TARGET_MRERP), peer,
                              connection=row.connection)]
@@ -340,7 +341,7 @@ def _claim(credential, device, request, now):
                            device_owner=owner or '', route=decision.route, version=version)
         if decision.take and ledger.lock_busy(row.name, context=reservation):
             continue  # 不加锁先看一眼：锁被占、该让着别的单。省掉注定等锁的整份重核
-        if not decision.take or written_book.stays_on_first(row.payload_json, device, key, version, first):  # loop-query: 只对要领的这一张，旧版 CC 才查
+        if not decision.take or written_book.stays_on_first(row.payload_json, device, key, (version, peers[device].payload_version), first):  # loop-query: 只对要领的这一张，旧版 CC 才查
             # 代录任务换了账套、这一版 CC 却仍会录进第一本的（D-252）：同下，请人更新
             # 归这张单、够得到它的电脑没有一台支持这张单的载荷版本：等不来，转人工（与以前准备时就拦下同一个原因与词条），
             # 这份账套后面的单照常写。旧版不报最高版本的不算（`route_contracts.supports`）

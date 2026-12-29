@@ -592,10 +592,11 @@ class Transport(unittest.TestCase):
         """D-252：1.12.49 换了账套仍录进第一本：不派，请人更新；会换的那一版、没换过的、直写的照派。"""
         operator = json.dumps({"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}})
         for version, first, payload, given in (("1.12.49", "s2", operator, False), ("1.12.49", "s1", operator, True), ("1.12.49", "", operator, True),
-                                               ("1.12.79", "s2", operator, True), ("1.12.78", "s2", operator, False), ("1.12.49", "s2", "{}", True)):
+                                               ("1.12.79", "s2", operator, True), ("1.12.78", "s2", operator, False), ("1.12.90", "s2", operator, False), ("1.12.49", "s2", "{}", True)):
             with self.subTest(version=version, first=first, payload=payload):
                 self.setUp()
                 self.version, noted = version, []
+                self.peers[A]["payload_version"] = 31 if version in ("1.12.78", "1.12.79") else 26   # 1.12.90 = 退回包：旧代码、更大的版本号
                 cache = types.SimpleNamespace(get=lambda key: None, set=lambda key, value, **how: noted.append((key.split(":")[1:], value)))
                 self.first = first
                 self.pending = [_row("CWP-1", "s1")]
@@ -615,6 +616,7 @@ class Transport(unittest.TestCase):
         for version, name, given in (("1.12.49", "CWP-1", False), ("1.12.79", "CWP-2", True)):
             self.setUp()
             self.version, self.first = version, "s2"
+            self.peers[A]["payload_version"] = 31
             self.pending = [_row(name, "s1")]
             self.records = {name: {"payload_json": operator}}
             book = self.transport.written_book
@@ -1952,10 +1954,11 @@ class Ledger(unittest.TestCase):
     def test_a_document_already_in_the_other_account_set_is_asked_about_once(self):
         """同 ERP：在原来那本已经录过、CC 没有再录的，记结果不明、写明在哪本，不给点了又原样拦一次的【继续】。"""
         operator = json.dumps({"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}})
-        for there, asked in (({"account_dir": r"S:\A", "docnum": "HP0000334"}, True), ({"account_dir": r"S:\A"}, False), (None, False)):
-            with self.subTest(there=there):
+        whole = {"account_dir": r"S:\A", "docnum": "HP0000334"}
+        for there, payload, asked in ((whole, operator, True), ({"account_dir": r"S:\A"}, operator, False), (None, operator, False), (whole, "{}", False)):
+            with self.subTest(there=there, payload=payload):
                 row = Record(name="CWP-1", status="leased", wire_attempt=1, branch="legacy", failure_count=0, fence=1, result_unknown=0, history="H-1", connection="CONN",
-                             account_key="k2", written_by_device=A, active_attempt="AT", reason="", payload_json=operator)
+                             account_key="k2", written_by_device=A, active_attempt="AT", reason="", payload_json=payload)
                 with mock.patch.object(self.ledger.frappe, "log_error", mock.Mock(), create=True), mock.patch.object(self.ledger, "_written_earlier"):
                     result, row, _attempt, _lock = self._half({"operator": {"batch": "T1", **({"written_in": there} if there else {})}}, outcome="needs_review", row=row,
                                                               error="[OPERATOR_COMPANY_MISMATCH] already entered")
