@@ -406,11 +406,11 @@ def _typed_choice(payload, text) -> dict | None:
     if current is None or not asking.get("rows"):
         return None
     if asking.get("search") and asking.get("offered"):
-        index = typed_number(text, len(asking["offered"]))
+        index = typed_number(text, len(asking["offered"]), asking["offered"])
         return None if index is None else {"v": "o", "i": str(current), "k": str(index)}
     row = asking["rows"][current]
     if row.get("kind") == "location" and not asking.get("search"):  # 仓多于 12 个时没列序号：打的数字是编号，交 :func:`search`
-        index = typed_number(text, len(row.get("options") or []))
+        index = typed_number(text, len(row.get("options") or []), [option.get("code") for option in row.get("options") or []])
         return None if index is None else {"v": "loc", "i": str(current), "k": str(index)}
     return None
 

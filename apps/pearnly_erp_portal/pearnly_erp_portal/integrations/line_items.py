@@ -846,7 +846,8 @@ def search(line_user_id, user, text, reply_token) -> bool:
     # （12-03 拼车真机 #9：列出 12 件后打 4、点 4 都回「此选项已失效」）
     asking = payload.get(ASKING) or {}
     offered = list(asking.get("offered") or [])
-    index = typed_number(wanted, len(offered))
+    coded = step == "warehouse" and line_flow.by_code("warehouse", {"company": doc.company}, user, wanted)  # 打的是仓库编码「01」
+    index = None if coded else typed_number(wanted, len(offered))
     if index is not None:
         # 列着序号（找到的物料、仓库）时打数字＝点第几个按钮（同 `line_flow.typed_number`）
         if step == "pick":

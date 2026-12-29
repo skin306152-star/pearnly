@@ -95,10 +95,21 @@ def fit_lines(head, rows, more=more, limit=MESSAGE_MAX) -> str:
     return "\n".join([*head, *rows])
 
 
-def typed_number(text, count):
+def zero_led(text) -> str:
+    """打的是带前导 0 的一两位数字（「01」）：多半是编码，先按编码认，认不到再当序号（12-29：客户编码 01 被当成第 1 个）。不是回空串。"""
+    wanted = unicodedata.normalize("NFKC", str(text or "")).strip()
+    if len(wanted) != 2 or not wanted.isdecimal() or int(wanted[0]) or not int(wanted):
+        return ""
+    return "".join(str(int(mark)) for mark in wanted)   # 泰文数字换成阿拉伯数字再比编码
+
+
+def typed_number(text, count, codes=()):
     """打的是列表里的序号（1..count；全角、泰文数字、末尾带「.」也认）→ 从 0 起的下标；不是序号回 ``None``。
     列着带序号的选项时，打数字就是选第几项、不当关键字搜（12-03 真机：ERP 选公司打「5」回了另一份「找到 9 个」）。
-    只认一两位数：13 位税号、长编码照旧交给按编码 / 名称找。"""
+    只认一两位数：13 位税号、长编码照旧交给按编码 / 名称找。``codes``：列着的各项的编码，打的「01」正好是其中一个就是那一项（:func:`zero_led`）。"""
+    listed = [str(code or "") for code in list(codes)[:count]]
+    if zero_led(text) and listed.count(zero_led(text)) == 1:
+        return listed.index(zero_led(text))
     wanted = unicodedata.normalize("NFKC", str(text or "")).strip().rstrip(".")
     if not wanted or len(wanted) > 2 or not wanted.isdecimal():
         return None
@@ -106,4 +117,4 @@ def typed_number(text, count):
     return index if 0 <= index < count else None
 
 
-__all__ = ["MESSAGE_MAX", "QUICK_LABEL_MAX", "choice_labels", "distinguish", "fit_lines", "more", "typed_number"]
+__all__ = ["MESSAGE_MAX", "QUICK_LABEL_MAX", "choice_labels", "distinguish", "fit_lines", "more", "typed_number", "zero_led"]

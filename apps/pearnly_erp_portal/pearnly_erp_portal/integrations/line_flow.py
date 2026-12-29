@@ -26,7 +26,7 @@ from frappe.utils import nowdate
 from pearnly_core import line, line_session
 from pearnly_core.desk import text_search
 from pearnly_core.line_ui import held_files, pick
-from pearnly_core.line_ui.labels import choice_labels, typed_number
+from pearnly_core.line_ui.labels import choice_labels, typed_number, zero_led
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import walk_in
@@ -416,7 +416,7 @@ def search(line_user_id, user, text, reply_token) -> bool:
         return False
     # 只有一两位数字才可能是序号，才去取此刻列着的选项；名称、税号、编号照旧直接找，不多查一次选项
     listed = _listed(step, payload, user) if typed_number(text, 99) is not None else []
-    index = typed_number(text, len(listed))  # 列着序号时打数字＝点第几个（共用 `line_ui.labels.typed_number`）
+    index = None if by_code(step, payload, user, text) else typed_number(text, len(listed))  # 列着序号时打数字＝点第几个（共用 `line_ui.labels.typed_number`）
     if index is not None:
         # 打序号＝点第几个按钮：同点按钮一样选上（`answer`），下一问的第一行是选中的那家
         named = {key: label for key, label in _options(step, payload, user)} if step == "party" else {}  # 选了现金客户，这几项就不再列
@@ -516,6 +516,11 @@ def with_book(label, company, book="", day=None) -> str:
 def find(step, payload, user, text):
     """``(准确命中的那一项或 None, [(值, 名称)] 模糊匹配)``，规则见 :func:`match`。"""
     return match(_searchable(step, payload, user, str(text or "").strip()), text)
+
+
+def by_code(step, payload, user, text) -> bool:
+    """列着序号时打「01」：正好是一个供应商 / 客户 / 仓库的编码，按编码认、不当序号（`line_ui.labels.zero_led`）。"""
+    return step in ("party", "warehouse") and bool(zero_led(text)) and bool(find(step, payload, user, zero_led(text))[0])
 
 
 def similar_to(step, payload, user, text) -> bool:

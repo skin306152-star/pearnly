@@ -394,6 +394,8 @@ def edit(ctx, doc_id, field, value) -> dict:
         result[checks.PRINTED_BY_USER] = str(value)
     elif field in keys:
         face, _marks = card.edit(card.face(_fields(doc, result)), field, value)
+        if face[field] != str(result.get(keys[field]) or ""):
+            _named_after_all(doc, field, face[field])
         result[keys[field]] = face[field]
     elif field == DEPARTMENT:
         from pearnly_erp_portal.masters import document_department
@@ -441,6 +443,17 @@ def edit(ctx, doc_id, field, value) -> dict:
     doc.result = json.dumps(result, ensure_ascii=False, default=str)
     doc.save(ignore_permissions=True)
     return _row(str(doc_id), doc)
+
+
+def _named_after_all(doc, field, value) -> None:
+    """先答了「散客」/ 现金客户（采购：一般供应商），再在卡上写了对方名称或税号：以写的为准，按票面的对方认。原来入账时照旧换成散客，改的不起作用
+    （12-29）。选的是具体一家的不动。"""
+    from pearnly_erp_portal.express import walk_in
+    from pearnly_erp_portal.integrations import line_flow
+
+    if field in ("party_name", "party_tax") and str(value or "").strip() and doc.party \
+            and (doc.party == line_flow.FALLBACK or doc.direction == "sales" and walk_in.cash_customer(doc.party)):
+        doc.party = line_flow.FROM_DOCUMENT
 
 
 def _relined(doc, result, op, index=-1) -> None:

@@ -411,7 +411,7 @@ def _search_department(line_user_id, payload, text, reply_token) -> bool:
     from pearnly_cowork.connections import batch_fields
 
     offered = (payload.get("offered") or {}).get(batch_fields.KIND) or []
-    index = typed_number(text, len(offered))
+    index = typed_number(text, len(offered), offered)
     if index is not None:
         _choose(line_user_id, payload, batch_fields.KIND, index, reply_token)
         return True
