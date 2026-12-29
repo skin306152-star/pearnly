@@ -9,7 +9,7 @@
 - 新需求开工前按 [需求影响评估模板](docs/development/templates/impact-assessment.md) 写评估，交主会话审定后再施工。
 - 多步骤、迁移或跨会话任务在 `docs/work/` 留一份本任务记录；小修由提交或 PR 承载。
 - 专题入口见 [CONTRIBUTING](CONTRIBUTING.md)：[流程](docs/development/workflow.md)、[验证](docs/development/verification.md)、[架构](docs/development/architecture.md)、[测试环境](docs/development/test-environment.md)、[现状](docs/development/current-state.md)。只读与本任务有关的，不通读历史。
-- 产品、界面、安全的现行口径在 [PRODUCT](docs/PRODUCT.md)、[DESIGN](docs/DESIGN.md)、[SECURITY](docs/SECURITY.md)，做取舍前先对照。改完怎么动手验证见验证技能：从 `.claude/skills/verify/SKILL.md` 起，按改动分网页、LINE、写账、合入前闸门、CC 桌面版。
+- 产品、界面、安全的现行口径在 [PRODUCT](docs/PRODUCT.md)、[DESIGN](docs/DESIGN.md)、[SECURITY](docs/SECURITY.md)，做取舍前先对照。改完怎么动手验证见验证技能：从 `.claude/skills/verify/SKILL.md` 起，按改动分网页、LINE、写账、合入前闸门、CC 桌面版；有外部标准的逻辑动手前先读 `.claude/skills/native-first/SKILL.md`。
 
 ## 自主与请示
 
@@ -45,6 +45,7 @@
 - 金额用 `Decimal`，时间存 UTC，SQL 参数化，写操作保持幂等和必要审计；业务校验和权限在服务端。
 - 业务代码进 `apps/`，运行定义进 `infrastructure/`，幂等脚本进 `scripts/`，新前端进 `frontend/`。DocType、hooks、fixtures、patches 随源码维护，结构与数据升级用原生迁移，不手工改库。
 - **按类修，不只修眼前一处**：每个修复先查同一条共用路径上的所有同类（单据类型、产品、网页 / LINE / CC、直写 / 代录、本地 / 云端），在共用层一次修完。申请合入时写明“同类核对”：查过哪些，各自是已一致、本次一起修，还是有意不同及原因。
+- **有外部标准的逻辑先立对照再改**：写进 Express / MR.ERP 的成本、库存、凭证、作废、读回，以及同一根子出过两条以上缺陷的一族规则，动手前先按技能 `native-first` 收原生记录、列全表、逐张重算对照，按表一次改全；没有原生样本的手录，录不出交用户定，不猜。申请合入时附全表与吻合表。
 - 任务要求的事和沿途当批能修完的小问题一起做；更大的记下来在交付时列出。
 
 ## 架构
