@@ -1550,8 +1550,10 @@ def _run_periodic(
                     state.pop("sets_short_at", None)   # 头一次、或换了位置：重新等
                     state["sets_base"] = []
                 base = state.setdefault("sets_base", before)
+                # 位置只选了某几本的，同一数据根里别的账套每遍都读到、从不上报：不算新来的
+                given = {**master, "account_sets": places_scope(cfg, master.get("account_sets") or [])}
                 state["sets_short"] = bool(any(master.get(key) for key in _SHORT_MARKS) and (
-                    not base or projection_refresh.gaps(master, base, state.get("sets_settled") or [])))
+                    not base or projection_refresh.gaps(given, base, state.get("sets_settled") or [])))
                 projection_refresh.apply_endpoint_snapshot(
                     state, master, master_version
                 )
