@@ -185,8 +185,11 @@ class Switch(base.MasterSync):
 
     def test_two_rows_of_one_code_in_the_book_do_not_swing_back_and_forth(self):
         """审查：账套里两行同码（真有这种数据），落库认第一行；判是不是同一件也认第一行，再同步什么都不变。"""
-        self.read(self.new, [item("PN00090", WRENCH)])
+        from pearnly_erp_portal.express import book_switch
+
         places = [{"code": "01", "name": "หนึ่ง"}, {"code": "01", "name": "สอง"}]
+        self.read(self.new, [item("PN00090", FILE)], warehouses=places[:1], departments=places[:1])   # 另一本说得出第一行的名称：认成第二行就会判成别的那本的
+        self.assertEqual(book_switch._names({"warehouses": places}, "warehouses"), {"01": "หนึ่ง"})
         self.read(self.old, [item("PN00090", FILE), item("PN00090", SAW)], warehouses=places, departments=places)
         self.land(self.old)
         tables = ("ERP Product", "ERP Warehouse", "ERP Department")
@@ -195,6 +198,16 @@ class Switch(base.MasterSync):
             self.read(self.old, [item("PN00090", FILE), item("PN00090", SAW)], warehouses=places, departments=places)
             self.land(self.old)
         self.assertEqual([{name: dict(row) for name, row in fake.STATE.db.table(doctype).items()} for doctype in tables], before)
+
+    def test_what_gave_its_code_away_is_used_again_for_its_own_book(self):
+        """现用的是新本，票写进旧本、认到 TK01：接着用让出编码的那件，不另建；记号换回认领来的。"""
+        before = self.first()
+        self.read(self.new, [item("PN00090", WRENCH)])
+        self.land(self.new)
+        values = {"product_name": FILE, "express_code": "PN00090", "express_company": CO, "ledger": "express", "is_active": 1}
+        self.assertEqual(self.sync._claim_locked("ERP Product", CO, {"key": self.old, "label": "T9"}, values, "PN00090"), before[FILE]["name"])
+        kept = self.table[before[FILE]["name"]]
+        self.assertEqual((kept["is_active"], kept["express_claimed_from"], len(self.table)), (1, self.old, 3))
 
     def test_departments_and_warehouses_do_not_pile_up_going_back_and_forth(self):
         rows = lambda *names: [{"code": f"0{n}", "name": name} for n, name in enumerate(names, start=1)]  # noqa: E731

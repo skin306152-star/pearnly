@@ -1220,7 +1220,10 @@ def _apart_already(company, book, values) -> str | None:
     key = str((book or {}).get("key") or "")[:140]
     mine = {master_access.OWNER: company, CLAIMED_FROM: ["in", [key, book_switch.AWAY + key]], "express_code": ["is", "not set"]}
     rows = frappe.get_all(PRODUCT, filters=mine, fields=["name", "product_name"], order_by="creation asc", limit_page_length=0)  # bounded: 撞了编码的那几件
-    return next((row.name for row in rows if book_codes.same_name(row.product_name, values.get("product_name"))), None)
+    name = next((row.name for row in rows if book_codes.same_name(row.product_name, values.get("product_name"))), None)
+    if name:   # 换账套让出编码的那件又用上了：记回是这一本认领的，之后停用、对齐结存照认领来的算（D-260）
+        frappe.db.set_value(PRODUCT, name, CLAIMED_FROM, key, update_modified=False)
+    return name
 
 
 def _same_product(name, values) -> bool:
@@ -1272,6 +1275,8 @@ def _warehouses(company, book, data, ledger=None, landing=None):
     for raw in contracts.rows(data.get("warehouses")):
         # Express 仓库码（LOCCOD）最多 4 位；MR.ERP 仓库码照原样
         code = str(raw["code"]).strip()[:4 if (ledger or EXPRESS) == EXPRESS else 20]
+        if code in found:
+            continue  # 两行同码的认第一行，同物料、部门（:func:`_first`）
         label = str(raw.get("name") or raw["code"]).strip()[:140]
         name = by_code.get(code) or free_name.pop(label.casefold(), None)
         if not name and code == main and len(free) == 1 and free[0].name in free_name.values():
