@@ -32,8 +32,12 @@ READ_AT = "read_at"
 _KEY = re.compile(r"^[0-9a-f]{40}$")
 
 
+def valid_key(key) -> bool:
+    return isinstance(key, str) and bool(_KEY.fullmatch(key))
+
+
 def _path(key):
-    if not isinstance(key, str) or not _KEY.fullmatch(key):
+    if not valid_key(key):
         raise ValueError("invalid account set key")
     return frappe.get_site_path("private", FOLDER, key + ".json.gz")
 

@@ -3,10 +3,13 @@
 元旦新年度那本自动换上来、同年改选另一本：编码相同、东西不同的，ERP 旧档不改写、只让出编码；同一件只是换了编码的，结存与历史接在原来那条上。
 真的落库函数（`masters._products` 等）、真的账套资料文件与账套名单，库是替身（同 `test_erp_express_direct`）。
 """
+import random
+import shutil
 import sys
 import types
 import unittest
 from datetime import datetime
+from pathlib import Path
 from unittest import mock
 
 import test_erp_express_direct as base
@@ -14,7 +17,7 @@ from test_erp_express_direct import COMPANY, book, facts, fake, frappe
 
 CO = COMPANY["name"]
 FILE, WRENCH, SAW = "ตะไบทดสอบ TK01", "ประแจทดสอบ LV27A", "เลื่อยทดสอบ"
-OTHER = r"S:\70EXP\TEST"
+OTHER, THIRD = r"S:\70EXP\TEST", r"S:\71EXP\THIRD"
 
 
 def item(code, name, unit="01", **more):
@@ -29,6 +32,7 @@ class Switch(base.MasterSync):
         self.old, self.new = self.computer([book(), book(path=OTHER, uid="vsn:9/9")])
         fake.STATE.db.table("ERP Company")[CO] = {**COMPANY, "express_enabled": 1, "express_book": "T9"}
         self.table = self.goods()
+        self.records = self.sync.book_records
         plain = frappe.get_all
 
         def as_frappe(doctype, *given, **more):
@@ -434,10 +438,176 @@ class Switch(base.MasterSync):
                 self.land(self.old)
                 self.assertEqual((self.table[before["P1"]]["express_code"], self.table["ZZ"]["is_active"], len(self.table)), ("P1", 0, 5))
 
+    OTHERS = ("CO-2",)   # 站点上另外的公司；只有一家的站点走另一条认领路（:class:`OneCompany`）
+
+    def sites(self):
+        for name in (CO, *self.OTHERS):
+            fake.STATE.db.table("ERP Company").setdefault(name, {"name": name})["is_active"] = 1
+
+    def three(self):
+        self.old, self.new, self.third = self.computer([book(), book(path=OTHER, uid="vsn:9/9"), book(path=THIRD, uid="vsn:8/8")])
+        return self.old, self.new, self.third
+
+    def in_use(self, doctype="ERP Product"):
+        return {row["express_code"]: name for name, row in fake.STATE.db.table(doctype).items() if row["is_active"] and row.get("express_code")}
+
+    def test_three_books_taking_turns_do_not_pile_up(self):
+        """审查：甲、丙都有同名的两件，乙的同码是别的货，丙→甲→乙轮着换：每本的每个编码都回到自己那条，条数到第一轮为止。物料、仓库、部门、对方都一样。"""
+        same = [{"code": f"0{n}", "name": FILE} for n in (1, 2)]
+        for doctype, table in (("ERP Product", "products"), ("ERP Warehouse", "warehouses"), ("ERP Department", "departments"), ("ERP Customer", "customers")):
+            for order in ((2, 0, 1), (0, 2, 1)):
+                with self.subTest(table=table, order=order):
+                    self.setUp()
+                    self.sites()
+                    books, home, rows = self.three(), {}, same if table != "products" else [item(row["code"], FILE) for row in same]
+                    for key, found in zip(books, (rows, [{**row, "name": f"อื่น {row['code']}"} for row in rows], rows)):
+                        self.read(key, **{table: found})
+                    for number in (0, 1, *order * 4):
+                        self.land(books[number])
+                        for code, name in self.in_use(doctype).items():
+                            self.assertEqual(home.setdefault((number, code), name), name)
+                        total = len(fake.STATE.db.table(doctype))
+                        self.assertLessEqual(total, 6)
+
+    def test_books_changed_at_random_keep_every_record(self):
+        """两三本随机来回换，中间掺着写进别的那本（写入前认领）与账本里改名：在用的编码、名称、单位都是现用那本的，每个编码认定的那条不变，条数有上限。"""
+        for seed in range(40):
+            with self.subTest(seed=seed):
+                self.setUp()
+                self.sites()
+                rnd, home, data = random.Random(seed), {}, {}
+                books = self.three()[:2 + seed % 2]
+                for key in books:
+                    data[key] = [item(code, rnd.choice((FILE, FILE, WRENCH, SAW)), unit=rnd.choice(("01", "01", "02"))) for code in ("P1", "P2", "P3")]
+                    self.read(key, data[key])
+                for step in range(20):
+                    key = rnd.choice(books)
+                    if step > 6 and rnd.random() < .4:
+                        row = rnd.choice(data[key])
+                        values = {"product_name": row["name"], "express_code": row["code"], "express_company": CO, "ledger": "express", "is_active": 1,
+                                  "base_unit": {"01": "ชิ้น", "02": "กล่อง"}[row["unit"]]}
+                        self.assertEqual(self.table[self.sync._claim_locked("ERP Product", CO, {"key": key, "label": "T9"}, values, row["code"])]["product_name"], row["name"])
+                        continue
+                    if rnd.random() < .1:
+                        row = rnd.choice(data[key])
+                        row["name"] = f"{row['name']} {step}"
+                        self.read(key, data[key])
+                    self.land(key)
+                    now = {row["express_code"]: (row["product_name"], row["base_unit"]) for row in self.table.values()
+                           if row["is_active"] and row.get("express_code") and not row.get("express_claimed_from")}
+                    self.assertEqual(now, {row["code"]: (row["name"], {"01": "ชิ้น", "02": "กล่อง"}[row["unit"]]) for row in data[key]})
+                    for code, name in self.in_use().items():
+                        if not self.table[name].get("express_claimed_from"):
+                            self.assertEqual(home.setdefault((key, code), name), name)
+                self.assertLessEqual(len(self.table), 3 * len(books) * 2)
+
+    def test_the_same_name_added_later_does_not_take_the_old_record(self):
+        """审查：换到乙本以后，乙本才新增同名的（单位一样、不一样）；换回来两件仍是各自那条，单位不变。乙本另有同名、单位不同的一件时，接过去的也接得回来。"""
+        plain, later = [item("P1", WRENCH), item("P2", SAW)], lambda unit: [item("P1", WRENCH), item("P2", SAW), item("P9", FILE, unit=unit)]  # noqa: E731
+        for case, old, new, after in (("同单位", ("01", "01"), plain, later("01")), ("不同单位", ("01", "01"), plain, later("02")), ("两种单位", ("01", "02"), later("01"), later("01"))):
+            with self.subTest(case=case):
+                self.setUp()
+                self.sites()
+                self.read(self.old, [item(f"P{n}", FILE, unit=unit) for n, unit in enumerate(old, 1)])
+                self.read(self.new, new)
+                self.land(self.old)
+                before = {code: (name, self.table[name]["base_unit"]) for code, name in self.in_use().items()}
+                self.land(self.new)
+                self.read(self.new, after)
+                for _round in range(3):
+                    self.land(self.new)
+                    self.land(self.old)
+                    self.assertEqual({code: (name, self.table[name]["base_unit"]) for code, name in self.in_use().items()}, before)
+                self.assertLessEqual(len(self.table), 5)
+
+    def test_the_same_item_renamed_in_both_books_still_keeps_its_unit(self):
+        """两本里同一件、各自改过名：名称算同一件，库存单位不同的照样分开，旧档的单位不改写。"""
+        self.read(self.old, [item("P3", FILE)])
+        self.land(self.old)
+        name = self.in_use()["P3"]
+        self.read(self.old, [item("P3", FILE + " 3")])
+        self.land(self.old)
+        self.read(self.new, [item("P3", FILE, unit="02")])
+        self.land(self.new)
+        self.assertEqual((self.table[name]["base_unit"], self.table[name]["is_active"], len(self.table)), ("ชิ้น", 0, 2))
+
+    def test_without_the_records_kept_per_book_the_marks_still_tell(self):
+        """对照丢了、档换了一条同编号的：不照它认，照档上的记号认。库从备份还原以后就是这样。"""
+        for lost in ("file", "made"):
+            with self.subTest(lost=lost):
+                self.setUp()
+                self.read(self.old, [item("P1", FILE), item("P2", FILE)])
+                self.read(self.new, [item("P1", WRENCH), item("P2", SAW)])
+                before = self.round_trips(times=1)
+                self.land(self.new)
+                if lost == "file":
+                    shutil.rmtree(Path(frappe.get_site_path("private", self.records.FOLDER)))
+                else:
+                    for row in self.table.values():
+                        row["creation"] = row["creation"].replace(year=2001)
+                    self.assertEqual(self.sync.book_switch.Landing(None, "", self.old, facts.load(self.old), "", CO).recorded("products", {}), {})
+                self.land(self.old)
+                self.assertEqual((self.in_use(), len(self.table)), (before, 4))
+
+    def test_records_of_a_book_are_overwritten_and_only_so_many_are_kept(self):
+        self.read(self.old, [item("P1", FILE)])
+        self.land(self.old)
+        self.assertTrue(self.records.exists(CO, self.old))
+        for number in range(20):
+            self.records.note(CO, f"{number:040x}")
+        self.assertEqual(len(list(Path(frappe.get_site_path("private", self.records.FOLDER)).iterdir())), self.records.BOOKS)
+        self.records.note(CO, "../x")   # 键不合法：不存
+        self.assertEqual(self.records.load(CO, "../x"), {})
+
+    def test_unwritten_movements_on_the_retired_copy_count_for_the_code(self):
+        """审查：同码两条，停用那条上还有没写进账本的单：算在这个编码上，不因为清成 0 就少了。"""
+        seen = {}
+        for name, active in (("USED", 1), ("DUP", 0)):
+            self.table[name] = {"name": name, "product_name": FILE, "express_code": "P1", "express_company": CO, "express_stock": 1, "is_active": active}
+        with mock.patch.object(self.sync, "_pending", lambda company, products, places, others=None: seen.update(products=products, others=others) or {}):
+            self.sync._stock(CO, {"01": "W"}, [])
+        self.assertEqual(seen, {"products": {"P1": "USED"}, "others": {"USED": "P1", "DUP": "P1"}})
+
+    def test_a_warehouse_is_taken_by_one_code_only(self):
+        names = {}
+        for _twice in range(2):
+            self.sync._add_named(names, " สาขา ", "W1")
+        self.assertEqual([self.sync._next_named(names, "สาขา") for _twice in range(2)], ["W1", None])
+
+    def test_what_is_written_into_a_book_keeps_note_of_its_code(self):
+        """写进不是现用的那本、撞码另建的：记着那本里的编码；同名的两件各一条，再写一次各认各的，记号还在；换过去接上，换回来不多建。"""
+        self.sites()
+        self.read(self.old, [item("P1", WRENCH), item("P2", SAW)])
+        self.read(self.new, [item("P1", FILE), item("P2", FILE)])
+        self.land(self.old)
+        write = lambda code: self.sync._claim_locked("ERP Product", CO, {"key": self.new, "label": "T9"}, {"product_name": FILE, "express_code": code, "express_company": CO,  # noqa: E731
+                                                                                                            "ledger": "express", "is_active": 1, "base_unit": "ชิ้น"}, code)
+        made = {code: write(code) for code in ("P1", "P2")}
+        self.assertEqual(len(set(made.values())), 2)
+        self.assertEqual({code: write(code) for code in ("P2", "P1")}, made)
+        self.assertEqual({code: self.table[name]["express_claimed_from"] for code, name in made.items()}, {code: f"{self.new}|{code}" for code in made})
+        self.table["OLD"] = {**self.table[made["P1"]], "name": "OLD", "express_claimed_from": self.new, "creation": datetime(2000, 1, 1)}   # 以前不带编码的旧记号，建得更早
+        self.assertEqual(write("P2"), made["P2"])
+        del self.table["OLD"]
+        self.land(self.new)
+        self.assertEqual(self.in_use(), made)
+        self.land(self.old)
+        self.assertEqual({code: write(code) for code in ("P1", "P2")}, made)   # 停用的又写进去：还是那两条，启用
+        self.assertEqual([self.table[name]["is_active"] for name in made.values()], [1, 1])
+        self.assertEqual(len(self.table), 4)
+
+    def test_the_code_shown_in_the_erp_comes_back_when_only_one_book_is_left(self):
+        """换回来时那本已从名单撤掉、只剩一本：编码与 ERP 物料编号一起回来。"""
+        self.read(self.old, [item("P1", FILE)])
+        self.read(self.new, [item("P1", WRENCH)])
+        self.land(self.old)
+        self.land(self.new)
+        self.land(self.old)
+        self.assertEqual({(row["product_name"], row.get("code"), row.get("express_code")) for row in self.table.values()}, {(FILE, "P1", "P1"), (WRENCH, None, None)})
+
     def round_trips(self, doctype="ERP Product", times=4):
         """几家公司的站点，来回换几次：条数不变，每个编码都回到原来那条。"""
-        for name in (CO, "CO-2"):
-            fake.STATE.db.table("ERP Company").setdefault(name, {"name": name})["is_active"] = 1
+        self.sites()
         self.land(self.old)
         table = fake.STATE.db.table(doctype)
         before, total = {row["express_code"]: name for name, row in table.items()}, None
@@ -745,6 +915,11 @@ class Switch(base.MasterSync):
         self.moving = True
         self.land(self.new)
         self.assertEqual(sorted(moves), sorted([(now[FILE]["name"], -7.0), (now[WRENCH]["name"], 3.0), (now[WRENCH]["name"], -6.0)]))
+
+
+class OneCompany(Switch):
+    """同一套用例，站点上只有这一家公司：没编码的本地档可以认领，走的是另一条路。"""
+    OTHERS = ()
 
 
 if __name__ == "__main__":

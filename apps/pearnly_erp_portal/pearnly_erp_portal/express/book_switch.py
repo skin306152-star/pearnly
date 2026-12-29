@@ -4,6 +4,7 @@
 旧物料改写成另一件：名称、单位、售价换掉，结存对齐成另一件的数量，成本也接着旧物料的均价算。判法只写在这里（:class:`Landing`），物料、对方、
 仓库、部门落库时都问它：
 
+- 这一本上次落库时这个编码用的就是这条（`book_records`）：同一件，先照它认。
 - 编码相同、名称（条码）也对得上：同一件。
 - 对不上，但编码就是现在落库的这本挂上去的（回执挂码、写入前认领），或这本里这个编码以前叫过 ERP 上这个名称（:data:`WAS`）：同一件，照旧更新。
   挂码那一刻 ERP 与账本的名称本来就可以不同，名称对不上本身说明不了什么。
@@ -21,7 +22,7 @@ import frappe
 
 from pearnly_core.express_rules.push import book_questions
 
-from pearnly_erp_portal.express import book_codes, contracts, facts
+from pearnly_erp_portal.express import book_codes, book_records, contracts, facts
 
 WAS = "names_before"   # 存在账套资料里：``{表: {编码: [这本里以前用过的名称…]}}``，最早的一个一直留着
 KEPT = 5
@@ -134,7 +135,7 @@ def note_other_ledger(company) -> None:
 class Landing:
     """这一次落库。``company_row``：税号、分店与上次落的账套名（``express_book``）；``last_key``：上次落的那本的键（:func:`last_landed`）。"""
 
-    def __init__(self, company_row=None, label="", book_key="", data=None, last_key=""):
+    def __init__(self, company_row=None, label="", book_key="", data=None, last_key="", company=""):
         last = str((company_row or {}).get("express_book") or "")
         self.data, self.book_key, self.company_row = data or {}, book_key, company_row
         self.label, self.last_key = str(label or "")[:140], last_key
@@ -142,15 +143,15 @@ class Landing:
         self.changed = bool(company_row) and (last_key != book_key if last_key and book_key else bool(last) and last != self.label)
         self.active = self.changed or bool(company_row) and book_codes.several(company_row)
         self.renamed_from = last if last_key and last_key == book_key and last != self.label else ""   # 同一本改了账套名
-        self._others, self._maps = None, {}
+        self.company, self._others, self._maps, self._records = company, None, {}, None
 
     def another(self, table, code, name, raw, barcode="", claimed_from="", unit="") -> bool:
         """ERP 挂着 ``code`` 的这条（``name``、``barcode``、库存单位 ``unit``，编码是 ``claimed_from`` 那本挂的）和这本里这一行 ``raw`` 不是同一件。
-        名称一样、库存单位来自别的那本的也不是：结存、均价的单位都变了，接着用数就错。"""
+        名称算同一件、库存单位来自别的那本的也不是：结存、均价的单位都变了，接着用数就错。"""
         if not self.active and not self._away(claimed_from):
             return False
-        if not book_codes.same_item(name, barcode, raw):
-            return self.foreign(table, code, name, raw, claimed_from)
+        if not book_codes.same_item(name, barcode, raw) and self.foreign(table, code, name, raw, claimed_from):
+            return True
         here = self._map(self.data, "stock_units").get(code) if unit else ""
         return bool(here) and not book_questions.same_unit(unit, here) and self.foreign("stock_units", code, unit, {"code": code, "name": here}, claimed_from)
 
@@ -197,13 +198,35 @@ class Landing:
     def others(self) -> list:
         """``[(账套键, 资料)]``：这家公司别的几本读回过的；上次落的那本从名单撤掉了也算。"""
         if self._others is None:
-            keys = dict.fromkeys([*(book["key"] for book in book_codes.books_of(self.company_row)), self.last_key]) if self.active else ()
+            keys = dict.fromkeys([self.last_key, *(book["key"] for book in book_codes.books_of(self.company_row))]) if self.active else ()
             self._others = [(key, found) for key in keys if key not in ("", UNKNOWN, self.book_key) and (found := facts.load(key))]
         return self._others
 
     def source(self, table, code, name) -> str:
         """让出编码的那条是哪一本的（那本里这个编码正是它）。"""
         return next((key for key, found in self.others() if self._explains(found, table, code, name)), self.last_key if self.changed and self.last_key else UNKNOWN)
+
+    def recorded(self, table, rows) -> dict:
+        """``{编码: 档名}``：这一本上次落库时用的那几条（`book_records`）。``rows``：``{档名: (建档时刻, 现在的库存单位)}``。编码在这本里已经给了另一件的、
+        档不在了的、库存单位已经不同的不算；ERP 那条现在叫什么不看——别的那本可能给它改过名。"""
+        if not self.active or not self.company:
+            return {}
+        if self._records is None:
+            self._records = book_records.load(self.company, self.book_key)
+        found, taken = {}, set()
+        for code, (name, made, title, unit) in (self._records.get(table) or {}).items():
+            here = self._map(self.data, table).get(code)
+            if not here or name in taken or name not in rows or str(rows[name][0]) != made or not self._still(table, code, title, here):
+                continue
+            if table == "products" and not (Pool._same_unit(rows[name][1], unit) and (not unit or self._still("stock_units", code, unit, self._map(self.data, "stock_units").get(code)))):
+                continue
+            found[code] = name
+            taken.add(name)
+        return found
+
+    def _still(self, table, code, before, here) -> bool:
+        """这本里这个编码原来叫 ``before``、现在叫 ``here``：没变，或是这本自己改的名。"""
+        return not here or self._same(table, here, before) or self._called(self.data, table, code, before)
 
     def mark(self, table, row, name) -> dict:
         """这本里没有、要停用的那条：换本这一次记下它是哪一本的（编码留着，换回去照旧认）。已有记号、认领来的不动。"""
@@ -231,10 +254,12 @@ class Pool:
     """ERP 里可以接上这本里某一行的档：这家公司没挂编码的、编码在这本里没有的、刚让出编码的。条码或名称唯一对得上才接（库存单位也要一样）。"""
 
     def __init__(self, rows, listed, norm):
-        """``rows``：``{档名: (名称, 条码, 库存单位)}``；``listed``：这本里的 ``[(名称, 条码)]``（两件同名的不按名称接，两件同条码的不按条码接）。"""
+        """``rows``：``{档名: (名称, 条码, 库存单位)}``；``listed``：这本里的 ``[(名称, 条码, 库存单位)]``（库存单位也一样的两件同名的不按名称接，两件同条码的不按条码接）。"""
         self.norm, self.rows = norm, rows
-        self.listed = Counter(norm(name) for name, _barcode in listed)
-        self.scanned = Counter(str(barcode) for _name, barcode in listed if barcode)
+        self.listed = {}
+        for name, _barcode, unit in listed:
+            self.listed.setdefault(norm(name), []).append(unit)
+        self.scanned = Counter(str(barcode) for _name, barcode, _unit in listed if barcode)
         self.names, self.barcodes = {}, {}
         for key, (name, barcode, _unit) in rows.items():
             self.names.setdefault(norm(name), []).append(key)
@@ -243,7 +268,7 @@ class Pool:
 
     def find(self, name, barcode="", unit=""):
         norm = self.norm(name)
-        found = (self.barcodes.get(str(barcode)) if barcode and self.scanned[str(barcode)] == 1 else None) or (self.names.get(norm) if norm and self.listed[norm] == 1 else None) or []
+        found = (self.barcodes.get(str(barcode)) if barcode and self.scanned[str(barcode)] == 1 else None) or (self.names.get(norm) if norm and sum(self._same_unit(one, unit) for one in self.listed.get(norm) or ()) == 1 else None) or []
         found = [key for key in found if self._same_unit(self.rows[key][2], unit)]
         return found[0] if len(found) == 1 else None
 
