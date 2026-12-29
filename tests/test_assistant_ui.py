@@ -965,10 +965,10 @@ const picture = (width: number, height: number, at: number) => {
   head.setUint32(0, width, true); head.setUint32(4, height, true); head.setBigUint64(8, BigInt(at), true);
   return { data };
 };
-const start = () => {
+const start = (pictures: any = null) => {
   const socket = new Socket("ws://127.0.0.1:1/x"); socket.readyState = 1;
   const said: string[] = [];
-  const view = new DesktopVideoDecoder(socket as any, 7, (window, frame, meta) => frames.push([window, frame, meta]), () => said.push("keyframe"), () => said.push("failed"), () => said.push("slow"));
+  const view = new DesktopVideoDecoder({ socket: socket as any, pictures }, 7, (window, frame, meta) => frames.push([window, frame, meta]), () => said.push("keyframe"), () => said.push("failed"), () => said.push("slow"));
   assert.deepEqual(socket.sent.splice(0), ["nv12"]); // 先说收得下 NV12；老桌面版不认，照旧送 BGRX
   return { socket, said, view };
 };
@@ -1008,9 +1008,38 @@ const doc = (globalThis as any).document; (globalThis as any).document = { visib
 socket.onmessage!(small(3)); assert.deepEqual(socket.sent, []); painted.pop()!(); assert.deepEqual(socket.sent, ["next"]); (globalThis as any).document = doc; view.close();
 ({ socket, said, view } = start()); socket.close(); assert.deepEqual(said, ["failed"]);
 
+// 画面那条路（D-208）：断断续续地来也拼得齐；只来几行时别的行留着；一行没变也照样出一张；颜色写在头里
+const soon = () => new Promise((r) => setTimeout(r, 5));
+const road = () => { let feed: any, gone = false; const body = new ReadableStream({ type: "bytes", start: (c: any) => void (feed = c), cancel: () => void (gone = true) } as any); return { body, send: (bytes: Uint8Array) => feed.enqueue(bytes), end: () => { feed.close(); feed.byobRequest?.respond(0); }, gone: () => gone }; };
+const rows = (width: number, height: number, at: number, first: number, count: number, colour: number, fill: number) => {
+  const size = width * count * 1.5, data = new Uint8Array(28 + size).fill(fill, 28), head = new DataView(data.buffer);
+  head.setUint32(0, width, true); head.setUint32(4, height, true); head.setBigUint64(8, BigInt(at), true); head.setUint32(16, first, true); head.setUint32(20, count, true); head.setUint32(24, colour, true);
+  return data;
+};
+let way = road(); ({ socket, said, view } = start(way.body.getReader({ mode: "byob" }))); socket.sent.length = 0; frames.length = 0;
+class Frame { data: number[]; constructor(data: Uint8Array, public init: any) { this.data = [...data]; } close() {} } // 真的 VideoFrame 当场拷一份
+(globalThis as any).VideoFrame = Frame;
+view.decodePacket(1, 1, 11, 8, 8, body); socket.sent.length = 0;
+const first = rows(2, 4, 11, 0, 4, 0, 1); way.send(first.slice(0, 10)); await soon(); way.send(first.slice(10, 33)); await soon(); assert.equal(frames.length, 0); way.send(first.slice(33)); await soon();
+assert.deepEqual(frames[0][1].data, Array(12).fill(1)); assert.deepEqual(frames[0][2], { logicalWidth: 4, logicalHeight: 4 }); assert.deepEqual(socket.sent, ["next"]);
+assert.deepEqual([frames[0][1].init.format, frames[0][1].init.timestamp, frames[0][1].init.colorSpace.fullRange], ["NV12", 11, false]);
+way.send(rows(2, 4, 12, 2, 2, 1, 9)); await soon();
+assert.deepEqual(frames[1][1].data, [1, 1, 1, 1, 9, 9, 9, 9, 1, 1, 9, 9]); assert.equal(frames[1][1].init.colorSpace.fullRange, true);
+way.send(rows(2, 4, 13, 0, 0, 0, 0)); await soon(); assert.deepEqual(frames[2][1].data, frames[1][1].data);
+way.send(rows(4, 2, 14, 0, 2, 0, 5)); await soon(); assert.deepEqual([frames[3][1].init.codedWidth, frames[3][1].data], [4, Array(12).fill(5)]);
+assert.equal(socket.sent.length, 4);
+socket.onmessage!(picture(1, 1, 15)); assert.equal(frames[4][1].init.format, "BGRX");        // 单数大小的仍从 WebSocket 来
+way.end(); await soon(); assert.deepEqual(said, ["failed"]); assert.equal(socket.readyState, 3); // 断了只报一次
+way = road(); ({ socket, said, view } = start(way.body.getReader({ mode: "byob" }))); view.close(); await soon(); assert.ok(way.gone()); assert.deepEqual(said, []);
+
 let answer: any = { ok: true, url: "ws://127.0.0.1:9/once" };
 (globalThis as any).bridge = async (method: string) => (assert.equal(method, "remote_view_open"), answer);
-assert.equal((await openView()).url, "ws://127.0.0.1:9/once"); assert.equal(Socket.last.binaryType, "arraybuffer");
+let opened = await openView(); assert.equal(opened.socket.url, "ws://127.0.0.1:9/once"); assert.equal(opened.pictures, null); // 旧桌面版没给画面那条路 assert.equal(Socket.last.binaryType, "arraybuffer");
+answer = { ok: true, url: "ws://127.0.0.1:9/both", pictures: "http://127.0.0.1:9/road" };
+way = road(); let asked: any[] = [];
+(globalThis as any).fetch = async (url: string, more: any) => (asked.push(url, more.credentials), assert.notEqual(Socket.last.url, "ws://127.0.0.1:9/both"), { ok: true, body: way.body }); // 画面那条先接
+opened = await openView(); assert.ok(opened.pictures); assert.equal(opened.socket.url, "ws://127.0.0.1:9/both"); assert.deepEqual(asked, ["http://127.0.0.1:9/road", "omit"]);
+for (const bad of [async () => ({ ok: false, body: road().body }), async () => { throw new TypeError("blocked"); }]) { (globalThis as any).fetch = bad; opened = await openView(); assert.equal(opened.pictures, null); assert.equal(opened.socket.readyState, 1); } // 接不上：照旧全走 WebSocket
 answer = { ok: false, code: "no_media" }; await assert.rejects(openView(), { reason: "no_media" });
 answer = { ok: false, code: "failed" }; await assert.rejects(openView(), { reason: "no_picture" });
 answer = new Promise(() => {}); await assert.rejects(openView(20), { reason: "no_picture" });      // 桌面版一直不答：到点给结论

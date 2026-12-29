@@ -115,6 +115,34 @@ class Page:
             return True
 
 
+class Pictures:
+    """画面那条路的页面那一头：一次 GET，一直读。"""
+
+    def __init__(self, url, *, origin=SITE, token=None):
+        where, _slash, path = url.removeprefix("http://").partition("/")
+        self.line = socket.create_connection((where.split(":")[0], int(where.split(":")[1])), timeout=5)
+        self.line.sendall(f"GET /{path if token is None else token} HTTP/1.1\r\nHost: {where}\r\nOrigin: {origin}\r\n\r\n".encode())
+        self.data = b""
+        while b"\r\n\r\n" not in self.data and (piece := self.line.recv(4096)):
+            self.data += piece
+        self.head, _gap, self.data = self.data.partition(b"\r\n\r\n")
+        self.code = self.head.split(b" ")[1] if self.head else b""
+
+    def take(self, size):
+        while len(self.data) < size:
+            piece = self.line.recv(65536)
+            if not piece:
+                raise EOFError
+            self.data += piece
+        found, self.data = self.data[:size], self.data[size:]
+        return found
+
+    def picture(self, timeout=5.0):
+        self.line.settimeout(timeout)
+        width, height, at, first, rows, colour = viewer.PICTURE.unpack(self.take(viewer.PICTURE.size))
+        return (width, height, at, first, rows, colour), self.take(width * rows), self.take(width * rows // 2)
+
+
 def start(make=Fake, **more):
     said, told = [], threading.Event()
     view = viewer.View(SITE, lambda answer: (said.append(answer), told.set()), make=make, **more)
@@ -217,7 +245,7 @@ def test_a_page_that_takes_nv12_gets_it_and_an_older_page_does_not():
 
 def test_the_nv12_buffer_and_colour_follow_the_library(monkeypatch):
     size, answers = viewer.Decoder.__new__(viewer.Decoder), iter([1, 2, -3])
-    size._width, size._height, size._buffer, size._handle = SimpleNamespace(value=4), SimpleNamespace(value=2), None, 1
+    size._width, size._height, size._buffer, size._before, size._handle = SimpleNamespace(value=4), SimpleNamespace(value=2), None, None, 1
     size._dll = SimpleNamespace(cc_decoder_copy_last_nv12=lambda _handle, room, capacity: next(answers) if len(room) == capacity == 12 else -2)
     assert [size.planes()[:3], size.planes()[:3]] == [(4, 2, "nv12:bt709"), (4, 2, "nv12:bt709:full")] and len(size._buffer) == 12
     with pytest.raises(viewer.DecodeError):
@@ -506,3 +534,122 @@ def test_the_page_and_the_remote_control_service_mean_the_same_held_keys():
     assert {names[key]: bit for bit, key in pressed} == sent
     changes = (host / "apply.py").read_text(encoding="utf-8")
     assert "Pearnly.KeyChord.Plan(vk, isDown, modifiers)" in changes and '("key_chord.cs", "PearnlyKeyChord.cs")' in changes
+
+
+class Tall(Fake):
+    """64 行的 NV12，每行 4 个字节；第 n 张只有第 20 行（和它的色度）写着 n，第 4 张起换成另一个大小。"""
+
+    def planes(self):
+        count, height = len(self.units), 64 if len(self.units) < 4 else 32
+        body = bytearray(4 * height * 3 // 2)
+        body[4 * 20] = body[4 * height + 4 * 10] = min(count, 2)
+        return 4, height, viewer.COLOURS[count == 3], memoryview(bytes(body))
+
+
+def test_the_picture_road_sends_only_the_rows_that_changed_and_two_ahead():
+    """D-208：页面连了画面那条路，画面全走它：第一张整张，之后只有变了的那一段；没说收到也先送两张，再多就等。"""
+    _view, said = start(Tall)
+    road = Pictures(said[0]["pictures"])
+    page = Page(said[0]["url"])
+    assert road.code == b"200" and f"Access-Control-Allow-Origin: {SITE}".encode() in road.head
+    page.send(b"nv12", 1)
+    page.frame(KEY, 1)
+    head, luma, chroma = road.picture()
+    assert head == (4, 64, 1, 0, 64, 0) and luma[80] == 1 and chroma[40] == 1 and len(luma) == 256 and len(chroma) == 128
+    page.frame(NEXT_FRAME, 2)
+    head, luma, chroma = road.picture()   # 还没说收到第一张
+    assert head == (4, 64, 2, 16, 16, 0) and luma[16] == 2 and chroma[8] == 2 and len(luma) == 64 and len(chroma) == 32
+    page.frame(NEXT_FRAME, 3)
+    with pytest.raises(TimeoutError):   # 两张都没说收到：不再送
+        road.picture(0.3)
+    page.next()
+    assert road.picture()[0] == (4, 64, 3, 0, 0, 1)   # 和上一张一样：只有头，时间戳与颜色照给
+    page.next()
+    page.frame(NEXT_FRAME, 4)
+    assert road.picture()[0] == (4, 32, 4, 0, 32, 0)   # 大小变了：整张
+    assert page.quiet()   # 画面、颜色都不再走 WebSocket
+    page.line.close()
+    assert until(lambda: Tall.made[0].closed)
+    assert road.line.recv(1) == b""   # 跟着一起关
+
+
+def test_an_odd_sized_picture_still_comes_when_the_picture_road_is_there():
+    _view, said = start()
+    road = Pictures(said[0]["pictures"])
+    page = Page(said[0]["url"])
+    page.frame(KEY, 1)   # 没说收得下 NV12
+    assert struct.unpack("<IIQ", page.read()[:16]) == (2, 2, 1)
+    page.line.close()
+    road.line.close()
+
+
+def test_the_picture_road_checks_who_asks_and_takes_one():
+    _view, said = start()
+    url = said[0]["pictures"]
+    assert Pictures(url, origin="https://evil.example").code == b"403"
+    assert Pictures(url, token="wrong").code == b"403"
+    assert Pictures(url, token=said[0]["url"].rsplit("/", 1)[1]).code == b"403"   # 两条路的口令不通用
+    assert Page(said[0]["url"], token=url.rsplit("/", 1)[1]).code == b"200"       # 拿画面的口令开不了收小包那条
+    page = Page(said[0]["url"])
+    assert page.code == b"101"
+    with pytest.raises(OSError):   # 接上以后两条都不再收
+        Pictures(url)
+    page.line.close()
+
+
+def test_the_page_going_away_on_the_picture_road_ends_the_view():
+    _view, said = start(Tall)
+    road = Pictures(said[0]["pictures"])
+    page = Page(said[0]["url"])
+    page.send(b"nv12", 1)
+    road.line.close()
+    for at in range(1, 40):
+        try:
+            page.frame(KEY, at)
+            page.next()
+        except OSError:
+            break
+        time.sleep(0.01)
+    assert until(lambda: Tall.made[0].closed)
+    page.line.close()
+
+
+def test_changed_rows_are_found_from_both_ends_and_in_the_colour_part():
+    width, height = 6, 50   # 最后一段不足一整条
+    before = bytes(width * height * 3 // 2)
+
+    def after(*places):
+        body = bytearray(before)
+        for place in places:
+            body[place] = 1
+        return memoryview(bytes(body))
+
+    row = lambda number: number * width
+    assert viewer.changed(memoryview(before), after(), width, height) == (0, 0)
+    assert viewer.changed(memoryview(before), after(row(0)), width, height) == (0, 16)
+    assert viewer.changed(memoryview(before), after(row(49) + 5), width, height) == (48, 2)
+    assert viewer.changed(memoryview(before), after(row(17), row(40)), width, height) == (16, 32)
+    assert viewer.changed(memoryview(before), after(row(height) + row(16) // 2), width, height) == (16, 16)   # 只有颜色变
+    assert viewer.changed(memoryview(before), after(len(before) - 1), width, height) == (48, 2)
+
+
+def test_the_picture_before_is_kept_to_compare_with():
+    size = viewer.Decoder.__new__(viewer.Decoder)
+    size._width, size._height, size._buffer, size._before, size._handle = SimpleNamespace(value=2), SimpleNamespace(value=2), None, None, 1
+    count = iter((1, 2, 3))
+
+    def copy(_handle, room, _capacity):
+        room[0] = next(count)
+        return 1
+
+    size._dll = SimpleNamespace(cc_decoder_copy_last_nv12=copy)
+    one, two = size.planes()[3], size.planes()[3]
+    assert (one[0], two[0]) == (1, 2)
+    three = size.planes()[3]
+    assert (two[0], three[0], one[0]) == (2, 3, 3)   # 只轮着用两块，不越占越多
+
+
+def test_a_computer_that_keeps_up_is_not_told_to_show_less():
+    """D-208 真机：软件解码忙 0.66、30 张送了 28 张，画面好好的不降；送不动的照旧降；快占满了也降。"""
+    assert not viewer.too_busy(0.66, 151, 140) and not viewer.too_busy(0.3, 150, 60) and not viewer.too_busy(0.0, 0, 0)
+    assert viewer.too_busy(0.52, 150, 100) and viewer.too_busy(0.9, 150, 150)

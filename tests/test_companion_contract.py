@@ -18,6 +18,7 @@
 import ast
 import importlib.util
 import re
+import struct
 import sys
 import unittest
 from datetime import datetime, timezone
@@ -2097,6 +2098,14 @@ class CompanyFolders(unittest.TestCase):
         self.assertIn('struct.pack("<IIQ", width, height, at)', viewer)
         self.assertIn("HEAD = 16", page)
         for read in ("getUint32(0, true)", "getUint32(4, true)", "getBigUint64(8, true)", 'whole ? "BGRX" : "NV12"', 'send("next")', 'send("nv12")', '"nv12:bt709"', '"nv12:bt709:full"'):
+            self.assertIn(read, page)
+        # 画面那条路（D-208）：旧桌面版不给地址、旧页面不连，都照旧走 WebSocket
+        self.assertIn('"pictures": f"http://{where}/{pictures}"', viewer)
+        self.assertIn("opened.pictures ? await openPictures(opened.pictures) : null", page)
+        self.assertIn('PICTURE = struct.Struct("<IIQIII")', viewer)
+        self.assertIn("PICTURE_HEAD = 28", page)
+        self.assertEqual(struct.calcsize("<IIQIII"), 28)
+        for read in ("getUint32(16, true)", "getUint32(20, true)", "NV12_COLORS[read.getUint32(24, true)]", 'NV12_COLORS = [COLORS["nv12:bt709"], COLORS["nv12:bt709:full"]]'):
             self.assertIn(read, page)
         self.assertIn('body == b"next"', viewer)
         self.assertIn('body == b"nv12"', viewer)
