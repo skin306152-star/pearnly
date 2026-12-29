@@ -43,6 +43,25 @@ bash /opt/pearnly/deploy/scripts/production/ensure-swap.sh >/dev/null
 python3 /opt/pearnly/deploy/infrastructure/production/capacity.py --product "$product" --wait-seconds 600
 previous_container=$("${compose[@]}" ps --quiet "$product-web")
 previous_image=$(docker inspect "$previous_container" --format '{{.Image}}')
+# 站点清单在关站之前读，读不全就停在这里（线上还没动）：下面按它逐站迁移，而最后开站是 `--site all`，漏一个就是没迁移却照样开放（D-249）。
+# 在还跑着的旧网页容器里读：新镜像的一次性容器一启动就往共享目录里链接静态文件，关站前不能用。每站一行 `site <名字>`，末行 `end <总数>`。
+listing=$("${compose[@]}" exec -T "$product-web" sh -c 'cd /home/frappe/frappe-bench/sites && n=0 && for d in */; do if [ -f "$d/site_config.json" ]; then echo "site ${d%/}"; n=$((n+1)); fi; done && echo "end $n"' </dev/null) \
+  || { printf 'Could not list the %s sites; no service was stopped and no site was changed.\n' "$product" >&2; exit 1; }
+sites= listed=0 expected=
+while IFS= read -r line; do
+  line=${line%$'\r'}
+  case "$line" in
+    "site "*)
+      if [[ ! "${line#site }" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]]; then
+        printf 'Unexpected %s site directory name "%s"; no service was stopped and no site was changed.\n' "$product" "${line#site }" >&2; exit 1
+      fi
+      sites+="${line#site } "; listed=$((listed + 1)) ;;
+    "end "*) expected=${line#end } ;;
+  esac
+done <<<"$listing"
+if [[ "$listed" == 0 || "$listed" != "$expected" ]]; then
+  printf 'The %s site list is incomplete (%s listed, %s counted); no service was stopped and no site was changed.\n' "$product" "$listed" "${expected:-none}" >&2; exit 1
+fi
 # 长任务的后台先收：停掉它就不再接新的，在跑的那一件给 15 分钟跑完（ERP 主档落库、Cowork 对账常超过下面别的后台那 660 秒；中途
 # 杀掉不丢数据，但主档要从头再读一遍、大账套多花约一小时）。放在关站之前，等的这段时间用户照常用；排着的留在队列里，新版起来接着做。
 long_worker=
@@ -85,9 +104,6 @@ fi
 unfinished() {
   "${compose[@]}" run --rm --no-deps -T "$product-web" sh -c "cd /home/frappe/frappe-bench/sites && python3 -c 'import json, sys; sys.exit(0 if not json.load(open(\"$1/site_config.json\")).get(\"pearnly_features\") else 1)'"
 }
-sites=$("${compose[@]}" run --rm --no-deps -T "$product-web" sh -c 'cd /home/frappe/frappe-bench/sites && for d in */; do [ -f "$d/site_config.json" ] && echo "${d%/}"; done' \
-  | tr -d '\r' | grep -E '^[a-z0-9-]+(\.[a-z0-9-]+)+$' || true)
-[[ -n "$sites" ]] || { printf 'No %s sites found to migrate.\n' "$product" >&2; false; }
 : > "/opt/pearnly/state/unfinished-sites-$product.txt"
 # 每站迁移前后各数一次 DocType（doctype_guard.py），变少就停在这里：保持维护、不放开流量、后面的站点不再迁移，打印少了哪些。
 # 起因：10-31 本机实验栈迁移时一个控制器导入失败，Frappe 把一批 DocType 当孤儿删了 75 个，迁移本身照样成功退出。

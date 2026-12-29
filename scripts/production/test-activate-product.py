@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -258,7 +259,7 @@ class DeployToolingMatch(unittest.TestCase):
 class Activation(unittest.TestCase):
     def run_activation(self, failure='', source_file=SOURCE, product='dms', records=None, themes=('pearnly', 'pearnly-ai'),
                        themes_record=None, containers=None, sites=('a.example.test', 'b.example.test'), unfinished=(),
-                       fail_site='', lose_site='', uncountable='', long_exit='0'):
+                       fail_site='', lose_site='', uncountable='', long_exit='0', listing=''):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             source = source_file.read_text().replace('/opt/pearnly', str(root))
@@ -306,8 +307,14 @@ if 'snapshot' in args and any(a.endswith('doctype_guard.py') for a in args):
 # 产品的站点清单（逐站迁移先列站点）与「开户没做完」（站点配置里没有 pearnly_features）
 if 'site_config.json' in joined and 'for d in' in joined:
     print('Linking fresh assets to volume...')  # 容器启动时的输出不能混进站点清单（10-28 续做脚本踩过）
-    print(os.environ.get('FAKE_SITES', ''))
-    sys.exit(0)
+    names, how = [s for s in os.environ.get('FAKE_SITES', '').split('\\n') if s], os.environ.get('FAKE_LISTING')
+    if how == 'unreachable':
+        sys.exit(1)
+    for name in names[:1] if how in ('cut', 'short') else names:
+        print('site ' + name)
+    if how != 'cut':
+        print(f'end {len(names)}')
+    sys.exit(1 if how == 'failed' else 0)
 if 'pearnly_features' in joined:
     unfinished = [s for s in os.environ.get('FAKE_UNFINISHED', '').split() if s]
     sys.exit(0 if any(s + '/site_config.json' in joined for s in unfinished) else 1)
@@ -355,7 +362,7 @@ elif 'ps' in args:
             env = dict(os.environ, PATH=str(root)+os.pathsep+os.environ['PATH'],
                        TRACE=str(root/'trace'), FAIL_AT=failure, FAKE_CONTAINERS=json.dumps(containers or {}),
                        FAKE_SITES='\n'.join(sites), FAKE_UNFINISHED=' '.join(unfinished), FAIL_SITE=fail_site,
-                       FAKE_LOSE_SITE=lose_site, FAKE_UNCOUNTABLE=uncountable, FAKE_LONG_EXIT=long_exit)
+                       FAKE_LOSE_SITE=lose_site, FAKE_UNCOUNTABLE=uncountable, FAKE_LONG_EXIT=long_exit, FAKE_LISTING=listing)
             result = subprocess.run(['bash', str(script), IMAGE, product], env=env,
                                     text=True, capture_output=True, timeout=10)
             trace = [json.loads(line) for line in (root/'trace').read_text().splitlines()]
@@ -578,11 +585,41 @@ elif 'ps' in args:
         self.assertFalse(any('c.example.test migrate' in call for call in calls))
         self.assertFalse(any('set-maintenance-mode off' in call or 'up -d' in call for call in calls))
 
-    def test_no_sites_listed_stops_before_reopening(self):
-        result, trace = self.run_activation(sites=())
-        self.assertNotEqual(result.returncode, 0)
-        calls = [' '.join(row['args']) for row in trace]
-        self.assertFalse(any('set-maintenance-mode off' in call for call in calls))
+    def test_a_site_list_that_is_not_complete_stops_before_anything_is_touched(self):
+        # D-249：最后开站是 --site all，清单漏一个就是没迁移也照样开放；要在停后台、关站之前就停
+        for product, given in (('erp', {'sites': ()}), ('cowork', {'listing': 'cut'}), ('dms', {'listing': 'short'}), ('erp', {'listing': 'failed'}),
+                               ('cowork', {'listing': 'unreachable'}), ('dms', {'sites': ('a.example.test', 'Odd_Name')})):
+            with self.subTest(product=product, given=given):
+                result, trace = self.run_activation(product=product, **given)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn('no site was changed', result.stderr)
+                calls = [' '.join(row['args']) for row in trace]
+                self.assertFalse([c for c in calls if ' stop ' in c or 'maintenance-mode' in c or ' run ' in c or 'migrate' in c or ' up ' in c])
+
+    def test_the_listing_command_itself_names_every_site_and_counts_them(self):
+        # 上面的替身不跑这段 shell，这里在真目录上跑一遍
+        command = re.search(r"exec -T \"\$product-web\" sh -c '(.*?)' </dev/null", SOURCE.read_text()).group(1)
+        with tempfile.TemporaryDirectory() as folder:
+            command = command.replace('/home/frappe/frappe-bench/sites', folder)
+            run = lambda: subprocess.run(['sh', '-c', command], text=True, capture_output=True)
+            self.assertEqual(run().stdout.split('\n'), ['end 0', ''])
+            for name in ('a.example.test', 'Odd_Name', 'assets', 'b.example.test'):
+                (Path(folder) / name).mkdir()
+                if name != 'assets':
+                    (Path(folder) / name / 'site_config.json').write_text('{}')
+            self.assertEqual(sorted(run().stdout.split('\n')), ['', 'end 3', 'site Odd_Name', 'site a.example.test', 'site b.example.test'])
+        self.assertNotEqual(run().returncode, 0)
+
+    def test_the_site_list_is_read_in_the_running_container_before_the_site_closes(self):
+        for product in ('erp', 'cowork', 'dms'):
+            result, trace = self.run_activation(product=product)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            calls = [' '.join(row['args']) for row in trace]
+            listed = [i for i, c in enumerate(calls) if 'for d in' in c]
+            self.assertEqual(len(listed), 1)
+            self.assertIn(f'exec -T {product}-web', calls[listed[0]])
+            self.assertLess(listed[0], next(i for i, c in enumerate(calls) if ' stop ' in c or 'maintenance-mode' in c))
+            self.assertEqual([c.split('--site ')[1].split()[0] for c in calls if c.endswith(' migrate')], ['a.example.test', 'b.example.test'])
 
     def test_backup_failure_cannot_start_migration(self):
         result, trace = self.run_activation('backup')
