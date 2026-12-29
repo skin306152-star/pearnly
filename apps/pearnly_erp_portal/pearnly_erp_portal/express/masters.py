@@ -1122,7 +1122,7 @@ def _products(company, book, data, ledger=None, book_key="", landing=None):
             by_code = {one: kept for one, kept in by_code.items() if kept != name}
             # 换了现用账套的（D-260）：同「Express 里没有了」一样停用，记下是哪一本的，按名称接得上的下面再启用
             away = {"express_code": None, **({"code": None} if row.get("code") == code else {}),
-                    **({} if claimed_there else {"is_active": 0, CLAIMED_FROM: book_switch.gave_away(
+                    **({CLAIMED_FROM: book_switch.with_code(book_switch.left_with(row.get(CLAIMED_FROM))[0], code)} if claimed_there else {"is_active": 0, CLAIMED_FROM: book_switch.gave_away(
                         book_switch.left_with(row.get(CLAIMED_FROM))[0] or landing.source("products", code, row.get("product_name")), code)})}
             changed += _upsert(PRODUCT, name, away, row)  # loop-query: 只有两本账套撞了编码的那几件
             row.update(away)
@@ -1293,7 +1293,8 @@ def _warehouses(company, book, data, ledger=None, landing=None):
     """这家公司的仓库按 Express 仓库码建 / 认领 / 改名 / 停用：回 (``{仓库码: ERP 仓库}``, 改动条数)。
     第一次同步时，这家公司唯一一个没编码的仓库认作 Express 的主仓（ERP 开户自带一个仓库）。"""
     existing = frappe.get_all(WAREHOUSE, filters={"company": company},
-                              fields=["name", "warehouse_name", "express_code", "express_book", "is_active"], limit_page_length=0)
+                              fields=["name", "warehouse_name", "express_code", "express_book", "is_active"],
+                              order_by="creation asc, name asc", limit_page_length=0)   # 同名的几条按先后接，先建的在前
     by_code = {row.express_code: row.name for row in existing if row.express_code}
     free = [row for row in existing if not row.express_code]
     free_name = {}
@@ -1376,7 +1377,7 @@ def _departments(company, book, data, ledger=None, landing=None):
     fields = ["name", "department_code", "department_name", "name_alt", "short_name", "is_active", "ledger",
               "express_code", "express_book", "company"]
     existing = frappe.get_all(DEPARTMENT, filters={"company": company},  # bounded: 一家公司的部门，后台落库要整份比对
-                              fields=fields, limit_page_length=0)
+                              fields=fields, order_by="creation asc, name asc", limit_page_length=0)
     current = {row.name: row for row in existing}
     by_code = {row.express_code: row.name for row in existing if row.express_code}
     local = {row.department_code: row.name for row in existing if not row.express_code}

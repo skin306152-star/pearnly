@@ -28,6 +28,14 @@ class Switch(base.MasterSync):
         self.old, self.new = self.computer([book(), book(path=OTHER, uid="vsn:9/9")])
         fake.STATE.db.table("ERP Company")[CO] = {**COMPANY, "express_enabled": 1, "express_book": "T9"}
         self.table = self.goods()
+        plain = frappe.get_all
+
+        def as_frappe(doctype, *given, **more):
+            """真框架没写排序时按最近修改的在前；替身是最早建的在前，先后写漏了看不出来（12-29 审查）。"""
+            rows = plain(doctype, *given, **more)
+            return rows if more.get("order_by") else rows[::-1]
+
+        self.enterContext(mock.patch.object(frappe, "get_all", as_frappe))
         for doctype in ("ERP Customer", "ERP Warehouse", "ERP Department", "DefaultValue"):
             fake.STATE.controllers[doctype] = fake.STATE.controllers["ERP Supplier"]
 
@@ -424,6 +432,124 @@ class Switch(base.MasterSync):
                 self.assertEqual(self.sync._claim_locked("ERP Product", CO, {"key": self.old, "label": "T9"}, values, "P2"), before["P2"])   # 同名的认编码对的那件
                 self.land(self.old)
                 self.assertEqual((self.table[before["P1"]]["express_code"], self.table["ZZ"]["is_active"], len(self.table)), ("P1", 0, 5))
+
+    def round_trips(self, doctype="ERP Product", times=4):
+        """几家公司的站点，来回换几次：条数不变，每个编码都回到原来那条。"""
+        for name in (CO, "CO-2"):
+            fake.STATE.db.table("ERP Company").setdefault(name, {"name": name})["is_active"] = 1
+        self.land(self.old)
+        table = fake.STATE.db.table(doctype)
+        before, total = {row["express_code"]: name for name, row in table.items()}, None
+        for _round in range(times):
+            self.land(self.new)
+            total = total or len(table)
+            self.land(self.old)
+            self.assertEqual(({row["express_code"]: name for name, row in table.items() if row["is_active"]}, len(table)), (before, total))
+        return before
+
+    def test_same_named_warehouses_and_departments_are_taken_oldest_first(self):
+        """审查：第一次接账本，本地两个同名仓、账本一个，接先建的那个；换过去再换回来，两个同名的编码不对调。"""
+        places = fake.STATE.db.table("ERP Warehouse")
+        for number in (1, 2):
+            places[f"W{number}"] = {"name": f"W{number}", "company": CO, "warehouse_name": "สาขา", "is_active": 1, "creation": f"2026-10-0{number}"}
+        self.read(self.old, warehouses=[{"code": "05", "name": "สาขา"}])
+        self.sync._warehouses(CO, "T9", facts.load(self.old), "express", None)
+        self.assertEqual([places[name].get("express_code") for name in ("W1", "W2")], ["05", None])
+        rows = [{"code": code, "name": name} for code, name in (("01", "หลัก"), ("02", "สาขา"), ("03", "สาขา"))]
+        others = [{**row, "name": "อื่น" + row["code"]} for row in rows]
+        for doctype in ("ERP Warehouse", "ERP Department"):
+            with self.subTest(doctype=doctype):
+                self.setUp()
+                self.read(self.old, warehouses=rows, departments=rows)
+                self.read(self.new, warehouses=others, departments=others)
+                self.round_trips(doctype)
+
+    def test_same_named_items_claimed_from_another_book_are_not_made_again(self):
+        """审查：写入前从旧本认领来的两件同名货，编码在现用那本里都是别的：让出编码时记着原编码，换到旧本认回来，不另建。"""
+        for name in (CO, "CO-2"):
+            fake.STATE.db.table("ERP Company").setdefault(name, {"name": name})["is_active"] = 1
+        self.read(self.old, [item("P1", FILE), item("P2", FILE)])
+        self.read(self.new, [item("P1", WRENCH), item("P2", SAW)])
+        for number in (1, 2):
+            self.table[f"C{number}"] = {"name": f"C{number}", "product_name": FILE, "express_code": f"P{number}", "code": f"P{number}", "express_company": CO,
+                                        "is_active": 1, "ledger": "express", "base_unit": "ชิ้น", "express_claimed_from": self.old}
+        self.land(self.new)
+        self.assertEqual([self.table[f"C{number}"]["express_claimed_from"] for number in (1, 2)], [f"{self.old}|P1", f"{self.old}|P2"])
+        self.land(self.old)
+        self.assertEqual(([self.table[f"C{number}"]["express_code"] for number in (1, 2)], len(self.table)), (["P1", "P2"], 4))
+
+    def test_every_kind_of_same_name_goes_back_to_its_own_record(self):
+        """h5-merge 点名的几种：三件同名；同名但单位、条码不同；新本里另有同名的。"""
+        others = [item("P1", WRENCH), item("P2", SAW)]
+        cases = {"三件": ([item(f"P{n}", FILE) for n in range(3)], [item(f"P{n}", f"อื่น {n}") for n in range(3)]),
+                 "单位不同": ([item("P1", FILE), item("P2", FILE, unit="02")], others),
+                 "条码不同": ([item("P1", FILE, barcode="885001"), item("P2", FILE, barcode="885002")], others),
+                 "新本也有一件": ([item("P1", FILE), item("P2", FILE)], [item("P1", FILE, unit="02"), item("P2", SAW)]),
+                 "新本另有两件": ([item("P1", FILE), item("P2", FILE)], [*others, item("P8", FILE), item("P9", FILE)])}
+        for case, (old, new) in cases.items():
+            with self.subTest(case=case):
+                self.setUp()
+                self.read(self.old, old)
+                self.read(self.new, new)
+                self.round_trips()
+
+    def test_parties_of_the_same_name_or_tax_id_go_back_to_their_own_record(self):
+        party = lambda code, name, tax="": {"code": code, "name": name, "tax_id": tax, "branch": "00000"}  # noqa: E731
+        for side, doctype in (("customers", "ERP Customer"), ("suppliers", "ERP Supplier")):
+            for tax in ("", base.SUPPLIER):
+                with self.subTest(side=side, tax=bool(tax)):
+                    self.setUp()
+                    self.read(self.old, **{side: [party("C1", "ป้าแดง", tax), party("C2", "ป้าแดง", tax)]})
+                    self.read(self.new, **{side: [party("C1", "คนอื่น"), party("C2", "อีกคน")]})
+                    self.round_trips(doctype)
+
+    def test_going_back_before_the_switch_finished(self):
+        """换过去只落了几条就断了、又换回来：两件同名的都回到原来那条，不多建。"""
+        for stop in range(5):
+            with self.subTest(stop=stop):
+                self.setUp()
+                self.read(self.old, [item("P1", FILE), item("P2", FILE)])
+                self.read(self.new, [item("P1", WRENCH), item("P2", SAW)])
+                before, real, done = self.round_trips(times=0), self.sync._upsert, []
+
+                def cut_off(*given, **more):
+                    if len(done) >= stop:
+                        raise RuntimeError
+                    done.append(1)
+                    return real(*given, **more)
+
+                with mock.patch.object(self.sync, "_upsert", cut_off):
+                    try:
+                        self.land(self.new)
+                    except RuntimeError:
+                        pass
+                self.land(self.old)
+                self.assertEqual({row["express_code"]: name for name, row in self.table.items() if row["is_active"]}, before)
+                self.assertLessEqual(len(self.table), 4)
+
+    def test_the_stock_of_same_named_items_goes_on_in_their_own_records(self):
+        """结存接得上：换走时各自清成 0，换回来各自补回自己的数，不串。"""
+        balances, moves = fake.STATE.db.table("ERP Stock Balance"), []
+        self.sync.stock.BALANCE, self.sync.stock_contracts.ADJUST, self.moving = "ERP Stock Balance", "adjust", True
+
+        def move(**given):
+            key = (given["product"], given["warehouse"])
+            row = balances.setdefault("|".join(key), {"name": "|".join(key), "product": key[0], "warehouse": key[1], "qty_on_hand": 0})
+            row["qty_on_hand"] += given["qty"]
+            moves.append(key[0])
+
+        self.sync.stock.apply_movement = move
+        place, stock = [{"code": "01", "name": "หลัก"}], lambda *rows: [{"code": code, "loccod": "01", "qty": qty} for code, qty in rows]
+        self.read(self.old, [item("P1", FILE), item("P2", FILE)], warehouses=place, stock=stock(("P1", "7"), ("P2", "4")))
+        self.read(self.new, [item("P1", WRENCH), item("P2", SAW)], warehouses=place, stock=stock(("P1", "3"), ("P2", "9")))
+        before = self.round_trips(times=0)
+        held = lambda: {name: sum(row["qty_on_hand"] for row in balances.values() if row["product"] == name) for name in before.values()}  # noqa: E731
+        self.assertEqual(held(), {before["P1"]: 7, before["P2"]: 4})
+        for _round in range(3):
+            self.land(self.new)
+            self.assertEqual(held(), {before["P1"]: 0, before["P2"]: 0})
+            self.land(self.old)
+            self.assertEqual(held(), {before["P1"]: 7, before["P2"]: 4})
 
     def test_warehouses_and_departments_of_the_same_name_do_not_pile_up(self):
         rows = lambda *names: [{"code": f"0{n}", "name": name} for n, name in enumerate(names, start=1)]  # noqa: E731
