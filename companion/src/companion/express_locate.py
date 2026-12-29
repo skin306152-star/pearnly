@@ -98,11 +98,13 @@ def sccomp_company_count(root: str | Path) -> int:
 
 def registry_shut(root: str | Path) -> bool:
     """登记表在、这会儿打不开（Express 正独占着，或读的途中断开）：这是一个数据根，只是还没读成。读得开而内容不是登记表的不算。"""
+    from . import dbf_schema as S
+
     path = sccomp_path(root)
     try:
         if not path.is_file():
             return False
-        with open(path, "rb") as file:
+        with S.open_raw(path) as file:
             while file.read(1 << 20):
                 pass
     except (FileNotFoundError, NotADirectoryError):
