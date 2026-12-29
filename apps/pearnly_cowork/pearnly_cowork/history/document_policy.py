@@ -101,3 +101,11 @@ def forget(workspace, key) -> int:
     policy.pop(rules.current_book_seen_key(key) or "", None)
     frappe.db.set_value(DOCTYPE, workspace, FIELD, json.dumps(policy, sort_keys=True), update_modified=False)
     return 1
+
+
+def company_renamed(workspace, old, new) -> None:
+    """公司身份换了（钩子 ``cowork_company_renamed``，`companies.service` 补上税号时叫）：选过的现用账套跟着换，不然查不到、写进另一本。"""
+    policy = _parse(frappe.db.get_value(DOCTYPE, workspace, FIELD, for_update=True))
+    moved = rules.normalize(rules.renamed(policy, old, new))
+    if moved != policy:
+        frappe.db.set_value(DOCTYPE, workspace, FIELD, json.dumps(moved, sort_keys=True), update_modified=False)
