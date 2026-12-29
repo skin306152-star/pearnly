@@ -5364,6 +5364,7 @@ class StockAlignment(MasterSync):
                 mock.patch.object(sync.frappe.db, "sql", side_effect=sql):
             pending = sync._pending("CO-1", {"ICE-01": "P1"}, {"01": "W1", "02": "W2"})
             self.assertEqual(sync._pending("CO-2", {"ICE-01": "P1"}, {"01": "W1"}), {})  # 没接上：不叠加
+            self.assertEqual(sync._pending("CO-1", {"ICE-01": "P0"}, {"01": "W1", "02": "W2"}, {"P0": "ICE-01", "P1": "ICE-01"}), pending)  # 同码另一条身上的也算（D-260）
         self.assertEqual(pending, {("ICE-01", "01"): Decimal(4 + 3 - 3 - 1 - 10 - 2 + 1 - 4 + 4 + 5),
                                    ("ICE-01", "02"): Decimal(7 + 2)})
 

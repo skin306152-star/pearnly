@@ -1139,7 +1139,7 @@ def _products(company, book, data, ledger=None, book_key="", landing=None):
             row.update(away)
     held = set(kept.values())
     pool = book_switch.Pool({name: (row.get("product_name"), row.get("barcode"), row.get("base_unit")) for name, row in current.items()
-                             if row.get(master_access.OWNER) == company and str(row.express_code or "") not in codes and name not in held} if landing.active else {},
+                             if row.get(master_access.OWNER) == company and str(row.express_code or "") not in codes} if landing.active else {},
                             [(raw.get("name"), raw.get("barcode"), contracts.product(raw, units)["base_unit"]) for raw in (codes.values() if landing.active else ())], book_codes.item_key)
     back = {}   # 以前从这本让出编码的：换回来照原来的编码认回（两件同名的也不另建）
     for name, row in current.items():
@@ -1429,7 +1429,6 @@ def _departments(company, book, data, ledger=None, landing=None):
     named = {}
     kept = set()
     recorded = landing.recorded("departments", {row.name: (row.get("creation"), "") for row in existing}) if landing else {}
-    local = {code: name for code, name in local.items() if name not in recorded.values()}
     found, changed = set(), _give_way(DEPARTMENT, "department_name", "departments", existing, by_code, named, data, landing, recorded)
     for raw in contracts.rows(data.get("departments")):
         code = str(raw["code"]).strip()[:limit]

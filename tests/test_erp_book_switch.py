@@ -496,6 +496,8 @@ class Switch(base.MasterSync):
                     now = {row["express_code"]: (row["product_name"], row["base_unit"]) for row in self.table.values()
                            if row["is_active"] and row.get("express_code") and not row.get("express_claimed_from")}
                     self.assertEqual(now, {row["code"]: (row["name"], {"01": "ชิ้น", "02": "กล่อง"}[row["unit"]]) for row in data[key]})
+                    held = [row["express_code"] for row in self.table.values() if row.get("express_code") and row["express_code"] in {row["code"] for row in data[key]}]
+                    self.assertEqual(len(held), len(set(held)), "一个编码只挂在一条上")
                     for code, name in self.in_use().items():
                         if not self.table[name].get("express_claimed_from"):
                             self.assertEqual(home.setdefault((key, code), name), name)
@@ -545,9 +547,191 @@ class Switch(base.MasterSync):
                 else:
                     for row in self.table.values():
                         row["creation"] = row["creation"].replace(year=2001)
-                    self.assertEqual(self.sync.book_switch.Landing(None, "", self.old, facts.load(self.old), "", CO).recorded("products", {}), {})
+                    self.assertEqual(self.recorded(self.old), {})
                 self.land(self.old)
                 self.assertEqual((self.in_use(), len(self.table)), (before, 4))
+
+    def recorded(self, key, table="products"):
+        """换到这一本时照对照认得出的 ``{编码: 档名}``。"""
+        title = {"products": "ERP Product", "warehouses": "ERP Warehouse"}[table]
+        landing = self.sync.book_switch.Landing(fake.STATE.db.table("ERP Company")[CO], "另一本", key, facts.load(key), "f" * 40, CO)
+        return landing.recorded(table, {name: (row["creation"], row.get("base_unit")) for name, row in fake.STATE.db.table(title).items()})
+
+    def codes(self, key):
+        return {code: row[0] for code, row in self.records.load(CO, key).get("products", {}).items()}
+
+    def test_the_first_switch_of_a_company_with_one_book_starts_by_noting_it(self):
+        """元旦：一直只有一本、没存过对照，换之前先存下；换到一半断了重来，存下的不被改过的盖掉。经 MR.ERP 的也一样。"""
+        for case in ("直接", "断", "mrerp"):
+            with self.subTest(case=case):
+                self.setUp()
+                self.old, = self.computer([book()])
+                self.read(self.old, [item("P1", FILE), item("P2", FILE)])
+                self.land(self.old)
+                self.assertFalse(self.records.exists(CO, self.old))
+                before = self.in_use()
+                if case == "mrerp":
+                    data = facts.load(self.old)
+                    with mock.patch.object(facts, "load", lambda key: data):
+                        self.land("", "MR.ERP", ledger="mrerp")
+                    self.assertEqual(self.codes(self.old), before)
+                    continue
+                self.old, self.new = self.computer([book(), book(path=OTHER, uid="vsn:9/9")])
+                self.read(self.new, [item("P1", WRENCH), item("P2", SAW), item("P9", FILE, unit="02")])
+                if case == "断":
+                    real, done = self.sync._upsert, []
+
+                    def cut_off(*given, **more):
+                        if done:
+                            raise RuntimeError
+                        done.append(1)
+                        return real(*given, **more)
+
+                    with mock.patch.object(self.sync, "_upsert", cut_off), self.assertRaises(RuntimeError):
+                        self.land(self.new)
+                self.land(self.new)
+                self.assertEqual(self.codes(self.old), before)
+                self.land(self.old)
+                self.assertEqual(self.in_use(), before)
+
+    def test_what_the_records_hold_and_when_they_do_not_count(self):
+        """对照只记这一本自己的：从别的那本认领来的不记，同码两条记先建的；只剩这一本了也照样更新。编码给了另一件、档换成了另一条、单位变了的不照它。"""
+        self.read(self.old, [item("P1", FILE), item("P2", SAW)])
+        self.land(self.old)
+        name = self.in_use()["P1"]
+        self.table["OTHER"] = {**self.table[name], "name": "OTHER", "express_code": "P7", "express_claimed_from": self.new}
+        self.table["LATE"] = {**self.table[name], "name": "LATE", "creation": datetime(2099, 1, 1)}
+        self.records.note(CO, self.old)
+        self.assertEqual(self.codes(self.old), {"P1": name, "P2": self.in_use()["P2"]})
+        del self.table["OTHER"], self.table["LATE"]
+        row, saw = self.table[name], self.in_use()["P2"]
+        self.assertEqual(self.recorded(self.old), {"P1": name, "P2": saw})
+        for change in ({"creation": datetime(2001, 1, 1)}, {"base_unit": "กล่อง"}):
+            with mock.patch.dict(row, change):
+                self.assertEqual(self.recorded(self.old), {"P2": saw})
+        with mock.patch.dict(row, {"product_name": "ชื่ออื่น"}):   # 别的那本给它改过名：不影响
+            self.assertEqual(self.recorded(self.old)["P1"], name)
+        self.read(self.old, [item("P1", FILE + " B"), item("P2", SAW)])   # 这本自己改名：还是它
+        self.assertEqual(self.recorded(self.old), {"P1": name, "P2": saw})
+        self.read(self.old, [item("P2", SAW)])
+        self.read(self.old, [item("P1", WRENCH), item("P2", SAW)])   # 删了又给了另一件
+        self.assertEqual(self.recorded(self.old), {"P2": saw})
+        self.old, = self.computer([book()])
+        self.read(self.old, [item("P2", SAW), item("P3", WRENCH)])
+        self.land(self.old)
+        self.assertEqual(set(self.codes(self.old)), {"P2", "P3"})
+        data = facts.load(self.old)
+        self.assertEqual(self.recorded(self.old)["P2"], saw)
+        with mock.patch.object(facts, "load", lambda key: {**data, "products": [item("P2", SAW, unit="02")], "names_before": {}}):   # 这本里的单位对不上了，又不是它自己改的
+            self.assertEqual(self.recorded(self.old), {})
+
+    def test_writing_into_a_book_uses_the_record_it_had(self):
+        """审查：乙的 P1 用过的那条，现在被甲当 P5 用着；写进乙时还是它，不另建。档换成了另一条、单位变了、名称对不上的不照它。"""
+        self.sites()
+        self.read(self.old, [item("P1", WRENCH), item("P5", FILE)])
+        self.read(self.new, [item("P1", FILE)])
+        self.land(self.new)
+        name = self.in_use()["P1"]
+        self.land(self.old)
+        self.assertEqual(self.in_use()["P5"], name)
+        values = {"product_name": FILE, "express_code": "P1", "express_company": CO, "ledger": "express", "is_active": 1, "base_unit": "ชิ้น"}
+        write = lambda **more: self.sync._recorded_for("ERP Product", CO, {"key": self.new}, {**values, **more}, "P1")  # noqa: E731
+        self.assertEqual(self.sync._claim_locked("ERP Product", CO, {"key": self.new, "label": "T9"}, dict(values), "P1"), name)
+        self.assertEqual((write(), write(base_unit="กล่อง"), write(product_name=SAW)), (name, None, None))
+        with mock.patch.dict(self.table[name], {"creation": datetime(2001, 1, 1)}):
+            self.assertIsNone(write())
+
+    def test_what_is_kept_is_not_put_aside_on_the_way(self):
+        """照对照留用的那条，中途不先停用、不丢编码（断在中间也没事）；同码的另一条让出编码。"""
+        self.read(self.old, [item("P1", FILE)])
+        self.read(self.new, [item("P1", WRENCH)])
+        self.land(self.old)
+        name, seen, real = self.in_use()["P1"], [], self.sync._upsert
+        self.table[name]["product_name"] = "ชื่อจากเล่มอื่น"
+        self.table["DUP"] = {**self.table[name], "name": "DUP", "creation": datetime(2000, 1, 1)}
+        with mock.patch.object(self.sync, "_upsert", lambda doctype, one, values, current=None: seen.append((one, values.get("express_code"))) or real(doctype, one, values, current)):
+            self.land(self.old)
+        self.assertEqual([code for one, code in seen if one == name], ["P1"])
+        self.assertEqual((self.in_use(), self.table["DUP"]["express_code"]), ({"P1": name}, None))
+
+        places = fake.STATE.db.table("ERP Warehouse")
+        self.read(self.old, [item("P1", FILE)], warehouses=[{"code": "02", "name": "ก"}])
+        self.land(self.old)
+        place, = places
+        places[place]["warehouse_name"], seen[:] = "ชื่อจากเล่มอื่น", []
+        self.read(self.new, [item("P1", WRENCH)], warehouses=[{"code": "02", "name": "ชื่อจากเล่มอื่น"}])
+        with mock.patch.object(self.sync, "_upsert", lambda doctype, one, values, current=None: seen.append((one, values.get("express_code"))) or real(doctype, one, values, current)):
+            self.land(self.old)
+        self.assertEqual([code for one, code in seen if one == place], ["02"])
+
+    def test_the_mark_of_the_book_it_came_from_is_kept(self):
+        """停用时记着是甲的，甲已从名单撤掉、隔了一本才撞上编码：让出编码后仍记着甲。撞上的是别的那本留着编码的，也不拿它的记号盖掉另建那件的。"""
+        self.three()
+        self.read(self.old, [item("P1", FILE)])
+        self.read(self.third, [item("P2", SAW)])
+        self.read(self.new, [item("P1", WRENCH)])
+        self.land(self.old)
+        name = self.in_use()["P1"]
+        self.land(self.third)
+        self.assertEqual(self.table[name]["express_claimed_from"], f"away:{self.old}")
+        values = {"product_name": WRENCH, "express_code": "P1", "express_company": CO, "ledger": "express", "is_active": 1}
+        for _twice in range(2):
+            made = self.sync._claim_locked("ERP Product", CO, {"key": self.new, "label": "T9"}, dict(values), "P1")
+            self.assertEqual((self.table[made]["express_claimed_from"], len(self.table)), (f"{self.new}|P1", 3))
+        self.computer([book(path=OTHER, uid="vsn:9/9"), book(path=THIRD, uid="vsn:8/8")])
+        self.land(self.new)
+        self.assertEqual((self.table[name]["express_claimed_from"], self.table[name]["express_code"]), (f"away:{self.old}|P1", None))
+
+    def test_the_only_warehouse_already_taken_is_not_taken_again_as_the_main_one(self):
+        places = fake.STATE.db.table("ERP Warehouse")
+        places["W1"] = {"name": "W1", "company": CO, "warehouse_name": "สาขา", "is_active": 1}
+        self.read(self.old, warehouses=[{"code": "02", "name": "สาขา"}, {"code": "01", "name": "หลัก"}], settings={"mainloc": "01"})
+        self.land(self.old)
+        self.assertEqual((places["W1"]["express_code"], len(places)), ("02", 2))
+
+    def test_mrerp_still_takes_over_what_express_left_without_a_code(self):
+        """换到 MR.ERP：Express 让出编码、没编码的旧档，站点只有一家公司时照旧按名称接上（行为没变）。"""
+        for name in list(fake.STATE.db.table("ERP Company")):
+            fake.STATE.db.table("ERP Company")[name]["is_active"] = int(name == CO)
+        self.table["LEFT"] = {"name": "LEFT", "product_name": FILE, "express_company": CO, "is_active": 0, "express_claimed_from": f"away:{self.old}|P1", "ledger": "express"}
+        with mock.patch.object(facts, "load", lambda key: {"products": [item("M7", FILE)], "units": [], "warehouses": [], "departments": []}):
+            self.land("", "MR.ERP", ledger="mrerp")
+        self.assertEqual(self.in_use(), {"M7": "LEFT"})
+
+    def test_by_name_alone_two_units_are_two_items(self):
+        """没有对照时按名称接：同名、单位不同的两件各接各的，不因为名称重复就都不接。"""
+        self.enterContext(mock.patch.object(self.records, "load", lambda company, key: {}))
+        self.read(self.old, [item("P1", FILE), item("P2", FILE, unit="02")])
+        self.read(self.new, [item("P1", WRENCH), item("P2", SAW), item("P8", FILE)])
+        self.round_trips(times=0)
+        self.land(self.new)
+        self.read(self.old, [item("P7", FILE), item("P2", FILE, unit="02")])
+        used = self.in_use()["P8"]
+        self.land(self.old)
+        self.assertEqual(self.in_use()["P7"], used)
+
+    def test_warehouses_and_departments_changed_at_random_keep_every_record(self):
+        for seed in range(40):
+            with self.subTest(seed=seed):
+                self.setUp()
+                self.sites()
+                rnd, home = random.Random(seed), {}
+                books, data = self.three(), {}
+                for key in books:
+                    data[key] = [{"code": f"0{n}", "name": rnd.choice("กขค")} for n in range(1, 4)]
+                    self.read(key, warehouses=data[key], departments=data[key])
+                for step in range(16):
+                    key = rnd.choice(books)
+                    if rnd.random() < .15 and len(data[key]) < 6:   # 账本里新增一个，名称可以和别的一样；排在最前
+                        data[key] = [{"code": f"0{len(data[key]) + 1}", "name": rnd.choice("กขค")}, *data[key]]
+                        self.read(key, warehouses=data[key], departments=data[key])
+                    self.land(key)
+                    for doctype, title in (("ERP Warehouse", "warehouse_name"), ("ERP Department", "department_name")):
+                        used = self.in_use(doctype)
+                        self.assertEqual({code: fake.STATE.db.table(doctype)[name][title] for code, name in used.items()}, {row["code"]: row["name"] for row in data[key]})
+                        for code, name in used.items():
+                            self.assertEqual(home.setdefault((doctype, key, code), name), name)
+                        self.assertLessEqual(len(fake.STATE.db.table(doctype)), 18)
 
     def test_records_of_a_book_are_overwritten_and_only_so_many_are_kept(self):
         self.read(self.old, [item("P1", FILE)])
@@ -915,6 +1099,18 @@ class Switch(base.MasterSync):
         self.moving = True
         self.land(self.new)
         self.assertEqual(sorted(moves), sorted([(now[FILE]["name"], -7.0), (now[WRENCH]["name"], 3.0), (now[WRENCH]["name"], -6.0)]))
+
+
+class WithoutRecords(Switch):
+    """没有对照（丢了、升级前就换过的）时照档上的记号与名称认：对照那几条以外的同一套用例。"""
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(self.records, "load", lambda company, key: {}))
+
+
+for _name in [name for name in dir(Switch) if name.startswith("test_") and any(part in name for part in (
+        "three_books", "at_random", "added_later", "records", "the_first_switch", "writing_into_a_book_uses", "is_not_put_aside"))]:
+    setattr(WithoutRecords, _name, None)
 
 
 class OneCompany(Switch):
