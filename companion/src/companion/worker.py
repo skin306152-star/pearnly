@@ -957,7 +957,8 @@ def operator_idle(cfg=None, qc=None) -> None:
     for item in late:
         try:
             qc.ack_success(item["ack"], extracted_invoice_no=item["docnum"],
-                           meta={"operator": {"batch": item["batch"], "doc": item["doc"], "docnum": item["docnum"]}})
+                           meta={"operator": {"batch": item["batch"], "doc": item["doc"], "docnum": item["docnum"],
+                                              "account_dir": item["account_dir"]}})
             log.info(f"operator late result · ack={item['ack']} · doc={item['doc']} · docnum={item['docnum']}")
             module._HOST.late_done(item["batch"], item["doc"])
         except Exception as exc:  # noqa: BLE001

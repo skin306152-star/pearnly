@@ -250,7 +250,8 @@ def test_once_the_person_finishes_the_box_cc_reports_written_with_the_same_recei
     assert host.late_results("other") == []  # 别的成员档案的不归它报
     clock[0] += 61
     got = host.late_results("prof-1")
-    assert got == [{"batch": "b1", "doc": first["meta"]["doc"], "ack": "DELIVERY-7", "docnum": "RR0000001"}]
+    assert got == [{"batch": "b1", "doc": first["meta"]["doc"], "ack": "DELIVERY-7", "docnum": "RR0000001",
+                    "account_dir": host.runners["b1"].state.account_dir}]   # 补报也说得出是哪本（D-252）
     host.late_done("b1", first["meta"]["doc"])
     clock[0] += 61
     assert host.late_results("prof-1") == []
@@ -277,7 +278,8 @@ def test_the_writer_sends_the_late_receipt_and_stops_on_a_refusal(monkeypatch):
 
     done, sent = [], []
     fake = SimpleNamespace(idle=lambda: None, late_done=lambda b, d: done.append((b, d)),
-                           late_results=lambda profile: [{"batch": "b1", "doc": "D1", "ack": "DELIVERY-7", "docnum": "RR0000001"}])
+                           late_results=lambda profile: [{"batch": "b1", "doc": "D1", "ack": "DELIVERY-7", "docnum": "RR0000001",
+                                                          "account_dir": "P:/T"}])
     monkeypatch.setattr(host_module, "_HOST", fake)
     monkeypatch.setitem(sys.modules, "companion.express_operator.host", host_module)
 
@@ -293,7 +295,7 @@ def test_the_writer_sends_the_late_receipt_and_stops_on_a_refusal(monkeypatch):
 
     cfg = SimpleNamespace(profile_id="prof-1")
     worker.operator_idle(cfg, Qc())
-    assert sent == [("DELIVERY-7", "RR0000001", {"operator": {"batch": "b1", "doc": "D1", "docnum": "RR0000001"}})]
+    assert sent == [("DELIVERY-7", "RR0000001", {"operator": {"batch": "b1", "doc": "D1", "docnum": "RR0000001", "account_dir": "P:/T"}})]
     assert done == [("b1", "D1")]
     done.clear()
     refused = RuntimeError("401")

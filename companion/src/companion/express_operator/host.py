@@ -160,6 +160,7 @@ class Host:
         self.refit = refit or _refit
         self.started_at = clock()
         self._orphans_done = False
+        self._stopped_while_leaving = False
         self._holder = ""  # 最近一次判出「留着等人」时，留着 Express 的是哪张单（站点上的单据编号，随等账套回执带回）
         self.runners: Dict[str, object] = {}
         self.parts: Dict[str, Dict] = {}  # 批次号 → 这一批的 desk / evidence / presence（实时画面、证据用）
@@ -323,6 +324,8 @@ class Host:
         if state is not None and not self._same_book(target, state, settings):
             if not self._leave_book(batch_id, state):
                 return self._busy(batch_id)
+            if self._stopped_while_leaving:   # 退出原来那本要等一会儿，这期间人点了停止：这张不录
+                return {"status": "stopped", "reason": "stopped", "meta": {"batch": batch_id, "doc": doc_id}}
             state, store = self._state_of(batch_id)
             if state is None or state.held:
                 return self._busy(batch_id)
@@ -347,7 +350,7 @@ class Host:
 
     def _leave_book(self, batch_id: str, state) -> bool:
         """原来那本的 Express 正常退出（收尾同批次录完）。留着等人答框、收不干净的不退出，回否。"""
-        runner = self.runners.get(batch_id)
+        runner, self._stopped_while_leaving = self.runners.get(batch_id), False
         if runner is None:
             if state.held:
                 if self._stored_held(state.account_dir):
@@ -360,7 +363,9 @@ class Host:
         if runner.still_held():
             self._holder = str(runner.state.held)
             return False
+        runner.clear_stop()   # 以前点过的停止不算：现在是人让它接着录进另一本
         self._finish(batch_id)
+        self._stopped_while_leaving = runner.stop_requested()
         if runner.state.held:
             self._holder = str(runner.state.held)
             return False
@@ -555,7 +560,7 @@ class Host:
                     self.recover_orphans()  # 放手了、Express 还开着：按「上次留下的 Express」收拾流程正常退出
             for doc in state.docs:
                 if doc.late_ack and doc.status == K.SAVED and doc.late_profile == profile and doc.docnum:
-                    out.append({"batch": batch_id, "doc": doc.doc_id, "ack": doc.late_ack, "docnum": doc.docnum})
+                    out.append({"batch": batch_id, "doc": doc.doc_id, "ack": doc.late_ack, "docnum": doc.docnum, "account_dir": state.account_dir})
         return out
 
     def late_done(self, batch_id: str, doc_id: str) -> None:

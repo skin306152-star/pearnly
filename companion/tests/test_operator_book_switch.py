@@ -202,6 +202,25 @@ def test_an_express_held_for_a_person_is_left_alone_and_the_document_waits(books
     assert (out["status"], out["reason"]) == ("waiting", "account_busy") and books.now == {books.a} and books.docs(books.b) == []
 
 
+def test_a_stop_pressed_while_the_old_express_closes_is_kept(books):
+    """退出原来那本要等 Express 关掉（最长约 30 秒）：这期间点的停止不能丢。以前点过、又让它接着录的那次停止不算。"""
+    books.enter(books.a, "R1", 1)
+    books.host.control("task-1", "stop")
+    runner = books.host.runners["task-1"]
+    close = runner.session.close
+    runner.session.close = lambda: (close(), runner.stop())
+    out = books.enter(books.b, "R2", 2)
+    assert out["status"] == "stopped" and books.docs(books.b) == [] and books.now == set()
+    assert books.enter(books.b, "R2", 2, key="continue")["status"] == "saved" and len(books.docs(books.b)) == 1
+
+
+def test_stop_works_in_the_book_it_was_changed_to(books):
+    books.enter(books.a, "R1", 1)
+    books.enter(books.b, "R2", 2)
+    assert books.host.control("task-1", "stop") and books.now == set()
+    assert books.enter(books.b, "R3", 3)["status"] == "stopped" and len(books.docs(books.b)) == 1
+
+
 def test_nothing_is_written_when_any_part_is_bound_to_another_book(books):
     """最后一道：哪怕前面换账套的那段漏了。"""
     for part, name in (("session", "account_dir"), ("book", "dir")):
@@ -218,7 +237,7 @@ def test_the_late_answer_of_a_document_in_the_old_book_is_still_reported(books):
     doc = books.host.runners["task-1"].state.docs[0]
     doc.late_ack, doc.late_profile = "ack-1", "me"
     books.enter(books.b, "R2", 2)
-    assert [(one["ack"], one["docnum"]) for one in books.host.late_results("me")] == [("ack-1", doc.docnum)]
+    assert [(one["ack"], one["docnum"], one["account_dir"]) for one in books.host.late_results("me")] == [("ack-1", doc.docnum, books.a)]
     late = books.host.late_results
     books.host._held_checked = 0.0
     batch = late("me")[0]

@@ -2118,6 +2118,15 @@ class CompanyFolders(unittest.TestCase):
         self.assertIn('opened?.code === "no_media"', page)
         self.assertIn('"code": "no_media"', viewer)
 
+    def test_a_written_receipt_says_which_account_set_it_was_read_back_in(self):
+        """代录回执的 ``meta.operator.account_dir``（D-252）：录完即报、CC 重启后补报、同一件再派来照登记回，三条路都带；服务端按它核有没有写错本。"""
+        host = (COMPANION / "express_operator" / "host.py").read_text(encoding="utf-8")
+        worker = (COMPANION / "worker.py").read_text(encoding="utf-8")
+        self.assertIn('meta["account_dir"] = str(read)', host)
+        self.assertIn('"docnum": doc.docnum, "account_dir": state.account_dir}', host)
+        self.assertIn('"account_dir": item["account_dir"]', worker)
+        self.assertIn('task_journal.remember(task_journal.key_of(task), {"docnum": result.get("docnum"), "meta": meta})', worker)
+
     def test_the_page_uses_the_company_folder_bridge(self):
         # 由前端包（frontend/assistant）接上：pick_folder、features 里的 company_folders、legacy_roots
         self.assertIn('FEATURES = ("company_folders", "devices", "sites", "express_places", "operator", "mrerp_login", "place_channels",\n'
