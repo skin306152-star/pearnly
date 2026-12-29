@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Iterable, List, Optional
 
 from .account_probe import AccountSet, probe_account_sets, probe_default_accounts
-from .express_locate import _deep_scan, _scan_exp_roots, candidate_roots, is_year_folder, registry_shut, sccomp_company_count, sccomp_path
+from .express_locate import _deep_scan, _scan_exp_roots, candidate_roots, registry_shut, sccomp_path, year_folder
 from .logger import get_logger
 from .pairing import ACCOUNT_MAP_KEYS
 
@@ -54,8 +54,8 @@ def rank_roots(candidates: Iterable[str]):
     for candidate in candidates:
         if not norm_root(candidate):
             continue
-        company_count = sccomp_company_count(candidate)
-        if company_count <= 0 and not registry_shut(candidate):
+        company_count = year_folder(candidate)
+        if company_count is None:
             continue
         identity = root_identity(candidate)
         if identity in seen:
@@ -278,9 +278,9 @@ def places_roots(places: Iterable[str], *, seconds: float = PICK_SECONDS) -> Lis
     for place in places:
         if not GATE.reachable(place):
             continue
-        if is_year_folder(place):
+        if year_folder(place) is not None:
             found.append(place)
-        elif parent_of(place) and is_year_folder(parent_of(place)):
+        elif parent_of(place) and year_folder(parent_of(place)) is not None:
             found.append(trim_root(parent_of(place)))  # 选的是某一本账套
         else:
             deep.append(place)
@@ -295,9 +295,14 @@ def places_roots(places: Iterable[str], *, seconds: float = PICK_SECONDS) -> Lis
 
 
 def default_places(store) -> List[str]:
-    """第一次装、还没添加过位置：自动找一个 Express（全机 + 局域网，同原来第一次连接），取它所在的位置作默认（用户可移除、改）。"""
+    """第一次装、还没添加过位置：自动找一个 Express（全机 + 局域网，同原来第一次连接），取它所在的位置作默认（用户可移除、改）。
+    登记表正被占着、不在这个位置下面的一并放进来：这会儿比不出哪处才是在用的，漏了它就不会再找，剩下那处的旧副本会被当成唯一一本（D-242）。"""
     roots = detect_roots(store)
-    return [place_of(roots[0])] if roots else []
+    places = [place_of(root) for root in roots[:1]]
+    for root in roots[1:]:
+        if not reaches(root, places) and registry_shut(root):
+            places.append(place_of(root))
+    return places
 
 
 def rescan_roots(store, places: Iterable[str], previous: Optional[Iterable[str]] = None, *, gone=None):
@@ -342,7 +347,8 @@ def apply_roots(store, roots: List[str], offline: Iterable[str] = ()) -> int:
     if not roots:
         raise ValueError("no Express data root")
     offline = list(offline or ())
-    offline += [root for root in roots if root not in offline and registry_shut(root)]
+    shut = [root for root in roots if root not in offline and registry_shut(root)]
+    offline += shut
     reachable = [root for root in roots if not any(same_root(root, away) for away in offline)]
     listed: dict = {}
 
@@ -364,6 +370,8 @@ def apply_roots(store, roots: List[str], offline: Iterable[str] = ()) -> int:
         homes = [root for root in reachable
                  if account and any(same_root(item.path, account) for item in registered(root))]
         home = next((root for root in homes if same_root(root, cfg.express_root)), homes[0] if homes else None)
+        if any(same_root(root, cfg.express_root) for root in shut):
+            home = None   # 原来的主根还在、只是正被占着：不换成另一份也登记着它的（复制出来的年度）
         away = next((root for root in offline if same_root(root, cfg.express_root)), None)
         if home is not None:
             updates = {"express_root": home}
@@ -373,9 +381,9 @@ def apply_roots(store, roots: List[str], offline: Iterable[str] = ()) -> int:
             # 所选账套不在新位置里（位置被去掉、账套挪走）：**不换成别的账套**，原来的所选、行号、科目原样留着，推送都带账套与数据根、按授权
             # 位置核对（worker._task_settings），不会因此写进别的账套；人在网页里选账套（11-06 测试机：去掉 70EXP 后两个成员被自动换成 S 盘一本真实客户的账）。
             # 主根取新位置的第一个（心跳照常扫新位置、报新名单）。
-            if not reachable:
+            if not (reachable or shut):
                 raise ValueError(roots[0])
-            home = reachable[0]
+            home = (reachable or shut)[0]
             updates = {"express_root": home}
             log.warning("所选账套不在新的 Express 位置里，保留原来的所选、不自动换账套，等人在网页里选 · profile=%s",
                         record.profile_id)

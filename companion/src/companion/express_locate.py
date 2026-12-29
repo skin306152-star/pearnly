@@ -112,10 +112,14 @@ def registry_shut(root: str | Path) -> bool:
     return False
 
 
-def is_year_folder(root: str | Path) -> bool:
-    """是不是一个年度文件夹（数据根）：登记表里有账套，或登记表在、这会儿打不开。:func:`sccomp_company_count` 两种读不出都答 0，拿它认
-    位置会把正被占着的整个丢掉：不进授权、也不算没读成，剩下的就被当成整份名单报（D-242）。"""
-    return sccomp_company_count(root) > 0 or registry_shut(root)
+def year_folder(root: str | Path) -> Optional[int]:
+    """是不是一个年度文件夹（数据根）：是就回登记的账套数（登记表在、这会儿打不开的回 0），不是回 ``None``。
+    :func:`sccomp_company_count` 两种读不出都答 0，拿它认位置会把正被占着的整个丢掉：不进授权、也不算没读成，剩下的就被当成整份
+    名单报（D-242）。两次看之间恰好放开的再数一次。"""
+    count = sccomp_company_count(root)
+    if count > 0 or registry_shut(root):
+        return count
+    return sccomp_company_count(root) or None
 
 
 def _windows_shortcut_dirs(environ: Optional[Mapping[str, str]] = None) -> List[str]:

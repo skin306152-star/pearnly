@@ -347,6 +347,29 @@ def test_a_place_whose_registry_is_held_open_is_still_a_year_folder(tmp_path, mo
     assert express_machine.places_roots([str(old), str(new)]) == [str(new), str(old)]
 
 
+def test_a_registry_freed_between_two_looks_is_not_lost(tmp_path, monkeypatch):
+    """独立审查 4：数账套时占着、紧接着看是否占着时刚好放开：不能两次都不算。"""
+    root = _data_root(tmp_path / "70EXP", ["A"])
+    lock = _Locked(monkeypatch, root / "secure" / "SCCOMP.DBF")
+    real = express_locate.registry_shut
+    monkeypatch.setattr(express_locate, "registry_shut", lambda path: setattr(lock, "on", False) or real(path))
+    assert express_locate.year_folder(root) == 1
+
+
+def test_the_first_default_place_does_not_leave_a_held_one_behind(tmp_path, monkeypatch):
+    """独立审查 2：第一次装、没设过位置，两处不在同一个上级，一处正被占着：两处都作默认位置；都读得开时照旧只取一处。"""
+    from types import SimpleNamespace
+
+    old, new = _data_root(tmp_path / "C" / "69EXP", ["X"]), _data_root(tmp_path / "S" / "70EXP", ["A"])
+    monkeypatch.setattr(express_machine, "candidate_roots", lambda: [str(old), str(new)])
+    store = SimpleNamespace(profiles=[], global_settings=SimpleNamespace(express_places=()))
+    monkeypatch.setattr(express_machine, "place_of", lambda root: str(Path(root).parent))
+    lock = _Locked(monkeypatch, new / "secure" / "SCCOMP.DBF")
+    assert express_machine.default_places(store) == [str(old.parent), str(new.parent)]
+    lock.on = False
+    assert express_machine.default_places(store) == [str(new.parent)]
+
+
 def test_a_held_place_found_during_a_scan_counts_as_unread_and_is_read_once_it_is_free(tmp_path, monkeypatch):
     """同上，走到名单那一层：扫描途中在位置下找到的占着的年度，记成没读成、记进授权名单；放开后下一遍读进来。"""
     old, new = _data_root(tmp_path / "69EXP", ["X"]), _data_root(tmp_path / "70EXP", ["A"])

@@ -209,6 +209,43 @@ def test_changing_the_machine_root_updates_every_member_and_keeps_what_still_fit
     assert [cfg.bearer_token for cfg in (first, second, third)] == ["exp_a_1", "exp_b_2", "exp_c_3"]
 
 
+def test_a_member_whose_year_is_held_open_does_not_move_to_a_copy_of_it(tmp_path, monkeypatch):
+    """独立审查 3：71EXP 是整个复制出来的，两边都登记着同一本（登记表写绝对路径）；原来的主根 70EXP 占着时也留在 70EXP。"""
+    held, copy = str(tmp_path / "70EXP"), str(tmp_path / "71EXP")
+    book = str(tmp_path / "70EXP" / "DAT")
+    store = ProfileStore.load(tmp_path / "c.json", protector=_Protector())
+    _member(store, "exp_a_1", held, book)
+    row = AccountSet(code="A", name="A", company="", path=book, tax_id="", writable=True, row=1)
+    monkeypatch.setattr(gui_pairing, "probe_account_sets", lambda root, include_details=True: [row] if str(root) == copy else [])
+    monkeypatch.setattr(gui_pairing, "registry_shut", lambda root: str(root) == held)
+    gui_pairing.apply_roots(store, [copy, held])
+    assert store.runtime_config(store.profiles[0].profile_id).express_root == held
+
+
+def test_a_place_can_be_removed_while_the_one_that_stays_is_held_open(tmp_path, monkeypatch):
+    """独立审查 1：所选账套在 P1，留下的 P2 正被占着，移除 P1：照样移除，所选账套、科目留着等人选；只有服务器不在的才不改。"""
+    from src.companion import desktop_settings
+
+    first, second = tmp_path / "one" / "69EXP", tmp_path / "two" / "70EXP"
+    _registry(first, 1)
+    _registry(second, 1)
+    store = ProfileStore.load(tmp_path / "c.json", protector=_Protector())
+    _member(store, "exp_a_1", str(first), str(first / "DAT"), revenue="4999")
+    member = store.profiles[0].profile_id
+    store.save_profile(store.runtime_config(member).update(authorized_roots=[str(first), str(second)]))
+    for place in (first.parent, second.parent):
+        store.add_place(str(place))
+    monkeypatch.setattr(gui_pairing, "registry_shut", lambda root: str(root) == str(second))
+    monkeypatch.setattr(desktop_settings.master_refresh, "rescan_soon", lambda: None)
+    settings = desktop_settings.DesktopSettings(load_store=lambda: ProfileStore.load(tmp_path / "c.json", protector=_Protector()))
+    assert settings.remove_place(str(first.parent), "zh")["ok"] is True
+    after = ProfileStore.load(tmp_path / "c.json", protector=_Protector())
+    kept = after.runtime_config(member)
+    assert list(after.global_settings.express_places) == [str(second.parent)]
+    assert (list(kept.authorized_roots), kept.express_root) == ([str(second)], str(second))
+    assert (kept.account_dir, kept.revenue_acc) == (str(first / "DAT"), "4999")
+
+
 def test_a_member_whose_year_is_held_open_keeps_it_when_places_change(tmp_path, monkeypatch):
     """D-242：登记表正被占着，核不了成员原来的账套在不在：同暂时访问不到的一样，主根、账套、科目都不动，不把主根换成另一年。"""
     held, other = tmp_path / "69EXP", tmp_path / "70EXP"
