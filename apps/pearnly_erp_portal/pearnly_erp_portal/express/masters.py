@@ -604,7 +604,6 @@ def _land(company, book, made, inline=True):
     frappe.db.commit()  # 公司页看得到「落库中」
     counts = apply(company, book["label"], data, stale=_stock_stale(book["key"], since), company_name=book.get("company") or "",
                    book_key=book["key"])
-    facts.landed(book["key"], data)
     return {"state": READY, "account_set": book["key"], "label": book["label"], **counts}
 
 
@@ -627,7 +626,6 @@ def land(company, book_key, label, since="", company_name=""):
         frappe.db.commit()
         result = {"state": READY, **apply(company, label, data, stale=_stock_stale(book_key, since), company_name=company_name,
                                           book_key=book_key)}
-        facts.landed(book_key, data)
     except Exception as error:  # noqa: BLE001
         frappe.db.rollback()
         frappe.log_error(title="ERP Express master sync failed", message=frappe.get_traceback()[-3000:])
@@ -724,7 +722,7 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     # 仓库码可能刚补上（Express 建了同名仓、这次认领）：停在「仓库在 Express 里没有对应的仓库」的单重新排队
     counts["requeued"] = push.requeue_unmapped(company)
     differences = stock_differences(data.get("products"), data.get("stock"))
-    counts["stock"] = STALE if stale else _stock(company, warehouses, data.get("stock"), differences)
+    counts["stock"] = STALE if stale else _stock(company, warehouses, data.get("stock"), differences, _left_places(company, warehouses, landing))
     values = {"express_book": book[:140], "express_synced_at": now_datetime(),
               "express_stock_diffs": _differences_json(data.get("products"), differences)}
     if data.get("mark"):  # 旧版 CC 桌面版读的没有标记：不清掉原来的（清掉了下一轮看标记必不同，又整套读一遍）
@@ -964,8 +962,11 @@ def _parties(doctype, company, book, rows, fields_of, ledger=None, book_key="", 
     coded = _coded(ours, current)
     landing, table = landing or book_switch.Landing(), "customers" if doctype == CUSTOMER else "suppliers"
     # 编码不能当凭据的那几条：从别的那本认领来的（D-257）；换过现用账套，名称又不是这本自己改的（D-260）
-    foreign = {name for name in ours if not _retirable(current.get(name), book_key) or landing.active and not landing.renamed(
-        table, current[name].express_code, current[name].get(name_field))}
+    raws = {}
+    for raw in contracts.rows(rows):
+        raws.setdefault(str(raw["code"]).strip(), raw)
+    foreign = {name for name in ours if not _retirable(current.get(name), book_key) or landing.foreign(
+        table, str(current[name].express_code), current[name].get(name_field), raws.get(str(current[name].express_code)), current[name].get(CLAIMED_FROM))}
     pool_tax, pool_name = _party_pool(landing, ours, current, coded, rows, fields_of, name_field, foreign, ledger or EXPRESS)
     free_tax, free_name = {}, {}
     for row in free:
@@ -1099,18 +1100,20 @@ def _products(company, book, data, ledger=None, book_key="", landing=None):
     taken_barcodes = {row.barcode: row.name for row in current.values() if row.barcode}
     in_book = {contracts.product(raw, units)["barcode"] for raw in contracts.rows(data.get("products"))}
     changed, claimed, seen, fresh, landing = 0, set(), set(), [], landing or book_switch.Landing()
-    codes = {str(raw["code"]).strip(): raw for raw in contracts.rows(data.get("products"))}
+    codes = {}
+    for raw in contracts.rows(data.get("products")):
+        codes.setdefault(str(raw["code"]).strip(), raw)   # 两行同码的认第一行（:func:`_first`）
     for name in ours:
         # 写入前从别的那本认领来的，这个编码在这本里是另一件（D-257）：不改写它（旧单挂着它），编码让给这本的那一件，它之后按名称写
         row = current[name]
         code = str(row.express_code)
         here, claimed_there = codes.get(code), not _retirable(row, book_key)
         if here and (claimed_there and not book_codes.same_item(row.get("product_name"), row.get("barcode"), here)
-                     or landing.another("products", code, row.get("product_name"), here, row.get("barcode"))):
+                     or landing.another("products", code, row.get("product_name"), here, row.get("barcode"), row.get(CLAIMED_FROM), row.get("base_unit"))):
             by_code = {one: kept for one, kept in by_code.items() if kept != name}
             # 换了现用账套的（D-260）：同「Express 里没有了」一样停用，记下是哪一本的，按名称接得上的下面再启用
             away = {"express_code": None, **({"code": None} if row.get("code") == code else {}),
-                    **({} if claimed_there else {"is_active": 0, CLAIMED_FROM: landing.source("products", code, row.get("product_name"))})}
+                    **({} if claimed_there else {"is_active": 0, CLAIMED_FROM: book_switch.AWAY + landing.source("products", code, row.get("product_name"))})}
             changed += _upsert(PRODUCT, name, away, row)  # loop-query: 只有两本账套撞了编码的那几件
             row.update(away)
     pool = book_switch.Pool({name: (row.get("product_name"), row.get("barcode"), row.get("base_unit")) for name, row in current.items()
@@ -1214,7 +1217,8 @@ def _apart_already(company, book, values) -> str | None:
     """上一次为这一本另建的那件（没有编码、记着这一本、名称相同）：接着用，不一次次再建。"""
     from pearnly_erp_portal.masters import access as master_access
 
-    mine = {master_access.OWNER: company, CLAIMED_FROM: str((book or {}).get("key") or "")[:140], "express_code": ["is", "not set"]}
+    key = str((book or {}).get("key") or "")[:140]
+    mine = {master_access.OWNER: company, CLAIMED_FROM: ["in", [key, book_switch.AWAY + key]], "express_code": ["is", "not set"]}
     rows = frappe.get_all(PRODUCT, filters=mine, fields=["name", "product_name"], order_by="creation asc", limit_page_length=0)  # bounded: 撞了编码的那几件
     return next((row.name for row in rows if book_codes.same_name(row.product_name, values.get("product_name"))), None)
 
@@ -1286,9 +1290,13 @@ def _give_way(doctype, title, table, existing, by_code, by_name, data, landing) 
     （改 ``by_code``、``by_name``）。两边都是主仓的算同一个。回改了几条。"""
     if landing is None or not landing.active:
         return 0
-    rows, changed = {str(raw["code"]).strip(): raw for raw in contracts.rows(data.get(table))}, 0
+    rows, changed = {}, 0
+    for raw in contracts.rows(data.get(table)):
+        rows.setdefault(str(raw["code"]).strip(), raw)
     for row in existing:
         code = str(row.express_code or "")
+        if not code:   # 以前让出编码的，换回来按名称接上，不越建越多
+            by_name.setdefault(str(row.get(title) or "").strip().casefold(), row.name)
         if not code or by_code.get(code) != row.name:
             continue
         here = rows.get(code)
@@ -1466,10 +1474,18 @@ def _given_way(company) -> dict:
     """换了现用账套、编码让给别的物料而停用的那几件（:func:`_products`，D-260）。"""
     from pearnly_erp_portal.masters import access as master_access
 
-    return {master_access.OWNER: company, "express_code": ["is", "not set"], CLAIMED_FROM: ["is", "set"], "is_active": 0}
+    return {master_access.OWNER: company, "express_code": ["is", "not set"], CLAIMED_FROM: ["like", book_switch.AWAY + "%"], "is_active": 0}
 
 
-def _stock(company, warehouses, stock_rows, differences=None):
+def _left_places(company, warehouses, landing) -> list:
+    """换过现用账套：这本里没有、已停用的那几个账本仓库。里面从账本同步来的结存是上一本的，不清掉会和这本的重复计（D-260）。"""
+    if not landing.active:
+        return []
+    rows = frappe.get_all(WAREHOUSE, filters={"company": company, "is_active": 0, "express_book": ["is", "set"]}, pluck="name", limit_page_length=0)  # bounded: 一家公司的仓
+    return [name for name in rows if name not in set(warehouses.values())]
+
+
+def _stock(company, warehouses, stock_rows, differences=None, left=()):
     """ERP 结存对齐 Express：每个（Express 存货 × Express 仓库）差多少记一笔调整流水（库存只到仓库，11-19）。回调整的笔数。
     只认这家公司同步来的库存品（编码在公司内唯一）。``differences``（:func:`stock_differences`）里的存货 Express 自己对不上，
     不动 ERP 的数。"""
@@ -1481,7 +1497,7 @@ def _stock(company, warehouses, stock_rows, differences=None):
     skipped = {products[code] for code in (differences or {}) if code in products}
     targets = contracts.stock_targets(stock_rows, _pending(company, products, warehouses))
     current = {}
-    for row in frappe.get_all(stock.BALANCE, filters={"warehouse": ["in", list(warehouses.values())]},
+    for row in frappe.get_all(stock.BALANCE, filters={"warehouse": ["in", [*warehouses.values(), *left]]},
                               fields=["product", "warehouse", "qty_on_hand"], limit_page_length=0):
         key = (row.product, row.warehouse)
         current[key] = current.get(key, Decimal(0)) + contracts.d(row.qty_on_hand)
