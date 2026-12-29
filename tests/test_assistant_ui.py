@@ -1216,7 +1216,8 @@ import assert from "node:assert/strict";
 import { bindTyping } from "@/lib/remote-typing";
 
 const on: Record<string, (e?: any) => void> = {};
-const box: any = { value: "", addEventListener: (n: string, f: any) => { on[n] = f; }, removeEventListener() {}, setSelectionRange() {} };
+const box: any = { value: "", addEventListener: (n: string, f: any) => { on[n] = f; }, removeEventListener() {}, setSelectionRange() {}, blur() { moves.push("blur"); on.compositionend(); }, focus() { moves.push("focus"); on.focus(); } };
+const moves: string[] = [];
 let screen = "", ctrl = false;
 const keys: string[] = [];
 bindTyping(box, {
@@ -1261,6 +1262,13 @@ keys.length = 0; const up = () => on.keyup({ key: "Meta" });
 press("Meta", "MetaLeft", { metaKey: true }); assert.deepEqual(keys, []); up(); assert.deepEqual(keys, ["win"]); up();
 press("Meta", "MetaLeft", { metaKey: true }); press("d", "KeyD", { metaKey: true }); up(); press("Meta", "MetaLeft", { metaKey: true }); on.blur(); up();
 assert.deepEqual(keys, ["win", "metaKey:KeyD"]);
+// 中文输入法开着按 Windows + D（D-246 真机的次序）：发组合键，它组出来的 d 不发、也不留在框里；松开不算单按 Windows 键
+keys.length = 0; screen = ""; const ime = (code: string, held: object = {}) => on.keydown({ key: "Process", code, keyCode: 229, isComposing: false, getModifierState: () => false, preventDefault() {}, ...held });
+press("Meta", "MetaLeft", { metaKey: true }); ime("KeyD", { metaKey: true }); on.compositionstart(); type("d"); up(); await tick();
+assert.deepEqual([keys, screen, moves, box.value], [["metaKey:KeyD"], "", ["blur", "focus"], pad]);
+ime("KeyN"); on.compositionstart(); type("n"); box.value = pad + "你"; on.compositionend(); await tick(); assert.equal(screen, "你"); // 接着打字照旧
+ime("KeyE", { metaKey: true }); ime("KeyN"); on.compositionstart(); type("n"); on.compositionend(); await tick(); assert.equal(screen, "你n"); // 那一下没引出组字，也不吃掉后面的
+keys.length = 0; ime("Space", { ctrlKey: true }); ime("KeyA", { altKey: true }); assert.deepEqual(keys, []); // 输入法自己的切换键不替它发
 (globalThis as any).done();
 """, {"@/vendor/openuu/keymap.js": "export const LOCAL_IS_MAC = false;"})
 

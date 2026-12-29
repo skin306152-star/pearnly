@@ -35,6 +35,8 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
   let sent = "";
   let composing = false;
   let winAlone = false;
+  /** 这一下已经当 Windows 组合键发了，输入法还会拿它组字：组出来的不算打字（D-246）。 */
+  let taken = false;
   let later: ReturnType<typeof setTimeout> | undefined;
 
   const clear = () => {
@@ -49,6 +51,7 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
     later = setTimeout(() => !composing && clear(), 0);
   };
   const input = () => {
+    if (taken) return;
     const padded = box.value.includes(PAD);
     const now = box.value.replaceAll(PAD, "");
     const { back, add } = change(sent, now);
@@ -64,13 +67,25 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
   const start = () => {
     composing = true;
     clearTimeout(later);
+    // 焦点离开一下，输入法才会放掉它刚起的头，不留候选框
+    if (taken) later = setTimeout(() => {
+      box.blur();
+      box.focus({ preventScroll: true });
+      composing = taken = false;
+      clear();
+    }, 0);
   };
   const end = () => {
+    if (taken) return;
     composing = false;
     input();
   };
   const down = (e: KeyboardEvent) => {
     winAlone = e.key === "Meta" && !LOCAL_IS_MAC;
+    if (!composing) taken = false;
+    // 中文、日文输入法开着时，Windows + 字母也被它拿去组字，只认得出 code 与 metaKey。只管 Windows 键：
+    // Ctrl、Alt 配的键输入法拿走的是它自己的（切中英文），不替它发
+    if (e.keyCode === 229 && !e.isComposing && !composing && e.metaKey && !LOCAL_IS_MAC && to.chord(e)) return void (taken = true);
     if (e.isComposing || e.keyCode === 229) return;
     if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return; // 单按着还不算：配上别的键再一起发
     // 粘贴键让浏览器照常来：只有它发的 paste 里读得到本机剪贴板，还不用授权
