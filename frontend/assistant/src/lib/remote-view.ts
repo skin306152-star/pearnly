@@ -1,6 +1,7 @@
 // 在 CC 桌面版里看另一台电脑的画面（ADR-030）：它的网页内核没有 H.264 解码器，由桌面版用 Windows 自带的解。
 // 经桥要一条只给这一页、只用一次的本机通道（companion remote_control/viewer.py）：压缩的画面送过去，解好的一张张送回来。
 // 新桌面版另给一条只收画面的路（D-208）：网页内核收 WebSocket 大块数据慢，换成一直不结束的一次 fetch 快约一半，且只送变了的几行。
+import { reportCaught, withReport } from "@/lib/caught";
 import { desktop } from "@/lib/desktop";
 import { ConnectError } from "@/lib/remote";
 
@@ -24,7 +25,7 @@ const NV12_COLORS = [COLORS["nv12:bt709"], COLORS["nv12:bt709:full"]];
 type Pictures = ReadableStreamBYOBReader;
 export type View = { socket: WebSocket; pictures: Pictures | null };
 const letGo = ({ socket, pictures }: View) => {
-  void pictures?.cancel().catch(() => undefined);
+  void pictures?.cancel().catch(withReport(undefined, "remote"));
   socket.close();
 };
 
@@ -54,7 +55,8 @@ async function openPictures(url: string): Promise<Pictures | null> {
   try {
     const answer = await fetch(url, { signal: stop.signal, cache: "no-store", credentials: "omit" });
     return answer.ok && answer.body ? answer.body.getReader({ mode: "byob" }) : null;
-  } catch {
+  } catch (error) {
+    reportCaught(error, "remote"); // 画面照旧有，只是慢；等太久自己放弃的（AbortError）那边不记
     return null;
   } finally {
     clearTimeout(late);
@@ -138,7 +140,7 @@ export class DesktopVideoDecoder {
     /** 把 `into` 从 `at` 起的 `size` 个字节读满；读的时候内存归它，读完换回来。读完了（断了）回 null。 */
     const fill = async (into: ArrayBuffer, at: number, size: number): Promise<ArrayBuffer | null> => {
       for (const end = at + size; at < end; ) {
-        const { value, done } = await from.read(new Uint8Array(into, at, end - at)).catch(() => ({ value: undefined, done: true })); // 断了；别的错照常回传
+        const { value, done } = await from.read(new Uint8Array(into, at, end - at)).catch(withReport({ value: undefined, done: true }, "remote")); // 断了：当作读完，由 fail 收尾
         if (done || !value) return null;
         into = value.buffer;
         at += value.byteLength;
