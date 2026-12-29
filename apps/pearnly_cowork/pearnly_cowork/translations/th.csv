@@ -1912,6 +1912,7 @@ The connection has changed. Reload and try again.,การเชื่อมต
 The credential changed. Reload before resetting or revoking it.,ข้อมูลรับรองมีการเปลี่ยนแปลง กรุณารีเฟรชก่อนรีเซ็ตหรือยกเลิก
 The credential request is invalid.,คำขอข้อมูลรับรองไม่ถูกต้อง
 The credential request receipt limit has been reached.,จำนวนผลรับคำขอข้อมูลรับรองถึงขีดจำกัดแล้ว
+The customer for this walk-in sale could not be determined. Choose the customer and submit again,ไม่สามารถระบุลูกค้าสำหรับการขายให้ลูกค้าทั่วไปนี้ได้ กรุณาเลือกลูกค้าแล้วส่งใหม่
 The customer is missing. Choose the customer and submit again.,ไม่มีข้อมูลลูกค้า กรุณาเลือกลูกค้าแล้วส่งใหม่
 The date reference year is invalid. Reload and try again.,ปีอ้างอิงสำหรับวันที่ไม่ถูกต้อง กรุณาโหลดใหม่แล้วลองอีกครั้ง
 The date reference year is missing. Reload and try again.,ไม่มีปีอ้างอิงสำหรับวันที่ กรุณาโหลดใหม่แล้วลองอีกครั้ง
@@ -3822,6 +3823,7 @@ intake.error.UNIT_CODE_NOT_FOUND,ไม่พบหน่วยนับนี�
 intake.error.USER_ABORTED_BUSY,ยกเลิกการส่งแล้วเนื่องจากชุดบัญชีกำลังถูกใช้งาน กรุณาปิด Express แล้วส่งใหม่
 intake.error.VOID_DOCUMENT_CHANGED,เอกสารนี้ถูกแก้ไขใน Express แล้ว กรุณาตรวจสอบใน Express
 intake.error.VOID_DOCUMENT_NOT_FOUND,ไม่พบเอกสารนี้ใน Express
+intake.error.WALK_IN_CUSTOMER_UNCLEAR,ไม่สามารถระบุลูกค้าสำหรับการขายให้ลูกค้าทั่วไปนี้ได้ กรุณาเลือกลูกค้าแล้วส่งใหม่
 intake.error.WRITE_UNDO_INCOMPLETE,บันทึกไม่สำเร็จและยกเลิกได้ไม่ครบ
 intake.error.account_not_in_chart,มีรหัสบัญชีที่ไม่อยู่ในผังบัญชีของ Express กรุณาตรวจการตั้งค่าบัญชี
 intake.error.account_set_not_allowed,CC เดสก์ท็อปยังไม่ได้รับสิทธิ์ชุดบัญชีนี้ กรุณาตรวจสอบชุดบัญชีใน CC เดสก์ท็อป

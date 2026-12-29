@@ -1731,6 +1731,7 @@ The company has no MR.ERP account set,บริษัทยังไม่ได
 The company on your documents,ข้อมูลบริษัทที่ใช้บนเอกสาร
 The company used for new documents and for the company profile page,บริษัทที่ใช้กับเอกสารใหม่และหน้าข้อมูลบริษัท
 The current POS opening entry is outdated. Please close it and create a new one.,รายการเปิดกะปัจจุบันหมดอายุ กรุณาปิดกะแล้วเปิดกะใหม่
+The customer for this walk-in sale could not be determined. Choose the customer and submit again,ไม่สามารถระบุลูกค้าสำหรับการขายให้ลูกค้าทั่วไปนี้ได้ กรุณาเลือกลูกค้าแล้วส่งใหม่
 The customer is missing. Choose the customer and submit again.,ไม่มีข้อมูลลูกค้า กรุณาเลือกลูกค้าแล้วส่งใหม่
 The date is outside the MR.ERP accounting period,วันที่ไม่อยู่ในรอบบัญชีของ MR.ERP
 The default board cannot be archived,ไม่สามารถเก็บถาวรบอร์ดเริ่มต้นได้
@@ -2709,6 +2710,7 @@ express.error.UNIT_CHOICE,ยังไม่ได้กำหนดหน่ว
 express.error.UNIT_CODE_NOT_FOUND,ไม่พบหน่วยนับนี้ใน Express
 express.error.VOID_DOCUMENT_CHANGED,เอกสารนี้ถูกแก้ไขใน Express แล้ว กรุณาตรวจสอบใน Express
 express.error.VOID_DOCUMENT_NOT_FOUND,ไม่พบเอกสารนี้ใน Express
+express.error.WALK_IN_CUSTOMER_UNCLEAR,ไม่สามารถระบุลูกค้าสำหรับการขายให้ลูกค้าทั่วไปนี้ได้ กรุณาเลือกลูกค้าแล้วส่งใหม่
 express.error.WRITE_UNDO_INCOMPLETE,บันทึกไม่สำเร็จและยกเลิกได้ไม่ครบ
 express.error.already_collected,ยอดคงค้างของใบกำกับน้อยกว่ายอดรับชำระ
 express.error.cash_account_missing,ยังไม่ได้ตั้งบัญชีเงินสดใน Express

@@ -1912,6 +1912,7 @@ The connection has changed. Reload and try again.,The connection has changed. Re
 The credential changed. Reload before resetting or revoking it.,The credential changed. Reload before resetting or revoking it.
 The credential request is invalid.,The credential request is invalid.
 The credential request receipt limit has been reached.,The credential request receipt limit has been reached.
+The customer for this walk-in sale could not be determined. Choose the customer and submit again,The customer for this walk-in sale could not be determined. Choose the customer and submit again
 The customer is missing. Choose the customer and submit again.,The customer is missing. Choose the customer and submit again.
 The date reference year is invalid. Reload and try again.,The date reference year is invalid. Reload and try again.
 The date reference year is missing. Reload and try again.,The date reference year is missing. Reload and try again.
@@ -3822,6 +3823,7 @@ intake.error.UNIT_CODE_NOT_FOUND,Unit not found in Express
 intake.error.USER_ABORTED_BUSY,Sending was cancelled because the account set was in use. Close Express and send again
 intake.error.VOID_DOCUMENT_CHANGED,This document was changed in Express. Check it in Express
 intake.error.VOID_DOCUMENT_NOT_FOUND,This document is not in Express
+intake.error.WALK_IN_CUSTOMER_UNCLEAR,The customer for this walk-in sale could not be determined. Choose the customer and submit again
 intake.error.WRITE_UNDO_INCOMPLETE,The write failed and could not be fully undone
 intake.error.account_not_in_chart,An account used for this invoice is not in the Express chart of accounts. Check the account settings
 intake.error.account_set_not_allowed,CC Desktop has not been given this account set. Check the account sets in CC Desktop

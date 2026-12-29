@@ -71,7 +71,7 @@ NEEDS_PERSON_CODES = frozenset({
     *common.GUIDED_CHOICE_CODES, *common.GUIDED_REFUSAL_CODES,
     # 覆盖表 G-B3（引导式录入第 1 期）：对方档不在主档、仓码不在仓库表、采购入库失败、费用行的科目码其实是库存品——
     # 都要人改单或在 Express 建档，重试结论一样（以前按普通失败白重试 3 次）
-    "SUPPLIER_NOT_IN_APMAS", "CUSTOMER_NOT_IN_ARMAS", "ERR_LOCATION", "STOCK_IN_FAILED", "ACCOUNT_CODE_IS_STOCK_ITEM",
+    "SUPPLIER_NOT_IN_APMAS", "CUSTOMER_NOT_IN_ARMAS", "WALK_IN_CUSTOMER_UNCLEAR", "ERR_LOCATION", "STOCK_IN_FAILED", "ACCOUNT_CODE_IS_STOCK_ITEM",
 })
 # 回执转出题：这些码不是「失败」，是要人在引导卡上答一题（候选在回执 meta.choice），答完带着新键重派
 CHOICE_CODES = frozenset(common.GUIDED_CHOICE_CODES)
@@ -84,9 +84,17 @@ REASON_MAX = 500
 OPERATOR_REASON_MAX = 2100
 
 
+# 散客票定不下来记哪个客户、电脑端停下（D-199、D-248）：它回的码是「客户不在账套」，那一句说的是找不到客户，对散客票不贴切。按原文认出来换成
+# 自己的码，存的、显示的都是它（原文是 CC 桌面版 ``party_code_check``、``express_operator.masters`` 两处的，tests/test_companion_contract.py 守住）
+WALK_IN_UNCLEAR = "WALK_IN_CUSTOMER_UNCLEAR"
+WALK_IN_SAID = "[CUSTOMER_NOT_IN_ARMAS] which customer keeps walk-in sales is not clear"
+
+
 def reason_text(error):
     """回报原因存多长：代录回执整段（:data:`OPERATOR_REASON_MAX`），其它截 :data:`REASON_MAX`。"""
     text = str(error or "")
+    if text.startswith(WALK_IN_SAID):
+        text = f"[{WALK_IN_UNCLEAR}]" + text.partition("]")[2]
     return text[:OPERATOR_REASON_MAX if error_code(text).startswith("OPERATOR_") else REASON_MAX]
 
 

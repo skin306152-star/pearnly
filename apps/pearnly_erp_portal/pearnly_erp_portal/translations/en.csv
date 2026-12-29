@@ -1731,6 +1731,7 @@ The company has no MR.ERP account set,The company has no MR.ERP account set
 The company on your documents,The company on your documents
 The company used for new documents and for the company profile page,The company used for new documents and for the company profile page
 The current POS opening entry is outdated. Please close it and create a new one.,The current POS opening entry is outdated. Please close it and create a new one.
+The customer for this walk-in sale could not be determined. Choose the customer and submit again,The customer for this walk-in sale could not be determined. Choose the customer and submit again
 The customer is missing. Choose the customer and submit again.,The customer is missing. Choose the customer and submit again.
 The date is outside the MR.ERP accounting period,The date is outside the MR.ERP accounting period
 The default board cannot be archived,The default board cannot be archived
@@ -2709,6 +2710,7 @@ express.error.UNIT_CHOICE,Unit not set
 express.error.UNIT_CODE_NOT_FOUND,Unit not found in Express
 express.error.VOID_DOCUMENT_CHANGED,This document was changed in Express. Check it in Express
 express.error.VOID_DOCUMENT_NOT_FOUND,This document is not in Express
+express.error.WALK_IN_CUSTOMER_UNCLEAR,The customer for this walk-in sale could not be determined. Choose the customer and submit again
 express.error.WRITE_UNDO_INCOMPLETE,The write failed and could not be fully undone
 express.error.already_collected,The invoice balance is less than the amount received
 express.error.cash_account_missing,No cash account is set in Express

@@ -33,7 +33,7 @@ NOT_ONE_ANSWER = {
         "ITEM_GROUP_ACCOUNT_MISSING", "PERIOD_LOCKED", "STOCK_INSUFFICIENT", "QTY_DECIMALS", "REINDEX_UNAVAILABLE", "STOCK_ITEM_NOT_FOUND", "SERVICE_ITEM_NOT_FOUND",
         "VOID_DOCUMENT_CHANGED", "VOID_DOCUMENT_NOT_FOUND", "REFUND_ORIGINAL_NOT_FOUND", "REFUND_ORIGINAL_CHANGED",
         "REFUND_LINE_NOT_FOUND", "REFUND_EXCEEDS_ORIGINAL", "REFUND_CUSTOMER_NOT_COPIED", "SUPPLIER_NOT_IN_APMAS",
-        "CUSTOMER_NOT_IN_ARMAS", "ERR_LOCATION", "STOCK_IN_FAILED", "ACCOUNT_CODE_IS_STOCK_ITEM")},
+        "CUSTOMER_NOT_IN_ARMAS", "WALK_IN_CUSTOMER_UNCLEAR", "ERR_LOCATION", "STOCK_IN_FAILED", "ACCOUNT_CODE_IS_STOCK_ITEM")},
     # 收款单（载荷 20）：发票余额、发票、收款方式、现金 / 存款科目，要人核对或在 Express 设
     **{code: "collection receipt" for code in ("already_collected", "invoice_not_found", "receipt_type_invalid",
                                                "cash_account_missing", "deposit_account_missing")},

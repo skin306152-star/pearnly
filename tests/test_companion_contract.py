@@ -2569,6 +2569,25 @@ class GuidedPayload(unittest.TestCase):
         source = (COMPANION / "master_create.py").read_text(encoding="utf-8")
         self.assertIn(f'AUTO_WALK_IN = "{choices.AUTO_WALK_IN}"', source)
 
+    def test_a_walk_in_sale_that_stopped_is_told_apart_by_what_the_desktop_said(self):
+        """散客票停下时电脑端回「客户不在账套」的码，服务端按原文换成自己的码：两处的原文对得上，别的「客户不在账套」不换。"""
+        from pearnly_core.cc_desktop.wire import ack_rules
+
+        said = ack_rules.WALK_IN_SAID.partition("] ")[2]
+        for name in ("party_code_check.py", "express_operator/masters.py"):
+            self.assertIn(f'"{said}', (COMPANION / name).read_text(encoding="utf-8"), name)
+        full = ack_rules.WALK_IN_SAID + " in Express, choose one"
+        got = ack_rules.acknowledgement(branch="legacy", attempt=1, success=False, outcome="needs_review", error=full)
+        self.assertEqual((got.status, got.reason), ("manual", "[WALK_IN_CUSTOMER_UNCLEAR] which customer keeps walk-in sales is not clear in Express, choose one"))
+        self.assertIn(ack_rules.WALK_IN_UNCLEAR, ack_rules.NEEDS_PERSON_CODES)
+        other = "[CUSTOMER_NOT_IN_ARMAS] customer 'C1' is not in Express"
+        self.assertEqual(ack_rules.reason_text(other), other)
+        # 这个码只在服务端有，按电脑端源码收码的那几项检查看不到它：两边的词条在这里守（四语都有字）
+        for app, key in (("pearnly_erp_portal", "express.error."), ("pearnly_cowork", "intake.error.")):
+            table = (ROOT / "apps" / app / app / "i18n" / "messages.tsv").read_text(encoding="utf-8").splitlines()
+            words = [line.split("\t")[:4] for line in table if line.endswith("\t" + key + ack_rules.WALK_IN_UNCLEAR)]
+            self.assertTrue(len(words) == 1 and all(words[0]), app)
+
     def test_the_new_keys_are_the_same_on_both_sides(self):
         self.assertEqual(self.common.GUIDED_KEYS, self.client.GUIDED_KEYS)
         self.assertEqual(self.common.GUIDED_KEYS, {

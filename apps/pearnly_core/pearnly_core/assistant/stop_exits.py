@@ -91,6 +91,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     "INVALID_DUE_DATE": ask("review", SERVER, "p2"),
     "SUPPLIER_NOT_IN_APMAS": ask("precheck:new_party", DESKTOP, "p2"),
     "CUSTOMER_NOT_IN_ARMAS": ask("precheck:new_party", DESKTOP, "p2"),
+    "WALK_IN_CUSTOMER_UNCLEAR": ask("precheck:party", SERVER, "p2"),    # 散客记哪个客户定不了：客户表重读后出题，选一个
     "ERR_LOCATION": ask("precheck:location", SERVER, "p2"),           # 仓码不在仓库表：换一个仓
     "ACCOUNT_CODE_IS_STOCK_ITEM": ask("precheck:account", SERVER, "p2"),  # 费用行的科目码其实是库存品：换科目或改走库存
     "STOCK_IN_FAILED": ask("review", SERVER, "p2"),                     # 采购入库失败：回复核卡改这张（覆盖表 G-B3）

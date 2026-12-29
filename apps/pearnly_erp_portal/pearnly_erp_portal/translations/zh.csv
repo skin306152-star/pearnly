@@ -1731,6 +1731,7 @@ The company has no MR.ERP account set,公司未设置 MR.ERP 账套
 The company on your documents,单据上用的本公司资料
 The company used for new documents and for the company profile page,新建单据及公司资料页所用的公司
 The current POS opening entry is outdated. Please close it and create a new one.,当前开班记录已过期，请先交班再重新开班
+The customer for this walk-in sale could not be determined. Choose the customer and submit again,无法确定散客记入哪个客户，请选择客户后重新提交
 The customer is missing. Choose the customer and submit again.,缺少客户，请选择客户后重新提交
 The date is outside the MR.ERP accounting period,日期不在 MR.ERP 的会计期间内
 The default board cannot be archived,默认看板不能归档
@@ -2709,6 +2710,7 @@ express.error.UNIT_CHOICE,单位未定
 express.error.UNIT_CODE_NOT_FOUND,Express 中没有此单位
 express.error.VOID_DOCUMENT_CHANGED,此单在 Express 中已被修改，请在 Express 中核对
 express.error.VOID_DOCUMENT_NOT_FOUND,Express 中找不到此单
+express.error.WALK_IN_CUSTOMER_UNCLEAR,无法确定散客记入哪个客户，请选择客户后重新提交
 express.error.WRITE_UNDO_INCOMPLETE,写入失败，未能完全撤回
 express.error.already_collected,发票余额少于本次收款
 express.error.cash_account_missing,Express 未设置现金科目

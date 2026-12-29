@@ -1912,6 +1912,7 @@ The connection has changed. Reload and try again.,连接已更新，请重新加
 The credential changed. Reload before resetting or revoking it.,凭据已变更，请刷新后再重置或撤销。
 The credential request is invalid.,凭据请求无效。
 The credential request receipt limit has been reached.,凭据请求回执数量已达到上限。
+The customer for this walk-in sale could not be determined. Choose the customer and submit again,无法确定散客记入哪个客户，请选择客户后重新提交
 The customer is missing. Choose the customer and submit again.,缺少客户，请选择客户后重新提交
 The date reference year is invalid. Reload and try again.,日期参考年份无效，请重新加载后重试。
 The date reference year is missing. Reload and try again.,缺少日期参考年份，请重新加载后重试。
@@ -3822,6 +3823,7 @@ intake.error.UNIT_CODE_NOT_FOUND,Express 中没有此单位
 intake.error.USER_ABORTED_BUSY,账套正被占用，已终止推送，请关闭 Express 后重新推送
 intake.error.VOID_DOCUMENT_CHANGED,此单在 Express 中已被修改，请在 Express 中核对
 intake.error.VOID_DOCUMENT_NOT_FOUND,Express 中找不到此单
+intake.error.WALK_IN_CUSTOMER_UNCLEAR,无法确定散客记入哪个客户，请选择客户后重新提交
 intake.error.WRITE_UNDO_INCOMPLETE,写入失败，未能完全撤回
 intake.error.account_not_in_chart,所用科目不在 Express 科目表中，请检查科目设置
 intake.error.account_set_not_allowed,CC 桌面版未获授权使用此账套，请检查 CC 桌面版的账套设置

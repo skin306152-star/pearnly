@@ -1731,6 +1731,7 @@ The company has no MR.ERP account set,会社に MR.ERP の会計データが設�
 The company on your documents,書類に使う自社情報
 The company used for new documents and for the company profile page,新しい伝票と会社プロフィール画面で使う会社
 The current POS opening entry is outdated. Please close it and create a new one.,現在のシフト開始は古くなっています。閉めて新しく作成してください
+The customer for this walk-in sale could not be determined. Choose the customer and submit again,一般客の売上を記録する得意先を特定できません。得意先を選択して再送信してください
 The customer is missing. Choose the customer and submit again.,顧客がありません。顧客を選択して再送信してください
 The date is outside the MR.ERP accounting period,日付が MR.ERP の会計期間外です
 The default board cannot be archived,既定のボードはアーカイブできません
@@ -2709,6 +2710,7 @@ express.error.UNIT_CHOICE,単位が未設定です
 express.error.UNIT_CODE_NOT_FOUND,Express にこの単位がありません
 express.error.VOID_DOCUMENT_CHANGED,この伝票は Express で変更されています。Express で確認してください
 express.error.VOID_DOCUMENT_NOT_FOUND,この伝票は Express にありません
+express.error.WALK_IN_CUSTOMER_UNCLEAR,一般客の売上を記録する得意先を特定できません。得意先を選択して再送信してください
 express.error.WRITE_UNDO_INCOMPLETE,書き込みに失敗し、元に戻しきれませんでした。Express で確認してください
 express.error.already_collected,請求書の残高が入金額より少ないです
 express.error.cash_account_missing,Express に現金勘定が設定されていません
