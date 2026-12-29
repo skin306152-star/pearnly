@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from decimal import Decimal
 from pathlib import Path
 
@@ -73,7 +75,7 @@ def _argv(name: str) -> str:
     return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else ""
 
 
-def _seed_offset(acct: Path, invoice: str):
+def _seed_offset(acct: Path, invoice: str, docnum: str = "REGCN0001"):
     """账套里没有可抵的减项 / 定金（small 多本只有发票）：用新源码 + 真 runner 在 pristine 副本里给这张发票的客户先追加一张没抵完的
     减项（``receipt_seed_offset``），回 (单号, "")；垫不了回 ("", 原因)。只在回归主进程给了 ``--runner`` 时垫（开发回落写的不更新
     CDX，收款按 DOCNUM 索引找不到它）。"""
@@ -81,13 +83,13 @@ def _seed_offset(acct: Path, invoice: str):
     companion = _argv("--new")
     if not runner or not companion:
         return "", "no runner to write an open credit first"
-    docnum = "REGCN0001"
-    payload_file = Path(acct).parent / f"{Path(acct).name}__seed_offset.json"
+    payload_file = Path(tempfile.mkdtemp(prefix="seed-offset-")) / "seed_offset.json"   # 不放账套旁边：大账套那里是共享目录
     payload_file.write_text(json.dumps({"invoice": invoice, "docnum": docnum, "amount": "300.00"}), encoding="utf-8")
     harness = Path(__file__).resolve().parent.parent / "express-shared-write-regression.py"
     done = subprocess.run([sys.executable, "-I", str(harness), "--one", "--type", "receipt_seed_offset", "--companion", companion,
                            "--book", str(acct), "--payload", str(payload_file), "--runner", runner],
                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+    shutil.rmtree(payload_file.parent, ignore_errors=True)
     last = (done.stdout.strip().splitlines() or ["{}"])[-1]
     try:
         got = json.loads(last)

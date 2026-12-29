@@ -17,7 +17,9 @@ def plan(acct: Path):
     if base is None:
         return None, why
     invoice = base["invoices"][0]
-    made, why = _BASE._seed_offset(acct, invoice["docnum"])   # 减项照这张发票的单头垫，日期同在年度内
+    taken = _V.every_number(acct)
+    number = next(f"REGCY{n:04d}" for n in range(1, 10000) if f"REGCY{n:04d}" not in taken)   # 大账套上连写几张，每张自己垫一张减项
+    made, why = _BASE._seed_offset(acct, invoice["docnum"], number)   # 减项照这张发票的单头垫，日期同在年度内
     if not made:
         return None, why
     amount = Decimal(invoice["amount"])

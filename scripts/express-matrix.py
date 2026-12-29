@@ -69,6 +69,9 @@ def _put(results, cell_id, tree, ok, evidence, detail):
                                  "at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
+VARIANT_SUITES = ("small", "b62", "nlt68", "biga_upgrade", "biga_first", "biga_run")   # 变体要一起跑的套；多仓格只从 b62 里挑几本看原类型
+
+
 def _summary_lines(paths):
     """回归 summary 日志：「类型 套件 {"ok": n, "fail": n, "skip": n} sec=…」→ {类型: 计数}（同一类型后出现的覆盖先出现的）。"""
     out = {}
@@ -97,9 +100,10 @@ def record_regression(reg, results, suite, tree, summaries, expected_fail):
         allowed = expected_fail.get(name, 0)
         ok = got["fail"] <= allowed and got["ok"] >= 1 and (suite != "small" or got["skip"] == 0)
         for variant in reg.get("variants", {}).get(name, []):   # 变体没跑、有红、整套一本都没写成，这一格都不过
-            found = counts.get(variant)
+            found = counts.get(variant) or {"ok": 0, "fail": 0, "skip": 0}
             got = {**got, "variants": {**got.get("variants", {}), variant: found}}
-            ok = ok and bool(found) and found["fail"] == 0 and (found["ok"] >= 1 or suite != "b62")
+            same = sum(found.values()) == sum(got[state] for state in ("ok", "fail", "skip")) > 0   # 与原类型跑的本数一样
+            ok = ok and same and found["fail"] == 0 and (found["ok"] >= 1 or suite != "b62")
         _put(results, f"{name}|{suite}", tree, ok, ",".join(str(p) for p in summaries), got)
 
 
@@ -130,7 +134,15 @@ def record_drive(reg, results, suite, tree, paths, alias, first_only=False):
             continue
         limit = spec.get("seconds", reg["budget"]["seconds"])   # 只读入口按自己的请求租约
         declared = set(spec.get("tables", []))
+        variants = {}
         problems = [f"variant {variant} not run" for variant in reg.get("variants", {}).get(name, []) if variant not in ran]
+        for variant, proof in reg.get("variants", {}).get(name, {}).items():
+            mine = [row for row in rows if row["type"] == variant]
+            variants[variant] = len(mine)
+            if mine and suite == "biga_run" and len(mine) < 2:
+                problems.append(f"variant {variant} written {len(mine)} time(s) in the run of several")
+            problems += [f"variant {variant} #{row.get('i')} did not get there: {sorted(set(proof) - _tables(row.get('reads')))} not read"
+                         for row in mine if row.get("ok") and set(proof) - _tables(row.get("reads"))]
         if all(row["type"] in owner for row in rows):
             problems.append("only variants were run")
         for row in rows:
@@ -139,6 +151,8 @@ def record_drive(reg, results, suite, tree, paths, alias, first_only=False):
                 continue
             if not row.get("ok"):
                 problems.append(f"#{row.get('i')} not written {row.get('code')} {str(row.get('error'))[:80]}")
+            if row.get("skipped") or row["type"] in owner and row.get("ok") and "skipped" not in row:   # 没有这一栏 = 旧驱动写的，说不清写没写
+                problems.append(f"#{row.get('i')} taken for a document written before, nothing was written")
             if row.get("over_budget"):
                 problems.append(f"#{row.get('i')} over budget {row['over_budget']}")
             if row.get("whole_reads"):
@@ -155,7 +169,7 @@ def record_drive(reg, results, suite, tree, paths, alias, first_only=False):
             extra = _tables(row.get("reads")) - declared
             if extra:
                 problems.append(f"#{row.get('i')} undeclared tables {sorted(extra)}")
-        detail = {"docs": len(rows), "sec": [row.get("sec") for row in rows], "problems": problems,
+        detail = {"docs": len(rows), "variants": variants, "sec": [row.get("sec") for row in rows], "problems": problems,
                   "copy_decode": [[(row.get("meta") or {}).get(k) for k in ("copy_seconds", "copy_mb", "decode_seconds")]
                                   for row in rows if spec.get("copy_seconds") is not None],
                   "max_reads": max([max([c["reads"] for c in (row.get("reads") or {}).values()] or [0]) for row in rows] or [0])}
@@ -232,6 +246,8 @@ def check(reg, results, tree) -> list:
             missing.append(f"{cell['id']}: no result")
         elif got["tree"] != tree:
             missing.append(f"{cell['id']}: result is for {got['tree'][:12]}, not {tree[:12]}")
+        elif cell["suite"] in VARIANT_SUITES and set(reg.get("variants", {}).get(cell["name"], {})) - set((got.get("detail") or {}).get("variants") or {}):
+            missing.append(f"{cell['id']}: recorded without the variants of this type")   # 变体登记之前记的，同一棵源码树也不作数
         elif not got["pass"]:
             missing.append(f"{cell['id']}: red {json.dumps(got.get('detail'), ensure_ascii=False)[:200]}")
     return missing

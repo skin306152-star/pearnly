@@ -26,6 +26,19 @@ def in_calendar(acct: Path, day) -> bool:
     return bool(calendar and isinstance(day, dt.date) and calendar.locate(day))
 
 
+def every_number(acct: Path) -> set:
+    """ARTRN 里用过的单号，连已删的行：垫单也按这个查重。"""
+    import dbf
+    from companion import dbf_schema as S
+
+    t = S.Table(str(Path(acct) / "ARTRN.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        return {str(r["DOCNUM"] or "").strip() for r in S.all_rows(t)}
+    finally:
+        t.close()
+
+
 def perpetual(acct: Path) -> bool:
     from companion import dbf_stock
 

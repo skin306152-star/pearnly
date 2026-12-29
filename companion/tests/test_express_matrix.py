@@ -80,23 +80,34 @@ def test_every_variant_has_its_plugin_and_belongs_to_one_type():
         assert (ROOT / "scripts" / "express_regression_types" / f"{name}.py").is_file(), name
 
 
-def _drive(tmp_path, *types, **extra):
+_READ = {"GLBAL@x": {"reads": 1}, "ARBAL@x": {"reads": 1}}
+
+
+def _drive(tmp_path, *rows, suite="biga_run"):
+    """rows: (类型, 这一行另外的栏)；受试的登记表把 GLBAL、ARBAL 当已声明，只看变体这几条规则。"""
+    registry = json.loads(json.dumps(REGISTRY))
+    registry["types"]["receipt"]["tables"] = ["GLBAL", "ARBAL"]
     path = tmp_path / "drive.jsonl"
-    path.write_text("".join(json.dumps({"type": name, "i": 0, "ok": True, "sec": 1, **extra.get(name, {})}) + "\n" for name in types), encoding="utf-8")
+    path.write_text("".join(json.dumps({"type": name, "i": i, "ok": True, "skipped": False, "sec": 1, "reads": _READ, **more}) + "\n"
+                            for i, (name, more) in enumerate(rows)), encoding="utf-8")
     results = {"cells": {}}
-    _matrix().record_drive(REGISTRY, results, "biga_run", "0" * 40, [path], {})
-    return results["cells"]["receipt|biga_run"]
+    _matrix().record_drive(registry, results, suite, "0" * 40, [path], {})
+    return results["cells"]["receipt|" + suite]
 
 
 def test_a_big_book_cell_needs_the_type_and_each_of_its_variants(tmp_path):
-    assert _drive(tmp_path, "receipt", "receipt_this_year")["pass"]
-    assert not _drive(tmp_path, "receipt")["pass"]
-    assert not _drive(tmp_path, "receipt_this_year")["pass"]
-    assert not _drive(tmp_path, "receipt", "receipt_this_year", receipt_this_year={"state": "skip", "why": "none"})["pass"]
-    assert not _drive(tmp_path, "receipt", "receipt_this_year", receipt_this_year={"ok": False, "code": "X"})["pass"]
+    base, variant = ("receipt", {}), ("receipt_this_year", {})
+    assert _drive(tmp_path, base, variant, variant)["pass"]
+    assert _drive(tmp_path, base, variant, suite="biga_upgrade")["pass"]
+    for rows in ([base], [variant, variant], [base, variant],   # 没跑变体；只跑变体；连写段只写了一张
+                 [base, variant, ("receipt_this_year", {"state": "skip", "why": "none"})],
+                 [base, variant, ("receipt_this_year", {"ok": False, "code": "X"})],
+                 [base, variant, ("receipt_this_year", {"skipped": True})],   # 认成写过：回成功，一行没写
+                 [base, variant, ("receipt_this_year", {"reads": {"GLBAL@x": {"reads": 1}}})]):   # 挑偏了，没走到客户余额
+        assert not _drive(tmp_path, *rows)["pass"], rows
 
 
-def test_a_regression_cell_needs_each_variant_run_without_a_failure_and_written_somewhere(tmp_path):
+def test_a_regression_cell_needs_each_variant_run_on_as_many_books_without_a_failure(tmp_path):
     def cell(suite, **counts):
         path = tmp_path / "summary.log"
         path.write_text("".join(f"{name} books {json.dumps(dict(zip(('ok', 'fail', 'skip'), got)))} sec=1\n" for name, got in counts.items()), encoding="utf-8")
@@ -106,17 +117,27 @@ def test_a_regression_cell_needs_each_variant_run_without_a_failure_and_written_
 
     assert cell("b62", receipt=(5, 0, 1), receipt_this_year=(3, 0, 3))
     assert not cell("b62", receipt=(5, 0, 1))
+    assert not cell("b62", receipt=(5, 0, 1), receipt_this_year=(1, 0, 0))   # 只跑了一本
     assert not cell("b62", receipt=(5, 0, 1), receipt_this_year=(3, 1, 2))
     assert not cell("b62", receipt=(5, 0, 1), receipt_this_year=(0, 0, 6))
+    assert not cell("small", receipt=(6, 0, 0), receipt_this_year=(0, 0, 0))
     assert cell("nlt68", receipt=(1, 0, 0), receipt_this_year=(0, 0, 1))
-    assert not cell("nlt68", receipt=(1, 0, 0))
+
+
+def test_a_result_recorded_without_the_variants_no_longer_counts():
+    matrix = _matrix()
+    tree = "0" * 40
+    full = {"cells": {c["id"]: {"tree": tree, "pass": True} for c in matrix.cells(REGISTRY) if c["kind"] != "note"}}
+    problems = matrix.check(REGISTRY, full, tree)
+    assert len(problems) == len(REGISTRY["variants"]) * len(matrix.VARIANT_SUITES) and all("without the variants" in one for one in problems)
 
 
 def test_the_release_check_reports_a_missing_or_stale_cell():
     matrix = _matrix()
     tree = "0" * 40
     ids = [c["id"] for c in matrix.cells(REGISTRY) if c["kind"] != "note"]
-    full = {"cells": {i: {"tree": tree, "pass": True} for i in ids}}
+    done = {name: {variant: 1 for variant in found} for name, found in REGISTRY["variants"].items()}
+    full = {"cells": {i: {"tree": tree, "pass": True, "detail": {"variants": done.get(i.split("|")[0], {})}} for i in ids}}
     assert matrix.check(REGISTRY, full, tree) == []
     stale = {"cells": dict(full["cells"], **{ids[0]: {"tree": "1" * 40, "pass": True}})}
     del stale["cells"][ids[1]]
