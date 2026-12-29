@@ -18,7 +18,7 @@ from companion.express_operator import host as host_module
 from companion.express_operator import recipe as R
 from companion.express_operator import session as session_module
 from companion.express_operator.batch import BatchStore, Runner, no_lock
-from companion.express_operator.engine import Engine, NeedHuman
+from companion.express_operator.engine import Engine, NeedHuman, Stopped
 from companion.express_operator.host import Host
 from companion.express_operator.session import Session, another_book, same_book
 
@@ -900,3 +900,32 @@ def test_a_stop_pressed_while_the_account_set_is_being_looked_for_is_kept(books,
     payload = {**job("R2", 2, 9), "account_set": books.b, "payload_version": 1, "entry_mode": "operator", "direction": "purchase"}
     worker._handle_dbf_task(SimpleNamespace(ui_lang="zh"), qc, SimpleNamespace(id="t9", key="t9", payload=payload, invoice_no=""))
     assert "STOPPED" in str(qc.__dict__).upper() and books.docs(books.b) == []
+
+
+@pytest.mark.parametrize("left", ["nothing", "half", "unread"])
+def test_the_receipt_tells_when_the_chosen_book_may_hold_a_part_too(books, monkeypatch, left):
+    """B 里确定有，要写的 A 里也留着半张或读不准：两样都说，站点不能写「所选账套中没有此单」。A 里什么都没有的只说在 B。"""
+    books.enter(books.a, "R0", 1, total=9)
+
+    def stopped(_draft, **_more):
+        raise Stopped()
+
+    books.host.runners["task-1"].engine.run = stopped
+    assert books.enter(books.a, "R1", 2, total=9)["status"] != "saved"
+    saved = books.enter(books.b, "R1", 2, key="k2", total=9)
+    if left == "half":
+        head = {**books.sim(books.a).book["APTRN"][0], "_row": 1, "DOCNUM": "RR0000002", "REFNUM": "R1", "NETAMT": 0.0, "VATAMT": 0.0}
+        books.sim(books.a).book["APTRN"].append(head)
+    elif left == "unread":
+        real = books.book
+
+        def book(path):
+            found = real(path)
+            if str(path) == books.a:
+                found.rows_since = lambda *_a, **_k: (_ for _ in ()).throw(OSError("busy"))
+            return found
+
+        monkeypatch.setattr(book_module, "DbfBook", book)
+    out = books.enter(books.a, "R1", 2, key="k3", total=9)
+    assert out["reason"] == "company_mismatch" and out["meta"]["written_in"] == {"account_dir": books.b, "docnum": saved["docnum"]}
+    assert (out["meta"].get(K.MAYBE_WRITTEN) is True) is (left != "nothing")

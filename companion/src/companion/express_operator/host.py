@@ -312,7 +312,8 @@ class Host:
 
     @staticmethod
     def _other_book(batch_id: str, doc_id: str, detail: str, *, unsure: bool = False, written_in: Optional[Dict] = None) -> Dict:
-        """``written_in``：确定已经录进了哪一本、几号。站点据此写明、问人，不再给【继续】（点了也只会原样拦下）。"""
+        """``written_in``：确定已经录进了哪一本、几号。站点据此写明、问人，不再给【继续】（点了也只会原样拦下）。和 ``unsure`` 一起带 =
+        另一本里确定有，要写的这本里也留着没录完的或读不准：站点不能写「所选账套中没有此单」。"""
         meta = {"batch": batch_id, "doc": doc_id, "reason": "company_mismatch", **({K.MAYBE_WRITTEN: True} if unsure else {}),
                 **({"written_in": written_in} if written_in else {})}
         return {"status": "human", "reason": "company_mismatch", "detail": detail[:K.DETAIL_MAX], "meta": meta}
@@ -365,7 +366,7 @@ class Host:
             log.info("operator book changed · batch=%s · doc=%s · %s -> %s", batch_id, doc_id, state.account_dir, settings.account_dir)
             self._switch_book(store, state, target, settings, info)
             state, store = self._state_of(batch_id)
-        mine = state.doc(doc_id) if state is not None else None
+        mine, unclear = state.doc(doc_id) if state is not None else None, False   # unclear：要写的这本里也留着没录完的、或读不准
         try:
             others = [(one, one.doc(doc_id)) for one in store.aside(batch_id)]
             if mine is not None and self._touched(mine):
@@ -376,6 +377,7 @@ class Host:
                 left, docnum = self._left_in(target, state, mine)
                 if docnum or (left and mine.status == K.SAVED):
                     return None
+                unclear = bool(left)
                 if mine.status == K.SAVED:
                     mine.status, mine.docnum, mine.counts_before = K.SKIPPED, "", {}
                     store.save(state)
@@ -393,10 +395,11 @@ class Host:
                     return None
                 if left and not (mine is not None and self._touched(mine)):
                     return self._other_book(batch_id, doc_id, f"{left} | an earlier record of the same account set", unsure=True)
+                unclear = unclear or bool(left)
                 continue
             if left:
                 log.warning("operator doc kept out · batch=%s · doc=%s · %s in %s", batch_id, doc_id, left, other.account_dir)
-                return self._other_book(batch_id, doc_id, f"{left} | {other.account_dir} | wanted {settings.account_dir}", unsure=not docnum,
+                return self._other_book(batch_id, doc_id, f"{left} | {other.account_dir} | wanted {settings.account_dir}", unsure=not docnum or unclear,
                                         written_in={"account_dir": other.account_dir, "docnum": docnum} if docnum else None)
         return None
 

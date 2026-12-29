@@ -78,7 +78,7 @@ def test_operator_entry_into_express_without_an_account_set_is_refused_too(write
 
 def test_operator_entry_into_another_target_does_not_need_an_express_account_set(writes, monkeypatch):
     seen = []
-    monkeypatch.setattr(worker, "_handle_operator_task", lambda cfg, qc, task, st: seen.append(st) or None)
+    monkeypatch.setattr(worker, "_handle_operator_task", lambda cfg, qc, task, st, since=None: seen.append(st) or None)
     payload = {"direction": "purchase", "entry_mode": "operator", "operator": {"target": "mrerp"}}
     outcome, acks = _handle(_member(), payload)
     assert seen == [None] and acks == []

@@ -2127,6 +2127,8 @@ class CompanyFolders(unittest.TestCase):
         self.assertIn('"account_dir": item["account_dir"]', worker)
         # 确定已录进另一本、所以没录的：说清哪本、几号
         self.assertIn('written_in={"account_dir": other.account_dir, "docnum": docnum}', host)
+        # 要写的那本里也留着没录完的、读不准的：同时带 maybe_written，站点就不写「所选账套中没有此单」
+        self.assertIn('unsure=not docnum or unclear,', host)
         self.assertIn('task_journal.remember(task_journal.key_of(task), {"docnum": result.get("docnum"), "meta": meta})', worker)
 
     def test_the_page_uses_the_company_folder_bridge(self):
