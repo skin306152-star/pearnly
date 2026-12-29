@@ -72,3 +72,22 @@ def test_no_code_cash_customer_and_other_directions_are_left_to_the_writer(datat
     assert party_code_check.gone(_payload(), datat, "receipt") is None
     if sale_no_code is not sale:
         assert party_code_check.gone(sale_no_code, datat, "sales") is None
+
+
+def _walk_in():
+    sale = _sale()
+    return {**sale, "direction": "sales", "customer": {**sale["customer"], "code": "เงินสด", "name": "เงินสด"}}
+
+
+def test_several_cash_customers_stop_for_a_person_instead_of_creating_one_more(datat, monkeypatch):
+    """服务端读客户表以后，有人刚在 Express 里新建了两个以上现金客户，这时来一张散客票：原来再建一个标准的「เงินสด」。"""
+    assert party_code_check.gone(_walk_in(), datat, "sales") is None   # 一个都没有：照旧由写路建
+    seed(datat, "ARMAS", [{"CUSCOD": "K1", "CUSNAM": "เงินสด"}])
+    assert party_code_check.gone(_walk_in(), datat, "sales") is None   # 正好一个：就是它
+    seed(datat, "ARMAS", [{"CUSCOD": "K2", "CUSNAM": "ขายสด"}])
+    before = len(_rows(datat, "ARMAS"))
+    assert _run(monkeypatch, datat, _walk_in()) == [{"ok": False, "error_code": "CUSTOMER_NOT_IN_ARMAS"}]
+    assert _rows(datat, "ARTRN") == [] and len(_rows(datat, "ARMAS")) == before
+    assert party_code_check.gone({**_walk_in(), "pos": {"count": 1}}, datat, "sales") is None   # 收银日汇总照旧不问（D-54）
+    seed(datat, "ARMAS", [{"CUSCOD": "เงินสด", "CUSNAM": "เงินสด"}])
+    assert party_code_check.gone(_walk_in(), datat, "sales") is None   # 有这个码的就用它

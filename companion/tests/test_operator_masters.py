@@ -162,6 +162,18 @@ class OperatorMastersTest(unittest.TestCase):
             ready = self._prepare(_purchase(srv_vattyp="1"))
         self.assertEqual(ready.payload["srv_vattyp"], "2")
 
+    def test_several_cash_customers_stop_for_a_person_like_the_direct_write(self):
+        """12-29：账套里没有「เงินสด」这个码、现金客户却有两个：不另建一个，停下问人；收银日汇总照旧。"""
+        from account_rules_fixture import seed
+
+        sale = {**_purchase(doctype="IV", ref_no="SALE-1"), "customer": {"code": "เงินสด", "name": "เงินสด"}}
+        seed(self.acct, "ARMAS", [{"CUSCOD": "K1", "CUSNAM": "เงินสด"}])
+        self.assertNotEqual(self._prepare(sale).error_code, "CUSTOMER_NOT_IN_ARMAS")
+        seed(self.acct, "ARMAS", [{"CUSCOD": "K2", "CUSNAM": "ขายสด"}])
+        before = len(_rows(self.acct, "ARMAS"))
+        self.assertEqual(self._prepare(sale).error_code, "CUSTOMER_NOT_IN_ARMAS")
+        self.assertEqual(len(_rows(self.acct, "ARMAS")), before)
+
     def test_a_closed_period_stops_before_express_and_an_overlong_sales_number_does_not(self):
         """对照直写 G-10：直写会拒的，代录同一个错误码先拒，不占号。销售票号超长（G-17、D-30）只是直写的限制，代录照录。"""
         with mock.patch("companion.fiscal_period.locked", return_value=True):
