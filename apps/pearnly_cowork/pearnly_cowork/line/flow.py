@@ -478,9 +478,11 @@ def _left_over(payload, row) -> bool:
 
     if payload.get("target") != "express":
         return False
-    catalog = service.targets(payload["connection"]).get("account_sets") or []
-    for path in frappe.get_hooks("cowork_push_day_books") or ():
-        found = frappe.get_attr(path)(payload["connection"], row, frappe.utils.nowdate(), catalog)
+    # 选账套用的目录（`targets`）不带会计期间、分店号，按日期选不出来：取带这些的那一份
+    catalog = service.account_set_facts(payload["connection"]).get("account_sets") or []
+    full = next((item for item in catalog if item.get("source_id") == row.get("source_id")), None)
+    for path in (frappe.get_hooks("cowork_push_day_books") or ()) if full else ():
+        found = frappe.get_attr(path)(payload["connection"], full, frappe.utils.nowdate(), catalog)
         if found is not None:
             return len(found) > 1
     return False
