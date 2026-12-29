@@ -299,7 +299,7 @@ def _autofill(company, filled) -> bool:
         frappe.db.set_value(COMPANY, company["name"], filled, update_modified=False)
         if old.get("workspace") and old.get("identity") and old["identity"] != filled["identity"]:
             for path in frappe.get_hooks("cowork_company_renamed") or ():
-                frappe.get_attr(path)(old["workspace"], old["identity"], filled["identity"])
+                frappe.get_attr(path)(old["workspace"], old["identity"], filled["identity"], filled.get("branch") or "")
         return True
     except (frappe.DuplicateEntryError, frappe.UniqueValidationError,
             getattr(frappe.db, "IntegrityError", frappe.UniqueValidationError)):  # 并发时撞唯一键（1062）
@@ -307,6 +307,12 @@ def _autofill(company, filled) -> bool:
         frappe.clear_messages()
         _taken(company, filled)
         return False
+    except Exception:  # 换了身份、选过的账套却没搬成（等锁超时等）：两样一起退回，不留半截
+        try:
+            frappe.db.rollback(save_point=SAVEPOINT)
+        except Exception:  # noqa: BLE001 — 库已把整笔退了（死锁），保存点不在
+            pass
+        raise
 
 
 def _period(value) -> str:

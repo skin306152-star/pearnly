@@ -790,7 +790,46 @@ class DeviceRouting(unittest.TestCase):
                        actor="", identity="R-B", signature="b", now=self.now - timedelta(minutes=1))
         self.read(self.b, {**self.OLD, "products": [*self.OLD["products"], {"code": "P2", "name": "New", "kind": "stock"}]})
         self.assertEqual([row.get("unit") for row in pool.facts("CONN", KEYS["DEMO02"])["reported_products"]], ["กล", None])
+        # 旧版带来了新的库存品，说不出它的单位：请新版再读一次；读回来就不再等
+        self.assertEqual(self.ask()["catalog_state"], "reading")
+        self.version = "1.12.78"
+        self.now += timedelta(minutes=2)
+        self.read(self.a, {**self.NEW, "products": [*self.NEW["products"], {"code": "P2", "name": "New", "kind": "stock", "unit": "กล"}]})
         self.assertNotIn("catalog_state", self.ask())
+        self.version = "1.12.49"                               # 旧版再报同样的码：不再重读
+        self.beat(self.b)
+        self.now += timedelta(minutes=31)
+        refresh.create(self.doc, "account_set", KEYS["DEMO02"], state.scope(KEYS["DEMO02"], "express")[2],
+                       actor="", identity="R-C", signature="c", now=self.now - timedelta(minutes=1))
+        self.read(self.b, {**self.OLD, "products": [*self.OLD["products"], {"code": "P2", "name": "New", "kind": "stock"}]})
+        self.assertNotIn("catalog_state", self.ask())
+        self.assertTrue(refresh.full_catalog(pool.facts("CONN", KEYS["DEMO02"])["_catalog_version"]))
+
+    def test_a_list_read_without_the_unit_table_is_not_taken_as_complete(self):
+        self.old_read()
+        self.version = "1.12.78"
+        self.beat(self.a)
+        self.ask()
+        self.read(self.a, {**self.OLD, "units": []})           # 新版读回了物料，单位表没读到
+        self.assertFalse(refresh.full_catalog(pool.facts("CONN", KEYS["DEMO02"])["_catalog_version"]))
+        self.assertEqual(self.ask()["catalog_state"], "failed")
+        self.now += timedelta(minutes=11)
+        self.assertEqual(self.ask()["catalog_state"], "reading")
+        self.read(self.a, self.NEW)
+        self.assertTrue(refresh.full_catalog(pool.facts("CONN", KEYS["DEMO02"])["_catalog_version"]))
+
+    def test_the_older_computer_still_reads_while_the_updated_one_is_off(self):
+        self.old_read()
+        self.version = "1.12.78"
+        self.beat(self.a)
+        fake.PRESENCE["CONN"]["CCD-OLD"] = {**fake.PRESENCE["CONN"]["CCD-OLD"], "online": False}
+        self.assertEqual(self.ask()["catalog_state"], "offline")
+        self.version = "1.12.49"
+        self.beat(self.b)
+        self.now += timedelta(minutes=31)
+        refresh.create(self.doc, "account_set", KEYS["DEMO02"], state.scope(KEYS["DEMO02"], "express")[2],
+                       actor="", identity="R-D", signature="d", now=self.now - timedelta(minutes=1))
+        self.assertIsNotNone(self.lease(self.b))
 
     def test_an_updated_computer_that_is_off_or_cannot_read_says_so_and_never_loops(self):
         self.old_read()
@@ -805,7 +844,7 @@ class DeviceRouting(unittest.TestCase):
         self.assertEqual((found["catalog_state"], found["error_code"]), ("failed", "ERR_TARGET_CATALOG_SCAN_FAILED"))
         self.now += timedelta(minutes=11)
         self.assertEqual(self.ask()["catalog_state"], "reading")
-        self.read(self.a, {**self.NEW, "products": [], "truncated": []})   # 新版读回物料是空的
+        self.read(self.a, {**self.NEW, "products": [], "truncated": []})   # 新版读回物料是空的：这几版读不到会报失败，空就是真空
         self.assertNotIn("catalog_state", self.ask())
 
     def test_the_computer_the_asker_is_at_reads_first(self):

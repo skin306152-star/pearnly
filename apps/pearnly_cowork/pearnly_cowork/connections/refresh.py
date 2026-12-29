@@ -208,17 +208,19 @@ def _able(doc, row, presence):
     """能读这份账套的电脑：够得到它、CC 桌面版读得了任一份账套（`reads_any_account_set`）。"""
     names = [name for name in pool.reachers(doc.name, row.account_set_key)
              if name in presence and reads_any_account_set((presence.get(name) or {}).get('version'))]
-    # 目录是旧版报的、有新版够得到：只由新版读，旧版读回来还是缺（D-235）
-    return newer_readers(pool.facts(doc.name, row.account_set_key), presence, names) or names
+    # 目录是旧版报的、有新版在线够得到：只由新版读，旧版读回来还是缺（D-235）；新版关着的照旧谁来谁读
+    online = [name for name in names if (presence.get(name) or {}).get('online')]
+    return newer_readers(pool.facts(doc.name, row.account_set_key), presence, online) or names
 
 
 def _left_to_newer(doc, row, member) -> bool:
-    """来领的是旧版，而这份目录要等新版来读（:func:`_able`）。"""
+    """来领的是旧版，而这份目录有在线的新版来读（:func:`_able`）。"""
     if full_catalog(member.version):
         return False
     presence = pool.presence(doc.name) or {}
     return bool(newer_readers(pool.facts(doc.name, row.account_set_key), presence,
-                              [name for name in pool.reachers(doc.name, row.account_set_key) if name in presence]))
+                              [name for name in pool.reachers(doc.name, row.account_set_key)
+                               if (presence.get(name) or {}).get('online')]))
 
 
 def _retry_elsewhere(doc, row):

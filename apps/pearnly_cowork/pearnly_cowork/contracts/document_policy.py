@@ -182,14 +182,16 @@ def current_book_year_rivals(policy: Mapping[str, str], company: Any, branch: An
     return found
 
 
-def renamed(policy: Mapping[str, str], old: Any, new: Any) -> Dict[str, str]:
-    """公司身份从 ``old`` 换成 ``new``（按名称建的公司后来报了税号）：选过的现用账套（那一组、当时的录入、年度）换到新身份名下，已经有的不盖。"""
+def renamed(policy: Mapping[str, str], old: Any, new: Any, branch: Any = "") -> Dict[str, str]:
+    """公司身份从 ``old`` 换成 ``new``（按名称建的公司后来报了税号）：选过的现用账套（那一组、当时的录入、年度）换到新身份名下，已经有的不盖。
+    原来没有分店号的记到这时报上来的 ``branch`` 名下（那一组的键带分店号）。"""
     out = dict(policy or {})
     for kind in (CURRENT_BOOK, CURRENT_BOOK_SEEN, CURRENT_BOOK_YEAR):
         prefix = f"{kind}|{str(old or '').strip()}|"
         for key in [key for key in out if old and new and key.startswith(prefix)]:
             value = out.pop(key)
-            out.setdefault(f"{kind}|{str(new).strip()}|{key[len(prefix):]}", value)
+            number, _sep, rest = key[len(prefix):].partition("|")
+            out.setdefault(f"{kind}|{str(new).strip()}|{number or str(branch or '').strip()}|{rest}", value)
     return out
 
 

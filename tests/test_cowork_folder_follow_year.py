@@ -868,6 +868,21 @@ class ChosenBookAwayTests(Base):
         self.choose(T9)
         self.assertEqual(self.years()[kept], "|" + _key(third))
 
+    def test_another_years_choice_on_this_connection_does_not_hide_the_one_made_elsewhere(self):
+        """第三轮复审（12-29）：这条连接上只选过别的年度，2025 年的是别的连接上选的：仍要停下。"""
+        table = frappe.db.tables["Cowork Workspace"]["WS1"]
+        table["document_policy"] = json.dumps({f"current_book_year|tax:{TAX}|00000|C1|2027-01-01": "|" + _key(T9),
+                                               f"current_book_year|tax:{TAX}|00000|C9|2025-01-01": "|" + _key(T8)})
+        self.catalog(T9)
+        self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30))), self.WAIT)
+
+    def test_a_choice_without_a_branch_moves_to_the_branch_reported_with_the_tax_id(self):
+        moved = policy_rules.renamed({"current_book|name:x||cy|0123456789ab": "t8", "current_book_year|name:x||C1|2025-01-01": "cy:0123456789ab|t8"},
+                                     "name:x", "tax:1", "00000")
+        self.assertEqual(moved, {"current_book|tax:1|00000|cy|0123456789ab": "t8", "current_book_year|tax:1|00000|C1|2025-01-01": "cy:0123456789ab|t8"})
+        self.assertEqual(policy_rules.current_book_year_keys(moved, "current_book|tax:1|00000|cy|0123456789ab"),
+                         ["current_book_year|tax:1|00000|C1|2025-01-01"])
+
     def test_the_choice_follows_a_company_that_later_reports_its_tax_id(self):
         old, new = "name:express:C1:x", f"tax:{TAX}"
         policy = json.loads(frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"])
