@@ -494,7 +494,9 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
   // 电脑上：离开过页面，或在文件、终端那一栏里自己复制过，本机剪贴板就可能是新的
   useEffect(() => {
     if (!desk) return;
-    const heard = [[window, "blur", clip.left], [document, "copy", clip.left], [document, "cut", clip.left], [document, "pointerup", clip.touched], [document, "keydown", clip.touched]] as const;
+    // 捕获着听，页面里的框自己失焦也会到这里：那不算离开（打字框会自己离开一下，D-246），算了就会拿本机旧字盖掉对面刚复制的
+    const away = (e: Event) => e.target === window && clip.left();
+    const heard = [[window, "blur", away], [document, "copy", clip.left], [document, "cut", clip.left], [document, "pointerup", clip.touched], [document, "keydown", clip.touched]] as const;
     heard.forEach(([on, name, work]) => on.addEventListener(name, work, true));
     return () => heard.forEach(([on, name, work]) => on.removeEventListener(name, work, true));
   }, [desk, clip]);

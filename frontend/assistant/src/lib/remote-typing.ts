@@ -23,6 +23,10 @@ const PAD = "\u200b";
 /** 不是打字的键（外接键盘、iPhone 的退格与回车会给真的键名；安卓屏幕键盘给不出来，走下面的比对）。 */
 const KEYS = new Set(["Backspace", "Delete", "Enter", "Tab", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
 
+const MODIFIER = /^(Control|Shift|Alt|Meta|OS)(Left|Right)?$/;
+/** 当组合键发了以后最久等多久放掉输入法手上的字。 */
+const LET_GO_MS = 400;
+
 /** 从 `sent` 变成 `now` 要退几格、再补什么字（按字符算，表情不拆成两半）。 */
 export function change(sent: string, now: string): { back: number; add: string } {
   const a = [...sent], b = [...now];
@@ -35,7 +39,7 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
   let sent = "";
   let composing = false;
   let winAlone = false;
-  /** 这一下已经当 Windows 组合键发了，输入法还会拿它组字：组出来的不算打字（D-246）。 */
+  /** 这一下已经当组合键发了，输入法组着的、还要拿它组的字都不再算打字（D-246）。 */
   let taken = false;
   let later: ReturnType<typeof setTimeout> | undefined;
 
@@ -49,6 +53,21 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
   const settle = () => {
     clearTimeout(later);
     later = setTimeout(() => !composing && clear(), 0);
+  };
+  /** 焦点回到框里：手上组着的字都不作数了。 */
+  const afresh = () => {
+    composing = taken = false;
+    clear();
+  };
+  /** 组合键那一下完了：焦点离开一下，输入法才会放掉手上的字，不留候选框。不放的话，接着选字会用退格去改对面，而对面可能刚被全选。
+   *  焦点已经去了别处就不抢回来；手机上不离开，那会把键盘收掉。 */
+  const letGo = () => {
+    if (!taken) return;
+    if (document.activeElement === box && !touchOnly()) {
+      box.blur();
+      box.focus({ preventScroll: true });
+    }
+    afresh();
   };
   const input = () => {
     if (taken) return;
@@ -66,14 +85,7 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
   };
   const start = () => {
     composing = true;
-    clearTimeout(later);
-    // 焦点离开一下，输入法才会放掉它刚起的头，不留候选框
-    if (taken) later = setTimeout(() => {
-      box.blur();
-      box.focus({ preventScroll: true });
-      composing = taken = false;
-      clear();
-    }, 0);
+    if (!taken) clearTimeout(later);
   };
   const end = () => {
     if (taken) return;
@@ -81,13 +93,24 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
     input();
   };
   const down = (e: KeyboardEvent) => {
-    winAlone = e.key === "Meta" && !LOCAL_IS_MAC;
-    if (!composing) taken = false;
-    // 中文、日文输入法开着时，Windows + 字母也被它拿去组字，只认得出 code 与 metaKey。只管 Windows 键：
-    // Ctrl、Alt 配的键输入法拿走的是它自己的（切中英文），不替它发
-    if (e.keyCode === 229 && !e.isComposing && !composing && e.metaKey && !LOCAL_IS_MAC && to.chord(e)) return void (taken = true);
-    if (e.isComposing || e.keyCode === 229) return;
-    if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return; // 单按着还不算：配上别的键再一起发
+    const single = MODIFIER.test(e.code) || ["Control", "Shift", "Alt", "Meta"].includes(e.key); // 输入法开着时名字可能是 Process，还得看 code
+    winAlone = (e.key === "Meta" || /^(Meta|OS)/.test(e.code)) && !LOCAL_IS_MAC;
+    // 输入法开着时按组合键（D-246）：Windows 键配的都是给对面的，被它拿走（229）也照发，认 code 与 metaKey；
+    // Ctrl、Alt、⌘ 配的，正组着字也照发，但它拿走的是它自己的（切中英文、选字），不替它发。粘贴照旧让浏览器来
+    const ime = e.keyCode === 229, busy = composing || e.isComposing;
+    const windows = e.metaKey && !LOCAL_IS_MAC, held = windows || (!ime && (e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState("AltGraph"));
+    const pasting = e.code === "KeyV" && (LOCAL_IS_MAC ? e.metaKey : e.ctrlKey);
+    if ((ime || busy) && held && !pasting && !single && to.chord(e)) {
+      if (!ime) e.preventDefault();
+      // 输入法组字、补交都在松键之前：等松键再放。松键没到（被系统拿走）就过一会儿放
+      taken = true;
+      clearTimeout(later);
+      later = setTimeout(letGo, LET_GO_MS);
+      return;
+    }
+    if (!single) letGo(); // 接着打字了，上一下还没松
+    if (e.isComposing || ime) return;
+    if (single) return; // 单按着还不算：配上别的键再一起发
     // 粘贴键让浏览器照常来：只有它发的 paste 里读得到本机剪贴板，还不用授权
     if (e.code === "KeyV" && (LOCAL_IS_MAC ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) return;
     // 单按 Shift 打大写照常走输入框；AltGr（欧洲键盘打特殊字符）也是
@@ -100,6 +123,7 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
   const up = (e: KeyboardEvent) => {
     if (e.key === "Meta" && winAlone) to.win();
     winAlone = false;
+    if (!MODIFIER.test(e.code)) letGo();
   };
   /** 本机的开始菜单、别的窗口把焦点抢走了：那一下不是给对面的。 */
   const left = () => void (winAlone = false);
@@ -117,7 +141,7 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
   box.addEventListener("keydown", down);
   box.addEventListener("keyup", up);
   box.addEventListener("blur", left);
-  box.addEventListener("focus", clear);
+  box.addEventListener("focus", afresh);
   return () => {
     clearTimeout(later);
     box.removeEventListener("paste", paste);
@@ -127,6 +151,6 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
     box.removeEventListener("keydown", down);
     box.removeEventListener("keyup", up);
     box.removeEventListener("blur", left);
-    box.removeEventListener("focus", clear);
+    box.removeEventListener("focus", afresh);
   };
 }

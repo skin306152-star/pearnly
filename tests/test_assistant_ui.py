@@ -1262,15 +1262,35 @@ keys.length = 0; const up = () => on.keyup({ key: "Meta" });
 press("Meta", "MetaLeft", { metaKey: true }); assert.deepEqual(keys, []); up(); assert.deepEqual(keys, ["win"]); up();
 press("Meta", "MetaLeft", { metaKey: true }); press("d", "KeyD", { metaKey: true }); up(); press("Meta", "MetaLeft", { metaKey: true }); on.blur(); up();
 assert.deepEqual(keys, ["win", "metaKey:KeyD"]);
-// 中文输入法开着按 Windows + D（D-246 真机的次序）：发组合键，它组出来的 d 不发、也不留在框里；松开不算单按 Windows 键
-keys.length = 0; screen = ""; const ime = (code: string, held: object = {}) => on.keydown({ key: "Process", code, keyCode: 229, isComposing: false, getModifierState: () => false, preventDefault() {}, ...held });
-press("Meta", "MetaLeft", { metaKey: true }); ime("KeyD", { metaKey: true }); on.compositionstart(); type("d"); up(); await tick();
-assert.deepEqual([keys, screen, moves, box.value], [["metaKey:KeyD"], "", ["blur", "focus"], pad]);
-ime("KeyN"); on.compositionstart(); type("n"); box.value = pad + "你"; on.compositionend(); await tick(); assert.equal(screen, "你"); // 接着打字照旧
-ime("KeyE", { metaKey: true }); ime("KeyN"); on.compositionstart(); type("n"); on.compositionend(); await tick(); assert.equal(screen, "你n"); // 那一下没引出组字，也不吃掉后面的
-keys.length = 0; ime("Space", { ctrlKey: true }); ime("KeyA", { altKey: true }); assert.deepEqual(keys, []); // 输入法自己的切换键不替它发
+// 输入法开着时的组合键（D-246）。真机的次序：键被输入法拿走（229、Process）→ 组字 → 松键；松键才让输入法放手，之前它补交什么都不算打字
+(document as any).activeElement = box; const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const ime = (code: string, held: object = {}) => on.keydown({ key: "Process", code, keyCode: 229, isComposing: false, getModifierState: () => false, preventDefault: () => stopped++, ...held });
+const off = (code: string) => on.keyup({ key: "x", code }), reset = () => { keys.length = stopped = moves.length = 0; };
+const busy = () => { ime("KeyN"); on.compositionstart(); type("ni"); screen = "ni"; reset(); };
+const next = async (before: string) => { ime("KeyN"); on.compositionstart(); type("n"); off("KeyN"); box.value = pad + "你"; on.compositionend(); await tick(); assert.equal(screen, before + "你"); assert.equal(box.value, pad); };
+reset(); screen = ""; press("Meta", "MetaLeft", { metaKey: true }); ime("KeyD", { metaKey: true }); on.compositionstart(); type("d"); await tick(); type("dd"); assert.deepEqual(moves, []);
+off("KeyD"); up(); assert.deepEqual([keys, screen, moves, box.value], [["metaKey:KeyD"], "", ["blur", "focus"], pad]); await next(""); // 不多算一次单按 Windows 键；接着打中文照旧
+reset(); screen = ""; ime("KeyD", { metaKey: true }); on.compositionstart(); type("d"); ime("KeyE", { metaKey: true }); off("KeyD"); off("KeyE"); assert.deepEqual([keys, screen], [["metaKey:KeyD", "metaKey:KeyE"], ""]); await next("");
+reset(); screen = ""; ime("Period", { metaKey: true }); type("。"); off("Period"); assert.deepEqual([screen, box.value], ["", pad]); await next("");          // 不组字、直接给一个字
+reset(); screen = ""; ime("KeyD", { metaKey: true }); on.compositionstart(); type("d"); await wait(450); assert.deepEqual([screen, moves], ["", ["blur", "focus"]]); await next(""); // 松键没到
+reset(); screen = ""; ime("KeyD", { metaKey: true }); await next("");                                                                                      // 松键没到就接着打字
+reset(); screen = ""; ime("KeyD", { metaKey: true }); on.compositionstart(); (document as any).activeElement = null; on.blur(); off("KeyD"); assert.deepEqual(moves, []); (document as any).activeElement = box; on.focus(); await next(""); // 焦点去了别处：不抢回来
+reset(); (globalThis as any).matchMedia = () => ({ matches: true }); ime("KeyD", { metaKey: true }); off("KeyD"); assert.deepEqual([keys, moves], [["metaKey:KeyD"], []]); (globalThis as any).matchMedia = () => ({ matches: false }); // 手机上不收键盘
+reset(); for (const code of ["MetaLeft", "ShiftLeft"]) ime(code, { metaKey: true }); assert.deepEqual(keys, []);                                          // Windows、Shift 键自己也被输入法拿走
+ime("Space", { ctrlKey: true }); ime("Backquote", { altKey: true }); assert.deepEqual(keys, []);                                                              // 输入法自己的切换键不替它发
+// 字正组到一半：输入法没拿走的组合键照发，Windows 键被拿走也照发；本机放掉那几个字，接着上屏不拿退格去删对面（对面可能刚被全选）
+for (const [want, code, go] of [["ctrlKey:KeyA", "KeyA", () => press("a", "KeyA", { ctrlKey: true, isComposing: true })], ["altKey:Tab", "Tab", () => press("Tab", "Tab", { altKey: true, isComposing: true })], ["metaKey:KeyD", "KeyD", () => { ime("KeyD", { metaKey: true, isComposing: true }); type("nid"); }]] as [string, string, () => void][]) {
+  busy(); go(); off(code); await tick(); assert.deepEqual([keys, screen, moves, box.value], [[want], "ni", ["blur", "focus"], pad]); await next("ni");
+}
+// 单按着、粘贴、选字的方向键、AltGr、输入法拿走的 Ctrl：都不动它
+busy(); press("Control", "ControlLeft", { ctrlKey: true, isComposing: true }); press("v", "KeyV", { ctrlKey: true, isComposing: true }); press("ArrowLeft", "ArrowLeft", { shiftKey: true, isComposing: true }); press("€", "KeyE", { ctrlKey: true, altKey: true, isComposing: true }, true); ime("Digit1", { ctrlKey: true, isComposing: true });
+for (const code of ["KeyV", "ArrowLeft", "KeyE", "Digit1"]) off(code); assert.deepEqual([keys, moves, stopped], [[], [], 0]); type("nih"); assert.equal(screen, "nih");
 (globalThis as any).done();
 """, {"@/vendor/openuu/keymap.js": "export const LOCAL_IS_MAC = false;"})
+        # 打字框自己离开一下焦点不算「离开过页面」：算了，本机旧字会盖掉对面刚复制的（填账时就是旧金额）
+        control = (ROOT / "frontend/assistant/src/components/remote/control.tsx").read_text(encoding="utf-8")
+        self.assertIn("const away = (e: Event) => e.target === window && clip.left();", control)
+        self.assertIn('[window, "blur", away]', control)
 
     def test_remote_paste_takes_whichever_side_copied_last(self):
         # 判错了会贴出旧内容（填账时就是旧金额）：本机没再复制过，就粘电脑自己的
