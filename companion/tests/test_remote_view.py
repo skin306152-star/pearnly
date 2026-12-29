@@ -553,6 +553,7 @@ def test_the_picture_road_sends_only_the_rows_that_changed_and_two_ahead():
     page = Page(said[0]["url"])
     assert road.code == b"200" and f"Access-Control-Allow-Origin: {SITE}".encode() in road.head
     page.send(b"nv12", 1)
+    page.send(b"pictures", 1)
     page.frame(KEY, 1)
     head, luma, chroma = road.picture()
     assert head == (4, 64, 1, 0, 64, 0) and luma[80] == 1 and chroma[40] == 1 and len(luma) == 256 and len(chroma) == 128
@@ -602,6 +603,7 @@ def test_the_page_going_away_on_the_picture_road_ends_the_view():
     road = Pictures(said[0]["pictures"])
     page = Page(said[0]["url"])
     page.send(b"nv12", 1)
+    page.send(b"pictures", 1)
     road.line.close()
     for at in range(1, 40):
         try:
@@ -653,3 +655,20 @@ def test_a_computer_that_keeps_up_is_not_told_to_show_less():
     """D-208 真机：软件解码忙 0.66、30 张送了 28 张，画面好好的不降；送不动的照旧降；快占满了也降。"""
     assert not viewer.too_busy(0.66, 151, 140) and not viewer.too_busy(0.3, 150, 60) and not viewer.too_busy(0.0, 0, 0)
     assert viewer.too_busy(0.52, 150, 100) and viewer.too_busy(0.9, 150, 150)
+
+
+def test_a_picture_road_the_page_gave_up_on_is_not_used():
+    """页面等不及放弃了那条路、桌面端却已经接上：照旧走 WebSocket，不往断了的路上送。"""
+    _view, said = start(Tall)
+    road = Pictures(said[0]["pictures"])
+    road.line.close()
+    page = Page(said[0]["url"])
+    page.send(b"nv12", 1)
+    for at in (1, 2, 3):
+        page.frame(KEY, at)
+        found = page.read()
+        while isinstance(found, str):
+            found = page.read()
+        assert struct.unpack("<IIQ", found[:16]) == (4, 64, at) and len(found) == 16 + 4 * 64 * 3 // 2
+        page.next()
+    page.line.close()

@@ -969,7 +969,7 @@ const start = (pictures: any = null) => {
   const socket = new Socket("ws://127.0.0.1:1/x"); socket.readyState = 1;
   const said: string[] = [];
   const view = new DesktopVideoDecoder({ socket: socket as any, pictures }, 7, (window, frame, meta) => frames.push([window, frame, meta]), () => said.push("keyframe"), () => said.push("failed"), () => said.push("slow"));
-  assert.deepEqual(socket.sent.splice(0), ["nv12"]); // 先说收得下 NV12；老桌面版不认，照旧送 BGRX
+  assert.deepEqual(socket.sent.splice(0), pictures ? ["nv12", "pictures"] : ["nv12"]); // 先说收得下 NV12；老桌面版不认，照旧送 BGRX
   return { socket, said, view };
 };
 const body = new Uint8Array([1, 2, 3]);

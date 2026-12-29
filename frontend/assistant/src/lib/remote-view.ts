@@ -94,7 +94,7 @@ export class DesktopVideoDecoder {
   constructor(private view: View, private window: number, private onFrame: Shown, private needKeyframe: () => void, private onFailed: () => void, private onSlow: () => void) {
     const { socket, pictures } = view;
     this.socket = socket;
-    if (pictures) void this.receive(pictures).catch(() => undefined).then(() => this.fail());
+    if (pictures) void this.receive(pictures).finally(() => this.fail());
     socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
       if (this.closed) return;
       if (typeof data !== "string") return this.whole(data);
@@ -105,8 +105,10 @@ export class DesktopVideoDecoder {
     };
     socket.onclose = () => this.fail();
     // 说一声收得下 NV12：一张只有 BGRX 的八分之三大（D-208）。老桌面版不认这个词，照旧送 BGRX
-    if (socket.readyState === WebSocket.OPEN) socket.send("nv12");
-    else queueMicrotask(() => this.fail()); // 开好到接手之间就断了
+    if (socket.readyState === WebSocket.OPEN) {
+      socket.send("nv12");
+      if (pictures) socket.send("pictures"); // 真拿到了那条路才说：等不及放弃了的，桌面版不会往里送
+    } else queueMicrotask(() => this.fail()); // 开好到接手之间就断了
   }
 
   decodePacket(_codec: number, flags: number, at: number, width: number, height: number, payload: Uint8Array): void {
@@ -136,7 +138,7 @@ export class DesktopVideoDecoder {
     /** 把 `into` 从 `at` 起的 `size` 个字节读满；读的时候内存归它，读完换回来。读完了（断了）回 null。 */
     const fill = async (into: ArrayBuffer, at: number, size: number): Promise<ArrayBuffer | null> => {
       for (const end = at + size; at < end; ) {
-        const { value, done } = await from.read(new Uint8Array(into, at, end - at));
+        const { value, done } = await from.read(new Uint8Array(into, at, end - at)).catch(() => ({ value: undefined, done: true })); // 断了；别的错照常回传
         if (done || !value) return null;
         into = value.buffer;
         at += value.byteLength;
