@@ -25,9 +25,10 @@ def plan(acct: Path):
     when, places = c.doc_date(acct), set(stock_location.warehouses(acct))
     if when is None:
         return None, "no ISPRD"
-    held = {}   # 照表上的批号空不空挑（不问产品自己怎么判：D-263 修好以后，产品不再有「没记链」这种仓）；没批号的仓要有结存才算
+    held = {}   # 照表上的批号空不空挑（不问产品自己怎么判：D-263 修好以后，产品不再有「没记链」这种仓）；没批号的仓要有结存才算，
+                # 记着 B/F 的也算没批号（原生作废后就留着它），连写第二张时还挑得到
     for r in c.rows(acct, "STLOC"):
-        qty, kept = c.dec(r.get("LOCBAL")), bool(c.text(r.get("MLOTNUM")))
+        qty, kept = c.dec(r.get("LOCBAL")), c.text(r.get("MLOTNUM")).lstrip("-") not in ("", "/F", "B/F")
         if c.text(r["LOCCOD"]) in places and (kept or qty):
             held.setdefault(c.text(r["STKCOD"]), []).append((c.text(r["LOCCOD"]), qty, kept, c.dec(r.get("LOCVAL"))))
     ready = {item["code"]: item for item in _V.costed(acct, 100000)}
@@ -35,7 +36,7 @@ def plan(acct: Path):
     for giving in (False, True):
         for code, rows in sorted(held.items()):
             source = next((loc for loc, qty, kept, value in sorted(rows) if kept is giving and qty >= 1 and value > 0), "")
-            target = next((loc for loc, _qty, kept, _value in sorted(rows) if kept is not giving), "")
+            target = next((loc for loc, qty, kept, _value in sorted(rows) if kept is not giving and qty > 0), "")   # 调入仓为负会另记差额，那是 refill 的事
             if code in ready and source and target:
                 return {"payload_version": 15, "direction": "stock", "doctype": "RL", "docdate_be": when[1], "ref_no": "REG-RL-MIXED", "remark": "",
                         "loccod": source, "to_loccod": target, "items": [c.line(ready[code], "1", loccod=source)]}, None
