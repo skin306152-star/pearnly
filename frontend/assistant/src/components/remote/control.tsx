@@ -5,6 +5,7 @@ import { FolderIcon, Grid2x2Icon, KeyboardIcon, MaximizeIcon, MinimizeIcon, More
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/remote/confirm";
 import { RemoteFiles } from "@/components/remote/files";
+import { bindEdgeBar } from "@/components/remote/edge-bar";
 import { bindMouse } from "@/components/remote/mouse";
 import { ToolButton, TurnPhoneIcon } from "@/components/remote/tool-button";
 import { KeyButton } from "@/components/remote/key-button";
@@ -388,6 +389,12 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
   const landscape = useLandscape(desk);
   /** CC 桌面版的窗口没有系统标题栏：这一屏盖满窗口，自己带上窗口那一条，不然拖不动、关不掉（D-212）。 */
   const bar = useWindowBar();
+  /** 电脑上全屏：画面占满，工具栏浮在顶边、平时收着（D-254）。「更多」开着、没连着时不收：退出要找得到。 */
+  const floating = desk && landscape.on;
+  const tools = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(true);
+  const [more, setMore] = useState(false);
+  const open = !floating || near || more || !on;
   /** 竖着拿时画面只占一条：空出来的地方从哪开始（没有大片空着、或已经放大了是 0）。 */
   const [room, setRoom] = useState(0);
   // 第一次看到画面（不是直接进文件、终端）：说一次手势
@@ -481,6 +488,18 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
   }, [desk]);
   keys.current = grab;
   useEffect(() => {
+    if (!floating || failed || !tools.current) return;
+    const off = bindEdgeBar(tools.current, setNear);
+    return () => {
+      off();
+      setNear(true);
+    };
+  }, [floating, failed]);
+  // 收起来的按钮不能还占着键盘
+  useEffect(() => {
+    if (!open && tools.current?.contains(document.activeElement)) grab();
+  }, [open, grab]);
+  useEffect(() => {
     if (on && picture === "seen") grab();
   }, [on, picture, grab]);
   useEffect(() => {
@@ -522,6 +541,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       className="cc-remote-screen"
       data-desk={desk || undefined}
       data-winbar={bar || undefined}
+      data-floating={floating || undefined}
       data-phase={phase.kind}
       // 真按的 Esc 是要发给电脑的键，不当成退出。手机返回键（lib/back-stack.ts）发来的不是真按键：先关开着的那一块，再退出控制
       onEscapeKeyDown={(e) => {
@@ -572,7 +592,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       {on && panel === "keyboard" && <Keys link={link} held={held} setHeld={setHeld} />}
       </div>
       {!failed && (
-        <div role="toolbar" aria-label={rc.title} className="cc-remote-bar">
+        <div ref={tools} role="toolbar" aria-label={rc.title} className="cc-remote-bar" data-closed={!open || undefined}>
           {bar && desk && <span className="cc-remote-bar-name" aria-hidden="true"><Marquee className="block">{name}</Marquee></span>}
           <ToolButton label={rc.exitShort} aria-label={rc.exit} onClick={onExit}><XIcon /></ToolButton>
           {on ? <LinkQuality rtt={rtt} since={since} /> : <span className="flex-1" />}
@@ -582,7 +602,7 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
           {!desk && <ToolButton label={rc.keyboard} disabled={!on} aria-pressed={panel === "keyboard"} onPointerDown={(e) => e.preventDefault()} onClick={() => setPanel(panel === "keyboard" ? "" : "keyboard")}><KeyboardIcon /></ToolButton>}
           <ToolButton label={rc.files} disabled={!on} aria-busy={moving} aria-pressed={panel === "files"} onClick={() => setPanel(panel === "files" ? "" : "files")}>{moving ? <Spinner /> : <FolderIcon />}</ToolButton>
           <ToolButton label={rc.terminal} disabled={!on} aria-pressed={panel === "terminal"} onClick={() => setPanel(panel === "terminal" ? "" : "terminal")}><SquareTerminalIcon /></ToolButton>
-          <DropdownMenu>
+          <DropdownMenu open={more} onOpenChange={setMore}>
             <DropdownMenuTrigger asChild><ToolButton label={t("more")} disabled={!on}><MoreHorizontalIcon /></ToolButton></DropdownMenuTrigger>
             <DropdownMenuContent align="end" side={desk ? "bottom" : "top"} className="cc-remote-menu" onCloseAutoFocus={(e) => desk && (e.preventDefault(), grab())}>
               <DropdownMenuItem onSelect={() => link?.key(KEY.KeyD, MOD.win)}>{rc.showDesktop}</DropdownMenuItem>

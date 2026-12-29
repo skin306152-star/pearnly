@@ -743,6 +743,56 @@ assert.equal(moved.scale, 4);
 (globalThis as any).done();
 """)
 
+    def test_the_full_screen_toolbar_comes_out_only_when_the_mouse_rests_at_the_top_edge(self):
+        # 远程控制全屏时工具栏浮在画面上（D-254）：对方窗口的标题栏、关闭按钮贴着顶边，路过、拖着、点着、在角上都不能把它弹出来；
+        # 停住了要出来，离开要收，别的原因露着时鼠标在上面不能从底下收走。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { bindEdgeBar, DWELL_MS, INTRO_MS, LEAVE_MS } from "@/components/remote/edge-bar";
+
+let clock = 0, jobs: { at: number; run: () => void }[] = [];
+(globalThis as any).setTimeout = (run: () => void, ms: number) => { const job = { at: clock + ms, run }; jobs.push(job); return job; };
+(globalThis as any).clearTimeout = (job: any) => { jobs = jobs.filter((one) => one !== job); };
+const pass = (ms: number) => { clock += ms; for (const job of jobs.filter((one) => one.at <= clock)) { jobs = jobs.filter((one) => one !== job); job.run(); } };
+const on: Record<string, (e?: any) => void> = {};
+const listen = { addEventListener: (name: string, run: any) => { on[name] = run; }, removeEventListener: (name: string) => { delete on[name]; } };
+(globalThis as any).document = { ...listen, documentElement: listen };
+const bar: any = { offsetLeft: 600, offsetWidth: 700, offsetHeight: 40, dataset: {} };
+let forced = false, near = true;
+const paint = () => { if (near || forced) delete bar.dataset.closed; else bar.dataset.closed = ""; };
+const off = bindEdgeBar(bar, (open) => { near = open; paint(); });
+const shown = () => bar.dataset.closed === undefined;
+const at = (x: number, y: number, buttons = 0) => on.pointermove({ clientX: x, clientY: y, buttons });
+const away = () => { at(900, 500); pass(LEAVE_MS); assert.ok(!shown()); };
+
+// 刚进全屏先露着，自己收
+at(900, 500); pass(INTRO_MS - 1); assert.ok(shown()); pass(1); assert.ok(!shown());
+// 路过顶边、标题栏的高度、两个角：都不出
+at(900, 0); pass(DWELL_MS - 1); at(900, 12); pass(5000); assert.ok(!shown());
+at(900, 2); pass(5000); assert.ok(!shown());
+at(1919, 0); pass(5000); at(10, 0); pass(5000); assert.ok(!shown());
+// 拖着窗口到顶边不出；松开了、手还停着，要动一下才算
+at(900, 0, 1); pass(5000); assert.ok(!shown());
+// 在顶边点了一下：离开顶边再来才算
+at(900, 300); at(900, 0); on.pointerdown(); pass(5000); at(901, 0); pass(5000); assert.ok(!shown());
+at(900, 300); at(900, 0); pass(DWELL_MS); assert.ok(shown());
+// 停在上面一直露着；离开一下又回来不收；真离开才收
+at(900, 30); pass(9000); assert.ok(shown());
+at(900, 60); pass(LEAVE_MS - 1); at(900, 20); pass(9000); assert.ok(shown());
+away();
+// 停顶边途中出了这一屏（上面还有一台显示器）：不出；露着时出去了：收
+at(900, 0); on.pointerleave(); pass(5000); assert.ok(!shown());
+at(900, 0); pass(DWELL_MS); on.pointerleave(); pass(LEAVE_MS); assert.ok(!shown());
+// 断线时露着，鼠标正在上面：接回来了也不从鼠标底下收走，不然这一下会点到对方电脑上
+forced = true; paint(); at(900, 20); forced = false; paint(); pass(9000); assert.ok(shown());
+away();
+// 断线时露着，鼠标在别处：接回来就收
+forced = true; paint(); at(900, 500); pass(LEAVE_MS); assert.ok(shown()); forced = false; paint(); assert.ok(!shown());
+off(); assert.deepEqual([Object.keys(on), jobs], [[], []]);
+(globalThis as any).done();
+""")
+
     def test_remote_picture_only_flows_while_someone_is_there(self):
         # 远程控制（ADR-030，用户 12-27）：看不见就停画面，5 分钟没人碰降到每秒 1 帧、一碰就全速，30 分钟断开；
         # 切到后台 5 分钟断开；传着文件不断；终端出字算有人用。
