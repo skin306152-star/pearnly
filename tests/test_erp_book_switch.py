@@ -464,6 +464,34 @@ class Switch(base.MasterSync):
                 self.read(self.new, warehouses=others, departments=others)
                 self.round_trips(doctype)
 
+    def test_two_records_of_one_code_keep_using_the_older_one(self):
+        """审查：ERP 里已有两个同码的仓库、部门（以前账本两行同码时建的）：照旧用先建的，结存不跑到后建的上面。只有一本账套的公司也一样。"""
+        self.old, = self.computer([book()])
+        for doctype, title in (("ERP Warehouse", "warehouse_name"), ("ERP Department", "department_name")):
+            for number in (1, 2):
+                fake.STATE.db.table(doctype)[f"W{number}"] = {"name": f"W{number}", "company": CO, title: "เดิม", "department_code": f"0{number}", "express_code": "01",
+                                                              "express_book": "T9", "ledger": "express", "is_active": 1, "creation": f"2026-10-0{number}"}
+        rows = [{"code": "01", "name": "ใหม่"}]
+        self.read(self.old, warehouses=rows, departments=rows)
+        self.land(self.old)
+        self.assertEqual(self.places, {"01": "W1"})
+        for doctype, title in (("ERP Warehouse", "warehouse_name"), ("ERP Department", "department_name")):
+            self.assertEqual([fake.STATE.db.table(doctype)[name][title] for name in ("W1", "W2")], ["ใหม่", "เดิม"])
+
+    def test_the_noted_code_only_counts_for_its_own_book_name_and_unit(self):
+        from pearnly_erp_portal.express import book_switch
+
+        landing = book_switch.Landing(fake.STATE.db.table("ERP Company")[CO], "T9", self.old, {}, self.new)
+        self.assertEqual([landing.left_here(mark) for mark in (f"away:{self.old}|P1", f"{self.old}|P1", "away:-|P1", f"away:{self.new}|P1", f"away:{self.old}", None)],
+                         ["P1", "P1", "P1", "", "", ""])
+        rows = {"P1": [("A", FILE, None, "กล่อง"), ("B", SAW, None, "ชิ้น"), ("C", FILE, None, "ชิ้น")]}
+        self.assertEqual([landing.returning(rows, code, FILE, "", "ชิ้น") for code in ("P1", "P2")], ["C", None])
+        self.table["X"] = {"name": "X", "product_name": FILE, "express_company": CO, "is_active": 0, "express_claimed_from": f"away:{self.old}|P9"}
+        values = {"product_name": FILE, "express_code": "P1"}
+        self.assertIsNone(self.sync._apart_already(CO, {"key": self.old}, values))   # 同名、记着别的编码的不是它
+        self.table["X"]["express_claimed_from"] = f"away:{self.old}|P1"
+        self.assertEqual(self.sync._apart_already(CO, {"key": self.old}, values), "X")
+
     def test_same_named_items_claimed_from_another_book_are_not_made_again(self):
         """审查：写入前从旧本认领来的两件同名货，编码在现用那本里都是别的：让出编码时记着原编码，换到旧本认回来，不另建。"""
         for name in (CO, "CO-2"):

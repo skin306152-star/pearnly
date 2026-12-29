@@ -1295,7 +1295,7 @@ def _warehouses(company, book, data, ledger=None, landing=None):
     existing = frappe.get_all(WAREHOUSE, filters={"company": company},
                               fields=["name", "warehouse_name", "express_code", "express_book", "is_active"],
                               order_by="creation asc, name asc", limit_page_length=0)   # 同名的几条按先后接，先建的在前
-    by_code = {row.express_code: row.name for row in existing if row.express_code}
+    by_code = {row.express_code: row.name for row in reversed(existing) if row.express_code}   # 同码几条的认先建的那条
     free = [row for row in existing if not row.express_code]
     free_name = {}
     for row in free:
@@ -1379,7 +1379,7 @@ def _departments(company, book, data, ledger=None, landing=None):
     existing = frappe.get_all(DEPARTMENT, filters={"company": company},  # bounded: 一家公司的部门，后台落库要整份比对
                               fields=fields, order_by="creation asc, name asc", limit_page_length=0)
     current = {row.name: row for row in existing}
-    by_code = {row.express_code: row.name for row in existing if row.express_code}
+    by_code = {row.express_code: row.name for row in reversed(existing) if row.express_code}   # 同码几条的认先建的那条
     local = {row.department_code: row.name for row in existing if not row.express_code}
     named = {}
     kept = set()
