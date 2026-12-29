@@ -140,3 +140,18 @@ def test_the_server_is_told_to_read_the_book_again_when_a_walk_in_sale_stops(dat
     _cash_sale(datat, "C1")
     assert party_code_check.gone(_auto(), datat, "sales") is not None
     assert watcher._pending == {"K-HERE": {"ARMAS", "ARTRN"}}
+
+
+def test_the_same_sale_sent_again_is_not_stopped_by_what_it_wrote_itself(datat, monkeypatch):
+    """重发同一张：第一次建的「เงินสด」这个码已经在账套里，照旧走写路自己的重发判断，不会被这道现查拦下。"""
+    from account_rules_fixture import glacc, isinfo
+
+    ar = next(line["acc"] for line in _sale()["lines"] if line["side"] == "D")
+    isinfo(datat, **{master_create._DEFAULT_AR_SLOT: ar})
+    glacc(datat, (ar, "ลูกหนี้"))
+    first = _run(monkeypatch, datat, _auto())
+    assert first[0]["ok"] and [row["CUSCOD"].strip() for row in _rows(datat, "ARMAS")] == ["เงินสด"]
+    _cash_sale(datat, "เงินสด", by=S.PEARNLY_USERID)
+    assert party_code_check.gone(_auto(), datat, "sales") is None
+    again = _run(monkeypatch, datat, _auto())
+    assert again[0]["ok"] and [row["CUSCOD"].strip() for row in _rows(datat, "ARMAS")] == ["เงินสด"]
