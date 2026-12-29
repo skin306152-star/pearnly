@@ -40,7 +40,7 @@ from pearnly_core.desk import equal_rows
 from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_core.ledger_sync import emptied_masters
 
-from pearnly_erp_portal.express import bulk, contracts, facts, push, target
+from pearnly_erp_portal.express import book_codes, bulk, contracts, facts, push, target
 from pearnly_erp_portal.inventory import contracts as stock_contracts
 from pearnly_erp_portal.inventory import stock
 from pearnly_erp_portal.products import ticket_units
@@ -957,6 +957,7 @@ def _parties(doctype, company, book, rows, fields_of, ledger=None, book_key=""):
     name_field = "customer_name" if doctype == CUSTOMER else "supplier_name"
     _by_code, ours, free, current = _mine(doctype, company, [*PARTY_FIELDS[doctype], *SYNC_FIELDS, "express_book"])
     coded = _coded(ours, current)
+    foreign = {name for name in ours if not _retirable(current.get(name), book_key)}   # 从别的那本认领来的（D-257）
     free_tax, free_name = {}, {}
     for row in free:
         if contracts.tax13(row.tax_id):
@@ -969,8 +970,8 @@ def _parties(doctype, company, book, rows, fields_of, ledger=None, book_key=""):
             continue
         values = {**fields_of(item), "express_code": item["code"], "express_company": company, "is_active": 1,
                   "ledger": ledger or EXPRESS, CLAIMED_FROM: None}  # 同 :func:`party_values`
-        name = _claim(claimed, lambda: _party_of_code(coded, current, item["code"], values, name_field, claimed),
-                      lambda: _party_of_code(coded, current, _loose(item["code"]), values, name_field, claimed),
+        name = _claim(claimed, lambda: _party_of_code(coded, current, item["code"], values, name_field, claimed, foreign),
+                      lambda: _party_of_code(coded, current, _loose(item["code"]), values, name_field, claimed, foreign),
                       lambda: free_tax.pop((item["tax_id"], item["branch"]), None) if item["tax_id"] else None,
                       lambda: free_name.pop(item["name"].casefold(), None),
                       lambda: free_name.pop(item["core"].casefold(), None))
@@ -992,11 +993,11 @@ def _parties(doctype, company, book, rows, fields_of, ledger=None, book_key=""):
                              current)
 
 
-def _same_party(row, values, name_field, ledger) -> bool:
+def _same_party(row, values, name_field, ledger, apart=False) -> bool:
     """编码相同的这一条 ERP 档，和账本里现在这一行是不是同一家（`choices.same_coded_party`，12-27 D-139）：不是就不拿它改写——旧单还挂着
     它，改写了旧单的对方就成了另一家。"""
     face = lambda found: {"name": found.get(name_field), "tax_id": found.get("tax_id")}  # noqa: E731
-    return choice_rules.same_coded_party(face(row), face(values), same_book=not row.get("ledger") or row.get("ledger") == ledger)
+    return choice_rules.same_coded_party(face(row), face(values), same_book=not apart and (not row.get("ledger") or row.get("ledger") == ledger))
 
 
 def _coded(ours, current) -> dict:
@@ -1011,10 +1012,10 @@ def _coded(ours, current) -> dict:
     return {**loose, **found}
 
 
-def _party_of_code(coded, current, code, values, name_field, claimed):
+def _party_of_code(coded, current, code, values, name_field, claimed, foreign=()):
     """账本里这一行落到这家公司挂着同一个编码的哪一条：是同一家（:func:`_same_party`）、还没被前面的行认走的第一条。"""
     return next((name for name in coded.get(code) or () if name not in claimed
-                 and _same_party(current[name], values, name_field, values["ledger"])), None)
+                 and _same_party(current[name], values, name_field, values["ledger"], name in foreign)), None)
 
 
 def same_name(current, wanted) -> bool:
@@ -1067,6 +1068,14 @@ def _products(company, book, data, ledger=None, book_key=""):
     taken_barcodes = {row.barcode: row.name for row in current.values() if row.barcode}
     in_book = {contracts.product(raw, units)["barcode"] for raw in contracts.rows(data.get("products"))}
     changed, claimed, seen, fresh = 0, set(), set(), []
+    codes = {str(raw["code"]).strip(): raw for raw in contracts.rows(data.get("products"))}
+    for name in ours:
+        # 写入前从别的那本认领来的，这个编码在这本里是另一件（D-257）：不改写它（旧单挂着它），编码让给这本的那一件，它之后按名称写
+        row = current[name]
+        here = codes.get(str(row.express_code)) if not _retirable(row, book_key) else None
+        if here and not book_codes.same_item(row.get("product_name"), row.get("barcode"), here):
+            by_code = {code: kept for code, kept in by_code.items() if kept != name}
+            changed += _upsert(PRODUCT, name, {"express_code": None}, row)  # loop-query: 只有两本账套撞了编码的那几件
     for raw in contracts.rows(data.get("products")):
         item = contracts.product(raw, units)
         if not _first(seen, item["code"]):
@@ -1132,7 +1141,11 @@ def claim(doctype, company, book, values) -> str | None:
 
 
 def _claim_locked(doctype, company, book, values, code):
-    name = _claimed(doctype, company, code, values)
+    apart = values.get("ledger") in (None, "", EXPRESS) and book_codes.several(frappe.db.get_value(COMPANY, company, ["tax_id", "branch"], as_dict=True))
+    name = _claimed(doctype, company, code, values, apart)
+    if name and apart and doctype == PRODUCT and not _same_product(name, values):
+        # 这家公司的另一本里，这个编码是别的物料（D-257）：不拿那一件当它。编码留给那一件，这里建一条不带编码的，写账时按名称在这本里找
+        name, values = None, {key: value for key, value in values.items() if key != "express_code"}
     if name:
         if not frappe.db.get_value(doctype, name, "is_active"):
             frappe.db.set_value(doctype, name, "is_active", 1, update_modified=False)
@@ -1155,7 +1168,13 @@ def _claim_locked(doctype, company, book, values, code):
     return doc.name
 
 
-def _claimed(doctype, company, code, values):
+def _same_product(name, values) -> bool:
+    row = frappe.db.get_value(PRODUCT, name, ["product_name", "barcode"], as_dict=True) or {}
+    return book_codes.same_item(row.get("product_name"), row.get("barcode"), {"name": values.get("product_name"), "barcode": values.get("barcode")})
+
+
+def _claimed(doctype, company, code, values, apart=False):
+    """``apart``：这家公司名下不止一本账套，同一个编码在各本里可以是不同的家（D-257）：没有税号可比的，名称对得上才算。"""
     from pearnly_erp_portal.masters import access as master_access
 
     title = {CUSTOMER: "customer_name", SUPPLIER: "supplier_name"}.get(doctype)
@@ -1163,7 +1182,7 @@ def _claimed(doctype, company, code, values):
         if title:  # 客户、供应商：同码的可能是换账本以前的另一家（同落库 :func:`_same_party`）
             rows = equal_rows.rows(doctype, "express_code", value, {master_access.OWNER: company},
                                    ["name", "is_active", "ledger", "tax_id", title], order_by="is_active desc, creation asc")
-            name = next((row["name"] for row in rows if _same_party(row, values, title, values.get("ledger") or EXPRESS)), None)
+            name = next((row["name"] for row in rows if _same_party(row, values, title, values.get("ledger") or EXPRESS, apart)), None)
             if name:
                 return name
             continue

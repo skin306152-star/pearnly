@@ -34,7 +34,7 @@ from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE, NEW, UNIT, 
 from pearnly_core.express_rules.push.common import FACTOR_PAYLOAD_VERSION, REMARKS_PAYLOAD_VERSION
 from pearnly_core.express_rules.targets import stock_groups
 
-from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, target
+from pearnly_erp_portal.express import book_codes, book_match, choices, contracts, conversation, facts, target
 from pearnly_erp_portal.masters import document_department
 from pearnly_erp_portal.products import ticket_units
 
@@ -311,7 +311,7 @@ def count_document(name, ref) -> dict:
     return body
 
 
-def _item_choices(body, data, company):
+def _item_choices(body, data, company, several=False):
     """行上没有 Express 编码的商品按这份账套的存货表定（改 ``body`` 的行）：同名存货交品名；选过的照选的带码或标 ``new_ok``；
     其余回要人选的 ``needed``。没读到存货表回 ``None``（定不了，调用方照旧）。"""
     if not isinstance(data, dict) or not isinstance(data.get("products"), list):
@@ -344,12 +344,16 @@ def _item_choices(body, data, company):
     # 新建行的「允许负库存」答案一次取回（12-17）
     negallow = choices.chosen_many(company, new_item_negallow.KIND,
                                    [item_subject(line.get("product")) for line in body["lines"] if line.get("product")])
+    asks = [item_subject(line["product"]) for line in body["lines"] if line.get("product") and not str(line.get("code") or "").strip()]
+    picked = choices.chosen_many(company, ITEM, asks)
+    if several:   # 在别的那本里选过的，编码在这本里是另一件的不算（D-257）
+        picked = book_codes.remembered(company, {ITEM: picked}, choices.labels_of(company, ITEM, picked), data)[ITEM]
     for line in body["lines"]:
         product = line.get("product")
         if str(line.get("code") or "").strip() or not product:
             continue
         subject = item_subject(product)
-        value = choices.chosen(company, ITEM, subject)
+        value = picked.get(subject) or ""
         if value == NEW:
             line["new_ok"] = True
             found = pack_lines.of(line)
@@ -374,6 +378,26 @@ def _item_choices(body, data, company):
                            "current": value or ""})
             unit_of(line, subject, False)
     return needed
+
+
+def _own_codes(company_row, book, data, body) -> bool:
+    """单上的物料、仓库编码换成这本账套里的（改 ``body``，`express.book_codes`）；有仓在这本里没有对应的回假。"""
+    products = sorted({line["product"] for line in body["lines"] if line.get("product") and line.get("code")})
+    rows = frappe.get_all("ERP Product", filters={"name": ["in", products]}, fields=["name", "product_name", "barcode"],  # bounded: 一张单上的物料
+                          limit_page_length=0) if products else []
+    faces = {row.name: book_codes.own(row) for row in rows}
+    lines = [{**line, **faces.get(line.get("product"), {})} for line in body["lines"]]
+    book_codes.settle_items(lines, data)
+    moved = book_codes.settle_warehouses(company_row, book, data,
+                                         [body.get("loccod"), body.get("to_loccod"), *(line.get("loccod") for line in lines)])
+    for line, settled in zip(body["lines"], lines):
+        line["code"] = settled.get("code") or ""
+        if line.get("loccod"):
+            line["loccod"] = moved.get(line["loccod"], line["loccod"])
+    for key in ("loccod", "to_loccod"):
+        if body.get(key):
+            body[key] = moved.get(body[key], body[key])
+    return "" not in moved.values()
 
 
 def _items(lines) -> list:
@@ -418,7 +442,9 @@ def prepare(body, company_row, ensure_masters) -> dict:
 
             return {"hold": book_match.masters_hold(book), "book": book}  # 同 `prepare.prepare`（12-03）
     stock_books = (data.get("facts") or {}).get("stock_books") if isinstance(data, dict) else None
-    items = _item_choices(body, data, company_row["name"])
+    if book_codes.several(company_row) and not _own_codes(company_row, book, data, body):   # 别的账套带来的编码换成这本里的（D-257）
+        return {"hold": contracts.WAREHOUSE_UNMAPPED, "book": book}
+    items = _item_choices(body, data, company_row["name"], several=book_codes.several(company_row))
     if items is None and body.get("unmapped_items"):
         # 盘点当场新建的商品、这份账套的存货表还没读到：定不了同名，停下交人（同盘点评估第 7 条）
         return {"hold": contracts.ITEM_UNMAPPED, "book": book}

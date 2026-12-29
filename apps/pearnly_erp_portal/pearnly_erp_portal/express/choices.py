@@ -66,21 +66,34 @@ def _name(company, kind, subject):
     return "EXC-" + hashlib.sha256("\0".join([company, kind, subject]).encode("utf-8")).hexdigest()[:24]
 
 
-def remembered(company) -> dict:
-    """``{kind: {subject: value}}``：这家公司选过的（代录子菜单 ``operator_form`` 不在内：不是写账规则）。"""
+def remembered(company, labels=None) -> dict:
+    """``{kind: {subject: value}}``：这家公司选过的（代录子菜单 ``operator_form`` 不在内：不是写账规则）。``labels`` 给个空字典就填上存着的那几项
+    记下时的名称 ``{(kind, subject): 名称}``（判定范围里临时当作选过的不在里面，`book_codes.remembered` 用）。"""
     found, elsewhere = {}, None
     for row in frappe.get_all(CHOICE, filters={"company": company, "kind": ["not in", [OPERATOR_FORM, OPERATOR_DIALOG]]},
-                              fields=["kind", "subject", "value", "ledger", "modified"], limit_page_length=0):
+                              fields=["kind", "subject", "value", "label", "ledger", "modified"], limit_page_length=0):
         if row.kind == PARTY:
             elsewhere = elsewhere or _other_ledger(company)  # loop-query: 有对方档答案时读一次公司行
             if elsewhere(row):
                 continue
         found.setdefault(row.kind, {})[row.subject or ""] = row.value or ""
+        if labels is not None:
+            labels[(row.kind, row.subject or "")] = row.get("label") or ""
     current = _ASSUMED.get()
     if current and current[0] == company:
         for kind, values in current[1].items():
             found.setdefault(kind, {}).update({subject: value for subject, value in values.items() if value})
+            for subject in values if labels is not None else ():
+                labels.pop((kind, subject), None)
     return found
+
+
+def labels_of(company, kind, subjects) -> dict:
+    """存着的这几项记下时的名称 ``{(kind, subject): 名称}``；判定范围里临时当作选过的不在里面（同 :func:`remembered` 的 ``labels``）。"""
+    wanted = sorted({str(subject) for subject in subjects or () if subject and not assumed(company, kind, subject)})
+    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": kind, "subject": ["in", wanted]}, fields=["subject", "label"],
+                          limit_page_length=len(wanted)) if wanted else []
+    return {(kind, row.subject): row.label or "" for row in rows}
 
 
 def ledger_kind(row) -> str:

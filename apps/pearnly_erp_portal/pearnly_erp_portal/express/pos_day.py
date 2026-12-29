@@ -22,7 +22,7 @@ from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import book_questions, choices as choice_rules, pack_lines
 
 from pearnly_erp_portal.cashier import vat as receipt_vat
-from pearnly_erp_portal.express import book_match, choices, contracts, stock_entry
+from pearnly_erp_portal.express import book_codes, book_match, choices, contracts, stock_entry
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.products import ticket_units
 
@@ -284,7 +284,7 @@ def document(name, ref) -> dict:
         if row.product and product is None:
             product = products[row.product] = frappe.db.get_value(
                 "ERP Product", row.product, ["product_name", "express_code", "express_stock", "base_unit", "unit",
-                                             "serial_kind"], as_dict=True) or {}
+                                             "serial_kind", "barcode"], as_dict=True) or {}
         product = product or {}
         if row.warehouse and row.warehouse not in warehouses:
             warehouses[row.warehouse] = book_match.warehouse_code(row.warehouse, summary.day)
@@ -292,7 +292,7 @@ def document(name, ref) -> dict:
         # 小票行可以是包装单位：同出入库单照行上单位交、带 ERP 的换算率，CC 按 Express 主档的包装单位写（验收 10-25）
         base, factor = stock_entry.base_unit(row.product, product, row.unit, strict=False) if row.product else ("", contracts.d(1))
         key = (row.product or row.unit, row.warehouse, row.unit)
-        line = merged.setdefault(key, {"name": product.get("product_name") or code or "-", "code": code,
+        line = merged.setdefault(key, {"name": product.get("product_name") or code or "-", "code": code, **book_codes.own(product),
                                        "unit": row.unit if code else ticket_units.sent_unit(product, row.unit, row.product),  # loop-query: 只有抄了默认单位的旧行才查一次（同 `push._lines`）
                                        "qty": contracts.d(0), "amount": contracts.d(0), "gross": contracts.d(0),
                                        "stock": bool(product.get("express_stock")) if code else bool(row.product),

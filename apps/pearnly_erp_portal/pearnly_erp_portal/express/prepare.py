@@ -23,7 +23,7 @@ from pearnly_core.express_rules.push.prepare import prepare_express
 from pearnly_core.express_rules.push.preflight import ExpressContext
 from pearnly_core.express_rules.targets import stock_groups
 
-from pearnly_erp_portal.express import choices, contracts, conversation, facts, target
+from pearnly_erp_portal.express import book_codes, choices, contracts, conversation, facts, target
 
 SOURCE = "erp_desk"
 _NO_MAPPINGS = {"accounts": [], "clients": []}
@@ -272,11 +272,19 @@ def prepare(doc, company_row, ensure_masters):
 
         return {"hold": book_match.masters_hold(book), "book": book}  # 在读 / 电脑没开 / 要更新 / 读失败分开报（12-03）
     config = _config(book, data, company_row["name"])
-    pages = _current_codes(contracts.pages(doc), config)
+    pages = contracts.pages(doc)
+    hold = book_codes.settle(company_row, book, data, pages)   # 别的账套带来的编码换成这本里的（D-257）
+    if hold:
+        return {"hold": hold, "book": book}
+    pages = _current_codes(pages, config)
+    labels = {}
+    answers = choices.remembered(company_row["name"], labels)
+    if book_codes.several(company_row):
+        answers = book_codes.remembered(company_row["name"], answers, labels, data)
     own = _own_accounts(pages, config)   # 销项的服务行同样按自己的收入科目记
     trace = {}
     decision = choice_rules.resolve(pages[0]["fields"], direction=doc["direction"], posting_kind=None, config=config,
-                                    remembered=choices.remembered(company_row["name"]),
+                                    remembered=answers,
                                     # 单头选的部门（12-22）：与 Cowork 按批预选走同一个入口；没带的照旧由单据簿默认定
                                     fixed={"department": doc["department"]} if doc.get("department") else None,
                                     account_resolved=own and doc["direction"] == "purchase", receipts=_receipts(doc),

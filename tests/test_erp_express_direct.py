@@ -826,6 +826,57 @@ class MasterSync(Base):
         self.assertEqual(fake.STATE.db.table("ERP Supplier")[made]["is_active"], 0)
         self.assertEqual(self.sync._claim_locked("ERP Supplier", "CO-1", {}, same, "S001"), made)
 
+    def goods(self):
+        """物料表：新建的有名字，没有单位表。"""
+        real, products = frappe.db.sql, __import__("pearnly_erp_portal.products.service", fromlist=["service"])
+        for patcher in (mock.patch.object(frappe.db, "sql", lambda query, *a, **k: [] if "tabERP Product Unit" in query else real(query, *a, **k)),
+                        mock.patch.object(products, "taken", lambda *a, **k: None)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        fake.STATE.controllers["ERP Product"] = fake.STATE.controllers["ERP Supplier"]
+        return fake.STATE.db.table("ERP Product")
+
+    def test_a_claim_from_one_book_is_not_the_other_books_record_with_the_same_code(self):
+        """D-257：几本账套里同一个编码是不同的家 / 不同的物料。认领时没税号的比名称；物料另建一条不带编码的，写账时按名称找。只有一本的照旧认编码。"""
+        table = fake.STATE.db.table("ERP Supplier")
+        here = {"supplier_name": "เอ", "tax_id": "", "express_code": "S001", "express_company": "CO-1", "ledger": "express", "is_active": 1}
+        made = self.supplier(**here, branch_type="head_office")
+        goods = self.goods()
+        goods["PRD-1"] = {"name": "PRD-1", "product_name": "ตะไบ TK01", "express_code": "PN00090", "express_company": "CO-1", "is_active": 1, "creation": "1"}
+        wrench = {"product_name": "ประแจ LV27A", "express_code": "PN00090", "express_company": "CO-1", "ledger": "express", "is_active": 1}
+        there = {"key": "k-there", "label": "TEST"}
+        with mock.patch.object(self.sync.book_codes, "several", lambda row: False):
+            self.assertEqual(self.sync._claim_locked("ERP Supplier", "CO-1", there, {**here, "supplier_name": "บี"}, "S001"), made)
+            self.assertEqual(self.sync._claim_locked("ERP Product", "CO-1", there, wrench, "PN00090"), "PRD-1")
+        with mock.patch.object(self.sync.book_codes, "several", lambda row: True):
+            self.assertEqual(self.sync._claim_locked("ERP Supplier", "CO-1", there, dict(here), "S001"), made)
+            other = self.sync._claim_locked("ERP Supplier", "CO-1", there, {**here, "supplier_name": "บี"}, "S001")
+            self.assertNotEqual(other, made)
+            self.assertEqual((table[other]["express_code"], table[other]["express_claimed_from"]), ("S001", "k-there"))
+            self.assertEqual(self.sync._claim_locked("ERP Product", "CO-1", there, {**wrench, "product_name": "ตะไบ  TK01"}, "PN00090"), "PRD-1")
+            apart = self.sync._claim_locked("ERP Product", "CO-1", there, wrench, "PN00090")
+            self.assertNotEqual(apart, "PRD-1")
+            self.assertEqual((goods[apart]["product_name"], goods[apart].get("express_code"), goods[apart]["express_company"]), ("ประแจ LV27A", None, "CO-1"))
+            self.assertEqual(goods["PRD-1"]["product_name"], "ตะไบ TK01")
+        # 现用那本同步：别的那本认领来的那一家不改写、不停用，这本的照旧认回
+        self.sync._parties("ERP Supplier", "CO-1", "T.9", [{"code": "S001", "name": "เอ", "tax_id": "", "branch": "00000"}], self.sync._supplier_fields,
+                           book_key="k-here")
+        self.assertEqual([(table[name]["supplier_name"], table[name]["is_active"]) for name in (made, other)], [("เอ", 1), ("บี", 1)])
+
+    def test_the_current_books_sync_does_not_turn_the_other_books_item_into_its_own(self):
+        """D-257：别的那本先认领来的 PN00090，现用那本后来也有了 PN00090、是另一件：那一件不改写、不停用，编码让给现用那本的新档。"""
+        goods = self.goods()
+        for case, title, kept in (("another", "ประแจ LV27A", True), ("same", "ตะไบ TK01", False)):
+            with self.subTest(case=case):
+                goods.clear()
+                goods["PRD-1"] = {"name": "PRD-1", "product_name": title, "express_code": "PN00090", "express_company": "CO-1", "is_active": 1,
+                                  "express_claimed_from": "k-there", "ledger": "express", "creation": "1"}
+                self.sync._products("CO-1", "T.9", {"products": [{"code": "PN00090", "name": "ตะไบ TK01", "kind": "stock"}], "units": []}, book_key="k-here")
+                self.assertEqual((goods["PRD-1"]["product_name"], goods["PRD-1"]["is_active"]), (title, 1))
+                self.assertEqual(goods["PRD-1"].get("express_code"), None if kept else "PN00090")
+                self.assertEqual([row["product_name"] for row in goods.values() if row.get("express_code") == "PN00090"], ["ตะไบ TK01"])
+                self.assertEqual(len(goods), 2 if kept else 1)
+
     def test_what_a_person_typed_on_an_erp_record_is_not_wiped_by_an_empty_ledger_cell(self):
         """D-189（12-28 真机）：ERP 里建的供应商、客户填了电话、地址，写进 Express（新档不带电话）后同步回来被空的盖掉。账本里有的照账本；
         从 Express 同步来的档照旧完全照账本（10-22：账本清空了，这里也清空）。"""
@@ -4861,6 +4912,18 @@ class LinkParty(PushModule):
         self.assertEqual((self.docs["SD-1"]["customer"], self.parties["CUS-1"]["express_code"], self.parties["CUS-1"]["ledger"]),
                          ("CUS-1", "S001", "express"))
 
+    def test_a_record_of_the_other_book_with_the_same_code_is_not_the_one(self):
+        """D-257：一家公司几本账套，写成的那本里 S001 是另一家：单据不改指它，手建的那条挂上编码并记是哪一本的；同一家的照旧改指。"""
+        for name, moved in (("ข", False), ("ก", True)):
+            with self.subTest(name=name), mock.patch.object(self.push.book_codes, "several", lambda row: True):
+                self.parties["CUS-1"] = {"name": "CUS-1", "customer_name": "ก", "express_company": "CO-1", "is_active": 1}
+                self.parties["CUS-9"] = {"name": "CUS-9", "customer_name": name, "express_company": "CO-1", "express_code": "S001", "is_active": 1}
+                self.docs["SD-1"] = {"name": "SD-1", "customer": "CUS-1", "company": "CO-1"}
+                self.push.link_party("ERP Sales Document", "SD-1", "CO-1", "S001", "express", "k-there")
+                self.assertEqual(self.docs["SD-1"]["customer"], "CUS-9" if moved else "CUS-1")
+                self.assertEqual((self.parties["CUS-1"].get("express_code"), self.parties["CUS-1"].get("express_claimed_from")),
+                                 (None, None) if moved else ("S001", "k-there"))
+
     def test_the_code_of_the_other_ledger_is_not_sent(self):
         """单上挂的档是从另一种账本同步来的：编码不交，两个方向同一条；没记来源的照旧交（12-27 D-139）。"""
         for doctype, title in ((self.push.SALES, "customer_name"), (self.push.PURCHASE, "supplier_name")):
@@ -5009,6 +5072,14 @@ class LinkProducts(PushModule):
                                     {"seq": 2, "name": "น้ำแข็งก้อน", "code": "ST-0099"}]), ("CO-1", "ST-0099"))
         # 电脑按库存行建的存货：码与「是库存品」一起挂，下一张单照旧是库存行（12-14 拼车 C2-P2：只挂码时第二张被当成费用品问科目）
         self.assertEqual(self.products["PRD-1"].get("express_stock"), 1)
+
+    def test_a_code_made_in_one_of_several_books_says_which(self):
+        for several in (True, False):
+            with self.subTest(several=several), mock.patch.object(self.push.book_codes, "several", lambda row: several):
+                self.products["PRD-1"] = {"name": "PRD-1", "product_name": "น้ำแข็งก้อน", "is_active": 1}
+                self.push.link_products("Purchase Document", "PUR-1", "CO-1", [{"seq": 2, "name": "น้ำแข็งก้อน", "code": "ST-0099"}], (), "express", "k-there")
+                self.assertEqual((self.products["PRD-1"]["express_code"], self.products["PRD-1"].get("express_claimed_from")),
+                                 ("ST-0099", "k-there" if several else None))
 
     def test_a_code_already_mapped_stays_as_it_is(self):
         self.products["PRD-9"] = {"name": "PRD-9", "product_name": "น้ำแข็ง", "express_company": "CO-1",
@@ -7065,7 +7136,7 @@ class ExpressWaiting(PushModule):
                                                  "ledger_docnum": "", "ledger_reason": ""}
         self.api()   # 备好 `frappe.utils` 的那几个时间函数
         said = []
-        note = lambda what: (lambda *a: said.append((what, a[-1])))  # noqa: E731
+        note = lambda what: (lambda *a: said.append((what, next(one for one in a if one in ("express", "mrerp")))))  # noqa: E731
         with contextlib.ExitStack() as stack:
             for name in ("link_party", "link_products"):
                 stack.enter_context(mock.patch.object(self.push, name, note(name)))

@@ -1,0 +1,225 @@
+"""ERP 档上的 Express 编码，在要写的这本账套里指的还是不是同一样东西（12-29 D-257）。
+
+ERP 的物料、客户、供应商、仓库各只记一个 Express 编码，按公司存、不分账套。同一家公司连着两本账套（两个年度、分店、同年几本）时，同一个编码在
+两本里可以是不同的东西：真机把「ตะไบ TK01」（甲本的 PN00090）录进乙本，成了乙本的 PN00090「ประแจ LV27A」，还显示成功。记住的答案（选过的
+物料、对方、仓）同样按公司记，也会带到另一本。
+
+判法只在这里写一次，写账准备的两条路（采购 / 销售 / 收银日汇总 `prepare`、出入库 / 盘点 / 调拨 `stock_entry`）都在读到账套资料之后先过一遍，
+直写与代录同一份：
+
+- 公司名下只有一本账套：什么都不比，照旧。
+- 编码在这本里的名称（或条码）对得上 ERP 档的：照用。
+- 对不上：旧编码不带；按 ERP 档的名称在这本里找，唯一一个就用它的编码，找不到或有几个就空着，由写账规则照「没带编码」认、出现成的题让人选。
+- 对方两边税号都有 13 位的不看名称：相同就是同一家，不同的由写账规则挡（`choices._another_party`，D-139）。
+- 记住的答案：记下时存的名称（``label``）或 ERP 档的名称，有一个对得上这本里这个编码的名称才算；都对不上当没答过，在这本里重新问一次。
+
+Cowork 的答案按「连接 + 账套」记，票上没有别处带来的编码，不走这里。
+"""
+from __future__ import annotations
+
+import frappe
+
+from pearnly_core.cc_desktop import books
+from pearnly_core.express_rules.push import choices as choice_rules
+from pearnly_core.express_rules.push import reuse
+
+from pearnly_erp_portal.express import contracts, facts
+from pearnly_erp_portal.masters import access as master_access
+
+NAME, BARCODE = "code_name", "code_barcode"   # 行、对方上跟着编码一起交来的：ERP 档自己的名称、条码。只在这里比，不进载荷
+WIDTH = 50   # Express 的品名栏只放得下这么多字：只比前面这一段
+_MASTERS = {"item": ("ERP Product", "product_name"), "customer": ("ERP Customer", "customer_name"),
+            "supplier": ("ERP Supplier", "supplier_name"), "warehouse": ("ERP Warehouse", "warehouse_name")}
+
+
+def own(product) -> dict:
+    """ERP 物料自己的名称、条码：跟着编码一起交给写账准备（:data:`NAME`、:data:`BARCODE`）。"""
+    return {NAME: str((product or {}).get("product_name") or ""), BARCODE: str((product or {}).get("barcode") or "")}
+
+_KINDS = {"products": "item", "warehouses": "warehouse", "customers": "customer", "suppliers": "supplier"}
+
+
+def _books(company_row) -> list:
+    tax = contracts.tax13((company_row or {}).get("tax_id"))
+    return reuse.once(("erp_books", tax, company_row.get("branch")), lambda: books.for_company(tax, company_row.get("branch"))) if tax else []
+
+
+def several(company_row) -> bool:
+    """这家公司名下（税号 + 分店）报来的账套不止一本。"""
+    return len({book["key"] for book in _books(company_row)}) > 1
+
+
+def _item(value) -> str:
+    return choice_rules.item_norm(str(value or "").strip()[:WIDTH])
+
+
+def _party(value) -> str:
+    return choice_rules.norm_name(str(value or ""))
+
+
+def _faces(row, party=False) -> set:
+    """这本里这一行的名称（对方的带前缀、不带前缀两种写法都算），归一后的。"""
+    if not party:
+        return {_item(row.get("name"))} - {""}
+    return {_party(row.get("name")), _party(contracts.display_name(row.get("prename"), row.get("name")))} - {""}
+
+
+def _rows(data, kind) -> dict:
+    """``{编码: 那一行}``：读回的整行（带前缀、条码），加上刚写成、还没重读回来的新建档。"""
+    def build():
+        found = {}
+        for row in [*contracts.rows((data or {}).get(kind)), *contracts.rows(facts.reported(data).get("reported_" + kind))]:
+            found.setdefault(str(row["code"]).strip(), row)
+        return found
+    return reuse.derived(data, "book_codes:" + kind, build)
+
+
+def _named(rows, norm, party=False) -> str:
+    """名称对得上的唯一一行的编码；没有、有几行回空串。"""
+    found = [code for code, row in rows.items() if norm and norm in _faces(row, party)]
+    return found[0] if len(found) == 1 else ""
+
+
+def same_item(name, barcode, row) -> bool:
+    """这本里这一行与 ERP 物料（名称、条码）是不是同一件。哪边没有名称就比不出来，算同一件（照旧）。"""
+    barcode, here = str(barcode or "").strip(), str(row.get("barcode") or "").strip()
+    if barcode and barcode == here:
+        return True
+    faces = _faces(row)
+    return not faces or not _item(name) or _item(name) in faces
+
+
+def same_party(name, tax, row) -> bool:
+    """这本里这一行与 ERP 对方档是不是同一家。两边都有 13 位税号的只看税号。"""
+    one, two = contracts.tax13(tax), contracts.tax13(row.get("tax_id"))
+    if one and two and one.strip("0") and two.strip("0"):
+        return one == two
+    faces = _faces(row, party=True)
+    return not faces or not _party(name) or _party(name) in faces
+
+
+def settle(company_row, book, data, pages) -> str:
+    """发票类单据（采购 / 销售 / 收银日汇总）的票面：编码换成这本里的，:data:`NAME`、:data:`BARCODE` 用完去掉。回停下的原因：单上的仓这本里
+    没有对应的（同没挂码，`contracts.WAREHOUSE_UNMAPPED`）；没有回空串。"""
+    fields, hold = pages[0]["fields"], ""
+    if several(company_row):
+        settle_items(fields["items"], data)
+        settle_party(fields, "seller" if fields["direction"] == "purchase" else "buyer", data)
+        moved = settle_warehouses(company_row, book, data, [item.get("loccod") for item in fields["items"]])
+        for item in fields["items"]:
+            item["loccod"] = moved.get(item.get("loccod"), item.get("loccod"))
+        hold = contracts.WAREHOUSE_UNMAPPED if "" in moved.values() else ""
+    fields.pop("party_" + NAME, None)
+    for item in fields["items"]:
+        item.pop(NAME, None)
+        item.pop(BARCODE, None)
+    return hold
+
+
+def settle_items(lines, data) -> None:
+    """明细行上的物料编码换成这本里的（改 ``lines``）；换不了的清空。这本的存货表没读到时不动。"""
+    rows = _rows(data, "products")
+    for line in lines if rows else ():
+        code, name = str(line.get("code") or "").strip(), line.get(NAME)
+        if not code or not name:
+            continue
+        here = rows.get(code)
+        if here is not None and same_item(name, line.get(BARCODE), here):
+            continue
+        same_kind = {key: row for key, row in rows.items() if (str(row.get("kind") or "stock") == "stock") == _stock(line)}
+        line["code"] = _named(same_kind, _item(name))
+
+
+def _stock(line) -> bool:
+    return line.get("posting_kind", "stock") == "stock"
+
+
+def settle_party(fields, side, data) -> None:
+    """单上挂的对方档的编码换成这本里的（改 ``fields``）；认不出的清空，照票面的税号、名称认。"""
+    code, name = str(fields.get("party_code") or "").strip(), fields.pop("party_" + NAME, "")
+    rows = _rows(data, "customers" if side == "buyer" else "suppliers")
+    if not code or not name or not rows:
+        return
+    tax, here = fields.get("party_code_tax"), rows.get(code)
+    if here is not None and (same_party(name, tax, here) or choice_rules.other_tax(tax, here.get("tax_id"))):
+        return   # 税号不同的留给写账规则：说不准的它会出题（D-139）
+    found = _named(rows, _party(name), party=True)
+    fields["party_code"] = found if found and not choice_rules.other_tax(tax, rows[found].get("tax_id")) else ""
+    if not fields["party_code"]:
+        fields.pop("party_code_tax", None)
+
+
+def settle_warehouses(company_row, book, data, codes) -> dict:
+    """``{ERP 仓库的仓码: 这本里的仓码}``；这本里没有对应的回空串。两边都是主仓的算同一个（主仓在各本里叫法常不同）。"""
+    rows, codes = _rows(data, "warehouses"), {str(code).strip() for code in codes if str(code or "").strip()}
+    if not rows or not codes:
+        return {}
+    names = _master_names(company_row["name"], "warehouse", codes)
+    others = [found for other in _books(company_row) if other["key"] != book["key"] and (found := facts.load(other["key"]))] if _main(data) in codes else []
+    out = {}
+    for code in codes:
+        name = names.get(code)
+        if not name or (code in rows and same_item(name, "", rows[code])) or (code in rows and _both_main(others, data, code, name)):
+            continue
+        out[code] = _named(rows, _item(name))
+    return out
+
+
+def _main(data) -> str:
+    return str(((data or {}).get("settings") or {}).get("mainloc") or "").strip()
+
+
+def _both_main(others, data, code, name) -> bool:
+    """这个仓码在这本里是主仓，在它原来那本（仓名对得上的别的一本）里也是主仓。"""
+    return _main(data) == code and any(_main(found) == code and same_item(name, "", _rows(found, "warehouses").get(code) or {}) for found in others)
+
+
+def _master_names(company, kind, codes) -> dict:
+    """ERP 里这家公司挂着这几个编码的档叫什么 ``{编码: 名称}``。"""
+    doctype, title = _MASTERS[kind]
+    owner = "company" if kind == "warehouse" else master_access.OWNER
+    wanted = sorted(codes)
+    rows = frappe.get_all(doctype, filters={owner: company, "express_code": ["in", wanted]}, fields=["express_code", title],  # bounded: 一张单上的、或记住的几个编码
+                          order_by="creation asc", limit_page_length=0) if wanted else []
+    found = {}
+    for row in rows:
+        found.setdefault(str(row.express_code), str(row.get(title) or ""))
+    return found
+
+
+def remembered(company, answers, labels, data) -> dict:
+    """公司记住的答案里，对这本账套算数的（``answers``：``{kind: {subject: 编码}}``；``labels``：``{(kind, subject): 记下时存的名称}``，
+    这一次才答、还没存的不在里面，不核）。只核物料、对方、仓这三类答成编码的；别的（新建、记费用、科目、单位……）照旧。"""
+    out = {kind: dict(found) for kind, found in answers.items()}
+    for kind, tables in (("item", ("products",)), (choice_rules.LOCATION, ("warehouses",)), ("party", ("customers", "suppliers"))):
+        given = out.get(kind) or {}
+        for table in tables:
+            rows = _rows(data, table)
+            mine = {subject: value for subject, value in given.items() if value in rows and (kind, subject) in labels
+                    and (kind != "party" or _side(subject) == table and not _same_tax(subject, rows[value]))}
+            doubted = {subject: value for subject, value in mine.items() if not _said(kind, labels[(kind, subject)], rows[value])}
+            names = _master_names(company, _KINDS[table], set(doubted.values())) if doubted else {}  # loop-query: 固定四张表，各一次
+            for subject, value in doubted.items():
+                if not _said(kind, names.get(value), rows[value]):
+                    given.pop(subject)
+    return out
+
+
+def _side(subject) -> str:
+    return "customers" if str(subject).startswith("sales") else "suppliers"
+
+
+def _same_tax(subject, row) -> bool:
+    """归类键上的税号（第 2 段）就是这一行的：同一家，不看名称。"""
+    tax = contracts.tax13(row.get("tax_id"))
+    return bool(tax) and str(subject).split("|")[1:2] == [tax]
+
+
+def _said(kind, name, row) -> bool:
+    """记下的名称 ``name`` 说的就是这本里这一行。没有名称的说明不了；这本里这一行自己没名称的比不出来，算是。"""
+    faces = _faces(row, party=kind == "party")
+    norm = _party(name) if kind == "party" else _item(name)
+    return not faces or bool(norm) and norm in faces
+
+
+__all__ = ["BARCODE", "NAME", "WIDTH", "own", "settle", "remembered", "same_item", "same_party", "settle_items", "settle_party", "settle_warehouses", "several"]

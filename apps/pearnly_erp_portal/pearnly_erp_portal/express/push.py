@@ -26,7 +26,7 @@ from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import book_questions, choices as choice_rules, credit_days, desktop_units, line_basis, pack_lines
 
-from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry, target
+from pearnly_erp_portal.express import book_codes, book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry, target
 from pearnly_erp_portal.masters import company as companies, document_department
 from pearnly_erp_portal import mrerp
 from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
@@ -178,8 +178,9 @@ def carry_party_answer(intake, doctype, name) -> bool:
     if not value:
         return False
     side = "buyer" if direction == "sales" else "seller"
+    asked = choice_rules.party_document_subject({**fields, "ticket_key": intake}, direction)
     choices.remember(company, "party", choice_rules.party_document_subject(fields, direction), value,  # overwrite-ok: 同一张票的同一个答案，换成单据的键
-                     str(fields.get(f"{side}_name") or ""))
+                     choices.labels_of(company, "party", [asked]).get(("party", asked)) or str(fields.get(f"{side}_name") or ""))
     return True
 
 
@@ -194,6 +195,9 @@ def carry_cost_answers(intake, doctype, name) -> int:
     for subject, value in found.items():
         choices.remember(company, line_basis.COST, line_basis.cost_prefix(ticket) + subject[len(before):], value)  # overwrite-ok: 同一张票的同一个答案，换成单据的键
     return len(found)
+
+
+PARTY_FACE = {PURCHASE: ("supplier_name", "tax_id"), SALES: ("customer_name", "tax_id")}
 
 
 def answered_party(doc):
@@ -214,7 +218,12 @@ def answered_party(doc):
     code = choices.chosen(doc.company, "party", choice_rules.party_document_subject(fields, face["direction"]))
     if not code or code == choice_rules.NEW:
         return ""
-    return equal_rows.first(master, "express_code", code, {master_access.OWNER: doc.company, "is_active": 1}) or ""
+    found = equal_rows.rows(master, "express_code", code, {master_access.OWNER: doc.company, "is_active": 1}, ["name", *PARTY_FACE[doctype]])
+    if len(found) > 1:   # 几本账套里同一个编码是不同的家（D-257）：答的时候存的名称是哪一家就是哪一家，对不上照旧留空让人选
+        subject = choice_rules.party_document_subject(fields, face["direction"])
+        label = choices.labels_of(doc.company, "party", [subject]).get(("party", subject))
+        found = [row for row in found if label and book_codes.same_party(label, "", {"code": code, "name": row.get(PARTY_FACE[doctype][0])})]
+    return found[0]["name"] if found else ""
 
 
 def requeue_several(doctype, name) -> bool:
@@ -391,7 +400,7 @@ def _code_of(row, ledger) -> dict:
     code = row.get("express_code") or ""
     if not code or ledger and row.get("ledger") and row["ledger"] != ledger:
         return {"code": ""}
-    return {"code": code, "code_tax": row.get("tax_id") or ""}
+    return {"code": code, "code_tax": row.get("tax_id") or "", "code_name": row.get("customer_name") or row.get("supplier_name") or ""}
 
 
 def party_of(doctype, row, name, tax_id="", branch="", address="", ledger=""):
@@ -429,7 +438,7 @@ def _lines(doctype, doc):
         if line.product and product is None:
             product = products[line.product] = frappe.db.get_value(
                 "ERP Product", line.product, ["product_name", "express_code", "express_stock", "base_unit", "unit",
-                                              "serial_kind"], as_dict=True) or {}
+                                              "serial_kind", "barcode"], as_dict=True) or {}
         product = product or {}
         if line.warehouse and line.warehouse not in warehouses:
             warehouses[line.warehouse] = book_match.warehouse_code(line.warehouse, doc.doc_date)
@@ -457,7 +466,7 @@ def _lines(doctype, doc):
             qty, unit, factor, converted = book_questions.times(line.qty, factor), base, None, True
         elif factor == 1 and unit and unit != base and ticket_units.told(company, line.product, unit, base, getattr(doc, "name", None)):  # loop-query: 只有票面单位与物料单位不同、换算又是 1 的那几行
             unit = base  # 人答过 1 个对 1 个：按物料的单位交，写账规则不再问第二遍
-        out.append({"name": line.description or product.get("product_name") or code, "code": code, "unit": unit,
+        out.append({"name": line.description or product.get("product_name") or code, "code": code, "unit": unit, **book_codes.own(product),
                     "qty": qty, **({"converted": True} if converted else {}), "amount": line.line_total, "stock": stock, "warehouse": line.warehouse or "",
                     "loccod": warehouses.get(line.warehouse, "") if line.warehouse else "",
                     **({"factor": factor} if factor and factor != 1 else {}),
@@ -1525,10 +1534,10 @@ def job_changed(view):
             state, values["ledger_docnum"]) and before.company:
         from pearnly_erp_portal.express import masters
 
-        link_party(doctype, name, before.company, view.get("party_code"), contracts.LEDGER_EXPRESS)  # overwrite-ok: 单据的公司提交后不变；对方档在里面另读，码以这张回执为准
+        link_party(doctype, name, before.company, view.get("party_code"), contracts.LEDGER_EXPRESS, view.get("book_key") or "")  # overwrite-ok: 单据的公司提交后不变；对方档在里面另读，码以这张回执为准
         written_new_party(before.company, view)
         written_line_accounts(before.company, view)
-        link_products(doctype, name, before.company, view.get("line_codes"), _created_items(view), contracts.LEDGER_EXPRESS)
+        link_products(doctype, name, before.company, view.get("line_codes"), _created_items(view), contracts.LEDGER_EXPRESS, view.get("book_key") or "")
         masters.forget(view.get("book_key"))
         masters.queue(before.company)
     if view.get("status") == "manual" and _needs_choice(view.get("reason")):
@@ -1591,7 +1600,7 @@ def _moved_on(company, wrote) -> bool:
     return bool(now) and now != wrote
 
 
-def link_party(doctype, name, company, code, wrote=""):
+def link_party(doctype, name, company, code, wrote="", book=""):
     """写进 Express 后，把单上还没挂码的对方档挂上电脑实际用的码（10-24 验收：手输新客户写进去后，同步回来又多一条）：
     这家公司已有挂这个码的档（选了现成档 / 同步先到）→ 单据改指那条，自动建的那条只这张单用过就停用；否则这条档只被这家
     公司的单用过 → 挂上这家公司和这个码，之后主档同步按码认它、不另建。别家公司也用过的本地档不动（各家共用）。
@@ -1603,14 +1612,17 @@ def link_party(doctype, name, company, code, wrote=""):
     current = frappe.db.get_value(doctype, name, field) if party_doctype and code and company else None
     if not current:
         return
-    row = frappe.db.get_value(party_doctype, current, ["express_code", "express_company"], as_dict=True)
+    title, tax = PARTY_FACE[doctype]
+    row = frappe.db.get_value(party_doctype, current, ["express_code", "express_company", title, tax], as_dict=True)
     if not row or row.express_code or (row.express_company or company) != company:
         return
     ledger = wrote or ledger_of(company)
+    face, apart = row, ledger == contracts.LEDGER_EXPRESS and book_codes.several(_company(company))   # 几本账套里同一个编码可以是不同的家（D-257）
     mapped = next((row.name for row in frappe.get_all(party_doctype, filters={"express_company": company, "express_code": code, "is_active": 1},
-                                                      fields=["name", "express_code", "ledger"], limit_page_length=equal_rows.LIMIT)
+                                                      fields=["name", "express_code", "ledger", title, tax], limit_page_length=equal_rows.LIMIT)
                    if text_search.same(row.express_code, code)  # 库里「等于」不论泰文声调（D-118）
-                   and (row.ledger or ledger) == ledger), None)  # 换过账本：另一本账同码的档不是它（D-139）
+                   and (row.ledger or ledger) == ledger   # 换过账本：另一本账同码的档不是它（D-139）
+                   and (not apart or book_codes.same_party(face.get(title), face.get(tax), {"code": code, "name": row.get(title), "tax_id": row.get(tax)}))), None)
     if mapped and mapped != current:
         _set(doctype, name, {field: mapped})  # overwrite-ok: mapped 读自对方主档，不是这张单的旧值；单据只改指那个档
         if not frappe.get_all(doctype, filters={field: current, "name": ["!=", name]}, limit=1):
@@ -1618,7 +1630,9 @@ def link_party(doctype, name, company, code, wrote=""):
         return
     if frappe.get_all(doctype, filters={field: current, "company": ["!=", company]}, limit=1):
         return
-    frappe.db.set_value(party_doctype, current, {"express_company": company, "express_code": code, "ledger": ledger}, update_modified=False)
+    # overwrite-ok: 只给还没挂码的档第一次挂上，写的是回执里的码与那本账套，不是由读到的旧值算出来的
+    frappe.db.set_value(party_doctype, current, {"express_company": company, "express_code": code, "ledger": ledger,
+                                                    **({"express_claimed_from": book} if apart and book else {})}, update_modified=False)
 
 
 LINES = {SALES: "ERP Sales Document Line", PURCHASE: "Purchase Line"}
@@ -1656,7 +1670,7 @@ def _only_line_named(lines, label):
     return same[0] if len(same) == 1 else None
 
 
-def link_products(doctype, name, company, codes, created=(), wrote=""):
+def link_products(doctype, name, company, codes, created=(), wrote="", book=""):
     """写进 Express 后，把这张单随单自动建的本地商品挂上电脑实际用的存货码（同 :func:`link_party`；10-24：认不到的货物行
     提交时建本地档，电脑在 Express 里另建存货，几家公司的租户主档同步不认领本地档，会按新码再建一条同名档）。
     采购 / 销售：随单新建出来的（``created``）只要别家公司没用过就挂，对到账套原有存货的只认领只被这张单用过的本地档；出入库、盘点、
@@ -1668,6 +1682,7 @@ def link_products(doctype, name, company, codes, created=(), wrote=""):
     lines = _product_lines(doctype, name) if company and isinstance(codes, list) else None
     if lines is None:
         return
+    apart = (wrote or contracts.LEDGER_EXPRESS) == contracts.LEDGER_EXPRESS and book_codes.several(_company(company))
     for row in codes:
         if not isinstance(row, dict):
             continue
@@ -1702,7 +1717,9 @@ def link_products(doctype, name, company, codes, created=(), wrote=""):
             continue
         # 交给电脑的这一行是库存行（随单建的本地物料、出入库 / 盘点 / 收银的物料都按存货写），电脑建的就是库存品：码与「是库存品」一起挂，
         # 不然下一张单这件物料成了「有码、非库存」的 Express 费用品，被当成科目行问科目（12-14 拼车 C2-P2）
-        frappe.db.set_value("ERP Product", line[0], {"express_company": company, "express_code": code, "express_stock": 1},
+        # 几本账套的公司记下是哪一本的（同 :func:`link_party`）：现用那本同步时不当它没了、也不把同码的别的物料盖到它上面（D-257）
+        frappe.db.set_value("ERP Product", line[0], {"express_company": company, "express_code": code, "express_stock": 1,
+                                                     **({"express_claimed_from": book} if apart and book else {})},
                             update_modified=False)
         if code in created:
             frappe.db.set_value("ERP Product Unit", {"parenttype": "ERP Product", "parent": line[0]}, ticket_units.SOURCE,  # loop-query: 一张单里新建的几件  # overwrite-ok: 写的是固定记号，不是由读到的值算出来的

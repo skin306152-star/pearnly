@@ -449,6 +449,8 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
         qty = d(line["qty"])
         code = str(line.get("code") or "").strip()
         items.append({"name": str(line.get("name") or code or "-").strip()[:200], "code": code[:20],
+                      # 挂的那件 ERP 物料自己的名称、条码：这个编码在要写的那本里还是不是它，按它核（`book_codes`，D-257）
+                      **({key: str(line[key]).strip()[:140] for key in ("code_name", "code_barcode") if str(line.get(key) or "").strip()} if code else {}),
                       "unit": str(line.get("unit") or "").strip()[:20], "qty": format(qty.normalize(), "f"),
                       "price": format((amount / qty).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP), "f"),
                       "amount": money(amount),
@@ -473,6 +475,8 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
             "party": {"code": str(party.get("code") or "").strip()[:20],
                       # 挂的那份档自己的税号（票面税号可以被人改过）：账套里同一个编码是不是还是这一家，按它核（D-139）
                       **({"code_tax": tax13(party.get("code_tax"))} if party.get("code") and tax13(party.get("code_tax")) else {}),
+                      # 挂的那份档自己的名称（单上的名称可以被人改过）：同上，没有税号可比的按它核（`book_codes`，D-257）
+                      **({"code_name": str(party["code_name"]).strip()[:140]} if party.get("code") and str(party.get("code_name") or "").strip() else {}),
                       "name": str(party.get("name") or "").strip()[:200],
                       "tax_id": tax13(party.get("tax_id")), "branch": branch5(party.get("branch")),
                       # 所选的档没有税号、票面读到了的（12-27）：只在写账件里补上，不参与认对方、不改答案的键
@@ -647,6 +651,7 @@ def pages(doc: dict) -> list:
         f"{us}_tax": own["tax_id"], f"{us}_branch": own["branch"],
         "party_code": party["code"],
         **({"party_code_tax": party["code_tax"]} if party.get("code_tax") else {}),
+        **({"party_code_name": party["code_name"]} if party.get("code_name") else {}),
         **({"party_picked": True} if party.get("picked") is True else {}),
         **({"walk_in": party["walk_in"]} if party.get("walk_in") else {}),
         f"{them}_branch_text": party.get("branch_text") or "",
@@ -654,6 +659,7 @@ def pages(doc: dict) -> list:
         **({"buyer_customer_no": party.get("customer_no") or ""} if doc["direction"] != "purchase" else {}),
         "items": [{"name": item["name"], "qty": item["qty"], "price": item["price"], "subtotal": item["amount"],
                    "unit": item["unit"], "code": item["code"], "loccod": item["loccod"],
+                   **{key: item[key] for key in ("code_name", "code_barcode") if item.get(key)},
                    **({"converted": True} if item.get("converted") else {}),
                    **({"factor": item["factor"]} if item.get("factor") else {}),
                    **({pack_lines.KEY: item[pack_lines.KEY]} if pack_lines.of(item) else {}),
