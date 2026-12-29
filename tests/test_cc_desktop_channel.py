@@ -830,6 +830,83 @@ class Queue(Base):
                 self.assertTrue(found["reason"].startswith("[WRITE_UNDO_INCOMPLETE]"))
                 self.assertFalse(jobs.unknown(found))
 
+    # 重派回原电脑后，它还没去核上一次就回的那几种（D-228）：等账套、账套不在这台、文件号不符、载荷版本不认
+    UNCHECKED = (("waiting_lock", "[ACCOUNT_SET_UNREACHABLE] later", False), ("waiting_lock", "[ACCOUNT_WRITER_BUSY] busy", False),
+                 ("waiting_lock", "[ACCOUNT_BUSY_LOCKED] recalculating", False),
+                 ("waiting_lock", "[ERR_ACCOUNT_UID_MISMATCH] not the registered one", True),
+                 (None, "[NO_ACCOUNT_SELECTION] not registered", True), (None, "[ERR_PAYLOAD_VERSION] 31", True))
+
+    def sent_back(self, job, how):
+        """这件在 ``self.office`` 手里丢一次、又派回它：``expired`` 租约过期由别的电脑收回，``again`` 它自己又来领（CC 重启）。"""
+        self.assertEqual(len(self.lease(self.office)["jobs"]), 1)
+        if how == "expired":
+            fake.STATE.db.table(documents.JOB)[job]["lease_expires_at"] = devices.now() - timedelta(seconds=1)
+            self.offline(self.office)
+            self.lease(self.other_pc)
+        self.assertEqual([row["log_id"] for row in self.lease(self.office)["jobs"]], [job])
+
+    def test_a_lost_write_sent_back_stays_with_its_computer_until_that_computer_has_looked(self):
+        """D-228：上一次可能写了一半，重派回原电脑时它先回「等账套」等（还没去核上一次）：旧版、新版 CC 都不带「可能已写」。以前服务端
+        当成没写进去、放开给别的电脑，写出第二张。"""
+        self.other_pc = self.two_computers()
+        for how in ("expired", "again"):
+            for number, (outcome, error, counted) in enumerate(self.UNCHECKED):
+                with self.subTest(how=how, error=error):
+                    for row in fake.STATE.db.table(documents.JOB).values():
+                        row["status"] = "cancelled"
+                    job = self.enqueue(name=f"SD-{how}{number}")["job"]
+                    self.sent_back(job, how)
+                    before = fake.STATE.db.table(documents.JOB)[job]["attempt"]
+                    self.ack(self.office, job, result="failed", express_docnum=None, outcome=outcome, error=error)
+                    row = fake.STATE.db.table(documents.JOB)[job]
+                    self.assertEqual((row["status"], row["reason"], row["route_device"], row["attempt"]),
+                                     ("queued", jobs.LOST, self.office.device, before + counted))
+                    self.assertTrue(jobs.find_by_name(job)["maybe_written"])          # 停止 / 撤回不当没写过
+                    row["lease_expires_at"] = devices.now() - timedelta(seconds=1)
+                    self.assertEqual(self.lease(self.other_pc)["jobs"], [])
+                    self.assertEqual([item["log_id"] for item in self.lease(self.office)["jobs"]], [job])
+                    self.assertEqual(self.ack(self.office, job, express_docnum="RR0000007")["status"], "success")
+
+    def test_a_lost_write_its_computer_has_looked_at_and_not_written_is_open_again(self):
+        """原电脑核过、照常写却被账套拒了（不是上面那几种）：确定没写进去，照旧放开、照旧转人工。"""
+        self.other_pc = self.two_computers()
+        for number, (error, status) in enumerate((("[DBF_WRITE_FAILED] rolled back", "queued"), ("[PERIOD_LOCKED] closed", "manual"))):
+            with self.subTest(error=error):
+                job = self.enqueue(name=f"SD-L{number}")["job"]
+                self.sent_back(job, "again")
+                self.ack(self.office, job, result="failed", express_docnum=None, error=error)
+                row = fake.STATE.db.table(documents.JOB)[job]
+                self.assertEqual((row["status"], row["reason"], row["route_device"]), (status, error, None))
+                row["status"] = "cancelled"
+
+    def test_a_late_receipt_about_the_second_loss_says_nothing_about_the_first(self):
+        """丢过两次，第二次的迟到回执说在等账套：第一次写没写进去还是不知道，仍只归原电脑；只丢过一次的照旧（没写进去就放开）。"""
+        self.other_pc = self.two_computers()
+        for twice in (True, False):
+            with self.subTest(twice=twice):
+                job = self.enqueue(name=f"SD-T{twice}")["job"]
+                self.lease(self.office)
+                for _ in range(1 + twice):
+                    fake.STATE.db.table(documents.JOB)[job]["lease_expires_at"] = devices.now() - timedelta(seconds=1)
+                    self.offline(self.office)
+                    self.lease(self.other_pc)
+                    if twice and not _:
+                        self.lease(self.office)
+                self.ack(self.office, job, result="failed", express_docnum=None, outcome="waiting_lock", error="[ACCOUNT_WRITER_BUSY] x")
+                row = fake.STATE.db.table(documents.JOB)[job]
+                self.assertEqual((row["status"], row["reason"]), ("queued", jobs.LOST if twice else "ACCOUNT_WRITER_BUSY"))
+                row["status"] = "cancelled"
+
+    def test_a_lost_write_that_only_waits_and_is_being_withdrawn_is_not_taken_as_withdrawn(self):
+        """要撤的那件丢过一次、这一次只是等账套：不能当撤掉（可能已写进去），停在结果不明问人。"""
+        self.other_pc = self.two_computers()
+        job = self.enqueue()["job"]
+        self.sent_back(job, "again")
+        jobs.request_cancel(job, "[OPERATOR_STOPPED]")
+        self.ack(self.office, job, result="failed", express_docnum=None, outcome="waiting_lock", error="[ACCOUNT_WRITER_BUSY] busy")
+        row = fake.STATE.db.table(documents.JOB)[job]
+        self.assertEqual((row["status"], row["reason"]), ("manual", jobs.LOST))
+
     def test_a_job_pinned_to_a_computer_that_is_off_names_that_computer(self):
         """11-25 两台电脑实测：钉在关着的原电脑上时，同公司另一台在线，页面只写「录入中」。`waiting_computer` 说出在等哪台
         （连接页上的名称），那台在线、没钉、已移除、写成后都回空。"""
@@ -921,8 +998,10 @@ class Queue(Base):
         jobs.ask_person(job)
         self.assertEqual((table()["status"], jobs.find_by_name(job)["outlet"], self.changes[-1]["outlet"]), ("manual", "ask", "ask"))
         self.assertEqual(self.lease(self.office)["jobs"][0]["log_id"] != job, True)
-        # 那台这一轮其实还没收尾、迟到说在等账套：没写进去，照没有入账了结，不排回去写进人已经不选的那本
+        # 那台这一轮其实还没收尾、迟到说在等账套：丢过几次，它这次没核，仍问人（D-228）；不排回去写进人已经不选的那本
         self.ack(self.office, job, result="failed", express_docnum=None, outcome="waiting_lock", error="[ACCOUNT_BUSY_LOCKED] x")
+        self.assertEqual((table()["status"], table()["reason"]), ("manual", jobs.LOST))
+        jobs.resolve(job, False)
         self.assertEqual((table()["status"], table()["reason"]), ("cancelled", jobs.NOT_ENTERED))
 
     def test_one_job_that_cannot_be_taken_back_does_not_stop_the_sweep(self):
@@ -1056,7 +1135,8 @@ class Queue(Base):
         self.assertEqual(jobs.find_by_name(refused["job"])["status"], "manual")
 
     def test_a_retried_job_whose_result_is_unknown_stays_so_until_its_computer_answers(self):
-        """结果不明的点了重试、还没再领走：原来那台的迟到回执照收；再领走、回「没写进去」后就不再是可能已写。只是钉着的不算。"""
+        """结果不明的点了重试、还没再领走：原来那台的迟到回执照收；再领走、只回「等账套」的还没核过，仍是可能已写（D-228）；核过、确定
+        没写进去后就不再是。只是钉着的不算。"""
         def lost(name):
             job = self.enqueue(name=name)["job"]
             self.lease(self.office)
@@ -1070,6 +1150,11 @@ class Queue(Base):
         self.assertEqual([j["log_id"] for j in self.lease(self.office)["jobs"]], [job])
         self.ack(self.office, job, result="failed", express_docnum=None, outcome="waiting_lock",
                  error="[ACCOUNT_BUSY_LOCKED] the account set is open in Express")
+        row = fake.STATE.db.table(documents.JOB)[job]
+        self.assertEqual((row["status"], jobs.find_by_name(job)["maybe_written"]), ("queued", True))
+        row["lease_expires_at"] = devices.now() - timedelta(seconds=1)
+        self.lease(self.office)
+        self.ack(self.office, job, result="failed", express_docnum=None, error="[DBF_WRITE_FAILED] rolled back")
         row = fake.STATE.db.table(documents.JOB)[job]
         row["route_device"] = self.office.device  # 代录归发起人那台：没写进去也钉着
         self.assertEqual((row["status"], jobs.find_by_name(job)["maybe_written"]), ("queued", False))

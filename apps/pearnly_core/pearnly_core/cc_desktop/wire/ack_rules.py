@@ -137,6 +137,23 @@ def rests(reason) -> bool:
     return reason in REST_CODES
 
 
+# 上一次写没写进去还不知道的那件重派回原电脑，电脑还没去核上一次就回的结论（D-228）：账套不在这台、载荷版本不认、文件号不符。等账套
+# 的（直写）也算，见 :func:`unchecked`
+UNCHECKED_CODES = frozenset({"NO_ACCOUNT_SELECTION", "ERR_PAYLOAD_VERSION", "ERR_ACCOUNT_UID_MISMATCH"})
+
+
+def unchecked(success, stage, error) -> bool:
+    """结果不明重派回原电脑的那件，它这次的回执证明不了上一次没写进去（两产品同一句，D-228）：等账套（够不到、别的电脑在写、表被占着）、
+    :data:`UNCHECKED_CODES`。这些都在电脑核上一次之前就可能回，旧版 CC 也一样，服务端分不出核没核过，一律仍算结果不明、
+    只归原电脑；放开的话别的电脑会再写一张。代录自己的等待（``OPERATOR_*``）是录过没有已经看过批次才回的，照旧。"""
+    if success:
+        return False
+    code = error_code(error)
+    if stage == common.STAGE_WAITING_LOCK:
+        return not code.startswith("OPERATOR_")
+    return code in UNCHECKED_CODES
+
+
 # 代录录到一半、又在等账套的那件：原因栏要记「结果不明」（只许原电脑再领），真正在等什么另记在存下的回执 meta 的这一栏
 WAITING_FOR = "waiting_for"
 
