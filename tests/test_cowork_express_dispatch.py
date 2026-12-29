@@ -1864,6 +1864,7 @@ class Ledger(unittest.TestCase):
                                  _locks=mock.Mock(return_value=[lock]), _record=mock.Mock(return_value=row), _dispatch_record=mock.Mock(),
                                  redeliverable=mock.Mock(return_value=True), _current=mock.Mock(return_value=Record(status="unknown", fence=1, started_at=getattr(self, "started", None))),
                                  _new=lambda doctype, name, **v: Record(name=name, **v), project=lambda r: dict(r), _save_record=mock.Mock()):
+            self.saves = self.ledger._save_record
             return self.ledger.lease("CWP-1", context=self.context, adapter=adapter, redeliver=redeliver)
 
     def test_an_unknown_write_sent_back_takes_the_book_again_or_waits_for_the_one_being_written(self):
@@ -1905,6 +1906,7 @@ class Ledger(unittest.TestCase):
                 self.assertEqual(row.fence, 1)
                 if waits:   # 等着时一律是结果不明、不占锁，后面的单照常写；仍只重发给原来那台
                     self.assertEqual((row.status, row.result_unknown, row.reason), ("manual", 1, self.ledger.UNKNOWN_REASON))
+                    self.assertEqual(self.saves.call_count, 1 if status == "leased" else 0)   # 转了就要存下；已经是的不重复存
                     if status == "leased":
                         self.assertIsNone(lock.holder)
                 else:
