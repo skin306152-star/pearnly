@@ -314,11 +314,11 @@ def test_a_server_outage_answers_waiting_once_then_the_same_job_is_not_looped(tm
         runner, parts = rig.factory(state, store, settings, root, notify, member)
         real = runner.engine.run
 
-        def run(draft):
+        def run(draft, **more):
             if not crashed:
                 crashed.append(draft.doc_id)
                 return {"outcome": "crash", "seconds": 0.0}             # -70：Express 崩、什么都没存
-            return real(draft)
+            return real(draft, **more)
 
         runner.engine.run = run
         return runner, parts

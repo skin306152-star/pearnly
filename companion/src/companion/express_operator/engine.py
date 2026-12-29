@@ -2346,13 +2346,14 @@ class Engine:
     def run(self, draft: Draft, *, unpaid: str = "", since: Optional[Dict[str, int]] = None) -> Dict:
         """录一张。回 ``{"outcome": saved / need_human / blocked / stopped / crash, "reason", "docnum", "voided", "readback", ...}``。
         中途停下一律经 ``_leave`` 收尾（人点停止也是：这张按放弃收拾后回 ``stopped``，不再留着半截让关 Express 时存进账）。
-        ``unpaid`` = 上次已存成付现金的单号（``since`` = 那次开录前的行数）：不重录，只补付款方式。"""
+        ``since`` = 开录前各表的行数（批次刚数好的；不给就自己数）。``unpaid`` = 上次已存成付现金的单号（``since`` 是那次的）：
+        不重录，只补付款方式。"""
         self.begin(draft)
         if self.form is None or not self.form.verified or draft.pay_prefix and draft.doc_type not in self.recipe.payment_page["forms"]:
             self.rec.update(outcome="need_human", reason="unsupported")
             return self.rec
         started = time.monotonic()
-        before = dict(since) if unpaid and since else self.book.counts()
+        before = dict(since) if since else B.opening_counts(self.book, draft)
         self._before = before
         self._time("book_counts", time.monotonic() - started)
         docnum = ""

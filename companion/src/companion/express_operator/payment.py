@@ -30,11 +30,14 @@ def tables(draft, base) -> tuple:
 
 
 def problems(draft, head: Dict, rows: Dict[str, List[Dict]]) -> List[Tuple[str, str, str]]:
-    """``[(哪一项, 要的, 账套里的)]``，空 = 对；没选付款方式、或这几张表没读到的不判。"""
+    """``[(哪一项, 要的, 账套里的)]``，空 = 对；没选付款方式的不判。选了的，要看的表有一张没读到就不能说对：回 ``unread``，交人核对（D-265）。"""
     from .book import _num, _text, money
 
-    if not draft.pay_prefix or METHOD_LINES.get(draft.doc_type) not in rows:
+    if not draft.pay_prefix or draft.doc_type not in METHOD_LINES:
         return []
+    unread = [name for name in (METHOD_LINES[draft.doc_type], BANK_LINES, JOURNAL_LINES) if name not in rows]
+    if unread:
+        return [("unread", ", ".join(unread), "")]
     docnum, total = _text(head.get("DOCNUM")), draft.totals()["total"]
     cash, other, passed, amount = _HEAD[draft.doc_type]
     found = [(name, str(want), str(_num(head.get(name)))) for name, want in ((cash, money(0)), (other, total), (passed, total))

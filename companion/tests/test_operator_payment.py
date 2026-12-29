@@ -3,6 +3,8 @@
 HS0000015（转账、没挂户头）。"""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from companion.express_operator import book as B
@@ -26,7 +28,7 @@ def _rows(draft, *, cash=0, other=None, lines=None, banked=(), docnum="HP0000093
     head = {"DOCNUM": docnum, "NETAMT": total, names[0]: cash, names[1]: other, "CHQPAS": other}
     lines = [(f"TN{docnum}", total)] if lines is None else lines
     return head, {"APRCPCQ" if purchase else "ARRCPCQ": [{"RCPNUM": docnum, "CHQNUM": number, names[2]: amount} for number, amount in lines],
-                  "BKTRN": [{"VOUCHER": docnum, "BNKACC": bank, "NETAMT": amount} for bank, amount in banked]}
+                  "BKTRN": [{"VOUCHER": docnum, "BNKACC": bank, "NETAMT": amount} for bank, amount in banked], "GLJNLIT": []}
 
 
 @pytest.mark.parametrize("kind", ["HP", "HS"])
@@ -58,7 +60,14 @@ def test_cash_documents_are_not_looked_at():
     head, rows = _rows(draft, cash=draft.totals()["total"], lines=[])
     assert payment.problems(draft, head, rows) == [] and payment.tables(draft, B.DOC_TABLES) == B.DOC_TABLES
     assert set(payment.tables(_paid("HP", "TN"), B.DOC_TABLES)) == {*B.DOC_TABLES, "APRCPCQ", "ARRCPCQ", "BKTRN", "GLJNLIT"}
-    assert payment.problems(_paid("HP", "TN"), head, {}) == []  # 表没读到的不判
+    # 选了付款方式、要看的表没读到：不能说对（D-265；以前当成没问题，付款方式记错也查不出来），也不说成「记的是付现金」
+    paid = _paid("HP", "TN")
+    assert payment.problems(paid, head, {}) == [("unread", "APRCPCQ, BKTRN, GLJNLIT", "")]
+    good, rows = _rows(paid)
+    assert payment.problems(paid, good, rows) == []
+    for name in ("APRCPCQ", "BKTRN", "GLJNLIT"):
+        assert payment.problems(paid, good, {key: value for key, value in rows.items() if key != name}) == [("unread", name, "")]
+    assert not payment.recorded_as_cash(paid, head, {})
 
 
 def test_a_document_saved_as_cash_is_not_finished():
@@ -206,6 +215,76 @@ def test_a_payment_table_another_program_holds_does_not_stop_other_documents(mon
     B.state_of(_paid("HP"), reader, {})
     B.state_of(_paid("HP", "TN"), reader, {})
     assert "BKTRN" not in seen[0] and {"BKTRN", "APRCPCQ"} <= seen[1]
+
+
+EVERY = ("APTRN", "ARTRN", "STCRD", "ISVAT", "GLJNL", "APRCPCQ", "ARRCPCQ", "BKTRN", "GLJNLIT")
+
+
+@pytest.fixture
+def ledger(tmp_path, monkeypatch):
+    """九张表各 5 行；``ledger.held`` 里的表打不开（``ledger.until`` 次等待之后放开）；``ledger.waits`` 等过几秒，``ledger.read`` 读了哪些行。"""
+    import types
+
+    import dbf
+
+    from companion import dbf_schema as S
+
+    for name in EVERY:
+        table = dbf.Table(str(tmp_path / f"{name}.DBF"), "DOCNUM C(15)", codepage="cp874", dbf_type="vfp")
+        table.open(dbf.READ_WRITE)
+        for row in range(5):
+            table.append((f"{name}{row}",))
+        table.close()
+    made = types.SimpleNamespace(held=set(), until=None, waits=[], read=[])
+
+    def sleep(seconds):
+        made.waits.append(seconds)
+        if made.until is not None and len(made.waits) >= made.until:
+            made.held.clear()
+
+    real, tail = S.open_raw, B.DbfBook._tail
+    monkeypatch.setattr(S, "open_raw", lambda path, *a, **k: (_ for _ in ()).throw(PermissionError(13, "held")) if Path(path).stem in made.held else real(path, *a, **k))
+    monkeypatch.setattr(B.DbfBook, "_tail", lambda self, name, start: made.read.append((name, start)) or tail(self, name, start))
+    made.book = B.DbfBook(tmp_path, sleep=sleep)
+    return made
+
+
+@pytest.mark.parametrize("table", ["GLJNLIT", "APRCPCQ", "BKTRN", "APTRN", "GLJNL"])
+def test_a_table_held_at_the_start_is_waited_for_and_counted(ledger, table):
+    # D-265：开录前那一刻恰好打不开，以前付款方式的几张不报、少记，存完从头整读；别的表直接停下交人
+    ledger.held, ledger.until = {table}, 2
+    counts = B.opening_counts(ledger.book, _paid("HP", "TN"))
+    assert counts == dict.fromkeys(EVERY, 5) and ledger.waits == [3.0, 10.0]
+
+
+@pytest.mark.parametrize("table", ["GLJNLIT", "APTRN"])
+def test_a_table_that_stays_held_means_the_document_is_not_started(ledger, table):
+    from companion.account_write_lock import Busy
+
+    ledger.held = {table}
+    with pytest.raises(Busy):
+        B.opening_counts(ledger.book, _paid("HP", "TN"))
+    assert ledger.waits == [3.0, 10.0, 20.0]
+
+
+def test_a_payment_table_held_does_not_hold_a_document_that_never_reads_it(ledger):
+    ledger.held = {"GLJNLIT"}
+    counts = B.opening_counts(ledger.book, _paid("HP"))
+    assert "GLJNLIT" not in counts and counts["APTRN"] == 5 and ledger.waits == []
+
+
+def test_rows_after_an_unknown_start_are_never_read_from_the_first_one(ledger):
+    paid = _paid("HP", "TN")
+    since = {name: 3 for name in EVERY if name != "GLJNLIT"}
+    with pytest.raises(B.Uncounted):
+        B.state_of(paid, ledger.book, since)
+    assert ledger.read == []
+    B.state_of(paid, ledger.book, {**since, "GLJNLIT": 3})
+    assert {start for _name, start in ledger.read} == {3} and {name for name, _start in ledger.read} == set(EVERY)
+    ledger.read.clear()
+    B.state_of(_paid("HP"), ledger.book, since)   # 没选付款方式的不看它，少了也照读
+    assert "GLJNLIT" not in {name for name, _start in ledger.read}
+    assert len(ledger.book.rows_since({}, ["APTRN"])["APTRN"]) == 5   # 有意从头读的（预检看整张主档）照旧
 
 
 LEFT_BEHIND = "HP0000106"   # 12-26 真机那张的单号：代录由 Express 自己编号

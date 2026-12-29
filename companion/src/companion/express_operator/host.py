@@ -239,6 +239,7 @@ class Host:
             # 最后一道：录单台、开 Express 的会话、读回用的账套，有一样不是载荷指定的这本就一个字都不写
             log.error("operator book mismatch · batch=%s · doc=%s · wanted %s", batch_id, draft.doc_id, settings.account_dir)
             return self._other_book(batch_id, draft.doc_id, f"the batch is bound to another account set | wanted {settings.account_dir}")
+        from ..account_write_lock import Busy
         from .batch import Held
         from .engine import NeedHuman
 
@@ -266,6 +267,11 @@ class Host:
             self.last_used[batch_id] = self.clock()
             self._holder = str(held)
             return self._busy(batch_id)
+        except Busy as error:
+            # 开录前数不到账套各表的行数（表被占着、够不到）：这张一个字没录，按「等账套」放回，过一会儿再派
+            log.info("operator waits for the account set · batch=%s · doc=%s · %s", batch_id, draft.doc_id, error)
+            self.last_used[batch_id] = self.clock()
+            return {"status": "waiting", "reason": "account_busy", "detail": str(error)[:K.DETAIL_MAX], "meta": {"batch": batch_id}}
         except NeedHuman as error:
             # 整批停在哪一步、看到了什么（没截图时也查得到）；停在半路的这张记等人（原因同整批），再交来时先读账套判断存没存
             evidence = str(getattr(error, "evidence", "") or "")

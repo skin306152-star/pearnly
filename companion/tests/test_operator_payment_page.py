@@ -176,6 +176,32 @@ def _left_as_cash(rig, monkeypatch):
     return rig.host(), first
 
 
+@pytest.mark.parametrize("at", ["batch", "document"])
+def test_a_document_whose_book_cannot_be_counted_waits_and_is_entered_later(tmp_path, monkeypatch, at):
+    """开录前数不到行数（D-265）：一个字不录，按「等账套」放回，不标可能录过；同一件再派来，数得到了就录好，只录一张。"""
+    from companion.account_write_lock import Busy
+
+    rig = Rig(tmp_path, monkeypatch)
+    calls, shut = [], [True]
+
+    def opening_counts(needed):
+        calls.append(tuple(needed))
+        if shut[0] and ("GLJNLIT" in needed) == (at == "document"):
+            raise Busy("rows not counted before entry: GLJNLIT")
+        return rig.book.counts()
+
+    rig.book.opening_counts = opening_counts
+    host = rig.host()
+    for _again in range(2):
+        first = host.handle("t1", rig.job(), rig.st)
+        assert (first["status"], first["reason"]) == ("waiting", "account_busy") and "maybe_written" not in first["meta"]
+        assert rig.heads() == [] and not rig.sim.editing
+    shut[0] = False
+    done = host.handle("t1", rig.job(), rig.st)
+    assert done["status"] == "saved" and len(rig.heads()) == 1
+    assert set(calls[-1]) == {"APTRN", "ARTRN", "STCRD", "ISVAT", "GLJNL", "APRCPCQ", "ARRCPCQ", "BKTRN", "GLJNLIT"}
+
+
 @pytest.mark.parametrize("resume", [False, True])
 def test_a_document_left_as_cash_is_never_entered_twice(tmp_path, monkeypatch, resume):
     rig = Rig(tmp_path, monkeypatch, resume=("HP",) if resume else ())

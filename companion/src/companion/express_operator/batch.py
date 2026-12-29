@@ -31,6 +31,7 @@ from .draft import Draft
 from .engine import LEFT_OPEN, STOPPED, Crash, NeedHuman, Stopped
 from .helper import BudgetStop
 from .. import watchdog
+from ..account_write_lock import Busy
 from ..logger import get_logger
 
 log = get_logger(__name__)
@@ -327,7 +328,7 @@ class Runner:
             guard = self.lock(s.account_dir) if self.lock else nullcontext()
             with guard:
                 if not s.counts_start:
-                    s.counts_start = self.book.counts()
+                    s.counts_start = B.opening_counts(self.book)
                 self._set(status=K.BATCH_RUNNING, reason="", started=s.started or self.clock())
                 try:
                     self._open()
@@ -607,6 +608,8 @@ class Runner:
             d.status, d.reason = K.SKIPPED, "stopped"
             self._set(status=K.BATCH_STOPPED, reason="", current="")
             return d
+        except Busy:   # 开录前数不到行数：还没开 Express，这张原样放回等账套（宿主接）
+            raise
         except Exception as e:  # noqa: BLE001 — 开 Express / 探路时没接住的意外：同 _one 的口径收尾，不留 running
             shot = self._shot(d.doc_id)
             text = f"{type(e).__name__}: {e}"
@@ -656,7 +659,7 @@ class Runner:
         s = self.state
         if not s.started:
             self._tidy()
-            s.counts_start = s.counts_start or self.book.counts()
+            s.counts_start = s.counts_start or B.opening_counts(self.book)
             self._set(status=K.BATCH_RUNNING, reason="", started=self.clock())
             self._open()
         else:
@@ -1038,10 +1041,12 @@ class Runner:
                     return True
             if not unpaid:
                 self._clear_left_bank_lines(d, draft)
-                d.status, d.counts_before = K.ENTERING, (self.before(draft) if self.before else self.book.counts())
+                # 先数完再标「正在录」：数不到抛 ``Busy``，这张原样放回（没录过的还是没录过）
+                before = self.before(draft) if self.before else B.opening_counts(self.book, draft)
+                d.status, d.counts_before = K.ENTERING, before
             self._set(current=d.doc_id)
             try:
-                rec = self.engine.run(draft, unpaid=unpaid, since=d.counts_before) if unpaid else self.engine.run(draft)
+                rec = self.engine.run(draft) if self.before else self.engine.run(draft, unpaid=unpaid, since=d.counts_before)
             except Stopped:
                 self._set(status=K.BATCH_STOPPED, reason="", current="")
                 return False

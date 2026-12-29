@@ -82,8 +82,8 @@ def test_stop_finishes_the_current_document_then_stops(tmp_path):
     r, sim, session, *_ = make(tmp_path)
     original = r.engine.run
 
-    def run_then_stop(draft):
-        rec = original(draft)
+    def run_then_stop(draft, **more):
+        rec = original(draft, **more)
         r.stop()
         return rec
 
@@ -245,10 +245,10 @@ def test_an_unexpected_error_marks_that_document_and_stops_instead_of_cascading(
     second = r.state.docs[1].doc_id
     real = r.engine.run
 
-    def run(draft):
+    def run(draft, **more):
         if draft.doc_id == second:
             raise Unexpected("refused: command 53504 is disabled")
-        return real(draft)
+        return real(draft, **more)
 
     r.engine.run = run
     state = r.run()

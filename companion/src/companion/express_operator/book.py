@@ -30,6 +30,10 @@ GAP_VAT = "vat"
 GAP_PAYMENT = "payment"  # 存成了付现金，付款方式还没改过去（12-24）
 
 
+class Uncounted(RuntimeError):
+    """要读「这之后新增的行」，可开录前没记下这张表的行数：从头整读一本大账套的凭证明细约 290 MB，不读，按读不了交人（D-265）。"""
+
+
 class Book(Protocol):
     def counts(self, tables: Iterable[str] = DOC_TABLES) -> Dict[str, int]: ...
 
@@ -113,9 +117,27 @@ class DbfBook:
                     with S.open_raw(path) as reader:
                         out[name] = struct.unpack("<I", reader.read(8)[4:8])[0]
                 except OSError:
-                    if name not in payment.TABLES:   # 付款方式的三张表只有选了付款方式的单才看：这会儿打不开不挡别的单，要看时从头读
+                    if name not in payment.TABLES:   # 付款方式的几张表只有选了付款方式的单才看：这会儿打不开不挡别的单（要看的单走 opening_counts）
                         raise
         return out
+
+    def opening_counts(self, needed: Iterable[str] = ()) -> Dict[str, int]:
+        """开录前的行数，``needed`` 里的一张都不能少：有表被占着、够不到就按 ``BUSY_WAITS`` 隔几秒再数，仍数不到抛 ``Busy``（一个字没录，
+        按「等账套」放回，过一会儿再来）。少记一张，存完核对时就不知道从哪一行读起（D-265）。"""
+        from ..account_write_lock import Busy
+
+        for wait in (*self.BUSY_WAITS, None):
+            try:
+                out = self.counts()
+                missing = [name for name in needed if name not in out and self._path(name) is not None]
+            except OSError as error:
+                missing = [type(error).__name__]
+            if not missing:
+                return out
+            if wait is None:
+                raise Busy(f"rows not counted before entry: {', '.join(missing)}")
+            self._sleep(wait)
+        raise AssertionError("unreachable")
 
     @_entry("operator_readback")   # 代录写后读回（ADR-029）
     def rows_since(self, since: Dict[str, int], tables: Iterable[str] = DOC_TABLES) -> Dict[str, List[Dict]]:
@@ -128,6 +150,9 @@ class DbfBook:
         tables = list(tables)
         for wait in (*self.BUSY_WAITS, None):
             try:
+                lost = [name for name in tables if since and name not in since and self._path(name) is not None]
+                if lost:   # ``since`` 空 = 有意从头读（预检看整张主档）
+                    raise Uncounted(f"rows before entry unknown: {', '.join(lost)}")
                 return {name: rows for name in tables if (rows := self._tail(name, since.get(name, 0))) is not None}
             except PermissionError:
                 code = "account_busy"
@@ -202,6 +227,14 @@ class DbfBook:
         from ..stock_location import warehouses
 
         return warehouses(self.dir)
+
+
+def opening_counts(book, draft=None) -> Dict[str, int]:
+    """开录前记各表行数：真账套要把这张单存完要核的表（含付款方式的几张）都数到才算；没有这一道的（假账套、网页账本）照旧数一次。"""
+    count = getattr(book, "opening_counts", None)
+    if count is None:
+        return book.counts()
+    return count(payment.tables(draft, DOC_TABLES + (JOURNAL,)) if draft is not None else DOC_TABLES + (JOURNAL,))
 
 
 # ── 核对 ──────────────────────────────────────────────────────────────────
