@@ -1289,8 +1289,9 @@ const start = async (answers = true, slow = () => 200) => {
   relay = road(slow); direct = road(() => 2);
   host = { keys: new Set(), buttons: new Set(), text: "", did: [] as string[], land(one: any) {
     if (one.type === "key") { const all = [`k${one.key_code}`, ...[1, 2, 4, 8].filter((bit) => one.modifiers & bit).map((bit) => `m${bit}`)]; all.forEach((key) => one.is_down ? host.keys.add(key) : host.keys.delete(key)); host.did.push(`${one.is_down ? "+" : "-"}${one.key_code}`); }
+    if (one.type === "mouse" && one.event_type !== 2) host.at = one.x; // 抬起不带着光标走
     if (one.type === "mouse" && one.event_type === 1) (host.buttons.add(one.button), host.did.push("down"));
-    if (one.type === "mouse" && one.event_type === 2) (host.buttons.delete(one.button), host.did.push("up"));
+    if (one.type === "mouse" && one.event_type === 2) (host.buttons.delete(one.button), host.did.push("up"), host.dropped = host.at);
     if (one.type === "text_commit") host.text += one.text;
     if (one.type === "fs_req" && answers) relay.send(() => g.cb.onControlEvent({ type: "fs_response", req_id: one.req_id, ok: false }));
     if (one.type === "ping") direct.send(() => g.cb.onDirectPong(one.timestamp_us));
@@ -1334,10 +1335,14 @@ await start(); link.text("1"); upgrade(); link.text("2"); g.on = false; g.cb.onR
 const directly = async () => { await start(); pass(6000); upgrade(); pass(10); };
 for (const mods of [MOD.ctrl, MOD.alt, MOD.shift, MOD.win]) { await directly(); link.key(1, mods); pass(5); fall(100); clean(`丢松开 ${mods}`); }
 await directly(); link.key(3); pass(5); fall(100); clean("单按 Windows 键");
-// 抬起丢了：补一次，位置不变
-await directly(); link.press(1, 1); pass(5); fall(100, () => link.release(9, 9)); assert.deepEqual(inputs().slice(-1).map((one: any) => [one.event_type, one.x]), [[2, 9]]); clean("丢抬起");
-// 人还按着、拖着：不替他抬
-await directly(); link.press(1, 1); pass(5); fall(100); pass(1000); assert.deepEqual([...host.buttons], [0]); link.release(3, 3); clean("还拖着");
+// 最后几下移动和抬起一起丢了：先移到那儿再抬，不放错地方
+await directly(); link.press(1, 1); pass(5); fall(100, () => { link.drag(5, 5); link.drag(9, 9); link.release(9, 9); }); clean("丢抬起"); assert.equal(host.dropped, 9);
+// 人还按着、拖着：不替他抬，也不再按一次
+await directly(); link.press(1, 1); pass(5); fall(100); pass(1000); assert.deepEqual([[...host.buttons], host.did], [[0], ["down"]]); link.drag(3, 3); link.release(3, 3); clean("还拖着");
+// 问了以后才按的，那一声的回音不算数
+await directly(); ping(); pass(1); link.key(1, MOD.ctrl); pass(5); fall(100); clean("回音之后");
+// 补过的、换路以前的，下一次断了不再补
+await directly(); link.key(1, MOD.ctrl); fall(100); pass(6000); upgrade(); pass(10); g.sent.length = 0; fall(100); assert.deepEqual(inputs(), []);
 // 得到确认的不再补：右键多抬一次会多弹一个菜单
 await directly(); link.click(1, 1, "right"); link.key(1, MOD.ctrl); pass(50); ping(); pass(50); g.sent.length = 0; fall(100); assert.deepEqual(inputs(), []);
 // 一直走中转、没升上去过：什么都不补
@@ -1374,6 +1379,24 @@ link.close(); [globalThis.setTimeout, globalThis.clearTimeout, performance.now] 
   constructor(callbacks) { globalThis.cb = callbacks; } async connect() {} close() {} retryDirect() {}
   sendControl(one) { globalThis.go(one, false); } sendRelay(one) { globalThis.go(one, true); } }""",
         })
+
+    def test_the_link_tells_the_two_roads_apart(self):
+        # D-259 靠上游那份代码里我们加的两样：指定经中转发一条；只有直连上的回音才算直连的确认。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { OpenUUHybridClient } from "@/vendor/openuu/transport.js";
+
+const relayed: any[] = [], heard: any[] = [];
+const client: any = new OpenUUHybridClient({ onDirectPong: (at: number) => heard.push(at) } as any);
+client.irohSession = { send_control_json: (text: string) => relayed.push(JSON.parse(text)) };
+client.p2pActive = true; client.dcCtrl = { readyState: "open", send: () => assert.fail("走了直连") };
+client.sendRelay({ type: "fs_req", req_id: 5 }); assert.deepEqual(relayed, [{ type: "fs_req", req_id: 5 }]);
+client.handleIncomingControlJson(JSON.stringify({ type: "pong", timestamp_us: 7 }), "iroh"); assert.deepEqual(heard, []);
+client.handleIncomingControlJson(JSON.stringify({ type: "pong", timestamp_us: 8 }), "webrtc"); assert.deepEqual(heard, [8]);
+client.closed = true; client.sendRelay({ type: "fs_req" }); assert.equal(relayed.length, 1);
+(globalThis as any).done();
+""")
 
     def test_remote_power_counts_only_what_the_command_printed(self):
         # D-221：没做成不能写成功。终端会把整条命令当窗口标题送回来，里面也有那个字：分两截到也不算；真打印出来才算。

@@ -8,7 +8,7 @@ type Client = { sendControl: (one: Control) => void; sendRelay: (one: Control) =
 const RECENT_MS = 5000;
 /** 问了没回话，最多排这么久。 */
 const WAIT_MS = 1500;
-const PRESS = 1, RELEASE = 2; // 鼠标的 event_type
+const PRESS = 1, RELEASE = 2, DRAG = 3; // 鼠标的 event_type
 
 export class Road {
   private direct = false;
@@ -32,7 +32,7 @@ export class Road {
     this.client.sendControl(one);
   };
 
-  /** 换到直连了：先经中转问一声（空路径，对方马上回「没有」），它回了话，前面走中转的就都到了。 */
+  /** 换到直连了：先经中转问一声（随便问一句文件的事，要的只是它按次序回话），它回了话，前面走中转的就都到了。 */
   upgraded() {
     this.direct = true;
     if (this.waiting || performance.now() - this.relayed > RECENT_MS) return;
@@ -49,7 +49,7 @@ export class Road {
 
   /** 直连上问的那一声（每 2 秒一次）有回音：那以前发的都到了。`sentUs` 是问的时刻。 */
   confirmed(sentUs: number) {
-    this.unsure = this.unsure.filter(({ at }) => at >= sentUs);
+    this.unsure = this.unsure.filter(({ at }) => at > sentUs - 1); // 问的时刻是取整过的
   }
 
   /** 退回中转：没确认的键都再松一次，抬起也再抬一次；多松一次没有害处。人还按着的鼠标键不动。 */
@@ -59,7 +59,11 @@ export class Road {
     this.unsure = [];
     const ups = new Map(unsure.filter((one) => one.type === "key").map((one) => [`${one.key_code}/${one.modifiers}`, { ...one, is_down: false }]));
     ups.forEach((up) => this.send(up));
-    if (this.button?.event_type === RELEASE && unsure.includes(this.button)) this.send(this.button);
+    if (this.button?.event_type === RELEASE && unsure.includes(this.button)) {
+      // 对方只在光标此刻的位置抬，不看坐标；最后几下移动多半也丢了，先移过去，拖着的东西才不会放错地方
+      this.send({ ...this.button, event_type: DRAG });
+      this.send(this.button);
+    }
     this.open();
   }
 
