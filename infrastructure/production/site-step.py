@@ -238,12 +238,12 @@ REMOTE_RELAY = {"pearnly_remote_relay_url": "PEARNLY_REMOTE_RELAY_URL",
 def remote_relay(runtime):
     """远程控制的中转三项（ADR-030，全平台一份）：runtime.env 三项都有才写进新站点；都没有就是还没启用，不写。
 
-    只有一部分、地址不是 https、令牌太短都停下：写半份的站点没有远程控制，下次部署的租户配置对比还会拦。提示里不带值。"""
+    只有一部分、地址不是 https、令牌不到 24 位（中转自己的下限）、值里带引号或空白都停下：写进去也连不上，要等人用时才发现。提示里不带值。"""
     values = {key: (runtime.get(name) or "").strip() for key, name in REMOTE_RELAY.items()}
     if not any(values.values()):
         return {}
     wrong = [REMOTE_RELAY[key] for key, value in values.items()
-             if not (len(value) >= 32 if key.endswith("_token") else value.startswith("https://"))]
+             if any(mark in value for mark in " \t\"'") or not (len(value) >= 24 if key.endswith("_token") else value.startswith("https://"))]
     if wrong:
         raise StepHint("服务器 runtime.env 里远程控制的中转配置不完整或不对：" + "、".join(wrong) + "。补齐后重试这一步")
     return values

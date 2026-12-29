@@ -80,7 +80,7 @@ RELAY = {"PEARNLY_REMOTE_RELAY_URL": "https://relay.example", "PEARNLY_REMOTE_RE
 
 
 class RemoteRelay(unittest.TestCase):
-    """新开的站点自带远程控制的中转三项（12-29）：以前开户不写，新租户没有入口，下次部署的租户配置对比还会拦。"""
+    """新开的站点自带远程控制的中转三项（12-29）：以前开户不写，新租户没有入口，下次部署的租户配置对比也会拦（地址要求各租户相同）。"""
 
     def test_without_runtime_values_writes_nothing(self):
         self.assertEqual(step.remote_relay({}), {})
@@ -97,7 +97,9 @@ class RemoteRelay(unittest.TestCase):
     def test_an_incomplete_or_wrong_set_stops_and_never_shows_a_value(self):
         cases = [(name, {**RELAY, name: ""}) for name in RELAY]
         cases += [("PEARNLY_REMOTE_RELAY_URL", {**RELAY, "PEARNLY_REMOTE_RELAY_URL": "http://relay.example"}),
-                  ("PEARNLY_REMOTE_RELAY_TOKEN", {**RELAY, "PEARNLY_REMOTE_RELAY_TOKEN": "short-secret"})]
+                  ("PEARNLY_REMOTE_RELAY_TOKEN", {**RELAY, "PEARNLY_REMOTE_RELAY_TOKEN": "short-secret"}),
+                  ("PEARNLY_REMOTE_RELAY_TOKEN", {**RELAY, "PEARNLY_REMOTE_RELAY_TOKEN": '"' + "t" * 32 + '"'}),
+                  ("PEARNLY_REMOTE_RELAY_USAGE_URL", {**RELAY, "PEARNLY_REMOTE_RELAY_USAGE_URL": "https://relay.example/ usage"})]
         for name, runtime in cases:
             with self.assertRaises(step.StepHint) as stopped:
                 step.remote_relay(runtime)
