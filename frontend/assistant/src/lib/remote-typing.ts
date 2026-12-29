@@ -132,6 +132,11 @@ export function bindTyping(box: HTMLTextAreaElement, to: Typing): () => void {
     if (touchOnly()) return;
     e.preventDefault();
     to.paste(e.clipboardData?.getData("text/plain") ?? "");
+    // 字正组到一半就粘贴：接着选字会按拼音的长度退格，删掉的是刚贴的末尾几位（可能是金额）
+    if (composing) {
+      taken = true;
+      letGo();
+    }
   };
   clear();
   box.addEventListener("paste", paste);

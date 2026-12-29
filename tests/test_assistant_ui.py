@@ -1282,7 +1282,12 @@ ime("Space", { ctrlKey: true }); ime("Backquote", { altKey: true }); assert.deep
 for (const [want, code, go] of [["ctrlKey:KeyA", "KeyA", () => press("a", "KeyA", { ctrlKey: true, isComposing: true })], ["altKey:Tab", "Tab", () => press("Tab", "Tab", { altKey: true, isComposing: true })], ["metaKey:KeyD", "KeyD", () => { ime("KeyD", { metaKey: true, isComposing: true }); type("nid"); }]] as [string, string, () => void][]) {
   busy(); go(); off(code); await tick(); assert.deepEqual([keys, screen, moves, box.value], [[want], "ni", ["blur", "focus"], pad]); await next("ni");
 }
-// 单按着、粘贴、选字的方向键、AltGr、输入法拿走的 Ctrl：都不动它
+// 没松键就接着打英文，字当场就到；焦点来回以后，不等松键也照打
+reset(); screen = ""; ime("KeyD", { metaKey: true }); on.compositionstart(); type("d"); press("a", "KeyA"); type("a"); await tick(); assert.equal(screen, "a");
+reset(); screen = ""; ime("KeyD", { metaKey: true }); on.compositionstart(); type("d"); on.blur(); on.focus(); type("b"); await tick(); assert.equal(screen, "b");
+// 字正组到一半就粘贴：本机放掉那几个字，接着选字不退格去删刚贴的末尾
+busy(); press("v", "KeyV", { ctrlKey: true, isComposing: true }); on.paste({ clipboardData: { getData: () => "1,250.00" }, preventDefault() {} }); off("KeyV"); assert.deepEqual([keys, moves, box.value], [["paste:1,250.00"], ["blur", "focus"], pad]); await next("ni");
+// 单按着、选字的方向键、AltGr、输入法拿走的 Ctrl：都不动它；按粘贴键本身也不动，等 paste
 busy(); press("Control", "ControlLeft", { ctrlKey: true, isComposing: true }); press("v", "KeyV", { ctrlKey: true, isComposing: true }); press("ArrowLeft", "ArrowLeft", { shiftKey: true, isComposing: true }); press("€", "KeyE", { ctrlKey: true, altKey: true, isComposing: true }, true); ime("Digit1", { ctrlKey: true, isComposing: true });
 for (const code of ["KeyV", "ArrowLeft", "KeyE", "Digit1"]) off(code); assert.deepEqual([keys, moves, stopped], [[], [], 0]); type("nih"); assert.equal(screen, "nih");
 (globalThis as any).done();
