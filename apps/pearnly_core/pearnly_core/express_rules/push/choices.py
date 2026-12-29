@@ -529,8 +529,8 @@ def cash_customer_missing(rows) -> bool:
 def _walk_in_unclear(rows) -> bool:
     """记着「เงินสด」、账套里没有这个码、现金客户却不止一个：电脑端定不了是哪个、会停下（CC 桌面版 ``master_create.cash_customer_unclear``，同一条
     判断），记着的不再算数、重新问一次。正好一个的电脑端认得出，照用（12-29）。"""
-    cash = {_plain(name) for name in CASH_CUSTOMER_NAMES}
-    return WALK_IN_CODE not in _codes(rows) and sum(1 for row in rows if _plain(row.get("name")) in cash) > 1
+    cash = {_norm_match(name) for name in CASH_CUSTOMER_NAMES}  # 比法同电脑端：先去掉「ร้าน」这类称谓
+    return WALK_IN_CODE not in _codes(rows) and sum(1 for row in rows if _norm_match(row.get("name")) in cash) > 1
 
 
 def customer_options(rows, usual="") -> List[Dict[str, Any]]:
