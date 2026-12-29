@@ -706,8 +706,8 @@ def _field_names(account_dir: Path, table: str) -> set:
         t.close()
 
 
-def _cash_customer(account_dir: Path) -> str:
-    """这套账自己唯一的现金客户(名称是「เงินสด / ขายสด / cash…」);没有或不止一个返回空串。"""
+def _cash_customers(account_dir: Path) -> list:
+    """这套账里名称是「เงินสด / ขายสด / cash…」的客户码。"""
     t = _open(account_dir, "ARMAS", dbf.READ_ONLY)
     try:
         hits = [
@@ -717,8 +717,20 @@ def _cash_customer(account_dir: Path) -> str:
         ]
     finally:
         t.close()
-    hits = [h for h in hits if h]
+    return [h for h in hits if h]
+
+
+def _cash_customer(account_dir: Path) -> str:
+    """这套账自己唯一的现金客户;没有或不止一个返回空串。"""
+    hits = _cash_customers(account_dir)
     return hits[0] if len(hits) == 1 else ""
+
+
+def cash_customer_unclear(account_dir, code: str, *, day: bool = False) -> bool:
+    """载荷写「เงินสด」、这套账没有这个码、现金客户却不止一个:写哪个要人定,不再另建一个(12-29)。服务端排这张单时读到的客户表还没有它们,
+    停下重读以后会问。收银日汇总(``day``)照旧不问(D-54)。"""
+    return not day and code == CASH_CUSTOMER and not _code_exists(Path(account_dir), "ARMAS", "CUSCOD", code) \
+        and len(_cash_customers(Path(account_dir))) > 1
 
 
 def find_supplier_code(

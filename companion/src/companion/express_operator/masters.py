@@ -290,7 +290,7 @@ def _decide(payload: Dict, account_dir: Path, side: str, plan) -> tuple:
       放不下的照采购的缩法缩短（``draft.from_payload``），单号由 Express 编（``precheck.before_open``）；
     - 赊购单有服务品的进项税口径：供应商历史 → 整本账历史 → 载荷里人选的，定不了 → 不录、让人选（原来没带就点默认钮）；
     - 没指定仓的库存行 → 主仓（原来用 Express 表单带出的）。只在这本账不止一个仓时写。"""
-    from .. import account_rules, dbf_schema, dbf_writer, fiscal_period, service_vat, stock_location, stock_units
+    from .. import account_rules, dbf_sales, dbf_schema, dbf_writer, fiscal_period, master_create, service_vat, stock_location, stock_units
 
     def refuse(code: str, detail: str) -> tuple:
         return payload, Prepared(False, payload, error_code=code, error=detail, outcome="needs_review")
@@ -298,6 +298,8 @@ def _decide(payload: Dict, account_dir: Path, side: str, plan) -> tuple:
     day = dbf_schema.be_yymmdd_to_greg(str(payload["docdate_be"]))
     if payload.get("respect_period_lock") and fiscal_period.locked(account_dir, day):
         return refuse(fiscal_period.ERR_PERIOD_LOCKED, f"accounting period of {day} is locked in Express")
+    if plan.side == "sales" and master_create.cash_customer_unclear(account_dir, plan.party_code, day=bool(payload.get("pos"))):
+        return refuse(dbf_sales.ERR_NEW_CUSTOMER, "several cash customers are in Express, choose one")   # 同直写（``party_code_check``）：不另建，停下问人
     items = [it for it in payload.get("items") or [] if isinstance(it, dict)]
     if str(payload.get("doctype") or "").strip().upper() == "RR":
         has_vat = stock_units._dec(payload.get("vat_amount")) > 0 or bool(payload.get("vat_fields"))
