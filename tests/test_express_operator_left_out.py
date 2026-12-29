@@ -57,6 +57,7 @@ class LeftOutWaitingTests(unittest.TestCase):
         package.isolate = importlib.util.module_from_spec(spec_isolate)
         spec_isolate.loader.exec_module(package.isolate)
         package.book_change = types.SimpleNamespace()
+        package.in_turn = types.SimpleNamespace()  # 只被引入，待录清单这几条不交单
         package.same_ticket = types.SimpleNamespace(settled=lambda documents: set(), partners=lambda *a: [], mates=lambda *a: {}, repeats=lambda *a, **k: {}, marked=lambda documents, found: documents)
         spec_limits = importlib.util.spec_from_file_location(
             "lo_limits", ROOT / "apps/pearnly_core/pearnly_core/express_operator/limits.py")
