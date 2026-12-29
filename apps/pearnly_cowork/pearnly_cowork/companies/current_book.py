@@ -202,7 +202,11 @@ def chosen_for(workspace, company_identity, day, books, listed) -> tuple:
     around = [account_match.years_around(years, day) for years in found]
     for years in [years for years, (own, _before) in zip(found, around) if own] + [
             years for years, (_own, before) in zip(found, around) if following and before]:
-        return account_match.chosen_for(years, day, keys_of(books), set(listed or ()), following)
+        here, listed = keys_of(books), set(listed or ())
+        # 同一年度有几个不同的答案（几条连接、几个分店各选各的）、分不出该听哪个：有一个是不见了的，就按不见了问人，不拿剩下的写
+        gone = {start for start, book in years if book not in here and book not in listed}
+        return account_match.chosen_for([(start, book) for start, book in years if start not in gone or book not in here],
+                                        day, here, listed, following)
     return "", "", False
 
 
