@@ -48,7 +48,9 @@ SUITE_SETS = {"small": ("books", "books_real"), "b62": ("books62",), "nlt68": ("
 
 
 def matrix_types() -> list:
-    return sorted(json.loads((ROOT / "companion" / "express_matrix.json").read_text(encoding="utf-8"))["types"])
+    """登记的类型，加上各类的变体（D-261）：变体当一种单独的类型跑，判格时并回原来那一格（``express-matrix.py``）。"""
+    registry = json.loads((ROOT / "companion" / "express_matrix.json").read_text(encoding="utf-8"))
+    return sorted([*registry["types"], *(v for names in registry.get("variants", {}).values() for v in names)])
 
 
 def tree_hash() -> str:

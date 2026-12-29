@@ -72,6 +72,46 @@ def test_every_type_has_a_write_entry_a_regression_plugin_and_all_its_cells():
     assert all(spec.get("text") for spec in REGISTRY["scenarios"].values())
 
 
+def test_every_variant_has_its_plugin_and_belongs_to_one_type():
+    names = [variant for found in REGISTRY["variants"].values() for variant in found]
+    assert len(names) == len(set(names)) and not set(names) & set(REGISTRY["types"])
+    assert set(REGISTRY["variants"]) <= set(REGISTRY["types"])
+    for name in names:
+        assert (ROOT / "scripts" / "express_regression_types" / f"{name}.py").is_file(), name
+
+
+def _drive(tmp_path, *types, **extra):
+    path = tmp_path / "drive.jsonl"
+    path.write_text("".join(json.dumps({"type": name, "i": 0, "ok": True, "sec": 1, **extra.get(name, {})}) + "\n" for name in types), encoding="utf-8")
+    results = {"cells": {}}
+    _matrix().record_drive(REGISTRY, results, "biga_run", "0" * 40, [path], {})
+    return results["cells"]["receipt|biga_run"]
+
+
+def test_a_big_book_cell_needs_the_type_and_each_of_its_variants(tmp_path):
+    assert _drive(tmp_path, "receipt", "receipt_this_year")["pass"]
+    assert not _drive(tmp_path, "receipt")["pass"]
+    assert not _drive(tmp_path, "receipt_this_year")["pass"]
+    assert not _drive(tmp_path, "receipt", "receipt_this_year", receipt_this_year={"state": "skip", "why": "none"})["pass"]
+    assert not _drive(tmp_path, "receipt", "receipt_this_year", receipt_this_year={"ok": False, "code": "X"})["pass"]
+
+
+def test_a_regression_cell_needs_each_variant_run_without_a_failure_and_written_somewhere(tmp_path):
+    def cell(suite, **counts):
+        path = tmp_path / "summary.log"
+        path.write_text("".join(f"{name} books {json.dumps(dict(zip(('ok', 'fail', 'skip'), got)))} sec=1\n" for name, got in counts.items()), encoding="utf-8")
+        results = {"cells": {}}
+        _matrix().record_regression(REGISTRY, results, suite, "0" * 40, [path], {})
+        return results["cells"][f"receipt|{suite}"]["pass"]
+
+    assert cell("b62", receipt=(5, 0, 1), receipt_this_year=(3, 0, 3))
+    assert not cell("b62", receipt=(5, 0, 1))
+    assert not cell("b62", receipt=(5, 0, 1), receipt_this_year=(3, 1, 2))
+    assert not cell("b62", receipt=(5, 0, 1), receipt_this_year=(0, 0, 6))
+    assert cell("nlt68", receipt=(1, 0, 0), receipt_this_year=(0, 0, 1))
+    assert not cell("nlt68", receipt=(1, 0, 0))
+
+
 def test_the_release_check_reports_a_missing_or_stale_cell():
     matrix = _matrix()
     tree = "0" * 40

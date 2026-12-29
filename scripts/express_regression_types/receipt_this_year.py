@@ -24,7 +24,7 @@ def plan(acct: Path):
     head, why = _V.invoice_or_seed(acct)
     if head is None:
         return None, why
-    amount = min(Decimal(str(head["REMAMT"])), Decimal("100.00")).quantize(Decimal("0.01"))
+    amount = min(Decimal(str(head["REMAMT"])) / 20, Decimal("100.00")).quantize(Decimal("0.01"))   # 大账套连写 10 张时载荷只拼一次，都收这一张
     return {"direction": "receipt", "payload_version": 20, "account_set": acct.name, "ref_no": "REG-RE-YEAR",
             "company": {"tax_id": "", "branch": ""}, "doc_date": head["DOCDAT"].isoformat(), "customer": str(head["CUSCOD"]).strip(),
             "salesman": "", "department": "", "invoices": [{"docnum": str(head["DOCNUM"]).strip(), "amount": format(amount, "f")}],

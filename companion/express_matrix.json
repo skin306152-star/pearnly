@@ -15,6 +15,15 @@
   "history": "按需主档请求里的历史口径（服务品进项税、CC 凭证标记）：首次整读按块、之后只读新增行；同一入口调用只算一遍，必须报数",
   "early-date": "退货判重遇到早于水位起点的日期：整表读 ARTRN（标准答案），只在大账套补录被水位按数量丢掉那段日期的退货时走到，必须报数"
  },
+ "variants": {
+  "receipt": ["receipt_this_year"],
+  "receipt_offsets": ["receipt_offsets_this_year"],
+  "sales_pos": ["sales_pos_stock"],
+  "stock_count": ["stock_count_costed"],
+  "stock_issue": ["stock_issue_costed"],
+  "stock_void": ["stock_void_costed"]
+ },
+ "variants_why": "同一类单里原插件挑不到的常见情形（当年发票、有成本的货、带库存明细），各有一个挑单脚本（scripts/express_regression_types/<变体>.py）。结果并进原来那一格，格子不加；少跑、跑红都算那一格不过；大账套上挑不到（跳过）也不过；回归语料上每个变体整套至少写成一本（D-261）",
  "corpora": {
   "small": "测试机2 _sw1203\\books（3 本）+ books_real（69EXP TEST / TEST2 / NLTTEST、70EXP test，真 Express CDX）",
   "b62": "测试机2 _sw1203\\books62 T* 100 本",

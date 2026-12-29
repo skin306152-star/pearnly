@@ -96,6 +96,10 @@ def record_regression(reg, results, suite, tree, summaries, expected_fail):
             continue
         allowed = expected_fail.get(name, 0)
         ok = got["fail"] <= allowed and got["ok"] >= 1 and (suite != "small" or got["skip"] == 0)
+        for variant in reg.get("variants", {}).get(name, []):   # 变体没跑、有红、整套一本都没写成，这一格都不过
+            found = counts.get(variant)
+            got = {**got, "variants": {**got.get("variants", {}), variant: found}}
+            ok = ok and bool(found) and found["fail"] == 0 and (found["ok"] >= 1 or suite != "b62")
         _put(results, f"{name}|{suite}", tree, ok, ",".join(str(p) for p in summaries), got)
 
 
@@ -113,18 +117,22 @@ def _tables(reads: dict) -> set:
 
 
 def record_drive(reg, results, suite, tree, paths, alias, first_only=False):
-    by_type = {}
+    by_type, ran = {}, set()
+    owner = {variant: name for name, names in reg.get("variants", {}).items() for variant in names}
     for row in _drive_rows(paths):
         if first_only and row.get("i") not in (0, None):
             continue
-        by_type.setdefault(alias.get(row["type"], row["type"]), []).append(row)
+        ran.add(row["type"])
+        by_type.setdefault(alias.get(row["type"], owner.get(row["type"], row["type"])), []).append(row)
     for name, rows in by_type.items():
         spec = reg["types"].get(name) or reg["entries"].get(name)
         if spec is None:
             continue
         limit = spec.get("seconds", reg["budget"]["seconds"])   # 只读入口按自己的请求租约
         declared = set(spec.get("tables", []))
-        problems = []
+        problems = [f"variant {variant} not run" for variant in reg.get("variants", {}).get(name, []) if variant not in ran]
+        if all(row["type"] in owner for row in rows):
+            problems.append("only variants were run")
         for row in rows:
             if row.get("state") == "skip":
                 problems.append(f"skip {row.get('why')}")
