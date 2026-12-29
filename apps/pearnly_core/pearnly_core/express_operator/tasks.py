@@ -20,7 +20,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
-from pearnly_core.express_operator import book_change, contracts, products, same_ticket
+from pearnly_core.express_operator import book_change, contracts, in_turn, products, same_ticket
 
 DOCTYPE = "Pearnly Express Operator Task"
 DOCUMENT = "Pearnly Express Operator Task Document"
@@ -598,6 +598,7 @@ def settle(name) -> dict:
         if not (sent or idle) and _written_by_person(name):  # 自己已经再交过几张（含交了仍在等电脑的）、撞上了重来的要做完：停过的得撤回来
             return view(_own(name))
         doc = _own(name, for_update=True)
+        in_turn.watch(doc.name, now_datetime())  # 锁住以后才点的停止，才是这一遍途中的
         _conclude(doc, sent, idle)
         _reclaim(doc, sent, idle)
         _reopen(doc)
@@ -1035,12 +1036,15 @@ def _hand_over(doc, rows, fresh, book, answers, again, by, more, sent, idle) -> 
         idle.update(_idle(results))
     doc.computer = computer_of(results.values()) or doc.computer  # 原来那台已够不到这本账时产品会改钉，跟着记
     _took(doc, rows, results, asks=by != WRITE)
+    missed = [row.doc_id for row in rows if _handing(row)]
+    if missed:  # 没轮到的留给后台接着交，这次给的答案与放行一起留着
+        hold(doc.name, missed, given, again, book)
     _keep(doc, rows, again, book)
     doc.stopping_at = None  # 又交出去了：先前那次停止到此为止（点停止时还排着的都已撤回，不会走到这里）
     if (later or any(row.state == "queued" for row in rows)) and doc.status in ("attention", "finished", "stopped"):
         doc.status, doc.finished_at = "queued", None
-    if later:
-        hand_on(doc.name, len(later))  # 放最后：交单途中会提交，早排的那趟会读到还没记下的样子
+    if later or missed:
+        hand_on(doc.name, len(later) + len(missed))  # 放最后：交单途中会提交，早排的那趟会读到还没记下的样子
 
 
 def _stop_for_book(doc, rows, answers=None, again=(), asked=()) -> None:
@@ -1112,7 +1116,7 @@ def _keep(doc, rows, again, book) -> None:
     marked = [doc_id for doc_id in waiting if doc_id in again]
     if marked:
         hold(doc.name, marked, None, marked, book)
-    release(doc.name, [row.doc_id for row in rows if row.doc_id not in set(marked)])
+    release(doc.name, [row.doc_id for row in rows if row.doc_id not in set(marked) and not _handing(row)])
 
 
 def _took(doc, rows, results, asks=True) -> None:
@@ -1123,8 +1127,8 @@ def _took(doc, rows, results, asks=True) -> None:
         row.docnum = ""  # 上一次留下的未存完单号不跟着这次的结果说，这次的由回执给
         if str(result.get("status") or "") in ("sent", "queued"):
             row.state, row.reason = "queued", ""
-        elif str(result.get("status") or "") == WAITING_FOR_CC:
-            row.state, row.reason = "queued", WAITING_FOR_CC
+        elif str(result.get("status") or "") in (WAITING_FOR_CC, HANDING_IN):  # 后者：同一家公司别处正在交，这张没轮到（`in_turn`）
+            row.state, row.reason = "queued", str(result["status"])
         elif str(result.get("status") or "") == WRITTEN and asks and doc.get("entered_choices") not in (None, ""):
             row.state, row.reason = "not_done", same_ticket.ASK
         elif str(result.get("status") or "") == WRITTEN:
@@ -1207,6 +1211,9 @@ def hand_next(name) -> None:
         left = 0
         for _part in range(HAND_MAX // HAND_STEP):
             frappe.db.commit()  # 结束读快照：读到上一趟刚写的、用户刚点的停止
+            if _written_by_person(name):
+                return  # 有人正在答这个任务的题：再存任务会让他反复撞上（D-245）。他那边存完补一趟收尾，由收尾接着排
+            in_turn.watch(name, now_datetime())
             doc = _own(name)  # loop-query: 每交一批重读一次，读到刚点的停止
             queued = [row.doc_id for row in doc.get("documents") or [] if _handing(row)]
             gone = _taken_over(doc, queued)  # loop-query: 同上
@@ -1224,8 +1231,10 @@ def hand_next(name) -> None:
                     return
             with guided.within(doc.session_id or ""), ledger.held(name, pin):
                 results = _hand_part(doc, batch, held, len(doc.get("documents") or []) - len(queued))  # loop-query: 每次几张，交一次记一次
-            left = _current(lambda: _handed_batch(name, set(batch), results, held))  # loop-query: 同上
+            before, left = len(left), _current(lambda: _handed_batch(name, set(batch), results, held))  # loop-query: 同上
             frappe.db.commit()
+            if left >= before:
+                return  # 一张都没轮到（同一家公司别处正在交）：不占着后台干等，下一分钟再来（:func:`sweep`）
         if left:
             hand_on(name, left)
             frappe.db.commit()
@@ -1364,8 +1373,11 @@ def stopped_since(doc, passed) -> bool:
     停过的：已交出去的撤回来、照已停止记（电脑正在录的把停止交给它，同 :func:`_reclaim`），这次不再交，回真；调用方收尾并存。"""
     if passed is None:
         return False
-    if "at" not in passed:
+    first = "at" not in passed
+    if first:
         passed.update(at=now_datetime(), sent=set(), idle=set())
+    in_turn.watch(doc.name, passed["at"])
+    if first:
         return False
     if not doc.get("stopping_at") or _moment(doc.stopping_at) < _moment(passed["at"]):
         return False

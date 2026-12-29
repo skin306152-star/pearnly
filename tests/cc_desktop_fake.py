@@ -71,7 +71,7 @@ class Turn:
     def __init__(self, *_key, **_how):
         pass
 
-    def acquire(self):
+    def acquire(self, blocking=True):
         return True
 
     def release(self):

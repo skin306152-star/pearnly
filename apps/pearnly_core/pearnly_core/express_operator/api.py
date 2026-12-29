@@ -19,7 +19,7 @@ from frappe import _
 
 from pearnly_core import site_time
 from pearnly_core.execution.errors import Deferred
-from pearnly_core.express_operator import book_change, isolate, limits, listed, products, same_ticket, shapes, tasks, uploads
+from pearnly_core.express_operator import book_change, in_turn, isolate, limits, listed, products, same_ticket, shapes, tasks, uploads
 from pearnly_core.originals import local_file, upload_limits
 from pearnly_core.originals.rules import UPLOAD_MAX_BYTES
 
@@ -507,12 +507,17 @@ def _start(company, doc_ids, computer, start_at, answers, task, groups, again, a
         # 还没交、或上一遍交到一半撞冲突时已经点了停止：不再交；上一遍交上的由 `tasks.attach` 一起撤
         results = admitted["results"] = [{"doc_id": doc_id, "status": "queued"} for doc_id in now]
     if results is None:
+        if task:
+            in_turn.watch(task, admitted["since"])
         results = products.submit(company, now, batch, str(computer or ""), answers)
         if resumed:
             # 上一次交到一半撞上冲突：已有一件的就是那一次交进去的，照「已交」记，不记成没录成
             results = [{**item, "status": "queued"} if item.get("status") in tasks.ALREADY else item for item in results]
         frappe.db.commit()  # 交单到此落定：下面记任务撞冲突重来时只重记任务，不再交一次
         admitted["results"] = results
+    missed = [str(item.get("doc_id")) for item in results if item.get("status") == tasks.HANDING_IN]  # 同一家公司别处正在交，没轮到（`in_turn`）
+    if missed:
+        tasks.hold(str(task), missed, answers, batch["again"], admitted["book"])
     # 产品入队时钉的那台（:func:`products.submit` 的回执带 ``computer``）：记在任务上，之后重交、作答仍交回它（12-22）
     computer = tasks.computer_of(results) or str(computer or "")
     results = [*results, *({"doc_id": doc_id, "status": tasks.HANDING_IN, "reason": ""} for doc_id in later)]
@@ -527,8 +532,8 @@ def _start(company, doc_ids, computer, start_at, answers, task, groups, again, a
             left += rest
             if not results:
                 return {"batch": batch["id"], "results": [], "status": NOTHING_HANDED_IN, "skipped": left}
-        elif later:
-            tasks.hand_on(str(task), len(later))
+        elif later or missed:
+            tasks.hand_on(str(task), len(later) + len(missed))
     return {"batch": batch["id"], "results": results, **({"skipped": left} if left else {})}
 
 

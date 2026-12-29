@@ -74,7 +74,7 @@ def frappe_stub(calls):
               commit=lambda: calls.append(("commit",)), savepoint=lambda name: calls.append(("savepoint", name)),
               get_value=lambda *a, **k: "ABC Co"),
         # 交单按公司排队的锁（`express_operator.in_turn`）
-        cache=ns(lock=lambda *a, **k: ns(acquire=lambda: True, release=lambda: None)))
+        cache=ns(lock=lambda *a, **k: ns(acquire=lambda blocking=True: True, release=lambda: None)))
     return module
 
 
