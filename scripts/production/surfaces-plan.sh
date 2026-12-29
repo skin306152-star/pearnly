@@ -81,9 +81,15 @@ PY
   summary=$(sed -n 's/^SUMMARY //p' "$work/out" | tail -1)
   if [[ -z "$summary" ]] && grep -q "No module named pearnly_core.line_surfaces" "$work/out"; then
     # 这份镜像还没有菜单同步（本功能上线前的镜像，或重部署更早的标记）：没有可比的，不算没跑成
-    printf 'PLAN-SKIP %s: this image has no pearnly_core.line_surfaces yet\n' "$product"
-  # SUMMARY 要读得懂、且明说没有失败才算跑成：读不懂时 python 也是非零退出，以前就当成「没有失败」放过去了
-  elif [[ -z "$summary" || $rc -gt 1 ]] || ! python3 -c 'import json,sys; sys.exit(1 if json.loads(sys.argv[1])["failed"] else 0)' "$summary"; then
+    # 正式部署（deploy-run.sh）用的是带着这份脚本的镜像，必须有：没有就是丢了模块，激活后才发现就晚了
+    if [[ -n "${PEARNLY_PLAN_REQUIRED:-}" ]]; then
+      printf 'PLAN-FAILED %s: this image has no pearnly_core.line_surfaces\n' "$product"; status=1
+    else
+      printf 'PLAN-SKIP %s: this image has no pearnly_core.line_surfaces yet\n' "$product"
+    fi
+  # SUMMARY 要读得懂、且明说没有失败才算跑成：读不懂时 python 也是非零退出，以前就当成「没有失败」放过去了。
+  # 走标准输入：Linux 单个命令行参数最多 128 KB，菜单改得多时 SUMMARY 会超
+  elif [[ -z "$summary" || $rc -gt 1 ]] || ! python3 -c 'import json,sys; sys.exit(1 if json.loads(sys.stdin.read())["failed"] else 0)' <<< "$summary"; then
     tail -15 "$work/out" | sed 's/^/    /'
     printf 'PLAN-FAILED %s: preview exited %s\n' "$product" "$rc"; status=1
   fi

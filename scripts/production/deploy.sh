@@ -235,7 +235,7 @@ tooling_check() {
   local tmp
   tmp=$(mktemp -d)
   if git -C "$REPO" archive "$sha" infrastructure/production infrastructure/keycloak/themes scripts/production scripts/impact \
-      scripts/check-product-map.py 2>/dev/null | tar -x -C "$tmp" 2>/dev/null &&
+      scripts/check-product-map.py | tar -x -C "$tmp" &&
       grep -q -- '--manifest' "$tmp/scripts/production/check-deploy-image.py" 2>/dev/null &&
       python3 "$tmp/scripts/check-product-map.py" --export "$tmp/scripts/production/product-map.json" >/dev/null &&
       python3 "$tmp/scripts/production/check-deploy-image.py" --describe "$tmp" > "$tmp/manifest.json"; then
@@ -290,11 +290,14 @@ surfaces_preview() {  # surfaces_preview <镜像>：演练用，一次 SSH，生
 not_yet() {  # not_yet <路径>
   local found before
   found=$(git -C "$REPO" ls-tree --name-only "$sha" -- "$1") &&
-    before=$(git -C "$REPO" log -1 --format=%h "$sha" -- "$1") ||
+    before=$(git -C "$REPO" log --full-history -1 --format=%h "$sha" -- "$1") ||
     stop "读不出提交 $short 里有没有 $1" "生产没动" "本机仓库问题；恢复后重跑"
   [[ -z "$found" ]] || return 1
+  # 历史不全的仓库查不出「以前有过」
+  [[ -n "$before" || "$(git -C "$REPO" rev-parse --is-shallow-repository)" != true ]] ||
+    stop "提交 $short 里没有 $1，这份仓库历史不全，分不清是还没有还是被删了" "生产没动" "git fetch --unshallow 后重跑"
   [[ -z "$before" ]] ||
-    stop "提交 $short 里没有 $1，但它以前有（$before 删掉或改了名）" "生产没动" "部署前这一项核对会漏掉：把文件恢复，或在 scripts/production/deploy.sh 里改成新的路径"
+    stop "提交 $short 里没有 $1，但它以前有（最后一次动它的是 ${before}）" "生产没动" "部署前这一项核对会漏掉：把文件恢复，或在 scripts/production/deploy.sh 里改成新的路径"
 }
 
 # 从要部署的提交里取一组核对脚本：0 取齐了；1 这个提交还没有这项检查（主脚本不在，更早的标记）。

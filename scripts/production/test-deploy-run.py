@@ -53,7 +53,7 @@ class Runner(unittest.TestCase):
                     f'echo "done {name}"\n' + (f'exit {prune_exit}\n' if name.startswith('prune') else ''))
             # 新镜像预览本身另在生产机上跑（surfaces-plan.sh）；这里只看它在激活前、拿到新镜像、没跑成就停
             (deploy / 'scripts/production/surfaces-plan.sh').write_text(
-                f'echo "surfaces-plan.sh $*" >> "{trace}"\n'
+                f'echo "surfaces-plan.sh $*" >> "{trace}"\n[ -n "$PEARNLY_PLAN_REQUIRED" ] || exit 1\n'
                 f'[ {plan_exit} = 0 ] || {{ echo "PLAN-FAILED cowork: preview exited 2"; exit 1; }}\n'
                 'echo "SUMMARY {}"\n')
             (deploy / 'scripts/production/check-deploy-image.py').write_text(
@@ -483,9 +483,10 @@ case "$url" in {''.join(f'{u}) printf {c} ;; ' for u, c in codes.items())}*assis
 class SurfacesPlan(unittest.TestCase):
     """激活前用新镜像做的预览（surfaces-plan.sh）：哪一步读不出、结果读不懂，都算没跑成。"""
 
-    def run_plan(self, broken='', summary='{"product": "dms", "failed": {}}', noise='', rc=0):
+    def run_plan(self, broken='', summary='{"product": "dms", "failed": {}}', noise='', rc=0, required=False):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
+            (root / 'summary').write_text(f'SUMMARY {summary}\n' if summary else '')
             stub(root / 'timeout', 'shift; exec "$@"\n')
             stub(root / 'chown', 'exit 0\n')
             stub(root / 'docker', f'''echo "$*" >> "{root}/trace"
@@ -496,11 +497,12 @@ case "$*" in
   *HostConfig.Dns*) [ "{broken}" != dns ] || exit 1; echo "--dns 1.1.1.1 " ;;
   *Config.Env*) [ "{broken}" != environment ] || exit 1; echo A=1; echo ;;
   run*) cp "$(printf '%s' "$*" | sed 's/.* -v \\([^ ]*common.json\\):.*/\\1/')" "{root}/conf"
-        printf '%s\\n' {json.dumps(noise)}; [ -z '{summary}' ] || echo 'SUMMARY {summary}'; exit {rc} ;;
+        printf '%s\\n' {json.dumps(noise)}; cat "{root}/summary"; exit {rc} ;;
 esac
 ''')
             result = subprocess.run(['bash', str(HERE / 'surfaces-plan.sh'), IMAGE], text=True, capture_output=True, timeout=30,
-                                    env=dict(os.environ, PATH=f'{root}{os.pathsep}{os.environ["PATH"]}', PEARNLY_PLAN_PRODUCTS='dms'))
+                                    env=dict(os.environ, PATH=f'{root}{os.pathsep}{os.environ["PATH"]}', PEARNLY_PLAN_PRODUCTS='dms',
+                                             PEARNLY_PLAN_REQUIRED='1' if required else ''))
             result.runs = [l for l in (root / 'trace').read_text().splitlines() if l.startswith('run ')]
             result.conf = (root / 'conf').read_text() if (root / 'conf').exists() else ''
             return result
@@ -513,6 +515,15 @@ esac
         old = self.run_plan(summary='', noise='No module named pearnly_core.line_surfaces', rc=1)   # 更早的镜像：没有可比的
         self.assertEqual(old.returncode, 0, old.stdout + old.stderr)
         self.assertIn('PLAN-SKIP dms', old.stdout)
+        lost = self.run_plan(summary='', noise='No module named pearnly_core.line_surfaces', rc=1, required=True)   # 正式部署：丢了模块
+        self.assertEqual(lost.returncode, 1)
+        self.assertIn('PLAN-FAILED dms: this image has no pearnly_core.line_surfaces', lost.stdout)
+
+    def test_a_long_summary_is_read_whole(self):
+        # Linux 单个命令行参数最多 128 KB（Mac 没有这个上限，这条在 Linux 上才拦得住退回去的写法）
+        for failed, code in (({}, 0), ({'x': 'y'}, 1)):
+            result = self.run_plan(summary=json.dumps({'changes': 'a' * 200_000, 'failed': failed}))
+            self.assertEqual(result.returncode, code, result.stderr[:500])
 
     def test_what_cannot_be_read_fails_the_preview(self):
         for broken in ('config', 'network', 'dns', 'environment'):
@@ -537,7 +548,7 @@ class Driver(unittest.TestCase):
                    busy_server=False, attach_failures=0, flows=FLOWS_OK, base_flows='', changed='', on_main=True,
                    with_map=False, tooling=None, config_rc=0, liff_rc=0, dump=True, manual='', external=False, external_rc=0,
                    external_facts=True, live=(f'{IMAGE} {OLD}',) * 3, plan_rc=0, archive_broken='', archive_lacks='', flows_unread='', started='STARTED 4242', manifest_lost=False, docker_rc=0,
-                   removed='', tree_unread=False):
+                   removed='', tree_unread=False, shallow=False):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             repo, bin_dir = root / 'repo', root / 'bin'
@@ -579,13 +590,14 @@ class Driver(unittest.TestCase):
 case "$*" in
   *" ls-tree "*) {'exit 128' if tree_unread else ':'}; case "$*" in {listed}) echo found ;; esac ;;
   {broken}
-  *" log -1 "*) case "$*" in *{removed or 'nothing'}*) echo c0ffee1 ;; esac ;;
+  *" log --full-history -1 "*) case "$*" in *{removed or 'nothing'}*) echo c0ffee1 ;; esac ;;
   *"--is-ancestor"*) {'exit 0' if on_main else 'exit 1'} ;;
   *"tag -l"*) echo {TAG} ;;
   *"tag -a"*) printf '%s' "$*" | sed 's/.* tag -a \\([^ ]*\\).*/\\1/' > "{root}/made-tag" ;;
   *"--verify refs/tags/"*)
     want=$(printf '%s' "$*" | sed 's|.*refs/tags/||; s|\\^{{commit}}||')
     if [ "$want" = {TAG} ] || [ "$want" = "$(cat "{root}/made-tag" 2>/dev/null)" ]; then echo {SHA}; else exit 1; fi ;;
+  *--is-shallow-repository*) echo {str(shallow).lower()} ;;
   *rev-parse*) echo {SHA} ;;
   *rev-list*) {f'echo {BASE}' if base_flows else ':'} ;;
   *"diff --name-only"*) printf '%s\n' {changed!r} ;;
@@ -805,12 +817,39 @@ esac
             with self.subTest(args=args, removed=removed):
                 result, calls = self.run_driver(*args, with_map=True, external=True, removed=removed)
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertIn('但它以前有（c0ffee1', result.stderr)
+                self.assertIn('但它以前有（最后一次动它的是 c0ffee1）', result.stderr)
                 self.assertFalse([c for c in self.kinds(calls) if c.startswith('dispatch') or c == 'ssh start'])
+        result, calls = self.run_driver(shallow=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('历史不全', result.stderr)
+        self.assertEqual(self.kinds(calls), [])
         result, calls = self.run_driver(with_map=True, tree_unread=True)
         self.assertEqual(result.returncode, 1)
         self.assertIn('读不出提交', result.stderr)
         self.assertEqual(self.kinds(calls), [])
+
+    def test_a_file_lost_in_a_merge_is_found_in_the_real_history(self):
+        # 真 git：从旧处分出的分支合并时丢了文件，不带 --full-history 查不到它以前有过
+        with tempfile.TemporaryDirectory() as folder:
+            git = lambda *a: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'core.hooksPath=/dev/null', '-C', folder, *a],
+                                            text=True, capture_output=True, check=True).stdout.strip()
+            git('init', '-q', '-b', 'main')
+            git('commit', '-q', '--allow-empty', '-m', 'start')
+            start = git('rev-parse', 'HEAD')
+            (Path(folder) / 'check.py').write_text('x')
+            git('add', '.'); git('commit', '-q', '-m', 'add')
+            added = git('rev-parse', 'HEAD')
+            git('checkout', '-q', '-b', 'side', start)
+            git('commit', '-q', '--allow-empty', '-m', 'side')
+            git('merge', '-q', '--no-commit', '--no-ff', 'main'); git('rm', '-qf', 'check.py'); git('commit', '-q', '-m', 'merge')
+            body = re.search(r'^not_yet\(\) \{.*?^\}', DRIVER.read_text(), re.S | re.M).group(0)
+            ask = lambda sha: subprocess.run(['bash', '-c', 'set -euo pipefail; stop() { echo "$1"; exit 9; }\n' + body
+                                              + '\nREPO=$1 sha=$2 short=$2; if not_yet check.py; then echo older; else echo has; fi', '-', folder, sha],
+                                             text=True, capture_output=True)
+            self.assertEqual((ask(start).stdout, ask(added).stdout), ('older\n', 'has\n'))
+            lost = ask(git('rev-parse', 'HEAD'))
+            self.assertEqual(lost.returncode, 9, lost.stdout + lost.stderr)
+            self.assertIn('但它以前有', lost.stdout)
 
     def test_a_flow_result_that_cannot_be_read_is_not_taken_for_none(self):
         # 读不到本提交（或中间那个提交）的结果时沿用更早的全套，会把「没通过」放过去

@@ -21,7 +21,12 @@ done
 named=$(grep -oE "$REPO@sha256:[0-9a-f]{64}" <<< "$records"; [[ $# -eq 0 ]] || printf '%s\n' "$@")
 used=$(docker ps -aq | xargs -r docker inspect -f '{{.Image}}') || exit 1
 kept=$newest$'\n'$used
-for image in $named; do kept+=$'\n'$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null); done
+# 点名要留的在这台机器上却读不出编号：不能当成「没有这份」，漏留了它就会被删（退回要用的可能就是它）
+here=$(docker image ls --digests --format '{{.Repository}}@{{.Digest}}' "$REPO") || exit 1
+for image in $named; do
+  if id=$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null) && [[ -n "$id" ]]; then kept+=$'\n'$id
+  elif grep -qxF "$image" <<< "$here"; then echo "  cannot read $image; nothing was removed" >&2; exit 1; fi
+done
 
 removed=0 failed=0
 for id in $ids; do

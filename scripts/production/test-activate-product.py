@@ -676,6 +676,12 @@ elif 'ps' in args:
     def mode_calls(trace, state):
         return [row['args'][-1].split(f' - {state} ')[1].split() for row in trace if f'python - {state} ' in row['args'][-1]]
 
+    def test_every_product_service_of_compose_is_started_by_the_activation(self):
+        # 回读按 compose 里的名单要求每个服务都在跑（deploy-readback.sh）：激活不起的服务写进 compose 会让回读报问题
+        compose = (SOURCE.parents[2] / 'infrastructure/production/compose.yml').read_text()
+        named = re.findall(r'^  ((?:erp|cowork|dms)-[a-z-]+):$', compose, re.M)
+        self.assertEqual(sorted(named), sorted(s for p in ('erp', 'cowork', 'dms') for s in activated_services(p)))
+
     def test_every_site_is_closed_before_anything_stops_and_reopened_after_the_new_version_is_up(self):
         # D-251：`--site all` 只关排第一的站点，别的站在停网页之前一直开着
         for product in ('erp', 'cowork', 'dms'):

@@ -145,7 +145,7 @@ python3 "$ROOT/scripts/production/check-tenant-config.py" --map "$ROOT/scripts/p
 # 只发 LINE GET、不写库不发布、缓存与线上隔开（surfaces-plan.sh 文件头）。没跑成 → 部署失败，此时线上没动。
 step=plan; set_status "running $step"
 log "LINE surfaces preview with the new image (read-only one-off containers)"
-bash "$ROOT/scripts/production/surfaces-plan.sh" "$image" || fail "LINE surfaces preview did not run (PLAN-FAILED lines above); production is unchanged"
+PEARNLY_PLAN_REQUIRED=1 bash "$ROOT/scripts/production/surfaces-plan.sh" "$image" || fail "LINE surfaces preview did not run (PLAN-FAILED lines above); production is unchanged"
 fi
 
 wait_mem() {
