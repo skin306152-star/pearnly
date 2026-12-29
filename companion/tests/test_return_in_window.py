@@ -1,16 +1,21 @@
 # -*- coding: utf-8 -*-
-"""客户退货落在重算窗口里（平均成本）：退回的货值跟着原销货的新成本走。照真机第 7 组的数直写——进 10 × 100（12-01）、销货 3
+"""客户退货落在重算窗口里：退回的货值跟着原销货的新成本走。照真机第 7 组的数直写——进 10 × 100（12-01）、销货 3
 （12-05）、客户退回 1（12-06）、调减 1（12-07），再补录进 10 × 400（12-03）——样本 ``g7/r1``：销货 300 → 750，退回的那 1 个
 100 → 250（凭证借存货 / 贷销货成本同改），调减 100 → 250，写前栏逐行与样本相同。
 
 样本里还有一张退供应商（GR，12-08）：直写没有这种单，用例里不写它，所以只逐行比到 12-07，不整本比。"""
 from __future__ import annotations
 
+import os
+import random
+import shutil
 from decimal import Decimal
+
+import pytest
 
 from account_rules_fixture import glacc, seed
 from companion import stock_recost
-from test_cost_recalc_samples import CODE, IN, SAMPLES, _do, _entry, _line, _open_book, _rows, _write, acct, book   # noqa: F401
+from test_cost_recalc_samples import CODE, IN, OUT, SAMPLES, SELL, _do, _entry, _line, _open_book, _rows, _write, acct, book   # noqa: F401
 from test_dbf_refund import CASH, OUTPUT_VAT, REFUND_ACC, _refund
 from test_stock_location import COGS_ACC, INVENTORY_ACC, _item, _sale, _sell
 
@@ -61,13 +66,130 @@ def test_a_customer_return_inside_the_window_follows_the_new_cost_of_its_sale_li
     assert sorted(doc[0] for doc in res.notes[stock_recost.NOTE_DONE]["docs"]) == sorted([sale.docnum, back.docnum, less.docnum])
 
 
-def test_a_first_in_first_out_return_inside_the_window_has_no_sample_and_is_left_alone(book):   # noqa: F811
-    sale, back, _less = _written(book, "F")
-    before = _cost(book, back.docnum)
-    res = _do(book, IN, "691130", 10, 4000)
-    if stock_recost.NOTE_DONE in (res.notes or {}):
-        assert back.docnum not in [doc[0] for doc in res.notes[stock_recost.NOTE_DONE]["docs"]]
-    assert _cost(book, back.docnum)[:2] == before[:2]
+def _stock_lines(book, docnum):   # noqa: F811
+    return sorted((str(r["SEQIT"]).strip(), str(r["ACCNUM"]).strip(), str(r["TRNTYP"]).strip(), float(r["AMOUNT"]))
+                  for r in _rows(book, "GLJNLIT", VOUCHER=docnum) if str(r["SEQIT"]).strip() in ("8", "9"))
+
+
+def _sold(book, day, qty):   # noqa: F811
+    res = _sell(book, _sale([_item(CODE, qty, 500.0 * qty, "stock_sale")], docdate=day, ref_no=f"HS{day}", doctype="HS"))
+    assert res.ok, res.error
+    return res
+
+
+def _back(book, sale, day, sold, qty=1):   # noqa: F811
+    res = _sell(book, _refund(str(qty), f"{535 * qty}.00", f"{500 * qty}.00", f"{35 * qty}.00", against=sale.docnum, against_total=f"{535 * sold}.00",
+                              code=CODE, docdate_be=day, vat_period_be="691201",
+                              customer={"code": "C001", "name": "ร้านป้าแดง", "tax_id": "", "prename": "", "customer_new": False}))
+    assert res.ok, res.error
+    return res
+
+
+@pytest.mark.parametrize("by_place", [False, True], ids=["不分仓", "分仓"])
+def test_a_first_in_first_out_return_follows_its_sale_as_express_recalculated_it(book, by_place):   # noqa: F811
+    """先进先出：Express 重算过的测试账套里，销货 2 个从 500 变 305.50（155.50 + 150），退回的那 1 个从 250 变 152.75，退货凭证的成本两行同改。
+    这里照它的批（150、155.50、150…）写：补录一张 2 个的销货，它取走 150 + 155.50，后面那张变 300，退回的变 150；作废前的数即样本的数。"""
+    _open_book(book, "F", by_place)
+    glacc(book, (CASH, "เงินสด"), (REFUND_ACC, "รับคืน/ลดหนี้"), (OUTPUT_VAT, "ภาษีขาย"))
+    seed(book, "ISRUN", [{"DOCTYP": "SR", "PREFIX": "SR", "DOCNUM": "0000000", "JNLTYP": "03"}])
+    for day, qty, amount in (("691201", 1, 150), ("691202", 1, 155.5), ("691203", 5, 750)):
+        _do(book, IN, day, qty, amount)
+    _sold(book, "691204", 1)
+    sale = _sold(book, "691208", 2)
+    back = _back(book, sale, "691209", 2)
+    assert (_cost(book, sale.docnum)[:2], _cost(book, back.docnum)[:2]) == ((305.5, 152.75), (152.75, 152.75))
+    assert _stock_lines(book, back.docnum) == [("8", INVENTORY_ACC, "0", 152.75), ("9", COGS_ACC, "1", 152.75)]
+    late = _sold(book, "691206", 2)
+    assert stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
+    assert (_cost(book, late.docnum)[0], _cost(book, sale.docnum)[:2], _cost(book, back.docnum)[:2]) == (305.5, (300.0, 150.0), (150.0, 150.0))
+    row = _rows(book, "STCRD", DOCNUM=back.docnum)[0]
+    assert (row["LOTBAL"], row["LOTVAL"], row["LUNITPR"], row["TRNVAL"]) == (1.0, 150.0, 150.0, 535.0)
+    assert _stock_lines(book, back.docnum) == [("8", INVENTORY_ACC, "0", 150.0), ("9", COGS_ACC, "1", 150.0)]
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (3.0, 450.0)   # 剩 2 个 150，加退回的 1 个 150
+
+
+def test_a_first_in_first_out_return_that_was_sold_again_carries_its_new_cost_on(book):   # noqa: F811
+    """退回的那一批后来又卖掉：它改了价，取它的那张也跟着改（从账上读来的后续批里它还是旧货值）。"""
+    _open_book(book, "F", False)
+    glacc(book, (CASH, "เงินสด"), (REFUND_ACC, "รับคืน/ลดหนี้"), (OUTPUT_VAT, "ภาษีขาย"))
+    seed(book, "ISRUN", [{"DOCTYP": "SR", "PREFIX": "SR", "DOCNUM": "0000000", "JNLTYP": "03"}])
+    for day, qty, amount in (("691201", 2, 200), ("691202", 3, 900)):
+        _do(book, IN, day, qty, amount)
+    sale = _sold(book, "691205", 1)
+    back = _back(book, sale, "691206", 1)
+    last = _sold(book, "691210", 5)     # 100 + 3 × 300 + 退回的 100
+    assert (_cost(book, back.docnum)[0], _cost(book, last.docnum)[0]) == (100.0, 1100.0)
+    late = _write(book, _entry("OU", [_line(CODE, 1)], docdate_be="691203"))
+    assert late.ok and stock_recost.NOTE_LEFT not in (late.notes or {}), late.notes
+    # 12-03 先出走一个 100：12-05 那张仍取剩下的 100，不变；最后一张少了一个 100
+    assert (_cost(book, sale.docnum)[0], _cost(book, back.docnum)[0]) == (100.0, 100.0)
+    again = _write(book, _entry("OU", [_line(CODE, 1)], docdate_be="691204"))
+    assert again.ok and stock_recost.NOTE_LEFT not in (again.notes or {}), again.notes
+    assert (_cost(book, sale.docnum)[0], _cost(book, back.docnum)[0], _cost(book, last.docnum)[0]) == (300.0, 300.0, 900.0)   # 只剩 2 个 300 加退回的 300
+
+
+def _random_documents(rng):
+    """每天一张：进、销、退（退前面某张销货的一部分），都够卖；另挑几张销货、领用当补录。"""
+    docs, held, sold = [("691101", IN, 6, 600), ("691102", IN, 7, 1085)], 13, []
+    late = sorted(rng.sample(range(3, 27), 3))
+    for day in range(1, 28):
+        name = f"6912{day:02d}"
+        if day in late:
+            docs.append((name, rng.choice([SELL, OUT]), rng.randint(1, 2), "late"))
+            continue
+        kind = rng.choice([IN, SELL, SELL, "back"])
+        if kind == IN:
+            qty = rng.randint(1, 6)
+            docs.append((name, IN, qty, qty * rng.choice([90, 100, 155.5, 210])))
+            held += qty
+        elif kind == SELL and held > 9:
+            qty = rng.randint(1, 3)
+            docs.append((name, SELL, qty, 0))
+            held -= qty
+            sold.append((name, qty))
+        elif kind == "back" and sold:
+            of, qty = sold.pop(rng.randrange(len(sold)))
+            back = rng.randint(1, qty)
+            docs.append((name, "back", back, (of, qty)))
+            held += back
+    return docs
+
+
+def _keyed(book, docs):   # noqa: F811
+    made, notes = {}, []
+    for day, kind, qty, more in docs:
+        if kind == "back":
+            made[day] = _back(book, made[more[0]], day, more[1], qty)
+        else:
+            made[day] = _sold(book, day, qty) if kind == SELL else _do(book, kind, day, qty, more if kind == IN else 0)
+        notes += (made[day].notes or {}).get(stock_recost.NOTE_LEFT, [])
+    rows = {f"{r['DOCDAT']:%m%d}": (r["XTRNQTY"], round(abs(r["XTRNVAL"]), 2), r["MREMBAL"], round(r["MREMVAL"], 2), round(r["LOTVAL"] or 0, 2))
+            for r in _rows(book, "STCRD", STKCOD=CODE)}
+    stock = {day: round(sum(float(r["AMOUNT"]) * (1 if str(r["TRNTYP"]).strip() == "0" else -1) for r in _rows(book, "GLJNLIT", VOUCHER=one.docnum)
+                            if str(r["ACCNUM"]).strip() == INVENTORY_ACC), 2) for day, one in made.items()}
+    master = _rows(book, "STMAS", STKCOD=CODE)[0]
+    return rows, stock, (master["TOTBAL"], round(master["TOTVAL"], 2), master["MREMBAL"], round(master["MREMVAL"], 2)), notes
+
+
+@pytest.mark.parametrize("method", ["A", "F"], ids=["avg", "fifo"])
+@pytest.mark.parametrize("seed_no", range(int(os.environ.get("CHAIN_SEEDS") or 4)))
+def test_books_with_returns_and_late_documents_equal_books_keyed_in_order(book, method, seed_no, tmp_path):   # noqa: F811
+    _open_book(book, method, seed_no % 2 == 1)
+    glacc(book, (CASH, "เงินสด"), (REFUND_ACC, "รับคืน/ลดหนี้"), (OUTPUT_VAT, "ภาษีขาย"))
+    seed(book, "ISRUN", [{"DOCTYP": "SR", "PREFIX": "SR", "DOCNUM": "0000000", "JNLTYP": "03"}])
+    fresh = tmp_path / "in-order" / book.name
+    shutil.copytree(book, fresh)
+    docs = _random_documents(random.Random(4100 + seed_no))
+    rows, stock, master, notes = _keyed(book, [doc for doc in docs if doc[3] != "late"] + [doc for doc in docs if doc[3] == "late"])
+    want_rows, want_stock, want_master, _none = _keyed(fresh, docs)
+    if notes:   # 有提示的：单照写、旧单不动，不比（平均成本退货后的除不尽等）
+        print("CASE left", method, [one["why"] for one in notes])
+        return
+    print("CASE same", method)
+    differ = [(day, rows[day], want_rows[day]) for day in want_rows if any(abs(a - b) > 0.011 for a, b in zip(rows[day], want_rows[day]))]
+    assert (differ, {day: value for day, value in stock.items() if abs(value - want_stock[day]) > 0.011}) == ([], {})
+    assert all(abs(a - b) <= 0.03 for a, b in zip(master, want_master)), (master, want_master)
 
 
 def test_voiding_the_late_increase_puts_the_return_back_at_its_old_cost(book):   # noqa: F811
@@ -116,7 +238,6 @@ def test_a_return_is_left_as_it_is_when_the_cost_of_its_sale_does_not_change():
 def test_a_return_whose_cost_was_changed_by_hand_stops_the_replay_when_its_sale_changes():
     """保险：账上的退货成本（人改成 80）本来就不等于「账上原销货单价 100 × 1」，原销货的成本又要变（链 20 个 5,000，3 个成了 750）：
     不知道退货该跟到哪个数，这条链不重走、照旧提示。没被改过的（100）照常跟到 250。"""
-    import pytest
     with pytest.raises(stock_recost.Left) as left:
         _walked(_two_rows(80.0), 20, 5000)
     assert left.value.why == stock_recost.WHY_KIND
