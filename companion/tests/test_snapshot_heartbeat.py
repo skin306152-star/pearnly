@@ -385,6 +385,16 @@ def test_a_server_switched_off_every_night_does_not_bring_the_wait_back(monkeypa
     assert _beats(monkeypatch, state, [None, {"roots_read": [], "unread_roots": [A]}, {"roots_read": [A], **stuck}])[0] == [[A]] * 3
 
 
+def test_books_that_were_not_given_are_not_new_ones(monkeypatch):
+    """独立审查第二轮：位置只选了 A 里的一本，同根另一本每遍都读到、从不上报；另有服务器一直关着：只等第一次。"""
+    monkeypatch.setattr(worker, "places_scope", lambda cfg, rows: [row for row in rows if row["path"] == A + r"\TEST"])
+    other, state = {**_old(A)[0], "path": A + r"\OTHER"}, {"reported_account_sets": _old(A)}
+    whole = lambda: {"account_sets": [*_old(A), other], "scanned_roots": [A], "unread_roots": [C]}  # noqa: E731
+    assert _beats(monkeypatch, state, [whole()])[0] == [None]
+    state["sets_short_at"] -= worker._SHORT_WAIT_S + 1
+    assert _beats(monkeypatch, state, [None, whole(), whole()])[0] == [[A]] * 3
+
+
 def test_a_new_request_starts_its_own_clock(monkeypatch):
     refresh, state = worker.projection_refresh, {}
     refresh.remember(state, {"request_id": "R1"})
