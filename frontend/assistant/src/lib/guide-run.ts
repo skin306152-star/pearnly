@@ -447,13 +447,16 @@ export const isRefused = (view: Pick<GuideView, "refused">, key: string) => !!vi
 export const OPEN_RUN: ReadonlySet<string> = new Set(["asking", "reviewing"]);
 /** 放了这么久没人动服务端就判失效（同服务端 `guide/run.py` 的 IDLE_MINUTES）：事件里的状态不会因此变，页面按这个算「还开着」。 */
 export const GUIDE_IDLE_MS = 120 * 60 * 1000;
-/** 点了确定、正在办（``confirmed``）的最多算这么久：办的进程中途没了，状态会一直停在这里，不能一直挡着别的卡（同代录交单标记的时限）。 */
+/** 点了确定、正在办（``confirmed``）的最多算这么久：办的进程中途没了，状态会一直停在这里，不能一直挡着旧开始卡（同代录交单标记的时限）。 */
 export const GUIDE_WORKING_MS = 10 * 60 * 1000;
 
-/** 这次引导此刻还占不占着「等人答的那一张」：出题 / 复核着，或点了确定正在办。正在办的也算：代录交单要几秒到几十秒，这期间任务还在准备中，
- *  旧的开始卡会趁空冒出来、列整家公司的待录单，还能点（12-29 D-240）。``at``：用户最后一次动它的时刻（毫秒）。 */
-export const holdsTheCard = (status: string, at: number, now: number): boolean =>
-  (OPEN_RUN.has(status) && now - at < GUIDE_IDLE_MS) || (status === "confirmed" && now - at < GUIDE_WORKING_MS);
+/** 这次引导此刻开着、等人答（出题 / 复核）。``at``：用户最后一次动它的时刻（毫秒）。 */
+export const waitsForAnswer = (status: string, at: number, now: number): boolean => OPEN_RUN.has(status) && now - at < GUIDE_IDLE_MS;
+
+/** 旧的代录开始卡要不要让位：引导卡开着，或点了确定正在办。正在办的也算：代录交单要几秒到几十秒，这期间任务还在准备中，开始卡会趁空冒出来、
+ *  列整家公司的待录单，还能点（12-29 D-240）。只管开始卡：别的卡（「需要处理」框、补问、继续、允许）里有要人答的，不能跟着等。 */
+export const startCardStepsAside = (status: string, at: number, now: number): boolean =>
+  waitsForAnswer(status, at, now) || (status === "confirmed" && now - at < GUIDE_WORKING_MS);
 
 /** 每次引导该排在哪条消息前面（纯函数）："" = 排在末尾（所有消息之后）。
  *  引导式一步接一步往下走（12-03 录制：识别结果的复核卡排在上传消息上面，要往上翻）：

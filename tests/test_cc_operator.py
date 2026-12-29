@@ -642,18 +642,22 @@ class SourceRules(unittest.TestCase):
 HOLDS = r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
-import { holdsTheCard } from "@/lib/guide-run";
+import { startCardStepsAside, waitsForAnswer } from "@/lib/guide-run";
 const now = 1_800_000_000_000, minute = 60_000;
-const held = (status: string, minutes: number) => holdsTheCard(status, now - minutes * minute, now);
-for (const status of ["asking", "reviewing"]) {
-  assert.equal(held(status, 0), true);
-  assert.equal(held(status, 119), true);
-  assert.equal(held(status, 121), false);          // 放太久没人动：不再挡着
+const aside = (status: string, minutes: number) => startCardStepsAside(status, now - minutes * minute, now);
+const open = (status: string, minutes: number) => waitsForAnswer(status, now - minutes * minute, now);
+for (const seen of [aside, open]) {
+  for (const status of ["asking", "reviewing"]) {
+    assert.equal(seen(status, 0), true);
+    assert.equal(seen(status, 119), true);
+    assert.equal(seen(status, 121), false);          // 放太久没人动：不再挡着
+  }
+  for (const status of ["done", "failed", "cancelled", "expired"]) assert.equal(seen(status, 0), false);
 }
-assert.equal(held("confirmed", 0), true);           // 点了「写入」、单子还在交
-assert.equal(held("confirmed", 9), true);
-assert.equal(held("confirmed", 11), false);         // 办的进程中途没了：不一直挡着
-for (const status of ["done", "failed", "cancelled", "expired"]) assert.equal(held(status, 0), false);
+assert.equal(aside("confirmed", 0), true);            // 点了「写入」、单子还在交：旧开始卡不冒出来
+assert.equal(aside("confirmed", 9), true);
+assert.equal(aside("confirmed", 11), false);          // 办的进程中途没了：不一直挡着
+assert.equal(open("confirmed", 0), false);            // 「需要处理」框不跟着等：里面有要人答的
 console.log("HARNESS OK");
 """
 
@@ -786,15 +790,20 @@ class OperatorTests(unittest.TestCase):
         self.assertNotIn("operatorActions.start", start)
         # 12-19 真机：代录对话交票开了单据引导卡时，旧开始卡先不出题、不占「等人答」（两张卡问同一批题，答完一张另一张又全问）；
         # 判法同「需要处理」尾框（共用 lib/guide-runs.ts useGuideCardOpen），引导卡结束后照旧
-        self.assertIn("const guideOpen = useGuideCardOpen();", start)
-        self.assertLess(start.index("if (asking && guideOpen) return null;"), start.index("if (asking && questions.length && !result) {"))
+        self.assertIn("const aside = useStartCardAside();", start)
+        self.assertLess(start.index("if (asking && aside) return null;"), start.index("if (asking && questions.length && !result) {"))
         thread = read("components/assistant-ui/thread.tsx")
         self.assertIn("if (useGuideCardOpen()) return null;", thread)
 
     def test_the_old_start_card_stays_away_while_the_guide_card_is_writing(self):
         """D-240（12-29 真机）：点了「写入」、单子还在交，引导卡已不是出题 / 复核、任务还在准备中：旧开始卡冒出来约 3.5 秒，列整家公司的待录单，能点。"""
         self.assertIn("HARNESS OK", run_ts(HOLDS, stubs=STUBS, lang="zh"))
-        self.assertIn("holdsTheCard(run.status, ms(run.actedAt || run.startedAt), Date.now())", read("lib/guide-runs.ts"))
+        runs = read("lib/guide-runs.ts")
+        self.assertIn("startCardStepsAside(run.status", runs[runs.index("function useStartCardAside"):])
+        self.assertIn("waitsForAnswer(run.status", runs[runs.index("function useGuideCardOpen"):runs.index("function useStartCardAside")])
+        # 只有旧开始卡让位：补问、继续、允许这几张有要人答的，不看引导卡
+        for card in ("operator-choose", "operator-resume", "operator-card"):
+            self.assertNotIn("guide-runs", read(f"components/tool-uis/{card}.tsx"))
 
     def test_a_made_up_tool_is_not_shown_as_a_step(self):
         # 11-08 生产：CC 调了站点没有的工具 pdftotext_placeholder，页面多一个看不懂的出错步骤；出处是引擎沙箱说明里举的工具名
