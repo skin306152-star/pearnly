@@ -577,6 +577,11 @@ class Facts(Base):
                 self.assertEqual(stock_effects.add_new_masters("CONN", target, new)["state"], "applied")
                 self.assertEqual(pool.facts("CONN", key)["_catalog_version"], left)
                 self.assertEqual(pool.fact_note("CONN", key, "other"), "kept")
+        name = pool.facts_name("CONN", key)   # 资料里没有物料表：只新建对方的照常并进
+        record = frappe.get_doc(pool.FACTS, name)
+        record.body = json.dumps({"reported_customers": []})
+        pool.access.write(record)
+        self.assertEqual(stock_effects.add_new_masters("CONN", target, customer)["state"], "applied")
 
     def test_new_master_rows_from_a_receipt_join_the_account_sets_catalog(self):
         """写成回执带回的新建主档行（CC 桌面版 meta.new_masters，12-05）并进这份账套资料的目录：同名 / 相似判定不等定时读回；
