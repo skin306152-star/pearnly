@@ -1209,7 +1209,7 @@ def _claim_locked(doctype, company, book, values, code):
         if not frappe.db.get_value(doctype, name, "is_active"):
             frappe.db.set_value(doctype, name, "is_active", 1, update_modified=False)
         if key and mark.startswith(book_switch.AWAY):   # 换本时停用的又用上了：记回是这一本认领的，下一次同步不再停用
-            frappe.db.set_value(doctype, name, CLAIMED_FROM, key, update_modified=False)  # overwrite-ok: 写的是这次认领的账套键，不是读出来算的；同一编码的认领已排队
+            frappe.db.set_value(doctype, name, CLAIMED_FROM, key, update_modified=False)
         return name
     record = {key: value for key, value in values.items() if key != "units"}
     record["express_book"] = str((book or {}).get("label") or (book or {}).get("key") or "")[:140]

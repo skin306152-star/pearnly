@@ -96,7 +96,7 @@ def _note(company, key) -> None:
     """和公司那几栏同一次提交。不走 ``set_global``：它每次清掉整个站点的缓存。"""
     row = _landed_row(company)
     if frappe.db.get_value("DefaultValue", row, "name"):
-        frappe.db.set_value("DefaultValue", row, "defvalue", key, update_modified=False)  # overwrite-ok: 写的是这次落的账套键，不是读出来算的
+        frappe.db.set_value("DefaultValue", row, "defvalue", key, update_modified=False)
     else:
         frappe.get_doc({"doctype": "DefaultValue", "parenttype": "__global", "parentfield": "system_defaults", **row, "defvalue": key}).insert(ignore_permissions=True)
 
