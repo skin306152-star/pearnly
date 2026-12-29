@@ -709,7 +709,7 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     frappe.flags.express_sync_segments = None
     counts = {}
     before = frappe.db.get_value(COMPANY, company, ["tax_id", "branch", "express_book"], as_dict=True) if ledger == EXPRESS else None
-    landing = book_switch.Landing(before, book, book_key, data)   # 现用账套换了以后，同一个编码可以是另一件（D-260）
+    landing = book_switch.Landing(before, book, book_key, data, book_switch.last_landed(company) if before and book_key else "")   # 现用账套换了以后，同一个编码可以是另一件（D-260）
     counts["customers"] = _parties(CUSTOMER, company, book, data.get("customers"), _customer_fields, ledger, book_key, landing)
     counts["suppliers"] = _parties(SUPPLIER, company, book, data.get("suppliers"), _supplier_fields, ledger, book_key, landing)
     counts["products"] = _products(company, book, data, ledger, book_key, landing)
@@ -735,6 +735,8 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
         values["express_linked_at"] = now_datetime()
         values["express_pos_from"] = nowdate()
     frappe.db.set_value(COMPANY, company, values, update_modified=False)
+    if before and book_key:
+        book_switch.note_landed(company, landing, stale)
     frappe.db.commit()
     return counts
 
@@ -865,16 +867,18 @@ def _claim(claimed, *finders):
 
 def _retirable(row, book_key) -> bool:
     """这一条在这次落库里没认到、要按「Express 里没有了」停用吗：写入前认领自别的账套的（:data:`CLAIMED_FROM` 有值、不是这次落库的
-    那本）不停用——它来自对话选中的那本，不归现用账套管；同步来的、认领自这本的照旧停用（跨年度停用口径不变）。"""
+    那本）不停用——它来自对话选中的那本，不归现用账套管；同步来的（含换本时停用、记着原来那本的，D-260）、认领自这本的照旧停用
+    （跨年度停用口径不变）。"""
     claimed_from = str((row or {}).get(CLAIMED_FROM) or "")
-    return not claimed_from or claimed_from == str(book_key or "")
+    return not claimed_from or claimed_from == str(book_key or "") or claimed_from.startswith(book_switch.AWAY)
 
 
-def _retire(doctype, names, current=None):
-    """这家公司在 Express 里已经没有了的档：停用（同步自己写，不受锁）。"""
+def _retire(doctype, names, current=None, mark=None):
+    """这家公司在 Express 里已经没有了的档：停用（同步自己写，不受锁）。``mark``：换过现用账套时另记的那几栏（`book_switch.Landing.mark`）。"""
     changed = 0
     for name in names:
-        changed += _upsert(doctype, name, {"is_active": 0}, (current or {}).get(name))
+        row = (current or {}).get(name)
+        changed += _upsert(doctype, name, {"is_active": 0, **(mark(row) if mark and row else {})}, row)
     return changed
 
 
@@ -1001,7 +1005,7 @@ def _parties(doctype, company, book, rows, fields_of, ledger=None, book_key="", 
     changed += _rename(doctype, name_field, renames)
     changed += _insert_new(doctype, fresh)
     return changed + _retire(doctype, [name for name in ours if name not in claimed and _retirable(current.get(name), book_key)],
-                             current)
+                             current, lambda row: landing.mark(table, row, row.get(name_field)))
 
 
 def _party_pool(landing, ours, current, coded, rows, fields_of, name_field, foreign, ledger) -> tuple:
@@ -1113,7 +1117,7 @@ def _products(company, book, data, ledger=None, book_key="", landing=None):
             by_code = {one: kept for one, kept in by_code.items() if kept != name}
             # 换了现用账套的（D-260）：同「Express 里没有了」一样停用，记下是哪一本的，按名称接得上的下面再启用
             away = {"express_code": None, **({"code": None} if row.get("code") == code else {}),
-                    **({} if claimed_there else {"is_active": 0, CLAIMED_FROM: book_switch.AWAY + landing.source("products", code, row.get("product_name"))})}
+                    **({} if claimed_there else {"is_active": 0, CLAIMED_FROM: row.get(CLAIMED_FROM) or book_switch.AWAY + landing.source("products", code, row.get("product_name"))})}
             changed += _upsert(PRODUCT, name, away, row)  # loop-query: 只有两本账套撞了编码的那几件
             row.update(away)
     pool = book_switch.Pool({name: (row.get("product_name"), row.get("barcode"), row.get("base_unit")) for name, row in current.items()
@@ -1147,7 +1151,7 @@ def _products(company, book, data, ledger=None, book_key="", landing=None):
             fresh.append({**values, "express_book": book[:140], "origin": ORIGINS[ledger or EXPRESS]})
     changed += _insert_new(PRODUCT, fresh)
     return changed + _retire(PRODUCT, [name for name in ours if name not in claimed and _retirable(current.get(name), book_key)],
-                             current)
+                             current, lambda row: landing.mark("products", row, row.get("product_name")) if row.express_code else {})
 
 
 def product_values(company, item, ledger=None) -> dict:
@@ -1188,12 +1192,19 @@ def claim(doctype, company, book, values) -> str | None:
 def _claim_locked(doctype, company, book, values, code):
     apart = values.get("ledger") in (None, "", EXPRESS) and book_codes.several(frappe.db.get_value(COMPANY, company, ["tax_id", "branch"], as_dict=True))
     name = _claimed(doctype, company, code, values, apart)
+    mark, key = str(frappe.db.get_value(doctype, name, CLAIMED_FROM) or "") if name else "", str((book or {}).get("key") or "")[:140]
+    if not apart and mark.startswith(book_switch.AWAY) and mark != book_switch.AWAY + key:   # 那本从名单撤掉了、只剩一本的也分得开（D-260）
+        apart = True
+        if doctype != PRODUCT:
+            name, mark = _claimed(doctype, company, code, values, apart), ""
     if name and apart and doctype == PRODUCT and not _same_product(name, values):
         # 这家公司的另一本里，这个编码是别的物料（D-257）：不拿那一件当它。编码留给那一件，这里建一条不带编码的，写账时按名称在这本里找
         name, values = _apart_already(company, book, values), {key: value for key, value in values.items() if key != "express_code"}
     if name:
         if not frappe.db.get_value(doctype, name, "is_active"):
             frappe.db.set_value(doctype, name, "is_active", 1, update_modified=False)
+        if key and mark.startswith(book_switch.AWAY):   # 换本时停用的又用上了：记回是这一本认领的，下一次同步不再停用
+            frappe.db.set_value(doctype, name, CLAIMED_FROM, key, update_modified=False)  # overwrite-ok: 写的是这次认领的账套键，不是读出来算的；同一编码的认领已排队
         return name
     record = {key: value for key, value in values.items() if key != "units"}
     record["express_book"] = str((book or {}).get("label") or (book or {}).get("key") or "")[:140]
@@ -1266,7 +1277,7 @@ def _warehouses(company, book, data, ledger=None, landing=None):
     """这家公司的仓库按 Express 仓库码建 / 认领 / 改名 / 停用：回 (``{仓库码: ERP 仓库}``, 改动条数)。
     第一次同步时，这家公司唯一一个没编码的仓库认作 Express 的主仓（ERP 开户自带一个仓库）。"""
     existing = frappe.get_all(WAREHOUSE, filters={"company": company},
-                              fields=["name", "warehouse_name", "express_code"], limit_page_length=0)
+                              fields=["name", "warehouse_name", "express_code", "express_book", "is_active"], limit_page_length=0)
     by_code = {row.express_code: row.name for row in existing if row.express_code}
     free = [row for row in existing if not row.express_code]
     free_name = {str(row.warehouse_name or "").strip().casefold(): row.name for row in free}
@@ -1293,19 +1304,22 @@ def _warehouses(company, book, data, ledger=None, landing=None):
 def _give_way(doctype, title, table, existing, by_code, by_name, data, landing) -> int:
     """仓库、部门：换过现用账套，编码在这本里是另一个的（D-260）：ERP 那条不改名，让出编码、停用；编码在这本里没有的与让出来的都可以按名称接上
     （改 ``by_code``、``by_name``）。两边都是主仓的算同一个。回改了几条。"""
-    if landing is None or not landing.active:
+    left = {row.name: landing.left_behind(row) for row in existing} if landing else {}
+    if landing is None or not landing.active and not any(left.values()):
         return 0
     rows, changed = {}, 0
     for raw in contracts.rows(data.get(table)):
         rows.setdefault(str(raw["code"]).strip(), raw)
     for row in existing:
         code = str(row.express_code or "")
+        if not landing.active and not left[row.name]:
+            continue
         if not code:   # 以前让出编码的，换回来按名称接上，不越建越多
             by_name.setdefault(str(row.get(title) or "").strip().casefold(), row.name)
         if not code or by_code.get(code) != row.name:
             continue
         here = rows.get(code)
-        if here and (not landing.another(table, code, row.get(title), here) or doctype == WAREHOUSE and landing.both_main(code, row.get(title))):
+        if here and (not landing.another(table, code, row.get(title), here, claimed_from=left[row.name]) or doctype == WAREHOUSE and landing.both_main(code, row.get(title))):
             continue
         by_name.setdefault(str(row.get(title) or "").strip().casefold(), row.name)
         if here:

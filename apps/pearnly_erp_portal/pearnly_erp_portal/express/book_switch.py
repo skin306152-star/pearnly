@@ -7,7 +7,8 @@
 - 编码相同、名称（条码）也对得上：同一件。
 - 对不上，但编码就是现在落库的这本挂上去的（回执挂码、写入前认领），或这本里这个编码以前叫过 ERP 上这个名称（:data:`WAS`）：同一件，照旧更新。
   挂码那一刻 ERP 与账本的名称本来就可以不同，名称对不上本身说明不了什么。
-- 对不上，而且有证据说编码是别的那本的——那本里这个编码正是 ERP 上这个名称，或现用账套确实换了一本：不是同一件。ERP 那条不改名、不改单位，
+- 对不上，而且有证据说编码是别的那本的——那本里这个编码是（或曾是）ERP 上这个名称，换本时留下了是哪本的记号（:data:`AWAY`），或现用账套
+  确实换了一本（:func:`last_landed`）：不是同一件。ERP 那条不改名、不改单位，
   只让出编码；这本里的先按名称挂到 ERP 已有的，找不到才新建。
 
 只有一本账套、现用账套也没换过的公司，以及 MR.ERP，不走这里，照旧按编码认。
@@ -16,14 +17,18 @@ from __future__ import annotations
 
 from collections import Counter
 
+import frappe
+
 from pearnly_core.express_rules.push import book_questions
 
 from pearnly_erp_portal.express import book_codes, contracts, facts
 
 WAS = "names_before"   # 存在账套资料里：``{表: {编码: [这本里以前用过的名称…]}}``，最早的一个一直留着
 KEPT = 5
+GONE = "names_gone"    # 同一个样子：编码从这本里消失以前用的名称。之后编码给了另一件，这些名称不算「改过名」，只说明编码曾是它的
+GONE_CODES = 5000      # 每张表最多记这么多个消失的编码，超出删最早的
 TABLES = ("products", "customers", "suppliers", "warehouses", "departments", "stock_units")
-AWAY = "away:"         # 让出编码的物料在 ``express_claimed_from`` 上记 ``away:<原来那本的账套键>``：同写入前认领来的分得开
+AWAY = "away:"         # 换本时停用的（让出编码的、这本里没有的）在 ``express_claimed_from`` 上记 ``away:<原来那本的账套键>``：同写入前认领来的分得开
 UNKNOWN = "-"          # 说不清是哪本（那本已不在名单里）
 
 
@@ -40,37 +45,75 @@ def _names(data, table) -> dict:
     return found
 
 
+def _add(names, name) -> None:
+    if name and name not in names:
+        names.append(name)
+        del names[1:max(1, len(names) - KEPT + 1)]   # 满了删中间的
+
+
 def note_renames(old, new) -> None:
-    """这本账套重读回来，换了名称、或没有了的编码记下原来的名称（改 ``new``），以前记下的接着留。"""
-    kept = {table: {code: list(names) for code, names in found.items()} for table, found in ((old or {}).get(WAS) or {}).items()}
+    """这本账套重读回来（改 ``new``）：换了名称的编码记下原来的名称（:data:`WAS`）；没有了的，连同以前的名称挪到 :data:`GONE`，回来时还是
+    原来的名称才挪回去——给了另一件的不算改名。"""
+    copy = lambda key: {table: {code: list(names) for code, names in found.items()} for table, found in ((old or {}).get(key) or {}).items()}  # noqa: E731
+    was, gone = copy(WAS), copy(GONE)
     for table in TABLES:
-        now = _names(new, table)
-        for code, name in _names(old, table).items():
-            if name and now.get(code) != name:
-                names = kept.setdefault(table, {}).setdefault(code, [])
-                if name not in names:
-                    names.append(name)
-                    del names[1:max(1, len(names) - KEPT + 1)]   # 满了删中间的
-    if kept:
-        new[WAS] = kept
-    else:
-        new.pop(WAS, None)
+        now, before = _names(new, table), _names(old, table)
+        renamed, left = was.setdefault(table, {}), gone.setdefault(table, {})
+        for code, name in before.items():
+            if not now.get(code):
+                names = left.pop(code, [])   # 重新放到最后：超出上限时先删最早消失的
+                for one in (*renamed.pop(code, ()), name):
+                    _add(names, one)
+                left[code] = names
+            elif now[code] != name:
+                _add(renamed.setdefault(code, []), name)
+        for code in [code for code in left if now.get(code) and code not in before and now[code] == left[code][-1]
+                     and (table != "stock_units" or code not in gone["products"])]:   # 单位碰巧一样的另一件不算回来
+            names = left.pop(code)[:-1]
+            if names:
+                renamed[code] = names
+        for code in list(left)[:max(0, len(left) - GONE_CODES)]:
+            del left[code]
+    for key, found in ((WAS, was), (GONE, gone)):
+        found = {table: codes for table, codes in found.items() if codes}
+        if found:
+            new[key] = found
+        else:
+            new.pop(key, None)
+
+
+def _last_key(company) -> str:
+    return f"erp_express_landed:{company}"
+
+
+def last_landed(company) -> str:
+    """这家公司的主档上次落的是哪一本（账套键）。12-29 以前没记，回空：照旧比账套名。"""
+    return str(frappe.db.get_global(_last_key(company)) or "")
+
+
+def note_landed(company, landing, stale=False) -> None:
+    """落完记下这一本。换本这一轮库存没套用的（``stale``）还记原来那本：下一轮照样当换本处理，把旧仓的结存清掉。"""
+    key = (landing.last_key or UNKNOWN) if stale and landing.changed else landing.book_key
+    if key and key != landing.last_key:
+        frappe.db.set_global(_last_key(company), key)
 
 
 class Landing:
-    """这一次落库。``company_row``：税号、分店与上次落的是哪本（``express_book``，账套名）。"""
+    """这一次落库。``company_row``：税号、分店与上次落的账套名（``express_book``）；``last_key``：上次落的那本的键（:func:`last_landed`）。"""
 
-    def __init__(self, company_row=None, label="", book_key="", data=None):
+    def __init__(self, company_row=None, label="", book_key="", data=None, last_key=""):
         last = str((company_row or {}).get("express_book") or "")
         self.data, self.book_key, self.company_row = data or {}, book_key, company_row
-        self.changed = bool(company_row) and bool(last) and last != str(label or "")[:140]   # 上次落的是另一本
+        self.label, self.last_key = str(label or "")[:140], last_key
+        # 上次落的是另一本：有键比键（两本可以同名、一本也可以改名），没记过键的比账套名
+        self.changed = bool(company_row) and (last_key != book_key if last_key and book_key else bool(last) and last != self.label)
         self.active = self.changed or bool(company_row) and book_codes.several(company_row)
         self._others, self._maps = None, {}
 
     def another(self, table, code, name, raw, barcode="", claimed_from="", unit="") -> bool:
         """ERP 挂着 ``code`` 的这条（``name``、``barcode``、库存单位 ``unit``，编码是 ``claimed_from`` 那本挂的）和这本里这一行 ``raw`` 不是同一件。
         名称一样、库存单位来自别的那本的也不是：结存、均价的单位都变了，接着用数就错。"""
-        if not self.active:
+        if not self.active and not self._away(claimed_from):
             return False
         if not book_codes.same_item(name, barcode, raw):
             return self.foreign(table, code, name, raw, claimed_from)
@@ -79,17 +122,28 @@ class Landing:
 
     def foreign(self, table, code, name, raw, claimed_from="") -> bool:
         """名称对不上时：编码是别的那本的，不能当凭据。"""
-        if not self.active or claimed_from and claimed_from == self.book_key or self._called(self.data, table, code, name):
+        away = self._away(claimed_from)
+        if not self.active and not away or claimed_from and claimed_from in (self.book_key, AWAY + self.book_key) or self._called(self.data, table, code, name):
             return False
         here = contracts.display_name((raw or {}).get("prename"), (raw or {}).get("name"))
         source = next((found for _key, found in self.others() if self._explains(found, table, code, name)), None)
         if source is not None:
             return not self._called(source, table, code, here)   # 那本里也叫过现在这个名称：两本里是同一件，各自改的名
-        return self.changed
+        return self.changed or away
+
+    @staticmethod
+    def _away(claimed_from) -> bool:
+        """换本时停用、记着是哪本的（那本后来从名单撤掉也认得）。"""
+        return str(claimed_from or "").startswith(AWAY)
+
+    def left_behind(self, row) -> str:
+        """仓库、部门没有 ``express_claimed_from``：停用着、账套名还是另一本的，就是换本时停用的。回同样的记号。"""
+        other = str(row.get("express_book") or "")
+        return AWAY + UNKNOWN if self.company_row and not row.get("is_active") and other and other != self.label else ""
 
     def _explains(self, data, table, code, name) -> bool:
         """这本里这个编码叫（或以前叫过）这个名称。"""
-        return self._same(table, self._map(data, table).get(code), name) or self._called(data, table, code, name)
+        return self._same(table, self._map(data, table).get(code), name) or self._called(data, table, code, name) or self._called(data, table, code, name, GONE)
 
     @staticmethod
     def _same(table, one, other) -> bool:
@@ -97,8 +151,8 @@ class Landing:
             return bool(one) and book_questions.same_unit(one, other)
         return (book_codes.same_party_name if table in ("customers", "suppliers") else book_codes.same_name)(one, other)
 
-    def _called(self, data, table, code, name) -> bool:
-        return any(self._same(table, name, old) for old in ((data.get(WAS) or {}).get(table) or {}).get(code) or ())
+    def _called(self, data, table, code, name, key=WAS) -> bool:
+        return any(self._same(table, name, old) for old in ((data.get(key) or {}).get(table) or {}).get(code) or ())
 
     def _map(self, data, table) -> dict:
         key = (id(data), table)
@@ -107,15 +161,21 @@ class Landing:
         return self._maps[key]
 
     def others(self) -> list:
-        """``[(账套键, 资料)]``：这家公司别的几本读回过的。"""
+        """``[(账套键, 资料)]``：这家公司别的几本读回过的；上次落的那本从名单撤掉了也算。"""
         if self._others is None:
-            self._others = [(book["key"], found) for book in book_codes.books_of(self.company_row)
-                            if book["key"] != self.book_key and (found := facts.load(book["key"]))] if self.active else []
+            keys = dict.fromkeys([*(book["key"] for book in book_codes.books_of(self.company_row)), self.last_key]) if self.active else ()
+            self._others = [(key, found) for key in keys if key not in ("", UNKNOWN, self.book_key) and (found := facts.load(key))]
         return self._others
 
     def source(self, table, code, name) -> str:
         """让出编码的那条是哪一本的（那本里这个编码正是它）。"""
-        return next((key for key, found in self.others() if self._explains(found, table, code, name)), UNKNOWN)
+        return next((key for key, found in self.others() if self._explains(found, table, code, name)), self.last_key if self.changed and self.last_key else UNKNOWN)
+
+    def mark(self, table, row, name) -> dict:
+        """这本里没有、要停用的那条：换本这一次记下它是哪一本的（编码留着，换回去照旧认）。已有记号、认领来的不动。"""
+        if not self.changed or row.get("express_claimed_from"):
+            return {}
+        return {"express_claimed_from": AWAY + self.source(table, str(row.get("express_code") or ""), name)}
 
     def both_main(self, code, name) -> bool:
         return book_codes.both_main([found for _key, found in self.others()], self.data, code, name)
@@ -146,4 +206,4 @@ class Pool:
         return not one or not other or book_questions.same_unit(one, other)
 
 
-__all__ = ["AWAY", "KEPT", "Landing", "Pool", "UNKNOWN", "WAS", "note_renames"]
+__all__ = ["AWAY", "GONE", "GONE_CODES", "KEPT", "Landing", "Pool", "UNKNOWN", "WAS", "last_landed", "note_landed", "note_renames"]

@@ -324,6 +324,12 @@ class _DBApi:
                     return
         STATE.db.after.clear()
 
+    def get_global(self, key, user="__global"):
+        return STATE.db.__dict__.setdefault("defaults", {}).get(key)
+
+    def set_global(self, key, val, user="__global"):
+        STATE.db.__dict__.setdefault("defaults", {})[key] = val
+
     def commit(self):
         while STATE.db.after:
             STATE.db.after.pop(0)()
