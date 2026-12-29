@@ -1231,7 +1231,8 @@ g.sent = [];
 const link = await openLink({ ticket: "", pin: "" } as any, { url: "", token: "" } as any, { onPicture() {}, onSize() {}, onRtt() {}, onLost() {} });
 const jobs = new Map<number, () => void>(); let next = 1;
 const real = [globalThis.setTimeout, globalThis.clearTimeout];
-(globalThis as any).setTimeout = (run: () => void) => (jobs.set(next, run), next++);
+let waited = 0;
+(globalThis as any).setTimeout = (run: () => void, ms: number) => (waited = ms, jobs.set(next, run), next++);
 (globalThis as any).clearTimeout = (id: number) => void jobs.delete(id);
 const later = () => { for (const [id, run] of [...jobs]) { jobs.delete(id); run(); } };
 const A = 1, B = 2, WIN = 3;
@@ -1256,7 +1257,7 @@ assert.deepEqual(did(() => { link.key(WIN); link.key(A); })[0], [`+${WIN}/0`, `-
 // 粘贴：先放字、再按键，次序不变；接着回车不带 Ctrl
 assert.deepEqual(did(() => { link.clip("9"); link.key(A, MOD.ctrl); link.key(B); })[0], ["clipboard_sync", `+${A}/2`, `-${A}/2`, `+${B}/0`, `-${B}/0`]);
 // 没有下一件事：照旧过一会儿才松，只松一次；连退几格一格不少
-let [order, before] = did(() => link.key(A, MOD.ctrl)); assert.deepEqual([order, before], [[`+${A}/2`, `-${A}/2`], 1]);
+let [order, before] = did(() => link.key(A, MOD.ctrl)); assert.deepEqual([order, before], [[`+${A}/2`, `-${A}/2`], 1]); assert.equal(waited, 30);
 assert.deepEqual(did(() => { for (let i = 0; i < 3; i++) link.key(B); })[0], [`+${B}/0`, `-${B}/0`, `+${B}/0`, `-${B}/0`, `+${B}/0`, `-${B}/0`]);
 assert.deepEqual(did(() => link.text("y"))[0], ["text_commit"]);
 [globalThis.setTimeout, globalThis.clearTimeout] = real as any;
