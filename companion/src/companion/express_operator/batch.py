@@ -687,7 +687,7 @@ class Runner:
                 raise
             if result is not None and not result.get("ok", True):
                 d.status, d.reason, d.detail = K.WAITING, "recipe_mismatch", ",".join(result.get("missing", []))
-                self._set()
+                self._set(current="")   # 数行数时标过「正在录」：不清，这时点停止会以为还有单在录
 
     def _hint(self, d: DocState) -> None:
         """探路时没有草稿单：把这一张的菜单选择（站点记住的菜单文字、付款方式）交给引擎，子菜单多候选时照它选。"""

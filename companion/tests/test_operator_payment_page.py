@@ -222,6 +222,25 @@ def test_stop_pressed_while_waiting_for_the_book_really_stops(tmp_path, monkeypa
     assert host.handle("t2", rig.job(), rig.st)["status"] == "saved" and len(rig.heads()) == 1   # 人再点继续（新写账件）：照常录一张
 
 
+def test_a_form_that_does_not_match_leaves_nothing_being_entered(tmp_path, monkeypatch):
+    """探路对不上、这张交了人：不再显示正在录它，这时点停止当场停下（后面还有单、批次开着）。"""
+    from companion.express_operator.host import Host
+
+    rig = Rig(tmp_path, monkeypatch)
+    payload = rig.job()
+    payload["operator"]["batch"]["total"] = 2
+
+    def factory(*args, **kwargs):
+        runner, parts = rig.factory(*args, **kwargs)
+        runner.probe = lambda _kind: {"ok": False, "missing": ["party"]}
+        return runner, parts
+
+    host = Host(rig.tmp, factory=factory)
+    assert host.handle("t1", payload, rig.st)["reason"] == "recipe_mismatch"
+    runner = host.runners["b1"]
+    assert runner.state.current == "" and runner.stop_now() is True and rig.heads() == []
+
+
 def test_stop_pressed_while_express_is_being_opened_stops_before_entry(tmp_path, monkeypatch):
     rig = Rig(tmp_path, monkeypatch)
     rig.book.opening_counts = lambda needed, sleep=None: (host.runners["b1"].stop_now() if "GLJNLIT" in needed else None) and None or rig.book.counts()
