@@ -405,18 +405,14 @@ def _ack_unread(qc, task, docnum: str, state: str) -> str:
 
 def _written_elsewhere(done: dict, payload: dict) -> str:
     """这一件上次写进的明明是另一本账套（同一件改了账套再派来，D-252）：回那本的路径；同一本、或认不准的回空（照旧按写过回）。"""
-    from .express_operator.session import _file_uid, _norm_path as norm, same_book
+    from .express_operator.session import another_book
 
     meta = done.get("meta") if isinstance(done.get("meta"), dict) else {}
     was = str(meta.get("account_dir") or (meta.get("operator") or {}).get("account_dir") or "").strip()
     wanted = str((payload or {}).get("account_set") or "").strip()
-    if not ntpath.isabs(was) or not ntpath.isabs(wanted) or same_book(was, wanted):   # 载荷里是账套目录的完整路径；只有个名字的比不了
+    if not ntpath.isabs(was) or not ntpath.isabs(wanted):   # 载荷里是账套目录的完整路径；只有个名字的比不了
         return ""
-    if ntpath.basename(norm(was)).casefold() != ntpath.basename(norm(wanted)).casefold():
-        return was
-    if ntpath.splitdrive(norm(was))[0] == ntpath.splitdrive(norm(wanted))[0]:
-        return was   # 同一个盘、同一个共享下的两个目录（P:\\69EXP\\TEST 与 P:\\70EXP\\TEST）
-    return was if _file_uid(was) and _file_uid(wanted) else ""   # 盘符与共享名混着写：两边文件号都取得到、又不同，才断定是另一本
+    return was if another_book(was, wanted) else ""
 
 
 def _ack_already_written(qc: QueueClient, task, done: dict) -> Optional[str]:

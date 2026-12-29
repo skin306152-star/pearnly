@@ -521,6 +521,28 @@ def test_a_folder_of_the_same_name_that_cannot_be_compared_is_not_called_another
     assert not one.hands_off
 
 
+def test_the_same_folder_name_in_another_year_is_another_book(claimed):
+    """审查 12-29：要写 69EXP\\TEST，有人换到 70EXP\\TEST。文件夹同名不能当「说不准」放过去。"""
+    year70 = r"P:\70EXP\TEST"
+    mapped = lambda p: p.upper().replace("P:", r"\\SRV\ACCOUNT", 1) if p.upper().startswith("P:") else p
+    for shown, share, uid in ((year70, None, None), (r"\\srv\account\70EXP\TEST", mapped, None),
+                              (r"\\srv\d$\70EXP\TEST", None, lambda p: "2" if "70" in p else "1")):
+        for check in ("still_here", "confirm_company"):
+            one, _desk, _gone = session(f"ACME ({shown}) by BIT", TEST)
+            one.share, one._read_uid = share or (lambda _p: ""), uid or (lambda _p: "")
+            with pytest.raises(NeedHuman) as stopped:
+                getattr(one, check)()
+            assert stopped.value.reason == "company_mismatch" and one.hands_off, (shown, check)
+
+
+def test_a_path_that_cannot_be_told_apart_is_not_an_unreadable_status_line(claimed):
+    one, _desk, _gone = session(r"ACME (\\srv\d$\70EXP\TEST) by BIT", TEST)   # 断网：盘符换不成网络路径，文件号也取不到
+    one._held_by_me = lambda: "none"
+    with pytest.raises(NeedHuman) as stopped:
+        one.confirm_company()
+    assert stopped.value.reason == "unknown_screen" and "70EXP" in stopped.value.detail and not one.hands_off
+
+
 def test_an_express_of_a_longer_folder_name_is_not_taken_for_this_book(claimed):
     for shown, account, taken in ((TEST2, TEST, False), (TEST, TEST, True), (TEST, TEST2, False)):
         one, _desk, _gone = session(f"ACME ({shown}) by BIT", account)

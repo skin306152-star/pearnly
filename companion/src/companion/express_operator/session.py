@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import ntpath
 import os
 import re
 import subprocess
@@ -108,6 +109,21 @@ def same_book(a, b, *, share: Optional[Callable[[str], str]] = None, uid: Option
     return bool(uid_a) and uid_a == uid_b
 
 
+def another_book(a, b, *, share: Optional[Callable[[str], str]] = None, uid: Optional[Callable[[str], str]] = None) -> bool:
+    """断定得了是两本账套（:func:`same_book` 认不出相同，只说明「不敢说是同一本」）：文件夹名不同；同一个盘、同一个共享下路径不同
+    （P:\\69EXP\\TEST 与 P:\\70EXP\\TEST，换成网络路径后也这样比）；两边文件号都取得到、又不同。断网时盘符与共享名混着写的断定不了。"""
+    share, uid = share or _share_path, uid or _file_uid
+    if not a or not b or same_book(a, b, share=share, uid=uid):
+        return False
+    left, right = _norm_path(a), _norm_path(b)
+    if PureWindowsPath(left).name.casefold() != PureWindowsPath(right).name.casefold():
+        return True
+    for one, two in ((left, right), (_norm_path(share(str(a))) or left, _norm_path(share(str(b))) or right)):
+        if ntpath.splitdrive(one)[0].casefold() == ntpath.splitdrive(two)[0].casefold():
+            return True
+    return bool(uid(str(a)) and uid(str(b)))
+
+
 class Session:
     def __init__(self, desk, recipe: Recipe, *, express_exe: str, account_dir: str, company_name: str,
                  credential_target: str, account_open: Callable[[str], bool] = _busy,
@@ -133,6 +149,7 @@ class Session:
         self.leave_open = False  # 停在公司列表请人选：收尾不退出 Express
         self.pid: Optional[int] = None
         self.attached = False  # 开录前核对过公司、接管了 Express：录完才由我们退出
+        self.odd_path = ""
         self.hands_off = False  # 有人把它换到了别的公司：整个不碰（:meth:`_someone_changed_it`）
         # 宿主在本机记下「代录开 / 接管的 Express」（进程号），正常退出后删掉；CC 重启后据此认出上次留下的（host.recover_orphans）
         self.on_claim, self.on_gone = on_claim, on_gone
@@ -444,16 +461,17 @@ class Session:
         raise NeedHuman("unknown_screen", detail[:600])
 
     def _open_book(self, *, ask_holders: bool = True) -> str:
-        """Express 此刻开着的是哪本：``ok`` 就是这本 / ``other`` 看得出是别的 / 空串说不准。状态栏读得到就按它；读不到、或两边写法对不上又取
-        不到文件号（断网时映射盘换不成网络路径）的，再看进程占用（``ask_holders``，云端查一次约 6 秒）。"""
-        self.holder_verdict = self.holder_error = ""
+        """Express 此刻开着的是哪本：``ok`` 就是这本 / ``other`` 看得出是别的 / 空串说不准。状态栏读得到就按它；读不到、或写着的路径既认不出
+        相同也断定不了不同（断网时映射盘换不成网络路径；``self.odd_path`` 记着它）的，再看进程占用（``ask_holders``，云端查一次约 6 秒）。"""
+        self.holder_verdict = self.holder_error = self.odd_path = ""
         found = _STATUS.match(_plain(self.status_line()))
         if found:
             path = found.group(2).strip()
             if self.same_place(path, self.account_dir):
                 return "ok"
-            if PureWindowsPath(_norm_path(path)).name.casefold() != PureWindowsPath(_norm_path(self.account_dir)).name.casefold():
+            if another_book(path, self.account_dir, share=self.share, uid=self._uid):
                 return "other"
+            self.odd_path = path
         if not ask_holders:
             return ""
         self.holder_verdict = self._held_by_me()
@@ -482,6 +500,8 @@ class Session:
             self.sleep(2)
             waited += 2
         held = f"book holders: {self.holder_verdict}{' ' + self.holder_error if self.holder_error else ''}"
+        if self.odd_path:   # 状态栏读得到、写的却不是这本的路径：不是「读不到」，不录
+            raise NeedHuman("unknown_screen", f"express shows {self.odd_path} | wanted {self.account_dir} | {held}"[:600])
         if not blind:
             log.warning("operator company not readable before entry, checked when it was opened · %s", held)
             return
