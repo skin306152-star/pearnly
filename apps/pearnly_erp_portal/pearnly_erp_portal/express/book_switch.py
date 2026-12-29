@@ -158,8 +158,10 @@ class Landing:
     def foreign(self, table, code, name, raw, claimed_from="") -> bool:
         """名称对不上时：编码是别的那本的，不能当凭据。"""
         away = self._away(claimed_from)
-        if not self.active and not away or self.book_key and self.book_key in (claimed_from, left_with(claimed_from)[0]) or self._called(self.data, table, code, name):
+        if not self.active and not away or self._called(self.data, table, code, name):
             return False
+        if self.book_key and self.book_key in (claimed_from, left_with(claimed_from)[0]):
+            return self._called(self.data, table, code, name, GONE)   # 正是这本挂的，除非这本把编码删了、又给了另一件
         here = contracts.display_name((raw or {}).get("prename"), (raw or {}).get("name"))
         source = next((found for _key, found in self.others() if self._explains(found, table, code, name)), None)
         if source is not None:
@@ -207,21 +209,31 @@ class Landing:
         return next((key for key, found in self.others() if self._explains(found, table, code, name)), self.last_key if self.changed and self.last_key else UNKNOWN)
 
     def recorded(self, table, rows) -> dict:
-        """``{编码: 档名}``：这一本上次落库时用的那几条（`book_records`）。``rows``：``{档名: (建档时刻, 现在的库存单位)}``。编码在这本里已经给了另一件的、
-        档不在了的、库存单位已经不同的不算；ERP 那条现在叫什么不看——别的那本可能给它改过名。"""
-        if not self.active or not self.company:
+        """``{编码: 档名}``：这一本上次落库时用的那几条（`book_records`）。``rows``：``{档名: ERP 那一行}``。编码在这本里已经给了另一件的
+        （对方：税号换了的）、档不在了的、库存单位已经不同的不算；ERP 那条现在叫什么不看——别的那本可能给它改过名。中间换成过 MR.ERP 的要看：那边是
+        按编码认的，可能已经把它写成另一件，不改回来（同没有对照时）。"""
+        if not self.company_row or not self.company:   # 只剩一本了也照对照认：换到一半断了、名单又回到原来那本
             return {}
         if self._records is None:
             self._records = book_records.load(self.company, self.book_key)
-        found, taken = {}, set()
-        for code, (name, made, title, unit) in (self._records.get(table) or {}).items():
-            here = self._map(self.data, table).get(code)
-            if not here or name in taken or name not in rows or str(rows[name][0]) != made or not self._still(table, code, title, here):
+        found, taken, taxes = {}, set(), self._taxes(table)
+        for code, (name, made, title, unit, tax) in (self._records.get(table) or {}).items():
+            here, row = self._map(self.data, table).get(code), rows.get(name)
+            if not here or name in taken or not row or str(row.get("creation")) != made or not self._still(table, code, title, here):
                 continue
-            if table == "products" and not (Pool._same_unit(rows[name][1], unit) and (not unit or self._still("stock_units", code, unit, self._map(self.data, "stock_units").get(code)))):
+            if tax and taxes.get(code) and tax != taxes[code] or self.last_key == UNKNOWN and not self._still(table, code, row.get(book_records.TABLES[table][1]), here):
+                continue
+            if table == "products" and not (Pool._same_unit(row.get("base_unit"), unit) and (not unit or self._still("stock_units", code, unit, self._map(self.data, "stock_units").get(code)))):
                 continue
             found[code] = name
             taken.add(name)
+        return found
+
+    def _taxes(self, table) -> dict:
+        """对方：``{编码: 13 位税号}``。同一个编码换了税号，名称怎么变都由 `masters._same_party` 判，不照对照。"""
+        found = {}
+        for raw in contracts.rows(self.data.get(table)) if table in ("customers", "suppliers") else ():
+            found.setdefault(str(raw["code"]).strip(), contracts.party(raw)["tax_id"])
         return found
 
     def _still(self, table, code, before, here) -> bool:

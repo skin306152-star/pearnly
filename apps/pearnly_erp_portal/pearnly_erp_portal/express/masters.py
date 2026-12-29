@@ -979,7 +979,7 @@ def _parties(doctype, company, book, rows, fields_of, ledger=None, book_key="", 
     raws = {}
     for raw in contracts.rows(rows):
         raws.setdefault(str(raw["code"]).strip(), raw)
-    kept = landing.recorded(table, {name: (current[name].get("creation"), "") for name in ours})
+    kept = landing.recorded(table, {name: current[name] for name in ours})
     foreign = {name for name in ours if not _retirable(current.get(name), book_key) or landing.foreign(
         table, str(current[name].express_code), current[name].get(name_field), raws.get(str(current[name].express_code)), current[name].get(CLAIMED_FROM))}
     pool_tax, pool_name = _party_pool(landing, ours, current, coded, rows, fields_of, name_field, foreign, ledger or EXPRESS, kept)
@@ -1120,7 +1120,7 @@ def _products(company, book, data, ledger=None, book_key="", landing=None):
     codes = {}
     for raw in contracts.rows(data.get("products")):
         codes.setdefault(str(raw["code"]).strip(), raw)   # 两行同码的认第一行（:func:`_first`）
-    kept = landing.recorded("products", {name: (row.get("creation"), row.get("base_unit")) for name, row in current.items() if row.get(master_access.OWNER) == company})
+    kept = landing.recorded("products", {name: row for name, row in current.items() if row.get(master_access.OWNER) == company})
     for name in ours:
         # 写入前从别的那本认领来的，这个编码在这本里是另一件（D-257）：不改写它（旧单挂着它），编码让给这本的那一件，它之后按名称写
         row = current[name]
@@ -1130,7 +1130,9 @@ def _products(company, book, data, ledger=None, book_key="", landing=None):
             continue
         if here and (code in kept or claimed_there and not book_codes.same_item(row.get("product_name"), row.get("barcode"), here)
                      or landing.another("products", code, row.get("product_name"), here, row.get("barcode"), row.get(CLAIMED_FROM), row.get("base_unit"))):
-            by_code = {one: kept for one, kept in by_code.items() if kept != name}
+            for one in (code, _loose(code)):
+                if by_code.get(one) == name:
+                    del by_code[one]
             # 换了现用账套的（D-260）：同「Express 里没有了」一样停用，记下是哪一本的，按名称接得上的下面再启用
             away = {"express_code": None, **({"code": None} if row.get("code") == code else {}),
                     **({CLAIMED_FROM: book_switch.with_code(book_switch.left_with(row.get(CLAIMED_FROM))[0], code)} if claimed_there else {"is_active": 0, CLAIMED_FROM: book_switch.gave_away(
@@ -1154,6 +1156,12 @@ def _products(company, book, data, ledger=None, book_key="", landing=None):
             if name:
                 kept[code] = name
                 claimed.add(name)
+    for code, rows in back.items():   # 写进这本时另建的那条，这本的编码已有自己的档：停用（结存清成 0），下次写进这本再用它
+        for name, *_face in rows:
+            if code in kept and name not in claimed and current[name].get("is_active"):
+                aside = {"is_active": 0, CLAIMED_FROM: book_switch.gave_away(book_key, code)}
+                changed += _upsert(PRODUCT, name, aside, current[name])  # loop-query: 只有两本账套撞了编码的那几件
+                current[name].update(aside)
     for raw in contracts.rows(data.get("products")):
         item = contracts.product(raw, units)
         if not _first(seen, item["code"]):
@@ -1234,6 +1242,8 @@ def _claim_locked(doctype, company, book, values, code):
     if name and apart and doctype == PRODUCT and not _same_product(name, values):
         # 这家公司的另一本里，这个编码是别的物料（D-257）：不拿那一件当它。编码留给那一件，这里建一条不带编码的，写账时按名称在这本里找
         name, mark, values = _apart_already(company, book, values), "", {field: value for field, value in values.items() if field != "express_code"}
+    if not name and doctype == PRODUCT:   # 上次为这本另建、换回这本时让出编码的那条：接着用
+        name = _apart_already(company, book, values)
     if name:
         if not frappe.db.get_value(doctype, name, "is_active"):
             frappe.db.set_value(doctype, name, "is_active", 1, update_modified=False)
@@ -1270,6 +1280,8 @@ def _recorded_for(doctype, company, book, values, code) -> str | None:
     if not row or str(row.creation) != made or row.get(master_access.OWNER) != company or not _same_product(name, values) or \
             not book_switch.Pool._same_unit(row.base_unit, values.get("base_unit")):
         return None
+    if row.express_code and row.express_code != code and any(str(raw["code"]).strip() == row.express_code for raw in contracts.rows((facts.load(key) or {}).get("products"))):
+        return None   # 它现在挂着现用那本的编码，写账先按编码认：那个编码在这本里另有一件，会写成那一件
     if not row.is_active:   # 换本时停用的又用上了：记回是这一本认领的，下一次同步不再停用
         frappe.db.set_value(PRODUCT, name, {"is_active": 1, CLAIMED_FROM: key if row.express_code else book_switch.with_code(key, code)}, update_modified=False)  # overwrite-ok: 写的是这次认领的账套键与编码，不是由读出的值算的；同一编码的认领有 Redis 锁排队
     return name
@@ -1283,9 +1295,9 @@ def _apart_already(company, book, values) -> str | None:
     if not key:
         return None
     mine = {master_access.OWNER: company, CLAIMED_FROM: ["like", f"%{key}%"], "express_code": ["is", "not set"]}
-    rows = frappe.get_all(PRODUCT, filters=mine, fields=["name", "product_name", CLAIMED_FROM], order_by="creation asc", limit_page_length=0)  # bounded: 撞了编码的那几件
+    rows = frappe.get_all(PRODUCT, filters=mine, fields=["name", "product_name", "base_unit", CLAIMED_FROM], order_by="creation asc", limit_page_length=0)  # bounded: 撞了编码的那几件
     # 记着原编码的，编码也要对（同名的几件分得开）；没记的只看名称
-    same = [row for row in rows if book_codes.same_name(row.product_name, values.get("product_name")) and book_switch.left_with(row.get(CLAIMED_FROM))[1] in ("", code)]
+    same = [row for row in rows if book_codes.same_name(row.product_name, values.get("product_name")) and book_switch.Pool._same_unit(row.get("base_unit"), values.get("base_unit")) and book_switch.left_with(row.get(CLAIMED_FROM))[1] in ("", code)]
     name = next((row.name for row in same if book_switch.left_with(row.get(CLAIMED_FROM))[1] == code), same[0].name if same else None)
     if name:   # 换账套让出编码的那件又用上了：记回是这一本认领的，之后停用、对齐结存照认领来的算（D-260）
         frappe.db.set_value(PRODUCT, name, CLAIMED_FROM, book_switch.with_code(key, code), update_modified=False)
@@ -1340,7 +1352,7 @@ def _warehouses(company, book, data, ledger=None, landing=None):
     for row in free:
         free_name.setdefault(str(row.warehouse_name or "").strip().casefold(), []).append(row.name)
     main = str((data.get("settings") or {}).get("mainloc") or "").strip()
-    recorded = landing.recorded("warehouses", {row.name: (row.get("creation"), "") for row in existing}) if landing else {}
+    recorded = landing.recorded("warehouses", {row.name: row for row in existing}) if landing else {}
     found, changed = {}, _give_way(WAREHOUSE, "warehouse_name", "warehouses", existing, by_code, free_name, data, landing, recorded)
     for raw in contracts.rows(data.get("warehouses")):
         # Express 仓库码（LOCCOD）最多 4 位；MR.ERP 仓库码照原样
@@ -1376,14 +1388,14 @@ def _give_way(doctype, title, table, existing, by_code, by_name, data, landing, 
     """仓库、部门：换过现用账套，编码在这本里是另一个的（D-260）：ERP 那条不改名，让出编码、停用；编码在这本里没有的与让出来的都可以按名称接上
     （改 ``by_code``、``by_name``）。两边都是主仓的算同一个。回改了几条。"""
     left, recorded = {row.name: landing.left_behind(row) for row in existing} if landing else {}, recorded or {}
-    if landing is None or not landing.active and not any(left.values()):
+    if landing is None or not landing.active and not any(left.values()) and not recorded:
         return 0
     rows, changed = {}, 0
     for raw in contracts.rows(data.get(table)):
         rows.setdefault(str(raw["code"]).strip(), raw)
     for row in existing:
         code = str(row.express_code or "")
-        if not landing.active and not left[row.name]:
+        if not landing.active and not left[row.name] and recorded.get(code, row.name) == row.name:
             continue
         if not code:   # 以前让出编码的，换回来按名称接上，不越建越多
             _add_named(by_name, row.get(title), row.name)
@@ -1428,7 +1440,7 @@ def _departments(company, book, data, ledger=None, landing=None):
     local = {row.department_code: row.name for row in existing if not row.express_code}
     named = {}
     kept = set()
-    recorded = landing.recorded("departments", {row.name: (row.get("creation"), "") for row in existing}) if landing else {}
+    recorded = landing.recorded("departments", current) if landing else {}
     found, changed = set(), _give_way(DEPARTMENT, "department_name", "departments", existing, by_code, named, data, landing, recorded)
     for raw in contracts.rows(data.get("departments")):
         code = str(raw["code"]).strip()[:limit]

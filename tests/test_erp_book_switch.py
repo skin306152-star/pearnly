@@ -555,7 +555,7 @@ class Switch(base.MasterSync):
         """换到这一本时照对照认得出的 ``{编码: 档名}``。"""
         title = {"products": "ERP Product", "warehouses": "ERP Warehouse"}[table]
         landing = self.sync.book_switch.Landing(fake.STATE.db.table("ERP Company")[CO], "另一本", key, facts.load(key), "f" * 40, CO)
-        return landing.recorded(table, {name: (row["creation"], row.get("base_unit")) for name, row in fake.STATE.db.table(title).items()})
+        return landing.recorded(table, fake.STATE.db.table(title))
 
     def codes(self, key):
         return {code: row[0] for code, row in self.records.load(CO, key).get("products", {}).items()}
@@ -640,6 +640,101 @@ class Switch(base.MasterSync):
         self.assertEqual((write(), write(base_unit="กล่อง"), write(product_name=SAW)), (name, None, None))
         with mock.patch.dict(self.table[name], {"creation": datetime(2001, 1, 1)}):
             self.assertIsNone(write())
+
+    def test_a_party_code_given_to_another_tax_id_is_another_party(self):
+        """二轮审查：C1 从甲公司改给乙公司（税号不同），名称按「改名」记下了，对照也不能把甲那条写成乙；没换本、换走期间改的都一样。"""
+        party = lambda name, tax: [{"code": "C1", "name": name, "tax_id": tax, "branch": "00000"}]  # noqa: E731
+        for side, doctype, title in (("customers", "ERP Customer", "customer_name"), ("suppliers", "ERP Supplier", "supplier_name")):
+            for away in (False, True):
+                with self.subTest(side=side, away=away):
+                    self.setUp()
+                    self.read(self.old, **{side: party("บริษัท ก", base.SUPPLIER)})
+                    self.read(self.new, **{side: [{"code": "C9", "name": "อื่น", "tax_id": ""}]})
+                    self.land(self.old)
+                    first, = fake.STATE.db.table(doctype)
+                    if away:
+                        self.land(self.new)
+                    self.read(self.old, **{side: party("บริษัท ข", "0105556000015")})
+                    self.land(self.old)
+                    self.assertEqual((fake.STATE.db.table(doctype)[first][title], self.in_use(doctype)["C1"] == first), ("บริษัท ก", False))
+
+    def test_writing_never_hands_back_a_record_whose_code_means_another_item_there(self):
+        """二轮审查：甲的 P1 那条现在挂着乙的 P2，甲后来新增 P2 同名：写 P1 不能拿它，会写成甲的 P2。另建的那条不越建越多，结存清成 0。"""
+        self.sites()
+        self.read(self.old, [item("P1", FILE)])
+        self.read(self.new, [item("P2", FILE)])
+        self.land(self.old)
+        name = self.in_use()["P1"]
+        values = {"product_name": FILE, "express_code": "P1", "express_company": CO, "ledger": "express", "is_active": 1, "base_unit": "ชิ้น"}
+        write = lambda: self.sync._claim_locked("ERP Product", CO, {"key": self.old, "label": "T9"}, dict(values), "P1")  # noqa: E731
+        self.land(self.new)
+        self.assertEqual((self.in_use(), write()), ({"P2": name}, name))   # 甲里没有 P2：还是那条
+        self.read(self.old, [item("P1", FILE), item("P2", FILE)])
+        made = write()
+        self.assertNotEqual(made, name)
+        for _round in range(3):
+            self.land(self.old)
+            self.assertEqual((self.in_use()["P1"], self.table[made]["is_active"]), (name, 0))
+            self.land(self.new)
+            self.assertEqual((write(), self.table[made]["is_active"]), (made, 1))
+        self.assertLessEqual(len(self.table), 3)
+
+    def test_an_item_with_another_name_in_the_other_book_does_not_pile_up(self):
+        """二轮审查：同一件甲叫「锉刀」、乙叫「锉刀 v2」（条码相同），换本加写票每轮多一条。单位不同的不接。"""
+        self.sites()
+        self.read(self.old, [item("P1", FILE, barcode="885001")])
+        self.read(self.new, [item("P2", FILE + " v2", barcode="885001")])
+        self.land(self.old)
+        values = {"product_name": FILE, "express_code": "P1", "express_company": CO, "ledger": "express", "is_active": 1, "base_unit": "ชิ้น"}
+        made = set()
+        for _round in range(4):
+            self.land(self.new)
+            made.add(self.sync._claim_locked("ERP Product", CO, {"key": self.old, "label": "T9"}, dict(values), "P1"))
+            self.land(self.old)
+        self.assertEqual((len(made), len(self.table)), (1, 2))
+        self.assertIsNone(self.sync._apart_already(CO, {"key": self.old}, {**values, "base_unit": "กล่อง"}))
+
+    def test_the_list_that_cannot_be_kept_does_not_fail_the_sync(self):
+        self.read(self.old, [item("P1", FILE)])
+        with mock.patch.object(self.records.os, "replace", side_effect=OSError), mock.patch.object(frappe, "log_error", create=True) as logged:
+            self.land(self.old)
+        self.assertEqual((set(self.in_use()), logged.call_count), ({"P1"}, 1))
+
+    def test_a_code_deleted_and_given_away_while_the_book_was_not_in_use(self):
+        """二轮审查：换走期间这本把编码删了、又给了另一件（两次都读回）：留着编码停用的旧档不改写。"""
+        self.read(self.old, [item("P1", FILE), item("P2", SAW)])
+        self.read(self.new, [item("P8", "อื่น")])
+        self.land(self.old)
+        name = self.in_use()["P1"]
+        self.land(self.new)
+        self.read(self.old, [item("P2", SAW)])
+        self.read(self.old, [item("P1", WRENCH), item("P2", SAW)])
+        self.land(self.old)
+        self.assertEqual((self.table[name]["product_name"], self.in_use()["P1"] == name), (FILE, False))
+
+    def test_a_switch_cut_off_and_undone_with_one_book_listed(self):
+        """二轮审查：名单从只有甲变成只有乙，换到一半断了，名单又回到只有甲：乙的新档不改写成甲的。"""
+        self.old, = self.computer([book()])
+        self.read(self.old, [item("P1", FILE)])
+        self.land(self.old)
+        before = self.in_use()
+        self.new, = self.computer([book(path=OTHER, uid="vsn:9/9")])
+        self.read(self.new, [item("P1", WRENCH)])
+        with mock.patch.object(self.sync, "_warehouses", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            self.land(self.new)
+        self.old, = self.computer([book()])
+        self.land(self.old)
+        self.assertEqual((self.in_use(), {row["product_name"] for row in self.table.values()}), (before, {FILE, WRENCH}))
+
+    def test_what_mrerp_made_another_item_is_not_turned_back(self):
+        self.old, = self.computer([book()])
+        self.read(self.old, [item("P1", FILE), item("P2", SAW)])
+        self.land(self.old)
+        first = self.in_use()
+        with mock.patch.object(facts, "load", lambda key: {"products": [item("P1", WRENCH), item("P2", SAW)], "units": [{"code": "01", "name": "ชิ้น"}], "warehouses": [], "departments": []}):
+            self.land("", "MR.ERP", ledger="mrerp")
+        self.land(self.old)
+        self.assertEqual((self.table[first["P1"]]["product_name"], self.in_use()["P1"] == first["P1"], self.in_use()["P2"]), (WRENCH, False, first["P2"]))
 
     def test_what_is_kept_is_not_put_aside_on_the_way(self):
         """照对照留用的那条，中途不先停用、不丢编码（断在中间也没事）；同码的另一条让出编码。"""
@@ -1109,7 +1204,7 @@ class WithoutRecords(Switch):
 
 
 for _name in [name for name in dir(Switch) if name.startswith("test_") and any(part in name for part in (
-        "three_books", "at_random", "added_later", "records", "the_first_switch", "writing_into_a_book_uses", "is_not_put_aside"))]:
+        "three_books", "at_random", "added_later", "records", "the_first_switch", "writing_into_a_book_uses", "is_not_put_aside", "whose_code_means", "with_another_name", "cut_off_and_undone", "cannot_be_kept", "mrerp_made_another"))]:
     setattr(WithoutRecords, _name, None)
 
 

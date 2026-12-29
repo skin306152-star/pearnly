@@ -21,8 +21,8 @@ FOLDER = "erp_express_records"
 BOOKS = 12
 # 表 → (档, 名称那一栏, 归属公司那一栏, 另取的几栏)
 TABLES = {"products": ("ERP Product", "product_name", master_access.OWNER, ("base_unit", "express_claimed_from")),
-          "customers": ("ERP Customer", "customer_name", master_access.OWNER, ("express_claimed_from",)),
-          "suppliers": ("ERP Supplier", "supplier_name", master_access.OWNER, ("express_claimed_from",)),
+          "customers": ("ERP Customer", "customer_name", master_access.OWNER, ("tax_id", "express_claimed_from")),
+          "suppliers": ("ERP Supplier", "supplier_name", master_access.OWNER, ("tax_id", "express_claimed_from")),
           "warehouses": ("ERP Warehouse", "warehouse_name", "company", ()),
           "departments": ("ERP Department", "department_name", "company", ())}
 
@@ -43,7 +43,7 @@ def exists(company, book_key) -> bool:
 
 
 def load(company, book_key) -> dict:
-    """``{表: {编码: [档名, 建档时刻, 名称, 库存单位]}}``；没有、读不出回空。"""
+    """``{表: {编码: [档名, 建档时刻, 名称, 库存单位, 税号]}}``；没有、读不出回空。"""
     path = _path(company, book_key)
     try:
         with open(path or "", "rb") as handle:
@@ -54,6 +54,14 @@ def load(company, book_key) -> dict:
 
 
 def note(company, book_key) -> None:
+    """:func:`_note`；存不下（磁盘满、没权限）只记日志：主档已经落好，不因它算同步失败，少了这份照记号认。"""
+    try:
+        _note(company, book_key)
+    except OSError:
+        frappe.log_error(title="ERP Express records not kept", message=frappe.get_traceback()[-1500:])
+
+
+def _note(company, book_key) -> None:
     """照现在的档存下这一本的对照：在用的、编码是这一本的。写入前从别的那本认领来的不算。"""
     path = _path(company, book_key)
     if not path:
@@ -65,7 +73,7 @@ def note(company, book_key) -> None:
                               fields=["name", "creation", "express_code", title, *more], order_by="creation asc, name asc", limit_page_length=0)
         for row in rows:
             if str(row.get("express_claimed_from") or "") in ("", book_key):
-                codes.setdefault(str(row.express_code), [row.name, str(row.creation), row.get(title) or "", row.get("base_unit") or ""])
+                codes.setdefault(str(row.express_code), [row.name, str(row.creation), row.get(title) or "", row.get("base_unit") or "", row.get("tax_id") or ""])
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
     temporary = f"{path}.{os.getpid()}.part"
