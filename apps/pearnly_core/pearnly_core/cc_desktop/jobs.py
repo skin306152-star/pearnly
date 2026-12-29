@@ -248,9 +248,21 @@ def express_wait_many(names, moment=None) -> dict:
     names = sorted({str(name) for name in names or () if name})
     if not names:
         return {}
-    rows = frappe.get_all(JOB, filters={"name": ["in", names], "status": "queued", "reason": ack_rules.EXPRESS_OPEN},
-                          fields=list(_WAIT_FIELDS), limit_page_length=len(names))
-    return _waits(rows, moment or _now())
+    rows = frappe.get_all(JOB, filters={"name": ["in", names], "status": "queued", "reason": ["in", [ack_rules.EXPRESS_OPEN, LOST]]},
+                          fields=[*_WAIT_FIELDS, "meta_json"], limit_page_length=len(names))
+    return _waits(_noted(rows), moment or _now())
+
+
+def _noted(rows) -> list:
+    """结果不明、又在等账套的那几件，原因栏是「结果不明」：在等什么看回执里另记的那一栏（``ack_rules.waiting_reason``，D-228）。"""
+    out = []
+    for row in rows:
+        try:
+            meta = json.loads(row.get("meta_json") or "{}")
+        except ValueError:
+            meta = {}
+        out.append({**row, "reason": ack_rules.waiting_reason(row["reason"], meta)})
+    return out
 
 
 def cancel_requested_many(names) -> set:
@@ -298,10 +310,10 @@ def book_express_wait(book_key, moment=None) -> dict:
     """这本账套此刻有没有任何一件在等 Express 关闭 → ``{"waiting": bool, "since": ISO UTC | None}``（取最近一次回报）。"""
     if not book_key:
         return _wait_view(None)
-    rows = frappe.get_all(JOB, filters={"book_key": book_key, "status": "queued", "reason": ack_rules.EXPRESS_OPEN},
-                          fields=list(_WAIT_FIELDS), order_by="lease_expires_at desc", limit_page_length=1)
-    found = _waits(rows, moment or _now())
-    return _wait_view(next(iter(found.values()), None))
+    rows = frappe.get_all(JOB, filters={"book_key": book_key, "status": "queued", "reason": ["in", [ack_rules.EXPRESS_OPEN, LOST]]},
+                          fields=[*_WAIT_FIELDS, "meta_json"], order_by="lease_expires_at desc", limit_page_length=20)
+    found = _waits(_noted(rows), moment or _now())
+    return _wait_view(max(found.values(), default=None))
 
 
 def of_source(source_doctype, source_name) -> list:
@@ -577,7 +589,8 @@ def _redeliver(context, moment):
         attempt = int(doc.attempt or 0) + 1
         if attempt >= ack_rules.MAX_ATTEMPTS or doc.cancel_requested:  # 要撤的不重发：结果不明转人工（同 :func:`_recover`）
             doc.update({"status": "manual", "lease_device": None, "lease_expires_at": None, "writing_key": None,
-                        "attempt": attempt, "route_device": context.device, "reason": LOST})
+                        "attempt": attempt, "route_device": context.device, "reason": LOST,
+                        "stage": AGAIN if doc.reason == LOST else ""})
             documents.persist(doc)
             products.job_changed(view(doc.as_dict()))  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
             continue
@@ -925,7 +938,9 @@ def acknowledge(context, body) -> dict:
     # 仍只回原电脑，等多少次由电脑数（``worker.BUSY_MAX_WAITS``），数满了它改回要人处理
     # 上一次就结果不明、重派回来它还没核就回的（D-228），同一种收法
     half = (common.direct_maybe_written(success, request["meta"]) or common.operator_maybe_written(success, request["meta"])
-            or (doc.reason == LOST and not _lost_once(doc) and ack_rules.unchecked(success, transition.stage, request["error"])))
+            or (doc.reason == LOST and not _lost_once(doc) and ack_rules.unchecked(
+                success, transition.stage, request["error"], operator=operator_contracts.is_operator(doc.payload),
+                version=devices.version_of(context.device))))
     if half and (doc.status != "leased" or doc.cancel_requested or not ack_rules.rests(transition.reason)):
         # 代录录到一半断了（12-22）：不放开给别的电脑。已经按结果不明收过的（回执重发、人点了停止）不再动
         if doc.status == "leased":

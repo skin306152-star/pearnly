@@ -1252,7 +1252,8 @@ class PushRefreshesTheFile(unittest.TestCase):
             pump, calls = self._pump({"F1": entry}, {"F1": outcome["_signature"]})
             pump._live_rule = lambda item: (types.SimpleNamespace(name="R1"), "" if enabled else "cowork.folder.rule_disabled")
             pump._as = lambda user: contextlib.nullcontext()
-            pump.frappe.get_all = lambda doctype, filters, **kw: asked.append(filters) or [name for name in filters["name"][1] if name in untouched]
+            pump.frappe.get_all = lambda doctype, filters, **kw: asked.append(filters) or [
+                types.SimpleNamespace(name=name, invoice_date="2025-06-30") for name in filters["name"][1] if name in untouched]
             pump.follow.choose = lambda rule, name, device=None: picked.get(name)
             pump.refresh(["F1"])
             return entry

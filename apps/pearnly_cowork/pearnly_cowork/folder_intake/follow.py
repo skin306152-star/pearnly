@@ -75,12 +75,12 @@ def choose(rule, history, device=None):
         return None
     if not day or not found:
         return {"stop": NONE}
+    if any(item.get("away") for item in found):
+        return {"stop": AWAY}
     if len(found) > 1:
         # 写不进的不算候选（`identity.for_day` 已去掉）：剩下的几份都写不进 = 没有电脑能访问，不是「要选哪份」
         return {"stop": UNREACHABLE if all(item.get("writable") is False for item in found) else AMBIGUOUS}
     book = found[0]
-    if book.get("away"):
-        return {"stop": AWAY}
     recalled = {"recalled": True} if book.get("recalled") else {}
     if frappe.db.get_value(CONNECTION, rule.connection, "adapter") != "express":
         # MR.ERP 由服务器直接写，不看电脑（电脑只读文件夹）

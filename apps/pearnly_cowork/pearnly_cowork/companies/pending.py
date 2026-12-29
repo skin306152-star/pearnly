@@ -215,7 +215,7 @@ def _stop_scope(row) -> dict | None:
     found = frappe.db.get_value(COMPANY, company, ["identity", "workspace"], as_dict=True) or {}
     every = tasks.listed_books_of(company, connection) if books else ()
     return {"workspace": found.get("workspace"), "identity": found.get("identity"), "books": books,
-            "listed": current_book.keys_of(every)}
+            "listed": current_book.listed_of(every)}
 
 
 def _target_scope(row, day) -> dict | None:
@@ -266,6 +266,14 @@ def account_set_options(row) -> dict:
             "current": current}
 
 
+def _everywhere(found) -> list:
+    """候选那家公司各条连接上的全部账套（建了主档的；没建的只有这一条连接，回空表）。"""
+    from pearnly_cowork.companies import service
+
+    name = frappe.db.get_value(service.COMPANY, {"identity": found.get("identity")}, "name") if found.get("identity") else None
+    return service.listed_books(service.get(name), None, each_place=True) if name else []
+
+
 def current_book_choice(row, key) -> dict | None:
     """会计员在停在「待选账套」的单上选了 ``key``：这组候选是多份同期（用户 2026-10-17「按公司问一次哪份是现用的」）→
     ``{"workspace", "key": 口径键, "value": 规范账套键, "seen": 这组候选此刻的最新录入}``，调用方经
@@ -282,7 +290,7 @@ def current_book_choice(row, key) -> dict | None:
     if not wanted or not any(normalize_express_account_key(item["key"]) == wanted for item in books):
         return None
     return current_book.answer(found.get("workspace"), found.get("identity"), str(row.get("invoice_date") or "")[:10], books,
-                               wanted, found.get("listed"))
+                               wanted, found.get("listed"), _everywhere(found) if len(books) > 1 else ())
 
 
 def current_book_options(row) -> list:
@@ -294,8 +302,8 @@ def current_book_options(row) -> list:
         return []
     found = _stop_scope(row) or {}
     books = found.get("books") or []
-    if not any(current_book.answer(found.get("workspace"), found.get("identity"), str(row.get("invoice_date") or "")[:10], books,
-                                   normalize_express_account_key(item["key"]), found.get("listed")) for item in books[:1]):
+    if not books or not current_book.answer(found.get("workspace"), found.get("identity"), str(row.get("invoice_date") or "")[:10], books,
+                                            normalize_express_account_key(books[0]["key"]), found.get("listed")):
         return []
     return [{"key": item["key"], "label": item.get("label") or item["key"]} for item in books]
 
@@ -316,7 +324,7 @@ def current_book_rechoice(row, key) -> dict | None:
         return None
     if len(books) < 2:
         return None
-    return current_book.answer(found.get("workspace"), found.get("identity"), day, books, wanted, found.get("listed"))
+    return current_book.answer(found.get("workspace"), found.get("identity"), day, books, wanted, found.get("listed"), _everywhere(found))
 
 
 def account_set_pick(row, key) -> dict | None:

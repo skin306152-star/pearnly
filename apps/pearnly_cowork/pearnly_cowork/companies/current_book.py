@@ -202,25 +202,40 @@ def chosen_for(workspace, company_identity, day, books, listed) -> tuple:
 
 
 def keys_of(books) -> set:
-    """这几份账套的规范键（``listed`` 用）。"""
+    """这几份账套的规范键。"""
     return {_key(item) for item in books or ()}
 
 
-def answer(workspace, company_identity, day, books, key, listed) -> dict | None:
-    """人在这一组候选里选了 ``key``（规范账套键）→ 要记的 ``{"workspace", "key", "value", "seen", "year"}``（`history.document_policy.
-    record` 的参数）；只剩一份而选过的那份不见了时只记年度那一项（``stored`` 是存的值）。不该记的（本来就只有一份、跨分店、认不出
-    公司）回 None。"""
-    if not workspace or not key:
+def listed_of(books) -> set:
+    """``listed`` 用的：会计期间没读到的不算在内（`account_match.listed_keys`）。"""
+    return account_match.listed_keys(books, _key)
+
+
+def answer(workspace, company_identity, day, books, key, listed, every=()) -> dict | None:
+    """人在这一组候选里选了 ``key``（规范账套键）→ 要记的 ``{"workspace", "key", "value", "seen", "years", "drop"}``（`history.document_policy.
+    record` 的参数）；只剩一份而选过的那份不见了时只记年度那一项（``stored`` 是存的值），记在原来那一项的年度名下。不该记的（本来就只有
+    一份、跨分店、认不出公司）回 None。``every``：这家各条连接上的全部账套——别的连接上也是这同一组的，年度一起记，哪条连接上那份不见了都
+    认得出。"""
+    if not workspace or not key or not books:
         return None
-    group, year = key_of(company_identity, day, books), year_key(company_identity, day, books, key)
+    day, group, stored = str(day or "")[:10], key_of(company_identity, day, books), policy(workspace)
     if group:
-        return {"workspace": workspace, "key": group, "value": key, "seen": seen_of(books), "year": year}
-    if not year or len(books) != 1:
+        years = [year_key(company_identity, day, books, key)] + [year_key(company_identity, at, found, key)
+                                                                 for name, at, found in _groups(company_identity, every) if name == group]
+        years = [year for year in dict.fromkeys(years) if year]
+        drop = {rival for connection in {books[0].get("connection"), *(item.get("connection") for item in every or ())}
+                for rival in policy_rules.current_book_year_rivals(stored, company_identity, _branch_of(books), connection, day)}
+        return {"workspace": workspace, "key": group, "value": key, "seen": seen_of(books), "years": years, "drop": sorted(drop - set(years))}
+    if len(books) != 1:
         return None
-    stored = policy_rules.current_book_year_value("", key)
-    if chosen_for(workspace, company_identity, day, books, listed)[2] or policy(workspace).get(year) == stored:
-        return {"workspace": workspace, "key": year, "value": key, "seen": "", "stored": stored}
-    return None
+    start, chosen, gone = chosen_for(workspace, company_identity, day, books, listed)
+    connection = books[0].get("connection")
+    year = policy_rules.current_book_year_key(company_identity, _branch_of(books), connection, start) if gone or chosen == key else ""
+    value = policy_rules.current_book_year_value("", key)
+    if not year or not gone and stored.get(year) != value:
+        return None
+    drop = policy_rules.current_book_year_rivals(stored, company_identity, _branch_of(books), connection, day)
+    return {"workspace": workspace, "key": year, "value": key, "seen": "", "stored": value, "drop": [rival for rival in drop if rival != year]}
 
 
 def pick(workspace, company_identity, day, books, listed) -> list:
@@ -235,13 +250,13 @@ def pick(workspace, company_identity, day, books, listed) -> list:
     if len(found) == 1 and len(books) > 1:
         return [{**found[0], "recalled": True}]
     found = identity.writable_first(found)
+    _year, chosen, gone = chosen_for(workspace, company_identity, day, books, listed)
     if len(found) != 1:
-        return found
-    chosen = chosen_for(workspace, company_identity, day, books, listed)[1]
+        return [{**item, "away": chosen} for item in found] if gone else found   # 选过的那份不见了、还剩几份：同样停下，它回来了接着推
     if not chosen:
         return found
     return [{**found[0], **({"recalled": True} if chosen == _key(found[0]) else {"away": chosen})}]
 
 
-__all__ = ["answer", "chosen_for", "key_of", "keys_of", "live_keys", "marks", "pick", "policy", "remembered", "seen_of", "year_key",
+__all__ = ["answer", "chosen_for", "key_of", "keys_of", "listed_of", "live_keys", "marks", "pick", "policy", "remembered", "seen_of", "year_key",
            "years_of"]

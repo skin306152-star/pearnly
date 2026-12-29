@@ -171,6 +171,17 @@ def current_book_years(policy: Mapping[str, str], company: Any, branch: Any, con
     return found
 
 
+def current_book_year_rivals(policy: Mapping[str, str], company: Any, branch: Any, connection: Any, day: str) -> list:
+    """这家公司、这个分店在这条连接上管着 ``day`` 的年度键（分店有一边没报的、起始日不同的都算）：重新选过时它们都作废，只留新答的那一项。"""
+    prefix, branch, found = f"{CURRENT_BOOK_YEAR}|{str(company or '').strip()}|", str(branch or "").strip(), []
+    for key in policy or {}:
+        parts = key[len(prefix):].split("|") if isinstance(key, str) and key.startswith(prefix) else ()
+        if (len(parts) == 3 and parts[1] == str(connection or "") and (not branch or not parts[0] or parts[0] == branch)
+                and parts[2] <= str(day)[:10] < f"{int(parts[2][:4]) + 1}{parts[2][4:]}"):
+            found.append(key)
+    return found
+
+
 def current_book_year_keys(policy: Mapping[str, str], group_key: Any) -> list:
     """``group_key`` 那一组选定时一起记的年度键（删那一组时一起删）。"""
     parts = str(group_key or "").rsplit("|", 3)
@@ -378,5 +389,5 @@ __all__ = ["CERTIFICATE", "CURRENT_BOOK", "CURRENT_BOOK_PARTS", "CURRENT_BOOK_SE
            "GOODS_POSTING_VALUES", "NEEDED_PREFIX", "POLICY_CLASSES", "SKIP", "SKIPPED_PREFIX", "VALUES", "apply_to_pages",
            "book_mark", "book_marks", "entry_mark", "certificate_shape", "company_keys", "current_book", "current_book_key",
            "current_book_newer", "current_book_parts", "current_book_seen", "current_book_seen_key",
-           "current_book_year_key", "current_book_year_keys", "current_book_year_value", "current_book_years", "document_class",
+           "current_book_year_key", "current_book_year_keys", "current_book_year_rivals", "current_book_year_value", "current_book_years", "document_class",
            "goods_posting", "goods_posting_key", "normalize", "push_block", "skipped_certificates"]

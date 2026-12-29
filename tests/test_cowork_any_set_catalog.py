@@ -748,6 +748,66 @@ class DeviceRouting(unittest.TestCase):
         local.lang = "th"
         self.assertEqual(message({"state": "failed", "computers": ["A", "B"]}), "读不到：A, B")
 
+    # ── D-235（12-29）：目录是旧版 CC 报的、电脑已经更新 ──
+    OLD = {"products": [{"code": "P1", "name": "Tea", "kind": "stock"}], "customers": [], "suppliers": [], "departments": []}
+    NEW = {**OLD, "products": [{"code": "P1", "name": "Tea", "kind": "stock", "unit": "กล"}], "units": [{"code": "กล", "name": "กล่อง", "short": ""}]}
+
+    def read(self, pc, catalog):
+        leased = self.lease(pc)
+        self.assertEqual(leased["account_set_key"], KEYS["DEMO02"])
+        self.beat(pc, accounts=chart("5300", 37), refresh=leased, catalog=catalog)
+
+    def old_read(self):
+        """DEMO02 的目录是 1.12.49 读的（没有物料单位）。"""
+        self.version = "1.12.49"
+        for pc in (self.a, self.b):
+            self.beat(pc)
+        self.ask()
+        self.read(self.a, self.OLD)
+        self.assertNotIn("catalog_state", self.ask())          # 只有旧版电脑：照旧，不等、不拦
+        self.now += timedelta(minutes=2)
+
+    def test_a_list_read_by_the_older_desktop_is_read_again_once_the_computer_is_updated(self):
+        self.old_read()
+        self.version = "1.12.78"
+        self.beat(self.a)                                      # 原地更新后连上，没点「重新读取」
+        found = self.ask()
+        self.assertEqual((found["state"], found["catalog_state"], found.get("requested")), ("ready", "reading", True))
+        self.assertNotIn("requested", self.ask())              # 在读：不重复排
+        self.version = "1.12.49"
+        self.beat(self.b)
+        self.assertIsNone(self.lease(self.b))                  # 旧版不领这一件：读回来还是缺
+        self.version = "1.12.78"
+        leased = self.beat(self.a)["master_refresh"]           # 新版下一次报到就领到
+        self.beat(self.a, accounts=chart("5300", 37), refresh=leased, catalog=self.NEW)
+        self.assertNotIn("catalog_state", self.ask())
+        self.assertEqual(pool.facts("CONN", KEYS["DEMO02"])["reported_products"][0]["unit"], "กล")
+        # 还有一台旧版在报：盖不掉新版读到的单位，也不再等
+        self.version = "1.12.49"
+        self.beat(self.b)
+        self.now += timedelta(minutes=31)
+        refresh.create(self.doc, "account_set", KEYS["DEMO02"], state.scope(KEYS["DEMO02"], "express")[2],
+                       actor="", identity="R-B", signature="b", now=self.now - timedelta(minutes=1))
+        self.read(self.b, {**self.OLD, "products": [*self.OLD["products"], {"code": "P2", "name": "New", "kind": "stock"}]})
+        self.assertEqual([row.get("unit") for row in pool.facts("CONN", KEYS["DEMO02"])["reported_products"]], ["กล", None])
+        self.assertNotIn("catalog_state", self.ask())
+
+    def test_an_updated_computer_that_is_off_or_cannot_read_says_so_and_never_loops(self):
+        self.old_read()
+        self.version = "1.12.78"
+        self.beat(self.a)
+        fake.PRESENCE["CONN"]["CCD-OLD"] = {**fake.PRESENCE["CONN"]["CCD-OLD"], "online": False}
+        self.assertEqual(self.ask()["catalog_state"], "offline")
+        fake.PRESENCE["CONN"]["CCD-OLD"] = {**fake.PRESENCE["CONN"]["CCD-OLD"], "online": True}
+        self.assertEqual(self.ask()["catalog_state"], "reading")
+        self.beat(self.a, refresh=self.lease(self.a), error="ERR_TARGET_CATALOG_SCAN_FAILED")   # 旧版那台不算能接手的
+        found = self.ask()
+        self.assertEqual((found["catalog_state"], found["error_code"]), ("failed", "ERR_TARGET_CATALOG_SCAN_FAILED"))
+        self.now += timedelta(minutes=11)
+        self.assertEqual(self.ask()["catalog_state"], "reading")
+        self.read(self.a, {**self.NEW, "products": [], "truncated": []})   # 新版读回物料是空的
+        self.assertNotIn("catalog_state", self.ask())
+
     def test_the_computer_the_asker_is_at_reads_first(self):
         fake.PRESENCE["CONN"]["CCD-B"] = {**fake.PRESENCE["CONN"]["CCD-B"], "users": frozenset({"owner@example.com"}),
                                           "page": "page-b"}

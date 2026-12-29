@@ -1410,8 +1410,8 @@ class Ledger(unittest.TestCase):
             with self.assertRaises(self.ledger.DispatchRejected):
                 self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload)
 
-    def _gate(self, config, *, unread=(), pending=None, payload=None, state=None, watch_new=False):
-        target = {self.ledger.PARTY_UNREAD: pending} if pending else {}
+    def _gate(self, config, *, unread=(), pending=None, payload=None, state=None, watch_new=False, version="", target=None):
+        target = {**(target or {}), **({self.ledger.PARTY_UNREAD: pending} if pending else {})}
         ensured = []
         pool = self.ledger.account_pool
         with mock.patch.object(pool, "facts", lambda connection, key: config, create=True), \
@@ -1421,7 +1421,7 @@ class Ledger(unittest.TestCase):
                 mock.patch.object(self.ledger, "_party_manual", lambda row, reason, now, **k: {"manual": reason}), \
                 mock.patch.object(self.ledger, "project", lambda row: {"name": row.name}):
             result = self.ledger.masters_gate(Record(name="CWP-1", connection="CONN", actor=ME), target, self.context,
-                                              unread=unread, payload=payload, watch_new=watch_new)
+                                              unread=unread, payload=payload, watch_new=watch_new, version=version)
         return result, ensured
 
     def test_the_masters_gate_rejects_any_coded_master_the_read_lists_lack(self):
@@ -1490,6 +1490,32 @@ class Ledger(unittest.TestCase):
         result, _ = self._gate({"reported_accounts": [{"code": "1100"}]}, pending=pending,
                                state={"state": "ready", "party_state": "offline"})
         self.assertEqual(result["reason"], "waiting_masters")
+
+    def test_a_push_judged_on_an_older_desktops_list_is_checked_again_when_an_updated_one_takes_it(self):
+        """D-235：准备时目录没有物料单位，电脑更新后来领：先等它读回目录，再核票面单位；认不出的要人选，不照写成箱。"""
+        line = {"code": "P1", "name": "Tea", "qty": "24.00", "unit": "ชิ้น", "item_mode": "stock_sale"}
+        payload = {"direction": "sales", "items": [line]}
+        express = {"adapter": "express"}
+        units = [{"code": "กล", "name": "กล่อง"}, {"code": "ชน", "name": "ชิ้น"}]
+        old = {"reported_products": [{"code": "P1", "name": "Tea", "kind": "stock"}]}
+        new = {"_catalog_version": "1.12.78", "reported_units": units, "reported_products": [
+            {"code": "P1", "name": "Tea", "kind": "stock", "unit": "กล"}]}
+        gate = lambda config, **more: self._gate(config, **{"payload": payload, "version": "1.12.78", "target": express, **more})
+        for state in ("reading", "offline"):
+            result, ensured = gate(old, state={"catalog_state": state})
+            self.assertEqual((result["reason"], len(ensured)), ("waiting_masters", 1))
+        self.assertEqual(gate(old, state={"catalog_state": "failed"})[0], {"manual": "cowork.masters.failed"})
+        self.assertEqual(gate(old, state={"state": "ready"}), (None, [("CONN", "k1")]))          # 新版刚读过也没有：不一直等
+        self.assertEqual(gate(new), ({"manual": "choice_needed:unit"}, []))
+        self.assertEqual(gate(new, payload={**payload, "items": [{**line, "unit": "กล่อง"}]}), (None, []))
+        packed = {**new, "reported_products": [{**new["reported_products"][0], "sale_unit": "ชน", "sale_factor": "12"}]}
+        self.assertEqual(gate(packed), (None, []))                                               # 物料自己有这个包装：电脑写得对
+        for more in ({"version": "1.12.49"}, {"version": ""}, {"target": {**express, "catalog_judged": True}},
+                     {"target": {**express, "automation": {"class": "A"}}}, {"target": {"adapter": "mrerp"}},
+                     {"payload": {**payload, "items": [{**line, "factor": "0.0833"}]}}, {"payload": {**payload, "items": [{**line, "unit": ""}]}},
+                     {"payload": {**payload, "items": [{**line, "item_mode": "expense"}]}}):
+            with self.subTest(more=more):
+                self.assertEqual(gate(old, **more), (None, []))
 
     def test_the_masters_gate_asks_a_person_to_pick_among_several_parties_of_one_tax_id(self):
         pending = [{"direction": "purchase", "tax": "0105599210021"}]

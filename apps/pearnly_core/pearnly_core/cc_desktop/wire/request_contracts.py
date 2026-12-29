@@ -291,6 +291,15 @@ def supports(version: Any, minimum: str = MIN_COMPANION) -> bool:
     return version_tuple(version) >= version_tuple(minimum)
 
 
+# 从这一版起，CC 桌面版心跳 / 按账套读回的主档目录带全了服务端判题要的东西（库存品的单位与换算、单位表、付款 / 收款方式、现销单张数）。以后
+# 目录再加判题要用的字段，把它改成那一版：旧版报的目录就会在电脑更新后、写账前先重读一次（12-29 D-235）
+FULL_CATALOG_FROM = "1.12.78"
+
+
+def full_catalog(version) -> bool:
+    return supports(str(version or ""), FULL_CATALOG_FROM)
+
+
 def minimum(kind_value: Any, params_value: Any = None) -> str:
     """这种请求（带这些参数时）要求的最低 CC 桌面端版本（``supports(version, minimum(kind, params))``）。"""
     found = KIND_MIN_COMPANION.get(kind_value, MIN_COMPANION)

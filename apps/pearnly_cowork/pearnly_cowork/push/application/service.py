@@ -268,6 +268,15 @@ def prepare(history, connection, request_key, expected_history_version, expected
                                        account_row=lambda: _account_row(loaded, target),
                                        since=getattr(doc, "creation", None), refused=_refused(doc),
                                        unattended=unattended))
+    # 目录还是旧版 CC 报的、电脑已经更新了：先请它重读，读回再判（D-235）
+    judged = connections.catalog_full(loaded.doc.name, target.account_set)
+    if not judged:
+        masters = connections.ensure_account_masters(loaded.doc.name, target.account_set)
+        wait = catalog_wait(masters, decision, fields)
+        if wait:
+            if masters.get("requested"):
+                frappe.db.commit()
+            frappe.throw(wait["message"])
     deferred = []
     if decision["needed"]:
         masters = connections.ensure_account_masters(loaded.doc.name, target.account_set)
@@ -332,6 +341,9 @@ def prepare(history, connection, request_key, expected_history_version, expected
     frozen["party_face"] = written_check.face(direction, fields, payload)
     if masters_unread:
         frozen[ledger.MASTERS_UNREAD] = masters_unread
+    if judged or unattended:
+        # 单位题按带全的目录判过了；没人在场的本来就照写不停（用户 12-23）。没有这一项的，更新过的电脑来领时再核一次（`masters_gate`，D-235）
+        frozen[ledger.CATALOG_JUDGED] = True
     if deferred:
         # 对方资料没读到时排的队（12-15 主会话定 A）：电脑来领时先核这几个对方（`native.service.masters_gate`）
         frozen[PARTY_UNREAD] = deferred
@@ -960,7 +972,7 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None, ask_uni
         result["party"] = party  # 复核表单对方那一块的「客户编号 / 供应商编号」一格（12-14）
     if state == "reading":
         result["history"] = state
-    wait = masters_wait(masters, decision["needed"])
+    wait = catalog_wait(masters, decision, fields) or masters_wait(masters, decision["needed"])
     if wait:
         # 要选的科目还没有可选值（这份账套的科目表还没读到）：先等电脑读，不拿空的科目表请人选
         result["wait"] = wait
@@ -1189,6 +1201,28 @@ def defer_unread(needed, masters) -> list:
         if entry not in out:
             out.append(entry)
     return out
+
+
+def catalog_wait(masters, decision, fields):
+    """这份账套的目录还是旧版 CC 报的、电脑已经更新了（``catalog_state``，`account_masters._catalog_state`）：等新版读回再判、再写，回的样子同
+    :func:`masters_wait`；不用等回 None（12-29 D-235）。电脑离线的不在这里等：照旧排队，电脑来领时再核（`native.service.masters_gate`）。
+    读不到的只等按库存记、票面写了单位的：别的照旧目录写，和更新前一样。"""
+    masters = masters or {}
+    state = masters.get("catalog_state")
+    if state not in ("reading", "failed") or (state == "failed" and not _stock_units(decision, fields)):
+        return None
+    wait = {"state": state, "message": masters_message({**masters, "state": state})}
+    if masters.get("error_code"):
+        wait["error_code"] = masters["error_code"]
+    return wait
+
+
+def _stock_units(decision, fields) -> bool:
+    """这张票有按库存记（或还没定是不是）、票面写了单位的行。"""
+    kinds = (decision.get("applied") or {}).get("kinds")
+    stock = any(item.get("kind") in ("item", choice_rules.UNIT) for item in decision.get("needed") or ()) \
+        or (isinstance(kinds, (list, tuple)) and "stock" in kinds) or not kinds
+    return stock and any(line_basis.unit_text(row) for row in (fields or {}).get("items") or () if isinstance(row, dict))
 
 
 def masters_wait(masters, needed):

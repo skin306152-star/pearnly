@@ -497,6 +497,11 @@ def ensure_account_masters(name, account_set_key, *, actor=None, force=False):
     return account_masters.ensure(doc, account, actor, now, force=force)
 
 
+def catalog_full(name, account_set_key) -> bool:
+    """这份账套此刻的主档目录是不是带全了的那几版 CC 桌面版报的（`refresh.full_catalog`，D-235）。只读，不核权限（调用方已按授权读到连接）。"""
+    return refresh_leases.full_catalog((pool.facts(name, normalize_express_account_key(account_set_key)) or {}).get("_catalog_version"))
+
+
 def _stock_group_account(doc, account_set_key):
     if doc.adapter != "express":
         _error("connection.adapter_invalid")

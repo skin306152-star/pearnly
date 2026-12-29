@@ -27,7 +27,8 @@ from pearnly_cowork.connections import access as connection_access
 from pearnly_cowork.connections import pool as account_pool
 from pearnly_cowork.connections import preparation as preparation_sources
 from pearnly_core.express_rules.contracts.push import PushContractError, require_external_history
-from pearnly_core.express_rules.push import common
+from pearnly_core.express_rules.push import book_questions, common
+from pearnly_core.cc_desktop.wire import request_contracts
 from pearnly_core.express_rules.push import new_item_negallow, written_check
 from pearnly_core.cc_desktop.wire.ack_rules import acknowledgement, LEASE_SECONDS, MAX_ATTEMPTS, NEEDS_PERSON_CODES, UNIT_CHOICE
 from pearnly_core.cc_desktop.wire.ack_rules import error_code as _error_code
@@ -813,7 +814,8 @@ def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
                 return _withdraw_automation(row, target, payload, now)
             if _automation_old_writer(target, adapter):
                 return _withdraw_automation(row, target, payload, now, why='verify_version')
-            gated = masters_gate(row, target, context, now, unread=unread, payload=payload, watch_new=_watch_new(adapter))
+            gated = masters_gate(row, target, context, now, unread=unread, payload=payload, watch_new=_watch_new(adapter),
+                                 version=getattr(adapter, 'version', ''))
             if gated is not None:
                 return gated
             if any(lock.holder for lock in locks) or _older_writer(row, target):
@@ -851,7 +853,34 @@ MASTERS_WAITING = ('reading', 'offline')
 MASTERS_UNREAD = 'masters_unread'
 
 
-def masters_gate(row, target, context, now=None, *, unread=(), payload=None, watch_new=False):
+CATALOG_JUDGED = 'catalog_judged'   # 冻结目标里：准备时物料目录是带全的那几版 CC 报的，单位题判过了（12-29 D-235）
+CHOICE_UNIT = 'choice_needed:unit'
+
+
+def _catalog_gate(row, target, context, payload, now, version):
+    """准备时物料目录还是旧版 CC 报的（没有物料单位，单位题没法判），现在是更新过的电脑来领：先请它把目录读回来，再核票面单位。认得出的照常
+    交；认不出是哪个单位的转人工，原因同准备时要人选单位，人再推时出题（12-29 D-235：不然 24 个照写成 24 箱）。旧版电脑来领的照旧交，
+    不拦；没人在场的自动推不核（票面单位对不上照写，用户 12-23）。不用核、核过了回 None。"""
+    if (target.get('adapter') != 'express' or target.get(CATALOG_JUDGED) or isinstance(target.get('automation'), dict)
+            or not request_contracts.full_catalog(version)):
+        return None
+    payload = payload if isinstance(payload, dict) else {}
+    lines = [line for line in payload.get('items') or () if isinstance(line, dict) and line.get('item_mode') in common.STOCK_ITEM_MODES
+             and str(line.get('unit') or '').strip() and not line.get('unit_code') and not line.get('factor')]
+    if not lines:
+        return None
+    found = account_pool.facts(row.connection, context.account) or {}
+    if not request_contracts.full_catalog(found.get('_catalog_version')):
+        state = connections.ensure_account_masters(row.connection, context.account, actor=row.actor).get('catalog_state')
+        if state in MASTERS_WAITING:
+            return {'leased': False, 'reason': 'waiting_masters', 'record': project(row)}
+        return _party_manual(row, 'cowork.masters.failed', now) if state else None
+    facts = book_questions.facts_of_catalog(account_pool.masters(found))
+    asked = book_questions.unit_questions(facts, lines, payload.get('direction')) if facts else ()
+    return _party_manual(row, CHOICE_UNIT, now) if any(not question['new'] for question in asked) else None
+
+
+def masters_gate(row, target, context, now=None, *, unread=(), payload=None, watch_new=False, version=''):
     """排队时主档还没读到的单，电脑来领时先按这份账套此刻的主档核一次（一处判定，直写、代录、LINE 保存、定时任务、自动推送的
     Express 推送都在 :func:`lease` 经这里）。两种（可同时有）：
 
@@ -867,7 +896,10 @@ def masters_gate(row, target, context, now=None, *, unread=(), payload=None, wat
 
     对方资料还没读回：请电脑读（同一份账套同一时刻只排一个，反复来领不重复排），在读 / 离线先不交、记录照旧排队（回
     ``waiting_masters``）；读不到 / 要更新 / 账套不在电脑上 → 转人工，原因是那一句主档状态（读请求领了不交回，租约到期后换台或
-    记失败，不会一直在读）。不是这种单回 None。"""
+    记失败，不会一直在读）。不是这种单回 None。``version``：来领的 CC 桌面版版本（:func:`_catalog_gate`）。"""
+    held = _catalog_gate(row, target, context, payload, now, version) if isinstance(target, dict) else None
+    if held is not None:
+        return held
     pending = target.get(PARTY_UNREAD) if isinstance(target, dict) else None
     unread = list(unread or ())
     if not pending and not unread:
@@ -1166,7 +1198,8 @@ def _merge_new_masters(row, target, masters):
 
 
 def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
-        express_docnum=None, error=None, line_modes=None, meta=None, now=None):
+        express_docnum=None, error=None, line_modes=None, meta=None, now=None, version=''):
+    """``version``：回这份回执的 CC 桌面版版本（判代录的等待核没核过，`ack_rules.unchecked`）。"""
     if type(success) is not bool or (line_modes is not None and (
             not isinstance(line_modes, list) or any(not isinstance(x, dict) for x in line_modes))):
         fail('push.native_request_invalid')
@@ -1207,7 +1240,9 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         # 还在跑）歇着不计次，回要人处理的（撤不了、认不清）每次计一次；都只回原电脑
         direct = common.direct_maybe_written(success, meta)
         if direct or common.operator_maybe_written(success, meta) or (
-                ack_rules.unchecked(success, transition.stage, error) and _sent_back(row, attempt)):
+                _sent_back(row, attempt) and ack_rules.unchecked(
+                    success, transition.stage, error, version=version,
+                    operator=_operated(row))):
             # 代录录到一半断了（12-22）：同租约过期（:func:`recover_expired`）——结果不明，只重发给原电脑
             if attempt.status == 'leased':
                 # 直写：留下上次的单号与原因（净化后的回执不带这一栏），人核对时查得到
@@ -1271,6 +1306,12 @@ def _sent_back(row, attempt) -> bool:
     """这一次是结果不明重发给原电脑的（上一次领单至今没有结论）：它没核就回的（`ack_rules.unchecked`）不当没写进去（D-228）。"""
     fence = int(attempt.fence or 0)
     return fence > 1 and frappe.db.get_value(ATTEMPT, _attempt_name(row.name, fence - 1), 'status') == 'unknown'
+
+
+def _operated(row) -> bool:
+    from pearnly_core.express_operator import contracts as operator_contracts
+
+    return operator_contracts.is_operator(getattr(row, 'payload_json', None))
 
 
 def _attempt_name(record, fence) -> str:

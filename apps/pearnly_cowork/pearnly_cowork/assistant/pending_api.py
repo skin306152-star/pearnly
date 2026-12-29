@@ -272,7 +272,7 @@ def _remember(found) -> None:
     from pearnly_cowork.history import document_policy as policy_store
 
     policy_store.record(found["workspace"], found["key"], found.get("stored") or found["value"], seen=found.get("seen") or "",
-                        year=found.get("year") or "")
+                        years=found.get("years") or (), drop=found.get("drop") or ())
 
 
 HISTORY = "Cowork OCR History"

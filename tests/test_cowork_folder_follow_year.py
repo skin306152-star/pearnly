@@ -708,7 +708,7 @@ class CurrentBookTests(Base):
         found = pending.current_book_choice(history, T9)
         self.assertEqual(found, {"workspace": "WS1", "key": remember("cy", T9, T8, T9), "value": _key(T9),
                                  "seen": policy_rules.book_marks({_key(T8): "2026-10-01T08:00:00", _key(T9): ""}),
-                                 "year": f"current_book_year|tax:{TAX}|00000|C1|2025-01-01"})
+                                 "years": [f"current_book_year|tax:{TAX}|00000|C1|2025-01-01"], "drop": []})
         self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30)))["account_set"], _key(T9))
         # 列可换的账套时列全这一组（选了另一份就是改选），不按记住的筛；CC 详情给的「现用账套」候选同这一组
         self.assertEqual(sorted(item["key"] for item in pending.account_sets_for(history)), [_key(T8), _key(T9)])
@@ -783,13 +783,22 @@ class ChosenBookAwayTests(Base):
         return env.Row(name="H1", invoice_date=day, push_connection="C1", push_account_set=T8, last_push_reason=reason, last_push_status="")
 
     def record(self, found):
-        store = frappe.db.tables.setdefault("Cowork Workspace", {}).setdefault("WS1", env.Row(name="WS1", document_policy="{}"))
-        stored = json.loads(store["document_policy"])
-        stored[found["key"]] = found.get("stored") or found["value"]
-        if found.get("year"):
-            stored[found["year"]] = policy_rules.current_book_year_value(found["key"], found["value"])
-        self.assertEqual(policy_rules.normalize(stored), stored)   # 存得进、读得回
-        store["document_policy"] = json.dumps(stored)
+        """照真的那一处记（`history.document_policy.record`），调用方式同 `pending_api._remember`。"""
+        frappe.db.tables.setdefault("Cowork Workspace", {}).setdefault("WS1", env.Row(name="WS1", document_policy="{}"))
+        store = self.store()
+        store.record(found["workspace"], found["key"], found.get("stored") or found["value"], seen=found.get("seen") or "",
+                     years=found.get("years") or (), drop=found.get("drop") or ())
+
+    @staticmethod
+    def store():
+        module = _load("d222_policy_store", APP / "history/document_policy.py", {
+            "pearnly_cowork.history": types.SimpleNamespace(storage=None), "pearnly_cowork.history.storage": types.SimpleNamespace()})
+        module._audit = lambda *args: None
+        return module
+
+    def years(self):
+        return {key: value for key, value in json.loads(frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"]).items()
+                if key.startswith("current_book_year|")}
 
     def test_the_one_left_is_never_used_and_the_chosen_one_is_used_again_when_back(self):
         self.catalog(T9)
@@ -884,11 +893,68 @@ class ChosenBookAwayTests(Base):
         saved = []
         hooks = {**HOOKS, "cowork_remember_policy": ["test.record"]}
         with mock.patch.object(frappe, "hooks", hooks), mock.patch.object(
-                frappe, "get_attr", lambda path: lambda *args: saved.append(args)):
+                frappe, "get_attr", lambda path: lambda *args, **more: saved.append(args)):
             provider.remember_ledger(self.company, "2025-06", found["options"][0]["id"])
         self.assertEqual(saved, [("WS1", f"current_book_year|tax:{TAX}|00000|C1|2025-01-01", "|" + _key(T9))])
-        self.record({"key": saved[0][1], "value": saved[0][2]})
+        self.record({"workspace": "WS1", "key": saved[0][1], "value": saved[0][2]})
         self.assertEqual(default()["default"], found["options"][0]["id"])
+
+    def test_a_chosen_book_whose_period_could_not_be_read_counts_as_away(self):
+        """独立审查（12-29）：T8 还在名单里、这次没读到会计期间：说不出它管不管这一天，不能当没选过去写 T9。"""
+        self.catalog(T8, T9)
+        for name in ("period_start", "period_end", "next_end"):
+            connections.catalogs["C1"][0]["attributes"].pop(name, None)
+        self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30))), self.WAIT)
+        self.assertEqual(self.fake.submitted, [])
+
+    def test_an_answer_replaces_the_old_one_when_branch_or_start_day_are_written_differently(self):
+        """独立审查（12-29）：答案记在原来那一项的年度名下、旧的作废：不然选了 T9 仍一直停；之后改选 T8 再不见，又写进 T9。"""
+        connections.catalogs["C1"] = [row(T9, "SINCER 9 2568", "2025-01-01", "2025-12-31", next_end="2026-12-31", branch="")]
+        service.forget_cache()
+        for start, number in (("2025-01-01", "00000"), ("2025-04-01", "00000"), ("2025-01-01", "")):
+            with self.subTest(start=start, number=number):
+                key = f"current_book_year|tax:{TAX}|{number}|C1|{start}"
+                frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = json.dumps({key: "|" + "z" + _key(T8)})
+                with mock.patch.object(pending, "_task_company", lambda found: (self.company, "")):
+                    self.assertEqual(self.send(self.rule(company_branch=""), self.ticket("H2", date(2025, 6, 30))), self.WAIT)
+                    self.record(pending.current_book_choice(self.stopped(), T9))
+                self.assertEqual(len(self.years()), 1, self.years())
+                self.assertEqual(self.send(self.rule(company_branch=""), self.ticket("H3", date(2025, 6, 30)))["account_set"], _key(T9))
+
+    def test_a_choice_is_remembered_on_every_connection_that_reports_the_same_two_books(self):
+        connections.catalogs["C2"] = [dict(item) for item in connections.catalogs["C1"]]
+        self.addCleanup(connections.catalogs.pop, "C2", None)
+        connections.adapters["C2"] = connections.adapters.get("C1", "express")
+        frappe.db.tables["Cowork ERP Connection"]["C2"] = env.Row(frappe.db.tables["Cowork ERP Connection"]["C1"], name="C2")
+        service.forget_cache()
+        self.choose(T8)
+        self.assertEqual(sorted(key.split("|")[3] for key in self.years()), ["C1", "C2"])
+        self.choose(T9)
+        self.assertEqual(set(self.years().values()), {next(iter(self.years().values()))})
+        self.assertTrue(next(iter(self.years().values())).endswith(_key(T9)))
+
+    def test_the_chosen_one_of_three_that_is_away_also_waits_for_it(self):
+        third = "S:\\70EXP\\T10SINCER"
+        self.choose(T8, paths=(T8, T9, third))
+        self.catalog(T9, third)
+        self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30))), self.WAIT)
+
+    def test_forgetting_the_choice_forgets_its_year(self):
+        group = next(key for key in json.loads(frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"]) if key.startswith("current_book|"))
+        self.assertEqual(len(self.years()), 1)
+        self.assertEqual(self.store().forget("WS1", group), 1)
+        self.assertEqual(self.years(), {})
+
+    def test_the_upgrade_patch_writes_the_year_and_keeps_everything_else(self):
+        table = frappe.db.tables["Cowork Workspace"]["WS1"]
+        year = self.years()
+        before = {key: value for key, value in json.loads(table["document_policy"]).items() if key not in year}
+        table["document_policy"] = json.dumps({**before, "unknown_key": "kept"})
+        self.catalog(T8, T9)
+        patch = _load("d222_patch", APP / "patches/v0_0_38_current_book_years.py", {})
+        for _ in range(2):
+            patch._fill("WS1", {f"tax:{TAX}": tasks.books_of(self.company, "C1")})
+            self.assertEqual(json.loads(table["document_policy"]), {**before, **year, "unknown_key": "kept"})
 
     def test_choices_made_before_the_upgrade_get_their_year_once_and_go_with_their_group(self):
         policy = json.loads(frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"])

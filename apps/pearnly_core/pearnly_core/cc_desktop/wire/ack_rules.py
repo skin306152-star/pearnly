@@ -137,21 +137,35 @@ def rests(reason) -> bool:
     return reason in REST_CODES
 
 
-# 上一次写没写进去还不知道的那件重派回原电脑，电脑还没去核上一次就回的结论（D-228）：账套不在这台、载荷版本不认、文件号不符。等账套
-# 的（直写）也算，见 :func:`unchecked`
-UNCHECKED_CODES = frozenset({"NO_ACCOUNT_SELECTION", "ERR_PAYLOAD_VERSION", "ERR_ACCOUNT_UID_MISMATCH"})
+# 上一次写没写进去还不知道的那件重派回原电脑，电脑还没去核上一次就回的结论（D-228）：账套不在这台、载荷版本不认、文件号不符；连着等满
+# 上限改回要人处理的（1.12.49 不看上次留下的写入目录，等满也没核过）。等账套的（直写）也算，见 :func:`unchecked`
+UNCHECKED_CODES = frozenset({"NO_ACCOUNT_SELECTION", "ERR_PAYLOAD_VERSION", "ERR_ACCOUNT_UID_MISMATCH", "ACCOUNT_BUSY_TOO_LONG"})
+# 代录：从这一版起，录到一半的在每种等待回执里都说（``meta.operator.maybe_written``）；没说就是看过批次、没录过
+OPERATOR_MARKS_FROM = (1, 12, 78)
 
 
-def unchecked(success, stage, error) -> bool:
+def operator_marks(version) -> bool:
+    """这一版 CC 的代录回执会不会说「可能录到一半」（:data:`OPERATOR_MARKS_FROM`）；认不出版本当不会。"""
+    try:
+        return tuple(int(part) for part in str(version or "").strip().split(".")) >= OPERATOR_MARKS_FROM
+    except ValueError:
+        return False
+
+
+def unchecked(success, stage, error, *, operator=False, version="") -> bool:
     """结果不明重派回原电脑的那件，它这次的回执证明不了上一次没写进去（两产品同一句，D-228）：等账套（够不到、别的电脑在写、表被占着）、
     :data:`UNCHECKED_CODES`。这些都在电脑核上一次之前就可能回，旧版 CC 也一样，服务端分不出核没核过，一律仍算结果不明、
-    只归原电脑；放开的话别的电脑会再写一张。代录自己的等待（``OPERATOR_*``）是录过没有已经看过批次才回的，照旧。"""
+    只归原电脑；放开的话别的电脑会再写一张。
+
+    ``operator``（代录单）：不是 ``OPERATOR_*`` 的、以及这台不能代录（``OPERATOR_UNAVAILABLE``），都是还没读批次就回的，都算；``OPERATOR_*``
+    的等待，新版（``version``，:func:`operator_marks`）看过批次才回，照旧，旧版说不出录没录到一半，也算。"""
     if success:
         return False
     code = error_code(error)
-    if stage == common.STAGE_WAITING_LOCK:
-        return not code.startswith("OPERATOR_")
-    return code in UNCHECKED_CODES
+    waiting = stage == common.STAGE_WAITING_LOCK
+    if operator:
+        return not code.startswith("OPERATOR_") or code == "OPERATOR_UNAVAILABLE" or (waiting and not operator_marks(version))
+    return waiting or code in UNCHECKED_CODES
 
 
 # 代录录到一半、又在等账套的那件：原因栏要记「结果不明」（只许原电脑再领），真正在等什么另记在存下的回执 meta 的这一栏

@@ -25,6 +25,7 @@ import frappe
 from frappe import _
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 from pearnly_core.cc_desktop.wire import route_contracts
+from pearnly_core.cc_desktop.wire.request_contracts import full_catalog
 from . import access, model, pool, state
 
 LEASE_SECONDS = 900
@@ -46,6 +47,13 @@ def version_tuple(value):
 def reads_any_account_set(version):
     """这个版本的 CC 桌面端能读它当前选的账套以外的账套。"""
     return bool(str(version or "").strip()) and version_tuple(version) >= version_tuple(ANY_ACCOUNT_SET_MIN_VERSION)
+
+
+def newer_readers(found, presence, names) -> list:
+    """这份账套的目录（``found``：`pool.facts`）是旧版 CC 报的、而 ``names`` 里已经有新版的电脑：那几台（该由它们重读）；不用重读回空表。"""
+    if not found or full_catalog(found.get("_catalog_version")):
+        return []
+    return [name for name in names if full_catalog((presence.get(name) or {}).get("version"))]
 
 
 # 结束满这么久的请求每天删（:func:`prune`）；每个范围最近的一次（连接的范围指针指着的）永远留
@@ -198,8 +206,19 @@ def _peers(doc):
 
 def _able(doc, row, presence):
     """能读这份账套的电脑：够得到它、CC 桌面版读得了任一份账套（`reads_any_account_set`）。"""
-    return [name for name in pool.reachers(doc.name, row.account_set_key)
-            if name in presence and reads_any_account_set((presence.get(name) or {}).get('version'))]
+    names = [name for name in pool.reachers(doc.name, row.account_set_key)
+             if name in presence and reads_any_account_set((presence.get(name) or {}).get('version'))]
+    # 目录是旧版报的、有新版够得到：只由新版读，旧版读回来还是缺（D-235）
+    return newer_readers(pool.facts(doc.name, row.account_set_key), presence, names) or names
+
+
+def _left_to_newer(doc, row, member) -> bool:
+    """来领的是旧版，而这份目录要等新版来读（:func:`_able`）。"""
+    if full_catalog(member.version):
+        return False
+    presence = pool.presence(doc.name) or {}
+    return bool(newer_readers(pool.facts(doc.name, row.account_set_key), presence,
+                              [name for name in pool.reachers(doc.name, row.account_set_key) if name in presence]))
 
 
 def _retry_elsewhere(doc, row):
@@ -386,7 +405,7 @@ def lease(doc, member, selected, credential_id, token_generation, now):
                     continue
                 found.append((0, row))
             continue
-        if row.status != 'requested':
+        if row.status != 'requested' or _left_to_newer(doc, row, member):
             continue
         if row.account_set_key == selected:
             peers = _peers(doc) if peers is None else peers

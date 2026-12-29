@@ -527,15 +527,18 @@ def _returned(entry, outcome) -> list:
     rule, problem = _live_rule(entry)
     if problem:
         return []
-    rows = frappe.get_all(HISTORY, filters={"name": ["in", names], "last_push_reason": contracts.ACCOUNT_SET_AWAY,
+    rows = frappe.get_all(HISTORY,  # bounded: 一份文件里停着等账套的几张
+                          filters={"name": ["in", names], "guide_rejected": 0, "last_push_reason": contracts.ACCOUNT_SET_AWAY,
                                             "last_push_status": ["is", "not set"], "last_push_record": ["is", "not set"],
-                                            "edit_count": 0}, pluck="name", ignore_permissions=True)
-    found = []
+                                            "edit_count": 0}, fields=["name", "invoice_date"], ignore_permissions=True)
+    found, days = [], {}
     with _as(entry.actor):
-        for name in rows:
-            picked = follow.choose(rule, name, device=_reader(entry, rule)) or {}  # loop-query: 停着等账套的几张
-            if picked.get("recalled") and not picked.get("stop"):
-                found.append(name)
+        for row in rows:
+            if row.invoice_date not in days:  # 选哪份只看单据日期：同一天的几张只算一次
+                picked = follow.choose(rule, row.name, device=_reader(entry, rule)) or {}  # loop-query: 停着等账套的几张，每个日期一次
+                days[row.invoice_date] = bool(picked.get("recalled")) and not picked.get("stop")
+            if days[row.invoice_date]:
+                found.append(row.name)
     return found
 
 
