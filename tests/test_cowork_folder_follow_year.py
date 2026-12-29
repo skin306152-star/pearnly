@@ -879,9 +879,67 @@ class ChosenBookAwayTests(Base):
     def test_a_choice_without_a_branch_moves_to_the_branch_reported_with_the_tax_id(self):
         moved = policy_rules.renamed({"current_book|name:x||cy|0123456789ab": "t8", "current_book_year|name:x||C1|2025-01-01": "cy:0123456789ab|t8"},
                                      "name:x", "tax:1", "00000")
-        self.assertEqual(moved, {"current_book|tax:1|00000|cy|0123456789ab": "t8", "current_book_year|tax:1|00000|C1|2025-01-01": "cy:0123456789ab|t8"})
+        # 年度那一项仍不带分店号（报税号的可能是另一个分店的账套），各分店都认
+        self.assertEqual(moved, {"current_book|tax:1|00000|cy|0123456789ab": "t8", "current_book_year|tax:1||C1|2025-01-01": "cy:0123456789ab|t8"})
         self.assertEqual(policy_rules.current_book_year_keys(moved, "current_book|tax:1|00000|cy|0123456789ab"),
-                         ["current_book_year|tax:1|00000|C1|2025-01-01"])
+                         ["current_book_year|tax:1||C1|2025-01-01"])
+
+    def test_the_tax_id_first_reported_by_another_branch_does_not_free_the_book_left(self):
+        """第四轮复审（12-29）：按名称选了 T8；别的分店 00001 的账套先报税号；T8 不见、T9 报出 00000：仍要停下。答了 T9 只管 00000。"""
+        table = frappe.db.tables["Cowork Workspace"]["WS1"]
+        table["document_policy"] = json.dumps(policy_rules.renamed({"current_book_year|name:x||C1|2025-01-01": "cy:0123456789ab|" + _key(T8)},
+                                                                   "name:x", f"tax:{TAX}", "00001"))
+        self.catalog(T9)
+        self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30))), self.WAIT)
+        self.choose(T9, paths=(T9,))
+        self.assertEqual(self.send(self.rule(), self.ticket("H3", date(2025, 6, 30)))["account_set"], _key(T9))
+        self.assertEqual(len(self.years()), 2)          # 没有分店号的那一项还在：别的分店照旧认它
+        self.assertEqual(policy_rules.current_book_years(self.years(), f"tax:{TAX}", "00001", "C1"), [("2025-01-01", _key(T8))])
+
+    def test_this_years_choice_made_elsewhere_comes_before_last_years_made_here(self):
+        table = frappe.db.tables["Cowork Workspace"]["WS1"]
+        table["document_policy"] = json.dumps({f"current_book_year|tax:{TAX}|00000|C1|2025-01-01": "|" + _key(T9),
+                                               f"current_book_year|tax:{TAX}|00000|C9|2026-01-01": "|" + _key(T8)})
+        self.catalog(T9)
+        self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2026, 1, 8))), self.WAIT)
+
+    def test_a_tax_id_filled_in_without_a_new_identity_changes_nothing_else(self):
+        """第四轮复审（12-29）：MR.ERP 只补税号、不换身份。"""
+        told = []
+        with mock.patch.object(frappe, "hooks", {**HOOKS, "cowork_company_renamed": ["test.renamed"]}), \
+                mock.patch.object(frappe, "get_attr", lambda path: lambda *args: told.append(args)):
+            row = {"name": self.company, "identity": f"tax:{TAX}"}
+            self.assertTrue(service._autofill(row, {"tax_id": TAX}))
+            self.assertEqual(told, [])
+            self.assertTrue(service._autofill(row, {"identity": "tax:new", "tax_id": TAX}))
+            self.assertEqual(told, [("WS1", f"tax:{TAX}", "tax:new", "")])
+
+    def test_the_upgrade_patch_moves_only_choices_that_are_surely_this_companys_and_goes_on_after_a_failure(self):
+        patch = _load("d222_patch_moves", APP / "patches/v0_0_38_current_book_years.py", {})
+        row = lambda tax, name, own="": {"adapter": "express", "seed_connection": "C1", "name_key": name, "branch": "",
+                                         "identity": own or f"tax:{tax}"}
+        alias = lambda name: patch.identity.name_identity("C1", name)
+        rows = {"A": row(1, "a"), "X": row(0, "x", alias("x")), "Y": row(2, "x"), "P": row(3, "p"), "Q": row(4, "p"), "Z": row(5, "z")}
+        moved, undone = [], []
+
+        def rename(workspace, old, new, branch):
+            if new == "tax:1":
+                raise RuntimeError("lock wait")
+            moved.append((old, new))
+
+        store = types.SimpleNamespace(company_renamed=rename)
+        with mock.patch.dict(sys.modules, {"pearnly_cowork.history": types.SimpleNamespace(document_policy=store),
+                                           "pearnly_cowork.history.document_policy": store}), \
+                mock.patch.object(patch.frappe, "get_all", lambda *a, **k: list(rows)), \
+                mock.patch.object(patch.service, "get", rows.get), \
+                mock.patch.object(patch.frappe.db, "get_value", lambda *a, **k: "WS1"), \
+                mock.patch.object(patch.frappe.db, "savepoint", lambda name: None, create=True), \
+                mock.patch.object(patch.frappe.db, "rollback", lambda **k: undone.append(k), create=True), \
+                mock.patch.object(patch.frappe, "log_error", lambda **k: None, create=True), \
+                mock.patch.object(patch.frappe, "get_traceback", lambda: "", create=True), \
+                mock.patch.object(patch.frappe, "clear_messages", lambda: None, create=True):
+            patch._follow_identities()
+        self.assertEqual((moved, len(undone)), ([(alias("z"), "tax:5")], 1))
 
     def test_the_choice_follows_a_company_that_later_reports_its_tax_id(self):
         old, new = "name:express:C1:x", f"tax:{TAX}"
@@ -961,7 +1019,8 @@ class ChosenBookAwayTests(Base):
                 with mock.patch.object(pending, "_task_company", lambda found: (self.company, "")):
                     self.assertEqual(self.send(self.rule(company_branch=""), self.ticket("H2", date(2025, 6, 30))), self.WAIT)
                     self.record(pending.current_book_choice(self.stopped(), T9))
-                self.assertEqual(len(self.years()), 1, self.years())
+                # 旧的没有分店号：留着（可能说的是别的分店），这个分店认自己新答的
+                self.assertEqual(len(self.years()), 1 if number else 2, self.years())
                 self.assertEqual(self.send(self.rule(company_branch=""), self.ticket("H3", date(2025, 6, 30)))["account_set"], _key(T9))
 
     def test_a_choice_is_remembered_on_every_connection_that_reports_the_same_two_books(self):
