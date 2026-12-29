@@ -336,17 +336,16 @@ def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, 
             result.own[one.move.head] = one
             continue
         _diff(card, one, result, digits, has_change)
-    _no_return_after_a_change(window, result, method)
+    _no_return_after_a_change(window, result)
     if result.transfers and not cascade:
         raise Left(WHY_KIND, "a transfer follows a row whose cost changed")
     return result
 
 
-def _origins(window: List[Card], method: str) -> Dict[int, Card]:
+def _origins(window: List[Card]) -> Dict[int, Card]:
     """窗口里的客户退货各自退的是哪一行销货（行号 → 那张销货的行）；原销货不在窗口里的不在结果里。退货行的 RDOCNUM 记「原单号 +
-    右对齐的原单行号」（``dbf_refund.rdocnum``）。只接平均成本（真机第 7 组）；先进先出没有样本。"""
-    if method != stock_chain.AVERAGE:
-        return {}
+    右对齐的原单行号」（``dbf_refund.rdocnum``）。平均成本：真机第 7 组。先进先出同一条规则：12-27 测试账套里 Express 自己重算的一段，销货
+    2 个 500 → 305.50，退回的那 1 个 250 → 152.75（成本、它这一批的货值与单价、凭证两行同改）。"""
     sales = {(card.docnum, int(str(card.raw.get("SEQNUM") or "0").strip() or 0)): card for card in window if card.posopr == SALE}
     out: Dict[int, Card] = {}
     for card in window:
@@ -363,8 +362,9 @@ def _walk(window: List[Card], own_moves, chain, lots, *, method: str, digits: in
     """窗口里的行（连同本单的行）重走 → (各行, 走完的链, 后续批)。客户退货退回的货值跟着原销货的成本走（12-26 真机第 7 组：补录进货后
     销货 3 个 300 → 750，12-06 退回的那 1 个 100 → 250，凭证借存货 / 贷销货成本同改）：原销货也在窗口里的退货，货值按原销货重走出来的
     单价重定，再走一遍，直到不再变。原销货成本没变的退货不动；账上的退货成本本来就对不上原销货的（人改过）不重走。"""
-    origins = _origins(window, method)
+    origins = _origins(window)
     moves = {card.number: card.move for card in window}
+    recorded_moves = dict(moves)
     for _round in range(len(origins) + 2):
         seen, end, left = stock_replay.walk([*moves.values(), *own_moves], chain, lots, method=method, digits=digits, standard=standard)
         costs = {one.move.head: one.cost for one in seen}
@@ -383,17 +383,31 @@ def _walk(window: List[Card], own_moves, chain, lots, *, method: str, digits: in
             value = _q2(unit * card.move.qty)
             if not _near(value, moves[card.number].value):
                 moves[card.number] = replace(card.move, value=value, price=unit)
+                # 先进先出：起点时从账上读来、还没轮到的那一批也是旧货值，一起换
+                lots = [lot._replace(value=value, price=unit) if lot.head == card.move.head else lot for lot in lots]
                 again = True
+        if method == stock_chain.FIFO and any(
+                one.move.ref in origins and moves[one.move.ref] != recorded_moves[one.move.ref] and _covered_an_issue(one) for one in seen):
+            raise Left(WHY_KIND, "a customer return that covered an oversold issue follows its sale")
         if not again:
             return seen, end, left
     raise Left(WHY_UNEXPLAINED, "customer returns do not settle")
 
 
-def _no_return_after_a_change(window: List[Card], result: "Result", method: str) -> None:
-    """客户退货（POSOPR 2）的货值跟着原销货的成本走。原销货也在窗口里的由 :func:`_walk` 跟着改；原销货不在窗口里（或先进先出）的
+def _covered_an_issue(seen: stock_replay.Seen) -> bool:
+    """先进先出的增加行：它一进来就先补了排在前面、卖超的出库（全部或一部分被取走）。退回的货值取自销货、销货的成本又取自退回的
+    这一批，两边互相依赖，没有样本。"""
+    before = seen.before
+    if before.head in ("", stock_chain.EMPTY_HEAD):
+        return before.marked
+    return before.marked or before.head > seen.move.head or before.head == seen.move.head and before.bal != seen.move.qty
+
+
+def _no_return_after_a_change(window: List[Card], result: "Result") -> None:
+    """客户退货（POSOPR 2）的货值跟着原销货的成本走。原销货也在窗口里的由 :func:`_walk` 跟着改；原销货不在窗口里的
     没有样本：窗口里有成本变了的行、它后面又有这样的退货，这条链不重走，不拿退货的旧货值往下算。"""
     changed = [card.move.head for card, _old, _new in [*result.costs, *result.changes]]
-    followed = _origins(window, method)
+    followed = _origins(window)
     if changed and any(card.posopr == RETURN and card.number not in followed and card.move.head > min(changed) for card in window):
         raise Left(WHY_KIND, "a customer return follows a row whose cost changed")
 
@@ -446,7 +460,7 @@ def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since
     result = Result(end, left, {}, method=method)
     for one in seen:
         _diff(by_number[one.move.ref], one, result, digits, has_change)
-    _no_return_after_a_change(kept, result, method)
+    _no_return_after_a_change(kept, result)
     if result.transfers and not cascade:
         raise Left(WHY_KIND, "a transfer follows a row whose cost changed")
     return result
@@ -475,7 +489,7 @@ def replay_changed(account_dir, cards: stock_chain.Cards, slot, values: Values, 
     result = Result(end, left, {}, method=method)
     for one in seen:
         _diff(by_number[one.move.ref], one, result, digits, has_change)
-    _no_return_after_a_change(fresh, result, method)
+    _no_return_after_a_change(fresh, result)
     return result
 
 

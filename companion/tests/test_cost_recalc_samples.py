@@ -288,8 +288,8 @@ def test_a_decrease_after_the_late_receipt_takes_its_new_cost_like_the_sample(bo
 
 
 def test_a_customer_return_after_a_changed_row_stops_the_replay():
-    """拿掉这道保险就红：退货的货值跟着原销货的成本走。原销货不在窗口里的（或先进先出的）退货没有样本——它前面有行的成本变了，
-    这条链不重走；原销货也在窗口里的（平均成本）跟着改，不拦（``test_return_in_window.py``）。"""
+    """拿掉这道保险就红：退货的货值跟着原销货的成本走。原销货不在窗口里的退货没有样本——它前面有行的成本变了，
+    这条链不重走；原销货也在窗口里的跟着改，不拦（``test_return_in_window.py``）。"""
     from companion import stock_replay
 
     def card(number, head, posopr, **raw):
@@ -298,15 +298,13 @@ def test_a_customer_return_after_a_changed_row_stops_the_replay():
     sale, back = card(1, "202612059IV0000045     1", "9"), card(2, "202612062SR0000001     1", "2", RDOCNUM="IV0000001     1")
     changed = stock_recost.Result(None, [], {}, costs=[(sale, Decimal(300), Decimal(750))])
     with pytest.raises(stock_recost.Left) as left:
-        stock_recost._no_return_after_a_change([sale, back], changed, "A")   # 退的是窗口外的另一张销货
+        stock_recost._no_return_after_a_change([sale, back], changed)   # 退的是窗口外的另一张销货
     assert left.value.why == stock_recost.WHY_KIND
     own = card(4, "202612062SR0000002     1", "2", RDOCNUM="IV0000045     1")
-    stock_recost._no_return_after_a_change([sale, own], changed, "A")                                                # 退的就是窗口里这张：跟着改，不拦
-    with pytest.raises(stock_recost.Left):
-        stock_recost._no_return_after_a_change([sale, own], changed, "F")                                            # 先进先出没有样本：拦
-    stock_recost._no_return_after_a_change([back, sale], stock_recost.Result(None, [], {}), "A")                  # 没有行变：不拦
+    stock_recost._no_return_after_a_change([sale, own], changed)                                                # 退的就是窗口里这张：跟着改，不拦
+    stock_recost._no_return_after_a_change([back, sale], stock_recost.Result(None, [], {}))                  # 没有行变：不拦
     early = card(3, "202612012SR0000000     1", "2")
-    stock_recost._no_return_after_a_change([early, sale], changed, "A")                                             # 退货在变了的行前面：不拦
+    stock_recost._no_return_after_a_change([early, sale], changed)                                             # 退货在变了的行前面：不拦
 
 
 def test_two_items_that_share_one_voucher_line_are_added_up_before_it_is_rewritten(monkeypatch):
