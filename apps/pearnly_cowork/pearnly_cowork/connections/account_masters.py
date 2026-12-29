@@ -141,13 +141,15 @@ def _catalog_state(result, facts, peers, relevant, pending, status, completed_at
     newer = refresh.newer_readers(facts, peers, relevant)
     if not newer:
         return
-    online = any(peers[device].get("online") for device in newer)
-    if pending:
-        result["catalog_state"] = READING if online else OFFLINE
-    elif status == "failed" and completed_at is not None and now - completed_at < RETRY_AFTER_FAILURE:
+    if not any(peers[device].get("online") for device in newer):
+        result["catalog_state"] = OFFLINE  # 不为它另排读取：旧版读回来还是缺，它上线、用到时再请
+    elif pending:
+        result["catalog_state"] = READING
+    elif completed_at is not None and now - completed_at < RETRY_AFTER_FAILURE and (
+            status == "failed" or str(facts.get("_catalog_version") or "").startswith(pool.CATALOG_PARTIAL)):
         result.update(catalog_state=FAILED, error_code=error_code or "ERR_MASTER_READ", computers=_labels(peers, readers))
     else:
-        result.update(catalog_state=READING if online else OFFLINE, request="new")
+        result.update(catalog_state=READING, request="new")
 
 
 PARTY_LISTS = ("reported_customers", "reported_suppliers")

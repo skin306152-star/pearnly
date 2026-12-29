@@ -17,6 +17,7 @@ def execute():
                                                   fields=["name"], limit_page_length=0)}
     if not waiting:
         return
+    _follow_identities()
     for user in service.recipients()[:USERS]:
         try:
             with pending._as(user):
@@ -29,6 +30,18 @@ def execute():
         for workspace in waiting:
             _fill(workspace, found)
     service.forget_cache()
+
+
+def _follow_identities() -> None:
+    """按名称建、后来补过税号的公司：升级前没跟着换的选择，搬到现在的身份名下。"""
+    from pearnly_cowork.history import document_policy
+
+    for name in frappe.get_all(service.COMPANY, pluck="name", limit_page_length=0):
+        row = service.get(name)  # loop-query: 升级时跑一次，公司几家到几十家
+        workspace = frappe.db.get_value(service.COMPANY, name, "workspace")  # loop-query: 同上
+        for old in identity.identities(row):
+            if workspace and row.get("identity") and old != row["identity"]:
+                document_policy.company_renamed(workspace, old, row["identity"], row.get("branch") or "")  # loop-query: 同上
 
 
 def _books() -> dict:

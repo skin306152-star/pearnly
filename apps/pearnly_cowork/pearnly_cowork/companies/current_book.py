@@ -195,12 +195,14 @@ def chosen_for(workspace, company_identity, day, books, listed) -> tuple:
     books, day = list(books or ()), str(day or "")[:10]
     if not workspace or not books or not company_identity:
         return "", "", False
-    years = policy_rules.current_book_years(policy(workspace), company_identity, _branch_of(books), books[0].get("connection"))
-    if not years:  # 这条连接上没人选过：看别的连接上选的（选的人用不了这条连接时只记得到他那边）
-        years = policy_rules.current_book_years(policy(workspace), company_identity, _branch_of(books), None)
-    if not years:
-        return "", "", False
-    return account_match.chosen_for(years, day, keys_of(books), set(listed or ()), _part(books[0], day) == account_match.NEXT)
+    stored, following = policy(workspace), _part(books[0], day) == account_match.NEXT
+    # 先看这条连接上选的；没有一条管着这一天的，看别的连接上的（选的人用不了这条连接时只记得到他那边）
+    for connection in (books[0].get("connection"), None):
+        years = policy_rules.current_book_years(stored, company_identity, _branch_of(books), connection)
+        own, before = account_match.years_around(years, day)
+        if own or following and before:
+            return account_match.chosen_for(years, day, keys_of(books), set(listed or ()), following)
+    return "", "", False
 
 
 def keys_of(books) -> set:

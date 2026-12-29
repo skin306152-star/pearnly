@@ -995,6 +995,7 @@ def put_facts(doc, account_key, values, *, device, routine, now, protected=None)
 # 账套资料上的附注（不是上报的主档、不进 `facts` 的结果）：LINE 跳过部门步的基准指纹（12-15，`connections.batch_fields`）
 NOTES = "_notes"
 CATALOG_VERSION = "catalog_version"   # 附注：物料目录是哪一版 CC 桌面版报的（12-29 D-235，`refresh.full_catalog`）；没记的是更早报的
+CATALOG_PARTIAL = "partial:"          # 上面那一条的值以它开头：新版读过、但物料或单位表没读到，判不了单位
 
 
 def fact_note(connection, account_key, key):

@@ -801,6 +801,11 @@ def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
                     raise LeaseUnavailable()
             elif any(lock.holder and lock.holder != row.name for lock in locks) or _older_writer(row, target):
                 return {'leased': False, 'reason': 'waiting_lock', 'record': project(row)}
+            held = _catalog_gate(row, target, context, payload, getattr(adapter, 'version', ''))
+            if held == CATALOG_WAIT:
+                return {'leased': False, 'reason': held, 'record': project(row)}
+            if held:  # 上一次可能已写进去，不能改成要人选单位再推一次：不重发，改问人写没写进去（D-228、D-235）
+                raise DispatchRejected('push.native_target_changed')
             previous = _current(ATTEMPT, row.active_attempt)
             if previous.status == 'leased':
                 previous.status = 'unknown'
@@ -855,29 +860,40 @@ MASTERS_UNREAD = 'masters_unread'
 
 CATALOG_JUDGED = 'catalog_judged'   # 冻结目标里：准备时物料目录是带全的那几版 CC 报的，单位题判过了（12-29 D-235）
 CHOICE_UNIT = 'choice_needed:unit'
+CATALOG_WAIT = 'waiting_masters'
 
 
-def _catalog_gate(row, target, context, payload, now, version):
-    """准备时物料目录还是旧版 CC 报的（没有物料单位，单位题没法判），现在是更新过的电脑来领：先请它把目录读回来，再核票面单位。认得出的照常
-    交；认不出是哪个单位的转人工，原因同准备时要人选单位，人再推时出题（12-29 D-235：不然 24 个照写成 24 箱）。旧版电脑来领的照旧交，
-    不拦；没人在场的自动推不核（票面单位对不上照写，用户 12-23）。不用核、核过了回 None。"""
+def _catalog_gate(row, target, context, payload, version) -> str:
+    """准备时物料目录还是旧版 CC 报的（没有物料单位，单位题没法判）或从没读到，现在是更新过的电脑来领：先请它把目录读回来，再核票面单位
+    （12-29 D-235：不然 24 个照写成 24 箱）。回空串 = 照常交；:data:`CATALOG_WAIT` = 先不交，等读回；别的 = 不能交的原因（认不出是哪个
+    单位的 :data:`CHOICE_UNIT`，人再推时出题）。旧版电脑来领的照旧交，不拦；没人在场的自动推不核（票面单位对不上照写，用户 12-23）。"""
     if (target.get('adapter') != 'express' or target.get(CATALOG_JUDGED) or isinstance(target.get('automation'), dict)
             or not request_contracts.full_catalog(version)):
-        return None
+        return ''
     payload = payload if isinstance(payload, dict) else {}
     lines = [line for line in payload.get('items') or () if isinstance(line, dict) and line.get('item_mode') in common.STOCK_ITEM_MODES
              and str(line.get('unit') or '').strip() and not line.get('unit_code') and not line.get('factor')]
     if not lines:
-        return None
+        return ''
     found = account_pool.facts(row.connection, context.account) or {}
     if not request_contracts.full_catalog(found.get('_catalog_version')):
-        state = connections.ensure_account_masters(row.connection, context.account, actor=row.actor).get('catalog_state')
-        if state in MASTERS_WAITING:
-            return {'leased': False, 'reason': 'waiting_masters', 'record': project(row)}
-        return _party_manual(row, 'cowork.masters.failed', now) if state else None
+        masters = _read_masters(row, context)
+        state = masters.get('catalog_state') or (masters.get('state') if masters.get('present') is False else '')
+        return CATALOG_WAIT if state in MASTERS_WAITING else 'cowork.masters.failed' if state == 'failed' else ''
     facts = book_questions.facts_of_catalog(account_pool.masters(found))
     asked = book_questions.unit_questions(facts, lines, payload.get('direction')) if facts else ()
-    return _party_manual(row, CHOICE_UNIT, now) if any(not question['new'] for question in asked) else None
+    return CHOICE_UNIT if any(not question['new'] for question in asked) else ''
+
+
+def _read_masters(row, context):
+    """这份账套主档此刻的状况，该读的请电脑读（`connections.ensure_account_masters`）。"""
+    try:
+        return connections.ensure_account_masters(row.connection, context.account, actor=row.actor)
+    except frappe.PermissionError:
+        raise
+    except frappe.ValidationError:
+        # 这份账套在连接上已不成立（键不合法、连接类型变了）：同领单核对目标不成立，交给领单方隔离这一条（`transport` 认这个错）
+        raise DispatchRejected('push.native_target_changed') from None
 
 
 def masters_gate(row, target, context, now=None, *, unread=(), payload=None, watch_new=False, version=''):
@@ -897,9 +913,9 @@ def masters_gate(row, target, context, now=None, *, unread=(), payload=None, wat
     对方资料还没读回：请电脑读（同一份账套同一时刻只排一个，反复来领不重复排），在读 / 离线先不交、记录照旧排队（回
     ``waiting_masters``）；读不到 / 要更新 / 账套不在电脑上 → 转人工，原因是那一句主档状态（读请求领了不交回，租约到期后换台或
     记失败，不会一直在读）。不是这种单回 None。``version``：来领的 CC 桌面版版本（:func:`_catalog_gate`）。"""
-    held = _catalog_gate(row, target, context, payload, now, version) if isinstance(target, dict) else None
-    if held is not None:
-        return held
+    held = _catalog_gate(row, target, context, payload, version) if isinstance(target, dict) else ''
+    if held:
+        return {'leased': False, 'reason': held, 'record': project(row)} if held == CATALOG_WAIT else _party_manual(row, held, now)
     pending = target.get(PARTY_UNREAD) if isinstance(target, dict) else None
     unread = list(unread or ())
     if not pending and not unread:
@@ -920,13 +936,7 @@ def masters_gate(row, target, context, now=None, *, unread=(), payload=None, wat
         if unread and unread_mismatch(payload or {}, checked, unread, watch_new=watch_new):
             raise DispatchRejected('push.native_target_changed')
         return None
-    try:
-        masters = connections.ensure_account_masters(row.connection, context.account, actor=row.actor)
-    except frappe.PermissionError:
-        raise
-    except frappe.ValidationError:
-        # 这份账套在连接上已不成立（键不合法、连接类型变了）：同领单核对目标不成立，交给领单方隔离这一条（`transport` 认这个错）
-        raise DispatchRejected('push.native_target_changed') from None
+    masters = _read_masters(row, context)
     # 只差对方资料：看对方资料那一块的状态（`account_masters.view`）
     found = (masters.get('party_state') or masters.get('state')) or ''
     if found in MASTERS_WAITING:

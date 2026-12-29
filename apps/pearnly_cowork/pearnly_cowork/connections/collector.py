@@ -105,20 +105,25 @@ UNIT_KEYS = ('unit', 'sale_unit', 'sale_factor', 'purchase_unit', 'purchase_fact
 
 
 def _catalog_notes(doc, account, values, member, asked):
-    """这次带了物料目录 → ``(要落的主档, 附注)``：记下是哪一版报的（``asked``：请它按账套读的那次；新版读过就算，物料读回是空的先不认、没落下
-    也算，不一直请它读）。旧版报的盖不掉新版读到的单位（两台一新一旧轮流报，D-235）：
-    按码接着用原来的，附注仍说新版。"""
-    listed = isinstance(values.get('reported_products'), list)
-    if refresh.full_catalog(member.version):
-        return values, {pool.CATALOG_VERSION: member.version} if listed or asked else {}
-    if not listed:
-        return values, {}
+    """这次带了物料目录 → ``(要落的主档, 附注)``：记下是哪一版报的（D-235）。``asked``：请它按账套读的那次。
+
+    - 新版：有库存品却没有单位表、或请它读的这次物料没落下（读回是空的先不认）：记「没读全」，按读不到处理，过一阵再读；
+    - 旧版（一新一旧两台轮流报）：盖不掉新版读到的单位，按码接着用原来的；带来了原来没有的库存品，就说不出它的单位，去掉附注让新版重读。"""
+    rows = values.get('reported_products')
     before = pool.facts(doc.name, account) or {}
-    if not refresh.full_catalog(before.get('_catalog_version')):
+    if refresh.full_catalog(member.version):
+        if not isinstance(rows, list):
+            return values, {pool.CATALOG_VERSION: pool.CATALOG_PARTIAL + member.version} if asked else {}
+        units = values.get('reported_units') if 'reported_units' in values else before.get('reported_units')
+        whole = bool(units) or not any(isinstance(row, dict) and row.get('kind') == 'stock' for row in rows)
+        return values, {pool.CATALOG_VERSION: ('' if whole else pool.CATALOG_PARTIAL) + member.version}
+    if not isinstance(rows, list) or not refresh.full_catalog(before.get('_catalog_version')):
         return values, {}
-    units = {row.get('code'): {key: row[key] for key in UNIT_KEYS if key in row}
-             for row in before.get('reported_products') or [] if isinstance(row, dict) and row.get('unit')}
-    return {**values, 'reported_products': [{**units.get(row.get('code'), {}), **row} for row in values['reported_products']]}, {}
+    known = {row.get('code'): row for row in before.get('reported_products') or [] if isinstance(row, dict)}
+    kept = [{**{key: known[row['code']][key] for key in UNIT_KEYS if key in known[row['code']]}, **row}
+            if isinstance(row, dict) and row.get('code') in known else row for row in rows]
+    fresh = any(isinstance(row, dict) and row.get('kind') == 'stock' and (known.get(row.get('code')) or {}).get('kind') != 'stock' for row in rows)
+    return {**values, 'reported_products': kept}, {pool.CATALOG_VERSION: ''} if fresh else {}
 
 
 def _held_observation(doc, account, observation, held):

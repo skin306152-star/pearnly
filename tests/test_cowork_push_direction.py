@@ -356,8 +356,8 @@ class FrozenTarget(unittest.TestCase):
     v2 的 ``basis_hash``、写者锁 v2 并存；「仍然推送」写进载荷在算 ``basis_hash`` 之前；``decided_by`` 不进载荷。10-17 再并入
     外壳：用上的公司规则 ``company_rules`` 同样只进这一份冻结目标。"""
 
-    def prepare(self, decided_by=None, confirm_duplicate=False, company_rules=None, reported_config=None, replays=None, catalog=None, **more):
-        service, _seen, _ = wired(courier(buyer_name="ซินเซียร์ไอซ์", buyer_tax=BOOK_TAX))
+    def prepare(self, decided_by=None, confirm_duplicate=False, company_rules=None, reported_config=None, replays=None, catalog=None, items=None, **more):
+        service, _seen, _ = wired(courier(buyer_name="ซินเซียร์ไอซ์", buyer_tax=BOOK_TAX, **({"items": items} if items else {})))
         if catalog is not None:
             service.connections.catalog_full = lambda *a: catalog == "full"
             service.connections.ensure_account_masters = lambda *a, **k: {"state": "ready", **({"catalog_state": catalog} if catalog else {})}
@@ -412,9 +412,16 @@ class FrozenTarget(unittest.TestCase):
 
     def test_a_push_waits_for_the_updated_computer_to_read_the_list_an_older_desktop_reported(self):
         """D-235：目录是旧版 CC 报的、电脑已经更新：在读就先不准备；电脑离线、只有旧版电脑的照旧准备，但不标「判过了」，来领时再核。"""
+        counted = [{"name": "Tea", "qty": "24", "unit": "ชิ้น", "posting_kind": "stock"}]
+        for unattended in (False, True):
+            with self.assertRaises(Exception) as raised:
+                self.prepare(catalog="reading", items=counted, unattended=unattended)
+            self.assertIn("cowork.masters.reading", str(raised.exception))
         with self.assertRaises(Exception) as raised:
-            self.prepare(catalog="reading")
-        self.assertIn("cowork.masters.reading", str(raised.exception))
+            self.prepare(catalog="failed", items=counted)
+        self.assertIn("cowork.masters.failed", str(raised.exception))
+        self.assertTrue(self.prepare(catalog="failed", items=counted, unattended=True)[0])            # 没人在场：读不到照写，不停
+        self.assertTrue(self.prepare(catalog="reading", items=[{**counted[0], "posting_kind": "service"}])[0])   # 费用票用不着单位
         for catalog, judged in (("full", True), ("offline", None), ("", None)):
             with self.subTest(catalog=catalog):
                 self.assertEqual(self.prepare(catalog=catalog)[0]["frozen_target"].get("catalog_judged"), judged)
@@ -424,12 +431,38 @@ class FrozenTarget(unittest.TestCase):
         service, _seen, _ = wired(courier(buyer_name="ซินเซียร์ไอซ์", buyer_tax=BOOK_TAX))
         failed = {"catalog_state": "failed", "error_code": "ERR_X"}
         lines = lambda unit: {"items": [{"name": "Tea", "unit": unit}]}
-        self.assertEqual(service.catalog_wait(failed, {"applied": {"kinds": ["stock"]}}, lines("ชิ้น"))["state"], "failed")
-        self.assertIsNone(service.catalog_wait(failed, {"applied": {"kinds": ["stock"]}}, lines("")))
-        self.assertIsNone(service.catalog_wait(failed, {"applied": {"kinds": ["expense"]}}, lines("ชิ้น")))
-        self.assertEqual(service.catalog_wait({"catalog_state": "reading"}, {}, {})["state"], "reading")
-        for masters in ({"catalog_state": "offline"}, {"state": "ready"}, None):
-            self.assertIsNone(service.catalog_wait(masters, {}, lines("ชิ้น")))
+        stock, service_line = ({"applied": {"kinds": {"tea": kind}}} for kind in ("stock", "service"))
+        never = {"present": False, "state": "reading"}                                       # 主档从没读到过：同在读
+        for masters in (failed, {"catalog_state": "reading"}, never):
+            with self.subTest(masters=masters):
+                state = masters.get("catalog_state") or masters["state"]
+                self.assertEqual(service.catalog_wait(masters, stock, lines("ชิ้น"))["state"], state)
+                self.assertEqual(service.catalog_wait(masters, {}, lines("ชิ้น"), "stock")["state"], state)       # 整批按库存
+                self.assertEqual(service.catalog_wait(masters, {"needed": [{"kind": "item"}]}, lines("ชิ้น"))["state"], state)  # 还没定
+                self.assertIsNone(service.catalog_wait(masters, stock, lines("")))
+                self.assertIsNone(service.catalog_wait(masters, service_line, lines("ชิ้น")))
+                self.assertIsNone(service.catalog_wait(masters, {}, lines("ชิ้น"), "service"))
+                self.assertIsNone(service.catalog_wait(masters, stock, {}))
+        self.assertIsNone(service.catalog_wait(failed, stock, lines("ชิ้น"), asking=False))
+        self.assertEqual(service.catalog_wait(never, stock, lines("ชิ้น"), asking=False)["state"], "reading")
+        for masters in ({"catalog_state": "offline"}, {"present": False, "state": "offline"}, {"state": "ready", "present": True}, None):
+            self.assertIsNone(service.catalog_wait(masters, stock, lines("ชิ้น")))
+
+    def test_the_questions_themselves_wait_for_the_updated_computer(self):
+        """网页 / LINE / CC 取题（`_choices`）同一道等：在读时不当成没有题可直接写。"""
+        service, _seen, (doc, loaded) = wired(courier(buyer_name="ซินเซียร์ไอซ์", buyer_tax=BOOK_TAX))
+        counted = {"items": [{"name": "Tea", "unit": "ชิ้น", "posting_kind": "stock"}]}
+        found = {"target": Target(), "flat": {}, "fields": counted, "direction": "sales", "preparation": {}, "selected": {"config": {}}}
+        for name, value in (("_posting_decision", (None, "", {"needed": [], "applied": {}})), ("_planned", None), ("_suggest", ("", False)),
+                            ("defer_unread", []), ("party_field", None), ("original_url", ""), ("_refused", "")):
+            setattr(service, name, lambda *a, _value=value, **k: _value)
+        service.question_context = types.SimpleNamespace(with_context=lambda needed, *a: needed)
+        for state, asking, waits in (("reading", True, True), ("reading", False, True), ("failed", True, True), ("failed", False, False),
+                                     ("offline", True, False)):
+            with self.subTest(state=state, asking=asking):
+                service.account_masters = lambda *a, _state=state: {"state": "ready", "catalog_state": _state}
+                result = service._choices(doc, loaded, found, None, ask_units=asking)[0]
+                self.assertEqual((result.get("wait") or {}).get("state"), state if waits else None)
 
     def test_company_rules_used_sit_in_the_same_single_frozen_target(self):
         # 并入外壳（10-17）冲突第 1 处：外壳分支在载荷之前另建的那份 frozen 又多了 company_rules（用上的是哪几条公司规则，
