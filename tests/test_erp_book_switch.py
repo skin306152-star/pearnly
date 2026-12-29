@@ -6,6 +6,7 @@
 import sys
 import types
 import unittest
+from datetime import datetime
 from unittest import mock
 
 import test_erp_express_direct as base
@@ -578,6 +579,30 @@ class Switch(base.MasterSync):
             self.assertEqual(held(), {before["P1"]: 0, before["P2"]: 0})
             self.land(self.old)
             self.assertEqual(held(), {before["P1"]: 7, before["P2"]: 4})
+
+    def test_the_stock_of_one_code_goes_to_the_record_in_use(self):
+        """退过旧版留下的同码两条：结存记在用着的那条上，停用的清成 0，不管哪条先建；账本自己对不上的物料两条都不动。"""
+        self.sync.stock.BALANCE, self.sync.stock_contracts.ADJUST, self.moving = "ERP Stock Balance", "adjust", True
+        balances = fake.STATE.db.table("ERP Stock Balance")
+
+        def move(**given):
+            balances[f"{given['product']}|{given['warehouse']}"]["qty_on_hand"] += given["qty"]
+
+        self.sync.stock.apply_movement = move
+        self.read(self.old, [item("P1", FILE)], warehouses=[{"code": "01", "name": "หลัก"}], stock=[{"code": "P1", "loccod": "01", "qty": "5"}])
+        self.land(self.old, stale=True)
+        used, = self.table.values()
+        place, = fake.STATE.db.table("ERP Warehouse")
+        for made in (datetime(2000, 1, 1), datetime(2099, 1, 1)):
+            for differences, wanted in ((None, [5, 0]), ({"P1": (5, 6)}, [7, 3])):
+                with self.subTest(made=made, differences=differences):
+                    self.table["DUP"] = {**used, "name": "DUP", "is_active": 0, "units": [], "creation": made}
+                    balances.clear()
+                    for name, qty in ((used["name"], 7), ("DUP", 3)):
+                        balances[f"{name}|{place}"] = {"name": f"{name}|{place}", "product": name, "warehouse": place, "qty_on_hand": qty}
+                    with mock.patch.object(self.sync, "_pending", lambda *a: {}):
+                        self.sync._stock(CO, {"01": place}, [{"code": "P1", "loccod": "01", "qty": "5"}], differences)
+                    self.assertEqual([balances[f"{name}|{place}"]["qty_on_hand"] for name in (used["name"], "DUP")], wanted)
 
     def test_warehouses_and_departments_of_the_same_name_do_not_pile_up(self):
         rows = lambda *names: [{"code": f"0{n}", "name": name} for n, name in enumerate(names, start=1)]  # noqa: E731

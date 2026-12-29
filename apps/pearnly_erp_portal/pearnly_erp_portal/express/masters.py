@@ -1542,9 +1542,11 @@ def _stock(company, warehouses, stock_rows, differences=None, left=()):
     if not warehouses:
         return 0
     rows = frappe.get_all(PRODUCT, filters={"express_company": company, "express_code": ["is", "set"], "express_stock": 1},
-                          fields=["name", "express_code"], order_by="creation asc", limit_page_length=0)
-    products = {row.express_code: row.name for row in rows}
-    skipped = {products[code] for code in (differences or {}) if code in products}
+                          fields=["name", "express_code", "is_active"], order_by="creation asc, name asc", limit_page_length=0)
+    products = {}   # 同码几条的（退过旧版留下的，D-260）：结存记在用着的、先建的那条上，同落库认档（:func:`_mine`）；其余的清成 0
+    for row in sorted(rows, key=lambda item: not item.is_active):
+        products.setdefault(row.express_code, row.name)
+    skipped = {row.name for row in rows if row.express_code in (differences or {})}
     targets = contracts.stock_targets(stock_rows, _pending(company, products, warehouses))
     current = {}
     for row in frappe.get_all(stock.BALANCE, filters={"warehouse": ["in", [*warehouses.values(), *left]]},
@@ -1555,7 +1557,7 @@ def _stock(company, warehouses, stock_rows, differences=None, left=()):
     for (code, loccod), qty in targets.items():
         if code in products and loccod in warehouses:
             wanted[(products[code], warehouses[loccod])] = qty
-    linked = set(products.values()) | {row.name for row in frappe.get_all(PRODUCT, filters=_given_way(company), fields=["name"], limit_page_length=0)}  # bounded: 换账套让出编码的那几件
+    linked = {row.name for row in rows} | {row.name for row in frappe.get_all(PRODUCT, filters=_given_way(company), fields=["name"], limit_page_length=0)}  # bounded: 换账套让出编码的那几件
     for key in current:
         if key[0] in linked and key not in wanted:
             wanted[key] = Decimal(0)  # Express 里这个仓已经没有了
