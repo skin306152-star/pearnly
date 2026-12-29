@@ -10,6 +10,7 @@ import frappe
 from pearnly_cowork.companies import current_book, identity, pending, service
 
 USERS = 20
+SAVEPOINT = "current_book_years"
 
 
 def execute():
@@ -33,15 +34,28 @@ def execute():
 
 
 def _follow_identities() -> None:
-    """按名称建、后来补过税号的公司：升级前没跟着换的选择，搬到现在的身份名下。"""
+    """按名称建、后来补过税号的公司：升级前没跟着换的选择，搬到现在的身份名下。原来的名称身份仍是某家在用的、或几家都对得上的说不准是谁选的，
+    不搬；有一家出错记日志、接着下一家，不挡升级。"""
     from pearnly_cowork.history import document_policy
 
+    rows, claims = [], {}
     for name in frappe.get_all(service.COMPANY, pluck="name", limit_page_length=0):
         row = service.get(name)  # loop-query: 升级时跑一次，公司几家到几十家
+        rows.append((name, row))
+        for known in identity.identities(row):
+            claims.setdefault(known, []).append(name)
+    for name, row in rows:
         workspace = frappe.db.get_value(service.COMPANY, name, "workspace")  # loop-query: 同上
         for old in identity.identities(row):
-            if workspace and row.get("identity") and old != row["identity"]:
+            if not workspace or not row.get("identity") or old == row["identity"] or claims[old] != [name]:
+                continue
+            frappe.db.savepoint(SAVEPOINT)  # loop-query: 同上
+            try:
                 document_policy.company_renamed(workspace, old, row["identity"], row.get("branch") or "")  # loop-query: 同上
+            except Exception:
+                frappe.db.rollback(save_point=SAVEPOINT)
+                frappe.clear_messages()
+                frappe.log_error(title="Current account set years: company not moved", message=frappe.get_traceback()[-1500:])
 
 
 def _books() -> dict:

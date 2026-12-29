@@ -162,21 +162,31 @@ def current_book_year_value(group_key: Any, book: Any) -> str:
 
 
 def current_book_years(policy: Mapping[str, str], company: Any, branch: Any, connection: Any) -> list:
-    """这家公司、这个分店在这条连接上（``connection`` 给 None 是各条连接）各年度选过的账套 ``[(年度起始日, 规范账套键)]``。有一边没报分店号的也算（旧年度的账套常没有）。"""
+    """这家公司、这个分店在这条连接上（``connection`` 给 None 是各条连接）各年度选过的账套 ``[(年度起始日, 规范账套键)]``。有一边没报分店号的也算（旧年度的账套常没有）；
+    同一条连接、同一年另有这个分店自己的，用自己的。"""
     prefix, branch, found = f"{CURRENT_BOOK_YEAR}|{str(company or '').strip()}|", str(branch or "").strip(), []
     for key, value in (policy or {}).items():
         parts = key[len(prefix):].split("|") if company and isinstance(key, str) and key.startswith(prefix) else ()
         if len(parts) == 3 and (connection is None or parts[1] == str(connection)) and (not branch or not parts[0] or parts[0] == branch):
-            found.append((parts[2], value.partition("|")[2]))
-    return found
+            found.append((*parts, value.partition("|")[2]))
+    mine = [(at, year) for number, at, year, _book in found if branch and number]
+    return [(year, book) for number, at, year, book in found
+            if number or not any(at == there and _overlap(year, start) for there, start in mine)]
+
+
+def _overlap(one: str, other: str) -> bool:
+    """两个年度起始日的那一年有没有重叠。"""
+    early, late = sorted((one, other))
+    return late < f"{int(early[:4]) + 1}{early[4:]}"
 
 
 def current_book_year_rivals(policy: Mapping[str, str], company: Any, branch: Any, connection: Any, day: str) -> list:
-    """这家公司、这个分店在这条连接上管着 ``day`` 的年度键（分店有一边没报的、起始日不同的都算）：重新选过时它们都作废，只留新答的那一项。"""
+    """这家公司、这个分店在这条连接上管着 ``day`` 的年度键（起始日不同的都算；这次没有分店号的，各分店的都算）：重新选过时它们都作废，
+    只留新答的那一项。原来那项没有分店号、这次有的不作废：它可能说的是别的分店，这个分店有自己的就不看它（:func:`current_book_years`）。"""
     prefix, branch, found = f"{CURRENT_BOOK_YEAR}|{str(company or '').strip()}|", str(branch or "").strip(), []
     for key in policy or {}:
         parts = key[len(prefix):].split("|") if isinstance(key, str) and key.startswith(prefix) else ()
-        if (len(parts) == 3 and parts[1] == str(connection or "") and (not branch or not parts[0] or parts[0] == branch)
+        if (len(parts) == 3 and parts[1] == str(connection or "") and (not branch or parts[0] == branch)
                 and parts[2] <= str(day)[:10] < f"{int(parts[2][:4]) + 1}{parts[2][4:]}"):
             found.append(key)
     return found
@@ -184,24 +194,25 @@ def current_book_year_rivals(policy: Mapping[str, str], company: Any, branch: An
 
 def renamed(policy: Mapping[str, str], old: Any, new: Any, branch: Any = "") -> Dict[str, str]:
     """公司身份从 ``old`` 换成 ``new``（按名称建的公司后来报了税号）：选过的现用账套（那一组、当时的录入、年度）换到新身份名下，已经有的不盖。
-    原来没有分店号的记到这时报上来的 ``branch`` 名下（那一组的键带分店号）。"""
+    原来没有分店号的：那一组记到这时报上来的 ``branch`` 名下（它的键带分店号）；年度那一项仍不带，各分店都认——报税号的可能是另一个分店的账套。"""
     out = dict(policy or {})
     for kind in (CURRENT_BOOK, CURRENT_BOOK_SEEN, CURRENT_BOOK_YEAR):
         prefix = f"{kind}|{str(old or '').strip()}|"
         for key in [key for key in out if old and new and key.startswith(prefix)]:
             value = out.pop(key)
             number, _sep, rest = key[len(prefix):].partition("|")
-            out.setdefault(f"{kind}|{str(new).strip()}|{number or str(branch or '').strip()}|{rest}", value)
+            number = number or ("" if kind == CURRENT_BOOK_YEAR else str(branch or "").strip())
+            out.setdefault(f"{kind}|{str(new).strip()}|{number}|{rest}", value)
     return out
 
 
 def current_book_year_keys(policy: Mapping[str, str], group_key: Any) -> list:
-    """``group_key`` 那一组选定时一起记的年度键（删那一组时一起删）。"""
+    """``group_key`` 那一组选定时一起记的年度键（删那一组时一起删；换过身份的没有分店号，:func:`renamed`）。"""
     parts = str(group_key or "").rsplit("|", 3)
     if len(parts) != 4 or not parts[0].startswith(CURRENT_BOOK + "|"):
         return []
-    prefix = f"{CURRENT_BOOK_YEAR}{parts[0][len(CURRENT_BOOK):]}|{parts[1]}|"
-    return [key for key, value in (policy or {}).items() if key.startswith(prefix) and key.count("|") == prefix.count("|") + 1
+    prefixes = {f"{CURRENT_BOOK_YEAR}{parts[0][len(CURRENT_BOOK):]}|{number}|" for number in (parts[1], "")}
+    return [key for key, value in (policy or {}).items() if any(key.startswith(head) and key.count("|") == head.count("|") + 1 for head in prefixes)
             and value.partition("|")[0] == f"{parts[2]}:{parts[3]}"]
 
 

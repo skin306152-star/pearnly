@@ -297,9 +297,10 @@ def _autofill(company, filled) -> bool:
     try:
         old = frappe.db.get_value(COMPANY, company["name"], ["identity", "workspace"], as_dict=True, for_update=True) or {}
         frappe.db.set_value(COMPANY, company["name"], filled, update_modified=False)
-        if old.get("workspace") and old.get("identity") and old["identity"] != filled["identity"]:
+        now = filled.get("identity")   # MR.ERP 只补税号、身份不变，没有这一项
+        if now and old.get("workspace") and old.get("identity") and old["identity"] != now:
             for path in frappe.get_hooks("cowork_company_renamed") or ():
-                frappe.get_attr(path)(old["workspace"], old["identity"], filled["identity"], filled.get("branch") or "")
+                frappe.get_attr(path)(old["workspace"], old["identity"], now, filled.get("branch") or "")
         return True
     except (frappe.DuplicateEntryError, frappe.UniqueValidationError,
             getattr(frappe.db, "IntegrityError", frappe.UniqueValidationError)):  # 并发时撞唯一键（1062）
