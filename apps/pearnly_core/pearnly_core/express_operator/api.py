@@ -42,6 +42,12 @@ def _fresh(function, *args, **kwargs):
     return conflicts.attempt(function, *args, **kwargs)
 
 
+def _hand_back(task, function, /, *args, **kwargs):
+    """同 :func:`_fresh`，用在会把单交给产品的入口：交的途中后台收尾先不改这个任务（`tasks.writing`，D-243）。"""
+    with tasks.writing(str(task)):
+        return _fresh(function, *args, **kwargs)
+
+
 @frappe.whitelist(methods=["POST"])
 def documents(company, period, offset=0, limit=50, task=""):
     """资料清单（服务端分页）。``task``：这次代录任务（准备中）——现查到的单记进任务的快照，第一页另补快照里已不在清单里的单
@@ -537,7 +543,7 @@ def hand_in(company, task, doc_ids, again=None, answers=None, book=None, since=N
     产品当作人定的记下再交；``ledger``：计划复述过的账套，照它写（D-211）（11-30：只预选、没点过的行物料 / 付款，ERP 收单记录开录时判「未定」整张不交）。
     产品交单途中会提交、放掉任务行锁，后台收尾（`tasks.settle`）恰好也在存同一条任务就撞冲突：同重试 / 继续 / 作答一样整笔重来
     （:func:`_fresh`，12-23）；已交进写账队列的不会再交出第二件（产品回 already_queued），这几张照样算已交。``book``：写入计划核过的那本账套（照它写，答案与「再写一次」也是对它答的，D-211），不给按此刻的。"""
-    return _fresh(start, company, list(doc_ids), task=task, again=list(again or ()), answers=dict(answers or {}), admitted={**({} if book is None else {"book": str(book)}), **({"since": since} if since else {})})
+    return _hand_back(task, start, company, list(doc_ids), task=task, again=list(again or ()), answers=dict(answers or {}), admitted={**({} if book is None else {"book": str(book)}), **({"since": since} if since else {})})
 
 
 # ── 实操任务（服务端记录，``tasks``）：只给本人看、改 ─────────────────────────────────────────────
@@ -602,7 +608,7 @@ def task_answer(name, doc_id, answers, book=None):
         frappe.throw(_("Invalid request"))
     if answers and _other_book(name, book):
         return {"changed": True}
-    return _fresh(tasks.answer, name, str(doc_id or ""), answers, book, passed={})
+    return _hand_back(name, tasks.answer, name, str(doc_id or ""), answers, book, passed={})
 
 
 @frappe.whitelist(methods=["POST"])
@@ -613,13 +619,13 @@ def task_answer_many(name, answers, book=None):
         frappe.throw(_("Invalid request"))
     if any(answers.values()) and _other_book(name, book):
         return {"changed": True}
-    return _fresh(tasks.answer_many, name, {str(k): v for k, v in answers.items()}, book, passed={})
+    return _hand_back(name, tasks.answer_many, name, {str(k): v for k, v in answers.items()}, book, passed={})
 
 
 @frappe.whitelist(methods=["POST"])
 def task_resume(name):
     """整批停下以后的「继续」：因整批停而没录成的单按原批次号交回原来那台电脑。"""
-    return _fresh(tasks.resume, name, passed={})
+    return _hand_back(name, tasks.resume, name, passed={})
 
 
 @frappe.whitelist(methods=["POST"])

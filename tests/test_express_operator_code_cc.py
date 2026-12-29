@@ -2915,6 +2915,74 @@ class CollidingHandInTests(Base):
         self.assertEqual(self.jobs, {"D2": 1})
         self.assertEqual(out["skipped"], [{"doc_id": "D2", "reason": "already_queued"}])
 
+    def asked_again(self, count):
+        """``count`` 张停下等人选的；产品每次都说还差别的、逐张提交，每提交一张后台收尾就来一趟（D-243 真机：TEST2 里没有这件物料）。"""
+        self.rows = []
+        doc = next(row for row in STATE["tasks"] if row["name"] == self.task)
+        blank = doc["documents"][0]
+        doc["documents"][:] = [type(blank)({**blank, "doc_id": f"D{n}", "state": "not_done", "reason": "choice_needed:item"}) for n in range(count)]
+        doc["status"] = "attention"
+        locked, self.refreshed, self.queued = {}, [], []
+
+        class Lock:
+            def __init__(self, key, **_kwargs):
+                self.key = key
+
+            def acquire(self, blocking=True):
+                return not locked.get(self.key) and locked.setdefault(self.key, True)
+
+            def locked(self):
+                return bool(locked.get(self.key))
+
+            def release(self):
+                locked.pop(self.key)
+
+        def submit(company, doc_ids, batch, computer, answers):
+            for _doc_id in doc_ids:
+                self.refreshed.append(tasks.settle(self.task)["status"])
+            return [{"doc_id": doc_id, "status": "failed", "reason": "choice_needed:warehouse"} for doc_id in doc_ids]
+
+        STATE["attrs"]["p.submit"] = submit
+        for patcher in (mock.patch.object(frappe.cache, "lock", Lock),
+                        mock.patch("pearnly_core.transaction.queue._enqueue_latest", lambda job, job_id, kw: self.queued.append((job, kw)))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return locked
+
+    def test_answers_that_lead_to_another_question_are_taken_while_the_wrap_up_runs(self):
+        """D-243：答了又停在别的题上的，每次重来都再提交、后台再来收尾：原来每次都撞，用尽回「请稍后重试」，答不进去。"""
+        given = [{"kind": "item", "subject": "x", "value": "P1", "label": "P1"}]
+        ways = {"many": lambda: api.task_answer_many(self.task, {f"D{n}": given for n in range(3)}),
+                "one": lambda: api.task_answer(self.task, "D0", given), "resume": lambda: api.task_resume(self.task),
+                "hand_in": lambda: api.hand_in("CO-1", self.task, ["D0", "D1", "D2"])}
+        for way, act in ways.items():
+            with self.subTest(way=way):
+                self.doCleanups()
+                self.setUp()
+                locked = self.asked_again(3)
+                if way == "resume":
+                    for row in next(row for row in STATE["tasks"] if row["name"] == self.task)["documents"]:
+                        row["reason"] = tasks.STOPPED_REASON
+                act()
+                self.assertEqual({self.row(f"D{n}")["reason"] for n in range(3)}, {"choice_needed:warehouse"})
+                self.assertEqual(len(self.refreshed), 3)                       # 一遍就成，没有重来
+                self.assertEqual(locked, {})
+                self.assertEqual([kw["task"] for job, kw in self.queued if job == tasks.REFRESH_JOB], [self.task])   # 途中没收的尾补一趟
+
+    def test_the_mark_is_taken_off_and_the_wrap_up_still_follows_when_the_answer_fails(self):
+        locked = self.asked_again(1)
+        STATE["attrs"]["p.submit"] = mock.Mock(side_effect=ValidationError_("no"))
+        with self.assertRaises(ValidationError_):
+            api.task_answer(self.task, "D0", [])
+        self.assertEqual((locked, len([1 for job, _kw in self.queued if job == tasks.REFRESH_JOB])), ({}, 1))
+
+    def test_a_cache_that_is_away_does_not_stop_a_person_from_answering(self):
+        self.asked_again(1)
+        STATE["attrs"]["p.submit"] = lambda company, ids, *_rest: [{"doc_id": i, "status": "sent"} for i in ids]
+        with mock.patch.object(frappe.cache, "lock", mock.Mock(side_effect=OSError("redis"))):
+            api.task_answer(self.task, "D0", [])
+            self.assertEqual(tasks.settle(self.task)["documents"][0]["state"], "queued")
+
     def test_too_many_collisions_ask_to_try_again_later(self):
         self.collide = 9
         with self.assertRaises(ValidationError_) as caught:

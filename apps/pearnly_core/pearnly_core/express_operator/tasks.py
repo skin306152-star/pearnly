@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 import frappe
@@ -544,11 +545,57 @@ def close_refused(withdrawn=(), reason="") -> int:
     return count
 
 
+WRITE_SECONDS = 120  # 同网页请求的时限：请求被杀后标记自己过期
+
+
+def _writing_lock(name):
+    return frappe.cache.lock(f"{frappe.local.site}:pearnly_operator_writing:{name}", timeout=WRITE_SECONDS)
+
+
+def _written_by_person(name) -> bool:
+    """有人正在把这个任务的单交回去（:func:`writing`）。"""
+    try:
+        return bool(_writing_lock(name).locked())
+    except Exception:  # noqa: BLE001 — 缓存这会儿不在：照没有这个标记办，撞上了照旧重来
+        return False
+
+
+@contextmanager
+def writing(name):
+    """人作答、点继续、写入计划重交的这一次（连撞冲突重来在内）：产品逐张提交，提交一张任务行的锁就放开一次、还排一趟后台收尾
+    （``feed.receipt``），收尾也存这个任务，这边最后保存就撞上。又停下等人选的单每次重来都再提交一次，每次都撞，答不进去（12-29 D-243）。
+    挂着标记时收尾先不改（:func:`settle`），这边存完再补排一趟。已有别人挂着的照旧往下走，撞上了重来。"""
+    from pearnly_core.transaction.queue import enqueue_latest
+
+    saved = False
+    try:
+        lock = _writing_lock(name)
+        mine = bool(lock.acquire(blocking=False))
+    except Exception:  # noqa: BLE001 — 同上，标记挂不上不挡人作答
+        mine = False
+    try:
+        yield
+        saved = True
+    finally:
+        if mine:
+            try:
+                lock.release()
+            except Exception:  # noqa: BLE001 — 到点自己过期了
+                pass
+            try:  # 没存成的已整笔退回，不会再有提交：当场排
+                enqueue_latest(REFRESH_JOB, queue="short", enqueue_after_commit=saved, job_id=f"pearnly-operator-feed:{name}", task=str(name))
+            except Exception:  # 单已经交好了，补这一趟排不上不算作答失败：页面自己也会来收尾
+                frappe.log_error(title="Operator wrap-up after an answer not queued")
+
+
 def settle(name) -> dict:
-    """以站点为准收尾（主会话 10-27）：没定下来的单问产品（``status`` 钩子）现在怎样，写回子表；都有结论了推出任务状态。"""
+    """以站点为准收尾（主会话 10-27）：没定下来的单问产品（``status`` 钩子）现在怎样，写回子表；都有结论了推出任务状态。
+    有人正在交回这个任务的单时不改，回此刻的样子（:func:`writing`，那边存完会补一趟）。"""
     sent, idle = set(), set()  # 交单途中产品会提交、放开任务行：撞冲突重来时，前一遍已交出去的、停在等电脑的还记着
 
     def change():
+        if not sent and _written_by_person(name):  # 自己已经交出去过几张、撞上了重来的要做完：停过的得撤回来
+            return view(_own(name))
         doc = _own(name, for_update=True)
         _conclude(doc, sent, idle)
         _reclaim(doc, sent, idle)
@@ -674,7 +721,7 @@ def push_control(name, action: str, doc_ids) -> dict:
         from pearnly_core.express_operator import api
 
         frappe.db.commit()
-        seen = None if lapsed else api._fresh(redo, name, back, passed={})
+        seen = None if lapsed else api._hand_back(name, redo, name, back, passed={})
         if seen is None:
             added = sent   # 任务已失效：没交，不说已排上
         else:  # 交的途中又点了停止的，不说已排上
