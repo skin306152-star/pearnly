@@ -122,7 +122,10 @@ def _needed(batches: Path, batch_id: str) -> Callable[[str], bool]:
     """这一批哪些截图过期了还要留（按清单里的键）：结果不明的那张的存档与转人工截图；有这样的单时，不属于哪一张的逐步留证也留。
     批次文件没了（人删了这一批）不留；读不懂的判不出，全留。"""
     try:
-        docs = json.loads((batches / f"{batch_id}.json").read_text(encoding="utf-8"))["docs"]
+        # 换过账套的一批有几份记录（``BatchStore.aside``，D-252）：哪一份里结果不明都算
+        files = [batches / f"{batch_id}.json", *sorted(p for p in batches.glob("*.json") if p.name.startswith(f"{batch_id}@"))]
+        docs = [doc for path in files if path.exists() or path is files[0] and len(files) == 1
+                for doc in json.loads(path.read_text(encoding="utf-8"))["docs"]]
         unsure = {str(doc["doc_id"]) for doc in docs if _unsure(doc)}
         known = {str(doc["doc_id"]) for doc in docs} - unsure
     except FileNotFoundError:

@@ -373,7 +373,7 @@ def test_the_writing_line_passes_the_stable_job_key_not_the_delivery_number(monk
     from companion.express_operator import host as host_module
 
     seen = []
-    fake = SimpleNamespace(handle=lambda key, *_a, **_k: seen.append(key) or {"status": "human", "reason": "x", "meta": {}},
+    fake = SimpleNamespace(settle_book=lambda *_a: None, handle=lambda key, *_a, **_k: seen.append(key) or {"status": "human", "reason": "x", "meta": {}},
                            close_express=lambda _p: None)
     monkeypatch.setattr(host_module, "host", lambda notify=None: fake)
     monkeypatch.setattr(sys, "platform", "win32")

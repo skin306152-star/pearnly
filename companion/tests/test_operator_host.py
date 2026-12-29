@@ -113,7 +113,7 @@ def test_operator_results_map_to_the_normal_acks(monkeypatch, tmp_path):
     results = iter([{"status": "saved", "docnum": "RR0000007", "meta": {"batch": "b"}},
                     {"status": "human", "reason": "negative_stock", "detail": "x", "meta": {}},
                     {"status": "waiting", "reason": "network_down", "meta": {}}])
-    fake = SimpleNamespace(handle=lambda *_a, **_k: next(results))
+    fake = SimpleNamespace(settle_book=lambda *_a: None, handle=lambda *_a, **_k: next(results))
     monkeypatch.setattr(host_module, "host", lambda notify=None: fake)
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(worker.task_journal, "remember", lambda *_a: None)
@@ -205,7 +205,7 @@ def test_masters_are_prepared_before_the_operator_and_failures_ack_like_direct_w
         handled.append(given)
         return {"status": "saved", "docnum": "RR0000008", "meta": {"batch": "b"}}
 
-    fake = SimpleNamespace(handle=handle, close_express=lambda p: closed.append(p))
+    fake = SimpleNamespace(settle_book=lambda *_a: None, handle=handle, close_express=lambda p: closed.append(p))
     monkeypatch.setattr(host_module, "host", lambda notify=None: fake)
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(worker.task_journal, "remember", lambda *_a: None)

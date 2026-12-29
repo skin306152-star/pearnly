@@ -462,6 +462,18 @@ class Session:
         held = f"book holders: {self.holder_verdict}{' ' + self.holder_error if self.holder_error else ''}"
         raise NeedHuman("unknown_screen", f"document window open | {held}"[:600])
 
+    def still_here(self) -> None:
+        """每一张录之前：Express 此刻开着的还是不是这本账套（D-252）。看得出是别的那本就整批停、一个键都不按；状态栏这会儿读不到字
+        的不在这里下结论（开的时候核过，录完还要在这本账套里读回才算成）。"""
+        found = _STATUS.match(_plain(self.status_line()))
+        if found:
+            if not self.same_place(found.group(2).strip(), self.account_dir):
+                self.attached = False   # 是人在里面换的公司：他在用，收尾时不替他关；再录另起一个
+                raise self._wrong_company(f"{self.status_line()} | wanted {self.account_dir}")
+        elif not self.company_deferred and self._status_unreadable() and self._held_by_me() == "other":
+            self.attached = False
+            raise self._wrong_company(f"book files held in another account set | wanted {self.account_dir}")
+
     def _wrong_company(self, detail: str) -> NeedHuman:
         """进的不是这家公司：整批停。"""
         return NeedHuman("company_mismatch", detail[:300])

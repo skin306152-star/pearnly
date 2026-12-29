@@ -770,7 +770,7 @@ def test_entering_again_after_the_half_document_was_voided_by_hand_looks_for_its
 
     monkeypatch.setattr(payment, "clear_left_bank_line", clear)
     rig = Rig(tmp_path, monkeypatch)
-    rig.book.rows_with, rig.book.dir = (lambda *_a: []), tmp_path
+    rig.book.rows_with, rig.book.dir = (lambda *_a: []), tmp_path / "book"
     host, stopped = rig.left_empty()
     assert stopped["reason"] == "partial_saved" and asked == []
     rig.sim.book["APTRN"][0]["DOCSTAT"] = "C"

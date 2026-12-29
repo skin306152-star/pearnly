@@ -196,9 +196,16 @@ class Host:
         return self.runners.get(batch_id), state.doc(str(info.get("doc") or task_id)) if state is not None else None
 
     def maybe_written(self, payload: Dict, task_id: str) -> bool:
-        """这张在这台电脑上录到一半、或已录成过：还没读账套就要回执时（够不到账套、被占着、断网）据此说明。"""
+        """这张在这台电脑上录到一半、或已录成过：还没读账套就要回执时（够不到账套、被占着、断网）据此说明。这一批在别的账套里录过的也算。"""
         _runner, doc = self._entered(payload, task_id)
-        return doc is not None and (doc.recheck or doc.status in (K.ENTERING, K.SAVED))
+        found = [doc]
+        info = (payload.get("operator") or {}).get("batch") or {}
+        try:
+            store = self._state_of(str(info.get("id") or f"single-{task_id}"))[1]
+            found += [one.doc(str(info.get("doc") or task_id)) for one in store.aside(str(info.get("id") or f"single-{task_id}"))]
+        except (OSError, ValueError, KeyError, TypeError):
+            return True   # 读不出就是不知道
+        return any(one is not None and (one.recheck or one.status in (K.ENTERING, K.SAVED)) for one in found)
 
     def _enter(self, task_id: str, payload: Dict, settings, member=None) -> Dict:
         info = (payload.get("operator") or {}).get("batch") or {}
@@ -215,8 +222,15 @@ class Host:
         draft = (getattr(factory, "draft_of", None) or from_payload)(str(info.get("doc") or task_id), payload)
         if settings is None and callable(getattr(factory, "settings_of", None)):
             settings = factory.settings_of(payload)
+        stopped = self.settle_book(task_id, payload, settings)   # 这一批以前绑着别的账套：先换过来（D-252）
+        if stopped is not None:
+            return stopped
         with self.lock:
             runner = self.runners.get(batch_id) or self._start(batch_id, info, settings, factory, member)
+        if not self._bound(runner, target, settings):
+            # 最后一道：录单台、开 Express 的会话、读回用的账套，有一样不是载荷指定的这本就一个字都不写
+            log.error("operator book mismatch · batch=%s · doc=%s · wanted %s", batch_id, draft.doc_id, settings.account_dir)
+            return self._other_book(batch_id, draft.doc_id, f"the batch is bound to another account set | wanted {settings.account_dir}")
         from .batch import Held
         from .engine import NeedHuman
 
@@ -261,6 +275,140 @@ class Host:
         if runner.state.status == K.BATCH_STOPPED or (total and index >= total):
             self._finish(batch_id)
         return self._result(batch_id, doc)
+
+    # ── 写哪一本（D-252）──────────────────────────────────────────────────
+    # 批次号是站点上的任务号，任务里剩下的单可以改写另一本账套，批次号不变。录单台（会话、读回、开录前行数）建的时候绑死一本，以前
+    # 按批次号直接沿用：主档建进新选的那本，单却录进原来那本，核公司、读回也都拿原来那本比，报成功（12-29 真机）。
+    @staticmethod
+    def _same_book(target: str, state, settings) -> bool:
+        """批次记录绑着的，是不是这张单要写的那本。认不准一律当不是。"""
+        here, wanted = str(getattr(state, "account_dir", "") or ""), str(getattr(settings, "account_dir", "") or "")
+        if target != K.TARGET_EXPRESS:   # 网页账本没有目录：连接、公司、账套名三样都同才算
+            return (here, state.company, state.account_set) == (
+                wanted, str(getattr(settings, "account_company", "") or ""), str(getattr(settings, "account_set", "") or ""))
+        from .session import same_book
+
+        return bool(here and wanted) and same_book(here, wanted)
+
+    def _bound(self, runner, target: str, settings) -> bool:
+        if not self._same_book(target, runner.state, settings):
+            return False
+        if target != K.TARGET_EXPRESS:
+            return True
+        from .session import same_book
+
+        used = [getattr(getattr(runner, "session", None), "account_dir", None), getattr(getattr(runner, "book", None), "dir", None)]
+        return all(same_book(path, settings.account_dir) for path in used if path is not None)
+
+    @staticmethod
+    def _other_book(batch_id: str, doc_id: str, detail: str, *, unsure: bool = False) -> Dict:
+        meta = {"batch": batch_id, "doc": doc_id, "reason": "company_mismatch", **({K.MAYBE_WRITTEN: True} if unsure else {})}
+        return {"status": "human", "reason": "company_mismatch", "detail": detail[:K.DETAIL_MAX], "meta": meta}
+
+    def settle_book(self, task_id: str, payload: Dict, settings) -> Optional[Dict]:
+        """这一批的录单台绑到这张单要写的那本账套（写账线建主档之前先调，``_enter`` 里再过一遍）。已经是这本：什么都不做。不是：正常退出
+        原来那本的 Express，记录挪到一边，换成这本的。能接着录回 ``None``；不能录时回结果，一个字都没写：
+
+        - 原来那本的 Express 正留着等人答框：等账套；
+        - 这张在原来那本里写过、或写没写成弄不清：交人，不在这本再写一张，也不拿原来的单号报成功。"""
+        target, info = K.target_of(payload), (payload.get("operator") or {}).get("batch") or {}
+        factory = self.assemblers.get(target)
+        if settings is None and callable(getattr(factory, "settings_of", None)):
+            settings = factory.settings_of(payload)
+        if factory is None or settings is None:
+            return None
+        batch_id = str(info.get("id") or f"single-{task_id}")
+        doc_id = str(info.get("doc") or task_id)
+        state, store = self._state_of(batch_id)
+        if state is not None and not self._same_book(target, state, settings):
+            if not self._leave_book(batch_id, state):
+                return self._busy(batch_id)
+            state, store = self._state_of(batch_id)
+            if state is None or state.held:
+                return self._busy(batch_id)
+            log.info("operator book changed · batch=%s · doc=%s · %s -> %s", batch_id, doc_id, state.account_dir, settings.account_dir)
+            self._switch_book(store, state, target, settings)
+            state, store = self._state_of(batch_id)
+        if state is not None and state.doc(doc_id) is not None:
+            return None   # 这本账套里已经有这张的记录：照原来的规矩接着
+        try:
+            others = [(one, one.doc(doc_id)) for one in store.aside(batch_id)]
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            log.warning("operator earlier books unread · batch=%s · %s", batch_id, type(error).__name__)
+            return self._other_book(batch_id, doc_id, "the records of this batch in another account set cannot be read", unsure=True)
+        for other, doc in others:
+            if self._same_book(target, other, settings):
+                continue   # 就是这本自己挪开过、换回来那一下断了剩的旧份
+            left = self._left_in(target, other, doc) if doc is not None else ""
+            if left:
+                log.warning("operator doc kept out · batch=%s · doc=%s · %s in %s", batch_id, doc_id, left, other.account_dir)
+                return self._other_book(batch_id, doc_id, f"{left} | {other.account_dir} | wanted {settings.account_dir}", unsure=left.startswith("unsure"))
+        return None
+
+    def _leave_book(self, batch_id: str, state) -> bool:
+        """原来那本的 Express 正常退出（收尾同批次录完）。留着等人答框、收不干净的不退出，回否。"""
+        runner = self.runners.get(batch_id)
+        if runner is None:
+            if state.held:
+                if self._stored_held(state.account_dir):
+                    return False
+                fresh, store = self._state_of(batch_id)
+                if fresh is not None and fresh.held:   # Express 已经不在了、记号也没了：照账套里的样子放手
+                    self._settle_stored(store, fresh, alive=False)
+            self.recover_orphans(only=batch_id)   # CC 重启过：上次留下的 Express 还开着原来那本，先按老规矩收拾掉
+            return True
+        if runner.still_held():
+            self._holder = str(runner.state.held)
+            return False
+        self._finish(batch_id)
+        if runner.state.held:
+            self._holder = str(runner.state.held)
+            return False
+        with self.lock:
+            self.runners.pop(batch_id, None)
+            self.parts.pop(batch_id, None)
+        return True
+
+    def _switch_book(self, store, state, target: str, settings) -> None:
+        """原来那本的记录挪到一边；这本以前录过就把它的换回来，没录过就空着（``_start`` 建新的）。先存好挪开的那份再动正在用的，
+        中途断了下次照样从头来一遍。"""
+        batch_id = state.id
+        back = next((one for one in store.aside(batch_id) if self._same_book(target, one, settings)), None)
+        state.id = store.aside_id(batch_id, f"{state.account_dir}|{state.company}|{state.account_set}")
+        store.save(state)
+        if back is None:
+            store.path(batch_id).unlink(missing_ok=True)
+            return
+        gone = store.path(back.id)
+        back.id = batch_id
+        store.save(back)
+        gone.unlink(missing_ok=True)
+
+    def _left_in(self, target: str, state, doc) -> str:
+        """这张在原来那本账套（``state``）里留下了什么；空串 = 没写过，可以在新的这本从头录。读不了、认不清的一律不当没写过。"""
+        if doc.status == K.PENDING:
+            return ""
+        touched = doc.status in (K.SAVED, K.ENTERING) or doc.recheck or doc.placeholders or doc.partial or doc.docnum or doc.held
+        if not touched:
+            return ""   # 等人的、跳过的，都是一格没存就停下的
+        if target != K.TARGET_EXPRESS:
+            return f"already entered as {doc.docnum}" if doc.docnum else "unsure whether it was entered"
+        from . import book as B
+        from .draft import Draft
+
+        book, head = B.DbfBook(state.account_dir), (B.DOC_TYPES.get(doc.doc_type) or {}).get("head", "")
+        try:
+            if doc.docnum:   # 人在 Express 里作废、删掉了的不算还在
+                alive = [r for r in book.rows_with(head, "DOCNUM", [doc.docnum]) if str(r.get("DOCSTAT") or "").strip().upper() != "C"]
+                return f"already entered as {doc.docnum}" if alive else ""
+            if not doc.counts_before:
+                return "unsure whether it was entered"
+            found = B.state_of(Draft(**doc.draft), book, doc.counts_before)
+        except Exception as error:  # noqa: BLE001 — 读不了就是不知道
+            return f"unsure whether it was entered ({type(error).__name__})"
+        if found["docnum"]:
+            return f"already entered as {found['docnum']}"
+        return "unsure: an unfinished document is left" if found["placeholders"] else ""
 
     def close_express(self, payload: Dict) -> None:
         """这张单要先建主档（``masters``）：这一批开着 Express 就先正常退出，下一张再开、重新核公司（主档索引要独占重建）。
@@ -395,7 +543,7 @@ class Host:
         store = BatchStore(self.root / "batches")
         marks = {str(info.get("batch") or ""): int(pid) for pid, info in read_marks(self.root).items()}
         out = []
-        for batch_id in store.recent(RECENT_SHOWN):
+        for batch_id in store.recent(RECENT_SHOWN, aside=True):   # 换了账套挪到一边的也看：存完了还没补报的在里面（D-252）
             live = self.runners.get(batch_id)
             try:
                 state = live.state if live is not None else store.load(batch_id)
@@ -439,7 +587,7 @@ class Host:
             self._orphans_done = True
             self.recover_orphans()
 
-    def recover_orphans(self) -> list:
+    def recover_orphans(self, only: str = "") -> list:
         """上次 CC 开 / 接管、没正常退出的 Express（本机记下的进程号，主会话 10-27）：原批次没在跑、进程还是 ExpressI 的，绑定它
         按 Express 原生方式收拾（``Runner.recover_orphan``：没进公司按取消；正在录的按放弃走作废两道保护，再正常退出）。
         不是本机记下的 Express 一律不碰；进程已经没了的只删记录。回收拾过的进程号。"""
@@ -451,6 +599,8 @@ class Host:
         done = []
         for key, info in read_marks(self.root).items():
             pid, batch_id = int(key), str(info.get("batch") or "")
+            if only and batch_id != only:
+                continue
             if batch_id in self.runners or pid in claimed():
                 continue  # 这一批正在跑：它自己接管
             if not self.alive(pid):
@@ -538,6 +688,9 @@ class Host:
             runner = self.runners.get(batch_id)
             meta["held"] = self._held_info(getattr(getattr(runner, "state", None), "account_set", "") or "")
         if doc.status == K.SAVED:
+            read = getattr(getattr(self.runners.get(batch_id), "book", None), "dir", None)
+            if read is not None:
+                meta["account_dir"] = str(read)   # 单号是在哪本账套里读回来的：站点据此再核一道（D-252）
             return {"status": "saved", "docnum": doc.docnum, "meta": meta}
         if doc.status == K.SKIPPED:
             return {"status": "stopped" if doc.reason == "stopped" else "skipped", "reason": doc.reason or "skipped",

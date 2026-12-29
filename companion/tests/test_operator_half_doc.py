@@ -183,7 +183,7 @@ def test_documents_behind_a_held_express_wait_like_express_is_open(monkeypatch, 
     from companion import worker
     from companion.express_operator import host as host_module
 
-    fake = SimpleNamespace(handle=lambda *_a, **_k: {"status": "waiting", "reason": "account_busy", "express_open": True,
+    fake = SimpleNamespace(settle_book=lambda *_a: None, handle=lambda *_a, **_k: {"status": "waiting", "reason": "account_busy", "express_open": True,
                                                      "meta": {"batch": "b"}})
     monkeypatch.setattr(host_module, "host", lambda notify=None: fake)
     monkeypatch.setattr(sys, "platform", "win32")
@@ -315,7 +315,7 @@ def test_a_held_human_receipt_notes_its_receipt_id_for_the_late_report(monkeypat
     from companion.express_operator import host as host_module
 
     noted = []
-    fake = SimpleNamespace(handle=lambda *_a, **_k: {"status": "human", "reason": "partial_saved", "detail": "x",
+    fake = SimpleNamespace(settle_book=lambda *_a: None, handle=lambda *_a, **_k: {"status": "human", "reason": "partial_saved", "detail": "x",
                                                      "meta": {"batch": "b1", "doc": "D1", "held": {"computer": "PC"}}},
                            note_late=lambda *a: noted.append(a))
     monkeypatch.setattr(host_module, "host", lambda notify=None: fake)

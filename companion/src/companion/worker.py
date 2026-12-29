@@ -403,8 +403,34 @@ def _ack_unread(qc, task, docnum: str, state: str) -> str:
     return "waiting_lock" if waiting else "needs_review"
 
 
-def _ack_already_written(qc: QueueClient, task, done: dict) -> None:
-    """这一件写过了：照上次的回执回报，不写第二张。"""
+def _written_elsewhere(done: dict, payload: dict) -> str:
+    """这一件上次写进的明明是另一本账套（同一件改了账套再派来，D-252）：回那本的路径；同一本、或认不准的回空（照旧按写过回）。"""
+    from .express_operator.session import _file_uid, _norm_path as norm, same_book
+
+    meta = done.get("meta") if isinstance(done.get("meta"), dict) else {}
+    was = str(meta.get("account_dir") or (meta.get("operator") or {}).get("account_dir") or "").strip()
+    wanted = str((payload or {}).get("account_set") or "").strip()
+    if not ntpath.isabs(was) or not ntpath.isabs(wanted) or same_book(was, wanted):   # 载荷里是账套目录的完整路径；只有个名字的比不了
+        return ""
+    if ntpath.basename(norm(was)).casefold() != ntpath.basename(norm(wanted)).casefold():
+        return was
+    return was if _file_uid(was) and _file_uid(wanted) else ""   # 文件夹同名：两边文件号都取得到、又不同，才断定是另一本
+
+
+def _ack_already_written(qc: QueueClient, task, done: dict) -> Optional[str]:
+    """这一件写过了：照上次的回执回报，不写第二张。写进的是另一本账套的不报成功，按结果不明交人（不写第二张）。"""
+    was = _written_elsewhere(done, task.payload or {})
+    if was:
+        from .dbf_writer import ERR_ACCOUNT_DIR
+
+        docnum = str(done.get("docnum") or "")
+        log.error(f"✗ dbf task {task.id} was already written as {docnum} in another account set {was}, not reported as written")
+        operator = str((task.payload or {}).get("entry_mode") or "").strip() == "operator"
+        qc.ack_failure(task.id, f"already written as {docnum} in another account set: {was}"[:OPERATOR_DETAIL_MAX],
+                       error_code="OPERATOR_COMPANY_MISMATCH" if operator else ERR_ACCOUNT_DIR, outcome="needs_review",
+                       meta={"operator": {"maybe_written": True, "reason": "company_mismatch"}} if operator
+                       else {"maybe_written": {"docnum": docnum, "why": "not_read_back"}})
+        return "needs_review"
     log.info(f"✓ dbf task {task.id} already written → {done.get('docnum')}")
     qc.ack_success(
         task.id,
@@ -819,6 +845,10 @@ def _handle_operator_task(cfg, qc, task, st):
     try:
         # 开工前建的主档单独提交、不随单回滚（录没录成都留在账套里）：建了就随回执 meta.new_masters 带回，成败都报（12-05）
         with held(st.account_dir), new_masters.recording() as created_masters:
+            # 这一批以前录进别的账套：先换到这张单要写的这本，换不了、或这张在那本里写过的，连主档都不建（D-252）
+            stopped = operator_host.host().settle_book(task_journal.key_of(task), payload, st)
+            if stopped is not None:
+                return _ack_operator(cfg, plain, task, stopped, {"operator": dict(stopped.get("meta") or {})})
             # 开工前建主档（直写建档原样复用，共享增量写：Express 开着也照建，不再先退出）；撞上（比对后改 / 取号）同直写本机立即重新计划
             ready, _unmarked = _quick_retry(lambda: operator_masters.prepare(payload, st), task.id)
             if not ready.ok:

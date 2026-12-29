@@ -60,7 +60,7 @@ def test_operator_entry_reports_it_only_when_saved(monkeypatch, tmp_path):
 
     results = iter([{"status": "saved", "docnum": "RR0000007", "meta": {}},
                     {"status": "human", "reason": "negative_stock", "detail": "x", "meta": {}}])
-    monkeypatch.setattr(host_module, "host", lambda notify=None: SimpleNamespace(handle=lambda *_a, **_k: next(results)))
+    monkeypatch.setattr(host_module, "host", lambda notify=None: SimpleNamespace(settle_book=lambda *_a: None, handle=lambda *_a, **_k: next(results)))
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(worker.task_journal, "remember", lambda *_a: None)
     said = []

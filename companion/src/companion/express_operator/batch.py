@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -35,6 +36,7 @@ from ..logger import get_logger
 log = get_logger(__name__)
 
 EVENTS_SHOWN = 12
+ASIDE = "@"   # 批次文件名里：这一份是同一批在另一本账套里的记录
 
 
 @dataclass
@@ -150,9 +152,18 @@ class BatchStore:
     def ids(self) -> List[str]:
         return sorted(p.stem for p in self.root.glob("*.json"))
 
-    def recent(self, limit: int) -> List[str]:
-        """最近改过的批次（新的在前）。"""
-        return [Path(name).stem for _at, name in sorted(self._files(), reverse=True)[:limit]]
+    # 一批只有一份「正在用」的文件，绑着一本账套。批里剩下的单改写另一本时（D-252），原来那本的整份挪到 ``<批次号>@<账套摘要>.json``，
+    # 换回来再挪回来：每本账套各记各的单、各记各的开录前行数，不混着用。不加字段：退回旧版 CC 时批次文件要照样读得了
+    def aside_id(self, batch_id: str, account_dir: str) -> str:
+        return f"{batch_id}{ASIDE}{hashlib.sha256(str(account_dir).strip().casefold().encode('utf-8')).hexdigest()[:10]}"
+
+    def aside(self, batch_id: str) -> List["BatchState"]:
+        """这一批在别的账套里录过的那几份。有一份读不出就整个抛：不知道哪张写过，就不能当没写过。"""
+        return [self.load(p.stem) for p in sorted(self.root.glob("*.json")) if p.stem.startswith(f"{batch_id}{ASIDE}")]
+
+    def recent(self, limit: int, *, aside: bool = False) -> List[str]:
+        """最近改过的批次（新的在前）；挪到一边的不算，``aside`` 才带上。"""
+        return [Path(name).stem for _at, name in sorted(self._files(), reverse=True) if aside or ASIDE not in name][:limit]
 
     def _files(self) -> List[tuple]:
         """``(修改时间, 文件名)``。一次列目录就带回时间，不逐个再查（空闲时每分钟看一次，``Host.late``）。"""
@@ -164,6 +175,9 @@ class BatchStore:
 
     def delete(self, batch_id: str) -> None:
         self.path(batch_id).unlink(missing_ok=True)
+        for path in list(self.root.glob("*.json")):
+            if path.stem.startswith(f"{batch_id}{ASIDE}"):
+                path.unlink(missing_ok=True)
 
 
 def _write_lock(account_dir: str):
@@ -649,6 +663,8 @@ class Runner:
             if self._reopen:
                 self._reopen = False
                 self._open()
+        if hasattr(self.session, "still_here"):
+            self.session.still_here()   # 每一张录之前都核一次 Express 此刻开着的账套（D-252）：开着以后也可能被人换到别的公司
         if self.probe and d.doc_type not in self._probed:
             self._probed.add(d.doc_type)
             self._hint(d)

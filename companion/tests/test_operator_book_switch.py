@@ -1,0 +1,325 @@
+# -*- coding: utf-8 -*-
+"""写哪一本账套（D-252，12-29 真机：同一个任务录完 1 张停下，剩下的改写 TEST2，主档建进 TEST2、两张单却录进 TEST，还报成功）。
+
+底线：录单台、开着的 Express、读回，都得是载荷指定的那本；对不上一个字都不写，也不拿别的账套里的单号报成功。"""
+from __future__ import annotations
+
+import json
+import sys
+from types import SimpleNamespace
+
+import pytest
+from _fake_express import FakeBook, FakeExpress, express_settings
+
+from companion import worker
+from companion.express_operator import book as book_module
+from companion.express_operator import contract as K
+from companion.express_operator import host as host_module
+from companion.express_operator import recipe as R
+from companion.express_operator import session as session_module
+from companion.express_operator.batch import BatchStore, Runner, no_lock
+from companion.express_operator.engine import Engine, NeedHuman
+from companion.express_operator.host import Host
+from companion.express_operator.session import Session
+
+RECIPE = R.load()
+
+
+def job(ref, index, total=3, *, doc="", batch="task-1", party="P001"):
+    return {"doctype": "RR", "docdate_be": "691020", "ref_no": ref, "supplier": {"code": party},
+            "items": [{"code": "501780", "qty": "1", "unit_price": "10.00"}], "payload_version": 16, "entry_mode": "operator",
+            "operator": {"batch": {"id": batch, "index": index, "total": total, "doc": doc or ref}}}
+
+
+class Books:
+    """两本账套，各一个 Express；``opened`` 按先后记开过哪本，``now`` 是哪本还开着。"""
+
+    def __init__(self, tmp_path, monkeypatch):
+        self.root, self.sims, self.opened, self.now, self.runners = tmp_path, {}, [], set(), []
+        self.a, self.b = (str(tmp_path / "69EXP" / name) for name in ("TEST", "TEST2"))
+        monkeypatch.setattr(book_module, "DbfBook", self.book)
+        self.host = self.fresh()
+
+    def fresh(self):
+        return Host(self.root / "op", factory=self.factory, precheck=lambda *_a: None, refit=lambda *_a: False)
+
+    def sim(self, path):
+        if path not in self.sims:
+            self.sims[path] = FakeExpress(RECIPE.data)
+        return self.sims[path]
+
+    def book(self, path):
+        found = FakeBook(self.sim(str(path)))
+        found.dir = str(path)
+        found.rows_with = lambda table, column, values: [r for r in found._table(table) if r.get(column) in values and not r.get("_del")]
+        return found
+
+    def factory(self, state, store, settings, root, notify, member=None):
+        books, path = self, str(settings.account_dir)
+        sim = self.sim(path)
+
+        class Desk:
+            account_dir, pid = path, 7
+
+            def ensure_open(self):
+                sim.alive = True
+                books.opened.append(path)
+                books.now.add(path)
+
+            def close(self):
+                sim.alive = False
+                books.now.discard(path)
+
+            def _claim(self, pid):
+                pass
+
+            release = stage = lambda self: ""
+
+        runner = Runner(state, store, Engine(sim, RECIPE, self.book(path), sleep=lambda _s: None), Desk(), self.book(path), lock=no_lock,
+                        sleep=lambda _s: None, on_change=notify)
+        self.runners.append(runner)
+        return runner, {"desk": sim}
+
+    def enter(self, path, ref, index, *, key="", **more):
+        return self.host.handle(key or f"k-{ref}-{index}-{path[-5:]}", job(ref, index, **more), express_settings(path))
+
+    def docs(self, path):
+        return [(r["DOCNUM"], r.get("REFNUM") or r.get("YOUREF")) for r in self.sim(path).book.get("APTRN", [])]
+
+
+@pytest.fixture
+def books(tmp_path, monkeypatch):
+    return Books(tmp_path, monkeypatch)
+
+
+def test_the_rest_of_a_stopped_task_goes_into_the_book_it_is_now_meant_for(books):
+    first = books.enter(books.a, "R1", 1)
+    assert first["status"] == "saved" and first["meta"]["account_dir"] == books.a
+    books.host.control("task-1", "stop")
+    out = [books.enter(books.b, ref, index) for ref, index in (("R2", 2), ("R3", 3))]
+    assert [one["status"] for one in out] == ["saved", "saved"] and {one["meta"]["account_dir"] for one in out} == {books.b}
+    assert len(books.docs(books.a)) == 1 and len(books.docs(books.b)) == 2   # 原来：3 张都在 TEST，照样报成功
+    assert books.opened == [books.a, books.b] and books.now == set()
+
+
+def test_without_stopping_the_old_express_is_closed_before_the_other_book_opens(books):
+    books.enter(books.a, "R1", 1)
+    assert books.now == {books.a}
+    books.enter(books.b, "R2", 2)
+    assert books.now == {books.b} and [len(books.docs(p)) for p in (books.a, books.b)] == [1, 1]
+
+
+def test_after_a_restart_the_records_of_the_old_book_are_not_used_for_the_new_one(books):
+    books.enter(books.a, "R1", 1)
+    books.host = books.fresh()
+    out = books.enter(books.b, "R2", 2)
+    assert out["status"] == "saved" and len(books.docs(books.b)) == 1
+    state = BatchStore(books.root / "op" / "batches").load("task-1")
+    assert state.account_dir == books.b and state.counts_start["APTRN"] == 0 and [d.doc_id for d in state.docs] == ["R2"]   # 开录前行数是新这本的
+
+
+def test_going_back_takes_up_the_records_of_the_first_book(books):
+    books.enter(books.a, "R1", 1, total=9)
+    books.enter(books.b, "R2", 2, total=9)
+    again = books.enter(books.a, "R1", 1, total=9, key="other")
+    assert again["status"] == "saved" and again["docnum"] == books.docs(books.a)[0][0] and len(books.docs(books.a)) == 1   # 已存的不重录
+    assert books.enter(books.a, "R3", 3, total=9)["status"] == "saved"
+    assert [len(books.docs(p)) for p in (books.a, books.b)] == [2, 1]
+    store = BatchStore(books.root / "op" / "batches")
+    assert store.load("task-1").account_dir == books.a and [one.account_dir for one in store.aside("task-1")] == [books.b]
+
+
+def test_a_document_already_in_the_old_book_is_neither_entered_again_nor_reported_as_written(books):
+    saved = books.enter(books.a, "R1", 1)
+    out = books.enter(books.b, "R1", 1, key="other")
+    assert (out["status"], out["reason"]) == ("human", "company_mismatch") and saved["docnum"] in out["detail"] and "docnum" not in out["meta"]
+    assert books.docs(books.b) == [] and len(books.docs(books.a)) == 1
+    # 人在 Express 里把原来那张作废了：可以录进新的这本
+    books.sim(books.a).book["APTRN"][0]["DOCSTAT"] = "C"
+    assert books.enter(books.b, "R1", 1, key="third")["status"] == "saved" and len(books.docs(books.b)) == 1
+
+
+def test_a_document_that_may_be_in_the_old_book_stays_unknown(books):
+    books.enter(books.a, "R1", 1)
+    store = BatchStore(books.root / "op" / "batches")
+    state = store.load("task-1")
+    state.docs[0].status, state.docs[0].docnum, state.docs[0].recheck = K.WAITING, "", True
+    before = state.docs[0].counts_before
+    for counts, said in (({}, True), (before, False)):   # 没有开录前行数：说不准；有：读出来已经在那本里
+        state.docs[0].counts_before = counts
+        store.save(state)
+        books.host = books.fresh()
+        out = books.enter(books.b, "R1", 1, key="again")
+        assert out["status"] == "human" and out["reason"] == "company_mismatch" and out["meta"].get(K.MAYBE_WRITTEN, False) is said
+        assert books.docs(books.b) == [] and books.host.maybe_written(job("R1", 1), "again")
+        store.path("task-1").unlink(missing_ok=True)
+        for one in store.aside("task-1"):
+            store.path(one.id).unlink()
+
+
+def test_a_document_never_saved_in_the_old_book_is_entered_from_the_start(books):
+    assert books.enter(books.a, "R1", 1, party="NOPE")["reason"] == "party_missing"
+    assert books.enter(books.b, "R1", 1, key="other")["status"] == "saved"
+    assert books.docs(books.a) == [] and len(books.docs(books.b)) == 1
+
+
+def test_records_that_cannot_be_read_stop_the_document(books):
+    books.enter(books.a, "R1", 1)
+    books.enter(books.b, "R2", 2)
+    store = BatchStore(books.root / "op" / "batches")
+    store.path(store.aside("task-1")[0].id).write_text("{", encoding="utf-8")
+    out = books.enter(books.b, "R3", 3)
+    assert out["status"] == "human" and out["meta"][K.MAYBE_WRITTEN] and len(books.docs(books.b)) == 1
+
+
+def test_a_switch_cut_off_half_way_is_done_again(books, monkeypatch):
+    books.enter(books.a, "R1", 1, total=9)
+    books.enter(books.b, "R2", 2, total=9)
+    save, calls = BatchStore.save, []
+
+    def dies(self, state):
+        save(self, state)
+        if "@" in state.id:
+            calls.append(state.id)
+            raise OSError("power cut")
+
+    monkeypatch.setattr(BatchStore, "save", dies)
+    with pytest.raises(OSError):
+        books.host.settle_book("x", job("R3", 3), express_settings(books.a))
+    monkeypatch.setattr(BatchStore, "save", save)
+    books.host = books.fresh()
+    assert calls and books.enter(books.a, "R3", 3, total=9)["status"] == "saved"
+    assert [len(books.docs(p)) for p in (books.a, books.b)] == [2, 1]
+    assert books.enter(books.b, "R4", 4, total=9)["status"] == "saved" and len(books.docs(books.b)) == 2
+
+
+def test_an_express_held_for_a_person_is_left_alone_and_the_document_waits(books, monkeypatch):
+    books.enter(books.a, "R1", 1)
+    runner = books.host.runners["task-1"]
+    monkeypatch.setattr(runner, "still_held", lambda: True)
+    runner.state.held = "R1"
+    out = books.enter(books.b, "R2", 2)
+    assert (out["status"], out["reason"]) == ("waiting", "account_busy") and books.now == {books.a} and books.docs(books.b) == []
+
+
+def test_nothing_is_written_when_any_part_is_bound_to_another_book(books):
+    """最后一道：哪怕前面换账套的那段漏了。"""
+    for part, name in (("session", "account_dir"), ("book", "dir")):
+        books.host = books.fresh()
+        books.enter(books.b, "R1", 1, batch=part, doc=part)
+        before = len(books.docs(books.b))
+        setattr(getattr(books.host.runners[part], part), name, books.a)
+        out = books.enter(books.b, "R2", 2, batch=part, doc=part + "2")
+        assert out["reason"] == "company_mismatch" and len(books.docs(books.b)) == before
+
+
+def test_the_late_answer_of_a_document_in_the_old_book_is_still_reported(books):
+    books.enter(books.a, "R1", 1)
+    doc = books.host.runners["task-1"].state.docs[0]
+    doc.late_ack, doc.late_profile = "ack-1", "me"
+    books.enter(books.b, "R2", 2)
+    assert [(one["ack"], one["docnum"]) for one in books.host.late_results("me")] == [("ack-1", doc.docnum)]
+    late = books.host.late_results
+    books.host._held_checked = 0.0
+    batch = late("me")[0]
+    books.host.late_done(batch["batch"], batch["doc"])
+    books.host._held_checked = 0.0
+    assert late("me") == []
+
+
+def test_the_window_shows_one_task_and_deleting_it_leaves_nothing(books):
+    books.enter(books.a, "R1", 1)
+    books.enter(books.b, "R2", 2, total=2)
+    assert [one["id"] for one in books.host.snapshots()] == ["task-1"]
+    books.host = books.fresh()
+    assert [one["id"] for one in books.host.snapshots()] == ["task-1"] and books.host.delete("task-1")
+    assert list((books.root / "op" / "batches").glob("*.json")) == []
+
+
+def test_a_batch_file_can_still_be_read_by_the_version_before(books):
+    """退回旧版 CC 时照样读得了：不加字段。1.12.49 与退回包 1.12.90 的字段就是这些。"""
+    books.enter(books.a, "R1", 1)
+    books.enter(books.b, "R2", 2)
+    for path in (books.root / "op" / "batches").glob("*.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert set(data) == {"id", "company", "account_set", "account_dir", "docs", "status", "reason", "start_at", "created", "started", "finished",
+                             "current", "counts_start", "detail", "site", "held"}
+        assert set(data["docs"][0]) == {"doc_id", "doc_type", "draft", "status", "docnum", "voided", "placeholders", "reason", "detail", "reports",
+                                        "issues", "counts_before", "crashes", "seconds", "readback_ok", "task", "recheck", "menu_options",
+                                        "evidence", "held", "partial", "dialog", "interrupt", "late_ack", "late_profile"}
+
+
+# ── Express 此刻开着哪本 ──────────────────────────────────────────────────
+
+
+def session(status, account=r"P:\\69EXP\\TEST2".replace("\\\\", "\\")):
+    one = Session(SimpleNamespace(pid=None), RECIPE, express_exe="", account_dir=account, company_name="ACME", credential_target="", share=lambda _p: "", uid=lambda _p: "")
+    one.status_line = lambda: status
+    one._status_unreadable = lambda: False
+    one.attached = True
+    return one
+
+
+def test_each_document_checks_the_book_express_has_open():
+    session("ACME (P:\\69EXP\\test2) by BIT").still_here()
+    session("").still_here()   # 这会儿读不到字：不下结论，录完在目标账套里读回才算
+    one = session("ACME (P:\\69EXP\\TEST) by BIT")   # 两本公司名相同
+    with pytest.raises(NeedHuman) as stopped:
+        one.still_here()
+    assert stopped.value.reason == "company_mismatch" and one.attached is False   # 是人换的公司：收尾不替他关
+
+
+def test_a_book_changed_by_hand_stops_the_batch_before_a_key_is_pressed(books):
+    books.enter(books.a, "R1", 1)
+
+    def other():
+        raise NeedHuman("company_mismatch", "TEST")
+
+    books.host.runners["task-1"].session.still_here = other
+    out = books.enter(books.a, "R2", 2)
+    assert (out["status"], out["reason"]) == ("human", "company_mismatch") and len(books.docs(books.a)) == 1
+
+
+# ── 写账线 ────────────────────────────────────────────────────────────────
+
+
+class Queue:
+    def __init__(self):
+        self.acks = []
+
+    def ack_success(self, task_id, **more):
+        self.acks.append(("success", more))
+
+    def ack_failure(self, task_id, error, **more):
+        self.acks.append(("failed", more))
+
+
+def test_a_document_kept_out_builds_no_masters_either(books, monkeypatch):
+    from companion.express_operator import masters
+
+    books.enter(books.a, "R1", 1)
+    monkeypatch.setattr(host_module, "host", lambda notify=None: books.host)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(masters, "prepare", lambda *_a: pytest.fail("建了主档"))
+    qc = Queue()
+    task = SimpleNamespace(id="t2", key="k2", payload=job("R1", 1), invoice_no="")
+    out = worker._handle_operator_task(SimpleNamespace(ui_lang="zh"), qc, task, express_settings(books.b, exe=r"P:\ExpressI.exe"))
+    assert out == "needs_review" and qc.acks[0][1]["error_code"] == "OPERATOR_COMPANY_MISMATCH" and books.docs(books.b) == []
+
+
+def test_the_note_of_an_earlier_write_counts_only_for_its_own_book(monkeypatch):
+    """直写、代录同一件改了账套再派来：上次写进的是另一本，不报成功、不写第二张；同一本、说不准的照旧。"""
+    monkeypatch.setattr(session_module, "_file_uid", lambda p: {"X:\\A\\T": "1", "Y:\\B\\T": "2"}.get(p, ""))
+    test, other = r"P:\69EXP\TEST", r"P:\69EXP\TEST2"
+    for meta, wanted, ok in (({"account_dir": test}, other, False), ({"operator": {"account_dir": test}}, other, False), ({"account_dir": test}, test.lower(), True),
+                             ({}, other, True), ({"account_dir": test}, "", True), ({"account_dir": test}, "TEST2", True), ({"account_dir": "X:\\A\\T"}, "Y:\\B\\T", False),
+                             ({"account_dir": "Z:\\A\\T"}, "Y:\\B\\T", True)):   # 同名文件夹、有一边取不到文件号：说不准
+        for mode in ("", "operator"):
+            qc = Queue()
+            task = SimpleNamespace(id="t", payload={"account_set": wanted, "entry_mode": mode})
+            worker._ack_already_written(qc, task, {"docnum": "HP0000334", "meta": meta})
+            assert (qc.acks[0][0] == "success") is ok, (meta, wanted)
+            if not ok:
+                told = qc.acks[0][1]
+                assert told["outcome"] == "needs_review" and (told["meta"]["operator"]["maybe_written"] is True if mode
+                                                              else told["meta"]["maybe_written"]["docnum"] == "HP0000334")
