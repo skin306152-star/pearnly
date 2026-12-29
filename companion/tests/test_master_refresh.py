@@ -53,6 +53,7 @@ def test_slow_master_scan_is_non_blocking_and_shared(monkeypatch):
     assert result[0] == {
         "account_sets": [{"path": r"\\server\books\A", "writable": True}],
         "accounts": [{"code": "1100"}],
+        "scanned_roots": [r"\\server\books"],
     }
     assert result[1] > 0
 
@@ -73,7 +74,7 @@ def test_consumed_snapshot_does_not_rescan_before_interval(monkeypatch):
         if first[0] is not None:
             break
         time.sleep(0.01)
-    assert first[0] == {"account_sets": [], "accounts": []}
+    assert first[0] == {"account_sets": [], "accounts": [], "scanned_roots": ["C:/books"]}
     assert master_refresh.request_master(
         "C:/books", "C:/books/A", newer_than=first[1]
     ) == (None, 0.0)
@@ -116,7 +117,7 @@ def test_endpoint_refresh_reads_company_names_and_skips_chart(monkeypatch):
     master_refresh.request_master("C:/books", "C:/books/A", **kwargs)
     result = _wait(lambda: master_refresh.request_master("C:/books", "C:/books/A", **kwargs))
 
-    assert result[0] == {"account_sets": [{"path": "C:/books/A", "company": "ACME"}]}
+    assert result[0] == {"account_sets": [{"path": "C:/books/A", "company": "ACME"}], "scanned_roots": ["C:/books"]}
     # 带详情（不传 include_details）；一次扫描共用一个换算网络路径的 locator（账套行的 uid / share，device_facts）、
     # 一个限 CPU 的节拍器（pace），登记表没变就用本机索引里的行（reuse_registry，2026-10-18）、没读成的记在 unread（12-22）
     assert [root for root, _kwargs in scans] == ["C:/books"]
@@ -240,7 +241,7 @@ def test_slow_registry_stamp_does_not_hold_back_a_full_scan(monkeypatch):
     master_refresh.request_master(r"\\server\books", r"\\server\books\A", **kwargs)
     result = _wait(lambda: master_refresh.request_master(r"\\server\books", r"\\server\books\A", **kwargs))
 
-    assert result[0] == {"account_sets": [{"path": r"\\server\books/A"}]}
+    assert result[0] == {"account_sets": [{"path": r"\\server\books/A"}], "scanned_roots": [r"\\server\books"]}
     assert time.monotonic() - started < 1.0
 
 

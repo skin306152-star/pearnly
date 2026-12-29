@@ -172,7 +172,7 @@ def _scan_order(roots: list[str], account_dir: str) -> list[str]:
 
 
 def _snapshot(roots: list[str], done: dict, chart: Optional[list], unread, *, partial: bool) -> Dict[str, Any]:
-    """按数据根原来的顺序拼账套清单(同一数据根下同一路径只报一次);``partial`` 时只含读完的数据根并注明是哪些。
+    """按数据根原来的顺序拼账套清单(同一数据根下同一路径只报一次);``partial`` 时只含读完的数据根，并注明哪些还没读到。
     没读成的(``account_probe.Unread``)一并带上,交给 ``projection_refresh.with_unread`` 沿用上一份;它们不算读完。"""
     failed = {_norm(root) for root in unread.roots}
     seen_accounts: set[tuple[str, str]] = set()
@@ -194,9 +194,10 @@ def _snapshot(roots: list[str], done: dict, chart: Optional[list], unread, *, pa
     for name, values in (("unread_roots", unread.roots), ("unread_paths", unread.paths), ("refill_paths", unread.refill)):
         if values:
             payload[name] = list(values)
+    payload["scanned_roots"] = scanned
     if partial:
         payload["partial"] = True
-        payload["scanned_roots"] = scanned
+        payload["waiting_roots"] = [root for root in roots if _norm(root) not in done]  # 还没读到的，含这一遍新找到的（D-233）
     if chart is not None:
         payload["accounts"] = chart
     return payload

@@ -31,6 +31,7 @@ def remember(state: dict, incoming: Any) -> bool:
     current_id, _, _ = command(state)
     if str(incoming.get("request_id")) != current_id:
         state["master_refresh_received_at"] = time.time()
+        state.pop("master_refresh_held", None)
     state["master_refresh_request"] = incoming
     return True
 
@@ -38,6 +39,7 @@ def remember(state: dict, incoming: Any) -> bool:
 def clear(state: dict) -> None:
     state.pop("master_refresh_request", None)
     state.pop("master_refresh_received_at", None)
+    state.pop("master_refresh_held", None)
 
 
 def merge_account_sets(previous: list[dict], incoming: list[dict]) -> list[dict]:
@@ -72,6 +74,7 @@ def load_account_sets(state: dict, profile_id: str, account_dir: str = "") -> No
     if state.get("_sets_cache_tried"):
         return
     state["_sets_cache_tried"] = True
+    _load_settled(state, profile_id)
     if "reported_account_sets" not in state:
         try:
             rows = json.loads(_sets_cache_file(profile_id).read_text(encoding="utf-8"))
@@ -91,6 +94,52 @@ def load_account_sets(state: dict, profile_id: str, account_dir: str = "") -> No
         if chart:
             state["reported_accounts"] = chart
             log.info("[heartbeat] 先用上次读到的科目表 %d 个", len(chart))
+
+
+def _settled_file(profile_id: str):
+    return _sets_cache_file(profile_id).with_suffix(".settled.json")
+
+
+def _load_settled(state: dict, profile_id: str) -> None:
+    try:
+        keys = json.loads(_settled_file(profile_id).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(keys, list):
+        state["sets_settled"] = [str(key) for key in keys]
+
+
+def settle(state: dict, profile_id: str) -> None:
+    """名单照报了：最近扫完的那一遍里的数据根、账套、位置都算有过结论（读到了，或等满了还没读成），以后再读不到不重等。存在本机：
+    授权里有早就关掉的服务器时，每天开机不再等一次（D-233）。只留最近一遍的，不会越积越多。"""
+    seen = state.pop("sets_seen", None)
+    if seen is None or seen == state.get("sets_settled"):
+        return
+    state["sets_settled"] = seen
+    try:
+        _settled_file(profile_id).write_text(json.dumps(seen, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        log.warning("[heartbeat] 读过哪些数据根存不进本机", exc_info=True)
+
+
+def seen_keys(master: dict) -> list[str]:
+    """扫完的一份快照里提到的全部数据根、没读成的账套与位置。"""
+    names = ("scanned_roots", "unread_roots", "unread_paths", "refill_paths", "away")
+    return sorted({_root_key(value) for name in names for value in master.get(name) or ()})
+
+
+def gaps(master: dict, base: list[dict], settled: list[str]) -> list[str]:
+    """这份快照缺着的里面，上次的名单 ``base`` 也补不出来、又没有过结论的（D-233）：电脑早有名单、刚加了一个位置时，新的数据根没读完或
+    没读成，``with_unread`` 没有旧的可沿用，缺着它报上去服务端就当没有那几本。"""
+    from .express_places import reaches
+
+    roots = {_root_key(item.get("root")) for item in base}
+    paths = {_norm_path(item.get("path")) for item in base}
+    known = set(settled)
+    found = [root for name in ("waiting_roots", "unread_roots") for root in master.get(name) or () if _root_key(root) not in roots]
+    found += [path for name in ("unread_paths", "refill_paths") for path in master.get(name) or () if _norm_path(path) not in paths]
+    found += [place for place in master.get("away") or () if not any(reaches(item.get("root"), [place]) for item in base)]
+    return [value for value in found if _root_key(value) not in known]
 
 
 def save_account_sets(state: dict, profile_id: str) -> None:
@@ -186,9 +235,21 @@ def heartbeat_ack(
     )
 
 
-def _timed_out(state: dict, now: float) -> bool:
+def _timed_out(state: dict, now: float, extra: float = 0.0) -> bool:
     received_at = float(state.get("master_refresh_received_at", now))
-    return now - received_at >= _REFRESH_TIMEOUT_S
+    return now - received_at >= _REFRESH_TIMEOUT_S + extra
+
+
+def held_account(state: dict, now: float, wait: float) -> bool:
+    """名单还在等、单本读取先不读：这一拍要不要接着压着。读取的时限从能读那一拍重新算（:func:`release_account`），不然等到了却当场答超时；
+    连等带读都过了时限的不再压，照样答超时，不让请求一直挂着（D-234）。"""
+    state["master_refresh_held"] = True
+    return not _timed_out(state, now, wait)
+
+
+def release_account(state: dict, now: float) -> None:
+    if state.pop("master_refresh_held", None):
+        state["master_refresh_received_at"] = now
 
 
 def collect_endpoint(
