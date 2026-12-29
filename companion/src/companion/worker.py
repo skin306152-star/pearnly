@@ -1541,7 +1541,7 @@ def _run_periodic(
                     root = cfg.resolved_express_root()
                     authorized = list(getattr(cfg, "authorized_roots", None) or ())
                     state["sets_scanned"] = True
-                    state["sets_seen"] = projection_refresh.seen_keys(master)
+                    state["sets_seen"] = projection_refresh.seen_keys(master, state.get("sets_settled") or [])
                 # 没读成的有没有上次的名单打底：没有就补不出来，这份就是缺的（``sets_short``）。逐个数据根看：整台没有名单的（D-205），
                 # 和早有名单、新加的位置还没读成的（D-233）都算。打底的在等的时候不换：缺着的这份不能当底
                 before = places_scope(cfg, state.get("reported_account_sets") or [])
@@ -1569,7 +1569,9 @@ def _run_periodic(
             # 就照报读到的，从此拿它打底
             if known_sets and complete and state.get("sets_short"):
                 state.setdefault("sets_short_at", now)
-            if "sets_short_at" in state and (now - state["sets_short_at"] >= _SHORT_WAIT_S or complete and refresh_scope == "endpoint"):
+            # 等满那一刻正在重读、手上是读到一半的：等这一遍扫完再放
+            if "sets_short_at" in state and (now - state["sets_short_at"] >= _SHORT_WAIT_S and not state.get("sets_half")
+                                             or complete and refresh_scope == "endpoint"):
                 state["sets_short"] = False
             if not state.get("sets_short"):
                 if complete or state.pop("sets_short_at", None):

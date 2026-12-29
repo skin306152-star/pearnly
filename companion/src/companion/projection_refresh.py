@@ -122,20 +122,25 @@ def settle(state: dict, profile_id: str) -> None:
         log.warning("[heartbeat] 读过哪些数据根存不进本机", exc_info=True)
 
 
-def seen_keys(master: dict) -> list[str]:
-    """扫完的一份快照里提到的全部数据根、没读成的账套与位置。"""
+def seen_keys(master: dict, settled: list[str]) -> list[str]:
+    """扫完的一份快照里提到的全部数据根、没读成的账套与位置；整个数据根这一遍没读成的，它下面原来有过结论的账套留着（服务器每晚关机的，
+    第二天不为同一本够不着的账套再等）。"""
     names = ("scanned_roots", "unread_roots", "unread_paths", "refill_paths", "away")
-    return sorted({_root_key(value) for name in names for value in master.get(name) or ()})
+    off = tuple(_root_key(root) + "\\" for root in master.get("unread_roots") or ())
+    return sorted({_root_key(value) for name in names for value in master.get(name) or ()} | {key for key in settled if off and key.startswith(off)})
 
 
 def gaps(master: dict, base: list[dict], settled: list[str]) -> list[str]:
     """这份快照缺着的里面，上次的名单 ``base`` 也补不出来、又没有过结论的（D-233）：电脑早有名单、刚加了一个位置时，新的数据根没读完或
-    没读成，``with_unread`` 没有旧的可沿用，缺着它报上去服务端就当没有那几本。"""
+    没读成，``with_unread`` 没有旧的可沿用，缺着它报上去服务端就当没有那几本。
+
+    这一份多出了上次没有的账套时不认 ``settled``：等满过的服务器回来了，同期两本先读到一本，另一本那个数据根虽有过结论也得等它读完。"""
     from .express_places import reaches
 
     roots = {_root_key(item.get("root")) for item in base}
     paths = {_norm_path(item.get("path")) for item in base}
-    known = set(settled)
+    fresh = any(_norm_path(item.get("path")) not in paths for item in master.get("account_sets") or () if isinstance(item, dict))
+    known = set() if fresh else set(settled)
     found = [root for name in ("waiting_roots", "unread_roots") for root in master.get(name) or () if _root_key(root) not in roots]
     found += [path for name in ("unread_paths", "refill_paths") for path in master.get(name) or () if _norm_path(path) not in paths]
     found += [place for place in master.get("away") or () if not any(reaches(item.get("root"), [place]) for item in base)]
