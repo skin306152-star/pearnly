@@ -173,6 +173,10 @@ def push_one(entry, rule, history, attempt=0, final=True):
     push_state.retarget(history, rule.connection, picked["key"])
     frappe.db.commit()
     result = _push_to(entry, rule, history, row, picked["key"], fixed, attempt, final)
+    if row.get("last_push_reason") == follow.AWAY and result.get("reason") in (contracts.AUTOMATION_PROPOSAL, contracts.AUTOMATION_REVIEW):
+        # 等账套的那句原因已经过去了：不清掉，待处理照旧列成「待选账套」，看不到提议（别的停下自己会记新原因，推出去的由账本清）
+        push_state.record_failure(history, "")
+        frappe.db.commit()
     return result if result.get("status") == "retry" else {**result, **where}
 
 

@@ -848,6 +848,21 @@ class ChosenBookAwayTests(Base):
         frappe.db.tables[HISTORY][name]["last_push_reason"] = folder_contracts.ACCOUNT_SET_AWAY
         self.assertEqual(self.send(self.rule(), name), self.WAIT)
 
+    def test_a_ticket_that_becomes_a_proposal_once_the_book_is_back_no_longer_reads_as_waiting_for_it(self):
+        self.catalog(T8, T9)
+        for action, kept in (("propose", False), ("stop", False), ("push", None)):
+            with self.subTest(action=action):
+                name = self.ticket("H-" + action, date(2025, 6, 30))
+                frappe.db.tables[HISTORY][name]["last_push_reason"] = folder_contracts.ACCOUNT_SET_AWAY
+                self.fake.failures.clear()
+                judged = {"assessed": True, "class": "B", "tier": "L0", "action": action, "codes": "", "proposal": {}, "checked_at": None,
+                          "automation": {}}
+                self.push.push_state.record_assessment = lambda *args, **kwargs: None
+                with mock.patch.object(self.push.application, "assess", lambda *args, **kwargs: judged):
+                    result = self.send(self.rule(), name)
+                self.assertEqual(result["status"], "sent" if action == "push" else "held")
+                self.assertEqual(self.fake.failures, [] if action == "push" else [(name, "", {})])
+
     def test_the_automatic_judgement_sees_two_books_and_the_page_lists_the_one_left(self):
         automation = importlib.import_module("pearnly_cowork.companies.automation")
         self.catalog(T9)

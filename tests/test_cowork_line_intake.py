@@ -130,6 +130,23 @@ class LineFlowTest(unittest.TestCase):
                          ("CON-M", "16:1", "sales", "credit"))
         self.assertIn("MR.ERP · A · Alpha · 2568 · intake.dir.sales · Credit", self.last()["text"])
 
+    def test_the_only_express_book_left_is_listed_when_the_company_chose_another_one(self):
+        """D-222：连接上只剩一本、这家今年选过的是另一本：列出来请人点，不直接选上。按带会计期间的目录判（选账套用的那份不带）。"""
+        left = {"source_id": "S:\\70EXP\\T9", "label": "T9", "attributes": {"company": "Alpha"}}
+        full = {**left, "attributes": {"company": "Alpha", "period_start": "2026-01-01", "period_end": "2026-12-31"}}
+        asked = []
+        for books, direct in ((["t9", "t8"], False), (["t9"], True), (None, True)):
+            with self.subTest(books=books), mock.patch.object(flow, "_account_rows", return_value=[left]), \
+                    mock.patch.object(flow, "_prefetch_account"), \
+                    mock.patch("pearnly_cowork.connections.service.account_set_facts", return_value={"account_sets": [full]}), \
+                    mock.patch.object(flow.frappe, "get_hooks", return_value=["test.day_books"]), \
+                    mock.patch.object(flow.frappe, "get_attr", return_value=lambda *args: asked.append(args) or books), \
+                    mock.patch.object(flow.frappe.utils, "nowdate", return_value="2026-12-29"):
+                payload = {"target": "express", "connection": "CON-X"}
+                self.assertEqual(flow._ask_account("U1", payload, "tok"), not direct)
+                self.assertEqual(payload.get("account_set_key"), left["source_id"] if direct else None)
+        self.assertEqual(asked[0][1], full)
+
     def test_no_match_asks_again_and_words_outside_the_step_are_not_taken(self):
         self.assertFalse(self.search("2568"))  # 还没开始选
         flow.start("U1", "tok")
