@@ -915,7 +915,7 @@ class Undecided(unittest.TestCase):
         receipt = {**self.sold(document_type="receipt"), "walk_in": True}
         rows = lambda *names: {**CONFIG, "reported_customers": [*CUSTOMERS, *({"code": f"K-{n}", "name": name} for n, name in enumerate(names))]}  # noqa: E731
         kept = {"party": {C.walk_in_subject(): "เงินสด"}}
-        for config, fields, asks in ((rows("ขายสด", "ลูกค้าเงินสด"), receipt, True), (rows("ขายสด"), receipt, False), (rows(), receipt, False),
+        for config, fields, asks in ((rows("ขายสด", "ลูกค้าเงินสด"), receipt, True), (rows("ขายสด", "ร้านขายสด"), receipt, True), (rows("ขายสด"), receipt, False), (rows(), receipt, False),
                                      ({"reported_customers": [*rows("ขายสด", "ลูกค้าเงินสด")["reported_customers"], {"code": "เงินสด", "name": "x"}]}, receipt, False),
                                      (rows("ขายสด", "ลูกค้าเงินสด"), {**receipt, "walk_in": C.POS_DAY}, False)):
             got = self.ask(fields, "sales", config={**CONFIG, **config}, remembered=kept)
