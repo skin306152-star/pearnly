@@ -919,6 +919,9 @@ def _ack_operator(cfg, qc, task, result, meta):
         qc.ack_failure(task.id, "Express has this account set open", error_code="ACCOUNT_BUSY_LOCKED",
                        outcome=outcome, meta=meta)
         return outcome
+    if status == "waiting" and result.get("unreachable"):   # 开录前够不到这本账套（D-265）：同直写够不到时的等法
+        qc.ack_failure(task.id, "the account set cannot be reached", error_code=ERR_ACCOUNT_UNREACHABLE, outcome=outcome, meta=meta)
+        return outcome
     # 没存上的单记一行（托盘只记「任务状态异常」时，看日志就知道是哪张、为什么）；说明只取前 1000 字（云端真机只能靠这一行定因，12-22）
     info = result.get("meta") or {}
     options = info.get("menu_options") if reason == "menu_choice" else None

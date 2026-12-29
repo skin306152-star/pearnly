@@ -262,9 +262,33 @@ def test_a_table_that_stays_held_means_the_document_is_not_started(ledger, table
     from companion.account_write_lock import Busy
 
     ledger.held = {table}
-    with pytest.raises(Busy):
+    with pytest.raises(Busy) as caught:
         B.opening_counts(ledger.book, _paid("HP", "TN"))
-    assert ledger.waits == [3.0, 10.0, 20.0]
+    assert ledger.waits == [3.0, 10.0] and caught.value.express_open
+
+
+def test_a_ledger_that_cannot_be_reached_is_not_said_to_be_open_in_express(ledger, monkeypatch):
+    from companion.account_write_lock import Busy
+
+    monkeypatch.setattr(B.DbfBook, "counts", lambda self, tables=(): (_ for _ in ()).throw(FileNotFoundError(2, "gone")))
+    with pytest.raises(Busy) as caught:
+        B.opening_counts(ledger.book, _paid("HP"))
+    assert not caught.value.express_open
+
+
+@pytest.mark.parametrize("opened, code", [(True, "ACCOUNT_BUSY_LOCKED"), (False, "ACCOUNT_SET_UNREACHABLE")])
+def test_waiting_is_reported_with_a_code_the_server_rests_on(opened, code):
+    # 别的码服务端不歇、不计次：同一张约一秒多就再派来，一直占着写账线（ack_rules.REST_CODES）
+    import types
+
+    from companion import worker
+
+    sent = []
+    qc = types.SimpleNamespace(ack_failure=lambda *a, **k: sent.append(k))
+    task = types.SimpleNamespace(id="t1", payload={}, invoice_no="")
+    result = {"status": "waiting", "reason": "account_busy", "express_open": opened, "unreachable": not opened, "meta": {"batch": "b1"}}
+    assert worker._ack_operator(types.SimpleNamespace(ui_lang="th"), qc, task, result, {"operator": {"batch": "b1"}}) == "waiting_lock"
+    assert [(k["error_code"], k["outcome"]) for k in sent] == [(code, "waiting_lock")]
 
 
 def test_a_payment_table_held_does_not_hold_a_document_that_never_reads_it(ledger):

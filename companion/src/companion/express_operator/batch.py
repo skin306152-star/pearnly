@@ -328,7 +328,7 @@ class Runner:
             guard = self.lock(s.account_dir) if self.lock else nullcontext()
             with guard:
                 if not s.counts_start:
-                    s.counts_start = B.opening_counts(self.book)
+                    s.counts_start = B.opening_counts(self.book, sleep=self._hold)
                 self._set(status=K.BATCH_RUNNING, reason="", started=s.started or self.clock())
                 try:
                     self._open()
@@ -339,6 +339,8 @@ class Runner:
                     self._tidy()
         except NeedHuman as e:
             self._set(status=K.BATCH_STOPPED, reason=e.reason)
+        except Stopped:   # 开录前等账套时点了停止
+            self._set(status=K.BATCH_STOPPED, reason="", current="")
         except BudgetStop:
             self._set(status=K.BATCH_STOPPED, reason="budget")
         except Exception as e:  # noqa: BLE001
@@ -605,6 +607,7 @@ class Runner:
         except BudgetStop:
             raise NeedHuman("budget", "probe")
         except Stopped:
+            d.recheck = d.recheck or d.status == K.ENTERING   # 录到一半再交的：再来时仍先读账套，不从头重录
             d.status, d.reason = K.SKIPPED, "stopped"
             self._set(status=K.BATCH_STOPPED, reason="", current="")
             return d
@@ -659,7 +662,7 @@ class Runner:
         s = self.state
         if not s.started:
             self._tidy()
-            s.counts_start = s.counts_start or B.opening_counts(self.book)
+            s.counts_start = s.counts_start or self._counted(d)
             self._set(status=K.BATCH_RUNNING, reason="", started=self.clock())
             self._open()
         else:
@@ -981,6 +984,34 @@ class Runner:
             return False
         return True
 
+    def _hold(self, seconds: float) -> None:
+        """等账套（开录前数行数）：一秒一段，点了停止当场抛 ``Stopped``，不等满。"""
+        while seconds > 0:
+            if self._stop.is_set():
+                raise Stopped()
+            self.sleep(min(1.0, seconds))
+            seconds -= 1.0
+
+    def _counted(self, d: DocState, draft=None) -> Dict:
+        """开录前的行数（D-265）。要等的时候这张就算「正在录」（``current``）：这时点停止由这里收（:meth:`stop_now` 看见有单在录就不动它），
+        不会一边说停了、一边接着录。数不到抛 ``Busy``，点了停止抛 ``Stopped``，都还一个字没录。"""
+        self._set(current=d.doc_id)
+        try:
+            counts = B.opening_counts(self.book, draft, sleep=self._hold)
+        except Exception:
+            self._set(current="")
+            raise
+        return counts
+
+    def _stopped_before_entry(self, d: DocState) -> bool:
+        """这张还没开始录、停止已经点了：没录过的记停止跳过；录到一半再交的不动状态，由调用方 ``park``。"""
+        if not self._stop.is_set():
+            return False
+        if d.status == K.PENDING:
+            d.status, d.reason = K.SKIPPED, STOPPED
+        self._set(status=K.BATCH_STOPPED, reason="", current="")
+        return True
+
     def _one(self, d: DocState) -> bool:
         """录一张（含崩溃后的重开续录）。回 False 表示整批要停。"""
         draft = self.draft_type(**d.draft)
@@ -992,7 +1023,12 @@ class Runner:
         while True:
             unpaid = ""
             if d.status == K.ENTERING:
-                found = self._in_book(d, draft)
+                try:
+                    found = self._in_book(d, draft)
+                except B.Uncounted as error:   # 上次开录前没记下要核的表：弄不清录没录过，交人核对，不重录
+                    d.status, d.reason, d.detail, d.recheck = K.WAITING, "readback_mismatch", str(error)[:K.DETAIL_MAX], True
+                    self._set(current="")
+                    return True
                 if found["docnum"]:
                     d.status, d.docnum = K.SAVED, found["docnum"]
                     d.reports.append({"reason": "express_restarted"})
@@ -1042,8 +1078,15 @@ class Runner:
             if not unpaid:
                 self._clear_left_bank_lines(d, draft)
                 # 先数完再标「正在录」：数不到抛 ``Busy``，这张原样放回（没录过的还是没录过）
-                before = self.before(draft) if self.before else B.opening_counts(self.book, draft)
+                try:
+                    before = self.before(draft) if self.before else self._counted(d, draft)
+                except Stopped:
+                    before = None
+                if self._stopped_before_entry(d):
+                    return False
                 d.status, d.counts_before = K.ENTERING, before
+            elif self._stopped_before_entry(d):
+                return False
             self._set(current=d.doc_id)
             try:
                 rec = self.engine.run(draft) if self.before else self.engine.run(draft, unpaid=unpaid, since=d.counts_before)

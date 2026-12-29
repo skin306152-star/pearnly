@@ -184,7 +184,7 @@ def test_a_document_whose_book_cannot_be_counted_waits_and_is_entered_later(tmp_
     rig = Rig(tmp_path, monkeypatch)
     calls, shut = [], [True]
 
-    def opening_counts(needed):
+    def opening_counts(needed, sleep=None):
         calls.append(tuple(needed))
         if shut[0] and ("GLJNLIT" in needed) == (at == "document"):
             raise Busy("rows not counted before entry: GLJNLIT")
@@ -200,6 +200,58 @@ def test_a_document_whose_book_cannot_be_counted_waits_and_is_entered_later(tmp_
     done = host.handle("t1", rig.job(), rig.st)
     assert done["status"] == "saved" and len(rig.heads()) == 1
     assert set(calls[-1]) == {"APTRN", "ARTRN", "STCRD", "ISVAT", "GLJNL", "APRCPCQ", "ARRCPCQ", "BKTRN", "GLJNLIT"}
+
+
+@pytest.mark.parametrize("at", ["batch", "document"])
+def test_stop_pressed_while_waiting_for_the_book_really_stops(tmp_path, monkeypatch, at):
+    """等账套那几秒里点停止：当场停，不会说了停、等到了又接着录进账套。"""
+    rig = Rig(tmp_path, monkeypatch)
+    said = []
+
+    def opening_counts(needed, sleep=None):
+        if ("GLJNLIT" in needed) == (at == "document") and not said:
+            runner = host.runners["b1"]
+            said.append(runner.stop_now())
+            sleep(10.0)   # 等着的时候点的；放开以后数得到了
+        return rig.book.counts()
+
+    rig.book.opening_counts = opening_counts
+    host = rig.host()
+    first = host.handle("t1", rig.job(), rig.st)
+    assert said == [False] and first["status"] == "stopped" and rig.heads() == []
+    assert host.handle("t2", rig.job(), rig.st)["status"] == "saved" and len(rig.heads()) == 1   # 人再点继续（新写账件）：照常录一张
+
+
+def test_stop_pressed_while_express_is_being_opened_stops_before_entry(tmp_path, monkeypatch):
+    rig = Rig(tmp_path, monkeypatch)
+    rig.book.opening_counts = lambda needed, sleep=None: (host.runners["b1"].stop_now() if "GLJNLIT" in needed else None) and None or rig.book.counts()
+    host = rig.host()
+    assert host.handle("t1", rig.job(), rig.st)["status"] == "stopped" and rig.heads() == []
+
+
+def test_the_book_is_counted_once_for_a_document_and_the_engine_uses_that_count(tmp_path, monkeypatch):
+    rig = Rig(tmp_path, monkeypatch)
+    seen = []
+    rig.book.opening_counts = lambda needed, sleep=None: seen.append("GLJNLIT" in needed) or rig.book.counts()
+    host = rig.host()
+    rig.before_run = lambda draft: seen.append("run")
+    assert host.handle("t1", rig.job(), rig.st)["status"] == "saved"
+    assert seen == [False, True, "run"]   # 批次开始一次、这张一次；引擎不再自己数
+    runner = host.runners.get("b1")
+    assert runner is None or runner.engine._before == runner.state.doc("D1").counts_before
+
+
+def test_a_start_that_was_not_counted_goes_to_a_person_with_a_clear_reason(tmp_path, monkeypatch):
+    """上次开录前没记下付款方式的表、这次改选了付款方式：弄不清录没录过，说清原因交人，不重录、不说成认不出的画面。"""
+    from companion.express_operator import book as B
+
+    rig = Rig(tmp_path, monkeypatch)
+    host, first = _left_as_cash(rig, monkeypatch)
+    before = len(rig.heads())
+    monkeypatch.setattr(B, "state_of", lambda *_a: (_ for _ in ()).throw(B.Uncounted("rows before entry unknown: BKTRN")))
+    again = host.handle("t2", rig.job(), rig.st)
+    assert (again["status"], again["reason"]) == ("human", "readback_mismatch") and "BKTRN" in again["detail"]
+    assert len(rig.heads()) == before
 
 
 @pytest.mark.parametrize("resume", [False, True])

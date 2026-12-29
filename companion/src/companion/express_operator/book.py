@@ -81,6 +81,7 @@ class DbfBook:
 
     # 表被独占（Express 整理 / 压缩账套）打不开：隔这么久再读尾部，都不行把错误交给调用方（同 ``express_read.COPY_WAITS``）
     BUSY_WAITS = (3.0, 10.0, 20.0)
+    OPENING_WAITS = (3.0, 10.0)   # 开录前数行数：还没录，等不到就放回队列、过半分钟再来，不久占着写账线
 
     def __init__(self, account_dir, *, sleep=None):
         import time
@@ -121,22 +122,26 @@ class DbfBook:
                         raise
         return out
 
-    def opening_counts(self, needed: Iterable[str] = ()) -> Dict[str, int]:
-        """开录前的行数，``needed`` 里的一张都不能少：有表被占着、够不到就按 ``BUSY_WAITS`` 隔几秒再数，仍数不到抛 ``Busy``（一个字没录，
-        按「等账套」放回，过一会儿再来）。少记一张，存完核对时就不知道从哪一行读起（D-265）。"""
+    def opening_counts(self, needed: Iterable[str] = (), sleep=None) -> Dict[str, int]:
+        """开录前的行数，``needed`` 里的一张都不能少：有表被占着、够不到就按 ``OPENING_WAITS`` 隔几秒再数，仍数不到抛 ``Busy``（一个字没录，
+        按「等账套」放回，过一会儿再来；``express_open`` = 表被占着，不是就是够不到）。少记一张，存完核对时就不知道从哪一行读起（D-265）。
+        ``sleep``：批次的等待（点了停止就抛出来，不等满）。"""
         from ..account_write_lock import Busy
 
-        for wait in (*self.BUSY_WAITS, None):
+        for wait in (*self.OPENING_WAITS, None):
+            held = True
             try:
                 out = self.counts()
                 missing = [name for name in needed if name not in out and self._path(name) is not None]
             except OSError as error:
-                missing = [type(error).__name__]
+                missing, held = [type(error).__name__], isinstance(error, PermissionError)
             if not missing:
                 return out
             if wait is None:
-                raise Busy(f"rows not counted before entry: {', '.join(missing)}")
-            self._sleep(wait)
+                busy = Busy(f"rows not counted before entry: {', '.join(missing)}")
+                busy.express_open = held
+                raise busy
+            (sleep or self._sleep)(wait)
         raise AssertionError("unreachable")
 
     @_entry("operator_readback")   # 代录写后读回（ADR-029）
@@ -229,12 +234,12 @@ class DbfBook:
         return warehouses(self.dir)
 
 
-def opening_counts(book, draft=None) -> Dict[str, int]:
+def opening_counts(book, draft=None, sleep=None) -> Dict[str, int]:
     """开录前记各表行数：真账套要把这张单存完要核的表（含付款方式的几张）都数到才算；没有这一道的（假账套、网页账本）照旧数一次。"""
     count = getattr(book, "opening_counts", None)
     if count is None:
         return book.counts()
-    return count(payment.tables(draft, DOC_TABLES + (JOURNAL,)) if draft is not None else DOC_TABLES + (JOURNAL,))
+    return count(payment.tables(draft, DOC_TABLES + (JOURNAL,)) if draft is not None else DOC_TABLES + (JOURNAL,), sleep=sleep)
 
 
 # ── 核对 ──────────────────────────────────────────────────────────────────
