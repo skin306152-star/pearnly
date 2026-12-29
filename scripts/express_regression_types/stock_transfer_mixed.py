@@ -9,7 +9,7 @@ _spec = importlib.util.spec_from_file_location("regtype_variants", Path(__file__
 _V = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_V)
 _BASE = _V.load("stock_transfer")
-TABLES, READBACK, write = _BASE.TABLES, _BASE.READBACK, _BASE.write
+TABLES, READBACK = _BASE.TABLES, _BASE.READBACK
 
 
 def plan(acct: Path):
@@ -25,21 +25,42 @@ def plan(acct: Path):
     when, places = c.doc_date(acct), set(stock_location.warehouses(acct))
     if when is None:
         return None, "no ISPRD"
-    held = {}
+    held = {}   # 照表上的批号空不空挑（不问产品自己怎么判：D-263 修好以后，产品不再有「没记链」这种仓）；没批号的仓要有结存才算
     for r in c.rows(acct, "STLOC"):
-        if c.text(r["LOCCOD"]) in places:
-            held.setdefault(c.text(r["STKCOD"]), []).append((c.text(r["LOCCOD"]), c.dec(r.get("LOCBAL")), bool(c.text(r.get("MLOTNUM")))))
-    mixed = {code: rows for code, rows in held.items() if len({kept for _loc, _qty, kept in rows}) > 1}
-    chains = stock_chain.read(acct, {(code, loc) for code, rows in mixed.items() for loc, _qty, _kept in rows})
-    # 记没记链照产品自己的判法（没批号但结存是 0 的仓算记着，不是混着记）
-    held = {code: [(loc, qty, bool(chains[code, loc].kept)) for loc, qty, _kept in rows] for code, rows in mixed.items()}
+        qty, kept = c.dec(r.get("LOCBAL")), bool(c.text(r.get("MLOTNUM")))
+        if c.text(r["LOCCOD"]) in places and (kept or qty):
+            held.setdefault(c.text(r["STKCOD"]), []).append((c.text(r["LOCCOD"]), qty, kept, c.dec(r.get("LOCVAL"))))
     ready = {item["code"]: item for item in _V.costed(acct, 100000)}
     # 没记链的那个仓调出优先：D-262 就是这一种；没有才挑记链的调出、没记链的调入
     for giving in (False, True):
         for code, rows in sorted(held.items()):
-            source = next((loc for loc, qty, kept in sorted(rows) if kept is giving and qty >= 1), "")
-            target = next((loc for loc, _qty, kept in sorted(rows) if kept is not giving), "")
+            source = next((loc for loc, qty, kept, value in sorted(rows) if kept is giving and qty >= 1 and value > 0), "")
+            target = next((loc for loc, _qty, kept, _value in sorted(rows) if kept is not giving), "")
             if code in ready and source and target:
                 return {"payload_version": 15, "direction": "stock", "doctype": "RL", "docdate_be": when[1], "ref_no": "REG-RL-MIXED", "remark": "",
                         "loccod": source, "to_loccod": target, "items": [c.line(ready[code], "1", loccod=source)]}, None
     return None, "no stock item with a cost that keeps its lots in one location and not in another"
+
+
+def places(book: Path, code: str) -> dict:
+    c = _V.load("_stock_common")
+    return {c.text(r["LOCCOD"]): (c.dec(r["LOCBAL"]), c.dec(r["LOCVAL"])) for r in c.rows(book, "STLOC") if c.text(r["STKCOD"]) == code}
+
+
+def write(payload: dict, book: Path):
+    """写完逐仓核：调出仓少的货值 = 调入仓多的 = 单价 × 数量，单价 = 调出仓写前货值 / 结存（原生在没批号的仓也这样算）。只看合计看不出来。"""
+    item = payload["items"][0]
+    before = places(book, item["code"])
+    result = _BASE.write(payload, book)
+    if not result.ok:
+        return result
+    after, qty = places(book, item["code"]), Decimal(item["qty"])
+    source, target = payload["loccod"], payload["to_loccod"]
+    out, into = before[source][1] - after[source][1], after[target][1] - before[target][1]
+    c = _V.load("_stock_common")
+    lots = {c.text(r["LOCCOD"]): c.text(r.get("MLOTNUM")) for r in c.rows(book, "STLOC") if c.text(r["STKCOD"]) == item["code"]}
+    fair = before[source][1] / before[source][0] * qty
+    plain = lots.get(source, "").startswith("B/F") or not lots.get(source)   # 调出仓没批号：整仓一个单价；有批号的可能按批取，只核两仓相等
+    if out <= 0 or abs(out - into) > Decimal("0.011") or plain and abs(out - fair) > Decimal("0.011") * max(qty, 1):
+        raise _V.Broken(f"mixed transfer: {source} {before[source]} -> {after[source]}, {target} {before[target]} -> {after[target]}, fair {fair:.2f}")
+    return result
