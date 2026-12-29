@@ -29,6 +29,12 @@ echo "-- containers on the new image"
 names=$(docker ps --format '{{.Names}}') || problem "cannot list the containers"
 production=$(grep '^pearnly-production-' <<< "$names")
 [[ -n "$production" ]] || problem "no pearnly-production containers found"
+# 该在跑的服务名单取自 compose：少了的、停了的不在 `docker ps` 里，光查在跑的发现不了
+services=$(grep -oE '^  (erp|cowork|dms)-[a-z-]+:$' "$ROOT/infrastructure/production/compose.yml" | tr -d ' :')
+[[ -n "$services" ]] || problem "cannot read the services from compose.yml"
+for service in $services; do
+  grep -qxF "pearnly-production-$service-1" <<< "$production" || problem "pearnly-production-$service-1 is not running"
+done
 for c in $production; do
   current=$(docker inspect -f '{{.Config.Image}}' "$c") && [[ -n "$current" ]] || { problem "$c: cannot read its image"; continue; }
   case "$current" in

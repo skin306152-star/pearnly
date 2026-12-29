@@ -96,7 +96,13 @@ sites_in() {  # sites_in <on|off>：印出处在这个状态的站点（一行�
   done
   printf '%s' "$found"
 }
-set_maintenance() { "${compose[@]}" exec -T "$product-web" bench --site "$1" set-maintenance-mode "$2" </dev/null; }
+# 关站、开站与回读的写法全仓只有一份（site_maintenance.py，退版脚本用的也是它）：从宿主机经标准输入送进容器，关站时跑着的旧镜像里没有这个文件。
+# 目录里的站点与给的名单不一样就一站都不动（退出 2）；有一站没改成退出 1，末行 `wrong <名字…>`。
+site_maintenance=/opt/pearnly/deploy/scripts/production/site_maintenance.py
+[[ -s "$site_maintenance" ]] || { printf '%s is missing; no service was stopped and no site was changed.\n' "$site_maintenance" >&2; exit 1; }
+set_maintenance() {  # set_maintenance <on|off> <站点 …>
+  "${compose[@]}" exec -T "$product-web" sh -c "cd /home/frappe/frappe-bench/sites && /home/frappe/frappe-bench/env/bin/python - $*" < "$site_maintenance"
+}
 # 关站前本来就开着的：关到一半出错只把这些开回去。原来就在维护里的（上次激活停在半路）不能顺手开放
 open_before=$(sites_in off) \
   || { printf 'Could not read the maintenance state of every %s site; no service was stopped and no site was changed.\n' "$product" >&2; exit 1; }
@@ -113,18 +119,11 @@ if [[ "$product" == erp ]]; then long_worker=erp-masters-worker; fi
 closing=
 undo_close() {
   trap - ERR
-  local site opened still=
-  for site in $closing; do
-    [[ " $open_before" != *" $site "* ]] || set_maintenance "$site" off || true
-  done
-  if [[ -n "$closing" ]]; then
-    opened=$(sites_in off) || opened=
-    for site in $closing; do
-      [[ " $open_before" != *" $site "* || " $opened" == *" $site "* ]] || still+=" $site"
-    done
-  fi
-  if [[ -n "$still" ]]; then
-    printf 'Activation failed before anything was migrated, but these sites may still be in maintenance:%s; reopen each by hand: bench --site <site> set-maintenance-mode off\n' "$still" >&2
+  # shellcheck disable=SC2086
+  if [[ -n "$closing" && "$open_before" != "$sites" ]]; then
+    printf 'Activation failed before anything was migrated. Sites that were open before may be closed now; some others were already in maintenance, so none was reopened. Open before: %s; reopen each by hand: bench --site <site> set-maintenance-mode off\n' "${open_before:-none}" >&2
+  elif [[ -n "$closing" ]] && ! set_maintenance off $sites; then
+    printf 'Activation failed before anything was migrated, and not every site was reopened (the wrong line above names those still in maintenance; without one, check all of: %s); reopen each by hand: bench --site <site> set-maintenance-mode off\n' "$sites" >&2
   else
     printf 'Activation failed before anything was migrated; every site is as it was.\n' >&2
   fi
@@ -144,15 +143,9 @@ fi
 # Close admission before draining. Use the still-running version to back up its
 # own schema. An interrupted migration must never automatically reopen traffic
 # or start an old worker against a partially upgraded database.
-for site in $sites; do
-  closing+="$site "
-  set_maintenance "$site" on || false  # 函数里失败不走 ERR 那句，要在这一层再失败一次
-done
-closed=$(sites_in on) || { printf 'Could not read back which %s sites are in maintenance.\n' "$product" >&2; false; }
-if [[ "$closed" != "$sites" ]]; then
-  printf 'Not every %s site went into maintenance (closed: %s).\n' "$product" "${closed:-none}" >&2
-  false
-fi
+closing=1
+# shellcheck disable=SC2086
+set_maintenance on $sites || false  # 函数里失败不走 ERR 那句，要在这一层再失败一次
 image_record_temp=
 trap '[[ -z "$image_record_temp" ]] || rm -f "$image_record_temp"; printf "Activation failed; inspect maintenance status, migration and backups before recovery.\n" >&2' ERR
 "${compose[@]}" stop -t 30 "$product-ocr-dispatch" "$product-scheduler"
@@ -245,17 +238,10 @@ done
 # RepoDigest, and publish the record only after activation has fully succeeded.
 image_record_temp=$(mktemp "/opt/pearnly/deploy/.active-image-$product.XXXXXX")
 printf '["%s"]\n' "$image" > "$image_record_temp"
-# 逐站开、逐站读回；一个站没开成不拖着别的站，没开成的再试一次，还不行就点名停下（版本记录不写）
-waiting=$sites
-for attempt in 1 2; do
-  for site in $waiting; do set_maintenance "$site" off || true; done
-  opened=$(sites_in off) || opened=
-  waiting=
-  for site in $sites; do [[ " $opened" == *" $site "* ]] || waiting+="$site "; done
-  [[ -n "$waiting" ]] || break
-done
-if [[ -n "$waiting" ]]; then
-  printf 'Migrated, but not read back as reopened: %s; reopen each by hand: bench --site <site> set-maintenance-mode off\n' "$waiting" >&2
+# 一站没开成不拖着别的站；没开成再试一次，还不行就停下（版本记录不写），上面 wrong 那行是还关着的。名单用刚才再列的那份
+# shellcheck disable=SC2086
+if ! set_maintenance off $parsed && ! set_maintenance off $parsed; then
+  printf 'The new version is running, but not every site was reopened (the wrong line above names those still in maintenance; without one, all of: %s). Reopen each by hand: bench --site <site> set-maintenance-mode off\n' "$parsed" >&2
   false
 fi
 mv -f "$image_record_temp" "/opt/pearnly/deploy/active-image-$product.json"

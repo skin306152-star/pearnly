@@ -295,9 +295,9 @@ class Readback(unittest.TestCase):
                      browser_before=0, liff='2010411313-aaaa1111', liff_exit=0, liff_seen=None, entries_exit=0,
                      export=True, unmarked=(), bench_max=47185920, nginx_mib=45, upload_code=403, surfaces=None, broken='',
                      nginx_sites=('testcowork.pearnly.com', 'erpcowork.pearnly.com')):
-        containers = containers or {
-            'pearnly-production-erp-web-1': IMAGE, 'pearnly-production-erp-ocr-worker-1': IMAGE,
-            'pearnly-production-mariadb-1': 'mariadb:11', 'pearnly-production-billing-web-1': IMAGE}
+        services = ('erp-web', 'erp-ocr-worker', 'cowork-web', 'dms-web')
+        containers = containers or {**{f'pearnly-production-{s}-1': IMAGE for s in services},
+                                    'pearnly-production-mariadb-1': 'mariadb:11', 'pearnly-production-billing-web-1': IMAGE}
         codes = codes or {}
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -314,6 +314,9 @@ class Readback(unittest.TestCase):
                 f'import sys\nprint("  fake entries check " + " ".join(sys.argv[1:]))\nsys.exit({entries_exit})\n')
             if export:
                 (deploy / 'scripts/production/product-map.json').write_text('{"version": 1, "config": {}, "rows": []}\n')
+            (deploy / 'infrastructure/production').mkdir(parents=True)
+            (deploy / 'infrastructure/production/compose.yml').write_text(
+                'services:\n  mariadb:\n' + ''.join(f'  {s}:\n    profiles: [x]\n' for s in services if broken != 'compose'))
             for product in ('erp', 'cowork', 'dms'):
                 (deploy / f'active-image-{product}.json').write_text(json.dumps([record]) + '\n')
             (root / 'containers.json').write_text(json.dumps(containers))
@@ -390,6 +393,7 @@ case "$url" in {''.join(f'{u}) printf {c} ;; ' for u, c in codes.items())}*assis
         for given, said in (({'broken': 'ps'}, 'cannot list the containers'), ({'broken': 'image'}, 'pearnly-production-erp-web-1: cannot read its image'),
                             ({'containers': {'someone-else-1': IMAGE}}, 'no pearnly-production containers found'),
                             ({'containers': no_worker}, 'no ocr-worker containers found'),
+                            ({'containers': no_worker}, 'pearnly-production-cowork-web-1 is not running'), ({'broken': 'compose'}, 'cannot read the services'),
                             ({'broken': 'zone'}, 'site-a-erp.pearnly.com: cannot read its time zone'),
                             ({'broken': 'limits'}, 'pearnly-production-erp-web-1: upload limits are unreadable'),
                             ({'broken': 'nginx'}, 'cannot read '), ({'nginx_sites': ()}, 'no tenant nginx configuration')):
@@ -422,7 +426,7 @@ case "$url" in {''.join(f'{u}) printf {c} ;; ' for u, c in codes.items())}*assis
 
     def test_every_frappe_container_is_checked_for_the_deployment_mark(self):
         result = self.run_readback()
-        self.assertIn('  3 containers checked', result.stdout)   # 两个 web、一个 ocr-worker；数据库不算
+        self.assertIn('  5 containers checked', result.stdout)   # 四个 web、一个 ocr-worker；数据库不算
         missing = self.run_readback(unmarked=('pearnly-production-billing-web-1',))
         self.assertIn('PROBLEM pearnly-production-billing-web-1 has no PEARNLY_DEPLOYMENT=production', missing.stdout)
 
