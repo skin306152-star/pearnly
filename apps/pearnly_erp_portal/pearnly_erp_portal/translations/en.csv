@@ -1704,6 +1704,7 @@ The POS daily total is not in the expected form. Import the POS export again,The
 The Revenue Department replied in an unreadable format,The Revenue Department replied in an unreadable format
 The VAT does not match the 7% rate. Check it and submit again,The VAT does not match the 7% rate. Check it and submit again
 The account set cannot be reached right now. It will be sent automatically once connected.,The account set cannot be reached right now. It will be sent automatically once connected.
+The account set does not match the task. Not entered this time,The account set does not match the task. Not entered this time
 "The account set is missing the product, customer or supplier table","The account set is missing the product, customer or supplier table"
 The account set on this computer is not the registered one. Waiting for another computer.,The account set on this computer is not the registered one. Waiting for another computer.
 The account set selected in the conversation is not connected,The account set selected in the conversation is not connected
@@ -2683,6 +2684,7 @@ express.error.MISSING_CUSTOMER,The customer is missing. Choose the customer and 
 express.error.MISSING_REF_NO,The invoice number is missing. Add it and submit again.
 express.error.MISSING_SUPPLIER,The supplier is missing. Add it and submit again.
 express.error.NO_ACCOUNT_SELECTION,"CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop"
+express.error.OPERATOR_COMPANY_MISMATCH,The account set does not match the task. Not entered this time
 express.error.OPERATOR_ERROR,Could not enter this document in Express
 express.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,Exempt and taxable lines cannot be mixed in this account set. Enter this document in Express
 express.error.OPERATOR_UNAVAILABLE,This computer cannot enter documents into Express

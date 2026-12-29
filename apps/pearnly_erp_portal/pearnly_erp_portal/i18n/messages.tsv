@@ -1884,6 +1884,7 @@ No cash account is set in Express	Express 未设置现金科目	ยังไม�
 Deposit is not set up for this account set	此账套未设置定金科目	ชุดบัญชีนี้ยังไม่ได้ตั้งบัญชีเงินมัดจำ	この帳簿には手付金科目がありません	express.error.deposit_account_missing
 CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop	此电脑的 CC 桌面版中没有此账套或无写入权限，请检查 CC 桌面版所选账套	CC เดสก์ท็อปในเครื่องนี้ไม่มีชุดบัญชีนี้หรือไม่มีสิทธิ์บันทึก กรุณาตรวจสอบชุดบัญชีที่เลือกใน CC เดสก์ท็อป	このパソコンの CC デスクトップにこの会計データがないか、書き込み権限がありません。CC デスクトップで選んだ会計データを確認してください	express.error.NO_ACCOUNT_SELECTION
 Could not enter this document in Express	未能录入 Express	บันทึกเอกสารนี้ลงใน Express ไม่สำเร็จ	この伝票を Express に入力できませんでした	express.error.OPERATOR_ERROR
+The account set does not match the task. Not entered this time	账套与任务不符，本次未录入	ชุดบัญชีไม่ตรงกับงาน ครั้งนี้ไม่ได้บันทึก	会計データがタスクと一致しないため、今回は入力していません	express.error.OPERATOR_COMPANY_MISMATCH
 Notes are full	知识库已满	บันทึกเต็มแล้ว	ノートが上限です
 Note is empty or too long	说明为空或过长	บันทึกว่างหรือยาวเกินไป	ノートが空か長すぎます
 Note not found	未找到该说明	ไม่พบบันทึกนี้	ノートが見つかりません

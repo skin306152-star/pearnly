@@ -1884,6 +1884,7 @@ The account balance could not be checked right now. Try again in a moment.,The a
 The account codes are invalid.,The account codes are invalid.
 The account directory is out of date. Refresh it again.,The account directory is out of date. Refresh it again.
 The account set cannot be reached right now. It will be sent automatically once connected.,The account set cannot be reached right now. It will be sent automatically once connected.
+The account set does not match the task. Not entered this time,The account set does not match the task. Not entered this time
 The account set on this computer is not the registered one. Waiting for another computer.,The account set on this computer is not the registered one. Waiting for another computer.
 The accounting period is closed in Express,The accounting period is closed in Express
 The acknowledgement conflicts with the recorded result.,The acknowledgement conflicts with the recorded result.
@@ -3792,6 +3793,7 @@ intake.error.MISSING_CUSTOMER,The customer is missing. Choose the customer and s
 intake.error.MISSING_REF_NO,The invoice number is missing. Add it and submit again.
 intake.error.MISSING_SUPPLIER,The supplier is missing. Add it and submit again.
 intake.error.NO_ACCOUNT_SELECTION,"CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop"
+intake.error.OPERATOR_COMPANY_MISMATCH,The account set does not match the task. Not entered this time
 intake.error.OPERATOR_ERROR,Could not enter this document in Express
 intake.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,Exempt and taxable lines cannot be mixed in this account set. Enter this document in Express
 intake.error.OPERATOR_UNAVAILABLE,This computer cannot enter documents into Express

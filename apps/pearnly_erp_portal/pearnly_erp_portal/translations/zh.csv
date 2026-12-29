@@ -1704,6 +1704,7 @@ The POS daily total is not in the expected form. Import the POS export again,POS
 The Revenue Department replied in an unreadable format,税务局返回的数据格式无法解析
 The VAT does not match the 7% rate. Check it and submit again,增值税额与 7% 税率不符，请核对后重新提交
 The account set cannot be reached right now. It will be sent automatically once connected.,暂时无法访问此账套，连接后将自动推送
+The account set does not match the task. Not entered this time,账套与任务不符，本次未录入
 "The account set is missing the product, customer or supplier table",账套缺少商品、客户或供应商表
 The account set on this computer is not the registered one. Waiting for another computer.,此电脑上的账套与登记的不一致，等待其他电脑
 The account set selected in the conversation is not connected,对话中选定的账套未连接
@@ -2683,6 +2684,7 @@ express.error.MISSING_CUSTOMER,缺少客户，请选择客户后重新提交
 express.error.MISSING_REF_NO,缺少发票号，请补充后重新提交
 express.error.MISSING_SUPPLIER,缺少供应商，请补充后重新提交
 express.error.NO_ACCOUNT_SELECTION,此电脑的 CC 桌面版中没有此账套或无写入权限，请检查 CC 桌面版所选账套
+express.error.OPERATOR_COMPANY_MISMATCH,账套与任务不符，本次未录入
 express.error.OPERATOR_ERROR,未能录入 Express
 express.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,此账套的单据不能同时有免税行和应税行，请在 Express 中录入
 express.error.OPERATOR_UNAVAILABLE,此电脑不能代录 Express

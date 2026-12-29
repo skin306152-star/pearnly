@@ -186,7 +186,7 @@ class PushWithdraw(unittest.TestCase):
                  "pearnly_core.express_rules.push.referenced", "pearnly_core.cc_desktop", "pearnly_core.cc_desktop.wire",
                  "pearnly_core.cc_desktop.wire.ack_rules", "pearnly_core.express_rules.targets",
                  "pearnly_core.express_rules.targets.identity", "pearnly_core.cc_desktop.wire.report_rules",
-                 "pearnly_core.transaction"]
+                 "pearnly_core.transaction", "pearnly_core.express_operator", "pearnly_core.express_operator.written_book"]
         modules = {name: stub() for name in names}
         modules["pearnly_cowork.push.native.documents"].TYPES = ("Cowork Push Record", "Cowork Push Attempt", "Lock")
         module = _load("pearnly_cowork.push.native.service_withdraw", APP / "push/native/service.py", modules)
@@ -196,6 +196,7 @@ class PushWithdraw(unittest.TestCase):
             raise _Refused(code)
 
         module.fail = refuse
+        module.written_book.kept_out = lambda meta, payload: False  # 不是代录进了另一本的那种（D-252，另有用例）
         module._earlier_written = lambda row: None  # 同一张票前一次没有写成过（另有流程 cowork.push.result-unknown）
         module.call = lambda function, *args, **kwargs: None
         module.atomic = mock.MagicMock()
@@ -211,7 +212,7 @@ class PushWithdraw(unittest.TestCase):
 
     def _row(self, **values):
         return types.SimpleNamespace(**{"name": "CWP-1", "history": "H1", "status": "pending", "revision": 4,
-                                        "result_unknown": 0, "actor": "colleague@x", "document_key": "D1", **values})
+                                        "result_unknown": 0, "actor": "colleague@x", "document_key": "D1", "payload_json": "{}", **values})
 
     def test_only_a_queued_push_is_withdrawn_and_the_document_goes_back_to_not_pushed(self):
         ledger = self._ledger()

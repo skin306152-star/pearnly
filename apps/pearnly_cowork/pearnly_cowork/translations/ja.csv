@@ -1884,6 +1884,7 @@ The account balance could not be checked right now. Try again in a moment.,現�
 The account codes are invalid.,勘定科目コードが無効です。
 The account directory is out of date. Refresh it again.,会計データのディレクトリが古くなっています。再度更新してください。
 The account set cannot be reached right now. It will be sent automatically once connected.,現在この会計データにアクセスできません。接続後に自動で送信します
+The account set does not match the task. Not entered this time,会計データがタスクと一致しないため、今回は入力していません
 The account set on this computer is not the registered one. Waiting for another computer.,このパソコンの会計データは登録されたものではありません。別のパソコンを待っています
 The accounting period is closed in Express,会計期間は Express で締め済みです
 The acknowledgement conflicts with the recorded result.,確認応答が記録済みの結果と矛盾しています。
@@ -3792,6 +3793,7 @@ intake.error.MISSING_CUSTOMER,顧客がありません。顧客を選択して�
 intake.error.MISSING_REF_NO,請求書番号がありません。追加して再送信してください
 intake.error.MISSING_SUPPLIER,仕入先がありません。追加して再送信してください
 intake.error.NO_ACCOUNT_SELECTION,このパソコンの CC デスクトップにこの会計データがないか、書き込み権限がありません。CC デスクトップで選んだ会計データを確認してください
+intake.error.OPERATOR_COMPANY_MISMATCH,会計データがタスクと一致しないため、今回は入力していません
 intake.error.OPERATOR_ERROR,この伝票を Express に入力できませんでした
 intake.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,この会計データでは免税明細と課税明細を同じ伝票に入れられません。Express で入力してください
 intake.error.OPERATOR_UNAVAILABLE,このパソコンでは Express の代行入力ができません
