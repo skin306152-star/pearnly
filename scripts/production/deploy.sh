@@ -279,13 +279,23 @@ surfaces_preview() {  # surfaces_preview <镜像>：演练用，一次 SSH，生
   say "站外 LINE 表面预览完（${image}）"
 }
 
+# 从要部署的提交里取文件：0 取到了，1 这个提交里没有（更早的标记）；别的失败一律停下。
+# 先落成文件再解开、不用管道：管道断了会和「提交里没有」分不清，部署就跳过核对接着走（D-247）
+take_files() {  # take_files <目录> <路径…>
+  local to=$1 rc=0
+  shift
+  LC_ALL=C git -C "$REPO" archive "$sha" "$@" > "$to/take.tar" 2> "$to/take.err" || rc=$?
+  if [[ $rc != 0 ]] && grep -q 'did not match any files' "$to/take.err"; then return 1; fi
+  [[ $rc == 0 ]] && tar -x -C "$to" -f "$to/take.tar" 2>> "$to/take.err" ||
+    stop "没能从提交 $short 取出部署前要跑的核对脚本（$(tail -1 "$to/take.err")）" "生产没动" "本机磁盘或负载问题；恢复后重跑"
+}
+
 # 部署前租户配置对比：这个提交的产品地图导出交给生产机上的 check-tenant-config.py（一次 SSH、只读）
 config_gate() {
   local tmp out rc=0 b64
   tmp=$(mktemp -d)
-  if ! git -C "$REPO" archive "$sha" scripts/impact scripts/check-product-map.py scripts/production/check-tenant-config.py \
-      scripts/production/check-liff-endpoints.py 2>/dev/null \
-      | tar -x -C "$tmp" 2>/dev/null || [[ ! -f "$tmp/scripts/production/check-tenant-config.py" ]]; then
+  if ! take_files "$tmp" scripts/impact scripts/check-product-map.py scripts/production/check-tenant-config.py \
+      scripts/production/check-liff-endpoints.py || [[ ! -f "$tmp/scripts/production/check-tenant-config.py" ]]; then
     rm -rf "$tmp"
     say "租户配置对比：提交 $short 还没有产品地图，跳过"
     return 0
@@ -295,19 +305,19 @@ config_gate() {
   b64=$(base64 < "$tmp/product-map.json" | tr -d '\n')
   # 站外设置对比（11-05）：这个提交有那几个脚本才跑；单独打包，免得更早的标记连租户配置对比都跳过
   local collect=
-  if git -C "$REPO" archive "$sha" $EXTERNAL_FILES 2>/dev/null | tar -x -C "$tmp" 2>/dev/null &&
+  if take_files "$tmp" $EXTERNAL_FILES &&
       [[ -f "$tmp/scripts/production/external-config-collect.py" ]]; then
     collect="python3 -c 'import base64,sys,zlib; exec(compile(zlib.decompress(base64.b64decode(sys.argv[1])), \"external-config-collect\", \"exec\"))' $(python3 -c 'import base64,sys,zlib; print(base64.b64encode(zlib.compress(open(sys.argv[1],"rb").read(), 9)).decode())' "$tmp/scripts/production/external-config-collect.py") || echo __EXT_FAILED"
   fi
   # 旧代码清掉了原因的结果不明写账件（12-24）：同一次 SSH 里只读数一遍，只报告不拦；更早的标记没有这个脚本就跳过
   local lost=
-  if git -C "$REPO" archive "$sha" scripts/production/count-lost-retries.py 2>/dev/null | tar -x -C "$tmp" 2>/dev/null &&
+  if take_files "$tmp" scripts/production/count-lost-retries.py &&
       [[ -f "$tmp/scripts/production/count-lost-retries.py" ]]; then
     lost="echo $(base64 < "$tmp/scripts/production/count-lost-retries.py" | tr -d '\n') | base64 -d | python3 - 2>/dev/null || echo __LOST 全部 出错"
   fi
   # 生产机状态（12-24：缓存、交换区、备份、慢接口）：同一次 SSH 里只读，只报告不拦；更早的标记没有这个脚本就跳过
   local state=
-  if git -C "$REPO" archive "$sha" scripts/production/check-host-state.py 2>/dev/null | tar -x -C "$tmp" 2>/dev/null &&
+  if take_files "$tmp" scripts/production/check-host-state.py &&
       [[ -f "$tmp/scripts/production/check-host-state.py" ]]; then
     state="python3 -c 'import base64,sys; exec(compile(base64.b64decode(sys.argv.pop(1)), \"check-host-state\", \"exec\"))' $(base64 < "$tmp/scripts/production/check-host-state.py" | tr -d '\n') 2>/dev/null || echo __HOST_FAILED"
   fi
