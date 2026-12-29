@@ -9,8 +9,11 @@
 - 这里 → 页面：二进制 = 宽、高（各 4 字节小端）+ 时间戳（8 字节小端）+ BGRX；页面说过 ``nv12`` 的改送：同样的头 + NV12
   （先亮度后色度，每行正好一个宽），一张小到 3/8（D-208），第一张之前和范围变了时先说 ``nv12:bt709``（16–235）或 ``nv12:bt709:full``（0–255）。
   旧页面不说，照旧 BGRX；页面按长度分得出是哪种。文字 ``keyframe`` = 请对方重发关键帧、``failed`` = 解不了；
-- 这台电脑太忙（解码、送画面占去这条线程一半以上的时间）就发文字 ``slow``，页面请对方降分辨率、降帧；还忙就再发；
-- 页面没要就不送下一张，只留最新的；没人看就没有线程、没有加载解码库。
+- 画面另有一条只送不收的路（D-208）：同一个端口上的一次 GET，另一个一次性口令，页面先连它再连 WebSocket；一直不结束，
+  一张 = 头 :data:`PICTURE`（宽、高、时间戳、从第几行起、几行、颜色是 :data:`COLOURS` 第几种）+ 这几行的 NV12，只送和上一张不同的那一段。
+  网页内核收 WebSocket 大块数据慢，这样快约一半；页面没连它（旧页面、连不上）就照旧全走 WebSocket；
+- 这台电脑太忙（解码、送画面占去这条线程一半以上的时间又跟不上，或者快占满了）就发文字 ``slow``，页面请对方降分辨率、降帧；还忙就再发；
+- 页面没要就不送下一张（另有画面那条路时最多先送两张），只留最新的；没人看就没有线程、没有加载解码库。
 """
 from __future__ import annotations
 
@@ -28,7 +31,7 @@ import threading
 import time
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from typing import Callable, Iterator, Optional, Tuple
+from typing import Callable, Iterator, Optional, Tuple, Union
 
 from ..logger import get_logger
 from . import component
@@ -43,8 +46,13 @@ SHAKE_SECONDS = 5.0
 MAX_MESSAGE = 16 * 1024 ** 2   # 一帧小包不会这么大；超过当作不是我们的页面
 HURRY_SECONDS = 0.1        # 小包积着时先解不送，但最久隔这么久也送一张
 KEYFRAME_SECONDS = 0.65    # 两次请对方重发关键帧之间
-SLOW_SECONDS, SLOW_SHARE = 5.0, 0.5   # 每这么久算一次忙不忙；忙的时间占到这么多就请页面降一档
+SLOW_SECONDS, SLOW_SHARE = 5.0, 0.5   # 每这么久算一次忙不忙；忙的时间占到这么多、又跟不上，就请页面降一档
+KEEPS_UP, FULL_SHARE = 0.75, 0.85     # 解出来的画面送掉了这么多就算跟得上（D-208：送得越多越忙，光看忙会把好好的画面降下去）；忙到这么多，跟得上也降
 COLOURS = ("nv12:bt709", "nv12:bt709:full")   # 不满范围、全范围；矩阵一律 bt709，与换成 BGRX 的那条路相同
+PICTURE = struct.Struct("<IIQIII")
+AHEAD = 2                  # 走画面那条路时，页面还没说收到就先送的张数：不必每张都等一个来回
+STRIP = 16                 # 比哪几行变了，一次比这么多行（双数：NV12 两行亮度共用一行色度）
+STUCK_SECONDS = 30.0       # 页面这么久一点都不收，当它没了
 SILENT_PACKETS = 60        # 连着这么多帧没解出画面，当作解码器坏了
 SOFT_AFTER, GIVE_UP_AFTER = 3, 8   # 一共坏 3 次：改用不靠显卡的解法；连着坏 8 次：说解不了
 
@@ -104,7 +112,7 @@ class Decoder:
         if not self._handle:
             raise NoMedia("no H.264 decoder")
         self._width, self._height = number(), number()
-        self._buffer = None
+        self._buffer = self._before = None
 
     def decode(self, unit: bytes, at: int) -> bool:
         """解一帧，不取画面（取画面要整张搬一遍，页面来不及画时白搬）。有画面可取回 True。"""
@@ -125,6 +133,7 @@ class Decoder:
         if (width | height) & 1:
             return None
         size = width * height * 3 // 2
+        self._buffer, self._before = self._before, self._buffer   # 上一张还要拿来比，不盖掉
         code = self._dll.cc_decoder_copy_last_nv12(self._handle, self._room(size), size)
         if code < 0:
             raise DecodeError(str(code))
@@ -143,6 +152,24 @@ class Decoder:
         if self._handle:
             self._dll.openuu_decoder_destroy(self._handle)
             self._handle = None
+
+
+def too_busy(share: float, decoded: int, shown: int) -> bool:
+    return share >= (FULL_SHARE if shown >= decoded * KEEPS_UP else SLOW_SHARE)
+
+
+def changed(before, now, width: int, height: int) -> Tuple[int, int]:
+    """两张同样大的 NV12 从第几行起、几行不同；一样的回 (0, 0)。"""
+    def same(row: int) -> bool:
+        start, end, chroma = row * width, min(row + STRIP, height) * width, width * height
+        return (bytes(before[start:end]) == bytes(now[start:end])
+                and bytes(before[chroma + start // 2:chroma + end // 2]) == bytes(now[chroma + start // 2:chroma + end // 2]))
+
+    first = next((row for row in range(0, height, STRIP) if not same(row)), None)
+    if first is None:
+        return 0, 0
+    last = next(row for row in range((height - 1) // STRIP * STRIP, -1, -STRIP) if not same(row))
+    return first, min(last + STRIP, height) - first
 
 
 def has_keyframe(unit: bytes) -> bool:
@@ -225,8 +252,8 @@ class Socket:
                 self._parts = bytearray()
 
 
-def shake(connection: socket.socket, token: str, origin: str) -> Optional[Socket]:
-    """核对口令与来源站点再接；不对的回 403，不说原因。"""
+def shake(connection: socket.socket, token: str, pictures: str, origin: str) -> Union[Socket, socket.socket, None]:
+    """核对口令与来源站点再接；不对的回 403，不说原因。接上的是 WebSocket 回 :class:`Socket`，是画面那条路回原来的连接。"""
     connection.settimeout(SHAKE_SECONDS)
     head = b""
     while b"\r\n\r\n" not in head:
@@ -238,8 +265,17 @@ def shake(connection: socket.socket, token: str, origin: str) -> Optional[Socket
     first, *lines = head.decode("latin-1").split("\r\n")
     fields = {name.strip().lower(): value.strip() for name, _colon, value in (line.partition(":") for line in lines)}
     asked, key = first.split(" "), fields.get("sec-websocket-key", "")
-    if (len(asked) != 3 or asked[0] != "GET" or not hmac.compare_digest(asked[1].encode("latin-1"), f"/{token}".encode("ascii"))
-            or fields.get("origin") != origin or fields.get("upgrade", "").lower() != "websocket" or not key):
+
+    def at(secret: str) -> bool:
+        return hmac.compare_digest(asked[1].encode("latin-1"), f"/{secret}".encode("ascii"))
+
+    ours = len(asked) == 3 and asked[0] == "GET" and fields.get("origin") == origin
+    if ours and at(pictures):
+        connection.sendall((f"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nAccess-Control-Allow-Origin: {origin}\r\n"
+                            "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").encode("latin-1"))
+        connection.settimeout(STUCK_SECONDS)
+        return connection
+    if not ours or not at(token) or fields.get("upgrade", "").lower() != "websocket" or not key:
         connection.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
         return None
     accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("latin-1")).digest())
@@ -258,6 +294,7 @@ class View:
         self._told = False
         self._stop = threading.Event()
         self._connection: Optional[socket.socket] = None
+        self._pictures: Optional[socket.socket] = None   # 画面那条路；页面没连就是 None
         self._decoder = None
         self._thread = threading.Thread(target=self.run, name="pearnly-remote-view", daemon=True)
 
@@ -270,8 +307,9 @@ class View:
     def close(self, wait: float = 0.0) -> None:
         """``wait``：进程要退时等它把解码器放掉再走，不在媒体组件还跑着时结束进程。"""
         self._stop.set()
-        connection = self._connection
-        if connection is not None:
+        for connection in (self._connection, self._pictures):
+            if connection is None:
+                continue
             try:
                 connection.shutdown(socket.SHUT_RDWR)   # 让页面知道断了；那条线程自己看 _stop（Windows 上这样叫不醒正在收的线程）
             except OSError:
@@ -287,10 +325,11 @@ class View:
     def run(self) -> None:
         try:
             self._decoder = self._make()
-            token = secrets.token_urlsafe(32)
+            token, pictures = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
             with socket.create_server(("127.0.0.1", 0), backlog=2) as server:
-                self._ready({"ok": True, "url": f"ws://127.0.0.1:{server.getsockname()[1]}/{token}"})
-                page = self._accept(server, token)
+                where = f"127.0.0.1:{server.getsockname()[1]}"
+                self._ready({"ok": True, "url": f"ws://{where}/{token}", "pictures": f"http://{where}/{pictures}"})
+                page = self._accept(server, token, pictures)
             if page is not None:
                 log.info("在 CC 里看另一台电脑的画面：开始")
                 self._watch(page)
@@ -306,11 +345,13 @@ class View:
         finally:
             if self._decoder is not None:
                 self._decoder.close()
+            if self._pictures is not None:
+                self._pictures.close()
             if self._connection is not None:
                 self._connection.close()
                 log.info("在 CC 里看另一台电脑的画面：结束")
 
-    def _accept(self, server: socket.socket, token: str) -> Optional[Socket]:
+    def _accept(self, server: socket.socket, token: str, pictures: str) -> Optional[Socket]:
         until = self._clock() + JOIN_SECONDS
         server.settimeout(0.5)
         while not self._stop.is_set() and self._clock() < until:
@@ -319,24 +360,29 @@ class View:
             except socket.timeout:
                 continue
             try:
-                page = shake(connection, token, self._origin)
+                page = shake(connection, token, pictures, self._origin)
             except OSError:
                 page = None
-            if page is None:
+            if page is None or page is connection and self._pictures is not None:
                 connection.close()
                 continue
             connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            if page is connection:
+                self._pictures = connection
+                continue
             self._connection = connection
             return page
         return None
 
     def _watch(self, page: Socket) -> None:
-        ready, fresh, at = True, False, 0        # 页面收得下一张；有还没送的新画面；它的时间戳
+        most = AHEAD if self._pictures else 1
+        ready, fresh, at = most, False, 0        # 页面还收得下几张；有还没送的新画面；它的时间戳
+        shown = None                             # 画面那条路上送过的上一张：宽、高、内容
         compact, colour = False, ""              # 页面收得下 NV12；告诉过它颜色怎么算
         need_key, asked, sent = True, 0.0, 0.0
         broken, wrong, silent = 0, 0, 0          # 连着坏几次；这一次观看里一共坏几次；连着几帧没画面
 
-        busy, since = 0.0, self._clock()
+        busy, since, decoded, passed = 0.0, self._clock(), 0, 0   # 这一段里忙了多久、解出几张、送了几张
 
         def ask(*, at_once: bool = False) -> None:
             nonlocal asked
@@ -370,7 +416,7 @@ class View:
             began = self._clock()
             for is_text, body in messages:
                 if is_text:
-                    ready, compact = ready or body == b"next", compact or body == b"nv12"
+                    ready, compact = min(ready + (body == b"next"), most), compact or body == b"nv12"
                     continue
                 unit = body[8:]
                 if not unit:
@@ -381,7 +427,7 @@ class View:
                 need_key = False
                 try:
                     if self._decoder.decode(unit, int.from_bytes(body[:8], "little")):
-                        fresh, at, silent = True, int.from_bytes(body[:8], "little"), 0
+                        fresh, at, silent, decoded = True, int.from_bytes(body[:8], "little"), 0, decoded + 1
                         continue
                     silent += 1
                     if silent >= SILENT_PACKETS:
@@ -397,21 +443,28 @@ class View:
                         width, height, picture = self._decoder.picture()
                     else:
                         width, height, found, picture = planes
-                        if found != colour:
+                        if found != colour and not self._pictures:
                             colour = found
                             page.text(colour)
                 except DecodeError as error:
                     if not broke(error):
                         return
                     continue
-                page.send(2, struct.pack("<IIQ", width, height, at), picture)
-                ready, fresh, sent, broken = False, False, now, 0
+                if planes is None or not self._pictures:
+                    page.send(2, struct.pack("<IIQ", width, height, at), picture)
+                else:
+                    first, rows = changed(shown[2], picture, width, height) if shown and shown[:2] == (width, height) else (0, height)
+                    shown, chroma = (width, height, picture), width * height
+                    self._pictures.sendall(PICTURE.pack(width, height, at, first, rows, COLOURS.index(found)))
+                    self._pictures.sendall(picture[first * width:(first + rows) * width])
+                    self._pictures.sendall(picture[chroma + first * width // 2:chroma + (first + rows) * width // 2])
+                ready, fresh, sent, broken, passed = ready - 1, False, now, 0, passed + 1
             now = self._clock()
             busy += now - began
             if now - since >= SLOW_SECONDS:
-                if busy >= (now - since) * SLOW_SHARE:
+                if too_busy(busy / (now - since), decoded, passed):
                     page.text("slow")
-                busy, since = 0.0, now
+                busy, since, decoded, passed = 0.0, now, 0, 0
 
 
 class Viewer:
