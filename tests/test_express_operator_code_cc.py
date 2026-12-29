@@ -2925,8 +2925,9 @@ class CollidingHandInTests(Base):
         locked, self.refreshed, self.queued = {}, [], []
 
         class Lock:
-            def __init__(self, key, **_kwargs):
+            def __init__(self, key, timeout):   # 一定带过期：请求被杀后收尾不能一直让着
                 self.key = key
+                assert timeout
 
             def acquire(self, blocking=True):
                 return not locked.get(self.key) and locked.setdefault(self.key, True)
@@ -2943,18 +2944,29 @@ class CollidingHandInTests(Base):
             return [{"doc_id": doc_id, "status": "failed", "reason": "choice_needed:warehouse"} for doc_id in doc_ids]
 
         STATE["attrs"]["p.submit"] = submit
-        for patcher in (mock.patch.object(frappe.cache, "lock", Lock),
+        self.later = []   # 提交之后才做的
+        for patcher in (mock.patch.object(frappe.cache, "lock", Lock), mock.patch.object(frappe.db, "after_commit", types.SimpleNamespace(add=self.later.append)),
                         mock.patch("pearnly_core.transaction.queue._enqueue_latest", lambda job, job_id, kw: self.queued.append((job, kw)))):
             patcher.start()
             self.addCleanup(patcher.stop)
         return locked
+
+    def followed(self):
+        """补排的收尾：``(没等提交就排的, 提交之后排的)`` 各几趟。"""
+        def count():
+            return len([1 for job, kw in self.queued if job == tasks.REFRESH_JOB and kw["task"] == self.task])
+        now = count()
+        for job in self.later:
+            job()
+        return now, count() - now
 
     def test_answers_that_lead_to_another_question_are_taken_while_the_wrap_up_runs(self):
         """D-243：答了又停在别的题上的，每次重来都再提交、后台再来收尾：原来每次都撞，用尽回「请稍后重试」，答不进去。"""
         given = [{"kind": "item", "subject": "x", "value": "P1", "label": "P1"}]
         ways = {"many": lambda: api.task_answer_many(self.task, {f"D{n}": given for n in range(3)}),
                 "one": lambda: api.task_answer(self.task, "D0", given), "resume": lambda: api.task_resume(self.task),
-                "hand_in": lambda: api.hand_in("CO-1", self.task, ["D0", "D1", "D2"])}
+                "hand_in": lambda: api.hand_in("CO-1", self.task, ["D0", "D1", "D2"]),
+                "redo": lambda: tasks.push_control(self.task, "retry", ["D0", "D1", "D2"])}
         for way, act in ways.items():
             with self.subTest(way=way):
                 self.doCleanups()
@@ -2963,18 +2975,53 @@ class CollidingHandInTests(Base):
                 if way == "resume":
                     for row in next(row for row in STATE["tasks"] if row["name"] == self.task)["documents"]:
                         row["reason"] = tasks.STOPPED_REASON
+                if way == "redo":   # 用户说过不录、又改口要录的
+                    doc = next(row for row in STATE["tasks"] if row["name"] == self.task)
+                    doc["left_out"] = '["D0", "D1", "D2"]'
+                    for row in doc["documents"]:
+                        row.update(state="cancelled", reason="")
                 act()
                 self.assertEqual({self.row(f"D{n}")["reason"] for n in range(3)}, {"choice_needed:warehouse"})
                 self.assertEqual(len(self.refreshed), 3)                       # 一遍就成，没有重来
                 self.assertEqual(locked, {})
-                self.assertEqual([kw["task"] for job, kw in self.queued if job == tasks.REFRESH_JOB], [self.task])   # 途中没收的尾补一趟
+                self.assertEqual(self.followed(), (0, 1))                       # 途中没收的尾，存好提交之后补一趟
 
     def test_the_mark_is_taken_off_and_the_wrap_up_still_follows_when_the_answer_fails(self):
         locked = self.asked_again(1)
         STATE["attrs"]["p.submit"] = mock.Mock(side_effect=ValidationError_("no"))
         with self.assertRaises(ValidationError_):
             api.task_answer(self.task, "D0", [])
-        self.assertEqual((locked, len([1 for job, _kw in self.queued if job == tasks.REFRESH_JOB])), ({}, 1))
+        self.assertEqual((locked, self.followed()), ({}, (1, 0)))   # 没存成的不会再提交：当场排
+
+    def test_a_second_window_answering_leaves_the_mark_to_the_first_and_still_has_the_wrap_up_follow(self):
+        locked = self.asked_again(1)
+        key = tasks._writing_lock(self.task).key
+        locked[key] = True
+        api.task_answer(self.task, "D0", [])
+        self.assertEqual((locked, self.followed()), ({key: True}, (0, 1)))
+
+    def test_a_stopped_document_still_waiting_for_the_computer_is_taken_back_though_a_person_is_answering(self):
+        """审查（12-29）：收尾再交、仍在等电脑的那张，途中点了停止、保存撞上要重来，这时用户又在答别的：不能让开，要再撤一遍。"""
+        for step, status in (("waiting", tasks.WAITING_FOR_CC), ("sent", "sent")):
+            with self.subTest(step=step):
+                self.doCleanups()
+                self.setUp()
+                locked, taken = self.asked_again(1), []
+                doc = next(row for row in STATE["tasks"] if row["name"] == self.task)
+                doc["documents"][0].update(state="queued", reason=tasks.WAITING_FOR_CC)
+                doc["status"] = "queued"
+                STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+                STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": taken.append(list(ids)) or {i: "withdrawn" for i in ids}
+
+                def submit(company, ids, *_rest):
+                    if not taken:
+                        tasks.push_control(self.task, tasks.STOP, [])
+                        locked[tasks._writing_lock(self.task).key] = True
+                    return [{"doc_id": i, "status": status} for i in ids]
+
+                STATE["attrs"]["p.submit"] = submit
+                tasks.settle(self.task)
+                self.assertEqual(taken, [["D0"], ["D0"]])   # 停止时一遍，交单落定之后再一遍
 
     def test_a_cache_that_is_away_does_not_stop_a_person_from_answering(self):
         self.asked_again(1)

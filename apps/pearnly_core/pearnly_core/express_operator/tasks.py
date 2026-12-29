@@ -545,7 +545,8 @@ def close_refused(withdrawn=(), reason="") -> int:
     return count
 
 
-WRITE_SECONDS = 120  # 同网页请求的时限：请求被杀后标记自己过期
+HAND_SECONDS = 600  # 一批最多交这么久（比队列任务的时限长：任务被杀后锁自己放开）
+WRITE_SECONDS = HAND_SECONDS  # 一次最多当场交 HAND_MAX 张、还可能重来；请求被杀后标记最晚这时过期
 
 
 def _writing_lock(name):
@@ -564,7 +565,7 @@ def _written_by_person(name) -> bool:
 def writing(name):
     """人作答、点继续、写入计划重交的这一次（连撞冲突重来在内）：产品逐张提交，提交一张任务行的锁就放开一次、还排一趟后台收尾
     （``feed.receipt``），收尾也存这个任务，这边最后保存就撞上。又停下等人选的单每次重来都再提交一次，每次都撞，答不进去（12-29 D-243）。
-    挂着标记时收尾先不改（:func:`settle`），这边存完再补排一趟。已有别人挂着的照旧往下走，撞上了重来。"""
+    挂着标记时收尾先不改（:func:`settle`），这边存完再补排一趟。已有别人挂着的照旧往下走，撞上了重来；存完同样补排：别人那趟可能早排过了。"""
     from pearnly_core.transaction.queue import enqueue_latest
 
     saved = False
@@ -582,10 +583,10 @@ def writing(name):
                 lock.release()
             except Exception:  # noqa: BLE001 — 到点自己过期了
                 pass
-            try:  # 没存成的已整笔退回，不会再有提交：当场排
-                enqueue_latest(REFRESH_JOB, queue="short", enqueue_after_commit=saved, job_id=f"pearnly-operator-feed:{name}", task=str(name))
-            except Exception:  # 单已经交好了，补这一趟排不上不算作答失败：页面自己也会来收尾
-                frappe.log_error(title="Operator wrap-up after an answer not queued")
+        try:  # 没存成的已整笔退回，不会再有提交：当场排
+            enqueue_latest(REFRESH_JOB, queue="short", enqueue_after_commit=saved, job_id=f"pearnly-operator-feed:{name}", task=str(name))
+        except Exception:  # 单已经交好了，补这一趟排不上不算作答失败：页面自己也会来收尾
+            frappe.log_error(title="Operator wrap-up after an answer not queued")
 
 
 def settle(name) -> dict:
@@ -594,7 +595,7 @@ def settle(name) -> dict:
     sent, idle = set(), set()  # 交单途中产品会提交、放开任务行：撞冲突重来时，前一遍已交出去的、停在等电脑的还记着
 
     def change():
-        if not sent and _written_by_person(name):  # 自己已经交出去过几张、撞上了重来的要做完：停过的得撤回来
+        if not (sent or idle) and _written_by_person(name):  # 自己已经再交过几张（含交了仍在等电脑的）、撞上了重来的要做完：停过的得撤回来
             return view(_own(name))
         doc = _own(name, for_update=True)
         _conclude(doc, sent, idle)
@@ -1520,7 +1521,6 @@ def _batch_stopped(reason) -> bool:
 
 # ── 等电脑的单（:data:`WAITING_FOR_CC`）：电脑读到账套资料后叫醒任务再交 ────────────────────────────────────
 HAND_JOB = "pearnly_core.express_operator.tasks.hand_next"
-HAND_SECONDS = 600  # 一批最多交这么久（比队列任务的时限长：任务被杀后锁自己放开）
 REFRESH_JOB = "pearnly_core.express_operator.feed.refresh"  # 以任务主人身份 settle（同产品回执写回后的刷新）
 
 
