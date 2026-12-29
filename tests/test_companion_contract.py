@@ -2102,6 +2102,8 @@ class CompanyFolders(unittest.TestCase):
         # 画面那条路（D-208）：旧桌面版不给地址、旧页面不连，都照旧走 WebSocket
         self.assertIn('"pictures": f"http://{where}/{pictures}"', viewer)
         self.assertIn("opened.pictures ? await openPictures(opened.pictures) : null", page)
+        self.assertIn('send("pictures")', page)
+        self.assertIn('body == b"pictures"', viewer)
         self.assertIn('PICTURE = struct.Struct("<IIQIII")', viewer)
         self.assertIn("PICTURE_HEAD = 28", page)
         self.assertEqual(struct.calcsize("<IIQIII"), 28)

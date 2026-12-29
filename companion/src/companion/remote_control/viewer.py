@@ -9,7 +9,8 @@
 - 这里 → 页面：二进制 = 宽、高（各 4 字节小端）+ 时间戳（8 字节小端）+ BGRX；页面说过 ``nv12`` 的改送：同样的头 + NV12
   （先亮度后色度，每行正好一个宽），一张小到 3/8（D-208），第一张之前和范围变了时先说 ``nv12:bt709``（16–235）或 ``nv12:bt709:full``（0–255）。
   旧页面不说，照旧 BGRX；页面按长度分得出是哪种。文字 ``keyframe`` = 请对方重发关键帧、``failed`` = 解不了；
-- 画面另有一条只送不收的路（D-208）：同一个端口上的一次 GET，另一个一次性口令，页面先连它再连 WebSocket；一直不结束，
+- 画面另有一条只送不收的路（D-208）：同一个端口上的一次 GET，另一个一次性口令，页面先连它再连 WebSocket，
+  真拿到了就在 WebSocket 上说 ``pictures``（没说就不用它：页面可能等不及已经放弃了）；一直不结束，
   一张 = 头 :data:`PICTURE`（宽、高、时间戳、从第几行起、几行、颜色是 :data:`COLOURS` 第几种）+ 这几行的 NV12，只送和上一张不同的那一段。
   网页内核收 WebSocket 大块数据慢，这样快约一半；页面没连它（旧页面、连不上）就照旧全走 WebSocket；
 - 这台电脑太忙（解码、送画面占去这条线程一半以上的时间又跟不上，或者快占满了）就发文字 ``slow``，页面请对方降分辨率、降帧；还忙就再发；
@@ -375,7 +376,7 @@ class View:
         return None
 
     def _watch(self, page: Socket) -> None:
-        most = AHEAD if self._pictures else 1
+        road, most = None, 1                     # 画面那条路（页面说了 pictures 才用）；最多先送几张
         ready, fresh, at = most, False, 0        # 页面还收得下几张；有还没送的新画面；它的时间戳
         shown = None                             # 画面那条路上送过的上一张：宽、高、内容
         compact, colour = False, ""              # 页面收得下 NV12；告诉过它颜色怎么算
@@ -416,6 +417,8 @@ class View:
             began = self._clock()
             for is_text, body in messages:
                 if is_text:
+                    if body == b"pictures" and self._pictures and not road:
+                        road, most, ready = self._pictures, AHEAD, ready + AHEAD - 1
                     ready, compact = min(ready + (body == b"next"), most), compact or body == b"nv12"
                     continue
                 unit = body[8:]
@@ -443,21 +446,21 @@ class View:
                         width, height, picture = self._decoder.picture()
                     else:
                         width, height, found, picture = planes
-                        if found != colour and not self._pictures:
+                        if found != colour and not road:
                             colour = found
                             page.text(colour)
                 except DecodeError as error:
                     if not broke(error):
                         return
                     continue
-                if planes is None or not self._pictures:
+                if planes is None or not road:
                     page.send(2, struct.pack("<IIQ", width, height, at), picture)
                 else:
                     first, rows = changed(shown[2], picture, width, height) if shown and shown[:2] == (width, height) else (0, height)
                     shown, chroma = (width, height, picture), width * height
-                    self._pictures.sendall(PICTURE.pack(width, height, at, first, rows, COLOURS.index(found)))
-                    self._pictures.sendall(picture[first * width:(first + rows) * width])
-                    self._pictures.sendall(picture[chroma + first * width // 2:chroma + (first + rows) * width // 2])
+                    road.sendall(PICTURE.pack(width, height, at, first, rows, COLOURS.index(found)))
+                    road.sendall(picture[first * width:(first + rows) * width])
+                    road.sendall(picture[chroma + first * width // 2:chroma + (first + rows) * width // 2])
                 ready, fresh, sent, broken, passed = ready - 1, False, now, 0, passed + 1
             now = self._clock()
             busy += now - began
