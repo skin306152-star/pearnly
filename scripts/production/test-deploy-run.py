@@ -9,6 +9,7 @@ guidance when a step fails. deploy-readback.sh must flag every readback item tha
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -433,7 +434,7 @@ class Driver(unittest.TestCase):
     def run_driver(self, *args, build='success', stage='success', remote_status='ok', candidate='success',
                    busy_server=False, attach_failures=0, flows=FLOWS_OK, base_flows='', changed='', on_main=True,
                    with_map=False, tooling=None, config_rc=0, liff_rc=0, dump=True, manual='', external=False, external_rc=0,
-                   external_facts=True, live=(f'{IMAGE} {OLD}',) * 3, plan_rc=0, archive_broken='', started='STARTED 4242', manifest_lost=False, docker_rc=0):
+                   external_facts=True, live=(f'{IMAGE} {OLD}',) * 3, plan_rc=0, archive_broken='', archive_lacks='', flows_unread='', started='STARTED 4242', manifest_lost=False, docker_rc=0):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             repo, bin_dir = root / 'repo', root / 'bin'
@@ -452,6 +453,9 @@ class Driver(unittest.TestCase):
             if external:  # 这个提交带站外设置对比：生产机段经同一次 SSH 传上去，本机比较换成假的（真比较另有离线测试）
                 (repo / 'ext/scripts/production').mkdir(parents=True)
                 shutil.copy(HERE / 'external-config-collect.py', repo / 'ext/scripts/production/external-config-collect.py')
+                for name in re.search(r'^EXTERNAL_FILES="(.*?)"', DRIVER.read_text(), re.S | re.M).group(1).replace('\\\n', ' ').split():
+                    (repo / 'ext' / name).parent.mkdir(parents=True, exist_ok=True)
+                    (repo / 'ext' / name).touch()
                 (repo / 'ext/scripts/production/check-external-config.py').write_text(
                     f'import shutil, sys\nshutil.copy(sys.argv[sys.argv.index("--facts") + 1], "{root}/external-facts")\n'
                     f'print("  BLOCK [ext:fatcc.com] erp mrerp.pearnly.com: no registration" if {external_rc} else "  站外设置对比通过")\n'
@@ -461,10 +465,14 @@ class Driver(unittest.TestCase):
                 'import sys\nif "--deploy-note" in sys.argv: print("本批改到的存量模块（还没有流程兜底）1 个：")\n')
             trace = root / 'trace'
             # 发布标记：已有的只有 TAG（与本次脚本自己打、推上去的）；--is-ancestor 按 on_main 回
-            absent = "{ echo \"fatal: pathspec 'x' did not match any files\" >&2; exit 128; }"   # 真 git 对提交里没有的路径这样回
-            broken = f'*" archive "*{archive_broken}*) head -c 700 /dev/zero; exit 141 ;;' if archive_broken else ''
+            # ls-tree 照真 git：提交里有的路径印出来，没有的什么都不印；archive 缺任何一个就整份失败
+            has = (['check-tenant-config'] if with_map else []) + (['external-config-collect'] if external else []) + ([archive_broken] if archive_broken else [])
+            listed = '|'.join(f'*{name}*' for name in dict.fromkeys(has)) or 'nothing'
+            broken = {'': '', 'cut': f'*" archive "*{archive_broken}*) head -c 700 /dev/zero; exit 141 ;;',
+                      'empty': f'*" archive "*{archive_broken}*) : ;;'}[archive_lacks or ('cut' if archive_broken else '')]
             stub(bin_dir / 'git', f'''echo "git $*" >> "{trace}"
 case "$*" in
+  *" ls-tree "*) case "$*" in {listed}) echo found ;; esac ;;
   {broken}
   *"--is-ancestor"*) {'exit 0' if on_main else 'exit 1'} ;;
   *"tag -l"*) echo {TAG} ;;
@@ -479,15 +487,15 @@ case "$*" in
   *show*check-deploy-image.py) {f'cat "{HERE}/check-deploy-image.py"' if tooling is not None or manifest_lost else 'exit 128'} ;;
   *show*surfaces-plan.sh) cat "{repo}/scripts/production/surfaces-plan.sh" ;;
   *" archive "*keycloak/themes*) {f'tar -c -C "{HERE.parents[1]}" infrastructure/production infrastructure/keycloak/themes scripts/production scripts/impact scripts/check-product-map.py' if tooling is not None else 'exit 128'} ;;
-  *" archive "*external-config-collect*) {f'tar -c -C "{repo}/ext" scripts' if external else absent} ;;
-  *" archive "*) {f'tar -c -C "{repo}" scripts/impact scripts/check-product-map.py scripts/production/check-tenant-config.py scripts/production/check-liff-endpoints.py' if with_map else absent} ;;
+  *" archive "*external-config-collect*) {f'tar -c -C "{repo}/ext" .' if external else 'exit 128'} ;;
+  *" archive "*) {f'tar -c -C "{repo}" scripts/impact scripts/check-product-map.py scripts/production/check-tenant-config.py scripts/production/check-liff-endpoints.py' if with_map else 'exit 128'} ;;
 esac
 ''')
             stub(bin_dir / 'docker', f'exit {docker_rc}\n')   # 部署工具预检要看正在跑的容器挂了什么：测试里没有
             stub(bin_dir / 'gh', f'''echo "gh $*" >> "{trace}"
 case "$1 $2" in
-  "api repos/{{owner}}/{{repo}}/commits/{SHA}/status") {f'echo "{flows}"' if flows else ':'} ;;
-  "api repos/{{owner}}/{{repo}}/commits/{BASE}/status") {f"echo '{base_flows}'" if base_flows else ':'} ;;
+  "api repos/{{owner}}/{{repo}}/commits/{SHA}/status") {'exit 1' if flows_unread == 'this' else f'echo "{flows}"' if flows else ':'} ;;
+  "api repos/{{owner}}/{{repo}}/commits/{BASE}/status") {'exit 1' if flows_unread == 'base' else f"echo '{base_flows}'" if base_flows else ':'} ;;
   "workflow run") ;;
   "run list")
     case "$*" in
@@ -673,15 +681,25 @@ esac
         self.assertIn('读不到生产机回传的站点配置', result.stderr)
 
     def test_checks_that_cannot_be_taken_from_the_commit_stop_the_deployment(self):
-        # D-247：取到一半断了，和「更早的标记没有这项检查」是两回事，不能跳过接着部署
-        for args in ((), ('--dry-run',)):
-            for part in ('check-tenant-config', 'external-config-collect', 'count-lost-retries', 'check-host-state'):
-                with self.subTest(args=args, part=part):
-                    result, calls = self.run_driver(*args, with_map=True, external=True, archive_broken=part)
-                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                    self.assertIn('没能从提交', result.stderr)
-                    self.assertNotIn('跳过', result.stdout)
-                    self.assertEqual(self.kinds(calls), [])
+        # D-247：取到一半断了、git 说成功却是空的，和「更早的标记没有这项检查」是两回事，不能跳过接着部署
+        for args, part, how in ((), 'check-tenant-config', 'cut'), (('--dry-run',), 'check-tenant-config', 'empty'), \
+                ((), 'external-config-collect', 'empty'), (('--dry-run',), 'external-config-collect', 'cut'), \
+                ((), 'count-lost-retries', 'cut'), (('--dry-run',), 'check-host-state', 'empty'):
+            with self.subTest(args=args, part=part, how=how):
+                result, calls = self.run_driver(*args, with_map=True, external=True, archive_broken=part, archive_lacks=how)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertRegex(result.stderr, '没能从提交|取出的核对脚本不全')
+                self.assertNotIn('跳过', result.stdout)
+                self.assertEqual(self.kinds(calls), [])
+
+    def test_a_flow_result_that_cannot_be_read_is_not_taken_for_none(self):
+        # 读不到本提交（或中间那个提交）的结果时沿用更早的全套，会把「没通过」放过去
+        for unread in ('this', 'base'):
+            with self.subTest(unread=unread):
+                result, calls = self.run_driver(flows='', base_flows='["success","all flows; 1 flows"]', changed='docs/a.md', flows_unread=unread)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn('读不到', result.stderr)
+                self.assertEqual(self.kinds(calls), [])
 
     def test_external_settings_ride_the_same_ssh_and_block_before_the_build(self):
         result, calls = self.run_driver(with_map=True, external=True)

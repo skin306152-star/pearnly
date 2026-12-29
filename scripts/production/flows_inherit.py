@@ -50,7 +50,9 @@ def _status(sha):
     out = subprocess.run(["gh", "api", f"repos/{{owner}}/{{repo}}/commits/{sha}/status", "--jq",
                           '[.statuses[] | select(.context == "pearnly/flows")][0] | select(. != null) | [.state, .description]'],
                          cwd=REPO, capture_output=True, text=True)
-    return tuple(json.loads(out.stdout)) if out.returncode == 0 and out.stdout.strip() else None
+    if out.returncode:  # 读不到不等于没有：跳过它会沿用更早的全套（D-247）
+        raise SystemExit(f"读不到 {sha[:8]} 的流程用例结果（gh 或网络问题），恢复后重跑")
+    return tuple(json.loads(out.stdout)) if out.stdout.strip() else None
 
 
 def main(argv) -> int:

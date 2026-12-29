@@ -156,7 +156,8 @@ flows_gate() {
   local line rerun
   rerun="在 GitHub 上跑全套并回写（约半小时，不占本机）：gh workflow run flows.yml --ref <发布标记> -f scope=all，跑完重跑本脚本；或在挂本提交源码的回归实验室跑全套并回写：git worktree add <目录> $sha && cd <目录> && PEARNLY_REGRESSION_SRC=\$PWD docker compose -p pearnly-regression-lab -f infrastructure/compose/regression-lab.yml up -d --wait && python3 scripts/flows/run.py --all --post-status（详见 tests/flows/README.md），通过后重跑本脚本。跑过全套但没带 --post-status 的不算：结果没登记到这个提交；集成头还会变时别跑全套，只跑受影响的 run.py --changed --base <上一个头>，头冻结后再跑这一条"
   line=$(cd "$REPO" && gh api "repos/{owner}/{repo}/commits/$sha/status" \
-    --jq '[.statuses[] | select(.context == "pearnly/flows")][0] | select(. != null) | "\(.state) \(.description)"') || line=
+    --jq '[.statuses[] | select(.context == "pearnly/flows")][0] | select(. != null) | "\(.state) \(.description)"') ||
+    stop "读不到提交 $short 的流程用例结果" "生产没动" "gh 或网络问题；恢复后重跑（读不到不能当成没跑过，那样会沿用更早的全套）"
   if [[ -n "$line" && "${line%% *}" != success ]]; then
     stop "提交 $short 的流程用例没通过：${line#* }" "生产没动" "看 run.py 的结果修好；$rerun"
   fi
@@ -279,23 +280,29 @@ surfaces_preview() {  # surfaces_preview <镜像>：演练用，一次 SSH，生
   say "站外 LINE 表面预览完（${image}）"
 }
 
-# 从要部署的提交里取文件：0 取到了，1 这个提交里没有（更早的标记）；别的失败一律停下。
-# 先落成文件再解开、不用管道：管道断了会和「提交里没有」分不清，部署就跳过核对接着走（D-247）
-take_files() {  # take_files <目录> <路径…>
-  local to=$1 rc=0
+# 从要部署的提交里取一组核对脚本：0 取齐了；1 这个提交还没有这项检查（主脚本不在，更早的标记）。
+# 主脚本在、别的缺了或没取出来，一律停下：以前读取失败、少一个文件都当成「还没有」，跳过核对接着部署（D-247）
+take_files() {  # take_files <目录> <主脚本> <一起用的路径…>
+  local to=$1 main=$2 found path
   shift
-  LC_ALL=C git -C "$REPO" archive "$sha" "$@" > "$to/take.tar" 2> "$to/take.err" || rc=$?
-  if [[ $rc != 0 ]] && grep -q 'did not match any files' "$to/take.err"; then return 1; fi
-  [[ $rc == 0 ]] && tar -x -C "$to" -f "$to/take.tar" 2>> "$to/take.err" ||
-    stop "没能从提交 $short 取出部署前要跑的核对脚本（$(tail -1 "$to/take.err")）" "生产没动" "本机磁盘或负载问题；恢复后重跑"
+  found=$(git -C "$REPO" ls-tree --name-only "$sha" -- "$main") ||
+    stop "读不出提交 $short 里有没有 $main" "生产没动" "本机仓库问题；恢复后重跑"
+  [[ -n "$found" ]] || return 1
+  # 先落成文件再解开，不用管道：管道断了分不清是哪一头
+  rm -f "$to/take.tar"
+  { git -C "$REPO" archive "$sha" "$@" > "$to/take.tar" && tar -x -C "$to" -f "$to/take.tar"; } ||
+    stop "没能从提交 $short 取出部署前要跑的核对脚本（${main##*/} 那一组，原因见上）" "生产没动" "提交里少了文件就补上；本机磁盘或负载问题，恢复后重跑"
+  for path in "$@"; do
+    [[ -e "$to/$path" ]] || stop "从提交 $short 取出的核对脚本不全，少 $path" "生产没动" "重跑一次；还不行先查本机磁盘与仓库"
+  done
 }
 
 # 部署前租户配置对比：这个提交的产品地图导出交给生产机上的 check-tenant-config.py（一次 SSH、只读）
 config_gate() {
   local tmp out rc=0 b64
   tmp=$(mktemp -d)
-  if ! take_files "$tmp" scripts/impact scripts/check-product-map.py scripts/production/check-tenant-config.py \
-      scripts/production/check-liff-endpoints.py || [[ ! -f "$tmp/scripts/production/check-tenant-config.py" ]]; then
+  if ! take_files "$tmp" scripts/production/check-tenant-config.py scripts/production/check-liff-endpoints.py \
+      scripts/impact scripts/check-product-map.py; then
     rm -rf "$tmp"
     say "租户配置对比：提交 $short 还没有产品地图，跳过"
     return 0
@@ -305,20 +312,17 @@ config_gate() {
   b64=$(base64 < "$tmp/product-map.json" | tr -d '\n')
   # 站外设置对比（11-05）：这个提交有那几个脚本才跑；单独打包，免得更早的标记连租户配置对比都跳过
   local collect=
-  if take_files "$tmp" $EXTERNAL_FILES &&
-      [[ -f "$tmp/scripts/production/external-config-collect.py" ]]; then
+  if take_files "$tmp" $EXTERNAL_FILES; then  # 第一个是主脚本
     collect="python3 -c 'import base64,sys,zlib; exec(compile(zlib.decompress(base64.b64decode(sys.argv[1])), \"external-config-collect\", \"exec\"))' $(python3 -c 'import base64,sys,zlib; print(base64.b64encode(zlib.compress(open(sys.argv[1],"rb").read(), 9)).decode())' "$tmp/scripts/production/external-config-collect.py") || echo __EXT_FAILED"
   fi
   # 旧代码清掉了原因的结果不明写账件（12-24）：同一次 SSH 里只读数一遍，只报告不拦；更早的标记没有这个脚本就跳过
   local lost=
-  if take_files "$tmp" scripts/production/count-lost-retries.py &&
-      [[ -f "$tmp/scripts/production/count-lost-retries.py" ]]; then
+  if take_files "$tmp" scripts/production/count-lost-retries.py; then
     lost="echo $(base64 < "$tmp/scripts/production/count-lost-retries.py" | tr -d '\n') | base64 -d | python3 - 2>/dev/null || echo __LOST 全部 出错"
   fi
   # 生产机状态（12-24：缓存、交换区、备份、慢接口）：同一次 SSH 里只读，只报告不拦；更早的标记没有这个脚本就跳过
   local state=
-  if take_files "$tmp" scripts/production/check-host-state.py &&
-      [[ -f "$tmp/scripts/production/check-host-state.py" ]]; then
+  if take_files "$tmp" scripts/production/check-host-state.py; then
     state="python3 -c 'import base64,sys; exec(compile(base64.b64decode(sys.argv.pop(1)), \"check-host-state\", \"exec\"))' $(base64 < "$tmp/scripts/production/check-host-state.py" | tr -d '\n') 2>/dev/null || echo __HOST_FAILED"
   fi
   # 读到的站点配置（已去敏）经 stderr 回到本机，接着用来核 LIFF 落地地址；生产机上不落文件
