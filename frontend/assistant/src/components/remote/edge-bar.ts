@@ -50,8 +50,8 @@ export function bindEdgeBar(bar: HTMLElement, set: (open: boolean) => void): () 
     const outside = e.clientX < 0 || e.clientY < 0 || e.clientX >= innerWidth || e.clientY >= innerHeight;
     covered = !outside;
     if (shown()) later(false, outside ? LEAVE_MS : INTRO_MS);
-    else if (outside) forget();
-    else if (within(e, EDGE_PX) && !clicked && !e.buttons) later(true, DWELL_MS);
+    else if (!outside && within(e, EDGE_PX) && !clicked && !e.buttons) later(true, DWELL_MS);
+    else forget();
   };
   const root = document.documentElement;
   document.addEventListener("pointermove", move, true);

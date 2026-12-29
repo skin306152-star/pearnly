@@ -799,6 +799,10 @@ away();
 at(900, 300, 1); gone(900, 0, 1); pass(5000); assert.ok(!shown());
 at(900, 0, 1); on.pointerup({ clientX: 900, clientY: 0 }); gone(900, 0); pass(5000); assert.ok(!shown());
 at(900, 300); gone(1900, 0); pass(5000); gone(900, 30); pass(5000); assert.ok(!shown());
+// 碰了一下顶边、还没停够就移到盖住它的东西底下，或移到别处才被盖住：不出
+for (const [x, y] of [[900, 30], [1900, 0], [900, 500]]) { at(900, 300); at(900, 0); pass(100); gone(x, y); pass(5000); assert.ok(!shown()); }
+// 盖住之后鼠标又回到页面里：出来了就照平时的收法，不按三秒收
+at(900, 300); at(900, 0); gone(900, 0); at(900, 1); pass(DWELL_MS); assert.ok(shown()); pass(INTRO_MS + 5000); assert.ok(shown()); away();
 // 从侧边、底边出去：不出
 for (const [x, y] of [[-1, 0], [1920, 0], [900, 1080]]) { at(900, 300); at(900, 0); gone(x, y); pass(5000); assert.ok(!shown()); }
 // 断线时露着，鼠标正在上面：接回来了也不从鼠标底下收走，不然这一下会点到对方电脑上
