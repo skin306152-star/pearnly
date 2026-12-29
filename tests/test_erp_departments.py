@@ -116,6 +116,8 @@ class SyncTests(unittest.TestCase):
                           "_upsert": upsert,
                           "_retire": lambda doctype, names, current=None: sum(
                               upsert(doctype, name, {"is_active": 0}, (current or {}).get(name)) for name in names)}
+        self.namespace["WAREHOUSE"] = "ERP Warehouse"
+        function(ERP / "express/masters.py", "_give_way", self.namespace)   # 换现用账套让出编码那一步（D-260），没换过的什么都不做
         self.sync = function(ERP / "express/masters.py", "_departments", self.namespace)
 
     def row(self, name):
@@ -168,7 +170,7 @@ class SyncTests(unittest.TestCase):
 
     def test_apply_lands_departments_with_the_other_masters(self):
         source = (ERP / "express/masters.py").read_text()
-        self.assertIn('counts["departments"] = _departments(company, book, data, ledger)', source)
+        self.assertIn('counts["departments"] = _departments(company, book, data, ledger, landing)', source)
 
 
 # ── 服务与权限 ──────────────────────────────────────────────────────────────────
