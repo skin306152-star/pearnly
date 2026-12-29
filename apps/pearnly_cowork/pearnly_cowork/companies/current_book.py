@@ -35,6 +35,11 @@ Pearnly 直接在 Express 里录进另一份的也看得到。各按连接一次
 已知限制与偏差：录入标记跟着 CC 桌面版的整套重扫走（每天一次兜底、登记表变了、网页「重新读取」、重启），不另加常驻读取，最晚约
 一天后才看到；表头日期只到天，同一天里的新录入靠记录数看出来；回答前、上次重扫后录进另一份的单，下一次重扫后也算回答之后的新录入，
 会多问一次。改选时旧那份还在排队、回答之后才写成的单，也算「回答之后的新录入」，会多问一次。
+
+选过的那份不见了（12-29 D-222，同 ERP 的 D-213）：只剩一份时凑不成一组，查不到选过。所以选的时候另记「这个年度选的是哪份」
+（``current_book_year|…``，按公司、分店、连接、单据所在年度），:func:`pick` 只剩一份时照它核一次（判断与 ERP 共用
+`account_match.chosen_for`）：选过的那份不在这家此刻的账套里 → 剩下的那份带上 ``away``（选过的那份的键），调用方停下问人、不推；它回来了
+照旧用它。人选了剩下的那份就记住，不再问。从没选过的不受影响。
 """
 from __future__ import annotations
 
@@ -84,11 +89,9 @@ def _starts(books) -> set:
     return days
 
 
-def live_keys(company_identity, books) -> set:
-    """这家公司现在的账套（``books``：`identity.book` 的样子、不截断）里，按日期选账套会选出多份同期的各组候选算出的键：
-    各连接分开，分店同定时任务 / 自动推（不指定、各分店，`identity.for_branch`），日子取各段的起点（段内选出的一样）。
-    主档页只列这些（组合已不成立的旧键不会再被问到）。"""
-    out = set()
+def _groups(company_identity, books):
+    """这家公司现在的账套（``books``：`identity.book` 的样子、不截断）里，按日期选账套会选出多份同期的各组 ``(键, 日子, 候选)``：
+    各连接分开，分店同定时任务 / 自动推（不指定、各分店，`identity.for_branch`），日子取各段的起点（段内选出的一样）。"""
     by_connection = {}
     for item in books or ():
         by_connection.setdefault(item.get("connection"), []).append(item)
@@ -97,9 +100,26 @@ def live_keys(company_identity, books) -> set:
         for number in [""] + sorted({item.get("branch") for item in group if item.get("branch")}):
             mine = identity.for_branch(group, number)
             for day in days:
-                key = key_of(company_identity, day, identity.for_day(mine, day))
+                found = identity.for_day(mine, day)
+                key = key_of(company_identity, day, found)
                 if key:
-                    out.add(key)
+                    yield key, day, found
+
+
+def live_keys(company_identity, books) -> set:
+    """还起作用的各组候选的键（:func:`_groups`）。主档页只列这些（组合已不成立的旧键不会再被问到）。"""
+    return {key for key, _day, _books in _groups(company_identity, books)}
+
+
+def years_of(company_identity, books, stored) -> dict:
+    """``stored`` 里已经选过的各组，补上「那个年度选的是哪份」（升级用，`patches.v0_0_38_current_book_years`）：``{键: 值}``，
+    只给两份都还在的，已经有的不给。"""
+    out = {}
+    for key, day, found in _groups(company_identity, books):
+        chosen = policy_rules.current_book(stored, key, [_key(item) for item in found])
+        year = year_key(company_identity, day, found, chosen) if chosen else ""
+        if year and year not in stored:
+            out[year] = policy_rules.current_book_year_value(key, chosen)
     return out
 
 
@@ -151,12 +171,77 @@ def remembered(workspace, company_identity, day, books) -> list:
     return picked[:1] or books
 
 
-def pick(workspace, company_identity, day, books) -> list:
+def _branch_of(books) -> str:
+    return next((str(item.get("branch")) for item in books if item.get("branch")), "")
+
+
+def _part(item, day) -> str:
+    return account_match.fiscal_part(item.get("period_start"), item.get("period_end"), item.get("next_end"), day)
+
+
+def year_key(company_identity, day, books, chosen) -> str:
+    """记「单据日期 ``day`` 所在年度选的是 ``chosen``」的键：本年段是这份本年的起始日，次年段是它的下一年。认不出回空串。"""
+    item = next((item for item in books if _key(item) == chosen), None) or {}
+    part, start = _part(item, day), str(item.get("period_start") or "")[:10]
+    if not part:
+        return ""
+    return policy_rules.current_book_year_key(company_identity, _branch_of(books), item.get("connection"),
+                                              account_match.next_year(start) if part == account_match.NEXT else start)
+
+
+def chosen_for(workspace, company_identity, day, books, listed) -> tuple:
+    """这家公司为这一天选过的那份 ``(年度, 规范账套键, 不见了没有)``（`account_match.chosen_for`）；没选过回 ``("", "", False)``。
+    ``books``：按日期选出的（同一条连接）；``listed``：这家在这条连接上此刻全部账套的规范键。"""
+    books, day = list(books or ()), str(day or "")[:10]
+    if not workspace or not books or not company_identity:
+        return "", "", False
+    years = policy_rules.current_book_years(policy(workspace), company_identity, _branch_of(books), books[0].get("connection"))
+    if not years:
+        return "", "", False
+    return account_match.chosen_for(years, day, keys_of(books), set(listed or ()), _part(books[0], day) == account_match.NEXT)
+
+
+def keys_of(books) -> set:
+    """这几份账套的规范键（``listed`` 用）。"""
+    return {_key(item) for item in books or ()}
+
+
+def answer(workspace, company_identity, day, books, key, listed) -> dict | None:
+    """人在这一组候选里选了 ``key``（规范账套键）→ 要记的 ``{"workspace", "key", "value", "seen", "year"}``（`history.document_policy.
+    record` 的参数）；只剩一份而选过的那份不见了时只记年度那一项（``stored`` 是存的值）。不该记的（本来就只有一份、跨分店、认不出
+    公司）回 None。"""
+    if not workspace or not key:
+        return None
+    group, year = key_of(company_identity, day, books), year_key(company_identity, day, books, key)
+    if group:
+        return {"workspace": workspace, "key": group, "value": key, "seen": seen_of(books), "year": year}
+    if not year or len(books) != 1:
+        return None
+    stored = policy_rules.current_book_year_value("", key)
+    if chosen_for(workspace, company_identity, day, books, listed)[2] or policy(workspace).get(year) == stored:
+        return {"workspace": workspace, "key": year, "value": key, "seen": "", "stored": stored}
+    return None
+
+
+def pick(workspace, company_identity, day, books, listed) -> list:
     """按日期选出的这一组（`identity.for_day`）该推往哪份：这家公司对这一组选过现用的那份就是它（写不进也是它，调用方按
     「没有电脑能访问」停下，不改推没选的那份）；没选过时写不进的不算候选（`identity.writable_first`，10-20 测试机：目录里一份
-    写不进的 T8 让两张票停在「多份账套」）。定时任务（`tasks.books_of`）与自动推（`automation.day_books`）共用。"""
+    写不进的 T8 让两张票停在「多份账套」）。定时任务（`tasks.books_of`）与自动推（`automation.day_books`）共用。
+
+    只剩一份时：是这一年选过的那份带 ``recalled``；选过的是别的（不见了，或还在、此刻写不进）带 ``away`` = 选过的那份的键，
+    调用方停下问人，不推它（D-222）。``listed`` 见 :func:`chosen_for`。"""
+    books = list(books or ())
     found = remembered(workspace, company_identity, day, books)
-    return found if len(found) < 2 else identity.writable_first(found)
+    if len(found) == 1 and len(books) > 1:
+        return [{**found[0], "recalled": True}]
+    found = identity.writable_first(found)
+    if len(found) != 1:
+        return found
+    chosen = chosen_for(workspace, company_identity, day, books, listed)[1]
+    if not chosen:
+        return found
+    return [{**found[0], **({"recalled": True} if chosen == _key(found[0]) else {"away": chosen})}]
 
 
-__all__ = ["key_of", "live_keys", "marks", "pick", "policy", "remembered", "seen_of"]
+__all__ = ["answer", "chosen_for", "key_of", "keys_of", "live_keys", "marks", "pick", "policy", "remembered", "seen_of", "year_key",
+           "years_of"]

@@ -504,7 +504,7 @@ class CrossYearPushTests(Base):
     def test_a_twin_book_nobody_can_write_is_not_asked_about(self):
         """10-20 测试机 D10 第 5 步：T8 目录改名后目录里多出一行写不进的 T8（另一个键），两张票停在「多份账套」、候选是它 + T9。
         写不进的不算候选：只剩 T9 就推往它（本年、次年段都一样）；第 4 步记住的是原来那一组（T8、T9），这一组不同、不起作用。
-        记住的那份写不进时停在「没有电脑能访问」，不改推没选的那份；两份都写不进也是「没有电脑能访问」，不是「多份」。"""
+        记住的那份写不进时停下（同一句「没有电脑能访问」，它写得进了自动接着推，D-222），不改推没选的那份；两份都写不进也是「没有电脑能访问」，不是「多份」。"""
         ghost = "\\\\desktop-mn2brkr\\c$\\70exp\\t8sincer"
         env.reset(C1=[row(ghost, "SINCER 2568", "2025-01-01", "2025-12-31", next_end="2026-12-31", writable=False),
                       row(T9, "SINCER 2568 (2)", "2025-01-01", "2025-12-31", next_end="2026-12-31")])
@@ -533,7 +533,7 @@ class CrossYearPushTests(Base):
         remember("cy", ghost, ghost, T9)
         result = self.send(rule, self.ticket("H3", date(2025, 1, 7)))
         self.assertEqual((result["reason"], result["account_set"]),
-                         (folder_contracts.ACCOUNT_SET_UNREACHABLE, _key(ghost)))
+                         (folder_contracts.ACCOUNT_SET_AWAY, _key(ghost)))
         self.assertEqual(self.send(rule, self.ticket("H4", date(2026, 1, 8)))["account_set"], _key(T9))   # 次年段没选过
         # 两份都写不进、没选过：不是「要选哪份」，是没有电脑能访问
         catalog[1]["attributes"]["writable"] = False
@@ -707,7 +707,8 @@ class CurrentBookTests(Base):
         wrote(T8, datetime(2026, 10, 1, 8, 0))
         found = pending.current_book_choice(history, T9)
         self.assertEqual(found, {"workspace": "WS1", "key": remember("cy", T9, T8, T9), "value": _key(T9),
-                                 "seen": policy_rules.book_marks({_key(T8): "2026-10-01T08:00:00", _key(T9): ""})})
+                                 "seen": policy_rules.book_marks({_key(T8): "2026-10-01T08:00:00", _key(T9): ""}),
+                                 "year": f"current_book_year|tax:{TAX}|00000|C1|2025-01-01"})
         self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30)))["account_set"], _key(T9))
         # 列可换的账套时列全这一组（选了另一份就是改选），不按记住的筛；CC 详情给的「现用账套」候选同这一组
         self.assertEqual(sorted(item["key"] for item in pending.account_sets_for(history)), [_key(T8), _key(T9)])
@@ -751,6 +752,140 @@ class CurrentBookTests(Base):
         key = current_book.key_of("tax:1", "2025-03-01", same)
         self.assertTrue(key.startswith("current_book|tax:1|00000|cy|"))
         self.assertEqual(current_book.key_of("tax:1", "2025-03-01", identity.for_branch(same, "00000")), key)
+
+
+class ChosenBookAwayTests(Base):
+    """D-222（12-29，同 ERP 的 D-213）：同期两份选过 T8，T8 不见了、只剩 T9：不拿 T9 顶替，停下等人；T8 回来了照旧用它；人选了 T9 就记住。
+    从没选过的不受影响。"""
+
+    WAIT = {"status": "held", "reason": folder_contracts.ACCOUNT_SET_AWAY}
+
+    def setUp(self):
+        super().setUp()
+        self.choose(T8)
+
+    def catalog(self, *paths):
+        """这台电脑此刻报上来的账套（T8、T9 同是 2025 年，次年段到 2026）。"""
+        connections.catalogs["C1"] = [row(path, f"SINCER {number} 2568", "2025-01-01", "2025-12-31", next_end="2026-12-31")
+                                      for number, path in enumerate(paths, 8)]
+        service.forget_cache()
+
+    def choose(self, book, day="2025-06-30", paths=(T8, T9)):
+        """人在停着的单上选 ``book``，照真的存法记下。"""
+        self.catalog(*paths)
+        with mock.patch.object(pending, "_task_company", lambda row: (self.company, "00000")):
+            found = pending.current_book_choice(self.stopped(day), book)
+        if found:
+            self.record(found)
+        return found
+
+    def stopped(self, day="2025-06-30", reason=folder_contracts.ACCOUNT_SET_AWAY):
+        return env.Row(name="H1", invoice_date=day, push_connection="C1", push_account_set=T8, last_push_reason=reason, last_push_status="")
+
+    def record(self, found):
+        store = frappe.db.tables.setdefault("Cowork Workspace", {}).setdefault("WS1", env.Row(name="WS1", document_policy="{}"))
+        stored = json.loads(store["document_policy"])
+        stored[found["key"]] = found.get("stored") or found["value"]
+        if found.get("year"):
+            stored[found["year"]] = policy_rules.current_book_year_value(found["key"], found["value"])
+        self.assertEqual(policy_rules.normalize(stored), stored)   # 存得进、读得回
+        store["document_policy"] = json.dumps(stored)
+
+    def test_the_one_left_is_never_used_and_the_chosen_one_is_used_again_when_back(self):
+        self.catalog(T9)
+        self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30))), self.WAIT)
+        self.assertEqual(self.fake.submitted, [])
+        self.catalog(T8, T9)
+        self.assertEqual(self.send(self.rule(), self.ticket("H3", date(2025, 6, 30)))["account_set"], _key(T8))
+        self.catalog(T8)   # 只有选过的那份回来：也是它
+        self.assertEqual(self.send(self.rule(), self.ticket("H4", date(2025, 6, 30)))["account_set"], _key(T8))
+
+    def test_a_company_that_never_chose_uses_its_only_book_as_before(self):
+        frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
+        self.catalog(T9)
+        self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30)))["account_set"], _key(T9))
+
+    def test_answering_with_the_one_left_is_remembered_and_the_old_one_still_wins_when_both_are_back(self):
+        found = self.choose(T9, paths=(T9,))
+        self.assertEqual((found["value"], found["key"]), (_key(T9), f"current_book_year|tax:{TAX}|00000|C1|2025-01-01"))
+        self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30)))["account_set"], _key(T9))
+        with mock.patch.object(pending, "_task_company", lambda row: (self.company, "00000")):   # 同组停着的别的单认得出同一项
+            self.assertEqual(pending.current_book_choice(self.stopped("2025-07-01"), T9), found)
+        self.catalog(T8, T9)
+        self.assertEqual(self.send(self.rule(), self.ticket("H3", date(2025, 6, 30)))["account_set"], _key(T8))
+
+    def test_next_years_documents_follow_the_choice_of_their_own_year(self):
+        self.catalog(T9)   # 2026 年的单落在 T9 的次年段；2025 年选的是 T8，它不见了：同样停下，答案记在 2026 年名下
+        self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2026, 1, 8))), self.WAIT)
+        found = self.choose(T9, day="2026-01-08", paths=(T9,))
+        self.assertEqual(found["key"], f"current_book_year|tax:{TAX}|00000|C1|2026-01-01")
+        self.assertEqual(self.send(self.rule(), self.ticket("H3", date(2026, 1, 8)))["account_set"], _key(T9))
+        self.assertEqual(self.send(self.rule(), self.ticket("H4", date(2025, 6, 30))), self.WAIT)   # 去年的没答，仍停
+        connections.catalogs["C1"].append(row(Y26, "SINCER 2569", "2026-01-01", "2026-12-31"))      # 新年度账套建好
+        service.forget_cache()
+        self.assertEqual(self.send(self.rule(), self.ticket("H5", date(2026, 1, 8)))["account_set"], _key(Y26))
+
+    def test_a_book_nobody_can_write_does_not_hand_the_company_over_to_a_third_one(self):
+        third = "S:\\70EXP\\T10SINCER"
+        self.catalog(T8, third)   # 选过 T8；组合变了、T8 写不进：不因为只有第三份写得进就换到它
+        connections.catalogs["C1"][0]["attributes"]["writable"] = False
+        self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30))), self.WAIT)
+
+    def test_a_choice_on_another_connection_or_branch_says_nothing_here(self):
+        policy = json.loads(frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"])
+        year = next(key for key in policy if key.startswith("current_book_year|"))
+        for other in (year.replace("|C1|", "|C9|"), year.replace("|00000|", "|00001|")):
+            with self.subTest(other=other):
+                moved = {(other if key == year else key): value for key, value in policy.items()}
+                frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = json.dumps(moved)
+                self.catalog(T9)
+                self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30)))["account_set"], _key(T9))
+
+    def test_a_ticket_waiting_for_the_chosen_book_is_not_sent_after_the_choice_was_forgotten(self):
+        self.catalog(T9)
+        frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
+        name = self.ticket("H2", date(2025, 6, 30))
+        frappe.db.tables[HISTORY][name]["last_push_reason"] = folder_contracts.ACCOUNT_SET_AWAY
+        self.assertEqual(self.send(self.rule(), name), self.WAIT)
+
+    def test_the_automatic_judgement_sees_two_books_and_the_page_lists_the_one_left(self):
+        automation = importlib.import_module("pearnly_cowork.companies.automation")
+        self.catalog(T9)
+        catalog = connections.catalogs["C1"]
+        self.assertEqual(automation.day_books("C1", catalog[0], "2025-06-30", catalog), [_key(T9), _key(T8)])
+        with mock.patch.object(pending, "_task_company", lambda row: (self.company, "00000")):
+            self.assertEqual([item["key"] for item in pending.account_sets_for(self.stopped())], [_key(T9)])
+            self.assertEqual([item["key"] for item in pending.current_book_options(self.stopped())], [_key(T9)])
+        self.choose(T9, paths=(T9,))
+        self.assertEqual(automation.day_books("C1", catalog[0], "2025-06-30", catalog), [_key(T9)])
+
+    def test_the_new_conversation_asks_instead_of_defaulting_to_the_one_left(self):
+        provider = importlib.import_module("pearnly_cowork.companies.provider")
+        default = lambda: provider.ledgers(self.company, "2025-06", "", "a@example.com")
+        self.assertTrue(default()["default"])
+        self.catalog(T9)
+        found = default()
+        self.assertEqual((found["default"], len(found["options"])), ("", 1))
+        saved = []
+        hooks = {**HOOKS, "cowork_remember_policy": ["test.record"]}
+        with mock.patch.object(frappe, "hooks", hooks), mock.patch.object(
+                frappe, "get_attr", lambda path: lambda *args: saved.append(args)):
+            provider.remember_ledger(self.company, "2025-06", found["options"][0]["id"])
+        self.assertEqual(saved, [("WS1", f"current_book_year|tax:{TAX}|00000|C1|2025-01-01", "|" + _key(T9))])
+        self.record({"key": saved[0][1], "value": saved[0][2]})
+        self.assertEqual(default()["default"], found["options"][0]["id"])
+
+    def test_choices_made_before_the_upgrade_get_their_year_once_and_go_with_their_group(self):
+        policy = json.loads(frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"])
+        year = next(key for key in policy if key.startswith("current_book_year|"))
+        group = next(key for key in policy if key.startswith("current_book|"))
+        old = {group: policy[group]}
+        self.catalog(T8, T9)
+        books = tasks.books_of(self.company, "C1")
+        self.assertEqual(current_book.years_of(f"tax:{TAX}", books, old), {year: policy[year]})
+        self.assertEqual(current_book.years_of(f"tax:{TAX}", books, policy), {})
+        self.assertEqual(policy_rules.current_book_year_keys(policy, group), [year])
+        self.assertEqual(policy_rules.current_book_year_keys({year: "|" + _key(T9)}, group), [])   # 只剩一份时另答的，不是这一组记的
 
 
 class DefaultsTests(Base):

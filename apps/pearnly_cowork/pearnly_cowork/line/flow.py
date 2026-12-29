@@ -472,8 +472,22 @@ def _offer(payload, keys, labels):
     payload["offered_labels"] = {"account": labels}
 
 
+def _left_over(payload, row) -> bool:
+    """这条连接只剩这一份，而这家今年选过的是另一份、那份不见了（按今天看，`companies.automation.day_books`，D-222）：不替人直接选上。"""
+    from pearnly_cowork.connections import service
+
+    if payload.get("target") != "express":
+        return False
+    catalog = service.targets(payload["connection"]).get("account_sets") or []
+    for path in frappe.get_hooks("cowork_push_day_books") or ():
+        found = frappe.get_attr(path)(payload["connection"], row, frappe.utils.nowdate(), catalog)
+        if found is not None:
+            return len(found) > 1
+    return False
+
+
 def _ask_account(line_user_id, payload, reply_token, note="") -> bool:
-    """请用户打字找账套；只有一份就直接选上（返回 False，接着问下一步）。"""
+    """请用户打字找账套；只有一份就直接选上（返回 False，接着问下一步），选过的是另一份的照样列出来请人点（:func:`_left_over`）。"""
     from pearnly_cowork.connections import account_search
 
     rows = _account_rows(payload)
@@ -486,7 +500,7 @@ def _ask_account(line_user_id, payload, reply_token, note="") -> bool:
         _request_directory(payload)
         _wait_accounts(line_user_id, payload, reply_token)
         return True
-    if len(rows) == 1:
+    if len(rows) == 1 and not _left_over(payload, rows[0]):
         payload.update(account_set_key=str(rows[0]["source_id"]), account_label=account_search.label(payload["target"], rows[0]))
         if not _READ_ONLY.get():
             _prefetch_account(payload)

@@ -93,7 +93,8 @@ def reported_tax(*, company="", connection="", account_set="") -> list:
 def books_of(company, connection, day=None, branch="", *, remembered=True) -> list | None:
     """这家公司在这条连接上的账套（`identity.book` 的样子，新年度在前）；``day``（`YYYY-MM-DD`）给了只留覆盖那天的，
     ``branch`` 给了按分店筛。覆盖那天的有多份同期时按这家公司选过的现用账套只留那份（``remembered``；列「可换的账套」时
-    给 False，列全这一组）；没选过时写不进的不算候选（`current_book.pick`）。主档不在回 None。"""
+    给 False，列全这一组）；没选过时写不进的不算候选；只剩一份而选过的是别的，那份带
+    ``away``（`current_book.pick`，D-222），调用方不得推它。主档不在回 None。"""
     if not service.exists(company):
         return None
     service.forget_cache()
@@ -112,6 +113,7 @@ def listed_books_of(company, connection, day=None, branch="", *, remembered=True
 
 def _narrowed(company, row, sets, connection, day, branch, remembered) -> list | None:
     sets = [item for item in sets if item["connection"] == connection]
+    listed = current_book.keys_of(sets)
     sets = identity.for_branch(sets, branch)
     if day is None:
         return sets
@@ -120,10 +122,10 @@ def _narrowed(company, row, sets, connection, day, branch, remembered) -> list |
         # 照旧推往任务的固定账套（不因没读到期间停下）
         return None
     found = identity.for_day(sets, day)
-    if not remembered or len(found) < 2:
+    if not remembered or not found:
         return found
     workspace = frappe.db.get_value(COMPANY, company, "workspace")
-    return current_book.pick(workspace, row.get("identity"), day, found)
+    return current_book.pick(workspace, row.get("identity"), day, found, listed)
 
 
 __all__ = ["books_of", "company_of", "listed_books_of"]

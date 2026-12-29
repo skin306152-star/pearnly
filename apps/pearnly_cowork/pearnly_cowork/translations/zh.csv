@@ -2507,6 +2507,7 @@ cowork.company.too_many,公司数量已达上限
 cowork.company.whole_company,全公司
 cowork.department.none,不记部门
 cowork.folder.account_set_ambiguous,该公司有多份账套覆盖单据日期
+cowork.folder.account_set_away,没有电脑能访问单据日期所在的账套。
 cowork.folder.account_set_invalid,此账套不在该连接的账套列表中，请在新建录入中重新读取。
 cowork.folder.account_set_none,该公司没有覆盖单据日期的账套
 cowork.folder.account_set_unreachable,没有电脑能访问单据日期所在的账套。

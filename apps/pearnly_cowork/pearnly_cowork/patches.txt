@@ -43,3 +43,5 @@ pearnly_cowork.patches.v0_0_35_old_directory_snapshots
 pearnly_cowork.patches.v0_0_36_unknown_releases_writer_lock
 # 品名里两个数字之间的 / . - 不再去掉（12-26 D-119）：账套记住的选择、公司规则、分类记忆按原名换到新键
 pearnly_cowork.patches.v0_0_37_item_symbol_keys
+# 选过现用账套的，补上「这个年度选的是哪份」（12-29 D-222）
+pearnly_cowork.patches.v0_0_38_current_book_years

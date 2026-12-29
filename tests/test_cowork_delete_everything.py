@@ -260,7 +260,7 @@ class PushWithdraw(unittest.TestCase):
         ledger._receipt_scope = lambda context, adapter: None
         ledger._locks = lambda context, target: []
         ledger._release = lambda row, locks: None
-        attempt = types.SimpleNamespace(status="leased", ack_digest="")
+        attempt = types.SimpleNamespace(status="leased", ack_digest="", fence=1)
         ledger._attempt = lambda row, adapter, token, fence: attempt
         ledger.persist = lambda doc: None
         ledger.acknowledgement = lambda **kw: types.SimpleNamespace(status=transition_status, reason="", stage=stage,

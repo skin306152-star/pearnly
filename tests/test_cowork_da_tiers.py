@@ -601,7 +601,8 @@ def _companies(store, *, company="CO1", books=None):
          "period_start": "2026-01-01", "period_end": "2026-12-31", "branch": "00000"}]
     service = ns(books=lambda row, limit=None, each_place=False: list(books), get=lambda name: Row(name=name),
                  facts=lambda connection: {"account_sets": [{"source_id": BOOK, "attributes": {"tax_id": OWN}}]})
-    tasks = ns(books_of=lambda name, connection, day, branch="", remembered=True: [{"key": BOOK.lower()}])
+    tasks = ns(books_of=lambda name, connection, day=None, branch="", remembered=True: [
+        {"key": BOOK.lower(), "period_start": "2026-01-01", "period_end": "2026-12-31", "branch": "00000"}])
     rules_module = ns(account_company=lambda connection, row: (company, "00000") if row else (None, ""))
     # 「现用的那份」按这次的替身 frappe 读工作空间：每次重载（包上留着的上一次的模块会被 `from … import` 先拿到）
     package = sys.modules.get("pearnly_cowork.companies")
@@ -857,7 +858,7 @@ class CompanyTier(unittest.TestCase):
         module = _companies(store)
         both = [{"key": item, "period_start": "2026-01-01", "period_end": "2026-12-31", "branch": "00000"}
                 for item in keys]
-        module.tasks = ns(books_of=lambda name, connection, day, branch="", remembered=True: list(both))
+        module.tasks = ns(books_of=lambda name, connection, day=None, branch="", remembered=True: list(both))
         self.assertEqual(module.day_books("C1", catalog[0], "2026-10-20", catalog), [twin.lower()])
         self.assertEqual(module.day_scope("C1", catalog[0], "2026-10-20", catalog)["books"], both)
         store.others[("Cowork Workspace", "W1")] = Row(document_policy="{}")

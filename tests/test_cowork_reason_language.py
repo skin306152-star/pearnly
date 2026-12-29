@@ -145,7 +145,7 @@ class Sources(unittest.TestCase):
         for part in ('record?.auto_class === "C"', "!record.last_push_status", "!record.last_push_reason",
                      '.split(",").includes("book_many")'):
             self.assertIn(part, rule)
-        self.assertIn("if (reason === ACCOUNT_SET_AMBIGUOUS && !recognize_only) void show_account_sets(record, row);",
+        self.assertIn("if ([ACCOUNT_SET_AMBIGUOUS, ACCOUNT_SET_AWAY].includes(reason) && !recognize_only) void show_account_sets(record, row);",
                       source)
         self.assertIn("String(record.last_push_reason || ACCOUNT_SET_AMBIGUOUS)", source)
         shown = source[source.index("const show_account_sets = async"):source.index("const resolve_unknown")]

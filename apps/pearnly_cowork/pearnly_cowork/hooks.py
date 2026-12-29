@@ -678,6 +678,8 @@ cowork_rules_company = ["pearnly_cowork.companies.service.company_of_rules"]
 # （`folder_intake.follow`）；folder_intake 不导入 companies（反过来依赖）。
 cowork_task_company = ["pearnly_cowork.companies.tasks.company_of"]
 cowork_task_books = ["pearnly_cowork.companies.tasks.books_of"]
+# 对话的账套选择器里选了「剩下的那本」：记下这一年用它（`companies.provider.remember_ledger`，D-222）；companies 不导入 history。
+cowork_remember_policy = ["pearnly_cowork.history.document_policy.record"]
 # Express 池里各台电脑此刻在不在线、版本（`connections.pool.presence`，账套主档要不要请电脑读、会不会要升级）：电脑与
 # 密钥归 companion，connections 不导入它（ADR-021）。
 cowork_pool_presence = ["pearnly_cowork.companion.credentials.pool_peers"]
