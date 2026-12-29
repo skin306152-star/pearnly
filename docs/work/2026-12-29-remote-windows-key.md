@@ -6,6 +6,8 @@
 
 **改法**：按哪几下抽成 `companion/remote-host/key_chord.cs`，`apply.py` 换掉上游那一段；苹果电脑上的 ⌘ 由网页自己换成 Ctrl，不靠组件。上游两处「⌘ + W 关窗口」只认它自己的「关窗口」位。
 
+**一并修**：按下和松开是两条消息，中间断线时上游不松键盘。原来卡住的是 Ctrl，现在会是 Windows 键，所以记着还按着的键，断线时和鼠标键一起松开。
+
 **同类核对**
 | 处 | 结果 |
 | --- | --- |
@@ -14,4 +16,4 @@
 | CC 里的控制窗口 | 与浏览器同一页、同一组件，一起好 |
 | 上游 `KeyCodeMapper` 的复制粘贴判断、上游客户端窗口 | 我们不用上游客户端，没改 |
 
-**核对**：规矩用例 `companion/remote-host/tests/run.sh`；网页与组件的键位一致由 `companion/tests/test_remote_view.py` 守着。1.0.15 与 1.0.16 套完改动的源码逐文件比过，只差这一处和新文件。真机没测。
+**核对**：规矩用例 `companion/remote-host/tests/run.sh`；网页与组件的键位一致由 `companion/tests/test_remote_view.py` 守着。1.0.15 与 1.0.16 套完改动的源码逐文件比过，只差 `InputInjector.cs` 与新文件。真机没测。
