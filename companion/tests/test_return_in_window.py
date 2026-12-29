@@ -263,3 +263,24 @@ def test_a_return_whose_cost_was_changed_by_hand_stops_the_replay_when_its_sale_
     assert left.value.why == stock_recost.WHY_KIND
     seen = _walked(_two_rows(100.0), 20, 5000)
     assert (seen[1].cost, seen[2].move.value) == (Decimal(750), Decimal("250.00"))
+
+
+def test_a_return_that_covered_its_own_oversold_sale_is_left_alone_even_when_its_value_does_not_change():
+    """先进先出：销货 2 个只有 1 个货（100），另 1 个取的是它自己退回来的那一批（100），两边正好对得上、退货货值不变；同一条链上有别的出库成本要变。
+    两边互相依赖、没有样本：照样不重算、提示（12-29 第二轮独立审查：原来只在退货货值变了才拦）。"""
+    from companion import stock_chain, stock_replay
+
+    def card(number, head, posopr, qty, cost, **raw):
+        value = Decimal(cost) if qty > 0 else Decimal(0)
+        return stock_recost.Card(number, {"POSOPR": posopr, "DOCNUM": head[9:21].strip(), "SEQNUM": head[21:], "XTRNVAL": float(cost), **raw},
+                                 stock_replay.Move(head, Decimal(qty), value, value, number))
+    window = [card(1, "202612059IV0000045     1", "9", -2, 200), card(2, "202612062SR0000001     1", "2", 1, 100, RDOCNUM="IV0000045     1"),
+              card(3, "202612070RR0000009     1", "0", 1, 300)]
+    start = stock_chain.Chain("202612010RR0000121     1", Decimal(1), Decimal(100), price=Decimal(100))
+
+    def walked(*rows):
+        return stock_recost._walk([*window, *rows], [], start, [], method="F", digits=2, standard=Decimal(0))
+    walked(card(4, "202612086OU0000001     1", "6", -1, 300))         # 没有出库的成本变：不拦
+    with pytest.raises(stock_recost.Left) as left:
+        walked(card(4, "202612086OU0000001     1", "6", -1, 999))
+    assert left.value.why == stock_recost.WHY_KIND

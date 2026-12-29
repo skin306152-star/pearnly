@@ -2157,6 +2157,7 @@ class Engine:
     def left_editing(self) -> bool:
         """收拾上次留下的 Express、那一批又没有正在录的单时问：前台的单据窗口停在编辑中吗。读不到就抛，调用方不关。"""
         self.begin(None)
+        self.act([{"do": "wait", "ms": 0}])   # 先看窗口：-70 这类「Express 已经坏了」的框在这里认出来，照原来的路关掉
         return self.recipe.commands["save"] in self.toolbar_on()
 
     def not_ours(self, draft: Draft) -> str:

@@ -364,7 +364,6 @@ def _walk(window: List[Card], own_moves, chain, lots, *, method: str, digits: in
     单价重定，再走一遍，直到不再变。原销货成本没变的退货不动；账上的退货成本本来就对不上原销货的（人改过）不重走。"""
     origins = _origins(window)
     moves = {card.number: card.move for card in window}
-    recorded_moves = dict(moves)
     for _round in range(len(origins) + 2):
         seen, end, left = stock_replay.walk([*moves.values(), *own_moves], chain, lots, method=method, digits=digits, standard=standard)
         costs = {one.move.head: one.cost for one in seen}
@@ -389,8 +388,10 @@ def _walk(window: List[Card], own_moves, chain, lots, *, method: str, digits: in
                 # 先进先出：起点时从账上读来、还没轮到的那一批也是旧货值，一起换
                 lots = [lot._replace(value=value, price=unit) if lot.head == card.move.head else lot for lot in lots]
                 again = True
-        if method == stock_chain.FIFO and any(
-                one.move.ref in origins and moves[one.move.ref] != recorded_moves[one.move.ref] and _covered_an_issue(one) for one in seen):
+        # 有出库的成本变了、又有退回的货先补了卖超的：不管这张退货的货值这次变没变都不重算（12-29 第二轮审查：销货取走了自己的退货、货值
+        # 恰好没变的，原来不提示）
+        if method == stock_chain.FIFO and any(one.move.ref in origins and _covered_an_issue(one) for one in seen) and any(
+                card.move.qty < 0 and not _near(costs[card.move.head], abs(_dec(card.raw.get("XTRNVAL")))) for card in window):
             raise Left(WHY_KIND, "a customer return that covered an oversold issue follows its sale")
         if not again:
             return seen, end, left

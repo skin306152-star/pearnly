@@ -787,7 +787,7 @@ class Runner:
 
     def _someone_elses(self, draft: Draft) -> bool:
         """编辑中的不是 ``draft`` 这张。Express 坏了（服务器读写错）照原来的路关掉；无响应、读不到的当成不是：不碰，这张停下等人——不能抛出去，
-        抛出去这张就一直停在「正在录」，没人收、账套也不标占着（12-29 独立审查）。"""
+        抛出去这张就一直停在「正在录」，没人收（12-29 独立审查）。这个 Express 从此归人，后面的单另开一个。"""
         try:
             found = self.engine.not_ours(draft)
         except Crash:
