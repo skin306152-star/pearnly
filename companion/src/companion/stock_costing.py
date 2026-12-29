@@ -299,7 +299,10 @@ class Book:
         slot = self._slot(place)
         then = self._place_of(slot, posopr, seq)
         if then is None:
-            return self.total_balance(stkcod) > 0 or self.has_cost(place)
+            if self.total_balance(stkcod) > 0 or self.has_cost(place):
+                return True
+            # 先进先出：当前批刚好出完、后面还有批在等，也是有货。总结存把别的仓卖超的也算进来了，不能只看它（12-29，D-244）
+            return self.methods[stkcod] == stock_chain.FIFO and any(lot.qty > 0 for lot in self._chain(slot)[1])
         chain, order = then[0], stock_chain.order_of(posopr, self.docnum, seq)
         if chain.bal > 0 or then[1] or (self.methods[stkcod] == stock_chain.AVERAGE and chain.val > 0):
             return True
