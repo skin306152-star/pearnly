@@ -652,6 +652,8 @@ export class OpenUUHybridClient {
         this.rttMs = rtt;
         this.emitTelemetry();
       }
+      // Pearnly: everything sent over the direct link before this ping has arrived
+      if (source === "webrtc") this.callbacks.onDirectPong?.(evt.timestamp_us || 0);
       return;
     }
     if (evt.type === "ping") {
@@ -665,6 +667,14 @@ export class OpenUUHybridClient {
   // while p2pActive has not caught up; sendControl would then use the relay, whose traffic is metered)
   directOpen() {
     return !!(this.p2pActive && this.dcCtrl && this.dcCtrl.readyState === "open");
+  }
+
+  // Pearnly: over the relay whatever link is in use, to learn when it has been emptied
+  sendRelay(cmdObj) {
+    if (this.closed || !this.irohSession) return;
+    try {
+      this.irohSession.send_control_json(JSON.stringify(cmdObj));
+    } catch {}
   }
 
   sendControl(cmdObj) {

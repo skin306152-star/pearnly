@@ -10,10 +10,14 @@ declare module "@/vendor/openuu/transport.js" {
       onTelemetry?: (now: Telemetry) => void;
       onTransportUpgraded?: () => void;
       onRelayFallback?: () => void;
+      /** 直连上问的那一声有回音，参数是问的时刻（微秒）。 */
+      onDirectPong?: (sentUs: number) => void;
       onDisconnected?: (reason?: string) => void;
     });
     connect(options: { ticket: string; pin: string; relayUrl: string; relayAuthToken: string }): Promise<{ helloAck: { os?: string } }>;
     sendControl(message: Record<string, unknown>): void;
+    /** 不管此刻走哪条路，都经中转发。 */
+    sendRelay(message: Record<string, unknown>): void;
     sendFileTransfer(id: string, path: string, bytes: Uint8Array, offset: number, total: number): Promise<void>;
     /** 此刻 `sendControl` 真的会走直连；不是的话它改走中转。 */
     directOpen(): boolean;

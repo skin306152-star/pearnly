@@ -10,5 +10,6 @@
   - 文件一段一段发（原来整个读进内存再发），断了从上一段接着；
   - 走着中转时隔一会儿再试直连（原来只试一次）；
   - 能问此刻是不是真走直连（`directOpen`）：文件的小段只在直连上送，不漏到中转；
+  - 能指定经中转发一条（`sendRelay`），直连上的 ping 有回音时说一声（`onDirectPong`）：换路时按键、鼠标不乱（`lib/remote-road.ts`）；
   - STUN 只留 Cloudflare 与 Google 两个公共地址。
 - 升级：换新标记时重放上面几处改动，跑 `tests/test_remote_vendor.py`。

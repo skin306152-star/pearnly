@@ -1271,6 +1271,110 @@ assert.deepEqual(did(() => link.text("y"))[0], ["text_commit"]);
   async connect() {} sendControl(one) { globalThis.sent.push(one); } close() {} retryDirect() {} }""",
         })
 
+    def test_changing_between_relay_and_direct_leaves_no_key_or_button_held(self):
+        # D-259：中转切直连时后发的可能先到，直连断回中转时最后几下可能丢。假对方有快慢不同的两条路，看它最后还按着什么、字有没有前后颠倒。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { MOD, openLink } from "@/lib/remote-link";
+
+const g = globalThis as any;
+let clock = 10_000, jobs: { at: number; run: () => void }[] = [];
+const real = [globalThis.setTimeout, globalThis.clearTimeout, performance.now];
+/** 一条路：先发的先到，走 `slow` 毫秒；`dead` 以后发的都丢。 */
+const road = (slow: () => number) => { let last = 0; return { dead: false, send(run: () => void) { if (this.dead) return; last = Math.max(last, clock + slow()); jobs.push({ at: last, run }); } }; };
+let host: any, relay: any, direct: any, link: any;
+const start = async (answers = true, slow = () => 200) => {
+  [globalThis.setTimeout, globalThis.clearTimeout, performance.now] = real as any;
+  relay = road(slow); direct = road(() => 2);
+  host = { keys: new Set(), buttons: new Set(), text: "", did: [] as string[], land(one: any) {
+    if (one.type === "key") { const all = [`k${one.key_code}`, ...[1, 2, 4, 8].filter((bit) => one.modifiers & bit).map((bit) => `m${bit}`)]; all.forEach((key) => one.is_down ? host.keys.add(key) : host.keys.delete(key)); host.did.push(`${one.is_down ? "+" : "-"}${one.key_code}`); }
+    if (one.type === "mouse" && one.event_type === 1) (host.buttons.add(one.button), host.did.push("down"));
+    if (one.type === "mouse" && one.event_type === 2) (host.buttons.delete(one.button), host.did.push("up"));
+    if (one.type === "text_commit") host.text += one.text;
+    if (one.type === "fs_req" && answers) relay.send(() => g.cb.onControlEvent({ type: "fs_response", req_id: one.req_id, ok: false }));
+    if (one.type === "ping") direct.send(() => g.cb.onDirectPong(one.timestamp_us));
+  } };
+  g.on = false; g.sent = [];
+  g.go = (one: any, forced: boolean) => { g.sent.push(one); (g.on && !forced ? direct : relay).send(() => host.land(one)); };
+  link = await openLink({ ticket: "", pin: "" } as any, { url: "", token: "" } as any, { onPicture() {}, onSize() {}, onRtt() {}, onLost() {} });
+  jobs = []; relay = road(slow); direct = road(() => 2); host.did.length = 0;
+  (globalThis as any).setTimeout = (run: () => void, ms = 0) => { const job = { at: clock + ms, run }; jobs.push(job); return job; };
+  (globalThis as any).clearTimeout = (job: any) => { jobs = jobs.filter((one) => one !== job); };
+  performance.now = () => clock;
+};
+const pass = (ms: number) => { const end = clock + ms; for (;;) { const job = jobs.filter((one) => one.at <= end).sort((a, b) => a.at - b.at)[0]; if (!job) break; jobs = jobs.filter((one) => one !== job); clock = Math.max(clock, job.at); job.run(); } clock = end; };
+const upgrade = () => { g.on = true; direct.dead = false; g.cb.onTransportUpgraded(); };
+const ping = () => g.go({ type: "ping", timestamp_us: Math.round(clock * 1000) }, false);
+/** 直连先悄悄断了（发了就丢），过一会儿网页才发觉。 */
+const fall = (unnoticed = 0, meanwhile = () => {}) => { direct.dead = true; meanwhile(); pass(unnoticed); g.on = false; g.cb.onRelayFallback(); };
+const inputs = () => g.sent.filter((one: any) => one.type === "key" || one.type === "mouse");
+const clean = (what: string) => { pass(5000); assert.deepEqual([[...host.keys], [...host.buttons]], [[], []], what); };
+
+// 中转 → 直连：按着 Ctrl 时切。松开要等前面的到
+await start(); link.key(1, MOD.ctrl); upgrade(); clean("键"); assert.deepEqual(host.did, ["+1", "-1"]);
+// 对方一回话就放行，不等满 1.5 秒；排着的有粘贴、滚轮、终端里打的，次序照旧
+await start(); link.hover(1, 1); const opening = link.terminal(80, 24, () => {}, () => {}); g.cb.onControlEvent({ type: "term_open_resp", ok: true, term_id: g.sent.at(-1).term_id }); const pipe = await opening;
+upgrade(); g.sent.length = 0; link.clip("9"); link.scroll(1, 1, 0, 5, "begin"); pipe.write("dir"); link.text("9"); assert.deepEqual(g.sent, []);
+pass(395); assert.deepEqual(g.sent, []); pass(10); assert.deepEqual(g.sent.map((one: any) => one.type), ["clipboard_sync", "scroll", "term_data", "text_commit"]); clean("放行");
+// 排着的时候退出：不再发
+await start(); link.hover(1, 1); upgrade(); link.text("9"); link.close(); pass(5000); assert.equal(host.text, "");
+// 切的前后接着打字、按退格：次序不变
+await start(); link.text("12"); link.key(1, MOD.ctrl); upgrade(); link.text("5"); link.key(2); link.text("0"); clean("字"); assert.equal(host.text, "1250"); assert.deepEqual(host.did, ["+1", "-1", "+2", "-2"]);
+// 拖到一半切：抬起不会先到
+await start(); link.press(1, 1); upgrade(); link.drag(5, 5); link.release(9, 9); clean("鼠标"); assert.deepEqual(host.did, ["down", "up"]);
+// 对方不回话：最多排 1.5 秒，照样一件不少
+await start(false); link.key(1, MOD.ctrl); upgrade(); link.text("7"); pass(1499); assert.equal(host.text, ""); pass(10); assert.equal(host.text, "7"); clean("不回话");
+// 中转上很久没发过东西：不用等，也不问
+await start(); link.hover(1, 1); pass(6000); g.sent.length = 0; upgrade(); link.text("9"); assert.ok(!g.sent.some((one: any) => one.type === "fs_req")); pass(3); assert.equal(host.text, "9");
+// 排着的时候直连又断了：从中转走，次序不变
+await start(); link.text("1"); upgrade(); link.text("2"); g.on = false; g.cb.onRelayFallback(); link.text("3"); pass(500); assert.equal(host.text, "123"); clean("又断");
+
+// 直连 → 中转：按下到了、松开丢了
+const directly = async () => { await start(); pass(6000); upgrade(); pass(10); };
+for (const mods of [MOD.ctrl, MOD.alt, MOD.shift, MOD.win]) { await directly(); link.key(1, mods); pass(5); fall(100); clean(`丢松开 ${mods}`); }
+await directly(); link.key(3); pass(5); fall(100); clean("单按 Windows 键");
+// 抬起丢了：补一次，位置不变
+await directly(); link.press(1, 1); pass(5); fall(100, () => link.release(9, 9)); assert.deepEqual(inputs().slice(-1).map((one: any) => [one.event_type, one.x]), [[2, 9]]); clean("丢抬起");
+// 人还按着、拖着：不替他抬
+await directly(); link.press(1, 1); pass(5); fall(100); pass(1000); assert.deepEqual([...host.buttons], [0]); link.release(3, 3); clean("还拖着");
+// 得到确认的不再补：右键多抬一次会多弹一个菜单
+await directly(); link.click(1, 1, "right"); link.key(1, MOD.ctrl); pass(50); ping(); pass(50); g.sent.length = 0; fall(100); assert.deepEqual(inputs(), []);
+// 一直走中转、没升上去过：什么都不补
+await start(); link.key(1, MOD.ctrl); pass(500); g.sent.length = 0; g.cb.onRelayFallback(); assert.deepEqual(inputs(), []);
+
+// 随便换路、随便按：最后都不卡着；没断过直连时字一个不少、次序不变
+let seed = 7; const dice = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+for (let round = 0; round < 400; round++) {
+  await start(dice(4) > 0, () => 30 + dice(600));
+  let typed = "", holding = false, lost = false;
+  for (let step = 0; step < 40; step++) {
+    const what = dice(9);
+    if (what < 2) { const mark = String.fromCharCode(97 + dice(26)); typed += mark; link.text(mark); }
+    else if (what < 4) link.key(1 + dice(5), [0, MOD.ctrl, MOD.alt, MOD.shift, MOD.win][dice(5)]);
+    else if (what === 4) { if (holding) link.release(2, 2); else link.press(1, 1); holding = !holding; }
+    else if (what === 5) link.hover(3, 3);
+    else if (what === 6) (g.on && ping());
+    else if (what === 7 && !g.on) upgrade();
+    else if (what === 8 && g.on && round % 2) { lost = true; fall(dice(300)); }
+    pass(dice(120));
+  }
+  if (holding) link.release(2, 2);
+  // 对方一直不回话、中转又慢过 1.5 秒才会乱，这里最慢 0.63 秒
+  clean(`第 ${round} 轮`); if (!lost) assert.equal(host.text, typed, `第 ${round} 轮`);
+}
+link.close(); [globalThis.setTimeout, globalThis.clearTimeout, performance.now] = real as any;
+(globalThis as any).done();
+""", {
+            "@/lib/desktop": "export const isDesktopApp = () => false;",
+            "@/lib/remote": "export class ConnectError extends Error {}",
+            "@/lib/remote-view": "export const VIEW_STEPS = []; export const openView = async () => ({}); export class DesktopVideoDecoder {}",
+            "@/vendor/openuu/media.js": "export const probeHevcWebCodecsSupport = async () => false; export class WindowVideoDecoder { decodePacket() {} close() {} }",
+            "@/vendor/openuu/transport.js": """export class OpenUUHybridClient {
+  constructor(callbacks) { globalThis.cb = callbacks; } async connect() {} close() {} retryDirect() {}
+  sendControl(one) { globalThis.go(one, false); } sendRelay(one) { globalThis.go(one, true); } }""",
+        })
+
     def test_remote_power_counts_only_what_the_command_printed(self):
         # D-221：没做成不能写成功。终端会把整条命令当窗口标题送回来，里面也有那个字：分两截到也不算；真打印出来才算。
         run_ts(r"""

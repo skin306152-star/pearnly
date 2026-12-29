@@ -16,6 +16,6 @@
 | 手机屏上的 Ctrl / Alt / Shift、工具栏的「显示桌面」等 | 都走同一个函数，一起好 |
 | 对方电脑（被控组件） | 收到什么按什么，不用改 |
 
-**没修的**：连接正好在那 30 毫秒里从中转切到直连，「松开」可能先到或丢掉（D-259，原来就有，读代码得出，没复现）。
+连接正好在那 30 毫秒里换路的另见 [D-259](2026-12-29-remote-road-change.md)。
 
 **验证**：`tests/test_assistant_ui.py` 的 `test_a_held_key_is_let_go_before_the_next_thing_is_sent`。真机没测。

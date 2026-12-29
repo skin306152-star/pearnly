@@ -3,6 +3,7 @@
 import { probeHevcWebCodecsSupport, WindowVideoDecoder } from "@/vendor/openuu/media.js";
 import { OpenUUHybridClient } from "@/vendor/openuu/transport.js";
 import { ConnectError, type Offer, type Relay } from "@/lib/remote";
+import { Road } from "@/lib/remote-road";
 import { DesktopVideoDecoder, openView, VIEW_STEPS } from "@/lib/remote-view";
 import { isDesktopApp } from "@/lib/desktop";
 import { rc } from "@/i18n";
@@ -218,14 +219,16 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
       }
       events.onRtt(now.rttMs);
     },
-    onTransportUpgraded: keyframe,
-    onRelayFallback: keyframe,
+    onTransportUpgraded: () => (road.upgraded(), keyframe()),
+    onRelayFallback: () => (road.fell(), keyframe()),
+    onDirectPong: (at) => road.confirmed(at),
     onDisconnected: () => lost(),
     onControlEvent: (event) => {
       heard = Date.now();
       const id = String(event.transfer_id ?? "");
       if (event.type === "clipboard_sync") return void ((event.clip_kind ?? 0) === 0 && events.onClip?.(typeof event.text === "string" ? event.text : ""));
       if (event.type === "fs_response") {
+        road.answered(Number(event.req_id));
         const found = waiting.get(Number(event.req_id));
         if (!found) return;
         clearTimeout(found.timer);
@@ -239,6 +242,8 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
       } else if (event.type === "term_open_resp" || event.type === "term_data" || event.type === "term_close") terminals.get(Number(event.term_id))?.(event);
     },
   });
+  /** 键盘、鼠标、打的字都从这里出去：中转与直连换路时不乱（remote-road.ts）。 */
+  const road = new Road(client, () => next++);
   const seekDirect = () => {
     again = setTimeout(() => {
       if (over || direct) return;
@@ -264,6 +269,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     clearInterval(watch);
     clearTimeout(again);
     document.removeEventListener("visibilitychange", back);
+    road.close();
     decoder?.close();
     last?.close();
     last = null;
@@ -304,7 +310,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
    *  「全选」后马上退格成了 Ctrl + 退格。页面卡的时候定时器更晚，更容易碰上。鼠标只是移过去、拖到一半不算动作。 */
   let lift: (() => void) | undefined;
   const mouse = (x: number, y: number, event_type: number, button = 0, click_count = 0) =>
-    client.sendControl({ type: "mouse", window_id: DESKTOP.window, x, y, event_type, button, click_count, modifiers: 0 });
+    road.send({ type: "mouse", window_id: DESKTOP.window, x, y, event_type, button, click_count, modifiers: 0 });
   const ask = (payload: Record<string, unknown>) =>
     new Promise<Record<string, unknown>>((resolve, reject) => {
       const id = next++;
@@ -356,7 +362,7 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
             }
             open = true;
             return resolve({
-              write: (value) => client.sendControl({ type: "term_data", term_id, data_b64: toText(encoder.encode(value)) }),
+              write: (value) => road.send({ type: "term_data", term_id, data_b64: toText(encoder.encode(value)) }),
               resize: (c, r) => client.sendControl({ type: "term_resize", term_id, cols: c, rows: r }),
               close: () => {
                 terminals.delete(term_id);
@@ -400,15 +406,15 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     },
     scroll: (x, y, dx, dy, phase) => {
       lift?.();
-      client.sendControl({ type: "scroll", window_id: DESKTOP.window, x, y, delta_x: dx, delta_y: dy, is_continuous: true, modifiers: 0, scroll_phase: { begin: 1, move: 2, end: 4 }[phase], momentum_phase: 0 });
+      road.send({ type: "scroll", window_id: DESKTOP.window, x, y, delta_x: dx, delta_y: dy, is_continuous: true, modifiers: 0, scroll_phase: { begin: 1, move: 2, end: 4 }[phase], momentum_phase: 0 });
     },
     text: (value) => {
       lift?.();
-      client.sendControl({ type: "text_commit", window_id: DESKTOP.window, text: value });
+      road.send({ type: "text_commit", window_id: DESKTOP.window, text: value });
     },
-    clip: (text) => client.sendControl({ type: "clipboard_sync", content_hash: crypto.randomUUID(), clip_kind: 0, text, mime_type: "text/plain" }),
+    clip: (text) => road.send({ type: "clipboard_sync", content_hash: crypto.randomUUID(), clip_kind: 0, text, mime_type: "text/plain" }),
     key: (key_code, modifiers = 0) => {
-      const send = (is_down: boolean) => client.sendControl({ type: "key", window_id: DESKTOP.window, key_code, is_down, is_repeat: false, modifiers });
+      const send = (is_down: boolean) => road.send({ type: "key", window_id: DESKTOP.window, key_code, is_down, is_repeat: false, modifiers });
       lift?.();
       send(true);
       const up = () => {
