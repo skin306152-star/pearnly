@@ -180,6 +180,8 @@ export type DocumentResult = {
   reason?: string;
   level?: Level;
   result_unknown?: boolean;
+  /** 录进了另一本账套的那张：录进了哪本、几号（服务端译好的一句，D-252）。 */
+  elsewhere?: string;
   ref?: string;
   party?: string;
 };

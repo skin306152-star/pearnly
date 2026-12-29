@@ -371,6 +371,7 @@ Enter conversion,換算を入力
 "Enter the display name, DMS account and password. Issue bind codes after saving.",表示名と DMS アカウント・パスワードを入力し、保存後に連携コードを発行します
 Enter the first name,名を入力してください
 Enter unit cost,単位原価を入力
+Entered in account set {1} as {0},会計データ {1} に番号 {0} で登録済み
 Entering,入力中
 Error Message,エラーメッセージ
 Event ID,イベントID
@@ -1862,6 +1863,7 @@ operator.report.state.waiting,待機中
 operator.report.voided,取消済み {0}
 operator.sources_too_many,この月の未入力伝票は {0} 件を超えています。先に未処理一覧から一部を入力してください。
 operator.uploads_too_many,1つのタスクに登録できるファイルは {0} 件までです。残りは新しいタスクで登録してください。
+operator.wrote_elsewhere,会計データ {1} に番号 {0} で登録済み
 payment method,支払方法
 purchase.action.addLine,明細を追加
 purchase.action.new,仕入伝票を作成

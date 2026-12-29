@@ -1240,7 +1240,8 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         response_json = call(encode, response)
         ack_digest = call(digest, [transition.stage, success, docnum, error, line_modes, meta])
         if success and written_book.misplaced(response.get('meta'), row.payload_json, row.written_by_device or '', row.account_key,
-                                              lambda path: account_pool.canonical(row.connection, row.written_by_device or '', path)):
+                                              lambda path: account_pool.canonical(row.connection, row.written_by_device or '', path),
+                                              first_book(row.connection, row.written_by_device or '')):
             return _misplaced(row, attempt, target, locks, response, docnum, transition, checked_by_person, now)
         if checked_by_person:
             attempt.ack_digest = ack_digest  # 同一份回执再来认得出（下面各路都保存这次尝试）
@@ -1323,6 +1324,16 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         return {**_wire(row), 'replayed': False}
 
 
+def first_book(connection, device):
+    """``任务号 → 这台电脑领过的、这个代录任务最早那条推送是哪本账套``（`express_operator.written_book`，D-252；同 ERP `cc_desktop.jobs`）。"""
+    def earliest(task):
+        rows = frappe.get_all(RECORD, filters={'connection': connection, 'written_by_device': device, 'payload_json': ['like', f'%"{task}"%'],
+                                               'created_at': ['>', now_utc() - timedelta(seconds=written_book.KEEP_SECONDS)]},
+                              fields=['payload_json as payload', 'account_key as book'], order_by='created_at asc', limit_page_length=written_book.EARLIER_MAX)
+        return written_book.earliest_of(rows, task)
+    return earliest
+
+
 def _misplaced(row, attempt, target, locks, response, docnum, transition, checked, now) -> dict:
     """代录报写成了、录进的却是另一本（`express_operator.written_book`，D-252；同 ERP `cc_desktop.jobs._misplaced`）：不记成功，结果不明、直接问人，
     不再交给电脑。人已经核对过的、这次已有结论的不动。实际录进哪本与单号留在这次尝试的回执里，另记一条错误日志，那张要人去作废。"""
@@ -1339,6 +1350,7 @@ def _misplaced(row, attempt, target, locks, response, docnum, transition, checke
     timestamp = now_utc(now)
     attempt.response_json = call(encode, {**response, 'meta': {**(response.get('meta') or {}), written_book.ELSEWHERE: where}})
     _keep_unknown(row, attempt, locks if row.status == 'leased' else _own(row, locks), WROTE_ELSEWHERE)
+    row.response_json = attempt.response_json   # 票上问人时说清录进了哪本、几号
     masters = (response.get('meta') or {}).get(report_rules.NEW_MASTERS_META)
     if masters:
         _merge_new_masters(row, target, masters)   # 主档是建在要写的那本里的

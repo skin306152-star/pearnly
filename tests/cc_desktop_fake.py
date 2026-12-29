@@ -199,6 +199,8 @@ def _match(row, filters):
                 return False
             if op == ">" and not (value is not None and value > operand):
                 return False
+            if op == "like" and operand.strip("%") not in str(value or ""):
+                return False
             if op == "is" and operand == "set" and value in (None, ""):
                 return False
             if op == "is" and operand == "not set" and value not in (None, ""):

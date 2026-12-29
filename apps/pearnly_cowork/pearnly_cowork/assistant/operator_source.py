@@ -777,7 +777,7 @@ def withdraw(company, doc_ids, task="") -> dict:
 def _partial(raw, stopped) -> dict:
     """代录保存途中停住、Express 里留下的半截单号（回执 ``meta.operator.partial``）：未完成的单只多显示这个单号。``stopped``：这条就是
     此刻停下的那次的回执，另带它对空单头怎么说（``left``，`left_empty.reported`）。回 ``{"docnum", "left"?}``。"""
-    from pearnly_core.express_operator import left_empty as shared
+    from pearnly_core.express_operator import left_empty as shared, written_book
     from pearnly_core.express_rules.push.common import operator_partial_docnum
 
     try:
@@ -786,7 +786,8 @@ def _partial(raw, stopped) -> dict:
         return {"docnum": ""}
     meta = response.get("meta") if isinstance(response, dict) else None
     left = shared.reported(meta) if stopped else {}
-    return {"docnum": operator_partial_docnum(meta), **({"left": left} if left else {})}
+    wrote = written_book.told(meta)   # 录进了另一本的（D-252）
+    return {"docnum": operator_partial_docnum(meta), **({"left": left} if left else {}), **({"elsewhere": wrote} if wrote else {})}
 
 
 def _named(name) -> dict:

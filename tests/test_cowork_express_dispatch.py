@@ -530,6 +530,8 @@ class Transport(unittest.TestCase):
             RECORD="Cowork Push Record", DispatchRejected=_Rejected, LeaseUnavailable=_Unavailable,
             now_utc=lambda value=None: NOW, lease=self.lease, quarantine_pending=self.quarantine,
             lock_busy=lambda name, context: name in self.locks_taken,
+            first_book=lambda connection, device: lambda task: getattr(self, "first", ""),
+            refuse_redelivery=lambda name: self.calls.append(("refuse", name)),
             UNKNOWN_REASON="ERP_CONFIRMED_PUSH_RESULT_UNKNOWN",
             redeliverable=lambda row, device: self.redeliverable and row.written_by_device == device,
             extend=lambda name, *, context, adapter, now=None: self.calls.append(("extend", name)),
@@ -594,7 +596,8 @@ class Transport(unittest.TestCase):
             with self.subTest(version=version, first=first, payload=payload):
                 self.setUp()
                 self.version, noted = version, []
-                cache = types.SimpleNamespace(get=lambda key: first.encode() if first else None, set=lambda key, value, **how: noted.append((key.rsplit(":", 2)[-2:], value, how.get("nx"))))
+                cache = types.SimpleNamespace(get=lambda key: None, set=lambda key, value, **how: noted.append((key.split(":")[1:], value)))
+                self.first = first
                 self.pending = [_row("CWP-1", "s1")]
                 self.records = {"CWP-1": {"payload_json": payload}}
                 book = self.transport.written_book
@@ -602,7 +605,24 @@ class Transport(unittest.TestCase):
                     jobs_out = self.run_lease()["jobs"]
                 self.assertEqual(len(jobs_out), int(given))
                 self.assertEqual(("quarantine", "CWP-1", "payload_version_outdated") in self.calls, not given)
-                self.assertEqual(noted, [(["T1", A], "s1", True)] if given and payload == operator else [])
+                sent = (["pearnly_operator_sent_book", "T1", A, "s1"], r"Z:\X\S1")
+                self.assertEqual([row for row in noted if "sent_book" in row[0][0]], [sent] if given and payload == operator else [])
+
+    def test_a_lost_document_is_not_sent_again_to_an_older_cc_that_would_enter_it_into_the_first_account_set(self):
+        """D-252 审查：部署前派给 1.12.49 的那张丢了，重发给它会录进第一本：不重发，问人。没换过的照重发。"""
+        operator = json.dumps({"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}})
+        for first, again in (("s2", False), ("s1", True)):
+            with self.subTest(first=first):
+                self.setUp()
+                self.version, self.first = "1.12.49", first
+                self.mine = [Record(name="CWP-9", account_key="s1", owner_id="companion:owner")]
+                self.records = {"CWP-9": dict(status="leased", written_by_device=A, write_route=rc.OWN, payload_json=operator, writer="", entered_by=ME, route_device="", created_at=0)}
+                book = self.transport.written_book
+                cache = types.SimpleNamespace(get=lambda key: None, set=lambda *a, **k: None)
+                with mock.patch.object(book.frappe, "cache", cache, create=True), mock.patch.object(book.frappe, "local", types.SimpleNamespace(site="s"), create=True):
+                    self.run_lease()
+                self.assertEqual([call for call in self.calls if call[0] == "lease" and call[-1] == "redeliver"] != [], again)
+                self.assertEqual(("refuse", "CWP-9") in self.calls, not again)
 
     def key_of(self, name):
         return next((row.account_key for row in [*self.pending, *self.mine] if row.name == name), "")
@@ -1846,17 +1866,22 @@ class Ledger(unittest.TestCase):
                 again, *_ = self._half(half, outcome=outcome, row=row, attempt=attempt)   # 回执重发：不再动
                 self.assertEqual((queue_contracts.ack_response(again)["status"], self.saves), (status, 0))
 
-    def _wrote(self, wrote, *, row=None, attempt=None, first="k1", checked=False):
-        """代录报写成了（``wrote``：回执说录进了哪本的本机写法）：真 ``ack``，这张要写的是 k1。``first``：这个任务在这台第一次录的是哪本。"""
-        payload = {"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}}
+    def _wrote(self, wrote, *, row=None, attempt=None, first="k1", checked=False, kept=False, payload=None, sent=""):
+        """代录报写成了（``wrote``：回执说录进了哪本的本机写法）：真 ``ack``，这张要写的是 k1。``first``：这个任务在这台第一次录的是哪本，
+        ``kept`` 真 = 只在推送记录里有（缓存清空了、部署前录的）；``sent``：派单时发给它的写法。"""
+        payload = payload or {"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}}
         row = row or Record(name="CWP-1", status="leased", wire_attempt=1, branch="legacy", failure_count=0, fence=1, result_unknown=0, history="H-1",
                             written_by_device=A, active_attempt="AT", reason="", connection="CONN", account_key="k1", payload_json=json.dumps(payload))
         attempt = attempt or Record(name="AT", status="leased", fence=1)
         lock = Record(name="LOCK", holder="CWP-1", holder_fence=1)
         self.values[("CWP-1", "target_json")] = json.dumps(self.target(lock_scheme=LOCK_SCHEME))
         paths = {r"S:\A": "k1", r"S:\B": "k2"}
-        cache = types.SimpleNamespace(get=lambda key: first.encode() if first else None)
-        with mock.patch.multiple(self.ledger, _receipt_scope=mock.Mock(), _locks=mock.Mock(return_value=[lock]), _record=mock.Mock(return_value=row),
+        notes = {"first_book": "" if kept else first, "sent_book": sent}
+        cache = types.SimpleNamespace(get=lambda key: next((value.encode() for name, value in notes.items() if name in key and value), None), set=lambda *a, **k: None)
+        text = json.dumps(payload)
+        earlier = [Record(payload="{}", book="k9"), Record(payload=text.replace('"T1"', '"T10"'), book="k8"),   # 直写的、别的任务的不算
+                   *([Record(payload=text, book=first)] if first else []), Record(payload=text, book="k1")]
+        with mock.patch.object(self.ledger.frappe, "get_all", lambda *a, **k: earlier, create=True), mock.patch.multiple(self.ledger, _receipt_scope=mock.Mock(), _locks=mock.Mock(return_value=[lock]), _record=mock.Mock(return_value=row),
                                  _attempt=mock.Mock(return_value=attempt), project=lambda r: dict(r), _save_record=mock.DEFAULT, _merge_new_masters=mock.Mock(),
                                  _checked_by_person=mock.Mock(return_value=checked), _written_check=mock.Mock(return_value=None),
                                  completion=mock.Mock()) as made, \
@@ -1875,6 +1900,8 @@ class Ledger(unittest.TestCase):
         for wrote, first, good in ((r"S:\A", "k2", True), (None, "k1", True), (None, "", True), (r"Q:\?", "k1", True),
                                    (r"S:\B", "k1", False), (r"S:\B", "", False), (None, "k2", False), (r"Q:\?", "k2", False)):
             with self.subTest(wrote=wrote, first=first):
+                kept = self._wrote(wrote, first=first, kept=True)[1]   # 缓存清空了（部署）、部署前录的：查推送记录，结论一样
+                self.assertEqual(kept.status, "success" if good else "manual")
                 result, row, attempt, lock = self._wrote(wrote, first=first)
                 if good:
                     self.assertEqual((row.status, row.external_docnum), ("success", "HP0000334"))
@@ -1889,11 +1916,31 @@ class Ledger(unittest.TestCase):
                 self._wrote(wrote, first=first, row=row, attempt=attempt)                      # 回执重发：不再动
                 self.assertEqual((row.status, self.saves), ("manual", 0))
 
+    def test_what_a_person_is_told_about_the_document_in_the_other_account_set(self):
+        """两产品的 ``status`` 都从存下的回执取：单号与账套写目录的最后两级；说不全的不写。"""
+        told = self.ledger.written_book.told
+        for book, said in (("\\\\srv\\d$\\ACCOUNT\\69EXP\\TEST", "69EXP\\TEST"), ("S:\\69EXP\\TEST\\", "69EXP\\TEST"), ("S:/69EXP/TEST", "69EXP\\TEST")):
+            self.assertEqual(told({"wrote_elsewhere": {"book": book, "docnum": "HP1"}}), {"docnum": "HP1", "book": said})
+        for found in ({}, None, {"wrote_elsewhere": {"book": "", "docnum": "HP1"}}, {"wrote_elsewhere": {"book": "S:\\A", "docnum": ""}}, {"wrote_elsewhere": "x"}):
+            self.assertEqual(told(found), {})
+        _result, row, _attempt, _lock = self._wrote(r"S:\B")
+        self.assertEqual(told(json.loads(row.response_json)["meta"]), {"docnum": "HP0000334", "book": r"S:\B"})   # 票上那条记录就取得到
+
+    def test_the_way_the_account_set_was_written_when_it_was_handed_over_still_counts(self):
+        """领单以后心跳报上文件号、规范键变了：回执说的正是派单时发给它的那个写法，就是要写的那本。"""
+        self.assertEqual(self._wrote(r"S:\B", first="k2", sent="s:/b/")[1].status, "success")
+        self.assertEqual(self._wrote(r"S:\B", first="k2", sent=r"S:\A")[1].status, "manual")
+
+    def test_operating_mrerp_has_no_account_set_on_the_computer_to_compare(self):
+        other = {"entry_mode": "operator", "operator": {"batch": {"id": "T1"}, "target": "mrerp"}}
+        self.assertEqual(self._wrote(r"S:\B", first="k2", payload=other)[1].status, "success")
+
     def test_a_person_who_checked_is_not_overruled_by_a_document_in_the_other_account_set(self):
         row = Record(name="CWP-1", status="manual", result_unknown=0, reason="", fence=1, wire_attempt=1, branch="legacy", failure_count=0, history="H-1", connection="CONN",
                      account_key="k1", written_by_device=A, active_attempt="AT", payload_json=json.dumps({"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}}))
-        self._wrote(r"S:\B", row=row, attempt=Record(name="AT", status="finished", fence=1), checked=True)
-        self.assertEqual((row.status, self.saves), ("manual", 0))
+        for status in ("finished", "unknown"):
+            self._wrote(r"S:\B", row=row, attempt=Record(name="AT", status=status, fence=1), checked=True)
+            self.assertEqual((row.status, self.saves), ("manual", 0), status)
 
     def test_a_half_document_waiting_for_the_book_rests_and_is_not_counted_as_lost(self):
         """录到一半的再派回原电脑时账套被占着 / 够不到：不占锁，歇够了才重发、不计次数（同别的等账套）。"""

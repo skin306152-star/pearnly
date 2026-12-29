@@ -156,6 +156,12 @@ def next_step(raw) -> str:
     return "" if code not in NEXT_STEP else f"{code}_bank" if _BANK_LEDGER.match(str(raw or "").strip()) else code
 
 
+def wrote_elsewhere(row, translate=None) -> str:
+    """结果不明、却录进了另一本账套的那张：录进了哪本、几号（`tasks._refresh` 记的）。人要去那一本作废它（D-252）；别的回空。"""
+    docnum, _sep, book = str(_get(row, "blocked_by") or "").partition(" · ")
+    return (translate or _)("operator.wrote_elsewhere").format(docnum, book) if book and _get(row, "state") == "not_done" and result_unknown(row) else ""
+
+
 def left_behind(row) -> str:
     """没录成的这张在账本里留下的那张未存完的单的单号（产品 ``status`` 按回执 ``meta.operator.partial`` 给）；没留下回空。
     不写是哪张，人不知道去账本里处理哪一张（12-23 真机 D-19）。"""
@@ -449,7 +455,8 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
                  **({"next": next_step(item["raw"])} if item["state"] == "not_done" and next_step(item["raw"]) else {}),
                  "level": contracts.level(code) if code else "",
                  # 这一行只管显示：两个结果不明的码都不标「失败」。待答卡按 ``unknown``：只有问人的那个码出题，另一个能【重试】
-                 "result_unknown": item["state"] == "not_done" and result_unknown(row), **view}
+                 "result_unknown": item["state"] == "not_done" and result_unknown(row), **view,
+                 **({"elsewhere": wrote_elsewhere(row)} if wrote_elsewhere(row) else {})}
         out.result(f"{use}_r{item['state']}_{_ms(item['done'])}", use, value, item["done"],
                    is_error=item["state"] == "not_done" and not result_unknown(row), bump=0)  # 结果不明不算失败：步骤标题按它数「n 个失败」（D-34）
         if item["state"] != "not_done":
@@ -461,7 +468,7 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
             continue
         stop = stop_at(item["raw"])
         asked.append(dict(item, view={**view, "reason": code, **_said(item), **({"stop": stop} if stop else {}), "level": contracts.level(code),
-                                      "reason_text": _ask_reason(item["raw"]),
+                                      "reason_text": " · ".join(part for part in (_ask_reason(item["raw"]), wrote_elsewhere(row)) if part),
                                       "result_unknown": unknown}))
 
     # E11 写入中要人处理的单：同一轮并成一张卡（用户 12-16：问题一起冒出来、同一个框问几遍；12-17 定「同一轮并卡、答完自动接着录」）
@@ -613,7 +620,7 @@ def outcomes(session_id, doc_ids) -> dict:
         if row.state == "saved":
             out[row.doc_id] = {"status": "entered", "docnum": str(row.docnum or "")}
         elif result_unknown(row):
-            out[row.doc_id] = {"status": "unconfirmed", "reason_text": products.reason_text(row.reason)}
+            out[row.doc_id] = {"status": "unconfirmed", "reason_text": " · ".join(part for part in (products.reason_text(row.reason), wrote_elsewhere(row)) if part)}
         else:
             text = " ".join(part for part in (_reason_text(reason_code(row.reason) or "unknown", _), left_behind(row)) if part)
             out[row.doc_id] = {"status": "failed", "reason_text": text}
@@ -886,7 +893,7 @@ def report_rows(task, translate) -> list[list[str]]:
             reason = " · ".join(part for part in parts if part)
         unknown = state == "not_done" and result_unknown(row)
         if unknown:
-            reason = ""   # 状态栏就是「结果不明」，原因栏不重复
+            reason = wrote_elsewhere(row, translate)   # 状态栏就是「结果不明」，原因栏不重复；录进了另一本的写明是哪本
         rows.append([str(_get(row, "ref") or _get(row, "doc_id") or ""), str(_get(row, "party") or ""), "",
                      translate("operator.report.reason.result_unknown") if unknown
                      else translate(f"operator.report.state.{STATE_KEY.get(state, 'waiting')}"),

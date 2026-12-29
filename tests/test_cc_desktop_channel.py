@@ -684,13 +684,17 @@ class Queue(Base):
 
     # ── 代录录进了另一本（12-29 D-252）──
 
-    def operate(self, name, path, uid):
+    def operate(self, name, path, uid, key=""):
         """同一个代录任务（批次号 T1）里交给 ``path`` 那本的一张。"""
+        request = "erp:" + name + key
         key = contracts.book_key(contracts.book_identity(path, uid))
-        return key, jobs.enqueue(source_doctype="ERP Purchase Document", source_name=name, request_key="erp:" + name, actor="staff@x", book_key=key,
+        made = jobs.enqueue(source_doctype="ERP Purchase Document", source_name=name, request_key=request, actor="staff@x", book_key=key,
                                  payload={"entry_mode": "operator", "account_set": "X", "payload_version": 16,
                                           "operator": {"batch": {"id": "T1", "index": 1, "total": 3, "doc": name}}},
                                  payload_version=16, label=name)["job"]
+        self.made = getattr(self, "made", 0) + 1
+        fake.STATE.db.table(documents.JOB)[made]["creation"] = devices.now() - timedelta(minutes=60 - self.made)   # 替身不记建立时间
+        return key, made
 
     def two_books(self, version):
         self.logged = []
@@ -735,17 +739,59 @@ class Queue(Base):
         self.assertEqual((jobs.find_by_name(job)["status"], jobs.find_by_name(job)["docnum"]), (before, ""))
 
     def test_an_older_cc_that_stays_on_the_first_account_set_is_not_given_the_next_one(self):
-        """1.12.49 按批次号沿用第一本的 Express：换到第二本的不派给它，请人更新；没换过的、直写的照派。"""
+        """1.12.49 按批次号沿用第一本的 Express：换到第二本的不派给它，请人更新；没换过的、直写的照派。更新后同一张再交就录。"""
+        for flushed in (False, True):   # 真：每次派单前缓存都清空过（部署），部署前录的也没记过：查写账件
+            with self.subTest(flushed=flushed):
+                self.tearDown()
+                self.setUp()
+                self.older_cc(flushed)
+
+    def forget_books(self):
+        for key in [key for key in fake.STATE.cache if "pearnly_operator_" in key]:
+            fake.STATE.cache.pop(key)
+
+    def older_cc(self, flushed):
         self.two_books("1.12.49")
         for number, (name, path, uid, given) in enumerate((("PI-1", PATH, "vsn:1234/5", True), ("PI-2", PATH, "vsn:1234/5", True), ("PI-3", PATH_B, "vsn:9999/9", False))):
             with self.subTest(name=name):
                 _key, job = self.operate(name, path, uid)
+                if flushed:
+                    self.forget_books()
                 self.assertEqual(len(self.lease(self.office)["jobs"]), int(given))
                 if given:
                     self.assertEqual(self.ack(self.office, job, meta={"operator": {"batch": "T1"}})["status"], "success")
                     self.assertEqual(jobs.find_by_name(job)["status"], "success")
                 else:
                     self.assertEqual((jobs.find_by_name(job)["status"], jobs.find_by_name(job)["reason"]), ("manual", jobs.OUTDATED))
+        # 用户更新了 CC、点原来的【重试】（`push.release_operator` 撤掉旧件、同一张另交一件）：照录进第二本，不用重新传票
+        self.report(self.office, rows=[book_row(), book_row(path=PATH_B, uid="vsn:9999/9")], version="1.12.78", payload_version=30)
+        jobs.cancel(job, "replaced")
+        _key, again = self.operate("PI-3", PATH_B, "vsn:9999/9", key="again")
+        self.assertEqual([j["log_id"] for j in self.lease(self.office)["jobs"]], [again])
+        self.ack(self.office, again, meta={"operator": {"batch": "T1", "account_dir": PATH_B}})
+        self.assertEqual(jobs.find_by_name(again)["status"], "success")
+
+    def test_a_lost_document_is_not_sent_again_to_a_cc_that_would_enter_it_into_the_first_account_set(self):
+        """D-252 审查：换过账套、已经派出去又丢了的那张，重发给旧版 CC 会录进第一本：转人工、问人。"""
+        self.two_books("1.12.78")
+        for name, path, uid in (("PI-1", PATH, "vsn:1234/5"), ("PI-2", PATH_B, "vsn:9999/9")):
+            _key, job = self.operate(name, path, uid)
+            self.lease(self.office)
+            if name == "PI-1":
+                self.ack(self.office, job, meta={"operator": {"batch": "T1", "account_dir": PATH}})
+        self.two_books("1.12.49")
+        self.assertEqual(self.lease(self.office)["jobs"], [])
+        found = jobs.find_by_name(job)
+        self.assertEqual((found["status"], found["reason"], found["outlet"]), ("manual", jobs.LOST, unknown_rules.ASK))
+
+    def test_the_account_set_key_changing_after_it_was_handed_over_is_not_another_account_set(self):
+        """领单以后心跳才报上文件号，同一路径的键变了：回执说的正是派单时的写法，照记成功。"""
+        self.two_books("1.12.78")
+        _key, job = self.operate("PI-1", PATH, "vsn:1234/5")
+        self.lease(self.office)
+        self.report(self.office, rows=[book_row(uid="vsn:new/1"), book_row(path=PATH_B, uid="vsn:9999/9")], version="1.12.78", payload_version=30)
+        self.ack(self.office, job, meta={"operator": {"batch": "T1", "account_dir": PATH}})
+        self.assertEqual(jobs.find_by_name(job)["status"], "success")
 
     def two_computers(self):
         other = self.register("staff@x", KEY_B)

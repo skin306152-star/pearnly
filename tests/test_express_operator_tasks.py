@@ -598,6 +598,15 @@ class TaskTests(unittest.TestCase):
         self.tasks.update(made["name"], title="x")
         self.assertEqual(self.tasks.settle(made["name"])["documents"][0]["state"], "saved")  # 定了的不再问
 
+    def test_a_document_that_went_into_the_other_account_set_keeps_where_it_went(self):
+        """D-252：结果不明、其实录进了另一本：任务行记下单号与账套，人才知道去哪本作废；之后有了别的结论就清掉。"""
+        made = self.tasks.create("CO-1", "2026-10")
+        self.tasks.attach(made["name"], [{"doc_id": "h1", "status": "sent"}])
+        self.statuses = {"h1": {"state": "not_done", "reason": "push.result_unknown", "elsewhere": {"docnum": "HP0000334", "book": "69EXP\\TEST"}}}
+        self.assertEqual(self.tasks.settle(made["name"])["documents"][0]["blocked_by"], "HP0000334 · 69EXP\\TEST")
+        self.statuses = {"h1": {"state": "saved", "docnum": "HP0000340"}}
+        self.assertEqual(self.tasks.settle(made["name"])["documents"][0]["blocked_by"], "")
+
     LOST = "cc_desktop.result_unknown"  # ERP 单据上记的结果不明（写账通道的码）
 
     def _lost_task(self):

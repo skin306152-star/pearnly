@@ -424,6 +424,9 @@ def _refresh(doc, rows) -> None:
                 if left_empty.settled(pending, state, r.get("left") if state == "not_done" else None):
                     row.void_pending = None
             row.blocked_by = " · ".join(str(blocker.get(k) or "") for k in ("ref", "party") if blocker.get(k))[:140]
+            wrote = r.get("elsewhere") if state == "not_done" and isinstance(r.get("elsewhere"), dict) else {}
+            if wrote:   # 录进了另一本的那张（`written_book.told`，D-252）：没录成的行不用这一栏，借它记「单号 · 账套」
+                row.blocked_by = f"{wrote['docnum']} · {wrote['book']}"[:140]
         for key in ("ref", "party", "voided_docnum"):
             if r.get(key) and not row.get(key):
                 row.set(key, str(r[key])[:140])

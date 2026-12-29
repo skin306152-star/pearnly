@@ -371,6 +371,7 @@ Enter conversion,กรอกอัตราแปลง
 "Enter the display name, DMS account and password. Issue bind codes after saving.",กรอกชื่อที่แสดง บัญชีและรหัสผ่าน DMS ของพนักงานรายนี้ แล้วสร้างรหัสผูกแยกแต่ละรายหลังบันทึก
 Enter the first name,กรุณากรอกชื่อ
 Enter unit cost,กรอกต้นทุนต่อหน่วย
+Entered in account set {1} as {0},บันทึกในชุดบัญชี {1} เลขที่ {0}
 Entering,กำลังบันทึก
 Error Message,ข้อความข้อผิดพลาด
 Event ID,Event ID
@@ -1862,6 +1863,7 @@ operator.report.state.waiting,รอคิว
 operator.report.voided,ยกเลิก {0} แล้ว
 operator.sources_too_many,เดือนนี้มีเอกสารรอบันทึกเกิน {0} ฉบับ กรุณาบันทึกบางส่วนจากรายการรอดำเนินการก่อน
 operator.uploads_too_many,หนึ่งงานรองรับได้สูงสุด {0} ไฟล์ กรุณาสร้างงานใหม่สำหรับไฟล์ที่เหลือ
+operator.wrote_elsewhere,บันทึกในชุดบัญชี {1} เลขที่ {0}
 payment method,วิธีชำระเงิน
 purchase.action.addLine,เพิ่มรายการ
 purchase.action.new,สร้างเอกสารซื้อใหม่

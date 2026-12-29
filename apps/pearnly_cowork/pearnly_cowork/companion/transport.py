@@ -127,10 +127,10 @@ def _redeliver(credential, device, request, now):
 
     还「领取中」的写者锁一直由它持有；转成结果不明的已放开，重发时重新取，别的单正写着就等下一轮。电脑本机按 ``task_key`` 记着写没写过
     （代录按批次文件读账套），写过的回上次单号、不写第二张。重发次数满了、或这条已不能再交给它（失权、目标变了），领取中的转人工 + 结果不明，留给人核对。"""
-    if not request_contracts.supports(_dispatch_adapter(credential, device, '').version,
-                                      queue_contracts.TASK_KEY_MIN_COMPANION):
+    version = _dispatch_adapter(credential, device, '').version
+    if not request_contracts.supports(version, queue_contracts.TASK_KEY_MIN_COMPANION):
         return []  # 认不出重发的同一条记录的旧版：不重发，照旧到期转结果不明（兼容）
-    reach = account_pool.writable_reach(credential.connection, device)
+    reach, first = account_pool.writable_reach(credential.connection, device), ledger.first_book(credential.connection, device)
     rows = frappe.db.sql('''SELECT r.name, r.account_key, d.owner_id FROM `tabCowork Push Record` r
         INNER JOIN `tabCowork Companion Delivery` d ON d.push_attempt=r.active_attempt
         WHERE d.connection=%s AND r.written_by_device=%s
@@ -154,7 +154,9 @@ def _redeliver(credential, device, request, now):
             if not mrerp:
                 raise
             continue
-        if ledger.redeliverable(row, device):
+        stays = not mrerp and written_book.stays_on_first(row.payload_json, device, key, version, first)  # loop-query: 这台手上丢了的几条，旧版 CC 才查
+        refused = stays   # 换过账套、这一版 CC 会录进第一本：不重发，问人写没写进去（D-252）
+        if ledger.redeliverable(row, device) and not stays:
             try:
                 claim = ledger.lease(row.name, context=reservation,
                                      adapter=_dispatch_adapter(credential, device, row.write_route or '',
@@ -315,7 +317,7 @@ def _claim(credential, device, request, now):
     found = frappe.db.get_value(devices.DOCTYPE, device, ['device_owner', 'companion_version'], as_dict=True) \
         if device != credential.credential_id else None
     owner, version = (found.device_owner or '', found.companion_version or '') if found else ('', '')
-    clock = ledger.now_utc(now)
+    clock, first = ledger.now_utc(now), ledger.first_book(credential.connection, device)
     for head in heads:
         key = head.account_key
         job = route_contracts.Job(head.name, key, head.entered_by or head.actor, versions[head.name],
@@ -336,7 +338,7 @@ def _claim(credential, device, request, now):
         reservation = _context(row, credential)
         adapter = _adapter(credential.connection, delivery_store.owner(credential), device=device,
                            device_owner=owner or '', route=decision.route, version=version)
-        if not decision.take or written_book.stays_on_first(row.payload_json, device, key, version):
+        if not decision.take or written_book.stays_on_first(row.payload_json, device, key, version, first):  # loop-query: 只对要领的这一张，旧版 CC 才查
             # 代录任务换了账套、这一版 CC 却仍会录进第一本的（D-252）：同下，请人更新
             # 归这张单、够得到它的电脑没有一台支持这张单的载荷版本：等不来，转人工（与以前准备时就拦下同一个原因与词条），
             # 这份账套后面的单照常写。旧版不报最高版本的不算（`route_contracts.supports`）
@@ -358,7 +360,7 @@ def _claim(credential, device, request, now):
             continue
         if not claim['leased']:
             continue  # 等账套锁：看别的账套，不再整条连接停下
-        written_book.handed(row.payload_json, device, key)
+        written_book.handed(row.payload_json, device, key, reach[key].path)
         return [_deliver(credential, claim, reach[key], account.uid, job, peers.get(device))]
     return []
 

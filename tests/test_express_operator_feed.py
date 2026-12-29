@@ -580,6 +580,17 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual((rows[1][3], rows[1][5]), ("operator.report.reason.result_unknown", ""))
         # ERP 单据上记的是写账通道的码，同样不算失败（12-23 真机：写成「失败 1 张：需要处理」）
         self.assertEqual(said("attention", [_doc(1, "not_done", "cc_desktop.result_unknown")]), "结果不明 1 张")
+        # 录进了另一本账套的（D-252）：步骤行、待答卡、结果卡、报告都写明录进了哪本、几号；没有的不多写
+        self.feed._ = lambda text, lang=None: {**words, "operator.wrote_elsewhere": "已录入账套 {1}，单号 {0}"}.get(text, text)
+        gone = _doc(1, "not_done", "push.result_unknown", blocked_by="HP0000334 · 69EXP\\TEST")
+        line = "已录入账套 69EXP\\TEST，单号 HP0000334"
+        shown = self.project(_task("attention", [gone]))
+        steps = [json.loads(event["content"][0]["text"]) for event in shown if event["type"] == "agent.tool_result" and "elsewhere" in str(event["content"])]
+        self.assertEqual([step["elsewhere"] for step in steps], [line])
+        card = next(event for event in shown if event.get("name") == "operator_choose")
+        self.assertTrue(card["input"]["docs"][0]["reason_text"].endswith(line))
+        self.assertEqual(self.feed.report_rows(_task("attention", [gone]), self.feed._)[1][5], line)
+        self.assertNotIn("elsewhere", str(self.project(_task("attention", [_doc(1, "not_done", "push.result_unknown")]))))
         shown = self.project(_task("attention", [_doc(1, "not_done", "cc_desktop.result_unknown")]))
         row = next(json.loads(e["content"][0]["text"]) for e in shown if e["type"] == "agent.tool_result"
                    and "docnum" in e["content"][0]["text"])

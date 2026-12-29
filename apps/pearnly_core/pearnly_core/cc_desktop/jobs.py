@@ -587,6 +587,8 @@ def _redeliver(context, moment):
         if doc.status != "leased" or doc.lease_device != context.device or doc.book_key not in reach:
             continue
         attempt = int(doc.attempt or 0) + 1
+        if _stays_on_first(doc, context.device):  # loop-query: 这台手上丢了的那一件。换过账套、这一版 CC 会录进第一本：不重发，问人（D-252）
+            attempt = ack_rules.MAX_ATTEMPTS
         if attempt >= ack_rules.MAX_ATTEMPTS or doc.cancel_requested:  # 要撤的不重发：结果不明转人工（同 :func:`_recover`）
             doc.update({"status": "manual", "lease_device": None, "lease_expires_at": None, "writing_key": None,
                         "attempt": attempt, "route_device": context.device, "reason": LOST,
@@ -684,6 +686,20 @@ def _refuse(doc, reason):
     products.job_changed(view(doc.as_dict()))
 
 
+def _first_book(device):
+    """``任务号 → 这台电脑领过的、这个代录任务最早那件写账件是哪本账套``（`express_operator.written_book`，D-252）。"""
+    def earliest(task):
+        rows = frappe.get_all(JOB, filters={"last_device": device, "creation": [">", _now() - timedelta(seconds=written_book.KEEP_SECONDS)],
+                                            "payload": ["like", f'%"{task}"%']}, fields=["payload", "book_key as book"],
+                              order_by="creation asc", limit_page_length=written_book.EARLIER_MAX)
+        return written_book.earliest_of(rows, task)
+    return earliest
+
+
+def _stays_on_first(doc, device) -> bool:
+    return written_book.stays_on_first(doc.payload, device, doc.book_key, devices.version_of(device), _first_book(device))
+
+
 def _claim(context, request, moment):
     reach = books.writable(context.device)
     if not reach:
@@ -720,7 +736,7 @@ def _claim(context, request, moment):
             return []
         if doc.status != "queued":
             continue
-        if not decision.take or written_book.stays_on_first(doc.payload, context.device, doc.book_key, devices.version_of(context.device)):  # loop-query: 只对要领的这一件
+        if not decision.take or _stays_on_first(doc, context.device):  # loop-query: 只对要领的这一件
             # 归这张单、够得到它的电脑没有一台支持这个载荷版本：等不来，转人工（与 Cowork 同一个原因码）。代录任务换了账套、这一版 CC 却仍会
             # 录进第一本的（D-252）同样请人更新
             _refuse(doc, OUTDATED)  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
@@ -753,7 +769,7 @@ def _claim(context, request, moment):
             frappe.db.rollback(save_point=point)
             continue
         products.job_changed(view(doc.as_dict()))  # loop-query: 只有结果不明的件才查电脑（`outlet`），别的不查
-        written_book.handed(doc.payload, context.device, doc.book_key)
+        written_book.handed(doc.payload, context.device, doc.book_key, reach[doc.book_key].path)
         return [_job(doc, reach[doc.book_key], job, peers.get(context.device))]
     return []
 
@@ -949,7 +965,7 @@ def acknowledge(context, body) -> dict:
         # 不是这台电脑领的、已经交给别人的：这次回执不算（电脑丢掉它）
         raise frappe.AuthenticationError
     if success and written_book.misplaced(request["meta"], doc.payload, context.device, doc.book_key,
-                                          lambda path: books.canonical(context.device, path)):
+                                          lambda path: books.canonical(context.device, path), _first_book(context.device)):
         return _misplaced(doc, request, answered)
     transition = ack_rules.acknowledgement(branch="legacy", attempt=int(doc.attempt or 0), success=success,
                                            outcome=request["outcome"], error=request["error"])
