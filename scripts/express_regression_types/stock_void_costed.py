@@ -17,7 +17,5 @@ def plan(acct: Path):
     if payload is None:
         return None, why
     c = _V.load("_stock_common")
-    made = c.seed(acct, c.write_entry, payload)
-    if not made.ok:
-        return None, f"seed OU failed: {made.error_code} {str(made.error)[:120]}"
+    made = _V.laid(c.seed(acct, c.write_entry, payload), "OU")
     return c.void_plan(acct, False, docnum=made.docnum)

@@ -9,35 +9,34 @@ _spec = importlib.util.spec_from_file_location("regtype_variants", Path(__file__
 _V = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_V)
 _BASE = _V.load("stock_transfer")
-TABLES, READBACK, write = _BASE.TABLES, _BASE.READBACK, _BASE.write
+TABLES, READBACK = _BASE.TABLES, _BASE.READBACK
 
 
 def plan(acct: Path):
-    from companion import dbf_transfer, stock_chain, stock_location
+    """用产品写法从头造，数都能手算：一件平均成本、没有明细的存货，甲仓调增 10 件（单价 10），乙仓领 2 件（领成 -2），第二天从甲调 5 件
+    过去——补过了零，领走那 2 件原来没按 10 计的差额记进这张调拨自己的凭证。日期要晚一天：同一天的会先重算领用，走不到记差额。"""
+    import datetime as dt
 
+    from companion import dbf_transfer, stock_chain, stock_guard, stock_location, stock_recost, stock_sale
+
+    c, sales = _V.load("_stock_common"), _V.load("sales")
     if not _V.perpetual(acct):
         return None, "periodic stock book"
     if not stock_chain.applies(acct):
         return None, "stock is not costed by location in this book"
     if dbf_transfer.book_row(acct) is None:
         return None, "no RL book in ISRUN"
-    return _seeded(acct, set(stock_location.warehouses(acct)))
-
-
-def _seeded(acct: Path, places: set):
-    """账套允许负库存时，用产品写法从头造（现成的负结存前后常有别的单，产品只提示重算，走不到记差额那一步）——一件科目组配齐、没有明细的存货，甲仓调增 10 件（单价 10），乙仓领 2 件
-    （领成 -2），接着的调拨补回 1 件。数都能手算。"""
-    from companion import stock_guard, stock_recost, stock_sale
-
-    c = _V.load("_stock_common")
     if not stock_guard.negative_allowed(acct):
         return None, "this book does not allow negative stock"
+    places = sorted(stock_location.warehouses(acct))
     if len(places) < 2:
         return None, "fewer than two locations"
-    source, target = sorted(places)[:2]
+    source, target = places[:2]
     moved = {c.text(r.get("STKCOD")) for r in c.rows(acct, "STCRD")}
-    for item in c.any_stock_items(acct, 100000):
-        if item["code"] in moved:
+    fresh = [item for item in c.any_stock_items(acct, 100000) if item["code"] not in moved]
+    average = stock_chain.methods(acct, {item["code"] for item in fresh})
+    for item in fresh:
+        if average[item["code"]] != stock_chain.AVERAGE:   # 先进先出没有这笔差额
             continue
         try:
             stock_sale.stock_accounts(acct, stock_recost.groups(acct, {item["code"]}).get(item["code"], ""))
@@ -47,9 +46,21 @@ def _seeded(acct: Path, places: set):
             entry, why = c.entry(acct, doctype, [c.line(item, qty, loccod=loccod, **more)])
             if entry is None:
                 return None, why
-            made = c.seed(acct, c.write_entry, entry)
-            if not made.ok:
-                return None, f"seed {doctype} failed: {made.error_code} {str(made.error)[:120]}"
-        return {"payload_version": 15, "direction": "stock", "doctype": "RL", "docdate_be": entry["docdate_be"], "ref_no": "REG-RL-REFILL",
-                "remark": "", "loccod": source, "to_loccod": target, "items": [c.line(item, "1", loccod=source)]}, None
-    return None, "no stock item without movements whose accounts are set"
+            _V.laid(c.seed(acct, c.write_entry, entry), doctype)
+        return {"payload_version": 15, "direction": "stock", "doctype": "RL", "docdate_be": sales.be(c.doc_date(acct)[0] + dt.timedelta(days=1)),
+                "ref_no": "REG-RL-REFILL", "remark": "", "loccod": source, "to_loccod": target, "items": [c.line(item, "5", loccod=source)]}, None
+    return None, "no average cost stock item without movements whose accounts are set"
+
+
+def write(payload: dict, book: Path):
+    """写完核手算的数：甲仓 5 件 50、乙仓 3 件 30、总货值 80，差额在这张调拨自己的凭证里。不对就抛，不让它算写成。"""
+    result = _BASE.write(payload, book)
+    if not result.ok:
+        return result
+    c, item = _V.load("_stock_common"), payload["items"][0]["code"]
+    worth = {c.text(r["LOCCOD"]): (c.dec(r["LOCBAL"]), round(c.dec(r["LOCVAL"]), 2)) for r in c.rows(book, "STLOC") if c.text(r["STKCOD"]) == item}
+    total = next(round(c.dec(r["TOTVAL"]), 2) for r in c.rows(book, "STMAS") if c.text(r["STKCOD"]) == item)
+    own = [r for r in c.rows(book, "GLJNLIT") if c.text(r["VOUCHER"]) == result.docnum]
+    if (worth[payload["loccod"]], worth[payload["to_loccod"]], total) != ((5, 50), (3, 30), 80) or not own:
+        raise _V.Broken(f"refilled transfer: locations {worth}, total {total}, {len(own)} voucher lines of its own")
+    return result

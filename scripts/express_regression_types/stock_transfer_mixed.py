@@ -29,6 +29,10 @@ def plan(acct: Path):
     for r in c.rows(acct, "STLOC"):
         if c.text(r["LOCCOD"]) in places:
             held.setdefault(c.text(r["STKCOD"]), []).append((c.text(r["LOCCOD"]), c.dec(r.get("LOCBAL")), bool(c.text(r.get("MLOTNUM")))))
+    mixed = {code: rows for code, rows in held.items() if len({kept for _loc, _qty, kept in rows}) > 1}
+    chains = stock_chain.read(acct, {(code, loc) for code, rows in mixed.items() for loc, _qty, _kept in rows})
+    # 记没记链照产品自己的判法（没批号但结存是 0 的仓算记着，不是混着记）
+    held = {code: [(loc, qty, bool(chains[code, loc].kept)) for loc, qty, _kept in rows] for code, rows in mixed.items()}
     ready = {item["code"]: item for item in _V.costed(acct, 100000)}
     # 没记链的那个仓调出优先：D-262 就是这一种；没有才挑记链的调出、没记链的调入
     for giving in (False, True):

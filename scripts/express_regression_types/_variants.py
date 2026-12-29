@@ -9,6 +9,17 @@ from decimal import Decimal
 from pathlib import Path
 
 
+class Broken(Exception):
+    """产品该写成的没写成、或写出来的数不对：抛出去判红，不当成「没有这种货」跳过。"""
+
+
+def laid(made, what: str):
+    """垫底单的回执：没写成就是产品的问题。"""
+    if not made.ok:
+        raise Broken(f"{what} written first failed: {made.error_code} {str(made.error)[:160]}")
+    return made
+
+
 def load(name: str):
     spec = importlib.util.spec_from_file_location(f"regtype_variant_{name}", Path(__file__).resolve().parent / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
@@ -90,9 +101,7 @@ def costed_or_seed(acct: Path, count: int):
     entry, why = c.entry(acct, "JU", [c.line(item, "10", unit_cost="10") for item in fresh])
     if entry is None:
         return [], why
-    made = c.seed(acct, c.write_entry, entry)
-    if not made.ok:
-        return [], f"seed JU failed: {made.error_code} {str(made.error)[:120]}"
+    laid(c.seed(acct, c.write_entry, entry), "JU")
     return [*items, *({**item, "take": "1"} for item in fresh)], ""
 
 
@@ -120,8 +129,8 @@ def invoice_or_seed(acct: Path):
     payload, why = sales.plan(acct)
     if payload is None:
         return None, f"no open invoice in this fiscal year and none could be written ({why})"
-    made = c.seed(acct, sales.write, payload)
-    if not made.ok:
-        return None, f"writing an invoice of this fiscal year first failed: {made.error_code} {str(made.error)[:120]}"
+    laid(c.seed(acct, sales.write, payload), "an invoice of this fiscal year")
     found = open_invoice(acct)
-    return found, "" if found is not None else "the invoice written first is not open"
+    if found is None:
+        raise Broken("the invoice written first is not open")
+    return found, ""
