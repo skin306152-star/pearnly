@@ -28,17 +28,15 @@ def fixed_for(history: str, connection: str, account_set: str) -> Dict[str, str]
     return {KIND: value} if wanted in chosen or _same_file(chosen, wanted) else {}
 
 
-def _file_of(place) -> str:
-    """这条连接上这份账套报来的文件号（两台电脑各用自己的写法报同一本，文件号相同）；没报、目录里没有的回空串。"""
-    connection, key = place
-    row = next((row for row in pool.catalog(connection) if normalize_express_account_key(row.get("source_id")) == key), None) if connection and key else None
-    return str(((row or {}).get("attributes") or {}).get(pool.BOOK_UID) or "").strip().lower()
-
-
 def _same_file(chosen, wanted) -> bool:
-    """选部门以后另一台电脑才用另一条连接报上同一本、又挑它写：记下的几处里没有它，按文件号认得出是同一本就照带（12-29）。没有文件号的不猜。"""
-    uid = _file_of(wanted)
-    return bool(uid) and any(_file_of(place) == uid for place in sorted(chosen))
+    """选部门以后另一台电脑才用另一条连接报上同一本、又挑它写：记下的几处里没有它，按账套的文件号（两台电脑各用自己的写法报同一本，文件号相同）
+    认得出是同一本就照带（12-29）。没报文件号的、目录里没有的不猜。每条连接的目录只取一次。"""
+    files = {}
+    for connection in sorted({place[0] for place in (*chosen, wanted) if place[0]}):
+        for row in pool.catalog(connection):  # loop-query: 一本账套所在的几条连接，一般一两条，每条一次
+            uid = str((row.get("attributes") or {}).get(pool.BOOK_UID) or "").strip().lower()
+            files[connection, normalize_express_account_key(row.get("source_id"))] = uid
+    return bool(files.get(wanted)) and any(files.get(place) == files[wanted] for place in chosen)
 
 
 def intake_view(connection: str, account_set_key: str, direction: str) -> Dict[str, Any]:
