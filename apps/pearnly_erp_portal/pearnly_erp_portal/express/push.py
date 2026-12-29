@@ -1617,7 +1617,7 @@ def link_party(doctype, name, company, code, wrote="", book=""):
     if not row or row.express_code or (row.express_company or company) != company:
         return
     ledger = wrote or ledger_of(company)
-    face, apart = row, ledger == contracts.LEDGER_EXPRESS and book_codes.several(_company(company))   # 几本账套里同一个编码可以是不同的家（D-257）
+    face, apart = row, _several_books(company, ledger)   # 几本账套里同一个编码可以是不同的家（D-257）
     mapped = next((row.name for row in frappe.get_all(party_doctype, filters={"express_company": company, "express_code": code, "is_active": 1},
                                                       fields=["name", "express_code", "ledger", title, tax], limit_page_length=equal_rows.LIMIT)
                    if text_search.same(row.express_code, code)  # 库里「等于」不论泰文声调（D-118）
@@ -1630,9 +1630,17 @@ def link_party(doctype, name, company, code, wrote="", book=""):
         return
     if frappe.get_all(doctype, filters={field: current, "company": ["!=", company]}, limit=1):
         return
-    # overwrite-ok: 只给还没挂码的档第一次挂上，写的是回执里的码与那本账套，不是由读到的旧值算出来的
     frappe.db.set_value(party_doctype, current, {"express_company": company, "express_code": code, "ledger": ledger,
-                                                    **({"express_claimed_from": book} if apart and book else {})}, update_modified=False)
+                                                    **_from_book(company, ledger, book)}, update_modified=False)
+
+
+def _several_books(company, ledger) -> bool:
+    return (ledger or contracts.LEDGER_EXPRESS) == contracts.LEDGER_EXPRESS and book_codes.several(_company(company))
+
+
+def _from_book(company, ledger, book) -> dict:
+    """几本账套的公司，回执挂上的编码记下是哪一本的：现用那本同步时不当它没了、也不把同码的别的档盖到它上面（D-257）。"""
+    return {"express_claimed_from": book} if book and _several_books(company, ledger) else {}
 
 
 LINES = {SALES: "ERP Sales Document Line", PURCHASE: "Purchase Line"}
@@ -1682,7 +1690,7 @@ def link_products(doctype, name, company, codes, created=(), wrote="", book=""):
     lines = _product_lines(doctype, name) if company and isinstance(codes, list) else None
     if lines is None:
         return
-    apart = (wrote or contracts.LEDGER_EXPRESS) == contracts.LEDGER_EXPRESS and book_codes.several(_company(company))
+    origin = _from_book(company, wrote, book)
     for row in codes:
         if not isinstance(row, dict):
             continue
@@ -1717,9 +1725,8 @@ def link_products(doctype, name, company, codes, created=(), wrote="", book=""):
             continue
         # 交给电脑的这一行是库存行（随单建的本地物料、出入库 / 盘点 / 收银的物料都按存货写），电脑建的就是库存品：码与「是库存品」一起挂，
         # 不然下一张单这件物料成了「有码、非库存」的 Express 费用品，被当成科目行问科目（12-14 拼车 C2-P2）
-        # 几本账套的公司记下是哪一本的（同 :func:`link_party`）：现用那本同步时不当它没了、也不把同码的别的物料盖到它上面（D-257）
         frappe.db.set_value("ERP Product", line[0], {"express_company": company, "express_code": code, "express_stock": 1,
-                                                     **({"express_claimed_from": book} if apart and book else {})},
+                                                     **origin},
                             update_modified=False)
         if code in created:
             frappe.db.set_value("ERP Product Unit", {"parenttype": "ERP Product", "parent": line[0]}, ticket_units.SOURCE,  # loop-query: 一张单里新建的几件  # overwrite-ok: 写的是固定记号，不是由读到的值算出来的
