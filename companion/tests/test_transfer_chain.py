@@ -425,3 +425,24 @@ def test_the_refill_voucher_carries_the_department_of_the_transfer(book):   # no
         lines = stock_recost.refill_voucher(book, "RL0000009", __import__("datetime").date(2026, 12, 10),
                                             {INVENTORY_ACC: Decimal(-600), COGS_ACC: Decimal(600)}, "01")
     assert [(row["ACCNUM"], row.get("DEPCOD")) for _table, row in lines[1:]] == [(INVENTORY_ACC, None), (COGS_ACC, "01")]
+
+
+def test_a_sale_takes_the_next_lot_waiting_in_its_warehouse_when_another_warehouse_is_oversold(book):   # noqa: F811
+    """12-29（D-244）：先进先出、分仓，01 仓当前那一批刚好出完、后面还有一批在等，02 仓卖超把两仓合计拖成负数：01 仓这张销货的成本按等着的
+    那一批（150），原来看「合计 ≤ 0、当前批没货」就当没有成本、记 0，也不提示。真没货的照旧记 0。"""
+    from test_stock_location import _sale, _sell
+
+    def sold(day, qty, loc):
+        res = _sell(book, _sale([_item(CODE, qty, 500.0 * qty, "stock_sale", loccod=loc)], docdate=day, ref_no=f"S{day}{loc}"))
+        assert res.ok, res.error
+        return res
+    _places(book, "F", ("01", "02"))
+    _in(book, "691201", 1, 100)
+    _in(book, "691202", 2, 150)
+    first = sold("691203", 1, "01")
+    empty = sold("691204", 5, "02")
+    assert _rows(book, "STMAS", STKCOD=CODE)[0]["TOTBAL"] == -3.0
+    after = sold("691205", 1, "01")
+    assert [_cost(book, res, "9") for res in (first, empty, after)] == [100.0, 0.0, 150.0]
+    assert [_cost(book, res, "9") for res in (sold("691206", 1, "01"), sold("691207", 1, "01"))] == [150.0, 0.0]   # 剩的一个，再卖就真没货了
+    _even(book, ("01", "02"))
