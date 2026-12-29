@@ -540,9 +540,11 @@
     "APTRN",
     "ARMAS",
     "ARTRN",
+    "BKMAS",
     "GLACC",
     "ISACC",
     "ISINFO",
+    "ISRUN",
     "ISTAB",
     "STCRD",
     "STMAS"
