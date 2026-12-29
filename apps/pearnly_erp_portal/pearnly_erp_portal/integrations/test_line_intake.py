@@ -335,6 +335,15 @@ class Flow(Base):
                 say("๙")                                                      # 只有 3 项：不是序号，照旧找
             searched.assert_called_once()
             self.assertNotIn("party", self.sessions["U1"]["payload"])
+            kept = dict(self.sessions["U1"]["payload"])
+            with patch.object(line_flow, "_searchable", return_value=[("SUP-9", "Ninth", ["01", ""])]):
+                say("01")                                                     # 正好是一个编码：按编码认，不当第 1 个（12-29）
+            self.assertEqual(self.sessions["U1"]["payload"]["party"], "SUP-9")
+            self.sessions["U1"]["payload"] = dict(kept)
+            with patch.object(line_flow, "_searchable", return_value=[]):
+                say("03")                                                     # 没有这个编码：照旧是第 3 个
+            self.assertEqual(self.sessions["U1"]["payload"]["party"], "SUP-1")
+            self.sessions["U1"]["payload"] = dict(kept)
             say("３.")
         self.assertEqual(self.sessions["U1"]["payload"]["party"], "SUP-1")
 

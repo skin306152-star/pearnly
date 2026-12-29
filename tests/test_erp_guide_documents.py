@@ -268,6 +268,22 @@ class Review(Base):
         self.assertNotIn("total", row["editable"])  # 合计按网页算法算，页面画成只读
         self.assertNotIn("lines.0.amount", row["editable"])
 
+    def test_a_name_typed_after_walk_in_was_chosen_counts(self):
+        """先答了散客 / 现金客户（采购：一般供应商），再在卡上写对方名称或税号：原来入账时照旧换成散客，写的不起作用（12-29）。"""
+        flow = _module("pearnly_erp_portal.integrations.line_flow", FALLBACK="@any", FROM_DOCUMENT="@doc")
+        walk_in = _module("pearnly_erp_portal.express.walk_in", cash_customer=lambda party: {"customer_name": "เงินสด"} if party == "CUS-CASH" else None)
+        sys.modules["pearnly_erp_portal.integrations"].line_flow, sys.modules["pearnly_erp_portal.express"].walk_in = flow, walk_in
+        doc = self.records["LI-1"]
+        for direction, party, field, value, after in (
+                ("sales", "@any", "party_name", "ABC", "@doc"), ("sales", "CUS-CASH", "party_name", "ABC", "@doc"),
+                ("sales", "CUS-CASH", "party_tax", "0105536000001", "@doc"), ("sales", "CUS-REAL", "party_name", "ABC", "CUS-REAL"),
+                ("sales", "CUS-CASH", "party_name", "", "CUS-CASH"), ("sales", "CUS-CASH", "doc_no", "IV-2", "CUS-CASH"),
+                ("purchase", "@any", "party_name", "ABC", "@doc"), ("purchase", "SUP-1", "party_name", "ABC", "SUP-1")):
+            with self.subTest(direction=direction, party=party, field=field, value=value):
+                doc.update(direction=direction, party=party, result=json.dumps(RESULT))
+                G.edit(CTX, "I:LI-1", field, value)
+                self.assertEqual(doc.party, after)
+
     def test_edits_go_back_onto_the_record_and_computed_cells_do_not_change(self):
         G.edit(CTX, "I:LI-1", "doc_no", "IV-9")
         G.edit(CTX, "I:LI-1", "lines.0.qty", "3")

@@ -12,7 +12,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 
-from pearnly_core.line_ui.labels import QUICK_LABEL_MAX, choice_labels, distinguish, typed_number  # noqa: E402
+from pearnly_core.line_ui.labels import QUICK_LABEL_MAX, choice_labels, distinguish, typed_number, zero_led  # noqa: E402
 
 
 class Labels(unittest.TestCase):
@@ -140,6 +140,15 @@ class TypedNumber(unittest.TestCase):
     def test_numbers_in_range_pick_that_item(self):
         for text, index in (("5", 4), (" 1 ", 0), ("12", 11), ("５", 4), ("๕", 4), ("5.", 4), ("05", 4)):
             self.assertEqual(typed_number(text, 12), index, text)
+
+    def test_a_number_led_by_zero_is_a_code_first(self):
+        """12-29：客户编码「01」被当成第 1 个。打的正好是列着的一个编码就是那一项；认不到的照旧当序号。"""
+        self.assertEqual(typed_number("01", 3, ["02", "03", "01"]), 2)
+        self.assertEqual(typed_number("๐๑", 2, ["02", "01"]), 1)
+        self.assertEqual(typed_number("05", 12, ["A", "B"]), 4)
+        self.assertEqual(typed_number("1", 3, ["02", "03", "1"]), 0)          # 没有前导 0 的始终是序号
+        self.assertEqual(typed_number("01", 3, ["01", "01", "02"]), 0)        # 编码重复，定不了是哪个：照序号
+        self.assertEqual([zero_led(text) for text in ("01", "10", "0", "00", "001", "", None)], ["01", "", "", "", "", "", ""])
 
     def test_other_text_is_not_a_number(self):
         for text in ("0", "13", "abc", "", None, "1 2", "-1", "0105569120102", "123", "5a"):

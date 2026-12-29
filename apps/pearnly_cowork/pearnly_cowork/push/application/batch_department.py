@@ -8,7 +8,7 @@ import frappe
 
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 from pearnly_cowork.access import scope
-from pearnly_cowork.connections import batch_fields
+from pearnly_cowork.connections import batch_fields, pool
 from pearnly_cowork.history import storage
 
 KIND = batch_fields.KIND
@@ -24,7 +24,21 @@ def fixed_for(history: str, connection: str, account_set: str) -> Dict[str, str]
         return {}
     places = storage.parse(row.get("push_department_book") or "[]") or [[row.push_connection, row.push_account_set]]
     wanted = (str(connection or ""), normalize_express_account_key(account_set))
-    return {KIND: value} if wanted in {(str(place[0] or ""), normalize_express_account_key(place[1])) for place in places} else {}
+    chosen = {(str(place[0] or ""), normalize_express_account_key(place[1])) for place in places}
+    return {KIND: value} if wanted in chosen or _same_file(chosen, wanted) else {}
+
+
+def _file_of(place) -> str:
+    """这条连接上这份账套报来的文件号（两台电脑各用自己的写法报同一本，文件号相同）；没报、目录里没有的回空串。"""
+    connection, key = place
+    row = next((row for row in pool.catalog(connection) if normalize_express_account_key(row.get("source_id")) == key), None) if connection and key else None
+    return str(((row or {}).get("attributes") or {}).get(pool.BOOK_UID) or "").strip().lower()
+
+
+def _same_file(chosen, wanted) -> bool:
+    """选部门以后另一台电脑才用另一条连接报上同一本、又挑它写：记下的几处里没有它，按文件号认得出是同一本就照带（12-29）。没有文件号的不猜。"""
+    uid = _file_of(wanted)
+    return bool(uid) and any(_file_of(place) == uid for place in sorted(chosen))
 
 
 def intake_view(connection: str, account_set_key: str, direction: str) -> Dict[str, Any]:

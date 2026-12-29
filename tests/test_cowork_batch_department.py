@@ -32,7 +32,8 @@ def _load(name, path, modules):
 
 ROWS = {}
 NOTES = {}
-POOL = types.SimpleNamespace(fact_note=lambda c, a, k: NOTES.get((c, a, k), ""),
+POOL = types.SimpleNamespace(BOOK_UID="book_uid", catalog=lambda connection: [],
+                             fact_note=lambda c, a, k: NOTES.get((c, a, k), ""),
                              set_fact_note=lambda c, a, k, v: NOTES.__setitem__((c, a, k), v))
 WRITES = []
 FRAPPE = types.SimpleNamespace(db=types.SimpleNamespace(get_value=lambda doctype, name, fields, as_dict=False: ROWS.get(name),
@@ -48,8 +49,9 @@ B = _load("batch_fields_test", APP / "connections/batch_fields.py", {
 D = _load("batch_department_test", APP / "push/application/batch_department.py", {
     "frappe": FRAPPE,
     "pearnly_cowork.access": types.SimpleNamespace(scope=types.SimpleNamespace(require=lambda *a: None)),
-    "pearnly_cowork.connections": types.SimpleNamespace(batch_fields=B),
+    "pearnly_cowork.connections": types.SimpleNamespace(batch_fields=B, pool=POOL),
     "pearnly_cowork.connections.batch_fields": B,
+    "pearnly_cowork.connections.pool": POOL,
     "pearnly_cowork.history": types.SimpleNamespace(storage=STORAGE),
     "pearnly_cowork.history.storage": STORAGE,
     "pearnly_core.express_rules.targets.identity": identity})
@@ -151,6 +153,12 @@ class Hook(unittest.TestCase):
                                            get=lambda key, default=None: {"push_department": "SUTI", "push_department_book": places}.get(key))
         self.assertEqual([D.fixed_for("H3", *place) for place in (("C1", r"s:/69exp/b/"), ("C9", r"Z:\B"), ("C1", r"S:\69EXP\A"), ("C2", r"S:\69EXP\B"))],
                          [{"department": "SUTI"}, {"department": "SUTI"}, {}, {}])
+        # 选完以后另一台电脑才用另一条连接报上同一本，又恰好挑它写：按账套的文件号认得出是同一本，部门照带；文件号不同、没报文件号的不猜（12-29）
+        rows = {"C1": [{"source_id": r"S:\69EXP\B", "attributes": {"book_uid": "U-B"}}, {"source_id": r"S:\69EXP\A", "attributes": {"book_uid": "U-A"}}],
+                "C9": [], "C5": [{"source_id": r"\\SRV\69EXP\B", "attributes": {"book_uid": "u-b"}}, {"source_id": r"X:\OTHER", "attributes": {}}]}
+        with mock.patch.object(POOL, "catalog", lambda connection: rows.get(connection, [])):
+            self.assertEqual([D.fixed_for("H3", *place) for place in (("C5", r"\\srv\69exp\b"), ("C5", r"X:\OTHER"), ("C1", r"S:\69EXP\A"), ("C7", r"S:\69EXP\B"))],
+                             [{"department": "SUTI"}, {}, {}, {}])
         ROWS["H2"] = None
         self.assertEqual(D.fixed_for("H2", "C1", r"S:\69EXP\69SINCER"), {})
 
