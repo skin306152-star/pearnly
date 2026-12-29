@@ -565,7 +565,7 @@ def test_after_a_restart_an_express_left_in_the_earlier_book_is_put_away_as_that
     for pid, path in ((41, books.a), (42, books.b), (43, str(books.root / "69EXP" / "TEST3"))):
         host_module.mark_opened(root, pid, "task-1", "", path)
     books.host.alive, put_away = lambda _pid: True, []
-    monkeypatch.setattr(Runner, "recover_orphan", lambda self: put_away.append((self.state.id, self.state.account_dir[-5:], [d.doc_id for d in self.state.docs])))
+    monkeypatch.setattr(Runner, "recover_orphan", lambda self: put_away.append((self.state.id, self.state.account_dir[-5:].replace("\\", "/"), [d.doc_id for d in self.state.docs])))
     books.host.recover_orphans()
     assert [one[1:] for one in put_away] == [("/TEST", ["R1"]), ("TEST2", ["R2"]), ("TEST3", [])] and put_away[1][0] == "task-1"
 
