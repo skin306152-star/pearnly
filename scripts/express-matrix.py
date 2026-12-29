@@ -146,6 +146,7 @@ def record_drive(reg, results, suite, tree, paths, alias, first_only=False):
                 problems.append(f"variant {variant} written {len(mine)} time(s) in the run of several")
             problems += [f"variant {variant} #{row.get('i')} did not get there: {sorted(set(proof) - _tables(row.get('reads')))} not read"
                          for row in mine if row.get("ok") and set(proof) - _tables(row.get("reads"))]
+        problems += [f"{note or 'plain'} read not run" for note in spec.get("needs", []) if note not in {row.get("note") or "" for row in rows}]   # 同一入口要分几种情形各读一次
         if all(row["type"] in owner for row in rows):
             problems.append("only variants were run")
         for row in rows:

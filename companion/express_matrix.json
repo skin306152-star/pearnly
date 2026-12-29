@@ -437,14 +437,20 @@
   "operator_readback": {
    "kind": "read",
    "tables": [
+    "APRCPCQ",
     "APTRN",
+    "ARRCPCQ",
     "ARTRN",
+    "BKTRN",
     "GLJNL",
+    "GLJNLIT",
     "ISVAT",
     "STCRD"
    ],
    "seconds": 60,
-   "why_seconds": "代录每张单存完后读回，要比 Express 存单还快"
+   "why_seconds": "代录每张单存完后读回，要比 Express 存单还快",
+   "needs": ["", "payment_method_rows"],
+   "why_tables": "付款方式核对：开录前记行数，存完只读新增行"
   },
   "express_read": {
    "kind": "read",

@@ -147,6 +147,19 @@ def test_a_variant_no_big_book_item_fits_may_be_skipped_there_but_must_be_run(tm
     assert not cell(("stock_transfer_refill", none), mixed)
 
 
+def test_a_read_entry_needs_each_of_its_cases(tmp_path):
+    def cell(*rows):
+        path = tmp_path / "drive.jsonl"
+        path.write_text("".join(json.dumps({"type": "operator_readback", "i": 0, "note": note, "ok": ok, "sec": 1, "reads": {}}) + "\n" for note, ok in rows), encoding="utf-8")
+        results = {"cells": {}}
+        _matrix().record_drive(REGISTRY, results, "biga_read", "0" * 40, [path], {})
+        return results["cells"]["operator_readback|biga_read"]["pass"]
+
+    assert cell(("", True), ("payment_method_rows", True))
+    assert not cell(("", True))   # 只读了表头：没有新增行
+    assert not cell(("", True), ("payment_method_rows", False))
+
+
 def test_a_result_recorded_without_the_variants_no_longer_counts():
     matrix = _matrix()
     tree = "0" * 40
