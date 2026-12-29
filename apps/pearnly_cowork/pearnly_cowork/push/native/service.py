@@ -1239,9 +1239,9 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         response = _response(row.branch, transition.stage, docnum, line_modes, meta, target.get('adapter') or 'express')
         response_json = call(encode, response)
         ack_digest = call(digest, [transition.stage, success, docnum, error, line_modes, meta])
-        if success and written_book.misplaced(response.get('meta'), row.payload_json, row.written_by_device or '', row.account_key,
-                                              lambda path: account_pool.canonical(row.connection, row.written_by_device or '', path),
-                                              first_book(row.connection, row.written_by_device or '')):
+        if written_book.misplaced(response.get('meta'), row.payload_json, row.written_by_device or '', row.account_key,
+                                  lambda path: account_pool.canonical(row.connection, row.written_by_device or '', path),
+                                  first_book(row.connection, row.written_by_device or '')) if success else written_book.kept_out(response.get('meta'), row.payload_json):
             return _misplaced(row, attempt, target, locks, response, docnum, transition, checked_by_person, now)
         if checked_by_person:
             attempt.ack_digest = ack_digest  # 同一份回执再来认得出（下面各路都保存这次尝试）

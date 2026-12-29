@@ -705,7 +705,7 @@ class Queue(Base):
 
     def test_a_document_operated_into_the_other_account_set_is_not_a_success(self):
         """真机：停止、换账套、继续，后两张录进了第一本，两端都报成功。"""
-        self.two_books("1.12.78")
+        self.two_books("1.12.79")
         _key, first = self.operate("PI-1", PATH, "vsn:1234/5")
         self.assertEqual(len(self.lease(self.office)["jobs"]), 1)
         self.assertEqual(self.ack(self.office, first, meta={"operator": {"batch": "T1", "account_dir": PATH}})["status"], "success")
@@ -728,7 +728,7 @@ class Queue(Base):
                     self.assertEqual(kept["wrote_elsewhere"], {"book": wrote or "", "docnum": "HP0000334"})
 
     def test_a_person_who_said_it_was_not_entered_is_not_overruled_by_the_other_account_set(self):
-        self.two_books("1.12.78")
+        self.two_books("1.12.79")
         _key, job = self.operate("PI-3", PATH_B, "vsn:9999/9")
         self.lease(self.office)
         meta = {"operator": {"batch": "T1", "account_dir": PATH}}
@@ -744,14 +744,14 @@ class Queue(Base):
             with self.subTest(flushed=flushed):
                 self.tearDown()
                 self.setUp()
-                self.older_cc(flushed)
+                self.older_cc(flushed, "1.12.78" if flushed else "1.12.49")   # 1.12.78 只有不带修复的测试包，同旧版
 
     def forget_books(self):
         for key in [key for key in fake.STATE.cache if "pearnly_operator_" in key]:
             fake.STATE.cache.pop(key)
 
-    def older_cc(self, flushed):
-        self.two_books("1.12.49")
+    def older_cc(self, flushed, old):
+        self.two_books(old)
         for number, (name, path, uid, given) in enumerate((("PI-1", PATH, "vsn:1234/5", True), ("PI-2", PATH, "vsn:1234/5", True), ("PI-3", PATH_B, "vsn:9999/9", False))):
             with self.subTest(name=name):
                 _key, job = self.operate(name, path, uid)
@@ -764,7 +764,7 @@ class Queue(Base):
                 else:
                     self.assertEqual((jobs.find_by_name(job)["status"], jobs.find_by_name(job)["reason"]), ("manual", jobs.OUTDATED))
         # 用户更新了 CC、点原来的【重试】（`push.release_operator` 撤掉旧件、同一张另交一件）：照录进第二本，不用重新传票
-        self.report(self.office, rows=[book_row(), book_row(path=PATH_B, uid="vsn:9999/9")], version="1.12.78", payload_version=30)
+        self.report(self.office, rows=[book_row(), book_row(path=PATH_B, uid="vsn:9999/9")], version="1.12.79", payload_version=30)
         jobs.cancel(job, "replaced")
         _key, again = self.operate("PI-3", PATH_B, "vsn:9999/9", key="again")
         self.assertEqual([j["log_id"] for j in self.lease(self.office)["jobs"]], [again])
@@ -773,7 +773,7 @@ class Queue(Base):
 
     def test_a_lost_document_is_not_sent_again_to_a_cc_that_would_enter_it_into_the_first_account_set(self):
         """D-252 审查：换过账套、已经派出去又丢了的那张，重发给旧版 CC 会录进第一本：转人工、问人。"""
-        self.two_books("1.12.78")
+        self.two_books("1.12.79")
         for name, path, uid in (("PI-1", PATH, "vsn:1234/5"), ("PI-2", PATH_B, "vsn:9999/9")):
             _key, job = self.operate(name, path, uid)
             self.lease(self.office)
@@ -784,12 +784,24 @@ class Queue(Base):
         found = jobs.find_by_name(job)
         self.assertEqual((found["status"], found["reason"], found["outlet"]), ("manual", jobs.LOST, unknown_rules.ASK))
 
+    def test_a_document_already_in_the_other_account_set_is_asked_about_once(self):
+        """这张在原来那本已经录过、CC 没有再录：不记成给【继续】的「公司不符」（点了又原样拦一次），记结果不明、写明在哪本。"""
+        self.two_books("1.12.79")
+        _key, job = self.operate("PI-3", PATH_B, "vsn:9999/9")
+        self.lease(self.office)
+        meta = {"operator": {"batch": "T1", "written_in": {"account_dir": PATH, "docnum": "HP0000334"}}}
+        reply = self.ack(self.office, job, result="failed", express_docnum=None, outcome="needs_review", error="[OPERATOR_COMPANY_MISMATCH] already entered", meta=meta)
+        self.assertEqual((reply["status"], reply["stage"]), ("manual", "needs_review"))
+        found = jobs.find_by_name(job)
+        self.assertEqual((found["status"], found["reason"], found["outlet"]), ("manual", jobs.LOST, unknown_rules.ASK))
+        self.assertEqual(json.loads(fake.STATE.db.table(documents.JOB)[job]["meta_json"])["wrote_elsewhere"], {"book": PATH, "docnum": "HP0000334"})
+
     def test_the_account_set_key_changing_after_it_was_handed_over_is_not_another_account_set(self):
         """领单以后心跳才报上文件号，同一路径的键变了：回执说的正是派单时的写法，照记成功。"""
-        self.two_books("1.12.78")
+        self.two_books("1.12.79")
         _key, job = self.operate("PI-1", PATH, "vsn:1234/5")
         self.lease(self.office)
-        self.report(self.office, rows=[book_row(uid="vsn:new/1"), book_row(path=PATH_B, uid="vsn:9999/9")], version="1.12.78", payload_version=30)
+        self.report(self.office, rows=[book_row(uid="vsn:new/1"), book_row(path=PATH_B, uid="vsn:9999/9")], version="1.12.79", payload_version=30)
         self.ack(self.office, job, meta={"operator": {"batch": "T1", "account_dir": PATH}})
         self.assertEqual(jobs.find_by_name(job)["status"], "success")
 

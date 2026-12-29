@@ -600,7 +600,8 @@ POS_VOUCHERS = "pos_vouchers"
 # 子菜单（原因 menu_choice）时带这张单的单据种类与子菜单里的候选命令文字，站点据此问一次走哪个、记住（评估 2026-11-05 修法 D）。
 # 只放行这两项，其余 operator 键照旧丢掉；可选：不带时净化结果与以前逐字节相同，超长 / 超条数截掉不报错。
 OPERATOR_META = "operator"
-OPERATOR_WROTE_BOOK = "account_dir"  # 单号是在哪本账套里读回来的（那台电脑的本机写法，CC 桌面版 1.12.78 起，`express_operator.written_book`，12-29）
+OPERATOR_WROTE_BOOK = "account_dir"  # 单号是在哪本账套里读回来的（那台电脑的本机写法，CC 桌面版 1.12.79 起，`express_operator.written_book`，12-29）
+OPERATOR_WRITTEN_IN = "written_in"  # 没录：这张在另一本里已经录过（``{account_dir, docnum}``，CC 桌面版 1.12.79 起）
 OPERATOR_PATH_MAX = 500
 OPERATOR_ID_MAX = 140  # 批次号、站点上的单据编号
 # 销货单实际记的收入贷方（CC 桌面版 1.12.18 起，``companion dbf_sales.revenue_entries``）：收入照物料科目组记，科目可能与载荷不同；
@@ -682,7 +683,7 @@ def clean_direct_maybe_written(meta: Any) -> Dict[str, str]:
 
 def clean_operator_meta(raw: Any) -> Dict[str, Any]:
     """``meta.operator`` → 只留 ``doc_type``（短字符串）、``menu_options``（字符串列表，空白归一、去空）、``partial``
-    （半截单 {docnum, missing, empty?}）、``voided``（这张作废掉的空单号）、``held``（{computer, account_set, doc}）、``masters``（随单新建的主档）、``account_dir``（实际录进了哪本）与 ``dialog``（配方外业务选择框），认不出的回空。
+    （半截单 {docnum, missing, empty?}）、``voided``（这张作废掉的空单号）、``held``（{computer, account_set, doc}）、``masters``（随单新建的主档）、``account_dir``（实际录进了哪本）、``written_in``（在另一本里已经录过、这次没录的）与 ``dialog``（配方外业务选择框），认不出的回空。
     有这些的另留 ``batch``、``doc``（哪一批的哪张单）：Cowork 只存净化后的回执，少了它们就认不出留下的空单头、业务选择框是谁的（D-19）。"""
     if not isinstance(raw, dict):
         return {}
@@ -736,6 +737,9 @@ def clean_operator_meta(raw: Any) -> Dict[str, Any]:
     wrote = raw.get(OPERATOR_WROTE_BOOK)
     if isinstance(wrote, str) and wrote.strip():
         out[OPERATOR_WROTE_BOOK] = wrote.strip()[:OPERATOR_PATH_MAX]
+    there = raw.get(OPERATOR_WRITTEN_IN)
+    if isinstance(there, dict) and all(isinstance(there.get(key), str) and there[key].strip() for key in (OPERATOR_WROTE_BOOK, "docnum")):
+        out[OPERATOR_WRITTEN_IN] = {OPERATOR_WROTE_BOOK: there[OPERATOR_WROTE_BOOK].strip()[:OPERATOR_PATH_MAX], "docnum": there["docnum"].strip()[:OPERATOR_DOCNUM_MAX]}
     if out:
         out.update({key: raw[key].strip()[:OPERATOR_ID_MAX] for key in ("batch", "doc") if isinstance(raw.get(key), str) and raw[key].strip()})
     return out

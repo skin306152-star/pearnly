@@ -2287,6 +2287,15 @@ class HandsInByBatches(Base):
             in_turn._stop_watch({"task": self.task})()
         self.assertEqual(asked, [(self.task, STATE["now"]), (self.task, since)])
 
+    def test_a_document_stopped_for_an_older_cc_is_handed_in_again_by_the_same_button(self):
+        """D-252 重试闭环（两产品同一处）：CC 版本旧停下的那张，更新后点【重试】就再交，答过的照用，不用重新传票。"""
+        api.hand_in("CO-1", self.task, self.ids[:2], again=["D0000"])
+        self.rows_of()["D0000"].state, self.rows_of()["D0000"].reason = "not_done", "payload_version_outdated"
+        self.submitted.clear()
+        api.task_answer(self.task, "D0000", [])
+        self.assertEqual([(ids, batch["id"], batch.get("again")) for ids, batch, _answers in self.submitted], [(["D0000"], self.task, ["D0000"])])
+        self.assertEqual((self.rows_of()["D0000"].state, self.rows_of()["D0000"].reason), ("queued", ""))
+
     def test_the_others_wait_when_the_one_answered_did_not_get_its_turn(self):
         """D-245 审查：答案还没被产品记下，别的先交会就同一题再停一次；也不让人再多等 15 秒。"""
         given = [{"kind": "payment", "value": "cash"}]

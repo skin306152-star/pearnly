@@ -936,7 +936,7 @@ def _misplaced(doc, request, answered) -> dict:
                     "meta_json": _meta_json({**_stored_meta(request), written_book.ELSEWHERE: where})})
         documents.persist(doc)
         products.job_changed(view(doc.as_dict()))
-    return _reply(doc, "success", wire="success")   # 电脑照它这一轮的结论收尾：不重录、不再报
+    return _reply(doc, "success", wire="success") if request["result"] == "success" else _reply(doc, "needs_review", wire="manual")   # 电脑照它这一轮的结论收尾：不重录、不再报
 
 
 def acknowledge(context, body) -> dict:
@@ -964,8 +964,8 @@ def acknowledge(context, body) -> dict:
     if not mine:
         # 不是这台电脑领的、已经交给别人的：这次回执不算（电脑丢掉它）
         raise frappe.AuthenticationError
-    if success and written_book.misplaced(request["meta"], doc.payload, context.device, doc.book_key,
-                                          lambda path: books.canonical(context.device, path), _first_book(context.device)):
+    if written_book.misplaced(request["meta"], doc.payload, context.device, doc.book_key, lambda path: books.canonical(context.device, path),
+                              _first_book(context.device)) if success else written_book.kept_out(request["meta"], doc.payload):
         return _misplaced(doc, request, answered)
     transition = ack_rules.acknowledgement(branch="legacy", attempt=int(doc.attempt or 0), success=success,
                                            outcome=request["outcome"], error=request["error"])

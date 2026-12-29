@@ -592,7 +592,7 @@ class Transport(unittest.TestCase):
         """D-252：1.12.49 换了账套仍录进第一本：不派，请人更新；会换的那一版、没换过的、直写的照派。"""
         operator = json.dumps({"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}})
         for version, first, payload, given in (("1.12.49", "s2", operator, False), ("1.12.49", "s1", operator, True), ("1.12.49", "", operator, True),
-                                               ("1.12.78", "s2", operator, True), ("1.12.49", "s2", "{}", True)):
+                                               ("1.12.79", "s2", operator, True), ("1.12.78", "s2", operator, False), ("1.12.49", "s2", "{}", True)):
             with self.subTest(version=version, first=first, payload=payload):
                 self.setUp()
                 self.version, noted = version, []
@@ -607,6 +607,22 @@ class Transport(unittest.TestCase):
                 self.assertEqual(("quarantine", "CWP-1", "payload_version_outdated") in self.calls, not given)
                 sent = (["pearnly_operator_sent_book", "T1", A, "s1"], r"Z:\X\S1")
                 self.assertEqual([row for row in noted if "sent_book" in row[0][0]], [sent] if given and payload == operator else [])
+
+    def test_the_same_document_goes_on_once_the_computer_is_updated(self):
+        """D-252 重试闭环：旧版 CC 停下的那张，更新后点原来的【重试】（同一任务、同一张另起一条）：派给它、录进要写的那本。部署清空过缓存也一样。"""
+        operator = json.dumps({"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}})
+        cache = types.SimpleNamespace(get=lambda key: None, set=lambda *a, **k: None)
+        for version, name, given in (("1.12.49", "CWP-1", False), ("1.12.79", "CWP-2", True)):
+            self.setUp()
+            self.version, self.first = version, "s2"
+            self.pending = [_row(name, "s1")]
+            self.records = {name: {"payload_json": operator}}
+            book = self.transport.written_book
+            with self.subTest(version=version), mock.patch.object(book.frappe, "cache", cache, create=True), \
+                    mock.patch.object(book.frappe, "local", types.SimpleNamespace(site="s"), create=True):
+                jobs_out = self.run_lease()["jobs"]
+                self.assertEqual([job["payload"]["account_dir"] for job in jobs_out], [r"Z:\X\S1"] if given else [])
+                self.assertEqual(("quarantine", name, "payload_version_outdated") in self.calls, not given)
 
     def test_a_lost_document_is_not_sent_again_to_an_older_cc_that_would_enter_it_into_the_first_account_set(self):
         """D-252 审查：部署前派给 1.12.49 的那张丢了，重发给它会录进第一本：不重发，问人。没换过的照重发。"""
@@ -1915,6 +1931,22 @@ class Ledger(unittest.TestCase):
                     self.assertFalse(self.ledger.redeliverable(row, A))                        # 直接问人，不再交给电脑
                 self._wrote(wrote, first=first, row=row, attempt=attempt)                      # 回执重发：不再动
                 self.assertEqual((row.status, self.saves), ("manual", 0))
+
+    def test_a_document_already_in_the_other_account_set_is_asked_about_once(self):
+        """同 ERP：在原来那本已经录过、CC 没有再录的，记结果不明、写明在哪本，不给点了又原样拦一次的【继续】。"""
+        operator = json.dumps({"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}})
+        for there, asked in (({"account_dir": r"S:\A", "docnum": "HP0000334"}, True), ({"account_dir": r"S:\A"}, False), (None, False)):
+            with self.subTest(there=there):
+                row = Record(name="CWP-1", status="leased", wire_attempt=1, branch="legacy", failure_count=0, fence=1, result_unknown=0, history="H-1", connection="CONN",
+                             account_key="k2", written_by_device=A, active_attempt="AT", reason="", payload_json=operator)
+                with mock.patch.object(self.ledger.frappe, "log_error", mock.Mock(), create=True), mock.patch.object(self.ledger, "_written_earlier"):
+                    result, row, _attempt, _lock = self._half({"operator": {"batch": "T1", **({"written_in": there} if there else {})}}, outcome="needs_review", row=row,
+                                                              error="[OPERATOR_COMPANY_MISMATCH] already entered")
+                self.assertEqual((row.status, row.reason == self.ledger.WROTE_ELSEWHERE), ("manual", asked))
+                if asked:
+                    reply = queue_contracts.ack_response(result)
+                    self.assertEqual((reply["status"], reply["stage"]), ("manual", "needs_review"))
+                    self.assertEqual(self.ledger.written_book.told(json.loads(row.response_json)["meta"]), {"docnum": "HP0000334", "book": r"S:\A"})
 
     def test_what_a_person_is_told_about_the_document_in_the_other_account_set(self):
         """两产品的 ``status`` 都从存下的回执取：单号与账套写目录的最后两级；说不全的不写。"""

@@ -3,7 +3,7 @@
 代录批次号就是任务号。任务中途换了账套，旧版 CC 桌面版仍按批次号沿用第一本的 Express 与读回，把后面的单录进第一本、报成功。两道：
 
 - **回执**：CC 桌面版在 ``meta.operator`` 里报单号是在哪本里读回来的（:data:`META`，那台电脑的本机写法）。成功回执认出是另一本的，或任务在这台换过账套、
-  回执说不出是哪本的，不能记成功（:func:`misplaced`）：单子不在要写的那本里，另一本里却多了一张。产品记「结果不明」、直接问人，不再交给电脑。
+  回执说不出是哪本的，不能记成功（:func:`misplaced`）：单子不在要写的那本里，另一本里却多了一张。产品记「结果不明」、直接问人，不再交给电脑。CC 说这张在另一本已经录过、没有再录的（:func:`kept_out`）同样处理。
 - **派单**：同一任务在这台电脑上已录过另一本、CC 又没更新到会换的那一版的，不派（:func:`stays_on_first`），原因同载荷版本不够。
 
 「第一次录的是哪本」以产品的写账记录为准（调用方给 ``earliest``），缓存只省一次查询：部署会清空缓存，部署前录过的任务也没记过（独立审查）。
@@ -16,11 +16,11 @@ from typing import Any, Callable, Iterable, Mapping
 import frappe
 
 from pearnly_core.express_operator import contracts
-from pearnly_core.express_rules.push.common import OPERATOR_WROTE_BOOK as META
+from pearnly_core.express_rules.push.common import OPERATOR_WRITTEN_IN, OPERATOR_WROTE_BOOK as META
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
 ELSEWHERE = "wrote_elsewhere"   # 服务端存下的：``{"book", "docnum"}``，那张录进了哪本、几号。不叫 ``maybe_written``：那是给人核对要写的那本用的单号
-SWITCHES_FROM = (1, 12, 78)    # 从这一版起，换了账套会重开 Express、按新的那本录
+SWITCHES_FROM = (1, 12, 79)    # 从这一版起，换了账套会重开 Express、按新的那本录。1.12.78 只有测试包，不带这次修复，照旧版算
 KEEP_SECONDS = 30 * 24 * 3600  # 记多久；查以前的写账记录也只看这么久（任务 7 天没动静就失效）
 EARLIER_MAX = 50
 
@@ -95,7 +95,16 @@ def stays_on_first(payload: Any, device: str, book: str, version: Any, earliest:
 def elsewhere(meta: Any, docnum: Any) -> dict:
     """录错本的那张：``{"book": 那台电脑的写法（没报为空）, "docnum"}``。"""
     operator = meta.get("operator") if isinstance(meta, Mapping) else None
-    return {"book": str((operator or {}).get(META) or "") if isinstance(operator, Mapping) else "", "docnum": str(docnum or "")[:40]}
+    operator = operator if isinstance(operator, Mapping) else {}
+    there = operator.get(OPERATOR_WRITTEN_IN) or {}
+    return {"book": str(there.get(META) or operator.get(META) or ""), "docnum": str(there.get("docnum") or docnum or "")[:40]}
+
+
+def kept_out(meta: Any, payload: Any) -> bool:
+    """失败回执里说这张在另一本已经录过、所以这次没录（``meta.operator.written_in``）：同录错本的，记「结果不明」、写明在哪本问人。不当成普通的
+    「公司不符」：那种给【继续】，点了又原样拦一次（D-252）。"""
+    operator = meta.get("operator") if isinstance(meta, Mapping) else None
+    return bool(_express(payload)) and isinstance(operator, Mapping) and isinstance(operator.get(OPERATOR_WRITTEN_IN), Mapping)
 
 
 def told(meta: Any) -> dict:
@@ -120,4 +129,4 @@ def misplaced(meta: Any, payload: Any, device: str, book: str, canonical: Callab
     return seen != str(book) if seen else _moved(payload, device, book, earliest)
 
 
-__all__ = ["EARLIER_MAX", "ELSEWHERE", "KEEP_SECONDS", "META", "earliest_of", "elsewhere", "handed", "misplaced", "stays_on_first", "told"]
+__all__ = ["EARLIER_MAX", "ELSEWHERE", "KEEP_SECONDS", "META", "earliest_of", "elsewhere", "handed", "kept_out", "misplaced", "stays_on_first", "told"]
