@@ -13,7 +13,12 @@ ids=$(docker image ls --no-trunc -q "$REPO" | sort -u) || exit 1
 [[ -n "$ids" ]] || { echo "  no $REPO images"; exit 0; }
 # shellcheck disable=SC2086  # 每个编号一个参数
 newest=$(docker image inspect -f '{{.Created}} {{.Id}}' $ids | sort -r | awk -v keep="$KEEP" 'NR <= keep {print $2}') || exit 1
-named=$(cat "$ROOT"/active-image*.json 2>/dev/null | grep -oE "$REPO@sha256:[0-9a-f]{64}"; [[ $# -eq 0 ]] || printf '%s\n' "$@")
+records=
+for record in "$ROOT"/active-image*.json; do
+  [[ -e "$record" ]] || continue
+  records+=$(cat "$record")$'\n' || { echo "  cannot read $record; nothing was removed" >&2; exit 1; }
+done
+named=$(grep -oE "$REPO@sha256:[0-9a-f]{64}" <<< "$records"; [[ $# -eq 0 ]] || printf '%s\n' "$@")
 used=$(docker ps -aq | xargs -r docker inspect -f '{{.Image}}') || exit 1
 kept=$newest$'\n'$used
 for image in $named; do kept+=$'\n'$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null); done

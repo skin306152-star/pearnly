@@ -35,7 +35,8 @@ def stub(path, body):
 
 class Runner(unittest.TestCase):
     def run_runner(self, revision=SHA, fail_product='', memory=(30000,), lock_pid=None, config_exit=0, surfaces_exit=0,
-                   plan_exit=0, prune_exit=0, images_before=None, args=(), status_before=None, since_before=None, container_image=IMAGE):
+                   plan_exit=0, prune_exit=0, images_before=None, args=(), status_before=None, since_before=None, container_image=IMAGE,
+                   docker_ps=0, inspect_rc=0, on_host=('erp', 'cowork', 'dms', 'billing'), before_unreadable=False):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             state, deploy, bin_dir = root / 'state', root / 'deploy', root / 'bin'
@@ -64,7 +65,8 @@ class Runner(unittest.TestCase):
                 f'sys.exit({config_exit})\n')
             stub(bin_dir / 'docker', f'echo "docker $*" >> "{trace}"\n'
                  f'if [ "$1 $2" = "image inspect" ]; then echo {revision}; fi\n'
-                 f'if [ "$1" = inspect ]; then echo {container_image}; fi\n'
+                 f'if [ "$1" = inspect ]; then [ {inspect_rc} = 0 ] || exit 1; echo {container_image}; fi\n'
+                 f'if [ "$1 $2" = "ps -a" ]; then [ {docker_ps} = 0 ] || exit 1; printf "%s\\n" {" ".join(f"pearnly-production-{p}-web-1" for p in on_host) or "other"}; fi\n'
                  # 站外 LINE 表面同步（surfaces 步骤）：按产品回一行 SUMMARY；surfaces_exit 非 0 时 cowork 那一步失败
                  'case "$*" in *pearnly_core.line_surfaces*) p=${@: -1}; echo "SUMMARY {\\"product\\": \\"$p\\"}";'
                  f' [ "$p" != cowork ] || exit {surfaces_exit} ;; esac\n')
@@ -78,6 +80,8 @@ class Runner(unittest.TestCase):
                 (state / f'deploy-{SHA[:8]}.status').write_text(status_before + '\n')
             if images_before is not None:
                 (state / f'deploy-{SHA[:8]}.before').write_text(images_before + '\n')
+            if before_unreadable:   # 在、但读不出
+                (state / f'deploy-{SHA[:8]}.before').mkdir()
             if since_before is not None:
                 (state / f'deploy-{SHA[:8]}.since').write_text(since_before + '\n')
             if lock_pid is not None:
@@ -102,7 +106,7 @@ class Runner(unittest.TestCase):
                         'files of an earlier release are moved aside in the same step')
         steps = [line.split()[0] if not line.startswith('docker') else ' '.join(line.split()[:2]) for line in trace]
         self.assertEqual([s for s in steps if s not in ('docker rm', 'docker inspect')], [
-            'docker ps', 'docker image', 'docker create', 'docker cp', 'check-deploy-image', 'check-tenant-config',
+            'docker ps', 'docker ps', 'docker image', 'docker create', 'docker cp', 'check-deploy-image', 'check-tenant-config',
             'surfaces-plan.sh',
             'activate-product.sh', 'activate-product.sh', 'activate-product.sh',
             'docker exec', 'docker exec', 'docker exec',
@@ -126,6 +130,27 @@ class Runner(unittest.TestCase):
             self.assertRegex(step, r'^docker rm -f?v ', 'a removed container must not leave its volumes behind')
         result, trace, status, log, _ = self.run_runner(fail_product='erp')
         self.assertFalse([line for line in trace if line.startswith('prune')])
+
+    def test_images_that_cannot_be_read_stop_the_deployment_before_anything_changes(self):
+        # D-250：读不出当成「没有在跑的」，部署完收旧镜像就会把退回要用的那份删掉
+        for given in ({'docker_ps': 1}, {'inspect_rc': 1}, {'container_image': ''}, {'before_unreadable': True}):
+            with self.subTest(given=given):
+                result, trace, status, log, locked = self.run_runner(**given)
+                self.assertEqual((result.returncode, status), (1, 'failed start'), log)
+                self.assertIn('production is unchanged', log)
+                self.assertFalse([l for l in trace if l.startswith(('docker cp', 'docker create', 'activate', 'prune'))])
+                self.assertFalse(locked)
+        result, trace, status, log, _ = self.run_runner(on_host=('erp',))   # 机器上确实没有的不算读不出
+        self.assertEqual((result.returncode, status), (0, 'ok'), log)
+        self.assertIn('pearnly-production-dms-web-1 is not on this host', log)
+
+    def test_without_a_record_of_what_ran_before_no_old_image_is_removed(self):
+        for given in ({'on_host': ()}, {'args': ('--from', 'readback'), 'status_before': 'failed readback', 'since_before': '1700000000'}):
+            with self.subTest(given=given):
+                result, trace, status, log, _ = self.run_runner(**given)
+                self.assertEqual((result.returncode, status), (0, 'ok'), log)
+                self.assertIn('old images were kept', log)
+                self.assertFalse([l for l in trace if l.startswith('prune')])
 
     def test_preview_runs_with_the_new_image_and_its_failure_changes_nothing(self):
         result, trace, status, log, _ = self.run_runner()
@@ -268,7 +293,8 @@ class RunnerSelfCheck(unittest.TestCase):
 class Readback(unittest.TestCase):
     def run_readback(self, containers=None, maintenance=0, errors=0, codes=None, record=IMAGE, rejected='NULL', browser='NULL',
                      browser_before=0, liff='2010411313-aaaa1111', liff_exit=0, liff_seen=None, entries_exit=0,
-                     export=True, unmarked=(), bench_max=47185920, nginx_mib=45, upload_code=403, surfaces=None):
+                     export=True, unmarked=(), bench_max=47185920, nginx_mib=45, upload_code=403, surfaces=None, broken='',
+                     nginx_sites=('testcowork.pearnly.com', 'erpcowork.pearnly.com')):
         containers = containers or {
             'pearnly-production-erp-web-1': IMAGE, 'pearnly-production-erp-ocr-worker-1': IMAGE,
             'pearnly-production-mariadb-1': 'mariadb:11', 'pearnly-production-billing-web-1': IMAGE}
@@ -296,6 +322,9 @@ class Readback(unittest.TestCase):
 import json, sys
 args = sys.argv[1:]
 containers = json.load(open("{root}/containers.json"))
+if "{broken}" in {{"ps": ["ps"] * (args[0] == "ps"), "image": ["image"] * (args[0] == "inspect" and "Config.Image" in args[2]),
+                "zone": ["zone"] * ("time_zone" in args[-1])}}.get("{broken}", []):
+    sys.exit(1)
 if args[0] == "ps":
     print("\\n".join(list(containers) + ["pearnly-maintenance-erp"]))
 elif args[0] == "inspect" and "Config.Image" in args[2]:
@@ -311,7 +340,7 @@ elif args[0] == "exec" and "python3" in args:
     product = args[3].split("-")[2]
     print(f"site-a-{{product}}.pearnly.com {maintenance} {liff}\\nsite-b-{{product}}.pearnly.com 0 -")
 elif args[0] == "exec" and "UPLOAD_MAX_BYTES" in args[-1]:
-    print("46137344 47185920 {bench_max}")
+    print("" if "{broken}" == "limits" else "46137344 47185920 {bench_max}")
 elif args[0] == "exec" and "time_zone" in args[-1]:
     print("Asia/Bangkok")
 elif args[0] == "exec" and "sum(error" in args[-1]:
@@ -327,12 +356,12 @@ case "$url" in {''.join(f'{u}) printf {c} ;; ' for u, c in codes.items())}*assis
 ''')
             nginx = root / 'nginx'
             nginx.mkdir()
-            for site in ('testcowork.pearnly.com', 'erpcowork.pearnly.com'):
+            for site in nginx_sites:
                 (nginx / f'pearnly-tenant-{site}.conf').write_text(f'server {{ client_max_body_size {nginx_mib}m; }}\n')
             state = root / 'state'
             state.mkdir()
             env = dict(os.environ, PATH=f'{bin_dir}{os.pathsep}{os.environ["PATH"]}', PEARNLY_DEPLOY_ROOT=str(deploy),
-                       PEARNLY_DEPLOY_PING_WAIT_SECONDS='0', PEARNLY_STATE_DIR=str(state), PEARNLY_NGINX_CONF_DIR=str(nginx))
+                       PEARNLY_DEPLOY_PING_WAIT_SECONDS='0', PEARNLY_STATE_DIR=str(state), PEARNLY_NGINX_CONF_DIR=str(nginx) + ('/missing' if broken == 'nginx' else ''))
             result = subprocess.run(['bash', str(READBACK), IMAGE, '1761600000'], env=env, text=True,
                                     capture_output=True, timeout=60)
             marker = state / 'last-readback-ok'
@@ -354,6 +383,25 @@ case "$url" in {''.join(f'{u}) printf {c} ;; ' for u, c in codes.items())}*assis
             result = self.run_readback(**kwargs)
             self.assertEqual(result.returncode, 1, kwargs)
             self.assertIn(said, result.stdout + result.stderr)
+
+    def test_what_cannot_be_read_is_a_problem_not_a_pass(self):
+        # D-250：清单读不出时下面几项一个都没查，以前照样算通过
+        no_worker = {'pearnly-production-erp-web-1': IMAGE}
+        for given, said in (({'broken': 'ps'}, 'cannot list the containers'), ({'broken': 'image'}, 'pearnly-production-erp-web-1: cannot read its image'),
+                            ({'containers': {'someone-else-1': IMAGE}}, 'no pearnly-production containers found'),
+                            ({'containers': no_worker}, 'no ocr-worker containers found'),
+                            ({'broken': 'zone'}, 'site-a-erp.pearnly.com: cannot read its time zone'),
+                            ({'broken': 'limits'}, 'pearnly-production-erp-web-1: upload limits are unreadable'),
+                            ({'broken': 'nginx'}, 'cannot read '), ({'nginx_sites': ()}, 'no tenant nginx configuration')):
+            with self.subTest(given=given):
+                result = self.run_readback(**given)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn('PROBLEM ' + said, result.stdout)
+                self.assertEqual(result.readback_ok, '')
+        # 测试租户都切在测试机上：读到了、确实没有，写明没探，不算问题
+        result = self.run_readback(nginx_sites=('erpcowork.pearnly.com',))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('no test tenant is served by this host', result.stdout)
 
     def test_clean_readback_passes(self):
         result = self.run_readback()
@@ -428,13 +476,64 @@ case "$url" in {''.join(f'{u}) printf {c} ;; ' for u, c in codes.items())}*assis
                 self.assertIn('PROBLEM', result.stdout)
 
 
+class SurfacesPlan(unittest.TestCase):
+    """激活前用新镜像做的预览（surfaces-plan.sh）：哪一步读不出、结果读不懂，都算没跑成。"""
+
+    def run_plan(self, broken='', summary='{"product": "dms", "failed": {}}', noise='', rc=0):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            stub(root / 'timeout', 'shift; exec "$@"\n')
+            stub(root / 'chown', 'exit 0\n')
+            stub(root / 'docker', f'''echo "$*" >> "{root}/trace"
+case "$*" in
+  "image inspect"*) ;;
+  *common_site_config.json*run*|exec*) [ "{broken}" != config ] || {{ echo "{{cut"; exit 0; }}; echo '{{"redis_cache": "redis://live:6379"}}' ;;
+  *NetworkSettings*) [ "{broken}" != network ] || exit 1; echo production_runtime; echo second ;;
+  *HostConfig.Dns*) [ "{broken}" != dns ] || exit 1; echo "--dns 1.1.1.1 " ;;
+  *Config.Env*) [ "{broken}" != environment ] || exit 1; echo A=1; echo ;;
+  run*) cp "$(printf '%s' "$*" | sed 's/.* -v \\([^ ]*common.json\\):.*/\\1/')" "{root}/conf"
+        printf '%s\\n' {json.dumps(noise)}; [ -z '{summary}' ] || echo 'SUMMARY {summary}'; exit {rc} ;;
+esac
+''')
+            result = subprocess.run(['bash', str(HERE / 'surfaces-plan.sh'), IMAGE], text=True, capture_output=True, timeout=30,
+                                    env=dict(os.environ, PATH=f'{root}{os.pathsep}{os.environ["PATH"]}', PEARNLY_PLAN_PRODUCTS='dms'))
+            result.runs = [l for l in (root / 'trace').read_text().splitlines() if l.startswith('run ')]
+            result.conf = (root / 'conf').read_text() if (root / 'conf').exists() else ''
+            return result
+
+    def test_a_clean_preview_is_cut_off_from_the_live_cache(self):
+        result = self.run_plan()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.conf), {'redis_cache': 'redis://127.0.0.1:9'})
+        self.assertIn('--network production_runtime --dns 1.1.1.1 ', result.runs[0])
+        old = self.run_plan(summary='', noise='No module named pearnly_core.line_surfaces', rc=1)   # 更早的镜像：没有可比的
+        self.assertEqual(old.returncode, 0, old.stdout + old.stderr)
+        self.assertIn('PLAN-SKIP dms', old.stdout)
+
+    def test_what_cannot_be_read_fails_the_preview(self):
+        for broken in ('config', 'network', 'dns', 'environment'):
+            with self.subTest(broken=broken):
+                result = self.run_plan(broken)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn('PLAN-FAILED dms: cannot', result.stdout)
+                self.assertEqual(result.runs, [], 'no preview container with half a configuration')
+
+    def test_a_summary_that_cannot_be_understood_fails_the_preview(self):
+        for summary, rc in (('{"product": "dms", "fai', 0), ('{"product": "dms"}', 0), ('{"failed": {"a": "x"}}', 1), ('', 0), ('{"failed": {}}', 2)):
+            with self.subTest(summary=summary, rc=rc):
+                result = self.run_plan(summary=summary, rc=rc)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn('PLAN-FAILED dms: preview exited', result.stdout)
+
+
 class Driver(unittest.TestCase):
     """deploy.sh with fake git / gh / ssh: the order of calls and where it stops."""
 
     def run_driver(self, *args, build='success', stage='success', remote_status='ok', candidate='success',
                    busy_server=False, attach_failures=0, flows=FLOWS_OK, base_flows='', changed='', on_main=True,
                    with_map=False, tooling=None, config_rc=0, liff_rc=0, dump=True, manual='', external=False, external_rc=0,
-                   external_facts=True, live=(f'{IMAGE} {OLD}',) * 3, plan_rc=0, archive_broken='', archive_lacks='', flows_unread='', started='STARTED 4242', manifest_lost=False, docker_rc=0):
+                   external_facts=True, live=(f'{IMAGE} {OLD}',) * 3, plan_rc=0, archive_broken='', archive_lacks='', flows_unread='', started='STARTED 4242', manifest_lost=False, docker_rc=0,
+                   removed='', tree_unread=False):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             repo, bin_dir = root / 'repo', root / 'bin'
@@ -467,13 +566,16 @@ class Driver(unittest.TestCase):
             # 发布标记：已有的只有 TAG（与本次脚本自己打、推上去的）；--is-ancestor 按 on_main 回
             # ls-tree 照真 git：提交里有的路径印出来，没有的什么都不印；archive 缺任何一个就整份失败
             has = (['check-tenant-config'] if with_map else []) + (['external-config-collect'] if external else []) + ([archive_broken] if archive_broken else [])
+            has += ['deploy-run.sh', 'surfaces-plan.sh'] + (['check-deploy-image.py'] if tooling is not None or manifest_lost else [])
+            has = [name for name in has if name != removed]
             listed = '|'.join(f'*{name}*' for name in dict.fromkeys(has)) or 'nothing'
             broken = {'': '', 'cut': f'*" archive "*{archive_broken}*) head -c 700 /dev/zero; exit 141 ;;',
                       'empty': f'*" archive "*{archive_broken}*) : ;;'}[archive_lacks or ('cut' if archive_broken else '')]
             stub(bin_dir / 'git', f'''echo "git $*" >> "{trace}"
 case "$*" in
-  *" ls-tree "*) case "$*" in {listed}) echo found ;; esac ;;
+  *" ls-tree "*) {'exit 128' if tree_unread else ':'}; case "$*" in {listed}) echo found ;; esac ;;
   {broken}
+  *" log -1 "*) case "$*" in *{removed or 'nothing'}*) echo c0ffee1 ;; esac ;;
   *"--is-ancestor"*) {'exit 0' if on_main else 'exit 1'} ;;
   *"tag -l"*) echo {TAG} ;;
   *"tag -a"*) printf '%s' "$*" | sed 's/.* tag -a \\([^ ]*\\).*/\\1/' > "{root}/made-tag" ;;
@@ -691,6 +793,20 @@ esac
                 self.assertRegex(result.stderr, '没能从提交|取出的核对脚本不全')
                 self.assertNotIn('跳过', result.stdout)
                 self.assertEqual(self.kinds(calls), [])
+
+    def test_a_check_removed_or_renamed_since_is_not_taken_for_an_older_commit(self):
+        # D-250：主脚本被删或改名时提交里也没有它，以前当成「更早的标记没有这项检查」跳过
+        for args, removed in (((), 'check-tenant-config'), (('--dry-run',), 'external-config-collect'), (('--dry-run',), 'surfaces-plan.sh'),
+                              (('--dry-run',), 'check-deploy-image.py'), (('--dry-run',), 'deploy-run.sh')):
+            with self.subTest(args=args, removed=removed):
+                result, calls = self.run_driver(*args, with_map=True, external=True, removed=removed)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn('但它以前有（c0ffee1', result.stderr)
+                self.assertFalse([c for c in self.kinds(calls) if c.startswith('dispatch') or c == 'ssh start'])
+        result, calls = self.run_driver(with_map=True, tree_unread=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('读不出提交', result.stderr)
+        self.assertEqual(self.kinds(calls), [])
 
     def test_a_flow_result_that_cannot_be_read_is_not_taken_for_none(self):
         # 读不到本提交（或中间那个提交）的结果时沿用更早的全套，会把「没通过」放过去

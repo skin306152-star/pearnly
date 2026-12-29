@@ -252,7 +252,11 @@ tooling_note() {  # tooling_note <生产机的输出>
   rc=$(sed -n 's/^TOOLING_RC //p' <<<"$1")
   if [[ -z "$rc" ]]; then
     # 有这项预检却没有结果（本机清单没生成、输出断了）不能当成通过
-    checker=$(git -C "$REPO" show "$sha:scripts/production/check-deploy-image.py" 2>/dev/null) || checker=
+    checker=
+    if ! not_yet scripts/production/check-deploy-image.py; then
+      checker=$(git -C "$REPO" show "$sha:scripts/production/check-deploy-image.py") ||
+        stop "读不出提交 $short 的 check-deploy-image.py" "生产没动" "本机仓库问题；恢复后重跑"
+    fi
     [[ "$checker" != *"--manifest"* ]] ||
       stop "部署工具核对没跑成（没有结果）" "生产没动" "多半是本机没生成出文件清单：看上面的报错，修好后重跑"
     say "部署工具核对：提交 $short 还没有这项预检，跳过"; return 0
@@ -270,8 +274,9 @@ tooling_note() {  # tooling_note <生产机的输出>
 
 surfaces_preview() {  # surfaces_preview <镜像>：演练用，一次 SSH，生产机上先核部署工具，再跑本提交里的 surfaces-plan.sh
   local image=$1 plan out rc=0
-  plan=$(git -C "$REPO" show "$sha:scripts/production/surfaces-plan.sh" 2>/dev/null) ||
-    { say "站外 LINE 表面预览：提交 $short 还没有 surfaces-plan.sh，跳过"; return 0; }
+  if not_yet scripts/production/surfaces-plan.sh; then say "站外 LINE 表面预览：提交 $short 还没有 surfaces-plan.sh，跳过"; return 0; fi
+  plan=$(git -C "$REPO" show "$sha:scripts/production/surfaces-plan.sh") ||
+    stop "读不出提交 $short 的 surfaces-plan.sh" "生产没动" "本机仓库问题；恢复后重跑"
   out=$( { tooling_check; printf '%s\n' "$plan"; } | ssh_production "bash -s '$image'" 2>&1) || rc=$?
   tooling_note "$out"
   surfaces_note "$out"
@@ -280,14 +285,24 @@ surfaces_preview() {  # surfaces_preview <镜像>：演练用，一次 SSH，生
   say "站外 LINE 表面预览完（${image}）"
 }
 
+# 这个提交有没有这个文件：0 还没有（比这个文件更早的标记），1 有。读不出、或以前有后来被删掉 / 改名了，一律停下：
+# 那不是「更早的标记」，当成还没有就会不核对接着部署（D-250）
+not_yet() {  # not_yet <路径>
+  local found before
+  found=$(git -C "$REPO" ls-tree --name-only "$sha" -- "$1") &&
+    before=$(git -C "$REPO" log -1 --format=%h "$sha" -- "$1") ||
+    stop "读不出提交 $short 里有没有 $1" "生产没动" "本机仓库问题；恢复后重跑"
+  [[ -z "$found" ]] || return 1
+  [[ -z "$before" ]] ||
+    stop "提交 $short 里没有 $1，但它以前有（$before 删掉或改了名）" "生产没动" "部署前这一项核对会漏掉：把文件恢复，或在 scripts/production/deploy.sh 里改成新的路径"
+}
+
 # 从要部署的提交里取一组核对脚本：0 取齐了；1 这个提交还没有这项检查（主脚本不在，更早的标记）。
 # 主脚本在、别的缺了或没取出来，一律停下：以前读取失败、少一个文件都当成「还没有」，跳过核对接着部署（D-247）
 take_files() {  # take_files <目录> <主脚本> <一起用的路径…>
-  local to=$1 main=$2 found path
+  local to=$1 main=$2 path
   shift
-  found=$(git -C "$REPO" ls-tree --name-only "$sha" -- "$main") ||
-    stop "读不出提交 $short 里有没有 $main" "生产没动" "本机仓库问题；恢复后重跑"
-  [[ -n "$found" ]] || return 1
+  if not_yet "$main"; then return 1; fi
   # 先落成文件再解开，不用管道：管道断了分不清是哪一头
   rm -f "$to/take.tar"
   { git -C "$REPO" archive "$sha" "$@" > "$to/take.tar" && tar -x -C "$to" -f "$to/take.tar"; } ||
@@ -514,7 +529,8 @@ elif [[ $mode == dry-run ]]; then
   if [[ -n "$preview_digest" ]]; then plan_note="--digest 指定"; else plan_note="生产正在跑的镜像；要看这一批的预览，先构建并放镜像，再带 --digest 演练"; fi
   say "站外 LINE 表面预览：用 ${plan_digest}（${plan_note}）"
   surfaces_preview "$IMAGE_REPO@$plan_digest"
-  if runner=$(git -C "$REPO" show "$sha:scripts/production/deploy-run.sh" 2>/dev/null); then
+  if ! not_yet scripts/production/deploy-run.sh; then
+    runner=$(git -C "$REPO" show "$sha:scripts/production/deploy-run.sh") || stop "读不出提交 $short 的 deploy-run.sh" "生产没动" "本机仓库问题；恢复后重跑"
     source_note="提交 $short"
   else
     runner=$(cat "$REPO/scripts/production/deploy-run.sh"); source_note="本工作树（提交 $short 还没有这个脚本）"

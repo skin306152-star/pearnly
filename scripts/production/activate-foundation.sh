@@ -16,6 +16,13 @@ python3 "$root/scripts/production/check-deploy-image.py" "$image" "$root" --reti
 # 按机器算的容量参数（见 activate-product.sh）：MariaDB 的内存、缓冲池、连接数没在 runtime.env 写死时跟着机器走。
 python3 "$root/infrastructure/production/sizing.py" --write /opt/pearnly/state/sizing.env >/dev/null \
   || { echo "sizing skipped; using runtime.env only" >&2; : > /opt/pearnly/state/sizing.env; }
+# 登录主题上次的记录在停任何服务之前读：有记录却读不出就停，不当成第一次激活（那样登录服务不重启、一直用旧登录页，D-250）
+themes_record=/opt/pearnly/state/keycloak-themes.sha256
+themes_before=
+if [[ -e "$themes_record" ]]; then
+  themes_before=$(cat "$themes_record") || { echo "cannot read $themes_record; nothing was stopped" >&2; exit 1; }
+  themes_before=${themes_before:-empty}  # 空文件（上次写到一半）：按主题变了处理，重启一次登录服务
+fi
 test -s /opt/pearnly/secrets/member-identity.json
 docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
 docker compose --env-file /opt/pearnly/state/sizing.env --env-file /opt/pearnly/secrets/runtime.env -f "$compose" config --quiet
@@ -53,8 +60,6 @@ PY
 keycloak_before=$(docker compose --env-file /opt/pearnly/state/sizing.env --env-file /opt/pearnly/secrets/runtime.env -f "$compose" ps -q keycloak)
 docker compose --env-file /opt/pearnly/state/sizing.env --env-file /opt/pearnly/secrets/runtime.env -f "$compose" up -d mariadb redis-cache redis-queue keycloak
 keycloak_after=$(docker compose --env-file /opt/pearnly/state/sizing.env --env-file /opt/pearnly/secrets/runtime.env -f "$compose" ps -q keycloak)
-themes_record=/opt/pearnly/state/keycloak-themes.sha256
-themes_before=$(cat "$themes_record" 2>/dev/null || true)
 if [[ -n "$themes_before" && "$themes_before" != "$themes_digest" && -n "$keycloak_before" && "$keycloak_before" == "$keycloak_after" ]]; then
   # 主题文件变了、容器没重建：Keycloak 缓存着已加载的主题和压缩过的资源，清掉压缩缓存再重启才生效（停登约 40 秒）。
   # 第一次（还没有记录）只记下、不重启。

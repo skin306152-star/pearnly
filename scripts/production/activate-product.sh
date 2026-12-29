@@ -24,11 +24,20 @@ docker image inspect "$image" --format '{{index .Config.Labels "org.opencontaine
 # 占用按开户代理现有机制判：开户代理整张工单持着 provision.lock，这里上面已 flock 同一把锁，此刻没有工单在跑；
 # 另外容器里还有 site-step.py 进程（上一张工单的 SSH 断了、步骤还在跑完）也算在用，留着并告警，不中途杀掉。
 maintenance="pearnly-maintenance-$product"
-maintenance_labels=$(docker inspect --format '{{index .Config.Labels "pearnly.role"}}/{{index .Config.Labels "pearnly.group"}}' "$maintenance" 2>/dev/null) \
-  || maintenance_labels=
-if [[ "$maintenance_labels" == "maintenance/$product" ]]; then
-  # 先存下再匹配：管道接 grep -q 在 pipefail 下会因 SIGPIPE 误判成「没在用」
-  maintenance_processes=$(docker top "$maintenance" -o pid,args 2>/dev/null) || maintenance_processes=
+# 先列出来再读：列不出、读不出就停（这时线上什么都没动），不当成「没有这个容器」「没有步骤在跑」（D-250：读不出进程表就删，会把跑到一半的开户步骤杀掉）。
+maintenance_unread() { printf 'Could not read %s (%s); no service was stopped and no site was changed.\n' "$maintenance" "$1" >&2; exit 1; }
+maintenance_found=$(docker ps -a --filter "name=^/$maintenance\$" --format '{{.Names}}') || maintenance_unread "container list"
+maintenance_labels=
+if [[ -n "$maintenance_found" ]]; then
+  maintenance_labels=$(docker inspect --format '{{index .Config.Labels "pearnly.role"}}/{{index .Config.Labels "pearnly.group"}} {{.State.Running}}' "$maintenance") \
+    || maintenance_unread "labels"
+fi
+if [[ "${maintenance_labels% *}" == "maintenance/$product" ]]; then
+  maintenance_processes=
+  if [[ "${maintenance_labels##* }" != false ]]; then  # 已经停了的容器没有进程表可读，也就没有步骤在跑
+    # 先存下再匹配：管道接 grep -q 在 pipefail 下会因 SIGPIPE 误判成「没在用」
+    maintenance_processes=$(docker top "$maintenance" -o pid,args) || maintenance_unread "process list"
+  fi
   if [[ "$maintenance_processes" == *site-step.py* ]]; then
     printf '%s is still running a provisioning step; kept.\n' "$maintenance" >&2
   else
@@ -43,34 +52,90 @@ bash /opt/pearnly/deploy/scripts/production/ensure-swap.sh >/dev/null
 python3 /opt/pearnly/deploy/infrastructure/production/capacity.py --product "$product" --wait-seconds 600
 previous_container=$("${compose[@]}" ps --quiet "$product-web")
 previous_image=$(docker inspect "$previous_container" --format '{{.Image}}')
-# 站点清单在关站之前读，读不全就停在这里（线上还没动）：下面按它逐站迁移，而最后开站是 `--site all`，漏一个就是没迁移却照样开放（D-249）。
+# 站点清单在关站之前读，读不全就停在这里（线上还没动）：下面按它逐站关站、迁移、开站，漏一个就是没迁移却照样开放（D-249）。
 # 在还跑着的旧网页容器里读：新镜像的一次性容器一启动就往共享目录里链接静态文件，关站前不能用。每站一行 `site <名字>`，末行 `end <总数>`。
-listing=$("${compose[@]}" exec -T "$product-web" sh -c 'cd /home/frappe/frappe-bench/sites && n=0 && for d in */; do if [ -f "$d/site_config.json" ]; then echo "site ${d%/}"; n=$((n+1)); fi; done && echo "end $n"' </dev/null) \
+list_command='cd /home/frappe/frappe-bench/sites && n=0 && for d in */; do if [ -f "$d/site_config.json" ]; then echo "site ${d%/}"; n=$((n+1)); fi; done && echo "end $n"'
+parsed=
+parse_sites() {  # parse_sites <清单输出>：站点放进 parsed；不全或名字不对就说明并回 1
+  local line listed=0 expected=
+  parsed=
+  while IFS= read -r line; do
+    line=${line%$'\r'}
+    case "$line" in
+      "site "*)
+        if [[ ! "${line#site }" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]]; then
+          printf 'Unexpected %s site directory name "%s".\n' "$product" "${line#site }" >&2; return 1
+        fi
+        parsed+="${line#site } "; listed=$((listed + 1)) ;;
+      "end "*) expected=${line#end } ;;
+    esac
+  done <<<"$1"
+  if [[ "$listed" == 0 || "$listed" != "$expected" ]]; then
+    printf 'The %s site list is incomplete (%s listed, %s counted).\n' "$product" "$listed" "${expected:-none}" >&2; return 1
+  fi
+}
+listing=$("${compose[@]}" exec -T "$product-web" sh -c "$list_command" </dev/null) && parse_sites "$listing" \
   || { printf 'Could not list the %s sites; no service was stopped and no site was changed.\n' "$product" >&2; exit 1; }
-sites= listed=0 expected=
-while IFS= read -r line; do
-  line=${line%$'\r'}
-  case "$line" in
-    "site "*)
-      if [[ ! "${line#site }" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]]; then
-        printf 'Unexpected %s site directory name "%s"; no service was stopped and no site was changed.\n' "$product" "${line#site }" >&2; exit 1
-      fi
-      sites+="${line#site } "; listed=$((listed + 1)) ;;
-    "end "*) expected=${line#end } ;;
-  esac
-done <<<"$listing"
-if [[ "$listed" == 0 || "$listed" != "$expected" ]]; then
-  printf 'The %s site list is incomplete (%s listed, %s counted); no service was stopped and no site was changed.\n' "$product" "$listed" "${expected:-none}" >&2; exit 1
+sites=$parsed
+# 维护状态逐站从站点配置读回（D-251：`bench --site all set-maintenance-mode` 只作用于排第一的站点，所以逐站做、逐站回读）。
+maintenance_reader='import json, sys
+for site in sys.argv[1:]:
+    with open(f"/home/frappe/frappe-bench/sites/{site}/site_config.json") as f:
+        print("state", site, "on" if json.load(f).get("maintenance_mode") else "off")'
+sites_in() {  # sites_in <on|off>：印出处在这个状态的站点（一行、空格隔开）；有一个站读不出就回 1
+  local rows site found=
+  # shellcheck disable=SC2086  # 每个站点一个参数，名字在 parse_sites 核过
+  rows=$("${compose[@]}" exec -T "$product-web" python3 -c "$maintenance_reader" $sites </dev/null) || return 1
+  rows=$'\n'${rows//$'\r'/}$'\n'
+  for site in $sites; do
+    case "$rows" in
+      *$'\n'"state $site $1"$'\n'*) found+="$site " ;;
+      *$'\n'"state $site on"$'\n'*|*$'\n'"state $site off"$'\n'*) ;;
+      *) return 1 ;;
+    esac
+  done
+  printf '%s' "$found"
+}
+set_maintenance() { "${compose[@]}" exec -T "$product-web" bench --site "$1" set-maintenance-mode "$2" </dev/null; }
+# 关站前本来就开着的：关到一半出错只把这些开回去。原来就在维护里的（上次激活停在半路）不能顺手开放
+open_before=$(sites_in off) \
+  || { printf 'Could not read the maintenance state of every %s site; no service was stopped and no site was changed.\n' "$product" >&2; exit 1; }
+if [[ "$open_before" != "$sites" ]]; then
+  printf 'Some %s sites were already in maintenance; open before this activation: %s\n' "$product" "${open_before:-none}" >&2
 fi
 # 长任务的后台先收：停掉它就不再接新的，在跑的那一件给 15 分钟跑完（ERP 主档落库、Cowork 对账常超过下面别的后台那 660 秒；中途
 # 杀掉不丢数据，但主档要从头再读一遍、大账套多花约一小时）。放在关站之前，等的这段时间用户照常用；排着的留在队列里，新版起来接着做。
 long_worker=
 if [[ "$product" == cowork ]]; then long_worker=cowork-long-worker; fi
 if [[ "$product" == erp ]]; then long_worker=erp-masters-worker; fi
+# 到全部站点关好为止出任何错：数据库还没动，把已经关了的站点开回去、把停掉的长任务后台照旧版起回来（做不到就明说要手动做）。
+# 关站之后换成下面那句 trap。
+closing=
+undo_close() {
+  trap - ERR
+  local site opened still=
+  for site in $closing; do
+    [[ " $open_before" != *" $site "* ]] || set_maintenance "$site" off || true
+  done
+  if [[ -n "$closing" ]]; then
+    opened=$(sites_in off) || opened=
+    for site in $closing; do
+      [[ " $open_before" != *" $site "* || " $opened" == *" $site "* ]] || still+=" $site"
+    done
+  fi
+  if [[ -n "$still" ]]; then
+    printf 'Activation failed before anything was migrated, but these sites may still be in maintenance:%s; reopen each by hand: bench --site <site> set-maintenance-mode off\n' "$still" >&2
+  else
+    printf 'Activation failed before anything was migrated; every site is as it was.\n' >&2
+  fi
+  if [[ -n "$long_worker" ]]; then
+    "${compose[@]}" start "$long_worker" && printf '%s was started again.\n' "$long_worker" >&2 \
+      || printf '%s is stopped and could not be started: start it by hand.\n' "$long_worker" >&2
+  fi
+}
+trap undo_close ERR
 if [[ -n "$long_worker" ]]; then
   long_container=$("${compose[@]}" ps --quiet "$long_worker")
-  # 到关站成功为止出任何错：站点还开着、数据库还没动，把这个后台照旧版起回来（起不来就明说要手动起）。关站之后换成下面那句 trap。
-  trap '"${compose[@]}" start "$long_worker" && printf "Activation failed before maintenance; %s was started again, the site is unchanged.\n" "$long_worker" >&2 || printf "Activation failed before maintenance; %s is stopped and could not be started: start it by hand.\n" "$long_worker" >&2' ERR
   "${compose[@]}" stop -t 900 "$long_worker"
   if [[ -n "$long_container" && "$(docker inspect "$long_container" --format '{{.State.ExitCode}}')" == 137 ]]; then
     printf '%s was still working after 15 minutes and was stopped; its task runs again after activation.\n' "$long_worker" >&2
@@ -79,7 +144,15 @@ fi
 # Close admission before draining. Use the still-running version to back up its
 # own schema. An interrupted migration must never automatically reopen traffic
 # or start an old worker against a partially upgraded database.
-"${compose[@]}" exec -T "$product-web" bench --site all set-maintenance-mode on
+for site in $sites; do
+  closing+="$site "
+  set_maintenance "$site" on || false  # 函数里失败不走 ERR 那句，要在这一层再失败一次
+done
+closed=$(sites_in on) || { printf 'Could not read back which %s sites are in maintenance.\n' "$product" >&2; false; }
+if [[ "$closed" != "$sites" ]]; then
+  printf 'Not every %s site went into maintenance (closed: %s).\n' "$product" "${closed:-none}" >&2
+  false
+fi
 image_record_temp=
 trap '[[ -z "$image_record_temp" ]] || rm -f "$image_record_temp"; printf "Activation failed; inspect maintenance status, migration and backups before recovery.\n" >&2' ERR
 "${compose[@]}" stop -t 30 "$product-ocr-dispatch" "$product-scheduler"
@@ -144,6 +217,26 @@ for site in $sites; do
   printf '%s: migration failed.\n' "$site" >&2
   false
 done
+# 开站前再列一次：上面留着没杀的开户步骤可能在读清单之后建了或删了站点。多出来的没迁移过：开户还没做完的记下来留给开户重试
+# （同上面迁移失败的规则），别的一律停在维护里；读不全、少了站点也停。
+listing=$("${compose[@]}" run --rm --no-deps -T "$product-web" sh -c "$list_command" </dev/null) && parse_sites "$listing" \
+  || { printf 'Could not list the %s sites again before reopening; activation stopped with maintenance kept on.\n' "$product" >&2; false; }
+for site in $sites; do
+  if [[ " $parsed" != *" $site "* ]]; then
+    printf '%s disappeared during the activation; activation stopped with maintenance kept on.\n' "$site" >&2
+    false
+  fi
+done
+for site in $parsed; do
+  [[ " $sites" != *" $site "* ]] || continue
+  if unfinished "$site"; then
+    printf '%s: created during the activation, not migrated; kept for the provisioning retry.\n' "$site" >&2
+    printf '%s\n' "$site" >> "/opt/pearnly/state/unfinished-sites-$product.txt"
+  else
+    printf '%s appeared during the activation and was not migrated; activation stopped with maintenance kept on.\n' "$site" >&2
+    false
+  fi
+done
 "${compose[@]}" run --rm --no-deps "$product-web" bench --site all enable-scheduler
 "${compose[@]}" up -d --no-deps --force-recreate "$product-web" "${workers[@]}" "$product-ocr-dispatch" "$product-scheduler" "$product-socketio" "$product-frontend"
 # Pin only this product. Keep the legacy shared record unchanged for products
@@ -152,7 +245,19 @@ done
 # RepoDigest, and publish the record only after activation has fully succeeded.
 image_record_temp=$(mktemp "/opt/pearnly/deploy/.active-image-$product.XXXXXX")
 printf '["%s"]\n' "$image" > "$image_record_temp"
-"${compose[@]}" exec -T "$product-web" bench --site all set-maintenance-mode off
+# 逐站开、逐站读回；一个站没开成不拖着别的站，没开成的再试一次，还不行就点名停下（版本记录不写）
+waiting=$sites
+for attempt in 1 2; do
+  for site in $waiting; do set_maintenance "$site" off || true; done
+  opened=$(sites_in off) || opened=
+  waiting=
+  for site in $sites; do [[ " $opened" == *" $site "* ]] || waiting+="$site "; done
+  [[ -n "$waiting" ]] || break
+done
+if [[ -n "$waiting" ]]; then
+  printf 'Migrated, but not read back as reopened: %s; reopen each by hand: bench --site <site> set-maintenance-mode off\n' "$waiting" >&2
+  false
+fi
 mv -f "$image_record_temp" "/opt/pearnly/deploy/active-image-$product.json"
 image_record_temp=
 trap - ERR

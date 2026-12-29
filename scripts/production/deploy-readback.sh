@@ -25,8 +25,12 @@ problems=0
 problem() { printf '  PROBLEM %s\n' "$*"; problems=$((problems + 1)); }
 
 echo "-- containers on the new image"
-for c in $(docker ps --format '{{.Names}}' | grep '^pearnly-production-'); do
-  current=$(docker inspect -f '{{.Config.Image}}' "$c")
+# 容器清单只列一次；列不出、一个都没有都是问题：空清单会让下面几项一个都没查就算过（D-250）
+names=$(docker ps --format '{{.Names}}') || problem "cannot list the containers"
+production=$(grep '^pearnly-production-' <<< "$names")
+[[ -n "$production" ]] || problem "no pearnly-production containers found"
+for c in $production; do
+  current=$(docker inspect -f '{{.Config.Image}}' "$c") && [[ -n "$current" ]] || { problem "$c: cannot read its image"; continue; }
   case "$current" in
     *pearnly/frappe*) [[ "$current" == "$image" ]] || problem "$c runs $current" ;;
   esac
@@ -36,14 +40,16 @@ for product in erp cowork dms; do
 done
 
 echo "-- ocr-worker NOFORK"
-for c in $(docker ps --format '{{.Names}}' | grep '^pearnly-production-.*ocr-worker'); do
+workers=$(grep 'ocr-worker' <<< "$production")
+[[ -n "$workers" ]] || problem "no ocr-worker containers found for the NOFORK check"
+for c in $workers; do
   docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -qx 'FRAPPE_BACKGROUND_WORKERS_NOFORK=1' \
     && echo "  $c ok" || problem "$c has no FRAPPE_BACKGROUND_WORKERS_NOFORK=1"
 done
 
 echo "-- PEARNLY_DEPLOYMENT=production on every Frappe container (CC agent: unset ones only reuse the production agent)"
 checked=0
-for c in $(docker ps --format '{{.Names}}' | grep -E '^pearnly-production-.*-(web|worker|scheduler|dispatch)-[0-9]+$'); do
+for c in $(grep -E '^pearnly-production-.*-(web|worker|scheduler|dispatch)-[0-9]+$' <<< "$production"); do
   checked=$((checked + 1))
   docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -qx 'PEARNLY_DEPLOYMENT=production' \
     || problem "$c has no PEARNLY_DEPLOYMENT=production"
@@ -67,8 +73,11 @@ for product in erp cowork dms; do
     [[ -n "$site" ]] || continue
     [[ -n "$liff" && "$liff" != - ]] && liff_rows+="$product $site $liff"$'\n'
     [[ "$maintenance" == 0 ]] || problem "$site maintenance_mode=$maintenance"
+    # 没设时区按曼谷；读不出是问题：时区猜错，下面数的就不是部署之后的报错
     zone=$(docker exec -w /home/frappe/frappe-bench "$web" bench --site "$site" mariadb -N -e \
-      "select defvalue from tabDefaultValue where parent='__default' and defkey='time_zone'" </dev/null 2>/dev/null | tail -1)
+      "select defvalue from tabDefaultValue where parent='__default' and defkey='time_zone'" </dev/null 2>/dev/null) \
+      || { problem "$site: cannot read its time zone, Error Log not checked"; continue; }
+    zone=${zone##*$'\n'}
     local_since=$(python3 -c 'import datetime, sys, zoneinfo
 print(datetime.datetime.fromtimestamp(int(sys.argv[1]), zoneinfo.ZoneInfo(sys.argv[2] or "Asia/Bangkok")).strftime("%Y-%m-%d %H:%M:%S"))' "$since" "${zone:-Asia/Bangkok}")
     counts=$(docker exec -w /home/frappe/frappe-bench "$web" bench --site "$site" mariadb -N -e \
@@ -98,18 +107,24 @@ read_limits='import json
 from pearnly_core.originals.rules import UPLOAD_MAX_BYTES, UPLOAD_REQUEST_MAX_BYTES
 conf = json.load(open("sites/common_site_config.json"))
 print(UPLOAD_MAX_BYTES, UPLOAD_REQUEST_MAX_BYTES, conf.get("max_file_size") or 0)'
-upload_max=
+upload_max= request_limit=
 for product in erp cowork dms; do
   web=pearnly-production-$product-web-1
   limits=$(docker exec -w /home/frappe/frappe-bench "$web" env/bin/python -c "$read_limits" </dev/null) \
     || { problem "$web: cannot read upload limits"; continue; }
   read -r file_max request_max bench_max <<< "$limits"
-  upload_max=$file_max
+  if [[ ! "$file_max $request_max $bench_max" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]]; then
+    problem "$web: upload limits are unreadable ('$limits')"; request_max=; continue
+  fi
+  upload_max=$file_max request_limit=$request_max
   echo "  $product file_max=$file_max request_max=$request_max bench max_file_size=$bench_max"
   [[ "$bench_max" == "$request_max" ]] || problem "$product bench max_file_size=$bench_max, expected $request_max"
 done
-if [[ -n "${request_max:-}" ]]; then
-  want_mib=$((request_max / 1048576))
+# 目录读不了、一份租户站配置都没有是问题，不是「没有可查的」
+tenant_confs=$(ls "$NGINX_CONF") || { problem "cannot read $NGINX_CONF"; tenant_confs=; }
+grep -q '^pearnly-tenant-.*\.conf$' <<< "$tenant_confs" || problem "no tenant nginx configuration under $NGINX_CONF"
+if [[ -n "$request_limit" ]]; then
+  want_mib=$((request_limit / 1048576))
   for conf in "$NGINX_CONF"/pearnly-tenant-*.conf; do
     [[ -e "$conf" ]] || continue
     got=$(sed -n 's/.*client_max_body_size \([0-9]*\)m;.*/\1/p' "$conf" | head -1)
@@ -117,17 +132,20 @@ if [[ -n "${request_max:-}" ]]; then
   done
 fi
 if [[ -n "$upload_max" ]]; then
-  probe=$(mktemp)
-  head -c "$upload_max" /dev/zero > "$probe"
+  probe=$(mktemp) && head -c "$upload_max" /dev/zero > "$probe" && [[ $(wc -c < "$probe") -eq "$upload_max" ]] \
+    || problem "cannot make the $upload_max-byte probe file"
+  probed=0
   # 测试租户（站名以 test 开头）的租户站配置：在宿主机上有配置的才探（切到测试机的不在这台）
   for conf in "$NGINX_CONF"/pearnly-tenant-test*.conf; do
     [[ -e "$conf" ]] || continue
+    probed=$((probed + 1))
     site=$(basename "$conf" .conf); site=${site#pearnly-tenant-}
     code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 120 --resolve "$site:443:127.0.0.1" -F session_id=readback \
       -F "file=@$probe;filename=readback.pdf;type=application/pdf" "https://$site/api/method/pearnly_core.assistant.api.upload")
     echo "  $site upload of $upload_max bytes as a guest: HTTP $code (403 = body accepted, then sign-in refused)"
     [[ "$code" == 403 ]] || problem "$site refused a $upload_max-byte upload body with HTTP $code"
   done
+  [[ $probed -gt 0 ]] || echo "  no test tenant is served by this host; the upload probe was not run"
   rm -f "$probe"
 fi
 
@@ -174,7 +192,7 @@ fi
 echo "-- mariadb memory (docker stats)"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i mariadb | sed 's/^/  /'
 echo "-- non-production containers"
-others=$(docker ps --format '{{.Names}}' | grep -v '^pearnly-production-')
+others=$(grep -v '^pearnly-production-' <<< "$names")
 printf '%s\n' "${others:-(none)}" | sed 's/^/  /'
 
 if [[ $problems -ne 0 ]]; then

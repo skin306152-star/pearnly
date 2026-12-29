@@ -57,6 +57,18 @@ class PruneOldImages(unittest.TestCase):
         self.assertEqual((code, left), (0, [1, 3, 4, *range(11, 21)]), out)
         self.assertIn("removed 7, failed 0, 13 left", out)
 
+    def test_a_record_that_cannot_be_read_removes_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root, fake = Path(folder), Path(folder, "state.json")
+            (root / "docker").write_text(DOCKER)
+            (root / "docker").chmod(0o755)
+            state = {"images": [{"id": f"id{n:03}", "name": name(n), "at": f"2026-12-{n:02}T00:00:00Z"} for n in range(1, 21)], "used": [], "stuck": []}
+            fake.write_text(json.dumps(state))
+            (root / "active-image-erp.json").mkdir()   # 在、但读不出
+            result = subprocess.run(["bash", str(SCRIPT)], capture_output=True, text=True, env={
+                **os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}", "FAKE": str(fake), "PEARNLY_DEPLOY_ROOT": folder})
+            self.assertEqual((result.returncode, json.loads(fake.read_text())), (1, state), result.stdout + result.stderr)
+
     def test_nothing_to_remove(self):
         self.assertEqual(self.run_prune(count=6)[:2], (0, list(range(1, 7))))
 

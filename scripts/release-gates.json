@@ -196,6 +196,10 @@
         ],
         "note": "演练（--dry-run）才跑；正式部署由服务器 deploy-run.sh 的 plan 步骤跑"
       },
+      "not_yet": {
+        "role": "helper",
+        "note": "部署提交里没有某个文件时，分清是更早的标记（跳过那项核对）还是后来被删掉、改名或读不出（停下，D-250）"
+      },
       "take_files": {
         "role": "helper",
         "note": "从要部署的提交里取一组核对脚本，交给 config_gate；取不齐就停（D-247）"

@@ -259,7 +259,8 @@ class DeployToolingMatch(unittest.TestCase):
 class Activation(unittest.TestCase):
     def run_activation(self, failure='', source_file=SOURCE, product='dms', records=None, themes=('pearnly', 'pearnly-ai'),
                        themes_record=None, containers=None, sites=('a.example.test', 'b.example.test'), unfinished=(),
-                       fail_site='', lose_site='', uncountable='', long_exit='0', listing=''):
+                       fail_site='', lose_site='', uncountable='', long_exit='0', listing='', closed=(), mode_fails=(),
+                       mode_ignored=(), state_unread=0, late=(), gone=()):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             source = source_file.read_text().replace('/opt/pearnly', str(root))
@@ -279,7 +280,9 @@ class Activation(unittest.TestCase):
                 target = root / 'deploy/infrastructure/keycloak/themes' / theme / 'login/theme.properties'
                 target.parent.mkdir(parents=True)
                 target.write_text('parent=keycloak\n')
-            if themes_record is not None:
+            if themes_record is IsADirectoryError:   # 在、但读不出
+                (root / 'state/keycloak-themes.sha256').mkdir()
+            elif themes_record is not None:
                 (root / 'state/keycloak-themes.sha256').write_text(themes_record + '\n')
             (root / 'secrets').mkdir()
             (root / 'secrets/member-identity.json').write_text('{}')
@@ -305,9 +308,13 @@ if 'snapshot' in args and any(a.endswith('doctype_guard.py') for a in args):
     print('DOCTYPES ' + json.dumps(names))
     sys.exit(0)
 # 产品的站点清单（逐站迁移先列站点）与「开户没做完」（站点配置里没有 pearnly_features）
+trace_text = open(os.environ['TRACE']).read()
 if 'site_config.json' in joined and 'for d in' in joined:
     print('Linking fresh assets to volume...')  # 容器启动时的输出不能混进站点清单（10-28 续做脚本踩过）
     names, how = [s for s in os.environ.get('FAKE_SITES', '').split('\\n') if s], os.environ.get('FAKE_LISTING')
+    if 'run' in args:   # 开站前再列的那一次：多出来 / 不见了的站点、第二次读不全
+        names = [s for s in names if s not in os.environ['FAKE_GONE'].split()] + os.environ['FAKE_LATE'].split()
+        how = {'cut-later': 'cut', 'unreachable-later': 'unreachable'}.get(how)
     if how == 'unreachable':
         sys.exit(1)
     for name in names[:1] if how in ('cut', 'short') else names:
@@ -322,6 +329,23 @@ if os.environ.get('FAIL_SITE') and 'migrate' in args and os.environ['FAIL_SITE']
     sys.exit(7)
 if any(step in args for step in os.environ.get('FAIL_AT', '').split()):
     sys.exit(7)
+# 站点的维护状态：照真命令，一次只改一个站（给 all 就只改排第一的）；读的那段照真的逐站印
+modes = json.load(open(os.environ['FAKE_MODES']))
+if 'set-maintenance-mode' in args:
+    site, state = args[args.index('--site') + 1], args[-1]
+    site = sorted(modes)[0] if site == 'all' else site
+    if f'{site}={state}' in os.environ['FAKE_MODE_FAILS'].split():
+        sys.exit(1)
+    if f'{site}={state}' not in os.environ['FAKE_MODE_IGNORED'].split():
+        modes[site] = state
+        json.dump(modes, open(os.environ['FAKE_MODES'], 'w'))
+    sys.exit(0)
+if 'maintenance_mode' in joined:
+    if trace_text.count('get(\\\\\\"maintenance_mode') == int(os.environ['FAKE_STATE_UNREAD']):
+        sys.exit(1)
+    for site in args[args.index('-c') + 2:]:
+        print('state', site, modes[site])
+    sys.exit(0)
 # 宿主上现有的维护类容器：{名字: {"labels": "role/group", "top": "进程列表"}}；不在里面的名字按「没有这个容器」处理
 containers = json.loads(os.environ.get('FAKE_CONTAINERS') or '{}')
 if args[:2] == ['image', 'inspect']:
@@ -329,13 +353,19 @@ if args[:2] == ['image', 'inspect']:
 elif args and args[0] == 'inspect' and 'pearnly.role' in ' '.join(args):
     if args[-1] not in containers:
         sys.exit(1)
-    print(containers[args[-1]]['labels'])
+    if containers[args[-1]]['labels'] == 'unread':
+        sys.exit(1)
+    print(containers[args[-1]]['labels'], str(containers[args[-1]].get('running', True)).lower())
 elif args and args[0] == 'inspect' and 'ExitCode' in joined:
     print(os.environ.get('FAKE_LONG_EXIT', '0'))
 elif args and args[0] == 'inspect':
     print('sha256:old-running-image')
+elif args and args[0] == 'ps' and any('pearnly-maintenance' in a for a in args):
+    if os.environ.get('FAIL_AT') == 'maintenance-list':
+        sys.exit(1)
+    print('\\n'.join(name for name in containers if f'name=^/{name}$' in args))
 elif args and args[0] == 'top':
-    if args[1] not in containers:
+    if args[1] not in containers or containers[args[1]].get('running') is False or containers[args[1]].get('top') == 'unread':
         sys.exit(1)
     print(containers[args[1]].get('top', 'PID COMMAND\\n4242 /bin/sh -c sleep infinity\\n4251 sleep infinity'))
 elif args and args[0] == 'rm' and args[-1] not in containers:
@@ -359,19 +389,23 @@ elif 'ps' in args:
             source = source.replace('python3 ' + str(root) + '/deploy/scripts/production/check-deploy-image.py', 'true')
             source = source.replace('python3 "$root/scripts/production/check-deploy-image.py"', 'true')
             script.write_text(source)
-            env = dict(os.environ, PATH=str(root)+os.pathsep+os.environ['PATH'],
-                       TRACE=str(root/'trace'), FAIL_AT=failure, FAKE_CONTAINERS=json.dumps(containers or {}),
+            modes = root / 'modes.json'
+            modes.write_text(json.dumps({site: 'on' if site in closed else 'off' for site in (*sites, *late)}))
+            env = dict(os.environ, PATH=str(root)+os.pathsep+os.environ['PATH'], FAKE_MODES=str(modes), FAKE_LATE=' '.join(late),
+                       FAKE_GONE=' '.join(gone), FAKE_MODE_FAILS=' '.join(mode_fails), FAKE_MODE_IGNORED=' '.join(mode_ignored),
+                       FAKE_STATE_UNREAD=str(state_unread), TRACE=str(root/'trace'), FAIL_AT=failure, FAKE_CONTAINERS=json.dumps(containers or {}),
                        FAKE_SITES='\n'.join(sites), FAKE_UNFINISHED=' '.join(unfinished), FAIL_SITE=fail_site,
                        FAKE_LOSE_SITE=lose_site, FAKE_UNCOUNTABLE=uncountable, FAKE_LONG_EXIT=long_exit, FAKE_LISTING=listing)
             result = subprocess.run(['bash', str(script), IMAGE, product], env=env,
                                     text=True, capture_output=True, timeout=10)
             trace = [json.loads(line) for line in (root/'trace').read_text().splitlines()]
+            self.modes = json.loads(modes.read_text())
             listed = root / f'state/unfinished-sites-{product}.txt'
             self.unfinished_listed = listed.read_text().split() if listed.exists() else None
             self.records_after = {path.name: path.read_bytes() for path in (root / 'deploy').glob('active-image*.json')}
             self.record_temporaries = list((root / 'deploy').glob('.active-image-*'))
             record = root / 'state/keycloak-themes.sha256'
-            self.themes_record = record.read_text().strip() if record.exists() else None
+            self.themes_record = record.read_text().strip() if record.is_file() else None
             return result, trace
 
     def test_drain_and_old_version_backup_before_migration(self):
@@ -598,7 +632,7 @@ elif 'ps' in args:
 
     def test_the_listing_command_itself_names_every_site_and_counts_them(self):
         # 上面的替身不跑这段 shell，这里在真目录上跑一遍
-        command = re.search(r"exec -T \"\$product-web\" sh -c '(.*?)' </dev/null", SOURCE.read_text()).group(1)
+        command = re.search(r"^list_command='(.*?)'$", SOURCE.read_text(), re.M).group(1)
         with tempfile.TemporaryDirectory() as folder:
             command = command.replace('/home/frappe/frappe-bench/sites', folder)
             run = lambda: subprocess.run(['sh', '-c', command], text=True, capture_output=True)
@@ -616,10 +650,121 @@ elif 'ps' in args:
             self.assertEqual(result.returncode, 0, result.stderr)
             calls = [' '.join(row['args']) for row in trace]
             listed = [i for i, c in enumerate(calls) if 'for d in' in c]
-            self.assertEqual(len(listed), 1)
+            self.assertEqual(len(listed), 2)
+            # 第二次在迁移之后、开站之前，用新镜像的一次性容器
+            self.assertIn(f'run --rm --no-deps -T {product}-web', calls[listed[1]])
+            self.assertLess(max(i for i, c in enumerate(calls) if c.endswith(' migrate')), listed[1])
+            self.assertLess(listed[1], next(i for i, c in enumerate(calls) if 'enable-scheduler' in c))
             self.assertIn(f'exec -T {product}-web', calls[listed[0]])
             self.assertLess(listed[0], next(i for i, c in enumerate(calls) if ' stop ' in c or 'maintenance-mode' in c))
             self.assertEqual([c.split('--site ')[1].split()[0] for c in calls if c.endswith(' migrate')], ['a.example.test', 'b.example.test'])
+
+    THREE = ('a.example.test', 'b.example.test', 'c.example.test')
+
+    @staticmethod
+    def mode_calls(trace, state):
+        return [row['args'][row['args'].index('--site') + 1] for row in trace if 'set-maintenance-mode' in row['args'] and row['args'][-1] == state]
+
+    def test_every_site_is_closed_before_anything_stops_and_reopened_after_the_new_version_is_up(self):
+        # D-251：`--site all` 只关排第一的站点，别的站在停网页之前一直开着
+        for product in ('erp', 'cowork', 'dms'):
+            with self.subTest(product=product):
+                result, trace = self.run_activation(product=product, sites=self.THREE)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((self.mode_calls(trace, 'on'), self.mode_calls(trace, 'off')), (list(self.THREE),) * 2)
+                self.assertEqual(set(self.modes.values()), {'off'})
+                calls = [' '.join(row['args']) for row in trace]
+                at = lambda text: [i for i, c in enumerate(calls) if text in c]
+                self.assertLess(at('set-maintenance-mode on')[-1], at('stop -t 30')[0])
+                order = [at('stop -t 660')[0], at('backup --with-files')[0], at(' migrate')[0], at(' migrate')[-1], at('enable-scheduler')[0],
+                         at('--force-recreate')[0], at('set-maintenance-mode off')[0]]
+                self.assertEqual(order, sorted(order))
+                self.assertFalse(at('--site all set-maintenance-mode'))
+
+    def test_a_site_that_does_not_close_opens_the_others_again_and_nothing_is_touched(self):
+        for given in ({'mode_fails': ('b.example.test=on',)}, {'mode_ignored': ('c.example.test=on',)}, {'state_unread': 2}):
+            for product in ('erp', 'dms'):
+                with self.subTest(given=given, product=product):
+                    result, trace = self.run_activation(product=product, sites=self.THREE, **given)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(set(self.modes.values()), {'off'})
+                    calls = [' '.join(row['args']) for row in trace]
+                    self.assertFalse([c for c in calls if 'backup' in c or 'migrate' in c or 'stop -t 30' in c or ' up ' in c])
+                    self.assertIn('every site is as it was', result.stderr)
+                    self.assertEqual(any(c.endswith('start erp-masters-worker') for c in calls), product == 'erp')
+
+    def test_a_site_that_cannot_be_opened_again_is_named(self):
+        result, _ = self.run_activation(sites=self.THREE, mode_fails=('b.example.test=on', 'a.example.test=off'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('may still be in maintenance: a.example.test;', result.stderr)
+        self.assertNotIn('every site is as it was', result.stderr)
+
+    def test_a_site_already_in_maintenance_is_not_opened_by_a_failed_close(self):
+        # 上次激活停在半路、还没迁移完的站：这次关站出错时不能顺手把它开放
+        result, trace = self.run_activation(sites=self.THREE, closed=('a.example.test',), mode_fails=('c.example.test=on',))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.modes, {'a.example.test': 'on', 'b.example.test': 'off', 'c.example.test': 'off'})
+        self.assertNotIn('a.example.test', self.mode_calls(trace, 'off'))
+        self.assertIn('already in maintenance', result.stderr)
+        result, _ = self.run_activation(sites=self.THREE, closed=('a.example.test',))   # 走完的照样全部开放
+        self.assertEqual((result.returncode, set(self.modes.values())), (0, {'off'}), result.stderr)
+
+    def test_unreadable_maintenance_state_stops_before_anything_is_touched(self):
+        result, trace = self.run_activation(product='erp', state_unread=1)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('no service was stopped and no site was changed', result.stderr)
+        self.assertFalse([row for row in trace if 'stop' in row['args'] or 'set-maintenance-mode' in row['args']])
+
+    def test_a_site_that_does_not_reopen_does_not_hold_the_others_and_fails_the_activation(self):
+        for given in ({'mode_fails': ('b.example.test=off',)}, {'mode_ignored': ('b.example.test=off',)}):
+            with self.subTest(given=given):
+                result, trace = self.run_activation(product='erp', sites=self.THREE, **given)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.modes, {'a.example.test': 'off', 'b.example.test': 'on', 'c.example.test': 'off'})
+                self.assertIn('not read back as reopened: b.example.test ;', result.stderr)
+                self.assertEqual(self.mode_calls(trace, 'off').count('b.example.test'), 2, 'tried twice')
+                self.assertNotIn('active-image-erp.json', self.records_after)
+
+    def test_sites_that_changed_during_the_activation(self):
+        # 留着没杀的开户步骤在读清单之后建了站：没迁移过。开户没做完的留给开户重试，别的一律停在维护里
+        late = ('late.example.test',)
+        result, trace = self.run_activation(late=late, unfinished=late)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.unfinished_listed, list(late))
+        self.assertNotIn(late[0], self.mode_calls(trace, 'off'))
+        for given, said in (({'late': late}, 'late.example.test appeared during the activation'), ({'gone': ('b.example.test',)}, 'b.example.test disappeared'),
+                            ({'listing': 'cut-later'}, 'again before reopening'), ({'listing': 'unreachable-later'}, 'again before reopening')):
+            with self.subTest(given=given):
+                result, trace = self.run_activation(**given)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(said, result.stderr)
+                self.assertIn('inspect maintenance status', result.stderr)
+                self.assertEqual({self.modes[s] for s in ('a.example.test', 'b.example.test')}, {'on'})
+                self.assertFalse([row for row in trace if 'up' in row['args'] or 'enable-scheduler' in row['args']])
+
+    def test_the_reader_itself_tells_the_state_of_each_site(self):
+        reader = re.search(r"^maintenance_reader='(.*?)'$", SOURCE.read_text(), re.M | re.S).group(1)
+        with tempfile.TemporaryDirectory() as folder:
+            for name, config in (('a.example.test', '{"maintenance_mode": 1}'), ('b.example.test', '{"maintenance_mode": 0}'), ('c.example.test', '{}'), ('d.example.test', '{')):
+                (Path(folder) / name).mkdir()
+                (Path(folder) / name / 'site_config.json').write_text(config)
+            run = lambda *names: subprocess.run(['python3', '-c', reader.replace('/home/frappe/frappe-bench/sites', folder), *names], text=True, capture_output=True)
+            self.assertEqual(run(*self.THREE).stdout, 'state a.example.test on\nstate b.example.test off\nstate c.example.test off\n')
+            self.assertNotEqual(run('d.example.test').returncode, 0)
+
+    def test_an_unreadable_provisioning_container_stops_before_anything_is_touched(self):
+        # D-250：进程表读不出就删，会把跑到一半的开户步骤杀掉
+        for given in ({'failure': 'maintenance-list'}, {'containers': {'pearnly-maintenance-dms': {'labels': 'unread'}}},
+                      {'containers': self.maintenance('dms', top='unread')}):
+            with self.subTest(given=given):
+                result, trace = self.run_activation(**given)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn('no service was stopped', result.stderr)
+                self.assertFalse([row for row in trace if {'rm', 'stop', 'set-maintenance-mode'} & set(row['args'])])
+        stopped = {'pearnly-maintenance-dms': {'labels': 'maintenance/dms', 'running': False}}   # 停着的容器没有进程表：照旧收掉
+        result, trace = self.run_activation(containers=stopped)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(['rm', '-fv', 'pearnly-maintenance-dms'], [row['args'] for row in trace])
 
     def test_backup_failure_cannot_start_migration(self):
         result, trace = self.run_activation('backup')
@@ -765,6 +910,16 @@ class FoundationActivation(unittest.TestCase):
         find = lambda text: next(i for i, call in enumerate(calls) if text in call)
         self.assertLess(find('rm -rf /opt/keycloak/data/tmp/kc-gzip-cache'), find('restart keycloak'))
         self.assertEqual(self.themes_record, digest)
+
+    def test_an_unreadable_theme_record_stops_before_anything_and_an_empty_one_restarts(self):
+        script = SOURCE.with_name('activate-foundation.sh')
+        result, trace = self.run_activation(source_file=script, themes_record=IsADirectoryError)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('nothing was stopped', result.stderr)
+        self.assertFalse([row for row in trace if {'stop', 'up', 'run'} & set(row['args'])])
+        result, trace = self.run_activation(source_file=script, themes_record='')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(any('restart' in row['args'] for row in trace))
 
     def test_failed_log_clean_up_does_not_stop_the_activation(self):
         clean_up = 'frappe.core.doctype.log_settings.log_settings.run_log_clean_up'

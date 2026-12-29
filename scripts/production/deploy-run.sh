@@ -87,12 +87,26 @@ log "non-production containers"; docker ps --format '{{.Names}}' | grep -v '^pea
 # 部署前在跑的镜像：退回要用，收旧镜像时一定留着。续跑时网页已经换过，照原来那次记下的
 if [[ -z "$from" ]]; then
   # 同一个提交整套重来时并进原来记的：前一次已经换上新镜像的，不能把真正的上一版冲掉
-  docker inspect -f '{{.Config.Image}}' pearnly-production-{erp,cowork,dms,billing}-web-1 2>/dev/null \
-    | cat - "$STATE/deploy-$short.before" 2>/dev/null | sort -u > "$STATE/deploy-$short.before.tmp"
-  mv -f "$STATE/deploy-$short.before.tmp" "$STATE/deploy-$short.before"
+  # 读不出就停（线上还没动），不当成「没有在跑的」：记漏了，部署完收旧镜像时会把退回要用的那份删掉（D-250）
+  names=$(docker ps -a --format '{{.Names}}') || fail "cannot list the containers; production is unchanged"
+  recorded=
+  if [[ -e "$STATE/deploy-$short.before" ]]; then
+    recorded=$(cat "$STATE/deploy-$short.before") || fail "cannot read deploy-$short.before; production is unchanged"
+  fi
+  for product in erp cowork dms billing; do
+    web=pearnly-production-$product-web-1
+    if ! grep -qxF "$web" <<< "$names"; then log "$web is not on this host"; continue; fi
+    current=$(docker inspect -f '{{.Config.Image}}' "$web") && [[ -n "$current" ]] || fail "cannot read which image $web runs; production is unchanged"
+    recorded+=$'\n'$current
+  done
+  { grep . <<< "$recorded" || true; } | sort -u > "$STATE/deploy-$short.before.tmp" && mv -f "$STATE/deploy-$short.before.tmp" "$STATE/deploy-$short.before" \
+    || fail "cannot record the images running before this deployment; production is unchanged"
 fi
 before_images=()
-while read -r line; do [[ -z "$line" ]] || before_images+=("$line"); done < <(cat "$STATE/deploy-$short.before" 2>/dev/null)
+if [[ -e "$STATE/deploy-$short.before" ]]; then
+  recorded=$(cat "$STATE/deploy-$short.before") || fail "cannot read deploy-$short.before"
+  while read -r line; do [[ -z "$line" ]] || before_images+=("$line"); done <<< "$recorded"
+fi
 
 step=revision; set_status "running $step"
 revision=$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') \
@@ -203,5 +217,9 @@ log "DEPLOY DONE"
 
 # 旧镜像只留最近几版（prune-old-images.sh）：部署已经算完成才做；没做成只告警，下次部署再收
 log "old images"
+if [[ ${#before_images[@]} -eq 0 ]]; then
+  log "WARNING no record of the images that ran before this deployment; old images were kept"
+  exit 0
+fi
 timeout 300 bash "$ROOT/scripts/production/prune-old-images.sh" "${before_images[@]+"${before_images[@]}"}" || log "WARNING old images were not all removed; the next deployment tries again"
 exit 0

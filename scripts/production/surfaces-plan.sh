@@ -28,15 +28,18 @@ name_prefix=${PEARNLY_PLAN_NAME:-pearnly-surfaces-plan}
 default_web='pearnly-production-{p}-web-1'
 web_format=${PEARNLY_PLAN_WEB:-$default_web}
 
+# 哪一步读不出都算这个产品没跑成，不能接着用半份配置去预览（D-250）
+unread() { printf 'PLAN-FAILED %s: %s\n' "$product" "$1"; status=1; rm -rf "$work"; }
 for product in $products; do
   web=${web_format//\{p\}/$product}
   name=$name_prefix-$product
   work=$(mktemp -d)
   echo "-- $product: preview with $image"
   if ! docker exec "$web" cat "$SITES/common_site_config.json" </dev/null > "$work/common.json"; then
-    printf 'PLAN-FAILED %s: cannot read common_site_config.json from %s\n' "$product" "$web"; status=1; rm -rf "$work"; continue
+    unread "cannot read common_site_config.json from $web"; continue
   fi
-  python3 - "$work/common.json" <<'PY'
+  # 这一步没做成，预览就会连上线上正在用的缓存：不能往下走
+  if ! python3 - "$work/common.json" <<'PY'
 import json, sys
 path = sys.argv[1]
 conf = json.load(open(path))
@@ -48,11 +51,17 @@ def isolate(value):
     return value
 json.dump({k: isolate(v) for k, v in conf.items()}, open(path, "w"))
 PY
-  chown 1000:1000 "$work/common.json" && chmod 600 "$work/common.json"
-  network=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' "$web" | head -1)
+  then unread "cannot separate the preview from the live cache (common_site_config.json of $web)"; continue; fi
+  { chown 1000:1000 "$work/common.json" && chmod 600 "$work/common.json"; } || { unread "cannot hand over the configuration copy"; continue; }
+  networks=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' "$web") || { unread "cannot read the networks of $web"; continue; }
+  network=${networks%%$'\n'*}
+  [[ -n "$network" ]] || { unread "$web is on no network"; continue; }
   # 同网页容器的 DNS 设置（生产 compose 给 web 配了 dns，避开外部域名 IPv6 查询超时；读 LINE 要解析 api.line.me）
-  read -ra dns <<< "$(docker inspect -f '{{range .HostConfig.Dns}}--dns {{.}} {{end}}{{range .HostConfig.DnsOptions}}--dns-option {{.}} {{end}}' "$web")"
-  docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$web" | grep -v '^$' > "$work/env"
+  dns_options=$(docker inspect -f '{{range .HostConfig.Dns}}--dns {{.}} {{end}}{{range .HostConfig.DnsOptions}}--dns-option {{.}} {{end}}' "$web") \
+    || { unread "cannot read the DNS settings of $web"; continue; }
+  read -ra dns <<< "$dns_options"
+  environment=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$web") || { unread "cannot read the environment of $web"; continue; }
+  grep -v '^$' <<< "$environment" > "$work/env" || { unread "$web has no environment"; continue; }
   docker rm -f "$name" >/dev/null 2>&1 || true
   mounts=(--volumes-from "$web:ro")
   # shellcheck disable=SC2206  # 测试用：按空格拆成多个 -v 参数
@@ -73,7 +82,8 @@ PY
   if [[ -z "$summary" ]] && grep -q "No module named pearnly_core.line_surfaces" "$work/out"; then
     # 这份镜像还没有菜单同步（本功能上线前的镜像，或重部署更早的标记）：没有可比的，不算没跑成
     printf 'PLAN-SKIP %s: this image has no pearnly_core.line_surfaces yet\n' "$product"
-  elif [[ -z "$summary" || $rc -gt 1 ]] || python3 -c 'import json,sys; sys.exit(0 if json.loads(sys.argv[1])["failed"] else 1)' "$summary"; then
+  # SUMMARY 要读得懂、且明说没有失败才算跑成：读不懂时 python 也是非零退出，以前就当成「没有失败」放过去了
+  elif [[ -z "$summary" || $rc -gt 1 ]] || ! python3 -c 'import json,sys; sys.exit(1 if json.loads(sys.argv[1])["failed"] else 0)' "$summary"; then
     tail -15 "$work/out" | sed 's/^/    /'
     printf 'PLAN-FAILED %s: preview exited %s\n' "$product" "$rc"; status=1
   fi
