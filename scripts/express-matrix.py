@@ -99,11 +99,11 @@ def record_regression(reg, results, suite, tree, summaries, expected_fail):
             continue
         allowed = expected_fail.get(name, 0)
         ok = got["fail"] <= allowed and got["ok"] >= 1 and (suite != "small" or got["skip"] == 0)
-        for variant in reg.get("variants", {}).get(name, []):   # 变体没跑、有红、整套一本都没写成，这一格都不过
+        for variant, rule in reg.get("variants", {}).get(name, {}).items():   # 变体没跑、有红、整套一本都没写成，这一格都不过
             found = counts.get(variant) or {"ok": 0, "fail": 0, "skip": 0}
             got = {**got, "variants": {**got.get("variants", {}), variant: found}}
             same = sum(found.values()) == sum(got[state] for state in ("ok", "fail", "skip")) > 0   # 与原类型跑的本数一样
-            ok = ok and same and found["fail"] == 0 and (found["ok"] >= 1 or suite != "b62")
+            ok = ok and same and found["fail"] == 0 and (found["ok"] >= 1 or suite not in rule["written_in"])
         _put(results, f"{name}|{suite}", tree, ok, ",".join(str(p) for p in summaries), got)
 
 
@@ -136,9 +136,12 @@ def record_drive(reg, results, suite, tree, paths, alias, first_only=False):
         declared = set(spec.get("tables", []))
         variants = {}
         problems = [f"variant {variant} not run" for variant in reg.get("variants", {}).get(name, []) if variant not in ran]
-        for variant, proof in reg.get("variants", {}).get(name, {}).items():
-            mine = [row for row in rows if row["type"] == variant]
+        for variant, rule in reg.get("variants", {}).get(name, {}).items():
+            mine, proof = [row for row in rows if row["type"] == variant], rule["reads"]
             variants[variant] = len(mine)
+            if "biga" not in rule["written_in"] and mine and all(row.get("state") == "skip" for row in mine):
+                rows = [row for row in rows if row["type"] != variant]   # 这套大账套上没有这种货：跑过、挑不到，不算不过
+                continue
             if mine and suite == "biga_run" and len(mine) < 2:
                 problems.append(f"variant {variant} written {len(mine)} time(s) in the run of several")
             problems += [f"variant {variant} #{row.get('i')} did not get there: {sorted(set(proof) - _tables(row.get('reads')))} not read"

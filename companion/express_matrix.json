@@ -16,14 +16,22 @@
   "early-date": "退货判重遇到早于水位起点的日期：整表读 ARTRN（标准答案），只在大账套补录被水位按数量丢掉那段日期的退货时走到，必须报数"
  },
  "variants": {
-  "receipt": {"receipt_this_year": ["ARBAL", "GLBAL"]},
-  "receipt_offsets": {"receipt_offsets_this_year": ["ARBAL", "GLBAL"]},
-  "sales_pos": {"sales_pos_stock": ["GLBAL", "ISACC", "STMAS"]},
-  "stock_count": {"stock_count_costed": ["GLBAL", "ISACC"]},
-  "stock_issue": {"stock_issue_costed": ["GLBAL", "ISACC"]},
-  "stock_void": {"stock_void_costed": ["GLBAL"]}
+  "receipt": {"receipt_this_year": {"reads": ["ARBAL", "GLBAL"], "written_in": ["b62", "biga"]}},
+  "receipt_offsets": {"receipt_offsets_this_year": {"reads": ["ARBAL", "GLBAL"], "written_in": ["b62", "biga"]}},
+  "sales_pos": {"sales_pos_stock": {"reads": ["GLBAL", "ISACC", "STMAS"], "written_in": ["b62", "biga"]}},
+  "stock_count": {"stock_count_costed": {"reads": ["GLBAL", "ISACC"], "written_in": ["b62", "biga"]}},
+  "stock_issue": {"stock_issue_costed": {"reads": ["GLBAL", "ISACC"], "written_in": ["b62", "biga"]}},
+  "stock_transfer": {
+   "stock_transfer_mixed": {"reads": ["ISACC", "STLOC"], "written_in": ["small", "biga"]},
+   "stock_transfer_refill": {"reads": ["GLBAL", "ISACC"], "written_in": ["b62"]}
+  },
+  "stock_transfer_void": {
+   "stock_transfer_void_mixed": {"reads": ["ISACC", "STLOC"], "written_in": ["small", "biga"]},
+   "stock_transfer_void_refill": {"reads": ["GLBAL", "ISACC"], "written_in": ["b62"]}
+  },
+  "stock_void": {"stock_void_costed": {"reads": ["GLBAL"], "written_in": ["b62", "biga"]}}
  },
- "variants_why": "同一类单里原插件挑不到的常见情形（当年发票、有成本的货、带库存明细），各有一个挑单脚本（scripts/express_regression_types/<变体>.py）。结果并进原来那一格，格子不加。后面列的表是走到那条路的凭据：大账套上每张都要读到，没读到就是挑偏了。大账套：少跑、跑红、跳过、认成写过、连写不到两张，那一格都不过；回归语料：跑的本数要与原类型一样、0 红，b62 整套至少写成一本，small 与 nlt68 挑不到的记跳过、跳过数写进结果（D-261）",
+ "variants_why": "同一类单里原插件挑不到的常见情形（当年发票、有成本的货、带库存明细、补回负结存、一仓记批次一仓没记），各有一个挑单脚本（scripts/express_regression_types/<变体>.py）。结果并进原来那一格，格子不加。每套都要跑；written_in 是至少要写成一张的套（没有这种货的套里挑不到，记跳过、不算不过）。reads 是走到那条路的凭据：大账套上写成的每张都要读到，没读到就是挑偏了。跑红、认成写过、大账套连写不到两张、回归语料跑的本数与原类型不一样，那一格都不过（D-261）。矩阵只核写得成、读回一致、读了什么，金额对不对由桌面版用例守",
  "corpora": {
   "small": "测试机2 _sw1203\\books（3 本）+ books_real（69EXP TEST / TEST2 / NLTTEST、70EXP test，真 Express CDX）",
   "b62": "测试机2 _sw1203\\books62 T* 100 本",

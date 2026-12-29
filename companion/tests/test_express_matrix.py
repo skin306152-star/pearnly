@@ -78,6 +78,10 @@ def test_every_variant_has_its_plugin_and_belongs_to_one_type():
     assert set(REGISTRY["variants"]) <= set(REGISTRY["types"])
     for name in names:
         assert (ROOT / "scripts" / "express_regression_types" / f"{name}.py").is_file(), name
+    for found in REGISTRY["variants"].values():
+        for name, rule in found.items():   # 每个变体都要说清走到哪、至少哪一套要写成；写错套名等于没要求
+            assert set(rule) == {"reads", "written_in"} and rule["reads"], name
+            assert rule["written_in"] and set(rule["written_in"]) <= {"small", "b62", "nlt68", "biga"}, name
 
 
 _READ = {"GLBAL@x": {"reads": 1}, "ARBAL@x": {"reads": 1}}
@@ -122,6 +126,25 @@ def test_a_regression_cell_needs_each_variant_run_on_as_many_books_without_a_fai
     assert not cell("b62", receipt=(5, 0, 1), receipt_this_year=(0, 0, 6))
     assert not cell("small", receipt=(6, 0, 0), receipt_this_year=(0, 0, 0))
     assert cell("nlt68", receipt=(1, 0, 0), receipt_this_year=(0, 0, 1))
+
+
+def test_a_variant_no_big_book_item_fits_may_be_skipped_there_but_must_be_run(tmp_path):
+    def cell(*rows):
+        registry = json.loads(json.dumps(REGISTRY))
+        registry["types"]["stock_transfer"]["tables"] = ["ISACC", "STLOC"]
+        path = tmp_path / "drive.jsonl"
+        path.write_text("".join(json.dumps({"type": name, "i": i, "skipped": False, "sec": 1, "reads": {}, **more}) + "\n" for i, (name, more) in enumerate(rows)), encoding="utf-8")
+        results = {"cells": {}}
+        _matrix().record_drive(registry, results, "biga_upgrade", "0" * 40, [path], {})
+        return results["cells"]["stock_transfer|biga_upgrade"]["pass"]
+
+    base, none = ("stock_transfer", {"ok": True}), {"state": "skip", "why": "none"}
+    mixed = ("stock_transfer_mixed", {"ok": True, "reads": {"ISACC@x": {"reads": 1}, "STLOC@x": {"reads": 1}}})
+    assert cell(base, ("stock_transfer_refill", none), mixed)
+    assert not cell(base, mixed)   # 没跑
+    assert not cell(base, ("stock_transfer_refill", {"ok": False, "code": "X"}), mixed)
+    assert not cell(base, ("stock_transfer_refill", none), ("stock_transfer_mixed", none))   # 这一种大账套上有，必须写成
+    assert not cell(("stock_transfer_refill", none), mixed)
 
 
 def test_a_result_recorded_without_the_variants_no_longer_counts():

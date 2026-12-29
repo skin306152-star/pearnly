@@ -27,7 +27,7 @@ def plan(acct: Path):
         return None, why
     day, accounts, cash, customer = got
     body = s.payload(acct, "HS", day, accounts, cash, s.existing(customer),
-                     [s.line(items[0]["name"], items[0]["code"], 1, "60.00", "stock_sale"),
+                     [s.line(items[0]["name"] or items[0]["code"], items[0]["code"], 1, "60.00", "stock_sale"),
                       s.line("ขายหน้าร้าน", "", 1, "40.00", "direct_account")], ref="B2610130011-9")
     if s.short(acct, body):
         return None, "this sale would be refused for negative stock"
