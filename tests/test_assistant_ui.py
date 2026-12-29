@@ -758,6 +758,7 @@ const pass = (ms: number) => { clock += ms; for (const job of jobs.filter((one) 
 const on: Record<string, (e?: any) => void> = {};
 const listen = { addEventListener: (name: string, run: any) => { on[name] = run; }, removeEventListener: (name: string) => { delete on[name]; } };
 (globalThis as any).document = { ...listen, documentElement: listen };
+Object.assign(globalThis, { innerWidth: 1920, innerHeight: 1080 });
 let hover = false;
 const bar: any = { offsetLeft: 600, offsetWidth: 700, offsetHeight: 40, dataset: {}, matches: () => hover };
 let forced = false, near = true;
@@ -784,8 +785,22 @@ at(900, 30); pass(9000); assert.ok(shown());
 at(900, 60); pass(LEAVE_MS - 1); at(900, 20); pass(9000); assert.ok(shown());
 away();
 // 停顶边途中出了这一屏（上面还有一台显示器）：不出；露着时出去了：收
-at(900, 0); on.pointerleave(); pass(5000); assert.ok(!shown());
-at(900, 0); pass(DWELL_MS); on.pointerleave(); pass(LEAVE_MS); assert.ok(!shown());
+const gone = (x: number, y: number, buttons = 0) => on.pointerleave({ clientX: x, clientY: y, buttons });
+at(900, 0); gone(900, -3); pass(5000); assert.ok(!shown());
+at(900, 0); pass(DWELL_MS); gone(900, -3); pass(LEAVE_MS); assert.ok(!shown());
+// 鼠标还在顶边，只是被浏览器自己的东西盖住（Edge 的圆叉，D-256）：甩到顶边不动也要出；一直没人来，露一会儿自己收
+at(900, 0); pass(100); gone(900, 0); pass(DWELL_MS - 100); assert.ok(shown()); pass(INTRO_MS - 1); assert.ok(shown()); pass(1); assert.ok(!shown());
+// 盖住得更早，页面连最后那一下移动都没收到：一样
+at(900, 300); gone(900, 0); pass(DWELL_MS); assert.ok(shown());
+// 露着时被盖住：半秒不收；鼠标又露出来就一直留着
+at(900, 0); gone(900, 0); pass(LEAVE_MS * 2); assert.ok(shown()); at(900, 1); pass(9000); assert.ok(shown());
+away();
+// 盖住了，但按着键拖过来的、刚在顶上松过键的、不在工具栏那一段的：照旧不出
+at(900, 300, 1); gone(900, 0, 1); pass(5000); assert.ok(!shown());
+at(900, 0, 1); on.pointerup({ clientX: 900, clientY: 0 }); gone(900, 0); pass(5000); assert.ok(!shown());
+at(900, 300); gone(1900, 0); pass(5000); gone(900, 30); pass(5000); assert.ok(!shown());
+// 从侧边、底边出去：不出
+for (const [x, y] of [[-1, 0], [1920, 0], [900, 1080]]) { at(900, 300); at(900, 0); gone(x, y); pass(5000); assert.ok(!shown()); }
 // 断线时露着，鼠标正在上面：接回来了也不从鼠标底下收走，不然这一下会点到对方电脑上
 forced = true; paint(); at(900, 20); forced = false; paint(); pass(9000); assert.ok(shown());
 away();
