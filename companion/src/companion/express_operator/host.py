@@ -63,8 +63,19 @@ def _write_marks(root: Path, marks: Dict[str, Dict]) -> None:
 def mark_opened(root: Path, pid: int, batch_id: str, exe: str, account_dir: str) -> None:
     with _MARKS_LOCK:
         marks = read_marks(root)
-        marks[str(int(pid))] = {"batch": batch_id, "exe": exe, "account_dir": account_dir, "at": time.time()}
+        before = marks.get(str(int(pid))) or {}
+        marks[str(int(pid))] = {"batch": batch_id, "exe": exe, "account_dir": account_dir, "at": time.time(),
+                                **({"user_form": True} if before.get("user_form") and before.get("batch") == batch_id else {})}
         _write_marks(root, marks)
+
+
+def mark_user_form(root: Path, pid: Optional[int]) -> None:
+    """这个 Express 里压着用户没存的半张单（``engine.user_form_kept``）：记在它的进程号上，CC 重启后收拾时不关它（O4）。"""
+    with _MARKS_LOCK:
+        marks = read_marks(root)
+        if pid is not None and str(int(pid)) in marks:
+            marks[str(int(pid))]["user_form"] = True
+            _write_marks(root, marks)
 
 
 def unmark(root: Path, pid: int) -> None:
@@ -458,6 +469,7 @@ class Host:
             runner = None
             try:
                 runner, _parts = self.factory(state, store, settings, self.root, self.notify, member=None)  # 只收拾，不接 AI
+                runner.engine.user_form_kept = bool(info.get("user_form"))   # 压着用户没存的半张单：收掉 CC 自己的那张，不退出 Express
                 runner.session._claim(pid)
                 runner.recover_orphan()
                 done.append(pid)
@@ -761,6 +773,7 @@ def express_factory(state, store, settings, root: Path, notify, member=None):
     engine = Engine(desk, recipe, book, presence=presence, evidence=evidence.save,
                     helper=ComputerUseHelper(transport, batch=state.id) if transport else None,
                     menus=MenuMemory(probes, account_key, recipe.version), confirm_book=lambda: session.confirm_company())
+    engine.on_user_form = lambda: mark_user_form(root, session.pid)
     if trail is not None:
         trail.engine = engine
         engine.trail = trail

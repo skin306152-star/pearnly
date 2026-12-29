@@ -771,12 +771,18 @@ class Runner:
             self.engine._before = d.counts_before or None
             if draft.void_empty and draft.void_empty not in d.voided:
                 self.engine._hands_off = True   # 停在作废那一步：还没开过新单，编辑中的是人的
+            elif self.engine.not_ours(draft):
+                self.engine._hands_off = True   # 编辑中的不是这张（O4）：CC 停在按「新建」之前，或人后来自己录的
             s.current = d.doc_id
             if not self._leave_clean():  # 收不干净：那张记 left_open、Express 原样留给人，不关
                 self._set(current="")
                 return
             d.status, d.reason, d.recheck = K.WAITING, "cc_restarted", True  # 可能已存好：再交来先读账套
             self._set(current="")
+        elif self.engine.left_editing():
+            # 这一批没有正在录的单，单据窗口却停在编辑中：那是人自己录到一半的（O4），关 Express 会丢掉它，只放手
+            log.warning("operator recover · batch=%s · a document of the user is open in Express, left as it is", s.id)
+            self.session.leave_open = True
         self._close()
 
     def finish(self) -> None:

@@ -260,6 +260,7 @@ class Engine:
         # 不再给站点当候选（12-19 真机：记住的 OTHER-IO 每张票都开错窗口、交 AI 也接不住，用户在对话里没有出路）
         self._menu_wrong: Dict[str, List[str]] = {}
         # 关开错的窗口时弹了 1312（关的不是本批刚开的那个浏览态窗口）：放弃收尾不碰 Express，原样交人（:meth:`_close_wrong`）
+        self.on_user_form: Callable[[], None] = lambda: None  # 留住那一刻告诉宿主记到本机：这之后 CC 被结束，重启收拾时也不关
         self.user_form_kept = False  # 留住过用户开着的半张单（:meth:`_close_forms`）：它压在后面，这一批收尾不退出 Express
         self._hands_off = False
         self._ai_menu_path: Optional[List[str]] = None
@@ -1113,6 +1114,7 @@ class Engine:
             self.act([{"do": "close_form"}, {"do": "wait", "ms": 1200}])
             if any("1312" in w.get("title", "") for w in self.windows):
                 self.user_form_kept = True
+                self.on_user_form()
                 self.act([{"do": "dialog_button", "text": "ยกเลิก"}, {"do": "wait", "ms": 1000}])
                 self._event("user_form_kept", title=self._fg_title()[:120])
                 break
@@ -2151,6 +2153,29 @@ class Engine:
         if not self.baseline:
             self.take_over()
         return self.abandon()
+
+    def left_editing(self) -> bool:
+        """收拾上次留下的 Express、那一批又没有正在录的单时问：前台的单据窗口停在编辑中吗。读不到就抛，调用方不关。"""
+        return self.recipe.commands["save"] in self.toolbar_on()
+
+    def not_ours(self, draft: Draft) -> str:
+        """收拾上次留下的 Express（CC 重启后）时，画面上编辑中的那张是不是 ``draft``：不是就回原因，不取消、不关，留给人。CC 记下「正在录」到
+        按下「新建」之间也会被结束，这时编辑中的可能是人自己的。认的是：前台是别的单种、对方格已填着别的对方、单号格是一张不是这次新出的旧单。
+        对方格还空着的认不出，照这张收（什么都还没录进去）。"""
+        fg = str((self.act([{"do": "wait", "ms": 0}]).get("fg") or {}).get("title", ""))
+        if self._other_form(self.form, fg):
+            return "another kind of document is open"
+        if not self.in_edit():
+            return ""
+        fields = list(self.field_map().values())
+        party = next((label for label, key in self.form.values.items() if key == "party"), "")
+        typed = next((str(f.get("text") or "").strip() for f in fields if f["label"] == party), "")
+        if typed and draft.party_code and not draft.party_code.startswith(typed):   # 打到一半被结束的只有前几个字，也是这张
+            return "another party is on the open document"
+        docnum = self.docnum_text()
+        if re.search(r"\d", docnum) and "NEW" not in docnum.upper() and docnum != draft.docnum and not self._ours(docnum):
+            return "a document already in the books is being edited"
+        return ""
 
     def take_over(self) -> None:
         """接管来的 Express（CC 重启后收拾上次留下的）：单据窗口不是这个引擎开的、没记基准窗口。顶层窗口里不是别的窗口

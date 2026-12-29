@@ -342,6 +342,93 @@ def test_a_left_express_in_the_middle_of_a_document_is_abandoned_then_closed(tmp
     assert BatchStore(tmp_path / "batches").load("b1").docs[0].recheck  # 再交来先读账套，不直接从头录
 
 
+def _left_behind(tmp_path, status, prepare, *, batch="running", kept=False):
+    """上次 CC 留下的 Express（画面由 ``prepare`` 摆），这批只有一张单、停在 ``status``：收拾一遍，回 (假 Express, 那张单的状态, 收拾过的进程号)。"""
+    from dataclasses import asdict
+
+    from _fake_express import samples
+    from companion.express_operator import host as host_module
+    from companion.express_operator.batch import BatchState, BatchStore, DocState
+
+    draft = samples()[0]
+    sim = _BoundExpress(RECIPE.data)
+    prepare(sim, draft)
+    state = BatchState("b1", "x", "TEST", str(tmp_path / "book"), [DocState(draft.doc_id, draft.doc_type, asdict(draft), status=status)],
+                       status=batch, started=900.0)
+    BatchStore(tmp_path / "batches").save(state)
+    host_module.mark_opened(tmp_path, 4242, "b1", "", str(tmp_path / "book"))
+    if kept:
+        host_module.mark_user_form(tmp_path, 4242)
+    _orphan_host(tmp_path, sim).recover_orphans()
+    return sim, BatchStore(tmp_path / "batches").load("b1").docs[0]
+
+
+def _open_document(**head):
+    from _fake_express import NEW
+
+    def prepare(sim, draft):
+        sim.form = draft.doc_type
+        sim._command(NEW)
+        sim.head.update(head)
+    return prepare
+
+
+def _users_form_underneath(sim, _draft):
+    sim.under = [{"name": "RR - ซื้อเงินเชื่อ", "editing": True}]
+
+
+def test_a_left_express_with_the_users_unsaved_form_underneath_is_not_closed(tmp_path):
+    """上一批留住过用户没存的半张单（那时只放手、不关）；CC 重启后收拾也不关，原来这一条没落盘，重启就忘了（O4）。"""
+    sim, _doc = _left_behind(tmp_path, "saved", _users_form_underneath, batch="finished", kept=True)
+    assert sim.alive and sim.under
+
+
+def test_our_own_half_document_is_cancelled_but_express_stays_for_the_users_form_underneath(tmp_path):
+    def both(sim, draft):
+        _users_form_underneath(sim, draft)
+        _open_document()(sim, draft)
+
+    sim, doc = _left_behind(tmp_path, "entering", both, kept=True)
+    assert sim.alive and sim.under and not sim.editing
+    assert (doc.status, doc.reason) == ("waiting", "cc_restarted")
+
+
+def test_a_document_the_user_is_typing_after_the_batch_is_left_alone(tmp_path):
+    """这一批没有正在录的单，画面却在编辑中：是人自己录的，不取消、不关。"""
+    sim, _doc = _left_behind(tmp_path, "saved", _open_document(**{"ผู้จำหน่าย": "USER"}), batch="finished")
+    assert sim.alive and sim.editing and sim.head["ผู้จำหน่าย"] == "USER"
+
+
+def test_the_open_document_of_another_party_is_not_cancelled_as_the_one_being_entered(tmp_path):
+    """记下「正在录」后、按「新建」前 CC 被结束，画面上是用户录到一半的另一张：不取消、不关，这张停下等人。"""
+    sim, doc = _left_behind(tmp_path, "entering", _open_document(**{"ผู้จำหน่าย": "USER"}))
+    assert sim.alive and sim.editing and sim.head["ผู้จำหน่าย"] == "USER" and not sim.dialogs
+    assert (doc.reason, doc.held, doc.recheck) == ("left_open", True, True)
+
+
+def test_a_booked_document_the_user_is_editing_is_not_cancelled_either(tmp_path):
+    sim, doc = _left_behind(tmp_path, "entering", _open_document(**{"เลขที่ใบรับสินค้า": "RR0000009"}))
+    assert sim.alive and sim.editing and doc.reason == "left_open"
+
+
+def test_our_own_half_typed_party_is_still_ours(tmp_path):
+    sim, doc = _left_behind(tmp_path, "entering", _open_document(**{"ผู้จำหน่าย": "P0"}))
+    assert not sim.alive and doc.reason == "cc_restarted"
+
+
+def test_the_kept_form_is_remembered_with_the_express_it_is_in(tmp_path):
+    from companion.express_operator import host as host_module
+
+    host_module.mark_opened(tmp_path, 4242, "b1", "", "x")
+    host_module.mark_user_form(tmp_path, 4242)
+    host_module.mark_opened(tmp_path, 4242, "b1", "", "x")   # 同一批重新绑定同一个 Express：还记着
+    assert host_module.read_marks(tmp_path)["4242"]["user_form"] is True
+    host_module.mark_opened(tmp_path, 4242, "b2", "", "x")   # 别的批次接管：由它自己开窗时再看
+    assert "user_form" not in host_module.read_marks(tmp_path)["4242"]
+    host_module.mark_user_form(tmp_path, 777)   # 不是本机记下的：不添
+    assert "777" not in host_module.read_marks(tmp_path)
+
+
 def test_an_express_this_cc_did_not_record_is_never_touched(tmp_path):
     sim = _BoundExpress(RECIPE.data)
     host = _orphan_host(tmp_path, sim)

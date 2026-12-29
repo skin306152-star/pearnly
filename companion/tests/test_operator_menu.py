@@ -559,10 +559,12 @@ def test_a_half_done_form_the_user_left_open_maximized_is_kept_too(tmp_path):
     try:
         engine, sim = engine_for(tmp_path, nlt_menu(), transport=Scripted([]), titles=NLT_TITLES)
         sim.under = [{"name": USER_HALF, "editing": True}, {"name": "HP - ซื้อเงินสด", "editing": False}]
+        told = []
+        engine.on_user_form = lambda: told.append(True)
         rec = engine.run(iv(form_choice=CP_IV))
         assert rec["outcome"] == "saved", (rec["reason"], rec["detail"])
         assert [w["name"] for w in sim.under] == [USER_HALF] and not getattr(sim, "discarded", [])
-        assert engine.user_form_kept is True
+        assert engine.user_form_kept is True and told == [True]   # 当场告诉宿主落盘：之后 CC 被结束，重启收拾时也不关
     finally:
         for cmd in (60011, 60012):
             FORMS.pop(cmd, None)
