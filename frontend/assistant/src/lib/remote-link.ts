@@ -300,6 +300,9 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
   if (!blind) startPicture();
   else setTimeout(() => cannotShow(blind)); // 等调用方拿到这条连接以后再说
 
+  /** 上一个键按下以后要过一会儿才送松开（D-258）。下一个动作先到，就先把它送了：不然那边 Ctrl、Alt、Shift、Windows 键还按着，
+   *  「全选」后马上退格成了 Ctrl + 退格。页面卡的时候定时器更晚，更容易碰上。鼠标只是移过去、拖到一半不算动作。 */
+  let lift: (() => void) | undefined;
   const mouse = (x: number, y: number, event_type: number, button = 0, click_count = 0) =>
     client.sendControl({ type: "mouse", window_id: DESKTOP.window, x, y, event_type, button, click_count, modifiers: 0 });
   const ask = (payload: Record<string, unknown>) =>
@@ -380,22 +383,41 @@ export async function openLink(offer: Offer, relay: Relay, events: LinkEvents): 
     },
     click: (x, y, button, count = 1) => {
       const code = BUTTON[button];
+      lift?.();
       mouse(x, y, 0, code);
       mouse(x, y, 1, code, count);
       mouse(x, y, 2, code, count);
     },
     hover: (x, y) => mouse(x, y, 0),
-    press: (x, y, button = "left", count = 1) => mouse(x, y, 1, BUTTON[button], count),
+    press: (x, y, button = "left", count = 1) => {
+      lift?.();
+      mouse(x, y, 1, BUTTON[button], count);
+    },
     drag: (x, y, button = "left") => mouse(x, y, 3, BUTTON[button], 1),
-    release: (x, y, button = "left") => mouse(x, y, 2, BUTTON[button], 1),
-    scroll: (x, y, dx, dy, phase) =>
-      client.sendControl({ type: "scroll", window_id: DESKTOP.window, x, y, delta_x: dx, delta_y: dy, is_continuous: true, modifiers: 0, scroll_phase: { begin: 1, move: 2, end: 4 }[phase], momentum_phase: 0 }),
-    text: (value) => client.sendControl({ type: "text_commit", window_id: DESKTOP.window, text: value }),
+    release: (x, y, button = "left") => {
+      lift?.();
+      mouse(x, y, 2, BUTTON[button], 1);
+    },
+    scroll: (x, y, dx, dy, phase) => {
+      lift?.();
+      client.sendControl({ type: "scroll", window_id: DESKTOP.window, x, y, delta_x: dx, delta_y: dy, is_continuous: true, modifiers: 0, scroll_phase: { begin: 1, move: 2, end: 4 }[phase], momentum_phase: 0 });
+    },
+    text: (value) => {
+      lift?.();
+      client.sendControl({ type: "text_commit", window_id: DESKTOP.window, text: value });
+    },
     clip: (text) => client.sendControl({ type: "clipboard_sync", content_hash: crypto.randomUUID(), clip_kind: 0, text, mime_type: "text/plain" }),
     key: (key_code, modifiers = 0) => {
       const send = (is_down: boolean) => client.sendControl({ type: "key", window_id: DESKTOP.window, key_code, is_down, is_repeat: false, modifiers });
+      lift?.();
       send(true);
-      setTimeout(() => send(false), 30);
+      const up = () => {
+        clearTimeout(timer);
+        lift = undefined;
+        send(false);
+      };
+      const timer = setTimeout(up, 30);
+      lift = up;
     },
     roots: async () => {
       const found = await ask({ op: "get_roots" });

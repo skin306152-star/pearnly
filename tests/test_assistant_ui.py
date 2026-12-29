@@ -1219,6 +1219,57 @@ export class DesktopVideoDecoder { constructor(_s, _w, _f, _k, failed) { globalT
   sendControl(one) { globalThis.sent.push(one); } close() { globalThis.closed++; } retryDirect() {} }""",
         })
 
+    def test_a_held_key_is_let_go_before_the_next_thing_is_sent(self):
+        # D-258：组合键后马上做下一件事，那边不能还按着 Ctrl、Alt、Shift、Windows 键；鼠标移过去、拖到一半不碰；每个键只松一次。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { MOD, openLink } from "@/lib/remote-link";
+
+const g = globalThis as any;
+g.sent = [];
+const link = await openLink({ ticket: "", pin: "" } as any, { url: "", token: "" } as any, { onPicture() {}, onSize() {}, onRtt() {}, onLost() {} });
+const jobs = new Map<number, () => void>(); let next = 1;
+const real = [globalThis.setTimeout, globalThis.clearTimeout];
+(globalThis as any).setTimeout = (run: () => void) => (jobs.set(next, run), next++);
+(globalThis as any).clearTimeout = (id: number) => void jobs.delete(id);
+const later = () => { for (const [id, run] of [...jobs]) { jobs.delete(id); run(); } };
+const A = 1, B = 2, WIN = 3;
+/** 送出去的次序：+键 按下、-键 松开（带着哪几个辅助键），别的写种类；还按着时做了别的事就算错。 */
+const did = (work: () => void) => {
+  g.sent.length = 0; work(); const before = g.sent.length; later();
+  return [g.sent.map((one: any) => one.type === "key" ? `${one.is_down ? "+" : "-"}${one.key_code}/${one.modifiers}` : one.type === "mouse" ? `mouse${one.event_type}` : one.type), before];
+};
+for (const mods of [MOD.ctrl, MOD.alt, MOD.shift, MOD.win, MOD.ctrl | MOD.shift]) {
+  const down = `+${A}/${mods}`, up = `-${A}/${mods}`;
+  assert.deepEqual(did(() => { link.key(A, mods); link.key(B); })[0], [down, up, `+${B}/0`, `-${B}/0`]);
+  assert.deepEqual(did(() => { link.key(A, mods); link.text("x"); })[0], [down, up, "text_commit"]);
+  assert.deepEqual(did(() => { link.key(A, mods); link.click(1, 1, "left"); })[0], [down, up, "mouse0", "mouse1", "mouse2"]);
+  assert.deepEqual(did(() => { link.key(A, mods); link.press(1, 1); })[0], [down, up, "mouse1"]);
+  assert.deepEqual(did(() => { link.key(A, mods); link.release(1, 1); })[0], [down, up, "mouse2"]);
+  assert.deepEqual(did(() => { link.key(A, mods); link.scroll(1, 1, 0, 9, "move"); })[0], [down, up, "scroll"]);
+  // 鼠标一直在动、正拖着：不提前松
+  assert.deepEqual(did(() => { link.key(A, mods); link.hover(1, 1); link.drag(2, 2); })[0], [down, "mouse0", "mouse3", up]);
+}
+// 单按 Windows 键后马上打字母：不能成了 Windows + 字母
+assert.deepEqual(did(() => { link.key(WIN); link.key(A); })[0], [`+${WIN}/0`, `-${WIN}/0`, `+${A}/0`, `-${A}/0`]);
+// 粘贴：先放字、再按键，次序不变；接着回车不带 Ctrl
+assert.deepEqual(did(() => { link.clip("9"); link.key(A, MOD.ctrl); link.key(B); })[0], ["clipboard_sync", `+${A}/2`, `-${A}/2`, `+${B}/0`, `-${B}/0`]);
+// 没有下一件事：照旧过一会儿才松，只松一次；连退几格一格不少
+let [order, before] = did(() => link.key(A, MOD.ctrl)); assert.deepEqual([order, before], [[`+${A}/2`, `-${A}/2`], 1]);
+assert.deepEqual(did(() => { for (let i = 0; i < 3; i++) link.key(B); })[0], [`+${B}/0`, `-${B}/0`, `+${B}/0`, `-${B}/0`, `+${B}/0`, `-${B}/0`]);
+assert.deepEqual(did(() => link.text("y"))[0], ["text_commit"]);
+[globalThis.setTimeout, globalThis.clearTimeout] = real as any;
+(globalThis as any).done();
+""", {
+            "@/lib/desktop": "export const isDesktopApp = () => false;",
+            "@/lib/remote": "export class ConnectError extends Error {}",
+            "@/lib/remote-view": "export const VIEW_STEPS = []; export const openView = async () => ({}); export class DesktopVideoDecoder {}",
+            "@/vendor/openuu/media.js": "export const probeHevcWebCodecsSupport = async () => false; export class WindowVideoDecoder { decodePacket() {} close() {} }",
+            "@/vendor/openuu/transport.js": """export class OpenUUHybridClient {
+  async connect() {} sendControl(one) { globalThis.sent.push(one); } close() {} retryDirect() {} }""",
+        })
+
     def test_remote_power_counts_only_what_the_command_printed(self):
         # D-221：没做成不能写成功。终端会把整条命令当窗口标题送回来，里面也有那个字：分两截到也不算；真打印出来才算。
         run_ts(r"""
