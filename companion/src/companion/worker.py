@@ -430,7 +430,8 @@ def _ack_already_written(qc: QueueClient, task, done: dict) -> Optional[str]:
         operator = str((task.payload or {}).get("entry_mode") or "").strip() == "operator"
         qc.ack_failure(task.id, f"already written as {docnum} in another account set: {was}"[:OPERATOR_DETAIL_MAX],
                        error_code="OPERATOR_COMPANY_MISMATCH" if operator else ERR_ACCOUNT_DIR, outcome="needs_review",
-                       meta={"operator": {"maybe_written": True, "reason": "company_mismatch"}} if operator
+                       meta={"operator": {"reason": "company_mismatch", "written_in": {"account_dir": was, "docnum": docnum}}} if operator and docnum
+                       else {"operator": {"reason": "company_mismatch", "maybe_written": True}} if operator
                        else {"maybe_written": {"docnum": docnum, "why": "not_read_back"}})
         return "needs_review"
     log.info(f"✓ dbf task {task.id} already written → {done.get('docnum')}")

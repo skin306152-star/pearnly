@@ -2125,6 +2125,8 @@ class CompanyFolders(unittest.TestCase):
         self.assertIn('meta["account_dir"] = str(read)', host)
         self.assertIn('"docnum": doc.docnum, "account_dir": state.account_dir}', host)
         self.assertIn('"account_dir": item["account_dir"]', worker)
+        # 确定已录进另一本、所以没录的：说清哪本、几号
+        self.assertIn('written_in={"account_dir": other.account_dir, "docnum": docnum}', host)
         self.assertIn('task_journal.remember(task_journal.key_of(task), {"docnum": result.get("docnum"), "meta": meta})', worker)
 
     def test_the_page_uses_the_company_folder_bridge(self):

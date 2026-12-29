@@ -22,7 +22,7 @@ import threading
 import time
 from dataclasses import asdict
 from pathlib import Path
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, Optional, Tuple
 
 from . import contract as K
 from .draft import Draft, from_payload
@@ -305,8 +305,10 @@ class Host:
         return all(same_book(path, settings.account_dir) for path in used if path is not None)
 
     @staticmethod
-    def _other_book(batch_id: str, doc_id: str, detail: str, *, unsure: bool = False) -> Dict:
-        meta = {"batch": batch_id, "doc": doc_id, "reason": "company_mismatch", **({K.MAYBE_WRITTEN: True} if unsure else {})}
+    def _other_book(batch_id: str, doc_id: str, detail: str, *, unsure: bool = False, written_in: Optional[Dict] = None) -> Dict:
+        """``written_in``：确定已经录进了哪一本、几号。站点据此写明、问人，不再给【继续】（点了也只会原样拦下）。"""
+        meta = {"batch": batch_id, "doc": doc_id, "reason": "company_mismatch", **({K.MAYBE_WRITTEN: True} if unsure else {}),
+                **({"written_in": written_in} if written_in else {})}
         return {"status": "human", "reason": "company_mismatch", "detail": detail[:K.DETAIL_MAX], "meta": meta}
 
     def settle_book(self, task_id: str, payload: Dict, settings) -> Optional[Dict]:
@@ -345,7 +347,7 @@ class Host:
             if mine is not None and self._touched(mine):
                 # 这本里已经录过、录到一半：照原来的规矩接着。没动过账套的（没录成、跳过的）往下看别的账套里有没有；换过账套的，
                 # 这本里存的那张后来作废了，也往下看——它可能已经录进另一本，不能拿作废了的单号报成功
-                if not others or mine.status != K.SAVED or self._left_in(target, state, mine):
+                if not others or mine.status != K.SAVED or self._left_in(target, state, mine)[0]:
                     return None
                 mine.status, mine.docnum, mine.counts_before = K.SKIPPED, "", {}
                 store.save(state)
@@ -355,10 +357,11 @@ class Host:
         for other, doc in others:
             if self._same_book(target, other, settings):
                 continue   # 就是这本自己挪开过、换回来那一下断了剩的旧份
-            left = self._left_in(target, other, doc) if doc is not None else ""
+            left, docnum = self._left_in(target, other, doc) if doc is not None else ("", "")
             if left:
                 log.warning("operator doc kept out · batch=%s · doc=%s · %s in %s", batch_id, doc_id, left, other.account_dir)
-                return self._other_book(batch_id, doc_id, f"{left} | {other.account_dir} | wanted {settings.account_dir}", unsure=left.startswith("unsure"))
+                return self._other_book(batch_id, doc_id, f"{left} | {other.account_dir} | wanted {settings.account_dir}", unsure=not docnum,
+                                        written_in={"account_dir": other.account_dir, "docnum": docnum} if docnum else None)
         return None
 
     def _leave_book(self, batch_id: str, state) -> bool:
@@ -416,12 +419,13 @@ class Host:
         """这张在它那本账套里存过、或可能存过。没轮到的、等人的、跳过的，都是一格没存就停下的，不算。"""
         return bool(doc.status in (K.SAVED, K.ENTERING) or doc.recheck or doc.placeholders or doc.partial or doc.docnum or doc.held)
 
-    def _left_in(self, target: str, state, doc) -> str:
-        """这张在原来那本账套（``state``）里留下了什么；空串 = 没写过，可以在新的这本从头录。读不了、认不清的一律不当没写过。"""
+    def _left_in(self, target: str, state, doc) -> Tuple[str, str]:
+        """这张在原来那本账套（``state``）里留下了什么：``(说明, 单号)``。说明空 = 没写过，可以在新的这本从头录；有单号 = 确定在那本里；
+        有说明没单号 = 读不了、认不清，不当没写过。"""
         if not self._touched(doc):
-            return ""
+            return "", ""
         if target != K.TARGET_EXPRESS:
-            return f"already entered as {doc.docnum}" if doc.docnum else "unsure whether it was entered"
+            return (f"already entered as {doc.docnum}", doc.docnum) if doc.docnum else ("unsure whether it was entered", "")
         from . import book as B
         from .draft import Draft
 
@@ -429,15 +433,15 @@ class Host:
         try:
             if doc.docnum:   # 人在 Express 里作废、删掉了的不算还在
                 alive = [r for r in book.rows_with(head, "DOCNUM", [doc.docnum]) if str(r.get("DOCSTAT") or "").strip().upper() != "C"]
-                return f"already entered as {doc.docnum}" if alive else ""
+                return (f"already entered as {doc.docnum}", doc.docnum) if alive else ("", "")
             if not doc.counts_before:
-                return "unsure whether it was entered"
+                return "unsure whether it was entered", ""
             found = B.state_of(Draft(**doc.draft), book, doc.counts_before)
         except Exception as error:  # noqa: BLE001 — 读不了就是不知道
-            return f"unsure whether it was entered ({type(error).__name__})"
+            return f"unsure whether it was entered ({type(error).__name__})", ""
         if found["docnum"]:
-            return f"already entered as {found['docnum']}"
-        return "unsure: an unfinished document is left" if found["placeholders"] else ""
+            return f"already entered as {found['docnum']}", found["docnum"]
+        return ("unsure: an unfinished document is left", "") if found["placeholders"] else ("", "")
 
     def close_express(self, payload: Dict) -> None:
         """这张单要先建主档（``masters``）：这一批开着 Express 就先正常退出，下一张再开、重新核公司（主档索引要独占重建）。

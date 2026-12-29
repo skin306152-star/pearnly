@@ -133,6 +133,7 @@ def test_a_document_already_in_the_old_book_is_neither_entered_again_nor_reporte
     saved = books.enter(books.a, "R1", 1)
     out = books.enter(books.b, "R1", 1, key="other")
     assert (out["status"], out["reason"]) == ("human", "company_mismatch") and saved["docnum"] in out["detail"] and "docnum" not in out["meta"]
+    assert out["meta"]["written_in"] == {"account_dir": books.a, "docnum": saved["docnum"]} and K.MAYBE_WRITTEN not in out["meta"]   # 确定的：站点写明在哪本、几号
     assert books.docs(books.b) == [] and len(books.docs(books.a)) == 1
     # 人在 Express 里把原来那张作废了：可以录进新的这本
     books.sim(books.a).book["APTRN"][0]["DOCSTAT"] = "C"
@@ -151,6 +152,7 @@ def test_a_document_that_may_be_in_the_old_book_stays_unknown(books):
         books.host = books.fresh()
         out = books.enter(books.b, "R1", 1, key="again")
         assert out["status"] == "human" and out["reason"] == "company_mismatch" and out["meta"].get(K.MAYBE_WRITTEN, False) is said
+        assert ("written_in" in out["meta"]) is not said
         assert books.docs(books.b) == [] and books.host.maybe_written(job("R1", 1), "again")
         store.path("task-1").unlink(missing_ok=True)
         for one in store.aside("task-1"):
@@ -579,5 +581,5 @@ def test_the_note_of_an_earlier_write_counts_only_for_its_own_book(monkeypatch):
             assert (qc.acks[0][0] == "success") is ok, (meta, wanted)
             if not ok:
                 told = qc.acks[0][1]
-                assert told["outcome"] == "needs_review" and (told["meta"]["operator"]["maybe_written"] is True if mode
+                assert told["outcome"] == "needs_review" and (told["meta"]["operator"]["written_in"] == {"account_dir": meta.get("account_dir") or test, "docnum": "HP0000334"} if mode
                                                               else told["meta"]["maybe_written"]["docnum"] == "HP0000334")
