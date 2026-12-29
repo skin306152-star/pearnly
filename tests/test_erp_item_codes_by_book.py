@@ -193,6 +193,34 @@ class Documents(Books, base.Base):
         self.masters(self.there, **THERE)
         self.assertEqual(self.into(self.there, self.ticket(said="file TK", code=""))["payload"]["items"][0]["code"], "PN00091")
 
+    def test_a_new_item_keeps_its_own_pack_in_a_company_with_two_books(self):
+        """二审：ERP 新物料还没编码、1 กล่อง = 12 อัน，人选「新建」：两本账套的公司同样按 24 个交（12-23 D-61），写哪一本都是。"""
+        units = [{"code": "กล", "name": "กล่อง"}, {"code": "อน", "name": "อัน"}]
+        for key, found in ((self.here, HERE), (self.there, THERE)):
+            with self.subTest(key=key[:4]):
+                self.masters(key, **{**found, "units": units, "facts": {"accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": [{"code": "ST01", "desc": "Stock", "fit": True}]}}})
+                body = self.ticket(said="ของใหม่", name="ของใหม่", code="", code_base="อัน", code_qty="2", code_unit="กล่อง", unit="กล่อง", qty="2", factor="12",
+                                   stock_pack={"unit": "อัน", "factor": "12"})
+                for need in self.into(key, body).get("needed") or []:
+                    choices.remember(COMPANY["name"], need["kind"], need["subject"], C.NEW)
+                item = self.into(key, body)["payload"]["items"][0]
+                self.assertEqual((item["unit"], item["qty"], item.get("factor")), ("อัน", "24", None))
+
+    def test_a_line_kept_off_the_stock_keeps_the_printed_words(self):
+        """挂着库存物料、人选了只记账：照票面品名写，记住的费用科目还对得上。"""
+        fields = E.pages(self.ticket(said="ค่าของตามบิล", code="", stock=False))[0]["fields"]
+        prepare.book_codes.settle_items(fields["items"], facts.load(self.there))
+        self.assertEqual((fields["items"][0]["name"], fields["items"][0]["code"]), ("ค่าของตามบิล", ""))
+
+    def test_the_question_keeps_the_printed_name_unless_that_names_another_item(self):
+        """票面写法在这本里不是任何一件：题照票面品名出，在这本里答过的不因为换了名称再问。"""
+        self.masters(self.there, **{**THERE, "products": THERE["products"][:1]})
+        self.assertEqual(self.into(self.there, self.ticket(said="file TK"))["needed"][0]["label"], "file TK")
+
+    def test_a_book_without_a_single_warehouse_stops_with_the_reason(self):
+        self.masters(self.there, **{**THERE, "warehouses": []})
+        self.assertEqual(self.into(self.there, self.ticket(loccod="02"))["hold"], E.WAREHOUSE_UNMAPPED)
+
     def test_names_are_compared_the_way_the_book_keeps_them(self):
         """账本写不下的字（×）、50 字以后的、只差空格标点的不算不同；库存品与非库存品分开找；带前缀的对方名是同一家。"""
         long = "ก" * 50
@@ -337,6 +365,20 @@ class Stock(Books, base.StockEntries):
                     self.assertIn("payload", result, result)
                     item = result["payload"]["items"][0]
                     self.assertEqual((item["code"], item["loccod"], result["payload"].get("to_loccod", place)), (code, place, place))
+        # 调拨两头换成了同一个仓：重新选，不列已占的那个；这本里一个仓都没有的停下
+        self.masters(self.there, **{**THERE, "warehouses": THERE["warehouses"][:2]})
+        body["lines"][0].update(code="PN00090", loccod="01")
+        body.update({"loccod": "01", "to_loccod": "02"})
+        question = f"{self.there}|location|02"
+        choices.remember(COMPANY["name"], "location", question, "01", "")
+        asked = self.stock.prepare(body, COMPANY, lambda *a: None)
+        self.assertEqual([(need["subject"], [row["code"] for row in need["options"]]) for need in asked["needed"]], [(question, ["02"])])
+        choices.remember(COMPANY["name"], "location", question, "02", "")
+        body["lines"][0].update(code="PN00090", loccod="01")
+        body.update({"loccod": "01", "to_loccod": "02"})
+        self.assertEqual(self.stock.prepare(body, COMPANY, lambda *a: None)["payload"]["to_loccod"], "02")
+        self.masters(self.there, **{**THERE, "warehouses": []})
+        self.assertEqual(self.stock.prepare({**body, "loccod": "01", "to_loccod": "02"}, COMPANY, lambda *a: None)["hold"], E.WAREHOUSE_UNMAPPED)
         # 甲本按箱、乙本按个：单上写的是箱，乙本这件没有箱，停下，不让电脑当成个数写
         fake.STATE.db.table("ERP Product")["PRD-1"]["base_unit"] = "กล่อง"
         self.masters(self.there, **{**THERE, "units": [{"code": "ชน", "name": "ชิ้น"}], "products": [{**THERE["products"][1], "unit": "ชน"}]})

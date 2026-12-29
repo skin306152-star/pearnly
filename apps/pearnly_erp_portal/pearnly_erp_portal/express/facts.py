@@ -89,6 +89,18 @@ def _load(key):
         return None
 
 
+def landed(key, data) -> None:
+    """这份资料落进 ERP 主档了：这本改过的旧名称（`book_switch.WAS`）用完清掉。期间又读回新的一份就不动，等它自己落库。"""
+    from pearnly_erp_portal.express.book_switch import WAS
+
+    if not isinstance(data, dict) or not data.get(WAS):
+        return
+    with _locked(key):
+        now = _load(key)
+        if isinstance(now, dict) and now.get(READ_AT) == data.get(READ_AT):
+            _write(key, {name: value for name, value in now.items() if name != WAS})
+
+
 def add_new_masters(key, new) -> int:
     """写成回执带回的新建主档行（``new_masters``，共用层净化）并进这份账套的资料：同名 / 相似判定（`express_rules.push.choices`）
     不等下一次定时读回就看得到刚建的档（12-04 真机：网页刚推两家相近的新供应商，几秒后 LINE 再推一家，出卡前判不出相似，到电脑写时

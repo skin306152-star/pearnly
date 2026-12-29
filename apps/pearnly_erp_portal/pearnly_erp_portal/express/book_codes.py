@@ -50,29 +50,29 @@ def unread(data, kinds) -> bool:
 _KINDS = {"products": "item", "customers": "customer", "suppliers": "supplier"}
 
 
-def _books(company_row) -> list:
+def books_of(company_row) -> list:
     tax = contracts.tax13((company_row or {}).get("tax_id"))
     return reuse.once(("erp_books", tax, company_row.get("branch")), lambda: books.for_company(tax, company_row.get("branch"))) if tax else []
 
 
 def several(company_row) -> bool:
     """这家公司名下（税号 + 分店）报来的账套不止一本。"""
-    return len({book["key"] for book in _books(company_row)}) > 1
+    return len({book["key"] for book in books_of(company_row)}) > 1
 
 
-def _item(value) -> str:
+def item_key(value) -> str:
     return choice_rules.item_norm(common.thai_dbf_safe(str(value or "").strip()[:WIDTH]))   # 账本写不下的字（2×4 的 ×）写进去就没了
 
 
-def _party(value) -> str:
+def party_key(value) -> str:
     return choice_rules.norm_name(common.thai_dbf_safe(str(value or "")))
 
 
 def _faces(row, party=False) -> set:
     """这本里这一行的名称（对方的带前缀、不带前缀两种写法都算），归一后的。"""
     if not party:
-        return {_item(row.get("name"))} - {""}
-    return {_party(row.get("name")), _party(contracts.display_name(row.get("prename"), row.get("name")))} - {""}
+        return {item_key(row.get("name"))} - {""}
+    return {party_key(row.get("name")), party_key(contracts.display_name(row.get("prename"), row.get("name")))} - {""}
 
 
 def _rows(data, kind) -> dict:
@@ -92,7 +92,11 @@ def _named(rows, norm, party=False) -> str:
 
 
 def same_name(one, other) -> bool:
-    return bool(_item(one)) and _item(one) == _item(other)
+    return bool(item_key(one)) and item_key(one) == item_key(other)
+
+
+def same_party_name(one, other) -> bool:
+    return bool(party_key(one)) and party_key(one) == party_key(other)
 
 
 def same_item(name, barcode, row) -> bool:
@@ -101,7 +105,7 @@ def same_item(name, barcode, row) -> bool:
     if barcode and barcode == here:
         return True
     faces = _faces(row)
-    return not faces or not _item(name) or _item(name) in faces
+    return not faces or not item_key(name) or item_key(name) in faces
 
 
 def same_party(name, tax, row) -> bool:
@@ -110,7 +114,7 @@ def same_party(name, tax, row) -> bool:
     if one and two and one.strip("0") and two.strip("0"):
         return one == two
     faces = _faces(row, party=True)
-    return not faces or not _party(name) or _party(name) in faces
+    return not faces or not party_key(name) or party_key(name) in faces
 
 
 def settle(company_row, book, data, pages, doc) -> tuple:
@@ -154,20 +158,22 @@ def settle_items(lines, data) -> list:
 
     - 编码在这本里就是 ERP 那件，或正是单行上写的那件（ERP 档可能已经跟着现用那本改了名）：照用。
     - 否则按 ERP 物料的名称在这本里找，唯一一件就用它。单行上的品名不拿来换成别的编码：人选的是 ERP 那件，票面写法碰巧与另一件同名不算。
-    - 找不到或有几件：不带编码，品名换成 ERP 物料的，写账规则按它出「选择物料」题；ERP 里本来就没挂编码的那件同样按它自己的名称核。"""
+    - 找不到或有几件：不带编码，写账规则出「选择物料」题。票面品名正好与这本里另一件同名时，那边会照名认成那一件，所以把品名换成 ERP 物料的；
+      别的照票面的，记过的答案还对得上。ERP 里本来就没挂编码的那件同样按它自己的名称核。"""
     rows, units, off = _rows(data, "products"), contracts.unit_names(data), []
     named = {True: _names(rows, True), False: _names(rows, False)}
     for line in lines:
-        code, name = str(line.get("code") or "").strip(), line.get(NAME)
-        if not name:
+        given, name = str(line.get("code") or "").strip(), line.get(NAME)
+        if not name or not given and not _stock(line):   # 只记账的行不带编码，照票面写
             continue
-        here = rows.get(code) if code else None
-        if here is None or not (same_item(name, line.get(BARCODE), here) or _item(line.get("name")) in _faces(here)):
-            found = named[_stock(line)].get(_item(name)) or []
+        code, here = given, rows.get(given) if given else None
+        if here is None or not (same_item(name, line.get(BARCODE), here) or item_key(line.get("name")) in _faces(here)):
+            found = named[_stock(line)].get(item_key(name)) or []
             line["code"] = code = found[0] if len(found) == 1 else ""
-            if not code:
+            if not code and item_key(line.get("name")) in named[_stock(line)]:
                 line["name"] = name
-        if line.get(BASE) and (not code or not _same_base(line[BASE], rows[code], units)):
+        # ERP 里本来就没挂编码、这本里也没有的是随单新建：换算是这件物料自己的，照用（12-23 D-61）
+        if line.get(BASE) and (given and not code or code and not _same_base(line[BASE], rows[code], units)):
             off.append(line)
     return off
 
@@ -224,7 +230,7 @@ def settle_party(fields, side, data) -> None:
     tax, here = fields.get("party_code_tax"), rows.get(code)
     if here is not None and (same_party(name, tax, here) or choice_rules.other_tax(tax, here.get("tax_id"))):
         return   # 税号不同的留给写账规则：说不准的它会出题（D-139）
-    found = _named(rows, _party(name), party=True)
+    found = _named(rows, party_key(name), party=True)
     fields["party_code"] = found if found and not choice_rules.other_tax(tax, rows[found].get("tax_id")) else ""
 
 
@@ -232,10 +238,10 @@ def settle_warehouses(company_row, book, data, codes) -> tuple:
     """``({ERP 仓库的仓码: 这本里的仓码}, 要人选的题)``。两边都是主仓的算同一个（主仓在各本里叫法常不同）；按名称也找不到的出题，按这本账套记住。"""
     rows, wanted = _rows(data, "warehouses"), sorted({str(code).strip() for code in codes if str(code or "").strip()})
     names = _master_names(company_row["name"], "warehouse", wanted) if wanted else {}
-    others = [found for other in _books(company_row) if other["key"] != book["key"] and (found := facts.load(other["key"]))] if _main(data) in wanted else []
+    others = [found for other in books_of(company_row) if other["key"] != book["key"] and (found := facts.load(other["key"]))] if _main(data) in wanted else []
 
     def same(code, name) -> bool:
-        return same_item(name, "", rows[code]) or _both_main(others, data, code, name)
+        return same_item(name, "", rows[code]) or both_main(others, data, code, name)
     return _settle_codes(company_row, book, rows, names, wanted, choice_rules.LOCATION, same)
 
 
@@ -257,19 +263,29 @@ def _settle_codes(company_row, book, rows, names, codes, kind, same) -> tuple:
         name = names.get(code)
         if not name or code in rows and same(code, name):
             continue
-        found = _named(rows, _item(name)) or choices.chosen(company_row["name"], kind, subjects[code])  # loop-query: 一张单上对不上的一两个仓、部门
+        found = _named(rows, item_key(name)) or choices.chosen(company_row["name"], kind, subjects[code])  # loop-query: 一张单上对不上的一两个仓、部门
         moved[code] = found if found in rows else ""
         if not moved[code]:
-            needed.append({"kind": kind, "subject": subjects[code], "label": name, "current": "",
-                           "options": [{"code": one, "name": str(row.get("name") or "")} for one, row in rows.items()]})
+            needed.append(_question(kind, subjects[code], name, rows))
     return moved, needed
+
+
+def _question(kind, subject, label, rows) -> dict:
+    return {"kind": kind, "subject": subject, "label": label, "current": "",
+            "options": [{"code": one, "name": str(row.get("name") or "")} for one, row in rows.items()]}
+
+
+def ask_warehouse(company_row, book, data, code, taken) -> dict:
+    """ERP 仓库 ``code`` 在这本里是哪一个（``taken`` 除外）：答案盖过记住的。"""
+    rows = {one: row for one, row in _rows(data, "warehouses").items() if one != taken}
+    return _question(choice_rules.LOCATION, f"{book['key']}|{choice_rules.LOCATION}|{code}", _master_names(company_row["name"], "warehouse", [code]).get(code) or code, rows)
 
 
 def _main(data) -> str:
     return str(((data or {}).get("settings") or {}).get("mainloc") or "").strip()
 
 
-def _both_main(others, data, code, name) -> bool:
+def both_main(others, data, code, name) -> bool:
     """这个仓码在这本里是主仓，在它原来那本（仓名对得上的别的一本）里也是主仓；别的几本都没读回、核不了时，主仓对主仓照用。"""
     return _main(data) == code and (not others or any(
         _main(found) == code and same_item(name, "", _rows(found, "warehouses").get(code) or {}) for found in others))
@@ -320,8 +336,8 @@ def _same_tax(subject, row) -> bool:
 def _said(kind, name, row) -> bool:
     """记下的名称 ``name`` 说的就是这本里这一行。没有名称的说明不了；这本里这一行自己没名称的比不出来，算是。"""
     faces = _faces(row, party=kind == "party")
-    norm = _party(name) if kind == "party" else _item(name)
+    norm = party_key(name) if kind == "party" else item_key(name)
     return not faces or bool(norm) and norm in faces
 
 
-__all__ = ["KEYS", "NAME", "WIDTH", "as_printed", "code_in", "unit_known", "unread", "own", "settle", "settle_department", "remembered", "same_item", "same_name", "same_party", "settle_items", "settle_party", "settle_warehouses", "several"]
+__all__ = ["ask_warehouse", "books_of", "both_main", "item_key", "party_key", "KEYS", "NAME", "WIDTH", "as_printed", "code_in", "unit_known", "unread", "own", "settle", "settle_department", "remembered", "same_item", "same_name", "same_party_name", "same_party", "settle_items", "settle_party", "settle_warehouses", "several"]

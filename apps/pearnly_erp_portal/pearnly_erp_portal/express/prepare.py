@@ -275,6 +275,8 @@ def prepare(doc, company_row, ensure_masters):
     pages = contracts.pages(doc)
     doc = dict(doc)
     stop, asked = book_codes.settle(company_row, book, data, pages, doc)   # 别的账套带来的编码换成这本里的（D-257）
+    if asked and any(not item["options"] for item in asked):
+        stop = contracts.WAREHOUSE_UNMAPPED   # 这本里一个仓都没有：没得选，停下说明
     if stop:
         return {"hold": stop, "book": book}
     if asked:

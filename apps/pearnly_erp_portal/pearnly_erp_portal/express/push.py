@@ -1678,6 +1678,14 @@ def _only_line_named(lines, label):
     return same[0] if len(same) == 1 else None
 
 
+def _by_product_name(lines) -> list:
+    """同 :func:`_product_lines`，品名换成 ERP 物料的：几本账套的公司，行上写的可能是它（`book_codes.settle_items`）。"""
+    wanted = sorted({product for product, _label in lines if product})
+    names = {row.name: row.product_name for row in frappe.get_all("ERP Product", filters={"name": ["in", wanted]},  # bounded: 一张单上的物料
+                                                                 fields=["name", "product_name"], limit_page_length=0)} if wanted else {}
+    return [(product, str(names.get(product) or "").strip()) for product, _label in lines]
+
+
 def link_products(doctype, name, company, codes, created=(), wrote="", book=""):
     """写进 Express 后，把这张单随单自动建的本地商品挂上电脑实际用的存货码（同 :func:`link_party`；10-24：认不到的货物行
     提交时建本地档，电脑在 Express 里另建存货，几家公司的租户主档同步不认领本地档，会按新码再建一条同名档）。
@@ -1691,6 +1699,7 @@ def link_products(doctype, name, company, codes, created=(), wrote="", book=""):
     if lines is None:
         return
     origin = _from_book(company, wrote, book)
+    named = _by_product_name(lines) if isinstance(lines, list) and any(isinstance(row, dict) and not isinstance(row.get("seq"), int) for row in codes) else []
     for row in codes:
         if not isinstance(row, dict):
             continue
@@ -1702,7 +1711,7 @@ def link_products(doctype, name, company, codes, created=(), wrote="", book=""):
             line = lines[seq - 1] if 1 <= seq <= len(lines) else None
         else:
             # 代录回执只报随单新建的存货 {name, code}、没有序号（`common.written_codes`）：按品名认，品名唯一的那一行才认
-            line = _only_line_named(lines, label)
+            line = _only_line_named(lines, label) or _only_line_named(named, label)
         if not code or not line or not line[0]:
             continue
         product = frappe.db.get_value("ERP Product", line[0], ["product_name", "express_code", "express_company"],

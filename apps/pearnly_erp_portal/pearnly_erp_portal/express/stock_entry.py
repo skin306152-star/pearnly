@@ -394,7 +394,13 @@ def _own_codes(company_row, book, data, body) -> dict:
     lines = [{**line, **faces.get(line.get("product"), {})} for line in body["lines"]]
     off = {id(line) for line in book_codes.settle_items(lines, data)}
     moved, needed = book_codes.settle_warehouses(company_row, book, data, places)
+    if not needed and body["doctype"] == TRANSFER and body.get("loccod") != body.get("to_loccod"):
+        out, into = (moved.get(body.get(key), body.get(key)) for key in ("loccod", "to_loccod"))
+        if out and out == into:   # 两头成了同一个仓：换过的那一头重新选
+            needed = [book_codes.ask_warehouse(company_row, book, data, body["to_loccod" if body["to_loccod"] in moved else "loccod"], out)]
     needed = [*needed, *book_codes.settle_department(company_row, book, data, body)]
+    if any(not item["options"] for item in needed):   # 这本里一个仓都没有：没得选，停下说明
+        return {"hold": contracts.WAREHOUSE_UNMAPPED, "book": book}
     if needed:
         return _hold(book, needed)
     for line, settled in zip(body["lines"], lines):

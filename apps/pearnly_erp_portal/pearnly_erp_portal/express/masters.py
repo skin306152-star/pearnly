@@ -40,7 +40,7 @@ from pearnly_core.desk import equal_rows
 from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_core.ledger_sync import emptied_masters
 
-from pearnly_erp_portal.express import book_codes, bulk, contracts, facts, push, target
+from pearnly_erp_portal.express import book_codes, book_switch, bulk, contracts, facts, push, target
 from pearnly_erp_portal.inventory import contracts as stock_contracts
 from pearnly_erp_portal.inventory import stock
 from pearnly_erp_portal.products import ticket_units
@@ -533,6 +533,7 @@ def _store(book, made):
                                  **({HELD: held} if held else {})}
     if isinstance(data, dict):
         data[facts.READ_AT] = now.isoformat()
+        book_switch.note_renames(facts.load(book["key"]), data)
     facts.save(book["key"], data)
     return data
 
@@ -603,6 +604,7 @@ def _land(company, book, made, inline=True):
     frappe.db.commit()  # 公司页看得到「落库中」
     counts = apply(company, book["label"], data, stale=_stock_stale(book["key"], since), company_name=book.get("company") or "",
                    book_key=book["key"])
+    facts.landed(book["key"], data)
     return {"state": READY, "account_set": book["key"], "label": book["label"], **counts}
 
 
@@ -625,6 +627,7 @@ def land(company, book_key, label, since="", company_name=""):
         frappe.db.commit()
         result = {"state": READY, **apply(company, label, data, stale=_stock_stale(book_key, since), company_name=company_name,
                                           book_key=book_key)}
+        facts.landed(book_key, data)
     except Exception as error:  # noqa: BLE001
         frappe.db.rollback()
         frappe.log_error(title="ERP Express master sync failed", message=frappe.get_traceback()[-3000:])
@@ -707,11 +710,13 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     frappe.flags.express_sync_written = 0
     frappe.flags.express_sync_segments = None
     counts = {}
-    counts["customers"] = _parties(CUSTOMER, company, book, data.get("customers"), _customer_fields, ledger, book_key)
-    counts["suppliers"] = _parties(SUPPLIER, company, book, data.get("suppliers"), _supplier_fields, ledger, book_key)
-    counts["products"] = _products(company, book, data, ledger, book_key)
-    warehouses, counts["warehouses"] = _warehouses(company, book, data, ledger)
-    counts["departments"] = _departments(company, book, data, ledger)
+    before = frappe.db.get_value(COMPANY, company, ["tax_id", "branch", "express_book"], as_dict=True) if ledger == EXPRESS else None
+    landing = book_switch.Landing(before, book, book_key, data)   # 现用账套换了以后，同一个编码可以是另一件（D-260）
+    counts["customers"] = _parties(CUSTOMER, company, book, data.get("customers"), _customer_fields, ledger, book_key, landing)
+    counts["suppliers"] = _parties(SUPPLIER, company, book, data.get("suppliers"), _supplier_fields, ledger, book_key, landing)
+    counts["products"] = _products(company, book, data, ledger, book_key, landing)
+    warehouses, counts["warehouses"] = _warehouses(company, book, data, ledger, landing)
+    counts["departments"] = _departments(company, book, data, ledger, landing)
     # 同步建了 / 停了仓之后：没挂仓或挂着停用仓的收银台改挂主仓（10-30，接 Express 的公司第一次收银就报没有仓）
     from pearnly_erp_portal.cashier import terminals
 
@@ -953,11 +958,15 @@ def _typed_here(row) -> bool:
     return not (row or {}).get("express_book")
 
 
-def _parties(doctype, company, book, rows, fields_of, ledger=None, book_key=""):
+def _parties(doctype, company, book, rows, fields_of, ledger=None, book_key="", landing=None):
     name_field = "customer_name" if doctype == CUSTOMER else "supplier_name"
     _by_code, ours, free, current = _mine(doctype, company, [*PARTY_FIELDS[doctype], *SYNC_FIELDS, "express_book"])
     coded = _coded(ours, current)
-    foreign = {name for name in ours if not _retirable(current.get(name), book_key)}   # 从别的那本认领来的（D-257）
+    landing, table = landing or book_switch.Landing(), "customers" if doctype == CUSTOMER else "suppliers"
+    # 编码不能当凭据的那几条：从别的那本认领来的（D-257）；换过现用账套，名称又不是这本自己改的（D-260）
+    foreign = {name for name in ours if not _retirable(current.get(name), book_key) or landing.active and not landing.renamed(
+        table, current[name].express_code, current[name].get(name_field))}
+    pool_tax, pool_name = _party_pool(landing, ours, current, coded, rows, fields_of, name_field, foreign, ledger or EXPRESS)
     free_tax, free_name = {}, {}
     for row in free:
         if contracts.tax13(row.tax_id):
@@ -972,6 +981,7 @@ def _parties(doctype, company, book, rows, fields_of, ledger=None, book_key=""):
                   "ledger": ledger or EXPRESS, CLAIMED_FROM: None}  # 同 :func:`party_values`
         name = _claim(claimed, lambda: _party_of_code(coded, current, item["code"], values, name_field, claimed, foreign),
                       lambda: _party_of_code(coded, current, _loose(item["code"]), values, name_field, claimed, foreign),
+                      lambda: pool_tax.get((item["tax_id"], item["branch"])) if item["tax_id"] else pool_name.get(book_codes.party_key(item["name"])),
                       lambda: free_tax.pop((item["tax_id"], item["branch"]), None) if item["tax_id"] else None,
                       lambda: free_name.pop(item["name"].casefold(), None),
                       lambda: free_name.pop(item["core"].casefold(), None))
@@ -991,6 +1001,26 @@ def _parties(doctype, company, book, rows, fields_of, ledger=None, book_key=""):
     changed += _insert_new(doctype, fresh)
     return changed + _retire(doctype, [name for name in ours if name not in claimed and _retirable(current.get(name), book_key)],
                              current)
+
+
+def _party_pool(landing, ours, current, coded, rows, fields_of, name_field, foreign, ledger) -> tuple:
+    """换过现用账套：这本里没认到的 ERP 对方档里，税号 + 分店、或（都没税号的）名称唯一的 ``({(税号, 分店): 档名}, {名称: 档名})``——
+    同一家换了编码接着用原来那条，不另建（D-260）。"""
+    if not landing.active:
+        return {}, {}
+    kept, listed = set(), []
+    for raw in contracts.rows(rows):
+        item = contracts.party(raw)
+        listed.append(book_codes.party_key(item["name"]) if not item["tax_id"] else (item["tax_id"], item["branch"]))
+        kept.add(_party_of_code(coded, current, item["code"], {**fields_of(item), "ledger": ledger}, name_field, (), foreign))
+    found = {}
+    for name in ours:
+        row = current[name]
+        if name not in kept:
+            tax = contracts.tax13(row.tax_id)
+            found.setdefault((tax, contracts.branch5(row.branch_no)) if tax else book_codes.party_key(row.get(name_field)), []).append(name)
+    single = {key: names[0] for key, names in found.items() if key and len(names) == 1 and listed.count(key) == 1}
+    return {key: name for key, name in single.items() if isinstance(key, tuple)}, {key: name for key, name in single.items() if isinstance(key, str)}
 
 
 def _same_party(row, values, name_field, ledger, apart=False) -> bool:
@@ -1045,7 +1075,8 @@ PRODUCT_FIELDS = ("code", "barcode", "product_name", "base_unit", "unit", "expre
                   *SYNC_FIELDS)
 
 
-def _products(company, book, data, ledger=None, book_key=""):
+def _products(company, book, data, ledger=None, book_key="", landing=None):
+    from pearnly_erp_portal.masters import access as master_access
     from pearnly_erp_portal.products import service as products
 
     units = contracts.unit_names(data)
@@ -1067,26 +1098,37 @@ def _products(company, book, data, ledger=None, book_key=""):
     # （Express 允许）后一件不写条码，写过的随写随记
     taken_barcodes = {row.barcode: row.name for row in current.values() if row.barcode}
     in_book = {contracts.product(raw, units)["barcode"] for raw in contracts.rows(data.get("products"))}
-    changed, claimed, seen, fresh = 0, set(), set(), []
+    changed, claimed, seen, fresh, landing = 0, set(), set(), [], landing or book_switch.Landing()
     codes = {str(raw["code"]).strip(): raw for raw in contracts.rows(data.get("products"))}
     for name in ours:
         # 写入前从别的那本认领来的，这个编码在这本里是另一件（D-257）：不改写它（旧单挂着它），编码让给这本的那一件，它之后按名称写
         row = current[name]
-        here = codes.get(str(row.express_code)) if not _retirable(row, book_key) else None
-        if here and not book_codes.same_item(row.get("product_name"), row.get("barcode"), here):
-            by_code = {code: kept for code, kept in by_code.items() if kept != name}
-            changed += _upsert(PRODUCT, name, {"express_code": None}, row)  # loop-query: 只有两本账套撞了编码的那几件
+        code = str(row.express_code)
+        here, claimed_there = codes.get(code), not _retirable(row, book_key)
+        if here and (claimed_there and not book_codes.same_item(row.get("product_name"), row.get("barcode"), here)
+                     or landing.another("products", code, row.get("product_name"), here, row.get("barcode"))):
+            by_code = {one: kept for one, kept in by_code.items() if kept != name}
+            # 换了现用账套的（D-260）：同「Express 里没有了」一样停用，记下是哪一本的，按名称接得上的下面再启用
+            away = {"express_code": None, **({"code": None} if row.get("code") == code else {}),
+                    **({} if claimed_there else {"is_active": 0, CLAIMED_FROM: landing.source("products", code, row.get("product_name"))})}
+            changed += _upsert(PRODUCT, name, away, row)  # loop-query: 只有两本账套撞了编码的那几件
+            row.update(away)
+    pool = book_switch.Pool({name: (row.get("product_name"), row.get("barcode"), row.get("base_unit")) for name, row in current.items()
+                             if row.get(master_access.OWNER) == company and str(row.express_code or "") not in codes} if landing.active else {},
+                            [(raw.get("name"), raw.get("barcode")) for raw in codes.values()], book_codes.item_key)
     for raw in contracts.rows(data.get("products")):
         item = contracts.product(raw, units)
         if not _first(seen, item["code"]):
             continue
         name = _claim(claimed, lambda: by_code.get(item["code"]), lambda: by_code.get(_loose(item["code"])),
+                      lambda: pool.find(item["name"], item["barcode"], item["base_unit"]),
                       lambda: free_code.pop(item["code"], None),
                       lambda: free_name.pop(item["name"].casefold(), None))
         values = {**product_values(company, item, ledger), CLAIMED_FROM: None}
         if name and current[name]["units"]:
             values["units"] += ticket_units.kept_packs(current[name], item, raw, contracts.rows(data.get("units")))
-        if not name and not products.taken("code", item["code"], owner=company):
+        moved = name in pool.rows and (current[name].get("code") or "") in ("", str(current[name].express_code or ""))   # 编码跟着账本走的那条换了编码
+        if (not name or moved) and not products.taken("code", item["code"], owner=company, exclude=name):
             # 问库而不是在内存里比：按库的排序规则比（泰文声调符号等会被当成一样），内存逐字比会漏
             values["code"] = item["code"]
         if not item["barcode"]:
@@ -1213,7 +1255,7 @@ def party_values(doctype, company, item, ledger=None) -> dict:
 # ── 仓库与库存 ───────────────────────────────────────────────────────────────
 
 
-def _warehouses(company, book, data, ledger=None):
+def _warehouses(company, book, data, ledger=None, landing=None):
     """这家公司的仓库按 Express 仓库码建 / 认领 / 改名 / 停用：回 (``{仓库码: ERP 仓库}``, 改动条数)。
     第一次同步时，这家公司唯一一个没编码的仓库认作 Express 的主仓（ERP 开户自带一个仓库）。"""
     existing = frappe.get_all(WAREHOUSE, filters={"company": company},
@@ -1222,7 +1264,7 @@ def _warehouses(company, book, data, ledger=None):
     free = [row for row in existing if not row.express_code]
     free_name = {str(row.warehouse_name or "").strip().casefold(): row.name for row in free}
     main = str((data.get("settings") or {}).get("mainloc") or "").strip()
-    found, changed = {}, 0
+    found, changed = {}, _give_way(WAREHOUSE, "warehouse_name", "warehouses", existing, by_code, free_name, data, landing)
     for raw in contracts.rows(data.get("warehouses")):
         # Express 仓库码（LOCCOD）最多 4 位；MR.ERP 仓库码照原样
         code = str(raw["code"]).strip()[:4 if (ledger or EXPRESS) == EXPRESS else 20]
@@ -1234,14 +1276,40 @@ def _warehouses(company, book, data, ledger=None):
         changed += _upsert(WAREHOUSE, name, {"warehouse_name": label, "express_code": code, "express_book": book[:140],
                                              "company": company, "is_active": 1, "ledger": ledger or EXPRESS})
         found[code] = name or frappe.db.get_value(WAREHOUSE, {"company": company, "express_code": code}, "name")
-    changed += _retire(WAREHOUSE, [name for code, name in by_code.items() if code not in found])
+    kept = set(found.values())   # 换了编码按名称接上的那几个，原来的编码这本里没有，不停用
+    changed += _retire(WAREHOUSE, [name for code, name in by_code.items() if code not in found and name not in kept])
     return {code: name for code, name in found.items() if name}, changed
+
+
+def _give_way(doctype, title, table, existing, by_code, by_name, data, landing) -> int:
+    """仓库、部门：换过现用账套，编码在这本里是另一个的（D-260）：ERP 那条不改名，让出编码、停用；编码在这本里没有的与让出来的都可以按名称接上
+    （改 ``by_code``、``by_name``）。两边都是主仓的算同一个。回改了几条。"""
+    if landing is None or not landing.active:
+        return 0
+    rows, changed = {str(raw["code"]).strip(): raw for raw in contracts.rows(data.get(table))}, 0
+    for row in existing:
+        code = str(row.express_code or "")
+        if not code or by_code.get(code) != row.name:
+            continue
+        here = rows.get(code)
+        if here and (not landing.another(table, code, row.get(title), here) or doctype == WAREHOUSE and landing.both_main(code, row.get(title))):
+            continue
+        by_name.setdefault(str(row.get(title) or "").strip().casefold(), row.name)
+        if here:
+            del by_code[code]
+            away = {"express_code": None, "is_active": 0}
+            if doctype == DEPARTMENT:  # 部门代码在一家公司里不能重：让出来的换一个
+                used = {str(one.get("department_code") or "") for one in existing} | set(rows)
+                away["department_code"] = next(f"{code}-{n}" for n in range(1, len(used) + 2) if f"{code}-{n}" not in used)
+            changed += _upsert(doctype, row.name, away)  # loop-query: 只有两本账套撞了编码的那几个
+            row.update(away)
+    return changed
 
 
 DEPARTMENT = "ERP Department"
 
 
-def _departments(company, book, data, ledger=None):
+def _departments(company, book, data, ledger=None, landing=None):
     """这家公司的部门按账本的部门码建 / 认领 / 改名 / 停用（同 :func:`_warehouses`）：回改动条数。
     读回的结果里没有 ``departments`` 这一键（旧版 CC 桌面版、MR.ERP 整读还没带）→ 一条不动，更不按「账本里没有了」停用。
     认领：没接账本时自己建的部门，代码与账本的一样就认作同一个（接上账本后不出现两条同码）。"""
@@ -1255,13 +1323,16 @@ def _departments(company, book, data, ledger=None):
     current = {row.name: row for row in existing}
     by_code = {row.express_code: row.name for row in existing if row.express_code}
     local = {row.department_code: row.name for row in existing if not row.express_code}
-    found, changed = set(), 0
+    named = {}
+    kept = set()
+    found, changed = set(), _give_way(DEPARTMENT, "department_name", "departments", existing, by_code, named, data, landing)
     for raw in contracts.rows(data.get("departments")):
         code = str(raw["code"]).strip()[:limit]
         if not code or code in found:
             continue
         found.add(code)
-        name = by_code.get(code) or local.pop(code, None)
+        name = by_code.get(code) or named.pop(str(raw.get("name") or code).strip().casefold(), None) or local.pop(code, None)
+        kept.add(name)
         values = {"department_code": code, "department_name": str(raw.get("name") or code).strip()[:140],
                   "express_code": code, "express_book": book[:140], "company": company, "is_active": 1,
                   "ledger": ledger or EXPRESS}
@@ -1270,7 +1341,7 @@ def _departments(company, book, data, ledger=None):
             if raw.get(source) is not None:
                 values[key] = str(raw.get(source) or "").strip()[:length]
         changed += _upsert(DEPARTMENT, name, values, current.get(name) if name else None)
-    changed += _retire(DEPARTMENT, [name for code, name in by_code.items() if code not in found], current)
+    changed += _retire(DEPARTMENT, [name for code, name in by_code.items() if code not in found and name not in kept], current)
     return changed
 
 
@@ -1391,6 +1462,13 @@ def stock_differences(products, stock_rows) -> dict:
     return out
 
 
+def _given_way(company) -> dict:
+    """换了现用账套、编码让给别的物料而停用的那几件（:func:`_products`，D-260）。"""
+    from pearnly_erp_portal.masters import access as master_access
+
+    return {master_access.OWNER: company, "express_code": ["is", "not set"], CLAIMED_FROM: ["is", "set"], "is_active": 0}
+
+
 def _stock(company, warehouses, stock_rows, differences=None):
     """ERP 结存对齐 Express：每个（Express 存货 × Express 仓库）差多少记一笔调整流水（库存只到仓库，11-19）。回调整的笔数。
     只认这家公司同步来的库存品（编码在公司内唯一）。``differences``（:func:`stock_differences`）里的存货 Express 自己对不上，
@@ -1411,7 +1489,7 @@ def _stock(company, warehouses, stock_rows, differences=None):
     for (code, loccod), qty in targets.items():
         if code in products and loccod in warehouses:
             wanted[(products[code], warehouses[loccod])] = qty
-    linked = set(products.values())
+    linked = set(products.values()) | {row.name for row in frappe.get_all(PRODUCT, filters=_given_way(company), fields=["name"], limit_page_length=0)}  # bounded: 换账套让出编码的那几件
     for key in current:
         if key[0] in linked and key not in wanted:
             wanted[key] = Decimal(0)  # Express 里这个仓已经没有了

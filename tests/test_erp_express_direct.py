@@ -5085,6 +5085,11 @@ class LinkProducts(PushModule):
         # 电脑按库存行建的存货：码与「是库存品」一起挂，下一张单照旧是库存行（12-14 拼车 C2-P2：只挂码时第二张被当成费用品问科目）
         self.assertEqual(self.products["PRD-1"].get("express_stock"), 1)
 
+    def test_an_operator_code_is_matched_by_the_items_own_name_too(self):
+        """代录回执没有行序号；几本账套的公司行上写的可能是 ERP 物料的名称，不是票面的（D-257）。"""
+        self.lines["L2"]["description"] = "ค่าของตามบิล"
+        self.assertEqual(self.link([{"name": "น้ำแข็งก้อน", "code": "ST-0099"}]), ("CO-1", "ST-0099"))
+
     def test_a_code_made_in_one_of_several_books_says_which(self):
         for several in (True, False):
             with self.subTest(several=several), mock.patch.object(self.push.book_codes, "several", lambda row: several):

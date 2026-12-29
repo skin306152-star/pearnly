@@ -159,6 +159,7 @@ class IntakeAnswerFollowsTheTicket(Base):
         self.enterContext(patch.object(push.choices, "chosen", side_effect=lambda company, kind, subject: self.store.get(subject, "")))
         self.enterContext(patch.object(push.choices, "remember",
                                        side_effect=lambda company, kind, subject, value, label="": self.store.__setitem__(subject, value)))
+        self.enterContext(patch.object(push.choices, "labels_of", return_value={}))
         self.enterContext(patch.object(push, "enabled", return_value=True))
 
     def face(self, number, ticket="", name="Twin"):
