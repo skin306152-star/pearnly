@@ -51,6 +51,9 @@ class Base(unittest.TestCase):
         self.enterContext(patch("requests.sessions.Session.request", side_effect=AssertionError("External network forbidden")))
         # 收单行推荐取的这家供应商行历史（一次 SQL，`operator._line_history`）：默认没有历史
         self.enterContext(patch.object(operator, "_line_history", return_value={}))
+        # 逐张交单的排队锁与看停止（`express_operator.in_turn`）要缓存与站点时间，自己的用例在 tests/test_express_operator_code_cc.py
+        self.enterContext(patch("pearnly_core.express_operator.in_turn._turn", lambda company: contextlib.nullcontext()))
+        self.enterContext(patch("pearnly_core.express_operator.in_turn._stop_watch", lambda batch: lambda: False))
 
     def get_value(self, doctype, name, fields=None, as_dict=False, **kwargs):
         if doctype == intake.DOCTYPE:
