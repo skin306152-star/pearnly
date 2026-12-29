@@ -3,7 +3,7 @@
 
 import { useMemo } from "react";
 import { useStartedRuns } from "@/lib/business";
-import { GUIDE_IDLE_MS, OPEN_RUN } from "@/lib/guide-run";
+import { holdsTheCard, OPEN_RUN } from "@/lib/guide-run";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
 import { useActiveSessionSnapshot } from "@/lib/managed-agents/runtime-provider";
 
@@ -33,8 +33,8 @@ export function useGuideRunList(): GuideRun[] {
   }, [snapshot.guides, started]);
 }
 
-/** 这段对话此刻有一张开着（出题 / 复核）的引导卡。放太久没人动的（服务端已判失效、事件里状态仍是出题 / 复核）不算开着。 */
+/** 这段对话此刻有一张开着（出题 / 复核）或正在办的引导卡（`holdsTheCard`）。放太久没人动的（服务端已判失效、事件里状态仍是出题 / 复核）不算开着。 */
 export function useGuideCardOpen(): boolean {
   const runs = useGuideRunList();
-  return runs.some((run) => OPEN_RUN.has(run.status) && Date.now() - ms(run.actedAt || run.startedAt) < GUIDE_IDLE_MS);
+  return runs.some((run) => holdsTheCard(run.status, ms(run.actedAt || run.startedAt), Date.now()));
 }

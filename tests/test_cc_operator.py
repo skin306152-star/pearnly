@@ -639,6 +639,24 @@ class SourceRules(unittest.TestCase):
 
 
 # 11-08 生产事故（Sincere Ice 代录 24 张 Big C 销售发票）：同一客户在 24 张上要选，开始前只问一题，一个答案交给 24 张
+HOLDS = r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { holdsTheCard } from "@/lib/guide-run";
+const now = 1_800_000_000_000, minute = 60_000;
+const held = (status: string, minutes: number) => holdsTheCard(status, now - minutes * minute, now);
+for (const status of ["asking", "reviewing"]) {
+  assert.equal(held(status, 0), true);
+  assert.equal(held(status, 119), true);
+  assert.equal(held(status, 121), false);          // 放太久没人动：不再挡着
+}
+assert.equal(held("confirmed", 0), true);           // 点了「写入」、单子还在交
+assert.equal(held("confirmed", 9), true);
+assert.equal(held("confirmed", 11), false);         // 办的进程中途没了：不一直挡着
+for (const status of ["done", "failed", "cancelled", "expired"]) assert.equal(held(status, 0), false);
+console.log("HARNESS OK");
+"""
+
 SAME_PARTY = r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
@@ -772,6 +790,11 @@ class OperatorTests(unittest.TestCase):
         self.assertLess(start.index("if (asking && guideOpen) return null;"), start.index("if (asking && questions.length && !result) {"))
         thread = read("components/assistant-ui/thread.tsx")
         self.assertIn("if (useGuideCardOpen()) return null;", thread)
+
+    def test_the_old_start_card_stays_away_while_the_guide_card_is_writing(self):
+        """D-240（12-29 真机）：点了「写入」、单子还在交，引导卡已不是出题 / 复核、任务还在准备中：旧开始卡冒出来约 3.5 秒，列整家公司的待录单，能点。"""
+        self.assertIn("HARNESS OK", run_ts(HOLDS, stubs=STUBS, lang="zh"))
+        self.assertIn("holdsTheCard(run.status, ms(run.actedAt || run.startedAt), Date.now())", read("lib/guide-runs.ts"))
 
     def test_a_made_up_tool_is_not_shown_as_a_step(self):
         # 11-08 生产：CC 调了站点没有的工具 pdftotext_placeholder，页面多一个看不懂的出错步骤；出处是引擎沙箱说明里举的工具名
