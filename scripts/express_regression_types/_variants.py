@@ -1,0 +1,83 @@
+"""发版矩阵的变体（D-261，12-29）：原来的插件按表顺序挑到什么写什么，挑到会计年度外的旧发票、没成本的货，常见的几段就没走到
+（当年收款改 ARBAL / GLBAL、领用与盘点过账、调入补回负结存、收银日汇总带库存明细）。这里只换挑单，写法仍是产品自己的；挑不到就跳过、
+写明原因，不拿别的情形顶。结果并进原来那一格，原样与变体都过才算过。"""
+from __future__ import annotations
+
+import datetime as dt
+import importlib.util
+from decimal import Decimal
+from pathlib import Path
+
+
+def load(name: str):
+    spec = importlib.util.spec_from_file_location(f"regtype_variant_{name}", Path(__file__).resolve().parent / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def in_calendar(acct: Path, day) -> bool:
+    """这一天在账套的本年度或下一年度里（余额表的月桶、重算标记只有这时才动，同 ``glbal_mark`` 的判法）。"""
+    from companion import fiscal_period
+
+    calendar = fiscal_period.load(acct)
+    if isinstance(day, dt.datetime):
+        day = day.date()
+    return bool(calendar and isinstance(day, dt.date) and calendar.locate(day))
+
+
+def perpetual(acct: Path) -> bool:
+    from companion import dbf_stock
+
+    return bool(dbf_stock._perpetual(acct))
+
+
+def costed(acct: Path, count: int, skip=(), loccod: str = ""):
+    """能减 1、有单位成本、科目组的存货与成本科目配齐的库存品（写了会过账的那种）。"""
+    from companion import stock_recost, stock_sale
+
+    c = load("_stock_common")
+    priced = {c.text(r.get("STKCOD")) for r in c.rows(acct, "STMAS") if c.dec(r.get("UNITPR")) > 0 and c.dec(r.get("TOTBAL")) >= 2}
+    out = []
+    for item in c.stock_items(acct, 400, loccod):
+        if item["code"] not in priced or item["code"] in skip:
+            continue
+        try:
+            stock_sale.stock_accounts(acct, stock_recost.groups(acct, {item["code"]}).get(item["code"], ""))
+        except stock_sale.StockItemNotFound:
+            continue
+        out.append(item)
+        if len(out) >= count:
+            break
+    return out
+
+
+def open_invoice(acct: Path, customers=None):
+    """会计年度内、没收清的赊销发票里最新的一张 → 单头；没有回 None。"""
+    from companion import dbf_receipt as R
+
+    c = load("_stock_common")
+    known = {c.text(r["CUSCOD"]) for r in c.rows(acct, "ARMAS")}
+    best = None
+    for r in c.rows(acct, "ARTRN"):
+        if c.text(r["RECTYP"]) == R.INVOICE_RECTYP and c.text(r.get("DOCSTAT")) != R.CANCELLED and c.text(r["CUSCOD"]) in known \
+                and c.dec(r["REMAMT"]) >= 2 and c.text(r.get("SRV_VATTYP")) != R.CASH_BASIS_VAT and r["DOCDAT"] and in_calendar(acct, r["DOCDAT"]):
+            if best is None or r["DOCDAT"] >= best["DOCDAT"]:
+                best = r
+    return best
+
+
+def invoice_or_seed(acct: Path):
+    """:func:`open_invoice`；一张都没有就用产品写法先写一张当年赊销 → (单头, 原因)。"""
+    found = open_invoice(acct)
+    if found is not None:
+        return found, ""
+    c, sales = load("_stock_common"), load("sales")
+    payload, why = sales.plan(acct)
+    if payload is None:
+        return None, f"no open invoice in this fiscal year and none could be written ({why})"
+    made = c.seed(acct, sales.write, payload)
+    if not made.ok:
+        return None, f"writing an invoice of this fiscal year first failed: {made.error_code} {str(made.error)[:120]}"
+    found = open_invoice(acct)
+    return found, "" if found is not None else "the invoice written first is not open"
