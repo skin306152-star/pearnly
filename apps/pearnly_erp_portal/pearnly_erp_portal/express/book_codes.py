@@ -17,24 +17,34 @@ Cowork 的答案按「连接 + 账套」记，票上没有别处带来的编码�
 """
 from __future__ import annotations
 
+from decimal import Decimal, ROUND_HALF_UP
+
 import frappe
 
 from pearnly_core.cc_desktop import books
 from pearnly_core.express_rules.push import choices as choice_rules
-from pearnly_core.express_rules.push import reuse
+from pearnly_core.express_rules.push import book_questions, pack_lines, reuse
 
 from pearnly_erp_portal.express import contracts, facts
 from pearnly_erp_portal.masters import access as master_access
 
-NAME, BARCODE = "code_name", "code_barcode"   # 行、对方上跟着编码一起交来的：ERP 档自己的名称、条码。只在这里比，不进载荷
+# 行、对方上跟着编码一起交来的，只在这里比，不进载荷：ERP 档自己的名称、条码、基本单位，与行上换算之前的数量、单位
+NAME, BARCODE, BASE, QTY, UNIT = KEYS = ("code_name", "code_barcode", "code_base", "code_qty", "code_unit")
 WIDTH = 50   # Express 的品名栏只放得下这么多字：只比前面这一段
 _MASTERS = {"item": ("ERP Product", "product_name"), "customer": ("ERP Customer", "customer_name"),
             "supplier": ("ERP Supplier", "supplier_name"), "warehouse": ("ERP Warehouse", "warehouse_name")}
 
 
-def own(product) -> dict:
-    """ERP 物料自己的名称、条码：跟着编码一起交给写账准备（:data:`NAME`、:data:`BARCODE`）。"""
-    return {NAME: str((product or {}).get("product_name") or ""), BARCODE: str((product or {}).get("barcode") or "")}
+def own(product, qty="", unit="") -> dict:
+    """跟着编码一起交给写账准备的（:data:`KEYS`）。``qty``、``unit``：行上原来的（按 ERP 这件物料换算之前）。"""
+    product = product or {}
+    return {NAME: str(product.get("product_name") or ""), BARCODE: str(product.get("barcode") or ""),
+            BASE: str(product.get("base_unit") or product.get("unit") or ""), QTY: str(qty or ""), UNIT: str(unit or "")}
+
+
+def unread(data, kinds) -> bool:
+    """读回的资料里缺其中一张表（旧版 CC 桌面版不读）：核不了编码，不能照旧带着写。读到了、一行都没有的不算。"""
+    return any(not isinstance((data or {}).get(kind), list) for kind in kinds)
 
 _KINDS = {"products": "item", "warehouses": "warehouse", "customers": "customer", "suppliers": "supplier"}
 
@@ -103,7 +113,12 @@ def settle(company_row, book, data, pages) -> str:
     没有对应的（同没挂码，`contracts.WAREHOUSE_UNMAPPED`）；没有回空串。"""
     fields, hold = pages[0]["fields"], ""
     if several(company_row):
-        settle_items(fields["items"], data)
+        coded = any(item.get("code") for item in fields["items"])
+        party = ("suppliers" if fields["direction"] == "purchase" else "customers",) if fields.get("party_code") else ()
+        if unread(data, [*(("products",) if coded else ()), *party, *(("warehouses",) if any(item.get("loccod") for item in fields["items"]) else ())]):
+            return contracts.MASTERS_UPDATE
+        for item in settle_items(fields["items"], data):
+            as_printed(item)
         settle_party(fields, "seller" if fields["direction"] == "purchase" else "buyer", data)
         moved = settle_warehouses(company_row, book, data, [item.get("loccod") for item in fields["items"]])
         for item in fields["items"]:
@@ -111,23 +126,52 @@ def settle(company_row, book, data, pages) -> str:
         hold = contracts.WAREHOUSE_UNMAPPED if "" in moved.values() else ""
     fields.pop("party_" + NAME, None)
     for item in fields["items"]:
-        item.pop(NAME, None)
-        item.pop(BARCODE, None)
+        for key in KEYS:
+            item.pop(key, None)
     return hold
 
 
-def settle_items(lines, data) -> None:
-    """明细行上的物料编码换成这本里的（改 ``lines``）；换不了的清空。这本的存货表没读到时不动。"""
-    rows = _rows(data, "products")
-    for line in lines if rows else ():
+def as_printed(item) -> None:
+    """换算是按 ERP 那件物料（来自别的一本）做的，这本里单位不同：退回行上原来的数量、单位，由写账规则按这本的单位核。"""
+    for key in ("factor", "converted", pack_lines.KEY):
+        item.pop(key, None)
+    qty = contracts.d(item.get(QTY))
+    if qty > 0 and item.get(UNIT):
+        item.update(qty=format(qty.normalize(), "f"), unit=item[UNIT],
+                    price=format((contracts.d(item["subtotal"]) / qty).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP), "f"))
+
+
+def settle_items(lines, data) -> list:
+    """明细行上的物料编码换成这本里的（改 ``lines``）；换不了的清空。回库存单位与 ERP 那件不同的那几行（换算不能照 ERP 的）。
+
+    单行上的品名也看：ERP 档可能已经跟着现用那本改成别的名称，票上写的还是原来那件。编码在这本里正是票上写的那件就照用；要找的时候两个名称都找，
+    找到的不是同一件就空着。"""
+    rows, units, off = _rows(data, "products"), contracts.unit_names(data), []
+    for line in lines:
         code, name = str(line.get("code") or "").strip(), line.get(NAME)
         if not code or not name:
             continue
         here = rows.get(code)
-        if here is not None and same_item(name, line.get(BARCODE), here):
-            continue
-        same_kind = {key: row for key, row in rows.items() if (str(row.get("kind") or "stock") == "stock") == _stock(line)}
-        line["code"] = _named(same_kind, _item(name))
+        if here is None or not (same_item(name, line.get(BARCODE), here) or _item(line.get("name")) in _faces(here)):
+            same_kind = {key: row for key, row in rows.items() if (str(row.get("kind") or "stock") == "stock") == _stock(line)}
+            found = {_named(same_kind, _item(name)), _named(same_kind, _item(line.get("name")))} - {""}
+            line["code"] = code = found.pop() if len(found) == 1 else ""
+        if code != "" and not _same_base(line.get(BASE), rows[code], units) or code == "" and line.get(BASE):
+            off.append(line)
+    return off
+
+
+def _same_base(base, row, units) -> bool:
+    here = str(row.get("unit") or "").strip()
+    return not base or not here or book_questions.same_unit(base, units.get(here) or here) or book_questions.same_unit(base, here)
+
+
+def unit_known(line, data) -> bool:
+    """行上的单位是这本里这件物料自己的单位（库存单位或包装）。电脑写库存单时认不出单位会按库存单位照数写，所以先在这里核。"""
+    row, units = _rows(data, "products").get(str(line.get("code") or "").strip()) or {}, contracts.unit_names(data)
+    unit = str(line.get("unit") or "").strip()
+    mine = {str(row.get(key) or "").strip() for key in ("unit", "sale_unit", "purchase_unit")} - {""}
+    return not unit or not mine or any(book_questions.same_unit(unit, name) for code in mine for name in (code, units.get(code) or code))
 
 
 def _stock(line) -> bool:
@@ -152,7 +196,7 @@ def settle_party(fields, side, data) -> None:
 def settle_warehouses(company_row, book, data, codes) -> dict:
     """``{ERP 仓库的仓码: 这本里的仓码}``；这本里没有对应的回空串。两边都是主仓的算同一个（主仓在各本里叫法常不同）。"""
     rows, codes = _rows(data, "warehouses"), {str(code).strip() for code in codes if str(code or "").strip()}
-    if not rows or not codes:
+    if not codes:
         return {}
     names = _master_names(company_row["name"], "warehouse", codes)
     others = [found for other in _books(company_row) if other["key"] != book["key"] and (found := facts.load(other["key"]))] if _main(data) in codes else []
@@ -222,4 +266,4 @@ def _said(kind, name, row) -> bool:
     return not faces or bool(norm) and norm in faces
 
 
-__all__ = ["BARCODE", "NAME", "WIDTH", "own", "settle", "remembered", "same_item", "same_party", "settle_items", "settle_party", "settle_warehouses", "several"]
+__all__ = ["KEYS", "NAME", "WIDTH", "as_printed", "unit_known", "unread", "own", "settle", "remembered", "same_item", "same_party", "settle_items", "settle_party", "settle_warehouses", "several"]

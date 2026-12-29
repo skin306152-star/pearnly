@@ -466,7 +466,7 @@ def _lines(doctype, doc):
             qty, unit, factor, converted = book_questions.times(line.qty, factor), base, None, True
         elif factor == 1 and unit and unit != base and ticket_units.told(company, line.product, unit, base, getattr(doc, "name", None)):  # loop-query: 只有票面单位与物料单位不同、换算又是 1 的那几行
             unit = base  # 人答过 1 个对 1 个：按物料的单位交，写账规则不再问第二遍
-        out.append({"name": line.description or product.get("product_name") or code, "code": code, "unit": unit, **book_codes.own(product),
+        out.append({"name": line.description or product.get("product_name") or code, "code": code, "unit": unit, **book_codes.own(product, line.qty, line.unit),
                     "qty": qty, **({"converted": True} if converted else {}), "amount": line.line_total, "stock": stock, "warehouse": line.warehouse or "",
                     "loccod": warehouses.get(line.warehouse, "") if line.warehouse else "",
                     **({"factor": factor} if factor and factor != 1 else {}),

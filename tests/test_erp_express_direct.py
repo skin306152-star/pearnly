@@ -84,7 +84,7 @@ class Base(unittest.TestCase):
 
     def masters(self, key, **extra):
         data = {"version": 2, "customers": CUSTOMERS, "suppliers": SUPPLIERS, "products": PRODUCTS,
-                "departments": [], "facts": {"accounts": ACCOUNTS, "mapping": MAPPING,
+                "departments": [], "warehouses": [{"code": code, "name": code} for code in ("01", "02")], "facts": {"accounts": ACCOUNTS, "mapping": MAPPING,
                                              "catalog": {"isacc_candidates": []}}}
         data.update(extra)
         facts.save(key, data)

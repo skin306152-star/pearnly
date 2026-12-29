@@ -429,6 +429,9 @@ def _printed_tax(party) -> str:
     return "" if party.get("walk_in") or tax13(party.get("tax_id")) else kept_tax("", party.get("printed_tax"), party.get("name"), party.get("code"))
 
 
+CODE_KEYS = ("code_name", "code_barcode", "code_base", "code_qty", "code_unit")   # 同 `book_codes.KEYS`
+
+
 def document(*, ref: str, direction: str, doc_date: str, number: str, company: dict, party: dict, paid: bool,
              has_vat: bool, total, vat, lines: list, currency: str = "THB", slip=None, ticket="", due="", paid_by="", unnumbered=False,
              department: str = "", term_days: int = 0) -> dict:
@@ -449,8 +452,8 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
         qty = d(line["qty"])
         code = str(line.get("code") or "").strip()
         items.append({"name": str(line.get("name") or code or "-").strip()[:200], "code": code[:20],
-                      # 挂的那件 ERP 物料自己的名称、条码：这个编码在要写的那本里还是不是它，按它核（`book_codes`，D-257）
-                      **({key: str(line[key]).strip()[:140] for key in ("code_name", "code_barcode") if str(line.get(key) or "").strip()} if code else {}),
+                      # 挂的那件 ERP 物料自己的名称、条码、单位，与换算前的数量：这个编码在要写的那本里还是不是它，按它核（`book_codes`，D-257）
+                      **({key: str(line[key]).strip()[:140] for key in CODE_KEYS if str(line.get(key) or "").strip()} if code else {}),
                       "unit": str(line.get("unit") or "").strip()[:20], "qty": format(qty.normalize(), "f"),
                       "price": format((amount / qty).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP), "f"),
                       "amount": money(amount),
@@ -659,7 +662,7 @@ def pages(doc: dict) -> list:
         **({"buyer_customer_no": party.get("customer_no") or ""} if doc["direction"] != "purchase" else {}),
         "items": [{"name": item["name"], "qty": item["qty"], "price": item["price"], "subtotal": item["amount"],
                    "unit": item["unit"], "code": item["code"], "loccod": item["loccod"],
-                   **{key: item[key] for key in ("code_name", "code_barcode") if item.get(key)},
+                   **{key: item[key] for key in CODE_KEYS if item.get(key)},
                    **({"converted": True} if item.get("converted") else {}),
                    **({"factor": item["factor"]} if item.get("factor") else {}),
                    **({pack_lines.KEY: item[pack_lines.KEY]} if pack_lines.of(item) else {}),

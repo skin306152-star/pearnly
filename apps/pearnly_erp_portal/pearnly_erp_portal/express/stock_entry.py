@@ -63,6 +63,7 @@ COUNT_DOCTYPE = "ERP Stock Count"
 # 采购自动入库：那张采购单已带库存行写进去；盘点生成的出入库单：按整份盘点轧差写一张 TK（`count_document`），不逐张写
 SKIPPED_REFS = ("purchase", COUNT_REF)
 ACCOUNT = "account"  # 要人选的那一项（与费用科目同一种，选项是这份账套的科目表）
+UNIT_NOT_IN_BOOK = "UNIT_CODE_NOT_FOUND"   # 同 CC 桌面版的码（词条 express.error.UNIT_CODE_NOT_FOUND）
 ITEM = "item"  # Express 里没有同名存货的商品：选现有存货或新建（与采购 / 销售的选存货同一种，选项是这份账套的存货表）
 
 
@@ -380,24 +381,31 @@ def _item_choices(body, data, company, several=False):
     return needed
 
 
-def _own_codes(company_row, book, data, body) -> bool:
-    """单上的物料、仓库编码换成这本账套里的（改 ``body``，`express.book_codes`）；有仓在这本里没有对应的回假。"""
+def _own_codes(company_row, book, data, body) -> dict:
+    """单上的物料、仓库编码换成这本账套里的（改 ``body``，`express.book_codes`）。换不成的回停下的结论（缺主档、仓在这本里没有
+    对应）；都换好了回空。"""
     products = sorted({line["product"] for line in body["lines"] if line.get("product") and line.get("code")})
-    rows = frappe.get_all("ERP Product", filters={"name": ["in", products]}, fields=["name", "product_name", "barcode"],  # bounded: 一张单上的物料
+    places = [body.get("loccod"), body.get("to_loccod"), *(line.get("loccod") for line in body["lines"])]
+    if book_codes.unread(data, [*(("products",) if products else ()), *(("warehouses",) if any(places) else ())]):
+        return {"hold": contracts.MASTERS_UPDATE, "book": book}
+    rows = frappe.get_all("ERP Product", filters={"name": ["in", products]}, fields=["name", "product_name", "barcode", "base_unit", "unit"],  # bounded: 一张单上的物料
                           limit_page_length=0) if products else []
     faces = {row.name: book_codes.own(row) for row in rows}
     lines = [{**line, **faces.get(line.get("product"), {})} for line in body["lines"]]
-    book_codes.settle_items(lines, data)
-    moved = book_codes.settle_warehouses(company_row, book, data,
-                                         [body.get("loccod"), body.get("to_loccod"), *(line.get("loccod") for line in lines)])
+    off = {id(line) for line in book_codes.settle_items(lines, data)}
+    moved = book_codes.settle_warehouses(company_row, book, data, places)
+    if "" in moved.values():
+        return {"hold": contracts.WAREHOUSE_UNMAPPED, "book": book}
     for line, settled in zip(body["lines"], lines):
         line["code"] = settled.get("code") or ""
+        if id(settled) in off:
+            line.pop("factor", None)   # 换算率是按别的那本的库存单位定的
         if line.get("loccod"):
             line["loccod"] = moved.get(line["loccod"], line["loccod"])
     for key in ("loccod", "to_loccod"):
         if body.get(key):
             body[key] = moved.get(body[key], body[key])
-    return "" not in moved.values()
+    return {}
 
 
 def _items(lines) -> list:
@@ -442,9 +450,12 @@ def prepare(body, company_row, ensure_masters) -> dict:
 
             return {"hold": book_match.masters_hold(book), "book": book}  # 同 `prepare.prepare`（12-03）
     stock_books = (data.get("facts") or {}).get("stock_books") if isinstance(data, dict) else None
-    if book_codes.several(company_row) and not _own_codes(company_row, book, data, body):   # 别的账套带来的编码换成这本里的（D-257）
-        return {"hold": contracts.WAREHOUSE_UNMAPPED, "book": book}
+    stopped = _own_codes(company_row, book, data, body) if book_codes.several(company_row) else {}   # 别的账套带来的编码换成这本里的（D-257）
+    if stopped:
+        return stopped
     items = _item_choices(body, data, company_row["name"], several=book_codes.several(company_row))
+    if book_codes.several(company_row) and any(line.get("code") and not line.get("factor") and not book_codes.unit_known(line, data) for line in body["lines"]):
+        return {"failed": UNIT_NOT_IN_BOOK, "book": book}   # 行上的单位不是这本里这件物料的：电脑会按库存单位照数写，不交
     if items is None and body.get("unmapped_items"):
         # 盘点当场新建的商品、这份账套的存货表还没读到：定不了同名，停下交人（同盘点评估第 7 条）
         return {"hold": contracts.ITEM_UNMAPPED, "book": book}
