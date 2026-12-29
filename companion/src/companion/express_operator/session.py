@@ -514,7 +514,9 @@ class Session:
         self.attached = False
         if self.pid is not None:
             self.on_gone(self.pid)
-        return self._wrong_company(f"{seen} | {self.picked} | wanted {self.account_dir}")
+        stop = self._wrong_company(f"{seen} | {self.picked} | wanted {self.account_dir}")
+        stop.hands_off = True   # 引擎据此不关窗、不取消、不截图
+        return stop
 
     def _wrong_company(self, detail: str) -> NeedHuman:
         """进的不是这家公司：整批停。"""

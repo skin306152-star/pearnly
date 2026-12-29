@@ -817,6 +817,8 @@ def _handle_operator_task(cfg, qc, task, st):
     from .account_write_lock import ERR_WRITER_BUSY, Busy, held
     from .express_operator.contract import TARGET_EXPRESS, target_of
 
+    since = time.time()   # 从领到这一件起，人点的停止都算冲着它来的（等锁、换账套、建主档要一会儿）
+
     from . import guided
 
     if guided.pays_by_method(task.payload or {}) and not _operator_can_pay(task.payload) or guided.uses(task.payload or {}) and not guided.operator_allowed(task.payload or {}):
@@ -845,7 +847,7 @@ def _handle_operator_task(cfg, qc, task, st):
         # 开工前建的主档单独提交、不随单回滚（录没录成都留在账套里）：建了就随回执 meta.new_masters 带回，成败都报（12-05）
         with held(st.account_dir), new_masters.recording() as created_masters:
             # 这一批以前录进别的账套：先换到这张单要写的这本，换不了、或这张在那本里写过的，连主档都不建（D-252）
-            stopped = operator_host.host().settle_book(task_journal.key_of(task), payload, st)
+            stopped = operator_host.host().settle_book(task_journal.key_of(task), payload, st, since)
             if stopped is not None:
                 return _ack_operator(cfg, plain, task, stopped, {"operator": dict(stopped.get("meta") or {})})
             # 开工前建主档（直写建档原样复用，共享增量写：Express 开着也照建，不再先退出）；撞上（比对后改 / 取号）同直写本机立即重新计划

@@ -63,6 +63,7 @@ class NeedHuman(Exception):
     def __init__(self, reason: str, detail: str = ""):
         super().__init__(f"{reason}: {detail}")
         self.reason, self.detail = reason, detail
+        self.hands_off = False  # 有人把这个 Express 换到了别的公司在用：一样东西都不碰（``Session._someone_changed_it``）
         self.evidence = ""  # 截到的画面（本机路径）：宿主放进回执 meta.evidence，不进说明
 
 
@@ -218,6 +219,7 @@ class Engine:
         self.desk, self.recipe, self.book = desk, recipe, book
         # 单据窗口打开之后、点新增之前再核一次进的是不是这本账套（``Session.confirm_company``：主窗上核不出来的 Express 用）
         self.confirm_book = confirm_book
+        self.given_up = False   # 这个 Express 归人了（D-252）：从此不关窗、不取消、不作废、不截图，也不算留着等人
         # 等待的时限按这个钟算（默认 monotonic；假 Express 带自己的钟，随假等待前进）
         self.clock: Callable[[], float] = clock or getattr(desk, "clock", None) or time.monotonic
         # 这一张已经等满停下（锁框 / Express 无响应）之后的两件事，分开记（12-04 审查）：
@@ -1098,8 +1100,11 @@ class Engine:
             return
         try:
             self.confirm_book()
-        except NeedHuman:
+        except NeedHuman as stop:
             self._event("book_not_confirmed")
+            if stop.hands_off:   # 连 CC 自己刚开的单据窗口也不关：他可能正在别的窗口里录，关窗命令落在谁身上说不准
+                self.given_up, self.form_open, self._form_choice = True, None, ""
+                raise
             self.act([{"do": "close_form"}, {"do": "wait", "ms": 900}])
             self.form_open, self._form_choice = None, ""
             raise
@@ -1835,6 +1840,10 @@ class Engine:
         收尾途中等人（锁屏、有人在点）照等，但不再因「停止」「一直有人在点」中断（``_settling``）：这一步就是停下后的收尾。
         收完单据窗口还在编辑中（取消不掉）、或认不出的框挡着：``held``——Express 原样留给人，不关（关了就是半截单）。"""
         voided: List[str] = []
+        if self.given_up:
+            self._event("abandon", ok=False, error="hands off: someone is using this Express in another company")
+            self.form_open = None
+            return voided
         if self._hands_off:
             # 关开错的窗口时弹了 1312：不点框、不取消、不作废，Express 原样留给人（:meth:`_close_wrong`）
             self._event("abandon", ok=False, error="hands off: closing the wrong form asked to discard unsaved work")
@@ -2257,6 +2266,8 @@ class Engine:
                 self.rec["stop_batch"] = True
             return docnum
         self._note_stop(e)
+        if self.given_up:   # 画面是别的公司的：不截、不收，整批按 company_mismatch 停
+            return ""
         if self.rec["outcome"] != STOPPED:
             self._need_human_shot(draft.doc_id)  # 作废前截下停下那一刻的画面（2026-11-03：原来只截存成的单）
         self.rec["voided"] = self.abandon()

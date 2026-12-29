@@ -274,9 +274,6 @@ class Runner:
         self._set(status=K.BATCH_STOPPED, reason="", current="")
         return True
 
-    def clear_stop(self) -> None:
-        self._stop.clear()
-
     def stop_requested(self) -> bool:
         return self._stop.is_set()
 

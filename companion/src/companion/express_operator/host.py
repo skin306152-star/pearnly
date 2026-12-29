@@ -32,7 +32,8 @@ log = get_logger(__name__)
 
 IDLE_CLOSE_S = 120
 HELD_CHECK_S = 60  # 留着等人的 Express：空闲时隔多久看一次框答没答完（只读）
-CHANGING_S = 600     # 换账套中途出了意外、一直没建起录单台的，过这么久就不再护着
+CHANGING_S = 120     # 换账套中途出了意外、一直没建起录单台的（主档没建成等），过这么久就不再护着
+STOPS_KEPT_S = 24 * 3600   # 停止的时刻记多久（只跟正在办的那一件比，记久了没有用）
 RECENT_SHOWN = 50  # CC 窗口里列出的最近任务数
 # 本机记下「代录开 / 接管的 Express」：进程号 → 批次、账套、程序，正常退出后删掉（主会话 10-27）
 EXPRESS_MARKS = "express.json"
@@ -161,7 +162,8 @@ class Host:
         self.refit = refit or _refit
         self.started_at = clock()
         self._orphans_done = False
-        self._stopped_while_leaving = False
+        self._stops: Dict[str, float] = {}   # 批次号 → 人最近一次点停止的时刻：换账套那会儿没有录单台，停止照样要算数
+        self._arrived: tuple = ("", 0.0)     # 写账线正在办的这一件与领到它的时刻：比它晚的停止才是冲着它来的
         self._changing: tuple = ("", 0.0)   # 正在换账套、还没建好录单台的那一批：这会儿不删、不收尾它的记录
         self._holder = ""  # 最近一次判出「留着等人」时，留着 Express 的是哪张单（站点上的单据编号，随等账套回执带回）
         self.runners: Dict[str, object] = {}
@@ -242,6 +244,8 @@ class Host:
             return self._busy(batch_id)
         try:
             state = runner.add(draft, task_id)
+            if self._stopped_since(batch_id, task_id):   # 重新交来会清掉以前的停止；领到以后才点的不许清
+                runner.stop()
             swapped = target == K.TARGET_EXPRESS and state.draft == asdict(draft)   # 这次交来的草稿换进了批次（停过的单再交）
             if target == K.TARGET_EXPRESS and not runner.stop_requested() and runner.starts_over(state.doc_id):
                 issue = self.precheck(draft, payload, settings.account_dir)
@@ -311,12 +315,27 @@ class Host:
                 **({"written_in": written_in} if written_in else {})}
         return {"status": "human", "reason": "company_mismatch", "detail": detail[:K.DETAIL_MAX], "meta": meta}
 
-    def settle_book(self, task_id: str, payload: Dict, settings) -> Optional[Dict]:
+    def _stopped_since(self, batch_id: str, task_id: str) -> bool:
+        """领到这一件以后，人点过停止（以前点的、又让它接着录的不算）。"""
+        return self._arrived[0] == task_id and self._stops.get(batch_id, 0.0) > self._arrived[1]
+
+    def settle_book(self, task_id: str, payload: Dict, settings, since: Optional[float] = None) -> Optional[Dict]:
         """这一批的录单台绑到这张单要写的那本账套（写账线建主档之前先调，``_enter`` 里再过一遍）。已经是这本：什么都不做。不是：正常退出
         原来那本的 Express，记录挪到一边，换成这本的。能接着录回 ``None``；不能录时回结果，一个字都没写：
 
         - 原来那本的 Express 正留着等人答框：等账套；
-        - 这张在原来那本里写过、或写没写成弄不清：交人，不在这本再写一张，也不拿原来的单号报成功。"""
+        - 这张在原来那本里写过、或写没写成弄不清：交人，不在这本再写一张，也不拿原来的单号报成功；
+        - 领到以后人点了停止：不录。
+
+        ``since``：写账线领到这一件的时刻（从那时起的停止都算；换账套要等 Express 退出、建主档，中间没有录单台）。"""
+        if self._arrived[0] != task_id or since is not None:
+            self._arrived = (task_id, self.clock() if since is None else since)
+        stopped = self._settle_book(task_id, payload, settings)
+        if stopped is not None:
+            self._changing = ("", 0.0)
+        return stopped
+
+    def _settle_book(self, task_id: str, payload: Dict, settings) -> Optional[Dict]:
         target, info = K.target_of(payload), (payload.get("operator") or {}).get("batch") or {}
         factory = self.assemblers.get(target)
         if settings is None and callable(getattr(factory, "settings_of", None)):
@@ -330,10 +349,13 @@ class Host:
             log.warning("operator batch record unread · batch=%s · doc=%s", batch_id, doc_id)
             return self._other_book(batch_id, doc_id, "the record of this batch cannot be read", unsure=True)
         if state is not None and not self._same_book(target, state, settings):
+            stopped = {"status": "stopped", "reason": "stopped", "meta": {"batch": batch_id, "doc": doc_id}}
+            if self._stopped_since(batch_id, task_id):
+                return stopped
             if not self._leave_book(batch_id, state):
                 return self._busy(batch_id)
-            if self._stopped_while_leaving:   # 退出原来那本要等一会儿，这期间人点了停止：这张不录
-                return {"status": "stopped", "reason": "stopped", "meta": {"batch": batch_id, "doc": doc_id}}
+            if self._stopped_since(batch_id, task_id):   # 退出原来那本要等一会儿，这期间点的
+                return stopped
             state, store = self._state_of(batch_id)
             if state is None or state.held:
                 return self._busy(batch_id)
@@ -366,7 +388,7 @@ class Host:
 
     def _leave_book(self, batch_id: str, state) -> bool:
         """原来那本的 Express 正常退出（收尾同批次录完）。留着等人答框、收不干净的不退出，回否。"""
-        runner, self._stopped_while_leaving = self.runners.get(batch_id), False
+        runner = self.runners.get(batch_id)
         if runner is None:
             if state.held:
                 if self._stored_held(state.account_dir):
@@ -379,9 +401,7 @@ class Host:
         if runner.still_held():
             self._holder = str(runner.state.held)
             return False
-        runner.clear_stop()   # 以前点过的停止不算：现在是人让它接着录进另一本
         self._finish(batch_id)
-        self._stopped_while_leaving = runner.stop_requested()
         if runner.state.held:
             self._holder = str(runner.state.held)
             return False
@@ -627,7 +647,7 @@ class Host:
         from types import SimpleNamespace
 
         from .batch import BatchState, BatchStore
-        from .session import claimed
+        from .session import claimed, same_book
 
         done = []
         for key, info in read_marks(self.root).items():
@@ -644,6 +664,13 @@ class Host:
                 state = store.load(batch_id)
             except (OSError, ValueError, KeyError, TypeError):
                 state = BatchState(batch_id or f"express-{pid}", "", "", str(info.get("account_dir") or ""), [])
+            marked = str(info.get("account_dir") or "")
+            if marked and state.account_dir and not same_book(marked, state.account_dir):   # 这一批后来换了账套：它开着的是原来那本
+                try:
+                    old = [one for one in store.aside(batch_id) if same_book(marked, one.account_dir)]
+                except (OSError, ValueError, KeyError, TypeError):
+                    old = []
+                state = old[0] if old else BatchState(f"express-{pid}", "", "", marked, [])
             if state.held:
                 continue  # 留着等人答框的 Express：不收拾、不关（记录留着，人处理完、退出 Express 后再删）
             settings = SimpleNamespace(account_dir=state.account_dir or str(info.get("account_dir") or ""),
@@ -760,13 +787,16 @@ class Host:
         return live + stored
 
     def control(self, batch_id: str, action: str, doc_id: str = "", results: Optional[Dict] = None) -> bool:
+        if action == "stop":
+            now = self.clock()
+            self._stops = {**{one: at for one, at in self._stops.items() if now - at < STOPS_KEPT_S}, batch_id: now}
         runner = self.runners.get(batch_id)
         if action == "delete":
             return self.delete(batch_id)
         if action == "settle":
             return self.settle(batch_id, results or {})
         if runner is None:
-            return False
+            return action == "stop" and self._is_changing(batch_id)   # 正在换账套：停止已记下，录第一格之前会看
         if action == "pause":
             runner.pause()
         elif action == "resume":

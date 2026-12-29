@@ -41,7 +41,14 @@ class Books:
         self.host = self.fresh()
 
     def fresh(self):
-        return Host(self.root / "op", factory=self.factory, precheck=lambda *_a: None, refit=lambda *_a: False)
+        return Host(self.root / "op", factory=self.factory, precheck=lambda *_a: None, refit=lambda *_a: False, clock=self.tick)
+
+    ticks = 1000.0
+
+    def tick(self):
+        """每看一次就往前走一点的钟：先后分得清，不靠机器的时钟精度。"""
+        Books.ticks += 0.001
+        return Books.ticks
 
     def sim(self, path):
         if path not in self.sims:
@@ -210,10 +217,55 @@ def test_a_stop_pressed_while_the_old_express_closes_is_kept(books):
     books.host.control("task-1", "stop")
     runner = books.host.runners["task-1"]
     close = runner.session.close
-    runner.session.close = lambda: (close(), runner.stop())
+    runner.session.close = lambda: (close(), books.host.control("task-1", "stop"))
     out = books.enter(books.b, "R2", 2)
     assert out["status"] == "stopped" and books.docs(books.b) == [] and books.now == set()
     assert books.enter(books.b, "R2", 2, key="continue")["status"] == "saved" and len(books.docs(books.b)) == 1
+
+
+def test_a_stop_pressed_at_any_moment_of_the_change_is_kept(books, monkeypatch):
+    """合成审查 12-29：① 单已领到、还没开始换；② 已换过来、正建主档，录单台还没建。两种都没有录单台接停止，以前丢了、照录。"""
+    from companion.express_operator import masters
+
+    monkeypatch.setattr(host_module, "host", lambda notify=None: books.host)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(worker.time, "time", books.tick)
+    monkeypatch.setattr(worker, "activity", lambda *_a, **_k: None)
+    monkeypatch.setattr(worker.task_journal, "remember", lambda *_a: None)
+    cfg, st = SimpleNamespace(ui_lang="zh"), express_settings(books.b, exe=r"P:\ExpressI.exe")
+    real = Host.settle_book
+
+    def run(key, *, before=False, masters_stage=False):
+        def settle(self, task_id, payload, settings, since=None):
+            if before and since is not None:
+                self.control("task-1", "stop")
+            return real(self, task_id, payload, settings, since)
+
+        def prepare(payload, _st):
+            if masters_stage:
+                assert books.host.control("task-1", "stop")
+            return SimpleNamespace(ok=True, payload=payload, created=[], notes={})
+
+        monkeypatch.setattr(Host, "settle_book", settle)
+        monkeypatch.setattr(masters, "prepare", prepare)
+        qc = Queue()
+        worker._handle_operator_task(cfg, qc, SimpleNamespace(id=key, key=key, payload=job("R2", 2, 9), invoice_no=""), st)
+        return qc.acks[0]
+
+    books.enter(books.a, "R1", 1, total=9)
+    for way in ({"before": True}, {"masters_stage": True}):
+        books.enter(books.a, "R1", 1, total=9)   # 又是原来那本绑着
+        kind, told = run(f"k-{way}", **way)
+        assert kind == "failed" and told["error_code"] == "OPERATOR_STOPPED" and books.docs(books.b) == [], way
+    assert run("again")[0] == "success" and len(books.docs(books.b)) == 1   # 停过以后又让它接着录：照录
+
+
+def test_a_stop_right_after_the_same_document_is_handed_in_again_is_kept(books):
+    """同一本账套也一样：重新交来会清掉以前的停止，领到之后才点的不许一起清掉。"""
+    books.enter(books.a, "R1", 1, party="NOPE", total=9)
+    assert books.host.settle_book("again", job("R1", 1, 9), express_settings(books.a)) is None
+    books.host.control("task-1", "stop")
+    assert books.enter(books.a, "R1", 1, key="again", total=9)["status"] == "stopped" and books.docs(books.a) == []
 
 
 def test_stop_works_in_the_book_it_was_changed_to(books):
@@ -356,7 +408,7 @@ def test_the_records_cannot_be_deleted_or_settled_between_the_two_books(books, m
     books.enter(books.a, "R1", 1, total=9)
     assert books.host.settle_book("k", job("R2", 2, 9), express_settings(books.b)) is None   # 换过来了，还在建主档
     assert not books.host.delete("task-1") and not books.host.settle("task-1", {})
-    books.host.clock = lambda: host_module.time.time() + host_module.CHANGING_S + 1   # 一直没建起来：不永远护着
+    books.host.clock = lambda: books.tick() + host_module.CHANGING_S + 1   # 一直没建起来：不永远护着
     assert books.host.delete("task-1")
 
 
@@ -481,6 +533,41 @@ def test_the_edit_a_person_has_open_is_not_cancelled(books):
     runner._leave_clean = lambda: pytest.fail("动了人的单")
     assert books.enter(books.a, "R2", 2)["reason"] == "company_mismatch" and "task-1" not in books.host.runners
     assert books.enter(books.a, "R2", 2, key="again")["status"] == "saved" and len(books.runners) == 2   # 再录：另起一个
+
+
+def test_nothing_of_a_person_working_in_another_company_is_touched_by_the_engine(books, monkeypatch):
+    """合成审查 12-29：换公司发生在开了单据窗口、点新增之前才查出来。走完整引擎：不关窗、不取消、不截图（那是别家的画面）、不算留着等人。"""
+    books.enter(books.a, "R1", 1, total=9)
+    runner = books.host.runners["task-1"]
+    engine, sim, acts, shots = runner.engine, books.sim(books.a), [], []
+
+    def changed():
+        stop = NeedHuman("company_mismatch", "TEST")
+        stop.hands_off = runner.session.hands_off = True
+        acts.clear()
+        raise stop
+
+    act = sim.act
+    monkeypatch.setattr(sim, "act", lambda actions, *a, **k: (acts.extend(str(one.get("cmd") or one["do"]) for one in actions), act(actions, *a, **k))[1])
+    engine.confirm_book, engine._need_human_shot = changed, lambda *_a: shots.append(1)
+    out = books.enter(books.a, "R2", 2, total=9)
+    assert (out["status"], out["reason"]) == ("human", "company_mismatch") and "held" not in out["meta"]
+    assert acts == [] and shots == [] and "task-1" not in books.host.runners
+    assert not BatchStore(books.root / "op" / "batches").load("task-1").held
+    assert books.enter(books.a, "R2", 2, total=9, key="again")["status"] == "saved"   # 另起一个，不用等谁
+
+
+def test_after_a_restart_an_express_left_in_the_earlier_book_is_put_away_as_that_book(books, monkeypatch):
+    books.enter(books.a, "R1", 1, total=9)
+    books.enter(books.b, "R2", 2, total=9)
+    books.host = books.fresh()
+    root = books.root / "op"
+    for pid, path in ((41, books.a), (42, books.b), (43, str(books.root / "69EXP" / "TEST3"))):
+        host_module.mark_opened(root, pid, "task-1", "", path)
+    books.host.alive, put_away = lambda _pid: True, []
+    monkeypatch.setattr(Runner, "recover_orphan", lambda self: put_away.append((self.state.id, self.state.account_dir[-5:], [d.doc_id for d in self.state.docs])))
+    books.host.recover_orphans()
+    assert [one[1:] for one in put_away] == [("/TEST", ["R1"]), ("TEST2", ["R2"]), ("TEST3", [])] and put_away[1][0] == "task-1"
 
 
 def test_a_status_line_that_cannot_be_read(claimed):
