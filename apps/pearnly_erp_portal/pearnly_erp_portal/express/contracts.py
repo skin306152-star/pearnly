@@ -453,7 +453,7 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
         code = str(line.get("code") or "").strip()
         items.append({"name": str(line.get("name") or code or "-").strip()[:200], "code": code[:20],
                       # 挂的那件 ERP 物料自己的名称、条码、单位，与换算前的数量：这个编码在要写的那本里还是不是它，按它核（`book_codes`，D-257）
-                      **({key: str(line[key]).strip()[:140] for key in CODE_KEYS if str(line.get(key) or "").strip()} if code else {}),
+                      **({key: str(line[key]).strip()[:140] for key in CODE_KEYS if str(line.get(key) or "").strip()}),
                       "unit": str(line.get("unit") or "").strip()[:20], "qty": format(qty.normalize(), "f"),
                       "price": format((amount / qty).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP), "f"),
                       "amount": money(amount),

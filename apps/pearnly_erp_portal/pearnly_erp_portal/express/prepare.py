@@ -273,9 +273,13 @@ def prepare(doc, company_row, ensure_masters):
         return {"hold": book_match.masters_hold(book), "book": book}  # 在读 / 电脑没开 / 要更新 / 读失败分开报（12-03）
     config = _config(book, data, company_row["name"])
     pages = contracts.pages(doc)
-    hold = book_codes.settle(company_row, book, data, pages)   # 别的账套带来的编码换成这本里的（D-257）
-    if hold:
-        return {"hold": hold, "book": book}
+    doc = dict(doc)
+    stop, asked = book_codes.settle(company_row, book, data, pages, doc)   # 别的账套带来的编码换成这本里的（D-257）
+    if stop:
+        return {"hold": stop, "book": book}
+    if asked:
+        return {"hold": contracts.CHOICE + ":" + ",".join(dict.fromkeys(item["kind"] for item in asked)), "book": book,
+                "needed": question_context.with_context(asked, pages[0]["fields"], doc["direction"])}
     pages = _current_codes(pages, config)
     labels = {}
     answers = choices.remembered(company_row["name"], labels)

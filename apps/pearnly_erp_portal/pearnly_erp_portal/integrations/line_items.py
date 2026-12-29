@@ -666,6 +666,7 @@ def express_item_codes(doc, indexes) -> list:
     记的就是它）：``[(行号, 归类键, 值, 品名)]``。只记账 → 记费用、新建并入库 / 出库 → 新建、选了已有物料 → 它挂的 Express 码；没挂码的
     已有物料定不了（不回，账本那边照问对应哪件）。只读。"""
     from pearnly_core.express_rules.push import choices as choice_rules
+    from pearnly_erp_portal.express import book_codes
 
     result = _result(doc)
     rows = (choices_of(doc) or {}).get("lines") or []
@@ -681,8 +682,10 @@ def express_item_codes(doc, indexes) -> list:
         elif row.get("new"):
             code = choice_rules.NEW
         else:
-            code = str(frappe.db.get_value("ERP Product", row.get("product"), "express_code") or "").strip() \
-                if row.get("product") else ""  # loop-query: 一张票的几行，选了已有物料的才查一次
+            product = frappe.db.get_value("ERP Product", row.get("product"), ["express_code", "product_name", "barcode", "base_unit", "unit", "express_stock"],
+                                          as_dict=True) if row.get("product") else None  # loop-query: 一张票的几行，选了已有物料的才查一次
+            # 几本账套的公司：换成要写的那本里的编码，那本里没有的不回（D-257）
+            code = book_codes.code_in(doc.company, result.get("doc_date"), product) if product else ""  # loop-query: 同上
         if not code:
             continue
         party = party or _party(doc, result)

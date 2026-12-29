@@ -858,6 +858,14 @@ class MasterSync(Base):
             self.assertNotEqual(apart, "PRD-1")
             self.assertEqual((goods[apart]["product_name"], goods[apart].get("express_code"), goods[apart]["express_company"]), ("ประแจ LV27A", None, "CO-1"))
             self.assertEqual(goods["PRD-1"]["product_name"], "ตะไบ TK01")
+            # 每次预选都会再认一次：接着用上面那件，不再建（票面写法差一点也是它）
+            self.assertEqual(self.sync._claim_locked("ERP Product", "CO-1", there, {**wrench, "product_name": "ประแจ LV-27A"}, "PN00090"), apart)
+            self.assertNotEqual(self.sync._claim_locked("ERP Product", "CO-1", {"key": "k-third"}, wrench, "PN00090"), apart)
+        # 只有别的那本认领来的那一家时，现用那本同码的另建一条，不拿它改写
+        alone = self.supplier(**{**here, "express_company": "CO-7", "supplier_name": "บี", "express_claimed_from": "k-there"}, branch_type="head_office")
+        self.sync._parties("ERP Supplier", "CO-7", "T.9", [{"code": "S001", "name": "เอ", "tax_id": "", "branch": "00000"}], self.sync._supplier_fields, book_key="k-here")
+        self.assertEqual(table[alone]["supplier_name"], "บี")
+        self.assertEqual(sorted(row["supplier_name"] for row in table.values() if row["express_company"] == "CO-7"), ["บี", "เอ"])
         # 现用那本同步：别的那本认领来的那一家不改写、不停用，这本的照旧认回
         self.sync._parties("ERP Supplier", "CO-1", "T.9", [{"code": "S001", "name": "เอ", "tax_id": "", "branch": "00000"}], self.sync._supplier_fields,
                            book_key="k-here")
@@ -866,6 +874,10 @@ class MasterSync(Base):
     def test_the_current_books_sync_does_not_turn_the_other_books_item_into_its_own(self):
         """D-257：别的那本先认领来的 PN00090，现用那本后来也有了 PN00090、是另一件：那一件不改写、不停用，编码让给现用那本的新档。"""
         goods = self.goods()
+        # 从现用这本来的，在账本里改了名：照旧更新它，不另建
+        goods["PRD-0"] = {"name": "PRD-0", "product_name": "ชื่อเดิม", "express_code": "PN00090", "express_company": "CO-1", "is_active": 1, "ledger": "express", "creation": "1"}
+        self.sync._products("CO-1", "T.9", {"products": [{"code": "PN00090", "name": "ชื่อใหม่", "kind": "stock"}], "units": []}, book_key="k-here")
+        self.assertEqual([(row["product_name"], row["express_code"]) for row in goods.values()], [("ชื่อใหม่", "PN00090")])
         for case, title, kept in (("another", "ประแจ LV27A", True), ("same", "ตะไบ TK01", False)):
             with self.subTest(case=case):
                 goods.clear()

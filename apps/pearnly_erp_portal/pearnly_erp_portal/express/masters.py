@@ -1145,7 +1145,7 @@ def _claim_locked(doctype, company, book, values, code):
     name = _claimed(doctype, company, code, values, apart)
     if name and apart and doctype == PRODUCT and not _same_product(name, values):
         # 这家公司的另一本里，这个编码是别的物料（D-257）：不拿那一件当它。编码留给那一件，这里建一条不带编码的，写账时按名称在这本里找
-        name, values = None, {key: value for key, value in values.items() if key != "express_code"}
+        name, values = _apart_already(company, book, values), {key: value for key, value in values.items() if key != "express_code"}
     if name:
         if not frappe.db.get_value(doctype, name, "is_active"):
             frappe.db.set_value(doctype, name, "is_active", 1, update_modified=False)
@@ -1166,6 +1166,15 @@ def _claim_locked(doctype, company, book, values, code):
         frappe.log_error(title="ERP Express master claim failed", message=frappe.get_traceback()[-1500:])
         return None
     return doc.name
+
+
+def _apart_already(company, book, values) -> str | None:
+    """上一次为这一本另建的那件（没有编码、记着这一本、名称相同）：接着用，不一次次再建。"""
+    from pearnly_erp_portal.masters import access as master_access
+
+    mine = {master_access.OWNER: company, CLAIMED_FROM: str((book or {}).get("key") or "")[:140], "express_code": ["is", "not set"]}
+    rows = frappe.get_all(PRODUCT, filters=mine, fields=["name", "product_name"], order_by="creation asc", limit_page_length=0)  # bounded: 撞了编码的那几件
+    return next((row.name for row in rows if book_codes.same_name(row.product_name, values.get("product_name"))), None)
 
 
 def _same_product(name, values) -> bool:

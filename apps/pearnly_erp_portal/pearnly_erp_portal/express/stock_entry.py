@@ -382,9 +382,9 @@ def _item_choices(body, data, company, several=False):
 
 
 def _own_codes(company_row, book, data, body) -> dict:
-    """单上的物料、仓库编码换成这本账套里的（改 ``body``，`express.book_codes`）。换不成的回停下的结论（缺主档、仓在这本里没有
-    对应）；都换好了回空。"""
-    products = sorted({line["product"] for line in body["lines"] if line.get("product") and line.get("code")})
+    """单上的物料、仓库编码换成这本账套里的（改 ``body``，`express.book_codes`）。换不成的回停下的结论（缺主档；仓库、部门在
+    这本里没有对应的出题）；都换好了回空。"""
+    products = sorted({line["product"] for line in body["lines"] if line.get("product")})
     places = [body.get("loccod"), body.get("to_loccod"), *(line.get("loccod") for line in body["lines"])]
     if book_codes.unread(data, [*(("products",) if products else ()), *(("warehouses",) if any(places) else ())]):
         return {"hold": contracts.MASTERS_UPDATE, "book": book}
@@ -393,9 +393,10 @@ def _own_codes(company_row, book, data, body) -> dict:
     faces = {row.name: book_codes.own(row) for row in rows}
     lines = [{**line, **faces.get(line.get("product"), {})} for line in body["lines"]]
     off = {id(line) for line in book_codes.settle_items(lines, data)}
-    moved = book_codes.settle_warehouses(company_row, book, data, places)
-    if "" in moved.values():
-        return {"hold": contracts.WAREHOUSE_UNMAPPED, "book": book}
+    moved, needed = book_codes.settle_warehouses(company_row, book, data, places)
+    needed = [*needed, *book_codes.settle_department(company_row, book, data, body)]
+    if needed:
+        return _hold(book, needed)
     for line, settled in zip(body["lines"], lines):
         line["code"] = settled.get("code") or ""
         if id(settled) in off:
