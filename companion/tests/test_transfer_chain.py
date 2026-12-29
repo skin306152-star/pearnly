@@ -446,3 +446,28 @@ def test_a_sale_takes_the_next_lot_waiting_in_its_warehouse_when_another_warehou
     assert [_cost(book, res, "9") for res in (first, empty, after)] == [100.0, 0.0, 150.0]
     assert [_cost(book, res, "9") for res in (sold("691206", 1, "01"), sold("691207", 1, "01"))] == [150.0, 0.0]   # 剩的一个，再卖就真没货了
     _even(book, ("01", "02"))
+
+
+@pytest.mark.parametrize("by_place", [True, False], ids=["分仓", "不分仓"])
+def test_lots_left_on_the_card_are_not_stock_when_the_warehouse_itself_is_short(book, monkeypatch, by_place):   # noqa: F811
+    """独立审查（D-244）：卖超后进货、旧行却重算不了（留提示）时，进来的批早被欠货占掉，还挂在链上：仓里仍欠着，再卖的照旧没有成本，
+    不能因为后面有批在等就当有货。"""
+    from test_stock_location import _sale, _sell
+
+    def sold(day, qty):
+        res = _sell(book, _sale([_item(CODE, qty, 500.0 * qty, "stock_sale", loccod="01")], docdate=day, ref_no=f"S{day}"))
+        assert res.ok, res.error
+        return res
+
+    def no_sample(*_args, **_kw):
+        raise stock_recost.Left(stock_recost.WHY_KIND, "forced")
+    if by_place:
+        _places(book, "F", ("01", "02"))
+    else:
+        _open_book(book, "F", False)
+    sold("691201", 5)
+    monkeypatch.setattr(stock_recost, "replay", no_sample)
+    _in(book, "691202", 2, 150)
+    _in(book, "691203", 2, 150)
+    assert _rows(book, "STMAS", STKCOD=CODE)[0]["TOTBAL"] == -1.0
+    assert _cost(book, sold("691204", 1), "9") == 0.0
