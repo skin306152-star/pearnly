@@ -400,6 +400,14 @@ def recorded(doc, name="") -> tuple:
     return doctype, doc.get(link) or name or ""
 
 
+def waiting_why(state, reason) -> str:
+    """等着的单在 LINE 里写的原因：同单据页（`pending.reason_label`）；等选过的那本账套回来的（D-213）写「等待账套连接」——它回来了自己
+    接着写，单据页那句「选择账套」在 LINE 里没处可选（用户 12-28 同意）。"""
+    from pearnly_erp_portal.express import contracts as express_contracts, pending
+
+    return _("Waiting for the account set to connect") if reason == express_contracts.BOOK_AWAY else pending.reason_label(state, reason)
+
+
 def entering(doc, why="") -> dict:
     """「录入中」+【查看结果】（等写账回执的兜底，同网页列表的状态词）。``why``：排队中此刻在等什么（钉在一台不在线的电脑上时
     「等待电脑 · 名称」，同单据页），另起一行，状态词不变。"""
@@ -435,7 +443,7 @@ def result(doc, created=None, *, final=False, name=""):
     if not express_contracts.ledger_settled(state, reason):
         if express_contracts.waiting_on_person(state, reason):
             # 停在要人处理的等待上（电脑没开 / 要更新 / 读失败 / 没有能写的电脑）：当场回「录入中 · 原因」，不干等（12-03 B 下半截）
-            return entering(doc, pending.reason_label(state, reason))
+            return entering(doc, waiting_why(state, reason))
         # 排队中钉在一台不在线的电脑上：原因行写「等待电脑 · 名称」（同单据页，`pending.reason_label`）
         why = pending.reason_label(state, reason) if express_contracts.waiting_computer_of(reason) is not None else ""
         return entering(doc, why) if final else None

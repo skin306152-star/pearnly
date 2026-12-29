@@ -1119,11 +1119,12 @@ def waiting_reason(found) -> str:
     """判定里在等要人处理的事（电脑没开、要更新 CC 桌面版、读失败、没有能写的电脑；等待事实的 ``wait`` 不是会自己好的）→ 那句原因
     （同单据页与 LINE 回执，`express.pending.reason_label`）；没有回空。在读、退货原单这类会自己好的不说（12-03 B 下半截）。"""
     from pearnly_core.write_precheck import contracts as card
-    from pearnly_erp_portal.express import contracts as express_contracts, pending
+    from pearnly_erp_portal.express import contracts as express_contracts
+    from pearnly_erp_portal.integrations import line_cards
 
     for row in found.get("waiting") or ():
         if not card.waits_by_itself(row.get("wait")):
-            return pending.reason_label(express_contracts.HELD, row.get("reason"))
+            return line_cards.waiting_why(express_contracts.HELD, row.get("reason"))
     return ""
 
 
