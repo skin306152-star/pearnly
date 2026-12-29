@@ -4559,7 +4559,9 @@ class CardSave(Web):
         # 「录入中 · 原因」+【查看结果】，不干等 55 秒；状态词不变（每分钟自己再试）
         for reason, why in (("express.no_writer", "express.reason.noWriter"), ("express.masters_offline", "express.reason.offline"),
                             ("express.masters_update_needed", "CC Desktop needs an update"),
-                            ("express.masters_failed", "company.syncExpress.failed")):
+                            ("express.masters_failed", "company.syncExpress.failed"),
+                            # 等选过的那本账套回来（D-213）：LINE 里没处可选，不写「选择账套」（用户 12-28 同意）
+                            ("choice_needed:account_set:away", "Waiting for the account set to connect")):
             self.express_row("held", reason)
             told, = resume()
             self.assertEqual(told["text"], "Entering\n" + why, reason)
