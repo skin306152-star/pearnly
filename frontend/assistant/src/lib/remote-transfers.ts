@@ -14,7 +14,7 @@ type Job = Transfer & { file?: File; /** 问过没有同名的，或人说了换
 const RESTARTS = 2;
 
 /** 在路上的一段：从哪开始、多长、什么时候送的。取回来的那边另记收到的字节与电脑说的总大小。 */
-type Flight = { id: string; at: number; size: number; since: number; /** 送过第二次了 */ again: boolean; chunks: Uint8Array<ArrayBuffer>[]; got: number; total: number; /** 到没到，没到是为什么；轮到它时才看 */ landed: Promise<PromiseSettledResult<void>> };
+type Flight = { id: string; at: number; size: number; since: number; /** 送过第二次了 */ again: boolean; /** 被退回过，还没写成 */ refused: boolean; chunks: Uint8Array<ArrayBuffer>[]; got: number; total: number; /** 到没到，没到是为什么；轮到它时才看 */ landed: Promise<PromiseSettledResult<void>> };
 
 /** 直连时同时有几段在路上。鼠标、键盘和文件走同一条通道，在路上的越多，操作越迟钝：看一段来回多久，快就多放一段，慢就少放。 */
 const LANES = 4;
@@ -233,17 +233,18 @@ export class Transfers {
       job.pieces.add(piece.id);
       piece.landed = Promise.allSettled([fly(piece, behind)]).then(([how]) => {
         job.pieces.delete(piece.id);
+        if (how.status === "rejected") piece.refused = true;
         return how;
       });
     };
     let next = from, begun = false;
     try {
       for (;;) {
-        // 空文件也要送一段
-        while ((next < job.size || !begun) && lanes.open(link, flying.length)) {
+        // 空文件也要送一段。有被退回、还没写成的就先不放新的：新的会抢在它重送之前到，跟着被退回，一段接一段几乎全送两遍（D-241）
+        while ((next < job.size || !begun) && !flying.some((piece) => piece.refused) && lanes.open(link, flying.length)) {
           const whole = link.pieceSize(lanes.quick), rest = job.size - next;
           if (job.kind === "up" && flying.length && (flying[0].at === 0 || rest <= whole)) break;
-          const piece: Flight = { id: "", at: next, size: rest > 0 || job.kind === "up" ? Math.min(whole, rest) : whole, since: 0, again: false, chunks: [], got: 0, total: 0, landed: Promise.resolve({ status: "fulfilled", value: undefined }) };
+          const piece: Flight = { id: "", at: next, size: rest > 0 || job.kind === "up" ? Math.min(whole, rest) : whole, since: 0, again: false, refused: false, chunks: [], got: 0, total: 0, landed: Promise.resolve({ status: "fulfilled", value: undefined }) };
           launch(piece, flying.length > 0);
           flying.push(piece);
           next += piece.size;

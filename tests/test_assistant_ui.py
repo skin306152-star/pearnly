@@ -940,6 +940,49 @@ l = computer(true, () => 210); q.use(l); q.upload("C:/slow", new File([text(20)]
             "@/vendor/openuu/transport.js": "export class OpenUUHybridClient {}",
         })
 
+    def test_a_remote_piece_sent_back_does_not_make_every_later_one_go_twice(self):
+        # D-241（真机：12 MB 退回 43 段、多送 90%）：电脑写盘忽快忽慢时，后一段抢先到会被组件退回再送。这时再放新的，新的也抢在重送的前面，
+        # 一段接一段全送两遍。钟是假的，每次结果一样：线路每秒 6 MB、来回 12 毫秒。不挡的话三种抖动各退回 40 段以上。
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { RemoteFailure } from "@/lib/remote-link";
+import { Transfers } from "@/lib/remote-transfers";
+
+const MB = 1024 * 1024, SIZE = 12 * MB; let now = 0, timers: [number, () => void][] = [];
+performance.now = () => now;
+const rest = (ms: number) => new Promise<void>((ok) => void timers.push([now + ms, ok]));
+const real = setImmediate, settle = () => new Promise((ok) => real(ok));
+const send = async (write: () => number) => {
+  now = 0; timers = []; let length = 0, sent = 0, refused = 0, line = Promise.resolve();
+  const link: any = { direct: () => true, stat: async () => null, remove: async () => {}, stopTransfer() {}, pieceSize: (quick?: boolean) => (quick ? 256 : 128) * 1024,
+    sendPiece: async (_id: string, _path: string, piece: Blob, at: number) => {
+      sent += piece.size; await (line = line.then(() => rest((piece.size / (6 * MB)) * 1000))); await rest(6);
+      if (at > length) { refused++; await rest(6); throw new RemoteFailure("the partial file is too short"); }  // 组件：几段各写各的，前面不够长就什么也不写
+      await rest(write()); assert.equal(at, length); length += piece.size; await rest(6);
+    } };
+  const q = new Transfers(); q.use(link); q.upload("C:/x", { name: "x", size: SIZE, slice: (a: number, b: number) => ({ size: b - a }) } as any, () => {});
+  for (let i = 0; q.list()[0].state !== "done"; i++) {
+    assert.ok(i < 5000 && q.list()[0].state !== "failed"); await settle();
+    if (timers.length) { timers.sort((a, b) => a[0] - b[0]); const [at, go] = timers.shift()!; now = at; go(); }
+  }
+  assert.equal(length, SIZE); return { refused, more: sent / SIZE - 1, ms: now };
+};
+const shaky = (seed: number) => () => 10 + 40 * ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const steady = await send(() => 25); assert.deepEqual([steady.refused, steady.more], [0, 0]);   // 稳的时候一段不多送，照样几段同时
+assert.ok(steady.ms < 2400, "稳的时候变慢了 " + steady.ms);
+let hit = 0;
+for (const seed of [7919, 15838, 23757]) { const one = await send(shaky(seed)); hit += one.refused; assert.ok(one.refused <= 12 && one.more < 0.3 && one.ms < 4000, JSON.stringify(one)); }
+assert.ok(hit > 0, "没碰到抢先的，这一条没验到");
+(globalThis as any).done();
+""", {
+            "@/lib/desktop": "export const isDesktopApp = () => false;",
+            "@/lib/remote": "export class ConnectError extends Error {}",
+            "@/lib/remote-view": "export const VIEW_STEPS = []; export const openView = async () => ({}); export class DesktopVideoDecoder {}",
+            "@/vendor/openuu/media.js": "export const probeHevcWebCodecsSupport = async () => false; export class WindowVideoDecoder {}",
+            "@/vendor/openuu/transport.js": "export class OpenUUHybridClient {}",
+        })
+
     def test_cc_desktop_shows_another_computer_through_its_own_decoder(self):
         # 远程控制（ADR-030）：CC 桌面版的网页内核没有 H.264 解码器，压缩的画面经本机通道送给桌面版解，解好的一张张收回来。
         # 画完一张才要下一张；送不动时丢到下一个关键帧；桌面版解不了、通道断了只报一次；没有解码器说得出原因。
