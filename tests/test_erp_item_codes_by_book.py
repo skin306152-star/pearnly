@@ -114,8 +114,8 @@ class Documents(Books, base.Base):
             self.assertEqual(self.into(self.there, body)["payload"]["items"][0]["code"], "PN00090")
 
     def test_a_party_with_a_tax_id_is_known_by_it(self):
-        tax = "0105536080112"
-        for there, code in ((tax, "S01"), ("0105549038811", "")):
+        tax = base.SUPPLIER
+        for there, code in ((tax, "S01"), (base.OWN_TAX, "")):
             with self.subTest(there=there):
                 self.masters(self.there, **{**THERE, "suppliers": [{"code": "S01", "name": "ชื่ออื่น", "tax_id": there}]})
                 body = self.ticket()
