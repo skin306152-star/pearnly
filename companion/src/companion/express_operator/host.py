@@ -230,6 +230,8 @@ class Host:
         stopped = self.settle_book(task_id, payload, settings)   # 这一批以前绑着别的账套：先换过来（D-252）
         if stopped is not None:
             return stopped
+        if getattr(getattr(self.runners.get(batch_id), "session", None), "hands_off", False):
+            self._finish(batch_id)   # 上一回收尾时才看出那个 Express 归人了：录单台不留用
         with self.lock:
             runner = self.runners.get(batch_id) or self._start(batch_id, info, settings, factory, member)
         self._changing = ("", 0.0)
@@ -367,19 +369,29 @@ class Host:
         try:
             others = [(one, one.doc(doc_id)) for one in store.aside(batch_id)]
             if mine is not None and self._touched(mine):
-                # 这本里已经录过、录到一半：照原来的规矩接着。没动过账套的（没录成、跳过的）往下看别的账套里有没有；换过账套的，
-                # 这本里存的那张后来作废了，也往下看——它可能已经录进另一本，不能拿作废了的单号报成功
-                if not others or mine.status != K.SAVED or self._left_in(target, state, mine)[0]:
+                # 只录过一本的、这本里确定有它的：照原来的规矩接着。换过账套、这本里没有它的（录到一半停了、存过又作废了）往下看：
+                # 它可能已经录进另一本，不能在这本再录一张，也不能拿作废了的单号报成功
+                if not others:
                     return None
-                mine.status, mine.docnum, mine.counts_before = K.SKIPPED, "", {}
-                store.save(state)
+                left, docnum = self._left_in(target, state, mine)
+                if docnum or (left and mine.status == K.SAVED):
+                    return None
+                if mine.status == K.SAVED:
+                    mine.status, mine.docnum, mine.counts_before = K.SKIPPED, "", {}
+                    store.save(state)
         except (OSError, ValueError, KeyError, TypeError) as error:
             log.warning("operator earlier books unread · batch=%s · %s", batch_id, type(error).__name__)
             return self._other_book(batch_id, doc_id, "the records of this batch in another account set cannot be read", unsure=True)
         for other, doc in others:
-            if self._same_book(target, other, settings):
-                continue   # 就是这本自己挪开过、换回来那一下断了剩的旧份
             left, docnum = self._left_in(target, other, doc) if doc is not None else ("", "")
+            if self._same_book(target, other, settings):
+                # 就是这本自己挪开的旧份（换回来那一下断了，或断网时把同一本认成了两本）：里头这张还在账套里，就照它接着，不重录
+                if docnum and state is not None:
+                    doc.status, doc.docnum, doc.reason = K.SAVED, docnum, ""
+                    state.docs = [one for one in state.docs if one.doc_id != doc_id] + [doc]
+                    store.save(state)
+                    return None
+                continue
             if left:
                 log.warning("operator doc kept out · batch=%s · doc=%s · %s in %s", batch_id, doc_id, left, other.account_dir)
                 return self._other_book(batch_id, doc_id, f"{left} | {other.account_dir} | wanted {settings.account_dir}", unsure=not docnum,
@@ -833,9 +845,10 @@ class Host:
             if not isinstance(found, dict) or d.status in K.DONE_STATES:
                 continue
             kind = found.get("state")
-            if kind in ("not_done", "cancelled") and d.status == K.ENTERING:
+            elsewhere = kind == "saved" and not self._saved_here(store, state, d, str(found.get("docnum") or ""))
+            if (kind in ("not_done", "cancelled") or elsewhere) and d.status == K.ENTERING:
                 d.recheck = True  # 录到一半 CC 没了：账套里可能已有这张，再交来先读账套，不从头录（12-22）
-            if kind == "saved" and not self._saved_here(store, state, d, str(found.get("docnum") or "")):
+            if elsewhere:
                 d.status, d.reason = K.SKIPPED, ""   # 站点说存了，存的是换过去的那本：这本里没有它，不能记成这本的（D-252）
             elif kind == "saved":
                 d.status, d.reason = K.SAVED, ""

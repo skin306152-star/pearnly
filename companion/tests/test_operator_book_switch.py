@@ -20,7 +20,7 @@ from companion.express_operator import session as session_module
 from companion.express_operator.batch import BatchStore, Runner, no_lock
 from companion.express_operator.engine import Engine, NeedHuman
 from companion.express_operator.host import Host
-from companion.express_operator.session import Session
+from companion.express_operator.session import Session, another_book, same_book
 
 RECIPE = R.load()
 
@@ -692,3 +692,140 @@ def test_the_note_of_an_earlier_write_counts_only_for_its_own_book(monkeypatch):
                 told = qc.acks[0][1]
                 assert told["outcome"] == "needs_review" and (told["meta"]["operator"]["written_in"] == {"account_dir": meta.get("account_dir") or test, "docnum": "HP0000334"} if mode
                                                               else told["meta"]["maybe_written"]["docnum"] == "HP0000334")
+
+
+def test_a_document_cut_off_in_the_first_book_and_written_in_the_second_is_not_entered_again(books):
+    """审查 12-29（随机测试）：在 A 录到一半停下、在 B 录成，再改回 A：A 里没有它，以前就在 A 又录一张。"""
+    for restart in (False, True):
+        ref = f"R{restart}"
+        books.enter(books.a, "R0", 1, key=f"k0{ref}", total=9)
+        run = books.host.runners["task-1"].engine.run
+
+        def stopped(_draft, **_more):
+            raise Stopped()
+
+        books.host.runners["task-1"].engine.run = stopped
+        assert books.enter(books.a, ref, 2, key=f"k1{ref}", total=9)["status"] != "saved"
+        books.host.runners["task-1"].engine.run = run
+        saved = books.enter(books.b, ref, 2, key=f"k2{ref}", total=9)
+        assert saved["status"] == "saved"
+        if restart:
+            books.host = books.fresh()
+        out = books.enter(books.a, ref, 2, key=f"k3{ref}", total=9)
+        assert out["reason"] == "company_mismatch" and out["meta"]["written_in"] == {"account_dir": books.b, "docnum": saved["docnum"]}
+        assert ref not in [one[1] for one in books.docs(books.a)]
+
+
+def test_the_site_saying_saved_elsewhere_does_not_hide_that_it_may_be_here_too(books):
+    """审查 12-29（随机测试）：正在录的那张 CC 没了，站点说存在另一本：这本里可能也有，再交来先读账套，不从头录。"""
+    first = books.enter(books.a, "R1", 1, total=9)
+    books.enter(books.b, "R9", 9, key="k2", total=99)
+    books.enter(books.a, "R8", 8, key="k3", total=99)
+    books.host = books.fresh()
+    store = BatchStore(books.root / "op" / "batches")
+    state = store.load("task-1")
+    doc = state.doc("R1")
+    doc.status, doc.docnum = K.ENTERING, ""
+    store.save(state)
+    books.host.control("task-1", "settle", results={"R1": {"state": "saved", "docnum": "ZZ0000001"}})
+    assert store.load("task-1").doc("R1").recheck
+    out = books.enter(books.a, "R1", 1, key="k4", total=99)
+    assert (out["status"], out["docnum"]) == ("saved", first["docnum"]) and [one[1] for one in books.docs(books.a)].count("R1") == 1
+
+
+def test_the_same_book_once_taken_for_two_is_not_written_twice(books, monkeypatch):
+    """断网时盘符与共享名换不成一样，同一本被认成两本；连上以后认得出了，旧份里存过的照样算数。"""
+    share, real = books.a.replace("TEST", "share"), session_module.same_book
+    books.sims[share] = books.sim(books.a)
+    online = [True]
+    monkeypatch.setattr(session_module, "same_book", lambda a, b, **k: real(a, b) or online[0] and {str(a), str(b)} == {books.a, share})
+    first = books.enter(books.a, "R1", 1, total=9)
+    online[0] = False
+    books.enter(share, "R2", 2, total=9)
+    online[0] = True
+    out = books.enter(share, "R1", 1, key="k3", total=9)
+    assert (out["status"], out["docnum"]) == ("saved", first["docnum"]) and [one[1] for one in books.docs(books.a)] == ["R1", "R2"]
+
+
+@pytest.mark.parametrize("way", ["idle", "stop", "other book", "server back", "restart", "masters"])
+def test_an_express_a_person_took_over_after_the_last_document_is_left_alone(books, monkeypatch, way):
+    """审查 12-29：一张录完、Express 还开着，人把它换到别的公司在录。收尾、断线恢复、重启收拾以前不核公司，会按「取消」（有明细时就是存档）再退出。"""
+    books.enter(books.a, "R1", 1, total=9)
+    runner, sim, acts = books.host.runners["task-1"], books.sim(books.a), []
+    act = sim.act
+    monkeypatch.setattr(sim, "act", lambda actions, *a, **k: (acts.extend(str(one.get("cmd") or one["do"]) for one in actions), act(actions, *a, **k))[1])
+    closed, desk = [], runner.session
+    desk.hands_off, desk.close = False, lambda: closed.append(desk.hands_off)
+
+    def taken_over():
+        desk.hands_off = True
+        return True
+
+    desk.taken_over = taken_over
+    if way == "idle":
+        books.host.last_used["task-1"] = 0
+        books.host.idle()
+    elif way == "stop":
+        books.host.control("task-1", "stop")
+    elif way == "other book":
+        assert books.enter(books.b, "R2", 2, total=9)["status"] == "saved"
+    elif way == "server back":
+        assert runner._recover_crash() is False and runner.state.reason == "company_mismatch"
+    elif way == "restart":
+        runner.state.docs[0].status = K.ENTERING
+        desk.stage = lambda: "main"
+        runner.recover_orphan()
+        assert (runner.state.docs[0].status, runner.state.docs[0].recheck) == (K.WAITING, True)
+    else:
+        runner.close_express()
+    assert acts == [] and all(closed) and not runner.state.held and runner.engine.given_up
+    if way in ("masters", "idle"):   # 再录：另起一个，不用归了人的那个
+        assert books.enter(books.a, "R3", 3, total=9, key="again")["status"] == "saved" and len(books.runners) == 2
+
+
+def test_the_session_tells_before_closing_that_a_person_took_it_over(claimed):
+    one, desk, gone = session("ACME (P:\\69EXP\\TEST) by BIT", TEST2)
+    one._claim(7)
+    one.attached = one.opened_by_us = True
+    assert one.taken_over() and one.hands_off and gone == [7]
+    one.close()
+    assert "close_express" not in desk.acts
+    for line in ("ACME (P:\\69EXP\\TEST2) by BIT", "busy"):   # 还是这本、或看不出：照原来的收
+        one, desk, gone = session(line, TEST2)
+        one._claim(7)
+        assert not one.taken_over() and not one.hands_off and gone == []
+        one.release()
+
+
+def test_the_real_check_tells_the_engine_to_keep_its_hands_off(claimed):
+    """会话抛出的停下要带着「归人了」：引擎只认这个标记。"""
+    for check in ("still_here", "confirm_company"):
+        one, _desk, _gone = session("ACME (P:\\69EXP\\TEST) by BIT", TEST2)
+        one._claim(7)
+        with pytest.raises(NeedHuman) as stopped:
+            getattr(one, check)()
+        assert stopped.value.hands_off
+        one.release()
+
+
+def test_a_number_that_comes_late_does_not_make_one_book_two():
+    seen = iter(["", "", "17", "17"])
+    assert not another_book(r"\\nas\a\TEST", r"P:\69EXP\TEST", share=lambda _p: "", uid=lambda _p: next(seen))
+    assert same_book(r"P:\\69EXP\TEST", r"P:\69EXP\TEST\\", share=lambda _p: "", uid=lambda _p: "")
+    assert not same_book(r"\\nas\TEST", r"\nas\TEST", share=lambda _p: "", uid=lambda _p: "")
+
+
+def test_whatever_step_finds_the_other_company_says_so_and_holds_nothing(books):
+    """补付款方式那条路上才看出换了公司：原因是「公司与任务不符」，不是「认不出的画面」，也不算留着等人。"""
+    books.enter(books.a, "R1", 1, total=9)
+    runner = books.host.runners["task-1"]
+
+    def run(draft, **_more):
+        runner.engine.begin(draft)
+        runner.engine.given_up = runner.session.hands_off = True
+        return {**runner.engine.rec, "outcome": "need_human", "reason": "unknown_screen", "held": True, "recheck": True}
+
+    runner.engine.run = run
+    out = books.enter(books.a, "R2", 2, total=9)
+    assert (out["status"], out["reason"]) == ("human", "company_mismatch") and "held" not in out["meta"] and "task-1" not in books.host.runners
+    assert BatchStore(books.root / "op" / "batches").load("task-1").doc("R2").recheck

@@ -72,7 +72,8 @@ def _bare(name: str) -> str:
 
 
 def _norm_path(path) -> str:
-    return str(path or "").replace("/", "\\").rstrip("\\").strip().upper()
+    text = str(path or "").replace("/", "\\").strip()
+    return (text[:1] + re.sub(r"\\{2,}", r"\\", text[1:])).rstrip("\\").strip().upper()   # 中间多打的斜杠不算；开头两个是网络路径
 
 
 def _share_path(path: str) -> str:
@@ -121,7 +122,8 @@ def another_book(a, b, *, share: Optional[Callable[[str], str]] = None, uid: Opt
     for one, two in ((left, right), (_norm_path(share(str(a))) or left, _norm_path(share(str(b))) or right)):
         if ntpath.splitdrive(one)[0].casefold() == ntpath.splitdrive(two)[0].casefold():
             return True
-    return bool(uid(str(a)) and uid(str(b)))
+    one, two = uid(str(a)), uid(str(b))
+    return bool(one and two) and one != two
 
 
 class Session:
@@ -506,6 +508,19 @@ class Session:
             log.warning("operator company not readable before entry, checked when it was opened · %s", held)
             return
         raise NeedHuman("unknown_screen", f"document window open | {held}"[:600])
+
+    def taken_over(self) -> bool:
+        """收尾、收拾之前看一眼（D-252）：开着的已经是别的公司 = 有人在用它，从此不碰。看不出的照原来的收。"""
+        if not self.hands_off:
+            try:
+                changed = self.pid is not None and self._open_book() == "other"
+            except Exception as error:  # noqa: BLE001 — Express 没了、读不到：不是有人在用
+                log.info("operator company not read before closing · %s", type(error).__name__)
+                changed = False
+            if changed:
+                self._someone_changed_it("before closing")
+                log.warning("operator express left alone: another company is open in it · wanted %s", self.account_dir)
+        return self.hands_off
 
     def _someone_changed_it(self, seen: str) -> NeedHuman:
         """CC 开的这个 Express 里现在是别的公司：有人在用它。从此不碰——不退出、不按取消，记号也删掉（以后不当成 CC 留下的收拾）；

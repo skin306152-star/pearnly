@@ -467,6 +467,8 @@ class Runner:
         try:
             outcome, problem = self.engine.void_empty(draft, docnum, d.counts_before,
                                                       lambda: bool(self._to_void(draft, self._in_book(d, draft))))
+            if getattr(self.engine, "given_up", False):   # 不是留着等人：那个 Express 归人了，整批停
+                raise NeedHuman("company_mismatch", problem)
             if outcome == "failed":
                 self._unopened = dict(self.engine.rec)   # 单据窗口就没开成：原因照正常录单说（``_one``）
             if outcome == "held" or (outcome == "failed" and self.engine.rec.get("held")):
@@ -780,6 +782,11 @@ class Runner:
             self.session.desk.act([{"do": "dialog_button", "text": "ตกลง"}], windows=False)
             self.sleep(2)
         d = next((d for d in s.docs if d.status == K.ENTERING), None)
+        if self._given_up():
+            if d is not None:
+                d.status, d.reason, d.recheck = K.WAITING, "cc_restarted", True
+                self._set(current="")
+            return
         self.session.attached = True
         if d is not None:
             draft = Draft(**d.draft)
@@ -841,8 +848,7 @@ class Runner:
         """正常退出 Express——代录里**唯一**关 Express 的地方（批次收尾、闲置退出、建主档前退出、断网恢复后重开都经这里；
         ``tests/test_operator_clean_exit.py`` 守着别处不直接关）。关之前单据窗口不许停在编辑中：还在编辑就先按放弃收；
         收不干净（认不出的框挡着、取消不掉）就不关，Express 原样留给人（``held``），关了就是一张半截单（11-24 测试机2 RR0000309）。"""
-        if getattr(self.session, "hands_off", False):   # 有人把它换到别的公司在用（D-252）：不看编辑没编辑、不按取消、不退出，只放手
-            self.engine.form_open = None
+        if self._given_up():   # 有人把它换到别的公司在用（D-252）：不看编辑没编辑、不按取消、不退出，只放手
             self.session.close()
             return
         if self.state.held:  # 存档停在人要答的框上：退出 Express 就把单断在半截（11-13 IV0000045），留给人
@@ -860,6 +866,14 @@ class Runner:
         # 退出过 Express：这一批再有单来（作答、重试、整批继续）先重开、核公司，单据窗口也从菜单重开
         self._reopen = bool(self.state.started)
         self.engine.form_open = None
+
+    def _given_up(self) -> bool:
+        """这个 Express 被人换到别的公司在用了：收尾、断线恢复、重启收拾动手之前都先核一次。"""
+        check = getattr(self.session, "taken_over", None)
+        if not (check() if check is not None else getattr(self.session, "hands_off", False)):
+            return False
+        self.engine.given_up, self.engine.form_open = True, None
+        return True
 
     def _leave_clean(self) -> bool:
         """关 Express 前看单据窗口：不在编辑中（或 Express 已经没了）回真；在编辑中先按放弃收（引擎同一个 ``abandon``），
@@ -1039,6 +1053,8 @@ class Runner:
                 self.engine.form_open = None
                 self._set(status=K.BATCH_STOPPED, reason="unknown_screen", current="")
                 return False
+            if getattr(self.engine, "given_up", False) and rec["outcome"] not in ("saved", STOPPED):
+                rec.update(outcome="need_human", reason="company_mismatch", held=False)
             d.seconds = round(d.seconds + rec.get("seconds", 0.0), 1)
             d.reports += rec.get("reports", [])
             # 内部记录（不进回执、不进界面）：等锁 / Express 无响应等了多久、怎么结束的（12-04 706：等锁秒数原来不落盘，
@@ -1098,6 +1114,9 @@ class Runner:
                 return False
             self.sleep(self.net_poll_s)
             waited += self.net_poll_s
+        if self._given_up():   # 等着的时候有人把它换到别的公司在用：不收、不关，整批停；再交来另开一个，先读账套
+            self._set(status=K.BATCH_STOPPED, reason="company_mismatch")
+            return False
         if not self._leave_clean():  # 恢复了：关 Express 重开前先收掉编辑中的那张，收不干净就留给人
             self._set(status=K.BATCH_STOPPED, reason=LEFT_OPEN)
             return False

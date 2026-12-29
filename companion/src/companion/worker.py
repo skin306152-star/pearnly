@@ -447,6 +447,7 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     各写路都走共享增量写（``shared_write.commit``，12-03 照写）：Express 开着窗口也照写，不备份、不重建索引；
     只有表被独占（Express 重算 / 期末 / 重建索引）时写路自己回「等账套」（``W.Busy``）。
     """
+    since = time.time()
     from .dbf_writer import write_purchase
     from .dbf_sales import write_sale
     from .purchase_adapter import allowed_account_sets
@@ -496,7 +497,7 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         from .express_operator.contract import TARGET_EXPRESS, target_of
 
         if target_of(payload) != TARGET_EXPRESS:
-            return _handle_operator_task(cfg, qc, task, None)
+            return _handle_operator_task(cfg, qc, task, None, since)
         if str(payload.get("direction") or "").strip().lower() != "receipt":  # 收款单一律直写，不看代录批次
             qc = _HalfwayAcks(qc, task)  # 下面够不到账套、文件号对不上按「等账套」放回的：录到一半的不放开
     expected_uid = str(payload.get("account_uid") or "").strip()
@@ -558,7 +559,7 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     from .payload_contract import ENTRY_OPERATOR
 
     if str(payload.get("entry_mode") or "").strip() == ENTRY_OPERATOR and direction != "receipt":
-        return _handle_operator_task(cfg, qc, task, st)
+        return _handle_operator_task(cfg, qc, task, st, since)
     # 三重一致性闸期望值全来自客户所选账套(配对锁定):账套名 + 目录 + 公司。
     common = dict(
         # 部门码只认载荷：选了部门写它；载荷 24 这一批选了「不记部门」（``depcod_none``，Cowork 12-15；库存单 12-22 起同样认）→ 明确不记；
@@ -807,7 +808,7 @@ def _operator_can_pay(payload: dict) -> bool:
     return target_of(payload) == TARGET_EXPRESS and payment.allowed(payload.get("doctype"))
 
 
-def _handle_operator_task(cfg, qc, task, st):
+def _handle_operator_task(cfg, qc, task, st, since=None):
     """代录一张（写账线里，与直写同一把账套锁 PEARNLY.LCK、同一条单线程）。代录包只在这里按需导入：不代录时零占用。
 
     按执行目标分路（载荷 ``operator.target``，ADR-026）：Express 走下面这条（与以前一行不差）；别的目标交 :func:`_handle_operator_target`。
@@ -817,7 +818,7 @@ def _handle_operator_task(cfg, qc, task, st):
     from .account_write_lock import ERR_WRITER_BUSY, Busy, held
     from .express_operator.contract import TARGET_EXPRESS, target_of
 
-    since = time.time()   # 从领到这一件起，人点的停止都算冲着它来的（等锁、换账套、建主档要一会儿）
+    since = time.time() if since is None else since   # 从领到这一件起，人点的停止都算冲着它来的（找账套、等锁、换账套、建主档要一会儿）
 
     from . import guided
 

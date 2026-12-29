@@ -13,6 +13,7 @@ from _fake_express import FakeBook, FakeExpress, express_settings
 from companion.express_operator import book as B
 from companion.express_operator import recipe as R
 from companion.express_operator.draft import from_payload
+from companion.express_operator.engine import NeedHuman
 
 
 def _recipe(verified=True):
@@ -776,3 +777,30 @@ def test_entering_again_after_the_half_document_was_voided_by_hand_looks_for_its
     rig.sim.book["APTRN"][0]["DOCSTAT"] = "C"
     assert host.handle("t3", rig.job(), rig.st)["status"] == "saved"
     assert asked == [("RR", "RR0000001", 1)]
+
+
+def test_an_express_given_up_while_voiding_is_not_held_for_a_person(tmp_path, monkeypatch):
+    """D-252：作废上次留下的空单头时才看出人把 Express 换到了别的公司：整批停、不算留着等人，再交能接着办。"""
+    rig = Rig(tmp_path, monkeypatch)
+    host, _stopped = rig.left_empty()
+    start = host._start
+
+    def started(*args, **more):
+        runner = start(*args, **more)
+
+        def changed():
+            stop = NeedHuman("company_mismatch", "TEST")
+            stop.hands_off = runner.session.hands_off = True
+            raise stop
+
+        runner.engine.confirm_book = changed
+        return runner
+
+    monkeypatch.setattr(host, "_start", started)
+    for runner in host.runners.values():
+        runner.session.hands_off = True   # 逼它另起一个录单台
+    out = host.handle("t3", rig.job(void_empty="RR0000001"), rig.st)
+    assert (out["status"], out["reason"]) == ("human", "company_mismatch") and "held" not in out["meta"] and not host.runners
+    monkeypatch.setattr(host, "_start", start)
+    done = host.handle("t4", rig.job(void_empty="RR0000001"), rig.st)
+    assert (done["status"], done["meta"]["voided"]) == ("saved", ["RR0000001"])
