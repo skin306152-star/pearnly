@@ -827,6 +827,21 @@ class WriteCheck(unittest.TestCase):
         self.assertIn("out[OPERATOR_META] = operator", method_source_of(RULES / "common.py", "sanitize_push_meta"))
         self.assertIn('OPERATOR_META = "operator"', (RULES / "common.py").read_text(encoding="utf-8"))
 
+    def test_an_operator_receipt_says_which_account_set_the_number_was_read_back_from(self):
+        """代录成功的回执带 ``meta.operator.account_dir``（12-29 D-252）：单号是在哪本账套里读回来的，那本的目录、这台电脑的写法，取自真正读回用的
+        那本，不抄载荷。服务端认出是另一本的不记成功；任务换过账套、回执没带的也不记。从 1.12.78 起换了账套会重开那一本，更早的服务端不派。"""
+        host = method_source(COMPANION / "express_operator" / "host.py", "Host", "_result")
+        self.assertIn("read = getattr(getattr(self.runners.get(batch_id), 'book', None), 'dir', None)", host)
+        self.assertIn("meta['account_dir'] = str(read)", host)
+        self.assertIn("settle_book", (COMPANION / "worker.py").read_text(encoding="utf-8"))   # 建主档之前先换到要写的那本
+        self.assertIn('OPERATOR_WROTE_BOOK = "account_dir"', (RULES / "common.py").read_text(encoding="utf-8"))
+        from pearnly_core.express_rules.push import common
+
+        for raw, kept in ((r"\\srv\d$\69EXP\TEST", r"\\srv\d$\69EXP\TEST"), ("  S:\\A  ", "S:\\A"), ("", None), (None, None), (["S:\\A"], None)):
+            self.assertEqual((common.sanitize_push_meta({"operator": {"account_dir": raw}}).get("operator") or {}).get("account_dir"), kept, raw)
+        gate = (ROOT / "apps/pearnly_core/pearnly_core/express_operator/written_book.py").read_text(encoding="utf-8")
+        self.assertIn("SWITCHES_FROM = (1, 12, 78)", gate)
+
     def test_the_half_document_receipt_keys_are_the_ones_the_server_keeps(self):
         """代录保存途中停住（11-14，接缝见 docs/work/2026-11-14-cc-operator-half-doc.md）：服务端净化放行 meta.operator 的 partial
         {docnum, missing} 与 held {computer, account_set}；原因 partial_saved 两边都登记；两产品未完成的单只多显示这个单号。"""
